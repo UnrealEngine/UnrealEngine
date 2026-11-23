@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "IKRigAssetVisibility.h"
 #include "Internationalization/Text.h"
 #include "Misc/PackageName.h"
 #include "UObject/SoftObjectPath.h"
@@ -147,6 +148,17 @@ namespace UE::IKRigEditor::Private
 
 	bool PassesOpAssetReferenceCheck(const UObject* InReferencingAsset, const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain, FString& OutRefusal)
 	{
+		// an asset in a folder a script may not see is refused before the filter is asked about it; the visibility check uses the editor's asset
+		// tools, so off the game thread the reference is refused unchecked, as the filter refuses it
+		if (!InReferencedAsset.IsNull() && InReferencingAsset && GEditor && RefuseOffGameThread(InReferencedAsset.ToString(), OutRefusal))
+		{
+			return false;
+		}
+		if (!IsAssetVisible(InReferencedAsset))
+		{
+			OutRefusal = GetHiddenAssetsReason({ InReferencedAsset.ToString() });
+			return false;
+		}
 		return PassesAssetReferenceFilter(InReferencingAsset, InReferencedAsset, GetAssetReferenceFilterProperties(InPropertyChain), OutRefusal);
 	}
 }

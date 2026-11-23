@@ -187,10 +187,19 @@ public:
 	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
 	 * In the editor, it raises a script error, and changes nothing, if the settings change the op's IK Rig to one the editor's asset reference filter
 	 * does not let the retargeter reference (settings that keep the op's IK Rig are not checked).
+	 * It leaves the op's IK Rig alone and names it if the settings change it, since changing it requires the op to reinitialize: use SetIKRig().
 	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetAlignPoleVectorOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
 	UE_API void SetSettings(FIKRetargetAlignPoleVectorOpSettings InSettings);
+
+	/* Set the target IK Rig whose chains this op aligns the pole vectors of. As with the editor's Assign IK Rig, the op updates its chain list to the new rig's chains.
+	 * SetSettings() leaves the IK Rig alone, since changing it requires the op to reinitialize.
+	 * Raises a script error, and changes nothing, if this controller edits no op in a retargeter (get it with the retargeter controller's GetOpController()).
+	 * In the editor, it also raises, and changes nothing, if the editor's asset reference filter does not let the retargeter reference the IK Rig.
+	 * @param InIKRig the target IK Rig for this op (None clears it) */
+	UFUNCTION(meta = (PythonCallable), Category = Settings)
+	UE_API void SetIKRig(UIKRigDefinition* InIKRig);
 };
 
 #undef LOCTEXT_NAMESPACE

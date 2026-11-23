@@ -139,6 +139,7 @@ public:
 	 * The IK Rig's preview mesh is copied to the retargeter, unless the filter does not let the retargeter reference the mesh: then the IK Rig is
 	 * still set, the retargeter keeps showing the preview mesh it showed (storing it as its own preview mesh if it came from the previous IK
 	 * Rig), and a warning naming the mesh and the reason is logged (no script error is raised). If it showed none, no preview mesh is set.
+	 * Raises a script error, and changes nothing, if the IK Rig or its preview mesh is not available.
 	 * @param SourceOrTarget an enum specifying either "Source" or "Target"
 	 * @param the IK Rig asset to apply as either the "Source" (to copy FROM) or "Target" (to copy TO)*/
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe, DisplayName = "Set IK Rig"))
@@ -159,6 +160,7 @@ public:
 	* Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the mesh (the
 	* asset pickers in the editor would not offer it), or, while a filter is bound, if called on another thread than the game thread.
 	* Passing None, or the preview mesh the retargeter already stores, is always allowed.
+	* It also raises, and changes nothing, if the mesh is not available.
 	* @param SourceOrTarget an enum specifying either "Source" or "Target"
 	* @param InPreviewMesh a skeletal mesh asset to use as the preview mesh in the retarget editor (may be used on other meshes at runtime) */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -176,7 +178,9 @@ public:
 	 * exists, or an IK Rig that a Run IK Rig op runs with a solver whose type no longer exists, is an error, and the retargeter is not
 	 * set up while there is one. It checks the asset's
 	 * own settings: override sets that a caller applies at runtime are not taken into account. Problems with the retargeter are returned in
-	 * the report; nothing raises a script error. The asset is not changed.
+	 * the report and raise no script error. The asset is not changed.
+	 * It raises a script error, and returns a report that is not ready and has the reason as its error, if an asset the check would read is not
+	 * available: the meshes, the retargeter's IK Rigs and their preview meshes, or the IK Rig of an op.
 	 * @param SourceMesh the mesh to retarget from; if null, the source preview mesh (see GetPreviewMesh())
 	 * @param TargetMesh the mesh to retarget to; if null, the target preview mesh (see GetPreviewMesh())
 	 * @return what the check found */
@@ -190,6 +194,7 @@ public:
 	/** Add a new retarget op of the given type to the bottom of the stack. Returns the stack index, or -1 if the op was not added.
 	 * A type that is not found, is not a retarget op, or is abstract also raises a script error.
 	 * So does an op that runs under a parent op (ie Retarget IK Goals under Run IK Rig) when the stack has no op of that parent type: add the parent op first.
+	 * So does a second op of a type the stack holds only one of (a singleton, such as Remap Curves), with an error that says so.
 	 * @param InIKRetargetOpType: the full package path of the UStruct type, ie /Script/IKRig.IKRetargetPinBoneOp */
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Retarget")
 	UE_API int32 AddRetargetOp(const FString InIKRetargetOpType) const;
@@ -215,7 +220,7 @@ public:
 	
 	/** Get the name of the op at the given index in the stack.
 	 * @param InOpIndex the index of the op to get the name of
-	 * @return the name of the op or None if the index was invalid */
+	 * @return the name of the op. Raises a script error, and returns None, if there is no op at the index. */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetOpName(const int32 InOpIndex) const ;
 
@@ -229,7 +234,7 @@ public:
 	
 	/** Get the name of the parent op for the given op.
 	 * @param InOpName the name of the op to get the parent of
-	 * @return the name of the parent op or None if the op was not found or did not have a parent */
+	 * @return the name of the parent op, or None if the op has no parent. Raises a script error, and returns None, if there is no op with that name. */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget")
 	UE_API FName GetParentOpByName(const FName InOpName) const ;
 
@@ -257,6 +262,7 @@ public:
 	 * Raises a script error, and changes nothing, if the editor's asset reference filter does not let this retargeter reference the IK Rig from
 	 * an op that it would change, or, while a filter is bound, if that check would have to run on another thread than the game thread. Ops
 	 * that already have the IK Rig, and None, are not checked.
+	 * It also raises, and changes nothing, if the IK Rig is not available.
 	 * @param InSourceOrTarget whether to assign the provided IK Rig as a source or target IK Rig
 	 * @param InIKRig the IK Rig asset to assign */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta = (BlueprintThreadSafe))
@@ -601,7 +607,8 @@ public:
 	/** Create a retarget pose from a pose in a Pose Asset, the same way the retarget editor's Import Retarget Pose does, and make it the current pose.
 	 * Each bone whose rotation differs from the preview mesh's reference pose gets a rotation offset, and the pelvis gets the translation offset.
 	 * Raises a script error, and creates nothing, if the Pose Asset is missing, has no pose with that name or uses a skeleton that is not
-	 * compatible with the preview mesh's, or if that side has no preview mesh or no IK Rig (which names the pelvis).
+	 * compatible with the preview mesh's, or if that side has no preview mesh or no IK Rig (which names the pelvis). It also raises, and creates
+	 * nothing, if the Pose Asset is not available.
 	 * @param PoseAsset The Pose Asset to read the pose from
 	 * @param PoseName The name of the pose in the Pose Asset
 	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
@@ -614,7 +621,8 @@ public:
 	 * and make it the current pose. The frame is evaluated on the preview mesh; each bone whose rotation differs from the reference pose gets a
 	 * rotation offset, and the pelvis gets the translation offset.
 	 * Raises a script error, and creates nothing, if the sequence is missing, has no frames, does not have that frame or uses a skeleton that is
-	 * not compatible with the preview mesh's, or if that side has no preview mesh.
+	 * not compatible with the preview mesh's, or if that side has no preview mesh. It also raises, and creates nothing, if the sequence is not
+	 * available.
 	 * @param Sequence The animation sequence to read the pose from
 	 * @param Frame The frame to read, from 0 to the number of frames minus one
 	 * @param SourceOrTarget Specifies whether to create the pose for the source or target skeleton
@@ -630,8 +638,8 @@ public:
 	 * retarget pose back for offsets of 0.05 degrees or more on the pelvis and the bones below it; an offset on a bone above the pelvis comes back
 	 * folded into the pelvis offset.
 	 * Raises a script error, and creates nothing, if there is no retarget pose with that name, that side has no preview mesh, the asset path is
-	 * not a valid long package path (for example /Game/Poses/PA_RetargetPose), the folder is not writable (the project's writable folder
-	 * permissions, which UEFN restricts) or an asset already exists there.
+	 * not a valid long package path (for example /Game/Poses/PA_RetargetPose), the folder is not writable or not available, or an asset already
+	 * exists there.
 	 * @param RetargetPoseName The name of the retarget pose to export
 	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
 	 * @param AssetPath The long package path of the new Pose Asset, or its virtual path as the Content Browser shows it
@@ -780,6 +788,8 @@ public:
 	* is not a value of the property's type. It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a
 	* struct, array, set or map), other than the one in the same place in the override's value, that the editor's asset reference filter does
 	* not let this retargeter reference. A soft reference is judged by its path, without loading the asset, even when no asset is there.
+	* It also raises, and changes nothing, if the text names an asset that is not available;
+	* the paths in the text are judged before the text is read, so such an asset is not loaded.
 	* @param InOverrideSetName The name of the override set.
 	* @param InOpName The name of the op.
 	* @param InPropertyPath The path of the overridden property.
@@ -982,13 +992,34 @@ public:
 	 * Raises a script error, and changes nothing, if there is no variable with that name, InValueType is None, or InValueTypeObject does not suit the
 	 * type: Enum takes an enum, Struct a struct, Object, SoftObject, Class and SoftClass a class, and the other types take none. It also raises,
 	 * and changes nothing, if the editor's asset reference filter does not let this retargeter reference InValueTypeObject; the type object the
-	 * variable already has is not checked again.
+	 * variable already has is not checked again. It raises too, and changes nothing, if InValueTypeObject is an asset (a user defined enum or
+	 * struct, or a Blueprint class) that is not available.
 	 * @param InVariableName The name of the variable.
 	 * @param InValueType The new type.
 	 * @param InValueTypeObject The enum, struct or class that completes the type, if it needs one.
 	 * @return True if the type was changed. */
 	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
 	UE_API bool SetVariableValueType(const FName InVariableName, const EPropertyBagPropertyType InValueType, UObject* InValueTypeObject = nullptr) const;
+
+	/** Make a variable hold one value, an array, a set or a map of values of its type, as the container picker in the Variables tab does. The
+	 * variable keeps its value type; a map's values are of that type, and its keys of InMapKeyType. Bindings to properties of a type the variable
+	 * can no longer bind to are removed. SetVariableValueType() makes the variable hold one value again, so set the value type first.
+	 * Raises a script error, and changes nothing, if there is no variable with that name, InContainerType is not a container type, a set's value
+	 * type or a map's key type cannot be hashed (Bool, Text, and structs without a hash), InMapKeyType is not a type, InMapKeyTypeObject does not
+	 * suit InMapKeyType (as for SetVariableValueType()), or InMapKeyTypeObject is given for a container that is not a map. It also raises, and
+	 * changes nothing, if InMapKeyTypeObject is not available, or the editor's asset reference filter does not
+	 * let this retargeter reference it.
+	 * @param InVariableName The name of the variable.
+	 * @param InContainerType None for one value, Array, Set or Map.
+	 * @param InMapKeyType The type of a map's keys (Name unless given). Only a map has keys, so the other containers do not use it.
+	 * @param InMapKeyTypeObject The enum, struct or class that completes a map's key type, if it needs one.
+	 * @return True if the variable holds the container. */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetVariableContainerType(
+		const FName InVariableName,
+		const EPropertyBagContainerType InContainerType,
+		const EPropertyBagPropertyType InMapKeyType = EPropertyBagPropertyType::Name,
+		UObject* InMapKeyTypeObject = nullptr) const;
 
 	/** Get the default value of a variable as text, in the form its type is written in (for example "0.500000" or "True").
 	 * Raises a script error, and returns an empty string, if there is no variable with that name.
@@ -1002,6 +1033,8 @@ public:
 	 * It also raises, and changes nothing, if the text holds an asset reference (directly, or nested in a struct, array, set or map), other than
 	 * the one in the same place in the variable's value, that the editor's asset reference filter does not let this retargeter reference. A soft
 	 * reference is judged by its path, without loading the asset, even when no asset is there.
+	 * It also raises, and changes nothing, if the text names an asset that is not available;
+	 * the paths in the text are judged before the text is read, so such an asset is not loaded.
 	 * @param InVariableName The name of the variable.
 	 * @param InValue The new default value as text.
 	 * @return True if the value was set. */

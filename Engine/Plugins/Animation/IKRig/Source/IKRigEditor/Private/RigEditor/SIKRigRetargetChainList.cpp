@@ -860,8 +860,9 @@ void SIKRigRetargetChainList::MirrorSelectedChains() const
 				{
 					AssetController->ConnectGoalToSolver(GoalOnNewChain->GoalName, SolverIndex);
 				}
-				else
+				else if (AssetController->IsGoalConnectedToSolver(GoalOnNewChain->GoalName, SolverIndex))
 				{
+					// only a connected goal can be disconnected; the controller refuses the others as a script error
 					AssetController->DisconnectGoalFromSolver(GoalOnNewChain->GoalName, SolverIndex);
 				}
 			}
