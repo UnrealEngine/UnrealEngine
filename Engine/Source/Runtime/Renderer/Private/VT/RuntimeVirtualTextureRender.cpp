@@ -1907,14 +1907,7 @@ namespace RuntimeVirtualTexture
 			return PermutationVector.Get<FBCnQuality>() == GetBCnQualityPermutation(Parameters.Platform);
 		}
 
-		FShader_VirtualTextureCompress()
-		{}
-
-		FShader_VirtualTextureCompress(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FGlobalShader(Initializer)
-		{
-			Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
-		}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCompress, FGlobalShader);
 	};
 
 	template< ERuntimeVirtualTextureMaterialType MaterialType >
@@ -2022,14 +2015,8 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler2)
 		END_SHADER_PARAMETER_STRUCT()
 
-		FShader_VirtualTextureCopy()
-		{}
-
-		FShader_VirtualTextureCopy(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FGlobalShader(Initializer)
-		{
-			Bindings.BindForLegacyShaderParameters(this, Initializer.PermutationId, Initializer.ParameterMap, *FParameters::FTypeInfo::GetStructMetadata());
-		}
+		FShader_VirtualTextureCopy() = default;
+		FShader_VirtualTextureCopy(const ShaderMetaType::CompiledShaderInitializerType& Initializer) : FGlobalShader(Initializer) {}
 
 		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
 		{
@@ -2043,13 +2030,7 @@ namespace RuntimeVirtualTexture
 	{
 	public:
 		DECLARE_SHADER_TYPE(FShader_VirtualTextureCopy_VS, Global);
-
-		FShader_VirtualTextureCopy_VS()
-		{}
-
-		FShader_VirtualTextureCopy_VS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FShader_VirtualTextureCopy(Initializer)
-		{}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCopy_VS, FShader_VirtualTextureCopy);
 	};
 
 	IMPLEMENT_SHADER_TYPE(, FShader_VirtualTextureCopy_VS, TEXT("/Engine/Private/VirtualTextureCompress.usf"), TEXT("CopyVS"), SF_Vertex);
@@ -2060,13 +2041,7 @@ namespace RuntimeVirtualTexture
 	public:
 		typedef FShader_VirtualTextureCopy_PS< MaterialType > ClassName; // typedef is only so that we can use in DECLARE_SHADER_TYPE macro
 		DECLARE_SHADER_TYPE(ClassName, Global);
-
-		FShader_VirtualTextureCopy_PS()
-		{}
-
-		FShader_VirtualTextureCopy_PS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
-			: FShader_VirtualTextureCopy(Initializer)
-		{}
+		SHADER_USE_PARAMETER_STRUCT(FShader_VirtualTextureCopy_PS, FShader_VirtualTextureCopy);
 	};
 
 	IMPLEMENT_SHADER_TYPE(template<>, FShader_VirtualTextureCopy_PS< ERuntimeVirtualTextureMaterialType::BaseColor >, TEXT("/Engine/Private/VirtualTextureCompress.usf"), TEXT("CopyBaseColorPS"), SF_Pixel);
