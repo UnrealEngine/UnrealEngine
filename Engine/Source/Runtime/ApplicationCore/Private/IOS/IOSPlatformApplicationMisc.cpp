@@ -247,6 +247,11 @@ bool FIOSPlatformApplicationMisc::IsMotionDataEnabled()
 
 void FIOSPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 #if !PLATFORM_TVOS
 	CFStringRef CocoaString = FPlatformString::TCHARToCFString(Str);
 	UIPasteboard* Pasteboard = [UIPasteboard generalPasteboard];
@@ -256,6 +261,11 @@ void FIOSPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FIOSPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 #if !PLATFORM_TVOS
 	UIPasteboard* Pasteboard = [UIPasteboard generalPasteboard];
 	NSString* CocoaString = [Pasteboard string];

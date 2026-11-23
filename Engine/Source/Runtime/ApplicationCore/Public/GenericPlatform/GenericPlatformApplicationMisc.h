@@ -316,6 +316,15 @@ struct FGenericPlatformApplicationMisc
 	/** Pastes in text from the operating system clipboard. */
 	static APPLICATIONCORE_API void ClipboardPaste(class FString& Dest);
 
+	/** Returns true when Platform.UseInProcessClipboard is enabled; used by platform overrides to redirect to in-process clipboard. */
+	static APPLICATIONCORE_API bool IsUsingInProcessClipboard();
+
+	/** Copies text into the in-process clipboard buffer (no OS interaction). */
+	static APPLICATIONCORE_API void InProcessClipboardCopy(const TCHAR* Str);
+
+	/** Reads text from the in-process clipboard buffer (no OS interaction). */
+	static APPLICATIONCORE_API void InProcessClipboardPaste(FString& Dest);
+
 	/**
 	 * Gets the physical size of the screen if possible.  Some platforms lie, some platforms don't know.
 	 */
