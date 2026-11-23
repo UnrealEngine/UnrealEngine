@@ -413,7 +413,7 @@ namespace UE::Groom::Private
 					{	
 						const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
 						{
-							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
+							const int32 ValidLod = SkinnedMeshComponent->GetRenderLODIndex();
 							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))
 							{
 								NumInvocations += MeshRenderData.LODRenderData[ValidLod].RenderSections.Num();
@@ -454,7 +454,7 @@ namespace UE::Groom::Private
 					{
 						const FSkeletalMeshRenderData& MeshRenderData = MeshObject->GetSkeletalMeshRenderData();
 						{
-							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
+							const int32 ValidLod = SkinnedMeshComponent->GetRenderLODIndex();
 							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))
 							{
 								const FSkeletalMeshLODRenderData& LodRenderData = MeshRenderData.LODRenderData[ValidLod];

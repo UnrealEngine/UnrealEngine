@@ -12,6 +12,7 @@
 #include "GroomSolverComponent.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "RenderingThread.h"
 #include "SkeletalRenderPublic.h"
 #include "Tests/AutomationCommon.h"
@@ -144,6 +145,56 @@ bool FDeformerGroomCollisionLodKeyTest::RunTest(const FString& Parameters)
 	const int32 StaticKey = ComponentSource->GetLodIndex(World.MakeSolver(*World.StaticCollider));
 	TestEqual(TEXT("Both colliders are at LOD 0"), World.GPUSkinnedCollider->GetPredictedLODLevel(), World.StaticCollider->GetPredictedLODLevel());
 	TestNotEqual(TEXT("A readable collider and an unreadable one at the same LOD have different keys"), GPUSkinnedKey, StaticKey);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDeformerGroomCollisionRenderLodTest, "System.Plugins.HairStrands.Deformer.Collision.InvocationsUseRenderLOD",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDeformerGroomCollisionRenderLodTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Groom::CollisionTests;
+
+	FColliderWorld World;
+	if (!World.Initialize(*this))
+	{
+		return !HasAnyErrors();
+	}
+
+	// A predicted LOD past the mesh LODs is clamped to the last one when it is sent to the mesh object.
+	USkeletalMeshComponent& Collider = *World.GPUSkinnedCollider;
+	const int32 NumLODs = Collider.GetSkinnedAsset()->GetLODNum();
+	Collider.SetPredictedLODLevel(NumLODs);
+	const int32 RenderLOD = Collider.GetRenderLODIndex();
+	if (!TestEqual(TEXT("The render LOD is clamped to the last LOD"), RenderLOD, NumLODs - 1))
+	{
+		return false;
+	}
+
+	const int32 NumSections = Collider.MeshObject->GetSkeletalMeshRenderData().LODRenderData[RenderLOD].RenderSections.Num();
+	const UOptimusGroomCollisionComponentSource* ComponentSource = GetDefault<UOptimusGroomCollisionComponentSource>();
+	const UGroomSolverComponent* Solver = World.MakeSolver(Collider);
+	const int32 LodKey = ComponentSource->GetLodIndex(Solver);
+
+	Collider.SetPredictedLODLevel(NumLODs - 1);
+	TestEqual(TEXT("Predicted LODs that render the same LOD share a key"), ComponentSource->GetLodIndex(Solver), LodKey);
+	Collider.SetPredictedLODLevel(NumLODs);
+
+	TestEqual(TEXT("The collider has an invocation per section of the render LOD"), ComponentSource->GetDefaultNumInvocations(Solver, LodKey), static_cast<uint32>(NumSections));
+
+	TArray<int32> VertexCounts;
+	ComponentSource->GetComponentElementCountsForExecutionDomain(UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Vertices, Solver, LodKey, VertexCounts);
+	if (!TestEqual(TEXT("The collider has a vertex count per section of the render LOD"), VertexCounts.Num(), NumSections))
+	{
+		return false;
+	}
+
+	const FSkeletalMeshLODRenderData& RenderLODData = Collider.MeshObject->GetSkeletalMeshRenderData().LODRenderData[RenderLOD];
+	for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+	{
+		TestEqual(TEXT("Each vertex count is its render LOD section's"), VertexCounts[SectionIndex], static_cast<int32>(RenderLODData.RenderSections[SectionIndex].NumVertices));
+	}
+
 	return true;
 }
 

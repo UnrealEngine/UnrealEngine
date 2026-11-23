@@ -234,9 +234,10 @@ void UOptimusHalfEdgeDataProvider::ValidateSkinnedAsset()
 		{
 			ValidatedAssets.Add(Asset);
 					
-			if (FSkeletalMeshObject* MeshObject = SkinnedMeshInterface->GetMeshObject())
+			const int32 RenderLODIndex = SkinnedMesh->GetRenderLODIndex();
+			if (RenderLODIndex != INDEX_NONE)
 			{
-				if (!Asset->HasHalfEdgeBuffer(MeshObject->GetLOD()))
+				if (!Asset->HasHalfEdgeBuffer(RenderLODIndex))
 				{
 					UE_LOGF(LogOptimusCore, Warning,
 						   "Please add Deformer Graph %ls to TargetMeshDeformers of Skeletal Mesh Asset %ls to "

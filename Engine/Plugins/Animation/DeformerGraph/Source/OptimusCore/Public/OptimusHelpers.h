@@ -158,6 +158,7 @@ namespace Optimus
 		const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
 		TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,
 		TWeakObjectPtr<const UActorComponent> InWeakComponent,
+		int32& OutLodIndex,
 		TArray<int32>& OutInvocationThreadCount
 		);
 	

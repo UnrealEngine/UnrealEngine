@@ -378,6 +378,7 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 	const TVariant<Expression::FExpressionObject, Expression::FParseError>& InParseResult,
 	TWeakObjectPtr<const UOptimusComponentSource> InComponentSource,
 	TWeakObjectPtr<const UActorComponent> InWeakComponent,
+	int32& OutLodIndex,
 	TArray<int32>& OutInvocationThreadCount
 	)
 {
@@ -385,15 +386,17 @@ bool Optimus::EvaluateExecutionDomainExpressionParseResult(
 	{
 		return false;
 	}
-	
+
+	const UActorComponent* Component = InWeakComponent.Get();
+	const int32 LodIndex = InComponentSource->GetLodIndex(Component);
+	OutLodIndex = LodIndex;
+
 	using namespace Expression;
 	if (InParseResult.IsType<FParseError>())
 	{
 		return false;
 	}
 
-	const UActorComponent* Component = InWeakComponent.Get();
-	int32 LodIndex = InComponentSource->GetLodIndex(Component);
 	int32 NumInvocations = InComponentSource->GetDefaultNumInvocations(Component, LodIndex);
 
 	// In some cases the component can be set to an unusable state intentionally

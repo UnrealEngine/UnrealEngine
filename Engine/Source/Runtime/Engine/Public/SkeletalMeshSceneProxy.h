@@ -310,6 +310,9 @@ protected:
 	 *  texel factors and feeds the editor streaming-accuracy viewmodes. */
 	float StreamingDistanceMultiplier = 1.0f;
 
+	/** Adds the textures Material samples at the UV density of UseMaterialIndex, scaled by StreamingDistanceMultiplier. */
+	ENGINE_API void GetMaterialStreamableRenderAssetInfo(const IMaterial& Material, int32 UseMaterialIndex, const FBoxSphereBounds& InPrimitiveBounds, EMaterialQualityLevel::Type QualityLevel, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const;
+
 	ENGINE_API void GetDynamicElementsSection(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap,
 									const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, bool bSectionSelected,
 								   const FSectionElementInfo& SectionElementInfo, bool bInSelectable, FMeshElementCollector& Collector) const;

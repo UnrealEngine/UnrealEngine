@@ -7,6 +7,7 @@
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "OptimusDataDomain.h"
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ShaderCompilerCore.h"
@@ -252,6 +253,15 @@ void FOptimusSkinnedMeshReadDataProviderProxy::AllocateResources(FRDGBuilder& Gr
 		: nullptr;
 	DeformedColorBufferSRV = DeformedColorBuffer ? GraphBuilder.CreateSRV(DeformedColorBuffer, PF_R8G8B8A8) : nullptr;
 	WhiteColorBufferSRV = GraphBuilder.CreateSRV(White, PF_R8G8B8A8);
+
+	// Leave the deformed buffers readable as vertex streams after this graph, even when it only reads them.
+	for (FRDGBuffer* DeformedBuffer : {DeformedPositionBuffer, DeformedTangentBuffer, DeformedColorBuffer})
+	{
+		if (DeformedBuffer)
+		{
+			InAllocationData.ExternalAccessQueue.AddUnique(DeformedBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+		}
+	}
 }
 
 void FOptimusSkinnedMeshReadDataProviderProxy::GatherDispatchData(FDispatchData const& InDispatchData)

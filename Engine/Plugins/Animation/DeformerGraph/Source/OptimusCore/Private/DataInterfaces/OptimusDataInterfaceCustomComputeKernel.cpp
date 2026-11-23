@@ -122,9 +122,10 @@ void UOptimusCustomComputeKernelDataProvider::InitFromDataInterface(const UOptim
 
 FComputeDataProviderRenderProxy* UOptimusCustomComputeKernelDataProvider::GetRenderProxy()
 {
+	int32 LodIndex = INDEX_NONE;
 	TArray<int32> InvocationCounts;
 
-	Optimus::EvaluateExecutionDomainExpressionParseResult(ParseResult, WeakComponentSource, WeakComponent,InvocationCounts);
+	Optimus::EvaluateExecutionDomainExpressionParseResult(ParseResult, WeakComponentSource, WeakComponent, LodIndex, InvocationCounts);
 	
 	FOptimusCustomComputeKernelDataProviderProxy* Proxy = new FOptimusCustomComputeKernelDataProviderProxy(MoveTemp(InvocationCounts));
 	return Proxy;

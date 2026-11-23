@@ -278,13 +278,14 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 		ExpandTowardsLeaf = FMath::Max(0, ExpandTowardsLeaf);
 		
 		FSkeletalMeshObject* SkeletalMeshObject = SkinnedMeshInterface->GetMeshObject();
-		// Not a good idea to get lod from mesh object, which is from last frame and not updated until later by render thread.
-		// So using predicted lod level here, which mirrors the way we get lod during SendRenderDynamicData_Concurrent
-		const int32 CurrentLodIndex = SkinnedMeshInterface->GetPredictedLODLevel();
+		// The mesh object's LOD is last frame's until the render thread updates it; this is the LOD sent to it this frame.
+		const int32 CurrentLodIndex = FMath::Max(SkeletalMesh->GetRenderLODIndex(), 0);
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const& CurrentLodRenderData = SkeletalMeshRenderData.LODRenderData[CurrentLodIndex];
 
-		if (!Optimus::IsSkinWeightProfileAvailable(CurrentLodRenderData, SkinWeightProfile))
+		// A LOD without the profile reads the regular skin weights, so only a profile that hasn't loaded yet holds the mask back.
+		const bool bIsProfileLoading = CurrentLodRenderData.SkinWeightProfilesData.ContainsProfile(SkinWeightProfile) && !Optimus::IsSkinWeightProfileAvailable(CurrentLodRenderData, SkinWeightProfile);
+		if (bIsProfileLoading)
 		{
 			Optimus::RequestSkinWeightProfileForDeformer(SkeletalMesh.Get(), SkinWeightProfile, CurrentLodIndex);
 		}

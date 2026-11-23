@@ -39,7 +39,13 @@ TArray<FName> UOptimusSkinnedMeshComponentSource::GetExecutionDomains() const
 int32 UOptimusSkinnedMeshComponentSource::GetLodIndex(const UActorComponent* InComponent) const
 {
 	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(InComponent);
-	return SkinnedMeshComponent ? SkinnedMeshComponent->GetSkinnedMeshComponentInterface()->GetPredictedLODLevel() : 0;
+	if (!SkinnedMeshComponent)
+	{
+		return 0;
+	}
+
+	const int32 RenderLODIndex = SkinnedMeshComponent->GetRenderLODIndex();
+	return RenderLODIndex != INDEX_NONE ? RenderLODIndex : SkinnedMeshComponent->GetPredictedLODLevel();
 }
 
 uint32 UOptimusSkinnedMeshComponentSource::GetDefaultNumInvocations(const UActorComponent* InComponent,

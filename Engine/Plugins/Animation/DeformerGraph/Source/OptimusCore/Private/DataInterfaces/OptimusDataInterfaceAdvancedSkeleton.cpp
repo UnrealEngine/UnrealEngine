@@ -821,7 +821,7 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 		}
 		
 		FSkeletalMeshObject* SkeletalMeshObject = SkeletalMesh->MeshObject;
-		const int32 LodIndex = SkeletalMeshObject->GetLOD();
+		const int32 LodIndex = FMath::Max(SkeletalMesh->GetRenderLODIndex(), 0);
 		const FSkeletalMeshRenderData& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		const FSkeletalMeshLODRenderData& LodRenderData = SkeletalMeshRenderData.LODRenderData[LodIndex];
 

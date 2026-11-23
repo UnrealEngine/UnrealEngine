@@ -243,8 +243,7 @@ bool FOptimusSkinnedMeshWriteDataProviderProxy::IsValid(FValidationData const& I
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 
-	// this mismatch can happen during map load for one frame sometimes, when predicted lod != actual lod
-	// TODO: avoid the mismatch in the first place, use actual lod to query NumInvocations
+	// The invocation count comes from the game thread's render LOD, which can differ from the mesh object's LOD for a frame.
 	if (LodRenderData->RenderSections.Num() != InValidationData.NumInvocations)
 	{
 		return false;

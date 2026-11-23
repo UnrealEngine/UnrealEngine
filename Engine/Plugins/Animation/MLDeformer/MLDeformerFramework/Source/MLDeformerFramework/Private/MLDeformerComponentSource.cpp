@@ -41,8 +41,7 @@ int32 UMLDeformerComponentSource::GetLodIndex(const UActorComponent* InComponent
 	const UMLDeformerComponent* DeformerComponent = Cast<UMLDeformerComponent>(InComponent);
 	const UMLDeformerModelInstance* ModelInstance = DeformerComponent ? DeformerComponent->GetModelInstance() : nullptr;
 	const USkeletalMeshComponent* SkeletalMeshComponent = ModelInstance ? ModelInstance->GetSkeletalMeshComponent() : nullptr;
-	const FSkeletalMeshObject* SkeletalMeshObject = SkeletalMeshComponent ? SkeletalMeshComponent->MeshObject : nullptr;
-	return SkeletalMeshObject ? SkeletalMeshObject->GetLOD() : 0;
+	return SkeletalMeshComponent ? FMath::Max(SkeletalMeshComponent->GetRenderLODIndex(), 0) : 0;
 }
 
 

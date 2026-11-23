@@ -222,7 +222,7 @@ int32 UOptimusGroomCollisionComponentSource::GetLodIndex(const UActorComponent* 
 				uint32 ColliderKey = 0;
 				if (const FSkeletalMeshObject* MeshObject = UE::Groom::Private::GetCollisionMeshObject(*SkinnedMeshComponent))
 				{
-					ColliderKey = HashCombineFast(GetTypeHash(&MeshObject->GetSkeletalMeshRenderData()), GetTypeHash(SkinnedMeshComponent->GetPredictedLODLevel() + 1));
+					ColliderKey = HashCombineFast(GetTypeHash(&MeshObject->GetSkeletalMeshRenderData()), GetTypeHash(SkinnedMeshComponent->GetRenderLODIndex() + 1));
 				}
 				LODKey = HashCombineFast(LODKey, ColliderKey);
 			}

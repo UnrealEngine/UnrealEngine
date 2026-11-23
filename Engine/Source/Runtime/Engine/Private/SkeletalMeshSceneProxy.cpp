@@ -462,9 +462,6 @@ FSkeletalMeshSceneProxy::~FSkeletalMeshSceneProxy()
 
 void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBounds& InPrimitiveBounds, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
 {
-	// Parity with the component gather (see USkinnedMeshComponent::GetStreamingRenderAssetInfo):
-	// scales the material texture entries only, not the mesh entry below.
-	const float ComponentScaling = StreamingDistanceMultiplier;
 	const EMaterialQualityLevel::Type QualityLevel = GetCurrentMaterialQualityLevelChecked();
 	for (const FLODSectionElements& LOD : LODSections)
 	{
@@ -472,20 +469,7 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 		{
 			if (const IMaterial* ShadingMaterial = Section.StreamingMaterial)
 			{
-				const static FMeshUVChannelInfo Fallback(1.0f);
-				const FMeshUVChannelInfo* UVChannelData = SkinnedAsset->GetUVChannelData(Section.UseMaterialIndex);
-				const FMeshUVChannelInfo* UsedUVChannelData = UVChannelData ? UVChannelData : &Fallback;
-
-				if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = ShadingMaterial->GetCachedTexturesSamplingInfo())
-				{
-					CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, ComponentScaling, *UsedUVChannelData, QualityLevel, OutStreamableRenderAssets);
-				}
-				else
-				{
-					// Unexpected - Cache unavailable
-					// Skip this material, the streamer won't see this material's textures.
-					ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *ShadingMaterial->GetUObject()->GetName());
-				}
+				GetMaterialStreamableRenderAssetInfo(*ShadingMaterial, Section.UseMaterialIndex, InPrimitiveBounds, QualityLevel, OutStreamableRenderAssets);
 			}
 		}
 	}
@@ -511,6 +495,25 @@ void FSkeletalMeshSceneProxy::GetStreamableRenderAssetInfo(const FBoxSphereBound
 			const bool bAffectedByComponentScale = false;
 			OutStreamableRenderAssets.Add(FStreamingRenderAssetPrimitiveInfo(SkinnedAsset, InPrimitiveBounds, TexelFactor, PackedRelativeBox_Identity, bAllowInvalidTexelFactorWhenUnregistered, bAffectedByComponentScale));
 		}
+	}
+}
+
+void FSkeletalMeshSceneProxy::GetMaterialStreamableRenderAssetInfo(const IMaterial& Material, int32 UseMaterialIndex, const FBoxSphereBounds& InPrimitiveBounds, EMaterialQualityLevel::Type QualityLevel, TArray<FStreamingRenderAssetPrimitiveInfo>& OutStreamableRenderAssets) const
+{
+	const static FMeshUVChannelInfo Fallback(1.0f);
+	const FMeshUVChannelInfo* UVChannelData = SkinnedAsset->GetUVChannelData(UseMaterialIndex);
+	const FMeshUVChannelInfo* UsedUVChannelData = UVChannelData ? UVChannelData : &Fallback;
+
+	if (TSharedPtr<const FMaterialCachedTexturesSamplingInfo> CachedSamplingInfo = Material.GetCachedTexturesSamplingInfo())
+	{
+		// Scales the material texture entries only, not the mesh entry.
+		CachedSamplingInfo->GetStreamingRenderAssetPrimitiveInfo(InPrimitiveBounds, StreamingDistanceMultiplier, *UsedUVChannelData, QualityLevel, OutStreamableRenderAssets);
+	}
+	else
+	{
+		// Unexpected - Cache unavailable
+		// Skip this material, the streamer won't see this material's textures.
+		ensureMsgf(IsRunningCookCommandlet(), TEXT("No cached texture sampling info for material %s; skipping its textures in the streaming report."), *Material.GetUObject()->GetName());
 	}
 }
 

@@ -250,21 +250,7 @@ bool UOptimusRawBufferDataProvider::GetLodAndInvocationElementCounts(
 	TArray<int32>& OutInvocationElementCounts
 	) const
 {
-	const UOptimusComponentSource* ComponentSourcePtr = ComponentSource.Get();
-	if (!ComponentSourcePtr)
-	{
-		return false;
-	}
-
-	const UActorComponent* ComponentPtr = Component.Get();
-	if (!ComponentPtr)
-	{
-		return false;
-	}
-
-	OutLodIndex = ComponentSourcePtr->GetLodIndex(ComponentPtr);
-
-	return Optimus::EvaluateExecutionDomainExpressionParseResult(DataDomainExpressionParseResult, ComponentSource, Component, OutInvocationElementCounts);
+	return Optimus::EvaluateExecutionDomainExpressionParseResult(DataDomainExpressionParseResult, ComponentSource, Component, OutLodIndex, OutInvocationElementCounts);
 }
 
 FComputeDataProviderRenderProxy* UOptimusTransientBufferDataProvider::GetRenderProxy()
