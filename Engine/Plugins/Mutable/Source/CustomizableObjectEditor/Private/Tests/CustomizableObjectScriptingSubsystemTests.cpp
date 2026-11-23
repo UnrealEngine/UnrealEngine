@@ -646,7 +646,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->AddLink(Object, Output->Path, Components->Path);
 
 			const FCustomizableObjectScriptingCompileResult Result = Scripting->CompileCustomizableObject(Object, false);
-			TestEqual(TEXT("Result"), Result.Result, FString(TEXT("Success")));
+			TestEqual(TEXT("Compile result"), Result.Result, FString(TEXT("Success")));
 			TestTrue(TEXT("No errors"), Result.Errors.IsEmpty());
 
 			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
@@ -671,7 +671,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\"),bDisableMeshStreaming=True))") } });
 
 			const FCustomizableObjectScriptingCompileResult Result = Scripting->CompileCustomizableObject(Object, false);
-			if (!TestEqual(TEXT("Result"), Result.Result, FString(TEXT("Success"))))
+			if (!TestEqual(TEXT("Compile result"), Result.Result, FString(TEXT("Success"))))
 			{
 				return;
 			}
