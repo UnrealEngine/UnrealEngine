@@ -36,6 +36,16 @@ struct FUBTTargetLine
 	bool bDiscoveredPlatform = false;
 };
 
+/** One class of a .Target.cs source. */
+struct FUBTTargetClassInfo
+{
+	FString BaseClass;
+	TArray<FString> Platforms;
+	bool bHasAttribute = false;
+	/** An attribute allows every platform, or could not be read. */
+	bool bAnyPlatform = false;
+};
+
 class FUBTValidator : public FValidatorRunExecutable
 {
 
@@ -51,7 +61,10 @@ protected:
 	virtual void StopInternalValidations() override;
 	virtual void ValidationFinished(const bool bHasPassed) override;
 
-	/** Sorts InFiles into TargetList lines; files no line covers go to OutUnassignedFiles. */
+	/**
+	 * Sorts InFiles into TargetList lines; files no line covers go to OutUnassignedFiles, except the files of programs that do not
+	 * support the selected platform, which go to UnsupportedProgramFiles with a warning in UnsupportedProgramWarnings.
+	 */
 	void BuildTargetLines(const TArray<FString>& InFiles, const FUBTTargetSelection& InSelection, TArray<FUBTTargetLine>& OutLines, TArray<FString>& OutUnassignedFiles);
 	FString FormatTargetLine(const FUBTTargetLine& InLine, const FString& InFileListPath) const;
 	/** UBT platforms for a file under Platforms/<Name>/, empty when it builds for the selected platform. */
@@ -75,7 +88,25 @@ protected:
 	TSet<FString> ExtractUprojectFiles(const TArray<FString>& InFiles);
 	FString CreateFileList(const TArray<FString>& InFiles, const FString& InDirectory);
 	TArray<FString> FilterFiles(const TArray<FString>& InFiles, const FString& InDirectory, const TArray<FString>& InExcludeDirectories);
-	void FilterProgramFiles(const TArray<FString>& InFiles, TArray<FString>& OutNotProgramFiles, TMap<FString, TArray<FString>>& OutProgramFiles, TArray<FString>& OutUnassignedFiles);
+	/** OutProgramTargetFiles maps a program target name to its .Target.cs path; targets from ProgramTargetOverrides have none. */
+	void FilterProgramFiles(const TArray<FString>& InFiles, TArray<FString>& OutNotProgramFiles, TMap<FString, TArray<FString>>& OutProgramFiles, TMap<FString, FString>& OutProgramTargetFiles, TArray<FString>& OutUnassignedFiles);
+
+	/**
+	 * The classes of a .Target.cs source with their base class and [SupportedPlatforms(...)] attributes. UnrealPlatformClass
+	 * arguments are expanded as UBT does; UnrealPlatformClass.All or an argument that cannot be read sets bAnyPlatform.
+	 */
+	static void ParseTargetClasses(const FString& InTargetSource, TMap<FString, FUBTTargetClassInfo>& OutClasses);
+
+	/**
+	 * Platforms of the program target InTargetName, from the attributes of its <Name>Target class or, like UBT, of the nearest base
+	 * class that has some. Base classes are looked up in the .Target.cs files of InTargetFile's folder and the folders above it
+	 * under Source/Programs. Returns false, meaning any platform may be supported, when no class in the chain has an attribute,
+	 * a class is not found, or an attribute cannot be resolved.
+	 */
+	bool GetProgramSupportedPlatforms(const FString& InTargetName, const FString& InTargetFile, TArray<FString>& OutPlatforms) const;
+
+	/** Reads a .Target.cs file, virtual so tests can fake the file. */
+	virtual bool LoadTargetSource(const FString& InTargetFile, FString& OutSource) const;
 
 	/** File system lookup used to find .uproject, .Build.cs and .Target.cs files, virtual so tests can fake the tree. */
 	virtual TArray<FString> FindFilesInDirectory(const FString& InDirectory, const FString& InWildcard) const;
@@ -108,6 +139,9 @@ protected:
 	TArray<FUBTTargetLine> PendingLines;
 	TArray<FString> SDKCheckOutput;
 	TSet<FString> UncompiledFiles;
+	/** Filled by BuildTargetLines. */
+	TArray<FString> UnsupportedProgramFiles;
+	TArray<FString> UnsupportedProgramWarnings;
 	TUniquePtr<FProcessWrapper> SDKCheckProcess;
 	bool bSDKCheckPending = false;
 	bool bMissingPlatformSDKFailure = false;

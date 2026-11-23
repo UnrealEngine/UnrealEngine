@@ -119,7 +119,47 @@ public:
 		FakeFiles.FindOrAdd(InDirectory).Add(InFileName);
 	}
 
+	void SetFakeTargetSource(const FString& InTargetFile, const FString& InSource)
+	{
+		FakeTargetSources.Add(InTargetFile, InSource);
+	}
+
+	const TArray<FString>& GetUnsupportedProgramFiles() const { return UnsupportedProgramFiles; }
+	const TArray<FString>& GetUnsupportedProgramWarnings() const { return UnsupportedProgramWarnings; }
+
+	static TMap<FString, FUBTTargetClassInfo> TestParseTargetClasses(const FString& InTargetSource)
+	{
+		TMap<FString, FUBTTargetClassInfo> Classes;
+		ParseTargetClasses(InTargetSource, Classes);
+		return Classes;
+	}
+
+	bool TestGetProgramSupportedPlatforms(const FString& InTargetName, const FString& InTargetFile, TArray<FString>& OutPlatforms) const
+	{
+		return GetProgramSupportedPlatforms(InTargetName, InTargetFile, OutPlatforms);
+	}
+
+	void TestBuildTargetLinesForPlatform(const TArray<FString>& InFiles, const FString& InPlatform, TArray<FUBTTargetLine>& OutLines, TArray<FString>& OutUnassignedFiles)
+	{
+		FUBTTargetSelection Selection;
+		Selection.EngineDir = TEXT("/d/root/Engine");
+		Selection.Platform = InPlatform;
+		Selection.Configuration = TEXT("Development");
+		Selection.TargetTypes = { TEXT("Game") };
+		BuildTargetLines(InFiles, Selection, OutLines, OutUnassignedFiles);
+	}
+
 protected:
+	virtual bool LoadTargetSource(const FString& InTargetFile, FString& OutSource) const override
+	{
+		const FString* Source = FakeTargetSources.Find(InTargetFile);
+		if(Source != nullptr)
+		{
+			OutSource = *Source;
+		}
+		return Source != nullptr;
+	}
+
 	virtual TArray<FString> FindFilesInDirectory(const FString& InDirectory, const FString& InWildcard) const override
 	{
 		TArray<FString> Result;
@@ -209,6 +249,7 @@ public:
 
 private:
 	TMap<FString, TArray<FString>> FakeFiles;
+	TMap<FString, FString> FakeTargetSources;
 	TMap<FString, TMap<FString, FString>> FakeProjectTargets;
 };
 
@@ -313,6 +354,127 @@ GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidato
 	CHECK_EQUALS(TEXT("One program line"), Lines.Num(), 1);
 	CHECK_EQUALS(TEXT("Program target name"), Lines.Num() == 1 ? Lines[0].Target : FString(), FString(TEXT("Tool")));
 	CHECK_EQUALS(TEXT("No unassigned files"), Unassigned.Num(), 0);
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramUnsupportedOnPlatformIsSkipped", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper;
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Programs/Mac/MacTool"), TEXT("MacTool.Build.cs"));
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Programs/Mac/MacTool"), TEXT("MacTool.Target.cs"));
+	Helper.SetFakeTargetSource(TEXT("/d/root/Engine/Source/Programs/Mac/MacTool/MacTool.Target.cs"), TEXT("using UnrealBuildTool;\n\n[SupportedPlatforms(\"Mac\")]\npublic class MacToolTarget : TargetRules\n{\n}\n"));
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Programs/Tool"), TEXT("Tool.Build.cs"));
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Programs/Tool"), TEXT("Tool.Target.cs"));
+	Helper.SetFakeTargetSource(TEXT("/d/root/Engine/Source/Programs/Tool/Tool.Target.cs"), TEXT("[SupportedPlatforms(\"Win64\", \"Mac\")]\npublic class ToolTarget : TargetRules\n"));
+
+	TArray<FUBTTargetLine> Lines;
+	TArray<FString> Unassigned;
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogValidators, ELogVerbosity::Error);
+		Helper.TestBuildTargetLines({ TEXT("/d/root/Engine/Source/Programs/Mac/MacTool/Private/alpha.cpp"), TEXT("/d/root/Engine/Source/Programs/Tool/Private/beta.cpp") }, { TEXT("Editor") }, Lines, Unassigned);
+	}
+
+	CHECK_EQUALS(TEXT("Only the Win64 program gets a line"), Lines.Num(), 1);
+	CHECK_EQUALS(TEXT("Line is for the supported program"), Lines.Num() == 1 ? Lines[0].Target : FString(), FString(TEXT("Tool")));
+	CHECK_MESSAGE(TEXT("Skipped program's file is not reported again as unassigned"), Unassigned.IsEmpty());
+	CHECK_EQUALS(TEXT("Skipped program's file is recorded"), Helper.GetUnsupportedProgramFiles().Num(), 1);
+	CHECK_EQUALS(TEXT("Recorded file is the Mac program's"), Helper.GetUnsupportedProgramFiles().Num() == 1 ? Helper.GetUnsupportedProgramFiles()[0] : FString(), FString(TEXT("/d/root/Engine/Source/Programs/Mac/MacTool/Private/alpha.cpp")));
+	CHECK_EQUALS(TEXT("One warning for the skipped program"), Helper.GetUnsupportedProgramWarnings().Num(), 1);
+	CHECK_MESSAGE(TEXT("Warning names the program and its platform"), Helper.GetUnsupportedProgramWarnings().Num() == 1 && Helper.GetUnsupportedProgramWarnings()[0].Contains(TEXT("Program MacTool only supports Mac")));
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::ParseTargetClasses", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	auto Parse = [](const TCHAR* InSource, const TCHAR* InClass) -> FUBTTargetClassInfo
+	{
+		const TMap<FString, FUBTTargetClassInfo> Classes = FUBTValidatorTestHelper::TestParseTargetClasses(InSource);
+		const FUBTTargetClassInfo* Info = Classes.Find(InClass);
+		return Info != nullptr ? *Info : FUBTTargetClassInfo{ TEXT("<missing>") };
+	};
+
+	FUBTTargetClassInfo Info = Parse(TEXT("[SupportedPlatforms(\"Mac\")]\npublic class ToolTarget : TargetRules\n{\n}"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("String literal"), Info.bHasAttribute && !Info.bAnyPlatform && Info.Platforms == TArray<FString>{ TEXT("Mac") });
+	CHECK_EQUALS(TEXT("Base class"), Info.BaseClass, FString(TEXT("TargetRules")));
+
+	Info = Parse(TEXT("  [SupportedPlatforms(UnrealTargetPlatform.Win64, UnrealTargetPlatform.Linux)]\n  public sealed class ToolTarget : UnrealBuildTool.TargetRules {"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("Enum values"), Info.Platforms == TArray<FString>({ TEXT("Win64"), TEXT("Linux") }));
+	CHECK_EQUALS(TEXT("Namespace is stripped from the base"), Info.BaseClass, FString(TEXT("TargetRules")));
+
+	Info = Parse(TEXT("[SupportedPlatforms(\"Mac\")]\n[SupportedPlatforms(\"Linux\")]\nclass ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_EQUALS(TEXT("Several attributes combine"), Info.Platforms.Num(), 2);
+
+	Info = Parse(TEXT("[SupportedPlatforms(UnrealPlatformClass.Desktop)]\npublic class ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("Desktop class is expanded"), !Info.bAnyPlatform && Info.Platforms.Contains(TEXT("Win64")) && Info.Platforms.Contains(TEXT("Mac")) && !Info.Platforms.Contains(TEXT("PS4")));
+
+	Info = Parse(TEXT("[SupportedPlatforms(UnrealPlatformClass.All)]\npublic class ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("All allows any platform"), Info.bHasAttribute && Info.bAnyPlatform);
+
+	Info = Parse(TEXT("[SupportedPlatforms(SomeHelper.Platforms)]\npublic class ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("Unreadable argument allows any platform"), Info.bAnyPlatform);
+
+	Info = Parse(TEXT("[SupportedPlatforms(\"Win64\")] public class ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("Attribute on the class line"), Info.Platforms == TArray<FString>{ TEXT("Win64") });
+
+	Info = Parse(TEXT("// [SupportedPlatforms(\"Mac\")]\npublic class ToolTarget : TargetRules"), TEXT("ToolTarget"));
+	CHECK_FALSE_MESSAGE(TEXT("Commented out attribute"), Info.bHasAttribute);
+
+	const FString TwoClasses = TEXT("[SupportedPlatforms(\"Win64\")]\npublic abstract class ToolBaseTarget : TargetRules\n{\n\tLog(\"Not a class here\");\n}\n\npublic class ToolTarget : ToolBaseTarget\n{\n}\n");
+	Info = Parse(*TwoClasses, TEXT("ToolBaseTarget"));
+	CHECK_MESSAGE(TEXT("Attribute belongs to the first class"), Info.bHasAttribute && Info.Platforms == TArray<FString>{ TEXT("Win64") });
+	Info = Parse(*TwoClasses, TEXT("ToolTarget"));
+	CHECK_MESSAGE(TEXT("Second class has no attribute of its own"), !Info.bHasAttribute && Info.BaseClass == TEXT("ToolBaseTarget"));
+	CHECK_EQUALS(TEXT("Only declarations are classes"), FUBTValidatorTestHelper::TestParseTargetClasses(TwoClasses).Num(), 2);
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::GetProgramSupportedPlatforms", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper;
+	const FString Dir = TEXT("/d/root/Engine/Source/Programs/Group/Tool");
+	Helper.AddFakeFile(Dir, TEXT("Tool2022.Target.cs"));
+	Helper.AddFakeFile(Dir, TEXT("Tool2023.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Tool2022.Target.cs"), TEXT("[SupportedPlatforms(\"Win64\")]\npublic abstract class ToolBaseTarget : TargetRules\n{\n}\npublic class Tool2022Target : ToolBaseTarget\n{\n}\n"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Tool2023.Target.cs"), TEXT("public class Tool2023Target : ToolBaseTarget\n{\n}\n"));
+	Helper.AddFakeFile(TEXT("/d/root/Engine/Source/Programs/Group"), TEXT("Shared.Target.cs"));
+	Helper.SetFakeTargetSource(TEXT("/d/root/Engine/Source/Programs/Group/Shared.Target.cs"), TEXT("[SupportedPlatforms(\"Linux\")]\npublic abstract class GroupBaseTarget : TargetRules\n{\n}\n"));
+	Helper.AddFakeFile(Dir, TEXT("Tool2024.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Tool2024.Target.cs"), TEXT("public class Tool2024Target : GroupBaseTarget\n{\n}\n"));
+	Helper.AddFakeFile(Dir, TEXT("Plain.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Plain.Target.cs"), TEXT("public class PlainTarget : TargetRules\n{\n}\n"));
+	Helper.AddFakeFile(Dir, TEXT("Lost.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Lost.Target.cs"), TEXT("public class LostTarget : MissingBaseTarget\n{\n}\n"));
+	Helper.AddFakeFile(Dir, TEXT("Loop.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Loop.Target.cs"), TEXT("public class LoopTarget : LoopTarget\n{\n}\n"));
+
+	TArray<FString> Platforms;
+	CHECK_MESSAGE(TEXT("Base in the same file"), Helper.TestGetProgramSupportedPlatforms(TEXT("Tool2022"), Dir / TEXT("Tool2022.Target.cs"), Platforms) && Platforms == TArray<FString>{ TEXT("Win64") });
+	CHECK_MESSAGE(TEXT("Base in a sibling file"), Helper.TestGetProgramSupportedPlatforms(TEXT("Tool2023"), Dir / TEXT("Tool2023.Target.cs"), Platforms) && Platforms == TArray<FString>{ TEXT("Win64") });
+	CHECK_MESSAGE(TEXT("Base in a parent folder"), Helper.TestGetProgramSupportedPlatforms(TEXT("Tool2024"), Dir / TEXT("Tool2024.Target.cs"), Platforms) && Platforms == TArray<FString>{ TEXT("Linux") });
+	CHECK_FALSE_MESSAGE(TEXT("No attribute in the chain"), Helper.TestGetProgramSupportedPlatforms(TEXT("Plain"), Dir / TEXT("Plain.Target.cs"), Platforms));
+	CHECK_FALSE_MESSAGE(TEXT("Base not found"), Helper.TestGetProgramSupportedPlatforms(TEXT("Lost"), Dir / TEXT("Lost.Target.cs"), Platforms));
+	CHECK_FALSE_MESSAGE(TEXT("Cycle ends"), Helper.TestGetProgramSupportedPlatforms(TEXT("Loop"), Dir / TEXT("Loop.Target.cs"), Platforms));
+}
+
+GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::DesktopProgramIsSkippedOnConsole", "[SubmitTool][Logic][Validators][FUBTValidator]")
+{
+	FUBTValidatorTestHelper Helper;
+	const FString Dir = TEXT("/d/root/Engine/Platforms/FakeConsole/Source/Programs/Worker");
+	Helper.AddFakeFile(Dir, TEXT("Worker.Build.cs"));
+	Helper.AddFakeFile(Dir, TEXT("Worker.Target.cs"));
+	Helper.SetFakeTargetSource(Dir / TEXT("Worker.Target.cs"), TEXT("[SupportedPlatforms(UnrealPlatformClass.Desktop)]\npublic class WorkerTarget : TargetRules\n{\n}\n"));
+
+	const TArray<FString> Files = { Dir / TEXT("Private/Worker.cpp") };
+	TArray<FUBTTargetLine> Lines;
+	TArray<FString> Unassigned;
+	{
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogValidators, ELogVerbosity::Error);
+		Helper.TestBuildTargetLinesForPlatform(Files, TEXT("FakeConsole"), Lines, Unassigned);
+	}
+	CHECK_MESSAGE(TEXT("No program line on a console"), !Lines.ContainsByPredicate([](const FUBTTargetLine& Line) { return Line.Target == TEXT("Worker"); }));
+	CHECK_EQUALS(TEXT("Program file is recorded as unsupported"), Helper.GetUnsupportedProgramFiles().Num(), 1);
+
+	Lines.Reset();
+	Helper.TestBuildTargetLinesForPlatform(Files, TEXT("Win64"), Lines, Unassigned);
+	CHECK_MESSAGE(TEXT("Program line on a desktop platform"), Lines.ContainsByPredicate([](const FUBTTargetLine& Line) { return Line.Target == TEXT("Worker"); }));
+	CHECK_MESSAGE(TEXT("Nothing unsupported on desktop"), Helper.GetUnsupportedProgramFiles().IsEmpty());
 }
 
 GROUP_TEST_CASE("UBTValidatorTest", "SubmitTool::Logic::Validators::FUBTValidator::BuildTargetLines::ProgramModuleWithoutTargetIsUnassigned", "[SubmitTool][Logic][Validators][FUBTValidator]")

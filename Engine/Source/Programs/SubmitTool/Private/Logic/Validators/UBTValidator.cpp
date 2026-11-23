@@ -130,8 +130,15 @@ bool FUBTValidator::Validate(const FString& InCLDescription, const TArray<FSCFil
 		UE_LOGF(LogValidators, Warning, "[%ls] These files are not compiled by any target:\n%ls", *GetValidatorName(), *FString::Join(UnassignedFiles, TEXT("\n")));
 	}
 
+	// Shown in the validator's output, not only the log, and never an error: the files cannot be compiled here
+	for(const FString& Warning : UnsupportedProgramWarnings)
+	{
+		LogFailure(Warning, true);
+	}
+
 	bMissingPlatformSDKFailure = false;
 	UncompiledFiles = TSet<FString>(UnassignedFiles);
+	UncompiledFiles.Append(UnsupportedProgramFiles);
 	PendingLines = MoveTemp(Lines);
 
 	const TArray<FString> PlatformsToCheck = GetPlatformsToCheck(PendingLines);
@@ -407,12 +414,27 @@ void FUBTValidator::BuildTargetLines(const TArray<FString>& InFiles, const FUBTT
 {
 	const FUBTValidatorDefinition* TypedDefinition = GetTypedDefinition<FUBTValidatorDefinition>();
 
+	UnsupportedProgramFiles.Reset();
+	UnsupportedProgramWarnings.Reset();
+
 	TArray<FString> NotProgramFiles;
 	TMap<FString, TArray<FString>> ProgramFiles;
-	FilterProgramFiles(InFiles, NotProgramFiles, ProgramFiles, OutUnassignedFiles);
+	TMap<FString, FString> ProgramTargetFiles;
+	FilterProgramFiles(InFiles, NotProgramFiles, ProgramFiles, ProgramTargetFiles, OutUnassignedFiles);
 
 	for(const TPair<FString, TArray<FString>>& ProgramFileList : ProgramFiles)
 	{
+		// UBT rejects the whole TargetList for a target that does not support the platform, so leave those programs out
+		TArray<FString> SupportedPlatforms;
+		const FString* TargetFile = ProgramTargetFiles.Find(ProgramFileList.Key);
+		if(TargetFile != nullptr && GetProgramSupportedPlatforms(ProgramFileList.Key, *TargetFile, SupportedPlatforms) && !SupportedPlatforms.Contains(InSelection.Platform))
+		{
+			UnsupportedProgramWarnings.Add(FString::Printf(TEXT("[%s] Program %s only supports %s, so these files are not compiled for %s. Validate them on a supported platform:\n%s"),
+				*GetValidatorName(), *ProgramFileList.Key, *FString::Join(SupportedPlatforms, TEXT(", ")), *InSelection.Platform, *FString::Join(ProgramFileList.Value, TEXT("\n"))));
+			UnsupportedProgramFiles.Append(ProgramFileList.Value);
+			continue;
+		}
+
 		FUBTTargetLine& Line = OutLines.AddDefaulted_GetRef();
 		Line.Target = ProgramFileList.Key;
 		Line.Platform = InSelection.Platform;
@@ -816,7 +838,208 @@ TArray<FString> FUBTValidator::FilterFiles(const TArray<FString>& InFiles, const
 	return Output;
 }
 
-void FUBTValidator::FilterProgramFiles(const TArray<FString>& InFiles, TArray<FString>& OutNotProgramFiles, TMap<FString, TArray<FString>>& OutProgramFiles, TArray<FString>& OutUnassignedFiles)
+namespace UBTValidatorPrivate
+{
+	/** Utils.GetPlatformsInClass in UBT; false for UnrealPlatformClass.All and unknown classes. */
+	bool GetPlatformsInClass(const FString& InPlatformClass, TArray<FString>& OutPlatforms)
+	{
+		if(InPlatformClass == TEXT("Desktop"))
+		{
+			// The platforms UBT registers with UnrealPlatformGroup.Desktop
+			OutPlatforms.Append({ TEXT("Win64"), TEXT("Mac"), TEXT("Linux"), TEXT("LinuxArm64"), TEXT("WinGDK") });
+			return true;
+		}
+		if(InPlatformClass == TEXT("Editor"))
+		{
+			OutPlatforms.Append({ TEXT("Win64"), TEXT("Linux"), TEXT("Mac") });
+			return true;
+		}
+		if(InPlatformClass == TEXT("Server"))
+		{
+			OutPlatforms.Append({ TEXT("Win64"), TEXT("Linux"), TEXT("LinuxArm64"), TEXT("Mac") });
+			return true;
+		}
+		return false;
+	}
+
+	/** Reads the arguments of one [SupportedPlatforms(...)] attribute; false when they allow every platform or cannot be read. */
+	bool ParseSupportedPlatformsArguments(const FString& InArguments, TArray<FString>& OutPlatforms)
+	{
+		TArray<FString> Arguments;
+		InArguments.ParseIntoArray(Arguments, TEXT(","));
+		for(FString Argument : Arguments)
+		{
+			Argument.TrimStartAndEndInline();
+			if(Argument.Len() > 2 && Argument.StartsWith(TEXT("\"")) && Argument.EndsWith(TEXT("\"")))
+			{
+				OutPlatforms.Add(Argument.Mid(1, Argument.Len() - 2));
+			}
+			else if(Argument.RemoveFromStart(TEXT("UnrealTargetPlatform.")) && !Argument.IsEmpty())
+			{
+				OutPlatforms.Add(Argument);
+			}
+			else if(!Argument.RemoveFromStart(TEXT("UnrealPlatformClass.")) || !GetPlatformsInClass(Argument, OutPlatforms))
+			{
+				return false;
+			}
+		}
+		return !Arguments.IsEmpty();
+	}
+
+	/** Name and base class when InLine declares a class (only modifiers before 'class'). */
+	bool ParseClassDeclaration(const FString& InLine, FString& OutName, FString& OutBase)
+	{
+		static const TSet<FString> Modifiers = { TEXT("public"), TEXT("internal"), TEXT("private"), TEXT("protected"), TEXT("abstract"), TEXT("sealed"), TEXT("partial"), TEXT("static") };
+
+		TArray<FString> Words;
+		InLine.Replace(TEXT(":"), TEXT(" : ")).Replace(TEXT("{"), TEXT(" { ")).ParseIntoArrayWS(Words);
+
+		int32 ClassIndex = 0;
+		while(ClassIndex < Words.Num() && Modifiers.Contains(Words[ClassIndex]))
+		{
+			++ClassIndex;
+		}
+		if(ClassIndex + 1 >= Words.Num() || Words[ClassIndex] != TEXT("class"))
+		{
+			return false;
+		}
+
+		OutName = Words[ClassIndex + 1];
+		OutBase.Reset();
+		if(ClassIndex + 3 < Words.Num() && Words[ClassIndex + 2] == TEXT(":"))
+		{
+			OutBase = Words[ClassIndex + 3];
+			int32 BaseEnd;
+			if(OutBase.FindChar(TEXT(','), BaseEnd))
+			{
+				OutBase.LeftInline(BaseEnd);
+			}
+			OutBase.RemoveFromStart(TEXT("UnrealBuildTool."));
+		}
+		return true;
+	}
+}
+
+void FUBTValidator::ParseTargetClasses(const FString& InTargetSource, TMap<FString, FUBTTargetClassInfo>& OutClasses)
+{
+	const FString AttributeStart = TEXT("[SupportedPlatforms(");
+	TArray<FString> SourceLines;
+	InTargetSource.ParseIntoArrayLines(SourceLines);
+
+	// Attributes seen since the last class declaration, they belong to the next one
+	FUBTTargetClassInfo Pending;
+	for(const FString& SourceLine : SourceLines)
+	{
+		FString Trimmed = SourceLine.TrimStartAndEnd();
+		if(Trimmed.StartsWith(TEXT("//")))
+		{
+			continue;
+		}
+
+		if(Trimmed.StartsWith(AttributeStart))
+		{
+			Pending.bHasAttribute = true;
+
+			// Arguments are string literals or enum values, none of which contain a ')'
+			const int32 ArgumentsEnd = Trimmed.Find(TEXT(")"), ESearchCase::CaseSensitive, ESearchDir::FromStart, AttributeStart.Len());
+			if(ArgumentsEnd == INDEX_NONE || !UBTValidatorPrivate::ParseSupportedPlatformsArguments(Trimmed.Mid(AttributeStart.Len(), ArgumentsEnd - AttributeStart.Len()), Pending.Platforms))
+			{
+				Pending.bAnyPlatform = true;
+			}
+
+			// The class declaration may follow on the same line
+			const int32 AttributeEnd = Trimmed.Find(TEXT("]"), ESearchCase::CaseSensitive, ESearchDir::FromStart, AttributeStart.Len());
+			Trimmed = AttributeEnd == INDEX_NONE ? FString() : Trimmed.Mid(AttributeEnd + 1).TrimStart();
+		}
+
+		FString ClassName;
+		FString BaseClass;
+		if(UBTValidatorPrivate::ParseClassDeclaration(Trimmed, ClassName, BaseClass))
+		{
+			FUBTTargetClassInfo& Info = OutClasses.Add(ClassName, MoveTemp(Pending));
+			Info.BaseClass = BaseClass;
+			Pending = FUBTTargetClassInfo();
+		}
+	}
+}
+
+bool FUBTValidator::GetProgramSupportedPlatforms(const FString& InTargetName, const FString& InTargetFile, TArray<FString>& OutPlatforms) const
+{
+	OutPlatforms.Reset();
+
+	FString SourceDirectory = TEXT("Source/Programs");
+	FPaths::NormalizeDirectoryName(SourceDirectory);
+
+	TMap<FString, FUBTTargetClassInfo> Classes;
+	TSet<FString> LoadedFiles;
+	auto LoadClasses = [this, &Classes, &LoadedFiles](const FString& InFile)
+	{
+		bool bAlreadyLoaded = false;
+		LoadedFiles.Add(InFile, &bAlreadyLoaded);
+		FString Source;
+		if(!bAlreadyLoaded && LoadTargetSource(InFile, Source))
+		{
+			ParseTargetClasses(Source, Classes);
+		}
+	};
+
+	// Like UBT's rules assembly, a base class may be in any .Target.cs; look next to the target and in the folders above it
+	auto FindClass = [this, &Classes, &LoadClasses, &InTargetFile, &SourceDirectory](const FString& InClassName) -> const FUBTTargetClassInfo*
+	{
+		FString Directory = FPaths::GetPath(InTargetFile);
+		while(!Classes.Contains(InClassName) && Directory.Contains(SourceDirectory))
+		{
+			for(const FString& TargetFile : FindFilesInDirectory(Directory, TEXT("*.Target.cs")))
+			{
+				LoadClasses(Directory / TargetFile);
+			}
+			Directory = FPaths::GetPath(Directory);
+		}
+		return Classes.Find(InClassName);
+	};
+
+	LoadClasses(InTargetFile);
+	FString ClassName = InTargetName + TEXT("Target");
+	TSet<FString> VisitedClasses;
+	while(!VisitedClasses.Contains(ClassName))
+	{
+		VisitedClasses.Add(ClassName);
+		const FUBTTargetClassInfo* Info = FindClass(ClassName);
+		if(Info == nullptr)
+		{
+			return false;
+		}
+
+		if(Info->bHasAttribute)
+		{
+			if(Info->bAnyPlatform)
+			{
+				return false;
+			}
+			for(const FString& Platform : Info->Platforms)
+			{
+				OutPlatforms.AddUnique(Platform);
+			}
+			return !OutPlatforms.IsEmpty();
+		}
+
+		// Without an attribute UBT uses the default of the target type, which is not known here
+		if(Info->BaseClass.IsEmpty() || Info->BaseClass == TEXT("TargetRules") || Info->BaseClass == TEXT("TestTargetRules"))
+		{
+			return false;
+		}
+		ClassName = Info->BaseClass;
+	}
+
+	return false;
+}
+
+bool FUBTValidator::LoadTargetSource(const FString& InTargetFile, FString& OutSource) const
+{
+	return FFileHelper::LoadFileToString(OutSource, *InTargetFile);
+}
+
+void FUBTValidator::FilterProgramFiles(const TArray<FString>& InFiles, TArray<FString>& OutNotProgramFiles, TMap<FString, TArray<FString>>& OutProgramFiles, TMap<FString, FString>& OutProgramTargetFiles, TArray<FString>& OutUnassignedFiles)
 {
 	const FUBTValidatorDefinition* TypedDefinition = GetTypedDefinition<FUBTValidatorDefinition>();
 
@@ -870,7 +1093,9 @@ void FUBTValidator::FilterProgramFiles(const TArray<FString>& InFiles, TArray<FS
 				{
 					for(const FString& Target : TargetFiles)
 					{
-						OutProgramFiles.FindOrAdd(Target.Replace(TEXT(".Target.cs"), TEXT(""))).Add(File);
+						const FString TargetName = Target.Replace(TEXT(".Target.cs"), TEXT(""));
+						OutProgramFiles.FindOrAdd(TargetName).Add(File);
+						OutProgramTargetFiles.Add(TargetName, CurrentDir / Target);
 					}
 					bTargetFound = true;
 					break;
