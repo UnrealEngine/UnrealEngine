@@ -21,7 +21,7 @@ namespace UE::StateStream::Light
 	FLightSceneProxy* CreateSceneProxy(UWorld* World, TStateStreamHandle<EntityType>& StateStreamHandle, FLightSceneProxy*& SceneProxy,
 		const FLightComponentId LightComponentId, CreateFunction&& BuildFunc, const int32 SourceTypeId = GetSourceTypeId<::ULightComponent>())
 	{
-		UE::StateStream::Private::CreateEntitySceneProxy<FProxyComponent>(World, StateStreamHandle, SceneProxy,
+		SceneProxy = UE::StateStream::Private::CreateEntitySceneProxy<FProxyComponent>(World, StateStreamHandle,
 			EntityType{ .LightComponentId = LightComponentId }, Forward<CreateFunction>(BuildFunc), SourceTypeId);
 		if constexpr (std::is_same_v<EntityType, FEntity>)
 		{
@@ -46,20 +46,15 @@ namespace UE::StateStream::Light
 				AutoRTFM::OnCommit([Scene]() { Scene->AdjustVisibleLights(-1); });
 			}
 		}
-		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle, SceneProxy, Forward<ReleaseFunction>(ReleaseFunc));
+		ReleaseFunc();
+		UE::StateStream::Private::ReleaseEntitySceneProxy(StateStreamHandle);
+		SceneProxy = nullptr;
 	}
 
-	/**
-	 * Writes one component of the light's entity. From closed (AutoRTFM) code the write runs at commit, after the create
-	 * it follows, as the light render commands did: an aborted change never reaches the renderer. ModifyFunc runs later
-	 * there, so it must not reference locals.
-	 */
+	/** Writes one component of the light's entity, at commit from closed (AutoRTFM) code: ModifyFunc must not reference locals. */
 	template<typename EntityType, typename ModifyFunction>
 	void ModifyComponentData(const TStateStreamHandle<EntityType>& StateStreamHandle, ModifyFunction&& ModifyFunc)
 	{
-		AutoRTFM::OnCommit([&StateStreamHandle, ModifyFunc = Forward<ModifyFunction>(ModifyFunc)]() mutable
-		{
-			StateStreamHandle.ModifyComponentData(MoveTemp(ModifyFunc));
-		});
+		UE::StateStream::Private::ModifyEntityComponentData(StateStreamHandle, Forward<ModifyFunction>(ModifyFunc));
 	}
 }

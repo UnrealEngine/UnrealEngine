@@ -35,6 +35,8 @@ class FViewInfo;
 class FInstanceCullingManager;
 class FRDGExternalAccessQueue;
 class FSkyDiffuseLightingParameters;
+class FSkyLightCaptureResult;
+class FSkyLightColorScale;
 class FSkyLightSceneProxy;
 class FTexture;
 class UAmbientLightingVolumeComponent;
@@ -496,9 +498,6 @@ DECLARE_SCENE_UB_STRUCT(FSkyLightSceneParameters, SkyLight, RENDERER_API)
 
 struct FSkyLightSceneData
 {
-	/** Used to track the order that skylights were enabled in. */
-	TArray<FSkyLightSceneProxy*> SkyLightStack;
-
 	/** Contains the sky env map irradiance as spherical harmonics. */
 	TRefCountPtr<FRDGPooledBuffer> SkyIrradianceEnvironmentMap;
 
@@ -559,14 +558,11 @@ public:
 	/** The sky light state of the scene. */
 	FSkyLightSceneData SkyLightSceneData;
 
-	void SetSkyLight(FSkyLightSceneProxy* LightProxy);
-	void DisableSkyLight(FSkyLightSceneProxy* LightProxy);
-	bool HasSkyLightRequiringLightingBuild() const;
+	/** Sets the scene's sky light, null for none. Called by FSkyLightSceneExtension when the sky light state stream adds or removes one; an add restarts the real time capture. */
+	void SetSkyLight(FSkyLightSceneProxy* LightProxy, bool bSkyLightAdded);
 
 	/** The scene's sky light, if any. */
 	FSkyLightSceneProxy* GetSkyLight() const { return SkyLight; }
-
-	bool HasEnabledSkyLight_GameThread() const { return NumEnabledSkylights_GameThread > 0; }
 
 	bool IsSkyLightRealTimeCaptureEnabled() const;
 
@@ -598,7 +594,7 @@ public:
 
 	static FSkyLightSceneParameters GetSceneParameters(const FScene* InScene);
 
-	void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale);
+	void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, const TRefCountPtr<FSkyLightCaptureResult>& OutResult, const TRefCountPtr<FSkyLightColorScale>& OutColorScale, TArray<FFloat16Color>* OutRadianceMap);
 
 	/** True on the shading paths that consume the per-primitive cached capture associations (mobile and desktop forward). */
 	bool ShouldCacheReflectionCaptures() const;
@@ -782,12 +778,6 @@ private:
 
 	/** Previous frame was using skylight realtime capture or not */
 	bool bCachedSkyLightRealTimeCapture = false;
-
-	/**
-	 * Whether the scene has a valid sky light.
-	 * Note: This is tracked on the game thread!
-	 */
-	int32 NumEnabledSkylights_GameThread = 0;
 };
 
 class FReflectionEnvironmentSceneExtensionUpdater : public ISceneExtensionUpdater

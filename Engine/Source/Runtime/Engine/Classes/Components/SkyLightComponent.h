@@ -12,6 +12,8 @@
 #include "Math/SHMath.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "RenderDeferredCleanup.h"
+#include "SkyLightCaptureResult.h"
+#include "StateStream/SkyLightStateStream.h"
 #include "SkyLightComponent.generated.h"
 
 class FSkyLightSceneProxy;
@@ -20,7 +22,7 @@ class UTextureCube;
 /** 
  * A cubemap texture resource that knows how to upload the capture data from a sky capture. 
  */
-class FSkyTextureCubeResource : public FTexture, private FDeferredCleanupInterface
+class FSkyTextureCubeResource : public FTexture, private FDeferredCleanupInterface, private UE::Private::TAtomicRefCount<uint32>
 {
 	// @todo - support compression
 
@@ -30,11 +32,10 @@ public:
 		Size(0),
 		NumMips(0),
 		Format(PF_Unknown),
-		TextureCubeRHI(NULL),
-		NumRefs(0)
+		TextureCubeRHI(NULL)
 	{}
 
-	virtual ~FSkyTextureCubeResource() { check(NumRefs == 0); }
+	virtual ~FSkyTextureCubeResource() { check(FRefCount::GetRefCount() == 0); }
 
 	void SetupParameters(int32 InSize, int32 InNumMips, EPixelFormat InFormat)
 	{
@@ -63,21 +64,25 @@ public:
 		return Size;
 	}
 
-	// Reference counting.
-	void AddRef()
+	// Reference counting. The last reference can go on the game or the render thread, and the count follows AutoRTFM transactions.
+	void AddRef() const
 	{
-		check( IsInGameThread() );
-		NumRefs++;
+		FRefCount::AddRef<ReleaseAndCleanup>();
 	}
 
-	ENGINE_API void Release();
+	void Release() const
+	{
+		FRefCount::Release<ReleaseAndCleanup>();
+	}
 private:
+	using FRefCount = UE::Private::TAtomicRefCount<uint32>;
+
+	ENGINE_API static void ReleaseAndCleanup(const FRefCount* RefCount);
 
 	int32 Size;
 	int32 NumMips;
 	EPixelFormat Format;
 	FTextureRHIRef TextureCubeRHI;
-	int32 NumRefs;
 };
 
 UENUM()
@@ -223,6 +228,9 @@ class USkyLightComponent : public ULightComponentBase
 	ENGINE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 	ENGINE_API void ApplyComponentInstanceData(struct FPrecomputedSkyLightInstanceData* ComponentInstanceData);
 
+	/** Whether World's most recently registered sky light with a proxy, the one the renderer uses, is not movable, so static lighting depends on the sky. Any thread. */
+	static ENGINE_API bool HasSkyLightRequiringLightingBuild(const UWorld* World);
+
 	/** Called each tick to recapture and queued sky captures. */
 	static ENGINE_API bool HasSkyCapturesToUpdate();
 	static ENGINE_API void UpdateSkyCaptureContents(UWorld* WorldToUpdate);
@@ -305,8 +313,10 @@ public:
 
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
-	const FTexture* GetProcessedSkyTexture() const { return ProcessedSkyTexture; }
-	FSHVectorRGB3 GetIrradianceEnvironmentMap() { return IrradianceEnvironmentMap; }
+	const FTexture* GetProcessedSkyTexture() const { return CaptureResult ? CaptureResult->ProcessedTexture.GetReference() : nullptr; }
+	FSHVectorRGB3 GetIrradianceEnvironmentMap() { return CaptureResult ? CaptureResult->IrradianceEnvironmentMap : FSHVectorRGB3(); }
+	/** Hold a copy to read the processed texture in a later render command: the component can drop its capture before the command runs. */
+	const TRefCountPtr<FSkyLightCaptureResult>& GetCaptureResult() const { return CaptureResult; }
 protected:
 
 #if WITH_EDITOR
@@ -326,28 +336,37 @@ protected:
 	float SecondsSinceLastCapture;
 #endif
 
-	TRefCountPtr<FSkyTextureCubeResource> ProcessedSkyTexture;
-	FSHVectorRGB3 IrradianceEnvironmentMap;
-	float AverageBrightness=0.0f;
+	TRefCountPtr<FSkyLightCaptureResult> CaptureResult;
 
-	/** If 0, no blend is present.  If > 0, BlendDestinationProcessedSkyTexture and BlendDestinationIrradianceEnvironmentMap must be generated and used for rendering. */
+	/** If 0, no blend is present.  If > 0, BlendDestinationCaptureResult must be generated and used for rendering. */
 	float BlendFraction;
 
 	UPROPERTY(transient)
 	TObjectPtr<class UTextureCube> BlendDestinationCubemap;
-	TRefCountPtr<FSkyTextureCubeResource> BlendDestinationProcessedSkyTexture;
-	FSHVectorRGB3 BlendDestinationIrradianceEnvironmentMap;
-	float BlendDestinationAverageBrightness;
+	TRefCountPtr<FSkyLightCaptureResult> BlendDestinationCaptureResult;
 
-	FLinearColor SpecifiedCubemapColorScale;
+	/** Written by both captures; null until the first. */
+	TRefCountPtr<FSkyLightColorScale> ColorScale;
 
-	/** Tracks when the rendering thread has completed its writes to IrradianceEnvironmentMap. */
+	/** Tracks when the rendering thread has completed its writes to the capture results. */
 	FRenderCommandFence IrradianceMapFence;
 
 	/** Fence used to track progress of releasing resources on the rendering thread. */
 	FRenderCommandFence ReleaseResourcesFence;
 
-	FSkyLightSceneProxy* SceneProxy;
+	/** A sky light entity exists on SkyLightStateStreamHandle. The renderer owns its proxy. */
+	bool bHasSceneProxy = false;
+
+	// Named: ULightComponentBase declares StateStreamHandle for the light stream.
+	DECLARE_STATE_STREAM_HANDLE(UE::StateStream::SkyLight::FEntity, SkyLightStateStreamHandle)
+
+	/** SkyLight::FEntity::Serial of its entity while bHasSceneProxy. */
+	uint64 RegisteredSerial = 0;
+
+#if WITH_EDITOR
+	/** The capture pass writes the status before the recreate it queued: the proxy that recreate builds starts from it. */
+	UE::StateStream::SkyLight::FEditorStatusComponent PendingEditorStatus;
+#endif
 
 	/** 
 	 * List of sky captures that need to be recaptured.
@@ -366,6 +385,9 @@ protected:
 
 	ENGINE_API void UpdateLimitedRenderingStateFast();
 	ENGINE_API void UpdateOcclusionRenderingStateFast();
+
+	/** A light that never captured and does not capture in real time has nothing to render. */
+	bool HasRenderData() const { return CaptureResult || IsRealTimeCaptureEnabled(); }
 
 	friend class FSkyLightSceneProxy;
 };

@@ -624,14 +624,14 @@ void FScene::AddLight(USkyLightComponent* SkyLight)
 	NewSkyLightRenderState.bCastShadow = SkyLight->CastShadows && SkyLight->CastStaticShadows;
 	NewSkyLightRenderState.Color = SkyLight->GetLightColor() * SkyLight->Intensity;
 	NewSkyLightRenderState.TextureDimensions = FIntPoint(SkyLight->GetProcessedSkyTexture()->GetSizeX(), SkyLight->GetProcessedSkyTexture()->GetSizeY());
-	NewSkyLightRenderState.IrradianceEnvironmentMap = SkyLight->GetIrradianceEnvironmentMap();
 
 	ENQUEUE_RENDER_COMMAND(AddLightRenderState)(
-		[&RenderState = RenderState, NewSkyLightRenderState = MoveTemp(NewSkyLightRenderState), ProcessedSkyTexture = SkyLight->GetProcessedSkyTexture(), ShaderPlatform = RenderState.ShaderPlatform](FRHICommandListImmediate& RHICmdList) mutable
+		[&RenderState = RenderState, NewSkyLightRenderState = MoveTemp(NewSkyLightRenderState), CaptureResult = SkyLight->GetCaptureResult(), ShaderPlatform = RenderState.ShaderPlatform](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		// Dereferencing ProcessedSkyTexture must be deferred onto render thread
-		NewSkyLightRenderState.ProcessedTexture = ProcessedSkyTexture->TextureRHI;
-		NewSkyLightRenderState.ProcessedTextureSampler = ProcessedSkyTexture->SamplerStateRHI;
+		// The capture writes the result on the render thread: read it here, after any capture queued before this command.
+		NewSkyLightRenderState.IrradianceEnvironmentMap = CaptureResult->IrradianceEnvironmentMap;
+		NewSkyLightRenderState.ProcessedTexture = CaptureResult->ProcessedTexture->TextureRHI;
+		NewSkyLightRenderState.ProcessedTextureSampler = CaptureResult->ProcessedTexture->SamplerStateRHI;
 
 		// Bound as the View.SkyIrradianceEnvironmentMap uniform block, which declares 8 float4 elements.
 		NewSkyLightRenderState.SkyIrradianceEnvironmentMap.InitializeWithData(RHICmdList, TEXT("SkyIrradianceEnvironmentMap"), sizeof(FVector4f), 8,

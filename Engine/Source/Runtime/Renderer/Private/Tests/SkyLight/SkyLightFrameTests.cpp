@@ -276,6 +276,12 @@ bool FSkyLightSliceIrradianceTest::RunTest(const FString& Parameters)
 	RunFrameTest(*this, [Model = FSliceModel(), Reference = TArray<FVector4f>()](FFrameTest& FrameTest) mutable
 		{
 			FAutomationTestBase& Test = FrameTest.Test;
+			// Mobile does not render the atmosphere into the capture: without a sky dome mesh it is black, and so is its irradiance.
+			if (FrameTest.World.GetWorld()->Scene->GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
+			{
+				Test.AddInfo(TEXT("Skipped: the real time capture has no sky to capture on the mobile renderer."));
+				return true;
+			}
 			if (FrameTest.Frame == 0)
 			{
 				FrameTest.World.SpawnSky();

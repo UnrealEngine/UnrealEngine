@@ -3355,16 +3355,14 @@ void ComputeSpecifiedCubemapColorScale(
 	}
 }
 
-// Warning: returns before writes to OutIrradianceEnvironmentMap have completed, as they are queued on the rendering thread
+// Warning: returns before writes to OutResult have completed, as they are queued on the rendering thread
 void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 	const USkyLightComponent* CaptureComponent, 
 	bool bCaptureEmissiveOnly, 
 	UTextureCube* SourceCubemap, 
-	FTexture* OutProcessedTexture, 
-	float& OutAverageBrightness, 
-	FSHVectorRGB3& OutIrradianceEnvironmentMap,
-	TArray<FFloat16Color>* OutRadianceMap,
-	FLinearColor* SpecifiedCubemapColorScale)
+	const TRefCountPtr<FSkyLightCaptureResult>& OutResult,
+	const TRefCountPtr<FSkyLightColorScale>& OutColorScale,
+	TArray<FFloat16Color>* OutRadianceMap)
 {
 	if (GSupportsRenderTargetFormat_PF_FloatRGBA || Scene.GetFeatureLevel() >= ERHIFeatureLevel::SM5)
 	{
@@ -3382,7 +3380,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 
 		// For FP32 textures, we are going to compute the maximum luminance accross each pixels and components, to rescale the luminance to fit in the FP16 range.
 		// Later when fetched, SpecifiedCubemapColorScale will be used to rescale the sky light to the correct original luminance.
-		const bool bSkySpecifiedCubemapUses32bitFloat = SpecifiedCubemapColorScale != nullptr && CaptureComponent->SourceType == SLS_SpecifiedCubemap && CaptureComponent->Cubemap->GetPixelFormat() == PF_A32B32G32R32F;
+		const bool bSkySpecifiedCubemapUses32bitFloat = OutColorScale.IsValid() && CaptureComponent->SourceType == SLS_SpecifiedCubemap && CaptureComponent->Cubemap->GetPixelFormat() == PF_A32B32G32R32F;
 
 		TRenderThreadStruct<FReflectionCubemapTexture> ReflectionCubemapTexture(CubemapResolution);
 
@@ -3403,7 +3401,7 @@ void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 			const float SourceCubemapRotation = CaptureComponent->SourceCubemapAngle * (PI / 180.f);
 			ENQUEUE_RENDER_COMMAND(CopyCubemapCommand)(
 				[ShaderPlatform = Scene.GetShaderPlatform(), SourceCubemap, ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), CubemapResolution, bLowerHemisphereIsBlack,
-				SourceCubemapRotation, LowerHemisphereColor, bSkySpecifiedCubemapUses32bitFloat, SpecifiedCubemapColorScale](FRHICommandListImmediate& RHICmdList)
+				SourceCubemapRotation, LowerHemisphereColor, bSkySpecifiedCubemapUses32bitFloat, ColorScale = OutColorScale](FRHICommandListImmediate& RHICmdList)
 			{
 				float MaxFloatLuminance = 1.0f;
 				if (bSkySpecifiedCubemapUses32bitFloat)
@@ -3431,9 +3429,9 @@ void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 				// Now update SpecifiedCubemapColorScale so that it can expand a rescaled FP16 texture into its original FP32 range.
 				if (bSkySpecifiedCubemapUses32bitFloat && MaxFloatLuminance > FFloat16::MaxF16Float)
 				{
-					check(SpecifiedCubemapColorScale);
+					check(ColorScale.IsValid());
 					const float LuminanceScale = MaxFloatLuminance / FFloat16::MaxF16Float;
-					*SpecifiedCubemapColorScale = FLinearColor(LuminanceScale, LuminanceScale, LuminanceScale, 1.0);
+					ColorScale->Value = FLinearColor(LuminanceScale, LuminanceScale, LuminanceScale, 1.0);
 				}
 
 				// Now that we have rescale an FP32 input texture to fit in an FP16 range, the rest of the process is unchanged.
@@ -3450,8 +3448,8 @@ void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 		}
 
 		ENQUEUE_RENDER_COMMAND(UpdateCaptureContents)(
-			[this, FeatureLevel = Scene.GetFeatureLevel(), ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), OutAverageBrightness = &OutAverageBrightness, OutIrradianceEnvironmentMap = &OutIrradianceEnvironmentMap, 
-			OutProcessedTexture, OutRadianceMap](FRHICommandListImmediate& RHICmdList)
+			[this, FeatureLevel = Scene.GetFeatureLevel(), ReflectionCubemapTexture = ReflectionCubemapTexture.Get(), Result = OutResult,
+			OutRadianceMap](FRHICommandListImmediate& RHICmdList)
 		{
 			auto ShaderMap = GetGlobalShaderMap(Scene.GetShaderPlatform());
 
@@ -3469,18 +3467,18 @@ void FReflectionEnvironmentSceneExtension::UpdateSkyCaptureContents(
 			bool bALVWithDiffuseInLowerMip = false; // This is for skylight captures, not ALV.
 			if (FeatureLevel <= ERHIFeatureLevel::ES3_1)
 			{
-				MobileReflectionEnvironmentCapture::ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, OutAverageBrightness);
-				FilteredSceneCubemapTexture = MobileReflectionEnvironmentCapture::FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
+				MobileReflectionEnvironmentCapture::ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, &Result->AverageBrightness);
+				FilteredSceneCubemapTexture = MobileReflectionEnvironmentCapture::FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, &Result->IrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
 			}
 			else
 			{
-				ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, OutAverageBrightness);
-				FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, OutIrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
+				ComputeAverageBrightness(GraphBuilder, ShaderMap, SceneCubemapTexture, &Result->AverageBrightness);
+				FilteredSceneCubemapTexture = FilterReflectionEnvironment(GraphBuilder, ShaderMap, SceneCubemapTexture, &Result->IrradianceEnvironmentMap, bALVWithDiffuseInLowerMip);
 			}
 
-			if (OutProcessedTexture)
+			if (Result->ProcessedTexture)
 			{
-				CopyToSkyTexture(GraphBuilder, &Scene, FilteredSceneCubemapTexture, OutProcessedTexture);
+				CopyToSkyTexture(GraphBuilder, &Scene, FilteredSceneCubemapTexture, Result->ProcessedTexture);
 			}
 
 			GraphBuilder.Execute();

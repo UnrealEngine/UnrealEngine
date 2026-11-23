@@ -79,53 +79,15 @@ bool FReflectionEnvironmentSceneExtension::ShouldCacheReflectionCaptures() const
 	return Scene.GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(Scene.GetShaderPlatform());
 }
 
-void FReflectionEnvironmentSceneExtension::SetSkyLight(FSkyLightSceneProxy* LightProxy)
+void FReflectionEnvironmentSceneExtension::SetSkyLight(FSkyLightSceneProxy* LightProxy, bool bSkyLightAdded)
 {
-	check(LightProxy);
-	NumEnabledSkylights_GameThread++;
-
-	ENQUEUE_RENDER_COMMAND(FSetSkyLightCommand)(
-		[this, LightProxy] (FRHICommandListBase&)
-		{
-			check(!SkyLightSceneData.SkyLightStack.Contains(LightProxy));
-			SkyLightSceneData.SkyLightStack.Push(LightProxy);
-
-			// Use the most recently enabled skylight
-			SkyLight = LightProxy;
-			SkyLightSceneData.RealTimeSlicedReflectionCapture = FRealTimeSlicedReflectionCapture();
-			ReflectionSceneData.bSkylightHasChanged = true;
-			Scene.InvalidatePathTracedOutput();
-		});
-}
-
-void FReflectionEnvironmentSceneExtension::DisableSkyLight(FSkyLightSceneProxy* LightProxy)
-{
-	check(LightProxy);
-	NumEnabledSkylights_GameThread--;
-
-	ENQUEUE_RENDER_COMMAND(FDisableSkyLightCommand)(
-		[this, LightProxy] (FRHICommandListBase&)
+	SkyLight = LightProxy;
+	if (bSkyLightAdded)
 	{
-		SkyLightSceneData.SkyLightStack.RemoveSingle(LightProxy);
-
-		if (SkyLightSceneData.SkyLightStack.Num() > 0)
-		{
-			// Use the most recently enabled skylight
-			SkyLight = SkyLightSceneData.SkyLightStack.Last();
-		}
-		else
-		{
-			SkyLight = NULL;
-		}
-
-		ReflectionSceneData.bSkylightHasChanged = true;
-		Scene.InvalidatePathTracedOutput();
-	});
-}
-
-bool FReflectionEnvironmentSceneExtension::HasSkyLightRequiringLightingBuild() const
-{
-	return SkyLight != nullptr && !SkyLight->IsMovable();
+		SkyLightSceneData.RealTimeSlicedReflectionCapture = FRealTimeSlicedReflectionCapture();
+	}
+	ReflectionSceneData.bSkylightHasChanged = true;
+	Scene.InvalidatePathTracedOutput();
 }
 
 bool FReflectionEnvironmentSceneExtension::IsSkyLightRealTimeCaptureEnabled() const

@@ -23,6 +23,8 @@
 #include "Lumen/LumenSceneExtension.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "ReflectionEnvironment.h"
 #include "ReflectionEnvironmentSceneExtension.h"
 #include "RenderGraphBuilder.h"
@@ -40,6 +42,9 @@
 
 #if WITH_EDITOR
 #include "AssetCompilingManager.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstance.h"
+#include "ShaderCompiler.h"
 #include "TextureCompiler.h"
 #endif
 
@@ -128,6 +133,28 @@ FSkyLightTestWorld::FSkyLightTestWorld(FAutomationTestBase& InTest)
 	UPackage* Package = NewObject<UPackage>(nullptr, MakeUniqueObjectName(nullptr, UPackage::StaticClass(), TEXT("/Temp/SkyLightTestWorld")), RF_Transient);
 	World.Reset(NewObject<UWorld>(Package, NAME_None, RF_Transient));
 	World->WorldType = EWorldType::EditorPreview;
+
+#if WITH_EDITOR
+	const bool bMobileRenderer = FParse::Param(FCommandLine::Get(), TEXT("SkyLightTestsES31"));
+	if (bMobileRenderer)
+	{
+		// The shaders the editor's preview platform switch compiles, once per process.
+		static bool bMobileShadersCached = false;
+		if (!bMobileShadersCached)
+		{
+			bMobileShadersCached = true;
+			UMaterialInterface::SetGlobalRequiredFeatureLevel(ERHIFeatureLevel::ES3_1, true);
+			CompileGlobalShaderMap(ERHIFeatureLevel::ES3_1);
+			GShaderCompilingManager->ProcessAsyncResults(false, true);
+			UMaterial::AllMaterialsCacheResourceShadersForRendering();
+			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering();
+			GShaderCompilingManager->ProcessAsyncResults(false, true);
+		}
+		// Only this world: its scene is created for the mobile shader platform.
+		World->SetShaderPlatform(GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1]);
+	}
+#endif
+
 	World->InitializeNewWorld(UWorld::InitializationValues()
 		.AllowAudioPlayback(false)
 		.CreatePhysicsScene(false)
@@ -141,7 +168,27 @@ FSkyLightTestWorld::FSkyLightTestWorld(FAutomationTestBase& InTest)
 
 	Scene = World->Scene ? World->Scene->GetRenderScene() : nullptr;
 	Test.TestNotNull(TEXT("Test world has a renderer scene"), Scene);
+#if WITH_EDITOR
+	if (Scene && bMobileRenderer)
+	{
+		Test.TestTrue(TEXT("Test world renders at ES3.1"), Scene->GetFeatureLevel() == ERHIFeatureLevel::ES3_1);
+	}
+#endif
 }
+
+#if WITH_EDITOR
+void FSkyLightTestWorld::PurgeScene()
+{
+	World->PurgeScene();
+	Scene = World->Scene->GetRenderScene();
+}
+
+void FSkyLightTestWorld::RestoreScene()
+{
+	World->RestoreScene();
+	Scene = World->Scene->GetRenderScene();
+}
+#endif
 
 FSkyLightTestWorld::~FSkyLightTestWorld()
 {
@@ -402,6 +449,9 @@ FSkyLightRenderState FSkyLightTestWorld::ReadState(bool bUpdateScene) const
 				State.ProxyId = Proxy;
 				State.EffectiveColor = Proxy->GetEffectiveLightColor();
 				State.bMovable = Proxy->IsMovable();
+#if WITH_EDITOR
+				State.SecondsToNextIncompleteCapture = Proxy->SecondsToNextIncompleteCapture;
+#endif
 				if (const FTexture* Texture = Proxy->ProcessedTexture)
 				{
 					State.Texture = Texture;
@@ -630,6 +680,23 @@ UTextureCube* CreateFaceColorCubemap()
 		{
 			Texels[Face * Size * Size + Texel] = FaceColors[Face];
 		}
+	}
+	Mip.BulkData.Unlock();
+	Cubemap->UpdateResource();
+	FlushRenderingCommands();
+	return Cubemap;
+}
+
+UTextureCube* CreateFloat32Cubemap(float Value)
+{
+	constexpr int32 Size = 32;
+	UTextureCube* Cubemap = UTextureCube::CreateTransient(Size, Size, PF_A32B32G32R32F);
+	Cubemap->SRGB = false;
+	FTexture2DMipMap& Mip = Cubemap->GetPlatformData()->Mips[0];
+	FLinearColor* Texels = static_cast<FLinearColor*>(Mip.BulkData.Lock(LOCK_READ_WRITE));
+	for (uint64 Texel = 0; Texel < uint64(CubeFace_MAX) * Size * Size; ++Texel)
+	{
+		Texels[Texel] = FLinearColor(Value, Value, Value, 1.0f);
 	}
 	Mip.BulkData.Unlock();
 	Cubemap->UpdateResource();

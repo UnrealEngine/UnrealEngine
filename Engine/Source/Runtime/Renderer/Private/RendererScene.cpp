@@ -53,6 +53,7 @@
 #include "LightSceneInfo.h"
 #include "LightMapRendering.h"
 #include "SkyAtmosphereRendering.h"
+#include "SkyLightSceneExtension.h"
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
 #include "PrimitiveSceneDesc.h"
@@ -1775,24 +1776,9 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	LightSceneInfo->AddToScene();
 }
 
-void FScene::SetSkyLight(FSkyLightSceneProxy* LightProxy)
-{
-	GetExtension<FReflectionEnvironmentSceneExtension>().SetSkyLight(LightProxy);
-}
-
-void FScene::DisableSkyLight(FSkyLightSceneProxy* LightProxy)
-{
-	GetExtension<FReflectionEnvironmentSceneExtension>().DisableSkyLight(LightProxy);
-}
-
 bool FScene::HasAnyLights() const
 {
 	check(IsInGameThread());
-
-	if (GetExtension<FReflectionEnvironmentSceneExtension>().HasEnabledSkyLight_GameThread())
-	{
-		return true;
-	}
 
 	const bool bAnyVisibleLights = AutoRTFM::Open([&]
 	{
@@ -1802,14 +1788,9 @@ bool FScene::HasAnyLights() const
 	return bAnyVisibleLights;
 }
 
-bool FScene::HasSkyLightRequiringLightingBuild() const
+void FScene::UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, const TRefCountPtr<FSkyLightCaptureResult>& OutResult, const TRefCountPtr<FSkyLightColorScale>& OutColorScale, TArray<FFloat16Color>* OutRadianceMap)
 {
-	return GetExtension<FReflectionEnvironmentSceneExtension>().HasSkyLightRequiringLightingBuild();
-}
-
-void FScene::UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale)
-{
-	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateSkyCaptureContents(CaptureComponent, bCaptureEmissiveOnly, SourceCubemap, OutProcessedTexture, OutAverageBrightness, OutIrradianceEnvironmentMap, OutRadianceMap, SpecifiedCubemapColorScale);
+	GetExtension<FReflectionEnvironmentSceneExtension>().UpdateSkyCaptureContents(CaptureComponent, bCaptureEmissiveOnly, SourceCubemap, OutResult, OutColorScale, OutRadianceMap);
 }
 
 bool FScene::HasAtmosphereLightRequiringLightingBuild() const
@@ -3354,6 +3335,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		OnPostLightSceneInfoUpdate.Broadcast(GraphBuilder, LightChangeSet);
 		GPUScene.OnPostLightSceneInfoUpdate(GraphBuilder, LightChangeSet);
 	}
+
+	GetExtension<FSkyLightSceneExtension>().UpdateSceneSkyLights();
 
 	FLevelCommandSceneExtension& LevelCommandExtension = GetExtension<FLevelCommandSceneExtension>();
 	LevelCommandExtension.OnPreSceneUpdate();

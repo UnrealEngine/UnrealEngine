@@ -642,9 +642,6 @@ public:
 	}
 	virtual bool GetPreviousLocalToWorld(const FPrimitiveSceneInfo* PrimitiveSceneInfo, FMatrix& OutPreviousLocalToWorld) const override;
 	virtual ILegacySceneProxyFactory* GetLegacySceneProxyFactory() override;
-	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override;
-	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override;
-	virtual bool HasSkyLightRequiringLightingBuild() const override;
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const override;
 	virtual void AddReflectionCapture(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveReflectionCapture(UReflectionCaptureComponent* Component) override;
@@ -664,7 +661,7 @@ public:
 	virtual void EnqueueBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component) override;
 	virtual void RemoveBakedReflectionCaptureUpdate(UReflectionCaptureComponent* Component) override;
 	virtual bool HasReflectionCapturesToUpdate() const override;
-	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale) override;
+	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, const TRefCountPtr<FSkyLightCaptureResult>& OutResult, const TRefCountPtr<FSkyLightColorScale>& OutColorScale, TArray<FFloat16Color>* OutRadianceMap) override;
 	virtual void AddPrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) override;
 	virtual void RemovePrecomputedLightVolume(const class FPrecomputedLightVolume* Volume) override;
 	virtual bool HasPrecomputedVolumetricLightmap_RenderThread() const override;

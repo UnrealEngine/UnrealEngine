@@ -5,11 +5,15 @@
 #include "Containers/EnumAsByte.h"
 #include "Math/Color.h"
 #include "Math/SHMath.h"
+#include "Templates/RefCounting.h"
 
+class FSkyLightCaptureResult;
+class FSkyLightColorScale;
 class FTexture;
 class USkyLightComponent;
 enum EOcclusionCombineMode : int;
 namespace ECastRayTracedShadow { enum Type : int; };
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -17,18 +21,13 @@ class FSkyLightSceneProxy
 {
 public:
 
-	/** Initialization constructor. */
+	/** Game thread: takes the component's values. The blended capture values are derived when the renderer adds the proxy. */
 	ENGINE_API FSkyLightSceneProxy(const class USkyLightComponent* InLightComponent);
+	ENGINE_API ~FSkyLightSceneProxy();
 
-	ENGINE_API void Initialize(
-		float InBlendFraction, 
-		const FSHVectorRGB3* InIrradianceEnvironmentMap, 
-		const FSHVectorRGB3* BlendDestinationIrradianceEnvironmentMap,
-		const float* InAverageBrightness,
-		const float* BlendDestinationAverageBrightness,
-		const FLinearColor* InSpecifiedCubemapColorScale);
-
-	const USkyLightComponent* LightComponent;
+	const TRefCountPtr<FSkyLightCaptureResult> CaptureResult;
+	const TRefCountPtr<FSkyLightCaptureResult> BlendDestinationCaptureResult;
+	const TRefCountPtr<FSkyLightColorScale> ColorScale;
 	FTexture* ProcessedTexture;
 	float BlendFraction;
 	float SkyDistanceThreshold;
@@ -64,12 +63,8 @@ public:
 	bool bLowerHemisphereIsSolidColor;
 	FLinearColor SpecifiedCubemapColorScale;
 
-	bool IsMovable() { return bMovable; }
+	bool IsMovable() const { return bMovable; }
 
-	void SetLightColor(const FLinearColor& InColor)
-	{
-		LightColor = InColor;
-	}
 	ENGINE_API FLinearColor GetEffectiveLightColor() const;
 
 #if WITH_EDITOR
@@ -80,6 +75,11 @@ public:
 #endif
 
 private:
+	friend class FSkyLightSceneExtension;
+
+	/** Render thread: derives the blended values from the capture results, which the capture render commands write. */
+	ENGINE_API void Initialize(float InBlendFraction);
+
 	FLinearColor LightColor;
 	const uint8 bMovable : 1;
 };

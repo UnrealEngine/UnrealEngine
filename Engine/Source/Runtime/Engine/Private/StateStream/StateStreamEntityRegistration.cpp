@@ -2,6 +2,7 @@
 
 #include "EntityStateStream.h"
 #include "StateStream/LightStateStream.h"
+#include "StateStream/SkyLightStateStream.h"
 #include "StateStream/StateStreamTypes.h"
 
 /** Registration of the light entity state streams */
@@ -9,4 +10,6 @@ REGISTER_ENTITY_STATE_STREAM(LightStateStream, UE::StateStream::Light::FEntity, 
 #if WITH_EDITOR
 REGISTER_ENTITY_STATE_STREAM(InvisibleLightStateStream, UE::StateStream::Light::FInvisibleEntity, UE::StateStream::FGameProducerType)
 #endif
+
+REGISTER_ENTITY_STATE_STREAM(SkyLightStateStream, UE::StateStream::SkyLight::FEntity, UE::StateStream::FGameProducerType)
 

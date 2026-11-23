@@ -259,7 +259,7 @@ bool FSkyLightUpdateSettersTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// A setter reaches the renderer after a flush, with no scene update.
+// A setter reaches the renderer at the next scene update, not after a flush alone.
 IMPLEMENT_SKYLIGHT_TEST(FSkyLightTimingSetterTest, "Timing.SetterWithoutSceneUpdate")
 bool FSkyLightTimingSetterTest::RunTest(const FString& Parameters)
 {
@@ -280,7 +280,8 @@ bool FSkyLightTimingSetterTest::RunTest(const FString& Parameters)
 	Light->SetIndirectLightingIntensity(5.0f);
 	FlushRenderingCommands();
 	TestNotEqual(TEXT("Setter changes the value"), IntensityBefore, 5.0f);
-	TestEqual(TEXT("Setter visible after a flush alone"), TestWorld.ReadState(/*bUpdateScene=*/false).Light.IndirectLightingIntensity, 5.0f);
+	TestEqual(TEXT("Setter not visible after a flush alone"), TestWorld.ReadState(/*bUpdateScene=*/false).Light.IndirectLightingIntensity, IntensityBefore);
+	TestEqual(TEXT("Setter visible after a scene update"), TestWorld.ReadState().Light.IndirectLightingIntensity, 5.0f);
 
 	UTextureCube* DarkCubemap = LoadGrayCubemap(0);
 	Light->SetCubemapBlend(DarkCubemap, LoadGrayCubemap(2), 0.25f);
@@ -288,21 +289,21 @@ bool FSkyLightTimingSetterTest::RunTest(const FString& Parameters)
 	const float QuarterBrightness = TestWorld.ReadState().Light.AverageBrightness;
 	Light->SetCubemapBlend(DarkCubemap, LoadGrayCubemap(2), 0.75f);
 	FlushRenderingCommands();
-	const FSkyLightRenderState Blended = TestWorld.ReadState(/*bUpdateScene=*/false);
-	TestEqual(TEXT("Blend fraction visible after a flush alone"), Blended.Light.BlendFraction, 0.75f);
-	TestTrue(TEXT("Blended brightness visible after a flush alone"), Blended.Light.AverageBrightness > QuarterBrightness);
+	TestEqual(TEXT("Blend fraction not visible after a flush alone"), TestWorld.ReadState(/*bUpdateScene=*/false).Light.BlendFraction, 0.25f);
+	const FSkyLightRenderState Blended = TestWorld.ReadState();
+	TestEqual(TEXT("Blend fraction visible after a scene update"), Blended.Light.BlendFraction, 0.75f);
+	TestTrue(TEXT("Blended brightness visible after a scene update"), Blended.Light.AverageBrightness > QuarterBrightness);
 
-	const FSceneInterface* Scene = TestWorld.GetWorld()->Scene;
-	TestFalse(TEXT("Lighting build query with a movable light"), Scene->HasSkyLightRequiringLightingBuild());
+	// Recorded on the game thread as the light registers, before the renderer adds it.
+	TestFalse(TEXT("Lighting build query with a movable light"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
 	TestWorld.DestroyLight(Light);
 	USkyLightComponent* Stationary = TestWorld.SpawnCubemapLight(LoadGrayCubemap(1), EComponentMobility::Stationary);
 	TestWorld.TickCaptures();
+	TestTrue(TEXT("Lighting build query after register"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
 	TestTrue(TEXT("Stationary light is active"), TestWorld.ReadState().ActiveComponent == Stationary);
-	TestTrue(TEXT("Lighting build query after register"), Scene->HasSkyLightRequiringLightingBuild());
 	TestWorld.DestroyLight(Stationary);
 	TestWorld.EndFrame();
-	FlushRenderingCommands();
-	TestFalse(TEXT("Lighting build query after unregister"), Scene->HasSkyLightRequiringLightingBuild());
+	TestFalse(TEXT("Lighting build query after unregister"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
 	return true;
 }
 

@@ -18,6 +18,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/DirectionalLightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "ColorManagement/ColorSpace.h"
 
@@ -162,7 +163,7 @@ static bool SkyAtmosphereComponentStaticLightingBuilt(const USkyAtmosphereCompon
 		class FSceneInterface* Scene = Component->GetWorld()->Scene;
 
 		// Only require building if there is a Sky or Sun light requiring lighting builds, i.e. non movable.
-		const bool StaticLightingDependsOnAtmosphere = Scene->HasSkyLightRequiringLightingBuild() || Scene->HasAtmosphereLightRequiringLightingBuild();
+		const bool StaticLightingDependsOnAtmosphere = USkyLightComponent::HasSkyLightRequiringLightingBuild(World) || Scene->HasAtmosphereLightRequiringLightingBuild();
 		// Built data is available or static lighting does not depend any sun/sky components.
 		return (SkyAtmosphereFogBuildData != nullptr && StaticLightingDependsOnAtmosphere) || !StaticLightingDependsOnAtmosphere;
 	}

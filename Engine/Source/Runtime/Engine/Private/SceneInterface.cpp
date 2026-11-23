@@ -160,9 +160,6 @@ public:
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) override {}
 	virtual void UpdateCustomPrimitiveData(UPrimitiveComponent* Primitive) override {}
 
-	virtual void SetSkyLight(FSkyLightSceneProxy* Light) override {}
-	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) override {}
-	virtual bool HasSkyLightRequiringLightingBuild() const override { return false; }
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const override { return false; }
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

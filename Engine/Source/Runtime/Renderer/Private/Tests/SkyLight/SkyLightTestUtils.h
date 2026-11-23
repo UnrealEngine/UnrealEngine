@@ -90,6 +90,8 @@ struct FSkyLightRenderState
 	const void* ProxyId = nullptr;
 	FLinearColor EffectiveColor = FLinearColor::Black;
 	bool bMovable = false;
+	/** Editor only. */
+	float SecondsToNextIncompleteCapture = 0.0f;
 
 	const void* Texture = nullptr;
 	uint32 TextureSize = 0;
@@ -151,6 +153,7 @@ struct FRenderFrameOptions
 class FSkyLightTestWorld
 {
 public:
+	/** In the editor, -SkyLightTestsES31 on the command line gives the world a mobile (ES3.1) scene: the editor itself does not start below SM5. */
 	explicit FSkyLightTestWorld(FAutomationTestBase& InTest);
 	~FSkyLightTestWorld();
 
@@ -179,6 +182,12 @@ public:
 	void SpawnSphere();
 	/** Blocks on shader and asset compilation: a captured-scene light captured meanwhile stays queued as incomplete. */
 	void FinishCompilation();
+
+#if WITH_EDITOR
+	/** The PIE purge of the editor world's scene, with r.PurgeEditorSceneDuringPIE on: a scene without a renderer until RestoreScene. Only the game thread calls are usable in between. */
+	void PurgeScene();
+	void RestoreScene();
+#endif
 
 	/** Applies deferred render state recreates and transform updates. */
 	void EndFrame();
@@ -260,6 +269,8 @@ bool CanRunRenderTests(FAutomationTestBase& Test);
 UTextureCube* LoadGrayCubemap(int32 Index);
 /** Transient cubemap with a different color per face. */
 UTextureCube* CreateFaceColorCubemap();
+/** Transient FP32 cubemap, every texel (Value, Value, Value). */
+UTextureCube* CreateFloat32Cubemap(float Value);
 
 /** One check per member of the light's render data; texture and proxy addresses are not compared. */
 void TestSameRenderData(FAutomationTestBase& Test, const FString& What, const FSkyLightRenderState& Actual, const FSkyLightRenderState& Expected);

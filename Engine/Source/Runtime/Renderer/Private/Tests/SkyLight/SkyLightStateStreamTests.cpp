@@ -1,0 +1,527 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "CoreTypes.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/TextureCube.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+#include "RenderingThread.h"
+#include "SceneInterface.h"
+#include "ScenePrivate.h"
+#include "SkyLightRegistration.h"
+#include "SkyLightTestUtils.h"
+#include "StateStream/SkyLightStateStream.h"
+#include "StateStream/StateStreamSceneProxyUtils.h"
+
+// Several registrations consumed by one scene update: the scene's sky light is the last one registered, and falls back in registration order.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamSerialOrderTest, "StateStream.SerialOrderWithinOneUpdate")
+bool FSkyLightStateStreamSerialOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Anchor = TestWorld.SpawnCapturedLight(0);
+	USkyLightComponent* B = TestWorld.SpawnCapturedLight(1);
+	USkyLightComponent* A = TestWorld.SpawnCapturedLight(0);
+	USkyLightComponent* C = TestWorld.SpawnCapturedLight(2);
+	for (USkyLightComponent* Light : { A, C })
+	{
+		Light->SetVisibility(false);
+		TestWorld.PumpScene();
+	}
+	TestTrue(TEXT("A, C hidden: B"), TestWorld.ReadState().ActiveComponent == B);
+
+	// One scene update consumes two registrations and the unregistration between them.
+	C->SetVisibility(true);
+	TestWorld.EndFrame();
+	B->SetVisibility(false);
+	TestWorld.EndFrame();
+	A->SetVisibility(true);
+	TestWorld.EndFrame();
+	TestTrue(TEXT("C, A registered: A"), TestWorld.ReadState().ActiveComponent == A);
+	TestWorld.DestroyLight(A);
+	TestWorld.PumpScene();
+	TestTrue(TEXT("A destroyed: C"), TestWorld.ReadState().ActiveComponent == C);
+	TestWorld.DestroyLight(C);
+	TestWorld.PumpScene();
+	TestTrue(TEXT("C destroyed: Anchor"), TestWorld.ReadState().ActiveComponent == Anchor);
+	return true;
+}
+
+// The blend fraction is only published when it changes: a proxy built by a recreate takes it from the component.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamBlendSurvivesRecreateTest, "StateStream.BlendSurvivesRecreate")
+bool FSkyLightStateStreamBlendSurvivesRecreateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
+	Light->SetCubemapBlend(LoadGrayCubemap(0), LoadGrayCubemap(2), 0.5f);
+	TestWorld.CaptureAndPump();
+	const FSkyLightRenderState Blended = TestWorld.ReadState();
+	TestEqual(TEXT("Blend fraction"), Blended.Light.BlendFraction, 0.5f);
+
+	Light->MarkRenderStateDirty();
+	TestWorld.PumpScene();
+	const FSkyLightRenderState Recreated = TestWorld.ReadState();
+	TestTrue(TEXT("Recreate builds another proxy"), Recreated.ProxyId != Blended.ProxyId);
+	TestEqual(TEXT("Blend fraction after the recreate"), Recreated.Light.BlendFraction, 0.5f);
+	TestEqual(TEXT("Blended brightness after the recreate"), Recreated.Light.AverageBrightness, Blended.Light.AverageBrightness);
+	TestTrue(TEXT("Blended irradiance after the recreate"), IsNearlyEqual(Recreated.Light.IrradianceEnvironmentMap, Blended.Light.IrradianceEnvironmentMap));
+	return true;
+}
+
+// A setter between a registration and the scene update that consumes it lands on the new proxy, after its first values.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamSetterBeforeFirstUpdateTest, "StateStream.SetterBeforeFirstSceneUpdate")
+bool FSkyLightStateStreamSetterBeforeFirstUpdateTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight(0);
+	const void* FirstProxy = TestWorld.ReadState().ProxyId;
+
+	Light->MarkRenderStateDirty();
+	TestWorld.EndFrame();
+	Light->SetIndirectLightingIntensity(7.0f);
+	Light->SetVolumetricScatteringIntensity(3.0f);
+	const FSkyLightRenderState State = TestWorld.ReadState();
+	TestTrue(TEXT("Recreate builds another proxy"), State.ProxyId != FirstProxy);
+	TestEqual(TEXT("IndirectLightingIntensity"), State.Light.IndirectLightingIntensity, 7.0f);
+	TestEqual(TEXT("VolumetricScatteringIntensity"), State.Light.VolumetricScatteringIntensity, 3.0f);
+	return true;
+}
+
+// Registered and unregistered between two scene updates: the proxy never becomes the scene's sky light, and the change is still signalled.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamCreatedAndReleasedTest, "StateStream.CreatedAndReleasedBeforeConsumed")
+bool FSkyLightStateStreamCreatedAndReleasedTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Kept = TestWorld.SpawnCapturedLight(0);
+	USkyLightComponent* Transient = TestWorld.SpawnCapturedLight(1);
+	Transient->SetVisibility(false);
+	TestWorld.PumpScene();
+	const FSkyLightRenderState Before = TestWorld.ReadState();
+	TestTrue(TEXT("Transient hidden: Kept"), Before.ActiveComponent == Kept);
+	TestTrue(TEXT("Kept has an entity"), Kept->HasSkyLightStateStreamHandle());
+	TestFalse(TEXT("Transient hidden: no entity"), Transient->HasSkyLightStateStreamHandle());
+
+	Transient->SetVisibility(true);
+	TestWorld.EndFrame();
+	TestTrue(TEXT("Transient shown: entity"), Transient->HasSkyLightStateStreamHandle());
+	Transient->SetVisibility(false);
+	TestWorld.EndFrame();
+	TestFalse(TEXT("Transient hidden again: entity released"), Transient->HasSkyLightStateStreamHandle());
+	const FSkyLightRenderState After = TestWorld.ReadState();
+	TestTrue(TEXT("Shown and hidden within one update: still Kept"), After.ActiveComponent == Kept);
+	TestTrue(TEXT("Same proxy"), After.ProxyId == Before.ProxyId);
+#if RHI_RAYTRACING
+	TestTrue(TEXT("Path tracer invalidated"), After.PathTracingInvalidationCounter != Before.PathTracingInvalidationCounter);
+#endif
+	return true;
+}
+
+// A specified cubemap capture is plain render commands: no scene render follows it, only the scene update that applies the recreated light.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamCaptureWithoutRenderTest, "StateStream.CubemapCaptureWithoutRender")
+bool FSkyLightStateStreamCaptureWithoutRenderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCubemapLight(LoadGrayCubemap(1));
+	TestWorld.CaptureAndPump();
+	const FSkyLightRenderState First = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("First capture applied by a scene update"), First.HasLight() && First.Texture == Light->GetProcessedSkyTexture());
+
+	Light->SetCubemap(LoadGrayCubemap(0));
+	TestWorld.TickCaptures();
+	Light->SetCubemap(LoadGrayCubemap(2));
+	TestWorld.TickCaptures();
+	TestWorld.PumpScene();
+	const FSkyLightRenderState Last = TestWorld.ReadState();
+	TestTrue(TEXT("Two captures within one scene update: another proxy"), Last.ProxyId != First.ProxyId);
+	TestTrue(TEXT("Two captures within one scene update: the last wins"), Last.Light.AverageBrightness > First.Light.AverageBrightness);
+	TestTrue(TEXT("The renderer reads the component's current capture"), Last.Texture == Light->GetProcessedSkyTexture());
+	return true;
+}
+
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamTwoWorldsTest, "StateStream.TwoWorlds")
+bool FSkyLightStateStreamTwoWorldsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld WorldA(*this);
+	FSkyLightTestWorld WorldB(*this);
+	if (!WorldA.IsValid() || !WorldB.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* LightA = WorldA.SpawnCubemapLight(LoadGrayCubemap(0), EComponentMobility::Stationary);
+	USkyLightComponent* LightB = WorldB.SpawnCubemapLight(LoadGrayCubemap(2), EComponentMobility::Stationary);
+	WorldA.CaptureAndPump();
+	WorldB.CaptureAndPump();
+	const FSkyLightRenderState BBefore = WorldB.ReadState();
+	UTEST_TRUE(TEXT("Lighting build query of both worlds"), USkyLightComponent::HasSkyLightRequiringLightingBuild(WorldA.GetWorld())
+		&& USkyLightComponent::HasSkyLightRequiringLightingBuild(WorldB.GetWorld()));
+
+	LightA->SetIndirectLightingIntensity(3.0f);
+	WorldA.PumpScene();
+	WorldB.PumpScene();
+	const FSkyLightRenderState A = WorldA.ReadState();
+	TestTrue(TEXT("Each scene has its own light"), A.ActiveComponent == LightA && WorldB.ReadState().ActiveComponent == LightB);
+	TestEqual(TEXT("Writes reach their own world"), A.Light.IndirectLightingIntensity, 3.0f);
+	TestSameRenderData(*this, TEXT("Writes do not reach the other world"), WorldB.ReadState(), BBefore);
+
+	WorldA.DestroyLight(LightA);
+	WorldA.PumpScene();
+	WorldB.PumpScene();
+	TestFalse(TEXT("Destroyed in its world"), WorldA.ReadState().HasLight());
+	TestFalse(TEXT("HasAnyLights of the emptied world"), WorldA.GetWorld()->Scene->HasAnyLights());
+	TestFalse(TEXT("Lighting build query of the emptied world"), USkyLightComponent::HasSkyLightRequiringLightingBuild(WorldA.GetWorld()));
+	TestTrue(TEXT("The other world keeps its light"), WorldB.ReadState().ActiveComponent == LightB);
+	TestTrue(TEXT("HasAnyLights of the other world"), WorldB.GetWorld()->Scene->HasAnyLights());
+	TestTrue(TEXT("Lighting build query of the other world"), USkyLightComponent::HasSkyLightRequiringLightingBuild(WorldB.GetWorld()));
+	return true;
+}
+
+// The lighting build query uses the mobility each light registered with.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamMobilityChangeTest, "StateStream.LightingBuildQueryFollowsMobility")
+bool FSkyLightStateStreamMobilityChangeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCubemapLight(LoadGrayCubemap(1), EComponentMobility::Stationary);
+	TestWorld.CaptureAndPump();
+	UTEST_TRUE(TEXT("Stationary"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+
+	Light->SetMobility(EComponentMobility::Movable);
+	TestWorld.PumpScene();
+	TestTrue(TEXT("Still the sky light"), TestWorld.ReadState().ActiveComponent == Light);
+	TestFalse(TEXT("Movable"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+
+	Light->SetMobility(EComponentMobility::Stationary);
+	TestWorld.PumpScene();
+	TestTrue(TEXT("Stationary again"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+
+	// The query follows the renderer's sky light, the most recently registered one, not any registered light.
+	USkyLightComponent* MovableOnTop = TestWorld.SpawnCubemapLight(LoadGrayCubemap(2));
+	TestWorld.CaptureAndPump();
+	TestTrue(TEXT("Movable on top is the sky light"), TestWorld.ReadState().ActiveComponent == MovableOnTop);
+	TestFalse(TEXT("Movable on top of stationary"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+	TestWorld.DestroyLight(MovableOnTop);
+	TestTrue(TEXT("Stationary uncovered"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+
+	TestWorld.DestroyLight(Light);
+	TestFalse(TEXT("Destroyed"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+	return true;
+}
+
+// The test world's time never advances: every producer tick closes at the same time.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamEqualTimeTicksTest, "StateStream.EqualTimeTicks")
+bool FSkyLightStateStreamEqualTimeTicksTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnCapturedLight();
+	for (int32 Index = 1; Index <= 8; ++Index)
+	{
+		Light->SetIndirectLightingIntensity(float(Index));
+		Light->GetOwner()->SetActorLocation(FVector(double(Index), 0.0, 0.0));
+		TestWorld.EndFrame();
+		// One scene update per producer tick: a consumer one tick late fails here.
+		const FSkyLightRenderState State = TestWorld.ReadState();
+		TestEqual(FString::Printf(TEXT("Tick %d: intensity"), Index), State.Light.IndirectLightingIntensity, float(Index));
+		TestEqual(FString::Printf(TEXT("Tick %d: capture position"), Index), State.Light.CapturePosition, FVector(double(Index), 0.0, 0.0));
+	}
+	return true;
+}
+
+// The world and its scene go away with a consumed light, unconsumed writes, and a light the scene never consumed.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamWorldTeardownTest, "StateStream.WorldTeardownWithLiveLights")
+bool FSkyLightStateStreamWorldTeardownTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	const UWorld* TornDownWorld = nullptr;
+	{
+		FSkyLightTestWorld TestWorld(*this);
+		if (!TestWorld.IsValid())
+		{
+			return false;
+		}
+		TornDownWorld = TestWorld.GetWorld();
+		USkyLightComponent* Light = TestWorld.SpawnCapturedLight();
+		Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.5f);
+		TestWorld.CaptureAndPump();
+		Light->SetIntensity(4.0f);
+		Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.25f);
+		// Captured, so it has an entity; no scene update follows.
+		TestWorld.SpawnCubemapLight(LoadGrayCubemap(0), EComponentMobility::Stationary);
+		TestWorld.TickCaptures();
+		UTEST_TRUE(TEXT("Lighting build entry while the world lives"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TornDownWorld));
+		TestEqual(TEXT("Both lights are recorded while the world lives"), UE::SkyLight::Private::GetNumRegisteredSkyLights(TornDownWorld), 2);
+	}
+	FlushRenderingCommands();
+	TestFalse(TEXT("No lighting build entry outlives the world"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TornDownWorld));
+	// A movable light's record never shows in the query: a later world at the same address would inherit it.
+	TestEqual(TEXT("No sky light record outlives the world"), UE::SkyLight::Private::GetNumRegisteredSkyLights(TornDownWorld), 0);
+	return true;
+}
+
+namespace UE::Renderer::Private::SkyLightTests
+{
+	struct FCountedProxy
+	{
+		FCountedProxy() { ++NumAlive; }
+		~FCountedProxy() { --NumAlive; }
+		static inline int32 NumAlive = 0;
+	};
+
+	struct FCountedProxyComponent
+	{
+		FCountedProxy* SceneProxy = nullptr;
+	};
+}
+
+#if WITH_EDITOR
+// PIE purges the editor world's scene: it keeps a scene with no renderer, so no sky light entity exists until the scene is restored.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStateStreamPurgedSceneTest, "StateStream.PurgedScene")
+bool FSkyLightStateStreamPurgedSceneTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	CVars.Set(TEXT("r.PurgeEditorSceneDuringPIE"), 1);
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+	UWorld* World = TestWorld.GetWorld();
+
+	USkyLightComponent* Light = TestWorld.SpawnCubemapLight(LoadGrayCubemap(1), EComponentMobility::Stationary);
+	TestWorld.CaptureAndPump();
+	UTEST_TRUE(TEXT("Before the purge: the sky light"), TestWorld.ReadState().ActiveComponent == Light);
+	TestEqual(TEXT("Before the purge: recorded"), UE::SkyLight::Private::GetNumRegisteredSkyLights(World), 1);
+
+	// Re-registers every component against the purged scene.
+	TestWorld.PurgeScene();
+	UTEST_TRUE(TEXT("Purged: a scene without a renderer"), World->Scene && !World->Scene->GetRenderScene());
+	TestEqual(TEXT("Purged: not recorded"), UE::SkyLight::Private::GetNumRegisteredSkyLights(World), 0);
+	TestFalse(TEXT("Purged: no lighting build dependency"), USkyLightComponent::HasSkyLightRequiringLightingBuild(World));
+
+	// The helper every proxy producer registers through: it frees the proxy it built when nothing would consume the entity.
+	const int32 NumAliveBefore = FCountedProxy::NumAlive;
+	UE::StateStream::TStateStreamHandle<UE::StateStream::SkyLight::FEntity> Handle;
+	FCountedProxy* Proxy = UE::StateStream::Private::CreateEntitySceneProxy<FCountedProxyComponent>(World, Handle, UE::StateStream::SkyLight::FEntity{ .Serial = 1 }, []() { return new FCountedProxy(); }, 0);
+	TestNull(TEXT("Purged: no proxy is returned"), Proxy);
+	TestEqual(TEXT("Purged: the built proxy is freed"), FCountedProxy::NumAlive, NumAliveBefore);
+	TestEqual(TEXT("Purged: no entity is created"), Handle.GetHandleId(), 0u);
+
+	Light->SetIndirectLightingIntensity(3.0f);
+	Light->SetCubemapBlend(LoadGrayCubemap(1), LoadGrayCubemap(2), 0.5f);
+	Light->GetOwner()->SetActorLocation(FVector(100.0, 0.0, 0.0));
+	Light->RecaptureSky();
+	USkyLightComponent::UpdateSkyCaptureContents(World);
+	TestWorld.EndFrame();
+	TestEqual(TEXT("Purged, after setters and a capture tick: not recorded"), UE::SkyLight::Private::GetNumRegisteredSkyLights(World), 0);
+
+	TestWorld.RestoreScene();
+	TestWorld.CaptureAndPump();
+	const FSkyLightRenderState Restored = TestWorld.ReadState();
+	TestTrue(TEXT("Restored: the sky light"), Restored.ActiveComponent == Light);
+	TestEqual(TEXT("Restored: the value set while purged"), Restored.Light.IndirectLightingIntensity, 3.0f);
+	TestEqual(TEXT("Restored: recorded once"), UE::SkyLight::Private::GetNumRegisteredSkyLights(World), 1);
+	TestTrue(TEXT("Restored: lighting build dependency"), USkyLightComponent::HasSkyLightRequiringLightingBuild(World));
+	return true;
+}
+#endif // WITH_EDITOR
+
+// A stationary sky light capturing the scene: the path a lighting build depends on.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightStationaryCapturedSceneTest, "Capture.StationaryCapturedScene")
+bool FSkyLightStationaryCapturedSceneTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	USkyLightComponent* Light = TestWorld.SpawnLight([](USkyLightComponent& Component)
+		{
+			Component.SetMobility(EComponentMobility::Stationary);
+			Component.SourceType = SLS_CapturedScene;
+			Component.CubemapResolution = 32;
+		});
+	TestWorld.FinishCompilation();
+	TestWorld.CaptureAndPump();
+	const FSkyLightRenderState Captured = TestWorld.ReadState();
+	UTEST_TRUE(TEXT("Captured: light is active"), Captured.ActiveComponent == Light);
+	TestFalse(TEXT("Captured: proxy is not movable"), Captured.bMovable);
+	TestEqual(TEXT("Captured: texture size"), Captured.TextureSize, 32u);
+	TestTrue(TEXT("Captured: renderer texture is the component's"), Captured.Texture != nullptr && Captured.Texture == Light->GetProcessedSkyTexture());
+	TestTrue(TEXT("Captured: requires a lighting build"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+
+	Light->SetIndirectLightingIntensity(3.0f);
+	TestWorld.PumpScene();
+	TestEqual(TEXT("Setter after the capture"), TestWorld.ReadState().Light.IndirectLightingIntensity, 3.0f);
+
+	// A recapture at the same resolution writes the result the proxy already shares.
+	Light->RecaptureSky();
+	TestWorld.CaptureAndPump();
+	const FSkyLightRenderState Recaptured = TestWorld.ReadState();
+	TestTrue(TEXT("Recaptured: light is active"), Recaptured.ActiveComponent == Light);
+	TestTrue(TEXT("Recaptured: same texture"), Recaptured.Texture == Captured.Texture);
+	TestEqual(TEXT("Recaptured: setter value kept"), Recaptured.Light.IndirectLightingIntensity, 3.0f);
+	TestTrue(TEXT("Recaptured: still requires a lighting build"), USkyLightComponent::HasSkyLightRequiringLightingBuild(TestWorld.GetWorld()));
+	return true;
+}
+
+// The atmosphere reads the lighting build query as it registers: without build data it counts as unbuilt lighting only while a sky light is not movable.
+IMPLEMENT_SKYLIGHT_TEST(FSkyLightAtmosphereLightingBuildTest, "StaticLighting.AtmosphereFollowsSkyLightMobility")
+bool FSkyLightAtmosphereLightingBuildTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Renderer::Private::SkyLightTests;
+	if (!CanRunRenderTests(*this))
+	{
+		return true;
+	}
+	FSkyLightCVarScope CVars;
+	FSkyLightTestWorld TestWorld(*this);
+	if (!TestWorld.IsValid())
+	{
+		return false;
+	}
+
+	const FScene* Scene = TestWorld.GetWorld()->Scene->GetRenderScene();
+	auto ReadNumUnbuilt = [Scene]()
+	{
+		FlushRenderingCommands();
+		return int32(Scene->NumUncachedStaticLightingInteractions);
+	};
+	auto ReregisterAtmosphere = [&TestWorld]()
+	{
+		for (TActorIterator<ASkyAtmosphere> It(TestWorld.GetWorld()); It; ++It)
+		{
+			It->GetComponent()->MarkRenderStateDirty();
+		}
+		TestWorld.EndFrame();
+	};
+
+	// The sun is movable, so only the sky light can make the atmosphere depend on a build.
+	USkyLightComponent* Light = TestWorld.SpawnCubemapLight(LoadGrayCubemap(1), EComponentMobility::Stationary);
+	TestWorld.CaptureAndPump();
+	const int32 NumUnbuiltWithoutAtmosphere = ReadNumUnbuilt();
+	TestWorld.SpawnSky();
+	TestWorld.EndFrame();
+	TestEqual(TEXT("Stationary sky light: atmosphere is unbuilt"), ReadNumUnbuilt(), NumUnbuiltWithoutAtmosphere + 1);
+
+	Light->SetMobility(EComponentMobility::Movable);
+	TestWorld.EndFrame();
+	ReregisterAtmosphere();
+	TestEqual(TEXT("Movable sky light: nothing to build"), ReadNumUnbuilt(), NumUnbuiltWithoutAtmosphere);
+
+	// Read on the game thread as the sky light registers: no scene update between the mobility change and the atmosphere.
+	Light->SetMobility(EComponentMobility::Stationary);
+	TestWorld.EndFrame();
+	ReregisterAtmosphere();
+	TestEqual(TEXT("Stationary again: atmosphere is unbuilt"), ReadNumUnbuilt(), NumUnbuiltWithoutAtmosphere + 1);
+
+	TestWorld.DestroyLight(Light);
+	ReregisterAtmosphere();
+	TestEqual(TEXT("No sky light: nothing to build"), ReadNumUnbuilt(), NumUnbuiltWithoutAtmosphere);
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

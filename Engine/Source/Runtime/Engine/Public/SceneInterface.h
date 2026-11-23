@@ -13,6 +13,7 @@
 #include "ShowFlags.h"
 #include "PathTracingOutputInvalidateReason.h"
 #include "ScenePrimitiveId.h"
+#include "Templates/RefCounting.h"
 
 class AWorldSettings;
 class IAnimBankTransformProvider;
@@ -41,6 +42,8 @@ class FSceneRenderer;
 class FSceneViewStateInterface;
 class FSkyAtmosphereRenderSceneInfo;
 class FSkyAtmosphereSceneProxy;
+class FSkyLightCaptureResult;
+class FSkyLightColorScale;
 class FSkyLightSceneProxy;
 class FSparseVolumeTextureViewerSceneProxy;
 class FTexture;
@@ -208,10 +211,6 @@ public:
 		return nullptr;
 	}
 
-	virtual void SetSkyLight(FSkyLightSceneProxy* Light) = 0;
-	virtual void DisableSkyLight(FSkyLightSceneProxy* Light) = 0;
-
-	virtual bool HasSkyLightRequiringLightingBuild() const = 0;
 	virtual bool HasAtmosphereLightRequiringLightingBuild() const = 0;
 
 	/** 
@@ -290,9 +289,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** 
 	 * Updates the contents of the given sky capture by rendering the scene. 
-	 * This must be called on the game thread.
+	 * This must be called on the game thread. Results are written on the render thread; OutColorScale receives SpecifiedCubemapColorScale, null disables it.
 	 */
-	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, FTexture* OutProcessedTexture, float& OutAverageBrightness, FSHVectorRGB3& OutIrradianceEnvironmentMap, TArray<FFloat16Color>* OutRadianceMap, FLinearColor* SpecifiedCubemapColorScale) {}
+	virtual void UpdateSkyCaptureContents(const USkyLightComponent* CaptureComponent, bool bCaptureEmissiveOnly, UTextureCube* SourceCubemap, const TRefCountPtr<FSkyLightCaptureResult>& OutResult, const TRefCountPtr<FSkyLightColorScale>& OutColorScale, TArray<FFloat16Color>* OutRadianceMap) {}
 
 	virtual void AddPlanarReflection(class UPlanarReflectionComponent* Component) {}
 	virtual void RemovePlanarReflection(class UPlanarReflectionComponent* Component) {}
