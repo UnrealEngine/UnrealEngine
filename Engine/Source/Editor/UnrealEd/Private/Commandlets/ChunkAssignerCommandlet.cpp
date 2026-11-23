@@ -155,7 +155,7 @@ static const TMap<FName, FString>& GetOplogPackageClassMap(UE::FZenStoreHttpClie
 
 		// Do NOT trim by referenced set: the embedded packages we look up are exactly the ones with no referencers,
 		// which a trimmed oplog would drop.
-		TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog(/*bTrimByReferencedset*/ false).Get();
+		TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog(/*bTrimByReferencedset*/ false, TEXTVIEW("packagestoreentry,meta.cook.package")).Get();
 		if (!OplogStatus.IsOk())
 		{
 			UE_LOGF(LogUnrealChunkAssigner, Warning,
@@ -175,8 +175,9 @@ static const TMap<FName, FString>& GetOplogPackageClassMap(UE::FZenStoreHttpClie
 				continue;
 			}
 
-			// meta -> cook -> package -> class; any missing level yields an empty view (package left as "unknown").
-			const FUtf8StringView ClassView = EntryObj["meta"].AsObjectView()["cook"].AsObjectView()["package"].AsObjectView()["class"].AsString();
+			// The cooker writes package metadata as one field named "meta.cook.package", not as nested objects. A missing
+			// field or class yields an empty view (package left as "unknown").
+			const FUtf8StringView ClassView = EntryObj["meta.cook.package"].AsObjectView()["class"].AsString();
 			if (!ClassView.IsEmpty())
 			{
 				Result.Add(PackageName, FString(ClassView));
