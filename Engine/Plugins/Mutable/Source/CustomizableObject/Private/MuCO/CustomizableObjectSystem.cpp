@@ -1390,11 +1390,12 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 					EnqueueUpdate();
 				}
 
-				break;
+				return;
 			}
 		}
 	}
-	else if (InstancePrivate->HasCOInstanceFlags(ECOInstanceFlags::HasPendingLowPriorityUpdate))
+
+	if (InstancePrivate->HasCOInstanceFlags(ECOInstanceFlags::HasPendingLowPriorityUpdate))
 	{
 		for (FMutableInstanceUpdate& LowPriorityUpdate : LowPriorityInstanceUpdates)
 		{
@@ -1414,14 +1415,13 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 					EnqueueUpdate();
 				}
 
-				break;
+				return;
 			}
 		}
 	}
-	else
-	{
-		EnqueueUpdate();
-	}
+
+	check(!InstancePrivate->HasCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate)); // A pending flag without its queued update would otherwise drop this update: no callback, no result
+	EnqueueUpdate(); // Also sets the flags right
 }
 
 
@@ -3542,6 +3542,14 @@ bool UCustomizableObjectSystemPrivate::TryStartUpdate(const TSharedRef<FUpdateCo
 	check(!CurrentMutableOperation); // Can not start an update if there is already another in progress
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
+
+	// The update leaves the queue whether it starts or not: an instance left flagged as pending would have its later updates
+	// dropped by EnqueueUpdateSkeletalMesh, which then only looks for the queued one
+	if (IsValid(Instance))
+	{
+		Instance->GetPrivate()->ClearCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate);
+	}
+
 	if (!CanUpdate(Instance))
 	{
 		Context->UpdateResult = EUpdateResult::Error;
@@ -3550,7 +3558,6 @@ bool UCustomizableObjectSystemPrivate::TryStartUpdate(const TSharedRef<FUpdateCo
 	}
 
 	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-	InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate);
 
 	// Only update resources if the instance is in range (it could have got far from the player since the task was queued)
 	if (IsDiscardedByDistance(*Instance))
