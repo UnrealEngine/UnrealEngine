@@ -11,7 +11,6 @@
 #include "Compression/OodleDataCompression.h"
 #include "Containers/Map.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheRecord.h"
 #include "DerivedDataRequestOwner.h"
 #include "Algo/IsSorted.h"
@@ -480,7 +479,6 @@ public:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(InitializeDDC);
 			UE_LOGF(LogIoStore, Display, "InitializeDDC");
-			GetDerivedDataCacheRef();
 			UE::DerivedData::GetCache();
 		}
 

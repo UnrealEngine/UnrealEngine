@@ -74,7 +74,7 @@
 #include "CookMetadata.h"
 #include "CookOnTheFlyNetServer.h"
 #include "CookPackageSplitter.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
 #include "DistanceFieldAtlas.h"
 #include "Dom/JsonObject.h"
 #include "Editor.h"
@@ -9369,7 +9369,8 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 	BuildDefinitions->Wait();
 	
 	UE_LOGF(LogCookStatus, Display, "Waiting for DDC");
-	GetDerivedDataCacheRef().WaitForQuiescence(true);
+	UE::DerivedData::GetCache().SetShuttingDown();
+	UE::DerivedData::GetCache().WaitForIdle();
 	
 	bool bSaveAssetRegistry = !FParse::Param(FCommandLine::Get(), TEXT("SkipSaveAssetRegistry"));
 	// if we are cooking DLC, the DevelopmentAR isn't needed - it's used when making DLC against shipping, so there's no need to make it

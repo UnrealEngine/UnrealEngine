@@ -13,7 +13,6 @@
 #include "CookMetadata.h"
 #include "CookMetadataFiles.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
@@ -6144,7 +6143,8 @@ static int32 CreateTarget(const FIoStoreArguments& Arguments, const FIoStoreWrit
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitForDDC);
 		UE_LOGF(LogIoStore, Display, "");
 		UE_LOGF(LogIoStore, Display, "Waiting for DDC...");
-		GetDerivedDataCacheRef().WaitForQuiescence(true);
+		UE::DerivedData::GetCache().SetShuttingDown();
+		UE::DerivedData::GetCache().WaitForIdle();
 
 		FIoStoreWriterContext::FProgress Progress = IoStoreWriterContext->GetProgress();
 		const uint64 TotalDDCAttempts = Progress.CompressionDDCHitCount + Progress.CompressionDDCMissCount;

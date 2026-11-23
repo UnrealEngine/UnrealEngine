@@ -122,13 +122,9 @@ static void PrewarmGameThreadOnlySingletons(TArray<FTimingEntry>& StartupTimings
 	GetDefault<UMorphTarget>();
 	LOG_TIME("morph target default object");
 
-	// Async build/import code reaches the DDC from worker threads, and first-time lazy creation asserts on
-	// the game thread:
-	//  - modern ICache via UE::DerivedData::GetCache() (DerivedDataCacheModule.cpp), and
-	//  - legacy FDerivedDataCacheInterface via GetDerivedDataCacheRef() (CoreMisc.cpp) - hit by
-	//    UStaticMesh::CacheDerivedData / card-representation builds.
+	// Async build/import code reaches the DDC from worker threads, and first-time lazy creation of the cache
+	// (UE::DerivedData::GetCache() in DerivedDataCacheModule.cpp) asserts on the game thread.
 	UE::DerivedData::GetCache();
-	GetDerivedDataCacheRef();
 	LOG_TIME("derived data cache");
 
 	// Uses the factory the Virtualization module registered when it loaded. Mirrors FEngineLoop's editor init

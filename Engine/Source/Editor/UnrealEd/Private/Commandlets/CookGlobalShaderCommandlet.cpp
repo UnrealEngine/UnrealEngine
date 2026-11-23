@@ -15,7 +15,7 @@
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Interfaces/ITargetPlatform.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "Modules/ModuleManager.h"
@@ -107,7 +107,8 @@ void UCookGlobalShadersCommandlet::CookGlobalShaders() const
 	}
 	
 	// Wait for any DDC writes to complete
-	GetDerivedDataCacheRef().WaitForQuiescence(true);
+	UE::DerivedData::GetCache().SetShuttingDown();
+	UE::DerivedData::GetCache().WaitForIdle();
 }
 
 void UCookGlobalShadersCommandlet::HandleDirectoryChanged(const TArray<FFileChangeData>& InFileChangeDatas)

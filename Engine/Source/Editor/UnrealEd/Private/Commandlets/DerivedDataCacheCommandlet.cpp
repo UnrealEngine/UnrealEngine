@@ -12,7 +12,7 @@ DerivedDataCacheCommandlet.cpp: Commandlet for DDC maintenence
 #include "CollectionManagerModule.h"
 #include "CollectionManagerTypes.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
 #include "DistanceFieldAtlas.h"
 #include "Editor.h"
 #include "EditorWorldUtils.h"
@@ -958,7 +958,8 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 	UE::Private::DerivedDataCacheCommandlet::TickCookObjects(/*bCookComplete*/ true);
 
-	GetDerivedDataCacheRef().WaitForQuiescence(true);
+	UE::DerivedData::GetCache().SetShuttingDown();
+	UE::DerivedData::GetCache().WaitForIdle();
 
 	UE_LOGF(LogDerivedDataCacheCommandlet, Display, "BeginCacheTime=%.2lfs, FinishCacheTime=%.2lfs, GCTime=%.2lfs.", BeginCacheTime, FinishCacheTime, GCTime);
 

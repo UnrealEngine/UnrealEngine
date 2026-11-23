@@ -5,7 +5,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/Async.h"
 #include "Commandlets/EditorDomainSaveCommandlet.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
 #include "Dom/JsonObject.h"
 #include "EditorDomain/EditorDomainUtils.h"
 #include "HAL/FileManager.h"
@@ -397,7 +397,8 @@ void FEditorDomainSaveServer::Shutdown()
 		FPlatformProcess::DeleteInterprocessSynchObject(ProcessLock);
 		ProcessLock = nullptr;
 	}
-	GetDerivedDataCacheRef().WaitForQuiescence(true);
+	UE::DerivedData::GetCache().SetShuttingDown();
+	UE::DerivedData::GetCache().WaitForIdle();
 }
 
 void FEditorDomainSaveServer::ShutdownSocket()

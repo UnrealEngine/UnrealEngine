@@ -13,7 +13,6 @@
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Set.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCachePolicy.h"
 #include "DerivedDataCacheRecord.h"
@@ -94,7 +93,8 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	ON_SCOPE_EXIT
 	{
 		// Drain DDC async work before exiting
-		GetDerivedDataCacheRef().WaitForQuiescence(true);
+		UE::DerivedData::GetCache().SetShuttingDown();
+		UE::DerivedData::GetCache().WaitForIdle();
 
 		RequestEngineExit(TEXT("ShaderSymbolTool Exiting"));
 	};

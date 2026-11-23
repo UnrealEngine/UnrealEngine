@@ -163,7 +163,6 @@ void InitDerivedDataCache()
 		// Ensure that DDC is initialized from the game thread.
 		UE::DerivedData::GetCache();
 		UE::DerivedData::GetBuild();
-		GetDerivedDataCacheRef();
 	}
 #endif // WITH_EDITORONLY_DATA && defined(DERIVEDDATACACHE_API)
 }
