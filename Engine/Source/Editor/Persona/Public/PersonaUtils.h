@@ -11,6 +11,7 @@ class USceneComponent;
 class UAnimBlueprint;
 class SWidget;
 class UAnimSequenceBase;
+class USkeletalMesh;
 
 namespace PersonaUtils
 {
@@ -70,5 +71,21 @@ PERSONA_API TSharedRef<SWidget> MakeAnimNotifyPicker(UAnimSequenceBase* Sequence
 
 /** Make AnimNotifyState class picker widget */
 PERSONA_API TSharedRef<SWidget> MakeAnimNotifyStatePicker(UAnimSequenceBase* Sequence, const FOnClassPicked& OnClassPicked);
+
+/**
+ * Remove a material slot of a skeletal mesh, moving down the material index of the sections using the slots after it. The caller owns the transaction.
+ * @param SkeletalMesh The mesh to edit.
+ * @param MaterialIndex The slot to remove.
+ */
+PERSONA_API void RemoveMaterialSlot(USkeletalMesh* SkeletalMesh, int32 MaterialIndex);
+
+/**
+ * Set the material slot a section of a skeletal mesh LOD uses, and its chunks. The caller owns the transaction.
+ * @param SkeletalMesh The mesh to edit.
+ * @param LODIndex The LOD of the section.
+ * @param SectionIndex The section to edit. The chunks the build split it into follow it.
+ * @param MaterialIndex The material slot the section uses.
+ */
+PERSONA_API void SetSectionMaterialSlot(USkeletalMesh* SkeletalMesh, int32 LODIndex, int32 SectionIndex, int32 MaterialIndex);
 
 }
