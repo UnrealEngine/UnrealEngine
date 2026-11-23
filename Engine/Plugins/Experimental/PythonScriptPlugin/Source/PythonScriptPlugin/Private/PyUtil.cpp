@@ -3423,6 +3423,57 @@ bool CanTickPython()
 	return true;
 }
 
+bool FindKeysForCallableModule(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyModuleName, TArray<FDelegateHandle>& OutMatchingKeys)
+{
+	OutMatchingKeys.Reset();
+	for (const TPair<FDelegateHandle, FPyObjectPtr>& Candidate : InCandidates)
+	{
+		FPyObjectPtr PyCallableModuleName = FPyObjectPtr::StealReference(PyObject_GetAttrString(Candidate.Value.GetPtr(), "__module__"));
+		if (!PyCallableModuleName)
+		{
+			if (!PyErr_ExceptionMatches(PyExc_AttributeError))
+			{
+				return false;
+			}
+			PyErr_Clear();
+			continue;
+		}
+		if (!PyUnicode_Check(PyCallableModuleName))
+		{
+			continue;
+		}
+
+		const int32 CompareResult = PyObject_RichCompareBool(PyCallableModuleName, InPyModuleName, Py_EQ);
+		if (CompareResult < 0)
+		{
+			return false;
+		}
+		if (CompareResult > 0)
+		{
+			OutMatchingKeys.Add(Candidate.Key);
+		}
+	}
+	return true;
+}
+
+bool FindKeysForEqualCallable(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyCallable, TArray<FDelegateHandle>& OutMatchingKeys)
+{
+	OutMatchingKeys.Reset();
+	for (const TPair<FDelegateHandle, FPyObjectPtr>& Candidate : InCandidates)
+	{
+		const int32 CompareResult = PyObject_RichCompareBool(Candidate.Value.GetPtr(), InPyCallable, Py_EQ);
+		if (CompareResult < 0)
+		{
+			return false;
+		}
+		if (CompareResult > 0)
+		{
+			OutMatchingKeys.Add(Candidate.Key);
+		}
+	}
+	return true;
+}
+
 }
 
 #endif	// WITH_PYTHON

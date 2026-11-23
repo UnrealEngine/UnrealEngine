@@ -411,6 +411,15 @@ namespace PyCore
 	/** Run remaining content callbacks before interpreter subsystem cleanup, including registrations for never-loaded modules. */
 	void RunRemainingContentModuleTeardownCallbacks();
 
+	/** Name of the Python Content Module the calling Python code belongs to, or empty if it belongs to none. Requires the GIL. */
+	FString GetCallingPythonContentModuleName();
+
+	/** Find the Python tickers whose callable belongs to the given module (callable.__module__). Returns false, with a Python error set, if reading a __module__ raised. */
+	bool FindTickerCallbacksForModule(PyObject* InPyModuleName, TArray<FDelegateHandle>& OutCallbackIds);
+
+	/** Unregister the Python tickers found by FindTickerCallbacksForModule, and return how many were still registered. Must be called on the game thread. */
+	int32 UnregisterTickerCallbacks(TConstArrayView<FDelegateHandle> InCallbackIds);
+
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FPythonLogCapture, EPythonLogOutputType, const TCHAR*);
 	FPythonLogCapture& GetPythonLogCapture();
 }
