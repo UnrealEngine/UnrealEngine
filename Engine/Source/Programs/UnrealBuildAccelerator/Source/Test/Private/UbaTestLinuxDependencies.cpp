@@ -139,6 +139,32 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(LinuxDependencies, OriginSearchPaths)
+	{
+		const char* search = "$ORIGIN:${ORIGIN}-deps:$ORIGIN/lib:$ORIGIN-deps:/pre${ORIGIN}$ORIGIN:$origin:$ORIGINAL:$ORIGIN_2:$ORIGIN9:${ORIGIN:$";
+		StringBuffer<> path;
+		CHECK_TRUE(CreateElfImports(path, logger, testRootDir, TCV("origin.elf"), {"liba.so"}, search));
+		auto cleanup = MakeGuard([&]() { DeleteFileW(path.data); });
+		for (StringView origin : {TCV("/bin"), TCV("/bin/"), TCV("/")})
+		{
+			bool root = origin.count == 1;
+			const char* expected[] = {root ? "/" : "/bin", root ? "/-deps" : "/bin-deps", root ? "//lib" : "/bin/lib", root ? "/-deps" : "/bin-deps",
+				root ? "/pre//" : "/pre/bin/bin", "$origin", "$ORIGINAL", "$ORIGIN_2", "$ORIGIN9", "${ORIGIN", "$"};
+			bool valid = false;
+			BinaryInfo info;
+			StringBuffer<> error;
+			CHECK_TRUE(ParseBinary(path, origin, info, [&](const char*, bool, const char* const* paths)
+			{
+				u32 i = 0;
+				while (i < sizeof_array(expected) && paths[i] && Equals(paths[i], expected[i], false))
+					++i;
+				valid = i == sizeof_array(expected) && !paths[i];
+			}, error));
+			CHECK_TRUE(valid);
+		}
+		return true;
+	}
+
 	UBA_TEST(LinuxDependencies, StringTableTermination)
 	{
 		StringBuffer<> path;

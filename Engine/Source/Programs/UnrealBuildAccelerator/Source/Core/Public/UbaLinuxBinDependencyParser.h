@@ -268,6 +268,22 @@ namespace uba
 			char* end = sizedTable ? begin + strlen(begin) : (char*)memchr(begin, 0, strsz - searchPath->d_un.d_val);
 			if (!end)
 				return outError.Append(TC("Unterminated ELF search path")).ToFalse();
+			bool driveRoot = IsWindows && originalPath.count == 3 && originalPath[1] == ':';
+			if (originalPath.count > 1 && !driveRoot && (originalPath.Last() == '/' || originalPath.Last() == PathSeparator))
+				--originalPath.count;
+			if (originalPath.IsEmpty())
+				originalPath = TCV(".");
+			auto originSize = [](StringView path) -> u32
+				{
+					if (path.count < 7 || path[0] != '$')
+						return 0;
+					if (path.count >= 9 && path.SubStr(0, 9).Equals(TCV("${ORIGIN}"), false))
+						return 9;
+					if (!path.SubStr(0, 7).Equals(TCV("$ORIGIN"), false))
+						return 0;
+					tchar next = path.count > 7 ? path[7] : 0;
+					return (next >= 'A' && next <= 'Z') || (next >= 'a' && next <= 'z') || (next >= '0' && next <= '9') || next == '_' ? 0 : 7;
+				};
 			char* pathBegin = begin;
 			while (pathBegin < end)
 			{
@@ -282,21 +298,23 @@ namespace uba
 				StringView loaderPath(pathBegin, pathEnd - pathBegin);
 				#endif
 
-				if (loaderPath.StartsWith(TCV("${ORIGIN}")) || loaderPath.StartsWith(TCV("$ORIGIN")))
+				TString& resolved = directories.emplace_back();
+				u32 literal = 0;
+				for (u32 i = 0; i < loaderPath.count;)
 				{
-					// Expand $ORIGIN to lib's dir; absolute loaderPath bypasses HandleEnsureBinaryFile's applicationDir join (would otherwise anchor at launcher's bin/).
-					u32 skip = loaderPath.StartsWith(TCV("${ORIGIN}")) ? 9 : 7;
-					StringView rest = loaderPath.Skip(skip);
-					if (rest.StartsWith(TCV("/")))
-						rest = rest.Skip(1);
-					TString& resolved = directories.emplace_back();
-					resolved.append(originalPath.data, originalPath.count);
-					if (!resolved.empty() && resolved.back() != '/')
-						resolved.push_back('/');
-					resolved.append(rest.data, rest.count);
+					if (u32 size = originSize(loaderPath.Skip(i)))
+					{
+						resolved.append(loaderPath.data + literal, i - literal);
+						resolved.append(originalPath.data, originalPath.count);
+						i += size;
+						literal = i;
+					}
+					else if (!i && loaderPath[0] != '/') // Relative entries require the process working directory.
+						break;
+					else
+						++i;
 				}
-				else
-					directories.emplace_back(loaderPath.ToString());
+				resolved.append(loaderPath.data + literal, loaderPath.count - literal);
 
 				#if UBA_FINDIMPORTS_DEBUG
 				printf("  SEARCH_PATH: %s\n", directories.back().c_str());
