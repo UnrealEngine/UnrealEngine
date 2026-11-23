@@ -590,12 +590,9 @@ USoundWave* UAudioMixerBlueprintLibrary::StopRecordingOutput(const UObject* Worl
 			float ChannelCount = 0.0f;
 			MixerDevice->StopRecording(SubmixToRecord, ChannelCount, SampleRate);
 		}
-		if (ExportType == EAudioRecordingExportType::WavFile)
-		{
-			UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
-				TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
-				*Name, *Path));
-		}
+		UE::Audio::MixerBlueprintLibraryPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+			TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+			*Name, *Path));
 		return nullptr;
 	}
 

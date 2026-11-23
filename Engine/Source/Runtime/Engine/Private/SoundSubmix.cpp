@@ -197,12 +197,9 @@ void USoundSubmix::StopRecordingOutput(const UObject* WorldContextObject, EAudio
 			float SampleRate = 0.0f;
 			float ChannelCount = 0.0f;
 			AudioDevice->StopRecording(this, ChannelCount, SampleRate);
-			if (ExportType == EAudioRecordingExportType::WavFile)
-			{
-				SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
-					TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
-					*Name, *Path));
-			}
+			SoundSubmixPrivate::RaiseRecordingError("StopRecordingOutput", FString::Printf(
+				TEXT("can't write wav file '%s' in '%s': Name must be a plain file name, and Path a folder relative to Saved/BouncedWavFiles without '..'"),
+				*Name, *Path));
 			return;
 		}
 
