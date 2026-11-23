@@ -7,6 +7,7 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 #include "Templates/UniquePtr.h"
+#include "GameFramework/Actor.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -15,7 +16,7 @@
 
 #include "Tests/InterfaceToolsetTest.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
-#include "ToolsetRegistry/PluginManifestBaker.h"
+#include "ToolsetRegistry/ModuleManifestBaker.h"
 #include "ToolsetRegistry/ToolAccessMode.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -25,7 +26,9 @@
 
 namespace
 {
-	const FName TestPluginName(TEXT("ToolsetRegistry"));
+	// The fixtures live in the ToolsetRegistryEditor module of the ToolsetRegistry plugin, so a
+	// result of "ToolsetRegistry" would mean the manifest was keyed by plugin.
+	const FName TestModuleName(TEXT("ToolsetRegistryEditor"));
 	const FName TestToolsetKey(TEXT("ToolsetRegistryEditor.ManifestBakerTestToolset"));
 	const FName InterfaceOnlyToolsetKey(TEXT("ToolsetRegistryEditor.InterfaceOnlyToolset"));
 
@@ -103,20 +106,20 @@ BEGIN_DEFINE_SPEC(FManifestBakerSpec, "AIAssistant.ToolsetRegistry.ManifestBaker
 	ToolsetRegistryTest::Flags)
 	TUniquePtr<FScopedRegistration> Registration;
 	TStrongObjectPtr<UToolsetRegistryManifest> Manifest;
-	TArray<FName> ReportedPlugins;
+	TArray<FName> ReportedModules;
 END_DEFINE_SPEC(FManifestBakerSpec)
 
 void FManifestBakerSpec::Define()
 {
 	using namespace UE::ToolsetRegistry;
 
-	Describe(TEXT("BakeManifestForPlugin"), [this]()
+	Describe(TEXT("BakeManifestForModule"), [this]()
 	{
-		It(TEXT("returns null for an unknown plugin"), [this]()
+		It(TEXT("returns null for a module with no registered toolsets"), [this]()
 		{
-			TestNull(TEXT("Unknown plugin manifest"),
-				BakeManifestForPlugin(
-					TEXT("DefinitelyNotAPluginName"), GetTransientPackage()));
+			TestNull(TEXT("Unknown module manifest"),
+				BakeManifestForModule(
+					TEXT("DefinitelyNotAModuleName"), GetTransientPackage()));
 		});
 
 		Describe(TEXT("with an interface-only toolset registered"), [this]()
@@ -126,7 +129,7 @@ void FManifestBakerSpec::Define()
 				FScopedRegistration InterfaceOnlyRegistration(
 					UInterfaceOnlyToolset::StaticClass());
 				const TStrongObjectPtr<UToolsetRegistryManifest> InterfaceOnlyManifest(
-					BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+					BakeManifestForModule(TestModuleName, GetTransientPackage()));
 				if (!InterfaceOnlyManifest.IsValid())
 				{
 					AddError(TEXT("Manifest missing"));
@@ -151,8 +154,8 @@ void FManifestBakerSpec::Define()
 			{
 				Registration = MakeUnique<FScopedRegistration>(
 					UManifestBakerTestToolset::StaticClass());
-				Manifest = TStrongObjectPtr(BakeManifestForPlugin(
-					TestPluginName, GetTransientPackage()));
+				Manifest = TStrongObjectPtr(BakeManifestForModule(
+					TestModuleName, GetTransientPackage()));
 			});
 
 			AfterEach([this]()
@@ -166,10 +169,10 @@ void FManifestBakerSpec::Define()
 				TestNotNull(TEXT("Manifest"), Manifest.Get());
 			});
 
-			It(TEXT("sets PluginName"), [this]()
+			It(TEXT("sets ModuleName"), [this]()
 			{
 				if (!Manifest.IsValid()) { AddError(TEXT("Manifest missing")); return; }
-				TestEqual(TEXT("PluginName"), Manifest->PluginName, TestPluginName);
+				TestEqual(TEXT("ModuleName"), Manifest->ModuleName, TestModuleName);
 			});
 
 			Describe(TEXT("the test toolset entry"), [this]()
@@ -337,7 +340,7 @@ void FManifestBakerSpec::Define()
 					AddExpectedMessagePlain(
 						TEXT("is not one of Read/Write/Execute"), ELogVerbosity::Warning);
 					const TStrongObjectPtr<UToolsetRegistryManifest> BogusManifest(
-						BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+						BakeManifestForModule(TestModuleName, GetTransientPackage()));
 					if (!BogusManifest.IsValid())
 					{
 						AddError(TEXT("Manifest missing"));
@@ -371,7 +374,7 @@ void FManifestBakerSpec::Define()
 					FScopedRegistration UnmarkedRegistration(
 						UUnmarkedFunctionsToolset::StaticClass());
 					const TStrongObjectPtr<UToolsetRegistryManifest> UnmarkedManifest(
-						BakeManifestForPlugin(TestPluginName, GetTransientPackage()));
+						BakeManifestForModule(TestModuleName, GetTransientPackage()));
 					if (!UnmarkedManifest.IsValid())
 					{
 						AddError(TEXT("Manifest missing"));
@@ -392,8 +395,8 @@ void FManifestBakerSpec::Define()
 		{
 			Registration = MakeUnique<FScopedRegistration>(
 				UManifestBakerTestToolset::StaticClass());
-			Manifest = TStrongObjectPtr(BakeManifestForPlugin(
-				TestPluginName, GetTransientPackage()));
+			Manifest = TStrongObjectPtr(BakeManifestForModule(
+				TestModuleName, GetTransientPackage()));
 		});
 
 		AfterEach([this]()
@@ -453,28 +456,42 @@ void FManifestBakerSpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetManifestModuleForClass"), [this]()
+	{
+		It(TEXT("returns the module, not the plugin, for a class in a plugin module"), [this]()
+		{
+			TestEqual(TEXT("Manifest module"),
+				GetManifestModuleForClass(UManifestBakerTestToolset::StaticClass()), TestModuleName);
+		});
+
+		It(TEXT("returns the module for a class in an engine module that no plugin owns"), [this]()
+		{
+			TestEqual(TEXT("Manifest module"), GetManifestModuleForClass(AActor::StaticClass()), FName(TEXT("Engine")));
+		});
+	});
+
 	Describe(TEXT("cooked-runtime support inference"), [this]()
 	{
 		BeforeEach([this]()
 		{
-			ReportedPlugins.Reset();
+			ReportedModules.Reset();
 			// Forwards so registrations from anything else during the test still reach the editor handler.
-			UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback([this](FName PluginName)
+			UE::ToolsetRegistry::SetRuntimeToolsetModuleCallback([this](FName ModuleName)
 			{
-				ReportedPlugins.Add(PluginName);
-				UE::ToolsetRegistry::Private::OnRuntimeToolsetPluginRegistered(PluginName);
+				ReportedModules.Add(ModuleName);
+				UE::ToolsetRegistry::Private::OnRuntimeToolsetModuleRegistered(ModuleName);
 			});
 		});
 
 		AfterEach([this]()
 		{
-			UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback(&UE::ToolsetRegistry::Private::OnRuntimeToolsetPluginRegistered);
+			UE::ToolsetRegistry::SetRuntimeToolsetModuleCallback(&UE::ToolsetRegistry::Private::OnRuntimeToolsetModuleRegistered);
 		});
 
-		It(TEXT("reports the owning plugin when a toolset with an AIRuntimeCallable tool registers"), [this]()
+		It(TEXT("reports the toolset's module when a toolset with an AIRuntimeCallable tool registers"), [this]()
 		{
 			FScopedRegistration RuntimeRegistration(UManifestBakerTestToolset::StaticClass());
-			TestTrue(TEXT("Owning plugin reported"), ReportedPlugins.Contains(TestPluginName));
+			TestEqual(TEXT("Reported modules"), ReportedModules, TArray<FName>{TestModuleName});
 		});
 
 		It(TEXT("does not report a toolset with only AICallable tools"), [this]()
@@ -487,7 +504,7 @@ void FManifestBakerSpec::Define()
 			FScopedRegistration EditorOnlyRegistration(UInterfaceOnlyToolset::StaticClass());
 			TestTrue(TEXT("Fixture registered"),
 				UToolsetRegistry::IsToolsetClassRegistered(UInterfaceOnlyToolset::StaticClass()));
-			TestTrue(TEXT("No plugin reported"), ReportedPlugins.IsEmpty());
+			TestTrue(TEXT("No module reported"), ReportedModules.IsEmpty());
 		});
 	});
 }

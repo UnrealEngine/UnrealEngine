@@ -8,17 +8,17 @@
 #include "UObject/Package.h"
 
 #include "ToolsetRegistry/Module.h"
-#include "ToolsetRegistry/PluginManifestBaker.h"
+#include "ToolsetRegistry/ModuleManifestBaker.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetManifestSeed.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistryEditor/Module.h"
 
 /**
- * Splits the shared UToolsetManifestSeed to emit a UToolsetRegistryManifest per plugin at cook time.
+ * Splits the shared UToolsetManifestSeed to emit a UToolsetRegistryManifest per module at cook time.
  *
  * ToolsetRegistry commits the only seed. During cook, this splitter fires for it and generates one
- * manifest package per plugin that registered a toolset with AIRuntimeCallable tools, which the
+ * manifest package per module that registered a toolset with AIRuntimeCallable tools, which the
  * cooked runtime loads via UToolsetRegistry::RegisterToolsetClass.
  */
 class FToolsetManifestCookPackageSplitter : public ICookPackageSplitter
@@ -38,10 +38,10 @@ public:
 	{
 		FGenerationManifest Manifest;
 
-		for (const FName PluginName : UE::ToolsetRegistry::Private::SnapshotRuntimeEnabledPluginsForCook())
+		for (const FName ModuleName : UE::ToolsetRegistry::Private::SnapshotRuntimeToolsetModulesForCook())
 		{
 			FGeneratedPackage GeneratedPackage;
-			GeneratedPackage.RelativePath = PluginName.ToString();
+			GeneratedPackage.RelativePath = ModuleName.ToString();
 			GeneratedPackage.SetCreateAsMap(false);
 			Manifest.GeneratedPackages.Add(MoveTemp(GeneratedPackage));
 		}
@@ -57,25 +57,25 @@ public:
 			return false;
 		}
 
-		const FName PluginName(PopulateContext.GetTargetGeneratedPackage()->RelativePath);
+		const FName ModuleName(PopulateContext.GetTargetGeneratedPackage()->RelativePath);
 
 		UToolsetRegistryManifest* Manifest = nullptr;
-		if (UToolsetRegistryManifest* CachedManifest = UE::ToolsetRegistry::GetOrBakeManifestForPlugin(PluginName))
+		if (UToolsetRegistryManifest* CachedManifest = UE::ToolsetRegistry::GetOrBakeManifestForModule(ModuleName))
 		{
 			Manifest = DuplicateObject<UToolsetRegistryManifest>(CachedManifest, TargetPackage, UE::ToolsetRegistry::GeneratedManifestName);
 		}
 		else
 		{
-			// The plugin's runtime toolsets were unregistered before the manifest was baked.
+			// The module's runtime toolsets were unregistered before the manifest was baked.
 			// Emit an empty manifest so the cook succeeds cleanly
 			UE_LOGF(LogToolsetRegistry, Warning,
-				"Plugin '%ls' registered a toolset with AIRuntimeCallable tools but has no registered "
+				"Module '%ls' registered a toolset with AIRuntimeCallable tools but has no registered "
 				"toolsets left to bake. Emitting an empty manifest.",
-				*PluginName.ToString());
+				*ModuleName.ToString());
 
 			Manifest = NewObject<UToolsetRegistryManifest>(
 				TargetPackage, UE::ToolsetRegistry::GeneratedManifestName);
-			Manifest->PluginName = PluginName;
+			Manifest->ModuleName = ModuleName;
 		}
 
 		// Cooked runtime resolves this by external path (UToolsetRegistry::RegisterToolsetClass
