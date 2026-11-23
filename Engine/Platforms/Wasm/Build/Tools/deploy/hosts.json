@@ -7,7 +7,7 @@
     "service worker). deploy: 'atomic' (each deploy a full snapshot) or 'prefix' (objects under <prefix>/, a switch step points",
     "the site at the new prefix: atomic for visitors, rollback = switch back). config: the snippet in templates/ the host needs."
   ],
-  "exclude": ["Manifest_*.txt", "*.js.symbols", "*.pdb", "*.sym", "*.debug.wasm", "*.bat", "*.sh", "build-stamp.json", "*.tmp"],
+  "exclude": ["Manifest_*.txt", "*.js.symbols", "*.pdb", "*.sym", "*.psym", "*.debug.wasm", "*.bat", "*.sh", "build-stamp.json", "Build.version", "*.tmp"],
   "hosts": {
     "static": {
       "note": "any server you configure (nginx, Apache, IIS): headers from templates/, .br siblings served by a rule, ranges answered 206",

@@ -9,6 +9,9 @@ third-party notice. The deploy tool runs it before every upload; a finding stops
 Every file a host serves is scanned, cooked data (.pak/.ucas/.utoc) and the wasm included, as raw bytes (ASCII/UTF-8) and
 as UTF-16 text (TCHAR is char16_t on Wasm, so TEXT(__FILE__) and wide asserts are UTF-16LE; big-endian runs are labelled
 UTF-16BE). Compressed pak/IoStore blocks are not inflated: a stage cooked with compression is only scanned where it is raw.
+A symbolic link in the stage is a finding and is not followed (a host or an upload serves what it points to). A secret is
+reported by its kind with its first four characters and its length, never in full. A file served only as .br is inflated to a
+temporary file, at most MAX_INFLATE bytes (larger: a finding, not scanned).
 
     python release_scan.py <stage folder> [--json report.json] [--deny-host <regex>]... [--deny-user <name>]...
                            [--deny-root <path>]... [--allow <regex>]...
@@ -21,6 +24,7 @@ import json
 import os
 import re
 import socket
+import stat
 import sys
 import tempfile
 
@@ -33,6 +37,8 @@ DEBUG_FILES = [
     (re.compile(r'(^|/)Manifest_[^/]*\.txt$', re.I), "UAT's staged-file manifest (local paths)"),
     (re.compile(r'(^|/)build-stamp\.json$', re.I), 'build stamp (names the build machine)'),
     (re.compile(r'(^|/)Saved/', re.I), 'a Saved folder (logs, crash dumps)'),
+    (re.compile(r'\.psym$', re.I), "crash symbol file (Breakpad .psym: function and source names; the crash backend's, not the site's)"),
+    (re.compile(r'(^|/)Build\.version$', re.I), "the engine's Build.version (-archivemetadata: branch and changelist)"),
 ]
 
 # Strings that must not ship. (pattern, kind, severity)
@@ -108,6 +114,68 @@ UTF16_RUN = re.compile(rb'(?:[\x20-\x7e]\x00){4,}')   # also sees UTF-16BE text,
 CHUNK = 64 << 20
 OVERLAP = 8 << 10   # longer than any match (UTF-16 doubles it)
 MAX_EXAMPLES = 5
+# A .br served without its uncompressed file is inflated at most this far (a small .br can inflate to gigabytes)
+MAX_INFLATE = 1 << 30
+SECRET_KINDS = tuple(kind for _p, kind, _s in SECRETS)
+
+
+SECRET_RE = re.compile(b'|'.join(b'(?:' + p + b')' for p, _kind, _s in SECRETS))
+
+
+def _masked(text):
+    return f'{text[:4]}... ({len(text)} characters)'
+
+
+def _example(kind, hit):
+    """A report's example of a hit: a secret's first four characters and its length (the report goes to logs and CI output),
+    anything else (a path, a name) its first 100 characters, with any secret inside it masked the same way (a path can hold a
+    key)"""
+    text = hit.decode('latin-1')
+    if kind.startswith(SECRET_KINDS):
+        return _masked(text)
+    return SECRET_RE.sub(lambda m: _masked(m.group(0).decode('latin-1')).encode('latin-1'), hit).decode('latin-1')[:100]
+
+
+def _inflate_br(path, out, limit):
+    """Inflate the Brotli file at path into the open file out, at most limit bytes: True when it fit, False when it would not
+    (out then holds the first limit bytes)"""
+    import brotli
+    d = brotli.Decompressor()
+    total = 0
+
+    def emit(data):
+        nonlocal total
+        total += len(data)
+        if total > limit:
+            return False
+        out.write(data)
+        return True
+
+    try:   # brotli 1.1+: the output of one call is bounded; older modules: small inputs keep each call's output small
+        d.process(b'', output_buffer_limit=1 << 20)
+        bounded = True
+    except TypeError:
+        bounded = False
+    with open(path, 'rb') as f:
+        while True:
+            data = f.read(1 << 14)
+            if not data:
+                break
+            if bounded:
+                piece = d.process(data, output_buffer_limit=1 << 20)
+                if not emit(piece):
+                    return False
+                while not d.can_accept_more_data():
+                    if not emit(d.process(b'', output_buffer_limit=1 << 20)):
+                        return False
+            else:
+                for i in range(0, len(data), 256):
+                    if not emit(d.process(data[i:i + 256])):
+                        return False
+    # an empty or truncated stream raises nothing: it just never reaches its end, and the browser cannot decode it either
+    if hasattr(d, 'is_finished') and not d.is_finished():
+        raise brotli.error('the stream ends before its last block (empty or truncated)')
+    return True
 
 
 def default_hosts():
@@ -255,17 +323,34 @@ def _scan_br(path, rel, checks, allow_re):
     except ImportError:
         return [{'kind': 'compressed-only file not scanned (no brotli module)', 'file': rel, 'count': 1, 'examples': [],
                  'severity': 'warning'}]
-    with open(path, 'rb') as f:
-        data = brotli.decompress(f.read())
     fd, tmp = tempfile.mkstemp(suffix='.scan')
     try:
         with os.fdopen(fd, 'wb') as f:
-            f.write(data)
+            fits = _inflate_br(path, f, MAX_INFLATE)
+        if not fits:
+            return [{'kind': f'compressed-only file inflates past {MAX_INFLATE >> 20} MiB: not scanned', 'file': rel, 'count': 1,
+                     'examples': [], 'severity': 'finding'}]
         return [{'kind': kind, 'file': rel, 'count': len(hits), 'severity': severity,
-                 'examples': sorted(set(h.decode('latin-1')[:100] for h in hits))[:MAX_EXAMPLES]}
+                 'examples': sorted(set(_example(kind, h) for h in hits))[:MAX_EXAMPLES]}
                 for (kind, severity), hits in scan_file(tmp, checks, allow_re).items()]
+    except brotli.error as error:
+        return [{'kind': f'compressed-only file is not valid Brotli ({error}): not scanned', 'file': rel, 'count': 1,
+                 'examples': [], 'severity': 'finding'}]
     finally:
         os.remove(tmp)
+
+
+def _is_link(path):
+    """A symbolic link, or any other reparse point (a Windows junction, which os.path.islink does not report)"""
+    if os.path.islink(path):
+        return True
+    try:
+        attributes = getattr(os.lstat(path), 'st_file_attributes', None)
+    except OSError:
+        return False
+    if attributes is None:   # not Windows: islink above is the whole answer
+        return False
+    return bool(attributes & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x400))
 
 
 def scan(stage, deny_hosts=(), allow=(), deny_users=None, deny_roots=None):
@@ -277,17 +362,31 @@ def scan(stage, deny_hosts=(), allow=(), deny_users=None, deny_roots=None):
                      default_roots() if deny_roots is None else deny_roots)
     files = 0
     has_notice = False
-    for root, _dirs, names in os.walk(stage):
+    for root, dirs, names in os.walk(stage):
+        # a link is never followed (a linked folder is not entered, a linked file is not read): it is a finding itself
+        for name in sorted(dirs + names):
+            path = os.path.join(root, name)
+            if _is_link(path):
+                findings.append({'kind': 'symbolic link (a host or an upload serves what it points to; not followed)',
+                                 'file': os.path.relpath(path, stage).replace('\\', '/'), 'count': 1, 'examples': []})
+        # os.walk does not follow symbolic links, but before Python 3.12 it enters a Windows junction as a folder
+        dirs[:] = [n for n in dirs if not _is_link(os.path.join(root, n))]
         for name in sorted(names):
             path = os.path.join(root, name)
             rel = os.path.relpath(path, stage).replace('\\', '/')
+            if _is_link(path):
+                continue
             if rel.endswith('.tail'):
                 continue   # container tails of files scanned themselves
             if rel.endswith('.br'):
                 if os.path.exists(path[:-3]):
                     continue   # the compressed copy of a file scanned itself
-                # served only compressed: scan what the browser gets
+                # served only compressed: scan what the browser gets, and its name as the browser sees it
                 files += 1
+                for pattern, why in DEBUG_FILES:
+                    if pattern.search(rel[:-3]):
+                        findings.append({'kind': 'debug file: ' + why, 'file': rel, 'count': 1, 'examples': []})
+                        break
                 if SKIP_EXT.search(rel[:-3]):
                     continue
                 for item in _scan_br(path, rel, checks, allow_re):
@@ -304,7 +403,7 @@ def scan(stage, deny_hosts=(), allow=(), deny_users=None, deny_roots=None):
                 continue
             for (kind, severity), hits in scan_file(path, checks, allow_re).items():
                 item = {'kind': kind, 'file': rel, 'count': len(hits),
-                        'examples': sorted(set(h.decode('latin-1')[:100] for h in hits))[:MAX_EXAMPLES]}
+                        'examples': sorted(set(_example(kind, h) for h in hits))[:MAX_EXAMPLES]}
                 (findings if severity == 'finding' else warnings).append(item)
     if not has_notice:
         warnings.append({'kind': 'no third-party notice (NOTICES.txt) in the stage', 'file': '', 'count': 1, 'examples': []})
@@ -558,8 +657,60 @@ def self_test():
             open(os.path.join(d, 'br-pair', 'Game/Binaries/Wasm/Game.wasm'), 'wb').write(b'\x00asm')
             expect(not scan(os.path.join(d, 'br-pair'), deny_hosts=[], deny_users=[], deny_roots=[])['findings'],
                    'a .br beside its uncompressed file is not scanned twice')
+            # ISEC-11867: a .br that inflates past the limit is a finding, inflated no further
+            global MAX_INFLATE
+            saved, MAX_INFLATE = MAX_INFLATE, 1 << 20
+            try:
+                r = one(os.path.join(d, 'br-bomb'), 'Game/Content/Big.pak.br', brotli.compress(b'\x00' * (8 << 20), quality=1))
+                expect(any('inflates past' in k for k in kinds(r)), 'ISEC-11867: a .br that inflates past MAX_INFLATE is a finding, not inflated whole')
+            finally:
+                MAX_INFLATE = saved
+            whole = brotli.compress(b'\x00asm' + b'\x01' * 4096)
+            for name, data in (('br-empty', b''), ('br-cut', whole[:len(whole) // 2])):
+                r = one(os.path.join(d, name), 'Game/Binaries/Wasm/Game.wasm.br', data)
+                expect(any('not valid Brotli' in k for k in kinds(r)), f'an {name[3:]} .br-only file is a finding (incomplete stream)')
+            for name in ('Game/Binaries/Wasm/Game.wasm.psym.br', 'Build.version.br'):
+                r = one(os.path.join(d, 'brdebug-' + name.split('/')[-1]), name, brotli.compress(b'{}'))
+                expect(any('debug file' in k for k in kinds(r)), '%s (served only compressed) is a debug file finding' % name)
         except ImportError:
             print('skip .br cases (no brotli module)')
+        # ISEC-11867: a link is a finding and is not followed; a secret is never printed whole; .psym and Build.version
+        outside = os.path.join(d, 'outside.txt')
+        open(outside, 'w').write('k = "AKIA' + 'QWERTYUIOPASDFGH"')
+        os.makedirs(os.path.join(d, 'linked'))
+        open(os.path.join(d, 'linked', 'NOTICES.txt'), 'w').write('third-party notices')
+        try:
+            os.symlink(outside, os.path.join(d, 'linked', 'Game.js'))
+        except OSError as e:   # Windows without Developer Mode or the symbolic-link privilege
+            print(f'skip the symbolic link case (cannot make one here: {e.strerror})')
+        else:
+            r = scan(os.path.join(d, 'linked'), deny_hosts=[], deny_users=[], deny_roots=[])
+            expect(any('symbolic link' in k for k in kinds(r)) and not any('AWS' in k for k in kinds(r)),
+                   'ISEC-11867: a linked file is a finding and its target is not scanned as the stage\'s')
+        try:
+            import _winapi
+        except ImportError:
+            _winapi = None
+        if _winapi:   # a junction needs no privilege, and os.path.islink does not report it
+            target = os.path.join(d, 'junction-target')
+            os.makedirs(target)
+            open(os.path.join(target, 'Game.js'), 'w').write('k = "AKIA' + 'QWERTYUIOPASDFGH"')
+            stage = os.path.join(d, 'junctioned')
+            os.makedirs(stage)
+            open(os.path.join(stage, 'NOTICES.txt'), 'w').write('third-party notices')
+            _winapi.CreateJunction(target, os.path.join(stage, 'Game'))
+            r = scan(stage, deny_hosts=[], deny_users=[], deny_roots=[])
+            expect(any('symbolic link' in k for k in kinds(r)) and not any('AWS' in k for k in kinds(r)),
+                   'a Windows junction is a link finding and is not entered')
+        r = one(os.path.join(d, 'path-secret'), 'Game/Binaries/Wasm/Game.js', b'\x00C:/Projects/Game/AKIA' + b'ABCDEFGHIJKLMNOP/x.cpp\x00')
+        ex = [e for i in r['findings'] for e in i['examples']]
+        expect(ex and not any('ABCDEFGHIJKLMNOP' in e for e in ex), 'a secret inside another finding\'s example (a path) is masked too: %s' % ex)
+        r = one(os.path.join(d, 'secret'), 'Game/Binaries/Wasm/Game.js', b'k = "AKIA' + b'QWERTYUIOPASDFGH"')
+        ex = [e for i in r['findings'] for e in i['examples']]
+        expect(ex == ['AKIA... (20 characters)'], 'ISEC-11867: a secret is reported by its first four characters and length: %s' % ex)
+        for name in ('Game/Binaries/Wasm/Game.wasm.psym', 'Build.version'):
+            r = one(os.path.join(d, 'debug-' + name.rsplit('.', 1)[1]), name, b'{}')
+            expect(any('debug file' in k for k in kinds(r)), 'ISEC-11867: %s is a debug file finding' % name)
     print('all passed' if ok else 'FAILED')
     return 0 if ok else 1
 

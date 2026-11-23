@@ -44,6 +44,7 @@ import argparse
 import collections
 import datetime
 import hashlib
+import ipaddress
 import json
 import os
 import platform
@@ -426,11 +427,7 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
         else:
             recorder = TraceRecorder(out / "session.utrace.gz")
             trace_host, trace_port = "127.0.0.1", str(recorder.port)
-        relay_cmd = [sys.executable, "-I", str(HERE / "ws_relay.py"), "--port", str(relay_port), "--tcp-port", trace_port]
-        if args.url:
-            # a page served elsewhere: the relay accepts pages from its own address only, unless the origin is listed
-            page = urllib.parse.urlsplit(args.url)
-            relay_cmd += ["--origin", f"{page.scheme}://{page.netloc}"]
+        relay_cmd = insights_relay_cmd(relay_port, trace_host, trace_port, args.url)
         try:
             with open(out / "relay.jsonl", "w") as relay_out:
                 relay = subprocess.Popen(relay_cmd, stdout=relay_out, stderr=subprocess.STDOUT)
@@ -601,6 +598,27 @@ def one_load(args, fixture: dict, out: Path, context: dict, keep_profile: Path |
 F_FRAME, F_MARKERS = "framelog.csv", "markers.txt"
 
 
+def is_ipv4(host: str) -> bool:
+    """An IPv4 address literal (the relay's --allow takes networks, never names)"""
+    try:
+        return isinstance(ipaddress.ip_address(host), ipaddress.IPv4Address)
+    except ValueError:
+        return False
+
+
+def insights_relay_cmd(relay_port: int, trace_host: str, trace_port: str, page_url: str | None) -> list[str]:
+    """--insights: ws_relay.py for the trace stream only (ISEC-11867): /tcp to the trace server's address and port, no /udp or
+    /beacon (the relay's defaults reach loopback and every private range on any UDP port, which a page on the allowed origin
+    could use as a UDP proxy into the network)."""
+    cmd = [sys.executable, "-I", str(HERE / "ws_relay.py"), "--port", str(relay_port), "--tcp-only",
+           "--allow", f"{trace_host}/32", "--tcp-port", str(trace_port)]
+    if page_url:
+        # a page served elsewhere: the relay accepts pages from its own address only, unless the origin is listed
+        page = urllib.parse.urlsplit(page_url)
+        cmd += ["--origin", f"{page.scheme}://{page.netloc}"]
+    return cmd
+
+
 def cmd_run(args) -> int:
     data = F.load(args.fixtures)
     if args.fixture not in data["fixtures"]:
@@ -612,7 +630,7 @@ def cmd_run(args) -> int:
         return 2
     if args.trace_server:
         host, _, port = args.trace_server.rpartition(":")
-        if not args.insights or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        if not args.insights or not is_ipv4(host) or not port.isdigit() or not 0 < int(port) < 65536:
             print("webrun: --trace-server takes <ipv4>:<port> and needs --insights", file=sys.stderr)
             return 2
     out = Path(args.out).resolve()

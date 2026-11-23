@@ -4,7 +4,8 @@
 
 Checks: a /udp echo; a /tcp echo (8 MB through a TCP echo server, in order and complete, which also runs the relay's
 backpressure); /tcp to a port --tcp-port does not list is refused; /tcp is refused when --tcp-port is not given; an upgrade
-from another page's origin is refused. Exit 0 when every check passes.
+from another page's origin is refused; --tcp-only (webrun.py --insights) refuses /udp, /beacon and other hosts; an idle
+WebSocket is closed; over --max-connections an upgrade gets 503. Exit 0 when every check passes.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import base64
 import os
 import struct
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # -I leaves the script's folder out
 import ws_relay  # noqa: E402
@@ -109,6 +111,36 @@ async def check_refused(relay_port: int, path: str, origin: str | None, what: st
     assert reader is None and " 403 " in status, f"{what}: expected 403, got {status}"
 
 
+async def check_idle_closed(relay_port: int, tcp_port: int) -> None:
+    """--idle-timeout 1: a WebSocket that moves nothing is closed by the relay (a close frame, then the end of the stream),
+    and not before its second of stillness"""
+    reader, status = await ws_connect(relay_port, f"/tcp?to=127.0.0.1:{tcp_port}")
+    assert reader is not None, f"upgrade refused: {status}"
+    opened = time.monotonic()
+    data = await asyncio.wait_for(reader.read(), 10)   # until the relay closes
+    still = time.monotonic() - opened
+    assert data[:1] == b"\x88", f"expected a close frame, got {data[:8]!r}"
+    assert 0.9 <= still < 5, f"closed after {still:.2f} s of an idle limit of 1 s"
+
+
+async def check_busy(relay_port: int, tcp_port: int) -> None:
+    """--max-connections 2: a third WebSocket gets 503 while two are open; connections that never finish their request hold
+    no slot (this relay has no idle limit, so the two open ones cannot expire during the check)"""
+    half = [await asyncio.open_connection("127.0.0.1", relay_port) for _ in range(3)]
+    for _reader, writer in half:
+        writer.write(b"GET /tcp HTTP/1.1\r\n")   # never ends its headers
+        await writer.drain()
+    held = []
+    for _ in range(2):
+        reader, status = await ws_connect(relay_port, f"/tcp?to=127.0.0.1:{tcp_port}")
+        assert reader is not None, f"upgrade refused: {status}"
+        held.append(reader)
+    reader, status = await ws_connect(relay_port, f"/tcp?to=127.0.0.1:{tcp_port}")
+    assert reader is None and " 503 " in status, f"third connection: expected 503, got {status}"
+    for _reader, writer in half:
+        writer.close()
+
+
 async def run() -> int:
     async def echo(reader, writer):
         try:
@@ -128,6 +160,13 @@ async def run() -> int:
     server_b = await asyncio.start_server(without_tcp.handle, "127.0.0.1", 0)
     port_a = server_a.sockets[0].getsockname()[1]
     port_b = server_b.sockets[0].getsockname()[1]
+    # webrun.py --insights' relay (insights_relay_cmd): --tcp-only --allow 127.0.0.1/32 --tcp-port <trace port>
+    tcp_only = ws_relay.Relay(["127.0.0.1/32"], [], [14001], [tcp_port], tcp_only=True, max_connections=2, idle_seconds=1)
+    server_c = await asyncio.start_server(tcp_only.handle, "127.0.0.1", 0)
+    port_c = server_c.sockets[0].getsockname()[1]
+    capped = ws_relay.Relay(["127.0.0.1/32"], [], [14001], [tcp_port], tcp_only=True, max_connections=2, idle_seconds=0)
+    server_d = await asyncio.start_server(capped.handle, "127.0.0.1", 0)
+    port_d = server_d.sockets[0].getsockname()[1]
 
     checks = [
         ("udp echo", check_udp_echo(port_a)),
@@ -136,6 +175,13 @@ async def run() -> int:
         ("tcp off by default", check_refused(port_b, f"/tcp?to=127.0.0.1:{tcp_port}", None, "no --tcp-port")),
         ("tcp refused origin", check_refused(port_a, f"/tcp?to=127.0.0.1:{tcp_port}", "http://other.example", "origin")),
         ("tcp refused destination", check_refused(port_a, f"/tcp?to=8.8.8.8:{tcp_port}", None, "outside --allow")),
+        ("tcp-only refuses udp loopback", check_refused(port_c, "/udp?to=127.0.0.1:9", None, "--tcp-only /udp")),
+        ("tcp-only refuses udp private", check_refused(port_c, "/udp?to=10.0.0.1:53", None, "--tcp-only /udp")),
+        ("tcp-only refuses beacon", check_refused(port_c, "/beacon?port=14001", None, "--tcp-only /beacon")),
+        ("tcp-only refuses another host", check_refused(port_c, f"/tcp?to=10.0.0.1:{tcp_port}", None, "--allow 127.0.0.1/32")),
+        ("tcp-only echo", check_tcp_echo(port_c, tcp_port)),
+        ("idle timeout closes", check_idle_closed(port_c, tcp_port)),
+        ("max connections 503", check_busy(port_d, tcp_port)),
     ]
     failed = 0
     for name, check in checks:
@@ -145,7 +191,7 @@ async def run() -> int:
         except Exception as error:
             failed += 1
             print(f"FAIL {name}: {type(error).__name__}: {error}", flush=True)
-    for server in (server_a, server_b, echo_server):
+    for server in (server_a, server_b, server_c, server_d, echo_server):
         server.close()
     print("ws_relay selftest: " + ("ok" if not failed else f"{failed} failed"), flush=True)
     return 1 if failed else 0

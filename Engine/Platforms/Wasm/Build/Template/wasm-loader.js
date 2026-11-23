@@ -1,10 +1,13 @@
 // The loader: the manifest, the data cache, the command line, the game script. A classic script: its top-level names are shared
 // with the page's other scripts, which index.html loads in order (wasm-harness, wasm-compat, wasm-play, wasm-loader).
 
-// The service worker's URL: ?swranges=wait|net and the isolation fallback as its own query
+// The service worker's URL: ?swranges=wait|net and the isolation fallback as its own query. ?swranges= only takes wait or net,
+// and only where the page's diagnostic switches count (index.html ueDiagnostics): another URL is another worker script,
+// which replaces the running one for every tab of the scope
 function swUrl() {
   const p = new URLSearchParams();
-  if (query.get('swranges')) p.set('ranges', query.get('swranges'));
+  const ranges = ueDiagnostics ? query.get('swranges') : null;
+  if (ranges === 'wait' || ranges === 'net') p.set('ranges', ranges);
   if (pageMeta('ue-sw-isolation') === '1') p.set('isolate', '1');
   if (pageMeta('ue-sw-late-fill') === 'early') p.set('late', 'early');
   if (pageMeta('ue-sw-waves') === '1') p.set('waves', '1');
@@ -84,8 +87,10 @@ const POOL_BATCH = Math.max(1, Number(pageMeta('ue-pool-batch', '8')) || 8);
 console.log('LOADTIME origin ' + Math.round(performance.timeOrigin));
 
 // What a link's ?args= may pass (<meta name="ue-query-args">, setting QueryArgs; UAT writes all in Development,
-// safe in Test and Shipping). safe: a map under /Game/ and the page's own switches; the rest are dropped with a PAGE ARGS line
-const SAFE_QUERY_ARGS = [/^\/Game\/[A-Za-z0-9_\/.-]+$/, /^-culture=[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/i,
+// safe in Test and Shipping). safe: a map under /Game/ and the page's own switches; the rest are dropped with a PAGE ARGS line.
+// A map path has no '-' or '.': the engine finds a switch anywhere in its command line, so /Game/-tracehost=... passed as a
+// map turned tracing on in a Test build (ISEC-11867)
+const SAFE_QUERY_ARGS = [/^\/Game\/[A-Za-z0-9_\/]+$/, /^-culture=[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$/i,
   /^-WebQualityPreset=(?:Low|Medium|High|Epic|Cinematic)$/i, /^-WebScreenPercentage=\d{2,3}$/i];
 function linkArgs(args) {
   const mode = pageMeta('ue-query-args', 'safe');

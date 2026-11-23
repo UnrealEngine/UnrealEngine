@@ -18,7 +18,7 @@ window.ueStartGate = (() => {
   const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   // ?startgate= names the gate even with no value (the page's setting then decides the mode)
   const linkMode = query.has('startgate') ? query.get('startgate') : null;
-  const harnessRun = query.get('harness') === '1';
+  const harnessRun = ueHarnessRun;   // (index.html: not from a link alone on a Test or Shipping page)
   let mode = (linkMode || pageMeta('ue-start-gate', 'auto') || 'auto').trim().toLowerCase();
   if (!['auto', 'tap', 'focus', 'off'].includes(mode)) mode = 'auto';
   const gated = mode === 'focus' || ((mode === 'auto' || mode === 'tap') && ios);

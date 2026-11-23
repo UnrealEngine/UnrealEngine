@@ -11,9 +11,12 @@
 Package a public build with `-clientconfig=Shipping`, and release only Shipping builds. Development stages are blocked by
 `deploy.py` on purpose.
 
-**A Test build is not secure for players.** It keeps developer access that Shipping compiles out: `window.ueExec`, which runs
-any console command for any script on the page (an extension, a third-party script, a compromised host), the engine's
-console and debug commands, checks and their messages, and switches such as tracing. It is for measuring a near-final build
+**A Test build is not secure for players.** It keeps developer access that Shipping compiles out: the engine's console and
+debug commands, checks and their messages, and switches such as tracing. `window.ueExec`, which runs any console command for
+any script on the page (an extension, a third-party script, a compromised host), is in Development and Debug builds only; a
+Test target that needs it (the web harness's `exec=` steps) opts in with `GlobalDefinitions.Add("UE_WASMPAGE_EXEC_IN_TEST=1")`.
+A link's diagnostic switches (`?harness=1`, `?saved=`, `?swranges=`) count only on a page whose `ue-query-args` is `all`
+(Development) or on the harness's own runs. It is for measuring a near-final build
 on your own machines and devices, not for a public site.
 
 With the installed engine, test on phones with Shipping. Moving from Test to Shipping loses the map on the command line (Shipping ignores it, so set the **Game Default Map** in

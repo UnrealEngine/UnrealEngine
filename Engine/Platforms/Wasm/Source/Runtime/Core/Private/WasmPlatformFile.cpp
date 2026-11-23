@@ -6,6 +6,7 @@
 #include "WasmPlatformFile.h"
 
 #define UNIX_PLATFORM_FILE_SPEEDUP_FILE_OPERATIONS 1
+#include <atomic>
 #include <time.h>
 typedef time_t __time_t; // the Unix file uses glibc's name for time_t (musl has none)
 #include "Unix/UnixPlatformFile.cpp"
@@ -15,8 +16,70 @@ typedef time_t __time_t; // the Unix file uses glibc's name for time_t (musl has
 bool GAllowExclusiveLockOnWrite = false;
 int32 CORE_API GMaxNumberFileMappingCache = 0;
 
+namespace UE::Wasm::Private
+{
+	/**
+	 * The physical file layer of the web: Unix's, except that <Project>/Saved/Paks reads as an empty folder (ISEC-11867). The
+	 * engine's start-up scan mounts every pak in that folder in every configuration (FPakPlatformFile::GetPakFolders), and on the
+	 * web Saved is the origin's browser storage (OPFS, or memory), which any script on the origin can write: a pak put there would
+	 * override the game's content on every later visit. The scan lists the folder through IterateDirectory(Stat), so it finds
+	 * nothing there; a pak the game itself mounts by its path (FCoreDelegates::MountPak) still mounts, and no file is changed
+	 */
+	class FWasmPlatformFile final : public FUnixPlatformFile
+	{
+	public:
+		using FUnixPlatformFile::IterateDirectory;
+		using FUnixPlatformFile::IterateDirectoryStat;
+
+		virtual bool IterateDirectory(const TCHAR* Directory, FDirectoryVisitor& Visitor) override
+		{
+			return IsSavedPaks(Directory) || FUnixPlatformFile::IterateDirectory(Directory, Visitor);
+		}
+
+		virtual bool IterateDirectoryStat(const TCHAR* Directory, FDirectoryStatVisitor& Visitor) override
+		{
+			return IsSavedPaks(Directory) || FUnixPlatformFile::IterateDirectoryStat(Directory, Visitor);
+		}
+
+	private:
+		/** A folder at or below <Project>/Saved/Paks (full paths, '..' collapsed, case folded as WasmFS's icase backend folds it) */
+		static bool IsSavedPaks(const TCHAR* Directory)
+		{
+			// a folder without "Paks" in its path is never below Saved/Paks; checked first, so the directory walks before the
+			// command line is final (a -CmdLineFile search) never fix FPaths::ProjectSavedDir's cached path early
+			if (Directory == nullptr || FCString::Stristr(Directory, TEXT("Paks")) == nullptr)
+			{
+				return false;
+			}
+			const FString Folder = Canonical(Directory);
+			const FString SavedPaks = Canonical(*(FPaths::ProjectSavedDir() / TEXT("Paks")));
+			const bool bHidden = Folder.Equals(SavedPaks, ESearchCase::IgnoreCase) || Folder.StartsWith(SavedPaks + TEXT("/"), ESearchCase::IgnoreCase);
+			if (bHidden)
+			{
+				static std::atomic<bool> bSaid = false;
+				if (!bSaid.exchange(true))
+				{
+					printf("LogWasm: Display: %s is not scanned for paks on the web (browser storage any script of the origin can write)\n", TCHAR_TO_UTF8(*SavedPaks));
+				}
+			}
+			return bHidden;
+		}
+
+		static FString Canonical(const TCHAR* Path)
+		{
+			FString Full = FPaths::ConvertRelativePathToFull(FString(Path));
+			FPaths::RemoveDuplicateSlashes(Full);
+			while (Full.Len() > 1 && Full.EndsWith(TEXT("/")))
+			{
+				Full.LeftChopInline(1);
+			}
+			return Full;
+		}
+	};
+}
+
 IPlatformFile& IPlatformFile::GetPlatformPhysical()
 {
-	static FUnixPlatformFile Singleton;
+	static UE::Wasm::Private::FWasmPlatformFile Singleton;
 	return Singleton;
 }

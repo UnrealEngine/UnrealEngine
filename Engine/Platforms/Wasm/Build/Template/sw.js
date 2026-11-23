@@ -148,12 +148,16 @@ const releasedPage = (map) => released.has(map) && [...bound.values()].some((b) 
 // A page's late files: the untagged ones and its tier's (another tier's late file, such as its cold shader code, is never this
 // page's); with no tier, the untagged ones
 const pageLate = (map, tier) => [...map.entries()].filter(([, entry]) => isLate(entry) && (!entry.tier || entry.tier === tier));
+// ISEC-11867: a message counts only from a client inside this worker's scope. Any page of the origin can reach this worker
+// (navigator.serviceWorker.getRegistration(<this folder>)) and post to it; one outside the scope must not bind a file list, release
+// or stop loads, or turn the cache off for the game running here. A browser gives every client message its source's URL
+const inScope = (source) => !!source && typeof source.url === 'string' && source.url.startsWith(self.registration.scope);
 self.addEventListener('message', (event) => {
+  if (!inScope(event.source)) return;
   // the page's kill switch ({"sw": "off"}): handled before anything here opens the cache
   // only from a page of this worker's own folder: a parent folder's worker that controls a page further down keeps its own cache
   if (event.data && event.data.type === 'off') {
-    const source = event.source && event.source.url;
-    if (!source || new URL('.', source).href === self.registration.scope) event.waitUntil(turnOff());
+    if (new URL('.', event.source.url).href === self.registration.scope) event.waitUntil(turnOff());
     return;
   }
   // (after that, a stop still ends the loads a page started before; nothing else loads or stores)
@@ -164,6 +168,7 @@ self.addEventListener('message', (event) => {
   // a page this worker did not see navigate (a hard reload it then claimed) binds before it reads: the same retry as a navigation
   if (event.data && event.data.type === 'bind') retryBroken();
   if (event.data && event.data.type === 'bind' && from) event.waitUntil(bind(from, event.data.files));
+  if (event.data && event.data.type === 'bind') event.waitUntil(deleteOldCaches());
   // a page that stopped on a card the game cannot get past here (wasm-loader.js stopLoads): its loads end now (stopLoads)
   if (event.data && event.data.type === 'stop') stopLoads(from, String(event.data.why || ''));
   if (event.data && event.data.type === 'prefetch') event.waitUntil(prefetch(from));
@@ -774,10 +779,29 @@ async function tailRead(entry, range, url) {
   return new Response(bytes, { status: 206, headers: headers(typeOf(url), {
     'Content-Range': `bytes ${first}-${last}/${entry.size}`, 'Content-Length': String(last - first + 1) }) });
 }
+// OLD_CACHES were one name for the whole origin (v1): another folder's game on this origin, still on a v1 worker, may be reading
+// from it. It is deleted only when no page outside this scope is open on the origin (ISEC-11867); else a later activation or a
+// page's bind here tries again. A page inside this scope counts as another game's too unless this worker controls it: a deeper
+// folder's game has its own, more specific registration, and its v1 worker reads the old name
+let oldCachesGone = false;
+async function deleteOldCaches() {
+  if (oldCachesGone) return;
+  let pages = [];
+  let ours = [];
+  try {
+    pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    ours = await self.clients.matchAll({ type: 'window' });
+  } catch (e) { return; }
+  const controlled = new Set(ours.map((page) => page.id));
+  if (pages.some((page) => !controlled.has(page.id))) return;
+  oldCachesGone = true;
+  for (const name of OLD_CACHES) { try { await caches.delete(name); } catch (e) { /* the next worker tries again */ } }
+}
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
-  for (const name of OLD_CACHES) await caches.delete(name);
   indexStore();
   await self.clients.claim();
+  // after the claim, so this scope's own open pages count as controlled
+  await deleteOldCaches();
 })()));
 
 function indexManifest(entries) {

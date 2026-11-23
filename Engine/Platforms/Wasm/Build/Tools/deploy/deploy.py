@@ -7,7 +7,9 @@ owner's explicit OK) can carry it out:
   1. the release scan (release_scan.py) of the stage; any finding blocks the plan (exit 1)
   2. the objects: every public file under <prefix>/ with its content type, cache rule and, for hosts that serve them, the
      .br objects for whole-file GETs; debug files (symbols, UAT manifests, build stamps) never go up
-  3. the host's limits (bytes per file, file count) checked
+  3. the host's limits (bytes per file, file count) checked, and every file below the stage's root named by its lists
+     (check_stage.unlisted_files): a file of another build left in the folder (an earlier configuration's Game.js/.wasm,
+     a removed chunk's paks, an older archive's files) blocks the plan
   4. the switch (point the site at <prefix>: atomic for visitors), the rollback (point it back at the previous prefix) and the
      cleanup (prefixes older than the ones kept)
   5. the host configuration snippet (templates/), copied next to the plan
@@ -31,6 +33,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import release_scan  # noqa: E402
+import check_stage  # noqa: E402
 
 PAGE_FILES = ('index.html', 'sw.js', 'wasm-manifest.json', 'wasm-cache.json')
 TYPES = {'.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
@@ -72,6 +75,11 @@ def plan(stage, host_name, prefix, previous=(), keep=1, deny_hosts=()):
     for name in PAGE_FILES:
         if not os.path.isfile(os.path.join(stage, name)):
             problems.append(f'the stage has no {name}')
+    excluded = lambda rel: any(fnmatch.fnmatch(rel.rsplit('/', 1)[-1], p) for p in hosts['exclude'])
+    unlisted, list_problems = check_stage.unlisted_files(stage, skip=excluded)
+    problems += [f'file lists: {p}' for p in list_problems]
+    problems += [f'{rel} is not in wasm-manifest.json or wasm-cache.json: a file of another build (re-stage or re-archive '
+                 'into an empty folder, or delete it)' for rel in unlisted or []]
     for root, _dirs, names in os.walk(stage):
         for name in sorted(names):
             path = os.path.join(root, name)
@@ -79,6 +87,9 @@ def plan(stage, host_name, prefix, previous=(), keep=1, deny_hosts=()):
             size = os.path.getsize(path)
             if any(fnmatch.fnmatch(name, p) for p in hosts['exclude']):
                 skipped.append({'file': rel, 'why': 'debug or build file'})
+                continue
+            if check_stage.BOOKKEEPING.search(rel):
+                skipped.append({'file': rel, 'why': "staging's own record (not in the lists, read by nothing at run time)"})
                 continue
             if rel == '_headers' and host['config'] != ['_headers']:
                 skipped.append({'file': rel, 'why': 'host configuration comes from templates/'})
@@ -154,9 +165,13 @@ def self_test():
         os.makedirs(os.path.join(stage, 'Game', 'Binaries', 'Wasm'))
         for n in PAGE_FILES + ('NOTICES.txt', 'wasm-loader.js', '_headers'):
             open(os.path.join(stage, n), 'w').write('x')
+        open(os.path.join(stage, 'index.html'), 'w').write('<script src="wasm-loader.js"></script>')   # a root script counts once the page loads it
         wasm = os.path.join(stage, 'Game', 'Binaries', 'Wasm', 'Game.wasm')
         open(wasm, 'wb').write(b'\x00asm' + b'\x00' * 2000)
         open(wasm + '.br', 'wb').write(b'br')
+        lists = lambda urls: json.dump([{'url': u, 'size': 1, 'sha1': '0' * 40} for u in urls], open(os.path.join(stage, 'wasm-cache.json'), 'w'))
+        lists(['Game/Binaries/Wasm/Game.wasm'])
+        json.dump([], open(os.path.join(stage, 'wasm-manifest.json'), 'w'))
         open(os.path.join(stage, 'Manifest_UFSFiles_Wasm.txt'), 'w').write('x')
         for host in load_hosts()['hosts']:
             r = plan(stage, host, 'v2', previous=['v0', 'v1'], keep=1)
@@ -168,6 +183,37 @@ def self_test():
             out = os.path.join(d, 'plan-' + host)
             write(r, out)
             check(all(os.path.isfile(os.path.join(out, c)) for c in r['config']), f'{host}: config snippet copied')
+        stale = os.path.join(stage, 'Game', 'Content', 'Paks', 'pakchunk9-Wasm.pak')
+        os.makedirs(os.path.dirname(stale))
+        open(stale, 'wb').write(b'old')
+        open(stale + '.br', 'wb').write(b'o')
+        r = plan(stage, 'static', 'v3')
+        check(r['blocked'] and any('pakchunk9-Wasm.pak is not in' in p for p in r['problems'])
+              and any('pakchunk9-Wasm.pak.br is not in' in p for p in r['problems']), 'a file the lists do not name (and its .br) blocks the plan')
+        os.remove(stale)
+        os.remove(stale + '.br')
+        partial = os.path.join(stage, 'Game', 'Content', 'Paks', 'partial.tmp')
+        open(partial, 'wb').write(b'p')
+        root_extra = os.path.join(stage, 'old-loader.js')
+        open(root_extra, 'w').write('x')
+        record = os.path.join(stage, 'Game', 'Content', 'Paks', 'WasmPakLayout.json')
+        open(record, 'w').write('{}')
+        r = plan(stage, 'static', 'v3')
+        keys = [o['key'] for o in r['objects']]
+        check('v3/Game/Content/Paks/partial.tmp' not in keys, 'an unfinished .tmp never goes up (hosts.json excludes it for every host)')
+        check(any(p.startswith('old-loader.js is not in') for p in r['problems']), 'a root file the page does not name blocks the plan')
+        check('v3/Game/Content/Paks/WasmPakLayout.json' not in keys and not any('WasmPakLayout' in p for p in r['problems']),
+              "staging's layout record is left out of the plan, and does not block it")
+        for p in (partial, root_extra, record):
+            os.remove(p)
+        lists_bad = [{'url': 'Game/Binaries/Wasm/Game.wasm', 'size': 1, 'sha1': '0' * 40, 'parts': 1}]
+        json.dump(lists_bad, open(os.path.join(stage, 'wasm-cache.json'), 'w'))
+        r = plan(stage, 'static', 'v3')
+        check(r['blocked'] and any('"parts" is not a list' in p for p in r['problems']), 'an entry whose "parts" is not a list blocks the plan')
+        open(os.path.join(stage, 'wasm-cache.json'), 'w').write('{"sw": "off"}')
+        r = plan(stage, 'static', 'v3')
+        check(r['blocked'] and any('not a list' in p for p in r['problems']), 'a stage whose list is not a list (the kill switch) blocks the plan')
+        lists(['Game/Binaries/Wasm/Game.wasm', 'Game/Binaries/Wasm/Game.js'])
         open(os.path.join(stage, 'Game', 'Binaries', 'Wasm', 'Game.js'), 'w').write('k="AKIA' + 'ABCDEFGHIJKLMNOP"')
         r = plan(stage, 'static', 'v3')
         check(r['blocked'] and any('AWS' in p for p in r['problems']), 'a planted key blocks the plan')
@@ -175,6 +221,7 @@ def self_test():
         open(os.path.join(stage, 'big.ucas'), 'wb').write(b'\x00' * (26214400 + 1))
         r = plan(stage, 'pages', 'v4')
         check(r['blocked'] and any('per file' in p for p in r['problems']), "a file over Pages' 25 MiB blocks a pages plan")
+        lists(['Game/Binaries/Wasm/Game.wasm'])
         check(stage_configs(stage) == ['Development'], 'Game.wasm is a Development stage')
         os.rename(wasm, os.path.join(os.path.dirname(wasm), 'Game-Wasm-Shipping.wasm'))
         check(stage_configs(stage) == ['Shipping'], 'Game-Wasm-Shipping.wasm is a Shipping stage')
