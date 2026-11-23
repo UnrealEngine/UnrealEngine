@@ -33,6 +33,8 @@ public class VersePredicts : ModuleRules
 			}
 			);
 
+		SetupIrisSupport(Target);
+
 		if (Target.bCompileAgainstEngine)
 		{
 			PublicDependencyModuleNames.AddRange(
@@ -44,8 +46,6 @@ public class VersePredicts : ModuleRules
 			);
 
 			PrivateDependencyModuleNames.Add("Analytics");
-
-			SetupIrisSupport(Target);
 		}
 		else
 		{

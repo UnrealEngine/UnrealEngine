@@ -6,7 +6,7 @@
 #include "Algo/Sort.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/Crc.h"
-#if WITH_ENGINE && UE_WITH_IRIS
+#if UE_WITH_IRIS
 #include "Iris/Serialization/ReplicatedPropertiesChecksum.h"
 #endif
 #include "Serialization/Archive.h"
@@ -14,6 +14,10 @@
 #include "UObject/ObjectKey.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UnrealType.h"
+#if WITH_VERSE_VM
+#include "UObject/VerseValueProperty.h"
+#include "VerseVM/VVMExecutionContext.h"
+#endif
 #include "VersePredictsLogging.h"
 #include "VersePredictsModuleHooks.h"
 #include "VerseVM/VVMVerseClass.h"
@@ -37,7 +41,7 @@ namespace VersePredictsNet
 	// Views point to the array's members, which stay in place when serializing a nested struct grows the map.
 	static TMap<TObjectKey<UVerseStruct>, TArray<FStructField>> GStructFieldLayouts;
 
-#if WITH_ENGINE && UE_WITH_IRIS
+#if UE_WITH_IRIS
 	static uint32 GetEnumValuesHash(const UEnum* Enum)
 	{
 		uint32 Hash = 0;
@@ -47,19 +51,67 @@ namespace VersePredictsNet
 		}
 		return Hash;
 	}
+
+	static const FProperty* ResolveLegacyProperty(const FProperty* Property)
+	{
+#if WITH_VERSE_VM
+		if (const FVRestValueProperty* RestValueProperty = CastField<FVRestValueProperty>(Property))
+		{
+			// TODO: FSubclassOfTraits::FetchData(const VType*) does not yet unwrap VConcreteType / VCastableType or ensure an
+			// unreflected bound class's UClass exists, so concrete_subtype, castable_subtype and uninstantiated subtype bounds
+			// still produce a different legacy property here than on BPVM.
+			return AutoRTFM::Open([RestValueProperty]() -> const FProperty*
+			{
+				Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+				return const_cast<FVRestValueProperty*>(RestValueProperty)->GetOrCreateLegacyProperty(Context);
+			});
+		}
+#endif
+		return Property;
+	}
 #endif
 
 	/** A hash of Property's type, the types it contains and, for structs, their members' names and types; the same in every process. */
 	static uint32 GetPropertyTypeHash(const FProperty* Property, int32 Depth = 0)
 	{
-#if WITH_ENGINE && UE_WITH_IRIS
+#if UE_WITH_IRIS
 		constexpr int32 MaxDepth = 16;
+		Property = ResolveLegacyProperty(Property);
 		if (!Property || Depth > MaxDepth)
 		{
 			return 0;
 		}
+
+		// ComputeReplicatedPropertiesChecksum recurses into FArrayProperty and FOptionalProperty without resolving
+		// FVRestValueProperty on VerseVM, so hash their shells directly and recurse through GetPropertyTypeHash.
+		auto&& HashContainerProperty = [Property, Depth](const FProperty* InnerProperty)
+		{
+			const uint32 ShellHash = HashCombine(FCrc::Strihash_DEPRECATED(*Property->GetName()), FCrc::Strihash_DEPRECATED(*Property->GetClass()->GetName()));
+			return HashCombine(ShellHash, GetPropertyTypeHash(InnerProperty, Depth + 1));
+		};
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			return HashContainerProperty(ArrayProperty->Inner);
+		}
+		if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
+		{
+			return HashContainerProperty(OptionalProperty->GetValueProperty());
+		}
+
+		const UVerseStruct* VerseStruct = nullptr;
+		UE::Net::EReplicatedPropertiesChecksumFlags ChecksumFlags = UE::Net::EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties;
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			VerseStruct = Cast<UVerseStruct>(StructProperty->Struct);
+			// A Verse struct's non-<predicts> members aren't replicated and can differ in FProperty layout across VMs.
+			if (VerseStruct && !VerseStruct->PredictsAsNativeValue())
+			{
+				ChecksumFlags |= UE::Net::EReplicatedPropertiesChecksumFlags::SkipNestedStructMembers;
+			}
+		}
+
 		// <predicts> vars aren't replicated by the engine, so the RepSkip filter meant for engine replication must not drop them.
-		const uint64 Checksum = UE::Net::ComputeReplicatedPropertiesChecksum(MakeArrayView(&Property, 1), UE::Net::EReplicatedPropertiesChecksumFlags::IncludeNotReplicatedProperties);
+		const uint64 Checksum = UE::Net::ComputeReplicatedPropertiesChecksum(MakeArrayView(&Property, 1), ChecksumFlags);
 		uint32 Hash = static_cast<uint32>(Checksum);
 
 		// Iris replication has no maps or sets and names enums only, so its checksum leaves out their element types and enumerators.
@@ -71,27 +123,26 @@ namespace VersePredictsNet
 		{
 			Hash = HashCombine(Hash, GetPropertyTypeHash(SetProperty->ElementProp, Depth + 1));
 		}
-		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
-		{
-			Hash = HashCombine(Hash, GetPropertyTypeHash(ArrayProperty->Inner, Depth + 1));
-		}
-		else if (const FOptionalProperty* OptionalProperty = CastField<FOptionalProperty>(Property))
-		{
-			Hash = HashCombine(Hash, GetPropertyTypeHash(OptionalProperty->GetValueProperty(), Depth + 1));
-		}
 		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 		{
-			for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
-			{
-				Hash = HashCombine(Hash, GetPropertyTypeHash(*It, Depth + 1));
-			}
 			// The <predicts> serializer writes a Verse struct's <predicts> members in layout order, or its native value, not its reflected members.
-			if (const UVerseStruct* VerseStruct = Cast<UVerseStruct>(StructProperty->Struct))
+			if (VerseStruct && !VerseStruct->PredictsAsNativeValue())
 			{
-				Hash = HashCombine(Hash, VerseStruct->PredictsAsNativeValue() ? 1U : 0U);
+				Hash = HashCombine(Hash, 0U);
 				for (const FStructField& Field : GetStructFieldLayout(*VerseStruct))
 				{
-					Hash = HashCombine(Hash, FCrc::StrCrc32(*Field.MemberName));
+					Hash = HashCombine(Hash, HashCombine(FCrc::StrCrc32(*Field.MemberName), GetPropertyTypeHash(Field.Property, Depth + 1)));
+				}
+			}
+			else
+			{
+				for (TFieldIterator<FProperty> It(StructProperty->Struct); It; ++It)
+				{
+					Hash = HashCombine(Hash, GetPropertyTypeHash(*It, Depth + 1));
+				}
+				if (VerseStruct)
+				{
+					Hash = HashCombine(Hash, 1U);
 				}
 			}
 		}
