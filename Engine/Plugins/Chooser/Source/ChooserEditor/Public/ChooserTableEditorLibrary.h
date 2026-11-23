@@ -191,7 +191,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Rows", meta = (ScriptMethod))
 	static UE_API int32 AddRow(UChooserTable* Chooser, const FString& ResultType);
 
-	/** Insert a row before RowIndex (or at the end, if RowIndex == GetNumRows).  Returns the new row index. */
+	/**
+	 * Insert a row before RowIndex, or at the end if RowIndex == GetNumRows.
+	 * The new row joins the group of the row it is inserted before.
+	 * Returns the new row index.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Rows", meta = (ScriptMethod))
 	static UE_API int32 InsertRow(UChooserTable* Chooser, int32 RowIndex, const FString& ResultType);
 
@@ -209,7 +213,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Rows", meta = (ScriptMethod))
 	static UE_API int32 MoveRows(UChooserTable* Chooser, const TArray<int32>& RowIndices, int32 TargetIndex);
 
-	/** Duplicate rows (results and cell data), inserting the copies after the last of the rows.  Nested choosers are deep copied.  Returns the index of the first copy. */
+	/**
+	 * Duplicate rows (results and cell data) and insert the copies after the last of the rows, in that row's group.
+	 * Nested choosers are deep copied.
+	 * Returns the index of the first copy.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Rows", meta = (ScriptMethod))
 	static UE_API int32 DuplicateRows(UChooserTable* Chooser, const TArray<int32>& RowIndices);
 
@@ -253,6 +261,76 @@ public:
 	/** Fill in all auto populating columns' cell values for every row and the fallback (Auto Populate All in the editor) */
 	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Rows", meta = (ScriptMethod))
 	static UE_API bool AutoPopulateAll(UChooserTable* Chooser);
+
+	// ---- Groups ----
+	// Groups are editor-only named header rows.
+	// Groups organize the table and do not affect evaluation.
+	// Groups are sorted by row index.
+	// Each group contains the rows from its row index up to the next group's row index.
+	// Rows before the first group are in no group.
+	// Row edits keep groups attached to their rows.
+
+	/** Returns the number of groups. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 GetNumGroups(UChooserTable* Chooser);
+
+	/**
+	 * Add a group starting at RowIndex, after any groups that already start there.
+	 * Pass GetNumRows for an empty group at the end.
+	 * Returns the new group index.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 AddGroup(UChooserTable* Chooser, int32 RowIndex, const FString& GroupName);
+
+	/**
+	 * Delete a group and keep its rows.
+	 * The rows join the previous group, or no group if the deleted group was the first.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API bool DeleteGroup(UChooserTable* Chooser, int32 GroupIndex);
+
+	/** Returns the name shown in the group's header row. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API FString GetGroupName(UChooserTable* Chooser, int32 GroupIndex);
+
+	/** Rename a group. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API bool SetGroupName(UChooserTable* Chooser, int32 GroupIndex, const FString& GroupName);
+
+	/** Returns whether the group is expanded in the editor. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API bool IsGroupExpanded(UChooserTable* Chooser, int32 GroupIndex);
+
+	/** Expand or collapse the group in the editor. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API bool SetGroupExpanded(UChooserTable* Chooser, int32 GroupIndex, bool bExpanded);
+
+	/** Returns the index of the first row in the group. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 GetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex);
+
+	/**
+	 * Change the first row of a group, or pass GetNumRows to move it to the end.
+	 * Groups stay sorted, so the group's index can change.
+	 * Returns the group's new index.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 SetGroupRowIndex(UChooserTable* Chooser, int32 GroupIndex, int32 RowIndex);
+
+	/**
+	 * Add a row with a result of the given type at the end of a group, like the group's + button in the editor.
+	 * Returns the new row index.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 AddRowToGroup(UChooserTable* Chooser, int32 GroupIndex, const FString& ResultType);
+
+	/** Returns the indices of the rows in a group. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API TArray<int32> GetGroupRows(UChooserTable* Chooser, int32 GroupIndex);
+
+	/** Returns the index of the group containing a row, or INDEX_NONE if the row is before the first group. */
+	UFUNCTION(BlueprintCallable, Category = "Chooser|Editing|Groups", meta = (ScriptMethod))
+	static UE_API int32 GetRowGroup(UChooserTable* Chooser, int32 RowIndex);
 
 	// ---- Cells ----
 
