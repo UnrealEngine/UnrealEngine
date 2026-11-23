@@ -5,6 +5,7 @@
 #include "Math/Color.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/ScriptMacros.h"
+#include "UObject/SoftObjectPath.h"
 
 #include "Assets/VersePropertyReflection.h"
 
@@ -29,9 +30,11 @@ namespace MaterialReflection
 		explicit FMaterialInstancedReflection(const FString& AssetTypeName);
 
 		virtual uint32 GetReflectionConfigHash() const override;
-		virtual const UObject* GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const override;
+		virtual FSoftObjectPath GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const override;
 
 	protected:
+		virtual bool BeginAssetQuery(const FInstancedAssetQueryInput& Input) const override;
+		virtual IPropertyReflection::OutputCache::FReflectionCacheController* GetReflectionCache() const override;
 		virtual bool IsReflectionEnabledForAssetClass() const override;
 		virtual const FString& GetPropertyAssetClass() const override;
 		virtual void GetAvailableConversions(TArray<FPropertyConversion>& AvailableConversions) const override;
@@ -49,6 +52,9 @@ namespace MaterialReflection
 		virtual uLang::CUTF8String GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const override;
 		virtual EMakeAssetType GetDefaultMakeAssetType(bool bIsSceneGraphEnabled) const override;
 		virtual void AddRedirectorFragments(FInstancedAssetQueryOutput& Output, const FInstancedAssetQueryInput& Input) const override;
+
+		EReflectionResult GetVersePropertiesUncached(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const;
+		FSoftObjectPath GetParentAssetUncached(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const;
 
 		bool ValidateParameterName(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput* Output, TSet<FName>& DuplicateNameCheck, FName ParameterName) const;
 		bool TryConvertParameterValue(const FPropertyGeneratorInput& Input, const FPropertyConversion& Conversion, FVerseProperty& VerseProperty, const FMaterialParameterValue& ParameterValue) const;

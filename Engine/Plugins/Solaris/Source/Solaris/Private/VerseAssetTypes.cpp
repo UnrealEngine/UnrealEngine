@@ -8,6 +8,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "ISolarisModule.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Crc.h"
 #include "IVerseNativeModule.h"
 #include "Misc/PackageName.h"
 #include "VerseIterationScope.h"
@@ -1021,7 +1022,7 @@ private:
 	}
 
 	// Collects the fragments and definitions Asset generates into Output.  False when the asset isn't reflected at all.
-	bool QueryAsset(const FGeneratorContext& Ctx, const FAsset& Asset, Verse::AssetReflection::FInstancedAssetQueryOutput& Output) const
+	bool QueryAsset(const FGeneratorContext& Ctx, const FAsset& Asset, Verse::AssetReflection::FInstancedAssetQueryOutput& Output, TOptional<uint32> ExternalParentContextHash = {}) const
 	{
 		const Verse::AssetReflection::FInstancedAssetQueryInput QueryInput =
 		{
@@ -1033,6 +1034,7 @@ private:
 			.bProjectRequiresInternalAPI = Ctx.bProjectRequiresInternalAPI,
 			.bIsRedirector = Ctx.bIsSceneGraphEnabled && Ctx.bAllowRedirectorReflection && Asset.Data.IsRedirector(),
 			.VerseUploadedAtFNVersion = Ctx.VerseUploadedAtFNVersion,
+			.ExternalParentContextHash = ExternalParentContextHash,
 		};
 		return FindInstancedAssetMapping(&Asset.Type)->Query(Output, QueryInput);
 	}
@@ -2019,9 +2021,12 @@ void FKnownAssetTypesImpl::ReflectExternalParentAssets(FGeneratorContext& Ctx, F
 	// Other projects copy Epic content only, as <scoped> classes for their <scoped> children (see CanInheritExternalParent).
 	const bool bHackPublicAccess = RootModule.CanHackPublicAccess();
 	const EAccessLevel CopyAccessLevel = bHackPublicAccess ? EAccessLevel::EpicInternal : EAccessLevel::Scoped;
+	// A copy is generated for this module, at the access level above, so the same parent copied into another module produces
+	// different output.
+	const uint32 ExternalParentContextHash = HashCombine(FCrc::MemCrc32(Ctx.PackageVersePath.AsCString(), Ctx.PackageVersePath.ByteLen()), static_cast<uint32>(CopyAccessLevel));
 
 	// Keyed by mount point, then by object path, so that the output doesn't depend on traversal order
-	TSortedMap<FString, TSortedMap<FString, const UObject*>> ParentsByMountPoint;
+	TSortedMap<FString, TSortedMap<FString, FSoftObjectPath>> ParentsByMountPoint;
 	TArray<const FModule*> PendingModules{ &RootModule };
 	while (!PendingModules.IsEmpty())
 	{
@@ -2039,28 +2044,45 @@ void FKnownAssetTypesImpl::ReflectExternalParentAssets(FGeneratorContext& Ctx, F
 				continue;
 			}
 
-			const UObject* Parent = FindInstancedAssetMapping(&ModuleAsset.Asset.Type)->GetParentAsset(ModuleAsset.Asset.Data, RootModule);
-			if (Parent == nullptr)
+			const FSoftObjectPath ParentPath = FindInstancedAssetMapping(&ModuleAsset.Asset.Type)->GetParentAsset(ModuleAsset.Asset.Data, RootModule);
+			if (ParentPath.IsNull())
 			{
 				continue;
 			}
 
-			const FString ParentMountPoint = ::FPackageName::SplitPackageNameRoot(Parent->GetPackage()->GetFName(), nullptr);
+			const FString ParentMountPoint = ::FPackageName::SplitPackageNameRoot(ParentPath.GetLongPackageFName(), nullptr);
 			if (ParentMountPoint != RootModule.MountPoint
 				&& (bHackPublicAccess || IsEpicContentMountPoint(ParentMountPoint))
 				&& RootModule.CanInheritExternalParent(ModuleAsset.Asset.GetAccessLevel()))
 			{
-				ParentsByMountPoint.FindOrAdd(ParentMountPoint).Add(Parent->GetPathName(), Parent);
+				ParentsByMountPoint.FindOrAdd(ParentMountPoint).Add(ParentPath.ToString(), ParentPath);
 			}
 		}
 	}
 
-	for (const TPair<FString, TSortedMap<FString, const UObject*>>& MountPointParents : ParentsByMountPoint)
+	// A preload requested after the flush in GenerateAssetManifest would not be waited on, so the parents' preloads are flushed
+	// here, together once every parent has been queried, so that their loads overlap.
+	const int32 NumLoadingAssetIds = Ctx.LoadingAssetIds.Num();
+	for (const TPair<FString, TSortedMap<FString, FSoftObjectPath>>& MountPointParents : ParentsByMountPoint)
 	{
 		TArray<FModuleAsset> ExternalParents;
-		for (const TPair<FString, const UObject*>& ParentByPath : MountPointParents.Value)
+		for (const TPair<FString, FSoftObjectPath>& ParentByPath : MountPointParents.Value)
 		{
-			FAssetData& ParentData = *Ctx.ExternalParentAssetData.Emplace_GetRef(MakeUnique<FAssetData>(ParentByPath.Value, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering));
+			// Not loaded when its child was answered from the asset reflection cache, and the parent may be too: it is only
+			// loaded below if its query misses. One the registry doesn't know is loaded to describe it.
+			FAssetData RegistryData = FAssetRegistryModule::GetRegistry().GetAssetByObjectPath(ParentByPath.Value);
+			if (!RegistryData.IsValid())
+			{
+				const UObject* Parent = ParentByPath.Value.TryLoad();
+				if (Parent == nullptr)
+				{
+					UE_LOGF(LogSolaris, Warning, "Asset reflection could not load external parent '%ls' from mount point '%ls', so it is not copied into the module.", *ParentByPath.Key, *MountPointParents.Key);
+					continue;
+				}
+				RegistryData = FAssetData(Parent, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering);
+			}
+
+			FAssetData& ParentData = *Ctx.ExternalParentAssetData.Emplace_GetRef(MakeUnique<FAssetData>(MoveTemp(RegistryData)));
 			// The copy takes the project-wide access chosen above, whatever the parent's own; Scoped is Private in package-flag terms
 			ParentData.PackageFlags = CopyAccessLevel == EAccessLevel::Scoped
 				? ParentData.PackageFlags | PKG_NotExternallyReferenceable
@@ -2080,10 +2102,9 @@ void FKnownAssetTypesImpl::ReflectExternalParentAssets(FGeneratorContext& Ctx, F
 				.AssetTypeConfig = Ctx.AssetsConfig->GetAssetConfig(AssetType->ClassDesc.UEName),
 			};
 
-			// A copy is only worth emitting when it yields a class for the children to inherit from.  The parent is already in
-			// memory, so Query's PreloadAsset queues no load request after the flush in GenerateAssetManifest.
+			// A copy is only worth emitting when it yields a class for the children to inherit from.
 			FInstancedAssetQueryOutput QueryOutput(Ctx.LoadingAssets, Ctx.LoadingAssetIds);
-			const bool bGeneratesType = QueryAsset(Ctx, Asset, QueryOutput)
+			const bool bGeneratesType = QueryAsset(Ctx, Asset, QueryOutput, ExternalParentContextHash)
 				&& QueryOutput.Definitions.ContainsByPredicate([](const FDefinition& Definition) { return Definition.Kind == EAssetDeclKind::Type; });
 			if (bGeneratesType)
 			{
@@ -2099,6 +2120,10 @@ void FKnownAssetTypesImpl::ReflectExternalParentAssets(FGeneratorContext& Ctx, F
 		// Prefixed to keep clear of authored identifiers, which aren't checked: only generated names and keywords are
 		const FString ModuleName = UE::Core::MakeValidVerseIdentifier(TEXT("ExternalParent_") + MountPointParents.Key);
 		RootModule.AddExternalParentAssets(ModuleName, MoveTemp(ExternalParents));
+	}
+	if (Ctx.LoadingAssetIds.Num() > NumLoadingAssetIds)
+	{
+		FlushAsyncLoading(MakeArrayView(Ctx.LoadingAssetIds).RightChop(NumLoadingAssetIds));
 	}
 
 	UE_CLOGF(!RootModule.ExternalParentFolders.IsEmpty(), LogSolaris, Log, "Asset reflection copied %d parents from other mount points into package %s", RootModule.ExternalParentFolders.Num(), Ctx.PackageName.AsCString());

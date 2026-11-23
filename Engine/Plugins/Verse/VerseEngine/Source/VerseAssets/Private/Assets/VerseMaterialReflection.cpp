@@ -4,17 +4,21 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Assets/AssetTypes.h"
+#include "Assets/VersePropertyReflectionCache.h"
 #include "Colors/VerseColor.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture.h"
 #include "Engine/Texture2D.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialCachedData.h"
+#include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialLayersFunctions.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Misc/AssetRegistryInterface.h"
+#include "Misc/Crc.h"
 #include "Misc/Paths.h"
 #include "PropertyInterface/VerseReplicatedPropertyBundle.h"
 #include "Templates/Function.h"
@@ -113,6 +117,28 @@ namespace MaterialReflection
 		return GEnableVerseClassEditorReflection == 2 || (GEnableVerseClassEditorReflection == 1 && RootModule && RootModule->CanHackPublicAccess());
 	}
 
+	bool bUseMaterialReflectionCache = true;
+	FAutoConsoleVariableRef CVarUseMaterialReflectionCache(
+		TEXT("Verse.MaterialReflection.UseReflectionCache"),
+		bUseMaterialReflectionCache,
+		TEXT("If true, what is reflected from materials is cached in the derived data cache, ")
+		TEXT("and an asset with a valid entry is not loaded for asset reflection.")
+	);
+
+	static IPropertyReflection::OutputCache::FReflectionCacheController& GetMaterialReflectionCache()
+	{
+		// Change the GUID when an unchanged material would reflect different properties: which parameters are emitted, their
+		// Verse names, types, defaults or getters and setters, the inherited parent type, or the dependencies they add.
+		static IPropertyReflection::OutputCache::FReflectionCacheController Controller(
+			FGuid(0x4B7D2E91, 0xA6C34F08, 0x93E15B7A, 0x0D2F86C4),
+			UMaterialInterface::StaticClass()->GetClassPathName(),
+			/*bRecursiveClasses*/ true,
+			bUseMaterialReflectionCache,
+			TEXT("Material"),
+			TEXT("Material"));
+		return Controller;
+	}
+
 	/**
 	* Stand in for a base material parameter that fails to convert, typically due to being null.  When reflected, we want a valid
 	* default value, and the engine's built in Black texture is chosen rather than DefaultTexture for size (3.7KB vs 34KB).  Note
@@ -194,18 +220,37 @@ namespace MaterialReflection
 
 	uint32 FMaterialInstancedReflection::GetReflectionConfigHash() const
 	{
+		// Values other than 1 and 2 behave like 0, so they share its entries.
+		const uint32 ClassEditorReflection = GEnableVerseClassEditorReflection == 1 || GEnableVerseClassEditorReflection == 2 ? static_cast<uint32>(GEnableVerseClassEditorReflection) : 0u;
 		const uint32 MaterialConfigBits =
 			(bEnableVerseParameterizedMaterialsAssetReflection	? 1u << 0 : 0u) |
 			(bEnableVerseDecalMaterialAssetReflection			? 1u << 1 : 0u) |
 			(bEnableMaterialParentChildAssetMapping				? 1u << 2 : 0u) |
 			(bEnableMaterialGetterSetterPropertyReflection		? 1u << 3 : 0u) |
-			(FMath::Min((uint32)GEnableVerseClassEditorReflection, 2u) << 4) |			// tri state, uses two bits
+			(ClassEditorReflection << 4) |													// tri state, uses two bits
 			(bEnablePropertyBundles								? 1u << 6 : 0u);
+
+		// An instance without a parent reflects the default surface material, which engine configuration selects and no package
+		// in the cache key names: its path, as a string since an FName hash differs between processes, and its saved content.
+		uint32 DefaultSurfaceMaterialHash = 0;
+		if (const UMaterial* DefaultSurfaceMaterial = UMaterial::GetDefaultMaterial(MD_Surface))
+		{
+			DefaultSurfaceMaterialHash = FCrc::StrCrc32(*DefaultSurfaceMaterial->GetPathName());
+#if WITH_EDITORONLY_DATA
+			FAssetPackageData PackageData;
+			const IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
+			if (AssetRegistry && AssetRegistry->TryGetAssetPackageData(DefaultSurfaceMaterial->GetPackage()->GetFName(), PackageData) == UE::AssetRegistry::EExists::Exists)
+			{
+				DefaultSurfaceMaterialHash = HashCombine(DefaultSurfaceMaterialHash, GetTypeHash(PackageData.GetPackageSavedHash()));
+			}
+#endif
+		}
 
 		// Merge the base reflection class config with this one
 		uint32 Hash = IPropertyReflection::InstancedReflection::GetReflectionConfigHash();
 		Hash = HashCombine(Hash, MaterialConfigBits);
 		Hash = HashCombine(Hash, kMaterialReflectionVersion);
+		Hash = HashCombine(Hash, DefaultSurfaceMaterialHash);
 		return Hash;
 	}
 
@@ -288,7 +333,10 @@ namespace MaterialReflection
 	*/
 	static const UMaterialInterface* GetVerseParent(const Verse::AssetReflection::FRootModule& RootModule, const UMaterialInstanceConstant& Material)
 	{
-		if (RootModule.IsExternalParentPackage(Material.GetPackage()->GetFName()) || !SharesParentLayerStack(Material))
+		const FName PackageName = Material.GetPackage()->GetFName();
+		const bool bIsExternalParent = RootModule.IsExternalParentPackage(PackageName);
+		IPropertyReflection::OutputCache::RecordExternalParentLookup(PackageName, bIsExternalParent);
+		if (bIsExternalParent || !SharesParentLayerStack(Material))
 		{
 			return nullptr;
 		}
@@ -314,17 +362,46 @@ namespace MaterialReflection
 		// The result becomes the base class in "class<...>(<InheritedType>)", so only a Type declaration will work.
 		// The referencing folder path lets the lookup distinguish an in-scope parent (same or enclosing module) from a
 		// cross-branch one, which needs intermediate modules on the way to the target to be <public> to be accessible.
-		return RootModule.FindVerseAssetDecl(
+		const FString ParentPath = Parent->GetPathName();
+		const uLang::CUTF8String ParentType = RootModule.FindVerseAssetDecl(
 			AccessLevel,
 			Verse::AssetReflection::EAssetDeclKind::Type,
-			Parent->GetPathName(),
+			ParentPath,
 			ReferencingFolderPath);
+		IPropertyReflection::OutputCache::RecordDeclLookup(AccessLevel, Verse::AssetReflection::EAssetDeclKind::Type, ParentPath, ReferencingFolderPath, ParentType);
+		return ParentType;
 	}
 
-	const UObject* FMaterialInstancedReflection::GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const
+	bool FMaterialInstancedReflection::BeginAssetQuery(const FInstancedAssetQueryInput& Input) const
+	{
+		// Copied parents from other mount points are cached too, so a hit doesn't load the parent. The prefetch only batches the
+		// pass's own assets, so a parent's query doesn't fetch the rest of its mount point. A copy's output depends on the module
+		// copying it, so each such module keeps its own entries.
+		const uint32 ConfigHash = Input.ExternalParentContextHash
+			? HashCombine(GetReflectionConfigHash(), *Input.ExternalParentContextHash)
+			: GetReflectionConfigHash();
+		return GetMaterialReflectionCache().BeginAssetQuery(Input, ConfigHash, bPreloadAsset);
+	}
+
+	IPropertyReflection::OutputCache::FReflectionCacheController* FMaterialInstancedReflection::GetReflectionCache() const
+	{
+		return &GetMaterialReflectionCache();
+	}
+
+	FSoftObjectPath FMaterialInstancedReflection::GetParentAsset(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const
+	{
+		return GetMaterialReflectionCache().GetParentAsset(AssetData, RootModule,
+			[this, &AssetData, &RootModule]()
+			{
+				return GetParentAssetUncached(AssetData, RootModule);
+			});
+	}
+
+	FSoftObjectPath FMaterialInstancedReflection::GetParentAssetUncached(const FAssetData& AssetData, const Verse::AssetReflection::FRootModule& RootModule) const
 	{
 		const UMaterialInstanceConstant* Material = IsParentChildAssetMappingEnabled(&RootModule) ? GetMaterialInstanceConstant(AssetData) : nullptr;
-		return Material ? GetVerseParent(RootModule, *Material) : nullptr;
+		const UMaterialInterface* Parent = Material ? GetVerseParent(RootModule, *Material) : nullptr;
+		return Parent ? FSoftObjectPath(Parent) : FSoftObjectPath();
 	}
 
 	/**
@@ -390,6 +467,15 @@ namespace MaterialReflection
 
 	bool FMaterialInstancedReflection::GetVersePropertiesFromObjectProperties(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
 	{
+		return GetMaterialReflectionCache().GetVersePropertiesFromObjectProperties(Input,
+			[this, &Input, &Output]()
+			{
+				return GetVersePropertiesUncached(Input, Output);
+			});
+	}
+
+	EReflectionResult FMaterialInstancedReflection::GetVersePropertiesUncached(const FPropertyGeneratorInput& Input, FPropertyGeneratorOutput& Output) const
+	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(verse::MaterialReflection::InstancedReflection::ReflectInstancedAsset);
 
 		//First of all cast the input object as as the relevant UE type from which the property declarations can be extracted.
@@ -397,7 +483,7 @@ namespace MaterialReflection
 		if (Material == nullptr)
 		{
 			ensureMsgf(false, TEXT("Material %s was not able to load for verse reflection."), *Input.AssetData->AssetName.ToString());
-			return false;
+			return EReflectionResult::Failed;
 		}
 
 		// Material-only getter/setter opt-in.  Applies to both the VCE and auto-reflection branches below, so it is set before either runs.
@@ -804,6 +890,10 @@ namespace MaterialReflection
 			// Get the reflection fields
 			const int32 FirstFieldIndex = Output.ParametersFound.Num();
 			VerseReflectionData->GetReflectionProperties(Output, AssetResolver);
+			// The field type names come from Verse types that may not be loaded yet, so a cached class checks them again.
+			TArray<FTopLevelAssetPath> VerseTypePaths;
+			VerseReflectionData->GetReferencedVerseTypes(VerseTypePaths);
+			IPropertyReflection::OutputCache::RecordVerseTypeLookups(VerseTypePaths);
 
 #if WITH_EDITORONLY_DATA
 			/**
@@ -1075,8 +1165,7 @@ namespace MaterialReflection
 			}
 		}
 
-		//Return if classes have been added.
-		return !Output.ParametersFound.IsEmpty();
+		return Output.ParametersFound.IsEmpty() ? EReflectionResult::NoProperties : EReflectionResult::Properties;
 	}
 
 	uLang::CUTF8String FMaterialInstancedReflection::GetAssetDependencyString(const uLang::CUTF8String& ObjectPathString) const

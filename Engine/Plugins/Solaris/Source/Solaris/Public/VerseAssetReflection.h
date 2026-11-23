@@ -5,12 +5,14 @@
 #if WITH_VERSE_COMPILER || defined(__INTELLISENSE__)
 
 #include "AssetRegistry/AssetData.h"
+#include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
 #include "SolarisStringKey.h"
 #include "Templates/UniquePtr.h"
 #include "uLang/Common/Containers/Set.h"
 #include "uLang/Common/Text/UTF8String.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "VerseIndent.h"
 #include "VerseVM/VVMVerseNativeTypeDesc.h"
@@ -272,6 +274,9 @@ struct FInstancedAssetQueryInput
 	const bool bProjectRequiresInternalAPI{ false };
 	const bool bIsRedirector{ false };
 	const uint32 VerseUploadedAtFNVersion{ 0 };
+	// Set for a parent from another mount point, queried to be copied into the module (see FRootModule::AddExternalParentAssets):
+	// a hash of what the copy's output depends on in the module copying it. A reflector that caches keeps copies apart by it.
+	const TOptional<uint32> ExternalParentContextHash;
 
 	EMakeAssetType GetDefaultMakeAssetType() const
 	{
@@ -376,11 +381,12 @@ struct AUTORTFM_OVERRIDE_MAY_DISABLE IInstancedAsset
 	// of asset specific CVars which affect reflection, but aren't accessible from the Solaris plugin itself.
 	virtual uint32 GetReflectionConfigHash() const { return 0; }
 
-	// The asset this one is generated as a child of, or null.  Returned whether or not a class exists for it: a parent under
-	// another mount point gets one copied into the manifest on demand (see FRootModule::AddExternalParentAssets).
-	virtual const UObject* GetParentAsset(const FAssetData& AssetData, const FRootModule& RootModule) const
+	// The object path of the asset this one is generated as a child of, or null.  Returned whether or not a class exists for it: a
+	// parent under another mount point gets one copied into the manifest on demand (see FRootModule::AddExternalParentAssets).  A
+	// path rather than the object, so that a reflector can answer without loading the asset (see the asset reflection cache).
+	virtual FSoftObjectPath GetParentAsset(const FAssetData& AssetData, const FRootModule& RootModule) const
 	{
-		return nullptr;
+		return FSoftObjectPath();
 	}
 };
 
