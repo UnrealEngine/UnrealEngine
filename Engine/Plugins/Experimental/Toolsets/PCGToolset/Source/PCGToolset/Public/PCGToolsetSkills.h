@@ -61,7 +61,7 @@ public:
 	}
 };
 
-/** Placeholder for MeshTerrain grass authoring; identify inputs and missing recipe details. */
+/** Build MeshTerrain runtime grass with GPU surface sampling, HLSL filtering and primitive-table mesh spawning. */
 UCLASS()
 class UPCGMeshTerrainGrassSetupSkill : public UPCGMarkdownSkill
 {
@@ -70,7 +70,7 @@ class UPCGMeshTerrainGrassSetupSkill : public UPCGMarkdownSkill
 public:
 	UPCGMeshTerrainGrassSetupSkill()
 	{
-		Description = TEXT("Placeholder for MeshTerrain grass authoring; identify inputs and missing recipe details.");
+		Description = TEXT("Build MeshTerrain runtime grass with GPU surface sampling, HLSL filtering and primitive-table mesh spawning.");
 		SkillFile = TEXT("runtime-generation-setup/meshterrain/SKILL.md");
 	}
 };
@@ -103,7 +103,7 @@ public:
 	}
 };
 
-/** Check MeshTerrain tile alignment and surface coverage; further validation guidance is pending. */
+/** Validate MeshTerrain grass generation range, terrain sections and channels, GPU sampling, mesh selection and cell coverage. */
 UCLASS()
 class UPCGMeshTerrainGrassValidationSkill : public UPCGMarkdownSkill
 {
@@ -112,7 +112,7 @@ class UPCGMeshTerrainGrassValidationSkill : public UPCGMarkdownSkill
 public:
 	UPCGMeshTerrainGrassValidationSkill()
 	{
-		Description = TEXT("Check MeshTerrain tile alignment and surface coverage; further validation guidance is pending.");
+		Description = TEXT("Validate MeshTerrain grass generation range, terrain sections and channels, GPU sampling, mesh selection and cell coverage.");
 		SkillFile = TEXT("runtime-generation-validation/meshterrain/SKILL.md");
 	}
 };
