@@ -19,6 +19,9 @@
 #include "PlatformHttp.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 #include "AIAssistantConfig.h"
 #include "AIAssistantExternalAgentMode.h"
@@ -97,6 +100,15 @@ namespace
 	constexpr int32 MaximumConversationSelectionAttempts = 8;
 	constexpr float InitialConversationSelectionRetryDelaySeconds = 0.25f;
 	constexpr float MaximumConversationSelectionRetryDelaySeconds = 2.0f;
+
+	// While the user has to sign in, the page rejects a selection with a JSON object whose code is sign_in_required.
+	bool IsSignInRequiredError(const FString& ErrorMessage)
+	{
+		TSharedPtr<FJsonObject> Error;
+		const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ErrorMessage);
+		FString Code;
+		return FJsonSerializer::Deserialize(Reader, Error) && Error.IsValid() && Error->TryGetStringField(TEXT("code"), Code) && Code == TEXT("sign_in_required");
+	}
 
 }
 
@@ -494,6 +506,11 @@ void SAIAssistantWebBrowser::HandlePageLoadCompleted(EWebBrowserDocumentState Do
 	{
 		WebApplication->OnPageLoadComplete(bAllowAgentProcessBridge, bIsAssistantPage);
 	});
+	if (bFirstLoadReport)
+	{
+		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+		bDesiredConversationWaitsForPageReplacement = false;
+	}
 	TrySelectDesiredConversation();
 	// Set keyboard focus. This makes sure that a blinking cursor will appear in text
 	// boxes that are clicked on. Without this, this isn't always the case.
@@ -996,6 +1013,7 @@ void SAIAssistantWebBrowser::ResetDesiredConversationSelectionAttempt()
 	DesiredConversationSelectionFailureCount = 0;
 	bDesiredConversationSelectionPending = false;
 	bDesiredConversationRetryScheduled = false;
+	bDesiredConversationWaitsForPageReplacement = false;
 }
 
 void SAIAssistantWebBrowser::TrySelectDesiredConversation()
@@ -1004,7 +1022,7 @@ void SAIAssistantWebBrowser::TrySelectDesiredConversation()
 	uint64 SelectionGeneration = 0;
 	{
 		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
-		if (!DesiredConversationId.IsSet() || bDesiredConversationSelectionPending || bDesiredConversationRetryScheduled)
+		if (!DesiredConversationId.IsSet() || bDesiredConversationSelectionPending || bDesiredConversationRetryScheduled || bDesiredConversationWaitsForPageReplacement)
 		{
 			return;
 		}
@@ -1030,7 +1048,9 @@ bool SAIAssistantWebBrowser::HandleDesiredConversationSelection(uint64 Selection
 	float RetryDelay = 0.0f;
 	TOptional<FConversationId> FailedConversationId;
 	TOptional<FConversationId> RetryingConversationId;
+	TOptional<FConversationId> NeedsSignInConversationId;
 	int32 FailureCount = 0;
+	const bool bNeedsSignIn = !bSucceeded && IsSignInRequiredError(ErrorMessage);
 	{
 		UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
 		if (SelectionGeneration != DesiredConversationGeneration)
@@ -1047,8 +1067,15 @@ bool SAIAssistantWebBrowser::HandleDesiredConversationSelection(uint64 Selection
 		{
 			return false;
 		}
-		FailureCount = ++DesiredConversationSelectionFailureCount;
-		if (FailureCount >= MaximumConversationSelectionAttempts)
+		if (bNeedsSignIn)
+		{
+			// A retry gets the same answer while the user is signed out. A sign-in replaces the page, and
+			// HandlePageLoadCompleted requests DesiredConversationId again on the first load report of the new page.
+			DesiredConversationSelectionFailureCount = 0;
+			bDesiredConversationWaitsForPageReplacement = true;
+			NeedsSignInConversationId = DesiredConversationId;
+		}
+		else if (++DesiredConversationSelectionFailureCount >= MaximumConversationSelectionAttempts)
 		{
 			FailedConversationId = DesiredConversationId;
 			DesiredConversationId.Reset();
@@ -1057,8 +1084,15 @@ bool SAIAssistantWebBrowser::HandleDesiredConversationSelection(uint64 Selection
 		{
 			RetryingConversationId = DesiredConversationId;
 			bDesiredConversationRetryScheduled = true;
-			RetryDelay = GetConversationSelectionRetryDelay(FailureCount);
+			RetryDelay = GetConversationSelectionRetryDelay(DesiredConversationSelectionFailureCount);
 		}
+		FailureCount = DesiredConversationSelectionFailureCount;
+	}
+	if (NeedsSignInConversationId.IsSet())
+	{
+		UE_LOGF(LogAIAssistant, Log, "The page asks for a sign-in before it restores conversation '%ls'", *NeedsSignInConversationId->Id);
+		OnConversationSelectionNeedsSignIn.Broadcast(NeedsSignInConversationId.GetValue());
+		return false;
 	}
 	if (FailedConversationId.IsSet())
 	{
