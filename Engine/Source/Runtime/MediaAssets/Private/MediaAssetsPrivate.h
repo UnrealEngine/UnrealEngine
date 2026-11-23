@@ -4,6 +4,16 @@
 
 #include "Logging/LogMacros.h"
 #include "Stats/Stats.h"
+#include "Templates/SharedPointer.h"
+
+class IMediaClock;
+class UMediaPlayer;
+
+namespace UE::MediaAssets::Private
+{
+	/** The clock a texture or sound component attached to InPlayer registers on: its player's, or the global clock without one. */
+	TSharedPtr<IMediaClock, ESPMode::ThreadSafe> ResolveClock(const UMediaPlayer* InPlayer);
+}
 
 
 /** Declares a log category for this module. */

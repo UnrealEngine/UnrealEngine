@@ -26,6 +26,7 @@
 #include "Misc/ScopeLock.h"
 #include "Modules/ModuleManager.h"
 
+#include "MediaClockBinding.h"
 #include "MediaHelpers.h"
 #include "MediaSampleCache.h"
 #include "MediaSampleQueueDepths.h"
@@ -340,6 +341,11 @@ bool FMediaPlayerFacade::SupportsPlaybackTimeRange() const
 void FMediaPlayerFacade::Close()
 {
 	SCOPE_CYCLE_COUNTER(STAT_MediaUtils_FacadeClose);
+
+	if (bDestroyPlayerOnGameThread)
+	{
+		DestroyPlayer();
+	}
 
 	if (CurrentUrl.IsEmpty())
 	{
@@ -1161,6 +1167,8 @@ void FMediaPlayerFacade::DestroyPlayer()
 {
 	FScopeLock Lock(&CriticalSection);
 
+	bDestroyPlayerOnGameThread = false;
+
 	if (!Player.IsValid())
 	{
 		return;
@@ -1317,6 +1325,9 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 
 		return false;
 	}
+
+	// Open again, a reused player no longer needs the destroy its previous close left for the game thread.
+	bDestroyPlayerOnGameThread = false;
 
 #if WITH_EDITOR
 	// Record the successful open to analytics
@@ -1845,6 +1856,26 @@ void FMediaPlayerFacade::SetAreEventsSafeForAnyThread(bool bInAreEventsSafeForAn
 	bAreEventsSafeForAnyThread = bInAreEventsSafeForAnyThread;
 }
 
+/* FMediaPlayerFacade media clock
+*****************************************************************************/
+
+void FMediaPlayerFacade::SetMediaClock(const TSharedPtr<IMediaClock, ESPMode::ThreadSafe>& InClock)
+{
+	MediaClockOverride = InClock;
+}
+
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> FMediaPlayerFacade::GetMediaClock() const
+{
+	return MediaClockOverride;
+}
+
+
+TSharedPtr<IMediaClock, ESPMode::ThreadSafe> FMediaPlayerFacade::ResolveMediaClock() const
+{
+	return MediaClockOverride.IsValid() ? MediaClockOverride : UE::Media::GetGlobalClock();
+}
+
 /* FMediaPlayerFacade implementation
 *****************************************************************************/
 
@@ -2175,7 +2206,17 @@ void FMediaPlayerFacade::ProcessEvent(EMediaEvent Event, bool bIsBroadcastAllowe
 			if (Player.IsValid() && Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::AllowShutdownOnClose))
 			{
 				bDidRecentPlayerHaveError = HasError();
-				DestroyPlayer();
+
+				// Destroying it notifies the lifecycle manager, which needs the game thread. Off it (a local media clock
+				// ticked from another thread), the game thread's next Close does it.
+				if (IsInGameThread() || IsInSlateThread())
+				{
+					DestroyPlayer();
+				}
+				else
+				{
+					bDestroyPlayerOnGameThread = true;
+				}
 			}
 
 			// Stop issuing audio thread ticks until we open the player again

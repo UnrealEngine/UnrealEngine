@@ -16,8 +16,14 @@ FMediaClock::FMediaClock()
 { }
 
 
-/* FMediaClock interface
+/* IMediaClockDriver interface
  *****************************************************************************/
+
+TSharedRef<IMediaClock, ESPMode::ThreadSafe> FMediaClock::GetClock()
+{
+	return AsShared();
+}
+
 
 void FMediaClock::TickFetch()
 {
@@ -99,7 +105,7 @@ void FMediaClock::TickRender()
 }
 
 
-void FMediaClock::UpdateTimecode(const FTimespan NewTimecode, bool NewTimecodeLocked)
+void FMediaClock::UpdateTimecode(FTimespan NewTimecode, bool bNewTimecodeLocked)
 {
 	if (Timecode == FTimespan::MinValue())
 	{
@@ -111,7 +117,7 @@ void FMediaClock::UpdateTimecode(const FTimespan NewTimecode, bool NewTimecodeLo
 	}
 
 	Timecode = NewTimecode;
-	TimecodeLocked = NewTimecodeLocked;
+	TimecodeLocked = bNewTimecodeLocked;
 }
 
 

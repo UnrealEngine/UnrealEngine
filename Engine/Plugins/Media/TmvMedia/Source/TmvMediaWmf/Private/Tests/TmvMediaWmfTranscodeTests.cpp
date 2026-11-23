@@ -11,9 +11,16 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IImageWrapperModule.h"
+#include "IMediaModule.h"
+#include "IMediaPlayer.h"
+#include "IMediaPlayerLifecycleManager.h"
 #include "ITmvMediaModule.h"
 #include "ImageCore.h"
+#include "MediaPlayerFacade.h"
+#include "Misc/CString.h"
 #include "Misc/FileHelper.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "Transcoder/ITmvMediaTranscodeJobRunner.h"
@@ -22,6 +29,8 @@
 #include "Transcoder/TmvMediaTranscodeList.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Utils/TmvMediaUtils.h"
+
+#include <atomic>
 
 namespace UE::TmvMedia::Wmf::Tests
 {
@@ -214,6 +223,96 @@ namespace UE::TmvMedia::Wmf::Tests
 	{
 		return IConsoleManager::Get().FindConsoleVariable(TEXT("TmvMedia.Transcode.MediaPlayer.PumpBudgetMs"));
 	}
+
+	/** The setting that has the producer run its player on a thread of the job's own (one) or on the game thread (zero). */
+	IConsoleVariable* GetStepOnThreadVariable()
+	{
+		return IConsoleManager::Get().FindConsoleVariable(TEXT("TmvMedia.Transcode.MediaPlayer.StepOnThread"));
+	}
+
+	/** Counts the log lines that contain a text, such as the producer's end-of-run line only a job read on the step thread logs. */
+	class FLogLineCounter : public FOutputDevice
+	{
+	public:
+		explicit FLogLineCounter(const TCHAR* InNeedle)
+			: Needle(InNeedle)
+		{
+		}
+
+		const TCHAR* Needle;
+		std::atomic<int32> Runs = 0;
+
+		virtual void Serialize(const TCHAR* InText, ELogVerbosity::Type InVerbosity, const FName& InCategory) override
+		{
+			if (FCString::Strstr(InText, Needle))
+			{
+				++Runs;
+			}
+		}
+
+		virtual bool CanBeUsedOnAnyThread() const override { return true; }
+		virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+	};
+
+	/** A media player lifecycle manager that defers the next open until it's submitted, as Fortnite's does when it queues opens. */
+	class FDeferringLifecycleManager : public IMediaPlayerLifecycleManagerDelegate
+	{
+	public:
+		virtual bool OnMediaPlayerOpen(IControlRef InControl, IOpenRequestRef InOpenRequest) override
+		{
+			if (!bDefers)
+			{
+				return false;
+			}
+			Control = InControl;
+			OpenRequest = InOpenRequest;
+			bDefers = false;
+			return true;
+		}
+
+		virtual void OnMediaPlayerCreated(IControlRef InControl) override {}
+		virtual void OnMediaPlayerCreateFailed(IControlRef InControl) override {}
+		virtual void OnMediaPlayerClosed(IControlRef InControl) override
+		{
+			const TSharedPtr<FMediaPlayerFacade, ESPMode::ThreadSafe> Facade = InControl.IsValid() ? InControl->GetFacade() : nullptr;
+			const TSharedPtr<IMediaPlayer, ESPMode::ThreadSafe> Player = Facade.IsValid() ? Facade->GetPlayer() : nullptr;
+			bClosedPlayerShutsDown = Player.IsValid() && Player->GetPlayerFeatureFlag(IMediaPlayer::EFeatureFlag::AllowShutdownOnClose);
+			bClosed = true;
+		}
+		virtual void OnMediaPlayerDestroyed(IControlRef InControl) override { ++NumDestroyed; }
+		virtual void OnMediaPlayerResourcesReleased(IControlRef InControl, uint32 InResourceFlags) override {}
+
+		bool HasDeferredOpen() const { return Control.IsValid(); }
+
+		int32 NumDestroyed = 0;
+		bool bClosed = false;
+		bool bClosedPlayerShutsDown = false;
+
+		void SubmitDeferredOpen()
+		{
+			if (Control.IsValid())
+			{
+				Control->SubmitOpenRequest(MoveTemp(OpenRequest));
+				Control.Reset();
+			}
+		}
+
+	private:
+		bool bDefers = true;
+		IControlRef Control;
+		IOpenRequestRef OpenRequest;
+	};
+
+	/** How the media player frame producer reads the player's frames. */
+	enum class EReading
+	{
+		/** On the game thread, one frame per engine tick. */
+		OnePerTick,
+		/** On the game thread, frame after frame within each tick (UTmvMediaPlayerFrameProducer::PumpFrames). */
+		Pumped,
+		/** On a thread of the job's own (UTmvMediaPlayerFrameProducer::RunStepThread). */
+		Stepped,
+	};
 
 	/** Frames with a white marker, skipping the frame numbers in InGaps. */
 	bool WriteFramesWithGaps(const FString& InDir, const TArray<int32>& InGaps)
@@ -470,8 +569,15 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		SingleFrameExtraction(TEXT("Frame"));
 	}
 
-	/** The pump setting at the start of the test, restored after it. */
+	/** The pump and step thread settings at the start of the test, restored after it. */
 	float PumpBudgetMsBefore = 0.0f;
+	int32 StepOnThreadBefore = 1;
+	UE::TmvMedia::Wmf::Tests::FLogLineCounter StepThreadRuns{TEXT("Transcode Frame Producer: step thread stepped")};
+	int32 StepThreadRunsAtEnqueue = 0;
+	UE::TmvMedia::Wmf::Tests::FLogLineCounter StepThreadStarts{TEXT("Transcode Frame Producer: running the player on the step thread.")};
+	int32 StepThreadStartsAtEnqueue = 0;
+	TSharedPtr<UE::TmvMedia::Wmf::Tests::FDeferringLifecycleManager> DeferringManager;
+	IMediaPlayerLifecycleManagerDelegate* PreviousLifecycleManager = nullptr;
 
 	BEFORE_EACH()
 	{
@@ -480,11 +586,30 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		{
 			PumpBudgetMsBefore = PumpBudget->GetFloat();
 		}
+		if (IConsoleVariable* StepOnThread = GetStepOnThreadVariable())
+		{
+			StepOnThreadBefore = StepOnThread->GetInt();
+		}
+		GLog->AddOutputDevice(&StepThreadRuns);
+		GLog->AddOutputDevice(&StepThreadStarts);
 	}
 
 	AFTER_EACH()
 	{
+		using namespace UE::TmvMedia::Wmf::Tests;
+		GLog->RemoveOutputDevice(&StepThreadRuns);
+		GLog->RemoveOutputDevice(&StepThreadStarts);
+		if (DeferringManager.IsValid())
+		{
+			DeferringManager->SubmitDeferredOpen();
+			FModuleManager::LoadModuleChecked<IMediaModule>("Media").SetPlayerLifecycleManagerDelegate(PreviousLifecycleManager);
+			DeferringManager.Reset();
+		}
 		SetPumpBudgetMs(PumpBudgetMsBefore);
+		if (IConsoleVariable* StepOnThread = GetStepOnThreadVariable())
+		{
+			StepOnThread->Set(StepOnThreadBefore, ECVF_SetByCode);
+		}
 	}
 
 	/** Sets the pump budget; zero has the producer read one frame per engine tick. */
@@ -497,11 +622,26 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		}
 	}
 
-	/** Enqueues InItem with frame pumping on or off. */
-	void EnqueueReadingAs(FTmvMediaTranscodeListItem& InItem, bool bInPumped)
+	/** Whether the last job was read on the step thread, rather than handed back to the game thread's pump. */
+	bool WasReadOnStepThread()
+	{
+		GLog->Flush();
+		return StepThreadRuns.Runs > StepThreadRunsAtEnqueue;
+	}
+
+	/** Enqueues InItem, its frames read as InReading says. */
+	void EnqueueReadingAs(FTmvMediaTranscodeListItem& InItem, UE::TmvMedia::Wmf::Tests::EReading InReading)
 	{
 		using namespace UE::TmvMedia::Wmf::Tests;
-		SetPumpBudgetMs(bInPumped ? FMath::Max(PumpBudgetMsBefore, 20.0f) : 0.0f);
+		IConsoleVariable* StepOnThread = GetStepOnThreadVariable();
+		ASSERT_THAT(IsNotNull(StepOnThread));
+		const int32 StepOnThreadWanted = (InReading == EReading::Stepped) ? 1 : 0;
+		StepOnThread->Set(StepOnThreadWanted, ECVF_SetByCode);
+		// A value set with a higher priority (the console, an ini) wins over this one, and the arm wouldn't read as asked.
+		ASSERT_THAT(AreEqual(StepOnThread->GetInt(), StepOnThreadWanted));
+		SetPumpBudgetMs(InReading == EReading::OnePerTick ? 0.0f : FMath::Max(PumpBudgetMsBefore, 20.0f));
+		StepThreadRunsAtEnqueue = StepThreadRuns.Runs;
+		StepThreadStartsAtEnqueue = StepThreadStarts.Runs;
 		*bFinished = false;
 		Job = Enqueue(InItem, bFinished);
 	}
@@ -516,13 +656,17 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		ASSERT_THAT(AreEqual(InExpectedFrames, NumFramesRead));
 	}
 
-	/** Reading frame after frame within a tick keeps the frames reading one per tick keeps, through trim and rate. */
+	/**
+	 * Reading frame after frame within a tick, or on the step thread, keeps the frames reading one per tick keeps, through
+	 * trim and rate.
+	 */
 	TEST_METHOD(PumpedReadingKeepsTheFramesOfReadingOnePerTick)
 	{
 		using namespace UE::TmvMedia::Wmf::Tests;
 		MakeSourceMp4(TEXT("PumpParity"));
 		const FString TickedDir = FPaths::Combine(Dir, TEXT("Ticked"));
 		const FString PumpedDir = FPaths::Combine(Dir, TEXT("Pumped"));
+		const FString SteppedDir = FPaths::Combine(Dir, TEXT("Stepped"));
 		auto MakeFramesItem = [this](const FString& InOutputDir)
 		{
 			FTmvMediaTranscodeListItem Item = MakeItem(SourceMp4, InOutputDir, false);
@@ -541,24 +685,147 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem Item = MakeFramesItem(TickedDir);
-				EnqueueReadingAs(Item, false);
+				EnqueueReadingAs(Item, EReading::OnePerTick);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this, MakeFramesItem, PumpedDir]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem Item = MakeFramesItem(PumpedDir);
-				EnqueueReadingAs(Item, true);
+				EnqueueReadingAs(Item, EReading::Pumped);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
-			.Then([this, TickedDir, PumpedDir]()
+			.Then([this, MakeFramesItem, SteppedDir]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem Item = MakeFramesItem(SteppedDir);
+				EnqueueReadingAs(Item, EReading::Stepped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, TickedDir, PumpedDir, SteppedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				ASSERT_THAT(IsTrue(WasReadOnStepThread()));
 				AssertSameFrames(TickedDir, PumpedDir, 30);
+				AssertSameFrames(TickedDir, SteppedDir, 30);
 			});
 	}
 
-	/** A TMV transcode, with mips, writes the same frames read pumped or one per tick. */
+	/**
+	 * An output rate below half the source's drops the first source frame before it is captured; the step thread still
+	 * reads the frames reading one per tick keeps.
+	 */
+	TEST_METHOD(SteppedReadingAtALowOutputRate)
+	{
+		using namespace UE::TmvMedia::Wmf::Tests;
+		MakeSourceMp4(TEXT("LowRate"));
+		const FString TickedDir = FPaths::Combine(Dir, TEXT("Ticked"));
+		const FString SteppedDir = FPaths::Combine(Dir, TEXT("Stepped"));
+		auto MakeFramesItem = [this](const FString& InOutputDir)
+		{
+			FTmvMediaTranscodeListItem Item = MakeItem(SourceMp4, InOutputDir, false);
+			Item.Settings.bEnableOutputFrameRate = true;
+			Item.Settings.OutputFrameRate = FFrameRate(5, 1);
+			return Item;
+		};
+		TestCommandBuilder
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeFramesItem, TickedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem Item = MakeFramesItem(TickedDir);
+				EnqueueReadingAs(Item, EReading::OnePerTick);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeFramesItem, SteppedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem Item = MakeFramesItem(SteppedDir);
+				EnqueueReadingAs(Item, EReading::Stepped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, TickedDir, SteppedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				ASSERT_THAT(IsTrue(WasReadOnStepThread()));
+				AssertSameFrames(TickedDir, SteppedDir, 10);
+			});
+	}
+
+	/**
+	 * With a lifecycle manager that defers the open, as Fortnite's does, the step thread starts only once the open is
+	 * submitted (the player doesn't exist before), and reads the same frames as the pump.
+	 */
+	TEST_METHOD(SteppedReadingWaitsForADeferredOpen)
+	{
+		using namespace UE::TmvMedia::Wmf::Tests;
+		if (FModuleManager::LoadModuleChecked<IMediaModule>("Media").GetPlayerLifecycleManagerDelegate() != nullptr)
+		{
+			TestRunner->AddInfo(TEXT("A media player lifecycle manager is installed: skipped, the test installs its own."));
+			return;
+		}
+		MakeSourceMp4(TEXT("DeferredOpen"));
+		const FString PumpedDir = FPaths::Combine(Dir, TEXT("Pumped"));
+		const FString SteppedDir = FPaths::Combine(Dir, TEXT("Stepped"));
+		const TSharedRef<int32> TicksDeferred = MakeShared<int32>(0);
+		const TSharedRef<int32> StartsAtSubmit = MakeShared<int32>(0);
+		TestCommandBuilder
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, PumpedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem Item = MakeItem(SourceMp4, PumpedDir, false);
+				EnqueueReadingAs(Item, EReading::Pumped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, SteppedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				IMediaModule& MediaModule = FModuleManager::LoadModuleChecked<IMediaModule>("Media");
+				PreviousLifecycleManager = MediaModule.GetPlayerLifecycleManagerDelegate();
+				DeferringManager = MakeShared<FDeferringLifecycleManager>();
+				MediaModule.SetPlayerLifecycleManagerDelegate(DeferringManager.Get());
+				FTmvMediaTranscodeListItem Item = MakeItem(SourceMp4, SteppedDir, false);
+				EnqueueReadingAs(Item, EReading::Stepped);
+			})
+			.Until([this, TicksDeferred, StartsAtSubmit]()
+			{
+				// Hold the open for a few ticks, then submit it on the game thread, as the manager's own ticker would.
+				if (!DeferringManager->HasDeferredOpen() || ++*TicksDeferred < 10)
+				{
+					return false;
+				}
+				GLog->Flush();
+				*StartsAtSubmit = StepThreadStarts.Runs;
+				DeferringManager->SubmitDeferredOpen();
+				return true;
+			}, FTimespan::FromSeconds(30.0))
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, PumpedDir, SteppedDir, StartsAtSubmit]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				ASSERT_THAT(AreEqual(StepThreadStartsAtEnqueue, *StartsAtSubmit));
+				ASSERT_THAT(IsTrue(WasReadOnStepThread()));
+				AssertSameFrames(PumpedDir, SteppedDir, NumFrames);
+			})
+			// Closed, a player that shuts down on close is destroyed on the game thread, without waiting for garbage collection.
+			.Until([this]()
+			{
+				return DeferringManager->NumDestroyed > 0 || (DeferringManager->bClosed && !DeferringManager->bClosedPlayerShutsDown);
+			}, FTimespan::FromSeconds(10.0))
+			.Then([this]()
+			{
+				ASSERT_THAT(IsTrue(DeferringManager->bClosed));
+				if (!DeferringManager->bClosedPlayerShutsDown)
+				{
+					TestRunner->AddInfo(TEXT("The player doesn't shut down on close: it keeps its native player, as on the pump path."));
+					return;
+				}
+				ASSERT_THAT(IsTrue(DeferringManager->NumDestroyed > 0));
+			});
+	}
+
+	/** A TMV transcode, with mips, writes the same frames read pumped, one per tick or on the step thread. */
 	TEST_METHOD(TmvTranscodeIsTheSamePumpedOrOnePerTick)
 	{
 		using namespace UE::TmvMedia::Wmf::Tests;
@@ -579,26 +846,35 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		};
 		const FString TickedTmv = FPaths::Combine(Dir, TEXT("TickedTmv"));
 		const FString PumpedTmv = FPaths::Combine(Dir, TEXT("PumpedTmv"));
+		const FString SteppedTmv = FPaths::Combine(Dir, TEXT("SteppedTmv"));
 		TestCommandBuilder
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this, MakeTmvItem, TickedTmv]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem Item = MakeTmvItem(TickedTmv);
-				EnqueueReadingAs(Item, false);
+				EnqueueReadingAs(Item, EReading::OnePerTick);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this, MakeTmvItem, PumpedTmv]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem Item = MakeTmvItem(PumpedTmv);
-				EnqueueReadingAs(Item, true);
+				EnqueueReadingAs(Item, EReading::Pumped);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
-			.Then([this, MakeReadBackItem, TickedTmv, PumpedTmv]()
+			.Then([this, MakeTmvItem, SteppedTmv]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
-				for (const FString& TmvDir : { TickedTmv, PumpedTmv })
+				FTmvMediaTranscodeListItem Item = MakeTmvItem(SteppedTmv);
+				EnqueueReadingAs(Item, EReading::Stepped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeReadBackItem, TickedTmv, PumpedTmv, SteppedTmv]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				ASSERT_THAT(IsTrue(WasReadOnStepThread()));
+				for (const FString& TmvDir : { TickedTmv, PumpedTmv, SteppedTmv })
 				{
 					const TArray<FTmvMediaDemuxerTrackInfo> Tracks = ReadTracks(FPaths::Combine(TmvDir, TEXT("Out.tmv")));
 					const FTmvMediaDemuxerTrackInfo* Video = FindTrack(Tracks, ETmvMediaTrackType::Video);
@@ -606,14 +882,21 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 					ASSERT_THAT(AreEqual(static_cast<uint32>(NumFrames), Video ? Video->NumSamples : 0u));
 				}
 				FTmvMediaTranscodeListItem Item = MakeReadBackItem(TickedTmv, FPaths::Combine(Dir, TEXT("TickedFrames")));
-				EnqueueReadingAs(Item, true);
+				EnqueueReadingAs(Item, EReading::Pumped);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this, MakeReadBackItem, PumpedTmv]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem Item = MakeReadBackItem(PumpedTmv, FPaths::Combine(Dir, TEXT("PumpedFrames")));
-				EnqueueReadingAs(Item, true);
+				EnqueueReadingAs(Item, EReading::Pumped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, MakeReadBackItem, SteppedTmv]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem Item = MakeReadBackItem(SteppedTmv, FPaths::Combine(Dir, TEXT("SteppedFrames")));
+				EnqueueReadingAs(Item, EReading::Pumped);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this]()
@@ -621,6 +904,7 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 				using namespace UE::TmvMedia::Wmf::Tests;
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				AssertSameFrames(FPaths::Combine(Dir, TEXT("TickedFrames")), FPaths::Combine(Dir, TEXT("PumpedFrames")), NumFrames);
+				AssertSameFrames(FPaths::Combine(Dir, TEXT("TickedFrames")), FPaths::Combine(Dir, TEXT("SteppedFrames")), NumFrames);
 			});
 	}
 
@@ -696,7 +980,7 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 
 	/**
 	 * An image sequence read by the image media player, with a gap it fills with the frame before it (samples without
-	 * pixels), gives the same frames pumped or one per tick.
+	 * pixels), gives the same frames pumped, one per tick or on the step thread.
 	 */
 	TEST_METHOD(ImageSequenceWithAGapIsTheSamePumpedOrOnePerTick)
 	{
@@ -708,22 +992,32 @@ TEST_CLASS(FTmvMediaWmfTranscodeTests, "System.Plugins.TmvMedia.Wmf.Transcode")
 		const FString FirstFrame = FPaths::Combine(FramesDir, TEXT("frame_0000.png"));
 		const FString TickedDir = FPaths::Combine(Dir, TEXT("Ticked"));
 		const FString PumpedDir = FPaths::Combine(Dir, TEXT("Pumped"));
+		const FString SteppedDir = FPaths::Combine(Dir, TEXT("Stepped"));
 		FTmvMediaTranscodeListItem TickedItem = MakeItem(FirstFrame, TickedDir, false);
-		EnqueueReadingAs(TickedItem, false);
+		EnqueueReadingAs(TickedItem, EReading::OnePerTick);
 		TestCommandBuilder
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
 			.Then([this, FirstFrame, PumpedDir]()
 			{
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
 				FTmvMediaTranscodeListItem PumpedItem = MakeItem(FirstFrame, PumpedDir, false);
-				EnqueueReadingAs(PumpedItem, true);
+				EnqueueReadingAs(PumpedItem, EReading::Pumped);
 			})
 			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
-			.Then([this, TickedDir, PumpedDir]()
+			.Then([this, FirstFrame, SteppedDir]()
+			{
+				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				FTmvMediaTranscodeListItem SteppedItem = MakeItem(FirstFrame, SteppedDir, false);
+				EnqueueReadingAs(SteppedItem, EReading::Stepped);
+			})
+			.Until([this]() { return *bFinished; }, FTimespan::FromSeconds(120.0))
+			.Then([this, TickedDir, PumpedDir, SteppedDir]()
 			{
 				using namespace UE::TmvMedia::Wmf::Tests;
 				ASSERT_THAT(IsTrue(Succeeded(Job)));
+				ASSERT_THAT(IsTrue(WasReadOnStepThread()));
 				AssertSameFrames(TickedDir, PumpedDir, NumFrames);
+				AssertSameFrames(TickedDir, SteppedDir, NumFrames);
 			});
 	}
 };
