@@ -36,6 +36,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Editor.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "EditorScriptingHelpers.h"
 #include "IAssetTools.h"
 #include "IContentBrowserDataModule.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -1224,6 +1225,8 @@ namespace UE::CustomizableObjectScripting::Private
 				}
 
 				Info.bCanRemove = TypedNode->CanPinBeRemoved(*Pin);
+				Info.AllowedPinTypes = TypedNode->GetPinAllowedTypes(*Pin);
+				Info.AllowedPinSubTypes = TypedNode->GetPinAllowedSubTypes(*Pin);
 				const UCustomizableObjectNodePinData* PinData = TypedNode->GetPinData(*Pin);
 				const UCustomizableObjectNodePinData* NewPinData = PinData ? GetNewPinData(Pin, PinData) : nullptr;
 				Info.Properties = GetPropertyInfos(PinData, GetSettablePinProperties(PinData), NewPinData);
@@ -2565,7 +2568,23 @@ void UCustomizableObjectScriptingSubsystem::DeleteCustomizableObject(const FStri
 		return;
 	}
 
-	const FAssetData AssetData = EditorAssetSubsystem->FindAssetData(ToInternalPath(AssetPath));
+	// Same lookup as UEditorAssetSubsystem::FindAssetData, which also logs an error of its own for a missing asset. The asset
+	// registry also finds assets only in memory, e.g. unsaved ones.
+	FString FailureReason;
+	const FString ObjectPath = EditorScriptingHelpers::ConvertAnyPathToObjectPath(ToInternalPath(AssetPath), FailureReason);
+	if (ObjectPath.IsEmpty())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("AssetPath"), FString::Printf(TEXT("Invalid asset path '%s': %s"), *AssetPath, *FailureReason));
+		return;
+	}
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	if (AssetRegistry.IsLoadingAssets())
+	{
+		AssetRegistry.WaitForCompletion();
+	}
+
+	const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(ObjectPath));
 	if (!AssetData.IsValid() || !IsFolderVisible(AssetData.PackageName.ToString()))
 	{
 		RaiseError(ErrorCode::NotFound, TEXT("AssetPath"), FString::Printf(TEXT("No asset at '%s'."), *AssetPath));
@@ -3339,22 +3358,23 @@ void UCustomizableObjectScriptingSubsystem::SetPinName(UCustomizableObject* Obje
 		return;
 	}
 
-	// As the pin's name box in the graph editor does (SPinViewerListRow::OnEditableNameCommited). Pin is not used after it,
-	// as the node may rebuild its pins.
+	// As the pin's name box in the graph editor does (SPinViewerListRow::OnEditableNameCommited): the node records the change
+	// in its own transaction, and records nothing if it refuses the value. Pin is not used after it, as the node may rebuild
+	// its pins.
 	const FString Path = GetPinPath(Pin);
 	const FString PathName = GetPinPathName(Pin);
 	const EEdGraphPinDirection ResolvedDirection = Pin->Direction;
 	const FString Before = Node->GetPinEditableName(*Pin).ToString();
-	{
-		const FScopedTransaction Transaction(LOCTEXT("SetPinName", "Change Pin Name"));
-		Node->Modify();
-		Node->SetPinEditableName(*Pin, FText::FromString(Name));
-		NotifyGraphEdited(Object, Graph);
-	}
+	Node->SetPinEditableName(*Pin, FText::FromString(Name));
 
 	// A node can refuse a value (e.g. a material slot index that is not a number), or adjust it (e.g. clamp it)
 	UEdGraphPin* Renamed = ResolvePinOnNode(Node, PathName, ResolvedDirection, TEXT("PinPath"), /*bRaiseErrors*/ false);
 	const FString After = Renamed && Node->CanRenamePin(*Renamed) ? Node->GetPinEditableName(*Renamed).ToString() : Name;
+	if (After != Before)
+	{
+		NotifyGraphEdited(Object, Graph);
+	}
+
 	if (After != Name && After == Before)
 	{
 		RaiseError(ErrorCode::InvalidArgument, TEXT("Name"), FString::Printf(TEXT("Node '%s' did not accept '%s' as the name of pin '%s', which is still '%s'."),
@@ -3444,6 +3464,125 @@ FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetP
 		RaiseError(ErrorCode::OperationFailed, TEXT("PinPath"), FString::Printf(TEXT("Pin '%s' was removed while setting its settings."), *PinPath));
 	}
 
+	NotifyGraphEdited(Object, Graph);
+	return MakeNodeInfo(Node, /*bWithProperties*/ true);
+}
+
+
+FCustomizableObjectScriptingNodeInfo UCustomizableObjectScriptingSubsystem::SetPinType(UCustomizableObject* Object, const FString& PinPath, FName PinType, FName PinSubType, const FString& Direction)
+{
+	using namespace UE::CustomizableObjectScripting::Private;
+
+	UEdGraph* Graph = ResolveGraph(Object);
+	if (!Graph || !ValidateWritable(Object, TEXT("Object")))
+	{
+		return {};
+	}
+
+	TOptional<EEdGraphPinDirection> PinDirection;
+	if (!ParsePinDirection(Direction, TEXT("Direction"), PinDirection))
+	{
+		return {};
+	}
+
+	UEdGraphPin* Pin = ResolvePin(Graph, PinPath, PinDirection, TEXT("PinPath"));
+	if (!Pin)
+	{
+		return {};
+	}
+
+	UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(Pin->GetOwningNode());
+	if (!Node)
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("PinPath"), FString::Printf(TEXT("%s pin '%s' cannot change its type: it is not a pin of a Customizable Object node."),
+			GetPinDirectionName(Pin), *GetPinPath(Pin)));
+		return {};
+	}
+
+	if (PinType.IsNone() && PinSubType.IsNone())
+	{
+		RaiseError(ErrorCode::InvalidArgument, TEXT("PinType"), TEXT("PinType or PinSubType must be set."));
+		return {};
+	}
+
+	auto GetNames = [](const TArray<FName>& Names)
+	{
+		TArray<FString> Result;
+		for (const FName& Name : Names)
+		{
+			Result.Add(Name.ToString());
+		}
+
+		return Result;
+	};
+
+	// Both values are checked before any is set. The node's own names are set, not the given ones: FName comparisons ignore
+	// case, but the editor keeps the case of each name.
+	FName NewPinType = Pin->PinType.PinCategory;
+	if (!PinType.IsNone())
+	{
+		const TArray<FName> AllowedTypes = Node->GetPinAllowedTypes(*Pin);
+		const FName* AllowedType = AllowedTypes.FindByKey(PinType);
+		if (!AllowedType)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("PinType"), FString::Printf(TEXT("%s pin '%s' cannot change its type to '%s'. Allowed types: %s"),
+				GetPinDirectionName(Pin), *GetPinPath(Pin), *PinType.ToString(), *JoinNames(GetNames(AllowedTypes))));
+			return {};
+		}
+
+		NewPinType = *AllowedType;
+
+		// As the Pin Type selector of the context menu, which is disabled while the pin is linked (SMutablePinTypeSelector)
+		if (NewPinType != Pin->PinType.PinCategory && !Pin->LinkedTo.IsEmpty())
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("PinPath"), FString::Printf(TEXT("%s pin '%s' cannot change its type while it is linked: remove the pin's links first."),
+				GetPinDirectionName(Pin), *GetPinPath(Pin)));
+			return {};
+		}
+	}
+
+	FName NewPinSubType = Pin->PinType.PinSubCategory;
+	if (!PinSubType.IsNone())
+	{
+		const TArray<FName> AllowedSubTypes = Node->GetPinAllowedSubTypes(*Pin);
+		const FName* AllowedSubType = AllowedSubTypes.FindByKey(PinSubType);
+		if (!AllowedSubType)
+		{
+			RaiseError(ErrorCode::InvalidArgument, TEXT("PinSubType"), FString::Printf(TEXT("%s pin '%s' cannot change its subtype to '%s'. Allowed subtypes: %s"),
+				GetPinDirectionName(Pin), *GetPinPath(Pin), *PinSubType.ToString(), *JoinNames(GetNames(AllowedSubTypes))));
+			return {};
+		}
+
+		NewPinSubType = *AllowedSubType;
+	}
+
+	const bool bTypeChanges = NewPinType != Pin->PinType.PinCategory;
+	const bool bSubTypeChanges = NewPinSubType != Pin->PinType.PinSubCategory;
+	if (!bTypeChanges && !bSubTypeChanges)
+	{
+		return MakeNodeInfo(Node, /*bWithProperties*/ true);
+	}
+
+	// As the Pin Type and Pin Subtype selectors (SMutablePinTypeSelector, SMutablePinSubTypeSelector), which set the pin type
+	// and reconstruct the node, which rebuilds the pin of the new type. Pin is not used after it.
+	{
+		const FScopedTransaction Transaction(LOCTEXT("SetPinType", "Change Pin Type"));
+		Node->Modify();
+
+		if (bTypeChanges)
+		{
+			Pin->PinType.PinCategory = NewPinType;
+		}
+
+		if (bSubTypeChanges)
+		{
+			Pin->PinType.PinSubCategory = NewPinSubType;
+		}
+
+		Node->ReconstructNode();
+	}
+
+	Graph->NotifyNodeChanged(Node);
 	NotifyGraphEdited(Object, Graph);
 	return MakeNodeInfo(Node, /*bWithProperties*/ true);
 }
