@@ -5,6 +5,7 @@
 #include "ActorEditorUtils.h"
 #include "BlueprintEditorLibrary.h"
 #include "Components/ActorComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Dom/JsonValue.h"
 #include "EditorToolsetHelpers.h"
@@ -20,6 +21,7 @@
 #include "SubobjectDataHandle.h"
 #include "SubobjectDataSubsystem.h"
 #include "ToolsetRegistry/AssetHelpers.h"
+#include "UObject/UObjectGlobals.h"
 
 #define LOCTEXT_NAMESPACE "ActorToolset"
 
@@ -28,6 +30,16 @@ namespace
 	ETeleportType TeleportType(bool bTeleport)
 	{
 		return bTeleport ? ETeleportType::TeleportPhysics : ETeleportType::None;
+	}
+
+	TArray<UActorComponent*> RemoveEditorOnlyComponents(TArray<UActorComponent*> Components)
+	{
+		// Besides components flagged editor-only, the cooker drops those of editor-only classes or outers.
+		Components.RemoveAll([](const UActorComponent* Component)
+		{
+			return IsEditorOnlyObject(Component);
+		});
+		return Components;
 	}
 
 	// Modify() only records a transactional object, and a Blueprint's CDO isn't one until it is flagged.
@@ -584,18 +596,29 @@ FBox UActorToolset::GetActorBounds(AActor* Actor)
 	return FBox(Origin - Extent, Origin + Extent);
 }
 
-TArray<UActorComponent*> UActorToolset::GetComponents(AActor* Actor, UClass* ComponentType)
+TArray<UActorComponent*> UActorToolset::GetComponents(
+	AActor* Actor, UClass* ComponentType, bool bIncludeEditorOnly)
 {
 	if (!Actor)
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return {};
 	}
+	// IsEditorOnlyObject ignores the editor-only flag of a class default object, so it would keep its components.
+	if (!bIncludeEditorOnly && Actor->IsEditorOnly())
+	{
+		return {};
+	}
 	UClass* FilterClass = ComponentType ? ComponentType : UActorComponent::StaticClass();
 	UBlueprint* Blueprint = UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter());
 	if (!Blueprint)
 	{
-		return Actor->K2_GetComponentsByClass(FilterClass);
+		TArray<UActorComponent*> Components = Actor->K2_GetComponentsByClass(FilterClass);
+		if (!bIncludeEditorOnly)
+		{
+			Components = RemoveEditorOnlyComponents(MoveTemp(Components));
+		}
+		return Components;
 	}
 
 	// For blueprint actors, K2_GetComponentsByClass returns nothing, so we must enumerate
@@ -617,6 +640,39 @@ TArray<UActorComponent*> UActorToolset::GetComponents(AActor* Actor, UClass* Com
 		{
 			Seen.Add(Obj);
 			Result.Add(Obj);
+		}
+	}
+	if (!bIncludeEditorOnly)
+	{
+		Result = RemoveEditorOnlyComponents(MoveTemp(Result));
+	}
+	return Result;
+}
+
+TArray<UMaterialInterface*> UActorToolset::GetUsedMaterials(UPrimitiveComponent* Component)
+{
+	if (!Component)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null."));
+		return {};
+	}
+	// Some types assume an outer the class default object doesn't have, a landscape component casts its outer to
+	// its landscape proxy, so querying one would crash.
+	if (Component->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("%s is a class default object, pass a component instance or template."), *Component->GetPathName()));
+		return {};
+	}
+	TArray<UMaterialInterface*> Materials;
+	Component->GetUsedMaterials(Materials);
+
+	TArray<UMaterialInterface*> Result;
+	for (UMaterialInterface* Material : Materials)
+	{
+		if (Material)
+		{
+			Result.AddUnique(Material);
 		}
 	}
 	return Result;
