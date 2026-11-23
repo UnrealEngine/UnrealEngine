@@ -2694,18 +2694,18 @@ namespace UnrealBuildTool
 						}
 
 						// In order to correctly lookup shared merged library dependencies at runtime, use decorated filenames
-						string GetFilenameFromLibraryName(string libraryName)
+						string? GetFilenameFromLibraryName(string libraryName)
 						{
-							string filenameFragment = $"{AppName}{Rules.DecoratedSeparator}{libraryName}";
-							IEnumerable<UEBuildBinary> candidates = Binaries.Where(x =>
-								x.Type == UEBuildBinaryType.DynamicLinkLibrary && x.OutputFilePath.GetFileNameWithoutAnyExtensions().Contains(filenameFragment, StringComparison.Ordinal));
-							return candidates.FirstOrDefault()?.OutputFilePath.GetFileName().ToString() ?? libraryName;
+							// Name the library the same way CreateDynamicLibraryForModules does, and only accept that exact file
+							string libraryFilename = MakeBinaryPaths(GetOutputDirectoryForExecutable(ProjectDirectory, Rules.File), AppName + Rules.DecoratedSeparator + libraryName, Platform, Configuration,
+								UEBuildBinaryType.DynamicLinkLibrary, Rules.Architectures, Rules.UndecoratedConfiguration, Rules.ExeBinariesSubFolder, ProjectFile, Rules).First().GetFileName();
+							return Binaries.Any(x => x.Type == UEBuildBinaryType.DynamicLinkLibrary && x.OutputFilePath.GetFileName() == libraryFilename) ? libraryFilename : null;
 						}
 
 						foreach (string root in Rules.MergePlugins)
 						{
-							string rootFilename = GetFilenameFromLibraryName(root);
-							if (!manifest.LibraryDependencies.ContainsKey(rootFilename))
+							string? rootFilename = GetFilenameFromLibraryName(root);
+							if (rootFilename != null && !manifest.LibraryDependencies.ContainsKey(rootFilename))
 							{
 								manifest.LibraryDependencies.Add(rootFilename, []);
 							}
@@ -2713,12 +2713,13 @@ namespace UnrealBuildTool
 
 						foreach (KeyValuePair<string, IEnumerable<string>> sharedGroupRule in Rules.MergePluginsShared)
 						{
+							string? sharedFilename = GetFilenameFromLibraryName(sharedGroupRule.Key);
 							foreach (string root in sharedGroupRule.Value)
 							{
-								string rootFilename = GetFilenameFromLibraryName(root);
-								if (manifest.LibraryDependencies.TryGetValue(rootFilename, out HashSet<string>? value))
+								string? rootFilename = GetFilenameFromLibraryName(root);
+								if (sharedFilename != null && rootFilename != null && manifest.LibraryDependencies.TryGetValue(rootFilename, out HashSet<string>? value))
 								{
-									value.Add(GetFilenameFromLibraryName(sharedGroupRule.Key));
+									value.Add(sharedFilename);
 								}
 							}
 						}
@@ -5072,6 +5073,7 @@ namespace UnrealBuildTool
 
 				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroups = [];
 				Dictionary<string, HashSet<UEBuildPlugin>> pluginGroupDependencies = [];
+				HashSet<string> unbuiltRootGroups = [];
 
 				// A root that is configured for merging still owns its library even when the root plugin itself is not built.
 				PluginInfo? FindRootPluginInfo(string name) => RulesAssembly.EnumeratePlugins().FirstOrDefault(x => x.Name == name)?.ChoiceVersion;
@@ -5141,6 +5143,10 @@ namespace UnrealBuildTool
 
 					pluginGroups.Add(name, []);
 					pluginGroupDependencies.Add(name, unbuiltRootDependencies);
+					if (!rootPluginRemappings.ContainsKey(name))
+					{
+						unbuiltRootGroups.Add(name);
+					}
 
 					logger.LogInformation("{Name}: setup for merging with {NumDependencies} total dependencies (root plugin not built)", name, unbuiltRootDependencies.Count);
 				}
@@ -5173,9 +5179,15 @@ namespace UnrealBuildTool
 						{
 							if (!seenPlugins.Contains(plugin) && CanPluginBeMerged(plugin))
 							{
-								seenPlugins.Add(plugin);
-
 								IEnumerable<string> groupsWithPlugin = pluginGroupDependencies.Where(x => x.Value.Contains(plugin)).Select(x => x.Key);
+
+								// A root that isn't built has no library, so no plugin is attributed to it alone
+								if (unbuiltRootGroups.Contains(groupName) && groupsWithPlugin.Count() == 1)
+								{
+									continue;
+								}
+
+								seenPlugins.Add(plugin);
 
 								// Plugin is unique to this group
 								if (groupsWithPlugin.Count() == 1)
