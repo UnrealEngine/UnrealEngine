@@ -71,7 +71,7 @@ TAutoConsoleVariable<int32> CVarPathTracing(
 #include "PrimitiveSceneProxy.h"
 #include "PrimitiveUniformShaderParameters.h"
 #include "RayTracing/RayTracingDecals.h"
-#include "DecalSceneExtension.h"
+#include "Decals/DecalSceneExtension.h"
 #include "RayTracing/RayTracingInstanceMask.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RaytracingOptions.h"

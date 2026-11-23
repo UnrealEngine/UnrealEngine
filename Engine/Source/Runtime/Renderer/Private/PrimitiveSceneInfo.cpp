@@ -40,7 +40,7 @@
 #include "PrimitiveSceneDesc.h"
 #include "BasePassRendering.h" // TODO: Remove with later refactor (moving Nanite shading into its own files)
 #include "InstanceDataSceneProxy.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "RendererPrivateUtils.h"
 #include "VirtualTextureEnum.h"
 #include "LightingAttachmentGroupSceneExtension.h"

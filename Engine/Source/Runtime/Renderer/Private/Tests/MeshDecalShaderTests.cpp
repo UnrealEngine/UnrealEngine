@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Decals/DecalRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "LocalVertexFactory.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"

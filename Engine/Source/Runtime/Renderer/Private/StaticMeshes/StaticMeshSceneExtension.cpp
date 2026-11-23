@@ -3,7 +3,7 @@
 #include "StaticMeshes/StaticMeshSceneExtension.h"
 
 #include "Async/ParallelFor.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "LogRenderer.h"
 #include "Materials/MaterialRenderProxy.h"

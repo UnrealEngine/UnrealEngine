@@ -7,7 +7,7 @@
 #include "ScenePrimitiveId.h"
 #include "ShaderParameterMacros.h"
 #include "SceneUniformBuffer.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "PrimitiveComponentId.h"
 
 class FMaterialRenderProxy;

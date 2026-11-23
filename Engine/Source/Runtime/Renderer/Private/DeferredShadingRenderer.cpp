@@ -12,7 +12,7 @@
 #include "CanvasTypes.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "CompositionLighting/CompositionLighting.h"
-#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Decals/DecalRendering.h"
 #include "Containers/ArrayView.h"
 #include "Containers/SetUtilities.h"
 #include "Containers/SparseSet.h"

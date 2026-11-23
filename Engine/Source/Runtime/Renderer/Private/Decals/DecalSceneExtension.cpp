@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DecalSceneExtension.h"
+#include "Decals/DecalSceneExtension.h"
 
 #include "Decals/DecalBatching.h"
 #include "Engine/World.h"

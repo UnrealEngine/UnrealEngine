@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Decals/DecalRendering.h"
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 
 #include "ClearQuad.h"
 #include "DBufferTextures.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "PipelineStateCache.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "RendererUtils.h"

@@ -16,8 +16,8 @@
 #include "EngineAnalytics.h"
 #include "SystemTextures.h"
 #include "DBufferTextures.h"
-#include "DecalRenderingCommon.h"
-#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Decals/DecalRenderingCommon.h"
+#include "Decals/DecalRendering.h"
 #include "MegaLights/MegaLights.h"
 
 

@@ -10,7 +10,7 @@
 #include "Materials/MaterialInterface.h"
 #include "RayTracingTypes.h"
 #include "RayTracingDefinitions.h"
-#include "DecalSceneExtension.h"
+#include "Decals/DecalSceneExtension.h"
 #include <limits>
 #include "ScenePrivate.h"
 #include "PathTracing.h"

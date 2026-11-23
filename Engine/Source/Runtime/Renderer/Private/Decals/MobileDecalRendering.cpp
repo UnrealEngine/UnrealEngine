@@ -13,10 +13,10 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "CompositionLighting/PostProcessDeferredDecals.h"
+#include "Decals/DecalRendering.h"
 #include "DBufferTextures.h"
 
 

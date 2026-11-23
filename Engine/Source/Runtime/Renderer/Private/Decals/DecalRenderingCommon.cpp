@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DecalRenderingCommon.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "RHIStaticStates.h"
 #include "RenderUtils.h"
 #include "DataDrivenShaderPlatformInfo.h"

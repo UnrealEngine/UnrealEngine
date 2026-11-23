@@ -4,7 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
-#include "DecalSceneExtension.h"
+#include "Decals/DecalSceneExtension.h"
 #include "Decals/DecalBatching.h"
 #include "DeferredDecalSceneProxyDesc.h"
 #include "Engine/World.h"
