@@ -39,9 +39,26 @@ namespace UE::UAF
 		UPROPERTY(EditAnywhere, Category = Properties)
 		FUAFAnimNodeDescEx FalseNode;
 
-		// Transition and blend description for transitioning between child nodes
+		/**
+		 * The blend to TrueNode when BoolValue becomes true.
+		 * The node also uses it for the blend to FalseNode if TransitionToFalseOverride is empty.
+		 */
 		UPROPERTY(EditAnywhere, NoClear, Category = Properties)
 		TInstancedStruct<FUAFTransitionDesc> Transition = MakeDefaultTransitionDesc();
+
+		/**
+		 * The blend to FalseNode when BoolValue becomes false.
+		 * If you leave it empty, the node uses Transition in both directions.
+		 * Set it to blend to FalseNode with a different duration, blend option or blend profile than to TrueNode.
+		 */
+		UPROPERTY(EditAnywhere, Category = Properties)
+		TInstancedStruct<FUAFTransitionDesc> TransitionToFalseOverride;
+
+		/**
+		 * Gives the transition to TrueNode if bTargetValue is true, or to FalseNode if it is false.
+		 * Gives nullptr if Transition is empty, which only happens in data saved before transitions became required.
+		 */
+		[[nodiscard]] UE_API const FUAFTransitionDesc* GetTransitionTo(bool bTargetValue) const;
 
 		// FUAFAnimNodeDesc impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;

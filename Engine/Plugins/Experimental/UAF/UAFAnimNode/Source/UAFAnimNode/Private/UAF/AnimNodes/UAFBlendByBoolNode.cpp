@@ -53,14 +53,14 @@ void FUAFBlendByBoolNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 		{
 			if (Desc->TrueNode.IsValid())
 			{
-				TransitionTo(Context, Desc->TrueNode.Get()->CreateInstance(Context), Desc->Transition.GetPtr());
+				TransitionTo(Context, Desc->TrueNode.Get()->CreateInstance(Context), Desc->GetTransitionTo(true));
 			}
 		}
 		else
 		{
 			if (Desc->FalseNode.IsValid())
 			{
-				TransitionTo(Context, Desc->FalseNode.Get()->CreateInstance(Context), Desc->Transition.GetPtr());
+				TransitionTo(Context, Desc->FalseNode.Get()->CreateInstance(Context), Desc->GetTransitionTo(false));
 			}
 		}
 	}
@@ -114,6 +114,16 @@ UStruct* FUAFBlendByBoolNode::GetDebugStruct() const
 
 #endif
 
+
+const FUAFTransitionDesc* FUAFBlendByBoolNodeDesc::GetTransitionTo(bool bTargetValue) const
+{
+	if (!bTargetValue && TransitionToFalseOverride.IsValid())
+	{
+		return TransitionToFalseOverride.GetPtr();
+	}
+
+	return Transition.GetPtr();
+}
 
 FUAFAnimNodePtr FUAFBlendByBoolNodeDesc::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {

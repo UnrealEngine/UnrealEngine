@@ -85,6 +85,9 @@ namespace UE::UAF::CallFunctionNodeTests
 		// Not reported to GC, so tests only pass rooted objects
 		UObject* ReturnedObject = nullptr;
 
+		// Written into every bool output of each dispatch, as the value the function returns.
+		TOptional<bool> ReturnedBool;
+
 		// Runs after each dispatch is recorded, so a test can call back in from inside a function call
 		TFunction<void()> OnCall;
 	};
@@ -144,6 +147,17 @@ struct FUAFCallFunctionTestScriptComponent : public FUAFScriptComponent
 				if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Output.Property))
 				{
 					ObjectProperty->SetObjectPropertyValue(Output.Memory, Trace->ReturnedObject);
+				}
+			}
+		}
+
+		if (Trace->ReturnedBool.IsSet())
+		{
+			for (const UE::UAF::FFunctionArg& Output : InCall.Outputs)
+			{
+				if (const FBoolProperty* BoolProperty = CastField<FBoolProperty>(Output.Property))
+				{
+					BoolProperty->SetPropertyValue(Output.Memory, Trace->ReturnedBool.GetValue());
 				}
 			}
 		}
