@@ -39,6 +39,11 @@ namespace Metasound
 	// Forward Declarations
 	struct FLiteral;
 
+	namespace Frontend
+	{
+		struct FDataTypeRegistryInfo;
+	}
+
 	namespace Editor
 	{
 		// Forward Declarations
@@ -158,6 +163,17 @@ namespace Metasound
 			static UMetaSoundBuilderBase& GetBuilderFromPinChecked(const UEdGraphPin& InPin);
 
 			static TArray<FString> GetDataTypeNameCategories(const FName& InDataTypeName);
+
+			// Returns true for registered types that a graph input, output or variable cannot use. 
+			// Array and variable types are checked separately.
+			static bool IsHiddenGraphMemberDataType(FName InDataTypeName);
+
+			// Returns true when a graph input, output or variable can use this type. 
+			// Array types return false. Use GetGraphMemberArrayTypeName to find them.
+			static bool IsGraphMemberDataType(const Frontend::FDataTypeRegistryInfo& InRegistryInfo);
+
+			// Returns the array type a member of type InBaseTypeName can use, or None.
+			static FName GetGraphMemberArrayTypeName(FName InBaseTypeName);
 
 			// Get the input handle from an input pin.  Ensures pin is an input pin.
 			// TODO: use IDs to connect rather than names. Likely need an UMetasoundEditorGraphPin

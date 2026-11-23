@@ -76,24 +76,6 @@ struct FMetaSoundToolsetInstancePin
 
 // ---------- Discovery ----------
 
-/** A registered MetaSound data type and the literal kind that produces values for it. */
-USTRUCT()
-struct FMetaSoundToolsetDataTypeInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FName TypeName;
-
-	UPROPERTY()
-	FString DisplayName;
-
-	/** How a value for this type is written. Scalars bare -- "true", "440", "0.5", an asset path --
-	 *  arrays as JSON. None means the type takes no value. */
-	UPROPERTY()
-	EMetasoundFrontendLiteralType LiteralHint = EMetasoundFrontendLiteralType::None;
-};
-
 /** A MetaSound asset in content. */
 USTRUCT()
 struct FMetaSoundToolsetAssetInfo
