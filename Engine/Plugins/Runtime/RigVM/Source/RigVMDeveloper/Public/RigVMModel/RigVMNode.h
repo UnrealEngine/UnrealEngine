@@ -56,6 +56,9 @@ public:
 
 	UE_API void Serialize(FArchive& Ar) override;
 
+	/** Refuses a new outer other than the current outer, the graph that lists this node, or an injection info on a pin in that graph. */
+	UE_API virtual bool Rename(const TCHAR* InNewName = nullptr, UObject* InNewOuter = nullptr, ERenameFlags InFlags = REN_None) override;
+
 	// Returns the a . separated string containing all of the
 	// names used to reach this Node within the Graph.
 	// (for now this is the same as the Node's name)
