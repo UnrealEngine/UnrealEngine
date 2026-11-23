@@ -449,19 +449,29 @@
 			} \
 		}); \
 	}; \
-	if constexpr (bAlwaysOpen) \
+	V_CONCAT(_V_NATIVE_CALL_IMPL_, bAlwaysOpen) \
+	return __ReturnValue;
+
+// Both UHT and VNI pass a literal true or false for bAlwaysOpen. Dispatch in the preprocessor because
+// outside a template even a discarded if constexpr branch instantiates AutoRTFM::Close with a disabled lambda.
+#define _V_NATIVE_CALL_IMPL_true \
 	{ \
 		__Impl(); \
-	} \
-	else \
+		/* Raising a Verse runtime error cascade-aborts all AutoRTFM transactions; report Error regardless of __ReturnValue. */ \
+		if (!AutoRTFM::IsTransactional()) \
+		{ \
+			return {::Verse::FOpResult::Error}; \
+		} \
+	}
+
+#define _V_NATIVE_CALL_IMPL_false \
 	{ \
 		AutoRTFM::ETransactionStatus __CloseStatus = AutoRTFM::Close(__Impl); \
 		if (__CloseStatus != AutoRTFM::ETransactionStatus::Executing) \
 		{ \
 			return {__Context.HandleAutoRTFMFailure(__CloseStatus)}; \
 		} \
-	} \
-	return __ReturnValue;
+	}
 
 #endif // WITH_VERSE_BPVM
 

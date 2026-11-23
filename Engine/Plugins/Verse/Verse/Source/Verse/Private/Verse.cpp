@@ -86,7 +86,9 @@ namespace verse
 			TOptional<int64> Result;
 			if (FMath::IsFinite(Val))
 			{
-				double Rounded = ::llrint(Val);
+				// Use nearbyint rather than llrint: it rounds the same way (ties-to-even) but stays in double, so
+				// out-of-range values reach the bounds check below instead of being converted to an unspecified int64.
+				double Rounded = ::nearbyint(Val);
 				Result = GetIntegerOrRuntimeError(Rounded);
 			}
 			return Result;

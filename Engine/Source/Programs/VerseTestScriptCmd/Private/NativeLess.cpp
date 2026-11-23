@@ -20,4 +20,16 @@ TOptional<EVerseTrue> VerseTestScriptCmd::NativeErrLess(const FVerseValue&, cons
     RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Less"));
     return NullOpt;
 }
+
+TOptional<int64> VerseTestScriptCmd::NativeAlwaysOpenResult(bool bRaiseError, bool bReturnValue)
+{
+#if WITH_VERSE_VM
+    AutoRTFM::UnreachableIfClosed("NativeAlwaysOpenResult must run in the open");
+#endif
+    if (bRaiseError)
+    {
+        RAISE_VERSE_RUNTIME_ERROR_FORMAT(::Verse::ERuntimeDiagnostic::ErrRuntime_Internal, TEXT("Always-open failure"));
+    }
+    return bReturnValue ? TOptional<int64>{42} : NullOpt;
+}
 }

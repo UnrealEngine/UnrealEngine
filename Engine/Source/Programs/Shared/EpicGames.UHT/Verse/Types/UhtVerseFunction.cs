@@ -217,13 +217,11 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 		if (!isNativeCallable)
 		{
 			// Like UFUNCTION(Verse = (rtfm_always_open, no_effect, read_only))
-			(bool _, bool isNoEffect, bool isReadOnly) = GetVerseCallableEffectSpecifiers(baseFunction);
-			//(bool isAlwaysOpen, bool isNoEffect, bool isReadOnly) = GetVerseCallableEffectSpecifiers(baseFunction);
-			// TEMPORARY - isAlwaysOpen breaks until a fix to VerseInteropMacros.h is applied
-			//if (isAlwaysOpen)
-			//{
-			//	function.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
-			//}
+			(bool isAlwaysOpen, bool isNoEffect, bool isReadOnly) = GetVerseCallableEffectSpecifiers(baseFunction);
+			if (isAlwaysOpen)
+			{
+				function.FunctionExportFlags |= UhtFunctionExportFlags.VerseRTFMAlwaysOpen;
+			}
 			if (isNoEffect)
 			{
 				function.FunctionExportFlags |= UhtFunctionExportFlags.VerseNoEffect;
