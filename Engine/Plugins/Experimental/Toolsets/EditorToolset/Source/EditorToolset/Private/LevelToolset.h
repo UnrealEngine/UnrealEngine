@@ -7,6 +7,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "AsyncFunctionResult/AsyncFunctionResultVoid.h"
 #include "Engine/EngineTypes.h"
+#include "Engine/HitResult.h"
 #include "LevelEditorSubsystem.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 #include "WorldPartition/WorldPartitionBlueprintLibrary.h"
@@ -21,6 +22,7 @@ class UDataLayerEditorSubsystem;
 class UDataLayerInstance;
 class UEditorActorSubsystem;
 class ULevelEditorSubsystem;
+class UPrimitiveComponent;
 class UStaticMeshEditorSubsystem;
 class UUnrealEditorSubsystem;
 class UWorld;
@@ -87,6 +89,33 @@ struct FSceneFolderGroup
 	/** The folder paths, relative to LevelInstance when that is set. */
 	UPROPERTY()
 	TArray<FString> Paths;
+};
+
+/** The first blocking hit of ULevelToolset::TraceWorld. */
+USTRUCT()
+struct FTraceWorldHit
+{
+	GENERATED_BODY()
+
+	/** The distance from the trace start to Location. */
+	UPROPERTY()
+	float Distance = 0.0f;
+
+	/** The actor that was hit, or the actor that manages it when the hit is an instance with no actor of its own. */
+	UPROPERTY()
+	TObjectPtr<AActor> Actor = nullptr;
+
+	/** The component of Actor that was hit. */
+	UPROPERTY()
+	TObjectPtr<UPrimitiveComponent> Component = nullptr;
+
+	/** The hit point in world space. */
+	UPROPERTY()
+	FVector Location = FVector::ZeroVector;
+
+	/** The surface normal at Location in world space. */
+	UPROPERTY()
+	FVector Normal = FVector::ZeroVector;
 };
 
 /** Completes with a level instance. */
@@ -330,13 +359,15 @@ public:
 	static int32 DeleteFolder(const FString& FolderPath);
 
 	/**
-	 * Traces a line through the world and returns the distance to the first hit.
+	 * Traces a line through the world and returns the first blocking hit.
+	 * The trace uses the Visibility channel against complex collision, so an actor that does not block Visibility is never hit.
 	 * @param Start The start point of the trace in world space.
 	 * @param End The end point of the trace in world space.
-	 * @return The distance from Start to the hit point, or unset if nothing was hit.
+	 * @param ActorsToIgnore If set, the trace passes through these actors.
+	 * @return The hit actor, component, location, normal and distance from Start, or unset if nothing was hit.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
-	static TOptional<float> TraceWorld(const FVector& Start, const FVector& End);
+	static TOptional<FTraceWorldHit> TraceWorld(const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore);
 
 	/**
 	 * Merges multiple StaticMesh actors into a single mesh asset and actor.
@@ -547,8 +578,8 @@ private:
 		const FString& Name, UClass* ActorClass, UObject* SourceObject, const FTransform& Transform,
 		AActor* Parent, bool bAllowSingletonDuplicate);
 
-	/** Traces a line through World, ignoring ActorsToIgnore, and returns the hit location if any. */
-	static TOptional<FVector> TraceWorldInternal(
+	/** Traces a line through World, ignoring ActorsToIgnore, and returns the first blocking hit if any. */
+	static TOptional<FHitResult> TraceWorldInternal(
 		UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore);
 
 	/** Returns the actor's folder path as a normalized string. Empty for actors at the outliner root. */

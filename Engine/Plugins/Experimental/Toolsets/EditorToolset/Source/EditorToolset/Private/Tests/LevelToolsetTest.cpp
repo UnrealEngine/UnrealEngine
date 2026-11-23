@@ -2591,11 +2591,11 @@ void FLevelToolsetSpec::Define()
 	{
 		It(TEXT("returns unset when nothing is hit"), [this]()
 		{
-			const TOptional<float> Distance = ULevelToolset::TraceWorld(FVector(0, 0, 100000), FVector(0, 0, 200000));
-			TestFalse(TEXT("Unset"), Distance.IsSet());
+			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(FVector(0, 0, 100000), FVector(0, 0, 200000), {});
+			TestFalse(TEXT("Unset"), Hit.IsSet());
 		});
 
-		It(TEXT("returns a positive distance when an object is hit"), [this]()
+		It(TEXT("returns the hit actor, component and distance, and passes through an ignored actor"), [this]()
 		{
 			UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 			if (!Cube)
@@ -2609,11 +2609,19 @@ void FLevelToolsetSpec::Define()
 				return;
 			}
 			Actor->GetStaticMeshComponent()->SetStaticMesh(Cube);
-			const TOptional<float> Distance = ULevelToolset::TraceWorld(FVector(0, 0, 101000), FVector(0, 0, 99000));
-			if (TestTrue(TEXT("Hit"), Distance.IsSet()))
+			const FVector Start(0, 0, 101000);
+			const FVector End(0, 0, 99000);
+			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(Start, End, {});
+			if (TestTrue(TEXT("Hit"), Hit.IsSet()))
 			{
-				TestTrue(TEXT("Positive and reasonable"), *Distance > 0 && *Distance < 2000);
+				TestTrue(TEXT("Positive and reasonable"), Hit->Distance > 0 && Hit->Distance < 2000);
+				TestEqual(TEXT("Distance matches the location"), Hit->Distance, static_cast<float>(FVector::Dist(Start, Hit->Location)), 0.1f);
+				TestTrue(TEXT("Hit actor"), Hit->Actor == Actor);
+				TestTrue(TEXT("Hit component"), Hit->Component == Actor->GetStaticMeshComponent());
+				TestTrue(TEXT("Normal faces the trace start"), Hit->Normal.Equals(FVector::UpVector, 0.01));
 			}
+			const TOptional<FTraceWorldHit> IgnoredHit = ULevelToolset::TraceWorld(Start, End, TArray<AActor*>{Actor});
+			TestFalse(TEXT("Ignored actor is not hit"), IgnoredHit.IsSet());
 		});
 	});
 
