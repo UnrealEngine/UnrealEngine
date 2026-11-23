@@ -214,6 +214,8 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 	Result.RunToken = static_cast<int64>(BurstResult.RunToken);
 	Result.bSuccess = BurstResult.bSuccess;
 	Result.FailureReason = BurstResult.FailureReason;
+	Result.FailureCause = BurstResult.FailureCause;
+	Result.bLightingRecipeSuppressed = BurstResult.bLightingRecipeSuppressed;
 	Result.Tag = BurstResult.Tag;
 	Result.RunTimestamp = BurstResult.RunTimestamp;
 	Result.RunDirectory = ToFullPath(BurstResult.OutputDirectory);
@@ -224,12 +226,14 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 		Result.ContactSheetPaths.Add(ToFullPath(SheetPath));
 	}
 	Result.Mp4Path = ToFullPath(BurstResult.Mp4Path);
+	Result.Mp4MissingPlayers = BurstResult.Mp4MissingPlayers;
 	Result.Mp4FramesPath = ToFullPath(BurstResult.Mp4FramesPath);
 	Result.Mp4Status = BurstResult.Mp4Status;
 	Result.Mp4CodecUsed = BurstResult.Mp4CodecUsed;
 	Result.Mp4Error = BurstResult.Mp4Error;
 	Result.FrameCount = BurstResult.FrameCount;
 	Result.MissingFrameCount = BurstResult.MissingFrameCount;
+	Result.MissingFrameReasons = BurstResult.MissingFrameReasons;
 	Result.PlaybackFpsRequested = BurstResult.PlaybackFpsRequested;
 	Result.PlaybackFpsUsed = BurstResult.PlaybackFpsUsed;
 	Result.LogErrorCount = BurstResult.LogErrorCount;
@@ -259,8 +263,10 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 		Client.Mp4FramesPath = ToFullPath(BurstClient.Mp4FramesPath);
 		Client.Mp4Status = BurstClient.Mp4Status;
 		Client.Mp4Error = BurstClient.Mp4Error;
+		Client.FailureCause = BurstClient.FailureCause;
 		Client.FrameCount = BurstClient.FrameCount;
 		Client.MissingFrameCount = BurstClient.MissingFrameCount;
+		Client.MissingFrameReasons = BurstClient.MissingFrameReasons;
 		Client.FramesNotDrawn = BurstClient.FramesNotDrawn;
 		Client.FrameSize = BurstClient.FrameSize;
 		Client.FrameSource = BurstClient.FrameSource;
@@ -293,4 +299,15 @@ FPlayCheckCaptureResult FPlayCheckCaptureResult::FromBurstResult(const FPlayChec
 	}
 	Result.OtherPlayers = BurstResult.OtherPlayers;
 	return Result;
+}
+
+FString FPlayCheckCaptureResult::DescribeFailure() const
+{
+	FString Text = FString::Printf(TEXT("capture '%s' (token %lld) failed: %s; mp4_status=%s; %d frames; manifest %s"),
+		*Tag, RunToken, FailureReason.IsEmpty() ? TEXT("no reason recorded") : *FailureReason, *Mp4Status, FrameCount, *ManifestPath);
+	if (!FailureCause.IsEmpty())
+	{
+		Text += TEXT("; cause: ") + FailureCause;
+	}
+	return Text;
 }

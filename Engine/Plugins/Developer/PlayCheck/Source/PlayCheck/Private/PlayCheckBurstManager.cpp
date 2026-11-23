@@ -25,6 +25,7 @@
 #include "Algo/Count.h"
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
+#include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformTime.h"
@@ -58,6 +59,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SViewport.h"
 #include "Widgets/SWindow.h"
+#include "RHIGlobals.h"
 #include "Slate/SceneViewport.h"
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
@@ -405,6 +407,17 @@ static TSharedRef<FJsonValue> MakeSizeJson(const TOptional<FIntPoint>& Size)
 static TSharedRef<FJsonValue> MakeStringOrNullJson(const FString& Text)
 {
 	return Text.IsEmpty() ? StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueNull>()) : StaticCastSharedRef<FJsonValue>(MakeShared<FJsonValueString>(Text));
+}
+
+// A manifest's missing_frame_reasons: the lost frames counted by reason token, an empty object when none was lost.
+static TSharedRef<FJsonObject> MakeLostFrameReasonsJson(const TMap<FString, int32>& LostFrameReasons)
+{
+	const TSharedRef<FJsonObject> ReasonsObj = MakeShared<FJsonObject>();
+	for (const TPair<FString, int32>& Lost : LostFrameReasons)
+	{
+		ReasonsObj->SetNumberField(Lost.Key, Lost.Value);
+	}
+	return ReasonsObj;
 }
 
 // A size a manifest published with MakeSizeJson, read back; unset when it is absent, null or malformed.
@@ -762,7 +775,7 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 
 	if (FrameSize.X <= 0 || FrameSize.Y <= 0)
 	{
-		FilmedClient->MissingFrameFilenames.Add(FrameFilename);
+		NoteLostFrame(*FilmedClient, FrameFilename, TEXT("readback_empty"), FString::Printf(TEXT("%dx%d render target"), FrameSize.X, FrameSize.Y));
 		UE_LOGF(LogPlayCheck, Warning,
 			"FPlayCheckBurstManager: frame %ls of player %d could not be read back from its viewport (%dx%d render target) -- listed in manifest.json missing_frames (token %llu)",
 			*FrameFilename, FilmedClient->Player.Number, FrameSize.X, FrameSize.Y, ActiveRunToken);
@@ -808,12 +821,12 @@ bool FPlayCheckBurstManager::ReserveFrameReadback(FPlayCheckFilmedClient& Filmed
 		return true;
 	}
 	++FilmedClient.ReadbackDropped;
-	FilmedClient.MissingFrameFilenames.Add(FrameFilename);
 	const FString Why = Reserve == FPlayCheckReadbackRing::EReserveResult::Stalled
 		? FString(TEXT("found every readback slot held by a frame its window has not presented (minimized, hidden or not drawn)"))
 		: Reserve == FPlayCheckReadbackRing::EReserveResult::Stopped
 		? FString(TEXT("came due after its readback ring stopped"))
 		: FString::Printf(TEXT("found every readback in flight even after waiting %.0f ms"), WaitedSeconds * 1000.0);
+	NoteLostFrame(FilmedClient, FrameFilename, TEXT("readback_slot"), Why);
 	UE_LOGF(LogPlayCheck, Warning,
 		"FPlayCheckBurstManager: frame %ls of player %d %ls -- listed in manifest.json missing_frames and counted in capture_readback_dropped (token %llu)",
 		*FrameFilename, FilmedClient.Player.Number, *Why, ActiveRunToken);
@@ -962,7 +975,7 @@ void FPlayCheckBurstManager::HarvestWindowFrames(const EWindowFrameHarvest Mode)
 		check(FilmedClient);
 		if (!Frame.Error.IsEmpty())
 		{
-			FilmedClient->MissingFrameFilenames.Add(FrameFilename);
+			NoteLostFrame(*FilmedClient, FrameFilename, TEXT("readback_failed"), Frame.Error);
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: frame %ls of player %d could not be read back: %ls -- listed in manifest.json missing_frames (token %llu)",
 				*FrameFilename, PlayerNumber, *Frame.Error, ActiveRunToken);
@@ -970,7 +983,7 @@ void FPlayCheckBurstManager::HarvestWindowFrames(const EWindowFrameHarvest Mode)
 		}
 		if (!UE::PlayCheck::IsConvertedSurfaceFormat(Frame.Format))
 		{
-			FilmedClient->MissingFrameFilenames.Add(FrameFilename);
+			NoteLostFrame(*FilmedClient, FrameFilename, TEXT("unconverted_format"), GPixelFormats[Frame.Format].Name);
 			if (!bUnconvertedReadbackFormatWarned)
 			{
 				bUnconvertedReadbackFormatWarned = true;
@@ -1028,7 +1041,7 @@ void FPlayCheckBurstManager::HarvestClientFrameWrites(FPlayCheckFilmedClient& Fi
 		}
 		else
 		{
-			FilmedClient.MissingFrameFilenames.Add(Write.Filename);
+			NoteLostFrame(FilmedClient, Write.Filename, TEXT("png_write_failed"), FilmedClient.OutputDirectory);
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: frame %ls of player %d could not be written to %ls -- listed in manifest.json missing_frames (token %llu)",
 				*Write.Filename, FilmedClient.Player.Number, *FilmedClient.OutputDirectory, ActiveRunToken);
@@ -1065,11 +1078,123 @@ void FPlayCheckBurstManager::MarkPendingFrameNotDrawn(FPlayCheckFilmedClient& Fi
 		return;
 	}
 	++FilmedClient.FramesNotDrawn;
-	FilmedClient.MissingFrameFilenames.Add(FilmedClient.PendingFrameFilename);
+	NoteLostFrame(FilmedClient, FilmedClient.PendingFrameFilename, TEXT("not_drawn"), Why);
 	UE_LOGF(LogPlayCheck, Warning,
 		"FPlayCheckBurstManager: frame %ls of %ls was not drawn %ls (minimized, zero-size or not drawing) -- listed in manifest.json missing_frames and counted in frames_not_drawn=%d (token %llu)",
 		*FilmedClient.PendingFrameFilename, *UE::PlayCheck::DescribePlayer(FilmedClient.Player), Why, FilmedClient.FramesNotDrawn, ActiveRunToken);
 	FilmedClient.PendingFrameFilename.Reset();
+}
+
+void FPlayCheckBurstManager::NoteLostFrame(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const TCHAR* const Reason,
+	const FString& Detail)
+{
+	FilmedClient.MissingFrameFilenames.Add(FrameFilename);
+	++FilmedClient.LostFrameReasons.FindOrAdd(Reason);
+	// Frames are noted as their loss is found, not in frame order: a copy that fails when its ring stops is noted after
+	// later frames that found no slot. A client's names differ only in the frame number, so the shorter, then the lesser,
+	// is the earlier frame.
+	const FString& Earliest = FilmedClient.EarliestLostFrameFilename;
+	if (Earliest.IsEmpty() || FrameFilename.Len() < Earliest.Len() || (FrameFilename.Len() == Earliest.Len() && FrameFilename < Earliest))
+	{
+		FilmedClient.EarliestLostFrameFilename = FrameFilename;
+		FilmedClient.EarliestLostFrame = FString::Printf(TEXT("%s (%s%s%s)"), *FrameFilename, Reason, Detail.IsEmpty() ? TEXT("") : TEXT(": "), *Detail);
+	}
+}
+
+FString FPlayCheckBurstManager::MakePlayerFailureCause(const int32 PlayerNumber, const FString& Cause)
+{
+	return Cause.IsEmpty() || PlayerNumber == INDEX_NONE ? Cause : FString::Printf(TEXT("player %d: %s"), PlayerNumber, *Cause);
+}
+
+FString FPlayCheckBurstManager::DescribeRhiHint(const bool bUsingNullRhi, const FString& AdapterName)
+{
+	if (bUsingNullRhi)
+	{
+		return TEXT("the RHI is NullRHI, which draws nothing");
+	}
+	if (AdapterName.Contains(TEXT("Basic Render")) || AdapterName.Contains(TEXT("WARP")))
+	{
+		return FString::Printf(
+			TEXT("the editor renders on %s, the software adapter Windows falls back to when a GPU driver did not recover from a crash: restart the machine or reinstall the driver"),
+			*AdapterName);
+	}
+	return FString();
+}
+
+FString FPlayCheckBurstManager::DescribeNoFrameCause(const FPlayCheckFilmedClient& FilmedClient, const bool bRealtime, const int32 RequestedFrameCount,
+	const int32 WarmupFramesRemaining, const FString& RhiHint)
+{
+	FString Cause;
+	if (FilmedClient.Player.Number == INDEX_NONE)
+	{
+		Cause = TEXT("no play session was live when the capture began");
+	}
+	else if (bRealtime)
+	{
+		Cause = FilmedClient.RealtimeNoFootageCause;
+	}
+	else if (FilmedClient.Viewport == nullptr)
+	{
+		Cause = TEXT("the player has no game viewport, so no frame of it can be drawn");
+	}
+	else if (RequestedFrameCount == 0)
+	{
+		Cause = WarmupFramesRemaining > 0
+			? FString::Printf(TEXT("no frame was requested: the run ended %d frames before its warm-up did"), WarmupFramesRemaining)
+			: FString(TEXT("no frame was requested before the run ended"));
+	}
+	else if (FilmedClient.LostFrameReasons.IsEmpty())
+	{
+		Cause = FString::Printf(TEXT("%d frames were requested and none was delivered or listed missing"), RequestedFrameCount);
+	}
+	else
+	{
+		TArray<FString> Counts;
+		for (const TPair<FString, int32>& Lost : FilmedClient.LostFrameReasons)
+		{
+			Counts.Add(FString::Printf(TEXT("%s %d"), *Lost.Key, Lost.Value));
+		}
+		Counts.Sort();
+		Cause = FString::Printf(TEXT("%d of %d requested frames were lost (%s); the earliest was %s"), FilmedClient.MissingFrameFilenames.Num(),
+			RequestedFrameCount, *FString::Join(Counts, TEXT(", ")), *FilmedClient.EarliestLostFrame);
+	}
+	return RhiHint.IsEmpty() ? Cause : Cause + TEXT("; ") + RhiHint;
+}
+
+FString FPlayCheckBurstManager::GetCombinedMp4Status(const FPlayCheckCrossClientRecord& Record)
+{
+	return Record.CombinedMp4Status == TEXT("ok") && !Record.CombinedMissingPlayers.IsEmpty() ? FString(TEXT("partial")) : Record.CombinedMp4Status;
+}
+
+void FPlayCheckBurstManager::RecordNoFootageCauses()
+{
+	const FString RhiHint = DescribeRhiHint(GUsingNullRHI, GRHIAdapterName);
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (FilmedClient.DeliveredFrameCount > 0 || (ActiveOptions.bRealtime && FilmedClient.RealtimeMp4Status == TEXT("ok"))
+			|| !FilmedClient.FailureCause.IsEmpty())
+		{
+			continue;
+		}
+		FilmedClient.FailureCause = DescribeNoFrameCause(FilmedClient, ActiveOptions.bRealtime, RequestedFrameCount, WarmupFramesRemaining, RhiHint);
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager: token=%llu %ls delivered no frames: %ls", ActiveRunToken,
+			FilmedClient.Player.Number == INDEX_NONE ? TEXT("the run") : *FString::Printf(TEXT("player %d"), FilmedClient.Player.Number),
+			*FilmedClient.FailureCause);
+	}
+}
+
+FString FPlayCheckBurstManager::MakeRunFailureCause() const
+{
+	// Every filmed client, not only those with a share in the result: an abort ends the run before the later ones get theirs.
+	TArray<FString> Causes;
+	for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (!FilmedClient.FailureCause.IsEmpty())
+		{
+			Causes.Add(MakePlayerFailureCause(FilmedClient.Player.Number, FilmedClient.FailureCause));
+		}
+	}
+	return FString::Join(Causes, TEXT("; "));
 }
 
 static const TCHAR* GetPlayCheckBurstStateName(const EPlayCheckBurstState State)
@@ -1477,6 +1602,7 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 	LightingSettleWindows.Reset();
 	WarmupHoldStartSeconds = 0.0;
 	bLightingSettleWarned = false;
+	bLightingRecipeSuppressedAtEnd = false;
 	LightingSettleHandle = UE::PlayCheck::LightingSettle::OnSettle().AddRaw(this, &FPlayCheckBurstManager::OnLightingSettle);
 	LightingSettleEndedHandle = UE::PlayCheck::LightingSettle::OnSettleEnded().AddRaw(this, &FPlayCheckBurstManager::OnLightingSettleEnded);
 	if (ActiveOptions.bSettleLighting)
@@ -1726,6 +1852,8 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 				FilmedClient.RealtimeMp4Status = TEXT("skipped:no_encoder");
 				FilmedClient.RealtimeMp4Error = FString::Printf(TEXT("the realtime recorder for player %d could not start: its game viewport has no %s to record"),
 					FilmedClient.Player.Number, RecorderOptions.bFilmRenderTarget ? TEXT("viewport") : TEXT("window"));
+				FilmedClient.RealtimeNoFootageCause = FString::Printf(TEXT("its recorder could not start: its game viewport has no %s to record"),
+					RecorderOptions.bFilmRenderTarget ? TEXT("viewport") : TEXT("window or viewport widget"));
 			}
 			else
 			{
@@ -2537,6 +2665,22 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 			BackfillClient.MissingFrameFilenames.Add(MissingFrame->AsString());
 		}
 	}
+	// And why each was lost, absent before the reasons were recorded.
+	const TSharedPtr<FJsonObject>* ReloadedMissingReasons = nullptr;
+	if (ParsedManifestRoot->TryGetObjectField(TEXT("missing_frame_reasons"), ReloadedMissingReasons))
+	{
+		for (const auto& Reason : (*ReloadedMissingReasons)->Values)
+		{
+			int32 Count = 0;
+			if (Reason.Value.IsValid() && Reason.Value->TryGetNumber(Count))
+			{
+				BackfillClient.LostFrameReasons.Add(FString(Reason.Key), Count);
+			}
+		}
+	}
+	// Likewise the recipe's state as the run was filmed, so the result agrees with the manifest rewritten below.
+	bLightingRecipeSuppressedAtEnd = false;
+	ParsedManifestRoot->TryGetBoolField(TEXT("lighting_recipe_suppressed"), bLightingRecipeSuppressedAtEnd);
 	ParsedManifestRoot->TryGetNumberField(TEXT("frames_not_drawn"), BackfillClient.FramesNotDrawn);
 	// The frames on disk are the filmed run's, so their size and source are republished; absent before they were recorded.
 	// A Fixed or Dilation backfill re-encodes its mp4, whose size then replaces mp4_size; a Realtime one keeps its mp4 and
@@ -3213,7 +3357,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		// the degradation a comparison across clients cannot afford. A single-player run keeps its warning.
 		if (ActiveOptions.bRealtime && !bBackfillRun && Mp4StatusDuringRun.IsEmpty())
 		{
-			const FPlayCheckFilmedClient& FilmedClient = PipelineClient();
+			FPlayCheckFilmedClient& FilmedClient = PipelineClient();
 			Mp4StatusDuringRun = FilmedClient.RealtimeMp4Status;
 			Mp4ErrorDuringRun = FilmedClient.RealtimeMp4Error;
 			Mp4NoteDuringRun = FilmedClient.RealtimeMp4Note;
@@ -3221,25 +3365,33 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			{
 				// The NVENC wording only for an encoder that refused to open; skipped:no_encoder alone means the
 				// window never presented a frame, so no encoder was ever asked for.
+				FString Mp4Cause;
 				if (FilmedClient.bRealtimeEncoderFailedToOpen && Mp4ErrorDuringRun.IsEmpty())
 				{
+					Mp4Cause = TEXT("its NVENC session could not be opened");
 					Mp4ErrorDuringRun = FString::Printf(TEXT("NVENC session could not be opened for player %d"), FilmedClient.Player.Number);
 				}
 				else if (Mp4StatusDuringRun == TEXT("skipped:no_encoder") && Mp4ErrorDuringRun.IsEmpty())
 				{
-					Mp4ErrorDuringRun = FString::Printf(TEXT("player %d: its window presented no frame to record, so no encoder was opened"),
-						FilmedClient.Player.Number);
+					Mp4Cause = FString::Printf(TEXT("%s, so no encoder was opened"),
+						FilmedClient.RealtimeNoFootageCause.IsEmpty() ? TEXT("its window presented no frame to record") : *FilmedClient.RealtimeNoFootageCause);
+					Mp4ErrorDuringRun = MakePlayerFailureCause(FilmedClient.Player.Number, Mp4Cause);
 				}
 				else
 				{
-					Mp4ErrorDuringRun = FString::Printf(TEXT("player %d: %s"), FilmedClient.Player.Number,
-						Mp4ErrorDuringRun.IsEmpty() ? *FString::Printf(TEXT("the realtime mp4 ended %s"), *Mp4StatusDuringRun) : *Mp4ErrorDuringRun);
+					Mp4Cause = Mp4ErrorDuringRun.IsEmpty() ? FString::Printf(TEXT("the realtime mp4 ended %s"), *Mp4StatusDuringRun) : Mp4ErrorDuringRun;
+					Mp4ErrorDuringRun = MakePlayerFailureCause(FilmedClient.Player.Number, Mp4Cause);
 				}
 				UE_LOGF(LogPlayCheck, Error,
 					"FPlayCheckBurstManager: token=%llu player %d's realtime mp4 is %ls -- %ls; its stills are kept and the run fails as realtime_encoder_failed",
 					ActiveRunToken, FilmedClient.Player.Number, *Mp4StatusDuringRun, *Mp4ErrorDuringRun);
 				Mp4StatusDuringRun = TEXT("failed");
 				RealtimeEncoderFailedPlayers.AddUnique(FilmedClient.Player.Number);
+				// A client with no still either already carries the fuller account of why it filmed nothing.
+				if (FilmedClient.FailureCause.IsEmpty())
+				{
+					FilmedClient.FailureCause = MoveTemp(Mp4Cause);
+				}
 			}
 		}
 
@@ -3602,6 +3754,7 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 	// manifest lists exactly the frames on disk.
 	if (IsCapturing())
 	{
+		bLightingRecipeSuppressedAtEnd = UE::PlayCheck::LightingSettle::IsRecipeSuppressed();
 		for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 		{
 			MarkPendingFrameNotDrawn(FilmedClient, TEXT("before the run was aborted"));
@@ -3780,6 +3933,8 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 				Reason, FilmedClient.Player.Number, FilmedClient.DeliveredFrameCount, *FilmedClient.RealtimeMp4Status, ActiveRunToken);
 		}
 	}
+	// The abort names what stopped the run, not why a client had nothing by then; that goes into its result and manifest too.
+	RecordNoFootageCauses();
 	// No recorder or frame request is left to read the viewports at the capture's size.
 	RestoreViewportSizes(Reason);
 	if (Mp4StatusDuringRun.IsEmpty())
@@ -6432,7 +6587,7 @@ void FPlayCheckBurstManager::WriteFilmedPlayerFields(FJsonObject& JsonObj, const
 	{
 		static const TCHAR* const PlayerFields[] = {
 			TEXT("filmed_player"), TEXT("other_players"), TEXT("play_net_mode"), TEXT("network_emulation"), TEXT("frames_not_drawn"),
-			TEXT("shot_at_begin"), TEXT("shots_ended"),
+			TEXT("shot_at_begin"), TEXT("shots_ended"), TEXT("missing_frame_reasons"), TEXT("failure_cause"), TEXT("lighting_recipe_suppressed"),
 		};
 		for (const TCHAR* const Field : PlayerFields)
 		{
@@ -6467,6 +6622,10 @@ void FPlayCheckBurstManager::WriteFilmedPlayerFields(FJsonObject& JsonObj, const
 
 	JsonObj.SetNumberField(TEXT("frames_not_drawn"), FilmedClient.FramesNotDrawn);
 	WriteShotFields(JsonObj, FilmedClient);
+	// missing_frames by reason, why the player failed the run (null when it did not), and the lighting recipe's state.
+	JsonObj.SetObjectField(TEXT("missing_frame_reasons"), MakeLostFrameReasonsJson(FilmedClient.LostFrameReasons));
+	JsonObj.SetField(TEXT("failure_cause"), MakeStringOrNullJson(FilmedClient.FailureCause));
+	JsonObj.SetBoolField(TEXT("lighting_recipe_suppressed"), bLightingRecipeSuppressedAtEnd);
 }
 
 bool FPlayCheckBurstManager::WriteManifestV2()
@@ -7313,6 +7472,8 @@ FPlayCheckBurstClientResult FPlayCheckBurstManager::MakePipelineClientResult() c
 	Share.FrameCount = FilmedClient.DeliveredFrameCount;
 	Share.MissingFrameCount = FilmedClient.MissingFrameFilenames.Num();
 	Share.FramesNotDrawn = FilmedClient.FramesNotDrawn;
+	Share.MissingFrameReasons = FilmedClient.LostFrameReasons;
+	Share.FailureCause = FilmedClient.FailureCause;
 	Share.FrameSize = FilmedClient.FrameSize;
 	Share.FrameSource = FilmedClient.FrameSource;
 	Share.ShotsEnded = CollectShotsEnded(FilmedClient);
@@ -7456,6 +7617,8 @@ bool FPlayCheckBurstManager::WriteMultiClientManifest(const FString& FailureReas
 		ClientObj->SetNumberField(TEXT("frames_delivered"), FilmedClient.DeliveredFrameCount);
 		ClientObj->SetNumberField(TEXT("missing_frame_count"), FilmedClient.MissingFrameFilenames.Num());
 		ClientObj->SetNumberField(TEXT("frames_not_drawn"), FilmedClient.FramesNotDrawn);
+		ClientObj->SetObjectField(TEXT("missing_frame_reasons"), MakeLostFrameReasonsJson(FilmedClient.LostFrameReasons));
+		ClientObj->SetField(TEXT("failure_cause"), MakeStringOrNullJson(FilmedClient.FailureCause));
 		WriteShotFields(*ClientObj, FilmedClient);
 		ClientObj->SetStringField(TEXT("mp4_status"), Share != nullptr ? Share->Mp4Status : FString(TEXT("aborted")));
 		ClientObj->SetField(TEXT("frame_size"), MakeSizeJson(FilmedClient.FrameSize));
@@ -7625,14 +7788,23 @@ void FPlayCheckBurstManager::CompleteMultiClientRun(const bool bSuccess, const F
 	{
 		Result.FrameCount = FMath::Min(Result.FrameCount, Share.FrameCount);
 		Result.MissingFrameCount += Share.MissingFrameCount;
+		for (const TPair<FString, int32>& Lost : Share.MissingFrameReasons)
+		{
+			Result.MissingFrameReasons.FindOrAdd(Lost.Key) += Lost.Value;
+		}
 	}
 	Result.OverviewSheetPath = CrossClientRecord.GridStatus == TEXT("ok")
 		? ActiveOutputDirectory / CrossClientRecord.GridFilename
 		: FString();
-	Result.Mp4Status = CrossClientRecord.CombinedMp4Status;
+	// A combined.mp4 written without some player's footage is still published: what the other players show is the trace of
+	// what went wrong.
+	Result.Mp4Status = GetCombinedMp4Status(CrossClientRecord);
 	Result.Mp4Path = CrossClientRecord.CombinedMp4Status == TEXT("ok")
 		? ActiveOutputDirectory / CrossClientRecord.CombinedMp4Filename
 		: FString();
+	Result.Mp4MissingPlayers = CrossClientRecord.CombinedMissingPlayers;
+	Result.FailureCause = MakeRunFailureCause();
+	Result.bLightingRecipeSuppressed = bLightingRecipeSuppressedAtEnd;
 	Result.Mp4Error = CrossClientRecord.CombinedMp4Error;
 	// Mp4FramesPath stays empty: combined.mp4 has no index, and each client's is in Clients.
 	Result.Mp4CodecUsed = CrossClientRecord.CombinedMp4Status == TEXT("ok") || CrossClientRecord.CombinedMp4Status == TEXT("failed")
@@ -7977,6 +8149,10 @@ static void EncodePlayCheckCombinedFromFrames(const FPlayCheckCrossClientInput& 
 	for (const FPlayCheckCrossClientInputClient& Client : Input.Clients)
 	{
 		PlayerNumbers.Add(Client.Number);
+		if (Client.FramePathsByEngineFrame.IsEmpty())
+		{
+			Record.CombinedMissingPlayers.Add(Client.Number);
+		}
 		for (const TPair<int64, FString>& FramePath : Client.FramePathsByEngineFrame)
 		{
 			EngineFrames.Add(FramePath.Key);
@@ -8126,6 +8302,7 @@ static void EncodePlayCheckCombinedFromMp4s(const FPlayCheckCrossClientInput& In
 		PlayerNumbers.Add(Client.Number);
 		if (Client.Mp4Path.IsEmpty() || Client.FirstFrameWallClock < 0.0)
 		{
+			Record.CombinedMissingPlayers.Add(Client.Number);
 			continue;
 		}
 		TUniquePtr<FPlayCheckCombinedStream> Stream = MakeUnique<FPlayCheckCombinedStream>();
@@ -8210,6 +8387,49 @@ static void EncodePlayCheckCombinedFromMp4s(const FPlayCheckCrossClientInput& In
 	Record.CombinedHeldTiles = HeldTiles;
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+FPlayCheckCrossClientRecord FPlayCheckBurstManager::EncodeCombinedFromMp4sForTest(const FString& RunDirectory,
+	const TArray<TPair<int32, FString>>& PlayerMp4Paths, const int32 Fps)
+{
+	FPlayCheckCrossClientInput Input;
+	Input.RunDirectory = RunDirectory;
+	Input.Fps = Fps;
+	Input.bRealtime = true;
+	for (const TPair<int32, FString>& PlayerMp4Path : PlayerMp4Paths)
+	{
+		FPlayCheckCrossClientInputClient& Client = Input.Clients.AddDefaulted_GetRef();
+		Client.Number = PlayerMp4Path.Key;
+		Client.Mp4Path = PlayerMp4Path.Value;
+		Client.FirstFrameWallClock = PlayerMp4Path.Value.IsEmpty() ? -1.0 : 0.0;
+	}
+	const auto Encode = [Input = MoveTemp(Input)]()
+	{
+		const std::atomic<bool> bCancelRequested(false);
+		PlayCheckTimecodeFont::FGlyphMissReport GlyphMisses;
+		FPlayCheckCrossClientRecord Record;
+		EncodePlayCheckCombinedFromMp4s(Input, bCancelRequested, GlyphMisses, Record);
+		return Record;
+	};
+	if (!FPlatformProcess::SupportsMultithreading())
+	{
+		return Encode();
+	}
+	// On a worker, as the run's own stage is: Media Foundation needs the multithreaded apartment. Waited on through an
+	// event, since TTask::Wait may run the task inline on this thread.
+	const FSharedEventRef EncodeFinished;
+	UE::Tasks::TTask<FPlayCheckCrossClientRecord> Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Encode, EncodeFinished]()
+		{
+			FPlayCheckCrossClientRecord Record = Encode();
+			EncodeFinished->Trigger();
+			return Record;
+		},
+		UE::Tasks::ETaskPriority::BackgroundNormal);
+	EncodeFinished->Wait();
+	return Task.GetResult();
+}
+#endif
+
 static FPlayCheckCrossClientRecord RunPlayCheckCrossClientStage(const FPlayCheckCrossClientInput& Input, IImageWrapperModule& ImageWrapperModule,
 	const std::atomic<bool>& bCancelRequested)
 {
@@ -8257,6 +8477,8 @@ void FPlayCheckBurstManager::EnterComposingSheets()
 {
 	// Every frame is in: the realtime recorders have stopped and the screenshot path's flush has settled.
 	RestoreViewportSizes(TEXT("capture ended"));
+	bLightingRecipeSuppressedAtEnd = UE::PlayCheck::LightingSettle::IsRecipeSuppressed();
+	RecordNoFootageCauses();
 	// Filming is over: the log summary closes here, before composing and encoding log anything of their own.
 	FinishRunLog();
 	State = EPlayCheckBurstState::ComposingSheets;
@@ -8595,6 +8817,7 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	FilmedClient.RealtimeMp4Path = Recorder.GetMp4Path();
 	FilmedClient.RealtimeFirstFrameWallClock = Recorder.GetFirstEncodedFrameWallClock();
 	FilmedClient.bRealtimeEncoderFailedToOpen = Recorder.DidEncoderFailToOpen();
+	FilmedClient.RealtimeNoFootageCause = Recorder.GetNoFootageCause();
 	// The encode size is set only when the encoder opened.
 	const bool bRealtimeEncoderOpened = Recorder.GetEncodeSize() != FIntPoint::ZeroValue;
 	FilmedClient.RealtimeEncoderDroppedFrames = bRealtimeEncoderOpened ? Recorder.GetEncoderDroppedFrameCount() : -1;
@@ -8702,6 +8925,11 @@ void FPlayCheckBurstManager::CollectCrossClientStage()
 	check(IsInGameThread());
 	check(CrossClientStage.IsValid() && CrossClientStage->Task.IsCompleted());
 	CrossClientRecord = CrossClientStage->Task.GetResult();
+	// Players are missing only from a combined.mp4 that was written.
+	if (CrossClientRecord.CombinedMp4Status != TEXT("ok"))
+	{
+		CrossClientRecord.CombinedMissingPlayers.Reset();
+	}
 	bCrossClientStageRan = true;
 	const double StageSeconds = FPlatformTime::Seconds() - CrossClientStage->StartSeconds;
 	CrossClientStage.Reset();
@@ -8813,7 +9041,14 @@ TSharedRef<FJsonObject> FPlayCheckBurstManager::MakeCombinedJson() const
 	{
 		CombinedObj->SetField(TEXT("mp4_path"), MakeShared<FJsonValueNull>());
 	}
-	CombinedObj->SetStringField(TEXT("mp4_status"), CrossClientRecord.CombinedMp4Status);
+	// "partial" for a file written without some filmed player's footage; missing_players names them, and is empty otherwise.
+	CombinedObj->SetStringField(TEXT("mp4_status"), GetCombinedMp4Status(CrossClientRecord));
+	TArray<TSharedPtr<FJsonValue>> MissingPlayers;
+	for (const int32 PlayerNumber : CrossClientRecord.CombinedMissingPlayers)
+	{
+		MissingPlayers.Add(MakeShared<FJsonValueNumber>(PlayerNumber));
+	}
+	CombinedObj->SetArrayField(TEXT("missing_players"), MissingPlayers);
 	if (CrossClientRecord.CombinedMp4Error.IsEmpty())
 	{
 		CombinedObj->SetField(TEXT("mp4_error"), MakeShared<FJsonValueNull>());
@@ -8880,10 +9115,12 @@ void FPlayCheckBurstManager::CompleteWithSuccess()
 
 	Result.FrameCount = FilmedClient.DeliveredFrameCount;
 	Result.MissingFrameCount = FilmedClient.MissingFrameFilenames.Num();
+	Result.MissingFrameReasons = FilmedClient.LostFrameReasons;
 	Result.Mp4Error = Mp4ErrorDuringRun;
 	// A capture succeeds as long as PNGs + contact sheets landed, or a realtime run's mp4 did. Mp4 failure
 	// is recorded in mp4_status; it does NOT mark bSuccess=false.
 	Result.bSuccess = true;
+	Result.bLightingRecipeSuppressed = bLightingRecipeSuppressedAtEnd;
 
 	// Ordering rule: manifest MUST be written before PendingResult is populated, because
 	// TryConsumeResult is what unblocks a waiting caller -- it must never observe a result
@@ -9009,8 +9246,11 @@ void FPlayCheckBurstManager::CompleteWithFailure(const FString& Reason, const bo
 
 	Result.FrameCount = FilmedClient.DeliveredFrameCount;
 	Result.MissingFrameCount = FilmedClient.MissingFrameFilenames.Num();
+	Result.MissingFrameReasons = FilmedClient.LostFrameReasons;
 	Result.Mp4Error = Mp4ErrorDuringRun;
 	Result.bSuccess = false;
+	Result.FailureCause = MakePlayerFailureCause(FilmedClient.Player.Number, FilmedClient.FailureCause);
+	Result.bLightingRecipeSuppressed = bLightingRecipeSuppressedAtEnd;
 
 	if (bWriteManifest && !WriteManifestV2())
 	{
@@ -9144,6 +9384,7 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 	WarmupFramesRemaining = 0;
 	bEndRequested = false;
 	bBackfillRun = false;
+	bLightingRecipeSuppressedAtEnd = false;
 	// A realtime recorder still running (a world teardown mid-capture) detaches its present hook and finalizes
 	// before its client record, which owns it, goes.
 	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)

@@ -370,11 +370,7 @@ void UPlayCheckCaptureSubsystem::CompleteAsyncResult(UPlayCheckCaptureAsyncResul
 	// (a cancel through set_error); the run's own outcome then has nowhere to go, which is theirs to own.
 	const bool bCompleted = Result.bSuccess
 		? AsyncResult.SetValue(Result)
-		: AsyncResult.SetError(FString::Printf(
-			TEXT("capture '%s' (token %lld) failed: %s; mp4_status=%s; %d frames; manifest %s"),
-			*Result.Tag, Result.RunToken,
-			Result.FailureReason.IsEmpty() ? TEXT("no reason recorded") : *Result.FailureReason,
-			*Result.Mp4Status, Result.FrameCount, *Result.ManifestPath));
+		: AsyncResult.SetError(Result.DescribeFailure());
 	if (!bCompleted)
 	{
 		UE_LOGF(LogPlayCheck, Warning,

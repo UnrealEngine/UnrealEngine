@@ -14,6 +14,8 @@
 #include "HAL/IConsoleManager.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericApplication.h"
+#include "Layout/SlateRect.h"
 #include "Rendering/SlateRenderer.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Widgets/SViewport.h"
@@ -86,6 +88,8 @@ bool FPlayCheckRealtimeRecorder::Start(const UGameViewportClient* const GameView
 			"FPlayCheckRealtimeRecorder::Start: the filmed world has no GameViewport -- realtime capture unavailable");
 		return false;
 	}
+	// Kept whichever source is filmed: a viewport whose window is minimized or hidden does not render either.
+	TargetWindowWeak = GameViewport->GetWindow();
 
 	if (Options.bFilmRenderTarget)
 	{
@@ -169,6 +173,7 @@ void FPlayCheckRealtimeRecorder::OnWindowBeingDestroyed(const SWindow& Window)
 	if (&Window == TargetWindow.load())
 	{
 		TargetWindow = nullptr;
+		bTargetWindowDestroyed = true;
 		UE_LOGF(LogPlayCheck, Log,
 			"FPlayCheckRealtimeRecorder: tag=%ls the filmed window was destroyed -- no further frames are captured", *ActiveTag);
 	}
@@ -245,6 +250,7 @@ void FPlayCheckRealtimeRecorder::OnBackBufferReady(SWindow& SlateWindow, ISlateV
 	{
 		return;
 	}
+	++TargetDrawCount;
 
 	const double Now = FPlatformTime::Seconds();
 	Ring->Poll_RenderThread();
@@ -291,6 +297,7 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 	FIntRect CaptureRect;
 	if (!ResolveCaptureRect_RenderThread(Extent, CaptureRect))
 	{
+		++RectUnresolvedSkipCount;
 		return;
 	}
 	const FIntPoint CaptureSize = CaptureRect.Size();
@@ -334,6 +341,7 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 	if (WarmupRemaining > 0)
 	{
 		--WarmupRemaining;
+		++WarmupSkipCount;
 		LastEncodeSeconds = NowSeconds;
 		return;
 	}
@@ -518,6 +526,7 @@ void FPlayCheckRealtimeRecorder::OnViewportRendered(FViewport* const RenderedVie
 	const FIntPoint ViewportSize = RenderedViewport->GetSizeXY();
 	const FIntPoint RegionSize(ViewportSize.X & ~1, ViewportSize.Y & ~1);
 	NotedRegionSize = RegionSize;
+	++TargetDrawCount;
 	// After this frame's scene and canvas commands and before its EnqueueEndRenderFrame and Slate's window draw. The
 	// viewport outlives the command: destroying it flushes rendering commands first.
 	ENQUEUE_RENDER_COMMAND(PlayCheckRecorderCaptureViewport)(
@@ -539,6 +548,7 @@ void FPlayCheckRealtimeRecorder::CaptureViewport_RenderThread(FViewport& Viewpor
 	const FTextureRHIRef Source = Viewport.GetRenderTargetTexture();
 	if (!Source.IsValid())
 	{
+		++RectUnresolvedSkipCount;
 		return;
 	}
 	const double Now = FPlatformTime::Seconds();
@@ -560,6 +570,7 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 	// A minimized -game window renders at no size.
 	if (Region.X < 2 || Region.Y < 2)
 	{
+		++RectUnresolvedSkipCount;
 		return;
 	}
 	if (Region != LastCaptureRect.Size())
@@ -588,6 +599,7 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 	if (WarmupRemaining > 0)
 	{
 		--WarmupRemaining;
+		++WarmupSkipCount;
 		LastEncodeSeconds = NowSeconds;
 		return;
 	}
@@ -1375,14 +1387,31 @@ void FPlayCheckRealtimeRecorder::Stop()
 	// Counted on the render thread, which Stop's flushes order before these reads.
 	DroppedStillCount += RingDroppedStillCount;
 	FinishMp4(bEncoderWasOpen);
+	FNoFootageFacts Facts;
+	Facts.bFilmRenderTarget = Options.bFilmRenderTarget;
+	Facts.DeliveredStillCount = DeliveredFrameFilenames.Num();
+	Facts.Mp4Status = Mp4Status;
+	Facts.Mp4Error = Mp4Error;
+	Facts.TargetDrawCount = TargetDrawCount;
+	Facts.RectUnresolvedSkipCount = RectUnresolvedSkipCount;
+	Facts.BeforeFirstFrameSkippedCount = BeforeFirstFrameSkippedCount;
+	Facts.WarmupSkipCount = WarmupSkipCount;
+	Facts.FedFrameCount = FedFrameCount;
+	Facts.EncodedFrameCount = EncodedFrameCount;
+	Facts.LostStillCount = DroppedStillCount + FailedPngWriteCount;
+	Facts.bEncoderOpenFailed = bEncoderOpenFailed || !SoftwareRefusedError.IsEmpty();
+	Facts.bTargetWindowDestroyed = bTargetWindowDestroyed;
+	Facts.WindowState = bTargetWindowDestroyed ? FString() : DescribeTargetWindow();
+	NoFootageCause = DescribeNoFootage(Facts);
 
 	EncodeTexture.SafeRelease();
 	Encoder.Reset();
 
 	UE_LOGF(LogPlayCheck, Log,
-		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls encoder=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d before_keyframe=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
+		"FPlayCheckRealtimeRecorder::Stop: tag=%ls source=%ls encoder=%ls frame_size=%dx%d delivered_frames=%d failed_png_writes=%d dropped_stills=%d target_draws=%d rect_unresolved=%d warmup_skipped=%d fed_frames=%d encoded_frames=%d size_skipped=%d before_input_display=%d muxed_packets=%d before_keyframe=%d failed=%d encoder_dropped=%d encoder_dropped_at_end=%d encoder_fence_timeouts=%d mp4_status=%ls%ls%ls",
 		*ActiveTag, Options.bFilmRenderTarget ? TEXT("render_target") : TEXT("backbuffer"), bSoftwareEncode ? TEXT("software") : bEncoderWasOpen ? TEXT("hardware") : TEXT("none"),
-		DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
+		DeliveredFrameSize.X, DeliveredFrameSize.Y, DeliveredFrameFilenames.Num(), FailedPngWriteCount, DroppedStillCount, TargetDrawCount, RectUnresolvedSkipCount, WarmupSkipCount,
+		FedFrameCount, EncodedFrameCount, SizeSkippedFrameCount,
 		BeforeFirstFrameSkippedCount, MuxedPacketCount, PreKeyframeMuxSkippedCount, FailedMuxedPacketCount, EncoderDroppedFrameCount, EncoderTailDroppedFrameCount, EncoderFenceTimeoutCount, *Mp4Status,
 		Mp4Error.IsEmpty() ? TEXT("") : TEXT(" -- "), *Mp4Error);
 	if (EncoderDroppedFrameCount > 0)
@@ -1572,6 +1601,115 @@ void FPlayCheckRealtimeRecorder::FinishMp4(const bool bEncoderWasOpen)
 	{
 		Mp4FirstSampleWallClock = StartSeconds + static_cast<double>(Mp4TimeOriginHns) / 1.0e7;
 	}
+}
+
+FString FPlayCheckRealtimeRecorder::DescribeWindowPlacement(const FSlateRect& WindowRect, const FDisplayMetrics& Metrics)
+{
+	const FString Where = FString::Printf(TEXT("at %.0f,%.0f, %.0fx%.0f"), WindowRect.Left, WindowRect.Top, WindowRect.Right - WindowRect.Left,
+		WindowRect.Bottom - WindowRect.Top);
+	const auto GetAreaOn = [&WindowRect](const FPlatformRect& Display) -> double
+	{
+		const double Width = FMath::Min<double>(WindowRect.Right, Display.Right) - FMath::Max<double>(WindowRect.Left, Display.Left);
+		const double Height = FMath::Min<double>(WindowRect.Bottom, Display.Bottom) - FMath::Max<double>(WindowRect.Top, Display.Top);
+		return Width > 0.0 && Height > 0.0 ? Width * Height : 0.0;
+	};
+	int32 BestDisplay = INDEX_NONE;
+	double BestArea = 0.0;
+	for (int32 DisplayIndex = 0; DisplayIndex < Metrics.MonitorInfo.Num(); ++DisplayIndex)
+	{
+		const double Area = GetAreaOn(Metrics.MonitorInfo[DisplayIndex].DisplayRect);
+		if (Area > BestArea)
+		{
+			BestArea = Area;
+			BestDisplay = DisplayIndex;
+		}
+	}
+	if (BestDisplay != INDEX_NONE)
+	{
+		const FMonitorInfo& Monitor = Metrics.MonitorInfo[BestDisplay];
+		return FString::Printf(TEXT("the window, %s, is mostly on display %d of %d (%s), %s"), *Where, BestDisplay + 1, Metrics.MonitorInfo.Num(),
+			*Monitor.Name, Monitor.bIsPrimary ? TEXT("the primary one") : TEXT("not the primary one"));
+	}
+	// An application without real displays lists no monitor and reports only the desktop's extent.
+	if (Metrics.MonitorInfo.IsEmpty() && GetAreaOn(Metrics.VirtualDisplayRect) > 0.0)
+	{
+		return FString::Printf(TEXT("the window, %s, is on the desktop, which lists no display"), *Where);
+	}
+	return FString::Printf(TEXT("the window, %s, is on no display"), *Where);
+}
+
+FString FPlayCheckRealtimeRecorder::DescribeTargetWindow() const
+{
+	check(IsInGameThread());
+	const TSharedPtr<SWindow> Window = TargetWindowWeak.Pin();
+	if (!Window.IsValid() || !FSlateApplication::IsInitialized())
+	{
+		return FString();
+	}
+	if (Window->IsWindowMinimized())
+	{
+		return TEXT("the window is minimized");
+	}
+	if (!Window->IsVisible())
+	{
+		return TEXT("the window is hidden");
+	}
+	FDisplayMetrics Metrics;
+	FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
+	return DescribeWindowPlacement(Window->GetRectInScreen(), Metrics);
+}
+
+FString FPlayCheckRealtimeRecorder::DescribeNoFootage(const FNoFootageFacts& Facts)
+{
+	if (Facts.DeliveredStillCount > 0 || Facts.Mp4Status == TEXT("ok"))
+	{
+		return FString();
+	}
+	const TCHAR* const Source = Facts.bFilmRenderTarget ? TEXT("viewport") : TEXT("window");
+	const FString WindowState = Facts.WindowState.IsEmpty() ? FString() : TEXT("; ") + Facts.WindowState;
+	if (Facts.TargetDrawCount == 0)
+	{
+		return FString::Printf(TEXT("its %s never %s while it recorded%s%s"), Source, Facts.bFilmRenderTarget ? TEXT("rendered") : TEXT("presented"),
+			Facts.bTargetWindowDestroyed ? TEXT(" (the window was destroyed)") : TEXT(""), *WindowState);
+	}
+	// Each draw up to the first frame fed is discarded for one of these, except a render still queued when the recording
+	// stopped; after that frame, the draws the record rate drops are in no count.
+	TArray<FString> Discarded;
+	if (Facts.RectUnresolvedSkipCount > 0)
+	{
+		Discarded.Add(FString::Printf(TEXT("%d %s"), Facts.RectUnresolvedSkipCount,
+			Facts.bFilmRenderTarget ? TEXT("with no render target of a size to film") : TEXT("without its viewport painted into the window")));
+	}
+	if (Facts.BeforeFirstFrameSkippedCount > 0)
+	{
+		Discarded.Add(FString::Printf(TEXT("%d held back for a lighting settle or the input display"), Facts.BeforeFirstFrameSkippedCount));
+	}
+	if (Facts.WarmupSkipCount > 0)
+	{
+		Discarded.Add(FString::Printf(TEXT("%d in the warm-up"), Facts.WarmupSkipCount));
+	}
+	const FString DiscardedText = FString::Join(Discarded, TEXT(", "));
+	// A refusal is named whatever else happened: the encoder is opened on the first draw with a viewport to film, ahead of
+	// the hold-back and the warm-up, so a run that ended inside either can have been refused too.
+	if (Facts.bEncoderOpenFailed)
+	{
+		return FString::Printf(TEXT("its %s drew %d times%s%s%s but the encoder refused to open%s%s"), Source, Facts.TargetDrawCount,
+			DiscardedText.IsEmpty() ? TEXT("") : TEXT(" ("), *DiscardedText, DiscardedText.IsEmpty() ? TEXT("") : TEXT(")"),
+			Facts.Mp4Error.IsEmpty() ? TEXT("") : TEXT(": "), *Facts.Mp4Error);
+	}
+	if (Facts.RectUnresolvedSkipCount >= Facts.TargetDrawCount)
+	{
+		return Facts.bFilmRenderTarget
+			? FString::Printf(TEXT("its viewport rendered %d times, none into a render target of a size to film%s"), Facts.TargetDrawCount, *WindowState)
+			: FString::Printf(TEXT("its window presented %d times, none with its viewport painted into it%s"), Facts.TargetDrawCount, *WindowState);
+	}
+	if (Facts.RectUnresolvedSkipCount + Facts.BeforeFirstFrameSkippedCount + Facts.WarmupSkipCount >= Facts.TargetDrawCount)
+	{
+		return FString::Printf(TEXT("its %s drew %d times and the clip kept none: %s%s"), Source, Facts.TargetDrawCount, *DiscardedText, *WindowState);
+	}
+	return FString::Printf(TEXT("its %s drew %d times: %s%s%d frames fed, %d sent to the encoder, %d stills lost, mp4 %s%s%s"), Source, Facts.TargetDrawCount,
+		*DiscardedText, DiscardedText.IsEmpty() ? TEXT("") : TEXT(", "), Facts.FedFrameCount, Facts.EncodedFrameCount, Facts.LostStillCount,
+		*Facts.Mp4Status, Facts.Mp4Error.IsEmpty() ? TEXT("") : TEXT(": "), *Facts.Mp4Error);
 }
 
 #if WITH_DEV_AUTOMATION_TESTS

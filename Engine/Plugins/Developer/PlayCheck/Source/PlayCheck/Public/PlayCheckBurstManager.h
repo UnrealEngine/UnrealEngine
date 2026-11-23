@@ -384,6 +384,10 @@ struct FPlayCheckBurstClientResult
 	int32 FrameCount = 0;
 	int32 MissingFrameCount = 0;
 	int32 FramesNotDrawn = 0;
+	// MissingFrameCount by why each frame was lost; FPlayCheckCaptureClientResult::MissingFrameReasons lists the reasons.
+	TMap<FString, int32> MissingFrameReasons;
+	// Why this player failed the run, in words (FPlayCheckCaptureClientResult::FailureCause); empty when it did not.
+	FString FailureCause;
 	// The client's saved frames' size (0,0 when none) and where they came from: "render_target" or "on_screen".
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
 	FString FrameSource;
@@ -405,19 +409,27 @@ struct FPlayCheckBurstResult
 	// cross-client grid (<run>/cross_client_grid.png), and Mp4Path, Mp4Status and Mp4Error below describe
 	// <run>/combined.mp4; each player's own overview, mp4 and mp4 frame index are in Clients.
 	FString OverviewSheetPath;
-	FString Mp4Path;              // empty when mp4_status != "ok"
+	FString Mp4Path;              // empty when mp4_status is neither "ok" nor "partial"
 	// A single-player run's mp4_frames.jsonl, its one client's; empty for a run filming several, whose combined.mp4 has
 	// none (each client's is in Clients).
 	FString Mp4FramesPath;
-	FString Mp4Status;            // "ok" | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" | "aborted:<reason>"
+	FString Mp4Status;            // "ok" | "partial" (combined.mp4 only) | "failed" | "skipped:no_frames" | "skipped:no_encoder" | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" | "aborted:<reason>"
+	// Filmed players a written combined.mp4 holds no footage of, ascending; Mp4Status is "partial" when there are any.
+	TArray<int32> Mp4MissingPlayers;
 	FString Mp4CodecUsed;         // "h264_mf" | "nvenc_h264" | "none"
 	int32 PlaybackFpsUsed = 0;
 	int32 PlaybackFpsRequested = 0;  // 0 if not requested
 	int32 FrameCount = 0;
 	int32 MissingFrameCount = 0;  // requested frames that never reached disk; manifest.json missing_frames names them
+	// MissingFrameCount by why each frame was lost, summed over the filmed players.
+	TMap<FString, int32> MissingFrameReasons;
 	FString Mp4Error;             // why the mp4 was not written; empty unless Mp4Status is "failed"
 	bool bSuccess = false;
 	FString FailureReason;        // empty on success
+	// Each failing player's cause, "player <N>: <cause>" joined by "; " (FPlayCheckCaptureResult::FailureCause).
+	FString FailureCause;
+	// LightingSettle::IsRecipeSuppressed when filming ended; on a backfill, what the manifest it reloaded says.
+	bool bLightingRecipeSuppressed = false;
 	// Warnings and errors logged (any category, any thread, every PIE client and the server) from Begin() until filming ended;
 	// they do not affect bSuccess. manifest.json log_summary holds the same; a backfill reports the one it reloaded.
 	int32 LogErrorCount = 0;        // Error and Fatal, each Blueprint script exception once
@@ -503,6 +515,8 @@ struct FPlayCheckCrossClientRecord
 	// previous one, or black before its first.
 	int32 CombinedHeldTiles = 0;
 	double CombinedSeconds = 0.0;
+	// Filmed players with nothing to show in combined.mp4 (no frame, or on Realtime no mp4), ascending; their cells stay black.
+	TArray<int32> CombinedMissingPlayers;
 };
 
 // One filmed player inside a run: who it is, the viewport its frames are grabbed from, where its files
@@ -578,6 +592,15 @@ struct FPlayCheckFilmedClient
 	// Frames whose viewport did not draw them before the next frame was due or the run ended, so a gap in
 	// the footage is always attributable; manifest.json's frames_not_drawn.
 	int32 FramesNotDrawn = 0;
+
+	// MissingFrameFilenames counted by reason (manifest.json's missing_frame_reasons), and the lowest-numbered one as
+	// "<file> (<reason>: <detail>)" beside its name. A live run fills them only through FPlayCheckBurstManager::NoteLostFrame;
+	// a backfill reloads the counts alone.
+	TMap<FString, int32> LostFrameReasons;
+	FString EarliestLostFrame;
+	FString EarliestLostFrameFilename;
+	// Why this client failed the run, in words; manifest.json's failure_cause.
+	FString FailureCause;
 
 	// Fixed and Dilation: the staging textures this client's frames are read back through, from Begin until the flush ends
 	// or the run aborts; render commands hold it too. Null on a Realtime run.
@@ -688,6 +711,9 @@ struct FPlayCheckFilmedClient
 	FString RealtimeMp4Path;
 	double RealtimeFirstFrameWallClock = -1.0;
 	bool bRealtimeEncoderFailedToOpen = false;
+	// Why the recorder left neither a still nor an mp4 (FPlayCheckRealtimeRecorder::GetNoFootageCause), or why none could
+	// start; empty when it left either.
+	FString RealtimeNoFootageCause;
 	// The frames a second this client's "ok" mp4 averaged between its first and last frame's present, by their wall clocks;
 	// -1 for an mp4 of fewer than two frames, one that did not come out, or a screenshot-path run.
 	double RealtimeDeliveredFps = -1.0;
@@ -920,6 +946,36 @@ public:
 	// engine frame.
 	// Static and public so a test can hold it to those rules.
 	static TArray<FPlayCheckBurstShotEnd> PlaceShotsEnded(const FPlayCheckFilmedClient& FilmedClient, const bool bRealtime);
+
+	// Every frame a live run loses goes through here, so LostFrameReasons sums to MissingFrameFilenames and the earliest
+	// lost frame is known whatever order the losses are found in. Static and public, like the four below, so a test can
+	// hold them to their wording.
+	static void NoteLostFrame(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const TCHAR* Reason, const FString& Detail);
+
+	// Cause under its player, "player <N>: <cause>"; the bare cause for INDEX_NONE, a run begun with no play session, which
+	// has no player to name.
+	static FString MakePlayerFailureCause(int32 PlayerNumber, const FString& Cause);
+
+	// Why FilmedClient delivered no frame, in words: on Realtime its recorder's account, else that it had no viewport, that
+	// no frame was requested (WarmupFramesRemaining says how far the warm-up was from its end), or its lost frames by reason
+	// with the earliest one. RhiHint, when not empty, is appended.
+	static FString DescribeNoFrameCause(const FPlayCheckFilmedClient& FilmedClient, bool bRealtime, int32 RequestedFrameCount,
+		int32 WarmupFramesRemaining, const FString& RhiHint);
+
+	// An RHI that draws nothing useful to film: the null RHI, or the software adapter Windows falls back to when a GPU
+	// driver did not recover. Empty for any other. A lost device is not covered: it ends the process.
+	static FString DescribeRhiHint(bool bUsingNullRhi, const FString& AdapterName);
+
+	// combined.mp4's status as results and manifests publish it: "partial" for a written file that lacks a filmed player's
+	// footage (Record.CombinedMissingPlayers), else Record.CombinedMp4Status.
+	static FString GetCombinedMp4Status(const FPlayCheckCrossClientRecord& Record);
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// Tests only: a Realtime run's combined.mp4 written into RunDirectory from each player's mp4 (an empty path is a player
+	// without one), every mp4's first sample placed at the same wall clock.
+	static FPlayCheckCrossClientRecord EncodeCombinedFromMp4sForTest(const FString& RunDirectory, const TArray<TPair<int32, FString>>& PlayerMp4Paths,
+		int32 Fps);
+#endif
 
 private:
 	// The next frame's clean filename, <tag>_<run_timestamp>_frame_NNNN.png; each filmed client writes it
@@ -1358,6 +1414,13 @@ private:
 	// Stops FilmedClient's realtime recorder and takes its stills, their wall clocks and its mp4 outcome.
 	void StopRealtimeRecorder(FPlayCheckFilmedClient& FilmedClient);
 
+	// Gives every client left with no frame and no Realtime mp4 the FailureCause it lacks, and warns of it. Called as filming
+	// ends, before the run's log summary closes so that carries the cause too, and when a Realtime run is aborted.
+	void RecordNoFootageCauses();
+
+	// The run's FailureCause: every filmed client's own, each under its player, joined by "; ".
+	FString MakeRunFailureCause() const;
+
 	// Puts every filmed viewport back to the size it had before Begin fixed it, and drops the overrides. Idempotent; called
 	// when capture ends and on every abort, Reason saying which in the log.
 	void RestoreViewportSizes(const TCHAR* const Reason);
@@ -1619,6 +1682,8 @@ private:
 	static constexpr double MaxWarmupHoldSeconds = 5.0;
 	// The once-per-run warning about a settle over saved frames has been logged.
 	bool bLightingSettleWarned = false;
+	// LightingSettle::IsRecipeSuppressed as filming ended or was aborted, or as a backfill reloaded it.
+	bool bLightingRecipeSuppressedAtEnd = false;
 
 	// Realtime NVENC->mp4 path: each filmed client holds its own recorder (FPlayCheckFilmedClient::Recorder).
 	// When set, Mp4CodecLabelOverride supersedes the in-process codec label in the manifest/result.

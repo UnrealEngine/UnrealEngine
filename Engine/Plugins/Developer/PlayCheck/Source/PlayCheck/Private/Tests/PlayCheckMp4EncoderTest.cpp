@@ -1006,6 +1006,117 @@ bool FPlayCheckBackfillKeepsFilmingFieldsTest::RunTest(const FString& Parameters
 	return true;
 }
 
+// A backfill's result and the manifest it writes agree on why frames were lost and on the lighting recipe's state, and
+// both come from the manifest it reloaded: as filmed when that has them, none and null when it has not, whatever the
+// run before it on the same manager reported.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckBackfillLostFrameReasonsTest,
+	"PlayCheck.Postprocess.KeepsLostFrameReasons", PlayCheckMp4EncoderTest::Flags)
+
+bool FPlayCheckBackfillLostFrameReasonsTest::RunTest(const FString& Parameters)
+{
+	if (PlayCheckMp4EncoderTest::SkipWithoutMediaFoundation(*this))
+	{
+		return true;
+	}
+	const TCHAR* const FilmedFields[] = { TEXT("missing_frame_reasons"), TEXT("failure_cause"), TEXT("lighting_recipe_suppressed") };
+	const auto ReadManifest = [this](const FString& RunDirectory) -> TSharedPtr<FJsonObject>
+	{
+		FString ManifestText;
+		TSharedPtr<FJsonObject> Manifest;
+		const bool bRead = FFileHelper::LoadFileToString(ManifestText, *(RunDirectory / TEXT("manifest.json")))
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(ManifestText), Manifest) && Manifest.IsValid();
+		TestTrue(FString::Printf(TEXT("%s: rewritten manifest reads back"), *FPaths::GetCleanFilename(RunDirectory)), bRead);
+		return bRead ? Manifest : nullptr;
+	};
+
+	const FString RunWithReasons = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_lost_reasons");
+	const FString RunWithout = PlayCheckComposeTest::TransientRoot() / TEXT("backfill_no_lost_reasons");
+	ON_SCOPE_EXIT
+	{
+		PlayCheckComposeTest::DeleteRunDirectory(RunWithReasons);
+		PlayCheckComposeTest::DeleteRunDirectory(RunWithout);
+	};
+
+	TestTrue(TEXT("filmed with reasons: run written"), PlayCheckComposeTest::WriteSyntheticRunWith(RunWithReasons, 128, 96, 4, 30, TEXT("fixed"),
+		[](FJsonObject& Manifest)
+		{
+			Manifest.SetNumberField(TEXT("requested_frames"), 7);
+			Manifest.SetArrayField(TEXT("missing_frames"), { MakeShared<FJsonValueString>(TEXT("lost_frame_0004.png")),
+				MakeShared<FJsonValueString>(TEXT("lost_frame_0005.png")), MakeShared<FJsonValueString>(TEXT("lost_frame_0006.png")) });
+			const TSharedRef<FJsonObject> Reasons = MakeShared<FJsonObject>();
+			Reasons->SetNumberField(TEXT("readback_slot"), 2);
+			Reasons->SetNumberField(TEXT("png_write_failed"), 1);
+			Manifest.SetObjectField(TEXT("missing_frame_reasons"), Reasons);
+			Manifest.SetField(TEXT("failure_cause"), MakeShared<FJsonValueNull>());
+			Manifest.SetBoolField(TEXT("lighting_recipe_suppressed"), true);
+		}));
+	FPlayCheckBurstResult Filmed;
+	if (!PlayCheckComposeTest::PostprocessToResult(*this, RunWithReasons, FPlayCheckBurstOptions(), Filmed))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("filmed with reasons: backfill succeeded (%s)"), *Filmed.FailureReason), Filmed.bSuccess);
+	TestEqual(TEXT("filmed with reasons: the lost frames"), Filmed.MissingFrameCount, 3);
+	TestEqual(TEXT("filmed with reasons: two reasons reloaded"), Filmed.MissingFrameReasons.Num(), 2);
+	TestEqual(TEXT("filmed with reasons: readback_slot"), Filmed.MissingFrameReasons.FindRef(TEXT("readback_slot")), 2);
+	TestEqual(TEXT("filmed with reasons: png_write_failed"), Filmed.MissingFrameReasons.FindRef(TEXT("png_write_failed")), 1);
+	TestTrue(TEXT("filmed with reasons: the recipe was suppressed"), Filmed.bLightingRecipeSuppressed);
+	TestTrue(TEXT("filmed with reasons: no cause"), Filmed.FailureCause.IsEmpty());
+	if (TestEqual(TEXT("filmed with reasons: one client"), Filmed.Clients.Num(), 1))
+	{
+		TestEqual(TEXT("filmed with reasons: the client's readback_slot"), Filmed.Clients[0].MissingFrameReasons.FindRef(TEXT("readback_slot")), 2);
+		TestEqual(TEXT("filmed with reasons: the client's png_write_failed"), Filmed.Clients[0].MissingFrameReasons.FindRef(TEXT("png_write_failed")), 1);
+	}
+	if (const TSharedPtr<FJsonObject> Manifest = ReadManifest(RunWithReasons))
+	{
+		const TSharedPtr<FJsonObject>* Reasons = nullptr;
+		if (TestTrue(TEXT("filmed with reasons: missing_frame_reasons republished"), Manifest->TryGetObjectField(TEXT("missing_frame_reasons"), Reasons)))
+		{
+			int32 ReadbackSlot = 0;
+			int32 PngWriteFailed = 0;
+			TestTrue(TEXT("filmed with reasons: with the filmed counts"), (*Reasons)->Values.Num() == 2
+				&& (*Reasons)->TryGetNumberField(TEXT("readback_slot"), ReadbackSlot) && ReadbackSlot == 2
+				&& (*Reasons)->TryGetNumberField(TEXT("png_write_failed"), PngWriteFailed) && PngWriteFailed == 1);
+		}
+		bool bRecipeSuppressed = false;
+		TestTrue(TEXT("filmed with reasons: lighting_recipe_suppressed republished true"),
+			Manifest->TryGetBoolField(TEXT("lighting_recipe_suppressed"), bRecipeSuppressed) && bRecipeSuppressed);
+		TestTrue(TEXT("filmed with reasons: failure_cause stays null"), Manifest->HasTypedField<EJson::Null>(TEXT("failure_cause")));
+	}
+
+	TestTrue(TEXT("filmed without: run written"), PlayCheckComposeTest::WriteSyntheticRunWith(RunWithout, 128, 96, 4, 30, TEXT("fixed"),
+		[](FJsonObject& Manifest)
+		{
+			Manifest.SetNumberField(TEXT("requested_frames"), 5);
+			Manifest.SetArrayField(TEXT("missing_frames"), { MakeShared<FJsonValueString>(TEXT("lost_frame_0004.png")) });
+		}));
+	// Twice: from a manifest with no such fields, then from the one that backfill wrote, where they are null.
+	for (const TCHAR* const Pass : { TEXT("filmed without"), TEXT("filmed without, again") })
+	{
+		FPlayCheckBurstResult Result;
+		if (!PlayCheckComposeTest::PostprocessToResult(*this, RunWithout, FPlayCheckBurstOptions(), Result))
+		{
+			return false;
+		}
+		TestTrue(FString::Printf(TEXT("%s: backfill succeeded (%s)"), Pass, *Result.FailureReason), Result.bSuccess);
+		TestEqual(FString::Printf(TEXT("%s: the lost frame"), Pass), Result.MissingFrameCount, 1);
+		TestTrue(FString::Printf(TEXT("%s: no reason is known for it"), Pass), Result.MissingFrameReasons.IsEmpty());
+		TestFalse(FString::Printf(TEXT("%s: the recipe is not reported suppressed"), Pass), Result.bLightingRecipeSuppressed);
+		if (TestEqual(FString::Printf(TEXT("%s: one client"), Pass), Result.Clients.Num(), 1))
+		{
+			TestTrue(FString::Printf(TEXT("%s: nor has the client a reason"), Pass), Result.Clients[0].MissingFrameReasons.IsEmpty());
+		}
+		if (const TSharedPtr<FJsonObject> Manifest = ReadManifest(RunWithout))
+		{
+			for (const TCHAR* const Field : FilmedFields)
+			{
+				TestTrue(FString::Printf(TEXT("%s: %s is null"), Pass, Field), Manifest->HasTypedField<EJson::Null>(Field));
+			}
+		}
+	}
+	return true;
+}
+
 // Shutdown that finds a backfill's encode already finished completes the run rather than aborting
 // it: the result is a success with its mp4, and the manifest is rewritten to say so.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckShutdownAfterFinishedEncodeTest,

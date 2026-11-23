@@ -308,6 +308,11 @@ struct FPlayCheckCaptureClientResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Error;
 
+	// On a failed run, why this player delivered no frame or its Realtime mp4 failed, in words, e.g. "its window never
+	// presented while it recorded; the window is minimized". Empty on a successful run and for a player that delivered both.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString FailureCause;
+
 	// Frames of this player that reached disk.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 FrameCount = 0;
@@ -315,6 +320,12 @@ struct FPlayCheckCaptureClientResult
 	// Requested frames of this player that never reached disk; its manifest's missing_frames names them.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 MissingFrameCount = 0;
+
+	// MissingFrameCount by why each frame was lost: "not_drawn", "readback_slot", "readback_empty", "readback_failed",
+	// "unconverted_format", "png_write_failed". Its manifest's missing_frame_reasons. Empty when none was lost, and after a
+	// Postprocess of a manifest that has no missing_frame_reasons.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, int32> MissingFrameReasons;
 
 	// Frames whose viewport did not draw them before the next frame was due or the run ended.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
@@ -387,6 +398,18 @@ struct FPlayCheckCaptureResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString FailureReason;
 
+	// On a failed run, why each failing player delivered no frame or lost its Realtime mp4, "player <N>: <cause>" joined by
+	// "; " (the bare cause when no play session was live): the frames lost by reason and the earliest one, what a Realtime
+	// recorder saw of its window, an RHI that draws nothing. Compare FailureReason, read this. Empty on success, and on a
+	// failure that is no player's lack of footage. An aborted run carries only the causes known by then.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FString FailureCause;
+
+	// The Lumen lighting settle had lost its recipe when filming ended, because the GPU went over its video memory budget
+	// this play session: lighting converged at Lumen's own pace, so early frames may look washed out or dark.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	bool bLightingRecipeSuppressed = false;
+
 	// Error and Fatal lines logged, in any category, by every PIE client and the server (the log is the process's,
 	// so in a multiplayer session these are the whole session's), while the run filmed (from start until filming
 	// ended), each Blueprint script exception counted once; next to bSuccess so a result printed in part still shows
@@ -436,9 +459,14 @@ struct FPlayCheckCaptureResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TArray<FString> ContactSheetPaths;
 
-	// The mp4; in a multi-player run, combined.mp4 tiling every filmed player. Empty unless Mp4Status is "ok".
+	// The mp4; in a multi-player run, combined.mp4 tiling every filmed player. Empty unless Mp4Status is "ok" or "partial".
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Path;
+
+	// The filmed players a multi-player run's combined.mp4 holds no footage of (their cells stay black), ascending;
+	// Mp4Status is then "partial". Empty otherwise.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TArray<int32> Mp4MissingPlayers;
 
 	// A single-player Realtime run's mp4_frames.jsonl, as on its one entry in Clients; empty for a run filming several
 	// players (combined.mp4 has none; each player's is in Clients) and whenever no index was published.
@@ -449,7 +477,8 @@ struct FPlayCheckCaptureResult
 	// filmed window; Mp4Error says why) | "skipped:no_frames" | "skipped:no_encoder" (a Realtime recording whose
 	// encoder never opened) | "skipped:sheet_failed" | "skipped:realtime_mp4_missing" (Postprocess of a Realtime
 	// run whose mp4 is gone) | "aborted:<reason>", where reason is world_teardown, module_shutdown or
-	// result_unavailable; a multi-player run's combined.mp4 can also be "skipped:no_client_mp4" or "aborted".
+	// result_unavailable; a multi-player run's combined.mp4 can also be "skipped:no_client_mp4", "aborted" or "partial"
+	// (written, but without the footage of the players Mp4MissingPlayers names).
 	// A failed mp4 is not a failed capture. Check this rather than inferring from an empty Mp4Path.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FString Mp4Status;
@@ -472,6 +501,12 @@ struct FPlayCheckCaptureResult
 	// from FrameCount, the sheets and the mp4.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 MissingFrameCount = 0;
+
+	// MissingFrameCount by why each frame was lost, summed over the filmed players (each player's own is in Clients); the
+	// reasons are listed there. Filled on every live run that lost a frame, failed or not; empty when none was lost, and
+	// after a Postprocess of a manifest that has no missing_frame_reasons, whatever MissingFrameCount says.
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	TMap<FString, int32> MissingFrameReasons;
 
 	// The size of the saved frames, in pixels; in a multi-player run 0,0, each player's being in Clients.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
@@ -503,6 +538,9 @@ struct FPlayCheckCaptureResult
 	TArray<int32> OtherPlayers;
 
 	static FPlayCheckCaptureResult FromBurstResult(const FPlayCheckBurstResult& BurstResult);
+
+	// The error text a failed run's waiter gets. Callers match its start, so anything new goes on the end.
+	FString DescribeFailure() const;
 };
 
 // What ComposeCaptures produced: finished runs re-encoded from their frames into one H.264 mp4.

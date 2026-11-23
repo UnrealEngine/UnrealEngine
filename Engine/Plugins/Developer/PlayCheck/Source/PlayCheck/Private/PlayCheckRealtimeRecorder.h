@@ -24,6 +24,8 @@ class ISlateViewportProvider;
 class FPlayCheckReadbackRing;
 class FPlayCheckSoftwareVideoSink;
 struct FPlayCheckShownDeck;
+class FSlateRect;
+struct FDisplayMetrics;
 
 // Tunables for a realtime capture recording. Defaults give a ~30fps mp4 plus a sparser PNG
 // sample stream (every 6th frame fed to the encoder) feeding the existing contact-sheet composer.
@@ -142,6 +144,9 @@ public:
 	const TArray<FPlayCheckMuxedFrame>& GetMuxedFrames() const { return MuxedFrames; }
 	// Whether NVENC was asked to open and refused -- a busy or exhausted encoder. Read after Stop.
 	bool DidEncoderFailToOpen() const { return bEncoderOpenFailed; }
+	// Why neither a still nor the mp4 came out, from what the recorder saw of its window or viewport; empty when either did.
+	// Read after Stop.
+	const FString& GetNoFootageCause() const { return NoFootageCause; }
 	// Whether the mp4 was encoded in software because no hardware encoder exists. Read after Stop.
 	bool IsSoftwareEncode() const { return bSoftwareEncode; }
 
@@ -152,6 +157,35 @@ public:
 	// Whether a recording whose hardware encoder did not open encodes in software: only when no hardware encoder exists (or
 	// it is forced), never for a refused session.
 	static bool ShouldEncodeInSoftware(bool bForced, bool bNoHardwareBackend) { return bForced || bNoHardwareBackend; }
+
+	// What a recording saw of its target, as DescribeNoFootage reads it.
+	struct FNoFootageFacts
+	{
+		bool bFilmRenderTarget = false;
+		int32 DeliveredStillCount = 0;
+		FString Mp4Status;
+		FString Mp4Error;
+		// Presents of the filmed window, or renders of the filmed viewport, while it recorded.
+		int32 TargetDrawCount = 0;
+		// Of those, the ones discarded: presents with no painted viewport rect or renders with no render target of a size to
+		// film, draws of frames before the first the clip keeps, and the warm-up's.
+		int32 RectUnresolvedSkipCount = 0;
+		int32 BeforeFirstFrameSkippedCount = 0;
+		int32 WarmupSkipCount = 0;
+		int32 FedFrameCount = 0;
+		// Frames sent to the encoder, which can still refuse or drop one.
+		int32 EncodedFrameCount = 0;
+		// Sampled stills with no file: dropped before their readback, or their PNG write failed.
+		int32 LostStillCount = 0;
+		bool bEncoderOpenFailed = false;
+		bool bTargetWindowDestroyed = false;
+		// The filmed window's state or placement, in words; empty when not known.
+		FString WindowState;
+	};
+	// Why a recording left no still and no mp4; empty when it left either.
+	static FString DescribeNoFootage(const FNoFootageFacts& Facts);
+	// Where a window at WindowRect, in screen space, sits among Metrics' displays: the one holding most of it, or none.
+	static FString DescribeWindowPlacement(const FSlateRect& WindowRect, const FDisplayMetrics& Metrics);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// A packet as FPlayCheckVideoEncoder returns it: Annex-B H.264, TimestampHns after StartSeconds.
@@ -308,6 +342,16 @@ private:
 	FDelegateHandle WindowBeingDestroyedHandle;
 	// Game-thread only: the widget whose paint geometry PublishViewportRect reads.
 	TWeakPtr<SViewport> TargetViewportWidget;
+	// Game-thread only: the filmed window, for where it is when nothing was filmed.
+	TWeakPtr<SWindow> TargetWindowWeak;
+	bool bTargetWindowDestroyed = false;
+	// Presents of the filmed window (counted on the render thread) or renders of the filmed viewport (on the game thread)
+	// while recording. Read after Stop's flushes.
+	int32 TargetDrawCount = 0;
+	FString NoFootageCause;
+
+	// Game thread: the filmed window minimized, hidden, or placed among the displays; empty once it is gone.
+	FString DescribeTargetWindow() const;
 
 	// Render-thread-owned: set and cleared inside render commands (Start, Stop).
 	FDelegateHandle BackBufferDelegateHandle;
@@ -360,6 +404,9 @@ private:
 	int32 SizeSkippedFrameCount = 0;
 	// Presents discarded as drawn before Options.FirstFrameCounter.
 	int32 BeforeFirstFrameSkippedCount = 0;
+	// Draws discarded with nothing to film (no painted viewport rect, or no render target of a size to film), and by the warm-up.
+	int32 RectUnresolvedSkipCount = 0;
+	int32 WarmupSkipCount = 0;
 	bool bEncodeSkippedSinceLastFrame = false;
 	// Presented frames still to discard before the clip starts (opts.warmup_frames). Counts down on
 	// the render thread; the first kept frame becomes the PTS baseline so playback starts at t=0.
