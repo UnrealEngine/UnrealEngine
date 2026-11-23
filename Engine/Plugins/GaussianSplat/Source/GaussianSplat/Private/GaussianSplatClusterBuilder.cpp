@@ -70,13 +70,15 @@ namespace GaussianSplat
 
 		OutClusters.Reset();
 
-		if (NumSplats <= 0 || MaxSplatsPerCluster <= 0 || GroupingMode == EGaussianSplatClusterGrouping::None)
+		if (NumSplats <= 0)
 		{
 			return;
 		}
 
+		MaxSplatsPerCluster = FMath::Clamp(MaxSplatsPerCluster, GaussianSplatCommon::MinSplatsPerCluster, GaussianSplatCommon::MaxSplatsPerCluster);
 		switch (GroupingMode)
 		{
+			case EGaussianSplatClusterGrouping::None:
 			case EGaussianSplatClusterGrouping::Sequential:
 				GroupSequential(NumSplats, MaxSplatsPerCluster, OutClusters);
 				break;

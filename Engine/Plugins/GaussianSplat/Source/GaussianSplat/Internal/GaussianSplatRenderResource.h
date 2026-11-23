@@ -6,6 +6,7 @@
 #include "GaussianSplatFormats.h"
 
 #include "StructUtils/SharedStruct.h"
+#include "RenderCommandFence.h"
 #include "RenderGraphResources.h"
 #include "RenderResource.h"
 
@@ -25,16 +26,24 @@ public:
 	virtual FString GetFriendlyName() const override;
 	// END: FRenderResource Impl
 
+	void BeginInit();
+	UE_API void WaitForInitialization() const;
+
 	const FBox3f& GetBounds() const { return Bounds; }
 	int32 GetNumSplats() const { return NumSplats; }
-	int32 GetNumLOD0Splats() const { return NumLOD0Splats; }
+	int32 GetNumSplats(int32 LODLevelOfSourceHierarchy) const { return LODSplatCounts.IsValidIndex(LODLevelOfSourceHierarchy) ? int32(LODSplatCounts[LODLevelOfSourceHierarchy]) : 0; }
+	int32 GetFinestLODLevel() const { return FinestLODLevel; }
+	const TArray<uint32>& GetLODSplatCounts() const { return LODSplatCounts; }
 	int32 GetSHDegree() const { return SHDegree; }
 	EGaussianSplatCoordinateSpace GetSHCoordinateSpace() const { return SHCoordinateSpace; }
 
 	uint32 GetSplatStride() const { return SplatStride; }
 
-	// Zero when the asset was built without clustering
 	uint32 GetNumClusters() const { return NumClusters; }
+	uint32 GetSplatsPerCluster() const { return SplatsPerCluster; }
+
+	const FGaussianSplatFormat::FDataRange& GetFinestCPULODLevel() const { return FinestCPULODLevel; }
+	const FGaussianSplatFormat::FDataRange& GetFinestGPULODLevel() const { return FinestGPULODLevel; }
 
 	static UE_API uint64 GetSplatStrideForFormat(int32 SHDimension, bool bQuantizedFormat);
 
@@ -45,8 +54,6 @@ public:
 
 	// Gpu accessible data, only valid on the render thread(s)
 	const TRefCountPtr<FRDGPooledBuffer>& GetSplatBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return SplatBuffer; }
-
-	// Null when the asset was built without clustering
 	const TRefCountPtr<FRDGPooledBuffer>& GetClusterBuffer() { check(IsInRenderingThread() || IsInParallelRenderingThread()); return ClusterBuffer; }
 
 	// Returns a pointer to an empty resource
@@ -69,20 +76,26 @@ private:
 	bool InitSplatBuffer(FRHICommandListBase& RHICmdList, uint32 SplatOffset);
 
 	// Allocates GPU buffer for cluster data
-	void InitClusterBuffer(FRHICommandListBase& RHICmdList, uint32 ClusterIndex, uint32 SplatIndex, uint32 LevelShift);
+	void InitClusterBuffer(FRHICommandListBase& RHICmdList, const FGaussianSplatFormat::FDataRange& Range, uint32 LevelShift);
 
 	FString CreateAllocationFailureString(uint64 RequiredBytes, uint64 MaxBytes) const;
 
 	FBox3f			Bounds = FBox3f(EForceInit::ForceInit);
 	int32			NumSplats = 0;
-	int32			NumLOD0Splats = 0;
 	int32			SHDegree = 0;
 	EGaussianSplatCoordinateSpace SHCoordinateSpace = EGaussianSplatCoordinateSpace::LH_FRU;
 	FSharedStruct	ResourceData;
 	FName			AssetName;
+	FRenderCommandFence InitializationFence;
 
-	uint32							SplatStride = 0;
-	uint32							NumClusters = 0;
+	uint32 SplatStride = 0;
+	uint32 NumClusters = 0;
+	int32 FinestLODLevel = 0;
+	FGaussianSplatFormat::FDataRange FinestCPULODLevel;
+	FGaussianSplatFormat::FDataRange FinestGPULODLevel;
+
+	TArray<uint32> LODSplatCounts;
+	uint32 SplatsPerCluster = 0;
 	TRefCountPtr<FRDGPooledBuffer>	SplatBuffer;
 	TRefCountPtr<FRDGPooledBuffer>	ClusterBuffer;
 };

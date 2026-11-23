@@ -28,13 +28,30 @@ static TSharedPtr<FGaussianSplatRenderResource> GEmptyResource;
 FGaussianSplatRenderResource::FGaussianSplatRenderResource(const FBox3f& InBounds, int32 InNumSplats, int32 InNumLOD0Splats, int32 InSHDegree, EGaussianSplatCoordinateSpace InSHCoordinateSpace, const FSharedStruct& InResourceData, FName InAssetName)
 	: Bounds(InBounds)
 	, NumSplats(InNumSplats)
-	, NumLOD0Splats(FMath::Clamp(InNumLOD0Splats, 0, InNumSplats))
 	, SHDegree(InSHDegree)
 	, SHCoordinateSpace(InSHCoordinateSpace)
 	, ResourceData(InResourceData)
 	, AssetName(InAssetName)
 {
+	FinestCPULODLevel.SplatCount = uint32(FMath::Clamp(InNumLOD0Splats, 0, InNumSplats));
+	FinestGPULODLevel = FinestCPULODLevel;
+	LODSplatCounts.Add(FinestCPULODLevel.SplatCount);
 	SetOwnerName(InAssetName);
+}
+
+void FGaussianSplatRenderResource::BeginInit()
+{
+	check(IsInGameThread());
+
+	BeginInitResource(this);
+	InitializationFence.BeginFence();
+}
+
+void FGaussianSplatRenderResource::WaitForInitialization() const
+{
+	check(IsInGameThread());
+
+	InitializationFence.Wait();
 }
 
 FString FGaussianSplatRenderResource::GetFriendlyName() const
@@ -84,13 +101,12 @@ FString FGaussianSplatRenderResource::CreateAllocationFailureString(uint64 Requi
 		*FText::AsMemory(MaxBytes, EMemoryUnit::Unit_MiB).ToString());
 }
 
-static int32 CalcLargestLevelForResourceLimit(const FGaussianSplatFormat& Format, const TArray<FGaussianSplatFormat::FLevelData>& LevelTable, uint64 SplatStride, uint64 ResourceLimitInBytes)
+static int32 CalcLargestLevelForResourceLimit(const TArray<FGaussianSplatFormat::FDataRange>& LevelTable, uint64 SplatStride, uint64 ResourceLimitInBytes)
 {
 	for (int32 LevelIndex = 0; LevelIndex < LevelTable.Num(); ++LevelIndex)
 	{
-		FGaussianSplatFormat::FLevelData LevelData = LevelTable[LevelIndex];
-		uint32 SplatsRemaining = Format.NumSplats - LevelData.SplatOffset;
-		const uint64 SplatsInBytes = SplatsRemaining * SplatStride;
+		const FGaussianSplatFormat::FDataRange LevelData = FGaussianSplatFormat::GetLODRange(LevelTable, LevelIndex, LevelTable.Num() - LevelIndex);
+		const uint64 SplatsInBytes = uint64(LevelData.SplatCount) * SplatStride;
 		if (SplatsInBytes <= ResourceLimitInBytes)
 		{
 			return LevelIndex;
@@ -103,9 +119,14 @@ static int32 CalcLargestLevelForResourceLimit(const FGaussianSplatFormat& Format
 void FGaussianSplatRenderResource::InitNullBuffer(FRHICommandListBase& RHICmdList)
 {
 	NumSplats = 0;
-	NumLOD0Splats = 0;
 	SplatStride = 0;
 	NumClusters = 0;
+	FinestLODLevel = 0;
+	LODSplatCounts.Reset();
+	SplatsPerCluster = 0;
+	FinestCPULODLevel = {};
+	FinestGPULODLevel = {};
+	ClusterBuffer = nullptr;
 
 	const uint64 BufferSize = FGaussianSplatShared::EFloat_Stride;
 	SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(BufferSize), TEXT("GaussianSplatRenderResource_Null"));
@@ -119,7 +140,7 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	Super::InitRHI(RHICmdList);
 
 	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
-	if (Format == nullptr)
+	if (Format == nullptr || NumSplats == 0)
 	{
 		InitNullBuffer(RHICmdList);
 		return;
@@ -129,17 +150,17 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 	SplatStride = uint32(GetSplatStrideForFormat(GaussianSplatCommon::GetSHDimension(SHDegree), bQuantizedFormat));
 
 	// Construct hierarchy table
-	TArray<FGaussianSplatFormat::FLevelData> LevelTable;
+	TArray<FGaussianSplatFormat::FDataRange> LevelTable;
 	if (!Format->BuildLevelTable(LevelTable))
 	{
-		LevelTable.AddDefaulted();
-		LevelTable[0].SplatCount = uint32(NumSplats);
-		LevelTable[0].ClusterCount = uint32(Format->Clusters.Num());
+		UE_LOGF(LogGaussianSplat, Warning, "Invalid cluster table for GaussianSplat '%ls'", *AssetName.ToString());
+		InitNullBuffer(RHICmdList);
+		return;
 	}
 
 	// If the complete hierarchy can't load within the active RHI's limits, truncate it
 	const uint64 ResourceLimitInBytes = GetResourceSizeLimitInBytes();
-	const int32 Level = CalcLargestLevelForResourceLimit(*Format, LevelTable, SplatStride, ResourceLimitInBytes);
+	const int32 Level = CalcLargestLevelForResourceLimit(LevelTable, SplatStride, ResourceLimitInBytes);
 	if (Level < 0)
 	{
 		ensureMsgf(false, TEXT("%s"), *CreateAllocationFailureString(uint64(NumSplats) * uint64(SplatStride), ResourceLimitInBytes));
@@ -147,12 +168,23 @@ void FGaussianSplatRenderResource::InitRHI(FRHICommandListBase& RHICmdList)
 		return;
 	}
 
-	const FGaussianSplatFormat::FLevelData& LevelData = LevelTable[Level];
-	NumSplats = NumSplats - int32(LevelData.SplatOffset);
+	const FGaussianSplatFormat::FDataRange LevelData = FGaussianSplatFormat::GetLODRange(LevelTable, Level, LevelTable.Num() - Level);
+	NumSplats = int32(LevelData.SplatCount);
 	if (InitSplatBuffer(RHICmdList, LevelData.SplatOffset))
 	{
-		NumLOD0Splats = LevelData.SplatCount;
-		InitClusterBuffer(RHICmdList, LevelData.ClusterOffset, LevelData.SplatOffset, uint32(Level));
+		FinestLODLevel = Level;
+		LODSplatCounts.Init(0, LevelTable.Num());
+		for (int32 LODLevel = Level; LODLevel < LevelTable.Num(); ++LODLevel)
+		{
+			LODSplatCounts[LODLevel] = LevelTable[LODLevel].SplatCount;
+		}
+
+		FinestCPULODLevel = LevelTable[Level];
+		SplatsPerCluster = FMath::Max(Format->Clusters[LevelTable[0].ClusterOffset].SplatCount, Format->Clusters[FinestCPULODLevel.ClusterOffset].SplatCount);
+		FinestGPULODLevel = FinestCPULODLevel;
+		FinestGPULODLevel.SplatOffset -= LevelData.SplatOffset;
+		FinestGPULODLevel.ClusterOffset -= LevelData.ClusterOffset;
+		InitClusterBuffer(RHICmdList, LevelData, uint32(Level));
 	}
 }
 
@@ -234,7 +266,7 @@ bool FGaussianSplatRenderResource::InitSplatBuffer(FRHICommandListBase& RHICmdLi
 	return false;
 }
 
-void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmdList, uint32 ClusterIndex, uint32 SplatIndex, uint32 LevelShift)
+void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmdList, const FGaussianSplatFormat::FDataRange& Range, uint32 LevelShift)
 {
 	const FGaussianSplatFormat* Format = ResourceData.GetPtr<FGaussianSplatFormat>();
 	NumClusters = Format ? uint32(Format->Clusters.Num()) : 0;
@@ -245,10 +277,10 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 
 	TConstArrayView<FGaussianSplatCluster> Clusters = Format->Clusters;
 	TArray<FGaussianSplatCluster> TruncatedClusters;
-	if (ClusterIndex > 0 || SplatIndex > 0 || LevelShift > 0)
+	if (Range.ClusterCount != NumClusters || Range.SplatOffset > 0 || LevelShift > 0)
 	{
 		TruncatedClusters = Format->Clusters;
-		FGaussianSplatFormat::TruncateClusters(TruncatedClusters, ClusterIndex, SplatIndex, LevelShift);
+		FGaussianSplatFormat::SliceClustersInPlace(TruncatedClusters, Range, LevelShift);
 		Clusters = TruncatedClusters;
 	}
 	NumClusters = uint32(Clusters.Num());
@@ -263,10 +295,10 @@ void FGaussianSplatRenderResource::InitClusterBuffer(FRHICommandListBase& RHICmd
 		const bool bParentValid = Cluster.ParentIndex == ~0u || Cluster.ParentIndex < NumClusters;
 		if (Cluster.SplatCount == 0 || SplatIndexEnd > uint64(NumSplats) || SplatCountSum > uint64(NumSplats) || !bParentValid)
 		{
-			UE_LOGF(LogTemp, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
+			UE_LOGF(LogGaussianSplat, Error, "Corrupted cluster table for GaussianSplat: %ls", *AssetName.ToString());
 			ensureMsgf(false, TEXT("Corrupted cluster table for GaussianSplat: %s"), *AssetName.ToString());
 
-			NumClusters = 0;
+			InitNullBuffer(RHICmdList);
 			return;
 		}
 	}
@@ -288,6 +320,11 @@ void FGaussianSplatRenderResource::ReleaseRHI()
 	SplatBuffer = nullptr;
 	ClusterBuffer = nullptr;
 	NumClusters = 0;
+	FinestLODLevel = 0;
+	LODSplatCounts.Reset();
+	SplatsPerCluster = 0;
+	FinestCPULODLevel = {};
+	FinestGPULODLevel = {};
 	ResourceData = FSharedStruct();
 }
 
@@ -302,7 +339,7 @@ TSharedPtr<FGaussianSplatRenderResource> FGaussianSplatRenderResource::GetEmptyR
 	if (GEmptyResource.IsValid() == false)
 	{
 		GEmptyResource = MakeShareable(new FGaussianSplatRenderResource(FBox3f(EForceInit::ForceInitToZero), 0, 0, 0, EGaussianSplatCoordinateSpace::LH_FRU, FSharedStruct(), NAME_None));
-		BeginInitResource(GEmptyResource.Get());
+		GEmptyResource->BeginInit();
 	}
 	return GEmptyResource;
 }

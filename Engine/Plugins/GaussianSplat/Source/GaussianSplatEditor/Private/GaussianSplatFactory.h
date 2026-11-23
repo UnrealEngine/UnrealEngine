@@ -8,6 +8,10 @@
 #include "GaussianSplatFactory.generated.h"
 
 class UGaussianSplatImportOptions;
+namespace GaussianSplatAnalytics
+{
+	struct FImportEvent;
+}
 
 UCLASS(hidecategories=Object, MinimalAPI)
 class UGaussianSplatFactory : public UFactory, public FReimportHandler
@@ -15,7 +19,8 @@ class UGaussianSplatFactory : public UFactory, public FReimportHandler
 	GENERATED_UCLASS_BODY()
 
 	// Begin: UFactory Impl
-	virtual UObject* FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn) override;
+	virtual UObject* FactoryCreateBinary(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags,
+		UObject* Context, const TCHAR* Type, const uint8*& Buffer, const uint8* BufferEnd, FFeedbackContext* Warn) override;
 	// End: UFactory Impl
 
 	// Begin: FReimportHandler Impl
@@ -29,4 +34,8 @@ class UGaussianSplatFactory : public UFactory, public FReimportHandler
 
 	UPROPERTY()
 	TObjectPtr<UGaussianSplatImportOptions> ImportOptions;
+
+private:
+	UObject* ImportBuffer(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags,
+		const FString& Filename, const FString& Extension, TConstArrayView64<uint8> Buffer, FFeedbackContext* Warn, GaussianSplatAnalytics::FImportEvent& Event);
 };

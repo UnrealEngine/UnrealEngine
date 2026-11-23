@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GaussianSplatModule.h"
+#include "GaussianSplatCommon.h"
 #include "GaussianSplat.h"
 #include "GaussianSplatComponent.h"
 #include "GaussianSplatRenderResource.h"
@@ -10,6 +11,8 @@
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "FGaussianSplatModule"
+
+DEFINE_LOG_CATEGORY(LogGaussianSplat);
 
 static TAutoConsoleVariable<int32> CVarGaussianSplat(
 	TEXT("r.GaussianSplat"),

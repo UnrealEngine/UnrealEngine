@@ -3,6 +3,7 @@
 #include "NiagaraRendererSplats.h"
 
 #include "GaussianSplatCommon.h"
+#include "GaussianSplatCluster.h"
 #include "GaussianSplatShared.h"
 #include "GaussianSplatViewExtension.h"
 #include "NiagaraGaussianSplatBuildSplats.h"
@@ -21,8 +22,6 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
-
-DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSplatRenderer, Log, All);
 
 // The conversion pass is added from the proxy collection broadcast, which runs before the splat pipeline opens its own
 // scope, so without a stat of its own the cost lands in the unaccounted remainder rather than against this renderer.
@@ -99,7 +98,7 @@ namespace NiagaraRendererSplatsLocal
 		if (GLogSubmissions > 0)
 		{
 			--GLogSubmissions;
-			UE_LOGF(LogNiagaraSplatRenderer, Display, "%ls %ls", *DebugName, *Message);
+			UE_LOGF(LogGaussianSplat, Display, "%ls %ls", *DebugName, *Message);
 		}
 	}
 }
@@ -143,6 +142,7 @@ void FNiagaraRendererSplats::ReleaseRenderThreadResources()
 {
 	FNiagaraRenderer::ReleaseRenderThreadResources();
 	SplatBuffer = nullptr;
+	ClusterBuffer = nullptr;
 	SplatBufferCapacity = 0;
 }
 
@@ -205,6 +205,9 @@ void FNiagaraRendererSplats::AddBuildSplatsPass(FRDGBuilder& GraphBuilder, const
 	if (!SplatBuffer.IsValid() || SplatBufferCapacity < RequiredCapacity)
 	{
 		SplatBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(RequiredCapacity * SplatStride), TEXT("NiagaraSplatRenderer.Splats"));
+		const uint32 ClusterCapacity = FMath::DivideAndRoundUp(RequiredCapacity, NiagaraGaussianSplat::SplatsPerCluster);
+		ClusterBuffer = AllocatePooledBuffer(
+			FRDGBufferDesc::CreateStructuredDesc(sizeof(FGaussianSplatCluster), ClusterCapacity), TEXT("NiagaraSplatRenderer.Clusters"));
 		SplatBufferCapacity = RequiredCapacity;
 	}
 
@@ -248,6 +251,8 @@ void FNiagaraRendererSplats::AddBuildSplatsPass(FRDGBuilder& GraphBuilder, const
 
 	Parameters->MaxSplats = NumSplats;
 	Parameters->SplatStride = SplatStride;
+	Parameters->BoundsScale = GaussianSplatCommon::SplatBoundsScale;
+	Parameters->RWClusterBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(ClusterBuffer));
 	Parameters->WorkingColorSpaceToSRGB = FMatrix44f(UE::Color::FColorSpaceTransform::GetWorkingColorSpaceToSRGB());
 	Parameters->RWSplatBuffer = GraphBuilder.CreateUAV(GraphBuilder.RegisterExternalBuffer(SplatBuffer));
 
@@ -290,6 +295,10 @@ void FNiagaraRendererSplats::CollectSplatProxies_RenderThread(FRDGBuilder& Graph
 
 	FGaussianSplatRenderProxy& SplatProxy = DynamicData->Proxy;
 	SplatProxy.NumSplats = NumSplats;
+	SplatProxy.FinestLODLevel = 0;
+	SplatProxy.LODSplatCounts = { NumSplats };
+	SplatProxy.NumClusters = FMath::DivideAndRoundUp(NumSplats, NiagaraGaussianSplat::SplatsPerCluster);
+	SplatProxy.ClusterBuffer = ClusterBuffer;
 	SplatProxy.GpuBuffer = SplatBuffer;
 	SplatProxy.GpuDataStride = SplatStride;
 	OutProxies.Add(&SplatProxy);

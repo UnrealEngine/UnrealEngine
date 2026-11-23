@@ -8,20 +8,6 @@
 
 #define UE_API GAUSSIANSPLATNIAGARA_API
 
-USTRUCT()
-struct FNiagaraGaussianSplatWriterBounds
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category = "Bounds")
-	FVector Min = FVector(-1000.0);
-
-	UPROPERTY(EditAnywhere, Category = "Bounds")
-	FVector Max = FVector(1000.0);
-
-	bool operator==(const FNiagaraGaussianSplatWriterBounds& Other) const { return Min == Other.Min && Max == Other.Max; }
-};
-
 UCLASS(EditInlineNew, meta = (DisplayName = "Gaussian Splat Writer", Experimental, Valkyrie_DevelopmentStatus = "Experimental", UEFN_DevelopmentStatus = "Experimental"), Blueprintable, BlueprintType, MinimalAPI)
 class UNiagaraDataInterfaceGaussianSplatWriter : public UNiagaraDataInterfaceRWBase
 {
@@ -73,10 +59,6 @@ public:
 	/** Coordinate space for spherical harmonic evaluation */
 	UPROPERTY()
 	TOptional<EGaussianSplatCoordinateSpace> SHCoordinateSpace;
-
-	/** Quantization bounds for position */
-	UPROPERTY(EditAnywhere, Category = "Quantization")
-	TOptional<FNiagaraGaussianSplatWriterBounds> PositionBounds;
 
 	/** Quantization bounds for scale */
 	UPROPERTY(EditAnywhere, Category = "Quantization", meta = (ClampMin = "0.0001", DefaultSome = "100.0"))
