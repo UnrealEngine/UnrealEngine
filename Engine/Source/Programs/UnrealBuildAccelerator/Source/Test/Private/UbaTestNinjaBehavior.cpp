@@ -229,6 +229,29 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST(NinjaBehavior, DirectoryFreshness)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("inputs/file", TCV("input")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule make\n  command = mkdir -p $out\n"
+				"build output: make | inputs\nbuild ordered: make || inputs\nbuild all: phony output ordered\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaNoop(f));
+			StringBuffer<> output(f.dir), ordered(f.dir), inputs(f.dir);
+			struct stat outStat, orderStat;
+			CHECK_TRUE(stat(output.Append(TCV("output")).data, &outStat) == 0 && stat(ordered.Append(TCV("ordered")).data, &orderStat) == 0);
+			timespec times[] = {{0, UTIME_OMIT}, {Max(outStat.st_mtim.tv_sec, orderStat.st_mtim.tv_sec) + 10, 0}};
+			CHECK_TRUE(utimensat(AT_FDCWD, inputs.Append(TCV("inputs")).data, times, 0) == 0);
+			CHECK_TRUE(f.Run("-n -v"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("mkdir -p output")) && !ToView(f.output).Contains(TCV("mkdir -p ordered")));
+			CHECK_TRUE(DeleteAllFiles(logger, inputs.data));
+			CHECK_TRUE(f.Run("-n -d explain") && ToView(f.output).Contains(TCV("UTD[missing-input]: output")));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, GeneratedOrderOnly)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)

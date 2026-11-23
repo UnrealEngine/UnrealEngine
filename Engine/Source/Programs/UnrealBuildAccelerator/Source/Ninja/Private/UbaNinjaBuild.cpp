@@ -3,7 +3,6 @@
 #include "UbaNinjaBuild.h"
 #include "UbaCacheClient.h"
 #include "UbaDirectoryIterator.h"
-#include "UbaDirectoryTableHolder.h" // for GetDirKey helper
 #include "UbaFile.h"
 #include "UbaHash.h"
 #include "UbaLogger.h"
@@ -90,13 +89,12 @@ namespace uba
 		// (ninja semantics: ordering only, not freshness).
 		struct DirEntry
 		{
-			StringKey key;        // lowercased-dir hash (mtime-cache key scheme)
 			u32       pathOffset; // into dirPathBuf (trailing sep included)
 			u32       pathLen;
 		};
 		Vector<tchar>    dirPathBuf;
 		Vector<DirEntry> uniqueDirs;
-		UnorderedMap<StringKey, u32> dirKeyToIndex; // dedup
+		UnorderedSet<StringKey> registeredDirs;
 		dirPathBuf.reserve(1 * 1024 * 1024);
 		uniqueDirs.reserve(16384);
 
@@ -120,23 +118,36 @@ namespace uba
 		expandBuf.reserve(1024);
 		Vector<u64> registeredDepPathBits((logIndex.depPaths.size() + 63) / 64, 0);
 
+		UnorderedMap<StringKey, u64> mtimeByFileKey, directoryMtimes;
+		mtimeByFileKey.reserve(256 * 1024);
+
 		// Register directory (deduped). Stored path always ends with a separator.
-		auto registerDir = [&](StringView absFilePath)
+		auto registerDir = [&](StringView absFilePath, StringKey fileKey)
 		{
-			StringBuffer<MaxPath> dirPath;
-			const tchar*      lastSlash;
-			StringKey         dirKey;
-			if (!GetDirKey(dirKey, dirPath, lastSlash, absFilePath))
+			StringView dirPath = absFilePath.GetPath(true);
+			if (!IsWindows && dirPath.IsEmpty() && IsAbsolutePath(absFilePath))
+				dirPath = absFilePath.SubStr(0, 1);
+			if (dirPath.IsEmpty())
 				return;
-			auto ins = dirKeyToIndex.emplace(dirKey, u32(uniqueDirs.size()));
-			if (ins.second)
+			if (dirPath.count == absFilePath.count)
 			{
-				dirPath.EnsureEndsWithSlash();
+				// A filesystem root has no parent to enumerate it.
+				auto ins = directoryMtimes.try_emplace(fileKey, 0);
+				if (ins.second)
+				{
+					StringBuffer<> root(absFilePath);
+					FileBasicInformation info;
+					if (GetFileBasicInformation(info, logger, root.data, false))
+						ins.first->second = info.lastWriteTime;
+				}
+				return;
+			}
+			if (registeredDirs.insert(CaseInsensitiveFs ? ToStringKeyLower(dirPath) : ToStringKey(dirPath)).second)
+			{
 				u32 dirOff = u32(dirPathBuf.size());
 				dirPathBuf.resize(dirOff + dirPath.count);
 				memcpy(dirPathBuf.data() + dirOff, dirPath.data, dirPath.count * sizeof(tchar));
 				DirEntry de;
-				de.key        = dirKey;
 				de.pathOffset = dirOff;
 				de.pathLen    = dirPath.count;
 				uniqueDirs.push_back(de);
@@ -177,7 +188,7 @@ namespace uba
 				? ToStringKeyLower(StringView(absBuf.data, absBuf.count))
 				: ToStringKeyNoCheck(absBuf.data, absBuf.count);
 
-			registerDir(StringView(absBuf.data, absBuf.count));
+			registerDir(absBuf, fileKey);
 
 			pathKeys.push_back(fileKey);
 			return fileKey;
@@ -227,7 +238,7 @@ namespace uba
 						if (registered & bit) continue;
 						registered |= bit;
 						const auto& path = logIndex.depPaths[pathId];
-						registerDir(StringView(logIndex.depPathBuf.data() + path.offset, path.len));
+						registerDir(StringView(logIndex.depPathBuf.data() + path.offset, path.len), path.key);
 					}
 				}
 			}
@@ -236,29 +247,24 @@ namespace uba
 		u64 tAfterCollect = GetTime();
 
 		// Phase 2: parallel directory stat. Each unique parent dir walked once
-		// via TraverseDir; mtimes go into a shared map keyed by lowercased-full-path.
-		UnorderedMap<StringKey, u64> mtimeByFileKey;
-		mtimeByFileKey.reserve(256 * 1024);
+		// via TraverseDir; cache files and directories by full path.
 		Futex mtimeLock;
 
 		if (!uniqueDirs.empty())
 		{
 			IndexContainer container(uniqueDirs.size());
 			workManager.ParallelFor(0, container,
-				// `local` captured per-worker; reused across that worker's dirs.
-				[&, local = Vector<std::pair<StringKey, u64>>()](const WorkContext&, auto& it) mutable
+				[&, local = Vector<std::pair<StringKey, u64>>(), dirs = Vector<std::pair<StringKey, u64>>()](const WorkContext&, auto& it) mutable
 				{
 					if (local.capacity() == 0) local.reserve(128);
 					local.clear();
+					dirs.clear();
 
 					const DirEntry& de = uniqueDirs[it.index];
 					StringView dirPath(dirPathBuf.data() + de.pathOffset, de.pathLen);
 
 					TraverseDir(logger, dirPath, [&](const DirectoryEntry& entry)
 						{
-							if (IsDirectory(entry.attributes))
-								return;
-
 							StringBuffer<MaxPath> full;
 							full.Append(dirPath);
 							full.Append(entry.name, entry.nameLen);
@@ -266,14 +272,16 @@ namespace uba
 							StringKey fileKey = CaseInsensitiveFs
 								? ToStringKeyLower(StringView(full.data, full.count))
 								: ToStringKeyNoCheck(full.data, full.count);
-							local.emplace_back(fileKey, entry.lastWritten);
+							(IsDirectory(entry.attributes) ? dirs : local).emplace_back(fileKey, entry.lastWritten);
 						});
 
-					if (!local.empty())
+					if (!local.empty() || !dirs.empty())
 					{
 						SCOPED_FUTEX(mtimeLock, lock);
 						for (auto& kv : local)
 							mtimeByFileKey.emplace(kv.first, kv.second);
+						for (auto& kv : dirs)
+							directoryMtimes.emplace(kv.first, kv.second);
 					}
 				}, TCV("UpToDateStatDir"));
 		}
@@ -283,10 +291,17 @@ namespace uba
 		// Phase 3: per-edge freshness check (Pass A). Independent O(1) lookups on mtimeByFileKey.
 		Vector<u8> clean(edgeCount, 0);
 
-		auto getMtime = [&](StringKey key) -> u64
+		auto getMtime = [&](StringKey key, bool* directoryOutput = nullptr) -> u64
 		{
 			auto it = mtimeByFileKey.find(key);
-			return it == mtimeByFileKey.end() ? 0 : it->second;
+			if (it != mtimeByFileKey.end())
+				return it->second;
+			auto dir = directoryMtimes.find(key);
+			if (dir == directoryMtimes.end())
+				return 0;
+			if (directoryOutput)
+				*directoryOutput = true;
+			return dir->second;
 		};
 
 		// DBG: dirty-reason counters (indexed by reason id)
@@ -334,19 +349,20 @@ namespace uba
 
 				// 1. Outputs exist on disk (skipped for phony_output).
 				bool anyMissing = false;
+				bool directoryOutput = false;
 				u64 minOutStat = ~u64(0);
 				if (!edge.phonyOutput)
 				{
 					for (u32 k = ep.outStart; k < ep.outEnd; ++k)
 					{
-						u64 t = getMtime(pathKeys[k]);
+						u64 t = getMtime(pathKeys[k], &directoryOutput);
 						if (!t) { anyMissing = true; break; }
 						if (t < minOutStat) minOutStat = t;
 					}
 					if (!anyMissing)
 						for (u32 k = ep.implOStart; k < ep.implOEnd; ++k)
 						{
-							u64 t = getMtime(pathKeys[k]);
+							u64 t = getMtime(pathKeys[k], &directoryOutput);
 							if (!t) { anyMissing = true; break; }
 							if (t < minOutStat) minOutStat = t;
 						}
@@ -405,41 +421,21 @@ namespace uba
 				}
 
 				// 3. Declared input freshness
-				bool inputNewer = false;
-				u32 whichInput = ~0u;
-				u32 whichInputIdKind = 0; // 0=input, 1=implicitDep
-				u32 whichInputEdgeIdx = 0;
-				u64 whichInputMtime = 0;
-				for (u32 k = ep.inStart; k < ep.inEnd; ++k)
+				// Suppress a directory-producing rule only if all its freshness inputs are present.
+				for (u32 k = ep.inStart; k < ep.implIEnd; ++k)
 				{
 					u64 t = getMtime(pathKeys[k]);
-					if (t > minOut) { inputNewer = true; whichInput = k - ep.inStart; whichInputIdKind = 0; whichInputEdgeIdx = k; whichInputMtime = t; break; }
-				}
-				if (!inputNewer)
-					for (u32 k = ep.implIStart; k < ep.implIEnd; ++k)
-					{
-						u64 t = getMtime(pathKeys[k]);
-						if (t > minOut) { inputNewer = true; whichInput = k - ep.implIStart; whichInputIdKind = 1; whichInputEdgeIdx = k; whichInputMtime = t; break; }
-					}
-				if (inputNewer)
-				{
+					if (t <= minOut && (t || !directoryOutput))
+						continue;
 					++dbgReason[4];
 					if (explain || dbgReason[4] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
-						// Find the input's stringId
-						u32 inputStringId = 0;
-						if (whichInputIdKind == 0 && whichInput < edge.inputs.size())
-							inputStringId = edge.inputs[whichInput];
-						else if (whichInputIdKind == 1 && whichInput < edge.implicitDeps.size())
-							inputStringId = edge.implicitDeps[whichInput];
-						auto in = stringPool.GetString(inputStringId);
-						logger.Logf(explainLevel, TC("UTD[input-newer]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
-							n.length, n.data, in.length, in.data,
-							whichInputIdKind == 0 ? TC("declared") : TC("implicit"),
-							(unsigned long long)whichInputMtime, (unsigned long long)minOut,
-							(long long)(whichInputMtime - minOut));
-						(void)whichInputEdgeIdx;
+						bool implicit = k >= ep.implIStart;
+						auto in = stringPool.GetString(implicit ? edge.implicitDeps[k - ep.implIStart] : edge.inputs[k - ep.inStart]);
+						logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
+							t ? TC("input-newer") : TC("missing-input"), n.length, n.data, in.length, in.data,
+							implicit ? TC("implicit") : TC("declared"), (unsigned long long)t, (unsigned long long)minOut, (long long)(t - minOut));
 					}
 					return;
 				}
@@ -449,26 +445,20 @@ namespace uba
 				if (depIt != logIndex.depsByOutputKey.end())
 				{
 					const auto& de = depIt->second;
-					u32 whichDep = ~0u;
-					u64 whichDepT = 0;
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
-						u64 t = getMtime(logIndex.GetDep(de.depOffset + k).key);
-						if (!t) continue;
-						if (t > minOut) { inputNewer = true; whichDep = k; whichDepT = t; break; }
-					}
-					if (inputNewer)
-					{
+						const auto& path = logIndex.GetDep(de.depOffset + k);
+						u64 t = getMtime(path.key);
+						if (t <= minOut && (t || !directoryOutput))
+							continue;
 						++dbgReason[5];
-						if ((explain || dbgReason[5] <= 3) && whichDep != ~0u)
+						if (explain || dbgReason[5] <= 3)
 						{
 							auto n = dbgFirstOutName(i);
-							const auto& path = logIndex.GetDep(de.depOffset + whichDep);
-							logger.Logf(explainLevel, TC("UTD[dep-newer]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
-								n.length, n.data,
+							logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
+								t ? TC("dep-newer") : TC("missing-dep"), n.length, n.data,
 								path.len, logIndex.depPathBuf.data() + path.offset,
-								(unsigned long long)whichDepT, (unsigned long long)minOut,
-								(long long)(whichDepT - minOut));
+								(unsigned long long)t, (unsigned long long)minOut, (long long)(t - minOut));
 						}
 						return;
 					}
