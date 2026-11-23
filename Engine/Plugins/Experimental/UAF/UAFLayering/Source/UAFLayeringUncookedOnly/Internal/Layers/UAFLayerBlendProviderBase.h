@@ -19,7 +19,7 @@ class IPropertyRowGenerator;
 class URigVMPin;
 class SWidget;
 
-USTRUCT(meta=(Hidden))
+USTRUCT(meta=(Hidden, PythonType))
 struct FUAFLayerBlendProviderBase
 {
 	GENERATED_BODY()
