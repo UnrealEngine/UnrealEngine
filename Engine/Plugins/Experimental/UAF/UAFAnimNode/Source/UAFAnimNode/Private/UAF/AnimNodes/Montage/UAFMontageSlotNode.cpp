@@ -95,6 +95,11 @@ namespace UE::UAF
 
 		// Create nodes that are required based on the updated montage data
 		UpdateNodeTree(Context);
+
+		if (Data.bSupportInertialization)
+		{
+			UpdateInertializationDeficit(FMath::Abs(Context.GetDeltaTime()));
+		}
 	}
 
 	void FUAFMontageSlotNode::PostUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -410,10 +415,12 @@ namespace UE::UAF
 	{
 		TArray<FActiveMontageEntry>& TrackedMontageData = MontageSlotData.GetMontageEntries();
 
-		const TOptional<FSlotInertialization> Inertialization = FindInertialization(Context);
+		TOptional<FSlotInertialization> Inertialization = FindInertialization(Context);
 		const bool bPerformInertialization = Inertialization.IsSet() && SlotPoseBuffer.Num() > 0;
 		if (bPerformInertialization)
 		{
+			Inertialization->Duration = ApplyInertializationDeficit(Inertialization->Duration);
+
 			// The slot abandons the old tree and rebuilds it from the up-to-date montage data.
 			// The inertialization transition hides the change.
 			// On blending in a montage with inertialization this is most likely only that montage, unless it was played with bStopAllMontages == false.
@@ -558,6 +565,51 @@ namespace UE::UAF
 		Inertialization.Duration = SlotRequest->Duration;
 		Inertialization.BlendOption = SlotRequest->bUseBlendMode ? SlotRequest->BlendMode : UE::Anim::DefaultBlendOption;
 		return Inertialization;
+	}
+
+	const FUAFMontageInertialTransitionNode* FUAFMontageSlotNode::FindRunningInertialTransition() const
+	{
+		const FUAFMontageInertialTransitionNode* InertialTransition = Cast<FUAFMontageInertialTransitionNode>(GetFirstChild());
+		return (InertialTransition != nullptr && !InertialTransition->IsComplete()) ? InertialTransition : nullptr;
+	}
+
+	float FUAFMontageSlotNode::ApplyInertializationDeficit(const float RequestedDuration)
+	{
+		// Dead blending cross-fades the extrapolated source out instead of carrying it forward, and FAnimNode_DeadBlending has no deficit either.
+		if (Data.InertializationMode == EUAFMontageSlotInertializationMode::DeadBlend)
+		{
+			return RequestedDuration;
+		}
+
+		// An inertialization that interrupts nothing starts a new chain of interruptions.
+		// The last chain can still hold a deficit, because the slot updates before its child and misses the update on which that child completes.
+		const FUAFMontageInertialTransitionNode* InterruptedTransition = FindRunningInertialTransition();
+		if (InterruptedTransition == nullptr)
+		{
+			InertializationDeficit = 0.0f;
+			return RequestedDuration;
+		}
+
+		// The first interruption only records the lost time, so a montage interrupted once still blends for its full duration.
+		const bool bApplyDeficit = InertializationDeficit > 0.0f;
+		InertializationDeficit = InterruptedTransition->GetTimeRemaining();
+		return bApplyDeficit ? FMath::Max(RequestedDuration - InertializationDeficit, 0.0f) : RequestedDuration;
+	}
+
+	void FUAFMontageSlotNode::UpdateInertializationDeficit(const float DeltaTime)
+	{
+		if (InertializationDeficit <= 0.0f)
+		{
+			return;
+		}
+
+		if (FindRunningInertialTransition() == nullptr)
+		{
+			InertializationDeficit = 0.0f;
+			return;
+		}
+
+		InertializationDeficit -= FMath::Min(InertializationDeficit, DeltaTime);
 	}
 
 	void FUAFMontageSlotNode::CreateInertializationTransition(FUAFAnimGraphUpdateContext& Context, const FSlotInertialization& Inertialization)

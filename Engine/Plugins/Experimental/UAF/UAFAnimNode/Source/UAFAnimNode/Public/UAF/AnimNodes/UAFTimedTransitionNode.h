@@ -51,6 +51,14 @@ namespace UE::UAF
 		UE_API virtual FUAFAnimNodePtr ReleaseTarget() override;
 		virtual bool IsComplete() const override;
 
+		
+		 // Returns the time left in this transition in seconds.
+		 // It is zero once the transition is complete and never negative.
+		[[nodiscard]] float GetTimeRemaining() const
+		{
+			return TimeRemaining;
+		}
+
 		// ITransitionContainer impl
 		UE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
 		

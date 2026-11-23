@@ -136,9 +136,13 @@ namespace UE::UAF::Tests::MontageSlotInertialization
 		return ProbeDesc;
 	}
 
-	FMontageBlendSettings MakeInertialBlendSettings(EAlphaBlendOption InBlendOption = EAlphaBlendOption::Linear)
+	// Replays interrupt a long inertialization, and 7 updates apart no remaining time lands exactly on an update.
+	constexpr float ReplayInertializationDuration = 1.0f;
+	constexpr int32 ReplayIntervalTicks = 7;
+
+	FMontageBlendSettings MakeInertialBlendSettings(EAlphaBlendOption InBlendOption = EAlphaBlendOption::Linear, float InDuration = InertializationDuration)
 	{
-		FMontageBlendSettings Settings(InertializationDuration);
+		FMontageBlendSettings Settings(InDuration);
 		Settings.BlendMode = EMontageBlendMode::Inertialization;
 		Settings.Blend.BlendOption = InBlendOption;
 		return Settings;
@@ -306,6 +310,29 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 		}
 
 		return Assert.IsTrue(Transition == UE::UAF::ETestInertializationTransition::None, TEXT("The inertialization transition was not pruned after its duration"));
+	}
+
+	// Replays the montage with a long inertialization, ticks once and returns what the probe saw.
+	// Fails unless the slot built a new inertialization transition for the replay.
+	[[nodiscard]] bool ReplayAndRecord(UE::UAF::FTestInertializationRecord& OutRecord)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		const FMontageBlendSettings Settings = MakeInertialBlendSettings(EAlphaBlendOption::Linear, ReplayInertializationDuration);
+		if (!Assert.IsTrue(MeshComponent->GetAnimInstance()->Montage_PlayWithBlendSettings(Montage.Get(), Settings) > 0.0f, TEXT("The montage did not play")))
+		{
+			return false;
+		}
+
+		const int32 NumUpdatesBefore = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializations.Num();
+		Tick(1);
+		if (!Assert.IsTrue(UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializations.Num() > NumUpdatesBefore, TEXT("The slot did not update this tick")))
+		{
+			return false;
+		}
+
+		OutRecord = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializations.Last();
+		return Assert.IsTrue(OutRecord.bNewTransition, TEXT("The slot did not build a new inertialization transition for the replay"));
 	}
 
 	// Puts a spawn modifier notify state with no SiteTag on the sequence the montage plays, over [InStart, InStart + InDuration].
@@ -599,6 +626,130 @@ TEST_CLASS(FUAFMontageSlotInertializationTests, "Animation.UAF.Montage")
 
 		ASSERT_THAT(IsTrue(TickUntilSettled(MontagePoseAlpha)));
 		ASSERT_THAT(IsNear(0.0, MontagePoseAlpha, 0.01));
+	}
+
+	TEST_METHOD(InertialReplay_FirstInterruptionBlendsForTheFullDuration)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true)));
+
+		UE::UAF::FTestInertializationRecord Record;
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		ASSERT_THAT(IsNear(ReplayInertializationDuration - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+
+		// The first interruption only records the time the first inertialization had left.
+		Tick(ReplayIntervalTicks - 1);
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		ASSERT_THAT(IsNear(ReplayInertializationDuration - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+	}
+
+	TEST_METHOD(InertialReplay_SecondInterruptionIsShortenedByTheTimeLeft)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true)));
+
+		UE::UAF::FTestInertializationRecord Record;
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		Tick(ReplayIntervalTicks - 1);
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		Tick(ReplayIntervalTicks - 1);
+
+		// The slot reads the time left in the interrupted inertialization before that inertialization updates, so it sees the last recorded value.
+		const float TimeLeft = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializations.Last().TimeRemaining;
+		ASSERT_THAT(IsTrue(TimeLeft > 0.0f, TEXT("The second inertialization completed before it was interrupted")));
+
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		ASSERT_THAT(IsNear(ReplayInertializationDuration - TimeLeft - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+	}
+
+	TEST_METHOD(InertialReplay_DeficitClearsOnceATransitionCompletes)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true)));
+
+		// Three replays leave a shortened inertialization and a deficit behind.
+		UE::UAF::FTestInertializationRecord Record;
+		for (int32 ReplayIndex = 0; ReplayIndex < 3; ++ReplayIndex)
+		{
+			if (ReplayIndex > 0)
+			{
+				Tick(ReplayIntervalTicks - 1);
+			}
+			ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		}
+		ASSERT_THAT(IsTrue(Record.TimeRemaining < ReplayInertializationDuration - DeltaTime - 0.1f, TEXT("The third replay was not shortened")));
+
+		// The slot prunes the completed inertialization on the update after it completes, so the next replay lands on exactly that update.
+		bool bCompleted = false;
+		for (int32 TickIndex = 0; TickIndex < 30 && !bCompleted; ++TickIndex)
+		{
+			Tick(1);
+			const UE::UAF::FTestInertializationRecord& Last = UE::UAF::FUAFTestMontageSlotProbeNode::RecordedInertializations.Last();
+			bCompleted = Last.Transition == UE::UAF::ETestInertializationTransition::Inertial && Last.TimeRemaining <= 0.0f;
+		}
+		ASSERT_THAT(IsTrue(bCompleted, TEXT("The shortened inertialization never completed")));
+
+		// A replay that interrupts nothing starts a new chain, so the replay after it is a first interruption again.
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		ASSERT_THAT(IsNear(ReplayInertializationDuration - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+		Tick(ReplayIntervalTicks - 1);
+		ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+		ASSERT_THAT(IsNear(ReplayInertializationDuration - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+	}
+
+	TEST_METHOD(DeadBlendReplay_IsNeverShortened)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true, UE::UAF::EUAFMontageSlotInertializationMode::DeadBlend)));
+
+		UE::UAF::FTestInertializationRecord Record;
+		for (int32 ReplayIndex = 0; ReplayIndex < 3; ++ReplayIndex)
+		{
+			if (ReplayIndex > 0)
+			{
+				Tick(ReplayIntervalTicks - 1);
+			}
+			ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+			ASSERT_THAT(IsTrue(Record.Transition == UE::UAF::ETestInertializationTransition::DeadBlend));
+			ASSERT_THAT(IsNear(ReplayInertializationDuration - DeltaTime, Record.TimeRemaining, 1.0e-3f));
+		}
+	}
+
+	TEST_METHOD(InertialReplay_MovingMontageDoesNotOvershoot)
+	{
+		using namespace UE::UAF::Tests::MontageSlotInertialization;
+
+		// A montage that moves like locomotion, replayed into itself while each long inertialization still runs, as in the reported contortion.
+		const FVector MontageVelocity(0.0, 300.0, 0.0);
+		UAnimSequence* MovingSequence = CreateOffsetPoseSequence(MeshComponent->GetSkeletalMeshAsset()->GetSkeleton(), MontagePoseOffset, 10.0f, MontageVelocity);
+		Montage.Reset(UAnimMontage::CreateSlotAnimationAsDynamicMontage(MovingSequence, FAnimSlotGroup::DefaultSlotName, 0.0f, 0.0f));
+		ASSERT_THAT(IsNotNull(Montage.Get()));
+
+		ASSERT_THAT(IsTrue(StartSystem(/*bSupportInertialization*/ true)));
+		const double ReferenceY = InputPoseTranslation.Y - InputPoseOffset.Y;
+
+		constexpr int32 NumReplays = 4;
+		constexpr int32 ReplayGapTicks = 8;
+		double HighestY = -UE_BIG_NUMBER;
+		UE::UAF::FTestInertializationRecord Record;
+		for (int32 ReplayIndex = 0; ReplayIndex < NumReplays; ++ReplayIndex)
+		{
+			ASSERT_THAT(IsTrue(ReplayAndRecord(Record)));
+			Tick(ReplayGapTicks - 1);
+			for (const FVector& Translation : UE::UAF::FUAFTestMontageSlotProbeAnimOp::RecordedTranslations)
+			{
+				HighestY = FMath::Max(HighestY, Translation.Y - ReferenceY);
+			}
+		}
+
+		// Between replays the montage pose climbs from 100 to about 180 cm.
+		// Inertializing with the overshoot guards and the deficit peaks at about 240 cm.
+		// Extrapolating every replay's velocity without them carries the pose to about 390 cm.
+		ASSERT_THAT(IsTrue(HighestY < 300.0, FString::Printf(TEXT("The replayed montage overshot to %.1f cm"), HighestY)));
 	}
 };
 
