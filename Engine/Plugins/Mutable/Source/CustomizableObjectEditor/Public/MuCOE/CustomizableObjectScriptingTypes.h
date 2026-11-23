@@ -143,7 +143,7 @@ struct FCustomizableObjectScriptingLayoutUVInfo
 	TArray<FCustomizableObjectScriptingLayoutBlockInfo> AutomaticBlocks;
 };
 
-/** A pin of a Customizable Object graph node. */
+/** A pin of a Customizable Object graph node. Its settings and editing options are in its node's PinDetails. */
 USTRUCT(BlueprintType)
 struct FCustomizableObjectScriptingPinInfo
 {
@@ -157,10 +157,6 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Name;
 
-	/** Name the graph editor shows. Functions also accept it in place of Name. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	FString DisplayName;
-
 	/** "Input" or "Output". */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Direction;
@@ -168,6 +164,26 @@ struct FCustomizableObjectScriptingPinInfo
 	/** Pin category, e.g. "Mesh", "Material" or "Float". Only pins of compatible types can be linked. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinType;
+
+	/** Paths of the pins linked to this pin, in the order they were linked (AddLink adds at the end), which can matter: e.g. the
+	 * options of an Object Group node follow the order of the links to its Objects pin. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FString> LinkedPinPaths;
+};
+
+/** The settings and editing options of a pin of a Customizable Object graph node. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingPinDetails
+{
+	GENERATED_BODY()
+
+	/** Path of the pin, as its FCustomizableObjectScriptingPinInfo::Path. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Path;
+
+	/** Name the graph editor shows. Functions also accept it in place of the pin's Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString DisplayName;
 
 	/** Pin sub-category, empty if none. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
@@ -183,31 +199,10 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FName> AllowedPinSubTypes;
 
-	/** True if the pin accepts several links. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bIsArray = false;
-
-	/** True if the pin is hidden, as the Pin Viewer's visibility box sets it (SetPinHidden). */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bIsHidden = false;
-
 	/** Name typed in the pin's name box in the graph editor, e.g. the morph a Mesh Morph Stack Definition input applies.
 	 * Only for pins with bCanRename. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString EditableName;
-
-	/** True if SetPinName can set the pin's EditableName. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bCanRename = false;
-
-	/** True if RemovePin can remove the pin, e.g. a pin added with AddPin. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bCanRemove = false;
-
-	/** Paths of the pins linked to this pin, in the order they were linked (AddLink adds at the end), which can matter: e.g. the
-	 * options of an Object Group node follow the order of the links to its Objects pin. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	TArray<FString> LinkedPinPaths;
 
 	/** The pin's settings, which SetPinProperties sets, as the node's Pin Viewer edits them: e.g. the PinMode ("Texture Parameter
 	 * Mode") of a Mesh Section's texture pin. Empty for pins without settings. */
@@ -217,6 +212,22 @@ struct FCustomizableObjectScriptingPinInfo
 	/** Number of UV layouts of a mesh pin, one per UV channel. Read them with GetLayoutInfo. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	int32 NumLayouts = 0;
+
+	/** True if the pin accepts several links. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bIsArray = false;
+
+	/** True if the pin is hidden, as the Pin Viewer's visibility box sets it (SetPinHidden). */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bIsHidden = false;
+
+	/** True if SetPinName can set the pin's EditableName. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bCanRename = false;
+
+	/** True if RemovePin can remove the pin, e.g. a pin added with AddPin. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bCanRemove = false;
 };
 
 /** A node of a Customizable Object graph, or a comment. */
@@ -244,9 +255,6 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FVector2D Position = FVector2D::ZeroVector;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bIsComment = false;
-
 	/** Text of a comment box, or the comment bubble shown above any other node. Set it with SetNodeComment. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Comment;
@@ -259,14 +267,6 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FLinearColor CommentColor = FLinearColor::White;
 
-	/** False for a node RemoveNodes refuses, e.g. the base Object node. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bCanDelete = true;
-
-	/** True if AddPin can add pins to the node: it has an "Add pin" button in the graph editor. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	bool bCanAddPin = false;
-
 	/** For an External Pin node: path of the object of the Expose Pin node it takes its value from. Set it with SetExternalPinSource. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString ExternalPinSourceObject;
@@ -278,6 +278,10 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPinInfo> Pins;
 
+	/** The settings and editing options of the node's pins, in the order of Pins. Only filled by the functions returning a single node. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingPinDetails> PinDetails;
+
 	/** Only filled by the functions returning a single node. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
@@ -285,6 +289,17 @@ struct FCustomizableObjectScriptingNodeInfo
 	/** Number of the node's own UV layouts (e.g. an Edit Mesh Section's). Read them with GetLayoutInfo. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	int32 NumLayouts = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bIsComment = false;
+
+	/** False for a node RemoveNodes refuses, e.g. the base Object node. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bCanDelete = true;
+
+	/** True if AddPin can add pins to the node: it has an "Add pin" button in the graph editor. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bCanAddPin = false;
 };
 
 /** A link from an output pin to an input pin. */
@@ -332,6 +347,21 @@ struct FCustomizableObjectScriptingNodeTypeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Category;
 
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString ToolTip;
+
+	/** Pins of a new node. Some nodes add pins later, from their properties (e.g. a Skeletal Mesh node from its mesh). Only filled by GetNodeTypeInfo. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingPinInfo> Pins;
+
+	/** The settings and editing options of those pins, in the order of Pins. Only filled by GetNodeTypeInfo. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingPinDetails> PinDetails;
+
+	/** Settable properties, with the values of a new node. Only filled by GetNodeTypeInfo. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
+
 	/**
 	 * True if the graph editor's context menu offers the node type. Types it does not offer are legacy ones kept to load old
 	 * graphs (e.g. the type-specific switches, replaced by UCONodeSwitch with a PinType) or nodes the editor creates itself
@@ -341,21 +371,10 @@ struct FCustomizableObjectScriptingNodeTypeInfo
 	bool bIsInContextMenu = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	FString ToolTip;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	bool bIsExperimental = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	bool bIsDeprecated = false;
-
-	/** Pins of a new node. Some nodes add pins later, from their properties (e.g. a Skeletal Mesh node from its mesh). Only filled by GetNodeTypeInfo. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	TArray<FCustomizableObjectScriptingPinInfo> Pins;
-
-	/** Settable properties, with the values of a new node. Only filled by GetNodeTypeInfo. */
-	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
-	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
 };
 
 /** A parameter of a compiled Customizable Object. */

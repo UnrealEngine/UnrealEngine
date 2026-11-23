@@ -1192,53 +1192,88 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	TArray<FCustomizableObjectScriptingPinInfo> GetPinInfos(const UEdGraphNode* Node)
+	/** The pins the scripting functions list for a node, in its pin order: all but orphaned ones. */
+	TArray<const UEdGraphPin*> GetListedPins(const UEdGraphNode* Node)
 	{
-		TArray<FCustomizableObjectScriptingPinInfo> Result;
+		TArray<const UEdGraphPin*> Pins;
+		Pins.Reserve(Node->Pins.Num());
 		for (const UEdGraphPin* Pin : Node->Pins)
 		{
-			if (!Pin || Pin->bOrphanedPin)
+			if (Pin && !Pin->bOrphanedPin)
 			{
-				continue;
+				Pins.Add(Pin);
 			}
+		}
 
+		return Pins;
+	}
+
+
+	/** FCustomizableObjectScriptingNodeInfo::Pins: the pins GetListedPins lists. */
+	TArray<FCustomizableObjectScriptingPinInfo> GetPinInfos(const UEdGraphNode* Node)
+	{
+		const TArray<const UEdGraphPin*> Pins = GetListedPins(Node);
+		TArray<FCustomizableObjectScriptingPinInfo> Result;
+		Result.Reserve(Pins.Num());
+		for (const UEdGraphPin* Pin : Pins)
+		{
 			FCustomizableObjectScriptingPinInfo& Info = Result.AddDefaulted_GetRef();
 			Info.Path = GetPinPath(Pin);
 			Info.Name = Pin->PinName.ToString();
-			Info.DisplayName = Node->GetPinDisplayName(Pin).ToString();
 			Info.Direction = Pin->Direction == EGPD_Input ? TEXT("Input") : TEXT("Output");
 			Info.PinType = Pin->PinType.PinCategory.ToString();
-			if (!Pin->PinType.PinSubCategory.IsNone())
-			{
-				Info.PinSubType = Pin->PinType.PinSubCategory.ToString();
-			}
-
-			Info.bIsArray = Pin->PinType.IsArray();
-			Info.bIsHidden = Pin->bHidden;
-			if (const UCustomizableObjectNode* TypedNode = Cast<UCustomizableObjectNode>(Node))
-			{
-				// Only asked for renamable pins: nodes may ensure otherwise (e.g. UCustomizableObjectNodeMeshMorphStackDefinition)
-				Info.bCanRename = TypedNode->CanRenamePin(*Pin);
-				if (Info.bCanRename)
-				{
-					Info.EditableName = TypedNode->GetPinEditableName(*Pin).ToString();
-				}
-
-				Info.bCanRemove = TypedNode->CanPinBeRemoved(*Pin);
-				Info.AllowedPinTypes = TypedNode->GetPinAllowedTypes(*Pin);
-				Info.AllowedPinSubTypes = TypedNode->GetPinAllowedSubTypes(*Pin);
-				const UCustomizableObjectNodePinData* PinData = TypedNode->GetPinData(*Pin);
-				const UCustomizableObjectNodePinData* NewPinData = PinData ? GetNewPinData(Pin, PinData) : nullptr;
-				Info.Properties = GetPropertyInfos(PinData, GetSettablePinProperties(PinData), NewPinData);
-				Info.NumLayouts = GetLayouts(PinData).Num();
-			}
-
 			for (const UEdGraphPin* Linked : Pin->LinkedTo)
 			{
 				if (Linked && Linked->GetOwningNode())
 				{
 					Info.LinkedPinPaths.Add(GetPinPath(Linked));
 				}
+			}
+		}
+
+		return Result;
+	}
+
+
+	/** FCustomizableObjectScriptingNodeInfo::PinDetails, in the order of GetPinInfos. */
+	TArray<FCustomizableObjectScriptingPinDetails> GetPinDetails(const UEdGraphNode* Node)
+	{
+		const TArray<const UEdGraphPin*> Pins = GetListedPins(Node);
+		const UCustomizableObjectNode* TypedNode = Cast<UCustomizableObjectNode>(Node);
+		TArray<FCustomizableObjectScriptingPinDetails> Result;
+		Result.Reserve(Pins.Num());
+		for (const UEdGraphPin* Pin : Pins)
+		{
+			FCustomizableObjectScriptingPinDetails& Details = Result.AddDefaulted_GetRef();
+			Details.Path = GetPinPath(Pin);
+			const FText DisplayName = Node->GetPinDisplayName(Pin);
+			Details.DisplayName = DisplayName.ToString();
+			if (!Pin->PinType.PinSubCategory.IsNone())
+			{
+				Details.PinSubType = Pin->PinType.PinSubCategory.ToString();
+			}
+
+			Details.bIsArray = Pin->PinType.IsArray();
+			Details.bIsHidden = Pin->bHidden;
+			if (TypedNode)
+			{
+				// Only asked for renamable pins: nodes may ensure otherwise (e.g. UCustomizableObjectNodeMeshMorphStackDefinition)
+				Details.bCanRename = TypedNode->CanRenamePin(*Pin);
+				if (Details.bCanRename)
+				{
+					const FText EditableName = TypedNode->GetPinEditableName(*Pin);
+					Details.EditableName = EditableName.ToString();
+				}
+
+				Details.bCanRemove = TypedNode->CanPinBeRemoved(*Pin);
+				Details.AllowedPinTypes = TypedNode->GetPinAllowedTypes(*Pin);
+				Details.AllowedPinSubTypes = TypedNode->GetPinAllowedSubTypes(*Pin);
+				const UCustomizableObjectNodePinData* PinData = TypedNode->GetPinData(*Pin);
+				const UCustomizableObjectNodePinData* NewPinData = PinData ? GetNewPinData(Pin, PinData) : nullptr;
+				const TArray<FProperty*> SettableProperties = GetSettablePinProperties(PinData);
+				Details.Properties = GetPropertyInfos(PinData, SettableProperties, NewPinData);
+				const TArray<UCustomizableObjectLayout*> Layouts = GetLayouts(PinData);
+				Details.NumLayouts = Layouts.Num();
 			}
 		}
 
@@ -1287,6 +1322,7 @@ namespace UE::CustomizableObjectScripting::Private
 		Info.NumLayouts = GetLayouts(Node).Num();
 		if (bWithProperties)
 		{
+			Info.PinDetails = GetPinDetails(Node);
 			Info.Properties = GetPropertyInfos(Node);
 		}
 
@@ -2923,6 +2959,7 @@ FCustomizableObjectScriptingNodeTypeInfo UCustomizableObjectScriptingSubsystem::
 	Info.bIsExperimental = Node->IsExperimental();
 	Info.bIsDeprecated = Node->IsDeprecated();
 	Info.Pins = GetPinInfos(Node);
+	Info.PinDetails = GetPinDetails(Node);
 	Info.Properties = GetPropertyInfos(Node);
 
 	TransientObject->MarkAsGarbage();
