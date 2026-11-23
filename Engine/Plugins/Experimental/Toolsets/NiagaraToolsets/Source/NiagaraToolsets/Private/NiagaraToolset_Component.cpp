@@ -71,7 +71,7 @@ void UNiagaraToolset_Component::SetVariable(UNiagaraComponent* NiagaraComponent,
 
 	FNiagaraExternalEditContext Context;
 	FNiagaraVariant Variant;
-	Variable.Value.Get(Variant, Context);
+	Variable.Value.Get(Variable.Type, Variant, Context);
 	Error(Context.Errors);
 	if(Context.HasErrors())
 	{
