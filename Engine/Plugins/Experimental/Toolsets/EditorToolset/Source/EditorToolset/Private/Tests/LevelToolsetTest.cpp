@@ -2147,6 +2147,20 @@ void FLevelToolsetSpec::Define()
 			ULevelToolset::DeleteFolder(TEXT("Rename"));
 		});
 
+		It(TEXT("a saved actor's folder is no longer listed once RenameFolder moves the actor, before the level is saved"), [this]()
+		{
+			const FString LevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("FolderRenamedUnsaved"));
+			if (!TestTrue(TEXT("Level created and saved"), CreateSavedWPLevelWithActor(LevelPath, TEXT("RenamedUnsavedActor"), TEXT("SavedFolder"))))
+			{
+				return;
+			}
+			TestEqual(TEXT("One actor moved"), ULevelToolset::RenameFolder(TEXT("SavedFolder"), TEXT("UnsavedFolder")), 1);
+			TestTrue(TEXT("New folder is listed"), FindFolder(TEXT("UnsavedFolder")).IsSet());
+			TestFalse(TEXT("Saved folder is no longer listed"), FindFolder(TEXT("SavedFolder")).IsSet());
+			TestTrue(TEXT("GetActorsInFolder raises for the saved folder"),
+				CaptureError([]() { ULevelToolset::GetActorsInFolder(TEXT("SavedFolder")); }).Contains(TEXT("does not exist")));
+		});
+
 		It(TEXT("DeleteFolder moves direct members to the parent and preserves sub-folders"), [this]()
 		{
 			AActor* Direct = SpawnTestActor();
