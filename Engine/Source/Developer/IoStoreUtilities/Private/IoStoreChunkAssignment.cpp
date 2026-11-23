@@ -19,6 +19,17 @@ namespace UE::IoStore::Private
 namespace
 {
 
+static bool TryGetChunkAssignmentAttachmentHash(FCbObjectView Op, FIoHash& OutHash)
+{
+	FCbFieldView ValueField = Op["value"];
+	if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
+	{
+		OutHash = ValueField.AsHash();
+		return true;
+	}
+	return false;
+}
+
 static bool TryFindChunkAssignmentAttachmentHash(const FCbObject& OplogObject, FIoHash& OutHash)
 {
 	for (FCbFieldView EntryField : OplogObject["entries"].AsArrayView())
@@ -28,14 +39,32 @@ static bool TryFindChunkAssignmentAttachmentHash(const FCbObject& OplogObject, F
 		{
 			continue;
 		}
-		FCbFieldView ValueField = EntryObj["value"];
-		if (ValueField.IsBinaryAttachment() || ValueField.IsHash())
+		if (TryGetChunkAssignmentAttachmentHash(EntryObj, OutHash))
 		{
-			OutHash = ValueField.AsHash();
 			return true;
 		}
 	}
 	return false;
+}
+
+static TIoStatusOr<FChunkAssignment> ReadChunkAssignment(FZenStoreHttpClient& ZenClient, const FIoHash& AttachmentHash)
+{
+	// ReadChunk transparently downloads + decompresses; the returned FIoBuffer contains the raw CbObject bytes.
+	TIoStatusOr<FIoBuffer> ChunkResult = ZenClient.ReadChunk(AttachmentHash);
+	if (!ChunkResult.IsOk())
+	{
+		return FIoStatusBuilder(EIoErrorCode::ReadError)
+			<< TEXT("Failed to read ChunkAssignment attachment ") << LexToString(AttachmentHash)
+			<< TEXT(": ") << ChunkResult.Status().ToString();
+	}
+
+	FIoBuffer PayloadBuffer = ChunkResult.ConsumeValueOrDie();
+	FCbObject Payload(FSharedBuffer::MakeView(PayloadBuffer.GetData(), PayloadBuffer.GetSize()));
+
+	FChunkAssignment Out;
+	FChunkAssignment::FromCbObject(Payload, Out);
+
+	return Out;
 }
 
 // Set a 12-byte FIoChunkId directly from a compact-binary "id" field (an FCbObjectId).
@@ -122,16 +151,18 @@ TIoStatusOr<FChunkAssignment> FChunkAssignment::FromOplog(FZenStoreHttpClient& Z
 			<< TEXT("Failed to connect to Zen for ") << ProjectId << TEXT(".") << OplogId;
 	}
 
-	TIoStatusOr<FCbObject> OplogStatus = ZenStoreClient.GetOplog().Get();
-	if (!OplogStatus.IsOk())
+	// One op by key: the whole oplog of a large project is over a gigabyte. The lookup reports a failed request and a
+	// missing op alike.
+	const TArray<TIoStatusOr<FCbObject>> Responses = ZenStoreClient.GetOplogEntries({}, {}, { FString(ChunkAssignmentOplogKey) }).Get();
+	FIoHash ChunkAssignmentAttachmentHash;
+	if (Responses.Num() != 1 || !Responses[0].IsOk()
+		|| !TryGetChunkAssignmentAttachmentHash(Responses[0].ValueOrDie()["entry"].AsObjectView(), ChunkAssignmentAttachmentHash))
 	{
-		return FIoStatusBuilder(EIoErrorCode::ReadError)
-			<< TEXT("Failed to fetch oplog from ") << ProjectId << TEXT(".") << OplogId
-			<< TEXT(": ") << OplogStatus.Status().ToString();
+		return FIoStatusBuilder(EIoErrorCode::NotFound)
+			<< TEXT("'ChunkAssignment' op not found in ") << ProjectId << TEXT(".") << OplogId;
 	}
-	FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
 
-	return ParseFromOplog(OplogObject, ZenStoreClient);
+	return ReadChunkAssignment(ZenStoreClient, ChunkAssignmentAttachmentHash);
 }
 
 TIoStatusOr<FChunkAssignment> FChunkAssignment::ParseFromOplog(const FCbObject& OplogObject, UE::FZenStoreHttpClient& ZenClient)
@@ -143,22 +174,7 @@ TIoStatusOr<FChunkAssignment> FChunkAssignment::ParseFromOplog(const FCbObject& 
 			<< TEXT("'ChunkAssignment' op not found");
 	}
 
-	// ReadChunk transparently downloads + decompresses; the returned FIoBuffer contains the raw CbObject bytes.
-	TIoStatusOr<FIoBuffer> ChunkResult = ZenClient.ReadChunk(ChunkAssignmentAttachmentHash);
-	if (!ChunkResult.IsOk())
-	{
-		return FIoStatusBuilder(EIoErrorCode::ReadError)
-			<< TEXT("Failed to read ChunkAssignment attachment ") << LexToString(ChunkAssignmentAttachmentHash)
-			<< TEXT(": ") << ChunkResult.Status().ToString();
-	}
-
-	FIoBuffer PayloadBuffer = ChunkResult.ConsumeValueOrDie();
-	FCbObject Payload(FSharedBuffer::MakeView(PayloadBuffer.GetData(), PayloadBuffer.GetSize()));
-
-	FChunkAssignment Out;
-	FromCbObject(Payload, Out);
-
-	return Out;
+	return ReadChunkAssignment(ZenClient, ChunkAssignmentAttachmentHash);
 }
 
 IOSTOREUTILITIES_API bool FChunkAssignment::FromCbObject(const FCbObject& AssignmentOp, FChunkAssignment& OutAssignment)

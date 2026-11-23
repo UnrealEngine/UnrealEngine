@@ -84,7 +84,7 @@ struct FChunkAssignment
 	 * Read a ChunkAssignment payload from a Zen oplog. Each file entry is self-describing
 	 * (id / pkg / ufs / path)
 	 *
-	 * Fetches the oplog itself, then delegates the attachment read + CB parse to ParseFromOplog.
+	 * Fetches the ChunkAssignment op by key, not the whole oplog, then reads its attachment.
 	 * Used by standalone tools (e.g. ChunkAssignerCommandlet) that only have a ProjectId /
 	 * OplogId in scope and no FCookedPackageStore.
 	 *
