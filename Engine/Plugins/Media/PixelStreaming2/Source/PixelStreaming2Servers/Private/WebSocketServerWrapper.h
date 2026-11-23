@@ -39,7 +39,12 @@ namespace UE::PixelStreaming2Servers
 		void EnableWebServer(TArray<FWebSocketHttpMount> InDirectoriesToServe, bool bServeHttps, const FWebSocketServerCertificates& Certificates);
 		void SetFilterConnectionCallback(FWebSocketFilterConnectionCallback InFilterConnectionCallback);
 		void SetNetworkProtocol(IWebSocketServer::ENetworkProtocol Protocol) { NetworkProtocol = Protocol; }
-		bool Launch(uint16 Port);
+		/**
+		 * Start listening.
+		 * @param Port			The port to listen on.
+		 * @param BindAddress	The address to listen on, such as 127.0.0.1. Empty listens on every address.
+		 */
+		bool Launch(uint16 Port, const FString& BindAddress = FString());
 		void Stop();
 		bool IsLaunched() const;
 		bool HasConnections() const;

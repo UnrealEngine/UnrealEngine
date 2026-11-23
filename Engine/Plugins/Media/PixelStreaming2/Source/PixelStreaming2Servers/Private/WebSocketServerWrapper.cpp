@@ -91,7 +91,7 @@ namespace UE::PixelStreaming2Servers
 		}
 	}
 
-	bool FWebSocketServerWrapper::Launch(uint16 Port)
+	bool FWebSocketServerWrapper::Launch(uint16 Port, const FString& BindAddress)
 	{
 		SetTickableTickType(ETickableTickType::Always);
 
@@ -110,10 +110,11 @@ namespace UE::PixelStreaming2Servers
 		WSServer->SetNetworkProtocol(NetworkProtocol);
 
 		OnClientConnectedCallback.BindRaw(this, &FWebSocketServerWrapper::OnConnectionOpened);
-		bLaunched = WSServer->Init(Port, OnClientConnectedCallback);
+		const TCHAR* AddressStr = BindAddress.IsEmpty() ? TEXT("all addresses") : *BindAddress;
+		bLaunched = WSServer->Init(Port, OnClientConnectedCallback, BindAddress);
 		if (!bLaunched)
 		{
-			UE_LOGF(LogPixelStreaming2Servers, Error, "Failed to launch Websocket server on port %d", Port);
+			UE_LOGF(LogPixelStreaming2Servers, Error, "Failed to launch Websocket server on port %d (%ls)", Port, AddressStr);
 			WSServer.Reset();
 			OnClientConnectedCallback.Unbind();
 		}
@@ -122,7 +123,7 @@ namespace UE::PixelStreaming2Servers
 			const bool bIPv4 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv4);
 			const bool bIPv6 = EnumHasAnyFlags(NetworkProtocol, IWebSocketServer::ENetworkProtocol::IPv6);
 			const TCHAR* ProtocolStr = (bIPv4 && bIPv6) ? TEXT("IPv4+IPv6") : bIPv6 ? TEXT("IPv6") : TEXT("IPv4");
-			UE_LOGF(LogPixelStreaming2Servers, Log, "Started Websocket server on port %d (%ls)", Port, ProtocolStr);
+			UE_LOGF(LogPixelStreaming2Servers, Log, "Started Websocket server on port %d (%ls, %ls)", Port, ProtocolStr, AddressStr);
 		}
 		return bLaunched;
 	}

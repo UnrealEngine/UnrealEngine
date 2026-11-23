@@ -11,6 +11,16 @@ namespace UE::PixelStreaming2Servers
 {
 	static const FString LEGACY_NAME = "_LEGACY_";
 
+	/**
+	 * Whether a player is subscribed to a streamer. A streamer names the player each message is for, so this is
+	 * what stops any connection on the streamer port from messaging or disconnecting another streamer's players.
+	 */
+	static bool IsPlayerSubscribedTo(const TMap<uint16, uint16>& PlayerSubscriptions, uint16 PlayerConnectionId, uint16 StreamerConnectionId)
+	{
+		const uint16* SubscribedStreamer = PlayerSubscriptions.Find(PlayerConnectionId);
+		return SubscribedStreamer && *SubscribedStreamer == StreamerConnectionId;
+	}
+
 	FSignallingServer::FSignallingServer()
 	{
 		StreamerMessageHandlers.Add("endpointId").BindRaw(this, &FSignallingServer::OnStreamerIdMessage);
@@ -246,7 +256,18 @@ namespace UE::PixelStreaming2Servers
 		StreamersWS->OnMessage.AddRaw(this, &FSignallingServer::OnStreamerMessage);
 		StreamersWS->OnOpenConnection.AddRaw(this, &FSignallingServer::OnStreamerConnected);
 		StreamersWS->OnClosedConnection.AddRaw(this, &FSignallingServer::OnStreamerDisconnected);
-		bool bLaunchedStreamerServer = StreamersWS->Launch(StreamerURL.Port);
+		// The streamer endpoint can name streamers and message or disconnect players, and has no authentication, so it
+		// listens on loopback only: the local streamer reaches it at 127.0.0.1. A streamer or SFU on another machine
+		// needs --StreamerBindAddress= set to an address it can reach, or left empty to listen on every address.
+		const FString StreamerBindAddress = Utils::QueryOrSetProcessArgs(InLaunchArgs, TEXT("--StreamerBindAddress="), TEXT("127.0.0.1"));
+		// The advertised streamer endpoint, and the readiness probe that connects to it, must use an address the socket
+		// listens on. A specific address replaces 127.0.0.1; listening on every address (empty or 0.0.0.0) includes it.
+		if (!StreamerBindAddress.IsEmpty() && StreamerBindAddress != TEXT("0.0.0.0"))
+		{
+			StreamerURL.Host = StreamerBindAddress;
+			OutEndpoints[EEndpoint::Signalling_Streamer].Host = StreamerBindAddress;
+		}
+		bool bLaunchedStreamerServer = StreamersWS->Launch(StreamerURL.Port, StreamerBindAddress);
 
 		if (!bLaunchedStreamerServer)
 		{
@@ -530,6 +551,12 @@ namespace UE::PixelStreaming2Servers
 				return;
 			}
 
+			if (!IsPlayerSubscribedTo(PlayerSubscriptions, PlayerConnectionId, ConnectionId))
+			{
+				UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Streamer [{ConnectionId}] tried to send a message to player [{PlayerConnectionId}], which is not subscribed to it. Ignored.", ConnectionId, PlayerConnectionId);
+				return;
+			}
+
 			// As message are going to the player they don't actually need the playerId field, the field exists only so we know who to send it to.
 			JSONObj->RemoveField(TEXT("playerId"));
 			UE_LOGFMT(LogPixelStreaming2Servers, Log, "Forwarding from Streamer [{ConnectionId}] to Player [{PlayerConnectionId}]: {Message}", ConnectionId, PlayerConnectionId, Msg);
@@ -613,6 +640,12 @@ namespace UE::PixelStreaming2Servers
 		if (!JSONObj->TryGetNumberField(TEXT("playerId"), PlayerConnectionId))
 		{
 			UE_LOGF(LogPixelStreaming2Servers, Warning, "Disconnect message did not contain a field called 'playerId'");
+			return;
+		}
+
+		if (!IsPlayerSubscribedTo(PlayerSubscriptions, PlayerConnectionId, ConnectionId))
+		{
+			UE_LOGFMT(LogPixelStreaming2Servers, Warning, "Streamer [{ConnectionId}] tried to disconnect player [{PlayerConnectionId}], which is not subscribed to it. Ignored.", ConnectionId, PlayerConnectionId);
 			return;
 		}
 
