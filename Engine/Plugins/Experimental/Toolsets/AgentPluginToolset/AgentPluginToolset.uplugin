@@ -5,7 +5,6 @@
 	"FriendlyName": "Agent Plugin Toolset",
 	"Description": "Reads Claude and Codex agent plugins, plus working-directory instruction files, through the AI Toolset Registry.",
 	"Category": "Other",
-	"EditorOnly": false,
 	"CanContainContent": false,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,

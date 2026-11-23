@@ -5,7 +5,6 @@
 	"FriendlyName": "Agent Capability",
 	"Description": "Passive discovery of configured agent plugin and workspace capabilities.",
 	"Category": "Other",
-	"EditorOnly": false,
 	"CanContainContent": false,
 	"IsExperimentalVersion": true,
 	"NoRedist": true,

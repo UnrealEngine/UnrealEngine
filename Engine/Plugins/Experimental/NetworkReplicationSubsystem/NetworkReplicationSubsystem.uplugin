@@ -5,7 +5,6 @@
 	"FriendlyName": "Network Replication Subsystem",
 	"Description": "Script and AI tools for inspecting networking: lists net drivers, reads and samples their network metrics, and adds and removes metrics listeners, from Python and MCP.",
 	"Category": "Networking",
-	"EditorOnly": false,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

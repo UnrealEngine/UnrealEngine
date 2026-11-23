@@ -14,7 +14,6 @@
 	"IsExperimentalVersion": true,
 	"Installed": false,
 	"EnabledByDefault": false,
-	"EditorOnly": false,
 	"SupportedPrograms": [ "PlayerInputDebugger" ],
 	"Modules": [
 		{

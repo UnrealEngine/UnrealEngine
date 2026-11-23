@@ -5,7 +5,6 @@
 	"FriendlyName": "Media Toolset",
 	"Description": "Tools for reading images and sampling video files, and the shared video reader and writer other toolsets record with.",
 	"Category": "Other",
-	"EditorOnly": false,
 	"CanContainContent": false,
 	"IsExperimentalVersion": true,
 	"EnabledByDefault": false,

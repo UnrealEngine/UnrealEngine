@@ -5,7 +5,6 @@
 	"FriendlyName": "NavMeshToolset",
 	"Description": "Read-only navmesh query toolset for AI assistants: setup discovery, build health, generation inputs, point and path queries, tiles, and actors on the mesh.",
 	"Category": "AI",
-	"EditorOnly": false,
 	"CreatedBy": "Epic Games",
 	"CreatedByURL": "",
 	"DocsURL": "",
