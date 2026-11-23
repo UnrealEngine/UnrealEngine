@@ -1,11 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "HAL/PlatformProcess.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
 DEFINE_LOG_CATEGORY_STATIC(LogGPUReshape, Log, All);
 
-IMPLEMENT_APPLICATION(GPUReshapeBootstrapper, "GPUReshapeBootstrapper");
+IMPLEMENT_PROGRAM_MODULE(GPUReshapeBootstrapper, "GPUReshapeBootstrapper");
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
@@ -16,23 +23,21 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	 *   Gauntlet -> GPUReshapeBootstrapper -> GPUReshape -> Target
 	 */
 	
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-	
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
 	ON_SCOPE_EXIT
-	{ 
+	{
 		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
 		RequestEngineExit(TEXT("Exiting"));
-		
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
-
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		return Ret;
+		return Context.GetExitCode();
 	}
-	
+
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("WaitForDebugger")))
 	{

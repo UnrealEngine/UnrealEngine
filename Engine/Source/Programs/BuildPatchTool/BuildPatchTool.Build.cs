@@ -7,15 +7,13 @@ public class BuildPatchTool : ModuleRules
 {
 	public BuildPatchTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePaths.Add("Runtime/Launch/Public");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"BuildSettings",
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"BuildPatchServices",
 				"Projects",
 				"Networking",

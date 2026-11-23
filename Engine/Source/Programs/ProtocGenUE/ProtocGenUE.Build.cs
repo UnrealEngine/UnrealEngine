@@ -7,9 +7,6 @@ public class ProtocGenUE : ModuleRules
 {
 	public ProtocGenUE(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("Projects");
 

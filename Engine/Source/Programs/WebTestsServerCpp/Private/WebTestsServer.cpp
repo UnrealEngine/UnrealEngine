@@ -6,12 +6,15 @@
 #include "HAL/PlatformProcess.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "HttpServerModule.h"
 #include "WebSocketServerModule.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "Modules/ModuleManager.h"
 
-IMPLEMENT_APPLICATION(WebTestsServerCpp, "WebTestsServerCpp");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(WebTestsServerCpp, "WebTestsServerCpp");
 
 // ---------------------------------------------------------------------------
 // Deferred response queue implementation (shared with WebTestsHttpServer.cpp)
@@ -40,19 +43,19 @@ void FlushDeferredResponses()
 
 int32 RunWebTestsServer(int32 ArgC, TCHAR** ArgV)
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
 	ON_SCOPE_EXIT
 	{
 		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
 		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
-
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		return Ret;
+		return Context.GetExitCode();
 	}
 
 	// Bind to 0.0.0.0 so remote test devices can reach the server via LAN IP

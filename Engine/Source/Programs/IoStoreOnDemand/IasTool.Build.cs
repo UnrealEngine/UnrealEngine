@@ -6,12 +6,10 @@ public class IasTool : ModuleRules
 {
 	public IasTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"MainLoop",
 				"IoStoreOnDemandUtilities",
 				"Projects"
 			}

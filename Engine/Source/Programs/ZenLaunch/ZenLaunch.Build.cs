@@ -6,9 +6,8 @@ public class ZenLaunch : ModuleRules
 {
 	public ZenLaunch(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.Add("Core");
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateDependencyModuleNames.Add("Projects");
 		PrivateDependencyModuleNames.Add("Json");
 		PrivateDependencyModuleNames.Add("Zen");

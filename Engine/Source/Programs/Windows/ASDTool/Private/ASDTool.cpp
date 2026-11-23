@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RequiredProgramMainCPPInclude.h"
-
+#include "HAL/LowLevelMemTracker.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/CString.h"
+#include "Misc/ScopeExit.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -32,12 +33,14 @@ THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
 #endif // D3D12_SUPPORTS_PARTIAL_PROGRAMS
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 DEFINE_LOG_CATEGORY(LogASDTool);
 
 // These macros are not properly defined by UBT for engine programs
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(ASDTool, "ASDTool");
+IMPLEMENT_PROGRAM_MODULE(ASDTool, "ASDTool");
 
 // Returns true for commands that should stay silent on the happy path. These are spawned-child
 // workers where 128+ concurrent log lines would drown the dispatcher's output.
@@ -162,18 +165,7 @@ int32 ASDMain()
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-	ON_SCOPE_EXIT
-	{
-		LLM(FLowLevelMemTracker::Get().ProcessCommandLine(FCommandLine::Get()));
-		RequestEngineExit(TEXT("Exiting"));
-		// There is no UEngine to broadcast this. The UBA controller stops its job dispatcher on it, which still sends
-		// HTTP requests to Horde and must finish before UnloadModulesAtShutdown unloads the HTTP module.
-		FCoreDelegates::OnEnginePreExit.Broadcast();
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	};
+	using namespace UE::MainLoop;
 
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 	// ASD commands remain the first positional argument. Apply the Program project
@@ -191,7 +183,22 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 			break;
 		}
 	}
-	GEngineLoop.PreInit(ArgC, ArgV);
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	ON_SCOPE_EXIT
+	{
+		LLM(FLowLevelMemTracker::Get().ProcessCommandLine(FCommandLine::Get()));
+		RequestEngineExit(TEXT("Exiting"));
+		// There is no UEngine to broadcast this. The UBA controller stops its job dispatcher on it, which still sends
+		// HTTP requests to Horde and must finish before the exit steps unload the HTTP module.
+		FCoreDelegates::OnEnginePreExit.Broadcast();
+	};
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 	double StartTime = FPlatformTime::Seconds();
 
 	int32 RetCode = ASDMain();

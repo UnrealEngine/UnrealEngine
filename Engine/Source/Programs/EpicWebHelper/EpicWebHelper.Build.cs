@@ -7,9 +7,6 @@ public class EpicWebHelper : ModuleRules
 {
 	public EpicWebHelper(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

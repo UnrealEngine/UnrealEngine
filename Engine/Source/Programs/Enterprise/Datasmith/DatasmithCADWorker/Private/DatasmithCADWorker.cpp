@@ -3,7 +3,6 @@
 #include "DatasmithCADWorker.h"
 #include "DatasmithCADWorkerImpl.h"
 
-#include "RequiredProgramMainCPPInclude.h"
 #include "CADInterfacesModule.h"
 #include "CADToolsModule.h"
 
@@ -12,8 +11,11 @@
 #endif
 
 #include "Modules/ModuleManager.h"
+#include "Windows/WindowsHWrapper.h"
 
-IMPLEMENT_APPLICATION(DatasmithCADWorker, "DatasmithCADWorker");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(DatasmithCADWorker, "DatasmithCADWorker");
 DEFINE_LOG_CATEGORY(LogDatasmithCADWorker);
 
 #define EXIT_MISSING_CAD_MODULE 2
@@ -99,28 +101,37 @@ int32 Filter(uint32 Code, struct _EXCEPTION_POINTERS *Ep)
 	return EXCEPTION_EXECUTE_HANDLER;
 }
 
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+// __try cannot share a function with objects that have destructors.
+static int32 GuardedMain(int32 ArgC, TCHAR* ArgV[])
 {
-	GEngineLoop.PreInit(ArgC, ArgV);
-
-	int32 Result = EXIT_SUCCESS;
-
-	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-	_set_abort_behavior(0, _WRITE_ABORT_MSG);
 	__try
 	{
-		Result = Main(ArgC, ArgV);
+		return Main(ArgC, ArgV);
 	}
 	__except (Filter(GetExceptionCode(), GetExceptionInformation()))
 	{
 		FDatasmithCADWorkerImpl::bProcessIsRunning = false;
-		Result = EXIT_FAILURE;
+		return EXIT_FAILURE;
+	}
+}
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
 	}
 
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
+	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+	_set_abort_behavior(0, _WRITE_ABORT_MSG);
+	const int32 Result = GuardedMain(ArgC, ArgV);
 
+	Loop.Exit();
 	FPlatformMisc::RequestExit(true);
 
 	return Result;

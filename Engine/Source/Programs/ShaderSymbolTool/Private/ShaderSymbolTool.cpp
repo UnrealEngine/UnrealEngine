@@ -8,7 +8,7 @@
 // fetches the payloads, and writes them to the output directory. Hashes that miss in DDC are reported,
 // either to a manifest file or the console, and produce a non-zero exit code.
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreMinimal.h"
 
 #include "Compression/CompressedBuffer.h"
 #include "Containers/Set.h"
@@ -35,10 +35,12 @@
 #include "ShaderSymbolsCache.h"
 #include "ShaderSymbolsInfo.h"
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 // Not defined by UBT for an engine-module program (bTreatAsEngineModule=true).
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(ShaderSymbolTool, "ShaderSymbolTool");
+IMPLEMENT_PROGRAM_MODULE(ShaderSymbolTool, "ShaderSymbolTool");
 
 DEFINE_LOG_CATEGORY_STATIC(LogShaderSymbolTool, Log, All);
 
@@ -76,14 +78,17 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	const FTaskTagScope Scope(ETaskTag::EGameThread);
-
 	// Accept a project argument so project-specific DDC config (the cache graph) is used.
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
-	if (const int32 PreInitResult = GEngineLoop.PreInit(ArgC, ArgV))
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		return PreInitResult;
+		return Context.GetExitCode();
 	}
 
 	ON_SCOPE_EXIT
@@ -92,10 +97,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		GetDerivedDataCacheRef().WaitForQuiescence(true);
 
 		RequestEngineExit(TEXT("ShaderSymbolTool Exiting"));
-
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
 
 	const TCHAR* CmdLine = FCommandLine::Get();

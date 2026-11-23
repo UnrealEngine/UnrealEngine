@@ -16,7 +16,6 @@
 #include "HeadlessChaosTestSpatialHashing.h"
 #include "HeadlessChaosTestTriangleMesh.h"
 #include "Modules/ModuleManager.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "Chaos/PBDRigidsEvolution.h"
 #include "Chaos/PBDJointConstraints.h"
 #include "Chaos/Box.h"
@@ -66,7 +65,9 @@
 
 #include "CompGeom/ExactPredicates.h"
 
-IMPLEMENT_APPLICATION(HeadlessChaos, "HeadlessChaos");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(HeadlessChaos, "HeadlessChaos");
 
 #define LOCTEXT_NAMESPACE "HeadlessChaos"
 
@@ -547,10 +548,17 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 {
 	UE::Geometry::ExactPredicates::GlobalInit();
 
-	// start up the main loop
-	GEngineLoop.PreInit(ArgC, ArgV);
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
-	
+
 	::testing::InitGoogleTest(&ArgC, ArgV);
 
 	// Add a UE-formatting printer
@@ -560,9 +568,6 @@ int32 tchar_main(int32 ArgC, TCHAR* ArgV[])
 	ensure(RUN_ALL_TESTS() == 0);
 
 	RequestEngineExit(TEXT("Exiting"));
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
 
 	return 0;
 }

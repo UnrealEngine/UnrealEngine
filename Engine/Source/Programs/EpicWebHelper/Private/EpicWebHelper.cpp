@@ -6,14 +6,15 @@
 
 #include "EpicWebHelper.h"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreMinimal.h"
+#include "Modules/ModuleManager.h"
 
 #include "CEF3Utils.h"
 #include "EpicWebHelperApp.h"
 
 //#define DEBUG_USING_CONSOLE	0
 
-IMPLEMENT_APPLICATION(EpicWebHelper, "EpicWebHelper")
+IMPLEMENT_PROGRAM_MODULE(EpicWebHelper, "EpicWebHelper")
 
 #if WITH_CEF3
 int32 RunCEFSubProcess(const CefMainArgs& MainArgs)

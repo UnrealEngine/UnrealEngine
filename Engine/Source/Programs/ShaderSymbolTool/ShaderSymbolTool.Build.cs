@@ -7,10 +7,7 @@ public class ShaderSymbolTool : ModuleRules
 {
 	public ShaderSymbolTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
-
-		PublicIncludePathModuleNames.Add("Launch");
 
 		// RenderCore is referenced for include paths only (the header-only shader symbol key/info helpers);
 		// it is not linked.
@@ -21,6 +18,7 @@ public class ShaderSymbolTool : ModuleRules
 			"ApplicationCore",
 			"Core",
 			"DerivedDataCache",
+			"MainLoop",
 			"NetworkCacheStores",
 			"Projects",
 		});

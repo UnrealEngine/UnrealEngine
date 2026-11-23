@@ -2,14 +2,28 @@
 
 #include "BuildPatchTool.h"
 
-#include "RequiredProgramMainCPPInclude.h"
-
+#include "CoreMinimal.h"
+#include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformCrashContext.h"
+#include "HAL/PlatformOutputDevices.h"
+#include "Internationalization/Internationalization.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceError.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/QueuedThreadPool.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "Http.h"
 
-#if PLATFORM_UNIX || PLATFORM_MAC
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#elif PLATFORM_UNIX || PLATFORM_MAC
 #include <unistd.h>
 #endif
 
@@ -40,9 +54,11 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 #endif
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 using namespace BuildPatchTool;
 
-IMPLEMENT_APPLICATION(BuildPatchTool, "BuildPatchTool");
+IMPLEMENT_PROGRAM_MODULE(BuildPatchTool, "BuildPatchTool");
 DEFINE_LOG_CATEGORY(LogBuildPatchTool);
 
 namespace
@@ -303,7 +319,7 @@ void CheckAndReallocThreadPool()
 
 EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
 	// Print version + copyright as the very first console output, before any
 	// engine initialisation or command-line processing can emit other lines.
@@ -362,13 +378,14 @@ EReturnCode BuildPatchToolMain(int32 ArgC, TCHAR* ArgV[])
 
 	// Initialise application
 	const FString FullCommandLine = CmdLineProcessor.GetEngineString();
-	GEngineLoop.PreInit(*FullCommandLine);
-	ON_SCOPE_EXIT
+	FContext Context(FullCommandLine);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	};
+		EngineExitReason = TEXT("BuildPatchToolMain engine init failed.");
+		return EReturnCode::UnknownError;
+	}
 	if (BuildPatchOutputDevice != nullptr)
 	{
 		BuildPatchOutputDevice->Initialize();

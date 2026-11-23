@@ -6,14 +6,12 @@ public class LocResChunker : ModuleRules
 {
 	public LocResChunker(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
-
-		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"ApplicationCore",
 			"Core",
+			"MainLoop",
 			"CoreUObject",
 			"DeveloperToolSettings",
 			"IoStoreUtilities",

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RequiredProgramMainCPPInclude.h"
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -25,9 +24,11 @@
 #include "UObject/NameTypes.h"
 #include "ZenStoreHttpClient.h"
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(LocResChunker, "LocResChunker");
+IMPLEMENT_PROGRAM_MODULE(LocResChunker, "LocResChunker");
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocResChunker, Log, All);
 
@@ -273,10 +274,19 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	// Load config (UProjectPackagingSettings + named-chunk section), discover engine plugins and initialize ICU
-	if (int32 PreInitResult = GEngineLoop.PreInit(*PreInitCmdLine))
+	using namespace UE::MainLoop;
+
+	FContext Context(PreInitCmdLine);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
 	{
-		return PreInitResult;
+		return Context.GetExitCode();
 	}
+	ON_SCOPE_EXIT
+	{
+		RequestEngineExit(TEXT("LocResChunker Exiting"));
+	};
 
 	DiscoverProjectPlugins();
 
@@ -289,10 +299,5 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	const int32 Result = RunLocResChunker(ProjectName);
 
 	GLog->Flush();
-	RequestEngineExit(TEXT("LocResChunker Exiting"));
-	FEngineLoop::AppPreExit();
-	ModuleManager.UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
-
 	return Result;
 }

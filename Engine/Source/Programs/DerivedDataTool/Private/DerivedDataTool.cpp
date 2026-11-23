@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreMinimal.h"
 
 #include "Algo/Find.h"
 #include "Containers/UnrealString.h"
@@ -9,7 +9,10 @@
 #include "DerivedDataToolCommand.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CommandLine.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
+#include "ProjectDescriptor.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
 #include "Modules/ModuleManager.h"
@@ -17,12 +20,14 @@
 #include "Sanitizer/RaceDetector.h"
 #include "Templates/UnrealTemplate.h"
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 DEFINE_LOG_CATEGORY(LogDerivedDataTool);
 
 // These macros are not defined by UBT for an Engine program with bTreatAsEngineModule=true.
 #define IMPLEMENT_ENCRYPTION_KEY_REGISTRATION()
 #define IMPLEMENT_SIGNING_KEY_REGISTRATION()
-IMPLEMENT_APPLICATION(DerivedDataTool, "DerivedDataTool");
+IMPLEMENT_PROGRAM_MODULE(DerivedDataTool, "DerivedDataTool");
 
 namespace UE::DerivedData::Tool
 {
@@ -159,29 +164,29 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
 #if USING_INSTRUMENTATION
 	Sanitizer::RaceDetector::Initialize();
+	ON_SCOPE_EXIT
+	{
+		Sanitizer::RaceDetector::Shutdown();
+	};
 #endif
-
-	const FTaskTagScope Scope(ETaskTag::EGameThread);
 
 	// Allows this program to accept a project argument on the commandline and use project-specific config
 	ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
-	{
-		return Ret;
-	}
+	using namespace UE::MainLoop;
 
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
 	ON_SCOPE_EXIT
 	{
 		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
 		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	#if USING_INSTRUMENTATION
-		Sanitizer::RaceDetector::Shutdown();
-	#endif
 	};
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 	const TCHAR* Command = FCommandLine::Get();
 

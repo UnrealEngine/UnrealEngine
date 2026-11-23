@@ -19,6 +19,7 @@
 #include "Memory/SharedBuffer.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreMisc.h"
+#include "Misc/FeedbackContext.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
@@ -31,9 +32,9 @@
 #include "Serialization/CompactBinaryWriter.h"
 #include "String/ParseTokens.h"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
-IMPLEMENT_APPLICATION(DerivedDataBuildWorker, "DerivedDataBuildWorker");
+IMPLEMENT_PROGRAM_MODULE(DerivedDataBuildWorker, "DerivedDataBuildWorker");
 
 DEFINE_LOG_CATEGORY_STATIC(LogDerivedDataBuildWorker, Log, All);
 
@@ -432,21 +433,20 @@ FBuildWorkerMainArgsRegistrant::FBuildWorkerMainArgsRegistrant(const TCHAR* Extr
 
 int32 BuildWorkerMain(int32 ArgC, TCHAR* ArgV[])
 {
-	ON_SCOPE_EXIT
-	{
-		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	};
-
-	const FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
 	uint64 WorkerStartTime = FPlatformTime::Cycles64();
 
-	if (const int32 ErrorLevel = GEngineLoop.PreInit(ArgC, ArgV, GBuildWorkerMainExtraArgs))
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, GBuildWorkerMainExtraArgs));
+	FLoop Loop(Context);
+	ON_SCOPE_EXIT
 	{
-		return ErrorLevel;
+		RequestEngineExit(TEXT("Exiting"));
+	};
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
 	}
 
 	UE::DerivedData::FBuildWorkerProgram Program;

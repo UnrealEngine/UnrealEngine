@@ -6,27 +6,33 @@
 
 #include "CompGeom/ExactPredicates.h"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreGlobals.h"
+#include "HAL/LowLevelMemTracker.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
 DEFINE_LOG_CATEGORY(LogGeometryProcessing);
 
-IMPLEMENT_APPLICATION(GeometryProcessing, "GeometryProcessing");
+IMPLEMENT_PROGRAM_MODULE(GeometryProcessing, "GeometryProcessing");
 
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
+	using namespace UE::MainLoop;
+
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
 	ON_SCOPE_EXIT
-	{ 
+	{
 		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
 		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
-
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		return Ret;
+		return Context.GetExitCode();
 	}
 
 	// Initialize exact predicates (engine does this automatically on module init, but command line doesn't run the module init code)

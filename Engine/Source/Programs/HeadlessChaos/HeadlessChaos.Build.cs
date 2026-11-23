@@ -17,9 +17,6 @@ public class HeadlessChaos : TestModuleRules
 
 	public HeadlessChaos(ReadOnlyTargetRules Target) : base(Target, false)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		// For testing access to private Chaos classes
 		PrivateIncludePaths.Add("Runtime/Experimental/Chaos/Private");
 
@@ -30,6 +27,7 @@ public class HeadlessChaos : TestModuleRules
                 "ApplicationCore",
 				"Core",
 				"CoreUObject",
+				"MainLoop",
 				"Projects",
                 "GoogleTest",
 				"GeometryCore",

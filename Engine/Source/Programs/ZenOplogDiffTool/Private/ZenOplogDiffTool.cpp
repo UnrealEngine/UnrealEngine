@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "CoreMinimal.h"
 #include "ZenOplogDiffLogging.h"
 #include "IZenOplogDiffOperation.h"
 #include "DownloadSnapshotOperation.h"
@@ -8,15 +8,27 @@
 #include "OutputDiffResultsOperation.h"
 #include "FindSnapshotOperation.h"
 #include "LoadSnapshotDescriptorOperation.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "Containers/Queue.h"
+#include "Containers/Ticker.h"
 #include "CoreGlobals.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "Stats/Stats.h"
+#include "Stats/StatsSystem.h"
 #include "Experimental/ZenOplogDiff.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
 DEFINE_LOG_CATEGORY(LogZenOplogDiffTool);
 
-IMPLEMENT_APPLICATION(ZenOplogDiffTool, "ZenOplogDiffTool");
+IMPLEMENT_PROGRAM_MODULE(ZenOplogDiffTool, "ZenOplogDiffTool");
 
 void PrintHelp()
 {
@@ -180,19 +192,19 @@ void CreateInitialCommands(TQueue<TUniquePtr<IOplogDiffOperation>>& Operations)
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	const FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		return Ret;
+		return Context.GetExitCode();
 	}
 
 	ON_SCOPE_EXIT
 	{
 		RequestEngineExit("Exiting");
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
 
 	// Don't allow more than one instance to run simultaneously 

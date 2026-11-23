@@ -11,30 +11,34 @@
 #include "String/ParseTokens.h"
 #include "ProjectUtilities.h"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "HAL/PlatformMisc.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenLaunch, Log, All);
 
-IMPLEMENT_APPLICATION(ZenLaunch, "ZenLaunch");
+IMPLEMENT_PROGRAM_MODULE(ZenLaunch, "ZenLaunch");
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-	ON_SCOPE_EXIT
-	{ 
-		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
-		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
-	};
+	using namespace UE::MainLoop;
 
 	// Allow project arguments so this program can load project-specific config.
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
-	if (int32 Ret = GEngineLoop.PreInit(ArgC, ArgV))
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	ON_SCOPE_EXIT
 	{
-		return Ret;
+		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
+		RequestEngineExit(TEXT("Exiting"));
+	};
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
 	}
 
 	constexpr FStringView SponsorNone(TEXTVIEW("None"));

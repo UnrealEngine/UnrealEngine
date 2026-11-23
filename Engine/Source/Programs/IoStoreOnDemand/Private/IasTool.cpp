@@ -2,18 +2,17 @@
 
 #include <CoreGlobals.h>
 #include <HAL/ExceptionHandling.h>
-#include <HAL/LowLevelMemTracker.h>
 #include <HAL/Platform.h>
 #include <HAL/PlatformCrashContext.h>
 #include <HAL/PlatformMisc.h>
-#include <LaunchEngineLoop.h>
+#include <Misc/CommandLine.h>
 #include <Modules/ModuleManager.h>
 #include <Misc/OutputDeviceError.h>
 #include <Misc/ScopeExit.h>
 
-#include <RequiredProgramMainCPPInclude.h>
+#include <MainLoopSteps.inl> // AddProgramSteps and the step tables it adds
 
-IMPLEMENT_APPLICATION(IasTool, "IasTool");
+IMPLEMENT_PROGRAM_MODULE(IasTool, "IasTool");
 
 ////////////////////////////////////////////////////////////////////////////////
 namespace UE::IoStore::Tool {
@@ -25,19 +24,20 @@ int32 Main(int32, TCHAR*[]);
 ////////////////////////////////////////////////////////////////////////////////
 static int32 IasToolMain(int32 ArgC, TCHAR* ArgV[])
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
-	if (int Ret = GEngineLoop.PreInit(ArgC, ArgV, TEXT("-stdout")); Ret != 0)
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, TEXT("-stdout")));
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
 	{
-		return Ret;
+		return Context.GetExitCode();
 	}
 
-	ON_SCOPE_EXIT {
+	ON_SCOPE_EXIT
+	{
 		LLM(FLowLevelMemTracker::Get().UpdateStatsPerFrame());
 		RequestEngineExit(TEXT("Exiting"));
-		FEngineLoop::AppPreExit();
-		FModuleManager::Get().UnloadModulesAtShutdown();
-		FEngineLoop::AppExit();
 	};
 
 	return UE::IoStore::Tool::Main(ArgC, ArgV);

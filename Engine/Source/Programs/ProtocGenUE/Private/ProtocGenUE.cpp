@@ -9,7 +9,7 @@
 #include "UeCodeGenerator.h"
 #include "ProtobufIncludes.h"
 #include "HAL/PlatformMisc.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "Modules/ModuleManager.h"
 
 #include <cerrno>
 #include <cstdio>
@@ -27,7 +27,7 @@
 	#include <unistd.h>
 #endif
 
-IMPLEMENT_APPLICATION(ProtocGenUE, "ProtocGenUE");
+IMPLEMENT_PROGRAM_MODULE(ProtocGenUE, "ProtocGenUE");
 
 namespace
 {

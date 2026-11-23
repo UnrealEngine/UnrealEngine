@@ -7,17 +7,14 @@ public class ASDTool : ModuleRules
 {
 	public ASDTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
-		PrivateIncludePathModuleNames.AddRange(new string[] {
-			"Launch",
-			"TargetPlatform"
-		});
+		PrivateIncludePathModuleNames.Add("TargetPlatform");
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"Core",
 			"CoreUObject",
+			"MainLoop",
 			"Json",
 			"ApplicationCore",
 			"Projects",
