@@ -27,7 +27,7 @@ void FPyWrapperFieldPath::InitValue(FPyWrapperFieldPath* InSelf, const FFieldPat
 
 void FPyWrapperFieldPath::DeinitValue(FPyWrapperFieldPath* InSelf)
 {
-	FPyWrapperFieldPathFactory::Get().UnmapInstance(InSelf->Value, Py_TYPE(InSelf));
+	FPyWrapperFieldPathFactory::Get().UnmapInstance(InSelf->Value, InSelf);
 	Super::DeinitValue(InSelf);
 }
 

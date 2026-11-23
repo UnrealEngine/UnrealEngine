@@ -208,7 +208,7 @@ void FPyWrapperStruct::InvalidateOwnedInstance(FPyWrapperStruct* InSelf)
 {
 	if (InSelf->StructInstance)
 	{
-		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, Py_TYPE(InSelf));
+		FPyWrapperStructFactory::Get().UnmapInstance(InSelf->StructInstance, InSelf);
 	}
 
 	if (InSelf->bOwnsStructInstance && InSelf->StructInstance && InSelf->ScriptStruct)

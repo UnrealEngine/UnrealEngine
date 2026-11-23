@@ -155,7 +155,7 @@ void FPyWrapperText::InitValue(FPyWrapperText* InSelf, const FText InValue)
 
 void FPyWrapperText::DeinitValue(FPyWrapperText* InSelf)
 {
-	FPyWrapperTextFactory::Get().UnmapInstance(InSelf->Value, Py_TYPE(InSelf));
+	FPyWrapperTextFactory::Get().UnmapInstance(InSelf->Value, InSelf);
 	Super::DeinitValue(InSelf);
 }
 

@@ -321,7 +321,7 @@ void FPyWrapperArray::InvalidateOwnedInstance(FPyWrapperArray* InSelf)
 {
 	if (InSelf->ArrayInstance)
 	{
-		FPyWrapperArrayFactory::Get().UnmapInstance(InSelf->ArrayInstance, Py_TYPE(InSelf));
+		FPyWrapperArrayFactory::Get().UnmapInstance(InSelf->ArrayInstance, InSelf);
 	}
 
 	if (InSelf->bOwnsArrayInstance && InSelf->ArrayInstance)
