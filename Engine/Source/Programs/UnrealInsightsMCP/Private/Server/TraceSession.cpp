@@ -3662,7 +3662,8 @@ namespace
 	}
 
 	// FVerseAnalyzer appends one of two marker timers as the innermost event of every sampled stack:
-	// ">bytecode" (whose metadata carries the source line) or ">native". They hold the sample's self
+	// ">bytecode" (whose metadata carries the source line) or ">native" (whose metadata carries the line
+	// of the Verse call when the sample has one). They hold the sample's self
 	// time, so the tools fold them into the enclosing function instead of listing them as functions.
 	bool IsVerseBytecodeMarker(const TraceServices::FTimingProfilerTimer& Timer)
 	{
@@ -3723,7 +3724,7 @@ namespace
 				{
 					return TraceServices::EEventEnumerate::Continue;
 				}
-				// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
+				// Markers carrying a line are metadata timers (bit-inverted ids). Resolve them through the provider:
 				// the timer reader's metadata accessors are no-op defaults.
 				const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider.GetOriginalTimerIdFromMetadata(Event.TimerIndex));
 				if (!IsVerseMarkerTimer(Marker))
@@ -3772,7 +3773,7 @@ namespace
 		}
 	}
 
-	// Reads the Line field of a Verse bytecode sample's metadata: a CBOR map {"Offset": int, "Line": int}
+	// Reads the Line field of a Verse sample marker's metadata: a CBOR map {"Offset": int, "Line": int}
 	// written by FVerseAnalyzer, whose FCborWriter encodes the char keys as short byte strings. Returns
 	// false when the payload has another shape.
 	bool DecodeVerseSampleLine(TArrayView<const uint8> Cbor, int32& OutLine)
@@ -4149,10 +4150,10 @@ FVerseLinesResult FInsightsTraceSession::GetVerseLines(double StartTime, double 
 			{
 				return TraceServices::EEventEnumerate::Continue;
 			}
-			// Bytecode markers are metadata timers (bit-inverted ids). Resolve them through the provider:
+			// Markers carrying a line are metadata timers (bit-inverted ids). Resolve them through the provider:
 			// the timer reader's metadata accessors are no-op defaults.
 			const TraceServices::FTimingProfilerTimer* Marker = TimerReader.GetTimer(Provider->GetOriginalTimerIdFromMetadata(Event.TimerIndex));
-			if (!IsVerseTimer(Marker) || !IsVerseBytecodeMarker(*Marker))
+			if (!IsVerseMarkerTimer(Marker))
 			{
 				return TraceServices::EEventEnumerate::Continue;
 			}
@@ -4162,7 +4163,14 @@ FVerseLinesResult FInsightsTraceSession::GetVerseLines(double StartTime, double 
 				return TraceServices::EEventEnumerate::Continue;
 			}
 
-			const uint32 FunctionId = Stack[static_cast<int32>(Depth) - 1];
+			// A native marker's line is the call into the native function, so it goes to the caller: the native function timer's parent.
+			const bool bIsNativeMarker = IsVerseNativeMarker(*Marker);
+			const int32 FunctionDepth = static_cast<int32>(Depth) - (bIsNativeMarker ? 2 : 1);
+			if (FunctionDepth < 0)
+			{
+				return TraceServices::EEventEnumerate::Continue;
+			}
+			const uint32 FunctionId = Stack[FunctionDepth];
 			const TraceServices::FTimingProfilerTimer* FunctionTimer = TimerReader.GetTimer(FunctionId);
 			if (!IsVerseFunctionTimer(FunctionTimer))
 			{
@@ -4176,7 +4184,14 @@ FVerseLinesResult FInsightsTraceSession::GetVerseLines(double StartTime, double 
 			FLineAccum& LineStats = Accum.FindOrAdd(TPair<uint32, int32>(FunctionId, Line));
 			++LineStats.SampleCount;
 			LineStats.Seconds += FMath::Max(0.0, FMath::Min(EventEnd, EndTime) - FMath::Max(EventStart, StartTime));
-			++Out.BytecodeSampleCount;
+			if (bIsNativeMarker)
+			{
+				++Out.NativeSampleCount;
+			}
+			else
+			{
+				++Out.BytecodeSampleCount;
+			}
 			return TraceServices::EEventEnumerate::Continue;
 		});
 	});
