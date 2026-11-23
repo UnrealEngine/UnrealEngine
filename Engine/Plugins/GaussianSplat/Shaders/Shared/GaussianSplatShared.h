@@ -39,6 +39,9 @@ namespace FGaussianSplatShared
 	static const unsigned int EQuantized_RotationOffset		= 12u;
 	static const unsigned int EQuantized_ColorOpacityOffset	= 16u;
 	static const unsigned int EQuantized_Stride				= 20u;
+	static const unsigned int EQuantized_InvalidPositionMask = 0x80000000u;
+	static const unsigned int EQuantized_PositionBits = 21u;
+	static const unsigned int EQuantized_PositionMax = (1u << EQuantized_PositionBits) - 1u;
 
 	static const float EQuantized_MinLinearScale = 1.0e-8f;
 
@@ -46,6 +49,31 @@ namespace FGaussianSplatShared
 	static const float EQuantized_RotationScale10 = 2.0f / 1023.0f;
 
 #ifdef GPU_SIMULATION
+	void ExpandBounds(
+		inout float3 BoundsMin,
+		inout float3 BoundsMax
+	)
+	{
+		const uint3 MinBits = asuint(BoundsMin);
+		const uint3 MaxBits = asuint(BoundsMax);
+		const uint3 MinMagnitude = MinBits & 0x7fffffffu;
+		const uint3 MaxMagnitude = MaxBits & 0x7fffffffu;
+
+		// Expand outward by one ULP
+		uint3 ExpandedMin = MinBits + 2u * (MinBits >> 31u) - 1u;
+		uint3 ExpandedMax = MaxBits + 1u - 2u * (MaxBits >> 31u);
+
+		// Avoid flush-to-zero conditions
+		const uint3 NearZeroMin = 0x80800001u;
+		const uint3 NearZeroMax = 0x00800001u;
+		ExpandedMin = select(MinMagnitude <= 0x00800000u, NearZeroMin, ExpandedMin);
+		ExpandedMax = select(MaxMagnitude <= 0x00800000u, NearZeroMax, ExpandedMax);
+
+		// Preserve non-finite inputs
+		BoundsMin = asfloat(select(MinMagnitude < 0x7f800000u, ExpandedMin, MinBits));
+		BoundsMax = asfloat(select(MaxMagnitude < 0x7f800000u, ExpandedMax, MaxBits));
+	}
+
 	float3 Unpack_10_10_10(uint Packed, float3 Scale, float3 Bias)
 	{
 		const uint Mask10 = (1 << 10) - 1;
@@ -61,6 +89,11 @@ namespace FGaussianSplatShared
 		const uint X = (Packed.y >> 10) & Mask21;
 		const float3 Unpacked = float3(float(X), float(Y), float(Z));
 		return (Unpacked * Scale) + Bias;
+	}
+
+	float3 GetQuantizedPositionScale(float3 BoundsMin, float3 BoundsMax)
+	{
+		return (BoundsMax - BoundsMin) / float(EQuantized_PositionMax);
 	}
 
 	float3 Unpack_11_11_10_Exp(uint Packed, float3 Scale, float3 Bias)
@@ -155,6 +188,11 @@ namespace FGaussianSplatShared
 		const uint32 QX = (Packed1 >> 10) & Mask21;
 		const FVector3f Unpacked = FVector3f(float(QX), float(QY), float(QZ));
 		return (Unpacked * Scale) + Bias;
+	}
+
+	inline FVector3f GetQuantizedPositionScale(const FVector3f& BoundsMin, const FVector3f& BoundsMax)
+	{
+		return (BoundsMax - BoundsMin) / float(EQuantized_PositionMax);
 	}
 
 	inline FVector3f Unpack_11_11_10_Exp(uint32 Packed, const FVector3f& Scale, const FVector3f& Bias)

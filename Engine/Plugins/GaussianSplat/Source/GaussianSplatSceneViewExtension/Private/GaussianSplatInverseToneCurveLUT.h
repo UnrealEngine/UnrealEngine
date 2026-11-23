@@ -3,10 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Logging/LogMacros.h"
-
-// Log category for the inverse-tone-curve feature.
-DECLARE_LOG_CATEGORY_EXTERN(LogGaussianSplat, Log, All);
+#include "GaussianSplatCommon.h"
 
 namespace GaussianSplat
 {

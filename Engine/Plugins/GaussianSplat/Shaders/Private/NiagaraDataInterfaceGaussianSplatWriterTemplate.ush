@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Gaussian Splat Writer data interface. Writes splats into the instance's splat buffer, in either the float or the
-// quantized layout of the GaussianSplat plugin. It reads nothing but its own buffer.
+// quantized layout of the GaussianSplat plugin. Quantized positions are finalized per cluster after simulation.
 
 #include "/Plugin/GaussianSplat/Shared/GaussianSplatShared.h"
 
@@ -11,9 +11,7 @@ uint				{ParameterName}_OutputStride;
 uint				{ParameterName}_SHDimension;
 
 RWByteAddressBuffer	{ParameterName}_SplatData;
-
-float3				{ParameterName}_PositionScale;
-float3				{ParameterName}_PositionBias;
+RWByteAddressBuffer	{ParameterName}_PositionData;
 float3				{ParameterName}_ScaleScale;
 float3				{ParameterName}_ScaleBias;
 float4				{ParameterName}_ColorScale;
@@ -46,22 +44,27 @@ float3 EncodeLinearColor_{ParameterName}(float3 LinearColor)
 void StoreBaseData_{ParameterName}(int Index, float3 Position, float4 Rotation, float3 Scale)
 {
 	const uint WriteOffset = Index * {ParameterName}_OutputStride;
+	const bool bValid = all(IsFinite(Position)) && all(IsFinite(Scale)) && any(Scale != 0.0f);
+	Scale = bValid ? abs(Scale) : 0.0f;
 
 	// Unit quaternions are expected
 	const float RotationLengthSq = dot(Rotation, Rotation);
-	Rotation = RotationLengthSq > 0.0f ? Rotation * rsqrt(RotationLengthSq) : float4(0.0f, 0.0f, 0.0f, 1.0f);
+	Rotation = IsFinite(RotationLengthSq) && RotationLengthSq > 0.0f
+		? Rotation * rsqrt(RotationLengthSq) : float4(0.0f, 0.0f, 0.0f, 1.0f);
 
 	if ({ParameterName}_OutputFormat == 0)
 	{
-		{ParameterName}_SplatData.Store3(WriteOffset + FGaussianSplatShared::EFloat_PositionOffset, asuint(Position));
-		{ParameterName}_SplatData.Store3(WriteOffset + FGaussianSplatShared::EFloat_ScaleOffset, asuint(abs(Scale)));
+		{ParameterName}_SplatData.Store3(WriteOffset + FGaussianSplatShared::EFloat_PositionOffset, asuint(bValid ? Position : 0.0f));
+		{ParameterName}_SplatData.Store3(WriteOffset + FGaussianSplatShared::EFloat_ScaleOffset, asuint(Scale));
 		{ParameterName}_SplatData.Store4(WriteOffset + FGaussianSplatShared::EFloat_RotationOffset, asuint(Rotation));
 	}
 	else
 	{
-		{ParameterName}_SplatData.Store2(WriteOffset + FGaussianSplatShared::EQuantized_PositionOffset, FGaussianSplatShared::Pack_21_21_21(Position, {ParameterName}_PositionScale, {ParameterName}_PositionBias));
-		{ParameterName}_SplatData.Store (WriteOffset + FGaussianSplatShared::EQuantized_ScaleOffset, FGaussianSplatShared::Pack_11_11_10_Exp(abs(Scale), {ParameterName}_ScaleScale, {ParameterName}_ScaleBias));
-		{ParameterName}_SplatData.Store (WriteOffset + FGaussianSplatShared::EQuantized_RotationOffset, FGaussianSplatShared::PackQuat(Rotation));
+		// Keep canonical positions across partial updates. NaN marks an inactive entry even when scale code zero is nonzero.
+		{ParameterName}_PositionData.Store3(uint(Index) * 12u, bValid ? asuint(Position) : uint3(0x7fc00000u, 0x7fc00000u, 0x7fc00000u));
+		{ParameterName}_SplatData.Store(WriteOffset + FGaussianSplatShared::EQuantized_ScaleOffset,
+			FGaussianSplatShared::Pack_11_11_10_Exp(Scale, {ParameterName}_ScaleScale, {ParameterName}_ScaleBias));
+		{ParameterName}_SplatData.Store(WriteOffset + FGaussianSplatShared::EQuantized_RotationOffset, FGaussianSplatShared::PackQuat(Rotation));
 	}
 }
 

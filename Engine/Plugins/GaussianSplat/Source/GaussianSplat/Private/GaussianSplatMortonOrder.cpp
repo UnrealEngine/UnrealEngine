@@ -3,6 +3,7 @@
 #include "GaussianSplatMortonOrder.h"
 
 #include "GaussianSplatBuilder.h"
+#include "GaussianSplatCommon.h"
 
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
@@ -42,7 +43,7 @@ namespace GaussianSplat
 
 		if (NumNonFinite > 0)
 		{
-			UE_LOGF(LogTemp, Warning, "Encountered non-finite positions during import.");
+			UE_LOGF(LogGaussianSplat, Warning, "Encountered non-finite positions during import.");
 		}
 
 		OutSplatIndex.SetNumUninitialized(NumSplats);
