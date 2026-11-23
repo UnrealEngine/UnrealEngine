@@ -771,25 +771,29 @@ bool UMovieGraphConfig::AddLabeledEdge(UMovieGraphNode* FromNode, const FName& F
 		return false;
 	}
 
-	bool bConnectionBrokeOtherEdges = false;
-
 	// Input pins can only have one edge connected to them at once, so if the pin we're connecting to already
 	// has a connection, then we break the existing connection.
 	if (!ToPin->AllowsMultipleConnections() && ToPin->EdgeCount() > 0)
 	{
 		ToPin->BreakAllEdges();
-		bConnectionBrokeOtherEdges = true;
 	}
 
 	// Add the edge. We do this after the above
 	// since that will break all edges first if there's already one.
-	FromPin->AddEdgeTo(ToPin);
+	// AddEdgeTo() also returns false when the pins are already connected, which leaves the requested edge in place.
+	if (!FromPin->AddEdgeTo(ToPin) && !FromPin->GetAllConnectedPins().Contains(ToPin))
+	{
+		ReportGraphError(FString::Printf(
+			TEXT("%hs: Could not connect FromNode %s's pin %s to ToNode %s's pin %s"), __FUNCTION__,
+			*FromNode->GetName(), *FromPinLabel.ToString(), *ToNode->GetName(), *ToPinLabel.ToString()));
+		return false;
+	}
 //
 //#if WITH_EDITOR
 //	NotifyGraphChanged(EMoviePipelineGraphChangeType::Structural);
 //#endif
 
-	return bConnectionBrokeOtherEdges;
+	return true;
 }
 
 bool UMovieGraphConfig::RemoveLabeledEdge(UMovieGraphNode* FromNode, const FName& FromPinLabel, UMovieGraphNode* ToNode, const FName& ToPinLabel)
