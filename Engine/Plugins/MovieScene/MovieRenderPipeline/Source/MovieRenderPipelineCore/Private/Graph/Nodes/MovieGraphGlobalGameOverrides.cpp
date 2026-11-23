@@ -234,6 +234,10 @@ void UMovieGraphGlobalGameOverridesNode::ApplySettings(const bool bOverrideValue
 		// To make sure the GeometryCache streamer doesn't skip frames and doesn't pop up notification during rendering
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT_IF_EXIST(NodeCDO->PreviousGeoCacheStreamerBlockTillFinish, TEXT("GeometryCache.Streamer.BlockTillFinishStreaming"), 1, bOverrideValues);
 		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT_IF_EXIST(NodeCDO->PreviousGeoCacheStreamerShowNotification, TEXT("GeometryCache.Streamer.ShowNotification"), 0, bOverrideValues);
+
+		// Render at the full world partition loading ranges: the PIE-only Dynamic Loading Range Scaling would make what is
+		// streamed in depend on how long the render has been running.
+		MOVIEPIPELINE_STORE_AND_OVERRIDE_CVAR_INT_IF_EXIST(NodeCDO->PreviousDynamicLoadingRangeScalingEnable, TEXT("wp.Editor.DynamicLoadingRangeScaling.Enable"), 0, bOverrideValues);
 #endif
 
 		// Disable systems that try to preserve performance in runtime games.

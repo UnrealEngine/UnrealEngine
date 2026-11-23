@@ -273,6 +273,7 @@ private:
 #if WITH_EDITOR
 	int32 PreviousGeoCacheStreamerShowNotification;
 	int32 PreviousGeoCacheStreamerBlockTillFinish;
+	int32 PreviousDynamicLoadingRangeScalingEnable;
 #endif
 };
 

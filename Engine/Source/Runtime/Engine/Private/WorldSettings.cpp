@@ -59,6 +59,15 @@ static FAutoConsoleVariableRef CVarActorWorldBoundsOverride(
 	TEXT("If set to 1, will ignore all worlds bounds checks."));
 
 #if WITH_EDITOR
+/** Lets tools that need fully streamed worlds (e.g. movie renders) opt out of the PIE-only Dynamic Loading Range Scaling. */
+static int32 GDynamicLoadingRangeScalingEnable = 1;
+static FAutoConsoleVariableRef CVarDynamicLoadingRangeScalingEnable(
+	TEXT("wp.Editor.DynamicLoadingRangeScaling.Enable"),
+	GDynamicLoadingRangeScalingEnable,
+	TEXT("If set to 0, the World Settings' Dynamic Loading Range Scaling is ignored and PIE streams at the full loading ranges."));
+#endif
+
+#if WITH_EDITOR
 AWorldSettings::FOnBookmarkClassChanged AWorldSettings::OnBookmarkClassChanged;
 AWorldSettings::FOnNumberOfBookmarksChanged AWorldSettings::OnNumberOfBoomarksChanged;
 AWorldSettings::FOnDefaultBookmarkChanged AWorldSettings::OnDefaultBookmarkChanged;
@@ -382,7 +391,7 @@ bool AWorldSettings::GetDynamicLoadingRangeScalingEnable() const
 	UWorld* EditorWorld = WorldProvider ? WorldProvider->GetEditorWorld() : nullptr;
 
 	// DynamicLoadingRangeScaling is enabled in WorldSettings, but can also be disabled via a per-user, per-map override
-	return DynamicLoadingRangeScaling.bEnabled && EditorWorld && !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(EditorWorld);
+	return GDynamicLoadingRangeScalingEnable != 0 && DynamicLoadingRangeScaling.bEnabled && EditorWorld && !GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetForceDisableDynamicLoadingRangeScaling(EditorWorld);
 }
 #endif // WITH_EDITOR
 
