@@ -6,6 +6,12 @@
 
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundFrontendLiteral.h"
+#include "MetasoundSettings.h"
+#include "MetasoundSource.h"
+#include "Sound/SoundWave.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 BEGIN_DEFINE_SPEC(
 	FMetaSoundEditorLiteralValueSpec,
@@ -14,21 +20,70 @@ BEGIN_DEFINE_SPEC(
 
 	const FName FloatType = TEXT("Float");
 	const FName IntType = TEXT("Int32");
+	const FName WaveType = TEXT("WaveAsset");
+	const FName WaveArrayType = TEXT("WaveAsset:Array");
 
-	void ExpectRejected(const FString& Value, FName DataType)
+	void ExpectRejected(const FString& Value, FName DataType, const FString& ExpectedError = FString())
 	{
 		FMetasoundFrontendLiteral Literal;
 		FString Error;
 		TestFalse(FString::Printf(TEXT("'%s' as %s parses"), *Value, *DataType.ToString()),
 			Metasound::Editor::TryParseLiteralValue(Value, DataType, Literal, Error));
+		if (!ExpectedError.IsEmpty())
+		{
+			TestTrue(FString::Printf(TEXT("Error '%s' names the reason"), *Error), Error.Contains(ExpectedError));
+		}
 	}
+
+	TStrongObjectPtr<USoundWave> Wave;
+	TStrongObjectPtr<UMetaSoundSource> MetaSound;
 
 END_DEFINE_SPEC(FMetaSoundEditorLiteralValueSpec)
 
 void FMetaSoundEditorLiteralValueSpec::Define()
 {
+	BeforeEach([this]()
+	{
+		Wave.Reset(NewObject<USoundWave>(GetTransientPackage()));
+		MetaSound.Reset(NewObject<UMetaSoundSource>(GetTransientPackage()));
+	});
+
+	AfterEach([this]()
+	{
+		Wave.Reset();
+		MetaSound.Reset();
+	});
+
 	Describe(TEXT("TryParseLiteralValue"), [this]()
 	{
+		It(TEXT("reads a Sound Wave path as a WaveAsset"), [this]()
+		{
+			FMetasoundFrontendLiteral Literal;
+			FString Error;
+			UObject* Parsed = nullptr;
+			if (TestTrue(TEXT("Parses"), Metasound::Editor::TryParseLiteralValue(Wave->GetPathName(), WaveType, Literal, Error))
+				&& TestTrue(TEXT("Is an object"), Literal.TryGet(Parsed)))
+			{
+				TestEqual(TEXT("Object"), Parsed, static_cast<UObject*>(Wave.Get()));
+			}
+		});
+
+		It(TEXT("rejects a MetaSound Source as a WaveAsset, though it is a Sound Wave subclass"), [this]()
+		{
+			ExpectRejected(MetaSound->GetPathName(), WaveType, TEXT("is a MetaSoundSource. A WaveAsset value must be a SoundWave, not a subclass."));
+		});
+
+		It(TEXT("rejects an object of an unrelated class as a WaveAsset"), [this]()
+		{
+			ExpectRejected(GetDefault<UMetaSoundSettings>()->GetPathName(), WaveType, TEXT("is a MetaSoundSettings. A WaveAsset value must be a SoundWave."));
+		});
+
+		It(TEXT("rejects a WaveAsset array holding a MetaSound Source"), [this]()
+		{
+			ExpectRejected(FString::Printf(TEXT("[\"%s\", \"%s\"]"), *Wave->GetPathName(), *MetaSound->GetPathName()), WaveArrayType,
+				TEXT("is a MetaSoundSource. A WaveAsset value must be a SoundWave, not a subclass."));
+		});
+
 		It(TEXT("reads exponent floats"), [this]()
 		{
 			for (const TPair<FString, float>& Case : TArray<TPair<FString, float>>{

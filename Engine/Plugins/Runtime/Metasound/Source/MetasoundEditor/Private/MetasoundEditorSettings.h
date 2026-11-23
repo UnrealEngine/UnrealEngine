@@ -339,11 +339,17 @@ public:
 
 	UE_API Metasound::Engine::FTargetPageOverride ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
 	
-	/** Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	UE_API FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID) const;
+	/**
+	 * Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic.
+	 * InPlatform's cook exclusions apply; None uses AuditionPlatform.
+	 */
+	UE_API FGuid ResolveAuditionPage(const TArray<FGuid>& InPageIDs, const FGuid& InAuditionPageID, FName InPlatform = NAME_None) const;
 
-	/** Given the provided class input and AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */
-	UE_API FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID) const;
+	/**
+	 * Given the provided class input and AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic.
+	 * InPlatform's cook exclusions apply; None uses AuditionPlatform.
+	 */
+	UE_API FGuid ResolveAuditionPage(const FMetasoundFrontendClassInput& InClassInput, const FGuid& InAuditionPageID, FName InPlatform = NAME_None) const;
 
 	UFUNCTION()
 	static UE_API TArray<FName> GetAuditionPageNames();

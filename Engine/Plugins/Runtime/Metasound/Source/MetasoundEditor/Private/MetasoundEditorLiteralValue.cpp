@@ -2,7 +2,9 @@
 
 #include "MetasoundEditorLiteralValue.h"
 
+#include "AudioEditorScriptingUtils.h"
 #include "Dom/JsonValue.h"
+#include "MetasoundDataReference.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendLiteral.h"
@@ -77,15 +79,42 @@ namespace Metasound::Editor::LiteralValuePrivate
 		return true;
 	}
 
-	static bool LoadObjectValue(const FString& Path, FName DataType, UObject*& OutObject, FString& OutError)
+	// ElementDataType is the scalar type: "WaveAsset" for a "WaveAsset:Array" value's items. Matches the
+	// editor's asset picker: an explicit type takes its registered class only, so a MetaSound Source, a
+	// Sound Wave subclass, is no WaveAsset.
+	static bool LoadObjectValue(const FString& Path, FName ElementDataType, UObject*& OutObject, FString& OutError)
 	{
 		OutObject = StaticLoadObject(UObject::StaticClass(), nullptr, *Path);
+		// A hidden asset gets the missing-asset error, so the reply doesn't confirm it exists.
+		if (OutObject && !UE::Audio::EditorScripting::CanReadAsset(OutObject))
+		{
+			OutObject = nullptr;
+		}
 		if (!OutObject)
 		{
 			OutError = FString::Printf(
 				TEXT("No asset at '%s' for '%s'. Object values are content-browser object paths, ")
 				TEXT("e.g. '/Game/Audio/Kick'."),
-				*Path, *DataType.ToString());
+				*Path, *ElementDataType.ToString());
+			return false;
+		}
+
+		Metasound::Frontend::FDataTypeRegistryInfo DataTypeInfo;
+		const UClass* RequiredClass = Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(ElementDataType, DataTypeInfo)
+			? DataTypeInfo.ProxyGeneratorClass
+			: nullptr;
+		if (!RequiredClass)
+		{
+			return true;
+		}
+		const UClass* ObjectClass = OutObject->GetClass();
+		const bool bFits = DataTypeInfo.bIsExplicit ? ObjectClass == RequiredClass : ObjectClass->IsChildOf(RequiredClass);
+		if (!bFits)
+		{
+			OutError = FString::Printf(TEXT("'%s' is a %s. A %s value must be a %s%s."),
+				*Path, *ObjectClass->GetName(), *ElementDataType.ToString(), *RequiredClass->GetName(),
+				ObjectClass->IsChildOf(RequiredClass) ? TEXT(", not a subclass") : TEXT(""));
+			OutObject = nullptr;
 			return false;
 		}
 		return true;
@@ -344,6 +373,7 @@ bool Metasound::Editor::TryParseLiteralValue(const FString& Value, FName DataTyp
 		}
 		case EMetasoundFrontendLiteralType::UObjectArray:
 		{
+			const FName ElementDataType = Metasound::CreateElementTypeNameFromArrayTypeName(DataType);
 			if (!LiteralValuePrivate::ParseJsonArray(Value, DataType, Items, OutError))
 			{
 				return false;
@@ -352,7 +382,7 @@ bool Metasound::Editor::TryParseLiteralValue(const FString& Value, FName DataTyp
 			for (const TSharedPtr<FJsonValue>& Item : Items)
 			{
 				UObject* Object = nullptr;
-				if (!LiteralValuePrivate::LoadObjectValue(Item->AsString(), DataType, Object, OutError))
+				if (!LiteralValuePrivate::LoadObjectValue(Item->AsString(), ElementDataType, Object, OutError))
 				{
 					return false;
 				}
