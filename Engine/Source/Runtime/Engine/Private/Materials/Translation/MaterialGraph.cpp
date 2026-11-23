@@ -7,7 +7,6 @@
 #include "Materials/Translation/Utility.h"
 #include "Algo/Reverse.h"
 #include "Materials/MaterialExpression.h"
-#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "MaterialExpressionIO.h"
@@ -29,6 +28,7 @@ static FMaterialSubgraphContext* CreateSubgraphContext(FMemStackBase& Allocator,
 	FMemory::Memzero(Ctx->InputInsightsBitField, sizeof(uint64) * NumInputBitFieldPages);
 	Ctx->NumOutputs = InOutputs.Num();
 	Ctx->ParameterOwner = InParameterOwner;
+	Ctx->Function = nullptr;
 	FMemory::Memcpy(Ctx->Outputs, InOutputs.GetData(), InOutputs.NumBytes());
 	return Ctx;
 }
@@ -466,7 +466,7 @@ static void PushExpressionConnectionInsights(FMaterialGraph& Graph, UMaterialExp
 	}
 }
 
-FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput)
+FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction)
 	: Emitter(InEmitter)
 	, Module(&InEmitter.GetModule())
 	, ContextAllocator(InEmitter.GetModule().GetAllocator())
@@ -476,6 +476,7 @@ FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFr
 {
 	// Root scope for values emitted at the material level.
 	RootContext = CreateSubgraphContext(ContextAllocator, nullptr, NAME_None, nullptr, 0, {});
+	RootContext->Function = InRootFunction;
 	Frontend->OnSubgraphContextCreated(RootContext, nullptr, nullptr);
 	Current.Context = RootContext;
 }
@@ -621,7 +622,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 	}
 }
 
-void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
+void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
 {
 	// A subgraph is instantiated once per (expression, parent context) whatever Substrate positions request it. Once
 	// declared, RequestInputValue resolves through the scope to the inner expressions and never pushes the declaring
@@ -633,6 +634,7 @@ void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayVie
 	}
 
 	FMaterialSubgraphContext* Ctx = CreateSubgraphContext(ContextAllocator, Current.Expression, Name, Current.Context, NumInputs, Outputs, ParameterOwner);
+	Ctx->Function = Function;
 	SubgraphContexts.Add({ Current.Expression, Current.Context }, Ctx);
 	Frontend->OnSubgraphContextCreated(Ctx, Current.Context, Current.Expression);
 }
@@ -694,26 +696,23 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestSubgraphInputValue(int32 InputInd
 
 void FMaterialGraph::ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const
 {
-	// Collect the subgraph expressions along the active chain.
+	// Collect the functions along the active scope chain.
 	// Then iterate in reverse so outer scopes win on first hit.
-	TArray<UMaterialExpression*, TInlineAllocator<8>> Chain;
+	TArray<UMaterialFunctionInterface const*, TInlineAllocator<8>> Chain;
 	for (FMaterialSubgraphContext const* Ctx = Current.Context; Ctx; Ctx = Ctx->Parent)
 	{
-		if (Ctx->SubgraphExpression)
+		if (Ctx->Function)
 		{
-			Chain.Add(Ctx->SubgraphExpression);
+			Chain.Add(Ctx->Function);
 		}
 	}
 	FMaterialParameterMetadata OverrideMeta;
 	for (int32 Index = Chain.Num() - 1; Index >= 0; --Index)
 	{
-		if (UMaterialExpressionMaterialFunctionCall* Call = ::Cast<UMaterialExpressionMaterialFunctionCall>(Chain[Index]))
+		if (Chain[Index]->GetParameterOverrideValue(InOutMeta.Value.Type, ParameterName, OverrideMeta))
 		{
-			if (Call->MaterialFunction && Call->MaterialFunction->GetParameterOverrideValue(InOutMeta.Value.Type, ParameterName, OverrideMeta))
-			{
-				InOutMeta.Value = OverrideMeta.Value;
-				return;
-			}
+			InOutMeta.Value = OverrideMeta.Value;
+			return;
 		}
 	}
 }

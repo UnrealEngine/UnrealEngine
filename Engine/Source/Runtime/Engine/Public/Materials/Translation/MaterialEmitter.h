@@ -22,6 +22,7 @@ namespace Substrate { struct FSubstrateTranslatorData; }
 namespace Substrate { enum ESubstrateCompilationContext : uint8; }
 class UMaterialAggregate;
 class UMaterialExpressionStaticBoolParameter;
+class UMaterialFunctionInterface;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class UObject;
@@ -318,6 +319,10 @@ public:
 	// Subgraph overload that also sets the layer/blend parameter owner scope for disambiguating
 	// material parameters inside the subgraph (e.g. from a layer or blend function call).
 	UE_API void Subgraph(FName Name, int32 NumInputs, TArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner);
+
+	// Subgraph overload for the expressions of a material function, such as a function call.
+	// The parameter overrides of Function apply to the parameters built in the subgraph and in the subgraphs nested in it.
+	UE_API void Subgraph(FName Name, int32 NumInputs, TArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function);
 
 	// Returns the parameter info based on the nearest enclosing subgraph that has
 	// a non-global association, or a default GlobalParameter info if none is active.

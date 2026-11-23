@@ -4,6 +4,8 @@
 #if WITH_EDITOR
 
 #include "Containers/UnrealString.h"
+#include "MIR/MIRCommon.h"
+#include "SceneTypes.h"
 #include "UObject/NameTypes.h"
 
 class UMaterialExpression;
@@ -17,5 +19,10 @@ FName SlowFindInputName(UMaterialExpression* Expression, const FExpressionInput*
 // Appends the packages that Object's package depends on but that do not exist on disk, e.g. a material function that
 // failed to load. Appends nothing if there are none. Slow, only call when reporting an error.
 void AppendMissingPackageDependencies(const UObject* Object, FString& InOutMessage);
+
+// Requests the precision Property declares on Value, the value a root output of Property reads.
+// The request is OR'd into the precision flags, so Full wins when the value is requested both ways.
+// Uniforms are left alone, their precision comes from the EMaterialFloatPrecisionMode of the material.
+void RequestMaterialPropertyPrecision(MIR::FValueRef Value, EMaterialProperty Property);
 
 #endif // WITH_EDITOR

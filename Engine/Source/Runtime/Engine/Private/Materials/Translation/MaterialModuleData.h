@@ -9,8 +9,10 @@
 #include "Engine/EngineTypes.h"
 #include "MaterialQualityLevel.h"
 #include "MaterialShared.h"
+#include "Materials/Translation/MaterialReferencedTextures.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "MIR/MIRCommon.h"
+#include "Misc/Optional.h"
 #include "RHIFeatureLevel.h"
 #include "RHIShaderPlatform.h"
 #include "SceneTypes.h"
@@ -133,11 +135,20 @@ struct FMaterialModuleData
 	// Returns the material data of Module, which must have been created already.
 	static const FMaterialModuleData& Get(const MIR::FModule& Module);
 
-	// Returns the index of a texture among the textures the material references, INDEX_NONE if it is not one of them.
+	// Returns the index of a texture among the textures the material references, or among OwnedReferencedTextures when
+	// set, INDEX_NONE if it is not one of them.
 	int32 FindTextureIndex(UObject* Texture) const;
 
-	// Returns the index of a texture collection among the ones the material references, INDEX_NONE if it is not one of them.
+	// Returns the index of a texture collection among the ones the material references, or among OwnedReferencedTextures
+	// when set, INDEX_NONE if it is not one of them.
 	int32 FindTextureCollectionIndex(UTextureCollection* TextureCollection) const;
+
+	// Returns the index a texture uniform binds its texture with. Same as FindTextureIndex, except that with
+	// OwnedReferencedTextures set a texture it does not hold yet is appended. Called when the uniforms are registered.
+	int32 ResolveTextureIndex(UObject* Texture);
+
+	// Returns the index a texture collection uniform binds its collection with, see ResolveTextureIndex.
+	int32 ResolveTextureCollectionIndex(UTextureCollection* TextureCollection);
 
 	/*----------------------------------- Target settings ----------------------------------*/
 
@@ -145,6 +156,11 @@ struct FMaterialModuleData
 
 	// The material interface being translated.
 	UMaterialInterface* MaterialInterface{};
+
+	// The texture index space of a translation that owns it, such as a layer translation, which the referenced textures
+	// of no material describe. Unset for a material translation, whose texture indices point into the referenced
+	// textures of the material's cached expression data.
+	TOptional<FMaterialReferencedTextures> OwnedReferencedTextures;
 
 	// Target shader platform.
 	EShaderPlatform ShaderPlatform = SP_NumPlatforms;
@@ -220,6 +236,5 @@ struct FMaterialModuleData
 	// Flags a shading model as used by this material.
 	void AddShadingModel(EMaterialShadingModel ShadingModel);
 };
-
 
 #endif // WITH_EDITOR

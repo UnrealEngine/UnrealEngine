@@ -448,7 +448,7 @@ void UMaterialExpressionMaterialFunctionCall::Build(FMaterialEmitter& Em)
 	}
 	// Pass FunctionParameterInfo so that material parameters inside layer/blend functions are scoped with
 	// {Name, LayerParameter/BlendParameter, Index}.
-	Em.Subgraph(MaterialFunction->GetFName(), FunctionInputs.Num(), OutputMappings, FunctionParameterInfo);
+	Em.Subgraph(MaterialFunction->GetFName(), FunctionInputs.Num(), OutputMappings, FunctionParameterInfo, MaterialFunction);
 }
 
 // Owns the transient material function call instances that realize the layer/blend chain.
@@ -928,11 +928,18 @@ static MIR::FValueRef GetMaterialExpressionParameterMetadata(FMaterialEmitter& E
 	Em.ApplySubgraphParameterOverride(ParameterName, OutMetadata);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	// A layer translation has no static parameter set, as no material instance overrides its static parameters.
+	FStaticParameterSet const* StaticParameters = Em.GetStaticParameterSet();
+	if (!StaticParameters)
+	{
+		return {};
+	}
+
 	// Apply eventual parameter overrides
 	switch (OutMetadata.Value.Type)
 	{
 		case EMaterialParameterType::StaticSwitch:
-			for (const FStaticSwitchParameter& Param : Em.GetStaticParameterSet()->GetRuntime().StaticSwitchParameters)
+			for (const FStaticSwitchParameter& Param : StaticParameters->GetRuntime().StaticSwitchParameters)
 			{
 				if (Param.ParameterInfo == ParameterInfo)
 				{
@@ -943,7 +950,7 @@ static MIR::FValueRef GetMaterialExpressionParameterMetadata(FMaterialEmitter& E
 			break;
 
 		case EMaterialParameterType::StaticComponentMask:
-			for (const FStaticComponentMaskParameter& Param : Em.GetStaticParameterSet()->EditorOnly.StaticComponentMaskParameters)
+			for (const FStaticComponentMaskParameter& Param : StaticParameters->EditorOnly.StaticComponentMaskParameters)
 			{
 				if (Param.ParameterInfo == ParameterInfo)
 				{

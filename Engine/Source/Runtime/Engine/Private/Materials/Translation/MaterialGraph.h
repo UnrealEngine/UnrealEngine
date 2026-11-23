@@ -16,6 +16,7 @@
 
 class UMaterialExpression;
 class UMaterialExpressionNamedRerouteDeclaration;
+class UMaterialFunctionInterface;
 class UObject;
 struct FExpressionInput;
 struct FExpressionOutput;
@@ -49,6 +50,9 @@ struct FMaterialSubgraphContext
 
 	// Parameter owner scope for this subgraph (layer/blend disambiguation for parameter expressions).
 	FMaterialParameterInfo ParameterOwner;
+
+	// The material function whose expressions build in this scope.
+	UMaterialFunctionInterface* Function{};
 
 	// The expressions and their output indices generating this subgraph's outputs.
 	FMaterialSubgraphOutputMapping Outputs[];
@@ -105,7 +109,9 @@ struct FMaterialGraph
 		}
 	};
 
-	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput);
+	// InRootFunction is the material function whose expressions build in the root scope, null when the root scope holds
+	// the expressions of a material. Its function inputs read their preview or default value.
+	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction = nullptr);
 
 	// Returns to the root material scope: no current expression, root subgraph context, no variant and no Substrate
 	// position. Requests made from here resolve SubstrateData producers to the root operator of the active compilation
@@ -141,15 +147,16 @@ struct FMaterialGraph
 	// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
 	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex, uint64 Variant = 0);
 
-	// Registers the current expression as a subgraph with its own scope.
-	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{});
+	// Registers the current expression as a subgraph with its own scope. Function is the material function whose
+	// expressions build in the scope, if any, see FMaterialSubgraphContext::Function.
+	void DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner = FMaterialParameterInfo{}, UMaterialFunctionInterface* Function = nullptr);
 
 	// Returns the parameter owner of the nearest ancestor subgraph context with a non-global association,
 	// or a default GlobalParameter FMaterialParameterInfo if no layer/blend scope is active.
 	FMaterialParameterInfo GetCurrentParameterOwner() const;
 
-	// Applies a parameter override from the active subgraph chain to InOutMeta, if any enclosing
-	// UMaterialExpressionMaterialFunctionCall's MaterialFunction overrides the given parameter.
+	// Applies a parameter override from the active subgraph chain to InOutMeta, if the function of any enclosing scope
+	// overrides the given parameter (see FMaterialSubgraphContext::Function). The outermost scope wins.
 	void ApplySubgraphParameterOverride(FName ParameterName, FMaterialParameterMetadata& InOutMeta) const;
 
 	// Binds Value to Output of the current expression build.

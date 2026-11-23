@@ -83,28 +83,7 @@ static MIR::FRootOutput* EmitMaterialRootOutput(FMaterialEmitter& Em, FStringVie
 		Arg = Arg.To(Arg->GetStageValue(Stage));
 	}
 
-	// Apply per-output precision settings.  This is OR'd into PrecisionFlags rather than written exclusively, so mixed
-	// Full/Half markup (due to varying upstream markup, or reference from multiple outputs with different precision) follows
-	// the precision analysis standard rules (Full wins on conflict).  Don't apply to Uniforms (constants or preshaders) --
-	// constants aren't affected by precision markup, and precision shouldn't propagate backwards onto Uniforms, as their
-	// precision is controlled by the EMaterialFloatPrecisionMode setting.
-	if (Arg.IsValid() && !Arg->HasFlags(MIR::EValueFlags::Uniform) && Property < MP_MaterialAttributes)
-	{
-		if (const FMaterialAggregateAttribute* AttrInfo = MaterialAttributesAggregate::GetAttribute(Property))
-		{
-			switch (AttrInfo->Precision)
-			{
-				case EMaterialAttributePrecision::Half:
-					Arg->PrecisionFlags |= MIR::EPrecisionFlags::HalfRequested;
-					break;
-				case EMaterialAttributePrecision::Full:
-					Arg->PrecisionFlags |= MIR::EPrecisionFlags::FullRequested;
-					break;
-				default:
-					break;
-			}
-		}
-	}
+	RequestMaterialPropertyPrecision(Arg, Property);
 
 	const int32 Priority = IsMaterialPropertyEvaluatedFirst(Property) ? 0 	// Normal goes first
 		: Property == MP_CustomOutput ? 2 								// Custom outputs go last
@@ -558,6 +537,11 @@ void FMaterialEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FMateria
 void FMaterialEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner)
 {
 	Graph->DeclareSubgraph(Name, NumInputs, Outputs, ParameterOwner);
+}
+
+void FMaterialEmitter::Subgraph(FName Name, int32 NumInputs, TArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
+{
+	Graph->DeclareSubgraph(Name, NumInputs, Outputs, ParameterOwner, Function);
 }
 
 MIR::FValueRef FMaterialEmitter::TrySubgraphInput(int32 InputIndex)

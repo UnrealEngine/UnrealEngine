@@ -5,7 +5,7 @@
 // material expression graph from the material outputs, then its analysis. TranslateMaterialToMIR at the end of the file
 // drives the pipeline, and TranslateMaterialToHLSL_MIR lowers its module to HLSL, through the translation DDC.
 
-#include "Materials/Translation/MaterialTranslator.h"
+#include "Materials/Translation/MaterialTranslator_MIR.h"
 
 #if WITH_EDITOR
 
@@ -42,6 +42,7 @@
 #include "Materials/Translation/MaterialGraph.h"
 #include "Materials/Translation/MaterialMIRToHLSL.h"
 #include "Materials/Translation/MaterialModuleData.h"
+#include "Materials/Translation/MaterialTranslator.h"
 #include "Materials/Translation/MaterialTranslatorDDC.h"
 #include "Materials/Translation/MaterialUniforms.h"
 #include "Materials/Translation/SubstrateTranslation.h"
@@ -66,59 +67,6 @@
 
 namespace UE::MaterialTranslatorMIR
 {
-
-// Everything the translation of a material to MIR works on: the settings it is translated with, the module it generates,
-// and the state the build of the module and its analysis share.
-struct FTranslation
-{
-	FTranslation(FMaterialModuleParams&& InParams, MIR::FModule& InModule)
-		: Params(MoveTemp(InParams))
-		, Module(&InModule)
-		, ModuleData(FMaterialModuleData::Get(InModule))
-		, BuildUserData(SharedAllocator)
-		, Frontend(InModule.GetAllocator(), Params.TargetInsights, ModuleData.UniformSources)
-		, Emitter(InModule)
-	{
-	}
-
-	UE_NONCOPYABLE(FTranslation);
-
-	// The settings of the translation, see MakeMaterialModuleParams.
-	const FMaterialModuleParams Params;
-
-	// The module being generated, and its material data.
-	MIR::FModule* Module;
-	FMaterialModuleData& ModuleData;
-
-	// State shared by the build and the analysis: the build populates it, the analysis reads it back.
-	FMemStackBase SharedAllocator;
-	MIR::FUserData BuildUserData;
-	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
-
-	// The frontend values and errors are attributed through, also recording editor-facing metadata. Its sources live in
-	// the module, which the errors attributed to them outlive.
-	FMaterialFrontend Frontend;
-
-	// IR value emitter used by expression Build() methods.
-	FMaterialEmitter Emitter;
-
-	// The expression graph being built, which the emitter resolves inputs, outputs and subgraphs against. Created once the
-	// emitter is initialized.
-	TOptional<FMaterialGraph> Graph;
-
-	// Default zero-valued material attributes aggregate.
-	MIR::FValue* DefaultMaterialAggregate{};
-
-	// Preview expression input for the material editor preview.
-	FColorMaterialInput PreviewInput;
-
-	// Substrate previews compile the selected tree, but display its preview color through emissive.
-	bool bPreviewRootsSubstrateTree = false;
-
-	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
-	// parameter values default to half precision unless overridden by explicit user markup.
-	bool bDefaultUniformsHalf = false;
-};
 
 // Returns the settings the module of Params.Material is generated with: the effective settings of the material and the
 // translation target of Params.
@@ -156,7 +104,7 @@ static FMaterialModuleParams MakeMaterialModuleParams(const FTranslateMaterialPa
 }
 
 // Sets up the module, the emitter and the builder auxiliary data, everything the expression graph traversal needs.
-static void InitializeBuild(FTranslation& T)
+void InitializeBuild(FTranslation& T)
 {
 	// The emitter starts in the root scope for values emitted at the material level.
 	T.Graph->ResetToRootScope();
@@ -238,12 +186,6 @@ static bool IsPropertyActiveForPlatform(FTranslation& T, const EMaterialProperty
 		return false;
 	}
 	return T.Emitter.GetMaterialInterface()->IsPropertyActive(Property);
-}
-
-// Returns whether given property is a customized UV.
-static bool IsMaterialPropertyCustomizedUV(EMaterialProperty Property)
-{
-	return Property >= MP_CustomizedUVs0 && Property <= MP_LastCustomizedUVs;
 }
 
 // This function returns whether a given property is active in the translating material.
@@ -328,7 +270,7 @@ static void BuildTopExpression(FTranslation& T)
 }
 
 // Builds the expressions on the build stack until it is empty.
-static void BuildExpressionStack(FTranslation& T)
+void BuildExpressionStack(FTranslation& T)
 {
 	while (!T.Graph->ExpressionStack.IsEmpty())
 	{
@@ -1599,16 +1541,13 @@ static void GenerateDebugInsights(FTranslation& T, const MIR::FModuleAnalysisRes
 	}
 }
 
-// Analyzes the IR graph built for the material with the MIR module analyzer, and completes the module with the material
-// data derived from it: the compilation output, the environment defines and the per entry point ordered instruction
-// lists a backend can lower. Returns whether the module is still valid.
-static bool AnalyzeMaterialModule(FTranslation& T)
+// Returns the settings the module of T is analyzed with.
+MIR::FModuleAnalyzerSettings MakeModuleAnalyzerSettings(FTranslation& T)
 {
-	FMemMark MemMark { FMemStack::Get() };
-	const UMaterial* Material = T.Params.MaterialInterface->GetMaterial();
+	UMaterial const* Material = T.Params.MaterialInterface->GetMaterial();
 	T.bDefaultUniformsHalf = Material && Material->FloatPrecisionMode == EMaterialFloatPrecisionMode::MFPM_Half_WithShaderParameters;
 
-	const MIR::FModuleAnalyzerSettings Settings{
+	return {
 		.ShaderPlatform = T.Params.ShaderPlatform,
 		.Frontend = &T.Frontend,
 		.BuildUserData = &T.BuildUserData,
@@ -1617,6 +1556,15 @@ static bool AnalyzeMaterialModule(FTranslation& T)
 		.MaxNumVertexInterpolatorPages = FMaterialIRToHLSLTranslation::MaxNumVertexInterpolatorPages,
 		.MaxLoopIterations = (int32)FShaderPlatformConfig::GetMaxMaterialLoopIterations(T.Params.ShaderPlatform),
 	};
+}
+
+// Analyzes the IR graph built for the material with the MIR module analyzer, and completes the module with the material
+// data derived from it: the compilation output, the environment defines and the per entry point ordered instruction
+// lists a backend can lower. Returns whether the module is still valid.
+static bool AnalyzeMaterialModule(FTranslation& T)
+{
+	FMemMark MemMark { FMemStack::Get() };
+	const MIR::FModuleAnalyzerSettings Settings = MakeModuleAnalyzerSettings(T);
 
 	MIR::FModuleAnalysisResult Result;
 	if (!MIR::AnalyzeModule(*T.Module, Settings, Result))
@@ -1677,8 +1625,8 @@ static FString FormatMaterialError(const MIR::FModule::FError& Error, UMaterialE
 	return Message;
 }
 
-// Forwards the errors of a failed module generation to the Out* arrays of Params, and to the expressions they come from.
-static void ForwardModuleErrors(const FTranslateMaterialParams& Params, const MIR::FModule& OutModule)
+// Forwards the errors of a failed module generation to the given arrays, when not null, and to the expressions they come from.
+void ForwardModuleErrors(TArray<FString>* OutCompileErrors, TArray<TObjectPtr<UMaterialExpression>>* OutErrorExpressions, const MIR::FModule& OutModule)
 {
 	struct FFormattedError
 	{
@@ -1709,13 +1657,13 @@ static void ForwardModuleErrors(const FTranslateMaterialParams& Params, const MI
 		{
 			Error.Expression->LastErrorText = Error.Message;
 		}
-		if (Params.OutErrorExpressions)
+		if (OutErrorExpressions)
 		{
-			Params.OutErrorExpressions->Push(Error.Expression);
+			OutErrorExpressions->Push(Error.Expression);
 		}
-		if (Params.OutCompileErrors)
+		if (OutCompileErrors)
 		{
-			Params.OutCompileErrors->Push(MoveTemp(Error.Message));
+			OutCompileErrors->Push(MoveTemp(Error.Message));
 		}
 	}
 }
@@ -1779,7 +1727,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 
 	if (!BuildMaterialModule(T))
 	{
-		ForwardModuleErrors(Params, OutModule);
+		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, OutModule);
 		return false;
 	}
 
@@ -1797,7 +1745,7 @@ bool TranslateMaterialToMIR(const FTranslateMaterialParams& Params, MIR::FModule
 
 	if (!AnalyzeMaterialModule(T))
 	{
-		ForwardModuleErrors(Params, OutModule);
+		ForwardModuleErrors(Params.OutCompileErrors, Params.OutErrorExpressions, OutModule);
 		return false;
 	}
 

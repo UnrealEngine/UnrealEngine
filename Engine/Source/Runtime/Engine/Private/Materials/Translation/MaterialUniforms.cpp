@@ -228,7 +228,7 @@ struct FMaterialUniformRegistrar
 		RegisterTexture(TextureUniform, GetShaderFrequencyMask(Uniform));
 
 		const FMaterialParameterInfo& TextureParameterInfo = ModuleData.UniformSources.GetSource(TextureUniform).ParameterInfo;
-		const int32 TextureIndex = ModuleData.FindTextureIndex(TextureUniform->Texture);
+		const int32 TextureIndex = ModuleData.ResolveTextureIndex(TextureUniform->Texture);
 
 		// Shaders read doubles in the LWC representation.
 		EPreshader2Type Preshader2Type = MIR::FPreshaderEmitter::ToPreshader2Type(Uniform->Type.GetPrimitive().ScalarKind);
@@ -250,7 +250,7 @@ struct FMaterialUniformRegistrar
 			return;
 		}
 
-		const int32 TextureIndex = ModuleData.FindTextureIndex(Uniform->Texture);
+		const int32 TextureIndex = ModuleData.ResolveTextureIndex(Uniform->Texture);
 		if (TextureIndex == INDEX_NONE)
 		{
 			ReportError(Uniform, FString::Printf(TEXT("Could not resolve referenced texture '%s'."), *GetNameSafe(Uniform->Texture)));
@@ -291,7 +291,7 @@ struct FMaterialUniformRegistrar
 	void RegisterTextureCollection(const MIR::FTextureCollectionUniform* Uniform)
 	{
 		UTextureCollection* Collection = Uniform->TextureCollection;
-		const int32 TextureCollectionIndex = ModuleData.FindTextureCollectionIndex(Collection);
+		const int32 TextureCollectionIndex = ModuleData.ResolveTextureCollectionIndex(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
 			ReportError(Uniform, FString::Printf(TEXT("Could not resolve referenced texture collection '%s'."), *Collection->GetName()));

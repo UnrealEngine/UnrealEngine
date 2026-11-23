@@ -135,6 +135,9 @@ ENGINE_API FMaterialCacheAttributeDecode GetMaterialCacheAttributeDecode(const F
 // Records the ABuffer output, returning a retained error for duplicate writers.
 [[nodiscard]] ENGINE_API MIR::FValueRef RecordMaterialCacheOutput(FMaterialEmitter& Em, int32 StackIndex, MIR::FValueRef Value, const TCHAR* TagName);
 
+// Returns whether the built expression graph of Module samples or writes the Material Cache.
+ENGINE_API bool UsesMaterialCache(const MIR::FModule& Module);
+
 // Emits deferred MaterialCache outputs. Called by the graph builder at root scope once the expression graph is built.
 ENGINE_API void PostBuild(FMaterialEmitter& Em, MIR::FModule& Module);
 

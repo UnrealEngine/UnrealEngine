@@ -302,7 +302,7 @@ struct FVirtualTextureSourceExtern
 
 		// Resolve the texture's index in the material's referenced-texture list.
 		FMaterialModuleData& ModuleData = FMaterialModuleData::Get(*Context.Module);
-		const int32 TextureReferenceIndex = ModuleData.FindTextureIndex(Uniform->Texture);
+		const int32 TextureReferenceIndex = ModuleData.ResolveTextureIndex(Uniform->Texture);
 
 		// Register the texture parameter and mirror its analysis index onto the uniform.
 		const int32 UniformLayerIndex = VTLayerIndex == INDEX_NONE ? UINT8_MAX : VTLayerIndex;
@@ -416,7 +416,7 @@ struct FVirtualTextureCollectionExtern
 		MIR::FTextureCollectionUniform* Uniform = Context.GetArgument(0)->As<MIR::FTextureCollectionUniform>();
 		check(Uniform);
 		UTextureCollection* Collection = Uniform->TextureCollection;
-		const int32 TextureCollectionIndex = ModuleData.FindTextureCollectionIndex(Collection);
+		const int32 TextureCollectionIndex = ModuleData.ResolveTextureCollectionIndex(Collection);
 		if (TextureCollectionIndex == INDEX_NONE)
 		{
 			Context.Errorf(TEXT("Could not resolve referenced texture collection '%s'."), *GetNameSafe(Collection));
@@ -1530,6 +1530,21 @@ void PostBuild(FMaterialEmitter& Em, MIR::FModule& Module)
 		Outputs.Add(Data->PendingMaterialCacheOutputs.IsValidIndex(StackIndex) ? Data->PendingMaterialCacheOutputs[StackIndex] : nullptr);
 	}
 	Em.SetCustomOutputs(TEXTVIEW("MaterialCache"), Outputs, EMaterialOutputFrequency::PerPixel);
+}
+
+bool UsesMaterialCache(const MIR::FModule& Module)
+{
+	const FTranslationData* Data = Module.UserData().Get<FTranslationData>();
+	if (!Data)
+	{
+		return false;
+	}
+
+	// Every Material Cache read and write registers its tag or field stack first.
+	return !Data->MaterialCacheLayouts.IsEmpty()
+		|| !Data->MaterialCacheFieldParameters.IsEmpty()
+		|| !Data->PendingMaterialCacheOutputs.IsEmpty()
+		|| !Data->PendingMaterialCacheErrors.IsEmpty();
 }
 
 // Summarizes VT stack and feedback counts after MIR analysis.

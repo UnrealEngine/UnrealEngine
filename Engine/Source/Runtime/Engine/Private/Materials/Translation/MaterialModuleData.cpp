@@ -26,12 +26,38 @@ const FMaterialModuleData& FMaterialModuleData::Get(const MIR::FModule& Module)
 
 int32 FMaterialModuleData::FindTextureIndex(UObject* Texture) const
 {
+	if (OwnedReferencedTextures)
+	{
+		return OwnedReferencedTextures->Textures.Find(Texture);
+	}
 	return MaterialInterface->GetDefaultTextureIdx(Texture);
 }
 
 int32 FMaterialModuleData::FindTextureCollectionIndex(UTextureCollection* TextureCollection) const
 {
+	if (OwnedReferencedTextures)
+	{
+		return OwnedReferencedTextures->TextureCollections.Find(TextureCollection);
+	}
 	return MaterialInterface->GetReferencedTextureCollections().Find(TextureCollection);
+}
+
+int32 FMaterialModuleData::ResolveTextureIndex(UObject* Texture)
+{
+	if (OwnedReferencedTextures)
+	{
+		return OwnedReferencedTextures->FindOrAddTexture(Texture);
+	}
+	return FindTextureIndex(Texture);
+}
+
+int32 FMaterialModuleData::ResolveTextureCollectionIndex(UTextureCollection* TextureCollection)
+{
+	if (OwnedReferencedTextures)
+	{
+		return OwnedReferencedTextures->FindOrAddTextureCollection(TextureCollection);
+	}
+	return FindTextureCollectionIndex(TextureCollection);
 }
 
 bool FMaterialModuleData::IsMaterialPropertyUsed(EMaterialProperty Property) const
