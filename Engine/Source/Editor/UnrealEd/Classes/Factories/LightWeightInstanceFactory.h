@@ -22,6 +22,6 @@ class UDEPRECATED_LightWeightInstanceFactory : public UFactory
 protected:
 
 	// The parent class of the created blueprint
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	TSubclassOf<class UObject> ParentClass;
 };
