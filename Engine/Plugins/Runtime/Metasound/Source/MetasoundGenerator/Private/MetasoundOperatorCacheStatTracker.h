@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDefines.h"
 #include "MetasoundGenerator.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
@@ -20,7 +21,8 @@ namespace Metasound::Engine
 	class FOperatorCacheStatTracker final
 	{
 	public:
-		FOperatorCacheStatTracker();
+		/** InDeviceId is the pool's audio device. Stats from any device but the main device carry the device ID in their names. */
+		explicit FOperatorCacheStatTracker(Audio::FDeviceId InDeviceId);
 		~FOperatorCacheStatTracker();
 
 		// Called when we're pre-caching an operator. Called before AddOperator.
@@ -32,6 +34,7 @@ namespace Metasound::Engine
 
 	private:
 		void OnCsvProfileEndFrame();
+		bool IsMainAudioDevice() const;
 
 		struct FStatEntry
 		{
@@ -54,6 +57,7 @@ namespace Metasound::Engine
 		mutable FCriticalSection CriticalSection;
 		FDelegateHandle CsvEndFrameDelegateHandle;
 		int32 NumInCache = 0;
+		Audio::FDeviceId DeviceId = static_cast<Audio::FDeviceId>(INDEX_NONE);
 	};
 } // namespace Metasound::Engine
 #endif // METASOUND_OPERATORCACHEPROFILER_ENABLED

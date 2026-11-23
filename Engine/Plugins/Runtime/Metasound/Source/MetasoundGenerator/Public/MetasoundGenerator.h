@@ -1,6 +1,7 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioDefines.h"
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundGraphOperator.h"
@@ -36,6 +37,8 @@
 #endif // ifndef ENABLE_METASOUND_GENERATOR_INSTANCE_COUNTING
 namespace Metasound
 {
+	class FOperatorPool;
+
 	namespace DynamicGraph
 	{
 		class IDynamicOperatorTransform;
@@ -101,6 +104,9 @@ namespace Metasound
 
 		UE_API FString ToString() const;
 
+		/** Instance ID of the graph the operators were built from. */
+		const FGuid& GetGraphInstanceID() const { return OperatorID; }
+
 		METASOUNDGENERATOR_API friend bool operator<(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
 		METASOUNDGENERATOR_API friend bool operator==(const FOperatorPoolEntryID& InLHS, const FOperatorPoolEntryID& InRHS);
 		friend inline uint32 GetTypeHash(const FOperatorPoolEntryID& InID)
@@ -111,6 +117,24 @@ namespace Metasound
 	private:
 		FGuid OperatorID;
 		FOperatorSettings OperatorSettings;
+	};
+
+	/** Identifies an operator's entry in FOperatorPool. The holder of a claimed operator keeps the instance info. */
+	struct FOperatorPoolInstanceInfo
+	{
+		FOperatorPoolEntryID EntryID;
+
+		/** FOperatorPool::GetGeneration() when the instance info was made. The pool destroys a returned operator if its graph was invalidated after that. */
+		uint64 Generation = 0;
+
+		/** Asset of the operator's graph. Unmounting the asset's plugin finds the entry by this path. */
+		FTopLevelAssetPath GraphAssetPath;
+
+		/** True while the operator is claimed. A claimed operator goes back through ReturnOperator or ReleaseClaim. */
+		bool bClaimed = false;
+
+		/** Graph the holder plays. A claim only takes an operator built from this graph. */
+		TWeakPtr<const IGraph, ESPMode::ThreadSafe> Graph;
 	};
 
 	/**
@@ -221,6 +245,9 @@ namespace Metasound
 		//   - CAT path:     from SourceFormatName via channel registry lookup + clamp.
 		//   - Discrete path: from AudioOutputNames.Num().
 		FName SourceFormatName;
+
+		/** Audio device the generator plays on. Selects the operator pool. INDEX_NONE uses no pool. */
+		Audio::FDeviceId AudioDeviceID = static_cast<Audio::FDeviceId>(INDEX_NONE);
 
 		static UE_API void Reset(FGeneratorInitParams& InParams);
 	};
@@ -558,7 +585,9 @@ namespace Metasound
 
 		TUniquePtr<FMetasoundEnvironment> EnvironmentPtr;
 		TUniquePtr<FAsyncTaskBase> BuilderTask;
-		TOptional<FOperatorPoolEntryID> OperatorPoolID;
+
+		Audio::FDeviceId AudioDeviceID = static_cast<Audio::FDeviceId>(INDEX_NONE);
+		TOptional<FOperatorPoolInstanceInfo> OperatorPoolInstanceInfo;
 		bool bUseOperatorPool = false;
 	};
 

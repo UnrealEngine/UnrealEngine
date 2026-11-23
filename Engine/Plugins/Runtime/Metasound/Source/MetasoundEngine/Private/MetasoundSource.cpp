@@ -1170,7 +1170,20 @@ void UMetaSoundSource::UpdateAndRegisterForExecution(const Metasound::Frontend::
 
 	check(IsInGameThread());
 
+#if WITH_EDITOR
+	const bool bReregisters = InRegistrationOptions.bForceReregister && IsRegistered();
+#endif // WITH_EDITOR
+
 	FMetasoundAssetBase::UpdateAndRegisterForExecution(InRegistrationOptions);
+
+#if WITH_EDITOR
+	// An edit registers the graph again, so its cached operators are out of date.
+	if (bReregisters)
+	{
+		UMetaSoundCacheSubsystem::InvalidateCachedOperators(*this);
+	}
+#endif // WITH_EDITOR
+
 	const bool bIsRuntimeInputDataValid = RuntimeInputData.bIsValid.load();
 	// Runtime data does not need to and should not be created in builds that don't execute graphs
 	if (!bIsRuntimeInputDataValid && Metasound::CanEverExecuteGraph())
@@ -1412,6 +1425,7 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.SourceFormatName = ResolvedFormat.SourceFormatName
 			};
 			InitParams.AssetPath = GetAssetPathChecked();
+			InitParams.AudioDeviceID = InParams.AudioDeviceID;
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));
 		}
 	}

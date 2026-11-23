@@ -2,9 +2,11 @@
 
 #include "MetasoundOperatorCacheStatTracker.h"
 
+#include "AudioDeviceManager.h"
 #include "MetasoundOperatorCache.h"
 #include "MetasoundGeneratorModule.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "UObject/Package.h"
 
 #if METASOUND_OPERATORCACHEPROFILER_ENABLED
 namespace Metasound
@@ -32,9 +34,33 @@ namespace Metasound::Engine
 			true,
 			TEXT("Record which metasounds incur a cache miss when building their graph.")
 		);
+
+		// Every pool shares the stat names, so a device other than the main device appends its ID. '@' cannot appear in an asset or package name.
+		FName MakeDeviceStatName(FName InStatName, Audio::FDeviceId InDeviceId)
+		{
+			return FName(*FString::Printf(TEXT("%s@Device%u"), *InStatName.ToString(), InDeviceId));
+		}
+
+#if CSV_PROFILER_STATS
+		template <typename TValue>
+		void RecordDeviceOperatorStat(const FTopLevelAssetPath& InAssetPath, int32 InCategoryIndex, TValue InValue, ECsvCustomStatOp InStatOp, Audio::FDeviceId InDeviceId, bool bInIsMainDevice)
+		{
+			if (bInIsMainDevice)
+			{
+				RecordOperatorStat(InAssetPath, InCategoryIndex, InValue, InStatOp);
+				return;
+			}
+
+			const UPackage* TransientPackage = GetTransientPackage();
+			const bool bIsTransient = TransientPackage && InAssetPath.GetPackageName() == TransientPackage->GetFName();
+			const FName StatName = MakeDeviceStatName(bIsTransient ? InAssetPath.GetAssetName() : InAssetPath.GetPackageName(), InDeviceId);
+			FCsvProfiler::Get()->RecordCustomStat(StatName, InCategoryIndex, InValue, InStatOp);
+		}
+#endif // CSV_PROFILER_STATS
 	} // namespace Private
 
-	FOperatorCacheStatTracker::FOperatorCacheStatTracker()
+	FOperatorCacheStatTracker::FOperatorCacheStatTracker(Audio::FDeviceId InDeviceId)
+	: DeviceId(InDeviceId)
 	{
 #if CSV_PROFILER_STATS 
 		CsvEndFrameDelegateHandle = FCsvProfiler::Get()->OnCSVProfileEndFrame().AddRaw(this, &FOperatorCacheStatTracker::OnCsvProfileEndFrame);
@@ -152,7 +178,7 @@ namespace Metasound::Engine
 				Private::CVarCacheMissCsvStatsEnabled->GetBool() &&
 				Context.GraphAssetPath.IsValid())
 			{
-				RecordOperatorStat(Context.GraphAssetPath, CSV_CATEGORY_INDEX(Metasound_OperatorCacheMiss), 1, ECsvCustomStatOp::Accumulate);
+				Private::RecordDeviceOperatorStat(Context.GraphAssetPath, CSV_CATEGORY_INDEX(Metasound_OperatorCacheMiss), 1, ECsvCustomStatOp::Accumulate, DeviceId, IsMainAudioDevice());
 			}
 #endif // CSV_PROFILER_STATS 
 			return;
@@ -234,9 +260,18 @@ namespace Metasound::Engine
 
 		QUICK_SCOPE_CYCLE_COUNTER(OperatorCacheStatTracker_RecordStats)
 
+		const bool bIsMainDevice = IsMainAudioDevice();
+
 		FScopeLock Lock(&CriticalSection);
 
-		CSV_CUSTOM_STAT(MetaSound_OperatorPool, TotalCachedOperators, NumInCache, ECsvCustomStatOp::Set);
+		if (bIsMainDevice)
+		{
+			CSV_CUSTOM_STAT(MetaSound_OperatorPool, TotalCachedOperators, NumInCache, ECsvCustomStatOp::Set);
+		}
+		else
+		{
+			FCsvProfiler::Get()->RecordCustomStat(Private::MakeDeviceStatName(FName(TEXT("TotalCachedOperators")), DeviceId), CSV_CATEGORY_INDEX(MetaSound_OperatorPool), NumInCache, ECsvCustomStatOp::Set);
+		}
 
 		for (auto It = StatEntries.CreateIterator(); It; ++It)
 		{
@@ -253,13 +288,19 @@ namespace Metasound::Engine
 			// Record cache utilization stats.
 			if (ensure(Entry.NumCacheSlots > 0))
 			{
-				RecordOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_AvailableCachedOperators), Entry.NumAvailableInCache, ECsvCustomStatOp::Set);
+				Private::RecordDeviceOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_AvailableCachedOperators), Entry.NumAvailableInCache, ECsvCustomStatOp::Set, DeviceId, bIsMainDevice);
 
 				const float UtilizationRatio = (Entry.NumCacheSlots - Entry.NumAvailableInCache) / static_cast<float>(Entry.NumCacheSlots);
-				RecordOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_OperatorCacheUtilization), UtilizationRatio, ECsvCustomStatOp::Set);
+				Private::RecordDeviceOperatorStat(Entry.GraphAssetPath, CSV_CATEGORY_INDEX(MetaSound_OperatorCacheUtilization), UtilizationRatio, ECsvCustomStatOp::Set, DeviceId, bIsMainDevice);
 			}
 		}
 #endif // CSV_PROFILER_STATS 
+	}
+
+	bool FOperatorCacheStatTracker::IsMainAudioDevice() const
+	{
+		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+		return DeviceManager && DeviceManager->GetMainAudioDeviceID() == DeviceId;
 	}
 } // namespace Metasound::Engine
 #endif // METASOUND_OPERATORCACHEPROFILER_ENABLED

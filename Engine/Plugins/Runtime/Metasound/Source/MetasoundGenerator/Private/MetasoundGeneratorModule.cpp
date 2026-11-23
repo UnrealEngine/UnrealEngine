@@ -3,6 +3,8 @@
 #include "MetasoundGeneratorModule.h"
 #include "MetasoundGeneratorModuleImpl.h"
 
+#include "Async/Async.h"
+#include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "Containers/Array.h"
 #include "HAL/IConsoleManager.h"
@@ -27,59 +29,46 @@ static TAutoConsoleVariable<bool> CVarRecordActiveOperatorsToCsv(
 
 namespace Metasound::Private
 {
-	static void ApplyOperatorPoolMaxNumOperators(int32 MaxNumOperators)
+	// Generators, pool tasks and the audio thread can hold the last reference to a pool after the module releases it.
+	// ~FOperatorPool waits on the pool's pipe. That wait must not run on the pipe itself or on the render thread.
+	// The last release destroys the pool on the game thread.
+	struct FOperatorPoolGameThreadDeleter
 	{
-		if (MaxNumOperators < 0)
+		void operator()(FOperatorPool* InPool) const
 		{
-			return;
+			if (IsInGameThread())
+			{
+				delete InPool;
+			}
+			else
+			{
+				AsyncTask(ENamedThreads::GameThread, [InPool]() { delete InPool; });
+			}
 		}
-
-		FMetasoundGeneratorModule* Module = FModuleManager::GetModulePtr<FMetasoundGeneratorModule>("MetasoundGenerator");
-		if (!Module)
-		{
-			// Module not loaded yet. StartupModule re-applies the current cvar value once the pool exists.
-			return;
-		}
-
-		TSharedPtr<FOperatorPool> OperatorPool = Module->GetOperatorPool();
-		if (OperatorPool.IsValid())
-		{
-			OperatorPool->SetMaxNumOperators(static_cast<uint32>(MaxNumOperators));
-			UE_LOGF(LogMetasoundGenerator, Display, "Operator cache size set to %d operators.", MaxNumOperators);
-		}
-	}
+	};
 }
-
-static TAutoConsoleVariable<int32> CVarMetaSoundExperimentalOperatorPoolSetMaxNumOperators(
-	TEXT("au.MetaSound.Experimental.OperatorPool.SetMaxNumOperators"),
-	-1,
-	TEXT("Set the maximum number of operators in the MetaSound operator cache. -1 leaves the default unchanged; negative values are otherwise ignored."),
-	FConsoleVariableDelegate::CreateStatic([](IConsoleVariable* Var)
-	{
-		Metasound::Private::ApplyOperatorPoolMaxNumOperators(Var->GetInt());
-	}),
-	ECVF_Default
-);
 
 namespace Metasound
 {
 	void FMetasoundGeneratorModule::StartupModule()
 	{
-		OperatorPool = MakeShared<FOperatorPool>();
 		OperatorInstanceCounterManager = MakeShared<FConcurrentInstanceCounterManager>(TEXT("MetaSound/Active_Generators"));
 
-		// The cvar may have been set from [ConsoleVariables] ini before this module loaded;
-		// at that point the OnChanged delegate ran with no pool to apply to. Re-apply now.
-		Private::ApplyOperatorPoolMaxNumOperators(CVarMetaSoundExperimentalOperatorPoolSetMaxNumOperators.GetValueOnAnyThread());
+		DeviceCreatedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceCreated.AddRaw(this, &FMetasoundGeneratorModule::AddOperatorPool);
+		PreDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.AddRaw(this, &FMetasoundGeneratorModule::ShutdownOperatorPool);
+		DeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.AddRaw(this, &FMetasoundGeneratorModule::RemoveOperatorPool);
 
-		PreAudioDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.AddLambda(
-			[WeakPool = OperatorPool.ToWeakPtr()](Audio::FDeviceId /* DeviceId */)
+		// Devices created before this module loaded.
+		if (const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get())
+		{
+			for (const FAudioDevice* Device : DeviceManager->GetAudioDevices())
 			{
-				if (TSharedPtr<FOperatorPool> Pool = WeakPool.Pin())
+				if (Device)
 				{
-					Pool->StopAsyncTasks();
+					AddOperatorPool(Device->DeviceID);
 				}
-			});
+			}
+		}
 
 #if CSV_PROFILER && !UE_BUILD_SHIPPING && METASOUND_OPERATORCACHEPROFILER_ENABLED
 		CsvEndFrameDelegateHandle = FCsvProfiler::Get()->OnCSVProfileEndFrame().AddLambda([WeakCounterManager = OperatorInstanceCounterManager.ToWeakPtr()]
@@ -102,36 +91,115 @@ namespace Metasound
 
 	void FMetasoundGeneratorModule::ShutdownModule()
 	{
-		FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Remove(PreAudioDeviceDestroyedHandle);
-		PreAudioDeviceDestroyedHandle.Reset();
+		FAudioDeviceManagerDelegates::OnAudioDeviceCreated.Remove(DeviceCreatedHandle);
+		FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Remove(PreDeviceDestroyedHandle);
+		FAudioDeviceManagerDelegates::OnAudioDeviceDestroyed.Remove(DeviceDestroyedHandle);
+		DeviceCreatedHandle.Reset();
+		PreDeviceDestroyedHandle.Reset();
+		DeviceDestroyedHandle.Reset();
 
 #if CSV_PROFILER && !UE_BUILD_SHIPPING
 		FCsvProfiler::Get()->OnCSVProfileEndFrame().Remove(CsvEndFrameDelegateHandle);
 		CsvEndFrameDelegateHandle.Reset();
 #endif // #if CSV_PROFILER && !UE_BUILD_SHIPPING
 
-		if (OperatorPool.IsValid())
+		TMap<Audio::FDeviceId, TSharedPtr<FOperatorPool>> PoolsToRelease;
 		{
-			TSharedPtr<FOperatorPool> PoolShuttingDown = OperatorPool;
-			OperatorPool.Reset();
-
-			// Clear the pool reference and cancel independent of resetting
-			// the shared pointer to ensure if any references are held elsewhere,
-			// they are properly invalidated.
-			PoolShuttingDown->StopAsyncTasks();
+			FScopeLock Lock(&OperatorPoolsCriticalSection);
+			PoolsToRelease = MoveTemp(OperatorPools);
+			OperatorPools.Reset();
 		}
+
+		for (const TPair<Audio::FDeviceId, TSharedPtr<FOperatorPool>>& Pair : PoolsToRelease)
+		{
+			Pair.Value->Shutdown();
+		}
+		PoolsToRelease.Reset();
 
 		OperatorInstanceCounterManager.Reset();
 	}
 
 	TSharedPtr<FOperatorPool> FMetasoundGeneratorModule::GetOperatorPool()
 	{
-		return OperatorPool;
+		const FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+		return DeviceManager ? GetOperatorPool(DeviceManager->GetMainAudioDeviceID()) : nullptr;
+	}
+
+	TSharedPtr<FOperatorPool> FMetasoundGeneratorModule::GetOperatorPool(Audio::FDeviceId InDeviceId)
+	{
+		{
+			FScopeLock Lock(&OperatorPoolsCriticalSection);
+			if (const TSharedPtr<FOperatorPool>* Pool = OperatorPools.Find(InDeviceId))
+			{
+				return *Pool;
+			}
+		}
+
+		// Another listener of a device's creation can run before this module's, and ask for the pool before AddOperatorPool runs.
+		const FAudioDeviceManager* DeviceManager = IsInGameThread() ? FAudioDeviceManager::Get() : nullptr;
+		if (DeviceManager && DeviceManager->GetAudioDeviceRaw(InDeviceId))
+		{
+			AddOperatorPool(InDeviceId);
+		}
+
+		FScopeLock Lock(&OperatorPoolsCriticalSection);
+		return OperatorPools.FindRef(InDeviceId);
 	}
 
 	TSharedPtr<FConcurrentInstanceCounterManager> FMetasoundGeneratorModule::GetOperatorInstanceCounterManager()
 	{
 		return OperatorInstanceCounterManager;
+	}
+
+	void FMetasoundGeneratorModule::AddOperatorPool(Audio::FDeviceId InDeviceId)
+	{
+		FScopeLock Lock(&OperatorPoolsCriticalSection);
+		if (OperatorPools.Contains(InDeviceId) || ShutDownDeviceIds.Contains(InDeviceId))
+		{
+			return;
+		}
+
+		FOperatorPoolSettings PoolSettings;
+		PoolSettings.DeviceId = InDeviceId;
+		OperatorPools.Add(InDeviceId, TSharedPtr<FOperatorPool>(new FOperatorPool(PoolSettings), Private::FOperatorPoolGameThreadDeleter()));
+	}
+
+	void FMetasoundGeneratorModule::ShutdownOperatorPool(Audio::FDeviceId InDeviceId)
+	{
+		TSharedPtr<FOperatorPool> Pool;
+		{
+			FScopeLock Lock(&OperatorPoolsCriticalSection);
+			ShutDownDeviceIds.Add(InDeviceId);
+			Pool = OperatorPools.FindRef(InDeviceId);
+		}
+
+		if (Pool)
+		{
+			Pool->Shutdown();
+		}
+	}
+
+	void FMetasoundGeneratorModule::RemoveOperatorPool(Audio::FDeviceId InDeviceId)
+	{
+		TSharedPtr<FOperatorPool> PoolToRelease;
+		{
+			// The device stays shut down: device IDs are not reused, and subsystems deinitialize after this runs.
+			FScopeLock Lock(&OperatorPoolsCriticalSection);
+			ShutDownDeviceIds.Add(InDeviceId);
+			OperatorPools.RemoveAndCopyValue(InDeviceId, PoolToRelease);
+		}
+
+		if (PoolToRelease)
+		{
+			PoolToRelease->Shutdown();
+
+			// This runs inside the OnAudioDeviceDestroyed broadcast. Destroying the pool here waits on its pipe under the
+			// broadcast's lock. An operator destroyed on the pipe can remove itself from that delegate.
+			AsyncTask(ENamedThreads::GameThread, [PoolToRelease = MoveTemp(PoolToRelease)]() mutable
+			{
+				PoolToRelease.Reset();
+			});
+		}
 	}
 }
 

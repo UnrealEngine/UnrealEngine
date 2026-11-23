@@ -1,4 +1,4 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundGenerator.h"
 #include "DSP/AudioBufferLifetime.h"
 
@@ -282,6 +282,7 @@ namespace Metasound
 		InParams.DataChannel.Reset();
 		InParams.GraphRenderCost.Reset();
 		InParams.SourceFormatName = NAME_None;
+		InParams.AudioDeviceID = static_cast<Audio::FDeviceId>(INDEX_NONE);
 	}
 
 	void FMetasoundDynamicGraphGeneratorInitParams::Reset(FMetasoundDynamicGraphGeneratorInitParams& InParams)
@@ -1152,6 +1153,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CSV_CUSTOM_STAT(Audio_Metasound, NumActiveConstGraphs, NumActiveConstGraphs.GetValue(), ECsvCustomStatOp::Set);
 
 		InitBase(InParams);
+		AudioDeviceID = InParams.AudioDeviceID;
+
 		// attempt to use operator cache instead of building a new operator.
 		bool bDidUseCachedOperator = false;
 
@@ -1216,15 +1219,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundConstGraphGenerator::TryUseCachedOperator);
 
 		FMetasoundGeneratorModule& Module = FModuleManager::GetModuleChecked<FMetasoundGeneratorModule>("MetasoundGenerator");
-		TSharedPtr<FOperatorPool> OperatorPool = Module.GetOperatorPool();
-		if (OperatorPool.IsValid())
+		if (const TSharedPtr<FOperatorPool> Pool = Module.GetOperatorPool(AudioDeviceID))
 		{
 			// See if the cache has an operator with matching OperatorID
-			OperatorPoolID = FOperatorPoolEntryID{InInitParams.Graph->GetInstanceID(), InInitParams.OperatorSettings};
-			FOperatorAndInputs GraphOperatorAndInputs = OperatorPool->ClaimOperator(*OperatorPoolID, FOperatorContext::FromInitParams(InInitParams));
+			const FOperatorContext Context = FOperatorContext::FromInitParams(InInitParams);
+			OperatorPoolInstanceInfo = FOperatorPoolInstanceInfo{ FOperatorPoolEntryID{InInitParams.Graph->GetInstanceID(), InInitParams.OperatorSettings}, FOperatorPool::GetGeneration(), Context.GraphAssetPath, false, InInitParams.Graph };
+			FOperatorAndInputs GraphOperatorAndInputs = Pool->ClaimOperator(*OperatorPoolInstanceInfo, Context);
 			if (GraphOperatorAndInputs.Operator.IsValid())
 			{
-				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Using cached operator %ls for MetaSound %ls", *OperatorPoolID->ToString(), *InInitParams.AssetPath.ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Using cached operator %ls for MetaSound %ls", *OperatorPoolInstanceInfo->EntryID.ToString(), *InInitParams.AssetPath.ToString());
 				bUseOperatorPool = true; // raise this flag to make sure we put the operator back in the pool (regardless of CVAR state)
 
 				// Apply and default inputs to the operator.
@@ -1263,17 +1266,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		using namespace MetasoundGeneratorPrivate;
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetasoundConstGraphGenerator::ReleaseOperatorToCache);
 
-		if (OperatorPoolID.IsSet())
+		if (OperatorPoolInstanceInfo.IsSet())
 		{
-			FMetasoundGeneratorModule& Module = FModuleManager::GetModuleChecked<FMetasoundGeneratorModule>("MetasoundGenerator");
-			TSharedPtr<FOperatorPool> OperatorPool = Module.GetOperatorPool();
 			TUniquePtr<IOperator> GraphOperator = ReleaseGraphOperator();
 			FInputVertexInterfaceData InputData = ReleaseInputVertexData();
+			FMetasoundGeneratorModule& Module = FModuleManager::GetModuleChecked<FMetasoundGeneratorModule>("MetasoundGenerator");
+			const TSharedPtr<FOperatorPool> Pool = Module.GetOperatorPool(AudioDeviceID);
 
-			if (OperatorPool.IsValid() && GraphOperator.IsValid())
+			if (Pool.IsValid() && GraphOperator.IsValid())
 			{
 				// Release graph operator and input data to the cache
-				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Caching operator %ls", *OperatorPoolID->ToString());
+				UE_LOGF(LogMetasoundGenerator, VeryVerbose, "Caching operator %ls", *OperatorPoolInstanceInfo->EntryID.ToString());
 
 				// Hand back the consumer SetGraph added. Outside the EnvironmentPtr guard below, so an
 				// operator cached without one still leaves its counts as the builder set them.
@@ -1303,8 +1306,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// references may result in a race condition on deallocating references.
 				ClearGraph();
 
-				OperatorPool->AddOperator(*OperatorPoolID, MoveTemp(GraphOperator), MoveTemp(InputData), MoveTemp(GraphRenderCost));
+				FOperatorAndInputs OperatorAndInputs{ MoveTemp(GraphOperator), MoveTemp(InputData), MoveTemp(GraphRenderCost) };
+				Pool->ReturnOperator(*OperatorPoolInstanceInfo, MoveTemp(OperatorAndInputs));
 			}
+			else if (Pool.IsValid())
+			{
+				Pool->ReleaseClaim(*OperatorPoolInstanceInfo);
+			}
+
+			OperatorPoolInstanceInfo->bClaimed = false;
 		}
 	}
 
