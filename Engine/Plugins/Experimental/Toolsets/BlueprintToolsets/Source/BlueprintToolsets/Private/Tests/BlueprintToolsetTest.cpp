@@ -1025,6 +1025,7 @@ void FBlueprintToolsetSpec::Define()
 			{
 				return;
 			}
+			check(ToText); // In is only found through ToText
 			// A pin the entry kept as an orphan with its link, as a referenced type change leaves one.
 			UEdGraphPin* Orphan = Entry->CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Int, TEXT("Stale"));
 			Orphan->bOrphanedPin = true;
