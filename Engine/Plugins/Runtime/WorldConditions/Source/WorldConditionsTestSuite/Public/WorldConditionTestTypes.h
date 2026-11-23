@@ -3,7 +3,9 @@
 #pragma once
 
 #include "WorldConditionContext.h"
+#include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
+#include "StructUtils/InstancedStruct.h"
 #include "WorldConditionTestTypes.generated.h"
 
 USTRUCT()
@@ -221,6 +223,49 @@ protected:
 	FWorldConditionContextDataRef ValueRef;
 	
 	int32 TestValue = 0;
+};
+
+/** Condition whose context data reference is picked by the user (editable), as project conditions do. */
+USTRUCT(meta=(Hidden))
+struct FWorldConditionTestEditableRef : public FWorldConditionBase
+{
+	GENERATED_BODY()
+
+	FWorldConditionTestEditableRef() = default;
+	explicit FWorldConditionTestEditableRef(const FName InDataName)
+		: ActorRef(InDataName)
+	{
+	}
+
+	virtual bool Initialize(const UWorldConditionSchema& Schema) override
+	{
+		return Super::Initialize(Schema) && Schema.ResolveContextDataRef<AActor>(ActorRef);
+	}
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FWorldConditionContextDataRef ActorRef;
+};
+
+/** Owner holding a query as an instanced struct payload. */
+UCLASS(hidden)
+class UWorldConditionTestInstancedQueryOwner : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FInstancedStruct Payload;
+};
+
+/** Data table row holding a query. */
+USTRUCT(meta=(Hidden))
+struct FWorldConditionTestTableRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Default")
+	FWorldConditionQueryDefinition Definition;
 };
 
 UCLASS(hidden)

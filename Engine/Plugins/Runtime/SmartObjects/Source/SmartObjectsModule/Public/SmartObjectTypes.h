@@ -434,11 +434,13 @@ struct FSmartObjectSlotReference
 #endif
 	
 private:
-	UPROPERTY()
+	/** Index of the referenced slot, resolved from SlotID by the owning definition. */
+	UPROPERTY(VisibleAnywhere, Category = "Slot")
 	uint8 Index = InvalidValue;
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY()
+	/** ID of the referenced slot in the same definition. */
+	UPROPERTY(EditAnywhere, Category = "Slot")
 	FGuid SlotID;
 #endif // WITH_EDITORONLY_DATA
 

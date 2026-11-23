@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SmartObjectSubsystem.h"
+#include "WorldConditionSchema.h"
 #include "SmartObjectTestTypes.generated.h"
 
 /**
@@ -66,4 +67,11 @@ struct FSmartObjectSlotTestRuntimeData : public FSmartObjectSlotStateData
 	GENERATED_BODY()
 
 	float SomePerInstanceSharedFloat = 0.0f;
+};
+
+/** A world condition schema outside the Smart Object schema hierarchy. */
+UCLASS(HideDropdown, NotBlueprintType)
+class USmartObjectTestUnrelatedSchema : public UWorldConditionSchema
+{
+	GENERATED_BODY()
 };
