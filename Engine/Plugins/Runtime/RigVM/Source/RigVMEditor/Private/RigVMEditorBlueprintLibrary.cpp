@@ -8,6 +8,7 @@
 #include "RigVMRuntimeAsset.h"
 #include "RigVMModel/RigVMController.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Misc/CoreMisc.h"
 #include "Misc/ScopedSlowTask.h"
 #include "UObject/UObjectIterator.h"
 #include "ImageUtils.h"
@@ -67,6 +68,171 @@ namespace UE::RigVMEditor::Private
 			{
 				return InNodeFilter.Execute(Blueprint, Node);
 			});
+	}
+
+	/**
+	 * Records the script messages that the filters it executes raise, and passes them to the active script exception handler on destruction.
+	 * Stops executing filters after a filter raised a script error, so a filter loop ends at the first error.
+	 */
+	class FScopedFilterScriptMessages
+	{
+	public:
+		FScopedFilterScriptMessages() = default;
+		~FScopedFilterScriptMessages();
+
+		FScopedFilterScriptMessages(const FScopedFilterScriptMessages&) = delete;
+		FScopedFilterScriptMessages& operator=(const FScopedFilterScriptMessages&) = delete;
+		FScopedFilterScriptMessages(FScopedFilterScriptMessages&&) = delete;
+		FScopedFilterScriptMessages& operator=(FScopedFilterScriptMessages&&) = delete;
+
+		/** Returns true if a filter raised a script error. */
+		bool HasError() const
+		{
+			return bHasError;
+		}
+
+		/** Executes InFilter with InArgs. Returns false when InFilter raises a script error, and without executing InFilter after an error. */
+		template<typename FilterType, typename... ArgTypes>
+		bool Execute(const FilterType& InFilter, ArgTypes&&... InArgs)
+		{
+			if (bHasError)
+			{
+				return false;
+			}
+
+			const auto RecordFilterMessage = [this](
+				ELogVerbosity::Type InVerbosity,
+				const TCHAR* InMessage,
+				const TCHAR* InStackMessage)
+			{
+				RecordMessage(InVerbosity, InMessage, InStackMessage);
+			};
+			FScopedScriptExceptionHandler ScriptExceptionHandler(RecordFilterMessage);
+			const bool bFilterPassed = InFilter.Execute(Forward<ArgTypes>(InArgs)...);
+
+			return bFilterPassed && !bHasError;
+		}
+
+	private:
+		struct FScriptMessage
+		{
+			ELogVerbosity::Type Verbosity = ELogVerbosity::Error;
+			FString Message;
+			FString StackMessage;
+		};
+
+		void RecordMessage(
+			ELogVerbosity::Type InVerbosity,
+			const TCHAR* InMessage,
+			const TCHAR* InStackMessage);
+
+		/** The script messages in the order the filters raised them */
+		TArray<FScriptMessage> ScriptMessages;
+
+		bool bHasError = false;
+	};
+
+	FScopedFilterScriptMessages::~FScopedFilterScriptMessages()
+	{
+		for (const FScriptMessage& ScriptMessage : ScriptMessages)
+		{
+			FScriptExceptionHandler::Get().HandleException(
+				ScriptMessage.Verbosity,
+				*ScriptMessage.Message,
+				*ScriptMessage.StackMessage);
+		}
+	}
+
+	void FScopedFilterScriptMessages::RecordMessage(
+		ELogVerbosity::Type InVerbosity,
+		const TCHAR* InMessage,
+		const TCHAR* InStackMessage)
+	{
+		FScriptMessage& ScriptMessage = ScriptMessages.AddDefaulted_GetRef();
+		ScriptMessage.Verbosity = InVerbosity;
+		ScriptMessage.Message = InMessage ? InMessage : TEXT("");
+		ScriptMessage.StackMessage = InStackMessage ? InStackMessage : TEXT("");
+
+		const bool bIsError = InVerbosity == ELogVerbosity::Error || InVerbosity == ELogVerbosity::Fatal;
+		if (bIsError)
+		{
+			bHasError = true;
+		}
+	}
+
+	/**
+	 * Returns the assets of InClass that InAssetDataFilter passes, or every asset of InClass while InAssetDataFilter is unbound.
+	 *
+	 * Stops filtering at the first script error InAssetDataFilter raises, and returns the assets it passed before the error.
+	 */
+	TArray<FAssetData> GetAssetsWithFilter(
+		UClass* InClass,
+		const FRigVMAssetDataFilter& InAssetDataFilter,
+		FScopedFilterScriptMessages& OutFilterScriptMessages)
+	{
+		FARFilter Filter;
+		if(InClass == nullptr)
+		{
+			for (TObjectIterator<UClass> It; It; ++It)
+			{
+				UClass* Class = *It;
+
+				// Skip abstract and non-blueprintable classes if needed
+				if (Class->HasAnyClassFlags(CLASS_Abstract))
+				{
+					continue;
+				}
+
+				if (Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+				else if (Class->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+				else if (Class->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+				{
+					Filter.ClassPaths.Add(Class->GetClassPathName());
+				}
+			}
+		}
+		else
+		{
+			if (!InClass->IsChildOf(URigVMBlueprint::StaticClass()) &&
+				!InClass->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
+			{
+				return TArray<FAssetData>();
+			}
+
+			Filter.ClassPaths.Add(InClass->GetClassPathName());
+		}
+
+
+		const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+		// Collect a full list of assets with the specified class
+		TArray<FAssetData> AssetDataList;
+		AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
+
+		if(InAssetDataFilter.IsBound())
+		{
+			TArray<FAssetData> FilteredAssetDataList;
+			for(const FAssetData& AssetData : AssetDataList)
+			{
+				if(OutFilterScriptMessages.Execute(InAssetDataFilter, AssetData))
+				{
+					FilteredAssetDataList.Add(AssetData);
+				}
+				else if (OutFilterScriptMessages.HasError())
+				{
+					break;
+				}
+			}
+			Swap(FilteredAssetDataList, AssetDataList);
+		}
+
+		return AssetDataList;
 	}
 }
 
@@ -229,7 +395,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 	FRigVMBlueprintFilter InBlueprintFilter
 )
 {
-	TArray<FAssetData> AssetDataList = GetAssetsWithFilter(InClass, InAssetDataFilter);
+	UE::RigVMEditor::Private::FScopedFilterScriptMessages FilterScriptMessages;
+	TArray<FAssetData> AssetDataList = UE::RigVMEditor::Private::GetAssetsWithFilter(InClass, InAssetDataFilter, FilterScriptMessages);
 
 	const int32 NumAssets = AssetDataList.Num();
 
@@ -241,7 +408,8 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 
 		for(int32 Index = 0; Index < NumAssets; Index++)
 		{
-			if (LoadAssetsTask.ShouldCancel())
+			const bool bShouldStop = LoadAssetsTask.ShouldCancel() || FilterScriptMessages.HasError();
+			if (bShouldStop)
 			{
 				break;
 			}
@@ -309,7 +477,7 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			{
 				if(InBlueprintFilter.IsBound())
 				{
-					if(InBlueprintFilter.Execute(Blueprint, LogEntries))
+					if(FilterScriptMessages.Execute(InBlueprintFilter, Blueprint, LogEntries))
 					{
 						LoadedAssets.Add(Blueprint);
 					}
@@ -380,15 +548,20 @@ TArray<URigVMBlueprint*> URigVMEditorBlueprintLibrary::LoadAssetsWithAssetDataAn
 			{
 				NumNodes += Model->GetNodes().Num();
 			}
+			UE::RigVMEditor::Private::FScopedFilterScriptMessages NodeFilterScriptMessages;
 			FScopedSlowTask FilterNodesTask(static_cast<float>(NumNodes), LOCTEXT("FilteringNodes", "Filtering Nodes"));
 			for(const URigVMGraph* Model : Models)
 			{
 				for(const URigVMNode* Node : Model->GetNodes())
 				{
 					FilterNodesTask.EnterProgressFrame(1);		
-					if(InNodeFilter.Execute(Blueprint, Node))
+					if(NodeFilterScriptMessages.Execute(InNodeFilter, Blueprint, Node))
 					{
 						return true;
+					}
+					if (NodeFilterScriptMessages.HasError())
+					{
+						return false;
 					}
 				}
 			}
@@ -417,65 +590,8 @@ TArray<FAssetData> URigVMEditorBlueprintLibrary::GetAssetsWithFilter(
 		UClass* InClass,
 		FRigVMAssetDataFilter InAssetDataFilter)
 {
-	FARFilter Filter;
-	if(InClass == nullptr)
-	{
-		for (TObjectIterator<UClass> It; It; ++It)
-		{
-			UClass* Class = *It;
-
-			// Skip abstract and non-blueprintable classes if needed
-			if (Class->HasAnyClassFlags(CLASS_Abstract))
-			{
-				continue;
-			}
-
-			if (Class->ImplementsInterface(URigVMEditorAssetInterface::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-			else if (Class->ImplementsInterface(URigVMRuntimeAssetInterface::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-			else if (Class->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
-			{
-				Filter.ClassPaths.Add(Class->GetClassPathName());
-			}
-		}
-	}
-	else
-	{
-		if (!InClass->IsChildOf(URigVMBlueprint::StaticClass()) &&
-			!InClass->IsChildOf(URigVMBlueprintGeneratedClass::StaticClass()))
-		{
-			return TArray<FAssetData>();
-		}
-		
-		Filter.ClassPaths.Add(InClass->GetClassPathName());
-	}
-
-
-	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-	// Collect a full list of assets with the specified class
-	TArray<FAssetData> AssetDataList;
-	AssetRegistryModule.Get().GetAssets(Filter, AssetDataList);
-
-	if(InAssetDataFilter.IsBound())
-	{
-		TArray<FAssetData> FilteredAssetDataList;
-		for(const FAssetData& AssetData : AssetDataList)
-		{
-			if(InAssetDataFilter.Execute(AssetData))
-			{
-				FilteredAssetDataList.Add(AssetData);
-			}			
-		}
-		Swap(FilteredAssetDataList, AssetDataList);
-	}
-
-	return AssetDataList;
+	UE::RigVMEditor::Private::FScopedFilterScriptMessages FilterScriptMessages;
+	return UE::RigVMEditor::Private::GetAssetsWithFilter(InClass, InAssetDataFilter, FilterScriptMessages);
 }
 
 TArray<FString> URigVMEditorBlueprintLibrary::GeneratePythonCommandsFromAsset(UObject* InAsset, const FString& InNewPackagePath)
