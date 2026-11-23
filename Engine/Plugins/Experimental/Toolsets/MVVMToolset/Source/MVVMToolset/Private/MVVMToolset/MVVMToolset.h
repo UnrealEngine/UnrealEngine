@@ -368,8 +368,9 @@ struct FMVVMBindingConversionResult
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	TArray<FMVVMConversionOptionDescription> ConversionOptions;
 
-	/* Why the two fields couldn't be compared, if they couldn't. Empty when both paths resolved, including when the
-	   fields can't be bridged (bDirectlyCompatible false and no ConversionOptions). */
+	/* Why the two fields couldn't be compared, or why a function-backed field that doesn't bind directly can't be
+	   converted either. Empty when two property-backed fields simply can't be bridged (bDirectlyCompatible false and no
+	   ConversionOptions). */
 	UPROPERTY(BlueprintReadOnly, Category = "MVVM")
 	FString ErrorMessage;
 };
@@ -681,8 +682,10 @@ public:
 	/*
 	Reports whether SourcePropertyPath and DestinationPropertyPath bind directly, and/or which conversion
 	functions bridge them. Parameters mirror CreateViewBinding's Source-/Destination-prefixed parameters.
-	Only property-backed fields can be compared. For a function-backed leaf field (e.g. a setter such as
-	CheckBox.SetIsChecked), ErrorMessage says so; check it with ListPropertyPathBindableFields and call CreateViewBinding directly.
+	A function-backed field is compared by the type it binds: a setter's argument (e.g. bool for CheckBox.SetIsChecked) or
+	a getter's return value. CreateViewBinding can only apply a conversion function between two property-backed fields, so
+	no ConversionOptions are listed when either field is function-backed; if such a pair doesn't bind directly,
+	ErrorMessage says which field and the type it needs.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
 	@param SourceContext - Object containing the candidate source property. Same contract as CreateViewBinding's SourceContext.
@@ -691,7 +694,8 @@ public:
 	@param DestinationPropertyPath - Property path to the candidate destination field.
 	@return whether the two fields bind directly, and/or which conversion functions (if any) bridge them.
 		Use each option's Name, not DisplayName, as CreateViewBinding's ConversionName.
-		If either path can't be used, ErrorMessage says which one and why; this is not raised as a script error.
+		If either path can't be used, ErrorMessage says which one and why; this is not raised as a script error. That
+		includes the checks CreateViewBinding applies, such as fields the project doesn't allow for MVVM bindings.
 		An empty ErrorMessage with bDirectlyCompatible false and no options means the two fields can't be bound.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
