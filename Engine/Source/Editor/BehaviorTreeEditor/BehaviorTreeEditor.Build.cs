@@ -7,6 +7,14 @@ public class BehaviorTreeEditor : ModuleRules
 {
 	public BehaviorTreeEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"EditorSubsystem",
+				"ToolsetCore",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -14,6 +22,8 @@ public class BehaviorTreeEditor : ModuleRules
 				"AIModule",
 				"ApplicationCore",
 				"AssetDefinition",
+				"AssetRegistry",
+				"AssetTools",
 				"Core",
 				"CoreUObject",
 				"EditorWidgets",

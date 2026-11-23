@@ -235,16 +235,29 @@ void FBehaviorTreeToolsetSpec::Define()
 			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
 			const int32 Initial = UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Num();
 
-			TestNotNull(TEXT("Key added"),
-				UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass()));
+			const FBlackboardKeyInfo Added =
+				UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
+			TestEqual(TEXT("Key added under its name"), Added.Name, FName(TEXT("MyFlag")));
+			TestTrue(TEXT("Key info names its type"), Added.KeyType.Get() == UBlackboardKeyType_Bool::StaticClass());
+			TestTrue(TEXT("Key info names the declaring blackboard"), Added.Owner.Get() == Blackboard);
 			TestTrue(TEXT("Key is listed"),
 				UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Contains(FName(TEXT("MyFlag"))));
 			TestEqual(TEXT("Key count grew by one"),
 				UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Num(), Initial + 1);
-			TestNull(TEXT("Duplicate key rejected"),
-				UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass()));
-			TestTrue(TEXT("Key removed"),
-				UBehaviorTreeToolset::RemoveBlackboardKey(Blackboard, TEXT("MyFlag")));
+
+			FToolCallExceptionHandler ExceptionHandler;
+			FBlackboardKeyInfo Duplicate;
+			ExceptionHandler.CaptureErrorsIn([Blackboard, &Duplicate]() -> void
+			{
+				Duplicate = UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("MyFlag"), UBlackboardKeyType_Bool::StaticClass());
+			});
+			TestTrue(TEXT("Duplicate key raises 'already exists'"),
+				ExceptionHandler.GetException().Contains(TEXT("already exists")));
+			TestTrue(TEXT("Duplicate key answers an empty key info"), Duplicate.Name.IsNone());
+			TestEqual(TEXT("Duplicate key not added"),
+				UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Num(), Initial + 1);
+
+			UBehaviorTreeToolset::RemoveBlackboardKey(Blackboard, TEXT("MyFlag"));
 			TestEqual(TEXT("Key count back to initial"),
 				UBehaviorTreeToolset::GetBlackboardKeyNames(Blackboard).Num(), Initial);
 		});
@@ -258,8 +271,8 @@ void FBehaviorTreeToolsetSpec::Define()
 			{
 				UBehaviorTreeToolset::AddBlackboardKey(Blackboard, TEXT("Bad"), UBlackboardKeyType::StaticClass());
 			});
-			TestTrue(TEXT("AddBlackboardKey with abstract type raises 'key type'"),
-				ExceptionHandler.GetException().Contains(TEXT("key type")));
+			TestTrue(TEXT("AddBlackboardKey with abstract type raises about the key type"),
+				ExceptionHandler.GetException().Contains(TEXT("concrete BlackboardKeyType")));
 		});
 
 		It(TEXT("Sets a decorator's blackboard key by name and resolves it safely"), [this]()
