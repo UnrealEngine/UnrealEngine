@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
+#include "UObject/Interface.h"
 
 #include "ReferenceConverterTest.generated.h"
 
@@ -22,6 +23,18 @@ public:
 	/// Plain field used to verify inline properties are applied when creating an instanced sub-object.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="ReferenceConverterTest")
 	int32 TestValue = 0;
+
+	UPROPERTY(meta = (ObjectMustImplement = "/Script/ToolsetRegistry.ReferenceConverterTestInterface"))
+	TObjectPtr<UObject> TestInterfaceObject;
+
+	UPROPERTY(Instanced, meta = (ObjectMustImplement = "/Script/ToolsetRegistry.ReferenceConverterTestInterface"))
+	TObjectPtr<UObject> TestInstancedInterfaceObject;
+
+	UPROPERTY(meta = (ObjectMustImplement = "/Script/ToolsetRegistry.ReferenceConverterTestInterface"))
+	TArray<TObjectPtr<UObject>> TestInterfaceArray;
+
+	UPROPERTY(meta = (ObjectMustImplement = "/Script/ToolsetRegistry.ReferenceConverterTestInterface"))
+	TMap<TObjectPtr<UReferenceConverterTestObject>, TObjectPtr<UObject>> TestInterfaceMap;
 
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestOptionalObject(UObject* TestObject = nullptr) {}
@@ -52,6 +65,23 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestDefault(UObject* TestObject = nullptr) {}
+};
+
+UINTERFACE()
+class UReferenceConverterTestInterface : public UInterface
+{
+	GENERATED_BODY()
+};
+
+class IReferenceConverterTestInterface
+{
+	GENERATED_BODY()
+};
+
+UCLASS()
+class UReferenceConverterTestInterfaceObject : public UObject, public IReferenceConverterTestInterface
+{
+	GENERATED_BODY()
 };
 
 USTRUCT(BlueprintType)
