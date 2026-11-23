@@ -279,6 +279,54 @@ public:
 	UE_API TArray<FStateTreeEditorBreakpoint> GetBreakpoints(UStateTree* StateTree) const;
 
 	/**
+	 * Duplicates states with their children, tasks, conditions, transitions and the bindings into them, as Duplicate in the State
+	 * Tree view does. The copies get new IDs. All of them go right after the first listed state that is not inside another listed
+	 * state, under that state's parent. A state listed twice, or contained in another of the states, is duplicated once. Undoable.
+	 * @return the top-level copies, in order.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<UStateTreeState*> DuplicateStates(UStateTree* StateTree, const TArray<UStateTreeState*>& States);
+
+	/**
+	 * @return the states with their children and the bindings into them, as the text Copy in the State Tree view puts on the
+	 * clipboard. Paste it with PasteStates, into this or another State Tree, or in the State Tree view.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API FString CopyStates(UStateTree* StateTree, const TArray<UStateTreeState*>& States);
+
+	/**
+	 * Pastes states from text copied with CopyStates or Copy in the State Tree view, as Paste does. The pasted states get new IDs.
+	 * A transition or binding that points at a state or node that was not copied with them keeps pointing at it; in another
+	 * State Tree that target does not exist, and the tree does not compile until it is retargeted. Undoable.
+	 * @param ParentState The state to paste into, or None to paste the states as subtrees.
+	 * @param Index Where among ParentState's children, or the subtrees, to insert the states; -1 appends them.
+	 * @return the top-level pasted states, in order.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<UStateTreeState*> PasteStates(UStateTree* StateTree, const FString& Text, UStateTreeState* ParentState, int32 Index = -1);
+
+	/**
+	 * Searches the State Tree, matching Text (ignoring case) against property values and display names, as the Find window does,
+	 * and also inside nodes' data and against node types (a node's struct or Blueprint class). Any State Tree the tree refers to,
+	 * such as a linked asset, is searched too; check each result's StateTree before using its IDs. Maps, sets and optional values are
+	 * not searched.
+	 * To find nodes by type, FindNodesOfType is exact.
+	 * @return one entry per match.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FStateTreeFindResult> FindInStateTree(UStateTree* StateTree, const FString& Text) const;
+
+	/**
+	 * @return the IDs of the State Tree's own nodes (tasks, conditions, evaluators, considerations and property functions) of NodeType
+	 * or a type derived from it. Linked assets are not searched.
+	 * @param NodeType A node struct or a Blueprint node class, passed as the struct or class object rather than a Python type: for
+	 * example unreal.find_object(None, "/Script/StateTreeModule.StateTreeDelayTask"), blueprint.generated_class() or
+	 * unreal.StateTreeTaskBlueprintBase.static_class().
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FGuid> FindNodesOfType(UStateTree* StateTree, const UStruct* NodeType) const;
+
+	/**
 	 * @return the active states of a running State Tree, outermost first, with each state's completion status and its tasks' status.
 	 * A tree's global tasks come as their own entry. Empty when the tree is not running.
 	 * @param StateTreeOwner The object that runs the tree and holds its State Tree reference and instance data, such as a State Tree component.
