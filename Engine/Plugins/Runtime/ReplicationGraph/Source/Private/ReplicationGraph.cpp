@@ -179,7 +179,8 @@ CSV_DEFINE_CATEGORY(ReplicationGraphRedundantMS, WITH_SERVER_CODE);
 CSV_DEFINE_CATEGORY(ReplicationGraph, WITH_SERVER_CODE);
 
 static TAutoConsoleVariable<FString> CVarRepGraphConditionalBreakpointActorName(TEXT("Net.RepGraph.ConditionalBreakpointActorName"), TEXT(""), 
-	TEXT("Helper CVar for debugging. Set this string to conditionally log/breakpoint various points in the repgraph pipeline. Useful for bugs like 'why is this actor channel closing'"), ECVF_Default );
+	TEXT("Logs the replication of actors whose name contains this substring to LogReplicationGraph. To stop in a debugger for only those actors, set a breakpoint on those log lines. ")
+	TEXT("UReplicationGraph::SetLoggedActor selects one exact actor."), ECVF_Default );
 
 // Variable that can be programmatically set to a specific actor/connection 
 FActorConnectionPair DebugActorConnectionPair;
@@ -214,7 +215,10 @@ TMap<FActorConnectionPair, int32> ActorChannelCreateCounter;
 TMap<FActorConnectionPair, int32> ActorChannelDestroyCounter;
 
 #if WITH_SERVER_CODE
-static TAutoConsoleVariable<FString> CVarRepGraphConditionalPairActorName(TEXT("Net.RepGraph.ConditionalPairName"), TEXT(""), TEXT(""), ECVF_Default );
+static TAutoConsoleVariable<FString> CVarRepGraphConditionalPairActorName(TEXT("Net.RepGraph.ConditionalPairName"), TEXT(""),
+	TEXT("Limits the actor channel churn check to actors whose name contains this substring; empty checks all actors. The check is off unless Net.RepGraph.ActorChannelWarnThreshold is above 0. ")
+	TEXT("The first actor whose channel to one connection opens or closes more times than the threshold logs a warning and becomes the logged actor on that connection (UReplicationGraph::SetLoggedActor); ")
+	TEXT("the check then stops until that actor is cleared."), ECVF_Default );
 void UpdateActorConnectionCounter(AActor* InActor, UNetConnection* InConnection, TMap<FActorConnectionPair, int32>& Counter)
 {
 #if !(UE_BUILD_SHIPPING)
