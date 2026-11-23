@@ -200,7 +200,6 @@ bool FSkyLightCaptureSourcesTest::RunTest(const FString& Parameters)
 			Component.SetMobility(EComponentMobility::Movable);
 			Component.CubemapResolution = 32;
 		});
-	TestWorld.FinishCompilation();
 	TestWorld.CaptureAndPump();
 	const FSkyLightRenderState SceneState = TestWorld.ReadState();
 	TestTrue(TEXT("Captured scene: light is active"), SceneState.ActiveComponent == SceneLight);

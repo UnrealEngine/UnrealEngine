@@ -180,8 +180,6 @@ public:
 	void RotateSun(const FRotator& Rotation);
 	/** Unit sphere at the origin, in front of the RenderFrame camera. */
 	void SpawnSphere();
-	/** Blocks on shader and asset compilation: a captured-scene light captured meanwhile stays queued as incomplete. */
-	void FinishCompilation();
 
 #if WITH_EDITOR
 	/** The PIE purge of the editor world's scene, with r.PurgeEditorSceneDuringPIE on: a scene without a renderer until RestoreScene. Only the game thread calls are usable in between. */

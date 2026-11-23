@@ -41,10 +41,10 @@
 #include "UObject/UObjectGlobals.h"
 
 #if WITH_EDITOR
-#include "AssetCompilingManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "ShaderCompiler.h"
+#include "StaticMeshCompiler.h"
 #include "TextureCompiler.h"
 #endif
 
@@ -280,13 +280,9 @@ void FSkyLightTestWorld::SpawnSphere()
 	UStaticMeshComponent* Component = Actor->GetStaticMeshComponent();
 	Component->SetMobility(EComponentMobility::Movable);
 	Component->SetStaticMesh(Mesh);
-	FinishCompilation();
-}
-
-void FSkyLightTestWorld::FinishCompilation()
-{
 #if WITH_EDITOR
-	FAssetCompilingManager::Get().FinishAllCompilation();
+	// Not FinishAllCompilation: it also waits on unrelated shader jobs.
+	FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
 #endif
 }
 

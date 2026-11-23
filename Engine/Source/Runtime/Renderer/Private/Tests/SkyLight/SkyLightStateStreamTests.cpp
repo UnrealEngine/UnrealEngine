@@ -444,7 +444,6 @@ bool FSkyLightStationaryCapturedSceneTest::RunTest(const FString& Parameters)
 			Component.SourceType = SLS_CapturedScene;
 			Component.CubemapResolution = 32;
 		});
-	TestWorld.FinishCompilation();
 	TestWorld.CaptureAndPump();
 	const FSkyLightRenderState Captured = TestWorld.ReadState();
 	UTEST_TRUE(TEXT("Captured: light is active"), Captured.ActiveComponent == Light);
