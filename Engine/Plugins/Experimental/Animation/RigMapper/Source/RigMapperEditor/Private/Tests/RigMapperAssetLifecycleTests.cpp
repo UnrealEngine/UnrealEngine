@@ -482,10 +482,6 @@ bool FRigMapperAssetLifecycleContentRootsTest::RunTest(const FString& Parameters
 	const FString MountFolder = FPaths::ProjectSavedDir() / TEXT("Automation") / (TEXT("RigMapperTestMount") + Unique);
 	FPackageName::RegisterMountPoint(MountRoot + TEXT("/"), MountFolder + TEXT("/"));
 	const FString AssetPath = MountRoot + TEXT("/RM_Mounted");
-	// Engine dismount handling asks whether the deleted package exists after its root is gone. Not every
-	// configuration does this, so the warning is allowed rather than required.
-	AddExpectedMessagePlain(TEXT("is not a child of an existing mount point"), ELogVerbosity::Warning,
-		EAutomationExpectedMessageFlags::Contains, -1);
 	ON_SCOPE_EXIT
 	{
 		ReleaseTestPackage(AssetPath);
