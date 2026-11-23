@@ -3360,11 +3360,6 @@ namespace UnrealBuildTool
 				// Make radlinkers aware of each other to not over saturate with threads
 				arguments.Add("/RAD_SHARED_THREAD_POOL");
 
-				// Linker spwans two processes and does linking in the child process,
-				// and when the outputs are ready signals parent to exit. Build system
-				// can continue while kernel reclaims child memory.
-				arguments.Add("/RAD_FAST_EXIT");
-
 				if (Target.WindowsPlatform.Compiler == WindowsCompiler.EpicClang)
 				{
 					// EpicClang's ASan libraries are supplied explicitly
