@@ -11,6 +11,8 @@
 
 DECLARE_GPU_STAT_NAMED_EXTERN(NaniteEditor, TEXT("Nanite Editor"));
 
+struct FCompositePrimitiveView;
+
 namespace Nanite
 {
 
@@ -34,7 +36,7 @@ void DrawEditorSelection(
 	FRDGTextureRef OverlayTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults* NaniteRasterResults,
 	FRDGTextureRef SceneDepthTexture,
@@ -46,7 +48,7 @@ void DrawEditorVisualizeLevelInstance(
 	FRDGTextureRef DepthTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults* NaniteRasterResults,
 	FRDGTextureRef SceneDepthTexture,
@@ -58,7 +60,7 @@ void EmitEditorNaniteSceneDepth(
 	FRDGTextureRef EditorDepthTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	const FRasterResults& NaniteRasterResults
 );
 

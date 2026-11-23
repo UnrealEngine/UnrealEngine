@@ -46,7 +46,7 @@ float ComputeFocalLengthFromFov(const FSceneView& View)
 // Convert f-stop and focal distance into projected size in half resolution pixels.
 // Setup depth based blur.
 // TODO: This logic does not account for the Squeeze factor in the same way as the logic below. See JIRA UE-203727
-FVector4f DiaphragmDOF::CircleDofHalfCoc(const FViewInfo& View)
+FVector4f DiaphragmDOF::CircleDofHalfCoc(const FSceneView& View, const FIntRect& ViewRect)
 {
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DepthOfFieldQuality"));
 	bool bDepthOfField = View.Family->EngineShowFlags.DepthOfField && CVar->GetValueOnRenderThread() > 0 
@@ -72,7 +72,7 @@ FVector4f DiaphragmDOF::CircleDofHalfCoc(const FViewInfo& View)
 		float Radius = FMath::Square(FocalLengthInMM) / (View.FinalPostProcessSettings.DepthOfFieldFstop * (FocalDistanceInMM - FocalLengthInMM));
 
 		// Convert mm to pixels.
-		float const Width = (float)View.ViewRect.Width();
+		float const Width = (float)ViewRect.Width();
 		float const SensorWidth = View.FinalPostProcessSettings.DepthOfFieldSensorWidth;
 		Radius = Radius * Width * (1.0f / SensorWidth);
 

@@ -220,8 +220,7 @@ FScreenPassTexture AddAuthoringOverlayPasses(
 	FVector2f StableSceneDepthJitter = FVector2f(View.TemporalJitterPixels);
 	if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod) && Inputs.SceneColor.ViewRect != Inputs.SceneDepth.ViewRect)
 	{
-		const FViewInfo* UpsampleView = CreateCompositePrimitiveView(View, Inputs.SceneColor.ViewRect, 1);
-		TemporalUpscaleDepthPass(GraphBuilder, *UpsampleView, Inputs.SceneColor, StableSceneDepth, StableSceneDepthJitter);
+		TemporalUpscaleDepthPass(GraphBuilder, View, Inputs.SceneColor, StableSceneDepth, StableSceneDepthJitter);
 	}
 
 #if WITH_EDITOR

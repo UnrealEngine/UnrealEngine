@@ -12,7 +12,9 @@ class FLumenPrimitiveGroup;
 class FLumenCard;
 struct FNaniteShadingBin;
 struct FNaniteShadingCommand;
+class FSceneView;
 class FViewInfo;
+class FViewUniformShaderParameters;
 struct FViewMatrices;
 
 struct FCardCaptureAtlas
@@ -80,9 +82,10 @@ public:
 
 	~FCardPageRenderData();
 
-	void GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const;
+	void GetViewMatrices(const FSceneView& MainView, FViewMatrices& OutViewMatrices) const;
 
-	void PatchView(const FScene* Scene, FViewInfo* View) const;
+	/** Sets up the page's view uniform buffer parameters; CardCaptureView, a view derived from MainView, gets the page's transforms. */
+	void SetupViewUniformParameters(const FViewInfo& MainView, FSceneView& CardCaptureView, FViewUniformShaderParameters& OutParameters) const;
 
 	inline bool HasNanite() const
 	{

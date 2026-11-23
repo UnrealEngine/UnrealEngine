@@ -201,6 +201,9 @@ extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslu
 	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults = {},
 	ETranslucencyPass::Type TranslucencyPass = ETranslucencyPass::TPT_MAX);
 
+/** Translucent base pass uniform buffer for primitives drawn with a view derived from View (e.g. a composite primitive view) at DerivedViewRect with DerivedPreExposure. */
+extern TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateDerivedViewTranslucentBasePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& DerivedViewRect, float DerivedPreExposure);
+
 extern bool IsGBufferLayoutSupportedForMaterial(EGBufferLayout Layout, const FMeshMaterialShaderPermutationParameters& Params);
 extern void ModifyBasePassCSPSCompilationEnvironment(const FMeshMaterialShaderPermutationParameters& Params, EGBufferLayout GBufferLayout, FShaderCompilerEnvironment& OutEnvironment);
 

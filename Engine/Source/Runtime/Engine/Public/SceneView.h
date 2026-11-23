@@ -537,7 +537,11 @@ public:
 
 	FMatrix ScreenToClipProjectionMatrix() const;
 
-	ENGINE_API void HackOverrideViewMatrixForShadows(const FMatrix& InViewMatrix);
+	/**
+	 * Replaces the translated view transform and the world to view transform.
+	 * The view origin, projection and translated view projection keep their current values.
+	 */
+	ENGINE_API void OverrideTranslatedViewMatrix(const FMatrix& InTranslatedViewMatrix);
 
 	void SaveProjectionNoAAMatrix()
 	{
@@ -1870,8 +1874,8 @@ public:
 protected:
 	friend class FSceneRenderer;
 
-	/** Some views get cloned for certain renders, like shadows (see FViewInfo::CreateSnapshot()). If that's the case, this will point to the view this one originates from */
-	const FSceneView* SnapshotOriginView = nullptr;
+	/** Set on views that are copies of another view made for certain renders (shadow raster views, capture views); points to the view this one originates from. */
+	const FSceneView* OriginView = nullptr;
 
 public:
 
@@ -2129,13 +2133,25 @@ public:
 		return InstancedViewUniformBuffer;
 	}
 
+	/** Returns the set of view uniform buffers representing this view, for a pass's View shader parameters. */
+	FViewShaderParameters GetShaderParameters() const
+	{
+		// if we're a part of the stereo pair, make sure that the pointer isn't bogus
+		checkf(InstancedViewUniformBuffer.IsValid() || !bShouldBindInstancedViewUB, TEXT("A view that is a part of the stereo pair has bogus state for InstancedView."));
+		FViewShaderParameters Parameters;
+		Parameters.View = ViewUniformBuffer;
+		Parameters.InstancedView = InstancedViewUniformBuffer;
+		return Parameters;
+	}
+
 	/** Returns the load action to use when overwriting all pixels of a target that you intend to read from. Takes into account the HMD hidden area mesh. */
 	inline ERenderTargetLoadAction GetOverwriteLoadAction() const
 	{
 		return bHMDHiddenAreaMaskActive ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction;
 	}
 
-	const FSceneView* GetSnapshotOriginView() const { return SnapshotOriginView; }
+	/** The view this one is a copy of, made for certain renders (shadow raster views, capture views); null for a view that is not a copy. */
+	const FSceneView* GetOriginView() const { return OriginView; }
 
 	inline bool IsRayTracingAllowedForView() const
 	{
@@ -2156,7 +2172,8 @@ public:
 	virtual FRDGBufferRef GetInlineRayTracingBindingDataBuffer() const { return nullptr; }
 
 protected:
-	friend class FViewSnapshotCache;
+	/** The renderer creates the views it derives from its own, and their uniform buffers. */
+	friend class FViewInfo;
 
 	FSceneViewStateInterface* EyeAdaptationViewState = nullptr;
 

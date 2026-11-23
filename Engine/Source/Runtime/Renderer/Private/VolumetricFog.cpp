@@ -1393,7 +1393,12 @@ FIntVector GetVolumetricFogResourceGridSize(const FViewInfo& View, int32& OutVol
 
 FIntVector GetVolumetricFogViewGridSize(const FViewInfo& View, int32& OutVolumetricFogGridPixelSize)
 {
-	return GetVolumetricFogGridSize(View.ViewRect.Size(), OutVolumetricFogGridPixelSize);
+	return GetVolumetricFogViewGridSize(View.ViewRect.Size(), OutVolumetricFogGridPixelSize);
+}
+
+FIntVector GetVolumetricFogViewGridSize(const FIntPoint& ViewRectSize, int32& OutVolumetricFogGridPixelSize)
+{
+	return GetVolumetricFogGridSize(ViewRectSize, OutVolumetricFogGridPixelSize);
 }
 
 FVector2f GetVolumetricFogFroxelToScreenSVPosRatio(const FViewInfo& View)

@@ -11,6 +11,7 @@
 #include "RenderGraphBuilder.h"
 
 class FGPUScene;
+class FGPUScenePrimitiveCollector;
 class FInstanceCullingDrawParams;
 
 /**
@@ -30,6 +31,9 @@ public:
 	 */
 	RENDERER_API void BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FGPUScene& GPUScene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams);
 	RENDERER_API void BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScene& Scene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams);
+
+	/** As above, for a view whose dynamic primitives are in the given collector rather than in the view. */
+	RENDERER_API void BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FGPUScenePrimitiveCollector& DynamicPrimitiveCollector, const FGPUScene& GPUScene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams);
 	RENDERER_API void SubmitDraw(FRHICommandList& RHICmdList, const FInstanceCullingDrawParams& InstanceCullingDrawParams) const;
 
 	/**

@@ -469,7 +469,7 @@ public:
 		bool bUpdateHZBMetaData,
 		TArray<Nanite::FPackedView,	SceneRenderingAllocator>& OutVirtualShadowViews) const;
 
-	void RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth);
+	void RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FSceneView& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth);
 
 	//
 	bool UseHzbOcclusion() const { return bUseHzbOcclusion; }
@@ -592,7 +592,8 @@ private:
 
 	void AddRenderViewsLocal(
 		const FProjectedShadowInfo* ProjectedShadowInfo,
-		const FViewInfo& CullingView,
+		const FSceneView& CullingView,
+		const FViewInfo& RendererView,
 		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,
@@ -600,7 +601,8 @@ private:
 
 	void AddRenderViewsClipmap(
 		const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
-		const FViewInfo& CullingView,
+		const FSceneView& CullingView,
+		const FViewInfo& RendererView,
 		float NaniteLODScaleFactor,
 		bool bSetHzbParams,
 		bool bUpdateHZBMetaData,

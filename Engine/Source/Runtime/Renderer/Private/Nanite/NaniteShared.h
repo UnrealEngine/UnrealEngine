@@ -221,7 +221,8 @@ struct FPackedViewParams
 
 // Helper function to setup the overrides for a culling view. 
 // This is used for shadow views that have an associated "main" view that drives distance/screensize elements of the culling.
-void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedViewParams& InOutParams);
+// Distance and screen size come from InCullingView, which may be a view derived from InRendererView; the view id and frame index from InRendererView.
+void SetCullingViewOverrides(const FSceneView& InCullingView, const FViewInfo& InRendererView, Nanite::FPackedViewParams& InOutParams);
 
 // Helper function to setup view's frame index
 void SetViewFrameIndex(FViewInfo const* InView, Nanite::FPackedViewParams& InOutParams);

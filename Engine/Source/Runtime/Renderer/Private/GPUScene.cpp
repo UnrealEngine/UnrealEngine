@@ -1739,7 +1739,7 @@ struct FUploadDataSourceAdapterDynamicPrimitives
 	TArray<FPrimitiveUploadInfoHeader, SceneRenderingAllocator> Headers;
 };
 
-void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
+void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FGPUScenePrimitiveCollector& Collector, FSceneView& WriterView, int32 SceneRendererPrimaryViewId, FSceneUniformBuffer& SceneUniforms, UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidatingInstances)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
@@ -1748,8 +1748,6 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 
 	ensure(bInBeginEndBlock);
 	ensure(DynamicPrimitivesOffset >= Scene.GetMaxPersistentPrimitiveIndex());
-
-	FGPUScenePrimitiveCollector& Collector = bRayTracing ? View.RayTracingDynamicPrimitiveCollector : View.DynamicPrimitiveCollector;
 
 	// Auto-commit if not done (should usually not be done, but sometimes the UploadDynamicPrimitiveShaderDataForViewInternal is called to ensure the 
 	// CachedViewUniformShaderParameters is set on the view.
@@ -1805,7 +1803,6 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 		UploadGeneral<FUploadDataSourceAdapterDynamicPrimitives>(GraphBuilder, BufferState, UploadAdapter, UE::Tasks::FTask{});
 	}
 
-	FSceneUniformBuffer& SceneUniforms = View.GetSceneUniforms();
 	FillSceneUniformBuffer(GraphBuilder, SceneUniforms);
 
 	// Execute any instance data GPU writer callbacks. (Note: Done after the UB update, in case the user requires it)
@@ -1832,7 +1829,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 				// Defer this write to a later GPU write pass
 				FDeferredGPUWrite DeferredWrite;
 				DeferredWrite.DataWriterGPU = PrimData.SourceData.DataWriterGPU;
-				DeferredWrite.ViewId = View.SceneRendererPrimaryViewId;
+				DeferredWrite.ViewId = SceneRendererPrimaryViewId;
 				DeferredWrite.PrimitiveId = PrimitiveIdStart + PrimitiveIndex;
 				DeferredWrite.InstanceSceneDataOffset = InstanceIdStart + PrimData.LocalInstanceSceneDataOffset;
 				DeferredWrite.NumCustomDataFloats = PrimData.SourceData.NumInstanceCustomDataFloats;
@@ -1849,7 +1846,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 			RDG_EVENT_SCOPE(GraphBuilder, "GPU Writer Delegates");
 
 			FGPUSceneWriteDelegateParams Params;
-			Params.View = &View;
+			Params.View = &WriterView;
 			Params.GPUWritePass = EGPUSceneGPUWritePass::None;
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Params.GPUSceneWriterUB = GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
@@ -1934,8 +1931,16 @@ void FGPUScene::Update(FRDGBuilder& GraphBuilder, const FUpdateFromComputeComman
 void FGPUScene::UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-	
-	UploadDynamicPrimitiveShaderDataForViewInternal(GraphBuilder, View, bRayTracing, ShadowInvalidatingInstances);
+
+	FGPUScenePrimitiveCollector& Collector = bRayTracing ? View.RayTracingDynamicPrimitiveCollector : View.DynamicPrimitiveCollector;
+	UploadDynamicPrimitiveShaderDataForViewInternal(GraphBuilder, Collector, View, View.SceneRendererPrimaryViewId, View.GetSceneUniforms(), ShadowInvalidatingInstances);
+}
+
+void FGPUScene::UploadDynamicPrimitiveShaderData(FRDGBuilder& GraphBuilder, FGPUScenePrimitiveCollector& Collector, FSceneView& WriterView, int32 SceneRendererPrimaryViewId, FSceneUniformBuffer& SceneUniforms, UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidatingInstances)
+{
+	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
+	UploadDynamicPrimitiveShaderDataForViewInternal(GraphBuilder, Collector, WriterView, SceneRendererPrimaryViewId, SceneUniforms, ShadowInvalidatingInstances);
 }
 
 // Grow the last entry in the Output using the given Range if trivial merge is possible (typical case)

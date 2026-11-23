@@ -82,6 +82,7 @@
 #include "ShaderPrintParameters.h"
 #include "ShadowRendering.h"
 #include "Shadows/ShadowSceneRenderer.h"
+#include "Shadows/ShadowRasterView.h"
 #include "ShowFlags.h"
 #include "SingleLayerWaterRendering.h"
 #include "Stats/Stats.h"
@@ -4691,7 +4692,7 @@ FVSMRenderViewCount GetRenderViewCount(const FProjectedShadowInfo* ProjectedShad
 static void AddRasterPass(
 	FRDGBuilder& GraphBuilder, 
 	FRDGEventName&& PassName,
-	const FViewInfo* ShadowDepthView, 
+	const UE::Shadow::FShadowRasterView& RasterView,
 	const TRDGUniformBufferRef<FShadowDepthPassUniformParameters>& ShadowDepthPassUniformBuffer,
 	FVirtualShadowMapArray& VirtualShadowMapArray,
 	FRDGBufferRef VirtualShadowViewsRDG,
@@ -4701,7 +4702,7 @@ static void AddRasterPass(
 	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> InstanceCullingUniformBuffer,
 	TRDGUniformBufferRef<FSceneUniformParameters> SceneUB)
 {
-	PassParameters->View = ShadowDepthView->ViewUniformBuffer;
+	PassParameters->View = RasterView.GetViewUniformBuffer();
 	PassParameters->ShadowDepthPass = ShadowDepthPassUniformBuffer;
 
 	PassParameters->VirtualShadowMap = VirtualShadowMapArray.GetUniformBuffer(0);
@@ -5049,7 +5050,6 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			TRACE_CPUPROFILER_EVENT_SCOPE(AddNonNaniteRenderViews);
 			for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowsToAddRenderViews)
 			{
-				check(ProjectedShadowInfo->ShadowDepthView != nullptr);
 				AddRenderViews(ERenderPassType::NonNanite, ProjectedShadowInfo, Views, 1.0f, bHasHZBTexture, false, OutShadowViews);
 			}
 			CreateMipViews(OutShadowViews);
@@ -5151,9 +5151,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			{
 				FVirtualShadowDepthPassParameters* PassParameters = GraphBuilder.AllocParameters<FVirtualShadowDepthPassParameters>();
 				FProjectedShadowInfo* ProjectedShadowInfo0 = BatchedVirtualSmMeshCommandPasses[0];
-				FViewInfo* ShadowDepthView = ProjectedShadowInfo0->ShadowDepthView;
 
-				PassParameters->View = ShadowDepthView->ViewUniformBuffer;
+				PassParameters->View = ProjectedShadowInfo0->RasterView->GetViewUniformBuffer();
 				PassParameters->ShadowDepthPass = ShadowDepthPassUniformBuffer;
 
 				PassParameters->VirtualShadowMap = GetUniformBuffer(0);
@@ -5215,11 +5214,10 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 				{
 					FProjectedShadowInfo* ProjectedShadowInfo = BatchedVirtualSmMeshCommandPasses[Index];
 					FParallelMeshDrawCommandPass& MeshCommandPass = ProjectedShadowInfo->GetShadowDepthPass();
-					FViewInfo* ShadowDepthView = ProjectedShadowInfo->ShadowDepthView;
 
 					FString LightNameWithLevel;
 					FSceneRenderer::GetLightNameForDrawEvent(ProjectedShadowInfo->GetLightSceneInfo().Proxy, LightNameWithLevel);
-					AddRasterPass(GraphBuilder, RDG_EVENT_NAME("Rasterize[%s]", *LightNameWithLevel), ShadowDepthView, ShadowDepthPassUniformBuffer, *this, VirtualShadowViewsRDG, CullingResult, MeshCommandPass, BatchedPassParameters[Index], InstanceCullingUniformBuffer, SceneUB);
+					AddRasterPass(GraphBuilder, RDG_EVENT_NAME("Rasterize[%s]", *LightNameWithLevel), *ProjectedShadowInfo->RasterView, ShadowDepthPassUniformBuffer, *this, VirtualShadowViewsRDG, CullingResult, MeshCommandPass, BatchedPassParameters[Index], InstanceCullingUniformBuffer, SceneUB);
 			}
 		}
 	}
@@ -5234,7 +5232,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 
 		FParallelMeshDrawCommandPass& MeshCommandPass = ProjectedShadowInfo->GetShadowDepthPass();
 		const TSharedPtr<FVirtualShadowMapClipmap> Clipmap = ProjectedShadowInfo->VirtualShadowMapClipmap;
-		FViewInfo* ShadowDepthView = ProjectedShadowInfo->ShadowDepthView;
+		const UE::Shadow::FShadowRasterView& RasterView = *ProjectedShadowInfo->RasterView;
 
 		MeshCommandPass.WaitForSetupTask();
 
@@ -5249,8 +5247,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			FVSMRenderViewCount VSMRenderViewCount = GetRenderViewCount(ProjectedShadowInfo);
 			uint32 ViewScaledInstanceCount = VSMRenderViewCount.NumPrimaryViews * VSMRenderViewCount.NumMipLevels * InstanceCullingContext->TotalInstances;
 
-			CullingBatchInfo.DynamicInstanceIdOffset = ShadowDepthView->DynamicPrimitiveCollector.GetInstanceSceneDataOffset();
-			CullingBatchInfo.DynamicInstanceIdMax = CullingBatchInfo.DynamicInstanceIdOffset + ShadowDepthView->DynamicPrimitiveCollector.NumInstances();
+			CullingBatchInfo.DynamicInstanceIdOffset = RasterView.GetDynamicPrimitiveCollector().GetInstanceSceneDataOffset();
+			CullingBatchInfo.DynamicInstanceIdMax = CullingBatchInfo.DynamicInstanceIdOffset + RasterView.GetDynamicPrimitiveCollector().NumInstances();
 
 			FCullingResult CullingResult = AddCullingPasses(
 				GraphBuilder,
@@ -5286,7 +5284,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNonNanite(FRDGBuilder& Graph
 			DepthPassParams->InstanceCullingDrawParams.IndirectArgsByteOffset = 0;
 			DepthPassParams->InstanceCullingDrawParams.InstanceDataByteOffset = 0;
 			DepthPassParams->InstanceCullingDrawParams.PrimitiveDataByteOffset = 0;
-			AddRasterPass(GraphBuilder, RDG_EVENT_NAME("Rasterize"), ShadowDepthView, ShadowDepthPassUniformBuffer, *this, VirtualShadowViewsRDG, CullingResult, MeshCommandPass, DepthPassParams, InstanceCullingUniformBuffer, SceneUB);
+			AddRasterPass(GraphBuilder, RDG_EVENT_NAME("Rasterize"), RasterView, ShadowDepthPassUniformBuffer, *this, VirtualShadowViewsRDG, CullingResult, MeshCommandPass, DepthPassParams, InstanceCullingUniformBuffer, SceneUB);
 		}
 
 
@@ -5548,7 +5546,8 @@ static Nanite::FPackedView CreateNanitePackedView(const Nanite::FPackedViewParam
 
 void FVirtualShadowMapArray::AddRenderViewsClipmap(
 	const TSharedPtr<FVirtualShadowMapClipmap>& Clipmap,
-	const FViewInfo& CullingView,
+	const FSceneView& CullingView,
+	const FViewInfo& RendererView,
 	float NaniteLODScaleFactor,
 	bool bSetHZBParams,
 	bool bUpdateHZBMetaData,
@@ -5563,7 +5562,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 	BaseParams.TargetMipLevel = 0;
 	BaseParams.TargetMipCount = 1;	// No mips for clipmaps
 	BaseParams.Flags = 0U;
-	Nanite::SetViewFrameIndex(&CullingView, BaseParams);
+	Nanite::SetViewFrameIndex(&RendererView, BaseParams);
 
 	if (Clipmap->GetLightSceneInfo().Proxy)
 	{
@@ -5604,7 +5603,7 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 		BaseParams.Flags |= NANITE_VIEW_FLAG_FORCE_DISPLACEMENT_FALLBACK;
 	}
 
-	Nanite::SetCullingViewOverrides(&CullingView, BaseParams);
+	Nanite::SetCullingViewOverrides(CullingView, RendererView, BaseParams);
 
 	const int32 VirtualShadowMapId = Clipmap->GetVirtualShadowMapId();
 	for (int32 ClipmapLevelIndex = 0; ClipmapLevelIndex < Clipmap->GetLevelCount(); ++ClipmapLevelIndex)
@@ -5639,7 +5638,8 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 
 void FVirtualShadowMapArray::AddRenderViewsLocal(
 	const FProjectedShadowInfo* ProjectedShadowInfo,
-	const FViewInfo& CullingView,
+	const FSceneView& CullingView,
+	const FViewInfo& RendererView,
 	float NaniteLODScaleFactor,
 	bool bSetHZBParams,
 	bool bUpdateHZBMetaData,
@@ -5679,7 +5679,7 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 	
-	Nanite::SetCullingViewOverrides(&CullingView, BaseParams);
+	Nanite::SetCullingViewOverrides(CullingView, RendererView, BaseParams);
 	
 	for (int32 Index = 0; Index < CacheEntry->ShadowMapEntries.Num(); ++Index)
 	{
@@ -5705,6 +5705,13 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 	}
 }
 
+static const FViewInfo& GetNaniteShadowMainView(const FProjectedShadowInfo& ProjectedShadowInfo, TConstArrayView<FViewInfo> SceneRendererViews)
+{
+	const FViewInfo* MainView = ProjectedShadowInfo.VirtualShadowMapClipmap ? ProjectedShadowInfo.DependentView : ProjectedShadowInfo.FindViewForShadow(SceneRendererViews);
+	check(MainView);
+	return *MainView;
+}
+
 void FVirtualShadowMapArray::AddRenderViews(
 	ERenderPassType RenderPassType,
 	const FProjectedShadowInfo* ProjectedShadowInfo,
@@ -5717,19 +5724,20 @@ void FVirtualShadowMapArray::AddRenderViews(
 	check(ProjectedShadowInfo->bWholeSceneShadow);
 	check(NaniteLODScaleFactor > 0.0f);
 
-	// Use the shadow depth view to inherit the same overrides as the CPU culling logic for non-nanite rendering
-	// However, for Nanite we remove the dependency on the ShadowDepthView as that allows skipping the expensive FViewInfo copy for Nanite-only rendering
+	// Nanite culls on the GPU with the main view and does not read the raster view. Other meshes were culled on the CPU with the raster
+	// view's draw view and cull with it again here.
+	const bool bNanite = RenderPassType == ERenderPassType::Nanite;
+	check(bNanite || ProjectedShadowInfo->RasterView);
+	const FViewInfo& RendererView = bNanite ? GetNaniteShadowMainView(*ProjectedShadowInfo, SceneRendererViews) : ProjectedShadowInfo->RasterView->GetMainView();
+	const FSceneView& CullingView = bNanite ? RendererView : ProjectedShadowInfo->RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::Opaque);
+
 	if (ProjectedShadowInfo->VirtualShadowMapClipmap)
 	{
-		const FViewInfo* CullingView = RenderPassType == ERenderPassType::Nanite ? ProjectedShadowInfo->DependentView : ProjectedShadowInfo->ShadowDepthView;
-		check(CullingView);
-		return AddRenderViewsClipmap(ProjectedShadowInfo->VirtualShadowMapClipmap, *CullingView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
+		return AddRenderViewsClipmap(ProjectedShadowInfo->VirtualShadowMapClipmap, CullingView, RendererView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
 	}
 	else
 	{
-		const FViewInfo* CullingView = RenderPassType == ERenderPassType::Nanite ? ProjectedShadowInfo->FindViewForShadow(SceneRendererViews) : ProjectedShadowInfo->ShadowDepthView;
-		check(CullingView);
-		return AddRenderViewsLocal(ProjectedShadowInfo, *CullingView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
+		return AddRenderViewsLocal(ProjectedShadowInfo, CullingView, RendererView, NaniteLODScaleFactor, bSetHZBParams, bUpdateHZBMetaData, OutVirtualShadowViews);
 	}
 }
 
@@ -5882,7 +5890,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 static void RenderShadowCasterBoundsRHI(
 	FRHICommandList& RHICmdList,
-	const FViewInfo& View,
+	const FSceneView& View,
 	const FIntRect& ViewRect,
 	FShadowCasterBoundsParameters* PassParameters,
 	int32 NumInstances,
@@ -5891,8 +5899,9 @@ static void RenderShadowCasterBoundsRHI(
 	FShadowCasterBoundsPS::FPermutationDomain PSPermutationVector;
 	PSPermutationVector.Set<FShadowCasterBoundsPS::FSampleCountDimension>(PassParameters->PS.NumMSAASamples);
 
-	TShaderMapRef<FShadowCasterBoundsVS> VertexShader(View.ShaderMap);
-	TShaderMapRef<FShadowCasterBoundsPS> PixelShader(View.ShaderMap, PSPermutationVector);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	TShaderMapRef<FShadowCasterBoundsVS> VertexShader(ShaderMap);
+	TShaderMapRef<FShadowCasterBoundsPS> PixelShader(ShaderMap, PSPermutationVector);
 
 	FGraphicsPipelineStateInitializer GraphicsPSOInit;
 	RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -5929,7 +5938,7 @@ static void RenderShadowCasterBoundsRHI(
 }
 #endif // VSM_ENABLE_VISUALIZATION
 
-void FVirtualShadowMapArray::RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FViewInfo& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth)
+void FVirtualShadowMapArray::RenderShadowCasterBounds(FRDGBuilder& GraphBuilder, const FSceneView& View, int32 ViewIndex, FSceneUniformBuffer& SceneUniformBuffer, const FIntRect& ViewRect, FRDGTextureRef OutputColor, FRDGTextureRef OutputDepth, FRDGTextureRef SceneDepth)
 {
 #if VSM_ENABLE_VISUALIZATION
 	check(OutputColor);

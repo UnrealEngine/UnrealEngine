@@ -1112,15 +1112,6 @@ struct FPrimitiveInstanceRange
 	int32 NumInstances;
 };
 
-enum class EViewSnapshotType
-{
-	// The copy contains all members for rendering. Must be done on the rendering thread.
-	Main,
-
-	// The copy contains only members relevant for shadow views.
-	Shadow
-};
-
 /** A FSceneView with additional state used by the scene renderer. */
 class FViewInfo : public FSceneView
 {
@@ -1141,6 +1132,9 @@ public:
 
 	/** Cached view uniform shader parameters, to allow recreating the view uniform buffer without having to fill out the entire struct. */
 	TUniquePtr<FViewUniformShaderParameters> CachedViewUniformShaderParameters;
+
+	/** Landscape weightmap sampler without the material texture mip bias, for views derived from this one. */
+	FSamplerStateRHIRef DerivedViewLandscapeWeightmapSampler;
 
 	/** A map from persistent primitive ID to a boolean visibility value. */
 	FSceneRendererPrimitiveBitArray PrimitiveVisibilityMap;
@@ -1498,7 +1492,7 @@ public:
 	// Max emissive luminance ouput by any material for this view.
 	float MaterialMaxEmissiveValue;
 
-	/** Custom visibility query for view, owned by the scene renderer's ViewOwnedData. */
+	/** Custom visibility query for view, owned by the view's render inputs (FViewRenderInputs), which outlive the scene renderer. */
 	ICustomVisibilityQuery* CustomVisibilityQuery = nullptr;
 
 	const FTexture2DResource* FFTBloomKernelTexture = nullptr;
@@ -1685,15 +1679,66 @@ public:
 			ViewUniformShaderParameters);
 	}
 
+	/** What the view dependent fields of a view uniform buffer read besides the FSceneView and view transforms. */
+	struct FViewDependentUniformBufferInputs
+	{
+		FIntRect ViewRect;
+		EDrawDynamicFlags::Type DrawDynamicFlags = EDrawDynamicFlags::None;
+		const FSceneViewState* ViewState = nullptr;
+		float PreExposure = 1.0f;
+		float MaterialTextureMipBias = 0.0f;
+		FSamplerStateRHIRef MaterialTextureBilinearWrapedSampler;
+		FSamplerStateRHIRef MaterialTextureBilinearClampedSampler;
+		FSamplerStateRHIRef LandscapeWeightmapSampler;
+		FIntPoint BufferSize = FIntPoint(1, 1);
+		int32 NumSceneColorMSAASamples = 1;
+		FIntVector VolumetricFogResourceGridSize = FIntVector::ZeroValue;
+		int32 VolumetricFogResourceGridPixelSize = 1;
+		bool bCheckerboardSubsurfaceRendering = false;
+#if RHI_RAYTRACING
+		TOptional<FVector> TLASPreViewTranslation;
+#endif
+	};
+
+	/** This view's inputs for a view derived from it: no material texture mip bias, the world texture group samplers. Render thread only. */
+	FViewDependentUniformBufferInputs GetDerivedViewUniformBufferInputs() const;
+
+	/**
+	 * Fills the fields of a view uniform buffer that depend on the view: View's FSceneView settings, the given view transforms and Inputs.
+	 * The other fields are shared by a view and the views derived from it, which start from a copy of its parameters.
+	 */
+	static void SetupViewDependentUniformBufferParameters(
+		const FSceneView& View,
+		const FViewMatrices& InViewMatrices,
+		const FViewMatrices& InPrevViewMatrices,
+		const FViewDependentUniformBufferInputs& Inputs,
+		FViewUniformShaderParameters& ViewUniformShaderParameters);
+
+	/**
+	 * The uniform buffer parameters of DerivedView, a copy of this view's FSceneView: this view's parameters with the view dependent fields of
+	 * DerivedView at the given view rect, view state (this view's or none) and pre-exposure, and no global distance field. Render thread only.
+	 */
+	void SetupDerivedViewUniformBufferParameters(const FSceneView& DerivedView, const FIntRect& InViewRect, const FSceneViewState* InViewState, float InPreExposure,
+		FViewUniformShaderParameters& OutParameters) const;
+
+	/** Creates the view uniform buffers of a non-stereo derived view (see SetupDerivedViewUniformBufferParameters) from its parameters: sets them on DerivedView and returns them. */
+	static FViewShaderParameters CreateDerivedViewUniformBuffers(FSceneView& DerivedView, const FViewUniformShaderParameters& Parameters);
+
 	static void SetupDefaultGlobalDistanceFieldUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters);
 	void SetupGlobalDistanceFieldUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters) const;
 	void SetupVolumetricFogUniformBufferParameters(FViewUniformShaderParameters& ViewUniformShaderParameters) const;
 
-	/** Initializes the RHI resources used by this view. OverrideNumMSAASamples can optionally override NumSceneColorMSAASamples (needed for editor views) */
-	void InitRHIResources(uint32 OverrideNumMSAASamples = 0);
+	/** Initializes the RHI resources used by this view. */
+	void InitRHIResources();
 
 	/** Creates both ViewUniformBuffer and InstancedViewUniformBuffer (if needed). */
-	void CreateViewUniformBuffers(const FViewUniformShaderParameters& Params);
+	void CreateViewUniformBuffers(const FViewUniformShaderParameters& Params) { CreateViewUniformBuffers(*this, Params, GetInstancedView()); }
+
+	/**
+	 * Creates View's uniform buffers from its body: the view uniform buffer, and when View binds one, the instanced view uniform buffer, which holds
+	 * View's body and then InstancedView's (View's own again without an instanced view).
+	 */
+	static void CreateViewUniformBuffers(FSceneView& View, const FViewUniformShaderParameters& Params, const FViewInfo* InstancedView);
 
 	/** Determines distance culling and fades if the state changes */
 	bool IsDistanceCulled(float DistanceSquared, float MinDrawDistance, float InMaxDrawDistance, const FPrimitiveSceneInfo* PrimitiveSceneInfo);
@@ -1806,17 +1851,37 @@ public:
 	/** Prepares the view shader parameters for rendering and calls the persistent uniform buffer hooks. */
 	void BeginRenderView() const;
 
-	/** Returns the set of view uniform buffers representing this view. */
-	FViewShaderParameters GetShaderParameters() const;
-
 	/** Returns the primary view associated with the input view, or null if none exists. */
 	RENDERER_API const FViewInfo* GetPrimaryView() const;
 
 	/** Returns the instanced view associated with the input view, or null if none exists. */
 	inline const FViewInfo* GetInstancedView() const { return static_cast<const FViewInfo*>(GetInstancedSceneView()); }
 
-	/** Create a snapshot of this view info on the scene allocator. */
-	FViewInfo* CreateSnapshot(EViewSnapshotType Type = EViewSnapshotType::Main) const;
+	/**
+	 * A copy of this view's FSceneView for a view derived from it: not a view info, with this view as its origin (FromSceneView returns this
+	 * view for it) and no material texture mip bias. Callers then set their own overrides.
+	 */
+	FSceneView CreateDerivedSceneView() const;
+
+	/** The FViewInfo behind View: View itself, or the view View is a copy of. Null for a view the renderer did not create. */
+	static const FViewInfo* FromSceneView(const FSceneView& View)
+	{
+		if (View.bIsViewInfo)
+		{
+			return static_cast<const FViewInfo*>(&View);
+		}
+
+		const FSceneView* Origin = View.GetOriginView();
+		return (Origin && Origin->bIsViewInfo) ? static_cast<const FViewInfo*>(Origin) : nullptr;
+	}
+
+	/** FromSceneView for a view the renderer created or derived. */
+	static const FViewInfo& FromSceneViewChecked(const FSceneView& View)
+	{
+		const FViewInfo* ViewInfo = FromSceneView(View);
+		check(ViewInfo);
+		return *ViewInfo;
+	}
 
 	void Cleanup();
 
@@ -1858,7 +1923,7 @@ public:
 	}
 
 private:
-	/** Never null; a pointer so view snapshots can copy it. */
+	/** Never null. */
 	const FPostProcessRenderInputs* PostProcessRenderInputs;
 
 	// Cache of TEXTUREGROUP_World to create view's samplers on render thread.
@@ -1870,6 +1935,18 @@ private:
 
 	/** Initialization that is common to the constructors. */
 	void Init();
+
+	/** Fills the fields of the view uniform buffer that the views derived from this view share with it. */
+	void SetupSharedUniformBufferParameters(
+		FBox* OutTranslucentCascadeBoundsArray,
+		int32 NumTranslucentCascades,
+		FViewUniformShaderParameters& ViewUniformShaderParameters) const;
+
+	/** This view's inputs except the material texture samplers and mip bias. */
+	FViewDependentUniformBufferInputs GetViewDependentUniformBufferInputsWithoutSamplers() const;
+
+	/** This view's own inputs, with its material texture mip bias resolved through the view state's sampler caches. */
+	FViewDependentUniformBufferInputs GetViewDependentUniformBufferInputs() const;
 
 	/** Calculates bounding boxes for the translucency lighting volume cascades. */
 	void CalcTranslucencyLightingVolumeBounds(FBox* InOutCascadeBoundsArray, int32 NumCascades) const;
@@ -2078,12 +2155,6 @@ struct FSceneRenderUpdateInputs;
 class FSceneRenderer;
 class FDeferredShadingSceneRenderer;
 
-/** Per-view data that can't live in FViewInfo, which is memcpy'd into snapshots. FViewInfo holds raw pointers into it. */
-struct FViewOwnedData
-{
-	TRefCountPtr<ICustomVisibilityQuery> CustomVisibilityQuery;
-};
-
 class FSceneRendererBase : public ISceneRenderer
 {
 public:
@@ -2143,9 +2214,6 @@ public:
 
 	/** The views being rendered. */
 	TArray<FViewInfo> Views;
-
-	/** Indexed like Views. */
-	TArray<FViewOwnedData> ViewOwnedData;
 
 	/** 
 	 * The view family being rendered. This references the Views array, if it exsists. 

@@ -21,7 +21,6 @@ extern int32 GHairVisibilityComputeRaster_NumRasterizers;
 extern int32 GHairVisibilityComputeRaster_NumRasterizersNaive;
 extern int32 GHairVisibilityComputeRaster_Debug;
 
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale);
 void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale);
 FMinHairRadiusAtDepth1 ComputeMinStrandRadiusAtDepth1(const FIntPoint& Resolution, const float FOV, const uint32 SampleCount, const float OverrideStrandHairRasterizationScale, const float OrthoWidth, const float FinalResolutionScale);
 

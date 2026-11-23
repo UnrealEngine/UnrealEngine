@@ -2870,42 +2870,41 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				ClearLumenCardCapture(GraphBuilder, Views[0].ShaderMap, CardCaptureAtlas, CardCaptureRectBufferSRV, CardPagesToRender.Num());
 			}
 
-			FViewInfo* SharedView = Views[0].CreateSnapshot();
+			// The card capture view: a copy of the main view's FSceneView that renders the card pages with the main view's renderer state.
+			// Nanite rasterizes and shades all pages with its shared uniform buffers; the other meshes get a uniform buffer per page. Its transforms
+			// are per-page scratch (the last page's once the pages are set up): nothing that renders with the view reads them.
+			FSceneView& CardCaptureView = *GraphBuilder.AllocObject<FSceneView>(Views[0].CreateDerivedSceneView());
+			FViewUniformShaderParameters& CardCaptureViewParameters = *GraphBuilder.AllocObject<FViewUniformShaderParameters>();
 			{
-				SharedView->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&GetGPUSceneDynamicContext());
-				SharedView->StereoPass = EStereoscopicPass::eSSP_FULL;
-				SharedView->DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
+				CardCaptureView.StereoPass = EStereoscopicPass::eSSP_FULL;
+				CardCaptureView.DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
 
-				// Don't do material texture mip biasing in proxy card rendering
-				SharedView->MaterialTextureMipBias = 0;
-
-				SharedView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
-				ViewParametersUtils::CopyViewParametersOnly(*SharedView->CachedViewUniformShaderParameters, *Views[0].CachedViewUniformShaderParameters);
+				ViewParametersUtils::CopyViewParametersOnly(CardCaptureViewParameters, *Views[0].CachedViewUniformShaderParameters);
 
 				// Main view global distance field is setup for a different camera location, so disable it for materials during card capture
-				FViewInfo::SetupDefaultGlobalDistanceFieldUniformBufferParameters(*SharedView->CachedViewUniformShaderParameters);
+				FViewInfo::SetupDefaultGlobalDistanceFieldUniformBufferParameters(CardCaptureViewParameters);
 
 				// Resources needed by Substrate
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture;
-				SharedView->CachedViewUniformShaderParameters->ShadingEnergySampler				= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTexture				= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeTextureSampler		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
-				SharedView->CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
+				CardCaptureViewParameters.ShadingEnergyDiffuseTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyDiffuseTexture;
+				CardCaptureViewParameters.ShadingEnergyClothSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyClothSpecTexture;
+				CardCaptureViewParameters.ShadingEnergyGGXGlassTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXGlassTexture;
+				CardCaptureViewParameters.ShadingEnergyGGXSpecTexture		= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXSpecTexture;
+				CardCaptureViewParameters.ShadingEnergyGGXMaxSpecTexture	= Views[0].CachedViewUniformShaderParameters->ShadingEnergyGGXMaxSpecTexture;
+				CardCaptureViewParameters.ShadingEnergySampler				= Views[0].CachedViewUniformShaderParameters->ShadingEnergySampler;
+				CardCaptureViewParameters.SimpleVolumeTexture				= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTexture;
+				CardCaptureViewParameters.SimpleVolumeTextureSampler		= Views[0].CachedViewUniformShaderParameters->SimpleVolumeTextureSampler;
+				CardCaptureViewParameters.SimpleVolumeEnvTexture			= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTexture;
+				CardCaptureViewParameters.SimpleVolumeEnvTextureSampler	= Views[0].CachedViewUniformShaderParameters->SimpleVolumeEnvTextureSampler;
 
 				// Copy atmospheric light resources that could be used in emissive materials. Some setups apparently uses that to inject extra light bounce from atmospheric lights, accounting for atsmosphere transmittance.
-				if (ShouldRenderSkyAtmosphere(Scene, SharedView->Family->EngineShowFlags))
+				if (ShouldRenderSkyAtmosphere(Scene, CardCaptureView.Family->EngineShowFlags))
 				{
 					if (FSkyAtmosphereRenderSceneInfo* SkyInfo = Scene->GetSkyAtmosphereSceneInfo())
 					{
-						SharedView->CachedViewUniformShaderParameters->TransmittanceLutTexture = SkyInfo->GetTransmittanceLutTexture()->GetRHI();
-						SharedView->CachedViewUniformShaderParameters->TransmittanceLutTextureSampler = Views[0].CachedViewUniformShaderParameters->TransmittanceLutTextureSampler;
+						CardCaptureViewParameters.TransmittanceLutTexture = SkyInfo->GetTransmittanceLutTexture()->GetRHI();
+						CardCaptureViewParameters.TransmittanceLutTextureSampler = Views[0].CachedViewUniformShaderParameters->TransmittanceLutTextureSampler;
 
-						SharedView->CachedViewUniformShaderParameters->DistantSkyLightLutBufferSRV = SkyInfo->GetDistantSkyLightLutBufferSRV();
+						CardCaptureViewParameters.DistantSkyLightLutBufferSRV = SkyInfo->GetDistantSkyLightLutBufferSRV();
 
 						// SkyViewLutTexture and CameraAerialPerspectiveVolume textures are not available at this stage.
 						// Those are also view dependent so there is no reason to make them available for Lumen card.
@@ -2914,9 +2913,9 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 				VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
 				VirtualTexture::GetFeedbackShaderParams(VirtualTextureFeedbackShaderParams);
-				VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, *SharedView->CachedViewUniformShaderParameters);
+				VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, CardCaptureViewParameters);
 
-				SharedView->CreateViewUniformBuffers(*SharedView->CachedViewUniformShaderParameters);
+				FViewInfo::CreateDerivedViewUniformBuffers(CardCaptureView, CardCaptureViewParameters);
 			}
 
 			FLumenCardPassUniformParameters* PassUniformParameters = GraphBuilder.AllocParameters<FLumenCardPassUniformParameters>();
@@ -3001,10 +3000,11 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 					if (CardPageRenderData.NumMeshDrawCommands > 0)
 					{
-						CardPageRenderData.PatchView(Scene, SharedView);
+						FViewUniformShaderParameters* PageViewParameters = GraphBuilder.AllocParameters<FViewUniformShaderParameters>();
+						CardPageRenderData.SetupViewUniformParameters(Views[0], CardCaptureView, *PageViewParameters);
 
 						FLumenCardPassParameters* PassParameters = GraphBuilder.AllocParameters<FLumenCardPassParameters>(CommonPassParameters);
-						PassParameters->View = GraphBuilder.CreateUniformBuffer(GraphBuilder.AllocParameters(SharedView->CachedViewUniformShaderParameters.Get()));
+						PassParameters->View = GraphBuilder.CreateUniformBuffer(PageViewParameters);
 
 						GraphBuilder.AddPass(
 							RDG_EVENT_NAME("CardPage Commands:%u", CardPageRenderData.NumMeshDrawCommands),
@@ -3080,14 +3080,14 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 
 				Nanite::FConfiguration CullingConfig = { 0 };
 				CullingConfig.bSupportsMultiplePasses	= true;
-				CullingConfig.SetViewFlags(*SharedView);
+				CullingConfig.SetViewFlags(CardCaptureView);
 				CullingConfig.bIsLumenCapture = true;
 				CullingConfig.bDisableProgrammable = true;
 
 				auto NaniteRenderer = Nanite::IRenderer::Create(
 					GraphBuilder,
 					*Scene,
-					*SharedView,
+					CardCaptureView,
 					GetSceneUniforms(),
 					SharedContext,
 					RasterContext,
@@ -3168,7 +3168,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 					DispatchLumenMeshCapturePass(
 						GraphBuilder,
 						*Scene,
-						SharedView,
+						Views[0],
+						CardCaptureView,
 						TArrayView<const FCardPageRenderData>(CardPagesToRender),
 						RasterResults,
 						RasterContext,
@@ -3192,7 +3193,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 							DispatchLumenMeshCapturePass(
 								GraphBuilder,
 								*Scene,
-								SharedView,
+								Views[0],
+								CardCaptureView,
 								TArrayView<const FCardPageRenderData>(&CardPagesToRender[PageIndex], 1),
 								RasterResults,
 								RasterContext,

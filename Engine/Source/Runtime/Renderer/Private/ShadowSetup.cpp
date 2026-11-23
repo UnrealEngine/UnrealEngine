@@ -101,6 +101,7 @@
 #include "ShaderParameterMacros.h"
 #include "ShadowRendering.h"
 #include "Shadows/ShadowSceneRenderer.h"
+#include "Shadows/ShadowRasterView.h"
 #include "Shadows/CSMSceneExtension.h"
 #include "ShowFlags.h"
 #include "SimpleMeshDrawCommandPass.h"
@@ -1441,8 +1442,7 @@ static int32 GetCubeShadowDepthZResolution(ERHIFeatureLevel::Type FeatureLevel, 
 
 
 FProjectedShadowInfo::FProjectedShadowInfo()
-	: ShadowDepthView(NULL)
-	, CacheMode(SDCM_Uncached)
+	: CacheMode(SDCM_Uncached)
 	, DependentView(0)
 	, ShadowId(INDEX_NONE)
 	, PreShadowTranslation(0, 0, 0)
@@ -2128,6 +2128,9 @@ struct FDynamicShadowsTaskData
 	SceneData::FTaskAccessHandle SceneDataAccessHandle;
 	UE::Tasks::FTaskEvent SceneDataReadsCompleteTask{ UE_SOURCE_LOCATION };
 
+	// What the shadow raster views read from the main views, by view index, captured on the render thread before they are built.
+	TArray<UE::Shadow::FMainViewCapture, SceneRenderingAllocator> MainViewCaptures;
+
 	// Gather Dynamic Mesh Elements state
 	TArray<FShadowMeshCollector*, TInlineAllocator<1, SceneRenderingAllocator>> MeshCollectors;
 	TArray<FRHICommandListImmediate::FQueuedCommandList, FConcurrentLinearArrayAllocator> CommandLists;
@@ -2146,6 +2149,17 @@ struct FDynamicShadowsTaskData
 	FShadowMeshCollector& GetSerialMeshCollector() const
 	{
 		return *MeshCollectors.Last();
+	}
+
+	void CaptureMainViews()
+	{
+		check(MainViewCaptures.IsEmpty());
+		MainViewCaptures.Reserve(Views.Num());
+
+		for (const FViewInfo& View : Views)
+		{
+			MainViewCaptures.Emplace(View);
+		}
 	}
 
 	void PresizeViewDependentWholeSceneShadows()
@@ -2225,6 +2239,8 @@ void BeginShadowGatherDynamicMeshElements(FDynamicShadowsTaskData* TaskData)
 {
 	if (TaskData)
 	{
+		// Early setup builds the raster views after this point, possibly on tasks while the render thread reassigns some view inputs.
+		TaskData->CaptureMainViews();
 		TaskData->BeginGatherDynamicMeshElementsTask.Trigger();
 	}
 }
@@ -2504,7 +2520,7 @@ FLODMask FProjectedShadowInfo::CalcAndUpdateLODToRender(const FShadowRenderingSt
 	const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
 	const FStaticMeshSceneExtension::FStaticMeshes& StaticMeshesEntry = StaticMeshContext.CacheData.StaticMeshes[ScenePrimitiveId];
 
-	// must match logic in FProjectedShadowInfo::ModifyViewForShadow(...)
+	// Same LOD distance factor as the shadow raster view the dynamic subjects gather with.
 	const float ShadowLODDistanceFactor = GetLODDistanceFactor();
 	const bool bNeedsIndependentLODMask = ShadowLODDistanceFactor != 1.0f
 		// Must always trigger the culling calculations for this case as they compute both the LOD mask and culling result.
@@ -3343,10 +3359,12 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_SetupMeshDrawCommandsForShadowDepth);
 
+	const FViewInfo& MainView = RasterView->GetMainView();
+	const FSceneView& OpaqueRasterView = RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::Opaque);
 	FShadowDepthPassMeshProcessor* MeshPassProcessor = new FShadowDepthPassMeshProcessor(
 		Renderer.Scene,
 		Renderer.Scene->GetFeatureLevel(),
-		ShadowDepthView,
+		&OpaqueRasterView,
 		GetShadowDepthType(),
 		nullptr);
 
@@ -3387,7 +3405,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 				// TODO: Real prev frame matrices
 				Params.PrevViewMatrices = Params.ViewMatrices;
 				Params.ViewRect = ShadowViewRect;
-				Nanite::SetCullingViewOverrides(ShadowDepthView, Params);
+				Nanite::SetCullingViewOverrides(OpaqueRasterView, MainView, Params);
 				ViewIds[CubemapFaceIndex] = InstanceCullingManager.RegisterView(Params);
 			}
 		}
@@ -3401,7 +3419,7 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 		// TODO: Real prev frame matrices
 		Params.PrevViewMatrices = Params.ViewMatrices;
 		Params.ViewRect = GetInnerViewRect();
-		Nanite::SetCullingViewOverrides(ShadowDepthView, Params);
+		Nanite::SetCullingViewOverrides(OpaqueRasterView, MainView, Params);
 		ViewIds.Add(InstanceCullingManager.RegisterView(Params));
 	}
 	else
@@ -3415,7 +3433,8 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 		{
 			Params.Flags &= ~NANITE_VIEW_FLAG_NEAR_CLIP;
 		}
-		Nanite::SetCullingViewOverrides(ShadowDepthView, Params);
+
+		Nanite::SetCullingViewOverrides(OpaqueRasterView, MainView, Params);
 		ViewIds.Add(InstanceCullingManager.RegisterView(Params));
 	}
 	// Note: Needed to support legacy, non-GPU-Scene culled, primitives, this is merely used to allocate enough space for CPU-side replication.
@@ -3428,7 +3447,8 @@ void FProjectedShadowInfo::SetupMeshDrawCommandsForShadowDepth(FSceneRenderer& R
 
 	ShadowDepthPass.DispatchPassSetup(
 		Renderer.Scene,
-		*ShadowDepthView,
+		OpaqueRasterView,
+		RasterView->GetDynamicPrimitiveCollector(),
 		FInstanceCullingContext(TEXT("ShadowDepth"), Renderer.ShaderPlatform, &InstanceCullingManager, ViewIds, nullptr, EInstanceCullingMode::Normal, EInstanceCullingFlags::NoInstanceOrderPreservation, SingleInstanceProcessingMode, SceneCullingRendererCullingQuery),
 		EMeshPass::Num,
 		FExclusiveDepthStencil::DepthNop_StencilNop,
@@ -3581,44 +3601,21 @@ bool FProjectedShadowInfo::GatherDynamicMeshElements(
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Shadow_GatherDynamicMeshElements);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FProjectedShadowInfo::GatherDynamicMeshElements);
 
-	check(ShadowDepthView);
+	check(RasterView);
 
 	bool bProcessedAllPrimitives = true;
 
 	if (DynamicSubjectPrimitives.Num() > 0 || ReceiverPrimitives.Num() > 0 || SubjectTranslucentPrimitives.Num() > 0 || SubjectHeterogeneousVolumePrimitives.Num() > 0)
 	{
-		ReusedViewsArray[0] = ShadowDepthView;
-
-		if (bPreShadow && GPreshadowsForceLowestLOD)
-		{
-			ShadowDepthView->DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
-		}
-
-		if (CascadeSettings.bFarShadowCascade)
-		{
-			(int32&)ShadowDepthView->DrawDynamicFlags |= (int32)EDrawDynamicFlags::FarShadowCascade;
-		}
-
-		if (IsWholeSceneDirectionalShadow())
-		{
-			ShadowDepthView->SetPreShadowTranslation(FVector(0, 0, 0));
-			ShadowDepthView->SetDynamicMeshElementsShadowCullFrustum(&CascadeSettings.ShadowBoundsAccurate);
-			bProcessedAllPrimitives &= GatherDynamicMeshElementsArray(MeshCollector, DynamicSubjectPrimitives, ReusedViewsArray, Renderer.ViewFamily, DynamicSubjectMeshElements, NumDynamicSubjectMeshElements, Pass);
-			ShadowDepthView->SetPreShadowTranslation(PreShadowTranslation);
-		}
-		else
-		{
-			ShadowDepthView->SetPreShadowTranslation(PreShadowTranslation);
-			ShadowDepthView->SetDynamicMeshElementsShadowCullFrustum(&CasterOuterFrustum);
-			bProcessedAllPrimitives &= GatherDynamicMeshElementsArray(MeshCollector, DynamicSubjectPrimitives, ReusedViewsArray, Renderer.ViewFamily, DynamicSubjectMeshElements, NumDynamicSubjectMeshElements, Pass);
-		}
+		ReusedViewsArray[0] = &RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::Opaque);
+		bProcessedAllPrimitives &= GatherDynamicMeshElementsArray(MeshCollector, DynamicSubjectPrimitives, UE::Shadow::ERasterSubjectKind::Opaque, ReusedViewsArray, Renderer.ViewFamily, DynamicSubjectMeshElements, NumDynamicSubjectMeshElements, Pass);
 		MeshCollector.ClearViewMeshArrays();
 
-		ShadowDepthView->DrawDynamicFlags = EDrawDynamicFlags::None;
+		// Translucent and heterogeneous volume subjects gather with the same view.
+		ReusedViewsArray[0] = &RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::TranslucentAndVolume);
 
 		int32 NumDynamicSubjectTranslucentMeshElements = 0;
-		ShadowDepthView->SetDynamicMeshElementsShadowCullFrustum(&CasterOuterFrustum);
-		bProcessedAllPrimitives &= GatherDynamicMeshElementsArray(MeshCollector, SubjectTranslucentPrimitives, ReusedViewsArray, Renderer.ViewFamily, DynamicSubjectTranslucentMeshElements, NumDynamicSubjectTranslucentMeshElements, Pass);
+		bProcessedAllPrimitives &= GatherDynamicMeshElementsArray(MeshCollector, SubjectTranslucentPrimitives, UE::Shadow::ERasterSubjectKind::TranslucentAndVolume, ReusedViewsArray, Renderer.ViewFamily, DynamicSubjectTranslucentMeshElements, NumDynamicSubjectTranslucentMeshElements, Pass);
 		MeshCollector.ClearViewMeshArrays();
 
 		int32 NumDynamicSubjectHeterogeneousVolumeMeshElements = 0;
@@ -3632,6 +3629,7 @@ bool FProjectedShadowInfo::GatherDynamicMeshElements(
 bool FProjectedShadowInfo::GatherDynamicMeshElementsArray(
 	FMeshElementCollector& MeshCollector,
 	const PrimitiveArrayType& Primitives,
+	UE::Shadow::ERasterSubjectKind SubjectKind,
 	const TArray<const FSceneView*>& Views,
 	const FSceneViewFamily& ViewFamily,
 	TArray<FMeshBatchAndRelevance,SceneRenderingAllocator>& OutDynamicMeshElements,
@@ -3641,11 +3639,14 @@ bool FProjectedShadowInfo::GatherDynamicMeshElementsArray(
 	// Simple elements not supported in shadow passes
 	FSimpleElementCollector DynamicSubjectSimpleElements;
 
+	const FSceneView& SubjectView = RasterView->GetDrawView(SubjectKind);
+	check(Views.Num() == 1 && Views[0] == &SubjectView);
+
 	MeshCollector.AddViewMeshArrays(
-		ShadowDepthView,
+		&SubjectView,
 		&OutDynamicMeshElements, 
 		&DynamicSubjectSimpleElements, 
-		&ShadowDepthView->DynamicPrimitiveCollector);
+		&RasterView->GetDynamicPrimitiveCollector());
 
 	const uint32 PrimitiveCount = Primitives.Num();
 
@@ -3657,14 +3658,7 @@ bool FProjectedShadowInfo::GatherDynamicMeshElementsArray(
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = Primitives[PrimitiveIndex];
 		const FPrimitiveSceneProxy* PrimitiveSceneProxy = PrimitiveSceneInfo->Proxy;
 
-		// Lookup the primitive's cached view relevance
-		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[PrimitiveSceneInfo->GetSceneDataId()];
-
-		if (!ViewRelevance.bInitializedThisFrame)
-		{
-			// Compute the subject primitive's view relevance since it wasn't cached
-			ViewRelevance = PrimitiveSceneProxy->GetViewRelevance(ShadowDepthView);
-		}
+		const FPrimitiveViewRelevance ViewRelevance = RasterView->GetRelevance(*PrimitiveSceneInfo, SubjectKind);
 
 		// Only draw if the subject primitive is shadow relevant.
 		if (ViewRelevance.bShadowRelevance && ViewRelevance.bDynamicRelevance)
@@ -3704,6 +3698,7 @@ bool FProjectedShadowInfo::GatherDynamicHeterogeneousVolumeMeshElementsArray(
 	bool bProcessedAllPrimitives = GatherDynamicMeshElementsArray(
 		MeshCollector,
 		Primitives,
+		UE::Shadow::ERasterSubjectKind::TranslucentAndVolume,
 		Views,
 		ViewFamily,
 		OutDynamicMeshElements,
@@ -3751,6 +3746,7 @@ bool FProjectedShadowInfo::SubjectsVisible(const FViewInfo& View) const
 void FProjectedShadowInfo::ClearTransientArrays()
 {
 	SceneCullingRendererCullingQuery = nullptr;
+	RasterView = nullptr;
 	NumDynamicSubjectMeshElements = 0;
 	NumSubjectMeshCommandBuildRequestElements = 0;
 
@@ -5580,17 +5576,49 @@ void FSceneRenderer::InitProjectedShadowVisibility(FDynamicShadowsTaskData& Task
 void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& TaskData)
 {
 	TConstArrayView<FProjectedShadowInfo*> ShadowsToSetupViews = TaskData.ShadowArrays.ShadowsToSetupViews;
-	const int32 SetupShadowDepthViewBatchSize = 8;
 
-	ParallelForTemplate(
-		TEXT("SetupShadowDepthView"), ShadowsToSetupViews.Num(), SetupShadowDepthViewBatchSize,
-		[this, ShadowsToSetupViews](int32 Index)
+	// Raster views copy the main views, so they are built after main visibility: with multithreaded GDME on tasks behind its begin task,
+	// otherwise in a ParallelFor from here. Both create uniform buffers off the render thread only where that is supported: multithreaded
+	// GDME needs GetNumShadowDynamicMeshElementTasks() > 0, which requires it, and the ParallelFor is single-threaded without it.
+	auto BuildRasterView = [this, &TaskData](FProjectedShadowInfo& ProjectedShadowInfo)
+	{
+		FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
+		check(TaskData.MainViewCaptures.Num() == Views.Num());
+		const UE::Shadow::FMainViewCapture& MainViewCapture = TaskData.MainViewCaptures[ProjectedShadowInfo.FindViewIndexForShadow(Views)];
+		ProjectedShadowInfo.RasterView = Allocator.Create<UE::Shadow::FShadowRasterView>(MainViewCapture, ProjectedShadowInfo, GetGPUSceneDynamicContext());
+	};
+
+	const int32 BuildRasterViewBatchSize = 8;
+	UE::Tasks::FTaskEvent RasterViewsBuilt{ UE_SOURCE_LOCATION };
+	if (TaskData.bMultithreadedGDME)
+	{
+		for (int32 BatchStart = 0; BatchStart < ShadowsToSetupViews.Num(); BatchStart += BuildRasterViewBatchSize)
 		{
-			FTaskTagScope Scope(ETaskTag::EParallelRenderingThread);
-			ShadowsToSetupViews[Index]->SetupShadowDepthView(this);
-		},
-		GSupportsParallelRenderingTasksWithSeparateRHIThread ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
-	);
+			const TConstArrayView<FProjectedShadowInfo*> Batch = ShadowsToSetupViews.Mid(BatchStart, BuildRasterViewBatchSize);
+			RasterViewsBuilt.AddPrerequisites(UE::Tasks::Launch(UE_SOURCE_LOCATION, [BuildRasterView, Batch]
+			{
+				for (FProjectedShadowInfo* ProjectedShadowInfo : Batch)
+				{
+					BuildRasterView(*ProjectedShadowInfo);
+				}
+			}, TaskData.BeginGatherDynamicMeshElementsTask, UE::Tasks::ETaskPriority::High));
+		}
+	}
+	else
+	{
+		check(TaskData.BeginGatherDynamicMeshElementsTask.IsCompleted());
+		ParallelForTemplate(
+			TEXT("BuildShadowRasterViews"), ShadowsToSetupViews.Num(), BuildRasterViewBatchSize,
+			[&BuildRasterView, ShadowsToSetupViews](int32 Index)
+			{
+				BuildRasterView(*ShadowsToSetupViews[Index]);
+			},
+			GSupportsParallelRenderingTasksWithSeparateRHIThread ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread
+		);
+	}
+
+	RasterViewsBuilt.Trigger();
+	TaskData.SetupMeshPassTask.AddPrerequisites(RasterViewsBuilt);
 
 	TaskData.ShadowsToGather.Reserve(128);
 
@@ -5652,7 +5680,7 @@ void FSceneRenderer::GatherShadowDynamicMeshElements(FDynamicShadowsTaskData& Ta
 			// Wait to allocate views until after the task event has triggered.
 			InstanceCullingManager.AllocateViews(NumShadowViews);
 
-		}, TaskData.BeginGatherDynamicMeshElementsTask, TaskPriority, ExtendedTaskPriority);
+		}, RasterViewsBuilt, TaskPriority, ExtendedTaskPriority);
 
 		if (TaskData.bMultithreadedGDME)
 		{
@@ -7961,6 +7989,12 @@ FDynamicShadowsTaskData* FSceneRenderer::BeginInitDynamicShadows(FRDGBuilder& Gr
 
 	FDynamicShadowsTaskData* DynamicShadowTaskData = Allocator.Create<FDynamicShadowsTaskData>(GraphBuilder.RHICmdList, this, InstanceCullingManager, bRunningEarly);
 
+	if (!bRunningEarly)
+	{
+		// Late setup runs after view initialization; the raster views are built from these captures in FinishInitDynamicShadows.
+		DynamicShadowTaskData->CaptureMainViews();
+	}
+
 	// Gathers the list of primitives used to draw various shadow types
 	BeginGatherShadowPrimitives(DynamicShadowTaskData, VisibilityTaskData);
 
@@ -7997,6 +8031,8 @@ void FSceneRenderer::FinishDynamicShadowMeshPassSetup(FRDGBuilder& GraphBuilder,
 	CSV_SCOPED_SET_WAIT_STAT(ShadowsSetupMeshPass)
 	TaskData->SetupMeshPassTask.Wait();
 	TaskData->MeshCollectors.Empty();
+	TaskData->MainViewCaptures.Empty();
+	CSV_CUSTOM_STAT(LightCount, ShadowRasterViews, TaskData->ShadowArrays.ShadowsToSetupViews.Num(), ECsvCustomStatOp::Accumulate);
 
 	for (FRHICommandListImmediate::FQueuedCommandList& QueueCmdList : TaskData->CommandLists)
 	{
@@ -8017,32 +8053,32 @@ void FSceneRenderer::FinishDynamicShadowMeshPassSetup(FRDGBuilder& GraphBuilder,
 	{
 		for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
 		{
-			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *ProjectedShadowInfo->ShadowDepthView);
+			ProjectedShadowInfo->RasterView->UploadDynamicPrimitives(GraphBuilder, Scene->GPUScene, nullptr);
 		}
 	}
 	for (FSortedShadowMapAtlas& ShadowMap : SortedShadowsForShadowDepthPass.ShadowMapCubemaps)
 	{
 		check(ShadowMap.Shadows.Num() == 1);
 		FProjectedShadowInfo* ProjectedShadowInfo = ShadowMap.Shadows[0];
-		Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *ProjectedShadowInfo->ShadowDepthView);
+		ProjectedShadowInfo->RasterView->UploadDynamicPrimitives(GraphBuilder, Scene->GPUScene, nullptr);
 	}
 	for (FProjectedShadowInfo* ProjectedShadowInfo : SortedShadowsForShadowDepthPass.PreshadowCache.Shadows)
 	{
 		if (!ProjectedShadowInfo->bDepthsCached)
 		{
-			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *ProjectedShadowInfo->ShadowDepthView);
+			ProjectedShadowInfo->RasterView->UploadDynamicPrimitives(GraphBuilder, Scene->GPUScene, nullptr);
 		}
 	}
 	for (const FSortedShadowMapAtlas& ShadowMapAtlas : SortedShadowsForShadowDepthPass.TranslucencyShadowMapAtlases)
 	{
 		for (FProjectedShadowInfo* ProjectedShadowInfo : ShadowMapAtlas.Shadows)
 		{
-			Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *ProjectedShadowInfo->ShadowDepthView);
+			ProjectedShadowInfo->RasterView->UploadDynamicPrimitives(GraphBuilder, Scene->GPUScene, nullptr);
 		}
 	}
 	for (FProjectedShadowInfo* ProjectedShadowInfo : SortedShadowsForShadowDepthPass.VirtualShadowMapShadows)
 	{
-		Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, *ProjectedShadowInfo->ShadowDepthView, false, GetShadowInvalidatingInstancesInterface(ProjectedShadowInfo->DependentView) );
+		ProjectedShadowInfo->RasterView->UploadDynamicPrimitives(GraphBuilder, Scene->GPUScene, GetShadowInvalidatingInstancesInterface(ProjectedShadowInfo->DependentView));
 	}
 
 	TaskData->bFinishedMeshPassSetup = true;

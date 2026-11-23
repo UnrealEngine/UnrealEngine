@@ -349,6 +349,37 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMobileCaptureSkyMeshReflectionPassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
+namespace
+{
+
+/**
+ * The view a real-time sky capture renders cube faces of one resolution with: a copy of the main view's FSceneView with a 90 degree field
+ * of view, the cube projection, no stereo, the lowest LODs and no material texture mip bias, and the uniform buffer body of its faces.
+ * The renderer state the capture reads (sky mesh batches, fog, clouds, shadows) is the main view's, read from the main view.
+ */
+struct FRealTimeCaptureView
+{
+	FRealTimeCaptureView(const FViewInfo& MainView, uint32 CubeWidth)
+		: SceneView(MainView.CreateDerivedSceneView())
+	{
+		SceneView.FOV = 90.0f;
+		// Note: We cannot override exposure because sky input texture are using exposure
+		SceneView.StereoPass = EStereoscopicPass::eSSP_FULL;
+		SceneView.DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
+
+		// The body uses the main view's transforms. Each face's common view setup rewrites the view transform fields; the other transform
+		// dependent fields (translucency volume, decal depth bias, depth of field, hair) keep the main view's values, as they always have.
+		MainView.SetupDerivedViewUniformBufferParameters(SceneView, MainView.ViewRect, MainView.ViewState, MainView.PreExposure, Parameters);
+
+		SceneView.UpdateProjectionMatrix(GetCubeProjectionMatrix(SceneView.FOV * 0.5f, (float)CubeWidth, GReflectionCaptureNearPlane));
+	}
+
+	FSceneView SceneView;
+	/** The uniform buffer body of the face being set up. */
+	FViewUniformShaderParameters Parameters{};
+};
+
+} // namespace
 
 void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 	FRDGBuilder& GraphBuilder,
@@ -428,35 +459,9 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 	const uint32 CubeWidth = CaptureResolutionOverride >= 16 ? CaptureResolutionOverride : SceneSkyLight->CaptureCubeMapResolution;
 	const uint32 CubeMipCount = FMath::CeilLogTwo(CubeWidth) + 1;
 
-	auto CreateMainViewSnapshotForRealTimeCapture = [&MainView](FViewInfo*& OutView, FMatrix& OutCubeProjectionMatrix, float CubeViewWidth)
-	{
-		// Make a snapshot we are going to use for the 6 cubemap faces and set it up.
-		// Note: cube view is not meant to be sent to lambdas because we only create a single one. You should only send the ViewUniformBuffer around.
-		OutView = MainView.CreateSnapshot();
-		FViewInfo& CubeView = *OutView;
-		CubeView.FOV = 90.0f;
-		// Note: We cannot override exposure because sky input texture are using exposure
-
-		// Other view data clean up
-		CubeView.StereoPass = EStereoscopicPass::eSSP_FULL;
-		CubeView.DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
-		CubeView.MaterialTextureMipBias = 0;
-
-		FBox VolumeBounds[TVC_MAX];
-		CubeView.CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
-		CubeView.SetupUniformBufferParameters(
-			VolumeBounds,
-			TVC_MAX,
-			*CubeView.CachedViewUniformShaderParameters);
-
-		OutCubeProjectionMatrix = GetCubeProjectionMatrix(CubeView.FOV * 0.5f, (float)CubeViewWidth, GReflectionCaptureNearPlane);
-		CubeView.UpdateProjectionMatrix(OutCubeProjectionMatrix);
-	};
-
-	FMatrix CubeProjectionMatrix;
-	FViewInfo* CubeViewPtr = nullptr;
-	CreateMainViewSnapshotForRealTimeCapture(CubeViewPtr, CubeProjectionMatrix, CubeWidth);
-	FViewInfo& CubeView = *CubeViewPtr;
+	// The view of the 6 cube faces, built when the frame renders its first face (time slicing renders none on most frames).
+	// It is not meant to be sent to lambdas: send its uniform buffers around.
+	FRealTimeCaptureView* CubeView = nullptr;
 
 	FPooledRenderTargetDesc SkyCubeTexDesc = Translate(FSkyPassMeshProcessor::GetCaptureFrameSkyEnvMapTextureDesc(CubeWidth, CubeMipCount));
 
@@ -523,7 +528,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 					SkyAtmosphereLightShadowData LightShadowData;
 					SkyRC.bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*RenderScene, SceneRenderer.VisibleLightInfos, LightShadowData);
 					GetSkyAtmosphereLightsUniformBuffers(GraphBuilder, SkyRC.LightShadowShaderParams0UniformBuffer, SkyRC.LightShadowShaderParams1UniformBuffer,
-						LightShadowData, CubeView, SkyRC.bShouldSampleOpaqueShadow, UniformBuffer_SingleDraw);
+						LightShadowData, MainView, SkyRC.bShouldSampleOpaqueShadow, UniformBuffer_SingleDraw);
 				}
 
 				SkyRC.bUseDepthBoundTestIfPossible = false;
@@ -547,7 +552,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 					CloudRC.CloudVolumeMaterialProxy = CloudVolumeMaterialProxy;
 					CloudRC.SceneDepthZ = GSystemTextures.GetMaxFP16Depth(GraphBuilder);
 
-					CloudRC.MainView = &CubeView; /// This is only accessing data that is not changing between view orientation. Such data are accessed from the ViewUniformBuffer. See CubeView comment above.
+					CloudRC.MainView = &MainView; // Only for the renderer state, which is the main view's: the capture view is in CloudRC.ViewUniformBuffer.
 
 					CloudRC.bShouldViewRenderVolumetricRenderTarget = false;
 					CloudRC.bIsReflectionRendering = true;
@@ -590,7 +595,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 			}
 
 			const FSkyLightSceneProxy* SkyLightProxy = SceneSkyLight;
-			auto SetupCommonViewUniformBufferParameters = [SkyLightProxy](FViewInfo& CubeView, FMatrix CubeProjectionMatrix, FViewMatrices& OutCubeViewMatrices, float CubeViewWidth, int32 CubeFace)
+			auto SetupCommonViewUniformBufferParameters = [SkyLightProxy](FRealTimeCaptureView& CubeView, FViewMatrices& OutCubeViewMatrices, float CubeViewWidth, int32 CubeFace)
 			{
 				const FMatrix CubeViewRotationMatrix = CalcCubeFaceViewRotationMatrix((ECubeFace)CubeFace);
 
@@ -598,11 +603,11 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 				SceneCubeViewInitOptions.ConstrainedViewRect = FIntRect(FIntPoint(0, 0), FIntPoint(CubeViewWidth, CubeViewWidth));
 				SceneCubeViewInitOptions.ViewRotationMatrix = CubeViewRotationMatrix;
 				SceneCubeViewInitOptions.ViewOrigin = SkyLightProxy->CapturePosition;
-				SceneCubeViewInitOptions.ProjectionMatrix = CubeProjectionMatrix;
+				SceneCubeViewInitOptions.ProjectionMatrix = CubeView.SceneView.ProjectionMatrixUnadjustedForRHI;
 				OutCubeViewMatrices = FViewMatrices(SceneCubeViewInitOptions);
 
-				CubeView.SetupCommonViewUniformBufferParameters(
-					*CubeView.CachedViewUniformShaderParameters,
+				CubeView.SceneView.SetupCommonViewUniformBufferParameters(
+					CubeView.Parameters,
 					FIntPoint(CubeViewWidth, CubeViewWidth),
 					1,
 					FIntRect(FIntPoint(0, 0), FIntPoint(CubeViewWidth, CubeViewWidth)),
@@ -610,17 +615,17 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 					OutCubeViewMatrices);
 
 				// Notify the fact that we render a reflection, e.g. remove sun disk.
-				CubeView.CachedViewUniformShaderParameters->RenderingReflectionCaptureMask = 1.0f;
+				CubeView.Parameters.RenderingReflectionCaptureMask = 1.0f;
 				// Force-disable primitive alpha holdout for reflection captures
-				CubeView.CachedViewUniformShaderParameters->bPrimitiveAlphaHoldoutEnabled = 0;
+				CubeView.Parameters.bPrimitiveAlphaHoldoutEnabled = 0;
 				// Notify the fact that we render a reflection, e.g. use special exposure.
-				CubeView.CachedViewUniformShaderParameters->RealTimeReflectionCapture = 1.0f;
+				CubeView.Parameters.RealTimeReflectionCapture = 1.0f;
 				// Clamp emissive to max10bits for real time capture
 				const static float Max10BitsFloat = 64512.0f;
-				CubeView.CachedViewUniformShaderParameters->MaterialMaxEmissiveValue = Max10BitsFloat;
+				CubeView.Parameters.MaterialMaxEmissiveValue = Max10BitsFloat;
 			};
 
-			auto SetupViewSkyAtmosphereParametersAndResources = [&](FViewInfo& OutView)
+			auto SetupViewSkyAtmosphereParametersAndResources = [&](FRealTimeCaptureView& OutView)
 			{
 				// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
 				if (AtmosphereSetup)
@@ -637,7 +642,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 						AtmosphereSetup->ComputeViewData(
 							SceneSkyLight->CapturePosition, MainView.ViewMatrices.GetPreViewTranslation(), SkyViewLutReferentialForward, SkyViewLutReferentialRight,
 							SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
-						OutView.CachedViewUniformShaderParameters->SkyViewLutTexture = SkyAtmosphereExtension.RealTimeReflectionCaptureSkyAtmosphereViewLutTexture->GetRHI();
+						OutView.Parameters.SkyViewLutTexture = SkyAtmosphereExtension.RealTimeReflectionCaptureSkyAtmosphereViewLutTexture->GetRHI();
 					}
 					else
 					{
@@ -651,19 +656,19 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 							SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
 					}
 
-					OutView.CachedViewUniformShaderParameters->SkyPlanetTranslatedWorldCenterAndViewHeight = TempSkyPlanetData;
-					OutView.CachedViewUniformShaderParameters->SkyCameraTranslatedWorldOrigin = SkyCameraTranslatedWorldOrigin;
-					OutView.CachedViewUniformShaderParameters->SkyViewLutReferential = SkyViewLutReferential;
+					OutView.Parameters.SkyPlanetTranslatedWorldCenterAndViewHeight = TempSkyPlanetData;
+					OutView.Parameters.SkyCameraTranslatedWorldOrigin = SkyCameraTranslatedWorldOrigin;
+					OutView.Parameters.SkyViewLutReferential = SkyViewLutReferential;
 				}
 
 				if (SkyAtmosphereExtension.HasSkyAtmosphere() && (MainView.bSceneHasSkyMaterial || Scene.GetExtension<FVolumetricCloudSceneExtension>().HasVolumetricCloud())
 					&& SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture.IsValid())	// we also check that because it seems it can happen for some view setup UE-107270, TODO find a repro for a proper fix.
 				{
-					OutView.CachedViewUniformShaderParameters->CameraAerialPerspectiveVolume = SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
+					OutView.Parameters.CameraAerialPerspectiveVolume = SkyAtmosphereExtension.RealTimeReflectionCaptureCamera360APLutTexture->GetRHI();
 				}
 				else
 				{
-					OutView.CachedViewUniformShaderParameters->CameraAerialPerspectiveVolume = GSystemTextures.VolumetricBlackDummy->GetRHI();
+					OutView.Parameters.CameraAerialPerspectiveVolume = GSystemTextures.VolumetricBlackDummy->GetRHI();
 				}
 			};
 
@@ -673,10 +678,11 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 			FRDGTextureRef LowResCloudTextureArray[6] = { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr };
 			if (bShouldRenderVolumetricCloud && bExecuteCloud)
 			{
+				const uint32 CubeWidthLow = CubeWidth / CloudResolutionDivider;
+				FRealTimeCaptureView* LowResCubeView = nullptr;
 				for (int32 CubeFace = StartCubeFace; CubeFace < EndCubeFace; CubeFace++)
 				{
 					RDG_EVENT_SCOPE(GraphBuilder, "Capture Volumetric Cloud Face=%d", CubeFace);
-					const uint32 CubeWidthLow = CubeWidth / CloudResolutionDivider;
 
 					// Create a texture to render the clouds at a given resolution
 					FRDGTextureRef& LowResCloudTexture = LowResCloudTextureArray[CubeFace];
@@ -687,19 +693,18 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 
 					if (CloudRC.CloudInfo->GetVolumetricCloudSceneProxy().bVisibleInRealTimeSkyCaptures)
 					{
-						FMatrix LowResCubeProjectionMatrix;
-						FViewInfo* LowResCubeViewPtr = nullptr;
-						CreateMainViewSnapshotForRealTimeCapture(LowResCubeViewPtr, LowResCubeProjectionMatrix, CubeWidthLow);
-						FViewInfo& LowResCubeView = *LowResCubeViewPtr;
+						if (!LowResCubeView)
+						{
+							LowResCubeView = GraphBuilder.AllocObject<FRealTimeCaptureView>(MainView, CubeWidthLow);
+						}
 
 						FViewMatrices CubeViewMatrices;
-						SetupCommonViewUniformBufferParameters(LowResCubeView, LowResCubeProjectionMatrix, CubeViewMatrices, CubeWidthLow, CubeFace);
+						SetupCommonViewUniformBufferParameters(*LowResCubeView, CubeViewMatrices, CubeWidthLow, CubeFace);
 
 						// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
-						SetupViewSkyAtmosphereParametersAndResources(LowResCubeView);
+						SetupViewSkyAtmosphereParametersAndResources(*LowResCubeView);
 
-						LowResCubeView.CreateViewUniformBuffers(*LowResCubeView.CachedViewUniformShaderParameters);
-						CloudRC.ViewUniformBuffer = LowResCubeView.ViewUniformBuffer;
+						CloudRC.ViewUniformBuffer = FViewInfo::CreateDerivedViewUniformBuffers(LowResCubeView->SceneView, LowResCubeView->Parameters).View.GetUniformBufferRef();
 
 
 						// Render
@@ -707,7 +712,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 						CloudRC.bDisableCloudBlending = true;
 
 						FCloudShadowAOData CloudShadowAOData;
-						GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
+						GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), MainView, GraphBuilder, CloudShadowAOData);
 						SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
 						SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 						SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
@@ -727,6 +732,11 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 			}
 
 			const bool bAlwaysClearColorBuffer = CVarRealTimeReflectionCaptureAlwaysClearColorBuffer.GetValueOnRenderThread() > 0;
+			if (!CubeView)
+			{
+				CubeView = GraphBuilder.AllocObject<FRealTimeCaptureView>(MainView, CubeWidth);
+			}
+
 			for (int32 CubeFace = StartCubeFace; CubeFace < EndCubeFace; CubeFace++)
 			{
 				RDG_EVENT_SCOPE(GraphBuilder, "Capture Face=%d", CubeFace);
@@ -734,14 +744,15 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 				SkyRC.RenderTargets[0] = FRenderTargetBinding(SkyCubeTexture, ERenderTargetLoadAction::ELoad, 0, CubeFace);
 
 				FViewMatrices CubeViewMatrices;
-				SetupCommonViewUniformBufferParameters(CubeView, CubeProjectionMatrix, CubeViewMatrices, CubeWidth, CubeFace);
+				SetupCommonViewUniformBufferParameters(*CubeView, CubeViewMatrices, CubeWidth, CubeFace);
 
 				// We have rendered a sky dome with identity rotation at the SceneSkyLight position for the capture.
-				SetupViewSkyAtmosphereParametersAndResources(CubeView);
+				SetupViewSkyAtmosphereParametersAndResources(*CubeView);
 
-				CubeView.CreateViewUniformBuffers(*CubeView.CachedViewUniformShaderParameters);
+				const FViewShaderParameters CubeViewUniformBuffers = FViewInfo::CreateDerivedViewUniformBuffers(CubeView->SceneView, CubeView->Parameters);
+				const TUniformBufferRef<FViewUniformShaderParameters> CubeViewUniformBuffer = CubeViewUniformBuffers.View.GetUniformBufferRef();
 
-				SkyRC.ViewUniformBuffer = CubeView.ViewUniformBuffer;
+				SkyRC.ViewUniformBuffer = CubeViewUniformBuffer;
 
 				SkyRC.SceneUniformBuffer = SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
 
@@ -762,7 +773,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 				SkyRC.ShaderPlatform = Scene.GetShaderPlatform();
 
 				FCloudShadowAOData CloudShadowAOData;
-				GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), CubeView, GraphBuilder, CloudShadowAOData);
+				GetCloudShadowAOData(Scene.GetVolumetricCloudSceneInfo(), MainView, GraphBuilder, CloudShadowAOData);
 				SkyRC.bShouldSampleCloudShadow = CloudShadowAOData.bShouldSampleCloudShadow;
 				SkyRC.VolumetricCloudShadowMap[0] = CloudShadowAOData.VolumetricCloudShadowMap[0];
 				SkyRC.VolumetricCloudShadowMap[1] = CloudShadowAOData.VolumetricCloudShadowMap[1];
@@ -793,7 +804,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 							{
 								RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Materials", CubeFace);
 								auto* PassParameters = GraphBuilder.AllocParameters<FMobileCaptureSkyMeshReflectionPassParameters>();
-								PassParameters->View = CubeView.GetShaderParameters();
+								PassParameters->View = CubeViewUniformBuffers;
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 								const EMobileBasePass BasePass = EMobileBasePass::Opaque;
 								PassParameters->BasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, MainView, BasePass, ESceneTextureSetupMode::None, {}, true);
@@ -809,7 +820,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 								}
 					
 								AddSimpleMeshPass(GraphBuilder, PassParameters, RenderScene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
-								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								[&MainView, CubeViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 								{
 									FMeshPassProcessorRenderState DrawRenderState;
 									FSkyPassMeshProcessor::ESkyPassType SkyPassType = FSkyPassMeshProcessor::ESkyPassType::SPT_Default;
@@ -872,7 +883,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 							{
 								RDG_EVENT_SCOPE(GraphBuilder, "Capture Sky Materials", CubeFace);
 								auto* PassParameters = GraphBuilder.AllocParameters<FCaptureSkyMeshReflectionPassParameters>();
-								PassParameters->View = CubeView.GetShaderParameters();
+								PassParameters->View = CubeViewUniformBuffers;
 								PassParameters->RenderTargets = SkyRC.RenderTargets;
 
 								const int32 ViewIndex = 0;
@@ -892,7 +903,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 								}
 					
 								AddSimpleMeshPass(GraphBuilder, PassParameters, RenderScene, MainView, &InstanceCullingManager, RDG_EVENT_NAME("CaptureSkyMeshReflection"), SkyRC.Viewport,
-								[&MainView, CubeViewUniformBuffer = CubeView.ViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+								[&MainView, CubeViewUniformBuffer, bUseDepthBuffer, RenderScene](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 								{
 									FMeshPassProcessorRenderState DrawRenderState;
 
@@ -975,10 +986,10 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 							TShaderMapRef<FRenderRealTimeReflectionHeightFogPS> PixelShader(GetGlobalShaderMap(SkyRC.ShaderPlatform), PsPermutationVector);
 
 							FRenderRealTimeReflectionHeightFogPS::FParameters* PsPassParameters = GraphBuilder.AllocParameters<FRenderRealTimeReflectionHeightFogPS::FParameters>();
-							PsPassParameters->ViewUniformBuffer = CubeView.ViewUniformBuffer;
+							PsPassParameters->ViewUniformBuffer = CubeViewUniformBuffer;
 							PsPassParameters->RenderTargets = SkyRC.RenderTargets;
 							PsPassParameters->DepthTexture = (bUseDepthBuffer && CubeDepthTexture) ? CubeDepthTexture : BlackDummy2dTex;
-							PsPassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, CubeView);
+							PsPassParameters->FogStruct = CreateFogUniformBuffer(GraphBuilder, MainView);
 							PsPassParameters->SkyLightPosition = FVector3f(SkyLightProxy->CapturePosition);
 
 							ClearUnusedGraphResources(PixelShader, PsPassParameters);
@@ -1032,7 +1043,7 @@ void FReflectionEnvironmentSceneExtension::FRenderer::CaptureSkyEnvMap(
 
 					FApplyLowerHemisphereColorPS::FParameters* PsPassParameters = GraphBuilder.AllocParameters<FApplyLowerHemisphereColorPS::FParameters>();
 					PsPassParameters->RenderTargets = SkyRC.RenderTargets;
-					PsPassParameters->ViewUniformBuffer = CubeView.ViewUniformBuffer;
+					PsPassParameters->ViewUniformBuffer = CubeViewUniformBuffer;
 					PsPassParameters->ApplyLowerHemisphereColor = SceneSkyLight->bLowerHemisphereIsSolidColor ? 1 : 0;
 					PsPassParameters->LowerHemisphereSolidColor = SceneSkyLight->LowerHemisphereColor;
 					PsPassParameters->ApplyLowResCloudTexture = LowResCloudTexture ? 1 : 0;

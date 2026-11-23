@@ -730,7 +730,7 @@ void FCardPageRenderData::CacheProjectionMatrix()
 	ProjectionMatrixUnadjustedForRHI = ProjectionMatrix;
 }
 
-void FCardPageRenderData::GetViewMatrices(const FViewInfo& MainView, FViewMatrices& OutViewMatrices) const
+void FCardPageRenderData::GetViewMatrices(const FSceneView& MainView, FViewMatrices& OutViewMatrices) const
 {
 	ensureMsgf(FVector3f::DotProduct(CardWorldOBB.AxisX, FVector3f::CrossProduct(CardWorldOBB.AxisY, CardWorldOBB.AxisZ)) < 0.0f, TEXT("Card has wrong handedness"));
 
@@ -754,20 +754,16 @@ void FCardPageRenderData::GetViewMatrices(const FViewInfo& MainView, FViewMatric
 	OutViewMatrices = FViewMatrices(Initializer);
 }
 
-void FCardPageRenderData::PatchView(const FScene* Scene, FViewInfo* View) const
+void FCardPageRenderData::SetupViewUniformParameters(const FViewInfo& MainView, FSceneView& CardCaptureView, FViewUniformShaderParameters& OutParameters) const
 {
-	View->ProjectionMatrixUnadjustedForRHI = ProjectionMatrixUnadjustedForRHI;
-	GetViewMatrices(*View, View->ViewMatrices);
-	View->ViewRect = CardCaptureAtlasRect;
+	CardCaptureView.ProjectionMatrixUnadjustedForRHI = ProjectionMatrixUnadjustedForRHI;
+	GetViewMatrices(CardCaptureView, CardCaptureView.ViewMatrices);
 
-	FBox VolumeBounds[TVC_MAX];
-	View->SetupUniformBufferParameters(
-		VolumeBounds,
-		TVC_MAX,
-		*View->CachedViewUniformShaderParameters);
+	// Mesh pages bind every shared resource of the main view (noise, profiles, LTC, atlases, blue noise, ...), which materials drawn here read.
+	MainView.SetupDerivedViewUniformBufferParameters(CardCaptureView, CardCaptureAtlasRect, MainView.ViewState, MainView.PreExposure, OutParameters);
 
-	View->CachedViewUniformShaderParameters->NearPlane = 0;
-	View->CachedViewUniformShaderParameters->FarShadowStaticMeshLODBias = 0;
+	OutParameters.NearPlane = 0;
+	OutParameters.FarShadowStaticMeshLODBias = 0;
 }
 
 void LumenScene::AddCardCaptureDraws(

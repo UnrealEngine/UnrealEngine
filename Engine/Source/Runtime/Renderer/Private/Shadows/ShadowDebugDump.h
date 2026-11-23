@@ -20,6 +20,9 @@ namespace UE::Shadow::Debug
 	 */
 	void DumpRendererShadows(FSceneRenderer& Renderer);
 
+	/** Whether a dump is armed or being written, so shadow setup keeps what the dump reads. Render thread only. */
+	bool IsDumpPending();
+
 	/**
 	 * Appends one "Prefix.Member = values" line per leaf member of a shader parameter struct, by reflection: nested and included structs
 	 * recurse, arrays list every element, resources print <set> or <null> (their pointers differ per run and per path).

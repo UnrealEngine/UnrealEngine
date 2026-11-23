@@ -823,24 +823,33 @@ void RenderWaterInfoTexture(
 	// Check all views for WaterInfoTexture updates that we might need to execute.
 	for (const FViewInfo& View : SceneRenderer.Views)
 	{
+		if (View.WaterInfoTextureRenderingParams.IsEmpty())
+		{
+			continue;
+		}
+
+		// The water info texture is rendered from above the water zone with the view's frame state, but without its view state
+		// (history, frame index) and exposure: it is data the water zone keeps across frames. Each request renders with a copy of
+		// this template, a copy of the view's FSceneView without the requests, so their component sets are copied once per view.
+		FSceneView WaterViewTemplate = View.CreateDerivedSceneView();
+		WaterViewTemplate.StereoPass = EStereoscopicPass::eSSP_FULL;
+		WaterViewTemplate.DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
+
 		for (const FViewInfo::FWaterInfoTextureRenderingParams& RenderingParams : View.WaterInfoTextureRenderingParams)
 		{
 			const FIntPoint TextureSize = RenderingParams.RenderTarget->GetSizeXY();
 			const FIntRect Viewport(0, 0, TextureSize.X, TextureSize.Y);
 
-			FViewInfo& WaterView = *View.CreateSnapshot();
+			FViewShaderParameters WaterViewUniformBuffers;
 			{
-				WaterView.ViewState = nullptr;
-				WaterView.DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&SceneRenderer.GetGPUSceneDynamicContext());
-				WaterView.StereoPass = EStereoscopicPass::eSSP_FULL;
-				WaterView.DrawDynamicFlags = EDrawDynamicFlags::ForceLowestLOD;
-				WaterView.MaterialTextureMipBias = 0;
-				WaterView.PreExposure = 1.0f;
-				WaterView.ViewRect = Viewport;
+				FSceneView& WaterView = *GraphBuilder.AllocObject<FSceneView>(WaterViewTemplate);
 
-				WaterView.CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
-				FBox VolumeBounds[TVC_MAX];
-				WaterView.SetupUniformBufferParameters(VolumeBounds, TVC_MAX, *WaterView.CachedViewUniformShaderParameters);
+				// The body uses the view's transforms, as it always has. The common setup below rewrites the view transform fields; the other
+				// transform dependent fields keep the view's values.
+				FSceneViewState* const NoViewState = nullptr;
+				const float NoPreExposure = 1.0f;
+				FViewUniformShaderParameters& WaterViewParameters = *GraphBuilder.AllocObject<FViewUniformShaderParameters>();
+				View.SetupDerivedViewUniformBufferParameters(WaterView, Viewport, NoViewState, NoPreExposure, WaterViewParameters);
 
 				WaterView.UpdateProjectionMatrix(RenderingParams.ProjectionMatrix);
 
@@ -852,14 +861,14 @@ void RenderWaterInfoTexture(
 				WaterView.ViewMatrices = FViewMatrices(Initializer);
 
 				WaterView.SetupCommonViewUniformBufferParameters(
-					*WaterView.CachedViewUniformShaderParameters, 
-					TextureSize, 
-					1, 
-					Initializer.ConstrainedViewRect, 
-					WaterView.ViewMatrices, 
+					WaterViewParameters,
+					TextureSize,
+					1,
+					Initializer.ConstrainedViewRect,
+					WaterView.ViewMatrices,
 					WaterView.ViewMatrices);
 
-				WaterView.CreateViewUniformBuffers(*WaterView.CachedViewUniformShaderParameters);
+				WaterViewUniformBuffers = FViewInfo::CreateDerivedViewUniformBuffers(WaterView, WaterViewParameters);
 			}
 
 			const FTextureRHIRef OutputRenderTarget = RenderingParams.RenderTarget->GetRenderTargetTexture();
@@ -881,7 +890,7 @@ void RenderWaterInfoTexture(
 			FRDGTextureDesc MergedTextureDesc = FRDGTextureDesc::Create2D(TextureSize, OutputTexture->Desc.Format, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 			FRDGTexture* MergedTexture = GraphBuilder.CreateTexture(MergedTextureDesc, TEXT("WaterInfo.MergedTexture"));
 
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(WaterView.GetShaderPlatform());
+			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
 
 			TStaticArray<FWaterInfoTextureDraws, static_cast<int32>(EWaterInfoTextureMeshPass::Num)> PassDraws;
 			PassDraws[static_cast<int32>(EWaterInfoTextureMeshPass::TerrainDepth)] =			FWaterInfoTextureDraws(EMeshPass::WaterInfoTextureDepthPass, &RenderingParams.TerrainComponentIds, 0);
@@ -897,13 +906,16 @@ void RenderWaterInfoTexture(
 				int32 VisibleMeshDrawCommandsNum = 0;
 				int32 NewPassVisibleMeshDrawCommandsNum = 0;
 
-				PassDraws[PassIdx].InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("WaterInfoTexture"), WaterView.GetShaderPlatform(), nullptr, TArrayView<const int32>(&WaterView.SceneRendererPrimaryViewId, 1), nullptr);
+				PassDraws[PassIdx].InstanceCullingContext = GraphBuilder.AllocObject<FInstanceCullingContext>(TEXT("WaterInfoTexture"), View.GetShaderPlatform(), nullptr, TArrayView<const int32>(&View.SceneRendererPrimaryViewId, 1), nullptr);
 
 				PassDraws[PassIdx].InstanceCullingContext->SetupDrawCommands(PassDraws[PassIdx].VisibleMeshCommands, ECompactIdenticalCommands::None, Scene, MaxInstances, VisibleMeshDrawCommandsNum, NewPassVisibleMeshDrawCommandsNum);
 				// Not supposed to do any compaction here.
 				ensure(VisibleMeshDrawCommandsNum == PassDraws[PassIdx].VisibleMeshCommands.Num());
 
-				PassDraws[PassIdx].InstanceCullingContext->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, WaterView.DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), WaterView.DynamicPrimitiveCollector.NumInstances(), PassDraws[PassIdx].InstanceCullingResult);
+				// The water info passes draw the cached commands of scene primitives only: no dynamic primitive instances.
+				const int32 DynamicInstanceSceneDataOffset = 0;
+				const int32 NumDynamicInstances = 0;
+				PassDraws[PassIdx].InstanceCullingContext->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, DynamicInstanceSceneDataOffset, NumDynamicInstances, PassDraws[PassIdx].InstanceCullingResult);
 				PassDraws[PassIdx].InstanceCullingResult.Parameters.Scene = SceneRenderer.GetSceneUniforms().GetBuffer(GraphBuilder);
 			}
 
@@ -917,7 +929,7 @@ void RenderWaterInfoTexture(
 				{
 					const bool bIsTerrainDepthPass = PassType == EWaterInfoTextureMeshPass::TerrainDepth;
 					FWaterInfoTextureDepthPassParameters* PassParameters = GraphBuilder.AllocParameters<FWaterInfoTextureDepthPassParameters>();
-					PassParameters->View = WaterView.GetShaderParameters();
+					PassParameters->View = WaterViewUniformBuffers;
 					PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(bIsTerrainDepthPass ? TerrainDepthBuffer : DilatedDepthBuffer, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 					PassDraws[PassIndex].InstanceCullingResult.GetDrawParameters(PassParameters->InstanceCullingDrawParams);
 
@@ -938,7 +950,7 @@ void RenderWaterInfoTexture(
 				else if (PassType == EWaterInfoTextureMeshPass::WaterBody)
 				{
 					FWaterInfoTexturePassParameters* PassParameters = GraphBuilder.AllocParameters<FWaterInfoTexturePassParameters>();
-					PassParameters->View = WaterView.GetShaderParameters();
+					PassParameters->View = WaterViewUniformBuffers;
 					PassParameters->RenderTargets = GetRenderTargetBindings(ERenderTargetLoadAction::EClear, MakeArrayView(&WaterInfoColorTexture, 1));
 					PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(WaterInfoDepthBuffer, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::ENoAction, FExclusiveDepthStencil::DepthWrite_StencilNop);
 					PassDraws[PassIndex].InstanceCullingResult.GetDrawParameters(PassParameters->InstanceCullingDrawParams);
@@ -969,9 +981,9 @@ void RenderWaterInfoTexture(
 				TShaderMapRef<FWaterInfoTextureMergePS> PixelShader(ShaderMap, PixelPermutationVector);
 
 				FWaterInfoTextureMergePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWaterInfoTextureMergePS::FParameters>();
-				PassParameters->View = WaterView.GetShaderParameters();
+				PassParameters->View = WaterViewUniformBuffers;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(MergedTexture, ERenderTargetLoadAction::ENoAction);
-				PassParameters->SceneTextures = GetSceneTextureShaderParameters(WaterView);
+				PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 				PassParameters->GroundDepthTexture = TerrainDepthBuffer;
 				PassParameters->GroundDepthTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 				PassParameters->WaterBodyTexture = WaterInfoColorTexture;
@@ -1004,9 +1016,9 @@ void RenderWaterInfoTexture(
 				TShaderMapRef<FWaterInfoTextureBlurPS> PixelShader(ShaderMap, PixelPermutationVector);
 
 				FWaterInfoTextureBlurPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FWaterInfoTextureBlurPS::FParameters>();
-				PassParameters->View = WaterView.GetShaderParameters();
+				PassParameters->View = WaterViewUniformBuffers;
 				PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ENoAction, 0, RenderingParams.RenderTargetArrayLayer);
-				PassParameters->SceneTextures = GetSceneTextureShaderParameters(WaterView);
+				PassParameters->SceneTextures = GetSceneTextureShaderParameters(View);
 				PassParameters->WaterInfoTexture = MergedTexture;
 				PassParameters->WaterZMin = RenderingParams.WaterHeightExtents.X;
 				PassParameters->WaterZMax = RenderingParams.WaterHeightExtents.Y;

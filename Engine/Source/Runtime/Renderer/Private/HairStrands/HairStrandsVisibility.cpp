@@ -357,16 +357,16 @@ static uint32 GetTotalSampleCountForAllocation(FIntPoint Resolution, EShaderPlat
 	return Resolution.X * Resolution.Y * GetMeanSamplePerPixel(InPlatform);
 }
 
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
+static void SetUpViewHairRenderInfo(const FSceneView& ViewInfo, const FIntRect& ViewRect, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
 {
-	FVector2f PixelVelocity(1.f / (ViewInfo.ViewRect.Width() * 2), 1.f / (ViewInfo.ViewRect.Height() * 2));
+	FVector2f PixelVelocity(1.f / (ViewRect.Width() * 2), 1.f / (ViewRect.Height() * 2));
 	const float VelocityMagnitudeScale = FMath::Clamp(CVarHairVelocityMagnitudeScale.GetValueOnAnyThread(), 0, 512) * FMath::Min(PixelVelocity.X, PixelVelocity.Y);
 
 	// In the case we render coverage, we need to override some view uniform shader parameters to account for the change in MSAA sample count.
 	const uint32 HairVisibilitySampleCount = bEnableMSAA ? GetMaxSamplePerPixel(ViewInfo.GetShaderPlatform()) : 1;	// The coverage pass does not use MSAA
 	const float RasterizationScaleOverride = 0.0f;	// no override
 
-	const FIntRect EffectiveViewRect = GHairResolutionScaleAware > 0 ? ViewInfo.ViewRect : ViewInfo.UnconstrainedViewRect;
+	const FIntRect EffectiveViewRect = GHairResolutionScaleAware > 0 ? ViewRect : ViewInfo.UnconstrainedViewRect;
 	const FMinHairRadiusAtDepth1 MinHairRadius = ComputeMinStrandRadiusAtDepth1(
 		FIntPoint(EffectiveViewRect.Width(), EffectiveViewRect.Height()), ViewInfo.FOV, HairVisibilitySampleCount, RasterizationScaleOverride, ViewInfo.ViewMatrices.GetOrthoDimensions().X, FinalResolutionScale);
 
@@ -375,9 +375,14 @@ void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVecto
 	OutHairComponents = ToBitfield(GetHairComponents());
 }
 
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
+void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, bool bEnableMSAA, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
 {
-	SetUpViewHairRenderInfo(ViewInfo, IsMsaaEnabled(ViewInfo.GetShaderPlatform()), OutHairRenderInfo, OutHairRenderInfoBits, OutHairComponents, FinalResolutionScale);
+	SetUpViewHairRenderInfo(ViewInfo, ViewInfo.ViewRect, bEnableMSAA, OutHairRenderInfo, OutHairRenderInfoBits, OutHairComponents, FinalResolutionScale);
+}
+
+void SetUpViewHairRenderInfo(const FSceneView& View, const FIntRect& ViewRect, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale)
+{
+	SetUpViewHairRenderInfo(View, ViewRect, IsMsaaEnabled(View.GetShaderPlatform()), OutHairRenderInfo, OutHairRenderInfoBits, OutHairComponents, FinalResolutionScale);
 }
 
 static bool IsCompatibleWithHairVisibility(const FMeshMaterialShaderPermutationParameters& Parameters)

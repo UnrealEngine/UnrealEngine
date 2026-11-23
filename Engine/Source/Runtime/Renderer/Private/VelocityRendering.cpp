@@ -1022,10 +1022,7 @@ void FOpaqueVelocityMeshProcessor::AddMeshBatch(
 			return;
 		}
 
-		checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
-		FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
-
-		if (!ViewHasVelocity(*ViewInfo))
+		if (!ViewHasVelocity(FViewInfo::FromSceneViewChecked(*ViewIfDynamicMeshCommand)))
 		{
 			return;
 		}
@@ -1170,10 +1167,7 @@ void FTranslucentVelocityMeshProcessor::AddMeshBatch(
 			return;
 		}
 
-		checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
-		FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
-
-		if (!ViewHasVelocity(*ViewInfo))
+		if (!ViewHasVelocity(FViewInfo::FromSceneViewChecked(*ViewIfDynamicMeshCommand)))
 		{
 			return;
 		}

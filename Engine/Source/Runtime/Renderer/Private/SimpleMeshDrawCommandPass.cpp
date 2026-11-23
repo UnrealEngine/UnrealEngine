@@ -41,6 +41,13 @@ FSimpleMeshDrawCommandPass::FSimpleMeshDrawCommandPass(const FSceneView& View, F
 
 void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FGPUScene& GPUScene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams)
 {
+	check(View.bIsViewInfo);
+	const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
+	BuildRenderingCommands(GraphBuilder, View, ViewInfo->DynamicPrimitiveCollector, GPUScene, OutInstanceCullingDrawParams);
+}
+
+void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilder, const FSceneView& View, const FGPUScenePrimitiveCollector& DynamicPrimitiveCollector, const FGPUScene& GPUScene, FInstanceCullingDrawParams& OutInstanceCullingDrawParams)
+{
 	// NOTE: Everything up to InstanceCullingContext.BuildRenderingCommands could be peeled off into an async task.
 	ApplyViewOverridesToMeshDrawCommands(View, VisibleMeshDrawCommands, DynamicMeshDrawCommandStorage, GraphicsMinimalPipelineStateSet, bNeedsInitialization);
 
@@ -72,9 +79,7 @@ void FSimpleMeshDrawCommandPass::BuildRenderingCommands(FRDGBuilder& GraphBuilde
 	}
 
 	// 2. Run finalize culling commands pass
-	check(View.bIsViewInfo);
-	const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(&View);
-	InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(ViewInfo->DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), ViewInfo->DynamicPrimitiveCollector.NumInstances());
+	InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), DynamicPrimitiveCollector.NumInstances());
 	InstanceCullingContext.BuildRenderingCommands(GraphBuilder, GPUScene, &OutInstanceCullingDrawParams);
 		
 	// Signal that scene primitives are supported, used for validation, the existence of a valid InstanceCullingResult is the required signal

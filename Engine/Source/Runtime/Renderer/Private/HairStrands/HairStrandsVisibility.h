@@ -28,5 +28,5 @@ void RenderHairStrandsVisibilityBuffer(
 	FInstanceCullingManager& InstanceCullingManager);
 
 EPixelFormat GetHairLightSampleFormat();
-void SetUpViewHairRenderInfo(const FViewInfo& ViewInfo, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale = 1.0f);
+void SetUpViewHairRenderInfo(const FSceneView& View, const FIntRect& ViewRect, FVector4f& OutHairRenderInfo, uint32& OutHairRenderInfoBits, uint32& OutHairComponents, float FinalResolutionScale = 1.0f);
 

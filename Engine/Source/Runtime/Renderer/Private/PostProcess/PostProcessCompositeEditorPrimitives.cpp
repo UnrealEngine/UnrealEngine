@@ -17,8 +17,8 @@ namespace
 {
 struct FEditorPrimitivesDrawingContext
 {
-	// View at UnscaledViewRect size, with TAA jitter disabled, exposure set for post-tonemapper, ...
-	const FViewInfo* EditorView = nullptr;
+	// Composite primitive view at the scene color's view rect (see CreateCompositePrimitiveView).
+	const FCompositePrimitiveView* EditorView = nullptr;
 
 	// EditorPrimitives* textures, at UnscaledViewRect size
 	FRDGTextureRef EditorPrimitiveColor = nullptr;
@@ -33,7 +33,9 @@ static bool ShouldDrawEditorPrimitives(const FEngineShowFlags& ShowFlags)
 	return ShowFlags.AuthoringOverlay && ShowFlags.EditorPrimitives;
 }
 
-static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
+// The render functions draw View's editor elements with EditorView, its composite primitive view (the mesh draw commands bind EditorView's
+// uniform buffers through the pass parameters; DrawDynamicMeshPass reads only state the two views share, and View's dynamic primitives).
+static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, const FSceneView& EditorView, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
 {
 	// Always depth test against other editor primitives
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<
@@ -43,12 +45,12 @@ static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo&
 		0xFF, GET_STENCIL_BIT_MASK(RECEIVE_DECAL, 1) | STENCIL_LIGHTING_CHANNELS_MASK(0x7)>::GetRHI());
 
 	DrawDynamicMeshPass(View, RHICmdList,
-		[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+		[&View, &EditorView, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 	{
 		FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 			View.Family->Scene->GetRenderScene(),
 			View.GetFeatureLevel(),
-			&View,
+			&EditorView,
 			DrawRenderState,
 			false,
 			DynamicMeshPassContext);
@@ -76,29 +78,30 @@ static void RenderEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo&
 	// EditorPrimitiveColor is premultiplied with coverage in alpha.
 	const uint32 NumInstances = 1;
 	const bool bWriteAlphaCoverage = true;
+	const bool bHitTesting = false;
 
-	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
+	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
 	if (AnnotationRenderer)
 	{
-		AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
+		AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_World, NumInstances, bWriteAlphaCoverage);
 	}
 
 	// Draw the view's batched simple elements(lines, sprites, etc).
-	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::All, NumInstances, bWriteAlphaCoverage);
+	View.BatchedViewElements.Draw(RHICmdList, DrawRenderState, EditorView, bHitTesting, 1.0f, EBlendModeFilter::All, NumInstances, bWriteAlphaCoverage);
 }
 
-static void RenderTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState)
+static void RenderTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, const FSceneView& EditorView, FMeshPassProcessorRenderState& DrawRenderState)
 {
 	// Depth tested against the scene and opaque editor primitives, but doesn't write depth, so foreground primitives still draw on top.
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI());
 
 	DrawDynamicMeshPass(View, RHICmdList,
-		[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+		[&View, &EditorView, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 	{
 		FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 			View.Family->Scene->GetRenderScene(),
 			View.GetFeatureLevel(),
-			&View,
+			&EditorView,
 			DrawRenderState,
 			true,
 			DynamicMeshPassContext);
@@ -113,7 +116,7 @@ static void RenderTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const
 	});
 }
 
-static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
+static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, const FSceneView& EditorView, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager)
 {
 	// Force all translucent editor primitives to standard translucent rendering
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
@@ -121,16 +124,17 @@ static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdL
 	// Drawn into the authoring overlay, whose alpha stores coverage.
 	const uint32 NumInstances = 1;
 	const bool bWriteAlphaCoverage = true;
+	const bool bHitTesting = false;
 
-	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::Translucent, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+	View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::Translucent, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 
 	DrawDynamicMeshPass(View, RHICmdList,
-		[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+		[&View, &EditorView, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 		{
 			FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 				View.Family->Scene->GetRenderScene(),
 				View.GetFeatureLevel(),
-				&View,
+				&EditorView,
 				DrawRenderState,
 				true,
 				DynamicMeshPassContext);
@@ -144,33 +148,34 @@ static void RenderForegroundTranslucentEditorPrimitives(FRHICommandList& RHICmdL
 			}
 		});
 	
-	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::Translucent, NumInstances, bWriteAlphaCoverage);
+	View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, EditorView, bHitTesting, 1.0f, EBlendModeFilter::Translucent, NumInstances, bWriteAlphaCoverage);
 }
 
-static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
+static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const FViewInfo& View, const FSceneView& EditorView, FMeshPassProcessorRenderState& DrawRenderState, FInstanceCullingManager& InstanceCullingManager, const FAnnotationSceneExtensionRenderer* AnnotationRenderer)
 {
 	// EditorPrimitiveColor is premultiplied with coverage in alpha.
 	// Translucent top batched elements are drawn directly into the overlay, see RenderForegroundTranslucentEditorPrimitives.
 	const uint32 NumInstances = 1;
 	const bool bWriteAlphaCoverage = true;
+	const bool bHitTesting = false;
 
 	// Draw a first time the foreground primitive without depth test to over right depth from non-foreground editor primitives.
 	{
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_Always>::GetRHI());
 
-		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 		if (AnnotationRenderer)
 		{
-			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 		}
 
 		DrawDynamicMeshPass(View, RHICmdList,
-			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+			[&View, &EditorView, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 		{
 			FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 				View.Family->Scene->GetRenderScene(),
 				View.GetFeatureLevel(),
-				&View,
+				&EditorView,
 				DrawRenderState,
 				false,
 				DynamicMeshPassContext);
@@ -184,7 +189,7 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 			}
 		});
 
-		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::OpaqueAndMasked, NumInstances, bWriteAlphaCoverage);
+		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, EditorView, bHitTesting, 1.0f, EBlendModeFilter::OpaqueAndMasked, NumInstances, bWriteAlphaCoverage);
 	}
 
 	// Draw a second time the foreground primitive with depth test to have proper depth test between foreground primitives.
@@ -192,20 +197,20 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 		DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, true, CF_Always, SO_Keep, SO_Keep, SO_Replace, 0, 0xFF>::GetRHI());
 
 		DrawRenderState.SetStencilRef(FComposePrimitivesToOverlayPS::EditorStencilFlagForegroundNoDithering);
-		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+		View.EditorSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 		if (AnnotationRenderer)
 		{
-			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, View, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
+			AnnotationRenderer->DrawInPass(EAnnotationPass::EditorPrimitives, RHICmdList, DrawRenderState, EditorView, EBlendModeFilter::OpaqueAndMasked, SDPG_Foreground, NumInstances, bWriteAlphaCoverage);
 		}
 
 		DrawRenderState.SetStencilRef(0);
 		DrawDynamicMeshPass(View, RHICmdList,
-			[&View, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
+			[&View, &EditorView, &DrawRenderState](FDynamicPassMeshDrawListContext* DynamicMeshPassContext)
 		{
 			FEditorPrimitivesBasePassMeshProcessor PassMeshProcessor(
 				View.Family->Scene->GetRenderScene(),
 				View.GetFeatureLevel(),
-				&View,
+				&EditorView,
 				DrawRenderState,
 				false,
 				DynamicMeshPassContext);
@@ -219,7 +224,7 @@ static void RenderForegroundEditorPrimitives(FRHICommandList& RHICmdList, const 
 			}
 		});
 
-		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, View, false, 1.0f, EBlendModeFilter::OpaqueAndMasked, NumInstances, bWriteAlphaCoverage);
+		View.TopBatchedViewElements.Draw(RHICmdList, DrawRenderState, EditorView, bHitTesting, 1.0f, EBlendModeFilter::OpaqueAndMasked, NumInstances, bWriteAlphaCoverage);
 	}
 }
 
@@ -252,7 +257,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 
 	const FSceneTextures& SceneTextures = View.GetSceneTextures();
 	const uint32 NumMSAASamples = SceneTextures.Config.EditorPrimitiveNumSamples;
-	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, SceneColor.ViewRect, NumMSAASamples);	
+	const FCompositePrimitiveView* EditorView = &CreateCompositePrimitiveView(GraphBuilder, View, SceneColor.ViewRect, NumMSAASamples);
 
 	// In wireframe mode, the base pass has already rendered to EditorPrimitiveColor/Depth. We check the wireframe flag rather
 	// than using HasBeenProduced (as originally done here), because in split-screen debug mode, HasBeenProduced will be true
@@ -303,7 +308,7 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 	if (!bProducedByPriorPass)
 	{
 		PopulateDepthPass(GraphBuilder,
-						  *EditorView,
+						  EditorView->View,
 						  SceneColor,
 						  StableSceneDepth,
 						  EditorPrimitiveColor,
@@ -334,13 +339,14 @@ static FEditorPrimitivesDrawingContext InitializeEditorPrimitivesTextures(
 static void AddEditorTranslucentPrimitivesPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& CompositeView,
 	EShadingPath ShadingPath,
 	FInstanceCullingManager& InstanceCullingManager,
 	FRDGTextureRef RenderTarget,
 	FRDGTextureRef DepthStencilSink,
 	FIntRect ViewRect)
 {
+	const FSceneView& EditorView = CompositeView.View;
 	FEditorPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FEditorPrimitivesPassParameters>();
 	PassParameters->View = EditorView.GetShaderParameters();
 	PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
@@ -356,23 +362,23 @@ static void AddEditorTranslucentPrimitivesPass(
 
 	if (ShadingPath == EShadingPath::Deferred)
 	{
-		PassParameters->TranslucentBasePass = CreateTranslucentBasePassUniformBuffer(GraphBuilder, nullptr, EditorView, 0);
+		PassParameters->TranslucentBasePass = CreateDerivedViewTranslucentBasePassUniformBuffer(GraphBuilder, View, CompositeView.ViewRect, CompositeView.PreExposure);
 	}
 	else
 	{
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(
 			GraphBuilder,
-			EditorView,
+			View,
 			EMobileBasePass::Translucent,
 			ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
-		PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, EditorView);
+		PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 	}
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("EditorPrimitives Translucent %dx%d (%s)", ViewRect.Width(), ViewRect.Height(), RenderTarget->Name),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&InstanceCullingManager, PassParameters, &EditorView, ViewRect](FRHICommandList& RHICmdList)
+		[&InstanceCullingManager, PassParameters, &View, &EditorView, ViewRect](FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(ViewRect.Min.X, ViewRect.Min.Y, 0.0f, ViewRect.Max.X, ViewRect.Max.Y, 1.0f);
 
@@ -380,14 +386,14 @@ static void AddEditorTranslucentPrimitivesPass(
 			DrawRenderState.SetDepthStencilAccess(FExclusiveDepthStencil::DepthNop_StencilWrite);
 			DrawRenderState.SetBlendState(TStaticBlendStateWriteMask<CW_RGBA>::GetRHI());
 
-			RenderForegroundTranslucentEditorPrimitives(RHICmdList, EditorView, DrawRenderState, InstanceCullingManager);
+			RenderForegroundTranslucentEditorPrimitives(RHICmdList, View, EditorView, DrawRenderState, InstanceCullingManager);
 		});
 }
 
 static void AddEditorTranslucentPrimitivesToAuthoringOverlayPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& CompositeView,
 	EShadingPath ShadingPath,
 	FInstanceCullingManager& InstanceCullingManager,
 	FAuthoringOverlay& Overlay)
@@ -406,7 +412,7 @@ static void AddEditorTranslucentPrimitivesToAuthoringOverlayPass(
 	FRDGTextureRef DepthStencilSink = GraphBuilder.CreateTexture(DepthStencilSinkDesc, TEXT("Editor.TranslucentPrimitivesDSSink"));
 
 	// Blend states accumulate coverage in the overlay's alpha, see GetEditorTranslucentOverlayBlendState and FBatchedElements::Draw.
-	AddEditorTranslucentPrimitivesPass(GraphBuilder, View, EditorView, ShadingPath, InstanceCullingManager, Overlay.Color.Texture, DepthStencilSink, Overlay.Color.ViewRect);
+	AddEditorTranslucentPrimitivesPass(GraphBuilder, View, CompositeView, ShadingPath, InstanceCullingManager, Overlay.Color.Texture, DepthStencilSink, Overlay.Color.ViewRect);
 }
 
 void AddEditorPrimitivePass(
@@ -428,7 +434,7 @@ void AddEditorPrimitivePass(
 	FRDGTextureRef EditorPrimitiveColor = Context.EditorPrimitiveColor;
 	FRDGTextureRef EditorPrimitiveDepth = Context.EditorPrimitiveDepth;
 
-	const FViewInfo* EditorView = Context.EditorView;
+	const FSceneView* EditorView = &Context.EditorView->View;
 	const uint32 NumMSAASamples = EditorPrimitiveColor->Desc.NumSamples;
 	
 	// Substrate data might not be produced in certain case (e.g., path-tracer). In such a case we force generate 
@@ -466,18 +472,18 @@ void AddEditorPrimitivePass(
 			{
 				PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(
 					GraphBuilder,
-					*EditorView,
+					View,
 					EMobileBasePass::Translucent,
 					ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::CustomDepth);
-				PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, *EditorView);
+				PassParameters->ALV = GetAmbientLightingVolumeUniformBuffer(GraphBuilder, View);
 			}
 			else if (bTranslucent)
 			{
-				PassParameters->TranslucentBasePass = CreateTranslucentBasePassUniformBuffer(GraphBuilder, nullptr, *EditorView, 0);
+				PassParameters->TranslucentBasePass = CreateDerivedViewTranslucentBasePassUniformBuffer(GraphBuilder, View, Context.EditorView->ViewRect, Context.EditorView->PreExposure);
 			}
 			else
 			{
-				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, *EditorView, 0);
+				PassParameters->BasePass = CreateOpaqueBasePassUniformBuffer(GraphBuilder, View, 0);
 			}
 
 			return PassParameters;
@@ -503,10 +509,10 @@ void AddEditorPrimitivePass(
 				NumMSAASamples),
 			CreatePassParameters(false),
 			ERDGPassFlags::Raster,
-			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
+			[&InstanceCullingManager, &View, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
 		{
 			FMeshPassProcessorRenderState DrawRenderState = CreateDrawRenderState(RHICmdList, EditorPrimitivesViewport);
-			RenderEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
+			RenderEditorPrimitives(RHICmdList, View, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
 		});
 
 		// Draws the editors world translucent primitives, below the foreground primitives
@@ -519,10 +525,10 @@ void AddEditorPrimitivePass(
 					NumMSAASamples),
 				CreatePassParameters(true),
 				ERDGPassFlags::Raster,
-				[EditorView, EditorPrimitivesViewport, CreateDrawRenderState](FRHICommandList& RHICmdList)
+				[&View, EditorView, EditorPrimitivesViewport, CreateDrawRenderState](FRHICommandList& RHICmdList)
 			{
 				FMeshPassProcessorRenderState DrawRenderState = CreateDrawRenderState(RHICmdList, EditorPrimitivesViewport);
-				RenderTranslucentEditorPrimitives(RHICmdList, *EditorView, DrawRenderState);
+				RenderTranslucentEditorPrimitives(RHICmdList, View, *EditorView, DrawRenderState);
 			});
 		}
 
@@ -534,10 +540,10 @@ void AddEditorPrimitivePass(
 				NumMSAASamples),
 			CreatePassParameters(false),
 			ERDGPassFlags::Raster,
-			[&InstanceCullingManager, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
+			[&InstanceCullingManager, &View, EditorView, EditorPrimitivesViewport, CreateDrawRenderState, AnnotationRenderer](FRHICommandList& RHICmdList)
 		{
 			FMeshPassProcessorRenderState DrawRenderState = CreateDrawRenderState(RHICmdList, EditorPrimitivesViewport);
-			RenderForegroundEditorPrimitives(RHICmdList, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
+			RenderForegroundEditorPrimitives(RHICmdList, View, *EditorView, DrawRenderState, InstanceCullingManager, AnnotationRenderer);
 		});
 	}
 
@@ -568,7 +574,7 @@ void AddEditorPrimitivePass(
 		|| View.EditorSimpleElementCollector.HasTranslucentPrimitives(SDPG_Foreground);
 	if (ShouldDrawEditorPrimitives(View.Family->EngineShowFlags) && bHasTranslucentCandidates)
 	{
-		AddEditorTranslucentPrimitivesToAuthoringOverlayPass(GraphBuilder, View, *EditorView, Inputs.ShadingPath, InstanceCullingManager, Overlay);
+		AddEditorTranslucentPrimitivesToAuthoringOverlayPass(GraphBuilder, View, *Context.EditorView, Inputs.ShadingPath, InstanceCullingManager, Overlay);
 	}
 }
 

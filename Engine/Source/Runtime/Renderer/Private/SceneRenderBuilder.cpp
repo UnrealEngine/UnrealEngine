@@ -13,7 +13,6 @@
 #include "TextureResource.h"
 #include "DeferredShadingRenderer.h"
 #include "FXSystem.h"
-#include "Renderer/ViewSnapshotCache.h"
 #include "SceneViewState.h"
 #include "SceneView.h"
 #include "StateStream/StateStreamGameInterface.h"
@@ -655,7 +654,8 @@ public:
 		if (AsyncTasks.Delete)
 		{
 			AsyncTasks.Delete->Wait();
-			AsyncTasks = {};
+			// The cleanup tail stays: cleanup tasks dispatched after this delete task chain on it.
+			AsyncTasks.Delete = {};
 		}
 	}
 
@@ -774,8 +774,6 @@ static void CleanupSceneRenderer(FSceneRenderer* Renderer)
 	{
 		View->Cleanup();
 	}
-
-	ViewSnapshotCache::Destroy();
 }
 
 void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FSceneRenderer* Renderer)
@@ -791,25 +789,23 @@ void FSceneRenderProcessor::Cleanup(FRHICommandListImmediate& RHICmdList, FScene
 	{
 		Renderer->GPUSceneDynamicContext.Release();
 
-		// Wait for the last renderer's cleanup tasks so that snapshot deallocation and destruction don't overlap.
+		// Cleanup tasks run one after the other, so the latest one (the shadow setup and the delete task wait for it) covers every earlier one.
+		FGraphEventArray CleanupPrerequisites = GRHICommandList.WaitOutstandingTasks;
 		if (AsyncTasks.Cleanup)
 		{
-			AsyncTasks.Cleanup->Wait(ENamedThreads::GetRenderThread_Local());
+			CleanupPrerequisites.Add(AsyncTasks.Cleanup);
 		}
-
-		ViewSnapshotCache::Deallocate();
 
 		AsyncTasks.Cleanup = FFunctionGraphTask::CreateAndDispatchWhenReady([Renderer]
 		{
 			CleanupSceneRenderer(Renderer);
 
-		}, TStatId(), &GRHICommandList.WaitOutstandingTasks);
+		}, TStatId(), &CleanupPrerequisites);
 	}
 	else // Immediate
 	{
 		WaitForAsyncDeleteTask(); // This is to handle cases where as switch from async to immediate.
 		RHICmdList.ImmediateFlush(EImmediateFlushType::WaitForOutstandingTasksOnly);
-		ViewSnapshotCache::Deallocate();
 		CleanupSceneRenderer(Renderer);
 	}
 

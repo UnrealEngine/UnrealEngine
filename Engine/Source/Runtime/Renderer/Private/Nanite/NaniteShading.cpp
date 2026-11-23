@@ -3621,7 +3621,8 @@ END_SHADER_PARAMETER_STRUCT()
 void DispatchLumenMeshCapturePass(
 	FRDGBuilder& GraphBuilder,
 	FScene& Scene,
-	FViewInfo* SharedView,
+	const FViewInfo& MainView,
+	const FSceneView& CardCaptureView,
 	TArrayView<const FCardPageRenderData> CardPagesToRender,
 	const Nanite::FRasterResults& RasterResults,
 	const Nanite::FRasterContext& RasterContext,
@@ -3694,7 +3695,7 @@ void DispatchLumenMeshCapturePass(
 
 	FLumenCaptureContext& CaptureContext = *GraphBuilder.AllocObject<FLumenCaptureContext>();
 
-	GraphBuilder.AddSetupTask([&CaptureContext, CardPagesToRender, &Scene, ViewportSize, SharedView]
+	GraphBuilder.AddSetupTask([&CaptureContext, CardPagesToRender, &Scene, ViewportSize, &MainView]
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenMeshCaptureMaterialPasses);
 
@@ -3798,7 +3799,7 @@ void DispatchLumenMeshCapturePass(
 		for (const FCardPageRenderData& CardPageRenderData : CardPagesToRender)
 		{
 			Nanite::FPackedViewParams Params;
-			CardPageRenderData.GetViewMatrices(*SharedView, Params.ViewMatrices);
+			CardPageRenderData.GetViewMatrices(MainView, Params.ViewMatrices);
 			Params.PrevViewMatrices = Params.ViewMatrices;
 			Params.ViewRect = CardPageRenderData.CardCaptureAtlasRect;
 			Params.RasterContextSize = ViewportSize;
@@ -3871,9 +3872,9 @@ void DispatchLumenMeshCapturePass(
 		}
 	}
 
-	CardPagesToRender[0].PatchView(&Scene, SharedView);
-	LumenCardPassParameters->View = SharedView->GetShaderParameters();
-	LumenCardPassParameters->Scene = SharedView->GetSceneUniforms().GetBuffer(GraphBuilder);
+	LumenCardPassParameters->View.View = CardCaptureView.ViewUniformBuffer;
+	LumenCardPassParameters->View.InstancedView = CardCaptureView.GetInstancedViewUniformBuffer();
+	LumenCardPassParameters->Scene = MainView.GetSceneUniforms().GetBuffer(GraphBuilder);
 	LumenCardPassParameters->CardPass = GraphBuilder.CreateUniformBuffer(PassUniformParameters);
 
 	{
@@ -3893,7 +3894,7 @@ void DispatchLumenMeshCapturePass(
 		RDG_EVENT_NAME("LumenShadeCS"),
 		LumenCardPassParameters,
 		ERDGPassFlags::Compute,
-		[LumenCardPassParameters, SharedView, &ShadingCommands, &CapturePasses = CaptureContext.Passes]
+		[LumenCardPassParameters, &ShadingCommands, &CapturePasses = CaptureContext.Passes]
 		(FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			// This is processed within the RDG pass lambda, so the setup task should be complete by now.
@@ -3959,7 +3960,7 @@ void DispatchLumenMeshCapturePass(
 			GraphBuilder,
 			RasterContext,
 			Scene,
-			SharedView,
+			CardCaptureView,
 			ViewportSize,
 			NumRects,
 			RectMinMaxBufferSRV,
@@ -3973,7 +3974,7 @@ void DispatchLumenMeshCapturePass(
 			GraphBuilder,
 			RasterContext,
 			Scene,
-			SharedView,
+			CardCaptureView,
 			ViewportSize,
 			NumRects,
 			RectMinMaxBufferSRV,

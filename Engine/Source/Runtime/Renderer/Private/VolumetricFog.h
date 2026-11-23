@@ -16,6 +16,7 @@ extern int32 GetVolumetricFogGridPixelSize();
 extern FIntVector GetVolumetricFogResourceGridSize(const FViewInfo& View, int32& OutVolumetricFogGridPixelSize);
 // Grid size for the view rectangle within the allocated resource
 extern FIntVector GetVolumetricFogViewGridSize(const FViewInfo& View, int32& OutVolumetricFogGridPixelSize);
+extern FIntVector GetVolumetricFogViewGridSize(const FIntPoint& ViewRectSize, int32& OutVolumetricFogGridPixelSize);
 
 extern FVector2f GetVolumetricFogFroxelToScreenSVPosRatio(const FViewInfo& View);
 

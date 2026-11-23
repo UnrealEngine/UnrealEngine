@@ -32,6 +32,7 @@
 #include "MeshMaterialShaderType.h"
 #include "MeshMaterialShader.h"
 #include "ShadowRendering.h"
+#include "Shadows/ShadowRasterView.h"
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "TranslucentRendering.h"
@@ -714,16 +715,20 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 
 	BeginRenderView(GraphBuilder, SceneRenderer->Scene);
 
+	const UE::Shadow::ERasterSubjectKind SubjectKind = UE::Shadow::ERasterSubjectKind::TranslucentAndVolume;
+	const FSceneView& SubjectView = RasterView->GetDrawView(SubjectKind);
+	const FViewInfo& MainView = RasterView->GetMainView();
+
 	auto* TranslucencyDepthPassParameters = GraphBuilder.AllocParameters<FTranslucencyDepthPassUniformParameters>();
-	SetupTranslucencyDepthPassUniformBuffer(this, GraphBuilder, *ShadowDepthView, *TranslucencyDepthPassParameters);
+	SetupTranslucencyDepthPassUniformBuffer(this, GraphBuilder, MainView, *TranslucencyDepthPassParameters);
 	TRDGUniformBufferRef<FTranslucencyDepthPassUniformParameters> PassUniformBuffer = GraphBuilder.CreateUniformBuffer(TranslucencyDepthPassParameters);
 
 	auto* PassParameters = GraphBuilder.AllocParameters<FTranslucencyDepthPassParameters>();
-	PassParameters->View = ShadowDepthView->ViewUniformBuffer;
+	PassParameters->View = RasterView->GetViewUniformBuffer();
 	PassParameters->PassUniformBuffer = PassUniformBuffer;
 	PassParameters->RenderTargets = InRenderTargets;
 
-	FSimpleMeshDrawCommandPass* SimpleMeshDrawCommandPass = GraphBuilder.AllocObject<FSimpleMeshDrawCommandPass>(*ShadowDepthView, &InstanceCullingManager);
+	FSimpleMeshDrawCommandPass* SimpleMeshDrawCommandPass = GraphBuilder.AllocObject<FSimpleMeshDrawCommandPass>(MainView, &InstanceCullingManager);
 
 	FMeshPassProcessorRenderState DrawRenderState;
 	DrawRenderState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
@@ -734,7 +739,7 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 
 	FTranslucencyDepthPassMeshProcessor TranslucencyDepthPassMeshProcessor(
 		SceneRenderer->Scene,
-		ShadowDepthView,
+		&SubjectView,
 		DrawRenderState,
 		this,
 		SimpleMeshDrawCommandPass->GetDynamicPassMeshDrawListContext());
@@ -753,13 +758,7 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 	{
 		const FPrimitiveSceneInfo* PrimitiveSceneInfo = SubjectTranslucentPrimitives[PrimitiveIndex];
 		const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneInfo->GetSceneDataId();
-		FPrimitiveViewRelevance ViewRelevance = ShadowDepthView->PrimitiveViewRelevanceMap[ScenePrimitiveId];
-
-		if (!ViewRelevance.bInitializedThisFrame)
-		{
-			// Compute the subject primitive's view relevance since it wasn't cached
-			ViewRelevance = PrimitiveSceneInfo->Proxy->GetViewRelevance(ShadowDepthView);
-		}
+		const FPrimitiveViewRelevance ViewRelevance = RasterView->GetRelevance(*PrimitiveSceneInfo, SubjectKind);
 
 		if (ViewRelevance.bDrawRelevance && ViewRelevance.bStaticRelevance)
 		{
@@ -781,7 +780,7 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 		}
 	}
 
-	SimpleMeshDrawCommandPass->BuildRenderingCommands(GraphBuilder, *ShadowDepthView, SceneRenderer->Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+	SimpleMeshDrawCommandPass->BuildRenderingCommands(GraphBuilder, SubjectView, RasterView->GetDynamicPrimitiveCollector(), SceneRenderer->Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 
 	FString EventName;

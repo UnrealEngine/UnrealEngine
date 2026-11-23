@@ -447,7 +447,7 @@ void SetupMobileDirectionalLightUniformParameters(
 
 				const FViewInfo* DependentSceneView = IStereoRendering::IsAPrimaryView(SceneView) ? &SceneView : SceneView.GetPrimaryView();
 				// Accepted cost: under .SeparateDynamic (off by default) movable primitives cast no CSM shadow in split cascades on mobile.
-				if (ShadowInfo->ShadowDepthView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == DependentSceneView && !ShadowInfo->bIsDynamicOnly)
+				if (ShadowInfo->RasterView && !ShadowInfo->bRayTracedDistanceField && ShadowInfo->CacheMode != SDCM_StaticPrimitivesOnly && ShadowInfo->DependentView == DependentSceneView && !ShadowInfo->bIsDynamicOnly)
 				{
 					SlotShadows.Add(ShadowInfo);
 				}

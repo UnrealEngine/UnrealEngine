@@ -270,6 +270,12 @@ public:
 	void UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing = false, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances = nullptr);
 
 	/**
+	 * Upload primitives from a collector of a view derived from a renderer view. WriterView is the view GPU instance data writers run with,
+	 * SceneRendererPrimaryViewId and SceneUniforms are those of the renderer view.
+	 */
+	void UploadDynamicPrimitiveShaderData(FRDGBuilder& GraphBuilder, FGPUScenePrimitiveCollector& Collector, FSceneView& WriterView, int32 SceneRendererPrimaryViewId, FSceneUniformBuffer& SceneUniforms, UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidatingInstances);
+
+	/**
 	 * Modifies the GPUScene specific scene UB parameters to the current versions. Returns true if any of the parameters changed.
 	 */
 	bool FillSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB) const;
@@ -497,7 +503,7 @@ private:
 
 	static void InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bool bAllowStaticLighting, uint32 LightShaderParameterFlags, FLightSceneData& DataOut);
 
-	void UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances);
+	void UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& GraphBuilder, FGPUScenePrimitiveCollector& Collector, FSceneView& WriterView, int32 SceneRendererPrimaryViewId, FSceneUniformBuffer& SceneUniforms, UE::Renderer::Private::IShadowInvalidatingInstances* ShadowInvalidatingInstances);
 
 	void UpdateInternal(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters);
 

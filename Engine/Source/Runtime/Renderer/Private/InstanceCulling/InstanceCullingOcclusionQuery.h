@@ -10,6 +10,7 @@
 
 class FRDGBuilder;
 class FGPUScene;
+class FSceneView;
 class FViewInfo;
 struct IPooledRenderTarget;
 struct FGPUSceneInstanceRange;
@@ -28,9 +29,10 @@ public:
 	uint32 Render(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, FViewInfo& View);
 
 	/**
-	* Render object bounding boxes, color-coded based on visibility
+	* Render object bounding boxes, color-coded based on visibility, as View's queries saw them; drawn with DrawView (View itself, or a view
+	* derived from it) in ViewRect.
 	*/
-	void RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth);
+	void RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FSceneView& DrawView, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth);
 
 	/**
 	* Mark blocks of occlusion query buffer entries as visible in all views.

@@ -23,7 +23,7 @@ namespace DiaphragmDOF
 // Whether DOF is enabled for the requested view.
 bool IsEnabled(const FViewInfo& View);
 
-FVector4f CircleDofHalfCoc(const FViewInfo& View);
+FVector4f CircleDofHalfCoc(const FSceneView& View, const FIntRect& ViewRect);
 
 /** Physically based circle of confusion computation model. */
 struct FPhysicalCocModel

@@ -917,7 +917,7 @@ static void RenderInstanceOcclusionCullingDebug(
 	RHICmdList.DrawIndexedPrimitive(GInstanceCullingOcclusionQueryBox.IndexBuffer, 0, 0, 24, 36, 12, NumInstances);
 }
 
-void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth)
+void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene, const FViewInfo& View, const FSceneView& DrawView, const FIntRect& ViewRect, FRDGTextureRef SceneColor, FRDGTextureRef SceneDepth)
 {
 	if (!IsCompatibleWithView(View) || !InstanceOcclusionQueryBuffer)
 	{
@@ -941,7 +941,7 @@ void FInstanceCullingOcclusionQueryRenderer::RenderDebug(FRDGBuilder& GraphBuild
 	FOcclusionInstanceCullingDebugParameters* PassParameters = GraphBuilder.AllocParameters<FOcclusionInstanceCullingDebugParameters>();
 
 	PassParameters->VS.OcclusionSlop = OCCLUSION_SLOP;
-	PassParameters->VS.View = View.ViewUniformBuffer;
+	PassParameters->VS.View = DrawView.ViewUniformBuffer;
 	PassParameters->VS.GPUSceneParameters = GPUSceneParameters;
 	PassParameters->VS.InstanceOcclusionQueryBuffer = GraphBuilder.CreateSRV(InstanceOcclusionQueryBufferRDG, InstanceOcclusionQueryBufferFormat);
 	PassParameters->VS.HZBParameters = GetHZBParameters(GraphBuilder, View, EHZBType::FurthestHZB);

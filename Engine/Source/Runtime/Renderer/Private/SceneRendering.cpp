@@ -152,7 +152,6 @@
 #include "RenderCommandTag.h"
 #include "RenderCore.h"
 #include "RenderCounters.h"
-#include "Renderer/ViewSnapshotCache.h"
 #include "RendererInterface.h"
 #include "RendererModule.h"
 #include "RendererOnScreenNotification.h"
@@ -1349,32 +1348,179 @@ void FViewInfo::SetupUniformBufferParameters(
 	int32 NumTranslucentCascades,
 	FViewUniformShaderParameters& ViewUniformShaderParameters) const
 {
+	SetupSharedUniformBufferParameters(OutTranslucentCascadeBoundsArray, NumTranslucentCascades, ViewUniformShaderParameters);
+	SetupViewDependentUniformBufferParameters(*this, InViewMatrices, InPrevViewMatrices, GetViewDependentUniformBufferInputs(), ViewUniformShaderParameters);
+}
+
+FViewInfo::FViewDependentUniformBufferInputs FViewInfo::GetViewDependentUniformBufferInputsWithoutSamplers() const
+{
+	const FSceneTexturesConfig& SceneTexturesConfig = GetSceneTexturesConfig();
+
+	FViewDependentUniformBufferInputs Inputs;
+	Inputs.ViewRect = ViewRect;
+	Inputs.DrawDynamicFlags = DrawDynamicFlags;
+	Inputs.ViewState = ViewState;
+	Inputs.PreExposure = PreExposure;
+
+	// Scene render targets may not be created yet; avoids NaNs.
+	Inputs.BufferSize = FIntPoint(FMath::Max(SceneTexturesConfig.Extent.X, 1), FMath::Max(SceneTexturesConfig.Extent.Y, 1));
+	Inputs.NumSceneColorMSAASamples = SceneTexturesConfig.NumSamples;
+	Inputs.bCheckerboardSubsurfaceRendering = IsSubsurfaceCheckerboardFormat(SceneTexturesConfig.ColorFormat, *this);
+	Inputs.VolumetricFogResourceGridSize = GetVolumetricFogResourceGridSize(*this, Inputs.VolumetricFogResourceGridPixelSize);
+
+#if RHI_RAYTRACING
+	const FScene* Scene = Family->Scene ? Family->Scene->GetRenderScene() : nullptr;
+	const FRayTracingScene::FViewHandle& LocalRayTracingSceneViewHandle = GetRayTracingSceneViewHandle();
+	if (Scene && LocalRayTracingSceneViewHandle.IsValid())
+	{
+		const FDFVector3& RayTracingScenePreViewTranslation = Scene->RayTracingScene.GetPreViewTranslation(LocalRayTracingSceneViewHandle);
+		Inputs.TLASPreViewTranslation = FVector(RayTracingScenePreViewTranslation.High) + FVector(RayTracingScenePreViewTranslation.Low);
+	}
+#endif
+
+	return Inputs;
+}
+
+FViewInfo::FViewDependentUniformBufferInputs FViewInfo::GetViewDependentUniformBufferInputs() const
+{
+	FViewDependentUniformBufferInputs Inputs = GetViewDependentUniformBufferInputsWithoutSamplers();
+
+	const float GlobalMipBias = UTexture2D::GetGlobalMipMapLODBias();
+	float FinalMaterialTextureMipBias = GlobalMipBias;
+	if (bIsValidTextureGroupSamplerFilters && !FMath::IsNearlyZero(MaterialTextureMipBias))
+	{
+		Inputs.MaterialTextureMipBias = MaterialTextureMipBias;
+		FinalMaterialTextureMipBias += MaterialTextureMipBias;
+	}
+
+	// Protect access to the view state sampler caches when called from multiple tasks.
+	static FCriticalSection CS;
+	FScopeLock Lock(&CS);
+
+	FSamplerStateRHIRef WrappedSampler = nullptr;
+	FSamplerStateRHIRef ClampedSampler = nullptr;
+
+	if (FMath::Abs(FinalMaterialTextureMipBias - GlobalMipBias) < KINDA_SMALL_NUMBER)
+	{
+		WrappedSampler = Wrap_WorldGroupSettings->SamplerStateRHI;
+		ClampedSampler = Clamp_WorldGroupSettings->SamplerStateRHI;
+	}
+	else if (ViewState && FMath::Abs(ViewState->MaterialTextureCachedMipBias - FinalMaterialTextureMipBias) < KINDA_SMALL_NUMBER)
+	{
+		WrappedSampler = ViewState->MaterialTextureBilinearWrapedSamplerCache;
+		ClampedSampler = ViewState->MaterialTextureBilinearClampedSamplerCache;
+	}
+	else
+	{
+		check(bIsValidTextureGroupSamplerFilters);
+
+		WrappedSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(WorldTextureGroupSamplerFilter, AM_Wrap,  AM_Wrap,  AM_Wrap,  FinalMaterialTextureMipBias, WorldTextureGroupMaxAnisotropy));
+		ClampedSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(WorldTextureGroupSamplerFilter, AM_Clamp, AM_Clamp, AM_Clamp, FinalMaterialTextureMipBias, WorldTextureGroupMaxAnisotropy));
+	}
+
+	// At this point, a sampler must be set.
+	check(WrappedSampler.IsValid());
+	check(ClampedSampler.IsValid());
+
+	Inputs.MaterialTextureBilinearWrapedSampler = WrappedSampler;
+	Inputs.MaterialTextureBilinearClampedSampler = ClampedSampler;
+
+	// Update view state's cached sampler.
+	if (ViewState && ViewState->MaterialTextureBilinearWrapedSamplerCache != WrappedSampler)
+	{
+		ViewState->MaterialTextureCachedMipBias = FinalMaterialTextureMipBias;
+		ViewState->MaterialTextureBilinearWrapedSamplerCache = WrappedSampler;
+		ViewState->MaterialTextureBilinearClampedSamplerCache = ClampedSampler;
+	}
+
+	// Landscape global resources
+	{
+		FSamplerStateRHIRef WeightmapSampler = nullptr;
+		if (ViewState && FMath::Abs(ViewState->LandscapeCachedMipBias - FinalMaterialTextureMipBias) < KINDA_SMALL_NUMBER)
+		{
+			// use cached sampler
+			WeightmapSampler = ViewState->LandscapeWeightmapSamplerCache;
+		}
+		else
+		{
+			// create a new one
+			ESamplerFilter Filter = bIsValidTextureGroupSamplerFilters ? TerrainWeightmapTextureGroupSamplerFilter : SF_AnisotropicPoint;
+			WeightmapSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(Filter, AM_Clamp, AM_Clamp, AM_Clamp, FinalMaterialTextureMipBias));
+		}
+
+		check(WeightmapSampler.IsValid());
+		Inputs.LandscapeWeightmapSampler = WeightmapSampler;
+
+		if (ViewState)
+		{
+			ViewState->LandscapeCachedMipBias = FinalMaterialTextureMipBias;
+			ViewState->LandscapeWeightmapSamplerCache = WeightmapSampler;
+		}
+	}
+
+	return Inputs;
+}
+
+FViewInfo::FViewDependentUniformBufferInputs FViewInfo::GetDerivedViewUniformBufferInputs() const
+{
+	check(IsInRenderingThread());
+	// Derived views start from this view's parameters, so they can only be set up after them.
+	check(CachedViewUniformShaderParameters.IsValid() && DerivedViewLandscapeWeightmapSampler.IsValid());
+
+	FViewDependentUniformBufferInputs Inputs = GetViewDependentUniformBufferInputsWithoutSamplers();
+	Inputs.MaterialTextureBilinearWrapedSampler = Wrap_WorldGroupSettings->SamplerStateRHI;
+	Inputs.MaterialTextureBilinearClampedSampler = Clamp_WorldGroupSettings->SamplerStateRHI;
+	Inputs.LandscapeWeightmapSampler = DerivedViewLandscapeWeightmapSampler;
+	return Inputs;
+}
+
+void FViewInfo::SetupDerivedViewUniformBufferParameters(const FSceneView& DerivedView, const FIntRect& InViewRect, const FSceneViewState* InViewState, float InPreExposure,
+	FViewUniformShaderParameters& OutParameters) const
+{
+	check(DerivedView.Family == Family);
+	checkf(FMath::IsNearlyZero(DerivedView.MaterialTextureMipBias), TEXT("Derived views sample material textures without mip bias."));
+	checkf(!InViewState || InViewState == ViewState, TEXT("A derived view renders with this view's state or without one."));
+
+	FViewDependentUniformBufferInputs Inputs = GetDerivedViewUniformBufferInputs();
+	Inputs.ViewRect = InViewRect;
+	Inputs.DrawDynamicFlags = DerivedView.DrawDynamicFlags;
+	Inputs.ViewState = InViewState;
+	Inputs.PreExposure = InPreExposure;
+
+	OutParameters = *CachedViewUniformShaderParameters;
+	SetupDefaultGlobalDistanceFieldUniformBufferParameters(OutParameters);
+	SetupViewDependentUniformBufferParameters(DerivedView, DerivedView.ViewMatrices, PrevViewInfo.ViewMatrices, Inputs, OutParameters);
+}
+
+FSceneView FViewInfo::CreateDerivedSceneView() const
+{
+	FSceneView DerivedView(static_cast<const FSceneView&>(*this));
+	DerivedView.bIsViewInfo = false;
+	DerivedView.OriginView = this;
+	DerivedView.MaterialTextureMipBias = 0.0f;
+	// Only the main view renders the water info textures; dropping the requests keeps further copies of the derived view cheap.
+	DerivedView.WaterInfoTextureRenderingParams.Empty();
+	return DerivedView;
+}
+
+FViewShaderParameters FViewInfo::CreateDerivedViewUniformBuffers(FSceneView& DerivedView, const FViewUniformShaderParameters& Parameters)
+{
+	checkf(!IStereoRendering::IsStereoEyePass(DerivedView.StereoPass), TEXT("Derived views are not stereo."));
+
+	// Both instanced views are the derived view.
+	DerivedView.InstancedViewUniformBuffer.SafeRelease();
+	CreateViewUniformBuffers(DerivedView, Parameters, /* InstancedView = */ nullptr);
+	return DerivedView.GetShaderParameters();
+}
+
+void FViewInfo::SetupSharedUniformBufferParameters(
+	FBox* OutTranslucentCascadeBoundsArray,
+	int32 NumTranslucentCascades,
+	FViewUniformShaderParameters& ViewUniformShaderParameters) const
+{
 	check(Family);
 
 	const FSceneTexturesConfig& SceneTexturesConfig = GetSceneTexturesConfig();
-
-	// Create the view's uniform buffer.
-
-	// Mobile multi-view is not side by side
-	const FIntRect EffectiveViewRect = GetMultiViewCount() > 1 ? FIntRect(0, 0, ViewRect.Width(), ViewRect.Height()) : ViewRect;
-
-	// Scene render targets may not be created yet; avoids NaNs.
-	FIntPoint EffectiveBufferSize = SceneTexturesConfig.Extent;
-	EffectiveBufferSize.X = FMath::Max(EffectiveBufferSize.X, 1);
-	EffectiveBufferSize.Y = FMath::Max(EffectiveBufferSize.Y, 1);
-
-	// TODO: We should use a view and previous view uniform buffer to avoid code duplication and keep consistency
-	SetupCommonViewUniformBufferParameters(
-		ViewUniformShaderParameters,
-		EffectiveBufferSize,
-		SceneTexturesConfig.NumSamples,
-		EffectiveViewRect,
-		InViewMatrices,
-		InPrevViewMatrices
-	);
-
-	const bool bCheckerboardSubsurfaceRendering = IsSubsurfaceCheckerboardFormat(SceneTexturesConfig.ColorFormat, *this);
-	ViewUniformShaderParameters.bCheckerboardSubsurfaceProfileRendering = bCheckerboardSubsurfaceRendering ? 1.0f : 0.0f;
 
 	ViewUniformShaderParameters.IndirectLightingCacheShowFlag = Family->EngineShowFlags.IndirectLightingCache;
 
@@ -1409,17 +1555,6 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	if (Scene)
 	{
-#if RHI_RAYTRACING
-		const FRayTracingScene::FViewHandle& LocalRayTracingSceneViewHandle = GetRayTracingSceneViewHandle();
-		ViewUniformShaderParameters.TranslatedWorldToTLASWorldOffset = FVector3f::ZeroVector;
-		if (LocalRayTracingSceneViewHandle.IsValid())
-		{
-			const FDFVector3& RayTracingScenePreViewTranslation = Scene->RayTracingScene.GetPreViewTranslation(LocalRayTracingSceneViewHandle);
-			const FVector TLASPreViewTranslation = FVector(RayTracingScenePreViewTranslation.High) + FVector(RayTracingScenePreViewTranslation.Low);
-			ViewUniformShaderParameters.TranslatedWorldToTLASWorldOffset = FVector3f(TLASPreViewTranslation - InViewMatrices.GetPreViewTranslation());
-		}
-#endif
-
 		// Set default atmosphere lights parameters
 		FLightSceneInfo* SunLight = SkyAtmosphereExtension->GetAtmosphereLight(0);	// Atmospheric fog only takes into account the a single sun light with index 0.
 		const float SunLightDiskHalfApexAngleRadian = SunLight ? SunLight->Proxy->GetSunLightHalfApexAngleRadian() : FLightSceneProxy::GetSunOnEarthHalfApexAngleRadian();
@@ -1460,6 +1595,11 @@ void FViewInfo::SetupUniformBufferParameters(
 		// (Valid pointer checks are needed because some resources might not have been initialized when coming from FCanvasTileRendererItem or FCanvasTriangleRendererItem)
 
 		const TRefCountPtr<IPooledRenderTarget>& PooledTransmittanceLutTexture = SkyAtmosphere->GetTransmittanceLutTexture();
+		const TRefCountPtr<IPooledRenderTarget>& PooledCameraAerialPerspectiveVolume = SkyAtmosphereCameraAerialPerspectiveVolume;
+		const TRefCountPtr<IPooledRenderTarget>& PooledCameraAerialPerspectiveVolumeMieOnly = SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly;
+		const TRefCountPtr<IPooledRenderTarget>& PooledCameraAerialPerspectiveVolumeRayOnly = SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly;
+		const TRefCountPtr<IPooledRenderTarget>& PooledSkyViewLutTexture = SkyAtmosphereViewLutTexture;
+
 		if (PooledTransmittanceLutTexture.IsValid())
 		{
 			TransmittanceLutTextureFound = PooledTransmittanceLutTexture->GetRHI();
@@ -1467,26 +1607,28 @@ void FViewInfo::SetupUniformBufferParameters(
 
 		DistantSkyLightLutBufferSRVFound = SkyAtmosphere->GetDistantSkyLightLutBufferSRV();
 
-		if (this->SkyAtmosphereCameraAerialPerspectiveVolume.IsValid())
+		if (PooledCameraAerialPerspectiveVolume.IsValid())
 		{
-			CameraAerialPerspectiveVolumeFound = this->SkyAtmosphereCameraAerialPerspectiveVolume->GetRHI();
+			CameraAerialPerspectiveVolumeFound = PooledCameraAerialPerspectiveVolume->GetRHI();
 		}
-		if (this->SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly.IsValid())
+
+		if (PooledCameraAerialPerspectiveVolumeMieOnly.IsValid())
 		{
-			CameraAerialPerspectiveVolumeMieOnlyFound = this->SkyAtmosphereCameraAerialPerspectiveVolumeMieOnly->GetRHI();
+			CameraAerialPerspectiveVolumeMieOnlyFound = PooledCameraAerialPerspectiveVolumeMieOnly->GetRHI();
 		}
-		if (this->SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly.IsValid())
+
+		if (PooledCameraAerialPerspectiveVolumeRayOnly.IsValid())
 		{
-			CameraAerialPerspectiveVolumeRayOnlyFound = this->SkyAtmosphereCameraAerialPerspectiveVolumeRayOnly->GetRHI();
+			CameraAerialPerspectiveVolumeRayOnlyFound = PooledCameraAerialPerspectiveVolumeRayOnly->GetRHI();
 		}
 
 		float SkyViewLutWidth = 1.0f;
 		float SkyViewLutHeight = 1.0f;
-		if (this->SkyAtmosphereViewLutTexture.IsValid())
+		if (PooledSkyViewLutTexture.IsValid())
 		{
-			SkyViewLutTextureFound = this->SkyAtmosphereViewLutTexture->GetRHI();
-			SkyViewLutWidth = float(this->SkyAtmosphereViewLutTexture->GetDesc().GetSize().X);
-			SkyViewLutHeight = float(this->SkyAtmosphereViewLutTexture->GetDesc().GetSize().Y);
+			SkyViewLutTextureFound = PooledSkyViewLutTexture->GetRHI();
+			SkyViewLutWidth = float(PooledSkyViewLutTexture->GetDesc().GetSize().X);
+			SkyViewLutHeight = float(PooledSkyViewLutTexture->GetDesc().GetSize().Y);
 		}
 		ViewUniformShaderParameters.SkyViewLutSizeAndInvSize = FVector4f(SkyViewLutWidth, SkyViewLutHeight, 1.0f / SkyViewLutWidth, 1.0f / SkyViewLutHeight);
 
@@ -1497,7 +1639,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyAtmosphereTopRadiusKm = AtmosphereSetup.TopRadiusKm;
 
 		FSkyAtmosphereViewSharedUniformShaderParameters OutParameters;
-		SetupSkyAtmosphereViewSharedUniformShaderParameters(*this, SkyAtmosphereSceneProxy, OutParameters);
+		SetupSkyAtmosphereViewSharedUniformShaderParameters(*this, PooledCameraAerialPerspectiveVolume.GetReference(), SkyAtmosphereSceneProxy, OutParameters);
 		ViewUniformShaderParameters.SkyAtmosphereAerialPerspectiveStartDepthKm = OutParameters.AerialPerspectiveStartDepthKm;
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeSizeAndInvSize = OutParameters.CameraAerialPerspectiveVolumeSizeAndInvSize;
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeDepthResolution = OutParameters.CameraAerialPerspectiveVolumeDepthResolution;
@@ -1530,19 +1672,6 @@ void FViewInfo::SetupUniformBufferParameters(
 				ClearAtmosphereLightData(Index);
 			}
 		}
-
-		// Regular view sampling of the SkyViewLUT. This is only changed when sampled from a sky material for the real time reflection capture around sky light position)
-		// The LUT covers all azimuths, so a world aligned referential does not lose resolution and keeps the LUT independent of the camera rotation.
-		FVector3f SkyCameraTranslatedWorldOrigin;
-		FMatrix44f SkyViewLutReferential;
-		FVector4f TempSkyPlanetData;
-		AtmosphereSetup.ComputeViewData(
-			InViewMatrices.GetViewOrigin(), InViewMatrices.GetPreViewTranslation(), FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f),
-			SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
-		// LWC_TODO: Precision loss
-		ViewUniformShaderParameters.SkyPlanetTranslatedWorldCenterAndViewHeight = FVector4f(TempSkyPlanetData);
-		ViewUniformShaderParameters.SkyCameraTranslatedWorldOrigin = SkyCameraTranslatedWorldOrigin;
-		ViewUniformShaderParameters.SkyViewLutReferential = SkyViewLutReferential;
 	}
 	else
 	{
@@ -1561,9 +1690,6 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKm = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereCameraAerialPerspectiveVolumeDepthSliceLengthKmInv = 1.0f;
 		ViewUniformShaderParameters.SkyAtmosphereApplyCameraAerialPerspectiveVolume = 0.0f;
-		ViewUniformShaderParameters.SkyCameraTranslatedWorldOrigin = ViewUniformShaderParameters.TranslatedWorldCameraOrigin;
-		ViewUniformShaderParameters.SkyPlanetTranslatedWorldCenterAndViewHeight = FVector4f(ForceInitToZero);
-		ViewUniformShaderParameters.SkyViewLutReferential = FMatrix44f::Identity;
 
 		if(Scene)
 		{
@@ -1616,10 +1742,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	ViewUniformShaderParameters.CameraAerialPerspectiveVolumeMieOnlySampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	ViewUniformShaderParameters.CameraAerialPerspectiveVolumeRayOnlySampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 
-	ViewUniformShaderParameters.AtmosphereTransmittanceTexture = OrBlack2DIfNull(AtmosphereTransmittanceTexture);
-	ViewUniformShaderParameters.AtmosphereIrradianceTexture = OrBlack2DIfNull(AtmosphereIrradianceTexture);
-	ViewUniformShaderParameters.AtmosphereInscatterTexture = OrBlack3DIfNull(AtmosphereInscatterTexture);
-
 	ViewUniformShaderParameters.AtmosphereTransmittanceTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	ViewUniformShaderParameters.AtmosphereIrradianceTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	ViewUniformShaderParameters.AtmosphereInscatterTextureSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
@@ -1660,7 +1782,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	ViewUniformShaderParameters.MaterialMaxEmissiveValue = MaterialMaxEmissiveValue;
-	ViewUniformShaderParameters.PostVolumeUserFlags = FinalPostProcessSettings.UserFlags;
 
 	// This should probably be in SetupCommonViewUniformBufferParameters, but drags in too many dependencies
 	UpdateNoiseTextureParameters(ViewUniformShaderParameters);
@@ -1671,34 +1792,7 @@ void FViewInfo::SetupUniformBufferParameters(
 		SetupDefaultGlobalDistanceFieldUniformBufferParameters(ViewUniformShaderParameters);
 	}
 
-	int32 VolumetricFogViewGridPixelSize;
-	int32 VolumetricFogResourceGridPixelSize;
-	const FIntVector VolumetricFogResourceGridSize = GetVolumetricFogResourceGridSize(*this, VolumetricFogResourceGridPixelSize);
-	const FIntVector VolumetricFogViewGridSize = GetVolumetricFogViewGridSize(*this, VolumetricFogViewGridPixelSize);
-	const FVector2f ViewRectSize = FVector2f(ViewRect.Size());
-
 	SetupVolumetricFogUniformBufferParameters(ViewUniformShaderParameters);
-	ViewUniformShaderParameters.VolumetricFogViewGridUVToPrevViewRectUV = FVector2f::One();
-	ViewUniformShaderParameters.VolumetricFogPrevViewGridRectUVToResourceUV = FVector2f::One();
-	ViewUniformShaderParameters.VolumetricFogPrevUVMax = FVector2f::One();
-	ViewUniformShaderParameters.VolumetricFogPrevUVMaxForTemporalBlend = FVector2f::One();
-	ViewUniformShaderParameters.VolumetricFogPrevResourceGridSize = FVector3f(VolumetricFogResourceGridSize);
-	if (ViewState)
-	{
-		// Compute LightScatteringViewGridUVToViewRectVolumeUV, for the current frame resolution and volume texture resolution according to grid size.
-		FVector2f LightScatteringViewGridUVToViewRectVolumeUV = ViewRectSize / (FVector2f(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y) * VolumetricFogViewGridPixelSize);
-
-		// Due to dynamic resolution scaling, the previous frame might have had a different screen to volume UV due to padding not being aligned on resolution changes.
-		// This effectively correct history samples to account for the change as a ratio of current volume UV to history volume UV.
-		ViewUniformShaderParameters.VolumetricFogViewGridUVToPrevViewRectUV = ViewState->PrevLightScatteringViewGridUVToViewRectVolumeUV / LightScatteringViewGridUVToViewRectVolumeUV;
-
-		ViewUniformShaderParameters.VolumetricFogPrevViewGridRectUVToResourceUV = ViewState->VolumetricFogPrevViewGridRectUVToResourceUV;
-		ViewUniformShaderParameters.VolumetricFogPrevUVMax = ViewState->VolumetricFogPrevUVMax;
-		ViewUniformShaderParameters.VolumetricFogPrevUVMaxForTemporalBlend = ViewState->VolumetricFogPrevUVMaxForTemporalBlend;
-		ViewUniformShaderParameters.VolumetricFogPrevResourceGridSize = FVector3f(ViewState->VolumetricFogPrevResourceGridSize);
-	}
-	ViewUniformShaderParameters.VolumetricFogScreenToResourceUV = FVector2f(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y) / FVector2f(VolumetricFogResourceGridSize.X, VolumetricFogResourceGridSize.Y);
-	ViewUniformShaderParameters.VolumetricFogUVMax = GetFroxelGridUVMaxForSampling(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogResourceGridPixelSize);
 
 	SetupPrecomputedVolumetricLightmapUniformBufferParameters(Scene, Family->EngineShowFlags, ViewUniformShaderParameters);
 
@@ -1732,86 +1826,6 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.SkyLightVolumetricScatteringIntensity = SkyLight.VolumetricScatteringIntensity;
 	}
 
-	// Setup view's shared sampler for material texture sampling.
-	float FinalMaterialTextureMipBias;
-	{
-		const float GlobalMipBias = UTexture2D::GetGlobalMipMapLODBias();
-
-		FinalMaterialTextureMipBias = GlobalMipBias;
-
-		if (bIsValidTextureGroupSamplerFilters && !FMath::IsNearlyZero(MaterialTextureMipBias))
-		{
-			ViewUniformShaderParameters.MaterialTextureMipBias = MaterialTextureMipBias;
-			ViewUniformShaderParameters.MaterialTextureDerivativeMultiply = FMath::Pow(2.0f, MaterialTextureMipBias);
-
-			FinalMaterialTextureMipBias += MaterialTextureMipBias;
-		}
-
-		// Protect access to the view state sampler caches when called from multiple tasks.
-		static FCriticalSection CS;
-		FScopeLock Lock(&CS);
-
-		FSamplerStateRHIRef WrappedSampler = nullptr;
-		FSamplerStateRHIRef ClampedSampler = nullptr;
-
-		if (FMath::Abs(FinalMaterialTextureMipBias - GlobalMipBias) < KINDA_SMALL_NUMBER)
-		{
-			WrappedSampler = Wrap_WorldGroupSettings->SamplerStateRHI;
-			ClampedSampler = Clamp_WorldGroupSettings->SamplerStateRHI;
-		}
-		else if (ViewState && FMath::Abs(ViewState->MaterialTextureCachedMipBias - FinalMaterialTextureMipBias) < KINDA_SMALL_NUMBER)
-		{
-			WrappedSampler = ViewState->MaterialTextureBilinearWrapedSamplerCache;
-			ClampedSampler = ViewState->MaterialTextureBilinearClampedSamplerCache;
-		}
-		else
-		{
-			check(bIsValidTextureGroupSamplerFilters);
-
-			WrappedSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(WorldTextureGroupSamplerFilter, AM_Wrap,  AM_Wrap,  AM_Wrap,  FinalMaterialTextureMipBias, WorldTextureGroupMaxAnisotropy));
-			ClampedSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(WorldTextureGroupSamplerFilter, AM_Clamp, AM_Clamp, AM_Clamp, FinalMaterialTextureMipBias, WorldTextureGroupMaxAnisotropy));
-		}
-
-		// At this point, a sampler must be set.
-		check(WrappedSampler.IsValid());
-		check(ClampedSampler.IsValid());
-
-		ViewUniformShaderParameters.MaterialTextureBilinearWrapedSampler = WrappedSampler;
-		ViewUniformShaderParameters.MaterialTextureBilinearClampedSampler = ClampedSampler;
-
-		// Update view state's cached sampler.
-		if (ViewState && ViewState->MaterialTextureBilinearWrapedSamplerCache != WrappedSampler)
-		{
-			ViewState->MaterialTextureCachedMipBias = FinalMaterialTextureMipBias;
-			ViewState->MaterialTextureBilinearWrapedSamplerCache = WrappedSampler;
-			ViewState->MaterialTextureBilinearClampedSamplerCache = ClampedSampler;
-		}
-
-		// Landscape global resources
-		{
-			FSamplerStateRHIRef WeightmapSampler = nullptr;
-			if (ViewState && FMath::Abs(ViewState->LandscapeCachedMipBias - FinalMaterialTextureMipBias) < KINDA_SMALL_NUMBER)
-			{
-				// use cached sampler
-				WeightmapSampler = ViewState->LandscapeWeightmapSamplerCache;
-			}
-			else
-			{
-				// create a new one
-				ESamplerFilter Filter = bIsValidTextureGroupSamplerFilters ? TerrainWeightmapTextureGroupSamplerFilter : SF_AnisotropicPoint;
-				WeightmapSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(Filter, AM_Clamp, AM_Clamp, AM_Clamp, FinalMaterialTextureMipBias));
-			}
-			check(WeightmapSampler.IsValid());
-			ViewUniformShaderParameters.LandscapeWeightmapSampler = WeightmapSampler;
-
-			if (ViewState)
-			{
-				ViewState->LandscapeCachedMipBias = FinalMaterialTextureMipBias;
-				ViewState->LandscapeWeightmapSamplerCache = WeightmapSampler;
-			}
-		}
-	}
-
 	{
 		ensureMsgf(TemporalJitterSequenceLength == 1 || IsTemporalAccumulationBasedMethod(AntiAliasingMethod) || (CustomRenderPass && FSceneCaptureCustomRenderPassUserData::Get(CustomRenderPass).bMainViewResolution),
 			TEXT("TemporalJitterSequenceLength = %i is invalid"), TemporalJitterSequenceLength);
@@ -1823,35 +1837,6 @@ void FViewInfo::SetupUniformBufferParameters(
 			TemporalJitterPixels.X,
 			TemporalJitterPixels.Y);
 	}
-
-	{
-		float ResolutionFraction = float(ViewRect.Width()) / float(UnscaledViewRect.Width());
-		
-		// When the primary upscaler is not temporal AA, the resolution is the same between the rendering pass
-		// and the post processing pass after upscaling. No need to modify the ResolutionFractionAndInv.
-		// When ResolutionFraction > 1.0, it is used for other purpose, e.g., in Shadow. 
-		if (PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale
-			&& ResolutionFraction < 1.0f)
-		{
-			ResolutionFraction = 1.0f;
-		}
-
-		ViewUniformShaderParameters.ResolutionFractionAndInv.X = ResolutionFraction;
-		ViewUniformShaderParameters.ResolutionFractionAndInv.Y = 1.0f / ResolutionFraction;
-	}
-
-	uint32 FrameIndex = 0;
-	uint32 OutputFrameIndex = 0;
-	if (ViewState)
-	{
-		FrameIndex = ViewState->GetFrameIndex();
-		OutputFrameIndex = ViewState->GetOutputFrameIndex();
-	}
-
-	// TODO(GA): kill StateFrameIndexMod8 because this is only a scalar bit mask with StateFrameIndex anyway.
-	ViewUniformShaderParameters.StateFrameIndexMod8 = FrameIndex % 8;
-	ViewUniformShaderParameters.StateFrameIndex = FrameIndex;
-	ViewUniformShaderParameters.StateOutputFrameIndex = OutputFrameIndex;
 
 	{
 		// If rendering in stereo, the other stereo passes uses the left eye's translucency lighting volume.
@@ -1870,19 +1855,6 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.TranslucencyLightingVolumeInvSize[CascadeIndex] = FVector4f(FVector3f(1.0f) / VolumeSize, VolumeVoxelSize);
 		}
 	}
-	
-	ViewUniformShaderParameters.PreExposure = PreExposure;
-	ViewUniformShaderParameters.OneOverPreExposure = 1.f / PreExposure;
-
-	ViewUniformShaderParameters.DepthOfFieldFocalDistance = FinalPostProcessSettings.DepthOfFieldFocalDistance;
-	ViewUniformShaderParameters.DepthOfFieldSensorWidth = FinalPostProcessSettings.DepthOfFieldSensorWidth;
-	ViewUniformShaderParameters.DepthOfFieldFocalRegion = FinalPostProcessSettings.DepthOfFieldFocalRegion;
-	// clamped to avoid div by 0 in shader
-	ViewUniformShaderParameters.DepthOfFieldNearTransitionRegion = FMath::Max(0.01f, FinalPostProcessSettings.DepthOfFieldNearTransitionRegion);
-	// clamped to avoid div by 0 in shader
-	ViewUniformShaderParameters.DepthOfFieldFarTransitionRegion = FMath::Max(0.01f, FinalPostProcessSettings.DepthOfFieldFarTransitionRegion);
-	ViewUniformShaderParameters.DepthOfFieldScale = FinalPostProcessSettings.DepthOfFieldScale;
-	ViewUniformShaderParameters.DepthOfFieldFocalLength = 50.0f;
 
 	// Subsurface
 	{
@@ -1962,67 +1934,16 @@ void FViewInfo::SetupUniformBufferParameters(
 		ViewUniformShaderParameters.DemosaicVposOffset = CVarDemosaicVposOffset.GetValueOnRenderThread();
 	}
 
-	ViewUniformShaderParameters.DecalDepthBias = CVarDecalDepthBias.GetValueOnRenderThread() * InViewMatrices.GetPerProjectionDepthThicknessScale();
-
-	ViewUniformShaderParameters.IndirectLightingColorScale = FVector3f(FinalPostProcessSettings.IndirectLightingColor.R * FinalPostProcessSettings.IndirectLightingIntensity,
-		FinalPostProcessSettings.IndirectLightingColor.G * FinalPostProcessSettings.IndirectLightingIntensity,
-		FinalPostProcessSettings.IndirectLightingColor.B * FinalPostProcessSettings.IndirectLightingIntensity);
-
-	ViewUniformShaderParameters.PrecomputedIndirectLightingColorScale = ViewUniformShaderParameters.IndirectLightingColorScale;
-
-	// If Lumen Dynamic GI is enabled then we don't want GI from Lightmaps
-	// Note: this has the side effect of removing direct lighting from Static Lights
-	if (ShouldRenderLumenDiffuseGI(Scene, *this))
-	{
-		ViewUniformShaderParameters.PrecomputedIndirectLightingColorScale = FVector3f::ZeroVector;
-	}
-
-	ViewUniformShaderParameters.PrecomputedIndirectSpecularColorScale = ViewUniformShaderParameters.IndirectLightingColorScale;
-
-	// If Lumen Reflections are enabled then we don't want precomputed reflections from reflection captures
-	// Note: this has the side effect of removing direct specular from Static Lights
-	if (ShouldRenderLumenReflections(*this, false, false, /* bIncludeStandalone */ false))
-	{
-		ViewUniformShaderParameters.PrecomputedIndirectSpecularColorScale = FVector3f::ZeroVector;
-	}
-
 	ViewUniformShaderParameters.NormalCurvatureToRoughnessScaleBias.X = FMath::Clamp(CVarNormalCurvatureToRoughnessScale.GetValueOnAnyThread(), 0.0f, 2.0f);
 	ViewUniformShaderParameters.NormalCurvatureToRoughnessScaleBias.Y = FMath::Clamp(CVarNormalCurvatureToRoughnessBias.GetValueOnAnyThread(), -1.0f, 1.0f);
 	ViewUniformShaderParameters.NormalCurvatureToRoughnessScaleBias.Z = FMath::Clamp(CVarNormalCurvatureToRoughnessExponent.GetValueOnAnyThread(), .05f, 20.0f);
 
-	ViewUniformShaderParameters.RenderingReflectionCaptureMask = bIsReflectionCapture ? 1.0f : 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapture = 0.0f;
 	ViewUniformShaderParameters.RealTimeReflectionCapturePreExposure = EyeAdaptation::GetCachedLightingPreExposure();
 
 	ViewUniformShaderParameters.bPrimitiveAlphaHoldoutEnabled = IsPrimitiveAlphaHoldoutEnabled(*this);
 
-	ViewUniformShaderParameters.AmbientCubemapTint = FinalPostProcessSettings.AmbientCubemapTint;
-	ViewUniformShaderParameters.AmbientCubemapIntensity = FinalPostProcessSettings.AmbientCubemapIntensity;
-
-	ViewUniformShaderParameters.CircleDOFParams = DiaphragmDOF::CircleDofHalfCoc(*this);
-
 	ViewUniformShaderParameters.SceneColorTextureFormatQuantizationError = ComputePixelFormatQuantizationError(SceneTexturesConfig.ColorFormat);
-
-	FSkyLightSceneProxy* SkyLight = ReflectionExtension ? ReflectionExtension->GetSkyLight() : nullptr;
-	if (SkyLight)
-	{
-
-		float SkyPreExposureInv = 1.0f;
-		if (SkyLight->bRealTimeCaptureEnabled)
-		{
-			SkyPreExposureInv = 1.0f / EyeAdaptation::GetCachedLightingPreExposure();
-		}
-
-		// Setup the sky color mulitpler, and use it to nullify the sky contribution in case SkyLighting is disabled.
-		// Note: we cannot simply select the base pass shader permutation skylight=0 because we would need to trigger bScenesPrimitivesNeedStaticMeshElementUpdate.
-		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
-		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
-		ViewUniformShaderParameters.SkyLightColor = Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * SkylightScale : FLinearColor::Black;
-	}
-	else
-	{
-		ViewUniformShaderParameters.SkyLightColor = FLinearColor::Black;
-	}
 
 	if (ReflectionExtension && ReflectionExtension->SkyLightSceneData.SkyIrradianceEnvironmentMapSRV)
 	{
@@ -2037,27 +1958,6 @@ void FViewInfo::SetupUniformBufferParameters(
 		(RHIFeatureLevel == ERHIFeatureLevel::ES3_1) &&
 		GMaxRHIFeatureLevel > ERHIFeatureLevel::ES3_1) ? 1.0f : 0.0f;
 
-	// Padding between the left and right eye may be introduced by an HMD, which instanced stereo needs to account for.
-	if ((IStereoRendering::IsStereoEyePass(StereoPass)) && (Family->Views.Num() > 1))
-	{
-		check(Family->Views.Num() >= 2);
-
-		// The static_cast<const FViewInfo*> is fine because when executing this method, we know that
-		// Family::Views point to multiple FViewInfo, since of them is <this>.
-		const float StereoViewportWidth = float(
-			static_cast<const FViewInfo*>(Family->Views[1])->ViewRect.Max.X - 
-			static_cast<const FViewInfo*>(Family->Views[0])->ViewRect.Min.X);
-		const float EyePaddingSize = float(
-			static_cast<const FViewInfo*>(Family->Views[1])->ViewRect.Min.X -
-			static_cast<const FViewInfo*>(Family->Views[0])->ViewRect.Max.X);
-
-		ViewUniformShaderParameters.HMDEyePaddingOffset = (StereoViewportWidth - EyePaddingSize) / StereoViewportWidth;
-	}
-	else
-	{
-		ViewUniformShaderParameters.HMDEyePaddingOffset = 1.0f;
-	}
-
 	ViewUniformShaderParameters.ReflectionCubemapMaxMip = FMath::FloorLog2(UReflectionCaptureComponent::GetReflectionCaptureSize());
 	ViewUniformShaderParameters.AmbientLightingVolumeDiffuseMipCount = GetAmbientLightingVolumeDiffuseMipCount();
 
@@ -2070,8 +1970,6 @@ void FViewInfo::SetupUniformBufferParameters(
 
 	extern FVector GetReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight();
 	ViewUniformShaderParameters.ReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight = (FVector3f)GetReflectionEnvironmentRoughnessMixingScaleBiasAndLargestWeight();
-
-	ViewUniformShaderParameters.StereoPassIndex = StereoViewIndex != INDEX_NONE ? StereoViewIndex : 0;
 
 	{
 		auto XRCamera = GEngine->XRSystem ? GEngine->XRSystem->GetXRCamera() : nullptr;
@@ -2088,16 +1986,6 @@ void FViewInfo::SetupUniformBufferParameters(
 		}
 	}
 
-	if (DrawDynamicFlags & EDrawDynamicFlags::FarShadowCascade)
-	{
-		extern ENGINE_API int32 GFarShadowStaticMeshLODBias;
-		ViewUniformShaderParameters.FarShadowStaticMeshLODBias = GFarShadowStaticMeshLODBias;
-	}
-	else
-	{
-		ViewUniformShaderParameters.FarShadowStaticMeshLODBias = 0;
-	}
-
 	if (GEngine->PreIntegratedSkinBRDFTexture)
 	{
 		const FTextureResource* TextureResource = GEngine->PreIntegratedSkinBRDFTexture->GetResource();
@@ -2106,12 +1994,6 @@ void FViewInfo::SetupUniformBufferParameters(
 			ViewUniformShaderParameters.PreIntegratedBRDF = TextureResource->TextureRHI;
 		}
 	}
-
-	const uint32 VirtualTextureFrameIndex = ViewState ? ViewState->GetFrameIndex() : Family->FrameNumber;
-	const uint32 VirtualTextureFeedbackTileSize = Family->VirtualTextureFeedbackFactor;
-	VirtualTexture::FFeedbackShaderParams Params;
-	VirtualTexture::GetFeedbackShaderParams(VirtualTextureFrameIndex, VirtualTextureFeedbackTileSize, Params);
-	VirtualTexture::UpdateViewUniformShaderParameters(Params, ViewUniformShaderParameters);
 
 	ViewUniformShaderParameters.GlobalVirtualTextureMipBias = FVirtualTextureSystem::Get().GetGlobalMipBias();
 
@@ -2171,11 +2053,11 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 
 	// Hair global resources 
-	SetUpViewHairRenderInfo(*this, ViewUniformShaderParameters.HairRenderInfo, ViewUniformShaderParameters.HairRenderInfoBits, ViewUniformShaderParameters.HairComponents);
 	ViewUniformShaderParameters.HairScatteringLUTTexture = nullptr;
-	if (GSystemTextures.HairLUT0.IsValid() && GSystemTextures.HairLUT0->GetRHI())
+	const TRefCountPtr<IPooledRenderTarget>& HairScatteringLUT = GSystemTextures.HairLUT0;
+	if (HairScatteringLUT.IsValid() && HairScatteringLUT->GetRHI())
 	{
-		ViewUniformShaderParameters.HairScatteringLUTTexture = GSystemTextures.HairLUT0->GetRHI();
+		ViewUniformShaderParameters.HairScatteringLUTTexture = HairScatteringLUT->GetRHI();
 	}
 	ViewUniformShaderParameters.HairScatteringLUTTexture = OrBlack3DIfNull(ViewUniformShaderParameters.HairScatteringLUTTexture);
 	ViewUniformShaderParameters.HairScatteringLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -2237,31 +2119,6 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 	ViewUniformShaderParameters.SimpleVolumeEnvTexture = OrBlack3DIfNull(ViewUniformShaderParameters.SimpleVolumeEnvTexture);
 
-	// Water global resources
-	if (WaterDataBuffer.IsValid() && WaterIndirectionBuffer.IsValid())
-	{
-		ViewUniformShaderParameters.WaterIndirection = WaterIndirectionBuffer.GetReference();
-		ViewUniformShaderParameters.WaterData = WaterDataBuffer.GetReference();
-	}
-	else
-	{
-		ViewUniformShaderParameters.WaterIndirection = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.WaterData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-	}
-	ViewUniformShaderParameters.WaterInfoTextureViewIndex = WaterInfoTextureViewIndex;
-	ViewUniformShaderParameters.WaterViewDataIndex = WaterViewDataIndex;
-
-	if (LandscapePerComponentDataBuffer.IsValid() && LandscapeIndirectionBuffer.IsValid())
-	{
-		ViewUniformShaderParameters.LandscapeIndirection = LandscapeIndirectionBuffer.GetReference();
-		ViewUniformShaderParameters.LandscapePerComponentData = LandscapePerComponentDataBuffer.GetReference();
-	}
-	else
-	{
-		ViewUniformShaderParameters.LandscapeIndirection = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-		ViewUniformShaderParameters.LandscapePerComponentData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
-	}
-
 	ViewUniformShaderParameters.GPUSceneViewId = SceneRendererPrimaryViewId; // TODO: GPUSceneViewId should be deprecated and renamed to SceneRendererPrimaryViewId
 
 	{
@@ -2272,7 +2129,271 @@ void FViewInfo::SetupUniformBufferParameters(
 	}
 }
 
-void FViewInfo::InitRHIResources(uint32 OverrideNumMSAASamples)
+void FViewInfo::SetupViewDependentUniformBufferParameters(
+	const FSceneView& View,
+	const FViewMatrices& InViewMatrices,
+	const FViewMatrices& InPrevViewMatrices,
+	const FViewDependentUniformBufferInputs& Inputs,
+	FViewUniformShaderParameters& ViewUniformShaderParameters)
+{
+	check(View.Family);
+
+#if RHI_RAYTRACING
+	ViewUniformShaderParameters.TranslatedWorldToTLASWorldOffset = Inputs.TLASPreViewTranslation ? FVector3f(*Inputs.TLASPreViewTranslation - InViewMatrices.GetPreViewTranslation()) : FVector3f::ZeroVector;
+#endif
+
+	// Mobile multi-view is not side by side
+	const FIntRect EffectiveViewRect = View.GetMultiViewCount() > 1 ? FIntRect(0, 0, Inputs.ViewRect.Width(), Inputs.ViewRect.Height()) : Inputs.ViewRect;
+
+	// TODO: We should use a view and previous view uniform buffer to avoid code duplication and keep consistency
+	View.SetupCommonViewUniformBufferParameters(
+		ViewUniformShaderParameters,
+		Inputs.BufferSize,
+		Inputs.NumSceneColorMSAASamples,
+		EffectiveViewRect,
+		InViewMatrices,
+		InPrevViewMatrices
+	);
+
+	// After SetupCommonViewUniformBufferParameters, which resets it.
+	ViewUniformShaderParameters.bCheckerboardSubsurfaceProfileRendering = Inputs.bCheckerboardSubsurfaceRendering ? 1.0f : 0.0f;
+
+	FScene* Scene = View.Family->Scene ? View.Family->Scene->GetRenderScene() : nullptr;
+
+	if (ShouldRenderSkyAtmosphere(Scene, View.Family->EngineShowFlags))
+	{
+		// Regular view sampling of the SkyViewLUT. This is only changed when sampled from a sky material for the real time reflection capture around sky light position)
+		// The LUT covers all azimuths, so a world aligned referential does not lose resolution and keeps the LUT independent of the camera rotation.
+		const FAtmosphereSetup& AtmosphereSetup = Scene->GetSkyAtmosphereSceneInfo()->GetSkyAtmosphereSceneProxy().GetAtmosphereSetup();
+		FVector3f SkyCameraTranslatedWorldOrigin;
+		FMatrix44f SkyViewLutReferential;
+		FVector4f TempSkyPlanetData;
+		AtmosphereSetup.ComputeViewData(
+			InViewMatrices.GetViewOrigin(), InViewMatrices.GetPreViewTranslation(), FVector3f(1.0f, 0.0f, 0.0f), FVector3f(0.0f, 1.0f, 0.0f),
+			SkyCameraTranslatedWorldOrigin, TempSkyPlanetData, SkyViewLutReferential);
+		// LWC_TODO: Precision loss
+		ViewUniformShaderParameters.SkyPlanetTranslatedWorldCenterAndViewHeight = FVector4f(TempSkyPlanetData);
+		ViewUniformShaderParameters.SkyCameraTranslatedWorldOrigin = SkyCameraTranslatedWorldOrigin;
+		ViewUniformShaderParameters.SkyViewLutReferential = SkyViewLutReferential;
+	}
+	else
+	{
+		ViewUniformShaderParameters.SkyCameraTranslatedWorldOrigin = ViewUniformShaderParameters.TranslatedWorldCameraOrigin;
+		ViewUniformShaderParameters.SkyPlanetTranslatedWorldCenterAndViewHeight = FVector4f(ForceInitToZero);
+		ViewUniformShaderParameters.SkyViewLutReferential = FMatrix44f::Identity;
+	}
+
+	ViewUniformShaderParameters.AtmosphereTransmittanceTexture = OrBlack2DIfNull(View.AtmosphereTransmittanceTexture);
+	ViewUniformShaderParameters.AtmosphereIrradianceTexture = OrBlack2DIfNull(View.AtmosphereIrradianceTexture);
+	ViewUniformShaderParameters.AtmosphereInscatterTexture = OrBlack3DIfNull(View.AtmosphereInscatterTexture);
+
+	ViewUniformShaderParameters.PostVolumeUserFlags = View.FinalPostProcessSettings.UserFlags;
+
+	int32 VolumetricFogViewGridPixelSize;
+	const int32 VolumetricFogResourceGridPixelSize = Inputs.VolumetricFogResourceGridPixelSize;
+	const FIntVector VolumetricFogResourceGridSize = Inputs.VolumetricFogResourceGridSize;
+	const FIntVector VolumetricFogViewGridSize = GetVolumetricFogViewGridSize(Inputs.ViewRect.Size(), VolumetricFogViewGridPixelSize);
+	const FVector2f ViewRectSize = FVector2f(Inputs.ViewRect.Size());
+
+	ViewUniformShaderParameters.VolumetricFogViewGridUVToPrevViewRectUV = FVector2f::One();
+	ViewUniformShaderParameters.VolumetricFogPrevViewGridRectUVToResourceUV = FVector2f::One();
+	ViewUniformShaderParameters.VolumetricFogPrevUVMax = FVector2f::One();
+	ViewUniformShaderParameters.VolumetricFogPrevUVMaxForTemporalBlend = FVector2f::One();
+	ViewUniformShaderParameters.VolumetricFogPrevResourceGridSize = FVector3f(VolumetricFogResourceGridSize);
+	if (Inputs.ViewState)
+	{
+		// Compute LightScatteringViewGridUVToViewRectVolumeUV, for the current frame resolution and volume texture resolution according to grid size.
+		FVector2f LightScatteringViewGridUVToViewRectVolumeUV = ViewRectSize / (FVector2f(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y) * VolumetricFogViewGridPixelSize);
+
+		// Due to dynamic resolution scaling, the previous frame might have had a different screen to volume UV due to padding not being aligned on resolution changes.
+		// This effectively correct history samples to account for the change as a ratio of current volume UV to history volume UV.
+		ViewUniformShaderParameters.VolumetricFogViewGridUVToPrevViewRectUV = Inputs.ViewState->PrevLightScatteringViewGridUVToViewRectVolumeUV / LightScatteringViewGridUVToViewRectVolumeUV;
+
+		ViewUniformShaderParameters.VolumetricFogPrevViewGridRectUVToResourceUV = Inputs.ViewState->VolumetricFogPrevViewGridRectUVToResourceUV;
+		ViewUniformShaderParameters.VolumetricFogPrevUVMax = Inputs.ViewState->VolumetricFogPrevUVMax;
+		ViewUniformShaderParameters.VolumetricFogPrevUVMaxForTemporalBlend = Inputs.ViewState->VolumetricFogPrevUVMaxForTemporalBlend;
+		ViewUniformShaderParameters.VolumetricFogPrevResourceGridSize = FVector3f(Inputs.ViewState->VolumetricFogPrevResourceGridSize);
+	}
+
+	ViewUniformShaderParameters.VolumetricFogScreenToResourceUV = FVector2f(VolumetricFogViewGridSize.X, VolumetricFogViewGridSize.Y) / FVector2f(VolumetricFogResourceGridSize.X, VolumetricFogResourceGridSize.Y);
+	ViewUniformShaderParameters.VolumetricFogUVMax = GetFroxelGridUVMaxForSampling(ViewRectSize, VolumetricFogResourceGridSize, VolumetricFogResourceGridPixelSize);
+
+	if (!FMath::IsNearlyZero(Inputs.MaterialTextureMipBias))
+	{
+		ViewUniformShaderParameters.MaterialTextureMipBias = Inputs.MaterialTextureMipBias;
+		ViewUniformShaderParameters.MaterialTextureDerivativeMultiply = FMath::Pow(2.0f, Inputs.MaterialTextureMipBias);
+	}
+
+	ViewUniformShaderParameters.MaterialTextureBilinearWrapedSampler = Inputs.MaterialTextureBilinearWrapedSampler;
+	ViewUniformShaderParameters.MaterialTextureBilinearClampedSampler = Inputs.MaterialTextureBilinearClampedSampler;
+	ViewUniformShaderParameters.LandscapeWeightmapSampler = Inputs.LandscapeWeightmapSampler;
+
+	{
+		float ResolutionFraction = float(Inputs.ViewRect.Width()) / float(View.UnscaledViewRect.Width());
+		
+		// When the primary upscaler is not temporal AA, the resolution is the same between the rendering pass
+		// and the post processing pass after upscaling. No need to modify the ResolutionFractionAndInv.
+		// When ResolutionFraction > 1.0, it is used for other purpose, e.g., in Shadow. 
+		if (View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale
+			&& ResolutionFraction < 1.0f)
+		{
+			ResolutionFraction = 1.0f;
+		}
+
+		ViewUniformShaderParameters.ResolutionFractionAndInv.X = ResolutionFraction;
+		ViewUniformShaderParameters.ResolutionFractionAndInv.Y = 1.0f / ResolutionFraction;
+	}
+
+	uint32 FrameIndex = 0;
+	uint32 OutputFrameIndex = 0;
+	if (Inputs.ViewState)
+	{
+		FrameIndex = Inputs.ViewState->GetFrameIndex();
+		OutputFrameIndex = Inputs.ViewState->GetOutputFrameIndex();
+	}
+
+	// TODO(GA): kill StateFrameIndexMod8 because this is only a scalar bit mask with StateFrameIndex anyway.
+	ViewUniformShaderParameters.StateFrameIndexMod8 = FrameIndex % 8;
+	ViewUniformShaderParameters.StateFrameIndex = FrameIndex;
+	ViewUniformShaderParameters.StateOutputFrameIndex = OutputFrameIndex;
+
+	ViewUniformShaderParameters.PreExposure = Inputs.PreExposure;
+	ViewUniformShaderParameters.OneOverPreExposure = 1.f / Inputs.PreExposure;
+
+	ViewUniformShaderParameters.DepthOfFieldFocalDistance = View.FinalPostProcessSettings.DepthOfFieldFocalDistance;
+	ViewUniformShaderParameters.DepthOfFieldSensorWidth = View.FinalPostProcessSettings.DepthOfFieldSensorWidth;
+	ViewUniformShaderParameters.DepthOfFieldFocalRegion = View.FinalPostProcessSettings.DepthOfFieldFocalRegion;
+	// clamped to avoid div by 0 in shader
+	ViewUniformShaderParameters.DepthOfFieldNearTransitionRegion = FMath::Max(0.01f, View.FinalPostProcessSettings.DepthOfFieldNearTransitionRegion);
+	// clamped to avoid div by 0 in shader
+	ViewUniformShaderParameters.DepthOfFieldFarTransitionRegion = FMath::Max(0.01f, View.FinalPostProcessSettings.DepthOfFieldFarTransitionRegion);
+	ViewUniformShaderParameters.DepthOfFieldScale = View.FinalPostProcessSettings.DepthOfFieldScale;
+	ViewUniformShaderParameters.DepthOfFieldFocalLength = 50.0f;
+
+	ViewUniformShaderParameters.DecalDepthBias = CVarDecalDepthBias.GetValueOnRenderThread() * InViewMatrices.GetPerProjectionDepthThicknessScale();
+
+	ViewUniformShaderParameters.IndirectLightingColorScale = FVector3f(View.FinalPostProcessSettings.IndirectLightingColor.R * View.FinalPostProcessSettings.IndirectLightingIntensity,
+		View.FinalPostProcessSettings.IndirectLightingColor.G * View.FinalPostProcessSettings.IndirectLightingIntensity,
+		View.FinalPostProcessSettings.IndirectLightingColor.B * View.FinalPostProcessSettings.IndirectLightingIntensity);
+
+	ViewUniformShaderParameters.PrecomputedIndirectLightingColorScale = ViewUniformShaderParameters.IndirectLightingColorScale;
+
+	// If Lumen Dynamic GI is enabled then we don't want GI from Lightmaps
+	// Note: this has the side effect of removing direct lighting from Static Lights
+	if (ShouldRenderLumenDiffuseGI(Scene, View))
+	{
+		ViewUniformShaderParameters.PrecomputedIndirectLightingColorScale = FVector3f::ZeroVector;
+	}
+
+	ViewUniformShaderParameters.PrecomputedIndirectSpecularColorScale = ViewUniformShaderParameters.IndirectLightingColorScale;
+
+	// If Lumen Reflections are enabled then we don't want precomputed reflections from reflection captures
+	// Note: this has the side effect of removing direct specular from Static Lights
+	const bool bSkipTracingDataCheck = false;
+	const bool bSkipProjectCheck = false;
+	const bool bIncludeStandalone = false;
+	if (ShouldRenderLumenReflections(View, bSkipTracingDataCheck, bSkipProjectCheck, bIncludeStandalone))
+	{
+		ViewUniformShaderParameters.PrecomputedIndirectSpecularColorScale = FVector3f::ZeroVector;
+	}
+
+	ViewUniformShaderParameters.RenderingReflectionCaptureMask = View.bIsReflectionCapture ? 1.0f : 0.0f;
+
+	ViewUniformShaderParameters.AmbientCubemapTint = View.FinalPostProcessSettings.AmbientCubemapTint;
+	ViewUniformShaderParameters.AmbientCubemapIntensity = View.FinalPostProcessSettings.AmbientCubemapIntensity;
+
+	ViewUniformShaderParameters.CircleDOFParams = DiaphragmDOF::CircleDofHalfCoc(View, Inputs.ViewRect);
+
+	const FReflectionEnvironmentSceneExtension* ReflectionExtension = Scene ? &Scene->GetExtension<FReflectionEnvironmentSceneExtension>() : nullptr;
+	const FSkyLightSceneProxy* SkyLight = ReflectionExtension ? ReflectionExtension->GetSkyLight() : nullptr;
+	if (SkyLight)
+	{
+		float SkyPreExposureInv = 1.0f;
+		if (SkyLight->bRealTimeCaptureEnabled)
+		{
+			SkyPreExposureInv = 1.0f / EyeAdaptation::GetCachedLightingPreExposure();
+		}
+
+		// Setup the sky color mulitpler, and use it to nullify the sky contribution in case SkyLighting is disabled.
+		// Note: we cannot simply select the base pass shader permutation skylight=0 because we would need to trigger bScenesPrimitivesNeedStaticMeshElementUpdate.
+		// However, this would need to be done per view (showflag is per view) and this is not possible today as it is selected within the scene. 
+		// So we simply nullify the sky light diffuse contribution. Reflection are handled by the indirect lighting render pass.
+		ViewUniformShaderParameters.SkyLightColor = View.Family->EngineShowFlags.SkyLighting ? SkyLight->GetEffectiveLightColor() * SkyPreExposureInv * View.SkylightScale : FLinearColor::Black;
+	}
+	else
+	{
+		ViewUniformShaderParameters.SkyLightColor = FLinearColor::Black;
+	}
+
+	// Padding between the left and right eye may be introduced by an HMD, which instanced stereo needs to account for.
+	if ((IStereoRendering::IsStereoEyePass(View.StereoPass)) && (View.Family->Views.Num() > 1))
+	{
+		check(View.Family->Views.Num() >= 2);
+
+		// The static_cast<const FViewInfo*> is fine because when executing this method, we know that
+		// View.Family::Views point to multiple FViewInfo, since of them is <this>.
+		const float StereoViewportWidth = float(
+			static_cast<const FViewInfo*>(View.Family->Views[1])->ViewRect.Max.X - 
+			static_cast<const FViewInfo*>(View.Family->Views[0])->ViewRect.Min.X);
+		const float EyePaddingSize = float(
+			static_cast<const FViewInfo*>(View.Family->Views[1])->ViewRect.Min.X -
+			static_cast<const FViewInfo*>(View.Family->Views[0])->ViewRect.Max.X);
+
+		ViewUniformShaderParameters.HMDEyePaddingOffset = (StereoViewportWidth - EyePaddingSize) / StereoViewportWidth;
+	}
+	else
+	{
+		ViewUniformShaderParameters.HMDEyePaddingOffset = 1.0f;
+	}
+
+	ViewUniformShaderParameters.StereoPassIndex = View.StereoViewIndex != INDEX_NONE ? View.StereoViewIndex : 0;
+
+	if (Inputs.DrawDynamicFlags & EDrawDynamicFlags::FarShadowCascade)
+	{
+		extern ENGINE_API int32 GFarShadowStaticMeshLODBias;
+		ViewUniformShaderParameters.FarShadowStaticMeshLODBias = GFarShadowStaticMeshLODBias;
+	}
+	else
+	{
+		ViewUniformShaderParameters.FarShadowStaticMeshLODBias = 0;
+	}
+
+	const uint32 VirtualTextureFrameIndex = Inputs.ViewState ? Inputs.ViewState->GetFrameIndex() : View.Family->FrameNumber;
+	const uint32 VirtualTextureFeedbackTileSize = View.Family->VirtualTextureFeedbackFactor;
+	VirtualTexture::FFeedbackShaderParams Params;
+	VirtualTexture::GetFeedbackShaderParams(VirtualTextureFrameIndex, VirtualTextureFeedbackTileSize, Params);
+	VirtualTexture::UpdateViewUniformShaderParameters(Params, ViewUniformShaderParameters);
+
+	SetUpViewHairRenderInfo(View, Inputs.ViewRect, ViewUniformShaderParameters.HairRenderInfo, ViewUniformShaderParameters.HairRenderInfoBits, ViewUniformShaderParameters.HairComponents);
+
+	// Water global resources
+	if (View.WaterDataBuffer.IsValid() && View.WaterIndirectionBuffer.IsValid())
+	{
+		ViewUniformShaderParameters.WaterIndirection = View.WaterIndirectionBuffer.GetReference();
+		ViewUniformShaderParameters.WaterData = View.WaterDataBuffer.GetReference();
+	}
+	else
+	{
+		ViewUniformShaderParameters.WaterIndirection = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.WaterData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+	}
+
+	ViewUniformShaderParameters.WaterInfoTextureViewIndex = View.WaterInfoTextureViewIndex;
+	ViewUniformShaderParameters.WaterViewDataIndex = View.WaterViewDataIndex;
+
+	if (View.LandscapePerComponentDataBuffer.IsValid() && View.LandscapeIndirectionBuffer.IsValid())
+	{
+		ViewUniformShaderParameters.LandscapeIndirection = View.LandscapeIndirectionBuffer.GetReference();
+		ViewUniformShaderParameters.LandscapePerComponentData = View.LandscapePerComponentDataBuffer.GetReference();
+	}
+	else
+	{
+		ViewUniformShaderParameters.LandscapeIndirection = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+		ViewUniformShaderParameters.LandscapePerComponentData = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI;
+	}
+}
+
+void FViewInfo::InitRHIResources()
 {
 	FBox VolumeBounds[TVC_MAX];
 
@@ -2288,12 +2409,17 @@ void FViewInfo::InitRHIResources(uint32 OverrideNumMSAASamples)
 		TVC_MAX,
 		*CachedViewUniformShaderParameters);
 
-	if (OverrideNumMSAASamples > 0)
-	{
-		CachedViewUniformShaderParameters->NumSceneColorMSAASamples = OverrideNumMSAASamples;
-	}
-
 	CreateViewUniformBuffers(*CachedViewUniformShaderParameters);
+
+	if (FMath::IsNearlyZero(CachedViewUniformShaderParameters->MaterialTextureMipBias))
+	{
+		DerivedViewLandscapeWeightmapSampler = CachedViewUniformShaderParameters->LandscapeWeightmapSampler;
+	}
+	else
+	{
+		const ESamplerFilter Filter = bIsValidTextureGroupSamplerFilters ? TerrainWeightmapTextureGroupSamplerFilter : SF_AnisotropicPoint;
+		DerivedViewLandscapeWeightmapSampler = RHICreateSamplerState(FSamplerStateInitializerRHI(Filter, AM_Clamp, AM_Clamp, AM_Clamp, UTexture2D::GetGlobalMipMapLODBias()));
+	}
 
 	const int32 TranslucencyLightingVolumeDim = GetTranslucencyLightingVolumeDim();
 
@@ -2305,16 +2431,16 @@ void FViewInfo::InitRHIResources(uint32 OverrideNumMSAASamples)
 	}
 }
 
-void FViewInfo::CreateViewUniformBuffers(const FViewUniformShaderParameters& Params)
+void FViewInfo::CreateViewUniformBuffers(FSceneView& View, const FViewUniformShaderParameters& Params, const FViewInfo* InstancedView)
 {
-	ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Params, SceneViewInitOptions.BufferUsage);
-	if (bShouldBindInstancedViewUB)
+	View.ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(Params, View.SceneViewInitOptions.BufferUsage);
+	if (View.bShouldBindInstancedViewUB)
 	{
 		FInstancedViewUniformShaderParameters LocalInstancedViewUniformShaderParameters;
 		//always copy the left/primary view in array index 0
 		InstancedViewParametersUtils::CopyIntoInstancedViewParameters(LocalInstancedViewUniformShaderParameters, Params, 0);
 
-		if (const FViewInfo* InstancedView = GetInstancedView())
+		if (InstancedView)
 		{
 			// Copy instanced view (usually right view) into array index 1
 			checkf(InstancedView->CachedViewUniformShaderParameters.IsValid(), TEXT("Instanced view should have had its RHI resources initialized first. Check InitViews order."));
@@ -2326,7 +2452,7 @@ void FViewInfo::CreateViewUniformBuffers(const FViewUniformShaderParameters& Par
 			InstancedViewParametersUtils::CopyIntoInstancedViewParameters(LocalInstancedViewUniformShaderParameters, Params, 1);
 		}
 
-		InstancedViewUniformBuffer = TUniformBufferRef<FInstancedViewUniformShaderParameters>::CreateUniformBufferImmediate(LocalInstancedViewUniformShaderParameters, UniformBuffer_SingleFrame);
+		View.InstancedViewUniformBuffer = TUniformBufferRef<FInstancedViewUniformShaderParameters>::CreateUniformBufferImmediate(LocalInstancedViewUniformShaderParameters, UniformBuffer_SingleFrame);
 	}
 }
 
@@ -2377,16 +2503,6 @@ void FViewInfo::BeginRenderView() const
 	}
 }
 
-FViewShaderParameters FViewInfo::GetShaderParameters() const
-{
-	FViewShaderParameters Parameters;
-	Parameters.View = ViewUniformBuffer;
-	Parameters.InstancedView = InstancedViewUniformBuffer;
-	// if we're a part of the stereo pair, make sure that the pointer isn't bogus
-	checkf(InstancedViewUniformBuffer.IsValid() || !bShouldBindInstancedViewUB, TEXT("A view that is a part of the stereo pair has bogus state for InstancedView."));
-	return Parameters;
-}
-
 const FViewInfo* FViewInfo::GetPrimaryView() const
 {
 	// It is valid for this function to return itself if it's already the primary view.
@@ -2400,11 +2516,6 @@ const FViewInfo* FViewInfo::GetPrimaryView() const
 }
 
 extern TUniformBufferRef<FMobileDirectionalLightShaderParameters>& GetNullMobileDirectionalLightShaderParameters();
-
-FViewInfo* FViewInfo::CreateSnapshot(EViewSnapshotType Type) const
-{
-	return ViewSnapshotCache::Create(this, Type);
-}
 
 FInt32Range FViewInfo::GetDynamicMeshElementRange(SceneData::FPrimitiveId ScenePrimitiveId) const
 {
@@ -3179,7 +3290,6 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 	// Copy the individual views.
 	Views.Empty(Inputs.Views.Num());
-	ViewOwnedData.Empty(Inputs.Views.Num());
 	for (int32 ViewIndex = 0;ViewIndex < Inputs.Views.Num();ViewIndex++)
 	{
 		const FViewRenderInputs& ViewInputs = Inputs.Views[ViewIndex];
@@ -3197,7 +3307,6 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 		// Construct a FViewInfo with the FSceneView properties.
 		FViewInfo* ViewInfo = &Views.Emplace_GetRef(ViewInputs.View.Get(), ViewInputs.PostProcess);
-		FViewOwnedData& OwnedData = ViewOwnedData.AddDefaulted_GetRef();
 		ViewFamily.Views[ViewIndex] = ViewInfo;
 		ViewInfo->Family = &ViewFamily;
 
@@ -3209,8 +3318,7 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 		ViewInfo->FFTBloomKernelTexture = ViewInputs.FFTBloomKernelTexture;
 		ViewInfo->FilmGrainTexture = ViewInputs.FilmGrainTexture;
-		OwnedData.CustomVisibilityQuery = ViewInputs.CustomVisibilityQuery;
-		ViewInfo->CustomVisibilityQuery = OwnedData.CustomVisibilityQuery.GetReference();
+		ViewInfo->CustomVisibilityQuery = ViewInputs.CustomVisibilityQuery.GetReference();
 		ViewInfo->bSceneCaptureMainViewJitter = ViewInputs.bSceneCaptureMainViewJitter;
 		ViewInfo->bFogOnlyOnRenderedOpaque = ViewInputs.bFogOnlyOnRenderedOpaque;
 		SetTextureGroupSamplerFilters(*ViewInfo, Inputs);
@@ -5223,6 +5331,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 			Pass.DispatchPassSetup(
 				Scene,
 				View,
+				View.DynamicPrimitiveCollector,
 				FInstanceCullingContext(GetMeshPassName(PassType), ShaderPlatform, &InstanceCullingManager, ViewIds, bAllowInstanceOcclusionCulling ? View.PrevViewInfo.HZB : nullptr, InstanceCullingMode, CullingFlags, EBatchProcessingMode::UnCulled, HierarchicalCullingQuery),
 				PassType,
 				BasePassDepthStencilAccess,
@@ -6081,18 +6190,20 @@ void FRendererModule::PrefetchNaniteResource(const Nanite::FResources* Resource,
 
 const FViewMatrices& FRendererModule::GetPreviousViewMatrices(const FSceneView& View)
 {
-	if (ensure(View.bIsViewInfo))
+	const FViewInfo* ViewInfo = FViewInfo::FromSceneView(View);
+	if (ensure(ViewInfo))
 	{
-		return static_cast<const FViewInfo&>(View).PrevViewInfo.ViewMatrices;
+		return ViewInfo->PrevViewInfo.ViewMatrices;
 	}
 	return View.ViewMatrices;
 }
 
 const FGlobalDistanceFieldParameterData* FRendererModule::GetGlobalDistanceFieldParameterData(const FSceneView& View)
 {
-	if (ensure(View.bIsViewInfo))
+	const FViewInfo* ViewInfo = FViewInfo::FromSceneView(View);
+	if (ensure(ViewInfo))
 	{
-		return &static_cast<const FViewInfo&>(View).GlobalDistanceFieldInfo.ParameterData;
+		return &ViewInfo->GlobalDistanceFieldInfo.ParameterData;
 	}
 	return nullptr;
 }

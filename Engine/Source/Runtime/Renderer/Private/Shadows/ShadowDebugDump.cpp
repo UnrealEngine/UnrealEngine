@@ -13,6 +13,7 @@
 #include "SceneRendering.h"
 #include "ScenePrivate.h"
 #include "ShadowRendering.h"
+#include "Shadows/ShadowRasterView.h"
 #include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogShadowDebugDump, Log, All);
@@ -378,11 +379,12 @@ namespace UE::Shadow::Debug
 		}
 	}
 
-	/** bViewSetUpThisFrame: whether ShadowDepthView was created this frame; otherwise it may point at a recycled or freed snapshot. */
-	static void AppendViewUniformBuffer(FString& Out, const FString& Key, const FProjectedShadowInfo& Shadow, bool bViewSetUpThisFrame)
+	static void AppendViewUniformBuffer(FString& Out, const FString& Key, const FProjectedShadowInfo& Shadow)
 	{
-		const FViewUniformShaderParameters* Parameters = bViewSetUpThisFrame && Shadow.ShadowDepthView ? Shadow.ShadowDepthView->CachedViewUniformShaderParameters.Get() : nullptr;
-		Out += FString::Printf(TEXT("[Shadow] %s ShadowDepthView=%d\n"), *Key, Parameters != nullptr);
+		// The key stays ShadowDepthView so dumps compare line by line with existing baselines.
+		const FViewUniformShaderParameters* Parameters = Shadow.RasterView ? Shadow.RasterView->GetDebugUniformParameters() : nullptr;
+		ensureMsgf(Parameters || !Shadow.RasterView, TEXT("The raster view was built without the dump pending, so its uniform buffer parameters were not kept"));
+		Out += FString::Printf(TEXT("[Shadow] %s ShadowDepthView=%d\n"), *Key, Shadow.RasterView != nullptr);
 		if (Parameters)
 		{
 			AppendParameterFields(Out, *FViewUniformShaderParameters::FTypeInfo::GetStructMetadata(), reinterpret_cast<const uint8*>(Parameters), TEXT("  "));
@@ -398,6 +400,12 @@ namespace UE::Shadow::Debug
 			return false;
 		}
 		return true;
+	}
+
+	bool IsDumpPending()
+	{
+		check(IsInRenderingThread());
+		return !GDumpState.ArmedLabel.IsEmpty() || (!GDumpState.ActiveLabel.IsEmpty() && GDumpState.ActiveFrame == GFrameNumberRenderThread);
 	}
 
 	void DumpRendererShadows(FSceneRenderer& Renderer)
@@ -477,11 +485,7 @@ namespace UE::Shadow::Debug
 		{
 			AppendShadowRequest(Requests, Keyed.Key, *Keyed.Shadow);
 			AppendMeshDrawCommands(MeshDrawCommands, Keyed.Key, Renderer.Scene, *Keyed.Shadow, CommandLines);
-			// A cached preshadow persists across frames and keeps the ShadowDepthView of the last frame that set it up. This frame set it up
-			// only if it is visible, and then it is in the preshadow cache pass (AllocateShadowDepthTargets); every other shadow is new this frame.
-			// zach-lint: allow lookup-in-loop one-shot debug dump over the few cached preshadows
-			const bool bViewSetUpThisFrame = !Keyed.Shadow->bAllocatedInPreshadowCache || Renderer.SortedShadowsForShadowDepthPass.PreshadowCache.Shadows.Contains(Keyed.Shadow);
-			AppendViewUniformBuffer(ViewUniformBuffer, Keyed.Key, *Keyed.Shadow, bViewSetUpThisFrame);
+			AppendViewUniformBuffer(ViewUniformBuffer, Keyed.Key, *Keyed.Shadow);
 		}
 
 		const FString Directory = FPaths::ProjectSavedDir() / TEXT("ShadowDumps") / GDumpState.ActiveLabel;

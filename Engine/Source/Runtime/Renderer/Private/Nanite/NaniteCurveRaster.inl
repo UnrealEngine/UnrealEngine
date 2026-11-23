@@ -362,7 +362,7 @@ IMPLEMENT_GLOBAL_SHADER(FNaniteCurveTileWrite, "/Engine/Private/Nanite/NaniteRas
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-static void SetCurveCommonParameters(FRDGBuilder& GraphBuilder, const FViewInfo& View, const Nanite::FCurveResources& Resources, FNaniteCurveCommonParameters& Out)
+static void SetCurveCommonParameters(FRDGBuilder& GraphBuilder, const FSceneView& View, const Nanite::FCurveResources& Resources, FNaniteCurveCommonParameters& Out)
 {
 	Out.View = View.ViewUniformBuffer;
 	Out.RasterViewSize = Resources.OutCoverage->Desc.Extent;
@@ -476,7 +476,7 @@ void FRenderer::AddPass_CurveTiledRasterize(
 	// per view resources
 	const FCurveResources& Resources = DispatchContext.CurveResources;
 	const FGlobalShaderMap* ShaderMap = SharedContext.ShaderMap;
-	const FViewInfo& View = SceneView;
+	const FSceneView& View = SceneView;
 
 	// per view constants
 	const uint32 NumTilesX = Resources.NumTilesX;
@@ -734,7 +734,7 @@ void FRenderer::AddPass_CurveDebug(const FDispatchContext& DispatchContext)
 	// per view resources
 	const FCurveResources& Resources = DispatchContext.CurveResources;
 	const FGlobalShaderMap* ShaderMap = SharedContext.ShaderMap;
-	const FViewInfo& View = SceneView;
+	const FSceneView& View = SceneView;
 
 	// per view constants
 	const uint32 NumTilesX = Resources.NumTilesX;

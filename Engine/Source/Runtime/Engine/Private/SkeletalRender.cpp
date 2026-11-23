@@ -143,9 +143,9 @@ void FSkeletalMeshObject::UpdateMinDesiredLODLevel(const FSceneView* View, const
 	}
 
 	const bool bMultiView = View->Family->AllViews.Num() > 1;
-	// A single view's shadow snapshot repeats a vote already cast serially, but from parallel tasks without the lock.
-	const bool bIsShadowSnapshot = View->GetSnapshotOriginView() != nullptr;
-	if (bIsShadowSnapshot && !bMultiView)
+	// A view derived from a single main view (a shadow raster view) repeats a vote already cast serially, but from parallel tasks without the lock.
+	const bool bIsDerivedView = View->GetOriginView() != nullptr;
+	if (bIsDerivedView && !bMultiView)
 	{
 		return;
 	}

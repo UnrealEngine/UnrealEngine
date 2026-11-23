@@ -121,7 +121,8 @@ extern uint32 PackMaterialBitFlags(const FMaterial& Material, uint32 BoundTarget
 void DispatchLumenMeshCapturePass(
 	FRDGBuilder& GraphBuilder,
 	FScene& Scene,
-	FViewInfo* SharedView,
+	const FViewInfo& MainView,
+	const FSceneView& CardCaptureView,
 	TArrayView<const FCardPageRenderData> CardPagesToRender,
 	const Nanite::FRasterResults& RasterResults,
 	const Nanite::FRasterContext& RasterContext,

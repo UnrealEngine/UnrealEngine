@@ -85,6 +85,12 @@ namespace Nanite
 	struct FPackedView;
 }
 
+namespace UE::Shadow
+{
+	class FShadowRasterView;
+	enum class ERasterSubjectKind : uint8;
+}
+
 namespace ShadowRendering
 {
 	// Use Shadow stencil mask is set to 0x07u instead of 0xFF so that that highest bit can be used for Substrate classification without clearing the stencil bit for pre-shadow/per-object static shadow mask
@@ -333,16 +339,11 @@ class FProjectedShadowInfo : public FRefCountedObject
 public:
 	typedef TArray<const FPrimitiveSceneInfo*,SceneRenderingAllocator> PrimitiveArrayType;
 
-	/** 
-	 * The view to be used when rendering this shadow's depths. 
-	 * WARNING: This view is a bastardization of the 'main view' - i.e., the view used to render the visible geometry (or one of them in the case of multi-view, e.g., split screen)
-	 * the only substantial differences are that the _view_ matrix is overridden (using the 'HackOverrideViewMatrixForShadows')
-	 * and the 'HackRemoveTemporalAAProjectionJitter' has been called, to presumably remove the AA Jitter.
-	 * IT DOES NOT contain the correct shadow projection matrix, PreViewTranslation, or much else that you would expect.
-	 * Instead use the GetShadowDepthRenderingViewMatrices() function to get these for rendering shadows.
-	 * Main reason for this state of affairs is to facilitate code that depends on the 'main' view matrices for LOD calculations in various places.
+	/**
+	 * The view this shadow gathers and rasterizes its meshes with; null for shadows that rasterize no CPU-gathered meshes.
+	 * It keeps the main view's origin and projection for LOD; the shadow's own projection comes from GetShadowDepthRenderingViewMatrices().
 	 */
-	FViewInfo* ShadowDepthView;
+	UE::Shadow::FShadowRasterView* RasterView = nullptr;
 
 	/** The depth or color targets this shadow was rendered to. */
 	FShadowMapRenderTargets RenderTargets;
@@ -358,9 +359,7 @@ public:
 	/** A translation that is applied to world-space before transforming by one of the shadow matrices. */
 	FVector PreShadowTranslation;
 
-	/** 
-	 * The view matrix of the shadow, ALSO used as an override to the main view's view matrix when rendering the shadow depth pass. 
-	 */
+	/** The view matrix of the shadow; also the view rotation of its raster view. */
 	FMatrix TranslatedWorldToView;
 
 	/** View space to clip space. Excluding border area. */
@@ -688,7 +687,7 @@ public:
 		const FSceneRenderer* SceneRender) const;
 
 	/**
-	* Renders the shadow subject depth, to a particular hacked view
+	* Renders the shadow subject depth
 	*/
 	void RenderDepth(
 		FRDGBuilder& GraphBuilder,
@@ -772,6 +771,15 @@ public:
 	* @return TRUE if this shadow info has any casting subject prims to render
 	*/
 	bool HasSubjectPrims() const;
+
+	/** Scale of the main view's LOD distance factor for this shadow's meshes. */
+	float GetLODDistanceFactor() const;
+
+	/** True if this shadow gathers translucent or heterogeneous volume subjects. */
+	bool HasTranslucentOrHeterogeneousVolumeSubjects() const
+	{
+		return !SubjectTranslucentPrimitives.IsEmpty() || !SubjectHeterogeneousVolumePrimitives.IsEmpty();
+	}
 
 	/**
 	 * Adds a primitive to the shadow's receiver list.
@@ -865,9 +873,6 @@ public:
 	 */	
 	const FPrimitiveSceneInfo* GetParentSceneInfo() const { return ParentSceneInfo; }
 
-	/** Creates a new view from the pool and caches it in ShadowDepthView for depth rendering. */
-	void SetupShadowDepthView(FSceneRenderer* SceneRenderer);
-
 	EShadowDepthType GetShadowDepthType() const 
 	{
 		EShadowDepthType ShadowDepthType = bVSM ? EShadowDepthType::VSM : EShadowDepthType::None;
@@ -899,15 +904,6 @@ public:
 
 	float GetMaxNonFarCascadeDistance() const { return MaxNonFarCascadeDistance; }
 
-	void BuildRenderingCommands(
-		FRDGBuilder& GraphBuilder,
-		FGPUScene& GPUScene,
-		FInstanceCullingDrawParams& InstanceCullingDrawParams)
-	{
-		ShadowDepthView->DynamicPrimitiveCollector.Commit();
-		return ShadowDepthPass.BuildRenderingCommands(GraphBuilder, GPUScene, InstanceCullingDrawParams);
-	}
-
 	/** Check if we need to set the scissor rect to exclude portion of the CSM slices outside the view frustum */
 	bool ShouldUseCSMScissorOptim() const;
 
@@ -925,6 +921,9 @@ public:
 	 * Finds a relevant view for a shadow
 	 */
 	const FViewInfo* FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const;
+
+	/** The index in SceneRendererViews of the view FindViewForShadow returns. */
+	int32 FindViewIndexForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const;
 
 	/** Get the densely-packed CSMShadowDepthReuse array index for this shadow. */
 	FORCEINLINE int32 GetCSMShadowDepthReuseIndex() const
@@ -1045,13 +1044,6 @@ private:
 		const FRenderTargetBindingSlots& RenderTargets,
 		const FMeshPassProcessorRenderState& DrawRenderState);
 
-	float GetLODDistanceFactor() const;
-
-	/**
-	* Modifies the passed in view for this shadow
-	*/
-	void ModifyViewForShadow(FViewInfo* FoundView) const;
-
 	friend class FVirtualShadowMapArray;
 	void BeginRenderView(FRDGBuilder& GraphBuilder, FScene* Scene);
 
@@ -1112,10 +1104,11 @@ private:
 	/** Updates object buffers needed by ray traced distance field shadows. */
 	int32 UpdateShadowCastingObjectBuffers() const;
 
-	/** Gathers dynamic mesh elements for the given primitive array. */
+	/** Gathers dynamic mesh elements for the given primitive array. Views holds one element, the raster view of SubjectKind. */
 	bool GatherDynamicMeshElementsArray(
 		FMeshElementCollector& Collector,
 		const PrimitiveArrayType& PrimitiveArray, 
+		UE::Shadow::ERasterSubjectKind SubjectKind,
 		const TArray<const FSceneView*>& Views,
 		const FSceneViewFamily& ViewFamily,
 		TArray<FMeshBatchAndRelevance,SceneRenderingAllocator>& OutDynamicMeshElements,

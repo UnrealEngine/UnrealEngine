@@ -37,27 +37,29 @@ static int32 GetCompositeTemporalUpsampleDepthFactor(FIntPoint OutputResolution)
 	return 0;
 }
 
-const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples)
+FCompositePrimitiveView::FCompositePrimitiveView(const FViewInfo& ParentView, const FIntRect& InViewRect)
+	: View(ParentView.CreateDerivedSceneView())
+	, ViewRect(InViewRect)
 {
-	FViewInfo* View = ParentView.CreateSnapshot();
+}
 
-	// Patch view rect.
-	View->ViewRect = ViewRect;
+const FCompositePrimitiveView& CreateCompositePrimitiveView(FRDGBuilder& GraphBuilder, const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples)
+{
+	FCompositePrimitiveView& CompositeView = *GraphBuilder.AllocObject<FCompositePrimitiveView>(ParentView, ViewRect);
+	FSceneView& View = CompositeView.View;
 
-	// Override pre exposure to 1.0f, because rendering after tonemapper. 
-	View->PreExposure = 1.0f;
-
-	// Kills material texture mipbias because after TAA.
-	View->MaterialTextureMipBias = 0.0f;
-
-	if (IsTemporalAccumulationBasedMethod(View->AntiAliasingMethod))
+	if (IsTemporalAccumulationBasedMethod(View.AntiAliasingMethod))
 	{
-		View->ViewMatrices.HackRemoveTemporalAAProjectionJitter();
+		View.ViewMatrices.HackRemoveTemporalAAProjectionJitter();
 	}
 
-	View->InitRHIResources(NumMSAASamples);
+	FViewUniformShaderParameters Parameters;
+	ParentView.SetupDerivedViewUniformBufferParameters(View, ViewRect, ParentView.ViewState, CompositeView.PreExposure, Parameters);
+	Parameters.NumSceneColorMSAASamples = NumMSAASamples;
+	// Not CreateDerivedViewUniformBuffers: the composite view of a stereo eye binds the parent's instanced view like the parent does.
+	FViewInfo::CreateViewUniformBuffers(View, Parameters, ParentView.GetInstancedView());
 
-	return View;
+	return CompositeView;
 }
 
 class FTemporalUpsampleDepthPS : public FGlobalShader
@@ -278,7 +280,7 @@ void TemporalUpscaleDepthPass(
 		FIntRect ViewRect = InSceneColor.ViewRect;
 
 		// Upscale factor of the depth buffer that might be needed.
-		const float UpscaleFactor = float(View.ViewRect.Width()) / float(InOutSceneDepth.ViewRect.Width());
+		const float UpscaleFactor = float(ViewRect.Width()) / float(InOutSceneDepth.ViewRect.Width());
 
 		// Upscale factor shouldn't be higher than there is TAA samples, or that means there will be unrendered pixels.
 		const int32 ComputeMaxUpsampleFactorDueToTAA = FMath::FloorToInt(FMath::Sqrt(float(View.TemporalJitterSequenceLength) / (UpscaleFactor * UpscaleFactor)));
@@ -304,7 +306,8 @@ void TemporalUpscaleDepthPass(
 
 
 			FTemporalUpsampleDepthPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FTemporalUpsampleDepthPS::FParameters>();
-			PassParameters->View = View.ViewUniformBuffer;
+			const FCompositePrimitiveView& CompositeView = CreateCompositePrimitiveView(GraphBuilder, View, ViewRect, 1);
+			PassParameters->View = CompositeView.View.ViewUniformBuffer;
 			PassParameters->Depth = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(InOutSceneDepth));
 			PassParameters->History = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(History));
 			PassParameters->DepthTextureJitter = SceneDepthJitter;
@@ -366,7 +369,7 @@ void TemporalUpscaleDepthPass(
 
 // Populate the MSAA depth buffer from depth buffer or temporally upscaled depth buffer
 void PopulateDepthPass(FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
+	const FSceneView& View,
 	const FScreenPassTexture& InSceneColor,
 	const FScreenPassTexture& InSceneDepth,
 	FRDGTextureRef OutPopColor,
@@ -408,11 +411,12 @@ void PopulateDepthPass(FRDGBuilder& GraphBuilder,
 	PermutationVector.Set<FPopulateCompositeDepthPS::FUseMSAADimension>(NumMSAASamples > 1);
 	PermutationVector.Set< FPopulateCompositeDepthPS::FForceDebugDrawColorOutput>(bForceDrawColor);
 	PermutationVector.Set< FPopulateCompositeDepthPS::FUseMetalMSAAHDRDecodeDim>(NumMSAASamples > 1 && bForceDrawColor && bUseMetalPlatformHDRDecode);
-	TShaderMapRef<FPopulateCompositeDepthPS> PixelShader(View.ShaderMap, PermutationVector);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	TShaderMapRef<FPopulateCompositeDepthPS> PixelShader(ShaderMap, PermutationVector);
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,
-		View.ShaderMap,
+		ShaderMap,
 		RDG_EVENT_NAME("PopulateDepth %dx%d%s",
 			OutputViewRect.Width(),
 			OutputViewRect.Height(),

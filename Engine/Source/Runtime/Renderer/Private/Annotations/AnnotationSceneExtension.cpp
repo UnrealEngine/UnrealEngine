@@ -383,13 +383,15 @@ void FAnnotationSceneExtensionRenderer::DrawInPass(
 	const EAnnotationPass Pass,
 	FRHICommandList& RHICmdList,
 	const FMeshPassProcessorRenderState& DrawRenderState,
-	const FViewInfo& View,
+	const FSceneView& View,
 	const EBlendModeFilter::Type Filter,
 	const ESceneDepthPriorityGroup DepthPriorityGroup,
 	const uint32 NumInstances,
 	const bool bWriteAlphaCoverage) const
 {
-	const FSimpleElementCollector* Elements = GetPassElements(Pass, View);
+	const FViewInfo* RendererView = FViewInfo::FromSceneView(View);
+	check(RendererView);
+	const FSimpleElementCollector* Elements = GetPassElements(Pass, *RendererView);
 	if (Elements)
 	{
 		Elements->DrawBatchedElements(RHICmdList, DrawRenderState, View, Filter, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);

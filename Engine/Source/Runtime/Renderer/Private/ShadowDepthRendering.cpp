@@ -87,6 +87,7 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "ShadowRendering.h"
 #include "Shadows/ShadowSceneRenderer.h"
+#include "Shadows/ShadowRasterView.h"
 #include "Shadows/CSMSceneExtension.h"
 #include "ShowFlags.h"
 #include "Stats/Stats.h"
@@ -1169,7 +1170,7 @@ void FProjectedShadowInfo::BeginRenderView(FRDGBuilder& GraphBuilder, FScene* Sc
 {
 	if (DependentView)
 	{
-		const ERHIFeatureLevel::Type FeatureLevel = ShadowDepthView->FeatureLevel;
+		const ERHIFeatureLevel::Type FeatureLevel = DependentView->GetFeatureLevel();
 		if (GetFeatureLevelShadingPath(FeatureLevel) == EShadingPath::Deferred)
 		{
 			extern TSet<IPersistentViewUniformBufferExtension*> PersistentViewUniformBufferExtensions;
@@ -1305,11 +1306,12 @@ void FProjectedShadowInfo::RenderDepth(
 		}
 	}
 
-	const ERHIFeatureLevel::Type FeatureLevel = ShadowDepthView->FeatureLevel;
+	const FViewInfo& MainView = RasterView->GetMainView();
+	const ERHIFeatureLevel::Type FeatureLevel = MainView.FeatureLevel;
 	BeginRenderView(GraphBuilder, Scene);
 
 	FShadowDepthPassParameters* PassParameters = GraphBuilder.AllocParameters<FShadowDepthPassParameters>();
-	PassParameters->View = ShadowDepthView->ViewUniformBuffer;
+	PassParameters->View = RasterView->GetViewUniformBuffer();
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
 		ShadowDepthTexture,
 		ERenderTargetLoadAction::ELoad,
@@ -1321,7 +1323,7 @@ void FProjectedShadowInfo::RenderDepth(
 		// Copy in depths of static primitives before we render movable primitives.
 		FMeshPassProcessorRenderState DrawRenderState;
 		SetStateForShadowDepth(GetShadowDepthType(), DrawRenderState);
-		CopyCachedShadowMap(GraphBuilder, *ShadowDepthView, SceneRenderer, PassParameters->RenderTargets, DrawRenderState);
+		CopyCachedShadowMap(GraphBuilder, MainView, SceneRenderer, PassParameters->RenderTargets, DrawRenderState);
 	}
 
 	PassParameters->VirtualShadowMap = SceneRenderer->VirtualShadowMapArray.GetUniformBuffer(0);
@@ -1331,14 +1333,14 @@ void FProjectedShadowInfo::RenderDepth(
 	case EShadingPath::Deferred:
 	{
 		auto* ShadowDepthPassParameters = GraphBuilder.AllocParameters<FShadowDepthPassUniformParameters>();
-		SetupShadowDepthPassUniformBuffer(this, GraphBuilder, *ShadowDepthView, *ShadowDepthPassParameters);
+		SetupShadowDepthPassUniformBuffer(this, GraphBuilder, MainView, *ShadowDepthPassParameters);
 		PassParameters->DeferredPassUniformBuffer = GraphBuilder.CreateUniformBuffer(ShadowDepthPassParameters);
 	}
 	break;
 	case EShadingPath::Mobile:
 	{
 		auto* ShadowDepthPassParameters = GraphBuilder.AllocParameters<FMobileShadowDepthPassUniformParameters>();
-		SetupShadowDepthPassUniformBuffer(this, GraphBuilder, *ShadowDepthView, *ShadowDepthPassParameters);
+		SetupShadowDepthPassUniformBuffer(this, GraphBuilder, MainView, *ShadowDepthPassParameters);
 		PassParameters->MobilePassUniformBuffer = GraphBuilder.CreateUniformBuffer(ShadowDepthPassParameters);
 	}
 	break;
@@ -1469,48 +1471,12 @@ float FProjectedShadowInfo::GetLODDistanceFactor() const
 	return Result;
 }
 
-void FProjectedShadowInfo::ModifyViewForShadow(FViewInfo* FoundView) const
+const FViewInfo* FProjectedShadowInfo::FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const
 {
-	FIntRect OriginalViewRect = FoundView->ViewRect;
-	FoundView->ViewRect = GetOuterViewRect();
-
-	FoundView->ViewMatrices.HackRemoveTemporalAAProjectionJitter();
-
-	if (CascadeSettings.bFarShadowCascade)
-	{
-		(int32&)FoundView->DrawDynamicFlags |= (int32)EDrawDynamicFlags::FarShadowCascade;
-	}
-
-	// must match logic in FProjectedShadowInfo::CalcAndUpdateLODToRender(...)
-	FoundView->LODDistanceFactor *= GetLODDistanceFactor();
-
-	// Don't do material texture mip biasing in shadow maps.
-	FoundView->MaterialTextureMipBias = 0;
-
-	FoundView->CachedViewUniformShaderParameters = MakeUnique<FViewUniformShaderParameters>();
-
-	// Override the view matrix so that billboarding primitives will be aligned to the light
-	FoundView->ViewMatrices.HackOverrideViewMatrixForShadows(TranslatedWorldToView);
-	FBox VolumeBounds[TVC_MAX];
-	FoundView->SetupUniformBufferParameters(
-		VolumeBounds,
-		TVC_MAX,
-		*FoundView->CachedViewUniformShaderParameters);
-
-	FoundView->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(*FoundView->CachedViewUniformShaderParameters, UniformBuffer_SingleFrame);
-
-	// we are going to set this back now because we only want the correct view rect for the uniform buffer. For LOD calculations, we want the rendering viewrect and proj matrix.
-	FoundView->ViewRect = OriginalViewRect;
-
-	extern int32 GPreshadowsForceLowestLOD;
-
-	if (bPreShadow && GPreshadowsForceLowestLOD)
-	{
-		(int32&)FoundView->DrawDynamicFlags |= EDrawDynamicFlags::ForceLowestLOD;
-	}
+	return &SceneRendererViews[FindViewIndexForShadow(SceneRendererViews)];
 }
 
-const FViewInfo* FProjectedShadowInfo::FindViewForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const
+int32 FProjectedShadowInfo::FindViewIndexForShadow(TConstArrayView<FViewInfo> SceneRendererViews) const
 {
 	// If the shadow view was pre-selected during setup, return that.
 	if (SelectedViewIndex != INDEX_NONE)
@@ -1519,36 +1485,21 @@ const FViewInfo* FProjectedShadowInfo::FindViewForShadow(TConstArrayView<FViewIn
 		check(!bPerObjectOpaqueShadow);
 		check(bWholeSceneShadow);
 
-		return &SceneRendererViews[SelectedViewIndex];
+		return SelectedViewIndex;
 	}
 
 	// Choose an arbitrary view where this shadow's subject is relevant.
-	const FViewInfo* FoundView = nullptr;
 	for (int32 ViewIndex = 0; ViewIndex < SceneRendererViews.Num(); ViewIndex++)
 	{
-		const FViewInfo* CheckView = &SceneRendererViews[ViewIndex];
-		const FVisibleLightViewInfo& VisibleLightViewInfo = CheckView->VisibleLightInfos[LightSceneInfo->Id];
-		FPrimitiveViewRelevance ViewRel = VisibleLightViewInfo.ProjectedShadowViewRelevanceMap[ShadowId];
-		if (ViewRel.bShadowRelevance)
+		const FVisibleLightViewInfo& VisibleLightViewInfo = SceneRendererViews[ViewIndex].VisibleLightInfos[LightSceneInfo->Id];
+		if (VisibleLightViewInfo.ProjectedShadowViewRelevanceMap[ShadowId].bShadowRelevance)
 		{
-			FoundView = CheckView;
-			break;
+			return ViewIndex;
 		}
 	}
-	check(FoundView);
-	return FoundView;
-}
 
-void FProjectedShadowInfo::SetupShadowDepthView(FSceneRenderer* SceneRenderer)
-{
-	const FViewInfo* FoundView = FindViewForShadow(SceneRenderer->Views);
-	check(FoundView && IsInParallelRenderingThread());
-	FViewInfo* DepthPassView = FoundView->CreateSnapshot(EViewSnapshotType::Shadow);
-	// We are starting a new collection of dynamic primitives for the shadow views.
-	DepthPassView->DynamicPrimitiveCollector = FGPUScenePrimitiveCollector(&SceneRenderer->GetGPUSceneDynamicContext());
-
-	ModifyViewForShadow(DepthPassView);
-	ShadowDepthView = DepthPassView;
+	checkNoEntry();
+	return 0;
 }
 
 void FProjectedShadowInfo::GetShadowTypeNameForDrawEvent(FString& TypeName) const
@@ -1713,7 +1664,6 @@ static void RenderShadowDepthAtlasNanite(
 						Initializer.PrevViewMatrices = Initializer.ViewMatrices;
 						Initializer.HZBTestViewRect = ProjectedShadowInfo->GetInnerViewRect();
 						Initializer.MaxPixelsPerEdgeMultipler = 1.0f / FShadowSceneRenderer::ComputeNaniteShadowsLODScaleFactor();
-						Nanite::SetViewFrameIndex(ProjectedShadowInfo->ShadowDepthView, Initializer);
 
 						// Orthographic shadow projections want depth clamping rather than clipping
 						Initializer.Flags = ProjectedShadowInfo->ShouldClampToNearPlane() ? 0u : NANITE_VIEW_FLAG_NEAR_CLIP;
@@ -1736,7 +1686,11 @@ static void RenderShadowDepthAtlasNanite(
 						UpdatePackedViewParamsFromPrevShadowState(Initializer, PrevShadowState);
 						UpdateCurrentFrameHZB(LightSceneInfo, ShadowKey, ProjectedShadowInfo, nullptr);
 	
-						Nanite::SetCullingViewOverrides(ProjectedShadowInfo->ShadowDepthView, Initializer);
+						if (const UE::Shadow::FShadowRasterView* RasterView = ProjectedShadowInfo->RasterView)
+						{
+							Nanite::SetCullingViewOverrides(RasterView->GetDrawView(UE::Shadow::ERasterSubjectKind::Opaque), RasterView->GetMainView(), Initializer);
+						}
+
 						PackedViews.Add(Nanite::CreatePackedView(Initializer));
 					}
 	

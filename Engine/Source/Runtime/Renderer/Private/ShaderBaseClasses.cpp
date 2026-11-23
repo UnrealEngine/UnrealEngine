@@ -29,11 +29,9 @@ void FMeshMaterialShaderElementData::InitializeMeshMaterialData(const FSceneView
 {
 	InitializeMeshMaterialData();
 
-	if (SceneView)
+	const FViewInfo* ViewInfo = SceneView ? FViewInfo::FromSceneView(*SceneView) : nullptr;
+	if (ViewInfo)
 	{
-		checkSlow(SceneView->bIsViewInfo);
-		const FViewInfo* ViewInfo = (FViewInfo*)SceneView;
-
 		if (StaticMeshId >= 0 && bDitheredLODTransition && !(bAllowStencilDither && ViewInfo->bAllowStencilDither))
 		{
 			if (ViewInfo->StaticMeshFadeOutDitheredLODMap[StaticMeshId])

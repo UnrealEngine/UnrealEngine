@@ -763,7 +763,7 @@ void MarkSceneStencilRects(
 	FRDGBuilder& GraphBuilder,
 	const FRasterContext& RasterContext,
 	FScene& Scene,
-	FViewInfo* SharedView,
+	const FSceneView& View,
 	FIntPoint ViewportSize,
 	uint32 NumRects,
 	FRDGBufferSRVRef RectMinMaxBufferSRV,
@@ -772,7 +772,7 @@ void MarkSceneStencilRects(
 {
 	FNaniteMarkStencilRectsParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteMarkStencilRectsParameters>();
 
-	PassParameters->PS.View = SharedView->ViewUniformBuffer;
+	PassParameters->PS.View = View.ViewUniformBuffer;
 	PassParameters->PS.VisBuffer64 = RasterContext.VisBuffer64;
 
 	PassParameters->PS.RenderTargets.DepthStencil = FDepthStencilBinding(
@@ -782,10 +782,11 @@ void MarkSceneStencilRects(
 		FExclusiveDepthStencil::DepthRead_StencilWrite
 	);
 
-	auto PixelShader = SharedView->ShaderMap->GetShader<FNaniteMarkStencilPS>();
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	auto PixelShader = ShaderMap->GetShader<FNaniteMarkStencilPS>();
 
 	FPixelShaderUtils::AddRasterizeToRectsPass(GraphBuilder,
-		SharedView->ShaderMap,
+		ShaderMap,
 		RDG_EVENT_NAME("Mark Stencil"),
 		PixelShader,
 		PassParameters,
@@ -803,7 +804,7 @@ void EmitSceneDepthRects(
 	FRDGBuilder& GraphBuilder,
 	const FRasterContext& RasterContext,
 	FScene& Scene,
-	FViewInfo* SharedView,
+	const FSceneView& View,
 	FIntPoint ViewportSize,
 	uint32 NumRects,
 	FRDGBufferSRVRef RectMinMaxBufferSRV,
@@ -826,10 +827,11 @@ void EmitSceneDepthRects(
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FShadingMaskExportDim>(false);
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FSkinningDim>(false);
 	PermutationVectorPS.Set<FEmitSceneDepthPS::FCurveSkinningDim>(false);
-	auto PixelShader = SharedView->ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
+	FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(View.GetShaderPlatform());
+	auto PixelShader = ShaderMap->GetShader<FEmitSceneDepthPS>(PermutationVectorPS);
 
 	FPixelShaderUtils::AddRasterizeToRectsPass(GraphBuilder,
-		SharedView->ShaderMap,
+		ShaderMap,
 		RDG_EVENT_NAME("Emit Depth"),
 		PixelShader,
 		PassParameters,

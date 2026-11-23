@@ -60,6 +60,7 @@
 #include "UniformBuffer.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 #include "SceneViewState.h"
+#include "Shadows/ShadowRasterView.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesEnableFrustumVoxelGrid(
 	TEXT("r.HeterogeneousVolumes.FrustumGrid"),
@@ -2782,7 +2783,7 @@ void RasterizeVolumesIntoOrthoVoxelGrid(
 	}
 }
 
-bool ShouldAddToVoxelGrid(const FPrimitiveSceneProxy* Proxy, const FViewInfo& View, const FVoxelGridBuildOptions& BuildOptions)
+bool ShouldAddToVoxelGrid(const FPrimitiveSceneProxy* Proxy, const FSceneView& View, const FVoxelGridBuildOptions& BuildOptions)
 {
 	// TODO: Should only add element if it is within the MaxTraceDistance
 	switch (BuildOptions.VoxelGridBuildMode)
@@ -2844,7 +2845,7 @@ void CollectHeterogeneousVolumeMeshBatches(
 					for (int32 MeshBatchIndex = 0; MeshBatchIndex < MeshBatches.Num(); ++MeshBatchIndex)
 					{
 						const FMeshBatchAndRelevance& MeshBatch = MeshBatches[MeshBatchIndex];
-						if (ShouldAddToVoxelGrid(MeshBatch.PrimitiveSceneProxy, *ProjectedShadowInfo->ShadowDepthView, BuildOptions))
+						if (ShouldAddToVoxelGrid(MeshBatch.PrimitiveSceneProxy, ProjectedShadowInfo->RasterView->GetMainView(), BuildOptions))
 						{
 							HeterogeneousVolumesMeshBatches.FindOrAdd(FVolumetricMeshBatch(MeshBatch.Mesh, MeshBatch.PrimitiveSceneProxy));
 						}

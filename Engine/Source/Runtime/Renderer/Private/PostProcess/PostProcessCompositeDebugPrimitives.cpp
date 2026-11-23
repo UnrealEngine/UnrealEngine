@@ -18,7 +18,12 @@ END_SHADER_PARAMETER_STRUCT()
 
 struct FDebugPrimitivesDrawingContext
 {
-	const FViewInfo* DebugView = nullptr;
+	// Composite primitive view at the output's view rect (see CreateCompositePrimitiveView).
+	const FCompositePrimitiveView* DebugView = nullptr;
+
+	// The parent view's debug primitives, drawn with DebugView.
+	const FSimpleElementCollector* DebugElements = nullptr;
+
 	FRDGTextureRef DebugPrimitiveColor = nullptr;
 	FRDGTextureRef DebugPrimitiveDepth = nullptr;
 
@@ -38,7 +43,7 @@ struct FDebugPrimitivesDrawingContext
 	/** Whether the view's debug primitives or the element drawers have batched elements in the depth priority group. */
 	bool HasPrimitives(ESceneDepthPriorityGroup DepthPriorityGroup) const
 	{
-		if (DebugView->DebugSimpleElementCollector.HasPrimitives(DepthPriorityGroup))
+		if (DebugElements->HasPrimitives(DepthPriorityGroup))
 		{
 			return true;
 		}
@@ -58,10 +63,10 @@ struct FDebugPrimitivesDrawingContext
 	{
 		const uint32 NumInstances = 1;
 		const bool bWriteAlphaCoverage = true;
-		DebugView->DebugSimpleElementCollector.DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
+		DebugElements->DrawBatchedElements(RHICmdList, DrawRenderState, DebugView->View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
 		for (const FElementDrawer* ElementDrawer : ElementDrawers)
 		{
-			ElementDrawer->DrawBatchedElements(RHICmdList, DrawRenderState, *DebugView, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
+			ElementDrawer->DrawBatchedElements(RHICmdList, DrawRenderState, DebugView->View, EBlendModeFilter::OpaqueAndMasked, DepthPriorityGroup, NumInstances, bWriteAlphaCoverage);
 		}
 	}
 };
@@ -83,7 +88,7 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	NumMSAASamples = ViewFamily->SceneTexturesConfig.EditorPrimitiveNumSamples;
 #endif
 
-	const FViewInfo* DebugView = CreateCompositePrimitiveView(View, ViewRect, NumMSAASamples);	
+	const FCompositePrimitiveView* DebugView = &CreateCompositePrimitiveView(GraphBuilder, View, ViewRect, NumMSAASamples);
 
 	// Setup textures
 	const FRDGTextureDesc ColorDesc(FRDGTextureDesc::Create2D(OutputExtent, PF_B8G8R8A8, FClearValueBinding::Transparent, TexCreate_ShaderResource | TexCreate_RenderTargetable, 1, NumMSAASamples));
@@ -105,6 +110,7 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 
 	FDebugPrimitivesDrawingContext Result {};
 	Result.DebugView = DebugView;
+	Result.DebugElements = &View.DebugSimpleElementCollector;
 	Result.ElementDrawers = Inputs.ElementDrawers;
 
 	FRDGTextureRef WorldPrimitiveColor = nullptr;
@@ -120,7 +126,7 @@ static FDebugPrimitivesDrawingContext InitializeDebugPrimitiveTextures(
 	// Finally, PrimitivesColor is resolved into the authoring overlay, unaffected by SceneDepth occlusion (neither dithered nor darkened).
 	{
 		PopulateDepthPass(GraphBuilder,
-						  *DebugView,
+						  DebugView->View,
 						  Inputs.SceneColor,
 						  Inputs.StableSceneDepth,
 						  nullptr,
@@ -161,7 +167,7 @@ static bool DrawDebugPDE(
 	if (bHasWorldPrimitives)
 	{
 		FDebugPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FDebugPrimitivesPassParameters>();
-		PassParameters->View = Context.DebugView->GetShaderParameters();
+		PassParameters->View = Context.DebugView->View.GetShaderParameters();
 		PassParameters->RenderTargets[0] = Context.WorldPrimitiveColor
 			? FRenderTargetBinding(Context.WorldPrimitiveColor, ERenderTargetLoadAction::EClear)
 			: FRenderTargetBinding(Overlay.Color.Texture, ERenderTargetLoadAction::ELoad);
@@ -205,7 +211,7 @@ static bool DrawDebugPDE(
 	if (bHasForegroundPrimitives)
 	{
 		FDebugPrimitivesPassParameters* PassParameters = GraphBuilder.AllocParameters<FDebugPrimitivesPassParameters>();
-		PassParameters->View = Context.DebugView->GetShaderParameters();
+		PassParameters->View = Context.DebugView->View.GetShaderParameters();
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(Context.DebugPrimitiveColor, ERenderTargetLoadAction::EClear);
 		PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(Context.DebugPrimitiveDepth, ERenderTargetLoadAction::EClear, ERenderTargetLoadAction::EClear, FExclusiveDepthStencil::DepthWrite_StencilWrite);
 
@@ -283,14 +289,14 @@ void AddDebugPrimitivePass(
 		FScene* Scene = (FScene*)View.Family->Scene;
 		if (View.Family->EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene && Scene->InstanceCullingOcclusionQueryRenderer)
 		{
-			Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, *Context.DebugView, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth);
+			Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, Context.DebugView->View, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth);
 			bHasDrawn = true;
 		}
 
 		if (Inputs.VirtualShadowMapArray && DebugViewMode == DVSM_ShadowCasters)
 		{
 #if VSM_ENABLE_VISUALIZATION
-			Inputs.VirtualShadowMapArray->RenderShadowCasterBounds(GraphBuilder, *Context.DebugView, ViewIndex, SceneUniformBuffer, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth, Context.UpscaledSceneDepth);
+			Inputs.VirtualShadowMapArray->RenderShadowCasterBounds(GraphBuilder, Context.DebugView->View, ViewIndex, SceneUniformBuffer, OutputViewport.Rect, Context.DebugPrimitiveColor, Context.DebugPrimitiveDepth, Context.UpscaledSceneDepth);
 			bHasDrawn = true;
 #endif
 		}

@@ -1883,11 +1883,10 @@ bool FBasePassMeshProcessor::Process(
 	bool bForceEnableStencilDitherState = false;
 	if (ViewIfDynamicMeshCommand && StaticMeshId >= 0 && MeshBatch.bDitheredLODTransition)
 	{
-		checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
-		const FViewInfo* ViewInfo = static_cast<const FViewInfo*>(ViewIfDynamicMeshCommand);
-		if (ViewInfo->bAllowStencilDither)
+		const FViewInfo& ViewInfo = FViewInfo::FromSceneViewChecked(*ViewIfDynamicMeshCommand);
+		if (ViewInfo.bAllowStencilDither)
 		{
-			if (ViewInfo->StaticMeshFadeOutDitheredLODMap[StaticMeshId] || ViewInfo->StaticMeshFadeInDitheredLODMap[StaticMeshId])
+			if (ViewInfo.StaticMeshFadeOutDitheredLODMap[StaticMeshId] || ViewInfo.StaticMeshFadeInDitheredLODMap[StaticMeshId])
 			{
 				bForceEnableStencilDitherState = true;
 			}
@@ -2180,12 +2179,12 @@ bool FBasePassMeshProcessor::TryAddMeshBatch(const FMeshBatch& RESTRICT MeshBatc
 			// Render volumetric translucent self-shadowing
 			if (AllowTranslucencyPerObjectShadows(GetFeatureLevelShaderPlatform(FeatureLevel)))
 			{
-				checkSlow(ViewIfDynamicMeshCommand && ViewIfDynamicMeshCommand->bIsViewInfo);
-				const FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
+				check(ViewIfDynamicMeshCommand);
+				const FViewInfo& ViewInfo = FViewInfo::FromSceneViewChecked(*ViewIfDynamicMeshCommand);
 
 				const SceneData::FPrimitiveId ScenePrimitiveId = PrimitiveSceneProxy->GetPrimitiveSceneInfo()->GetSceneDataId();
 
-				const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo->TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
+				const FUniformBufferRHIRef* UniformBufferPtr = ViewInfo.TranslucentSelfShadowUniformBufferMap.Find(ScenePrimitiveId);
 
 				FSelfShadowLightCacheElementData ElementData;
 				ElementData.LCI = MeshBatch.LCI;

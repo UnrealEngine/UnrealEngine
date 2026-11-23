@@ -238,16 +238,15 @@ TOptional<uint32> GetOptionalDitheringFlag(
 #endif
 	if (SceneView && StaticMeshId >= 0 && Mesh.bDitheredLODTransition)
 	{
-		checkSlow(SceneView->bIsViewInfo);
-		const FViewInfo* ViewInfo = (FViewInfo*)SceneView;
+		const FViewInfo& ViewInfo = FViewInfo::FromSceneViewChecked(*SceneView);
 
-		if (ViewInfo->bAllowStencilDither)
+		if (ViewInfo.bAllowStencilDither)
 		{
-			if (ViewInfo->StaticMeshFadeOutDitheredLODMap[StaticMeshId])
+			if (ViewInfo.StaticMeshFadeOutDitheredLODMap[StaticMeshId])
 			{
 				return STENCIL_SANDBOX_MASK;
 			}
-			else if (ViewInfo->StaticMeshFadeInDitheredLODMap[StaticMeshId])
+			else if (ViewInfo.StaticMeshFadeInDitheredLODMap[StaticMeshId])
 			{
 				return 0;
 			}
@@ -1014,10 +1013,9 @@ void FDepthPassMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch,
 			{
 				if (FOpaqueVelocityMeshProcessor::PrimitiveHasVelocityForFrame(ShaderPlatform, PrimitiveSceneProxy))
 				{
-					checkSlow(ViewIfDynamicMeshCommand->bIsViewInfo);
-					FViewInfo* ViewInfo = (FViewInfo*)ViewIfDynamicMeshCommand;
+					const FViewInfo& ViewInfo = FViewInfo::FromSceneViewChecked(*ViewIfDynamicMeshCommand);
 
-					if (FOpaqueVelocityMeshProcessor::ViewHasVelocity(*ViewInfo))
+					if (FOpaqueVelocityMeshProcessor::ViewHasVelocity(ViewInfo))
 					{
 						bDraw = false;
 					}

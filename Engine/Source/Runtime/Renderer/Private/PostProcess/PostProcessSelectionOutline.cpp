@@ -190,7 +190,7 @@ void AddSelectionOutlinePass(
 		? FScreenPassTextureViewport(OutlineResolution, FIntRect(FIntPoint::ZeroValue, OutlineResolution))
 		: FScreenPassTextureViewport(Inputs.SceneColor);
 
-	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, bIsInstancedStereoView ? View.ViewRect : OutlineViewport.Rect, NumSamples);
+	const FCompositePrimitiveView& EditorView = CreateCompositePrimitiveView(GraphBuilder, View, bIsInstancedStereoView ? View.ViewRect : OutlineViewport.Rect, NumSamples);
 
 	const FScreenPassTexture StableSceneDepth = Inputs.StableSceneDepth;
 
@@ -280,7 +280,7 @@ void AddSelectionOutlinePass(
 					OverlayOcclusionNaniteDepth,
 					*Scene,
 					View,
-					*EditorView,
+					EditorView,
 					*NaniteRasterResults);
 			}
 
@@ -301,7 +301,7 @@ void AddSelectionOutlinePass(
 
 				if (Pass)
 				{
-					PassParameters->View = EditorView->GetShaderParameters();
+					PassParameters->View = EditorView.View.GetShaderParameters();
 					PassParameters->SceneTextures = Inputs.SceneTextures;
 
 					Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
@@ -363,7 +363,7 @@ void AddSelectionOutlinePass(
 		if (bNaniteEnabled)
 		{
 			// Update editor view to true target view rect
-			Nanite::DrawEditorSelection(GraphBuilder, DepthStencilTexture, OverlayColorTexture.Target, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults, StableSceneDepth.Texture, StableSceneDepth.ViewRect);
+			Nanite::DrawEditorSelection(GraphBuilder, DepthStencilTexture, OverlayColorTexture.Target, *Scene, View, EditorView, SceneUniformBuffer, NaniteRasterResults, StableSceneDepth.Texture, StableSceneDepth.ViewRect);
 		}
 
 		// Render HairStrands outlines

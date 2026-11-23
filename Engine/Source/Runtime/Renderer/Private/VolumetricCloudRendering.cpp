@@ -2534,12 +2534,15 @@ void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& 
 		RenderViewPassParameters->VirtualShadowMap = VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, 0);
 		RenderViewPassParameters->InstanceCulling = InstanceCullingManager.GetDummyInstanceCullingUniformBuffer();
 		RenderViewPassParameters->RenderTargets = CloudRC.RenderTargets;
-		
+
+		// A real-time sky capture renders one non-stereo cube face view, whose uniform buffer is the pass's, with the main view's renderer state.
+		const bool bForceStereoInstancingOff = CloudRC.bIsSkyRealTimeReflectionRendering;
+
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("CloudView (PS) %dx%d", CloudViewportSize.X, CloudViewportSize.Y),
 			RenderViewPassParameters,
 			ERDGPassFlags::Raster,
-			[RenderViewPassParameters, &MainView, bCloudDebugViewModeEnabled,
+			[RenderViewPassParameters, &MainView, bCloudDebugViewModeEnabled, bForceStereoInstancingOff,
 			bShouldViewRenderVolumetricRenderTarget, CloudVolumeMaterialProxy, bSkipAtmosphericLightShadowmap, bSecondAtmosphereLightEnabled, CloudViewportRect](FRHICommandListImmediate& RHICmdList)
 			{
 				RHICmdList.SetViewport((float)CloudViewportRect.Min.X, (float)CloudViewportRect.Min.Y, 0.0f, (float)CloudViewportRect.Max.X, (float)CloudViewportRect.Max.Y, 1.0f);
@@ -2558,7 +2561,7 @@ void FVolumetricCloudSceneRenderer::RenderVolumetricCloudsInternal(FRDGBuilder& 
 						const FPrimitiveSceneProxy* PrimitiveSceneProxy = nullptr;
 						const uint64 DefaultBatchElementMask = ~0ull;
 						PassMeshProcessor.AddMeshBatch(LocalSingleTriangleMesh, DefaultBatchElementMask, PrimitiveSceneProxy);
-					});
+					}, bForceStereoInstancingOff);
 			});
 	}
 }

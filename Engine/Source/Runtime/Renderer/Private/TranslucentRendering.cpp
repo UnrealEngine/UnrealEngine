@@ -1320,10 +1320,13 @@ void SetupDownsampledTranslucencyViewParameters(
 	DownsampledTranslucencyViewParameters.BufferToSceneTextureScale = FVector2f(1.0f / ActualDownsampleX, 1.0f / ActualDownsampleY);
 }
 
-TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
+// ViewRect and PreExposure belong to the view the primitives draw with: View, or a view derived from it such as a composite primitive view.
+static TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
 	const FViewInfo& View,
+	const FIntRect& ViewRect,
+	float PreExposure,
 	const int32 ViewIndex,
 	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 	FRDGTextureRef SceneColorCopyTexture,
@@ -1362,7 +1365,7 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 
 	// Material SSR
 	{
-		float PrevSceneColorPreExposureInvValue = 1.0f / View.PreExposure;
+		float PrevSceneColorPreExposureInvValue = 1.0f / PreExposure;
 
 		if (IsHZBValid(View, EHZBType::FurthestHZB))
 		{
@@ -1461,8 +1464,8 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 			BasePassParameters.VolumetricCloudDepth = GSystemTextures.GetBlackDummy(GraphBuilder);
 		}
 
-		FIntPoint ViewportOffset = View.ViewRect.Min;
-		FIntPoint ViewportExtent = View.ViewRect.Size();
+		FIntPoint ViewportOffset = ViewRect.Min;
+		FIntPoint ViewportExtent = ViewRect.Size();
 
 		// Scene render targets might not exist yet; avoids NaNs.
 		FIntPoint EffectiveBufferSize = View.GetSceneTexturesConfig().Extent;
@@ -1549,6 +1552,55 @@ TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBas
 	Nanite::SetTranslucencyParameters(GraphBuilder, Scene, View, NaniteRaster, BasePassParameters.NaniteTranslucency);
 
 	return GraphBuilder.CreateUniformBuffer(&BasePassParameters);
+}
+
+TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View,
+	const int32 ViewIndex,
+	const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
+	FRDGTextureRef SceneColorCopyTexture,
+	const ESceneTextureSetupMode SceneTextureSetupMode,
+	bool bLumenGIEnabled,
+	const FOITData& OITData,
+	const TArrayView<Nanite::FRasterResults>& NaniteRasterResults,
+	ETranslucencyPass::Type TranslucencyPass)
+{
+	return CreateTranslucentBasePassUniformBuffer(
+		GraphBuilder,
+		Scene,
+		View,
+		View.ViewRect,
+		View.PreExposure,
+		ViewIndex,
+		TranslucencyLightingVolumeTextures,
+		SceneColorCopyTexture,
+		SceneTextureSetupMode,
+		bLumenGIEnabled,
+		OITData,
+		NaniteRasterResults,
+		TranslucencyPass);
+}
+
+TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateDerivedViewTranslucentBasePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FIntRect& DerivedViewRect, float DerivedPreExposure)
+{
+	const FOITData OITData = OIT::CreateOITData(GraphBuilder, View, OITPass_None);
+	const bool bLumenGIEnabled = false;
+	return CreateTranslucentBasePassUniformBuffer(
+		GraphBuilder,
+		nullptr,
+		View,
+		DerivedViewRect,
+		DerivedPreExposure,
+		0,
+		{},
+		nullptr,
+		ESceneTextureSetupMode::None,
+		bLumenGIEnabled,
+		OITData,
+		{},
+		ETranslucencyPass::TPT_MAX);
 }
 
 TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslucentBasePassUniformBuffer(

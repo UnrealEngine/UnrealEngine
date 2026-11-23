@@ -55,7 +55,11 @@ class FMeshDrawCommandPassSetupTaskContext
 public:
 	FMeshDrawCommandPassSetupTaskContext();
 
-	const FViewInfo* View;
+	/** The view mesh commands are generated for. */
+	const FSceneView* View;
+	/** The FViewInfo behind View (View itself unless View is derived from it): the renderer state of the pass. */
+	const FViewInfo* ViewInfo;
+	const FGPUScenePrimitiveCollector* DynamicPrimitiveCollector;
 	const FScene* Scene;
 	EShadingPath ShadingPath;
 	EShaderPlatform ShaderPlatform;
@@ -122,12 +126,15 @@ public:
 	/**
 	 * Dispatch visible mesh draw command process task, which prepares this pass for drawing.
 	 * This includes generation of dynamic mesh draw commands, draw sorting and draw merging.
+	 * Mesh commands are generated and sorted for View, whose dynamic primitives are in DynamicPrimitiveCollector. View is a view of
+	 * the renderer or a view derived from one (FViewInfo::CreateDerivedSceneView); the pass takes its renderer state from that FViewInfo.
 	 */
 	void DispatchPassSetup(
 		FScene* Scene,
-		const FViewInfo& View, 
-		FInstanceCullingContext &&InstanceCullingContext,
-		EMeshPass::Type PassType, 
+		const FSceneView& View,
+		const FGPUScenePrimitiveCollector& DynamicPrimitiveCollector,
+		FInstanceCullingContext&& InstanceCullingContext,
+		EMeshPass::Type PassType,
 		FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
 		FMeshPassProcessor* MeshPassProcessor,
 		const TArray<FMeshBatchAndRelevance, SceneRenderingAllocator>& DynamicMeshElements,

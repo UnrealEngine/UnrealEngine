@@ -211,22 +211,15 @@ void FPackedView::UpdateLODScales(const float NaniteMaxPixelsPerEdge, const floa
 	LODScales = FVector2f(LODScale, LODScaleHW);
 }
 
-void SetCullingViewOverrides(FViewInfo const* InCullingView, Nanite::FPackedViewParams& InOutParams)
+void SetCullingViewOverrides(const FSceneView& InCullingView, const FViewInfo& InRendererView, Nanite::FPackedViewParams& InOutParams)
 {
-	if (InCullingView != nullptr)
-	{
-		// Culling uses main view for distance and screen size.
-		InOutParams.bUseCullingViewOverrides = true;
-		InOutParams.CullingViewOrigin = InCullingView->ViewMatrices.GetViewOrigin();
-		InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView->ViewMatrices.GetViewToClip(), InCullingView->LODDistanceFactor);
-		InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView->LODDistanceFactor * InOutParams.MinBoundsRadius);
-		InOutParams.SceneRendererPrimaryViewId = InCullingView->SceneRendererPrimaryViewId;
-		SetViewFrameIndex(InCullingView, InOutParams);
-	}
-	else
-	{
-		InOutParams.bUseCullingViewOverrides = false;
-	}
+	// Distance and screen size culling use the culling view; the view id and frame index are the renderer view's.
+	InOutParams.bUseCullingViewOverrides = true;
+	InOutParams.CullingViewOrigin = InCullingView.ViewMatrices.GetViewOrigin();
+	InOutParams.CullingViewScreenMultipleSq = CalcStaticMeshLODScreenMultipleForRadiusSquared(InCullingView.ViewMatrices.GetViewToClip(), InCullingView.LODDistanceFactor);
+	InOutParams.CullingViewMinRadiusTestFactorSq = FMath::Square(InCullingView.LODDistanceFactor * InOutParams.MinBoundsRadius);
+	InOutParams.SceneRendererPrimaryViewId = InRendererView.SceneRendererPrimaryViewId;
+	SetViewFrameIndex(&InRendererView, InOutParams);
 }
 
 void SetViewFrameIndex(FViewInfo const* InView, Nanite::FPackedViewParams& InOutParams)

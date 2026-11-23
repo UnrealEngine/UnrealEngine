@@ -644,6 +644,7 @@ void FMobileSceneRenderer::SetupMobileBasePassAfterShadowInit(FExclusiveDepthSte
 		Pass.DispatchPassSetup(
 			Scene,
 			View,
+			View.DynamicPrimitiveCollector,
 			FInstanceCullingContext(GetMeshPassName(EMeshPass::BasePass), ShaderPlatform, &InstanceCullingManager, ViewIds, View.PrevViewInfo.HZB, InstanceCullingMode, EInstanceCullingFlags::None, EBatchProcessingMode::UnCulled, HierarchicalCullingQuery),
 			EMeshPass::BasePass,
 			BasePassDepthStencilAccess,
@@ -2410,7 +2411,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 #if UE_ENABLE_DEBUG_DRAWING
 	if (ViewFamily.EngineShowFlags.VisualizeInstanceOcclusionQueries && Scene->InstanceCullingOcclusionQueryRenderer)
 	{
-		Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, View.ViewRect, SceneTextures.Color.Resolve, nullptr);
+		Scene->InstanceCullingOcclusionQueryRenderer->RenderDebug(GraphBuilder, Scene->GPUScene, View, View, View.ViewRect, SceneTextures.Color.Resolve, nullptr);
 	}
 #endif
 	

@@ -14,6 +14,7 @@
 #include "SystemTextures.h"
 #include "InstanceDataSceneProxy.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
+#include "PostProcess/PostProcessCompositePrimitivesCommon.h"
 #include "Engine/Engine.h"
 #include "SceneManagement.h"
 
@@ -157,7 +158,7 @@ void EmitEditorNaniteSceneDepth(
 	FRDGTextureRef EditorDepthTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	const FRasterResults& NaniteRasterResults
 )
 {
@@ -290,7 +291,7 @@ static void GetEditorSelectionVisBuffer(
 	FRDGBuilder& GraphBuilder,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults& NaniteRasterResults,
 	const FEditorSceneExtension::FInstanceDrawList& DrawList,
@@ -329,21 +330,21 @@ static void GetEditorSelectionVisBuffer(
 		CullingConfig.bRasterTranslucency = true;
 
 		Nanite::FPackedViewParams NaniteViewParams;
-		NaniteViewParams.ViewMatrices = EditorView.ViewMatrices;
-		NaniteViewParams.PrevViewMatrices = EditorView.PrevViewInfo.ViewMatrices;
+		NaniteViewParams.ViewMatrices = EditorView.View.ViewMatrices;
+		NaniteViewParams.PrevViewMatrices = SceneView.PrevViewInfo.ViewMatrices;
 		NaniteViewParams.ViewRect = RasterViewRect;
 		NaniteViewParams.RasterContextSize = RasterTextureSize;
-		NaniteViewParams.HZBTestViewRect = EditorView.PrevViewInfo.ViewRect;
-		NaniteViewParams.GlobalClippingPlane = EditorView.GlobalClippingPlane;
-		NaniteViewParams.SceneRendererPrimaryViewId = EditorView.SceneRendererPrimaryViewId;
-		Nanite::SetViewFrameIndex(&EditorView, NaniteViewParams);
+		NaniteViewParams.HZBTestViewRect = SceneView.PrevViewInfo.ViewRect;
+		NaniteViewParams.GlobalClippingPlane = EditorView.View.GlobalClippingPlane;
+		NaniteViewParams.SceneRendererPrimaryViewId = SceneView.SceneRendererPrimaryViewId;
+		Nanite::SetViewFrameIndex(&SceneView, NaniteViewParams);
 
 		const Nanite::FPackedView NaniteView = Nanite::CreatePackedView(NaniteViewParams);
 
 		auto NaniteRenderer = Nanite::IRenderer::Create(
 			GraphBuilder,
 			Scene,
-			EditorView,
+			EditorView.View,
 			SceneUniformBuffer,
 			SharedContext,
 			RasterContext,
@@ -377,7 +378,7 @@ static void AddEditorSelectionDepthPass(
 	bool bSelectionOutline,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults& NaniteRasterResults,
 	const FEditorSceneExtension::FInstanceDrawList& DrawList,
@@ -403,7 +404,7 @@ static void AddEditorSelectionDepthPass(
 		DrawList,
 		*PassParameters);
 
-	PassParameters->View					= EditorView.ViewUniformBuffer;
+	PassParameters->View					= EditorView.View.ViewUniformBuffer;
 	PassParameters->Scene					= SceneView.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
 	PassParameters->PageConstants			= NaniteRasterResults.PageConstants;
@@ -490,7 +491,7 @@ static void AddEditorOverlayColorPass(
 	FRDGTextureRef OverlayTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer& SceneUniformBuffer,
 	const FRasterResults& NaniteRasterResults,
 	const FEditorSceneExtension::FInstanceDrawList& OverlayDrawList,
@@ -510,7 +511,7 @@ static void AddEditorOverlayColorPass(
 	GetEditorSelectionVisBuffer(
 		GraphBuilder, Scene, SceneView, EditorView, SceneUniformBuffer, NaniteRasterResults, OverlayDrawList, *PassParameters);
 
-	PassParameters->View					= EditorView.ViewUniformBuffer;
+	PassParameters->View					= EditorView.View.ViewUniformBuffer;
 	PassParameters->Scene					= SceneView.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParameters->MaxVisibleClusters		= Nanite::FGlobalResources::GetMaxVisibleClusters();
 	PassParameters->PageConstants			= NaniteRasterResults.PageConstants;
@@ -560,7 +561,7 @@ void DrawEditorSelection(
 	FRDGTextureRef OverlayTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults* NaniteRasterResults,
 	FRDGTextureRef SceneDepthTexture,
@@ -659,7 +660,7 @@ void DrawEditorVisualizeLevelInstance(
 	FRDGTextureRef DepthTarget,
 	FScene& Scene,
 	const FViewInfo& SceneView,
-	const FViewInfo& EditorView,
+	const FCompositePrimitiveView& EditorView,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	const FRasterResults* NaniteRasterResults,
 	FRDGTextureRef SceneDepthTexture,

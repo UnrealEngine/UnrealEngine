@@ -83,7 +83,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 	const uint32 NumSamples = View.GetSceneTexturesConfig().NumSamples;
 
 	// Patch uniform buffers with updated state for rendering the outline mesh draw commands.
-	const FViewInfo* EditorView = CreateCompositePrimitiveView(View, Inputs.SceneColor.ViewRect, NumSamples);
+	const FCompositePrimitiveView& EditorView = CreateCompositePrimitiveView(GraphBuilder, View, Inputs.SceneColor.ViewRect, NumSamples);
 
 	FRDGTextureRef DepthStencilTexture = nullptr;
 
@@ -120,7 +120,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 
 			if (Pass)
 			{
-				PassParameters->View = EditorView->GetShaderParameters();
+				PassParameters->View = EditorView.View.GetShaderParameters();
 				PassParameters->SceneTextures = Inputs.SceneTextures;
 
 				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
@@ -145,7 +145,7 @@ FScreenPassTexture AddVisualizeLevelInstancePass(
 
 		if (bNaniteEnabled)
 		{
-			Nanite::DrawEditorVisualizeLevelInstance(GraphBuilder, DepthStencilTexture, *Scene, View, *EditorView, SceneUniformBuffer, NaniteRasterResults, Inputs.SceneDepth.Texture, Inputs.SceneDepth.ViewRect);
+			Nanite::DrawEditorVisualizeLevelInstance(GraphBuilder, DepthStencilTexture, *Scene, View, EditorView, SceneUniformBuffer, NaniteRasterResults, Inputs.SceneDepth.Texture, Inputs.SceneDepth.ViewRect);
 		}
 	}
 

@@ -1725,7 +1725,7 @@ class FMicropolyRasterizeCS : public FNaniteMaterialShader
 		FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 	}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
 		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
@@ -1879,7 +1879,7 @@ class FHWRasterizeVS : public FNaniteMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
 		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
@@ -2032,7 +2032,7 @@ class FHWRasterizeMS : public FNaniteMaterialShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
 		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
@@ -2183,7 +2183,7 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 
-	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FViewInfo& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
+	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FSceneView& View, const FMaterialRenderProxy* MaterialProxy, const FMaterial& Material)
 	{
 		FMaterialShader::SetViewParameters(BatchedParameters, View, View.ViewUniformBuffer);
 		FMaterialShader::SetParameters(BatchedParameters, MaterialProxy, Material, View);
@@ -3233,7 +3233,7 @@ inline void SetHWBundleParameters(
 	const TShaderRef<TShaderType>& InShader,
 	const FHWRasterizePS::FParameters& Parameters,
 	bool bUsingSharedParameters,
-	const FViewInfo& View,
+	const FSceneView& View,
 	const FMaterialRenderProxy* MaterialProxy,
 	const FMaterial& Material,
 	const FRasterizerPassGroup& Group,
@@ -3312,7 +3312,7 @@ public:
 	FRenderer(
 		FRDGBuilder&			InGraphBuilder,
 		const FScene&			InScene,
-		const FViewInfo&		InSceneView,
+		const FSceneView&		InSceneView,
 		const TRDGUniformBufferRef<FSceneUniformParameters>& InSceneUniformBuffer,
 		const FSharedContext&	InSharedContext,
 		const FRasterContext&	InRasterContext,
@@ -3382,7 +3382,7 @@ private:
 		void DispatchHW(
 			FRHICommandList& RHICmdList,
 			const FDispatchList& DispatchList,
-			const FViewInfo& ViewInfo,
+			const FSceneView& ViewInfo,
 			const FIntRect& ViewRect,
 			const FIntRect& ScissorRect,
 			const ERasterHardwarePath HardwarePath,
@@ -3627,7 +3627,7 @@ private:
 		void DispatchSW(
 			FRHIComputeCommandList& RHICmdList,
 			const FDispatchList& DispatchList,
-			const FViewInfo& ViewInfo,
+			const FSceneView& ViewInfo,
 			int32 PSOCollectorIndex,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FRasterizePassParameters Parameters, /* Intentional Copy */
@@ -3808,7 +3808,7 @@ private:
 private:
 	FRDGBuilder&									GraphBuilder;
 	const FScene&									Scene;
-	const FViewInfo&								SceneView;
+	const FSceneView&								SceneView;
 	TRDGUniformBufferRef<FSceneUniformParameters>	SceneUniformBuffer;
 	const FSharedContext&							SharedContext;
 	const FRasterContext&							RasterContext;
@@ -3980,7 +3980,7 @@ private:
 TUniquePtr< IRenderer > IRenderer::Create(
 	FRDGBuilder&			GraphBuilder,
 	const FScene&			Scene,
-	const FViewInfo&		SceneView,
+	const FSceneView&		SceneView,
 	FSceneUniformBuffer&	SceneUniformBuffer,
 	const FSharedContext&	SharedContext,
 	const FRasterContext&	RasterContext,
@@ -4005,7 +4005,7 @@ TUniquePtr< IRenderer > IRenderer::Create(
 FRenderer::FRenderer(
 	FRDGBuilder&			InGraphBuilder,
 	const FScene&			InScene,
-	const FViewInfo&		InSceneView,
+	const FSceneView&		InSceneView,
 	const TRDGUniformBufferRef<FSceneUniformParameters>& InSceneUniformBuffer,
 	const FSharedContext&	InSharedContext,
 	const FRasterContext&	InRasterContext,
@@ -4194,7 +4194,8 @@ void FRenderer::AddPass_PrimitiveFilter()
 	}
 
 	const bool bHLODActive = Scene.GetExtension<FLODHierarchySceneExtension>().IsActive();
-	const uint32 HiddenHLODPrimitiveCount = bHLODActive && SceneView.ViewState ? SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap.CountSetBits() : 0;
+	const FSceneViewState* ViewState = GetSceneViewState(SceneView);
+	const uint32 HiddenHLODPrimitiveCount = bHLODActive && ViewState ? ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap.CountSetBits() : 0;
 	const uint32 HiddenPrimitiveCount = SceneView.HiddenPrimitives.Num() + HiddenHLODPrimitiveCount;
 	const uint32 ShowOnlyPrimitiveCount = SceneView.ShowOnlyPrimitives.IsSet() ? SceneView.ShowOnlyPrimitives->Num() : 0u;
 	
@@ -4278,7 +4279,7 @@ void FRenderer::AddPass_PrimitiveFilter()
 			if (HiddenHLODPrimitiveCount > 0)
 			{
 				const auto PrimitiveComponentIds = Scene.PrimitiveData.PrimitiveComponentIds.GetReadView();
-				for (FScenePrimitiveBitArray::FIterator It(SceneView.ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap); It; ++It)
+				for (FScenePrimitiveBitArray::FIterator It(ViewState->HLODVisibilityState.ForcedHiddenPrimitiveMap); It; ++It)
 				{
 					const FPrimitiveComponentId& PrimitiveComponentId = PrimitiveComponentIds[It.GetIndex()];
 					HiddenPrimitiveIds.Add(PrimitiveComponentId.PrimIDValue);
@@ -6045,7 +6046,8 @@ void FRenderer::PrepareRasterizerPasses(
 	// Create raster data for curve rendering
 	if (NaniteCurvesSupported() && UsesCurveTiledRasterization(IsUsingVirtualShadowMap()))
 	{
-		const uint32 FrameIndex = SceneView.ViewState ? SceneView.ViewState->FrameIndex : 0u;
+		const FSceneViewState* ViewState = GetSceneViewState(SceneView);
+		const uint32 FrameIndex = ViewState ? ViewState->FrameIndex : 0u;
 		CreateCurveBinningResources(GraphBuilder, RasterContext.TextureSize, FrameIndex, bHasVirtualShadowMap, Context.CurveResources);
 	}
 }
@@ -7066,7 +7068,9 @@ void FRenderer::DrawGeometry(
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "BuildPreviousOccluderHZB");
 			
-			FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneView);
+			const FViewInfo* ViewInfo = FViewInfo::FromSceneView(SceneView);
+			checkf(ViewInfo, TEXT("Two-pass occlusion needs a view of the renderer (or a copy of one) for the scene textures."));
+			FSceneTextureParameters SceneTextures = GetSceneTextureParameters(GraphBuilder, *ViewInfo);
 
 			FRDGTextureRef SceneDepth = SceneTextures.SceneDepthTexture;
 			FRDGTextureRef RasterizedDepth = RasterContext.VisBuffer64;
@@ -7560,7 +7564,7 @@ void FRenderer::FeedbackStatus()
 #endif
 }
 
-void FConfiguration::SetViewFlags(const FViewInfo& View)
+void FConfiguration::SetViewFlags(const FSceneView& View)
 {
 	bIsGameView							= View.bIsGameView;
 	bIsSceneCapture						= View.bIsSceneCapture;

@@ -1322,10 +1322,10 @@ FMatrix FViewMatrices::ScreenToClipProjectionMatrix() const
 	}
 }
 
-void FViewMatrices::HackOverrideViewMatrixForShadows(const FMatrix& InViewMatrix)
+void FViewMatrices::OverrideTranslatedViewMatrix(const FMatrix& InTranslatedViewMatrix)
 {
-	OverriddenTranslatedViewMatrix = InViewMatrix;
-	WorldToView = FTranslationMatrix(-ViewOrigin) * InViewMatrix;
+	OverriddenTranslatedViewMatrix = InTranslatedViewMatrix;
+	WorldToView = FTranslationMatrix(-ViewOrigin) * InTranslatedViewMatrix;
 	ViewToWorld = WorldToView.Inverse();
 	OverriddenInvTranslatedViewMatrix = OverriddenTranslatedViewMatrix.Inverse();
 }

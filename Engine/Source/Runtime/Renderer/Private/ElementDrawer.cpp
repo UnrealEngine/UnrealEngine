@@ -25,7 +25,7 @@ FElementDrawer::FElementDrawer(FViewInfo& View)
 
 FElementDrawer& FElementDrawer::GetOrCreate(FElementDrawerArray& ElementDrawers, FViewInfo& View)
 {
-	checkf(!View.GetSnapshotOriginView(), TEXT("Element drawers must be created from the scene renderer's views, not from snapshots."));
+	checkf(!View.GetOriginView(), TEXT("Element drawers must be created from the scene renderer's views, not from copies of them."));
 
 	const int32 Index = View.SceneRendererPrimaryViewId;
 	check(Index != INDEX_NONE);

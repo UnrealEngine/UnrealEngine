@@ -72,6 +72,7 @@
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 #include "SceneViewState.h"
+#include "Shadows/ShadowRasterView.h"
 #include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesScalability(
@@ -2183,7 +2184,7 @@ void CollectHeterogeneousVolumeMeshBatchesForLightWithShadowIndex(
 				{
 					const FMeshBatchAndRelevance& MeshBatch = MeshBatches[MeshBatchIndex];
 					check(MeshBatch.PrimitiveSceneProxy);
-					bool bIsShadowCast = MeshBatch.PrimitiveSceneProxy->IsShadowCast(ProjectedShadowInfo->ShadowDepthView);
+					bool bIsShadowCast = MeshBatch.PrimitiveSceneProxy->IsShadowCast(&ProjectedShadowInfo->RasterView->GetMainView());
 
 					// TODO: Is material determiniation too expensive?
 					const FMaterialRenderProxy* MaterialRenderProxy = nullptr;

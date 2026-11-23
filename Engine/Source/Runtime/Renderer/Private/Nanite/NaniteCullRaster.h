@@ -181,7 +181,7 @@ struct FConfiguration
 	uint32 bExtractStats : 1;
 	EFilterFlags HiddenFilterFlags;
 
-	void SetViewFlags(const FViewInfo& View);
+	void SetViewFlags(const FSceneView& View);
 };
 
 /**
@@ -200,7 +200,7 @@ public:
 	static TUniquePtr< IRenderer > Create(
 		FRDGBuilder&			GraphBuilder,
 		const FScene&			Scene,
-		const FViewInfo&		SceneView,
+		const FSceneView&		SceneView,
 		FSceneUniformBuffer&	SceneUniformBuffer,
 		const FSharedContext&	SharedContext,
 		const FRasterContext&	RasterContext,

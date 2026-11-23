@@ -608,7 +608,7 @@ static void BuildMeshDrawCommandPrimitiveIdBuffer(
  * Converts each FMeshBatch into a set of FMeshDrawCommands for a specific mesh pass type.
  */
 void GenerateDynamicMeshDrawCommands(
-	const FViewInfo& View,
+	const FSceneView& View,
 	EShadingPath ShadingPath,
 	EMeshPass::Type PassType,
 	FMeshPassProcessor* PassMeshProcessor,
@@ -995,6 +995,8 @@ FAutoConsoleTaskPriority CPrio_FMeshDrawCommandPassSetupTask(
 
 FMeshDrawCommandPassSetupTaskContext::FMeshDrawCommandPassSetupTaskContext()
 	: View(nullptr)
+	, ViewInfo(nullptr)
+	, DynamicPrimitiveCollector(nullptr)
 	, Scene(nullptr)
 	, ShadingPath(EShadingPath::Num)
 	, PassType(EMeshPass::Num)
@@ -1061,13 +1063,13 @@ public:
 		if (bMobileShadingBasePass)
 		{
 			MergeMobileBasePassMeshDrawCommands(
-				Context.View->MobileCSMVisibilityInfo,
+				Context.ViewInfo->MobileCSMVisibilityInfo,
 				Context.MeshDrawCommands,
 				Context.MobileBasePassCSMMeshDrawCommands
 			);
 
 			GenerateMobileBasePassDynamicMeshDrawCommands(
-				*Context.View,
+				*Context.ViewInfo,
 				Context.ShadingPath,
 				Context.PassType,
 				Context.MeshPassProcessor,
@@ -1136,7 +1138,7 @@ public:
 			{
 				// When per-pixel OIT is enabled, sort primitive from front to back ensure avoid 
 				// constantly resorting front-to-back samples list.
-				bool bInverseSorting = OIT::IsSortedPixelsEnabled(*Context.View);
+				bool bInverseSorting = OIT::IsSortedPixelsEnabled(*Context.ViewInfo);
 				if (Context.TranslucencyPass == ETranslucencyPass::TPT_AllTranslucency ||
 					Context.TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandard ||
 					Context.TranslucencyPass == ETranslucencyPass::TPT_TranslucencyStandardModulate)
@@ -1387,7 +1389,8 @@ void SortAndMergeDynamicPassMeshDrawCommands(
 
 void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	FScene* Scene,
-	const FViewInfo& View,
+	const FSceneView& View,
+	const FGPUScenePrimitiveCollector& DynamicPrimitiveCollector,
 	FInstanceCullingContext&& InstanceCullingContext,
 	EMeshPass::Type PassType,
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess,
@@ -1407,6 +1410,9 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	check(!TaskEventRef.IsValid() && MeshPassProcessor != nullptr);
 	check((PassType == EMeshPass::Num) == (DynamicMeshElementsPassRelevance == nullptr));
 
+	const FViewInfo* ViewInfo = FViewInfo::FromSceneView(View);
+	checkf(ViewInfo, TEXT("Mesh passes draw views of the renderer or views derived from them (FViewInfo::CreateDerivedSceneView)."));
+
 	MaxNumDraws = InOutMeshDrawCommands.Num() + NumDynamicMeshElements + NumDynamicMeshCommandBuildRequestElements;
 
 	TaskContext.MeshPassProcessor = MeshPassProcessor;
@@ -1415,15 +1421,17 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 	TaskContext.DynamicMeshElementsPassRelevance = DynamicMeshElementsPassRelevance;
 
 	TaskContext.View = &View;
+	TaskContext.ViewInfo = ViewInfo;
+	TaskContext.DynamicPrimitiveCollector = &DynamicPrimitiveCollector;
 	TaskContext.Scene = Scene;
-	TaskContext.ShadingPath = GetFeatureLevelShadingPath(View.GetFeatureLevel());
+	TaskContext.ShadingPath = GetFeatureLevelShadingPath(ViewInfo->GetFeatureLevel());
 	TaskContext.ShaderPlatform = Scene->GetShaderPlatform();
 	TaskContext.PassType = PassType;
-	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(View.GetFeatureLevel());
+	TaskContext.bDynamicInstancing = IsDynamicInstancingEnabled(ViewInfo->GetFeatureLevel());
 	TaskContext.CompactIdenticalCommands = !IsTranslucencyMeshPass(PassType) ? ECompactIdenticalCommands::All
 		: AllowTranslucencyMeshDrawCommandMerging() ? ECompactIdenticalCommands::DirectOnly : ECompactIdenticalCommands::None;
-	TaskContext.bReverseCulling = View.bReverseCulling;
-	TaskContext.bRenderSceneTwoSided = View.bRenderSceneTwoSided;
+	TaskContext.bReverseCulling = ViewInfo->bReverseCulling;
+	TaskContext.bRenderSceneTwoSided = ViewInfo->bRenderSceneTwoSided;
 	TaskContext.BasePassDepthStencilAccess = BasePassDepthStencilAccess;
 	TaskContext.DefaultBasePassDepthStencilAccess = Scene->GetDefaultBasePassDepthStencilAccess();
 	TaskContext.NumDynamicMeshElements = NumDynamicMeshElements;
@@ -1433,7 +1441,7 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 
 	const bool bIsMainViewPass = PassType != EMeshPass::Num && (FPassProcessorManager::GetPassFlags(TaskContext.ShadingPath, TaskContext.PassType) & EMeshPassFlags::MainView) != EMeshPassFlags::None;
 	// GPUCULL_TODO: Note the InstanceFactor is ignored by the GPU-Scene supported instances, but is used for legacy primitives.
-	TaskContext.InstanceFactor = (bIsMainViewPass && View.IsInstancedStereo() && IStereoRendering::IsAPrimaryView(View)) ? 2 : 1;
+	TaskContext.InstanceFactor = (bIsMainViewPass && ViewInfo->IsInstancedStereo() && IStereoRendering::IsAPrimaryView(*ViewInfo)) ? 2 : 1;
 
 	TaskContext.InstanceCullingContext = MoveTemp(InstanceCullingContext); 
 
@@ -1514,11 +1522,11 @@ void FParallelMeshDrawCommandPass::DispatchPassSetup(
 				if (VisibleMeshDrawCommand.PrimitiveIdInfo.bIsDynamicPrimitive)
 				{
 					uint32 PrimitiveIndex = VisibleMeshDrawCommand.PrimitiveIdInfo.DrawPrimitiveId & ~GPrimIDDynamicFlag;
-					TaskContext.View->DynamicPrimitiveCollector.CheckPrimitiveProcessed(PrimitiveIndex, Scene->GPUScene);
+					TaskContext.DynamicPrimitiveCollector->CheckPrimitiveProcessed(PrimitiveIndex, Scene->GPUScene);
 				}
 			}
 #endif
-			InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(TaskContext.View->DynamicPrimitiveCollector.GetInstanceSceneDataOffset(), TaskContext.View->DynamicPrimitiveCollector.NumInstances());
+			InstanceCullingContext.SetDynamicPrimitiveInstanceOffsets(TaskContext.DynamicPrimitiveCollector->GetInstanceSceneDataOffset(), TaskContext.DynamicPrimitiveCollector->NumInstances());
 		};
 		TaskContext.InstanceCullingContext.BeginAsyncSetup(FinalizeInstanceCullingSetup);
 	}
@@ -1705,9 +1713,9 @@ void FParallelMeshDrawCommandPass::Draw(FRHICommandList& RHICmdList, const FInst
 
 void FParallelMeshDrawCommandPass::Dispatch(FRDGDispatchPassBuilder& DispatchPassBuilder, const FInstanceCullingDrawParams* InstanceCullingDrawParams, float ViewportScale) const
 {
-	Dispatch(DispatchPassBuilder, InstanceCullingDrawParams, [View = TaskContext.View, ViewportScale] (FRHICommandList& RHICmdList)
+	Dispatch(DispatchPassBuilder, InstanceCullingDrawParams, [ViewInfo = TaskContext.ViewInfo, ViewportScale] (FRHICommandList& RHICmdList)
 	{
-		FSceneRenderer::SetStereoViewport(RHICmdList, *View, ViewportScale);
+		FSceneRenderer::SetStereoViewport(RHICmdList, *ViewInfo, ViewportScale);
 	});
 }
 
@@ -1719,7 +1727,7 @@ void FParallelMeshDrawCommandPass::Dispatch(FRDGDispatchPassBuilder& DispatchPas
 		return;
 	}
 
-	check(TaskContext.View);
+	check(TaskContext.ViewInfo);
 
 	FMeshDrawCommandOverrideArgs OverrideArgs; 
 	if (InstanceCullingDrawParams)

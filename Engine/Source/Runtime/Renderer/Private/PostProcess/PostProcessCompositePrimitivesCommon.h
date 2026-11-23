@@ -52,8 +52,26 @@ public:
 	{}
 };
 
-// Constructs a new view suitable for rendering debug primitives.
-const FViewInfo* CreateCompositePrimitiveView(const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples);
+/**
+ * The view editor and debug primitives draw with after the tonemapper. Renderer state (element lists, collectors, base pass inputs) stays on the
+ * parent view, which FViewInfo::FromSceneView returns for View.
+ */
+struct FCompositePrimitiveView
+{
+	FCompositePrimitiveView(const FViewInfo& ParentView, const FIntRect& InViewRect);
+
+	/** Copy of the parent's FSceneView without TAA jitter or material texture mip bias, holding the composite view uniform buffers. */
+	FSceneView View;
+
+	/** The rect the primitives are drawn in, the composite counterpart of FViewInfo::ViewRect. */
+	FIntRect ViewRect;
+
+	/** 1, because the primitives draw after the tonemapper; the composite counterpart of FViewInfo::PreExposure. */
+	float PreExposure = 1.0f;
+};
+
+/** Creates the composite primitive view of ParentView at ViewRect on the graph builder with NumMSAASamples scene color samples. */
+const FCompositePrimitiveView& CreateCompositePrimitiveView(FRDGBuilder& GraphBuilder, const FViewInfo& ParentView, FIntRect ViewRect, uint32 NumMSAASamples);
 
 void TemporalUpscaleDepthPass(
 	FRDGBuilder& GraphBuilder,
@@ -63,7 +81,7 @@ void TemporalUpscaleDepthPass(
 	FVector2f& SceneDepthJitter);
 
 void PopulateDepthPass(FRDGBuilder& GraphBuilder,
-	const FViewInfo& View,
+	const FSceneView& View,
 	const FScreenPassTexture& InSceneColor, 
 	const FScreenPassTexture& InSceneDepth, 
 	FRDGTextureRef OutPopColor, 

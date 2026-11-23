@@ -141,7 +141,8 @@ private:
 
 /**
  * Draws annotations in the hit proxy pass and in the passes the sprite proxies they replace drew in. Builds each view's elements once
- * per scene render, in a task launched from PreRender. Views are looked up by FViewInfo::SceneRendererPrimaryViewId, which snapshots of a view keep.
+ * per scene render, in a task launched from PreRender. Views are looked up by FViewInfo::SceneRendererPrimaryViewId; a view derived from a renderer view
+ * (FViewInfo::FromSceneView) draws that view's annotations.
  */
 class FAnnotationSceneExtensionRenderer : public ISceneExtensionRenderer
 {
@@ -171,7 +172,7 @@ public:
 		EAnnotationPass Pass,
 		FRHICommandList& RHICmdList,
 		const FMeshPassProcessorRenderState& DrawRenderState,
-		const FViewInfo& View,
+		const FSceneView& View,
 		EBlendModeFilter::Type Filter,
 		ESceneDepthPriorityGroup DepthPriorityGroup,
 		uint32 NumInstances = 1,
