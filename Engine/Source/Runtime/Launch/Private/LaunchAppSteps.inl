@@ -853,7 +853,7 @@ static void InitPlatformAfterSettings(UE::MainLoop::FContext&)
 	FPlatformMemory::Init();
 }
 
-static void InitAutoRTFM(UE::MainLoop::FContext&)
+AUTORTFM_DISABLE static void InitAutoRTFM(UE::MainLoop::FContext&)
 {
 	SCOPED_BOOT_TIMING("AutoRTFM");
 #if WITH_VERSE_VM
