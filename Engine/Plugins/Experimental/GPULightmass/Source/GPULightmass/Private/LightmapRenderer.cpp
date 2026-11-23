@@ -871,6 +871,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingSceneBuildPassParams, )
 	RDG_BUFFER_ACCESS(HitGroupContributionsBuffer, ERHIAccess::SRVCompute)
 END_SHADER_PARAMETER_STRUCT()
 
+// Keeps ReferenceView->Family alive as long as any copy of ReferenceView.
+struct FReferenceViewStorage
+{
+	FSceneViewFamily ViewFamily{ FSceneViewFamily::ConstructionValues(nullptr, nullptr, FEngineShowFlags(ESFIM_Game)).SetTime(FGameTime()) };
+	TOptional<FViewInfo> View;
+};
+
 bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms, int32 LODIndex)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SetupRayTracingScene);
@@ -928,15 +935,11 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 	}
 #endif
 
-	FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(
-		nullptr,
-		nullptr,
-		FEngineShowFlags(ESFIM_Game))
-		.SetTime(FGameTime()));
+	TSharedPtr<FReferenceViewStorage> ReferenceViewStorage = MakeShared<FReferenceViewStorage>();
+	FSceneViewFamily& ViewFamily = ReferenceViewStorage->ViewFamily;
 
 	const FIntRect ViewRect(FIntPoint(0, 0), FIntPoint(GPreviewLightmapPhysicalTileSize, GPreviewLightmapPhysicalTileSize));
 
-	// make a temporary view
 	FSceneViewInitOptions ViewInitOptions;
 	ViewInitOptions.ViewFamily = &ViewFamily;
 	ViewInitOptions.SetViewRectangle(ViewRect);
@@ -946,9 +949,9 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 	ViewInitOptions.BackgroundColor = FLinearColor::Black;
 	ViewInitOptions.OverlayColor = FLinearColor::White;
 
-	ReferenceView = MakeShared<FViewInfo>(ViewInitOptions);
-	FViewInfo& View = *ReferenceView;
-	ViewFamily.Views.Add(ReferenceView.Get());
+	FViewInfo& View = ReferenceViewStorage->View.Emplace(ViewInitOptions);
+	ReferenceView = TSharedPtr<FViewInfo>(ReferenceViewStorage, &View);
+	ViewFamily.Views.Add(&View);
 	View.ViewRect = View.UnscaledViewRect;
 
 	{
