@@ -1035,7 +1035,9 @@ void UDataflowSimulationSceneDescription::PostTransacted(const FTransactionObjec
 	Super::PostTransacted(TransactionEvent);
 
 	// On Undo/Redo, PostEditChangeProperty just gets an empty FPropertyChangedEvent. However this function gets enough info to figure out which property changed
-	if (TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.HasPropertyChanges())
+	// ~FDataflowSimulationScene clears SimulationScene, but the transaction buffer keeps this description alive
+	// past it, so undo can still land here with no scene left to update (see JIRA UE-386989)
+	if (SimulationScene && TransactionEvent.GetEventType() == ETransactionObjectEventType::UndoRedo && TransactionEvent.HasPropertyChanges())
 	{
 		const TArray<FName>& PropertyNames = TransactionEvent.GetChangedProperties();
 		for (const FName& PropertyName : PropertyNames)
