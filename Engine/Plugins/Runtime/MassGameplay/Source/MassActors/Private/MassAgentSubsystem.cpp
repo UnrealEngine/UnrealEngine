@@ -198,11 +198,11 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			{
 				const FMassEntityHandle Entity = AgentComp.GetEntityHandle();
 
-			    // remove fragments that have been added for the puppet agent
-			    if (EntityManager->IsProcessing() || EntityManager->GetObserverManager().IsLocked())
-			    {
-				    // need to request via command buffer since we can't move entities while processing is happening,
-				    // nor while observers are locked (e.g. game-thread code running while a parallel processing phase is in flight)
+				// remove fragments that have been added for the puppet agent
+				if (EntityManager->RequiresDeferredCommands() || EntityManager->GetObserverManager().IsLocked())
+				{
+					// need to request via command buffer since we can't move entities while processing is happening,
+					// nor while observers are locked (e.g. game-thread code running while a parallel processing phase is in flight)
 					FMassArchetypeCompositionDescriptor Composition = AgentComp.GetPuppetSpecificAddition();
 					EntityManager->Defer().PushCommand<FMassDeferredRemoveCommand>([Entity, Composition](FMassEntityManager& InOutEntityManager)
 						{
@@ -212,11 +212,11 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 							}
 							InOutEntityManager.RemoveCompositionFromEntity(Entity, Composition);
 						});
-			    }
-			    else
-			    {
+				}
+				else
+				{
 					EntityManager->RemoveCompositionFromEntity(Entity, AgentComp.GetPuppetSpecificAddition());
-			    }
+				}
 			}
 			AgentComp.PuppetUnregistrationDone();
 		}
@@ -240,7 +240,7 @@ void UMassAgentSubsystem::UnregisterAgentComponent(UMassAgentComponent& AgentCom
 			AgentComp.ClearEntityHandle();
 
 			// Destroy the entity
-			if (EntityManager->IsProcessing() || EntityManager->GetObserverManager().IsLocked())
+			if (EntityManager->RequiresDeferredCommands() || EntityManager->GetObserverManager().IsLocked())
 			{
 				// need to request via command buffer since we can't move entities while processing is happening,
 				// nor while observers are locked (e.g. game-thread code running while a parallel processing phase is in flight)
