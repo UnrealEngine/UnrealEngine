@@ -127,6 +127,20 @@ namespace NiagaraEditApiParameterBindingsPrivate
 			: FString(TEXT(" The binding holds one value for its whole owner, so it cannot read a particle attribute."));
 	}
 
+	/** For a binding that takes an ID, how a stack makes one from another type, which modules and custom code cannot write. */
+	FString DescribeIdRefusal(const FParameterBindingLocation& Location, const FNiagaraVariableBase& Requested)
+	{
+		if (Requested.GetType() == FNiagaraTypeDefinition::GetIDDef())
+		{
+			return FString();
+		}
+		FNiagaraParameterBindingConstraints Constraints;
+		UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Location.Owner, *Location.Binding, Constraints);
+		return Constraints.AllowedTypeDefinitions.Contains(FNiagaraTypeDefinition::GetIDDef())
+			? FString(TEXT(" To make an ID, add a Set Parameters module that writes one, whose value is the MakeNiagaraIDFromInt dynamic input reading an int, and bind that."))
+			: FString();
+	}
+
 	FString JoinForDisplay(TConstArrayView<FNiagaraVariableBase> Variables)
 	{
 		TArray<FString> Parts;
@@ -223,7 +237,7 @@ void UNiagaraEditApiParameterBindings::SetBinding(const FNiagaraParameterBinding
 		const FNiagaraVariableBase* SameName = Candidates.FindByPredicate([&Requested](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == Requested.GetName(); });
 		RaiseError<void>(SameName != nullptr
 			? FString::Printf(TEXT("'%s' is a candidate for '%s' only as %s, not %s."), *Parameter.Name.ToString(), *Handle.ToDisplayString(), *FNiagaraApiTypeDescriptor::FromTypeDefinition(SameName->GetType()).ToDisplayString(), *Parameter.Type.ToDisplayString())
-			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s.%s"), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates), *(DescribeParticleRefusal(Location, Requested) + DescribeSubclassRefusal(Location, Requested))));
+			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s.%s"), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates), *(DescribeParticleRefusal(Location, Requested) + DescribeSubclassRefusal(Location, Requested) + DescribeIdRefusal(Location, Requested))));
 		return;
 	}
 

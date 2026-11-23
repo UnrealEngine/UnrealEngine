@@ -22,6 +22,7 @@
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraLightRendererProperties.h"
+#include "NiagaraRibbonRendererProperties.h"
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
@@ -284,6 +285,25 @@ void FNiagaraEditApiMaterialParametersSpec::Define()
 		const FNiagaraParameterBindingHandle Handle = *MaterialBinding;
 		TestRaised(TEXT("Binding a Material parameter to a binding that takes MaterialInterface"), [this, &Handle]() { Bindings()->SetBinding(Handle, Descriptor(FNiagaraTypeDefinition(UMaterial::StaticClass()), TEXT("User.Mat"))); }, TEXT("takes a MaterialInterface parameter exactly, not a subclass such as Material"));
 		TestEqual(TEXT("The refusal records no transaction"), Transactions->GetQueueLength(), 0);
+	});
+
+	It("Binding an int to a binding that takes an ID says how a stack makes one", [this]()
+	{
+		UNiagaraRendererProperties* Ribbon = Renderers()->AddRenderer(System.Get(), HandleId, UNiagaraRibbonRendererProperties::StaticClass());
+		if (!TestNotNull(TEXT("The ribbon is added"), Ribbon))
+		{
+			return;
+		}
+		const TArray<FNiagaraParameterBindingHandle> Handles = Bindings()->GetBindings(Ribbon);
+		const FNiagaraParameterBindingHandle* IdBinding = Handles.FindByPredicate([](const FNiagaraParameterBindingHandle& Handle) { return Handle.ToDisplayString().Contains(TEXT("RibbonIdBinding")); });
+		if (!TestNotNull(TEXT("The ribbon has an ID binding"), IdBinding))
+		{
+			return;
+		}
+		const FNiagaraParameterBindingHandle Handle = *IdBinding;
+		const int32 QueueLength = Transactions->GetQueueLength();
+		TestRaised(TEXT("Binding an int particle attribute"), [this, &Handle]() { Bindings()->SetBinding(Handle, Descriptor(FNiagaraTypeDefinition::GetIntDef(), TEXT("Particles.TrailIndex"))); }, TEXT("MakeNiagaraIDFromInt"));
+		TestEqual(TEXT("The refusal records no transaction"), Transactions->GetQueueLength(), QueueLength);
 	});
 
 	It("The parameter bindings and literals areas are Python callable only, and every write can join a caller's transaction", [this]()
