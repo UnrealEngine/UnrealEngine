@@ -1646,7 +1646,7 @@ void FGridSampleGrassSceneProxy::AddComputePasses_RenderThread(FRDGBuilder& Grap
 	ExpandConfig.MaxBladeRadiusCm = Config.MaxBladeRadiusCm;
 	ExpandConfig.BinTable = BinTable;
 
-	// The view's own culling frustum, as VirtualHeightfieldMesh does. Scene captures borrow the first view's grass, so they only see what survived its cull.
+	// The view's own culling frustum. Scene captures borrow the first view's grass, so they only see what survived its cull.
 	for (uint32 PlaneIndex = 0; PlaneIndex < NumCullPlanes; ++PlaneIndex)
 	{
 		const FPlane& Plane = View.ViewFrustum.Planes[PlaneIndex];
