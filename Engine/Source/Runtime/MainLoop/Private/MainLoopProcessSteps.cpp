@@ -410,6 +410,11 @@ void InitPlatformStep(FContext& Context)
 		GIgnoreDebugger = true;
 	}
 #endif
+	// Switch into the executable's directory before anything reads the working directory: the Mac application
+	// pre-init checks its volume for case sensitivity.
+#if !defined(DISABLE_CWD_CHANGES) || DISABLE_CWD_CHANGES==0
+	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
+#endif
 	const FOutputDeviceSettings* Devices = Context.Find<FOutputDeviceSettings>(Steps::Platform);
 	InitOutputDevices(Devices ? Devices->Error : nullptr, Devices ? Devices->Warn : nullptr);
 	// Subscribes to pak mounts, so before anything can mount one.
