@@ -14,6 +14,7 @@
 #include "Editor/Hierarchy/Widgets/SRigHierarchyTreeView.h"
 #include "Misc/TextFilterExpressionEvaluator.h"
 #include "Widgets/SBoxPanel.h"
+#include "UObject/StrongObjectPtr.h"
 
 #define UE_API CONTROLRIGEDITOR_API
 
@@ -21,6 +22,7 @@
 class ISequencer;
 class SExpandableArea;
 class SRigHierarchySearchableTreeView;
+class UTexture2D;
 
 class SMultiRigHierarchyTreeView;
 class SMultiRigHierarchyItem;
@@ -200,6 +202,9 @@ private:
 	FReply OnToggleVisibilityClicked();
 
 	static TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> IconPathToBrush;
+
+	/** Keeps the textures of the cached brushes alive, as these brushes do not reference their texture for garbage collection. */
+	static TArray<TStrongObjectPtr<UTexture2D>> Icons;
 
 };
 

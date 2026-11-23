@@ -22,6 +22,7 @@
 #include "MovieSceneSequence.h"
 #include "ReferenceSkeleton.h"
 #include "ScopedTransaction.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenOfflineTargetPoseSampling"
 
@@ -392,8 +393,10 @@ namespace UE::AnimGenOffline
 			TSet<int32> PoseUnmovedTicks;
 			TArray<FStackedTargetKeyMove> MoveCandidates;
 
-			auto MergeChannel = [&](FMovieSceneAudioTriggerChannel& Channel, EAnimGenOfflineEffector Effector,
-				bool bIsFullBodyChannel, uint8 ChannelRole)
+			auto MergeChannel = [PreviousKeysPerRole, OutNextKeysPerRole, OutMovedTickRemap, OutStackedMoves, bHoldStackedMovers,
+				&AllFrameNumbers, TickResolution, TargetFrameRate, &OutKeys, &ChannelKeys, &FrameIndexToKeyIndex, &ChannelKeyDiff,
+				&UnmovedTicks, &UnmovedFrameIndices, &PoseMovedTicks, &PoseUnmovedTicks, &MoveCandidates](FMovieSceneAudioTriggerChannel& Channel,
+				EAnimGenOfflineEffector Effector, bool bIsFullBodyChannel, uint8 ChannelRole)
 			{
 				// The memory covers every key, including off-grid ones, so keys sliding into the grid on a
 				// section resize do not read as newly created.
@@ -993,6 +996,7 @@ namespace UE::AnimGenOffline
 	bool KeyControlRigPinsForNewTargetKeys(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
 	                                           TConstArrayView<FFrameNumber> ChangedFrames)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_KeyControlRigPinsForNewTargetKeys);
 		UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator();
 		if (!Generator)
 		{
@@ -1389,6 +1393,7 @@ namespace UE::AnimGenOffline
 	                                 TOptional<FFrameNumber>& OutExistingChannelKeyTick,
 	                                 TOptional<FFrameNumber>& OutMergedKeyTick)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_FindTargetPoseKeyAtPlayhead);
 		OutExistingChannelKeyTick.Reset();
 		OutMergedKeyTick.Reset();
 
@@ -1473,6 +1478,48 @@ namespace UE::AnimGenOffline
 		return false;
 	}
 
+	void MarkTargetKeysAsReconciled(UAnimGenOfflineGeneratorSection& Section, TConstArrayView<FFrameNumber> KeyTicks, bool bTransformKeys)
+	{
+		UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator();
+		if (!Generator || KeyTicks.IsEmpty())
+		{
+			return;
+		}
+
+		// A role without a record flags no key as new, and a record made here would flag every other key of that role.
+		TMap<uint8, TMap<FKeyHandle, int32>>& RecordedKeysPerRole = Section.GetReconciledTargetChannelKeys();
+		const auto RecordChannelKeys = [&RecordedKeysPerRole, KeyTicks](FMovieSceneAudioTriggerChannel* Channel, uint8 ChannelRole)
+			{
+				TMap<FKeyHandle, int32>* RecordedKeys = Channel ? RecordedKeysPerRole.Find(ChannelRole) : nullptr;
+				if (!Channel || !RecordedKeys)
+				{
+					return;
+				}
+				const TArrayView<const FFrameNumber> KeyTimes = Channel->GetTimes();
+				for (int32 KeyIndex = 0; KeyIndex < KeyTimes.Num(); ++KeyIndex)
+				{
+					if (KeyTicks.Contains(KeyTimes[KeyIndex]))
+					{
+						RecordedKeys->Add(Channel->GetHandle(KeyIndex), KeyTimes[KeyIndex].Value);
+					}
+				}
+			};
+
+		if (bTransformKeys)
+		{
+			RecordChannelKeys(Generator->GetTargetTransformChannel(), TargetTransformChannelRole);
+			return;
+		}
+		RecordChannelKeys(Generator->GetTargetPoseChannel(), TargetPoseChannelRole);
+		if (Generator->GetSupportsEndEffectorTargets())
+		{
+			for (const EAnimGenOfflineEffector Effector : GetEffectorValues())
+			{
+				RecordChannelKeys(Generator->GetEffectorTargetChannel(Effector), GetEffectorChannelRole(Effector));
+			}
+		}
+	}
+
 	bool ReconcileTargetPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, ETargetSampleMode Mode,
 	                          bool bRefreshActorTransforms)
 	{
@@ -1482,6 +1529,7 @@ namespace UE::AnimGenOffline
 	bool ReconcileTargetPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, ETargetSampleMode Mode,
 	                          bool bRefreshActorTransforms, bool bCaptureGeneratedPose)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_ReconcileTargetPoses);
 		TUniquePtr<FScopedControlRigPoseSource> GeneratedSource;
 		if (bCaptureGeneratedPose)
 		{
@@ -1763,8 +1811,7 @@ namespace UE::AnimGenOffline
 		// An authoring Control Rig also carries its hold keys along with moved targets.
 		const bool bHasPoseRig = FAnimGenOfflineEditorHelpers::FindPoseControlRigTrack(Section, Sequencer) != nullptr;
 		const bool bHasManagedRig = FAnimGenOfflineControlRigAuthoring::FindTrack(Sequencer, Section.GetBindingGuid()) != nullptr;
-		const bool bCaptureLiveRig = !bCaptureGeneratedPose && (!bHasManagedRig || FAnimGenOfflineControlRigAuthoring::IsEditing(Sequencer, Section.GetBindingGuid()) ||
-			FAnimGenOfflineControlRigAuthoring::IsEditingGeneratedPose(Sequencer, Section.GetBindingGuid()));
+		const bool bCaptureLiveRig = !bCaptureGeneratedPose && FAnimGenOfflineControlRigAuthoring::IsCapturingLivePose(Sequencer, Section.GetBindingGuid());
 
 		// Moved pose or effector keys carry their rig hold keys along, so the pin travels with the key.
 		if (bHasPoseRig && MovedTickRemap.Num() > 0)
@@ -1868,6 +1915,8 @@ namespace UE::AnimGenOffline
 		FTransform LiveActorTransform = FTransform::Identity;
 		if (LiveCaptureKeyIndex != INDEX_NONE)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_CaptureLiveTargetPose);
+
 			// Re-evaluate at forced LOD 0 before reading. A raw read can mix bones from different frames:
 			// an in-flight parallel evaluation tears it and a reduced LOD leaves non-required bones stale.
 			const int32 PreviousForcedLOD = MeshComp->GetForcedLOD();
@@ -2179,6 +2228,7 @@ namespace UE::AnimGenOffline
 	bool ReconcileTargetTransforms(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, ETargetSampleMode Mode,
 	                               TArray<FFrameNumber>* OutNewKeyTicks)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_ReconcileTargetTransforms);
 		if (OutNewKeyTicks)
 		{
 			OutNewKeyTicks->Reset();

@@ -94,16 +94,6 @@ namespace UE::AnimGenOffline
 		return FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
 	}
 
-	// Runtime assets and legacy editor blueprints expose different Control Rig interfaces.
-	// Resolve only the class so filtering does not load each asset.
-	static bool IsControlRigAsset(const FAssetData& AssetData)
-	{
-		const UClass* AssetClass = AssetData.GetClass(EResolveClass::No);
-		return AssetClass &&
-			(AssetClass->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass()) ||
-				AssetClass->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()));
-	}
-
 	// A position saved on a monitor that is no longer connected would open the dialog out of reach,
 	// so it is pulled back onto the work area of the nearest display.
 	static FVector2D ClampWindowPositionToDisplays(const FVector2D& ScreenPosition, const FVector2D& ClientSize)
@@ -720,10 +710,10 @@ namespace UE::AnimGenOffline
 			];
 	}
 
-	void SAnimGenOfflineAddCharacterDialog::LoadFavoriteStore()
+	void SAnimGenOfflineAddCharacterDialog::LoadFavoriteStore(TConstArrayView<FSoftObjectPath> DeferredAssets)
 	{
 		FavoriteStore = MakeShared<FAnimGenOfflineCharacterFavoriteStore>(GetCharacterFavoriteRegistry());
-		FavoriteStore->Load(FavoriteLoadError, !bInitializing);
+		FavoriteStore->Load(FavoriteLoadError, !bInitializing, DeferredAssets);
 	}
 
 	bool SAnimGenOfflineAddCharacterDialog::CanModifyFavorites() const
@@ -747,57 +737,14 @@ namespace UE::AnimGenOffline
 
 	void SAnimGenOfflineAddCharacterDialog::BuildFavoriteEnvironment()
 	{
-		FavoriteEnvironment = MakeShared<FAnimGenOfflineCharacterFavoriteEnvironment>();
-		FavoriteEnvironment->GeneratorMeshes.Reserve(Items.Num());
+		TMap<FSoftClassPath, FSoftObjectPath> GeneratorMeshes;
+		GeneratorMeshes.Reserve(Items.Num());
 		for (const TSharedPtr<FAnimGenOfflineGeneratorPickerItem>& Generator : Items)
 		{
-			FavoriteEnvironment->GeneratorMeshes.Add(FSoftClassPath(Generator->GeneratorClass.Get()), Generator->SkeletalMeshPath);
+			GeneratorMeshes.Add(FSoftClassPath(Generator->GeneratorClass.Get()), Generator->SkeletalMeshPath);
 		}
-		IAssetRegistry* AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-		struct FAssetAvailability
-		{
-			bool bSkeletalMesh = false;
-			bool bControlRig = false;
-			bool bRetargeter = false;
-		};
-		const TSharedRef<TMap<FSoftObjectPath, FAssetAvailability>> AssetCache = MakeShared<TMap<FSoftObjectPath, FAssetAvailability>>();
-		AssetCache->Reserve(FavoriteStore->GetFavorites().Num() * 4);
-		using FGetAssetAvailability = TFunction<const FAssetAvailability&(const FSoftObjectPath&)>;
-		const TSharedRef<FGetAssetAvailability> GetAssetAvailability = MakeShared<FGetAssetAvailability>(
-			[AssetRegistry, AssetCache](const FSoftObjectPath& Path) -> const FAssetAvailability&
-			{
-				FAssetAvailability* Availability = AssetCache->Find(Path);
-				if (!Availability)
-				{
-					const FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(Path);
-					FAssetAvailability Result;
-					if (AssetData.IsValid())
-					{
-						const UClass* AssetClass = AssetData.GetClass(EResolveClass::No);
-						Result.bSkeletalMesh = AssetClass && AssetClass->IsChildOf(USkeletalMesh::StaticClass());
-						Result.bControlRig = AssetClass && IsControlRigAsset(AssetData);
-						Result.bRetargeter = AssetClass && AssetClass->IsChildOf(UIKRetargeter::StaticClass());
-					}
-					Availability = &AssetCache->Add(Path, Result);
-				}
-				return *Availability;
-			});
-		FavoriteEnvironment->IsAssetAvailable = [GetAssetAvailability](const FSoftObjectPath& Path, bool bSkeletalMesh)
-			{
-				const FAssetAvailability& Availability = (*GetAssetAvailability)(Path);
-				return bSkeletalMesh ? Availability.bSkeletalMesh : Availability.bControlRig;
-			};
-		FavoriteEnvironment->IsActorClassAvailable = [](const FSoftClassPath& ClassPath)
-		{
-			FString AssetPath = ClassPath.ToString();
-			AssetPath.RemoveFromEnd(TEXT("_C"));
-			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-			return ClassPath.ResolveClass() != nullptr || AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(AssetPath)).IsValid();
-		};
-		FavoriteEnvironment->IsRetargeterAvailable = [GetAssetAvailability](const FSoftObjectPath& Path)
-			{
-				return (*GetAssetAvailability)(Path).bRetargeter;
-			};
+		FavoriteEnvironment = FAnimGenOfflineCharacterFavoriteEnvironment::MakeFromAssetRegistry(
+			MoveTemp(GeneratorMeshes), FavoriteStore->GetFavorites().Num());
 	}
 
 	void SAnimGenOfflineAddCharacterDialog::BuildFavoriteItems()
@@ -914,7 +861,7 @@ namespace UE::AnimGenOffline
 		return EActiveTimerReturnType::Stop;
 	}
 
-	void SAnimGenOfflineAddCharacterDialog::CreateCapturedThumbnailBrush(
+	UTexture2D* SAnimGenOfflineAddCharacterDialog::CreateCapturedThumbnailBrush(
 		FAnimGenOfflineCharacterFavoriteItem& Item,
 		const FObjectThumbnail& Thumbnail)
 	{
@@ -924,19 +871,19 @@ namespace UE::AnimGenOffline
 		if (ThumbnailWidth <= 0 || ThumbnailHeight <= 0 ||
 			ImageData.Num() != static_cast<int64>(ThumbnailWidth) * ThumbnailHeight * sizeof(FColor))
 		{
-			return;
+			return nullptr;
 		}
 
 		UTexture2D* ThumbnailTexture = UTexture2D::CreateTransient(
 			ThumbnailWidth, ThumbnailHeight, PF_B8G8R8A8);
 		if (!ThumbnailTexture)
 		{
-			return;
+			return nullptr;
 		}
 		FTexturePlatformData* PlatformData = ThumbnailTexture->GetPlatformData();
 		if (!PlatformData || !PlatformData->Mips.IsValidIndex(0))
 		{
-			return;
+			return nullptr;
 		}
 
 		Item.CapturedThumbnailTexture.Reset(ThumbnailTexture);
@@ -952,6 +899,7 @@ namespace UE::AnimGenOffline
 		Item.CapturedThumbnailBrush = MakeShared<FSlateBrush>();
 		Item.CapturedThumbnailBrush->SetResourceObject(ThumbnailTexture);
 		Item.CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(ThumbnailWidth), static_cast<float>(ThumbnailHeight));
+		return ThumbnailTexture;
 	}
 
 	bool SAnimGenOfflineAddCharacterDialog::CreateThumbnailBrushFromAsset(
@@ -1671,6 +1619,40 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	void SAnimGenOfflineAddCharacterDialog::RestoreFavoriteTileSelection(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& PreviousSelection)
+	{
+		if (!PreviousSelection || !FavoriteTileView || FavoriteItems.Contains(PreviousSelection))
+		{
+			return;
+		}
+		const FName FavoriteId = PreviousSelection->Favorite.FavoriteId;
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>* FoundItem = FavoriteItems.FindByPredicate(
+			[FavoriteId](const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Candidate)
+			{
+				return Candidate && Candidate->Favorite.FavoriteId == FavoriteId;
+			});
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = FoundItem ? *FoundItem : nullptr;
+		if (!Item)
+		{
+			SelectedFavorite.Reset();
+			FavoriteTileView->ClearSelection();
+			Options.CharacterFavoriteId = NAME_None;
+			return;
+		}
+		FavoriteTileView->RequestScrollIntoView(Item);
+		// Without a pending user request the initial favorite of a reopen decides the character, so only the highlight moves.
+		if (bUserRequestedInitialization && !(Item->Favorite.Settings == PreviousSelection->Favorite.Settings))
+		{
+			// A project override replaced the card the user clicked, so select it normally to prepare the settings it shows.
+			SelectedFavorite.Reset();
+			FavoriteTileView->SetSelection(Item);
+			return;
+		}
+		TGuardValue<bool> ApplyingGuard(bApplyingCharacterSettings, true);
+		SelectedFavorite = Item;
+		FavoriteTileView->SetSelection(Item);
+	}
+
 	void SAnimGenOfflineAddCharacterDialog::RefreshFavoriteSelection(FName FavoriteId, bool bApplySettings, bool bClearSearch)
 	{
 		if (bClearSearch)
@@ -2219,6 +2201,11 @@ namespace UE::AnimGenOffline
 	}
 
 	void SAnimGenOfflineAddCharacterDialog::BuildItems()
+	{
+		GatherPoseGeneratorPickerItems(Items);
+	}
+
+	void GatherPoseGeneratorPickerItems(TArray<TSharedPtr<FAnimGenOfflineGeneratorPickerItem>>& Items)
 	{
 		Items.Reset();
 		const FAnimGenOfflineRegistry& Registry = GetCharacterFavoriteRegistry();

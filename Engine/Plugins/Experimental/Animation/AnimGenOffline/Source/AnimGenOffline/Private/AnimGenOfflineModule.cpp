@@ -25,6 +25,8 @@
 #include "SimpleView/SequencerSimpleViewExtender.h"
 #include "AnimGenOfflineMenuActions.h"
 #include "AnimGenOfflineMixerMenuProvider.h"
+#include "AnimGenOfflineSplineBakeHelper.h"
+#include "MovieSceneToolsModule.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/Optional.h"
 #include "Scripting/AnimGenOfflineMixerExtensions.h"
@@ -199,6 +201,8 @@ namespace UE::AnimGenOffline
 				}));
 		MixerMenuProvider = MakeShared<FAnimGenOfflineMixerMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), MixerMenuProvider.Get());
+		SplineBakeHelper = MakeShared<FAnimGenOfflineSplineBakeHelper>();
+		FMovieSceneToolsModule::Get().RegisterAnimationBakeHelper(SplineBakeHelper.Get());
 		Private::MixerExtensionsToolsetRegistration.Emplace(UAnimGenOfflineMixerExtensions::StaticClass());
 
 		// Create the inference worker pool and the background generation manager, then pump the manager
@@ -264,6 +268,12 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineModule::HandleBeforeRedoUndo(const FTransactionContext& TransactionContext)
 	{
+		const UTransBuffer* Transactor = TransactionBuffer.Get();
+		if (AnimationCacheManager.IsValid() && Transactor != nullptr)
+		{
+			AnimationCacheManager->OnBeforeRedoUndo(*Transactor, TransactionContext);
+		}
+
 		if (TransactionContext.Context != AddCharacterTransactionContext)
 		{
 			return;
@@ -412,6 +422,14 @@ namespace UE::AnimGenOffline
 			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), MixerMenuProvider.Get());
 			MixerMenuProvider.Reset();
 		}
+		if (SplineBakeHelper)
+		{
+			if (FMovieSceneToolsModule* MovieSceneToolsModule = FModuleManager::GetModulePtr<FMovieSceneToolsModule>("MovieSceneTools"))
+			{
+				MovieSceneToolsModule->UnregisterAnimationBakeHelper(SplineBakeHelper.Get());
+			}
+			SplineBakeHelper.Reset();
+		}
 
 		if (FModuleManager::Get().IsModuleLoaded("MessageLog"))
 		{
@@ -446,6 +464,11 @@ namespace UE::AnimGenOffline
 	FString FAnimGenOfflineModule::GetWorkerDerivedDataDir(const FString& SubDirName)
 	{
 		return FAnimGenOfflineWorkerProcess::GetDerivedDataDir(SubDirName);
+	}
+
+	int32 FAnimGenOfflineModule::GetMaxFramesPerRequest()
+	{
+		return FAnimGenOfflineWorkerProcess::GetMaxFramesPerRequest();
 	}
 
 	void FAnimGenOfflineModule::ShutdownWorkerProcess()

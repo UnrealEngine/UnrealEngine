@@ -173,14 +173,27 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineSplineHelpers::ReducePointsLinear(const TArray<FLinearSplinePoint>& InPoints,
 	                                                      TArray<FLinearSplinePoint>& OutPoints,
-	                                                      const FReductionSettings& ReductionSettings)
+	                                                      const FReductionSettings& ReductionSettings,
+	                                                      TArray<int32>* OutKeptIndices)
 	{
 		OutPoints.Reset();
+		if (OutKeptIndices)
+		{
+			OutKeptIndices->Reset();
+		}
 
 		const int32 NumPoints = InPoints.Num();
 		if (NumPoints <= 2)
 		{
 			OutPoints = InPoints;
+			if (OutKeptIndices)
+			{
+				OutKeptIndices->Reserve(NumPoints);
+				for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+				{
+					OutKeptIndices->Add(PointIndex);
+				}
+			}
 			return;
 		}
 
@@ -195,11 +208,19 @@ namespace UE::AnimGenOffline
 		DouglasPeuckerIterative(InPoints, 0, NumPoints - 1, ReductionSettings, MaxRotationErrorRadians, KeepFlags);
 
 		OutPoints.Reserve(NumPoints); // Worst case, though typically much smaller.
+		if (OutKeptIndices)
+		{
+			OutKeptIndices->Reserve(NumPoints);
+		}
 		for (int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
 		{
 			if (KeepFlags[PointIndex])
 			{
 				OutPoints.Add(InPoints[PointIndex]);
+				if (OutKeptIndices)
+				{
+					OutKeptIndices->Add(PointIndex);
+				}
 			}
 		}
 		OutPoints.Shrink();
@@ -207,7 +228,8 @@ namespace UE::AnimGenOffline
 
 	// Reduce the transforms in place. Scale is not carried through the reduction, the rebuilt transforms
 	// all come out with unit scale.
-	void FAnimGenOfflineSplineHelpers::ReduceTransformsLinear(TArray<FTransform>& Transforms, const FReductionSettings& ReductionSettings)
+	void FAnimGenOfflineSplineHelpers::ReduceTransformsLinear(TArray<FTransform>& Transforms, const FReductionSettings& ReductionSettings,
+	                                                          TArray<int32>* OutKeptIndices)
 	{
 		TArray<FLinearSplinePoint> SplinePoints;
 		SplinePoints.SetNum(Transforms.Num());
@@ -218,7 +240,7 @@ namespace UE::AnimGenOffline
 		}
 
 		TArray<FLinearSplinePoint> ReducedPoints;
-		ReducePointsLinear(SplinePoints, ReducedPoints, ReductionSettings);
+		ReducePointsLinear(SplinePoints, ReducedPoints, ReductionSettings, OutKeptIndices);
 
 		Transforms.SetNum(ReducedPoints.Num());
 		for (int32 PointIndex = 0; PointIndex < ReducedPoints.Num(); ++PointIndex)
@@ -226,15 +248,26 @@ namespace UE::AnimGenOffline
 			Transforms[PointIndex] = FTransform(ReducedPoints[PointIndex].Rotation, ReducedPoints[PointIndex].Position);
 		}
 
-		UE_LOGFMT(LogAnimGenOffline, Display, "FAnimGenOfflineSplineHelpers::ReduceTransformsLinear() - Transforms reduced from {FromCount} to {ToCount} items.",
+		UE_LOGFMT(LogAnimGenOffline, Verbose, "FAnimGenOfflineSplineHelpers::ReduceTransformsLinear() - Transforms reduced from {FromCount} to {ToCount} items.",
 			SplinePoints.Num(), ReducedPoints.Num());
 	}
 
 	void FAnimGenOfflineSplineHelpers::ReduceTransformsLinear(TArray<FTransform>& Transforms,
-	                                                          const FAnimGenOfflineReductionSettings& ReductionSettings)
+	                                                          const FAnimGenOfflineReductionSettings& ReductionSettings,
+	                                                          TArray<int32>* OutKeptIndices)
 	{
 		if (!ReductionSettings.bReduceSplinePoints)
 		{
+			// Without a reduction every transform is kept at the index it has.
+			if (OutKeptIndices)
+			{
+				const int32 NumTransforms = Transforms.Num();
+				OutKeptIndices->Reset(NumTransforms);
+				for (int32 TransformIndex = 0; TransformIndex < NumTransforms; ++TransformIndex)
+				{
+					OutKeptIndices->Add(TransformIndex);
+				}
+			}
 			return;
 		}
 
@@ -242,6 +275,6 @@ namespace UE::AnimGenOffline
 		Settings.bUseRotations = true;
 		Settings.MaxPositionError = ReductionSettings.MaxPositionError;
 		Settings.MaxRotationError = ReductionSettings.MaxRotationError;
-		ReduceTransformsLinear(Transforms, Settings);
+		ReduceTransformsLinear(Transforms, Settings, OutKeptIndices);
 	}
 } // namespace UE::AnimGenOffline

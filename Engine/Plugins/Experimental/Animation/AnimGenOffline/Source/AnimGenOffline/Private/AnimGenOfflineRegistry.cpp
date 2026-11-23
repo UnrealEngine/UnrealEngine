@@ -121,6 +121,42 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	void FAnimGenOfflineRegistry::RegisterPoseGeneratorScriptingInfo(TSubclassOf<UAnimGenOfflinePoseGenerator> PoseGeneratorClass,
+	                                                                 FAnimGenOfflinePoseGeneratorScriptingInfo ScriptingInfo)
+	{
+		// Every generator class finds the info of its nearest superclass, so info on the base class would speak for all of them.
+		UClass* GeneratorClass = PoseGeneratorClass.Get();
+		if (!GeneratorClass || GeneratorClass == UAnimGenOfflinePoseGenerator::StaticClass())
+		{
+			UE_LOGFMT(LogAnimGenOffline, Warning,
+				"Scripting info was not registered. It needs a pose generator class of its own, and got {Class}.",
+				GeneratorClass ? GeneratorClass->GetName() : FString(TEXT("no class")));
+			return;
+		}
+		PoseGeneratorClassToScriptingInfo.Add(GeneratorClass, MoveTemp(ScriptingInfo));
+	}
+
+	void FAnimGenOfflineRegistry::UnregisterPoseGeneratorScriptingInfo(UClass* PoseGeneratorClass)
+	{
+		if (PoseGeneratorClass != nullptr)
+		{
+			PoseGeneratorClassToScriptingInfo.Remove(PoseGeneratorClass);
+		}
+	}
+
+	const FAnimGenOfflinePoseGeneratorScriptingInfo* FAnimGenOfflineRegistry::FindPoseGeneratorScriptingInfo(const UClass* PoseGeneratorClass) const
+	{
+		while (PoseGeneratorClass && PoseGeneratorClass != UObject::StaticClass())
+		{
+			if (const FAnimGenOfflinePoseGeneratorScriptingInfo* ScriptingInfo = PoseGeneratorClassToScriptingInfo.Find(PoseGeneratorClass))
+			{
+				return ScriptingInfo;
+			}
+			PoseGeneratorClass = PoseGeneratorClass->GetSuperClass();
+		}
+		return nullptr;
+	}
+
 	TConstArrayView<FAnimGenOfflineRetargetChainPatch> FAnimGenOfflineRegistry::FindRetargetChainPatches(const FSoftObjectPath& SkeletalMeshPath) const
 	{
 		if (SkeletalMeshPath.IsNull())
@@ -189,6 +225,13 @@ namespace UE::AnimGenOffline
 	const FAnimGenOfflineGlobalSetting* FAnimGenOfflineRegistry::FindGlobalSetting(FName SettingId) const
 	{
 		return GlobalSettingsById.Find(SettingId);
+	}
+
+	void FAnimGenOfflineRegistry::GetGlobalSettingIds(TArray<FName>& OutSettingIds) const
+	{
+		OutSettingIds.Reset(GlobalSettingsById.Num());
+		GlobalSettingsById.GenerateKeyArray(OutSettingIds);
+		OutSettingIds.Sort(FNameLexicalLess());
 	}
 
 	FProperty* FAnimGenOfflineRegistry::ResolveGlobalSettingProperty(FName SettingId, UObject*& OutSettingsObject) const

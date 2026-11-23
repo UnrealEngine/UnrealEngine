@@ -19,8 +19,10 @@
 #include "AnimGenOfflineEditorSettings.h"
 #include "AnimGenOfflineGenerationManager.h"
 #include "AnimGenOfflineGeneratorSection.h"
+#include "AnimGenOfflineGeneratorSwitchReport.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineGeneratorTrack.h"
+#include "Misc/StringBuilder.h"
 #include "AnimGenOfflinePoseGenerator.h"
 #include "AnimGenOfflineRetargeting.h"
 #include "AnimGenOfflineSplineActor.h"
@@ -48,6 +50,8 @@
 #include "CineSplineComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SplineComponent.h"
+#include "ComponentReregisterContext.h"
 #include "GameFramework/Actor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
@@ -73,7 +77,9 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/Class.h"
 #include "UObject/TopLevelAssetPath.h"
+#include "UObject/UnrealType.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Rig/IKRigDefinition.h"
@@ -97,6 +103,7 @@
 #include "Animation/AnimationPoseData.h"
 #include "Animation/AttributesRuntime.h"
 #include "AnimationRuntime.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenOfflineEditorHelpers"
 
@@ -273,6 +280,7 @@ namespace UE::AnimGenOffline
 			StartFrame + MovieScene->GetTickResolution().AsFrameNumber(DefaultGeneratorSectionDurationSeconds)));
 		GeneratorSection->SetRowIndex(RowIndex);
 		Track.UMovieSceneTrack::AddSection(*GeneratorSection);
+		InitializeActorOwnershipOfAddedSection(*GeneratorSection);
 
 		UAnimGenOfflinePoseGenerator* Generator = GeneratorClass
 			? NewObject<UAnimGenOfflinePoseGenerator>(GeneratorSection, GeneratorClass)
@@ -456,6 +464,7 @@ namespace UE::AnimGenOffline
 			UMovieScene3DTransformTrack* PreviousAuthoringAssociation = GeneratorTrack->AuthoringTransformTrack;
 			UMovieScene3DTransformTrack* PreviousGeneratedAssociation = GeneratorTrack->GeneratedTransformTrack;
 			const bool bPreviousAuthoringSetting = GeneratorTrack->bAuthoringTransformEvalDisabled;
+			const bool bPreviousAuthoringOwned = GeneratorTrack->bAuthoringTransformTrackOwned;
 			const bool bPreviousEvalDisabled = AuthoringTrack && AuthoringTrack->IsEvalDisabled(false);
 			const bool bWasDirty = MovieScene->GetPackage()->IsDirty();
 			const TMap<TObjectPtr<UMovieScene3DTransformSection>, EShow3DTrajectory> PreviousSuppressedSettings = GeneratorTrack->SuppressedTrajectorySettings;
@@ -498,6 +507,7 @@ namespace UE::AnimGenOffline
 				GeneratorTrack->AuthoringTransformTrack = PreviousAuthoringAssociation;
 				GeneratorTrack->GeneratedTransformTrack = PreviousGeneratedAssociation;
 				GeneratorTrack->bAuthoringTransformEvalDisabled = bPreviousAuthoringSetting;
+				GeneratorTrack->bAuthoringTransformTrackOwned = bPreviousAuthoringOwned;
 				GeneratorTrack->SuppressedTrajectorySettings = PreviousSuppressedSettings;
 				if (AuthoringTrack)
 				{
@@ -585,6 +595,7 @@ namespace UE::AnimGenOffline
 			Channels[4]->AddLinearKey(KeyTicks[FrameIndex], AccumulatedPitch);
 			Channels[5]->AddLinearKey(KeyTicks[FrameIndex], AccumulatedYaw);
 		}
+		Section.SetActorTransformKeysFromGeneration(true);
 
 		// A brand new track needs a structure notification to appear in the tree. Key value changes ride
 		// the TrackValueChanged notification every apply path already sends afterwards.
@@ -628,11 +639,14 @@ namespace UE::AnimGenOffline
 			: nullptr;
 		if (!TransformSection)
 		{
+			// No section is left to hold generated keys, so a later authored track must not be taken for one.
+			Section.SetActorTransformKeysFromGeneration(false);
 			return;
 		}
 
 		TransformSection->Modify();
 		DeleteActorTransformKeysInRange(TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>(), SectionRange);
+		Section.SetActorTransformKeysFromGeneration(false);
 	}
 
 	void FAnimGenOfflineEditorHelpers::SetFolderExpansion(const ISequencer& Sequencer, UMovieSceneFolder* Folder, bool bExpand)
@@ -1052,10 +1066,89 @@ namespace UE::AnimGenOffline
 			LiveComponent->SetSkinnedAssetAndUpdate(NewMesh, true);
 		}
 
+		// Stored target poses hold bones of the mesh that was replaced, so they cannot describe the new skeleton.
+		const FAnimGenOfflineTargetPoseData& StoredTargets = Section.GetTargetPoseData();
+		if (!StoredTargets.BoneNames.IsEmpty() && !DoTargetPosesMatchCharacter(StoredTargets, *NewMesh))
+		{
+			Section.DropPoseTargets(EAnimGenOfflineSwitchDropReason::CharacterMeshChanged);
+		}
+
 		// Flush cached evaluation state that still references the old skeleton.
 		Sequencer.RequestInvalidateCachedData();
 		Sequencer.RequestEvaluate();
 		return true;
+	}
+
+	// The words a notification uses for one input a pose generator switch dropped.
+	static FText MakeGeneratorSwitchDropText(const FAnimGenOfflineSwitchEntry& Entry)
+	{
+		switch (Entry.Item)
+		{
+		case EAnimGenOfflineSwitchItem::AnimDescriptionText:
+			return LOCTEXT("SwitchDropDescriptionText", "the anim description text");
+		case EAnimGenOfflineSwitchItem::AnimDescriptionKeys:
+			return Entry.DropReason == EAnimGenOfflineSwitchDropReason::AdoptedAsText
+				? FText::Format(LOCTEXT("SwitchDropDescriptionKeysAdopted", "{0} anim description {0}|plural(one=key,other=keys) (the text at the section start is the description now)"), Entry.NumItems)
+				: FText::Format(LOCTEXT("SwitchDropDescriptionKeys", "{0} anim description {0}|plural(one=key,other=keys)"), Entry.NumItems);
+		case EAnimGenOfflineSwitchItem::MovementSource:
+			return LOCTEXT("SwitchDropMovementSource", "the Generated Animation movement source");
+		case EAnimGenOfflineSwitchItem::PoseTargetKeys:
+			return FText::Format(LOCTEXT("SwitchDropPoseTargetKeys", "{0} {1} target {0}|plural(one=key,other=keys)"), Entry.NumItems, FText::FromName(Entry.ChannelId));
+		case EAnimGenOfflineSwitchItem::TargetTransformKeys:
+			return FText::Format(LOCTEXT("SwitchDropTargetTransformKeys", "{0} target transform {0}|plural(one=key,other=keys)"), Entry.NumItems);
+		case EAnimGenOfflineSwitchItem::TargetPoses:
+			return FText::Format(LOCTEXT("SwitchDropTargetPoses", "{0} stored target {0}|plural(one=pose,other=poses)"), Entry.NumItems);
+		case EAnimGenOfflineSwitchItem::TargetTransforms:
+			return FText::Format(LOCTEXT("SwitchDropTargetTransforms", "{0} stored target {0}|plural(one=transform,other=transforms)"), Entry.NumItems);
+		default:
+			return FText::GetEmpty();
+		}
+	}
+
+	void FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(const UAnimGenOfflineGeneratorSection& Section,
+	                                                         const FAnimGenOfflineGeneratorSwitchReport& Report,
+	                                                         bool bShowNotification)
+	{
+		if (Report.Entries.IsEmpty())
+		{
+			return;
+		}
+
+		TStringBuilder<512> CarriedList;
+		TStringBuilder<512> DroppedList;
+		TArray<FText> DroppedTexts;
+		DroppedTexts.Reserve(Report.Entries.Num());
+		for (const FAnimGenOfflineSwitchEntry& Entry : Report.Entries)
+		{
+			const bool bIsDrop = Entry.DropReason != EAnimGenOfflineSwitchDropReason::None;
+			FStringBuilderBase& List = bIsDrop ? DroppedList : CarriedList;
+			if (List.Len() > 0)
+			{
+				List << TEXT(", ");
+			}
+			List << Entry.NumItems << TEXT(" ") << LexToString(Entry.Item);
+			if (!Entry.ChannelId.IsNone())
+			{
+				List << TEXT(" ") << Entry.ChannelId;
+			}
+			if (bIsDrop)
+			{
+				List << TEXT(" (") << LexToString(Entry.DropReason) << TEXT(")");
+				DroppedTexts.Add(MakeGeneratorSwitchDropText(Entry));
+			}
+		}
+		UE_LOGFMT(LogAnimGenOffline, Display,
+			"Pose generator of section '{Section}' switched from {PreviousClass} to {NewClass}. Carried over: {Carried}. Dropped: {Dropped}.",
+			Section.GetPathName(), GetNameSafe(Report.PreviousClass.Get()), GetNameSafe(Report.NewClass.Get()),
+			FString(CarriedList.Len() > 0 ? CarriedList.ToString() : TEXT("nothing")),
+			FString(DroppedList.Len() > 0 ? DroppedList.ToString() : TEXT("nothing")));
+
+		if (bShowNotification && !DroppedTexts.IsEmpty())
+		{
+			ShowNotification(LOCTEXT("GeneratorSwitchDropped", "Pose generator switched"),
+				FText::Format(LOCTEXT("GeneratorSwitchDroppedDetail", "Dropped: {0}. Control Rig keys were kept. Undo restores what was dropped."),
+					FText::Join(LOCTEXT("GeneratorSwitchListDelimiter", ", "), DroppedTexts)));
+		}
 	}
 
 	bool FAnimGenOfflineEditorHelpers::RefreshForCharacterMeshChange(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section)
@@ -1285,6 +1378,7 @@ namespace UE::AnimGenOffline
 	                                                                  const FGuid& BindingGuid,
 	                                                                  TArray<UMovieSceneControlRigParameterTrack*>& OutTracks)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_FindControlRigTracksForBinding);
 		OutTracks.Reset();
 
 		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
@@ -2015,6 +2109,7 @@ namespace UE::AnimGenOffline
 	bool FAnimGenOfflineEditorHelpers::KeyAllControlRigControls(ISequencer& Sequencer, const FGuid& BindingGuid,
 	                                                                   FFrameNumber KeyTick, UControlRig* ModifiedControlRig)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_KeyAllControlRigControls);
 		TArray<UMovieSceneControlRigParameterSection*> ControlRigSections;
 		CollectControlRigSectionsToKey(Sequencer, BindingGuid, KeyTick, ModifiedControlRig, ControlRigSections);
 		if (ControlRigSections.IsEmpty())
@@ -2101,6 +2196,7 @@ namespace UE::AnimGenOffline
 	                                                                                   TConstArrayView<FFrameNumber> KeyTicks,
 	                                                                                   const FControlRigChannelValues* PreEditValues)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_KeyAllControlRigControlsAtEvaluatedTimes);
 		if (KeyTicks.IsEmpty())
 		{
 			return false;
@@ -2271,6 +2367,7 @@ namespace UE::AnimGenOffline
 	                                                                         TConstArrayView<FFrameNumber> KeyTicks, bool bForce,
 	                                                                         FControlRigChannelValues& InOutValues, bool bBaseLayerOnly)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_CaptureControlRigChannelValues);
 		// Sections can be split across stamp ticks, so each tick must resolve as it does for the hold keys.
 		TArray<UMovieSceneControlRigParameterSection*, TInlineAllocator<4>> SectionsToCapture;
 		if (!KeyTicks.IsEmpty())
@@ -2951,6 +3048,17 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	// Sequencer labels an actor it spawns with the name of its spawnable. An instance spawned before the spawnable got its name takes
+	// that name here, so a later spawn does not change its label. The template is no instance and keeps its label.
+	static void LabelSpawnedActor(AActor* SpawnedActor, const UObject* ActorTemplate, const FString& SpawnableName)
+	{
+		if (!SpawnedActor || SpawnedActor == ActorTemplate || SpawnableName.IsEmpty() || SpawnedActor->GetActorLabel(false) == SpawnableName)
+		{
+			return;
+		}
+		SpawnedActor->SetActorLabel(SpawnableName, false);
+	}
+
 	// Add a transform track holding one infinite section, its channel defaults seeded with the actor's
 	// relative transform, so the track starts out matching where the actor already is.
 	static void CreateTransformTrackWithDefaults(UMovieScene& MovieScene, const FGuid& BindingGuid, const FTransform& RelativeTransform)
@@ -3276,9 +3384,13 @@ namespace UE::AnimGenOffline
 			// For spawnables, the original MainActor/SplineActor passed in were used as templates.
 			// The live actors in the world are the spawned instances owned by the spawn register.
 			Output.MainActor = Cast<AActor>(Sequencer.FindSpawnedObjectOrTemplate(Binding));
+			LabelSpawnedActor(Output.MainActor.Get(), MovieSceneHelpers::GetObjectTemplate(FocusedSequence, Binding, Sequencer.GetSharedPlaybackState()),
+				MainActorBindingName);
 			if (SplineBinding.IsValid())
 			{
 				Output.SplineActor = Cast<AAnimGenOfflineSplineActor>(Sequencer.FindSpawnedObjectOrTemplate(SplineBinding));
+				LabelSpawnedActor(Output.SplineActor.Get(), MovieSceneHelpers::GetObjectTemplate(FocusedSequence, SplineBinding, Sequencer.GetSharedPlaybackState()),
+					SplineBindingName);
 			}
 		}
 		else
@@ -3739,7 +3851,7 @@ namespace UE::AnimGenOffline
 				/*bShowNotification*/ false, /*bReplaceEmptyRigTracks*/ true);
 		}
 
-		const FText PoseTargetsGroupText = NSLOCTEXT("KimodoPoseGenerator", "PoseTargetsGroup", "Pose Targets");
+		const FText PoseTargetsGroupText = UAnimGenOfflinePoseGenerator::GetPoseTargetsGroupText();
 		FAnimGenOfflineEditorHelpers::SetCategoryGroupExpansionInOutliner(
 			*Sequencer, Output.MainActorBinding, PoseTargetsGroupText, true);
 
@@ -3755,6 +3867,87 @@ namespace UE::AnimGenOffline
 			});
 
 		return true;
+	}
+
+	// The scene component a path attaches for a bound object: the root component of an actor, or the component itself.
+	static USceneComponent* FindAttachedComponentOfBoundObject(UObject* BoundObject)
+	{
+		if (const AActor* BoundActor = Cast<AActor>(BoundObject))
+		{
+			return BoundActor->GetRootComponent();
+		}
+		return Cast<USceneComponent>(BoundObject);
+	}
+
+	// Frees the bound objects of one binding from a stale attach parent. Returns how many components were freed.
+	static int32 ReleaseStaleAttachmentsOfBinding(ISequencer& Sequencer, const FGuid& BindingGuid)
+	{
+		int32 NumReleased = 0;
+		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(BindingGuid, Sequencer.GetFocusedTemplateID()))
+		{
+			USceneComponent* Component = FindAttachedComponentOfBoundObject(WeakObject.Get());
+			if (Component && FAnimGenOfflineEditorHelpers::ReleaseStaleAttachParent(*Component))
+			{
+				++NumReleased;
+			}
+		}
+		return NumReleased;
+	}
+
+	bool FAnimGenOfflineEditorHelpers::ReleaseStaleAttachParent(USceneComponent& Component)
+	{
+		const USceneComponent* Parent = Component.GetAttachParent();
+		if (!Parent || !Component.IsRegistered())
+		{
+			return false;
+		}
+		const AActor* ParentOwner = Parent->GetOwner();
+		const bool bParentIsGone = !IsValid(Parent) || ParentOwner == nullptr || !IsValid(ParentOwner) || ParentOwner->GetWorld() == nullptr;
+		if (!bParentIsGone && Parent->GetAttachChildren().Contains(&Component))
+		{
+			return false;
+		}
+
+		// The engine asserts that a registered component is a child of the parent it leaves, so it lets go while unregistered.
+		const FComponentReregisterContext ReregisterContext(&Component);
+		Component.DetachFromComponent(FDetachmentTransformRules(EDetachmentRule::KeepRelative, false));
+		return true;
+	}
+
+	int32 FAnimGenOfflineEditorHelpers::ReleaseStaleCharacterAttachments(ISequencer& Sequencer)
+	{
+		const UMovieSceneSequence* FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+		const UMovieScene* MovieScene = FocusedSequence ? FocusedSequence->GetMovieScene() : nullptr;
+		if (!MovieScene)
+		{
+			return 0;
+		}
+
+		int32 NumReleased = 0;
+		for (const FMovieSceneBinding& Binding : MovieScene->GetBindings())
+		{
+			bool bHasGeneratedAnimation = false;
+			for (const UMovieSceneTrack* Track : Binding.GetTracks())
+			{
+				if (!Track)
+				{
+					continue;
+				}
+				bHasGeneratedAnimation = Track->GetAllSections().ContainsByPredicate([](const UMovieSceneSection* Section)
+					{
+						return Section && Section->IsA<UAnimGenOfflineGeneratorSection>();
+					});
+				if (bHasGeneratedAnimation)
+				{
+					break;
+				}
+			}
+			if (bHasGeneratedAnimation)
+			{
+				NumReleased += ReleaseStaleAttachmentsOfBinding(Sequencer, Binding.GetObjectGuid());
+			}
+		}
+		return NumReleased;
 	}
 
 	bool FAnimGenOfflineEditorHelpers::CreateSplineActorAndAttach(ISequencer& Sequencer,
@@ -3784,6 +3977,9 @@ namespace UE::AnimGenOffline
 		{
 			return false;
 		}
+
+		// A parent that no longer holds the character would trip the engine when the new attachment replaces it.
+		ReleaseStaleAttachmentsOfBinding(Sequencer, MainActorBinding);
 
 		// MakeUniqueObjectName must use the Level (the actor's outer), not the World.
 		FActorSpawnParameters SplineActorSpawnParams;
@@ -3854,215 +4050,479 @@ namespace UE::AnimGenOffline
 		return true;
 	}
 
-	bool FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(ISequencer& Sequencer, UMovieScene& MovieScene, const FGuid& BindingGuid)
+	// Whether the binding carries the adopted tag, which marks an actor that was there before the generated animation.
+	static bool IsBindingTaggedAdopted(const UMovieScene& MovieScene, const FGuid& BindingGuid)
 	{
-		if (!BindingGuid.IsValid())
-		{
-			return false;
-		}
-
-		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
-		if (!Sequence || Sequence->GetMovieScene() != &MovieScene)
-		{
-			return false;
-		}
-		Sequence->Modify();
-		MovieScene.Modify();
-
-		TArray<UAnimGenOfflineGeneratorSection*> CharacterSections;
-		CollectAllGeneratorSectionsForBinding(Sequencer, BindingGuid, CharacterSections);
 		const FMovieSceneObjectBindingIDs* AdoptedBindings = MovieScene.AllTaggedBindings().Find("AnimGenOfflineAdoptedActor");
-		const bool bTaggedAdopted = AdoptedBindings && AdoptedBindings->IDs.ContainsByPredicate([BindingGuid](const FMovieSceneObjectBindingID& Binding)
+		return AdoptedBindings && AdoptedBindings->IDs.ContainsByPredicate([&BindingGuid](const FMovieSceneObjectBindingID& Binding)
 		{
 			return Binding.GetGuid() == BindingGuid;
 		});
-		const bool bAdoptedActor = bTaggedAdopted || CharacterSections.ContainsByPredicate([](const UAnimGenOfflineGeneratorSection* Section)
+	}
+
+	// Removes the sections an adopted rig track holds for one generated animation section. A rig track the character owns goes as a whole.
+	static void RemoveAdoptedRigSectionsOfSource(const UAnimGenOfflineGeneratorTrack& GeneratorTrack, const UAnimGenOfflineGeneratorSection& Section)
+	{
+		UMovieSceneControlRigParameterTrack* RigTrack = Cast<UMovieSceneControlRigParameterTrack>(GeneratorTrack.AuthoringControlRigTrack.Get());
+		if (!RigTrack || FAnimGenOfflineControlRigAuthoring::OwnsTrack(RigTrack))
+		{
+			return;
+		}
+		TArray<UMovieSceneSection*, TInlineAllocator<8>> RigSectionsToRemove;
+		for (UMovieSceneSection* RigSection : RigTrack->GetAllSections())
+		{
+			if (!RigSection)
+			{
+				continue;
+			}
+			const UAnimGenOfflineCharacterCondition* Condition = Cast<UAnimGenOfflineCharacterCondition>(RigSection->ConditionContainer.Condition);
+			if (Condition && !Condition->RequiresGeneratedAnimation() && Condition->IsForSource(Section))
+			{
+				RigSectionsToRemove.Add(RigSection);
+			}
+		}
+		if (RigSectionsToRemove.IsEmpty())
+		{
+			return;
+		}
+		RigTrack->Modify();
+		for (UMovieSceneSection* RigSection : RigSectionsToRemove)
+		{
+			if (RigSection)
+			{
+				RigTrack->RemoveSection(*RigSection);
+			}
+		}
+	}
+
+	// Removes a generator track with the tracks it owns: its rig track, the generated transform track and an authoring transform track it made.
+	static void RemoveGeneratorTrackAndOwnedTracks(UMovieScene& MovieScene, UAnimGenOfflineGeneratorTrack& GeneratorTrack)
+	{
+		UMovieSceneControlRigParameterTrack* RigTrack = Cast<UMovieSceneControlRigParameterTrack>(GeneratorTrack.AuthoringControlRigTrack.Get());
+		if (RigTrack && FAnimGenOfflineControlRigAuthoring::OwnsTrack(RigTrack))
+		{
+			MovieScene.RemoveTrack(*RigTrack);
+		}
+		ReleaseActorTransformSources(GeneratorTrack, MovieScene);
+		MovieScene.RemoveTrack(GeneratorTrack);
+	}
+
+	// Removes the Main Mesh component bindings below an actor binding that hold no track.
+	static void RemoveUnusedMainMeshBindings(UMovieScene& MovieScene, UMovieSceneSequence& Sequence, const FGuid& ActorBinding)
+	{
+		const FMovieSceneObjectBindingIDs* MainMeshBindings = MovieScene.AllTaggedBindings().Find("AnimGenOfflineMainMesh");
+		if (!MainMeshBindings)
+		{
+			return;
+		}
+		TArray<FGuid, TInlineAllocator<2>> UnusedBindings;
+		for (const FMovieSceneObjectBindingID& ComponentBinding : MainMeshBindings->IDs)
+		{
+			const FMovieScenePossessable* Possessable = MovieScene.FindPossessable(ComponentBinding.GetGuid());
+			const FMovieSceneBinding* BoundComponent = AsConst(MovieScene).FindBinding(ComponentBinding.GetGuid());
+			if (Possessable && Possessable->GetParent() == ActorBinding && (!BoundComponent || BoundComponent->GetTracks().IsEmpty()))
+			{
+				UnusedBindings.Add(ComponentBinding.GetGuid());
+			}
+		}
+		for (const FGuid& ComponentBinding : UnusedBindings)
+		{
+			MovieScene.UntagBinding("AnimGenOfflineMainMesh", UE::MovieScene::FFixedObjectBindingID(ComponentBinding, MovieSceneSequenceID::Root));
+			MovieScene.RemovePossessable(ComponentBinding);
+			Sequence.UnbindPossessableObjects(ComponentBinding);
+		}
+	}
+
+	bool FAnimGenOfflineEditorHelpers::OwnsBoundActor(const ISequencer& Sequencer, const UMovieScene& MovieScene, const FGuid& BindingGuid)
+	{
+		if (!BindingGuid.IsValid() || IsBindingTaggedAdopted(MovieScene, BindingGuid))
+		{
+			return false;
+		}
+		TArray<UAnimGenOfflineGeneratorSection*> CharacterSections;
+		CollectAllGeneratorSectionsForBinding(Sequencer, BindingGuid, CharacterSections);
+		return !CharacterSections.ContainsByPredicate([](const UAnimGenOfflineGeneratorSection* Section)
 		{
 			return Section && !Section->OwnsCharacterActor();
 		});
-		TArray<FGuid> OwnedComponentBindings;
-		if (const FMovieSceneObjectBindingIDs* MainMeshBindings = MovieScene.AllTaggedBindings().Find("AnimGenOfflineMainMesh"))
+	}
+
+	void FAnimGenOfflineEditorHelpers::InitializeActorOwnershipOfAddedSection(UAnimGenOfflineGeneratorSection& NewSection)
+	{
+		UMovieScene* MovieScene = NewSection.GetTypedOuter<UMovieScene>();
+		const FGuid BindingGuid = NewSection.GetBindingGuid();
+		const FMovieSceneBinding* Binding = MovieScene && BindingGuid.IsValid() ? AsConst(*MovieScene).FindBinding(BindingGuid) : nullptr;
+		if (!MovieScene || !Binding)
 		{
-			for (const FMovieSceneObjectBindingID& ComponentBinding : MainMeshBindings->IDs)
+			return;
+		}
+
+		// The actor was there before this section, unless a section of an Add Character character already owns it.
+		bool bOwnsActor = false;
+		if (!IsBindingTaggedAdopted(*MovieScene, BindingGuid))
+		{
+			for (const UMovieSceneTrack* Track : Binding->GetTracks())
 			{
-				const FMovieScenePossessable* Possessable = MovieScene.FindPossessable(ComponentBinding.GetGuid());
-				if (Possessable && Possessable->GetParent() == BindingGuid)
+				if (!Track)
 				{
-					OwnedComponentBindings.Add(ComponentBinding.GetGuid());
+					continue;
+				}
+				for (const UMovieSceneSection* TrackSection : Track->GetAllSections())
+				{
+					const UAnimGenOfflineGeneratorSection* OtherSection = Cast<UAnimGenOfflineGeneratorSection>(TrackSection);
+					if (OtherSection && OtherSection != &NewSection && OtherSection->OwnsCharacterActor())
+					{
+						bOwnsActor = true;
+						break;
+					}
+				}
+				if (bOwnsActor)
+				{
+					break;
 				}
 			}
 		}
-		const auto RemoveOwnedComponentBindings = [&MovieScene, Sequence, &OwnedComponentBindings, bAdoptedActor]()
+		NewSection.SetOwnsCharacterActor(bOwnsActor);
+		if (bOwnsActor)
 		{
-			for (const FGuid& ComponentBinding : OwnedComponentBindings)
-			{
-				const FMovieSceneBinding* BoundComponent = MovieScene.FindBinding(ComponentBinding);
-				MovieScene.UntagBinding("AnimGenOfflineMainMesh", UE::MovieScene::FFixedObjectBindingID(ComponentBinding, MovieSceneSequenceID::Root));
-				if (bAdoptedActor && BoundComponent && !BoundComponent->GetTracks().IsEmpty())
-				{
-					continue;
-				}
-				MovieScene.RemovePossessable(ComponentBinding);
-				Sequence->UnbindPossessableObjects(ComponentBinding);
-			}
-		};
-		if (bAdoptedActor)
+			return;
+		}
+
+		// A track on a component binding also marks the actor above it, so removing that binding never destroys the actor.
+		FGuid ParentGuid = BindingGuid;
+		const int32 MaxParentDepth = MovieScene->GetPossessableCount();
+		for (int32 ParentDepth = 0; ParentDepth < MaxParentDepth; ++ParentDepth)
 		{
-			MovieScene.Modify();
-			const FMovieSceneBinding* ActorBinding = MovieScene.FindBinding(BindingGuid);
-			TArray<UMovieSceneTrack*> OwnedTracks;
-			if (ActorBinding)
+			const FMovieScenePossessable* Possessable = MovieScene->FindPossessable(ParentGuid);
+			if (!Possessable || !Possessable->GetParent().IsValid())
 			{
-				for (UMovieSceneTrack* Track : ActorBinding->GetTracks())
-				{
-					const UAnimGenOfflineGeneratorTrack* GeneratorTrack = Cast<UAnimGenOfflineGeneratorTrack>(Track);
-					if (GeneratorTrack)
-					{
-						OwnedTracks.AddUnique(Track);
-						if (FAnimGenOfflineControlRigAuthoring::OwnsTrack(Cast<UMovieSceneControlRigParameterTrack>(GeneratorTrack->AuthoringControlRigTrack)))
-						{
-							OwnedTracks.AddUnique(GeneratorTrack->AuthoringControlRigTrack);
-						}
-						OwnedTracks.AddUnique(GeneratorTrack->AuthoringTransformTrack);
-						OwnedTracks.AddUnique(GeneratorTrack->GeneratedTransformTrack);
-					}
-				}
+				break;
 			}
-			TArray<UMovieSceneControlRigParameterTrack*, TInlineAllocator<4>> AdoptedRigTracks;
-			for (const UAnimGenOfflineGeneratorSection* Section : CharacterSections)
+			ParentGuid = Possessable->GetParent();
+			MovieScene->TagBinding("AnimGenOfflineAdoptedActor", UE::MovieScene::FFixedObjectBindingID(ParentGuid, MovieSceneSequenceID::Root));
+		}
+	}
+
+	bool FAnimGenOfflineEditorHelpers::RemoveGeneratedAnimationSection(ISequencer& Sequencer, UMovieScene& MovieScene,
+		UAnimGenOfflineGeneratorSection& Section, bool& bOutRemovedTrack)
+	{
+		bOutRemovedTrack = false;
+		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
+		UMovieSceneTrack* Track = Section.GetTypedOuter<UMovieSceneTrack>();
+		if (!Sequence || Sequence->GetMovieScene() != &MovieScene || !Track || !Track->HasSection(Section))
+		{
+			return false;
+		}
+		FGuid TrackBinding;
+		if (!MovieScene.FindTrackBinding(*Track, TrackBinding))
+		{
+			return false;
+		}
+
+		// A generation of a section that is about to go would finish into nothing.
+		if (FAnimGenOfflineGenerationManager* Manager = FAnimGenOfflineModule::GetGenerationManager())
+		{
+			Manager->CancelRequestsFor(&Section);
+		}
+		if (FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline"))
+		{
+			Module->GetRegistry().RemovePoseGeneratorEditorInstance(Section.GetPoseGenerator());
+		}
+
+		Sequence->Modify();
+		MovieScene.Modify();
+		UAnimGenOfflineGeneratorTrack* GeneratorTrack = Cast<UAnimGenOfflineGeneratorTrack>(Track);
+		const bool bIsLastSection = Track->GetAllSections().Num() == 1;
+		if (GeneratorTrack)
+		{
+			RemoveAdoptedRigSectionsOfSource(*GeneratorTrack, Section);
+
+			// The sections that stay keep their part of the generated trajectory.
+			if (!bIsLastSection && FindActorTransformSources(&MovieScene, TrackBinding))
 			{
-				if (!Section || Section->OwnsCharacterActor())
-				{
-					continue;
-				}
-				const UAnimGenOfflineGeneratorTrack* GeneratorTrack = Section->GetTypedOuter<UAnimGenOfflineGeneratorTrack>();
-				if (!GeneratorTrack)
-				{
-					continue;
-				}
-				UMovieSceneControlRigParameterTrack* RigTrack = Cast<UMovieSceneControlRigParameterTrack>(GeneratorTrack->AuthoringControlRigTrack.Get());
-				if (RigTrack && !FAnimGenOfflineControlRigAuthoring::OwnsTrack(RigTrack))
-				{
-					AdoptedRigTracks.AddUnique(RigTrack);
-				}
+				RebuildGeneratedActorTransforms(Section, nullptr, true, &Sequencer);
 			}
-			TArray<UMovieSceneSection*, TInlineAllocator<8>> OwnedRigSections;
-			for (UMovieSceneControlRigParameterTrack* RigTrack : AdoptedRigTracks)
+		}
+		Track->Modify();
+		Track->RemoveSection(Section);
+
+		// Only a generator track goes with its last section. A mixer track is the user's and stays.
+		if (GeneratorTrack && bIsLastSection)
+		{
+			RemoveGeneratorTrackAndOwnedTracks(MovieScene, *GeneratorTrack);
+			bOutRemovedTrack = true;
+		}
+
+		// The Main Mesh binding of a character is of no use once the last generated animation section of its actor is gone.
+		TArray<UAnimGenOfflineGeneratorSection*> RemainingSections;
+		CollectAllGeneratorSectionsForBinding(Sequencer, TrackBinding, RemainingSections);
+		if (RemainingSections.IsEmpty())
+		{
+			RemoveUnusedMainMeshBindings(MovieScene, *Sequence, TrackBinding);
+		}
+		return true;
+	}
+
+	using FAttachedBindingPlacement = FAnimGenOfflineEditorHelpers::FDetachedSplinePlacement;
+
+	/**
+	 * Collects the bindings that an attach section ties to the spline rail ParentBinding, each with the world
+	 * transform its actor has at the first frame of that section. Removing ParentBinding ends the attachment, and
+	 * the transform the actor has relative to the rail would then count as a world transform and move and turn
+	 * the actor. A parent that is no spline rail is left out, so other attachments behave as before.
+	 */
+	static void CollectAttachedBindingPlacements(ISequencer& Sequencer, UMovieSceneSequence& Sequence, const UMovieScene& MovieScene, const FGuid& ParentBinding,
+		TArray<FAttachedBindingPlacement>& OutPlacements)
+	{
+		OutPlacements.Reset();
+		bool bParentIsRail = Cast<ACameraRig_Rail>(
+			MovieSceneHelpers::GetObjectTemplate(&Sequence, ParentBinding, Sequencer.GetSharedPlaybackState())) != nullptr;
+		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(ParentBinding, Sequencer.GetFocusedTemplateID()))
+		{
+			bParentIsRail |= Cast<ACameraRig_Rail>(WeakObject.Get()) != nullptr;
+		}
+		if (!bParentIsRail)
+		{
+			return;
+		}
+
+		const TRange<FFrameNumber> PlaybackRange = MovieScene.GetPlaybackRange();
+		TArray<FFrameNumber> SampleFrames;
+		SampleFrames.SetNum(1);
+		TArray<FTransform> SampledTransforms;
+		for (const FMovieSceneBinding& Binding : MovieScene.GetBindings())
+		{
+			if (Binding.GetObjectGuid() == ParentBinding)
 			{
-				if (!RigTrack)
+				continue;
+			}
+			for (const UMovieSceneTrack* Track : Binding.GetTracks())
+			{
+				const UMovieScene3DAttachTrack* AttachTrack = Cast<UMovieScene3DAttachTrack>(Track);
+				if (!AttachTrack)
 				{
 					continue;
 				}
-				OwnedRigSections.Reset();
-				OwnedRigSections.Reserve(RigTrack->GetAllSections().Num());
-				for (UMovieSceneSection* RigSection : RigTrack->GetAllSections())
+				for (const UMovieSceneSection* TrackSection : AttachTrack->GetAllSections())
 				{
-					if (!RigSection)
+					const UMovieScene3DAttachSection* AttachSection = Cast<UMovieScene3DAttachSection>(TrackSection);
+					if (!AttachSection || AttachSection->GetConstraintBindingID().GetGuid() != ParentBinding)
 					{
 						continue;
 					}
-					const UAnimGenOfflineCharacterCondition* Condition = Cast<UAnimGenOfflineCharacterCondition>(RigSection->ConditionContainer.Condition);
-					if (!Condition || Condition->RequiresGeneratedAnimation())
+
+					AActor* AttachedActor = nullptr;
+					for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(Binding.GetObjectGuid(), Sequencer.GetFocusedTemplateID()))
 					{
-						continue;
-					}
-					for (const UAnimGenOfflineGeneratorSection* Section : CharacterSections)
-					{
-						if (Section && !Section->OwnsCharacterActor() && Condition->IsForSource(*Section))
+						AttachedActor = Cast<AActor>(WeakObject.Get());
+						if (AttachedActor)
 						{
-							OwnedRigSections.Add(RigSection);
 							break;
 						}
 					}
-				}
-				if (!OwnedRigSections.IsEmpty())
-				{
-					RigTrack->Modify();
-					for (UMovieSceneSection* RigSection : OwnedRigSections)
+					SampledTransforms.Reset();
+					if (AttachedActor)
 					{
-						if (RigSection)
-						{
-							RigTrack->RemoveSection(*RigSection);
-						}
+						SampleFrames[0] = AttachSection->HasStartFrame()
+							? AttachSection->GetInclusiveStartFrame()
+							: (PlaybackRange.HasLowerBound() ? PlaybackRange.GetLowerBoundValue() : FFrameNumber(0));
+						constexpr bool bMuteGeneratorTracks = false;
+						FAnimGenOfflineEditorHelpers::SampleActorTransforms(AttachedActor, Sequencer, MovieScene.GetDisplayRate(),
+							SampleFrames, SampledTransforms, bMuteGeneratorTracks);
 					}
+					if (SampledTransforms.Num() != 1)
+					{
+						UE_LOGFMT(LogAnimGenOffline, Warning,
+							"The world placement of '{Binding}' on its spline could not be sampled, so it keeps its spline relative transform.",
+							MovieScene.GetObjectDisplayName(Binding.GetObjectGuid()).ToString());
+						continue;
+					}
+					FAttachedBindingPlacement& Placement = OutPlacements.AddDefaulted_GetRef();
+					Placement.Binding = Binding.GetObjectGuid();
+					Placement.AttachRange = AttachSection->GetRange();
+					Placement.WorldTransform = SampledTransforms[0];
 				}
 			}
-			for (UMovieSceneTrack* Track : OwnedTracks)
+		}
+	}
+
+	/**
+	 * Gives a binding that lost its attachment the world transform it had when the attachment started, so its
+	 * actor stays where it stood there and keeps its facing over the whole range, without the travel along the
+	 * removed parent. The transform sections over the attachment range take the location and rotation as their
+	 * channel defaults. A section that another attachment or another placement of the binding covers as well is
+	 * split first, so only this range changes. A section with location or rotation keys is left alone, because
+	 * its keys describe a motion relative to the removed parent. Without a transform section the transform goes
+	 * onto the spawnable template and the bound actors. Generator sections over the range are marked outdated,
+	 * since their movement changed.
+	 * @param AllPlacements Every placement of the same removal, to find the other ranges of the binding.
+	 */
+	static void ApplyAttachedBindingPlacement(ISequencer& Sequencer, UMovieSceneSequence& Sequence, UMovieScene& MovieScene,
+		const FAttachedBindingPlacement& Placement, TConstArrayView<FAttachedBindingPlacement> AllPlacements)
+	{
+		const FMovieSceneBinding* Binding = MovieScene.FindBinding(Placement.Binding);
+		if (!Binding)
+		{
+			return;
+		}
+
+		TArray<TRange<FFrameNumber>, TInlineAllocator<4>> AttachedRanges;
+		for (const FAttachedBindingPlacement& OtherPlacement : AllPlacements)
+		{
+			if (&OtherPlacement != &Placement && OtherPlacement.Binding == Placement.Binding)
 			{
-				if (Track)
+				AttachedRanges.Add(OtherPlacement.AttachRange);
+			}
+		}
+		for (const UMovieSceneTrack* Track : Binding->GetTracks())
+		{
+			const UMovieScene3DAttachTrack* AttachTrack = Cast<UMovieScene3DAttachTrack>(Track);
+			if (!AttachTrack)
+			{
+				continue;
+			}
+			for (const UMovieSceneSection* TrackSection : AttachTrack->GetAllSections())
+			{
+				if (TrackSection)
 				{
-					MovieScene.RemoveTrack(*Track);
+					AttachedRanges.Add(TrackSection->GetRange());
 				}
 			}
-			for (UAnimGenOfflineGeneratorSection* Section : CharacterSections)
+		}
+
+		// The double channels of a transform section start with location XYZ and rotation XYZ, which is roll, pitch and yaw.
+		const FVector Location = Placement.WorldTransform.GetLocation();
+		const FRotator Rotation = Placement.WorldTransform.Rotator();
+		const double ChannelDefaults[] = {Location.X, Location.Y, Location.Z, Rotation.Roll, Rotation.Pitch, Rotation.Yaw};
+
+		UAnimGenOfflineGeneratorTrack* TransformSources = FindActorTransformSources(&MovieScene, Placement.Binding);
+		UMovieScene3DTransformTrack* TransformTrack = TransformSources && TransformSources->AuthoringTransformTrack
+			? TransformSources->AuthoringTransformTrack.Get()
+			: MovieScene.FindTrack<UMovieScene3DTransformTrack>(Placement.Binding);
+		bool bHasTransformSection = false;
+		if (TransformTrack)
+		{
+			const TArray<UMovieSceneSection*> TransformSections = TransformTrack->GetAllSections();
+			for (UMovieSceneSection* TrackSection : TransformSections)
 			{
-				if (!Section || Section->OwnsCharacterActor())
+				UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TrackSection);
+				if (!TransformSection || !TransformSection->GetRange().Overlaps(Placement.AttachRange))
 				{
 					continue;
 				}
-				if (FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline"))
+				bHasTransformSection = true;
+
+				const TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				bool bCanPlace = Channels.Num() >= static_cast<int32>(UE_ARRAY_COUNT(ChannelDefaults));
+				for (int32 ChannelIndex = 0; bCanPlace && ChannelIndex < static_cast<int32>(UE_ARRAY_COUNT(ChannelDefaults)); ++ChannelIndex)
 				{
-					Module->GetRegistry().RemovePoseGeneratorEditorInstance(Section->GetPoseGenerator());
+					bCanPlace = Channels[ChannelIndex] && Channels[ChannelIndex]->GetNumKeys() == 0;
 				}
-				UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>();
-				if (Track)
+				if (!bCanPlace)
 				{
-					Track->Modify();
-					Track->RemoveSection(*Section);
-					if (Track->IsEmpty())
+					UE_LOGFMT(LogAnimGenOffline, Warning,
+						"The Transform track of '{Binding}' has keys relative to the removed parent, so its placement was not converted to world space.",
+						MovieScene.GetObjectDisplayName(Placement.Binding).ToString());
+					continue;
+				}
+
+				TransformTrack->Modify();
+				TransformSection->Modify();
+				const TRange<FFrameNumber> SectionRange = TransformSection->GetRange();
+				const bool bStillAttached = AttachedRanges.ContainsByPredicate([&SectionRange](const TRange<FFrameNumber>& AttachedRange)
+				{
+					return AttachedRange.Overlaps(SectionRange);
+				});
+				if (bStillAttached)
+				{
+					for (const TRange<FFrameNumber>& RemainingRange : TRange<FFrameNumber>::Difference(SectionRange, Placement.AttachRange))
 					{
-						MovieScene.RemoveTrack(*Track);
+						UMovieScene3DTransformSection* RemainingSection = DuplicateObject<UMovieScene3DTransformSection>(TransformSection, TransformTrack);
+						if (RemainingSection)
+						{
+							RemainingSection->SetRange(RemainingRange);
+							TransformTrack->AddSection(*RemainingSection);
+						}
 					}
+					TransformSection->SetRange(TRange<FFrameNumber>::Intersection(SectionRange, Placement.AttachRange));
+				}
+				for (int32 ChannelIndex = 0; ChannelIndex < static_cast<int32>(UE_ARRAY_COUNT(ChannelDefaults)); ++ChannelIndex)
+				{
+					FMovieSceneDoubleChannel* Channel = Channels[ChannelIndex];
+					if (!Channel)
+					{
+						continue;
+					}
+					Channel->SetDefault(ChannelDefaults[ChannelIndex]);
+				}
+				TransformSection->SetMask(TransformSection->GetMask().GetChannels() |
+					EMovieSceneTransformChannel::Translation | EMovieSceneTransformChannel::Rotation);
+			}
+		}
+
+		if (!bHasTransformSection)
+		{
+			const auto PlaceActor = [&Placement](AActor* Actor)
+			{
+				USceneComponent* RootComponent = Actor ? Actor->GetRootComponent() : nullptr;
+				if (!Actor || !RootComponent || RootComponent->GetAttachParent())
+				{
+					return;
+				}
+				Actor->SetFlags(RF_Transactional);
+				Actor->Modify();
+				RootComponent->SetFlags(RF_Transactional);
+				RootComponent->Modify();
+				FTransform RelativeTransform = RootComponent->GetRelativeTransform();
+				RelativeTransform.SetLocation(Placement.WorldTransform.GetLocation());
+				RelativeTransform.SetRotation(Placement.WorldTransform.GetRotation());
+				Actor->SetActorRelativeTransform(RelativeTransform);
+			};
+			AActor* ActorTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(&Sequence, Placement.Binding, Sequencer.GetSharedPlaybackState()));
+			PlaceActor(ActorTemplate);
+			for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(Placement.Binding, Sequencer.GetFocusedTemplateID()))
+			{
+				AActor* BoundActor = Cast<AActor>(WeakObject.Get());
+				if (BoundActor != ActorTemplate)
+				{
+					PlaceActor(BoundActor);
 				}
 			}
-			RemoveOwnedComponentBindings();
-			Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshAllImmediately);
-			return true;
 		}
 
-		RemoveOwnedComponentBindings();
-
-		// Resolve the actors BEFORE removing the binding: afterward the spawn register won't return
-		// them and they leak.
-		TArray<AActor*, TInlineAllocator<2>> ActorsToDestroy;
-		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(BindingGuid, Sequencer.GetFocusedTemplateID()))
+		TArray<UAnimGenOfflineGeneratorSection*> GeneratorSections;
+		FAnimGenOfflineEditorHelpers::CollectAllGeneratorSectionsForBinding(Sequencer, Placement.Binding, GeneratorSections);
+		bool bRebuiltGeneratedTransforms = false;
+		for (UAnimGenOfflineGeneratorSection* GeneratorSection : GeneratorSections)
 		{
-			if (AActor* BoundActor = Cast<AActor>(WeakObject.Get()))
+			if (!GeneratorSection)
 			{
-				ActorsToDestroy.Add(BoundActor);
+				continue;
+			}
+
+			// The generated transform track evaluates copies of the authoring sections, which have to follow the new defaults.
+			if (TransformSources && bHasTransformSection && !bRebuiltGeneratedTransforms)
+			{
+				TransformSources->Modify();
+				if (UMovieScene3DTransformTrack* GeneratedTrack = TransformSources->GeneratedTransformTrack.Get())
+				{
+					GeneratedTrack->Modify();
+				}
+				RebuildGeneratedActorTransforms(*GeneratorSection, nullptr, false, &Sequencer);
+				bRebuiltGeneratedTransforms = true;
+			}
+			if (GeneratorSection->GetRange().Overlaps(Placement.AttachRange))
+			{
+				GeneratorSection->Modify();
+				GeneratorSection->SetNeedsRegenerate(true);
 			}
 		}
+	}
 
-		// Drop the cached pose generator editors for sections that die with this binding. The registry
-		// strong references each editor, so a stale entry pins the editor and generator all session.
-		if (FModuleManager::Get().IsModuleLoaded("AnimGenOffline"))
-		{
-			FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
-			TArray<UAnimGenOfflineGeneratorSection*> GeneratorSections;
-			CollectAllGeneratorSectionsForBinding(Sequencer, BindingGuid, GeneratorSections);
-			for (const UAnimGenOfflineGeneratorSection* GeneratorSection : GeneratorSections)
-			{
-				Registry.RemovePoseGeneratorEditorInstance(GeneratorSection->GetPoseGenerator());
-			}
-		}
-
-		// RemovePossessable/RemoveSpawnable leave the GUID behind in any folder's child binding list.
-		// A stale entry trips the FFolderModel::RepopulateChildren ensure on the next full outliner rebuild.
-		TArray<UMovieSceneFolder*> AllFolders;
-		GetMovieSceneFoldersRecursive(MovieScene.GetRootFolders(), AllFolders);
-		for (UMovieSceneFolder* Folder : AllFolders)
-		{
-			if (Folder && Folder->GetChildObjectBindings().Contains(BindingGuid))
-			{
-				// Modify() so the child binding removal is transacted, otherwise undo restores the
-				// binding in the movie scene but not in the folder and FFolderModel goes inconsistent.
-				Folder->Modify();
-				Folder->RemoveChildObjectBinding(BindingGuid);
-			}
-		}
-
-		// Attach and path sections constraining other bindings to this one would dangle after the removal,
-		// and a dangling attach still reads as attach-driven, pinning the character to its transform defaults.
+	// Removes the attach and path sections that constrain other bindings to BindingGuid. They would dangle once that binding
+	// is gone, and a dangling attach still reads as attach-driven, pinning the character to its transform defaults.
+	static void RemoveConstraintSectionsOfBinding(UMovieScene& MovieScene, const FGuid& BindingGuid)
+	{
 		TArray<UMovieScene3DConstraintTrack*> ConstraintTracks;
 		const UMovieScene& ConstMovieScene = MovieScene;
 		for (const FMovieSceneBinding& TrackOwnerBinding : ConstMovieScene.GetBindings())
@@ -4106,6 +4566,381 @@ namespace UE::AnimGenOffline
 				MovieScene.RemoveTrack(*ConstraintTrack);
 			}
 		}
+	}
+
+	// Evaluates the float property track of a binding at a frame. The result is unset when the binding has no such track or value.
+	static TOptional<float> EvaluateFloatTrackAtFrame(const UMovieScene& MovieScene, const FGuid& Binding, const FName PropertyName,
+		const FFrameNumber Frame)
+	{
+		const FMovieSceneBinding* ObjectBinding = MovieScene.FindBinding(Binding);
+		const UMovieSceneFloatTrack* FloatTrack = nullptr;
+		if (ObjectBinding)
+		{
+			for (const UMovieSceneTrack* Track : ObjectBinding->GetTracks())
+			{
+				const UMovieSceneFloatTrack* Candidate = Cast<UMovieSceneFloatTrack>(Track);
+				if (Candidate && Candidate->GetPropertyName() == PropertyName)
+				{
+					FloatTrack = Candidate;
+					break;
+				}
+			}
+		}
+		if (!FloatTrack)
+		{
+			return TOptional<float>();
+		}
+
+		const UMovieSceneFloatSection* FloatSection = nullptr;
+		for (const UMovieSceneSection* TrackSection : FloatTrack->GetAllSections())
+		{
+			const UMovieSceneFloatSection* Candidate = Cast<UMovieSceneFloatSection>(TrackSection);
+			if (!Candidate)
+			{
+				continue;
+			}
+			const bool bContainsFrame = Candidate->GetRange().Contains(Frame);
+			if (!FloatSection || bContainsFrame)
+			{
+				FloatSection = Candidate;
+			}
+			if (bContainsFrame)
+			{
+				break;
+			}
+		}
+
+		float Value = 0.0f;
+		if (!FloatSection || !FloatSection->GetChannel().Evaluate(FFrameTime(Frame), Value))
+		{
+			return TOptional<float>();
+		}
+		return Value;
+	}
+
+	void FAnimGenOfflineEditorHelpers::CollectSplineAttachStarts(const UMovieScene& MovieScene, TArray<FSplineAttachStart>& OutStarts)
+	{
+		OutStarts.Reset();
+		static const FName PositionOnRailName("CurrentPositionOnRail");
+		static const FName FacingYawOffsetName("FacingYawOffset");
+		const TRange<FFrameNumber> PlaybackRange = MovieScene.GetPlaybackRange();
+		for (const FMovieSceneBinding& Binding : MovieScene.GetBindings())
+		{
+			for (const UMovieSceneTrack* Track : Binding.GetTracks())
+			{
+				const UMovieScene3DAttachTrack* AttachTrack = Cast<UMovieScene3DAttachTrack>(Track);
+				if (!AttachTrack)
+				{
+					continue;
+				}
+				for (const UMovieSceneSection* TrackSection : AttachTrack->GetAllSections())
+				{
+					const UMovieScene3DAttachSection* AttachSection = Cast<UMovieScene3DAttachSection>(TrackSection);
+					const FGuid SplineBinding = AttachSection ? AttachSection->GetConstraintBindingID().GetGuid() : FGuid();
+					if (!AttachSection || !SplineBinding.IsValid())
+					{
+						continue;
+					}
+
+					const FFrameNumber StartFrame = AttachSection->HasStartFrame()
+						? AttachSection->GetInclusiveStartFrame()
+						: (PlaybackRange.HasLowerBound() ? PlaybackRange.GetLowerBoundValue() : FFrameNumber(0));
+					FSplineAttachStart& AttachStart = OutStarts.AddDefaulted_GetRef();
+					AttachStart.SplineBinding = SplineBinding;
+					AttachStart.AttachedBinding = Binding.GetObjectGuid();
+					AttachStart.AttachRange = AttachSection->GetRange();
+					AttachStart.PositionOnRail = EvaluateFloatTrackAtFrame(MovieScene, SplineBinding, PositionOnRailName, StartFrame);
+					AttachStart.FacingYawOffset = EvaluateFloatTrackAtFrame(MovieScene, SplineBinding, FacingYawOffsetName, StartFrame);
+				}
+			}
+		}
+	}
+
+	void FAnimGenOfflineEditorHelpers::CollectPlacementsOfRemovedSpline(ISequencer& Sequencer, const FGuid& RemovedSplineBinding,
+		TConstArrayView<FSplineAttachStart> AttachStarts, TArray<FDetachedSplinePlacement>& OutPlacements)
+	{
+		if (!RemovedSplineBinding.IsValid() || !Sequencer.GetFocusedMovieSceneSequence())
+		{
+			return;
+		}
+
+		AAnimGenOfflineSplineActor* SplineActor = nullptr;
+		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(RemovedSplineBinding, Sequencer.GetFocusedTemplateID()))
+		{
+			SplineActor = Cast<AAnimGenOfflineSplineActor>(WeakObject.Get());
+			if (SplineActor)
+			{
+				break;
+			}
+		}
+
+		// Another rail, or one that takes its position from elsewhere, would not follow the values that are set below.
+		if (!SplineActor || SplineActor->bUseAbsolutePosition || SplineActor->DriveMode != ECineCameraRigRailDriveMode::Manual)
+		{
+			return;
+		}
+
+		for (const FSplineAttachStart& AttachStart : AttachStarts)
+		{
+			if (AttachStart.SplineBinding != RemovedSplineBinding)
+			{
+				continue;
+			}
+
+			const AActor* AttachedActor = nullptr;
+			for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(AttachStart.AttachedBinding, Sequencer.GetFocusedTemplateID()))
+			{
+				AttachedActor = Cast<AActor>(WeakObject.Get());
+				if (AttachedActor)
+				{
+					break;
+				}
+			}
+			const USceneComponent* RootComponent = AttachedActor ? AttachedActor->GetRootComponent() : nullptr;
+			const USceneComponent* MountComponent = SplineActor->GetDefaultAttachComponent();
+			if (!RootComponent || !MountComponent)
+			{
+				continue;
+			}
+
+			// The rail moves its mount when it ticks. The mount is read at the attachment start and the rail then goes back. The
+			// actor's transform relative to the mount holds whether or not the playhead is inside the attachment.
+			const float PlayheadPositionOnRail = SplineActor->CurrentPositionOnRail;
+			const float PlayheadFacingYawOffset = SplineActor->FacingYawOffset;
+			SplineActor->CurrentPositionOnRail = AttachStart.PositionOnRail.Get(PlayheadPositionOnRail);
+			SplineActor->FacingYawOffset = AttachStart.FacingYawOffset.Get(PlayheadFacingYawOffset);
+			SplineActor->Tick(0.0f);
+			const FTransform WorldTransform = RootComponent->GetRelativeTransform() * MountComponent->GetComponentTransform();
+			SplineActor->CurrentPositionOnRail = PlayheadPositionOnRail;
+			SplineActor->FacingYawOffset = PlayheadFacingYawOffset;
+			SplineActor->Tick(0.0f);
+
+			FDetachedSplinePlacement& Placement = OutPlacements.AddDefaulted_GetRef();
+			Placement.Binding = AttachStart.AttachedBinding;
+			Placement.AttachRange = AttachStart.AttachRange;
+			Placement.WorldTransform = WorldTransform;
+			Placement.RailActor = SplineActor;
+		}
+	}
+
+	// True when an attach section of Binding is constrained to ParentBinding.
+	static bool HasAttachSectionToBinding(const UMovieScene& MovieScene, const FGuid& Binding, const FGuid& ParentBinding)
+	{
+		const FMovieSceneBinding* ObjectBinding = MovieScene.FindBinding(Binding);
+		if (!ObjectBinding)
+		{
+			return false;
+		}
+		for (const UMovieSceneTrack* Track : ObjectBinding->GetTracks())
+		{
+			const UMovieScene3DAttachTrack* AttachTrack = Cast<UMovieScene3DAttachTrack>(Track);
+			if (!AttachTrack)
+			{
+				continue;
+			}
+			for (const UMovieSceneSection* TrackSection : AttachTrack->GetAllSections())
+			{
+				const UMovieScene3DAttachSection* AttachSection = Cast<UMovieScene3DAttachSection>(TrackSection);
+				if (AttachSection && AttachSection->GetConstraintBindingID().GetGuid() == ParentBinding)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	// Frees the bound actors of a placement from a rail actor that outlived its binding. They keep their world transform.
+	static void DetachBoundActorsFromRail(ISequencer& Sequencer, const FAnimGenOfflineEditorHelpers::FDetachedSplinePlacement& Placement)
+	{
+		const AActor* RailActor = Placement.RailActor.Get();
+		if (!RailActor)
+		{
+			return;
+		}
+		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(Placement.Binding, Sequencer.GetFocusedTemplateID()))
+		{
+			AActor* BoundActor = Cast<AActor>(WeakObject.Get());
+			USceneComponent* RootComponent = BoundActor ? BoundActor->GetRootComponent() : nullptr;
+			if (!BoundActor || !RootComponent || BoundActor->GetAttachParentActor() != RailActor)
+			{
+				continue;
+			}
+			BoundActor->SetFlags(RF_Transactional);
+			BoundActor->Modify();
+			RootComponent->SetFlags(RF_Transactional);
+			RootComponent->Modify();
+			BoundActor->DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+		}
+	}
+
+	void FAnimGenOfflineEditorHelpers::ApplyPlacementsOfRemovedSpline(ISequencer& Sequencer, const FGuid& RemovedSplineBinding,
+		TConstArrayView<FDetachedSplinePlacement> Placements)
+	{
+		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
+		UMovieScene* MovieScene = Sequence ? Sequence->GetMovieScene() : nullptr;
+		if (!Sequence || !MovieScene || MovieScene->FindBinding(RemovedSplineBinding))
+		{
+			return;
+		}
+
+		TArray<FDetachedSplinePlacement, TInlineAllocator<4>> DanglingPlacements;
+		for (const FDetachedSplinePlacement& Placement : Placements)
+		{
+			if (HasAttachSectionToBinding(*MovieScene, Placement.Binding, RemovedSplineBinding))
+			{
+				DanglingPlacements.Add(Placement);
+			}
+		}
+		if (DanglingPlacements.IsEmpty())
+		{
+			return;
+		}
+
+		Sequence->Modify();
+		MovieScene->Modify();
+		RemoveConstraintSectionsOfBinding(*MovieScene, RemovedSplineBinding);
+		for (const FDetachedSplinePlacement& Placement : DanglingPlacements)
+		{
+			DetachBoundActorsFromRail(Sequencer, Placement);
+			ApplyAttachedBindingPlacement(Sequencer, *Sequence, *MovieScene, Placement, DanglingPlacements);
+		}
+	}
+
+	bool FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(ISequencer& Sequencer, UMovieScene& MovieScene, const FGuid& BindingGuid)
+	{
+		if (!BindingGuid.IsValid())
+		{
+			return false;
+		}
+
+		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
+		if (!Sequence || Sequence->GetMovieScene() != &MovieScene)
+		{
+			return false;
+		}
+		Sequence->Modify();
+		MovieScene.Modify();
+
+		TArray<UAnimGenOfflineGeneratorSection*> CharacterSections;
+		CollectAllGeneratorSectionsForBinding(Sequencer, BindingGuid, CharacterSections);
+		const bool bAdoptedActor = !OwnsBoundActor(Sequencer, MovieScene, BindingGuid);
+		TArray<FGuid> OwnedComponentBindings;
+		if (const FMovieSceneObjectBindingIDs* MainMeshBindings = MovieScene.AllTaggedBindings().Find("AnimGenOfflineMainMesh"))
+		{
+			for (const FMovieSceneObjectBindingID& ComponentBinding : MainMeshBindings->IDs)
+			{
+				const FMovieScenePossessable* Possessable = MovieScene.FindPossessable(ComponentBinding.GetGuid());
+				if (Possessable && Possessable->GetParent() == BindingGuid)
+				{
+					OwnedComponentBindings.Add(ComponentBinding.GetGuid());
+				}
+			}
+		}
+		const auto RemoveOwnedComponentBindings = [&MovieScene, Sequence, &OwnedComponentBindings, bAdoptedActor]()
+		{
+			for (const FGuid& ComponentBinding : OwnedComponentBindings)
+			{
+				const FMovieSceneBinding* BoundComponent = MovieScene.FindBinding(ComponentBinding);
+				MovieScene.UntagBinding("AnimGenOfflineMainMesh", UE::MovieScene::FFixedObjectBindingID(ComponentBinding, MovieSceneSequenceID::Root));
+				if (bAdoptedActor && BoundComponent && !BoundComponent->GetTracks().IsEmpty())
+				{
+					continue;
+				}
+				MovieScene.RemovePossessable(ComponentBinding);
+				Sequence->UnbindPossessableObjects(ComponentBinding);
+			}
+		};
+		if (bAdoptedActor)
+		{
+			// The actor was there before the generated animation, so only that animation goes. A section on a mixer track that
+			// owns the actor is not part of what was added to it and stays.
+			for (UAnimGenOfflineGeneratorSection* Section : CharacterSections)
+			{
+				if (!Section)
+				{
+					continue;
+				}
+				const bool bIsOnGeneratorTrack = Section->GetTypedOuter<UAnimGenOfflineGeneratorTrack>() != nullptr;
+				if (!bIsOnGeneratorTrack && Section->OwnsCharacterActor())
+				{
+					continue;
+				}
+				bool bRemovedTrack = false;
+				RemoveGeneratedAnimationSection(Sequencer, MovieScene, *Section, bRemovedTrack);
+			}
+
+			// A generator track that is left has nothing to generate for, so it goes with the tracks it owns.
+			TArray<UAnimGenOfflineGeneratorTrack*, TInlineAllocator<2>> RemainingGeneratorTracks;
+			if (const FMovieSceneBinding* ActorBinding = MovieScene.FindBinding(BindingGuid))
+			{
+				for (UMovieSceneTrack* Track : ActorBinding->GetTracks())
+				{
+					UAnimGenOfflineGeneratorTrack* GeneratorTrack = Cast<UAnimGenOfflineGeneratorTrack>(Track);
+					if (GeneratorTrack)
+					{
+						RemainingGeneratorTracks.Add(GeneratorTrack);
+					}
+				}
+			}
+			for (UAnimGenOfflineGeneratorTrack* GeneratorTrack : RemainingGeneratorTracks)
+			{
+				if (GeneratorTrack)
+				{
+					RemoveGeneratorTrackAndOwnedTracks(MovieScene, *GeneratorTrack);
+				}
+			}
+			RemoveOwnedComponentBindings();
+			Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::RefreshAllImmediately);
+			return true;
+		}
+
+		RemoveOwnedComponentBindings();
+
+		// Sampled while the attachments still evaluate, since the parent's transform is gone once the binding is removed.
+		TArray<FAttachedBindingPlacement> AttachedPlacements;
+		CollectAttachedBindingPlacements(Sequencer, *Sequence, MovieScene, BindingGuid, AttachedPlacements);
+
+		// Resolve the actors BEFORE removing the binding: afterward the spawn register won't return
+		// them and they leak.
+		TArray<AActor*, TInlineAllocator<2>> ActorsToDestroy;
+		for (const TWeakObjectPtr<UObject>& WeakObject : Sequencer.FindBoundObjects(BindingGuid, Sequencer.GetFocusedTemplateID()))
+		{
+			if (AActor* BoundActor = Cast<AActor>(WeakObject.Get()))
+			{
+				ActorsToDestroy.Add(BoundActor);
+			}
+		}
+
+		// Drop the cached pose generator editors for sections that die with this binding. The registry
+		// strong references each editor, so a stale entry pins the editor and generator all session.
+		if (FModuleManager::Get().IsModuleLoaded("AnimGenOffline"))
+		{
+			FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
+			TArray<UAnimGenOfflineGeneratorSection*> GeneratorSections;
+			CollectAllGeneratorSectionsForBinding(Sequencer, BindingGuid, GeneratorSections);
+			for (const UAnimGenOfflineGeneratorSection* GeneratorSection : GeneratorSections)
+			{
+				Registry.RemovePoseGeneratorEditorInstance(GeneratorSection->GetPoseGenerator());
+			}
+		}
+
+		// RemovePossessable/RemoveSpawnable leave the GUID behind in any folder's child binding list.
+		// A stale entry trips the FFolderModel::RepopulateChildren ensure on the next full outliner rebuild.
+		TArray<UMovieSceneFolder*> AllFolders;
+		GetMovieSceneFoldersRecursive(MovieScene.GetRootFolders(), AllFolders);
+		for (UMovieSceneFolder* Folder : AllFolders)
+		{
+			if (Folder && Folder->GetChildObjectBindings().Contains(BindingGuid))
+			{
+				// Modify() so the child binding removal is transacted, otherwise undo restores the
+				// binding in the movie scene but not in the folder and FFolderModel goes inconsistent.
+				Folder->Modify();
+				Folder->RemoveChildObjectBinding(BindingGuid);
+			}
+		}
+
+		RemoveConstraintSectionsOfBinding(MovieScene, BindingGuid);
 
 		for (AActor* Actor : ActorsToDestroy)
 		{
@@ -4134,6 +4969,11 @@ namespace UE::AnimGenOffline
 			{
 				Actor->Destroy();
 			}
+		}
+
+		for (const FAttachedBindingPlacement& AttachedPlacement : AttachedPlacements)
+		{
+			ApplyAttachedBindingPlacement(Sequencer, *Sequence, MovieScene, AttachedPlacement, AttachedPlacements);
 		}
 
 		return bRemoved;
@@ -5283,7 +6123,7 @@ namespace UE::AnimGenOffline
 		}
 	}
 
-	bool FAnimGenOfflineEditorHelpers::ExportAnimationSequence(UAnimGenOfflineGeneratorSection& Section)
+	bool FAnimGenOfflineEditorHelpers::ExportAnimationSequence(UAnimGenOfflineGeneratorSection& Section, bool bLastFrameIsClosingKey)
 	{
 		using namespace UE::AnimGenOffline;
 
@@ -5363,7 +6203,7 @@ namespace UE::AnimGenOffline
 		}
 		TStrongObjectPtr<UAnimSequence> StagedAnimation(NewObject<UAnimSequence>(GetTransientPackage()));
 		ApplyHighFidelityCompressionSettings(*StagedAnimation);
-		AnimFrameData.ToAnimSequence(OutputMesh, *StagedAnimation);
+		AnimFrameData.ToAnimSequence(OutputMesh, *StagedAnimation, bLastFrameIsClosingKey);
 		if (Retargeter && !RetargetAnimSequence(StagedAnimation.Get(), Retargeter, nullptr, GenerationMesh, CharacterMesh))
 		{
 			return false;
@@ -5571,12 +6411,154 @@ namespace UE::AnimGenOffline
 		return nullptr;
 	}
 
-	void FAnimGenOfflineEditorHelpers::GenerateTrajectoryWithNotification(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section)
+	// Copies every property the spline classes declare from one object to another of the same class. Object references
+	// and delegates are left alone, so each of the two keeps its own subobjects and listeners.
+	static void CopySplineProperties(const UObject& Source, UObject& Target, const UClass& FirstSplineClass)
 	{
-		UAnimGenOfflineTrajectoryGenerator* TrajectoryGenerator = Section.GetTrajectoryGenerator();
-		if (!TrajectoryGenerator)
+		for (TFieldIterator<FProperty> PropertyIt(Source.GetClass()); PropertyIt; ++PropertyIt)
+		{
+			const FProperty* Property = *PropertyIt;
+			const UClass* OwnerClass = Property != nullptr ? Property->GetOwnerClass() : nullptr;
+			if (Property == nullptr || OwnerClass == nullptr || !OwnerClass->IsChildOf(&FirstSplineClass)
+				|| Property->IsA<FObjectPropertyBase>() || Property->IsA<FDelegateProperty>() || Property->IsA<FMulticastDelegateProperty>())
+			{
+				continue;
+			}
+			Property->CopyCompleteValue_InContainer(&Target, &Source);
+		}
+	}
+
+	// A tangent following rail needs the character turned against it to face along the path. With point rotation that turn is wrong,
+	// so it leaves the spawn template and the rotation defaults of every unkeyed transform track.
+	static void ClearRailTangentFacingOffset(ISequencer& Sequencer, UMovieScene& MovieScene, const FGuid& Binding)
+	{
+		UMovieSceneSequence* FocusedSequence = Sequencer.GetFocusedMovieSceneSequence();
+		AActor* ActorTemplate = FocusedSequence
+			? Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(FocusedSequence, Binding, Sequencer.GetSharedPlaybackState()))
+			: nullptr;
+		if (ActorTemplate)
+		{
+			// A template can be made without RF_Transactional, which would keep this edit out of the undo of the path.
+			ActorTemplate->SetFlags(RF_Transactional);
+			ActorTemplate->Modify();
+			USceneComponent* TemplateRoot = ActorTemplate->GetRootComponent();
+			if (TemplateRoot)
+			{
+				TemplateRoot->SetFlags(RF_Transactional);
+				TemplateRoot->Modify();
+			}
+			ActorTemplate->SetActorRelativeTransform(FTransform::Identity);
+		}
+		const FMovieSceneBinding* ObjectBinding = MovieScene.FindBinding(Binding);
+		if (!ObjectBinding)
 		{
 			return;
+		}
+		constexpr int32 FirstRotationChannel = 3;
+		constexpr int32 NumRotationChannels = 3;
+		for (UMovieSceneTrack* Track : ObjectBinding->GetTracks())
+		{
+			const UMovieScene3DTransformTrack* TransformTrack = Cast<UMovieScene3DTransformTrack>(Track);
+			if (!TransformTrack)
+			{
+				continue;
+			}
+			for (UMovieSceneSection* TrackSection : TransformTrack->GetAllSections())
+			{
+				UMovieScene3DTransformSection* TransformSection = Cast<UMovieScene3DTransformSection>(TrackSection);
+				if (!TransformSection)
+				{
+					continue;
+				}
+				const TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+				if (Channels.Num() < FirstRotationChannel + NumRotationChannels)
+				{
+					continue;
+				}
+				bool bHasRotationKeys = false;
+				for (int32 ChannelIndex = FirstRotationChannel; ChannelIndex < FirstRotationChannel + NumRotationChannels; ++ChannelIndex)
+				{
+					bHasRotationKeys |= Channels[ChannelIndex] && Channels[ChannelIndex]->GetNumKeys() > 0;
+				}
+				if (bHasRotationKeys)
+				{
+					continue;
+				}
+				TransformSection->Modify();
+				for (int32 ChannelIndex = FirstRotationChannel; ChannelIndex < FirstRotationChannel + NumRotationChannels; ++ChannelIndex)
+				{
+					if (FMovieSceneDoubleChannel* Channel = Channels[ChannelIndex])
+					{
+						Channel->SetDefault(0.0);
+					}
+				}
+			}
+		}
+	}
+
+	// Writes the spline of a spawned rail into the spawnable template of its binding, in place and recorded for undo.
+	// A sequence that is opened again spawns the rail from that template. Does nothing for a rail that is no spawnable.
+	static void CopySplineToSpawnableTemplate(ISequencer& Sequencer, ACineCameraRigRail& SpawnedRail)
+	{
+		UMovieSceneSequence* Sequence = Sequencer.GetFocusedMovieSceneSequence();
+		const FGuid BindingGuid = Sequencer.FindObjectId(SpawnedRail, Sequencer.GetFocusedTemplateID());
+		if (Sequence == nullptr || !BindingGuid.IsValid())
+		{
+			return;
+		}
+		ACineCameraRigRail* TemplateRail = Cast<ACineCameraRigRail>(
+			MovieSceneHelpers::GetObjectTemplate(Sequence, BindingGuid, Sequencer.GetSharedPlaybackState(), 0));
+		if (TemplateRail == nullptr || TemplateRail == &SpawnedRail)
+		{
+			return;
+		}
+		UCineSplineComponent* SpawnedSpline = SpawnedRail.GetCineSplineComponent();
+		UCineSplineComponent* TemplateSpline = TemplateRail->GetCineSplineComponent();
+		if (SpawnedSpline == nullptr || TemplateSpline == nullptr || TemplateSpline->GetClass() != SpawnedSpline->GetClass())
+		{
+			return;
+		}
+
+		// A template is made without RF_Transactional, which would keep these edits out of the undo of the path.
+		TemplateRail->SetFlags(RF_Transactional);
+		TemplateRail->Modify();
+		TemplateRail->bLockOrientationToRail = SpawnedRail.bLockOrientationToRail;
+		TemplateRail->bUsePointRotation = SpawnedRail.bUsePointRotation;
+		TemplateSpline->SetFlags(RF_Transactional);
+		TemplateSpline->Modify();
+		CopySplineProperties(*SpawnedSpline, *TemplateSpline, *USplineComponent::StaticClass());
+
+		// The rail positions and the rotations of the points live in the metadata object of each spline.
+		const USplineMetadata* SpawnedMetadata = SpawnedSpline->GetSplinePointsMetadata();
+		USplineMetadata* TemplateMetadata = TemplateSpline->GetSplinePointsMetadata();
+		if (SpawnedMetadata != nullptr && TemplateMetadata != nullptr && TemplateMetadata != SpawnedMetadata
+			&& TemplateMetadata->GetClass() == SpawnedMetadata->GetClass())
+		{
+			TemplateMetadata->SetFlags(RF_Transactional);
+			TemplateMetadata->Modify();
+			CopySplineProperties(*SpawnedMetadata, *TemplateMetadata, *USplineMetadata::StaticClass());
+		}
+	}
+
+	bool FAnimGenOfflineEditorHelpers::GenerateTrajectory(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+		UAnimGenOfflineTrajectoryGenerator* GeneratorOverride, FText& OutError)
+	{
+		OutError = FText::GetEmpty();
+		UAnimGenOfflineTrajectoryGenerator* TrajectoryGenerator = GeneratorOverride ? GeneratorOverride : Section.GetTrajectoryGenerator();
+		if (!TrajectoryGenerator)
+		{
+			OutError = LOCTEXT("TrajectoryGeneratedFailNoGenerator", "Trajectory failed to generate. The section has no trajectory generator.");
+			return false;
+		}
+
+		// Settings that cannot make a trajectory are refused before anything is created or changed.
+		const UMovieScene* CheckedMovieScene = Section.GetMovieScene();
+		FString SettingsError;
+		if (CheckedMovieScene
+			&& !TrajectoryGenerator->CheckLimits(FAnimGenOfflineHelpers::GetSectionDurationSeconds(CheckedMovieScene, Section), SettingsError))
+		{
+			OutError = FText::Format(LOCTEXT("TrajectoryGeneratedFailSettings", "Trajectory failed to generate. {0}."), FText::FromString(SettingsError));
+			return false;
 		}
 
 		// One outer transaction so undo reverts all created and removed MovieScene data at once.
@@ -5586,12 +6568,8 @@ namespace UE::AnimGenOffline
 		UWorld* World = GetSequencerWorld(Sequencer);
 		if (!MovieScene || !World)
 		{
-			ShowNotification(
-				LOCTEXT("TrajectoryGeneratedFailNoWorld", "Trajectory failed to generate."),
-				FText(),
-				SNotificationItem::CS_Fail);
-
-			return;
+			OutError = LOCTEXT("TrajectoryGeneratedFailNoWorld", "Trajectory failed to generate.");
+			return false;
 		}
 
 		const FGuid Binding = Section.GetBindingGuid();
@@ -5604,8 +6582,8 @@ namespace UE::AnimGenOffline
 		}
 
 		// Spawns a spline actor, attaches the binding to it and hands back the binding's attach track, or
-		// null with FailureText shown. Note that if there is already a spline actor, there will now be two.
-		auto RecreateSplineAttachment = [&Sequencer, Binding, World, MovieScene, SplineColor](const FText& FailureText)
+		// null with FailureText as the error. Note that if there is already a spline actor, there will now be two.
+		auto RecreateSplineAttachment = [&Sequencer, &OutError, Binding, World, MovieScene, SplineColor](const FText& FailureText)
 			-> UMovieScene3DAttachTrack*
 			{
 				UMovieScene3DAttachTrack* RecreatedTrack = nullptr;
@@ -5622,7 +6600,7 @@ namespace UE::AnimGenOffline
 
 				if (!RecreatedTrack)
 				{
-					ShowNotification(FailureText, FText(), SNotificationItem::CS_Fail);
+					OutError = FailureText;
 				}
 
 				return RecreatedTrack;
@@ -5636,7 +6614,7 @@ namespace UE::AnimGenOffline
 				LOCTEXT("TrajectoryGeneratedFailNoAttachTrack", "Trajectory failed to generate."));
 			if (!AttachTrack)
 			{
-				return;
+				return false;
 			}
 		}
 
@@ -5651,19 +6629,15 @@ namespace UE::AnimGenOffline
 				LOCTEXT("TrajectoryGeneratedFailCreateAttach", "Trajectory failed to generate."));
 			if (!AttachTrack)
 			{
-				return;
+				return false;
 			}
 
 			AttachSection = Cast<UMovieScene3DAttachSection>(FAnimGenOfflineHelpers::FindActiveSectionAtFrame(AttachTrack,
 				Section.GetInclusiveStartFrame()));
 			if (!AttachSection)
 			{
-				ShowNotification(
-					LOCTEXT("TrajectoryGeneratedFailNoAttachSection", "Trajectory failed to generate. Could not find attach section."),
-					FText(),
-					SNotificationItem::CS_Fail);
-
-				return;
+				OutError = LOCTEXT("TrajectoryGeneratedFailNoAttachSection", "Trajectory failed to generate. Could not find attach section.");
+				return false;
 			}
 		}
 
@@ -5697,19 +6671,15 @@ namespace UE::AnimGenOffline
 				LOCTEXT("TrajectoryGeneratedFailRecreateAttach", "Trajectory failed to generate."));
 			if (!AttachTrack)
 			{
-				return;
+				return false;
 			}
 
 			AttachSection = Cast<UMovieScene3DAttachSection>(FAnimGenOfflineHelpers::FindActiveSectionAtFrame(AttachTrack,
 				Section.GetInclusiveStartFrame()));
 			if (!AttachSection)
 			{
-				ShowNotification(
-					LOCTEXT("TrajectoryGeneratedFailNoRecreatedAttachSection", "Trajectory failed to generate. Could not find attach section."),
-					FText(),
-					SNotificationItem::CS_Fail);
-
-				return;
+				OutError = LOCTEXT("TrajectoryGeneratedFailNoRecreatedAttachSection", "Trajectory failed to generate. Could not find attach section.");
+				return false;
 			}
 
 			ParentBindingID = AttachSection->GetConstraintBindingID();
@@ -5720,6 +6690,7 @@ namespace UE::AnimGenOffline
 		// to the error below without touching the user's binding or attach section.
 		ACineCameraRigRail* AttachedToActor = Cast<ACineCameraRigRail>(BoundActor);
 
+		const bool bRailFollowedTangent = AttachedToActor && !AttachedToActor->bUsePointRotation;
 		if (AttachedToActor)
 		{
 			AttachedToActor->Modify();
@@ -5732,21 +6703,17 @@ namespace UE::AnimGenOffline
 			: nullptr;
 		if (!SplineComponent)
 		{
-			ShowNotification(
-				LOCTEXT("TrajectoryGeneratedFailNoSplineComponent", "Trajectory failed to generate. Spline component not found."),
-				FText(),
-				SNotificationItem::CS_Fail);
-
-			return;
+			OutError = LOCTEXT("TrajectoryGeneratedFailNoSplineComponent", "Trajectory failed to generate. Spline component not found.");
+			return false;
 		}
 
-		// Try to generate.
-		if (!TrajectoryGenerator->GenerateTrajectorySpline(MovieScene, *SplineComponent, Section, *AttachSection))
+		// The spline is no root component, so the actor alone does not record its points for undo.
+		SplineComponent->SetFlags(RF_Transactional);
+		SplineComponent->Modify();
+		const bool bGenerated = TrajectoryGenerator->GenerateTrajectorySpline(MovieScene, *SplineComponent, Section, *AttachSection);
+		if (!bGenerated)
 		{
-			ShowNotification(
-				LOCTEXT("TrajectoryGeneratedFailSeeLog", "Trajectory failed to generate.\nView log for more details."),
-				FText(),
-				SNotificationItem::CS_Fail);
+			OutError = LOCTEXT("TrajectoryGeneratedFailSeeLog", "Trajectory failed to generate.\nView log for more details.");
 		}
 		else
 		{
@@ -5756,14 +6723,39 @@ namespace UE::AnimGenOffline
 				MainActor->Modify();
 				MainActor->SetActorRelativeTransform(FTransform::Identity);
 			}
+			if (bRailFollowedTangent)
+			{
+				ClearRailTangentFacingOffset(Sequencer, *MovieScene, Binding);
+			}
+			if (AttachedToActor != nullptr)
+			{
+				CopySplineToSpawnableTemplate(Sequencer, *AttachedToActor);
+			}
+		}
 
+		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		return bGenerated;
+	}
+
+	void FAnimGenOfflineEditorHelpers::GenerateTrajectoryWithNotification(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section)
+	{
+		if (!Section.GetTrajectoryGenerator())
+		{
+			return;
+		}
+
+		FText Error;
+		if (GenerateTrajectory(Sequencer, Section, nullptr, Error))
+		{
 			ShowNotification(
 				LOCTEXT("TrajectoryGeneratedSuccess", "Trajectory generated successfully"),
 				FText(),
 				SNotificationItem::CS_Success);
 		}
-
-		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		else
+		{
+			ShowNotification(Error, FText(), SNotificationItem::CS_Fail);
+		}
 	}
 
 	void FAnimGenOfflineEditorHelpers::ApplyPostGenerationViewSettings(ISequencer& Sequencer, const TRange<FFrameNumber>& PlayRange)

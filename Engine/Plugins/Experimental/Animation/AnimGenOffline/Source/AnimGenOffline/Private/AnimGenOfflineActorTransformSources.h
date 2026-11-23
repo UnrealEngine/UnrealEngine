@@ -36,4 +36,6 @@ namespace UE::AnimGenOffline
 		FActorTransformSourceChanges* OutChanges = nullptr);
 	bool RebuildGeneratedActorTransforms(UAnimGenOfflineGeneratorSection& Section,
 		const FAnimGenOfflineFrameData* FrameDataOverride = nullptr, bool bRemoveSection = false, ISequencer* Sequencer = nullptr);
+	/** Removes the generated transform track and an owned authoring track. An authoring track that was there before is kept and evaluates again. */
+	void ReleaseActorTransformSources(UAnimGenOfflineGeneratorTrack& Sources, UMovieScene& MovieScene);
 }

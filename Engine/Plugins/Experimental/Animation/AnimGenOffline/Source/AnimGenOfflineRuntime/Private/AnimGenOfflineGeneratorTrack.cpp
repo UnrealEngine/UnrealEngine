@@ -126,6 +126,11 @@ UMovieSceneSection* UAnimGenOfflineGeneratorTrack::CreateNewSection()
 		Section->CharacterSettings = CharacterSettings;
 #endif
 	}
+	else if (!bOwnsCharacterActor)
+	{
+		// A track that was added to an actor that was already there keeps every later section from owning that actor.
+		Section->SetOwnsCharacterActor(false);
+	}
 	return Section;
 }
 

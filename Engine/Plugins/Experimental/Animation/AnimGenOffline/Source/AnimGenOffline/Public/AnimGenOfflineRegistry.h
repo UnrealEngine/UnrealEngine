@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/ArrayView.h"
 #include "AnimGenOfflineCharacterFavorite.h"
+#include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/GCObject.h"
 
@@ -60,6 +61,35 @@ namespace UE::AnimGenOffline
 		FPopulatePoseGeneratorMenu PopulateMenu;
 	};
 
+	/** What a generator plugin tells scripts and AI agents about its pose generator class. Every member is optional. */
+	struct FAnimGenOfflinePoseGeneratorScriptingInfo
+	{
+		// The registered path of the agent skill class of the plugin, which holds what an agent needs to know about the generator.
+		FString AgentSkillPath;
+
+		// The guide document of the plugin, as a path relative to a plugins directory of the engine or of the project, restricted ones included.
+		FString AgentGuidePath;
+
+		// The generator property that holds how many variations one generation makes. None when the generator makes one animation.
+		FName VariationCountPropertyName;
+
+		// The whole number generator property that holds the random seed, so a script can ask for another take. None when it has no seed.
+		FName SeedPropertyName;
+
+		// One line on what the generator does well and what it cannot do, so an agent can choose between generators.
+		FString StrengthsSummary;
+
+		// The longest stretch in seconds that one text should drive before the quality degrades, so keyed texts can make a section longer.
+		// Zero when the plugin gives no number.
+		double RecommendedMaxDurationSeconds = 0.0;
+
+		// Whether the generated motion follows a path the character has in Sequencer, such as a spline or transform keys.
+		TOptional<bool> bFollowsPath;
+
+		// Whether the character can keep its facing while it moves sideways or backward along a path.
+		TOptional<bool> bCanStrafe;
+	};
+
 	/**
 	 * Maps runtime UAnimGenOfflinePoseGenerator classes to their editor counterparts.
 	 * New generator types register their editor factory via RegisterPoseGenerator at module startup.
@@ -98,6 +128,18 @@ namespace UE::AnimGenOffline
 		/** Reuse a registered generator's skeleton corrections when its mesh is another generator's character. */
 		UE_API TConstArrayView<FAnimGenOfflineRetargetChainPatch> FindRetargetChainPatches(const FSoftObjectPath& SkeletalMeshPath) const;
 
+		/** Register what scripts and AI agents are told about a concrete pose generator class and the classes derived from it. A second
+		 * registration for a class replaces the first. A null class and the abstract base class are refused with a log line. */
+		UE_API void RegisterPoseGeneratorScriptingInfo(TSubclassOf<UAnimGenOfflinePoseGenerator> PoseGeneratorClass,
+			FAnimGenOfflinePoseGeneratorScriptingInfo ScriptingInfo);
+
+		/** Remove the scripting info of a class. Takes UClass* and never dereferences it, so it is safe after the class was freed. */
+		UE_API void UnregisterPoseGeneratorScriptingInfo(UClass* PoseGeneratorClass);
+
+		/** The scripting info registered for the generator class, or else for its nearest superclass, since the lookup walks up the
+		 * super classes. Null when none of them has any. */
+		UE_API const FAnimGenOfflinePoseGeneratorScriptingInfo* FindPoseGeneratorScriptingInfo(const UClass* PoseGeneratorClass) const;
+
 		/** Releases the generator's cached editor so the next lookup can create a fresh instance. */
 		UE_API void RemovePoseGeneratorEditorInstance(UAnimGenOfflinePoseGenerator* PoseGenerator);
 
@@ -112,6 +154,9 @@ namespace UE::AnimGenOffline
 
 		/** Find a registered global setting by ID, or null when unknown. */
 		UE_API const FAnimGenOfflineGlobalSetting* FindGlobalSetting(FName SettingId) const;
+
+		/** The IDs of every registered global setting, sorted by name so listings stay stable. */
+		UE_API void GetGlobalSettingIds(TArray<FName>& OutSettingIds) const;
 
 		/** Resolve the setting's property and owning object, or null when unregistered or stale. */
 		UE_API FProperty* ResolveGlobalSettingProperty(FName SettingId, UObject*& OutSettingsObject) const;
@@ -154,6 +199,9 @@ namespace UE::AnimGenOffline
 
 		/** Map from pose generator class to factory function. */
 		TMap<UClass*, FMakePoseGeneratorEditor> PoseGeneratorClassToFactory;
+
+		/** Map from pose generator class to what scripts are told about it. */
+		TMap<UClass*, FAnimGenOfflinePoseGeneratorScriptingInfo> PoseGeneratorClassToScriptingInfo;
 
 		/** Map from global setting ID to its backing property registration. */
 		TMap<FName, FAnimGenOfflineGlobalSetting> GlobalSettingsById;

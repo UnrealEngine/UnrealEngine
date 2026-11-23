@@ -102,16 +102,58 @@ namespace UE::AnimGenOffline
 			{
 				return PendingItem.Pin() == Item;
 			});
-		if (bAlreadyQueued)
+		if (bAlreadyQueued || ApplyCachedFavoriteThumbnail(Item))
 		{
 			return;
 		}
 		PendingThumbnailItems.Add(Item);
+		EnsureFavoriteThumbnailTimer();
+	}
+
+	void SAnimGenOfflineAddCharacterDialog::EnsureFavoriteThumbnailTimer()
+	{
 		if (!ThumbnailTimer)
 		{
 			ThumbnailTimer = RegisterActiveTimer(0.0f,
 				FWidgetActiveTimerDelegate::CreateSP(this, &SAnimGenOfflineAddCharacterDialog::LoadFavoriteThumbnailOnTick));
 		}
+	}
+
+	bool SAnimGenOfflineAddCharacterDialog::ApplyCachedFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item)
+	{
+		check(IsInGameThread());
+		if (!Item || Item->bThumbnailCacheChecked)
+		{
+			return false;
+		}
+		Item->bThumbnailCacheChecked = true;
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> Sources;
+		GatherFavoriteThumbnailSources(*Item, Sources);
+		if (Sources.IsEmpty())
+		{
+			return false;
+		}
+		const FAnimGenOfflineCachedFavoriteThumbnail Cached = FindCachedFavoriteThumbnail(Sources);
+		if (!Cached.bResolved)
+		{
+			return false;
+		}
+		Item->bThumbnailLoadRequested = true;
+		if (Cached.Texture)
+		{
+			AssignThumbnailTexture(*Item, *Cached.Texture);
+		}
+		const bool bFavoriteCapture = Item->bHasFavoriteThumbnailSource && Cached.SourceIndex == 0;
+		if (!bFavoriteCapture && !Item->ThumbnailTexturePath.IsNull())
+		{
+			RequestFavoriteThumbnailTexture(Item);
+			if (Item->ThumbnailLoadHandle)
+			{
+				ActiveThumbnailItems.Add(Item);
+				EnsureFavoriteThumbnailTimer();
+			}
+		}
+		return true;
 	}
 
 	EActiveTimerReturnType SAnimGenOfflineAddCharacterDialog::LoadFavoriteThumbnailOnTick(double CurrentTime, float DeltaTime)
@@ -143,40 +185,39 @@ namespace UE::AnimGenOffline
 			}
 			if (Item->ThumbnailRequest && Item->ThumbnailRequest->bComplete.Load())
 			{
-				if (!Item->ThumbnailRequest->bCanceled.Load())
+				const TSharedPtr<FAnimGenOfflineFavoriteThumbnailRequest, ESPMode::ThreadSafe> Request = MoveTemp(Item->ThumbnailRequest);
+				if (!Request)
 				{
-					CreateCapturedThumbnailBrush(*Item, Item->ThumbnailRequest->Thumbnail);
+					continue;
 				}
-				const bool bFavoriteCapture = Item->bHasFavoriteThumbnailSource && Item->ThumbnailRequest->SourceIndex == 0;
-				Item->ThumbnailRequest.Reset();
+				if (!Request->bCanceled.Load())
+				{
+					UTexture2D* ThumbnailTexture = CreateCapturedThumbnailBrush(*Item, Request->Thumbnail);
+					if (ThumbnailTexture || Request->SourceIndex == INDEX_NONE)
+					{
+						AddCachedFavoriteThumbnail(*Request, ThumbnailTexture);
+					}
+				}
+				const bool bFavoriteCapture = Item->bHasFavoriteThumbnailSource && Request->SourceIndex == 0;
 				if (!bFavoriteCapture && !Item->ThumbnailTexturePath.IsNull())
 				{
 					RequestFavoriteThumbnailTexture(Item);
 				}
-				if (!Item->ThumbnailLoadHandle)
-				{
-					ActiveThumbnailItems.RemoveAt(ItemIndex, EAllowShrinking::No);
-				}
-				break;
 			}
 			if (!Item->ThumbnailRequest && !Item->ThumbnailLoadHandle)
 			{
 				ActiveThumbnailItems.RemoveAt(ItemIndex--, EAllowShrinking::No);
 			}
 		}
-		if (ActiveThumbnailItems.Num() < 4 && CanStartFavoriteThumbnailLoad())
+		while (!PendingThumbnailItems.IsEmpty() && CanStartFavoriteThumbnailLoad())
 		{
-			while (!PendingThumbnailItems.IsEmpty())
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = PendingThumbnailItems[0].Pin();
+			PendingThumbnailItems.RemoveAt(0, EAllowShrinking::No);
+			if (!Item || !FavoriteItems.Contains(Item) || !FilteredFavoriteItems.Contains(Item))
 			{
-				const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = PendingThumbnailItems[0].Pin();
-				PendingThumbnailItems.RemoveAt(0, EAllowShrinking::No);
-				if (!Item || !FavoriteItems.Contains(Item) || !FilteredFavoriteItems.Contains(Item))
-				{
-					continue;
-				}
-				RequestFavoriteThumbnail(Item);
-				break;
+				continue;
 			}
+			RequestFavoriteThumbnail(Item);
 		}
 		if (PendingThumbnailItems.IsEmpty() && ActiveThumbnailItems.IsEmpty())
 		{
@@ -186,21 +227,17 @@ namespace UE::AnimGenOffline
 		return EActiveTimerReturnType::Continue;
 	}
 
-	void SAnimGenOfflineAddCharacterDialog::RequestFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item)
+	void SAnimGenOfflineAddCharacterDialog::GatherFavoriteThumbnailSources(FAnimGenOfflineCharacterFavoriteItem& Item,
+		TArray<FAnimGenOfflineFavoriteThumbnailSource>& OutSources)
 	{
 		check(IsInGameThread());
-		if (bClosing || !Item || Item->CapturedThumbnailBrush || Item->bThumbnailLoadRequested)
-		{
-			return;
-		}
-		Item->bThumbnailLoadRequested = true;
-		TArray<FAnimGenOfflineFavoriteThumbnailSource> Sources;
-		Sources.Reserve(3);
+		OutSources.Reset(3);
 		TArray<FSoftObjectPath, TInlineAllocator<3>> Paths;
-		Paths.Add(Item->FavoriteAssetPath);
-		Paths.AddUnique(Item->ThumbnailAssetPath);
-		Paths.AddUnique(Item->ThumbnailMeshPath);
+		Paths.Add(Item.FavoriteAssetPath);
+		Paths.AddUnique(Item.ThumbnailAssetPath);
+		Paths.AddUnique(Item.ThumbnailMeshPath);
 		const IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		const FString ProjectCacheFilename = FPaths::ProjectDir() / FThumbnailExternalCache::GetCachedEditorThumbnailsFilename();
 		for (const FSoftObjectPath& Path : Paths)
 		{
 			if (Path.IsNull())
@@ -212,26 +249,39 @@ namespace UE::AnimGenOffline
 			{
 				continue;
 			}
-			if (AssetData.IsInstanceOf(UTexture2D::StaticClass()) && Item->ThumbnailTexturePath.IsNull())
+			if (AssetData.IsInstanceOf(UTexture2D::StaticClass()) && Item.ThumbnailTexturePath.IsNull())
 			{
-				Item->ThumbnailTexturePath = Path;
+				Item.ThumbnailTexturePath = Path;
 			}
-			Item->bHasFavoriteThumbnailSource |= Path == Item->FavoriteAssetPath;
-			FAnimGenOfflineFavoriteThumbnailSource& Source = Sources.AddDefaulted_GetRef();
-			Source.AssetFullName = FName(*AssetData.GetFullName());
-			if (const FObjectThumbnail* Cached = ThumbnailTools::FindCachedThumbnail(AssetData.GetFullName()))
+			Item.bHasFavoriteThumbnailSource |= Path == Item.FavoriteAssetPath;
+			FAnimGenOfflineFavoriteThumbnailSource& Source = OutSources.AddDefaulted_GetRef();
+			const FString AssetFullName = AssetData.GetFullName();
+			Source.AssetFullName = FName(*AssetFullName);
+			if (const FObjectThumbnail* Cached = ThumbnailTools::FindCachedThumbnail(AssetFullName))
 			{
 				Source.CachedThumbnail = *Cached;
 			}
 			FPackageName::TryConvertLongPackageNameToFilename(AssetData.PackageName.ToString(), Source.PackageFilename,
 				FPackageName::GetAssetPackageExtension());
-			Source.ExternalCacheFilenames.Add(FPaths::ProjectDir() / FThumbnailExternalCache::GetCachedEditorThumbnailsFilename());
+			Source.ExternalCacheFilenames.Add(ProjectCacheFilename);
 			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPluginFromPath(Path.ToString());
 			if (Plugin)
 			{
 				Source.ExternalCacheFilenames.Add(Plugin->GetBaseDir() / FThumbnailExternalCache::GetCachedEditorThumbnailsFilename());
 			}
 		}
+	}
+
+	void SAnimGenOfflineAddCharacterDialog::RequestFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item)
+	{
+		check(IsInGameThread());
+		if (bClosing || !Item || Item->CapturedThumbnailBrush || Item->bThumbnailLoadRequested)
+		{
+			return;
+		}
+		Item->bThumbnailLoadRequested = true;
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> Sources;
+		GatherFavoriteThumbnailSources(*Item, Sources);
 		Item->ThumbnailRequest = LoadFavoriteThumbnailAsync(MoveTemp(Sources));
 		if (Item->ThumbnailRequest)
 		{
@@ -244,6 +294,14 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	void SAnimGenOfflineAddCharacterDialog::AssignThumbnailTexture(FAnimGenOfflineCharacterFavoriteItem& Item, UTexture2D& Texture)
+	{
+		Item.CapturedThumbnailTexture.Reset(&Texture);
+		Item.CapturedThumbnailBrush = MakeShared<FSlateBrush>();
+		Item.CapturedThumbnailBrush->SetResourceObject(&Texture);
+		Item.CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(Texture.GetSizeX()), static_cast<float>(Texture.GetSizeY()));
+	}
+
 	void SAnimGenOfflineAddCharacterDialog::RequestFavoriteThumbnailTexture(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item)
 	{
 		if (!Item || bClosing || !FavoriteItems.Contains(Item))
@@ -254,10 +312,7 @@ namespace UE::AnimGenOffline
 		UTexture2D* LoadedTexture = Cast<UTexture2D>(TexturePath.ResolveObject());
 		if (LoadedTexture)
 		{
-			Item->CapturedThumbnailTexture.Reset(LoadedTexture);
-			Item->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
-			Item->CapturedThumbnailBrush->SetResourceObject(LoadedTexture);
-			Item->CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(LoadedTexture->GetSizeX()), static_cast<float>(LoadedTexture->GetSizeY()));
+			AssignThumbnailTexture(*Item, *LoadedTexture);
 			return;
 		}
 		const TWeakPtr<SAnimGenOfflineAddCharacterDialog> WeakDialog = SharedThis(this);
@@ -274,10 +329,7 @@ namespace UE::AnimGenOffline
 				UTexture2D* Texture = Cast<UTexture2D>(TexturePath.ResolveObject());
 				if (Texture)
 				{
-					LoadedItem->CapturedThumbnailTexture.Reset(Texture);
-					LoadedItem->CapturedThumbnailBrush = MakeShared<FSlateBrush>();
-					LoadedItem->CapturedThumbnailBrush->SetResourceObject(Texture);
-					LoadedItem->CapturedThumbnailBrush->ImageSize = FVector2f(static_cast<float>(Texture->GetSizeX()), static_cast<float>(Texture->GetSizeY()));
+					AssignThumbnailTexture(*LoadedItem, *Texture);
 				}
 				LoadedItem->ThumbnailLoadHandle.Reset();
 			});

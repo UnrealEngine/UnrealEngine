@@ -16,6 +16,7 @@
 #include "Internationalization/Regex.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Scripting/KimodoWorkerShutdown.h"
 #include "Styling/AppStyle.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/SBoxPanel.h"
@@ -42,9 +43,20 @@ void UKimodoSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	// UDeveloperSettings does not save automatically on property change. Without this the value only
-	// persists on explicit "Save". Python reads the CDO at use time, so we just persist here.
-	SaveConfig();
+	// Only the user settings react to a change, and the settings a running test put in their place.
+	// Another instance is a copy a change is tried on.
+	const bool bIsUserSettings = HasAnyFlags(RF_ClassDefaultObject);
+	if (!bIsUserSettings && !UE::Kimodo::Scripting::IsTestSettingsObject(*this))
+	{
+		return;
+	}
+
+	// UDeveloperSettings does not save on a property change, so the value is saved here. Python reads the CDO at use time.
+	// The settings of a test are not saved, because saving an instance writes its values over the user settings.
+	if (bIsUserSettings)
+	{
+		SaveConfig();
+	}
 
 	// The worker fixes device and dtype when it loads, so a resident model no longer matches these
 	// settings. Only these three strand memory, which is why the token and the timeouts are excluded.
@@ -53,19 +65,20 @@ void UKimodoSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		ChangedProperty == GET_MEMBER_NAME_CHECKED(UKimodoSettings, ModelPlacement)
 		|| ChangedProperty == GET_MEMBER_NAME_CHECKED(UKimodoSettings, TextEncoderPlacement)
 		|| ChangedProperty == GET_MEMBER_NAME_CHECKED(UKimodoSettings, TextEncoderPrecision);
-	if (!bAffectsResidentModel)
+
+	// A script tool that changes these settings stops the workers itself before it applies the change.
+	if (!bAffectsResidentModel || UE::Kimodo::Scripting::IsApplyingScriptedSettings())
 	{
 		return;
 	}
 
-	// Drop the worker now rather than holding a mismatched model until the next Generate, so picking a
-	// cheaper precision or placement frees its memory immediately. This cancels an in-flight
-	// generation, whose result the new configuration would have invalidated anyway.
+	// Drop the worker now so a cheaper precision or placement frees its memory at once. Every queued and running generation
+	// is canceled with it, because a queued one would start the worker again and the new settings outdate them anyway.
 	UE_LOGFMT(LogAnimGenOffline, Display,
-		"Kimodo: {Property} changed, so the inference worker is shutting down. The next generation "
-		"relaunches it and reloads the model with the new configuration.",
+		"Kimodo: {Property} changed, so every generation is canceled and the inference worker is shutting down. "
+		"The next generation relaunches it and reloads the model with the new configuration.",
 		("Property", ChangedProperty));
-	UE::AnimGenOffline::FAnimGenOfflineModule::ShutdownWorkerProcess();
+	UE::Kimodo::Scripting::ShutdownWorkersAndGenerations();
 }
 
 void UKimodoSettings::PostInitProperties()
@@ -379,6 +392,11 @@ namespace
 	uint64 GTextEncoderCacheBytesMemo = 0;
 	double GTextEncoderCacheMemoTimeSeconds = -1.0;
 
+#if WITH_DEV_AUTOMATION_TESTS
+	// The directory a test put in place of the text encoder cache, or empty for the real one.
+	FString GTextEncoderCacheDirOverride;
+#endif
+
 	// Sums every file underneath the directory, or 0 when it does not exist.
 	uint64 SumDirectorySizeBytes(const FString& Directory)
 	{
@@ -427,8 +445,22 @@ FText UKimodoSettings::GetTextEncoderPrecisionDisplayText(EKimodoTextEncoderPrec
 	}
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
+void UKimodoSettings::SetTextEncoderCacheDirOverrideForTests(const FString& CacheDir)
+{
+	GTextEncoderCacheDirOverride = CacheDir;
+	GTextEncoderCacheMemoTimeSeconds = -1.0;
+}
+#endif
+
 FString UKimodoSettings::GetTextEncoderCacheDir()
 {
+#if WITH_DEV_AUTOMATION_TESTS
+	if (!GTextEncoderCacheDirOverride.IsEmpty())
+	{
+		return GTextEncoderCacheDirOverride;
+	}
+#endif
 	return UE::AnimGenOffline::FAnimGenOfflineModule::GetWorkerDerivedDataDir(
 		TEXT("KimodoTextEncoderCache"));
 }
@@ -459,10 +491,14 @@ FText UKimodoSettings::GetTextEncoderCacheSizeText(uint64 CacheSizeBytes)
 
 void UKimodoSettings::ClearTextEncoderCache()
 {
-	// A resident worker can hold the cached weight file open, and it has the model in memory anyway,
-	// so shut it down first as the Unload Model entry does.
-	UE::AnimGenOffline::FAnimGenOfflineModule::ShutdownWorkerProcess();
+	// A resident worker can hold the cached weight file open, so the workers stop first. The queue is canceled with them,
+	// so no queued generation starts a worker that rebuilds the cache right after it was deleted.
+	UE::Kimodo::Scripting::ShutdownWorkersAndGenerations();
+	DeleteTextEncoderCache();
+}
 
+bool UKimodoSettings::DeleteTextEncoderCache()
+{
 	const FString CacheDir = GetTextEncoderCacheDir();
 	const uint64 FreedBytes = SumDirectorySizeBytes(CacheDir);
 	const bool bDeleted = IFileManager::Get().DeleteDirectory(*CacheDir, /*RequireExists*/ false, /*Tree*/ true);
@@ -471,12 +507,13 @@ void UKimodoSettings::ClearTextEncoderCache()
 	{
 		LOG_ANIMGENOFFLINE(Warning, TEXT("Could not delete the Kimodo text encoder cache at %s."),
 			*CacheDir);
-		return;
+		return false;
 	}
 
 	LOG_ANIMGENOFFLINE(Display, TEXT("Cleared the Kimodo text encoder cache at %s, freeing %s. ")
 		TEXT("The next generation rebuilds it once."), *CacheDir,
 		*GetTextEncoderCacheSizeText(FreedBytes).ToString());
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

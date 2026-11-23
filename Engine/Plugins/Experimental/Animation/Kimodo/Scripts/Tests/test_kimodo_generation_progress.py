@@ -69,26 +69,76 @@ class KimodoGenerationProgressTest(unittest.TestCase):
 
         self.assertEqual(progress, [0.5, 1.0])
 
-    # 1. Start diffusion after completed text encoding and iterate two diffusion steps.
-    # 2. Verify the phase reset, zeroed progress, and subsequent half and full progress.
-    def test_diffusion_resets_completed_text_encoding_progress(self):
-        progress = [1.0]
-        status_codes = [kimodo_generate.KIMODO_STATUS_ENCODING_TEXT]
-        diffusion_progress = kimodo_generate._WorkerDiffusionProgress(
-            total_segments=1,
-            steps_per_segment=2,
+    # 1. Track a two segment request on a tiny encoder with two layers, encoding and denoising two
+    #    steps per segment in the order Kimodo's multi prompt generation runs them.
+    # 2. Verify every report moves forward, the second encode continues where the first denoise
+    #    ended, the request completes at 1.0, and the status alternates between encoding and none.
+    # 3. Remove the hooks.
+    def test_inference_progress_is_monotonic_across_segments(self):
+        text_encoder = TinyCachedTextEncoder()
+        progress = []
+        status_codes = []
+        inference_progress = kimodo_generate._WorkerInferenceProgress(
+            total_segments=2,
             progress_cb=progress.append,
             cancel_cb=None,
             status_code_cb=status_codes.append)
+        hook_handles = inference_progress.install_text_encoding_hooks(text_encoder)
+        try:
+            for _ in range(2):
+                text_encoder._inner.model(torch.zeros(1))
+                self.assertEqual(list(inference_progress([1, 0])), [1, 0])
+        finally:
+            for hook_handle in hook_handles:
+                hook_handle.remove()
 
-        self.assertEqual(list(diffusion_progress([1, 0])), [1, 0])
-        self.assertEqual(progress, [1.0, 0.0, 0.5, 1.0])
+        expected_progress = [0.05, 0.1, 0.3, 0.5, 0.55, 0.6, 0.8, 1.0]
+        self.assertEqual(len(progress), len(expected_progress))
+        for reported, expected in zip(progress, expected_progress):
+            self.assertAlmostEqual(reported, expected)
+        self.assertEqual(progress, sorted(progress))
         self.assertEqual(
             status_codes,
             [
                 kimodo_generate.KIMODO_STATUS_ENCODING_TEXT,
                 kimodo_generate.KIMODO_STATUS_NONE,
+                kimodo_generate.KIMODO_STATUS_ENCODING_TEXT,
+                kimodo_generate.KIMODO_STATUS_NONE,
             ])
+
+    # 1. Track a single segment request whose text encode is a cache hit, so no layer hooks fire.
+    # 2. Verify the encode share completes when denoising starts and the steps fill the rest.
+    def test_cached_text_encoding_completes_its_share_at_denoising_start(self):
+        progress = []
+        inference_progress = kimodo_generate._WorkerInferenceProgress(
+            total_segments=1,
+            progress_cb=progress.append,
+            cancel_cb=None)
+
+        self.assertEqual(list(inference_progress([1, 0])), [1, 0])
+        expected_progress = [0.2, 0.6, 1.0]
+        self.assertEqual(len(progress), len(expected_progress))
+        for reported, expected in zip(progress, expected_progress):
+            self.assertAlmostEqual(reported, expected)
+
+    # 1. Track a request whose cancel callback reports a cancellation.
+    # 2. Verify both a text encoder layer and a denoising step raise the cancellation exception.
+    # 3. Remove the hooks.
+    def test_inference_progress_polls_cancellation(self):
+        text_encoder = TinyCachedTextEncoder()
+        inference_progress = kimodo_generate._WorkerInferenceProgress(
+            total_segments=1,
+            progress_cb=None,
+            cancel_cb=lambda: True)
+        hook_handles = inference_progress.install_text_encoding_hooks(text_encoder)
+        try:
+            with self.assertRaises(kimodo_generate._GenerationCancelled):
+                text_encoder._inner.model(torch.zeros(1))
+            with self.assertRaises(kimodo_generate._GenerationCancelled):
+                list(inference_progress([1, 0]))
+        finally:
+            for hook_handle in hook_handles:
+                hook_handle.remove()
 
 
 if __name__ == "__main__":

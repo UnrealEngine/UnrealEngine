@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimGenOfflineGenerationJobData.h"
+#include "AnimGenOfflineWorkerSubprocess.h"
 #include "LearningSharedMemory.h"
 #include "LearningTrainer.h"
 
@@ -39,6 +40,16 @@ namespace UE::AnimGenOffline
 			Cancelled,
 		};
 
+		// What the worker says about its model. The worker sets it itself where it loads and unloads.
+		// NotReported is a live worker whose script never writes the state.
+		enum class EModelState : uint8
+		{
+			NotReported,
+			NotLoaded,
+			Loading,
+			Loaded,
+		};
+
 		// Reserved status reported until a newly launched worker starts processing its first request.
 		static constexpr int32 InitializingStatusCode = -1;
 
@@ -48,13 +59,16 @@ namespace UE::AnimGenOffline
 		FAnimGenOfflineWorkerProcess() = delete;
 
 		// The per-script directory holding a worker's sidecar files, unique per pooled worker. Workers
-		// and their generator plugins exchange extra files here (e.g. Kimodo motion correction).
+		// and their generator plugins exchange extra files here, such as a motion correction file.
 		static FString GetExchangeDir(const FString& InWorkerScriptPath);
 
-		// A directory for large derived data a worker rebuilds on demand, shared across pooled
-		// workers (e.g. Kimodo's quantized text encoder cache). Under Intermediate, so it never
-		// reaches source control and a clean simply forces a rebuild.
+		// A directory for large derived data a worker rebuilds on demand, shared across pooled workers, such as a
+		// text encoder cache. Under Intermediate, so it never reaches source control and deleting it forces a rebuild.
 		static FString GetDerivedDataDir(const FString& SubDirName);
+
+		// The number of frames the output buffers hold for one request, summed over its variations. A request
+		// with more frames is rejected, and a request reduces its variations until they fit.
+		static int32 GetMaxFramesPerRequest();
 
 		~FAnimGenOfflineWorkerProcess();
 
@@ -69,6 +83,12 @@ namespace UE::AnimGenOffline
 		EStatus GetStatus() const;
 		float GetProgress() const;
 
+		// Whether the worker subprocess is launched and still alive. False before the first job and after a shutdown.
+		bool IsRunning() const;
+
+		// The Python worker script this instance runs.
+		const FString& GetWorkerScriptPath() const;
+
 		// Returns InitializingStatusCode while a cold worker starts, otherwise the status code last
 		// reported by the generator. Zero means no special phase is running.
 		int32 GetStatusCode() const;
@@ -82,8 +102,28 @@ namespace UE::AnimGenOffline
 		// CUDA context and the allocator's free pool, so it reads lower than the driver's per-process figure.
 		uint64 GetGpuMemoryUsedBytes() const;
 
+		// The model state the worker published. NotLoaded while the process is not alive, since a model only lives
+		// inside it. OutDetailFlags receives the generator defined bits of a loaded model, zero in every other state.
+		EModelState GetModelState(int32* OutDetailFlags = nullptr) const;
+
 		// Read the finished result into Output. Valid when GetStatus() == Done. Returns false on failure.
 		bool ReadOutput(FAnimGenOfflineInferenceOutput& Output);
+
+		// Submits a request that generates nothing, such as a model load the worker script understands. The caller waits for it
+		// and calls FinishControlRequest, or calls DetachControlRequest so Poll acknowledges it once it ends.
+		bool SubmitControlRequest(const FAnimGenOfflineWorkerLaunchConfig& Config, const FAnimGenOfflineInferenceInput& Input);
+
+		// Whether a control request was submitted and is not finished or acknowledged yet. No generation may start meanwhile.
+		bool IsRunningControlRequest() const;
+
+		// Reads the result code and error message a finished control request wrote. Returns false when it wrote none.
+		bool ReadControlResult(int32& OutResultCode, FString& OutErrorMessage) const;
+
+		// Acknowledges a finished control request that its caller waited for.
+		void FinishControlRequest();
+
+		// Leaves a control request that still runs to Poll, which acknowledges it once it ends.
+		void DetachControlRequest();
 
 		// Return the controller to Idle after the caller has consumed a Done, Error or Cancelled result.
 		void Acknowledge();
@@ -91,10 +131,8 @@ namespace UE::AnimGenOffline
 		// Request cancellation of the in-flight job. The worker aborts at its next progress poll.
 		void Cancel();
 
-		// Submit and block the calling thread until the worker finishes. For synchronous and batch
-		// generation. Returns false on launch failure or a worker error. ServiceCallback, when bound,
-		// runs each poll iteration so the caller can service worker side requests that need the
-		// editor process, like Kimodo's motion correction.
+		// Submits and blocks until the worker finishes, for synchronous and batch generation. False on a launch failure or a worker error.
+		// ServiceCallback runs each poll so the caller can service worker requests that need the editor process.
 		bool RunBlocking(const FAnimGenOfflineWorkerLaunchConfig& Config,
 		                 const FAnimGenOfflineInferenceInput& Input,
 		                 FAnimGenOfflineInferenceOutput& Output,
@@ -103,6 +141,9 @@ namespace UE::AnimGenOffline
 		// Signal the worker to exit, terminate it, and free shared memory. Safe to call more than once. A worker the
 		// OS has not reaped within the wait keeps exiting unattended: Poll reaps it, and a relaunch joins it first.
 		void Shutdown();
+
+		// Whether the worker was shut down and its process is still exiting. Such a worker holds no model for the editor any more.
+		bool IsExiting() const;
 
 #if WITH_DEV_AUTOMATION_TESTS
 		// Makes the next Shutdown treat the worker as not reaped within its wait, which a test cannot provoke on
@@ -113,6 +154,9 @@ namespace UE::AnimGenOffline
 
 	private:
 		bool EnsureLaunched(const FAnimGenOfflineWorkerLaunchConfig& Config);
+
+		// Acknowledges a detached control request that ended and logs its failure, which nobody else reads.
+		void FinishDetachedControlRequest();
 		bool AllocateSharedMemory();
 		void FreeSharedMemory();
 
@@ -131,9 +175,24 @@ namespace UE::AnimGenOffline
 		// Marks a stopped worker the OS still reports alive. ShutdownStartTime is when its shutdown began.
 		void BeginPendingExit(double ShutdownStartTime);
 
-		Learning::FSubprocess Subprocess;
+		// Deletes the request file of the last request, which can hold credentials such as an access token.
+		void DeleteRequestFile();
+
+		FAnimGenOfflineWorkerSubprocess Subprocess;
 		bool bLaunched = false;
+
+		// True from writing a request file until it is deleted, so polling does not touch the file system every frame.
+		bool bRequestFilePending = false;
 		bool bInitializing = false;
+
+		// Who acknowledges the control request in flight: its waiting caller, or Poll once the caller stopped waiting.
+		enum class EControlRequestState : uint8
+		{
+			None,
+			Awaited,
+			Detached,
+		};
+		EControlRequestState ControlRequestState = EControlRequestState::None;
 
 		// Set by a shutdown whose worker outlived the wait, until the OS reports that worker gone. The
 		// worker is terminated and unmapped by then, so it must never be handed another request.
@@ -181,6 +240,9 @@ namespace UE::AnimGenOffline
 		// Creation does not launch anything; the worker's first Submit or RunBlocking does.
 		FAnimGenOfflineWorkerProcess* FindOrAddWorker(const FAnimGenOfflineWorkerLaunchConfig& Config);
 
+		// The worker for Config's script when the pool has one, else null. Never adds a worker.
+		FAnimGenOfflineWorkerProcess* FindWorker(const FAnimGenOfflineWorkerLaunchConfig& Config) const;
+
 		// Pump stdout and liveness of every worker. Idle warm workers must be pumped too, otherwise a
 		// full stdout pipe blocks their Python process and crashes go undetected.
 		void PollAll();
@@ -189,8 +251,14 @@ namespace UE::AnimGenOffline
 		// none has loaded a model yet.
 		uint64 GetGpuMemoryUsedBytes() const;
 
+		// Whether any worker runs a control request, which holds back the next generation until it ends.
+		bool IsAnyWorkerRunningControlRequest() const;
+
 		// Terminate every worker and free its shared memory, dropping any loaded models.
 		void ShutdownAll();
+
+		// Calls Visitor for every pooled worker, including shut down ones that relaunch on their next job.
+		void ForEachWorker(TFunctionRef<void(const FAnimGenOfflineWorkerProcess& Worker)> Visitor) const;
 
 	private:
 		// Keyed by the absolute worker script path. TUniquePtr keeps worker addresses stable across map

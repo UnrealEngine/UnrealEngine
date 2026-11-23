@@ -30,16 +30,20 @@
 #include "Widgets/Input/SButton.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineLog.h"
+#include "CoreGlobals.h"
 #include "Framework/Commands/UICommandList.h"
 #include "HAL/PlatformTime.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
+#include "Containers/StringConv.h"
+#include "Misc/Char.h"
 #include "Misc/MessageDialog.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateLayoutTransform.h"
 #include "SequencerSectionPainter.h"
+#include "TimeToPixel.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "IDetailsView.h"
@@ -375,11 +379,30 @@ namespace UE::AnimGenOffline
 
 				const FName AutoKeyChannelId = ChannelId;
 				const TWeakObjectPtr<UAnimGenOfflineGeneratorTrack> AutoKeyTrack = WeakTrack;
+
+				// The warning icon of this row, shown while a warning of the section names this channel.
+				const FName WarningChannelName = GetChannelName();
+				const TWeakObjectPtr<UAnimGenOfflineGeneratorSection> WarningSection = Cast<UAnimGenOfflineGeneratorSection>(GetSection());
 				return SNew(SOutlinerItemViewBase, OutlinerItem, InParams.Editor, InParams.TreeViewRow)
 					.AdditionalLabelContent()
 					[
-						SNew(SBox)
-						.HAlign(HAlign_Left)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 4.0f, 0.0f)
+						[
+							SNew(SImage)
+							.Image(FAppStyle::GetBrush("Icons.WarningWithColor"))
+							.Visibility_Lambda([WarningSection, WarningChannelName]()
+								{
+									const UAnimGenOfflineGeneratorSection* Section = WarningSection.Get();
+									return Section && Section->HasChannelWarning(WarningChannelName) ? EVisibility::Visible : EVisibility::Collapsed;
+								})
+							.ToolTipText_Lambda([WarningSection, WarningChannelName]()
+								{
+									const UAnimGenOfflineGeneratorSection* Section = WarningSection.Get();
+									return Section ? Section->GetChannelWarningText(WarningChannelName) : FText::GetEmpty();
+								})
+						]
+						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 						[
 							SNew(SCheckBox)
 							.Style(FAppStyle::Get(), "Sequencer.Outliner.ToggleButton")
@@ -486,6 +509,68 @@ namespace UE::AnimGenOffline
 			TargetChannel->Id, Section->GetTypedOuter<UAnimGenOfflineGeneratorTrack>(), WeakSequencer);
 	}
 
+	// Longest anim description the one line section title shows. The tooltip shows a longer one in full.
+	static constexpr int32 MaxTitleDescriptionLength = 60;
+
+	/**
+	 * Shortens an anim description for the section title by replacing its middle with an ellipsis, so the title keeps its start
+	 * and end and still has room for the movement mode and generation status after it. Cuts at a space when one is near, so
+	 * words stay whole, and never splits a surrogate pair.
+	 * @param FullDescription The full anim description. Whitespace around it is ignored.
+	 * @return The trimmed description when it has at most MaxTitleDescriptionLength characters, otherwise its start and end
+	 *         joined by " ... ", at most MaxTitleDescriptionLength characters in total.
+	 */
+	static FString ElideTitleDescription(const FString& FullDescription)
+	{
+		const FString Description = FullDescription.TrimStartAndEnd();
+		const int32 DescriptionLength = Description.Len();
+		if (DescriptionLength <= MaxTitleDescriptionLength)
+		{
+			return Description;
+		}
+		static constexpr TCHAR Ellipsis[] = TEXT(" ... ");
+		const int32 KeptLength = MaxTitleDescriptionLength - static_cast<int32>(UE_ARRAY_COUNT(Ellipsis) - 1);
+		const int32 TailLength = KeptLength / 2;
+		int32 HeadEnd = KeptLength - TailLength;
+		int32 TailStart = DescriptionLength - TailLength;
+
+		// Each cut moves to the nearest space inside its part, unless that space would drop more than half of the part.
+		if (!FChar::IsWhitespace(Description[HeadEnd]))
+		{
+			for (int32 CharIndex = HeadEnd - 1; CharIndex > HeadEnd / 2; --CharIndex)
+			{
+				if (FChar::IsWhitespace(Description[CharIndex]))
+				{
+					HeadEnd = CharIndex;
+					break;
+				}
+			}
+		}
+		if (!FChar::IsWhitespace(Description[TailStart - 1]))
+		{
+			for (int32 CharIndex = TailStart; CharIndex < DescriptionLength - (TailLength + 1) / 2; ++CharIndex)
+			{
+				if (FChar::IsWhitespace(Description[CharIndex]))
+				{
+					TailStart = CharIndex + 1;
+					break;
+				}
+			}
+		}
+		if (StringConv::IsHighSurrogate(Description[HeadEnd - 1]))
+		{
+			--HeadEnd;
+		}
+		if (StringConv::IsLowSurrogate(Description[TailStart]))
+		{
+			++TailStart;
+		}
+		FString ElidedDescription = Description.Left(HeadEnd).TrimEnd();
+		ElidedDescription += Ellipsis;
+		ElidedDescription += Description.RightChop(TailStart).TrimStart();
+		return ElidedDescription;
+	}
+
 	FText FAnimGenOfflineGeneratorSectionEditor::GetSectionTitle() const
 	{
 		const UAnimGenOfflineGeneratorSection* Section = WeakSection.Get();
@@ -516,7 +601,10 @@ namespace UE::AnimGenOffline
 		FText SectionTitle = DisplayName;
 		if (!Description.IsEmpty())
 		{
-			SectionTitle = FText::Format(LOCTEXT("SectionTitleContentFormat2", "{0} - {1}"), SectionTitle, Description);
+			const FString& DescriptionString = Description.ToString();
+			const FText TitleDescription = DescriptionString.Len() > MaxTitleDescriptionLength
+				? FText::FromString(ElideTitleDescription(DescriptionString)) : Description;
+			SectionTitle = FText::Format(LOCTEXT("SectionTitleContentFormat2", "{0} - {1}"), SectionTitle, TitleDescription);
 		}
 		if (bSupportsMovementSource)
 		{
@@ -544,12 +632,36 @@ namespace UE::AnimGenOffline
 	FText FAnimGenOfflineGeneratorSectionEditor::GetSectionToolTip() const
 	{
 		const UAnimGenOfflineGeneratorSection* Section = WeakSection.Get();
-		if (Section && Section->GetNeedsRegenerate())
+		if (!Section)
 		{
-			return LOCTEXT("SectionOutdatedToolTip",
-				"Out of date: inputs changed since the last generation.\nGenerate the animation to bring it up to date.");
+			return FText::GetEmpty();
 		}
-		return FText::GetEmpty();
+
+		// The title shortens a long description, so the tooltip carries it in full.
+		FText FullDescription;
+		if (UAnimGenOfflinePoseGenerator* PoseGenerator = Section->GetPoseGenerator())
+		{
+			const UAnimGenOfflinePoseGeneratorEditor* Generator = FAnimGenOfflineModule::GetOrCreatePoseGeneratorEditor(PoseGenerator);
+			if (IsValid(Generator))
+			{
+				const FText Description = Generator->GetGeneratorSectionDescription();
+				if (Description.ToString().Len() > MaxTitleDescriptionLength)
+				{
+					FullDescription = Description;
+				}
+			}
+		}
+		if (!Section->GetNeedsRegenerate())
+		{
+			return FullDescription;
+		}
+		const FText OutdatedToolTip = LOCTEXT("SectionOutdatedToolTip",
+			"Out of date: inputs changed since the last generation.\nGenerate the animation to bring it up to date.");
+		if (FullDescription.IsEmpty())
+		{
+			return OutdatedToolTip;
+		}
+		return FText::Format(LOCTEXT("SectionDescriptionAndOutdatedToolTip", "{0}\n\n{1}"), FullDescription, OutdatedToolTip);
 	}
 
 	// Fallback row height when the view density dictates none, sized for the section's content widget rather
@@ -566,6 +678,9 @@ namespace UE::AnimGenOffline
 		return FMargin(8.0f, 8.0f);
 	}
 
+	// Opacity of the white that lightens every second anim description segment. Small, so the section keeps its own colors.
+	static constexpr float LighterSegmentOpacity = 0.012f;
+
 	int32 FAnimGenOfflineGeneratorSectionEditor::OnPaintSection(FSequencerSectionPainter& Painter) const
 	{
 		Painter.LayerId = Painter.PaintSectionBackground();
@@ -579,6 +694,64 @@ namespace UE::AnimGenOffline
 		const ESlateDrawEffect DrawEffects = Painter.bParentEnabled
 			? ESlateDrawEffect::None
 			: ESlateDrawEffect::DisabledEffect;
+
+		// Anim description segments: every second one is a little lighter, and faint dashed lines mark where they meet. Both lie
+		// under everything else of the section. Lines of automatic splits are fainter and more open than those of keys.
+		const TConstArrayView<FSegmentBorder> Borders = GetSegmentBorders();
+		if (!Borders.IsEmpty())
+		{
+			static const FSlateBrush* SegmentBrush = FAppStyle::Get().GetBrush("WhiteBrush");
+			const FLinearColor LighterSegmentColor(1.0f, 1.0f, 1.0f, LighterSegmentOpacity);
+			const FLinearColor KeyBorderColor(1.0f, 1.0f, 1.0f, 0.2f);
+			const FLinearColor AutoSplitBorderColor(1.0f, 1.0f, 1.0f, 0.12f);
+			const FVector2f SectionSize = Painter.SectionGeometry.GetLocalSize();
+			const FTimeToPixel& TimeToPixel = Painter.GetTimeConverter();
+			for (int32 BorderIndex = 0; BorderIndex < Borders.Num(); BorderIndex += 2)
+			{
+				const float LighterStartX = FMath::Clamp(TimeToPixel.FrameToPixel(FFrameTime(Borders[BorderIndex].Tick)), 0.0f, SectionSize.X);
+				const float LighterEndX = Borders.IsValidIndex(BorderIndex + 1)
+					? FMath::Clamp(TimeToPixel.FrameToPixel(FFrameTime(Borders[BorderIndex + 1].Tick)), 0.0f, SectionSize.X)
+					: SectionSize.X;
+				if (LighterEndX <= LighterStartX)
+				{
+					continue;
+				}
+				FSlateDrawElement::MakeBox(
+					Painter.DrawElements,
+					Painter.LayerId,
+					Painter.SectionGeometry.ToPaintGeometry(FVector2f(LighterEndX - LighterStartX, SectionSize.Y),
+						FSlateLayoutTransform(FVector2f(LighterStartX, 0.0f))),
+					SegmentBrush,
+					DrawEffects,
+					LighterSegmentColor);
+			}
+			Painter.LayerId++;
+
+			for (const FSegmentBorder& Border : Borders)
+			{
+				const float BorderX = TimeToPixel.FrameToPixel(FFrameTime(Border.Tick));
+				if (BorderX < 0.0f || BorderX >= SectionSize.X)
+				{
+					continue;
+				}
+				const float DashLength = Border.bAutoSplit ? 2.0f : 3.0f;
+				constexpr float DashStep = 6.0f;
+				const int32 NumDashes = FMath::CeilToInt32(SectionSize.Y / DashStep);
+				for (int32 DashIndex = 0; DashIndex < NumDashes; ++DashIndex)
+				{
+					const float DashY = DashIndex * DashStep;
+					FSlateDrawElement::MakeBox(
+						Painter.DrawElements,
+						Painter.LayerId,
+						Painter.SectionGeometry.ToPaintGeometry(FVector2f(1.0f, FMath::Min(DashLength, SectionSize.Y - DashY)),
+							FSlateLayoutTransform(FVector2f(BorderX, DashY))),
+						SegmentBrush,
+						DrawEffects,
+						Border.bAutoSplit ? AutoSplitBorderColor : KeyBorderColor);
+				}
+			}
+			Painter.LayerId++;
+		}
 
 		// Frame outdated sections with a colored border, signaling that an input changed since the
 		// last generation (or the section was never generated) and a regenerate is needed.
@@ -670,6 +843,66 @@ namespace UE::AnimGenOffline
 		return Painter.LayerId;
 	}
 
+
+	TConstArrayView<FAnimGenOfflineGeneratorSectionEditor::FSegmentBorder> FAnimGenOfflineGeneratorSectionEditor::GetSegmentBorders() const
+	{
+		const UAnimGenOfflineGeneratorSection* Section = WeakSection.Get();
+		UAnimGenOfflinePoseGenerator* Generator = Section ? Section->GetPoseGenerator() : nullptr;
+		const UMovieScene* MovieScene = Section ? Section->GetTypedOuter<UMovieScene>() : nullptr;
+		if (!Section || !Generator || !MovieScene || !Section->HasStartFrame() || !Section->HasEndFrame() || !Generator->GetSupportsAnimDescription())
+		{
+			SegmentBorders.Reset();
+			bHasSegmentBorderSourceHash = false;
+			return SegmentBorders;
+		}
+
+		// The borders only change with the generator, the range, the frame rates, the segment limit, the key times and which texts are empty.
+		const TRange<FFrameNumber> Range = Section->GetRange();
+		const FFrameRate TickResolution = MovieScene->GetTickResolution();
+		const FFrameRate ModelFrameRate = Generator->GetModelFrameRate();
+		uint32 SourceHash = PointerHash(Generator);
+		SourceHash = HashCombineFast(SourceHash, GetTypeHash(Range.GetLowerBoundValue().Value));
+		SourceHash = HashCombineFast(SourceHash, GetTypeHash(Range.GetUpperBoundValue().Value));
+		SourceHash = HashCombineFast(SourceHash, GetTypeHash(TickResolution.Numerator) ^ (GetTypeHash(TickResolution.Denominator) << 16));
+		SourceHash = HashCombineFast(SourceHash, GetTypeHash(ModelFrameRate.Numerator) ^ (GetTypeHash(ModelFrameRate.Denominator) << 16));
+		SourceHash = HashCombineFast(SourceHash, Generator->GetAnimDescription().IsEmpty() ? 1u : 0u);
+		SourceHash = HashCombineFast(SourceHash, GetTypeHash(Generator->GetMaxAnimDescriptionSegmentFrames()));
+		if (const FMovieSceneStringChannel* DescriptionKeys = Generator->GetAnimDescriptionKeys())
+		{
+			const TMovieSceneChannelData<const FString> KeyData = DescriptionKeys->GetData();
+			const TArrayView<const FFrameNumber> KeyTimes = KeyData.GetTimes();
+			const TArrayView<const FString> KeyTexts = KeyData.GetValues();
+			for (int32 KeyIndex = 0; KeyIndex < KeyTimes.Num() && KeyIndex < KeyTexts.Num(); ++KeyIndex)
+			{
+				SourceHash = HashCombineFast(SourceHash, GetTypeHash(KeyTimes[KeyIndex].Value));
+				SourceHash = HashCombineFast(SourceHash, KeyTexts[KeyIndex].IsEmpty() ? 1u : 0u);
+			}
+		}
+		if (bHasSegmentBorderSourceHash && SourceHash == SegmentBorderSourceHash)
+		{
+			return SegmentBorders;
+		}
+		SegmentBorderSourceHash = SourceHash;
+		bHasSegmentBorderSourceHash = true;
+
+		TArray<FString> SegmentDescriptions;
+		TArray<int32> SegmentNumFrames;
+		TArray<FAnimGenOfflineAnimDescriptionSegmentSource> SegmentSources;
+		Generator->GetAnimDescriptionSegments(*Section, SegmentDescriptions, SegmentNumFrames, &SegmentSources);
+		SegmentBorders.Reset(FMath::Max(SegmentNumFrames.Num() - 1, 0));
+		int32 SegmentStartFrame = 0;
+		for (int32 SegmentIndex = 0; SegmentIndex + 1 < SegmentNumFrames.Num(); ++SegmentIndex)
+		{
+			SegmentStartFrame += SegmentNumFrames[SegmentIndex];
+			FSegmentBorder& Border = SegmentBorders.AddDefaulted_GetRef();
+			Border.Tick = Range.GetLowerBoundValue() + FFrameRate::TransformTime(FFrameTime(SegmentStartFrame), ModelFrameRate, TickResolution).RoundToFrame();
+
+			// A border between two parts of one split segment is automatic. A border where a key starts a segment is not.
+			Border.bAutoSplit = SegmentSources.IsValidIndex(SegmentIndex + 1) && SegmentSources.IsValidIndex(SegmentIndex)
+				&& SegmentSources[SegmentIndex + 1].SourceSegmentIndex == SegmentSources[SegmentIndex].SourceSegmentIndex;
+		}
+		return SegmentBorders;
+	}
 
 	void FAnimGenOfflineGeneratorSectionEditor::CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView,
 	                                                                           const FSequencerSectionPropertyDetailsViewCustomizationParams&
@@ -835,11 +1068,17 @@ namespace UE::AnimGenOffline
 							"Update the character's skeletal mesh to '{0}'?\n\n"
 							"If you keep the current mesh, the generated animation will not play on this character."),
 						FText::FromName(NewMesh->GetFName()));
-					if (FMessageDialog::Open(EAppMsgType::YesNo, Message) == EAppReturnType::Yes)
+					if (FMessageDialog::Open(EAppMsgType::YesNo, EAppReturnType::No, Message) == EAppReturnType::Yes)
 					{
 						FAnimGenOfflineEditorHelpers::UpdateCharacterMesh(*Sequencer, *Section, NewMesh);
 					}
 				}
+			}
+
+			// A script reports the switch itself once it has handled the character mesh, and it never gets a notification.
+			if (!GIsRunningUnattendedScript)
+			{
+				FAnimGenOfflineEditorHelpers::ReportGeneratorSwitch(*Section, Section->GetLastGeneratorSwitchReport(), true);
 			}
 		}
 	}
@@ -1174,17 +1413,51 @@ namespace UE::AnimGenOffline
 			return;
 		}
 
-		const FScopedTransaction Transaction(LOCTEXT("AddAnimGenOfflineGeneratorTrack_Transaction", "Add a generated animation track."));
-		MovieScene->Modify();
-
-		UAnimGenOfflineGeneratorTrack* NewTrack = MovieScene->AddTrack<UAnimGenOfflineGeneratorTrack>(BindingGuid);
-		checkf(NewTrack, TEXT("Failed to create the AnimGenOfflineGeneratorTrack track."));
-
-		AddNewSection(MovieScene, NewTrack);
-		if (GetSequencer().IsValid())
+		const UAnimGenOfflineGeneratorSection* NewSection = AddTrackToBinding(*MovieScene, BindingGuid, GetSequencer().Get());
+		if (!NewSection)
 		{
-			GetSequencer()->OnAddTrack(NewTrack, BindingGuid);
+			UE_LOGFMT(LogAnimGenOffline, Error, "FAnimGenOfflineGeneratorTrackEditor::OnAddTrack() - Failed to add a generated animation track.");
 		}
+	}
+
+	bool FAnimGenOfflineGeneratorTrackEditor::CanAddTrackToBindingClass(const UClass* ObjectClass)
+	{
+		return ObjectClass && (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass())
+			|| ObjectClass->IsChildOf(UChildActorComponent::StaticClass()));
+	}
+
+	UAnimGenOfflineGeneratorSection* FAnimGenOfflineGeneratorTrackEditor::AddTrackToBinding(UMovieScene& MovieScene, const FGuid& BindingGuid,
+		ISequencer* Sequencer)
+	{
+		if (!BindingGuid.IsValid() || !MovieScene.FindBinding(BindingGuid) || !UMovieScene::IsTrackClassAllowed(UAnimGenOfflineGeneratorTrack::StaticClass()))
+		{
+			return nullptr;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("AddAnimGenOfflineGeneratorTrack_Transaction", "Add a generated animation track."));
+		MovieScene.Modify();
+
+		UAnimGenOfflineGeneratorTrack* NewTrack = MovieScene.AddTrack<UAnimGenOfflineGeneratorTrack>(BindingGuid);
+		if (!NewTrack)
+		{
+			return nullptr;
+		}
+
+		UAnimGenOfflineGeneratorSection* NewSection = AddNewSection(&MovieScene, NewTrack);
+		if (!NewSection)
+		{
+			// A track without a section is of no use, so the half made track goes and the caller reports the failure.
+			MovieScene.RemoveTrack(*NewTrack);
+			return nullptr;
+		}
+
+		// The actor of the binding was there before this track, so the track must never take it along when it is removed.
+		FAnimGenOfflineEditorHelpers::InitializeActorOwnershipOfAddedSection(*NewSection);
+		if (Sequencer)
+		{
+			Sequencer->OnAddTrack(NewTrack, BindingGuid);
+		}
+		return NewSection;
 	}
 
 	UAnimGenOfflineGeneratorSection* FAnimGenOfflineGeneratorTrackEditor::AddNewSection(const UMovieScene* MovieScene, UMovieSceneTrack* Track)
@@ -1230,8 +1503,7 @@ namespace UE::AnimGenOffline
 	void FAnimGenOfflineGeneratorTrackEditor::BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings,
 	                                                                      const UClass* ObjectClass)
 	{
-		if (ObjectClass && (ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) || ObjectClass->IsChildOf(AActor::StaticClass())
-			|| ObjectClass->IsChildOf(UChildActorComponent::StaticClass())))
+		if (CanAddTrackToBindingClass(ObjectClass))
 		{
 			MenuBuilder.AddMenuEntry(
 				LOCTEXT("AnimGenOfflineGeneratorTrack", "Generated Animation"),

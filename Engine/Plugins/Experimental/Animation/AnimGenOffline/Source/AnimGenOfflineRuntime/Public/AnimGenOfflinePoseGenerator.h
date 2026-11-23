@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
 #include "Misc/FrameRate.h"
+#include "AnimGenOfflineAnimDescription.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "AnimGenOfflineMovementSource.h"
 #include "AnimGenOfflinePoseGenerator.generated.h"
@@ -18,6 +19,7 @@ class UControlRig;
 struct FReferenceSkeleton;
 struct FMovieSceneChannelProxyData;
 struct FMovieSceneAudioTriggerChannel;
+struct FMovieSceneStringChannel;
 
 struct FAnimGenOfflinePoseTargetChannel
 {
@@ -101,13 +103,59 @@ enum class EAnimGenOfflineQualityLevel : uint8
 	High
 };
 
-// A retarget chain a generator requires on its generation skeleton, applied to the auto-built IK Rig
-// after characterization. The chain is added when missing or re-spanned onto these bones when present.
+/**
+ * How a retarget chain of the generation skeleton takes part in the automatic retarget pose. The pose
+ * alignment rotates each chain until its bones point the way the mapped character chain does, which
+ * assumes that equal bone directions mean an equal posture. That holds for limbs. It does not hold for
+ * a spine, neck or head whose joints sit at different places inside the body on the two skeletons, and
+ * aligning those makes an upright generated pose lean on the character.
+ */
+enum class EAnimGenOfflineRetargetPoseAlignment : uint8
+{
+	// Rotate the chain to the direction of the mapped character chain.
+	AlignToCharacter,
+
+	// Match only how far a single bone chain points up or down. Its horizontal direction stays what its parent
+	// bones give it. For a clavicle whose root joint sits at another depth in the body. Longer chains align fully.
+	AlignElevationToCharacter,
+
+	// Leave the chain at its reference pose, for chains whose reference pose already is the matching posture.
+	// The pelvis stays at its reference pose as well when such a chain hangs off it.
+	KeepReferencePose
+};
+
+// How the bones of a generation chain pair up with the bones of the character chain it is mapped to.
+enum class EAnimGenOfflineRetargetBoneMapping : uint8
+{
+	// Spread the chain over the character chain by position along its length.
+	Interpolated,
+
+	// Pair the bones in order when both chains have the same number of bones, for limbs whose joints match.
+	// A character chain with another bone count, such as an arm with twist bones in line, stays interpolated.
+	OneToOne,
+
+	// Pair the bones in order from the chain start when the character chain has at least as many bones. Extra character
+	// bones follow the last generation bone. Onto the generation skeleton that bone takes the last character bone's rotation.
+	OneToOneFromStart
+};
+
+/**
+ * A retarget chain a generator requires on its generation skeleton, applied to the auto-built IK Rig after
+ * characterization. The chain is added when missing or re-spanned onto these bones when present. A patch can
+ * also name a chain the characterization already produces, to set how that chain is posed and paired. The pose
+ * alignment and bone mapping only apply to the skeleton the generator generates on.
+ */
 struct FAnimGenOfflineRetargetChainPatch
 {
 	FName ChainName;
 	FName StartBoneName;
 	FName EndBoneName;
+
+	// How the chain takes part in the automatic retarget pose of the generation skeleton.
+	EAnimGenOfflineRetargetPoseAlignment PoseAlignment = EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter;
+
+	// How the chain's bones pair up with the bones of the mapped character chain, in both retarget directions.
+	EAnimGenOfflineRetargetBoneMapping BoneMapping = EAnimGenOfflineRetargetBoneMapping::Interpolated;
 };
 
 // A generator diagnostic. Blocking warnings prevent generation, advisory warnings only inform the user.
@@ -116,9 +164,15 @@ struct FAnimGenOfflineGenerationWarning
 	FName Code;
 	FText Message;
 	bool bBlocksGeneration = false;
+
+	// The channel the warning is about, by the name its channel meta data has. None for a warning about the whole section.
+	FName ChannelName;
+
+	// The number of keys of that channel the warning counts, or INDEX_NONE when it is about every key the channel holds.
+	int32 NumChannelKeys = INDEX_NONE;
 };
 
-UCLASS(Abstract, EditInlineNew, DefaultToInstanced, MinimalAPI)
+UCLASS(Abstract, BlueprintType, EditInlineNew, DefaultToInstanced, MinimalAPI)
 class UAnimGenOfflinePoseGenerator : public UObject
 {
 	GENERATED_BODY()
@@ -176,6 +230,9 @@ public:
 	// Overrides can add channels whose keys participate in the generator's target pose sampling.
 	UE_API virtual void GetPoseTargetChannels(TArray<FAnimGenOfflinePoseTargetChannel>& OutChannels);
 
+	// The Sequencer group text of pose target channels. Generators register their pose target channels in it, so the editor finds the group.
+	UE_API static FText GetPoseTargetsGroupText();
+
 	// Channel whose keys flag frames to capture as target actor transforms, or null when unsupported.
 	UE_API virtual FMovieSceneAudioTriggerChannel* GetTargetTransformChannel();
 
@@ -208,9 +265,13 @@ public:
 	// moved control rig control belongs to, and where the effector debug draw is anchored.
 	UE_API virtual FName GetEffectorBoneName(EAnimGenOfflineEffector Effector) const;
 
-	// Retarget chains the generation skeleton needs beyond what auto-characterization produces, since a
-	// bone in no chain freezes at the retarget pose. Base returns empty, so generators opt in by overriding.
-	// A view so per-frame callers pay no allocation, back it with storage that outlives the call.
+	/**
+	 * Retarget chains of the generation skeleton that the automatic retargeters have to treat differently
+	 * from what auto-characterization produces. A patch adds or re-spans a chain, since a bone in no chain
+	 * freezes at the retarget pose, and it can set how the chain is posed and how its bones pair up with the
+	 * character. Base returns empty, so generators opt in by overriding.
+	 * @return A view, so per-frame callers pay no allocation. Back it with storage that outlives the call.
+	 */
 	UE_API virtual TConstArrayView<FAnimGenOfflineRetargetChainPatch> GetRetargetChainPatches() const;
 
 	// Frame rate of the model's sampling grid. Target poses and transforms snap their keys to it. Base
@@ -221,6 +282,48 @@ public:
 	// along this so it lines up with the character body. Base returns +X (UE forward), override per model.
 	UE_API virtual FVector GetModelFacingAxis() const;
 
+	// Storage of the description text, or null when this generator takes no description. Override to return the owned
+	// property. The text describes the whole section and wins over the keys while it is not empty.
+	UE_API virtual FString* GetAnimDescriptionText();
+
+	// Channel whose keys switch the description over the section, or null when it cannot be keyed. The section registers
+	// it, so RegisterChannels must not add it again. Only used while GetAnimDescriptionText returns storage.
+	UE_API virtual FMovieSceneStringChannel* GetAnimDescriptionKeys();
+
+	// The description used when neither the text nor a key gives one. Base returns an empty string.
+	UE_API virtual const TCHAR* GetDefaultAnimDescription() const;
+
+	// The most model frames one description segment may span. A longer segment is split into equal parts with its text, without a
+	// change to the keys. Base returns 0, which means no limit.
+	UE_API virtual int32 GetMaxAnimDescriptionSegmentFrames() const;
+
+	// Whether the generator takes a description, and whether it can be keyed. Derived from the two accessors above.
+	UE_API bool GetSupportsAnimDescription() const;
+	UE_API bool GetSupportsAnimDescriptionKeys() const;
+
+	// The description text, empty when unset or unsupported. The setter only writes the storage and returns false when
+	// unsupported. Callers own the transaction and the notifications.
+	UE_API const FString& GetAnimDescription() const;
+	UE_API bool SetAnimDescription(const FString& InDescription);
+
+	// The text, or the default description while the text is empty. For generators that send one description.
+	UE_API FString GetAnimDescriptionOrDefault() const;
+
+	// The descriptions the next generation uses and their model frame counts, summing to the section, long ones split to the limit.
+	// OutSources, when given, says where each one comes from. Empty arrays for the source None.
+	UE_API EAnimGenOfflineAnimDescriptionSource GetAnimDescriptionSegments(const UAnimGenOfflineGeneratorSection& Section,
+		TArray<FString>& OutDescriptions, TArray<int32>& OutNumFrames, TArray<FAnimGenOfflineAnimDescriptionSegmentSource>* OutSources = nullptr) const;
+
+	// Adds the keys channel to the proxy of the section when the description can be keyed. Called by the section.
+	UE_API void RegisterAnimDescriptionChannel(FMovieSceneChannelProxyData& Channels);
+
+	// The name of the keys channel in the channel proxy of a section.
+	UE_API static FName GetAnimDescriptionChannelName();
+
+	// For a generator without keys: takes the text InOutKeys holds at the section start while the text is empty, then
+	// removes every key. Returns whether there were keys. Safe to call again.
+	UE_API bool AdoptAnimDescriptionFromKeys(FMovieSceneStringChannel& InOutKeys);
+
 	UE_API void SetBounds(const FBox& NewBounds);
 	UE_API const FBox& GetBounds() const;
 
@@ -229,6 +332,18 @@ public:
 	UE_API FGuid GetBindingGuid() const;
 
 private:
+	// Const access to the storage the description accessors return. The keys only count while the text storage exists.
+	const FString* FindAnimDescriptionText() const
+	{
+		return const_cast<UAnimGenOfflinePoseGenerator*>(this)->GetAnimDescriptionText();
+	}
+
+	const FMovieSceneStringChannel* FindAnimDescriptionKeys() const
+	{
+		UAnimGenOfflinePoseGenerator* MutableThis = const_cast<UAnimGenOfflinePoseGenerator*>(this);
+		return MutableThis->GetAnimDescriptionText() != nullptr ? MutableThis->GetAnimDescriptionKeys() : nullptr;
+	}
+
 #if WITH_EDITORONLY_DATA
 	friend class UE::AnimGenOffline::FAnimGenOfflineRegistry;
 

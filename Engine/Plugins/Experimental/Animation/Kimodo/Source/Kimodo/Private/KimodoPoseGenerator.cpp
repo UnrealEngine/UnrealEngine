@@ -11,6 +11,7 @@
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "AnimGenOfflineGeneratorSection.h"
 #include "AnimGenOfflineHelpers.h"
+#include "AnimGenOfflineModule.h"
 #include "MovieScene.h"
 #include "Channels/MovieSceneChannelProxy.h"
 
@@ -60,136 +61,32 @@ static const FKimodoQualityPreset& GetQualityPreset(EAnimGenOfflineQualityLevel 
 	return MediumPreset;
 }
 
-// Builds per-segment prompts and frame counts from a string channel's keyframes, snapped to the
-// model's 30 fps grid. Each kept key starts a segment. Empties skip, duplicates collapse.
-static void BuildAnimDescriptionSegments(const FMovieSceneStringChannel& Channel,
-	const UMovieScene& MovieScene,
-	const TRange<FFrameNumber>& SectionRange,
-	FFrameRate TargetFrameRate,
-	int32 NumFramesToGenerate,
-	TArray<FString>& OutDescriptions,
-	TArray<int32>& OutNumFrames)
+// Counts the keys of a target channel that reach the generator per prompt segment, which starts at its SegmentStartFrames entry.
+// Keys outside the section are not sent. A key on the end frame snaps to the last model frame.
+static void CountTargetKeysPerSegment(const FMovieSceneAudioTriggerChannel& Channel, FFrameRate TickResolution, FFrameNumber StartTick,
+	FFrameRate ModelFrameRate, int32 NumFrames, TConstArrayView<int32> SegmentStartFrames, TArrayView<int32> OutSegmentKeyCounts)
 {
-	OutDescriptions.Reset();
-	OutNumFrames.Reset();
-
-	if (NumFramesToGenerate <= 0)
+	for (int32& SegmentKeyCount : OutSegmentKeyCounts)
 	{
-		return;
+		SegmentKeyCount = 0;
 	}
-
-	// Read parallel (time, value) arrays directly, the canonical pattern (see e.g.
-	// MovieSceneEventTriggerSection.cpp).
-	const TMovieSceneChannelData<const FString> ChannelData = Channel.GetData();
-	const TArrayView<const FFrameNumber> KeyTimes = ChannelData.GetTimes();
-	const TArrayView<const FString> KeyValues = ChannelData.GetValues();
-	const int32 NumKeys = KeyTimes.Num();
-
-	if (NumKeys == 0)
+	for (const FFrameNumber& KeyTime : Channel.GetTimes())
 	{
-		return;
-	}
-
-	const FFrameRate TickResolution = MovieScene.GetTickResolution();
-	const FFrameNumber GridStartTick = SectionRange.GetLowerBoundValue();
-
-	TArray<int32, TInlineAllocator<16>> SegmentStartFrames;
-	SegmentStartFrames.Reserve(NumKeys);
-	OutDescriptions.Reserve(NumKeys);
-	OutNumFrames.Reserve(NumKeys);
-
-	for (int32 KeyIndex = 0; KeyIndex < NumKeys; ++KeyIndex)
-	{
-		const FFrameNumber& KeyTime = KeyTimes[KeyIndex];
-		const FString& KeyValue = KeyValues[KeyIndex];
-
-		const FFrameNumber RelativeFrame = FFrameRate::TransformTime(
-			FFrameTime(KeyTime - GridStartTick), TickResolution, TargetFrameRate).RoundToFrame();
-		const int32 FrameIndex = FMath::Max(0, RelativeFrame.Value);
-
-		if (KeyValue.IsEmpty())
-		{
-			// Empty keys inherit the surrounding context rather than create an empty segment.
-			continue;
-		}
-
-		if (FrameIndex >= NumFramesToGenerate)
+		const int32 FrameIndex = FFrameRate::TransformTime(FFrameTime(KeyTime - StartTick), TickResolution, ModelFrameRate).RoundToFrame().Value;
+		if (NumFrames <= 0 || FrameIndex < 0 || FrameIndex > NumFrames)
 		{
 			continue;
 		}
-
-		// Multiple keys snapping to the same grid frame: keep the latest description for that frame.
-		// The replacement can make the segment match the one before it, so re-collapse that case.
-		if (SegmentStartFrames.Num() > 0 && SegmentStartFrames.Last() == FrameIndex)
+		const int32 ModelFrame = FMath::Min(FrameIndex, NumFrames - 1);
+		int32 SegmentIndex = SegmentStartFrames.Num() - 1;
+		while (SegmentIndex > 0 && SegmentStartFrames[SegmentIndex] > ModelFrame)
 		{
-			OutDescriptions.Last() = KeyValue;
-			if (OutDescriptions.Num() > 1 &&
-				OutDescriptions[OutDescriptions.Num() - 2].Equals(KeyValue, ESearchCase::CaseSensitive))
-			{
-				OutDescriptions.Pop();
-				SegmentStartFrames.Pop();
-			}
-			continue;
+			--SegmentIndex;
 		}
-
-		// Adjacent identical descriptions collapse to one longer segment so we do not pay
-		// for a wasteful transition blend across identical content.
-		if (OutDescriptions.Num() > 0 && OutDescriptions.Last().Equals(KeyValue, ESearchCase::CaseSensitive))
+		if (OutSegmentKeyCounts.IsValidIndex(SegmentIndex))
 		{
-			continue;
+			++OutSegmentKeyCounts[SegmentIndex];
 		}
-
-		SegmentStartFrames.Add(FrameIndex);
-		OutDescriptions.Add(KeyValue);
-	}
-
-	const int32 NumSegments = SegmentStartFrames.Num();
-	if (NumSegments == 0)
-	{
-		return;
-	}
-
-	// First kept key past frame 0: the first description extends retroactively to cover the
-	// lead-in [0, firstKey).
-	if (SegmentStartFrames[0] > 0)
-	{
-		SegmentStartFrames[0] = 0;
-	}
-
-	// Convert start frames to per-segment counts. The last segment runs to NumFramesToGenerate.
-	OutNumFrames.Reserve(NumSegments);
-	for (int32 SegmentIndex = 0; SegmentIndex < NumSegments - 1; ++SegmentIndex)
-	{
-		OutNumFrames.Add(SegmentStartFrames[SegmentIndex + 1] - SegmentStartFrames[SegmentIndex]);
-	}
-	OutNumFrames.Add(NumFramesToGenerate - SegmentStartFrames[NumSegments - 1]);
-}
-
-void UKimodoPoseGenerator::GetAnimationDescriptionSegments(const UAnimGenOfflineGeneratorSection& Section,
-	TArray<FString>& OutDescriptions, TArray<int32>& OutNumFrames) const
-{
-	OutDescriptions.Reset();
-	OutNumFrames.Reset();
-	const UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
-	const TRange<FFrameNumber> Range = Section.GetRange();
-	if (!MovieScene || !Range.HasLowerBound() || !Range.HasUpperBound() || Range.IsEmpty())
-	{
-		return;
-	}
-	const int32 NumFrames = UE::AnimGenOffline::FAnimGenOfflineHelpers::CalcNumFramesForRange(MovieScene, Range, GetModelFrameRate());
-	if (NumFrames <= 0)
-	{
-		return;
-	}
-	if (AnimDescriptionOverride.IsEmpty())
-	{
-		BuildAnimDescriptionSegments(AnimDescriptionChannel, *MovieScene, Range, GetModelFrameRate(), NumFrames,
-			OutDescriptions, OutNumFrames);
-	}
-	if (OutDescriptions.IsEmpty())
-	{
-		OutDescriptions.Add(AnimDescriptionOverride.IsEmpty() ? TEXT("Neutral Locomotion") : AnimDescriptionOverride);
-		OutNumFrames.Add(NumFrames);
 	}
 }
 
@@ -197,6 +94,89 @@ void UKimodoPoseGenerator::AnalyzeWarnings(const UAnimGenOfflineGeneratorSection
 	TArray<FAnimGenOfflineGenerationWarning>& OutWarnings) const
 {
 	Super::AnalyzeWarnings(Section, OutWarnings);
+	AnalyzeLengthWarnings(Section, OutWarnings);
+	AnalyzeTargetKeyWarnings(Section, OutWarnings);
+}
+
+void UKimodoPoseGenerator::AnalyzeTargetKeyWarnings(const UAnimGenOfflineGeneratorSection& Section,
+	TArray<FAnimGenOfflineGenerationWarning>& OutWarnings) const
+{
+	const UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
+	const TRange<FFrameNumber> Range = Section.GetRange();
+	if (!MovieScene || !Range.HasLowerBound() || !Range.HasUpperBound())
+	{
+		return;
+	}
+	const FFrameRate ModelFrameRate = GetModelFrameRate();
+	const int32 NumFrames = UE::AnimGenOffline::FAnimGenOfflineHelpers::CalcNumFramesForRange(MovieScene, Range, ModelFrameRate);
+	if (NumFrames <= 0)
+	{
+		return;
+	}
+
+	// The model generates one chunk per prompt segment with only the targets inside it, so the key limit holds per segment.
+	TArray<FString> SegmentDescriptions;
+	TArray<int32> SegmentNumFrames;
+	GetAnimDescriptionSegments(Section, SegmentDescriptions, SegmentNumFrames);
+	if (SegmentNumFrames.IsEmpty())
+	{
+		SegmentNumFrames.Add(NumFrames);
+	}
+	const int32 NumSegments = SegmentNumFrames.Num();
+	TArray<int32> SegmentStartFrames;
+	SegmentStartFrames.SetNumUninitialized(NumSegments);
+	int32 NextStartFrame = 0;
+	for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
+	{
+		SegmentStartFrames[SegmentIndex] = NextStartFrame;
+		NextStartFrame += SegmentNumFrames[SegmentIndex];
+	}
+	TArray<int32> SegmentKeyCounts;
+	SegmentKeyCounts.SetNumZeroed(NumSegments);
+	FNumberFormattingOptions SecondsFormat;
+	SecondsFormat.MinimumFractionalDigits = 1;
+	SecondsFormat.MaximumFractionalDigits = 2;
+	const double FramesPerSecond = ModelFrameRate.AsDecimal();
+
+	// Every trigger channel of the generator is a pose target channel, except the target transform channel, which has no limit.
+	const FMovieSceneChannelProxy& Proxy = Section.GetChannelProxy();
+	const TArrayView<FMovieSceneAudioTriggerChannel*> TargetChannels = Proxy.GetChannels<FMovieSceneAudioTriggerChannel>();
+	const TArrayView<const FMovieSceneChannelMetaData> TargetMetaData = Proxy.GetMetaData<FMovieSceneAudioTriggerChannel>();
+	for (int32 ChannelIndex = 0; ChannelIndex < TargetChannels.Num() && ChannelIndex < TargetMetaData.Num(); ++ChannelIndex)
+	{
+		const FMovieSceneAudioTriggerChannel* Channel = TargetChannels[ChannelIndex];
+		if (!Channel || Channel == &TargetTransformChannel)
+		{
+			continue;
+		}
+		CountTargetKeysPerSegment(*Channel, MovieScene->GetTickResolution(), Range.GetLowerBoundValue(), ModelFrameRate, NumFrames,
+			SegmentStartFrames, SegmentKeyCounts);
+		for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
+		{
+			const int32 NumKeys = SegmentKeyCounts[SegmentIndex];
+			if (NumKeys <= MaxTargetKeysPerChannel)
+			{
+				continue;
+			}
+			FAnimGenOfflineGenerationWarning& Warning = OutWarnings.AddDefaulted_GetRef();
+			Warning.Code = Channel == &TargetPoseChannel ? FName("Kimodo.TooManyTargetPoses") : FName("Kimodo.TooManyEffectorTargets");
+			Warning.Message = NumSegments == 1
+				? FText::Format(LOCTEXT("TooManyTargetKeys", "The {0} target channel has {1} keys in this section. More than {2} keys in one target channel degrade the quality of the generated animation. Remove some of its keys."),
+					TargetMetaData[ChannelIndex].DisplayText, FText::AsNumber(NumKeys), FText::AsNumber(MaxTargetKeysPerChannel))
+				: FText::Format(LOCTEXT("TooManyTargetKeysInSegment", "The {0} target channel has {1} keys in prompt segment {2}, {3} s to {4} s after the section start. Kimodo generates each prompt segment on its own, and more than {5} keys of one target channel in a segment degrade the quality of the generated animation. Remove some of its keys, or move some of them into another segment."),
+					TargetMetaData[ChannelIndex].DisplayText, FText::AsNumber(NumKeys), FText::AsNumber(SegmentIndex + 1),
+					FText::AsNumber(SegmentStartFrames[SegmentIndex] / FramesPerSecond, &SecondsFormat),
+					FText::AsNumber((SegmentStartFrames[SegmentIndex] + SegmentNumFrames[SegmentIndex]) / FramesPerSecond, &SecondsFormat),
+					FText::AsNumber(MaxTargetKeysPerChannel));
+			Warning.ChannelName = TargetMetaData[ChannelIndex].Name;
+			Warning.NumChannelKeys = NumKeys;
+		}
+	}
+}
+
+void UKimodoPoseGenerator::AnalyzeLengthWarnings(const UAnimGenOfflineGeneratorSection& Section,
+	TArray<FAnimGenOfflineGenerationWarning>& OutWarnings) const
+{
 	const UMovieScene* MovieScene = Section.GetTypedOuter<UMovieScene>();
 	const TRange<FFrameNumber> Range = Section.GetRange();
 	const int32 NumFrames = MovieScene && Range.HasLowerBound() && Range.HasUpperBound()
@@ -207,17 +187,42 @@ void UKimodoPoseGenerator::AnalyzeWarnings(const UAnimGenOfflineGeneratorSection
 			LOCTEXT("SectionTooShort", "Kimodo requires at least 2 frames at 30 fps. Extend this section to enable generation."), true});
 		return;
 	}
-	if (NumFrames <= 300)
+
+	// A request returns a fixed number of frames across its variations, so a longer section cannot generate at all.
+	const int32 MaxFramesPerRequest = UE::AnimGenOffline::FAnimGenOfflineModule::GetMaxFramesPerRequest();
+	if (NumFrames > MaxFramesPerRequest)
+	{
+		OutWarnings.Add({FName("Kimodo.SectionTooLong"),
+			FText::Format(LOCTEXT("SectionTooLong", "This section is {0} frames at 30 fps, more than the {1} frames one generation can return. Shorten this section to enable generation."),
+				FText::AsNumber(NumFrames), FText::AsNumber(MaxFramesPerRequest)), true});
+		return;
+	}
+	const int32 MaxVariationsForFrames = FMath::Max(1, MaxFramesPerRequest / NumFrames);
+	if (NumVariations > MaxVariationsForFrames)
+	{
+		OutWarnings.Add({FName("Kimodo.VariationsReduced"),
+			FText::Format(LOCTEXT("VariationsReduced", "{0} variations of {1} frames exceed the {2} frames one generation can return. Only {3} variations will be generated."),
+				FText::AsNumber(NumVariations), FText::AsNumber(NumFrames), FText::AsNumber(MaxFramesPerRequest), FText::AsNumber(MaxVariationsForFrames)), false});
+	}
+
+	// Post processing is what pins target poses, so without it the animation only approximates them.
+	if (!GetPostProcessing() && !Section.GetTargetPoseData().PoseKeyframes.IsEmpty())
+	{
+		OutWarnings.Add({FName("Kimodo.TargetsWithoutPostProcessing"),
+			LOCTEXT("TargetsWithoutPostProcessing", "Post processing is off, so the animation only approximates the target poses of this section. Use Medium or High quality, or turn post processing on, to pin them."), false});
+	}
+	// GetAnimDescriptionSegments splits segments to MaxPromptSegmentFrames, so this guard only warns if a segment escapes the split.
+	if (NumFrames <= MaxPromptSegmentFrames)
 	{
 		return;
 	}
 	TArray<FString> Descriptions;
 	TArray<int32> SegmentNumFrames;
-	GetAnimationDescriptionSegments(Section, Descriptions, SegmentNumFrames);
+	GetAnimDescriptionSegments(Section, Descriptions, SegmentNumFrames);
 	OutWarnings.Reserve(OutWarnings.Num() + SegmentNumFrames.Num());
 	for (int32 SegmentIndex = 0; SegmentIndex < SegmentNumFrames.Num(); ++SegmentIndex)
 	{
-		if (SegmentNumFrames[SegmentIndex] > 300)
+		if (SegmentNumFrames[SegmentIndex] > MaxPromptSegmentFrames)
 		{
 			OutWarnings.Add({FName("Kimodo.AnimationTooLong"),
 				FText::Format(LOCTEXT("AnimationTooLong", "Kimodo animation part {0} is {1} frames, longer than 10 seconds (300 frames at 30 fps). Animation quality will degrade heavily."),
@@ -260,11 +265,7 @@ void UKimodoPoseGenerator::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 void UKimodoPoseGenerator::RegisterChannels(FMovieSceneChannelProxyData& Channels)
 {
-	static FMovieSceneChannelMetaData AnimDescriptionMetaData("AnimDescriptionChannel", LOCTEXT("AnimDescriptionChannelName", "Anim Description"));
-	AnimDescriptionMetaData.bCanCollapseToTrack = false;
-	Channels.Add(AnimDescriptionChannel, AnimDescriptionMetaData, TMovieSceneExternalValue<FString>());
-
-	static FMovieSceneChannelMetaData TargetPoseMetaData("TargetPoseChannel", LOCTEXT("TargetPoseChannelName", "Full Body"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData TargetPoseMetaData("TargetPoseChannel", LOCTEXT("TargetPoseChannelName", "Full Body"), GetPoseTargetsGroupText());
 	TargetPoseMetaData.bCanCollapseToTrack = false;
 	TargetPoseMetaData.SortOrder = 0;
 	Channels.Add(TargetPoseChannel, TargetPoseMetaData, TMovieSceneExternalValue<bool>());
@@ -277,27 +278,27 @@ void UKimodoPoseGenerator::RegisterChannels(FMovieSceneChannelProxyData& Channel
 	Channels.Add(TargetTransformChannel, TargetTransformMetaData, TMovieSceneExternalValue<bool>());
 
 	// Pose target channels share one Sequencer group.
-	static FMovieSceneChannelMetaData HipsMetaData("HipsTargetChannel", LOCTEXT("HipsTargetChannelName", "Hips"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData HipsMetaData("HipsTargetChannel", LOCTEXT("HipsTargetChannelName", "Hips"), GetPoseTargetsGroupText());
 	HipsMetaData.bCanCollapseToTrack = false;
 	HipsMetaData.SortOrder = 1;
 	Channels.Add(HipsTargetChannel, HipsMetaData, TMovieSceneExternalValue<bool>());
 
-	static FMovieSceneChannelMetaData LeftHandMetaData("LeftHandTargetChannel", LOCTEXT("LeftHandTargetChannelName", "Left Hand"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData LeftHandMetaData("LeftHandTargetChannel", LOCTEXT("LeftHandTargetChannelName", "Left Hand"), GetPoseTargetsGroupText());
 	LeftHandMetaData.bCanCollapseToTrack = false;
 	LeftHandMetaData.SortOrder = 2;
 	Channels.Add(LeftHandTargetChannel, LeftHandMetaData, TMovieSceneExternalValue<bool>());
 
-	static FMovieSceneChannelMetaData RightHandMetaData("RightHandTargetChannel", LOCTEXT("RightHandTargetChannelName", "Right Hand"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData RightHandMetaData("RightHandTargetChannel", LOCTEXT("RightHandTargetChannelName", "Right Hand"), GetPoseTargetsGroupText());
 	RightHandMetaData.bCanCollapseToTrack = false;
 	RightHandMetaData.SortOrder = 3;
 	Channels.Add(RightHandTargetChannel, RightHandMetaData, TMovieSceneExternalValue<bool>());
 
-	static FMovieSceneChannelMetaData LeftFootMetaData("LeftFootTargetChannel", LOCTEXT("LeftFootTargetChannelName", "Left Foot"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData LeftFootMetaData("LeftFootTargetChannel", LOCTEXT("LeftFootTargetChannelName", "Left Foot"), GetPoseTargetsGroupText());
 	LeftFootMetaData.bCanCollapseToTrack = false;
 	LeftFootMetaData.SortOrder = 4;
 	Channels.Add(LeftFootTargetChannel, LeftFootMetaData, TMovieSceneExternalValue<bool>());
 
-	static FMovieSceneChannelMetaData RightFootMetaData("RightFootTargetChannel", LOCTEXT("RightFootTargetChannelName", "Right Foot"), LOCTEXT("PoseTargetsGroup", "Pose Targets"));
+	static FMovieSceneChannelMetaData RightFootMetaData("RightFootTargetChannel", LOCTEXT("RightFootTargetChannelName", "Right Foot"), GetPoseTargetsGroupText());
 	RightFootMetaData.bCanCollapseToTrack = false;
 	RightFootMetaData.SortOrder = 5;
 	Channels.Add(RightFootTargetChannel, RightFootMetaData, TMovieSceneExternalValue<bool>());
@@ -330,9 +331,19 @@ int32 UKimodoPoseGenerator::GetNumVariations() const
 	return NumVariations;
 }
 
-const FString& UKimodoPoseGenerator::GetAnimDescriptionOverride() const
+FName UKimodoPoseGenerator::GetNumVariationsPropertyName()
 {
-	return AnimDescriptionOverride;
+	return GET_MEMBER_NAME_CHECKED(UKimodoPoseGenerator, NumVariations);
+}
+
+int32 UKimodoPoseGenerator::GetMaxAnimDescriptionSegmentFrames() const
+{
+	return MaxPromptSegmentFrames;
+}
+
+FName UKimodoPoseGenerator::GetRandomSeedPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UKimodoPoseGenerator, RandomSeed);
 }
 
 bool UKimodoPoseGenerator::GetPostProcessing() const
@@ -465,11 +476,6 @@ void UKimodoPoseGenerator::SetNumVariations(int32 InNumVariations)
 	NumVariations = FMath::Clamp(InNumVariations, 1, MaxNumVariations);
 }
 
-void UKimodoPoseGenerator::SetAnimDescriptionOverride(const FString& Description)
-{
-	AnimDescriptionOverride = Description;
-}
-
 void UKimodoPoseGenerator::SetPostProcessing(bool bApply)
 {
 	bPostProcessing = bApply;
@@ -520,14 +526,19 @@ void UKimodoPoseGenerator::SetTransitionOverlapFraction(float Fraction)
 	TransitionOverlapFraction = FMath::Clamp(Fraction, 0.0f, 0.5f);
 }
 
-FMovieSceneStringChannel& UKimodoPoseGenerator::GetAnimDescriptionChannel()
+FString* UKimodoPoseGenerator::GetAnimDescriptionText()
 {
-	return AnimDescriptionChannel;
+	return &AnimDescriptionOverride;
 }
 
-const FMovieSceneStringChannel& UKimodoPoseGenerator::GetAnimDescriptionChannel() const
+FMovieSceneStringChannel* UKimodoPoseGenerator::GetAnimDescriptionKeys()
 {
-	return AnimDescriptionChannel;
+	return &AnimDescriptionChannel;
+}
+
+const TCHAR* UKimodoPoseGenerator::GetDefaultAnimDescription() const
+{
+	return TEXT("Neutral Locomotion");
 }
 
 bool UKimodoPoseGenerator::GetSupportsTargetPoses() const
@@ -605,14 +616,31 @@ FName UKimodoPoseGenerator::GetEffectorBoneName(EAnimGenOfflineEffector Effector
 
 TConstArrayView<FAnimGenOfflineRetargetChainPatch> UKimodoPoseGenerator::GetRetargetChainPatches() const
 {
-	// SOMA matches the characterization templates only loosely, and the winning template shifts with the
-	// bone count (the 30 bone skeleton scores 'Rokoko', which chains the legs from the shin and freezes the
-	// thighs and toes). Pin the chains the templates get wrong so those retarget the same on every template.
+	// SOMA matches the characterization templates loosely and the winning template shifts with the bone count. The 30
+	// bone skeleton scores Rokoko, which chains the legs from the shin and freezes thighs and toes, so these chains fix the spans.
 	static const TArray<FAnimGenOfflineRetargetChainPatch> ChainPatches = {
-		{TEXT("Spine"), TEXT("Spine1"), TEXT("Chest")},
-		{TEXT("Neck"), TEXT("Neck1"), TEXT("Neck2")},
-		{TEXT("LeftLeg"), TEXT("LeftLeg"), TEXT("LeftFoot")},
-		{TEXT("RightLeg"), TEXT("RightLeg"), TEXT("RightFoot")},
+		// Chest carries the whole rib cage, so the spine pairs bone by bone from its start. A longer character spine follows
+		// Chest, and on the way back Chest takes the rotation of that spine's last bone. It keeps its reference pose like the neck.
+		{TEXT("Spine"), TEXT("Spine1"), TEXT("Chest"), EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose,
+			EAnimGenOfflineRetargetBoneMapping::OneToOneFromStart},
+		// SOMA's lower spine is straight where most characters curve theirs, so aligning the torso chains makes
+		// an upright pose lean. They keep their reference pose, which already is the same upright posture.
+		{TEXT("Neck"), TEXT("Neck1"), TEXT("Neck2"), EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose},
+		{TEXT("Head"), TEXT("Head"), TEXT("Head"), EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose},
+		// SOMA's clavicles start at the front of the chest and point backward to the shoulder joint. Matching
+		// that direction pulls a character's shoulders back, so only their up and down angle is matched.
+		{TEXT("LeftClavicle"), TEXT("LeftShoulder"), TEXT("LeftShoulder"), EAnimGenOfflineRetargetPoseAlignment::AlignElevationToCharacter},
+		{TEXT("RightClavicle"), TEXT("RightShoulder"), TEXT("RightShoulder"), EAnimGenOfflineRetargetPoseAlignment::AlignElevationToCharacter},
+		// Arms and legs pair joint by joint on a character with the same joints. That keeps a pose sent to SOMA
+		// and back in place, which lets a hand or foot land on its target. A limb with another joint count stays interpolated.
+		{TEXT("LeftArm"), TEXT("LeftArm"), TEXT("LeftHand"), EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter,
+			EAnimGenOfflineRetargetBoneMapping::OneToOne},
+		{TEXT("RightArm"), TEXT("RightArm"), TEXT("RightHand"), EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter,
+			EAnimGenOfflineRetargetBoneMapping::OneToOne},
+		{TEXT("LeftLeg"), TEXT("LeftLeg"), TEXT("LeftFoot"), EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter,
+			EAnimGenOfflineRetargetBoneMapping::OneToOne},
+		{TEXT("RightLeg"), TEXT("RightLeg"), TEXT("RightFoot"), EAnimGenOfflineRetargetPoseAlignment::AlignToCharacter,
+			EAnimGenOfflineRetargetBoneMapping::OneToOne},
 		{TEXT("LeftFoot"), TEXT("LeftToeBase"), TEXT("LeftToeBase")},
 		{TEXT("RightFoot"), TEXT("RightToeBase"), TEXT("RightToeBase")},
 	};

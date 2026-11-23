@@ -4,9 +4,9 @@ These tests use UE Editor Automation and compile into the AnimGenOffline editor 
 Their deterministic character inputs come from AnimGenOffline content. The hidden deterministic generator and
 fake Python worker belong to this plugin and do not depend on any downstream generator plugin.
 
-Automation test paths use `Animation.AnimGenOffline.Core`, `Animation.AnimGenOffline.Kimodo`,
-`Animation.AnimGenOffline.Ardy`, and `Animation.AnimGenOffline.TextToAnim`. Existing categories remain below
-each plugin branch. Use `^Animation.AnimGenOffline.` to select the whole family.
+Automation test paths use `Animation.AnimGenOffline.Core` for this plugin and `Animation.AnimGenOffline.<Plugin>`
+for each generator plugin. Existing categories remain below each plugin branch. Use `^Animation.AnimGenOffline.` to
+select the whole family.
 
 ## Memory cleanup and tracking
 
@@ -49,7 +49,7 @@ checks that engine pre-exit removes it, and verifies repeated cleanup and cleanu
 Run this case with `Automation SoftQuit` so the editor completes UObject teardown and module shutdown:
 
 ```powershell
-$WorkspaceRoot = 'D:/FNMain_AnimGenOffline_2'
+$WorkspaceRoot = 'D:/Path/To/Workspace'
 $Editor = "$WorkspaceRoot/Engine/Binaries/Win64/UnrealEditor.exe"
 $Project = "$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject"
 & $Editor $Project /Engine/Maps/Entry -EnablePlugins=AnimGenOffline -unattended -nullrhi -nosound -nosplash `
@@ -69,7 +69,7 @@ Close editor and debugger sessions holding plugin DLLs before linking. Enabling 
 Run from the host project directory:
 
 ```powershell
-$WorkspaceRoot = 'D:/FNMain_AnimGenOffline_2'
+$WorkspaceRoot = 'D:/Path/To/Workspace'
 $PluginRoot = "$WorkspaceRoot/Engine/Plugins/Experimental/Animation"
 $Runner = "$PluginRoot/AnimGenOffline/Scripts/RunAutomationTests.bat"
 Set-Location "$WorkspaceRoot/Sandbox/Anim/AnimSandbox"
@@ -111,7 +111,7 @@ Start an Unreal Insights capture **before opening Add Character** so queued work
 In the editor console, run the following with a fresh output filename for each reproduction:
 
 ```text
-Trace.File D:/FNMain_AnimGenOffline_2/Sandbox/Anim/AnimSandbox/Saved/Profiling/AddCharacter-Kellan.utrace cpu,frame,bookmark,loadtime,contextswitch
+Trace.File D:/Path/To/Workspace/Sandbox/Anim/AnimSandbox/Saved/Profiling/AddCharacter-Kellan.utrace cpu,frame,bookmark,loadtime,contextswitch
 ```
 
 Add Kellan, leave the editor running through the lag, then run `Trace.Stop`. Repeat with a separate filename for Manny.
@@ -180,6 +180,8 @@ UI E2E framework is configured for this path, and it has no network/HTTP surface
 - Bone-major transport layout, forward/inverse kinematics, root trajectory and serialization roundtrips.
 - Sparse foot contacts and frame-indexed world positions.
 - Manny to UEFN, UE4 and Quinn retarget pairs, transformed world-space poses and reverse retargeting.
+- Retarget chain patch options in `AnimGenOfflineRetargetPoseTest.cpp`: single bone chain alignment, chains and the pelvis that keep their reference pose with the bones below aligned again, elevation only alignment, one to one bone pairing with its bone count rules, and the chain end pin with its place in the op stack and its effect on a bent upper spine. Run them with the filter `^Animation.AnimGenOffline.Core.Retarget.SingleBonePose+^Animation.AnimGenOffline.Core.Retarget.ReferencePoseChain$+^Animation.AnimGenOffline.Core.Retarget.ChainPatchOptions$`.
+- `Animation.AnimGenOffline.Core.Character.Assembled.SplineRemovalKeepsPlacement` moves and turns a character's spline, deletes the spline binding through the plugin or the way Sequencer's own delete removes it, and verifies the character keeps its world location and facing with and without a Transform track and with generated transform tracks, also after respawning.
 - Cancellation after worker success, clearing, cancel-all, stale edits, supersession and queue coalescing.
 - Batch replacement, duplicate entries and repeated cancellation accounting.
 - Successful baking, failed baking, variations, undo/rebake, export and resampling.
@@ -280,6 +282,7 @@ mesh but no generator. Importers retain their existing default-generator behavio
 - `Animation.AnimGenOffline.Core.CharacterFavorites.Assets.Data`, `.PluginDefaultThumbnail`, and `.ValidationReasons` cover asset serialization, default thumbnail restrictions, and validation diagnostics.
 - `Animation.AnimGenOffline.Core.CharacterFavorites.Assets.PartialLoad` checks unloadable entries before, between, and after nine valid favorites, invalid fields, duplicate IDs, default merging, and recovery after all project entries fail.
 - `Animation.AnimGenOffline.Core.CharacterFavorites.Assets.RegistryPartialLoad` registers ten temporary in-memory assets and verifies that recursive Asset Registry discovery retains nine valid entries, reports the invalid entry, and leaves the store editable.
+- `Animation.AnimGenOffline.Core.CharacterFavorites.Assets.DeferredLegacyLoad` checks that a legacy favorite still loading is left out silently, while favorites readable from registry metadata are listed at once.
 
 The partial-load tests neither save asset files nor change source control.
 
@@ -294,6 +297,17 @@ The partial-load tests neither save asset files nor change source control.
 - `Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailRefresh` checks custom-thumbnail display, context-menu eligibility, and preservation of search, pending settings, and the selected favorite ID. Plugin defaults do not expose Capture Thumbnail.
 - `Animation.AnimGenOffline.Core.CharacterFavorites.InitialSelection` checks matching source IDs, filter reveal, scrolling to generated rows, retained pending edits, and missing source IDs. The Add Character integration case also checks source-ID resolution for all 20 mesh/feature combinations.
 - `Animation.AnimGenOffline.Core.CharacterFavorites.Assets.ThumbnailUndo` uses real editor undo/redo to verify two captures, removal of the first custom thumbnail, card refresh, preserved pending settings, dirty state, and the plugin-default guard without saving test assets to disk.
+- `Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailWorker` checks the external thumbnail cache file worker, cancellation, and the session thumbnail cache: hits for unchanged sources, misses after a file time stamp changes, remembered sources without a thumbnail, and canceled requests that are never cached. Its fixture file lives under `Saved/Automation/Transient`.
+- `Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailLatency` uses eight in-memory favorites with cached thumbnails. It fails if a consumer tick starts fewer workers than the loader allows, if a finished thumbnail needs more than one tick to show, if the cards take more ticks than the worker limit requires, if a cold load takes over half a second, or if a reopened window does not show every cached image synchronously within 20 ms. It also checks that a recaptured thumbnail misses the cache while the other cards still hit.
+- `Animation.AnimGenOffline.Core.CharacterFavorites.ProvisionalSelectionRestore` checks the selection after the favorites are rebuilt: an unchanged card keeps the queued character, a project override with other settings is prepared again, and a dropped favorite clears the selection and its provenance.
+
+Add Character loads favorite thumbnails off the game thread and keeps the decoded textures in a session cache, so reopening
+the window shows them while it builds the cards. A cached image is used only when every source up to the one that supplied it
+is unchanged. Each source fingerprint hashes the in-memory thumbnail bytes the decoder would read together with the size and
+time stamp of the package and external thumbnail cache files. Test memory cleanup between tests clears the cache, and the thumbnail tests also clear it when they finish.
+A favorite saved before registry metadata existed must be loaded to be read, which can also load the character it names. The
+window lists the other favorites and their thumbnails meanwhile and adds the legacy favorite when its load finishes. Resaving
+such a favorite writes current metadata, after which it no longer needs that load.
 
 Opening Add Character focuses the existing non-modal window without discarding pending settings. Creation uses the
 active sequence and rechecks its availability and read-only state when clicked. Failed creation leaves the window open.
@@ -398,7 +412,7 @@ The test uses the shipped Manny and UEFN meshes and the real background retarget
 Run only this test from the host project directory:
 
 ```powershell
-& 'D:/FNMain_AnimGenOffline_2/Engine/Plugins/Experimental/Animation/AnimGenOffline/Scripts/RunAutomationTests.bat' '^Animation.AnimGenOffline.Core.Retarget.BackgroundTask$' '--editor-arg=-EnablePlugins=AnimGenOffline'
+& "$WorkspaceRoot/Engine/Plugins/Experimental/Animation/AnimGenOffline/Scripts/RunAutomationTests.bat" '^Animation.AnimGenOffline.Core.Retarget.BackgroundTask$' '--editor-arg=-EnablePlugins=AnimGenOffline'
 ```
 
 This is a local developer integration test, not a configured PR or nightly job. Its assertions reject
@@ -699,10 +713,9 @@ its placement and selected Main Mesh when preview and live tick settings differ.
 Run the focused C++ cases with Gauntlet from the host project directory:
 
 ```powershell
-$BuildRunner = 'C:/Users/john.vanderburg/.codex/plugins/cache/epic-internal-plugins-roost/ue-build-tools/3.5.5/bin/ue-build.cmd'
 $AutomationTool = "$WorkspaceRoot/Engine/Build/BatchFiles/RunUAT.bat"
-& $BuildRunner $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.Assembled.SelectedActorTickAdoption' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
-& $BuildRunner $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.Assembled.MeshRecommendation+Animation.AnimGenOffline.Core.Character.Assembled.MissingPresetTarget' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
+& $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.Assembled.SelectedActorTickAdoption' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
+& $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.Assembled.MeshRecommendation+Animation.AnimGenOffline.Core.Character.Assembled.MissingPresetTarget' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
 ```
 
 These are local developer Editor Automation tests, with no plugin PR gating or scheduled job configured.
@@ -726,7 +739,7 @@ available for dependent plugin binaries.
 Run these local Editor Automation checks with the existing Gauntlet runner:
 
 ```powershell
-& $BuildRunner $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.AutomaticRigSelection+Animation.AnimGenOffline.Core.Sequencer.ControlRigAuthoring.GeneratedPoseTrajectory+Animation.AnimGenOffline.Core.Sequencer.ControlRigAuthoring.GeneratedPoseUndo' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
+& $AutomationTool RunUnreal '-test=UE.EditorAutomation' '-RunTest=Animation.AnimGenOffline.Core.Character.AutomaticRigSelection+Animation.AnimGenOffline.Core.Sequencer.ControlRigAuthoring.GeneratedPoseTrajectory+Animation.AnimGenOffline.Core.Sequencer.ControlRigAuthoring.GeneratedPoseUndo' "-project=$WorkspaceRoot/Sandbox/Anim/AnimSandbox/AnimSandbox.uproject" '-Build=editor' -NullRHI -unattended -NoP4 -NoCompile '-EditorArgs=-DisablePython'
 ```
 
 These are local developer tests, with no plugin PR gating or scheduled job configured.

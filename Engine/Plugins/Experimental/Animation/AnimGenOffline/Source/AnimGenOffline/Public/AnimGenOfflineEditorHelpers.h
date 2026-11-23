@@ -8,11 +8,15 @@
 #include "Misc/FrameRate.h"
 #include "Misc/FrameNumber.h"
 #include "Containers/BitArray.h"
+#include "Math/Range.h"
+#include "Misc/Guid.h"
+#include "Misc/Optional.h"
 #include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
 class ISequencer;
+class USceneComponent;
 class UMovieSceneSection;
 class UMovieSceneFolder;
 class UMovieScene;
@@ -24,6 +28,7 @@ class UWorld;
 class UMovieScene3DAttachSection;
 class USkeletalMeshComponent;
 class UAnimGenOfflineGeneratorTrack;
+class UAnimGenOfflineTrajectoryGenerator;
 class UMovieScene3DAttachTrack;
 class USkeletalMesh;
 class USkeleton;
@@ -33,6 +38,7 @@ class UAnimGenOfflinePoseGenerator;
 class UControlRig;
 class UMovieSceneControlRigParameterSection;
 class UMovieSceneControlRigParameterTrack;
+struct FAnimGenOfflineGeneratorSwitchReport;
 struct FAnimGenOfflineTargetPoseKeyframe;
 struct FAnimGenOfflineFrameData;
 struct FMovieSceneChannel;
@@ -101,10 +107,8 @@ namespace UE::AnimGenOffline
 	class FAnimGenOfflineEditorHelpers
 	{
 	public:
-		// Adds a Generated Animation section to an animation mixer track on RowIndex, set up as the mixer layer's add menu
-		// sets it up: it starts at StartFrame, lasts DefaultGeneratorSectionDurationSeconds and has a pose generator of
-		// PoseGeneratorClass, or the module's default pose generator when none is given. Returns null, changing nothing,
-		// when the track is not in a movie scene or PoseGeneratorClass cannot be instanced.
+		// Adds a Generated Animation section to a mixer track as the add menu of the layer does, with PoseGeneratorClass or the
+		// default generator. It owns the actor only when a character of the binding does. Returns null when nothing was added.
 		UE_API static UAnimGenOfflineGeneratorSection* AddMixerGeneratorSection(UMovieSceneAnimationMixerTrack& Track,
 		                                                                        int32 RowIndex,
 		                                                                        FFrameNumber StartFrame,
@@ -176,11 +180,17 @@ namespace UE::AnimGenOffline
 		UE_API static USkeletalMesh* GetPendingCharacterMeshForGenerator(ISequencer& Sequencer,
 		                                                                 UAnimGenOfflineGeneratorSection& Section);
 
-		// Swaps the bound character's skeletal mesh to the given mesh. Updates the live
-		// component and, for spawnables, the binding's object template. Returns true on change.
+		// Swaps the bound character's skeletal mesh, on the live component and for spawnables on the object template. Returns
+		// true on change. Pose targets stored for another skeleton are dropped and added to the switch report of the section.
 		UE_API static bool UpdateCharacterMesh(ISequencer& Sequencer,
 		                                       UAnimGenOfflineGeneratorSection& Section,
 		                                       USkeletalMesh* NewMesh);
+
+		// Logs what a pose generator switch carried over and dropped. With bShowNotification a switch that dropped
+		// something also shows one notification that lists the drops.
+		UE_API static void ReportGeneratorSwitch(const UAnimGenOfflineGeneratorSection& Section,
+		                                         const FAnimGenOfflineGeneratorSwitchReport& Report,
+		                                         bool bShowNotification);
 
 		/**
 		 * Refreshes retargeted data or queues generation after a mesh swap and flags incompatible Control Rigs.
@@ -389,6 +399,66 @@ namespace UE::AnimGenOffline
 			}
 		};
 
+		// Frees a registered component from an attach parent that no longer holds it, such as the mount of a spline actor an undo
+		// removed. The relative transform stays and becomes the world transform. Returns whether the component was freed.
+		UE_API static bool ReleaseStaleAttachParent(USceneComponent& Component);
+
+		/** How the tracks of a parent binding place its rail at the first frame of an attach section that ties another binding to it. */
+		struct FSplineAttachStart
+		{
+			FGuid SplineBinding;
+			FGuid AttachedBinding;
+			TRange<FFrameNumber> AttachRange;
+
+			// Unset when the parent binding has no track for the value, and the rail then keeps what its actor holds.
+			TOptional<float> PositionOnRail;
+			TOptional<float> FacingYawOffset;
+		};
+
+		/** A binding that lost the spline rail it was attached to, with the world transform its actor had where that attachment started. */
+		struct FDetachedSplinePlacement
+		{
+			FGuid Binding;
+			TRange<FFrameNumber> AttachRange;
+			FTransform WorldTransform;
+
+			// The rail actor the bound actor was attached to. It can outlive its binding, and the actor then has to let go of it.
+			TWeakObjectPtr<AActor> RailActor;
+		};
+
+		/**
+		 * Reads, for every attach section of the movie scene, where the rail position and facing yaw offset tracks of its parent
+		 * binding put the rail at the first frame of that section. The result is what CollectPlacementsOfRemovedSpline needs once
+		 * the parent binding and its tracks are gone, so it has to be read while they still exist.
+		 * @param OutStarts Receives one entry per attach section. Existing entries are dropped.
+		 */
+		UE_API static void CollectSplineAttachStarts(const UMovieScene& MovieScene, TArray<FSplineAttachStart>& OutStarts);
+
+		/**
+		 * Collects a placement for every binding that an attach section ties to RemovedSplineBinding. Call it right after something
+		 * other than DeleteBindingAndActor removed that binding from the focused movie scene, while its spline actor still exists.
+		 * Each world transform is the transform the bound actor has relative to its parent, applied to the mount of the rail put
+		 * where the attachment starts, so it does not depend on where the playhead is. Only a spline actor of this plugin that is
+		 * driven by hand through its relative rail position is handled. Other rails get no placement and stay as they are.
+		 * @param AttachStarts Rail states read by CollectSplineAttachStarts before the binding was removed.
+		 * @param OutPlacements Receives the placements. Existing entries are kept.
+		 */
+		UE_API static void CollectPlacementsOfRemovedSpline(ISequencer& Sequencer, const FGuid& RemovedSplineBinding,
+			TConstArrayView<FSplineAttachStart> AttachStarts, TArray<FDetachedSplinePlacement>& OutPlacements);
+
+		/**
+		 * Removes the attach sections that still point at RemovedSplineBinding and gives the placements to their bindings, so
+		 * the actors stay where they stood on the spline. DeleteBindingAndActor does the same for a spline it deletes itself.
+		 * Nothing happens when the binding exists again, or for a binding whose attach sections no longer point at it, which
+		 * is what converting a binding between spawnable and possessable leaves behind.
+		 */
+		UE_API static void ApplyPlacementsOfRemovedSpline(ISequencer& Sequencer, const FGuid& RemovedSplineBinding,
+			TConstArrayView<FDetachedSplinePlacement> Placements);
+
+		// Frees every character with a Generated Animation section in the focused sequence from a stale attach parent.
+		// Returns how many components were freed. A free or correctly attached character is left alone.
+		UE_API static int32 ReleaseStaleCharacterAttachments(ISequencer& Sequencer);
+
 		// Spawns a transient spline actor in World, binds it into the focused sequence and attaches
 		// MainActorBinding to it. Returns false without touching the sequence when World is null.
 		UE_API static bool CreateSplineActorAndAttach(ISequencer& Sequencer,
@@ -411,11 +481,24 @@ namespace UE::AnimGenOffline
 		UE_API static bool CreateCharacter(FAnimGenOfflineCreateCharacterInput& Input,
 		                                   FAnimGenOfflineCreateCharacterOutput& Output);
 
-		// Removes a binding (possessable or spawnable) from the movie scene, destroys its bound world actor if still alive,
-		// and drops attach and path sections on other bindings constraining to it. Returns true when the binding was removed.
+		// Removes a binding with its bound actor and the constraint sections of other bindings that point at it. A binding whose
+		// actor is not owned keeps the actor, the binding and its other tracks, and loses only its generated animation.
 		UE_API static bool DeleteBindingAndActor(ISequencer& Sequencer,
 		                                         UMovieScene& MovieScene,
 		                                         const FGuid& BindingGuid);
+
+		// Whether removing the binding may destroy its actor. False once the binding is tagged as adopted or holds a section
+		// that does not own the actor, which is how a track added to an actor that was already there is marked.
+		UE_API static bool OwnsBoundActor(const ISequencer& Sequencer, const UMovieScene& MovieScene, const FGuid& BindingGuid);
+
+		// Sets whether a section that was just added owns the actor of its binding. It does only when another generated
+		// animation section of the binding owns it, so an Add Character character keeps owning its actor.
+		UE_API static void InitializeActorOwnershipOfAddedSection(UAnimGenOfflineGeneratorSection& NewSection);
+
+		// Removes one generated animation section, and its generator track with the tracks that track owns once it is empty.
+		// The actor, the binding and what the user made stay. The caller opens the transaction and refreshes Sequencer.
+		UE_API static bool RemoveGeneratedAnimationSection(ISequencer& Sequencer, UMovieScene& MovieScene,
+		                                                   UAnimGenOfflineGeneratorSection& Section, bool& bOutRemovedTrack);
 
 		UE_API static void CollectAllGeneratorSectionsForBinding(const ISequencer& Sequencer,
 		                                                         const FGuid& BindingGuid,
@@ -504,7 +587,7 @@ namespace UE::AnimGenOffline
 
 		UE_API static bool OpenAssetInEditor(const UObject* Asset);
 
-		UE_API static bool ExportAnimationSequence(UAnimGenOfflineGeneratorSection& Section);
+		UE_API static bool ExportAnimationSequence(UAnimGenOfflineGeneratorSection& Section, bool bLastFrameIsClosingKey = false);
 
 		UE_API static void ClearAnimation(UAnimGenOfflineGeneratorSection& Section);
 
@@ -540,6 +623,11 @@ namespace UE::AnimGenOffline
 		// Exports the section's animation sequence and shows success/failure notifications. A section with no
 		// output asset asks for one first, and cancelling that dialog cancels the export.
 		UE_API static void ExportAnimationWithNotification(UAnimGenOfflineGeneratorSection& Section);
+
+		// Generates the trajectory spline for a section with its trajectory generator, or with GeneratorOverride when given.
+		// Creates the spline actor and attach setup when missing. Returns false with OutError set when nothing was generated.
+		UE_API static bool GenerateTrajectory(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			UAnimGenOfflineTrajectoryGenerator* GeneratorOverride, FText& OutError);
 
 		// Generates the trajectory spline for a section, creating the spline actor and attach setup when
 		// missing, and shows success/failure notifications. Overwrites all keyframes in the trajectory track.

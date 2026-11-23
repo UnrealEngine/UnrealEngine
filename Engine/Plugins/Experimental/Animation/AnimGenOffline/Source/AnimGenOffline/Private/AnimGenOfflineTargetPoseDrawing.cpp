@@ -22,6 +22,7 @@
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 namespace UE::AnimGenOffline
 {
@@ -63,12 +64,17 @@ namespace UE::AnimGenOffline
 		 * Reports the worst distance the retarget round trip left any constrained effector from the position
 		 * that was captured. The captured pose and the round trip both speak the character skeleton, so the
 		 * two are directly comparable per bone, and a nonzero gap here is error the pair introduced on its
-		 * own, before the model ever ran. One line per cache rebuild, the per-bone detail is not worth the spam.
+		 * own, before the model ever ran. One Verbose line per cache rebuild, and the comparison only runs while
+		 * Verbose logging of LogAnimGenOffline is active.
 		 */
 		void LogRoundTripError(UAnimGenOfflineGeneratorSection& Section,
 		                       ISequencer& Sequencer,
 		                       const FAnimGenOfflineTargetPoseData& RoundTripData)
 		{
+			if (!UE_LOG_ACTIVE(LogAnimGenOffline, Verbose))
+			{
+				return;
+			}
 			const FAnimGenOfflineTargetPoseData& CapturedData = Section.GetTargetPoseData();
 			const UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator();
 			if (!Generator || !Generator->GetSupportsEndEffectorTargets()
@@ -123,8 +129,8 @@ namespace UE::AnimGenOffline
 
 			if (WorstFrameIndex != INDEX_NONE)
 			{
-				LOG_ANIMGENOFFLINE(Display,
-					TEXT("Retarget round trip over %d constrained effector keys: worst error %.1f cm at frame %d on bone '%s'."),
+				UE_LOGF(LogAnimGenOffline, Verbose,
+					"Retarget round trip over %d constrained effector keys: worst error %.1f cm at frame %d on bone '%ls'.",
 					NumComparedEffectorKeys, WorstErrorCm, WorstFrameIndex, *WorstBoneName.ToString());
 			}
 		}
@@ -135,6 +141,7 @@ namespace UE::AnimGenOffline
 	                           const TSharedPtr<ISequencer>& Sequencer,
 	                           FRetargetDebugDrawScratch& Scratch)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_DrawRetargetDebugData);
 		if (!Sequencer.IsValid())
 		{
 			return;
@@ -151,6 +158,7 @@ namespace UE::AnimGenOffline
 		// overlay depends on actually changed.
 		const FRetargetPairKey RetargetPairKey = MakeRetargetPairKey(GetRetargetPairForSection(Section, *Sequencer));
 		if (Scratch.bNeedsRefresh
+			|| Scratch.FrameDataBoneParents.Num() != Section.GetFrameData().GetNumBones()
 			|| Scratch.CachedSection.Get() != &Section
 			|| Scratch.CachedGenerationMesh.Get() != GenerationMesh
 			|| Scratch.CachedRetargetPair != RetargetPairKey)
@@ -333,6 +341,7 @@ namespace UE::AnimGenOffline
 	                             const TSharedPtr<ISequencer>& Sequencer,
 	                             FTargetPoseDrawScratch& Scratch)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_DrawTargetPoseDebugData);
 		const bool bHitTesting = PDI && PDI->IsHitTesting();
 
 		// Draw the target-pose skeletons. The bone hierarchy comes from the bound mesh's reference
@@ -501,9 +510,9 @@ namespace UE::AnimGenOffline
 	                                const TSharedPtr<ISequencer>& Sequencer,
 	                                const TOptional<FFrameNumber>& SelectedKeyTick)
 	{
-		// Draw the target-transform gizmos as a heading arrow inside a circle. The transform is already
-		// in UE world space. The generator supplies the actor-local axis its character faces, so the
-		// arrow lines up with the rendered body across models (SOMA faces +Y, others may face +X).
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_DrawTargetTransformMarkers);
+		// A heading arrow inside a circle, in UE world space. The generator supplies the actor-local axis its character faces,
+		// so the arrow lines up with the rendered body for a model that faces +Y as well as one that faces +X.
 		const UAnimGenOfflineEditorSettings* EditorSettings = GetDefault<UAnimGenOfflineEditorSettings>();
 		const FLinearColor TransformColor = EditorSettings->GetTargetTransformColor();
 		const FLinearColor SelectionColor = EditorSettings->GetTargetSelectionColor();

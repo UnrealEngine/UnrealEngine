@@ -80,7 +80,7 @@ struct UE_API FAnimGenOfflineFrameData
 	// Convert the current frame data to a UAnimSequence, overwriting any existing contents of OutAnimSequence.
 	// SkeletalMesh is used as the preview mesh and its skeleton becomes the sequence's skeleton.
 #if WITH_EDITOR
-	void ToAnimSequence(USkeletalMesh* SkeletalMesh, UAnimSequence& OutAnimSequence) const;
+	void ToAnimSequence(USkeletalMesh* SkeletalMesh, UAnimSequence& OutAnimSequence, bool bLastFrameIsClosingKey = false) const;
 
 	// Initialize this frame data from an animation sequence, sampling local space bone transforms at
 	// SampleRate. Poses are interpolated when SampleRate differs from the source frame rate.

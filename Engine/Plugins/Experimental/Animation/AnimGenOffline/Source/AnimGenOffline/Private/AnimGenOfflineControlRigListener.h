@@ -111,6 +111,9 @@ namespace UE::AnimGenOffline
 		struct FSectionKeySnapshot
 		{
 			FGuid Signature;
+
+			// Keys of every channel of the section when the snapshot was read, so a later edit can prove no key appeared since.
+			int32 NumSectionKeys = 0;
 			TMap<FKeyHandle, int32> KeysByHandle;
 			TSet<FKeyHandle> DeferredKeyHandles;
 		};
@@ -149,7 +152,35 @@ namespace UE::AnimGenOffline
 			FControlRigChannelValues PreEditChannelValues;
 			TArray<FGuid> PreEditTickSourceSignatures;
 			TArray<FFrameNumber> PreEditTicks;
+
+			// Neighbor stamps keyed during the transaction StampedTransactionId. A drag keeps one transaction open, so its
+			// later mouse moves skip a stamp whose section, grid frame and neighbor frames are all unchanged.
+			struct FNeighborStamp
+			{
+				TWeakObjectPtr<const UAnimGenOfflineGeneratorSection> Section;
+				FFrameNumber PlayheadGridTick;
+				TArray<FFrameNumber> NeighborTicks;
+			};
+			FGuid StampedTransactionId;
+			TArray<FNeighborStamp> NeighborStamps;
 		};
+
+		// Key count, range and signature of one rig section before a control edit keys it. When the keying only rewrote
+		// existing keys, the section's key snapshot is still exact and only takes the new signature.
+		struct FRigSectionKeyState
+		{
+			TWeakObjectPtr<UMovieSceneControlRigParameterSection> Section;
+			int32 NumKeys = 0;
+			TRange<FFrameNumber> Range;
+			FGuid Signature;
+		};
+
+		// Records FRigSectionKeyState for every section on the entry rig's tracks.
+		void CaptureRigSectionKeyStates(ISequencer& Sequencer, const FSubscribedRig& Entry, TArray<FRigSectionKeyState>& OutStates);
+
+		// Brings the entry's key snapshots up to date after a control edit keyed its rig. Sections whose key count and range
+		// match PreEditStates and whose snapshot was current take the new signature, the rest are read again record only.
+		void RefreshSnapshotsAfterControlEdit(ISequencer& Sequencer, FSubscribedRig& Entry, TConstArrayView<FRigSectionKeyState> PreEditStates);
 
 		// Diff one rig section's animatable control keys against the entry's snapshot and refresh it. Null outputs only
 		// refresh. Deferred handles retain their current ticks until finalization, while known handles still report moves.
@@ -162,6 +193,9 @@ namespace UE::AnimGenOffline
 		                                      TArray<FAnimGenOfflineKeyMove>* OutMovedKeys,
 		                                      bool bDeferNewKeys = false,
 		                                      bool bPreserveDeferredKeys = false);
+
+		// Number of keys across every channel of the section.
+		static int32 CountSectionKeys(UMovieSceneControlRigParameterSection& RigSection);
 
 		bool IsEditing(const FSubscribedRig& Entry, ISequencer& Sequencer) const;
 		void RefreshCanceledSnapshots();
@@ -203,6 +237,7 @@ namespace UE::AnimGenOffline
 		TArray<UAnimGenOfflineGeneratorSection*> ControlEditGeneratorSectionsScratch;
 		TArray<FAnimGenOfflinePoseTargetChannel> ControlEditTargetChannelsScratch;
 		TArray<FFrameNumber> NeighborStampTicksScratch;
+		TArray<FRigSectionKeyState> ControlEditSectionStatesScratch;
 
 		// Scratch owned by SnapshotRigSections, which every key authoring pass calls to absorb its own keys.
 		TArray<UMovieSceneControlRigParameterTrack*> SnapshotControlRigTracksScratch;

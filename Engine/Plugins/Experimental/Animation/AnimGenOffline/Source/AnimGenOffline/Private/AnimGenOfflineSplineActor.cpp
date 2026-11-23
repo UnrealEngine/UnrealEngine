@@ -2,6 +2,8 @@
 
 #include "AnimGenOfflineSplineActor.h"
 
+#include "Components/SceneComponent.h"
+
 AAnimGenOfflineSplineActor::AAnimGenOfflineSplineActor(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -15,4 +17,24 @@ AAnimGenOfflineSplineActor::AAnimGenOfflineSplineActor(const FObjectInitializer&
 UCineSplineComponent* AAnimGenOfflineSplineActor::GetSplineComponent() const
 {
 	return GetCineSplineComponent();
+}
+
+void AAnimGenOfflineSplineActor::ApplyRailPosition()
+{
+	UpdateRailComponents();
+}
+
+void AAnimGenOfflineSplineActor::UpdateRailComponents()
+{
+	Super::UpdateRailComponents();
+
+	// The engine rail places its mount only with a world and a spline. The offset turns the mount about the up axis from there.
+	USceneComponent* Mount = GetDefaultAttachComponent();
+	if (!Mount || FacingYawOffset == 0.0f || !GetWorld() || !GetCineSplineComponent())
+	{
+		return;
+	}
+	FRotator MountRotation = Mount->GetComponentRotation();
+	MountRotation.Yaw += static_cast<double>(FacingYawOffset);
+	Mount->SetWorldRotation(MountRotation);
 }

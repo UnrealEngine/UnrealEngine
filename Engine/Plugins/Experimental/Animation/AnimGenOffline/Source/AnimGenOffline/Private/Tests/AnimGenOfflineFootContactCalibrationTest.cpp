@@ -104,6 +104,131 @@ bool FAnimGenOfflineFootCalibrationDrawingTest::RunTest(const FString& Parameter
 	return true;
 }
 
+// 1. Build a paired foot planted on frames 0 to 3 with a small drift inside the split distance and on frames 6 to 9, so two footsteps.
+// 2. Draw without a playhead and verify exactly two dim outlines, the first one at the middle sample (frame 1) of its footstep.
+// 3. Draw with the playhead on frame 2 and verify one bright outline at frame 2 plus one dim outline, so no dim duplicate under it.
+// 4. Make the second footstep slide 1 cm per frame and verify the sample 3 cm from its first frame (frame 9) starts a third footstep there.
+// 5. Lift the second footstep's heel 2 cm per frame in place and verify it stays one footstep, since the split is measured on the ground plane.
+// 6. Turn its toe 1 cm per frame around the planted heel and verify the front joint also splits the footstep.
+// 7. Make the second footstep stand still again, draw the two points unpaired and verify one circle per footstep and point.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFootContactFootstepDrawingTest,
+	"Animation.AnimGenOffline.Core.FootCalibration.FootstepDrawing", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineFootContactFootstepDrawingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	constexpr int32 NumFrames = 12;
+	constexpr int32 NumPoints = 2;
+	TArray<bool> Flags;
+	Flags.Init(false, NumFrames * NumPoints);
+	for (const int32 PlantedFrame : {0, 1, 2, 3, 6, 7, 8, 9})
+	{
+		Flags[PlantedFrame * NumPoints] = true;
+		Flags[PlantedFrame * NumPoints + 1] = true;
+	}
+	TArray<FVector> RearPositions;
+	TArray<FVector> FrontPositions;
+	RearPositions.SetNumZeroed(NumFrames);
+	FrontPositions.SetNumZeroed(NumFrames);
+	const FVector FootLength(20.0, 0.0, 0.0);
+	for (int32 FrameIndex = 0; FrameIndex < NumFrames; ++FrameIndex)
+	{
+		// The first footstep drifts 0.5 cm per frame, which stays within the 2 cm split distance.
+		RearPositions[FrameIndex] = FrameIndex < 6 ? FVector(0.5 * FrameIndex, 0.0, 0.0) : FVector(100.0, 0.0, 0.0);
+		FrontPositions[FrameIndex] = RearPositions[FrameIndex] + FootLength;
+	}
+
+	FAnimGenOfflineFootContactDebugData Contacts;
+	Contacts.InitFromDenseFlags(NumFrames, FFrameRate(30, 1), {TEXT("Rear"), TEXT("Front")}, Flags);
+	Contacts.AddFootPair(0, 1);
+	Contacts.SetWorldPositions(0, RearPositions);
+	Contacts.SetWorldPositions(1, FrontPositions);
+
+	const TSharedPtr<FDebugDrawerCanvasBuffer> DrawBuffer = MakeShared<FDebugDrawerCanvasBuffer>();
+	const FDebugDrawer Drawer(DrawBuffer);
+	FFootContactDrawScratch Scratch;
+	const FFootContactDrawParams DrawParams;
+	const TConstArrayView<FVector2D> Outline = UDrawDebugLibrary::GetDebugFootOutline();
+	const auto OutlineStart = [&DrawParams, &Outline, &RearPositions, &FrontPositions](int32 FrameIndex)
+		{
+			const FVector Center((RearPositions[FrameIndex].X + FrontPositions[FrameIndex].X) * 0.5,
+				(RearPositions[FrameIndex].Y + FrontPositions[FrameIndex].Y) * 0.5, DrawParams.CircleLiftZCm);
+			return Center + FVector(Outline[0].X, Outline[0].Y, 0.0);
+		};
+	const auto ResetBuffer = [&DrawBuffer]()
+		{
+			DrawBuffer->LineSegments.Reset();
+			DrawBuffer->Thicknesses.Reset();
+			DrawBuffer->Colors.Reset();
+			DrawBuffer->PrimitiveNums.Reset();
+			DrawBuffer->PrimitiveTypes.Reset();
+		};
+	const auto CountBrightMarkers = [&DrawBuffer]()
+		{
+			int32 NumBright = 0;
+			for (const float Thickness : DrawBuffer->Thicknesses)
+			{
+				NumBright += Thickness > 0.0f ? 1 : 0;
+			}
+			return NumBright;
+		};
+
+	DrawFootContactDebugData(Drawer, Contacts, INDEX_NONE, Scratch, DrawParams);
+	if (!TestEqual(TEXT("Two footsteps draw two outlines"), DrawBuffer->LineSegments.Num(), 2 * Outline.Num()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Without a playhead every outline is dim"), CountBrightMarkers(), 0);
+	TestTrue(TEXT("A footstep draws at its middle sample"), DrawBuffer->LineSegments[0].Key.Equals(OutlineStart(1), 0.000001));
+
+	ResetBuffer();
+	DrawFootContactDebugData(Drawer, Contacts, 2, Scratch, DrawParams);
+	if (!TestEqual(TEXT("The playhead footstep replaces its dim outline"), DrawBuffer->LineSegments.Num(), 2 * Outline.Num()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Only the playhead footstep is bright"), CountBrightMarkers(), 1);
+	TestTrue(TEXT("The playhead outline is the bright one"), DrawBuffer->Thicknesses.Num() > 0 && DrawBuffer->Thicknesses[0] > 0.0f);
+	TestTrue(TEXT("The bright outline follows the playhead frame"), DrawBuffer->LineSegments[0].Key.Equals(OutlineStart(2), 0.000001));
+
+	// Rebuilds the second footstep (frames 6 to 9) from per frame rear and front offsets and draws without a playhead.
+	const auto DrawSecondFootstep = [&Contacts, &RearPositions, &FrontPositions, &FootLength, &Drawer, &Scratch, &DrawParams, &ResetBuffer](
+		const FVector& RearStep, const FVector& FrontStep)
+		{
+			for (int32 FrameIndex = 6; FrameIndex <= 9; ++FrameIndex)
+			{
+				RearPositions[FrameIndex] = FVector(100.0, 0.0, 0.0) + RearStep * (FrameIndex - 6);
+				FrontPositions[FrameIndex] = RearPositions[FrameIndex] + FootLength + FrontStep * (FrameIndex - 6);
+			}
+			Contacts.SetWorldPositions(0, RearPositions);
+			Contacts.SetWorldPositions(1, FrontPositions);
+			ResetBuffer();
+			DrawFootContactDebugData(Drawer, Contacts, INDEX_NONE, Scratch, DrawParams);
+		};
+
+	DrawSecondFootstep(FVector(1.0, 0.0, 0.0), FVector::ZeroVector);
+	if (!TestEqual(TEXT("A foot sliding past the split distance starts a new footstep"), DrawBuffer->LineSegments.Num(), 3 * Outline.Num()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The new footstep starts at the first sample past the split distance"),
+		DrawBuffer->LineSegments[2 * Outline.Num()].Key.Equals(OutlineStart(9), 0.000001));
+	DrawSecondFootstep(FVector(0.0, 0.0, 2.0), FVector::ZeroVector);
+	TestEqual(TEXT("A heel lifting in place keeps one footstep"), DrawBuffer->LineSegments.Num(), 2 * Outline.Num());
+	DrawSecondFootstep(FVector::ZeroVector, FVector(0.0, 1.0, 0.0));
+	TestEqual(TEXT("A toe turning around a planted heel starts a new footstep"), DrawBuffer->LineSegments.Num(), 3 * Outline.Num());
+	DrawSecondFootstep(FVector::ZeroVector, FVector::ZeroVector);
+
+	FAnimGenOfflineFootContactDebugData UnpairedContacts;
+	UnpairedContacts.InitFromDenseFlags(NumFrames, FFrameRate(30, 1), {TEXT("Rear"), TEXT("Front")}, Flags);
+	UnpairedContacts.SetWorldPositions(0, RearPositions);
+	UnpairedContacts.SetWorldPositions(1, RearPositions);
+	ResetBuffer();
+	DrawFootContactDebugData(Drawer, UnpairedContacts, INDEX_NONE, Scratch, DrawParams);
+	TestEqual(TEXT("Unpaired points draw one circle per footstep"), DrawBuffer->LineSegments.Num(), 2 * 2 * DrawParams.NumCircleSegments);
+	return true;
+}
+
 // 1. Initialize contact samples, reject an invalid direction count, and store headings.
 // 2. Transform positions and headings and verify directions rotate without translation and survive serialization.
 // 3. Replace saved positions and reset directions and verify captured headings clear.

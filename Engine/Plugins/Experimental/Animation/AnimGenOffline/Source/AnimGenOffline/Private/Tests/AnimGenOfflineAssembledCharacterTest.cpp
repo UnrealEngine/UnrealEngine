@@ -34,7 +34,10 @@
 #include "AnimGenOfflineComponentLocator.h"
 #include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineGeneratorSection.h"
+#include "AnimGenOfflineActorTransformSources.h"
 #include "AnimGenOfflineGeneratorTrack.h"
+#include "AnimGenOfflineHelpers.h"
+#include "AnimGenOfflineSplineActor.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Containers/ArrayView.h"
 #include "Components/ChildActorComponent.h"
@@ -68,9 +71,13 @@
 #include "MovieScenePossessable.h"
 #include "PreviewScene.h"
 #include "ScopedTransaction.h"
+#include "Sections/MovieScene3DAttachSection.h"
 #include "Sections/MovieScene3DTransformSection.h"
+#include "Sections/MovieSceneFloatSection.h"
 #include "Selection.h"
+#include "Tracks/MovieScene3DAttachTrack.h"
 #include "Tracks/MovieScene3DTransformTrack.h"
+#include "Tracks/MovieSceneFloatTrack.h"
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Sections/MovieSceneBoolSection.h"
 #include "UObject/Class.h"
@@ -2589,6 +2596,277 @@ bool FAnimGenOfflineCharacterSplineOrientationTest::RunTest(const FString& Param
 		}
 		TestTrue(TEXT("Transform defaults agree with the stored orientation"), FMath::IsNearlyEqual(Channels[5]->GetDefault().Get(1000.0), ExpectedActorRotation.Rotator().Yaw, 0.001));
 	}
+	TestTrue(TEXT("The character binding can be removed"), FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(*Sequencer, *MovieScene, Output.MainActorBinding));
+	return true;
+}
+
+// 1. Create a spawnable skeletal mesh character on a spline that follows the spline tangent, with a transform track, without one, or with the authoring and generated transform tracks of a generated trajectory.
+// 2. Move the spline actor and its spawnable template away from the origin and turn them in pitch, yaw and roll. For the SequencerDelete cases also key the rail to start a quarter along the spline and give it a facing yaw offset of 20 degrees. Sample the character's world transform at the start of its section. Verify the character stands at the moved spline start and faces along it, or for the SequencerDelete cases that it starts away from that start and turned, so the placement comes from the spline and its tracks.
+// 3. Delete the spline binding through the plugin, or for the SequencerDelete cases move the playhead to the middle of the section and remove the spline spawnable and destroy its spawned actor the way Sequencer's own delete does, inside a transaction and followed by its data changed notification. Verify the attach track is gone and the generated animation section is marked outdated.
+//    The ConvertedBinding case instead points the attach section at a new binding before the notification, as converting a binding between spawnable and possessable does. It verifies the attach track, the spline relative yaw and the generated animation state are untouched, deletes the character binding and ends there.
+// 4. Evaluate the section start and verify the character still has the sampled world transform, allowing 0.01 centimeters and 0.01 degrees.
+// 5. With a transform track, verify the location and rotation defaults of its authoring section hold that world transform. Without one, verify the spawnable template holds it.
+// 6. Respawn the character and verify the new actor has the same world transform.
+// 7. Delete the character binding.
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FAnimGenOfflineSplineRemovalPlacementTest,
+	"Animation.AnimGenOffline.Core.Character.Assembled.SplineRemovalKeepsPlacement",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+void FAnimGenOfflineSplineRemovalPlacementTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
+{
+	OutBeautifiedNames = {TEXT("TransformTrack"), TEXT("NoTransformTrack"), TEXT("TransformSources"),
+		TEXT("SequencerDelete.TransformTrack"), TEXT("SequencerDelete.NoTransformTrack"), TEXT("SequencerDelete.ConvertedBinding")};
+	OutTestCommands = OutBeautifiedNames;
+}
+
+bool FAnimGenOfflineSplineRemovalPlacementTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	using namespace Tests;
+	FAssembledCharacterFixture Fixture;
+	if (!Fixture.Initialize(*this))
+	{
+		return false;
+	}
+	USkeletalMesh* Mesh = Fixture.Mesh.Get();
+	if (!Mesh)
+	{
+		return false;
+	}
+	const bool bSequencerDelete = Parameters.StartsWith(TEXT("SequencerDelete."));
+	const bool bConvertedBinding = Parameters.EndsWith(TEXT("ConvertedBinding"));
+	const bool bAddTransformSources = Parameters == TEXT("TransformSources");
+	const bool bAddTransformTrack = bAddTransformSources || !Parameters.EndsWith(TEXT("NoTransformTrack"));
+	FAnimGenOfflineTestLevelSequence Sequence(TEXT("LS_SplineRemovalKeepsPlacement"));
+	const TSharedPtr<ISequencer> Sequencer = Sequence.GetSequencer();
+	UMovieScene* MovieScene = Sequence.GetMovieScene();
+	ULevelSequence* LevelSequence = Sequence.GetLevelSequence();
+	if (!Sequencer || !MovieScene || !LevelSequence)
+	{
+		return false;
+	}
+	FAnimGenOfflineEditorHelpers::FAnimGenOfflineCreateCharacterInput Input;
+	Input.SkeletalMesh = Mesh;
+	Input.bSpawnable = true;
+	Input.bCreateSpline = true;
+	Input.bUseSplinePointRotation = false;
+	Input.bAddTransformTrack = bAddTransformTrack;
+	Input.bSetupLayeredControlRig = false;
+	Input.bCreateDefaultPoseGenerator = false;
+	FAnimGenOfflineEditorHelpers::FAnimGenOfflineCreateCharacterOutput Output;
+	if (!FAnimGenOfflineEditorHelpers::CreateCharacter(Input, Output))
+	{
+		AddError(Input.Error.ToString());
+		return false;
+	}
+	UAnimGenOfflineGeneratorSection* GeneratorSection = Output.GeneratorSection.Get();
+	AActor* SplineActor = Output.SplineActor.Get();
+	AActor* SplineTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(LevelSequence, Output.SplineActorBinding, Sequencer->GetSharedPlaybackState()));
+	AActor* CharacterActor = Output.MainActor.Get();
+	if (!TestNotNull(TEXT("Generated animation section"), GeneratorSection) || !TestNotNull(TEXT("Spline actor"), SplineActor) ||
+		!TestNotNull(TEXT("Spline template"), SplineTemplate) || !TestNotNull(TEXT("Character actor"), CharacterActor) ||
+		!GeneratorSection || !SplineActor || !SplineTemplate || !CharacterActor)
+	{
+		return false;
+	}
+
+	// The generated transform track then evaluates copies of the authoring sections in place of the authoring track.
+	if (bAddTransformSources && !TestTrue(TEXT("Generated transform tracks are set up"),
+		EnsureActorTransformSources(*GeneratorSection, *Sequencer) && RebuildGeneratedActorTransforms(*GeneratorSection, nullptr, false, Sequencer.Get())))
+	{
+		return false;
+	}
+
+	const FVector SplineLocation(150.0, -80.0, 20.0);
+	const FRotator SplineRotation(10.0, 35.0, 5.0);
+	SplineActor->SetActorLocationAndRotation(SplineLocation, SplineRotation);
+	SplineTemplate->SetActorRelativeTransform(FTransform(SplineRotation, SplineLocation));
+	GeneratorSection->SetNeedsRegenerate(false);
+
+	// The rail then starts a quarter along the spline with the character turned, which only its tracks can tell.
+	if (bSequencerDelete)
+	{
+		UMovieSceneFloatTrack* PositionTrack = FAnimGenOfflineHelpers::FindFloatTrack(MovieScene, Output.SplineActorBinding, FName("CurrentPositionOnRail"));
+		UMovieSceneFloatSection* PositionSection = PositionTrack && PositionTrack->GetAllSections().Num() == 1
+			? Cast<UMovieSceneFloatSection>(PositionTrack->GetAllSections()[0]) : nullptr;
+		UMovieSceneFloatTrack* FacingTrack = FAnimGenOfflineHelpers::FindOrCreateFloatTrack(MovieScene, Output.SplineActorBinding, FName("FacingYawOffset"));
+		UMovieSceneFloatSection* FacingSection = FacingTrack ? Cast<UMovieSceneFloatSection>(FacingTrack->CreateNewSection()) : nullptr;
+		if (!TestNotNull(TEXT("Rail position section"), PositionSection) || !TestNotNull(TEXT("Facing yaw offset track"), FacingTrack) ||
+			!TestNotNull(TEXT("Facing yaw offset section"), FacingSection) || !PositionSection || !FacingTrack || !FacingSection)
+		{
+			return false;
+		}
+		PositionSection->GetChannel().Reset();
+		PositionSection->GetChannel().AddLinearKey(GeneratorSection->GetInclusiveStartFrame(), 0.25f);
+		PositionSection->GetChannel().AddLinearKey(GeneratorSection->GetExclusiveEndFrame() - 1, 1.0f);
+		FacingSection->SetRange(TRange<FFrameNumber>::All());
+		FacingSection->GetChannel().SetDefault(20.0f);
+		FacingTrack->AddSection(*FacingSection);
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	}
+
+	const TArray<FFrameNumber> StartFrames = {GeneratorSection->GetInclusiveStartFrame()};
+	TArray<FTransform> AttachedTransforms;
+	FAnimGenOfflineEditorHelpers::SampleActorTransforms(CharacterActor, *Sequencer, MovieScene->GetDisplayRate(), StartFrames, AttachedTransforms, false);
+	if (!TestEqual(TEXT("The attached character transform is sampled"), AttachedTransforms.Num(), 1))
+	{
+		return false;
+	}
+	const FTransform AttachedTransform = AttachedTransforms[0];
+	const double StartDistance = FVector::Dist(AttachedTransform.GetLocation(), SplineLocation);
+	const double StartTurnDegrees = FMath::RadiansToDegrees(AttachedTransform.GetRotation().AngularDistance(SplineRotation.Quaternion()));
+	if (bSequencerDelete)
+	{
+		TestTrue(*FString::Printf(TEXT("The attached character starts partway along the spline (%.3f cm from its start)"), StartDistance), StartDistance > 10.0);
+		TestTrue(*FString::Printf(TEXT("The attached character starts turned away from the spline (%.3f degrees)"), StartTurnDegrees), StartTurnDegrees > 10.0);
+	}
+	else
+	{
+		TestTrue(*FString::Printf(TEXT("The attached character stands at the moved spline start (%.3f cm off)"), StartDistance), StartDistance < 0.5);
+		TestTrue(*FString::Printf(TEXT("The attached character faces along the turned spline (%.3f degrees off)"), StartTurnDegrees), StartTurnDegrees < 0.5);
+	}
+
+	if (bSequencerDelete)
+	{
+		// The playhead sits in the middle of the section, so the character is partway along the spline when it goes.
+		const FFrameNumber MiddleFrame((GeneratorSection->GetInclusiveStartFrame().Value + GeneratorSection->GetExclusiveEndFrame().Value) / 2);
+		Sequencer->SetGlobalTime(MiddleFrame);
+		Sequencer->ForceEvaluate();
+		FAnimGenOfflineEditorHelpers::UpdateAttachParentRails(*CharacterActor);
+		TestFalse(TEXT("The character has moved along the spline before the spline is removed"),
+			CharacterActor->GetActorLocation().Equals(AttachedTransform.GetLocation(), 10.0));
+
+		const FScopedTransaction Transaction(FText::FromString(TEXT("Delete Node")));
+		MovieScene->Modify();
+		TestTrue(TEXT("The spline spawnable can be removed the way Sequencer removes it"), MovieScene->RemoveSpawnable(Output.SplineActorBinding));
+		if (bConvertedBinding)
+		{
+			// Converting a binding removes its old guid and points the attach sections at the new one before it notifies.
+			UMovieScene3DAttachTrack* AttachTrack = MovieScene->FindTrack<UMovieScene3DAttachTrack>(Output.MainActorBinding);
+			if (!TestNotNull(TEXT("Attach track of the character"), AttachTrack) || !AttachTrack)
+			{
+				return false;
+			}
+			const FGuid ConvertedBinding = FGuid::NewGuid();
+			for (UMovieSceneSection* AttachTrackSection : AttachTrack->GetAllSections())
+			{
+				if (UMovieScene3DAttachSection* AttachSection = Cast<UMovieScene3DAttachSection>(AttachTrackSection))
+				{
+					AttachSection->SetConstraintBindingID(FMovieSceneObjectBindingID(ConvertedBinding));
+				}
+			}
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+
+			TestNotNull(TEXT("A converted spline keeps the attach track"), MovieScene->FindTrack<UMovieScene3DAttachTrack>(Output.MainActorBinding));
+			TestFalse(TEXT("A converted spline leaves the generated animation as it was"), GeneratorSection->GetNeedsRegenerate());
+			const UMovieScene3DTransformTrack* RelativeTrack = MovieScene->FindTrack<UMovieScene3DTransformTrack>(Output.MainActorBinding);
+			const UMovieScene3DTransformSection* RelativeSection = RelativeTrack && RelativeTrack->GetAllSections().Num() == 1
+				? Cast<UMovieScene3DTransformSection>(RelativeTrack->GetAllSections()[0]) : nullptr;
+			if (!TestNotNull(TEXT("The transform track keeps its one section"), RelativeSection) || !RelativeSection)
+			{
+				return false;
+			}
+			const TArrayView<FMovieSceneDoubleChannel*> RelativeChannels = RelativeSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+			if (!TestTrue(TEXT("The transform section has a yaw channel"), RelativeChannels.Num() >= 6 && RelativeChannels[5] != nullptr))
+			{
+				return false;
+			}
+			TestTrue(TEXT("A converted spline leaves the spline relative yaw in place"),
+				FMath::IsNearlyEqual(RelativeChannels[5]->GetDefault().Get(1000.0), -90.0, 0.001));
+			Sequencer->GetSpawnRegister().DestroySpawnedObject(Output.SplineActorBinding,
+				Sequencer->GetFocusedTemplateID(), Sequencer->GetSharedPlaybackState(), 0);
+			TestTrue(TEXT("The character binding can be removed"), FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(*Sequencer, *MovieScene, Output.MainActorBinding));
+			return true;
+		}
+		Sequencer->GetSpawnRegister().DestroySpawnedObject(Output.SplineActorBinding,
+			Sequencer->GetFocusedTemplateID(), Sequencer->GetSharedPlaybackState(), 0);
+		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemRemoved);
+	}
+	else
+	{
+		TestTrue(TEXT("The spline binding can be removed"), FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(*Sequencer, *MovieScene, Output.SplineActorBinding));
+	}
+	TestNull(TEXT("The attach track goes with the spline"), MovieScene->FindTrack<UMovieScene3DAttachTrack>(Output.MainActorBinding));
+	TestTrue(TEXT("The generated animation is outdated without its spline"), GeneratorSection->GetNeedsRegenerate());
+
+	constexpr double MaxLocationError = 0.01;
+	constexpr double MaxRotationErrorDegrees = 0.01;
+	const auto TestPlacement = [this, &AttachedTransform, MaxLocationError, MaxRotationErrorDegrees](const TCHAR* What, const FTransform& Transform)
+	{
+		const double LocationError = FVector::Dist(Transform.GetLocation(), AttachedTransform.GetLocation());
+		const double RotationErrorDegrees = FMath::RadiansToDegrees(Transform.GetRotation().AngularDistance(AttachedTransform.GetRotation()));
+		TestTrue(*FString::Printf(TEXT("%s keeps the location it had on the spline (%.4f cm off)"), What, LocationError), LocationError < MaxLocationError);
+		TestTrue(*FString::Printf(TEXT("%s keeps the facing it had on the spline (%.4f degrees off)"), What, RotationErrorDegrees),
+			RotationErrorDegrees < MaxRotationErrorDegrees);
+	};
+
+	Sequencer->SetGlobalTime(StartFrames[0]);
+	Sequencer->ForceEvaluate();
+	CharacterActor = Cast<AActor>(Sequencer->FindSpawnedObjectOrTemplate(Output.MainActorBinding));
+	if (!TestNotNull(TEXT("Character actor after the spline removal"), CharacterActor) || !CharacterActor)
+	{
+		return false;
+	}
+	TestPlacement(TEXT("The character"), CharacterActor->GetActorTransform());
+
+	const UAnimGenOfflineGeneratorTrack* TransformSources = FindActorTransformSources(MovieScene, Output.MainActorBinding);
+	TestEqual(TEXT("Generated transform tracks exist only when they were set up"), TransformSources != nullptr, bAddTransformSources);
+	UMovieScene3DTransformTrack* TransformTrack = TransformSources
+		? TransformSources->AuthoringTransformTrack.Get()
+		: MovieScene->FindTrack<UMovieScene3DTransformTrack>(Output.MainActorBinding);
+	TestEqual(TEXT("The transform track remains optional"), TransformTrack != nullptr, bAddTransformTrack);
+	if (TransformTrack)
+	{
+		const TArray<UMovieSceneSection*>& Sections = TransformTrack->GetAllSections();
+		UMovieScene3DTransformSection* TransformSection = Sections.Num() == 1 ? Cast<UMovieScene3DTransformSection>(Sections[0]) : nullptr;
+		if (!TestNotNull(TEXT("The transform track keeps its one section"), TransformSection) || !TransformSection)
+		{
+			return false;
+		}
+		const TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+		if (!TestTrue(TEXT("The transform section has location and rotation channels"), Channels.Num() >= 6))
+		{
+			return false;
+		}
+		double Defaults[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+		for (int32 ChannelIndex = 0; ChannelIndex < 6; ++ChannelIndex)
+		{
+			if (!Channels[ChannelIndex])
+			{
+				AddError(TEXT("A transform channel is missing."));
+				return false;
+			}
+			Defaults[ChannelIndex] = Channels[ChannelIndex]->GetDefault().Get(1000.0);
+		}
+		TestPlacement(TEXT("The transform track default"), FTransform(FRotator(Defaults[4], Defaults[5], Defaults[3]),
+			FVector(Defaults[0], Defaults[1], Defaults[2])));
+	}
+	else
+	{
+		const AActor* CharacterTemplate = Cast<AActor>(MovieSceneHelpers::GetObjectTemplate(LevelSequence, Output.MainActorBinding, Sequencer->GetSharedPlaybackState()));
+		const USceneComponent* TemplateRoot = CharacterTemplate ? CharacterTemplate->GetRootComponent() : nullptr;
+		if (!TestNotNull(TEXT("Character template root"), TemplateRoot) || !TemplateRoot)
+		{
+			return false;
+		}
+		TestPlacement(TEXT("The spawnable template"), TemplateRoot->GetRelativeTransform());
+	}
+
+	if (!Sequencer->GetSpawnRegister().DestroySpawnedObject(Output.MainActorBinding,
+		Sequencer->GetFocusedTemplateID(), Sequencer->GetSharedPlaybackState(), 0))
+	{
+		AddError(TEXT("The character must support respawning for the placement check."));
+		return false;
+	}
+	Sequencer->InvalidateCachedData();
+	Sequencer->ForceEvaluate();
+	const AActor* RespawnedActor = Cast<AActor>(Sequencer->FindSpawnedObjectOrTemplate(Output.MainActorBinding));
+	if (!TestNotNull(TEXT("Respawned character actor"), RespawnedActor) || !RespawnedActor)
+	{
+		return false;
+	}
+	TestPlacement(TEXT("The respawned character"), RespawnedActor->GetActorTransform());
+
 	TestTrue(TEXT("The character binding can be removed"), FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(*Sequencer, *MovieScene, Output.MainActorBinding));
 	return true;
 }

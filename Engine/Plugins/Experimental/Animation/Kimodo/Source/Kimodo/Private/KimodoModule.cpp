@@ -4,6 +4,7 @@
 #include "KimodoPoseGenerator.h"
 #include "KimodoPoseGeneratorEditor.h"
 #include "KimodoSettings.h"
+#include "Scripting/KimodoWorkerShutdown.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineCharacterFavorite.h"
 #include "AnimGenOfflineRegistry.h"
@@ -185,13 +186,12 @@ namespace
 			"KimodoUnloadModel",
 			LOCTEXT("KimodoUnloadModel", "Unload Kimodo Model"),
 			LOCTEXT("KimodoUnloadModelTooltip",
-				"Shut down the inference worker process, freeing all VRAM and RAM held by the cached Kimodo model. The next Generate relaunches the worker and reloads the model. Safe to press when no model is loaded."),
+				"Cancel every generation and shut down the inference worker process, freeing all VRAM and RAM held by the cached Kimodo model. The next Generate relaunches the worker and reloads the model. Safe to press when no model is loaded."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 			FUIAction(FExecuteAction::CreateLambda([]()
 				{
-					// The model lives in the out-of-process inference worker, so terminating that
-					// process releases everything at once.
-					UE::AnimGenOffline::FAnimGenOfflineModule::ShutdownWorkerProcess();
+					// The model lives in the inference worker process, so stopping the workers releases everything at once.
+					UE::Kimodo::Scripting::ShutdownWorkersAndGenerations();
 				})));
 
 		// The label carries the size so the entry says what it would reclaim.
@@ -206,7 +206,7 @@ namespace
 			"KimodoClearTextEncoderCache",
 			ClearCacheLabel,
 			LOCTEXT("KimodoClearTextEncoderCacheTooltip",
-				"Delete the cached quantized Llama 3 text encoder. Reading it back makes a cold load about three times faster by skipping the quantization pass and the adapter merge, so clearing it costs the next Generate one rebuild. Unloads the model first, since the worker may hold the files open."),
+				"Delete the cached quantized Llama 3 text encoder. Reading it back makes a cold load about three times faster by skipping the quantization pass and the adapter merge, so clearing it costs the next Generate one rebuild. Cancels every generation and unloads the model first, since the worker may hold the files open."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 			FUIAction(
 				FExecuteAction::CreateLambda([]()
@@ -250,6 +250,23 @@ void FKimodoModule::StartupModule()
 	);
 
 	const UKimodoPoseGenerator* Generator = GetDefault<UKimodoPoseGenerator>();
+	if (!Generator)
+	{
+		return;
+	}
+
+	// What scripts and AI agents are told about the generator: its agent skill and guide, the properties that hold its variation count and seed,
+	// and what helps an agent choose between generators.
+	UE::AnimGenOffline::FAnimGenOfflinePoseGeneratorScriptingInfo ScriptingInfo;
+	ScriptingInfo.AgentSkillPath = TEXT("/Kimodo/Python/kimodo_toolset/skills/kimodo_PY.KimodoSkill");
+	ScriptingInfo.AgentGuidePath = TEXT("Experimental/Animation/Kimodo/Documentation/KimodoPythonGuide.md");
+	ScriptingInfo.VariationCountPropertyName = UKimodoPoseGenerator::GetNumVariationsPropertyName();
+	ScriptingInfo.SeedPropertyName = UKimodoPoseGenerator::GetRandomSeedPropertyName();
+	ScriptingInfo.StrengthsSummary = TEXT("Strong text to animation with full body target poses at given frames, end effector goals, target transforms as waypoints and prompts that change over time, along Sequencer paths with strafes. A longer section is generated in automatic prompt segments of at most 10 seconds.");
+	ScriptingInfo.RecommendedMaxDurationSeconds = static_cast<double>(UKimodoPoseGenerator::MaxPromptSegmentFrames) / Generator->GetModelFrameRate().AsDecimal();
+	ScriptingInfo.bFollowsPath = true;
+	ScriptingInfo.bCanStrafe = true;
+	AnimGenOfflineModule.GetRegistry().RegisterPoseGeneratorScriptingInfo(UKimodoPoseGenerator::StaticClass(), MoveTemp(ScriptingInfo));
 	FAnimGenOfflineCharacterFavorite Favorite;
 	Favorite.FavoriteId = FName("Kimodo.SOMA");
 	Favorite.Name = TEXT("SOMA");
@@ -289,6 +306,7 @@ void FKimodoModule::ShutdownModule()
 			FModuleManager::GetModuleChecked<UE::AnimGenOffline::FAnimGenOfflineModule>("AnimGenOffline");
 
 		AnimGenOfflineModule.GetRegistry().UnregisterPoseGeneratorMenu(KimodoPoseGeneratorMenuId);
+		AnimGenOfflineModule.GetRegistry().UnregisterPoseGeneratorScriptingInfo(UKimodoPoseGenerator::StaticClass());
 		AnimGenOfflineModule.GetRegistry().UnregisterPoseGenerator(UKimodoPoseGenerator::StaticClass());
 		AnimGenOfflineModule.GetRegistry().UnregisterDefaultCharacterFavorite(FName("Kimodo.SOMA"));
 	}
