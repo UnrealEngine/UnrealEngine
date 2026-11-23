@@ -3030,16 +3030,14 @@ void FToolsetLibrarySpec::Define()
 				Obj->RecordedNotifications[0].ChangeType, EPropertyChangeType::ValueSet);
 		});
 
-		It(TEXT("accepts the deprecated EBypassContainerCheck, Yes meaning the BypassContainerCheck flag."),
+		It(TEXT("accepts the compatibility EBypassContainerCheck, Yes meaning the BypassContainerCheck flag."),
 			[this, ArrayJson]()
 		{
 			UToolsetContainerTestObject* Obj = NewObject<UToolsetContainerTestObject>();
 			Obj->IntArray = {1, 2, 3};
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			TestTrue(TEXT("Set succeeded"), UToolsetLibrary::SetObjectProperties(
 				Obj, ArrayJson(TEXT("intArray"), {1, 2, 3, 4}), EBypassContainerCheck::Yes));
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			TestEqual(TEXT("Array value"), Obj->IntArray, TArray<int32>{1, 2, 3, 4});
 			if (!TestEqual(TEXT("One notification"), Obj->RecordedNotifications.Num(), 1)) return;
