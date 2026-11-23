@@ -8,6 +8,7 @@
 #include "Containers/Queue.h"
 #include "Containers/Ticker.h"
 #include "HAL/Runnable.h"
+#include "Memory/MemoryView.h"
 #include "SearchQuery.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -83,7 +84,7 @@ private:
 	void StoreIndexForAsset_Tags(const UObject* InAsset);
 	void StoreIndexForAsset_DDC(const UObject* InAsset);
 
-	void LoadDDCContentIntoDatabase(const FAssetData& InAsset, const TArray<uint8>& Content, const FString& DerivedDataKey);
+	void LoadDDCContentIntoDatabase(const FAssetData& InAsset, FMemoryView Content, const FString& DerivedDataKey);
 
 	void AsyncMainThreadTask(TFunction<void()> Task);
 	void ProcessGameThreadTasks();
@@ -123,11 +124,12 @@ private:
 
 	TArray<FAssetOperation> ProcessAssetQueue;
 
+	struct FAssetDDCGet;
 	struct FAssetDDCRequest
 	{
 		FAssetData AssetData;
 		FString DDCKey;
-		uint32 DDCHandle;
+		TSharedPtr<FAssetDDCGet> Pending;
 	};
 	TQueue<FAssetDDCRequest, EQueueMode::Mpsc> DownloadQueue;
 	TQueue<FAssetDDCRequest, EQueueMode::Mpsc> ProcessDDCQueue;

@@ -3,7 +3,10 @@
 #include "AssetSearchManager.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#include "Memory/SharedBuffer.h"
 
 #include "IAssetSearchModule.h"
 #include "Misc/Paths.h"
@@ -47,6 +50,14 @@
 
 
 #define LOCTEXT_NAMESPACE "FAssetSearchManager"
+
+/** An in-flight cache get for an asset index. Destroying it cancels the request. */
+struct FAssetSearchManager::FAssetDDCGet
+{
+	/** Null until the request completes with a non-empty value. Declared before Owner so the owner cancels and waits first. */
+	FSharedBuffer Data;
+	UE::DerivedData::FRequestOwner Owner{UE::DerivedData::EPriority::Normal};
+};
 
 static bool bForceEnableSearch = false;
 FAutoConsoleVariableRef CVarDisableUniversalSearch(
@@ -951,9 +962,13 @@ void FAssetSearchManager::StoreIndexForAsset_DDC(const UObject* InAsset)
 				bool bAllowPut = !GetDefault<USearchProjectSettings>()->bDisableDDC;
 				if (bAllowPut)
 				{
+					using namespace UE::DerivedData;
 					FTCHARToUTF8 IndexedJsonUTF8(*IndexedJson);
-					TArrayView<const uint8> IndexedJsonUTF8View((const uint8*)IndexedJsonUTF8.Get(), IndexedJsonUTF8.Length() * sizeof(UTF8CHAR));
-					GetDerivedDataCacheRef().Put(*InDDCKey, IndexedJsonUTF8View, InAssetData.GetObjectPathString(), false);
+					const FMemoryView IndexedJsonUTF8View(IndexedJsonUTF8.Get(), IndexedJsonUTF8.Length() * sizeof(UTF8CHAR));
+					FRequestOwner AsyncOwner(EPriority::Normal);
+					GetCache().PutValue({{{InAssetData.GetObjectPathString()}, ConvertLegacyCacheKey(InDDCKey),
+						FValue::Compress(FSharedBuffer::Clone(IndexedJsonUTF8View)), ECachePolicy::Default}}, AsyncOwner);
+					AsyncOwner.KeepAlive();
 				}
 
 				AddOrUpdateAsset(InAssetData, IndexedJson, InDDCKey);
@@ -962,9 +977,9 @@ void FAssetSearchManager::StoreIndexForAsset_DDC(const UObject* InAsset)
 	}
 }
 
-void FAssetSearchManager::LoadDDCContentIntoDatabase(const FAssetData& InAsset, const TArray<uint8>& Content, const FString& DerivedDataKey)
+void FAssetSearchManager::LoadDDCContentIntoDatabase(const FAssetData& InAsset, FMemoryView Content, const FString& DerivedDataKey)
 {
-	FUTF8ToTCHAR WByteBuffer((const ANSICHAR*)Content.GetData(), Content.Num());
+	FUTF8ToTCHAR WByteBuffer((const ANSICHAR*)Content.GetData(), int32(Content.GetSize()));
 	FString IndexedJson = FString::ConstructFromPtrSize(WByteBuffer.Get(), WByteBuffer.Length());
 
 	AddOrUpdateAsset(InAsset, IndexedJson, DerivedDataKey);
@@ -1033,7 +1048,18 @@ bool FAssetSearchManager::Tick_GameThread(float DeltaTime)
 		DownloadQueueCount--;
 		ActiveDownloads++;
 
-		DDCRequest.DDCHandle = GetDerivedDataCacheRef().GetAsynchronous(*DDCRequest.DDCKey, DDCRequest.AssetData.GetObjectPathString());
+		{
+			using namespace UE::DerivedData;
+			DDCRequest.Pending = MakeShared<FAssetDDCGet>();
+			GetCache().GetValue({{{DDCRequest.AssetData.GetObjectPathString()}, ConvertLegacyCacheKey(DDCRequest.DDCKey)}}, DDCRequest.Pending->Owner,
+				[Pending = DDCRequest.Pending.Get()](FCacheGetValueResponse&& Response)
+				{
+					if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+					{
+						Pending->Data = Response.Value.GetData().Decompress();
+					}
+				});
+		}
 		ProcessDDCQueue.Enqueue(DDCRequest);
 	}
 
@@ -1042,15 +1068,11 @@ bool FAssetSearchManager::Tick_GameThread(float DeltaTime)
 	while (!ProcessDDCQueue.IsEmpty() && DownloadProcessLimit > 0 && MaxQueueProcesses > 0)
 	{
 		const FAssetDDCRequest* PendingRequest = ProcessDDCQueue.Peek();
-		if (GetDerivedDataCacheRef().PollAsynchronousCompletion(PendingRequest->DDCHandle))
+		if (PendingRequest->Pending->Owner.Poll())
 		{
-			bool bDataWasBuilt;
-
-			TArray<uint8> OutContent;
-			bool bGetSuccessful = GetDerivedDataCacheRef().GetAsynchronousResults(PendingRequest->DDCHandle, OutContent, &bDataWasBuilt);
-			if (bGetSuccessful)
+			if (const FSharedBuffer& Content = PendingRequest->Pending->Data)
 			{
-				LoadDDCContentIntoDatabase(PendingRequest->AssetData, OutContent, PendingRequest->DDCKey);
+				LoadDDCContentIntoDatabase(PendingRequest->AssetData, Content.GetView(), PendingRequest->DDCKey);
 				DownloadProcessLimit--;
 			}
 			else if (UserSettings->bShowAssetsNeedingIndexing)

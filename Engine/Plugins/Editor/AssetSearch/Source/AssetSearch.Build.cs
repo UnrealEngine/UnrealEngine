@@ -34,13 +34,13 @@ public class AssetSearch : ModuleRules
 				"UMG",
 				"UMGEditor",
 				"BlueprintGraph",
-				"DeveloperSettings"
+				"DeveloperSettings",
+				"DerivedDataCache"
 			}
 		);
 
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
-				"DerivedDataCache",
 				"MaterialEditor",
 				"LevelEditor"
 			}
