@@ -621,10 +621,15 @@ public:
 
 	int GetNumInputs() const { return InputValues.Num(); }
 	
-	FModuleInputValue GetValueAtIndex(int Index) const { return InputValues[Index]; }
-	
+	/** A received container can hold fewer inputs than the index map of the vehicle, so the access by index checks the index */
+	FModuleInputValue GetValueAtIndex(int Index) const { return InputValues.IsValidIndex(Index) ? InputValues[Index] : FModuleInputValue(); }
+
 	void SetValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType, bool Quantize = true)
 	{
+		if (!InputValues.IsValidIndex(Index))
+		{
+			return;
+		}
 		if (Quantize)
 		{
 			InputValues[Index].Set(InValue.ReturnQuantized(InInputQuantizationType));
@@ -637,6 +642,10 @@ public:
 
 	void AverageValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		if (!InputValues.IsValidIndex(Index))
+		{
+			return;
+		}
 		// Quantize the incoming value before averaging, then re-quantize the result since the average of two quantized values might land outside of the quantization grid.
 		InputValues[Index].Average(InValue.ReturnQuantized(InInputQuantizationType));
 		InputValues[Index].Set(InputValues[Index].ReturnQuantized(InInputQuantizationType));
@@ -644,6 +653,10 @@ public:
 
 	void MergeValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		if (!InputValues.IsValidIndex(Index))
+		{
+			return;
+		}
 		// Quantize the incoming value before merging, then re-quantize the result since the merging of two quantized values might land outside of the quantization grid.
 		InputValues[Index].Merge(InValue.ReturnQuantized(InInputQuantizationType));
 		InputValues[Index].Set(InputValues[Index].ReturnQuantized(InInputQuantizationType));
@@ -651,6 +664,10 @@ public:
 
 	void CombineValueAtIndex(int Index, const FModuleInputValue& InValue, EModuleInputQuantizationType InInputQuantizationType)
 	{
+		if (!InputValues.IsValidIndex(Index))
+		{
+			return;
+		}
 		// Quantize the incoming value before combining, then re-quantize the result since the combining of two quantized values might land outside of the quantization grid.
 		// NOTE: At the time of writing Combine chooses the largest absolute value, which means it will choose a quantized value already but if that changes this will catch the potential off-grid new value.
 		InputValues[Index].Combine(InValue.ReturnQuantized(InInputQuantizationType));
