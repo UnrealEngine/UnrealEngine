@@ -5,6 +5,7 @@
 #include "Containers/UnrealString.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/Optional.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Provenance/Data/Generic/EProvenanceActionType.h"
 #include "Provenance/Data/Unreal/Actions/CreationByAIActionData.h"
 #include "Provenance/Data/Unreal/Actions/CreationByHumanActionData.h"
@@ -61,6 +62,12 @@ public:
 	 * @see IManifestBuilder::UpdateUnrealAssetInfo
 	 */
 	virtual TOptional<FUnrealAssetInfo> GetUnrealAssetInfo() const = 0;
+
+	/**
+	 * @return Whether the manifest states that it lists every action performed on the asset, or Unstated if it does not say.
+	 * @see IManifestBuilder::SetAllActionsIncluded
+	 */
+	virtual EAllActionsIncluded GetAllActionsIncluded() const = 0;
 
 	/** @return How many actions the manifest records. */
 	virtual int32 NumActions() const = 0;

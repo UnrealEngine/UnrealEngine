@@ -37,6 +37,7 @@ public:
 	virtual TOptional<FString> GetTitle() const override;
 	virtual TOptional<FEngineVersion> GetEngineVersion() const override;
 	virtual TOptional<AssetProvenance::FUnrealAssetInfo> GetUnrealAssetInfo() const override;
+	virtual AssetProvenance::EAllActionsIncluded GetAllActionsIncluded() const override;
 	virtual int32 NumActions() const override;
 	virtual AssetProvenance::EProvenanceActionType GetActionType(int32 InIndex) const override;
 	virtual AssetProvenance::FUnrealActionData GetActionData(int32 InIndex) const override;

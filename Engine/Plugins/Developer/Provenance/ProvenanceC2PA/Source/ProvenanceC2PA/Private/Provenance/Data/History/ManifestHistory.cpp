@@ -20,4 +20,7 @@ void FProvenanceC2PA_ManifestHistory::CopyRetainedSuccessorInfo(
 	// What the asset looks like does not. Every version restating it means every manifest in the chain carrying its own
 	// copy of the same image, which is the single largest thing an asset's provenance accumulates. A tool that wants the
 	// next version to show one records it again. @see IUnrealAssetEditScope::RecordThumbnail.
+
+	// Nor does the statement about whether every action is listed. It described the actions this signature just spent, and
+	// the successor has none recorded yet, so carrying it would vouch for edits nobody has made or looked at.
 }

@@ -44,6 +44,7 @@ public:
 	virtual bool AddTranscodedAction(TFunctionRef<void(IActionMetaDataBuilder&)> InBuild) override;
 	virtual EUpdateAssetInfoResult UpdateUnrealAssetInfo(const FUnrealAssetInfo& InAssetInfo, EUpdateAssetInfoFlags InFlags = EUpdateAssetInfoFlags::Default) override;
 	virtual bool SetThumbnail(FMemoryView InImage, FStringView InMimeType) override;
+	virtual void SetAllActionsIncluded(EAllActionsIncluded InAllIncluded) override;
 	//~ End IManifestBuilder Interface
 
 private:

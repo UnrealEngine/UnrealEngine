@@ -7,6 +7,7 @@
 #include "Misc/Optional.h"
 #include "Provenance/Data/Generic/AI/AIUsageDisclosure.h"
 #include "Provenance/Data/Generic/BaseActionData.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Provenance/Data/Generic/EProvenanceActionType.h"
 #include "Provenance/Data/Generic/GenericIngredientData.h"
 #include "Provenance/Data/Generic/SourceTypes/ECreationSourceType.h"
@@ -39,6 +40,14 @@ public:
 	 * exists, or that it was set at all.
 	 */
 	virtual TOptional<FString> GetTitle() const = 0;
+
+	/**
+	 * @return Whether the manifest states that it lists every action performed on the asset, or Unstated if it does not say.
+	 *
+	 * A claim by whoever wrote the manifest. Unstated is what most manifests answer, and means other actions may have
+	 * been performed. Where a manifest holds several records of actions that disagree, any one stating No makes it No.
+	 */
+	virtual EAllActionsIncluded GetAllActionsIncluded() const = 0;
 
 	/**
 	 * @return How many actions the manifest records.

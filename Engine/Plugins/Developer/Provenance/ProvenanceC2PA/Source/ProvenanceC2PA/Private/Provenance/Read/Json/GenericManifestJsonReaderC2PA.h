@@ -36,6 +36,7 @@ public:
 
 	//~ Begin IGenericManifestReader Interface
 	virtual TOptional<FString> GetTitle() const override;
+	virtual AssetProvenance::EAllActionsIncluded GetAllActionsIncluded() const override;
 	virtual int32 NumActions() const override;
 	virtual AssetProvenance::EProvenanceActionType GetActionType(int32 InIndex) const override;
 	virtual AssetProvenance::FBaseActionData GetActionData(int32 InIndex) const override;

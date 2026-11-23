@@ -276,4 +276,16 @@ bool FManifestBuilderC2PA::SetThumbnail(FMemoryView InImage, FStringView InMimeT
 
 	return true;
 }
+
+void FManifestBuilderC2PA::SetAllActionsIncluded(AssetProvenance::EAllActionsIncluded InAllIncluded)
+{
+	// Refused rather than stored, since ManifestFromHistory would have nothing to write for it.
+	if (!ensureMsgf(InAllIncluded < AssetProvenance::EAllActionsIncluded::Count, TEXT("Not a statement about the actions: %d."), static_cast<int32>(InAllIncluded)))
+	{
+		return;
+	}
+
+	// Latest wins, and later actions leave it alone: the caller is the one who knows what the manifest lists.
+	AssetData.History.MetaData.AllActionsIncluded = InAllIncluded;
+}
 }

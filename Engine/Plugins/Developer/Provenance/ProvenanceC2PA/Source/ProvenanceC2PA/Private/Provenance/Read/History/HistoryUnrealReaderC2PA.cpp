@@ -179,6 +179,11 @@ TOptional<AssetProvenance::FUnrealAssetInfo> FHistoryUnrealReaderC2PA::GetUnreal
 	return History.MetaData.AssetInfo;
 }
 
+AssetProvenance::EAllActionsIncluded FHistoryUnrealReaderC2PA::GetAllActionsIncluded() const
+{
+	return History.MetaData.AllActionsIncluded;
+}
+
 int32 FHistoryUnrealReaderC2PA::NumActions() const
 {
 	return PresentedActions.Num();

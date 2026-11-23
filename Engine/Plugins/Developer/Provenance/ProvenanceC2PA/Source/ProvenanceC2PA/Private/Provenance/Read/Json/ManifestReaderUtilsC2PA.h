@@ -5,6 +5,7 @@
 #if WITH_C2PA
 
 #include "Containers/Array.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -29,6 +30,14 @@ TArray<TSharedPtr<FJsonObject>> FindNamedIngredients(
 	const TSharedPtr<FJsonObject>& InManifest,
 	const TSharedPtr<FJsonObject>& InAction,
 	TFunctionRef<bool(const FJsonObject&)> InKeep);
+
+/**
+ * @return What the manifest's action assertions state about listing every action, or Unstated if none says.
+ *
+ * The field belongs to each action assertion rather than to the manifest, so several have to be combined: any one stating
+ * false gives No, every one stating true gives Yes, and anything else gives Unstated. Unreal writes a single one.
+ */
+AssetProvenance::EAllActionsIncluded FindAllActionsIncluded(const FJsonObject& InManifest);
 }
 
 #endif // WITH_C2PA

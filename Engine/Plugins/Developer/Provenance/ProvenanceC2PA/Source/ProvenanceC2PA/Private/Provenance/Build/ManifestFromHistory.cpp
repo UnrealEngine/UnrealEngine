@@ -217,6 +217,47 @@ static void AddSensitiveDataAssertions(TArray<TSharedPtr<FJsonValue>>& InOutAsse
 }
 
 /**
+ * Adds the actions assertion that the actions are appended to later, carrying what the caller stated about whether it lists
+ * every action. Adds nothing where nothing was stated, so the library creates the assertion with the first action, as it
+ * always has.
+ *
+ * Has to be in the definition: the C FFI has no call that sets a field of the actions assertion, and
+ * c2pa_builder_add_action appends to an actions assertion the definition already holds rather than starting another. That
+ * includes the conversion signing may add, which is listed and so changes nothing about the statement.
+ *
+ * Neither `created` nor `kind` is set, matching the assertion c2pa_builder_add_action makes when there is none, so the
+ * claim differs from one built without the statement only by the field itself.
+ */
+static void AddAllActionsIncludedAssertion(TArray<TSharedPtr<FJsonValue>>& InOutAssertions, const FManifestHistory& InHistory, bool bInHasParent)
+{
+	static_assert(static_cast<int32>(AssetProvenance::EAllActionsIncluded::Count) == 3,
+		"EAllActionsIncluded gained a value; decide what it writes into the actions assertion.");
+
+	const AssetProvenance::EAllActionsIncluded Stated = InHistory.MetaData.AllActionsIncluded;
+	if (Stated == AssetProvenance::EAllActionsIncluded::Unstated)
+	{
+		return;
+	}
+
+	// An actions assertion holding no actions fails claim build, so a statement about no actions at all is dropped instead.
+	if (!bInHasParent && InHistory.Actions.IsEmpty())
+	{
+		UE_LOGF(LogProvenanceC2PA, Warning,
+			"Whether every action is listed was stated for a manifest that records no actions, so the statement was left out.");
+		return;
+	}
+
+	const TSharedRef<FJsonObject> Data = MakeShared<FJsonObject>();
+	Data->SetArrayField(TEXT("actions"), TArray<TSharedPtr<FJsonValue>>());
+	Data->SetBoolField(Keys::Standard::Assertions::AllActionsIncludedField, Stated == AssetProvenance::EAllActionsIncluded::Yes);
+
+	const TSharedRef<FJsonObject> Assertion = MakeShared<FJsonObject>();
+	Assertion->SetStringField(TEXT("label"), Keys::Standard::Assertions::ActionsLabel);
+	Assertion->SetObjectField(TEXT("data"), Data);
+	InOutAssertions.Add(MakeShared<FJsonValueObject>(Assertion));
+}
+
+/**
  * @return One ingredient per prompt the manifest states. A sensitive one names its external reference instead of a
  * resource holding its text.
  */
@@ -249,9 +290,11 @@ static TArray<TSharedPtr<FJsonValue>> MakePromptIngredients(TConstArrayView<FPub
  *
  * @param bInIncludeThumbnail Decided by the caller rather than here, because AddDefinitionResources has to reach the
  * same answer: a definition pointing at a resource nobody registered fails claim build naming neither.
+ * @param bInHasParent Whether the manifest continues an earlier version, and so states a c2pa.opened even with nothing recorded.
  */
 static FString MakeDefinitionJson(
 	const FManifestHistory& InHistory,
+	bool bInHasParent,
 	const FEngineIdentitySettings& InEngineIdentity,
 	bool bInIncludeThumbnail,
 	const FSensitiveDataPlanC2PA& InSensitiveData,
@@ -305,6 +348,9 @@ static FString MakeDefinitionJson(
 	}
 
 	AddSensitiveDataAssertions(Assertions, InSensitiveData);
+
+	// Last, which is where the library would have put the actions assertion had it created it with the first action.
+	AddAllActionsIncludedAssertion(Assertions, InHistory, bInHasParent);
 
 	if (!Assertions.IsEmpty())
 	{
@@ -824,7 +870,7 @@ C2paFFI::FC2paBuilder* BuildManifest(
 	// c2pa_builder_with_definition consumes the builder it is given, releasing it on failure too, so UndefinedBuilder
 	// must never be freed here.
 	const FString DefinitionJson = ManifestFromHistoryDetail::MakeDefinitionJson(
-		InHistory, InEngineIdentity, bIncludeThumbnail, InSensitiveData, PublishedActions
+		InHistory, bHasParent, InEngineIdentity, bIncludeThumbnail, InSensitiveData, PublishedActions
 		);
 	const auto DefinitionJsonUtf8 = StringCast<UTF8CHAR>(*DefinitionJson);
 	C2paFFI::FC2paBuilder* const Builder = C2paFFI::c2pa_builder_with_definition(

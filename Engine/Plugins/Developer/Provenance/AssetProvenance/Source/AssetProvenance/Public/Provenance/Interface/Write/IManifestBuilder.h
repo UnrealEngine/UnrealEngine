@@ -8,6 +8,7 @@
 #include "Provenance/Data/Generic/AI/AIUsageDisclosure.h"
 #include "Provenance/Data/Generic/AI/Prompt.h"
 #include "Provenance/Data/Generic/AI/PromptArgs.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Provenance/Data/Generic/SourceTypes/EGenerativeEditType.h"
 #include "Provenance/Data/Generic/SourceTypes/EHumanEditType.h"
 #include "Provenance/Data/Generic/SourceTypes/EPlacedSourceType.h"
@@ -160,6 +161,14 @@ public:
 	 * @return Whether the thumbnail was recorded. The reason for a failure is already logged.
 	 */
 	virtual bool SetThumbnail(FMemoryView InImage, FStringView InMimeType) = 0;
+
+	/**
+	 * States whether the working manifest lists every action performed on the asset since the version it continues.
+	 *
+	 * @param InAllIncluded Yes to state that only the listed actions were performed, No to state that others may have been,
+	 * or Unstated to withdraw an earlier statement so the manifest says nothing either way.
+	 */
+	virtual void SetAllActionsIncluded(EAllActionsIncluded InAllIncluded) = 0;
 
 	virtual ~IManifestBuilder() = default;
 };

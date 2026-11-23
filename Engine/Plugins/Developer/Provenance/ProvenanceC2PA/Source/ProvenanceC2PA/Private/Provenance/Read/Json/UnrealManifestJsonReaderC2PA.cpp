@@ -283,6 +283,16 @@ TOptional<AssetProvenance::FUnrealAssetInfo> FUnrealManifestJsonReaderC2PA::GetU
 #endif
 }
 
+AssetProvenance::EAllActionsIncluded FUnrealManifestJsonReaderC2PA::GetAllActionsIncluded() const
+{
+#if WITH_C2PA
+	return ManifestReaderUtils::FindAllActionsIncluded(*Manifest);
+#else
+	UE_LOGF(LogProvenanceC2PA, Verbose, "This build has no C2PA library, so whether the manifest lists every action cannot be read.");
+	return AssetProvenance::EAllActionsIncluded::Unstated;
+#endif
+}
+
 int32 FUnrealManifestJsonReaderC2PA::NumActions() const
 {
 #if WITH_C2PA

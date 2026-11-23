@@ -40,6 +40,17 @@ namespace Standard
 		constexpr const TCHAR* ActionsLabelPrefix = TEXT("c2pa.actions");
 
 		/**
+		 * The full label of the assertion actions are written into, which is the version the library writes.
+		 *
+		 * Only for writing one into a definition: a manifest read back may carry another version, so reading matches
+		 * ActionsLabelPrefix instead.
+		 */
+		constexpr const TCHAR* ActionsLabel = TEXT("c2pa.actions.v2");
+
+		/** The field of the actions assertion stating whether it lists every action performed on the asset. */
+		constexpr const TCHAR* AllActionsIncludedField = TEXT("allActionsIncluded");
+
+		/**
 		 * The label the specification gives the AI transparency assertion.
 		 *
 		 * A manifest may hold several, one per model disclosed, under the standard's __N convention for repeats, so the

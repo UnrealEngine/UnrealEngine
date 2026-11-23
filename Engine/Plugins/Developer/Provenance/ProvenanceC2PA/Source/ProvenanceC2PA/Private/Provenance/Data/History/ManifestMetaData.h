@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "HAL/Platform.h"
+#include "Provenance/Data/Generic/EAllActionsIncluded.h"
 #include "Provenance/Data/History/EngineIdentity.h"
 #include "Provenance/Data/Unreal/UnrealAssetInfo.h"
 #include "Provenance/Payload/UnrealProvenanceFormatVersionC2PA.h"
@@ -62,6 +63,15 @@ struct FProvenanceC2PA_ManifestMetaData
 	/** What Thumbnail holds, and empty alongside an empty thumbnail. */
 	UPROPERTY()
 	FString ThumbnailMimeType;
+
+	/**
+	 * What the caller last stated about whether the manifest lists every action, and Unstated where nobody has.
+	 *
+	 * Spent by the signature that carries it, like the thumbnail: it is a statement about the actions that signature
+	 * covered. @see AssetProvenance::IManifestBuilder::SetAllActionsIncluded
+	 */
+	UPROPERTY()
+	EAssetProvenance_AllActionsIncluded AllActionsIncluded = EAssetProvenance_AllActionsIncluded::Unstated;
 
 	/**
 	 * Which build last recorded an action here, and unset until one has.

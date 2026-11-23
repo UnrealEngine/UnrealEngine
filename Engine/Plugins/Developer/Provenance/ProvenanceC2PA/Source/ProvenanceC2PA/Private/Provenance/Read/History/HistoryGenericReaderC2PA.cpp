@@ -76,6 +76,11 @@ TOptional<FString> FHistoryGenericReaderC2PA::GetTitle() const
 	return Title;
 }
 
+AssetProvenance::EAllActionsIncluded FHistoryGenericReaderC2PA::GetAllActionsIncluded() const
+{
+	return History.MetaData.AllActionsIncluded;
+}
+
 int32 FHistoryGenericReaderC2PA::NumActions() const
 {
 	return PresentedActions.Num();

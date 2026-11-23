@@ -51,6 +51,16 @@ TOptional<FString> FGenericManifestJsonReaderC2PA::GetTitle() const
 #endif
 }
 
+AssetProvenance::EAllActionsIncluded FGenericManifestJsonReaderC2PA::GetAllActionsIncluded() const
+{
+#if WITH_C2PA
+	return ManifestReaderUtils::FindAllActionsIncluded(*Manifest);
+#else
+	UE_LOGF(LogProvenanceC2PA, Verbose, "This build has no C2PA library, so whether the manifest lists every action cannot be read.");
+	return AssetProvenance::EAllActionsIncluded::Unstated;
+#endif
+}
+
 int32 FGenericManifestJsonReaderC2PA::NumActions() const
 {
 #if WITH_C2PA

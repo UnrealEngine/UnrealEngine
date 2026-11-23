@@ -121,4 +121,17 @@ bool FChangeTrackingManifestBuilder::SetThumbnail(FMemoryView InImage, FStringVi
 	bHasChanges |= bRecorded;
 	return bRecorded;
 }
+
+void FChangeTrackingManifestBuilder::SetAllActionsIncluded(EAllActionsIncluded InAllIncluded)
+{
+	IManifestBuilder* const InnerBuilder = ChangeTrackingManifestBuilderDetail::GetOrLogGone(Inner);
+	if (!InnerBuilder)
+	{
+		return;
+	}
+
+	// Counts as a change for the same reason as the thumbnail: the asset holding the previous statement is out of date.
+	InnerBuilder->SetAllActionsIncluded(InAllIncluded);
+	bHasChanges = true;
+}
 }
