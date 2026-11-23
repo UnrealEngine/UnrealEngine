@@ -161,8 +161,14 @@ void UMetaHumanLandmarkTrackingEditTool::RebuildPresentation()
 					if (Texture && Texture->GetPlatformData() && !Texture->GetPlatformData()->Mips.IsEmpty())
 					{
 						FByteBulkData& Bulk = Texture->GetPlatformData()->Mips[0].BulkData;
-						void* Pixels = Bulk.Lock(LOCK_READ_WRITE);
-						FMemory::Memcpy(Pixels, Observation->ImagePixels.GetData(), Observation->ImagePixels.Num() * sizeof(FColor));
+						FColor* Pixels = static_cast<FColor*>(Bulk.Lock(LOCK_READ_WRITE));
+						// Scene capture alpha is not opacity (the capture leaves it 0) and tracking reads only color.
+						// Slate alpha-blends the viewer brush, so display the capture opaque. The stored observation is unchanged.
+						for (int32 Index = 0; Index < Observation->ImagePixels.Num(); ++Index)
+						{
+							Pixels[Index] = Observation->ImagePixels[Index];
+							Pixels[Index].A = 255;
+						}
 						Bulk.Unlock();
 						Texture->UpdateResource();
 					}

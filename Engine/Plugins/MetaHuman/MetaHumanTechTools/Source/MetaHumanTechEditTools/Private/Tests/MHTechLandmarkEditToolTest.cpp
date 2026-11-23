@@ -5,12 +5,16 @@
 #include "MetaHumanLandmarkTrackingEditTool.h"
 
 #include "Editor.h"
+#include "Engine/Texture2D.h"
 #include "MHTechContourConfig.h"
 #include "MHTechLandmarkTracker.h"
 #include "MHTechTrackingObservationUtils.h"
+#include "Misc/App.h"
+#include "RHI.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -221,6 +225,97 @@ bool FMHTechCaptureImageSerializationTest::RunTest(const FString&)
 	TestFalse(TEXT("Legacy capture deserialization succeeds"), LegacyReader.IsError());
 	TestTrue(TEXT("Uncompressed saved captures remain readable"), LegacyRestored == Original);
 	TestEqual(TEXT("Legacy deserialization consumes the entire record"), LegacyReader.Tell(), int64(LegacyBytes.Num()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMHTechTrackingImagePresentationTest, "MetaHuman.TechLandmarkTracking.ImagePresentation",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMHTechTrackingImagePresentationTest::RunTest(const FString&)
+{
+	if (!TestNotNull(TEXT("Editor transactions available"), GEditor))
+	{
+		return false;
+	}
+	if (!FApp::CanEverRender() || GUsingNullRHI)
+	{
+		AddInfo(TEXT("Tracking image presentation requires a rendering-enabled editor."));
+		return true;
+	}
+	FMHTechContourConfig Config;
+	if (!TestTrue(TEXT("Contour configuration loads"), Config.Load()))
+	{
+		return false;
+	}
+	const FIntPoint ImageSize(512, 512);
+	TStrongObjectPtr<UMHTechLandmarkTracker> Fixture(NewObject<UMHTechLandmarkTracker>());
+	Fixture->InitializeContourData(ImageSize.X, ImageSize.Y);
+	Fixture->GetTrackingContours(Config.GetDefaultContours(FVector2D(ImageSize), EMHTechContourPreset::Tracking));
+	// Scene captures read back with zero alpha. Each target gets distinct colors so a stale image is detectable.
+	auto MakeObservation = [&](uint8 Seed)
+	{
+		FMHTechTrackingObservation Observation;
+		Observation.ImageSize = ImageSize;
+		Observation.ImagePixels.SetNumUninitialized(ImageSize.X * ImageSize.Y);
+		for (int32 Index = 0; Index < Observation.ImagePixels.Num(); ++Index)
+		{
+			Observation.ImagePixels[Index] = FColor(uint8(Index + Seed), uint8(Index / ImageSize.X), Seed, 0);
+		}
+		Observation.Camera.FOV = 45;
+		UE::MetaHuman::LandmarkTracking::SaveController(Observation, *Fixture->GetCurveDataController());
+		return Observation;
+	};
+	const FMHTechTrackingObservation First = MakeObservation(10);
+	const FMHTechTrackingObservation Second = MakeObservation(200);
+	FMHTechTrackingTargetKey FirstKey, SecondKey;
+	FirstKey.AssetPath = FSoftObjectPath(TEXT("/Game/Head.Head"));
+	SecondKey.AssetPath = FSoftObjectPath(TEXT("/Game/OtherHead.OtherHead"));
+	FMHTechLandmarkTrackingState Initial;
+	Initial.PerTarget.Add(FirstKey, First);
+	Initial.PerTarget.Add(SecondKey, Second);
+	TStrongObjectPtr<UMetaHumanLandmarkTrackingEditTool> Tool(NewObject<UMetaHumanLandmarkTrackingEditTool>());
+	Tool->Initialize(TEXT("LandmarkTrackingImageTest"), Initial);
+
+	auto TestDisplayedImage = [this, &Tool](const TCHAR* What, const FMHTechTrackingObservation& Expected)
+	{
+		UTexture2D* Texture = Tool->GetTexture();
+		if (!TestNotNull(*FString::Printf(TEXT("%s: restored observation has a display texture"), What), Texture)
+			|| !TestTrue(*FString::Printf(TEXT("%s: display texture has mip data"), What), Texture->GetPlatformData() && !Texture->GetPlatformData()->Mips.IsEmpty()))
+		{
+			return;
+		}
+		TestEqual(*FString::Printf(TEXT("%s: display texture matches capture size"), What), FIntPoint(Texture->GetSizeX(), Texture->GetSizeY()), Expected.ImageSize);
+		FByteBulkData& Bulk = Texture->GetPlatformData()->Mips[0].BulkData;
+		const FColor* Pixels = static_cast<const FColor*>(Bulk.LockReadOnly());
+		bool bOpaque = Pixels != nullptr;
+		bool bSameColor = Pixels != nullptr && Bulk.GetBulkDataSize() == Expected.ImagePixels.Num() * int64(sizeof(FColor));
+		for (int32 Index = 0; Pixels && Index < Expected.ImagePixels.Num() && (bOpaque || bSameColor); ++Index)
+		{
+			bOpaque &= Pixels[Index].A == 255;
+			bSameColor &= Pixels[Index].R == Expected.ImagePixels[Index].R && Pixels[Index].G == Expected.ImagePixels[Index].G
+				&& Pixels[Index].B == Expected.ImagePixels[Index].B;
+		}
+		Bulk.Unlock();
+		TestTrue(*FString::Printf(TEXT("%s: zero capture alpha is displayed opaque"), What), bOpaque);
+		TestTrue(*FString::Printf(TEXT("%s: displayed colors are the observation's captured colors"), What), bSameColor);
+	};
+
+	Tool->SetTarget(FirstKey, FTransform::Identity);
+	TestDisplayedImage(TEXT("First target"), First);
+	UTexture2D* FirstTexture = Tool->GetTexture();
+	Tool->SetTarget(SecondKey, FTransform::Identity);
+	TestDisplayedImage(TEXT("Switch to second target"), Second);
+	TestTrue(TEXT("Switching targets replaces the display texture"), Tool->GetTexture() != FirstTexture);
+	Tool->SetTarget(FirstKey, FTransform::Identity);
+	TestDisplayedImage(TEXT("Switch back to first target"), First);
+	TestTrue(TEXT("Display conversion leaves stored capture pixels unchanged"), Tool->GetState() == Initial);
+	Tool->ClearObservation();
+	TestNull(TEXT("Clearing the observation removes its image"), Tool->GetTexture());
+	GEditor->UndoTransaction();
+	TestDisplayedImage(TEXT("Undo clear"), First);
+	Tool->DetachTarget();
+	TestNull(TEXT("Detach releases the display texture"), Tool->GetTexture());
+	Tool->Shutdown();
 	return true;
 }
 
