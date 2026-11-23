@@ -339,7 +339,9 @@ void FEnvQueryInstance::ExecuteOneStep(double TimeLimit)
 				UEnvQueryGenerator_Composite* CompositeGen = Cast<UEnvQueryGenerator_Composite>(OptionItem.Generator);
 				TArray<UEnvQueryGenerator*> GeneratorList;
 
-				if (CompositeGen)
+				// A composite whose generators' item types do not match generates nothing (UEnvQueryGenerator_Composite::GenerateItems),
+				// so it is not flattened: its children would write items of another type into this query's item layout.
+				if (CompositeGen && CompositeGen->bHasMatchingItemType)
 				{
 					// resolve nested composites while on it
 					GeneratorList.Append(CompositeGen->Generators);
@@ -348,7 +350,10 @@ void FEnvQueryInstance::ExecuteOneStep(double TimeLimit)
 						UEnvQueryGenerator_Composite* InnerCompositeGen = Cast<UEnvQueryGenerator_Composite>(GeneratorList[InnerIdx]);
 						if (InnerCompositeGen)
 						{
-							GeneratorList.Append(InnerCompositeGen->Generators);
+							if (InnerCompositeGen->bHasMatchingItemType)
+							{
+								GeneratorList.Append(InnerCompositeGen->Generators);
+							}
 							GeneratorList.RemoveAt(InnerIdx, EAllowShrinking::No);
 							InnerIdx--;
 						}

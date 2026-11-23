@@ -12,6 +12,7 @@
 #include "EnvironmentQuery/EnvQueryInstanceBlueprintWrapper.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
 #include "EnvironmentQuery/EnvQueryOption.h"
+#include "EnvironmentQuery/Generators/EnvQueryGenerator_ActorsOfClass.h"
 #include "EnvironmentQuery/Generators/EnvQueryGenerator_Composite.h"
 #include "EnvironmentQuery/Generators/EnvQueryGenerator_CurrentLocation.h"
 #include "EnvironmentQuery/Generators/EnvQueryGenerator_OnCircle.h"
@@ -362,6 +363,110 @@ bool FEnvironmentQueryStatusAndAbortTest::RunTest(const FString& Parameters)
 	AddExpectedErrorPlain(TEXT("Script call stack"), EAutomationExpectedErrorFlags::Contains, 2);
 	NeverRun->GetQueryStatus();
 	TestFalse(TEXT("AbortQuery on a wrapper that never ran raises"), NeverRun->AbortQuery());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEnvironmentQueryCompositeItemTypeMismatchTest, "AI.EQS.EditorTools.CompositeItemTypeMismatch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEnvironmentQueryCompositeItemTypeMismatchTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::EnvironmentQueryEditor::Tests;
+
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	UEnvQueryManager* Manager = World ? UEnvQueryManager::GetCurrent(World) : nullptr;
+	if (World == nullptr || Manager == nullptr)
+	{
+		AddError(TEXT("The editor world and its EQS manager exist"));
+		return false;
+	}
+#if USE_EQS_DEBUGGER
+	// Queries that store debug info run each generator of a composite separately; that path must honor the item types too.
+	const bool bWasDebuggingInfoEnabled = FEnvQueryInstance::bDebuggingInfoEnabled;
+	FEnvQueryInstance::bDebuggingInfoEnabled = true;
+	ON_SCOPE_EXIT
+	{
+		FEnvQueryInstance::bDebuggingInfoEnabled = bWasDebuggingInfoEnabled;
+	};
+#endif // USE_EQS_DEBUGGER
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.ObjectFlags = RF_Transient;
+	AActor* Querier = World->SpawnActor<AActor>(SpawnParameters);
+	AActor* Nearby = World->SpawnActor<AActor>(SpawnParameters);
+	ON_SCOPE_EXIT
+	{
+		for (AActor* Actor : { Querier, Nearby })
+		{
+			if (Actor)
+			{
+				Actor->Destroy();
+			}
+		}
+	};
+	if (Querier == nullptr || Nearby == nullptr)
+	{
+		AddError(TEXT("Actors spawn in the editor world"));
+		return false;
+	}
+
+	const auto MakeGrid = [](UObject* Outer)
+	{
+		UEnvQueryGenerator_SimpleGrid* Grid = NewObject<UEnvQueryGenerator_SimpleGrid>(Outer);
+		Grid->GridSize.DefaultValue = 200.0f;
+		Grid->SpaceBetween.DefaultValue = 100.0f;
+		Grid->ProjectionData.TraceMode = EEnvQueryTrace::None;
+		return Grid;
+	};
+	const auto SetGenerators = [](UEnvQueryGenerator_Composite& Composite, const TArray<UEnvQueryGenerator*>& Generators)
+	{
+		Composite.Generators = Generators;
+		FProperty* GeneratorsProperty = UEnvQueryGenerator_Composite::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UEnvQueryGenerator_Composite, Generators));
+		FPropertyChangedEvent ChangedEvent(GeneratorsProperty, EPropertyChangeType::ValueSet);
+		Composite.PostEditChangeProperty(ChangedEvent);
+	};
+	// Runs the query to the end and returns how many items it found, or INDEX_NONE if it did not finish.
+	const auto RunQuery = [World, Manager, Querier](UEnvQuery* Query) -> int32
+	{
+		TStrongObjectPtr<UEnvQueryInstanceBlueprintWrapper> Wrapper(UEnvQueryManager::RunEQSQuery(World, Query, Querier, EEnvQueryRunMode::AllMatching, UEnvQueryInstanceBlueprintWrapper::StaticClass()));
+		for (int32 Step = 0; Step < 100 && Wrapper && !Wrapper->IsQueryFinished(); ++Step)
+		{
+			Manager->Tick(0.1f);
+		}
+		if (Wrapper && !Wrapper->IsQueryFinished())
+		{
+			// Aborting finishes the query, which releases the manager's hold on the wrapper.
+			Wrapper->AbortQuery();
+			return INDEX_NONE;
+		}
+		return Wrapper ? Wrapper->GetResultsAsLocations().Num() : INDEX_NONE;
+	};
+	const auto MakeCompositeQuery = [](UEnvQueryGenerator_Composite*& OutComposite)
+	{
+		UEnvQuery* Query = CreateQuery();
+		OutComposite = CastChecked<UEnvQueryGenerator_Composite>(GetGenerator(*AddOption(*Query, UEnvQueryGenerator_Composite::StaticClass(), 0)));
+		return Query;
+	};
+
+	UEnvQueryGenerator_Composite* GridOnly = nullptr;
+	TStrongObjectPtr<UEnvQuery> GridOnlyQuery(MakeCompositeQuery(GridOnly));
+	SetGenerators(*GridOnly, { MakeGrid(GridOnly) });
+	const int32 GridItems = RunQuery(GridOnlyQuery.Get());
+	TestTrue(TEXT("A composite with matching generators generates items"), GridItems > 0);
+
+	UEnvQueryGenerator_Composite* Mixed = nullptr;
+	TStrongObjectPtr<UEnvQuery> MixedQuery(MakeCompositeQuery(Mixed));
+	SetGenerators(*Mixed, { NewObject<UEnvQueryGenerator_ActorsOfClass>(Mixed), MakeGrid(Mixed) });
+	TestFalse(TEXT("Actor and point generators do not match"), Mixed->bHasMatchingItemType);
+	TestEqual(TEXT("A composite whose item types do not match generates nothing"), RunQuery(MixedQuery.Get()), 0);
+
+	// The outer composite takes the point type a mismatched inner composite falls back to; the inner one still adds nothing.
+	UEnvQueryGenerator_Composite* Outer = nullptr;
+	TStrongObjectPtr<UEnvQuery> NestedQuery(MakeCompositeQuery(Outer));
+	UEnvQueryGenerator_Composite* Inner = NewObject<UEnvQueryGenerator_Composite>(Outer);
+	SetGenerators(*Inner, { NewObject<UEnvQueryGenerator_ActorsOfClass>(Inner), MakeGrid(Inner) });
+	SetGenerators(*Outer, { Inner, MakeGrid(Outer) });
+	TestTrue(TEXT("The outer composite matches"), Outer->bHasMatchingItemType && !Inner->bHasMatchingItemType);
+	TestEqual(TEXT("A nested composite whose item types do not match adds nothing"), RunQuery(NestedQuery.Get()), GridItems);
 	return true;
 }
 
