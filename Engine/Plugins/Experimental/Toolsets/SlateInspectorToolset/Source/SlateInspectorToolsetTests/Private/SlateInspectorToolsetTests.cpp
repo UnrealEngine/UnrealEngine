@@ -5,6 +5,7 @@
 #include "SlateInspectorToolsetTestPanel.h"
 
 #include "Components/Button.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "InputCoreTypes.h"
@@ -24,6 +25,34 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+
+namespace SlateInspectorToolsetTestPrivate
+{
+	/** Records, during a press, whether preprocessors may handle input while the application is not active. */
+	class FRecordInactiveInputProcessor : public IInputProcessor
+	{
+	public:
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+		{
+		}
+
+		virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+		{
+			bSawPress = true;
+			bHandleInputWhenNotActiveDuringPress = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+			if (bTurnSettingOffDuringPress)
+			{
+				SlateApp.SetHandleDeviceInputWhenApplicationNotActive(false);
+			}
+			return false;
+		}
+
+		/** When set, the press turns the setting off, as a game following the input method does. */
+		bool bTurnSettingOffDuringPress = false;
+		bool bSawPress = false;
+		bool bHandleInputWhenNotActiveDuringPress = false;
+	};
+}
 
 TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolset")
 {
@@ -319,6 +348,81 @@ TEST_CLASS(SlateInspectorToolsetTest, "AIAssistant.Toolsets.SlateInspectorToolse
 	}
 
 	// -- Click tests -------------------------------------------------
+
+	TEST_METHOD(Click_CountsForPreprocessorsWhileApplicationInactive)
+	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				// CommonInput ignores input from an inactive app unless HandleDeviceInputWhenApplicationNotActive is set.
+				const FString ButtonRef = FindRefByRole(SnapshotTestWindow(), TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const bool bSettingBefore = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+				const TSharedRef<SlateInspectorToolsetTestPrivate::FRecordInactiveInputProcessor> Processor =
+					MakeShared<SlateInspectorToolsetTestPrivate::FRecordInactiveInputProcessor>();
+				ASSERT_THAT(IsTrue(SlateApp.RegisterInputPreProcessor(Processor, 0)));
+				ON_SCOPE_EXIT { SlateApp.UnregisterInputPreProcessor(Processor); };
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Click(ButtonRef)));
+				ASSERT_THAT(IsTrue(Processor->bSawPress));
+				ASSERT_THAT(IsTrue(Processor->bHandleInputWhenNotActiveDuringPress));
+				// Only for the toolset's own events: the application's setting is back as it was.
+				ASSERT_THAT(IsTrue(SlateApp.GetHandleDeviceInputWhenApplicationNotActive() == bSettingBefore));
+			});
+	}
+
+	TEST_METHOD(Click_HoldsInactiveInputThroughPressThenKeepsItTurnedOff)
+	{
+		if (SkipWithoutPainting())
+		{
+			return;
+		}
+
+		TestCommandBuilder
+			.StartWhen([this]() { return SlateComponent->HaveTicksElapsed(3); })
+			.Then([this]()
+			{
+				const FString ButtonRef = FindRefByRole(SnapshotTestWindow(), TEXT("button"), TEXT("Test Button"));
+				ASSERT_THAT(IsTrue(!ButtonRef.IsEmpty()));
+
+				FSlateApplication& SlateApp = FSlateApplication::Get();
+				const bool bSettingBefore = SlateApp.GetHandleDeviceInputWhenApplicationNotActive();
+				ON_SCOPE_EXIT { SlateApp.SetHandleDeviceInputWhenApplicationNotActive(bSettingBefore); };
+				SlateApp.SetHandleDeviceInputWhenApplicationNotActive(true);
+
+				const TSharedRef<SlateInspectorToolsetTestPrivate::FRecordInactiveInputProcessor> Processor =
+					MakeShared<SlateInspectorToolsetTestPrivate::FRecordInactiveInputProcessor>();
+				Processor->bTurnSettingOffDuringPress = true;
+				ASSERT_THAT(IsTrue(SlateApp.RegisterInputPreProcessor(Processor, 0)));
+				ON_SCOPE_EXIT { SlateApp.UnregisterInputPreProcessor(Processor); };
+
+				// Slate applies the button's capture request with the value in place while the button handles the input.
+				bool bClicked = false;
+				bool bSettingDuringClick = false;
+				TestPanel->GetTestButton()->SetOnClicked(FOnClicked::CreateLambda([&bClicked, &bSettingDuringClick]()
+				{
+					bClicked = true;
+					bSettingDuringClick = FSlateApplication::Get().GetHandleDeviceInputWhenApplicationNotActive();
+					return FReply::Handled();
+				}));
+				ON_SCOPE_EXIT { TestPanel->GetTestButton()->SetOnClicked(FOnClicked()); };
+
+				ASSERT_THAT(IsTrue(USlateInspectorToolset::Click(ButtonRef)));
+				ASSERT_THAT(IsTrue(Processor->bSawPress));
+				ASSERT_THAT(IsTrue(bClicked));
+				ASSERT_THAT(IsTrue(bSettingDuringClick));
+				// The value written during the press wins over the one the tool saved before it.
+				ASSERT_THAT(IsFalse(SlateApp.GetHandleDeviceInputWhenApplicationNotActive()));
+			});
+	}
 
 	TEST_METHOD(Click_PressesButton)
 	{

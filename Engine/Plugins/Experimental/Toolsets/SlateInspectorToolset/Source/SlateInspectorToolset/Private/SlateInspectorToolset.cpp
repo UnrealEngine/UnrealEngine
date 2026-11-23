@@ -635,6 +635,8 @@ bool USlateInspectorToolset::IsMouseButtonFree(FKey MouseButton)
 
 void USlateInspectorToolset::SimulateHeldMouseMove(const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const TSet<FKey>& PressedButtons, const FModifierKeysState& ModifierKeys)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	// Moving the cursor first lets Slate drop the OS echo as a zero-delta move and keeps GetCursorPos() in step with the event.
 	FSlateApplication::Get().SetCursorPos(ScreenPosition);
 
@@ -665,6 +667,8 @@ void USlateInspectorToolset::SimulateRedirectedMouseMove(TSharedPtr<SWidget> Tar
 
 void USlateInspectorToolset::SimulateHeldMouseButtonDown(TSharedRef<SWindow> Window, const FVector2D& ScreenPosition, FKey MouseButton, const FModifierKeysState& ModifierKeys)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	// Like the platform path, the event reports the button set as it is after the press.
 	TSet<FKey> PressedButtons = FSlateApplication::Get().GetPressedMouseButtons();
 	PressedButtons.Add(MouseButton);
@@ -686,6 +690,8 @@ void USlateInspectorToolset::SimulateHeldMouseButtonDown(TSharedRef<SWindow> Win
 
 void USlateInspectorToolset::SimulateHeldMouseButtonUp(const FVector2D& ScreenPosition, FKey MouseButton, const FModifierKeysState& ModifierKeys)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	// Like the platform path, the event reports the button set as it is after the release.
 	TSet<FKey> PressedButtons = FSlateApplication::Get().GetPressedMouseButtons();
 	PressedButtons.Remove(MouseButton);
@@ -714,6 +720,8 @@ void USlateInspectorToolset::SimulateHeldMouseButtonUp(const FVector2D& ScreenPo
 bool USlateInspectorToolset::SimulateClick(const FString& Tool, const FString& Target, TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick,
 	const FModifierKeysState& ModifierKeys, const FSlateInspectorToolsetNormalizedPoint& Position)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
@@ -1053,6 +1061,8 @@ bool USlateInspectorToolset::Click(const FString& Ref, const FSlateInspectorTool
 
 bool USlateInspectorToolset::Hover(const FString& Ref, const FSlateInspectorToolsetHoverParams& Params)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
@@ -1175,6 +1185,8 @@ FString USlateInspectorToolset::HitTest(const FString& Ref, const FSlateInspecto
 
 bool USlateInspectorToolset::Scroll(const FString& Ref, const FSlateInspectorToolsetScrollParams& Params)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
@@ -1493,6 +1505,8 @@ bool USlateInspectorToolset::ResolveTouchInput(int32 TouchIndex, FResolvedTouchI
 
 void USlateInspectorToolset::SimulateTouch(ETouchPhase Phase, const FResolvedTouchInput& Input, int32 TouchIndex, const FVector2D& ScreenPosition, const FVector2D& LastScreenPosition, const TSharedPtr<FGenericWindow>& PlatformWindow)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	const float Force = Phase == ETouchPhase::End ? 0.0f : 1.0f;
 	FPointerEvent TouchEvent(
 		Input.DeviceId,
@@ -1652,6 +1666,8 @@ bool USlateInspectorToolset::TouchEnd(double X, double Y, int32 TouchIndex)
 
 bool USlateInspectorToolset::Type(const FString& Ref, const FString& Text, bool Submit)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
@@ -1815,6 +1831,8 @@ bool USlateInspectorToolset::ResolveKeySpec(const FString& KeySpec, int32 UserIn
 
 bool USlateInspectorToolset::SendKeyEvent(const FResolvedKeyInput& Input, bool bDown, bool bRepeat)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	const FModifierKeysState ModifierKeys = UE::SlateInspectorToolset::Private::WithHeldModifierKeys(Input.ModifierKeys, Input.SlateUserIndex);
 	FKeyEvent KeyEvent(Input.Key, ModifierKeys, Input.DeviceId, bRepeat, 0, 0, Input.SlateUserIndex);
 
@@ -1944,6 +1962,8 @@ bool USlateInspectorToolset::KeyUp(const FString& Key, int32 UserIndex)
 
 bool USlateInspectorToolset::AnalogInput(const FString& Key, double Value, int32 UserIndex)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
@@ -2093,6 +2113,8 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 
 bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorToolsetDragParams& Params)
 {
+	const FScopedInputWhileApplicationInactive AllowInputWhileInactive;
+
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
