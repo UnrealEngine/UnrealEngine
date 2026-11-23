@@ -27,7 +27,6 @@
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
-#include "DerivedDataCacheInterface.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
@@ -1005,7 +1004,7 @@ namespace GroomBindingDerivedDataCacheUtils
 
 	FString BuildGroomBindingDerivedDataKey(const FString& KeySuffix)
 	{
-		return FDerivedDataCacheInterface::BuildCacheKey(*(TEXT("GROOMBINDING_V") + FGroomBindingBuilder::GetVersion() + TEXT("_")), *GetGroomBindingDerivedDataVersion(), *KeySuffix);
+		return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("GROOMBINDING_V") + FGroomBindingBuilder::GetVersion() + TEXT("_"), GetGroomBindingDerivedDataVersion(), KeySuffix);
 	}
 }
 

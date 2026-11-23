@@ -63,7 +63,6 @@
 #endif
 
 #if WITH_EDITORONLY_DATA
-#include "DerivedDataCacheInterface.h"
 #include "EditorFramework/AssetImportData.h"
 #endif
 
@@ -2444,7 +2443,7 @@ namespace GroomDerivedDataCacheUtils
 
 	FString BuildGroomDerivedDataKey(const FString& KeySuffix)
 	{
-		return FDerivedDataCacheInterface::BuildCacheKey(*(TEXT("GROOM_V") + FGroomBuilder::GetVersion() + TEXT("_")), *GetGroomDerivedDataVersion(), *KeySuffix);
+		return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("GROOM_V") + FGroomBuilder::GetVersion() + TEXT("_"), GetGroomDerivedDataVersion(), KeySuffix);
 	}
 
 	void SerializeHairSettingsForDDC(FArchive& Ar, uint32 GroupIndex, FHairGroupsInterpolation& InterpolationSettings, FHairGroupsLOD& LODSettings, FHairGroupsPhysics& PhysicsSettings, bool bRequireInterpolationData)
@@ -2627,7 +2626,25 @@ bool UGroomAsset::IsFullyCached()
 		}
 	}
 
-	return GetDerivedDataCacheRef().AllCachedDataProbablyExists(CacheKeys);
+	using namespace UE::DerivedData;
+	const UE::FSharedString Name(GetPathName());
+	TArray<FCacheGetValueRequest, TInlineAllocator<8>> Requests;
+	Requests.Reserve(CacheKeys.Num());
+	for (int32 Index = 0; Index < CacheKeys.Num(); ++Index)
+	{
+		Requests.Add({Name, ConvertLegacyCacheKey(CacheKeys[Index]), ECachePolicy::Query | ECachePolicy::SkipData, uint64(Index)});
+	}
+	std::atomic<int32> HitCount = 0;
+	FRequestOwner BlockingOwner(EPriority::Blocking);
+	GetCache().GetValue(Requests, BlockingOwner, [&HitCount](FCacheGetValueResponse&& Response)
+	{
+		if (Response.Status == EStatus::Ok)
+		{
+			HitCount.fetch_add(1, std::memory_order_relaxed);
+		}
+	});
+	BlockingOwner.Wait();
+	return HitCount.load(std::memory_order_relaxed) == CacheKeys.Num();
 }
 
 FString UGroomAsset::GetDerivedDataKey(bool bUseStrandCachedKey)
