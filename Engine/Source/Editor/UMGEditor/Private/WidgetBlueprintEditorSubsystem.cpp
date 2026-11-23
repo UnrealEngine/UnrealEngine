@@ -3306,6 +3306,110 @@ bool UWidgetBlueprintEditorSubsystem::ReplaceWidgetWithChild(UWidgetBlueprint* W
 	return true;
 }
 
+namespace UE::UMGEditor::Private
+{
+	/** The widgets the compiler matches to BindWidget properties: the nearest blueprint with source widgets, then its parent blueprint's. */
+	TArray<UWidget*> GetBindableSourceWidgets(UWidgetBlueprint* WidgetBlueprint)
+	{
+		TArray<UWidget*> Widgets;
+		UWidgetBlueprint* WidgetBPToScan = WidgetBlueprint;
+		while (WidgetBPToScan != nullptr)
+		{
+			Widgets = WidgetBPToScan->GetAllSourceWidgets();
+			WidgetBPToScan = WidgetBPToScan->ParentClass && WidgetBPToScan->ParentClass->ClassGeneratedBy ? Cast<UWidgetBlueprint>(WidgetBPToScan->ParentClass->ClassGeneratedBy) : nullptr;
+			if (Widgets.Num() != 0)
+			{
+				if (WidgetBPToScan != nullptr)
+				{
+					Widgets.Append(WidgetBPToScan->GetAllSourceWidgets());
+				}
+				break;
+			}
+		}
+		return Widgets;
+	}
+
+	/** The animations of the blueprint and of every parent widget blueprint. */
+	TArray<UWidgetAnimation*> GetBindableSourceAnimations(UWidgetBlueprint* WidgetBlueprint)
+	{
+		TArray<UWidgetAnimation*> WidgetAnimations;
+		UWidgetBlueprint* WidgetBPToScan = WidgetBlueprint;
+		while (WidgetBPToScan != nullptr)
+		{
+			WidgetAnimations.Append(WidgetBPToScan->Animations);
+			WidgetBPToScan = WidgetBPToScan->ParentClass && WidgetBPToScan->ParentClass->ClassGeneratedBy ? Cast<UWidgetBlueprint>(WidgetBPToScan->ParentClass->ClassGeneratedBy) : nullptr;
+		}
+		return WidgetAnimations;
+	}
+} // namespace UE::UMGEditor::Private
+
+TArray<FUMGBindWidgetRequirement> UWidgetBlueprintEditorSubsystem::GetBindWidgetRequirements(UWidgetBlueprint* WidgetBlueprint)
+{
+	TArray<FUMGBindWidgetRequirement> Result;
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetBindWidgetRequirements: WidgetBlueprint is required."));
+		return Result;
+	}
+
+	const TArray<UWidget*> AllWidgets = UE::UMGEditor::Private::GetBindableSourceWidgets(WidgetBlueprint);
+	const TArray<UWidgetAnimation*> AllWidgetAnimations = UE::UMGEditor::Private::GetBindableSourceAnimations(WidgetBlueprint);
+
+	TSet<FName> ProcessedPropertyNames;
+
+	auto ProcessBindWidgetProperties = [&Result, &AllWidgets, &AllWidgetAnimations, &ProcessedPropertyNames](UClass* ClassToScan, EFieldIterationFlags IterationFlags)
+	{
+		if (!ClassToScan)
+		{
+			return;
+		}
+
+		for (FObjectProperty* WidgetProperty : TFieldRange<FObjectProperty>(ClassToScan, IterationFlags))
+		{
+			if (ProcessedPropertyNames.Contains(WidgetProperty->GetFName()))
+			{
+				continue;
+			}
+
+			const bool bIsWidgetProperty = WidgetProperty->PropertyClass->IsChildOf(UWidget::StaticClass());
+			const bool bIsAnimationProperty = !bIsWidgetProperty && WidgetProperty->PropertyClass->IsChildOf(UWidgetAnimation::StaticClass());
+
+			bool bIsOptional = false;
+			if ((bIsWidgetProperty && FWidgetBlueprintEditorUtils::IsBindWidgetProperty(WidgetProperty, bIsOptional))
+				|| (bIsAnimationProperty && FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(WidgetProperty, bIsOptional)))
+			{
+				ProcessedPropertyNames.Add(WidgetProperty->GetFName());
+
+				FUMGBindWidgetRequirement& Requirement = Result.AddDefaulted_GetRef();
+				Requirement.PropertyName = WidgetProperty->GetFName();
+				Requirement.RequiredClass = WidgetProperty->PropertyClass;
+				Requirement.DeclaringClass = WidgetProperty->GetOwnerClass();
+				Requirement.bIsAnimation = bIsAnimationProperty;
+				Requirement.bIsOptional = bIsOptional;
+
+				const UObject* BoundObject = nullptr;
+				if (bIsWidgetProperty)
+				{
+					UWidget* const* FoundWidget = AllWidgets.FindByPredicate([WidgetProperty](const UWidget* Widget) { return Widget->GetFName() == WidgetProperty->GetFName(); });
+					BoundObject = FoundWidget ? *FoundWidget : nullptr;
+				}
+				else
+				{
+					UWidgetAnimation* const* FoundAnimation = AllWidgetAnimations.FindByPredicate([WidgetProperty](const UWidgetAnimation* Animation) { return Animation->GetFName() == WidgetProperty->GetFName(); });
+					BoundObject = FoundAnimation ? *FoundAnimation : nullptr;
+				}
+				Requirement.bIsBound = BoundObject != nullptr;
+				Requirement.bIsCorrectClass = BoundObject && BoundObject->IsA(WidgetProperty->PropertyClass);
+			}
+		}
+	};
+
+	ProcessBindWidgetProperties(WidgetBlueprint->ParentClass, EFieldIterationFlags::IncludeSuper);
+	ProcessBindWidgetProperties(WidgetBlueprint->SkeletonGeneratedClass, EFieldIterationFlags::None);
+
+	return Result;
+}
+
 TArray<FSoftObjectPath> UWidgetBlueprintEditorSubsystem::ListWidgetBlueprints(const FString& FolderPath)
 {
 	TArray<FSoftObjectPath> Result;

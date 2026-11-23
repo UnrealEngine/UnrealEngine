@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
@@ -60,6 +61,18 @@ public:
 	/** Regular property (not BindWidget) for name-collision testing. */
 	UPROPERTY()
 	TObjectPtr<UWidget> InternalRef = nullptr;
+};
+
+/** Test parent widget with an optional BindWidgetAnim property, for animation binding requirements. */
+UCLASS()
+class UUMGEditorTestWidgetWithAnimBinding : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	/** Optional BindWidgetAnim, so a child blueprint without the animation still compiles. */
+	UPROPERTY(Transient, meta = (BindWidgetAnimOptional))
+	TObjectPtr<UWidgetAnimation> IntroAnim = nullptr;
 };
 
 /**
