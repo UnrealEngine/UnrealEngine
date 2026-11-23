@@ -96,6 +96,10 @@ public:
 	// Space for objects that require both destruction and census.
 	COREUOBJECT_API static FSubspace* DestructorAndCensusSpace;
 
+	// Space for objects to be destroyed by the external controller.
+	// Destructors will be called during `ExternallySynchronouslyTerminateGC`.
+	COREUOBJECT_API static FSubspace* ExternalDestructorSpace;
+
 	// Special space for emergent types. It's a limited to make a 32 bit offset enough.
 	COREUOBJECT_API static FSubspace* EmergentSpace;
 
@@ -104,6 +108,8 @@ public:
 	// That's important because there is some constant overhead to iterating any iteration set, but iteration sets
 	// can contain any number of spaces.
 	COREUOBJECT_API static FHeapIterationSet* DestructorIterationSet;
+
+	COREUOBJECT_API static FHeapIterationSet* ExternalDestructorIterationSet;
 
 	// Census set, for now just containing the CensusSpace. If we have multiple spaces that require Census (like if
 	// we need a DestructorAndCensusSpace), then this will contain all of them.
@@ -366,6 +372,7 @@ private:
 	static bool AttemptToTerminate(FIOContext Context); // Returns true if we did terminate.
 	static void ConductCensus(FIOContext Context);
 	static void RunDestructors(FIOContext Context);
+	static void RunExternalDestructors(FIOContext Context);
 	static void Sweep(FIOContext Context);
 	static void EndCollection(FIOContext Context);
 
@@ -416,6 +423,7 @@ private:
 	// the value we incremented RequestedCycleVersion to.
 	static uint64 RequestedCycleVersion;
 	static uint64 CompletedMarkingCycleVersion;
+	static uint64 CompletedExternalDestructorCycleVersion;
 	static uint64 CompletedCycleVersion;
 
 	// Written by the GC thread and read by mutators without Mutex (write barriers); handshakes order the transitions.

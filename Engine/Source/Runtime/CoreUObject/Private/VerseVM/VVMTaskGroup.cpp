@@ -75,11 +75,18 @@ bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 		return false;
 	}
 
-	FCellUniqueLock Lock(Mutex);
-	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task] {
-		WeakActiveTasks.Add(&Task);
-	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
+	bool bAlreadyInGroup = false;
+	{
+		FCellUniqueLock Lock(Mutex);
+		WeakActiveTasks.Add(&Task, &bAlreadyInGroup);
+	}
+	if (!bAlreadyInGroup)
+	{
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, &Task] {
+			FCellUniqueLock Lock(Mutex);
+			WeakActiveTasks.Remove(&Task);
+		});
+	}
 
 	return true;
 }
@@ -92,13 +99,18 @@ bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 
 bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 {
-	FCellUniqueLock Lock(Mutex);
-
 	bool bFoundTask = false;
-	AutoRTFM::ETransactionStatus ContextStatus = AutoRTFM::Close([this, &Task, &bFoundTask] {
+	{
+		FCellUniqueLock Lock(Mutex);
 		bFoundTask = WeakActiveTasks.Remove(&Task) > 0;
-	});
-	V_DIE_UNLESS(ContextStatus == AutoRTFM::ETransactionStatus::Executing);
+	}
+	if (bFoundTask)
+	{
+		AutoRTFM::OnAbort<AutoRTFM::EOpenBehavior::SameAsClosed>([this, &Task] {
+			FCellUniqueLock Lock(Mutex);
+			WeakActiveTasks.Add(&Task);
+		});
+	}
 
 	return bFoundTask;
 }

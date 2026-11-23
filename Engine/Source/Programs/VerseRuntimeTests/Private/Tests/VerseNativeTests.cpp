@@ -33,6 +33,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "Verse/VersePathRegistry.h"
 #include "VerseVM/VBPVMFunctionProperty.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFunction.h"
@@ -2539,6 +2540,48 @@ void FExecutionResultTestFixture::Define()
 					// `Y.Property.Property`
 					SOL_TEST_EQUAL(Count, 1);
 				}
+			});
+			It("destroys native structs once, and on the game thread with concurrent post-marking", [this] {
+#if WITH_VERSE_VM
+				const bool bSavedConcurrentPostMarking = Verse::CVarConcurrentPostMarking.GetValueOnAnyThread();
+				for (const bool bConcurrentPostMarking : {false, true})
+				{
+					Verse::CVarConcurrentPostMarking->Set(bConcurrentPostMarking);
+#endif
+					for (const bool bTimeSliced : {false, true})
+					{
+						FObservablyDestructed::NumDecrementedOffGameThread = 0;
+						int Count = 0;
+						{
+							verse::native_struct_with_destructor Arg;
+							Arg.Property = FObservablyDestructed(&Count);
+							TIfNoRuntimeError<int64> Result = verse::NativeStructWithDestructor::TestInput(EXEC_CONTEXT, Arg);
+							// The copies of `Arg` that Verse made are dead and destroyed exactly once each when this returns.
+							// Only with concurrent post-marking does the game thread destroy them, before the UScriptStruct is purged.
+							if (bTimeSliced)
+							{
+								// Destroyed when the Verse mark terminates, in the last slice if reachability analysis is time-sliced,
+								// or when the purge destroys a UObject that holds one.
+								VerseRuntimeTestsCpp::CollectGarbageIncrementally();
+							}
+							else
+							{
+								::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+							}
+							SOL_TEST_VAL_WAS_RETURNED_AND_EQUALS(Result, 6);
+							SOL_TEST_EQUAL(Count, 1);
+#if WITH_VERSE_VM
+							if (bConcurrentPostMarking)
+#endif
+							{
+								SOL_TEST_EQUAL(FObservablyDestructed::NumDecrementedOffGameThread.load(), 0);
+							}
+						}
+					}
+#if WITH_VERSE_VM
+				}
+				Verse::CVarConcurrentPostMarking->Set(bSavedConcurrentPostMarking);
+#endif
 			});
 		});
 

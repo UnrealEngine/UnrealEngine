@@ -62,6 +62,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
+#include "VerseVM/VVMCVars.h"
 #include "VerseVM/VVMCollectionCycleRequest.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMHeap.h"
@@ -4120,6 +4121,8 @@ namespace UE::GC
 bool GIsFrankenGCCollecting = false;
 static bool bInFrankenGCStartStop = false; // This just tracks if we are in a StartVerseGC/StopVerseGC call pair
 static bool bFrankenGCEnabled = false;
+
+// The cycle started by the last StartVerseGC. Not done while its post-marking is outstanding.
 static Verse::FCollectionCycleRequest VerseCycleRequest;
 
 AUTORTFM_DISABLE static FORCEINLINE Verse::FIOContext RelinquishVerseHeapAccess(Verse::FRunningContext RunningContext)
@@ -4133,6 +4136,16 @@ AUTORTFM_DISABLE static FORCEINLINE Verse::FRunningContext AcquireVerseHeapAcces
 {
 	Context.SetIsInManuallyEmptyStack(false);
 	return Context.AcquireAccessForManualStackScanning();
+}
+
+AUTORTFM_DISABLE static void WaitForVersePostMarking(Verse::FIOContext Context)
+{
+	if (!VerseCycleRequest.IsDone())
+	{
+		const double StartTime = FPlatformTime::Seconds();
+		VerseCycleRequest.Wait(Context);
+		UE_LOGF(LogGarbage, Verbose, "Waited %.3f ms for Verse post-marking", (FPlatformTime::Seconds() - StartTime) * 1000);
+	}
 }
 
 AUTORTFM_DISABLE static bool UpdateFrankenGCMode()
@@ -4177,7 +4190,7 @@ bool ShouldFrankenGCRun()
 // Called at the start of a full mark cycle, which may span multiple ticks.
 AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
-	ensure(!bInFrankenGCStartStop && !GIsFrankenGCCollecting);
+	ensure(!bInFrankenGCStartStop && !GIsFrankenGCCollecting && VerseCycleRequest.IsDone());
 	bInFrankenGCStartStop = true;
 	GIsFrankenGCCollecting = UpdateFrankenGCMode();
 	if (GIsFrankenGCCollecting)
@@ -4189,15 +4202,21 @@ AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 }
 
 // Called at the end of a full mark cycle, which may span multiple ticks.
-AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC(bool bPerformFullPurge)
 {
 	ensure(bInFrankenGCStartStop);
 	bInFrankenGCStartStop = false;
 	if (GIsFrankenGCCollecting)
 	{
 		Verse::FIOContext Context = Verse::FIOContextPromise{};
+		// A full purge promises that everything is collected when it returns, so it waits for the Verse cycle.
+		// Otherwise the next cycle or the exit purge waits (WaitForVersePostMarking).
+		const bool bConcurrentPostMarking = Verse::CVarConcurrentPostMarking.GetValueOnAnyThread() && !bPerformFullPurge;
 		Verse::FHeap::ExternallySynchronouslyTerminateGC(Context);
-		VerseCycleRequest.Wait(Context);
+		if (!bConcurrentPostMarking)
+		{
+			VerseCycleRequest.Wait(Context);
+		}
 
 		GIsFrankenGCCollecting = false;
 	}
@@ -4207,7 +4226,7 @@ AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
 }
 
-AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC(bool bPerformFullPurge)
 {
 }
 #endif
@@ -4717,7 +4736,7 @@ public:
 	 *
 	 * @param KeepFlags		Objects with these flags will be kept regardless of being referenced or not
 	 */
-	void PerformReachabilityAnalysis(EObjectFlags KeepFlags, const EGCOptions Options)
+	void PerformReachabilityAnalysis(EObjectFlags KeepFlags, const EGCOptions Options, bool bPerformFullPurge)
 	{
 		LLM_SCOPE(ELLMTag::GC);
 
@@ -4756,7 +4775,7 @@ public:
 				{
 					// We terminate verse GC here now that both sides have nothing left to mark.
 					// This check must happen only when !IsSuspended, so verse GC can no longer add to GReachableObjects.
-					StopVerseGC();
+					StopVerseGC(bPerformFullPurge);
 					break;
 				}
 			}
@@ -5914,7 +5933,7 @@ AUTORTFM_DISABLE void CollectGarbageImpl(EObjectFlags KeepFlags)
 
 			// Perform reachability analysis.
 			FRealtimeGC GC;
-			GC.PerformReachabilityAnalysis(KeepFlags, Options);
+			GC.PerformReachabilityAnalysis(KeepFlags, Options, bPerformFullPurge);
 		}
 	}
 }
@@ -6082,6 +6101,18 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 	}
 	GGCStats.bFinishedAsFullPurge = bPerformFullPurge;
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// A new cycle marks and iterates FGCObjects and starts a joint mark, so the previous Verse cycle must be finished.
+	// Wait before PreCollectGarbageImpl locks the UObject hash tables.
+	if (!GIsIncrementalReachabilityPending && !UE::GC::VerseCycleRequest.IsDone())
+	{
+		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+		Verse::FIOContext Context = UE::GC::RelinquishVerseHeapAccess(RunningContext);
+		UE::GC::WaitForVersePostMarking(Context);
+		UE::GC::AcquireVerseHeapAccess(Context);
+	}
+#endif
+
 	if (bPerformFullPurge)
 	{
 		UE::GC::PreCollectGarbageImpl<true>(ObjectKeepFlags);
@@ -6184,6 +6215,10 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 
 	if (!GIsIncrementalReachabilityPending && Stats.bFoundGarbageRef && GGarbageReferenceTrackingEnabled > 0)
 	{
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+		// The rerun starts another joint mark, so it needs the cycle that just finished marking to be finished too.
+		UE::GC::WaitForVersePostMarking(Context);
+#endif
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(GarbageCollectionDebug);
 		SCOPED_NAMED_EVENT(FRealtimeGC_PerformReachabilityAnalysisRerun, FColor::Orange);
 		DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FRealtimeGC::PerformReachabilityAnalysisRerun"), STAT_FArchiveRealtimeGC_PerformReachabilityAnalysisRerun, STATGROUP_GC);		
@@ -6192,7 +6227,7 @@ void FReachabilityAnalysisState::PerformReachabilityAnalysisAndConditionallyPurg
 			TGuardValue<bool> GuardReachabilityUsingTimeLimit(bReachabilityUsingTimeLimit, false);
 			FRealtimeGC GC;
 			GC.Stats = Stats; // This is to pass Stats.bFoundGarbageRef to CG
-			GC.PerformReachabilityAnalysis(ObjectKeepFlags, GetReferenceCollectorOptions(bPerformFullPurge));
+			GC.PerformReachabilityAnalysis(ObjectKeepFlags, GetReferenceCollectorOptions(bPerformFullPurge), bPerformFullPurge);
 		}
 		const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 		GGCStats.GarbageTrackingTime = ElapsedTime;
@@ -6548,6 +6583,18 @@ AUTORTFM_DISABLE void PurgeAllUObjectsOnExit()
 
 	// Complete any pending incremental reachability analysis
 	FinalizeIncrementalReachabilityAnalysis();
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	// The exit purge is the last collection, and engine teardown after it (module unloading, static destruction) must
+	// not race with Verse destructors on the collector thread.
+	if (!UE::GC::VerseCycleRequest.IsDone())
+	{
+		Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+		Verse::FIOContext Context = UE::GC::RelinquishVerseHeapAccess(RunningContext);
+		UE::GC::WaitForVersePostMarking(Context);
+		UE::GC::AcquireVerseHeapAccess(Context);
+	}
+#endif
 
 	// Complete any pending incremental purge
 	if (IsIncrementalPurgePending())

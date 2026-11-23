@@ -49,7 +49,14 @@ inline VNativeStruct& VNativeStruct::NewUninitialized(FAllocationContext Context
 inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, size_t Size, bool bHasDestructor)
 {
 	const size_t ByteSize = DataOffset(StaticCppClassInfo) + Size;
-	return bHasDestructor ? Context.Allocate(FHeap::DestructorSpace, ByteSize) : Context.AllocateFastCell(ByteSize);
+	if (!bHasDestructor)
+	{
+		return Context.AllocateFastCell(ByteSize);
+	}
+	// Only the external controller destroys these during termination, while the UScriptStructs are intact, which lets the
+	// collector run its destructors concurrently with the game thread.
+	FSubspace* Space = CVarConcurrentPostMarking.GetValueOnAnyThread() ? FHeap::ExternalDestructorSpace : FHeap::DestructorSpace;
+	return Context.Allocate(Space, ByteSize);
 }
 
 template <class CppStructType>

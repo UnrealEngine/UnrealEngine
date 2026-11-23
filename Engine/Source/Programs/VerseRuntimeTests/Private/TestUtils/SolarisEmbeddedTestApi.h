@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "CoreGlobals.h"
+#include <atomic>
 #include "UObject/Interface.h"
 #include "VersePersistentVarWeakMapKey.h"
 #include "VerseRuntimeTests.EmptyNativeStruct.gen.h"
@@ -200,8 +202,15 @@ struct FObservablyDestructed
 		if (Property != nullptr)
 		{
 			--*Property;
+			if (!IsInGameThread())
+			{
+				++NumDecrementedOffGameThread;
+			}
 		}
 	}
+
+	// Counts decrements made off the game thread, to observe where Verse destroys native structs.
+	static inline std::atomic<int32> NumDecrementedOffGameThread{0};
 
 	int* Property = nullptr;
 };

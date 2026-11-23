@@ -7,6 +7,8 @@
 #include "HAL/PlatformTime.h"
 #include "ISolarisIde.h"
 #include "UObject/GarbageCollection.h"
+#include "UObject/ReachabilityAnalysis.h"
+#include "UObject/UObjectGlobals.h"
 #include "VerseVM/VVMContext.h"
 
 namespace VerseRuntimeTestsCpp
@@ -53,6 +55,43 @@ AUTORTFM_DISABLE inline void CollectGarbageOutsideVM()
 	EnterVMContext();
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 	ExitVMContext();
+}
+
+// Continues a time-sliced collection the way the engine tick does (see UEngine::ConditionalCollectGarbage) until its
+// reachability analysis and purge are done, running BetweenSlices (mutator work) before each tick.
+// Returns the number of reachability slices.
+template <typename BetweenSlicesType>
+AUTORTFM_DISABLE int32 ContinueIncrementalCollection(BetweenSlicesType&& BetweenSlices)
+{
+	int32 NumSlices = 0;
+	while (IsIncrementalReachabilityAnalysisPending() || IsIncrementalPurgePending())
+	{
+		BetweenSlices();
+		if (IsIncrementalReachabilityAnalysisPending())
+		{
+			PerformIncrementalReachabilityAnalysis(GetReachabilityAnalysisTimeLimit());
+			++NumSlices;
+		}
+		else
+		{
+			IncrementalPurgeGarbage(true);
+		}
+	}
+	return NumSlices;
+}
+
+// Starts a collection that is not a full purge and continues it to the end of its reachability analysis.
+// Returns the number of slices after the one in CollectGarbage.
+template <typename BetweenSlicesType>
+AUTORTFM_DISABLE int32 CollectGarbageIncrementally(BetweenSlicesType&& BetweenSlices)
+{
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, false);
+	return ContinueIncrementalCollection(BetweenSlices);
+}
+
+AUTORTFM_DISABLE inline int32 CollectGarbageIncrementally()
+{
+	return CollectGarbageIncrementally([] {});
 }
 
 // Yield until the predicate holds, and fail the test process if it does not hold within the timeout.

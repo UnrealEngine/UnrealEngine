@@ -49,9 +49,11 @@ FSubspace* FHeap::AuxSpace;
 FSubspace* FHeap::DestructorSpace;
 FSubspace* FHeap::CensusSpace;
 FSubspace* FHeap::DestructorAndCensusSpace;
+FSubspace* FHeap::ExternalDestructorSpace;
 FSubspace* FHeap::EmergentSpace;
 FHeapIterationSet* FHeap::DestructorIterationSet;
 FHeapIterationSet* FHeap::CensusIterationSet;
+FHeapIterationSet* FHeap::ExternalDestructorIterationSet;
 std::byte* FHeap::EmergentTypeBase;
 bool FHeap::bWithoutThreading;
 FThread* FHeap::CollectorThread;
@@ -67,6 +69,7 @@ UE::FConditionVariable FHeap::ConditionVariable;
 uint64 FHeap::RequestedCycleVersion;
 uint64 FHeap::CompletedMarkingCycleVersion;
 uint64 FHeap::CompletedCycleVersion;
+uint64 FHeap::CompletedExternalDestructorCycleVersion;
 TSAN_ATOMIC(FHeap::EState) FHeap::State;
 TSAN_ATOMIC(EWeakBarrierState) FHeap::WeakBarrierState = EWeakBarrierState::Inactive;
 size_t FHeap::LiveCellBytesAtStart;
@@ -124,13 +127,16 @@ void FHeap::Initialize()
 		DestructorSpace = FSubspace::Create();
 		CensusSpace = FSubspace::Create();
 		DestructorAndCensusSpace = FSubspace::Create();
+		ExternalDestructorSpace = FSubspace::Create();
 		EmergentSpace = FSubspace::Create(EmergentTypeAlignment, EmergentTypeReservationSize);
 
 		DestructorIterationSet = FHeapIterationSet::Create();
 		CensusIterationSet = FHeapIterationSet::Create();
+		ExternalDestructorIterationSet = FHeapIterationSet::Create();
 
 		DestructorIterationSet->Add(DestructorSpace);
 		DestructorIterationSet->Add(DestructorAndCensusSpace);
+		ExternalDestructorIterationSet->Add(ExternalDestructorSpace);
 		CensusIterationSet->Add(CensusSpace);
 		CensusIterationSet->Add(DestructorAndCensusSpace);
 		EmergentTypeBase = EmergentSpace->GetBase();
@@ -322,6 +328,16 @@ void FHeap::RunPostMarking(FIOContext Context)
 	UE_LOGF(LogVerseGC, Verbose, "GC marking terminated!");
 
 	V_DIE_UNLESS(State == EState::PostMarking);
+
+	{
+		// Under external control, the external controller runs the external destructors.
+		// Only one heap iteration can run at a time, so let the controller finish before census and destructors.
+		UE::TUniqueLock Lock(Mutex);
+		while (bIsExternallyControlled && CompletedExternalDestructorCycleVersion != CompletedMarkingCycleVersion)
+		{
+			ConditionVariable.Wait(Mutex);
+		}
+	}
 
 	State = EState::Census;
 	ConductCensus(Context);
@@ -722,6 +738,39 @@ void FHeap::RunDestructors(FIOContext Context)
 	DestructorIterationSet->IterateRange(
 		0, IterationSize, verse_heap_iterate_unmarked, DestructorCallback, nullptr);
 	DestructorIterationSet->EndIterate();
+
+	// The external controller has already run them if it terminated this cycle.
+	bool bNeedsExternalDestructors;
+	{
+		UE::TUniqueLock Lock(Mutex);
+		bNeedsExternalDestructors = CompletedExternalDestructorCycleVersion != CompletedMarkingCycleVersion;
+	}
+	if (bNeedsExternalDestructors)
+	{
+		RunExternalDestructors(Context);
+	}
+}
+
+void FHeap::RunExternalDestructors(FIOContext Context)
+{
+	V_DIE_UNLESS(bIsTerminated);
+	V_DIE_UNLESS(WeakBarrierState == EWeakBarrierState::CheckMarkedOnRead);
+
+	ExternalDestructorIterationSet->StartIterateBeforeHandshake();
+	Context.SoftHandshake([](FHandshakeContext TargetContext) {
+		TargetContext.StopAllocators();
+	});
+	size_t IterationSize = ExternalDestructorIterationSet->StartIterateAfterHandshake();
+	// FIXME: This should be parallel.
+	ExternalDestructorIterationSet->IterateRange(
+		0, IterationSize, verse_heap_iterate_unmarked, DestructorCallback, nullptr);
+	ExternalDestructorIterationSet->EndIterate();
+
+	UE::TUniqueLock Lock(Mutex);
+	V_DIE_UNLESS(CompletedExternalDestructorCycleVersion + 1 == CompletedMarkingCycleVersion);
+	CompletedExternalDestructorCycleVersion = CompletedMarkingCycleVersion;
+	CheckCycleTriggerInvariants();
+	ConditionVariable.NotifyAll();
 }
 
 void FHeap::Sweep(FIOContext Context)
@@ -815,6 +864,8 @@ void FHeap::CheckCycleTriggerInvariants()
 	V_DIE_UNLESS(RequestedCycleVersion >= CompletedCycleVersion);
 	V_DIE_UNLESS(RequestedCycleVersion >= CompletedMarkingCycleVersion);
 	V_DIE_UNLESS(CompletedMarkingCycleVersion == CompletedCycleVersion || CompletedMarkingCycleVersion == CompletedCycleVersion + 1);
+	V_DIE_UNLESS(CompletedCycleVersion <= CompletedExternalDestructorCycleVersion);
+	V_DIE_UNLESS(CompletedExternalDestructorCycleVersion <= CompletedMarkingCycleVersion);
 	if (RequestedCycleVersion > CompletedCycleVersion)
 	{
 		// This needs to be set to SIZE_MAX anytime we start the GC, because otherwise, libpas would be firing the
@@ -958,7 +1009,9 @@ void FHeap::MarkForExternalControlWithoutThreading(FIOContext Context)
 bool FHeap::IsGCStartPendingExternalSignal()
 {
 	V_DIE_UNLESS(bIsExternallyControlled);
-	return !bIsGCMarkingExternallySignaled && RequestedCycleVersion > CompletedCycleVersion;
+	// Reports a cycle whose marking hasn't been done yet. A cycle in post-marking doesn't need the external controller,
+	// but a request newer than it does (EndCollection's re-request, RequestFreshCollectionCycle).
+	return !bIsGCMarkingExternallySignaled && RequestedCycleVersion > CompletedMarkingCycleVersion;
 }
 
 void FHeap::ExternallySynchronouslyStartGC(FIOContext Context)
@@ -1072,6 +1125,11 @@ bool FHeap::TryToExternallySynchronouslyTerminateGC(FIOContext Context)
 
 		Terminate();
 	}
+
+	// The mark bits are final, and nothing has been swept or destroyed yet, so the UScriptStructs that the external
+	// destructors call into are intact. Do this before the external controller does anything else, such as destroying
+	// UObjects.
+	RunExternalDestructors(Context);
 
 	if (IsWithoutThreadingDuringCollection())
 	{

@@ -40,7 +40,7 @@ TWriteBarrierProperty<T>::TWriteBarrierProperty(FFieldVariant InOwner, const FNa
 	: FProperty(InOwner, InName)
 {
 	SetElementSize(sizeof(Verse::TWriteBarrier<T>));
-	PropertyFlags |= CPF_ZeroConstructor;
+	PropertyFlags |= CPF_NoDestructor;
 }
 
 template <typename T>
@@ -70,10 +70,15 @@ void TWriteBarrierProperty<T>::LinkInternal(FArchive& Ar)
 {
 	SetElementSize(sizeof(Verse::TWriteBarrier<T>));
 
-	// Ideally this would also set CPF_NoDestructor, but the combination of CPF_ZeroConstructor
-	// and CPF_NoDestructor tells the engine that it's okay to clear this property using Memzero,
-	// which prevents transactional clears from running the write barrier on rollback.
-	PropertyFlags |= CPF_ZeroConstructor;
+	// TWriteBarrier is trivially destructible, so the property needs no destructor, which also lets a struct whose
+	// members are all write barriers be STRUCT_NoDestructor (and so allocated without a destructor).
+	//
+	// This deliberately does not set CPF_ZeroConstructor: the combination of CPF_ZeroConstructor and
+	// CPF_NoDestructor tells the engine that it's okay to clear this property using Memzero, which prevents
+	// transactional clears from running the write barrier on rollback. Without it, FProperty::ClearValue always
+	// goes through ClearValueInternal, and initialization goes through InitializeValueInternal.
+	PropertyFlags |= CPF_NoDestructor;
+	PropertyFlags &= ~CPF_ZeroConstructor;
 }
 template <typename T>
 bool TWriteBarrierProperty<T>::Identical(TNotNull<const void*> A, const void* B, uint32 PortFlags) const

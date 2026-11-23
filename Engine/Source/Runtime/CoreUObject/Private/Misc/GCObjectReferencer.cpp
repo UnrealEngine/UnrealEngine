@@ -85,24 +85,10 @@ static bool IsUnrealGCMarkingPassInProgress()
 	return !GObjUnhashUnreachableIsInProgress && !GObjIncrementalPurgeIsInProgress && IsGarbageCollectingAndLockingUObjectHashTables();
 }
 
-static bool IsFrankenGCDestroyingPassInProgress()
-{
-#if WITH_VERSE_VM
-	// The FrankenGC object-destruction pass occurs immediately after the marking 
-	// pass of both Verse and Unreal has finished and reached a steady-state. 
-	// Unfortunately `IsUnrealGCMarkingPassInProgress` still returns true at that 
-	// point, even though all marking has actually concluded. 
-	// We detect this case here.
-	return UE::GC::GIsFrankenGCCollecting && Verse::FHeap::IsDestroying();
-#else
-	return false;
-#endif
-}
-
 void UGCObjectReferencer::AddObject(FGCObject* Object)
 {
 	check(Object);
-	check(!IsUnrealGCMarkingPassInProgress() || IsFrankenGCDestroyingPassInProgress());
+	check(!IsUnrealGCMarkingPassInProgress());
 
 	UE::TScopeLock ReferencedObjectsLock(Impl->ReferencedObjectsCritical);
 
@@ -120,7 +106,7 @@ void UGCObjectReferencer::AddObject(FGCObject* Object)
 void UGCObjectReferencer::RemoveObject(FGCObject* Object)
 {
 	check(Object);
-	check(!IsUnrealGCMarkingPassInProgress() || IsFrankenGCDestroyingPassInProgress());
+	check(!IsUnrealGCMarkingPassInProgress());
 	
 	UE::TScopeLock ReferencedObjectsLock(Impl->ReferencedObjectsCritical);
 

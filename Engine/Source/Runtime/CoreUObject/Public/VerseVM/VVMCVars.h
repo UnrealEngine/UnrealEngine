@@ -20,6 +20,7 @@ extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarTraceSingleStep;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarDumpBytecode;
 extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG;
 extern COREUOBJECT_API TAutoConsoleVariable<int32> CVarHeapMinimumTrigger;
+extern COREUOBJECT_API TAutoConsoleVariable<bool> CVarConcurrentPostMarking;
 namespace BytecodeRegisterAllocation
 {
 enum EBytecodeRegisterAllocation : int32

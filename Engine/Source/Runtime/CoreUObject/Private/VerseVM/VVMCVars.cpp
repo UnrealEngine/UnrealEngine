@@ -25,6 +25,7 @@ TAutoConsoleVariable<bool> CVarTraceSingleStep(TEXT("verse.Trace.SingleStep"), f
 TAutoConsoleVariable<bool> CVarDumpBytecode(TEXT("verse.DumpBytecode"), false, TEXT("When true, dump bytecode of all functions."), ECVF_Default);
 TAutoConsoleVariable<bool> CVarDumpBytecodeAsCFG(TEXT("verse.DumpBytecodeAsCFG"), false, TEXT("When true, bytecode dumps as a CFG with liveness info.\n"), ECVF_Default);
 TAutoConsoleVariable<int32> CVarHeapMinimumTrigger(TEXT("verse.HeapMinimumTrigger"), 100 * 1024 * 1024, TEXT("Minimum trigger used by FHeap"), ECVF_Default);
+TAutoConsoleVariable<bool> CVarConcurrentPostMarking(TEXT("verse.ConcurrentPostMarking"), false, TEXT("When true, FrankenGC collections that aren't full purges don't wait for Verse census, destructors and sweep, which then run concurrently with the game thread."), ECVF_ReadOnly);
 TAutoConsoleVariable<int32> CVarBytecodeRegisterAllocation(
 	TEXT("verse.BytecodeRegisterAllocation"),
 	static_cast<int32>(BytecodeRegisterAllocation::Off),

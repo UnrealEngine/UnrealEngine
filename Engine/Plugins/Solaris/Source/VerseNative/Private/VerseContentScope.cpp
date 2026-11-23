@@ -91,7 +91,11 @@ public:
 
 		if (!WasTerminated())
 		{
-			Terminate();
+			// Terminating needs the game thread, but the Verse collector can drop the last reference.
+			if (ensureMsgf(IsInGameThread(), TEXT("ContentScope [%p] destroyed off the game thread without being terminated"), this))
+			{
+				Terminate();
+			}
 		}
 	}
 

@@ -138,6 +138,9 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "AssetCompilingManager.h"
 #include "UObject/UObjectSerializeContext.h"
 #include "VerseVM/VVMDuplication.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMContext.h"
+#endif
 #include "PSOPrecacheSettings.h"
 #include "Components/ActorComponent.h"
 
@@ -3244,6 +3247,24 @@ uint64 UEngine::GetEngineFrameCounter()
 	return GEngineFrameIndex;
 }
 
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+static Verse::FIOContext RelinquishVerseHeapAccess()
+{
+	AutoRTFM::UnreachableIfClosed();
+	Verse::FRunningContext RunningContext = Verse::FRunningContextPromise{};
+	Verse::FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
+	Context.SetIsInManuallyEmptyStack(true);
+	return Context;
+}
+
+static Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext& Context)
+{
+	AutoRTFM::UnreachableIfClosed();
+	Context.SetIsInManuallyEmptyStack(false);
+	return Context.AcquireAccessForManualStackScanning();
+}
+#endif
+
 void UEngine::UpdateTimeAndHandleMaxTickRate()
 {
 #if UE_TASK_TIMING_ENABLE
@@ -3403,6 +3424,11 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 
 			if (!bMaxTickRateHandled)
 			{
+			#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				// Relinquish Verse heap access while sleeping so the GC thread can make progress.
+				Verse::FIOContext VerseContext = RelinquishVerseHeapAccess();
+			#endif
+
 				if (IsRunningDedicatedServer()) // We aren't so concerned about wall time with a server, lots of CPU is wasted spinning. I suspect there is more to do with sleeping and time on dedicated servers.
 				{
 					FPlatformProcess::SleepNoStats(WantedWaitTime);
@@ -3453,8 +3479,15 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 							{
 								FPlatformProcess::SleepNoStats(float(CoarseWait));
 
-								// For improved handling of drag and drop, continue to pump messages while throttled down
+								// For improved handling of drag and drop, continue to pump messages while throttled down.
+								// Message handlers can run Verse.
+							#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+								AcquireVerseHeapAccess(VerseContext);
+							#endif
 								FPlatformApplicationMisc::PumpMessages(true);
+							#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+								(void)RelinquishVerseHeapAccess();
+							#endif
 							}
 						#if UE_TASK_TIMING_ENABLE
 							else if (bUseFramePacer)
@@ -3475,6 +3508,10 @@ void UEngine::UpdateTimeAndHandleMaxTickRate()
 						}
 					}
 				}
+
+			#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+				AcquireVerseHeapAccess(VerseContext);
+			#endif
 			}
 
 			CurrentRealTime = FPlatformTime::Seconds();
