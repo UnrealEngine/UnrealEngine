@@ -28,7 +28,8 @@ enum class ESetObjectPropertiesFlags : uint8
 };
 ENUM_CLASS_FLAGS(ESetObjectPropertiesFlags);
 
-enum class UE_DEPRECATED(6.0, "Use ESetObjectPropertiesFlags: No is None, Yes is BypassContainerCheck.") EBypassContainerCheck : uint8
+/// Predecessor of ESetObjectPropertiesFlags, No is None and Yes is BypassContainerCheck. Kept undeprecated for the overload below.
+enum class EBypassContainerCheck : uint8
 {
 	No,
 	Yes,
@@ -149,11 +150,9 @@ public:
 		ESetObjectPropertiesFlags Flags = ESetObjectPropertiesFlags::None,
 		const FString& PropertyListHint = TEXT(""));
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(6.0, "Pass ESetObjectPropertiesFlags instead of EBypassContainerCheck.")
+	/** Compatibility overload for EBypassContainerCheck */
 	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson, EBypassContainerCheck BypassContainerCheck,
 		const FString& PropertyListHint = TEXT(""));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/*
 	 * Resets properties to their archetype's values: the parent class's or Blueprint's defaults, or the prefab's for an object

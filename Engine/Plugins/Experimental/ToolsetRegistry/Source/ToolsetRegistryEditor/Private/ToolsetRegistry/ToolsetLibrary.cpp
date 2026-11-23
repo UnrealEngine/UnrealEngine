@@ -713,7 +713,6 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 	return SetObjectProperties(Object, PropertiesJson, Ignored, Flags, PropertyListHint);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson, EBypassContainerCheck BypassContainerCheck,
 	const FString& PropertyListHint)
 {
@@ -721,7 +720,6 @@ bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& Proper
 		ESetObjectPropertiesFlags::BypassContainerCheck : ESetObjectPropertiesFlags::None;
 	return SetObjectProperties(Object, PropertiesJson, Flags, PropertyListHint);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UToolsetLibrary::SetObjectProperties(UObject* Object, const FString& PropertiesJson,
 	TArray<FName>& OutSetPropertyNames, ESetObjectPropertiesFlags Flags, const FString& PropertyListHint)
