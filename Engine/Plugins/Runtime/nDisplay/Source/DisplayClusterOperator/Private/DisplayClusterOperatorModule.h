@@ -43,6 +43,9 @@ public:
 	virtual void GetRootActorLevelInstances(TArray<ADisplayClusterRootActor*>& OutRootActorInstances) override;
 	virtual void ToggleDrawer(const FName DrawerId) override;
 	virtual void ForceDismissDrawers() override;
+	virtual void OpenDrawer(const FName DrawerId) override;
+	virtual bool IsDrawerOpen(const FName DrawerId) const override;
+	virtual TArray<FName> GetRegisteredDrawerIds() const override;
 	//~ End IDisplayClusterOperator interface
 
 	/** Retrieve currently registered app delegates */
