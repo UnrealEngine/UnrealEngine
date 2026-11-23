@@ -25,6 +25,9 @@
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorLiteralValue.h"
 #include "MetasoundEditorSubsystem.h"
+#include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundSource.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/PathViews.h"
@@ -1165,7 +1168,14 @@ UE::MetaSoundToolset::FMetaSoundToolsetBatchReport UMetaSoundAuthoringToolset::A
 	TArray<FString> Errors;
 	for (const FMetaSoundToolsetNodeSpec& Spec : Nodes)
 	{
-		if (!UMetaSoundEditorSubsystem::GetConstChecked().FindOrRegisterHighestClass(Spec.ClassName).IsSet())
+		// Needs an offered highest version, then the same lookup AddNodeByClassName makes below, so the builder can't refuse a class this approved.
+		// VersionOf alone won't do: it falls back to 1.0 when the highest version is gated.
+		const TOptional<FMetasoundFrontendClass> Highest = Library::FindHighestOfferedClass(Spec.ClassName);
+		Metasound::Frontend::FMetaSoundClassInfo ClassInfo;
+		const bool bOffered = Highest.IsSet()
+			&& Metasound::Frontend::ISearchEngine::Get().FindRegisteredClass(Spec.ClassName, Highest->Metadata.GetVersion().Major, ClassInfo)
+			&& Metasound::Frontend::IsNodeClassOffered(ClassInfo.AccessFlags);
+		if (!bOffered)
 		{
 			Errors.Add(FString::Printf(
 				TEXT("%s: no class registered under that name. Call FindNodeClasses to get the exact ")
