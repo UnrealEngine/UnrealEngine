@@ -627,6 +627,18 @@ namespace MaterialEditingLibraryImpl
 		return Collection;
 	}
 
+	// Raises and returns null if the material has no input for the property. Some EMaterialProperty values, such as
+	// MP_MAX, are not material inputs.
+	FExpressionInput* RequireMaterialPropertyInput(UMaterial* Material, EMaterialProperty Property)
+	{
+		FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+		if (!Input)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Material '%s' has no input for property %s."), *Material->GetPathName(), *StaticEnum<EMaterialProperty>()->GetNameStringByValue(Property)));
+		}
+		return Input;
+	}
+
 	// Numbers Name, as the editor does, if another declaration in the same asset already has it.
 	void SetNamedRerouteNameAndColor(UMaterialExpressionNamedRerouteDeclaration* Declaration, FName Name, const FLinearColor& NodeColor)
 	{
@@ -1163,7 +1175,7 @@ bool UMaterialEditingLibrary::ConnectMaterialProperty(UMaterialExpression* FromE
 		UMaterial* Material = Cast<UMaterial>(FromExpression->GetOuter());
 		if (Material)
 		{
-			FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+			FExpressionInput* Input = MaterialEditingLibraryImpl::RequireMaterialPropertyInput(Material, Property);
 			int32 FromIndex = GetExpressionOutputIndexByName(FromExpression, *FromOutputName);
 			if (Input && FromIndex != INDEX_NONE)
 			{
@@ -1219,7 +1231,7 @@ bool UMaterialEditingLibrary::DisconnectMaterialProperty(UMaterial* Material, EM
 	{
 		return false;
 	}
-	FExpressionInput* Input = Material->GetExpressionInputForProperty(Property);
+	FExpressionInput* Input = MaterialEditingLibraryImpl::RequireMaterialPropertyInput(Material, Property);
 	if (!Input || !Input->IsConnected())
 	{
 		return false;
@@ -1436,7 +1448,7 @@ UMaterialExpression* UMaterialEditingLibrary::GetMaterialPropertyInputNode(UMate
 {
 	if (Material)
 	{
-		if (FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property))
+		if (const FExpressionInput* ExpressionInput = MaterialEditingLibraryImpl::RequireMaterialPropertyInput(Material, Property))
 		{
 			return ExpressionInput->Expression;
 		}
@@ -1454,7 +1466,7 @@ FString UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(UMateria
 {
 	if (Material)
 	{
-		FExpressionInput* ExpressionInput = Material->GetExpressionInputForProperty(Property);
+		const FExpressionInput* ExpressionInput = MaterialEditingLibraryImpl::RequireMaterialPropertyInput(Material, Property);
 		if (ExpressionInput && ExpressionInput->Expression)
 		{
 			const TArray<FExpressionOutput>& SourceOutputs = ExpressionInput->Expression->GetOutputs();
