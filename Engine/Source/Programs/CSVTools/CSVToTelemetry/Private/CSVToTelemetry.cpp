@@ -2,17 +2,22 @@
 
 #include "CSVToTelemetry.h"
 #include "CSVProfilerUtils.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "Analytics.h"
 #include "AnalyticsET.h"
 #include "StudioTelemetry.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/Csv/CsvParser.h"
 #include "ProjectUtilities.h"
 
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
 
 DEFINE_LOG_CATEGORY_STATIC(LogCSVToTelemetry, Log, All);
-IMPLEMENT_APPLICATION(CSVToTelemetry, "CSVToTelemetry");
+IMPLEMENT_PROGRAM_MODULE(CSVToTelemetry, "CSVToTelemetry");
 
 FORCEINLINE static bool TryNormalizeBooleanString(FString& InString)
 {
@@ -344,15 +349,20 @@ static int ShowHelp()
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
+	using namespace UE::MainLoop;
 
 	FDateTime StartTime = FDateTime::UtcNow();
 
 	// Allows this program to accept a project argument on the command-line and use project-specific config
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
 
-	// start up the main loop,
-	GEngineLoop.PreInit(ArgC, ArgV);
+	FContext Context(ArgC, ArgV);
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
 
 	int32 Result = 1;
 	const float Version = 1.0;
@@ -398,10 +408,6 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	GLog->Flush();
 
 	RequestEngineExit(TEXT("CSVToTelemetry Exiting"));
-
-	FEngineLoop::AppPreExit();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppExit();
 
 	return Result;
 }

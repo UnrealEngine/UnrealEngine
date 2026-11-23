@@ -6,12 +6,10 @@ public class VerseCompileBench : ModuleRules
 {
 	public VerseCompileBench(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		SetupVerse("/Verse.org/Tests/VerseCompileBench", VerseScope.InternalAPI);
 
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(new string[]{
+			"MainLoop",
 			"ApplicationCore",
 			"Core",
 			"CoreUObject",

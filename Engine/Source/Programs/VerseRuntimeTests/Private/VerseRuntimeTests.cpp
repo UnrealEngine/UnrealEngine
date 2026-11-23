@@ -24,19 +24,19 @@
 #include <stdio.h> // for vsprintf(), FILENAME_MAX
 
 ULANG_THIRD_PARTY_INCLUDES_START
-#include "LaunchEngineLoop.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/WildcardString.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "ULangUE.h"
 #include "VerseVM/VVMContext.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 ULANG_THIRD_PARTY_INCLUDES_END
 
-IMPLEMENT_APPLICATION(VerseRuntimeTests, "VerseRuntimeTests");
+IMPLEMENT_PROGRAM_MODULE(VerseRuntimeTests, "VerseRuntimeTests");
 
 namespace VerseRuntimeTestsCpp
 {
@@ -84,12 +84,17 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 	// Suppress AssetRegistry file system scan on init.
 	const char* UECommandLine = "-NOCONSOLE -AssetGatherAll=0 -DisableFrankenGC -DisablePendingKill";
 
-	if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, argc, argv, UECommandLine)) != 0)
+	using namespace UE::MainLoop;
+	FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, UECommandLine));
+	FLoop Loop(LoopContext);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
+	// Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
+	Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+	if (!Loop.Init())
 	{
-		fprintf(stderr, "Failed to initialize the engine (PreInit failed).");
-		++VerseRuntimeTestsCpp::NumErrors;
+		fprintf(stderr, "Failed to initialize the engine.");
+		return LoopContext.GetExitCode();
 	}
-	else
 	{
 		checkf(FCommandLine::IsInitialized(), TEXT("The command line was not initialized!"));
 
@@ -424,13 +429,8 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 	}
 
 	// Shut the engine down gracefully.
-	FCoreDelegates::OnEnginePreExit.Broadcast();
-	FCoreDelegates::OnPreExit.Broadcast();
-	FCoreDelegates::OnExit.Broadcast();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppPreExit();
 	RequestEngineExit(TEXT("VerseRuntimeTests completed."));
-	FEngineLoop::AppExit();
+	Loop.Exit();
 	uLangUE::DeInitialize();
 
 	if (SIZE_T NumEnsureFailures = FDebug::GetNumEnsureFailures())

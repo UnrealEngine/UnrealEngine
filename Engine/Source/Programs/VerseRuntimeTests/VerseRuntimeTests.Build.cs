@@ -7,10 +7,7 @@ public class VerseRuntimeTests : ModuleRules
 {
 	public VerseRuntimeTests(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
 		SetupVerse("/Verse.org/Tests/VerseRuntimeTests", VerseScope.InternalAPI);
-
-		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Plugins/Solaris/Source/Solaris/Private")); // HACK to be able to test Solaris plugin private systems
 
@@ -18,6 +15,7 @@ public class VerseRuntimeTests : ModuleRules
 			"VerseProgramHostServices",
 
 			"ApplicationCore",
+			"MainLoop",
 			"Core",
 			"CoreUObject",
 			"Projects",

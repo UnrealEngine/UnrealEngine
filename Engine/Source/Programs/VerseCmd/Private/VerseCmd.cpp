@@ -13,8 +13,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "Script.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -24,7 +25,9 @@
 #include <stdio.h>  // for fprintf
 #include <string.h> // for strchr
 
-IMPLEMENT_APPLICATION(VerseCmd, "verse");
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+
+IMPLEMENT_PROGRAM_MODULE(VerseCmd, "verse");
 
 namespace {
 struct FVerseCmdCommandLine
@@ -135,8 +138,6 @@ struct FVerseCmdMainInitScope
 {
     AUTORTFM_DISABLE bool Init(int argc, char* argv[])
     {
-        check(!bInitialized);
-
         AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
         // Causes FApp:IsUnattended()=true, which prevents the crash reporter from popping up a dialog.
@@ -147,9 +148,14 @@ struct FVerseCmdMainInitScope
         // Suppress AssetRegistry file system scan on init.
         const char* ExtraUECommandLine = "-NOCONSOLE -AssetGatherAll=0 -LogCmds=\"global Warning\"";
 
-        if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, 1, argv, ExtraUECommandLine)) != 0)
+        using namespace UE::MainLoop;
+        Context.CommandLine = FCommandLine::BuildFromArgV(nullptr, 1, argv, ExtraUECommandLine);
+        AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
+        // Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
+        Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+        if (!Loop.Init())
         {
-            fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n"); // uLang not initialized yet here
+            fprintf(stderr, "Failed to initialize the engine.\n"); // uLang not initialized yet here
             return false;
         }
 
@@ -168,20 +174,15 @@ struct FVerseCmdMainInitScope
     {
         if (bInitialized)
         {
-            // Shut the engine down gracefully.
-            FCoreDelegates::OnEnginePreExit.Broadcast();
-            FCoreDelegates::OnPreExit.Broadcast();
-            FCoreDelegates::OnExit.Broadcast();
-            FModuleManager::Get().UnloadModulesAtShutdown();
-            FEngineLoop::AppPreExit();
             RequestEngineExit(TEXT("verse completed."));
-            FEngineLoop::AppExit();
-            bInitialized = false;
         }
     }
 
 private:
-    bool bInitialized{false};
+    UE::MainLoop::FContext Context;
+    // Exits when it is destroyed.
+    UE::MainLoop::FLoop Loop{Context};
+    bool bInitialized = false;
 };
 
 AUTORTFM_DISABLE int main(int argc, char* argv[])

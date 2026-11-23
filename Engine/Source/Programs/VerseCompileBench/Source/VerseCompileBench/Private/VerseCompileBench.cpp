@@ -6,6 +6,7 @@
 #include "HAL/PlatformProcess.h"
 #include "ISolarisModule.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -22,9 +23,9 @@
 #include "VerseCompileBench.gen.h"
 #include "VerseCompileBench.gen.ipp"
 
-#include "RequiredProgramMainCPPInclude.h"
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 
-IMPLEMENT_APPLICATION(VerseCompileBench, "VerseCompileBench");
+IMPLEMENT_PROGRAM_MODULE(VerseCompileBench, "VerseCompileBench");
 
 namespace
 {
@@ -87,9 +88,7 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 	GIsAutomationTesting = true;
 	GIsEditor = true;
 
-	int32 ExitCode = 0;
-
-	// Raise the UObject pool cap before PreInit allocates it. 
+	// Raise the UObject pool cap before the UObject system allocates it.
 	FCoreDelegates::TSConfigReadyForUse().AddLambda([]()
 	{
 		constexpr int32 MaxUObjects = 4 * 1000 * 1000;
@@ -100,39 +99,35 @@ AUTORTFM_DISABLE int main(int argc, char* argv[])
 
 	// Suppress the AssetRegistry file system scan on init.
 	const char* EngineCommandLine = "-NOCONSOLE -AssetGatherAll=0";
-	if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, argc, argv, EngineCommandLine)) != 0)
+	using namespace UE::MainLoop;
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, argc, argv, EngineCommandLine));
+	FLoop Loop(Context);
+	AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
+	// Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
+	Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+	if (!Loop.Init())
 	{
-		fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n");
-		ExitCode = 1;
-	}
-	else
-	{
-		Verse::CVarForceCompileFramework->Set(false);
-		Verse::CVarPredictsEnabled->Set(true);
-
-		FGCObject::StaticInit();
-
-		// Loading the Solaris module initializes the uLang system params for UE integration.
-		ISolarisModule::Get();
-		uLang::CommandLine::Init(argc, argv);
-
-		// Load the native Verse API modules the generated rich bodies compile against so their StartupModule
-		// registers the custom attribute handlers (e.g. @editable) before generation runs.
-		for (const TCHAR* NativeModule : {TEXT("VerseSimulationMetadata"), TEXT("VerseSpatialMath"), TEXT("VerseColors")})
-		{
-			FModuleManager::Get().LoadModule(NativeModule);
-		}
-
-		ExitCode = RunBenchmark();
+		fprintf(stderr, "Failed to initialize the engine.\n");
+		return Context.GetExitCode();
 	}
 
-	FCoreDelegates::OnEnginePreExit.Broadcast();
-	FCoreDelegates::OnPreExit.Broadcast();
-	FCoreDelegates::OnExit.Broadcast();
-	FModuleManager::Get().UnloadModulesAtShutdown();
-	FEngineLoop::AppPreExit();
+	Verse::CVarForceCompileFramework->Set(false);
+	Verse::CVarPredictsEnabled->Set(true);
+
+	FGCObject::StaticInit();
+
+	// Loading the Solaris module initializes the uLang system params for UE integration.
+	ISolarisModule::Get();
+	uLang::CommandLine::Init(argc, argv);
+
+	// Load the native Verse API modules the generated rich bodies compile against so their StartupModule
+	// registers the custom attribute handlers (e.g. @editable) before generation runs.
+	for (const TCHAR* NativeModule : {TEXT("VerseSimulationMetadata"), TEXT("VerseSpatialMath"), TEXT("VerseColors")})
+	{
+		FModuleManager::Get().LoadModule(NativeModule);
+	}
+
+	const auto Result = RunBenchmark();
 	RequestEngineExit(TEXT("VerseCompileBench completed."));
-	FEngineLoop::AppExit();
-
-	return ExitCode;
+	return Result;
 }

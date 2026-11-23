@@ -6,9 +6,6 @@ public class CSVToTelemetry : ModuleRules
 {
 	public CSVToTelemetry(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PrivateDependencyModuleNames.Add("MainLoop");
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"AnalyticsET",
 			"ApplicationCore",
@@ -17,6 +14,7 @@ public class CSVToTelemetry : ModuleRules
 			"Core",
 			"CoreUObject",
 			"CSVUtils",
+			"MainLoop",
 			"Horde",
 			"HTTP",
 			"Projects",

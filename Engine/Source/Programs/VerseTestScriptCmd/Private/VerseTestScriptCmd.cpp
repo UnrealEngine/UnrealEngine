@@ -106,16 +106,17 @@ ULANG_THIRD_PARTY_INCLUDES_START
 #include "Misc/AssertionMacros.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "Templates/UnrealTemplate.h"
 #include "Tests/CaptureWarningContext.h"
 #include "Tests/EnsureScope.h"
 #include "UObject/Script.h"
 #include "UObject/Stack.h"
 #include "rapidjson/document.h"
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
 ULANG_THIRD_PARTY_INCLUDES_END
 
-IMPLEMENT_APPLICATION(VerseTestScriptCmd, "VerseTestScriptCmd");
+IMPLEMENT_PROGRAM_MODULE(VerseTestScriptCmd, "VerseTestScriptCmd");
 
 namespace {
 
@@ -9174,6 +9175,9 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 
     AutoRTFM::Testing::PrintCallstackOnCrash(/* 30 min timeout */ 60 * 30);
 
+    // The command line step sets the real one.
+    FCommandLine::Reset();
+
 #if WITH_EDITORONLY_DATA
     GIsEditor = true;
 #else
@@ -9190,7 +9194,11 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     const TCHAR* UECommandLine = TEXT("-NOCONSOLE -AssetGatherAll=0 -ini:Engine:[/Script/Engine.GarbageCollectionSettings]:gc.MaxObjectsNotConsideredByGC=0");
 #endif
 
-    if (GEngineLoop.PreInit(ArgC, ArgV, UECommandLine) != 0)
+    using namespace UE::MainLoop;
+    FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, UECommandLine));
+    FLoop Loop(LoopContext);
+    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+    if (!Loop.Init())
     {
         fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n"); // uLang not initialized yet here
         ++GState.NumErrors;
@@ -10099,9 +10107,8 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     FCoreDelegates::OnPreExit.Broadcast();
     FCoreDelegates::OnExit.Broadcast();
     FModuleManager::Get().UnloadModulesAtShutdown();
-    FEngineLoop::AppPreExit();
     RequestEngineExit(TEXT("VerseTestScriptCmd completed."));
-    FEngineLoop::AppExit();
+    Loop.Exit();
 
     GState.NumErrors += FDebug::GetNumEnsureFailures();
 

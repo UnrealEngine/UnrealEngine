@@ -41,9 +41,11 @@ ULANG_THIRD_PARTY_INCLUDES_START
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/CommandLine.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/ScopedTimers.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "UObject/Script.h"
 ULANG_THIRD_PARTY_INCLUDES_END
 
@@ -51,7 +53,12 @@ ULANG_THIRD_PARTY_INCLUDES_END
 #include "Commands/ExecuteFunctionCommand.h"
 #include "InteractiveMode.h"
 
-IMPLEMENT_APPLICATION(VerseCLR, "VerseCLR");
+ULANG_THIRD_PARTY_INCLUDES_START
+
+#include "MainLoopSteps.inl" // AddProgramSteps and the step tables it adds
+ULANG_THIRD_PARTY_INCLUDES_END
+
+IMPLEMENT_PROGRAM_MODULE(VerseCLR, "VerseCLR");
 
 namespace VerseCLRLog
 {
@@ -337,11 +344,17 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
     CmdRunner::RunResult Result = CmdRunner::RunResult::Ok;
 
     // Only log fatal commands from LogAssetRegistry (otherwise stdout gets a little spammed)
-    if (GEngineLoop.PreInit(*FCommandLine::BuildFromArgV(nullptr, argc, argv, "-NOCONSOLE -LogCmds=\"LogAssetRegistry Fatal\" -AssetGatherAll=0 -AssetGatherSync=1")) != 0)
+    using namespace UE::MainLoop;
+    FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, "-NOCONSOLE -LogCmds=\"LogAssetRegistry Fatal\" -AssetGatherAll=0 -AssetGatherSync=1"));
+    FLoop Loop(LoopContext);
+    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
+    // Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
+    Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+    if (!Loop.Init())
     {
-        VerseCLRLog::ErrorLog("%s","Failed to initialize the engine (PreInit failed)"); // uLang not initialized yet here
+        VerseCLRLog::ErrorLog("%s","Failed to initialize the engine"); // uLang not initialized yet here
+        return LoopContext.GetExitCode();
     }
-    else
     {
         FGCObject::StaticInit();
 
@@ -374,13 +387,8 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
     }
 
     // Shut the engine down gracefully.
-    FCoreDelegates::OnEnginePreExit.Broadcast();
-    FCoreDelegates::OnPreExit.Broadcast();
-    FCoreDelegates::OnExit.Broadcast();
-    FModuleManager::Get().UnloadModulesAtShutdown();
-    FEngineLoop::AppPreExit();
     RequestEngineExit(TEXT("VerseCLR completed."));
-    FEngineLoop::AppExit();
+    Loop.Exit();
 
     const int ExitCode = int(Result);
     if (FParse::Param(FCommandLine::Get(), TEXT("PrintExitCode")))
