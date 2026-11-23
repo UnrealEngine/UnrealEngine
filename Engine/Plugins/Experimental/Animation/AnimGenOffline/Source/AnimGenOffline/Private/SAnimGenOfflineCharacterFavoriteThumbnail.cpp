@@ -256,11 +256,11 @@ namespace UE::AnimGenOffline
 			Item.bHasFavoriteThumbnailSource |= Path == Item.FavoriteAssetPath;
 			FAnimGenOfflineFavoriteThumbnailSource& Source = OutSources.AddDefaulted_GetRef();
 			const FString AssetFullName = AssetData.GetFullName();
-			Source.AssetFullName = FName(*AssetFullName);
 			if (const FObjectThumbnail* Cached = ThumbnailTools::FindCachedThumbnail(AssetFullName))
 			{
 				Source.CachedThumbnail = *Cached;
 			}
+			Source.AssetFullName = FName(*AssetFullName);
 			FPackageName::TryConvertLongPackageNameToFilename(AssetData.PackageName.ToString(), Source.PackageFilename,
 				FPackageName::GetAssetPackageExtension());
 			Source.ExternalCacheFilenames.Add(ProjectCacheFilename);

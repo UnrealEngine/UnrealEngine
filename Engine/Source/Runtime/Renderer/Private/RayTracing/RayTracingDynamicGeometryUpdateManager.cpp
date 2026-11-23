@@ -1109,6 +1109,8 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 
 			if (bHasMeshBatches)
 			{
+				// Always valid here: a null buffer was replaced by a shared allocation above.
+				check(RWBuffer);
 				check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
 
 				AddDispatchCommands(
