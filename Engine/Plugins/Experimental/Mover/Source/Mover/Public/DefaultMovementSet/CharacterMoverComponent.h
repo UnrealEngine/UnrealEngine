@@ -6,6 +6,7 @@
 #include "DefaultMovementSet/LayeredMoves/MontageStateProvider.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
 #include "MovementModifiers/StanceModifier.h"
+#include "DefaultMovementSet/MovementModifiers/InstancedStanceModifier.h"
 #include "CharacterMoverComponent.generated.h"
 
 #define UE_API MOVER_API
@@ -125,7 +126,7 @@ protected:
 	UE_API virtual void UpdateSyncedMontageState(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState);
 
 	// ID used to keep track of the modifier responsible for crouching
-	FMovementModifierHandle StanceModifierHandle;
+	FMoverInstanceHandle StanceModifierHandle;
 
 	/** If true, try to crouch (or keep crouching) on next update. If false, try to stop crouching on next update. */
 	UPROPERTY(BlueprintReadOnly, Transient, Category = "Mover|Crouch")

@@ -43,7 +43,8 @@ struct FNetworkPredictionInstanceConfig;
 #define UE_NP_TRACE_WORLD_PREINIT() FNetworkPredictionTrace::TraceWorldPreInit()
 
 // Generic fault/error message that gets bubbled up in the NP Insights UI
-#define UE_NP_TRACE_SYSTEM_FAULT(Format, ...) FNetworkPredictionTrace::TraceSystemFault(TEXT(Format), ##__VA_ARGS__)
+#define UE_NP_TRACE_SYSTEM_FAULTF(Format, ...) FNetworkPredictionTrace::TraceSystemFault(UTF8TEXT(Format), ##__VA_ARGS__)
+#define UE_NP_TRACE_SYSTEM_FAULT(Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_NP_TRACE_SYSTEM_FAULT has been deprecated, please use UE_NP_TRACE_SYSTEM_FAULTF instead.") FNetworkPredictionTrace::TraceSystemFault(TEXT(Format), ##__VA_ARGS__)
 
 // Trace engine frame starting for GameInstance
 #define UE_NP_TRACE_WORLD_FRAME_START(GameInstance, DeltaSeconds) FNetworkPredictionTrace::TraceWorldFrameStart(GameInstance, DeltaSeconds)
@@ -98,7 +99,8 @@ struct FNetworkPredictionInstanceConfig;
 
 #define UE_NP_TRACE_PIE_START(...)
 #define UE_NP_TRACE_WORLD_PREINIT(...)
-#define UE_NP_TRACE_SYSTEM_FAULT(Format, ...) UE_LOG(LogNetworkPrediction, Warning, TEXT(Format), ##__VA_ARGS__);
+#define UE_NP_TRACE_SYSTEM_FAULTF(Format, ...) UE_LOGF(LogNetworkPrediction, Warning, Format, ##__VA_ARGS__);
+#define UE_NP_TRACE_SYSTEM_FAULT(Format, ...) UE_DEPRECATED_MACRO(6.0, "UE_NP_TRACE_SYSTEM_FAULT has been deprecated, please use UE_NP_TRACE_SYSTEM_FAULTF instead.") UE_LOG(LogNetworkPrediction, Warning, TEXT(Format), ##__VA_ARGS__);
 #define UE_NP_TRACE_WORLD_FRAME_START(...)
 #define UE_NP_TRACE_PUSH_TICK(...)
 #define UE_NP_TRACE_SIM_TICK(...)
@@ -143,7 +145,8 @@ public:
 
 	static UE_API void TracePIEStart();
 	static UE_API void TraceWorldPreInit();
-	static UE_API void TraceSystemFault(const TCHAR* Fmt, ...);
+	static UE_API void TraceSystemFault(const WIDECHAR* Fmt, ...);
+	static UE_API void TraceSystemFault(const UTF8CHAR* Fmt, ...);
 
 	static UE_API void TraceSimulationScope(int32 TraceID);
 

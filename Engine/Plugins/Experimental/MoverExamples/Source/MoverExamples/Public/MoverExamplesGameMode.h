@@ -17,7 +17,7 @@ class AMoverExamplesGameMode : public AGameMode
 
 	AMoverExamplesGameMode(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	virtual bool AllowCheats(APlayerController* P) { return true; }
+	virtual bool AllowCheats(APlayerController* P) override { return true; }
 
 	/** select best spawn point for player */
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;

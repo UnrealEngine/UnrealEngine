@@ -10,12 +10,15 @@
 #include "DefaultMovementSet/Modes/WalkingMode.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
-#include "MoveLibrary/MovementMixer.h"
-#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/MovementMixerProvider.h"
+#include "MoveLibrary/MovementUtils.h"
+#include "MoveLibrary/MoverGameplayTagUtils.h"
 #include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "InputContainerStruct.h"
 #include "MoverLog.h"
+#include "MoverSimulationExtension.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
 #include "Animation/AnimInstance.h"
@@ -27,6 +30,7 @@
 #include "GameFramework/PhysicsVolume.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/AssertionMacros.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "UObject/ObjectSaveContext.h"
@@ -133,34 +137,58 @@ void UMoverComponent::InitializeComponent()
 
 	if (MyWorld && MyWorld->IsGameWorld())
 	{
-
 		FindDefaultUpdatedComponent();
 
-
-		// Instantiate our sister backend component that will actually talk to the system driving the simulation
-		if (BackendClass)
+		// Instantiate our sister backend component that will actually talk to the system driving the simulation.
+		// Subclasses that inject a pre-created backend externally (via SetBackend or similar) override
+		// ShouldCreateBackend() to return false so this block is skipped.
+		if (ShouldCreateBackend())
 		{
-			UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
-			if (!NewLiaisonComp)
+			if (BackendClass)
 			{
-				NewLiaisonComp = NewObject<UActorComponent>(this, BackendClass, TEXT("BackendLiaisonComponent"));
-			}
-
-			BackendLiaisonComp.SetObject(NewLiaisonComp);
-			BackendLiaisonComp.SetInterface(CastChecked<IMoverBackendLiaisonInterface>(NewLiaisonComp));
-			if (BackendLiaisonComp)
-			{
-				NewLiaisonComp->RegisterComponent();
-				if (!NewLiaisonComp->HasBeenInitialized())
+				UActorComponent* NewLiaisonComp = Cast<UActorComponent>(GetOwner()->FindComponentByInterface<IMoverBackendLiaisonInterface>());
+				if (!NewLiaisonComp)
 				{
-					NewLiaisonComp->InitializeComponent();
+					const FName LiaisonName(TEXT("BackendLiaisonComponent"));
+
+					// A liaison destroyed along with a previous MoverComponent (e.g. when construction scripts rerun) keeps its name
+					// until GC. NewObject would reconstruct it in place underneath anything still referencing it, so move it aside.
+					if (UObject* StaleLiaison = StaticFindObjectFast(nullptr, GetOwner(), LiaisonName))
+					{
+						const FName TrashName = MakeUniqueObjectName(GetOwner(), StaleLiaison->GetClass(), *FString::Printf(TEXT("TRASH_%s"), *LiaisonName.ToString()));
+						StaleLiaison->Rename(*TrashName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+					}
+
+					NewLiaisonComp = NewObject<UActorComponent>(GetOwner(), BackendClass, LiaisonName, RF_Transient);
+
+					NewLiaisonComp->SetNetAddressable();
+					NewLiaisonComp->SetIsReplicated(true);
+					NewLiaisonComp->RegisterComponent();
+					if (!NewLiaisonComp->HasBeenInitialized())
+					{
+						NewLiaisonComp->InitializeComponent();
+					}
 				}
-				NewLiaisonComp->SetNetAddressable();
+
+				BackendLiaisonComp.SetObject(NewLiaisonComp);
+				BackendLiaisonComp.SetInterface(Cast<IMoverBackendLiaisonInterface>(NewLiaisonComp));
+				if (BackendLiaisonComp.GetInterface() == nullptr)
+				{
+					UE_LOGF(LogMover, Error, "No backend class set on %ls as BackendClass %ls does not implement the correct interface.", *GetNameSafe(GetOwner()), *BackendClass->GetName());
+				}
+				else if (!Simulation && NewLiaisonComp->HasBeenInitialized())
+				{
+					// The liaison only provides a simulation when it initializes. One that initialized before this component
+					// existed (e.g. it outlived a previous MoverComponent) must be asked to set one up for us.
+					BackendLiaisonComp->ResetSimulation();
+				}
+
+				PushExtensionsToSimulation();
 			}
-		}
-		else
-		{
-			UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
+			else
+			{
+				UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
+			}
 		}
 	}
 
@@ -175,11 +203,19 @@ void UMoverComponent::InitializeComponent()
 
 void UMoverComponent::UninitializeComponent()
 {
-	if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(BackendLiaisonComp.GetObject()))
-	{
-		LiaisonAsComp->DestroyComponent();
-	}
+	// Before the backend is destroyed, while its simulation is certainly intact.
+	SaveRegisteredMovesForNextSimulation();
+	SaveRegisteredModifierLogicForNextSimulation();
+
+	TScriptInterface<IMoverBackendLiaisonInterface> DetachedLiaison = BackendLiaisonComp;
 	BackendLiaisonComp = nullptr;
+	if (ShouldCreateBackend())
+	{
+		if (UActorComponent* LiaisonAsComp = Cast<UActorComponent>(DetachedLiaison.GetObject()))
+		{
+			LiaisonAsComp->DestroyComponent();
+		}
+	}
 	Simulation = nullptr;
 
 	if (SimBlackboard)
@@ -211,6 +247,13 @@ void UMoverComponent::SetBackendClass(TSubclassOf<UObject> InBackendClass)
 	if (HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s is a class default or template object, so the change would apply to every instance."),
+			*GetPathName()));
+		return;
+	}
+
+	if (!ShouldCreateBackend())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetBackendClass: %s has an injected backend, so BackendClass is not used."),
 			*GetPathName()));
 		return;
 	}
@@ -324,6 +367,8 @@ void UMoverComponent::BeginPlay()
 
 	ensureMsgf(Simulation != nullptr, TEXT("MoverComponent requires a Simulation to be set during initialization. The backend should have done this already."));
 
+	CreateMixerFromProvider();
+
 	static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
 	ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
 	ModeChangeRecordSettings.FixedSize = 4;
@@ -394,35 +439,41 @@ void UMoverComponent::BeginPlay()
 		}
 	}
 	
-	if (!MovementMixer)
-	{
-		MovementMixer = NewObject<UMovementMixer>(this, TEXT("Default Movement Mixer"));
-	}
 }
 
 void UMoverComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+	SaveRegisteredMovesForNextSimulation();
+	SaveRegisteredModifierLogicForNextSimulation();
+	
+	if (!SimulationExtensions.IsEmpty() || !SimulationExtensionData.GetDataArray().IsEmpty())
+	{
+		SimulationExtensions.Empty();
+		SimulationExtensionData.Empty();
+		PushExtensionsToSimulation();
+	}
+	RemoveProviderMixer();
+	SetMovementMixer(nullptr);
+
+	// Clear the stored output frame under the write lock.
+	// A worker thread that is already inside ReadAdditionalSimulationOutputFrame finishes its read first. Readers that
+	// come after this see no frame.
+	{
+		FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_Write);
+		LastAdditionalOutputFrame.Empty();
+		bHasAdditionalOutputFrame = false;
+	}
+
 	Simulation = nullptr;
-	BackendLiaisonComp = nullptr;
 	SimBlackboard = nullptr;
 
 	Super::EndPlay(Reason);
 }
 
-void UMoverComponent::BindProcessGeneratedMovement(FMover_ProcessGeneratedMovement ProcessGeneratedMovementEvent)
-{
-	ProcessGeneratedMovement = ProcessGeneratedMovementEvent;
-}
-
-void UMoverComponent::UnbindProcessGeneratedMovement()
-{
-	ProcessGeneratedMovement.Clear();
-}
-
 void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd)
 {
 	Cmd->InputCollection.Empty();
-	
+
 	for (TObjectPtr<UObject> InputProducerComponent : InputProducers)
 	{
 		if (IsValid(InputProducerComponent))
@@ -435,7 +486,7 @@ void UMoverComponent::ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContex
 }
 
 
-void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState)
+void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverDataCollection* AdditionalOutput)
 {
 	const FMoverDefaultSyncState* MoverState = SyncState->SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 
@@ -459,16 +510,12 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 	// directly and never reaches this code path.)
 	{
 		FGameplayTagContainer CollectedTags;
-		CollectGameplayTagsFromSyncState(*SyncState, CollectedTags);
+		UE::Mover::CollectGameplayTagsFromSyncState(*SyncState, FindMovementModeByName(SyncState->MovementMode), CollectedTags);
 		const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
 		InternalGameplayTags = CollectedTags;
 		RebuildAllGameplayTags();
 		DispatchGameplayTagTransitionEvents(PreviousGameplayTags, InternalGameplayTags, {}, CachedLastSimTickTimeStep);
 	}
-
-	// Drain simulation events emitted during the sim tick (e.g. landing, movement-mode-changed) and dispatch them
-	// on the game thread
-	DispatchPendingSimulationEvents();
 
 	if (PrimaryVisualComponent)
 	{
@@ -478,20 +525,38 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		}
 	}
 
-	if (OnPostFinalize.IsBound())
-	{
-		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
-	}
+	DispatchFrameOutputs(AdditionalOutput);
 }
 
-void UMoverComponent::FinalizeUnchangedFrame()
+void UMoverComponent::FinalizeUnchangedFrame(const FMoverDataCollection* AdditionalOutput)
 {
 	CachedLastSimTickTimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 	CachedLastSimTickTimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 
-	// Drain simulation events emitted during the sim tick (e.g. landing, movement-mode-changed) and dispatch them
-	// on the game thread
+	DispatchFrameOutputs(AdditionalOutput);
+}
+
+void UMoverComponent::DispatchFrameOutputs(const FMoverDataCollection* AdditionalOutput)
+{
+	// Dispatch simulation events accumulated this tick (e.g. landing, mode changes) on the game thread.
 	DispatchPendingSimulationEvents();
+
+	// If the caller did not pass any additional output, take it from the simulation:
+	// - ChaosMover passes its output in directly.
+	// - Standalone and NetworkPrediction pass null, and the simulation holds the output.
+	// The step count check makes sure that we ingest each step's output only once.
+	// NetworkPrediction calls FinalizeUnchangedFrame on every game thread frame, even when no new step ran. Without the
+	// check, consumers would receive the same output again. For example, the montage system would stop a montage that
+	// has already finished.
+	if (!AdditionalOutput && Simulation && Simulation->GetLifetimeStepCount() != LastIngestedStepCount)
+	{
+		LastIngestedStepCount = Simulation->GetLifetimeStepCount();
+		AdditionalOutput = &Simulation->GetLastStepAdditionalOutputData();
+	}
+	if (AdditionalOutput)
+	{
+		IngestAdditionalSimulationOutput(CachedLastSimTickTimeStep, *AdditionalOutput);
+	}
 
 	if (OnPostFinalize.IsBound())
 	{
@@ -509,8 +574,18 @@ void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, c
 			// Offset the visual component so it aligns with the smoothed state transform, while leaving the actual root component in place
 			if (const FMoverDefaultSyncState* MoverState = SyncState->SyncStateCollection.FindDataByType<FMoverDefaultSyncState>())
 			{
-				FTransform ActorTransform = FTransform(MoverState->GetOrientation_WorldSpace(), MoverState->GetLocation_WorldSpace(), FVector::OneVector);
-				PrimaryVisualComponent->SetWorldTransform(BaseVisualComponentTransform * ActorTransform);	// smoothed location with base offset applied
+				const USceneComponent* AttachParent = PrimaryVisualComponent->GetAttachParent();
+
+				const FVector ParentWorldScale = AttachParent
+					? AttachParent->GetSocketTransform(PrimaryVisualComponent->GetAttachSocketName()).GetScale3D()
+					: FVector::OneVector;	// if unparented, unit scale is already correct
+
+				const FTransform SmoothedActorTransform(
+					MoverState->GetOrientation_WorldSpace(),
+					MoverState->GetLocation_WorldSpace(),
+					ParentWorldScale);
+
+				PrimaryVisualComponent->SetWorldTransform(BaseVisualComponentTransform * SmoothedActorTransform);
 			}
 		}
 	}
@@ -582,24 +657,53 @@ void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, c
 		}
 	}
 
+	// Build lifecycle params once for all modifiers discovered in this proxy update.
+	FMoverSimContext ProxySimContext;
+	ProxySimContext.Simulation = Simulation;
+	ProxySimContext.SimulationOwner = this;
+
+	FMovementModifierActivatedParams ActivationParams{ ProxySimContext, TimeStep, SyncState, AuxState };
+	FMovementModifierDeactivatedParams DeactivationParams{ ProxySimContext, TimeStep, SyncState, AuxState };
+
 	for (TSharedPtr<FMovementModifierBase> Modifier : ModifiersToStart)
 	{
 		Modifier->GenerateHandle();
-		Modifier->OnStart(MoverComp, TimeStep, SyncState, AuxState);
+
+		// Replicated modifiers carry the authority's start time through NetSerialize, so only stamp one when it is
+		// missing. Without a start time IsFinished can never retire the modifier.
+		if (Modifier->StartSimTimeMs < 0.0)
+		{
+			Modifier->StartSimTimeMs = TimeStep.BaseSimTimeMs;
+		}
+
+		Modifier->OnActivated(ActivationParams);
 	}
+
+	// Interpolated sim proxies don't run the movement mode state machine, so the context is assembled here.
+	// The blackboard is deliberately left unset: there is no in-progress simulation frame on this path.
+	FMovementModifierPreMovementParams PreMovementParams{ ProxySimContext, TimeStep };
+	FMovementModifierPostMovementParams PostMovementParams{ ProxySimContext, TimeStep, SyncState, AuxState };
 
 	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
 	{
 		if (ModifierIt->IsValid())
 		{
-			ModifierIt->Get()->OnPreMovement(this, TimeStep);
-			ModifierIt->Get()->OnPostMovement(this, TimeStep, SyncState, AuxState);
+			ModifierIt->Get()->OnPreMovement(PreMovementParams);
+			ModifierIt->Get()->OnPostMovement(PostMovementParams);
 		}
 	}
 
 	for (TSharedPtr<FMovementModifierBase> Modifier : ModifiersToEnd)
 	{
-		Modifier->OnEnd(MoverComp, TimeStep, SyncState, AuxState);
+		Modifier->OnDeactivated(DeactivationParams);
+	}
+
+	// Instanced modifiers likewise only reach this proxy through replicated state, so their activation callbacks fire here.
+	const bool bHasInstancedModifiers = !CachedSyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty() || !SyncState.InstancedMovementModifiers.GetActiveModifiers().IsEmpty();
+	if (Simulation && bHasInstancedModifiers)
+	{
+		FMovementModifierInstanceGroup::ApplyActivationChanges(CachedSyncState.InstancedMovementModifiers, SyncState.InstancedMovementModifiers,
+			Simulation->CopyRegisteredModifierLogicObjects(), ProxySimContext, TimeStep, SyncState, AuxState);
 	}
 
 	// Emit events when movement mode changes for sim proxies. Interpolated sim proxies don't run the movement 
@@ -783,53 +887,10 @@ bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 
 bool UMoverComponent::HasGameplayTagInState(const FMoverSyncState& SyncState, FGameplayTag TagToFind, bool bExactMatch) const 
 {
-	// Check loose / external tags
-	if (bExactMatch)
-	{
-		if (ExternalGameplayTags.HasTagExact(TagToFind))
-		{
-			return true;
-		}
-	}
-	else
-	{
-		if (ExternalGameplayTags.HasTag(TagToFind))
-		{
-			return true;
-		}
-	}
+	// External tags are owned by this component rather than the sync state
+	const bool bHasExternalTag = bExactMatch ? ExternalGameplayTags.HasTagExact(TagToFind) : ExternalGameplayTags.HasTag(TagToFind);
 
-	// Check active Movement Mode
-	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
-	{
-		if (ActiveMovementMode->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	// Search Movement Modifiers
-	for (auto ModifierFromSyncStateIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierFromSyncStateIt; ++ModifierFromSyncStateIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> ModifierFromSyncState = *ModifierFromSyncStateIt)
-		{
-			if (ModifierFromSyncState.IsValid() && ModifierFromSyncState->HasGameplayTag(TagToFind, bExactMatch))
-			{
-				return true;
-			}
-		}
-	}
-
-	// Search Layered Moves
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove->HasGameplayTag(TagToFind, bExactMatch))
-		{
-			return true;
-		}
-	}
-
-	return false;
+	return bHasExternalTag || UE::Mover::HasGameplayTagInSyncState(SyncState, FindMovementModeByName(SyncState.MovementMode), TagToFind, bExactMatch);
 }
 
 
@@ -926,8 +987,7 @@ void UMoverComponent::RequestStopMovement()
 
 void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartingData)
 {
-	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+	ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
 
 	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
 	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &StartingData.InputCmd, &StartingData.SyncState);
@@ -936,41 +996,11 @@ void UMoverComponent::OnPreSimulate(const FMoverTimeStep& TimeStep, const FMover
 	{
 		OnPreSimulationTick.Broadcast(TimeStep, StartingData.InputCmd);
 	}
-
-	FlushPendingMoveRegistrations();
-}
-
-void UMoverComponent::FlushPendingMoveRegistrations()
-{
-	for (const TSubclassOf<ULayeredMoveLogic>& PendingRegistrantClass : MovesPendingRegistration)
-	{
-		TObjectPtr<ULayeredMoveLogic> RegisteredMove = NewObject<ULayeredMoveLogic>(this, PendingRegistrantClass);
-		RegisteredMoves.Add(RegisteredMove);
-	}
-
-	for (const TSubclassOf<ULayeredMoveLogic>& PendingUnregistrantClass : MovesPendingUnregistration)
-	{
-		RegisteredMoves.RemoveAll([&PendingUnregistrantClass, this]
-			(const TObjectPtr<ULayeredMoveLogic>& MoveLogic)
-			{
-				if (MoveLogic->GetClass() == PendingUnregistrantClass)
-				{
-					return true;
-				}
-
-				return false;
-			});
-	}
-
-	MovesPendingRegistration.Empty();
-	MovesPendingUnregistration.Empty();
-
 }
 
 void UMoverComponent::OnPostSimulate(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartData, FMoverTickEndData& EndData)
 {
-	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
+	ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread"), __FUNCTION__);
 
 	if (OnPostMovement.IsBound())
 	{
@@ -1041,46 +1071,49 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 {
 	UpdateCachedFrameState(SyncState, AuxState);
 
-	if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
+	if (Simulation && Simulation->IsActive())
 	{
-		const bool bShouldRebaseBasedState = bDueToRollback;
-
-		if (bShouldRebaseBasedState && MoverState->GetMovementBase())
+		if (FMoverDefaultSyncState* MoverState = const_cast<FMoverDefaultSyncState*>(LastMoverDefaultSyncState))
 		{
-			// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
-			// the transform of the movement base, in case it has changed as well during the rollback.
-			MoverState->UpdateCurrentMovementBase();
-		}
+			const bool bShouldRebaseBasedState = bDueToRollback;
 
-		// The state's properties are usually worldspace already, but may need to be adjusted to match the current movement base
-		const FVector WorldLocation = MoverState->GetLocation_WorldSpace();
-		const FRotator WorldOrientation = MoverState->GetOrientation_WorldSpace();
-		const FVector WorldVelocity = MoverState->GetVelocity_WorldSpace();
+			if (bShouldRebaseBasedState && MoverState->GetMovementBase())
+			{
+				// Note that this is modifying our cached mover state from what we received from Network Prediction. We are resampling
+				// the transform of the movement base, in case it has changed as well during the rollback.
+				MoverState->UpdateCurrentMovementBase();
+			}
 
-		// Apply the desired transform to the scene component
+			// The state's properties are usually worldspace already, but may need to be adjusted to match the current movement base
+			const FVector WorldLocation = MoverState->GetLocation_WorldSpace();
+			const FRotator WorldOrientation = MoverState->GetOrientation_WorldSpace();
+			const FVector WorldVelocity = MoverState->GetVelocity_WorldSpace();
 
-		// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
-		ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
+			// Apply the desired transform to the scene component
 
-		// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
-		if (IsUsingDeferredGroupMovement())
-		{
-			// Signal to the USceneComponent that we are moving that this should be in a grouped update
-			// and not apply changes on the worker thread immediately
-			FScopedMovementUpdate MovementUpdate(
-				UpdatedComponent,
-				EScopedUpdate::DeferredGroupUpdates,
-				/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
+			// For rollbacks, we want any physics objects attached to us to come along for the ride without affecting their local state
+			ETeleportType TeleportType = bDueToRollback ? ETeleportType::TeleportPhysics : ETeleportType::None;
 
-			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
-			UpdatedComponent->ComponentVelocity = WorldVelocity;
-		}
-		else
-		{
-			FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
-			UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
-			UpdatedComponent->ComponentVelocity = WorldVelocity;
+			// If we can, then we can utilize grouped movement updates to reduce the number of calls to SendPhysicsTransform
+			if (IsUsingDeferredGroupMovement())
+			{
+				// Signal to the USceneComponent that we are moving that this should be in a grouped update
+				// and not apply changes on the worker thread immediately
+				FScopedMovementUpdate MovementUpdate(
+					UpdatedComponent,
+					EScopedUpdate::DeferredGroupUpdates,
+					/*bRequireOverlapsEventFlagToQueueOverlaps*/ true);
+
+				FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+				UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
+				UpdatedComponent->ComponentVelocity = WorldVelocity;
+			}
+			else
+			{
+				FTransform Transform(WorldOrientation, WorldLocation, UpdatedComponent->GetComponentTransform().GetScale3D());
+				UpdatedComponent->SetWorldTransform(Transform, /*bSweep*/false, nullptr, TeleportType);
+				UpdatedComponent->ComponentVelocity = WorldVelocity;
+			}
 		}
 	}
 }
@@ -1121,12 +1154,107 @@ void UMoverComponent::GetDefaultInputAndState(FMoverInputCmdContext& OutInputCmd
 
 void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 {
+	UMoverSimulation* PreviousSimulation = Simulation;
 	Simulation = &InSimulation;
 	check(Simulation->RollbackBlackboard != nullptr);
+
+	// Reset the ingested step count, because a new simulation counts its steps from zero.
+	if (PreviousSimulation != Simulation)
+	{
+		LastIngestedStepCount = 0;
+	}
 	
 	SimBlackboard = InSimulation.GetBlackboard_Mutable();
 
 	RollbackBlackboardExternalWrapper = FRollbackBlackboardExternalWrapper(*Simulation->RollbackBlackboard);
+
+	// Carry over a replaced simulation's logic objects rather than making new ones. Sync state kept by the backend (and
+	// any history of it) still points at those objects, and nothing but the owning simulation keeps them alive.
+	if (PreviousSimulation && PreviousSimulation != Simulation)
+	{
+		for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : PreviousSimulation->CopyRegisteredMoveLogicObjects())
+		{
+			if (!Simulation->IsMoveLogicClassRegistered(MoveLogicObject->GetClass()))
+			{
+				Simulation->RegisterMoveLogicObject(MoveLogicObject);
+			}
+		}
+	}
+
+	// Register moves that were registered, or saved from a previous simulation, while this component had no simulation.
+	for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : MovesAwaitingSimulation)
+	{
+		if (MoveLogicObject && !Simulation->IsMoveLogicClassRegistered(MoveLogicObject->GetClass()))
+		{
+			Simulation->RegisterMoveLogicObject(MoveLogicObject);
+		}
+	}
+
+	MovesAwaitingSimulation.Reset();
+
+	// Instanced modifier logic is carried over the same way, for the same reason.
+	if (PreviousSimulation && PreviousSimulation != Simulation)
+	{
+		Simulation->RegisterMissingModifierLogicObjects(PreviousSimulation->CopyRegisteredModifierLogicObjects());
+	}
+
+	Simulation->RegisterMissingModifierLogicObjects(ModifierLogicAwaitingSimulation);
+	ModifierLogicAwaitingSimulation.Reset();
+
+	PushExtensionsToSimulation();
+
+	if (MovementMixer)
+	{
+		Simulation->SetPendingMovementMixer(MovementMixer);
+	}
+}
+
+void UMoverComponent::SaveRegisteredModifierLogicForNextSimulation()
+{
+	if (!Simulation)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<UMovementModifierLogic>& LogicObject : Simulation->CopyRegisteredModifierLogicObjects())
+	{
+		if (!IsModifierLogicAwaitingSimulation(LogicObject->GetClass()))
+		{
+			ModifierLogicAwaitingSimulation.Add(LogicObject);
+		}
+	}
+}
+
+bool UMoverComponent::IsModifierLogicAwaitingSimulation(const UClass* LogicClass) const
+{
+	return ModifierLogicAwaitingSimulation.ContainsByPredicate([LogicClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+		{
+			return LogicObject && (LogicObject->GetClass() == LogicClass);
+		});
+}
+
+void UMoverComponent::SaveRegisteredMovesForNextSimulation()
+{
+	if (!Simulation)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject : Simulation->CopyRegisteredMoveLogicObjects())
+	{
+		if (!IsMoveAwaitingSimulation(MoveLogicObject->GetClass()))
+		{
+			MovesAwaitingSimulation.Add(MoveLogicObject);
+		}
+	}
+}
+
+bool UMoverComponent::IsMoveAwaitingSimulation(const UClass* MoveClass) const
+{
+	return MovesAwaitingSimulation.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject)
+		{
+			return MoveLogicObject && (MoveLogicObject->GetClass() == MoveClass);
+		});
 }
 
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
@@ -1181,6 +1309,9 @@ void UMoverComponent::UpdateBasedMovementScheduling(const FMoverTickEndData& Sim
 			UBasedMovementUtils::AddTickDependency(BasedMovementTickFunction, SyncStateDynamicBase);
 			MovementBaseDependency = SyncStateDynamicBase;
 		}
+
+		// Make sure we run a based movement check after movement has occurred and applied
+		FindTickFunction(EMoverTickPhase::ApplyState).AddLaterTickFunction(BasedMovementTickFunction);
 	}
 	else
 	{
@@ -1235,7 +1366,7 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 	// Mover Gameplay Tag Logging
 	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(GetOwner()), GetOwner() && GetOwner()->GetWorld() ? *GetOwner()->GetWorld()->GetOutermost()->GetName() : TEXT("null"));
 	const FString DebugActorRole = GetOwner() ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()) : FString(TEXT("null"));
-	MOVER_TAG_LOG(LogMover, "[GT:RollbackNotify] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
+	MOVER_TAG_LOGF(LogMover, "[GT:RollbackNotify] Actor=%ls Role=%ls Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
 		*DebugActorName, *DebugActorRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true,
 		CachedLastSimTickTimeStep.ServerFrame, CachedLastSimTickTimeStep.BaseSimTimeMs);
 
@@ -1303,32 +1434,47 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 	bool bDidFindAnyProblems = false;
 	bool bIsAsyncBackend = false;
 
-	// Verify backend liaison
-	if (!BackendClass)
+	// Verify backend liaison (skipped when ShouldCreateBackend() returns false, e.g. when the
+	// backend is injected externally via SetBackend rather than constructed from BackendClass).
+	if (ShouldCreateBackend())
 	{
-		Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
-	{
-		Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
-			FText::FromString(BackendClass->GetName()),
-			FText::FromString(GetNameSafe(GetOwner()))));
-
-		bDidFindAnyProblems = true;
-	}
-	else
-	{
-		IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
-		if (BackendCDOAsInterface)
+		if (!BackendClass)
 		{
-			bIsAsyncBackend = BackendCDOAsInterface->IsAsync();
-			if (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+			Context.AddError(FText::Format(LOCTEXT("MissingBackendClassError", "No BackendClass property specified on {0}. Mover actor will not function."),
+				FText::FromString(GetNameSafe(GetOwner()))));
+
+			bDidFindAnyProblems = true;
+		}
+		else if (!BackendClass->ImplementsInterface(UMoverBackendLiaisonInterface::StaticClass()))
+		{
+			Context.AddError(FText::Format(LOCTEXT("InvalidBackendClassError", "BackendClass {0} on {1} does not implement IMoverBackendLiaisonInterface. Mover actor will not function."),
+				FText::FromString(BackendClass->GetName()),
+				FText::FromString(GetNameSafe(GetOwner()))));
+
+			bDidFindAnyProblems = true;
+		}
+		else
+		{
+			IMoverBackendLiaisonInterface* BackendCDOAsInterface = Cast<IMoverBackendLiaisonInterface>(BackendClass->GetDefaultObject());
+			if (BackendCDOAsInterface)
 			{
-				bDidFindAnyProblems = true;
+				bIsAsyncBackend = BackendCDOAsInterface->IsAsync();
+				if (BackendCDOAsInterface->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+				{
+					bDidFindAnyProblems = true;
+				}
 			}
+		}
+	}
+	else if (IMoverBackendLiaisonInterface* InjectedBackend = BackendLiaisonComp.GetInterface())
+	{
+		// Backend was injected externally. Use the live instance to validate async compatibility
+		// and run the backend's own data validation, preserving the checks that ShouldCreateBackend()
+		// would have provided.
+		bIsAsyncBackend = InjectedBackend->IsAsync();
+		if (InjectedBackend->ValidateData(Context, *this) == EDataValidationResult::Invalid)
+		{
+			bDidFindAnyProblems = true;
 		}
 	}
 
@@ -1641,21 +1787,33 @@ void UMoverComponent::RefreshSharedSettings()
 }
 
 
-const TArray<TObjectPtr<ULayeredMoveLogic>>* UMoverComponent::GetRegisteredMoves() const
-{
-	return &RegisteredMoves;
-}
-
 void UMoverComponent::K2_RegisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
 {
-	MovesPendingUnregistration.Remove(MoveClass);
-	if (!MovesPendingRegistration.Contains(MoveClass))
+	if (!MoveClass)
 	{
-		const bool bAlreadyRegistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
-		if (!bAlreadyRegistered)
-		{
-			MovesPendingRegistration.AddUnique(MoveClass);
-		}
+		return;
+	}
+
+	const bool bIsAlreadyRegistered = Simulation ? Simulation->IsMoveLogicClassRegistered(MoveClass) : IsMoveAwaitingSimulation(MoveClass);
+	if (bIsAlreadyRegistered)
+	{
+		UE_LOGF(LogMover, Verbose, "%ls: layered move logic %ls is already registered. The duplicate registration is ignored.",
+			*GetNameSafe(GetOwner()),
+			*MoveClass->GetName());
+
+		return;
+	}
+
+	// The logic object is created here because the simulation may tick on a thread that can't create UObjects.
+	ULayeredMoveLogic* MoveLogicObject = NewObject<ULayeredMoveLogic>(this, MoveClass);
+
+	if (Simulation)
+	{
+		Simulation->RegisterMoveLogicObject(MoveLogicObject);
+	}
+	else
+	{
+		MovesAwaitingSimulation.Add(MoveLogicObject);
 	}
 }
 
@@ -1669,14 +1827,71 @@ void UMoverComponent::K2_RegisterMoves(TArray<TSubclassOf<ULayeredMoveLogic>> Mo
 
 void UMoverComponent::K2_UnregisterMove(TSubclassOf<ULayeredMoveLogic> MoveClass)
 {
-	MovesPendingRegistration.Remove(MoveClass);
-	if (!MovesPendingUnregistration.Contains(MoveClass))
+	if (Simulation)
 	{
-		const bool bAlreadyUnregistered = RegisteredMoves.ContainsByPredicate([MoveClass](const TObjectPtr<ULayeredMoveLogic>& Move) { return Move->GetClass() == MoveClass; });
-		if (!bAlreadyUnregistered)
-		{
-			MovesPendingUnregistration.AddUnique(MoveClass);
-		}
+		Simulation->UnregisterMoveLogicClass(MoveClass);
+	}
+	else
+	{
+		MovesAwaitingSimulation.RemoveAll([&MoveClass](const TObjectPtr<ULayeredMoveLogic>& MoveLogicObject)
+			{
+				return !MoveLogicObject || (MoveLogicObject->GetClass() == MoveClass);
+			});
+	}
+}
+
+void UMoverComponent::K2_RegisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	if (!LogicClass)
+	{
+		return;
+	}
+
+	// NewObject can't create these: abstract classes assert, and deprecated or replaced (stale Blueprint) classes mustn't be used.
+	if (LogicClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE_LOGF(LogMover, Error, "%ls: instanced movement modifier logic %ls is abstract or out of date and can't be registered.",
+			*GetNameSafe(GetOwner()),
+			*LogicClass->GetName());
+
+		return;
+	}
+
+	const bool bIsAlreadyRegistered = Simulation ? Simulation->IsModifierLogicClassRegistered(LogicClass) : IsModifierLogicAwaitingSimulation(LogicClass);
+	if (bIsAlreadyRegistered)
+	{
+		UE_LOGF(LogMover, Verbose, "%ls: instanced movement modifier logic %ls is already registered. The duplicate registration is ignored.",
+			*GetNameSafe(GetOwner()),
+			*LogicClass->GetName());
+
+		return;
+	}
+
+	// Created here because the simulation may tick on a thread that can't create UObjects.
+	UMovementModifierLogic* LogicObject = NewObject<UMovementModifierLogic>(this, LogicClass);
+
+	if (Simulation)
+	{
+		Simulation->RegisterModifierLogicObject(LogicObject);
+	}
+	else
+	{
+		ModifierLogicAwaitingSimulation.Add(LogicObject);
+	}
+}
+
+void UMoverComponent::K2_UnregisterModifier(TSubclassOf<UMovementModifierLogic> LogicClass)
+{
+	if (Simulation)
+	{
+		Simulation->UnregisterModifierLogicClass(LogicClass);
+	}
+	else
+	{
+		ModifierLogicAwaitingSimulation.RemoveAll([&LogicClass](const TObjectPtr<UMovementModifierLogic>& LogicObject)
+			{
+				return !LogicObject || (LogicObject->GetClass() == LogicClass);
+			});
 	}
 }
 
@@ -1747,7 +1962,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueLayeredMove)
 		FLayeredMoveBase* MoveAsBasePtr = reinterpret_cast<FLayeredMoveBase*>(MovePtr);
 		FLayeredMoveBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove));
+		P_THIS->QueueLayeredMove(FQueueLayeredMoveParams(TSharedPtr<FLayeredMoveBase>(ClonedMove)));
 	}
 
 	P_NATIVE_END;
@@ -1769,22 +1984,27 @@ void UMoverComponent::ScheduleLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMo
 	}
 }
 
-void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
+void UMoverComponent::QueueLayeredMove(const FQueueLayeredMoveParams& Params)
 {
 	// Temporarily disabled for standalone async support
-	//ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase>) should only be called from the game thread. Inspect code for incorrect calls."));
+	//ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueLayeredMove should only be called from the game thread. Inspect code for incorrect calls."));
 
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueLayeredMove was unexpectedly called with a null backend liaison component. The move will be ignored.")))
 	{
-		if (ensure(LayeredMove.IsValid()))
+		if (ensure(Params.Move.IsValid()))
 		{
 			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 			// TimeStep.StepMs is not used by UE::Mover::ScheduleMove so we don't set it here
-			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, LayeredMove));
+			QueueScheduledLayeredMove(UE::Mover::MakeScheduledMoveForNextFrame(BackendLiaisonComp, TimeStep, Params.Move));
 		}
 	}
+}
+
+void UMoverComponent::QueueLayeredMove(TSharedPtr<FLayeredMoveBase> LayeredMove)
+{
+	QueueLayeredMove(FQueueLayeredMoveParams(LayeredMove));
 }
 
 void UMoverComponent::QueueScheduledLayeredMove(const FScheduledLayeredMove& ScheduledLayeredMove)
@@ -1827,29 +2047,72 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueMovementModifier)
 		FMovementModifierBase* MoveAsBasePtr = reinterpret_cast<FMovementModifierBase*>(MovePtr);
 		FMovementModifierBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		FMovementModifierHandle ModifierID = P_THIS->QueueMovementModifier(TSharedPtr<FMovementModifierBase>(ClonedMove));
+		FMovementModifierHandle ModifierID = P_THIS->QueueModifier(FQueueModifierParams(TSharedPtr<FMovementModifierBase>(ClonedMove)));
 		*static_cast<FMovementModifierHandle*>(RESULT_PARAM) = ModifierID;
 	}
 
 	P_NATIVE_END;
 }
 
-FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+FMovementModifierHandle UMoverComponent::QueueModifier(const FQueueModifierParams& Params)
 {
 	if (Simulation)
 	{
-		return Simulation->QueueMovementModifier(Modifier);
+		return Simulation->QueueMovementModifier(Params.Modifier);
 	}
 
 	return FMovementModifierHandle(MODIFIER_INVALID_HANDLE);
 }
 
-void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+FMoverInstanceHandle UMoverComponent::QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params)
+{
+	if (Simulation)
+	{
+		return Simulation->QueueInstancedMovementModifier(Params);
+	}
+
+	return FMoverInstanceHandle();
+}
+
+void UMoverComponent::CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle)
+{
+	if (Simulation)
+	{
+		Simulation->CancelInstancedMovementModifier(Handle);
+	}
+}
+
+const FMovementModifierInstance* UMoverComponent::FindInstancedMovementModifier(const FMoverInstanceHandle& Handle) const
+{
+	return GetSyncState().InstancedMovementModifiers.FindActiveModifier(Handle);
+}
+
+const FMovementModifierInstance* UMoverComponent::FindInstancedMovementModifierByLogicClass(const UClass* LogicClass) const
+{
+	return GetSyncState().InstancedMovementModifiers.FindActiveModifierByLogicClass(LogicClass);
+}
+
+FMovementModifierHandle UMoverComponent::QueueMovementModifier(TSharedPtr<FMovementModifierBase> Modifier)
+{
+	return QueueModifier(FQueueModifierParams(Modifier));
+}
+
+void UMoverComponent::CancelModifier(FMovementModifierHandle ModifierHandle)
 {
 	if (Simulation)
 	{
 		Simulation->CancelModifierFromHandle(ModifierHandle);
 	}
+}
+
+void UMoverComponent::K2_CancelModifier(FMovementModifierHandle ModifierHandle)
+{
+	CancelModifier(ModifierHandle);
+}
+
+void UMoverComponent::CancelModifierFromHandle(FMovementModifierHandle ModifierHandle)
+{
+	CancelModifier(ModifierHandle);
 }
 
 void UMoverComponent::CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch)
@@ -1895,7 +2158,7 @@ DEFINE_FUNCTION(UMoverComponent::execK2_QueueInstantMovementEffect)
 		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
 		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
 
-		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove));
+		P_THIS->QueueInstantMovementEffect(FQueueInstantMovementEffectParams(TSharedPtr<FInstantMovementEffect>(ClonedMove)));
 	}
 
 	P_NATIVE_END;
@@ -1956,20 +2219,25 @@ void UMoverComponent::QueueInstantMovementEffect_Internal(const FMoverTimeStep& 
 	}
 }
 
-void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+void UMoverComponent::QueueInstantMovementEffect(const FQueueInstantMovementEffectParams& Params)
 {
-	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>) should only be called from the game thread. Inspect code for incorrect calls."));
+	ensureMsgf(IsInGameThread(), TEXT("UMoverComponent::QueueInstantMovementEffect should only be called from the game thread. Inspect code for incorrect calls."));
 	FMoverTimeStep TimeStep;
 	if (ensureMsgf(BackendLiaisonComp, TEXT("UMoverComponent::QueueInstantMovementEffect was unexpectedly called with a null backend liaison component. The instant movement effect will be ignored.")))
 	{
-		if (ensure(InstantMovementEffect.IsValid()))
+		if (ensure(Params.Effect.IsValid()))
 		{
 			TimeStep.BaseSimTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
 			TimeStep.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
 			// TimeStep.StepMs is not used by UE::Mover::MakeScheduledEffect so we don't set it here
-			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, InstantMovementEffect));
+			QueueScheduledInstantMovementEffect(UE::Mover::MakeScheduledEffectForNextFrame(BackendLiaisonComp, TimeStep, Params.Effect));
 		}
 	}
+}
+
+void UMoverComponent::QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect> InstantMovementEffect)
+{
+	QueueInstantMovementEffect(FQueueInstantMovementEffectParams(InstantMovementEffect));
 }
 
 void UMoverComponent::QueueScheduledInstantMovementEffect(const FScheduledInstantMovementEffect& InstantMovementEffect)
@@ -2063,9 +2331,21 @@ const FLayeredMoveBase* UMoverComponent::FindActiveLayeredMoveByType(const UScri
 	return CachedSyncState.LayeredMoves.FindActiveMove(LayeredMoveStructType);
 }
 
+void UMoverComponent::K2_QueueModeChange(const FModeChangeParams& Params)
+{
+	QueueModeChange(Params);
+}
+
+void UMoverComponent::QueueModeChange(const FModeChangeParams& Params)
+{
+	// DoQueueNextMode remains the terminal virtual hook, so subclass overrides still run
+	// regardless of which public entry point was used.
+	DoQueueNextMode(Params.DesiredModeName, Params.bShouldReenter);
+}
+
 void UMoverComponent::QueueNextMode(FName DesiredModeName, bool bShouldReenter)
 {
-	DoQueueNextMode(DesiredModeName, bShouldReenter);
+	QueueModeChange({ DesiredModeName, bShouldReenter });
 }
 
 void UMoverComponent::DoQueueNextMode(FName DesiredModeName, bool bShouldReenter)
@@ -2137,16 +2417,13 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 
 bool UMoverComponent::RemoveMovementMode(FName ModeName)
 {
-	TObjectPtr<UBaseMovementMode>* ModeToRemove = MovementModes.Find(ModeName);
+	// The removed mode is not marked as garbage: callers may add the same instance back (e.g. remove then re-add,
+	// or AddMovementModeFromObject replacing a mode with itself), and GC would then null it out of MovementModes.
+	// Once neither this component nor the simulation references it, GC reclaims it.
 	const bool ModeRemoved = MovementModes.Remove(ModeName) > 0;
-	if (ModeRemoved && ModeToRemove)
+	if (ModeRemoved && Simulation)
 	{
-		if (Simulation)
-		{
-			Simulation->UnregisterMovementMode({ ModeName });
-		}
-
-		ModeToRemove->Get()->ConditionalBeginDestroy();
+		Simulation->UnregisterMovementMode({ ModeName });
 	}
 	
 	return ModeRemoved; 
@@ -2290,6 +2567,26 @@ void UMoverComponent::SetPrimaryVisualComponent(USceneComponent* SceneComponent)
 	}
 }
 
+FVector UMoverComponent::GetLocation() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetLocation_WorldSpace() : FVector::ZeroVector;
+}
+
+FQuat UMoverComponent::GetQuat() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetOrientation_WorldSpace().Quaternion() : FQuat::Identity;
+}
+
+FRotator UMoverComponent::GetRotation() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetOrientation_WorldSpace() : FRotator::ZeroRotator;
+}
+
+FVector UMoverComponent::GetAngularVelocity() const
+{
+	return LastMoverDefaultSyncState ? LastMoverDefaultSyncState->GetAngularVelocityDegrees_WorldSpace() : FVector::ZeroVector;
+}
+
 FVector UMoverComponent::GetVelocity() const
 { 
 	if (LastMoverDefaultSyncState)
@@ -2415,6 +2712,24 @@ void UMoverComponent::SetUseDeferredGroupMovement(bool bEnable)
 	bUseDeferredGroupMovement = bEnable;
 
 	// TODO update any necessary dependencies as needed
+}
+
+EMoverOperationalMode UMoverComponent::GetOperationalMode() const
+{
+	if (Simulation)
+	{
+		return Simulation->GetOperationalMode();
+	}
+
+	return EMoverOperationalMode::Active;
+}
+
+void UMoverComponent::SetOperationalMode(const EMoverOperationalMode InState)
+{
+	if (Simulation)
+	{
+		Simulation->SetOperationalMode(InState);
+	}
 }
 
 bool UMoverComponent::IsUsingDeferredGroupMovement() const
@@ -2592,6 +2907,24 @@ FName UMoverComponent::GetMovementModeName() const
 	return MoverSyncStateDoubleBuffer.GetReadable().MovementMode;
 }
 
+float UMoverComponent::GetCurrentMovementModeTime() const
+{
+	const FName NextModeName = Simulation ? Simulation->GetNextModeName() : NAME_None;
+	if (NextModeName != NAME_None && NextModeName != GetMovementModeName())
+	{
+		return 0.0f;
+	}
+
+	FMovementModeChangeRecord ModeChangeRecord;
+	if (!RollbackBlackboardExternalWrapper.TryGet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord))
+	{
+		return FMath::Max(0.0f, static_cast<float>(CachedLastSimTickTimeStep.BaseSimTimeMs / 1000.0));
+	}
+
+	const double ElapsedTimeMs = CachedLastSimTickTimeStep.BaseSimTimeMs - ModeChangeRecord.SimTimeMs;
+	return FMath::Max(0.0f, static_cast<float>(ElapsedTimeMs / 1000.0));
+}
+
 FName UMoverComponent::GetNextMovementModeName() const
 {
 	if (Simulation)
@@ -2636,6 +2969,55 @@ bool UMoverComponent::HasValidCachedState() const
 const FMoverSyncState& UMoverComponent::GetSyncState() const
 {
 	return MoverSyncStateDoubleBuffer.GetReadable();
+}
+
+void UMoverComponent::IngestAdditionalSimulationOutput(const FMoverTimeStep& TimeStep, const FMoverDataCollection& Data)
+{
+	{
+		// Store a deep copy of the data under the write lock. The copy is independent of the backend's collection,
+		// which the backend overwrites on the next frame.
+		// Release the lock before the delegates below fire, because a handler may read the frame back from this
+		// component, from any thread.
+		FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_Write);
+		LastAdditionalOutputFrame = Data;
+		LastAdditionalOutputFrameTimeStep = TimeStep;
+		bHasAdditionalOutputFrame = true;
+	}
+
+	SetAdditionalSimulationOutput(Data);
+	OnAdditionalSimulationOutput.Broadcast(TimeStep, Data);
+
+	// Update montage playback right after the output is set:
+	// - In sim-master mode, this drives the authoritative animation position.
+	// - In predictive mode, this corrects drift for montages that the game thread started early.
+	if (const FMoverSimDrivenMontageData* MontageData = Data.FindDataByType<FMoverSimDrivenMontageData>())
+	{
+		FlushMontageStates(*MontageData);
+	}
+}
+
+bool UMoverComponent::ReadAdditionalSimulationOutputFrame(TFunctionRef<void(const FMoverTimeStep& TimeStep, const FMoverDataCollection& AdditionalOutputData)> Reader) const
+{
+	// Hold the read lock while Reader runs, so that an ingest or EndPlay cannot replace the frame in the middle of the
+	// read.
+	FRWScopeLock Lock(AdditionalOutputFrameLock, SLT_ReadOnly);
+	if (!bHasAdditionalOutputFrame)
+	{
+		return false;
+	}
+	Reader(LastAdditionalOutputFrameTimeStep, LastAdditionalOutputFrame);
+	return true;
+}
+
+const FMoverDataStructBase* UMoverComponent::GetAdditionalSimulationOutput(const UScriptStruct* DataStructType) const
+{
+	// No lock needed here: only the game thread writes the frame, and this function only runs on the game thread.
+	// From other threads, use ReadAdditionalSimulationOutputFrame, which takes the read lock.
+	if (!ensureMsgf(IsInGameThread(), TEXT("%hs must only be called on the game thread; use ReadAdditionalSimulationOutputFrame from other threads"), __FUNCTION__))
+	{
+		return nullptr;
+	}
+	return bHasAdditionalOutputFrame ? LastAdditionalOutputFrame.FindDataByType(DataStructType) : nullptr;
 }
 
 bool UMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHitResult) const
@@ -2757,28 +3139,35 @@ UBaseMovementMode* UMoverComponent::GetActiveModeInternal(TSubclassOf<UBaseMovem
 
 bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams)
 {
-	// Find registered type for class passed in
-	TObjectPtr<ULayeredMoveLogic> FoundRegisteredMoveLogic = nullptr;
-	for (TObjectPtr<ULayeredMoveLogic> RegisteredMoveLogic : RegisteredMoves)
+	if (!MoveLogicClass)
 	{
-		if (RegisteredMoveLogic.GetClass()->IsChildOf(MoveLogicClass))
-		{
-			FoundRegisteredMoveLogic = RegisteredMoveLogic;
-			break;
-		}
+		UE_LOGF(LogMover, Warning, "A layered move activation with no logic class was queued on %ls. The layered move will not be queued for activation.",
+			*GetNameSafe(GetOwner()));
+
+		return false;
 	}
-			
-	ULayeredMoveLogic* ActiveMoveLogic;
+
+	if (!Simulation)
+	{
+		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls before it had a simulation. The layered move will not be queued for activation.",
+			*MoveLogicClass->GetName(),
+			*GetNameSafe(GetOwner()));
+
+		return false;
+	}
+
+	// Find the registered logic that satisfies the class passed in. The simulation binds the move to this same object, so
+	// its data type (which may differ from its class default object's) decides the data to create.
+	const ULayeredMoveLogic* FoundMoveLogic = Simulation->FindRegisteredMoveLogicObject(MoveLogicClass);
+
 	TSharedPtr<FLayeredMoveInstancedData> QueuedInstancedData;
 
-	if (FoundRegisteredMoveLogic)
+	if (FoundMoveLogic)
 	{
-		ActiveMoveLogic = FoundRegisteredMoveLogic;
-
-		const UScriptStruct* InstancedDataType = FoundRegisteredMoveLogic->GetInstancedDataType();
+		const UScriptStruct* InstancedDataType = FoundMoveLogic->GetInstancedDataType();
 		if (InstancedDataType && InstancedDataType->IsChildOf(FLayeredMoveInstancedData::StaticStruct()))
 		{
-			TCheckedObjPtr<UScriptStruct> DataStructType = FoundRegisteredMoveLogic->GetInstancedDataType();
+			TCheckedObjPtr<UScriptStruct> DataStructType = FoundMoveLogic->GetInstancedDataType();
 			FLayeredMoveInstancedData* NewMove = (FLayeredMoveInstancedData*)FMemory::Malloc(DataStructType->GetCppStructOps()->GetSize());
 			DataStructType->InitializeStruct(NewMove);
 
@@ -2801,7 +3190,7 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 		{
 			UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls but the move was NOT queued since it did not have valid data. InstancedDataStructType on Move Logic needs to be a FLayeredMoveInstancedData or child struct of.",
 				*MoveLogicClass->GetName(),
-				*GetOwner()->GetName());
+				*GetNameSafe(GetOwner()));
 			
 			return false;
 		}
@@ -2810,18 +3199,15 @@ bool UMoverComponent::MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogi
 	{
 		UE_LOGF(LogMover, Warning, "%ls activation was queued on %ls and the move was not registered. Any move activated on a MoverComponent Needs to be Registered with the MoverCompoent. The layered move will not be queued for activation.",
 			*MoveLogicClass->GetName(),
-			*GetOwner()->GetName());
+			*GetNameSafe(GetOwner()));
 			
 		return false;
 	}
 	
-	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), ActiveMoveLogic);
+	// Queued by class: the simulation binds the move to its registered logic when it consumes the queue.
+	const TSharedPtr<FLayeredMoveInstance> ActiveMoveToQueue = MakeShared<FLayeredMoveInstance>(QueuedInstancedData.ToSharedRef(), FoundMoveLogic->GetClass());
+	Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
 
-	if (Simulation)
-	{
-		Simulation->QueueLayeredMoveInstance(ActiveMoveToQueue);
-	}
-	
 	return true;
 }
 
@@ -2855,14 +3241,7 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
 	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
-	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
-
-	// Flush montage states immediately after additional output is set, this drives the position of animation progress (in sim master mode)
-	// or adjusts their position to prevent drift (when GT is allowed to predictively start playing montages, non sim master mode)
-	if (const FMoverSimDrivenMontageData* MontageData = OutputData.AdditionalOutputData.FindDataByType<FMoverSimDrivenMontageData>())
-	{
-		FlushMontageStates(*MontageData);
-	}
+	IngestAdditionalSimulationOutput(TimeStep, OutputData.AdditionalOutputData);
 }
 
 void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
@@ -3115,6 +3494,162 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 	}
 }
 
+FMoverTickFunctionRef UMoverComponent::FindTickFunction(EMoverTickPhase MoverTickPhase) const
+{
+	return BackendLiaisonComp ? BackendLiaisonComp->FindTickFunction(MoverTickPhase) : FMoverTickFunctionRef();
+}
+
+namespace
+{
+	int32 FindSimulationExtensionIndex(const TArray<FMoverSimulationExtensionEntry>& Extensions, FName Name)
+	{
+		return Extensions.IndexOfByPredicate([Name](const FMoverSimulationExtensionEntry& Entry) { return Entry.Name == Name; });
+	}
+
+}
+
+bool UMoverComponent::AddSimulationExtension(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertAfter)
+{
+	if (Name.IsNone() || FindSimulationExtensionIndex(SimulationExtensions, Name) != INDEX_NONE)
+	{
+		UE_LOGF(LogMover, Warning, "%ls: simulation extension '%ls' is %ls; not added.", *GetNameSafe(GetOwner()), *Name.ToString(), Name.IsNone() ? TEXT("unnamed") : TEXT("already registered"));
+		return false;
+	}
+
+	int32 InsertIndex = SimulationExtensions.Num();
+	if (!InsertAfter.IsNone())
+	{
+		const int32 AnchorIndex = FindSimulationExtensionIndex(SimulationExtensions, InsertAfter);
+		if (AnchorIndex != INDEX_NONE)
+		{
+			InsertIndex = AnchorIndex + 1;
+		}
+		else
+		{
+			UE_LOGF(LogMover, Warning, "%ls: no simulation extension named '%ls' to insert '%ls' after; appending.", *GetNameSafe(GetOwner()), *InsertAfter.ToString(), *Name.ToString());
+		}
+	}
+	SimulationExtensions.Insert({ Name, MoveTemp(Extension) }, InsertIndex);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+bool UMoverComponent::AddSimulationExtensionBefore(FName Name, TSharedRef<IMoverSimulationExtension> Extension, FName InsertBefore)
+{
+	if (Name.IsNone() || FindSimulationExtensionIndex(SimulationExtensions, Name) != INDEX_NONE)
+	{
+		UE_LOGF(LogMover, Warning, "%ls: simulation extension '%ls' is %ls; not added.", *GetNameSafe(GetOwner()), *Name.ToString(), Name.IsNone() ? TEXT("unnamed") : TEXT("already registered"));
+		return false;
+	}
+
+	int32 InsertIndex = SimulationExtensions.Num();
+	const int32 AnchorIndex = FindSimulationExtensionIndex(SimulationExtensions, InsertBefore);
+	if (AnchorIndex != INDEX_NONE)
+	{
+		InsertIndex = AnchorIndex;
+	}
+	else
+	{
+		UE_LOGF(LogMover, Warning, "%ls: no simulation extension named '%ls' to insert '%ls' before; appending.", *GetNameSafe(GetOwner()), *InsertBefore.ToString(), *Name.ToString());
+	}
+	SimulationExtensions.Insert({ Name, MoveTemp(Extension) }, InsertIndex);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+bool UMoverComponent::RemoveSimulationExtension(FName Name)
+{
+	const int32 Index = FindSimulationExtensionIndex(SimulationExtensions, Name);
+	if (Index == INDEX_NONE)
+	{
+		return false;
+	}
+	SimulationExtensions.RemoveAt(Index);
+	PushExtensionsToSimulation();
+	return true;
+}
+
+TSharedPtr<IMoverSimulationExtension> UMoverComponent::FindSimulationExtension(FName Name) const
+{
+	const int32 Index = FindSimulationExtensionIndex(SimulationExtensions, Name);
+	return Index != INDEX_NONE ? TSharedPtr<IMoverSimulationExtension>(SimulationExtensions[Index].Extension) : nullptr;
+}
+
+void UMoverComponent::SetSimulationExtensionData(const FMoverDataStructBase& Data)
+{
+	SimulationExtensionData.AddDataByCopy(&Data);
+	PushExtensionsToSimulation();
+}
+
+bool UMoverComponent::RemoveSimulationExtensionData(const UScriptStruct* DataStructType)
+{
+	if (!SimulationExtensionData.RemoveDataByType(DataStructType))
+	{
+		return false;
+	}
+	PushExtensionsToSimulation();
+	return true;
+}
+
+void UMoverComponent::PushExtensionsToSimulation()
+{
+	if (Simulation)
+	{
+		TArray<TSharedRef<IMoverSimulationExtension>> Extensions;
+		Extensions.Reserve(SimulationExtensions.Num());
+		for (const FMoverSimulationExtensionEntry& Entry : SimulationExtensions)
+		{
+			Extensions.Add(Entry.Extension);
+		}
+		Simulation->SetPendingExtensions(MoveTemp(Extensions), SimulationExtensionData);
+	}
+}
+
+void UMoverComponent::SetMovementMixer(TSharedPtr<FMovementMixer> Mixer)
+{
+	MovementMixer = MoveTemp(Mixer);
+	if (Simulation)
+	{
+		Simulation->SetPendingMovementMixer(MovementMixer);
+	}
+}
+
+void UMoverComponent::SetMovementMixerProvider(UMovementMixerProvider* Provider)
+{
+	// Compare against the configured provider. The active provider is only set once BeginPlay has created its mixer.
+	if (Provider == MovementMixerProvider)
+	{
+		return;
+	}
+	RemoveProviderMixer();
+	MovementMixerProvider = Provider;
+	if (HasBegunPlay())
+	{
+		CreateMixerFromProvider();
+	}
+}
+
+void UMoverComponent::CreateMixerFromProvider()
+{
+	if (MovementMixerProvider == nullptr)
+	{
+		return;
+	}
+	ActiveMixerProvider = MovementMixerProvider;
+	SetMovementMixer(ActiveMixerProvider->CreateMixer(*this));
+}
+
+void UMoverComponent::RemoveProviderMixer()
+{
+	if (ActiveMixerProvider == nullptr)
+	{
+		return;
+	}
+	ActiveMixerProvider->OnMixerRemoved(*this);
+	ActiveMixerProvider = nullptr;
+	SetMovementMixer(nullptr);
+}
+
 FGameplayTagContainer UMoverComponent::GetGameplayTags() const
 {
 	if ((BackendLiaisonComp && BackendLiaisonComp->IsAsync()) || MoverComponentCVars::UseSnapshotGameplayTagsForSyncBackend != 0)
@@ -3122,8 +3657,9 @@ FGameplayTagContainer UMoverComponent::GetGameplayTags() const
 		return AllGameplayTags;
 	}
 
+	const FMoverSyncState& SyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	FGameplayTagContainer LiveTags;
-	CollectGameplayTagsFromSyncState(MoverSyncStateDoubleBuffer.GetReadable(), LiveTags);
+	UE::Mover::CollectGameplayTagsFromSyncState(SyncState, FindMovementModeByName(SyncState.MovementMode), LiveTags);
 	LiveTags.AppendTags(ExternalGameplayTags);
 	return LiveTags;
 }
@@ -3132,30 +3668,6 @@ void UMoverComponent::RebuildAllGameplayTags()
 {
 	AllGameplayTags = InternalGameplayTags;
 	AllGameplayTags.AppendTags(ExternalGameplayTags);
-}
-
-void UMoverComponent::CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
-{
-	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
-	{
-		ActiveMovementMode->GetGameplayTags(OutTags);
-	}
-
-	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
-	{
-		if (const TSharedPtr<FMovementModifierBase> Modifier = *ModifierIt)
-		{
-			Modifier->GetGameplayTags(OutTags);
-		}
-	}
-
-	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
-	{
-		if (LayeredMove.IsValid())
-		{
-			LayeredMove->GetGameplayTags(OutTags);
-		}
-	}
 }
 
 void UMoverComponent::SetAdditionalSimulationOutput(const FMoverDataCollection& Data)

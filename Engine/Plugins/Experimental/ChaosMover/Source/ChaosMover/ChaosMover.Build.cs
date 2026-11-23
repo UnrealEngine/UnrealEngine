@@ -29,6 +29,7 @@ namespace UnrealBuildTool.Rules
 			);
 
 			SetupModulePhysicsSupport(Target);
+			SetupIrisSupport(Target);
 		}
 	}
 }

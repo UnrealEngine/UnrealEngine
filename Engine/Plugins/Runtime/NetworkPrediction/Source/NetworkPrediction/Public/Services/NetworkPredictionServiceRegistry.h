@@ -130,6 +130,22 @@ public:
 		struct FThisDataStore : IDataStore
 		{
 			TModelDataStore<ModelDef> Self;
+
+			virtual const TCHAR* GetModelDefName() const override
+			{
+				return ModelDef::GetName();
+			}
+
+			virtual int32 GetNumActiveInstances() const override
+			{
+				int32 NumActive = 0;
+				Self.Instances.ForEach([&NumActive](const TInstanceData<ModelDef>& InstanceData)
+				{
+					// Unregistered instances stay in the store with an empty service mask.
+					NumActive += InstanceData.ServiceMask != ENetworkPredictionService::None ? 1 : 0;
+				});
+				return NumActive;
+			}
 		};
 
 		if (DataStoreArray.IsValidIndex(ModelDef::ID) == false)
@@ -145,6 +161,19 @@ public:
 
 		return &((FThisDataStore*)Item.Get())->Self;
 	};
+
+	/** Calls Func(ModelDefName, NumActiveInstances) for every ModelDef that has a data store. */
+	template<typename FuncType>
+	void ForEachDataStore(FuncType&& Func) const
+	{
+		for (const TUniquePtr<IDataStore>& Item : DataStoreArray)
+		{
+			if (Item.IsValid())
+			{
+				Func(Item->GetModelDefName(), Item->GetNumActiveInstances());
+			}
+		}
+	}
 
 	// -----------------------------------------------------------------------------------------
 	//	Services
@@ -261,6 +290,8 @@ private:
 	struct IDataStore
 	{
 		virtual ~IDataStore() = default;
+		virtual const TCHAR* GetModelDefName() const = 0;
+		virtual int32 GetNumActiveInstances() const = 0;
 	};
 
 	TArray<TUniquePtr<IDataStore>>	DataStoreArray;

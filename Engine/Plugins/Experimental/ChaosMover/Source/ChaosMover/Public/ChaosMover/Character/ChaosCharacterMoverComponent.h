@@ -25,8 +25,13 @@ class UChaosCharacterMoverComponent : public UCharacterMoverComponent
 public:
 	CHAOSMOVER_API UChaosCharacterMoverComponent();
 
+	// Gets the floor hit result from the most recent frame's output.
+	// If that frame has no floor result, falls back to the last floor result in the simulation blackboard.
+	// Game thread only.
 	CHAOSMOVER_API virtual bool TryGetFloorCheckHitResult(FHitResult& OutHitResult) const override;
 
+	// Gets the water result from the most recent frame's output. Returns false if that frame has no water result.
+	// Game thread only.
 	UFUNCTION(BlueprintPure, Category = "Chaos Mover")
 	CHAOSMOVER_API virtual bool TryGetLastWaterResult(FWaterCheckResult& OutWaterResult) const;
 
@@ -61,9 +66,9 @@ public:
 
 	// Get cached predicted trajectory deltas.
 	// The first element is Identity corresponding to the starting transform at time offset 0.
-	TConstArrayView<FTrajectorySampleInfo> GetCachedPredictedTrajectoryDeltas() const { return LatestPredictedTrajectoryData.Deltas; }
+	CHAOSMOVER_API TConstArrayView<FTrajectorySampleInfo> GetCachedPredictedTrajectoryDeltas() const;
 
-	// Returns predicted trajectory constructed from the cached deltas.
+	// Returns predicted trajectory constructed from the cached deltas. Game thread only.
 	// The first element is the starting transform at time offset 0.
 	// Supported parameters: bUseVisualComponentRoot, NumPredictionSamples and SecondsPerSample.
 	CHAOSMOVER_API virtual TArray<FTrajectorySampleInfo> GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams) override;
@@ -75,7 +80,6 @@ protected:
 	CHAOSMOVER_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd) override;
 	CHAOSMOVER_API virtual void DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData) override;
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
-	CHAOSMOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data) override;
 
 	CHAOSMOVER_API void ClearQueuedMode();
 
@@ -90,15 +94,6 @@ protected:
 	bool bOverrideMovementSettings = false;
 	bool bCancelMovementOverrides = false;
 
-	bool bFloorResultSet = false;
-	FFloorCheckResult LatestFloorResult;
-
-	bool bWaterResultSet = false;
-	FWaterCheckResult LatestWaterResult;
-
-	bool bPredictedTrajectorySet = false;
-	FChaosMoverPredictedTrajectoryData LatestPredictedTrajectoryData;
-
 	int32 PredictedTrajectorySteps = 15;
 	float PredictedTrajectoryStepSeconds = 0.1f;
 	bool bEnableTrajectoryPrediction = false;
@@ -112,7 +107,7 @@ protected:
 	// Batch accumulation for stance dispatch: avoids spurious visual transitions caused by
 	// rollback/resim transient transitions (e.g. forced uncrouch then recrouch).
 	// ProcessSimulationEvent accumulates the final stance seen in a batch,
-	// and SetAdditionalSimulationOutput fires OnStanceChanged only if the net result changed.
+	// and DispatchSimulationEvents fires OnStanceChanged only if the net result changed.
 	EStanceMode LastDispatchedStance = EStanceMode::Invalid;
 	TOptional<EStanceMode> PendingBatchFinalStance;
 };

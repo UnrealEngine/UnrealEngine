@@ -2,6 +2,7 @@
 
 #include "NetworkPredictionSettings.h"
 #include "Engine/Engine.h"
+#include "NetworkPredictionLog.h"
 #include "NetworkPredictionWorldManager.h"
 #include "UObject/UObjectIterator.h"
 #include "GameFramework/HUD.h"
@@ -15,10 +16,45 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetworkPredictionSettings)
 
+// The tick groups only have to hold their relative order when the phases are actually scheduled as tick functions, so this
+// is only worth complaining about in PhasedTickFunctions. Reported when the settings are loaded or edited because the
+// alternative is discovering it at world start, where OnWorldBeginPlay falls back to UnifiedWorldPreActorTick and the tick
+// groups configured here never take effect.
+void UNetworkPredictionSettingsObject::WarnIfTickGroupsMisordered() const
+{
+	if (Settings.TickPhaseMode == ENetworkPredictionTickPhaseMode::PhasedTickFunctions && !Settings.AreTickGroupsCorrectlyOrdered())
+	{
+		UE_LOGF(LogNetworkPrediction, Warning, "Tick groups are out of order (ProduceInput: %d, Simulation: %d, FinalizeFrame: %d). ProduceInput must be <= Simulation and Simulation must be <= FinalizeFrame. PhasedTickFunctions will fall back to UnifiedWorldPreActorTick until this is corrected.",
+			(int32)Settings.ProduceInputTickGroup.GetValue(), (int32)Settings.SimulationTickGroup.GetValue(), (int32)Settings.FinalizeFrameTickGroup.GetValue());
+	}
+}
+
+void UNetworkPredictionSettingsObject::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Only the CDO is loaded from config; it's what the world managers copy from.
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		WarnIfTickGroupsMisordered();
+	}
+}
+
+void UNetworkPredictionSettingsObject::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	WarnIfTickGroupsMisordered();
+}
+
 #if WITH_EDITOR
 void UNetworkPredictionSettingsObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Deliberately not gated on which property changed: the ordering can also be broken by switching TickPhaseMode into
+	// PhasedTickFunctions while the groups still hold values left over from an earlier edit.
+	WarnIfTickGroupsMisordered();
 
 	for (TObjectIterator<UNetworkPredictionWorldManager> It; It; ++It)
 	{
@@ -123,8 +159,8 @@ namespace UE_NETWORK_PREDICTION
 			}
 		}
 
-		// Binds or unbinds on the next tick: this can run from a binding whose command string UPlayerInput::Exec is still parsing,
-		// and setbind or the unbind would change or free that string. World cleanup unbinds instead if the world goes away first.
+		// Deferred to the next tick: this can run from a key binding's command, and changing the bindings now would change
+		// or free the command string UPlayerInput::Exec is still parsing. If the world is cleaned up first, cleanup unbinds instead.
 		void SyncDevMenuKeyBindings(UWorld* World)
 		{
 			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakWorld = TWeakObjectPtr<UWorld>(World)](float)
@@ -324,7 +360,7 @@ namespace UE_NETWORK_PREDICTION
 					{
 						if (ULocalPlayer* LocalPlayer = InWorld->GetFirstLocalPlayerFromController())
 						{
-							// The command can clean up this world or add another world's menu state, either of which invalidates State and Item.
+							// The command can add or remove DevMenuStates entries, which invalidates State and Item.
 							const FString ExecCommand = Item.ExecCommand;
 							const bool bAutoBack = Item.bAutoBack;
 							LocalPlayer->Exec(InWorld, *ExecCommand, *GLog);

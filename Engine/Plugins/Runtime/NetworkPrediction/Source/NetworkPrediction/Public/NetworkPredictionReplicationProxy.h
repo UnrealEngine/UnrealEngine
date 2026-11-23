@@ -5,6 +5,7 @@
 #include "Net/Core/NetToken/NetTokenExportContext.h"
 #include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
 #include "Iris/Serialization/IrisObjectReferencePackageMap.h"
+#include "NetSerializeParams.h"
 
 
 #include "NetworkPredictionReplicationProxy.generated.h"
@@ -27,15 +28,6 @@ inline FString LexToString(EReplicationProxyTarget A)
 {
 	return *UEnum::GetValueAsString(TEXT("NetworkPrediction.EReplicationProxyTarget"), A);
 }
-
-// The parameters for NetSerialize that are passed around the system. Everything should use this, expecting to have to add more.
-struct FNetSerializeParams
-{
-	FNetSerializeParams(FArchive& InAr, UPackageMap* InMap=nullptr) : Ar(InAr), Map(InMap) { }
-
-	FArchive& Ar;
-	UPackageMap* Map;
-};
 
 
 // Redirects NetSerialize to a dynamically set NetSerializeFunc.

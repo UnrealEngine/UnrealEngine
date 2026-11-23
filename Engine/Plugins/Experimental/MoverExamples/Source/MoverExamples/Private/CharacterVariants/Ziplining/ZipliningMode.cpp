@@ -82,14 +82,15 @@ void UZipliningMode::GenerateMove_Implementation(const FMoverSimContext& SimCont
 
 void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState)
 {
+	const FMovingComponentSet MovingComps = UMovementUtils::GetMovingComponentSet(Params.SimContext);
 	// Are we continuing a move or starting fresh?
 	const FZipliningState* StartingZipState = Params.StartState.SyncState.SyncStateCollection.FindDataByType<FZipliningState>();
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 	FZipliningState& OutZipState            = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FZipliningState>();
 
-	USceneComponent* UpdatedComponent = Params.MovingComps.UpdatedComponent.Get();
-	UMoverComponent* MoverComp = Params.MovingComps.MoverComponent.Get();
+	USceneComponent* UpdatedComponent = MovingComps.UpdatedComponent.Get();
+	UMoverComponent* MoverComp = MovingComps.MoverComponent.Get();
 	AActor* MoverActor = MoverComp->GetOwner();
 
 	USceneComponent* StartPoint = nullptr;
@@ -212,7 +213,7 @@ void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& 
 		
 		FHitResult Hit(1.f);
 
-		UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, MoveDelta, FlatFacingDir.ToOrientationQuat(), true, Hit, ETeleportType::None, MoveRecord);
+		UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, MoveDelta, FlatFacingDir.ToOrientationQuat(), true, Hit, ETeleportType::None, MoveRecord);
 	}
 
 
@@ -241,6 +242,7 @@ void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& 
 
 	}
 }
+
 
 
 

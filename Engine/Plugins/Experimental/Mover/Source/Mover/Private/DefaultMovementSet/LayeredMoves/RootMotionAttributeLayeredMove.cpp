@@ -47,8 +47,19 @@ FLayeredMove_RootMotionAttribute::FLayeredMove_RootMotionAttribute()
 	MixMode = EMoveMixMode::OverrideAll;
 }
 
-bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_RootMotionAttribute::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& SimState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// The root motion attribute is read from the component's visual mesh, so without one this move can
+		// never contribute. End it rather than leaving an infinite-duration move active for the rest of the sim.
+		DurationMs = 0.f;
+		return false;
+	}
+
 #if !UE_BUILD_SHIPPING
 	if (CVarDisableRootMotionAttrContributions->GetBool())
 	{
