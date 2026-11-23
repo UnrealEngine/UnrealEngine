@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Primitives/DoodleSceneTransform.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
@@ -8,6 +9,15 @@ namespace UE::Doodle
 FVector2f FPrimitiveSceneTransform::TransformPoint(FVector2f InPoint) const
 {
 	return InPoint + Offset;
+}
+
+FBox2f FPrimitiveSceneTransform::TransformBox(const FBox2f& InBox) const
+{
+	if (!InBox.bIsValid)
+	{
+		return InBox;
+	}
+	return InBox.ShiftBy(Offset);
 }
 
 FTransform2f FPrimitiveSceneTransform::ToTransform2f() const
@@ -43,14 +53,9 @@ void FDoodleSceneTransforms::AppendSceneTransforms(FDoodleSceneTransforms&& InOt
 	Offsets.Append(MoveTemp(InOther.Offsets));
 }
 
-void FDoodleSceneTransforms::RemoveSceneTransformSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+void FDoodleSceneTransforms::RemoveSceneTransforms(TConstArrayView<int32> InSortedIndices)
 {
-	Offsets.RemoveAtSwap(InIndex, InAllowShrinking);
-}
-
-void FDoodleSceneTransforms::RemoveSceneTransform(int32 InIndex, EAllowShrinking InAllowShrinking)
-{
-	Offsets.RemoveAt(InIndex, InAllowShrinking);
+	RemoveGroupsSafe(Offsets, 1, InSortedIndices);
 }
 
 void FDoodleSceneTransforms::ShrinkSceneTransforms()

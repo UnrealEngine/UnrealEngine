@@ -64,7 +64,7 @@ bool FDoodleSceneChangeTest::RunTest(const FString& InParameters)
 
 	// Several modifications after storing the change, like when moving a selection
 	FDoodleScene& Scene = SceneObject->GetSceneMutable();
-	OffsetPrimitives(Scene, PrimitiveIds, FVector2f(10.f, 20.f));
+	OffsetPrimitives(Scene, FScenePrimitiveIndices::Find(Scene, PrimitiveIds), FVector2f(10.f, 20.f));
 	Scene.MarkDirty();
 
 	const FDoodleScene SceneAfter = SceneObject->GetScene();

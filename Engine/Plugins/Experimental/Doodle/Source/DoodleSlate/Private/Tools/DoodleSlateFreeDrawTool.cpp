@@ -14,7 +14,7 @@ namespace UE::Doodle
 
 FSlateFreeDrawTool::FSlateFreeDrawTool(ESlateFreeDrawToolType InType, FSlateFreeDrawToolOptions InOptions)
 	: Type(InType)
-	, Options(InOptions)
+	, Options(MoveTemp(InOptions))
 {
 }
 
@@ -23,7 +23,7 @@ void FSlateFreeDrawTool::OnStart(const FSlateToolContext& InContext)
 	FBrushStyle BrushStyle = InContext.Canvas.GetBrushStyle();
 	BrushStyle.Color.A = Options.StrokeOpacity;
 
-	if (!RawStroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = BrushStyle.Size, .PressureCurve = Options.PressureCurve }))
+	if (!RawStroke.Start(InContext, FSlateStrokeStartParams{ .BrushSize = BrushStyle.Size, .SizeCurve = &Options.PressureSizeCurve }))
 	{
 		return;
 	}

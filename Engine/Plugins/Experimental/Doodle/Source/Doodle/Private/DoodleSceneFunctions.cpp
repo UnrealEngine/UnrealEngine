@@ -4,6 +4,8 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "DoodleScene.h"
+#include "DoodleUtils.h"
+#include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Misc/EnumerateRange.h"
 #include "Misc/Zip.h"
@@ -41,24 +43,18 @@ bool RemovePrimitives(TArray<int32>& OutIndices, InContainerType& InContainer, I
 	return false;
 }
 
-template<typename InContainerType, typename InRangeType>
-bool OffsetPrimitives(InContainerType& InOutContainer, InRangeType&& InPrimitiveIds, FVector2f InOffset)
+/** Offsets the scene transforms at the given indices. Returns true if any of them changed. */
+bool OffsetSceneTransforms(FDoodleSceneTransforms& InOutSceneTransforms, TConstArrayView<int32> InIndices, FVector2f InOffset)
 {
-	const TArrayView<FVector2f> Offsets = InOutContainer.GetOffsetsMutable();
-	const TConstArrayView<FGuid> PrimitiveIds = InOutContainer.GetPrimitiveIds();
-
-	if (!ensure(Offsets.Num() == PrimitiveIds.Num()))
-	{
-		return false;
-	}
+	const TArrayView<FVector2f> Offsets = InOutSceneTransforms.GetOffsetsMutable();
 
 	bool bOffset = false;
 
-	for (const auto& [PrimitiveId, Offset] : UE::Zip(AsConst(PrimitiveIds), Offsets))
+	for (int32 Index : InIndices)
 	{
-		if (InPrimitiveIds.Contains(PrimitiveId))
+		if (ensure(Offsets.IsValidIndex(Index)))
 		{
-			Offset += InOffset;
+			Offsets[Index] += InOffset;
 			bOffset = true;
 		}
 	}
@@ -151,22 +147,56 @@ bool RemovePrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimi
 	return bRemoved;
 }
 
-bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const TSet<FGuid>& InPrimitiveIds, FVector2f InOffset)
+FScenePrimitiveIndices FScenePrimitiveIndices::Find(const FDoodleScene& InScene, const TSet<FGuid>& InPrimitiveIds)
 {
-	if (InPrimitiveIds.IsEmpty() || InOffset.IsZero())
+	FScenePrimitiveIndices PrimitiveIndices;
+	PrimitiveIndices.GeometryChangeId = InScene.GetGeometryChangeId();
+	if (InPrimitiveIds.IsEmpty())
+	{
+		return PrimitiveIndices;
+	}
+
+	PrimitiveIndices.Indices.Reserve(FMath::Min(InPrimitiveIds.Num(), GetPrimitiveCount(InScene)));
+
+	ForEachPrimitiveDescs(InScene,
+		[&PrimitiveIndices, &InPrimitiveIds](const FDoodlePrimitiveDescs& InDescs)
+		{
+			PrimitiveIndices.Ranges.Add(PrimitiveIndices.Indices.Num());
+
+			for (TConstEnumerateRef<FGuid> PrimitiveId : EnumerateRange(InDescs.GetPrimitiveIds()))
+			{
+				if (InPrimitiveIds.Contains(*PrimitiveId))
+				{
+					PrimitiveIndices.Indices.Add(PrimitiveId.GetIndex());
+				}
+			}
+		});
+
+	return PrimitiveIndices;
+}
+
+bool OffsetPrimitives(FDoodleScene& InOutTargetScene, const FScenePrimitiveIndices& InIndices, FVector2f InOffset)
+{
+	if (InOffset.IsZero())
+	{
+		return false;
+	}
+
+	if (InIndices.GetGeometryChangeId() != InOutTargetScene.GetGeometryChangeId())
 	{
 		return false;
 	}
 
 	bool bOffset = false;
+	int32 ContainerIndex = 0;
 
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Lines     , InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.FreeLines , InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Lassos    , InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Ellipses  , InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Rectangles, InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Triangles , InPrimitiveIds, InOffset);
-	bOffset |= Private::OffsetPrimitives(InOutTargetScene.Arrows    , InPrimitiveIds, InOffset);
+	ForEachSceneTransforms(InOutTargetScene,
+		[&InIndices, &bOffset, &ContainerIndex, InOffset](FDoodleSceneTransforms& InOutSceneTransforms)
+		{
+			const TConstArrayView<int32> Indices = GetSlicedViewSafe(InIndices.GetIndices(), InIndices.GetRanges(), ContainerIndex);
+			bOffset |= Private::OffsetSceneTransforms(InOutSceneTransforms, Indices, InOffset);
+			++ContainerIndex;
+		});
 
 	if (bOffset)
 	{
@@ -310,6 +340,17 @@ void ForEachSceneTransforms(const FDoodleScene& InScene, TFunctionRef<void(const
 	InFunc(InScene.Arrows.GetSceneTransforms());
 }
 
+void ForEachSceneTransforms(FDoodleScene& InOutScene, TFunctionRef<void(FDoodleSceneTransforms&)> InFunc)
+{
+	InFunc(InOutScene.Lines.GetSceneTransformsMutable());
+	InFunc(InOutScene.FreeLines.GetSceneTransformsMutable());
+	InFunc(InOutScene.Lassos.GetSceneTransformsMutable());
+	InFunc(InOutScene.Ellipses.GetSceneTransformsMutable());
+	InFunc(InOutScene.Rectangles.GetSceneTransformsMutable());
+	InFunc(InOutScene.Triangles.GetSceneTransformsMutable());
+	InFunc(InOutScene.Arrows.GetSceneTransformsMutable());
+}
+
 void ForEachSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FDoodleSceneTransforms&, const FDoodleSceneTransforms&)> InFunc)
 {
 	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
@@ -326,7 +367,7 @@ void ForEachSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& InSourc
 	InFunc(OutTarget.Arrows.GetSceneTransformsMutable(), InSource.Arrows.GetSceneTransforms());
 }
 
-void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(FVector2f&, FVector2f)> InTransform)
+void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource, TFunctionRef<void(TArrayView<FVector2f>, TConstArrayView<FVector2f>)> InTransform)
 {
 	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
@@ -337,10 +378,7 @@ void TransformScenePoints(FDoodleScene& OutTarget, const FDoodleScene& InSource,
 		{
 			if (ensure(OutTargetPoints.Num() == InSourcePoints.Num()))
 			{
-				for (const auto& [TargetPoint, SourcePoint] : UE::Zip(OutTargetPoints, InSourcePoints))
-				{
-					InTransform(TargetPoint, SourcePoint);
-				}
+				InTransform(OutTargetPoints, InSourcePoints);
 			}
 		};
 

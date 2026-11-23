@@ -19,6 +19,7 @@ bool FSlateSceneDrawParams::Equals(const FSlateSceneDrawParams& InOther) const
 		&& SelectionOutlineColor.Equals(InOther.SelectionOutlineColor, Tolerance)
 		&& SelectionOutlineThickness == InOther.SelectionOutlineThickness
 		&& bDrawSelectionOutline == InOther.bDrawSelectionOutline
+		&& bCacheScene == InOther.bCacheScene
 		&& SizeMode == InOther.SizeMode;
 }
 

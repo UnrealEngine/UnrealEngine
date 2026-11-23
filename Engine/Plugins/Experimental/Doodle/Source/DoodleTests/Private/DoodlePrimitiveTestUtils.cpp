@@ -746,12 +746,6 @@ TConstArrayView<int32> GetIndicesToRemove()
 	return MakeArrayView(Indices, UE_ARRAY_COUNT(Indices));
 }
 
-TConstArrayView<int32> GetRemoveSwapRemainingIndices()
-{
-	static int32 Indices[] { 4, 1, 2, 6 };
-	return MakeArrayView(Indices, UE_ARRAY_COUNT(Indices));
-}
-
 TConstArrayView<int32> GetRemoveSurvivingIndices()
 {
 	static int32 Indices[] { 1, 2, 4, 6 };

@@ -55,9 +55,9 @@ bool FDoodleArrowsRemoveTest::RunTest(const FString& InParameters)
 
 	Arrows.Remove(GetIndicesToRemove());
 
-	bResult &= TestArrayCounts(this, Arrows, GetRemoveSwapRemainingIndices().Num());
+	bResult &= TestArrayCounts(this, Arrows, GetRemoveSurvivingIndices().Num());
 	bResult &= TestCompareWithKey(this, Arrows, OriginalIds,
-		[RemainingIndices=GetRemoveSwapRemainingIndices()](int32 Index)
+		[RemainingIndices=GetRemoveSurvivingIndices()](int32 Index)
 		{
 			return RemainingIndices[Index];
 		});

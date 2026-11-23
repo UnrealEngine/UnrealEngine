@@ -6,21 +6,25 @@
 namespace UE::Doodle
 {
 
-float EvaluatePressureCurve(ESlatePressureCurve InCurve, float InPressure)
+FSlatePressureCurves MakeDefaultPressureCurves()
 {
-	const float Pressure = FMath::Clamp(InPressure, 0.f, 1.f);
+	FSlatePressureCurves Curves;
 
-	switch (InCurve)
-	{
-	case ESlatePressureCurve::Linear:
-		return FMath::Lerp(MinStrokeScale, MaxStrokeScale, Pressure);
+	Curves.BrushSize.AddKey(0.f, 0.1f);
+	Curves.BrushSize.AddKey(1.f, 1.5f);
 
-	case ESlatePressureCurve::None:
-	default:
-		break;
-	}
+	Curves.EraserSize.AddKey(0.f, 0.1f);
+	Curves.EraserSize.AddKey(1.f, 1.5f);
 
-	return 1.f;
+	return Curves;
+}
+
+float EvaluatePressureStrokeScale(const FRichCurve& InCurve, float InPressure)
+{
+	const float StrokeScale = InCurve.Eval(FMath::Clamp(InPressure, 0.f, 1.f), /*InDefaultValue*/1.f);
+
+	// A curve key that isn't finite keeps the brush size
+	return FMath::IsFinite(StrokeScale) ? FMath::Clamp(StrokeScale, MinStrokeScale, MaxStrokeScale) : 1.f;
 }
 
 } // UE::Doodle

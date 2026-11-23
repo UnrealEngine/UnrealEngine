@@ -19,9 +19,15 @@ FEditorCommands::FEditorCommands()
 void FEditorCommands::RegisterCommands()
 {
 	UI_COMMAND(ToggleOpenDoodleCanvas
-		, "Toggle open the Doodle Canvas"
+		, "Toggle Doodle"
 		, "Toggle open the Doodle canvas"
 		, EUserInterfaceActionType::ToggleButton
+		, FInputChord());
+
+	UI_COMMAND(CycleMode
+		, "Cycle Mode"
+		, "Switches to the next available mode. After the last mode, goes back to the first."
+		, EUserInterfaceActionType::Button
 		, FInputChord());
 
 	UI_COMMAND(FreeDrawToolsCategory

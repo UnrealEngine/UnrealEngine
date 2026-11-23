@@ -5,6 +5,7 @@
 #include "Tools/DoodleSlateAreaDrawTool.h"
 #include "Tools/DoodleSlateEraseTool.h"
 #include "Tools/DoodleSlateFreeDrawTool.h"
+#include "Tools/DoodleSlatePressureCurve.h"
 #include "Tools/DoodleSlateSelectionTool.h"
 
 namespace UE::Doodle
@@ -46,18 +47,19 @@ FSlateTool MakeAreaDrawTool(ESlateAreaDrawToolType InType, const FDoodleSlateToo
 	return FSlateAreaDrawTool(InType, Options);
 }
 
-FSlateTool MakeFreeDrawTool(ESlateFreeDrawToolType InType, const FDoodleSlateToolSettings& InSettings)
+FSlateTool MakeFreeDrawTool(ESlateFreeDrawToolType InType, const FDoodleSlateToolSettings& InSettings, const FSlatePressureCurves& InPressureCurves)
 {
 	FSlateFreeDrawToolOptions Options;
 	Options.StrokeOpacity = ClampOpacity(InSettings.StrokeOpacity);
 	Options.FillOpacity = ClampOpacity(InSettings.FillOpacity);
-	return FSlateFreeDrawTool(InType, Options);
+	Options.PressureSizeCurve = InPressureCurves.BrushSize;
+	return FSlateFreeDrawTool(InType, MoveTemp(Options));
 }
 
 } // Anonymous namespace
 } // Private
 
-FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings)
+FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings, const FSlatePressureCurves& InPressureCurves)
 {
 	switch (InSettings.ToolType)
 	{
@@ -65,10 +67,10 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings)
 		return FSlateSelectionTool();
 
 	case EDoodleSlateToolType::FreeDraw:
-		return Private::MakeFreeDrawTool(ESlateFreeDrawToolType::Freeform, InSettings);
+		return Private::MakeFreeDrawTool(ESlateFreeDrawToolType::Freeform, InSettings, InPressureCurves);
 
 	case EDoodleSlateToolType::Lasso:
-		return Private::MakeFreeDrawTool(ESlateFreeDrawToolType::Lasso, InSettings);
+		return Private::MakeFreeDrawTool(ESlateFreeDrawToolType::Lasso, InSettings, InPressureCurves);
 
 	case EDoodleSlateToolType::Line:
 		return Private::MakeAreaDrawTool(ESlateAreaDrawToolType::Line, InSettings);
@@ -89,6 +91,7 @@ FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings)
 		return FSlateEraseTool(FSlateEraseToolOptions
 			{
 				.Size = Private::GetBrushSize(InSettings.EraserSize),
+				.PressureSizeCurve = InPressureCurves.EraserSize,
 				.Opacity = FMath::Clamp(InSettings.EraserOpacity, 0.f, 1.f),
 				.Hardness = FMath::Clamp(InSettings.EraserHardness, 0.f, 1.f),
 			});

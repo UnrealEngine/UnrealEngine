@@ -9,7 +9,10 @@
 #include "Widgets/SDoodleEditorOverlay.h"
 
 class FUICommandList;
+class FWeakWidgetPath;
+class FWidgetPath;
 class SBox;
+struct FFocusEvent;
 
 namespace UE::Doodle
 {
@@ -36,6 +39,7 @@ public:
 	virtual UObject* FindContextObject(UClass* InContextObjectClass) const override;
 	virtual TSharedPtr<FMode> GetActiveMode() const override;
 	virtual TSharedPtr<FMode> ActivateMode(FName InModeName) override;
+	virtual void CycleMode() override;
 	virtual TSharedPtr<FMode> CastActiveMode(FName InModeName) const override;
 	virtual TSharedPtr<FMode> FindMode(FName InModeName) const override;
 	virtual TSharedPtr<FMode> FindOrCreateMode(FName InModeName) override;
@@ -75,6 +79,9 @@ private:
 	/** Moves the drawings as far as the cursor moved since the last pan event. Does nothing when the overlay has a host. */
 	void PanDefaultView(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent);
 
+	/** Activates the mode with the given mode name, creating it if needed, and saves it as the host's last mode if asked. Null if the mode is not supported. */
+	TSharedPtr<FMode> ActivateModeInternal(FName InModeName, bool bInSaveAsLastMode);
+
 	/** Exits the active mode, then shows the content, commands and toolbox of the given mode and enters it */
 	void SetActiveMode(TSharedRef<FMode> InMode);
 
@@ -92,6 +99,9 @@ private:
 
 	/** Gives keyboard focus to the overlay if no widget has it */
 	EActiveTimerReturnType RestoreKeyboardFocus(double InCurrentTime, float InDeltaTime);
+
+	/** Takes keyboard focus back when it is cleared while the cursor is over the overlay, as Esc does when it closes a toolbox menu */
+	void HandleFocusChanging(const FFocusEvent& InFocusEvent, const FWeakWidgetPath& InOldFocusPath, const TSharedPtr<SWidget>& InOldFocusedWidget, const FWidgetPath& InNewFocusPath, const TSharedPtr<SWidget>& InNewFocusedWidget);
 
 	/** Commands for the overlay and the active mode, rebuilt per mode */
 	TSharedRef<FUICommandList> CommandList;
@@ -125,6 +135,9 @@ private:
 
 	/** Subscription to the mode registry, to drop instances of unregistered modes */
 	FDelegateHandle OnModeUnregisteredHandle;
+
+	/** Subscription to Slate's focus changes, to take focus back after a menu clears it */
+	FDelegateHandle OnFocusChangingHandle;
 };
 
 } // UE::Doodle

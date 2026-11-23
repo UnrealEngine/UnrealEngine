@@ -256,6 +256,37 @@ void BuildCapGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCircle
 	AddTriangleFan(InBuilder, InOutScratch.Vertices);
 }
 
+/** Returns a point inside both quads of a join, on the side of the disk away from the uncovered arc */
+FVector2d GetJoinInnerPoint(const Geometry::FCircle2d& InDisk, const FJoinCorners& InCorners, const FJoinArc& InUncoveredArc)
+{
+	auto GetCornerPoint =
+		[&InDisk](const FJoinCorner& InCorner)
+		{
+			return InDisk.Center + InCorner.Direction * InDisk.Radius;
+		};
+
+	const Geometry::FLine2d ArrivingChord = Geometry::FLine2d::FromPoints(GetCornerPoint(InCorners.ArrivingLeft), GetCornerPoint(InCorners.ArrivingRight));
+	const Geometry::FLine2d LeavingChord = Geometry::FLine2d::FromPoints(GetCornerPoint(InCorners.LeavingLeft), GetCornerPoint(InCorners.LeavingRight));
+
+	FVector2d Crossing;
+	if (!ArrivingChord.IntersectionPoint(LeavingChord, Crossing))
+	{
+		Crossing = InDisk.Center;
+	}
+
+	const bool bArcOnRight = InUncoveredArc.Start == &InCorners.ArrivingRight;
+	const FJoinCorner& InnerArriving = bArcOnRight ? InCorners.ArrivingLeft : InCorners.ArrivingRight;
+	const FJoinCorner& InnerLeaving = bArcOnRight ? InCorners.LeavingLeft : InCorners.LeavingRight;
+	const FVector2d InnerMiddle = (GetCornerPoint(InnerArriving) + GetCornerPoint(InnerLeaving)) * 0.5;
+
+	// Move from the crossing toward the middle of the inner corners. The distance to each chord grows at a steady rate, so stop once the point is MinChordDistance from both.
+	constexpr double MinChordDistance = 0.05;
+	const double MiddleChordDistance = FMath::Sqrt(FMath::Min(ArrivingChord.DistanceSquared(InnerMiddle), LeavingChord.DistanceSquared(InnerMiddle)));
+	const double Alpha = MiddleChordDistance > MinChordDistance ? MinChordDistance / MiddleChordDistance : 1.0;
+
+	return FMath::Lerp(Crossing, InnerMiddle, Alpha);
+}
+
 /** Fills the part of a join's disk that neither quad covers */
 void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCircle2d& InDisk, const FJoinCorners& InCorners, FPolygonScratch& InOutScratch)
 {
@@ -280,37 +311,26 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 			}
 		};
 
-	if (LeavingLeftAngle <= UE_DOUBLE_TWO_PI)
-	{
-		AddUncoveredArc(InCorners.ArrivingRight, 0.0, FirstEnd, FirstEndAngle);
-		if (LeavingLeftAngle < ArrivingLeftAngle)
-		{
-			AddUncoveredArc(InCorners.LeavingLeft, LeavingLeftAngle, InCorners.ArrivingLeft, ArrivingLeftAngle);
-		}
-	}
-	else
+	if (LeavingLeftAngle > UE_DOUBLE_TWO_PI)
 	{
 		// The leaving quad wraps around past the arriving quad's right corner
 		AddUncoveredArc(InCorners.LeavingLeft, LeavingLeftAngle - UE_DOUBLE_TWO_PI, FirstEnd, FirstEndAngle);
+	}
+	else if (LeavingLeftAngle < ArrivingLeftAngle)
+	{
+		// Keep both arcs, even tiny ones, so the fill needs no vertex in the middle of a quad edge.
+		UncoveredArcs.Add(FJoinArc{ .Start = &InCorners.ArrivingRight, .End = &InCorners.LeavingRight, .Sweep = LeavingRightAngle });
+		UncoveredArcs.Add(FJoinArc{ .Start = &InCorners.LeavingLeft, .End = &InCorners.ArrivingLeft, .Sweep = ArrivingLeftAngle - LeavingLeftAngle });
+	}
+	else
+	{
+		AddUncoveredArc(InCorners.ArrivingRight, 0.0, FirstEnd, FirstEndAngle);
 	}
 
 	if (UncoveredArcs.IsEmpty())
 	{
 		return;
 	}
-
-	// Where two chords of the disk cross, or its center if they are parallel
-	auto GetChordCrossing =
-		[](const Geometry::FCircle2d& InDisk, const FVector2d& InFromA, const FVector2d& InToA, const FVector2d& InFromB, const FVector2d& InToB)->FVector2d
-		{
-			const Geometry::FLine2d ChordA = Geometry::FLine2d::FromPoints(InDisk.Center + InFromA * InDisk.Radius, InDisk.Center + InToA * InDisk.Radius);
-			const Geometry::FLine2d ChordB = Geometry::FLine2d::FromPoints(InDisk.Center + InFromB * InDisk.Radius, InDisk.Center + InToB * InDisk.Radius);
-
-			FVector2d Crossing;
-			return ChordA.IntersectionPoint(ChordB, Crossing)
-				? Crossing
-				: InDisk.Center;
-		};
 
 	InOutScratch.Vertices.Reset();
 	for (int32 ArcIndex = 0; ArcIndex < UncoveredArcs.Num(); ++ArcIndex)
@@ -320,17 +340,12 @@ void AddJoinFillGeometry(const FGeometryBuilder& InBuilder, const Geometry::FCir
 		AddArcInteriorVertices(InBuilder, InDisk, Arc.Start->Direction, Arc.Sweep, InOutScratch);
 		InOutScratch.Vertices.Add(Arc.End->Vertex);
 
-		// Switching chords passes through their crossing
+		// Switching chords passes through a point inside both quads, not on their edges.
 		const FJoinArc& NextArc = UncoveredArcs[ArcIndex + 1 < UncoveredArcs.Num() ? ArcIndex + 1 : 0];
 		if (Arc.End->bOnLeavingChord != NextArc.Start->bOnLeavingChord)
 		{
-			const FVector2d ChordCrossing = GetChordCrossing(InDisk
-				, InCorners.ArrivingLeft.Direction
-				, InCorners.ArrivingRight.Direction
-				, InCorners.LeavingLeft.Direction
-				, InCorners.LeavingRight.Direction);
-
-			InOutScratch.Vertices.Add(InBuilder.AddVertex(FVector2f(ChordCrossing)));
+			const FVector2d InnerPoint = GetJoinInnerPoint(InDisk, InCorners, Arc);
+			InOutScratch.Vertices.Add(InBuilder.AddVertex(FVector2f(InnerPoint)));
 		}
 	}
 
@@ -483,13 +498,13 @@ FGeometrySize GetPolylineGeometrySize(int32 InPointCount, const FPolylineStyle& 
 		}
 		else
 		{
-			// A join fills at most its whole disk, plus one vertex where the quad edges cross
+			// A join fills at most its whole disk, plus one point inside the quads
 			Size.VertexCount += CircleSegmentCount + 1;
 			Size.TriangleCount += CircleSegmentCount + 2;
 		}
 	}
 
-	// Each segment has its own four vertices
+	// Each segment adds at most four vertices
 	const int32 SegmentCount = InPointCount - 1;
 	Size.VertexCount += SegmentCount * 4;
 	Size.TriangleCount += SegmentCount * 2;
@@ -511,8 +526,6 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 	Private::GatherStrokeRuns(InPoints, Private::ResolveStyle(InStyle, InPoints.Num()), Runs);
 
 	Private::FPolygonScratch Scratch;
-	TArray<FVector2d> RightNormals;
-	TArray<FVector2d> LeftNormals;
 
 	auto AddPoint = [&InBuilder](const FVector2d& InPoint)
 		{
@@ -528,81 +541,79 @@ void BuildPolylineGeometry(const FGeometryBuilder& InBuilder, TConstArrayView<FV
 			continue;
 		}
 
-		const int32 SegmentCount = Disks.Num() - 1;
-		RightNormals.SetNum(SegmentCount);
-		LeftNormals.SetNum(SegmentCount);
+		// The previous quad's end corners
+		Private::FJoinCorner ArrivingLeft;
+		Private::FJoinCorner ArrivingRight;
 
-		// The first vertex of this run. The quads below count from it.
-		int32 VertexOffset = INDEX_NONE;
-
-		// A quad per segment, between the points where the lines touch the disks
-		for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
+		for (int32 SegmentIndex = 0; SegmentIndex < Disks.Num() - 1; ++SegmentIndex)
 		{
 			const Geometry::FCircle2d& Start = Disks[SegmentIndex];
 			const Geometry::FCircle2d& End = Disks[SegmentIndex + 1];
 
-			FVector2d& Right = RightNormals[SegmentIndex];
-			FVector2d& Left = LeftNormals[SegmentIndex];
+			FVector2d Right;
+			FVector2d Left;
 			Private::GetTangentNormals(Start, End, Right, Left);
 
-			const int32 StartLeftVertex = AddPoint(Start.Center + Left * Start.Radius);
-			AddPoint(Start.Center + Right * Start.Radius);
-			AddPoint(End.Center + Left * End.Radius);
-			AddPoint(End.Center + Right * End.Radius);
+			// Reuse the previous quad's end corners if they are very close, so the two quads share an edge.
+			// Reusing corners a distance D apart moves the outline by about D * D / (2 * Radius).
+			// The turn must also be small, so the shift stays a small part of a thin stroke's width.
+			constexpr double MaxOutlineShift = 0.01;
+			constexpr double MaxNormalDistSquared = 0.1;
 
-			if (VertexOffset == INDEX_NONE)
+			const double LeftNormalDistSquared = FVector2d::DistSquared(Left, ArrivingLeft.Direction);
+			const double RightNormalDistSquared = FVector2d::DistSquared(Right, ArrivingRight.Direction);
+
+			const bool bShareCorners = SegmentIndex > 0
+				&& LeftNormalDistSquared <= MaxNormalDistSquared
+				&& RightNormalDistSquared <= MaxNormalDistSquared
+				&& Start.Radius * LeftNormalDistSquared <= 2.0 * MaxOutlineShift
+				&& Start.Radius * RightNormalDistSquared <= 2.0 * MaxOutlineShift;
+
+			int32 StartLeftVertex = ArrivingLeft.Vertex;
+			int32 StartRightVertex = ArrivingRight.Vertex;
+
+			if (!bShareCorners)
 			{
-				VertexOffset = StartLeftVertex;
+				StartLeftVertex = AddPoint(Start.Center + Left * Start.Radius);
+				StartRightVertex = AddPoint(Start.Center + Right * Start.Radius);
 			}
-		}
 
-		for (int32 SegmentIndex = 0; SegmentIndex < SegmentCount; ++SegmentIndex)
-		{
-			const int32 StartLeftVertex  = VertexOffset + 4 * SegmentIndex;
-			const int32 StartRightVertex = StartLeftVertex + 1;
-			const int32 EndLeftVertex    = StartLeftVertex + 2;
-			const int32 EndRightVertex   = StartLeftVertex + 3;
+			const int32 EndLeftVertex = AddPoint(End.Center + Left * End.Radius);
+			const int32 EndRightVertex = AddPoint(End.Center + Right * End.Radius);
 
+			if (SegmentIndex == 0)
+			{
+				Private::BuildCapGeometry(InBuilder, Start,
+					{
+						.Vertex = StartLeftVertex,
+						.Direction = Left
+					},
+					{
+						.Vertex = StartRightVertex,
+						.Direction = Right
+					}, Scratch);
+			}
+			else if (!bShareCorners)
+			{
+				const Private::FJoinCorners Corners
+					{
+						.ArrivingLeft  = ArrivingLeft,
+						.ArrivingRight = ArrivingRight,
+						.LeavingLeft   = { .Vertex = StartLeftVertex,  .Direction = Left,  .bOnLeavingChord = true },
+						.LeavingRight  = { .Vertex = StartRightVertex, .Direction = Right, .bOnLeavingChord = true },
+					};
+				Private::AddJoinFillGeometry(InBuilder, Start, Corners, Scratch);
+			}
+
+			// Each segment gets a quad between the points where the lines touch the disks.
 			InBuilder.AddTriangle(StartLeftVertex, EndLeftVertex, EndRightVertex);
 			InBuilder.AddTriangle(StartLeftVertex, EndRightVertex, StartRightVertex);
+
+			ArrivingLeft = { .Vertex = EndLeftVertex, .Direction = Left };
+			ArrivingRight = { .Vertex = EndRightVertex, .Direction = Right };
 		}
 
-		for (int32 DiskIndex = 1; DiskIndex < SegmentCount; ++DiskIndex)
-		{
-			const int32 ArrivingLeftVertex = VertexOffset + 4 * (DiskIndex - 1) + 2;
-			const int32 LeavingLeftVertex  = VertexOffset + 4 * DiskIndex;
-
-			const Private::FJoinCorners Corners
-				{
-					.ArrivingLeft  = { .Vertex = ArrivingLeftVertex,     .Direction = LeftNormals[DiskIndex - 1],  .bOnLeavingChord = false },
-					.ArrivingRight = { .Vertex = ArrivingLeftVertex + 1, .Direction = RightNormals[DiskIndex - 1], .bOnLeavingChord = false },
-					.LeavingLeft   = { .Vertex = LeavingLeftVertex,      .Direction = LeftNormals[DiskIndex],      .bOnLeavingChord = true },
-					.LeavingRight  = { .Vertex = LeavingLeftVertex + 1,  .Direction = RightNormals[DiskIndex],     .bOnLeavingChord = true },
-				};
-			Private::AddJoinFillGeometry(InBuilder, Disks[DiskIndex], Corners, Scratch);
-		}
-
-		const int32 LastEndLeftVertex = VertexOffset + 4 * (SegmentCount - 1) + 2;
-
-		Private::BuildCapGeometry(InBuilder, Disks[0],
-			{
-				.Vertex = VertexOffset,
-				.Direction = LeftNormals[0]
-			},
-			{
-				.Vertex = VertexOffset + 1,
-				.Direction = RightNormals[0]
-			}, Scratch);
-
-		Private::BuildCapGeometry(InBuilder, Disks.Last(),
-			{
-				.Vertex = LastEndLeftVertex + 1,
-				.Direction = RightNormals.Last()
-			},
-			{
-				.Vertex = LastEndLeftVertex,
-				.Direction = LeftNormals.Last()
-			}, Scratch);
+		Private::BuildCapGeometry(InBuilder, Disks.Last(), ArrivingRight, ArrivingLeft, Scratch);
 	}
 }
 

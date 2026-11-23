@@ -66,13 +66,21 @@ void FSlateSelectionTool::OnUpdate(const FSlateToolContext& InContext)
 
 	if (bMovingSelection)
 	{
+		// The indices found for an earlier selection would keep moving primitives that are no longer selected
+		const uint32 SelectionChangeCount = InContext.Canvas.GetSelectionChangeCount();
+		if (SelectionChangeCount != MovedSelectionChangeCount)
+		{
+			MovedPrimitives.Reset();
+			MovedSelectionChangeCount = SelectionChangeCount;
+		}
+
 		const TSet<FGuid>& SelectedIds = InContext.Canvas.GetSelectedPrimitives();
 		const FVector2f Delta = InContext.Delta;
 
 		InContext.Canvas.ModifyScenes(LOCTEXT("MoveSelection", "Move Selection"),
-			[&SelectedIds, Delta](FDoodleScene& InScene)
+			[this, &SelectedIds, Delta](FDoodleScene& InScene)
 			{
-				return OffsetPrimitives(InScene, SelectedIds, Delta);
+				return MoveScenePrimitives(InScene, SelectedIds, Delta);
 			});
 	}
 	else if (!bMarqueeActive && FVector2f::Distance(StartPosition, CurrentPosition) > FSlateApplication::Get().GetDragTriggerDistance())
@@ -210,8 +218,20 @@ void FSlateSelectionTool::EndMoveSelection(const FSlateToolContext& InContext)
 	if (bMovingSelection)
 	{
 		bMovingSelection = false;
+		MovedPrimitives.Empty();
 		InContext.Canvas.EndMoveSelection();
 	}
+}
+
+bool FSlateSelectionTool::MoveScenePrimitives(FDoodleScene& InOutScene, const TSet<FGuid>& InSelectedIds, FVector2f InDelta)
+{
+	const FGuid GeometryChangeId = InOutScene.GetGeometryChangeId();
+	const FScenePrimitiveIndices* Indices = MovedPrimitives.Find(GeometryChangeId);
+	if (!Indices)
+	{
+		Indices = &MovedPrimitives.Add(GeometryChangeId, FScenePrimitiveIndices::Find(InOutScene, InSelectedIds));
+	}
+	return OffsetPrimitives(InOutScene, *Indices, InDelta);
 }
 
 } // UE::Doodle

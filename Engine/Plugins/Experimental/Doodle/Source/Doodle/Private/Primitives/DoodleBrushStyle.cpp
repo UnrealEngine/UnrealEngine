@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Primitives/DoodleBrushStyle.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
@@ -23,16 +24,10 @@ void FDoodleBrushStyles::AppendStyles(FDoodleBrushStyles&& InOther)
 	BrushColors.Append(MoveTemp(InOther.BrushColors));
 }
 
-void FDoodleBrushStyles::RemoveStyleSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+void FDoodleBrushStyles::RemoveStyles(TConstArrayView<int32> InSortedIndices)
 {
-	BrushSizes.RemoveAtSwap(InIndex, InAllowShrinking);
-	BrushColors.RemoveAtSwap(InIndex, InAllowShrinking);
-}
-
-void FDoodleBrushStyles::RemoveStyle(int32 InIndex, EAllowShrinking InAllowShrinking)
-{
-	BrushSizes.RemoveAt(InIndex, InAllowShrinking);
-	BrushColors.RemoveAt(InIndex, InAllowShrinking);
+	RemoveGroupsSafe(BrushSizes, 1, InSortedIndices);
+	RemoveGroupsSafe(BrushColors, 1, InSortedIndices);
 }
 
 void FDoodleBrushStyles::ShrinkStyles()

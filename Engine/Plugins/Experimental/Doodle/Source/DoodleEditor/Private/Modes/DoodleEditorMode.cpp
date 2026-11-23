@@ -55,6 +55,11 @@ void FMode::PopulateToolbox(UToolMenu* InToolMenu) const
 	}
 }
 
+TSharedPtr<SWidget> FMode::GetToolboxHeader() const
+{
+	return OnGetToolboxHeader();
+}
+
 FReply FMode::GetDefaultReply() const
 {
 	return OnGetDefaultReply().Get(FReply::Unhandled());

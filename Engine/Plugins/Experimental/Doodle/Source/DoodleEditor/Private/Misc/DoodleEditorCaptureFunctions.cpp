@@ -6,6 +6,7 @@
 #include "Containers/Ticker.h"
 #include "DoodleEditorToolboxContext.h"
 #include "DoodleLog.h"
+#include "DoodleScene.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Texture.h"
@@ -26,10 +27,12 @@
 #include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorMode.h"
 #include "Modules/ModuleManager.h"
+#include "SDoodleSlateCanvas.h"
 #include "Slate/WidgetRenderer.h"
 #include "Templates/Function.h"
 #include "Templates/ValueOrError.h"
 #include "TextureResource.h"
+#include "UObject/ObjectKey.h"
 #include "UObject/Package.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SDoodleEditorOverlay.h"
@@ -65,13 +68,19 @@ FIntPoint GetWidgetSize(TSharedRef<SWidget> InWidget)
 	return FIntPoint(FMath::FloorToInt32(WidgetSize.X), FMath::FloorToInt32(WidgetSize.Y));
 }
 
-/** Renders the content widget of the given mode and retrieves its color data */
-bool GetContentColorData(TArray<FColor>& OutColorData, FMode& InMode, TSharedRef<SWidget> InContentWidget, FIntPoint InSize)
+/** Renders the content widget and retrieves its color data. The given mode, if set, is in its capture state while the widget renders. */
+bool GetContentColorData(TArray<FColor>& OutColorData, FMode* InMode, TSharedRef<SWidget> InContentWidget, FIntPoint InSize)
 {
-	InMode.BeginCapture();
+	if (InMode)
+	{
+		InMode->BeginCapture();
+	}
 	ON_SCOPE_EXIT
 	{
-		InMode.EndCapture();
+		if (InMode)
+		{
+			InMode->EndCapture();
+		}
 	};
 
 	const FVector2D DrawSize(InSize.X, InSize.Y);
@@ -92,7 +101,7 @@ bool GetContentColorData(TArray<FColor>& OutColorData, FMode& InMode, TSharedRef
 /** Context pixels and mode content a capture is made of */
 struct FCaptureSource
 {
-	/** Mode whose content is captured */
+	/** Mode whose content is captured, or null when the content is not a mode's */
 	TSharedPtr<FMode> ActiveMode;
 	/** Content widget of the active mode, if it has one */
 	TSharedPtr<SWidget> ContentWidget;
@@ -136,6 +145,98 @@ TValueOrError<FCaptureSource, FString> ResolveCaptureSource(TNotNull<const SEdit
 	}
 
 	return MakeValue(MoveTemp(Source));
+}
+
+/** Captures the given source of the context and calls the given functor with the image view */
+bool CaptureSource(const IEditorContext& InContext, const FCaptureSource& InSource, TFunctionRef<bool(FImageView)> InFunc)
+{
+	const FIntPoint CaptureSize = InSource.Size;
+
+	FImage ContextImage;
+	if (InSource.bIncludeContextPixels)
+	{
+		const bool bCapturedContext = InContext.CaptureImage(
+			[&ContextImage](FImageView InContextImage)
+			{
+				InContextImage.CopyTo(ContextImage, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+			});
+
+		if (!bCapturedContext)
+		{
+			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to capture the context image.", *InContext.GetDescription());
+			return false;
+		}
+
+		if (ContextImage.GetWidth() != CaptureSize.X || ContextImage.GetHeight() != CaptureSize.Y)
+		{
+			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Context image (%lld x %lld) does not match the capture size (%d x %d)."
+				, *InContext.GetDescription()
+				, ContextImage.GetWidth()
+				, ContextImage.GetHeight()
+				, CaptureSize.X
+				, CaptureSize.Y);
+			return false;
+		}
+	}
+
+	if (!InSource.ContentWidget.IsValid())
+	{
+		return InFunc(ContextImage);
+	}
+
+	TArray<FColor> ContentColorData;
+	if (!GetContentColorData(ContentColorData, InSource.ActiveMode.Get(), InSource.ContentWidget.ToSharedRef(), CaptureSize))
+	{
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve mode content color data.", *InContext.GetDescription());
+		return false;
+	}
+
+	if (ContentColorData.Num() != CaptureSize.X * CaptureSize.Y)
+	{
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Content color data (%d) does not match the capture size (%d x %d)."
+			, *InContext.GetDescription()
+			, ContentColorData.Num()
+			, CaptureSize.X
+			, CaptureSize.Y);
+		return false;
+	}
+
+	if (InSource.bIncludeContextPixels)
+	{
+		// Composite the content over the context, keeping the context's alpha where there is no content.
+		// Rendered widget color data is already alpha premultiplied, the context color data is not.
+		const TArrayView64<const FColor> ContextColorData = AsConst(ContextImage).AsBGRA8();
+		for (const auto& [ContextPixel, ContentPixel] : UE::Zip(ContextColorData, ContentColorData))
+		{
+			const float ContentAlpha = ContentPixel.A / 255.f;
+			const float ContextAlpha = ContextPixel.A / 255.f * (1.f - ContentAlpha);
+			const float OutAlpha = ContentAlpha + ContextAlpha;
+			if (OutAlpha <= 0.f)
+			{
+				ContentPixel = FColor(0, 0, 0, 0);
+				continue;
+			}
+			ContentPixel.R = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.R + ContextPixel.R * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.G = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.G + ContextPixel.G * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.B = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.B + ContextPixel.B * ContextAlpha) / OutAlpha), 0, 255);
+			ContentPixel.A = (uint8)FMath::Clamp(FMath::RoundToInt(OutAlpha * 255.f), 0, 255);
+		}
+	}
+	else
+	{
+		// Unapply the premultiplied alpha for the content
+		for (FColor& ContentPixel : ContentColorData)
+		{
+			if (ContentPixel.A != 0)
+			{
+				ContentPixel.R = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.R * 255, (int32)ContentPixel.A));
+				ContentPixel.G = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.G * 255, (int32)ContentPixel.A));
+				ContentPixel.B = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.B * 255, (int32)ContentPixel.A));
+			}
+		}
+	}
+
+	return InFunc(FImageView(ContentColorData.GetData(), CaptureSize.X, CaptureSize.Y, EGammaSpace::sRGB));
 }
 
 /** Creates a UTexture asset from the given image */
@@ -318,94 +419,43 @@ bool CaptureScene(const SEditorOverlay* InOverlay, TFunctionRef<bool(FImageView)
 		return false;
 	}
 
-	const Private::FCaptureSource Source = SourceResult.StealValue();
-	const FIntPoint CaptureSize = Source.Size;
+	return Private::CaptureSource(*Context, SourceResult.GetValue(), InFunc);
+}
 
-	FImage ContextImage;
-	if (Source.bIncludeContextPixels)
+bool CaptureScene(const IEditorContext& InContext, const UDoodleSceneObject* InSceneObject, TFunctionRef<bool(FImageView)> InFunc, FCaptureSceneOptions InOptions)
+{
+	if (!InSceneObject)
 	{
-		const bool bCapturedContext = Context->CaptureImage(
-			[&ContextImage](FImageView InContextImage)
-			{
-				InContextImage.CopyTo(ContextImage, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
-			});
-
-		if (!bCapturedContext)
-		{
-			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to capture the context image.", *Context->GetDescription());
-			return false;
-		}
-
-		if (ContextImage.GetWidth() != CaptureSize.X || ContextImage.GetHeight() != CaptureSize.Y)
-		{
-			UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Context image (%lld x %lld) does not match the capture size (%d x %d)."
-				, *Context->GetDescription()
-				, ContextImage.GetWidth()
-				, ContextImage.GetHeight()
-				, CaptureSize.X
-				, CaptureSize.Y);
-			return false;
-		}
-	}
-
-	if (!Source.ContentWidget.IsValid())
-	{
-		return InFunc(ContextImage);
-	}
-
-	TArray<FColor> ContentColorData;
-	if (!Private::GetContentColorData(ContentColorData, *Source.ActiveMode, Source.ContentWidget.ToSharedRef(), CaptureSize))
-	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Unable to retrieve mode content color data.", *Context->GetDescription());
 		return false;
 	}
 
-	if (ContentColorData.Num() != CaptureSize.X * CaptureSize.Y)
+	const TOptional<FIntPoint> CaptureSize = InContext.GetCaptureSize();
+	if (!CaptureSize.IsSet() || CaptureSize->X <= 0 || CaptureSize->Y <= 0)
 	{
-		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. Content color data (%d) does not match the capture size (%d x %d)."
-			, *Context->GetDescription()
-			, ContentColorData.Num()
-			, CaptureSize.X
-			, CaptureSize.Y);
+		UE_LOGF(LogDoodle, Warning, "Doodle capture failed for context '%ls'. The context has no capture size.", *InContext.GetDescription());
 		return false;
 	}
 
-	if (Source.bIncludeContextPixels)
-	{
-		// Composite the content over the context, keeping the context's alpha where there is no content.
-		// Rendered widget color data is already alpha premultiplied, the context color data is not.
-		const TArrayView64<const FColor> ContextColorData = AsConst(ContextImage).AsBGRA8();
-		for (const auto& [ContextPixel, ContentPixel] : UE::Zip(ContextColorData, ContentColorData))
-		{
-			const float ContentAlpha = ContentPixel.A / 255.f;
-			const float ContextAlpha = ContextPixel.A / 255.f * (1.f - ContentAlpha);
-			const float OutAlpha = ContentAlpha + ContextAlpha;
-			if (OutAlpha <= 0.f)
-			{
-				ContentPixel = FColor(0, 0, 0, 0);
-				continue;
-			}
-			ContentPixel.R = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.R + ContextPixel.R * ContextAlpha) / OutAlpha), 0, 255);
-			ContentPixel.G = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.G + ContextPixel.G * ContextAlpha) / OutAlpha), 0, 255);
-			ContentPixel.B = (uint8)FMath::Clamp(FMath::RoundToInt((ContentPixel.B + ContextPixel.B * ContextAlpha) / OutAlpha), 0, 255);
-			ContentPixel.A = (uint8)FMath::Clamp(FMath::RoundToInt(OutAlpha * 255.f), 0, 255);
-		}
-	}
-	else
-	{
-		// Unapply the premultiplied alpha for the content
-		for (FColor& ContentPixel : ContentColorData)
-		{
-			if (ContentPixel.A != 0)
-			{
-				ContentPixel.R = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.R * 255, (int32)ContentPixel.A));
-				ContentPixel.G = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.G * 255, (int32)ContentPixel.A));
-				ContentPixel.B = (uint8)FMath::Min(255, FMath::DivideAndRoundNearest((int32)ContentPixel.B * 255, (int32)ContentPixel.A));
-			}
-		}
-	}
+	const TObjectKey<const UDoodleSceneObject> SceneKey(InSceneObject);
 
-	return InFunc(FImageView(ContentColorData.GetData(), CaptureSize.X, CaptureSize.Y, EGammaSpace::sRGB));
+	const TSharedRef<SSlateCanvas> Canvas = SNew(SSlateCanvas)
+		.VisitScenes_Lambda(
+			[SceneKey](TFunctionRef<void(const FSlateCanvasScene&)> InVisit)
+			{
+				InVisit(FSlateCanvasScene{ .SceneObject = SceneKey, .bActive = false });
+			})
+		.ViewBox(InContext.GetViewBox().Get(SSlateCanvas::GetDefaultViewBox()))
+		.SizeMode(InContext.GetSizeMode())
+		.CacheScene(false);
+
+	Canvas->SetCinematicMode(true);
+
+	Private::FCaptureSource Source;
+	Source.ContentWidget = Canvas;
+	Source.bIncludeContextPixels = InOptions.bIncludeContext;
+	Source.Size = *CaptureSize;
+
+	return Private::CaptureSource(InContext, Source, InFunc);
 }
 
 bool SaveImageAsPNG(FImageView InImageView, FString InFilepath, TOptional<FString> InFilename)

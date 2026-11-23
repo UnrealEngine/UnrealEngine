@@ -50,6 +50,9 @@ public:
 	/** Replaces the primitives the canvas has selected */
 	virtual void SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds) = 0;
 
+	/** Returns the number of times the selection was replaced */
+	virtual uint32 GetSelectionChangeCount() const = 0;
+
 	/** Gets the bounding box of the current selection in canvas local space, or an invalid box when nothing is selected */
 	virtual FBox2f GetSelectionBox() const = 0;
 
