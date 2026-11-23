@@ -24,6 +24,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectResource.h"
 #include "UObject/ObjectVersion.h"
+#include "UObject/PackageOffsetTable.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMUniqueString.h"
 #endif
@@ -306,12 +307,14 @@ struct FZenPackageImportedPackageNamesContainer
  */
 struct FZenPackageSummary
 {
+#if !WITH_OFFSET_TABLE
 	uint32 bHasVersioningInfo;
+#endif
 	uint32 HeaderSize;
 	FMappedName Name;
 	uint32 PackageFlags;
-	/** Cooked with WITH_OFFSET_TABLE, the chunk offset of the offset table or 0; otherwise a legacy value kept for patch size */
-	uint32 OffsetTableOffset;
+#if !WITH_OFFSET_TABLE
+	uint32 OffsetTableOffset;	// legacy value kept for patch size
 	int32 ImportedPublicExportHashesOffset;
 	int32 ImportMapOffset;
 	int32 ExportMapOffset;
@@ -319,7 +322,10 @@ struct FZenPackageSummary
 	int32 DependencyBundleHeadersOffset;
 	int32 DependencyBundleEntriesOffset;
 	int32 ImportedPackageNamesOffset;
+#endif
 };
+// At WITH_OFFSET_TABLE 1, the SPOT primary block follows the summary and the rest of the header is its rows' spans
+static_assert(sizeof(FZenPackageSummary) == (WITH_OFFSET_TABLE ? 16 : 52));
 
 struct FZenPackageCellOffsets
 {

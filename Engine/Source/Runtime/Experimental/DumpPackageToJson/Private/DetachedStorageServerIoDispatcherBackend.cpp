@@ -95,6 +95,25 @@ void FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHead
 	uint8* PackageHeaderDataPtr = Buffer.GetData();
 	const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(PackageHeaderDataPtr);
 
+#if WITH_OFFSET_TABLE
+	FString HeaderError;
+	const FZenPackageHeader Header = FZenPackageHeader::MakeView(Buffer.GetView(), HeaderError);
+	if (!HeaderError.IsEmpty())
+	{
+		UE_LOGF(LogDumpPackageToJson, Error, "Unable to patch zen header in place: %ls", *HeaderError);
+		return;
+	}
+
+	TArray<FDisplayNameEntryId> NameMap;
+	NameMap.Reserve(Header.NameMap.Num());
+	for (FDisplayNameEntryId NameEntry : Header.NameMap)
+	{
+		NameMap.Add(NameEntry);
+	}
+	const FPackageOffsetTable::FSpan NameMapSpan = Header.OffsetTable.Find(FZenPackageHeader::GetRowFourCc(EZenPackageRow::NameMap));
+	uint8* NameMapBytes = PackageHeaderDataPtr + NameMapSpan.Offset;
+	const int64 NameMapSize = NameMapSpan.Size;
+#else
 	// reading package header, see FZenPackageHeader
 	TArrayView PackageHeaderDataView(PackageHeaderDataPtr + sizeof(FZenPackageSummary), PackageSummary->HeaderSize - sizeof(FZenPackageSummary));
 	FMemoryReaderView PackageHeaderDataReader(PackageHeaderDataView);
@@ -117,6 +136,8 @@ void FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHead
 	const int64 NameMapOffset = PackageHeaderDataReader.Tell();
 	TArray<FDisplayNameEntryId> NameMap = LoadNameBatch(PackageHeaderDataReader);
 	const int64 NameMapSize = PackageHeaderDataReader.Tell() - NameMapOffset;
+	uint8* NameMapBytes = PackageHeaderDataView.GetData() + NameMapOffset;
+#endif
 
 	const FString OriginalName = PackageSummary->Name.ResolveName(NameMap).ToString();
 	const FString TempName = Remapping->Remap(OriginalName);
@@ -135,7 +156,7 @@ void FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHead
 	}
 
 	// replace name map in-place
-	FMemory::Memcpy(PackageHeaderDataView.GetData() + NameMapOffset, NewNameMapBytes.GetData(), NewNameMapBytes.Num());
+	FMemory::Memcpy(NameMapBytes, NewNameMapBytes.GetData(), NewNameMapBytes.Num());
 }
 
 }

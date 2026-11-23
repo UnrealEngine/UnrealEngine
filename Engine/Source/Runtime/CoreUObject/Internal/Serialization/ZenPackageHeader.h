@@ -9,7 +9,31 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/MappedName.h"
 #include "UObject/NameTypes.h"
-#include "UObject/PackageOffsetTableBuilder.h"
+#include "UObject/PackageOffsetTable.h"
+
+#if WITH_OFFSET_TABLE
+/**
+ * The rows of the Zen package chunk's offset table, in the order the chunk lays out their spans. All of them are in the
+ * header except the bulkdata lookup table and the inline bulkdata payloads, which follow the export data.
+ */
+enum class EZenPackageRow : uint8
+{
+	Versioning,
+	NameMap,
+	ImportedPublicExportHashes,
+	ImportMap,
+	ExportMap,
+	CellImportMap,
+	CellExportMap,
+	ExportBundleEntries,
+	DependencyBundleHeaders,
+	DependencyBundleEntries,
+	ImportedPackageNames,
+	BulkDataLookupTable,
+	InlineBulkData,
+	Count
+};
+#endif
 
 struct FZenPackageHeader
 {
@@ -19,7 +43,8 @@ struct FZenPackageHeader
 	uint32 ExportCount = 0; // Need to keep this count around after ExportMap is cleared
 	/**
 	 * True if the bulkdata lookup table and the inline bulkdata payloads follow the export data. This is the case for
-	 * all unversioned packages and for versioned packages from EZenPackageVersion::InlineBulkDataSection.
+	 * all unversioned packages and for versioned packages from EZenPackageVersion::InlineBulkDataSection, and for
+	 * every package with WITH_OFFSET_TABLE.
 	 */
 	bool bHasInlineBulkDataSection = false;
 
@@ -38,8 +63,12 @@ struct FZenPackageHeader
 	TArray<FName> ImportedPackageNames;
 
 #if WITH_OFFSET_TABLE
-	// Empty when the package has no offset table; spans are offsets in the whole chunk
-	FPackageOffsetTable OffsetTable;
+	/** The primary block at sizeof(FZenPackageSummary), read in place; spans are offsets in the whole chunk */
+	FPackageOffsetTableView OffsetTable;
+
+	COREUOBJECT_API static FPackageOffsetTable::FFourCc GetRowFourCc(EZenPackageRow Row);
+	/** False for the rows a header leaves out when it has nothing for them: the versioning info, the cell maps, the bulkdata lookup table and the inline bulkdata payloads */
+	COREUOBJECT_API static bool IsRowRequired(EZenPackageRow Row);
 #endif
 
 	/**

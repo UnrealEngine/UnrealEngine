@@ -3,6 +3,220 @@
 #include "Serialization/ZenPackageHeader.h"
 
 #include "Serialization/MemoryReader.h"
+#include "Templates/Function.h"
+
+#if WITH_OFFSET_TABLE
+
+namespace UE::ZenPackageHeader::Private
+{
+
+struct FRowDesc
+{
+	FPackageOffsetTable::FFourCc FourCc;
+	bool bRequired;
+};
+
+static const FRowDesc& GetRowDesc(EZenPackageRow Row)
+{
+	static const FRowDesc RowDescs[] = {
+		{ "zver", false },	// Versioning
+		{ "znam", true },	// NameMap
+		{ "zieh", true },	// ImportedPublicExportHashes
+		{ "zimp", true },	// ImportMap
+		{ "zexp", true },	// ExportMap
+		{ "zcim", false },	// CellImportMap
+		{ "zcem", false },	// CellExportMap
+		{ "zebe", true },	// ExportBundleEntries
+		{ "zdbh", true },	// DependencyBundleHeaders
+		{ "zdbe", true },	// DependencyBundleEntries
+		{ "zipn", true },	// ImportedPackageNames
+		{ "zbdm", false },	// BulkDataLookupTable
+		{ "zibd", false },	// InlineBulkData
+	};
+	static_assert(UE_ARRAY_COUNT(RowDescs) == uint8(EZenPackageRow::Count));
+	check(Row < EZenPackageRow::Count);
+	return RowDescs[uint8(Row)];
+}
+
+static FString ToString(FPackageOffsetTable::FFourCc FourCc)
+{
+	return FString::ConstructFromPtrSize(FourCc.Value, FPackageOffsetTable::FFourCc::CcNum);
+}
+
+static uint32 CountRows(const FPackageOffsetTableView& Table, FPackageOffsetTable::FFourCc FourCc)
+{
+	uint32 Count = 0;
+	for (uint32 Index = 0; Index < Table.Num(); ++Index)
+	{
+		const FPackageOffsetTable::FSlot Slot = Table.Get(Index);
+		Count += FMemory::Memcmp(Slot.FourCc, FourCc.Value, sizeof(Slot.FourCc)) == 0 ? 1 : 0;
+	}
+	return Count;
+}
+
+// The bytes of the row's span, none for an absent row that is not required; false when a required row is absent or the span
+// runs past the end of Memory
+static bool GetRowData(const FPackageOffsetTableView& Table, FMemoryView Memory, EZenPackageRow Row, FMemoryView& OutData)
+{
+	const FRowDesc& RowDesc = GetRowDesc(Row);
+	const FPackageOffsetTable::FSpan Span = Table.Find(RowDesc.FourCc);
+	if (!Span)
+	{
+		OutData = FMemoryView();
+		return !RowDesc.bRequired;
+	}
+	OutData = Memory.Mid(uint64(Span.Offset), uint64(Span.Size));
+	return OutData.GetSize() == uint64(Span.Size);
+}
+
+// A row of fixed-size elements; false also when its span is not a whole number of elements
+template <typename ElementType>
+static bool GetRowArray(const FPackageOffsetTableView& Table, FMemoryView Memory, EZenPackageRow Row, TArrayView<const ElementType>& OutArray)
+{
+	FMemoryView Data;
+	if (!GetRowData(Table, Memory, Row, Data) || Data.GetSize() % sizeof(ElementType) != 0)
+	{
+		return false;
+	}
+	OutArray = TArrayView<const ElementType>(static_cast<const ElementType*>(Data.GetData()), int32(Data.GetSize() / sizeof(ElementType)));
+	return true;
+}
+
+// A serialized row must be read to exactly the end of its span
+static bool SerializeRow(FMemoryView Data, TFunctionRef<void(FArchive&)> Serialize)
+{
+	FMemoryReaderView Reader(Data);
+	Serialize(Reader);
+	return !Reader.IsError() && Reader.Tell() == int64(Data.GetSize());
+}
+
+static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
+{
+	FZenPackageHeader PackageHeader;
+	const FZenPackageSummary* PackageSummary = static_cast<const FZenPackageSummary*>(Memory.GetData());
+	PackageHeader.PackageSummary = PackageSummary;
+	checkf(PackageSummary->HeaderSize <= Memory.GetSize(), TEXT("Corrupted package: HeaderSize=%u exceeds MemorySize=%llu"), PackageSummary->HeaderSize, Memory.GetSize());
+
+	// Every row is read whatever failed before it: a failed read leaves its view empty, and a header with any failure is not
+	// usable, so only the first one is reported, at the end
+	FString FirstError;
+	auto SetCorrupt = [&FirstError](FString What)
+	{
+		if (FirstError.IsEmpty())
+		{
+			FirstError = MoveTemp(What);
+		}
+	};
+	auto CheckRow = [&SetCorrupt](EZenPackageRow Row, bool bRead)
+	{
+		if (!bRead)
+		{
+			SetCorrupt(FString::Printf(TEXT("malformed row '%s'"), *ToString(GetRowDesc(Row).FourCc)));
+		}
+	};
+
+	const FMemoryView PrimaryMemory = Memory.Mid(sizeof(FZenPackageSummary), PackageSummary->HeaderSize - sizeof(FZenPackageSummary));
+	PackageHeader.OffsetTable = FPackageOffsetTableView::Make(PrimaryMemory);
+	const FPackageOffsetTableView& Table = PackageHeader.OffsetTable;
+	if (!Table.IsValid())
+	{
+		SetCorrupt(TEXT("invalid offset table"));
+	}
+
+	for (uint8 RowIndex = 0; RowIndex < uint8(EZenPackageRow::Count); ++RowIndex)
+	{
+		const FRowDesc& RowDesc = GetRowDesc(EZenPackageRow(RowIndex));
+		const uint32 Count = CountRows(Table, RowDesc.FourCc);
+		if (Count > 1 || (Count == 0 && RowDesc.bRequired))
+		{
+			SetCorrupt(FString::Printf(TEXT("%s row '%s'"), Count == 0 ? TEXT("missing") : TEXT("duplicated"), *ToString(RowDesc.FourCc)));
+		}
+	}
+
+	FMemoryView Data;
+	if (Table.Find(GetRowDesc(EZenPackageRow::Versioning).FourCc))
+	{
+		FZenPackageVersioningInfo& VersioningInfo = PackageHeader.VersioningInfo.Emplace();
+		CheckRow(EZenPackageRow::Versioning, GetRowData(Table, Memory, EZenPackageRow::Versioning, Data)
+			&& SerializeRow(Data, [&VersioningInfo](FArchive& Ar) { Ar << VersioningInfo; }));
+	}
+
+	bool bNameMapRead = false;
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPackageNameMap);
+		bNameMapRead = GetRowData(Table, Memory, EZenPackageRow::NameMap, Data)
+			&& SerializeRow(Data, [&PackageHeader](FArchive& Ar) { PackageHeader.NameMap.Load(Ar, FMappedName::EType::Package); });
+		CheckRow(EZenPackageRow::NameMap, bNameMapRead);
+	}
+	// A name map that was not loaded has no type yet, and looking a name up in it asserts
+	if (bNameMapRead && !PackageHeader.NameMap.TryGetName(PackageSummary->Name, PackageHeader.PackageName))
+	{
+		SetCorrupt(TEXT("package name not in the name map"));
+	}
+
+	CheckRow(EZenPackageRow::ImportedPublicExportHashes,
+		GetRowArray(Table, Memory, EZenPackageRow::ImportedPublicExportHashes, PackageHeader.ImportedPublicExportHashes));
+	CheckRow(EZenPackageRow::ImportMap, GetRowArray(Table, Memory, EZenPackageRow::ImportMap, PackageHeader.ImportMap));
+	CheckRow(EZenPackageRow::ExportMap, GetRowArray(Table, Memory, EZenPackageRow::ExportMap, PackageHeader.ExportMap));
+	CheckRow(EZenPackageRow::CellImportMap, GetRowArray(Table, Memory, EZenPackageRow::CellImportMap, PackageHeader.CellImportMap));
+	CheckRow(EZenPackageRow::CellExportMap, GetRowArray(Table, Memory, EZenPackageRow::CellExportMap, PackageHeader.CellExportMap));
+	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
+
+	CheckRow(EZenPackageRow::ExportBundleEntries, GetRowArray(Table, Memory, EZenPackageRow::ExportBundleEntries, PackageHeader.ExportBundleEntries));
+	const int32 ExportBundleEntryNum = int32(PackageHeader.ExportCount + PackageHeader.CellExportMap.Num()) * FExportBundleEntry::ExportCommandType_Count;
+	if (PackageHeader.ExportBundleEntries.Num() != ExportBundleEntryNum)
+	{
+		SetCorrupt(TEXT("export bundle entry count"));
+	}
+
+	CheckRow(EZenPackageRow::DependencyBundleHeaders,
+		GetRowArray(Table, Memory, EZenPackageRow::DependencyBundleHeaders, PackageHeader.DependencyBundleHeaders));
+	CheckRow(EZenPackageRow::DependencyBundleEntries,
+		GetRowArray(Table, Memory, EZenPackageRow::DependencyBundleEntries, PackageHeader.DependencyBundleEntries));
+
+#if WITH_EDITOR
+	// Only read the imported package names in editor builds where we need to interact with uncooked packages
+	{
+		FZenPackageImportedPackageNamesContainer Container;
+		CheckRow(EZenPackageRow::ImportedPackageNames, GetRowData(Table, Memory, EZenPackageRow::ImportedPackageNames, Data)
+			&& SerializeRow(Data, [&Container](FArchive& Ar) { Ar << Container; }));
+		PackageHeader.ImportedPackageNames = MoveTemp(Container.Names);
+	}
+#endif
+
+	// The lookup table and the inline payloads follow the export data, so a view of exactly the header has neither
+	PackageHeader.bHasInlineBulkDataSection = true;
+	if (Memory.GetSize() > PackageSummary->HeaderSize)
+	{
+		CheckRow(EZenPackageRow::BulkDataLookupTable,
+			GetRowArray(Table, Memory, EZenPackageRow::BulkDataLookupTable, PackageHeader.BulkDataLookupTable));
+		// The payloads are read through the lookup table's entries; their row is only checked to be in the chunk
+		CheckRow(EZenPackageRow::InlineBulkData, GetRowData(Table, Memory, EZenPackageRow::InlineBulkData, Data));
+	}
+
+	if (!FirstError.IsEmpty())
+	{
+		OutError = PackageHeader.PackageName.IsNone()
+			? FString::Printf(TEXT("Corrupt Zen header: %s"), *FirstError)
+			: FString::Printf(TEXT("Corrupt Zen header: %s in package %s"), *FirstError, *PackageHeader.PackageName.ToString());
+		return FZenPackageHeader();
+	}
+	return PackageHeader;
+}
+
+} // namespace UE::ZenPackageHeader::Private
+
+FPackageOffsetTable::FFourCc FZenPackageHeader::GetRowFourCc(EZenPackageRow Row)
+{
+	return UE::ZenPackageHeader::Private::GetRowDesc(Row).FourCc;
+}
+
+bool FZenPackageHeader::IsRowRequired(EZenPackageRow Row)
+{
+	return UE::ZenPackageHeader::Private::GetRowDesc(Row).bRequired;
+}
+
+#endif // WITH_OFFSET_TABLE
 
 FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory)
 {
@@ -15,10 +229,9 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory)
 	return Result;
 }
 
-FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutError)
+#if !WITH_OFFSET_TABLE
+static FZenPackageHeader MakeLegacyView(FMemoryView Memory, FString& OutError)
 {
-	OutError.Reset();
-
 	FZenPackageHeader PackageHeader;
 	if (Memory.GetSize() < sizeof(FZenPackageSummary))
 	{
@@ -175,26 +388,18 @@ FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutEr
 	PackageHeader.ImportedPackageNames = MoveTemp(Container.Names);
 #endif
 
-#if WITH_OFFSET_TABLE
-	// Memory is the whole chunk: the table's overflow block and the sections it points at follow the exports
-	if (const uint32 OffsetTableOffset = PackageSummary->OffsetTableOffset; OffsetTableOffset != 0)
-	{
-		FMemoryReaderView ChunkReader(Memory);
-		bool bOffsetTableRead = OffsetTableOffset < PackageSummary->HeaderSize;
-		if (bOffsetTableRead)
-		{
-			ChunkReader.Seek(OffsetTableOffset);
-			bOffsetTableRead = PackageHeader.OffsetTable.Read(ChunkReader);
-		}
-		if (!bOffsetTableRead)
-		{
-			OutError = FString::Printf(TEXT("Corrupt offset table at offset %u in package %s"), OffsetTableOffset, *PackageHeader.PackageName.ToString());
-			return PackageHeader;
-		}
-	}
-#endif
-
 	return PackageHeader;
+}
+#endif // !WITH_OFFSET_TABLE
+
+FZenPackageHeader FZenPackageHeader::MakeView(FMemoryView Memory, FString& OutError)
+{
+	OutError.Reset();
+#if WITH_OFFSET_TABLE
+	return UE::ZenPackageHeader::Private::MakeView(Memory, OutError);
+#else
+	return MakeLegacyView(Memory, OutError);
+#endif
 }
 
 void FZenPackageHeader::Reset()
@@ -211,6 +416,6 @@ void FZenPackageHeader::Reset()
 	DependencyBundleHeaders = TArrayView<const FDependencyBundleHeader>();
 	DependencyBundleEntries = TArrayView<const FDependencyBundleEntry>();
 #if WITH_OFFSET_TABLE
-	OffsetTable = FPackageOffsetTable();
+	OffsetTable = FPackageOffsetTableView();
 #endif
 }

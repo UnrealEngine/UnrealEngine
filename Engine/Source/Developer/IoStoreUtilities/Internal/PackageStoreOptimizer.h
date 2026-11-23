@@ -221,8 +221,9 @@ private:
 	int64 CookedBulkDataStartOffset = 0;
 
 #if WITH_OFFSET_TABLE
-	// Known runtime rows of the cooked table's primary block and its overflow block offset (0 when none), at cooked
-	// package offsets until FinalizePackageHeader moves them by the Zen header size minus SourceHeaderSize
+	// The Zen primary block: the known runtime rows of the cooked table's primary block and its overflow block offset (0 when
+	// none), at cooked package offsets until FinalizePackageHeader moves them by the Zen header size minus SourceHeaderSize
+	// and adds the header's own rows
 	FPackageOffsetTableBuilder OffsetTable;
 #endif
 
@@ -297,6 +298,8 @@ private:
 	static uint64 GetCellExportHash(FUtf8StringView VersePath);
 #if WITH_OFFSET_TABLE
 	static void RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer);
+	/** True when the lookup table has an entry whose payload is not at the end of the file */
+	static bool HasInlineBulkData(const FPackageStorePackage* Package);
 #endif
 	FCookedHeaderData LoadCookedHeader(const FName& PackageName, const FIoBuffer& CookedHeaderBuffer) const;
 	void ResolveImport(FPackageStorePackage::FUnresolvedImport* Imports, FPackageStorePackage::FUnresolvedExport* Exports, const FObjectImport* ObjectImports, const FObjectExport* ObjectExports, const FName& PackageName, int32 LocalImportIndex) const;

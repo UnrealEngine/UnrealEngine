@@ -17,6 +17,7 @@
 #include "Serialization/MemoryReader.h"
 #include "UObject/Package.h"
 #include "UObject/PackageOffsetTableBuilder.h"
+#include "Serialization/ZenPackageHeader.h"
 #include "Misc/PackageName.h"
 #include "Misc/SecureHash.h"
 #include "Misc/StringBuilder.h"
@@ -919,8 +920,20 @@ void FPackageStoreOptimizer::ProcessRuntimeSections(const FCookedHeaderData& Coo
 		++RuntimeSectionNum;
 	}
 
-	// The Zen primary block holds exactly the runtime rows
-	Package->OffsetTable = FPackageOffsetTableBuilder(RuntimeSectionNum, OverflowOffset);
+	// The Zen primary block holds exactly the runtime rows, then the rows FinalizePackageHeader adds for the header (the
+	// required ones, and each of the others the package has something for), then the rows CreatePackageBuffer adds for the
+	// bulkdata lookup table and the inline bulkdata payloads
+	uint32 HeaderRowNum = 0;
+	for (uint8 RowIndex = 0; RowIndex < uint8(EZenPackageRow::Count); ++RowIndex)
+	{
+		HeaderRowNum += FZenPackageHeader::IsRowRequired(EZenPackageRow(RowIndex)) ? 1 : 0;
+	}
+	HeaderRowNum += Package->VersioningInfo.IsSet() ? 1 : 0;
+	HeaderRowNum += Package->CellImports.IsEmpty() ? 0 : 1;
+	HeaderRowNum += Package->CellExports.IsEmpty() ? 0 : 1;
+	HeaderRowNum += Package->BulkDataLookupTable.IsEmpty() ? 0 : 1;
+	HeaderRowNum += HasInlineBulkData(Package) ? 1 : 0;
+	Package->OffsetTable = FPackageOffsetTableBuilder(RuntimeSectionNum + HeaderRowNum, OverflowOffset);
 	for (uint32 Index = 0; Index < CookedTable.Num(); ++Index)
 	{
 		if (const FPackageOffsetTable::FSlot Slot = CookedTable.Get(Index); IsRuntimeSection(Slot))
@@ -1153,7 +1166,9 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		DependencyBundleEntriesArchive << DependencyBundleEntry;
 	}
 
+#if !WITH_OFFSET_TABLE
 	uint64 GraphDataSize = DependencyBundleHeadersArchive.Tell() + DependencyBundleEntriesArchive.Tell();
+#endif
 
 	Package->NameMapBuilder.MarkNameAsReferenced(Package->Name);
 	FMappedName MappedPackageName = Package->NameMapBuilder.MapName(Package->Name);
@@ -1179,6 +1194,83 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	}
 	uint64 VersioningInfoSize = VersioningInfoArchive.Tell();
 
+#if WITH_OFFSET_TABLE
+	// The summary, the primary block, then the rows' spans in row order, each aligned for its elements. A row that is not
+	// required is left out when it has nothing, as ProcessRuntimeSections counted. The bulkdata lookup table and the inline
+	// bulkdata payloads are written after the export data by CreatePackageBuffer, which adds their rows.
+	struct FHeaderRow
+	{
+		EZenPackageRow Row;
+		FBufferWriter* Archive;
+		uint64 Size;
+		uint64 Alignment;
+		uint64 Offset = 0;
+	};
+	const FHeaderRow AllRows[] = {
+		{ EZenPackageRow::Versioning, &VersioningInfoArchive, VersioningInfoSize, 1 },
+		{ EZenPackageRow::NameMap, &NameMapArchive, NameMapSize, 1 },
+		{ EZenPackageRow::ImportedPublicExportHashes, &ImportedPublicExportHashesArchive, ImportedPublicExportHashesSize, alignof(uint64) },
+		{ EZenPackageRow::ImportMap, &ImportMapArchive, ImportMapSize, alignof(FPackageObjectIndex) },
+		{ EZenPackageRow::ExportMap, &ExportMapArchive, ExportMapSize, alignof(FExportMapEntry) },
+		{ EZenPackageRow::CellImportMap, &CellImportMapArchive, CellImportMapSize, alignof(FPackageObjectIndex) },
+		{ EZenPackageRow::CellExportMap, &CellExportMapArchive, CellExportMapSize, alignof(FCellExportMapEntry) },
+		{ EZenPackageRow::ExportBundleEntries, &ExportBundleEntriesArchive, ExportBundleEntriesSize, alignof(FExportBundleEntry) },
+		{ EZenPackageRow::DependencyBundleHeaders, &DependencyBundleHeadersArchive, uint64(DependencyBundleHeadersArchive.Tell()), alignof(FDependencyBundleHeader) },
+		{ EZenPackageRow::DependencyBundleEntries, &DependencyBundleEntriesArchive, uint64(DependencyBundleEntriesArchive.Tell()), alignof(FDependencyBundleEntry) },
+		{ EZenPackageRow::ImportedPackageNames, &ImportedPackagesArchive, ImportedPackagesSize, 1 },
+	};
+	static_assert(UE_ARRAY_COUNT(AllRows) + 2 == uint8(EZenPackageRow::Count));
+	TArray<FHeaderRow, TInlineAllocator<UE_ARRAY_COUNT(AllRows)>> Rows;
+	for (const FHeaderRow& HeaderRow : AllRows)
+	{
+		if (HeaderRow.Size > 0 || FZenPackageHeader::IsRowRequired(HeaderRow.Row))
+		{
+			Rows.Add(HeaderRow);
+		}
+	}
+
+	FPackageOffsetTableBuilder& OffsetTable = Package->OffsetTable;
+	uint64 HeaderSize = sizeof(FZenPackageSummary) + OffsetTable.GetPrimarySize();
+	for (FHeaderRow& HeaderRow : Rows)
+	{
+		HeaderRow.Offset = Align(HeaderSize, HeaderRow.Alignment);
+		HeaderSize = HeaderRow.Offset + HeaderRow.Size;
+	}
+	const uint64 RowsEnd = HeaderSize;
+
+	// Everything after the header moves by HeaderSize - SourceHeaderSize. The cook aligned the overflow block for
+	// FPackageOffsetTableView, so keep that shift a multiple of the alignment when there is one.
+	if (OffsetTable.GetOverflowOffset() != 0)
+	{
+		HeaderSize += (uint64(Package->SourceHeaderSize) - HeaderSize) & (alignof(uint32) - 1);
+	}
+
+	// Only the kept runtime rows and the overflow pointer hold cooked offsets; the header's own rows are added after
+	OffsetTable.Relocate(0, int64(HeaderSize) - int64(Package->SourceHeaderSize));
+	for (const FHeaderRow& HeaderRow : Rows)
+	{
+		OffsetTable.AddSpan(FZenPackageHeader::GetRowFourCc(HeaderRow.Row), { .Offset = int64(HeaderRow.Offset), .Size = int64(HeaderRow.Size) });
+	}
+
+	Package->HeaderBuffer = FIoBuffer(HeaderSize);
+	uint8* HeaderData = Package->HeaderBuffer.Data();
+	FMemory::Memzero(HeaderData, HeaderSize);
+	FZenPackageSummary* PackageSummary = reinterpret_cast<FZenPackageSummary*>(HeaderData);
+	PackageSummary->HeaderSize = HeaderSize;
+	PackageSummary->Name = MappedPackageName;
+	PackageSummary->PackageFlags = Package->PackageFlags;
+
+	FBufferWriter HeaderArchive(HeaderData, HeaderSize);
+	HeaderArchive.Seek(sizeof(FZenPackageSummary));
+	const uint32 PrimarySize = OffsetTable.WritePrimary(HeaderArchive);
+	check(PrimarySize == OffsetTable.GetPrimarySize());
+	for (const FHeaderRow& HeaderRow : Rows)
+	{
+		HeaderArchive.Seek(HeaderRow.Offset);
+		HeaderArchive.Serialize(HeaderRow.Archive->GetWriterData(), HeaderRow.Size);
+	}
+	check(uint64(HeaderArchive.Tell()) == RowsEnd);
+#else
 	// The bulkdata lookup table is written after the export data by CreatePackageBuffer
 	uint64 OffsetBeforePublicExportHashes =
 		sizeof(FZenPackageSummary)
@@ -1199,17 +1291,6 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		+ GraphDataSize
 		+ ImportedPackagesSize;
 
-#if WITH_OFFSET_TABLE
-	FPackageOffsetTableBuilder& OffsetTable = Package->OffsetTable;
-	const bool bHasOffsetTable = OffsetTable.Num() > 0 || OffsetTable.GetOverflowOffset() != 0;
-	uint64 OffsetTableOffset = 0;
-	if (bHasOffsetTable)
-	{
-		OffsetTableOffset = Align(HeaderSize, alignof(uint32));
-		HeaderSize = OffsetTableOffset + OffsetTable.GetPrimarySize();
-		OffsetTable.Relocate(0, int64(HeaderSize) - int64(Package->SourceHeaderSize));
-	}
-#else
 	// NOTE: FZenPackageSummary::OffsetTableOffset (was _Unused, before that CookedHeaderSize) has been unused since
 	//       EUnrealEngineObjectUE5Version::DATA_RESOURCES that added the bulk/data resource table. It should ultimately be removed, until then
 	//       freeze the FPackageFileSummary baseline impact on the SourceHeaderSize value it serializes at
@@ -1225,7 +1306,6 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	constexpr uint32 SourceHeaderSizeForImportTypeHierarchies = 8; // sizeof(ImportTypeHierarchiesCount) + sizeof(ImportTypeHierarchiesOffset) = 8
 	const uint32 SourceHeaderSizeForImportPackageNames = 8 * Package->Imports.Num(); // sizeof(NameIndex) + sizeof(NameNumber) = 8
 	const uint32 SourceHeaderSizeOffsetToMinimizePatchSize = SourceHeaderSizeForImportTypeHierarchies + SourceHeaderSizeForImportPackageNames;
-#endif
 
 	Package->HeaderBuffer = FIoBuffer(HeaderSize);
 	uint8* HeaderData = Package->HeaderBuffer.Data();
@@ -1234,11 +1314,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	PackageSummary->HeaderSize = HeaderSize;
 	PackageSummary->Name = MappedPackageName;
 	PackageSummary->PackageFlags = Package->PackageFlags;
-#if WITH_OFFSET_TABLE
-	PackageSummary->OffsetTableOffset = uint32(OffsetTableOffset);
-#else
 	PackageSummary->OffsetTableOffset = Package->SourceHeaderSize - SourceHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize / _Unused
-#endif
 	FBufferWriter HeaderArchive(HeaderData, HeaderSize);
 	HeaderArchive.Seek(sizeof(FZenPackageSummary));
 
@@ -1283,25 +1359,30 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	HeaderArchive.Serialize(DependencyBundleEntriesArchive.GetWriterData(), DependencyBundleEntriesArchive.Tell());
 	PackageSummary->ImportedPackageNamesOffset = HeaderArchive.Tell();
 	HeaderArchive.Serialize(ImportedPackagesArchive.GetWriterData(), ImportedPackagesArchive.Tell());
-#if WITH_OFFSET_TABLE
-	if (bHasOffsetTable)
-	{
-		HeaderArchive.Seek(OffsetTableOffset);
-		OffsetTable.WritePrimary(HeaderArchive);
-	}
-#endif
 	check(HeaderArchive.Tell() == PackageSummary->HeaderSize)
+#endif // WITH_OFFSET_TABLE
 }
 
 #if WITH_OFFSET_TABLE
+bool FPackageStoreOptimizer::HasInlineBulkData(const FPackageStorePackage* Package)
+{
+	for (const FZenBulkDataLookupTableEntry& Entry : Package->BulkDataLookupTable)
+	{
+		if (!FBulkData::HasFlags(static_cast<EBulkDataFlags>(Entry.Flags), BULKDATA_PayloadAtEndOfFile))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void FPackageStoreOptimizer::RebaseOffsetTableOverflow(const FPackageStorePackage* Package, FIoBuffer& BundleBuffer)
 {
 	if (Package->OffsetTable.GetOverflowOffset() != 0)
 	{
 		// The overflow rows were copied with the exports and still hold cooked package offsets
-		const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(BundleBuffer.Data());
 		FMemoryReaderView BundleReader(BundleBuffer.GetView());
-		BundleReader.Seek(PackageSummary->OffsetTableOffset);
+		BundleReader.Seek(sizeof(FZenPackageSummary));
 		FPackageOffsetTable Table;
 		const bool bTableRead = Table.Read(BundleReader);
 		FPackageOffsetTableBuilder OffsetTable(Table);
@@ -1324,10 +1405,21 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 	check(Package->HeaderBuffer.DataSize() > 0);
 
 	// Layout:[Header][Exports][Pad to 8][int64 LookupTableSize][LookupTable][Inline payloads]
+	// With the offset table its 'zbdm' row gives the lookup table's span and its 'zibd' row the inline payloads', so there
+	// is no size before the table, and the export data can be followed by runtime sections and by the offset table's
+	// overflow block.
 	checkf(Package->CookedBulkDataStartOffset >= Package->SourceHeaderSize,
 		TEXT("Package '%s' has BulkDataStartOffset=%lld before the end of the cooked header (SourceHeaderSize=%u)"),
 		*Package->Name.ToString(), Package->CookedBulkDataStartOffset, Package->SourceHeaderSize);
+#if WITH_OFFSET_TABLE
+	// A save writes the overflow block after BulkDataStartOffset. It stays with the export data, which is then all of
+	// CookedExportsDataBuffer: inline payloads following an overflow block in the same buffer are not supported.
+	const uint64 CookedExportsSize = Package->OffsetTable.GetOverflowOffset() != 0
+		? CookedExportsDataBuffer.DataSize()
+		: static_cast<uint64>(Package->CookedBulkDataStartOffset - Package->SourceHeaderSize);
+#else
 	const uint64 CookedExportsSize = static_cast<uint64>(Package->CookedBulkDataStartOffset - Package->SourceHeaderSize);
+#endif
 	checkf(CookedExportsSize <= CookedExportsDataBuffer.DataSize(),
 		TEXT("Package '%s' has %llu bytes of cooked export data but BulkDataStartOffset=%lld and SourceHeaderSize=%u"),
 		*Package->Name.ToString(), CookedExportsDataBuffer.DataSize(), Package->CookedBulkDataStartOffset, Package->SourceHeaderSize);
@@ -1338,6 +1430,7 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 		? InlineBulkDataBuffer.GetView()
 		: CookedExportsDataBuffer.GetView().Mid(CookedExportsSize);
 
+#if !WITH_OFFSET_TABLE
 	// The loader finds the lookup table from the end of the last export, so nothing may follow the export data
 	uint64 LastExportEnd = 0;
 	for (const FPackageStorePackage::FExport& Export : Package->Exports)
@@ -1351,13 +1444,17 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 	checkf(LastExportEnd == CookedExportsSize,
 		TEXT("Package '%s' has %llu bytes of cooked export data but the last export ends at %llu"),
 		*Package->Name.ToString(), CookedExportsSize, LastExportEnd);
+	const uint64 LookupTableSizePrefix = sizeof(int64);
+#else
+	const uint64 LookupTableSizePrefix = 0;
+#endif
 
 	const uint64 HeaderSize = Package->HeaderBuffer.DataSize();
 	const uint64 ExportsEndOffset = HeaderSize + CookedExportsSize;
 	const uint64 BulkDataLookupTableOffset = Align(ExportsEndOffset, sizeof(uint64));
 
 	const int64 BulkDataLookupTableSize = Package->BulkDataLookupTable.Num() * sizeof(FZenBulkDataLookupTableEntry);
-	const uint64 InlinePayloadsOffset = BulkDataLookupTableOffset + sizeof(int64) + BulkDataLookupTableSize;
+	const uint64 InlinePayloadsOffset = BulkDataLookupTableOffset + LookupTableSizePrefix + BulkDataLookupTableSize;
 	const uint64 BundleBufferSize = InlinePayloadsOffset + InlinePayloads.GetSize();
 
 	FIoBuffer BundleBuffer(BundleBufferSize);
@@ -1366,9 +1463,11 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 	FMemory::Memcpy(BundleData + HeaderSize, CookedExportsDataBuffer.Data(), CookedExportsSize);
 	FMemory::Memzero(BundleData + ExportsEndOffset, BulkDataLookupTableOffset - ExportsEndOffset);
 
-	FBufferWriter LookupTableArchive(BundleData + BulkDataLookupTableOffset, sizeof(int64) + BulkDataLookupTableSize);
+	FBufferWriter LookupTableArchive(BundleData + BulkDataLookupTableOffset, LookupTableSizePrefix + BulkDataLookupTableSize);
+#if !WITH_OFFSET_TABLE
 	int64 SerializedLookupTableSize = BulkDataLookupTableSize;
 	LookupTableArchive << SerializedLookupTableSize;
+#endif
 	for (FZenBulkDataLookupTableEntry Entry : Package->BulkDataLookupTable)
 	{
 		if (FBulkData::HasFlags(static_cast<EBulkDataFlags>(Entry.Flags), BULKDATA_PayloadAtEndOfFile) == false)
@@ -1384,11 +1483,26 @@ FIoBuffer FPackageStoreOptimizer::CreatePackageBuffer(const FPackageStorePackage
 		}
 		LookupTableArchive << Entry;
 	}
-	check(LookupTableArchive.Tell() == sizeof(int64) + BulkDataLookupTableSize);
+	check(LookupTableArchive.Tell() == int64(LookupTableSizePrefix) + BulkDataLookupTableSize);
 
 	FMemory::Memcpy(BundleData + InlinePayloadsOffset, InlinePayloads.GetData(), InlinePayloads.GetSize());
 
 #if WITH_OFFSET_TABLE
+	if (BulkDataLookupTableSize > 0)
+	{
+		// The header was written with these rows still free, their offsets being known only here
+		FPackageOffsetTableBuilder OffsetTable = Package->OffsetTable;
+		OffsetTable.AddSpan(FZenPackageHeader::GetRowFourCc(EZenPackageRow::BulkDataLookupTable),
+			{ .Offset = int64(BulkDataLookupTableOffset), .Size = BulkDataLookupTableSize });
+		if (HasInlineBulkData(Package))
+		{
+			OffsetTable.AddSpan(FZenPackageHeader::GetRowFourCc(EZenPackageRow::InlineBulkData),
+				{ .Offset = int64(InlinePayloadsOffset), .Size = int64(InlinePayloads.GetSize()) });
+		}
+		FBufferWriter HeaderArchive(BundleData, HeaderSize);
+		HeaderArchive.Seek(sizeof(FZenPackageSummary));
+		OffsetTable.WritePrimary(HeaderArchive);
+	}
 	RebaseOffsetTableOverflow(Package, BundleBuffer);
 #endif
 

@@ -8049,6 +8049,27 @@ namespace DescribeUtils
 				PackageSummary = reinterpret_cast<const FZenPackageSummary*>(PackageSummaryData);
 			}
 
+#if WITH_OFFSET_TABLE
+			// The read may hold only part of the chunk, which MakeView takes only as exactly the header
+			FString HeaderError;
+			const FZenPackageHeader Header = FZenPackageHeader::MakeView(IoBuffer.ValueOrDie().GetView().Left(PackageSummary->HeaderSize), HeaderError);
+			if (!HeaderError.IsEmpty())
+			{
+				UE_LOGF(LogIoStore, Error, "Skipping chunk %ls: %ls", *LexToString(Job.ChunkId), *HeaderError);
+				return;
+			}
+
+			TArray<FDisplayNameEntryId> PackageNameMap;
+			PackageNameMap.Reserve(Header.NameMap.Num());
+			for (FDisplayNameEntryId NameEntry : Header.NameMap)
+			{
+				PackageNameMap.Add(NameEntry);
+			}
+			const TArrayView<const uint64> ImportedPublicExportHashes = Header.ImportedPublicExportHashes;
+			const TArrayView<const FPackageObjectIndex> ImportMap = Header.ImportMap;
+			const TArrayView<const FExportMapEntry> ExportMap = Header.ExportMap;
+			const FExportBundleEntry* ExportBundleEntries = Header.ExportBundleEntries.GetData();
+#else
 			TArrayView<const uint8> HeaderDataView(PackageSummaryData + sizeof(FZenPackageSummary), PackageSummary->HeaderSize - sizeof(FZenPackageSummary));
 			FMemoryReaderView HeaderDataReader(HeaderDataView);
 
@@ -8076,22 +8097,32 @@ namespace DescribeUtils
 				PackageNameMap = LoadNameBatch(HeaderDataReader);
 			}
 
+			const TArrayView<const uint64> ImportedPublicExportHashes = MakeArrayView(
+				reinterpret_cast<const uint64*>(PackageSummaryData + PackageSummary->ImportedPublicExportHashesOffset),
+				int32((PackageSummary->ImportMapOffset - PackageSummary->ImportedPublicExportHashesOffset) / sizeof(uint64)));
+			const TArrayView<const FPackageObjectIndex> ImportMap = MakeArrayView(
+				reinterpret_cast<const FPackageObjectIndex*>(PackageSummaryData + PackageSummary->ImportMapOffset),
+				int32((PackageSummary->ExportMapOffset - PackageSummary->ImportMapOffset) / sizeof(FPackageObjectIndex)));
+			const TArrayView<const FExportMapEntry> ExportMap = MakeArrayView(
+				reinterpret_cast<const FExportMapEntry*>(PackageSummaryData + PackageSummary->ExportMapOffset),
+				int32((CellOffsets.CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry)));
+			const FExportBundleEntry* ExportBundleEntries = reinterpret_cast<const FExportBundleEntry*>(PackageSummaryData + PackageSummary->ExportBundleEntriesOffset);
+#endif
+
 			Job.PackageDesc->PackageName = PackageNameMap[PackageSummary->Name.GetIndex()].ToName(PackageSummary->Name.GetNumber());
 			Job.PackageDesc->PackageFlags = PackageSummary->PackageFlags;
 			Job.PackageDesc->NameCount = PackageNameMap.Num();
 			
-			Job.PackageDesc->ImportedPublicExportHashes = MakeArrayView<const uint64>(reinterpret_cast<const uint64*>(PackageSummaryData + PackageSummary->ImportedPublicExportHashesOffset), (PackageSummary->ImportMapOffset - PackageSummary->ImportedPublicExportHashesOffset) / sizeof(uint64));
+			Job.PackageDesc->ImportedPublicExportHashes = ImportedPublicExportHashes;
 
-			const FPackageObjectIndex* ImportMap = reinterpret_cast<const FPackageObjectIndex*>(PackageSummaryData + PackageSummary->ImportMapOffset);
-			Job.PackageDesc->Imports.SetNum((PackageSummary->ExportMapOffset - PackageSummary->ImportMapOffset) / sizeof(FPackageObjectIndex));
+			Job.PackageDesc->Imports.SetNum(ImportMap.Num());
 			for (int32 ImportIndex = 0; ImportIndex < Job.PackageDesc->Imports.Num(); ++ImportIndex)
 			{
 				FImportDesc& ImportDesc = Job.PackageDesc->Imports[ImportIndex];
 				ImportDesc.GlobalImportIndex = ImportMap[ImportIndex];
 			}
 
-			const FExportMapEntry* ExportMap = reinterpret_cast<const FExportMapEntry*>(PackageSummaryData + PackageSummary->ExportMapOffset);
-			Job.PackageDesc->Exports.SetNum((CellOffsets.CellImportMapOffset - PackageSummary->ExportMapOffset) / sizeof(FExportMapEntry));
+			Job.PackageDesc->Exports.SetNum(ExportMap.Num());
 			for (int32 ExportIndex = 0; ExportIndex < Job.PackageDesc->Exports.Num(); ++ExportIndex)
 			{
 				const FExportMapEntry& ExportMapEntry = ExportMap[ExportIndex];
@@ -8107,7 +8138,6 @@ namespace DescribeUtils
 				ExportDesc.SerialSize = ExportMapEntry.CookedSerialSize;
 			}
 
-			const FExportBundleEntry* ExportBundleEntries = reinterpret_cast<const FExportBundleEntry*>(PackageSummaryData + PackageSummary->ExportBundleEntriesOffset);
 			const FExportBundleEntry* BundleEntry = ExportBundleEntries;
 			int32 ExportBundleEntriesCount = Job.PackageDesc->Exports.Num() * 2;
 			const FExportBundleEntry* BundleEntryEnd = BundleEntry + ExportBundleEntriesCount;
