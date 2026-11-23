@@ -622,10 +622,11 @@ struct FNetEventTimelineResult
 };
 
 // Aggregated cost of one Verse function on the Verse sampling timeline. Times are sample-derived
-// estimates: each sample is stretched to the midpoints between its neighbours, so a function's
-// inclusive time is roughly (samples it appears in) x (sampling interval). Exclusive time is the
-// function's own bytecode and native samples, folded in from the analyzer's ">bytecode" / ">native"
-// leaf markers; those markers are never reported as functions.
+// estimates: FVerseAnalyzer::ComputeSampleGap draws each sample back to the previous one while its
+// context keeps running Verse, so a function's inclusive time is roughly (samples it appears in) x
+// (sampling interval). Exclusive time is the function's own bytecode and native samples, folded in
+// from the analyzer's ">bytecode" / ">native" leaf markers; those markers are never reported as
+// functions.
 struct FVerseFunctionStat
 {
 	FString Name;
@@ -705,6 +706,7 @@ struct FVerseLinesResult
 	double StartTime = 0.0;
 	double EndTime = 0.0;
 	uint64 BytecodeSampleCount = 0;    // bytecode samples in the window (the ones carrying a line) that pass FunctionName
+	uint64 NativeSampleCount = 0;      // native samples in the window carrying the line of their call that pass FunctionName
 	int32 LineCount = 0;               // distinct (function, line) pairs before truncation
 	TArray<FVerseLineStat> Lines;
 };
@@ -1024,7 +1026,9 @@ public:
 	/**
 	 * Hot Verse source lines: sampled time per (function, line) on the Verse timeline. Each bytecode
 	 * sample carries its line; it is attributed to the Verse function executing it (its parent on
-	 * the sampled call stack). Native samples carry no line and are not counted.
+	 * the sampled call stack). A native sample carrying the line of its Verse call is attributed to
+	 * the function that made the call (the native function's parent). Other native samples carry no
+	 * line and are not counted.
 	 *
 	 * @param StartTime     Window start in seconds (negative means trace start).
 	 * @param EndTime       Window end in seconds (negative means trace end).

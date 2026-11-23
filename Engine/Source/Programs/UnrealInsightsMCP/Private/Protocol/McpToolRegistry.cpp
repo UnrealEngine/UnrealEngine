@@ -1830,7 +1830,7 @@ void FMcpToolRegistry::PopulateTools()
 
 		Register(
 			"trace_verse_lines",
-			TEXT("Hot Verse source lines: sampled time per (function, line) from VerseVM bytecode samples, each attributed to the Verse function executing it. Use after trace_verse_summary to find the lines inside a costly function. Requires trace_open with include_verse=true."),
+			TEXT("Hot Verse source lines: sampled time per (function, line) from VerseVM bytecode samples and native samples carrying the line of their call, each attributed to the Verse function executing it or making the native call. Use after trace_verse_summary to find the lines inside a costly function. Requires trace_open with include_verse=true."),
 			MakeSchema(Props),
 			EMcpToolAccessMode::Read,
 			ToolsetVerse,
