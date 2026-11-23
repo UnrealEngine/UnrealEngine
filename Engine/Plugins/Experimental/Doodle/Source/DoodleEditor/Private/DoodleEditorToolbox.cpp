@@ -2,7 +2,6 @@
 
 #include "DoodleEditorToolbox.h"
 #include "Algo/Find.h"
-#include "Algo/StableSort.h"
 #include "DoodleEditorAnalytics.h"
 #include "DoodleEditorCommands.h"
 #include "DoodleEditorStyle.h"
@@ -10,16 +9,14 @@
 #include "DoodleEditorToolboxNames.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Modes/DoodleEditorContext.h"
 #include "Modes/DoodleEditorMode.h"
-#include "Modes/DoodleEditorModeRegistry.h"
 #include "Share/DoodleEditorShareRequest.h"
 #include "Share/DoodleEditorShareTarget.h"
 #include "Share/DoodleEditorShareTargetRegistry.h"
-#include "Templates/Greater.h"
 #include "ToolMenus.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/SBoxPanel.h"
 #include "Widgets/SDoodleEditorOverlay.h"
 
 #define LOCTEXT_NAMESPACE "DoodleEditorToolbox"
@@ -98,14 +95,42 @@ TSharedRef<SWidget> FEditorToolbox::GenerateWidget(const TSharedRef<FUICommandLi
 	ToolMenuContext.AppendCommandList(InCommandList);
 	ToolMenuContext.AddObject(ContextObject);
 
+	const TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
+	if (const TSharedPtr<SWidget> Header = GetActiveModeToolboxHeader())
+	{
+		Content->AddSlot()
+			.AutoHeight()
+			.Padding(6.f, 6.f, 6.f, 2.f)
+			[
+				Header.ToSharedRef()
+			];
+	}
+	Content->AddSlot()
+		.AutoHeight()
+		[
+			ToolMenus->GenerateWidget(ToolboxName, ToolMenuContext)
+		];
+
 	return SNew(SBorder)
 		.BorderImage(FEditorStyle::Get().GetBrush("ToolboxBorder"))
 		.Padding(1)
 		.VAlign(VAlign_Center)
 		.HAlign(HAlign_Center)
 		[
-			ToolMenus->GenerateWidget(ToolboxName, ToolMenuContext)
+			Content
 		];
+}
+
+TSharedPtr<SWidget> FEditorToolbox::GetActiveModeToolboxHeader() const
+{
+	if (const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay())
+	{
+		if (const TSharedPtr<FMode> Mode = Overlay->GetActiveMode())
+		{
+			return Mode->GetToolboxHeader();
+		}
+	}
+	return nullptr;
 }
 
 void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
@@ -114,8 +139,6 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 	{
 		return;
 	}
-
-	PopulateModeSection(InToolMenu);
 
 	if (const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay())
 	{
@@ -140,125 +163,6 @@ void FEditorToolbox::PopulateToolbox(UToolMenu* InToolMenu) const
 
 	FToolMenuSection& ExitSection = InToolMenu->FindOrAddSection(ExitSectionName, LOCTEXT("ExitSection", "Exit"));
 	ExitSection.AddEntry(FToolMenuEntry::InitToolBarButton(Commands.Exit));
-}
-
-void FEditorToolbox::PopulateModeSection(UToolMenu* InToolMenu) const
-{
-	const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay();
-	if (!Overlay.IsValid())
-	{
-		return;
-	}
-
-	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
-	if (!ModeRegistry)
-	{
-		return;
-	}
-
-	// For single mode support (i.e. default), do not show mode menu
-	if (ModeRegistry->GetSupportedModeNames(*Overlay->GetOverlayContext()).Num() <= 1)
-	{
-		return;
-	}
-
-	FModeMetadata ActiveMetadata;
-	if (const TSharedPtr<FMode> ActiveMode = Overlay->GetActiveMode())
-	{
-		ActiveMetadata = ModeRegistry->GetModeMetadata(ActiveMode->GetModeName()).Get(FModeMetadata());
-	}
-
-	FToolMenuSection& ModeSection = InToolMenu->FindOrAddSection(ModeSectionName, LOCTEXT("ModeSection", "Mode"));
-	FToolMenuEntry& ModeEntry = ModeSection.AddEntry(FToolMenuEntry::InitComboButton("Modes"
-		, FUIAction()
-		, FNewToolMenuDelegate::CreateSP(this, &FEditorToolbox::PopulateModes)
-		, ActiveMetadata.DisplayName
-		, LOCTEXT("ModesToolTip", "Switches to another of the available modes")
-		, ActiveMetadata.Icon));
-
-	ModeEntry.StyleNameOverride = "CalloutToolbar";
-}
-
-void FEditorToolbox::PopulateModes(UToolMenu* InToolMenu) const
-{
-	if (!InToolMenu)
-	{
-		return;
-	}
-
-	const TSharedPtr<SEditorOverlay> Overlay = GetEditorOverlay();
-	if (!Overlay.IsValid())
-	{
-		return;
-	}
-
-	const FModeRegistry* const ModeRegistry = FModeRegistry::GetPtr();
-	if (!ModeRegistry)
-	{
-		return;
-	}
-
-	SEditorOverlay* const OverlayPtr = Overlay.Get();
-	check(OverlayPtr);
-
-	FToolMenuSection& Section = InToolMenu->FindOrAddSection("Modes", LOCTEXT("ModesSection", "Modes"));
-
-	struct FModeMenuEntry
-	{
-		FName ModeName;
-		FModeMetadata Metadata;
-	};
-
-	TArray<FModeMenuEntry> ModeMenuEntries;
-	{
-		const TArray<FName> ModeNames = ModeRegistry->GetSupportedModeNames(*Overlay->GetOverlayContext());
-		ModeMenuEntries.Reserve(ModeNames.Num());
-
-		for (const FName ModeName : ModeNames)
-		{
-			TOptional<FModeMetadata> Metadata = ModeRegistry->GetModeMetadata(ModeName);
-			if (ensure(Metadata.IsSet()))
-			{
-				ModeMenuEntries.Add(
-					{
-						.ModeName = ModeName,
-						.Metadata = *MoveTemp(Metadata) 
-					});
-			}
-		}
-	}
-
-	Algo::StableSortBy(ModeMenuEntries,
-		[](const FModeMenuEntry& InModeMenuEntry)
-		{
-			return InModeMenuEntry.Metadata.DisplayPriority;
-		}
-		, TGreater<int32>());
-
-	for (const FModeMenuEntry& ModeMenuEntry : ModeMenuEntries)
-	{
-		const FName ModeName = ModeMenuEntry.ModeName;
-		const FModeMetadata& Metadata = ModeMenuEntry.Metadata;
-
-		Section.AddMenuEntry(ModeName
-			, Metadata.DisplayName
-			, Metadata.ToolTip
-			, Metadata.Icon
-			, FUIAction(
-				FExecuteAction::CreateSPLambda(OverlayPtr,
-					[OverlayPtr, ModeName]
-					{
-						OverlayPtr->ActivateMode(ModeName);
-						OverlayPtr->RequestKeyboardFocus();
-					})
-				, FCanExecuteAction()
-				, FIsActionChecked::CreateSPLambda(OverlayPtr,
-					[OverlayPtr, ModeName]
-					{
-						return OverlayPtr->CastActiveMode(ModeName).IsValid();
-				}))
-			, EUserInterfaceActionType::RadioButton);
-	}
 }
 
 void FEditorToolbox::MapShareTargetActions(UToolMenu* InToolMenu) const

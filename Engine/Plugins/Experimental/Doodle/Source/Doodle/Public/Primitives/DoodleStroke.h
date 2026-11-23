@@ -74,8 +74,8 @@ private:
 	/** Appends existing strokes to these */
 	UE_API void AppendStrokes(FDoodleStrokes&& InOther);
 
-	/** Removes the stroke at the given index, preserving the order of the remaining strokes. The index must be valid. */
-	UE_API void RemoveStroke(int32 InIndex, EAllowShrinking InAllowShrinking);
+	/** Removes the strokes at the given indices, preserving the order of the remaining strokes. The indices must be sorted. Invalid indices are skipped. */
+	UE_API void RemoveStrokes(TConstArrayView<int32> InSortedIndices);
 
 	/** Shrinks the arrays in this structure */
 	UE_API void ShrinkStrokes();
@@ -209,9 +209,9 @@ protected:
 		GetStrokesMutable().AppendStrokes(MoveTemp(InOther));
 	}
 
-	void RemoveStroke(int32 InIndex, EAllowShrinking InAllowShrinking)
+	void RemoveStrokes(TConstArrayView<int32> InSortedIndices)
 	{
-		GetStrokesMutable().RemoveStroke(InIndex, InAllowShrinking);
+		GetStrokesMutable().RemoveStrokes(InSortedIndices);
 	}
 
 	void ShrinkStrokes()

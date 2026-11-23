@@ -80,30 +80,11 @@ void FDoodleArrows::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidNum();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		const int32 ArrowNum = Num();
-		if (Index < 0 || Index >= ArrowNum)
-		{
-			continue;
-		}
-
-		const int32 ArrowStart = Index * 2;
-		const int32 LastArrowStart = (ArrowNum - 1) * 2;
-		if (ArrowStart != LastArrowStart)
-		{
-			Swap(Points[ArrowStart + 0], Points[LastArrowStart + 0]);
-			Swap(Points[ArrowStart + 1], Points[LastArrowStart + 1]);
-		}
-		Points.RemoveAt(LastArrowStart, 2, AllowShrinking);
-
-		Properties.RemoveAtSwap(Index, AllowShrinking);
-		RemoveStyleSwap(Index, AllowShrinking);
-		RemoveDescSwap(Index, AllowShrinking);
-		RemoveSceneTransformSwap(Index, AllowShrinking);
-	}
+	RemoveGroupsSafe(Points, 2, InIndices);
+	RemoveGroupsSafe(Properties, 1, InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	Points.Shrink();
 	Properties.Shrink();

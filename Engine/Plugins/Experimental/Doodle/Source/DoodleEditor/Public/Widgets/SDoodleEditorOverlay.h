@@ -44,6 +44,9 @@ public:
 	/** Activates the mode with the given mode name, creating it if needed. Null if the mode is not supported. */
 	virtual TSharedPtr<FMode> ActivateMode(FName InModeName) = 0;
 
+	/** Activates the supported mode after the active one, in display order. After the last mode, goes back to the first. */
+	virtual void CycleMode() = 0;
+
 	/** Returns the active mode if it is of the given type */
 	template<CMode T>
 	TSharedPtr<T> CastActiveMode() const

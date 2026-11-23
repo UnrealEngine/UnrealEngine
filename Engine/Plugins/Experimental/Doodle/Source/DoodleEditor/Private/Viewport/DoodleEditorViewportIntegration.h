@@ -8,7 +8,6 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 class FName;
-class FUICommandList;
 class SEditorViewport;
 class UUnrealEdViewportToolbarContext;
 struct FToolMenuContext;
@@ -17,6 +16,7 @@ namespace UE::Doodle
 {
 
 class SEditorOverlay;
+struct FToggleOverlayButtonArgs;
 
 /** Adds the ability for the doodle editor overlay to be summoned in the editor viewport */
 class FEditorViewportIntegration : public TSharedFromThis<FEditorViewportIntegration>
@@ -56,8 +56,8 @@ private:
 	/** Removes the open doodle canvas from the viewport toolbar with the given name */
 	void RemoveExtension(FName InViewportToolbarName);
 
-	/** Makes context-sensitive command list for the open doodle overlay command */
-	TSharedRef<FUICommandList> MakeCommandList(UUnrealEdViewportToolbarContext* InContext);
+	/** Makes the args of the button toggling the doodle overlay in the viewport of the given toolbar */
+	FToggleOverlayButtonArgs MakeToggleOverlayButtonArgs(UUnrealEdViewportToolbarContext* InContext);
 
 	/** Toggle opens the doodle overlay */
 	void ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak);

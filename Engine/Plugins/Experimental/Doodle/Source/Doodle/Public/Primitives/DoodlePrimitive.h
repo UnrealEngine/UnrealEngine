@@ -55,11 +55,8 @@ private:
 	/** Appends other primitive descs to this */
 	UE_API void AppendDescs(FDoodlePrimitiveDescs&& InOther);
 
-	/** Removes the desc at the given index, swapping in the last element. The index must be valid. Does not preserve order. */
-	UE_API void RemoveDescSwap(int32 InIndex, EAllowShrinking InAllowShrinking);
-
-	/** Removes the desc at the given index, preserving the order of the remaining elements. The index must be valid. */
-	UE_API void RemoveDesc(int32 InIndex, EAllowShrinking InAllowShrinking);
+	/** Removes the descs at the given indices, preserving the order of the remaining elements. The indices must be sorted. Invalid indices are skipped. */
+	UE_API void RemoveDescs(TConstArrayView<int32> InSortedIndices);
 
 	/** Shrinks the arrays in this structure */
 	UE_API void ShrinkDescs();
@@ -129,14 +126,9 @@ protected:
 		GetDescsMutable().AppendDescs(MoveTemp(InOther));
 	}
 
-	void RemoveDescSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+	void RemoveDescs(TConstArrayView<int32> InSortedIndices)
 	{
-		GetDescsMutable().RemoveDescSwap(InIndex, InAllowShrinking);
-	}
-
-	void RemoveDesc(int32 InIndex, EAllowShrinking InAllowShrinking)
-	{
-		GetDescsMutable().RemoveDesc(InIndex, InAllowShrinking);
+		GetDescsMutable().RemoveDescs(InSortedIndices);
 	}
 
 	void ShrinkDescs()

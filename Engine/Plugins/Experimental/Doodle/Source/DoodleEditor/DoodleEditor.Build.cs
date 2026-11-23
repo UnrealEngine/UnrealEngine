@@ -48,6 +48,7 @@ public class DoodleEditor : ModuleRules
                 "LevelEditor",
                 "Projects",
                 "RenderCore",
+                "RHI",
                 "ToolMenus",
                 "UMG",
                 "UnrealEd",

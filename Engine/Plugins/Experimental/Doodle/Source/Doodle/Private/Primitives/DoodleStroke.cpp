@@ -4,6 +4,9 @@
 #include "Algo/AllOf.h"
 #include "Algo/IsSorted.h"
 #include "DoodleUtils.h"
+#include "HAL/UnrealMemory.h"
+#include "Math/UnrealMathUtility.h"
+#include <type_traits>
 
 namespace UE::Doodle
 {
@@ -47,6 +50,19 @@ int32 GetRangeEnd(TConstArrayView<int32> InRanges, int32 InIndex, int32 InRanged
 	return InRanges.IsValidIndex(InIndex + 1) ? InRanges[InIndex + 1] : InRangedNum;
 }
 
+/** Returns true if the ranges are in ascending order and stay within the given number of ranged elements */
+bool AreRangesValid(TConstArrayView<int32> InRanges, int32 InRangedNum)
+{
+	if (InRanges.IsEmpty())
+	{
+		return true;
+	}
+
+	return InRanges[0] >= 0
+		&& InRanges.Last() <= InRangedNum
+		&& Algo::IsSorted(InRanges);
+}
+
 /** Shifts every range after the given index by the given count */
 void ShiftRangesAfter(TArray<int32>& InOutRanges, int32 InIndex, int32 InDelta)
 {
@@ -58,6 +74,18 @@ void ShiftRangesAfter(TArray<int32>& InOutRanges, int32 InIndex, int32 InDelta)
 	for (int32 RangeIndex = InIndex + 1; RangeIndex < InOutRanges.Num(); ++RangeIndex)
 	{
 		InOutRanges[RangeIndex] += InDelta;
+	}
+}
+
+/** Moves the given number of elements from the source index to the target index. The target index must not be after the source index. */
+template<typename T> requires std::is_trivially_copyable_v<T>
+void MoveElementsDown(TArray<T>& InOutArray, int32 InTargetIndex, int32 InSourceIndex, int32 InCount)
+{
+	checkSlow(InTargetIndex <= InSourceIndex && InCount >= 0 && InSourceIndex + InCount <= InOutArray.Num());
+
+	if (InTargetIndex != InSourceIndex && InCount > 0)
+	{
+		FMemory::Memmove(InOutArray.GetData() + InTargetIndex, InOutArray.GetData() + InSourceIndex, InCount * sizeof(T));
 	}
 }
 
@@ -119,22 +147,59 @@ void FDoodleStrokes::AppendStrokes(FDoodleStrokes&& InOther)
 	StrokeScales.Append(MoveTemp(InOther.StrokeScales));
 }
 
-void FDoodleStrokes::RemoveStroke(int32 InIndex, EAllowShrinking InAllowShrinking)
+void FDoodleStrokes::RemoveStrokes(TConstArrayView<int32> InSortedIndices)
 {
-	const int32 PointStart = PointRanges[InIndex];
-	const int32 PointCount = Private::GetRangeEnd(PointRanges, InIndex, Points.Num()) - PointStart;
+	const int32 StrokeNum = PointRanges.Num();
+	const int32 PointNum = Points.Num();
+	const int32 StrokeScaleNum = StrokeScales.Num();
 
-	const int32 StrokeScaleStart = StrokeRanges[InIndex];
-	const int32 StrokeScaleCount = Private::GetRangeEnd(StrokeRanges, InIndex, StrokeScales.Num()) - StrokeScaleStart;
+	ensureMsgf(Private::AreRangesValid(PointRanges, PointNum) && Private::AreRangesValid(StrokeRanges, StrokeScaleNum)
+		, TEXT("Doodle stroke: the point or stroke scale ranges are out of order or outside their arrays. The strokes are removed with the ranges clamped."));
 
-	Points.RemoveAt(PointStart, PointCount, InAllowShrinking);
-	StrokeScales.RemoveAt(StrokeScaleStart, StrokeScaleCount, InAllowShrinking);
+	int32 NextIndex = 0;
+	int32 WriteStroke = 0;
+	int32 WritePoint = 0;
+	int32 WriteStrokeScale = 0;
+	int32 PointEnd = 0;
+	int32 StrokeScaleEnd = 0;
 
-	Private::ShiftRangesAfter(PointRanges, InIndex, -PointCount);
-	Private::ShiftRangesAfter(StrokeRanges, InIndex, -StrokeScaleCount);
+	for (int32 ReadStroke = 0; ReadStroke < StrokeNum; ++ReadStroke)
+	{
+		// Each range is clamped to its array and to the range before it, so that bad ranges can't move memory outside the arrays
+		const int32 PointStart = FMath::Clamp(PointRanges[ReadStroke], PointEnd, PointNum);
+		PointEnd = FMath::Clamp(Private::GetRangeEnd(PointRanges, ReadStroke, PointNum), PointStart, PointNum);
 
-	PointRanges.RemoveAt(InIndex, InAllowShrinking);
-	StrokeRanges.RemoveAt(InIndex, InAllowShrinking);
+		const int32 StrokeScaleStart = FMath::Clamp(StrokeRanges[ReadStroke], StrokeScaleEnd, StrokeScaleNum);
+		StrokeScaleEnd = FMath::Clamp(Private::GetRangeEnd(StrokeRanges, ReadStroke, StrokeScaleNum), StrokeScaleStart, StrokeScaleNum);
+
+		while (NextIndex < InSortedIndices.Num() && InSortedIndices[NextIndex] < ReadStroke)
+		{
+			++NextIndex;
+		}
+
+		if (NextIndex < InSortedIndices.Num() && InSortedIndices[NextIndex] == ReadStroke)
+		{
+			continue;
+		}
+
+		const int32 PointCount = PointEnd - PointStart;
+		const int32 StrokeScaleCount = StrokeScaleEnd - StrokeScaleStart;
+
+		Private::MoveElementsDown(Points, WritePoint, PointStart, PointCount);
+		Private::MoveElementsDown(StrokeScales, WriteStrokeScale, StrokeScaleStart, StrokeScaleCount);
+
+		PointRanges[WriteStroke] = WritePoint;
+		StrokeRanges[WriteStroke] = WriteStrokeScale;
+
+		WritePoint += PointCount;
+		WriteStrokeScale += StrokeScaleCount;
+		++WriteStroke;
+	}
+
+	PointRanges.SetNum(WriteStroke, EAllowShrinking::No);
+	StrokeRanges.SetNum(WriteStroke, EAllowShrinking::No);
+	Points.SetNum(WritePoint, EAllowShrinking::No);
+	StrokeScales.SetNum(WriteStrokeScale, EAllowShrinking::No);
 }
 
 void FDoodleStrokes::ShrinkStrokes()

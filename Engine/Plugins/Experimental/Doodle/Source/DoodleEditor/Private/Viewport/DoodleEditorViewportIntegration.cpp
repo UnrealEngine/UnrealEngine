@@ -4,9 +4,15 @@
 #include "Algo/Contains.h"
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
+#include "Containers/Ticker.h"
 #include "DoodleEditorCommands.h"
+#include "DoodleEditorFunctions.h"
+#include "DoodleEditorToggleOverlayButton.h"
 #include "DoodleEditorViewportContext.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UIAction.h"
+#include "Framework/Commands/UICommandList.h"
+#include "Modes/DoodleEditorContext.h"
 #include "SEditorViewport.h"
 #include "ToolMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -113,9 +119,7 @@ void FEditorViewportIntegration::AddExtension(FName InViewportToolbarName)
 		{
 			if (UUnrealEdViewportToolbarContext* Context = InSection.FindContext<UUnrealEdViewportToolbarContext>())
 			{
-				FToolMenuEntry& Entry = InSection.AddMenuEntryWithCommandList(FEditorCommands::Get().ToggleOpenDoodleCanvas, MakeCommandList(Context));
-				Entry.ToolBarData.LabelOverride = FText();
-				Entry.StyleNameOverride = "ViewportToolbar.Raised";
+				AddToggleOverlayButton(InSection, MakeToggleOverlayButtonArgs(Context));
 			}
 		}));
 }
@@ -173,20 +177,32 @@ TSharedPtr<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedPtr<SE
 	return OpenOverlay(InEditorViewport.ToSharedRef(), Context);
 }
 
-TSharedRef<FUICommandList> FEditorViewportIntegration::MakeCommandList(UUnrealEdViewportToolbarContext* InContext)
+FToggleOverlayButtonArgs FEditorViewportIntegration::MakeToggleOverlayButtonArgs(UUnrealEdViewportToolbarContext* InContext)
 {
-	TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+	const TWeakPtr<SEditorViewport> ViewportWeak = InContext->Viewport;
+	const TSharedRef<const IEditorContext> OverlayContext = MakeShared<FViewportContext>(InContext);
 
-	CommandList->MapAction(FEditorCommands::Get().ToggleOpenDoodleCanvas
-		, FExecuteAction::CreateSP(this, &FEditorViewportIntegration::ToggleOpenOverlay, TWeakObjectPtr<UUnrealEdViewportToolbarContext>(InContext))
-		, FCanExecuteAction()
-		, FIsActionChecked::CreateSPLambda(this,
-			[this, ViewportWeak=InContext->Viewport]()->bool
-			{
-				return !!FindActiveOverlay(ViewportWeak.Pin());
-			}));
-
-	return CommandList;
+	return
+		{
+			.ToggleAction = FUIAction(
+				FExecuteAction::CreateSP(this, &FEditorViewportIntegration::ToggleOpenOverlay, TWeakObjectPtr<UUnrealEdViewportToolbarContext>(InContext))
+				, FCanExecuteAction()
+				, FIsActionChecked::CreateSPLambda(this,
+					[this, ViewportWeak]()->bool
+					{
+						return !!FindActiveOverlay(ViewportWeak.Pin());
+					})),
+			.GetContext = TDelegate<TSharedPtr<const IEditorContext>()>::CreateLambda(
+				[OverlayContext]()->TSharedPtr<const IEditorContext>
+				{
+					return OverlayContext;
+				}),
+			.GetOpenOverlay = TDelegate<TSharedPtr<SEditorOverlay>()>::CreateSPLambda(this,
+				[this, ViewportWeak]
+				{
+					return FindOverlay(ViewportWeak.Pin());
+				}),
+		};
 }
 
 void FEditorViewportIntegration::ToggleOpenOverlay(TWeakObjectPtr<UUnrealEdViewportToolbarContext> InContextWeak)
@@ -235,6 +251,24 @@ TSharedRef<SEditorOverlay> FEditorViewportIntegration::OpenOverlay(TSharedRef<SE
 	constexpr int32 ZOrder = INDEX_NONE;
 	InEditorViewport->AddOverlayWidget(Overlay, ZOrder);
 
+	if (const TSharedPtr<FUICommandList> ViewportCommandList = InEditorViewport->GetCommandList())
+	{
+		ViewportCommandList->MapAction(FEditorCommands::Get().CycleMode, FExecuteAction::CreateSP(Overlay, &SEditorOverlay::CycleMode));
+		ViewportCommandList->MapAction(FEditorCommands::Get().Exit, FExecuteAction::CreateSPLambda(this,
+			[this, ViewportWeak = TWeakPtr<SEditorViewport>(InEditorViewport), OverlayWeak = TWeakPtr<SEditorOverlay>(Overlay)]()
+			{
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this,
+					[this, ViewportWeak, OverlayWeak](float)
+					{
+						if (const TSharedPtr<SEditorOverlay> PinnedOverlay = OverlayWeak.Pin())
+						{
+							CloseOverlay(ViewportWeak.Pin(), PinnedOverlay.ToSharedRef());
+						}
+						return false;
+					}));
+			}));
+	}
+
 	// Manually set keyboard focus. Otherwise, the user has to click on the overlay for keyboard shortcuts to work
 	FSlateApplication& SlateApplication = FSlateApplication::Get();
 	SlateApplication.SetUserFocus(SlateApplication.GetUserIndexForKeyboard(), Overlay, EFocusCause::SetDirectly);
@@ -269,6 +303,11 @@ void FEditorViewportIntegration::CloseOverlay(TSharedPtr<SEditorViewport> InEdit
 
 	if (TSharedPtr<SEditorViewport> EditorViewport = ActiveOverlay.ViewportWeak.Pin())
 	{
+		if (const TSharedPtr<FUICommandList> ViewportCommandList = EditorViewport->GetCommandList())
+		{
+			ViewportCommandList->UnmapAction(FEditorCommands::Get().CycleMode);
+			ViewportCommandList->UnmapAction(FEditorCommands::Get().Exit);
+		}
 		EditorViewport->RemoveOverlayWidget(InOverlay);
 	}
 

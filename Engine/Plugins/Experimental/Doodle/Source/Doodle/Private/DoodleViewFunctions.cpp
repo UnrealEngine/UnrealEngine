@@ -36,7 +36,7 @@ void TransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers& InSource,
 } // Anonymous namespace
 } // Private
 
-void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
+void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform, bool bInParallel)
 {
 	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
@@ -44,12 +44,12 @@ void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, c
 	}
 
 	TransformScenePoints(OutTarget, InSource,
-		[&InViewTransform](FVector2f& OutPoint, FVector2f InPoint)
+		[&InViewTransform, bInParallel](TArrayView<FVector2f> OutTargetPoints, TConstArrayView<FVector2f> InSourcePoints)
 		{
-			OutPoint = InViewTransform.TransformPoint(InPoint);
+			InViewTransform.TransformPoints(OutTargetPoints, InSourcePoints, bInParallel);
 		});
 
-	TransformSceneVectors(OutTarget, InSource, 
+	TransformSceneVectors(OutTarget, InSource,
 		[&InViewTransform](FVector2f& OutVector, FVector2f InVector)
 		{
 			OutVector = InViewTransform.TransformVector(InVector);
@@ -94,7 +94,7 @@ void ViewTransformSceneTransforms(FDoodleScene& OutTarget, const FDoodleScene& I
 		});
 }
 
-void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform)
+void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform, bool bInParallel)
 {
 	if (OutTarget.GetGeometryChangeId() != InSource.GetGeometryChangeId() || !ensure(GetPrimitiveCount(OutTarget) == GetPrimitiveCount(InSource)))
 	{
@@ -102,9 +102,9 @@ void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSo
 	}
 
 	TransformScenePoints(OutTarget, InSource,
-		[&InViewTransform](FVector2f& OutPoint, FVector2f InPoint)
+		[&InViewTransform, bInParallel](TArrayView<FVector2f> OutTargetPoints, TConstArrayView<FVector2f> InSourcePoints)
 		{
-			OutPoint = InViewTransform.InverseTransformPoint(InPoint);
+			InViewTransform.InverseTransformPoints(OutTargetPoints, InSourcePoints, bInParallel);
 		});
 
 	TransformSceneVectors(OutTarget, InSource, 

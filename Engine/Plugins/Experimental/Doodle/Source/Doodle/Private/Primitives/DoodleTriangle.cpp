@@ -79,31 +79,11 @@ void FDoodleTriangles::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidNum();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		const int32 TriangleNum = Num();
-		if (Index < 0 || Index >= TriangleNum)
-		{
-			continue;
-		}
-
-		const int32 TriangleStart = Index * 3;
-		const int32 LastTriangleStart = (TriangleNum - 1) * 3;
-		if (TriangleStart != LastTriangleStart)
-		{
-			Swap(Points[TriangleStart + 0], Points[LastTriangleStart + 0]);
-			Swap(Points[TriangleStart + 1], Points[LastTriangleStart + 1]);
-			Swap(Points[TriangleStart + 2], Points[LastTriangleStart + 2]);
-		}
-		Points.RemoveAt(LastTriangleStart, 3, AllowShrinking);
-
-		FillOpacities.RemoveAtSwap(Index, AllowShrinking);
-		RemoveStyleSwap(Index, AllowShrinking);
-		RemoveDescSwap(Index, AllowShrinking);
-		RemoveSceneTransformSwap(Index, AllowShrinking);
-	}
+	RemoveGroupsSafe(Points, 3, InIndices);
+	RemoveGroupsSafe(FillOpacities, 1, InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	Points.Shrink();
 	FillOpacities.Shrink();

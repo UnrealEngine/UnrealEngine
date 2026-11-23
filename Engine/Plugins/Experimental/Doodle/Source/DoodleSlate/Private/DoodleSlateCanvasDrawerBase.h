@@ -56,8 +56,8 @@ public:
 	}
 
 protected:
-	/** Gets the GPU copy of the geometry scene, uploading it on the first draw after the scene was set. */
-	const FGeometrySceneBuffers& GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList);
+	/** Gets the GPU copy of each chunk of the geometry scene. A chunk without triangles has invalid buffers. */
+	TSharedRef<const TArray<FGeometryChunkBuffers>> GetGeometrySceneBuffers_RenderThread(FRHICommandListBase& InRHICmdList);
 
 	/** Gets the GPU copy of the primitive transforms, uploading them on the first draw after they were set. */
 	const FShaderResourceViewRHIRef& GetPrimitiveTransformsBuffer_RenderThread(FRHICommandListBase& InRHICmdList);
@@ -84,8 +84,11 @@ protected:
 	uint32 DrawChangeId = 0;
 
 private:
-	/** GPU copy of the geometry scene, invalid until the first draw of the scene uploads it */
-	FGeometrySceneBuffers GeometrySceneBuffers;
+	/** GPU copy of each chunk of the geometry scene. A chunk new to the scene stays invalid until the first draw of the scene uploads it. */
+	TSharedRef<TArray<FGeometryChunkBuffers>> ChunkBuffers;
+
+	/** True if the first draw of the current scene uploaded its new chunks */
+	bool bChunkBuffersUploaded = false;
 
 	/** GPU copy of the primitive transforms, invalid until the first draw after they were set uploads them */
 	FShaderResourceViewRHIRef PrimitiveTransformsBuffer;

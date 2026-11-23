@@ -12,6 +12,8 @@
 namespace UE::Doodle
 {
 
+struct FSlatePressureCurves;
+
 /** Every tool a slate canvas can be set to */
 UENUM()
 enum class EDoodleSlateToolType : uint8
@@ -88,8 +90,8 @@ struct FDoodleSlateToolSettings
 	bool bBidirectionalArrow = false;
 };
 
-/** Makes the tool the given settings draw with */
-UE_API FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings);
+/** Makes the tool the given settings draw with. Its strokes follow the given curves for stylus pressure. */
+UE_API FSlateTool MakeSlateTool(const FDoodleSlateToolSettings& InSettings, const FSlatePressureCurves& InPressureCurves);
 
 /** Makes the brush style the tool of the given settings draws with */
 UE_API FBrushStyle MakeBrushStyle(const FDoodleSlateToolSettings& InSettings);

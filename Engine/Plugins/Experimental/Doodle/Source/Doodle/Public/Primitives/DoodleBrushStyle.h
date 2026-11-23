@@ -60,11 +60,8 @@ private:
 	/** Appends existing styles to this one */
 	UE_API void AppendStyles(FDoodleBrushStyles&& InOther);
 
-	/** Removes the style at the given index, swapping in the last element. The index must be valid. Does not preserve order. */
-	UE_API void RemoveStyleSwap(int32 InIndex, EAllowShrinking InAllowShrinking);
-
-	/** Removes the style at the given index, preserving the order of the remaining elements. The index must be valid. */
-	UE_API void RemoveStyle(int32 InIndex, EAllowShrinking InAllowShrinking);
+	/** Removes the styles at the given indices, preserving the order of the remaining elements. The indices must be sorted. Invalid indices are skipped. */
+	UE_API void RemoveStyles(TConstArrayView<int32> InSortedIndices);
 
 	/** Shrinks the arrays in this structure */
 	UE_API void ShrinkStyles();
@@ -134,14 +131,9 @@ protected:
 		GetBrushStylesMutable().AppendStyles(MoveTemp(InOther));
 	}
 
-	void RemoveStyleSwap(int32 InIndex, EAllowShrinking InAllowShrinking)
+	void RemoveStyles(TConstArrayView<int32> InSortedIndices)
 	{
-		GetBrushStylesMutable().RemoveStyleSwap(InIndex, InAllowShrinking);
-	}
-
-	void RemoveStyle(int32 InIndex, EAllowShrinking InAllowShrinking)
-	{
-		GetBrushStylesMutable().RemoveStyle(InIndex, InAllowShrinking);
+		GetBrushStylesMutable().RemoveStyles(InSortedIndices);
 	}
 
 	void ShrinkStyles()

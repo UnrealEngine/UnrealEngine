@@ -2,20 +2,22 @@
 
 #pragma once
 
+#include "Algo/BinarySearch.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
 #include "DoodleGeo.h"
 #include "DoodleGeoOverlap.h"
 #include "DoodleScene.h"
-#include "Containers/ArrayView.h"
-#include "Containers/StaticArray.h"
+#include "DoodleUtils.h"
 #include "Math/Box2D.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
 #include "Math/TransformCalculus2D.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/Guid.h"
-#include "Templates/SharedPointer.h"
 #include "Primitives/DoodleEraser.h"
 #include "Primitives/DoodleSceneTransform.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API DOODLE_API
 
@@ -56,10 +58,10 @@ struct FGeometryPrimitives
 	using FHashGeometry = uint32(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
 
 	/**
-	 * Reads the scene transform the geometry the matching FBuildGeometry produces is placed through.
-	 * FBuildGeometry and FHashGeometry must not read it, so that moving a primitive re-uses its geometry instead of rebuilding it.
+	 * Gets the scene transforms that place the geometry of the primitives of one type.
+	 * FBuildGeometry and FHashGeometry must not read them.
 	 */
-	using FGetSceneTransform = FPrimitiveSceneTransform(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
+	using FGetSceneTransforms = const FDoodleSceneTransforms&(*)(const FDoodleScene& InScene);
 
 	/** Reads the colors of a primitive for each vertex group */
 	using FGetVertexColors = FVertexColors(*)(const FDoodleScene& InScene, int32 InPrimitiveIndex);
@@ -80,10 +82,10 @@ struct FGeometryPrimitives
 		return HashGeometryFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
 	}
 
-	/** Gets the function that reads the scene transform of the primitive at the given index */
-	FGetSceneTransform GetSceneTransformFunction(int32 InPrimitiveIndex) const
+	/** Gets the function that gets the scene transforms of the primitives of the same type as the primitive at the given index */
+	FGetSceneTransforms GetSceneTransformsFunction(int32 InPrimitiveIndex) const
 	{
-		return GetSceneTransformFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
+		return GetSceneTransformsFunctions[static_cast<uint32>(Types[InPrimitiveIndex])];
 	}
 
 	/** Gets the function that reads the colors of the primitive at the given index */
@@ -110,8 +112,8 @@ struct FGeometryPrimitives
 	/** Pointers to functions to hash the geometry. Used to determine whether geometry data has changed. */
 	TFunctionTable<FHashGeometry> HashGeometryFunctions{};
 
-	/** Pointers to functions to read the scene transform placing the built geometry */
-	TFunctionTable<FGetSceneTransform> GetSceneTransformFunctions{};
+	/** Pointers to functions to get the scene transforms placing the built geometry */
+	TFunctionTable<FGetSceneTransforms> GetSceneTransformsFunctions{};
 
 	/** Pointers to functions to read the colors the built geometry's vertex roles resolve to */
 	TFunctionTable<FGetVertexColors> GetVertexColorsFunctions{};
@@ -180,38 +182,108 @@ struct FGeometryPrimitiveErase
 	}
 };
 
-/** Geometry of every primitive of a scene. */
-struct FGeometryScene
+/** Geometry of one primitive, in its own space */
+struct FGeometryPrimitiveMesh
 {
-	/**
-	 * Indices to the starting points of the triangles.
-	 * The end range of the triangles is determined by the next element in this array.
-	 * E.g. if the TriangleStarts are (0, 5, 9, 11) then the effective triangle ranges evaluate to:
-	 * [0, 5), [5, 9), [9, 11), [11, Triangles.Num()).
-	 * These indices map to the 'Triangles' array.
-	 */
-	TArray<int32> PrimitiveTriangleStarts;
-
-	/** Indices to the starting vertices of each primitive, ranged in the same way as PrimitiveTriangleStarts but into 'Vertices' */
-	TArray<int32> PrimitiveVertexStarts;
-
-	/** Bounding boxes of each primitive */
-	TArray<FBox2f> PrimitiveLocalBoundingBoxes;
-
-	/** All the vertices in the scene, each in its primitive's own space */
-	TArray<FVector2f> Vertices;
-
-	/** All the vertex colors in the scene, parallel to Vertices. */
-	TArray<FLinearColor> VertexColors;
-
 	struct FTriangle
 	{
 		int32 A;
 		int32 B;
 		int32 C;
 	};
-	/** All the triangles in the scene */
+
+	/** All the vertices of the primitive */
+	TArray<FVector2f> Vertices;
+
+	/** Index into Vertices of the first EVertexGroup::Fill vertex. The vertices before it are EVertexGroup::Stroke. It is Vertices.Num() for a primitive without fill. */
+	int32 FillVertexStart = 0;
+
+	/** All the triangles of the primitive, indexing into Vertices */
 	TArray<FTriangle> Triangles;
+
+	/** Bounding box of the vertices */
+	FBox2f Bounds = FBox2f(ForceInit);
+};
+
+/**
+ * Geometry of primitives next to each other in draw order, laid out one primitive after another.
+ * It never changes once built.
+ */
+struct FGeometrySceneChunk
+{
+	/** Number of primitives in the chunk */
+	int32 Num() const
+	{
+		return PrimitiveIds.Num();
+	}
+
+	/** Gets the vertices of the primitive at the given index in the chunk */
+	TConstArrayView<FVector2f> GetPrimitiveVertices(int32 InIndex) const
+	{
+		return GetSlicedViewSafe(TConstArrayView<FVector2f>(Vertices), PrimitiveVertexStarts, InIndex);
+	}
+
+	/** Gets the triangles of the primitive at the given index in the chunk. They index into the vertices of the chunk. */
+	TConstArrayView<FGeometryPrimitiveMesh::FTriangle> GetPrimitiveTriangles(int32 InIndex) const
+	{
+		return GetSlicedViewSafe(TConstArrayView<FGeometryPrimitiveMesh::FTriangle>(Triangles), PrimitiveTriangleStarts, InIndex);
+	}
+
+	/** Id of each primitive */
+	TArray<FGuid> PrimitiveIds;
+
+	/** Hash of each primitive's geometry */
+	TArray<uint32> PrimitiveGeometryHashes;
+
+	/** Colors of the vertex groups of each primitive */
+	TArray<FVertexColors> PrimitiveColors;
+
+	/** Bounding box of each primitive's vertices, in its own space */
+	TArray<FBox2f> PrimitiveBounds;
+
+	/** Index into Vertices of each primitive's first vertex. A primitive's vertices end where the next primitive's vertices start. */
+	TArray<int32> PrimitiveVertexStarts;
+
+	/** Index into Vertices of each primitive's first EVertexGroup::Fill vertex. The primitive's vertices before it are EVertexGroup::Stroke. */
+	TArray<int32> PrimitiveFillVertexStarts;
+
+	/** Index into Triangles of each primitive's first triangle. A primitive's triangles end where the next primitive's triangles start. */
+	TArray<int32> PrimitiveTriangleStarts;
+
+	/** Vertices of all the primitives, each in its primitive's own space */
+	TArray<FVector2f> Vertices;
+
+	/** Triangles of all the primitives, indexing into Vertices */
+	TArray<FGeometryPrimitiveMesh::FTriangle> Triangles;
+};
+
+/** Geometry of every primitive of a scene, in draw order, split in chunks */
+struct FGeometryScene
+{
+	/** Finds the chunk holding the primitive at the given index in the scene, or INDEX_NONE for an index past the primitives */
+	int32 FindChunk(int32 InPrimitiveIndex) const
+	{
+		if (InPrimitiveIndex < 0 || InPrimitiveIndex >= PrimitiveCount)
+		{
+			return INDEX_NONE;
+		}
+		return Algo::UpperBound(ChunkPrimitiveStarts, InPrimitiveIndex) - 1;
+	}
+
+	/** Chunks holding the geometry of the primitives, in draw order */
+	TArray<TSharedRef<const FGeometrySceneChunk>> Chunks;
+
+	/** Index in the scene of each chunk's first primitive */
+	TArray<int32> ChunkPrimitiveStarts;
+
+	/** Number of primitives of all the chunks together */
+	int32 PrimitiveCount = 0;
+
+	/** Number of vertices of all the chunks together */
+	int32 VertexCount = 0;
+
+	/** Number of triangles of all the chunks together */
+	int32 TriangleCount = 0;
 };
 
 /** Erase data of every primitive in a geometry scene. Drawing and hit tests use it to know which parts of each primitive are erased. */
@@ -237,20 +309,17 @@ struct FGeometryScenePlacement
 /** Caches the geometry of a single primitive */
 struct FGeometryPrimitiveCache
 {
+	FGeometryPrimitiveCache(uint32 InGeometryHash, FGeometryPrimitiveMesh&& InMesh)
+		: GeometryHash(InGeometryHash)
+		, Mesh(MoveTemp(InMesh))
+	{
+	}
+
 	/** Hash of the geometry this cache was built with */
 	uint32 GeometryHash = 0;
 
-	/** All the vertices of a primitive */
-	TArray<FVector2f> Vertices;
-
-	/**
-	 * Index into Vertices of the first EVertexGroup::Fill vertex, every vertex before should be EVertexGroup::Stroke.
-	 * For built primitives with no fill, this will be set to Vertices.Num().
-	 */
-	int32 FillVertexStart = INDEX_NONE;
-
-	/** All the triangles of a primitive */
-	TArray<FGeometryScene::FTriangle> Triangles;
+	/** Geometry built with that hash */
+	FGeometryPrimitiveMesh Mesh;
 
 	/** Number of erasers the erase data below was built with. They are the primitive's first erasers. */
 	int32 EraseEraserCount = 0;
@@ -277,6 +346,12 @@ struct FGeometryCache
 	TArray<FGeometryPrimitiveCache> Entries;
 	/** Options the entries were built with. A change to options invalidates the entire cache. */
 	FGeometryOptions Options;
+
+	/** Chunks of the geometry scene the last rebuild made */
+	TArray<TSharedRef<const FGeometrySceneChunk>> Chunks;
+
+	/** True if some entries may hold erase data. New entries never do. */
+	bool bHasEraseData = false;
 };
 
 /** Gets the total number of vertices and triangles all the scene geometry will need */

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "DoodleEditorSettings.h"
-
 #include "DoodleLog.h"
+#include "Modes/DoodleEditorContext.h"
 #include "Styling/StyleColors.h"
 
 namespace UE::Doodle
@@ -25,6 +25,10 @@ UDoodleEditorSettings::UDoodleEditorSettings()
 		};
 
 	LastToolSettings.BrushColor = Colors[0].GetColor();
+
+	const FSlatePressureCurves DefaultPressureCurves = MakeDefaultPressureCurves();
+	BrushSizePressureCurve.EditorCurveData = DefaultPressureCurves.BrushSize;
+	EraserSizePressureCurve.EditorCurveData = DefaultPressureCurves.EraserSize;
 }
 
 FCaptureSceneOptions UDoodleEditorSettings::GetCaptureSceneOptions() const
@@ -41,16 +45,90 @@ void UDoodleEditorSettings::SetLastToolSettings(const FDoodleSlateToolSettings& 
 	SaveConfig();
 }
 
+FName UDoodleEditorSettings::GetLastModeName(const IEditorContext& InContext) const
+{
+	const FName* const ModeName = LastModeNames.Find(InContext.GetDescription());
+	return ModeName ? *ModeName : NAME_None;
+}
+
+void UDoodleEditorSettings::SetLastModeName(const IEditorContext& InContext, FName InModeName)
+{
+	FString ContextName = InContext.GetDescription();
+	if (ContextName.IsEmpty())
+	{
+		return;
+	}
+
+	FName& LastModeName = LastModeNames.FindOrAdd(MoveTemp(ContextName));
+	if (LastModeName == InModeName)
+	{
+		return;
+	}
+
+	LastModeName = InModeName;
+	SaveConfig();
+}
+
+FSlatePressureCurves UDoodleEditorSettings::GetPressureCurves() const
+{
+	return FSlatePressureCurves
+		{
+			.BrushSize = *BrushSizePressureCurve.GetRichCurveConst(),
+			.EraserSize = *EraserSizePressureCurve.GetRichCurveConst(),
+		};
+}
+
 void UDoodleEditorSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
 	ClampColorCount();
+
+	// Edits to a curve asset don't change these settings, so listen to the asset itself
+	BindExternalPressureCurves();
 }
 
 void UDoodleEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
 {
 	ClampColorCount();
 	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	const FName PropertyName = InPropertyChangedEvent.GetMemberPropertyName();
+
+	const bool bPressureCurveChanged = PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, BrushSizePressureCurve)
+		|| PropertyName == GET_MEMBER_NAME_CHECKED(UDoodleEditorSettings, EraserSizePressureCurve);
+
+	if (bPressureCurveChanged)
+	{
+		// The curve can now point to another curve asset
+		BindExternalPressureCurves();
+		PressureCurvesChangedDelegate.Broadcast();
+	}
+}
+
+void UDoodleEditorSettings::BindExternalPressureCurves()
+{
+	for (const TWeakObjectPtr<UCurveBase>& CurveWeak : BoundExternalPressureCurves)
+	{
+		if (UCurveBase* const Curve = CurveWeak.Get())
+		{
+			Curve->OnUpdateCurve.RemoveAll(this);
+		}
+	}
+	BoundExternalPressureCurves.Reset();
+
+	for (UCurveFloat* const Curve : { BrushSizePressureCurve.ExternalCurve.Get(), EraserSizePressureCurve.ExternalCurve.Get() })
+	{
+		if (Curve && !BoundExternalPressureCurves.Contains(Curve))
+		{
+			Curve->OnUpdateCurve.AddUObject(this, &UDoodleEditorSettings::OnExternalPressureCurveUpdated);
+			BoundExternalPressureCurves.Add(Curve);
+		}
+	}
+}
+
+void UDoodleEditorSettings::OnExternalPressureCurveUpdated(UCurveBase* InCurve, EPropertyChangeType::Type InChangeType)
+{
+	PressureCurvesChangedDelegate.Broadcast();
 }
 
 void UDoodleEditorSettings::ClampColorCount()

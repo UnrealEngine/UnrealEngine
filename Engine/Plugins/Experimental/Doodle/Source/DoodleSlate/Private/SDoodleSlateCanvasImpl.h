@@ -58,6 +58,9 @@ struct FSlateSceneInstance
 	/** Transform change id of the scene the geometry was placed from */
 	mutable TOptional<FGuid> TransformChangeId;
 
+	/** Indices of the selected primitives in the geometry scene */
+	TArray<int32> SelectedPrimitives;
+
 	/** Bounding box of the selection in the space the geometry is placed in, or invalid if there is no selection */
 	FBox2f SelectionBoundingBox;
 };
@@ -111,6 +114,7 @@ public:
 	virtual void ModifyScenes(FText InDescription, TFunctionRef<bool(FDoodleScene&)> InFunc) override;
 	virtual const TSet<FGuid>& GetSelectedPrimitives() const override;
 	virtual void SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds) override;
+	virtual uint32 GetSelectionChangeCount() const override;
 	virtual FBox2f GetSelectionBox() const override;
 	virtual void ForEachPrimitiveOverlapping(const FBox2f& InLocalBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions) const override;
 	virtual FViewTransform GetViewTransform() const override;
@@ -206,6 +210,9 @@ private:
 	/** Color of the selection outline */
 	TAttribute<FLinearColor> SelectionColor;
 
+	/** True if the canvas keeps a cached copy of its drawings between paints */
+	bool bCacheScene = true;
+
 	/** The latest tool that was set */
 	FSlateTool CurrentTool;
 
@@ -229,6 +236,9 @@ private:
 
 	/** Ids of the currently selected primitives, rendered with a selection outline. */
 	TSet<FGuid> SelectedIds;
+
+	/** Number of times SelectedIds was replaced */
+	uint32 SelectionChangeCount = 0;
 
 	/** Last known cursor position in this widget's local space, handed to the tool when it paints */
 	FVector2f CursorPosition = FVector2f::ZeroVector;

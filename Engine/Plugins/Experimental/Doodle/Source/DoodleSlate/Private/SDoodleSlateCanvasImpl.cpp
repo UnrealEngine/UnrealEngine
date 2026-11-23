@@ -48,6 +48,21 @@ FBox2f LocalBoxToGeometry(const FSlateSceneDrawParams& InDrawParams, const FBox2
 	return FBox2f(ForceInit);
 }
 
+/** Updates the bounding box of the selection from the placed primitives */
+void UpdateSelectionBoundingBox(FSlateSceneInstance& Instance)
+{
+	const TConstArrayView<FBox2f> BoundingBoxes = Instance.GeometryPlacement.PrimitiveBoundingBoxes;
+
+	Instance.SelectionBoundingBox = FBox2f(ForceInit);
+	for (int32 PrimitiveIndex : Instance.SelectedPrimitives)
+	{
+		if (ensure(BoundingBoxes.IsValidIndex(PrimitiveIndex)))
+		{
+			Instance.SelectionBoundingBox += BoundingBoxes[PrimitiveIndex];
+		}
+	}
+}
+
 /** Updates the selected primitives for the canvas drawer */
 void UpdateSelectedPrimitives(FSlateSceneInstance& Instance, const TSet<FGuid>& InSelectedIds)
 {
@@ -56,26 +71,21 @@ void UpdateSelectedPrimitives(FSlateSceneInstance& Instance, const TSet<FGuid>& 
 		return;
 	}
 
-	TArray<int32> SelectedPrimitives;
-	SelectedPrimitives.Reserve(InSelectedIds.Num());
+	Instance.SelectedPrimitives.Reset();
+	Instance.SelectedPrimitives.Reserve(FMath::Min(InSelectedIds.Num(), Instance.GeometryPrimitives.Ids.Num()));
 
-	const TConstArrayView<FBox2f> BoundingBoxes = Instance.GeometryPlacement.PrimitiveBoundingBoxes;
-
-	Instance.SelectionBoundingBox = FBox2f(ForceInit);
 	for (TConstEnumerateRef<FGuid> PrimitiveId : EnumerateRange(Instance.GeometryPrimitives.Ids))
 	{
 		if (InSelectedIds.Contains(*PrimitiveId))
 		{
-			SelectedPrimitives.Add(PrimitiveId.GetIndex());
-			if (ensure(BoundingBoxes.IsValidIndex(PrimitiveId.GetIndex())))
-			{
-				Instance.SelectionBoundingBox += BoundingBoxes[PrimitiveId.GetIndex()];
-			}
+			Instance.SelectedPrimitives.Add(PrimitiveId.GetIndex());
 		}
 	}
 
+	UpdateSelectionBoundingBox(Instance);
+
 	ENQUEUE_RENDER_COMMAND(DoodleSlateSceneSelectionUpdate)(
-		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), SelectedPrimitives=MoveTemp(SelectedPrimitives)](FRHICommandListImmediate& RHICmdList) mutable
+		[CanvasDrawerWeak=Instance.CanvasDrawer->AsWeak(), SelectedPrimitives=Instance.SelectedPrimitives](FRHICommandListImmediate& RHICmdList) mutable
 		{
 			if (TSharedPtr<FSlateCanvasDrawerBase> Drawer = CanvasDrawerWeak.Pin())
 			{
@@ -174,11 +184,21 @@ void PlaceSceneGeometry(FSlateSceneInstance& Instance, const FDoodleScene& InSou
 		});
 }
 
-/**
- * Paints the scene instance by first conditionally updating its elements.
- * Returns whether the geometry scene was rebuilt or placed anew, which is what invalidates anything indexing into or bounding it.
- */
-bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
+/** The change that painting a scene instance made to its geometry */
+enum class EGeometryUpdate : uint8
+{
+	/** The geometry stayed as it was */
+	None,
+
+	/** The primitives were placed anew in the same geometry scene */
+	Placed,
+
+	/** The geometry scene was rebuilt */
+	Rebuilt,
+};
+
+/** Updates the elements of the scene instance that changed and paints it. Returns how its geometry was updated. */
+EGeometryUpdate PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 	, FSlateSceneInstance& Instance
 	, const FDoodleScene& InSourceScene
 	, const FViewBox& InViewBox
@@ -188,7 +208,7 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 {
 	if (!Instance.CanvasDrawer.IsValid())
 	{
-		return false;
+		return EGeometryUpdate::None;
 	}
 
 	const FViewTransform ViewTransform(
@@ -252,7 +272,17 @@ bool PaintSceneInstance(FSlateWindowElementList& OutDrawElements
 
 	FSlateDrawElement::MakeCustom(OutDrawElements, InLayerId, Instance.CanvasDrawer);
 
-	return bGeometryRebuilt || bGeometryPlaced;
+	if (bGeometryRebuilt)
+	{
+		return EGeometryUpdate::Rebuilt;
+	}
+
+	if (bGeometryPlaced)
+	{
+		return EGeometryUpdate::Placed;
+	}
+
+	return EGeometryUpdate::None;
 }
 
 /** Paints the selection box, given in the canvas' local space */
@@ -400,6 +430,7 @@ void SSlateCanvasImpl::Construct(const FArguments& InArgs)
 	ViewBoxAttribute     = InArgs._ViewBox;
 	ViewRect             = InArgs._ViewRect;
 	SelectionColor       = InArgs._SelectionColor;
+	bCacheScene          = InArgs._CacheScene;
 
 	ResetDrawOrder();
 
@@ -579,11 +610,17 @@ const TSet<FGuid>& SSlateCanvasImpl::GetSelectedPrimitives() const
 void SSlateCanvasImpl::SetSelectedPrimitives(TSet<FGuid> InPrimitiveIds)
 {
 	SelectedIds = MoveTemp(InPrimitiveIds);
+	++SelectionChangeCount;
 
 	for (FSlateCanvasSceneEntry& SceneEntry : SceneEntries)
 	{
 		Private::UpdateSelectedPrimitives(SceneEntry.Instance, SelectedIds);
 	}
+}
+
+uint32 SSlateCanvasImpl::GetSelectionChangeCount() const
+{
+	return SelectionChangeCount;
 }
 
 FBox2f SSlateCanvasImpl::GetSelectionBox() const
@@ -730,10 +767,16 @@ int32 SSlateCanvasImpl::OnPaint(const FPaintArgs& InArgs
 		SceneDrawParams.GlobalOpacity = SceneObject->GetGlobalOpacity();
 
 		FGeometryOptions GeometryOptions;
-		if (Private::PaintSceneInstance(OutDrawElements, SceneEntry.Instance, SceneObject->GetScene(), ViewBox, SceneDrawParams, GeometryOptions, ++InLayerId))
+		const Private::EGeometryUpdate GeometryUpdate = Private::PaintSceneInstance(OutDrawElements, SceneEntry.Instance, SceneObject->GetScene(), ViewBox, SceneDrawParams, GeometryOptions, ++InLayerId);
+
+		// The selection indexes into the geometry scene, so it only stays valid for the geometry scene it was taken against
+		if (GeometryUpdate == Private::EGeometryUpdate::Rebuilt)
 		{
-			// The selection indexes into the geometry scene and is bounded by its placement, so it only stays valid for those it was taken against
 			Private::UpdateSelectedPrimitives(SceneEntry.Instance, SelectedIds);
+		}
+		else if (GeometryUpdate == Private::EGeometryUpdate::Placed)
+		{
+			Private::UpdateSelectionBoundingBox(SceneEntry.Instance);
 		}
 
 		// Erasing only changes the active scenes, so only they are hidden by the erase mask
@@ -1049,25 +1092,28 @@ FSlateSceneDrawParams SSlateCanvasImpl::MakeDrawParams(const FGeometry& InGeomet
 	const FSlateRect LayoutRect  = InGeometry.GetLayoutBoundingRect();
 	const FSlateRect ClippedRect = LayoutRect.IntersectionWith(InCullingRect);
 
-	auto ToIntRect = [](const FSlateRect& InRect)
-		{
-			return FIntRect(
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Left)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Top)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Right)),
-				FMath::TruncToInt(FMath::Max(0.f, InRect.Bottom)));
-		};
-
 	FSlateSceneDrawParams DrawParams;
-	DrawParams.CanvasRect   = ToIntRect(LayoutRect);
-	DrawParams.ClippingRect = ToIntRect(ClippedRect);
-	DrawParams.Viewport     = MakeViewport(InGeometry);
-	DrawParams.SizeMode     = GetSizeMode();
-	DrawParams.DPIScale     = InGeometry.Scale;
+
+	DrawParams.CanvasRect = FIntRect(
+		FMath::FloorToInt(LayoutRect.Left),
+		FMath::FloorToInt(LayoutRect.Top),
+		FMath::FloorToInt(LayoutRect.Right),
+		FMath::FloorToInt(LayoutRect.Bottom));
+
+	DrawParams.ClippingRect = FIntRect(
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Left)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Top)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Right)),
+		FMath::TruncToInt(FMath::Max(0.f, ClippedRect.Bottom)));
+
+	DrawParams.Viewport = MakeViewport(InGeometry);
+	DrawParams.SizeMode = GetSizeMode();
+	DrawParams.DPIScale = InGeometry.Scale;
 
 	DrawParams.SelectionOutlineColor = SelectionColor.Get(FStyleColors::Select.GetSpecifiedColor());
 	DrawParams.SelectionOutlineThickness = 1;
 	DrawParams.bDrawSelectionOutline = !bCinematicMode;
+	DrawParams.bCacheScene = bCacheScene;
 	return DrawParams;
 }
 

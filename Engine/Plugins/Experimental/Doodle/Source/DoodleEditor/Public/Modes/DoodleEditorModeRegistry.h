@@ -62,8 +62,14 @@ public:
 	/** Called after a mode type is unregistered, while the code of its instances is still loaded */
 	TMulticastDelegate<void(FName)>::RegistrationType& OnModeUnregistered();
 
-	/** Returns the names of the registered modes that support the given context, in registration order */
+	/** Returns the names of the registered modes that support the given context, by display priority, highest first. Equal priorities keep registration order. */
 	TArray<FName> GetSupportedModeNames(const IEditorContext& InContext) const;
+
+	/** Returns the number of registered modes that support the given context */
+	int32 NumSupportedModes(const IEditorContext& InContext) const;
+
+	/** Returns true if a mode is registered under the given name and supports the given context */
+	bool IsModeSupported(FName InModeName, const IEditorContext& InContext) const;
 
 	/** Returns the metadata of the mode registered under the given name, if any */
 	TOptional<FModeMetadata> GetModeMetadata(FName InModeName) const;

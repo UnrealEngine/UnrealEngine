@@ -4,9 +4,9 @@
 
 #include "Containers/Array.h"
 #include "CoreTypes.h"
+#include "Curves/RichCurve.h"
 #include "GenericPlatform/ICursor.h"
 #include "Math/Vector2D.h"
-#include "Tools/DoodleSlatePressureCurve.h"
 #include "Tools/DoodleSlateStrokeCapture.h"
 
 #define UE_API DOODLESLATE_API
@@ -30,8 +30,8 @@ struct FSlateFreeDrawToolOptions
 	float StrokeOpacity = 1.f;
 	/** Fill opacity for lassos */
 	float FillOpacity = 0.f;
-	/** Pressure curve to draw the stroke with. */
-	ESlatePressureCurve PressureCurve = ESlatePressureCurve::Linear;
+	/** Multiple of the brush size at each stylus pressure, for pressures from 0 to 1. A curve without keys or a default value keeps the brush size. */
+	FRichCurve PressureSizeCurve;
 };
 
 /**

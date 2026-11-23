@@ -227,7 +227,7 @@ bool FDoodleErasersErasedAreaTest::RunTest(const FString& InParameters)
 	const TSharedPtr<const FGeometryPrimitiveErase> EraseBeforeMove = Built.GeometryErase.Primitives[Built.IndexOf(Line)];
 
 	const FVector2f Offset(0.f, 100.f);
-	OffsetPrimitives(Scene, { Line }, Offset);
+	OffsetPrimitives(Scene, FScenePrimitiveIndices::Find(Scene, { Line }), Offset);
 	Built.Build(Scene);
 
 	bResult &= TestTrue(TEXT("Moving the line keeps its erase data"), EraseBeforeMove.IsValid() && Built.GeometryErase.Primitives[Built.IndexOf(Line)] == EraseBeforeMove);
@@ -267,7 +267,7 @@ bool FDoodleErasersHitTestTest::RunTest(const FString& InParameters)
 
 	// The erase data is in the line's own space, so the hole moves with the line
 	const FVector2f Offset(50.f, 0.f);
-	OffsetPrimitives(Scene, { Line }, Offset);
+	OffsetPrimitives(Scene, FScenePrimitiveIndices::Find(Scene, { Line }), Offset);
 	Built.Build(Scene);
 
 	bResult &= TestFalse(TEXT("Clicking the moved hole doesn't select the line"), Built.GetPrimitivesAt(FVector2f(200.f, 100.f) + Offset).Contains(Line));
@@ -333,7 +333,7 @@ bool FDoodleErasersEraseDataTest::RunTest(const FString& InParameters)
 	Built.Build(Scene);
 
 	// Just off the corner of the line's bounds. The disk's box overlaps the bounds, but the disk erases none of the line.
-	const FBox2f MissedBounds = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(MissedLine)];
+	const FBox2f MissedBounds = Built.GeometryCache.Entries[Built.IndexOf(MissedLine)].Mesh.Bounds;
 	constexpr float EraserRadius = 10.f;
 	Private::Erase(Scene, { MissedBounds.Min - FVector2f(EraserRadius * 1.2f * UE_HALF_SQRT_2) }, EraserRadius * 2.f, { MissedLine });
 	Built.BuildErase(Scene);
@@ -362,7 +362,7 @@ bool FDoodleErasersEraseDataTest::RunTest(const FString& InParameters)
 	bResult &= TestTrue(TEXT("A line that nothing erases is shown"), Built.GeometryErase.PrimitiveEraseStates[Built.IndexOf(MissedLine)] == EGeometryEraseState::Shown);
 
 	// A sample on the edge of the line can land just past its bounds, for example through the rasterizer's snapping
-	const FBox2f ErasedBounds = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(ErasedLine)];
+	const FBox2f ErasedBounds = Built.GeometryCache.Entries[Built.IndexOf(ErasedLine)].Mesh.Bounds;
 	bResult &= TestTrue(TEXT("Just past the corner of an erased line reads as erased"), Built.IsErasedAt(ErasedLine, ErasedBounds.Min - FVector2f(0.01f)));
 	bResult &= TestTrue(TEXT("Just past the far corner too"), Built.IsErasedAt(ErasedLine, ErasedBounds.Max + FVector2f(0.01f)));
 
@@ -372,7 +372,7 @@ bool FDoodleErasersEraseDataTest::RunTest(const FString& InParameters)
 	bResult &= TestTrue(TEXT("Erasing over the erased line keeps only fully erased cells"), HasOnlyErasedCells());
 
 	// As thin as an eraser gets
-	const FBox2f TappedBounds = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(TappedLine)];
+	const FBox2f TappedBounds = Built.GeometryCache.Entries[Built.IndexOf(TappedLine)].Mesh.Bounds;
 	const FVector2f TapPoint = TappedBounds.Min + FVector2f(50.25f, 5.25f);
 	Private::Erase(Scene, { TapPoint }, 0.5f, { TappedLine });
 	Built.BuildErase(Scene);
@@ -380,7 +380,7 @@ bool FDoodleErasersEraseDataTest::RunTest(const FString& InParameters)
 	bResult &= TestTrue(TEXT("The thinnest tap still erases"), Built.IsErasedAt(TappedLine, TapPoint));
 
 	// Away from the corners of the line's triangles and of its cells, which are 4 wide from the corner of the bounds
-	const FBox2f SmallTappedBounds = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(SmallTappedLine)];
+	const FBox2f SmallTappedBounds = Built.GeometryCache.Entries[Built.IndexOf(SmallTappedLine)].Mesh.Bounds;
 	const FVector2f SmallTapPoint = SmallTappedBounds.Min + FVector2f(70.4f, 5.2f);
 	Private::Erase(Scene, { SmallTapPoint }, 0.5f, { SmallTappedLine });
 	Built.BuildErase(Scene);
@@ -403,7 +403,7 @@ bool FDoodleErasersNarrowingTest::RunTest(const FString& InParameters)
 
 	// Cells are 4 wide from the corner of the bounds. The path starts below a cell.
 	// Near the cell's middle the path is much narrower than near the cell's corner.
-	const FVector2f CellCorner = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(Line)].Min + FVector2f(40.f, 40.f);
+	const FVector2f CellCorner = Built.GeometryCache.Entries[Built.IndexOf(Line)].Mesh.Bounds.Min + FVector2f(40.f, 40.f);
 	const FVector2f Start = CellCorner + FVector2f(0.5f, -9.8f);
 	const FVector2f End = Start + FVector2f(7.f, 0.f);
 	constexpr float BrushRadius = 10.f;
@@ -447,7 +447,7 @@ bool FDoodleErasersThinGapTest::RunTest(const FString& InParameters)
 	Built.Build(Scene);
 
 	// Two erasers cover all of the line but a gap across it, far thinner than a pixel. It is away from the borders of the cells, which are 4 wide.
-	const FBox2f Bounds = Built.GeometryScene.PrimitiveLocalBoundingBoxes[Built.IndexOf(Line)];
+	const FBox2f Bounds = Built.GeometryCache.Entries[Built.IndexOf(Line)].Mesh.Bounds;
 	const float GapBottom = Bounds.Min.Y + 50.37f;
 	const float GapTop = GapBottom + 0.02f;
 

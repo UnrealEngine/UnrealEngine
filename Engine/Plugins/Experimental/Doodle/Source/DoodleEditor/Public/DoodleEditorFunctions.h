@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"
+#include "Framework/Commands/UIAction.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 
@@ -9,13 +11,34 @@
 
 class FName;
 class SWidget;
-struct FUIAction;
 
 namespace UE::Doodle
 {
 
+class IEditorContext;
+class SEditorOverlay;
+
 /** Gets the style set name of UE::Doodle::FEditorStyle */
 UE_API FName GetEditorStyleName();
+
+/** What a host gives the button that toggles its doodle overlay */
+struct FToggleOverlayButtonArgs
+{
+	/** Opens or closes the overlay, and tells whether it is open */
+	FUIAction ToggleAction;
+
+	/** Returns the host the overlay opens in. Decides which modes the button offers. */
+	TDelegate<TSharedPtr<const IEditorContext>()> GetContext;
+
+	/** Returns the overlay while it is open, or null */
+	TDelegate<TSharedPtr<SEditorOverlay>()> GetOpenOverlay;
+};
+
+/**
+ * Makes the button that toggles a doodle overlay, as viewport toolbars show it.
+ * With more than one mode, the button gets a menu of modes. Picking one opens the overlay in it.
+ */
+UE_API TSharedRef<SWidget> MakeToggleOverlayButton(const FToggleOverlayButtonArgs& InArgs);
 
 /** Makes the button that toggles a doodle overlay, as viewport toolbars show it. The action opens or closes the overlay and tells whether it is open. */
 UE_API TSharedRef<SWidget> MakeToggleOverlayButton(const FUIAction& InAction);

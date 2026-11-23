@@ -14,11 +14,12 @@ struct FDoodleErasers;
 struct FDoodleScene;
 struct FViewTransform;
 
-/** 
+/**
  * Transforms the source scene in view box space into the target scene in viewport space according to the given view transform.
  * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
+ * In parallel, the points of the scene are split over several threads.
  */
-UE_API void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
+UE_API void ViewTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform, bool bInParallel = true);
 
 /**
  * Transforms only the scene transforms of the source scene in view box space into the target scene in viewport space.
@@ -33,8 +34,9 @@ UE_API void ViewTransformErasers(FDoodleErasers& OutTarget, const FDoodleErasers
 /**
  * Transforms the source scene in viewport space into the target scene in view box space according to the given view transform.
  * The target must be a copy of the source's geometry. In other words, the geometry change ids must match (i.e. have the same structure).
+ * In parallel, the points of the scene are split over several threads.
  */
-UE_API void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform);
+UE_API void ViewInverseTransformScene(FDoodleScene& OutTarget, const FDoodleScene& InSource, const FViewTransform& InViewTransform, bool bInParallel = true);
 
 } // UE::Doodle
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Geometry/DoodleGeoScene.h"
+#include "Algo/IsSorted.h"
 #include "Algo/Sort.h"
 #include "Async/ParallelFor.h"
 #include "Containers/BitArray.h"
@@ -20,9 +21,9 @@
 #include "Intersection/IntrTriangle2AxisAlignedBox2.h"
 #include "Math/Box2D.h"
 #include "Math/NumericLimits.h"
-#include "Misc/Zip.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -33,24 +34,23 @@ namespace Private
 namespace
 {
 
-/** Builds one primitive's geometry into a cache entry, indexed from zero rather than from where it lands in a scene */
-void BuildPrimitiveGeometry(FGeometryPrimitiveCache& OutEntry, FGeometryPrimitives::FBuildGeometry InBuildGeometry, const FDoodleScene& InScene, int32 InPrimitiveIndex, const FGeometryOptions& InOptions)
+/** Builds one primitive's geometry into the given mesh, with its indices starting from zero */
+void BuildPrimitiveGeometry(FGeometryPrimitiveMesh& OutMesh, FGeometryPrimitives::FBuildGeometry InBuildGeometry, const FDoodleScene& InScene, int32 InPrimitiveIndex, const FGeometryOptions& InOptions)
 {
-	OutEntry.Vertices.Reset();
-	OutEntry.Triangles.Reset();
+	OutMesh = FGeometryPrimitiveMesh();
 
 	// A single boundary splits the vertices while there are only two groups. A third would need a start of its own.
-	static_assert(static_cast<uint8>(EVertexGroup::MAX) == 2, "FGeometryPrimitiveCache::FillVertexStart only splits a Stroke run from a Fill run");
+	static_assert(static_cast<uint8>(EVertexGroup::MAX) == 2, "FGeometryPrimitiveMesh::FillVertexStart only splits a Stroke run from a Fill run");
 
 	EVertexGroup CurrentGroup = EVertexGroup::Stroke;
 	int32 FillVertexStart = INDEX_NONE;
 
-	auto AddVertex = [&OutEntry](FVector2f InPoint)->int32
+	auto AddVertex = [&OutMesh](FVector2f InPoint)->int32
 		{
-			return OutEntry.Vertices.Add(InPoint);
+			return OutMesh.Vertices.Add(InPoint);
 		};
 
-	auto SetVertexGroup = [&OutEntry, &CurrentGroup, &FillVertexStart](EVertexGroup InGroup)
+	auto SetVertexGroup = [&OutMesh, &CurrentGroup, &FillVertexStart](EVertexGroup InGroup)
 		{
 			if (!ensureMsgf(InGroup >= CurrentGroup && InGroup < EVertexGroup::MAX, TEXT("Primitive wrongly went back to an earlier vertex group. Fix it so that groups are selected in EVertexGroup order. See FGeometryBuilder::SetVertexGroup.")))
 			{
@@ -60,13 +60,13 @@ void BuildPrimitiveGeometry(FGeometryPrimitiveCache& OutEntry, FGeometryPrimitiv
 			CurrentGroup = InGroup;
 			if (InGroup == EVertexGroup::Fill && FillVertexStart == INDEX_NONE)
 			{
-				FillVertexStart = OutEntry.Vertices.Num();
+				FillVertexStart = OutMesh.Vertices.Num();
 			}
 		};
 
-	auto AddTriangle = [&OutEntry](int32 Index0, int32 Index1, int32 Index2)
+	auto AddTriangle = [&OutMesh](int32 Index0, int32 Index1, int32 Index2)
 		{
-			OutEntry.Triangles.Add(FGeometryScene::FTriangle
+			OutMesh.Triangles.Add(FGeometryPrimitiveMesh::FTriangle
 				{
 					.A = Index0,
 					.B = Index1,
@@ -82,9 +82,14 @@ void BuildPrimitiveGeometry(FGeometryPrimitiveCache& OutEntry, FGeometryPrimitiv
 		};
 
 	Invoke(InBuildGeometry, GeometryBuilder, InScene, InPrimitiveIndex, InOptions);
-	OutEntry.FillVertexStart = FillVertexStart == INDEX_NONE ? OutEntry.Vertices.Num() : FillVertexStart; //-V547
-	OutEntry.Vertices.Shrink();
-	OutEntry.Triangles.Shrink();
+	OutMesh.FillVertexStart = FillVertexStart == INDEX_NONE ? OutMesh.Vertices.Num() : FillVertexStart; //-V547
+	OutMesh.Vertices.Shrink();
+	OutMesh.Triangles.Shrink();
+
+	for (const FVector2f& Vertex : OutMesh.Vertices)
+	{
+		OutMesh.Bounds += Vertex;
+	}
 }
 
 /** Vertices of a convex polygon */
@@ -468,12 +473,13 @@ void UpdateEraseStates(FGeometryPrimitiveCache& InOutEntry, const FGeometryPrimi
 	if (ChangedBounds.bIsValid)
 	{
 		// The cached geometry is in the primitive's own space, where its erase data is
-		for (const FGeometryScene::FTriangle& Triangle : InOutEntry.Triangles)
+		const FGeometryPrimitiveMesh& Mesh = InOutEntry.Mesh;
+		for (const FGeometryPrimitiveMesh::FTriangle& Triangle : Mesh.Triangles)
 		{
 			FConvexPolygon Polygon;
 			for (const int32 VertexIndex : { Triangle.A, Triangle.B, Triangle.C })
 			{
-				Polygon.Add((InOutEntry.Vertices[VertexIndex] - Erase->Origin) / Erase->CellSize);
+				Polygon.Add((Mesh.Vertices[VertexIndex] - Erase->Origin) / Erase->CellSize);
 			}
 
 			// The changed cells are whole, so clipping to their bounds keeps all of the triangle in them
@@ -545,12 +551,49 @@ FBox2f TransformBox(const FTransform2f& InTransform, const FBox2f& InBox)
 	return Box;
 }
 
+/** The primitives of one type, read from the scene in draw order */
+struct FPrimitiveRun
+{
+	/** Returns whether every primitive of the run is gathered */
+	bool IsDone() const
+	{
+		return Next >= DrawOrders.Num();
+	}
+
+	/** Gets the index in the scene of the primitive at the given position in draw order */
+	int32 GetSourceIndex(int32 InPosition) const
+	{
+		return SortedIndices.IsEmpty()
+			? InPosition
+			: SortedIndices[InPosition];
+	}
+
+	/** Gets the draw order of the next primitive to gather */
+	uint32 GetNextDrawOrder() const
+	{
+		return DrawOrders[GetSourceIndex(Next)];
+	}
+
+	TConstArrayView<uint32> DrawOrders;
+	TConstArrayView<FGuid> Ids;
+
+	/** Indices in the scene of the primitives in draw order. It is empty when the scene already keeps them in draw order. */
+	TArray<int32> SortedIndices;
+
+	EGeometryPrimitiveType Type = EGeometryPrimitiveType::MAX;
+
+	/** Position in draw order of the next primitive to gather */
+	int32 Next = 0;
+};
+
+using FPrimitiveRuns = TArray<FPrimitiveRun, TInlineAllocator<static_cast<uint32>(EGeometryPrimitiveType::MAX)>>;
+
 /**
- * Registers the geometry functions of one primitive type and appends every primitive that type holds.
+ * Registers the geometry functions of one primitive type and adds the run of the primitives that type holds.
  * @tparam InPrimitives the FDoodleScene member holding the primitives of this type. Picks the geometry function overloads the type uses.
  */
 template<auto InPrimitives>
-void AddPrimitives(FGeometryPrimitives& OutPrimitives, EGeometryPrimitiveType InType, const FDoodleScene& InScene)
+void AddPrimitives(FGeometryPrimitives& OutPrimitives, FPrimitiveRuns& OutRuns, EGeometryPrimitiveType InType, const FDoodleScene& InScene)
 {
 	const uint32 TypeIndex = static_cast<uint32>(InType);
 
@@ -566,10 +609,10 @@ void AddPrimitives(FGeometryPrimitives& OutPrimitives, EGeometryPrimitiveType In
 			return HashGeometry(InScene.*InPrimitives, InIndex);
 		};
 
-	OutPrimitives.GetSceneTransformFunctions[TypeIndex] =
-		[](const FDoodleScene& InScene, int32 InIndex)
+	OutPrimitives.GetSceneTransformsFunctions[TypeIndex] =
+		[](const FDoodleScene& InScene)->const FDoodleSceneTransforms&
 		{
-			return (InScene.*InPrimitives).GetSceneTransform(InIndex);
+			return (InScene.*InPrimitives).GetSceneTransforms();
 		};
 
 	OutPrimitives.GetVertexColorsFunctions[TypeIndex] =
@@ -579,14 +622,241 @@ void AddPrimitives(FGeometryPrimitives& OutPrimitives, EGeometryPrimitiveType In
 		};
 
 	const FDoodlePrimitiveDescs& Descs = (InScene.*InPrimitives).GetDescs();
-	OutPrimitives.DrawOrders.Append(Descs.GetDrawOrders());
-	OutPrimitives.Ids.Append(Descs.GetPrimitiveIds());
-
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < Descs.Num(); ++PrimitiveIndex)
+	if (Descs.Num() == 0)
 	{
-		OutPrimitives.Indices.Add(PrimitiveIndex);
-		OutPrimitives.Types.Add(InType);
+		return;
 	}
+
+	FPrimitiveRun& Run = OutRuns.AddDefaulted_GetRef();
+	Run.DrawOrders = Descs.GetDrawOrders();
+	Run.Ids = Descs.GetPrimitiveIds();
+	Run.Type = InType;
+
+	// Removing primitives keeps the others in draw order, but a scene saved by an older version can have them out of order
+	if (!Algo::IsSorted(Run.DrawOrders))
+	{
+		Run.SortedIndices.Reserve(Descs.Num());
+		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Descs.Num(); ++PrimitiveIndex)
+		{
+			Run.SortedIndices.Add(PrimitiveIndex);
+		}
+
+		// Primitives with the same draw order keep their order in the scene
+		Algo::SortBy(Run.SortedIndices,
+			[DrawOrders = Run.DrawOrders](int32 InPrimitiveIndex)
+			{
+				return MakeTuple(DrawOrders[InPrimitiveIndex], InPrimitiveIndex);
+			});
+	}
+}
+
+/** Primitives next to each other in draw order that make one chunk of a geometry scene */
+struct FChunkDefinition
+{
+	/** The chunk, or null for a chunk still to build */
+	TSharedPtr<const FGeometrySceneChunk> Chunk;
+
+	/** Index of the first primitive */
+	int32 PrimitiveStart = 0;
+
+	/** Number of primitives */
+	int32 PrimitiveCount = 0;
+
+	/** Number of vertices of the primitives */
+	int32 VertexCount = 0;
+};
+
+/** The id, geometry hash, colors and cache entry of each primitive of a scene, in draw order */
+struct FChunkPrimitives
+{
+	TConstArrayView<FGuid> Ids;
+	TConstArrayView<uint32> GeometryHashes;
+	TConstArrayView<FVertexColors> Colors;
+	TConstArrayView<FGeometryPrimitiveCache> Entries;
+};
+
+/** Returns whether the primitives from the given index on differ from those the chunk holds, in ids, geometry or colors */
+bool HasChunkChanged(const FGeometrySceneChunk& InChunk, const FChunkPrimitives& InPrimitives, int32 InPrimitiveStart)
+{
+	if (InPrimitiveStart + InChunk.Num() > InPrimitives.Ids.Num())
+	{
+		return true;
+	}
+
+	for (int32 Index = 0; Index < InChunk.Num(); ++Index)
+	{
+		const int32 PrimitiveIndex = InPrimitiveStart + Index;
+		if (InChunk.PrimitiveIds[Index] != InPrimitives.Ids[PrimitiveIndex])
+		{
+			return true;
+		}
+		if (InChunk.PrimitiveGeometryHashes[Index] != InPrimitives.GeometryHashes[PrimitiveIndex])
+		{
+			return true;
+		}
+
+		const FVertexColors& ChunkColors = InChunk.PrimitiveColors[Index];
+		const FVertexColors& Colors = InPrimitives.Colors[PrimitiveIndex];
+		if (ChunkColors.Stroke != Colors.Stroke || ChunkColors.Fill != Colors.Fill)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/** Splits the primitives into chunks. Keeps each chunk of the last rebuild that holds the same primitives, and defines new chunks for the rest. */
+TArray<FChunkDefinition> DefineChunks(TConstArrayView<TSharedRef<const FGeometrySceneChunk>> InPreviousChunks, const FChunkPrimitives& InPrimitives)
+{
+	constexpr int32 MaxChunkVertices = 512 * 1024;
+	constexpr int32 MaxChunkPrimitives = 8 * 1024;
+
+	// A chunk under both sizes is small. They stay well below the largest sizes, so that adding a primitive only builds a small chunk again.
+	constexpr int32 SmallChunkVertices = 32 * 1024;
+	constexpr int32 SmallChunkPrimitives = 512;
+
+	// A kept chunk can only start at the first primitive of a previous chunk
+	TMap<FGuid, int32> ChunksByFirstId;
+	ChunksByFirstId.Reserve(InPreviousChunks.Num());
+	for (int32 ChunkIndex = 0; ChunkIndex < InPreviousChunks.Num(); ++ChunkIndex)
+	{
+		const FGeometrySceneChunk& Chunk = *InPreviousChunks[ChunkIndex];
+		if (Chunk.Num() > 0)
+		{
+			ChunksByFirstId.Add(Chunk.PrimitiveIds[0], ChunkIndex);
+		}
+	}
+
+	TArray<FChunkDefinition> Definitions;
+
+	auto IsSmallChunk = [](int32 InVertexCount, int32 InPrimitiveCount)
+		{
+			return InVertexCount < SmallChunkVertices && InPrimitiveCount < SmallChunkPrimitives;
+		};
+
+	auto IsLastChunkSmall = [&Definitions, &IsSmallChunk]()
+		{
+			return !Definitions.IsEmpty() && IsSmallChunk(Definitions.Last().VertexCount, Definitions.Last().PrimitiveCount);
+		};
+
+	auto AddNewChunks = [&Definitions, &InPrimitives, &IsLastChunkSmall](int32 InStart, int32 InEnd)
+		{
+			if (InStart >= InEnd)
+			{
+				return;
+			}
+
+			// A small chunk just before is built again with these primitives, so that adding primitives one at a time doesn't make many small chunks
+			if (IsLastChunkSmall())
+			{
+				InStart = Definitions.Last().PrimitiveStart;
+				Definitions.Pop(EAllowShrinking::No);
+			}
+
+			int32 DefinitionIndex = INDEX_NONE;
+			for (int32 PrimitiveIndex = InStart; PrimitiveIndex < InEnd; ++PrimitiveIndex)
+			{
+				const int32 VertexCount = InPrimitives.Entries[PrimitiveIndex].Mesh.Vertices.Num();
+
+				// A primitive larger than a chunk gets a chunk of its own
+				const bool bIsChunkFull = DefinitionIndex != INDEX_NONE
+					&& (Definitions[DefinitionIndex].PrimitiveCount == MaxChunkPrimitives || Definitions[DefinitionIndex].VertexCount + VertexCount > MaxChunkVertices);
+
+				if (DefinitionIndex == INDEX_NONE || bIsChunkFull)
+				{
+					DefinitionIndex = Definitions.Add(FChunkDefinition{ .PrimitiveStart = PrimitiveIndex });
+				}
+
+				++Definitions[DefinitionIndex].PrimitiveCount;
+				Definitions[DefinitionIndex].VertexCount += VertexCount;
+			}
+		};
+
+	const int32 PrimitiveCount = InPrimitives.Ids.Num();
+	int32 NewStart = 0;
+	int32 PrimitiveIndex = 0;
+	while (PrimitiveIndex < PrimitiveCount)
+	{
+		const int32* const ChunkIndex = ChunksByFirstId.Find(InPrimitives.Ids[PrimitiveIndex]);
+		if (!ChunkIndex || HasChunkChanged(*InPreviousChunks[*ChunkIndex], InPrimitives, PrimitiveIndex))
+		{
+			++PrimitiveIndex;
+			continue;
+		}
+
+		const TSharedRef<const FGeometrySceneChunk>& Chunk = InPreviousChunks[*ChunkIndex];
+
+		// A small chunk is built again with the new primitives or the small chunk just before it, so that inserting primitives before kept chunks doesn't make many small chunks
+		const bool bHasNewPrimitivesBefore = NewStart < PrimitiveIndex;
+		if (IsSmallChunk(Chunk->Vertices.Num(), Chunk->Num()) && (bHasNewPrimitivesBefore || IsLastChunkSmall()))
+		{
+			PrimitiveIndex += Chunk->Num();
+			continue;
+		}
+
+		AddNewChunks(NewStart, PrimitiveIndex);
+
+		Definitions.Add(FChunkDefinition
+			{
+				.Chunk = Chunk,
+				.PrimitiveStart = PrimitiveIndex,
+				.PrimitiveCount = Chunk->Num(),
+				.VertexCount = Chunk->Vertices.Num(),
+			});
+
+		PrimitiveIndex += Chunk->Num();
+		NewStart = PrimitiveIndex;
+	}
+
+	AddNewChunks(NewStart, PrimitiveCount);
+	return Definitions;
+}
+
+/** Builds the chunk holding the geometry of the primitives the definition covers */
+TSharedRef<const FGeometrySceneChunk> BuildChunk(const FChunkDefinition& InDefinition, const FChunkPrimitives& InPrimitives)
+{
+	const TSharedRef<FGeometrySceneChunk> Chunk = MakeShared<FGeometrySceneChunk>();
+	const TConstArrayView<FGeometryPrimitiveCache> Entries = InPrimitives.Entries.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount);
+
+	int32 TriangleCount = 0;
+	for (const FGeometryPrimitiveCache& Entry : Entries)
+	{
+		TriangleCount += Entry.Mesh.Triangles.Num();
+	}
+
+	Chunk->PrimitiveIds.Append(InPrimitives.Ids.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount));
+	Chunk->PrimitiveGeometryHashes.Append(InPrimitives.GeometryHashes.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount));
+	Chunk->PrimitiveColors.Append(InPrimitives.Colors.Slice(InDefinition.PrimitiveStart, InDefinition.PrimitiveCount));
+	Chunk->PrimitiveBounds.Reserve(InDefinition.PrimitiveCount);
+	Chunk->PrimitiveVertexStarts.Reserve(InDefinition.PrimitiveCount);
+	Chunk->PrimitiveFillVertexStarts.Reserve(InDefinition.PrimitiveCount);
+	Chunk->PrimitiveTriangleStarts.Reserve(InDefinition.PrimitiveCount);
+	Chunk->Vertices.Reserve(InDefinition.VertexCount);
+	Chunk->Triangles.Reserve(TriangleCount);
+
+	for (const FGeometryPrimitiveCache& Entry : Entries)
+	{
+		const FGeometryPrimitiveMesh& Mesh = Entry.Mesh;
+		const int32 VertexStart = Chunk->Vertices.Num();
+
+		Chunk->PrimitiveBounds.Add(Mesh.Bounds);
+		Chunk->PrimitiveVertexStarts.Add(VertexStart);
+		Chunk->PrimitiveFillVertexStarts.Add(VertexStart + FMath::Clamp(Mesh.FillVertexStart, 0, Mesh.Vertices.Num()));
+		Chunk->PrimitiveTriangleStarts.Add(Chunk->Triangles.Num());
+
+		Chunk->Vertices.Append(Mesh.Vertices);
+		for (const FGeometryPrimitiveMesh::FTriangle& Triangle : Mesh.Triangles)
+		{
+			Chunk->Triangles.Add(FGeometryPrimitiveMesh::FTriangle
+				{
+					.A = Triangle.A + VertexStart,
+					.B = Triangle.B + VertexStart,
+					.C = Triangle.C + VertexStart,
+				});
+		}
+	}
+
+	return Chunk;
 }
 
 } // Anonymous namespace
@@ -609,35 +879,47 @@ void GatherGeometryScenePrimitives(FGeometryPrimitives& OutPrimitives, const FDo
 {
 	const int32 PrimitiveCount = GetPrimitiveCount(InScene);
 
-	OutPrimitives.Indices.Empty(PrimitiveCount);
-	OutPrimitives.Ids.Empty(PrimitiveCount);
-	OutPrimitives.DrawOrders.Empty(PrimitiveCount);
-	OutPrimitives.Types.Empty(PrimitiveCount);
+	OutPrimitives.Indices.Reset(PrimitiveCount);
+	OutPrimitives.Ids.Reset(PrimitiveCount);
+	OutPrimitives.DrawOrders.Reset(PrimitiveCount);
+	OutPrimitives.Types.Reset(PrimitiveCount);
+
+	Private::FPrimitiveRuns Runs;
 
 	static_assert(static_cast<uint32>(EGeometryPrimitiveType::MAX) == 7, "Add the new primitive type below");
-	Private::AddPrimitives<&FDoodleScene::Lines>     (OutPrimitives, EGeometryPrimitiveType::Lines     , InScene);
-	Private::AddPrimitives<&FDoodleScene::FreeLines> (OutPrimitives, EGeometryPrimitiveType::FreeLines , InScene);
-	Private::AddPrimitives<&FDoodleScene::Lassos>    (OutPrimitives, EGeometryPrimitiveType::Lassos    , InScene);
-	Private::AddPrimitives<&FDoodleScene::Ellipses>  (OutPrimitives, EGeometryPrimitiveType::Ellipses  , InScene);
-	Private::AddPrimitives<&FDoodleScene::Rectangles>(OutPrimitives, EGeometryPrimitiveType::Rectangles, InScene);
-	Private::AddPrimitives<&FDoodleScene::Triangles> (OutPrimitives, EGeometryPrimitiveType::Triangles , InScene);
-	Private::AddPrimitives<&FDoodleScene::Arrows>    (OutPrimitives, EGeometryPrimitiveType::Arrows    , InScene);
+	Private::AddPrimitives<&FDoodleScene::Lines>     (OutPrimitives, Runs, EGeometryPrimitiveType::Lines     , InScene);
+	Private::AddPrimitives<&FDoodleScene::FreeLines> (OutPrimitives, Runs, EGeometryPrimitiveType::FreeLines , InScene);
+	Private::AddPrimitives<&FDoodleScene::Lassos>    (OutPrimitives, Runs, EGeometryPrimitiveType::Lassos    , InScene);
+	Private::AddPrimitives<&FDoodleScene::Ellipses>  (OutPrimitives, Runs, EGeometryPrimitiveType::Ellipses  , InScene);
+	Private::AddPrimitives<&FDoodleScene::Rectangles>(OutPrimitives, Runs, EGeometryPrimitiveType::Rectangles, InScene);
+	Private::AddPrimitives<&FDoodleScene::Triangles> (OutPrimitives, Runs, EGeometryPrimitiveType::Triangles , InScene);
+	Private::AddPrimitives<&FDoodleScene::Arrows>    (OutPrimitives, Runs, EGeometryPrimitiveType::Arrows    , InScene);
 
-	TArray<int32> OriginalOrder;
-	OriginalOrder.Reserve(PrimitiveCount);
-	for (int32 Index = 0; Index < PrimitiveCount; ++Index)
+	// Merges the runs into draw order. Among equal draw orders, the run added first goes first.
+	while (!Runs.IsEmpty())
 	{
-		OriginalOrder.Add(Index);
-	}
-
-	// Stable Sort Primitives SOA
-	Algo::SortBy(UE::Zip(OutPrimitives.DrawOrders, OriginalOrder, OutPrimitives.Indices, OutPrimitives.Ids, OutPrimitives.Types),
-		[](const auto& InZip)
+		int32 RunIndex = 0;
+		for (int32 Index = 1; Index < Runs.Num(); ++Index)
 		{
-			// Form a subset tuple of only the elements used to sort (in order of sort priority).
-			// Sort by DrawOrder then by OriginalOrder to keep sorting stable.
-			return MakeTuple(InZip.template Get<0>(), InZip.template Get<1>());
-		});
+			if (Runs[Index].GetNextDrawOrder() < Runs[RunIndex].GetNextDrawOrder())
+			{
+				RunIndex = Index;
+			}
+		}
+
+		Private::FPrimitiveRun& Run = Runs[RunIndex];
+		const int32 SourceIndex = Run.GetSourceIndex(Run.Next++);
+
+		OutPrimitives.Indices.Add(SourceIndex);
+		OutPrimitives.Ids.Add(Run.Ids[SourceIndex]);
+		OutPrimitives.DrawOrders.Add(Run.DrawOrders[SourceIndex]);
+		OutPrimitives.Types.Add(Run.Type);
+
+		if (Run.IsDone())
+		{
+			Runs.RemoveAt(RunIndex);
+		}
+	}
 }
 
 void BuildGeometryScene(FGeometryScene& OutGeometryScene, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene, const FGeometryOptions& InOptions)
@@ -662,6 +944,7 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	{
 		InOutCache.Ids.Reset();
 		InOutCache.Entries.Reset();
+		InOutCache.Chunks.Reset();
 		InOutCache.Options = InOptions;
 	}
 
@@ -670,7 +953,6 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	TArray<FGeometryPrimitiveCache> PreviousEntries = MoveTemp(InOutCache.Entries);
 
 	InOutCache.Ids = InPrimitives.Ids;
-	InOutCache.Entries.SetNum(PrimitiveCount);
 
 	TArray<int32> PreviousIndices;
 	PreviousIndices.SetNum(PrimitiveCount);
@@ -685,119 +967,100 @@ void BuildGeometryScene(FGeometryScene& OutGeometryScene, FGeometryCache& InOutC
 	TArray<uint32> GeometryHashes;
 	GeometryHashes.SetNum(PrimitiveCount);
 
-	// Balanced ParallelFor as Hashing functions should be relatively fast and have roughly similar computation times
-	ParallelFor(TEXT("UE::Doodle::HashGeometryScene"), PrimitiveCount, /*MinBatchSize*/32,
-		[&GeometryHashes, &InPrimitives, &InScene](int32 InPrimitiveIndex)
+	TArray<FVertexColors> PrimitiveColors;
+	PrimitiveColors.SetNum(PrimitiveCount);
+
+	// Balanced ParallelFor as Hashing functions should be relatively fast and have roughly similar computation times.
+	// The colors are read here too, so that the single-threaded loops below don't read them.
+	ParallelFor(TEXT("UE::Doodle::ReadPrimitiveHashesAndColors"), PrimitiveCount, /*MinBatchSize*/32,
+		[&GeometryHashes, &PrimitiveColors, &InPrimitives, &InScene](int32 InPrimitiveIndex)
 		{
 			const int32 SourceIndex = InPrimitives.Indices[InPrimitiveIndex];
 			GeometryHashes[InPrimitiveIndex] = Invoke(InPrimitives.GetHashGeometryFunction(InPrimitiveIndex), InScene, SourceIndex);
+			PrimitiveColors[InPrimitiveIndex] = Invoke(InPrimitives.GetVertexColorsFunction(InPrimitiveIndex), InScene, SourceIndex);
 		});
 
+	// Only primitives whose geometry is unchanged keep a previous entry to reuse
 	TArray<int32> RebuildIndices;
 	RebuildIndices.Reserve(PrimitiveCount);
 
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-		const uint32 GeometryHash = GeometryHashes[PrimitiveIndex];
-		const int32 PreviousIndex = PreviousIndices[PrimitiveIndex];
-
-		if (PreviousIndex != INDEX_NONE && PreviousEntries[PreviousIndex].GeometryHash == GeometryHash)
+		int32& PreviousIndex = PreviousIndices[PrimitiveIndex];
+		if (PreviousIndex == INDEX_NONE || PreviousEntries[PreviousIndex].GeometryHash != GeometryHashes[PrimitiveIndex])
 		{
-			Entry = MoveTemp(PreviousEntries[PreviousIndex]);
-		}
-		else
-		{
-			Entry.GeometryHash = GeometryHash;
+			PreviousIndex = INDEX_NONE;
 			RebuildIndices.Add(PrimitiveIndex);
 		}
 	}
 
+	TArray<FGeometryPrimitiveMesh> RebuiltMeshes;
+	RebuiltMeshes.SetNum(RebuildIndices.Num());
+
 	// Rebuild Geometry Scene in parallel. Unbalanced as geometry builds have highly variable computation times.
 	ParallelFor(TEXT("UE::Doodle::BuildGeometryPrimitives"), RebuildIndices.Num(), /*MinBatchSize*/1,
-		[&InOutCache, &RebuildIndices, &InPrimitives, &InScene, &InOptions](int32 InRebuildIndex)
+		[&RebuiltMeshes, &RebuildIndices, &InPrimitives, &InScene, &InOptions](int32 InRebuildIndex)
 		{
 			const int32 PrimitiveIndex = RebuildIndices[InRebuildIndex];
 			const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
-			Private::BuildPrimitiveGeometry(InOutCache.Entries[PrimitiveIndex], InPrimitives.GetBuildGeometryFunction(PrimitiveIndex), InScene, SourceIndex, InOptions);
+			Private::BuildPrimitiveGeometry(RebuiltMeshes[InRebuildIndex], InPrimitives.GetBuildGeometryFunction(PrimitiveIndex), InScene, SourceIndex, InOptions);
 		}
 		, EParallelForFlags::Unbalanced);
 
-	int32 TotalVertexCount = 0;
-	int32 TotalTriangleCount = 0;
-	for (const FGeometryPrimitiveCache& Entry : InOutCache.Entries)
-	{
-		TotalVertexCount += Entry.Vertices.Num();
-		TotalTriangleCount += Entry.Triangles.Num();
-	}
+	InOutCache.Entries.Reserve(PrimitiveCount);
 
-	OutGeometryScene.Vertices.Reset(TotalVertexCount);
-	OutGeometryScene.VertexColors.Reset(TotalVertexCount);
-	OutGeometryScene.Triangles.Reset(TotalTriangleCount);
-	OutGeometryScene.PrimitiveTriangleStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-	OutGeometryScene.PrimitiveVertexStarts.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-	OutGeometryScene.PrimitiveLocalBoundingBoxes.SetNum(PrimitiveCount, EAllowShrinking::Yes);
-
-	// Pass 1: Add the vertices to the geometry scene, resolving their group ranges and colors
+	int32 RebuiltIndex = 0;
 	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
 	{
-		const FGeometryPrimitiveCache& Entry = InOutCache.Entries[PrimitiveIndex];
-		const int32 VertexStart = OutGeometryScene.Vertices.Num();
-		OutGeometryScene.PrimitiveVertexStarts[PrimitiveIndex] = VertexStart;
-
-		const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
-
-		OutGeometryScene.Vertices.Append(Entry.Vertices);
-
-		// Vertex Groups
+		const int32 PreviousIndex = PreviousIndices[PrimitiveIndex];
+		if (PreviousIndex != INDEX_NONE)
 		{
-			// An entry that was never built has no fill run rather than a fill run at INDEX_NONE.
-			const int32 FillVertexStart = Entry.FillVertexStart == INDEX_NONE
-				? Entry.Vertices.Num()
-				: FMath::Clamp(Entry.FillVertexStart, 0, Entry.Vertices.Num());
+			InOutCache.Entries.Add(MoveTemp(PreviousEntries[PreviousIndex]));
+		}
+		else
+		{
+			InOutCache.Entries.Emplace(GeometryHashes[PrimitiveIndex], MoveTemp(RebuiltMeshes[RebuiltIndex++]));
+		}
+	}
 
-			const FVertexColors VertexColors = Invoke(InPrimitives.GetVertexColorsFunction(PrimitiveIndex), InScene, SourceIndex);
+	const Private::FChunkPrimitives ChunkPrimitives
+		{
+			.Ids = InPrimitives.Ids,
+			.GeometryHashes = GeometryHashes,
+			.Colors = PrimitiveColors,
+			.Entries = InOutCache.Entries,
+		};
 
-			for (int32 VertexIndex = 0; VertexIndex < FillVertexStart; ++VertexIndex)
+	TArray<Private::FChunkDefinition> ChunkDefinitions = Private::DefineChunks(InOutCache.Chunks, ChunkPrimitives);
+
+	// Chunks differ a lot in size, so the work is unbalanced
+	ParallelFor(TEXT("UE::Doodle::BuildGeometrySceneChunks"), ChunkDefinitions.Num(), /*MinBatchSize*/1,
+		[&ChunkDefinitions, &ChunkPrimitives](int32 InChunkIndex)
+		{
+			Private::FChunkDefinition& Definition = ChunkDefinitions[InChunkIndex];
+			if (!Definition.Chunk.IsValid())
 			{
-				OutGeometryScene.VertexColors.Add(VertexColors.Stroke);
-			}
-			for (int32 VertexIndex = FillVertexStart; VertexIndex < Entry.Vertices.Num(); ++VertexIndex)
-			{
-				OutGeometryScene.VertexColors.Add(VertexColors.Fill);
+				Definition.Chunk = Private::BuildChunk(Definition, ChunkPrimitives);
 			}
 		}
+		, EParallelForFlags::Unbalanced);
+
+	OutGeometryScene.Chunks.Reset(ChunkDefinitions.Num());
+	OutGeometryScene.ChunkPrimitiveStarts.Reset(ChunkDefinitions.Num());
+	OutGeometryScene.PrimitiveCount = PrimitiveCount;
+	OutGeometryScene.VertexCount = 0;
+	OutGeometryScene.TriangleCount = 0;
+
+	for (Private::FChunkDefinition& Definition : ChunkDefinitions)
+	{
+		const TSharedRef<const FGeometrySceneChunk> Chunk = MoveTemp(Definition.Chunk).ToSharedRef();
+		OutGeometryScene.ChunkPrimitiveStarts.Add(Definition.PrimitiveStart);
+		OutGeometryScene.VertexCount += Chunk->Vertices.Num();
+		OutGeometryScene.TriangleCount += Chunk->Triangles.Num();
+		OutGeometryScene.Chunks.Add(Chunk);
 	}
 
-	// Pass 2: Build bounding boxes from the vertices
-	int32 VertexOffset = 0;
-	for (const auto& [Entry, BoundingBox] : UE::Zip(AsConst(InOutCache.Entries), OutGeometryScene.PrimitiveLocalBoundingBoxes))
-	{
-		BoundingBox = FBox2f(ForceInit);
-		const int32 VertexEnd = VertexOffset + Entry.Vertices.Num();
-		for (int32 VertexIndex = VertexOffset; VertexIndex < VertexEnd; ++VertexIndex)
-		{
-			BoundingBox += OutGeometryScene.Vertices[VertexIndex];
-		}
-		VertexOffset = VertexEnd;
-	}
-
-	// Pass 3: Append the triangles, offsetting their indices to where the primitive's vertices landed
-	VertexOffset = 0;
-	for (const auto& [Entry, TriangleStart] : UE::Zip(AsConst(InOutCache.Entries), OutGeometryScene.PrimitiveTriangleStarts))
-	{
-		TriangleStart = OutGeometryScene.Triangles.Num();
-		for (const FGeometryScene::FTriangle& Triangle : Entry.Triangles)
-		{
-			OutGeometryScene.Triangles.Add(FGeometryScene::FTriangle
-				{
-					.A = Triangle.A + VertexOffset,
-					.B = Triangle.B + VertexOffset,
-					.C = Triangle.C + VertexOffset,
-				});
-		}
-		VertexOffset += Entry.Vertices.Num();
-	}
+	InOutCache.Chunks = OutGeometryScene.Chunks;
 }
 
 void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOutCache, const FGeometryPrimitives& InPrimitives, const FDoodleScene& InScene)
@@ -808,6 +1071,12 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 
 	const int32 PrimitiveCount = InPrimitives.Num();
 	if (!ensure(InPrimitives.Ids.Num() == PrimitiveCount && InOutCache.Entries.Num() == PrimitiveCount))
+	{
+		return;
+	}
+
+	// Without erasers nothing is erased, and no entry holds erase data that needs clearing
+	if (InScene.Erasers.Num() == 0 && !InOutCache.bHasEraseData)
 	{
 		return;
 	}
@@ -898,15 +1167,9 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 			Entry.EraseEraserCount = EraserIndices.Num();
 			Entry.EraseLastEraserId = EraserIndices.IsEmpty() ? FGuid() : EraserIds[EraserIndices.Last()];
 
-			FBox2f Bounds(ForceInit);
-			for (const FVector2f& Vertex : Entry.Vertices)
-			{
-				Bounds += Vertex;
-			}
-
 			// Built as new data, as drawing may still read the old data
 			const TSharedPtr<const FGeometryPrimitiveErase> Earlier = bOnlyAdded ? Entry.Erase : nullptr;
-			Entry.Erase = BuildPrimitiveErase(Bounds, InScene.Erasers, EraserIndices, Earlier, bOnlyAdded ? EarlierEraserCount : 0);
+			Entry.Erase = BuildPrimitiveErase(Entry.Mesh.Bounds, InScene.Erasers, EraserIndices, Earlier, bOnlyAdded ? EarlierEraserCount : 0);
 
 			// Adding erasers only erases more, so geometry that was all erased stays so
 			const bool bSameState = bOnlyAdded && (Entry.Erase == Earlier || Entry.EraseState == EGeometryEraseState::Erased);
@@ -920,10 +1183,19 @@ void BuildGeometrySceneErase(FGeometrySceneErase& OutErase, FGeometryCache& InOu
 	// The primitives share their erase data with the cache, so no data is copied
 	OutErase.Primitives.Reserve(PrimitiveCount);
 	OutErase.PrimitiveEraseStates.Reserve(PrimitiveCount);
+	bool bHasEraseData = false;
 	for (const FGeometryPrimitiveCache& Entry : InOutCache.Entries)
 	{
 		OutErase.Primitives.Add(Entry.Erase);
 		OutErase.PrimitiveEraseStates.Add(Entry.EraseState);
+		bHasEraseData |= Entry.Erase.IsValid();
+	}
+	InOutCache.bHasEraseData = bHasEraseData;
+
+	// Matches the early return above, so that a scene with nothing erased always gives the same result
+	if (!bHasEraseData)
+	{
+		OutErase = FGeometrySceneErase();
 	}
 }
 
@@ -958,22 +1230,43 @@ void PlaceGeometryScenePrimitives(FGeometryScenePlacement& OutPlacement, const F
 
 	const int32 PrimitiveCount = InPrimitives.Num();
 
-	OutPlacement.PrimitiveTransforms.Reset(PrimitiveCount);
-	OutPlacement.PrimitiveBoundingBoxes.Reset(PrimitiveCount);
+	OutPlacement.PrimitiveTransforms.Reset();
+	OutPlacement.PrimitiveBoundingBoxes.Reset();
 
-	if (!ensure(InGeometryScene.PrimitiveLocalBoundingBoxes.Num() == PrimitiveCount))
+	if (!ensure(InGeometryScene.PrimitiveCount == PrimitiveCount))
 	{
 		return;
 	}
 
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < PrimitiveCount; ++PrimitiveIndex)
+	TStaticArray<const FDoodleSceneTransforms*, static_cast<uint32>(EGeometryPrimitiveType::MAX)> SceneTransforms{};
+	for (int32 TypeIndex = 0; TypeIndex < SceneTransforms.Num(); ++TypeIndex)
 	{
-		const int32 SourceIndex = InPrimitives.Indices[PrimitiveIndex];
-		const FTransform2f Transform = Invoke(InPrimitives.GetSceneTransformFunction(PrimitiveIndex), InScene, SourceIndex).ToTransform2f();
-
-		OutPlacement.PrimitiveTransforms.Add(Transform);
-		OutPlacement.PrimitiveBoundingBoxes.Add(Private::TransformBox(Transform, InGeometryScene.PrimitiveLocalBoundingBoxes[PrimitiveIndex]));
+		if (const FGeometryPrimitives::FGetSceneTransforms GetSceneTransforms = InPrimitives.GetSceneTransformsFunctions[TypeIndex])
+		{
+			SceneTransforms[TypeIndex] = &GetSceneTransforms(InScene);
+		}
 	}
+
+	OutPlacement.PrimitiveTransforms.SetNum(PrimitiveCount);
+	OutPlacement.PrimitiveBoundingBoxes.SetNum(PrimitiveCount);
+
+	// Each chunk writes only the placement of its own primitives
+	ParallelFor(InGeometryScene.Chunks.Num(),
+		[&OutPlacement, &InGeometryScene, &InPrimitives, &SceneTransforms](int32 InChunkIndex)
+		{
+			const FGeometrySceneChunk& Chunk = *InGeometryScene.Chunks[InChunkIndex];
+			const int32 PrimitiveStart = InGeometryScene.ChunkPrimitiveStarts[InChunkIndex];
+
+			for (int32 ChunkPrimitiveIndex = 0; ChunkPrimitiveIndex < Chunk.Num(); ++ChunkPrimitiveIndex)
+			{
+				const int32 PrimitiveIndex = PrimitiveStart + ChunkPrimitiveIndex;
+				const FDoodleSceneTransforms& TypeSceneTransforms = *SceneTransforms[static_cast<uint32>(InPrimitives.Types[PrimitiveIndex])];
+				const FPrimitiveSceneTransform SceneTransform = TypeSceneTransforms.GetSceneTransform(InPrimitives.Indices[PrimitiveIndex]);
+
+				OutPlacement.PrimitiveTransforms[PrimitiveIndex] = SceneTransform.ToTransform2f();
+				OutPlacement.PrimitiveBoundingBoxes[PrimitiveIndex] = SceneTransform.TransformBox(Chunk.PrimitiveBounds[ChunkPrimitiveIndex]);
+			}
+		});
 }
 
 void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FGeometrySceneErase& InErase, const FGeometryScenePlacement& InPlacement, const FGeometryPrimitives& InPrimitives, const FBox2f& InBox, TFunctionRef<bool(const FGuid&)> InFunc, const FGeometryOverlapOptions& InOptions)
@@ -987,12 +1280,9 @@ void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FG
 
 	const TConstArrayView<FBox2f> BoundingBoxes = InPlacement.PrimitiveBoundingBoxes;
 	const TConstArrayView<FTransform2f> Transforms = InPlacement.PrimitiveTransforms;
-	const TConstArrayView<int32> TriangleStarts = InGeometryScene.PrimitiveTriangleStarts;
-	const TConstArrayView<FVector2f> Vertices = InGeometryScene.Vertices;
-	const TConstArrayView<FGeometryScene::FTriangle> Triangles = InGeometryScene.Triangles;
 
-	// BoundingBoxes, Transforms, TriangleStarts and Ids should have matching count (as each index corresponds to a primitive)
-	if (!ensure(BoundingBoxes.Num() == InPrimitives.Ids.Num() && Transforms.Num() == InPrimitives.Ids.Num() && TriangleStarts.Num() == InPrimitives.Ids.Num()))
+	// BoundingBoxes, Transforms, the scene's primitives and Ids should have matching count (as each index corresponds to a primitive)
+	if (!ensure(BoundingBoxes.Num() == InPrimitives.Ids.Num() && Transforms.Num() == InPrimitives.Ids.Num() && InGeometryScene.PrimitiveCount == InPrimitives.Ids.Num()))
 	{
 		return;
 	}
@@ -1011,9 +1301,10 @@ void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FG
 		}
 
 		const FTransform2f& Transform = Transforms[PrimitiveIndex];
-		const int32 TriangleStart = TriangleStarts[PrimitiveIndex];
-		const int32 TriangleEnd = TriangleStarts.IsValidIndex(PrimitiveIndex + 1) ? TriangleStarts[PrimitiveIndex + 1] : Triangles.Num();
-		if (TriangleStart >= TriangleEnd)
+		const int32 ChunkIndex = InGeometryScene.FindChunk(PrimitiveIndex);
+		const FGeometrySceneChunk& Chunk = *InGeometryScene.Chunks[ChunkIndex];
+		const TConstArrayView<FGeometryPrimitiveMesh::FTriangle> Triangles = Chunk.GetPrimitiveTriangles(PrimitiveIndex - InGeometryScene.ChunkPrimitiveStarts[ChunkIndex]);
+		if (Triangles.IsEmpty())
 		{
 			continue;
 		}
@@ -1046,11 +1337,11 @@ void ForEachOverlappingPrimitive(const FGeometryScene& InGeometryScene, const FG
 			continue;
 		}
 
-		for (const FGeometryScene::FTriangle& Triangle : Triangles.Slice(TriangleStart, TriangleEnd - TriangleStart))
+		for (const FGeometryPrimitiveMesh::FTriangle& Triangle : Triangles)
 		{
-			const FVector2f& VertexA = Vertices[Triangle.A];
-			const FVector2f& VertexB = Vertices[Triangle.B];
-			const FVector2f& VertexC = Vertices[Triangle.C];
+			const FVector2f& VertexA = Chunk.Vertices[Triangle.A];
+			const FVector2f& VertexB = Chunk.Vertices[Triangle.B];
+			const FVector2f& VertexC = Chunk.Vertices[Triangle.C];
 
 			// Most triangles of a large primitive are far from the box. This is the cheapest way to skip them.
 			if (FMath::Max3(VertexA.X, VertexB.X, VertexC.X) < LocalBox.Min.X || FMath::Min3(VertexA.X, VertexB.X, VertexC.X) > LocalBox.Max.X

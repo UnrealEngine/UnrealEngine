@@ -2,16 +2,21 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
+#include "Containers/Map.h"
+#include "DoodleSceneFunctions.h"
 #include "GenericPlatform/ICursor.h"
 #include "HAL/Platform.h"
 #include "Math/MathFwd.h"
 #include "Math/Vector2D.h"
+#include "Misc/Guid.h"
 
 #define UE_API DOODLESLATE_API
 
 namespace UE::Doodle
 {
 
+struct FDoodleScene;
 struct FSlateToolContext;
 struct FSlateToolPaintArgs;
 
@@ -61,6 +66,15 @@ private:
 
 	/** Called when moving/translating the selections has ended. Does nothing if they were not being moved. */
 	void EndMoveSelection(const FSlateToolContext& InContext);
+
+	/** Offsets the selected primitives of the scene. Returns true if any primitive moved. */
+	bool MoveScenePrimitives(FDoodleScene& InOutScene, const TSet<FGuid>& InSelectedIds, FVector2f InDelta);
+
+	/** Indices of the selected primitives being moved, keyed by the geometry change id of the scene they were found in */
+	TMap<FGuid, FScenePrimitiveIndices> MovedPrimitives;
+
+	/** Selection change count of the canvas when MovedPrimitives was found */
+	uint32 MovedSelectionChangeCount = 0;
 
 	/** Local-space position where the current press started, used to detect a drag and to anchor the marquee */
 	FVector2f StartPosition = FVector2f::ZeroVector;
