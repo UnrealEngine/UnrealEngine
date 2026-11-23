@@ -524,9 +524,8 @@ void ULevelToolset::CreateLevel(const FString& LevelPath, bool bWorldPartition)
 
 FString ULevelToolset::GetCurrentLevel()
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot get the current level while PIE is active."));
 		return FString();
 	}
 	ULevel* CurrentLevel = Les()->GetCurrentLevel();
@@ -611,9 +610,8 @@ AActor* ULevelToolset::AddToSceneFromAsset(
 
 TArray<AActor*> ULevelToolset::ReplaceActorsWithClass(const TArray<AActor*>& Actors, UClass* ActorType)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot replace actors while PIE is active."));
 		return {};
 	}
 	for (AActor* Actor : Actors)
@@ -637,9 +635,8 @@ TArray<AActor*> ULevelToolset::ReplaceActorsWithClass(const TArray<AActor*>& Act
 TArray<AActor*> ULevelToolset::ReplaceActorsWithAsset(
 	const TArray<AActor*>& Actors, const FString& AssetPath, bool bCopySourceProperties)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot replace actors while PIE is active."));
 		return {};
 	}
 	for (AActor* Actor : Actors)
@@ -668,9 +665,8 @@ TArray<AActor*> ULevelToolset::ReplaceActorsWithAsset(
 
 bool ULevelToolset::RemoveFromScene(AActor* Actor)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot remove actors while PIE is active."));
 		return false;
 	}
 	if (!UE::EditorToolset::RequireEditable(Actor))
@@ -799,9 +795,8 @@ void ULevelToolset::SetActorHidden(AActor* Actor, bool bHidden)
 
 int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot rename folders while PIE is active."));
 		return 0;
 	}
 	const FFolderSnapshot Snapshot = BuildFolderSnapshot();
@@ -852,9 +847,8 @@ int32 ULevelToolset::RenameFolder(const FString& OldPath, const FString& NewPath
 
 int32 ULevelToolset::DeleteFolder(const FString& FolderPath)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot delete folders while PIE is active."));
 		return 0;
 	}
 	if (!RequireFolder(BuildFolderSnapshot(), FolderPath))
@@ -906,9 +900,8 @@ TOptional<float> ULevelToolset::TraceWorld(const FVector& Start, const FVector& 
 AStaticMeshActor* ULevelToolset::MergeActors(
 	const TArray<AStaticMeshActor*>& Actors, const FString& OutputPath, const FString& Name, bool bDestroySourceActors)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot merge actors while PIE is active."));
 		return nullptr;
 	}
 	bool bHasMesh = false;
@@ -1381,6 +1374,19 @@ void ULevelToolset::SaveActor(AActor* Actor)
 	}
 }
 
+void ULevelToolset::SaveCurrentLevel()
+{
+	if (ReportIfPlayInEditor())
+	{
+		return;
+	}
+	// No IsPathWritable check: this saves the open level in place and takes no destination path.
+	if (!Les()->SaveCurrentLevel())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Failed to save the current level. Check the editor log for the reason."));
+	}
+}
+
 UDataLayerAsset* ULevelToolset::CreateDataLayerAsset(const FString& AssetPath, bool bIsRuntime)
 {
 	if (UE::ToolsetRegistry::AssetExists(AssetPath))
@@ -1468,6 +1474,16 @@ bool ULevelToolset::IsPie()
 {
 	UUnrealEditorSubsystem* Subsystem = Ues();
 	return Subsystem && Subsystem->GetGameWorld() != nullptr;
+}
+
+bool ULevelToolset::ReportIfPlayInEditor()
+{
+	if (IsPie())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Not available while PIE is active."));
+		return true;
+	}
+	return false;
 }
 
 UWorld* ULevelToolset::GetActiveWorld()
@@ -1588,9 +1604,8 @@ AActor* ULevelToolset::AddActor(
 	const FString& Name, UClass* ActorClass, UObject* SourceObject, const FTransform& Transform,
 	AActor* Parent, bool bAllowSingletonDuplicate)
 {
-	if (IsPie())
+	if (ReportIfPlayInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot create actors while PIE is active."));
 		return nullptr;
 	}
 
