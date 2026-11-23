@@ -9,6 +9,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetTools",
 				"CommonMenuExtensions",
 				"ContentBrowser",
 				"Core",
@@ -16,6 +17,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"DetailCustomizations",
 				"EditorFramework",
 				"EditorInteractiveToolsFramework",
+				"EditorSubsystem",
 				"Engine",
 				"InputCore",
 				"InteractiveToolsFramework",
@@ -28,6 +30,7 @@ public class SkeletalMeshModelingTools : ModuleRules
 				"Slate",
 				"SlateCore",
 				"ToolMenus",
+				"ToolsetCore",
 				"ToolWidgets",
 				"UnrealEd",
 				"StatusBar",
