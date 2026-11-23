@@ -193,6 +193,18 @@ void FLinuxApplication::InitializeWindow(	const TSharedRef< FGenericWindow >& In
 	const TSharedRef< FLinuxWindow > Window = StaticCastSharedRef< FLinuxWindow >( InWindow );
 	const TSharedPtr< FLinuxWindow > ParentWindow = StaticCastSharedPtr< FLinuxWindow >( InParent );
 
+	// Slate can open a window that takes focus, such as a context menu, while high precision mouse input is still on.
+	// SDL ties relative mouse mode to keyboard focus. When focus moves to the new window, SDL turns relative mode off
+	// itself and warps the pointer into that window, which on Wayland can pin the pointer at the window's top-left
+	// corner. Turning relative mode off before the window is created avoids that warp.
+	if (bUsingHighPrecisionMouseInput && InDefinition->FocusWhenFirstShown && bShowImmediately)
+	{
+		for (const TSharedRef<FLinuxWindow>& ExistingWindow : Windows)
+		{
+			SDL_SetWindowRelativeMouseMode(ExistingWindow->GetHWnd(), false);
+		}
+	}
+
 	Window->Initialize( this, InDefinition, ParentWindow, bShowImmediately );
 	Windows.Add(Window);
 
@@ -499,9 +511,12 @@ void FLinuxApplication::ProcessDeferredMessage( SDL_Event Event )
 				FWindowProperties Props;
 				GetWindowPropertiesInEventLoop(NativeWindow, Props);
 
-				// When bUsingHighPrecisionMouseInput=1, changing the position cache causes the cursor (inside top/left/right etc. ViewPort)
-				// to not move correct with the selection tool. The next part should be only run when not in Editor mode.
-				if(!GIsEditor)
+				// Cache the position this event reports, so that Slate reads where this move happened rather than where the
+				// pointer is by the time the event is processed. The two differ when events queue up behind a slow frame,
+				// and a drag detected at the later position can start outside the window it began in. In the editor, the
+				// cache is left alone while high precision mouse input is on: moving it there breaks the viewport
+				// selection tool.
+				if (!GIsEditor || !bUsingHighPrecisionMouseInput)
 				{
 					int32 BorderSizeX, BorderSizeY;
 					CurrentEventWindow->GetNativeBordersSize(BorderSizeX, BorderSizeY);
