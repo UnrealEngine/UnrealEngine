@@ -517,7 +517,7 @@ bool USkeletalMeshEditorSubsystem::SetMaterialSlotOverlayMaterial(USkeletalMesh*
 	{
 		FScopedTransaction Transaction(LOCTEXT("SetSectionOverlayMaterialTransactionName", "Set skeletal mesh section overlay material"));
 		SkeletalMesh->Modify();
-		SkeletalMaterials[SlotIndex] = NewSectionOverlayMaterial;
+		SkeletalMaterials[SlotIndex].OverlayMaterialInterface = NewSectionOverlayMaterial;
 	}
 
 	SkeletalMesh->PostEditChange();
