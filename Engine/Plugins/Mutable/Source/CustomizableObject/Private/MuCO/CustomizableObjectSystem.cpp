@@ -1764,7 +1764,34 @@ namespace impl
 		
 		return NewEntryIndex;
 	}
-	
+
+
+	/** Adds the material of a slot. Its id comes from its address. External materials have none. */
+	uint32 AddMaterialToInstanceData(const TSharedRef<FUpdateContextPrivate>& OperationData, const UE::Mutable::Private::FSkeletalMeshMaterial& SlotMaterial)
+	{
+		const bool bHasAddress = SlotMaterial.Address.At != 0;
+
+		TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>> MaterialOrAddress;
+		if (!bHasAddress && SlotMaterial.Material)
+		{
+			MaterialOrAddress.Set<UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>(SlotMaterial.Material);
+		}
+		else
+		{
+			MaterialOrAddress.Set<UE::Mutable::Private::FCacheAddress>(SlotMaterial.Address);
+		}
+
+		const uint32 NewEntryIndex = AddMaterialToInstanceData(OperationData, MaterialOrAddress);
+
+		// Reuse the evaluation so that Task_Mutable_GetMaterials does not generate the material again.
+		if (NewEntryIndex != INDEX_NONE && bHasAddress && SlotMaterial.Material)
+		{
+			OperationData->InstanceUpdateData.Materials[NewEntryIndex]->Material = SlotMaterial.Material;
+		}
+
+		return NewEntryIndex;
+	}
+
 
 	void Task_Mutable_GetSurfaces(const TSharedRef<FUpdateContextPrivate>& OperationData)
 	{
@@ -1815,7 +1842,8 @@ namespace impl
 				{
 					const uint32 SurfaceId = LOD->Mesh->GetSurfaceId(MeshSurfaceIndex);
 
-					const int32 MaterialSlotIndex = Component->SkeletalMesh->MaterialSlotIds.IndexOfByKey(SurfaceId);
+					const int32 MaterialSlotIndex = Component->SkeletalMesh->MaterialSlots.IndexOfByPredicate(
+						[SurfaceId](const UE::Mutable::Private::FSkeletalMeshMaterialSlot& Slot) { return Slot.Id == SurfaceId; });
 					check(LOD->Mesh->GetVertexCount() > 0 || MaterialSlotIndex >= 0);
 
 					if (MaterialSlotIndex < 0)
@@ -1836,15 +1864,14 @@ namespace impl
 						continue;
 					}
 
-					const TVariant<UE::Mutable::Private::FCacheAddress, UE::Mutable::Private::TManagedPtr<const UE::Mutable::Private::FMaterial>>& MaterialOrAddress =
-							Component->SkeletalMesh->MaterialSlotMaterials[MaterialSlotIndex];
+					const UE::Mutable::Private::FSkeletalMeshMaterialSlot& MaterialSlot = Component->SkeletalMesh->MaterialSlots[MaterialSlotIndex];
 					
 					TSharedRef<FInstanceUpdateData::FSurface>& Surface = OperationData->InstanceUpdateData.Surfaces.Add_GetRef(MakeShared<FInstanceUpdateData::FSurface>());
 					Surface->SurfaceId = SurfaceId;
-					Surface->MaterialSlotName = Component->SkeletalMesh->MaterialSlotNames[MaterialSlotIndex];
-					Surface->MaterialIndex = AddMaterialToInstanceData(OperationData, MaterialOrAddress);
-					Surface->OverlayMaterialIndex = AddMaterialToInstanceData(OperationData, Component->SkeletalMesh->MaterialSlotOverlayMaterials[MaterialSlotIndex]);
-					Surface->UVChannelDensities = Component->SkeletalMesh->MaterialSlotUVChannelDensities[MaterialSlotIndex];
+					Surface->MaterialSlotName = MaterialSlot.Name;
+					Surface->MaterialIndex = AddMaterialToInstanceData(OperationData, MaterialSlot.Material);
+					Surface->OverlayMaterialIndex = AddMaterialToInstanceData(OperationData, MaterialSlot.OverlayMaterial);
+					Surface->UVChannelDensities = MaterialSlot.UVChannelDensities;
 				}
 			}
 
@@ -1887,7 +1914,7 @@ namespace impl
 			UE::Tasks::TTask<UE::Mutable::Private::FGetMaterialResult> GetMaterialTask;
 			if (Material->Material)
 			{
-				check(!Material->MaterialId);
+				// External material, or one already evaluated by the skeletal mesh operations.
 				GetMaterialTask = UE::Tasks::MakeCompletedTask<UE::Mutable::Private::FGetMaterialResult>(UE::Mutable::Private::FGetMaterialResult
 				{
 					.MutableMaterial = Material->Material,

@@ -183,7 +183,7 @@ namespace UE::Mutable::Private
 
 		if (MaterialSlotIndex != INDEX_NONE)
 		{
-			if (SkeletalMesh.MaterialSlotMaterials.IsValidIndex(MaterialSlotIndex))
+			if (SkeletalMesh.MaterialSlots.IsValidIndex(MaterialSlotIndex))
 			{
 				SlotIndexes.Add(MaterialSlotIndex);
 			}
@@ -191,9 +191,9 @@ namespace UE::Mutable::Private
 		else
 		{
 			const FName TargetMaterialSlotName = Program.ConstantNames[MaterialSlotName];
-			for (int32 SlotIndex = 0; SlotIndex < SkeletalMesh.MaterialSlotNames.Num(); ++SlotIndex)
+			for (int32 SlotIndex = 0; SlotIndex < SkeletalMesh.MaterialSlots.Num(); ++SlotIndex)
 			{
-				if (SkeletalMesh.MaterialSlotNames[SlotIndex] == TargetMaterialSlotName)
+				if (SkeletalMesh.MaterialSlots[SlotIndex].Name == TargetMaterialSlotName)
 				{
 					SlotIndexes.Add(SlotIndex);
 				}
@@ -6805,17 +6805,21 @@ namespace UE::Mutable::Private
 						{
 							// Get the material from a given material slot
 							
-						const int32 Index = SkeletalMesh->MaterialSlotNames.Find(SlotName);
-						if (Index != INDEX_NONE)
+						const FSkeletalMeshMaterialSlot* MaterialSlot = SkeletalMesh->MaterialSlots.FindByPredicate(
+							[&SlotName](const FSkeletalMeshMaterialSlot& Slot) { return Slot.Name == SlotName; });
+						if (MaterialSlot)
 						{
-							const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& LazyMaterial = SkeletalMesh->MaterialSlotMaterials[Index];
-							if (LazyMaterial.IsType<TManagedPtr<const FMaterial>>())
+							// External or already evaluated material.
+							const FSkeletalMeshMaterial& SlotMaterial = MaterialSlot->Material;
+							if (SlotMaterial.Material)
 							{
-								StoreMaterial(Item, LazyMaterial.Get<TManagedPtr<const FMaterial>>());
+								StoreMaterial(Item, SlotMaterial.Material);
 							}
 							else
 							{
-									GenerateAndStoreFMaterial(LazyMaterial);
+								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
+								LazyMaterial.Set<FCacheAddress>(SlotMaterial.Address);
+								GenerateAndStoreFMaterial(LazyMaterial);
 							}
 						}
 						else
@@ -7753,22 +7757,16 @@ namespace UE::Mutable::Private
 								
 								const FCacheAddress LazyMaterialAddress(MaterialAddress, 0, static_cast<FScheduledOp::EType>(Item.Type));
 
-								TVariant<FCacheAddress, TManagedPtr<const FMaterial>> LazyMaterial;
-								LazyMaterial.Set<FCacheAddress>(LazyMaterialAddress);
+								// No per slot overlay materials.
+								FSkeletalMeshMaterialSlot& MaterialSlot = Result->MaterialSlots.AddDefaulted_GetRef();
+								MaterialSlot.Material.Address = LazyMaterialAddress;
 
-								Result->MaterialSlotMaterials.Add(LazyMaterial);
-
-								// The operation has no per slot overlay materials. The address 0 produces no material.
-								Result->MaterialSlotOverlayMaterials.AddDefaulted();
-							
 								const FOperation::CONSTANT_NAME MaterialNameIndex = MaterialSlotNames[MaterialIndex];
-								const FName& Name = Program.ConstantNames[MaterialNameIndex];
-								Result->MaterialSlotNames.Add(Name);
-							
-								const uint32 Id = MaterialSlotIds[MaterialIndex];
-								Result->MaterialSlotIds.Add(Id);
+								MaterialSlot.Name = Program.ConstantNames[MaterialNameIndex];
 
-								Result->MaterialSlotUVChannelDensities.Add(MaterialSlotUVChannelDensities[MaterialIndex]);
+								MaterialSlot.Id = MaterialSlotIds[MaterialIndex];
+
+								MaterialSlot.UVChannelDensities = MaterialSlotUVChannelDensities[MaterialIndex];
 							}
 							
 						if (bInitialGeneration)
@@ -8369,7 +8367,10 @@ namespace UE::Mutable::Private
 				const FCacheAddress NewMaterialAddress(Args.NewMaterial, 0, static_cast<FScheduledOp::EType>(Item.Type));
 				for (const int32 SlotIndex : SlotIndexes)
 				{
-					Result->MaterialSlotMaterials[SlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+					// Drops any external or evaluated material.
+					FSkeletalMeshMaterial& SlotMaterial = Result->MaterialSlots[SlotIndex].Material;
+					SlotMaterial.Address = NewMaterialAddress;
+					SlotMaterial.Material = nullptr;
 				}
 
 				StoreSkeletalMesh(Item, Result);
@@ -8440,7 +8441,10 @@ namespace UE::Mutable::Private
 				TManagedPtr<FSkeletalMesh> Result = UE::Mutable::Private::CloneOrTakeOver<FSkeletalMesh>(MoveTemp(SkeletalMesh));
 				for (const int32 SlotIndex : SlotIndexes)
 				{
-					Result->MaterialSlotOverlayMaterials[SlotIndex].Emplace<FCacheAddress>(NewMaterialAddress);
+					// Drops any external or evaluated material.
+					FSkeletalMeshMaterial& SlotOverlayMaterial = Result->MaterialSlots[SlotIndex].OverlayMaterial;
+					SlotOverlayMaterial.Address = NewMaterialAddress;
+					SlotOverlayMaterial.Material = nullptr;
 				}
 
 				StoreSkeletalMesh(Item, Result);
@@ -8921,38 +8925,26 @@ namespace UE::Mutable::Private
 					break;
 				}
 
-				// Lazy materials have to be evaluated to compare them with the resolved ones, e.g., the materials
-				// of a Skeletal Mesh coming from a parameter. Slots with the same lazy address are the same material,
-				// so evaluation is skipped when there are not at least two different materials to compare.
+				// Materials are evaluated to compare them, unless there are fewer than two distinct ones.
+				// Already evaluated materials and empty overlay materials are skipped.
 				TArray<FCacheAddress, TInlineAllocator<16>> DistinctLazyMaterials;
 				int32 NumResolvedMaterials = 0;
-				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Source->MaterialSlotMaterials)
+				const auto CountMaterial = [&DistinctLazyMaterials, &NumResolvedMaterials](const FSkeletalMeshMaterial& SlotMaterial)
 				{
-					if (SlotMaterial.IsType<FCacheAddress>())
-					{
-						DistinctLazyMaterials.AddUnique(SlotMaterial.Get<FCacheAddress>());
-					}
-					else
+					if (SlotMaterial.Material)
 					{
 						++NumResolvedMaterials;
 					}
-				}
+					else if (SlotMaterial.Address.At != 0)
+					{
+						DistinctLazyMaterials.AddUnique(SlotMaterial.Address);
+					}
+				};
 
-				// Slots also have to match by overlay material. Most slots have none, which is the address 0 and
-				// neither needs evaluation nor counts as a material to compare.
-				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Source->MaterialSlotOverlayMaterials)
+				for (const FSkeletalMeshMaterialSlot& MaterialSlot : Source->MaterialSlots)
 				{
-					if (SlotOverlayMaterial.IsType<FCacheAddress>())
-					{
-						if (SlotOverlayMaterial.Get<FCacheAddress>().At != 0)
-						{
-							DistinctLazyMaterials.AddUnique(SlotOverlayMaterial.Get<FCacheAddress>());
-						}
-					}
-					else if (SlotOverlayMaterial.Get<TManagedPtr<const FMaterial>>())
-					{
-						++NumResolvedMaterials;
-					}
+					CountMaterial(MaterialSlot.Material);
+					CountMaterial(MaterialSlot.OverlayMaterial);
 				}
 
 				const bool bEvaluateMaterials = DistinctLazyMaterials.Num() + NumResolvedMaterials > 1;
@@ -8984,67 +8976,38 @@ namespace UE::Mutable::Private
 
 				// Each distinct address was scheduled once, so it is loaded once and shared with the slots that repeat it.
 				TArray<TPair<FCacheAddress, TManagedPtr<const FMaterial>>, TInlineAllocator<16>> LoadedMaterials;
-				const auto ResolveLazyMaterial = [this, &LoadedMaterials](TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial)
-				{
-					if (!SlotMaterial.IsType<FCacheAddress>())
-					{
-						return;
-					}
-
-					const FCacheAddress LazyMaterial = SlotMaterial.Get<FCacheAddress>();
-
-					TPair<FCacheAddress, TManagedPtr<const FMaterial>>* LoadedMaterial = LoadedMaterials.FindByPredicate(
-						[&LazyMaterial](const TPair<FCacheAddress, TManagedPtr<const FMaterial>>& Loaded) { return Loaded.Key == LazyMaterial; });
-					if (!LoadedMaterial)
-					{
-						LoadedMaterial = &LoadedMaterials.Emplace_GetRef(LazyMaterial, LoadMaterial(LazyMaterial));
-					}
-
-					// A material that evaluates to none stays lazy. A null resolved material has no id to generate it from, which
-					// aborts the update, while the lazy one is generated as an empty material, as without this operation.
-					if (LoadedMaterial->Value)
-					{
-						SlotMaterial.Set<TManagedPtr<const FMaterial>>(LoadedMaterial->Value);
-					}
-				};
-
-				for (TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
-				{
-					ResolveLazyMaterial(SlotMaterial);
-				}
-
-				// Overlay materials at the address 0 were not scheduled. They stay lazy and match each other by address.
-				for (TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Result->MaterialSlotOverlayMaterials)
-				{
-					if (!SlotOverlayMaterial.IsType<FCacheAddress>() || SlotOverlayMaterial.Get<FCacheAddress>().At != 0)
-					{
-						ResolveLazyMaterial(SlotOverlayMaterial);
-					}
-				}
 
 				// Materials are compared by their passthrough object, so it has to be loaded first.
 				TArray<UE::Tasks::FTask, TInlineAllocator<16>> PassthroughObjects;
-				const auto AddPassthroughObject = [&PassthroughObjects](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial)
+
+				// The evaluation is kept next to the address so that later operations can reuse it.
+				const auto EvaluateMaterial = [this, &LoadedMaterials, &PassthroughObjects](FSkeletalMeshMaterial& SlotMaterial)
 				{
-					if (!SlotMaterial.IsType<TManagedPtr<const FMaterial>>())
+					// Only the materials without an evaluation were scheduled.
+					if (!SlotMaterial.Material && SlotMaterial.Address.At != 0)
 					{
-						return;
+						const FCacheAddress LazyMaterial = SlotMaterial.Address;
+
+						TPair<FCacheAddress, TManagedPtr<const FMaterial>>* LoadedMaterial = LoadedMaterials.FindByPredicate(
+							[&LazyMaterial](const TPair<FCacheAddress, TManagedPtr<const FMaterial>>& Loaded) { return Loaded.Key == LazyMaterial; });
+						if (!LoadedMaterial)
+						{
+							LoadedMaterial = &LoadedMaterials.Emplace_GetRef(LazyMaterial, LoadMaterial(LazyMaterial));
+						}
+
+						SlotMaterial.Material = LoadedMaterial->Value;
 					}
 
-					if (const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>())
+					if (SlotMaterial.Material)
 					{
-						PassthroughObjects.Add(Material->PassthroughObject);
+						PassthroughObjects.Add(SlotMaterial.Material->PassthroughObject);
 					}
 				};
 
-				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial : Result->MaterialSlotMaterials)
+				for (FSkeletalMeshMaterialSlot& MaterialSlot : Result->MaterialSlots)
 				{
-					AddPassthroughObject(SlotMaterial);
-				}
-
-				for (const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial : Result->MaterialSlotOverlayMaterials)
-				{
-					AddPassthroughObject(SlotOverlayMaterial);
+					EvaluateMaterial(MaterialSlot.Material);
+					EvaluateMaterial(MaterialSlot.OverlayMaterial);
 				}
 
 				Data.Resource = Result;
@@ -9065,25 +9028,22 @@ namespace UE::Mutable::Private
 				TMap<uint32, uint32> MergedSlotIdToSlotId;
 				TArray<int32, TInlineAllocator<16>> KeptSlotIndices;
 
-				const auto IsSameMaterial = [](const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotMaterial, const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& KeptSlotMaterial) -> bool
+				const auto IsSameMaterial = [](const FSkeletalMeshMaterial& SlotMaterial, const FSkeletalMeshMaterial& KeptSlotMaterial) -> bool
 				{
-					// Lazy materials are only left when there was at most one distinct material or when they evaluate to
-					// none, so equal addresses are the only possible match.
-					if (SlotMaterial.IsType<FCacheAddress>() || KeptSlotMaterial.IsType<FCacheAddress>())
+					// Without both evaluations only equal addresses match, including slots without a material.
+					const TManagedPtr<const FMaterial>& Material = SlotMaterial.Material;
+					const TManagedPtr<const FMaterial>& KeptMaterial = KeptSlotMaterial.Material;
+					if (!Material || !KeptMaterial)
 					{
-						return SlotMaterial.IsType<FCacheAddress>() && KeptSlotMaterial.IsType<FCacheAddress>()
-							&& SlotMaterial.Get<FCacheAddress>() == KeptSlotMaterial.Get<FCacheAddress>();
+						return !Material && !KeptMaterial && SlotMaterial.Address == KeptSlotMaterial.Address;
 					}
 
-					const TManagedPtr<const FMaterial>& Material = SlotMaterial.Get<TManagedPtr<const FMaterial>>();
-					const TManagedPtr<const FMaterial>& KeptMaterial = KeptSlotMaterial.Get<TManagedPtr<const FMaterial>>();
 					if (Material == KeptMaterial)
 					{
 						return true;
 					}
 
-					if (!Material || !KeptMaterial
-						|| !(Material->ImageParameters == KeptMaterial->ImageParameters)
+					if (!(Material->ImageParameters == KeptMaterial->ImageParameters)
 						|| !(Material->ColorParameters == KeptMaterial->ColorParameters)
 						|| !(Material->ScalarParameters == KeptMaterial->ScalarParameters))
 					{
@@ -9107,15 +9067,17 @@ namespace UE::Mutable::Private
 				};
 
 				// Slots are the same when both their material and their overlay material are the same.
-				const int32 NumMaterialSlots = Result->MaterialSlotMaterials.Num();
-				check(Result->MaterialSlotOverlayMaterials.Num() == NumMaterialSlots);
+				const int32 NumMaterialSlots = Result->MaterialSlots.Num();
 				for (int32 SlotIndex = 0; SlotIndex < NumMaterialSlots; ++SlotIndex)
 				{
+					const FSkeletalMeshMaterialSlot& MaterialSlot = Result->MaterialSlots[SlotIndex];
+
 					int32 SameMaterialSlotIndex = INDEX_NONE;
 					for (const int32 KeptSlotIndex : KeptSlotIndices)
 					{
-						if (IsSameMaterial(Result->MaterialSlotMaterials[SlotIndex], Result->MaterialSlotMaterials[KeptSlotIndex])
-							&& IsSameMaterial(Result->MaterialSlotOverlayMaterials[SlotIndex], Result->MaterialSlotOverlayMaterials[KeptSlotIndex]))
+						const FSkeletalMeshMaterialSlot& KeptMaterialSlot = Result->MaterialSlots[KeptSlotIndex];
+						if (IsSameMaterial(MaterialSlot.Material, KeptMaterialSlot.Material)
+							&& IsSameMaterial(MaterialSlot.OverlayMaterial, KeptMaterialSlot.OverlayMaterial))
 						{
 							SameMaterialSlotIndex = KeptSlotIndex;
 							break;
@@ -9126,8 +9088,8 @@ namespace UE::Mutable::Private
 					{
 						// The merged section keeps a single density per UV channel. The highest one is kept so that no part
 						// of it streams lower mips than it did as its own section.
-						FMutableMeshUVChannelInfo& KeptDensities = Result->MaterialSlotUVChannelDensities[SameMaterialSlotIndex];
-						const FMutableMeshUVChannelInfo& MergedDensities = Result->MaterialSlotUVChannelDensities[SlotIndex];
+						FMutableMeshUVChannelInfo& KeptDensities = Result->MaterialSlots[SameMaterialSlotIndex].UVChannelDensities;
+						const FMutableMeshUVChannelInfo& MergedDensities = MaterialSlot.UVChannelDensities;
 						for (int32 UVIndex = 0; UVIndex < TEXSTREAM_MAX_NUM_UVCHANNELS; ++UVIndex)
 						{
 							KeptDensities.Densities[UVIndex] = FMath::Max(KeptDensities.Densities[UVIndex], MergedDensities.Densities[UVIndex]);
@@ -9135,7 +9097,7 @@ namespace UE::Mutable::Private
 
 						KeptDensities.bOverrideDensities |= MergedDensities.bOverrideDensities;
 
-						MergedSlotIdToSlotId.Add(Result->MaterialSlotIds[SlotIndex], Result->MaterialSlotIds[SameMaterialSlotIndex]);
+						MergedSlotIdToSlotId.Add(MaterialSlot.Id, Result->MaterialSlots[SameMaterialSlotIndex].Id);
 					}
 					else
 					{
@@ -9145,32 +9107,15 @@ namespace UE::Mutable::Private
 
 				if (!MergedSlotIdToSlotId.IsEmpty())
 				{
-					TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
-					TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotOverlayMaterials;
-					TArray<FName> MaterialSlotNames;
-					TArray<uint32> MaterialSlotIds;
-					TArray<FMutableMeshUVChannelInfo> MaterialSlotUVChannelDensities;
-
-					MaterialSlotMaterials.Reserve(KeptSlotIndices.Num());
-					MaterialSlotOverlayMaterials.Reserve(KeptSlotIndices.Num());
-					MaterialSlotNames.Reserve(KeptSlotIndices.Num());
-					MaterialSlotIds.Reserve(KeptSlotIndices.Num());
-					MaterialSlotUVChannelDensities.Reserve(KeptSlotIndices.Num());
+					TArray<FSkeletalMeshMaterialSlot> MaterialSlots;
+					MaterialSlots.Reserve(KeptSlotIndices.Num());
 
 					for (const int32 KeptSlotIndex : KeptSlotIndices)
 					{
-						MaterialSlotMaterials.Add(Result->MaterialSlotMaterials[KeptSlotIndex]);
-						MaterialSlotOverlayMaterials.Add(Result->MaterialSlotOverlayMaterials[KeptSlotIndex]);
-						MaterialSlotNames.Add(Result->MaterialSlotNames[KeptSlotIndex]);
-						MaterialSlotIds.Add(Result->MaterialSlotIds[KeptSlotIndex]);
-						MaterialSlotUVChannelDensities.Add(Result->MaterialSlotUVChannelDensities[KeptSlotIndex]);
+						MaterialSlots.Add(MoveTemp(Result->MaterialSlots[KeptSlotIndex]));
 					}
 
-					Result->MaterialSlotMaterials = MoveTemp(MaterialSlotMaterials);
-					Result->MaterialSlotOverlayMaterials = MoveTemp(MaterialSlotOverlayMaterials);
-					Result->MaterialSlotNames = MoveTemp(MaterialSlotNames);
-					Result->MaterialSlotIds = MoveTemp(MaterialSlotIds);
-					Result->MaterialSlotUVChannelDensities = MoveTemp(MaterialSlotUVChannelDensities);
+					Result->MaterialSlots = MoveTemp(MaterialSlots);
 				}
 
 				// Each mesh of a LOD is a section. Meshes whose surface ends up in the same material slot are merged
@@ -9394,9 +9339,9 @@ namespace UE::Mutable::Private
 				}
 
 				// The densities describe the texture coordinates of each channel, so they move with them.
-				for (FMutableMeshUVChannelInfo& SlotDensities : Result->MaterialSlotUVChannelDensities)
+				for (FSkeletalMeshMaterialSlot& MaterialSlot : Result->MaterialSlots)
 				{
-					RemapUVChannelDensities(SlotDensities, Args.UVSources);
+					RemapUVChannelDensities(MaterialSlot.UVChannelDensities, Args.UVSources);
 				}
 
 				if (NumMeshesMissingSources > 0)

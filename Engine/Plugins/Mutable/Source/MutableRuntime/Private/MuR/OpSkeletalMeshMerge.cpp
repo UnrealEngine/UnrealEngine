@@ -95,15 +95,22 @@ namespace UE::Mutable::Private
 		TMap<uint32, uint32> AddedMeshIdMap; // Key is old Id. Value is new Id.
 		
 		// Merge Materials
-		for (int32 Index = 0; Index < AddedMesh.MaterialSlotIds.Num(); ++Index)
+		const auto ContainsSlotId = [](const FSkeletalMesh& Mesh, const uint32 Id)
 		{
-			const uint32 OldId = AddedMesh.MaterialSlotIds[Index];
+			return Mesh.MaterialSlots.ContainsByPredicate([Id](const FSkeletalMeshMaterialSlot& Slot) { return Slot.Id == Id; });
+		};
+
+		Result.MaterialSlots.Reserve(Result.MaterialSlots.Num() + AddedMesh.MaterialSlots.Num());
+
+		for (int32 Index = 0; Index < AddedMesh.MaterialSlots.Num(); ++Index)
+		{
+			const uint32 OldId = AddedMesh.MaterialSlots[Index].Id;
 
 			uint32 NewId;
-			if (Result.MaterialSlotIds.Contains(OldId))
+			if (ContainsSlotId(Result, OldId))
 			{
 				NewId = HashCombine(OldId, static_cast<uint32>(Index)); // Must be deterministic. Initial generation and streaming must match.
-				while (NewId == 0 || Result.MaterialSlotIds.Contains(NewId) || AddedMesh.MaterialSlotIds.Contains(NewId))
+				while (NewId == 0 || ContainsSlotId(Result, NewId) || ContainsSlotId(AddedMesh, NewId))
 				{
 					++NewId;
 				}
@@ -115,13 +122,20 @@ namespace UE::Mutable::Private
 				NewId = OldId;
 			}
 			
-			Result.MaterialSlotIds.Add(NewId);
-			Result.MaterialSlotMaterials.Add(AddedMesh.MaterialSlotMaterials[Index]);
+			FSkeletalMeshMaterialSlot& MaterialSlot = Result.MaterialSlots.Add_GetRef(AddedMesh.MaterialSlots[Index]);
+			MaterialSlot.Id = NewId;
 
-			const TVariant<FCacheAddress, TManagedPtr<const FMaterial>>& SlotOverlayMaterial = AddedMesh.MaterialSlotOverlayMaterials[Index];
-			Result.MaterialSlotOverlayMaterials.Add(bBakeOverlayMaterial && !HasOverlayMaterial(SlotOverlayMaterial) ? AddedMesh.OverlayMaterial : SlotOverlayMaterial);
-			Result.MaterialSlotNames.Add(AddedMesh.MaterialSlotNames[Index]);
-			Result.MaterialSlotUVChannelDensities.Add(AddedMesh.MaterialSlotUVChannelDensities[Index]);
+			if (bBakeOverlayMaterial && MaterialSlot.OverlayMaterial.IsNone())
+			{
+				if (AddedMesh.OverlayMaterial.IsType<FCacheAddress>())
+				{
+					MaterialSlot.OverlayMaterial.Address = AddedMesh.OverlayMaterial.Get<FCacheAddress>();
+				}
+				else
+				{
+					MaterialSlot.OverlayMaterial.Material = AddedMesh.OverlayMaterial.Get<TManagedPtr<const FMaterial>>();
+				}
+			}
 		}
 
 		// Merge LODs

@@ -29,6 +29,39 @@ namespace UE::Mutable::Private
 	class FLOD;
 	class FMaterial;
 
+	/** Material of a skeletal mesh material slot. */
+	struct FSkeletalMeshMaterial
+	{
+		/** Operation that generates the material. 0 if none. When set, the material is built from it. */
+		FCacheAddress Address;
+
+		/** External material (no Address), or the cached evaluation of Address. Reset it when changing Address. */
+		TManagedPtr<const FMaterial> Material;
+
+		/** True when the slot has no material. */
+		bool IsNone() const
+		{
+			return Address.At == 0 && !Material;
+		}
+	};
+
+
+	/** Material slot of a skeletal mesh. */
+	struct FSkeletalMeshMaterialSlot
+	{
+		FName Name;
+
+		/** Id of the surfaces that use the slot. */
+		uint32 Id = 0;
+
+		FSkeletalMeshMaterial Material;
+
+		/** Overlay material of the slot. None for most slots. */
+		FSkeletalMeshMaterial OverlayMaterial;
+
+		FMutableMeshUVChannelInfo UVChannelDensities;
+	};
+
 	/** Data of a single LOD in FSkeletalMeshInitialGenerationData. */
 	struct FSkeletalMeshLODInitialGenerationData
 	{
@@ -96,12 +129,7 @@ namespace UE::Mutable::Private
 
 			// Shallow copy, LODs and Materials are not necessarily owned by the FSkeletalMesh.
 			New->LODs = LODs;	
-			New->MaterialSlotMaterials = MaterialSlotMaterials;
-			New->MaterialSlotOverlayMaterials = MaterialSlotOverlayMaterials;
-
-			New->MaterialSlotNames = MaterialSlotNames;
-			New->MaterialSlotIds = MaterialSlotIds;
-			New->MaterialSlotUVChannelDensities = MaterialSlotUVChannelDensities;
+			New->MaterialSlots = MaterialSlots;
 
 			New->FirstLODAvailable = FirstLODAvailable;
 			New->FirstLODResident = FirstLODResident;
@@ -152,16 +180,7 @@ namespace UE::Mutable::Private
 
 		TArray<TManagedPtr<const FLOD>> LODs;
 		
-		TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotMaterials;
-
-		/** Overlay material of each material slot. 1:1 with MaterialSlotMaterials. A slot without an overlay material
-		  * holds the address 0, which produces no material. */
-		TArray<TVariant<FCacheAddress, TManagedPtr<const FMaterial>>> MaterialSlotOverlayMaterials;
-
-		TArray<FName> MaterialSlotNames;
-		TArray<uint32> MaterialSlotIds;
-
-		TArray<FMutableMeshUVChannelInfo> MaterialSlotUVChannelDensities;
+		TArray<FSkeletalMeshMaterialSlot> MaterialSlots;
 
 		uint8 FirstLODAvailable = MAX_uint8; // TODO SKMPIN SKO Only
 		uint8 FirstLODResident = MAX_uint8; // TODO SKMPIN SKO Only

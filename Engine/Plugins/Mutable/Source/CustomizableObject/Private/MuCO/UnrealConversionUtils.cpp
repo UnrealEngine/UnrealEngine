@@ -1768,6 +1768,8 @@ namespace UnrealConversionUtils
 
 		const TArray<FSkeletalMaterial>& Materials = SkeletalMesh->GetMaterials();
 
+		Result->MaterialSlots.Reserve(Materials.Num());
+
 		for (int32 MaterialIndex = 0; MaterialIndex < Materials.Num(); ++MaterialIndex)
 		{
 			const FSkeletalMaterial& Material = Materials[MaterialIndex];
@@ -1775,22 +1777,23 @@ namespace UnrealConversionUtils
 			TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughMaterial = MakeManaged<UE::Mutable::Private::FMaterial>(); 
 			PassthroughMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(Material.MaterialInterface));
 
-			Result->MaterialSlotMaterials.Emplace(TInPlaceType<TManagedPtr<const UE::Mutable::Private::FMaterial>>{}, PassthroughMaterial);
+			// Asset materials are external: no operation generates them.
+			UE::Mutable::Private::FSkeletalMeshMaterialSlot& MaterialSlot = Result->MaterialSlots.AddDefaulted_GetRef();
+			MaterialSlot.Material.Material = PassthroughMaterial;
 
-			// Slots without an overlay material keep the default address 0, which produces no material.
-			TVariant<FCacheAddress, TManagedPtr<const UE::Mutable::Private::FMaterial>>& SlotOverlayMaterial = Result->MaterialSlotOverlayMaterials.AddDefaulted_GetRef();
+			// Slots without an overlay material are left as none.
 			if (Material.OverlayMaterialInterface)
 			{
 				TManagedPtr<UE::Mutable::Private::FMaterial> PassthroughSlotOverlayMaterial = MakeManaged<UE::Mutable::Private::FMaterial>();
 				PassthroughSlotOverlayMaterial->PassthroughObject = UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UMaterialInterface>>(TStrongObjectPtr<UMaterialInterface>(Material.OverlayMaterialInterface));
 
-				SlotOverlayMaterial.Set<TManagedPtr<const UE::Mutable::Private::FMaterial>>(PassthroughSlotOverlayMaterial);
+				MaterialSlot.OverlayMaterial.Material = PassthroughSlotOverlayMaterial;
 			}
 
-			Result->MaterialSlotNames.Add(Material.MaterialSlotName);
-			Result->MaterialSlotIds.Add(MaterialIndex);
-			
-			UE::Mutable::Private::FMutableMeshUVChannelInfo& UVChannelDensities = Result->MaterialSlotUVChannelDensities.AddDefaulted_GetRef();
+			MaterialSlot.Name = Material.MaterialSlotName;
+			MaterialSlot.Id = MaterialIndex;
+
+			UE::Mutable::Private::FMutableMeshUVChannelInfo& UVChannelDensities = MaterialSlot.UVChannelDensities;
 			if (Material.UVChannelData.bInitialized)
 			{
 				UVChannelDensities.bOverrideDensities = Material.UVChannelData.bOverrideDensities;
