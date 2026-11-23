@@ -680,16 +680,11 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildBrowserContent()
 	// converted to Slate local units (UnrealCanvasPunchCssToLocal). Clipped to the
 	// browser's box: a surface the page scrolled partly out of view would draw
 	// over the panel's own chrome.
-	const TSharedRef<SWidget> Content = SNew(SOverlay)
+	const TSharedRef<SWidget> Layers = SNew(SOverlay)
 		.Clipping(EWidgetClipping::ClipToBounds)
 		+ SOverlay::Slot()
 		[
-			// Sees the paths of an OS drag as it enters; the browser still takes the drop.
-			SNew(SUnrealCanvasDropPathTap)
-			.Binding(TWeakObjectPtr<UUnrealCanvasDropBinding>(DropBinding.Get()))
-			[
-				WebBrowser.ToSharedRef()
-			]
+			WebBrowser.ToSharedRef()
 		]
 		+ SOverlay::Slot()
 		[
@@ -1002,7 +997,14 @@ TSharedRef<SWidget> SUnrealCanvasPanel::BuildBrowserContent()
 			})
 		];
 	*Leader = LeaderViewport;
-	return Content;
+	// Around the previews too: a 3D preview takes the pointer for its camera, so a drag over one reaches no widget
+	// inside the browser's branch. The browser still takes the drop of an OS drag.
+	return SNew(SUnrealCanvasDropPathTap)
+		.Binding(TWeakObjectPtr<UUnrealCanvasDropBinding>(DropBinding.Get()))
+		.Browser(WebBrowser)
+		[
+			Layers
+		];
 }
 
 void SUnrealCanvasPanel::EnterWaitingState()

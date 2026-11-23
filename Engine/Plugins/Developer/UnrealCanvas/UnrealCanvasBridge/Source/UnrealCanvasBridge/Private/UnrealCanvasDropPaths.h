@@ -111,17 +111,21 @@ private:
 };
 
 /**
- * Wraps the browser. Sees the files of an OS drag as it enters: Slate sends drag-enter to every widget the cursor
- * moves into, so this sees the paths while the browser below it still handles the drag and the drop.
+ * Wraps the browser and the native previews drawn over it. Sees the files of an OS drag as it enters: Slate sends
+ * drag-enter to every widget the cursor moves into, so this sees the paths while the browser below it still handles
+ * the drag and the drop.
  *
  * Takes asset drags (the Content Browser's) for the page. The browser takes only OS drags and leaves any other to
- * bubble up to here; their drop is sent to the page as the `ue:asset-drop` event.
+ * bubble up to here, and a 3D preview, which takes the pointer for its camera, takes no drag; their drop is sent to
+ * the page as the `ue:asset-drop` event.
  */
 class SUnrealCanvasDropPathTap : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SUnrealCanvasDropPathTap) {}
 		SLATE_ARGUMENT(TWeakObjectPtr<UUnrealCanvasDropBinding>, Binding)
+		/** The page events go to. */
+		SLATE_ARGUMENT(TSharedPtr<SWebBrowser>, Browser)
 		SLATE_DEFAULT_SLOT(FArguments, Content)
 	SLATE_END_ARGS()
 

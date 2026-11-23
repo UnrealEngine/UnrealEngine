@@ -337,15 +337,10 @@ void UUnrealCanvasDropBinding::SetPanel(const TSharedRef<SUnrealCanvasDropPathTa
 void SUnrealCanvasDropPathTap::Construct(const FArguments& InArgs)
 {
 	Binding = InArgs._Binding;
-	const TSharedRef<SWidget> Content = InArgs._Content.Widget;
-	// The panel wraps its browser directly (UnrealCanvasPanel.cpp), and that is the page events go to.
-	if (Content->GetType() == FName("SWebBrowser"))
-	{
-		Browser = StaticCastSharedRef<SWebBrowser>(Content);
-	}
+	Browser = InArgs._Browser;
 	ChildSlot
 	[
-		Content
+		InArgs._Content.Widget
 	];
 	if (UUnrealCanvasDropBinding* B = Binding.Get())
 	{

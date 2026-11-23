@@ -26,42 +26,41 @@ namespace UnrealCanvasDragImportsDefs
 		Registry.GetAssetsByPath(FName(*Path), Under, /*bRecursive*/ true, /*bIncludeOnlyOnDiskAssets*/ false);
 		return !Under.IsEmpty() || FPackageName::DoesPackageExist(Path) || FindPackage(nullptr, *Path) != nullptr;
 	}
+}
 
-	/**
-	 * The file to import: File itself, or a copy beside it whose name nothing in Folder has yet. Interchange puts what a
-	 * file makes in a folder named after the file, whatever name the task asks for, so a second drag of one file would
-	 * collide with what the first made and import nothing. The copy takes the file's Content Credentials sidecar along.
-	 */
-	FString UniqueSource(const FString& File, const FString& Folder)
+FString FUnrealCanvasDragImports::MakeUniqueSource(const FString& File, const FString& Folder)
+{
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	const FString Base = FPaths::GetBaseFilename(File);
+	if (!UnrealCanvasDragImportsDefs::IsTaken(Registry, Folder, Base))
 	{
-		IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
-		const FString Base = FPaths::GetBaseFilename(File);
-		if (!IsTaken(Registry, Folder, Base))
+		return File;
+	}
+	IFileManager& FileManager = IFileManager::Get();
+	const FString Sidecar = FPaths::SetExtension(File, TEXT("c2pa"));
+	for (int32 Suffix = 2; Suffix < 1000; ++Suffix)
+	{
+		const FString Name = FString::Printf(TEXT("%s_%d"), *Base, Suffix);
+		const FString Copy = FPaths::GetPath(File) / Name + TEXT(".") + FPaths::GetExtension(File);
+		const FString CopySidecar = FPaths::SetExtension(Copy, TEXT("c2pa"));
+		// The file can be anywhere a caller names (DragFilesAt), so a file of that name beside it is the user's, and a
+		// sidecar left there would vouch for the copy.
+		if (UnrealCanvasDragImportsDefs::IsTaken(Registry, Folder, Name)
+			|| FileManager.FileExists(*Copy) || FileManager.FileExists(*CopySidecar))
+		{
+			continue;
+		}
+		if (FileManager.Copy(*Copy, *File, /*Replace*/ false) != COPY_OK)
 		{
 			return File;
 		}
-		IFileManager& FileManager = IFileManager::Get();
-		for (int32 Suffix = 2; Suffix < 1000; ++Suffix)
+		if (FileManager.FileExists(*Sidecar))
 		{
-			const FString Name = FString::Printf(TEXT("%s_%d"), *Base, Suffix);
-			if (IsTaken(Registry, Folder, Name))
-			{
-				continue;
-			}
-			const FString Copy = FPaths::GetPath(File) / Name + TEXT(".") + FPaths::GetExtension(File);
-			if (FileManager.Copy(*Copy, *File) != COPY_OK)
-			{
-				return File;
-			}
-			const FString Sidecar = FPaths::SetExtension(File, TEXT("c2pa"));
-			if (FileManager.FileExists(*Sidecar))
-			{
-				FileManager.Copy(*FPaths::SetExtension(Copy, TEXT("c2pa")), *Sidecar);
-			}
-			return Copy;
+			FileManager.Copy(*CopySidecar, *Sidecar, /*Replace*/ false);
 		}
-		return File;
+		return Copy;
 	}
+	return File;
 }
 
 FUnrealCanvasDragImports::FUnrealCanvasDragImports(TArray<FString> InFiles, FString InFolder)
@@ -114,7 +113,7 @@ void FUnrealCanvasDragImports::ExtractAssetsFromFiles(const TArray<FString>& InF
 		TArray<UAssetImportTask*> TaskList;
 		for (const FString& File : Files)
 		{
-			const FString Source = UnrealCanvasDragImportsDefs::UniqueSource(File, Folder);
+			const FString Source = MakeUniqueSource(File, Folder);
 			UAssetImportTask* Task = NewObject<UAssetImportTask>();
 			Task->Filename = Source;
 			Task->DestinationPath = Folder;
