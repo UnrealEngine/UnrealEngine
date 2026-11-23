@@ -135,7 +135,7 @@ static void LogState(
 {
 	UE_LOGF(LogSourceControl, Log,
 		"SCC state | File='%ls' Row=%llu Labels='%ls'\n"
-		"    raw    : State=%ls Conflict=%ls Resolve=%d bAtHead=%d bLocked=%d bLockedByOther=%d bExclusive=%d bMergeable=%d bMerged=%d bExtended=%d OtherUserLocked='%ls'\n"
+		"    raw    : State=%ls Conflict=%ls Resolve=%d bAtHead=%d bLocked=%d bLockedByOther=%d bExclusive=%d bMergeable=%d bMerged=%d bHasLockStatus=%d bHasHeadStatus=%d OtherUserLocked='%ls'\n"
 		"    preds  : IsSourceControlled=%d IsModified=%d IsAdded=%d IsDeleted=%d IsConflicted=%d IsMerged=%d IsCheckedOut=%d IsCheckedOutOther=%d IsCurrent=%d IsIgnored=%d IsUnknown=%d\n"
 		"    column : Modification=%ls bIsLocked=%d bIsExternallyLocked=%d bIsExternallyEdited=%d bIsNotCurrent=%d bIsMerged=%d Icon='%ls' IconOverlay='%ls'",
 		*State.GetFilename(),
@@ -150,7 +150,8 @@ static void LogState(
 		State.bExclusive ? 1 : 0,
 		State.bMergeable ? 1 : 0,
 		State.bMerged ? 1 : 0,
-		State.bExtended ? 1 : 0,
+		State.bHasLockStatus ? 1 : 0,
+		State.bHasHeadStatus ? 1 : 0,
 		*State.OtherUserLocked,
 		State.IsSourceControlled() ? 1 : 0,
 		State.IsModified() ? 1 : 0,
@@ -225,7 +226,7 @@ void UpdateEditorDataStorage(const TArray<FLoreSourceControlState>& InStates)
 			if (State.IsDeleted())    StateColumn.Modification = ESCCModification::Removed;
 			if (State.IsConflicted()) StateColumn.Modification = ESCCModification::Conflicted;
 
-			if (State.bExtended)
+			if (State.bHasLockStatus)
 			{
 				const bool bIsCheckedOutByOther = State.IsCheckedOutOther(nullptr);
 				if (bIsCheckedOutByOther)

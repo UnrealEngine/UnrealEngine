@@ -75,19 +75,38 @@ void FLoreSourceControlCheckoutStatusNotificationHandler::Invalidate(const TArra
 
 	for (auto& State : States)
 	{
+		const ECheckoutState* OldState = CheckoutStatesCache.Find(State.GetFilename());
+
 		ECheckoutState NewState = ECheckoutState();
 
-		if (State.IsSourceControlled() && !State.IsCurrent())
+		if (State.bHasHeadStatus)
 		{
-			NewState |= ECheckoutState::NotCurrent;
+			if (State.IsSourceControlled() && !State.IsCurrent())
+			{
+				NewState |= ECheckoutState::NotCurrent;
+			}
 		}
-		if (State.IsCheckedOut())
+		else if (OldState != nullptr)
 		{
-			NewState |= ECheckoutState::LockedBySelf;
+			// Head status wasn't queried, keep the cached head bit.
+			NewState |= (*OldState & ECheckoutState::NotCurrent);
 		}
-		if (State.IsCheckedOutOther())
+
+		if (State.bHasLockStatus)
 		{
-			NewState |= ECheckoutState::LockedByOther;
+			if (State.IsCheckedOut())
+			{
+				NewState |= ECheckoutState::LockedBySelf;
+			}
+			if (State.IsCheckedOutOther())
+			{
+				NewState |= ECheckoutState::LockedByOther;
+			}
+		}
+		else if (OldState != nullptr)
+		{
+			// Lock status wasn't queried, keep the cached lock bits.
+			NewState |= (*OldState & (ECheckoutState::LockedBySelf | ECheckoutState::LockedByOther));
 		}
 
 		if (NewState != ECheckoutState())

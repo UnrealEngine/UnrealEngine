@@ -173,9 +173,10 @@ static bool UpdateCachedStates(const TArray<FLoreSourceControlState>& InStates, 
 
 		FLoreSourceControlProvider& Provider = FLoreSourceControlModule::Get().GetProvider();
 
-		// InState.bExtended guards the locked aspect of the state [bLocked, bLockedByOther...] 
-		// and is not always send with the raw data. MergedStates is a copy of the merged/cached 
-		// state to properly reflect the locked aspect of state and is passed to downstream consumer.
+		// InState.bHasLockStatus guards the locked aspect of the state [bLocked, bLockedByOther...]
+		// InState.bHasHeadStatus guards bAtHead.
+		// Neither is always sent with the raw data. MergedStates is a copy of the merged/cached
+		// state to properly reflect those aspects of the state and is passed to downstream consumer.
 		//
 		TArray<FLoreSourceControlState> MergedStates;
 		MergedStates.Reserve(InStates.Num());
@@ -189,15 +190,16 @@ static bool UpdateCachedStates(const TArray<FLoreSourceControlState>& InStates, 
 				State->State = InState.State;
 				State->ConflictState = InState.ConflictState;
 				State->ResolveState = InState.ResolveState;
-				State->bAtHead = InState.bAtHead;
-				State->bLocked = (InState.bExtended) ? InState.bLocked : State->bLocked;
-				State->bLockedByOther = (InState.bExtended) ? InState.bLockedByOther : State->bLockedByOther;
+				State->bAtHead = (InState.bHasHeadStatus) ? InState.bAtHead : State->bAtHead;
+				State->bLocked = (InState.bHasLockStatus) ? InState.bLocked : State->bLocked;
+				State->bLockedByOther = (InState.bHasLockStatus) ? InState.bLockedByOther : State->bLockedByOther;
 				State->bExclusive = InState.bExclusive;
 				State->bMergeable = InState.bMergeable;
 				State->bMerged = InState.bMerged;
-				State->OtherUserLocked = (InState.bExtended) ? InState.OtherUserLocked : State->OtherUserLocked;
-				State->OtherUserLockedId = (InState.bExtended) ? InState.OtherUserLockedId : State->OtherUserLockedId;
-				State->bExtended = false; // Should always remain 'false' in cache.
+				State->OtherUserLocked = (InState.bHasLockStatus) ? InState.OtherUserLocked : State->OtherUserLocked;
+				State->OtherUserLockedId = (InState.bHasLockStatus) ? InState.OtherUserLockedId : State->OtherUserLockedId;
+				State->bHasLockStatus = false; // Should always remain 'false' in cache.
+				State->bHasHeadStatus = false; // Should always remain 'false' in cache.
 				bUpdated = true;
 			}
 			if (InState.History.Num() > 0 && InState.History.Num() != State->History.Num())
@@ -215,8 +217,9 @@ static bool UpdateCachedStates(const TArray<FLoreSourceControlState>& InStates, 
 
 			MergedStates.Add(*State);
 
-			// By construction, mergedStates carries the locked information, so forcing bExtended to true.
-			MergedStates.Last().bExtended = true;
+			// By construction, mergedStates carries the locked and head information, so forcing both flags to true.
+			MergedStates.Last().bHasLockStatus = true;
+			MergedStates.Last().bHasHeadStatus = true;
 		}
 
 		UpdateEditorDataStorage(MergedStates);
@@ -2548,7 +2551,7 @@ bool FLoreCheckOutWorker::ExecuteRepository(const FRepositoryInputContext& InCon
 
 			for (FLoreSourceControlState& State : OutContext.States)
 			{
-				State.bExtended = true;
+				State.bHasLockStatus = true;
 				State.bLocked = true;
 				State.bLockedByOther = false;
 				State.OtherUserLockedId = FString();
@@ -3431,11 +3434,12 @@ bool FLoreRevertUnchangedWorker::ExecuteRepository(const FRepositoryInputContext
 	{
 		TArray<FString> Parameters;
 		Parameters.Add(TEXT("--skip-lock-status"));
+		Parameters.Add(TEXT("--skip-head-status"));
 
 		TArray<FLoreSourceControlState> LockedStates;
 		if (LoreSourceControlPersonalBranch::IsActive(InContext.RepositoryRoot))
 		{
-			if (!LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
+			if (!LoreSourceControlAPI::RunBranchFileStatus(InContext.RepositoryRoot, Parameters, LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
 			{
 				OutContext.bCommandSuccessful = false;
 				return OutContext.bCommandSuccessful;
@@ -3443,16 +3447,17 @@ bool FLoreRevertUnchangedWorker::ExecuteRepository(const FRepositoryInputContext
 		}
 		else
 		{
-			if (!LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, DefaultStatusParameters(InContext.RepositoryRoot), LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
+			if (!LoreSourceControlAPI::RunRepositoryFileStatus(InContext.RepositoryRoot, Parameters, LockedByYou.Array(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, LockedStates))
 			{
 				OutContext.bCommandSuccessful = false;
 				return OutContext.bCommandSuccessful;
 			}
 		}
 
+		// Every state came via LockedByYou, so lock status is implied.
 		for (const FLoreSourceControlState& State : LockedStates)
 		{
-			if (State.IsCheckedOut() && !State.IsModified() && !State.IsMerged())
+			if (!State.IsModified() && !State.IsMerged())
 			{
 				UnchangedFiles.Add(State.GetFilename());
 			}
@@ -3580,14 +3585,19 @@ bool FLoreSyncPreviewWorker::ExecuteRepository(const FRepositoryInputContext& In
 	{
 		const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 
-		FLoreSourceControlBranchPtr Description;
-		if (!LoreSourceControlAPI::RunBranchInfo(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Description))
+		// CacheMinimalState just refreshed the remote head; only query when it is unknown.
+		Revision = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
+		if (Revision.IsEmpty())
 		{
-			OutContext.bCommandSuccessful = false;
-			return OutContext.bCommandSuccessful;
-		}
+			FLoreSourceControlBranchPtr Description;
+			if (!LoreSourceControlAPI::RunBranchInfo(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Description))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
 
-		Revision = Description->HeadRemote;
+			Revision = Description->HeadRemote;
+		}
 	}
 
 	if (!LoreSourceControlOperationsUtils::IsRevisionOnRepository(InContext.RepositoryRoot, Revision, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
@@ -3781,10 +3791,15 @@ bool FLoreSyncWorker::ExecuteRepository(const FRepositoryInputContext& InContext
 	{
 		const FString BranchId = LoreSourceControlCached::GetLocalBranchId(InContext.RepositoryRoot);
 
-		if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revision))
+		// CacheMinimalState just refreshed the remote head; only query when it is unknown.
+		Revision = LoreSourceControlCached::GetBranchHeadIdRemote(InContext.RepositoryRoot, BranchId);
+		if (Revision.IsEmpty())
 		{
-			OutContext.bCommandSuccessful = false;
-			return OutContext.bCommandSuccessful;
+			if (!LoreSourceControlAPI::RunBranchHead(InContext.RepositoryRoot, BranchId, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Revision))
+			{
+				OutContext.bCommandSuccessful = false;
+				return OutContext.bCommandSuccessful;
+			}
 		}
 		ensureMsgf(Revision != FString(), TEXT("This should not happen."));
 
@@ -4157,7 +4172,10 @@ bool FLoreUpdateStatusWorker::ExecuteRepository(const FRepositoryInputContext& I
 		ParallelFor(NumStates,
 			[&InContext, &OutContext, &Revision, &PerStateMessages, &PerStateWarnings, &PerStateErrors](int32 Index)
 			{
-				LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, PerStateMessages[Index], PerStateWarnings[Index], PerStateErrors[Index], OutContext.States[Index].History);
+				if (!OutContext.States[Index].IsIgnored())
+				{
+					LoreSourceControlAPI::RunFileHistory(InContext.RepositoryRoot, Revision, OutContext.States[Index].GetFilename(), MAX_uint32, PerStateMessages[Index], PerStateWarnings[Index], PerStateErrors[Index], OutContext.States[Index].History);
+				}
 			}
 		);
 
@@ -5775,7 +5793,7 @@ bool FLoreResolveCompleteWorker::ExecuteRepository(const FRepositoryInputContext
 				if (FilesToRelease.Contains(State.GetFilename()))
 				{
 					State.bLocked = false;
-					State.bExtended = true;
+					State.bHasLockStatus = true;
 				}
 			}
 
@@ -7146,7 +7164,7 @@ bool FLoreBranchMergeWorker::ExecuteRepository(const FRepositoryInputContext& In
 				{
 					if (LockAffectedFiles.Contains(State.GetFilename()))
 					{
-						State.bExtended = true;
+						State.bHasLockStatus = true;
 						State.bLocked = true;
 						State.bLockedByOther = false;
 						State.OtherUserLockedId = FString();

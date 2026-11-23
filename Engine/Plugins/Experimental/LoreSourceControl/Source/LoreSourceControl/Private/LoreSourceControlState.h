@@ -56,7 +56,8 @@ public:
 		, bExclusive(false)
 		, bMergeable(false)
 		, bMerged(false)
-		, bExtended(false)
+		, bHasLockStatus(false)
+		, bHasHeadStatus(false)
 	{
 	}
 
@@ -138,6 +139,9 @@ public:
 	/** Is the file being merged in */
 	bool bMerged;
 
-	/** If the state contains extended information - internal use only */
-	bool bExtended;
+	/** If the lock fields (bLocked, bLockedByOther, OtherUserLocked...) were queried - internal use only */
+	bool bHasLockStatus;
+
+	/** If bAtHead was queried - internal use only */
+	bool bHasHeadStatus;
 };

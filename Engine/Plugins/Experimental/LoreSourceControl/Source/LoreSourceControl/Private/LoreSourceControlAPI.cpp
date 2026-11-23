@@ -450,10 +450,13 @@ static void ResolveUserIds(const FString& InRepositoryRoot, TArray<FLoreSourceCo
 
 	for (auto& Branch : InOutBranches)
 	{
-		const FString CreatedByName = GuidCache.Get(Branch->CreatedById, FString());
-		if (CreatedByName.IsEmpty())
+		if (Branch->CreatedById.Len() > 0)
 		{
-			Unresolved.Emplace(Branch->CreatedById);
+			const FString CreatedByName = GuidCache.Get(Branch->CreatedById, FString());
+			if (CreatedByName.IsEmpty())
+			{
+				Unresolved.Emplace(Branch->CreatedById);
+			}
 		}
 	}
 
@@ -639,7 +642,7 @@ void CacheLockState(const FString& InRepositoryRoot, const TArray<FLoreSourceCon
 	const FString UserId = LoreSourceControlCached::GetUserId();
 	for (FLoreSourceControlState& State : InOutStates)
 	{
-		State.bExtended = true;
+		State.bHasLockStatus = true;
 
 		if (const FString* Owner = LockedBy.Find(State.GetFilename()))
 		{
@@ -2555,7 +2558,7 @@ bool RunLockStatus(
 		const FString UserId = LoreSourceControlCached::GetUserId();
 		for (FLoreSourceControlState& State : InOutStates)
 		{
-			State.bExtended = true;
+			State.bHasLockStatus = true;
 
 			if (const FString* Owner = Locks.Find(State.GetFilename()))
 			{
@@ -3445,11 +3448,14 @@ bool RunBranchStatus(
 
 	// Calculate changes made on parent branch, compared to the current branch.
 	// This is done to find the files that should be marked 'not at head'.
+	bool bHasHeadStatus = false;
 	if (!bSkipHeadStatus && InFiles.Num() == 0)
 	{
 		TSet<FString> ParentChanges;
 		if (LoreSourceControlHelpers::RunHeadQuery(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, ParentChanges))
 		{
+			bHasHeadStatus = true;
+
 			for (const FString& Path : ParentChanges)
 			{
 				if (FLoreSourceControlState* BranchState = SourceChanges.Find(Path))
@@ -3468,6 +3474,7 @@ bool RunBranchStatus(
 	}
 
 	// Determine locks held by other users - could be on unmodified files.
+	bool bHasLockStatus = false;
 	if (!bSkipLockStatus && InFiles.Num() == 0)
 	{
 		const FString& UserId = LoreSourceControlCached::GetUserId();
@@ -3476,6 +3483,8 @@ bool RunBranchStatus(
 		TArray<FLoreSourceControlLock> Locks;
 		if (LoreSourceControlHelpers::RunLockQuery(InRepositoryRoot, LocalBranchId, FString(), OutMessages, OutWarnings, OutErrors, Locks))
 		{
+			bHasLockStatus = true;
+
 			for (const FLoreSourceControlLock& Lock : Locks)
 			{
 				const FString& AbsolutePath = Lock.AbsolutePath;
@@ -3564,20 +3573,18 @@ bool RunBranchStatus(
 	if (!bSkipLockStatus && InFiles.Num() > 0)
 	{
 		const FString& LocalBranchId = LoreSourceControlCached::GetLocalBranchId(InRepositoryRoot);
-		LoreSourceControlHelpers::RunLockStatus(InRepositoryRoot, LocalBranchId, OutMessages, OutWarnings, OutErrors, OutStates);
+		bHasLockStatus = LoreSourceControlHelpers::RunLockStatus(InRepositoryRoot, LocalBranchId, OutMessages, OutWarnings, OutErrors, OutStates);
 	}
 
 	if (!bSkipHeadStatus && InFiles.Num() > 0)
 	{
-		LoreSourceControlHelpers::RunHeadStatus(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutStates);
+		bHasHeadStatus = LoreSourceControlHelpers::RunHeadStatus(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutStates);
 	}
 
-	if (!bSkipLockStatus)
+	for (FLoreSourceControlState& State : OutStates)
 	{
-		for (FLoreSourceControlState& State : OutStates)
-		{
-			State.bExtended = true;
-		}
+		State.bHasLockStatus = bHasLockStatus;
+		State.bHasHeadStatus = bHasHeadStatus;
 	}
 
 	return true;
@@ -6281,6 +6288,7 @@ bool RunRepositoryMinimalState(
 		Args
 			.SetStaged(false)
 			.SetScan(false)
+			.SetRevisionOnly(true)
 			.SetSyncPoint(bSyncPoint);
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());
@@ -6502,6 +6510,7 @@ bool RunRepositoryStatus(
 		}
 	}
 
+	bool bHasLockStatus = false;
 	if (!bSkipLockStatus && InFiles.Num() == 0)
 	{
 		const FString& UserId = LoreSourceControlCached::GetUserId();
@@ -6510,6 +6519,8 @@ bool RunRepositoryStatus(
 		TArray<FLoreSourceControlLock> Locks;
 		if (LoreSourceControlHelpers::RunLockQuery(InRepositoryRoot, BranchId, FString(), OutMessages, OutWarnings, OutErrors, Locks))
 		{
+			bHasLockStatus = true;
+
 			for (const FLoreSourceControlLock& Lock : Locks)
 			{
 				const FString& AbsolutePath = Lock.AbsolutePath;
@@ -6538,11 +6549,14 @@ bool RunRepositoryStatus(
 		}
 	}
 
+	bool bHasHeadStatus = false;
 	if (!bSkipHeadStatus && InFiles.Num() == 0)
 	{
 		TSet<FString> QueryFiles;
 		if (LoreSourceControlHelpers::RunHeadQuery(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, QueryFiles))
 		{
+			bHasHeadStatus = true;
+
 			for (const FString& AbsolutePath : QueryFiles)
 			{
 				if (FLoreSourceControlState* State = States.Find(AbsolutePath))
@@ -6620,12 +6634,12 @@ bool RunRepositoryStatus(
 	if (!bSkipLockStatus && InFiles.Num() > 0)
 	{
 		const FString& LocalBranchId = LoreSourceControlCached::GetLocalBranchId(InRepositoryRoot);
-		LoreSourceControlHelpers::RunLockStatus(InRepositoryRoot, LocalBranchId, OutMessages, OutWarnings, OutErrors, OutStates);
+		bHasLockStatus = LoreSourceControlHelpers::RunLockStatus(InRepositoryRoot, LocalBranchId, OutMessages, OutWarnings, OutErrors, OutStates);
 	}
 
 	if (!bSkipHeadStatus && InFiles.Num() > 0)
 	{
-		LoreSourceControlHelpers::RunHeadStatus(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutStates);
+		bHasHeadStatus = LoreSourceControlHelpers::RunHeadStatus(InRepositoryRoot, OutMessages, OutWarnings, OutErrors, OutStates);
 	}
 
 	for (FLoreSourceControlState& State : OutStates)
@@ -6646,8 +6660,9 @@ bool RunRepositoryStatus(
 			}
 		}
 
-		// Differentiate between extended and non-extended states.
-		State.bExtended = !bSkipLockStatus;
+		// Differentiate between states with and without lock / head status.
+		State.bHasLockStatus = bHasLockStatus;
+		State.bHasHeadStatus = bHasHeadStatus;
 	}
 
 	return true;
@@ -6800,6 +6815,7 @@ bool RunRepositoryStatusRemote(
 		Args
 			.SetStaged(false)
 			.SetScan(false)
+			.SetRevisionOnly(true)
 			.SetSyncPoint(LoreSourceControlCached::GetBranchCategory(InRepositoryRoot) == ID_BranchCategory_Personal);
 
 		FLoreEventCallbackConfig Callback(Handler, 0, GetDefaultFoldChannels());

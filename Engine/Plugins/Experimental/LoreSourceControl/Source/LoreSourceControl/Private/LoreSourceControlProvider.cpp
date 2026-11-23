@@ -1811,7 +1811,8 @@ void FLoreSourceControlProvider::UpdateLockCache(const TArray<FString>& InLocked
 				State->OtherUserLockedId.Empty();
 
 				UpdatedStates.Add(*State);
-				UpdatedStates.Last().bExtended = true;
+				UpdatedStates.Last().bHasLockStatus = true;
+				UpdatedStates.Last().bHasHeadStatus = true;
 			}
 		}
 
@@ -1832,7 +1833,8 @@ void FLoreSourceControlProvider::UpdateLockCache(const TArray<FString>& InLocked
 				State->OtherUserLockedId = !bLockByCurrentUser ? OwnerId : FString();
 
 				UpdatedStates.Add(*State);
-				UpdatedStates.Last().bExtended = true;
+				UpdatedStates.Last().bHasLockStatus = true;
+				UpdatedStates.Last().bHasHeadStatus = true;
 			}
 		}
 
