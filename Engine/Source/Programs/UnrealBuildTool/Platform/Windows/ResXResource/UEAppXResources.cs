@@ -51,6 +51,12 @@ namespace UnrealBuildTool
 		public string TargetOSVersion { get; set; }
 
 		/// <summary>
+		/// If true, a culture missing a per-culture string override falls back to the default culture string
+		/// If false, it will be omitted
+		/// </summary>
+		public bool bFallBackMissingCultureStringsToDefault { get; set; }
+
+		/// <summary>
 		/// Create a new instance
 		/// </summary>
 		public UEAppXResources(ILogger InLogger, FileReference InMakePriExe)
@@ -60,6 +66,7 @@ namespace UnrealBuildTool
 			ProjectBinaryResourceDirectories = new();
 			EngineFallbackBinaryResourceDirectories = new();
 			TargetOSVersion = "10.0.0";
+			bFallBackMissingCultureStringsToDefault = true;
 
 			if (FileReference.Exists(MakePriExe) == false)
 			{
@@ -442,6 +449,10 @@ namespace UnrealBuildTool
 				if (ThisCultureResources.SourceStrings.TryGetValue(ConfigKey, out string? CultureString) && !String.IsNullOrEmpty(CultureString))
 				{
 					ThisCultureResources.StringResources.Add(ResourceEntryName, CultureString + ValueSuffix);
+				}
+				else if (bFallBackMissingCultureStringsToDefault)
+				{
+					ThisCultureResources.StringResources.Add(ResourceEntryName, DefaultCultureString + ValueSuffix);
 				}
 			}
 
