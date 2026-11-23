@@ -52,9 +52,16 @@ namespace EpicGames.UHT.Types
 		{
 		}
 
+		public UhtType(UhtType source, UhtType? outer)
+		{
+		}
+
 		public virtual void Write(UhtInputCacheWriter writer)
 		{
 		}
+
+		// Virtual rather than abstract as in EpicGames.UHT, so test types the generator doesn't process still compile.
+		public virtual UhtType Clone(UhtType outer) => throw new NotSupportedException();
 	}
 }
 

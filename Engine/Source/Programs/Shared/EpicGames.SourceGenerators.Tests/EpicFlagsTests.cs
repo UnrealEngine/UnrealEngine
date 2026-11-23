@@ -92,8 +92,8 @@ public static class Probe
 ";
 		GeneratorResult result = EpicFlagsTestHarness.Run(Source);
 		result.AssertNoErrors();
-		Assert.Contains(result.GeneratedText, "public static partial class MyFlagsExtensions");
-		Assert.Contains(result.GeneratedText, "extension(global::MyApp.MyFlags inFlags)");
+		Assert.Contains("public static partial class MyFlagsExtensions", result.GeneratedText);
+		Assert.Contains("extension(global::MyApp.MyFlags inFlags)", result.GeneratedText);
 
 		Assembly assembly = result.EmitAndLoad();
 		Type probe = assembly.GetType("MyApp.Probe")!;
@@ -156,9 +156,9 @@ namespace MyApp
 ";
 		GeneratorResult result = EpicFlagsTestHarness.Run(Source);
 		result.AssertNoErrors();
-		Assert.Contains(result.GeneratedText, "internal static partial class GlobalFlagsExtensions");
-		Assert.Contains(result.GeneratedText, "internal static partial class NestedFlagsExtensions");
-		Assert.Contains(result.GeneratedText, "extension(global::MyApp.Outer.NestedFlags inFlags)");
+		Assert.Contains("internal static partial class GlobalFlagsExtensions", result.GeneratedText);
+		Assert.Contains("internal static partial class NestedFlagsExtensions", result.GeneratedText);
+		Assert.Contains("extension(global::MyApp.Outer.NestedFlags inFlags)", result.GeneratedText);
 	}
 
 	[TestMethod]
@@ -211,7 +211,7 @@ public enum NotFlags { None = 0, A = 1 }
 		GeneratorResult result = EpicFlagsTestHarness.Run(Source);
 		result.AssertNoErrors();
 		Assert.HasCount(1, result.DiagnosticsWithId("EPFL002"));
-		Assert.Contains(result.GeneratedText, "public static partial class NotFlagsExtensions");
+		Assert.Contains("public static partial class NotFlagsExtensions", result.GeneratedText);
 	}
 
 	private static bool Invoke(Type type, string name, params object[] args) =>
