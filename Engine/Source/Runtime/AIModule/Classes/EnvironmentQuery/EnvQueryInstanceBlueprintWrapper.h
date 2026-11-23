@@ -85,6 +85,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AI|EQS")
 	AIMODULE_API void SetNamedParam(FName ParamName, float Value);
 
+	/**
+	 * Returns the query's status: Processing while it runs, then the status it finished with (Success, Failed, Aborted,
+	 * OwnerLost or MissingParam), as OnQueryFinished reports it.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
+	AIMODULE_API TEnumAsByte<EEnvQueryStatus::Type> GetQueryStatus() const;
+
+	/** Returns true once the query has finished, whatever its status. */
+	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
+	AIMODULE_API bool IsQueryFinished() const;
+
+	/**
+	 * Aborts the query if it is still running, so it stops using the EQS time budget; it then finishes with status Aborted.
+	 * @return True if the query was running and is now aborted, false if it had already finished.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "AI|EQS")
+	AIMODULE_API bool AbortQuery();
+
 	AIMODULE_API void SetInstigator(const UObject* Object);
 
 	/** Used in UMassEQSBlueprintLibrary::GetEnviromentQueryResultAsEntityInfo */

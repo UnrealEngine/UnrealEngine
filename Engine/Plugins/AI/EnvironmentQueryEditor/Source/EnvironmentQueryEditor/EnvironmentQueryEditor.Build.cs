@@ -6,11 +6,18 @@ public class EnvironmentQueryEditor : ModuleRules
 {
 	public EnvironmentQueryEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"AIModule",
+				"EditorSubsystem",
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"AIGraph",
-				"AIModule",
 				"AssetDefinition",
 				"Core",
 				"CoreUObject",
