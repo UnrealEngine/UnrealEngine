@@ -49,6 +49,8 @@ protected:
 		Prompt += TEXT("  - Take property names from GetNodeTypeInfo, never from memory: many come from base classes (parameter nodes use ParameterName, not Name).\n");
 		Prompt += TEXT("  - Values are export text strings; a whole value must parse (\"0.5\", not \"half\" or \"0.5 cm\"). Read them back with GetNodeInfo.\n");
 		Prompt += TEXT("  - Setting some properties (a mesh, a switch's type) rebuilds the node's pins: call GetNodeInfo again before linking.\n");
+		Prompt += TEXT("  - GetGraphInfo lists each pin's path, type and links only. Its settings and editing options (Properties, AllowedPinTypes,\n");
+		Prompt += TEXT("    bIsHidden, bCanRename, bCanRemove, NumLayouts...) are in the node's PinDetails, which GetNodeInfo returns.\n");
 		Prompt += TEXT("  - Pins can have settings (a pin's Properties, set with SetPinProperties) and be hidden (SetPinHidden). A Mesh Section texture\n");
 		Prompt += TEXT("    only receives images from projections or modifiers (e.g. an Extend Mesh Section's) if its pin's PinMode is Mutable, or\n");
 		Prompt += TEXT("    Default with the node's TextureParametersMode Mutable; otherwise the compiler drops them, and their parameters, silently.\n");
