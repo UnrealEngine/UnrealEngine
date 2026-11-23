@@ -18,6 +18,7 @@ class FExtender;
 class FMenuBuilder;
 class FSpawnTabArgs;
 class FTabManager;
+class FUICommandList;
 class IDetailsView;
 class SBorder;
 class SDockTab;
@@ -119,6 +120,8 @@ namespace UE::Editor::DataStorage
 		 */
 		UE_API void RequestForceRefresh();
 
+		UE_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	private:
 		/** Construct the search box above the grid, and the grid below it */
 		TSharedRef<SWidget> ConstructGridPanel();
@@ -142,6 +145,9 @@ namespace UE::Editor::DataStorage
 		
 		/** Save the packages the spreadsheet's rows live in */
 		void HandleSaveClicked();
+
+		/** The Save command: commits a pending cell edit, then saves if anything is dirty */
+		void HandleSaveCommand();
 		
 		/** Whether any of the rows' packages have unsaved changes */
 		bool CanSave() const;
@@ -220,6 +226,9 @@ namespace UE::Editor::DataStorage
 
 		/** The packages Save writes */
 		TArray<TWeakObjectPtr<UPackage>> EditedPackages;
+
+		/** Maps FTedsSpreadsheetCommands to their handlers */
+		TSharedPtr<FUICommandList> CommandList;
 	};
 }
 

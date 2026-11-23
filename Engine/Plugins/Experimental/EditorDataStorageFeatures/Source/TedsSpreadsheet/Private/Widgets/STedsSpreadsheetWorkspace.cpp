@@ -9,6 +9,8 @@
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -18,6 +20,7 @@
 #include "PropertyEditorModule.h"
 #include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
+#include "TedsSpreadsheetCommands.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/UObjectGlobals.h"
@@ -120,6 +123,9 @@ namespace UE::Editor::DataStorage
 		Grid->SetCellAccessibilityDelegate(InArgs._CellAccessibilityDelegate);
 		Grid->SetResolveCellOwnerAndPropertyDelegate(InArgs._ResolveCellOwnerAndProperty);
 		Grid->SetOnRowsChangedDelegate(FSimpleDelegate::CreateSP(this, &STedsSpreadsheetWorkspace::RequestSelectionRefresh));
+		
+		CommandList = MakeShared<FUICommandList>();
+		CommandList->MapAction(FTedsSpreadsheetCommands::Get().Save, FExecuteAction::CreateSP(this, &STedsSpreadsheetWorkspace::HandleSaveCommand));
 		
 		DetailsPanel = SNew(SScrollBox)
 			+ SScrollBox::Slot()
@@ -276,6 +282,25 @@ namespace UE::Editor::DataStorage
 			});
 	}
 	
+	FReply STedsSpreadsheetWorkspace::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+	{
+		return CommandList->ProcessCommandBindings(InKeyEvent) ? FReply::Handled() : SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+
+	void STedsSpreadsheetWorkspace::HandleSaveCommand()
+	{
+		// Commits any in-progress cell edit, refreshes the packages, then saves them
+		if (Grid.IsValid() && Grid->HasFocusedDescendants())
+		{
+			FSlateApplication::Get().SetKeyboardFocus(Grid->GetListView(), EFocusCause::SetDirectly);
+		}
+		RefreshEditedPackages();
+		if (CanSave())
+		{
+			HandleSaveClicked();
+		}
+	}
+
 	void STedsSpreadsheetWorkspace::HandleSaveClicked()
 	{
 		// Rows may have arrived since construction
