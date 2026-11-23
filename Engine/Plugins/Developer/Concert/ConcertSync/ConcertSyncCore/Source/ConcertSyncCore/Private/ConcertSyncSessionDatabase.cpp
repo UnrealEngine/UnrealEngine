@@ -4,6 +4,7 @@
 
 #include "ConcertSyncSessionDatabase.h"
 #include "ConcertFileCache.h"
+#include "ConcertPackageValidation.h"
 #include "ConcertLogGlobal.h"
 #include "ConcertSyncSessionTypes.h"
 #include "ConcertUtil.h"
@@ -423,6 +424,24 @@ FString GetDataFilename(const FString InPackageName, const int64 InRevision)
 FString GetDataFilename(const FName InPackageName, const int64 InRevision)
 {
 	return GetDataFilename(InPackageName.ToString(), InRevision);
+}
+
+/**
+ * Joins a blob filename onto the session's package directory. The filename is derived from a package name that may
+ * have come from a remote endpoint (or from a database written before remote names were validated), so the result
+ * is rejected if it would resolve outside of that directory.
+ */
+bool TryGetContainedDataPathname(const FString& InSessionPath, const FString& InDataFilename, FString& OutPathname)
+{
+	const FString DataPath = GetDataPath(InSessionPath);
+	FString Pathname = DataPath / InDataFilename;
+	if (InDataFilename.Contains(TEXT(":")) || !UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(Pathname, DataPath))
+	{
+		UE_LOGF(LogConcert, Warning, "Rejected package blob '%ls': it resolves outside of '%ls'.", *InDataFilename, *DataPath);
+		return false;
+	}
+	OutPathname = MoveTemp(Pathname);
+	return true;
 }
 
 /** Internally used by WritePackageBlob() - write the serialized package header. */
@@ -2737,7 +2756,11 @@ bool FConcertSyncSessionDatabase::SetPackageEvent(const int64 InPackageEventId, 
 
 	if (InPackageDataStream) // If !MetaDataOnly
 	{
-		const FString DstPackagBlobPathname = PackageDataUtil::GetDataPath(SessionPath) / PackageDataFilename;
+		FString DstPackagBlobPathname;
+		if (!PackageDataUtil::TryGetContainedDataPathname(SessionPath, PackageDataFilename, DstPackagBlobPathname))
+		{
+			return false;
+		}
 		if (!SavePackage(DstPackagBlobPathname, InPackageInfo, *InPackageDataStream))
 		{
 			return false;
@@ -2781,7 +2804,13 @@ bool FConcertSyncSessionDatabase::GetPackageEvent(const int64 InPackageEventId, 
 	FConcertSyncPackageEventData PackageEventSrc;
 	if (Statements->GetPackageEventForId(InPackageEventId, PackageEventSrc.MetaData.PackageRevision, PackageEventSrc.MetaData.PackageInfo, DataFilename))
 	{
-		const FString PackageDataPathname = PackageDataUtil::GetDataPath(SessionPath) / DataFilename;
+		FString PackageDataPathname;
+		if (!PackageDataUtil::TryGetContainedDataPathname(SessionPath, DataFilename, PackageDataPathname))
+		{
+			// Return the event without its data rather than failing, so enumeration and session migration carry on with the other activities.
+			PackageEventFn(PackageEventSrc);
+			return true;
+		}
 		return LoadPackage(PackageDataPathname, [&PackageEventSrc, &PackageEventFn](FConcertPackageDataStream& InPackageDataStream)
 		{
 			PackageEventSrc.PackageDataStream = InPackageDataStream;
@@ -2844,7 +2873,12 @@ bool FConcertSyncSessionDatabase::EnumerateHeadRevisionPackageData(TFunctionRef<
 			if (Statements->GetPackageDataForRevision(InPackageNameId, PackageHeadRevision, PackageInfo, DataFilename))
 			{
 				bool bContinue = true;
-				const FString PackageBlobPathname = PackageDataUtil::GetDataPath(SessionPath) / DataFilename;
+				FString PackageBlobPathname;
+				if (!PackageDataUtil::TryGetContainedDataPathname(SessionPath, DataFilename, PackageBlobPathname))
+				{
+					// Skip the poisoned entry rather than failing the whole enumeration, which would block every other package from syncing.
+					return ESQLitePreparedStatementExecuteRowResult::Continue;
+				}
 				if (LoadPackage(PackageBlobPathname, [&bContinue, &InCallback, &PackageInfo](FConcertPackageDataStream& InPackageDataStream){ bContinue = InCallback(PackageInfo, InPackageDataStream); }))
 				{
 					return bContinue ? ESQLitePreparedStatementExecuteRowResult::Continue : ESQLitePreparedStatementExecuteRowResult::Stop;
@@ -2894,7 +2928,11 @@ bool FConcertSyncSessionDatabase::GetPackageDataForRevision(const FName InPackag
 {
 	return HandleRequestPackageRequest(InPackageName, InPackageRevision, [this, InPackageDataCallback](FConcertPackageInfo PackageInfo, FString DataFilename)
 	{
-		const FString PackageDataPathname = PackageDataUtil::GetDataPath(SessionPath) / DataFilename;
+		FString PackageDataPathname;
+		if (!PackageDataUtil::TryGetContainedDataPathname(SessionPath, DataFilename, PackageDataPathname))
+		{
+			return false;
+		}
 		return LoadPackage(PackageDataPathname, [&PackageInfo, InPackageDataCallback](FConcertPackageDataStream& InPackageDataStream)
 		{
 			InPackageDataCallback(PackageInfo, InPackageDataStream);
@@ -2907,7 +2945,11 @@ TOptional<int64> FConcertSyncSessionDatabase::GetPackageSizeForRevision(const FN
 	TOptional<int64> Result;
 	HandleRequestPackageRequest(InPackageName, InPackageRevision, [this, &Result](FConcertPackageInfo PackageInfo, FString DataFilename)
 	{
-		const FString PackageDataPathname = PackageDataUtil::GetDataPath(SessionPath) / DataFilename;
+		FString PackageDataPathname;
+		if (!PackageDataUtil::TryGetContainedDataPathname(SessionPath, DataFilename, PackageDataPathname))
+		{
+			return true;
+		}
 		const int64 FileSize = IFileManager::Get().FileSize(*PackageDataPathname);
 		if (FileSize >= 0)
 		{

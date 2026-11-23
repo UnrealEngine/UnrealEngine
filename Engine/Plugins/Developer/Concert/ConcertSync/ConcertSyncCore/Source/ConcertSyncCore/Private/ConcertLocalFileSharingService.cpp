@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ConcertLocalFileSharingService.h"
+#include "ConcertPackageValidation.h"
 #include "HAL/FileManager.h"
 #include "ConcertUtil.h"
 #include "Misc/Guid.h"
@@ -117,6 +118,13 @@ bool FConcertLocalFileSharingService::Publish(FArchive& SrcAr, int64 Size, FStri
 
 TSharedPtr<FArchive> FConcertLocalFileSharingService::CreateReader(const FString& InFileId)
 {
+	// The file id arrives from a remote endpoint and the reader deletes the file once consumed, so only accept files in the share.
+	if (!UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileId, SharedRootPathname))
+	{
+		UE_LOGF(LogConcert, Warning, "LocalFileSharingService - Rejected reader for '%ls': it is not under '%ls'.", *InFileId.ReplaceCharWithEscapedChar(), *SharedRootPathname);
+		return nullptr;
+	}
+
 	if (IFileManager::Get().FileExists(*InFileId))
 	{
 		// Delete the files when the archive goes out of scope, so that consumed files don't use too much space.

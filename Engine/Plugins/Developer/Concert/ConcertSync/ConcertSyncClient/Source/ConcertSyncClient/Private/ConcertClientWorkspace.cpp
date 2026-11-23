@@ -17,6 +17,7 @@
 #include "ConcertClientSettings.h"
 #include "ConcertSyncClientUtil.h"
 #include "ConcertLogGlobal.h"
+#include "ConcertPackageValidation.h"
 #include "ConcertWorkspaceData.h"
 #include "ConcertWorkspaceMessages.h"
 #include "ConcertClientDataStore.h"
@@ -1011,9 +1012,22 @@ void FConcertClientWorkspace::HandleWorkspaceSyncActivityEvent(const FConcertSes
 		break;
 
 	case EConcertSyncActivityEventType::Package:
+	{
 		check(ActivityPayload.GetStruct()->IsChildOf(FConcertSyncPackageActivity::StaticStruct()));
-		SetPackageActivity(*(FConcertSyncPackageActivity*)Activity);
+		const FConcertSyncPackageActivity& PackageActivity = *(FConcertSyncPackageActivity*)Activity;
+
+		// SetPackageActivity writes a blob named after the package into the session database before the package
+		// manager ever sees it, so remote package metadata must be validated here.
+		FString InvalidReason;
+		if (!UE::ConcertSyncCore::PackageValidation::IsValidRemotePackageInfo(PackageActivity.EventData.Package.Info, &InvalidReason))
+		{
+			UE_LOGF(LogConcert, Warning, "Rejected package activity '%ls' from endpoint '%ls' (authored by '%ls'): %ls", *LexToString(PackageActivity.ActivityId), *Context.SourceEndpointId.ToString(), *PackageActivity.EndpointId.ToString(), *InvalidReason);
+			break;
+		}
+
+		SetPackageActivity(PackageActivity);
 		break;
+	}
 
 	case EConcertSyncActivityEventType::Replication:
 		check(ActivityPayload.GetStruct()->IsChildOf(FConcertSyncReplicationActivity::StaticStruct()));
@@ -1134,7 +1148,12 @@ void FConcertClientWorkspace::SetPackageActivity(const FConcertSyncPackageActivi
 	// Decide how the package data (part of the package event) is going to be streamed in the database.
 	if (!InPackageActivity.EventData.Package.FileId.IsEmpty())
 	{
-		TSharedPtr<FArchive> PackageDataAr = FileSharingService->CreateReader(InPackageActivity.EventData.Package.FileId); // Package data is available as a shared file.
+		// Package data is available as a shared file. The file sharing service rejects file ids outside of its share.
+		TSharedPtr<FArchive> PackageDataAr = FileSharingService ? FileSharingService->CreateReader(InPackageActivity.EventData.Package.FileId) : nullptr;
+		if (!FileSharingService)
+		{
+			UE_LOGF(LogConcert, Warning, "Package activity '%ls' references shared file '%ls' but file sharing is not available. Only its metadata will be stored.", *LexToString(InPackageActivity.ActivityId), *InPackageActivity.EventData.Package.FileId.ReplaceCharWithEscapedChar());
+		}
 		PackageActivityEventPart.PackageDataStream.DataAr = PackageDataAr.Get();
 		PackageActivityEventPart.PackageDataStream.DataSize = PackageDataAr ? PackageDataAr->TotalSize() : 0;
 		SetPackageActivityFn(PackageActivityBasePart, PackageActivityEventPart);

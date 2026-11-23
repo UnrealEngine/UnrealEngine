@@ -8,6 +8,7 @@
 #include "ConcertSyncClientLiveSession.h"
 #include "ConcertSyncSessionDatabase.h"
 #include "ConcertLogGlobal.h"
+#include "ConcertPackageValidation.h"
 #include "ConcertWorkspaceData.h"
 #include "ConcertWorkspaceMessages.h"
 #include "ConcertSyncClientUtil.h"
@@ -314,8 +315,9 @@ TOptional<FString> FConcertClientPackageManager::GetDeletedPackagePath(FName Pac
 	UE::ConcertSyncClient::IConcertSandbox* Sandbox = SandboxManager.Get();
 	auto ShouldPersistPackageWithExtension = [Sandbox](const FString& PackageName, const FString& Extension) -> TOptional<FString>
 	{
+		// The package name may come from a session database written before remote package names were validated.
 		FString FullPath;
-		if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, FullPath, Extension))
+		if (UE::ConcertSyncCore::PackageValidation::TryGetContainedPackageFilename(*PackageName, Extension, FullPath))
 		{
 			if (Sandbox->DeletedPackageExistsInNonSandbox(FullPath))
 			{
@@ -382,13 +384,18 @@ bool FConcertClientPackageManager::ApplyPackageFilters(const FConcertPackageInfo
 
 void FConcertClientPackageManager::ApplyPackageUpdate(const FConcertPackageInfo& InPackageInfo, FConcertPackageDataStream& InPackageDataStream)
 {
-	// Validate the package name before it reaches the filesystem sinks in SavePackageFile/DeletePackageFile.
-	// The local send path guards on this in HandleLocalPackageEvent, but remotely-received package events are
-	// otherwise unchecked, so a malicious peer could supply a traversal path (e.g. "/Game/../../..") and drive
-	// an arbitrary file write or delete outside the project. IsValidLongPackageName rejects "." characters.
-	if (!FPackageName::IsValidLongPackageName(InPackageInfo.PackageName.ToString()))
+	// Package info reaching this point came from a remote endpoint (possibly via a session database written before
+	// remote metadata was validated) and drives the file writes and deletes in SavePackageFile/DeletePackageFile.
+	FString InvalidReason;
+	if (!UE::ConcertSyncCore::PackageValidation::IsValidRemotePackageInfo(InPackageInfo, &InvalidReason))
 	{
-		UE_LOGF(LogConcert, Warning, "Ignored package update with invalid package name '%ls'.", *InPackageInfo.PackageName.ToString());
+		UE_LOGF(LogConcert, Warning, "Ignored package update for '%ls': %ls", *InPackageInfo.PackageName.ToString(), *InvalidReason);
+		return;
+	}
+	FText UnmountedReason;
+	if (!FPackageName::IsValidLongPackageName(InPackageInfo.PackageName.ToString(), /*bIncludeReadOnlyRoots*/false, &UnmountedReason))
+	{
+		UE_LOGF(LogConcert, Warning, "Ignored package update for '%ls': %ls", *InPackageInfo.PackageName.ToString(), *UnmountedReason.ToString());
 		return;
 	}
 
@@ -579,9 +586,14 @@ void FConcertClientPackageManager::SavePackageFile(const FConcertPackageInfo& Pa
 	FString PackageName = PackageInfo.PackageName.ToString();
 	ConcertSyncClientUtil::FlushPackageLoading(PackageName);
 
-	// Convert long package name to filename
+	// Convert long package name to filename. Package data must be written with a package extension, never to an extensionless file.
 	FString PackageFilename;
-	bool bSuccess = FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilename, PackageInfo.PackageFileExtension);
+	bool bSuccess = !PackageInfo.PackageFileExtension.IsEmpty()
+		&& UE::ConcertSyncCore::PackageValidation::TryGetContainedPackageFilename(PackageInfo.PackageName, PackageInfo.PackageFileExtension, PackageFilename);
+	if (!bSuccess)
+	{
+		UE_LOGF(LogConcert, Warning, "Ignored package data for '%ls' with extension '%ls': it does not resolve to a package file in a mounted content directory.", *PackageName, *PackageInfo.PackageFileExtension);
+	}
 	if (bSuccess)
 	{
 		// Overwrite the file on disk
@@ -610,7 +622,7 @@ void FConcertClientPackageManager::DeletePackageFile(const FConcertPackageInfo& 
 
 	// Convert long package name to filename
 	FString PackageFilenameWildcard;
-	bool bSuccess = FPackageName::TryConvertLongPackageNameToFilename(PackageName, PackageFilenameWildcard, TEXT(".*"));
+	bool bSuccess = UE::ConcertSyncCore::PackageValidation::TryGetContainedPackageFilename(PackageInfo.PackageName, TEXT(".*"), PackageFilenameWildcard);
 	if (bSuccess)
 	{
 		// Delete the file on disk

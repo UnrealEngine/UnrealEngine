@@ -2,6 +2,7 @@
 
 #include "ConcertCloudFileSharingService.h"
 
+#include "ConcertPackageValidation.h"
 #include "HAL/FileManager.h"
 #include "ConcertUtil.h"
 #include "Misc/Guid.h"
@@ -70,8 +71,10 @@ FString FConcertCloudFileSharingService::GetPath() const
 void FConcertCloudFileSharingService::Delete(const FString& InFileOrDirectory)
 {
 	FString FileOrDirectory = FPaths::ConvertRelativePathToFull(InFileOrDirectory);
-	if (!(FPaths::IsUnderDirectory(FileOrDirectory, SharedRootPathname) || FPaths::IsSamePath(FileOrDirectory, SharedRootPathname)))
+	// The challenge file path is supplied by the server, so only delete the share itself or something strictly inside it.
+	if (!(FPaths::IsSamePath(FileOrDirectory, SharedRootPathname) || UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileOrDirectory, SharedRootPathname)))
 	{
+		UE_LOGF(LogConcert, Warning, "ConcertCloudFileSharingService - Refused to delete '%ls': it is not under '%ls'.", *InFileOrDirectory.ReplaceCharWithEscapedChar(), *SharedRootPathname);
 		return;
 	}
 
@@ -155,8 +158,15 @@ bool FConcertCloudFileSharingService::Publish(FArchive& SrcAr, int64 Size, FStri
 
 TSharedPtr<FArchive> FConcertCloudFileSharingService::CreateReader(const FString& InFileId)
 {
+	// The file id arrives from a remote endpoint, so only accept files in the share.
+	if (!UE::ConcertSyncCore::PackageValidation::IsPathUnderDirectory(InFileId, SharedRootPathname))
+	{
+		UE_LOGF(LogConcert, Warning, "ConcertCloudFileSharingService - Rejected reader for '%ls': it is not under '%ls'.", *InFileId.ReplaceCharWithEscapedChar(), *SharedRootPathname);
+		return nullptr;
+	}
+
 	FString FullInFileId = FPaths::ConvertRelativePathToFull(InFileId);
-	if (FPaths::IsUnderDirectory(FullInFileId, SharedRootPathname) && IFileManager::Get().FileExists(*FullInFileId))
+	if (IFileManager::Get().FileExists(*FullInFileId))
 	{
 		UE_LOGF(LogConcert, Verbose, "ConcertCloudFileSharingService - Creating reader for %ls.", *FullInFileId);
 		return MakeShareable(IFileManager::Get().CreateFileReader(*FullInFileId));

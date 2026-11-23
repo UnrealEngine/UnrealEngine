@@ -12,6 +12,7 @@
 #include "ConcertServerDataStore.h"
 #include "ConcertLogGlobal.h"
 #include "ConcertPackageEvents.h"
+#include "ConcertPackageValidation.h"
 #include "ConcertUtil.h"
 #include "Replication/Messages/ReplicationActivity.h"
 #include "Serialization/MemoryReader.h"
@@ -370,6 +371,13 @@ void FConcertServerWorkspace::HandleSyncRequestedEvent(const FConcertSessionCont
 
 void FConcertServerWorkspace::HandlePackageTransmissionStartEvent(const FConcertSessionContext& Context, const FConcertPackageTransmissionStartEvent& Event)
 {
+	FString InvalidReason;
+	if (!UE::ConcertSyncCore::PackageValidation::IsValidRemotePackageInfo(Event.PackageInfo, &InvalidReason))
+	{
+		UE_LOGF(LogConcert, Warning, "Rejected package transmission from endpoint '%ls': %ls", *Context.SourceEndpointId.ToString(), *InvalidReason);
+		return;
+	}
+
 	if (EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages)
 		&& ensureMsgf(Event.PackageNumBytes > 0, TEXT("Client sent invalid message")))
 	{
@@ -383,6 +391,53 @@ void FConcertServerWorkspace::HandlePackageUpdateEvent(const FConcertSessionCont
 	if (!EnumHasAnyFlags(LiveSession->GetSessionFlags(), EConcertSyncSessionFlags::EnablePackages))
 	{
 		return;
+	}
+
+	auto CloseTransmission = [&Context, &Event]()
+	{
+		if (Event.Package.HasPackageData())
+		{
+			const UE::ConcertSyncCore::ConcertPackageEvents::FConcertRejectSendPackageParams Params {{{ Event.TransmissionId, Event.Package.Info, Context.SourceEndpointId }, Context.MessageId}};
+			UE::ConcertSyncCore::ConcertPackageEvents::OnRejectRemoteSendPackage().Broadcast(Params);
+		}
+	};
+
+	auto RejectPackageUpdate = [this, &Context, &Event, &CloseTransmission]()
+	{
+		CloseTransmission();
+
+		// Queue a rejection event so that the client will re-load the head-revision of the package
+		SyncCommandQueue->QueueCommand(Context.SourceEndpointId, [this, PackageName = Event.Package.Info.PackageName](const FConcertServerSyncCommandQueue::FSyncCommandContext& InSyncCommandContext, const FGuid& InEndpointId)
+		{
+			FConcertPackageRejectedEvent PackageRejectedEvent;
+			PackageRejectedEvent.PackageName = PackageName;
+			LiveSession->GetSession().SendCustomEvent(PackageRejectedEvent, InEndpointId, EConcertMessageFlags::ReliableOrdered);
+		});
+	};
+
+	// Validate before taking the lock: the package name becomes a path in the session database.
+	// No FConcertPackageRejectedEvent is queued because its package name would be the attacker-controlled one,
+	// but the transmission entry is closed since its start event may have carried different package info.
+	FString InvalidReason;
+	if (!UE::ConcertSyncCore::PackageValidation::IsValidRemotePackageInfo(Event.Package.Info, &InvalidReason))
+	{
+		UE_LOGF(LogConcert, Warning, "Rejected package update from endpoint '%ls': %ls", *Context.SourceEndpointId.ToString(), *InvalidReason);
+		CloseTransmission();
+		return;
+	}
+
+	// The file sharing service validates the file id when it opens it. If it refuses, or the file is gone, the
+	// update cannot be recorded with its data, so reject it and let the client re-load the head revision.
+	TSharedPtr<FArchive> SharedFileAr;
+	if (!Event.Package.FileId.IsEmpty())
+	{
+		SharedFileAr = GetPackageDataStream(Event.Package);
+		if (!SharedFileAr)
+		{
+			UE_LOGF(LogConcert, Warning, "Rejected package update for '%ls' from endpoint '%ls': its shared file could not be opened.", *Event.Package.Info.PackageName.ToString(), *Context.SourceEndpointId.ToString());
+			RejectPackageUpdate();
+			return;
+		}
 	}
 
 	// Consider acquiring lock on asset saving an explicit lock
@@ -426,7 +481,7 @@ void FConcertServerWorkspace::HandlePackageUpdateEvent(const FConcertSessionCont
 
 			if (!bActivityAdded)
 			{
-				TSharedPtr<FArchive> PackageDataAr = GetPackageDataStream(Event.Package);
+				TSharedPtr<FArchive> PackageDataAr = SharedFileAr ? SharedFileAr : GetPackageDataStream(Event.Package);
 				FConcertPackageDataStream PackageDataStream { 
 					PackageDataAr.Get(),
 					PackageDataAr ? PackageDataAr->TotalSize() : 0,
@@ -447,19 +502,8 @@ void FConcertServerWorkspace::HandlePackageUpdateEvent(const FConcertSessionCont
 	}
 	else
 	{
-		if (Event.Package.HasPackageData())
-		{
-			const UE::ConcertSyncCore::ConcertPackageEvents::FConcertRejectSendPackageParams Params {{{ Event.TransmissionId, Event.Package.Info, Context.SourceEndpointId }, Context.MessageId}};
-			UE::ConcertSyncCore::ConcertPackageEvents::OnRejectRemoteSendPackage().Broadcast(Params);
-		}
-		
-		// If the client didn't have the lock, then queue a rejection event so that the client will re-load the head-revision of the package
-		SyncCommandQueue->QueueCommand(Context.SourceEndpointId, [this, PackageName = Event.Package.Info.PackageName](const FConcertServerSyncCommandQueue::FSyncCommandContext& InSyncCommandContext, const FGuid& InEndpointId)
-		{
-			FConcertPackageRejectedEvent PackageRejectedEvent;
-			PackageRejectedEvent.PackageName = PackageName;
-			LiveSession->GetSession().SendCustomEvent(PackageRejectedEvent, InEndpointId, EConcertMessageFlags::ReliableOrdered);
-		});
+		// The client didn't have the lock
+		RejectPackageUpdate();
 	}
 }
 
