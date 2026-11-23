@@ -47,6 +47,7 @@
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMVerseClass.h"
 #include "VerseVM/VVMVerseFunction.h"
+#include "VerseVM/VVMVerseHangDetection.h"
 
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/SourceProject/SourceFileProject.h"
@@ -291,6 +292,15 @@ static TDecidesInvokeResult<FunctorType> InvokeDecides(AUTORTFM_IMPLICIT_ENABLE 
 		[&Functor](FDecidesContext DecidesContext) -> TDecidesInvokeResult<FunctorType> {
 			return Functor(DecidesContext);
 		});
+}
+
+// The per-test content scope guard counts its whole lifetime against the script hang threshold. A full collection runs no
+// Verse and can take seconds when CI runs several test processes at once, so it is excluded as overhead.
+static void CollectGarbageAsHangDetectionOverhead()
+{
+	VerseHangDetection::BeginOverheadScope();
+	::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	VerseHangDetection::EndOverheadScope();
 }
 
 #if WITH_VERSE_VM
@@ -2385,32 +2395,32 @@ void FExecutionResultTestFixture::Define()
 				ClassWithAnyRoot->AddToRoot();
 
 				ClassWithAnyRoot->SetToInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->SetToOptionInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->SetToArrayOfInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->SetToMapFromInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->SetToMapToInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->SetToTupleOfInstance(EXEC_CONTEXT, ClassWithAnyLeaf);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->Anything.Set(FVerseValue{FVerseValue::EConstruct::UninitializedValue},
 					ClassWithAnyRoot);
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 				SOL_TEST_TRUE(!ClassWithAnyLeafWeakPtr.IsValid());
 
 				ClassWithAnyRoot->RemoveFromRoot();
@@ -2427,7 +2437,7 @@ void FExecutionResultTestFixture::Define()
 				{
 					verse::class_with_closure* ClassWithRoot = WrappedClassWithRoot.GetValue().GetValue();
 					ClassWithRoot->AddToRoot();
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_TRUE(WeakClassWithClosure.IsValid());
 					ClassWithRoot->RemoveFromRoot();
 				}
@@ -2530,7 +2540,7 @@ void FExecutionResultTestFixture::Define()
 					verse::native_struct_with_destructor Arg;
 					Arg.Property = FObservablyDestructed(&Count);
 					TIfNoRuntimeError<int64> Result = verse::NativeStructWithDestructor::TestInput(EXEC_CONTEXT, Arg);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_VAL_WAS_RETURNED_AND_EQUALS(Result, 6);
 					// `Arg` +
 					// `TestInput(Arg:native_struct_with_destructor)` +
@@ -2592,7 +2602,7 @@ void FExecutionResultTestFixture::Define()
 					verse::native_struct_with_destructor_vni Arg;
 					Arg.Property = FObservablyDestructed(&Count);
 					TIfNoRuntimeError<int64> Result = verse::NativeStructWithDestructor_vni::TestInput(EXEC_CONTEXT, Arg);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_VAL_WAS_RETURNED_AND_EQUALS(Result, 6);
 					// `Arg` +
 					// `TestInput(Arg:native_struct_with_destructor_vni)` +
@@ -2666,7 +2676,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property5 = FObservablyDestructed(&Count);
 					verse::native_struct_with_extra_properties ReturnValue;
 					EVerseNativeCallResult Validity = verse::NativeStructWithExtraProperties::TestIO(EXEC_CONTEXT, Arg, ReturnValue);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_TRUE(Validity == EVerseNativeCallResult::Valid);
 					if (Validity == EVerseNativeCallResult::Valid)
 					{
@@ -2698,7 +2708,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property5 = FObservablyDestructed(&Count);
 					verse::native_struct_with_extra_properties ReturnValue;
 					EVerseNativeCallResult Validity = This->TestIO(EXEC_CONTEXT, Arg, ReturnValue);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_TRUE(Validity == EVerseNativeCallResult::Valid);
 					if (Validity == EVerseNativeCallResult::Valid)
 					{
@@ -2749,7 +2759,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property5 = FObservablyDestructed(&Count);
 					verse::native_struct_with_extra_properties_vni ReturnValue;
 					EVerseNativeCallResult Validity = verse::NativeStructWithExtraProperties_vni::TestIO(EXEC_CONTEXT, Arg, ReturnValue);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_TRUE(Validity == EVerseNativeCallResult::Valid);
 					if (Validity == EVerseNativeCallResult::Valid)
 					{
@@ -2773,7 +2783,7 @@ void FExecutionResultTestFixture::Define()
 					Arg.Property5 = FObservablyDestructed(&Count);
 					verse::native_struct_with_extra_properties_vni ReturnValue;
 					EVerseNativeCallResult Validity = This->TestIO(EXEC_CONTEXT, Arg, ReturnValue);
-					::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+					CollectGarbageAsHangDetectionOverhead();
 					SOL_TEST_TRUE(Validity == EVerseNativeCallResult::Valid);
 					if (Validity == EVerseNativeCallResult::Valid)
 					{
@@ -3352,7 +3362,7 @@ void FExecutionResultTestFixture::Define()
 		It("should mark its closure", [this] {
 			int64 RetVal = 0;
 			FVerseTask Task = verse::SuspendsLoop::F(EXEC_CONTEXT, 5);
-			::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectGarbageAsHangDetectionOverhead();
 			for (int I = 0; I != 5; ++I)
 			{
 				verse::CoroUtils::Tick(1);
@@ -3360,7 +3370,7 @@ void FExecutionResultTestFixture::Define()
 				{
 					RetVal = Task.GetResult<int64>();
 				}
-				::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+				CollectGarbageAsHangDetectionOverhead();
 			}
 			SOL_TEST_EQUAL(RetVal, 5);
 		});
@@ -3439,7 +3449,7 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_TRUE(verse::native_unit_test_lib::bSleepDuringGCTaskAlive);
 
 			// Now run GC while the task is suspended
-			::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectGarbageAsHangDetectionOverhead();
 
 #if WITH_VERSE_BPVM
 			// For BPVM: Check that the task pointer has not been GC'ed
@@ -3450,7 +3460,7 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_TRUE(!verse::native_unit_test_lib::bSleepDuringGCTaskAlive);
 			verse::native_unit_test_lib::SleepDuringGCCall.Reset();
 
-			::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectGarbageAsHangDetectionOverhead();
 		});
 	});
 
@@ -3465,7 +3475,7 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_TRUE(verse::native_unit_test_lib_vni::bSleepDuringGCTaskAlive);
 
 			// Now run GC while the task is suspended
-			::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectGarbageAsHangDetectionOverhead();
 
 #if WITH_VERSE_BPVM
 			// For BPVM: Check that the task pointer has not been GC'ed
@@ -3476,7 +3486,7 @@ void FExecutionResultTestFixture::Define()
 			SOL_TEST_TRUE(!verse::native_unit_test_lib_vni::bSleepDuringGCTaskAlive);
 			verse::native_unit_test_lib_vni::SleepDuringGCCall.Reset();
 
-			::CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+			CollectGarbageAsHangDetectionOverhead();
 		});
 	});
 
