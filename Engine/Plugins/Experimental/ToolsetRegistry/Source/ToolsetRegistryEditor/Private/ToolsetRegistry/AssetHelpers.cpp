@@ -493,6 +493,15 @@ namespace UE::ToolsetRegistry
 			return Asset;
 		}
 
+		// DoesAssetExist reads only the asset registry, which may not have gathered a package written or synced since it was
+		// populated. IAssetTools::FindAssetByObjectPath also finds those.
+		bool IsFoundByAssetTools(const FString& Path)
+		{
+			FString InternalPath;
+			return AssetScriptingUtils::TryConvertToInternalPath(Path, InternalPath)
+				&& IAssetTools::Get().FindAssetByObjectPath(NormalizeAssetPath(InternalPath)).IsValid();
+		}
+
 		/** Whether the creator can see the asset found at PackageName, or the folder PackageName names when no asset is there. */
 		bool IsVisible(IAssetTools& AssetTools, const FAssetData& Asset, const FString& PackageName)
 		{
@@ -566,7 +575,8 @@ namespace UE::ToolsetRegistry
 		// A trailing slash leaves no asset name for DoesAssetExist to check, which makes it log an
 		// engine error rather than just returning false.
 		const bool bHasAssetName = !Path.EndsWith(TEXT("/"));
-		return (Assets->DoesDirectoryExist(Path) || (bHasAssetName && Assets->DoesAssetExist(Path))) && IsPathVisible(Path);
+		return (Assets->DoesDirectoryExist(Path) || (bHasAssetName && (Assets->DoesAssetExist(Path) || IsFoundByAssetTools(Path))))
+			&& IsPathVisible(Path);
 	}
 
 	bool IsPathVisible(const FString& Path)
