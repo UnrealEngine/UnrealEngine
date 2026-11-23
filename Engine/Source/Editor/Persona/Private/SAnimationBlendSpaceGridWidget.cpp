@@ -28,6 +28,8 @@
 
 #include "Customization/BlendSampleDetails.h"
 #include "AssetRegistry/AssetData.h"
+#include "BlendSpaceController.h"
+#include "BlendSpaceEditorUtils.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Settings/EditorStyleSettings.h"
 
@@ -49,6 +51,8 @@
 #include "ScopedTransaction.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/Commands/UICommandList.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
 
 //UE_DISABLE_OPTIMIZATION
 
@@ -93,16 +97,16 @@ static bool AreSampleIndicesValid(
 //======================================================================================================================
 // Paint a filled triangle
 static void PaintTriangle(
-	const FVector2D&         P0,
-	const FVector2D&         P1,
-	const FVector2D&         P2,
+	const FVector2f&         P0,
+	const FVector2f&         P1,
+	const FVector2f&         P2,
 	const FGeometry&         AllottedGeometry,
 	FLinearColor             Color,
 	const FSlateBrush*       Brush,
 	FSlateWindowElementList& OutDrawElements,
 	int32                    DrawLayerId)
 {
-	const FVector2D* Points[3] = { &P0, &P1, &P2 };
+	const FVector2f* Points[3] = { &P0, &P1, &P2 };
 
 	TArray<FSlateVertex> Vertices;
 	Vertices.Reserve(3);
@@ -125,7 +129,7 @@ static void PaintTriangle(
 // Paints a filled polygon with outline, defined by a set of points which don't need to be sorted.
 // This will handle concave polygons, but only if the centroid lies inside the polygon.
 static void PaintPolygon(
-	TArray<FVector2D>&       Points,
+	TArray<FVector2f>&       Points,
 	const FGeometry&         AllottedGeometry,
 	FLinearColor             FillColor,
 	FLinearColor             OutlineColor,
@@ -157,8 +161,8 @@ static void PaintPolygon(
 		FComparePoints(const FSlateVertex& Mid) : MidPoint(Mid) {}
 		bool operator()(const FSlateVertex& A, const FSlateVertex& B) const
 		{
-			const FVector2D DeltaA = FVector2D(A.Position) - FVector2D(MidPoint.Position);
-			const FVector2D DeltaB = FVector2D(B.Position) - FVector2D(MidPoint.Position);
+			const FVector2f DeltaA = FVector2f(A.Position) - FVector2f(MidPoint.Position);
+			const FVector2f DeltaB = FVector2f(B.Position) - FVector2f(MidPoint.Position);
 			const double AngleA = FMath::Atan2(DeltaA.Y, DeltaA.X);
 			const double AngleB = FMath::Atan2(DeltaB.Y, DeltaB.X);
 			return AngleA < AngleB;
@@ -197,7 +201,7 @@ static void PaintPolygon(
 
 //======================================================================================================================
 static void PaintCircle(
-	const FVector2D&         Centre,
+	const FVector2f&         Centre,
 	const float              Radius,
 	const int32              NumVerts,
 	const FGeometry&         AllottedGeometry,
@@ -209,17 +213,17 @@ static void PaintCircle(
 {
 	// NumVerts needs to be a multiple of 4
 	int32 NumVertsPerSector = ((NumVerts + 3) / 4);
-	TArray<FVector2D> Points;
+	TArray<FVector2f> Points;
 	Points.SetNum(NumVertsPerSector * 4);
 	for (int32 Index = 0 ; Index != NumVertsPerSector ; ++Index)
 	{
 		float Angle = Index * (HALF_PI / NumVertsPerSector);
 		float S, C;
 		FMath::SinCos(&S, &C, Angle);
-		Points[Index + NumVertsPerSector * 0] = Centre + FVector2D(C * Radius, S * Radius);
-		Points[Index + NumVertsPerSector * 1] = Centre + FVector2D(-S * Radius, C * Radius);
-		Points[Index + NumVertsPerSector * 2] = Centre + FVector2D(-C * Radius, -S * Radius);
-		Points[Index + NumVertsPerSector * 3] = Centre + FVector2D(S * Radius, -C * Radius);
+		Points[Index + NumVertsPerSector * 0] = Centre + FVector2f(C * Radius, S * Radius);
+		Points[Index + NumVertsPerSector * 1] = Centre + FVector2f(-S * Radius, C * Radius);
+		Points[Index + NumVertsPerSector * 2] = Centre + FVector2f(-C * Radius, -S * Radius);
+		Points[Index + NumVertsPerSector * 3] = Centre + FVector2f(S * Radius, -C * Radius);
 	}
 	PaintPolygon(Points, AllottedGeometry, FillColor, OutlineColor, Brush, OutDrawElements, DrawLayerId);
 }
@@ -301,8 +305,8 @@ void SBlendSpaceGridWidget::Construct(const FArguments& InArgs)
 	FontInfo = FAppStyle::GetFontStyle("CurveEd.InfoFont");
 
 	// Initialize UI layout values
-	KeySize = FVector2D(11.0f, 11.0f);
-	PreviewSize = FVector2D(21.0f, 21.0f);
+	KeySize = FVector2f(11.0f, 11.0f);
+	PreviewSize = FVector2f(21.0f, 21.0f);
 	DragThreshold = 9.0f;
 	ClickAndHighlightThreshold = 12.0f;
 	TextMargin = 8.0f;
@@ -329,7 +333,7 @@ void SBlendSpaceGridWidget::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Top)
 					.HAlign(HAlign_Left)
 					.BorderImage(FAppStyle::GetBrush("NoBorder"))
-					.DesiredSizeScale(FVector2D(1.0f, 1.0f))
+					.DesiredSizeScale(FVector2f(1.0f, 1.0f))
 					.Padding_Lambda([&]() { return FMargin(GridMargin.Left + 6.f, 0, 0, 0) + GridRatioMargin; })
 					[
 						SNew(SVerticalBox)
@@ -497,6 +501,7 @@ void SBlendSpaceGridWidget::Construct(const FArguments& InArgs)
 SBlendSpaceGridWidget::~SBlendSpaceGridWidget()
 {
 	EnableStatusBarMessage(false);
+	EndSampleDragTransaction();
 }
 
 TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateGridEntryBox(const int32 BoxIndex, const bool bShowLabel)
@@ -562,7 +567,7 @@ void SBlendSpaceGridWidget::PaintBackgroundAndGrid(const FGeometry& AllottedGeom
 
 		// Fill the background of the grid
 		FSlateDrawElement::MakeBox( OutDrawElements, DrawLayerId + 1, AllottedGeometry.ToPaintGeometry(GridSize, FSlateLayoutTransform(GridOffset)), BackgroundImage );
-
+		
 		TArray<FVector2f> LinePoints;
 
 		// Draw grid lines
@@ -659,6 +664,10 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 			{
 				DrawColor = (DragState == EDragState::PreDrag) ? PreDragKeyColor.GetSpecifiedColor() : DragKeyColor.GetSpecifiedColor();
 			}
+			else if (DragState == EDragState::DragDropOverride && DropTargetSampleIndex == SampleIndex)
+			{
+				DrawColor = HighlightKeyColor.GetSpecifiedColor();
+			}
 			else if (SelectedSampleIndex == SampleIndex)
 			{
 				DrawColor = SelectKeyColor.GetSpecifiedColor();
@@ -672,7 +681,7 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 				DrawColor = InvalidColor.GetSpecifiedColor();
 			}
 
-			const FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(Sample.SampleValue) - (KeySize * 0.5f));
+			const FVector2f GridPosition = SampleKeyToScreenPosition(Sample.SampleValue) - (KeySize * 0.5f);
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(FVector2f(KeySize), FSlateLayoutTransform(GridPosition)),
 				KeyBrush, ESlateDrawEffect::None, DrawColor );
@@ -680,7 +689,7 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 			const float SampleLookupWeight = GetSampleLookupWeight(SampleIndex);
 			if (SampleLookupWeight <= SampleLookupWeightThreshold)
 			{
-				const FVector2D CirclePosition = SampleValueToScreenPosition(Sample.SampleValue);
+				const FVector2f CirclePosition = SampleKeyToScreenPosition(Sample.SampleValue);
 				FLinearColor IsolatedColor = FLinearColor::Red;
 				IsolatedColor.A = SampleLookupWeightThreshold > 0.0f ? 
 					(SampleLookupWeightThreshold - SampleLookupWeight) / SampleLookupWeightThreshold :
@@ -707,13 +716,13 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 				PreviewBrush, ESlateDrawEffect::None, PreviewKeyColor.GetSpecifiedColor());
 		}
 
-		if (DragState == EDragState::DragDrop || DragState == EDragState::InvalidDragDrop)
+		if (DragState == EDragState::DragDrop)
 		{
 			const FVector2f GridPoint = FVector2f(SnapScreenPositionToGrid(
 				LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown()) - (KeySize * .5f));
 			FSlateDrawElement::MakeBox(
 				OutDrawElements, SampleLayer, AllottedGeometry.ToPaintGeometry(FVector2f(KeySize), FSlateLayoutTransform(GridPoint)), KeyBrush, ESlateDrawEffect::None,
-				(DragState == EDragState::DragDrop) ? DropKeyColor.GetSpecifiedColor() : InvalidColor.GetSpecifiedColor() );
+				DropKeyColor.GetSpecifiedColor());
 		}
 
 		// Also show the weights that are getting picked up as bars, using two overlaid boxes
@@ -728,7 +737,7 @@ void SBlendSpaceGridWidget::PaintSampleKeys(
 					continue;
 				}
 
-				FVector2D Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
+				FVector2f Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
 
 				float MaxWeightWidth = 48;
 				float WeightHeight = 6;
@@ -775,7 +784,7 @@ void SBlendSpaceGridWidget::PaintAxisText(
 	FVector2f TextSize = FontMeasure->Measure(Text, FontInfo);
 
 	// arrow left
-
+	
 	FVector2f ArrowSize = ArrowBrushes[(uint8)EArrowDirection::Left]->GetImageSize();
 	FVector2f TextPosition = FVector2f(GridCenter.X - (TextSize.X * .5f), CachedGridRectangle.Bottom + TextMargin + (ArrowSize.Y * .25f));
 	FVector2f ArrowPosition = FVector2f(TextPosition.X - ArrowSize.X - 10.f/* give padding*/, TextPosition.Y);
@@ -942,7 +951,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 		return;
 	}
 
-	TArray<FVector2D> PolygonPoints; 
+	TArray<FVector2f> PolygonPoints; 
 	const TArray<FBlendSample>& Samples = BlendSpace->GetBlendSamples();
 	if (!BlendSpace->bInterpolateUsingGrid)
 	{
@@ -979,7 +988,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 			TriangleFillColor.A = 0.03f; // Alpha for tinting the triangulation background
 			int32 TriangleLayer = DrawLayerId + 1;
 
-			FVector2D ScreenPositions[3] = {
+			FVector2f ScreenPositions[3] = {
 				SampleValueToScreenPosition(Samples[Triangle.SampleIndices[0]].SampleValue),
 				SampleValueToScreenPosition(Samples[Triangle.SampleIndices[1]].SampleValue),
 				SampleValueToScreenPosition(Samples[Triangle.SampleIndices[2]].SampleValue),
@@ -988,7 +997,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 			// Show invalid triangles even if there's only one triangle, because that probably
 			// happened when somebody failed to place the sample points in a proper line.
 			{
-				FVector2D NormalizedPositions[3] = {
+				FVector2f NormalizedPositions[3] = {
 					SampleValueToNormalizedPosition(Samples[Triangle.SampleIndices[0]].SampleValue),
 					SampleValueToNormalizedPosition(Samples[Triangle.SampleIndices[1]].SampleValue),
 					SampleValueToNormalizedPosition(Samples[Triangle.SampleIndices[2]].SampleValue),
@@ -996,8 +1005,8 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 
 				for (int32 Index = 0; Index != 3; ++Index)
 				{
-					FVector2D A = NormalizedPositions[(Index + 2) % 3] - NormalizedPositions[(Index + 1) % 3];
-					FVector2D B = NormalizedPositions[Index] - NormalizedPositions[(Index + 1) % 3];
+					FVector2f A = NormalizedPositions[(Index + 2) % 3] - NormalizedPositions[(Index + 1) % 3];
+					FVector2f B = NormalizedPositions[Index] - NormalizedPositions[(Index + 1) % 3];
 					double Dot = A.GetSafeNormal() | B.GetSafeNormal();
 					double Area = 0.5f * FMath::Abs(B ^ A);
 					if (Dot > CriticalDot || Area < CriticalTriangulationArea)
@@ -1010,7 +1019,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 				}
 			}
 
-			FVector2D MidPoint(0, 0);
+			FVector2f MidPoint(0, 0);
 			PolygonPoints.Empty(3);
 			for (int32 Index0 = 0; Index0 != FBlendSpaceTriangle::NUM_VERTICES; ++Index0)
 			{
@@ -1041,17 +1050,17 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 					if (Triangle.EdgeInfo[Index0].NeighbourTriangleIndex < 0)
 					{
 						int32 Index1 = (Index0 + 1) % FBlendSpaceTriangle::NUM_VERTICES;
-						FVector2D MidEdge = ( ScreenPositions[Index0] + ScreenPositions[Index1]) * 0.5;
+						FVector2f MidEdge = ( ScreenPositions[Index0] + ScreenPositions[Index1]) * 0.5;
 						float PullInAmount = 0.2;
 						FSlateDrawElement::MakeText(
 							OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(
-								FMath::Lerp(ScreenPositions[Index0], MidEdge, PullInAmount), FVector2D(1.0f, 1.0f)).ToPaintGeometry(),
+								FMath::Lerp(ScreenPositions[Index0], MidEdge, PullInAmount), FVector2f(1.0f, 1.0f)).ToPaintGeometry(),
 							FText::AsNumber(Triangle.EdgeInfo[Index0].AdjacentPerimeterTriangleIndices[0]),
 							FontInfo, ESlateDrawEffect::None, FLinearColor::Red);
 
 						FSlateDrawElement::MakeText(
 							OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(
-								FMath::Lerp(ScreenPositions[Index1], MidEdge, PullInAmount), FVector2D(1.0f, 1.0f)).ToPaintGeometry(),
+								FMath::Lerp(ScreenPositions[Index1], MidEdge, PullInAmount), FVector2f(1.0f, 1.0f)).ToPaintGeometry(),
 							FText::AsNumber(Triangle.EdgeInfo[Index0].AdjacentPerimeterTriangleIndices[1]),
 							FontInfo, ESlateDrawEffect::None, FLinearColor::Red);
 					}
@@ -1064,7 +1073,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 			FText Text = FText::AsNumber(&Triangle - &BlendSpaceData.Triangles[0]);
 			FSlateDrawElement::MakeText(
 				OutDrawElements, DrawLayerId + 1, AllottedGeometry.MakeChild(
-					FVector2D(MidPoint.X, MidPoint.Y), FVector2D(1.0f, 1.0f)).ToPaintGeometry(),
+					FVector2f(MidPoint.X, MidPoint.Y), FVector2f(1.0f, 1.0f)).ToPaintGeometry(),
 				Text, FontInfo, ESlateDrawEffect::None, FLinearColor::Gray);
 #endif
 		}
@@ -1080,7 +1089,7 @@ void SBlendSpaceGridWidget::PaintTriangulation(
 			int32 SampleIndex = PreviewedSample.SampleDataIndex;
 			if (Weight && Samples.IsValidIndex(SampleIndex))
 			{
-				FVector2D Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
+				FVector2f Point = SampleValueToScreenPosition(Samples[SampleIndex].SampleValue);
 				PolygonPoints.Push(Point);
 			}
 		}
@@ -1131,7 +1140,7 @@ void SBlendSpaceGridWidget::PaintAnimationNames(const FGeometry& AllottedGeometr
 			const FVector2f TextSize = FontMeasure->Measure(Name, FontInfo);
 			const FVector2f Padding = FVector2f(12.0f, 4.0f);
 
-			FVector2f GridPosition = FVector2f(SampleValueToScreenPosition(Sample.SampleValue));
+			FVector2f GridPosition = SampleKeyToScreenPosition(Sample.SampleValue);
 			GridPosition += FVector2f(-TextSize.X / 2, KeySize.Y / 2);
 			GridPosition.X -= Padding.X / 2;
 			GridPosition.Y += Padding.Y / 2;
@@ -1164,15 +1173,34 @@ FReply SBlendSpaceGridWidget::OnDrop(const FGeometry& MyGeometry, const FDragDro
 						LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown());
 
 					const TArray<FAssetData>& Assets = DragDropOperation->GetAssets();
+					const FScopedTransaction Transaction(LOCTEXT("DropBlendSpaceSamples", "Add Blend Space Samples"));
+					FTextBuilder SkippedAnimations;
+					int32 NumAdded = 0;
 					for (int Index = 0 ; Index != Assets.Num() ; ++Index)
 					{
-						const FAssetData& AssetData = Assets[Index];
-						UObject* Asset = AssetData.GetAsset();
-						UAnimSequence* Animation = (UAnimSequence*) Asset;
-						if (OnSampleAdded.IsBound())
+						UAnimSequence* Animation = Cast<UAnimSequence>(Assets[Index].GetAsset());
+						if (Animation && OnSampleAdded.IsBound())
 						{
-							OnSampleAdded.Execute(Animation, SampleValue, true);
+							FBlendSample Sample;
+							Sample.Animation = Animation;
+							Sample.SampleValue = SampleValue;
+							if (OnSampleAdded.Execute(Sample, true) != INDEX_NONE)
+							{
+								++NumAdded;
+							}
+							else
+						{
+								SkippedAnimations.AppendLine(FText::FromString(Animation->GetName()));
 						}
+					}
+				}	
+
+					// Analysis can place several dropped animations on one point, and only the first of them is added
+					if (NumAdded < Assets.Num() && Assets.Num() > 1)
+					{
+						FNotificationInfo Info(FText::Format(LOCTEXT("DropSkippedAnimations", "Added {0} of {1} animations. Not added (the Output Log says why):\n{2}"), NumAdded, Assets.Num(), SkippedAnimations.ToText()));
+						Info.ExpireDuration = 6.0f;
+						FSlateNotificationManager::Get().AddNotification(Info);
 					}
 				}	
 			}
@@ -1182,8 +1210,7 @@ FReply SBlendSpaceGridWidget::OnDrop(const FGeometry& MyGeometry, const FDragDro
 				if (DragDropOperation.IsValid())
 				{
 					UAnimSequence* Animation = FAssetData::GetFirstAsset<UAnimSequence>(DragDropOperation->GetAssets());
-					int32 DroppedSampleIndex = GetClosestSamplePointIndexToMouse();
-					OnSampleReplaced.ExecuteIfBound(DroppedSampleIndex, Animation);
+					OnSampleReplaced.ExecuteIfBound(DropTargetSampleIndex, Animation);
 				}
 			}
 
@@ -1191,6 +1218,8 @@ FReply SBlendSpaceGridWidget::OnDrop(const FGeometry& MyGeometry, const FDragDro
 		}
 
 		DragDropAnimationSequence = nullptr;
+		DropTargetSampleIndex = INDEX_NONE;
+		CurrentDragDropOperation.Reset();
 		DragDropAnimationName = FText::GetEmpty();
 		HoveredAnimationName = FText::GetEmpty();
 	}
@@ -1215,7 +1244,7 @@ FReply SBlendSpaceGridWidget::OnDragOver(const FGeometry& MyGeometry, const FDra
 	{
 		if (DragState == EDragState::DragDrop || DragState == EDragState::InvalidDragDrop || DragState == EDragState::DragDropOverride)
 		{		
-			LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));				
+			LocalMousePosition = FVector2f(MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()));				
 	
 			// Always update the tool tip, in case it became invalid
 			TSharedPtr<FAssetDragDropOp> DragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
@@ -1238,6 +1267,8 @@ void SBlendSpaceGridWidget::OnDragLeave(const FDragDropEvent& DragDropEvent)
 		{
 			DragState = EDragState::None;
 			DragDropAnimationSequence = nullptr;
+			DropTargetSampleIndex = INDEX_NONE;
+			CurrentDragDropOperation.Reset();
 			DragDropAnimationName = FText::GetEmpty();
 			HoveredAnimationName = FText::GetEmpty();
 		}
@@ -1256,10 +1287,11 @@ FReply SBlendSpaceGridWidget::OnMouseButtonUp(const FGeometry& MyGeometry, const
 			}
 			else if (DragState == EDragState::DragSample)
 			{
-				// Process drag ending			
 				ResetToolTip();
 				OnSampleMoved.ExecuteIfBound(DraggedSampleIndex, LastDragPosition, false);
 			}
+
+			EndSampleDragTransaction();
 
 			// Reset drag state and index
 			DragState = EDragState::None;
@@ -1331,8 +1363,8 @@ FReply SBlendSpaceGridWidget::OnMouseMove(const FGeometry& MyGeometry, const FPo
 	}
 
 	// Cache the mouse position in local and screen space
-	LocalMousePosition = FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
-	LastMousePosition = FVector2D(MouseEvent.GetScreenSpacePosition());
+	LocalMousePosition = FVector2f(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()));
+	LastMousePosition = FVector2f(MouseEvent.GetScreenSpacePosition());
 
 	if(!bReadOnly)
 	{
@@ -1345,6 +1377,7 @@ FReply SBlendSpaceGridWidget::OnMouseMove(const FGeometry& MyGeometry, const FPo
 					DragState = EDragState::DragSample;
 					DraggedSampleIndex = HighlightedSampleIndex;
 					HighlightedSampleIndex = INDEX_NONE;
+					BeginSampleDragTransaction();
 					return FReply::Handled();
 				}
 			}
@@ -1355,6 +1388,7 @@ FReply SBlendSpaceGridWidget::OnMouseMove(const FGeometry& MyGeometry, const FPo
 				{
 					DragState = EDragState::DragSample;
 					HighlightedSampleIndex = INDEX_NONE;
+					BeginSampleDragTransaction();
 					ShowToolTip();
 					return FReply::Handled();
 				}
@@ -1424,7 +1458,7 @@ FReply SBlendSpaceGridWidget::ProcessClick(const FGeometry& MyGeometry, const FP
 				{
 					const FWidgetPath WidgetPath = MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath();
 					const FVector2f MousePosition = MouseEvent.GetScreenSpacePosition();
-					// This is of a fixed size atm since MenuContent->GetDesiredSize() will not take the detail
+					// This is of a fixed size atm since MenuContent->GetDesiredSize() will not take the detail 
 					// customization into account and return an incorrect (small) size
 					const FVector2f ExpectedSize(300, 300);
 					const FVector2f MenuPosition = FSlateApplication::Get().CalculatePopupWindowPosition(
@@ -1457,7 +1491,7 @@ FReply SBlendSpaceGridWidget::ProcessClick(const FGeometry& MyGeometry, const FP
 			}
 			else
 			{
-				TSharedPtr<SWidget> MenuContent = CreateNewBlendSampleContextMenu(FVector2D(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
+				TSharedPtr<SWidget> MenuContent = CreateNewBlendSampleContextMenu(FVector2f(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition())));
 			
 				PushMenu(MenuContent);
 			
@@ -1663,7 +1697,7 @@ TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateBlendSampleContextMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateNewBlendSampleContextMenu(const FVector2D& InMousePosition)
+TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateNewBlendSampleContextMenu(const FVector2f& InMousePosition)
 {
 	const bool bShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, UICommandList);
@@ -1675,7 +1709,7 @@ TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateNewBlendSampleContextMenu(const
 	}
 	else
 	{
-		const FVector2D GridPosition(FMath::Clamp(InMousePosition.X, CachedGridRectangle.Left, CachedGridRectangle.Right),
+		const FVector2f GridPosition(FMath::Clamp(InMousePosition.X, CachedGridRectangle.Left, CachedGridRectangle.Right),
 			FMath::Clamp(InMousePosition.Y, CachedGridRectangle.Top, CachedGridRectangle.Bottom));
 		NewSampleValue = ScreenPositionToSampleValue(GridPosition, false);
 	}
@@ -1700,7 +1734,9 @@ TSharedPtr<SWidget> SBlendSpaceGridWidget::CreateNewBlendSampleContextMenu(const
 								{
 									if (OnSampleAdded.IsBound())
 									{
-										OnSampleAdded.Execute(nullptr, NewSampleValue, false);
+										FBlendSample Sample;
+										Sample.SampleValue = NewSampleValue;
+										OnSampleAdded.Execute(Sample, false);
 									}
 								})
 						)
@@ -1734,13 +1770,13 @@ void SBlendSpaceGridWidget::CalculateGridPoints()
 		for (int32 GridX = 0; GridX < SampleGridDivisions.X + 1; ++GridX)
 		{
 			// Calculate grid point in 0-1 form
-			FVector2D GridPoint(
+			FVector2f GridPoint(
 				GridX * (1.0f / SampleGridDivisions.X), 
 				(GridType == EGridType::TwoAxis) ? GridY * (1.0f / SampleGridDivisions.Y) : 0.5f);
 
 			// Multiply with size and offset according to the grid layout
-			GridPoint *= FVector2D(CachedGridRectangle.GetSize());
-			GridPoint += FVector2D(CachedGridRectangle.GetTopLeft());
+			GridPoint *= FVector2f(CachedGridRectangle.GetSize());
+			GridPoint += FVector2f(CachedGridRectangle.GetTopLeft());
 			CachedGridPoints.Add(GridPoint);
 
 			CachedSamplePoints.Add(FVector(
@@ -1751,22 +1787,22 @@ void SBlendSpaceGridWidget::CalculateGridPoints()
 	}
 }
 
-const FVector2D SBlendSpaceGridWidget::SnapScreenPositionToGrid(const FVector2D& InPosition, bool bForceSnap) const
+const FVector2f SBlendSpaceGridWidget::SnapScreenPositionToGrid(const FVector2f& InPosition, bool bForceSnap) const
 {
 	const int32 GridPointIndex = FindClosestGridPointIndexFromScreenPosition(InPosition);
-	const FVector2D& GridPoint = CachedGridPoints[GridPointIndex];
+	const FVector2f& GridPoint = CachedGridPoints[GridPointIndex];
 
 	const bool bSnapX = bForceSnap || bSampleSnapToGrid[0];
 	const bool bSnapY = bForceSnap || bSampleSnapToGrid[1];
 
-	return FVector2D
+	return FVector2f
 	{
 		bSnapX ? GridPoint.X : InPosition.X,
 		bSnapY ? GridPoint.Y : InPosition.Y
 	};
 }
 
-const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValueWithSnapping(const FVector2D& InPosition, bool bForceSnap) const
+const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValueWithSnapping(const FVector2f& InPosition, bool bForceSnap) const
 {
 	FVector SampleValue = ScreenPositionToSampleValue(InPosition, true);
 
@@ -1783,10 +1819,10 @@ const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValueWithSnapping(con
 	};
 }
 
-int32 SBlendSpaceGridWidget::FindClosestGridPointIndexFromScreenPosition(const FVector2D& InPosition) const
+int32 SBlendSpaceGridWidget::FindClosestGridPointIndexFromScreenPosition(const FVector2f& InPosition) const
 {
 	// Clamp the screen position to the grid
-	const FVector2D GridPosition(
+	const FVector2f GridPosition(
 		FMath::Clamp(InPosition.X, CachedGridRectangle.Left, CachedGridRectangle.Right),
 		FMath::Clamp(InPosition.Y, CachedGridRectangle.Top, CachedGridRectangle.Bottom));
 	// Find the closest grid point
@@ -1794,8 +1830,8 @@ int32 SBlendSpaceGridWidget::FindClosestGridPointIndexFromScreenPosition(const F
 	int32 GridPointIndex = INDEX_NONE;
 	for (int32 Index = 0; Index < CachedGridPoints.Num(); ++Index)
 	{
-		const FVector2D& GridPoint = CachedGridPoints[Index];
-		const double DistanceToGrid = FVector2D::DistSquared(GridPosition, GridPoint);
+		const FVector2f& GridPoint = CachedGridPoints[Index];
+		const double DistanceToGrid = FVector2f::DistSquared(GridPosition, GridPoint);
 		if (DistanceToGrid < Distance)
 		{
 			Distance = DistanceToGrid;
@@ -1808,31 +1844,40 @@ int32 SBlendSpaceGridWidget::FindClosestGridPointIndexFromScreenPosition(const F
 	return GridPointIndex;
 }
 
-const FVector2D SBlendSpaceGridWidget::SampleValueToNormalizedPosition(const FVector& SampleValue) const
+const FVector2f SBlendSpaceGridWidget::SampleValueToNormalizedPosition(const FVector& SampleValue) const
 {
 	// Convert the sample value to 0 to 1 form
-	FVector2D NormalizedPosition(
+	FVector2f NormalizedPosition(
 		((SampleValue.X - SampleValueMin.X) / SampleValueRange.X),
 		GridType == EGridType::TwoAxis ? ((SampleValueMax.Y - SampleValue.Y) / SampleValueRange.Y) : 0.5f);
 	return NormalizedPosition;	
 }
 
-const FVector2D SBlendSpaceGridWidget::SampleValueToScreenPosition(const FVector& SampleValue) const
+const FVector2f SBlendSpaceGridWidget::SampleValueToScreenPosition(const FVector& SampleValue) const
 {
-	const FVector2D NormalizedPosition = SampleValueToNormalizedPosition(SampleValue);
-	const FVector2D GridSize(CachedGridRectangle.GetSize());
-	const FVector2D GridCorner = FVector2D(CachedGridRectangle.GetCenter()) - 0.5f * GridSize;
-	const FVector2D ScreenPosition = GridCorner + NormalizedPosition * FVector2D(CachedGridRectangle.GetSize());
+	const FVector2f NormalizedPosition = SampleValueToNormalizedPosition(SampleValue);
+	const FVector2f GridSize(CachedGridRectangle.GetSize());
+	const FVector2f GridCorner = FVector2f(CachedGridRectangle.GetCenter()) - 0.5f * GridSize;
+	const FVector2f ScreenPosition = GridCorner + NormalizedPosition * FVector2f(CachedGridRectangle.GetSize());
 	return ScreenPosition;	
 }
 
-const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValue(const FVector2D& ScreenPosition, bool bClamp) const
+const FVector2f SBlendSpaceGridWidget::SampleKeyToScreenPosition(const FVector& SampleValue) const
 {
-	FVector2D LocalGridPosition = ScreenPosition;
+	// A key past the axis range is pinned one key size outside the grid edge, clear of the keys on the edge, rather than drawn beyond the widget
+	const FVector2f ScreenPosition = SampleValueToScreenPosition(SampleValue);
+	const FVector2f GridMin = CachedGridRectangle.GetTopLeft() - KeySize;
+	const FVector2f GridMax = CachedGridRectangle.GetBottomRight() + KeySize;
+	return FVector2f(FMath::Clamp(ScreenPosition.X, GridMin.X, GridMax.X), FMath::Clamp(ScreenPosition.Y, GridMin.Y, GridMax.Y));
+}
+
+const FVector SBlendSpaceGridWidget::ScreenPositionToSampleValue(const FVector2f& ScreenPosition, bool bClamp) const
+{
+	FVector2f LocalGridPosition = ScreenPosition;
 	// Move to center of grid and convert to 0 - 1 form
-	LocalGridPosition -= FVector2D(CachedGridRectangle.GetCenter());
-	LocalGridPosition /= FVector2D(CachedGridRectangle.GetSize() * 0.5f);
-	LocalGridPosition += FVector2D::UnitVector;
+	LocalGridPosition -= FVector2f(CachedGridRectangle.GetCenter());
+	LocalGridPosition /= FVector2f(CachedGridRectangle.GetSize() * 0.5f);
+	LocalGridPosition += FVector2f::UnitVector;
 	LocalGridPosition *= 0.5f;
 
 	// Calculate the sample value by mapping it to the blend parameter range
@@ -1856,16 +1901,35 @@ const FSlateRect SBlendSpaceGridWidget::GetGridRectangleFromGeometry(const FGeom
 	FSlateRect WindowRect = FSlateRect(0, TopOffset, static_cast<float>(MyGeometry.GetLocalSize().X), static_cast<float>(MyGeometry.GetLocalSize().Y));
 	if (!bStretchToFit)
 	{
-		UpdateGridRatioMargin(FVector2D(WindowRect.GetSize()));
+		UpdateGridRatioMargin(FVector2f(WindowRect.GetSize()));
 	}
 
 	return WindowRect.InsetBy(GridMargin + GridRatioMargin);
 }
 
+TArray<int32> SBlendSpaceGridWidget::GetSampleIndicesAtValue(const FVector& SampleValue) const
+{
+	TArray<int32> SampleIndices;
+	if (const UBlendSpace* BlendSpace = BlendSpaceBase.Get())
+	{
+		// Compares drawn positions rather than values, as keys past the axis range with different values are pinned to the same spot
+		const FVector2f KeyPosition = SampleKeyToScreenPosition(SampleValue);
+		for (int32 SampleIndex = 0; SampleIndex < BlendSpace->GetNumberOfBlendSamples(); ++SampleIndex)
+		{
+			if (FVector2f::Distance(SampleKeyToScreenPosition(BlendSpace->GetBlendSample(SampleIndex).SampleValue), KeyPosition) < KeySize.X * 0.5f)
+			{
+				SampleIndices.Add(SampleIndex);
+			}
+		}
+	}
+
+	return SampleIndices;
+}
+
 bool SBlendSpaceGridWidget::IsSampleValueWithinMouseRange(const FVector& SampleValue, float& OutDistance) const
 {
-	const FVector2D GridPosition = SampleValueToScreenPosition(SampleValue);
-	OutDistance = static_cast<float>(FVector2D::Distance(LocalMousePosition, GridPosition));
+	const FVector2f GridPosition = SampleKeyToScreenPosition(SampleValue);
+	OutDistance = static_cast<float>(FVector2f::Distance(LocalMousePosition, GridPosition));
 	return (OutDistance < ClickAndHighlightThreshold);
 }
 
@@ -1893,6 +1957,23 @@ int32 SBlendSpaceGridWidget::GetClosestSamplePointIndexToMouse() const
 	}
 
 	return BestIndex;
+}
+
+int32 SBlendSpaceGridWidget::FindSampleAtPosition(const FVector& SampleValue) const
+{
+	if (const UBlendSpace* BlendSpace = BlendSpaceBase.Get())
+	{
+		const TArray<FBlendSample>& Samples = BlendSpace->GetBlendSamples();
+		for (int32 SampleIndex = 0; SampleIndex < Samples.Num(); ++SampleIndex)
+		{
+			if (BlendSpace->IsSameSamplePoint(SampleValue, Samples[SampleIndex].SampleValue))
+			{
+				return SampleIndex;
+			}
+		}
+	}
+
+	return INDEX_NONE;
 }
 
 void SBlendSpaceGridWidget::StartPreviewing()
@@ -1980,10 +2061,16 @@ FText SBlendSpaceGridWidget::GetToolTipAnimationName() const
 					}
 					else if (HighlightedSampleIndex != INDEX_NONE && BlendSpace->IsValidBlendSampleIndex(HighlightedSampleIndex))
 					{
-						const FBlendSample& BlendSample = BlendSpace->GetBlendSample(HighlightedSampleIndex);
-						ToolTipText = !BlendSample.bUseSingleFrameForBlending ? 
-							FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(BlendSample, HighlightedSampleIndex), FText::AsNumber(HighlightedSampleIndex)) : 
-							FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(BlendSample, HighlightedSampleIndex), FText::AsNumber(HighlightedSampleIndex), FText::AsNumber(BlendSample.FrameIndexToSample));
+						// Keys pinned outside the grid can share a spot; the tooltip names every sample under it
+						FTextBuilder TextBuilder;
+						for (const int32 SampleIndex : GetSampleIndicesAtValue(BlendSpace->GetBlendSample(HighlightedSampleIndex).SampleValue))
+						{
+							const FBlendSample& BlendSample = BlendSpace->GetBlendSample(SampleIndex);
+							TextBuilder.AppendLine(!BlendSample.bUseSingleFrameForBlending ?
+								FText::Format(LOCTEXT("SampleNameFormat", "{0} ({1})"), GetSampleName(BlendSample, SampleIndex), FText::AsNumber(SampleIndex)) :
+								FText::Format(LOCTEXT("FrameIndexSampleNameFormat", "{0} ({1}) (Frame {2})"), GetSampleName(BlendSample, SampleIndex), FText::AsNumber(SampleIndex), FText::AsNumber(BlendSample.FrameIndexToSample)));
+						}
+						ToolTipText = TextBuilder.ToText();
 					}
 					else if(TargetPosition.IsSet())
 					{
@@ -2098,17 +2185,19 @@ FText SBlendSpaceGridWidget::GetToolTipSampleValue() const
 					}
 					else if (HighlightedSampleIndex != INDEX_NONE && BlendSpace->IsValidBlendSampleIndex(HighlightedSampleIndex))
 					{
-						const FBlendSample& BlendSample = BlendSpace->GetBlendSample(HighlightedSampleIndex);
+						const TArray<int32> SampleIndices = GetSampleIndicesAtValue(BlendSpace->GetBlendSample(HighlightedSampleIndex).SampleValue);
+						FTextBuilder TextBuilder;
+						for (const int32 SampleIndex : SampleIndices)
+						{
+							const FBlendSample& BlendSample = BlendSpace->GetBlendSample(SampleIndex);
 
 						// Check if the sample is valid
-						if (BlendSample.bIsValid)
-						{
-							ToolTipText = FText::Format(ValueFormattingText, ParameterXName, FText::FromString(FString::SanitizeFloat(BlendSample.SampleValue.X)), ParameterYName, FText::FromString(FString::SanitizeFloat(BlendSample.SampleValue.Y)));
+							const FText SampleText = BlendSample.bIsValid
+								? FText::Format(ValueFormattingText, ParameterXName, FText::FromString(FString::SanitizeFloat(BlendSample.SampleValue.X)), ParameterYName, FText::FromString(FString::SanitizeFloat(BlendSample.SampleValue.Y)))
+								: GetSampleErrorMessage(BlendSample);
+							TextBuilder.AppendLine(SampleIndices.Num() > 1 ? FText::Format(LOCTEXT("SharedKeySampleFormat", "({0}) {1}"), FText::AsNumber(SampleIndex), SampleText) : SampleText);
 						}
-						else
-						{
-							ToolTipText = GetSampleErrorMessage(BlendSample);
-						}
+						ToolTipText = TextBuilder.ToText();
 					}
 					else if(TargetPosition.IsSet())
 					{
@@ -2138,7 +2227,15 @@ FText SBlendSpaceGridWidget::GetToolTipSampleValue() const
 				// If we are performing a drag and drop operation return the current sample value it is hovered at
 				case EDragState::DragDrop:
 				{
-					const FVector SampleValue = ScreenPositionToSampleValueWithSnapping(LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+					if (HasSampleAnalysis())
+					{
+						const TSharedPtr<FAssetDragDropOp> DragDropOperation = CurrentDragDropOperation.Pin();
+						const int32 NumAnimations = DragDropOperation.IsValid() ? DragDropOperation->GetAssets().Num() : 1;
+						ToolTipText = FText::Format(LOCTEXT("DropPlacedByAnalysis", "Adding {0} {0}|plural(one=animation,other=animations); analysis will place each sample point."), FText::AsNumber(NumAnimations));
+						break;
+					}
+
+					const FVector SampleValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, ScreenPositionToSampleValueWithSnapping(LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown()));
 
 					ToolTipText = FText::Format(ValueFormattingText, ParameterXName, FText::FromString(FString::SanitizeFloat(SampleValue.X)), ParameterYName, FText::FromString(FString::SanitizeFloat(SampleValue.Y)));
 
@@ -2216,15 +2313,15 @@ void SBlendSpaceGridWidget::EnableStatusBarMessage(bool bEnable)
 
 FText SBlendSpaceGridWidget::GetSampleErrorMessage(const FBlendSample &BlendSample) const
 {
-	const FVector2D GridPosition = SampleValueToScreenPosition(BlendSample.SampleValue);
+	const FVector2f GridPosition = SampleValueToScreenPosition(BlendSample.SampleValue);
 	// Either an invalid animation asset set
 	if (BlendSample.Animation == nullptr)
 	{
 		static const FText NoAnimationErrorText = LOCTEXT("NoAnimationErrorText", "Invalid Animation for Sample");
 		return NoAnimationErrorText;
 	}
-	// Or not aligned on the grid (which means that it does not match one of the cached grid points, == for FVector2D fails to compare though :/)
-	else if (!CachedGridPoints.FindByPredicate([&](const FVector2D& Other) { return FMath::IsNearlyEqual(GridPosition.X, Other.X) && FMath::IsNearlyEqual(GridPosition.Y, Other.Y);}))
+	// Or not aligned on the grid (which means that it does not match one of the cached grid points, == for FVector2f fails to compare though :/)
+	else if (!CachedGridPoints.FindByPredicate([&](const FVector2f& Other) { return FMath::IsNearlyEqual(GridPosition.X, Other.X) && FMath::IsNearlyEqual(GridPosition.Y, Other.Y);}))
 	{
 		static const FText SampleNotAtGridPoint = LOCTEXT("SampleNotAtGridPointErrorText", "Sample is not on a valid Grid Point");
 		return SampleNotAtGridPoint;
@@ -2353,14 +2450,38 @@ void SBlendSpaceGridWidget::OnInputBoxValueChanged(const float NewValue, const i
 
 void SBlendSpaceGridWidget::OnInputSliderBegin(const int32 ParameterIndex)
 {
-	ensure(bSliderMovement[ParameterIndex] == false);
+	// Ensure the previous slide actually ended, if not force end it
+	if (!ensure(bSliderMovement[ParameterIndex] == false))
+	{
+		EndSampleDragTransaction();
+	}
 	bSliderMovement[ParameterIndex] = true;
+	BeginSampleDragTransaction();
 }
 
 void SBlendSpaceGridWidget::OnInputSliderEnd(const float NewValue, const int32 ParameterIndex)
 {
 	ensure(bSliderMovement[ParameterIndex] == true);
 	bSliderMovement[ParameterIndex] = false;
+	EndSampleDragTransaction();
+}
+
+void SBlendSpaceGridWidget::BeginSampleDragTransaction()
+{
+	if (!bSampleDragTransactionOpen)
+	{
+		GEditor->BeginTransaction(LOCTEXT("MoveSample", "Moving Blend Grid Sample"));
+		bSampleDragTransactionOpen = true;
+	}
+}
+
+void SBlendSpaceGridWidget::EndSampleDragTransaction()
+{
+	if (bSampleDragTransactionOpen)
+	{
+		GEditor->EndTransaction();
+		bSampleDragTransactionOpen = false;
+	}
 }
 
 EVisibility SBlendSpaceGridWidget::GetSampleToolTipVisibility() const
@@ -2414,7 +2535,7 @@ FReply SBlendSpaceGridWidget::ToggleShowAnimationNames()
 	return FReply::Handled();
 }
 
-void SBlendSpaceGridWidget::UpdateGridRatioMargin(const FVector2D& GeometrySize)
+void SBlendSpaceGridWidget::UpdateGridRatioMargin(const FVector2f& GeometrySize)
 {
 	if (GridType == EGridType::TwoAxis)
 	{
@@ -2518,6 +2639,12 @@ void SBlendSpaceGridWidget::OnFocusLost(const FFocusEvent& InFocusEvent)
 	{
 		OnSampleMoved.ExecuteIfBound(DraggedSampleIndex, LastDragPosition, false);
 	}	
+
+	// End any pending drag operation
+	if (!bSliderMovement[0] && !bSliderMovement[1])
+	{
+		EndSampleDragTransaction();
+	}
 	HighlightedSampleIndex = DraggedSampleIndex = INDEX_NONE;
 	DragState = EDragState::None;
 	bSamplePreviewing = false;
@@ -2603,34 +2730,43 @@ void SBlendSpaceGridWidget::Tick(const FGeometry& AllottedGeometry, const double
 				// Validate that the sample is not overlapping with a current sample when doing a
 				// drag/drop operation and that we are dropping a valid animation for the blend
 				// space (type)
-				const FVector DropSampleValue = ScreenPositionToSampleValueWithSnapping(LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown());
+				// Placed the way the add will place it: in grid mode the editor puts every sample on the nearest grid point
+				const FVector DropSampleValue = BlendSpaceEditorUtils::GetSnappedSampleValue(*BlendSpace, ScreenPositionToSampleValueWithSnapping(LocalMousePosition, FSlateApplication::Get().GetModifierKeys().IsShiftDown()));
 				const bool bValidPosition = BlendSpace->IsSampleWithinBounds(DropSampleValue);
-				const bool bExistingSample = BlendSpace->IsTooCloseToExistingSamplePoint(DropSampleValue, INDEX_NONE);
-				const bool bValidSequence = ValidateAnimationSequence(DragDropAnimationSequence, InvalidDragDropText);
+
+				// Find either the hovered sample or the one closest to the mouse
+				DropTargetSampleIndex = BlendSpace->IsTooCloseToExistingSamplePoint(DropSampleValue, INDEX_NONE)
+					? FindSampleAtPosition(DropSampleValue)
+					: GetClosestSamplePointIndexToMouse();
+				const bool bExistingSample = DropTargetSampleIndex != INDEX_NONE;
+
+				const TSharedPtr<FAssetDragDropOp> DragDropOperation = CurrentDragDropOperation.Pin();
+				const bool bValidSequence = DragDropOperation.IsValid() && ValidateAnimationSequence(DragDropAnimationSequence, InvalidDragDropText, DropTargetSampleIndex);
 		
 				if (!bValidSequence)
 				{
 					DragState = EDragState::InvalidDragDrop;
 				}
-				else if (!bValidPosition)
+				else if (bExistingSample && DragDropOperation->GetAssets().Num() > 1)
+				{
+					InvalidDragDropText = LOCTEXT("ReplaceNeedsOneAnimation", "Drop a single animation to replace a sample");
+					DragState = EDragState::InvalidDragDrop;
+				}
+				else if (bExistingSample && BlendSpace->GetBlendSample(DropTargetSampleIndex).Animation == DragDropAnimationSequence)
 				{			
-					InvalidDragDropText = InvalidSamplePositionDragDropText;
+					InvalidDragDropText = FText::Format(LOCTEXT("ReplaceWithSameAnimation", "This sample already plays {0}"), FText::FromString(DragDropAnimationSequence->GetName()));
 					DragState = EDragState::InvalidDragDrop;
 				}
 				else if (bExistingSample)
 				{	
-					const TArray<FBlendSample>& Samples = BlendSpace->GetBlendSamples();
-					for (int32 SampleIndex = 0; SampleIndex < Samples.Num(); ++SampleIndex)
-					{
-						const FBlendSample& Sample = Samples[SampleIndex];
-						if (Sample.SampleValue == DropSampleValue)
-						{
+					const FBlendSample& Sample = BlendSpace->GetBlendSample(DropTargetSampleIndex);
 							HoveredAnimationName = Sample.Animation ? FText::FromString(Sample.Animation->GetName()) : FText::GetEmpty();
-							break;
+					DragState = EDragState::DragDropOverride;
 						}
-					}
-
-					DragState = EDragState::DragDropOverride;			
+				else if (!bValidPosition)
+				{
+					InvalidDragDropText = InvalidSamplePositionDragDropText;
+					DragState = EDragState::InvalidDragDrop;
 				}
 				else if (bValidPosition && bValidSequence && !bExistingSample)
 				{
@@ -2719,11 +2855,39 @@ void SBlendSpaceGridWidget::InvalidateState()
 
 	if (DragState != EDragState::None)
 	{
+		EndSampleDragTransaction();
 		DragState = EDragState::None;
 	}
 	
 	SelectedSampleIndex = (BlendSpaceBase.Get() != nullptr && BlendSpaceBase.Get()->IsValidBlendSampleIndex(SelectedSampleIndex)) ? SelectedSampleIndex : INDEX_NONE;
 	HighlightedSampleIndex = DraggedSampleIndex = INDEX_NONE;
+}
+
+void SBlendSpaceGridWidget::ClearStaleSampleIndices()
+{
+	const UBlendSpace* CurrentBlendSpace = BlendSpaceBase.Get();
+	auto IsStale = [CurrentBlendSpace](const int32 SampleIndex)
+	{
+		return SampleIndex != INDEX_NONE && (CurrentBlendSpace == nullptr || !CurrentBlendSpace->IsValidBlendSampleIndex(SampleIndex));
+	};
+
+	if (IsStale(SelectedSampleIndex))
+	{
+		SelectedSampleIndex = INDEX_NONE;
+	}
+
+	if (IsStale(HighlightedSampleIndex))
+	{
+		HighlightedSampleIndex = INDEX_NONE;
+		ResetToolTip();
+	}
+
+	if (IsStale(DraggedSampleIndex))
+	{
+		EndSampleDragTransaction();
+		DraggedSampleIndex = INDEX_NONE;
+		DragState = EDragState::None;
+	}
 }
 
 const bool SBlendSpaceGridWidget::IsValidDragDropOperation(const FDragDropEvent& DragDropEvent, FText& InvalidOperationText)
@@ -2734,11 +2898,13 @@ const bool SBlendSpaceGridWidget::IsValidDragDropOperation(const FDragDropEvent&
 
 	if (DragDropOperation.IsValid())
 	{
-		// Check whether or not this animation is compatible with the blend space
-		DragDropAnimationSequence = FAssetData::GetFirstAsset<UAnimSequence>(DragDropOperation->GetAssets());
+		const TArray<FAssetData>& Assets = DragDropOperation->GetAssets();
+
+		// A single animation may replace a sample
+		DragDropAnimationSequence = FAssetData::GetFirstAsset<UAnimSequence>(Assets);
 		if (DragDropAnimationSequence)
 		{
-			bResult = ValidateAnimationSequence(DragDropAnimationSequence, InvalidOperationText);
+			bResult = true;
 		}
 		else
 		{
@@ -2746,6 +2912,31 @@ const bool SBlendSpaceGridWidget::IsValidDragDropOperation(const FDragDropEvent&
 			bResult = false;
 			InvalidOperationText = FText::FromString("Invalid Asset Type");
 		}		
+
+		// Every asset of a multiple drop is added, so each one has to be a valid animation
+		for (int32 Index = 0; bResult && Assets.Num() > 1 && Index < Assets.Num(); ++Index)
+		{
+			const UAnimSequence* Animation = Cast<UAnimSequence>(Assets[Index].GetAsset());
+			if (!Animation)
+			{
+				bResult = false;
+				InvalidOperationText = FText::Format(LOCTEXT("InvalidAssetInDrop", "{0} is not an animation sequence"), FText::FromName(Assets[Index].AssetName));
+			}
+			else if (!ValidateAnimationSequence(Animation, InvalidOperationText))
+			{
+				bResult = false;
+				InvalidOperationText = FText::Format(LOCTEXT("InvalidAnimationInDrop", "{0}: {1}"), FText::FromName(Assets[Index].AssetName), InvalidOperationText);
+			}
+		}
+
+		// Dropping multiple animations requires sample analysis to be enabled
+		if (bResult && Assets.Num() > 1 && !HasSampleAnalysis())
+		{
+			bResult = false;
+			InvalidOperationText = LOCTEXT("MultipleDropNeedsAnalysis", "Dropping several animations needs sample analysis on an axis; without it they all land on the same point");
+		}
+
+		CurrentDragDropOperation = bResult ? DragDropOperation : nullptr;
 	}
 
 	if (!bResult)
@@ -2760,50 +2951,34 @@ const bool SBlendSpaceGridWidget::IsValidDragDropOperation(const FDragDropEvent&
 	return bResult;
 }
 
-bool SBlendSpaceGridWidget::ValidateAnimationSequence(const UAnimSequence* AnimationSequence, FText& InvalidOperationText) const
+bool SBlendSpaceGridWidget::ValidateAnimationSequence(const UAnimSequence* AnimationSequence, FText& InvalidOperationText, const int32 ReplacedSampleIndex) const
 {	
-	if (AnimationSequence != nullptr)
+	if (AnimationSequence == nullptr)
 	{
-		if(const UBlendSpace* BlendSpace = BlendSpaceBase.Get())
+						return false;
+					}
+
+	const UBlendSpace* BlendSpace = BlendSpaceBase.Get();
+	return BlendSpace == nullptr || UBlendSpaceController::CanAddAnimation(*BlendSpace, AnimationSequence, InvalidOperationText, ReplacedSampleIndex);
+				}
+
+bool SBlendSpaceGridWidget::HasSampleAnalysis() const
+{
+	const UBlendSpace* BlendSpace = BlendSpaceBase.Get();
+	if (BlendSpace == nullptr || !BlendSpace->IsAsset())
+				{
+					return false;
+				}
+
+	for (int32 Axis = 0; Axis < BlendSpace->GetNumAxes(); ++Axis)
+				{
+		if (BlendSpaceEditorUtils::HasAnalysisFunction(BlendSpace->AnalysisProperties[Axis].Get()))
 		{
-			if(BlendSpace->IsAsset())
-			{
-				// If there are any existing blend samples check whether or not the the animation should be additive and if so if the additive matches the existing samples
-				if ( BlendSpace->GetNumberOfBlendSamples() > 0)
-				{
-					const bool bIsAdditive = BlendSpace->ShouldAnimationBeAdditive();
-					if (AnimationSequence->IsValidAdditive() != bIsAdditive)
-					{
-						InvalidOperationText = FText::FromString(bIsAdditive ? "Animation should be additive" : "Animation should be non-additive");
-						return false;
-					}
-
-					// If it is the supported additive type, but does not match existing samples
-					if (!BlendSpace->DoesAnimationMatchExistingSamples(AnimationSequence))
-					{
-						InvalidOperationText = FText::FromString("Additive Animation Type does not match existing Samples");
-						return false;
-					}
-				}
-
-				// Check if the supplied animation is of a different additive animation type 
-				if (!BlendSpace->IsAnimationCompatible(AnimationSequence))
-				{
-					InvalidOperationText = FText::FromString("Invalid Additive Animation Type");
-					return false;
-				}
-
-				// Check if the supplied animation is compatible with the skeleton
-				if (!BlendSpace->IsAnimationCompatibleWithSkeleton(AnimationSequence))
-				{
-					InvalidOperationText = FText::FromString("Animation is incompatible with the skeleton");
-					return false;
-				}
-			}
+			return true;
 		}
 	}
 
-	return AnimationSequence != nullptr;
+	return false;
 }
 
 const bool SBlendSpaceGridWidget::IsPreviewing() const 
@@ -2962,8 +3137,10 @@ void SBlendSpaceGridWidget::OnBlendSamplePaste()
 		FBlendSample SampleToPaste;
 		if (FJsonObjectConverter::JsonObjectToUStruct(RootJsonObject.ToSharedRef(), FBlendSample::StaticStruct(), &SampleToPaste, 0 /* CheckFlags */, 0 /* SkipFlags */))
 		{
+			SampleToPaste.SampleValue = SampleValue;
+
 			const FScopedTransaction Transaction(LOCTEXT("PasteBlendSpaceSample", "Paste Blend Space Sample"));
-			NewSampleIndex = OnSampleAdded.Execute(SampleToPaste.Animation, SampleValue, false);
+			NewSampleIndex = OnSampleAdded.Execute(SampleToPaste, false);
 		}
 	}
 	else
@@ -2984,9 +3161,13 @@ void SBlendSpaceGridWidget::OnBlendSamplePaste()
 
 		UBlendSpaceGraph* BlendSpaceGraph = CastChecked<UBlendSpaceGraph>(BlendSpaceBase.Get()->GetOuter());
 		UAnimGraphNode_BlendSpaceGraphBase* BlendSpaceNode = CastChecked<UAnimGraphNode_BlendSpaceGraphBase>(BlendSpaceGraph->GetOuter());
-		UAnimationBlendSpaceSampleGraph* DestinationGraph = nullptr;
-		NewSampleIndex = OnSampleAdded.Execute(nullptr, SampleValue, false);
-		DestinationGraph = CastChecked<UAnimationBlendSpaceSampleGraph>(BlendSpaceNode->GetGraphs()[NewSampleIndex]);
+		FBlendSample GraphSample;
+		GraphSample.SampleValue = SampleValue;
+		NewSampleIndex = OnSampleAdded.Execute(GraphSample, false);
+
+		if (NewSampleIndex != INDEX_NONE)
+		{
+			UAnimationBlendSpaceSampleGraph* DestinationGraph = CastChecked<UAnimationBlendSpaceSampleGraph>(BlendSpaceNode->GetGraphs()[NewSampleIndex]);
 
 		FString NodesSetString = RootJsonObject->GetStringField(TEXT("Nodes"));
 		TSet<UEdGraphNode*> ImportedNodes;
@@ -3017,6 +3198,7 @@ void SBlendSpaceGridWidget::OnBlendSamplePaste()
 		{
 			ImportedNode->CreateNewGuid();
 		}
+	}
 	}
 
 	SelectedSampleIndex = NewSampleIndex;

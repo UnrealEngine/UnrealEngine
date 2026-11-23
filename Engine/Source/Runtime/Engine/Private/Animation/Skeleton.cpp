@@ -126,6 +126,34 @@ namespace VirtualBoneNameHelpers
 }
 
 #if WITH_EDITORONLY_DATA
+bool USkeleton::IsCompatibleForRuntime(const USkeleton* InSkeleton) const
+{
+	if (InSkeleton == nullptr)
+	{
+		return false;
+	}
+	if (InSkeleton == this)
+	{
+		return true;
+	}
+
+	auto ListsAsCompatible = [](const USkeleton& Owner, const USkeleton& Candidate)
+	{
+		const FSoftObjectPath CandidatePath(&Candidate);
+		for (const TSoftObjectPtr<USkeleton>& Compatible : Owner.CompatibleSkeletons)
+		{
+			if (Compatible.ToSoftObjectPath() == CandidatePath)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// Check both lists because either skeleton can name the other.
+	return ListsAsCompatible(*this, *InSkeleton) || ListsAsCompatible(*InSkeleton, *this);
+}
+
 bool USkeleton::IsCompatibleForEditor(const USkeleton* InSkeleton) const
 {
 	// A skeleton is matched by its export text name alone, so its asset registry tags are not gathered

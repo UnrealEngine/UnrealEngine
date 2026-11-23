@@ -5,6 +5,7 @@
 =============================================================================*/ 
 
 #include "Animation/BlendSpace.h"
+#include "Animation/AnimBlueprint.h"
 #include "Animation/BlendProfile.h"
 #include "Animation/AnimNotifyQueue.h"
 #include "AnimationUtils.h"
@@ -24,9 +25,6 @@
 #include "UObject/UObjectThreadContext.h"
 #include "Animation/MirrorDataTable.h"
 #include "Animation/BlendSpacePoseCache.h"
-
-#if WITH_EDITOR
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlendSpace)
 
@@ -65,18 +63,24 @@ void UBlendSpace::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Fixup any axis this class does not use containing unusable range data
+	ResetUnusedAxes();
+
 	// Only do this during editor time (could alter the blendspace data during runtime otherwise)
 	ValidateSampleData();
 
-	// Some assets were saved with runtime data that outlived the samples it indexes, because editing
-	// the sample list outside the blend space editor never rebuilt it. Repair those here, or the
-	// first tick drops the samples the stale indices name. ResampleData needs the sample generators,
-	// which are editor only, and a cook loads the asset through this path, so a cooked build
-	// inherits the repair. GetSamplesFromBlendInput skips a stale index either way.
+	// Repair any stale sample indices (runtime data)
 	if (!IsRuntimeDataValidForSampleCount())
 	{
-		UE_LOGF(LogAnimation, Warning, "%ls: the blend space data does not match the samples. Rebuilding it. Resave the asset to keep the repair.", *GetFullName());
-		ResampleData();
+		if (CanRebuildRuntimeData())
+		{
+			UE_LOGF(LogAnimation, Warning, "%ls: the blend space data does not match the samples. Rebuilding it. Resave the asset to keep the repair.", *GetFullName());
+			ResampleData();
+		}
+		else
+		{
+			RebuildRuntimeDataIfPossible();
+		}
 	}
 #endif // WITH_EDITOR
 
@@ -180,6 +184,13 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 	const FName MemberPropertyName = PropertyChangedEvent.MemberProperty ? PropertyChangedEvent.MemberProperty->GetFName() : NAME_None;
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
+	// A notification without a property can mean anything changed: rebuild everything a property could affect
+	if (PropertyChangedEvent.Property == nullptr)
+	{
+		InitializePerBoneBlend();
+		RebuildRuntimeDataIfPossible();
+	}
+
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, ManualPerBoneOverrides) ||
 		PropertyName == GET_MEMBER_NAME_CHECKED(FPerBoneInterpolation, InterpolationSpeedPerSec) ||
 		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, PerBoneBlendProfile) ||
@@ -196,7 +207,16 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, SampleData) &&
 		PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
 	{
-		ResampleData();
+		RebuildRuntimeDataIfPossible();
+	}
+
+	// The interpolation mode and the triangulation direction choose which runtime data the lookups read; the marker sync
+	// option chooses the sample whose markers drive the blend
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, bInterpolateUsingGrid) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, PreferredTriangulationDirection) ||
+		MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, bAllowMarkerBasedSync))
+	{
+		RebuildRuntimeDataIfPossible();
 	}
 
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UBlendSpace, BlendParameters))
@@ -215,7 +235,7 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 				{
 					float GridDelta = PreviousGridSpacings[AxisIndex];
 					float Range = (BlendParameters[AxisIndex].Max - BlendParameters[AxisIndex].Min);
-					BlendParameters[AxisIndex].GridNum = FMath::Max(1, (int32)(0.5f + Range / GridDelta));
+					BlendParameters[AxisIndex].GridNum = FMath::Clamp((int32)(0.5f + Range / GridDelta), 1, FBlendParameter::MaxGridNum);
 					BlendParameters[AxisIndex].Min = BlendParameters[AxisIndex].Max - BlendParameters[AxisIndex].GridNum * GridDelta;
 				}
 			}
@@ -229,11 +249,13 @@ void UBlendSpace::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyC
 				{
 					float GridDelta = PreviousGridSpacings[AxisIndex];
 					float Range = (BlendParameters[AxisIndex].Max - BlendParameters[AxisIndex].Min);
-					BlendParameters[AxisIndex].GridNum = FMath::Max(1, (int32)(0.5f + Range / GridDelta));
+					BlendParameters[AxisIndex].GridNum = FMath::Clamp((int32)(0.5f + Range / GridDelta), 1, FBlendParameter::MaxGridNum);
 					BlendParameters[AxisIndex].Max = BlendParameters[AxisIndex].Min + BlendParameters[AxisIndex].GridNum * GridDelta;
 				}
 			}
 		}
+
+		RebuildRuntimeDataIfPossible();
 	}
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
@@ -247,10 +269,12 @@ void UBlendSpace::PostEditUndo()
 	// covers an undo made while that editor is closed.
 	if (!IsRuntimeDataValidForSampleCount())
 	{
-		ResampleData();
+		RebuildRuntimeDataIfPossible();
 	}
 
 	Super::PostEditUndo();
+
+	NotifyModified(EBlendSpaceNotifyType::UndoRedo);
 }
 
 #endif // WITH_EDITOR
@@ -1441,6 +1465,153 @@ const struct FBlendSample& UBlendSpace::GetBlendSample(const int32 SampleIndex) 
 	return SampleData[SampleIndex];
 }
 
+#if WITH_EDITOR
+int32 UBlendSpace::GetNumSamples() const
+{
+	return SampleData.Num();
+}
+
+bool UBlendSpace::GetSample(const int32 SampleIndex, FBlendSample& OutSample) const
+{
+	if (!SampleData.IsValidIndex(SampleIndex))
+	{
+		return false;
+	}
+
+	OutSample = SampleData[SampleIndex];
+	return true;
+}
+
+FBlendParameter UBlendSpace::GetAxisParameter(const int32 AxisIndex) const
+{
+	return AxisIndex >= 0 && AxisIndex < UE_ARRAY_COUNT(BlendParameters) ? BlendParameters[AxisIndex] : FBlendParameter();
+}
+
+TArray<int32> UBlendSpace::GetDimensionIndices() const
+{
+	return DimensionIndices;
+}
+
+TArray<FWeightedBlendSample> UBlendSpace::GetSampleWeightsAtPosition(const FVector& BlendInput) const
+{
+	TArray<FBlendSampleData> SampleDataList;
+	int32 CachedTriangulationIndex = INDEX_NONE;
+	GetSamplesFromBlendInput(BlendInput, SampleDataList, CachedTriangulationIndex, false);
+
+	TArray<FWeightedBlendSample> Weights;
+	Weights.Reserve(SampleDataList.Num());
+	for (const FBlendSampleData& Sample : SampleDataList)
+	{
+		Weights.Emplace(Sample.SampleDataIndex, Sample.TotalWeight);
+	}
+
+	return Weights;
+}
+
+TArray<int32> UBlendSpace::GetRuntimeDataSampleIndices() const
+{
+	TArray<int32> Indices;
+	for (const FBlendSpaceSegment& Segment : BlendSpaceData.Segments)
+	{
+		Indices.Append(Segment.SampleIndices, UE_ARRAY_COUNT(Segment.SampleIndices));
+	}
+
+	for (const FBlendSpaceTriangle& Triangle : BlendSpaceData.Triangles)
+	{
+		Indices.Append(Triangle.SampleIndices, UE_ARRAY_COUNT(Triangle.SampleIndices));
+	}
+
+	for (const FEditorElement& GridSample : GridSamples)
+	{
+		for (const int32 SampleIndex : GridSample.Indices)
+		{
+			if (SampleIndex != INDEX_NONE)
+			{
+				Indices.Add(SampleIndex);
+			}
+		}
+	}
+
+	return Indices;
+}
+
+int32 UBlendSpace::GetNumGridSamples() const
+{
+	return GridSamples.Num();
+}
+
+bool UBlendSpace::ContainsRotationOffsetMeshSpaceSamples() const
+{
+	return bContainsRotationOffsetMeshSpaceSamples;
+}
+
+float UBlendSpace::GetCachedAnimLength() const
+{
+	return AnimLength;
+}
+
+int32 UBlendSpace::GetSampleIndexWithMarkers() const
+{
+	return SampleIndexWithMarkers;
+}
+
+void UBlendSpace::NotifyModified_Internal(const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload)
+{
+	// Before the broadcast, so every listener sees up-to-date derived data
+	HandleModified(this, NotifyType, Payload);
+
+	ModifiedEvent.Broadcast(this, NotifyType, Payload);
+	OnModifiedDynamic.Broadcast(this, NotifyType, Payload);
+}
+
+bool UBlendSpace::IsModifiedBracketOpen() const
+{
+	return ModifiedBracketDepth > 0;
+}
+
+void UBlendSpace::HandleModified(UBlendSpace* InBlendSpace, const EBlendSpaceNotifyType NotifyType, const FBlendSpaceNotifyPayload& Payload)
+{
+	switch (NotifyType)
+	{
+		case EBlendSpaceNotifyType::SampleAdded:
+		case EBlendSpaceNotifyType::SampleRemoved:
+		case EBlendSpaceNotifyType::SampleMoved:
+		case EBlendSpaceNotifyType::SampleReplaced:
+		case EBlendSpaceNotifyType::SampleUpdated:
+		case EBlendSpaceNotifyType::AxisChanged:
+		{
+			bRuntimeDataOutOfDate = true;
+			break;
+		}
+
+		case EBlendSpaceNotifyType::BracketOpened:
+		{
+			++ModifiedBracketDepth;
+			break;
+		}
+
+		case EBlendSpaceNotifyType::BracketClosed:
+		{
+			ModifiedBracketDepth = FMath::Max(0, ModifiedBracketDepth - 1);
+			break;
+		}
+
+		default:
+		{
+			break;
+		}
+	}
+
+	// Never refresh within an open bracket
+	if (bRuntimeDataOutOfDate && !IsModifiedBracketOpen())
+	{
+		bRuntimeDataOutOfDate = false;
+		// Force PostEditChange (without property, so causing a full refresh and any the blend space editor, details panels reacts to it)
+		PostEditChange();
+	}
+}
+#endif // WITH_EDITOR
+
 bool UBlendSpace::GetSamplesFromBlendInput(
 	const FVector& BlendInput, TArray<FBlendSampleData>& OutSampleDataList, int32& InOutCachedTriangulationIndex, bool bCombineAnimations) const
 {
@@ -1618,7 +1789,7 @@ void UBlendSpace::ValidateSampleData()
 		// Removing a sample shifts every index above it, and BlendSpaceData holds those indices.
 		// Rebuild it so the two agree, or the tick path reads past the end of SampleData. The
 		// internal form runs again inside ResampleData, and finds nothing left to remove.
-		ResampleData();
+		RebuildRuntimeDataIfPossible();
 	}
 }
 
@@ -1629,20 +1800,113 @@ bool UBlendSpace::IsRuntimeDataValidForSampleCount() const
 		return false;
 	}
 
-	// A grid element parks an unused vertex at INDEX_NONE with a zero weight, so only an index past
-	// the end of the sample list makes the element stale.
+	if (!CanRebuildRuntimeData())
+	{
+		return false;
+	}
+
+	// Ignore unused vertices; reject references to missing or invalid samples.
 	for (const FEditorElement& GridSample : GridSamples)
 	{
 		for (int32 SampleIndex : GridSample.Indices)
 		{
-			if (SampleIndex >= SampleData.Num())
+			if (SampleIndex >= SampleData.Num() || SampleIndex < INDEX_NONE || (SampleIndex != INDEX_NONE && !SampleData[SampleIndex].bIsValid))
 			{
 				return false;
 			}
 		}
 	}
 
+	for (const FBlendSpaceSegment& Segment : BlendSpaceData.Segments)
+	{
+		for (const int32 SampleIndex : Segment.SampleIndices)
+		{
+			if (SampleData.IsValidIndex(SampleIndex) && !SampleData[SampleIndex].bIsValid)
+			{
+				return false;
+			}
+		}
+	}
+
+	for (const FBlendSpaceTriangle& Triangle : BlendSpaceData.Triangles)
+	{
+		for (const int32 SampleIndex : Triangle.SampleIndices)
+		{
+			if (SampleData.IsValidIndex(SampleIndex) && !SampleData[SampleIndex].bIsValid)
+			{
+				return false;
+			}
+		}
+	}
+
+	// The runtime data must match the active evaluation type: grid elements in grid mode, segments or triangles otherwise
+	int32 NumValidSamples = 0;
+	for (const FBlendSample& Sample : SampleData)
+	{
+		NumValidSamples += Sample.bIsValid ? 1 : 0;
+	}
+
+	if (NumValidSamples > 0)
+	{
+		if (bInterpolateUsingGrid)
+		{
+			if (GridSamples.Num() == 0)
+			{
+				return false;
+			}
+		}
+		else if (BlendSpaceData.Segments.Num() == 0 && BlendSpaceData.Triangles.Num() == 0)
+		{
+			return false;
+		}
+	}
+
 	return true;
+}
+
+bool UBlendSpace::CanRebuildRuntimeData() const
+{
+	for (const FBlendParameter& Parameter : BlendParameters)
+	{
+		if (!Parameter.IsValidAxis())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UBlendSpace::RebuildRuntimeDataIfPossible()
+{
+	if (CanRebuildRuntimeData())
+	{
+		ResampleData();
+		return;
+	}
+
+	UE_LOGF(LogAnimation, Warning, "%ls: an axis has no usable grid or range (a grid below 1 or above %d divisions, a bound or width that is not finite, a collapsed range, or a grid step below float precision), so the runtime data was not rebuilt; fix the axes, then resample", *GetFullName(), FBlendParameter::MaxGridNum);
+}
+
+bool UBlendSpace::ResetUnusedAxes()
+{
+	const int32 NumUsedAxes = GetNumAxes();
+	bool bReset = false;
+	for (int32 Axis = NumUsedAxes; Axis < 3; ++Axis)
+	{
+		FBlendParameter& Parameter = BlendParameters[Axis];
+		if (!Parameter.IsValidAxis())
+		{
+			// The name is the one field with meaning to a reader of the asset; everything else returns to the defaults
+			const FString DisplayName = Parameter.DisplayName;
+			Parameter = FBlendParameter();
+			Parameter.DisplayName = DisplayName;
+			bReset = true;
+			UE_LOGF(LogAnimation, Display, "%ls: axis %d is not used by this blend space class and had no usable grid or range; its defaults are restored. Resave the asset to keep the change.", *GetFullName(), Axis);
+		}
+	}
+
+	return bReset;
 }
 
 bool UBlendSpace::ValidateSampleData_Internal()
@@ -1651,21 +1915,22 @@ bool UBlendSpace::ValidateSampleData_Internal()
 	SnapSamplesToClosestGridPoint();
 
 	bool bSampleDataChanged = false;
+	bool bValidityChanged = false;
 	AnimLength = 0.f;
 
 	bool bAllMarkerPatternsMatch = true;
 	FSyncPattern BlendSpacePattern;
 
 	int32 SampleWithMarkers = INDEX_NONE;
+	int32 NumReportedSamples = 0;
+	bool bSampleTurnedInvalid = false;
 
 	for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
 	{
-		FBlendSample& Sample = SampleData[SampleIndex];
-
 		// see if same data exists, by same, same values
 		for (int32 ComparisonSampleIndex = SampleIndex + 1; ComparisonSampleIndex < SampleData.Num(); ++ComparisonSampleIndex)
 		{
-			if (IsSameSamplePoint(Sample.SampleValue, SampleData[ComparisonSampleIndex].SampleValue))
+			if (IsSameSamplePoint(SampleData[SampleIndex].SampleValue, SampleData[ComparisonSampleIndex].SampleValue))
 			{
 				SampleData.RemoveAt(ComparisonSampleIndex);
 				--ComparisonSampleIndex;
@@ -1674,18 +1939,19 @@ bool UBlendSpace::ValidateSampleData_Internal()
 			}
 		}
 
+		FBlendSample& Sample = SampleData[SampleIndex];
+
 		if (IsAsset())
 		{
-			const bool bAnimationExists = Sample.Animation != nullptr;
-			const bool bSampleInBounds = bAnimationExists ? IsSampleWithinBounds(Sample.SampleValue) : true;
-			const bool bSampleIsUnique = bAnimationExists ? !IsTooCloseToExistingSamplePoint(Sample.SampleValue, SampleIndex) : true;
-			const bool bShouldForceConditionalPostLoad = bAnimationExists && FUObjectThreadContext::Get().IsRoutingPostLoad && !Sample.Animation->IsDataModelValid();
+			const bool bShouldForceConditionalPostLoad = Sample.Animation != nullptr && FUObjectThreadContext::Get().IsRoutingPostLoad && !Sample.Animation->IsDataModelValid();
 			if (bShouldForceConditionalPostLoad)
 			{
 				Sample.Animation->ConditionalPostLoad();
 			}
-			const bool bSingleFrameBlendingIndexInBounds = IsSingleFrameBlendingIndexInBounds(Sample);
-			Sample.bIsValid = bAnimationExists && bSampleInBounds && bSampleIsUnique && bSingleFrameBlendingIndexInBounds;
+			const bool bWasValid = Sample.bIsValid;
+			Sample.bIsValid = IsSampleValid(SampleIndex);
+			bValidityChanged |= bSampleValidityComputed && bWasValid != Sample.bIsValid;
+			bSampleTurnedInvalid |= bSampleValidityComputed && bWasValid && !Sample.bIsValid;
 
 			if (Sample.bIsValid)
 			{
@@ -1730,6 +1996,11 @@ bool UBlendSpace::ValidateSampleData_Internal()
 			}
 			else
 			{
+				const bool bAnimationExists = Sample.Animation != nullptr;
+				const bool bSampleInBounds = bAnimationExists && IsSampleWithinBounds(Sample.SampleValue);
+				const bool bSampleIsUnique = bAnimationExists && !IsTooCloseToExistingSamplePoint(Sample.SampleValue, SampleIndex);
+				const bool bSingleFrameBlendingIndexInBounds = IsSingleFrameBlendingIndexInBounds(Sample);
+
 				if (IsRunningGame())
 				{
 					UE_LOGF(LogAnimation, Error, "[%ls : %d] - Missing Sample Animation", *GetFullName(), SampleIndex + 1);
@@ -1743,6 +2014,12 @@ bool UBlendSpace::ValidateSampleData_Internal()
 					TSharedRef<FTokenizedMessage> Message = LoadErrors.Error();
 					Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_BlendSpace", "BlendSpace")));
 					Message->AddToken(FAssetNameToken::Create(GetPathName(), FText::FromString(GetName())));
+
+					const FText SampleValueText = GetNumAxes() > 1
+						? FText::Format(LOCTEXT("EmptyAnimationData_SampleValue2D", "{0}, {1}"), FText::AsNumber(Sample.SampleValue.X), FText::AsNumber(Sample.SampleValue.Y))
+						: FText::AsNumber(Sample.SampleValue.X);
+					Message->AddToken(FTextToken::Create(FText::Format(LOCTEXT("EmptyAnimationData_SampleLocation", "(sample {0} at {1})"), SampleIndex, SampleValueText)));
+
 					if (!bAnimationExists)
 					{
 						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_HasSample", "has a sample with no/invalid animation. Recommend to remove sample point or set new animation.")));
@@ -1773,7 +2050,7 @@ bool UBlendSpace::ValidateSampleData_Internal()
 						Message->AddToken(FAssetNameToken::Create(Sample.Animation->GetPathName(), FText::FromString(Sample.Animation->GetName())));
 						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_IsInvalid", "is invalid.")));
 					}
-					LoadErrors.Notify();
+					++NumReportedSamples;
 				}
 			}
 		}
@@ -1781,6 +2058,13 @@ bool UBlendSpace::ValidateSampleData_Internal()
 		{
 			Sample.bIsValid = ValidateSampleValue(Sample.SampleValue, SampleIndex);
 		}
+	}
+
+	// An edit or an undo validates more than once; only the pass in which a sample became invalid notifies
+	if (bSampleTurnedInvalid && NumReportedSamples > 0)
+	{
+		FMessageLog(FName("LoadErrors")).Notify(FText::Format(LOCTEXT("InvalidSamplesNotification", "{0}: {1} {1}|plural(one=sample is,other=samples are) invalid (see Message Log)"),
+			FText::FromString(GetName()), NumReportedSamples));
 	}
 
 	bContainsRotationOffsetMeshSpaceSamples = ContainsMatchingSamples(AAT_RotationOffsetMeshSpace);
@@ -1793,23 +2077,43 @@ bool UBlendSpace::ValidateSampleData_Internal()
 		MarkPackageDirty();
 	}
 
-	return bSampleDataChanged;
+	bSampleValidityComputed = true;
+
+	// return true when either a sample was removed, or a sample became (in)valid
+	return bSampleDataChanged || bValidityChanged;
 }
 
 void UBlendSpace::ExpandRangeForSample(const FVector& SampleValue)
 {
-	for (int32 Index = 0 ; Index != 3 ; ++Index)
+	// Grow bounds in one step; widen the grid step when the division cap is reached.
+	for (int32 Index = 0; Index < 3; ++Index)
 	{
-		const float Delta = (BlendParameters[Index].Max - BlendParameters[Index].Min) / BlendParameters[Index].GridNum;
-		while (SampleValue[Index] > BlendParameters[Index].Max)
+		FBlendParameter& Parameter = BlendParameters[Index];
+		const double Value = SampleValue[Index];
+
+		// Nothing to grow towards without a usable axis or a finite value
+		if (!FMath::IsFinite(Value) || !Parameter.IsValidAxis())
 		{
-			BlendParameters[Index].Max += Delta;
-			BlendParameters[Index].GridNum += 1;
+			continue;
 		}
-		while (SampleValue[Index] < BlendParameters[Index].Min)
+
+		const float Delta = Parameter.GetGridSize();
+		const int32 CellsAvailable = FBlendParameter::MaxGridNum - Parameter.GridNum;
+		if (Value > Parameter.Max)
 		{
-			BlendParameters[Index].Min -= Delta;
-			BlendParameters[Index].GridNum += 1;
+			const double CellsNeeded = FMath::CeilToDouble((static_cast<double>(Value) - Parameter.Max) / Delta);
+			const int32 Cells = static_cast<int32>(FMath::Min(CellsNeeded, static_cast<double>(CellsAvailable)));
+			Parameter.Max += Cells * Delta;
+			Parameter.GridNum += Cells;
+			Parameter.Max = FMath::Max(Parameter.Max, static_cast<float>(Value));
+		}
+		else if (Value < Parameter.Min)
+		{
+			const double CellsNeeded = FMath::CeilToDouble((Parameter.Min - static_cast<double>(Value)) / Delta);
+			const int32 Cells = static_cast<int32>(FMath::Min(CellsNeeded, static_cast<double>(CellsAvailable)));
+			Parameter.Min -= Cells * Delta;
+			Parameter.GridNum += Cells;
+			Parameter.Min = FMath::Min(Parameter.Min, static_cast<float>(Value));
 		}
 	}
 }
@@ -1833,7 +2137,7 @@ int32 UBlendSpace::AddSample(const FVector& SampleValue)
 	return bValidSampleData ? SampleData.Num() - 1 : INDEX_NONE;
 }
 
-int32 UBlendSpace::AddSample(UAnimSequence* AnimationSequence, const FVector& SampleValue)
+int32 UBlendSpace::AddSample(const UAnimSequence* AnimationSequence, const FVector& SampleValue)
 {
 	// Expand the range if necessary
 	ExpandRangeForSample(SampleValue);
@@ -1842,7 +2146,7 @@ int32 UBlendSpace::AddSample(UAnimSequence* AnimationSequence, const FVector& Sa
 
 	if (bValidSampleData)
 	{
-		SampleData.Add(FBlendSample(AnimationSequence, SampleValue, true, bValidSampleData));
+		SampleData.Add(FBlendSample(const_cast<UAnimSequence*>(AnimationSequence), SampleValue, true, bValidSampleData));
 		UpdatePreviewBasePose();
 	}
 
@@ -1866,12 +2170,12 @@ bool UBlendSpace::EditSampleValue(const int32 BlendSampleIndex, const FVector& N
 	return bValidValue;
 }
 
-bool UBlendSpace::ReplaceSampleAnimation(const int32 BlendSampleIndex, UAnimSequence* AnimationSequence)
+bool UBlendSpace::ReplaceSampleAnimation(const int32 BlendSampleIndex, const UAnimSequence* AnimationSequence)
 {
 	const bool bValidValue = SampleData.IsValidIndex(BlendSampleIndex);
 	if (bValidValue)
 	{
-		SampleData[BlendSampleIndex].Animation = AnimationSequence;
+		SampleData[BlendSampleIndex].Animation = const_cast<UAnimSequence*>(AnimationSequence);
 	}
 
 	return bValidValue;
@@ -1890,9 +2194,33 @@ bool UBlendSpace::DeleteSample(const int32 BlendSampleIndex)
 	return bValidRemoval;
 }
 
+bool UBlendSpace::IsAnimGraphBlendSpace() const
+{
+	return GetTypedOuter<UAnimBlueprint>() != nullptr;
+}
+
 bool UBlendSpace::IsValidBlendSampleIndex(const int32 SampleIndex) const
 {
 	return SampleData.IsValidIndex(SampleIndex);
+}
+
+bool UBlendSpace::IsSampleValid(const int32 SampleIndex) const
+{
+	if (!SampleData.IsValidIndex(SampleIndex))
+	{
+		return false;
+	}
+
+	const FBlendSample& Sample = SampleData[SampleIndex];
+	const bool bValidValue = IsSampleWithinBounds(Sample.SampleValue) && !IsTooCloseToExistingSamplePoint(Sample.SampleValue, SampleIndex);
+
+	// Embedded blend spaces (graph nodes) hold poses, not sequences so only needs valid sample position
+	if (!IsAsset())
+	{
+		return bValidValue;
+	}
+
+	return bValidValue && Sample.Animation != nullptr && IsSingleFrameBlendingIndexInBounds(Sample);
 }
 
 bool UBlendSpace::IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSample)
@@ -1908,7 +2236,7 @@ bool UBlendSpace::IsSingleFrameBlendingIndexInBounds(const FBlendSample& BlendSa
 
 		if (BlendSample.Animation && BlendSample.Animation->IsDataModelValid())
 		{
-			const uint32 NumberOfFrames = static_cast<uint32>(BlendSample.Animation->GetDataModelInterface()->GetNumberOfFrames());		
+			const int32 NumberOfFrames = BlendSample.Animation->GetDataModelInterface()->GetNumberOfFrames();
 			if (BlendSample.FrameIndexToSample >= 0 && BlendSample.FrameIndexToSample <= NumberOfFrames)
 			{
 				return true;
@@ -1987,8 +2315,12 @@ void UBlendSpace::EmptyGridElements()
 
 bool UBlendSpace::ValidateAnimationSequence(const UAnimSequence* AnimationSequence) const
 {
+	if (AnimationSequence == nullptr)
+	{
+		return false;
+	}
+
 	const bool bValidAnimationSequence = IsAnimationCompatible(AnimationSequence)
-		&& IsAnimationCompatibleWithSkeleton(AnimationSequence)
 		&& (GetNumberOfBlendSamples() == 0 || DoesAnimationMatchExistingSamples(AnimationSequence));
 
 	return bValidAnimationSequence;
@@ -2019,9 +2351,8 @@ bool UBlendSpace::IsAnimationCompatibleWithSkeleton(const UAnimSequence* Animati
 
 bool UBlendSpace::IsAnimationCompatible(const UAnimSequence* AnimationSequence) const
 {
-	// If the supplied animation is of a different additive animation type or this blendspace support non-additive animations
-	const bool bIsCompatible = IsValidAdditiveType(AnimationSequence->AdditiveAnimType);
-	return bIsCompatible;
+	// The skeleton first, then the additive type the class accepts; a null animation is compatible with nothing
+	return AnimationSequence != nullptr && IsAnimationCompatibleWithSkeleton(AnimationSequence) && IsValidAdditiveType(AnimationSequence->AdditiveAnimType);
 }
 
 bool UBlendSpace::ValidateSampleValue(const FVector& SampleValue, int32 OriginalIndex) const
@@ -2035,10 +2366,21 @@ bool UBlendSpace::ValidateSampleValue(const FVector& SampleValue, int32 Original
 
 bool UBlendSpace::IsSampleWithinBounds(const FVector& SampleValue) const
 {
-	return !((SampleValue.X < BlendParameters[0].Min) ||
-		(SampleValue.X > BlendParameters[0].Max) ||
-		(SampleValue.Y < BlendParameters[1].Min) ||
-		(SampleValue.Y > BlendParameters[1].Max));
+	// A NaN or infinite component compares as inside every range; it is outside all of them
+	if (SampleValue.ContainsNaN())
+	{
+		return false;
+	}
+
+	for (int32 Axis = 0; Axis < GetNumAxes(); ++Axis)
+	{
+		if (SampleValue[Axis] < BlendParameters[Axis].Min || SampleValue[Axis] > BlendParameters[Axis].Max)
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 bool UBlendSpace::IsTooCloseToExistingSamplePoint(const FVector& SampleValue, int32 OriginalIndex) const
@@ -2754,6 +3096,28 @@ FVector UBlendSpace::GetGridPosition(int32 GridIndex) const
 // gets called, it shouldn't really need to do anything.
 void UBlendSpace::SnapSamplesToClosestGridPoint()
 {
+	TArray<FVector> SnappedValues;
+	GetSnappedSampleValues(SnappedValues);
+	for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
+	{
+		SampleData[SampleIndex].SampleValue = SnappedValues[SampleIndex];
+	}
+}
+
+void UBlendSpace::GetSnappedSampleValues(TArray<FVector>& OutSampleValues) const
+{
+	OutSampleValues.Reset(SampleData.Num());
+	for (const FBlendSample& BlendSample : SampleData)
+	{
+		OutSampleValues.Add(BlendSample.SampleValue);
+	}
+
+	// An unusable axis has no grid to snap onto; snapping onto it would write NaN or infinity into the samples
+	if (!CanRebuildRuntimeData())
+	{
+		return;
+	}
+
 	if (BlendParameters[0].bSnapToGrid && BlendParameters[1].bSnapToGrid)
 	{
 		TArray<int32> ClosestSampleToGridPoint;
@@ -2779,7 +3143,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 
 			for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
 			{
-				FBlendSample& BlendSample = SampleData[SampleIndex];
+				const FBlendSample& BlendSample = SampleData[SampleIndex];
 				FVector Delta = GridPoint - BlendSample.SampleValue;
 				Delta.X *= GridRatio;
 				const float DistanceSq = Delta.SizeSquared2D();
@@ -2796,7 +3160,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 		// Find closest grid point to sample
 		for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
 		{
-			FBlendSample& BlendSample = SampleData[SampleIndex];
+			const FBlendSample& BlendSample = SampleData[SampleIndex];
 
 			// Find closest grid point
 			float SmallestDistanceSq = FLT_MAX;
@@ -2818,7 +3182,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 			{
 				for (int32 AxisIndex = 0; AxisIndex != 2; ++AxisIndex)
 				{
-					BlendSample.SampleValue[AxisIndex] = GetGridPosition(Index)[AxisIndex];
+					OutSampleValues[SampleIndex][AxisIndex] = GetGridPosition(Index)[AxisIndex];
 				}
 			}
 		}
@@ -2837,8 +3201,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 
 		for (int32 SampleIndex = 0; SampleIndex < SampleData.Num(); ++SampleIndex)
 		{
-			FBlendSample& BlendSample = SampleData[SampleIndex];
-			FVector NewSampleValue = BlendSample.SampleValue;
+			FVector NewSampleValue = OutSampleValues[SampleIndex];
 			float FGridPosition = (NewSampleValue[AxisIndex] - GridMin) / GridDelta;
 			int32 IGridPosition = FMath::Clamp((int)(FGridPosition + 0.5f), 0, GridNum + 1);
 			NewSampleValue[AxisIndex] = GridMin + IGridPosition * GridDelta;
@@ -2846,7 +3209,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 			bool bFoundOverlap = false;
 			for (int32 SampleIndex1 = 0; SampleIndex1 != SampleData.Num(); ++SampleIndex1)
 			{
-				if (IsSameSamplePoint(NewSampleValue, SampleData[SampleIndex1].SampleValue))
+				if (IsSameSamplePoint(NewSampleValue, OutSampleValues[SampleIndex1]))
 				{
 					bFoundOverlap = true;
 					break;
@@ -2854,7 +3217,7 @@ void UBlendSpace::SnapSamplesToClosestGridPoint()
 			}
 			if (!bFoundOverlap)
 			{
-				BlendSample.SampleValue = NewSampleValue;
+				OutSampleValues[SampleIndex] = NewSampleValue;
 			}
 		}
 	}
@@ -2887,13 +3250,14 @@ void UBlendSpace::ResampleData()
 	// The internal form, so a sample dropped here does not call back into ResampleData.
 	ValidateSampleData_Internal();
 
+	// Ignore hidden axes so the lookup stays within one or two dimensions.
+	const int32 NumShownAxes = GetNumAxes();
 	FBox AABB(ForceInit);
 	for (const FBlendSample& Sample : SampleData)
 	{
-		// Add X value from sample (this is the only valid value to be set for 1D blend spaces / aim offsets
 		if (Sample.bIsValid)
 		{
-			AABB += Sample.SampleValue;
+			AABB += FVector(Sample.SampleValue.X, NumShownAxes > 1 ? Sample.SampleValue.Y : 0.0, 0.0);
 		}
 	}
 

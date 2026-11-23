@@ -120,12 +120,25 @@ struct FAnimDocumentArgs
 
 struct FBlendSpaceEditorArgs
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FBlendSpaceEditorArgs() = default;
+	FBlendSpaceEditorArgs(const FBlendSpaceEditorArgs&) = default;
+	FBlendSpaceEditorArgs(FBlendSpaceEditorArgs&&) = default;
+	FBlendSpaceEditorArgs& operator=(const FBlendSpaceEditorArgs&) = default;
+	FBlendSpaceEditorArgs& operator=(FBlendSpaceEditorArgs&&) = default;
+	~FBlendSpaceEditorArgs() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Called when a blendspace sample point is removed
 	FOnBlendSpaceSampleRemoved OnBlendSpaceSampleRemoved;
 
 	// Called when a blendspace sample point is added
+	UE_DEPRECATED(6.0, "Use OnBlendSpaceBlendSampleAdded, which passes a FBlendSample instead.")
 	FOnBlendSpaceSampleAdded OnBlendSpaceSampleAdded;
-	
+
+	// Called when a blendspace sample point is added, with all of its settings
+	FOnBlendSpaceBlendSampleAdded OnBlendSpaceBlendSampleAdded;
+
 	// Called when a blendspace sample point is replaced
 	FOnBlendSpaceSampleReplaced OnBlendSpaceSampleReplaced;
 

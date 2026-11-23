@@ -13,7 +13,9 @@ public class AnimationBlueprintLibrary : ModuleRules
 				"AnimGraphRuntime",
 				"Core",
 				"CoreUObject",
-				"TimeManagement"
+				"MessageLog",
+				"TimeManagement",
+				"UnrealEd"
 			}
 		);
 

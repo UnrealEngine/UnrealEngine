@@ -418,6 +418,11 @@ void FBlendSampleDetails::GenerateBlendSampleWidget(TFunction<IDetailPropertyRow
 	{
 		auto ValueChangedLambda = [BlendSpace, SampleIndex, ParameterIndex, OnSampleMoved](const float NewValue, bool bIsInteractive)
 		{
+			if (!BlendSpace->IsValidBlendSampleIndex(SampleIndex))
+			{
+				return;
+			}
+
 			const FBlendParameter& BlendParameter = BlendSpace->GetBlendParameter(ParameterIndex);
 			const FBlendSample& Sample = BlendSpace->GetBlendSample(SampleIndex);
 			FVector SampleValue = Sample.SampleValue;
