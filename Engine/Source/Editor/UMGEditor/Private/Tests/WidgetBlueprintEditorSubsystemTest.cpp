@@ -6,6 +6,8 @@
 #include "UMGEditorTestScriptCall.h"
 #include "UMGEditorTestWidgets.h"
 
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
 #include "AssetRegistry/AssetData.h"
 #include "Blueprint/UserWidget.h"
@@ -37,14 +39,18 @@
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieScene.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "Settings/WidgetDesignerSettings.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UMGEditorProjectSettings.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditor.h"
 #include "WidgetBlueprintEditorSubsystem.h"
 #include "WidgetBlueprintEditorUtils.h"
 #include "WidgetPaletteFavorites.h"
@@ -1857,6 +1863,556 @@ void FWidgetBlueprintEditorSubsystemSpec_WrapWidgets::Define()
 		TestEqual(TEXT("wrapper count"), Wrappers.Num(), 0);
 		TestEqual(TEXT("tree"), OpTest::DescribeTree(Blueprint), Before);
 		TestEqual(TEXT("undo entries"), Probe.NewEntries(), 0);
+	});
+}
+
+// ============================================================================
+// Widget animations
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::AnimationListPrivate
+{
+	/** Adds an animation the way the Animations tab's "+ Animation" button does. */
+	inline UWidgetAnimation* AddAnimation(UWidgetBlueprint* Blueprint, const TCHAR* Name)
+	{
+		UWidgetAnimation* Animation = UWidgetBlueprintEditorSubsystem::ConstructWidgetAnimation(Blueprint, FName(Name), 1.0f);
+		UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(Blueprint, Animation);
+		return Animation;
+	}
+
+	/** The animation names in list order, joined with commas. */
+	inline FString DescribeOrder(const UWidgetBlueprint* Blueprint)
+	{
+		TArray<FString> Names;
+		for (const UWidgetAnimation* Animation : Blueprint->Animations)
+		{
+			Names.Add(Animation->GetName());
+		}
+		return FString::Join(Names, TEXT(","));
+	}
+}
+
+namespace AnimationListTest = UE::UMGEditor::Tests::AnimationListPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AnimationList,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.AnimationList", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_AnimationList)
+
+void FWidgetBlueprintEditorSubsystemSpec_AnimationList::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Duplicates an animation into a uniquely named copy at the end of the list", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimDuplicate"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetAnimation* Fade = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+		AnimationListTest::AddAnimation(Blueprint, TEXT("Slide"));
+		Fade->MovieScene->SetDisplayRate(FFrameRate(48, 1));
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		UWidgetAnimation* First = Subsystem->DuplicateWidgetAnimation(Blueprint, Fade);
+		UWidgetAnimation* Second = Subsystem->DuplicateWidgetAnimation(Blueprint, Fade);
+		if (!TestNotNull(TEXT("First copy"), First) || !TestNotNull(TEXT("Second copy"), Second))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Order"), AnimationListTest::DescribeOrder(Blueprint),
+			FString::Printf(TEXT("Fade,Slide,%s,%s"), *First->GetName(), *Second->GetName()));
+		TestNotEqual(TEXT("Copies have distinct names"), First->GetName(), Second->GetName());
+		TestTrue(TEXT("Copy is outered to the blueprint"), First->GetOuter() == Blueprint);
+		TestEqual(TEXT("Copy display label"), First->GetDisplayLabel(), First->GetName());
+		TestEqual(TEXT("Copy movie scene name"), First->MovieScene->GetName(), First->GetName());
+		TestTrue(TEXT("Copy has its own movie scene"), First->MovieScene != Fade->MovieScene && First->MovieScene->GetOuter() == First);
+		TestTrue(TEXT("Copy keeps the source settings"), First->MovieScene->GetDisplayRate() == FFrameRate(48, 1));
+		TestEqual(TEXT("Source name"), Fade->GetName(), FString(TEXT("Fade")));
+	});
+
+	It("Moves an animation to the requested index in one undoable step", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimMove"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetAnimation* A = AnimationListTest::AddAnimation(Blueprint, TEXT("A"));
+		AnimationListTest::AddAnimation(Blueprint, TEXT("B"));
+		UWidgetAnimation* C = AnimationListTest::AddAnimation(Blueprint, TEXT("C"));
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		GEditor->ResetTransaction(FText::GetEmpty());
+		const int32 UndoBefore = OpTest::GetUndoQueueLength();
+
+		TestTrue(TEXT("Move C to the front"), Subsystem->MoveWidgetAnimation(Blueprint, C, 0));
+		TestEqual(TEXT("After moving C to 0"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("C,A,B")));
+		TestEqual(TEXT("One undo entry"), OpTest::GetUndoQueueLength() - UndoBefore, 1);
+
+		TestTrue(TEXT("Move A to the end"), Subsystem->MoveWidgetAnimation(Blueprint, A, 2));
+		TestEqual(TEXT("After moving A to 2"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("C,B,A")));
+
+		TestTrue(TEXT("Move to the current index"), Subsystem->MoveWidgetAnimation(Blueprint, A, 2));
+		TestEqual(TEXT("No undo entry for a no-op move"), OpTest::GetUndoQueueLength() - UndoBefore, 2);
+
+		GEditor->UndoTransaction();
+		TestEqual(TEXT("After undo"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("C,A,B")));
+	});
+
+	It("Raises no script error on valid calls", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimScriptOk"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		UWidgetAnimation* A = AnimationListTest::AddAnimation(Blueprint, TEXT("A"));
+
+		UE::UMGEditor::Tests::FScriptCall Duplicate(UWidgetBlueprintEditorSubsystem::Get(), TEXT("DuplicateWidgetAnimation"));
+		Duplicate.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Duplicate.Param<UWidgetAnimation*>(TEXT("Animation")) = A;
+		TestEqual(TEXT("DuplicateWidgetAnimation errors"), Duplicate.CallAndCaptureErrors(), FString());
+		TestNotNull(TEXT("DuplicateWidgetAnimation result"), Duplicate.Param<UWidgetAnimation*>(TEXT("ReturnValue")));
+
+		UE::UMGEditor::Tests::FScriptCall Move(UWidgetBlueprintEditorSubsystem::Get(), TEXT("MoveWidgetAnimation"));
+		Move.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Move.Param<UWidgetAnimation*>(TEXT("Animation")) = A;
+		Move.Param<int32>(TEXT("NewIndex")) = 1;
+		TestEqual(TEXT("MoveWidgetAnimation errors"), Move.CallAndCaptureErrors(), FString());
+		TestTrue(TEXT("MoveWidgetAnimation result"), Move.Param<bool>(TEXT("ReturnValue")));
+	});
+
+	It("Raises a script error for a null blueprint or animation", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimNull"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		UWidgetAnimation* A = AnimationListTest::AddAnimation(Blueprint, TEXT("A"));
+
+		for (const FName FunctionName : { FName(TEXT("DuplicateWidgetAnimation")), FName(TEXT("MoveWidgetAnimation")) })
+		{
+			UE::UMGEditor::Tests::FScriptCall NullBlueprint(UWidgetBlueprintEditorSubsystem::Get(), FunctionName);
+			NullBlueprint.Param<UWidgetAnimation*>(TEXT("Animation")) = A;
+			TestEqual(FunctionName.ToString() + TEXT(" null blueprint"), NullBlueprint.CallAndCaptureErrors(),
+				FunctionName.ToString() + TEXT(": WidgetBlueprint and Animation are required."));
+
+			UE::UMGEditor::Tests::FScriptCall NullAnimation(UWidgetBlueprintEditorSubsystem::Get(), FunctionName);
+			NullAnimation.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			TestEqual(FunctionName.ToString() + TEXT(" null animation"), NullAnimation.CallAndCaptureErrors(),
+				FunctionName.ToString() + TEXT(": WidgetBlueprint and Animation are required."));
+		}
+		TestEqual(TEXT("Animations unchanged"), Blueprint->Animations.Num(), 1);
+	});
+
+	It("Raises a script error and changes nothing for an animation of another blueprint", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimOwner"));
+		UWidgetBlueprint* OtherBlueprint = OpTest::CreateBlueprint(TEXT("AnimOther"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("OtherBlueprint"), OtherBlueprint))
+		{
+			return;
+		}
+		AnimationListTest::AddAnimation(Blueprint, TEXT("Mine"));
+		UWidgetAnimation* Foreign = AnimationListTest::AddAnimation(OtherBlueprint, TEXT("Foreign"));
+
+		UE::UMGEditor::Tests::FScriptCall Duplicate(UWidgetBlueprintEditorSubsystem::Get(), TEXT("DuplicateWidgetAnimation"));
+		Duplicate.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		Duplicate.Param<UWidgetAnimation*>(TEXT("Animation")) = Foreign;
+		TestEqual(TEXT("Error"), Duplicate.CallAndCaptureErrors(),
+			FString::Printf(TEXT("DuplicateWidgetAnimation: 'Foreign' is not an animation of '%s'."), *Blueprint->GetName()));
+		TestEqual(TEXT("Order unchanged"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("Mine")));
+	});
+
+	It("Raises a script error and changes nothing for an index out of range", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimRange"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+		UWidgetAnimation* A = AnimationListTest::AddAnimation(Blueprint, TEXT("A"));
+		AnimationListTest::AddAnimation(Blueprint, TEXT("B"));
+
+		for (const int32 BadIndex : { -1, 2 })
+		{
+			UE::UMGEditor::Tests::FScriptCall Move(UWidgetBlueprintEditorSubsystem::Get(), TEXT("MoveWidgetAnimation"));
+			Move.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Move.Param<UWidgetAnimation*>(TEXT("Animation")) = A;
+			Move.Param<int32>(TEXT("NewIndex")) = BadIndex;
+			TestEqual(FString::Printf(TEXT("Index %d"), BadIndex), Move.CallAndCaptureErrors(),
+				FString::Printf(TEXT("MoveWidgetAnimation: NewIndex %d is out of range [0, 1]."), BadIndex));
+			TestFalse(FString::Printf(TEXT("Index %d result"), BadIndex), Move.Param<bool>(TEXT("ReturnValue")));
+		}
+		TestEqual(TEXT("Order unchanged"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("A,B")));
+	});
+}
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Animations,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.Animations", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Animations)
+
+void FWidgetBlueprintEditorSubsystemSpec_Animations::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	It("Raises a script error for every required argument left null", [this]()
+	{
+		const TPair<const TCHAR*, const TCHAR*> Cases[] =
+		{
+			{ TEXT("CreateWidgetAnimation"), TEXT("WidgetBlueprint is required.") },
+			{ TEXT("ListWidgetAnimations"), TEXT("WidgetBlueprint is required.") },
+			{ TEXT("FindWidgetAnimation"), TEXT("WidgetBlueprint is required.") },
+			{ TEXT("RenameWidgetAnimation"), TEXT("WidgetBlueprint and Animation are required.") },
+			{ TEXT("SetWidgetAnimationDisplayLabel"), TEXT("Animation is required.") },
+			{ TEXT("SetWidgetAnimationLength"), TEXT("Animation is required.") },
+			{ TEXT("RemoveWidgetAnimation"), TEXT("WidgetBlueprint and Animation are required.") },
+			{ TEXT("AddWidgetToAnimation"), TEXT("WidgetBlueprint, Animation and ObjectToBind are required.") },
+			{ TEXT("GetWidgetAnimationBindings"), TEXT("Animation is required.") },
+			{ TEXT("RemoveWidgetBinding"), TEXT("Animation is required.") },
+			{ TEXT("GetWidgetAnimationBindingInfos"), TEXT("WidgetBlueprint and Animation are required.") },
+			{ TEXT("GetTransformMask2D"), TEXT("Section is required.") },
+			{ TEXT("SetTransformMask2D"), TEXT("Section is required.") },
+			{ TEXT("SetWidgetMaterialTrackBrushPropertyPath"), TEXT("Track is required.") },
+			{ TEXT("GetWidgetMaterialTrackBrushPropertyPath"), TEXT("Track is required.") },
+		};
+
+		for (const TPair<const TCHAR*, const TCHAR*>& Case : Cases)
+		{
+			UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), Case.Key);
+			TestEqual(Case.Key, Call.CallAndCaptureErrors(), FString::Printf(TEXT("%s: %s"), Case.Key, Case.Value));
+		}
+	});
+
+	Describe("CreateWidgetAnimation", [this]()
+	{
+		It("Creates the animation the Animations tab creates, in one undo step", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimCreate"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+
+			OpTest::ResetUndo();
+			const OpTest::FUndoProbe Undo;
+			const FWidgetAnimationInfo Info = OpTest::Utils()->CreateWidgetAnimation(Blueprint, TEXT("Fade"), 2.0f);
+			UWidgetAnimation* Animation = Info.Animation;
+			if (!TestNotNull(TEXT("Animation"), Animation))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Order"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("Fade")));
+			TestEqual(TEXT("Display label"), Info.DisplayLabel, FString(TEXT("Fade")));
+			TestEqual(TEXT("Movie scene name"), Animation->MovieScene->GetName(), FString(TEXT("Fade")));
+			TestEqual(TEXT("Length"), Info.LengthSeconds, 2.0f, 0.001f);
+			TestTrue(TEXT("Project frame rate"),
+				Animation->MovieScene->GetDisplayRate() == FFrameRate(GetDefault<UUMGEditorProjectSettings>()->DefaultWidgetAnimationFrameRate, 1));
+			TestTrue(TEXT("Variable GUID"), Blueprint->WidgetVariableNameToGuidMap.Contains(TEXT("Fade")));
+			TestEqual(TEXT("One undo entry"), Undo.NewEntries(), 1);
+
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("After undo"), AnimationListTest::DescribeOrder(Blueprint), FString());
+		});
+
+		It("Rejects a name used by an animation, a widget or a function, or with invalid characters", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimCreateNames"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("Root"), OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr)))
+			{
+				return;
+			}
+			AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+
+			const TPair<const TCHAR*, const TCHAR*> Cases[] =
+			{
+				{ TEXT("Fade"), TEXT("CreateWidgetAnimation: An animation with this name already exists") },
+				{ TEXT("Root"), TEXT("CreateWidgetAnimation: A widget with this name already exists") },
+				{ TEXT("RemoveFromParent"), TEXT("CreateWidgetAnimation: A function with this name already exists") },
+				{ TEXT("Bad Name"), TEXT("CreateWidgetAnimation: The object name may not contain the following characters:   ") },
+			};
+
+			for (const TPair<const TCHAR*, const TCHAR*>& Case : Cases)
+			{
+				UE::UMGEditor::Tests::FScriptCall Create(OpTest::Utils(), TEXT("CreateWidgetAnimation"));
+				Create.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+				Create.Param<FName>(TEXT("AnimationName")) = Case.Key;
+				Create.Param<float>(TEXT("LengthSeconds")) = 1.0f;
+				TestEqual(Case.Key, Create.CallAndCaptureErrors(), FString(Case.Value));
+			}
+			TestEqual(TEXT("Order unchanged"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("Fade")));
+		});
+
+		It("Rejects a missing name and a length that is not positive", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimCreateArgs"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+
+			UE::UMGEditor::Tests::FScriptCall NoName(OpTest::Utils(), TEXT("CreateWidgetAnimation"));
+			NoName.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			NoName.Param<float>(TEXT("LengthSeconds")) = 1.0f;
+			TestEqual(TEXT("No name"), NoName.CallAndCaptureErrors(), FString(TEXT("CreateWidgetAnimation: AnimationName is required.")));
+
+			for (const float BadLength : { 0.0f, -1.0f })
+			{
+				UE::UMGEditor::Tests::FScriptCall Create(OpTest::Utils(), TEXT("CreateWidgetAnimation"));
+				Create.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+				Create.Param<FName>(TEXT("AnimationName")) = TEXT("Fade");
+				Create.Param<float>(TEXT("LengthSeconds")) = BadLength;
+				TestEqual(FString::Printf(TEXT("Length %f"), BadLength), Create.CallAndCaptureErrors(),
+					FString(TEXT("CreateWidgetAnimation: LengthSeconds must be finite and > 0.")));
+			}
+			TestEqual(TEXT("No animation"), Blueprint->Animations.Num(), 0);
+		});
+	});
+
+	Describe("RenameWidgetAnimation", [this]()
+	{
+		It("Renames the animation, its movie scene and its label and keeps its variable GUID, in one undo step", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimRename"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			UWidgetAnimation* Animation = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+			const FGuid VariableGuid = Blueprint->WidgetVariableNameToGuidMap.FindRef(TEXT("Fade"));
+
+			OpTest::ResetUndo();
+			const OpTest::FUndoProbe Undo;
+			TestTrue(TEXT("Rename"), OpTest::Utils()->RenameWidgetAnimation(Blueprint, Animation, TEXT("FadeIn")));
+			TestEqual(TEXT("Name"), Animation->GetName(), FString(TEXT("FadeIn")));
+			TestEqual(TEXT("Movie scene name"), Animation->MovieScene->GetName(), FString(TEXT("FadeIn")));
+			TestEqual(TEXT("Display label"), Animation->GetDisplayLabel(), FString(TEXT("FadeIn")));
+			TestEqual(TEXT("Variable GUID moved to the new name"), Blueprint->WidgetVariableNameToGuidMap.FindRef(TEXT("FadeIn")), VariableGuid);
+			TestFalse(TEXT("Old variable name"), Blueprint->WidgetVariableNameToGuidMap.Contains(TEXT("Fade")));
+			TestEqual(TEXT("One undo entry"), Undo.NewEntries(), 1);
+
+			GEditor->UndoTransaction();
+			TestEqual(TEXT("Name after undo"), Animation->GetName(), FString(TEXT("Fade")));
+			TestTrue(TEXT("Variable name after undo"), Blueprint->WidgetVariableNameToGuidMap.Contains(TEXT("Fade")));
+		});
+
+		It("Raises a script error and changes nothing for a taken name or an animation of another blueprint", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimRenameBad"));
+			UWidgetBlueprint* OtherBlueprint = OpTest::CreateBlueprint(TEXT("AnimRenameOther"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint) || !TestNotNull(TEXT("OtherBlueprint"), OtherBlueprint))
+			{
+				return;
+			}
+			UWidgetAnimation* A = AnimationListTest::AddAnimation(Blueprint, TEXT("A"));
+			AnimationListTest::AddAnimation(Blueprint, TEXT("B"));
+			UWidgetAnimation* Foreign = AnimationListTest::AddAnimation(OtherBlueprint, TEXT("Foreign"));
+
+			UE::UMGEditor::Tests::FScriptCall Taken(OpTest::Utils(), TEXT("RenameWidgetAnimation"));
+			Taken.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Taken.Param<UWidgetAnimation*>(TEXT("Animation")) = A;
+			Taken.Param<FName>(TEXT("NewName")) = TEXT("B");
+			TestEqual(TEXT("Taken name"), Taken.CallAndCaptureErrors(), FString(TEXT("RenameWidgetAnimation: An animation with this name already exists")));
+
+			UE::UMGEditor::Tests::FScriptCall Other(OpTest::Utils(), TEXT("RenameWidgetAnimation"));
+			Other.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+			Other.Param<UWidgetAnimation*>(TEXT("Animation")) = Foreign;
+			Other.Param<FName>(TEXT("NewName")) = TEXT("C");
+			TestEqual(TEXT("Other blueprint"), Other.CallAndCaptureErrors(),
+				FString::Printf(TEXT("RenameWidgetAnimation: 'Foreign' is not an animation of '%s'."), *Blueprint->GetName()));
+
+			TestEqual(TEXT("Names unchanged"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("A,B")));
+			TestEqual(TEXT("Foreign name unchanged"), Foreign->GetName(), FString(TEXT("Foreign")));
+		});
+	});
+
+	Describe("RemoveWidgetAnimation", [this]()
+	{
+		It("Removes the animation and frees its name", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimRemove"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			UWidgetAnimation* Fade = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+			AnimationListTest::AddAnimation(Blueprint, TEXT("Slide"));
+
+			TestTrue(TEXT("Remove"), OpTest::Utils()->RemoveWidgetAnimation(Blueprint, Fade));
+			TestEqual(TEXT("Order"), AnimationListTest::DescribeOrder(Blueprint), FString(TEXT("Slide")));
+			TestTrue(TEXT("Moved to the transient package"), Fade->GetOuter() == GetTransientPackage());
+			TestFalse(TEXT("Variable name"), Blueprint->WidgetVariableNameToGuidMap.Contains(TEXT("Fade")));
+			TestNotNull(TEXT("The name can be used again"), OpTest::Utils()->CreateWidgetAnimation(Blueprint, TEXT("Fade")).Animation.Get());
+		});
+
+		It("Refreshes the animation list of an open editor and stops showing the animation", [this]()
+		{
+			if (GIsBuildMachine || !FApp::CanEverRender())
+			{
+				AddInfo(TEXT("Skipping: opening a Widget Blueprint editor requires an active editor UI."));
+				return;
+			}
+
+			UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimRemoveOpen"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { AssetEditorSubsystem->CloseAllEditorsForAsset(Blueprint); };
+
+			UWidgetAnimation* Animation = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+			AssetEditorSubsystem->OpenEditorForAsset(Blueprint);
+			FWidgetBlueprintEditor* Editor = static_cast<FWidgetBlueprintEditor*>(AssetEditorSubsystem->FindEditorForAsset(Blueprint, /*bFocusIfOpen=*/false));
+			if (!TestNotNull(TEXT("Editor"), Editor))
+			{
+				return;
+			}
+			Editor->ChangeViewedAnimation(*Animation);
+
+			int32 AnimationListUpdates = 0;
+			const FDelegateHandle Handle = Editor->OnWidgetAnimationsUpdated.AddLambda([&AnimationListUpdates]() { ++AnimationListUpdates; });
+			ON_SCOPE_EXIT { Editor->OnWidgetAnimationsUpdated.Remove(Handle); };
+
+			TestTrue(TEXT("Remove"), OpTest::Utils()->RemoveWidgetAnimation(Blueprint, Animation));
+			TestTrue(TEXT("Animation list told to refresh"), AnimationListUpdates > 0);
+			TestTrue(TEXT("Editor shows no animation"), Editor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation());
+		});
+	});
+
+	Describe("GetWidgetAnimationBindingInfos", [this]()
+	{
+		It("Names the bound widget and flags a binding whose widget was removed", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimBindingInfos"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			UWidget* Root = OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr);
+			UWidget* Icon = OpTest::AddNamed(Blueprint, UImage::StaticClass(), TEXT("Icon"), Root);
+			if (!TestNotNull(TEXT("Icon"), Icon))
+			{
+				return;
+			}
+			UWidgetAnimation* Animation = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+			const FMovieSceneBindingProxy Proxy = OpTest::Utils()->AddWidgetToAnimation(Blueprint, Animation, Icon);
+
+			TArray<FWidgetAnimationBindingInfo> Infos = OpTest::Utils()->GetWidgetAnimationBindingInfos(Blueprint, Animation);
+			if (TestEqual(TEXT("One binding"), Infos.Num(), 1))
+			{
+				TestEqual(TEXT("Binding id"), Infos[0].Binding.BindingID, Proxy.BindingID);
+				TestEqual(TEXT("Widget name"), Infos[0].WidgetName, FName(TEXT("Icon")));
+				TestFalse(TEXT("Not the root"), Infos[0].bIsRootWidget);
+				TestTrue(TEXT("Widget exists"), Infos[0].bWidgetExists);
+			}
+
+			Blueprint->WidgetTree->RemoveWidget(Icon);
+			Infos = OpTest::Utils()->GetWidgetAnimationBindingInfos(Blueprint, Animation);
+			if (TestEqual(TEXT("The binding is still listed"), Infos.Num(), 1))
+			{
+				TestFalse(TEXT("Orphaned binding is flagged"), Infos[0].bWidgetExists);
+			}
+		});
+
+		It("Flags a binding with no widget entry as not existing", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimBindingNoEntry"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint)
+				|| !TestNotNull(TEXT("Root"), OpTest::AddNamed(Blueprint, UCanvasPanel::StaticClass(), TEXT("Root"), nullptr)))
+			{
+				return;
+			}
+			UWidgetAnimation* Animation = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+
+			// A possessable named after the root widget but with no UMG binding entry resolves no widget.
+			const FGuid PossessableGuid = Animation->GetMovieScene()->AddPossessable(TEXT("Root"), UCanvasPanel::StaticClass());
+			const TArray<FWidgetAnimationBindingInfo> Infos = OpTest::Utils()->GetWidgetAnimationBindingInfos(Blueprint, Animation);
+			if (TestEqual(TEXT("One binding"), Infos.Num(), 1))
+			{
+				TestEqual(TEXT("Binding id"), Infos[0].Binding.BindingID, PossessableGuid);
+				TestFalse(TEXT("A same-named widget does not make an entry-less binding live"), Infos[0].bWidgetExists);
+			}
+		});
+	});
+
+	Describe("2D transform section active channels", [this]()
+	{
+		It("SetTransformMask2D sets the active channels and GetTransformMask2D reads them back", [this]()
+		{
+			UMovieScene2DTransformSection* Section = NewObject<UMovieScene2DTransformSection>(GetTransientPackage());
+
+			FWidgetAnimation2DTransformChannels Channels;
+			Channels.bTranslationX = true;
+			Channels.bRotation = true;
+			Channels.bScaleY = true;
+			TestTrue(TEXT("Set"), OpTest::Utils()->SetTransformMask2D(Section, Channels));
+
+			const EMovieScene2DTransformChannel Expected = EMovieScene2DTransformChannel::TranslationX | EMovieScene2DTransformChannel::Rotation | EMovieScene2DTransformChannel::ScaleY;
+			TestTrue(TEXT("Section mask"), Section->GetMask().GetChannels() == Expected);
+
+			const FWidgetAnimation2DTransformChannels ReadBack = OpTest::Utils()->GetTransformMask2D(Section);
+			TestTrue(TEXT("Translation X"), ReadBack.bTranslationX);
+			TestFalse(TEXT("Translation Y"), ReadBack.bTranslationY);
+			TestTrue(TEXT("Rotation"), ReadBack.bRotation);
+			TestFalse(TEXT("Scale X"), ReadBack.bScaleX);
+			TestTrue(TEXT("Scale Y"), ReadBack.bScaleY);
+			TestFalse(TEXT("Shear X"), ReadBack.bShearX);
+			TestFalse(TEXT("Shear Y"), ReadBack.bShearY);
+
+			TestTrue(TEXT("Clear every channel"), OpTest::Utils()->SetTransformMask2D(Section, FWidgetAnimation2DTransformChannels()));
+			TestTrue(TEXT("No channel active"), Section->GetMask().GetChannels() == EMovieScene2DTransformChannel::None);
+		});
+	});
+
+	Describe("Widget Material track brush property path", [this]()
+	{
+		It("Sets the path, reads it back, names the track after it and rejects an empty path", [this]()
+		{
+			UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("AnimMaterialTrack"));
+			if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+			{
+				return;
+			}
+			UWidgetAnimation* Animation = AnimationListTest::AddAnimation(Blueprint, TEXT("Fade"));
+
+			// The path setter does not need a bound widget, so the track is made directly in the movie scene.
+			UMovieSceneWidgetMaterialTrack* Track = NewObject<UMovieSceneWidgetMaterialTrack>(Animation->GetMovieScene(), NAME_None, RF_Transactional);
+			TestTrue(TEXT("A new track has no path"), OpTest::Utils()->GetWidgetMaterialTrackBrushPropertyPath(Track).IsEmpty());
+
+			const TArray<FName> BrushPath = { FName(TEXT("Brush")) };
+			TestTrue(TEXT("Set"), OpTest::Utils()->SetWidgetMaterialTrackBrushPropertyPath(Track, BrushPath));
+			TestEqual(TEXT("Path"), OpTest::Utils()->GetWidgetMaterialTrackBrushPropertyPath(Track), BrushPath);
+			TestEqual(TEXT("Track named after the path"), Track->GetTrackName(), FName(TEXT("Brush")));
+
+			UE::UMGEditor::Tests::FScriptCall EmptyPath(OpTest::Utils(), TEXT("SetWidgetMaterialTrackBrushPropertyPath"));
+			EmptyPath.Param<UMovieSceneWidgetMaterialTrack*>(TEXT("Track")) = Track;
+			TestEqual(TEXT("Empty path"), EmptyPath.CallAndCaptureErrors(),
+				FString(TEXT("SetWidgetMaterialTrackBrushPropertyPath: BrushPropertyPath is required.")));
+			TestEqual(TEXT("Path kept"), OpTest::Utils()->GetWidgetMaterialTrackBrushPropertyPath(Track), BrushPath);
+		});
 	});
 }
 
