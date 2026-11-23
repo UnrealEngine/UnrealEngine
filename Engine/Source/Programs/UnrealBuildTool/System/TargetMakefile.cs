@@ -19,6 +19,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public int InlineGenCppHash = 0;
 
+		/// <summary>
+		/// Hash of the first include directive in this source file
+		/// </summary>
+		public int FirstIncludeHash = 0;
+
 		public TargetMakefileSourceFileInfo(FileItem fileItem)
 		{
 			SourceFileItem = fileItem;
@@ -28,12 +33,14 @@ namespace UnrealBuildTool
 		{
 			SourceFileItem = reader.ReadFileItem();
 			InlineGenCppHash = reader.ReadInt();
+			FirstIncludeHash = reader.ReadInt();
 		}
 
 		public void Write(BinaryArchiveWriter writer)
 		{
 			writer.WriteFileItem(SourceFileItem);
 			writer.WriteInt(InlineGenCppHash);
+			writer.WriteInt(FirstIncludeHash);
 		}
 
 		/// <summary>
@@ -46,17 +53,32 @@ namespace UnrealBuildTool
 			int inlineHash = 0;
 			foreach (string fileName in inlinedGenCppNames)
 			{
-				int result = 0;
-				if (fileName != null)
-				{
-					for (int idx = 0; idx < fileName.Length; idx++)
-					{
-						result = (result * 13) + fileName[idx];
-					}
-				}
-				inlineHash += result;
+				inlineHash += CalculateNameHash(fileName);
 			}
 			return inlineHash;
+		}
+
+		/// <summary>
+		/// Helper function to calculate a hash for the text of a source file's first include directive
+		/// </summary>
+		/// <param name="firstInclude">Text of the first include directive, or null if there is none</param>
+		/// <returns>Hash of the text</returns>
+		public static int CalculateFirstIncludeHash(string? firstInclude) => CalculateNameHash(firstInclude);
+
+		/// <summary>
+		/// Hash that stays the same between runs, unlike String.GetHashCode
+		/// </summary>
+		static int CalculateNameHash(string? name)
+		{
+			int result = 0;
+			if (name != null)
+			{
+				for (int idx = 0; idx < name.Length; idx++)
+				{
+					result = (result * 13) + name[idx];
+				}
+			}
+			return result;
 		}
 	}
 
@@ -269,7 +291,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The version number to write
 		/// </summary>
-		public const int CurrentVersion = 45;
+		public const int CurrentVersion = 46;
 
 		/// <summary>
 		/// The time at which the makefile was created
@@ -380,6 +402,12 @@ namespace UnrealBuildTool
 		/// LogEvents captured during makefile creation
 		/// </summary>
 		public LogEvent[] LogEvents;
+
+		/// <summary>
+		/// Source files with a problem reported at error level while creating the makefile, such as a first include that isn't the matching
+		/// header. Building fails while this is not empty.
+		/// </summary>
+		public HashSet<FileItem> SourceValidationErrorFiles = [];
 
 		/// <summary>
 		/// Every action in the action graph
@@ -613,6 +641,7 @@ namespace UnrealBuildTool
 			PreBuildScripts = reader.ReadArray(() => reader.ReadFileReference())!;
 			PreBuildTargets = reader.ReadArray(() => new TargetInfo(reader))!;
 			LogEvents = reader.ReadArray(() => reader.ReadLogEvent())!;
+			SourceValidationErrorFiles = reader.ReadHashSet(() => reader.ReadFileItem())!;
 			Actions = reader.ReadList(() => reader.ReadAction())!;
 			EnvironmentVariables = reader.ReadList(() => Tuple.Create(reader.ReadString(), reader.ReadString()))!;
 			OutputItems = reader.ReadList(() => reader.ReadFileItem())!;
@@ -706,6 +735,7 @@ namespace UnrealBuildTool
 			writer.WriteArray(PreBuildScripts, item => writer.WriteFileReference(item));
 			writer.WriteArray(PreBuildTargets, item => item.Write(writer));
 			writer.WriteArray(LogEvents, item => writer.WriteLogEvent(item));
+			writer.WriteHashSet(SourceValidationErrorFiles, x => writer.WriteFileItem(x));
 			writer.WriteList(Actions, x => writer.WriteAction(x));
 			writer.WriteList(EnvironmentVariables, x =>
 			{
@@ -1044,13 +1074,18 @@ namespace UnrealBuildTool
 							}
 						}
 
-						// Make sure the inlined gen.cpp files didn't change
+						// Make sure the inlined gen.cpp files and the first include didn't change. The first include decides the first-header check.
 						foreach (TargetMakefileSourceFileInfo sourceFileInfo in sourceFileInfos)
 						{
 							int inlineHash = TargetMakefileSourceFileInfo.CalculateInlineGenCppHash(metadataCache.GetListOfInlinedGeneratedCppFiles(sourceFileInfo.SourceFileItem!));
 							if (sourceFileInfo.InlineGenCppHash != inlineHash)
 							{
 								reasonNotLoaded1 = "inlined gen.cpp files changed";
+								return false;
+							}
+							if (sourceFileInfo.FirstIncludeHash != TargetMakefileSourceFileInfo.CalculateFirstIncludeHash(metadataCache.GetFirstInclude(sourceFileInfo.SourceFileItem!)))
+							{
+								reasonNotLoaded1 = "first include changed";
 								return false;
 							}
 						}

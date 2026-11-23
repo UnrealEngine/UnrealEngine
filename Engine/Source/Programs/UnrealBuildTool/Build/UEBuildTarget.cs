@@ -3557,6 +3557,7 @@ namespace UnrealBuildTool
 					foreach (TargetMakefileSourceFileInfo sourceFileInfo in values)
 					{
 						sourceFileInfo.InlineGenCppHash = TargetMakefileSourceFileInfo.CalculateInlineGenCppHash(metadataCache.GetListOfInlinedGeneratedCppFiles(sourceFileInfo.SourceFileItem!));
+						sourceFileInfo.FirstIncludeHash = TargetMakefileSourceFileInfo.CalculateFirstIncludeHash(metadataCache.GetFirstInclude(sourceFileInfo.SourceFileItem!));
 					}
 				}
 			}
@@ -3654,15 +3655,63 @@ namespace UnrealBuildTool
 				buildProducts.RemoveAll(x => Unreal.IsFileInstalled(x.Key) && !FileReference.Exists(x.Key));
 			}
 
-			// Make sure all the checked headers were valid
-			List<UEBuildModuleCPP.InvalidIncludeDirective> invalidIncludeDirectives = [.. _modules.Values.OfType<UEBuildModuleCPP>().Where(x => x.InvalidIncludeDirectives != null).SelectMany(x => x.InvalidIncludeDirectives!)];
-			if (invalidIncludeDirectives.Count > 0)
+			// Report the source file problems found while compiling modules. The messages are kept in the makefile so that builds which reuse it
+			// report them again, and BuildMode fails the build while any are errors. Other modes that create makefiles (queries, exports, project
+			// files) only log them. IWYU mode is how include order gets fixed, so BuildMode lets it build and its messages are warnings, but the
+			// files are still recorded because an installed engine can reuse an IWYU makefile for a normal build.
+			bool reportErrorsAsWarnings = targetDescriptor.IntermediateEnvironment == UnrealIntermediateEnvironment.IWYU;
+			CaptureLogger sourceValidationLogger = new();
+			foreach (UEBuildModuleCPP module in _modules.Values.OfType<UEBuildModuleCPP>())
 			{
-				foreach (UEBuildModuleCPP.InvalidIncludeDirective invalidIncludeDirective in invalidIncludeDirectives)
+				if (module.InvalidIncludeDirectives != null)
 				{
-					logger.LogWarning("{CppFile}(1): error: Expected {HeaderFile} to be first header included.", invalidIncludeDirective.CppFile, invalidIncludeDirective.HeaderFile.GetFileName());
+					WarningLevel firstIncludeWarningLevel = CppCompileWarnings.GetRulesValidationLevel(module.Rules.CppCompileWarningSettings.FirstIncludeWarningLevel, Rules, module.Rules);
+					if (firstIncludeWarningLevel != WarningLevel.Off)
+					{
+						// Default resolves to Error, so anything but Warning is an error
+						bool isError = firstIncludeWarningLevel != WarningLevel.Warning;
+						foreach (UEBuildModuleCPP.InvalidIncludeDirective invalidIncludeDirective in module.InvalidIncludeDirectives)
+						{
+							// Editing the source file, or deleting or renaming its header, recreates the makefile and checks it again
+							makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(invalidIncludeDirective.CppFile));
+							makefile.ExternalDependencies.Add(FileItem.GetItemByFileReference(invalidIncludeDirective.HeaderFile));
+							if (isError && !reportErrorsAsWarnings)
+							{
+								sourceValidationLogger.LogError("{CppFile}(1): error: Expected {HeaderFile} to be first header included.", invalidIncludeDirective.CppFile, invalidIncludeDirective.HeaderFile.GetFileName());
+							}
+							else
+							{
+								sourceValidationLogger.LogWarning("{CppFile}(1): warning: Expected {HeaderFile} to be first header included.", invalidIncludeDirective.CppFile, invalidIncludeDirective.HeaderFile.GetFileName());
+							}
+							if (isError)
+							{
+								makefile.SourceValidationErrorFiles.Add(FileItem.GetItemByFileReference(invalidIncludeDirective.CppFile));
+							}
+						}
+					}
+				}
+
+				if (module.NonInlinedGenCppFiles != null)
+				{
+					foreach ((FileItem sourceFile, string generatedName, WarningLevel level) in module.NonInlinedGenCppFiles)
+					{
+						if (level == WarningLevel.Error)
+						{
+							makefile.SourceValidationErrorFiles.Add(sourceFile);
+						}
+						if (level == WarningLevel.Error && !reportErrorsAsWarnings)
+						{
+							sourceValidationLogger.LogError("{CPPFileItem}(1): error: .gen.cpp not inlined. Add '#include UE_INLINE_GENERATED_CPP_BY_NAME({CPPFileName})' after header includes.", sourceFile.AbsolutePath, generatedName);
+						}
+						else
+						{
+							sourceValidationLogger.LogWarning("{CPPFileItem}(1): warning: .gen.cpp not inlined. Add '#include UE_INLINE_GENERATED_CPP_BY_NAME({CPPFileName})' after header includes.", sourceFile.AbsolutePath, generatedName);
+						}
+					}
 				}
 			}
+			sourceValidationLogger.RenderTo(logger);
+			makefile.LogEvents = [.. makefile.LogEvents, .. sourceValidationLogger.Events];
 
 			List<Task> writeMetadataTasks = [];
 
@@ -7350,16 +7399,17 @@ namespace UnrealBuildTool
 				// Detect when a plugin in DisablePlugins has been enabled by another plugin referencing it
 				if (Rules.DisablePlugins.Contains(reference.Name))
 				{
-					if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Error)
+					WarningLevel disablePluginsConflictWarningLevel = CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel, Rules);
+					if (disablePluginsConflictWarningLevel == WarningLevel.Error)
 					{
 						LogValue pluginLogValue = LogValue.SourceFile(info.File, info.File.GetFileName());
 						throw new BuildLogEventException("Error: Plugin '{Plugin}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", pluginLogValue, referenceChain.Format(), TargetRulesFile.GetFileName());
 					}
-					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel == WarningLevel.Warning)
+					else if (disablePluginsConflictWarningLevel == WarningLevel.Warning)
 					{
 						logger.LogWarning("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", reference.Name, referenceChain.Format(), TargetRulesFile.GetFileName());
 					}
-					else if (Rules.CppCompileWarningSettings.DisablePluginsConflictWarningLevel != WarningLevel.Off)
+					else if (disablePluginsConflictWarningLevel != WarningLevel.Off)
 					{
 						logger.LogDebug("Plugin '{ReferenceName}' (referenced via {ReferenceChain}) is being enabled but found in DisablePlugins list. Suppress this message by setting DisablePluginsConflictWarningLevel = WarningLevel.Off in '{TargetRulesFile}'", reference.Name, referenceChain.Format(), TargetRulesFile.GetFileName());
 					}

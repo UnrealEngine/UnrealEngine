@@ -428,6 +428,27 @@ namespace UnrealBuildTool
 			List<TargetDescriptor> targetDescriptors = [.. targets.Select(t => t.Descriptor)];
 			TargetMakefile[] makefiles = [.. targets.Select(t => t.Makefile)];
 
+			// The errors themselves were logged when the makefile was created or loaded. IWYU builds are how include order gets fixed, so they
+			// aren't stopped. A single-file compile of source files is only stopped by errors in those files; any other request, such as a
+			// header that compiles the files including it, is checked like a full build.
+			int sourceValidationErrorCount = 0;
+			foreach ((TargetDescriptor descriptor, TargetMakefile makefile) in targets)
+			{
+				if (descriptor.IntermediateEnvironment == UnrealIntermediateEnvironment.IWYU || makefile.SourceValidationErrorFiles.Count == 0)
+				{
+					continue;
+				}
+				List<FileItem> specificFiles = [.. descriptor.SpecificFilesToCompile.Select(FileItem.GetItemByFileReference)];
+				HashSet<FileItem> sourceFiles = specificFiles.Count > 0 ? [.. makefile.DirectoryToSourceFiles.Values.SelectMany(x => x).Select(x => x.SourceFileItem!)] : [];
+				sourceValidationErrorCount += specificFiles.Count > 0 && specificFiles.All(sourceFiles.Contains)
+					? specificFiles.Count(makefile.SourceValidationErrorFiles.Contains)
+					: makefile.SourceValidationErrorFiles.Count;
+			}
+			if (sourceValidationErrorCount > 0)
+			{
+				throw new BuildException("{0} source file(s) with errors reported above must be fixed before building. CppCompileWarningSettings.FirstIncludeWarningLevel and NonInlinedGenCppWarningLevel in a module's Build.cs control how these are reported.", sourceValidationErrorCount);
+			}
+
 			// Execute the build
 			if ((options & BuildOptions.SkipBuild) == 0)
 			{

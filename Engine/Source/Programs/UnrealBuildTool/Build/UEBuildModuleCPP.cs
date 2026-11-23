@@ -135,6 +135,11 @@ namespace UnrealBuildTool
 		public List<InvalidIncludeDirective>? InvalidIncludeDirectives;
 
 		/// <summary>
+		/// Source files with a matching .gen.cpp that they don't inline, and the warning level to report them at. Reported with the invalid include directives.
+		/// </summary>
+		public List<(FileItem SourceFile, string GeneratedName, WarningLevel Level)>? NonInlinedGenCppFiles;
+
+		/// <summary>
 		/// Set of source directories referenced during a build
 		/// </summary>
 		HashSet<DirectoryReference>? _sourceDirectories;
@@ -767,7 +772,8 @@ namespace UnrealBuildTool
 					}
 					moduleCompileEnvironment.FileInlineSourceMap = cppCompileEnvironment.FileInlineSourceMap;
 
-					WarningLevel nonInlinedGenCppWarningLevel = Rules.CppCompileWarningSettings.NonInlinedGenCppWarningLevel;
+					WarningLevel nonInlinedGenCppWarningLevel = CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.NonInlinedGenCppWarningLevel, target, Rules);
+					NonInlinedGenCppFiles = null;
 					if (nonInlinedGenCppWarningLevel >= WarningLevel.Warning)
 					{
 						Dictionary<string, FileItem> cppFilesLookup = [];
@@ -787,13 +793,8 @@ namespace UnrealBuildTool
 							string nameWithoutPrefixWithSuffix = $"{nameWithoutPrefix}.cpp";
 							if (cppFilesLookup.TryGetValue(nameWithoutPrefixWithSuffix, out FileItem? item))
 							{
-								LogLevel logLevel = nonInlinedGenCppWarningLevel switch
-								{
-									WarningLevel.Warning => LogLevel.Warning,
-									WarningLevel.Error => LogLevel.Error,
-									_ => throw new BuildException("Unhandled warning level"),
-								};
-								logger.Log(logLevel, "{CPPFileItem}(1): {LogLevel}: .gen.cpp not inlined. Add '#include UE_INLINE_GENERATED_CPP_BY_NAME({CPPFileName})' after header includes.", item.AbsolutePath, logLevel, nameWithoutPrefix);
+								NonInlinedGenCppFiles ??= [];
+								NonInlinedGenCppFiles.Add((item, nameWithoutPrefix, nonInlinedGenCppWarningLevel));
 							}
 						}
 					}
@@ -2495,7 +2496,7 @@ namespace UnrealBuildTool
 					// Find the directly included files for each source file, and make sure it includes the matching header if possible
 
 					List<InvalidIncludeDirective>? list = null;
-					if (Rules != null && Rules.IWYUSupport != IWYUSupport.None && target.bEnforceIWYU)
+					if (Rules != null && Rules.IWYUSupport != IWYUSupport.None && target.bEnforceIWYU && CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.FirstIncludeWarningLevel, target, Rules) != WarningLevel.Off)
 					{
 						foreach (FileItem cppFile in cppFiles)
 						{

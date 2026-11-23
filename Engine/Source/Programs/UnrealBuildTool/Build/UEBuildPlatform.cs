@@ -1182,9 +1182,12 @@ namespace UnrealBuildTool
 		public virtual bool ValidateModuleIncludePaths(UEBuildModule module, ReadOnlyTargetRules target, IEnumerable<UEBuildModule> allModules, ILogger logger)
 		{
 			CppCompileWarnings moduleWarningSettings = module.Rules.CppCompileWarningSettings;
-			if (moduleWarningSettings.ModuleIncludePathWarningLevel <= WarningLevel.Off
-				&& moduleWarningSettings.ModuleIncludePrivateWarningLevel <= WarningLevel.Off
-				&& moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel <= WarningLevel.Off)
+			WarningLevel moduleIncludePathWarningLevel = CppCompileWarnings.GetRulesValidationLevel(moduleWarningSettings.ModuleIncludePathWarningLevel, target, module.Rules);
+			WarningLevel moduleIncludePrivateWarningLevel = CppCompileWarnings.GetRulesValidationLevel(moduleWarningSettings.ModuleIncludePrivateWarningLevel, target, module.Rules);
+			WarningLevel moduleIncludeSubdirectoryWarningLevel = CppCompileWarnings.GetRulesValidationLevel(moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel, target, module.Rules);
+			if (moduleIncludePathWarningLevel <= WarningLevel.Off
+				&& moduleIncludePrivateWarningLevel <= WarningLevel.Off
+				&& moduleIncludeSubdirectoryWarningLevel <= WarningLevel.Off)
 			{
 				return false;
 			}
@@ -1193,11 +1196,11 @@ namespace UnrealBuildTool
 			bool anyErrors = false;
 			void LoggerFunc(string? message, params object?[] args)
 			{
-				if (moduleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Warning)
+				if (moduleIncludePathWarningLevel == WarningLevel.Warning)
 				{
 					logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (moduleWarningSettings.ModuleIncludePathWarningLevel == WarningLevel.Error)
+				else if (moduleIncludePathWarningLevel == WarningLevel.Error)
 				{
 					logger.LogError($"Error: {message}", args);
 					anyErrors = true;
@@ -1206,11 +1209,11 @@ namespace UnrealBuildTool
 
 			void LoggerFuncPrivate(string? message, params object?[] args)
 			{
-				if (moduleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Warning)
+				if (moduleIncludePrivateWarningLevel == WarningLevel.Warning)
 				{
 					logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (moduleWarningSettings.ModuleIncludePrivateWarningLevel == WarningLevel.Error)
+				else if (moduleIncludePrivateWarningLevel == WarningLevel.Error)
 				{
 					logger.LogError($"Error: {message}", args);
 					anyErrors = true;
@@ -1219,11 +1222,11 @@ namespace UnrealBuildTool
 
 			void LoggerFuncSubDir(string? message, params object?[] args)
 			{
-				if (moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Warning)
+				if (moduleIncludeSubdirectoryWarningLevel == WarningLevel.Warning)
 				{
 					logger.LogWarning($"Warning: {message}", args);
 				}
-				else if (moduleWarningSettings.ModuleIncludeSubdirectoryWarningLevel == WarningLevel.Error)
+				else if (moduleIncludeSubdirectoryWarningLevel == WarningLevel.Error)
 				{
 					logger.LogError($"Error: {message}", args);
 					anyErrors = true;

@@ -127,5 +127,34 @@ namespace UnrealBuildTool
 			set => _circularDependencyWarningLevel = value;
 		}
 		private WarningLevel _circularDependencyWarningLevel;
+
+		/// <summary>
+		/// How to treat a source file whose first include is not its matching header. Only checked in modules using
+		/// PCHUsageMode.UseExplicitOrSharedPCHs with IWYUSupport enabled, in targets with bEnforceIWYU. Under -WarningsAsErrors, Warning is reported as Error.
+		/// Errors fail the build until the file is fixed; queries, exports, project generation and IWYU mode only log them.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine]
+		[BasicWarningLevelDefault(WarningLevel.Error)]
+		public WarningLevel FirstIncludeWarningLevel
+		{
+			get => ResolveWarning(ParentCppCompileWarnings?.FirstIncludeWarningLevel, _firstIncludeWarningLevel);
+			set => _firstIncludeWarningLevel = value;
+		}
+		private WarningLevel _firstIncludeWarningLevel;
+
+		/// <summary>
+		/// Gets the level to report a rules-validation message at. <see cref="WarningLevel.Warning"/> becomes <see cref="WarningLevel.Error"/> when the target, or the module
+		/// the message is about, treats warnings as errors. Generating project files never promotes, so a warning doesn't stop the IDE from getting project files.
+		/// </summary>
+		/// <param name="level">The warning level of a single rules-validation setting.</param>
+		/// <param name="target">The target being built.</param>
+		/// <param name="module">The module the message is about, if any.</param>
+		/// <returns>The warning level to report at.</returns>
+		internal static WarningLevel GetRulesValidationLevel(WarningLevel level, ReadOnlyTargetRules target, ModuleRules? module = null)
+		{
+			bool warningsAsErrors = (target.bWarningsAsErrors || (module?.bWarningsAsErrors ?? false)) && !target.bGenerateProjectFiles;
+			return PromoteWarningLevel(level, warningsAsErrors);
+		}
 	}
 }

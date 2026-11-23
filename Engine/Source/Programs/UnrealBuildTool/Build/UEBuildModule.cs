@@ -56,6 +56,11 @@ namespace UnrealBuildTool
 		public UEBuildBinary Binary = null!;
 
 		/// <summary>
+		/// Set when RecursivelyCreateModules logs an unsupported-module error for this module, so ValidateModule fails the build for it
+		/// </summary>
+		private bool _loggedUnsupportedError;
+
+		/// <summary>
 		/// The name of the _API define for this module (for functions)
 		/// </summary>
 		protected readonly string ModuleApiDefine;
@@ -1279,33 +1284,37 @@ namespace UnrealBuildTool
 			ReferenceChain moduleReferenceChain = referenceChain.Add(thisRefName);
 
 			// Check if this module is invalid for the current target, based on Module attributes
-			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel != WarningLevel.Off)
+			WarningLevel moduleUnsupportedWarningLevel = CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel, Rules.Target, Rules);
+			if (moduleUnsupportedWarningLevel != WarningLevel.Off)
 			{
 				if (!ModuleRules.IsValidForTarget(Rules, Rules.Target, out string? invalidReason))
 				{
-					if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Warning)
+					if (moduleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
 						logger.LogWarning("Warning: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", thisRefName, invalidReason, moduleReferenceChain.Format());
 					}
-					else if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error)
+					else if (moduleUnsupportedWarningLevel == WarningLevel.Error)
 					{
 						logger.LogError("Error: Referenced module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", thisRefName, invalidReason, moduleReferenceChain.Format());
+						_loggedUnsupportedError = true;
 					}
 				}
 			}
 
 			// Check if this module is invalid for the current target, based on Plugin attributes
-			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel != WarningLevel.Off && Rules._plugin != null)
+			WarningLevel pluginModuleUnsupportedWarningLevel = CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel, Rules.Target, Rules);
+			if (pluginModuleUnsupportedWarningLevel != WarningLevel.Off && Rules._plugin != null)
 			{
 				if (!Rules._plugin.Descriptor.IsModuleCompiledInConfiguration(Rules.Name, Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, Rules.Target.Architectures, out string? invalidReason))
 				{
-					if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Warning)
+					if (pluginModuleUnsupportedWarningLevel == WarningLevel.Warning)
 					{
 						logger.LogWarning("Warning: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules._plugin.File.GetFileName(), thisRefName, invalidReason, moduleReferenceChain.Format());
 					}
-					else if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error)
+					else if (pluginModuleUnsupportedWarningLevel == WarningLevel.Error)
 					{
 						logger.LogError("Error: Referenced plugin '{Plugin}' module '{Module}' not supported '{InvalidReason}' via {ReferenceChain}", Rules._plugin.File.GetFileName(), thisRefName, invalidReason, moduleReferenceChain.Format());
+						_loggedUnsupportedError = true;
 					}
 				}
 			}
@@ -1383,15 +1392,29 @@ namespace UnrealBuildTool
 			}
 
 			// Check if this module is invalid for the current target, based on Module attributes
-			if (Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel == WarningLevel.Error && !ModuleRules.IsValidForTarget(Rules.GetType(), Rules.Target, out string? _))
+			// RecursivelyCreateModules has already logged these, with the reference chain, for the modules it reached. Its module check also
+			// includes the license checks, so a module it reported as unsupported fails here even if the attribute check below passes.
+			// A module that is only referenced for its include paths isn't built for this target. Those modules never go through
+			// RecursivelyCreateModules, so their dependency lists stay null, and C++ ones aren't bound into a binary.
+			bool isBuiltForTarget = this is UEBuildModuleCPP ? Binary != null : PublicDependencyModules != null;
+			if (_loggedUnsupportedError)
 			{
 				anyErrors = true;
 			}
-			if (Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel == WarningLevel.Error && Rules._plugin != null)
+			else if (isBuiltForTarget)
 			{
-				if (!Rules._plugin.Descriptor.IsModuleCompiledInConfiguration(Rules.Name, Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, Rules.Target.Architectures, out string? _))
+				if (CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.ModuleUnsupportedWarningLevel, Rules.Target, Rules) == WarningLevel.Error && !ModuleRules.IsValidForTarget(Rules.GetType(), Rules.Target, out string? invalidReason))
 				{
+					logger.LogError(KnownLogEvents.Validation, "Module '{Module}' is not supported for this target: {InvalidReason}", Name, invalidReason);
 					anyErrors = true;
+				}
+				if (CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.PluginModuleUnsupportedWarningLevel, Rules.Target, Rules) == WarningLevel.Error && Rules._plugin != null)
+				{
+					if (!Rules._plugin.Descriptor.IsModuleCompiledInConfiguration(Rules.Name, Rules.Target.Platform, Rules.Target.Configuration, Rules.Target.Name, Rules.Target.Type, Rules.Target.bBuildDeveloperTools, Rules.Target.bBuildRequiresCookedData, Rules.Target.Architectures, out string? pluginInvalidReason))
+					{
+						logger.LogError(KnownLogEvents.Validation, "Plugin '{Plugin}' module '{Module}' is not supported for this target: {InvalidReason}", Rules._plugin.File.GetFileName(), Name, pluginInvalidReason);
+						anyErrors = true;
+					}
 				}
 			}
 
@@ -1407,7 +1430,7 @@ namespace UnrealBuildTool
 		/// <returns>If any circular references are found</returns>
 		bool ValidateCircularReferences(ILogger logger)
 		{
-			LogLevel logLevel = Rules.CppCompileWarningSettings.CircularDependencyWarningLevel switch
+			LogLevel logLevel = CppCompileWarnings.GetRulesValidationLevel(Rules.CppCompileWarningSettings.CircularDependencyWarningLevel, Rules.Target, Rules) switch
 			{
 				WarningLevel.Off => LogLevel.None,
 				WarningLevel.Error => LogLevel.Error,

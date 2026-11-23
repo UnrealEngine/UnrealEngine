@@ -935,5 +935,39 @@ namespace UnrealBuildTool.Tests
 				}
 			}
 		}
+
+		[TestMethod]
+		public void TestRulesValidationLevelWarningsAsErrors()
+		{
+			DirectoryReference testStubsDirectory = TestDirs.Stubs;
+
+			// Generate ephemeral TargetRules & uproject files
+			using (SafeTestDirectory testRootDirectory = TestDirs.Create())
+			using (SafeTestDirectory testSourceDirectory = SafeTestDirectory.CreateTestDirectory(Path.Combine(testRootDirectory.TemporaryDirectory, "Source")))
+			using (SafeTestFile testEditorTargetTestFile = new(File.ReadAllText(Path.Combine(testStubsDirectory.FullName, "TargetStubs", "TestStubEditor.Target.ubttest")), "TestStubEditor.Target.cs", testSourceDirectory.TemporaryDirectory))
+			using (SafeTestFile testUprojectTestFile = TestDirs.CreateUniqueUproject(testRootDirectory.TemporaryDirectory))
+			{
+				FileReference testUproject = new(testUprojectTestFile.TemporaryFile);
+				RulesAssembly generatedTestRulesAssembly = RulesCompiler.CreateTargetRulesAssembly(testUproject, "TestStubEditor", false, false, false, null, false, new TestLogger());
+				TargetRules testTargetRules = generatedTestRulesAssembly.CreateTargetRules("TestStubEditor", UnrealTargetPlatform.Win64, UnrealTargetConfiguration.Development, null, testUproject, null, new TestLogger());
+				ReadOnlyTargetRules readOnlyTargetRules = new(testTargetRules);
+
+				// The first-header check is an error unless lowered
+				CppCompileWarnings defaultedWarnings = new(testTargetRules, null);
+				CppCompileWarnings.ApplyTargetDefaults(defaultedWarnings);
+				Assert.AreEqual(WarningLevel.Error, defaultedWarnings.FirstIncludeWarningLevel);
+
+				testTargetRules.bWarningsAsErrors = false;
+				Assert.AreEqual(WarningLevel.Warning, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Warning, readOnlyTargetRules));
+				Assert.AreEqual(WarningLevel.Off, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Off, readOnlyTargetRules));
+
+				// Only Warning is promoted
+				testTargetRules.bWarningsAsErrors = true;
+				Assert.AreEqual(WarningLevel.Error, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Warning, readOnlyTargetRules));
+				Assert.AreEqual(WarningLevel.Error, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Error, readOnlyTargetRules));
+				Assert.AreEqual(WarningLevel.Off, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Off, readOnlyTargetRules));
+				Assert.AreEqual(WarningLevel.Default, CppCompileWarnings.GetRulesValidationLevel(WarningLevel.Default, readOnlyTargetRules));
+			}
+		}
 	}
 }
