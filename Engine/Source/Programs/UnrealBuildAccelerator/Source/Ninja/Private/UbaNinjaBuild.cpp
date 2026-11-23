@@ -102,10 +102,7 @@ namespace uba
 		// queries mtime cache + logIndex directly off these.
 		struct EdgePaths
 		{
-			u32 outStart   = 0, outEnd   = 0;
-			u32 implOStart = 0, implOEnd = 0;
-			u32 inStart    = 0, inEnd    = 0;
-			u32 implIStart = 0, implIEnd = 0;
+			u32 outStart = 0, inStart = 0, implicitInStart = 0, end = 0;
 			StringKey primaryOutKey = {}; // outputs[0] hash (log lookup)
 		};
 		Vector<EdgePaths> edgePaths(edgeCount);
@@ -139,6 +136,8 @@ namespace uba
 					FileBasicInformation info;
 					if (GetFileBasicInformation(info, logger, root.data, false))
 						ins.first->second = info.lastWriteTime;
+					else
+						directoryMtimes.erase(ins.first);
 				}
 				return;
 			}
@@ -209,19 +208,14 @@ namespace uba
 				if (j == 0)
 					ep.primaryOutKey = k;
 			}
-			ep.outEnd = u32(pathKeys.size());
-
-			ep.implOStart = u32(pathKeys.size());
 			for (u32 id : e.implicitOutputs) pushPathKey(id, e.scopeId);
-			ep.implOEnd = u32(pathKeys.size());
 
 			ep.inStart = u32(pathKeys.size());
 			for (u32 id : e.inputs) pushPathKey(id, e.scopeId);
-			ep.inEnd = u32(pathKeys.size());
 
-			ep.implIStart = u32(pathKeys.size());
+			ep.implicitInStart = u32(pathKeys.size());
 			for (u32 id : e.implicitDeps) pushPathKey(id, e.scopeId);
-			ep.implIEnd = u32(pathKeys.size());
+			ep.end = u32(pathKeys.size());
 
 			// Register parent dirs of discovered-deps too.
 			if (ep.primaryOutKey.a != 0 || ep.primaryOutKey.b != 0)
@@ -291,17 +285,17 @@ namespace uba
 		// Phase 3: per-edge freshness check (Pass A). Independent O(1) lookups on mtimeByFileKey.
 		Vector<u8> clean(edgeCount, 0);
 
-		auto getMtime = [&](StringKey key, bool* directoryOutput = nullptr) -> u64
+		auto getMtime = [&](StringKey key, bool* directoryOutput = nullptr) -> const u64*
 		{
 			auto it = mtimeByFileKey.find(key);
 			if (it != mtimeByFileKey.end())
-				return it->second;
+				return &it->second;
 			auto dir = directoryMtimes.find(key);
 			if (dir == directoryMtimes.end())
-				return 0;
+				return nullptr;
 			if (directoryOutput)
 				*directoryOutput = true;
-			return dir->second;
+			return &dir->second;
 		};
 
 		// DBG: dirty-reason counters (indexed by reason id)
@@ -348,26 +342,17 @@ namespace uba
 				const bool useLogMtime = restatRule || edge.phonyOutput;
 
 				// 1. Outputs exist on disk (skipped for phony_output).
-				bool anyMissing = false;
 				bool directoryOutput = false;
 				u64 minOutStat = ~u64(0);
 				if (!edge.phonyOutput)
 				{
-					for (u32 k = ep.outStart; k < ep.outEnd; ++k)
+					for (u32 k = ep.outStart; k < ep.inStart; ++k)
 					{
-						u64 t = getMtime(pathKeys[k], &directoryOutput);
-						if (!t) { anyMissing = true; break; }
-						if (t < minOutStat) minOutStat = t;
-					}
-					if (!anyMissing)
-						for (u32 k = ep.implOStart; k < ep.implOEnd; ++k)
+						if (const u64* t = getMtime(pathKeys[k], &directoryOutput))
 						{
-							u64 t = getMtime(pathKeys[k], &directoryOutput);
-							if (!t) { anyMissing = true; break; }
-							if (t < minOutStat) minOutStat = t;
+							minOutStat = Min(minOutStat, *t);
+							continue;
 						}
-					if (anyMissing || minOutStat == ~u64(0))
-					{
 						++dbgReason[1];
 						if (explain || dbgReason[1] <= 3)
 						{
@@ -422,20 +407,21 @@ namespace uba
 
 				// 3. Declared input freshness
 				// Suppress a directory-producing rule only if all its freshness inputs are present.
-				for (u32 k = ep.inStart; k < ep.implIEnd; ++k)
+				for (u32 k = ep.inStart; k < ep.end; ++k)
 				{
-					u64 t = getMtime(pathKeys[k]);
-					if (t <= minOut && (t || !directoryOutput))
+					const u64* t = getMtime(pathKeys[k]);
+					if (t ? *t <= minOut : !directoryOutput)
 						continue;
 					++dbgReason[4];
 					if (explain || dbgReason[4] <= 3)
 					{
 						auto n = dbgFirstOutName(i);
-						bool implicit = k >= ep.implIStart;
-						auto in = stringPool.GetString(implicit ? edge.implicitDeps[k - ep.implIStart] : edge.inputs[k - ep.inStart]);
+						u64 mtime = t ? *t : 0;
+						bool implicit = k >= ep.implicitInStart;
+						auto in = stringPool.GetString(implicit ? edge.implicitDeps[k - ep.implicitInStart] : edge.inputs[k - ep.inStart]);
 						logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
 							t ? TC("input-newer") : TC("missing-input"), n.length, n.data, in.length, in.data,
-							implicit ? TC("implicit") : TC("declared"), (unsigned long long)t, (unsigned long long)minOut, (long long)(t - minOut));
+							implicit ? TC("implicit") : TC("declared"), (unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 					}
 					return;
 				}
@@ -448,17 +434,18 @@ namespace uba
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
 						const auto& path = logIndex.GetDep(de.depOffset + k);
-						u64 t = getMtime(path.key);
-						if (t <= minOut && (t || !directoryOutput))
+						const u64* t = getMtime(path.key);
+						if (t ? *t <= minOut : !directoryOutput)
 							continue;
 						++dbgReason[5];
 						if (explain || dbgReason[5] <= 3)
 						{
 							auto n = dbgFirstOutName(i);
+							u64 mtime = t ? *t : 0;
 							logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
 								t ? TC("dep-newer") : TC("missing-dep"), n.length, n.data,
 								path.len, logIndex.depPathBuf.data() + path.offset,
-								(unsigned long long)t, (unsigned long long)minOut, (long long)(t - minOut));
+								(unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 						}
 						return;
 					}

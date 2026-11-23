@@ -358,6 +358,30 @@ namespace uba
 		return f.Write(".ninja_deps", StringView((const char*)data, u32(writer.GetPosition())));
 	}
 
+	UBA_TEST(NinjaBehavior, EpochFreshness)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("declared", TCV("input")) && f.Write("logged", TCV("input")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule write\n  command = touch result side\n"
+				"rule directory\n  command = mkdir -p dirout\n"
+				"build result | side: write\nbuild dirout: directory | declared\nbuild all: phony result dirout\n")));
+			CHECK_TRUE(f.Run("-stop-on-error"));
+			CHECK_TRUE(WriteNinjaDeps(f, {"dirout", "logged"}, {{0, 1}}));
+			timespec epoch[2]{};
+			for (const char* name : {"result", "side", "declared", "logged"})
+				CHECK_TRUE(utimensat(AT_FDCWD, StringBuffer<>(f.dir).Append(name).data, epoch, 0) == 0);
+			CHECK_TRUE(CheckNinjaNoop(f));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("side")).data));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("logged")).data));
+			CHECK_TRUE(f.Run("-n -d explain"));
+			CHECK_TRUE(ToView(f.output).Contains(TCV("UTD[missing-out]: result")) && ToView(f.output).Contains(TCV("UTD[missing-dep]: dirout")));
+			return true;
+		});
+	}
+
 	static bool TestNinjaImportedDeps(LoggerWithWriter& logger, const StringBufferBase& testRootDir, u32 scenario)
 	{
 		return RunLocal(logger, testRootDir, [=](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
