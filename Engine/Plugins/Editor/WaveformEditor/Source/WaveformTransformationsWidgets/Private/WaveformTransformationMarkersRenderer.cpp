@@ -56,8 +56,12 @@ FWaveformTransformationMarkerRenderer::FWaveformTransformationMarkerRenderer()
 
 FWaveformTransformationMarkerRenderer::~FWaveformTransformationMarkerRenderer()
 {
-	FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
-	FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+	// Commandlets build these through the data provider, with no Slate application.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnFocusChanging().Remove(PopupHandle);
+		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
+	}
 
 	if (OnSettingChangedDelegateHandle.IsValid())
 	{

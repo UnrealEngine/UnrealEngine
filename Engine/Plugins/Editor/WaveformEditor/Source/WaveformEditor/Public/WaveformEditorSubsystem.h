@@ -21,6 +21,22 @@ enum class EWaveformExportChannelFormat : uint8
 	Stereo
 };
 
+/** The edge of a loop region that UWaveformEditorSubsystem::SnapLoopRegionToZeroCrossing moves. */
+UENUM(meta = (PythonType))
+enum class EWaveformLoopRegionEdge : uint8
+{
+	Start,
+	End
+};
+
+/** Which way UWaveformEditorSubsystem::SnapLoopRegionToZeroCrossing looks for a zero crossing. */
+UENUM(meta = (PythonType))
+enum class EWaveformZeroCrossingDirection : uint8
+{
+	Earlier,
+	Later
+};
+
 /** Scriptable versions of the Waveform Editor's actions. */
 UCLASS(MinimalAPI)
 class UWaveformEditorSubsystem : public UEditorSubsystem
@@ -62,6 +78,15 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
 	UE_API bool SetMarker(USoundWave* SoundWave, int32 MarkerId, const FString& Label, int64 FramePosition, int64 FrameLength = -1);
+
+	/**
+	 * Moves one edge of the loop region with MarkerId to the next zero crossing in Direction, like the Waveform Editor's
+	 * zero-crossing loop commands: it searches the audio after transformations, with the editor's Noise Threshold setting.
+	 * The region keeps at least the minimum loop length. Returns false, leaving the region unchanged, if there's no zero
+	 * crossing that way. Raises if MarkerId isn't a loop region that starts within the audio. Warns like AddMarker.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API bool SnapLoopRegionToZeroCrossing(USoundWave* SoundWave, int32 MarkerId, EWaveformLoopRegionEdge Edge, EWaveformZeroCrossingDirection Direction);
 
 	/** Removes the marker or loop region with MarkerId. Warns like AddMarker if SoundWave's cue_point_origin is WAVE_FILE. */
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
