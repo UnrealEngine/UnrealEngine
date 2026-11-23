@@ -109,10 +109,8 @@ namespace uba
 		Vector<StringKey> pathKeys;
 		pathKeys.reserve(1 << 20);
 
-		Vector<char>       expandBuf;
 		StringBuffer<MaxPath>  tcharBuf;
 		StringBuffer<MaxPath>  absBuf;
-		expandBuf.reserve(1024);
 		Vector<u64> registeredDepPathBits((logIndex.depPaths.size() + 63) / 64, 0);
 
 		UnorderedMap<StringKey, u64> mtimeByFileKey, directoryMtimes;
@@ -153,9 +151,9 @@ namespace uba
 			}
 		};
 
-		// Expand $vars, canonicalize to abs, hash → StringKey, push to pathKeys,
+		// Canonicalize to abs, hash → StringKey, push to pathKeys,
 		// register parent dir.
-		auto pushPathKey = [&](u32 stringId, u32 scopeId) -> StringKey
+		auto pushPathKey = [&](u32 stringId) -> StringKey
 		{
 			StringKey empty{};
 			CharStringView rel = stringPool.GetString(stringId);
@@ -165,19 +163,11 @@ namespace uba
 				return empty;
 			}
 
-			expandBuf.clear();
-			parser.ExpandVariables(rel.data, rel.length, expandBuf, nullptr, scopeId);
-			if (expandBuf.empty())
-			{
-				pathKeys.push_back(empty);
-				return empty;
-			}
-
-			u32 n = u32(expandBuf.size());
+			u32 n = rel.length;
 			tcharBuf.Resize(n);
 			for (u32 i = 0; i < n; ++i)
 			{
-				char c = expandBuf[i];
+				char c = rel.data[i];
 				tcharBuf.data[i] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
 			}
 			tcharBuf.data[tcharBuf.count] = 0;
@@ -204,17 +194,17 @@ namespace uba
 			ep.outStart = u32(pathKeys.size());
 			for (u32 j = 0; j < e.outputs.size(); ++j)
 			{
-				StringKey k = pushPathKey(e.outputs[j], e.scopeId);
+				StringKey k = pushPathKey(e.outputs[j]);
 				if (j == 0)
 					ep.primaryOutKey = k;
 			}
-			for (u32 id : e.implicitOutputs) pushPathKey(id, e.scopeId);
+			for (u32 id : e.implicitOutputs) pushPathKey(id);
 
 			ep.inStart = u32(pathKeys.size());
-			for (u32 id : e.inputs) pushPathKey(id, e.scopeId);
+			for (u32 id : e.inputs) pushPathKey(id);
 
 			ep.implicitInStart = u32(pathKeys.size());
-			for (u32 id : e.implicitDeps) pushPathKey(id, e.scopeId);
+			for (u32 id : e.implicitDeps) pushPathKey(id);
 			ep.end = u32(pathKeys.size());
 
 			// Register parent dirs of discovered-deps too.
@@ -313,10 +303,10 @@ namespace uba
 
 		IndexContainer edgeContainer(edgeCount);
 		workManager.ParallelFor(0, edgeContainer,
-			// fullCmd / temp / fullT captured per-worker.
+			// Command buffers are reused per worker.
 			[&,
 				fullCmd = Vector<char>(),
-				temp    = Vector<char>(),
+				quotedRspfile = Vector<char>(),
 				fullT   = TString()
 			](const WorkContext&, auto& it) mutable
 			{
@@ -388,7 +378,7 @@ namespace uba
 				// Recompute the cmd hash exactly as dispatch did so it agrees with
 				// what the writer recorded.
 				fullCmd.clear();
-				parser.ExpandCommand(edge, fullCmd, temp);
+				parser.ExpandCommand(edge, fullCmd, quotedRspfile);
 				if (fullCmd.empty())
 					return;
 				if (noShowIncludes)
@@ -470,39 +460,18 @@ namespace uba
 
 		// Phase 4: dirty propagation. Reverse topoOrder visits producers
 		// before consumers; any dirty producer dirties its consumer.
-		Vector<char> p4Expand;
 		for (auto it = topoOrder.rbegin(); it != topoOrder.rend(); ++it)
 		{
 			u32 i = *it;
 			if (!edgesToBuildFlags[i] || !clean[i]) continue;
 
 			const auto& edge = edges[i];
-			// Literal lookup first; on miss expand `$vars` against consumer's scope
-			// (Soong emits `| ${stdlibZip}` etc.). See BFS-pass resolveDepId.
-			auto hasDirtyProducer = [&](u32 inputId) -> bool
+			auto hasDirtyProducer = [&](u32 id)
 			{
-				u32 p = ~0u;
-				if (inputId < outputToEdge.size() && outputToEdge[inputId] != ~0u)
-					p = outputToEdge[inputId];
-				else
-				{
-					CharStringView s = stringPool.GetString(inputId);
-					if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
-						return false;
-					p4Expand.clear();
-					parser.ExpandVariables(s.data, s.length, p4Expand, &edge.variables, edge.scopeId);
-					u32 newLen = u32(p4Expand.size());
-					if (newLen == 0)
-						return false;
-					u32 newId = stringPool.Intern(p4Expand.data(), newLen);
-					if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
-						p = outputToEdge[newId];
-					else
-						return false;
-				}
-				if (p >= edgeCount || !edgesToBuildFlags[p]) return false;
-				return !clean[p];
+				u32 producer = id < outputToEdge.size() ? outputToEdge[id] : ~0u;
+				return producer != ~0u && edgesToBuildFlags[producer] && !clean[producer];
 			};
+
 			for (u32 id : edge.inputs)
 				if (hasDirtyProducer(id)) { clean[i] = 0; break; }
 			if (clean[i])
@@ -739,30 +708,18 @@ namespace uba
 			outputIds.reserve(context.logIndex.depPaths.size());
 			for (const auto& depPath : context.logIndex.depPaths)
 				outputIds.emplace(depPath.key, ~0u);
-			Vector<char> expanded;
 			StringBuffer<MaxPath> path, absolute;
 			for (auto& edge : edges)
 			{
 				auto registerOutput = [&](u32 id)
 				{
 					auto text = stringPool.GetString(id);
-					auto match = [&](const char* chars, u32 len)
-					{
-						path.Clear();
-						for (u32 i = 0; i != len; ++i) path.Append((tchar)(u8)(chars[i] == '\\' ? PathSeparator : chars[i]));
-						if (!path.count || !FixPath(absolute.Clear(), path, context.workingDir)) return false;
-						StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absolute) : ToStringKey(absolute);
-						auto found = outputIds.find(key);
-						if (found == outputIds.end()) return false;
-						found->second = id;
-						return true;
-					};
-					if (!match(text.data, text.length) && memchr(text.data, '$', text.length))
-					{
-						expanded.clear();
-						parser.ExpandVariables(text.data, text.length, expanded, &edge.variables, edge.scopeId);
-						match(expanded.data(), u32(expanded.size()));
-					}
+					path.Clear();
+					for (u32 i = 0; i != text.length; ++i) path.Append((tchar)(u8)(text.data[i] == '\\' ? PathSeparator : text.data[i]));
+					if (!path.count || !FixPath(absolute.Clear(), path, context.workingDir)) return;
+					StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absolute) : ToStringKey(absolute);
+					auto found = outputIds.find(key);
+					if (found != outputIds.end()) found->second = id;
 				};
 				for (u32 id : edge.outputs) registerOutput(id);
 				for (u32 id : edge.implicitOutputs) registerOutput(id);
@@ -834,31 +791,9 @@ namespace uba
 			{
 				u32 edgeIdx = edgesToVisit[visitIdx];
 				const auto& edge = edges[edgeIdx];
-				// Literal lookup first; on miss, expand `$vars` against edge scope.
-				// Literal-first matters: parsed-token `$` may come from `$$` escapes
-				// (Soong emits Java inner-class names like `$$Gson$$X.java`); naively
-				// expanding those mangles real paths.
-				Vector<char> bfsExpand;
-				auto resolveDepId = [&](u32 depId) -> u32
-				{
-					if (depId < outputToEdge.size() && outputToEdge[depId] != ~0u)
-						return outputToEdge[depId];
-					CharStringView s = stringPool.GetString(depId);
-					if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
-						return ~0u;
-					bfsExpand.clear();
-					const_cast<NinjaParser&>(parser).ExpandVariables(s.data, s.length, bfsExpand, &edge.variables, edge.scopeId);
-					u32 newLen = u32(bfsExpand.size());
-					if (newLen == 0)
-						return ~0u;
-					u32 newId = const_cast<StringPool&>(stringPool).Intern(bfsExpand.data(), newLen);
-					if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
-						return outputToEdge[newId];
-					return ~0u;
-				};
 				auto markProducer = [&](u32 inputId)
 				{
-					u32 producerIdx = resolveDepId(inputId);
+					u32 producerIdx = inputId < outputToEdge.size() ? outputToEdge[inputId] : ~0u;
 					if (producerIdx != ~0u && producerIdx < edgesToBuildFlags.size() && !edgesToBuildFlags[producerIdx])
 					{
 						edgesToBuildFlags[producerIdx] = 1;
@@ -897,33 +832,13 @@ namespace uba
 		Vector<double> edgeWeights(edgeCount, 1.0);
 		{
 			Vector<u32> inDegree(edgeCount, 0);
-			// Lazy `$var` expansion on miss; see BFS-pass resolveDepId. Without
-			// it `${stdlibZip}`-style edges break topo + dirty propagation.
-			Vector<char> kahnExpand;
-			auto resolveProducer = [&](const NinjaBuildEdge& consumer, u32 depId) -> u32
-			{
-				if (depId < outputToEdge.size() && outputToEdge[depId] != ~0u)
-					return outputToEdge[depId];
-				CharStringView s = stringPool.GetString(depId);
-				if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
-					return ~0u;
-				kahnExpand.clear();
-				parser.ExpandVariables(s.data, s.length, kahnExpand, &consumer.variables, consumer.scopeId);
-				u32 newLen = u32(kahnExpand.size());
-				if (newLen == 0)
-					return ~0u;
-				u32 newId = const_cast<StringPool&>(stringPool).Intern(kahnExpand.data(), newLen);
-				if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
-					return outputToEdge[newId];
-				return ~0u;
-			};
 			for (u32 i = 0; i < edgeCount; ++i)
 			{
 				if (!edgesToBuildFlags[i]) continue;
 				const auto& consumer = edges[i];
 				auto addDep = [&](u32 inputId)
 				{
-					u32 p = resolveProducer(consumer, inputId);
+					u32 p = inputId < outputToEdge.size() ? outputToEdge[inputId] : ~0u;
 					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
 					inDegree[p]++;
 				};
@@ -958,7 +873,7 @@ namespace uba
 
 				auto propagate = [&](u32 inputId)
 				{
-					u32 p = resolveProducer(consumer, inputId);
+					u32 p = inputId < outputToEdge.size() ? outputToEdge[inputId] : ~0u;
 					if (p == ~0u || p >= edgeCount || !edgesToBuildFlags[p]) return;
 					if (w > accumulated[p]) accumulated[p] = w; // max, not sum
 					if (--inDegree[p] == 0)
@@ -985,24 +900,14 @@ namespace uba
 			logger.Detail(TC("Deleting output files"));
 			u64 cleanStart = GetTime();
 
-			// edge.outputs may contain unexpanded $vars (e.g. "$builddir/foo.obj"),
-			// so ExpandVariables before joining with workingDir.
-			auto deleteOutput = [&](u32 outputId, u32 scopeId, Vector<char>& scratch)
+			auto deleteOutput = [&](u32 outputId)
 			{
 				CharStringView rel = stringPool.GetString(outputId);
-				if (rel.length == 0)
-					return;
-
-				scratch.clear();
-				parser.ExpandVariables(rel.data, rel.length, scratch, nullptr, scopeId);
-				if (scratch.empty())
-					return;
-
 				StringBuffer<MaxPath> combined;
 				combined.Append(context.workingDir).EnsureEndsWithSlash();
-				for (u32 j = 0, jn = u32(scratch.size()); j < jn; ++j)
+				for (u32 j = 0; j < rel.length; ++j)
 				{
-					char c = scratch[j];
+					char c = rel.data[j];
 					combined.Append((tchar)(u8)(c == '/' ? PathSeparator : c));
 				}
 
@@ -1025,12 +930,10 @@ namespace uba
 					continue;
 				workManager.AddWork([&, i](const WorkContext&)
 					{
-						Vector<char> scratch;
-						scratch.reserve(512);
 						for (u32 id : edges[i].outputs)
-							deleteOutput(id, edges[i].scopeId, scratch);
+							deleteOutput(id);
 						for (u32 id : edges[i].implicitOutputs)
-							deleteOutput(id, edges[i].scopeId, scratch);
+							deleteOutput(id);
 						++deletedEdges;
 					}, 1, TC("NinjaFlush"));
 			}
@@ -1193,7 +1096,6 @@ namespace uba
 				addedProcessesFlags   = Vector<u8>(),
 				processDependencies   = Vector<u32>(),
 				fullCommandBuffer     = Vector<char>(),
-				tempBuffer            = Vector<char>(),
 				fullCommand           = TString(),
 				rspFullPath           = TString(),
 				rspContent            = Vector<char>(),
@@ -1201,13 +1103,12 @@ namespace uba
 				inputsNewlineStr      = Vector<char>(),
 				outputsStr            = Vector<char>(),
 				rspfilePathBuffer     = Vector<char>(),
+				quotedRspfile         = Vector<char>(),
 				oldRelRspT            = TString(),
 				newRelRspT            = TString(),
 				description           = TString(),
-				createDirExpandBuf    = Vector<char>(),
 				knownInputsBuffer     = Vector<tchar>(),
-				knownOutputsBuffer    = Vector<tchar>(),
-				primaryOutExpandBuf  = Vector<char>()
+				knownOutputsBuffer    = Vector<tchar>()
 			](const WorkContext&, auto& containerIt) mutable
 			{
 				u32 edgeIdx    = sortedEdges[containerIt.index];
@@ -1240,7 +1141,7 @@ namespace uba
 
 				// fullCommandBuffer must be cleared (ExpandVariables appends).
 				fullCommandBuffer.clear();
-				parser.ExpandCommand(edge, fullCommandBuffer, tempBuffer);
+				parser.ExpandCommand(edge, fullCommandBuffer, quotedRspfile, context.dryRun ? nullptr : &rspfilePathBuffer);
 
 				if (fullCommandBuffer.empty())
 				{
@@ -1340,23 +1241,14 @@ namespace uba
 						{
 							// rspVars layers $in / $in_newline / $out on top of
 							// edge.variables for the rspfile templates. Map copy
-							// is unavoidable: rspfile_content recursion may need
-							// $root etc. resolved against the edge's own scope.
+							// supplies the edge bindings referenced by rspfile_content.
 							UnorderedMap<u32, u32> rspVars = edge.variables;
 
 							inputsStr.clear();
 							inputsNewlineStr.clear();
 							outputsStr.clear();
-							rspfilePathBuffer.clear();
 
-							// String-pool paths are unescaped. Two requirements when
-							// feeding them back to ExpandVariables and into Soong's
-							// NinjaRspFileReader:
-							//   1. Escape `$` → `$$` so the recursive expand pass
-							//      restores literal (`internal/$Gson$Preconditions.java`).
-							//   2. Quote entries containing space/tab/newline/`'` so
-							//      NinjaRspFileReader doesn't split on whitespace.
-							//      `'\''` escapes embedded quotes (Soong contract).
+							// Soong's response-file reader splits unquoted entries on whitespace.
 							auto appendEscaped = [](Vector<char>& dst, const char* data, u32 length)
 								{
 									bool needQuote = false;
@@ -1380,11 +1272,6 @@ namespace uba
 											dst.push_back('\\');
 											dst.push_back('\'');
 											dst.push_back('\'');
-										}
-										else if (c == '$')
-										{
-											dst.push_back('$');
-											dst.push_back('$');
 										}
 										else
 										{
@@ -1415,22 +1302,12 @@ namespace uba
 							if (!outputsStr.empty())
 								rspVars[outId] = const_cast<StringPool&>(stringPool).InternThreadSafe(outputsStr.data(), u32(outputsStr.size()));
 
-							CharStringView rspfileStr = stringPool.GetString(rule.rspfile);
-							parser.ExpandVariables(rspfileStr.data, rspfileStr.length, rspfilePathBuffer, &rspVars, edge.scopeId);
-
 							CharStringView rspfileContentStr = stringPool.GetString(rule.rspfile_content);
 							parser.ExpandVariables(rspfileContentStr.data, rspfileContentStr.length, rspContent, &rspVars, edge.scopeId);
 
-							StringBuffer<MaxPath> fullRspPath;
-							fullRspPath.Append(workingDir);
-							fullRspPath.EnsureEndsWithSlash();
-							u32 charIdx = 0;
-							if (rspfilePathBuffer.size() >= 2 && rspfilePathBuffer[0] == '.' &&
-								(rspfilePathBuffer[1] == '/' || rspfilePathBuffer[1] == '\\'))
-								charIdx = 2;
-							for (; charIdx < rspfilePathBuffer.size(); ++charIdx)
-								fullRspPath.Append((tchar)(u8)rspfilePathBuffer[charIdx]);
-
+							StringBuffer<> relative, fullRspPath;
+							relative.Append(rspfilePathBuffer.data(), u32(rspfilePathBuffer.size()));
+							FixPath(fullRspPath, relative, workingDir);
 							rspFullPath = fullRspPath.data;
 
 							// Relocate rsp files to `out/uba_rsp/<cmdhash>.rsp` so
@@ -1439,8 +1316,8 @@ namespace uba
 							// rspfile with it. uba_rsp/ lives under workingDir so UBA's
 							// DIRTABLE picks up host writes naturally.
 							oldRelRspT.clear();
-							oldRelRspT.reserve(rspfilePathBuffer.size());
-							for (char c : rspfilePathBuffer) oldRelRspT.push_back((tchar)(u8)c);
+							oldRelRspT.reserve(quotedRspfile.size());
+							for (char c : quotedRspfile) oldRelRspT.push_back((tchar)(u8)c);
 
 							u32 oldStrip = 0;
 							if (oldRelRspT.size() >= 2 && oldRelRspT[0] == TC('.') &&
@@ -1582,9 +1459,7 @@ namespace uba
 					auto createOutputDir = [&](u32 id)
 					{
 						CharStringView rel = stringPool.GetString(id);
-						createDirExpandBuf.clear();
-						parser.ExpandVariables(rel.data, rel.length, createDirExpandBuf, nullptr, edge.scopeId);
-						tmp1.Clear().Append(createDirExpandBuf.data(), u32(createDirExpandBuf.size()));
+						tmp1.Clear().Append(rel.data, rel.length);
 						FixPath(tmp2.Clear(), tmp1, workingDir);
 						while (tmp2.count > 0 && tmp2.data[tmp2.count - 1] != PathSeparator)
 							--tmp2.count;
@@ -1603,29 +1478,9 @@ namespace uba
 				addedProcessesFlags.clear();
 				processDependencies.clear();
 
-				// Literal lookup first; expand `$vars` only on miss. See BFS-pass resolveDepId.
-				Vector<char> dispExpand;
-				auto resolveDepEdgeIdx = [&](u32 depTargetId) -> u32
-				{
-					if (depTargetId < outputToEdge.size() && outputToEdge[depTargetId] != ~0u)
-						return outputToEdge[depTargetId];
-					CharStringView s = stringPool.GetString(depTargetId);
-					if (s.length == 0 || memchr(s.data, '$', s.length) == nullptr)
-						return ~0u;
-					dispExpand.clear();
-					const_cast<NinjaParser&>(parser).ExpandVariables(s.data, s.length, dispExpand, &edge.variables, edge.scopeId);
-					u32 newLen = u32(dispExpand.size());
-					if (newLen == 0)
-						return ~0u;
-					u32 newId = const_cast<StringPool&>(stringPool).Intern(dispExpand.data(), newLen);
-					if (newId < outputToEdge.size() && outputToEdge[newId] != ~0u)
-						return outputToEdge[newId];
-					return ~0u;
-				};
-
 				auto addDependency = [&](u32 depTargetId, auto& self) -> void
 				{
-					u32 depEdgeIdx = resolveDepEdgeIdx(depTargetId);
+					u32 depEdgeIdx = depTargetId < outputToEdge.size() ? outputToEdge[depTargetId] : ~0u;
 					if (depEdgeIdx == ~0u)
 						return;
 					if (depEdgeIdx >= visitedEdgesFlags.size())
@@ -1821,16 +1676,14 @@ namespace uba
 				TString primaryOutAbs;
 				if (!edge.outputs.empty())
 				{
-					primaryOutExpandBuf.clear();
 					CharStringView primaryRel = stringPool.GetString(edge.outputs[0]);
-					parser.ExpandVariables(primaryRel.data, primaryRel.length, primaryOutExpandBuf, nullptr, edge.scopeId);
-					if (!primaryOutExpandBuf.empty())
+					if (primaryRel.length)
 					{
 						StringBuffer<MaxPath> wide;
-						wide.Resize(primaryOutExpandBuf.size());
+						wide.Resize(primaryRel.length);
 						for (u32 k = 0; k < wide.count; ++k)
 						{
-							char c = primaryOutExpandBuf[k];
+							char c = primaryRel.data[k];
 							wide.data[k] = (tchar)(u8)((c == '\\' || c == '/') ? PathSeparator : c);
 						}
 						wide.data[wide.count] = 0;

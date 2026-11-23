@@ -140,8 +140,8 @@ namespace uba
 		const StringPool& GetStringPool() const { return m_stringPool; }
 
 		// Expands directly into `out` (no per-call allocations).
-		void ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& tempBuffer);
-		void ExpandVariables(const char* str, u32 len, Vector<char>& out, const UnorderedMap<u32, u32>* edgeVars = nullptr, u32 scopeId = 0, u32 skipVarId = StringId_Empty, bool shellEscapeDollarSpace = false, const EdgeSpecialVars* specials = nullptr);
+		void ExpandCommand(const NinjaBuildEdge& edge, Vector<char>& out, Vector<char>& quotedRspfile, Vector<char>* rspfilePath = nullptr);
+		void ExpandVariables(const char* str, u32 len, Vector<char>& out, const UnorderedMap<u32, u32>* edgeVars = nullptr, u32 scopeId = 0, const EdgeSpecialVars* specials = nullptr);
 
 		u64 GetParseTimeMs() const { return m_parseTimeMs; }
 		u32 GetLineCount() const { return m_lineCount.load(std::memory_order_relaxed); }
@@ -158,7 +158,7 @@ namespace uba
 			u32 scopeId              = 0;
 			u64 lastScopeMutation    = ~u64(0);
 			ParseContext* includeParent = nullptr;
-			Vector<char> continuationBuf;
+			Vector<char> continuationBuf, buildLineBuf;
 			// Per-thread token assembly scratch for ParseBuild / SplitPaths.
 			Vector<char> tokenBuffer;
 			// ParseRule/Build/Pool/Default outputs; merged from worker-local in phase 2.
@@ -177,6 +177,7 @@ namespace uba
 		bool ParseImpl(ParseContext& ctx);
 		bool ParseRule(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParseBuild(ParseContext& ctx, const char* line, u32 lineLen);
+		u32 InternBinding(ParseContext& ctx, const char* value, const char* end);
 		bool ParseVariable(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParseDefault(ParseContext& ctx, const char* line, u32 lineLen);
 		bool ParsePool(ParseContext& ctx, const char* line, u32 lineLen);
@@ -189,9 +190,10 @@ namespace uba
 		u32 AllocateScopeId(u32 parentScopeId);
 
 		bool ReadLine(ParseContext& ctx, const char*& outLine, u32& outLen);
-		bool ReadIndentedLines(ParseContext& ctx, UnorderedMap<u32, u32>& vars);
+		bool ReadIndentedLines(ParseContext& ctx, UnorderedMap<u32, u32>& vars, bool expand = false);
 		void SkipWhitespace(const char*& p, const char* end);
-		void SplitPaths(ParseContext& ctx, const char* str, u32 len, Vector<u32>& out);
+		u32 ReadPath(ParseContext& ctx, const char*& p, const char* end, const UnorderedMap<u32, u32>* vars);
+		bool SplitPaths(ParseContext& ctx, const char* str, u32 len, Vector<u32>& out, const UnorderedMap<u32, u32>* vars = nullptr);
 
 		// Caller-owned shared MemoryBlock.
 		MemoryBlock& m_memoryBlock;

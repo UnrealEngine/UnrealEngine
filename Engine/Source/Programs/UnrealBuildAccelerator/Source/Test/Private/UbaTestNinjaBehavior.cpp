@@ -252,6 +252,27 @@ namespace uba
 		});
 	}
 
+	UBA_TEST(NinjaBehavior, PathExpansion)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("a'b source$", TCV("input")));
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule copy\n  command = cat $in>$out\n"
+				"rule response\n  command = cat $rspfile > $out\n  rspfile = $out.rsp\n  rspfile_content = response\n"
+				"src = a'b\nsrc = ${src}$ source$$\nbuild stamp: copy $src\nsrc = changed\n"
+				"build $name: copy $src\n  name = stamp$$tail\n  src = a'b$ source$$\n"
+				"build spaced$ $$name: response\nbuild all: phony stamp stamp$$tail spaced$ $$name\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "stamp", "input") && CheckNinjaContents(f, "stamp$tail", "input"));
+			CHECK_TRUE(CheckNinjaContents(f, "spaced $name", "response") && CheckNinjaNoop(f));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("stamp")).data));
+			CHECK_TRUE(f.Run("-stop-on-error") && ToView(f.output).Contains(TCV("Total processed: 1 ")));
+			CHECK_TRUE(CheckNinjaContents(f, "stamp", "input") && CheckNinjaNoop(f));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, GeneratedOrderOnly)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
