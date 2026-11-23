@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/Optional.h"
+#include "Misc/ScopedCVar.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneAudioSection.h"
 #include "Sound/SoundWave.h"
@@ -70,6 +71,41 @@ bool FMovieSceneAudioSectionAutoSizeRangeInMovieSceneTest::RunTest(const FString
 	const FFrameNumber SoundLength = MovieScene->GetTickResolution().AsFrameNumber(2.0);
 	TestEqual(TEXT("The range starts at the section start"), AutoSizeRange->GetLowerBoundValue(), Section->GetInclusiveStartFrame());
 	TestEqual(TEXT("The range is as long as the sound"), AutoSizeRange->GetUpperBoundValue(), Section->GetInclusiveStartFrame() + SoundLength);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieSceneAudioSectionIsRepeatingTest,
+		"Audio.Sequencer.MovieSceneAudioSection.IsRepeating",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMovieSceneAudioSectionIsRepeatingTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MovieScene::Test;
+
+	UMovieSceneAudioSection* Section = NewObject<UMovieSceneAudioSection>(GetTransientPackage());
+	Section->SetSound(MakeTwoSecondSound());
+
+	// The flags disagree, so each CVar value must pick its own one
+	Section->SetRepeating(true);
+	Section->SetLooping(false);
+	{
+		FScopedCVar<bool> UseRepeating(TEXT("Sequencer.Audio.UseRepeating"), true);
+		TestTrue(TEXT("With UseRepeating on, a repeating section that doesn't loop repeats"), Section->IsRepeating());
+	}
+	{
+		FScopedCVar<bool> UseRepeating(TEXT("Sequencer.Audio.UseRepeating"), false);
+		TestFalse(TEXT("With UseRepeating off, a repeating section that doesn't loop doesn't repeat"), Section->IsRepeating());
+	}
+
+	Section->SetRepeating(false);
+	Section->SetLooping(true);
+	{
+		FScopedCVar<bool> UseRepeating(TEXT("Sequencer.Audio.UseRepeating"), true);
+		TestFalse(TEXT("With UseRepeating on, a looping section that doesn't repeat doesn't repeat"), Section->IsRepeating());
+	}
+	{
+		FScopedCVar<bool> UseRepeating(TEXT("Sequencer.Audio.UseRepeating"), false);
+		TestTrue(TEXT("With UseRepeating off, a looping section that doesn't repeat repeats"), Section->IsRepeating());
+	}
 	return true;
 }
 

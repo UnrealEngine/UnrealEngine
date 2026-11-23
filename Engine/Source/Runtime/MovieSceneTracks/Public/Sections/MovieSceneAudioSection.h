@@ -114,7 +114,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API void SetRepeating(bool bInRepeating);
 
-	/** Returns true if this section should repeat: reads bRepeating when CVAR is on, bLooping when off */
+	/**
+	 * @return Whether the section is set to repeat its sound when the section is longer than the sound: the Repeating setting
+	 * while Sequencer.Audio.UseRepeating is on, the legacy Looping setting while it's off. A sound asset that loops on
+	 * its own keeps playing either way.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	MOVIESCENETRACKS_API bool IsRepeating() const;
 
 	/** True if current sound is a natively looping asset (not one-shot) */
