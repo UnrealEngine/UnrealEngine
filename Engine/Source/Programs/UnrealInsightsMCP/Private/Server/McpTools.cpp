@@ -3144,7 +3144,7 @@ FString TraceVerseSummary(const FInsightsTraceSession& Session, double StartTime
 		.Set(TEXT("native_samples"), static_cast<double>(Summary.NativeSampleCount))
 		.Set(TEXT("function_count"), Summary.FunctionCount)
 		.Set(TEXT("returned"), Summary.Functions.Num())
-		.Set(TEXT("note"), TEXT("Times are sampling estimates: each sample spans the midpoints to its neighbours. exclusive_ms is the time in a function's own bytecode and native samples."))
+		.Set(TEXT("note"), TEXT("Times are sampling estimates. A sample ends at its own time and reaches back to the previous sample while its context keeps running Verse, so a sample taken when a long native call returns covers the call. After the context re-enters Verse, its first sample reaches back to that entry or one sampler sleep (about a millisecond), whichever is earlier, but not past the previous sample; time outside Verse stays empty. In older traces (no RunningSince field), a sample spans 1 ms either side, split at the midpoint with a closer neighbour. exclusive_ms is the time in a function's own bytecode and native samples."))
 		.Set(TEXT("functions"), FunctionsArr)
 		.ToString<TCondensedJsonPrintPolicy>();
 }
@@ -3247,9 +3247,10 @@ FString TraceVerseLines(const FInsightsTraceSession& Session, double StartTime, 
 		.Set(TEXT("start_time"), RoundVerseValue(Lines.StartTime))
 		.Set(TEXT("end_time"), RoundVerseValue(Lines.EndTime))
 		.Set(TEXT("bytecode_samples"), static_cast<double>(Lines.BytecodeSampleCount))
+		.Set(TEXT("native_samples"), static_cast<double>(Lines.NativeSampleCount))
 		.Set(TEXT("line_count"), Lines.LineCount)
 		.Set(TEXT("returned"), Lines.Lines.Num())
-		.Set(TEXT("note"), TEXT("Bytecode samples only (native samples carry no line); each line is attributed to the Verse function executing it."))
+		.Set(TEXT("note"), TEXT("Bytecode samples, plus native samples carrying the line of the Verse call into the native function; each line is attributed to the Verse function executing it (for a native call, the function making the call). native_samples counts only the native samples with a line. A native call's time counts on the calling line here, but as the native function's total_exclusive_ms in trace_verse_summary (exclusive_ms in trace_verse_calltree), so a function's lines can add up to more than its exclusive time."))
 		.Set(TEXT("lines"), LinesArr)
 		.ToString<TCondensedJsonPrintPolicy>();
 }
