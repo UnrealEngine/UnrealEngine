@@ -688,19 +688,38 @@ void UDynamicMeshElementSelectionMechanic::SelectBorderVertices()
 		return;
 	}
 
-	TSet<int32> BorderVertices;
-	TSet<int32> SelectedVertexSet;
 	const FGroupTopology* Topology = GetGroupTopologyFor(Selection);
-	TargetMesh->ProcessMesh([this, Topology, &BorderVertices, &SelectedVertexSet](const FDynamicMesh3& InProcessedMesh)
+	
+	const auto GetBorderIDs = [this, Topology](const FDynamicMesh3& InMesh, TSet<int32>& OutBorderIDs, TSet<int32>& OutSelectedIDs)
 	{
-		GetSelectionBoundaryVertices(InProcessedMesh, Topology, Selection, BorderVertices, SelectedVertexSet);
+		return Topology ?
+			GetSelectionBoundaryCorners(InMesh, Topology, Selection, OutBorderIDs, OutSelectedIDs) :
+			GetSelectionBoundaryVertices(InMesh, nullptr, Selection, OutBorderIDs, OutSelectedIDs);
+	};
+	
+	const auto MakeSelectionID = [Topology](int32 InID)
+	{
+		return Topology ? FGeoSelectionID(Topology->GetCornerVertexID(InID), InID) : FGeoSelectionID::MeshVertex(InID);
+	};
+
+	TSet<int32> BorderIDs;
+	TSet<int32> SelectedIDs;
+	bool bSuccess = false;
+	TargetMesh->ProcessMesh([&GetBorderIDs, &BorderIDs, &SelectedIDs, &bSuccess](const FDynamicMesh3& InProcessedMesh)
+	{
+		bSuccess = GetBorderIDs(InProcessedMesh, BorderIDs, SelectedIDs);
 	});
 
 	FGeometrySelection NewSelection;
-	NewSelection.InitializeTypes(EGeometryElementType::Vertex, EGeometryTopologyType::Triangle);
-	for (const int32 VertexID : BorderVertices)
+	NewSelection.InitializeTypes(EGeometryElementType::Vertex, Selection.TopologyType);
+	for (const int32 BorderID : BorderIDs)
 	{
-		NewSelection.Selection.Add(FGeoSelectionID::MeshVertex(VertexID).Encoded());
+		NewSelection.Selection.Add(MakeSelectionID(BorderID).Encoded());
+	}
+
+	if (!bSuccess)
+	{
+		return;
 	}
 
 	CommitSelection(MoveTemp(NewSelection), LOCTEXT("SelectBorderVertices", "Select Border Vertices"));
