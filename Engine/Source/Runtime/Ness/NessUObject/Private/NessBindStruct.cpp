@@ -237,6 +237,14 @@ static void VisitMembersToBind(const UStruct* Struct, bool bDense, SuperVisitor&
 	VisitDirectMembers(Struct, VisitMember);
 }
 
+static void CheckLinked(const UStruct* Struct)
+{
+#if DO_CHECK
+	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
+		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
+#endif
+}
+
 static EPropertyFlags GetPropertiesToSkip(EBindMode Mode)
 {
 	EPropertyFlags Common = CPF_SkipSerialization | CPF_Deprecated;
@@ -267,14 +275,20 @@ struct FIndexedEnum
 class FStructSchemaBinder
 {
 public:
-	void					Request(FIndexedStruct Request) { StructRequests.Add(Request); }
+	void					Request(FIndexedStruct Request);
 	TArray<FIndexedStruct>	BindSchemas();
 
 private:
+	void					RequestDependencies(FIndexedStruct Request);
+	void					RequestDependencies(const UStruct* Owner, const FProperty* Property);
+	void					RequestDependency(const UStruct* Owner, const UStruct* Struct);
+	void					RequestDependency(const UStruct* Owner, const UEnum* Enum);
+	void					PrepareDataDefinedBinds();
 	bool					Bind(FIndexedStruct Request);
 
 	TSet<FIndexedEnum, DefaultKeyFuncs<FIndexedEnum>, TInlineSetAllocator<16>>		EnumRequests;
 	TSet<FIndexedStruct, DefaultKeyFuncs<FIndexedStruct>, TInlineSetAllocator<16>>	StructRequests;
+	bool																			bNativeBatch = false;
 };
 
 static FBindId FlagsToCommonBindId(uint64 MaskedCastFlags)
@@ -650,15 +664,96 @@ void FPropertyBinder::BindAllMembers()
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Schema binding and entry points
 
+void FStructSchemaBinder::Request(FIndexedStruct Request)
+{
+	const bool bNative = Request.Struct->IsNative();
+	checkf(StructRequests.IsEmpty() || bNativeBatch == bNative, TEXT("Native and data-defined structs must be bound in separate batches"));
+	bNativeBatch = bNative;
+	StructRequests.Add(Request);
+}
+
+void FStructSchemaBinder::RequestDependency(const UStruct* Owner, const UStruct* Struct)
+{
+	if (!Struct->IsNative())
+	{
+		checkf(!Struct->HasAnyFlags(RF_NeedLoad), TEXT("'%s' references struct '%s' before it is loaded"), *Owner->GetPathName(), *Struct->GetPathName());
+		Request({ GIds.Indexer.IndexBindId(IndexType(Struct)), Struct });
+	}
+}
+
+void FStructSchemaBinder::RequestDependency(const UStruct* Owner, const UEnum* Enum)
+{
+	if (!Enum->IsNative())
+	{
+		checkf(!Enum->HasAnyFlags(RF_NeedLoad), TEXT("'%s' references enum '%s' before it is loaded"), *Owner->GetPathName(), *Enum->GetPathName());
+		EnumRequests.Add({ GIds.Indexer.IndexEnum(IndexType(Enum)), Enum });
+	}
+}
+
+void FStructSchemaBinder::RequestDependencies(const UStruct* Owner, const FProperty* Property)
+{
+	if (!HasAny<DependencyMask>(Property->GetCastFlags()))
+	{
+		return;
+	}
+
+	if (const FStructProperty* Struct = CastField<FStructProperty>(Property))
+	{
+		RequestDependency(Owner, GetEffectiveStruct(Struct->Struct));
+	}
+	else if (const FEnumProperty* Enum = CastField<FEnumProperty>(Property))
+	{
+		RequestDependency(Owner, Enum->GetEnum());
+	}
+	else if (const FByteProperty* Byte = CastField<FByteProperty>(Property))
+	{
+		if (const UEnum* ByteEnum = Byte->GetIntPropertyEnum())
+		{
+			RequestDependency(Owner, ByteEnum);
+		}
+	}
+	else if (const FArrayProperty* Array = CastField<FArrayProperty>(Property))
+	{
+		RequestDependencies(Owner, Array->Inner);
+	}
+	else if (const FMapProperty* Map = CastField<FMapProperty>(Property))
+	{
+		RequestDependencies(Owner, Map->KeyProp);
+		RequestDependencies(Owner, Map->ValueProp);
+	}
+	else if (const FSetProperty* Set = CastField<FSetProperty>(Property))
+	{
+		RequestDependencies(Owner, Set->ElementProp);
+	}
+	else if (const FOptionalProperty* Optional = CastField<FOptionalProperty>(Property))
+	{
+		RequestDependencies(Owner, Optional->GetValueProperty());
+	}
+}
+
+void FStructSchemaBinder::RequestDependencies(FIndexedStruct Request)
+{
+	const UStruct* Struct = Request.Struct;
+	if (FindDynamicStructOwner(Request.Id) == Struct)
+	{
+		return;
+	}
+
+	if (!ShouldBindStructSchema(Struct))
+	{
+		return;
+	}
+
+	CheckLinked(Struct);
+	VisitMembersToBind(Struct, GetOccupancy(Struct) == EMemberPresence::RequireAll,
+		[this, Struct](const UStruct* SuperStruct) { RequestDependency(Struct, SuperStruct); },
+		[this, Struct](const FProperty* Property) { RequestDependencies(Struct, Property); });
+}
+
 bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 {
 	const FBindId Id = Request.Id;
 	const UStruct* Struct = Request.Struct;
-
-#if DO_CHECK
-	checkf(Struct->DebugIsPropertyChainReady() || Struct->GetPackage() == GetTransientPackage(),
-		TEXT("Non-transient struct '%s' has not been linked"), *Struct->GetFullName());
-#endif
 
 	if (GUE.Schemas.FindStruct(Id))
 	{
@@ -670,6 +765,7 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 		return false;
 	}
 
+	CheckLinked(Struct);
 	FPropertyBinder Binder(Request);
 	Binder.BindAllMembers();
 
@@ -684,11 +780,11 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 
 	for (FIndexedStruct Dependency : Binder.GetStructDependencies())
 	{
-		StructRequests.Add(Dependency);
+		checkf(StructRequests.Contains(Dependency), TEXT("'%s' depends on undiscovered struct '%s'"), *GIds.Debug.Print(Id), *Dependency.Struct->GetPathName());
 	}
 	for (FIndexedEnum Dependency : Binder.GetEnumDependencies())
 	{
-		EnumRequests.Add(Dependency);
+		checkf(EnumRequests.Contains(Dependency), TEXT("'%s' depends on undiscovered enum '%s'"), *GIds.Debug.Print(Id), *Dependency.Enum->GetPathName());
 	}
 
 	return true;
@@ -699,14 +795,8 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 // See DropStaleDeclarations for UEnum.
 static void DropStaleBindings(const UStruct* Struct, const UStruct* Owner)
 {
-	if (Struct->IsNative())
-	{
-		// Native structs are never renamed, but they may have additional schema bindings like .Schema
-		check(!Owner);
-		return;
-	}
-
-	check(Owner != Struct);
+	checkSlow(!Struct->IsNative());
+	checkSlow(Owner != Struct);
 
 	if (Owner)
 	{
@@ -718,34 +808,48 @@ static void DropStaleBindings(const UStruct* Struct, const UStruct* Owner)
 	DropStruct(Struct);
 }
 
-TArray<FIndexedStruct> FStructSchemaBinder::BindSchemas()
+// Transitively request dependencies, then drop stale struct bindings, then declare enums
+// and drop their stale declarations, all before any struct is bound.
+void FStructSchemaBinder::PrepareDataDefinedBinds()
 {
-	TArray<FIndexedStruct> Out;
 	for (auto It = StructRequests.CreateConstIterator(); It; ++It)
 	{
-		const FIndexedStruct Pending = *It;
-		const UStruct* Owner = FindDynamicStructOwner(Pending.Id);
-		if (Owner == Pending.Struct)
-		{
-			continue; // Already bound as exactly this struct
-		}
-
-		DropStaleBindings(Pending.Struct, Owner);
-
-		if (Bind(Pending))
-		{
-			Out.Add(Pending);
-		}
-
-		GUE.Factories->BindScratch.Reset();
+		RequestDependencies(*It);
 	}
 
-	GUE.Factories->BindScratch.Empty();
+	for (FIndexedStruct Pending : StructRequests)
+	{
+		const UStruct* Owner = FindDynamicStructOwner(Pending.Id);
+		if (Owner != Pending.Struct)
+		{
+			DropStaleBindings(Pending.Struct, Owner);
+		}
+	}
 
 	for (FIndexedEnum Pending : EnumRequests)
 	{
 		DeclareEnum(Pending.Id, Pending.Enum);
 	}
+}
+
+TArray<FIndexedStruct> FStructSchemaBinder::BindSchemas()
+{
+	if (!bNativeBatch)
+	{
+		PrepareDataDefinedBinds();
+	}
+
+	TArray<FIndexedStruct> Out;
+	for (FIndexedStruct Pending : StructRequests)
+	{
+		if (Bind(Pending))
+		{
+			Out.Add(Pending);
+			GUE.Factories->BindScratch.Reset();
+		}
+	}
+
+	GUE.Factories->BindScratch.Empty();
 
 	EnumRequests.Reset();
 	StructRequests.Reset();

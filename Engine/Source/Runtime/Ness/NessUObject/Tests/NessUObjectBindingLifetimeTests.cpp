@@ -1223,6 +1223,48 @@ TEST_CASE_NAMED(FNessUObjectBindQueueTest, "System::Core::Serialization::Ness::U
 		CHECK(GUE.Schemas.FindStruct(Id) == nullptr);
 		CHECK(GUE.Enums.Find(EnumId) == nullptr);
 	}
+
+	SECTION("DependenciesInMapKeyAndValueAreBound")
+	{
+		UEnum* Enum = NewTransientEnum({TEXT("A"), TEXT("B")});
+		const UPropertyBag* Leaf = MakeIntBag(TEXT("MapLeaf"));
+		FPropertyBagPropertyDesc Desc(MakeUniqueMemberName(TEXT("Map")), EPropertyBagContainerType::Map, EPropertyBagPropertyType::Struct, Leaf, CPF_Edit, EPropertyBagPropertyType::Enum, Enum);
+		const UPropertyBag* Bag = UPropertyBag::GetOrCreateFromDescs({Desc});
+		const FEnumId EnumId = GIds.Indexer.IndexEnum(IndexType(Enum));
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Bag}, Bound);
+		CHECK(Bound.Num() == 2);
+		CHECK(Bound.Contains(Canonical(Bag)));
+		CHECK(Bound.Contains(Canonical(Leaf)));
+		CHECK(FindDynamicEnum(Enum) == FOptionalEnumId(EnumId));
+
+		DropStruct(Bag);
+		DropStruct(Leaf);
+		DropEnum(Enum);
+		Enum->MarkAsGarbage();
+	}
+
+	SECTION("DependencyInOptionalValueIsBound")
+	{
+		UPropertyBag* Leaf = const_cast<UPropertyBag*>(MakeIntBag(TEXT("OptLeaf")));
+		auto MakeStructValue = [Leaf](FOptionalProperty* Optional) -> FProperty*
+		{
+			FStructProperty* Value = new FStructProperty(Optional, TEXT("Value"));
+			Value->Struct = Leaf;
+			return Value;
+		};
+		UScriptStruct* Owner = MakeOptionalOwner(TEXT("OptStructOwner"), MakeStructValue);
+
+		TArray<FIndexedStruct> Bound;
+		BindStructSchemas({Owner}, Bound);
+		CHECK(Bound.Num() == 2);
+		CHECK(Bound.Contains(Canonical(Owner)));
+		CHECK(Bound.Contains(Canonical(Leaf)));
+
+		DropStruct(Owner);
+		DropStruct(Leaf);
+	}
 }
 
 } // namespace Ness::UE

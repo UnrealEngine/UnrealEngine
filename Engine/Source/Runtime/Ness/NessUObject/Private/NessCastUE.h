@@ -22,5 +22,6 @@ static constexpr uint64 CommonStructMask =	CASTFIELD_FNameProperty | CASTFIELD_F
 											CASTFIELD_FObjectProperty | CASTFIELD_FWeakObjectProperty | CASTFIELD_FSoftObjectProperty | CASTFIELD_FLazyObjectProperty |
 											CASTFIELD_FDelegateProperty | CASTFIELD_FMulticastInlineDelegateProperty;
 static constexpr uint64 MiscMask =			CASTFIELD_FMulticastSparseDelegateProperty | CASTFIELD_FInterfaceProperty;
+static constexpr uint64 DependencyMask =	CASTFIELD_FStructProperty | CASTFIELD_FEnumProperty | CASTFIELD_FByteProperty | ContainerMask;
 
 } // namespace Ness::UE
