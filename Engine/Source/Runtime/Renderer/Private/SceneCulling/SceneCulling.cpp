@@ -1916,8 +1916,14 @@ public:
 			{
 				DirtyCellBoundsIndices.Add(CellIndex);
 			}
-			DirtyCellBoundsMaskStatic[CellIndex] = bStaticChanged;
-			DirtyCellBoundsMaskDynamic[CellIndex] = bDynamicChanged;
+			if (bStaticChanged)
+			{
+				DirtyCellBoundsMaskStatic[CellIndex] = true;
+			}
+			if (bDynamicChanged)
+			{
+				DirtyCellBoundsMaskDynamic[CellIndex] = true;
+			}
 		}
 	}
 
