@@ -155,10 +155,13 @@ struct FCustomizableObjectScriptingPinInfo
 	GENERATED_BODY()
 
 	/** Pin path, usable in every function that takes a PinPath: "NodeName.PinName", or "NodeName.PinName#N" when the node
-	 * has several pins of this direction named PinName. */
+	 * has several pins of this direction named PinName. Pin names are compared ignoring case, as Mutable does: a path can
+	 * read with another case once an undo gives a pin its name back (e.g. "Object" as "object"), and the functions that
+	 * take a pin path accept a PinName without "#N" in any case. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Path;
 
+	/** Name of the pin, compared ignoring case, as in its Path. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Name;
 
@@ -166,7 +169,9 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Direction;
 
-	/** Pin category, e.g. "Mesh", "Material" or "Float". Only pins of compatible types can be linked. */
+	/** Pin category, e.g. "mesh", "material" or "float". Only pins of compatible types can be linked. Pin types are compared
+	 * ignoring case, as Mutable does: a pin can hold its type with another case (e.g. "Modifier" once an undo gives the name
+	 * back, or in an older graph). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinType;
 
@@ -190,7 +195,7 @@ struct FCustomizableObjectScriptingPinDetails
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString DisplayName;
 
-	/** Pin sub-category, empty if none. */
+	/** Pin sub-category, empty if none. Compared ignoring case, as FCustomizableObjectScriptingPinInfo::PinType. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinSubType;
 
@@ -509,7 +514,7 @@ struct FCustomizableObjectScriptingMacroVariableInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Direction;
 
-	/** Pin type, as AddMacroVariable takes it, e.g. "mesh". */
+	/** Pin type, as AddMacroVariable takes it, e.g. "mesh". Compared ignoring case, as FCustomizableObjectScriptingPinInfo::PinType. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FName PinType;
 };
