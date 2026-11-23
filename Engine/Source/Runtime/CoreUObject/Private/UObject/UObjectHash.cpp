@@ -31,10 +31,6 @@
 #	define UE_UOBJECT_HASH_USES_ARRAYS 0
 #endif
 
-#if UE_UOBJECT_HASH_USES_ARRAYS
-	static_assert(UE_STORE_OBJECT_LIST_INTERNAL_INDEX == 1, "UE_UOBJECT_HASH_USES_ARRAYS requires UE_STORE_OBJECT_LIST_INTERNAL_INDEX as it will cause a significant performance regression without it");
-#endif
-
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
 	static_assert(sizeof(FName) == 4, "Internal object index optimization depends exploits 4 bytes padding after the FName");
 	static_assert(sizeof(UObjectBase) == 40, "UObjectBase size has changed! This optimization relies on a 4 bytes padding after NamePrivate.Please make sure that the new binary layout it optimal");
@@ -435,53 +431,6 @@ struct FArrayHashBucket
 
 	FORCEINLINE struct THashBucketIterator<FArrayHashBucket> CreateIterator();
 
-#if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-	// special set of functions to support this code path
-	FORCEINLINE UObjectBase*& Last()
-	{
-		FObjectsArray* Items = GetItems();
-		if (Items)
-		{
-			return Items->Last();
-		}
-
-		return Elements[0];
-	}
-
-	FORCEINLINE void Pop()
-	{
-		FObjectsArray* Items = GetItems();
-		if (Items)
-		{
-			Items->Pop();
-
-			if (Items->Num() == 0)
-			{
-				DestroyList(Items);
-				Elements[0] = nullptr;
-				Elements[1] = nullptr;
-			}
-		}
-		else
-		{
-			Elements[0] = nullptr;
-		}
-	}
-
-	FORCEINLINE UObjectBase*& operator[](int32 Index)
-	{
-		FObjectsArray* Items = GetItems();
-		if (Items)
-		{
-			return (*Items)[Index];
-		}
-
-		checkSlow(Index == 0);
-		return Elements[0];
-	}
-
-#endif
-
 	/** Gets an iterator for the TArray in this bucket or for the EmptyBucker if Items is null */
 	FORCEINLINE TIterator GetIterator()
 	{
@@ -671,24 +620,531 @@ struct TBucketMapLock
 	}
 };
 
+/**
+ * Detects modifications of a structure while it is being iterated
+ */
+class AUTORTFM_DISABLE FReadOnlyLockTracker
+{
+#if !UE_BUILD_SHIPPING
+	int32 ReadOnlyLock = 0;
+#endif
+public:
+	FORCEINLINE void LockReadOnly()
+	{
+#if !UE_BUILD_SHIPPING
+		ReadOnlyLock++;
+#endif
+	}
+	FORCEINLINE void UnlockReadOnly()
+	{
+#if !UE_BUILD_SHIPPING
+		ReadOnlyLock--;
+		check(ReadOnlyLock >= 0);
+#endif
+	}
+	FORCEINLINE void CheckWritable(const TCHAR* Operation) const
+	{
+#if !UE_BUILD_SHIPPING
+		UE_CLOGF(ReadOnlyLock != 0, LogObj, Fatal, "Trying to modify UObject %ls that is currently being iterated. Please make sure you're not creating new UObjects or Garbage Collecting while iterating UObject hash tables.", Operation);
+#endif
+	}
+};
+
+/**
+ * List of GUObjectArray indices that stores small lists inline.
+ * Removing an element moves the last element into its position, so users that track positions must update the moved element.
+ */
+class AUTORTFM_DISABLE FObjectIndexList
+{
+public:
+	static constexpr int32 NumInlineElements = 2;
+
+	FORCEINLINE FObjectIndexList()
+		: HeapData(nullptr)
+	{
+	}
+
+	FORCEINLINE FObjectIndexList(FObjectIndexList&& Other)
+		: HeapData(nullptr)
+	{
+		MoveFrom(Other);
+	}
+
+	FORCEINLINE FObjectIndexList& operator=(FObjectIndexList&& Other)
+	{
+		if (this != &Other)
+		{
+			if (MaxElements)
+			{
+				FMemory::Free(HeapData);
+			}
+			MoveFrom(Other);
+		}
+		return *this;
+	}
+
+	FObjectIndexList(const FObjectIndexList&) = delete;
+	FObjectIndexList& operator=(const FObjectIndexList&) = delete;
+
+	FORCEINLINE ~FObjectIndexList()
+	{
+		if (MaxElements)
+		{
+			FMemory::Free(HeapData);
+		}
+	}
+
+	FORCEINLINE int32 Num() const
+	{
+		return NumElements;
+	}
+
+	FORCEINLINE bool IsValidPosition(int32 Position) const
+	{
+		return Position >= 0 && Position < NumElements;
+	}
+
+	FORCEINLINE int32 operator[](int32 Position) const
+	{
+		checkSlow(IsValidPosition(Position));
+		return GetData()[Position];
+	}
+
+	FORCEINLINE const int32* begin() const
+	{
+		return GetData();
+	}
+
+	FORCEINLINE const int32* end() const
+	{
+		return GetData() + NumElements;
+	}
+
+	/** Adds an object index and returns its position in the list */
+	FORCEINLINE int32 Add(int32 ObjectIndex)
+	{
+		if (NumElements == (MaxElements ? MaxElements : NumInlineElements))
+		{
+			ResizeAllocation(QuantizeCapacity(MaxElements ? MaxElements + MaxElements / 2 : 2 * NumInlineElements));
+		}
+		GetData()[NumElements] = ObjectIndex;
+		return NumElements++;
+	}
+
+	/**
+	 * Removes the object index at the specified position by moving the last object index into its place
+	 * @return The object index that moved to Position or INDEX_NONE if the removed element was the last one
+	 */
+	FORCEINLINE int32 RemoveAtSwap(int32 Position)
+	{
+		check(IsValidPosition(Position));
+		int32* Data = GetData();
+		int32 MovedObjectIndex = INDEX_NONE;
+		--NumElements;
+		if (Position != NumElements)
+		{
+			MovedObjectIndex = Data[NumElements];
+			Data[Position] = MovedObjectIndex;
+		}
+		// Shrinking only when the list is a quarter full, and moving inline only below the inline capacity, avoids reallocating when objects of a class are repeatedly created and destroyed
+		if (MaxElements && (NumElements < NumInlineElements || NumElements < MaxElements / 4))
+		{
+			const int32 NewMaxElements = NumElements < NumInlineElements ? NumInlineElements : QuantizeCapacity(NumElements * 2);
+			if (NewMaxElements < MaxElements)
+			{
+				ResizeAllocation(NewMaxElements);
+			}
+		}
+		return MovedObjectIndex;
+	}
+
+	void Shrink()
+	{
+		if (MaxElements)
+		{
+			const int32 NewMaxElements = NumElements <= NumInlineElements ? NumInlineElements : QuantizeCapacity(NumElements);
+			if (NewMaxElements < MaxElements)
+			{
+				ResizeAllocation(NewMaxElements);
+			}
+		}
+	}
+
+	FORCEINLINE SIZE_T GetAllocatedSize() const
+	{
+		return MaxElements * sizeof(int32);
+	}
+
+private:
+	FORCEINLINE int32* GetData()
+	{
+		return MaxElements ? HeapData : InlineData;
+	}
+
+	FORCEINLINE const int32* GetData() const
+	{
+		return MaxElements ? HeapData : InlineData;
+	}
+
+	FORCEINLINE void MoveFrom(FObjectIndexList& Other)
+	{
+		NumElements = Other.NumElements;
+		MaxElements = Other.MaxElements;
+		if (MaxElements)
+		{
+			HeapData = Other.HeapData;
+		}
+		else
+		{
+			FMemory::Memcpy(InlineData, Other.InlineData, sizeof(InlineData));
+		}
+		Other.NumElements = 0;
+		Other.MaxElements = 0;
+	}
+
+	static int32 QuantizeCapacity(int32 NumIndices)
+	{
+		return (int32)(FMemory::QuantizeSize(NumIndices * sizeof(int32)) / sizeof(int32));
+	}
+
+	void ResizeAllocation(int32 NewMaxElements)
+	{
+		checkSlow(NewMaxElements >= NumElements);
+		if (NewMaxElements <= NumInlineElements)
+		{
+			if (MaxElements)
+			{
+				int32* OldData = HeapData;
+				FMemory::Memcpy(InlineData, OldData, NumElements * sizeof(int32));
+				FMemory::Free(OldData);
+				MaxElements = 0;
+			}
+		}
+		else if (MaxElements)
+		{
+			HeapData = static_cast<int32*>(FMemory::Realloc(HeapData, NewMaxElements * sizeof(int32)));
+			MaxElements = NewMaxElements;
+		}
+		else
+		{
+			int32* NewData = static_cast<int32*>(FMemory::Malloc(NewMaxElements * sizeof(int32)));
+			FMemory::Memcpy(NewData, InlineData, NumElements * sizeof(int32));
+			HeapData = NewData;
+			MaxElements = NewMaxElements;
+		}
+	}
+
+	union
+	{
+		int32* HeapData;
+		int32 InlineData[NumInlineElements];
+	};
+	int32 NumElements = 0;
+	/** Number of elements in the heap allocation, 0 if the elements are stored inline */
+	int32 MaxElements = 0;
+};
+
+/**
+ * Hash links of one object, stored in a table indexed by the object's GUObjectArray index.
+ * Links that are not in use are INDEX_NONE.
+ */
+struct FUObjectHashLinks
+{
+	/** Tagged link to the next name group in the name hash bucket, only in the first object of a name group. Bit 31 is set in every other object, see FUObjectHashTables::NotFirstInGroupFlag */
+	uint32 NameGroupNext;
+	/** Circular list of the objects with the same name */
+	int32 NameNext;
+	int32 NamePrev;
+	/** Tagged link to the next object in the outer hash bucket. Bit 31 stores FUObjectHashTables::NoInnersFlag */
+	uint32 OuterHashNext;
+	/** Tagged link to the next inner group in the inner group hash bucket, only in the first object of an inner group. Bit 31 is set in every other object, see FUObjectHashTables::NotFirstInGroupFlag */
+	uint32 InnerGroupNext;
+	/** Circular list of the objects with the same outer */
+	int32 InnerNext;
+	int32 InnerPrev;
+#if !UE_STORE_OBJECT_LIST_INTERNAL_INDEX
+	/** Position of this object in the object list of its class */
+	int32 ClassListPosition;
+#endif
+};
+
+/**
+ * Calculates the object's hash just using the object's name index
+ *
+ * @param ObjName the object's name to use the index of
+ */
+static FORCEINLINE uint32 GetObjectHash(FName ObjName)
+{
+	return GetTypeHash(ObjName);
+}
+
+/**
+ * Calculates the object's hash just using the object's name index added with the outer.
+ * Yields much better spread in the hash buckets, but requires knowledge of the outer, which isn't available in all cases.
+ *
+ * @param ObjName the object's name to use the index of
+ * @param Outer the object's outer pointer treated as an int32
+ */
+static FORCEINLINE uint32 GetObjectOuterHash(FName ObjName, PTRINT Outer)
+{
+	return GetTypeHash(ObjName) + static_cast<uint32>(Outer >> 6);
+}
+
+/** Returns the item of a hashed object from its GUObjectArray index. Hashed objects are live, so the index is not validated */
+static FORCEINLINE FUObjectItem* GetHashedObjectItem(int32 ObjectIndex)
+{
+	return GUObjectArray.GetObjectItemArrayUnsafe().GetObjectPtrUnchecked(ObjectIndex);
+}
+
+/** Returns a hashed object from its GUObjectArray index */
+static FORCEINLINE UObjectBase* GetHashedObject(int32 ObjectIndex)
+{
+	return GetHashedObjectItem(ObjectIndex)->GetObject();
+}
+
+/**
+ * Buckets of a hash of objects. Each bucket stores a tagged link to its first object with bit 31 set, see FUObjectHashTables::LinkIndexBits. All bits set means that the bucket is empty.
+ * The number of buckets grows by one when the next bucket is split in two (linear hashing), so the cost of growing is spread over the objects that are added and no object is moved more than once for each doubling.
+ * The buckets are stored in chunks, adding a bucket never moves the existing ones.
+ */
+class AUTORTFM_DISABLE FObjectHashBuckets
+{
+public:
+	static constexpr int32 NumBucketsPerChunk = 16 * 1024;
+
+	FObjectHashBuckets() = default;
+	FObjectHashBuckets(const FObjectHashBuckets&) = delete;
+	FObjectHashBuckets& operator=(const FObjectHashBuckets&) = delete;
+
+	~FObjectHashBuckets()
+	{
+		for (uint32* Chunk : Chunks)
+		{
+			FMemory::Free(Chunk);
+		}
+	}
+
+	/** Allocates empty buckets. The number of buckets must be a power of two and a multiple of NumBucketsPerChunk */
+	void Init(int32 InNumBuckets)
+	{
+		check(Chunks.Num() == 0 && FMath::IsPowerOfTwo(InNumBuckets) && InNumBuckets % NumBucketsPerChunk == 0);
+		NumBaseBuckets = InNumBuckets;
+		NumSplitBuckets = 0;
+		for (int32 NumBuckets = 0; NumBuckets < InNumBuckets; NumBuckets += NumBucketsPerChunk)
+		{
+			AddChunk();
+		}
+	}
+
+	FORCEINLINE int32 Num() const
+	{
+		return NumBaseBuckets + NumSplitBuckets;
+	}
+
+	FORCEINLINE uint32& operator[](int32 BucketIndex)
+	{
+		return Chunks[BucketIndex / NumBucketsPerChunk][BucketIndex % NumBucketsPerChunk];
+	}
+
+	FORCEINLINE uint32 operator[](int32 BucketIndex) const
+	{
+		return Chunks[BucketIndex / NumBucketsPerChunk][BucketIndex % NumBucketsPerChunk];
+	}
+
+	/** Returns the bucket of a hash */
+	FORCEINLINE uint32& FindBucket(uint32 Hash)
+	{
+		return (*this)[GetBucketIndex(Hash)];
+	}
+
+	FORCEINLINE uint32 FindBucket(uint32 Hash) const
+	{
+		return (*this)[GetBucketIndex(Hash)];
+	}
+
+	/** Returns the index of the hash bit that selects which objects move when a bucket is split */
+	FORCEINLINE uint32 GetSplitHashBit() const
+	{
+		return FMath::FloorLog2((uint32)NumBaseBuckets);
+	}
+
+	/** Returns the link to the first object of the bucket that is split next */
+	FORCEINLINE uint32 GetNextBucketToSplit() const
+	{
+		return (*this)[NumSplitBuckets];
+	}
+
+	/** Replaces the bucket that is split next with the link to the objects that stay in it and adds a bucket for the objects that move */
+	void SplitNextBucket(uint32 FirstObjectThatStays, uint32 FirstObjectThatMoves)
+	{
+		const int32 NewBucketIndex = NumBaseBuckets + NumSplitBuckets;
+		if (NewBucketIndex / NumBucketsPerChunk >= Chunks.Num())
+		{
+			AddChunk();
+		}
+		(*this)[NumSplitBuckets] = FirstObjectThatStays;
+		(*this)[NewBucketIndex] = FirstObjectThatMoves;
+		if (++NumSplitBuckets == NumBaseBuckets)
+		{
+			NumBaseBuckets *= 2;
+			NumSplitBuckets = 0;
+		}
+	}
+
+	SIZE_T GetAllocatedSize() const
+	{
+		return Chunks.GetAllocatedSize() + (SIZE_T)Chunks.Num() * NumBucketsPerChunk * sizeof(uint32);
+	}
+
+private:
+	FORCEINLINE int32 GetBucketIndex(uint32 Hash) const
+	{
+		// The buckets below NumSplitBuckets are already split, their objects use one more bit of the hash
+		uint32 BucketIndex = Hash & ((uint32)NumBaseBuckets - 1);
+		if (BucketIndex < (uint32)NumSplitBuckets)
+		{
+			BucketIndex = Hash & ((uint32)NumBaseBuckets * 2 - 1);
+		}
+		return (int32)BucketIndex;
+	}
+
+	void AddChunk()
+	{
+		uint32* Chunk = static_cast<uint32*>(FMemory::Malloc(NumBucketsPerChunk * sizeof(uint32)));
+		// All bits set makes every bucket empty
+		FMemory::Memset(Chunk, 0xff, NumBucketsPerChunk * sizeof(uint32));
+		Chunks.Add(Chunk);
+	}
+
+	TArray<uint32*> Chunks;
+	/** Number of buckets at the start of the current doubling, a power of two */
+	int32 NumBaseBuckets = 0;
+	/** Number of buckets that have been split in the current doubling */
+	int32 NumSplitBuckets = 0;
+};
+
+/**
+ * Hash of groups of objects that share a key. Each group is a circular list of its objects in the order in which they were hashed. A rename hashes the object again, which moves it to the end of its groups.
+ * The first object of each group links the groups in a bucket.
+ */
+struct AUTORTFM_DISABLE FObjectGroupHash
+{
+	FObjectHashBuckets Buckets;
+	int32 NumGroups = 0;
+	/** Index of the first hash bit stored in the tags of the links of this hash, see FUObjectHashTables::GetHashTag */
+	uint32 FirstTagHashBit = 0;
+};
+
+/** Groups objects with the same name */
+struct AUTORTFM_DISABLE FNameGroupTraits
+{
+	using FKey = FName;
+	static constexpr uint32 FUObjectHashLinks::* GroupNext = &FUObjectHashLinks::NameGroupNext;
+	static constexpr int32 FUObjectHashLinks::* Next = &FUObjectHashLinks::NameNext;
+	static constexpr int32 FUObjectHashLinks::* Prev = &FUObjectHashLinks::NamePrev;
+
+	static FORCEINLINE uint32 GetKeyHash(FName Name)
+	{
+		return GetObjectHash(Name);
+	}
+
+	static FORCEINLINE FName GetObjectKey(const UObjectBase* Object)
+	{
+		return Object->GetFName();
+	}
+};
+
+/**
+ * Groups objects with the same outer.
+ * The key is the outer pointer, which is never dereferenced because outers can be destroyed before their inners, for example when purging all objects on exit.
+ */
+struct AUTORTFM_DISABLE FInnerGroupTraits
+{
+	using FKey = const UObjectBase*;
+	static constexpr uint32 FUObjectHashLinks::* GroupNext = &FUObjectHashLinks::InnerGroupNext;
+	static constexpr int32 FUObjectHashLinks::* Next = &FUObjectHashLinks::InnerNext;
+	static constexpr int32 FUObjectHashLinks::* Prev = &FUObjectHashLinks::InnerPrev;
+
+	static FORCEINLINE uint32 GetKeyHash(const UObjectBase* Outer)
+	{
+		return (uint32)UE::MurmurFinalize64((uint64)(UPTRINT)Outer);
+	}
+
+	static FORCEINLINE const UObjectBase* GetObjectKey(const UObjectBase* Object)
+	{
+		return UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+	}
+};
+
 class AUTORTFM_DISABLE FUObjectHashTables
 {
 	/** Critical section that guards against concurrent adds from multiple threads */
 	FTransactionallySafeCriticalSection CriticalSection;
 
+	/** Number of objects in each chunk of the link table */
+	static constexpr int32 NumLinksPerChunk = 64 * 1024;
+	/** Min number of buckets of the hashes */
+	static constexpr int32 MinNumHashBuckets = 16 * 1024;
+	/**
+	 * Number of object slots of the GUObjectArray capacity for each bucket that a hash starts with. A hash that starts near the size it reaches splits fewer buckets and keeps more of the hash bits in its tags useful, see GetHashTag.
+	 * A hash grows to one bucket for each entry anyway, so the initial buckets cost no memory when the hash fills them. The values make a game fill them when it uses a third of its object limit and has about 2 objects for each name and 4 objects for each outer.
+	 */
+	static constexpr uint32 NumObjectSlotsPerInitialNameBucket = 8;
+	static constexpr uint32 NumObjectSlotsPerInitialOuterHashBucket = 8;
+	static constexpr uint32 NumObjectSlotsPerInitialInnerBucket = 16;
+	/** Max number of buckets that the hashes start with, which limits their memory at startup when the object limit is high */
+	static constexpr int32 MaxInitialNumNameBuckets = 256 * 1024;
+	static constexpr int32 MaxInitialNumOuterHashBuckets = 512 * 1024;
+	static constexpr int32 MaxInitialNumInnerBuckets = 128 * 1024;
+	/** Max average number of entries per bucket, a hash splits one bucket for each entry added above it. A find that misses walks a whole bucket, so a higher value makes the finds slower */
+	static constexpr int32 MaxEntriesPerHashBucket = 1;
+
+	/** Hash links of all hashed objects, indexed by GUObjectArray index. A chunk is allocated when the first object in it is hashed and is freed only when the tables are destroyed */
+	TArray<FUObjectHashLinks*> LinkChunks;
+
+	/**
+	 * Tagged links store the next object index in the low LinkIndexBits bits and bits of the hash of that next object in the bits above, up to bit 30. The buckets store the same for their first object.
+	 * The tag lets bucket walks skip objects with a different hash without reading the objects, and reach an object with the same hash without reading its links first.
+	 * The tag stores the hash bits that follow the bits used by the initial number of buckets of its hash. These are the bits that select the objects that move when a bucket is split, so a split only reads the links, see SplitNextHashBucket.
+	 * Bit 31 is a flag of the object that owns the link, see NoInnersFlag and NotFirstInGroupFlag. A link that is copied keeps the flag of its destination, see SetTaggedLink.
+	 */
+	uint32 LinkIndexBits = 31;
+	uint32 LinkIndexMask = (1u << 31) - 1;
+	uint32 LinkTagMask = 0;
+
+	/** Bit 31 of a tagged link. It is set in all links of an object that is not hashed and in every bucket */
+	static constexpr uint32 LinkFlag = 1u << 31;
+	/**
+	 * Set in OuterHashNext of an object that is not the outer of other objects, so most objects need no inner group search.
+	 * The flag can stay clear after the last inner is removed, the search then sets it.
+	 */
+	static constexpr uint32 NoInnersFlag = LinkFlag;
+	/**
+	 * Set in NameGroupNext and InnerGroupNext of an object that is not the first object of its group. Only the first object is linked from the bucket.
+	 * Removing any other object does not search the bucket, and a walk of a group ends at the object that has the flag clear.
+	 */
+	static constexpr uint32 NotFirstInGroupFlag = LinkFlag;
+
 public:
 
-	/** Hash sets */
-	TBucketMap<int32> Hash;
-	TMultiMap<int32, uint32> HashOuter;
+	/** Groups of objects with the same name */
+	FObjectGroupHash NameGroups;
 
-	/** Map of object to their outers, used to avoid an object iterator to find such things. **/
-	TBucketMap<UObjectBase*> ObjectOuterMap;
-#if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-	TBucketMap<UClass*, FArrayHashBucket> ClassToObjectListMap;
-#else
-	TBucketMap<UClass*> ClassToObjectListMap;
-#endif
+	/** Buckets of objects hashed by name and outer */
+	FObjectHashBuckets OuterHashBuckets;
+	int32 NumOuterHashEntries = 0;
+	/** Index of the first hash bit stored in the tags of OuterHashNext, see GetHashTag */
+	uint32 OuterHashFirstTagHashBit = 0;
+
+	/** Groups of objects with the same outer */
+	FObjectGroupHash InnerGroups;
+	/** Detects modifications of the groups of objects with the same outer while they are being iterated */
+	FReadOnlyLockTracker InnerGroupsLock;
+	/** Outers that had inners before they had an index, see MarkAsOuter */
+	TSet<const UObjectBase*> OutersWithoutIndex;
+
+	/** Map of class to the indices of the objects of the class */
+	TBucketMap<UClass*, FObjectIndexList> ClassToObjectListMap;
 	TMap<UClass*, TSet<UClass*> > ClassToChildListMap;
 	std::atomic<uint64> AllClassesVersion;
 	std::atomic<uint64> NativeClassesVersion;
@@ -708,59 +1164,50 @@ public:
 	{
 	}
 
+	~FUObjectHashTables()
+	{
+		for (FUObjectHashLinks* Chunk : LinkChunks)
+		{
+			FMemory::Free(Chunk);
+		}
+	}
+
 	void ShrinkMaps()
 	{
 		const EParallelForFlags BaseFlags = FTaskGraphInterface::IsRunning() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 		double StartTime = FPlatformTime::Seconds();
-		constexpr int32 NumHashTables = UE_WITH_REMOTE_OBJECT_HANDLE ? 8 : 7;
+		constexpr int32 NumHashTables = UE_WITH_REMOTE_OBJECT_HANDLE ? 5 : 4;
 		ParallelFor(NumHashTables,
 			[this](int32 Index)
 		{
 			switch (Index)
 			{
 			case 0:
-				Hash.Compact();
-				for (auto& Pair : Hash)
-				{
-					Pair.Value.Shrink();
-				}
-				break;
-			case 1:
-				HashOuter.Compact();
-				break;
-			case 2:
-				ObjectOuterMap.Compact();
-				for (auto& Pair : ObjectOuterMap)
-				{
-					Pair.Value.Shrink();
-				}
-				break;
-			case 3:
 				ClassToObjectListMap.Compact();
 				for (auto& Pair : ClassToObjectListMap)
 				{
 					Pair.Value.Shrink();
 				}
 				break;
-			case 4:
+			case 1:
 				ClassToChildListMap.Compact();
 				for (auto& Pair : ClassToChildListMap)
 				{
 					Pair.Value.Shrink();
 				}
 				break;
-			case 5:
+			case 2:
 				PackageToObjectListMap.Compact();
 				for (auto& Pair : PackageToObjectListMap)
 				{
 					Pair.Value.Shrink();
 				}
 				break;
-			case 6:
+			case 3:
 				ObjectToPackageMap.Compact();
 				break;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			case 7:
+			case 4:
 				HashId.Compact();
 				break;
 #endif
@@ -769,37 +1216,180 @@ public:
 		UE_LOGF(LogUObjectHash, Log, "Compacting FUObjectHashTables data took %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}
 
-	/** Checks if the Hash/Object pair exists in the FName hash table */
-	FORCEINLINE bool PairExistsInHash(int32 InHash, UObjectBase* Object)
+	/** Returns the links of an object or null if no object in the link chunk of the object has been hashed */
+	FORCEINLINE const FUObjectHashLinks* FindLinks(int32 ObjectIndex) const
 	{
-		bool bResult = false;
-		FHashBucket* Bucket = Hash.Find(InHash);
-		if (Bucket)
+		const int32 ChunkIndex = ObjectIndex / NumLinksPerChunk;
+		if (ObjectIndex >= 0 && ChunkIndex < LinkChunks.Num() && LinkChunks[ChunkIndex])
 		{
-			bResult = Bucket->Contains(Object);
+			return LinkChunks[ChunkIndex] + ObjectIndex % NumLinksPerChunk;
 		}
-		return bResult;
+		return nullptr;
 	}
-	/** Adds the Hash/Object pair to the FName hash table */
-	FORCEINLINE void AddToHash(int32 InHash, UObjectBase* Object)
+
+	FORCEINLINE FUObjectHashLinks* FindLinks(int32 ObjectIndex)
 	{
-		FHashBucket& Bucket = Hash.FindOrAdd(InHash);
-		Bucket.Add(Object);
+		return const_cast<FUObjectHashLinks*>(static_cast<const FUObjectHashTables*>(this)->FindLinks(ObjectIndex));
 	}
-	/** Removes the Hash/Object pair from the FName hash table */
-	FORCEINLINE int32 RemoveFromHash(int32 InHash, UObjectBase* Object)
+
+	/** Returns the links of an object whose link chunk is known to be allocated */
+	FORCEINLINE const FUObjectHashLinks& GetLinks(int32 ObjectIndex) const
 	{
-		int32 NumRemoved = 0;
-		FHashBucket* Bucket = Hash.Find(InHash);
-		if (Bucket)
+		checkSlow(FindLinks(ObjectIndex));
+		return LinkChunks[ObjectIndex / NumLinksPerChunk][ObjectIndex % NumLinksPerChunk];
+	}
+
+	FORCEINLINE FUObjectHashLinks& GetLinks(int32 ObjectIndex)
+	{
+		checkSlow(FindLinks(ObjectIndex));
+		return LinkChunks[ObjectIndex / NumLinksPerChunk][ObjectIndex % NumLinksPerChunk];
+	}
+
+	FUObjectHashLinks& GetOrAllocateLinks(int32 ObjectIndex);
+
+	/** Returns the tag of a hash for the links of a hash that stores the hash bits from FirstTagHashBit */
+	FORCEINLINE uint32 GetHashTag(uint32 Hash, uint32 FirstTagHashBit) const
+	{
+		return ((Hash >> FirstTagHashBit) << LinkIndexBits) & LinkTagMask;
+	}
+
+	FORCEINLINE uint32 GetTaggedLinkTag(uint32 Link) const
+	{
+		return Link & LinkTagMask;
+	}
+
+	FORCEINLINE int32 GetTaggedLinkIndex(uint32 Link) const
+	{
+		const uint32 Index = Link & LinkIndexMask;
+		return Index != LinkIndexMask ? (int32)Index : INDEX_NONE;
+	}
+
+	FORCEINLINE uint32 MakeTaggedLink(int32 NextIndex, uint32 Tag) const
+	{
+		return Tag | ((uint32)NextIndex & LinkIndexMask);
+	}
+
+	FORCEINLINE void SetTaggedLinkIndex(uint32& Link, int32 NextIndex) const
+	{
+		Link = (Link & ~LinkIndexMask) | ((uint32)NextIndex & LinkIndexMask);
+	}
+
+	/** Returns the tagged link that a bucket stores for its first object */
+	FORCEINLINE uint32 MakeBucketLink(int32 FirstIndex, uint32 Tag) const
+	{
+		return LinkFlag | MakeTaggedLink(FirstIndex, Tag);
+	}
+
+	/** Copies the index and the tag of a tagged link, the destination keeps its bit 31 */
+	FORCEINLINE void SetTaggedLink(uint32& Link, uint32 NewLink) const
+	{
+		Link = (Link & LinkFlag) | (NewLink & ~LinkFlag);
+	}
+
+	FORCEINLINE bool IsFirstInGroup(uint32 GroupNextLink) const
+	{
+		return !(GroupNextLink & NotFirstInGroupFlag);
+	}
+
+	/** Returns the index of the first object of the group with the specified key or INDEX_NONE if no object has this key */
+	template <typename KeyTraits>
+	int32 FindGroup(const FObjectGroupHash& GroupHash, typename KeyTraits::FKey Key) const;
+
+	/** Same as FindGroup for a caller that has the hash of the key. The hash must have buckets */
+	template <typename KeyTraits>
+	int32 FindGroupWithHash(const FObjectGroupHash& GroupHash, typename KeyTraits::FKey Key, uint32 Hash) const;
+
+	/** Adds an object to the end of the group with the specified key */
+	template <typename KeyTraits>
+	void AddToGroup(FObjectGroupHash& GroupHash, int32 ObjectIndex, typename KeyTraits::FKey Key);
+
+	/** Removes an object from the group with the specified key, returns false if the object is not in this group */
+	template <typename KeyTraits>
+	bool RemoveFromGroup(FObjectGroupHash& GroupHash, int32 ObjectIndex, typename KeyTraits::FKey Key);
+
+	/** Returns the tagged link to the first object in the outer hash bucket of the specified hash */
+	FORCEINLINE uint32 GetOuterHashBucketLink(uint32 Hash) const
+	{
+		return OuterHashBuckets.Num() ? OuterHashBuckets.FindBucket(Hash) : MAX_uint32;
+	}
+	void AddToOuterHash(int32 ObjectIndex, uint32 Hash);
+	bool RemoveFromOuterHash(int32 ObjectIndex, uint32 Hash);
+	bool IsInOuterHash(int32 ObjectIndex, uint32 Hash) const;
+
+	/** Returns the index of the first object that has the specified live object as its outer or INDEX_NONE if there are none */
+	int32 FindInnerGroup(const UObjectBase* Outer)
+	{
+		const int32 OuterIndex = (int32)Outer->GetUniqueID();
+		if (OuterIndex < 0)
 		{
-			NumRemoved = Bucket->Remove(Object);
-			if (Bucket->Num() == 0)
+			return FindGroup<FInnerGroupTraits>(InnerGroups, Outer);
+		}
+		FUObjectHashLinks* OuterLinks = FindLinks(OuterIndex);
+		if (!OuterLinks || (OuterLinks->OuterHashNext & NoInnersFlag))
+		{
+			// An outer gets its index before it is hashed, and until then its flag is still pending in OutersWithoutIndex, see OnObjectHashed
+			if (OutersWithoutIndex.Num() == 0 || !OutersWithoutIndex.Contains(Outer))
 			{
-				Hash.Remove(InHash);
+				return INDEX_NONE;
+			}
+			return FindGroup<FInnerGroupTraits>(InnerGroups, Outer);
+		}
+		const int32 GroupIndex = FindGroup<FInnerGroupTraits>(InnerGroups, Outer);
+		if (GroupIndex == INDEX_NONE)
+		{
+			// AUTORTFM_OPEN functions reach this write. The links are never written in the closed because this class is AUTORTFM_DISABLE, and the flag stays correct if the transaction aborts
+			OuterLinks->OuterHashNext |= NoInnersFlag;
+		}
+		return GroupIndex;
+	}
+
+	/** Records that the specified live object is the outer of other objects */
+	FORCEINLINE void MarkAsOuter(const UObjectBase* Outer)
+	{
+		const int32 OuterIndex = (int32)Outer->GetUniqueID();
+		if (OuterIndex >= 0)
+		{
+			// Most outers already have the flag clear, testing it first avoids a write to their links
+			uint32& OuterHashNext = GetOrAllocateLinks(OuterIndex).OuterHashNext;
+			if (OuterHashNext & NoInnersFlag)
+			{
+				OuterHashNext &= ~NoInnersFlag;
 			}
 		}
-		return NumRemoved;
+		else
+		{
+			// Compiled-in objects can be hashed before their outer has an index, the flag is cleared when the outer is hashed
+			OutersWithoutIndex.Add(Outer);
+		}
+	}
+
+	/** Clears the flag of an object that became the outer of other objects before it had an index */
+	FORCEINLINE void OnObjectHashed(const UObjectBase* Object, FUObjectHashLinks& Links)
+	{
+		if (OutersWithoutIndex.Num() && OutersWithoutIndex.Remove(Object))
+		{
+			Links.OuterHashNext &= ~NoInnersFlag;
+		}
+	}
+
+	/** Returns the number of bytes allocated for the array of pointers to the chunks of links */
+	SIZE_T GetLinkChunkArrayAllocatedSize() const
+	{
+		return LinkChunks.GetAllocatedSize();
+	}
+
+	/** Returns the number of bytes allocated for the links of objects, counting only LinkBytesPerObject bytes of each link entry. The array of pointers to the chunks is not included, see GetLinkChunkArrayAllocatedSize */
+	SIZE_T GetLinksAllocatedSize(SIZE_T LinkBytesPerObject) const
+	{
+		SIZE_T Size = 0;
+		for (const FUObjectHashLinks* Chunk : LinkChunks)
+		{
+			if (Chunk)
+			{
+				Size += NumLinksPerChunk * LinkBytesPerObject;
+			}
+		}
+		return Size;
 	}
 
 	FORCEINLINE void Lock()
@@ -817,6 +1407,413 @@ public:
 		static FUObjectHashTables Singleton;
 		return Singleton;
 	}
+
+private:
+	void InitializeLinks();
+	/**
+	 * Splits the next bucket of a hash in two, which adds one bucket. The objects that move to the new bucket are selected by one bit of their hash.
+	 * The bit is read from the tag of the link to each object. GetHash is only called with the index of an object when the tags do not store that bit.
+	 */
+	template <typename GetHashType>
+	void SplitNextHashBucket(FObjectHashBuckets& Buckets, uint32 FUObjectHashLinks::* BucketLink, uint32 FirstTagHashBit, GetHashType&& GetHash);
+};
+
+void FUObjectHashTables::InitializeLinks()
+{
+	// The capacity of GUObjectArray is the configured maximum number of objects (gc.MaxObjectsInGame, gc.MaxObjectsInEditor or gc.MaxObjectsInProgram), not the number of slots allocated so far. It is set before the first object is hashed and never changes.
+	// The index part of a tagged link must be able to store every object index plus INDEX_NONE
+	const uint32 MaxNumObjects = (uint32)FMath::Max(GUObjectArray.GetObjectArrayCapacity(), 1);
+	LinkIndexBits = FMath::Clamp<uint32>(FMath::CeilLogTwo(MaxNumObjects + 1), 1, 31);
+	LinkIndexMask = (1u << LinkIndexBits) - 1;
+	LinkTagMask = (LinkFlag - 1) & ~LinkIndexMask;
+
+	static_assert(MinNumHashBuckets % FObjectHashBuckets::NumBucketsPerChunk == 0, "The initial number of buckets must be a multiple of the bucket chunk size");
+	auto GetInitialNumBuckets = [](uint32 DesiredNumBuckets, int32 MaxNumBuckets)
+	{
+		return FMath::Clamp((int32)FMath::RoundUpToPowerOfTwo(DesiredNumBuckets), MinNumHashBuckets, MaxNumBuckets);
+	};
+	NameGroups.Buckets.Init( GetInitialNumBuckets(MaxNumObjects / NumObjectSlotsPerInitialNameBucket,		MaxInitialNumNameBuckets));
+	OuterHashBuckets.Init(	 GetInitialNumBuckets(MaxNumObjects / NumObjectSlotsPerInitialOuterHashBucket,	MaxInitialNumOuterHashBuckets));
+	InnerGroups.Buckets.Init(GetInitialNumBuckets(MaxNumObjects / NumObjectSlotsPerInitialInnerBucket,		MaxInitialNumInnerBuckets));
+
+	// The hash bits below these select the bucket for the initial number of buckets, which never shrinks
+	NameGroups.FirstTagHashBit = FMath::FloorLog2((uint32)NameGroups.Buckets.Num());
+	OuterHashFirstTagHashBit = FMath::FloorLog2((uint32)OuterHashBuckets.Num());
+	InnerGroups.FirstTagHashBit = FMath::FloorLog2((uint32)InnerGroups.Buckets.Num());
+}
+
+template <typename GetHashType>
+void FUObjectHashTables::SplitNextHashBucket(FObjectHashBuckets& Buckets, uint32 FUObjectHashLinks::* BucketLink, uint32 FirstTagHashBit, GetHashType&& GetHash)
+{
+	const uint32 SplitHashBit = Buckets.GetSplitHashBit();
+	const bool bIsSplitBitInTag = SplitHashBit >= FirstTagHashBit && LinkIndexBits + (SplitHashBit - FirstTagHashBit) < 31;
+	const uint32 SplitLinkBit = bIsSplitBitInTag ? 1u << (LinkIndexBits + (SplitHashBit - FirstTagHashBit)) : 0;
+
+	// Both buckets keep the order of the objects
+	uint32 Heads[2] = { MAX_uint32, MAX_uint32 };
+	uint32* LastLinks[2] = { nullptr, nullptr };
+	uint32 LinkToObject = Buckets.GetNextBucketToSplit();
+	for (int32 Index = GetTaggedLinkIndex(LinkToObject); Index != INDEX_NONE; Index = GetTaggedLinkIndex(LinkToObject))
+	{
+		uint32& Link = GetLinks(Index).*BucketLink;
+		const uint32 LinkToNextObject = Link;
+		const bool bMoves = bIsSplitBitInTag ? (LinkToObject & SplitLinkBit) != 0 : ((GetHash(Index) >> SplitHashBit) & 1) != 0;
+		const int32 Side = bMoves ? 1 : 0;
+		if (LastLinks[Side])
+		{
+			SetTaggedLink(*LastLinks[Side], LinkToObject);
+		}
+		else
+		{
+			Heads[Side] = LinkToObject | LinkFlag;
+		}
+		LastLinks[Side] = &Link;
+		LinkToObject = LinkToNextObject;
+	}
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (LastLinks[Side])
+		{
+			SetTaggedLink(*LastLinks[Side], MAX_uint32);
+		}
+	}
+	Buckets.SplitNextBucket(Heads[0], Heads[1]);
+}
+
+FUObjectHashLinks& FUObjectHashTables::GetOrAllocateLinks(int32 ObjectIndex)
+{
+	check(ObjectIndex >= 0);
+	if (LinkChunks.Num() == 0)
+	{
+		InitializeLinks();
+	}
+	checkf((uint32)ObjectIndex < LinkIndexMask, TEXT("Object index %d does not fit in %u bits of a hash link"), ObjectIndex, LinkIndexBits);
+
+	const int32 ChunkIndex = ObjectIndex / NumLinksPerChunk;
+	if (ChunkIndex >= LinkChunks.Num())
+	{
+		LinkChunks.AddZeroed(ChunkIndex + 1 - LinkChunks.Num());
+	}
+	FUObjectHashLinks*& Chunk = LinkChunks[ChunkIndex];
+	if (!Chunk)
+	{
+		Chunk = static_cast<FUObjectHashLinks*>(FMemory::Malloc(NumLinksPerChunk * sizeof(FUObjectHashLinks)));
+		// All bits set makes every link INDEX_NONE, including the index part of tagged links, and sets NoInnersFlag and NotFirstInGroupFlag
+		FMemory::Memset(Chunk, 0xff, NumLinksPerChunk * sizeof(FUObjectHashLinks));
+	}
+	return Chunk[ObjectIndex % NumLinksPerChunk];
+}
+
+template <typename KeyTraits>
+int32 FUObjectHashTables::FindGroup(const FObjectGroupHash& GroupHash, typename KeyTraits::FKey Key) const
+{
+	if (GroupHash.Buckets.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+	return FindGroupWithHash<KeyTraits>(GroupHash, Key, KeyTraits::GetKeyHash(Key));
+}
+
+template <typename KeyTraits>
+int32 FUObjectHashTables::FindGroupWithHash(const FObjectGroupHash& GroupHash, typename KeyTraits::FKey Key, uint32 Hash) const
+{
+	const uint32 Tag = GetHashTag(Hash, GroupHash.FirstTagHashBit);
+	uint32 LinkToGroup = GroupHash.Buckets.FindBucket(Hash);
+	for (;;)
+	{
+		const int32 GroupIndex = GetTaggedLinkIndex(LinkToGroup);
+		if (GroupIndex == INDEX_NONE || (GetTaggedLinkTag(LinkToGroup) == Tag && KeyTraits::GetObjectKey(GetHashedObject(GroupIndex)) == Key))
+		{
+			return GroupIndex;
+		}
+		LinkToGroup = GetLinks(GroupIndex).*KeyTraits::GroupNext;
+	}
+}
+
+template <typename KeyTraits>
+void FUObjectHashTables::AddToGroup(FObjectGroupHash& GroupHash, int32 ObjectIndex, typename KeyTraits::FKey Key)
+{
+	FUObjectHashLinks& Links = GetLinks(ObjectIndex);
+	checkSlow(Links.*KeyTraits::Next == INDEX_NONE); // if it already exists, something is wrong with the external code
+	const uint32 Hash = KeyTraits::GetKeyHash(Key);
+	const int32 GroupIndex = FindGroupWithHash<KeyTraits>(GroupHash, Key, Hash);
+	if (GroupIndex != INDEX_NONE)
+	{
+		// Adding to the end of the group keeps the objects of a group in the order in which they were hashed
+		FUObjectHashLinks& GroupLinks = GetLinks(GroupIndex);
+		const int32 LastIndex = GroupLinks.*KeyTraits::Prev;
+		Links.*KeyTraits::Next = GroupIndex;
+		Links.*KeyTraits::Prev = LastIndex;
+		GetLinks(LastIndex).*KeyTraits::Next = ObjectIndex;
+		GroupLinks.*KeyTraits::Prev = ObjectIndex;
+	}
+	else
+	{
+		if (GroupHash.NumGroups >= GroupHash.Buckets.Num() * MaxEntriesPerHashBucket)
+		{
+			SplitNextHashBucket(GroupHash.Buckets, KeyTraits::GroupNext, GroupHash.FirstTagHashBit, [](int32 GroupIndex)
+			{
+				return KeyTraits::GetKeyHash(KeyTraits::GetObjectKey(GetHashedObject(GroupIndex)));
+			});
+		}
+		uint32& BucketHead = GroupHash.Buckets.FindBucket(Hash);
+		Links.*KeyTraits::GroupNext = BucketHead & ~NotFirstInGroupFlag;
+		Links.*KeyTraits::Next = ObjectIndex;
+		Links.*KeyTraits::Prev = ObjectIndex;
+		BucketHead = MakeBucketLink(ObjectIndex, GetHashTag(Hash, GroupHash.FirstTagHashBit));
+		++GroupHash.NumGroups;
+	}
+}
+
+template <typename KeyTraits>
+bool FUObjectHashTables::RemoveFromGroup(FObjectGroupHash& GroupHash, int32 ObjectIndex, typename KeyTraits::FKey Key)
+{
+	FUObjectHashLinks* Links = FindLinks(ObjectIndex);
+	if (!Links || Links->*KeyTraits::Next == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const int32 NextIndex = Links->*KeyTraits::Next;
+	const int32 PrevIndex = Links->*KeyTraits::Prev;
+	FUObjectHashLinks& NextLinks = GetLinks(NextIndex);
+	FUObjectHashLinks& PrevLinks = GetLinks(PrevIndex);
+	if (NextLinks.*KeyTraits::Prev != ObjectIndex || PrevLinks.*KeyTraits::Next != ObjectIndex)
+	{
+		return false;
+	}
+
+	if (IsFirstInGroup(Links->*KeyTraits::GroupNext))
+	{
+		// The bucket or the link of the previous group, which links to the group of the object. It is found by the index of the object, so no object is read
+		uint32* LinkToGroup = &GroupHash.Buckets.FindBucket(KeyTraits::GetKeyHash(Key));
+		for (int32 GroupIndex = GetTaggedLinkIndex(*LinkToGroup); GroupIndex != ObjectIndex; GroupIndex = GetTaggedLinkIndex(*LinkToGroup))
+		{
+			if (GroupIndex == INDEX_NONE)
+			{
+				return false;
+			}
+			LinkToGroup = &(GetLinks(GroupIndex).*KeyTraits::GroupNext);
+		}
+		if (NextIndex == ObjectIndex)
+		{
+			// The group is empty now, the link of the object has the index and the tag of the next group
+			SetTaggedLink(*LinkToGroup, Links->*KeyTraits::GroupNext);
+			--GroupHash.NumGroups;
+		}
+		else
+		{
+			// The next object of the group becomes the first object of the group, it has the same key so the tag stays
+			NextLinks.*KeyTraits::GroupNext = Links->*KeyTraits::GroupNext;
+			SetTaggedLinkIndex(*LinkToGroup, NextIndex);
+		}
+	}
+	else if (NextIndex == ObjectIndex)
+	{
+		return false;
+	}
+
+	NextLinks.*KeyTraits::Prev = PrevIndex;
+	PrevLinks.*KeyTraits::Next = NextIndex;
+	Links->*KeyTraits::GroupNext = MAX_uint32;
+	Links->*KeyTraits::Next = INDEX_NONE;
+	Links->*KeyTraits::Prev = INDEX_NONE;
+	return true;
+}
+
+void FUObjectHashTables::AddToOuterHash(int32 ObjectIndex, uint32 Hash)
+{
+	if (NumOuterHashEntries >= OuterHashBuckets.Num() * MaxEntriesPerHashBucket)
+	{
+		SplitNextHashBucket(OuterHashBuckets, &FUObjectHashLinks::OuterHashNext, OuterHashFirstTagHashBit, [](int32 Index)
+		{
+			const UObjectBase* Object = GetHashedObject(Index);
+			return GetObjectOuterHash(Object->GetFName(), (PTRINT)UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object));
+		});
+	}
+	uint32& BucketHead = OuterHashBuckets.FindBucket(Hash);
+	SetTaggedLink(GetLinks(ObjectIndex).OuterHashNext, BucketHead);
+	BucketHead = MakeBucketLink(ObjectIndex, GetHashTag(Hash, OuterHashFirstTagHashBit));
+	++NumOuterHashEntries;
+}
+
+bool FUObjectHashTables::RemoveFromOuterHash(int32 ObjectIndex, uint32 Hash)
+{
+	if (OuterHashBuckets.Num() == 0)
+	{
+		return false;
+	}
+
+	// The bucket or the link of the previous object, which links to the current object
+	uint32* LinkToObject = &OuterHashBuckets.FindBucket(Hash);
+	for (int32 Index = GetTaggedLinkIndex(*LinkToObject); Index != INDEX_NONE; Index = GetTaggedLinkIndex(*LinkToObject))
+	{
+		FUObjectHashLinks& Links = GetLinks(Index);
+		if (Index == ObjectIndex)
+		{
+			SetTaggedLink(*LinkToObject, Links.OuterHashNext);
+			Links.OuterHashNext |= ~NoInnersFlag;
+			--NumOuterHashEntries;
+			return true;
+		}
+		LinkToObject = &Links.OuterHashNext;
+	}
+	return false;
+}
+
+bool FUObjectHashTables::IsInOuterHash(int32 ObjectIndex, uint32 Hash) const
+{
+	for (int32 Index = GetTaggedLinkIndex(GetOuterHashBucketLink(Hash)); Index != INDEX_NONE; Index = GetTaggedLinkIndex(GetLinks(Index).OuterHashNext))
+	{
+		if (Index == ObjectIndex)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Iterates over the objects of a group in the order in which they were hashed, for example the objects with the same name or the inners of an outer.
+ * The group must not be modified during the iteration.
+ */
+template <typename KeyTraits>
+class AUTORTFM_DISABLE TObjectGroupIterator
+{
+public:
+	/** @param InFirstIndex The index of the first object of the group, or INDEX_NONE for an empty iteration */
+	FORCEINLINE TObjectGroupIterator(const FUObjectHashTables& InTables, int32 InFirstIndex)
+		: Tables(InTables)
+		, CurrentIndex(InFirstIndex)
+	{
+	}
+
+	FORCEINLINE explicit operator bool() const
+	{
+		return CurrentIndex != INDEX_NONE;
+	}
+
+	FORCEINLINE TObjectGroupIterator& operator++()
+	{
+		const int32 NextIndex = Tables.GetLinks(CurrentIndex).*KeyTraits::Next;
+		CurrentIndex = INDEX_NONE;
+		if (NextIndex != INDEX_NONE)
+		{
+			// The list is circular and ends at the first object of the group. The flag of the object is tested and not its index, so the iteration also ends if the first object was removed during it
+			const FUObjectHashLinks& NextLinks = Tables.GetLinks(NextIndex);
+			if (!Tables.IsFirstInGroup(NextLinks.*KeyTraits::GroupNext))
+			{
+				CurrentIndex = NextIndex;
+			}
+		}
+		return *this;
+	}
+
+	FORCEINLINE int32 GetIndex() const
+	{
+		return CurrentIndex;
+	}
+
+	FORCEINLINE FUObjectItem* GetObjectItem() const
+	{
+		return GetHashedObjectItem(CurrentIndex);
+	}
+
+	FORCEINLINE UObject* GetObject() const
+	{
+		return static_cast<UObject*>(GetObjectItem()->GetObject());
+	}
+
+private:
+	const FUObjectHashTables& Tables;
+	int32 CurrentIndex;
+};
+
+/** Iterates over the objects with the same name */
+class AUTORTFM_DISABLE FNameGroupIterator : public TObjectGroupIterator<FNameGroupTraits>
+{
+public:
+	FORCEINLINE FNameGroupIterator(const FUObjectHashTables& InTables, FName Name)
+		: TObjectGroupIterator(InTables, InTables.FindGroup<FNameGroupTraits>(InTables.NameGroups, Name))
+	{
+	}
+
+	/** @param GroupIndex The index of the first object with the name, as returned by FindGroup */
+	FORCEINLINE FNameGroupIterator(const FUObjectHashTables& InTables, int32 GroupIndex)
+		: TObjectGroupIterator(InTables, GroupIndex)
+	{
+	}
+};
+
+/** Iterates over the objects with the same outer */
+class AUTORTFM_DISABLE FInnerListIterator : public TObjectGroupIterator<FInnerGroupTraits>
+{
+public:
+	FORCEINLINE FInnerListIterator(FUObjectHashTables& InTables, const UObjectBase* Outer)
+		: TObjectGroupIterator(InTables, InTables.FindInnerGroup(Outer))
+	{
+	}
+
+	/** @param GroupIndex The index of the first inner of an outer, as returned by FindInnerGroup */
+	FORCEINLINE FInnerListIterator(const FUObjectHashTables& InTables, int32 GroupIndex)
+		: TObjectGroupIterator(InTables, GroupIndex)
+	{
+	}
+};
+
+/**
+ * Iterates over the objects in the outer hash bucket of a hash. Objects whose tag shows that they have a different hash are skipped.
+ * The bucket must not be modified during the iteration.
+ */
+class AUTORTFM_DISABLE FOuterHashIterator
+{
+public:
+	FORCEINLINE FOuterHashIterator(const FUObjectHashTables& InTables, uint32 Hash)
+		: Tables(InTables)
+		, Tag(InTables.GetHashTag(Hash, InTables.OuterHashFirstTagHashBit))
+	{
+		SkipOtherTags(InTables.GetOuterHashBucketLink(Hash));
+	}
+
+	FORCEINLINE explicit operator bool() const
+	{
+		return CurrentIndex != INDEX_NONE;
+	}
+
+	FORCEINLINE FOuterHashIterator& operator++()
+	{
+		SkipOtherTags(Tables.GetLinks(CurrentIndex).OuterHashNext);
+		return *this;
+	}
+
+	FORCEINLINE FUObjectItem* GetObjectItem() const
+	{
+		return GetHashedObjectItem(CurrentIndex);
+	}
+
+	FORCEINLINE UObject* GetObject() const
+	{
+		return static_cast<UObject*>(GetObjectItem()->GetObject());
+	}
+
+private:
+	/** Follows the links from the specified link to an object until the first object that has the tag of the hash. The links of that object are not read */
+	FORCEINLINE void SkipOtherTags(uint32 LinkToObject)
+	{
+		for (;;)
+		{
+			CurrentIndex = Tables.GetTaggedLinkIndex(LinkToObject);
+			if (CurrentIndex == INDEX_NONE || Tables.GetTaggedLinkTag(LinkToObject) == Tag)
+			{
+				break;
+			}
+			LinkToObject = Tables.GetLinks(CurrentIndex).OuterHashNext;
+		}
+	}
+
+	const FUObjectHashTables& Tables;
+	uint32 Tag;
+	int32 CurrentIndex;
 };
 
 class AUTORTFM_DISABLE FHashTableLock
@@ -852,49 +1849,21 @@ public:
 	}
 };
 
-/**
- * Calculates the object's hash just using the object's name index
- *
- * @param ObjName the object's name to use the index of
- */
-static FORCEINLINE int32 GetObjectHash(FName ObjName)
-{
-	return GetTypeHash(ObjName);
-}
-
-/**
- * Calculates the object's hash just using the object's name index
- * added with the outer. Yields much better spread in the hash
- * buckets, but requires knowledge of the outer, which isn't available
- * in all cases.
- *
- * @param ObjName the object's name to use the index of
- * @param Outer the object's outer pointer treated as an int32
- */
-static int32 GetObjectOuterHash(FName ObjName, PTRINT Outer)
-{
-	return GetTypeHash(ObjName) + static_cast<int32>(Outer >> 6);
-}
-
 AUTORTFM_DISABLE static UObject* StaticFindObjectFastExplicitThreadSafe(FUObjectHashTables& ThreadHash, const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags/*=0*/)
 {
 	const EInternalObjectFlags ExclusiveInternalFlags = GetMandatoryInternalExclusionFlags();
 
-	// Find an object with the specified name and (optional) class, in any package; if bAnyPackage is false, only matches top-level packages
-	int32 Hash = GetObjectHash(ObjectName);
-	FHashTableLock HashLock(ThreadHash);
-	FHashBucket* Bucket = ThreadHash.Hash.Find(Hash);
-	if (Bucket)
 	{
-		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
-		for (FHashBucketIterator It(*Bucket); It; ++It)
-		{
-			UObject* Object = (UObject*)*It;
-			if
-				((Object->GetFName() == ObjectName)
+		// Find an object with the specified name and (optional) class, in any package; if bAnyPackage is false, only matches top-level packages
+		FHashTableLock HashLock(ThreadHash);
 
-				/* Don't return objects that have any of the exclusive flags set */
-				&& !Object->HasAnyFlags(ExcludeFlags)
+		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
+		for (FNameGroupIterator It(ThreadHash, ObjectName); It; ++It)
+		{
+			UObject* Object = It.GetObject();
+			if
+				(/* Don't return objects that have any of the exclusive flags set */
+				!Object->HasAnyFlags(ExcludeFlags)
 
 				&& !Object->HasAnyInternalFlags(ExclusiveInternalFlags)
 
@@ -932,7 +1901,6 @@ UObject* StaticFindObjectFastExplicit( const UClass* ObjectClass, FName ObjectNa
 	checkSlow(FPackageName::IsShortPackageName(ObjectName)); //@Package name transition, we aren't checking the name here because we know this is only used for texture
 
 	// Find an object with the specified name and (optional) class, in any package; if bAnyPackage is false, only matches top-level packages
-	const int32 Hash = GetObjectHash( ObjectName );
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	UObject* Result = StaticFindObjectFastExplicitThreadSafe( ThreadHash, ObjectClass, ObjectName, ObjectPathName, Flags, ExcludeFlags );
 
@@ -1050,12 +2018,12 @@ AUTORTFM_DISABLE static UObject* StaticFindObjectFastInternalThreadSafe(FUObject
 	UObject* Result = nullptr;
 	if (ObjectOuter != nullptr)
 	{
-		int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectOuter);
+		const uint32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)ObjectOuter);
 		FHashTableLock HashLock(ThreadHash);
 		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
-		for (TMultiMap<int32, uint32>::TConstKeyIterator HashIt(ThreadHash.HashOuter, Hash); HashIt; ++HashIt)
+		for (FOuterHashIterator It(ThreadHash, Hash); It; ++It)
 		{
-			FUObjectItem* ObjectEntry = GUObjectArray.IndexToObject(HashIt.Value());
+			FUObjectItem* ObjectEntry = It.GetObjectItem();
 			UObject* Object = static_cast<UObject*>(ObjectEntry->GetObject());
 			if
 				/* check that the name matches the name we're searching for */
@@ -1103,22 +2071,17 @@ AUTORTFM_DISABLE static UObject* StaticFindObjectFastInternalThreadSafe(FUObject
 	{
 		FObjectSearchPath SearchPath(ObjectName);
 
-		const int32 Hash = GetObjectHash(SearchPath.Inner);
-		FHashTableLock HashLock(ThreadHash);
-
-		FHashBucket* Bucket = ThreadHash.Hash.Find(Hash);
-		if (Bucket)
 		{
+			FHashTableLock HashLock(ThreadHash);
+
 			bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
-			for (FHashBucketIterator It(*Bucket); It; ++It)
+			for (FNameGroupIterator It(ThreadHash, SearchPath.Inner); It; ++It)
 			{
-				UObject* Object = (UObject*)*It;
+				UObject* Object = It.GetObject();
 
 				if
-					((Object->GetFName() == SearchPath.Inner)
-
-					/* Don't return objects that have any of the exclusive flags set */
-					&& !Object->HasAnyFlags(ExcludeFlags)
+					(/* Don't return objects that have any of the exclusive flags set */
+					!Object->HasAnyFlags(ExcludeFlags)
 
 					/*If there is no package (no InObjectPackage specified, and InName's package is "")
 					and the caller specified any_package, then accept it, regardless of its package.
@@ -1175,15 +2138,22 @@ UObject* StaticFindObjectFastInternal(const UClass* ObjectClass, const UObject* 
 	return Result;
 }
 
-// Approximate search for finding unused object names
+// Search for finding unused object names, ignores object flags
 AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName)
 {
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	check(InOuter != nullptr);
-	int32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)InOuter);
+	const uint32 Hash = GetObjectOuterHash(ObjectName, (PTRINT)InOuter);
 	FHashTableLock HashLock(ThreadHash);
-	// We don't need to iterate the multimap here as we are happy with false positives.
-	return ThreadHash.HashOuter.Contains(Hash);
+	for (FOuterHashIterator It(ThreadHash, Hash); It; ++It)
+	{
+		UObjectBase* Object = It.GetObject();
+		if (Object->GetFName() == ObjectName && UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object) == InOuter)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 AUTORTFM_OPEN bool DoesPackagePossiblyHaveObjects(const UPackage* Package)
@@ -1192,9 +2162,9 @@ AUTORTFM_OPEN bool DoesPackagePossiblyHaveObjects(const UPackage* Package)
 	check(Package != nullptr);
 	FHashTableLock HashLock(ThreadHash);
 	TBucketMapLock PackageToObjectListMapLock(ThreadHash.PackageToObjectListMap);
-	TBucketMapLock ObjectOuterMapLock(ThreadHash.ObjectOuterMap);
-	// Empty buckets are removed, so finding one means at least one object
-	return ThreadHash.ObjectOuterMap.Find(Package) || ThreadHash.PackageToObjectListMap.Find(Package);
+	TBucketMapLock InnerGroupsLock(ThreadHash.InnerGroupsLock);
+	// An inner group and a bucket of the package map exist only while they hold at least one object
+	return ThreadHash.FindInnerGroup(Package) != INDEX_NONE || ThreadHash.PackageToObjectListMap.Find(Package);
 }
 
 bool StaticFindAllObjectsFastInternal(TArray<UObject*>& OutFoundObjects, const UClass* ObjectClass, FName ObjectName, EFindObjectFlags Flags, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusiveInternalFlags)
@@ -1211,30 +2181,25 @@ bool StaticFindAllObjectsFastInternal(TArray<UObject*>& OutFoundObjects, const U
 		return bFoundObjects;
 	}
 
-	INC_DWORD_STAT(STAT_FindObjectFast);
+		INC_DWORD_STAT(STAT_FindObjectFast);
 
 	ExclusiveInternalFlags |= GetMandatoryInternalExclusionFlags();
 
 	FObjectSearchPath SearchPath(ObjectName);
-	const int32 Hash = GetObjectHash(SearchPath.Inner);
 	uint32 NumFoundObjects = 0; // Keeping track of the number of objects foundn. We allow OutFoundObjects to not be empty
 
-	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-	FHashTableLock HashLock(ThreadHash);
-
-	FHashBucket* Bucket = ThreadHash.Hash.Find(Hash);
-	if (Bucket)
 	{
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		FHashTableLock HashLock(ThreadHash);
+
 		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
-		for (FHashBucketIterator It(*Bucket); It; ++It)
+		for (FNameGroupIterator It(ThreadHash, SearchPath.Inner); It; ++It)
 		{
-			UObject* Object = (UObject*)*It;
+			UObject* Object = It.GetObject();
 
 			if
-				((Object->GetFName() == SearchPath.Inner)
-
-					/* Don't return objects that have any of the exclusive flags set */
-					&& !Object->HasAnyFlags(ExcludeFlags)
+				(/* Don't return objects that have any of the exclusive flags set */
+					!Object->HasAnyFlags(ExcludeFlags)
 
 					/** If a class was specified, check that the object is of the correct class */
 					&& (ObjectClass == nullptr || (bExactClass ? Object->GetClass() == ObjectClass : Object->IsA(ObjectClass)))
@@ -1262,25 +2227,20 @@ UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName Obje
 
 	UObject* Result = nullptr;
 	FObjectSearchPath SearchPath(ObjectName);
-	const int32 Hash = GetObjectHash(SearchPath.Inner);
 	uint32 NumFoundObjects = 0; // Keeping track of the number of objects found. We allow OutFoundObjects to not be empty
 
-	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-	FHashTableLock HashLock(ThreadHash);
-
-	FHashBucket* Bucket = ThreadHash.Hash.Find(Hash);
-	if (Bucket)
 	{
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		FHashTableLock HashLock(ThreadHash);
+
 		bool bExactClass = !!(Flags & EFindObjectFlags::ExactClass);
-		for (FHashBucketIterator It(*Bucket); It; ++It)
+		for (FNameGroupIterator It(ThreadHash, SearchPath.Inner); It; ++It)
 		{
-			UObject* Object = (UObject*)*It;
+			UObject* Object = It.GetObject();
 
 			if
-				((Object->GetFName() == SearchPath.Inner)
-
-					/* Don't return objects that have any of the exclusive flags set */
-					&& !Object->HasAnyFlags(ExcludeFlags)
+				(/* Don't return objects that have any of the exclusive flags set */
+					!Object->HasAnyFlags(ExcludeFlags)
 
 					/** If a class was specified, check that the object is of the correct class */
 					&& (ObjectClass == nullptr || (bExactClass ? Object->GetClass() == ObjectClass : Object->IsA(ObjectClass)))
@@ -1356,20 +2316,27 @@ UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, EObjectFlags InE
 // Assumes that ThreadHash's critical is already locked
 AUTORTFM_DISABLE FORCEINLINE static void AddToOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
-	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Object->GetOuter());
-	checkSlow(!Bucket.Contains(Object)); // if it already exists, something is wrong with the external code
-	Bucket.Add(Object);
+	ThreadHash.InnerGroupsLock.CheckWritable(TEXT("inner list (Add)"));
+	UObject* Outer = Object->GetOuter();
+	ThreadHash.AddToGroup<FInnerGroupTraits>(ThreadHash.InnerGroups, (int32)Object->GetUniqueID(), Outer);
+	ThreadHash.MarkAsOuter(Outer);
 }
 
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE void AddToClassMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
+	// Only HashObject and UnhashObject call this function, and they are AUTORTFM_DISABLE. The friend declaration in UObjectBase.h carries no annotation, so the guard is what lets this function use the AUTORTFM_DISABLE hash tables
+	AutoRTFM::UnreachableIfClosed();
+
 	{
 		check(Object->GetClass());
+		const int32 ObjectIndex = (int32)Object->GetUniqueID();
+		const int32 Position = ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass()).Add(ObjectIndex);
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-		Object->GetObjectHashInternalIndex() = 
+		Object->GetObjectHashInternalIndex() = Position;
+#else
+		ThreadHash.GetLinks(ObjectIndex).ClassListPosition = Position;
 #endif
-		ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass()).Add(Object);
 	}
 
 	UObjectBaseUtility* ObjectWithUtility = static_cast<UObjectBaseUtility*>(Object);
@@ -1433,41 +2400,61 @@ AUTORTFM_DISABLE FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& Th
 AUTORTFM_DISABLE FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
 	UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
-	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Outer);
-	int32 NumRemoved = Bucket.Remove(Object);
-
-	if (!LIKELY(NumRemoved == 1))
+	ThreadHash.InnerGroupsLock.CheckWritable(TEXT("inner list (Remove)"));
+	if (!LIKELY(ThreadHash.RemoveFromGroup<FInnerGroupTraits>(ThreadHash.InnerGroups, (int32)Object->GetUniqueID(), Outer)))
 	{
 		OnHashFailure((UObjectBaseUtility*)Object, TEXT("OuterMap"), TEXT("remove miscount"));
-	}
-
-	if (!Bucket.Num())
-	{
-		ThreadHash.ObjectOuterMap.Remove(Outer);
 	}
 }
 
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE void RemoveFromClassMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
+	// Only HashObject and UnhashObject call this function, and they are AUTORTFM_DISABLE. The friend declaration in UObjectBase.h carries no annotation, so the guard is what lets this function use the AUTORTFM_DISABLE hash tables
+	AutoRTFM::UnreachableIfClosed();
+
 	UObjectBaseUtility* ObjectWithUtility = static_cast<UObjectBaseUtility*>(Object);
 
 	{
-		auto& ObjectList = ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass());
+		FObjectIndexList& ObjectList = ThreadHash.ClassToObjectListMap.FindOrAdd(Object->GetClass());
+		const int32 ObjectIndex = (int32)Object->GetUniqueID();
 #if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
-		ensureMsgf(ObjectList[Object->GetObjectHashInternalIndex()] == Object,
-			TEXT("Object doesn't match the one stored in the ObjectList"));
-		ObjectList.Last()->GetObjectHashInternalIndex() = Object->GetObjectHashInternalIndex();
-		ObjectList[Object->GetObjectHashInternalIndex()] = ObjectList.Last();
-		ObjectList.Pop();
+		int32& StoredPosition = Object->GetObjectHashInternalIndex();
 #else
-		int32 NumRemoved = ObjectList.Remove(Object);
-
-		if (!LIKELY(NumRemoved == 1))
-		{
-			OnHashFailure((UObjectBaseUtility*)Object, TEXT("ClassMap"), TEXT("remove miscount"));
-		}
+		int32& StoredPosition = ThreadHash.GetLinks(ObjectIndex).ClassListPosition;
 #endif
+		int32 Position = StoredPosition;
+		if (UNLIKELY(!ObjectList.IsValidPosition(Position) || ObjectList[Position] != ObjectIndex))
+		{
+			// A stale position would remove another object from the list and leave this one in it, so recover by searching for the object's real position
+			UE_LOGF(LogUObjectHash, Error, "Stale object list index for %ls (class %ls): cached %d, list size %d. Recovering by searching for the object's slot.",
+				*Object->GetFName().ToString(), *Object->GetClass()->GetFName().ToString(), Position, ObjectList.Num());
+			ensureMsgf(false, TEXT("Stale object list index for %s, see the log for details"), *Object->GetFName().ToString());
+			Position = INDEX_NONE;
+			for (int32 SearchPosition = 0; SearchPosition < ObjectList.Num(); ++SearchPosition)
+			{
+				if (ObjectList[SearchPosition] == ObjectIndex)
+				{
+					Position = SearchPosition;
+					break;
+				}
+			}
+			if (Position == INDEX_NONE)
+			{
+				OnHashFailure((UObjectBaseUtility*)Object, TEXT("ClassMap"), TEXT("remove miscount"));
+			}
+		}
+
+		const int32 MovedObjectIndex = ObjectList.RemoveAtSwap(Position);
+		if (MovedObjectIndex != INDEX_NONE)
+		{
+#if UE_STORE_OBJECT_LIST_INTERNAL_INDEX
+			GetHashedObject(MovedObjectIndex)->GetObjectHashInternalIndex() = Position;
+#else
+			ThreadHash.GetLinks(MovedObjectIndex).ClassListPosition = Position;
+#endif
+		}
+		StoredPosition = INDEX_NONE;
 
 		if (!ObjectList.Num())
 		{
@@ -1630,7 +2617,7 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 		return;
 	}
 
-	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
+		checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 
 #if WITH_EDITOR
 	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
@@ -1651,48 +2638,40 @@ void GetObjectsWithOuter(const class UObjectBase* Outer, TArray<UObject *>& Resu
 	int32 StartNum = Results.Num();
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
-	FHashBucket* Inners = ThreadHash.ObjectOuterMap.Find(Outer);
-	if (Inners)
+	for (FInnerListIterator It(ThreadHash, Outer); It; ++It)
 	{
-		for (FHashBucketIterator It(*Inners); It; ++It)
+		UObject *Object = It.GetObject();
+		if (!Object->HasAnyFlags(ExclusionFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
 		{
-			UObject *Object = static_cast<UObject *>(*It);
-			if (!Object->HasAnyFlags(ExclusionFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
+			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
-				if (UE::GC::GIsIncrementalReachabilityPending)
-				{
-					UE::GC::MarkAsReachable(Object);
-				}
-				Results.Add(Object);
+				UE::GC::MarkAsReachable(Object);
 			}
+			Results.Add(Object);
 		}
-		int32 MaxResults = GUObjectArray.GetObjectArrayNum();
-		while (StartNum != Results.Num() && bIncludeNestedObjects)
+	}
+	int32 MaxResults = GUObjectArray.GetObjectArrayNum();
+	while (StartNum != Results.Num() && bIncludeNestedObjects)
+	{
+		int32 RangeStart = StartNum;
+		int32 RangeEnd = Results.Num();
+		StartNum = RangeEnd;
+		for (int32 Index = RangeStart; Index < RangeEnd; Index++)
 		{
-			int32 RangeStart = StartNum;
-			int32 RangeEnd = Results.Num();
-			StartNum = RangeEnd;
-			for (int32 Index = RangeStart; Index < RangeEnd; Index++)
+			for (FInnerListIterator It(ThreadHash, Results[Index]); It; ++It)
 			{
-				FHashBucket* InnerInners = ThreadHash.ObjectOuterMap.Find(Results[Index]);
-				if (InnerInners)
+				UObject *Object = It.GetObject();
+				if (!Object->HasAnyFlags(ExclusionFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
 				{
-					for (FHashBucketIterator It(*InnerInners); It; ++It)
+					if (UE::GC::GIsIncrementalReachabilityPending)
 					{
-						UObject *Object = static_cast<UObject *>(*It);
-						if (!Object->HasAnyFlags(ExclusionFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
-						{
-							if (UE::GC::GIsIncrementalReachabilityPending)
-							{
-								UE::GC::MarkAsReachable(Object);
-							}
-							Results.Add(Object);
-						}
+						UE::GC::MarkAsReachable(Object);
 					}
+					Results.Add(Object);
 				}
 			}
-			check(Results.Num() <= MaxResults); // otherwise we have a cycle in the outer chain, which should not be possible
 		}
+		check(Results.Num() <= MaxResults); // otherwise we have a cycle in the outer chain, which should not be possible
 	}
 }
 
@@ -1716,7 +2695,7 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 		return;
 	}
 
-	checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
+		checkf(Outer != nullptr, TEXT("Getting objects with a null outer is no longer supported. If you want to get all packages you might consider using GetObjectsOfClass instead."));
 	
 #if WITH_EDITOR
 	if (const UPackage* OuterPackage = Cast<UPackage>(Outer))
@@ -1724,7 +2703,7 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 		// uncomment ensure to more easily find place where GetObjectsWithOuter should be replaced with GetObjectsWithPackage
 		// ensure(!OuterPackage)
 
-		ForEachObjectWithPackage(OuterPackage, [Operation](UObject* InObject) { Operation(InObject); return true; }, Flags, ExclusionFlags, ExclusionInternalFlags);
+		ForEachObjectWithPackage(OuterPackage, Operation, Flags, ExclusionFlags, ExclusionInternalFlags);
 		return;
 	}
 #endif
@@ -1736,19 +2715,19 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
-	TArray<FHashBucket*, TInlineAllocator<1> > AllInners;
+	// The first inner of each outer that is still to be visited, so the inner group of an outer is searched once
+	TArray<int32, TInlineAllocator<1> > InnerGroupsToVisit;
 
-	TBucketMapLock MapLock(ThreadHash.ObjectOuterMap);
-	if (FHashBucket* Inners = ThreadHash.ObjectOuterMap.Find(Outer))
+	TBucketMapLock InnerGroupsLock(ThreadHash.InnerGroupsLock);
+	if (const int32 InnerGroup = ThreadHash.FindInnerGroup(Outer); InnerGroup != INDEX_NONE)
 	{
-		AllInners.Add(Inners);
+		InnerGroupsToVisit.Add(InnerGroup);
 	}
-	while (AllInners.Num())
+	while (InnerGroupsToVisit.Num())
 	{
-		FHashBucket* Inners = AllInners.Pop();
-		for (FHashBucketIterator It(*Inners); It; ++It)
+		for (FInnerListIterator It(ThreadHash, InnerGroupsToVisit.Pop()); It; ++It)
 		{
-			UObject *Object = static_cast<UObject*>(*It);
+			UObject *Object = It.GetObject();
 			if (!Object->HasAnyFlags(ExclusionFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
 			{
 				if (UE::GC::GIsIncrementalReachabilityPending)
@@ -1757,15 +2736,15 @@ void ForEachObjectWithOuterBreakable(const class UObjectBase* Outer, TFunctionRe
 				}
 				if (!Operation(Object))
 				{
-					AllInners.Empty();
+					InnerGroupsToVisit.Empty();
 					break;
 				}
 			}
 			if (bIncludeNestedObjects)
 			{
-				if (FHashBucket* ObjectInners = ThreadHash.ObjectOuterMap.Find(Object))
+				if (const int32 InnerGroup = ThreadHash.FindInnerGroup(Object); InnerGroup != INDEX_NONE)
 				{
-					AllInners.Add(ObjectInners);
+					InnerGroupsToVisit.Add(InnerGroup);
 				}
 			}
 		}
@@ -1787,14 +2766,13 @@ UObjectBase* FindObjectWithOuter(const class UObjectBase* Outer, const class UCl
 		// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
 		EInternalObjectFlags ExclusionInternalFlags = GetMandatoryInternalExclusionFlags();
 
-		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
-		FHashTableLock HashLock(ThreadHash);
-		FHashBucket* Inners = ThreadHash.ObjectOuterMap.Find(Outer);
-		if (Inners)
 		{
-			for (FHashBucketIterator It(*Inners); It; ++It)
+			FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+			FHashTableLock HashLock(ThreadHash);
+
+			for (FInnerListIterator It(ThreadHash, Outer); It; ++It)
 			{
-				UObject *Object = static_cast<UObject *>(*It);
+				UObject *Object = It.GetObject();
 				if (Object->HasAnyInternalFlags(ExclusionInternalFlags))
 				{
 					continue;
@@ -1844,7 +2822,7 @@ void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(U
 		return;
 	}
 
-	check(Package != nullptr);
+		check(Package != nullptr);
 
 	// We don't want to return any objects that are currently being background loaded unless we're using the object iterator during async loading.
 	AddMandatoryInternalExclusionFlags(ExclusionInternalFlags);
@@ -1853,53 +2831,77 @@ void ForEachObjectWithPackage(const class UPackage* Package, TFunctionRef<bool(U
 
 	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
-	TArray<FHashBucket*, TInlineAllocator<1> > AllInners;
-	
+	// The first inner of each outer that is still to be visited, so the inner group of an outer is searched once
+	TArray<int32, TInlineAllocator<1> > InnerGroupsToVisit;
+
 	TBucketMapLock PackageToObjectListMapLock(ThreadHash.PackageToObjectListMap);
-	TBucketMapLock ObjectOuterMapLock(ThreadHash.ObjectOuterMap);
+	TBucketMapLock InnerGroupsLock(ThreadHash.InnerGroupsLock);
 
-	// Add the object bucket that have this package as an external package
-	if (FHashBucket* Inners = ThreadHash.PackageToObjectListMap.Find(Package))
+	// Returns false to stop the iteration
+	auto VisitObject = [&ThreadHash, &Operation, &InnerGroupsToVisit, Package, ExclusionFlags, ExclusionInternalFlags, bIncludeNestedObjects] AUTORTFM_DISABLE (UObject* Object)
 	{
-		AllInners.Add(Inners);
-	}
-	// Add the object bucket that have this package as an outer
-	if (FHashBucket* ObjectInners = ThreadHash.ObjectOuterMap.Find(Package))
-	{
-		AllInners.Add(ObjectInners);
-	}
-	while (AllInners.Num())
-	{
-		FHashBucket* Inners = AllInners.Pop();
-		for (FHashBucketIterator It(*Inners); It; ++It)
+		UPackage* ObjectPackage = Object->GetExternalPackageInternal();
+		bool bIsInPackage = ObjectPackage == Package || ObjectPackage == nullptr;
+
+		if (!Object->HasAnyFlags(ExclusionFlags) &&
+			!Object->HasAnyInternalFlags(ExclusionInternalFlags) &&
+			bIsInPackage)
 		{
-			UObject *Object = static_cast<UObject*>(*It);
-
-			UPackage* ObjectPackage = Object->GetExternalPackageInternal();
-			bool bIsInPackage = ObjectPackage == Package || ObjectPackage == nullptr;
-			
-			if (!Object->HasAnyFlags(ExclusionFlags) && 
-				!Object->HasAnyInternalFlags(ExclusionInternalFlags) &&
-				bIsInPackage)
+			if (UE::GC::GIsIncrementalReachabilityPending)
 			{
-				if (UE::GC::GIsIncrementalReachabilityPending)
-				{
-					UE::GC::MarkAsReachable(Object);
-				}
-				if (!Operation(Object))
-				{
-					AllInners.Empty(AllInners.Max());
-					break;
-				}
+				UE::GC::MarkAsReachable(Object);
 			}
-			if (bIncludeNestedObjects && bIsInPackage)
+			if (!Operation(Object))
 			{
-				if (FHashBucket* ObjectInners = ThreadHash.ObjectOuterMap.Find(Object))
+				return false;
+			}
+		}
+		if (bIncludeNestedObjects && bIsInPackage)
+		{
+			if (const int32 InnerGroup = ThreadHash.FindInnerGroup(Object); InnerGroup != INDEX_NONE)
+			{
+				InnerGroupsToVisit.Add(InnerGroup);
+			}
+		}
+		return true;
+	};
+
+	// Returns false if the iteration was stopped
+	auto VisitOuters = [&ThreadHash, &InnerGroupsToVisit, &VisitObject] AUTORTFM_DISABLE ()
+	{
+		while (InnerGroupsToVisit.Num())
+		{
+			for (FInnerListIterator It(ThreadHash, InnerGroupsToVisit.Pop()); It; ++It)
+			{
+				if (!VisitObject(It.GetObject()))
 				{
-					AllInners.Add(ObjectInners);
+					return false;
 				}
 			}
 		}
+		return true;
+	};
+
+	// Objects that have this package as their outer are visited before the objects that have it as their external package
+	if (const int32 InnerGroup = ThreadHash.FindInnerGroup(Package); InnerGroup != INDEX_NONE)
+	{
+		InnerGroupsToVisit.Add(InnerGroup);
+	}
+	if (!VisitOuters())
+	{
+		return;
+	}
+
+	if (FHashBucket* Inners = ThreadHash.PackageToObjectListMap.Find(Package))
+	{
+		for (FHashBucketIterator It(*Inners); It; ++It)
+		{
+			if (!VisitObject(static_cast<UObject*>(*It)))
+			{
+				return;
+			}
+		}
+		VisitOuters();
 	}
 }
 
@@ -1954,6 +2956,36 @@ void GetObjectsOfClass(const UClass* ClassToLookFor, TArray<UObject *>& Results,
 	check(Results.Num() <= GUObjectArray.GetObjectArrayNum()); // otherwise we have a cycle in the outer chain, which should not be possible
 }
 
+/** Calls the operation for the object of one entry of the object list of a class, if the object passes the exclusion flags */
+FORCEINLINE void VisitObjectListEntry(int32 ObjectIndex, uint32 NumObjectIndices, const UClass* SearchClass, TFunctionRef<void(UObject*)> Operation, EObjectFlags ExcludeFlags, EInternalObjectFlags ExclusionInternalFlags)
+{
+	// A corrupted class list can yield an invalid entry. Skip and report invalid entries rather than faulting midscan.
+	FUObjectItem* ObjectItem = (uint32)ObjectIndex < NumObjectIndices ? GetHashedObjectItem(ObjectIndex) : nullptr;
+	UObject* Object = ObjectItem ? static_cast<UObject*>(ObjectItem->GetObject()) : nullptr;
+	if (!Object)
+	{
+		UE_LOGF(LogUObjectHash, Error, "Invalid entry %d in object list for class %ls; the class object list may be corrupt.", ObjectIndex, *SearchClass->GetFName().ToString());
+		return;
+	}
+	if (!ObjectItem->HasAnyFlags(ExclusionInternalFlags))
+	{
+		// The index of a stale entry can be in use by an object of another class
+		if (UNLIKELY(Object->GetClass() != SearchClass))
+		{
+			UE_LOGF(LogUObjectHash, Error, "Entry %d in object list for class %ls is an object of class %ls; the class object list may be corrupt.", ObjectIndex, *SearchClass->GetFName().ToString(), *Object->GetClass()->GetFName().ToString());
+			return;
+		}
+		if (!Object->HasAnyFlags(ExcludeFlags))
+		{
+			if (UE::GC::GIsIncrementalReachabilityPending)
+			{
+				UE::GC::MarkAsReachable(Object);
+			}
+			Operation(Object);
+		}
+	}
+}
+
 AUTORTFM_DISABLE static FORCEINLINE void ForEachObjectOfClasses_Implementation(FUObjectHashTables& ThreadHash, TArrayView<const UClass* const> ClassesToLookFor, TFunctionRef<void(UObject*)> Operation, EObjectFlags ExcludeFlags /*= RF_ClassDefaultObject*/, EInternalObjectFlags ExclusionInternalFlags /*= EInternalObjectFlags::None*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClasses_Implementation);
@@ -1963,22 +2995,37 @@ AUTORTFM_DISABLE static FORCEINLINE void ForEachObjectOfClasses_Implementation(F
 
 	TBucketMapLock ClassToObjectListMapLock(ThreadHash.ClassToObjectListMap);
 
+	// The objects of a class are scattered in memory, so the item and the object of entries further in the list are requested before they are read
+	constexpr int32 ItemPrefetchDistance = 8;
+	constexpr int32 ObjectPrefetchDistance = 4;
+	static_assert(ObjectPrefetchDistance <= ItemPrefetchDistance);
+	// The lists cannot change during the iteration, so every valid entry is below this count
+	const uint32 NumObjectIndices = (uint32)GUObjectArray.GetObjectArrayNum();
+
 	for (const UClass* SearchClass : ClassesToLookFor)
 	{
-		auto List = ThreadHash.ClassToObjectListMap.Find(SearchClass);
-		if (List)
+		if (const FObjectIndexList* List = ThreadHash.ClassToObjectListMap.Find(SearchClass))
 		{
-			for (auto ObjectIt = List->CreateIterator(); ObjectIt; ++ObjectIt)
+			const int32* ObjectIndices = List->begin();
+			const int32 NumObjectsInList = List->Num();
+			// Most lists are short, the entries that have nothing to prefetch are visited by a loop without the prefetch code
+			const int32 NumObjectsWithPrefetch = FMath::Max(NumObjectsInList - ItemPrefetchDistance, 0);
+			int32 Position = 0;
+			for (; Position < NumObjectsWithPrefetch; ++Position)
 			{
-				UObject* Object = static_cast<UObject*>(*ObjectIt);
-				if (!Object->HasAnyFlags(ExcludeFlags) && !Object->HasAnyInternalFlags(ExclusionInternalFlags))
+				if ((uint32)ObjectIndices[Position + ItemPrefetchDistance] < NumObjectIndices)
 				{
-					if (UE::GC::GIsIncrementalReachabilityPending)
-					{
-						UE::GC::MarkAsReachable(Object);
-					}
-					Operation(Object);
+					GUObjectArray.GetObjectItemArrayUnsafe().PrefetchObjectPtr(ObjectIndices[Position + ItemPrefetchDistance]);
 				}
+				if ((uint32)ObjectIndices[Position + ObjectPrefetchDistance] < NumObjectIndices)
+				{
+					FPlatformMisc::Prefetch(GetHashedObjectItem(ObjectIndices[Position + ObjectPrefetchDistance])->GetObject());
+				}
+				VisitObjectListEntry(ObjectIndices[Position], NumObjectIndices, SearchClass, Operation, ExcludeFlags, ExclusionInternalFlags);
+			}
+			for (; Position < NumObjectsInList; ++Position)
+			{
+				VisitObjectListEntry(ObjectIndices[Position], NumObjectIndices, SearchClass, Operation, ExcludeFlags, ExclusionInternalFlags);
 			}
 		}
 	}
@@ -2001,7 +3048,7 @@ void ForEachObjectOfClass(const UClass* ClassToLookFor, TFunctionRef<void(UObjec
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClass);
+		TRACE_CPUPROFILER_EVENT_SCOPE(ForEachObjectOfClass);
 
 	// Most classes searched for have around 10 subclasses, some have hundreds
 	TArray<const UClass*, TInlineAllocator<16>> ClassesToSearch;
@@ -2036,7 +3083,7 @@ void ForEachObjectOfClasses(TArrayView<const UClass* const> ClassesToLookFor, TF
 		return;
 	}
 
-	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
 	ForEachObjectOfClasses_Implementation(ThreadHash, ClassesToLookFor, Operation, ExcludeFlags, ExclusionInternalFlags);
@@ -2055,7 +3102,7 @@ void GetDerivedClasses(const UClass* ClassToLookFor, TArray<UClass*>& Results, b
 		return;
 	}
 
-	FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 	FHashTableLock HashLock(ThreadHash);
 
 	const EInternalObjectFlags ExclusionFlags = GetMandatoryInternalExclusionFlags();
@@ -2090,7 +3137,7 @@ TMap<UClass*, TSet<UClass*>> GetAllDerivedClasses()
 		});
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(GetAllDerivedClasses);
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetAllDerivedClasses);
 
 	TMap<UClass*, TSet<UClass*>> Classes;
 	bool bIsAsyncLoading = false;
@@ -2143,12 +3190,11 @@ bool ClassHasInstancesAsyncLoading(const UClass* ClassToLookFor)
 
 	for (const UClass* SearchClass : ClassesToSearch)
 	{
-		auto List = ThreadHash.ClassToObjectListMap.Find(SearchClass);
-		if (List)
+		if (const FObjectIndexList* List = ThreadHash.ClassToObjectListMap.Find(SearchClass))
 		{
-			for (auto ObjectIt = List->CreateIterator(); ObjectIt; ++ObjectIt)
+			for (const int32 ObjectIndex : *List)
 			{
-				UObject *Object = static_cast<UObject*>(*ObjectIt);
+				UObject *Object = static_cast<UObject*>(GetHashedObject(ObjectIndex));
 				// If the object is async loading we'll want to indicate as such to the caller,
 				// excepting two cases - garbage objects and the CDO:
 				if (Object->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading) 
@@ -2178,31 +3224,30 @@ void HashObject(UObjectBase* Object)
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 		SCOPE_CYCLE_COUNTER(STAT_Hash_HashObject);
 #endif
-		int32 Hash = 0;
-
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 		FHashTableLock HashLock(ThreadHash);
 
-		Hash = GetObjectHash(Name);
+		const int32 ObjectIndex = (int32)Object->GetUniqueID();
+		FUObjectHashLinks& Links = ThreadHash.GetOrAllocateLinks(ObjectIndex);
+		ThreadHash.OnObjectHashed(Object, Links);
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
-		if (ThreadHash.PairExistsInHash(Hash, Object))
+		if (Links.NameNext != INDEX_NONE)
 		{
 			OnHashFailure((UObjectBaseUtility*)Object, TEXT("Hash"), TEXT("double add"));
 		}
 #endif
-		ThreadHash.AddToHash(Hash, Object);
+		ThreadHash.AddToGroup<FNameGroupTraits>(ThreadHash.NameGroups, ObjectIndex, Name);
 
 		if (PTRINT Outer = (PTRINT)Object->GetOuter())
 		{
-			Hash = GetObjectOuterHash(Name, Outer);
-			checkSlow(!ThreadHash.HashOuter.FindPair(Hash, Object->GetUniqueID()));
+			const uint32 Hash = GetObjectOuterHash(Name, Outer);
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
-			if (ThreadHash.HashOuter.FindPair(Hash, Object->GetUniqueID()))
+			if (ThreadHash.IsInOuterHash(ObjectIndex, Hash))
 			{
 				OnHashFailure((UObjectBaseUtility*)Object, TEXT("HashOuter"), TEXT("double add"));
 			}
 #endif
-			ThreadHash.HashOuter.Add(Hash, Object->GetUniqueID());
+			ThreadHash.AddToOuterHash(ObjectIndex, Hash);
 
 			AddToOuterMap(ThreadHash, Object);
 		}
@@ -2232,26 +3277,19 @@ void UnhashObject(UObjectBase* Object)
 #if !UE_BUILD_TEST && !UE_BUILD_SHIPPING
 		SCOPE_CYCLE_COUNTER(STAT_Hash_UnhashObject);
 #endif
-		int32 Hash = 0;
-		int32 NumRemoved = 0;
-
 		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
 		FHashTableLock LockHash(ThreadHash);
 
-		Hash = GetObjectHash(Name);
-		NumRemoved = ThreadHash.RemoveFromHash(Hash, Object);
-
-		if (!LIKELY(NumRemoved == 1))
+		const int32 ObjectIndex = (int32)Object->GetUniqueID();
+		if (!LIKELY(ThreadHash.RemoveFromGroup<FNameGroupTraits>(ThreadHash.NameGroups, ObjectIndex, Name)))
 		{
 			OnHashFailure((UObjectBaseUtility*)Object, TEXT("Hash"), TEXT("remove miscount"));
 		}
 
 		if (PTRINT Outer = (PTRINT)UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
-			Hash = GetObjectOuterHash(Name, Outer);
-			NumRemoved = ThreadHash.HashOuter.RemoveSingle(Hash, Object->GetUniqueID());
-
-			if (!LIKELY(NumRemoved == 1))
+			const uint32 Hash = GetObjectOuterHash(Name, Outer);
+			if (!LIKELY(ThreadHash.RemoveFromOuterHash(ObjectIndex, Hash)))
 			{
 				OnHashFailure((UObjectBaseUtility*)Object, TEXT("HashOuter"), TEXT("remove miscount"));
 			}
@@ -2296,7 +3334,7 @@ void HashObjectExternalPackage(UObjectBase* Object, UPackage* Package)
 		return;
 	}
 
-	LLM_SCOPE_BYTAG(UObjectHash);
+		LLM_SCOPE_BYTAG(UObjectHash);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_CLEAR_SCOPE();
@@ -2330,7 +3368,7 @@ void UnhashObjectExternalPackage(class UObjectBase* Object)
 		return;
 	}
 
-	LLM_SCOPE_BYTAG(UObjectHash);
+		LLM_SCOPE_BYTAG(UObjectHash);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_CLEAR_SCOPE();
@@ -2382,140 +3420,144 @@ void UnlockUObjectHashTables()
 #endif
 }
 
-AUTORTFM_DISABLE static void LogHashStatisticsInternal(TMultiMap<int32, uint32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
+/** Number of bytes of the hash links of each object used by the name hash */
+static constexpr SIZE_T NameHashLinkBytes = sizeof(FUObjectHashLinks::NameGroupNext) + sizeof(FUObjectHashLinks::NameNext) + sizeof(FUObjectHashLinks::NamePrev);
+/** Number of bytes of the hash links of each object used by the outer hash */
+static constexpr SIZE_T OuterHashLinkBytes = sizeof(FUObjectHashLinks::OuterHashNext);
+/** Number of bytes of the hash links of each object used by the lists of objects with the same outer */
+static constexpr SIZE_T InnerListLinkBytes = sizeof(FUObjectHashLinks::InnerGroupNext) + sizeof(FUObjectHashLinks::InnerNext) + sizeof(FUObjectHashLinks::InnerPrev);
+#if !UE_STORE_OBJECT_LIST_INTERNAL_INDEX
+/** Number of bytes of the hash links of each object used by the class object lists */
+static constexpr SIZE_T ClassListLinkBytes = sizeof(FUObjectHashLinks::ClassListPosition);
+#endif
+
+AUTORTFM_DISABLE static void LogNameHashStatistics(FUObjectHashTables& HashTables, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
 {
-	TArray<int32> HashBuckets;
-	// Get the set of keys in use, which is the number of hash buckets
-	int32 SlotsInUse = Hash.GetKeys(HashBuckets);
+	int32 BucketsInUse = 0;
+	int32 NumObjects = 0;
+	int32 MaxGroupsInBucket = 0;
+	int32 NumBucketsWithMoreThanOneGroup = 0;
+	int32 LargestGroupIndex = INDEX_NONE;
+	int32 LargestGroupSize = 0;
 
-	int32 TotalCollisions = 0;
-	int32 MinCollisions = MAX_int32;
-	int32 MaxCollisions = 0;
-	int32 MaxBin = 0;
-
-	// Dump how many slots are in use
-	Ar.Logf(TEXT("Slots in use %d"), SlotsInUse);
-
-	// Work through each slot and figure out how many collisions
-	for (auto HashBucket : HashBuckets)
+	for (int32 BucketIndex = 0; BucketIndex < HashTables.NameGroups.Buckets.Num(); ++BucketIndex)
 	{
-		int32 Collisions = 0;
-
-		for (TMultiMap<int32, uint32>::TConstKeyIterator HashIt(Hash, HashBucket); HashIt; ++HashIt)
+		int32 NumGroupsInBucket = 0;
+		int32 NumObjectsInBucket = 0;
+		for (int32 GroupIndex = HashTables.GetTaggedLinkIndex(HashTables.NameGroups.Buckets[BucketIndex]); GroupIndex != INDEX_NONE; GroupIndex = HashTables.GetTaggedLinkIndex(HashTables.GetLinks(GroupIndex).NameGroupNext))
 		{
-			// There's one collision per object in a given bucket
-			Collisions++;
+			int32 GroupSize = 0;
+			for (FNameGroupIterator It(HashTables, GroupIndex); It; ++It)
+			{
+				++GroupSize;
+			}
+			if (GroupSize > LargestGroupSize)
+			{
+				LargestGroupSize = GroupSize;
+				LargestGroupIndex = GroupIndex;
+			}
+			++NumGroupsInBucket;
+			NumObjectsInBucket += GroupSize;
 		}
 
-		// Keep the global stats
-		TotalCollisions += Collisions;
-		if (Collisions > MaxCollisions)
+		if (NumGroupsInBucket)
 		{
-			MaxBin = HashBucket;
-		}
-		MaxCollisions = FMath::Max<int32>(Collisions, MaxCollisions);
-		MinCollisions = FMath::Min<int32>(Collisions, MinCollisions);
-
-		if (bShowHashBucketCollisionInfo)
-		{
-			// Now log the output
-			Ar.Logf(TEXT("\tSlot %d has %d collisions"), HashBucket, Collisions);
+			++BucketsInUse;
+			NumObjects += NumObjectsInBucket;
+			MaxGroupsInBucket = FMath::Max(MaxGroupsInBucket, NumGroupsInBucket);
+			if (NumGroupsInBucket > 1)
+			{
+				++NumBucketsWithMoreThanOneGroup;
+			}
+			if (bShowHashBucketCollisionInfo)
+			{
+				Ar.Logf(TEXT("\tSlot %d has %d names and %d objects"), BucketIndex, NumGroupsInBucket, NumObjectsInBucket);
+			}
 		}
 	}
+
+	Ar.Logf(TEXT("Slots %d, slots in use %d, names %d, objects %d"), HashTables.NameGroups.Buckets.Num(), BucketsInUse, HashTables.NameGroups.NumGroups, NumObjects);
 	Ar.Logf(TEXT(""));
 
-	// Dump the first 30 objects in the worst bin for inspection
-	Ar.Logf(TEXT("Worst hash bucket contains:"));
+	// Dump the first 30 objects with the most common name for inspection
+	Ar.Logf(TEXT("Most common name is used by %d objects:"), LargestGroupSize);
 	int32 Count = 0;
-	for (TMultiMap<int32, uint32>::TConstKeyIterator HashIt(Hash, MaxBin); HashIt && Count < 30; ++HashIt)
+	for (FNameGroupIterator It(HashTables, LargestGroupIndex); It && Count < 30; ++It)
 	{
-		UObject* Object = static_cast<UObject*>(GUObjectArray.IndexToObject(HashIt.Value())->GetObject());
+		UObject* Object = It.GetObject();
 		Ar.Logf(TEXT("\tObject is %s (%s)"), *Object->GetName(), *Object->GetFullName());
 		Count++;
 	}
 	Ar.Logf(TEXT(""));
 
-	// Now dump how efficient the hash is
-	Ar.Logf(TEXT("Collision Stats: Best Case (%d), Average Case (%d), Worst Case (%d)"),
-		MinCollisions,
-		FMath::FloorToInt(((float)TotalCollisions / (float)SlotsInUse)),
-		MaxCollisions);
+	Ar.Logf(TEXT("Collision Stats: Average names per slot in use (%.2f), Worst Case (%d), Number of slots with more than one name (%d/%d)"),
+		BucketsInUse ? (float)HashTables.NameGroups.NumGroups / (float)BucketsInUse : 0.0f,
+		MaxGroupsInBucket,
+		NumBucketsWithMoreThanOneGroup,
+		BucketsInUse);
 
-	// Calculate Hashtable size
-	const SIZE_T HashtableAllocatedSize = Hash.GetAllocatedSize();
-	Ar.Logf(TEXT("Total memory allocated for Object Outer Hash: %" SIZE_T_FMT " bytes."), HashtableAllocatedSize);
+	// The array of pointers to the chunks of links is shared by all hashes and is counted with the name hash
+	const SIZE_T HashtableAllocatedSize = HashTables.NameGroups.Buckets.GetAllocatedSize() + HashTables.GetLinksAllocatedSize(NameHashLinkBytes) + HashTables.GetLinkChunkArrayAllocatedSize();
+	Ar.Logf(TEXT("Total memory allocated for and by Object Hash: %" SIZE_T_FMT " bytes."), HashtableAllocatedSize);
 }
 
-AUTORTFM_DISABLE static void LogHashStatisticsInternal(TBucketMap<int32>& Hash, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
+AUTORTFM_DISABLE static void LogOuterHashStatistics(FUObjectHashTables& HashTables, FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
 {
-	TArray<int32> HashBuckets;
-	// Get the set of keys in use, which is the number of hash buckets
-	int32 SlotsInUse = Hash.Num();
-
-	int32 TotalCollisions = 0;
+	int32 BucketsInUse = 0;
 	int32 MinCollisions = MAX_int32;
 	int32 MaxCollisions = 0;
 	int32 MaxBin = 0;
-	int32 NumBucketsWithMoreThanOneItem = 0;
 
-	// Dump how many slots are in use
-	Ar.Logf(TEXT("Slots in use %d"), SlotsInUse);
-
-	// Work through each slot and figure out how many collisions
-	for (auto& HashPair : Hash)
+	for (int32 BucketIndex = 0; BucketIndex < HashTables.OuterHashBuckets.Num(); ++BucketIndex)
 	{
-		int32 Collisions = HashPair.Value.Num();
-		check(Collisions >= 0);
-		if (Collisions > 1)
+		int32 Collisions = 0;
+		for (int32 Index = HashTables.GetTaggedLinkIndex(HashTables.OuterHashBuckets[BucketIndex]); Index != INDEX_NONE; Index = HashTables.GetTaggedLinkIndex(HashTables.GetLinks(Index).OuterHashNext))
 		{
-			NumBucketsWithMoreThanOneItem++;
+			// There's one collision per object in a given bucket
+			++Collisions;
 		}
 
-		// Keep the global stats
-		TotalCollisions += Collisions;
-		if (Collisions > MaxCollisions)
+		if (Collisions)
 		{
-			MaxBin = HashPair.Key;
-		}
-		MaxCollisions = FMath::Max<int32>(Collisions, MaxCollisions);
-		MinCollisions = FMath::Min<int32>(Collisions, MinCollisions);
-
-		if (bShowHashBucketCollisionInfo)
-		{
-			// Now log the output
-			Ar.Logf(TEXT("\tSlot %d has %d collisions"), HashPair.Key, Collisions);
+			++BucketsInUse;
+			if (Collisions > MaxCollisions)
+			{
+				MaxBin = BucketIndex;
+			}
+			MaxCollisions = FMath::Max(Collisions, MaxCollisions);
+			MinCollisions = FMath::Min(Collisions, MinCollisions);
+			if (bShowHashBucketCollisionInfo)
+			{
+				Ar.Logf(TEXT("\tSlot %d has %d collisions"), BucketIndex, Collisions);
+			}
 		}
 	}
+
+	Ar.Logf(TEXT("Slots %d, slots in use %d, objects %d"), HashTables.OuterHashBuckets.Num(), BucketsInUse, HashTables.NumOuterHashEntries);
 	Ar.Logf(TEXT(""));
 
 	// Dump the first 30 objects in the worst bin for inspection
 	Ar.Logf(TEXT("Worst hash bucket contains:"));
-	int32 Count = 0;
-	FHashBucket& WorstBucket = Hash.FindChecked(MaxBin);
-	for (FHashBucketIterator It(WorstBucket); It; ++It)
+	if (HashTables.OuterHashBuckets.Num())
 	{
-		UObject* Object = (UObject*)*It;
-		Ar.Logf(TEXT("\tObject is %s (%s)"), *Object->GetName(), *Object->GetFullName());
-		Count++;
+		int32 Count = 0;
+		for (int32 Index = HashTables.GetTaggedLinkIndex(HashTables.OuterHashBuckets[MaxBin]); Index != INDEX_NONE && Count < 30; Index = HashTables.GetTaggedLinkIndex(HashTables.GetLinks(Index).OuterHashNext))
+		{
+			UObject* Object = static_cast<UObject*>(GetHashedObject(Index));
+			Ar.Logf(TEXT("\tObject is %s (%s)"), *Object->GetName(), *Object->GetFullName());
+			Count++;
+		}
 	}
 	Ar.Logf(TEXT(""));
 
 	// Now dump how efficient the hash is
-	Ar.Logf(TEXT("Collision Stats: Best Case (%d), Average Case (%d), Worst Case (%d), Number of buckets with more than one item (%d/%d)"),
-		MinCollisions,
-		FMath::FloorToInt(((float)TotalCollisions / (float)SlotsInUse)),
-		MaxCollisions,
-		NumBucketsWithMoreThanOneItem,
-		SlotsInUse);
+	Ar.Logf(TEXT("Collision Stats: Best Case (%d), Average Case (%.2f), Worst Case (%d)"),
+		BucketsInUse ? MinCollisions : 0,
+		BucketsInUse ? (float)HashTables.NumOuterHashEntries / (float)BucketsInUse : 0.0f,
+		MaxCollisions);
 
-	// Calculate Hashtable size
-	SIZE_T HashtableAllocatedSize = Hash.GetAllocatedSize();
-	// Calculate the size of a all Allocations inside of the buckets (TSet Items)
-	for (auto& Pair : Hash)
-	{
-		HashtableAllocatedSize += Pair.Value.GetAllocatedSize();
-	}
-	Ar.Logf(TEXT("Total memory allocated for and by Object Hash: %" SIZE_T_FMT " bytes."), HashtableAllocatedSize);
+	const SIZE_T HashtableAllocatedSize = HashTables.OuterHashBuckets.GetAllocatedSize() + HashTables.GetLinksAllocatedSize(OuterHashLinkBytes);
+	Ar.Logf(TEXT("Total memory allocated for Object Outer Hash: %" SIZE_T_FMT " bytes."), HashtableAllocatedSize);
 }
 
 void LogHashStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInfo)
@@ -2524,7 +3566,7 @@ void LogHashStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisionInf
 	Ar.Logf(TEXT("-------------------------------------------------"));
 	Ar.Logf(TEXT(""));
 	FHashTableLock HashLock(FUObjectHashTables::Get());
-	LogHashStatisticsInternal(FUObjectHashTables::Get().Hash, Ar, bShowHashBucketCollisionInfo);
+	LogNameHashStatistics(FUObjectHashTables::Get(), Ar, bShowHashBucketCollisionInfo);
 	Ar.Logf(TEXT(""));
 }
 
@@ -2534,14 +3576,10 @@ void LogHashOuterStatistics(FOutputDevice& Ar, const bool bShowHashBucketCollisi
 	Ar.Logf(TEXT("-------------------------------------------------"));
 	Ar.Logf(TEXT(""));
 	FHashTableLock HashLock(FUObjectHashTables::Get());
-	LogHashStatisticsInternal(FUObjectHashTables::Get().HashOuter, Ar, bShowHashBucketCollisionInfo);
+	LogOuterHashStatistics(FUObjectHashTables::Get(), Ar, bShowHashBucketCollisionInfo);
 	Ar.Logf(TEXT(""));
 
-	SIZE_T HashOuterMapSize = 0;
-	for (TPair<UObjectBase*, FHashBucket>& OuterMapEntry : FUObjectHashTables::Get().ObjectOuterMap)
-	{
-		HashOuterMapSize += OuterMapEntry.Value.GetAllocatedSize();
-	}
+	const SIZE_T HashOuterMapSize = FUObjectHashTables::Get().InnerGroups.Buckets.GetAllocatedSize() + FUObjectHashTables::Get().GetLinksAllocatedSize(InnerListLinkBytes) + FUObjectHashTables::Get().OutersWithoutIndex.GetAllocatedSize();
 	Ar.Logf(TEXT("Total memory allocated for Object Outer Map: %" SIZE_T_FMT " bytes."), HashOuterMapSize);
 	Ar.Logf(TEXT(""));
 }
@@ -2558,11 +3596,7 @@ void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverh
 	SIZE_T TotalSize = 0;
 	
 	{
-		SIZE_T Size = HashTables.Hash.GetAllocatedSize();
-		for (const TPair<int32, FHashBucket>& Pair : HashTables.Hash)
-		{
-			Size += Pair.Value.GetAllocatedSize();
-		}
+		const SIZE_T Size = HashTables.NameGroups.Buckets.GetAllocatedSize() + HashTables.GetLinksAllocatedSize(NameHashLinkBytes) + HashTables.GetLinkChunkArrayAllocatedSize();
 		if (bShowIndividualStats)
 		{
 			Ar.Logf(TEXT("Memory used by UObject Hash: %" SIZE_T_FMT " bytes."), Size);
@@ -2571,7 +3605,7 @@ void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverh
 	}
 
 	{
-		const SIZE_T Size = HashTables.HashOuter.GetAllocatedSize();
+		const SIZE_T Size = HashTables.OuterHashBuckets.GetAllocatedSize() + HashTables.GetLinksAllocatedSize(OuterHashLinkBytes);
 		if (bShowIndividualStats)
 		{
 			Ar.Logf(TEXT("Memory used by UObject Outer Hash: %" SIZE_T_FMT " bytes."), Size);
@@ -2580,14 +3614,10 @@ void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverh
 	}
 
 	{
-		int64 Size = HashTables.ObjectOuterMap.GetAllocatedSize();
-		for (const TPair<UObjectBase*, FHashBucket>& Pair : HashTables.ObjectOuterMap)
-		{
-			Size += Pair.Value.GetAllocatedSize();
-		}
+		const SIZE_T Size = HashTables.InnerGroups.Buckets.GetAllocatedSize() + HashTables.GetLinksAllocatedSize(InnerListLinkBytes) + HashTables.OutersWithoutIndex.GetAllocatedSize();
 		if (bShowIndividualStats)
 		{
-			Ar.Logf(TEXT("Memory used by UObject Outer Map: %lld bytes."), Size);
+			Ar.Logf(TEXT("Memory used by UObject Outer Map: %" SIZE_T_FMT " bytes."), Size);
 		}
 		TotalSize += Size;
 	}
@@ -2598,6 +3628,9 @@ void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverh
 		{
 			Size += Pair.Value.GetAllocatedSize();
 		}
+#if !UE_STORE_OBJECT_LIST_INTERNAL_INDEX
+		Size += HashTables.GetLinksAllocatedSize(ClassListLinkBytes);
+#endif
 		if (bShowIndividualStats)
 		{
 			Ar.Logf(TEXT("Memory used by UClass To UObject List Map: %" SIZE_T_FMT " bytes."), Size);
@@ -2654,7 +3687,7 @@ void LogHashMemoryOverheadStatistics(FOutputDevice& Ar, const EObjectMemoryOverh
 		const SIZE_T Size = GUObjectArray.GetAllocatedSize();
 		if (bShowIndividualStats)
 		{
-			Ar.Logf(TEXT("Memory used by UObjectArray: %" SIZE_T_FMT " bytes. (%d UObjects, %d slots) "), Size, GUObjectArray.GetObjectArrayNumMinusAvailable(), GUObjectArray.GetObjectArrayCapacity());
+			Ar.Logf(TEXT("Memory used by UObjectArray: %" SIZE_T_FMT " bytes. (%d UObjects, %d slots used at peak, %d slots, %d bytes per slot) "), Size, GUObjectArray.GetObjectArrayNumMinusAvailable(), GUObjectArray.GetObjectArrayNum(), GUObjectArray.GetObjectArrayCapacity(), (int32)sizeof(FUObjectItem));
 		}
 		TotalSize += Size;
 	}

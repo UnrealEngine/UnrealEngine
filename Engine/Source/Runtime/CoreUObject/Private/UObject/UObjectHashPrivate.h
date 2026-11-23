@@ -9,12 +9,11 @@
 #include "UObject/UObjectHash.h"
 
 /**
- * Approximate version of StaticFindObjectFastInternal that may return a false positive - i.e. the object does not exist but the function returns true.
- * Will not return a false negative - i.e. if the object does exist, this function must return true
+ * Version of StaticFindObjectFastInternal that only tests if an object with the name exists in the outer. It applies no class or flag filter, so it also finds objects that StaticFindObjectFastInternal excludes.
  *
  * @param	InOuter			The direct outer to search within. Must be non-null.
  * @param	ObjectName		The object name to search for.
- * @return	Returns a true if the object may possibly exist, false if it definitely does not exist.
+ * @return	Returns true if an object with the name is hashed in the outer, false if not.
  */
 AUTORTFM_OPEN bool DoesObjectPossiblyExist(const UObject* InOuter, FName ObjectName);
 

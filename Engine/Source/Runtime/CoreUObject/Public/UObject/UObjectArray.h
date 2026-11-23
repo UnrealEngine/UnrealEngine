@@ -848,6 +848,21 @@ public:
 		return Chunk + WithinChunkIndex;
 	}
 
+	/**
+	* Return a pointer to an element without validating the index
+	* @param Index The Index of an element that is known to be allocated, for example the index of a live object
+	**/
+	UE_FORCEINLINE_HINT FUObjectItem const* GetObjectPtrUnchecked(int32 Index) const
+	{
+		checkSlow(IsValidIndex(Index));
+		return Objects[(uint32)Index / NumElementsPerChunk] + (uint32)Index % NumElementsPerChunk;
+	}
+	UE_FORCEINLINE_HINT FUObjectItem* GetObjectPtrUnchecked(int32 Index)
+	{
+		checkSlow(IsValidIndex(Index));
+		return Objects[(uint32)Index / NumElementsPerChunk] + (uint32)Index % NumElementsPerChunk;
+	}
+
 	inline void PrefetchObjectPtr(int32 Index) const
 	{
 		const uint32 ChunkIndex = (uint32)Index / NumElementsPerChunk;
