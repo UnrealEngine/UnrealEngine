@@ -6,6 +6,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Templates/Function.h"
+#include "TraceStore.h"
 
 /**
  * Live trace control over MessageBus (toolset trace-live), hosted in the daemon only: the daemon runs GEngineLoop.PreInit,
@@ -155,10 +156,14 @@ namespace UE::InsightsMCP::LiveTrace
 
 		/**
 		 * Set for auto_open: loads the trace file, returning trace_open's result (JSON), or false with its error. Used only
-		 * for a file trace of an instance on this computer, or on a network path, once its size is steady, and for a
-		 * recorder's file once the recorder has closed it.
+		 * for a file trace of an instance on this computer, or on a network path, once its size is steady; for a trace
+		 * sent to an UnrealTraceServer on this computer, once its store has closed the trace's file (TraceStore.h); and for
+		 * a recorder's file once the recorder has closed it.
 		 */
 		TFunction<bool(const FString& FilePath, FString& OutResult)> OpenTraceFile;
+
+		/** With OpenTraceFile, for a trace sent to a trace server: the port its store answers on. */
+		uint16 StorePort = TraceStorePort;
 
 		double WaitSeconds = 5.0;
 	};
@@ -166,17 +171,28 @@ namespace UE::InsightsMCP::LiveTrace
 	/**
 	 * Stops the instance's trace, however it started (launch arguments, trace_start, a console command, Unreal Insights),
 	 * then waits for a status that shows it not tracing, and for a recorder trace, for the recorder to close its file.
-	 * The process keeps running.
+	 * The process keeps running. With OpenTraceFile, a trace sent to a trace server is looked up in the server's store
+	 * (UnrealTraceServer's, at the endpoint's host, on StorePort) by its trace guid before the stop, since the store keeps
+	 * the guid only while it receives the trace. A trace that has just started may not be listed yet, and its status may
+	 * still give the guid of the trace before, so new lookups, each followed by a fresh status, start for up to 2 s; each
+	 * store request and each status gets up to WaitSeconds, so a slow store or target makes the lookup longer. The stop
+	 * names no trace, and a status after it gives none: a trace that replaces the instance's trace at the same endpoint
+	 * (another controller stops it and starts one) while the store is asked is the one stopped and opened; one that
+	 * replaces it after the last status, as the stop goes out, is stopped while the trace looked up is opened. After the
+	 * stop, the call waits for the store to close the trace's file.
 	 *
 	 * @return JSON: {instance_id, stopped, destination (file, host, recorder for this daemon's recorder, secure, relay,
 	 *               or unknown when the status names none), recorder (destination recorder: {file, state,
-	 *               bytes_received, file_size, ended_by, error}),
+	 *               bytes_received, file_size, ended_by, error}), store (destination host with OpenTraceFile, once the
+	 *               store has the trace: {address (host:port), on_this_computer, trace_id, file (a path on the store's
+	 *               computer), receiving}),
 	 *               endpoint (where the trace went),
 	 *               on_this_computer (once the session service has answered), is_tracing; for a paused trace, was_paused
 	 *               and a warning (the runtime forgets the paused channels at the stop, so they stay off); with
 	 *               DisableChannels: disabled_channels[], unknown_channels[], read_only_channels[], disable_error; with
 	 *               OpenTraceFile: opened (trace_open's result) or open_error}. A tool error when the instance is not
-	 *               tracing.
+	 *               tracing, and when it stops tracing or traces elsewhere while the store is asked (nothing is stopped
+	 *               then).
 	 */
 	[[nodiscard]] FString Stop(const FStopRequest& Request, bool& bOutIsError);
 

@@ -123,12 +123,35 @@ if os.name == "nt":
     # A drive-relative path names a file in the drive's current folder: neither under Recordings nor a full path.
     MALFORMED.append(("trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "path": "C:..\\outside"}))
 MALFORMED_TEXT = [("trace_targets", '{"wait_s": inf}'), ("trace_targets", '{"wait_s": nan}')]
+# trace_stop's store_port refused, each with what its message says: -32602 alone would also pass for a server that does
+# not know store_port, which refuses it as an unknown argument.
+PORT_MESSAGE = "store_port must be a port number, from 1 to 65535"
+MALFORMED_STORE_PORT = [
+    ({"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "store_port": 0}, PORT_MESSAGE),
+    ({"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "store_port": 65536}, PORT_MESSAGE),
+    ({"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "store_port": "1990"}, PORT_MESSAGE),
+    ({"instance_id": UNKNOWN_INSTANCE, "store_port": 1990}, "store_port goes with auto_open"),
+]
 
 
 def malformed_codes(proxy, first_rid):
     codes = [protocol_error(live(proxy, first_rid + i, name, args)[0]) for i, (name, args) in enumerate(MALFORMED)]
     codes += [protocol_error(live_text(proxy, first_rid + len(MALFORMED) + i, name, text)) for i, (name, text) in enumerate(MALFORMED_TEXT)]
     return codes
+
+
+def wrong_store_port_refusals(proxy, first_rid):
+    """The calls of MALFORMED_STORE_PORT not answered with a -32602 error carrying their message: [(store_port, code,
+    message)]."""
+    wrong = []
+    for i, (args, expected) in enumerate(MALFORMED_STORE_PORT):
+        msg = live(proxy, first_rid + i, "trace_stop", args)[0]
+        error = msg.get("error") if isinstance(msg, dict) else None
+        error = error if isinstance(error, dict) else {}
+        message = str(error.get("message", ""))
+        if error.get("code") != -32602 or expected not in message:
+            wrong.append((args.get("store_port"), error.get("code"), message[:80]))
+    return wrong
 
 
 section("the daemon lists the trace-live toolset, whose tools take no session_id")
@@ -158,6 +181,9 @@ check(UNKNOWN_INSTANCE.upper() in tool_error(status).upper() and "did not answer
 stopped, seconds = live(p, 13, "trace_stop", {"instance_id": UNKNOWN_INSTANCE, "wait_s": 1})
 check("did not answer" in tool_error(stopped) and 0.9 <= seconds < 10,
       f"and so is a control tool, trace_stop, before it sends anything ({seconds:.2f} s: {tool_error(stopped)[:80]})")
+stopped, seconds = live(p, 15, "trace_stop", {"instance_id": UNKNOWN_INSTANCE, "auto_open": True, "store_port": 1990, "wait_s": 1})
+check("did not answer" in tool_error(stopped) and 0.9 <= seconds < 10,
+      f"trace_stop takes auto_open with a store_port, and waits for the instance the same way ({seconds:.2f} s: {tool_error(stopped)[:80]})")
 recorded, seconds = live(p, 14, "trace_start", {"instance_id": UNKNOWN_INSTANCE, "destination": "recorder", "wait_s": 1})
 recordings = os.path.join(state, "Recordings")
 check("did not answer" in tool_error(recorded) and 0.9 <= seconds < 10 and not (os.path.isdir(recordings) and os.listdir(recordings)),
@@ -173,8 +199,12 @@ check(codes == [-32602] * len(codes),
       f"a wait_s out of 0..30, a string, inf or nan; an instance_id that is no GUID or the zero GUID; a pid that is no positive integer; "
       f"session_id or another unknown argument; no instance_id; trace_start without a destination or with another destination's "
       f"arguments; a path that names a folder or only an extension; a relative recorder path that leads out of the Recordings folder; a path with a NUL or a DEL; channels that are no array of names; a control tool's wait_s of 0; open_options without auto_open, with an "
-      f"option trace_open does not have, or of the wrong type; enable and disable naming one channel (as the controller matches): "
+      f"option trace_open does not have, or of the wrong type; "
+      f"enable and disable naming one channel (as the controller matches): "
       f"all -32602 ({len(codes)} calls: {sorted(set(codes), key=str)})")
+wrong = wrong_store_port_refusals(p, 300)
+check(not wrong, f"a store_port out of 1..65535, not an integer, or without auto_open is a -32602 error that says so, not an "
+                 f"unknown argument ({len(MALFORMED_STORE_PORT)} calls; wrong: {wrong or 'none'})")
 
 section("the idle daemon stays small")
 info = tool_json(p.rpc(20, "tools/call", {"name": "call_tool", "arguments": {"toolset_name": "trace-session", "tool_name": "server_info", "arguments": {}}}, timeout=60))
@@ -201,6 +231,8 @@ check("-mcp-proxy" in tool_error(refused) and "-mcp-proxy" in tool_error(started
       f"a valid trace_targets or trace_start is a tool error that says to use -mcp-proxy ({tool_error(refused)[:80]})")
 codes = malformed_codes(single, 100)
 check(codes == [-32602] * len(codes), f"and the malformed calls are -32602 errors there too ({len(codes)} calls: {sorted(set(codes), key=str)})")
+wrong = wrong_store_port_refusals(single, 300)
+check(not wrong, f"and so are the malformed store_port calls, with the same messages (wrong: {wrong or 'none'})")
 single.close()
 
 section("UNREAL_INSIGHTS_MCP_ENABLE_MESSAGING=0 switches the live tools off")

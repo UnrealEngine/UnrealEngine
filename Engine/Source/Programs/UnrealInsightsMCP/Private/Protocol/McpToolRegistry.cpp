@@ -2770,12 +2770,13 @@ void FMcpToolRegistry::PopulateTools()
 		TSharedRef<FJsonObject> Props = MakeShared<FJsonObject>();
 		Props->SetObjectField(TEXT("instance_id"), MakeStringProp(InstanceIdDescription));
 		Props->SetObjectField(TEXT("disable_channels"), MakeStringArrayProp(TEXT("Channels to turn off once the trace has stopped, for example trace_start's newly_enabled_channels. Default: none; no channel is turned off otherwise.")));
-		Props->SetObjectField(TEXT("auto_open"), MakeBoolProp(TEXT("Load the trace once it has stopped, as trace_open does: a file trace of a process on this computer, or on a network path, or the file of this server's recorder. Default false.")));
+		Props->SetObjectField(TEXT("auto_open"), MakeBoolProp(TEXT("Load the trace once it has stopped, as trace_open does: a file trace of a process on this computer, or on a network path; a trace sent to an UnrealTraceServer on this computer, found in its store (on store_port) by the trace's guid; or the file of this server's recorder. Default false.")));
 		Props->SetObjectField(TEXT("open_options"), MakeAnyObjectProp(TEXT("With auto_open: trace_open's options, checked before the stop, for example {\"include_memory\": true}; file_path is the trace's.")));
+		Props->SetObjectField(TEXT("store_port"), MakeIntegerProp(TEXT("With auto_open, for a trace sent to an UnrealTraceServer: the port its store answers on, for a server set to another store port (StorePort in its Settings.ini, or --port). Default 1989.")));
 		Props->SetObjectField(TEXT("wait_s"), MakeNumberProp(ControlWaitDescription));
 		Register(
 			"trace_stop",
-			TEXT("Stop a running process's trace, however it started: launch arguments (-tracefile, -tracehost), trace_start, a console command (Trace.Start, Trace.File, Trace.Send) or Unreal Insights. The process keeps running. Returns where the trace went (destination file, host, or recorder for this server's recorder, and the endpoint) and whether the process runs on this computer; for the recorder, it waits for the recorder to close its file and returns the file, its state and size. disable_channels turns channels off afterwards, and auto_open loads a file trace of a process on this computer (or on a network path) or the recorder's file, returning its session_id and trace_open summary under opened (or why not, under open_error). Stopping a paused trace leaves the paused channels off, since the runtime forgets them; the result warns. An error when the process is not tracing. Needs the daemon (-mcp-proxy)."),
+			TEXT("Stop a running process's trace, however it started: launch arguments (-tracefile, -tracehost), trace_start, a console command (Trace.Start, Trace.File, Trace.Send) or Unreal Insights. The process keeps running. Returns where the trace went (destination file, host, or recorder for this server's recorder, and the endpoint) and whether the process runs on this computer; for the recorder, it waits for the recorder to close its file and returns the file, its state and size. disable_channels turns channels off afterwards, and auto_open loads a file trace of a process on this computer (or on a network path), a trace sent to an UnrealTraceServer on this computer (it waits for the server to close the trace's file, and returns the store's trace under store), or the recorder's file, returning its session_id and trace_open summary under opened (or why not, under open_error). Stopping a paused trace leaves the paused channels off, since the runtime forgets them; the result warns. An error when the process is not tracing. Needs the daemon (-mcp-proxy)."),
 			MakeSchema(Props, RequiredList({ TEXT("instance_id") })),
 			EMcpToolAccessMode::Execute,
 			ToolsetLive,
@@ -2783,6 +2784,7 @@ void FMcpToolRegistry::PopulateTools()
 			{
 				UE::InsightsMCP::LiveTrace::FStopRequest Request;
 				bool bAutoOpen = false;
+				bool bStorePortGiven = false;
 				TSharedPtr<FJsonObject> OpenOptions;
 				for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Arg : Args->Values)
 				{
@@ -2822,6 +2824,16 @@ void FMcpToolRegistry::PopulateTools()
 							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: open_options takes trace_open's options, not file_path"));
 						}
 					}
+					else if (Key.Equals(TEXT("store_port"), ESearchCase::IgnoreCase))
+					{
+						int32 Port = 0;
+						if (ReadIntValue(Value, Port) != EArgRead::Valid || Port < 1 || Port > 65535)
+						{
+							return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: store_port must be a port number, from 1 to 65535"));
+						}
+						Request.StorePort = static_cast<uint16>(Port);
+						bStorePortGiven = true;
+					}
 					else
 					{
 						return FMcpToolResult::MakeProtocolError(-32602,
@@ -2835,6 +2847,10 @@ void FMcpToolRegistry::PopulateTools()
 				if (OpenOptions.IsValid() && !bAutoOpen)
 				{
 					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: open_options goes with auto_open"));
+				}
+				if (bStorePortGiven && !bAutoOpen)
+				{
+					return FMcpToolResult::MakeProtocolError(-32602, TEXT("Invalid params: store_port goes with auto_open"));
 				}
 				if (OpenOptions.IsValid())
 				{
