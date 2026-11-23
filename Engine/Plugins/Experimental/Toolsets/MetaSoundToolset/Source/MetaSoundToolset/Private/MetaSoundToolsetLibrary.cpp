@@ -13,7 +13,6 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendQuery.h"
-#include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundSettings.h"
 #include "ScopedTransaction.h"
@@ -176,12 +175,6 @@ FTopLevelAssetPath UE::MetaSoundToolset::Library::FindAssetPathForClass(
 		return FTopLevelAssetPath();
 	}
 	return Metasound::Frontend::IMetaSoundAssetManager::GetChecked().FindAssetPath(FMetaSoundAssetKey(Metadata));
-}
-
-TArray<FMetasoundFrontendVersion> UE::MetaSoundToolset::Library::GetInterfaces()
-{
-	using namespace Metasound::Frontend;
-	return ISearchEngine::Get().FindAllInterfaceVersions(/*bInIncludeAllVersions*/ false);
 }
 
 // ---------------------------------------------------------------------------
