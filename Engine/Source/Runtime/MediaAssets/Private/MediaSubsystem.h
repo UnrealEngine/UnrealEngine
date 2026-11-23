@@ -5,6 +5,7 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Internationalization/Text.h"
 #include "MediaFeatures.h"
 #include "Subsystems/EngineSubsystem.h"
@@ -101,6 +102,7 @@ struct FMediaPlayerProbeResult
 
 /**
  * Lists the media player plugins, and tells which of them can play a media and which one opening it would use.
+ * Also registers "stat MediaPlayers", which shows the playback info of every media player with media open.
  */
 UCLASS()
 class UMediaSubsystem : public UEngineSubsystem
@@ -108,6 +110,14 @@ class UMediaSubsystem : public UEngineSubsystem
 	GENERATED_BODY()
 
 public:
+	//~ Begin USubsystem
+	/** Registers "stat MediaPlayers" once the engine is initialized, in non-Shipping builds. */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	/** Unregisters "stat MediaPlayers". */
+	virtual void Deinitialize() override;
+	//~ End USubsystem
+
 
 	/** Every registered media player plugin, including those that do not support the running platform. */
 	UFUNCTION(meta = (PythonCallable), Category = "Media|Players")
@@ -127,4 +137,17 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable), Category = "Media|Players")
 	FMediaPlayerProbeResult ProbeSource(const UMediaSource* MediaSource) const;
+
+private:
+	/**
+	 * Adds "stat MediaPlayers" to the engine stats. Called once the engine is initialized, so the stat comes after the
+	 * engine's own: UEngine::RemoveEngineStat cannot remove the first stat of the list.
+	 */
+	void RegisterStatMediaPlayers();
+
+	/** UEngine::RemoveEngineStat must only be called for a registered stat. */
+	bool bIsStatMediaPlayersRegistered = false;
+
+	/** Registration waiting for the engine to finish initializing. */
+	FDelegateHandle PostEngineInitHandle;
 };

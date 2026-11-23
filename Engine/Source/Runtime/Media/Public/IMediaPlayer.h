@@ -25,6 +25,7 @@ class IMediaView;
 class IMediaMetadataItem;
 
 struct FGuid;
+struct FMediaPlaybackInfoSection;
 struct FMediaPlayerOptions;
 
 enum class EMediaTrackType;
@@ -94,7 +95,7 @@ public:
 	virtual IMediaControls& GetControls() = 0;
 
 	/**
-	 * Get debug information about the player and currently opened media.
+	 * Get playback information about the player and currently opened media.
 	 *
 	 * @return Information string.
 	 * @see GetStats
@@ -228,6 +229,19 @@ public:
 	virtual FVariant GetMediaInfo(FName InfoName) const
 	{
 		return FVariant();
+	}
+
+	/**
+	 * Add the player's own diagnostics, ex: buffer levels or decoder state, to the playback info of the media player.
+	 *
+	 * The media player has already added the information common to all players, so only add what is specific to this one,
+	 * in one or more sections. Called on the game thread while a debug overlay or tool is reading it.
+	 *
+	 * @param OutSections Playback info sections to add to.
+	 * @see FMediaPlaybackInfoSection
+	 */
+	virtual void GetPlaybackInfo(TArray<FMediaPlaybackInfoSection>& OutSections) const
+	{
 	}
 
 	/**
