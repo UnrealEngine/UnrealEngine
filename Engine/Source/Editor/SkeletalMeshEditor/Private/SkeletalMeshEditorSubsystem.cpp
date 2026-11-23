@@ -4,6 +4,7 @@
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "ClothingAssetBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
@@ -26,6 +27,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "ScopedTransaction.h"
 #include "EditorScriptingHelpers.h"
+#include "SkeletalMeshClothingSystemUtilities.h"
 #include "SkeletalMeshTypes.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/ImportSubsystem.h"
@@ -1412,6 +1414,210 @@ void USkeletalMeshEditorSubsystem::GetSkeletonCurveMetaDataNames(const USkeleton
 			}
 		}
 	});
+}
+
+namespace UE::SkeletalMeshEditor::Private
+{
+	static UClothingAssetBase* FindClothingDataByName(USkeletalMesh* SkeletalMesh, FName ClothingDataName)
+	{
+		if (!SkeletalMesh || ClothingDataName.IsNone())
+		{
+			return nullptr;
+		}
+		for (UClothingAssetBase* const Entry : SkeletalMesh->GetMeshClothingAssets())
+		{
+			if (Entry && Entry->GetFName() == ClothingDataName)
+			{
+				return Entry;
+			}
+		}
+		return nullptr;
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool USkeletalMeshEditorSubsystem::AddClothingData(
+	USkeletalMesh* SkeletalMesh,
+	UClothingAssetBase* ClothingData,
+	FName ClothingDataName,
+	FName& OutAssignedName,
+	FString& OutErrorMessage)
+{
+	OutAssignedName = NAME_None;
+	OutErrorMessage.Reset();
+
+	if (!SkeletalMesh)
+	{
+		OutErrorMessage = TEXT("SkeletalMesh is null.");
+		return false;
+	}
+
+	if (!ClothingData)
+	{
+		OutErrorMessage = TEXT("ClothingData is null.");
+		return false;
+	}
+
+	const bool bCanOverrideName = (!ClothingDataName.IsNone() && ClothingData->GetFName() != ClothingDataName);
+
+	// If the caller specified an explicit name, refuse (rather than uniquify) on collision so the script gets exactly the name it asked for or a clear failure.
+	if (bCanOverrideName && StaticFindObjectFast(nullptr, SkeletalMesh, ClothingDataName) != nullptr)
+	{
+		OutErrorMessage = FString::Printf(TEXT("Cannot add clothing data '%s': an object with that name already exists on SkeletalMesh '%s'."),
+			*ClothingDataName.ToString(),
+			*SkeletalMesh->GetPathName()
+		);
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddClothingData", "Add Clothing Data"));
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+	SkeletalMesh->Modify();
+
+	// Honor an explicit name override. Collision was already rejected above, so this only changes the clothing data's default name to the caller's choice.
+	if (bCanOverrideName)
+	{
+		if (!ClothingData->Rename(*ClothingDataName.ToString(), SkeletalMesh, REN_DontCreateRedirectors))
+		{
+			OutErrorMessage = FString::Printf(TEXT("Failed to rename new clothing data entry to '%s' on SkeletalMesh '%s'."),
+				*ClothingDataName.ToString(), *SkeletalMesh->GetPathName());
+			return false;
+		}
+	}
+
+	// finally add the clothing data to the SkeletalMesh
+	SkeletalMesh->AddClothingAsset(ClothingData);
+
+	OutAssignedName = ClothingData->GetFName();
+	return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool USkeletalMeshEditorSubsystem::RemoveClothingData(
+	USkeletalMesh* SkeletalMesh,
+	FName ClothingDataName,
+	FString& OutErrorMessage)
+{
+	OutErrorMessage.Reset();
+
+	if (!SkeletalMesh)
+	{
+		OutErrorMessage = TEXT("SkeletalMesh is null.");
+		return false;
+	}
+
+	if (ClothingDataName.IsNone())
+	{
+		OutErrorMessage = TEXT("ClothingDataName is NAME_None.");
+		return false;
+	}
+
+	// If the clothing data cannot, exit early as a successful operation
+	UClothingAssetBase* const ClothingData = UE::SkeletalMeshEditor::Private::FindClothingDataByName(SkeletalMesh, ClothingDataName);
+	if (!ClothingData)
+	{
+		return true;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveClothingData", "Remove Clothing Data"));
+	FScopedSkeletalMeshPostEditChange ScopedPostEditChange(SkeletalMesh);
+	SkeletalMesh->Modify();
+
+	// Unbind from every section still bound to this ClothingData.
+	const FGuid ClothingDataGuid = ClothingData->GetAssetGuid();
+	if (FSkeletalMeshModel* const Model = SkeletalMesh->GetImportedModel())
+	{
+		for (int32 LODIdx = 0; LODIdx < Model->LODModels.Num(); ++LODIdx)
+		{
+			FSkeletalMeshLODModel& LODModel = Model->LODModels[LODIdx];
+			for (int32 SecIdx = 0; SecIdx < LODModel.Sections.Num(); ++SecIdx)
+			{
+				const FSkelMeshSection& Section = LODModel.Sections[SecIdx];
+				FSkelMeshSourceSectionUserData* const OriginalSectionData = LODModel.UserSectionsData.Find(Section.OriginalDataSectionIndex);
+				if (OriginalSectionData && OriginalSectionData->ClothingData.AssetGuid == ClothingDataGuid)
+				{
+					ClothingData->Modify();
+					ClothingData->UnbindFromSkeletalMesh(SkeletalMesh, LODIdx, SecIdx);
+					OriginalSectionData->CorrespondClothAssetIndex = INDEX_NONE;
+					OriginalSectionData->ClothingData.AssetGuid = FGuid();
+					OriginalSectionData->ClothingData.AssetLodIndex = INDEX_NONE;
+				}
+			}
+		}
+	}
+
+	// Now remove the unbound clothing data 
+	SkeletalMesh->GetMeshClothingAssets().Remove(ClothingData);
+
+	// Rename to make sure the name is available again for a future add/bind operation
+	ClothingData->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+
+	return true;
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool USkeletalMeshEditorSubsystem::BindClothingDataToSection(
+	USkeletalMesh* SkeletalMesh,
+	FName ClothingDataName,
+	int32 LODIndex,
+	int32 SectionIndex,
+	int32 ClothingLODIndex,
+	FString& OutErrorMessage)
+{
+	OutErrorMessage.Reset();
+
+	if (!SkeletalMesh)
+	{
+		OutErrorMessage = TEXT("SkeletalMesh is null.");
+		return false;
+	}
+
+	if (ClothingDataName.IsNone())
+	{
+		OutErrorMessage = TEXT("ClothingDataName is NAME_None.");
+		return false;
+	}
+
+	UClothingAssetBase* const ClothingData = UE::SkeletalMeshEditor::Private::FindClothingDataByName(SkeletalMesh, ClothingDataName);
+	if (!ClothingData)
+	{
+		OutErrorMessage = FString::Printf(TEXT("No clothing data entry named '%s' on SkeletalMesh '%s'. Call AddClothingData first."),
+			*ClothingDataName.ToString(),
+			*SkeletalMesh->GetPathName()
+		);
+		return false;
+	}
+
+	return FSkeletalMeshClothingSystemUtilities::AssignClothingToSection(SkeletalMesh, ClothingData, LODIndex, SectionIndex, ClothingLODIndex, &OutErrorMessage);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool USkeletalMeshEditorSubsystem::UnbindClothingDataFromSection(
+	USkeletalMesh* SkeletalMesh,
+	int32 LODIndex,
+	int32 SectionIndex,
+	FString& OutErrorMessage)
+{
+	OutErrorMessage.Reset();
+
+	if (!SkeletalMesh)
+	{
+		OutErrorMessage = TEXT("SkeletalMesh is null.");
+		return false;
+	}
+
+	if (UClothingAssetBase* ClothingData = SkeletalMesh->GetSectionClothingAsset(LODIndex, SectionIndex))
+	{
+		if (!FSkeletalMeshClothingSystemUtilities::RemoveClothingFromSection(SkeletalMesh, LODIndex, SectionIndex, &OutErrorMessage))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
