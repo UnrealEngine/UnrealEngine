@@ -35,7 +35,7 @@ namespace UE::StateTree::Compiler::Private
 	class FCompilerManagerImpl;
 }
 
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FStateTreeEditorBreakpoint
 {
 	GENERATED_BODY()
@@ -48,11 +48,11 @@ struct FStateTreeEditorBreakpoint
 	}
 
 	/** Unique Id of the Node or State associated to the breakpoint. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	FGuid ID;
 
 	/** The event type that should trigger the breakpoint (e.g. OnEnter, OnExit, etc.). */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	EStateTreeBreakpointType BreakpointType = EStateTreeBreakpointType::Unset;
 };
 
