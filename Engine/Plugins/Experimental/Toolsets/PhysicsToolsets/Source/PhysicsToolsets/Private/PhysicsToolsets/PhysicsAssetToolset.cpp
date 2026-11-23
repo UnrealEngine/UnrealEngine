@@ -714,12 +714,20 @@ void UPhysicsAssetToolset::RemoveConstraint(
 
 UPhysicsAssetEditorSubsystem* UPhysicsAssetToolset::GetSubsystem()
 {
-	// the module is only linked, not started, until something loads it through the module
-	// manager, and its editor subsystem is only created when it is started
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			TEXT("The physics asset editor subsystem is not available."));
+		return nullptr;
+	}
+
+	// UnrealEd only loads PhysicsAssetEditor once something opens a physics asset, so in a fresh
+	// editor the subsystem does not exist yet and every call through here would hand back null
+	// make sure we load the module ourselves instead of asking the caller to open an asset first
 	FModuleManager::Get().LoadModule(TEXT("PhysicsAssetEditor"));
 
 	UPhysicsAssetEditorSubsystem* Subsystem =
-		GEditor ? GEditor->GetEditorSubsystem<UPhysicsAssetEditorSubsystem>() : nullptr;
+		GEditor->GetEditorSubsystem<UPhysicsAssetEditorSubsystem>();
 	if (!Subsystem)
 	{
 		UKismetSystemLibrary::RaiseScriptError(
