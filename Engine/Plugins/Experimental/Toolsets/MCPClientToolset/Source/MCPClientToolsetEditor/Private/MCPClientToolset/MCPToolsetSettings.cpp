@@ -10,7 +10,7 @@
 
 UMCPToolsetSettings::UMCPToolsetSettings()
 {
-	CategoryName = TEXT("Plugins");
+	CategoryName = TEXT("AgenticWorkflows");
 	SectionName  = TEXT("MCP Toolset Servers");
 }
 
