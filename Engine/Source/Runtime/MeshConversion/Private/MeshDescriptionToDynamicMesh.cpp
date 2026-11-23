@@ -522,11 +522,18 @@ void FMeshDescriptionToDynamicMesh::Convert(const FMeshDescription* MeshIn, FDyn
 			if (FSkeletalMeshAttributes::IsMorphTargetAttribute(InAttributeName))
 			{
 				const FName MorphTargetName = FSkeletalMeshAttributes::GetMorphTargetNameFromAttribute(InAttributeName);
-				
+
+				// Skip morph targets not stored as position deltas (e.g. old format), the copy tasks below don't check.
+				TVertexAttributesConstRef<FVector3f> MorphTargetPositionDeltas = Attributes.GetVertexMorphPositionDelta(MorphTargetName);
+				if (!ensureMsgf(MorphTargetPositionDeltas.IsValid(), TEXT("Invalid morph target attribute '%s'"), *MorphTargetName.ToString()))
+				{
+					return;
+				}
+
 				FDynamicMeshMorphTargetAttribute *MorphTargetAttribute = new FDynamicMeshMorphTargetAttribute(&MeshOut);
 				MorphTargetAttribs.Add({
-					Attributes.GetVertexMorphPositionDelta(MorphTargetName),
-					MorphTargetAttribute                    
+					MorphTargetPositionDeltas,
+					MorphTargetAttribute
 				});
 				
 				MeshOut.Attributes()->AttachMorphTargetAttribute(MorphTargetName, MorphTargetAttribute);
