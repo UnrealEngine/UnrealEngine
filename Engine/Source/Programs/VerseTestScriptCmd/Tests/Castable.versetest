@@ -857,6 +857,40 @@ assert_valid:
                 U := PickAlias(X)
                 if (Z := U[X]) {}
 
+# A type variable introduced by `where` stands for no single type that could
+# be chosen as its value, so is not castable, whatever its bound.  Only an
+# explicit type parameter is.
+assert_semantic_error(3678):
+    class1 := class {}
+    F(X:t, Y:class1 where t:castable_subtype(class1))<decides>:t = t[Y]
+
+assert_valid:
+    class1 := class {}
+    F(Y:class1, t:castable_subtype(class1))<decides>:t = t[Y]
+
+assert_semantic_error(3509, 3509):
+    class1 := class {}
+    p(u:castable_subtype(class1)) := class {}
+    F(X:t where t:castable_subtype(class1)):p(t) = p(t){}
+
+assert_valid:
+    class1 := class {}
+    p(u:castable_subtype(class1)) := class {}
+    F(t:castable_subtype(class1)):p(t) = p(t){}
+
+# The bound is still required of what the variable is inferred as, though.
+assert_semantic_error(3509):
+    class1 := class {}
+    p(u:type) := class(class1) {}
+    F(X:t where t:castable_subtype(class1)):void = {}
+    G():void = F(p(int){})      # 3509 - p(int) is not castable
+
+assert_valid:
+    class1 := class {}
+    class2 := class(class1) {}
+    F(X:t where t:castable_subtype(class1)):void = {}
+    G():void = F(class2{})
+
 #####################
 # Dynamic casts require a castable type.  That is a type literal of a non-parametric class (or of
 # an alias of one), or a type constrained by `castable_subtype`.  A plain `subtype(c)` may hide a
@@ -1054,18 +1088,19 @@ assert_valid:
         U:castable_subtype(T) = T
         U[X]
 
-# A `where` clause may give its bound through a type alias.
+# A `where` clause may give its bound through a type alias.  The bound shows
+# in what a value of the variable's type may be passed as.
 assert_valid:
     c := class:
     castable_c := castable_subtype(c)
-    F(X:t where t:castable_c):void =
-        Y:castable_subtype(c) = t
+    G(Y:u where u:castable_subtype(c)):void = {}
+    F(X:t where t:castable_c):void = G(X)
 
 assert_valid:
     c := class:
     castable_sub(u:subtype(c)) := castable_subtype(u)
-    F(X:t where t:castable_sub(c)):void =
-        Y:castable_subtype(c) = t
+    G(Y:u where u:castable_subtype(c)):void = {}
+    F(X:t where t:castable_sub(c)):void = G(X)
 
 assert_semantic_error(3509):
     c := class:

@@ -718,9 +718,9 @@ assert:
     CycleBaseType{}.X = 3
 
 # Only a function's type parameter has a value at runtime.
-assert_semantic_error(3552):
+assert_semantic_error(3545):
     base := class:
-    F(X:t where t:concrete_subtype(base)):base = t{}    # 3552 - t is erased
+    F(X:t where t:concrete_subtype(base)):base = t{}    # 3545 - t is not concrete, standing for no single type
 
 assert_semantic_error(3552):
     base := class:

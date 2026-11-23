@@ -5821,6 +5821,11 @@ ETypeConstraintFlags SemanticTypeUtils::TypeLiteralConstraints(const CNormalType
     {
         return ETypeConstraintFlags::None;
     }
+    if (const CTypeVariable* TypeVariable = Type.AsNullable<CTypeVariable>();
+        TypeVariable && !TypeVariable->_ExplicitParam)
+    {
+        return ETypeConstraintFlags::None;
+    }
     return PositiveTypeConstraints(Type);
 }
 

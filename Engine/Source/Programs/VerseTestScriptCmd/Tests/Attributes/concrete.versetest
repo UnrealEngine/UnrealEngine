@@ -281,3 +281,16 @@ assert_valid:
     class2 := class<concrete>(class1) {}
     F(t:castable_subtype(u) where u:concrete_subtype(class1)):void = {}
     G():void = F(class2)   # class2 is a non-parametric class, so castable
+
+# A type variable introduced by `where` stands for no single type that could
+# be chosen as its value, so is not concrete, whatever its bound.  Only an
+# explicit type parameter is.
+assert_semantic_error(3509, 3509):
+    class1 := class {}
+    p(u:concrete_subtype(class1)) := class {}
+    F(X:t where t:concrete_subtype(class1)):p(t) = p(t){}
+
+assert_valid:
+    class1 := class {}
+    p(u:concrete_subtype(class1)) := class {}
+    F(t:concrete_subtype(class1)):p(t) = p(t){}

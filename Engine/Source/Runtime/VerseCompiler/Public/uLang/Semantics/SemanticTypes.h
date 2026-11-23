@@ -1658,7 +1658,7 @@ namespace SemanticTypeUtils
     VERSECOMPILER_API ETypeConstraintFlags PositiveTypeConstraints(const CNormalType& Type);
     /// The constraints satisfied by a type literal denoting exactly `Type`.
     /// Those of `PositiveTypeConstraints`, except that the type literal `false`
-    /// satisfies none.
+    /// satisfies none, nor does an implicit type variable.
     VERSECOMPILER_API ETypeConstraintFlags TypeLiteralConstraints(const CTypeBase& Type);
     VERSECOMPILER_API ETypeConstraintFlags TypeLiteralConstraints(const CNormalType& Type);
     /// As above, for a type literal written in `ReferencingScope`.
