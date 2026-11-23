@@ -549,7 +549,7 @@ public:
 	using FSoundWaveClientPtr = ISoundWaveClient*;
 
 #if WITH_EDITORONLY_DATA
-	/** Specify a sound to use for the baked analysis. Will default to this USoundWave if not set. */
+	/** Specify a sound to use for the baked analysis (bEnableBakedFFTAnalysis, bEnableAmplitudeEnvelopeAnalysis). Will default to this USoundWave if not set. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	TObjectPtr<USoundWave> OverrideSoundToUseForAnalysis;
 
@@ -560,39 +560,45 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	uint8 TreatFileAsLoopingForAnalysis : 1;
 
-	/** Whether or not to enable cook-time baked FFT analysis. */
+	/**
+	 * Whether to bake a spectrum of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedFFTData).
+	 * To measure a sound's spectrum, use UConstantQNRT instead.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT")
 	uint8 bEnableBakedFFTAnalysis : 1;
 
-	/** Whether or not to enable cook-time amplitude envelope analysis. */
+	/**
+	 * Whether to bake an amplitude envelope of this wave into the asset, for gameplay to read while it plays (UAudioComponent::GetCookedEnvelopeData).
+	 * To measure a sound's level over time, use UAudioAnalysisSubsystem::AnalyzeSoundWaves with bAnalyzeLoudnessCurve instead.
+	 */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope")
 	uint8 bEnableAmplitudeEnvelopeAnalysis : 1;
 
-	/** The FFT window size to use for fft analysis. */
+	/** The FFT window size of the baked FFT analysis. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	ESoundWaveFFTSize FFTSize;
 
-	/** How many audio frames analyze at a time. */
+	/** How many audio frames the baked FFT analysis measures at a time. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 FFTAnalysisFrameSize;
 
-	/** Attack time in milliseconds of the spectral envelope follower. */
+	/** Attack time in milliseconds of the baked FFT analysis' spectral envelope follower. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisAttackTime;
 
-	/** Release time in milliseconds of the spectral envelope follower. */
+	/** Release time in milliseconds of the baked FFT analysis' spectral envelope follower. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisReleaseTime;
 
-	/** How many audio frames to average a new envelope value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
+	/** How many audio frames the baked envelope averages for each value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 EnvelopeFollowerFrameSize;
 
-	/** The attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
+	/** The baked envelope's attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerAttackTime;
 
-	/** The release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
+	/** The baked envelope's release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerReleaseTime;
 #endif // WITH_EDITORONLY_DATA
@@ -601,15 +607,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
 	FSoundModulationDefaultRoutingSettings ModulationSettings;
 
-	/** The frequencies (in hz) to analyze when doing baked FFT analysis. */
+	/** The frequencies (in Hz) the baked FFT analysis measures. To measure a spectrum yourself, see bEnableBakedFFTAnalysis. */
 	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	TArray<float> FrequenciesToAnalyze;
 
-	/** The cooked spectral time data. */
+	/** The spectrum baked by bEnableBakedFFTAnalysis. */
 	UPROPERTY()
 	TArray<FSoundWaveSpectralTimeData> CookedSpectralTimeData;
 
-	/** The cooked cooked envelope data. */
+	/** The envelope baked by bEnableAmplitudeEnvelopeAnalysis. */
 	UPROPERTY()
 	TArray<FSoundWaveEnvelopeTimeData> CookedEnvelopeTimeData;
 
@@ -1421,6 +1427,7 @@ private:
 public:
 
 #if WITH_EDITOR
+	/** Logs the baked spectrum and envelope, as au.DumpBakedAnalysisData does. */
 	ENGINE_API void LogBakedData();
 
 	/** Returns if an async task for a certain platform has finished. */
