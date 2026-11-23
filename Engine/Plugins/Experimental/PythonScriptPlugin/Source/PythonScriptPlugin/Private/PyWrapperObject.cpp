@@ -1571,6 +1571,141 @@ bool FPyWrapperObjectMetaData::IsClassDeprecated(FPyWrapperObject* Instance, FSt
 	return IsClassDeprecated(Py_TYPE(Instance), OutDeprecationMessage);
 }
 
+namespace PyInterfaceUtil
+{
+
+/**
+ * Find the original declaration of an event: the interface function if the class or one of its parents
+ * implements an interface declaring it, otherwise the function on the topmost class that defines it.
+ *
+ * An override is a copy of the function it overrides and keeps no link to it, so comparing declarations
+ * is the only way to tell whether two overrides belong to the same event.
+ */
+const UFunction* FindEventDeclaration(const UClass* InClass, const UFunction* InFunc)
+{
+	if (InFunc->GetOwnerClass()->HasAnyClassFlags(CLASS_Interface))
+	{
+		return InFunc;
+	}
+
+	const FName FuncName = InFunc->GetFName();
+	const UFunction* Declaration = InFunc;
+	for (const UClass* Class = InClass; Class; Class = Class->GetSuperClass())
+	{
+		for (const FImplementedInterface& Interface : Class->Interfaces)
+		{
+			if (const UFunction* InterfaceFunc = Interface.Class ? Interface.Class->FindFunctionByName(FuncName) : nullptr)
+			{
+				return InterfaceFunc;
+			}
+		}
+
+		const UFunction* ClassFunc = Class->FindFunctionByName(FuncName, EIncludeSuperFlag::ExcludeSuper);
+		if (ClassFunc && ClassFunc->GetOwnerClass() == Class)
+		{
+			Declaration = ClassFunc;
+		}
+	}
+	return Declaration;
+}
+
+/**
+ * Whether a script class may implement the interface. Uses the same rules as
+ * FKismetEditorUtilities::IsClassABlueprintImplementableInterface, which can't be called from here because it
+ * lives in an editor module.
+ */
+bool CanScriptImplementInterface(const UClass* InInterfaceClass)
+{
+	static const FName CannotImplementInterfaceInBlueprintKey = TEXT("CannotImplementInterfaceInBlueprint");
+	static const FName IsBlueprintBaseKey = TEXT("IsBlueprintBase");
+
+	if (!InInterfaceClass->HasAnyClassFlags(CLASS_Interface) || InInterfaceClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		return false;
+	}
+	if (InInterfaceClass->HasMetaData(CannotImplementInterfaceInBlueprintKey))
+	{
+		return false;
+	}
+	if (InInterfaceClass->HasMetaDataHierarchical(IsBlueprintBaseKey))
+	{
+		return InInterfaceClass->GetBoolMetaDataHierarchical(IsBlueprintBaseKey);
+	}
+
+	// With no IsBlueprintBase metadata, the interface can be implemented if it declares at least one event.
+	// UHT only allows events on interfaces that script can implement.
+	for (TFieldIterator<UFunction> FuncIt(InInterfaceClass, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+	{
+		if (FuncIt->HasAnyFunctionFlags(FUNC_BlueprintEvent))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * The class that lists the interface, or one it derives from, in its ProhibitedInterfaces metadata: the parent
+ * class or one of its ancestors. Null if none does. Ancestors are checked because a Python parent class has no
+ * metadata of its own, so a prohibition on a C++ class above it would otherwise be skipped.
+ */
+const UClass* FindInterfaceProhibitor(const UClass* InParentClass, const UClass* InInterfaceClass)
+{
+	static const FName ProhibitedInterfacesKey = TEXT("ProhibitedInterfaces");
+	for (const UClass* Class = InParentClass; Class; Class = Class->GetSuperClass())
+	{
+		if (!Class->HasMetaData(ProhibitedInterfacesKey))
+		{
+			continue;
+		}
+
+		TArray<FString> ProhibitedNames;
+		Class->GetMetaData(ProhibitedInterfacesKey).ParseIntoArray(ProhibitedNames, TEXT(","), true);
+		for (FString& ProhibitedName : ProhibitedNames)
+		{
+			// Names are listed with their C++ prefix, as "IMyInterface", so drop the first character to get the
+			// class name. The interface is prohibited if it is that interface or a child of it.
+			ProhibitedName.TrimStartAndEndInline();
+			const FStringView ProhibitedClassName = FStringView(ProhibitedName).RightChop(1);
+			for (const UClass* InterfaceClass = InInterfaceClass; InterfaceClass; InterfaceClass = InterfaceClass->GetSuperClass())
+			{
+				if (InterfaceClass->GetName() == ProhibitedClassName)
+				{
+					return Class;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+/**
+ * Whether a plain Python method takes the same number of input parameters as the event (not counting self),
+ * which suggests it was meant to override the event. Returns true if the method's parameters can't be inspected.
+ */
+bool CouldOverride(PyObject* InPyFunc, const UFunction* InEvent)
+{
+	TArray<FString> ArgNames;
+	if (!PyUtil::InspectFunctionArgs(InPyFunc, ArgNames))
+	{
+		PyErr_Clear();
+		return true;
+	}
+
+	int32 NumEventInputs = 0;
+	for (TFieldIterator<FProperty> ParamIt(InEvent); ParamIt; ++ParamIt)
+	{
+		if (PyUtil::IsInputParameter(*ParamIt))
+		{
+			++NumEventInputs;
+		}
+	}
+
+	return ArgNames.Num() - 1 == NumEventInputs;
+}
+
+} // namespace PyInterfaceUtil
+
 class FPythonGeneratedClassBuilder
 {
 public:
@@ -1610,6 +1745,248 @@ public:
 		NewClass->SetSuperStruct(InSuperClass);
 	}
 
+	/** What AddImplementedInterfacesFromBases does with an interface the class isn't allowed to implement. */
+	enum class ERefusedInterface : uint8
+	{
+		/** Fail, with a Python error. */
+		Fail,
+		/** Log the error and build the class without the interface. */
+		Drop,
+	};
+
+	/**
+	 * Add each Unreal interface listed among the Python type's bases, after the first, to the interfaces the
+	 * new class implements. Call before adding functions, so that a method can override an interface's event.
+	 * Returns false and sets a Python error if an interface is refused and InRefused is Fail.
+	 */
+	bool AddImplementedInterfacesFromBases(const ERefusedInterface InRefused)
+	{
+		const UClass* SuperClass = NewClass->GetSuperClass();
+		const Py_ssize_t NumBases = PyTuple_Size(PyType->tp_bases);
+		for (Py_ssize_t BaseIndex = 0; BaseIndex < NumBases; ++BaseIndex)
+		{
+			PyTypeObject* BasePyType = (PyTypeObject*)PyTuple_GetItem(PyType->tp_bases, BaseIndex);
+			if (BasePyType == PyType->tp_base)
+			{
+				continue;
+			}
+
+			// Skip bases that aren't Unreal types. They are plain Python mixins and add nothing to the Unreal class.
+			UClass* BaseClass = FPyWrapperObjectMetaData::GetClass(BasePyType);
+			if (!BaseClass)
+			{
+				continue;
+			}
+
+			// A Python type derives from its first Unreal class only, so ignore any other class base. Warn about it
+			// unless it is an ancestor of the first, which adds nothing anyway. It is a warning, not an error,
+			// because existing scripts may list extra class bases.
+			if (!BaseClass->HasAnyClassFlags(CLASS_Interface))
+			{
+				if (!SuperClass->IsChildOf(BaseClass))
+				{
+					UE_LOGF(LogPython, Warning, "%ls: Base '%ls' is ignored. A Python type derives from one Unreal class only, its first Unreal base '%ls'; any other Unreal base must be an interface.",
+						*PyUtil::GetCleanTypename(PyType), *BaseClass->GetName(), *SuperClass->GetName());
+				}
+				continue;
+			}
+
+			if (!AddImplementedInterface(BaseClass, BasePyType))
+			{
+				if (InRefused == ERefusedInterface::Fail)
+				{
+					return false;
+				}
+
+				PyUtil::LogPythonError();
+				const FString PythonTypeName = PyUtil::GetCleanTypename(PyType);
+				UE_LOGF(LogPython, Warning,
+					"'%ls' no longer implements interface '%ls' after its parent class was redefined. Define '%ls' again in Python to fix it.",
+					*PythonTypeName, *BaseClass->GetName(), *PythonTypeName);
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * Add an Unreal interface listed as a Python base to the interfaces the new class implements. This lets
+	 * the class override the interface's Blueprint events, and makes ImplementsInterface return true for it.
+	 * Returns false and sets a Python error if the class isn't allowed to implement the interface.
+	 */
+	bool AddImplementedInterface(UClass* InInterfaceClass, PyTypeObject* InInterfacePyType)
+	{
+		// Nothing to add if the parent already implements it. Its events are found through the parent. It is
+		// still recorded, so that a plain method named like one of its events is refused as for any other.
+		const UClass* SuperClass = NewClass->GetSuperClass();
+		if (SuperClass->ImplementsInterface(InInterfaceClass))
+		{
+			RelistedInterfaces.Emplace(InInterfaceClass, InInterfacePyType);
+			return true;
+		}
+
+		if (!PyInterfaceUtil::CanScriptImplementInterface(InInterfaceClass))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Interface '%s' cannot be implemented outside C++"), *InInterfaceClass->GetName()));
+			return false;
+		}
+		if (const UClass* Prohibitor = PyInterfaceUtil::FindInterfaceProhibitor(SuperClass, InInterfaceClass))
+		{
+			PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("'%s' does not allow its subclasses to implement interface '%s'"), *Prohibitor->GetName(), *InInterfaceClass->GetName()));
+			return false;
+		}
+
+		// Unreal finds events by name, and an interface the class lists is searched before its parent. An event
+		// whose name the parent or another listed interface already uses for a different event would take over
+		// calls to that event, so refuse the interface. Names are compared as Unreal names, whatever the events
+		// are called in Python.
+		for (TFieldIterator<UFunction> FuncIt(InInterfaceClass, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+		{
+			const UFunction* InterfaceFunc = *FuncIt;
+			if (!InterfaceFunc->HasAnyFunctionFlags(FUNC_BlueprintEvent))
+			{
+				continue;
+			}
+
+			const UClass* OtherOwner = nullptr;
+			if (const UFunction* InheritedFunc = SuperClass->FindFunctionByName(InterfaceFunc->GetFName()))
+			{
+				const UFunction* InheritedDeclaration = PyInterfaceUtil::FindEventDeclaration(SuperClass, InheritedFunc);
+				if (InheritedDeclaration != InterfaceFunc)
+				{
+					OtherOwner = InheritedDeclaration->GetOwnerClass();
+				}
+			}
+			for (const TPair<const UClass*, PyTypeObject*>& DeclaredInterface : DeclaredInterfaces)
+			{
+				const UFunction* DeclaredFunc = DeclaredInterface.Key->FindFunctionByName(InterfaceFunc->GetFName());
+				if (!OtherOwner && DeclaredFunc && DeclaredFunc != InterfaceFunc)
+				{
+					OtherOwner = DeclaredFunc->GetOwnerClass();
+				}
+			}
+
+			if (OtherOwner)
+			{
+				PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Event '%s' of interface '%s' is also declared by '%s'; a class cannot implement both"),
+					*InterfaceFunc->GetName(), *InInterfaceClass->GetName(), *OtherOwner->GetName()));
+				return false;
+			}
+		}
+
+		NewClass->Interfaces.Emplace(InInterfaceClass, 0, /*bImplementedByK2*/true);
+		NewClass->ClassFlags |= (InInterfaceClass->ClassFlags & CLASS_ScriptInherit); // Same as the Blueprint compiler
+		DeclaredInterfaces.Emplace(InInterfaceClass, InInterfacePyType);
+		return true;
+	}
+
+	/**
+	 * Add an empty script function for each native interface event the class doesn't override.
+	 *
+	 * Calling Execute_ on an event with no override would find the interface's own function and run its
+	 * C++ implementation on an object that doesn't implement the interface in C++, which crashes. The empty
+	 * function returns the event's default outputs instead, the same as an unimplemented interface event in
+	 * a Blueprint.
+	 */
+	void AddInterfaceEventStubs()
+	{
+		for (const FImplementedInterface& Interface : NewClass->Interfaces)
+		{
+			if (!Interface.bImplementedByK2 || !Interface.Class)
+			{
+				continue;
+			}
+
+			for (TFieldIterator<UFunction> FuncIt(Interface.Class, EFieldIteratorFlags::IncludeSuper); FuncIt; ++FuncIt)
+			{
+				const UFunction* InterfaceFunc = *FuncIt;
+				if (!InterfaceFunc->HasAllFunctionFlags(FUNC_BlueprintEvent | FUNC_Native))
+				{
+					continue;
+				}
+
+				const UFunction* ExistingFunc = NewClass->FindFunctionByName(InterfaceFunc->GetFName());
+				if (ExistingFunc && ExistingFunc->GetOwnerClass() != InterfaceFunc->GetOwnerClass())
+				{
+					continue;
+				}
+
+				FObjectDuplicationParameters StubDuplicationParams(const_cast<UFunction*>(InterfaceFunc), NewClass);
+				StubDuplicationParams.DestName = InterfaceFunc->GetFName();
+				StubDuplicationParams.InternalFlagMask &= ~EInternalObjectFlags::Native;
+				UFunction* StubFunc = CastChecked<UFunction>(StaticDuplicateObjectEx(StubDuplicationParams));
+				StubFunc->FunctionFlags &= ~FUNC_Native;
+				StubFunc->SetNativeFunc(nullptr);
+				StubFunc->Script.Empty();
+				NewClass->AddFunctionToFunctionMap(StubFunc, StubFunc->GetFName());
+				StubFunc->Bind();
+				StubFunc->StaticLink(true);
+			}
+		}
+	}
+
+	/**
+	 * Check for plain methods that have the same name as an event but aren't marked as overriding it. Without
+	 * @unreal.ufunction(override=True), Python keeps such a method as an ordinary method that Unreal never
+	 * calls, and nothing reports it.
+	 *
+	 * A method named like an interface event is an error. A method named like a parent class event, with the
+	 * same parameters, only logs a warning, because a script may hide a parent event with a method of the same
+	 * name on purpose.
+	 *
+	 * Returns false and sets a Python error if a method is refused.
+	 */
+	bool ValidatePlainMethods()
+	{
+		const UClass* SuperClass = NewClass->GetSuperClass();
+
+		PyObject* FieldKey = nullptr;
+		PyObject* FieldValue = nullptr;
+		Py_ssize_t FieldIndex = 0;
+		while (PyDict_Next(PyType->tp_dict, &FieldIndex, &FieldKey, &FieldValue))
+		{
+			if (!PyFunction_Check(FieldValue))
+			{
+				continue;
+			}
+
+			const FString FieldName = PyUtil::PyObjectToUEString(FieldKey);
+			if (FieldName.StartsWith(TEXT("_")))
+			{
+				continue;
+			}
+
+			for (const TArray<TPair<const UClass*, PyTypeObject*>>* ListedInterfaces : { &DeclaredInterfaces, &RelistedInterfaces })
+			{
+				for (const TPair<const UClass*, PyTypeObject*>& ListedInterface : *ListedInterfaces)
+				{
+					const FName InterfaceFuncName = FPyWrapperObjectMetaData::ResolveFunctionName(ListedInterface.Value, *FieldName);
+					const UFunction* InterfaceFunc = ListedInterface.Key->FindFunctionByName(InterfaceFuncName);
+					if (InterfaceFunc && InterfaceFunc->HasAnyFunctionFlags(FUNC_BlueprintEvent))
+					{
+						PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Method '%s' is named like event '%s' of interface '%s' but does not override it; decorate it with @unreal.ufunction(override=True)"),
+							*FieldName, *InterfaceFunc->GetName(), *ListedInterface.Key->GetName()));
+						return false;
+					}
+				}
+			}
+
+			// Only warn for events declared in C++. A Python parent's methods are also events, and replacing
+			// one with a plain method in a subclass is normal Python. Also only warn when the method takes the
+			// event's parameters. A method with different parameters is a helper that happens to share the name.
+			const FName SuperFuncName = FPyWrapperObjectMetaData::ResolveFunctionName(PyType->tp_base, *FieldName);
+			const UFunction* SuperFunc = SuperClass->FindFunctionByName(SuperFuncName);
+			if (SuperFunc && SuperFunc->HasAnyFunctionFlags(FUNC_BlueprintEvent)
+				&& !Cast<UPythonGeneratedClass>(PyInterfaceUtil::FindEventDeclaration(SuperClass, SuperFunc)->GetOwnerClass())
+				&& PyInterfaceUtil::CouldOverride(FieldValue, SuperFunc))
+			{
+				UE_LOGF(LogPython, Warning, "%ls: Method '%ls' is named like event '%ls' of '%ls' but does not override it, so Unreal never calls it; decorate it with @unreal.ufunction(override=True)",
+					*PyUtil::GetCleanTypename(PyType), *FieldName, *SuperFunc->GetName(), *SuperFunc->GetOwnerClass()->GetName());
+			}
+		}
+
+		return true;
+	}
+
 	~FPythonGeneratedClassBuilder()
 	{
 		// If NewClass is still set at this point, if means Finalize wasn't called and we should destroy the partially built class
@@ -1626,6 +2003,10 @@ public:
 
 	UPythonGeneratedClass* Finalize(FPyObjectPtr InPyPostInitFunction)
 	{
+		// Add the stubs last, after every override has been added (including ones copied when re-parenting),
+		// so that only events with no override get one.
+		AddInterfaceEventStubs();
+
 		// Set the post-init function
 		NewClass->PyPostInitFunction = InPyPostInitFunction;
 		if (!NewClass->PyPostInitFunction)
@@ -1860,8 +2241,52 @@ public:
 		}
 
 		// Resolve the function name to match any previously exported functions from the parent type
-		const FName FuncName = FPyWrapperObjectMetaData::ResolveFunctionName(PyType->tp_base, *InFieldName);
+		FName FuncName = FPyWrapperObjectMetaData::ResolveFunctionName(PyType->tp_base, *InFieldName);
 		const UFunction* SuperFunc = SuperClass->FindFunctionByName(FuncName);
+
+		// Then look for an event with this name on each implemented interface. If two different declarations
+		// share the name, refuse the method: Unreal finds events by name, so one override would answer for both.
+		for (const TPair<const UClass*, PyTypeObject*>& DeclaredInterface : DeclaredInterfaces)
+		{
+			const UClass* InterfaceClass = DeclaredInterface.Key;
+			const FName InterfaceFuncName = FPyWrapperObjectMetaData::ResolveFunctionName(DeclaredInterface.Value, *InFieldName);
+			if (const UFunction* InterfaceFunc = InterfaceClass->FindFunctionByName(InterfaceFuncName))
+			{
+				// Finding the same event twice, for example through a child interface and its parent, is fine.
+				if (SuperFunc && PyInterfaceUtil::FindEventDeclaration(SuperClass, SuperFunc) != InterfaceFunc
+					&& SuperFunc != InterfaceFunc)
+				{
+					PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Method '%s' is declared by both '%s' and '%s'; a class cannot implement both"),
+						*InFieldName, *SuperFunc->GetOwnerClass()->GetName(), *InterfaceClass->GetName()));
+					return false;
+				}
+				SuperFunc = InterfaceFunc;
+				FuncName = InterfaceFuncName;
+			}
+		}
+
+		// If nothing matched, look through the interfaces the parent classes implement. These aren't in
+		// DeclaredInterfaces, so their events' Python names are resolved here, to the parent's override or to
+		// the interface's declaration.
+		for (const UClass* Class = SuperClass; Class && !SuperFunc; Class = Class->GetSuperClass())
+		{
+			for (const FImplementedInterface& Interface : Class->Interfaces)
+			{
+				PyTypeObject* InterfacePyType = Interface.Class ? FPyWrapperTypeRegistry::Get().GetWrappedClassType(Interface.Class) : nullptr;
+				if (!InterfacePyType)
+				{
+					continue;
+				}
+
+				const FName InterfaceFuncName = FPyWrapperObjectMetaData::ResolveFunctionName(InterfacePyType, *InFieldName);
+				if (const UFunction* InheritedFunc = SuperClass->FindFunctionByName(InterfaceFuncName))
+				{
+					SuperFunc = InheritedFunc;
+					FuncName = InterfaceFuncName;
+					break;
+				}
+			}
+		}
 		if (SuperFunc && !EnumHasAllFlags(InPyFuncDef->FuncFlags, EPyUFunctionDefFlags::Override))
 		{
 			PyUtil::SetPythonError(PyExc_Exception, PyType, *FString::Printf(TEXT("Method '%s' cannot override a method from the base type (did you forget to specify 'override=True'?)"), *InFieldName));
@@ -2241,6 +2666,12 @@ private:
 
 	FString ClassName;
 	PyTypeObject* PyType;
+
+	/** Each interface added by AddImplementedInterface, with the Python type that names its methods. */
+	TArray<TPair<const UClass*, PyTypeObject*>> DeclaredInterfaces;
+
+	/** Each interface listed as a base that the parent already implements, with the Python type that names its methods. */
+	TArray<TPair<const UClass*, PyTypeObject*>> RelistedInterfaces;
 	UPythonGeneratedClass* OldClass;
 	UPythonGeneratedClass* NewClass;
 };
@@ -2389,8 +2820,20 @@ UPythonGeneratedClass* UPythonGeneratedClass::GenerateClass(PyTypeObject* InPyTy
 		return nullptr;
 	}
 
+	// The first base must be a class, not an interface. Python uses the first base's memory layout for the type.
+	if (SuperClass->HasAnyClassFlags(CLASS_Interface))
+	{
+		PyUtil::SetPythonError(PyExc_Exception, InPyType, TEXT("The first base of this Python type is an interface; list a class first and interfaces after it"));
+		return nullptr;
+	}
+
 	// Builder used to generate the class
 	FPythonGeneratedClassBuilder PythonClassBuilder(SuperClass, InPyType);
+
+	if (!PythonClassBuilder.AddImplementedInterfacesFromBases(FPythonGeneratedClassBuilder::ERefusedInterface::Fail))
+	{
+		return nullptr;
+	}
 
 	// Add the functions to this class
 	// We have to process these first as properties may reference them as get/set functions
@@ -2418,6 +2861,11 @@ UPythonGeneratedClass* UPythonGeneratedClass::GenerateClass(PyTypeObject* InPyTy
 				}
 			}
 		}
+	}
+
+	if (!PythonClassBuilder.ValidatePlainMethods())
+	{
+		return nullptr;
 	}
 
 	// Add the properties to this class
@@ -2473,6 +2921,11 @@ UPythonGeneratedClass* UPythonGeneratedClass::ReparentClass(UPythonGeneratedClas
 {
 	// Builder used to generate the class
 	FPythonGeneratedClassBuilder PythonClassBuilder(InOldClass, InNewParent);
+
+	// Find the interfaces again rather than copying the old class's. The new parent may implement one of
+	// them already, or prohibit it. A refused interface is dropped rather than failing the re-parent, as
+	// reinstancing the parent would leave a class that wasn't re-parented pointing at the new parent anyway.
+	PythonClassBuilder.AddImplementedInterfacesFromBases(FPythonGeneratedClassBuilder::ERefusedInterface::Drop);
 
 	// Copy the data from the old class
 	if (!PythonClassBuilder.CopyFunctionsFromOldClass())
