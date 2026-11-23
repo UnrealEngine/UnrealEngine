@@ -3,14 +3,21 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Math/Box.h"
+#include "Misc/Guid.h"
 #include "Misc/Optional.h"
+#include "ToolsetCore/ToolsetProvider.h"
+#include "UObject/SoftObjectPath.h"
 #include "WorldPartition/ActorDescContainer.h"
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartitionBlueprintLibrary.generated.h"
 
+class AActor;
+class FLoaderAdapterActorList;
 class FWorldPartitionActorDesc;
 class FWorldPartitionActorDescInstance;
+class UActorDescContainerInstance;
 class UWorldPartition;
 class UDataLayerManager;
 
@@ -93,8 +100,11 @@ struct FActorDesc
 	TArray<FSoftObjectPath> DataLayerAssets;
 };
 
+/**
+ * World Partition of the editor world for scripts: actor descriptors, actor loading and pinning, world bounds.
+ */
 UCLASS(MinimalAPI)
-class UWorldPartitionBlueprintLibrary : public UBlueprintFunctionLibrary
+class UWorldPartitionBlueprintLibrary : public UBlueprintFunctionLibrary, public IToolsetProvider
 {
 	GENERATED_BODY()
 
@@ -141,16 +151,18 @@ public:
 	static void UnloadActors(const TArray<FGuid>& InActorsToUnload);
 
 	/**
-	 * Pin actors
+	 * Pins the actors with these GUIDs (FActorDesc.Guid) so the editor world's World Partition keeps them loaded until UnpinActors.
+	 * Refused while play-in-editor runs. Raises once for every actor still unloaded afterwards.
 	 */
-	UFUNCTION(BlueprintCallable, Category="World Partition", meta=(DevelopmentOnly))
-	static void PinActors(const TArray<FGuid>& InActorsToPin);
+	UFUNCTION(BlueprintCallable, Category="World Partition", meta=(DevelopmentOnly, AICallable, AIAccessMode="Write"))
+	static ENGINE_API void PinActors(const TArray<FGuid>& InActorsToPin);
 
 	/**
-	 * Unpin actors
+	 * Unpins the actors with these GUIDs whoever pinned them, the Outliner included, so editor streaming may unload them again.
+	 * Refused while play-in-editor runs.
 	 */
-	UFUNCTION(BlueprintCallable, Category="World Partition", meta=(DevelopmentOnly))
-	static void UnpinActors(const TArray<FGuid>& InActorsToUnpin);
+	UFUNCTION(BlueprintCallable, Category="World Partition", meta=(DevelopmentOnly, AICallable, AIAccessMode="Write"))
+	static ENGINE_API void UnpinActors(const TArray<FGuid>& InActorsToUnpin);
 
 	/**
 	 * Gets all the actor descriptors into the provided array, recursing into actor containers.
