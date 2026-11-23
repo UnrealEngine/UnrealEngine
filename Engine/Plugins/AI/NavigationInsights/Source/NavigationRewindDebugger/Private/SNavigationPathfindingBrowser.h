@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Containers/Map.h"
+
+#include "NavigationObjectResolver.h"
+#include "NavigationPathfindingViewModel.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SListView.h"
+
+class FNavigationEventReadModel;
+class SExpandableArea;
+template <typename OptionType> class SComboBox;
+
+struct FNavigationPathfindingQueryRow
+{
+	FNavigationPathfindingQueryKey Key;
+	FNavigationPathfindingViewModel::FQueryPtr Query;
+};
+
+/** Recorded-owner browsing does not depend on live objects or object-channel track discovery. */
+class SNavigationPathfindingBrowser : public SCompoundWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SNavigationPathfindingBrowser)
+	{
+	}
+		SLATE_ARGUMENT(TSharedPtr<FNavigationEventReadModel>, Model)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& Arguments);
+	virtual void Tick(const FGeometry& Geometry, double CurrentTime, float DeltaTime) override;
+	void CollectDiagnostics(TArray<FString>& OutLines) const;
+	/** True when the requester's object is in the open trace, so it can be selected in the Rewind Debugger. */
+	static bool CanOpenOwnerObject(FNavigationEventReadModel& Model, TOptional<uint64> OwnerId, uint64 Generation);
+	/** Selects the requester's object and track in the Rewind Debugger and filters the recorded pathfinds to it. */
+	static bool OpenOwnerObject(FNavigationEventReadModel& Model, uint64 OwnerId, uint64 Generation);
+
+private:
+#if WITH_DEV_AUTOMATION_TESTS
+	friend class FNavigationPathfindingBrowserRangeTest;
+	friend class FNavigationPathfindingBrowserFitTest;
+	friend class FNavigationPathfindingWidgetTest;
+	friend class FNavigationPathfindingConnectionsTest;
+	friend class FNavigationPathfindingClickPathCommand;
+#endif
+	void RefreshRows();
+	void OnQuerySelectedFromList(FNavigationPathfindingQueryKey Key);
+	FReply ShowMoreQueries();
+	TSharedRef<SWidget> GenerateOwnerWidget(TSharedPtr<FNavigationPathfindingOwnerRow> Owner);
+	FNavigationFocusTarget GetOwnerFocusTarget(uint64 OwnerId) const;
+	TSharedRef<ITableRow> GenerateRow(TSharedPtr<FNavigationPathfindingQueryRow> Row, const TSharedRef<STableViewBase>& Owner);
+	void SelectOwner(TSharedPtr<FNavigationPathfindingOwnerRow> Owner, ESelectInfo::Type SelectInfo);
+	FText GetOwnerText() const;
+	bool CanOpenOwner() const;
+	FReply OpenOwner();
+	TSharedPtr<FNavigationEventReadModel> Model;
+	TArray<TSharedPtr<FNavigationPathfindingOwnerRow>> Owners;
+	TMap<uint64, FNavigationFocusTarget> OwnerFocusTargets;
+	TArray<TSharedPtr<FNavigationPathfindingQueryRow>> Rows;
+	TSharedPtr<SComboBox<TSharedPtr<FNavigationPathfindingOwnerRow>>> OwnerSelector;
+	TSharedPtr<SListView<TSharedPtr<FNavigationPathfindingQueryRow>>> QueryList;
+	TSharedPtr<SExpandableArea> Section;
+	ENavigationPathfindingResultFilter ResultFilter = ENavigationPathfindingResultFilter::All;
+	uint64 CachedBuilds = MAX_uint64;
+	uint64 CachedSelection = MAX_uint64;
+	FNavigationPathfindingQueryKey ObservedSelectedQuery;
+	/** The navmesh whose pathfinds the rows list; zero lists every recorded pathfind. */
+	uint64 CachedMeshId = MAX_uint64;
+	uint64 Generation = MAX_uint64;
+	int32 MatchingQueries = 0;
+	int32 DisplayQueryLimit = 0;
+	int32 InRangeQueries = 0;
+	int32 ResultCounts[4] = {};
+	double RangeBegin = -DBL_MAX;
+	double RangeEnd = DBL_MAX;
+	int32 RowBuilds = 0;
+};

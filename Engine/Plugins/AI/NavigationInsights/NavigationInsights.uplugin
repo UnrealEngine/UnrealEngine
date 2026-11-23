@@ -1,0 +1,40 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Navigation Insights",
+	"Description": "Navigation history, events and metrics in the Rewind Debugger.",
+	"Category": "Insights",
+	"CreatedBy": "Epic Games, Inc.",
+	"EnabledByDefault": false,
+	"CanContainContent": false,
+	"IsBetaVersion": true,
+	"Plugins": [
+		{
+			"Name": "EntityFramework",
+			"Enabled": true
+		},
+		{
+			"Name": "GameplayInsights",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		}
+	],
+	"Modules": [
+		{
+			"Name": "NavigationInsightsRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "PostEngineInit"
+		},
+		{
+			"Name": "NavigationRewindDebugger",
+			"Type": "Editor",
+			"LoadingPhase": "PreDefault"
+		}
+	]
+}

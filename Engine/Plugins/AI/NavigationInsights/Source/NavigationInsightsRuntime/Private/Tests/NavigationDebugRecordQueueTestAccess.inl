@@ -1,0 +1,19 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "NavigationInsightsRuntimePrivate.h"
+
+uint64 UE::Navigation::FNavigationInsightsTestAccess::GetAllocatedSize(const FNavigationDebugRecordQueue& Queue)
+{
+	uint64 Bytes = Queue.Records.GetAllocatedSize() + Queue.Dropped.GetAllocatedSize();
+	for (const FNavigationDebugRecord& Record : Queue.Records)
+	{
+		Bytes += Record.Text.GetAllocatedSize() + Record.Polygon.Data.GetAllocatedSize();
+	}
+
+	return Bytes;
+}
+
+int32 UE::Navigation::FNavigationInsightsTestAccess::GetDroppedOwnerCount(const FNavigationDebugRecordQueue& Queue)
+{
+	return Queue.Dropped.Num();
+}
