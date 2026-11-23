@@ -15,7 +15,7 @@ struct FIKRetargetWeaponGoalsOpSettings : public FIKRetargetOpSettingsBase
 {
 	GENERATED_BODY()
 
-	FIKRetargetWeaponGoalsOpSettings();
+	UE_API FIKRetargetWeaponGoalsOpSettings();
 
 	/* An ancillary weapon bone for the left hand.
 	 * This will be scaled with Weapon Scale. Defaults to "weapon_l". */
@@ -95,9 +95,9 @@ struct FIKRetargetWeaponGoalsOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Op Settings")
 	bool bSuppressMissingBoneWarnings = false;
 
-	virtual const UClass* GetControllerType() const override;
+	UE_API virtual const UClass* GetControllerType() const override;
 
-	virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
+	UE_API virtual void CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom) override;
 };
 
 
