@@ -95,6 +95,11 @@ bool FAjaMediaPlayer::Open(const FString& Url, const IMediaOptions* Options)
 		return false;
 	}
 
+	// Super::Open creates the GPU transfer textures from GetColorFormat, so it needs the color format of the source being opened.
+	// Close first so the previous input's callbacks have stopped reading the color format.
+	Close();
+	AjaColorFormat = (EAjaMediaSourceColorFormat)(Options->GetMediaOption(AjaMediaOption::ColorFormat, (int64)EAjaMediaSourceColorFormat::YUV2_8bit));
+
 	if (!Super::Open(Url, Options))
 	{
 		return false;
@@ -610,6 +615,13 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 			break;
 		}
 
+		// RGB 4:4:4 is decoded at SMPTE levels, in the frame buffer's 10-bit RGB word layout.
+		if (AjaColorFormat == EAjaMediaSourceColorFormat::RGB_10bit_444 && InVideoFrame.PixelFormat == AJA::EPixelFormat::PF_10BIT_RGB)
+		{
+			VideoSampleFormat = EMediaTextureSampleFormat::RGB10_LE;
+			EncodePixelFormat = EMediaIOCoreEncodePixelFormat::RGB10_LE;
+		}
+
 		if (bEncodeTimecodeInTexel && DecodedTimecode.IsSet() && InVideoFrame.bIsProgressivePicture)
 		{
 			FTimecode SetTimecode = DecodedTimecode.GetValue();
@@ -752,12 +764,13 @@ bool FAjaMediaPlayer::OnInputFrameReceived(const AJA::AJAInputFrameData& InInput
 				}
 			}
 		}
-
-		AjaThreadCurrentAncSample.Reset();
-		AjaThreadCurrentAncF2Sample.Reset();
-		AjaThreadCurrentAudioSample.Reset();
-		AjaThreadCurrentTextureSample.Reset();
 	}
+
+	// Also without video (a frame that failed the signal check): a paused input keeps delivering frames into the library's buffers.
+	AjaThreadCurrentAncSample.Reset();
+	AjaThreadCurrentAncF2Sample.Reset();
+	AjaThreadCurrentAudioSample.Reset();
+	AjaThreadCurrentTextureSample.Reset();
 
 	return true;
 }
@@ -844,8 +857,9 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 		}
 	}
 	{
-		AjaColorFormat = (EAjaMediaSourceColorFormat)(Options->GetMediaOption(AjaMediaOption::ColorFormat, (int64)EAjaMediaSourceColorFormat::YUV2_8bit));
-		switch (AjaColorFormat)
+		// The color format was read in Open, where the GPU transfer textures were created from it; reading the
+		// options again here (after a timecode detection) could pick up an edit made since.
+		switch (AjaColorFormat.load())
 		{
 		case EAjaMediaSourceColorFormat::YUV2_8bit:
 			if (AjaOptions.bUseKey)
@@ -867,6 +881,9 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 				AjaOptions.PixelFormat = AJA::EPixelFormat::PF_10BIT_YCBCR;
 			}
 			break;
+		case EAjaMediaSourceColorFormat::RGB_10bit_444:
+			AjaOptions.PixelFormat = AJA::EPixelFormat::PF_10BIT_RGB;
+			break;
 		default:
 			AjaOptions.PixelFormat = AJA::EPixelFormat::PF_8BIT_ARGB;
 			break;
@@ -878,6 +895,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 		AjaOptions.bUseAncillary = bUseAncillary = Options->GetMediaOption(AjaMediaOption::CaptureAncillary, false);
 		AjaOptions.bUseAudio = bUseAudio = Options->GetMediaOption(AjaMediaOption::CaptureAudio, false);
 		AjaOptions.bUseVideo = bUseVideo = Options->GetMediaOption(AjaMediaOption::CaptureVideo, true);
+		AjaOptions.bRGB444Signal = bUseVideo && AjaColorFormat == EAjaMediaSourceColorFormat::RGB_10bit_444;
 		AjaOptions.bUseAutoCirculating = Options->GetMediaOption(AjaMediaOption::CaptureWithAutoCirculating, true);
 		AjaOptions.bUseKey = false;
 		AjaOptions.bBurnTimecode = false;
@@ -976,19 +994,35 @@ void FAjaMediaPlayer::OnAutoDetected(TArray<FAjaDeviceProvider::FMediaIOConfigur
 			bConfigurationFound = true;
 			if (bAutoDetectVideoFormat)
 			{
-				VideoFrameRate = Configuration.Configuration.MediaMode.FrameRate;
-				FIntPoint Resolution = Configuration.Configuration.MediaMode.Resolution;
+				// The detector reads the first connector; on dual and quad link the track carries the format of the whole signal.
+				FMediaIOConfiguration DetectedConfiguration = Configuration.Configuration;
+				const EMediaIOTransportType TransportType = (EMediaIOTransportType)(Options->GetMediaOption(AjaMediaOption::TransportType, (int64)EMediaIOTransportType::SingleLink));
+				if (TransportType == EMediaIOTransportType::DualLink || TransportType == EMediaIOTransportType::QuadLink)
+				{
+					const EMediaIOQuadLinkTransportType QuadTransportType = (EMediaIOQuadLinkTransportType)(Options->GetMediaOption(AjaMediaOption::QuadTransportType, (int64)EMediaIOQuadLinkTransportType::SquareDivision));
+					const AJA::ETransportType AjaTransportType = TransportType == EMediaIOTransportType::DualLink ? AJA::ETransportType::TT_SdiDual
+						: QuadTransportType == EMediaIOQuadLinkTransportType::SquareDivision ? AJA::ETransportType::TT_SdiQuadSQ : AJA::ETransportType::TT_SdiQuadTSI;
+					AJA::FAJAVideoFormat VideoFormat = DetectedConfiguration.MediaMode.DeviceModeIdentifier;
+					// A YUV dual-link signal that isn't SMPTE 372 keeps the detected format; the input refuses it when it opens.
+					if (AJA::ConvertDetectedFormatForTransport(AjaTransportType, AjaColorFormat == EAjaMediaSourceColorFormat::RGB_10bit_444, VideoFormat))
+					{
+						DetectedConfiguration.MediaMode = AjaDeviceProvider::ToMediaMode(AJA::AJAVideoFormats::GetVideoFormat(VideoFormat));
+					}
+				}
+
+				VideoFrameRate = DetectedConfiguration.MediaMode.FrameRate;
+				FIntPoint Resolution = DetectedConfiguration.MediaMode.Resolution;
 
 				VideoTrackFormat.Dim = Resolution;
 				VideoTrackFormat.FrameRates = TRange<float>(VideoFrameRate.AsDecimal());
 				VideoTrackFormat.FrameRate = VideoFrameRate.AsDecimal();
-				VideoTrackFormat.TypeName = Configuration.Configuration.MediaMode.GetModeName().ToString();
-			
-				AjaOptions.VideoFormatIndex = Configuration.Configuration.MediaMode.DeviceModeIdentifier;
+				VideoTrackFormat.TypeName = DetectedConfiguration.MediaMode.GetModeName().ToString();
+
+				AjaOptions.VideoFormatIndex = DetectedConfiguration.MediaMode.DeviceModeIdentifier;
 				UE_LOGF(LogAjaMedia, Display, "New configuration was detected for AjaMediaPlayer: %ls", *VideoTrackFormat.TypeName);
 
 #if WITH_EDITOR
-				PublishAutoDetectedFormatToSource(Configuration.Configuration);
+				PublishAutoDetectedFormatToSource(DetectedConfiguration);
 #endif
 			}
 

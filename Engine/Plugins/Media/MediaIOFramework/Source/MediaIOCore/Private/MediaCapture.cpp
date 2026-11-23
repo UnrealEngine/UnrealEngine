@@ -516,6 +516,8 @@ EPixelFormat UMediaCapture::GetOutputPixelFormat() const
 	case EMediaCaptureConversionOperation::RGB10_TO_YUVv210_10BIT:
 		return EPixelFormat::PF_R32G32B32A32_UINT;
 	case EMediaCaptureConversionOperation::RGB10_TO_R210_444:
+	case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_444:
+	case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444:
 		return EPixelFormat::PF_R32_UINT;
 	case EMediaCaptureConversionOperation::CUSTOM:
 		return GetCustomOutputPixelFormat(DesiredPixelFormat);
