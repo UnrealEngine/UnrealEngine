@@ -806,9 +806,13 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 	FGeometryScriptCopyBonesFromMeshOptions Options,
 	UGeometryScriptDebug* Debug)
 {
-	// We can only perform this operation if there are source bones present. 
-	check(!SourceMeshBoneNames.IsEmpty());
-	
+	// We can only perform this operation if there are source bones present
+	if (SourceMeshBoneNames.IsEmpty())
+	{
+		AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("GetBoneCopyHierarchy_NoSourceBones", "Source has an empty bone attribute"));
+		return false;
+	}
+
 	OutBoneHierarchy.Reset();
 
 	// Check across all skin weight attributes which bones are bound to the mesh.
@@ -889,10 +893,16 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 		{
 			UsedBones.Add(BoneName);
 
+			// The root bone can itself be bound; it has no parent to walk up from.
+			if (BoneName == RootBone)
+			{
+				continue;
+			}
+
 			// Traverse up to the root bone. If OnlyBoundAndRoot is set, then each bone's parent is set to either a bone further up
 			// in the hierarchy that's actually bound, or the root.
 			FName ParentBone = OutBoneHierarchy[BoneName];
-			while (ParentBone != RootBone)
+			while (!ParentBone.IsNone() && ParentBone != RootBone)
 			{
 				if (Options.BonesToCopyFromSource == EBonesToCopyFromSource::OnlyBoundAndParents)
 				{
@@ -903,8 +913,14 @@ GetBoneCopyHierarchyAndReindexMeshIfNeeded(
 					// We found another bound bone, make this our new parent.
 					break;
 				}
-				
-				ParentBone = OutBoneHierarchy[ParentBone];
+
+				const FName* NextParent = OutBoneHierarchy.Find(ParentBone);
+				if (NextParent == nullptr)
+				{
+					// Bone with an out-of-range parent index; its chain ends here.
+					break;
+				}
+				ParentBone = *NextParent;
 			}
 
 			if (Options.BonesToCopyFromSource == EBonesToCopyFromSource::OnlyBoundAndRoot)
@@ -996,7 +1012,18 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 				EditMesh.EnableAttributes();
 			}
 
-			TConstArrayView<FName> SourceMeshBoneNames = ReadMesh.Attributes()->GetBoneNames()->GetAttribValues();
+			// Copying a mesh's bones onto itself would free the source bone attributes while copying from them,
+			// so read from a snapshot of them instead
+			const bool bCopyOntoSelf = SourceMesh == TargetMesh;
+			FDynamicMesh3 SelfBonesSnapshot;
+			if (bCopyOntoSelf)
+			{
+				SelfBonesSnapshot.EnableAttributes();
+				SelfBonesSnapshot.Attributes()->CopyBoneAttributes(*ReadMesh.Attributes());
+			}
+			const FDynamicMesh3& BoneSourceMesh = bCopyOntoSelf ? SelfBonesSnapshot : ReadMesh;
+
+			TConstArrayView<FName> SourceMeshBoneNames = BoneSourceMesh.Attributes()->GetBoneNames()->GetAttribValues();
 			TConstArrayView<int32> SourceMeshParentBoneIndices;
 			
 			// Check across all skin weight attributes which bones are bound to the mesh.
@@ -1004,14 +1031,14 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 			{
 				// Ensure that all required attributes on the source are defined, that all names and parent indices are valid, and that the bone
 				// hierarchy is consistent.
-				if (!ValidateBoneHierarchy(ReadMesh, Debug))
+				if (!ValidateBoneHierarchy(BoneSourceMesh, Debug))
 				{
 					return;
 				}
 		
 				// Target bone name attribute's existence has already been verified above with a call to HasBones, the source has been verified through
 				// ValidateBoneHierarchy.
-				SourceMeshParentBoneIndices = ReadMesh.Attributes()->GetBoneParentIndices()->GetAttribValues();
+				SourceMeshParentBoneIndices = BoneSourceMesh.Attributes()->GetBoneParentIndices()->GetAttribValues();
 			}
 
 			TMap<FName, FName> BoneHierarchy;
@@ -1020,12 +1047,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshBoneWeightFunctions::CopyBonesFromMesh(
 				// If the bone hierarchy wasn't set up, then do a full copy.
 				if (BoneHierarchy.IsEmpty())
 				{
-					EditMesh.Attributes()->CopyBoneAttributes(*ReadMesh.Attributes());
+					EditMesh.Attributes()->CopyBoneAttributes(*BoneSourceMesh.Attributes());
 				}
 				else
 				{
 					// Copy the bone attributes but only copy the ones in the remapping map and update the parent index as well.
-					EditMesh.Attributes()->CopyBoneAttributesWithRemapping(*ReadMesh.Attributes(), BoneHierarchy);
+					EditMesh.Attributes()->CopyBoneAttributesWithRemapping(*BoneSourceMesh.Attributes(), BoneHierarchy);
 				}
 			}
 
