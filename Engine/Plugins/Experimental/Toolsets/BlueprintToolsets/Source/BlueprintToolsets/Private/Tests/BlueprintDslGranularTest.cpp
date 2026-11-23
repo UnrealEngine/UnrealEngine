@@ -1404,6 +1404,7 @@ void FBlueprintDslGranularSpec::Define()
 		{
 			return;
 		}
+		check(Box && Added);
 		TestEqual(TEXT("the box keeps its 48pt title"), Box->GetFontSize(), 48);
 		TestTrue(TEXT("bnew is a member of the box"), Box->GetNodesUnderComment().Contains(Added));
 		// The 50px creation padding plus the 2px per point above the default size SetCommentFontSize adds.
