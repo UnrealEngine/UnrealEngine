@@ -831,6 +831,27 @@ void UE::SceneGraphEditorUtil::OpenPrefabEditor(TNotNull<const verse::entity*> E
 	OpenPrefabClassEditor(UE::SceneGraphEditorUtilLocals::GetEntityPrefabClass(Entity));
 }
 
+bool UE::SceneGraphEditorUtil::CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	if (!UE::SceneGraphUtil::CanDuplicateEntity(Entity, OutError))
+	{
+		return false;
+	}
+
+	// Prefab contents only, even while open in the prefab editor. The copy goes into the parent.
+	const verse::entity* ParentEntity = Entity->GetParentNative();
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	if (Entity->IsTemplate() && ParentEntity && AssetEditorSubsystem && !AssetEditorSubsystem->IsAssetEditable(ParentEntity))
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_ReadOnly", "Entity belongs to a read-only package.");
+		}
+		return false;
+	}
+	return true;
+}
+
 bool UE::SceneGraphEditorUtil::HasPrefabOverride(TNotNull<const verse::entity*> Entity)
 {
 	using namespace UE::Editor::DataStorage;

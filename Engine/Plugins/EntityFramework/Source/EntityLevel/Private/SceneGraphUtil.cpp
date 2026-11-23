@@ -10,6 +10,7 @@
 #include "EntityNameHelpers.h"
 #include "EntityProxyActor.h"
 #include "EntityPrefab.h"
+#include "EntityTypes.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
@@ -892,13 +893,101 @@ bool UE::SceneGraphUtil::RenameEntity(TNotNull<verse::entity*> Entity, const FSt
 	return false;
 }
 
-TNotNull<verse::entity*> UE::SceneGraphUtil::DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride)
+namespace UE::SceneGraphUtilLocals::DuplicationHelpers
 {
-	TNotNull<ALevelEntity*> LevelEntity = ALevelEntity::GetLevelEntityActorChecked(InEntity);
 
-	TNotNull<verse::entity*> DuplicatedEntity = LevelEntity->DuplicateEntity(InEntity, /*DestProxy=*/ nullptr, NameOverride);
+static bool TestValid(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	if (!IsValidChecked(Entity))
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_Invalid", "Entity is not valid.");
+		}
+		return false;
+	}
+	return true;
+}
 
-	return DuplicatedEntity;
+static bool TestNotRootEntity(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	if (Entity->IsRootEntity())
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_RootEntity", "Root entities cannot be duplicated.");
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool TestNotClassDefault(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	if (Entity->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_ClassDefault", "Class default entities, such as a prefab's root entity, cannot be duplicated.");
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool TestNotDerived(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	if (UE::SceneGraphUtil::IsPrefabInstanceDescendant(Entity))
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_Derived", "Duplication of derived children is not yet implemented.");
+		}
+		return false;
+	}
+	return true;
+}
+
+static bool TestHasDestination(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	bool bHasDestination = Entity->GetLevel() != nullptr;
+#if WITH_EDITOR
+	const verse::entity* ParentEntity = Entity->GetParentNative();
+	bHasDestination = bHasDestination || (IsValid(ParentEntity) && !ParentEntity->IsRootEntity() && UE::SceneGraphUtil::IsAuthoringEntityData(Entity));
+#endif // WITH_EDITOR
+	if (!bHasDestination)
+	{
+		if (OutError)
+		{
+			*OutError = LOCTEXT("CanDuplicate_NoDestination", "Entity belongs to no level and has no parent it can be duplicated under.");
+		}
+		return false;
+	}
+	return true;
+}
+
+}
+
+bool UE::SceneGraphUtil::CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError)
+{
+	using namespace SceneGraphUtilLocals;
+	return DuplicationHelpers::TestValid(Entity, OutError)
+		&& DuplicationHelpers::TestNotRootEntity(Entity, OutError)
+		&& DuplicationHelpers::TestNotClassDefault(Entity, OutError)
+		&& DuplicationHelpers::TestNotDerived(Entity, OutError)
+		&& DuplicationHelpers::TestHasDestination(Entity, OutError);
+}
+
+verse::entity* UE::SceneGraphUtil::DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride)
+{
+	FText Reason;
+	if (!CanDuplicateEntity(InEntity, &Reason))
+	{
+		UE_LOGF(LogEntityLevel, Error, "Cannot duplicate %ls: %ls", *InEntity->GetPathName(), *Reason.ToString());
+		return nullptr;
+	}
+
+	return ALevelEntity::DuplicateEntityAsSibling(InEntity, NameOverride);
 }
 
 bool UE::SceneGraphUtil::IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, TNotNull<const verse::entity*> PossibleParent)

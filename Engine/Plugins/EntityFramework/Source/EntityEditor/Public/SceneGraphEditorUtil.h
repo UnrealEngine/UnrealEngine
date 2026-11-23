@@ -212,6 +212,14 @@ namespace UE::SceneGraphEditorUtil
 	void OpenPrefabEditor(TNotNull<const verse::entity*> Entity);
 
 	/**
+	 * Tests whether an entity can be duplicated from the editor: it has to pass UE::SceneGraphUtil::CanDuplicateEntity, and for
+	 * prefab contents, the parent's package must be editable.
+	 * @param Entity The entity that should be duplicated.
+	 * @param OutError [optional] If the entity cannot be duplicated, the reason will be written to this parameter.
+	 */
+	ENTITYEDITOR_API bool CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError = nullptr);
+
+	/**
 	 * @return true if this entity is a prefab instance with an override from the base prefab 
 	 */
 	bool HasPrefabOverride(TNotNull<const verse::entity*> Entity);

@@ -61,6 +61,7 @@
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "TedsTypeInfoUtils.h"
+#include "Algo/AllOf.h"
 #include "Algo/RemoveIf.h"
 #include "DataStorage/Scope/EditorDataScope.h"
 #include "DataStorage/Scope/EditorDataScopeColumns.h"
@@ -1270,8 +1271,10 @@ void FEntityPrefabToolkit::DuplicateSelectedEntities()
 			FName DuplicateNameOverride = UE::EntityNameHelpers::GetEntityNameWithoutGuid(EntityWeak.Get()->GetFName());
 			DuplicateNameOverride = UE::EntityNameHelpers::MakeIncrementedEntityName(EntityWeak.Get()->GetParentNative(), DuplicateNameOverride.ToString(), &LocalDuplicateSuffixesMap);
 
-			TNotNull<verse::entity*> Entity = UE::SceneGraphUtil::DuplicateEntity(EntityWeak.Get(), DuplicateNameOverride);
-			DuplicatedElementHandles.Add(UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true));
+			if (verse::entity* Entity = UE::SceneGraphUtil::DuplicateEntity(EntityWeak.Get(), DuplicateNameOverride))
+			{
+				DuplicatedElementHandles.Add(UE::EntityTypedElementSupport::AcquireTypedElementHandle(Entity, true));
+			}
 		}
 	}
 
@@ -2093,7 +2096,12 @@ void FEntityPrefabToolkit::RegisterToolsMenu()
 
 bool FEntityPrefabToolkit::CanDuplicateSelectedEntities() const
 {
-	return IsEditingEnabled() && CanCopySelectedEntities();
+	return IsEditingEnabled() && CanCopySelectedEntities()
+		&& Algo::AllOf(QuerySelectedEntities(), [](const TWeakObjectPtr<verse::entity>& EntityPtr)
+		{
+			const verse::entity* Entity = EntityPtr.Get();
+			return IsValid(Entity) && UE::SceneGraphUtil::CanDuplicateEntity(Entity);
+		});
 }
 
 void FEntityPrefabToolkit::FocusOnSelection()

@@ -309,7 +309,18 @@ namespace UE::SceneGraphUtil
 	 */
 	ENTITYLEVEL_API bool RenameEntity(TNotNull<verse::entity*> Entity, const FString& NewName, FText* OutErrorMessage = nullptr);
 
-	ENTITYLEVEL_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride = NAME_None);
+	/*
+	 * Tests if an entity can be duplicated.
+	 * @param Entity The entity that should be duplicated.
+	 * @param OutError [optional] If the entity cannot be duplicated, the reason will be written to this parameter.
+	 */
+	ENTITYLEVEL_API bool CanDuplicateEntity(TNotNull<const verse::entity*> Entity, FText* OutError = nullptr);
+
+	/*
+	 * Duplicates an entity next to it, see ALevelEntity::DuplicateEntityAsSibling.
+	 * @return nullptr if CanDuplicateEntity refuses the entity, otherwise the copy.
+	 */
+	ENTITYLEVEL_API verse::entity* DuplicateEntity(TNotNull<const verse::entity*> InEntity, FName NameOverride = NAME_None);
 
 	ENTITYLEVEL_API bool IsEntityOwnedBy(TNotNull<const verse::entity*> Entity, TNotNull<const verse::entity*> PossibleParent);
 

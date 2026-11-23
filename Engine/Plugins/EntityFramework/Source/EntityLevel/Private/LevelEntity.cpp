@@ -207,7 +207,7 @@ namespace UE::LevelEntityUtils
 	* @param NameOverride [optional] The name to use instead of the entity's.
 	* @param bSkipDescendants [optional] Whether the entity's descendants should be renamed as well.
 	*/
-	static void RenameDuplicatedEntityTree(TNotNull<ALevelEntity*> LevelEntityActor, TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy,
+	static void RenameDuplicatedEntityTree(ALevelEntity* LevelEntityActor, TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy,
 		UObject* Outer, FName NameOverride = NAME_None, bool bSkipDescendants = false)
 	{
 		FName NewEntityName = NameOverride.IsNone() ? Entity->GetFName() : NameOverride;
@@ -254,12 +254,34 @@ namespace UE::LevelEntityUtils
 				{
 					AEntityProxyActor* Proxy = nullptr;
 		#if WITH_EDITOR
-					Proxy = LevelEntityActor->GetEntityProxyFromEntity(Child);
+					Proxy = LevelEntityActor ? LevelEntityActor->GetEntityProxyFromEntity(Child) : nullptr;
 		#endif					
-					RenameDuplicatedEntityTree(LevelEntityActor, Child, Proxy, Child->GetOuter());
+					RenameDuplicatedEntityTree(LevelEntityActor, Child, Proxy, Child->GetOuter(), NAME_None, UE::SceneGraphUtil::IsPrefabInstanceRoot(Child));
 					return true;
 				}, EEntityIterationFlags::IncludePending);
 		}
+	}
+
+	static TNotNull<verse::entity*> DuplicateEntityTree(TNotNull<const verse::entity*> SourceEntity, UObject* Outer, FName NameOverride)
+	{
+		// Whatever was public, transactional, transient or archetype must remain the same.
+		verse::entity* NewEntity = CastChecked<verse::entity>(StaticDuplicateObject(SourceEntity, Outer, NAME_None, RF_Public | RF_Transactional | RF_Transient | RF_ArchetypeObject));
+
+		// Each entity needs a universally unique name within its outer context, to allow multiple users to create
+		// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
+		// Don't rename inherited descendants, otherwise the name-based archetype-chain will break.
+		const FName NewEntityName = NameOverride.IsNone() ? SourceEntity->GetFName() : NameOverride;
+		RenameDuplicatedEntityTree(nullptr, NewEntity, nullptr, Outer, NewEntityName, UE::SceneGraphUtil::IsPrefabInstanceRoot(NewEntity));
+
+#if WITH_EDITOR
+		verse::entity* ParentEntity = Cast<verse::entity>(Outer);
+		if (ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles())
+		{
+			UE::EntityOverrideHelpers::CreateExternalObjectPackage(ParentEntity, NewEntity, true);
+		}
+#endif // WITH_EDITOR
+
+		return NewEntity;
 	}
 
 	static void FilterEntitiesToReboot(TSet<TNotNull<verse::entity*>>& EntitiesToReboot)
@@ -1993,22 +2015,7 @@ TNotNull<verse::entity*> ALevelEntity::DuplicateEntity(TNotNull<const verse::ent
 	const bool bIsSubEntity = IsValid(ParentEntity) && !ParentEntity->IsRootEntity();
 	UObject* Outer = bIsSubEntity ? (UObject*)ParentEntity : (UObject*)this;
 
-	// Whatever was public, transactional, transient or archetype must remain the same.
-	verse::entity* NewEntity = CastChecked<verse::entity>(StaticDuplicateObject(SourceEntity, Outer, NAME_None, RF_Public | RF_Transactional | RF_Transient | RF_ArchetypeObject));
-	checkf(NewEntity, TEXT("Expected the entity to be duplicated"));
-
-	// Each entity needs a universally unique name within its outer context, to allow multiple users to create
-	// entities in parallel without name conflicts. Thus, we rename the whole tree after duplication.
-	FName NewEntityName = NameOverride.IsNone() ? SourceEntity->GetFName() : NameOverride;
-	RenameDuplicatedEntityTree(NewEntity, DestProxy, Outer, NewEntityName);
-	
-#if WITH_EDITOR
-	if (bIsSubEntity && ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles())
-	{		
-		UE::EntityOverrideHelpers::CreateExternalObjectPackage(ParentEntity, NewEntity, true);
-	}
-#endif // WITH_EDITOR
-
+	verse::entity* NewEntity = UE::LevelEntityUtils::DuplicateEntityTree(SourceEntity, Outer, NameOverride);
 
 #if WITH_EDITOR
 	if (UE::SceneGraph::AreEntityProxyActorsEnabled())
@@ -2044,6 +2051,29 @@ TNotNull<verse::entity*> ALevelEntity::DuplicateEntity(TNotNull<const verse::ent
 	SyncEntityProxies();
 #endif // WITH_EDITOR
 	return NewEntity;
+}
+
+TNotNull<verse::entity*> ALevelEntity::DuplicateEntityAsSibling(TNotNull<const verse::entity*> SourceEntity, FName NameOverride)
+{
+#if WITH_EDITOR
+	verse::entity* ParentEntity = SourceEntity->GetParentNative();
+	if (IsValid(ParentEntity) && !ParentEntity->IsRootEntity() && !SourceEntity->GetLevel() && UE::SceneGraphUtil::IsAuthoringEntityData(SourceEntity))
+	{
+		TNotNull<verse::entity*> NewEntity = UE::LevelEntityUtils::DuplicateEntityTree(SourceEntity, ParentEntity, NameOverride);
+		UE::SceneGraphAPI::AddEntity(ParentEntity, NewEntity);
+
+		// Outside a world, AddEntity only caches the copy's parent, but undo reads every descendant's.
+		FForEachEntityHelper::ForEachEntityAndDescendants(NewEntity, [](TNotNull<verse::entity*> Descendant)
+		{
+			Descendant->SetParentInternal(CastChecked<verse::entity>(Descendant->GetOuter()));
+			return true;
+		}, /*bIncludeStartingEntity=*/ false);
+
+		return NewEntity;
+	}
+#endif // WITH_EDITOR
+
+	return GetLevelEntityActorChecked(SourceEntity)->DuplicateEntity(SourceEntity, /*DestProxy=*/ nullptr, NameOverride);
 }
 
 void ALevelEntity::RenameDuplicatedEntityTree(TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy, UObject* Outer, FName NameOverride)

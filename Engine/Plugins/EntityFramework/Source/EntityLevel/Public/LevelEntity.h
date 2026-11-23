@@ -173,6 +173,12 @@ public:
 	// Entity manipulation methods
 	UE_API TNotNull<verse::entity*> CreateEntity(const UE::SceneGraphUtil::FCreateEntityParams& InParams);
 	UE_API TNotNull<verse::entity*> DuplicateEntity(TNotNull<const verse::entity*> SourceEntity, AEntityProxyActor* DestProxy = nullptr, FName NameOverride = NAME_None);
+	/**
+	 * Duplicates an entity and adds the copy under its parent. For a top-level entity: the level's root entity.
+	 * This includes a prefab's contents outside the prefab editor, which belong to no level.
+	 * Expects a source that UE::SceneGraphUtil::CanDuplicateEntity accepts.
+	 */
+	static UE_API TNotNull<verse::entity*> DuplicateEntityAsSibling(TNotNull<const verse::entity*> SourceEntity, FName NameOverride = NAME_None);
 	UE_API void AssignDuplicatedEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* DestProxy = nullptr);
 	UE_API void AddEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr);
 	UE_API void DestroyEntity(TNotNull<verse::entity*> Entity, AEntityProxyActor* Proxy = nullptr, bool bKeepProxy = false, UE::SceneGraphAPI::FScopedEntityReferenceCleanup* ReferenceCleanup = nullptr);
