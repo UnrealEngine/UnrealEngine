@@ -7,6 +7,7 @@
 #include "JsonVersePath.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringOutputDevice.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/PropertyOptional.h"
@@ -345,9 +346,23 @@ namespace UE::JsonSchema::Metadata
 				ScriptStruct->DestroyStruct(StructMemory);
 			};
 
+			// A failed import is handled below, so its messages are only reported when the import succeeds
+			FStringOutputDevice ImportMessages;
 			if (StructProperty->ImportText_Direct(*ParameterDefaultString, StructMemory,
-				nullptr, PPF_None))
+				nullptr, PPF_None, &ImportMessages))
 			{
+				// Member import failures and non-fatal warnings both arrive as warnings, so the default is kept and the messages logged
+				if (!ImportMessages.IsEmpty())
+				{
+					UE_LOGF(LogJson, Warning, "Function \"%ls\", param property \"%ls\". "
+						"Struct property default string imported with messages: %ls\n"
+						"Default string: \"%ls\"",
+						*FunctionDebugName,
+						*StructProperty->GetName(),
+						*ImportMessages,
+						*ParameterDefaultString);
+				}
+
 				// 'Import text' process succeeded, and we can convert the struct to Json directly.
 				// But we also need special handling for some particular struct types.
 
