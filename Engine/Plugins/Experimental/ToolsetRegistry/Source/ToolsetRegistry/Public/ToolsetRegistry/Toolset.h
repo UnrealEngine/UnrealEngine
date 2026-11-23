@@ -108,8 +108,15 @@ namespace UE::ToolsetRegistry
 
 		/// Returns the baked manifest entry for this toolset, or null if the toolset isn't manifest-driven.
 		/// Only accessible to the runtime null-check helper; callers outside the registry should not
-		/// reach in directly.
+		/// reach in directly. That helper finds the toolset by name, so a toolset registered in place
+		/// of another one it forwards calls to must return the other's entry (see GetManifestEntryOf).
 		virtual const FToolsetManifestEntry* GetManifestEntry() const { return nullptr; }
+
+		/// Returns Other's manifest entry, for a toolset that forwards to Other.
+		static const FToolsetManifestEntry* GetManifestEntryOf(const FToolset& Other)
+		{
+			return Other.GetManifestEntry();
+		}
 
 		friend bool UE::ToolsetRegistry::IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
