@@ -64,6 +64,9 @@ static const TCHAR* LoreSourceControlSettingsSection = TEXT("LoreSourceControl.S
 
 void FLoreSourceControlModule::StartupModule()
 {
+	// Load LoreCore module which initializes the Lore SDK.
+	FModuleManager::Get().LoadModuleChecked(TEXT("LoreCore"));
+
 	// Create helper classes
 	LoreSourceControlProvider = MakeUnique<FLoreSourceControlProvider>();
 	LoreSourceControlClientInfo = MakeUnique<FLoreSourceControlClientInfo>();
