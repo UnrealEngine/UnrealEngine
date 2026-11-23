@@ -15,6 +15,7 @@
 #include "Misc/Guid.h"
 #include "Templates/SubclassOf.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionCheckMessage.h"
+#include "WorldPartition/WorldPartitionStreamingDescriptor.h"
 #include "WorldPartitionSubsystem.generated.h"
 
 class AWorldPartitionMiniMap;
@@ -369,6 +370,16 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Validation", meta = (DevelopmentOnly))
 	ENGINE_API bool RepairErrors();
+
+	/**
+	 * Returns the streaming descriptor a cook of the world of this subsystem would generate, without cooking, as the wp.editor.GenerateStreamingDescriptor command does.
+	 * Like a cook, only saved actors are placed, so save first. Always loaded actors of the world itself stay in the persistent level, outside any cell; those of level instances are in an always loaded cell.
+	 * Can take a while on large worlds.
+	 * Memory cost isn't estimated; tools can estimate it from the packages of the cells' actors.
+	 * Not available once streaming is generated for the world, as it is for the Play In Editor world and for the editor world while playing.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Streaming, meta = (DevelopmentOnly))
+	ENGINE_API FWorldPartitionStreamingDescriptor GenerateStreamingDescriptor();
 
 	// When enabled, returns a linear loading range scaling ramp to boost initial PIE availability, at the cost of popping. When disabled, the values are 1.f
 	const FDynamicLoadingRangeScales& GetDynamicLoadingRangeScales() const { return LoadingRangeScales; }

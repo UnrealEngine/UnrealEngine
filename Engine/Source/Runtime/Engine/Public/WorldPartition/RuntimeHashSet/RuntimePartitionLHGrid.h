@@ -9,10 +9,7 @@
 
 #define UE_API ENGINE_API
 
-namespace UE::Private::WorldPartition
-{
-	struct FStreamingDescriptor;
-};
+struct FWorldPartitionStreamingDescriptor;
 
 UCLASS(MinimalAPI)
 class URuntimePartitionLHGrid : public URuntimePartition
@@ -21,7 +18,7 @@ class URuntimePartitionLHGrid : public URuntimePartition
 
 	friend class UWorldPartitionRuntimeHashSet;
 	friend class UWorldPartitionRuntimeSpatialHash;
-	friend struct UE::Private::WorldPartition::FStreamingDescriptor;
+	friend struct FWorldPartitionStreamingDescriptor;
 
 public:
 #if WITH_EDITOR
