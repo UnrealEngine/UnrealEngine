@@ -4,6 +4,7 @@
 
 #include "Graph/Nodes/DisplayClusterMovieGraphRenderPassNodeHelper.h"
 #include "Graph/Renderers/DisplayClusterMovieGraphPass.h"
+#include "UObject/ObjectSaveContext.h"
 
 
 UDisplayClusterMovieGraphPathTracerRenderPassNode::UDisplayClusterMovieGraphPathTracerRenderPassNode()
@@ -18,6 +19,13 @@ void UDisplayClusterMovieGraphPathTracerRenderPassNode::PostLoad()
 	Super::PostLoad();
 
 	FDisplayClusterMovieGraphRenderPassNodeHelper::PostLoad(*this);
+}
+
+void UDisplayClusterMovieGraphPathTracerRenderPassNode::PreSave(FObjectPreSaveContext SaveContext)
+{
+	FDisplayClusterMovieGraphRenderPassNodeHelper::SyncRootActorClass(*this);
+
+	Super::PreSave(SaveContext);
 }
 
 TSharedPtr<FMovieGraphRenderCameraSource> UDisplayClusterMovieGraphPathTracerRenderPassNode::CreateRenderCameraSourceImpl(
