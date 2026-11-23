@@ -2365,6 +2365,9 @@ static UObject* ClientNewObjectShell(FVersePredictsNode Node, UClass* Class, UOb
 	return Obj;
 }
 
+/** What a vkedit client logs and shows on its screen when execution failures trip its breaker. */
+static const TCHAR* const GWarnOnlyTripMessage = TEXT("<predicts> code on this client repeatedly exceeded its per-tick time budget. It will keep running in this edit session. On a published island, a client that hits this limit will stop running <predicts> code for the rest of the game session, and its player actions will wait for the server before taking effect.");
+
 struct FClientCircuitBreaker
 {
 	bool IsTripped() const { return bTripped; }
@@ -2647,6 +2650,26 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 #endif
 	}
 
+#if WITH_ENGINE
+	void ShowWarnOnlyTripOnScreen() const
+	{
+		const UObject* Context = WorldContext.Get();
+		UWorld* World = Context ? Context->GetWorld() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+		// The trip can come from a script exception while the call unwinds; the screen message must not run script inside it.
+		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(World, [World]()
+		{
+			if (GVersePredictsModule && GVersePredictsModule->_ShowClientScreenMessageHook)
+			{
+				GVersePredictsModule->_ShowClientScreenMessageHook(World, GWarnOnlyTripMessage);
+			}
+		}));
+	}
+#endif
+
 	void ReportCircuitBreakerTrip(const FFrame* Frame, EClientCircuitBreakerTripReason Reason)
 	{
 		++Stats.NumCircuitBreakerTrips;
@@ -2672,8 +2695,10 @@ struct IVersePredictsModule::FClientState final : public FGCObject
 
 		if (bWarnOnly)
 		{
-			PREDICTS_LOG(Warning, Node.NodeID,
-				"<predicts> code raised a runtime error or repeatedly ran too long on this client; in a published island, this client would turn <predicts> off at this point");
+			PREDICTS_LOG(Warning, Node.NodeID, "%ls", GWarnOnlyTripMessage);
+#if WITH_ENGINE
+			ShowWarnOnlyTripOnScreen();
+#endif
 			// Reached only in vkedit and in VerseTestScriptCmd. A call that is still unwinding is charged to the reset
 			// breaker when it ends, and the frame's execution time so far drops out of its stats. Neither matters for
 			// a frame that has just tripped the breaker.
@@ -3700,6 +3725,11 @@ void IVersePredictsModule::SetIsVkEditHook(TFunction<bool(UWorld*)>&& Hook)
 	_IsVkEditHook = MoveTemp(Hook);
 }
 
+void IVersePredictsModule::SetShowClientScreenMessageHook(TFunction<void(UWorld*, const FString&)>&& Hook)
+{
+	_ShowClientScreenMessageHook = MoveTemp(Hook);
+}
+
 #if WITH_ENGINE
 AVersePredictsClientConnection* IVersePredictsModule::FindCutOffClientConnection(const UWorld* World) const
 {
@@ -4008,6 +4038,7 @@ void IVersePredictsModule::ShutdownModule()
 	FCoreDelegates::OnBeginFrame.Remove(_ClientExecutionOnBeginFrameCallbackHandle);
 	GVersePredictsModule = nullptr;
 	_IsVkEditHook = {};
+	_ShowClientScreenMessageHook = {};
 	ResetAllDataAndCallbacks();
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(_PostGCDelegateHandle);
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(_PreGCDelegateHandle);

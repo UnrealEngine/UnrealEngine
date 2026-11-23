@@ -90,6 +90,9 @@ public:
 	UE_API void ServerOnPlayerJoined(APlayerController*);
 	UE_API void SetIsVkEditHook(TFunction<bool(UWorld*)>&&);
 	const TFunction<bool(UWorld*)>& GetIsVkEditHook() const { return _IsVkEditHook; }
+	/** Shows Message on the screen of the client whose world is World, on the device it runs on. Called on the game thread, outside any <predicts> call. */
+	UE_API void SetShowClientScreenMessageHook(TFunction<void(UWorld*, const FString&)>&&);
+	const TFunction<void(UWorld*, const FString&)>& GetShowClientScreenMessageHook() const { return _ShowClientScreenMessageHook; }
 
 	/// IModuleInterface
 	static UE_API IVersePredictsModule& Get();
@@ -267,6 +270,7 @@ public:
 	// Mount points are process-wide, so every client node releases against the same set
 	TSet<FName> _DismountedMountPoints;
 	TFunction<bool(UWorld*)> _IsVkEditHook;
+	TFunction<void(UWorld*, const FString&)> _ShowClientScreenMessageHook;
 	/** Worlds where <predicts> is not runnable (SetBlockedForWorld). A world leaves the set as it is cleaned up. */
 	TSet<TWeakObjectPtr<const UWorld>> _BlockedWorlds;
 	FDelegateHandle _WorldCleanupHandle;
