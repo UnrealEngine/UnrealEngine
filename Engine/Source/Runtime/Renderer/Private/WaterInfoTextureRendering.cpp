@@ -926,7 +926,7 @@ void RenderWaterInfoTexture(
 						PassParameters,
 						ERDGPassFlags::Raster,
 						[MeshDrawCmds = MoveTemp(PassDraws[PassIndex].VisibleMeshCommands), Scene = Scene, Viewport,
-						PassParameters, InstanceCullingContext = PassDraws[PassIndex].InstanceCullingContext](FRHICommandList& RHICmdList)
+						PassParameters, InstanceCullingContext = PassDraws[PassIndex].InstanceCullingContext](FRDGAsyncTask, FRHICommandList& RHICmdList)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(MeshPass);
 
@@ -948,7 +948,7 @@ void RenderWaterInfoTexture(
 						PassParameters,
 						ERDGPassFlags::Raster,
 						[MeshDrawCmds = MoveTemp(PassDraws[PassIndex].VisibleMeshCommands), Scene = Scene, Viewport,
-						PassParameters, InstanceCullingContext = PassDraws[PassIndex].InstanceCullingContext](FRHICommandList& RHICmdList)
+						PassParameters, InstanceCullingContext = PassDraws[PassIndex].InstanceCullingContext](FRDGAsyncTask, FRHICommandList& RHICmdList)
 						{
 							QUICK_SCOPE_CYCLE_COUNTER(MeshPass);
 

@@ -847,7 +847,7 @@ void FVolumetricLightmapRenderer::BackgroundTick(FRHICommandListImmediate& RHICm
 					RayTracingPipelineState = Scene->RayTracingPipelineState,
 					SBT = Scene->SBT,
 					BricksToCalcThisFrame
-				](FRHICommandList& RHICmdList)
+				](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 					SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);

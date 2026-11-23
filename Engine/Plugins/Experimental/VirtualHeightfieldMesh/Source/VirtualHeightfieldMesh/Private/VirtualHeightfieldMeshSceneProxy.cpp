@@ -1061,7 +1061,7 @@ namespace VirtualHeightfieldMesh
 			TransitionInfos.Add(FRHITransitionInfo(InstanceBufferUAV, bToWrite ? ERHIAccess::SRVMask : ERHIAccess::UAVMask, bToWrite ? ERHIAccess::UAVMask : ERHIAccess::SRVMask));
 		}
 
-		AddPass(GraphBuilder, RDG_EVENT_NAME("TransitionAllDrawBuffers"), [bToWrite, OverlapUAVs, TransitionInfos](FRHICommandList& InRHICmdList)
+		AddPass(GraphBuilder, RDG_EVENT_NAME("TransitionAllDrawBuffers"), [bToWrite, OverlapUAVs, TransitionInfos](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 		{
 			if (!bToWrite)
 			{
@@ -1096,7 +1096,7 @@ namespace VirtualHeightfieldMesh
 			RDG_EVENT_NAME("InitBuffers"),
 			PassParameters,
 			ERDGPassFlags::Compute,
-			[PassParameters, ComputeShader](FRHICommandList& RHICmdList)
+			[PassParameters, ComputeShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			//todo: If feedback parsing understands append counter we don't need to fully clear
 			RHICmdList.ClearUAVUint(PassParameters->RWFeedbackBuffer->GetRHI(), FUintVector4(0xffffffff, 0xffffffff, 0xffffffff, 0xffffffff));

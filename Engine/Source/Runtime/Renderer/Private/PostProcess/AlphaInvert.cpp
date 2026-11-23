@@ -108,7 +108,7 @@ FScreenPassTexture AlphaInvert::AddAlphaInvertPass(FRDGBuilder& GraphBuilder, co
 		RDG_EVENT_NAME("AlphaInvertPass"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, Color](FRHICommandListImmediate& RHICmdList)
+		[&View, Color](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			AlphaInvert::RenderAlphaInvertPass(RHICmdList, View, Color);
 		});
@@ -161,15 +161,16 @@ void AlphaInvert::AddAlphaInvertPass(FRDGBuilder& GraphBuilder, const FViewInfo&
 {
 	FAlphaInvertParameters* PassParameters = GraphBuilder.AllocParameters<FAlphaInvertParameters>();
 	PassParameters->View = View.GetShaderParameters();
-	PassParameters->ColorTexture = SceneTextures.Color.Resolve;
-	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Resolve, ERenderTargetLoadAction::ELoad);
+	FRDGTextureRef Color = SceneTextures.Color.Resolve;
+	PassParameters->ColorTexture = Color;
+	PassParameters->RenderTargets[0] = FRenderTargetBinding(Color, ERenderTargetLoadAction::ELoad);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("AlphaInvertPass"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, &SceneTextures](FRHICommandListImmediate& RHICmdList)
+		[&View, Color](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			AlphaInvert::RenderAlphaInvertPassFullTexture(RHICmdList, View, SceneTextures.Color.Resolve);
+			AlphaInvert::RenderAlphaInvertPassFullTexture(RHICmdList, View, Color);
 		});
 }

@@ -86,7 +86,7 @@ namespace UE::RDG::CopyBufferTests
 				const ERDGPassFlags PassFlags = bAsyncCompute ? ERDGPassFlags::Copy | ERDGPassFlags::AsyncCompute : ERDGPassFlags::Copy;
 
 				CopyPass = GraphBuilder.AddPass(RDG_EVENT_NAME("CopyBufferRegion(%u bytes)", NumBytes), PassParameters, PassFlags,
-					[PassParameters, NumBytes](FRHIComputeCommandList& PassCmdList)
+					[PassParameters, NumBytes](FRDGAsyncTask, FRHIComputeCommandList& PassCmdList)
 					{
 						PassCmdList.CopyBufferRegion(PassParameters->Destination->GetRHI(), DestinationOffsetInBytes, PassParameters->Source->GetRHI(), SourceOffsetInBytes, NumBytes);
 					});

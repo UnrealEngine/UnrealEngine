@@ -702,11 +702,10 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 		[
 			PassParameters,
 			&View,
-			&RayTracingScene,
 			RayTracingGeometries,
 			RayGenerationShader,
 			DispatchResolution
-		](FRHICommandList& RHICmdList)
+		](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			// Set ray-gen bindings
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
@@ -882,11 +881,10 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 		[
 			PassParameters,
 			&View,
-			&RayTracingScene,
 			RayTracingGeometries,
 			RayGenerationShader,
 			DispatchResolution
-		](FRHICommandList& RHICmdList)
+		](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			// Set ray-gen bindings
 			FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();

@@ -295,7 +295,7 @@ bool FPCGCopyToRenderTargetElement::ExecuteInternal(FPCGContext* InContext) cons
 					GraphBuilder.AddPass(
 						RDG_EVENT_NAME("PCGCopyToRenderTarget"),
 						ERDGPassFlags::None,
-						[SourceTransitionInfos = MoveTemp(SourceTransitionInfos), TargetTransitionInfos = MoveTemp(TargetTransitionInfos), TexturesToCopy = MoveTemp(TexturesToCopy)](FRHICommandList& InnerRHICmdList)
+						[SourceTransitionInfos = MoveTemp(SourceTransitionInfos), TargetTransitionInfos = MoveTemp(TargetTransitionInfos), TexturesToCopy = MoveTemp(TexturesToCopy)](FRDGAsyncTask, FRHICommandList& InnerRHICmdList)
 						{
 							// Batch transition textures to CopySrc and CopyDst
 							InnerRHICmdList.Transition(MakeArrayView(SourceTransitionInfos));

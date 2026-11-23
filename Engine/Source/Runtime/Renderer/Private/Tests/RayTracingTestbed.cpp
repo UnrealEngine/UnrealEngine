@@ -576,6 +576,10 @@ namespace UE::RayTracingTestbed
 			BuildTLASPassParams->InstanceBuffer = InstanceBuffer;
 			BuildTLASPassParams->HitGroupContributionsBuffer = HitGroupContributionsBuffer;
 
+			TArray<FRHIRayTracingGeometry*, SceneRenderingAllocator>& ReferencedGeometries = GraphBuilder.AllocArray<FRHIRayTracingGeometry*>();
+			ReferencedGeometries.Append(RayTracingInstanceBufferBuilder.GetReferencedGeometries());
+			const uint32 NumSceneInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
+
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RayTracingTestbed::BuildScene"),
 				BuildTLASPassParams,
@@ -587,7 +591,8 @@ namespace UE::RayTracingTestbed
 					InstanceBuffer,
 					HitGroupContributionsBuffer,
 					bRequiresSeparateHitGroupContributionsBuffer = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer,
-					&RayTracingInstanceBufferBuilder](FRHICommandList& RHICmdList)
+					&ReferencedGeometries,
+					NumSceneInstances](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FRayTracingSceneBuildParams BuildParams;
 					BuildParams.Scene = RayTracingSceneRHI;
@@ -602,8 +607,8 @@ namespace UE::RayTracingTestbed
 						BuildParams.HitGroupContributionsBufferOffset = 0;
 					}
 
-					BuildParams.ReferencedGeometries = RayTracingInstanceBufferBuilder.GetReferencedGeometries();
-					BuildParams.NumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
+					BuildParams.ReferencedGeometries = ReferencedGeometries;
+					BuildParams.NumInstances = NumSceneInstances;
 
 					RHICmdList.BindAccelerationStructureMemory(RayTracingSceneRHI, SceneBuffer, 0);
 					RHICmdList.BuildAccelerationStructure(BuildParams);

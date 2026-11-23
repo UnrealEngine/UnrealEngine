@@ -118,7 +118,7 @@ void AccumulateSample(
 		RDG_EVENT_NAME("AccumulationDOFAccumulate"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, OutputSize](FRHICommandList& RHICmdListLambda)
+		[VertexShader, PixelShader, PassParameters, OutputSize](FRDGAsyncTask, FRHICommandList& RHICmdListLambda)
 		{
 			RHICmdListLambda.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
 
@@ -199,7 +199,7 @@ void NormalizeAccumulation(
 		RDG_EVENT_NAME("AccumulationDOFNormalize"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, OutputSize](FRHICommandList& RHICmdListLambda)
+		[VertexShader, PixelShader, PassParameters, OutputSize](FRDGAsyncTask, FRHICommandList& RHICmdListLambda)
 		{
 			RHICmdListLambda.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
 
@@ -433,7 +433,7 @@ void ApplyMedianFilter(
 		RDG_EVENT_NAME("AccumulationDOFMedianFilter"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, OutputSize](FRHICommandList& RHICmdListLambda)
+		[VertexShader, PixelShader, PassParameters, OutputSize](FRDGAsyncTask, FRHICommandList& RHICmdListLambda)
 		{
 			RHICmdListLambda.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
 
@@ -545,7 +545,7 @@ void InjectToSceneColor(
 		RDG_EVENT_NAME("AccumulationDOFInject"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, ViewRect](FRHICommandList& RHICmdListLambda)
+		[VertexShader, PixelShader, PassParameters, ViewRect](FRDGAsyncTask, FRHICommandList& RHICmdListLambda)
 		{
 			RHICmdListLambda.SetViewport(
 				static_cast<float>(ViewRect.Min.X),
@@ -681,7 +681,7 @@ void ApplyLateralCA(
 		RDG_EVENT_NAME("AccumulationDOFSpectralLateralCA"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, PassParameters, OutputSize](FRHICommandList& RHICmdListLambda)
+		[VertexShader, PixelShader, PassParameters, OutputSize](FRDGAsyncTask, FRHICommandList& RHICmdListLambda)
 		{
 			RHICmdListLambda.SetViewport(0, 0, 0.0f, OutputSize.X, OutputSize.Y, 1.0f);
 

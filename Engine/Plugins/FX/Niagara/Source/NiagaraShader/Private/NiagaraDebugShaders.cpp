@@ -7,8 +7,8 @@
 #include "RHI.h"
 #include "ScreenRendering.h"
 #include "CommonRenderResources.h"
-#include "Modules/ModuleManager.h"
 #include "PipelineStateCache.h"
+#include "PostProcess/DrawRectangle.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "ScreenPass.h"
@@ -242,7 +242,7 @@ void NiagaraDebugShaders::DrawDebugLines(
 		RDG_EVENT_NAME("NiagaraDrawDebugLines"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, LineInstanceCount, PassParameters, ViewRect=View.UnscaledViewRect](FRHICommandListImmediate& RHICmdList)
+		[VertexShader, PixelShader, LineInstanceCount, PassParameters, ViewRect=View.UnscaledViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -295,7 +295,7 @@ void NiagaraDebugShaders::DrawDebugLines(FRDGBuilder& GraphBuilder, const FScene
 		RDG_EVENT_NAME("NiagaraDrawDebugLines"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[VertexShader, PixelShader, ArgsBuffer, PassParameters, ViewRect=View.UnscaledViewRect](FRHICommandListImmediate& RHICmdList)
+		[VertexShader, PixelShader, ArgsBuffer, PassParameters, ViewRect=View.UnscaledViewRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -455,7 +455,7 @@ void NiagaraDebugShaders::VisualizeTexture(
 			RDG_EVENT_NAME("NiagaraVisualizeTexture"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[VertexShader, PixelShader, PassParameters, Location=FIntPoint(Location.X+OffsetX, Location.Y), DisplaySize, TextureSize, RenderTargetSize](FRHICommandListImmediate& RHICmdList)
+			[VertexShader, PixelShader, PassParameters, Location=FIntPoint(Location.X+OffsetX, Location.Y), DisplaySize, TextureSize, RenderTargetSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHICmdList.SetViewport(0, 0, 0.0f, RenderTargetSize.X, RenderTargetSize.Y, 1.0f);
 
@@ -472,17 +472,15 @@ void NiagaraDebugShaders::VisualizeTexture(
 
 				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParameters);
 
-				IRendererModule* RendererModule = &FModuleManager::GetModuleChecked<IRendererModule>("Renderer");
-				RendererModule->DrawRectangle(
+				UE::Renderer::PostProcess::DrawRectangle(
 					RHICmdList,
+					VertexShader,
 					Location.X, Location.Y,						// Dest X, Y
 					DisplaySize.X, DisplaySize.Y,				// Dest Width, Height
 					0.0f, 0.0f,									// Source U, V
 					TextureSize.X, TextureSize.Y,				// Source USize, VSize
 					RenderTargetSize,							// TargetSize
-					FIntPoint(TextureSize.X, TextureSize.Y),	// Source texture size
-					VertexShader,
-					EDRF_Default);
+					FIntPoint(TextureSize.X, TextureSize.Y));	// Source texture size
 			}
 		);
 	}

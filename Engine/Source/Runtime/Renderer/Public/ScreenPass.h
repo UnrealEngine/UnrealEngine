@@ -704,18 +704,6 @@ void RENDERER_API AddDrawTexturePass(
 	FScreenPassTextureSlice Input,
 	FScreenPassRenderTarget Output);
 
-template <typename TFunction>
-inline void AddRenderTargetPass(
-	FRDGBuilder& GraphBuilder,
-	FRDGEventName&& PassName,
-	FScreenPassRenderTarget Output,
-	TFunction&& Function)
-{
-	FRenderTargetParameters* PassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
-	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-	GraphBuilder.AddPass(MoveTemp(PassName), PassParameters, ERDGPassFlags::Raster, MoveTemp(Function));
-}
-
 RENDERER_API FCanvas& CreateCanvasForRenderTarget(FRDGBuilder& GraphBuilder, const FSceneView& View, const FScreenPassRenderTarget& RenderTarget);
 
 template <typename TFunction>

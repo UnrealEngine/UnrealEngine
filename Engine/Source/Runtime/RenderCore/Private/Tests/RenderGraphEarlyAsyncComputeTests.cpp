@@ -96,7 +96,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Output = GraphBuilder.CreateUAV(Buffer);
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers,
-			[PassParameters, Value](FRHIComputeCommandList& RHICmdList)
+			[PassParameters, Value](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(Value));
 			});
@@ -113,7 +113,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Output = GraphBuilder.CreateUAV(Buffer);
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, ERDGPassFlags::Compute,
-			[PassParameters, Value](FRHICommandList& RHICmdList)
+			[PassParameters, Value](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHICmdList.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(Value));
 			});
@@ -126,7 +126,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Buffer = Buffer;
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("Readback"), PassParameters, ERDGPassFlags::Readback | ERDGPassFlags::AsyncComputeWithProducers,
-			[Readback, Buffer](FRHIComputeCommandList& RHICmdList)
+			[Readback, Buffer](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				Readback->EnqueueCopy(RHICmdList, Buffer->GetRHI(), BufferSize);
 			});
@@ -140,7 +140,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		PassParameters->Destination = Destination;
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("GraphicsCopy"), PassParameters, ERDGPassFlags::Copy,
-			[Source, Destination](FRHICommandList& RHICmdList)
+			[Source, Destination](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RHICmdList.CopyBufferRegion(Destination->GetRHI(), 0, Source->GetRHI(), 0, BufferSize);
 			});
@@ -197,7 +197,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			PassParameters->Output = GraphBuilder.CreateUAV(Buffer);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("InOrderClear"), PassParameters, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-				[PassParameters](FRHIComputeCommandList& RHICmdListPass)
+				[PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdListPass)
 				{
 					RHICmdListPass.ClearUAVUint(PassParameters->Output->GetRHI(), FUintVector4(0xdeadbeef));
 				});
@@ -297,7 +297,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 			PassParameters->Output = GraphBuilder.CreateUAV(UnusedBuffer);
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("GraphicsUnusedRead"), PassParameters, ERDGPassFlags::Compute,
-				[](FRHICommandList&)
+				[](FRDGAsyncTask, FRHICommandList&)
 				{
 				});
 		}
@@ -503,7 +503,7 @@ namespace UE::RDG::EarlyAsyncComputeTests
 		if (TestGraph.bCheckDependentJoin)
 		{
 			IndependentPass = GraphBuilder.AddPass(RDG_EVENT_NAME("IndependentGraphics"), ERDGPassFlags::NeverCull,
-				[](FRHICommandListImmediate&)
+				[](FRDGAsyncTask, FRHICommandList&)
 				{
 				});
 		}
@@ -962,7 +962,7 @@ namespace UE::RDG::AsyncComputeWithProducersTests
 		if (Kind == EPassKind::Graphics)
 		{
 			return GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, ERDGPassFlags::Compute,
-				[](FRHICommandList&)
+				[](FRDGAsyncTask, FRHICommandList&)
 				{
 				});
 		}
@@ -970,7 +970,7 @@ namespace UE::RDG::AsyncComputeWithProducersTests
 		const ERDGPassFlags PassFlags = Kind == EPassKind::Tagged ? ERDGPassFlags::Compute | ERDGPassFlags::AsyncComputeWithProducers : ERDGPassFlags::Compute;
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, PassFlags,
-			[](FRHIComputeCommandList&)
+			[](FRDGAsyncTask, FRHIComputeCommandList&)
 			{
 			});
 	}
@@ -983,7 +983,7 @@ namespace UE::RDG::AsyncComputeWithProducersTests
 		PassParameters->SecondOutput = GraphBuilder.CreateUAV(SecondOutput);
 
 		return GraphBuilder.AddPass(RDG_EVENT_NAME("%s", Name), PassParameters, PassFlags,
-			[](FRHIComputeCommandList&)
+			[](FRDGAsyncTask, FRHIComputeCommandList&)
 			{
 			});
 	}

@@ -303,7 +303,7 @@ static void AddPrimePass(FRDGBuilder& GraphBuilder, FRDGBufferRef DataBuffer)
 		RDG_EVENT_NAME("SplitBarrierTest_Prime"),
 		PassParameters,
 		ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-		[PassParameters](FRHIComputeCommandList& RHICmdList)
+		[PassParameters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			DispatchPrime(RHICmdList, PassParameters->InBuffer->GetRHI(), PassParameters->ScratchBuffer->GetRHI());
 		});
@@ -318,7 +318,7 @@ static void AddWritePass(FRDGBuilder& GraphBuilder, FRDGBufferRef DataBuffer, ui
 		RDG_EVENT_NAME("SplitBarrierTest_Write"),
 		PassParameters,
 		ERDGPassFlags::Compute,
-		[PassParameters, Iteration](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, Iteration](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 		{
 			DispatchWrite(RHICmdList, PassParameters->OutBuffer->GetRHI(), Iteration);
 		});

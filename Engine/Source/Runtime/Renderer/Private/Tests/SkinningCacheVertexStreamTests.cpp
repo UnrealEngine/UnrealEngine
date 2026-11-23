@@ -253,7 +253,7 @@ namespace UE::SkinningCacheVertexStreamTests
 				}
 
 				GraphBuilder.AddPass(RDG_EVENT_NAME("DrawFromStreams"), Parameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull,
-					[Slots, NumTangentBytes, VertexDeclaration, VertexShader, PixelShader](FRHICommandList& InRHICmdList)
+					[Slots, NumTangentBytes, VertexDeclaration, VertexShader, PixelShader](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 				{
 					FGraphicsPipelineStateInitializer PipelineState;
 					InRHICmdList.ApplyCachedRenderTargets(PipelineState);

@@ -1236,7 +1236,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 				RDG_EVENT_NAME("InitializeDeformationInputs"),
 				PassParameters,
 				ERDGPassFlags::Compute,
-				[PassParameters, ScatterShader, ClearShader, &Packet](FRHIComputeCommandList& RHICmdList)
+				[PassParameters, ScatterShader, ClearShader, &Packet](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				const uint32 NumScatterGroups = uint32(Packet.UploadScatterGroups.Num());
 				const uint32 NumRangeGroups = uint32(Packet.MorphRangeGroups.Num());
@@ -1287,7 +1287,7 @@ bool FSkinningDeformationInputs::AddPasses(FRDGBuilder& GraphBuilder)
 					RDG_EVENT_NAME("AccumulateMorphDeltas"),
 					PassParameters,
 					ERDGPassFlags::Compute,
-					[PassParameters, ComputeShader, &Packet](FRHIComputeCommandList& RHICmdList)
+					[PassParameters, ComputeShader, &Packet](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					FAccumulateMorphDeltasCS::FParameters Parameters;
 					Parameters.MorphDeltas = PassParameters->MorphDeltas->GetRHI();

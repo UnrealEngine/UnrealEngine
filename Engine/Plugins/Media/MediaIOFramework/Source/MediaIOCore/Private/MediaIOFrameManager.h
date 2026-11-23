@@ -453,25 +453,29 @@ namespace UE::MediaCaptureData
 				FEnqueueCopyBufferPass* PassParameters = RDGBuilder.AllocParameters<FEnqueueCopyBufferPass>();
 				PassParameters->Buffer = static_cast<FRDGBuffer*>(ResourceToReadback);
 
+				LastCopyGPUMask = RDGBuilder.RHICmdList.GetGPUMask();
+
+				for (uint32 GPUIndex : LastCopyGPUMask)
+				{
+					if (!DestinationStagingBuffers[GPUIndex])
+					{
+						DestinationStagingBuffers[GPUIndex] = RHICreateStagingBuffer();
+					}
+				}
+
 				TSharedPtr<FBufferCaptureFrame> CaptureFramePtr = AsShared();
+				const FRHIGPUMask CopyGPUMask = LastCopyGPUMask;
+				const uint32 NumBytes = GetBufferResource()->GetSize();
 				RDGBuilder.AddPass(
 					RDG_EVENT_NAME("EnqueueCopy(%s)", ResourceToReadback->Name),
 					PassParameters,
 					ERDGPassFlags::Readback,
-					[CaptureFramePtr, ResourceToReadback](FRHICommandList& RHICmdList)
+					[CaptureFramePtr, PassParameters, CopyGPUMask, NumBytes](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
-					CaptureFramePtr->LastCopyGPUMask = RHICmdList.GetGPUMask();
-
-					for (uint32 GPUIndex : CaptureFramePtr->LastCopyGPUMask)
+					for (uint32 GPUIndex : CopyGPUMask)
 					{
 						SCOPED_GPU_MASK(RHICmdList, FRHIGPUMask::FromIndex(GPUIndex));
-
-						if (!CaptureFramePtr->DestinationStagingBuffers[GPUIndex])
-						{
-							CaptureFramePtr->DestinationStagingBuffers[GPUIndex] = RHICreateStagingBuffer();
-						}
-
-						RHICmdList.CopyToStagingBuffer(static_cast<FRHIBuffer*>(ResourceToReadback->GetRHI()), CaptureFramePtr->DestinationStagingBuffers[GPUIndex], 0, CaptureFramePtr->GetBufferResource()->GetSize());
+						RHICmdList.CopyToStagingBuffer(PassParameters->Buffer->GetRHI(), CaptureFramePtr->DestinationStagingBuffers[GPUIndex], 0, NumBytes);
 					}
 				});
 			}

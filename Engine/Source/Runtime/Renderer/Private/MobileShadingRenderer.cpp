@@ -294,7 +294,7 @@ static void BuildMeshRenderingCommands(FRDGBuilder& GraphBuilder, EMeshPass::Typ
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("SetupInstanceCullingDrawParams"),
 				&OutParams,
-				ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull, [](FRHICommandList&){});
+				ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&){});
 		}
 	}
 	else
@@ -1099,7 +1099,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 				RDG_EVENT_NAME("FullDepthPrepass"),
 				PassParameters,
 				ERDGPassFlags::Raster,
-				[this, ParameterCollection, &View, VelocityInstanceCullingDrawParams](FRHICommandList& RHICmdList)
+				[this, ParameterCollection, &View, VelocityInstanceCullingDrawParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					auto PassParameters = &ParameterCollection->PassParameters;
 					RenderPrePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
@@ -1290,15 +1290,19 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 			const ESceneTextureSetupMode TranslucencySetupMode = SetupMode | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::SceneDepthAux;
 			TranslucencyPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, TranslucencySetupMode);
 
+			// Custom render passes run all translucency in a single pass
+			const bool bRenderTranslucency = ShouldRenderMobileTranslucency(*ViewContext.ViewInfo, ETranslucencyPass::TPT_AllTranslucency, InViews);
+
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RenderMobileTranslucentPass"),
 				TranslucencyPassParameters,
 				ERDGPassFlags::Raster,
-				[this, TranslucencyPassParameters, ViewContext, InViews, &SceneTextures](FRHICommandList& RHICmdList)
+				[this, TranslucencyPassParameters, ViewContext, bRenderTranslucency](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
-					// Custom render passes run all translucency in a single pass
-					FViewInfo& View = *ViewContext.ViewInfo;
-					RenderTranslucency(RHICmdList, View, InViews, ETranslucencyPass::TPT_AllTranslucency, EMeshPass::TranslucencyAll, &TranslucencyPassParameters->InstanceCullingDrawParams);
+					if (bRenderTranslucency)
+					{
+						RenderTranslucency(RHICmdList, *ViewContext.ViewInfo, EMeshPass::TranslucencyAll, &TranslucencyPassParameters->InstanceCullingDrawParams);
+					}
 				});
 		}
 	}
@@ -2120,11 +2124,14 @@ void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, 
 
 			BuildMeshRenderingCommands(GraphBuilder, MeshPass, View, Scene->GPUScene, InstanceCullingManager, PassParameters->InstanceCullingDrawParams);
 
+			// Always use full resolution velocity buffer
+			const FIntPoint VelocityBufferSize = SceneTextures.StereoMotionVectors->Desc.Extent;
+
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("StereoMotionVectors"),
 				PassParameters,
 				ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-				[this, PassParameters, MeshPass, &View, &SceneTextures](FRHICommandListImmediate& RHICmdList)
+				[PassParameters, MeshPass, &View, VelocityBufferSize](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderStereoMotionVectors);
 				SCOPED_DRAW_EVENT(RHICmdList, RenderStereoMotionVectors);
@@ -2133,8 +2140,6 @@ void FMobileSceneRenderer::RenderStereoMotionVectors(FRDGBuilder& GraphBuilder, 
 
 				if (auto* Pass = View.ParallelMeshDrawCommandPasses[MeshPass])
 				{
-					// Always use full resolution velocity buffer
-					FIntPoint VelocityBufferSize(SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().X, SceneTextures.StereoMotionVectors->GetRHI()->GetSizeXYZ().Y);
 					RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, VelocityBufferSize.X, VelocityBufferSize.Y, 1.0f);
 					
 					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
@@ -2342,13 +2347,14 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 	const bool bDoOcclusionInMainPass = bDoOcclusionQueries && !bVulkanAdrenoOcclusionMode;
 	PassParameters->OcclusionFeedback = CreateMobileOcclusionFeedbackUAV(GraphBuilder, View, bDoOcclusionInMainPass ? ViewOcclusionQueries : nullptr);
 	PassParameters->RenderTargets.NumOcclusionQueries = bVulkanAdrenoOcclusionMode ? 0u : NumOcclusionQueries;
+	const bool bRenderTranslucency = ShouldRenderMobileTranslucency(View, StandardTranslucencyPass, Views);
 	
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("SceneColorRendering"),
 		PassParameters,
 		// the second view pass should not be merged with the first view pass on mobile since the subpass would not work properly.
 		ERDGPassFlags::Raster | ERDGPassFlags::NeverMerge,
-		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, &SceneTextures, ViewQueries = bDoOcclusionInMainPass ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
+		[this, PassParameters, ParameterCollection, ViewContext, bDoOcclusionInMainPass, bRenderTranslucency, &SceneTextures, ViewQueries = bDoOcclusionInMainPass ? MoveTemp(*ViewOcclusionQueries) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 			
@@ -2371,8 +2377,11 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 		{
 			GetSceneExtensionRenderer<FHeightFogSceneRenderer>().RenderFog(RHICmdList, View, PassParameters->InstanceCullingDrawParams.Scene);
 		}
-		// Draw translucency.
-		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
+
+		if (bRenderTranslucency)
+		{
+			RenderTranslucency(RHICmdList, View, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
+		}
 		
 #if UE_ENABLE_DEBUG_DRAWING
 		if ((!IsMobileHDR() || bTonemapSubpass) && IsDebugPrimitivePassEnabled(View))
@@ -2543,11 +2552,13 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColor, View, Scene->GPUScene, InstanceCullingManager, SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 	BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, SecondPassParameters->InstanceCullingDrawParams);
 
+	const bool bRenderTranslucency = ShouldRenderMobileTranslucency(View, StandardTranslucencyPass, Views);
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("DecalsAndTranslucency"),
 		SecondPassParameters,
 		ERDGPassFlags::Raster,
-		[this, SecondParameterCollection, ViewContext, &SceneTextures](FRHICommandList& RHICmdList)
+		[this, SecondParameterCollection, ViewContext, bRenderTranslucency, &SceneTextures](FRHICommandList& RHICmdList)
 	{
 		FViewInfo& View = *ViewContext.ViewInfo;
 		auto SecondPassParameters = &SecondParameterCollection->PassParameters;
@@ -2556,8 +2567,11 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderDecals(RHICmdList, View, EDecalRenderTargetMode::SceneColor, &SecondParameterCollection->MeshDecalSceneColorInstanceCullingDrawParams);
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		GetSceneExtensionRenderer<FHeightFogSceneRenderer>().RenderFog(RHICmdList, View, SecondPassParameters->InstanceCullingDrawParams.Scene);
-		// Draw translucency.
-		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &SecondPassParameters->InstanceCullingDrawParams);
+		if (bRenderTranslucency)
+		{
+			RenderTranslucency(RHICmdList, View, StandardTranslucencyMeshPass, &SecondPassParameters->InstanceCullingDrawParams);
+		}
+
 		// Pre-tonemap before MSAA resolve (iOS only)
 		PreTonemapMSAA(RHICmdList, SceneTextures);
 	});
@@ -2832,6 +2846,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::SkyPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->SkyPassInstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, EMeshPass::MeshDecal_SceneColorAndGBuffer, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->MeshDecalSceneColorAndGBufferInstanceCullingDrawParams);
 		BuildMeshRenderingCommands(GraphBuilder, StandardTranslucencyMeshPass, View, Scene->GPUScene, InstanceCullingManager, ParameterCollection->TranslucencyInstanceCullingDrawParams);
+		const bool bRenderTranslucency = ShouldRenderMobileTranslucency(View, StandardTranslucencyPass, Views);
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("SceneColorRendering"),
@@ -2847,6 +2862,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 			bUsingPixelLocalStorage,
 			bDoOcclusionQueries, 
 			bRenderDeferredLighting,
+			bRenderTranslucency,
 			ViewQueries = (bDoOcclusionQueries) ? MoveTemp(QueriesPerView[ViewContext.ViewIndex]) : FViewOcclusionQueries()](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
@@ -2874,8 +2890,10 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				}
 
 				HeightFogRenderer.RenderFog(RHICmdList, View, PassParameters->InstanceCullingDrawParams.Scene);
-				// Draw translucency.
-				RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
+				if (bRenderTranslucency)
+				{
+					RenderTranslucency(RHICmdList, View, StandardTranslucencyMeshPass, &ParameterCollection->TranslucencyInstanceCullingDrawParams);
+				}
 
 				if (bDoOcclusionQueries)
 				{
@@ -2946,7 +2964,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPassDecals(FRDGBuilder& GraphBuild
 			RDG_EVENT_NAME("Decals_%s", DecalRendering::GetRenderTargetModeName(DecalRenderTargetMode)),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, DecalRenderTargetMode, PassParameters, &View](FRHICommandList& RHICmdList)
+			[this, DecalRenderTargetMode, PassParameters, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				RenderDecals(RHICmdList, View, DecalRenderTargetMode, &PassParameters->InstanceCullingDrawParams);
 			});
@@ -2993,9 +3011,9 @@ void FMobileSceneRenderer::RenderDeferredMultiPassTranslucency(
 		RDG_EVENT_NAME("Translucency"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[this, &View, TranslucencyDrawParams](FRHICommandList& RHICmdList)
+		[this, &View, TranslucencyDrawParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, TranslucencyDrawParams);
+			RenderTranslucency(RHICmdList, View, StandardTranslucencyMeshPass, TranslucencyDrawParams);
 		});
 }
 
@@ -3044,7 +3062,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPassSingleLayerWater(
 		RDG_EVENT_NAME("SingleLayerWater"),
 		SLWPassParameters,
 		ERDGPassFlags::Raster,
-		[this, &View, SLWPassParameters](FRHICommandList& RHICmdList)
+		[this, &View, SLWPassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
@@ -3391,7 +3409,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 			RenderDistortion(GraphBuilder, View, SceneTextures.Color.Target, SceneTextures.Depth.Target);
 		}
 			
-		const bool bRenderTranslucency = ShouldRenderTranslucency(StandardTranslucencyPass, Views) && ViewFamily.EngineShowFlags.Translucency && HasAnyDraw(View.ParallelMeshDrawCommandPasses[StandardTranslucencyMeshPass]); 
+		const bool bRenderTranslucency = ShouldRenderMobileTranslucency(View, StandardTranslucencyPass, Views) && HasAnyDraw(View.ParallelMeshDrawCommandPasses[StandardTranslucencyMeshPass]);
 		const bool bRenderSingleLayerWater = bShouldRenderSingleLayerWater && View.bHasSingleLayerWaterMaterial && HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::SingleLayerWaterPass]);
 		ETranslucencyView TranslucencyViewsToRender = bRenderTranslucency ? GetTranslucencyViews(Views) : ETranslucencyView::None;
 		const bool bIsCameraUnderWater = EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::UnderWater);
@@ -3481,7 +3499,7 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 		RDG_EVENT_NAME("MobileDebugViewMode"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[&View, Pass, PassParameters](FRHICommandList& RHICmdList)
+		[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 			Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);

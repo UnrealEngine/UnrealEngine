@@ -239,19 +239,18 @@ void UE::SkinningCache::RecomputeTangents::AddGatherPass(
 	}
 
 	TShaderMapRef<FSkinningCacheGatherTangentsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIShaderPlatform));
+	const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
+	const uint32 MaxVerticesPerDispatch = GetMaxDispatchThreads(FSkinningCacheGatherTangentsCS::ThreadGroupSize);
 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("GatherTangents"),
 		PassParameters,
 		PassFlags,
-		[PassParameters, ComputeShader, &GatherDispatches](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, ComputeShader, &GatherDispatches, MaxSlotWritesPerDispatch, MaxVerticesPerDispatch](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 	{
 		FSkinningCacheGatherTangentsCS::FParameters Parameters;
 		Parameters.SlotWrites = PassParameters->SlotWrites->GetRHI();
 		Parameters.OutVertices = PassParameters->OutVertices->GetRHI();
-
-		const uint32 MaxSlotWritesPerDispatch = uint32(GRHIMaxDispatchThreadGroupsPerDimension.Y);
-		const uint32 MaxVerticesPerDispatch = GetMaxDispatchThreads(FSkinningCacheGatherTangentsCS::ThreadGroupSize);
 
 		for (const FGatherDispatch& GatherDispatch : GatherDispatches)
 		{

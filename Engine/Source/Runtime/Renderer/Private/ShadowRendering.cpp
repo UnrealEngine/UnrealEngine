@@ -2683,18 +2683,18 @@ void FMobileSceneRenderer::ClearMobileScreenSpaceShadows(FRDGBuilder& GraphBuild
 	FRenderTargetParameters* ClearPassParameters = GraphBuilder.AllocParameters<FRenderTargetParameters>();
 	ClearPassParameters->RenderTargets[0] = FRenderTargetBinding(ScreenShadowMaskTexture, ERenderTargetLoadAction::ENoAction);
 
+	FIntRect ScissorRect;
+	if (!LightSceneProxy->GetScissorRect(ScissorRect, View, View.ViewRect))
+	{
+		ScissorRect = View.ViewRect;
+	}
+
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("ScreenSpaceShadowMaskClearQuad"),
 		ClearPassParameters,
 		ERDGPassFlags::Raster,
-		[&View, LightSceneProxy](FRHICommandList& RHICmdList)
+		[ScissorRect](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			FIntRect ScissorRect;
-			if (!LightSceneProxy->GetScissorRect(ScissorRect, View, View.ViewRect))
-			{
-				ScissorRect = View.ViewRect;
-			}
-
 			if (ScissorRect.Min.X < ScissorRect.Max.X && ScissorRect.Min.Y < ScissorRect.Max.Y)
 			{
 				RHICmdList.SetViewport(ScissorRect.Min.X, ScissorRect.Min.Y, 0.0f, ScissorRect.Max.X, ScissorRect.Max.Y, 1.0f);

@@ -108,7 +108,7 @@ FDynamicMeshSelectionVisibilityBuffer AddDynamicMeshSelectionTriangleVisibilityP
 		RDG_EVENT_NAME("DynamicMeshSelection.TriangleVisibility"),
 		Parameters,
 		ERDGPassFlags::Raster,
-		[Parameters, VertexShader, PixelShader, InVertexPositionsPerTriangleCorner, NumTriangles, TargetSize](FRHICommandList& InOutCommandList)
+		[Parameters, VertexShader, PixelShader, InVertexPositionsPerTriangleCorner, NumTriangles, TargetSize](FRDGAsyncTask, FRHICommandList& InOutCommandList)
 		{
 			InOutCommandList.SetViewport(0.0f, 0.0f, 0.0f, (float)TargetSize.X, (float)TargetSize.Y, 1.0f);
 

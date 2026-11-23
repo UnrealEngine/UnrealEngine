@@ -1152,7 +1152,7 @@ void FMegaLightsViewContext::Resolve(
 				RDG_EVENT_NAME("ManualSnapshotCopy Pass:%d", ShadingPassIndex),
 				PassParameters,
 				ERDGPassFlags::Copy,
-				[PassParameters](FRHICommandList& RHICmdList)
+				[PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					RHICmdList.CopyTexture(
 						PassParameters->InputDiffuse->GetRHI(),

@@ -388,9 +388,10 @@ struct FMeshComputeDispatchCommand
 	uint32 NumThreads;
 	uint32 NumCPUVertices;
 	FRWBuffer* TargetBuffer;
+	FUnorderedAccessViewRHIRef TargetUAV;
 
 #if WANTS_DRAW_MESH_EVENTS
-	FRayTracingGeometry* Geometry;
+	FDebugName GeometryDebugName;
 	uint32 MinVertexIndex;
 	bool bApplyWorldPositionOffset;
 #endif 
@@ -740,7 +741,8 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 					FVertexInputStreamArray DummyArray;
 					FMeshMaterialShader::GetElementShaderBindings(Shader, Scene, View, MeshBatch.VertexFactory, EVertexInputStreamType::Default, Scene->GetFeatureLevel(), PrimitiveSceneProxy, MeshBatch, MeshBatch.Elements[0], ShaderElementData, SingleShaderBindings, DummyArray);
 
-					DispatchCmd.TargetBuffer = RWBuffer;					
+					DispatchCmd.TargetBuffer = RWBuffer;
+					DispatchCmd.TargetUAV = RWBuffer->UAV;
 
 					// Setup the loose parameters directly on the binding
 					uint32 OutputVertexBaseIndex = VertexBufferOffset / sizeof(float);
@@ -812,7 +814,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDispatchCommands(
 				#endif
 
 #if WANTS_DRAW_MESH_EVENTS
-					DispatchCmd.Geometry = UpdateParams.Geometry;
+					DispatchCmd.GeometryDebugName = UpdateParams.Geometry->GetInitializer().DebugName;
 					DispatchCmd.MinVertexIndex = MinVertexIndex;
 					DispatchCmd.bApplyWorldPositionOffset = UpdateParams.bApplyWorldPositionOffset;
 #endif
@@ -1090,14 +1092,23 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 			bool bUseSharedVertexBuffer = false;
 
 			// Only update when we have mesh batches
-			if (!UpdateRequest.UpdateParams.GetMeshBatches().IsEmpty())
+			const bool bHasMeshBatches = !UpdateRequest.UpdateParams.GetMeshBatches().IsEmpty();
+
+			// If update params didn't provide a buffer then use a shared vertex position buffer
+			if (bHasMeshBatches && RWBuffer == nullptr)
 			{
-				// If update params didn't provide a buffer then use a shared vertex position buffer
-				if (RWBuffer == nullptr)
-				{
-					RWBuffer = AllocateSharedBuffer(GraphBuilder.RHICmdList, UpdateRequest.UpdateParams.VertexBufferSize, VertexBufferOffset);
-					bUseSharedVertexBuffer = true;
-				}
+				RWBuffer = AllocateSharedBuffer(GraphBuilder.RHICmdList, UpdateRequest.UpdateParams.VertexBufferSize, VertexBufferOffset);
+				bUseSharedVertexBuffer = true;
+			}
+
+			// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
+			if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != UpdateRequest.UpdateParams.VertexBufferSize)
+			{
+				RWBuffer->Initialize(GraphBuilder.RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), UpdateRequest.UpdateParams.VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
+			}
+
+			if (bHasMeshBatches)
+			{
 				check(IsAligned(VertexBufferOffset, RHI_RAW_VIEW_ALIGNMENT));
 
 				AddDispatchCommands(
@@ -1110,12 +1121,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddRequestsToBuildList(FRDGBuilder
 					RWBuffer,
 					VertexBufferOffset,
 					*DispatchCommandsPerView[UpdateRequest.View->ViewUniformBuffer]);
-			}
-
-			// Optionally resize the buffer when not shared (could also be lazy allocated and still empty)
-			if (!bUseSharedVertexBuffer && RWBuffer && RWBuffer->NumBytes != UpdateRequest.UpdateParams.VertexBufferSize)
-			{
-				RWBuffer->Initialize(GraphBuilder.RHICmdList, TEXT("FRayTracingDynamicGeometryUpdateManager::RayTracingDynamicVertexBuffer"), sizeof(float), UpdateRequest.UpdateParams.VertexBufferSize / sizeof(float), PF_R32_FLOAT, BUF_UnorderedAccess | BUF_ShaderResource);
 			}
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS // TODO: Shouldn't directly modify FRayTracingGeometry initializer
@@ -1393,7 +1398,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer; 
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[ResourceAccessPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRHICommandList& RHICmdList)
+			[ResourceAccessPipelines, DispatchCommands = MakeArrayView(*ViewDispatchCommands.Value)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				DispatchUpdates(RHICmdList, DispatchCommands, RHICmdList.GetPipeline(), ResourceAccessPipelines);
 			});
@@ -1432,7 +1437,7 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 		}
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdateBuild"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-			[PassParams, BuildParams = MakeConstArrayView(*BuildParams), BuildScratchSizes = MakeConstArrayView(*BuildScratchSizes), bSlowPath](FRHICommandList& RHICmdList)
+			[PassParams, BuildParams = MakeConstArrayView(*BuildParams), BuildScratchSizes = MakeConstArrayView(*BuildScratchSizes), bSlowPath](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				// Can't use parallel command list because we have to make sure we are not building BVH data
 				// on the same RTGeometry on multiple threads at the same time. Ideally move the build
@@ -1456,8 +1461,6 @@ void FRayTracingDynamicGeometryUpdateManager::AddDynamicGeometryUpdatePass(FRDGB
 
 	Clear();
 
-	// TODO: Is it safe to use a regular task that waits on FRDGBuilder::GetAsyncExecuteTask() here instead?
-	// which would allow the passes above to be tagged with FRDGAsyncTask
 	GraphBuilder.AddPostExecuteCallback([this]
 		{
 			EndUpdate();
@@ -1500,7 +1503,8 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 			{
 				continue;
 			}
-			FRHIUnorderedAccessView* UAV = Cmd.TargetBuffer->UAV.GetReference();
+
+			FRHIUnorderedAccessView* UAV = Cmd.TargetUAV.GetReference();
 
 			// The list is sorted by TargetBuffer, so we can remove duplicates by simply looking at the previous value we've processed.
 			if (LastBuffer == Cmd.TargetBuffer)
@@ -1556,7 +1560,7 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 #if WANTS_DRAW_MESH_EVENTS				
 				SCOPED_CONDITIONAL_DRAW_EVENTF(RHICmdList, RayTracingDynamicGeometryDispatch, GShowMaterialDrawEvents != 0, 
 					TEXT("%s - NumVertices:%d MinVertexIndex:%d WPO:%d")
-					, Cmd.Geometry->GetInitializer().DebugName
+					, Cmd.GeometryDebugName
 					, Cmd.NumCPUVertices
 					, Cmd.MinVertexIndex
 					, (Cmd.bApplyWorldPositionOffset ? 1 : 0)
@@ -1573,7 +1577,7 @@ void FRayTracingDynamicGeometryUpdateManager::DispatchUpdates(FRHICommandList& R
 				{
 					CurrentBuffer = TargetBuffer;
 
-					SetUAVParameter(BatchedParameters, Shader->RWVertexPositions, Cmd.TargetBuffer->UAV);
+					SetUAVParameter(BatchedParameters, Shader->RWVertexPositions, Cmd.TargetUAV);
 				}
 
 				Cmd.ShaderBindings.SetParameters(BatchedParameters, &ShaderBindingState);

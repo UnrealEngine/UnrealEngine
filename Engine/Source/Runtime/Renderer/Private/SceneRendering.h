@@ -2971,8 +2971,10 @@ protected:
 	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures);
 
 
+	static bool ShouldRenderMobileTranslucency(const FViewInfo& View, ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> FamilyViewInfos);
+
 	/** Renders the base pass for translucency. */
-	static void RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, TArrayView<FViewInfo> FamilyViewInfos, ETranslucencyPass::Type InStandardTranslucencyPass, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams);
+	static void RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams);
 
 	/** On chip pre-tonemap before scene color MSAA resolve (iOS only) */
 	void PreTonemapMSAA(FRHICommandList& RHICmdList, const FMinimalSceneTextures& SceneTextures);

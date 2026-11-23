@@ -173,7 +173,7 @@ static void AddAmbientOcclusionUpsamplePass(
 		RDG_EVENT_NAME("UpsamplePS Quality %d", UpsampleQuality),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, &View, Output, OutputViewport, VertexShader, PixelShader, bDepthBoundsTestEnabled, DepthFar](FRHICommandList& RHICmdList)
+		[PassParameters, &View, Output, OutputViewport, VertexShader, PixelShader, bDepthBoundsTestEnabled, DepthFar](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.SetViewport(OutputViewport.Rect.Min.X, OutputViewport.Rect.Min.Y, 0.0f, OutputViewport.Rect.Max.X, OutputViewport.Rect.Max.Y, 1.0f);
 

@@ -184,6 +184,12 @@ public:
 
 		if (ActiveBatch && (bFinalCaptured || ActiveBatch->bCanceled.load()))
 		{
+			// The copies record their fences in RDG async execute tasks; polling a fence before those finish races the recording.
+			if (!FRDGBuilder::GetAsyncExecuteTask().IsCompleted())
+			{
+				return;
+			}
+
 			// All GPU copies must finish before any readback can be reused.
 			for (FChannel& Channel : Channels)
 			{
@@ -463,7 +469,7 @@ private:
 		Parameters->Packed = PackedTexture;
 
 		Graph.AddPass(RDG_EVENT_NAME("PixelInspectorPack(%s)", SourceTexture->Name), Parameters, ERDGPassFlags::Copy,
-			[SourceTexture, PackedTexture, CopyRegions = MoveTemp(CopyRegions)](FRHICommandList& RHICmdList)
+			[SourceTexture, PackedTexture, CopyRegions = MoveTemp(CopyRegions)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				for (const FRHICopyTextureInfo& CopyInfo : CopyRegions)
 				{

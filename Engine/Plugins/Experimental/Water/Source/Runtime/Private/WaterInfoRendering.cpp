@@ -164,7 +164,7 @@ static void MergeWaterInfoAndDepth(
 			RDG_EVENT_NAME("WaterInfoDepthMerge"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, GraphicsPSOInit, VertexShader, PixelShader, &View](FRHICommandListImmediate& RHICmdList)
+			[PassParameters, GraphicsPSOInit, VertexShader, PixelShader, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer LocalGraphicsPSOInit = GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(LocalGraphicsPSOInit);
@@ -271,7 +271,7 @@ static void FinalizeWaterInfo(
 			RDG_EVENT_NAME("WaterInfoFinalize"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, GraphicsPSOInit, VertexShader, PixelShader, &View](FRHICommandListImmediate& RHICmdList)
+			[PassParameters, GraphicsPSOInit, VertexShader, PixelShader, &View](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer LocalGraphicsPSOInit = GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(LocalGraphicsPSOInit);

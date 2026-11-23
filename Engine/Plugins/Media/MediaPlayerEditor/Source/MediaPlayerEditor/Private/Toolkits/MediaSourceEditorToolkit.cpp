@@ -373,7 +373,7 @@ void FMediaSourceEditorToolkit::GenerateThumbnail()
 				PixelShaderParameters,
 				ERDGPassFlags::Raster,
 				// Source and destination are both the captured mip's size, so this stays 1:1.
-				[PipelineState, Extent = CaptureDim, PixelShader, PixelShaderParameters](FRHICommandList& RHICmdList) {
+				[PipelineState, Extent = CaptureDim, PixelShader, PixelShaderParameters](FRDGAsyncTask, FRHICommandList& RHICmdList) {
 				PipelineState.Validate();
 
 				RHICmdList.SetViewport(0.0f, 0.0f, 0.0f, static_cast<float>(Extent.X), static_cast<float>(Extent.Y), 1.0f);

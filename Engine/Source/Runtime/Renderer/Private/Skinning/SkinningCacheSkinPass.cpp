@@ -178,7 +178,7 @@ FRDGBufferRef UE::SkinningCache::AddSkinPass(
 		RDG_EVENT_NAME("Skinning"),
 		PassParameters,
 		PassFlags,
-		[PassParameters, BonesAndMorphShader, ClothShader, &SlotWriteDispatches, &SkinSpans](FRHIComputeCommandList& RHICmdList)
+		[PassParameters, BonesAndMorphShader, ClothShader, &SlotWriteDispatches, &SkinSpans](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 	{
 		if (SlotWriteDispatches.IsEmpty())
 		{

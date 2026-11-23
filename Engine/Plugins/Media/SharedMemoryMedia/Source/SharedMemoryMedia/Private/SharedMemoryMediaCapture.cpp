@@ -60,7 +60,7 @@ namespace UE::SMMCapture
 			RDG_EVENT_NAME("SharedMemoryMedia%sSharedAccess", bBegin ? TEXT("Begin") : TEXT("End")),
 			PassParameters,
 			ERDGPassFlags::Compute | ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull,
-			[Platform, SharedTexture, bBegin](FRHICommandList& RHICmdList)
+			[Platform, SharedTexture, bBegin](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				if (bBegin)
 				{
@@ -495,9 +495,9 @@ void USharedMemoryMediaCapture::AddCopyToSharedGpuTexturePass(FRDGBuilder& Graph
 		RDG_EVENT_NAME("Copy%sToSharedGpuTexture", InSourceTexture->Name),
 		PassParameters,
 		ERDGPassFlags::Copy,
-		[InSourceTexture, SharedTextureIdx, CopyInfo, this](FRHICommandList& RHICmdList)
+		[PassParameters, CopyInfo](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			RHICmdList.CopyTexture(InSourceTexture->GetRHI(), SharedCrossGpuTextures[SharedTextureIdx], CopyInfo);
+			RHICmdList.CopyTexture(PassParameters->SrcTexture->GetRHI(), PassParameters->DstTexture->GetRHI(), CopyInfo);
 		});
 
 	UE::SMMCapture::AddSharedAccessPass(GraphBuilder, PlatformData, SharedTexture, false /* bBegin */);

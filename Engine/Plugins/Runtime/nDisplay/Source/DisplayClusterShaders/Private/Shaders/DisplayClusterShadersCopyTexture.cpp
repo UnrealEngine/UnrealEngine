@@ -375,7 +375,7 @@ namespace UE::DisplayClusterShaders::Private
 
 		/** Render input to output using this shader. */
 		static bool RenderPass(
-			FRHICommandListImmediate& RHICmdList,
+			FRHICommandList& RHICmdList,
 			FRHITexture* SrcTexture,
 			FRHITexture* DestTexture,
 			const FDisplayClusterShadersTextureViewportContext& InputContext,
@@ -539,7 +539,7 @@ bool FDisplayClusterShadersCopyTexture::AddPassColorEncodingCopyRect_RenderThrea
 		RDG_EVENT_NAME("nDisplayShaders.ResampleTexture"),
 		Parameters,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass | ERDGPassFlags::NeverCull,
-		[Parameters, Input, Output, Settings](FRHICommandListImmediate& RHICmdList)
+		[Parameters, Input, Output, Settings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		FColorEncodingCopyRectPS::RenderPass(
 			RHICmdList,
@@ -581,7 +581,7 @@ bool FDisplayClusterShadersCopyTexture::AddPassTransitionAndCopyTexture_RenderTh
 		RDG_EVENT_NAME("nDisplayShaders.CopyTexture"),
 		Parameters,
 		ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-		[ Input, Output, Settings](FRHICommandListImmediate& RHICmdList)
+		[ Input, Output, Settings](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHITexture* Src = Input.TextureRDG->GetRHI();
 			FRHITexture* Dest = Output.TextureRDG->GetRHI();

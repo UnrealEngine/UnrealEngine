@@ -4331,7 +4331,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					RDG_EVENT_NAME("Path Tracing Visualize [%d/%d] - Bounce %d%s", SampleIndex + 1, SamplesPerPixel, Bounce, bUseCompaction ? TEXT("") : TEXT("+")),
 					PassParameters,
 					ERDGPassFlags::Compute,
-					[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRHICommandList& RHICmdList)
+					[PassParameters, RayGenShader, &View, DispatchResX, DispatchResY](FRDGAsyncTask, FRHICommandList& RHICmdList)
 					{
 						FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 						SetShaderParameters(GlobalResources, RayGenShader, *PassParameters);

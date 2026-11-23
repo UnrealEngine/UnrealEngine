@@ -874,7 +874,7 @@ void FNiagaraDataChannelDataProxy::AddTransition(FRDGBuilder& GraphBuilder, ERHI
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("NDC Proxy - Transition Buffers"),
 		ERDGPassFlags::None,
-		[Transitions, AccessAfter, UAVsToOverlap](FRHICommandListImmediate& RHICmdList)
+		[Transitions, AccessAfter, UAVsToOverlap](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{	
 			RHICmdList.Transition(Transitions);		
 			

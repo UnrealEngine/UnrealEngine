@@ -301,7 +301,7 @@ void AddDynamicMeshSelectablePointOverlayPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayPoints"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPerPoint, NumPoints](FRHICommandList& InOutRHICmdList)
+		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPerPoint, NumPoints](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			SetOverlayViewport(InOutRHICmdList, OverlaySize);
 
@@ -444,7 +444,7 @@ void AddDynamicMeshSelectableLineOverlayPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayLines"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPairPerLine, LineOverlayAttributes, NumLines, bUseSelection, bXRay](FRHICommandList& InOutRHICmdList)
+		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionPairPerLine, LineOverlayAttributes, NumLines, bUseSelection, bXRay](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			SetOverlayViewport(InOutRHICmdList, OverlaySize);
 
@@ -535,7 +535,7 @@ void AddDynamicMeshSelectableTriangleOverlayPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.DrawOverlayTriangles"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionsPerTriangleCorner, NumTriangles](FRHICommandList& InOutRHICmdList)
+		[PassParameters, VertexShader, PixelShader, OverlaySize, InVertexPositionsPerTriangleCorner, NumTriangles](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			SetOverlayViewport(InOutRHICmdList, OverlaySize);
 

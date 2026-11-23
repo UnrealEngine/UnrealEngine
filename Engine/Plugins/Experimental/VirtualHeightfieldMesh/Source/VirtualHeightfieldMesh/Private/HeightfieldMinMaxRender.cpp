@@ -129,7 +129,7 @@ namespace
 			RDG_EVENT_NAME("MinMaxPass"),
 			Parameters,
 			ERDGPassFlags::Compute,
-			[Parameters, ComputeShader, GroupCount](FRHICommandList& RHICmdList)
+			[Parameters, ComputeShader, GroupCount](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FComputeShaderUtils::Dispatch(RHICmdList, ComputeShader, *Parameters, GroupCount);
 			});

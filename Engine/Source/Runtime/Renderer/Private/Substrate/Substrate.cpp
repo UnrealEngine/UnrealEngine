@@ -1915,7 +1915,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 				RDG_EVENT_NAME("Substrate::DBufferPass(Blendable)"),
 				ParametersPS,
 				ERDGPassFlags::Raster,
-				[ParametersPS, &View, PixelShader](FRHICommandList& InRHICmdList)
+				[ParametersPS, &View, PixelShader](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 			{
 				InRHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 

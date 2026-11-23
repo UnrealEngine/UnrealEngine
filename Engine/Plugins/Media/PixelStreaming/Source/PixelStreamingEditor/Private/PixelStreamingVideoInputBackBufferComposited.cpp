@@ -161,7 +161,7 @@ void FPixelStreamingVideoInputBackBufferComposited::OnBackBufferReady(SWindow& S
 				RDG_EVENT_NAME("VideoInputBackBufferCopyToStaging (%s)", *SlateWindow.GetTitle().ToString()),
 				PassParameters,
 				ERDGPassFlags::Readback,
-				[InputTexture, OutputTexture, Index, this](FRHICommandList& RHICmdList) {
+				[InputTexture, OutputTexture](FRDGAsyncTask, FRHICommandList& RHICmdList) {
 					// Simple texture copy as we know pixel format is the same
 					RHICmdList.CopyTexture(InputTexture->GetRHI(), OutputTexture->GetRHI(), {});
 				});

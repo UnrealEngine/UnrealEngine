@@ -330,31 +330,37 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 	ycbcr_pv.Set<FBinkDrawYCbCrPS::FSRGB>(!!(draw_flags & 0x80000000));
 	TShaderMapRef<FBinkDrawYCbCrPS> DrawYCbCrPS(ShaderMap, ycbcr_pv);
 
+	{
+		// The picture's part of each decode buffer: the buffers' rows are their padded width apart (the pitch).
+		FRHICommandListImmediate& RHICmdList = BinkGraphBuilder.RHICmdList;
+		FUpdateTextureRegion2D region_YAH(0, 0, 0, 0, (uint32)video_width, (uint32)video_height);
+		FUpdateTextureRegion2D region_Ch(0, 0, 0, 0,  GetChromaPictureWidth(),  GetChromaPictureHeight());
+
+		RHICmdList.UpdateTexture2D(Ytexture[Idx],  0, region_YAH, YABufferWidth, (uint8*)Luma[Idx]);
+		RHICmdList.UpdateTexture2D(cRtexture[Idx], 0, region_Ch,  ChBufferWidth,  (uint8*)cR[Idx]);
+		RHICmdList.UpdateTexture2D(cBtexture[Idx], 0, region_Ch,  ChBufferWidth,  (uint8*)cB[Idx]);
+		if (hasAPlane && Alpha[Idx])
+		{
+			RHICmdList.UpdateTexture2D(Atexture[Idx], 0, region_YAH, YABufferWidth, (uint8*)Alpha[Idx]);
+		}
+
+		if (hasHPlane && HDR[Idx])
+		{
+			RHICmdList.UpdateTexture2D(Htexture[Idx], 0, region_YAH, YABufferWidth, (uint8*)HDR[Idx]);
+		}
+	}
+
+	FRHIVertexDeclaration* VertexDeclaration = PipelineStateCache::GetOrCreateVertexDeclaration(FVertexDeclarationElementList());
+
 	FRDGEventName EventName(TEXT("Bink"));
 	BinkGraphBuilder.AddPass(
 		MoveTemp(EventName),
 		consts,
 		ERDGPassFlags::Raster | ERDGPassFlags::SkipRenderPass,
-		[&](FRHICommandListImmediate& RHICmdList)
+		[consts, vert_params, ictcp_params, ycbcr_params, DrawVS, DrawICtCpPS, DrawYCbCrPS, VertexDeclaration, LoadAction = RenderTargetLoadAction, hasAPlane, hasHPlane, DrawAlpha = alpha, DrawType = draw_type](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
-			// The picture's part of each decode buffer: the buffers' rows are their padded width apart (the pitch).
-			FUpdateTextureRegion2D region_YAH(0, 0, 0, 0, (uint32)video_width, (uint32)video_height);
-			FUpdateTextureRegion2D region_Ch(0, 0, 0, 0,  GetChromaPictureWidth(),  GetChromaPictureHeight());
-
-			RHICmdList.UpdateTexture2D(Ytexture[Idx],  0, region_YAH, YABufferWidth, (uint8*)Luma[Idx]);
-			RHICmdList.UpdateTexture2D(cRtexture[Idx], 0, region_Ch,  ChBufferWidth,  (uint8*)cR[Idx]);
-			RHICmdList.UpdateTexture2D(cBtexture[Idx], 0, region_Ch,  ChBufferWidth,  (uint8*)cB[Idx]);
-			if (hasAPlane && Alpha[Idx])
-			{
-				RHICmdList.UpdateTexture2D(Atexture[Idx], 0, region_YAH, YABufferWidth, (uint8*)Alpha[Idx]);
-			}
-			if (hasHPlane && HDR[Idx])
-			{
-				RHICmdList.UpdateTexture2D(Htexture[Idx], 0, region_YAH, YABufferWidth, (uint8*)HDR[Idx]);
-			}
-
 			RHICmdList.Transition(FRHITransitionInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), ERHIAccess::Unknown, ERHIAccess::RTV));
-			FRHIRenderPassInfo RPInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), MakeRenderTargetActions(RenderTargetLoadAction, ERenderTargetStoreAction::EStore));
+			FRHIRenderPassInfo RPInfo(consts->RenderTargets[0].GetTexture()->GetRHI()->GetTexture2D(), MakeRenderTargetActions(LoadAction, ERenderTargetStoreAction::EStore));
 			RHICmdList.BeginRenderPass(RPInfo, TEXT("BinkPass"));
 
 			// Not every RHI resets the viewport at BeginRenderPass (OpenGL keeps the previous pass's), so set it to the whole target.
@@ -364,11 +370,11 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			FGraphicsPipelineStateInitializer GraphicsPSOInit;
 			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
 
-			if ((!hasAPlane && alpha >= 0.999f) || draw_type == 2)
+			if ((!hasAPlane && DrawAlpha >= 0.999f) || DrawType == 2)
 			{
 				GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
 			}
-			else if (draw_type == 1)
+			else if (DrawType == 1)
 			{
 				GraphicsPSOInit.BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_InverseSourceAlpha, BO_Add, BF_One, BF_InverseSourceAlpha>::GetRHI();
 			}
@@ -381,8 +387,7 @@ BINKMEDIAPLAYER_API void FBinkTextures::Draw()
 			GraphicsPSOInit.RasterizerState   = TStaticRasterizerState<FM_Solid, CM_None, ERasterizerDepthClipMode::DepthClip, false>::GetRHI();
 			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-			FVertexDeclarationElementList Elements;
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = PipelineStateCache::GetOrCreateVertexDeclaration(Elements);
+			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = VertexDeclaration;
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI      = DrawVS.GetVertexShader();
 			GraphicsPSOInit.PrimitiveType = PT_TriangleStrip;
 

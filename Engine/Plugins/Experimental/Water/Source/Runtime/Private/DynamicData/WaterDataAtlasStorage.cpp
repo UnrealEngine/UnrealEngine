@@ -791,8 +791,11 @@ void FWaterDataAtlasStorage::EnqueuePageCountReadback_RenderThread(FRDGBuilder& 
 	bool bQueuePageCountReadback = !PageCountReadback;
 	bool bQueueZonePageCountReadback = !ZonePageCountReadback;
 
+	// The copies record their fences in RDG async execute tasks; polling a fence before those finish races the recording.
+	const bool bAreCopiesRecorded = FRDGBuilder::GetAsyncExecuteTask().IsCompleted();
+
 	// Report the completed sample using the capacities from its source frame.
-	if (PageCountReadback && PageCountReadback->IsReady())
+	if (bAreCopiesRecorded && PageCountReadback && PageCountReadback->IsReady())
 	{
 		if (const uint32* Data = static_cast<const uint32*>(PageCountReadback->Lock(sizeof(uint32))))
 		{
@@ -816,7 +819,7 @@ void FWaterDataAtlasStorage::EnqueuePageCountReadback_RenderThread(FRDGBuilder& 
 	}
 
 	// Per-zone page counts of a previous frame: zones holding pages, and pages held by every zone but the largest.
-	if (ZonePageCountReadback && ZonePageCountReadback->IsReady())
+	if (bAreCopiesRecorded && ZonePageCountReadback && ZonePageCountReadback->IsReady())
 	{
 		if (const uint32* ZoneCounts = static_cast<const uint32*>(ZonePageCountReadback->Lock(WATER_MAX_ZONES * sizeof(uint32))))
 		{
@@ -857,7 +860,7 @@ void FWaterDataAtlasStorage::EnqueuePageCountReadback_RenderThread(FRDGBuilder& 
 		// Reset now because the copy is deferred until graph execution.
 		ZonePageCountReadback->ResetReady();
 		AddReadbackBufferPass(InGraphBuilder, RDG_EVENT_NAME("WaterDataAtlasZonePageCountReadback"), InAtlasData.ZonePageCountBuffer,
-			[Readback = ZonePageCountReadback, ZoneCountBuffer = InAtlasData.ZonePageCountBuffer](FRHICommandList& RHICmdList)
+			[Readback = ZonePageCountReadback, ZoneCountBuffer = InAtlasData.ZonePageCountBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				Readback->EnqueueCopy(RHICmdList, ZoneCountBuffer->GetRHI(), WATER_MAX_ZONES * sizeof(uint32));
 			});
@@ -876,7 +879,7 @@ void FWaterDataAtlasStorage::EnqueuePageCountReadback_RenderThread(FRDGBuilder& 
 		PageCountReadbackAllocatedCapacity = AllocatedParams_RT.PageCapacity;
 
 		AddReadbackBufferPass(InGraphBuilder, RDG_EVENT_NAME("WaterDataAtlasPageCountReadback"), InAtlasData.ArgsBuffer,
-			[Readback = PageCountReadback, ArgsBuffer = InAtlasData.ArgsBuffer](FRHICommandList& RHICmdList)
+			[Readback = PageCountReadback, ArgsBuffer = InAtlasData.ArgsBuffer](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				// The page-pool counter at [0].
 				Readback->EnqueueCopy(RHICmdList, ArgsBuffer->GetRHI(), sizeof(uint32));

@@ -216,7 +216,7 @@ namespace PCGUnwrapMesh
 			RDG_EVENT_NAME("PCGBakeMeshAttr(%dx%d, %d meshes, %u tris)", Params.Resolution.X, Params.Resolution.Y, Params.Meshes.Num(), TotalNumTris),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[PassParameters, VertexShader, PixelShader, Params, VertexDecls = MoveTemp(VertexDecls), bNeedsTangents](FRHICommandList& RHICmdList)
+			[PassParameters, VertexShader, PixelShader, Params, VertexDecls = MoveTemp(VertexDecls), bNeedsTangents](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FPCGUnwrapMeshVS::FParameters VSParams;
 				VSParams.PositionOffset = Params.PositionOffset;

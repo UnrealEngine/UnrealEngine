@@ -1139,7 +1139,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 			RDG_EVENT_NAME("DebugDraw.Triangles[%s](%d @%d)", State.DebugTag, TriangleCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
-			[Parameters, VertexShader, PixelShader, TriangleCount, ViewRect, State](FRHICommandList& RHICmdList)
+			[Parameters, VertexShader, PixelShader, TriangleCount, ViewRect, State](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1226,7 +1226,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 			RDG_EVENT_NAME("DebugDraw.Lines[%s](%d @%d)", State.DebugTag, LineCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
-			[Parameters, VertexShader, HairlineVertexShader, PixelShader, LineCount, ViewRect, State](FRHICommandList& RHICmdList)
+			[Parameters, VertexShader, HairlineVertexShader, PixelShader, LineCount, ViewRect, State](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1314,7 +1314,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 			RDG_EVENT_NAME("DebugDraw.Points[%s](%d @%d)", State.DebugTag, PointCount, Window.FirstIndex),
 			Parameters,
 			ERDGPassFlags::Raster,
-			[Parameters, VertexShader, PixelShader, PointCount, ViewRect, State](FRHICommandList& RHICmdList)
+			[Parameters, VertexShader, PixelShader, PointCount, ViewRect, State](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				FGraphicsPipelineStateInitializer GraphicsPSOInit;
 				RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
@@ -1428,7 +1428,7 @@ void FDebugDrawViewExtension::PostRenderView_RenderThread(FRDGBuilder& GraphBuil
 				RDG_EVENT_NAME("DebugDraw.Text[%s page=%u](%d)", State.DebugTag, Range.AtlasPage, NumInstances),
 				Parameters,
 				ERDGPassFlags::Raster,
-				[Parameters, VertexShader, PixelShader, NumInstances, ViewRect, State](FRHICommandList& RHICmdList)
+				[Parameters, VertexShader, PixelShader, NumInstances, ViewRect, State](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FGraphicsPipelineStateInitializer GraphicsPSOInit;
 					RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);

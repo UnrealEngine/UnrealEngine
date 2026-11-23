@@ -4102,7 +4102,7 @@ void FSceneRenderer::DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureR
 		{
 			// A readback pass is the closest analog to what this is doing. There isn't a way to express cross-GPU transfers via the RHI barrier API.
 			AddReadbackTexturePass(GraphBuilder, RDG_EVENT_NAME("CrossGPUTransfers"), RenderTargetTexture,
-				[this, RenderTargetTexture, LocalTransfers = MoveTemp(Transfers)](FRHICommandListImmediate& RHICmdList)
+				[RenderTargetTexture, LocalTransfers = MoveTemp(Transfers)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TArray<FTransferResourceParams> TransferParams;
 				for (const FCrossGPUTransfer& Transfer : LocalTransfers)
@@ -4147,7 +4147,7 @@ void FSceneRenderer::FlushCrossGPUTransfers(FRDGBuilder& GraphBuilder)
 				RDG_EVENT_NAME("CrossGPUTransfers"),
 				PassParameters,
 				ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-				[LocalTransfers = CrossGPUTransferDeferred, PassParameters](FRHICommandList& RHICmdList)
+				[LocalTransfers = CrossGPUTransferDeferred, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TArray<FTransferResourceParams> TransferParams;
 				for (int32 TargetIndex = 0; TargetIndex < LocalTransfers->Targets.Num(); TargetIndex++)

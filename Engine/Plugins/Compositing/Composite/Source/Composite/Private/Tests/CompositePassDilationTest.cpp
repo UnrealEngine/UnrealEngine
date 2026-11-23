@@ -53,7 +53,7 @@ void UploadPixels(FRDGBuilder& GraphBuilder, FRDGTextureRef Tex, FillFn&& Fill, 
 	GraphBuilder.AddPass(
 		RDG_EVENT_NAME("DilationTest.Upload(%s)", PassName), Params,
 		ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-		[Params, PixelData = MoveTemp(PixelData)](FRHICommandListImmediate& RHICmdList)
+		[Params, PixelData = MoveTemp(PixelData)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			const uint32 SrcPitch = GTestViewSize.X * sizeof(FLinearColor);
 			RHICmdList.UpdateTexture2D(

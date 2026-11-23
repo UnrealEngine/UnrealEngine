@@ -81,7 +81,7 @@ namespace
 				FReservedBufferReadParameters* LiveParameters = GraphBuilder.AllocParameters<FReservedBufferReadParameters>();
 				LiveParameters->Buffer = Buffer;
 				GraphBuilder.AddPass(RDG_EVENT_NAME("LiveReservedBufferRead"), LiveParameters, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-					[](FRHICommandList&) {});
+					[](FRDGAsyncTask, FRHICommandList&) {});
 				GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::SRVCompute);
 			}
 			// Commits queued back to back supersede each other, so the surviving one still has to land.

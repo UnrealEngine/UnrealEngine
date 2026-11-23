@@ -82,7 +82,7 @@ namespace UE::RenderCore::RenderGraphProducedTests
 			Parameters->WrittenBuffer = WrittenBuffer;
 			Parameters->ReadBuffer = ReadBuffer;
 
-			GraphBuilder.AddPass(RDG_EVENT_NAME("HasBeenProduced.Compute"), Parameters, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, [](FRHIComputeCommandList&) {});
+			GraphBuilder.AddPass(RDG_EVENT_NAME("HasBeenProduced.Compute"), Parameters, ERDGPassFlags::Compute | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHIComputeCommandList&) {});
 		}
 
 		{
@@ -94,7 +94,7 @@ namespace UE::RenderCore::RenderGraphProducedTests
 				ERenderTargetLoadAction::ENoAction,
 				FExclusiveDepthStencil::DepthWrite_StencilNop);
 
-			GraphBuilder.AddPass(RDG_EVENT_NAME("HasBeenProduced.Raster"), Parameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRHICommandList&) {});
+			GraphBuilder.AddPass(RDG_EVENT_NAME("HasBeenProduced.Raster"), Parameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
 		}
 
 		Results.bOutputTexture = OutputTexture->HasBeenProduced();
@@ -228,7 +228,7 @@ namespace UE::RenderCore::RenderGraphNeverMergeTests
 		FRasterParameters* FirstParameters = GraphBuilder.AllocParameters<FRasterParameters>();
 		FirstParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
 
-		FRDGPass* FirstPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.First"), FirstParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRHICommandList&) {});
+		FRDGPass* FirstPass = GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.First"), FirstParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
 
 		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Empty"), EmptyPassFlags, [FirstPass, &bFirstPassSkipsRenderPassEnd](FRHICommandListImmediate&)
 		{
@@ -238,7 +238,7 @@ namespace UE::RenderCore::RenderGraphNeverMergeTests
 		FRasterParameters* SecondParameters = GraphBuilder.AllocParameters<FRasterParameters>();
 		SecondParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::ELoad);
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Second"), SecondParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRHICommandList&) {});
+		GraphBuilder.AddPass(RDG_EVENT_NAME("NeverMergeTest.Second"), SecondParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [](FRDGAsyncTask, FRHICommandList&) {});
 
 		GraphBuilder.Execute();
 

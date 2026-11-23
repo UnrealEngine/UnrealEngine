@@ -221,7 +221,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FXRCopyTexturePass, )
 END_SHADER_PARAMETER_STRUCT()
 
 void XRCopyTexture_InRenderPass(
-	FRHICommandListImmediate& RHICmdList,
+	FRHICommandList& RHICmdList,
 	FRHITexture* SrcTexture,
 	FIntRect SrcRect,
 	FRHITexture* DstTexture,
@@ -423,7 +423,7 @@ void AddXRCopyTexturePass(
 			Params->SrcTexture = SrcTexture;
 			Params->RenderTargets[0] = FRenderTargetBinding(DstTexture, Options.LoadAction, MipLevel, ArraySlice);
 			GraphBuilder.AddPass(MoveTemp(Name), Params, ERDGPassFlags::Raster,
-				[SrcTexture, SrcRect, DstTexture, DstRect, Options, ArraySlice, MipLevel](FRHICommandListImmediate& RHICmdList)
+				[SrcTexture, SrcRect, DstTexture, DstRect, Options, ArraySlice, MipLevel](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					XRCopyTexture_InRenderPass(RHICmdList, SrcTexture->GetRHI(), SrcRect, DstTexture->GetRHI(), DstRect, Options, ArraySlice, MipLevel);
 				});

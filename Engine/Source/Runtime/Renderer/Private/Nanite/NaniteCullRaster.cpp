@@ -4939,7 +4939,7 @@ FBinningData FRenderer::AddPass_Binning(
 				RDG_EVENT_NAME("RasterGroupDepthBlock"),
 				DepthBlockPassParameters,
 				PassFlags,
-				[DepthBlockPassParameters, &DispatchContext, VisiblePatches, ComputeShader](FRHIComputeCommandList& RHICmdList)
+				[DepthBlockPassParameters, &DispatchContext, VisiblePatches, ComputeShader](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					if (VisiblePatches == nullptr || DispatchContext.HasTessellated())
 					{

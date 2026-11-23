@@ -54,7 +54,7 @@ void AddMobileSeparateTranslucencyPass(FRDGBuilder& GraphBuilder, FScene* Scene,
 			RDG_EVENT_NAME("SeparateTranslucency %dx%d", View.ViewRect.Width(), View.ViewRect.Height()),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[&View, Pass, PassParameters](FRHICommandList& RHICmdList)
+			[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				// Set the view family's render target/viewport.
 				RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);

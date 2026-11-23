@@ -581,7 +581,7 @@ namespace
 			CCMidtones,
 			CCHighlights,
 			bIsAdvanced,
-			MergedStencilRenderTarget](FRHICommandList& RHICmdList)
+			MergedStencilRenderTarget](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				DrawScreenPass(
 					RHICmdList,
@@ -640,7 +640,7 @@ namespace
 			RDG_EVENT_NAME("ColorCorrectRegions_CopyViewport"),
 			Parameters,
 			ERDGPassFlags::Raster,
-			[&View, ScreenPassVS, CopyPixelShader, RegionViewport, Parameters, CopyBlendState](FRHICommandList& RHICmdList)
+			[&View, ScreenPassVS, CopyPixelShader, RegionViewport, Parameters, CopyBlendState](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				DrawScreenPass(
 					RHICmdList,

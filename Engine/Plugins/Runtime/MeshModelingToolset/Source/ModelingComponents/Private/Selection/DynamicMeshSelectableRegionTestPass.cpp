@@ -161,7 +161,7 @@ FRDGTextureRef AddDynamicMeshSelectionRegionMaskPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.RegionFan"),
 		FanParameters,
 		ERDGPassFlags::Raster,
-		[FanParameters, FanVertexShader, FanPixelShader, RegionFanPositionBuffer, NumFanTriangles, RegionSize](FRHICommandList& InOutRHICmdList)
+		[FanParameters, FanVertexShader, FanPixelShader, RegionFanPositionBuffer, NumFanTriangles, RegionSize](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			InOutRHICmdList.SetViewport(0.0f, 0.0f, 0.0f, (float)RegionSize.X, (float)RegionSize.Y, 1.0f);
 
@@ -320,7 +320,7 @@ void AddDynamicMeshSelectableEdgeRegionTestPass(
 		RDG_EVENT_NAME("DynamicMeshSelection.SelectableEdgeRegionTest"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[PassParameters, VertexShader, PixelShader, TargetSize, ScissorRect, VertexPositionPairPerLine, NumLines](FRHICommandList& InOutRHICmdList)
+		[PassParameters, VertexShader, PixelShader, TargetSize, ScissorRect, VertexPositionPairPerLine, NumLines](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			SetRegionTestViewportAndScissor(InOutRHICmdList, TargetSize, ScissorRect);
 
@@ -402,7 +402,7 @@ void AddDynamicMeshSelectableFaceRegionTestPass(
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[PassParameters, TriangleVertexShader, TriangleCenterVertexShader, PixelShader, TargetSize, ScissorRect,
-			VertexPositionsPerTriangleCorner, NumTriangles, bDrawTriangleCenters](FRHICommandList& InOutRHICmdList)
+			VertexPositionsPerTriangleCorner, NumTriangles, bDrawTriangleCenters](FRDGAsyncTask, FRHICommandList& InOutRHICmdList)
 		{
 			SetRegionTestViewportAndScissor(InOutRHICmdList, TargetSize, ScissorRect);
 

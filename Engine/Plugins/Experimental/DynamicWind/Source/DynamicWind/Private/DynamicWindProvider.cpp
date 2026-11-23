@@ -4290,7 +4290,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				RDG_EVENT_NAME("DynamicWind.Integrate [Groups: %d]", DispatchGroups.Num()),
 				PassParameters,
 				ComputePassFlags,
-				[PassParameters, &DispatchGroups, IntegrateShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
+				[PassParameters, &DispatchGroups, IntegrateShader, IndirectArgsRDG](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)
@@ -4331,7 +4331,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				RDG_EVENT_NAME("DynamicWind.ConcatenateScatter [Groups: %d]", DispatchGroups.Num()),
 				PassParameters,
 				ComputePassFlags,
-				[PassParameters, &DispatchGroups, EvalShader, IndirectArgsRDG](FRHIComputeCommandList& RHICmdList)
+				[PassParameters, &DispatchGroups, EvalShader, IndirectArgsRDG](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 				{
 					IndirectArgsRDG->MarkResourceAsUsed();
 					for (int32 GroupIndex = 0; GroupIndex < DispatchGroups.Num(); ++GroupIndex)

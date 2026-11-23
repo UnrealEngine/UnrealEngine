@@ -180,7 +180,7 @@ void FGridSampleGrassSceneRegistry::AddDebugOverlay_RenderThread(FRDGBuilder& Gr
 			++SlotIndex;
 
 			GraphBuilder.AddPass(RDG_EVENT_NAME("GridSampleGrass.DebugOverlay %d", (int32)DebugTexture), Parameters, ERDGPassFlags::Raster,
-				[PSParameters, OverlaySize, OverlayX, ViewRect, ShaderPlatform](FRHICommandList& RHICmdList)
+				[PSParameters, OverlaySize, OverlayX, ViewRect, ShaderPlatform](FRDGAsyncTask, FRHICommandList& RHICmdList)
 			{
 				TShaderMapRef<FGridSampleGrassDebugBlitVS> VertexShader(GetGlobalShaderMap(ShaderPlatform));
 				TShaderMapRef<FGridSampleGrassDebugBlitPS> PixelShader(GetGlobalShaderMap(ShaderPlatform));

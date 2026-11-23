@@ -1266,7 +1266,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 					InstanceBuffer,
 					HitGroupContributionsBuffer,
 					bRequiresSeparateHitGroupContributionsBuffer = GRHIGlobals.RayTracing.RequiresSeparateHitGroupContributionsBuffer,
-					&RayTracingInstanceBufferBuilder](FRHICommandListImmediate& RHICmdList)
+					&RayTracingInstanceBufferBuilder](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					FRayTracingSceneBuildParams BuildParams;
 					BuildParams.Scene = RayTracingScene;
@@ -1422,7 +1422,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					RDG_EVENT_NAME("GPULM::SetRayTracingBindings"),
 					PassParameters,
 					ERDGPassFlags::Compute | ERDGPassFlags::NeverCull,
-					[BindingWriter = MoveTemp(BindingWriter), RayTracingPipelineState = RayTracingPipelineState, SBT = SBT](FRHICommandListImmediate& RHICmdList) mutable
+					[BindingWriter = MoveTemp(BindingWriter), RayTracingPipelineState = RayTracingPipelineState, SBT = SBT](FRDGAsyncTask, FRHICommandList& RHICmdList) mutable
 					{
 						uint32 NumTotalBindings = 0;
 
@@ -1463,7 +1463,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						// Move the ray tracing binding container ownership to the command list, so that memory will be
 						// released on the RHI thread timeline, after the commands that reference it are processed.
 						// TUniquePtr<> auto destructs when exiting the lambda
-						RHICmdList.EnqueueLambda([BindingWriter = MoveTemp(BindingWriter)](FRHICommandListImmediate&) {});
+						RHICmdList.EnqueueLambda([BindingWriter = MoveTemp(BindingWriter)](FRHICommandListBase&) {});
 					});
 			}
 		}
@@ -2245,7 +2245,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 					RDG_EVENT_NAME("ClearLightmapTilePoolGPU"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[LocalViewportsToClear = MoveTemp(ViewportsToClear)](FRHICommandList& RHICmdList)
+					[LocalViewportsToClear = MoveTemp(ViewportsToClear)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 				{
 					for (FVector4f Viewport : LocalViewportsToClear)
 					{
@@ -2544,7 +2544,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 										RDG_EVENT_NAME("LightmapPathTracing %dx%d", RayTracingResolution.X, RayTracingResolution.Y),
 										PassParameters,
 										ERDGPassFlags::Compute,
-										[PassParameters, this, PipelineState = Scene->RayTracingPipelineState, SBT = Scene->SBT, RayGenerationShader, RayTracingResolution, GPUIndex](FRHICommandList& RHICmdList)
+										[PassParameters, PipelineState = Scene->RayTracingPipelineState, SBT = Scene->SBT, RayGenerationShader, RayTracingResolution, GPUIndex](FRDGAsyncTask, FRHICommandList& RHICmdList)
 									{
 										FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 										SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
@@ -2919,7 +2919,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 							RDG_EVENT_NAME("StationaryLightShadowTracing %dx%d", RayTracingResolution.X, RayTracingResolution.Y),
 							PassParameters,
 							ERDGPassFlags::Compute,
-							[PassParameters, this, PipelineState = Scene->RayTracingPipelineState, SBT = Scene->SBT, RayGenerationShader, RayTracingResolution](FRHICommandList& RHICmdList)
+							[PassParameters, PipelineState = Scene->RayTracingPipelineState, SBT = Scene->SBT, RayGenerationShader, RayTracingResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
 						{
 							FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 							SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
@@ -2965,7 +2965,7 @@ void FLightmapRenderer::Finalize(FRDGBuilder& GraphBuilder)
 			}
 		}
 
-		AddPass(GraphBuilder, RDG_EVENT_NAME("TransferResources"), [LocalParams = MoveTemp(Params)](FRHICommandList& RHICmdList)
+		AddPass(GraphBuilder, RDG_EVENT_NAME("TransferResources"), [LocalParams = MoveTemp(Params)](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			RHICmdList.TransferResources(LocalParams);
 		});
@@ -4011,7 +4011,7 @@ void FLightmapRenderer::RenderIrradianceCacheVisualization(FPostOpaqueRenderPara
 		RDG_EVENT_NAME("ClearIrradiance"),
 		PassParameters,
 		ERDGPassFlags::Raster,
-		[ViewportRect, PassParameters, TextureExtent, ShaderPlatform] (FRHICommandList& RHICmdList)
+		[ViewportRect, PassParameters, TextureExtent, ShaderPlatform] (FRDGAsyncTask, FRHICommandList& RHICmdList)
 	{
 		RHICmdList.SetViewport(0, 0, 0.0f, ViewportRect.Width(), ViewportRect.Height(), 1.0f);
 
