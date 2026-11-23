@@ -3,7 +3,10 @@
 #pragma once
 
 #include "MVVMViewModelBase.h"
+#include "UObject/SoftObjectPtr.h"
 #include "MVVMTestFixtures.generated.h"
+
+class UTexture2D;
 
 /**
  * Minimal ViewModel for use as a custom parent class in CreateViewModel tests.
@@ -53,4 +56,42 @@ private:
 	/** Native private field. */
 	UPROPERTY(BlueprintReadWrite, Category = "Test", meta = (AllowPrivateAccess = "true"))
 	float PrivateFloat = 0.f;
+};
+
+/**
+ * ViewModel exposing an array of item ViewModels, for binding the items of a Viewmodel Extension
+ * (UMVVMToolset::AddPanelViewModelExtension) to <Panel>_Viewmodel_Extension.BP_SetItems.
+ */
+UCLASS(Transient, Hidden)
+class UMVVMTestItemsViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	/** One entry widget per item. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TArray<TObjectPtr<UMVVMTestBaseViewModel>> Items;
+};
+
+/**
+ * ViewModel exposing binding sources whose type a conversion function's input accepts only in part, for testing which named
+ * conversion functions CreateViewBinding takes for a setter destination.
+ */
+UCLASS(Transient, Hidden)
+class UMVVMTestConversionSourcesViewModel : public UMVVMViewModelBase
+{
+	GENERATED_BODY()
+
+public:
+	/** An array whose element type matches a node's int input, which the graph can't connect it to. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TArray<int32> Numbers;
+
+	/** An object of a class derived from the UObject input of Conv_ObjectToText. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TObjectPtr<UTexture2D> Icon;
+
+	/** The input of K2Node_LoadAssets, whose array result can't feed a setter of one object. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	TArray<TSoftObjectPtr<UObject>> SoftObjects;
 };

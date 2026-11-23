@@ -5,17 +5,33 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/Image.h"
+#include "Components/ListView.h"
+#include "Components/PanelWidget.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraph/EdGraphPin.h"
+#include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
 #include "GameFramework/Actor.h"
 #include "HAL/FileManager.h"
+#include "K2Node_CallFunction.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/PackageName.h"
+#include "Misc/Optional.h"
+#include "MVVMBlueprintPin.h"
+#include "MVVMBlueprintView.h"
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewCondition.h"
+#include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
+#include "MVVMBlueprintViewModelContext.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMEditorSubsystem.h"
+#include "MVVMPropertyPath.h"
 #include "MVVMTestFlags.h"
 #include "MVVMTestFixtures.h"
 #include "MVVMToolset/MVVMToolset.h"
@@ -25,6 +41,7 @@
 #include "Serialization/ObjectWriter.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/UnrealType.h"
 #include "Types/MVVMConditionOperation.h"
 #include "WidgetBlueprint.h"
 
@@ -34,6 +51,16 @@
 
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
+
+namespace MVVMToolSetTest
+{
+	// An AddExpectedError pattern for a tool error containing Message, which mustn't hold regex syntax. A plain Contains pattern
+	// would also match the failure of an assertion that quotes the error ("Expected '...' to be true.") and so hide it.
+	static FString ToolErrorPattern(const TCHAR* Message)
+	{
+		return FString::Printf(TEXT("^(?!Expected ')[\\s\\S]*%s"), Message);
+	}
+}
 
 BEGIN_DEFINE_SPEC(FMVVMTest_WorkingPath,
 	"AIAssistant.Toolsets.MVVM.WorkingPath", MVVMToolSetTest::Flags)
@@ -1969,6 +1996,7 @@ BEGIN_DEFINE_SPEC(FMVVMTest_ConversionFunctionArgument,
 	"AIAssistant.Toolsets.MVVM.ConversionFunctionArgument", MVVMToolSetTest::Flags)
 	TUniquePtr<FTestAssetSandbox> Sandbox;
 	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UClass* ViewModelClass = nullptr;
 	FGuid BindingId;
 	int32 TestCounter = 0;
 
@@ -2001,6 +2029,127 @@ BEGIN_DEFINE_SPEC(FMVVMTest_ConversionFunctionArgument,
 		}
 		return {};
 	}
+
+	// Tests that ListWidgetViewBindings reports the pin ArgumentName as a path that contains Expected.
+	void TestSourcePath(const FString& ArgumentName, const FString& Expected)
+	{
+		const TOptional<FMVVMViewBindingSource> Source = FindSource(ArgumentName);
+		if (TestTrue(FString::Printf(TEXT("ListWidgetViewBindings reports %s"), *ArgumentName), Source.IsSet()))
+		{
+			TestFalse(FString::Printf(TEXT("%s read-back is a path"), *ArgumentName), Source->bIsLiteralValue);
+			TestTrue(FString::Printf(TEXT("%s read-back '%s' contains '%s'"), *ArgumentName, *Source->Path, *Expected), Source->Path.Contains(Expected));
+		}
+	}
+
+	// Tests that ListWidgetViewBindings reports the pin ArgumentName as the literal Expected.
+	void TestSourceLiteral(const FString& ArgumentName, const FString& Expected)
+	{
+		const TOptional<FMVVMViewBindingSource> Source = FindSource(ArgumentName);
+		if (TestTrue(FString::Printf(TEXT("ListWidgetViewBindings reports %s"), *ArgumentName), Source.IsSet()))
+		{
+			TestTrue(FString::Printf(TEXT("%s read-back is a literal"), *ArgumentName), Source->bIsLiteralValue);
+			TestEqual(FString::Printf(TEXT("%s read-back value"), *ArgumentName), Source->Path, Expected);
+		}
+	}
+
+	// The helpers above read the saved pins. The compile reads the conversion function's wrapper graph instead, which these test.
+	const FMVVMBlueprintViewBinding* FindBinding()
+	{
+		const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		const UMVVMBlueprintView* View = MVVMEditorSubsystem ? MVVMEditorSubsystem->GetView(WidgetBlueprint) : nullptr;
+		return View ? View->GetBinding(BindingId) : nullptr;
+	}
+
+	// Tests that the wrapper graph links the pin ArgumentName to a path that contains Expected.
+	void TestGraphPath(const FString& ArgumentName, const FString& Expected)
+	{
+		const FMVVMBlueprintViewBinding* Binding = FindBinding();
+		TestNotNull(TEXT("Binding"), Binding);
+		if (Binding == nullptr)
+		{
+			return;
+		}
+
+		const FMVVMBlueprintPinId PinId(TArray<FName>{ FName(*ArgumentName) });
+		const FMVVMBlueprintPropertyPath Path = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, true);
+		const FString PathText = Path.ToString(WidgetBlueprint, false, false);
+		TestTrue(FString::Printf(TEXT("%s graph path '%s' contains '%s'"), *ArgumentName, *PathText, *Expected), Path.IsValid() && PathText.Contains(Expected));
+	}
+
+	// Tests that the wrapper graph leaves the pin ArgumentName unlinked, so the compile uses its literal.
+	void TestGraphUnlinked(const FString& ArgumentName)
+	{
+		const FMVVMBlueprintViewBinding* Binding = FindBinding();
+		TestNotNull(TEXT("Binding"), Binding);
+		if (Binding == nullptr)
+		{
+			return;
+		}
+
+		const FMVVMBlueprintPinId PinId(TArray<FName>{ FName(*ArgumentName) });
+		const UEdGraphPin* Pin = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, PinId, true);
+		TestNotNull(*FString::Printf(TEXT("%s graph pin"), *ArgumentName), Pin);
+		if (Pin != nullptr)
+		{
+			TestEqual(FString::Printf(TEXT("%s graph pin links"), *ArgumentName), Pin->LinkedTo.Num(), 0);
+		}
+	}
+
+	// Compiles the widget blueprint and tests that the compile reports no error.
+	void TestCompiles(const FString& When)
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		TestTrue(FString::Printf(TEXT("Widget blueprint compiles %s"), *When), WidgetBlueprint->Status != BS_Error);
+	}
+
+	// Tests that ParameterName holds the literal ExpectedLiteral and Value is bound to Health, in the saved pins and in the
+	// wrapper graph, and that the widget blueprint compiles.
+	void TestFixturePins(const FString& ExpectedLiteral, const FString& When)
+	{
+		TestSourceLiteral(TEXT("ParameterName"), ExpectedLiteral);
+		TestSourcePath(TEXT("Value"), TEXT("Health"));
+		TestGraphUnlinked(TEXT("ParameterName"));
+		TestGraphPath(TEXT("Value"), TEXT("Health"));
+		TestCompiles(When);
+	}
+
+	// The wrapper graph pin of ParameterName.
+	UEdGraphPin* FindParameterNameGraphPin()
+	{
+		const FMVVMBlueprintViewBinding* Binding = FindBinding();
+		const UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (Binding == nullptr || MVVMEditorSubsystem == nullptr)
+		{
+			return nullptr;
+		}
+		return MVVMEditorSubsystem->GetConversionFunctionArgumentPin(WidgetBlueprint, *Binding, FMVVMBlueprintPinId(TArray<FName>{ FName(TEXT("ParameterName")) }), true);
+	}
+
+	// Links a MakeLiteralName(Value) node into ParameterName in the wrapper graph, as a nested conversion function would drive it.
+	// Only the graph holds it: the saved pins keep ParameterName's literal. Its input is the ArgumentName "ParameterName.Value".
+	UK2Node_CallFunction* LinkNestedConversionToParameterName()
+	{
+		UEdGraphPin* ParameterNamePin = FindParameterNameGraphPin();
+		UEdGraph* Graph = ParameterNamePin != nullptr ? ParameterNamePin->GetOwningNode()->GetGraph() : nullptr;
+		const UEdGraphSchema* Schema = Graph != nullptr ? Graph->GetSchema() : nullptr;
+		const UFunction* MakeLiteralNameFunction = UKismetSystemLibrary::StaticClass()->FindFunctionByName(GET_FUNCTION_NAME_CHECKED(UKismetSystemLibrary, MakeLiteralName));
+		if (ParameterNamePin == nullptr || Graph == nullptr || Schema == nullptr || MakeLiteralNameFunction == nullptr)
+		{
+			return nullptr;
+		}
+
+		FGraphNodeCreator<UK2Node_CallFunction> NodeCreator(*Graph);
+		UK2Node_CallFunction* NestedNode = NodeCreator.CreateNode(false);
+		NestedNode->SetFromFunction(MakeLiteralNameFunction);
+		NodeCreator.Finalize();
+
+		UEdGraphPin* ReturnPin = NestedNode->GetReturnValuePin();
+		if (ReturnPin == nullptr || !Schema->TryCreateConnection(ReturnPin, ParameterNamePin))
+		{
+			return nullptr;
+		}
+		return NestedNode;
+	}
 END_DEFINE_SPEC(FMVVMTest_ConversionFunctionArgument)
 
 void FMVVMTest_ConversionFunctionArgument::Define()
@@ -2016,7 +2165,8 @@ void FMVVMTest_ConversionFunctionArgument::Define()
 	});
 
 	// A ViewModel float bound to an Image's Brush through Conv_SetScalarParameter(Brush, ParameterName, Value): the Value pin
-	// is bound to the ViewModel's Health and ParameterName holds a literal.
+	// is bound to the ViewModel's Health and ParameterName holds a literal. The ViewModel's SlotName and Shield can feed the
+	// ParameterName and Value pins.
 	BeforeEach([this]()
 	{
 		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(FString::Printf(TEXT("VM_ConversionArgument_%d"), TestCounter), Sandbox->Folder(), nullptr);
@@ -2027,8 +2177,11 @@ void FMVVMTest_ConversionFunctionArgument::Define()
 		}
 
 		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Health"), TEXT("float"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("SlotName"), TEXT("name"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Shield"), TEXT("float"), TEXT(""));
 		// The widget blueprint compiles in these tests, so it references the ViewModel's compiled class rather than its skeleton class.
 		FKismetEditorUtilities::CompileBlueprint(ViewModel, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		ViewModelClass = ViewModel->GeneratedClass.Get();
 		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModel->GeneratedClass);
 
 		UImage* Img = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
@@ -2042,6 +2195,7 @@ void FMVVMTest_ConversionFunctionArgument::Define()
 	AfterEach([this]()
 	{
 		WidgetBlueprint = nullptr;
+		ViewModelClass = nullptr;
 		BindingId.Invalidate();
 	});
 
@@ -2144,6 +2298,656 @@ void FMVVMTest_ConversionFunctionArgument::Define()
 			TestEqual(TEXT("Read-back value"), SetSource->Path, FString(TEXT("0.5")));
 			TestTrue(TEXT("Read-back is a literal"), SetSource->bIsLiteralValue);
 		}
+	});
+
+	It("SetConversionFunctionArgumentPath binds a second input to a ViewModel property that ListWidgetViewBindings and GetPathForConversionFunctionArgument read back, and recompiles", [this]()
+	{
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelClass == nullptr || !IsValid(MVVMEditorSubsystem))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		int32 CompileCount = 0;
+		const FDelegateHandle CompiledHandle = WidgetBlueprint->OnCompiled().AddLambda([&CompileCount](UBlueprint*) { ++CompileCount; });
+		ON_SCOPE_EXIT
+		{
+			WidgetBlueprint->OnCompiled().Remove(CompiledHandle);
+		};
+
+		const FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestEqual(TEXT("Set raised no error"), Exception, FString());
+		TestEqual(TEXT("Set recompiled the blueprint once"), CompileCount, 1);
+		TestTrue(TEXT("Widget blueprint compiles after the set"), WidgetBlueprint->Status != BS_Error);
+
+		TestSourcePath(TEXT("ParameterName"), TEXT("SlotName"));
+		TestSourcePath(TEXT("Value"), TEXT("Health"));
+
+		const UMVVMBlueprintView* View = MVVMEditorSubsystem->GetView(WidgetBlueprint);
+		const FMVVMBlueprintViewBinding* Binding = View ? View->GetBinding(BindingId) : nullptr;
+		TestNotNull(TEXT("Binding"), Binding);
+		if (Binding != nullptr)
+		{
+			const FName ParameterName(TEXT("ParameterName"));
+			const FMVVMBlueprintPropertyPath Path = MVVMEditorSubsystem->GetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, FMVVMBlueprintPinId(MakeArrayView(&ParameterName, 1)), true);
+			const FString PathText = Path.ToString(WidgetBlueprint, false, false);
+			TestTrue(FString::Printf(TEXT("GetPathForConversionFunctionArgument reads back '%s', which contains SlotName"), *PathText), Path.IsValid() && PathText.Contains(TEXT("SlotName")));
+		}
+	});
+
+	It("SetConversionFunctionArgumentPath binds an input to a property of a widget, or of the widget blueprint itself when the context is omitted", [this]()
+	{
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		if (Img == nullptr || !BindingId.IsValid())
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("RenderOpacity"), Img); });
+		TestEqual(TEXT("Widget path raised no error"), Exception, FString());
+		TestTrue(TEXT("Widget blueprint compiles after the widget path"), WidgetBlueprint->Status != BS_Error);
+		TestSourcePath(TEXT("Value"), TEXT("Img.RenderOpacity"));
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("RenderOpacity")); });
+		TestEqual(TEXT("Self path raised no error"), Exception, FString());
+		TestTrue(TEXT("Widget blueprint compiles after the self path"), WidgetBlueprint->Status != BS_Error);
+		// A path of the widget blueprint itself is reported under the widget blueprint's name.
+		TestSourcePath(TEXT("Value"), WidgetBlueprint->GetFriendlyName() + TEXT(".RenderOpacity"));
+	});
+
+	It("SetConversionFunctionArgumentPath refuses an unknown binding, a direction without a conversion function, a pin that isn't an input, a property whose type doesn't fit and a widget of another widget blueprint, and keeps the pins' literal and path", [this]()
+	{
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		if (Img == nullptr || !BindingId.IsValid() || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Literal on ParameterName raised no error"), Exception, FString());
+
+		UWidgetBlueprint* OtherWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_ConversionArgumentOther")));
+		if (!TestNotNull(TEXT("Other widget blueprint created"), OtherWidgetBlueprint))
+		{
+			return;
+		}
+		UImage* OtherImg = OtherWidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		OtherImg->bIsVariable = true;
+		OtherWidgetBlueprint->WidgetTree->RootWidget = OtherImg;
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, FGuid::NewGuid(), TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("An unknown binding is reported ('%s')"), *Exception), Exception.Contains(TEXT("Invalid BindingId")));
+
+		// The binding is OneWayToDestination, so it has no destination-to-source conversion.
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass, false); });
+		TestTrue(FString::Printf(TEXT("A direction without a conversion function is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no destination to source conversion function")));
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("NoSuchPin"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("An unknown pin is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ReturnValue"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("The return value is reported as not an input ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+
+		// An FSlateBrush can feed neither the FName ParameterName pin nor the float Value pin. Only these refusals edit the pins
+		// before they restore them.
+		Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("A path on the literal pin reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after the refused path on the literal pin"));
+		Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("A path on the path-bound pin reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after the refused path on the path-bound pin"));
+
+		Exception = CallTool([this, OtherImg]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("RenderOpacity"), OtherImg); });
+		TestTrue(FString::Printf(TEXT("A widget of the other blueprint is reported ('%s')"), *Exception), Exception.Contains(TEXT("is not in the widget tree of the widget blueprint")));
+
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after all the refusals"));
+	});
+
+	It("One undo after SetConversionFunctionArgumentPath refuses a path changes nothing, in the saved pins or in the graph", [this]()
+	{
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		if (Img == nullptr || !BindingId.IsValid())
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Literal on ParameterName raised no error"), Exception, FString());
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// The refused path and its restore are one undo step, so undoing it must not bring the refused path back.
+		Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("The refused path on Value reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+		TestTrue(TEXT("Undo the refused path on Value"), GEditor->UndoTransaction());
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after undoing the refused path on Value"));
+
+		Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("The refused path on ParameterName reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+		TestTrue(TEXT("Undo the refused path on ParameterName"), GEditor->UndoTransaction());
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after undoing the refused path on ParameterName"));
+	});
+
+	It("SetConversionFunctionArgumentPath refuses an unknown binding or pin without compiling the ViewModel of the path", [this]()
+	{
+		UBlueprint* ViewModelBlueprint = UBlueprint::GetBlueprintFromClass(ViewModelClass);
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelBlueprint == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// Resolving a path on a ViewModel with uncompiled changes compiles it.
+		UMVVMToolset::AddViewModelProperty(ViewModelBlueprint, TEXT("Armor"), TEXT("float"), TEXT(""));
+		if (!TestFalse(TEXT("The ViewModel has uncompiled changes"), ViewModelBlueprint->IsUpToDate()))
+		{
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, FGuid::NewGuid(), TEXT("Value"), TEXT("Armor"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("An unknown binding is reported ('%s')"), *Exception), Exception.Contains(TEXT("Invalid BindingId")));
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("NoSuchPin"), TEXT("Armor"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("An unknown pin is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+		TestFalse(TEXT("The ViewModel wasn't compiled"), ViewModelBlueprint->IsUpToDate());
+	});
+
+	It("One undo after SetConversionFunctionArgumentPath restores the pin's previous literal", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Literal raised no error"), Exception, FString());
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestEqual(TEXT("Path raised no error"), Exception, FString());
+		TestSourcePath(TEXT("ParameterName"), TEXT("SlotName"));
+
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after the undo"));
+	});
+
+	It("One undo after SetConversionFunctionArgumentPath restores the pin's previous path", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		const FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("Value"), TEXT("Shield"), ViewModelClass); });
+		TestEqual(TEXT("Path raised no error"), Exception, FString());
+		TestSourcePath(TEXT("Value"), TEXT("Shield"));
+
+		TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+		TestSourcePath(TEXT("Value"), TEXT("Health"));
+		TestGraphPath(TEXT("Value"), TEXT("Health"));
+		TestCompiles(TEXT("after the undo"));
+	});
+
+	It("ClearConversionFunctionArgumentPath turns a pin bound by SetConversionFunctionArgumentPath back into a literal that SetConversionFunctionArgumentLiteral can set", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestEqual(TEXT("Path raised no error"), Exception, FString());
+		TestSourcePath(TEXT("ParameterName"), TEXT("SlotName"));
+
+		Exception = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName")); });
+		TestEqual(TEXT("Clear raised no error"), Exception, FString());
+		const TOptional<FMVVMViewBindingSource> ClearedSource = FindSource(TEXT("ParameterName"));
+		TestTrue(TEXT("ParameterName is a literal after the clear"), ClearedSource.IsSet() && ClearedSource->bIsLiteralValue);
+		TestGraphUnlinked(TEXT("ParameterName"));
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Literal raised no error"), Exception, FString());
+		TestFixturePins(TEXT("Anim_StartValue"), TEXT("after the round trip"));
+	});
+
+	It("SetConversionFunctionArgumentPath reads a dotted ArgumentName as a nested pin id, and refuses one that names no input, also under a linked nested node", [this]()
+	{
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		if (!IsValid(WidgetBlueprint) || !BindingId.IsValid() || ViewModelClass == nullptr || !IsValid(MVVMEditorSubsystem))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName.Value"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("A dotted name under an unlinked input is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+
+		UK2Node_CallFunction* NestedNode = LinkNestedConversionToParameterName();
+		TestNotNull(TEXT("Nested conversion function linked into ParameterName"), NestedNode);
+		if (NestedNode == nullptr)
+		{
+			return;
+		}
+
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName.NoSuchPin"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("A dotted name the nested node doesn't have is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName."), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("A dotted name with an empty name is reported ('%s')"), *Exception), Exception.Contains(TEXT("has no such input pin")));
+	});
+
+	It("SetConversionFunctionArgumentPath refuses, before any change, a pin linked to a nested conversion function the saved pins don't hold, which ClearConversionFunctionArgumentPath then unlinks", [this]()
+	{
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		if (Img == nullptr || !BindingId.IsValid() || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentLiteral(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Anim_StartValue")); });
+		TestEqual(TEXT("Literal on ParameterName raised no error"), Exception, FString());
+
+		UK2Node_CallFunction* NestedNode = LinkNestedConversionToParameterName();
+		TestNotNull(TEXT("Nested conversion function linked into ParameterName"), NestedNode);
+		if (NestedNode == nullptr)
+		{
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// Setting any path first removes the nested node, so a path that fits is refused as well as one that doesn't.
+		const int32 UndoQueueLength = GEditor->Trans->GetQueueLength();
+		Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("A path that doesn't fit is refused ('%s')"), *Exception), Exception.Contains(TEXT("linked to something other than a property path")));
+		Exception = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestTrue(FString::Printf(TEXT("A path that fits is refused ('%s')"), *Exception), Exception.Contains(TEXT("linked to something other than a property path")));
+		TestEqual(TEXT("The refusals added no undo step"), GEditor->Trans->GetQueueLength(), UndoQueueLength);
+
+		const UEdGraphPin* ParameterNamePin = FindParameterNameGraphPin();
+		TestNotNull(TEXT("ParameterName graph pin"), ParameterNamePin);
+		if (ParameterNamePin != nullptr)
+		{
+			TestTrue(TEXT("ParameterName is still linked to the nested conversion function"), ParameterNamePin->LinkedTo.Num() == 1 && ParameterNamePin->LinkedTo[0]->GetOwningNode() == NestedNode);
+		}
+		TestSourceLiteral(TEXT("ParameterName"), TEXT("Anim_StartValue"));
+		TestSourcePath(TEXT("Value"), TEXT("Health"));
+		TestGraphPath(TEXT("Value"), TEXT("Health"));
+
+		Exception = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName")); });
+		TestEqual(TEXT("Clear raised no error"), Exception, FString());
+		TestGraphUnlinked(TEXT("ParameterName"));
+	});
+
+	It("SetConversionFunctionArgumentPath refuses, before any change, a pin with saved inputs of a nested conversion function the graph no longer links", [this]()
+	{
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		UMVVMBlueprintView* View = IsValid(MVVMEditorSubsystem) ? MVVMEditorSubsystem->GetView(WidgetBlueprint) : nullptr;
+		FMVVMBlueprintViewBinding* Binding = View != nullptr ? View->GetBinding(BindingId) : nullptr;
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		UK2Node_CallFunction* NestedNode = Binding != nullptr ? LinkNestedConversionToParameterName() : nullptr;
+		UEdGraphPin* NestedReturnPin = NestedNode != nullptr ? NestedNode->GetReturnValuePin() : nullptr;
+		if (MVVMEditorSubsystem == nullptr || Binding == nullptr || Img == nullptr || ViewModelClass == nullptr || NestedReturnPin == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// The nested node's input is saved as ParameterName.Value; then the node is unlinked, as after it failed to rebuild.
+		FString PathError;
+		const FMVVMBlueprintPropertyPath SlotNamePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, ViewModelClass, TEXT("SlotName"), PathError);
+		MVVMEditorSubsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, FMVVMBlueprintPinId(TArray<FName>{ FName(TEXT("ParameterName")), FName(TEXT("Value")) }), SlotNamePath, true);
+		NestedReturnPin->BreakAllPinLinks();
+		TestSourcePath(TEXT("ParameterName.Value"), TEXT("SlotName"));
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+		const FString Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("A pin with saved nested inputs is refused ('%s')"), *Exception), Exception.Contains(TEXT("has saved inputs of one")));
+		TestSourcePath(TEXT("ParameterName.Value"), TEXT("SlotName"));
+	});
+
+	It("SetConversionFunctionArgumentPath refuses, before any change, a pin holding a saved nested conversion function the graph no longer links, which ClearConversionFunctionArgumentPath then removes", [this]()
+	{
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		UMVVMBlueprintView* View = IsValid(MVVMEditorSubsystem) ? MVVMEditorSubsystem->GetView(WidgetBlueprint) : nullptr;
+		FMVVMBlueprintViewBinding* Binding = View != nullptr ? View->GetBinding(BindingId) : nullptr;
+		UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding != nullptr ? Binding->Conversion.GetConversionFunction(true) : nullptr;
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		UK2Node_CallFunction* NestedNode = ConversionFunction != nullptr ? LinkNestedConversionToParameterName() : nullptr;
+		UEdGraphPin* NestedReturnPin = NestedNode != nullptr ? NestedNode->GetReturnValuePin() : nullptr;
+		if (ConversionFunction == nullptr || Img == nullptr || NestedReturnPin == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// Re-saving the pins from the graph saves the nested node on ParameterName as a path without a source, with no inputs saved
+		// under it; then the node is unlinked, as after it failed to rebuild.
+		ConversionFunction->UpdatePinValues(WidgetBlueprint);
+		NestedReturnPin->BreakAllPinLinks();
+		const FMVVMBlueprintPinId ParameterNameId(TArray<FName>{ FName(TEXT("ParameterName")) });
+		auto HoldsNestedConversion = [ConversionFunction, &ParameterNameId]()
+		{
+			const FMVVMBlueprintPin* SavedPin = ConversionFunction->GetPins().FindByPredicate([&ParameterNameId](const FMVVMBlueprintPin& Other) { return Other.GetId() == ParameterNameId; });
+			return SavedPin != nullptr && SavedPin->GetPath().HasPaths() && !SavedPin->GetPath().IsValid();
+		};
+		TestTrue(TEXT("ParameterName holds the nested conversion function as a saved path without a source"), HoldsNestedConversion());
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of conversion function argument")), EAutomationExpectedErrorFlags::Contains, 0);
+		const FString Exception = CallTool([this, Img]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("Brush"), Img); });
+		TestTrue(FString::Printf(TEXT("A pin holding a saved nested conversion function is refused ('%s')"), *Exception), Exception.Contains(TEXT("holds a saved one the graph doesn't link")));
+		TestTrue(TEXT("ParameterName still holds the nested conversion function"), HoldsNestedConversion());
+
+		// The fix the refusal names: Clear removes the saved nested conversion function, and a path that fits can then be set.
+		const FString ClearException = CallTool([this]() { UMVVMToolset::ClearConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName")); });
+		TestEqual(TEXT("Clear raised no error"), ClearException, FString());
+		TestFalse(TEXT("ParameterName no longer holds the nested conversion function"), HoldsNestedConversion());
+		const FString SetException = CallTool([this]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("ParameterName"), TEXT("SlotName"), ViewModelClass); });
+		TestEqual(TEXT("A path that fits is then set"), SetException, FString());
+		TestSourcePath(TEXT("ParameterName"), TEXT("SlotName"));
+	});
+
+	It("CreateViewBinding refuses, for a setter destination, a conversion with an MVVMBindToDestination input, and adds no binding", [this]()
+	{
+		UWidget* Img = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Img")) : nullptr;
+		if (Img == nullptr || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to create view binding")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// The editor would bind Brush, the input Conv_SetScalarParameter changes, to SetBrush, which has no value to read.
+		const int32 BindingCount = UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num();
+		FGuid SetterBindingId;
+		const FString Exception = CallTool([this, Img, &SetterBindingId]() { SetterBindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModelClass, TEXT("Health"), Img, TEXT("SetBrush"), TEXT("Conv_SetScalarParameter")); });
+		TestFalse(TEXT("No binding created for the setter"), SetterBindingId.IsValid());
+		TestTrue(FString::Printf(TEXT("The refusal says the conversion can't convert ('%s')"), *Exception), Exception.Contains(TEXT("can't convert")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), BindingCount);
+	});
+}
+
+BEGIN_DEFINE_SPEC(FMVVMTest_SetterDestination,
+	"AIAssistant.Toolsets.MVVM.SetterDestination", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UTextBlock* Label = nullptr;
+	UClass* ViewModelClass = nullptr;
+	UClass* OtherViewModelClass = nullptr;
+
+	// Calls a tool with a script context and returns the script errors it raised.
+	FString CallTool(TFunction<void()> Tool)
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler LocalHandler;
+		LocalHandler.CaptureErrorsIn([&Tool]()
+		{
+			Tool();
+		});
+		return LocalHandler.GetException();
+	}
+
+	// The description ListWidgetViewBindings gives of the binding BindingId, if any.
+	TOptional<FMVVMViewBindingDescription> FindBinding(const FGuid& BindingId)
+	{
+		for (const FMVVMViewBindingDescription& BindingDescription : UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint))
+		{
+			if (BindingDescription.BindingId == BindingId)
+			{
+				return BindingDescription;
+			}
+		}
+		return {};
+	}
+
+	// Tests that the binding BindingId's source-to-destination conversion function reads, on its input ArgumentName, a path that
+	// contains ExpectedPath: in the saved pins ListWidgetViewBindings reads, and in the wrapper graph the compile reads.
+	void TestConversionInput(const FGuid& BindingId, const FString& ArgumentName, const FString& ExpectedPath)
+	{
+		const TOptional<FMVVMViewBindingDescription> FoundBinding = FindBinding(BindingId);
+		if (!TestTrue(TEXT("ListWidgetViewBindings reports the binding"), FoundBinding.IsSet()))
+		{
+			return;
+		}
+
+		const FMVVMViewBindingSource* Source = FoundBinding->SourceToDestinationConversion.Sources.FindByPredicate([&ArgumentName](const FMVVMViewBindingSource& Other) { return Other.ArgumentName == ArgumentName; });
+		TestNotNull(*FString::Printf(TEXT("ListWidgetViewBindings reports %s"), *ArgumentName), Source);
+		if (Source != nullptr)
+		{
+			TestFalse(FString::Printf(TEXT("%s read-back is a path"), *ArgumentName), Source->bIsLiteralValue);
+			TestTrue(FString::Printf(TEXT("%s read-back '%s' contains '%s'"), *ArgumentName, *Source->Path, *ExpectedPath), Source->Path.Contains(ExpectedPath));
+		}
+
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		const UMVVMBlueprintView* View = MVVMEditorSubsystem ? MVVMEditorSubsystem->GetView(WidgetBlueprint) : nullptr;
+		const FMVVMBlueprintViewBinding* Binding = View ? View->GetBinding(BindingId) : nullptr;
+		TestNotNull(TEXT("Binding"), Binding);
+		if (Binding != nullptr && MVVMEditorSubsystem != nullptr)
+		{
+			const FMVVMBlueprintPinId PinId(TArray<FName>{ FName(*ArgumentName) });
+			const FMVVMBlueprintPropertyPath Path = MVVMEditorSubsystem->GetPathForConversionFunctionArgument(WidgetBlueprint, *Binding, PinId, true);
+			const FString PathText = Path.ToString(WidgetBlueprint, false, false);
+			TestTrue(FString::Printf(TEXT("%s graph path '%s' contains '%s'"), *ArgumentName, *PathText, *ExpectedPath), Path.IsValid() && PathText.Contains(ExpectedPath));
+		}
+	}
+
+	// Compiles the widget blueprint and tests that the compile reports no error.
+	void TestCompiles(const FString& When)
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		TestTrue(FString::Printf(TEXT("Widget blueprint compiles %s"), *When), WidgetBlueprint->Status != BS_Error);
+	}
+END_DEFINE_SPEC(FMVVMTest_SetterDestination)
+
+void FMVVMTest_SetterDestination::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	// A TextBlock Label, whose SetText(FText) is the setter destination, a ViewModel with Count (int) and SlotName (name), and
+	// another ViewModel with Digits (int), all compiled.
+	BeforeEach([this]()
+	{
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_SetterDestination")));
+		UBlueprint* ViewModel = UMVVMToolset::CreateViewModel(FTestAssetSandbox::UniqueName(TEXT("VM_SetterDestination")), Sandbox->Folder(), nullptr);
+		UBlueprint* OtherViewModel = UMVVMToolset::CreateViewModel(FTestAssetSandbox::UniqueName(TEXT("VM_SetterDestinationOther")), Sandbox->Folder(), nullptr);
+		if (!TestNotNull(TEXT("WidgetBlueprint created"), WidgetBlueprint) || !TestNotNull(TEXT("ViewModel created"), ViewModel) || !TestNotNull(TEXT("Other ViewModel created"), OtherViewModel))
+		{
+			return;
+		}
+
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("Count"), TEXT("int"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(ViewModel, TEXT("SlotName"), TEXT("name"), TEXT(""));
+		UMVVMToolset::AddViewModelProperty(OtherViewModel, TEXT("Digits"), TEXT("int"), TEXT(""));
+		FKismetEditorUtilities::CompileBlueprint(ViewModel, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		FKismetEditorUtilities::CompileBlueprint(OtherViewModel, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		ViewModelClass = ViewModel->GeneratedClass.Get();
+		OtherViewModelClass = OtherViewModel->GeneratedClass.Get();
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, ViewModelClass);
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, OtherViewModelClass);
+
+		Label = WidgetBlueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label"));
+		Label->bIsVariable = true;
+		WidgetBlueprint->WidgetTree->RootWidget = Label;
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	});
+
+	AfterEach([this]()
+	{
+		WidgetBlueprint = nullptr;
+		Label = nullptr;
+		ViewModelClass = nullptr;
+		OtherViewModelClass = nullptr;
+	});
+
+	It("CreateViewBinding binds through a named one-input conversion function to a setter destination", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || Label == nullptr || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FGuid BindingId;
+		const FString Exception = CallTool([this, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModelClass, TEXT("SlotName"), Label, TEXT("SetText"), TEXT("Conv_NameToText")); });
+		TestEqual(TEXT("Create raised no error"), Exception, FString());
+		if (!TestTrue(TEXT("Binding created"), BindingId.IsValid()))
+		{
+			return;
+		}
+
+		const TOptional<FMVVMViewBindingDescription> Description = FindBinding(BindingId);
+		if (TestTrue(TEXT("ListWidgetViewBindings reports the binding"), Description.IsSet()))
+		{
+			TestEqual(TEXT("Conversion function"), Description->SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_NameToText")));
+			TestTrue(FString::Printf(TEXT("Destination '%s' is the setter"), *Description->DestinationPath), Description->DestinationPath.Contains(TEXT("SetText")));
+		}
+		TestConversionInput(BindingId, TEXT("InName"), TEXT("SlotName"));
+		TestCompiles(TEXT("with the binding"));
+	});
+
+	It("CreateViewBinding binds through a named conversion function with several inputs to a setter destination, and SetConversionFunctionArgumentPath binds another input to a second ViewModel's property", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || Label == nullptr || ViewModelClass == nullptr || OtherViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		// Conv_IntToText(Value, bAlwaysSign, bUseGrouping, MinimumIntegralDigits, MaximumIntegralDigits): the int source feeds Value,
+		// its first int input.
+		FGuid BindingId;
+		FString Exception = CallTool([this, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModelClass, TEXT("Count"), Label, TEXT("SetText"), TEXT("Conv_IntToText")); });
+		TestEqual(TEXT("Create raised no error"), Exception, FString());
+		if (!TestTrue(TEXT("Binding created"), BindingId.IsValid()))
+		{
+			return;
+		}
+
+		const TOptional<FMVVMViewBindingDescription> Description = FindBinding(BindingId);
+		if (TestTrue(TEXT("ListWidgetViewBindings reports the binding"), Description.IsSet()))
+		{
+			TestEqual(TEXT("Conversion function"), Description->SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_IntToText")));
+		}
+		TestConversionInput(BindingId, TEXT("Value"), TEXT("Count"));
+
+		Exception = CallTool([this, BindingId]() { UMVVMToolset::SetConversionFunctionArgumentPath(WidgetBlueprint, BindingId, TEXT("MinimumIntegralDigits"), TEXT("Digits"), OtherViewModelClass); });
+		TestEqual(TEXT("Path on MinimumIntegralDigits raised no error"), Exception, FString());
+		TestCompiles(TEXT("with both inputs bound"));
+		TestConversionInput(BindingId, TEXT("Value"), TEXT("Count"));
+		TestConversionInput(BindingId, TEXT("MinimumIntegralDigits"), TEXT("Digits"));
+	});
+
+	It("CreateViewBinding refuses a named conversion function whose return type doesn't fit the setter's argument, and adds no binding", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || Label == nullptr || ViewModelClass == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to create view binding")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// Conv_NameToText returns an FText, and SetRenderOpacity takes a float.
+		FGuid BindingId;
+		const FString Exception = CallTool([this, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, ViewModelClass, TEXT("SlotName"), Label, TEXT("SetRenderOpacity"), TEXT("Conv_NameToText")); });
+		TestFalse(TEXT("No binding created"), BindingId.IsValid());
+		TestTrue(FString::Printf(TEXT("The refusal says the conversion can't convert ('%s')"), *Exception), Exception.Contains(TEXT("can't convert")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(WidgetBlueprint).Num(), 0);
+	});
+
+	It("CreateViewBinding binds through a named conversion function whose input takes a base class of the source to a setter destination", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || Label == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass());
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+
+		// Conv_ObjectToText takes a UObject, and Icon is a UTexture2D.
+		FGuid BindingId;
+		const FString Exception = CallTool([this, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass(), TEXT("Icon"), Label, TEXT("SetText"), TEXT("Conv_ObjectToText")); });
+		TestEqual(TEXT("Create raised no error"), Exception, FString());
+		if (!TestTrue(TEXT("Binding created"), BindingId.IsValid()))
+		{
+			return;
+		}
+
+		const TOptional<FMVVMViewBindingDescription> FoundBinding = FindBinding(BindingId);
+		if (TestTrue(TEXT("ListWidgetViewBindings reports the binding"), FoundBinding.IsSet()))
+		{
+			TestEqual(TEXT("Conversion function"), FoundBinding->SourceToDestinationConversion.FunctionName, FString(TEXT("Conv_ObjectToText")));
+		}
+		TestConversionInput(BindingId, TEXT("InObj"), TEXT("Icon"));
+		TestCompiles(TEXT("with the binding"));
+	});
+
+	// Disabled on this branch: the target project's conversion-function list lacks MVVMK2Node_MakeBrushFromSoftTexture
+	// (a project config difference, not the port).
+	xIt("CreateViewBinding refuses a named conversion node whose input or result fits only the element type of an array, and adds no binding", [this]()
+	{
+		UWidgetBlueprint* ImageWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_SetterDestinationImage")));
+		TestNotNull(TEXT("Image widget blueprint created"), ImageWidgetBlueprint);
+		if (ImageWidgetBlueprint == nullptr)
+		{
+			return;
+		}
+
+		UImage* Img = ImageWidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img"));
+		Img->bIsVariable = true;
+		ImageWidgetBlueprint->WidgetTree->RootWidget = Img;
+		ImageWidgetBlueprint->OnVariableAdded(Img->GetFName());
+		UMVVMToolset::AddViewModelToWidget(ImageWidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass());
+		FKismetEditorUtilities::CompileBlueprint(ImageWidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+
+		// The refusals come from the connection checks only when the project has the nodes, as Fortnite's AllowedList does through
+		// K2Node_LoadAsset.
+		const TArray<FMVVMViewConversionFunctionDescription> ConversionFunctions = UMVVMToolset::ListConversionFunctions(ImageWidgetBlueprint);
+		for (const TCHAR* NodeName : { TEXT("MVVMK2Node_MakeBrushFromSoftTexture"), TEXT("K2Node_LoadAssets") })
+		{
+			TestTrue(FString::Printf(TEXT("The project has %s as a conversion function"), NodeName), ConversionFunctions.ContainsByPredicate([NodeName](const FMVVMViewConversionFunctionDescription& ConversionFunction)
+			{
+				const UClass* NodeClass = ConversionFunction.ConversionNode.Get();
+				return NodeClass != nullptr && NodeClass->GetFName() == FName(NodeName);
+			}));
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to create view binding")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// The editor gives an int array the node's Width input, an int, because it matches a node's inputs ignoring array shape;
+		// the graph can't connect the array to it, for a setter or a property destination.
+		FGuid BindingId;
+		FString Exception = CallTool([ImageWidgetBlueprint, Img, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(ImageWidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass(), TEXT("Numbers"), Img, TEXT("SetBrush"), TEXT("MVVMK2Node_MakeBrushFromSoftTexture")); });
+		TestFalse(TEXT("No binding created for the setter"), BindingId.IsValid());
+		TestTrue(FString::Printf(TEXT("The refusal for the setter says the conversion can't convert ('%s')"), *Exception), Exception.Contains(TEXT("can't convert")));
+		Exception = CallTool([ImageWidgetBlueprint, Img, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(ImageWidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass(), TEXT("Numbers"), Img, TEXT("Brush"), TEXT("MVVMK2Node_MakeBrushFromSoftTexture")); });
+		TestFalse(TEXT("No binding created for the property"), BindingId.IsValid());
+		TestTrue(FString::Printf(TEXT("The refusal for the property says the conversion can't convert ('%s')"), *Exception), Exception.Contains(TEXT("can't convert")));
+
+		// The async node's result is an array of objects, which its graph can't connect to the setter's one object.
+		Exception = CallTool([ImageWidgetBlueprint, Img, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(ImageWidgetBlueprint, UMVVMTestConversionSourcesViewModel::StaticClass(), TEXT("SoftObjects"), Img, TEXT("SetBrushResourceObject"), TEXT("K2Node_LoadAssets")); });
+		TestFalse(TEXT("No binding created for an array result"), BindingId.IsValid());
+		TestTrue(FString::Printf(TEXT("The refusal for an array result says the conversion can't convert ('%s')"), *Exception), Exception.Contains(TEXT("can't convert")));
+		TestEqual(TEXT("No binding left behind"), UMVVMToolset::ListWidgetViewBindings(ImageWidgetBlueprint).Num(), 0);
 	});
 }
 
@@ -2375,6 +3179,22 @@ BEGIN_DEFINE_SPEC(FMVVMTest_EventArgument,
 		}
 		AddError(FString::Printf(TEXT("ListWidgetViewEventBindings reports no Index for %s"), *WidgetName.ToString()));
 	}
+
+	// Tests that ListWidgetViewEventBindings reports the Index of the event raised by the widget WidgetName as a path that contains Expected.
+	void TestIndexPath(FName WidgetName, const FString& Expected)
+	{
+		for (const FMVVMViewEventBindingDescription& EventDescription : UMVVMToolset::ListWidgetViewEventBindings(WidgetBlueprint))
+		{
+			const FMVVMViewBindingSource* Source = EventDescription.Arguments.FindByPredicate([](const FMVVMViewBindingSource& Other) { return Other.ArgumentName == TEXT("Index"); });
+			if (EventDescription.EventWidgetName == WidgetName && Source != nullptr)
+			{
+				TestFalse(FString::Printf(TEXT("%s Index read-back is a path"), *WidgetName.ToString()), Source->bIsLiteralValue);
+				TestTrue(FString::Printf(TEXT("%s Index read-back '%s' contains '%s'"), *WidgetName.ToString(), *Source->Path, *Expected), Source->Path.Contains(Expected));
+				return;
+			}
+		}
+		AddError(FString::Printf(TEXT("ListWidgetViewEventBindings reports no Index for %s"), *WidgetName.ToString()));
+	}
 END_DEFINE_SPEC(FMVVMTest_EventArgument)
 
 void FMVVMTest_EventArgument::Define()
@@ -2529,6 +3349,657 @@ void FMVVMTest_EventArgument::Define()
 
 		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnA"), TEXT("1"));
 		TestIndexLiteral(ReloadedWidgetBlueprint, TEXT("BtnB"), TEXT("2"));
+	});
+
+	It("SetEventBindingArgumentPath binds a pin to a widget property that ListWidgetViewEventBindings reads back, and recompiles", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UWidget* Switcher = WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher"));
+		if (Switcher == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		int32 CompileCount = 0;
+		const FDelegateHandle CompiledHandle = WidgetBlueprint->OnCompiled().AddLambda([&CompileCount](UBlueprint*) { ++CompileCount; });
+		ON_SCOPE_EXIT
+		{
+			WidgetBlueprint->OnCompiled().Remove(CompiledHandle);
+		};
+
+		const FString Exception = CallTool([this, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventA, TEXT("Index"), TEXT("ActiveWidgetIndex"), Switcher); });
+		TestEqual(TEXT("Set on BtnA raised no error"), Exception, FString());
+		TestEqual(TEXT("The set recompiled the blueprint once"), CompileCount, 1);
+		TestTrue(TEXT("Widget blueprint compiles after the set"), WidgetBlueprint->Status != BS_Error);
+		TestIndexPath(TEXT("BtnA"), TEXT("ActiveWidgetIndex"));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnB"), TEXT("0"));
+	});
+
+	It("SetEventBindingArgumentPath with the context omitted binds a pin to a property path of the widget blueprint itself", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventB))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		const FString Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("Switcher.ActiveWidgetIndex")); });
+		TestEqual(TEXT("Set on BtnB raised no error"), Exception, FString());
+		TestTrue(TEXT("Widget blueprint compiles after the set"), WidgetBlueprint->Status != BS_Error);
+		TestIndexPath(TEXT("BtnB"), TEXT("ActiveWidgetIndex"));
+	});
+
+	It("SetEventBindingArgumentPath refuses the destination's self pin, which isn't an argument", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UWidget* Switcher = WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher"));
+		if (Switcher == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		const FString Exception = CallTool([this, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventA, TEXT("self"), TEXT("ActiveWidgetIndex"), Switcher); });
+		TestTrue(FString::Printf(TEXT("Set on the self pin reports it ('%s')"), *Exception), Exception.Contains(TEXT("'self'")) && Exception.Contains(TEXT("has no such input pin")));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("0"));
+	});
+
+	It("SetEventBindingArgumentPath refuses a widget that isn't a variable of the widget blueprint", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UPanelWidget* Switcher = Cast<UPanelWidget>(WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher")));
+		if (Switcher == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UImage* PlainImage = WidgetBlueprint->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("PlainImage"));
+		PlainImage->bIsVariable = false;
+		Switcher->AddChild(PlainImage);
+		// As the designer does; a compile ensures on a widget added without a GUID.
+		WidgetBlueprint->OnVariableAdded(PlainImage->GetFName());
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		const FString Exception = CallTool([this, PlainImage]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventA, TEXT("Index"), TEXT("RenderOpacity"), PlainImage); });
+		TestTrue(FString::Printf(TEXT("Set from a widget that isn't a variable reports it ('%s')"), *Exception), Exception.Contains(TEXT("is not a variable of the widget blueprint")));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("0"));
+	});
+
+	It("SetEventBindingArgumentPath refuses a property whose type doesn't fit the pin, and keeps the pin's literal or path", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA) || !IsValid(EventB))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UWidget* Switcher = WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher"));
+		UWidget* BtnA = WidgetBlueprint->WidgetTree->FindWidget(TEXT("BtnA"));
+		if (Switcher == nullptr || BtnA == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this]() { UMVVMToolset::SetEventBindingArgumentLiteral(WidgetBlueprint, EventA, TEXT("Index"), TEXT("1")); });
+		TestEqual(TEXT("Literal on BtnA raised no error"), Exception, FString());
+		Exception = CallTool([this, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ActiveWidgetIndex"), Switcher); });
+		TestEqual(TEXT("Path on BtnB raised no error"), Exception, FString());
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		// A FLinearColor can't feed the int32 Index pin.
+		Exception = CallTool([this, BtnA]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventA, TEXT("Index"), TEXT("ColorAndOpacity"), BtnA); });
+		TestTrue(FString::Printf(TEXT("Set on BtnA's literal pin reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+		Exception = CallTool([this, BtnA]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ColorAndOpacity"), BtnA); });
+		TestTrue(FString::Printf(TEXT("Set on BtnB's path pin reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("1"));
+		TestIndexPath(TEXT("BtnB"), TEXT("ActiveWidgetIndex"));
+	});
+
+	It("One undo after SetEventBindingArgumentPath refuses a path keeps the pin's previous path", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventB))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UWidget* Switcher = WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher"));
+		UWidget* BtnA = WidgetBlueprint->WidgetTree->FindWidget(TEXT("BtnA"));
+		if (Switcher == nullptr || BtnA == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ActiveWidgetIndex"), Switcher); });
+		TestEqual(TEXT("Path on BtnB raised no error"), Exception, FString());
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+		Exception = CallTool([this, BtnA]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ColorAndOpacity"), BtnA); });
+		TestTrue(FString::Printf(TEXT("The refused path reports the type ('%s')"), *Exception), Exception.Contains(TEXT("couldn't connect")));
+
+		GEditor->UndoTransaction();
+		TestIndexPath(TEXT("BtnB"), TEXT("ActiveWidgetIndex"));
+	});
+
+	It("SetEventBindingArgumentPath refuses, before any change, a pin whose saved path no longer connects in the graph", [this]()
+	{
+		UWidget* Switcher = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher")) : nullptr;
+		UWidget* BtnA = IsValid(WidgetBlueprint) ? WidgetBlueprint->WidgetTree->FindWidget(TEXT("BtnA")) : nullptr;
+		if (!IsValid(EventB) || Switcher == nullptr || BtnA == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		FString Exception = CallTool([this, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ActiveWidgetIndex"), Switcher); });
+		TestEqual(TEXT("Path on BtnB raised no error"), Exception, FString());
+
+		// Unlinked in the graph, as after the property changed type.
+		UEdGraphPin* IndexPin = EventB->GetOrCreateGraphPin(FMVVMBlueprintPinId(TArray<FName>{ FName(TEXT("Index")) }));
+		TestNotNull(TEXT("Index graph pin"), IndexPin);
+		if (IndexPin == nullptr)
+		{
+			return;
+		}
+		IndexPin->BreakAllPinLinks();
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+		Exception = CallTool([this, BtnA]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventB, TEXT("Index"), TEXT("ColorAndOpacity"), BtnA); });
+		TestTrue(FString::Printf(TEXT("The pin is refused because its saved path no longer connects ('%s')"), *Exception), Exception.Contains(TEXT("no longer connects")));
+		TestIndexPath(TEXT("BtnB"), TEXT("ActiveWidgetIndex"));
+	});
+
+	It("SetEventBindingArgumentPath refuses a widget of another widget blueprint, even one with a namesake here", [this]()
+	{
+		if (!IsValid(WidgetBlueprint) || !IsValid(EventA))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UWidgetBlueprint* OtherWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_EventArgumentOther")));
+		if (!TestNotNull(TEXT("Other widget blueprint created"), OtherWidgetBlueprint))
+		{
+			return;
+		}
+		UWidgetSwitcher* OtherSwitcher = OtherWidgetBlueprint->WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("Switcher"));
+		OtherSwitcher->bIsVariable = true;
+		OtherWidgetBlueprint->WidgetTree->RootWidget = OtherSwitcher;
+
+		AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to set the path of event binding argument")), EAutomationExpectedErrorFlags::Contains, 0);
+
+		const FString Exception = CallTool([this, OtherSwitcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, EventA, TEXT("Index"), TEXT("ActiveWidgetIndex"), OtherSwitcher); });
+		TestTrue(FString::Printf(TEXT("Set from the other blueprint's widget reports it ('%s')"), *Exception), Exception.Contains(TEXT("is not in the widget tree of the widget blueprint")));
+		TestIndexLiteral(WidgetBlueprint, TEXT("BtnA"), TEXT("0"));
+	});
+
+	It("SetEventBindingArgumentPath binds a member of a split struct pin by its 'Pin_Member' ArgumentName", [this]()
+	{
+		if (!IsValid(WidgetBlueprint))
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+		UMVVMEditorSubsystem* MVVMEditorSubsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+		UWidget* Switcher = WidgetBlueprint->WidgetTree->FindWidget(TEXT("Switcher"));
+		UWidget* BtnA = WidgetBlueprint->WidgetTree->FindWidget(TEXT("BtnA"));
+		if (MVVMEditorSubsystem == nullptr || Switcher == nullptr || BtnA == nullptr)
+		{
+			AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+			return;
+		}
+
+		UMVVMBlueprintViewEvent* TranslationEvent = UMVVMToolset::CreateViewEventBinding(WidgetBlueprint, BtnA, TEXT("OnPressed"), Switcher, TEXT("SetRenderTranslation"));
+		if (TranslationEvent == nullptr)
+		{
+			AddError(TEXT("The SetRenderTranslation event binding wasn't created."));
+			return;
+		}
+		const FName TranslationPinName(TEXT("Translation"));
+		MVVMEditorSubsystem->SplitPin(WidgetBlueprint, TranslationEvent, FMVVMBlueprintPinId(MakeArrayView(&TranslationPinName, 1)));
+
+		const FString Exception = CallTool([this, TranslationEvent, Switcher]() { UMVVMToolset::SetEventBindingArgumentPath(WidgetBlueprint, TranslationEvent, TEXT("Translation_X"), TEXT("RenderOpacity"), Switcher); });
+		TestEqual(TEXT("Set on the split pin's X raised no error"), Exception, FString());
+		TestTrue(TEXT("Widget blueprint compiles after the set"), WidgetBlueprint->Status != BS_Error);
+
+		for (const FMVVMViewEventBindingDescription& EventDescription : UMVVMToolset::ListWidgetViewEventBindings(WidgetBlueprint))
+		{
+			const FMVVMViewBindingSource* Source = EventDescription.Arguments.FindByPredicate([](const FMVVMViewBindingSource& Other) { return Other.ArgumentName == TEXT("Translation_X"); });
+			if (Source != nullptr)
+			{
+				TestFalse(TEXT("Translation_X read-back is a path"), Source->bIsLiteralValue);
+				TestTrue(FString::Printf(TEXT("Translation_X read-back '%s' contains RenderOpacity"), *Source->Path), Source->Path.Contains(TEXT("RenderOpacity")));
+				return;
+			}
+		}
+		AddError(TEXT("ListWidgetViewEventBindings reports no Translation_X argument"));
+	});
+}
+
+// ============================================================================
+// Viewmodel Extension Tests
+// ============================================================================
+
+BEGIN_DEFINE_SPEC(FMVVMTest_ViewModelExtension,
+	"AIAssistant.Toolsets.MVVM.ViewModelExtension", MVVMToolSetTest::Flags)
+	TUniquePtr<FTestAssetSandbox> Sandbox;
+	UWidgetBlueprint* EntryWidgetBlueprint = nullptr;
+	UWidgetBlueprint* WidgetBlueprint = nullptr;
+	UVerticalBox* Root = nullptr;
+	FName EntryViewModelName;
+
+	// Calls a tool with a script context and returns the script errors it raised.
+	FString CallTool(TFunction<void()> Tool)
+	{
+		UE::ToolsetRegistry::FToolCallExceptionHandler LocalHandler;
+		LocalHandler.CaptureErrorsIn([&Tool]()
+		{
+			Tool();
+		});
+		return LocalHandler.GetException();
+	}
+
+	// The description ListWidgetViewModelExtensions gives for the widget WidgetName, if it lists one.
+	TOptional<FMVVMViewModelExtensionDescription> FindExtension(FName WidgetName)
+	{
+		for (const FMVVMViewModelExtensionDescription& Extension : UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint))
+		{
+			if (Extension.WidgetName == WidgetName)
+			{
+				return Extension;
+			}
+		}
+		return {};
+	}
+
+	// Adds a widget as the designer does; a compile ensures on a widget added without a GUID.
+	template <typename WidgetType>
+	WidgetType* AddWidget(UPanelWidget* Parent, const TCHAR* Name)
+	{
+		WidgetType* Widget = WidgetBlueprint->WidgetTree->ConstructWidget<WidgetType>(WidgetType::StaticClass(), FName(Name));
+		Parent->AddChild(Widget);
+		WidgetBlueprint->OnVariableAdded(Widget->GetFName());
+		return Widget;
+	}
+END_DEFINE_SPEC(FMVVMTest_ViewModelExtension)
+
+void FMVVMTest_ViewModelExtension::Define()
+{
+	BeforeAll([this]()
+	{
+		Sandbox = MakeUnique<FTestAssetSandbox>(TEXT("MVVMToolSetTest"));
+	});
+
+	AfterAll([this]()
+	{
+		Sandbox.Reset();
+	});
+
+	// An entry widget blueprint with one ViewModel, and a host whose root holds an empty panel (Panel), a panel with a child
+	// (FullPanel) and a text block (Label), both compiled.
+	BeforeEach([this]()
+	{
+		EntryWidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_ExtensionEntry")));
+		WidgetBlueprint = MVVMToolSetTest::CreateTestWidgetBlueprintWithMVVM(Sandbox->Folder(), FTestAssetSandbox::UniqueName(TEXT("WWidgetBlueprint_ExtensionHost")));
+		if (EntryWidgetBlueprint == nullptr || WidgetBlueprint == nullptr)
+		{
+			AddError(TEXT("The entry and host widget blueprints weren't created."));
+			return;
+		}
+
+		UMVVMToolset::AddViewModelToWidget(EntryWidgetBlueprint, UMVVMTestBaseViewModel::StaticClass());
+		FKismetEditorUtilities::CompileBlueprint(EntryWidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+		const UMVVMBlueprintView* EntryView = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetView(EntryWidgetBlueprint);
+		EntryViewModelName = EntryView != nullptr && EntryView->GetViewModels().Num() == 1 ? EntryView->GetViewModels()[0].GetViewModelName() : FName();
+		TestFalse(TEXT("The entry widget blueprint has its ViewModel"), EntryViewModelName.IsNone());
+
+		Root = WidgetBlueprint->WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Root"));
+		WidgetBlueprint->WidgetTree->RootWidget = Root;
+		WidgetBlueprint->OnVariableAdded(Root->GetFName());
+		AddWidget<UVerticalBox>(Root, TEXT("Panel"));
+		AddWidget<UTextBlock>(AddWidget<UVerticalBox>(Root, TEXT("FullPanel")), TEXT("FullPanelChild"));
+		AddWidget<UTextBlock>(Root, TEXT("Label"));
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+	});
+
+	AfterEach([this]()
+	{
+		EntryWidgetBlueprint = nullptr;
+		WidgetBlueprint = nullptr;
+		Root = nullptr;
+	});
+
+	Describe("AddPanelViewModelExtension", [this]()
+	{
+		It("adds the extension to an empty panel, and ListWidgetViewModelExtensions reads it back", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("Add raised no error"), Exception, FString());
+
+			const TArray<FMVVMViewModelExtensionDescription> Extensions = UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint);
+			if (!TestEqual(TEXT("ListWidgetViewModelExtensions lists one extension"), Extensions.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("It is on Panel"), Extensions[0].WidgetName, FName(TEXT("Panel")));
+			TestTrue(TEXT("Panel is a VerticalBox"), Extensions[0].WidgetClass.Get() == UVerticalBox::StaticClass());
+			TestTrue(TEXT("Its entry widget class is the entry widget blueprint's"), Extensions[0].EntryWidgetClass.Get() == EntryWidgetBlueprint->GeneratedClass.Get());
+			TestEqual(TEXT("Its entry ViewModel"), Extensions[0].EntryViewModelName, EntryViewModelName);
+		});
+
+		It("stores the generated class when given the entry's skeleton class", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->SkeletonGeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("Add raised no error"), Exception, FString());
+
+			const TOptional<FMVVMViewModelExtensionDescription> Extension = FindExtension(TEXT("Panel"));
+			TestTrue(TEXT("Its entry widget class is the generated class"), Extension.IsSet() && Extension->EntryWidgetClass.Get() == EntryWidgetBlueprint->GeneratedClass.Get());
+		});
+
+		It("compiles without warnings once the items are bound to BP_SetItems", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			UMVVMToolset::AddViewModelToWidget(WidgetBlueprint, UMVVMTestItemsViewModel::StaticClass());
+			FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("Add raised no error"), Exception, FString());
+
+			// The extension's runtime property, Panel_Viewmodel_Extension, exists once the widget blueprint compiles.
+			AddExpectedMessagePlain(TEXT("No binding found"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+			FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+			TestTrue(TEXT("Without the items binding the widget blueprint compiles with a warning"), WidgetBlueprint->Status == BS_UpToDateWithWarnings);
+
+			FGuid BindingId;
+			Exception = CallTool([this, &BindingId]() { BindingId = UMVVMToolset::CreateViewBinding(WidgetBlueprint, UMVVMTestItemsViewModel::StaticClass(), TEXT("Items"), nullptr, TEXT("Panel_Viewmodel_Extension.BP_SetItems"), NAME_None); });
+			TestEqual(TEXT("Items binding raised no error"), Exception, FString());
+			TestTrue(TEXT("Items binding created"), BindingId.IsValid());
+
+			FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+			TestTrue(TEXT("With the items binding the widget blueprint compiles without warnings"), WidgetBlueprint->Status == BS_UpToDate);
+		});
+
+		It("refuses a panel that has children", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("FullPanel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the children ('%s')"), *Exception), Exception.Contains(TEXT("has 1 child widgets")));
+			TestFalse(TEXT("FullPanel has no extension"), FindExtension(TEXT("FullPanel")).IsSet());
+		});
+
+		It("refuses a second extension on the same panel", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("First add raised no error"), Exception, FString());
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the existing extension ('%s')"), *Exception), Exception.Contains(TEXT("already has a Viewmodel Extension")));
+			TestEqual(TEXT("Still one extension"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 1);
+		});
+
+		It("refuses a widget name the widget blueprint doesn't have, and a widget that isn't a panel", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("NoSuchWidget"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the unknown widget ('%s')"), *Exception), Exception.Contains(TEXT("has no widget with that name")));
+			Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Label"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the text block ('%s')"), *Exception), Exception.Contains(TEXT("needs a panel that can have several children")));
+			TestEqual(TEXT("No extension added"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 0);
+		});
+
+		It("refuses an entry class that isn't a widget blueprint's, and an entry ViewModel the entry doesn't have", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), UUserWidget::StaticClass(), EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the native entry class ('%s')"), *Exception), Exception.Contains(TEXT("is not the class of a compiled Widget Blueprint")));
+			Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, TEXT("NoSuchViewModel")); });
+			TestTrue(FString::Printf(TEXT("Reports the unknown ViewModel and lists the entry's ('%s')"), *Exception), Exception.Contains(TEXT("has no ViewModel 'NoSuchViewModel'")) && Exception.Contains(EntryViewModelName.ToString()));
+			TestEqual(TEXT("No extension added"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 0);
+		});
+
+		It("refuses an entry ViewModel that can't be set at runtime, and accepts it once it has a public setter", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			UMVVMBlueprintView* EntryView = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetView(EntryWidgetBlueprint);
+			if (EntryView == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			const FMVVMBlueprintViewModelContext* FoundViewModel = EntryView->FindViewModel(EntryViewModelName);
+			if (FoundViewModel == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			FMVVMBlueprintViewModelContext* EntryViewModel = EntryView->FindViewModel(FoundViewModel->GetViewModelId());
+			if (EntryViewModel == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			EntryViewModel->CreationType = EMVVMBlueprintViewModelContextCreationType::CreateInstance;
+			EntryViewModel->bCreateSetterFunction = false;
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the ViewModel that can't be set ('%s')"), *Exception), Exception.Contains(TEXT("can't be set at runtime")));
+			TestEqual(TEXT("No extension added"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 0);
+
+			EntryViewModel->bCreateSetterFunction = true;
+			Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("Add with the public setter raised no error"), Exception, FString());
+			TestTrue(TEXT("Panel has the extension"), FindExtension(TEXT("Panel")).IsSet());
+		});
+
+		It("refuses an abstract entry class", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			EntryWidgetBlueprint->bGenerateAbstractClass = true;
+			FKismetEditorUtilities::CompileBlueprint(EntryWidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to panel")), EAutomationExpectedErrorFlags::Contains, 0);
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the abstract class ('%s')"), *Exception), Exception.Contains(TEXT("is abstract or deprecated")));
+			TestEqual(TEXT("No extension added"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 0);
+		});
+
+		It("compiles an entry widget blueprint with uncompiled changes before checking its ViewModel", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			UMVVMBlueprintView* EntryView = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>()->GetView(EntryWidgetBlueprint);
+			if (EntryView == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			const FMVVMBlueprintViewModelContext* FoundViewModel = EntryView->FindViewModel(EntryViewModelName);
+			if (FoundViewModel == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+			FMVVMBlueprintViewModelContext* EntryViewModel = EntryView->FindViewModel(FoundViewModel->GetViewModelId());
+			if (EntryViewModel == nullptr)
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			// The entry's generated class can't set the ViewModel; the setter is then turned on without a compile.
+			EntryViewModel->CreationType = EMVVMBlueprintViewModelContextCreationType::CreateInstance;
+			EntryViewModel->bCreateSetterFunction = false;
+			FKismetEditorUtilities::CompileBlueprint(EntryWidgetBlueprint, EBlueprintCompileOptions::SkipSave | EBlueprintCompileOptions::SkipGarbageCollection);
+			EntryViewModel->bCreateSetterFunction = true;
+			FBlueprintEditorUtils::MarkBlueprintAsModified(EntryWidgetBlueprint);
+			if (!TestFalse(TEXT("The entry widget blueprint has uncompiled changes"), EntryWidgetBlueprint->IsUpToDate()))
+			{
+				return;
+			}
+
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddPanelViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryWidgetBlueprint->GeneratedClass, EntryViewModelName); });
+			TestEqual(TEXT("Add raised no error"), Exception, FString());
+			TestTrue(TEXT("The add compiled the entry widget blueprint"), EntryWidgetBlueprint->IsUpToDate());
+			TestTrue(TEXT("Panel has the extension"), FindExtension(TEXT("Panel")).IsSet());
+		});
+	});
+
+	Describe("AddListViewViewModelExtension", [this]()
+	{
+		// Two list views, one with the entry widget blueprint as its Entry Widget Class (List) and one without (ListWithoutEntry).
+		// The host isn't compiled again: a full compile would also require the entry class to implement IUserObjectListEntry.
+		BeforeEach([this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint) || Root == nullptr)
+			{
+				return;
+			}
+
+			UListView* List = AddWidget<UListView>(Root, TEXT("List"));
+			AddWidget<UListView>(Root, TEXT("ListWithoutEntry"));
+
+			// The Entry Widget Class has no setter; the Details panel writes the property.
+			FClassProperty* EntryWidgetClassProperty = FindFProperty<FClassProperty>(UListViewBase::StaticClass(), TEXT("EntryWidgetClass"));
+			if (EntryWidgetClassProperty == nullptr)
+			{
+				AddError(TEXT("UListViewBase no longer has an EntryWidgetClass property."));
+				return;
+			}
+			EntryWidgetClassProperty->SetObjectPropertyValue_InContainer(List, EntryWidgetBlueprint->GeneratedClass);
+			FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+		});
+
+		It("adds the extension to a list view, and ListWidgetViewModelExtensions reads it back", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			const FString Exception = CallTool([this]() { UMVVMToolset::AddListViewViewModelExtension(WidgetBlueprint, TEXT("List"), EntryViewModelName); });
+			TestEqual(TEXT("Add raised no error"), Exception, FString());
+
+			const TOptional<FMVVMViewModelExtensionDescription> Extension = FindExtension(TEXT("List"));
+			if (!TestTrue(TEXT("ListWidgetViewModelExtensions lists List"), Extension.IsSet()))
+			{
+				return;
+			}
+			TestTrue(TEXT("List is a ListView"), Extension->WidgetClass.Get() == UListView::StaticClass());
+			TestTrue(TEXT("Its entry widget class is the list view's"), Extension->EntryWidgetClass.Get() == EntryWidgetBlueprint->GeneratedClass.Get());
+			TestEqual(TEXT("Its entry ViewModel"), Extension->EntryViewModelName, EntryViewModelName);
+		});
+
+		It("refuses a list view without an Entry Widget Class, a widget that isn't a list view, and a second extension", [this]()
+		{
+			if (!IsValid(WidgetBlueprint) || !IsValid(EntryWidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			FString Exception = CallTool([this]() { UMVVMToolset::AddListViewViewModelExtension(WidgetBlueprint, TEXT("List"), EntryViewModelName); });
+			TestEqual(TEXT("First add raised no error"), Exception, FString());
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to add a Viewmodel Extension to list view")), EAutomationExpectedErrorFlags::Contains, 0);
+			Exception = CallTool([this]() { UMVVMToolset::AddListViewViewModelExtension(WidgetBlueprint, TEXT("ListWithoutEntry"), EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the missing Entry Widget Class ('%s')"), *Exception), Exception.Contains(TEXT("has no Entry Widget Class")));
+			Exception = CallTool([this]() { UMVVMToolset::AddListViewViewModelExtension(WidgetBlueprint, TEXT("Panel"), EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the panel ('%s')"), *Exception), Exception.Contains(TEXT("not a list view")));
+			Exception = CallTool([this]() { UMVVMToolset::AddListViewViewModelExtension(WidgetBlueprint, TEXT("List"), EntryViewModelName); });
+			TestTrue(FString::Printf(TEXT("Reports the existing extension ('%s')"), *Exception), Exception.Contains(TEXT("already has a Viewmodel Extension")));
+			TestEqual(TEXT("Only List has an extension"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 1);
+		});
+	});
+
+	Describe("ListWidgetViewModelExtensions", [this]()
+	{
+		It("lists nothing for a widget blueprint without extensions, and reports an invalid widget blueprint", [this]()
+		{
+			if (!IsValid(WidgetBlueprint))
+			{
+				AddInfo(TEXT("Skipped: [Invalid test fixtures]"));
+				return;
+			}
+
+			TestEqual(TEXT("No extensions listed"), UMVVMToolset::ListWidgetViewModelExtensions(WidgetBlueprint).Num(), 0);
+
+			AddExpectedError(MVVMToolSetTest::ToolErrorPattern(TEXT("Failed to list Viewmodel Extensions")), EAutomationExpectedErrorFlags::Contains, 0);
+			const FString Exception = CallTool([]() { UMVVMToolset::ListWidgetViewModelExtensions(nullptr); });
+			TestTrue(FString::Printf(TEXT("Reports the invalid widget blueprint ('%s')"), *Exception), Exception.Contains(TEXT("Invalid widget blueprint")));
+		});
 	});
 }
 
