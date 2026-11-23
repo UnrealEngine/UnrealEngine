@@ -14,6 +14,13 @@ thread_local TSharedPtr<const FAppTime> FAppTime::TLSInstance;
 		return MakeShared<FAppTime>(GameThreadInstance);
 	}
 
+	// Catch tasks spawned from threads with no context, but are running on the game thread 
+	// e.g. std::thread([]() { AsyncTask(ENamedThreads::GameThread, [](){ ... }); })
+	if (!TLSInstance.IsValid() && IsInGameThread())
+	{
+		return MakeShared<FAppTime>(GameThreadInstance);
+	}
+
 	return TLSInstance;
 }
 
