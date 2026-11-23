@@ -7,10 +7,10 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/Stopwatch.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 // TraceInsights
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
 
 #define LOCTEXT_NAMESPACE "TimingEventsTrack"

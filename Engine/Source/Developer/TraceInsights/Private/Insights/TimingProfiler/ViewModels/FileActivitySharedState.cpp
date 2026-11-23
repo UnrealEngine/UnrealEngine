@@ -13,11 +13,11 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsStyle.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Tracks/FileActivityTimingTrack.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/Widgets/STimingView.h"

@@ -5,6 +5,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/AxisViewportDouble.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -15,7 +16,6 @@
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
-#include "Insights/ViewModels/AxisViewportDouble.h"
 #include "Insights/Widgets/STimingView.h"
 
 #include <limits>

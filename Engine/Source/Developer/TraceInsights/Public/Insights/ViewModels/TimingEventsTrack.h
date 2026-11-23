@@ -7,8 +7,8 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 #define UE_API TRACEINSIGHTS_API
 

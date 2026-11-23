@@ -8,9 +8,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
-
-// TraceInsights
-#include "Insights/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

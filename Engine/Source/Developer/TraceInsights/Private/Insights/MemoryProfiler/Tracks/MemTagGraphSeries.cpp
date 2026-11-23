@@ -6,11 +6,13 @@
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/Memory.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/MemoryProfiler/Tracks/MemoryGraphTrack.h"
 #include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 
 #include <cmath>
 #include <limits>

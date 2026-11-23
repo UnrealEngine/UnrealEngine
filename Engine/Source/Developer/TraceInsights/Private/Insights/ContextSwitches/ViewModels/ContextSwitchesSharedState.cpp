@@ -13,6 +13,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 // TraceInsights
 #include "Insights/ContextSwitches/ContextSwitchesProfilerManager.h"
@@ -20,7 +21,6 @@
 #include "Insights/ContextSwitches/ViewModels/ContextSwitchesTimingTrack.h"
 #include "Insights/ContextSwitches/ViewModels/ContextSwitchTimingEvent.h"
 #include "Insights/ContextSwitches/ViewModels/CpuCoreTimingTrack.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"

@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEvent.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
 #define UE_API TRACEINSIGHTS_API
 

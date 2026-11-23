@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 
-// TraceInsights
-#include "Insights/ViewModels/AxisViewportInt32.h"
-#include "Insights/ViewModels/AxisViewportDouble.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/AxisViewportInt32.h"
+#include "InsightsCore/Timing/ViewModels/AxisViewportDouble.h"
 
 namespace UE::Insights::NetworkingProfiler
 {

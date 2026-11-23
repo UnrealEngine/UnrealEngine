@@ -18,11 +18,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/FixedCircularBuffer.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
 #include "Insights/NetworkingProfiler/ViewModels/PacketContentViewDrawHelper.h"
 #include "Insights/NetworkingProfiler/ViewModels/PacketContentViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 
 class SScrollBar;
 

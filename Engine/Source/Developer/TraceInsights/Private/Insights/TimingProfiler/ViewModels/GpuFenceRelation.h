@@ -4,7 +4,8 @@
 
 #include "CoreTypes.h"
 
-#include "Insights/ViewModels/ITimingEvent.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
 
 namespace UE::Insights::TimingProfiler
 {

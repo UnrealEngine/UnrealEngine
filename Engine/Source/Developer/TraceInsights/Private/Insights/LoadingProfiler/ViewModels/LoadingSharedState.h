@@ -8,9 +8,9 @@
 #include "Delegates/DelegateCombinations.h"
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ITimingViewSession.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 class FMenuBuilder;
 

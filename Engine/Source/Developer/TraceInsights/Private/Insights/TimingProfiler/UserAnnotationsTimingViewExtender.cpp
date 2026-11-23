@@ -33,6 +33,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
 
 // TraceAnalysis
 #include "TraceServices/Model/AnalysisSession.h"
@@ -43,16 +48,11 @@
 #include "Insights/Common/TraceMetadataFile.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/IUnrealInsightsModule.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Models/UserAnnotation.h"
 #include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/UserAnnotationsTimingTrack.h"
 #include "Insights/ViewModels/ThreadTrackEvent.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TimingViewLayout.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FUserAnnotationsTimingViewExtender"

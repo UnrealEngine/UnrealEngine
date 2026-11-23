@@ -7,8 +7,8 @@
 #include "Containers/UnrealString.h"
 #include "Math/Color.h"
 
-// TraceInsights
-#include "Insights/ITimingViewSession.h" // for ITimeMarker
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h" // for ITimeMarker
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -17,11 +17,11 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/Log.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Tracks/CpuStackSampleTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/CpuTimingTrack.h"
 #include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"

@@ -4,8 +4,10 @@
 
 #include "CoreTypes.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h" // for ETimeChangedFlags
+
 // TraceInsights
-#include "Insights/ITimingViewSession.h" // for ETimeChangedFlags
 #include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/Widgets/SMajorTabWindow.h"
 

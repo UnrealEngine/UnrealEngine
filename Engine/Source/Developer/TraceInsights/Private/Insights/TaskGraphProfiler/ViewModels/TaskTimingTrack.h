@@ -6,8 +6,10 @@
 
 #include "Async/TaskTrace.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+
 // TraceInsights
-#include "Insights/ITimingViewExtender.h"
 #include "Insights/ViewModels/TimingEventsTrack.h"
 
 class FUICommandList;

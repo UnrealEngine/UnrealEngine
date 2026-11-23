@@ -8,9 +8,9 @@
 #include "Math/Color.h"
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ViewModels/TimingEvent.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
 class FTooltipDrawState;
 

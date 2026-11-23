@@ -4,13 +4,12 @@
 
 #include "CoreTypes.h"
 
-#include "Insights/ViewModels/AxisViewportInt32.h"
-#include "Insights/ViewModels/AxisViewportDouble.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/AxisViewportDouble.h"
+#include "InsightsCore/Timing/ViewModels/AxisViewportInt32.h"
 
 namespace UE::Insights::TimingProfiler
 {
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FFrameTrackViewport
 {
@@ -63,7 +62,5 @@ private:
 	FAxisViewportInt32 HorizontalAxisViewport;
 	FAxisViewportDouble VerticalAxisViewport;
 };
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::TimingProfiler

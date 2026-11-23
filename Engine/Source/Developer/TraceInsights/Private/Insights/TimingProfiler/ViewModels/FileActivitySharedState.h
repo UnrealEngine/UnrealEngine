@@ -6,8 +6,8 @@
 
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/ITimingViewExtender.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 
 namespace TraceServices
 {

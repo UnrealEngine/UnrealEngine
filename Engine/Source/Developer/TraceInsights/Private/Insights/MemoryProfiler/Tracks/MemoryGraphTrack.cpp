@@ -9,15 +9,15 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/AxisViewportDouble.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
 #include "Insights/MemoryProfiler/Tracks/AllocationsGraphSeries.h"
 #include "Insights/MemoryProfiler/Tracks/MemTagGraphSeries.h"
 #include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
-#include "Insights/ViewModels/AxisViewportDouble.h"
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 
 #include <limits>
 #include <cmath>

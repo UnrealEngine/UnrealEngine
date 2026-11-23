@@ -21,6 +21,10 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -31,10 +35,6 @@
 #include "Insights/TimingProfiler/UserAnnotationsTimingViewExtender.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/TraceInsightsModule.h"
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TimingViewLayout.h"
 #include "Insights/Widgets/STimingView.h"
 #include "Insights/TimingProfiler/Widgets/STimersView.h"
 

@@ -7,9 +7,11 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Math/Color.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewDrawHelper.h"
+
 // TraceInsights
-#include "Insights/ViewModels/ITimingEvent.h"
-#include "Insights/ViewModels/ITimingViewDrawHelper.h"
 #include "Insights/ViewModels/TimingEventsTrack.h" // for ITimingEventsTrackDrawStateBuilder
 
 #define UE_API TRACEINSIGHTS_API

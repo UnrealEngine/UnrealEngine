@@ -10,9 +10,11 @@
 #include "Common/ProviderLock.h"
 #include "TraceServices/Model/ContextSwitches.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+
 // TraceInsights
 #include "Insights/ContextSwitches/ViewModels/ContextSwitchesSharedState.h"
-#include "Insights/ITimingViewExtender.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
 #include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/Widgets/STimingView.h"

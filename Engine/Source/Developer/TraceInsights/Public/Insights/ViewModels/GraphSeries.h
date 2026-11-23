@@ -14,9 +14,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/SimpleRtti.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 // TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/GraphTrackEvent.h"
 
 #include <limits>

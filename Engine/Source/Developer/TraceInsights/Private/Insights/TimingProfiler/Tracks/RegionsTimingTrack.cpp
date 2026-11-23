@@ -14,18 +14,18 @@
 #include "InsightsCore/Common/TimeUtils.h"
 #include "InsightsCore/Filter/ViewModels/FilterConfigurator.h"
 #include "InsightsCore/Filter/ViewModels/Filters.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfilerCommon.h"
 #include "Insights/TimingProfiler/ViewModels/TimingRegionsSharedState.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::TimingRegions"
 

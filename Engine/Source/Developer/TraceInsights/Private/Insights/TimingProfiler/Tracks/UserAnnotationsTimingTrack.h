@@ -7,9 +7,11 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Misc/Guid.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+
 // TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TrackHeader.h"
 
 struct FSlateBrush;

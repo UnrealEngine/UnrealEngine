@@ -7,9 +7,11 @@
 #include "Math/Color.h"
 #include "Styling/SlateBrush.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrackPrivate.h"
-#include "Insights/ViewModels/BaseTimingTrack.h"
 
 class FSlateFontMeasure;
 

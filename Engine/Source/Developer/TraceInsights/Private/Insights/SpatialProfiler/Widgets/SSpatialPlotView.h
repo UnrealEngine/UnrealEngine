@@ -2,19 +2,23 @@
 
 #pragma once
 
+#include "CoreTypes.h"
+
+#include "Brushes/SlateDynamicImageBrush.h"
 #include "Input/CursorReply.h"
 #include "Input/Reply.h"
-#include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 #include "Layout/Geometry.h"
 #include "Rendering/RenderingCommon.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Brushes/SlateDynamicImageBrush.h"
 #include "Widgets/SCompoundWidget.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogSpatialPlotView, Log, All);
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+// TraceInsights
+#include "Insights/SpatialProfiler/ISpatialPlotViewExtender.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogSpatialPlotView, Log, All);
 
 namespace UE::Insights::SpatialProfiler
 {
@@ -27,7 +31,6 @@ class SSpatialPlotView : public SCompoundWidget
 	SLATE_DECLARE_WIDGET(SSpatialPlotView, SCompoundWidget)
 
 public:
-
 	SSpatialPlotView();
 	virtual ~SSpatialPlotView() override;
 
@@ -42,7 +45,6 @@ public:
 	void Reset(bool bIsFirstReset = false);
 
 private:
-
 	//~ Begin SWidget interface
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& Event) override;
@@ -133,5 +135,3 @@ private:
 };
 
 } // namespace UE::Insights::SpatialProfiler
-
-////////////////////////////////////////////////////////////////////////////////////////////////////

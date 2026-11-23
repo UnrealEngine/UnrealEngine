@@ -9,12 +9,14 @@
 // TraceServices
 #include "TraceServices/Model/AnalysisSession.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+
 // TraceInsights
 #include "Common/ProviderLock.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsStyle.h"
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/Tracks/RegionsTimingTrack.h"
 #include "Insights/Widgets/STimingView.h"
 #include "TraceServices/Model/Regions.h"

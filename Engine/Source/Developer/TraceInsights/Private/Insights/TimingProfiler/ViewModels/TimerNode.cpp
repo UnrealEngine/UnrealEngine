@@ -6,9 +6,11 @@
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/TimingProfiler.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+
 // TraceInsights
 #include "Insights/InsightsManager.h"
-#include "Insights/ViewModels/TimingEvent.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::TimerNode"
 

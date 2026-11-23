@@ -2,15 +2,13 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "CoreTypes.h"
 
-// TraceInsights
-#include "Insights/ViewModels/AxisViewportDouble.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/AxisViewportDouble.h"
 
 namespace UE::Insights::NetworkingProfiler
 {
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FPacketContentViewport
 {
@@ -64,11 +62,9 @@ private:
 private:
 	FAxisViewportDouble HorizontalAxisViewport;
 	float Height;
-	float TopEventPosY; // Y postion of events on level 0 (top lane)
+	float TopEventPosY; // Y position of events on level 0 (top lane)
 	float EventHeight; // height of an event
 	float EventDY; // vertical space between events in two adjacent lanes
 };
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::NetworkingProfiler

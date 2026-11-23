@@ -11,16 +11,16 @@
 #include "InsightsCore/Common/InsightsCoreStyle.h"
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
 #include "Insights/ViewModels/DrawHelpers.h"
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrackBuilder.h"
 #include "Insights/ViewModels/GraphTrackEvent.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 #include "Insights/Widgets/SGraphSeriesList.h"
 
 #define LOCTEXT_NAMESPACE "GraphTrack"

@@ -11,8 +11,10 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SHeaderRow.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+
 // TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "STimingViewTrackList"

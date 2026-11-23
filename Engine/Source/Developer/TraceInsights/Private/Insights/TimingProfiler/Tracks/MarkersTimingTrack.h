@@ -6,8 +6,10 @@
 
 #include "Fonts/SlateFontInfo.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+
 // TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/TrackHeader.h"
 
 class ITimingEvent;

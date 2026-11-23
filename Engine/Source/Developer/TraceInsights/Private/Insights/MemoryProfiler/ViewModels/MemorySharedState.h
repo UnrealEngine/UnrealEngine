@@ -9,8 +9,10 @@
 // TraceServices
 #include "TraceServices/Model/AllocationsProvider.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+
 // TraceInsights
-#include "Insights/ITimingViewExtender.h"
 #include "Insights/MemoryProfiler/Tracks/MemoryGraphTrack.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 

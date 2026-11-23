@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h" // for ETimeChangedFlags
+
 // TraceInsights
-#include "Insights/ITimingViewSession.h" // for ETimeChangedFlags
 #include "Insights/Widgets/SMajorTabWindow.h"
 
 namespace UE::Insights { class SUntypedTableTreeView; }

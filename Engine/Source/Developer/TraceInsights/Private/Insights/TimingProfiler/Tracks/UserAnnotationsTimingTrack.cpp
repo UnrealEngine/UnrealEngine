@@ -10,16 +10,16 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/PaintUtils.h"
-#include "Insights/InsightsStyle.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TimingViewLayout.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
-#include "Insights/ITimingViewSession.h"
+#include "Insights/InsightsStyle.h"
 #include "Insights/TimingProfiler/Models/UserAnnotationStore.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/ViewModels/TimingEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
-#include "Insights/ViewModels/TimingViewLayout.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 #include "Insights/Widgets/STimingView.h"
 
 namespace UE::Insights::TimingProfiler

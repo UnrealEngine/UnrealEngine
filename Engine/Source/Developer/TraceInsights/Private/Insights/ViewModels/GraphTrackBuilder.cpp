@@ -2,11 +2,13 @@
 
 #include "Insights/ViewModels/GraphTrackBuilder.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+
 // TraceInsights
 #include "Insights/ViewModels/GraphSeries.h"
 #include "Insights/ViewModels/GraphTrack.h"
 #include "Insights/ViewModels/GraphTrackEvent.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 
 #define LOCTEXT_NAMESPACE "GraphTrack"
 

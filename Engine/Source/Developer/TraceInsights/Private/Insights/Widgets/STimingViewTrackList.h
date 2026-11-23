@@ -7,7 +7,8 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
-#include "Insights/ViewModels/BaseTimingTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 
 class SSearchBox;
 namespace UE::Insights::TimingProfiler { class STimingView; }

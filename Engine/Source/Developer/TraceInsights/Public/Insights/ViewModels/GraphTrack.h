@@ -8,8 +8,10 @@
 #include "Misc/EnumClassFlags.h"
 #include "Templates/SharedPointer.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+
 // TraceInsights
-#include "Insights/ViewModels/BaseTimingTrack.h"
 #include "Insights/ViewModels/GraphSeries.h"
 
 #define UE_API TRACEINSIGHTS_API

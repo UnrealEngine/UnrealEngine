@@ -10,9 +10,11 @@
 // TraceServices
 #include "TraceServices/Model/Frames.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
+
 // TraceInsights
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
 #include "Insights/ViewModels/TimingEventsTrack.h"
 #include "Insights/ViewModels/TrackHeader.h"
 

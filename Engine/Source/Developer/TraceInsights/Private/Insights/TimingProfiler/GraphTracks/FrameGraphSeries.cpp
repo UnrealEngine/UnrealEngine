@@ -7,12 +7,12 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/TimingProfiler/GraphTracks/TimingGraphTrack.h"
 #include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 
 //#include <limits>
 

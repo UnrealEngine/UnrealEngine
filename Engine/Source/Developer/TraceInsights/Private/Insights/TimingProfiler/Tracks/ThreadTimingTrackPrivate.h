@@ -7,9 +7,11 @@
 // TraceServices
 #include "TraceServices/Model/TimingProfiler.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
+
 // TraceInsights
 #include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
-#include "Insights/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
 #include "Insights/ViewModels/TimingEventsTrack.h"
 
 class FThreadTrackEvent;

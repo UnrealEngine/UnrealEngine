@@ -6,9 +6,11 @@
 
 #include "Async/TaskTrace.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+
 // TraceInsights
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
-#include "Insights/ViewModels/TimingEvent.h"
 
 namespace UE::Insights::TaskGraphProfiler
 {

@@ -6,8 +6,10 @@
 
 #include "UObject/NameTypes.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h" // for ETimeChangedFlags and ITimeMarker
+
 // TraceInsights
-#include "Insights/ITimingViewSession.h" // for ETimeChangedFlags and ITimeMarker
 #include "Insights/Widgets/SMajorTabWindow.h"
 
 namespace UE::Insights

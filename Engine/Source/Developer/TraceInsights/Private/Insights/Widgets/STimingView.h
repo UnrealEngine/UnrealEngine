@@ -15,16 +15,16 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/FixedCircularBuffer.h"
+#include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
+#include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
 
 // TraceInsights
-#include "Insights/ITimingViewSession.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNode.h"
-#include "Insights/ViewModels/BaseTimingTrack.h"
-#include "Insights/ViewModels/TimingEvent.h"
 #include "Insights/ViewModels/TimingEventsTrack.h"
-#include "Insights/ViewModels/TimingTrackViewport.h"
 #include "Insights/ViewModels/TimingViewDrawHelper.h"
-#include "Insights/ViewModels/TooltipDrawState.h"
 
 class FMenuBuilder;
 class FUICommandList;

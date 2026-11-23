@@ -9,11 +9,13 @@
 #include "Misc/Crc.h" // for TStringPointerMapKeyFuncs_DEPRECATED
 #include "Templates/SharedPointer.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingEvent.h"
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
-#include "Insights/ITimingViewExtender.h"
-#include "Insights/ViewModels/ITimingEvent.h"
 
 namespace TraceServices
 {

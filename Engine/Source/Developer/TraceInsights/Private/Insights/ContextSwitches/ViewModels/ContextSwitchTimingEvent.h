@@ -6,8 +6,8 @@
 
 #include "Templates/SharedPointer.h"
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEvent.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 
 namespace UE::Insights::ContextSwitches
 {

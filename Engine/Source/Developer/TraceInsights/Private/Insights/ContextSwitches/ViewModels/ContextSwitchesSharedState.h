@@ -6,8 +6,10 @@
 
 #include "Framework/Commands/Commands.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
+
 // TraceInsights
-#include "Insights/ITimingViewExtender.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsSettings.h"
 
