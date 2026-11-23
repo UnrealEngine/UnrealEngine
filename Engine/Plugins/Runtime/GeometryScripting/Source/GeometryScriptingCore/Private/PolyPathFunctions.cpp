@@ -87,7 +87,7 @@ namespace PolyPathInternal
 TArray<FVector> CreateArcPoints(FTransform Transform, float Radius, int NumPoints, float StartAngle, float EndAngle, bool bIncludeEndPoint)
 {
 	TArray<FVector> Points;
-	NumPoints = FMath::Max(2, NumPoints);
+	NumPoints = FMath::Clamp(NumPoints, 2, 1000000);
 	Points.Reserve(NumPoints);
 
 	double AngleStartRad = FMathd::DegToRad * double(StartAngle);

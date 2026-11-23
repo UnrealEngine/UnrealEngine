@@ -51,8 +51,9 @@ protected:
 	/**
 	 * Shared logic for creating vertex buffers and triangulations across all sweep primitives
 	 * Note: Does not set vertex positions or normals; a separate call must do that.
+	 * @return false if the requested buffer sizes do not fit in int32; buffers are left empty.
 	 */
-	GEOMETRYCORE_API void ConstructMeshTopology(const FPolygon2d& CrossSection,
+	GEOMETRYCORE_API bool ConstructMeshTopology(const FPolygon2d& CrossSection,
 							   const TArrayView<const int32>& UVSections,
 							   const TArrayView<const int32>& NormalSections,
 							   const TArrayView<const int32>& SharpNormalsAlongLength,
