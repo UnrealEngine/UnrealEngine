@@ -26,7 +26,7 @@ class UBlackboardKeyType_Vector : public UBlackboardKeyType
 	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (EditCondition = "bUseDefaultValue"))
 	FVector DefaultValue = FVector::ZeroVector;
 
-	UPROPERTY()
+	UPROPERTY(EditDefaultsOnly, Category = Blackboard, meta = (InlineEditConditionToggle))
 	bool bUseDefaultValue = false;
 
 protected:

@@ -16,10 +16,10 @@ class UBlackboardKeyType_Object : public UBlackboardKeyType
 	typedef UObject* FDataType;
 	static AIMODULE_API const FDataType InvalidValue;
 
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly, NoClear, meta=(AllowAbstract="1"))
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, NoClear, meta=(AllowAbstract="1", ScriptNoExport))
 	TObjectPtr<UClass> BaseClass;
 
-	UPROPERTY(Category=Blackboard, EditDefaultsOnly)
+	UPROPERTY(Category=Blackboard, EditDefaultsOnly, meta=(ScriptNoExport))
 	TObjectPtr<UObject> DefaultValue;
 
 	static AIMODULE_API UObject* GetValue(const UBlackboardKeyType_Object* KeyOb, const uint8* RawData);

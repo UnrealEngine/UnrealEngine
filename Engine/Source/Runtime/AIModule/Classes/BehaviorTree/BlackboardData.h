@@ -48,17 +48,17 @@ class UBlackboardData : public UDataAsset
 	DECLARE_MULTICAST_DELEGATE_OneParam(FKeyUpdate, UBlackboardData* /*asset*/);
 
 	/** parent blackboard (keys can be overridden) */
-	UPROPERTY(EditAnywhere, Category=Parent)
+	UPROPERTY(EditAnywhere, Category=Parent, meta=(ScriptNoExport))
 	TObjectPtr<UBlackboardData> Parent;
 
 #if WITH_EDITORONLY_DATA
 	/** all keys inherited from parent chain */
-	UPROPERTY(VisibleDefaultsOnly, Transient, Category=Parent)
+	UPROPERTY(VisibleDefaultsOnly, Transient, Category=Parent, meta=(ScriptNoExport))
 	TArray<FBlackboardEntry> ParentKeys;
 #endif
 
 	/** blackboard keys */
-	UPROPERTY(EditAnywhere, Category=Blackboard)
+	UPROPERTY(EditAnywhere, Category=Blackboard, meta=(ScriptNoExport))
 	TArray<FBlackboardEntry> Keys;
 
 private:

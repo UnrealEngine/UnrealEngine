@@ -41,7 +41,7 @@ public:
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
-	UPROPERTY(Category = Blackboard, EditDefaultsOnly, DisplayName = DefaultValue)
+	UPROPERTY(Category = Blackboard, EditDefaultsOnly, DisplayName = DefaultValue, meta = (ScriptNoExport))
 	FInstancedStruct DefaultValue;
 
 protected:

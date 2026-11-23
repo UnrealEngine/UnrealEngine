@@ -32,6 +32,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Modules/ModuleManager.h"
+#include "Scripting/BlackboardEditingSubsystem.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -678,72 +679,26 @@ UBlackboardData* UBehaviorTreeToolset::CreateBlackboardData(const FDirectoryPath
 	return Cast<UBlackboardData>(NewAsset);
 }
 
-UBlackboardKeyType* UBehaviorTreeToolset::AddBlackboardKey(UBlackboardData* Blackboard, FName KeyName, TSubclassOf<UBlackboardKeyType> KeyType, bool bInstanceSynced)
+FBlackboardKeyInfo UBehaviorTreeToolset::AddBlackboardKey(
+	UBlackboardData* Blackboard
+	, FName KeyName
+	, TSubclassOf<UBlackboardKeyType> KeyType
+	, bool bInstanceSynced)
 {
-	if (!Blackboard || KeyName.IsNone() || !*KeyType || KeyType->HasAnyClassFlags(CLASS_Abstract))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-			TEXT("AddBlackboardKey: need a blackboard, a name, and a concrete key type (got %s)."),
-			*GetNameSafe(*KeyType)));
-		return nullptr;
-	}
-	for (const FBlackboardEntry& Existing : Blackboard->Keys)
-	{
-		if (Existing.EntryName == KeyName)
-		{
-			return nullptr;
-		}
-	}
-
-	Blackboard->Modify();
-	FBlackboardEntry Entry;
-	Entry.EntryName = KeyName;
-	Entry.bInstanceSynced = bInstanceSynced;
-	UBlackboardKeyType* KeyTypeInstance = NewObject<UBlackboardKeyType>(Blackboard, *KeyType);
-	Entry.KeyType = KeyTypeInstance;
-	Blackboard->Keys.Add(Entry);
-
-	Blackboard->UpdateKeyIDs();
-	Blackboard->UpdateParentKeys();
-	Blackboard->PropagateKeyChangesToDerivedBlackboardAssets();
-	Blackboard->MarkPackageDirty();
-	return KeyTypeInstance;
+	// the script copy AddKey returns is transient, and an AI tool call passes objects on as paths only
+	return UBlackboardEditingSubsystem::AddKey(Blackboard, KeyName, KeyType, bInstanceSynced)
+		? UBlackboardEditingSubsystem::GetKeyInfo(Blackboard, KeyName)
+		: FBlackboardKeyInfo();
 }
 
-bool UBehaviorTreeToolset::RemoveBlackboardKey(UBlackboardData* Blackboard, FName KeyName)
+void UBehaviorTreeToolset::RemoveBlackboardKey(UBlackboardData* Blackboard, FName KeyName)
 {
-	if (!Blackboard)
-	{
-		return false;
-	}
-	const int32 RemovedIndex = Blackboard->Keys.IndexOfByPredicate(
-		[KeyName](const FBlackboardEntry& Entry) { return Entry.EntryName == KeyName; });
-	if (RemovedIndex == INDEX_NONE)
-	{
-		return false;
-	}
-
-	Blackboard->Modify();
-	Blackboard->Keys.RemoveAt(RemovedIndex);
-	Blackboard->UpdateKeyIDs();
-	Blackboard->UpdateParentKeys();
-	Blackboard->PropagateKeyChangesToDerivedBlackboardAssets();
-	Blackboard->MarkPackageDirty();
-	return true;
+	UBlackboardEditingSubsystem::RemoveKey(Blackboard, KeyName);
 }
 
 TArray<FName> UBehaviorTreeToolset::GetBlackboardKeyNames(UBlackboardData* Blackboard)
 {
-	TArray<FName> Names;
-	if (Blackboard)
-	{
-		Names.Reserve(Blackboard->Keys.Num());
-		for (const FBlackboardEntry& Entry : Blackboard->Keys)
-		{
-			Names.Add(Entry.EntryName);
-		}
-	}
-	return Names;
+	return UBlackboardEditingSubsystem::GetKeyNames(Blackboard);
 }
 
 TArray<FName> UBehaviorTreeToolset::GetAllowedBlackboardKeys(UBTNode* Node, FName SelectorPropertyName)
