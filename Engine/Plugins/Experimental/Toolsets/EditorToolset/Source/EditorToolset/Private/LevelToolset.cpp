@@ -923,14 +923,20 @@ int32 ULevelToolset::DeleteFolder(const FString& FolderPath)
 	return Count;
 }
 
-TOptional<float> ULevelToolset::TraceWorld(const FVector& Start, const FVector& End)
+TOptional<FTraceWorldHit> ULevelToolset::TraceWorld(const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore)
 {
-	const TOptional<FVector> HitLocation = TraceWorldInternal(GetActiveWorld(), Start, End, {});
-	if (!HitLocation.IsSet())
+	const TOptional<FHitResult> Hit = TraceWorldInternal(GetActiveWorld(), Start, End, ActorsToIgnore.Get({}));
+	if (!Hit.IsSet())
 	{
-		return TOptional<float>();
+		return TOptional<FTraceWorldHit>();
 	}
-	return FVector::Dist(Start, *HitLocation);
+	FTraceWorldHit Result;
+	Result.Distance = Hit->Distance;
+	Result.Actor = Hit->HitObjectHandle.GetManagingActor();
+	Result.Component = Hit->GetComponent();
+	Result.Location = Hit->Location;
+	Result.Normal = Hit->ImpactNormal;
+	return Result;
 }
 
 AStaticMeshActor* ULevelToolset::MergeActors(
@@ -1809,14 +1815,14 @@ AActor* ULevelToolset::AddActor(
 	return NewActor;
 }
 
-TOptional<FVector> ULevelToolset::TraceWorldInternal(
+TOptional<FHitResult> ULevelToolset::TraceWorldInternal(
 	UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore)
 {
 	FHitResult Hit;
 	const bool bHit = UKismetSystemLibrary::LineTraceSingle(
 		World, Start, End, UCollisionProfile::Get()->ConvertToTraceType(ECC_Visibility),
 		true, ActorsToIgnore, EDrawDebugTrace::None, Hit, true);
-	return bHit ? TOptional<FVector>(Hit.Location) : TOptional<FVector>();
+	return bHit ? TOptional<FHitResult>(Hit) : TOptional<FHitResult>();
 }
 
 FString ULevelToolset::GetActorFolder(AActor* Actor)
@@ -2109,8 +2115,8 @@ bool ULevelToolset::SnapToGround(AActor* Actor)
 	const float Top = Origin.Z + Extent.Z;
 	const FVector TraceStart(Origin.X, Origin.Y, Top + StartOffset);
 	const FVector TraceEnd(Origin.X, Origin.Y, TraceStart.Z - TraceLength);
-	const TOptional<FVector> HitLocation = TraceWorldInternal(GetActiveWorld(), TraceStart, TraceEnd, {Actor});
-	if (!HitLocation.IsSet())
+	const TOptional<FHitResult> Hit = TraceWorldInternal(GetActiveWorld(), TraceStart, TraceEnd, {Actor});
+	if (!Hit.IsSet())
 	{
 		return false;
 	}
@@ -2123,7 +2129,7 @@ bool ULevelToolset::SnapToGround(AActor* Actor)
 	// Land the box bottom on the hit: lift the origin extent.Z above it, then re-apply the
 	// pivot's offset from the bounds center.
 	const FVector VerticalExtent(0, 0, Extent.Z);
-	Actor->SetActorLocation(*HitLocation + VerticalExtent + BoundsOffset, false, nullptr, ETeleportType::TeleportPhysics);
+	Actor->SetActorLocation(Hit->Location + VerticalExtent + BoundsOffset, false, nullptr, ETeleportType::TeleportPhysics);
 	return true;
 }
 
