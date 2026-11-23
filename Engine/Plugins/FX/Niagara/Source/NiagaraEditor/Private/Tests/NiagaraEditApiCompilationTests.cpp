@@ -6,14 +6,17 @@
 
 #include "AssetOperations/NiagaraRendererAssetOperations.h"
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "EditApi/NiagaraEditApiCompilation.h"
 #include "EditApi/NiagaraEditApiSubsystem.h"
 #include "Editor.h"
+#include "HAL/FileManager.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "NiagaraCompiler.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEmitter.h"
@@ -25,6 +28,8 @@
 #include "NiagaraScriptMergeManager.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraSystemScriptViewModel.h"
@@ -325,6 +330,74 @@ void FNiagaraEditApiCompilationSpec::Define()
 		TestTrue(TEXT("Simulate refuses the failed system"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get()); }).Contains(TEXT("Failed")));
 	});
 
+	It("Save writes the package of a system that compiles, and saves nothing while it fails", [this]()
+	{
+		if (!CreateFountain())
+		{
+			return;
+		}
+		// Edits record into a buffer of the test's own, not the editor's undo history.
+		FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+		// Open for editing, as in the system editor, which compiles for edit.
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = true;
+		Model = MakeShared<FNiagaraSystemViewModel>();
+		Model->Initialize(*System, Options);
+		// An asset under /Temp, which is the project's Saved folder, so its file is outside source control. A new name each run, as an earlier
+		// run's package may not be collected yet.
+		const FString AssetName = FString::Printf(TEXT("NS_SaveTest_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		UPackage* Package = CreatePackage(*(TEXT("/Temp/NiagaraEditApiCompilationTests/") + AssetName));
+		System->Rename(*AssetName, Package, REN_DontCreateRedirectors | REN_NonTransactional);
+		// The fixture is built transient, which is never saved.
+		System->ClearFlags(RF_Transient);
+		ForEachObjectWithOuter(System.Get(), [](UObject* Inner) { Inner->ClearFlags(RF_Transient); }, EGetObjectsFlags::IncludeNestedObjects);
+		System->SetFlags(RF_Public | RF_Standalone);
+		FAssetRegistryModule::AssetCreated(System.Get());
+		const FString Filename = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+		ON_SCOPE_EXIT
+		{
+			FAssetRegistryModule::AssetDeleted(System.Get());
+			System->ClearFlags(RF_Public | RF_Standalone);
+			System->SetFlags(RF_Transient);
+			IFileManager::Get().Delete(*Filename, false, true, true);
+			IAssetRegistry::GetChecked().RemoveEmptyPackage(Package->GetFName());
+		};
+
+		TOptional<bool> bCompileForEditWhenSaved;
+		const FDelegateHandle PreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddLambda([this, &bCompileForEditWhenSaved](UObject* Object, FObjectPreSaveContext)
+		{
+			if (Object == System.Get())
+			{
+				bCompileForEditWhenSaved = System->GetCompileForEdit();
+			}
+		});
+		const FNiagaraEditApiCompileState Saved = Api()->Save(System.Get(), CompileTimeoutSeconds);
+		FCoreUObjectDelegates::OnObjectPreSave.Remove(PreSaveHandle);
+		TestEqual(TEXT("It compiles"), Saved.Status, ENiagaraEditApiCompileStatus::UpToDate);
+		TestTrue(TEXT("Its file is written"), IFileManager::Get().FileExists(*Filename));
+		TestFalse(TEXT("Its package is no longer dirty"), Package->IsDirty());
+		TestTrue(TEXT("It is saved without compile-for-edit"), bCompileForEditWhenSaved.IsSet() && !bCompileForEditWhenSaved.GetValue());
+		TestTrue(TEXT("Compile-for-edit is back on after"), System->GetCompileForEdit());
+
+		UNiagaraStackFunctionInput* SpawnRateInput = FindStackInput(FName(TEXT("SpawnRate")), FName(TEXT("SpawnRate")));
+		if (!TestNotNull(TEXT("The stack shows the SpawnRate module's rate"), SpawnRateInput) || SpawnRateInput == nullptr)
+		{
+			return;
+		}
+		SpawnRateInput->SetCustomExpression(TEXT("this_is_not_hlsl ++ ;"));
+		TestTrue(TEXT("The edit dirties the package"), Package->IsDirty());
+		// The compiler's error log is expected here.
+		LOG_SCOPE_VERBOSITY_OVERRIDE(LogNiagaraCompiler, ELogVerbosity::Fatal);
+		const FNiagaraEditApiCompileState Failed = Api()->Save(System.Get(), CompileTimeoutSeconds);
+		TestEqual(TEXT("The broken system fails to compile"), Failed.Status, ENiagaraEditApiCompileStatus::Failed);
+		TestTrue(TEXT("Nothing is saved, so the package stays dirty"), Package->IsDirty());
+		TestTrue(TEXT("Compile-for-edit is back on after a failed compile"), System->GetCompileForEdit());
+		// The compile for edit that follows fails as well, so it finishes while its errors are expected.
+		System->WaitForCompilationComplete();
+	});
+
 	It("A system with no enabled emitters is reported at once rather than waiting for a first frame", [this]()
 	{
 		if (!CanSimulate() || !CreateFountain())
@@ -571,11 +644,15 @@ void FNiagaraEditApiCompilationSpec::Define()
 		TestTrue(TEXT("get_compile_state"), CaptureScriptErrors([]() { Api()->GetCompileState(nullptr); }).Contains(TEXT("System is null")));
 		TestTrue(TEXT("compile"), CaptureScriptErrors([]() { Api()->Compile(nullptr); }).Contains(TEXT("System is null")));
 		TestTrue(TEXT("validate"), CaptureScriptErrors([]() { Api()->Validate(nullptr); }).Contains(TEXT("System is null")));
+		TestTrue(TEXT("save"), CaptureScriptErrors([]() { Api()->Save(nullptr); }).Contains(TEXT("System is null")));
 		if (!CreateFountain())
 		{
 			return;
 		}
 		TestTrue(TEXT("A negative timeout"), CaptureScriptErrors([this]() { Api()->Compile(System.Get(), false, -1.0f); }).Contains(TEXT("TimeoutSeconds")));
+		TestTrue(TEXT("A negative timeout to save"), CaptureScriptErrors([this]() { Api()->Save(System.Get(), -1.0f); }).Contains(TEXT("TimeoutSeconds")));
+		AddExpectedError(TEXT("SaveLoadedAsset failed"), EAutomationExpectedErrorFlags::Contains, 1);
+		TestTrue(TEXT("Saving a system that is not an asset"), CaptureScriptErrors([this]() { Api()->Save(System.Get(), CompileTimeoutSeconds); }).Contains(TEXT("could not be saved")));
 		TestTrue(TEXT("A zero frame rate"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get(), 1.0f, 0.0f); }).Contains(TEXT("FramesPerSecond")));
 		TestTrue(TEXT("Too many frames to simulate"), CaptureScriptErrors([this]() { Api()->Simulate(System.Get(), 200.0f, 30.0f); }).Contains(TEXT("at most 3600 frames")));
 		TestTrue(TEXT("Too long to validate"), CaptureScriptErrors([this]() { Api()->Validate(System.Get(), 200.0f); }).Contains(TEXT("at most 120")));

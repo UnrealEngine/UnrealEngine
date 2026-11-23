@@ -16,7 +16,8 @@ class UNiagaraSystem;
  * before relying on compiled results, and validate before claiming an effect works: an effect can compile cleanly and still spawn
  * nothing, or spawn particles that draw nothing.
  *
- * None of these calls changes what the asset holds, though a forced compile marks it modified. A null or unusable argument raises.
+ * None of these calls changes what the asset holds, though a forced compile marks it modified, and save writes its package. A null or
+ * unusable argument raises.
  */
 UCLASS()
 class UNiagaraEditApiCompilation : public UObject
@@ -36,6 +37,17 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraEditApiCompileState Compile(UNiagaraSystem* System, bool bForce = false, float TimeoutSeconds = 60.0f) const;
+
+	/**
+	 * Compiles as compile does, then saves the system's package when the result is UpToDate, and returns the state; any other status saves
+	 * nothing. Saving otherwise waits for a running compile with no time limit. As the system editor's save does, a system open for editing is
+	 * compiled and saved without its editor-only compile settings, which are turned back on after; the state returned is that of the save, and
+	 * get_compile_state shows the compile for editing that follows. Raises when the save fails, such as for a system
+	 * that is not a saved asset or a file that cannot be written, and in an editor that does not compile shaders. To save a system that does not
+	 * compile, use unreal.EditorAssetLibrary.save_loaded_asset.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	FNiagaraEditApiCompileState Save(UNiagaraSystem* System, float TimeoutSeconds = 60.0f) const;
 
 	/** Compile diagnostics from each script's last compile plus the stack's issues, except dismissed ones. Stack issues are left out while a compile runs. */
 	UFUNCTION(meta = (PythonCallable))

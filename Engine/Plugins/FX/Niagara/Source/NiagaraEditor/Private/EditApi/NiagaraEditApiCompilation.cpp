@@ -5,10 +5,12 @@
 #include "Algo/AnyOf.h"
 #include "AssetCompilingManager.h"
 #include "EditApi/NiagaraEditApiUtilities.h"
+#include "Editor.h"
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/App.h"
+#include "Misc/ScopeExit.h"
 #include "NiagaraCompileReadiness.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitter.h"
@@ -27,6 +29,8 @@
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "PreviewScene.h"
+#include "ShaderCompilerCore.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "UObject/Package.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiCompilation)
@@ -1041,6 +1045,58 @@ FNiagaraEditApiCompileState UNiagaraEditApiCompilation::Compile(UNiagaraSystem* 
 		}
 	}
 
+	return GetCompileState(System);
+}
+
+FNiagaraEditApiCompileState UNiagaraEditApiCompilation::Save(UNiagaraSystem* System, float TimeoutSeconds) const
+{
+	using namespace NiagaraEditApiCompilationPrivate;
+	if (System == nullptr)
+	{
+		return RaiseError<FNiagaraEditApiCompileState>(TEXT("System is null."));
+	}
+	// Checked here as well, since a compile that raised returns a default state, which reads as up to date.
+	if (!(TimeoutSeconds >= 0.0f))
+	{
+		return RaiseError<FNiagaraEditApiCompileState>(FString::Printf(TEXT("TimeoutSeconds must be zero or more; got %g."), TimeoutSeconds));
+	}
+	// Without shader compiling, readiness falls back to each script's last compile, which says nothing about the current source.
+	if (!AllowShaderCompiling())
+	{
+		return RaiseError<FNiagaraEditApiCompileState>(FString::Printf(TEXT("'%s' cannot be compiled in this editor, which does not compile shaders, so save cannot confirm it is up to date; use unreal.EditorAssetLibrary.save_loaded_asset to save it as it is."), *System->GetPathName()));
+	}
+	UEditorAssetSubsystem* AssetSubsystem = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
+	if (AssetSubsystem == nullptr)
+	{
+		return RaiseError<FNiagaraEditApiCompileState>(TEXT("Saving needs the editor's asset subsystem, which is not running."));
+	}
+	// Saving runs the deferred load fixups, which can change the scripts, so they run before the compile is checked.
+	System->EnsureFullyLoaded();
+	// As the system editor's save does, compile and save without compile-for-edit, then compile for edit again.
+	const bool bCompileForEdit = System->GetCompileForEdit();
+	if (bCompileForEdit)
+	{
+		System->SetCompileForEdit(false);
+	}
+	ON_SCOPE_EXIT
+	{
+		if (bCompileForEdit)
+		{
+			System->SetCompileForEdit(true);
+			System->RequestCompile(false);
+		}
+	};
+	const FNiagaraEditApiCompileState State = Compile(System, false, TimeoutSeconds);
+	if (State.Status != ENiagaraEditApiCompileStatus::UpToDate)
+	{
+		return State;
+	}
+	// The editor's own save path, without a prompt; UNiagaraSystem::PreSave finds no compile left to wait for.
+	if (!AssetSubsystem->SaveLoadedAsset(System, false))
+	{
+		return RaiseError<FNiagaraEditApiCompileState>(FString::Printf(TEXT("'%s' compiled but could not be saved: it has to be an asset registered in a package, whose file can be checked out and written. The log says which."), *System->GetPathName()));
+	}
+	// Saving checks the compiled data against the scripts and drops what no longer matches, so the state is read again.
 	return GetCompileState(System);
 }
 
