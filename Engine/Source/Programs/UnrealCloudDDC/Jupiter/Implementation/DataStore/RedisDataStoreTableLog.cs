@@ -184,34 +184,22 @@ public class RedisDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrationSou
 					SetAttribute("keyspace", Keyspace.ToString()).SetAttribute("type", Type.ToString()).SetAttribute("prefix", Prefix);
 
 				_logger.LogDebug("Attempting to move segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
-				DirectoryInfo baseDirectory = _filesystemTableLog.GetStateDirectory();
-				using FilesystemTableWriter tempTableLog = new FilesystemTableWriter(baseDirectory, oldSegmentId);
-
-				bool tableItemFound = false;
-				// Read all the redis values and insert them into the filesystem log
-				await foreach (HashEntry v in db.HashScanAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId)))
+				async IAsyncEnumerable<(DataStorePartitionKey, byte[])> ReadPendingEntriesAsync()
 				{
-					if (!v.Name.HasValue)
+					await foreach (HashEntry entry in db.HashScanAsync(BuildRedisKeyForSegment(Keyspace, Type, Prefix, oldSegmentId)))
 					{
-						continue;
+						if (!entry.Name.HasValue || !entry.Value.HasValue)
+						{
+							continue;
+						}
+						yield return (new DataStorePartitionKey((byte[])entry.Name!), (byte[])entry.Value!);
 					}
-					if (!v.Value.HasValue)
-					{
-						continue;
-					}
-
-					DataStorePartitionKey key = new DataStorePartitionKey((byte[])v.Name!);
-					byte[] data = v.Value!;
-					tempTableLog.Insert(key, data, forceFlush: false);
-
-					tableItemFound = true;
 				}
+				bool tableItemFound = await _filesystemTableLog.WriteStagedSegmentAsync(oldSegmentId, ReadPendingEntriesAsync(), CancellationToken.None);
 
 				if (tableItemFound)
 				{
 					_logger.LogInformation("Moving segment {SegmentId} from Redis to Object Store for Keyspace {Type} {Keyspace} {Prefix}", oldSegmentId, Type, Keyspace, Prefix);
-					tempTableLog.Flush();
-
 					await _filesystemTableLog.UploadLogSegmentAsync(oldSegmentId, cancellationToken: CancellationToken.None);
 
 					segmentWasWritten = true;

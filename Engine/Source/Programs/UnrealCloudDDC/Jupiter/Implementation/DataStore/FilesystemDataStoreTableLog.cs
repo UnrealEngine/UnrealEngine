@@ -313,7 +313,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		try
 		{
 #pragma warning disable CA2000 // Ownership passes to the pending segment through the reader.
-			stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
+			stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1, FileOptions.Asynchronous | FileOptions.SequentialScan);
 #pragma warning restore CA2000
 		}
 		catch (IOException)
@@ -364,7 +364,7 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 		try
 		{
 #pragma warning disable CA2000 // ownership passes to the reader, which the PendingSegment disposes
-			fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
+			fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan);
 #pragma warning restore CA2000
 		}
 		catch (IOException)
@@ -470,9 +470,10 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 	}
 
 	/// <summary>Protects a segment before materialization or upload without holding a lock over network I/O.</summary>
-	internal IDisposable ProtectSegment(DataStoreSegmentId segmentId)
+	internal IDisposable ProtectSegment(DataStoreSegmentId segmentId) => ProtectFile(segmentId + ".bulk");
+
+	private IDisposable ProtectFile(string name)
 	{
-		string name = segmentId + ".bulk";
 		lock (_retentionLock)
 		{
 			_activeFiles.TryGetValue(name, out int count);
@@ -507,6 +508,43 @@ public class FilesystemDataStoreTableLog : IDataStoreTableLog, IDataStoreHydrati
 					files[name] = remaining;
 				}
 			}
+		}
+	}
+
+	/// <summary>Publishes a complete segment after its temporary file has been flushed and closed.</summary>
+	internal async Task<bool> WriteStagedSegmentAsync(DataStoreSegmentId segmentId,
+		IAsyncEnumerable<(DataStorePartitionKey Key, byte[] Payload)> entries, CancellationToken cancellationToken)
+	{
+		DirectoryInfo directory = GetStateDirectory();
+		string temporaryName = $"{segmentId}.{Guid.NewGuid():N}.tmp";
+		string temporaryPath = Path.Combine(directory.FullName, temporaryName);
+		using IDisposable segmentProtection = ProtectSegment(segmentId);
+		using IDisposable temporaryProtection = ProtectFile(temporaryName);
+		Directory.CreateDirectory(directory.FullName);
+		try
+		{
+			bool hasEntries = false;
+			await using (FileStream stream = new(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 4096, FileOptions.Asynchronous))
+			{
+				new CbObjectStreamHeader().WriteToStream(stream);
+				await foreach ((DataStorePartitionKey key, byte[] payload) in entries.WithCancellation(cancellationToken))
+				{
+					cancellationToken.ThrowIfCancellationRequested();
+					FilesystemTableWriter.WriteObjectEntry(stream, key, payload);
+					hasEntries = true;
+				}
+				await stream.FlushAsync(cancellationToken);
+			}
+			cancellationToken.ThrowIfCancellationRequested();
+			if (hasEntries)
+			{
+				File.Move(temporaryPath, Path.Combine(directory.FullName, segmentId + ".bulk"), overwrite: true);
+			}
+			return hasEntries;
+		}
+		finally
+		{
+			File.Delete(temporaryPath);
 		}
 	}
 
@@ -938,7 +976,7 @@ internal class FilesystemTableWriter : IDisposable
 		// TODO: Write index to index file
 	}
 
-	private static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
+	internal static void WriteObjectEntry(Stream s, DataStorePartitionKey key, byte[] data)
 	{
 		using BinaryWriter bw = new BinaryWriter(s, Encoding.ASCII, leaveOpen: true);
 		Span<byte> keyBytes = stackalloc byte[DataStorePartitionKey.Length];

@@ -706,6 +706,207 @@ namespace Jupiter.Tests.Unit
 			}
 		}
 
+		[TestMethod]
+		[DataRow(false, 0)]
+		[DataRow(true, 0)]
+		[DataRow(false, 64)]
+		[DataRow(true, 64)]
+		public async Task StagedSegmentIsHiddenUntilCompleteAsync(bool borrowed, int writtenBeforePause)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+			TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			async IAsyncEnumerable<(DataStorePartitionKey, byte[])> EntriesAsync()
+			{
+				for (int i = 0; i < writtenBeforePause; i++)
+				{
+					yield return (MakeKey(i), MakePayload(i));
+				}
+				entered.TrySetResult();
+				await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				yield return (MakeKey(writtenBeforePause), MakePayload(writtenBeforePause));
+			}
+			Task<bool> write = log.WriteStagedSegmentAsync(segment, EntriesAsync(), default);
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				Assert.AreEqual(0, Directory.GetFiles(log.GetStateDirectory().FullName, "*.bulk").Length);
+				Assert.AreEqual(1, Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp").Length);
+				int skipped = 0;
+				Assert.AreEqual(0, (await ReadReplayAsync(log, borrowed, (_, _) => skipped++)).Count);
+				Assert.AreEqual(0, skipped);
+			}
+			finally
+			{
+				release.TrySetResult();
+				Assert.IsTrue(await write.WaitAsync(TimeSpan.FromSeconds(10)));
+			}
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadReplayAsync(log, borrowed);
+			Assert.AreEqual(writtenBeforePause + 1, entries.Count);
+			for (int i = 0; i < entries.Count; i++)
+			{
+				Assert.AreEqual(segment, entries[i].Segment);
+				Assert.AreEqual(MakeKey(i), entries[i].Key);
+				CollectionAssert.AreEqual(MakePayload(i), entries[i].Payload);
+			}
+			Assert.AreEqual(0, Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp").Length);
+		}
+
+		[TestMethod]
+		[DataRow(false, false)]
+		[DataRow(false, true)]
+		[DataRow(true, false)]
+		[DataRow(true, true)]
+		public async Task InterruptedStagingPreservesPublishedStateAsync(bool cancel, bool replacement)
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			DataStoreSegmentId segment = replacement ? await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0))) : DataStoreSegmentId.NewId();
+			using CancellationTokenSource cancellation = new();
+			async IAsyncEnumerable<(DataStorePartitionKey, byte[])> EntriesAsync()
+			{
+				yield return (MakeKey(1), MakePayload(1));
+				await Task.Yield();
+				if (cancel)
+				{
+					await cancellation.CancelAsync();
+					cancellation.Token.ThrowIfCancellationRequested();
+				}
+				throw new IOException("Injected failure after the first entry.");
+			}
+			Task write = log.WriteStagedSegmentAsync(segment, EntriesAsync(), cancellation.Token);
+			if (cancel)
+			{
+				await Assert.ThrowsAsync<OperationCanceledException>(() => write);
+			}
+			else
+			{
+				await Assert.ThrowsExactlyAsync<IOException>(() => write);
+			}
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(replacement ? 1 : 0, entries.Count);
+			if (replacement)
+			{
+				CollectionAssert.AreEqual(MakePayload(0), entries[0].Payload);
+			}
+			Assert.AreEqual(0, Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp").Length);
+			Assert.IsTrue(await log.WriteStagedSegmentAsync(segment, StagedEntriesAsync((MakeKey(1), MakePayload(1))), default));
+			entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(1, entries.Count);
+			CollectionAssert.AreEqual(MakePayload(1), entries[0].Payload);
+		}
+
+		[TestMethod]
+		public async Task EmptyStagingDoesNotReplaceExistingSegmentAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			DataStoreSegmentId segment = await WriteSegmentAsync(log, (MakeKey(0), MakePayload(0)));
+			Assert.IsFalse(await log.WriteStagedSegmentAsync(segment, StagedEntriesAsync(), default));
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(1, entries.Count);
+			CollectionAssert.AreEqual(MakePayload(0), entries[0].Payload);
+			Assert.AreEqual(0, Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp").Length);
+		}
+
+		[TestMethod]
+		public async Task StagedPublicationCanRetryAfterRenameFailsAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+			string destination = Path.Combine(log.GetStateDirectory().FullName, segment + ".bulk");
+			Directory.CreateDirectory(destination);
+			Exception exception = await Assert.ThrowsAsync<Exception>(() => log.WriteStagedSegmentAsync(segment, StagedEntriesAsync((MakeKey(0), MakePayload(0))), default));
+			Assert.IsTrue(exception is IOException or UnauthorizedAccessException, $"Unexpected publication failure: {exception}");
+			Assert.AreEqual(0, Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp").Length);
+			Directory.Delete(destination);
+			Assert.IsTrue(await log.WriteStagedSegmentAsync(segment, StagedEntriesAsync((MakeKey(0), MakePayload(0))), default));
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(1, entries.Count);
+			CollectionAssert.AreEqual(MakePayload(0), entries[0].Payload);
+		}
+
+		[TestMethod]
+		public async Task StagedReplacementPreservesAnOpenReplayAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog();
+			// Exceed the bounded entry queue and both read buffers.
+			const int count = 4096;
+			(DataStorePartitionKey, byte[])[] original = new (DataStorePartitionKey, byte[])[count];
+			for (int i = 0; i < count; i++)
+			{
+				byte[] payload = new byte[1024];
+				Array.Fill(payload, (byte)i);
+				original[i] = (MakeKey(i), payload);
+			}
+			DataStoreSegmentId segment = await WriteSegmentAsync(log, original);
+			await using IAsyncEnumerator<(DataStoreSegmentId, DataStorePartitionKey, byte[])> replay = log.GetEntriesAsync().GetAsyncEnumerator();
+			Assert.IsTrue(await replay.MoveNextAsync());
+			Assert.IsTrue(await log.WriteStagedSegmentAsync(segment, StagedEntriesAsync((MakeKey(count), MakePayload(count))), default));
+			for (int i = 1; i < count; i++)
+			{
+				Assert.IsTrue(await replay.MoveNextAsync());
+				Assert.AreEqual(original[i].Item1, replay.Current.Item2);
+				CollectionAssert.AreEqual(original[i].Item2, replay.Current.Item3);
+			}
+			Assert.IsFalse(await replay.MoveNextAsync());
+			List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)> entries = await ReadEntriesAsync(log);
+			Assert.AreEqual(1, entries.Count);
+			CollectionAssert.AreEqual(MakePayload(count), entries[0].Payload);
+		}
+
+		[TestMethod]
+		public async Task RetentionProtectsStagingAndReleasesAfterPublicationAsync()
+		{
+			using FilesystemDataStoreTableLog log = CreateLog(lastAccessCutoff: TimeSpan.FromMinutes(1));
+			DataStoreSegmentId segment = DataStoreSegmentId.NewId();
+			TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+			async IAsyncEnumerable<(DataStorePartitionKey, byte[])> EntriesAsync()
+			{
+				yield return (MakeKey(0), MakePayload(0));
+				entered.TrySetResult();
+				await release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+			}
+			Task<bool> write = log.WriteStagedSegmentAsync(segment, EntriesAsync(), default);
+			try
+			{
+				await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+				string temporary = Directory.GetFiles(log.GetStateDirectory().FullName, "*.tmp")[0];
+				File.SetLastWriteTimeUtc(temporary, DateTime.UtcNow.AddHours(-1));
+				Assert.AreEqual(0, await log.RunGarbageCollectionAsync(default));
+				Assert.IsTrue(File.Exists(temporary));
+			}
+			finally
+			{
+				release.TrySetResult();
+				Assert.IsTrue(await write.WaitAsync(TimeSpan.FromSeconds(10)));
+			}
+			File.SetLastWriteTimeUtc(Path.Combine(log.GetStateDirectory().FullName, segment + ".bulk"), DateTime.UtcNow.AddHours(-1));
+			Assert.AreEqual(1, await log.RunGarbageCollectionAsync(default));
+		}
+
+		private static async IAsyncEnumerable<(DataStorePartitionKey, byte[])> StagedEntriesAsync(params (DataStorePartitionKey, byte[])[] entries)
+		{
+			await Task.CompletedTask;
+			foreach ((DataStorePartitionKey key, byte[] payload) in entries)
+			{
+				yield return (key, payload);
+			}
+		}
+
+		private static async Task<List<(DataStoreSegmentId Segment, DataStorePartitionKey Key, byte[] Payload)>> ReadReplayAsync(
+			FilesystemDataStoreTableLog log, bool borrowed, Action<DataStoreSegmentId, Exception>? onSegmentSkipped = null)
+		{
+			if (!borrowed)
+			{
+				return await ReadEntriesAsync(log, onSegmentSkipped: onSegmentSkipped);
+			}
+			List<(DataStoreSegmentId, DataStorePartitionKey, byte[])> entries = new();
+			await log.ReplayPayloadsAsync(new DataStorePayloadSink((DataStoreSegmentId segment, DataStorePartitionKey key, ReadOnlySpan<byte> payload) =>
+				entries.Add((segment, key, payload.ToArray()))), onSegmentSkipped: onSegmentSkipped);
+			return entries;
+		}
+
 		private FilesystemDataStoreTableLog CreateLog(bool segmentReadAhead = true, TimeSpan? lastAccessCutoff = null)
 		{
 			DataStoreSettings settings = new DataStoreSettings { RootDir = _rootDir, SegmentReadAheadEnabled = segmentReadAhead };
