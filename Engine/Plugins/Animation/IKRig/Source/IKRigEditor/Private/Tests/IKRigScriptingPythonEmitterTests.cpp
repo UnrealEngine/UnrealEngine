@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include <limits>
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -17,11 +18,15 @@
 #include "RetargetEditor/IKRetargeterController.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProfile.h"
+#include "Retargeter/IKRetargetOverrides.h"
 #include "Retargeter/RetargetOps/FilterBoneOp.h"
 #include "Retargeter/RetargetOps/FKChainsOp.h"
 #include "Retargeter/RetargetOps/IKChainsOp.h"
 #include "Retargeter/RetargetOps/PelvisMotionOp.h"
+#include "Retargeter/RetargetOps/PinBoneOp.h"
 #include "Retargeter/RetargetOps/RunIKRigOp.h"
+#include "Retargeter/RetargetOps/SpeedPlantingOp.h"
+#include "Retargeter/RetargetOps/StrideWarpingOp.h"
 #include "Retargeter/RetargetOps/WeaponGoalsOp.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/Solvers/IKRigFullBodyIK.h"
@@ -81,10 +86,12 @@ namespace UE::IKRigEditor::Tests::PythonEmitter
 		Test.AddInfo(TEXT("Python is not initialized, so the generated script was not run and the round trip was not compared."));
 	}
 
-	// A unique asset name, so a test run never meets an asset of an earlier one.
+	// A unique asset name, so a test run never meets an asset of an earlier one. It ends with a letter: a name that ends in a long run of digits
+	// (as a GUID's hex sometimes does) is read as a number by AssetTools' CreateUniqueAssetName, which the IK Rig factory calls, and a number
+	// too large for int32 is clamped, so the factory would create the IK Rig under another name.
 	inline FString MakeAssetName(const TCHAR* InPrefix)
 	{
-		return FString::Printf(TEXT("%s_%s"), InPrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		return FString::Printf(TEXT("%s_%s_X"), InPrefix, *FGuid::NewGuid().ToString(EGuidFormats::Digits));
 	}
 
 	// The result of running a generated script: whether it ran, and the exception it raised ("<type>: <message>", empty if none).
@@ -493,24 +500,34 @@ bool FIKRigPythonEmitterUnsettableTest::RunTest(const FString& Parameters)
 
 	FScopedTestMount Mount;
 
-	// an IK Rig whose bone size, which is not editable and has no controller function, is not the default
+	// An IK Rig with a Full Body IK solver after a solver whose type no longer exists (an empty entry in the stack), which the script cannot
+	// add: the solver after it is one place earlier in the rebuilt IK Rig. Its bone size, which only changes how the editor draws bones, is not
+	// the default, and is neither unsettable nor a difference.
 	FTestCharacter Character;
 	UIKRigDefinition* Rig = Character.IKRig.Get();
+	UIKRigController* RigController = Character.RigController;
 	const FFloatProperty* BoneSizeProperty = CastField<FFloatProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("BoneSize")));
-	if (!TestNotNull(TEXT("IK Rig"), Rig) || !Rig || !TestNotNull(TEXT("The IK Rig's BoneSize property"), BoneSizeProperty) || !BoneSizeProperty)
+	FArrayProperty* SolverStackProperty = CastField<FArrayProperty>(UIKRigDefinition::StaticClass()->FindPropertyByName(TEXT("SolverStack")));
+	if (!TestNotNull(TEXT("IK Rig"), Rig) || !Rig || !RigController || !TestNotNull(TEXT("The IK Rig's BoneSize property"), BoneSizeProperty) || !BoneSizeProperty
+		|| !TestNotNull(TEXT("The IK Rig's SolverStack property"), SolverStackProperty) || !SolverStackProperty)
 	{
 		return false;
 	}
 	TestTrue(TEXT("Nothing in a new IK Rig is unsettable"), UIKRigPythonEmitter::GetIKRigUnsettableFields(Rig).IsEmpty());
+	TestEqual(TEXT("The Full Body IK solver is added"), RigController->AddSolver(FIKRigFullBodyIKSolver::StaticStruct()->GetPathName()), 0);
+	SolverStackProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Rig)->Insert(FInstancedStruct(), 0);
 	BoneSizeProperty->SetPropertyValue_InContainer(Rig, 5.0f);
 
 	TArray<FString> RigUnsettable;
 	FString Raised = CaptureScriptErrors([&]() { RigUnsettable = UIKRigPythonEmitter::GetIKRigUnsettableFields(Rig); });
 	TestRaisedNothing(*this, TEXT("Listing the unsettable fields of the IK Rig raises nothing"), Raised);
 	TestEqual(TEXT("One field of the IK Rig is unsettable"), RigUnsettable.Num(), 1);
-	TestTrue(TEXT("The unsettable field of the IK Rig is its bone size"), AnyLineContains(RigUnsettable, TEXT("BoneSize: ")));
+	TestTrue(TEXT("The unsettable field of the IK Rig is the solver whose type does not exist"), AnyLineContains(RigUnsettable, TEXT("SolverStack[0]: ")));
+	TestFalse(TEXT("The bone size is not unsettable"), AnyLineContains(RigUnsettable, TEXT("BoneSize")));
 	const TArray<FString> RigLines = UIKRigPythonEmitter::GenerateIKRigPythonCommands(Rig, RebuildFolder, TEXT("IK_Unsettable"));
-	TestTrue(TEXT("The IK Rig script names the bone size in a comment"), AnyLineContains(RigLines, TEXT("# Not settable through the script API: BoneSize: ")));
+	TestTrue(TEXT("The IK Rig script names the missing solver in a comment"), AnyLineContains(RigLines, TEXT("# Not settable through the script API: SolverStack[0]: ")));
+	TestTrue(TEXT("The IK Rig script adds the Full Body IK solver at index 0"), AnyLineContains(RigLines, TEXT("IKRigFullBodyIKSolver'), 0, 'add_solver')")));
+	TestFalse(TEXT("The IK Rig script does not mention the bone size"), AnyLineContains(RigLines, TEXT("BoneSize")));
 
 	// a retargeter with a retarget profile stored on the asset, which no controller function adds
 	FTestRetargeter Fixture;
@@ -536,13 +553,13 @@ bool FIKRigPythonEmitterUnsettableTest::RunTest(const FString& Parameters)
 	const TArray<FString> RetargeterLines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, TEXT("RTG_Unsettable"));
 	TestTrue(TEXT("The retargeter script names the stored profile in a comment"), AnyLineContains(RetargeterLines, TEXT("# Not settable through the script API: Profiles['StoredProfile']: ")));
 
-	// the round trip of the IK Rig reports the unsettable field as its only difference
+	// the round trip of the IK Rig runs to its end, and its only differences are in the solver stack
 	const FString AssetName = MakeAssetName(TEXT("IK_Unsettable"));
 	TArray<FString> Differences;
 	if (RunAndCompare(*this, Rig, UIKRigPythonEmitter::GenerateIKRigPythonCommands(Rig, RebuildFolder, AssetName), AssetName, Differences))
 	{
-		TestEqual(TEXT("The rebuilt IK Rig has one difference"), Differences.Num(), 1);
-		TestTrue(TEXT("The difference is the unsettable bone size"), AnyLineContains(Differences, TEXT("BoneSize: ")));
+		TestFalse(TEXT("The rebuilt IK Rig differs"), Differences.IsEmpty());
+		TestFalse(TEXT("The differences are all in the solver stack"), Differences.ContainsByPredicate([](const FString& InDifference) { return !InDifference.StartsWith(TEXT("SolverStack")); }));
 	}
 
 	return true;
@@ -825,6 +842,14 @@ bool FIKRigPythonEmitterNearZeroTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A difference in the last digits of a float is within the relative tolerance"), AnyLineContains(UIKRigPythonEmitter::CompareIKRigs(Rig, Copy), TEXT("Goals[0].RotationAlpha")));
 	CopyGoal->RotationAlpha = 0.501f;
 	TestTrue(TEXT("0.501 against 0.5 is a difference"), AnyLineContains(UIKRigPythonEmitter::CompareIKRigs(Rig, Copy), TEXT("Goals[0].RotationAlpha")));
+
+	// an infinity is only equal to the same infinity (the relative tolerance of an infinity would be infinite)
+	CopyGoal->RotationAlpha = std::numeric_limits<float>::infinity();
+	TestTrue(TEXT("Infinity against 0.5 is a difference"), AnyLineContains(UIKRigPythonEmitter::CompareIKRigs(Rig, Copy), TEXT("Goals[0].RotationAlpha")));
+	Goal->RotationAlpha = std::numeric_limits<float>::infinity();
+	TestFalse(TEXT("Infinity against infinity is not a difference"), AnyLineContains(UIKRigPythonEmitter::CompareIKRigs(Rig, Copy), TEXT("Goals[0].RotationAlpha")));
+	Goal->RotationAlpha = -std::numeric_limits<float>::infinity();
+	TestTrue(TEXT("Minus infinity against infinity is a difference"), AnyLineContains(UIKRigPythonEmitter::CompareIKRigs(Rig, Copy), TEXT("Goals[0].RotationAlpha")));
 	return true;
 }
 
@@ -1089,6 +1114,331 @@ bool FIKRigPythonEmitterContainerVariableTest::RunTest(const FString& Parameters
 	{
 		TestFalse(TEXT("The variable is the only difference"), Differences.ContainsByPredicate([](const FString& InDifference) { return !InDifference.Contains(TEXT("['Flags']")); }));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterChainCaseTest, "Animation.IKRig.Scripting.PythonEmitter.MatchesChainNamesIgnoringCase", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterChainCaseTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FAlignableRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// The FK Chains op names a chain in another case than its IK Rig does, as assets saved after a chain was renamed that way do, and keeps
+	// its chains in another order. Names match without regard to case in the engine, so the script must put the chain in its place.
+	int32 FKChainsIndex = INDEX_NONE;
+	FindOpController<UIKRetargetFKChainsController>(*Controller, FKChainsIndex);
+	FIKRetargetOpBase* Op = FKChainsIndex != INDEX_NONE ? Controller->GetRetargetOpByIndex(FKChainsIndex) : nullptr;
+	FIKRetargetFKChainsOp* FKChains = Op && Op->GetType() == FIKRetargetFKChainsOp::StaticStruct() ? static_cast<FIKRetargetFKChainsOp*>(Op) : nullptr;
+	if (!TestNotNull(TEXT("The FK Chains op"), FKChains) || !FKChains || !TestTrue(TEXT("The FK Chains op has two chains"), FKChains->Settings.ChainsToRetarget.Num() == 2))
+	{
+		return false;
+	}
+	TArray<FRetargetFKChainSettings>& Chains = FKChains->Settings.ChainsToRetarget;
+	Chains.Swap(0, 1);
+	Chains[0].TargetChainName = FName(*Chains[0].TargetChainName.ToString().ToLower());
+	Chains[0].RotationAlpha = 0.25;
+
+	const FString AssetName = MakeAssetName(TEXT("RTG_ChainCase"));
+	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName);
+	TestTrue(TEXT("The script matches chain names without regard to case"), AnyLineContains(Lines, TEXT("def _chain_key(chain):")) && AnyLineContains(Lines, TEXT("chr(ord(c) + 32) if 'A' <= c <= 'Z'")));
+	TestRetargeterRoundTrip(*this, Retargeter, Lines, AssetName);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterMissingChainEntriesTest, "Animation.IKRig.Scripting.PythonEmitter.WritesMissingChainEntriesTurnedOff", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterMissingChainEntriesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FAlignableRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// The Run IK Rig op's own IK Rig has a Spine chain with a goal, which maps to the source Spine chain, so its Stride Warp and Speed Plant
+	// children get an entry for it. The entries are then removed, as in an asset saved before the IK Rig had the chain: those ops do not run
+	// a chain they have no entry for, and the rebuilt ops, made from the IK Rig as it is now, would have one.
+	TStrongObjectPtr<UIKRigDefinition> OpRig(NewObject<UIKRigDefinition>(GetTransientPackage(), NAME_None, RF_Transient));
+	UIKRigController* OpRigController = UIKRigController::GetController(OpRig.Get());
+	if (!TestNotNull(TEXT("Controller of the op's IK Rig"), OpRigController) || !OpRigController)
+	{
+		return false;
+	}
+	OpRigController->SetSkeletalMesh(Fixture.Target.Mesh.Get());
+	OpRigController->AddNewGoal(TEXT("HeadGoal"), TEXT("Head"));
+	OpRigController->AddRetargetChain(TEXT("Spine"), TEXT("Spine"), TEXT("Head"), TEXT("HeadGoal"));
+
+	int32 RunIKRigIndex = INDEX_NONE;
+	UIKRetargetRunIKRigController* RunIKRig = FindOpController<UIKRetargetRunIKRigController>(*Controller, RunIKRigIndex);
+	if (!TestNotNull(TEXT("Run IK Rig op controller"), RunIKRig) || !RunIKRig)
+	{
+		return false;
+	}
+	RunIKRig->SetIKRig(OpRig.Get());
+	const FName ParentName = Controller->GetOpName(RunIKRigIndex);
+	const FName StrideName = Controller->GetOpName(Controller->AddRetargetOp(FIKRetargetStrideWarpingOp::StaticStruct(), ParentName));
+	const FName PlantName = Controller->GetOpName(Controller->AddRetargetOp(FIKRetargetSpeedPlantingOp::StaticStruct(), ParentName));
+	FIKRetargetOpBase* StrideOp = Controller->GetRetargetOpByName(StrideName);
+	FIKRetargetOpBase* PlantOp = Controller->GetRetargetOpByName(PlantName);
+	FIKRetargetStrideWarpingOp* Stride = StrideOp && StrideOp->GetType() == FIKRetargetStrideWarpingOp::StaticStruct() ? static_cast<FIKRetargetStrideWarpingOp*>(StrideOp) : nullptr;
+	FIKRetargetSpeedPlantingOp* Plant = PlantOp && PlantOp->GetType() == FIKRetargetSpeedPlantingOp::StaticStruct() ? static_cast<FIKRetargetSpeedPlantingOp*>(PlantOp) : nullptr;
+	if (!TestNotNull(TEXT("The Stride Warp op"), Stride) || !Stride || !TestNotNull(TEXT("The Speed Plant op"), Plant) || !Plant)
+	{
+		return false;
+	}
+	if (!TestEqual(TEXT("The Stride Warp op has an entry for the Spine chain"), Stride->Settings.ChainSettings.Num(), 1)
+		|| !TestEqual(TEXT("The Speed Plant op has an entry for the Spine chain"), Plant->Settings.ChainsToSpeedPlant.Num(), 1))
+	{
+		return false;
+	}
+
+	// an entry that is turned off is equal to no entry; one that is on is not
+	const UIKRetargeter* WithEntries = DuplicateObject<UIKRetargeter>(Retargeter, GetTransientPackage());
+	Stride->Settings.ChainSettings.Reset();
+	Plant->Settings.ChainsToSpeedPlant.Reset();
+	TestTrue(TEXT("Entries that are on are a difference from no entries"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, WithEntries), TEXT("['Spine']")));
+	if (const UIKRetargeterController* CopyController = UIKRetargeterController::GetController(WithEntries))
+	{
+		FIKRetargetOpBase* CopyStrideOp = CopyController->GetRetargetOpByName(StrideName);
+		FIKRetargetOpBase* CopyPlantOp = CopyController->GetRetargetOpByName(PlantName);
+		if (CopyStrideOp && CopyPlantOp && CopyStrideOp->GetType() == FIKRetargetStrideWarpingOp::StaticStruct() && CopyPlantOp->GetType() == FIKRetargetSpeedPlantingOp::StaticStruct())
+		{
+			static_cast<FIKRetargetStrideWarpingOp*>(CopyStrideOp)->Settings.ChainSettings[0].EnableStrideWarping = false;
+			static_cast<FIKRetargetSpeedPlantingOp*>(CopyPlantOp)->Settings.ChainsToSpeedPlant[0].Alpha = 0.0f;
+			TestFalse(TEXT("Entries that are turned off are not a difference from no entries"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, WithEntries), TEXT("['Spine']")));
+		}
+	}
+
+	// the script adds the missing entries turned off, and the rebuilt retargeter is equal to the original
+	const FString AssetName = MakeAssetName(TEXT("RTG_MissingChains"));
+	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName);
+	TestTrue(TEXT("The script turns a missing Stride Warp entry off"), AnyLineContains(Lines, TEXT("{'ChainSettings': ('EnableStrideWarping', False)}")));
+	TestTrue(TEXT("The script turns a missing Speed Plant entry off"), AnyLineContains(Lines, TEXT("{'ChainsToSpeedPlant': ('Alpha', 0.0)}")));
+	TestRetargeterRoundTrip(*this, Retargeter, Lines, AssetName);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterOverrideSetOrderTest, "Animation.IKRig.Scripting.PythonEmitter.ComparesOverrideSetsByTheirPlace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterOverrideSetOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FTestRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	FMapProperty* SetsProperty = CastField<FMapProperty>(UIKRetargeter::StaticClass()->FindPropertyByName(TEXT("OverrideSets")));
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter
+		|| !TestNotNull(TEXT("The retargeter's OverrideSets property"), SetsProperty) || !SetsProperty)
+	{
+		return false;
+	}
+
+	// two root sets and a child, with display order values the controller would not give them, in the same order as it would
+	const FName First = Controller->AddNewRetargetOverrideSet(TEXT("First"));
+	const FName Second = Controller->AddNewRetargetOverrideSet(TEXT("Second"));
+	const FName Child = Controller->AddNewRetargetOverrideSet(TEXT("Child"));
+	TestTrue(TEXT("The child set gets its parent"), Controller->SetParentOverrideSet(Child, First));
+	const auto SetOrders = [SetsProperty, First, Second, Child](UIKRetargeter* InRetargeter, const int32 InFirst, const int32 InSecond)
+	{
+		TMap<FName, FRetargetOverrideSet>* Sets = SetsProperty->ContainerPtrToValuePtr<TMap<FName, FRetargetOverrideSet>>(InRetargeter);
+		Sets->FindChecked(First).DisplayOrder = InFirst;
+		Sets->FindChecked(Second).DisplayOrder = InSecond;
+		Sets->FindChecked(Child).DisplayOrder = 40;
+	};
+	SetOrders(Retargeter, 5, 9);
+
+	// the same place among their siblings is equal, whatever the values; another place is a difference
+	UIKRetargeter* Copy = DuplicateObject<UIKRetargeter>(Retargeter, GetTransientPackage());
+	SetOrders(Copy, 1, 2);
+	TestTrue(TEXT("Sets in the same places are equal"), UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy).IsEmpty());
+	SetOrders(Copy, 9, 5);
+	TestTrue(TEXT("Sets in other places are a difference"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy), TEXT("OverrideSets['First'].DisplayOrder (place")));
+
+	// the script makes the sets in their places, so their display order is not unsettable, and the round trip is equal
+	TestFalse(TEXT("The display order is not unsettable"), AnyLineContains(UIKRigPythonEmitter::GetRetargeterUnsettableFields(Retargeter), TEXT("DisplayOrder")));
+	const FString AssetName = MakeAssetName(TEXT("RTG_SetOrder"));
+	TestRetargeterRoundTrip(*this, Retargeter, UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName), AssetName);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterOverrideSetRenumberTest, "Animation.IKRig.Scripting.PythonEmitter.PredictsOverrideSetPlaces", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterOverrideSetRenumberTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FTestRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	FMapProperty* SetsProperty = CastField<FMapProperty>(UIKRetargeter::StaticClass()->FindPropertyByName(TEXT("OverrideSets")));
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter
+		|| !TestNotNull(TEXT("The retargeter's OverrideSets property"), SetsProperty) || !SetsProperty)
+	{
+		return false;
+	}
+
+	// Three children of one root shown C, B, A. The script makes them in that order, and the controller renumbers the children each time one
+	// is given the parent: the script's sets are shown B, C, A, so B and C are not in their places and A is.
+	const FName Root = Controller->AddNewRetargetOverrideSet(TEXT("Root"));
+	const FName Children[] = { Controller->AddNewRetargetOverrideSet(TEXT("C")), Controller->AddNewRetargetOverrideSet(TEXT("B")), Controller->AddNewRetargetOverrideSet(TEXT("A")) };
+	TMap<FName, FRetargetOverrideSet>* Sets = SetsProperty->ContainerPtrToValuePtr<TMap<FName, FRetargetOverrideSet>>(Retargeter);
+	Sets->FindChecked(Root).DisplayOrder = 0;
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Children); ++Index)
+	{
+		TestTrue(TEXT("The child set gets its parent"), Controller->SetParentOverrideSet(Children[Index], Root));
+	}
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Children); ++Index)
+	{
+		Sets->FindChecked(Children[Index]).DisplayOrder = Index;
+	}
+
+	// the sets named as unsettable are the ones the rebuilt retargeter shows in another place
+	const TArray<FString> Unsettable = UIKRigPythonEmitter::GetRetargeterUnsettableFields(Retargeter);
+	const FString AssetName = MakeAssetName(TEXT("RTG_SetPlaces"));
+	TArray<FString> Differences;
+	if (!RunAndCompare(*this, Retargeter, UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName), AssetName, Differences))
+	{
+		return false;
+	}
+	for (const FName SetName : { Root, Children[0], Children[1], Children[2] })
+	{
+		const FString Path = FString::Printf(TEXT("OverrideSets['%s'].DisplayOrder"), *SetName.ToString());
+		TestEqual(*FString::Printf(TEXT("%s is unsettable exactly when the rebuilt set is in another place"), *Path),
+			AnyLineContains(Unsettable, *Path), AnyLineContains(Differences, *(Path + TEXT(" (place"))));
+	}
+	TestTrue(TEXT("C is named as not in its place"), AnyLineContains(Unsettable, TEXT("OverrideSets['C'].DisplayOrder")));
+	TestFalse(TEXT("A is in its place"), AnyLineContains(Unsettable, TEXT("OverrideSets['A'].DisplayOrder")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterVariableValuesTest, "Animation.IKRig.Scripting.PythonEmitter.KeepsVariableValuesExact", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterVariableValuesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FTestRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// A float variable whose default value is too small for six decimals: the script gives it in full, and the round trip keeps it.
+	const FName Small = Controller->AddNewVariable(TEXT("Small"));
+	TestTrue(TEXT("The variable is a float"), Controller->SetVariableValueType(Small, EPropertyBagPropertyType::Float));
+	TestTrue(TEXT("The variable's default value is set"), Controller->SetVariableDefaultValue(Small, TEXT("0.0000001")));
+	const FString AssetName = MakeAssetName(TEXT("RTG_Variables"));
+	TestRetargeterRoundTrip(*this, Retargeter, UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, AssetName), AssetName);
+
+	// A variable that holds a set of doubles: elements that differ past the sixth decimal are different elements.
+	const FName Values = Controller->AddNewVariable(TEXT("Values"));
+	FEdGraphPinType SetType;
+	SetType.PinCategory = TEXT("real");
+	SetType.PinSubCategory = TEXT("double");
+	SetType.ContainerType = EPinContainerType::Set;
+	TestTrue(TEXT("The variable becomes a set of doubles"), Controller->SetVariableType(Values, SetType));
+	TestTrue(TEXT("The set's default value is set"), Controller->SetVariableDefaultValue(Values, TEXT("(0.0000001)")));
+
+	// A variable that holds an array of Stride Warp chain settings: a variable's array is data whose order matters, so it is compared by
+	// position, not matched by chain name as an op's per-chain settings are.
+	const FName Chains = Controller->AddNewVariable(TEXT("Chains"));
+	FEdGraphPinType ArrayType;
+	ArrayType.PinCategory = TEXT("struct");
+	ArrayType.PinSubCategoryObject = FRetargetStrideWarpChainSettings::StaticStruct();
+	ArrayType.ContainerType = EPinContainerType::Array;
+	TestTrue(TEXT("The variable becomes an array of chain settings"), Controller->SetVariableType(Chains, ArrayType));
+	TestTrue(TEXT("The array's default value is set"), Controller->SetVariableDefaultValue(Chains, TEXT("((TargetChainName=\"A\"),(TargetChainName=\"B\"))")));
+
+	UIKRetargeter* Copy = DuplicateObject<UIKRetargeter>(Retargeter, GetTransientPackage());
+	UIKRetargeterController* CopyController = UIKRetargeterController::GetController(Copy);
+	if (!TestNotNull(TEXT("The copy's controller"), CopyController) || !CopyController)
+	{
+		return false;
+	}
+	TestTrue(TEXT("The copy is equal to the retargeter"), UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy).IsEmpty());
+	TestTrue(TEXT("The copy's set is changed"), CopyController->SetVariableDefaultValue(Values, TEXT("(0.0000004)")));
+	TestTrue(TEXT("Set elements that differ past the sixth decimal are a difference"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy), TEXT("['Values']")));
+	TestTrue(TEXT("The copy's set is put back"), CopyController->SetVariableDefaultValue(Values, TEXT("(0.0000001)")));
+	TestTrue(TEXT("The copy's array is reversed"), CopyController->SetVariableDefaultValue(Chains, TEXT("((TargetChainName=\"B\"),(TargetChainName=\"A\"))")));
+	TestTrue(TEXT("An array variable in another order is a difference"), AnyLineContains(UIKRigPythonEmitter::CompareRetargeters(Retargeter, Copy), TEXT("['Chains']")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRigPythonEmitterDuplicateBonesTest, "Animation.IKRig.Scripting.PythonEmitter.ReportsDuplicateBones", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FIKRigPythonEmitterDuplicateBonesTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	using namespace UE::IKRigEditor::Tests::PythonEmitter;
+	ExpectEmitterRefusalWarnings(*this);
+
+	FScopedTestMount Mount;
+	FAlignableRetargeter Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// a Filter Bone op that lists a bone twice, and a Pin Bones op with two pairs that copy to the same bone: the controllers add a bone to
+	// filter once, and replace the pair that copies to a bone, so the second of each cannot be made
+	FIKRetargetOpBase* FilterOp = Controller->GetRetargetOpByIndex(Controller->AddRetargetOp(FIKRetargetFilterBoneOp::StaticStruct()));
+	FIKRetargetOpBase* PinOp = Controller->GetRetargetOpByIndex(Controller->AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct()));
+	FIKRetargetFilterBoneOp* Filter = FilterOp && FilterOp->GetType() == FIKRetargetFilterBoneOp::StaticStruct() ? static_cast<FIKRetargetFilterBoneOp*>(FilterOp) : nullptr;
+	FIKRetargetPinBoneOp* Pin = PinOp && PinOp->GetType() == FIKRetargetPinBoneOp::StaticStruct() ? static_cast<FIKRetargetPinBoneOp*>(PinOp) : nullptr;
+	if (!TestNotNull(TEXT("The Filter Bone op"), Filter) || !Filter || !TestNotNull(TEXT("The Pin Bones op"), Pin) || !Pin)
+	{
+		return false;
+	}
+	for (int32 Repeat = 0; Repeat < 2; ++Repeat)
+	{
+		FFilterBoneData& FilterEntry = Filter->Settings.BonesToFilter.AddDefaulted_GetRef();
+		FilterEntry.TargetBone.BoneName = TEXT("Spine");
+		FPinBoneData& Pair = Pin->Settings.BonesToPin.AddDefaulted_GetRef();
+		Pair.BoneToCopyFrom.BoneName = Repeat == 0 ? TEXT("Spine") : TEXT("Head");
+		Pair.BoneToCopyTo.BoneName = TEXT("Spine");
+	}
+
+	const TArray<FString> Unsettable = UIKRigPythonEmitter::GetRetargeterUnsettableFields(Retargeter);
+	TestTrue(TEXT("The repeated bone to filter is unsettable"), AnyLineContains(Unsettable, TEXT(".Settings.BonesToFilter[1]: ")));
+	TestTrue(TEXT("The second pair that copies to the same bone is unsettable"), AnyLineContains(Unsettable, TEXT(".Settings.BonesToPin[1]: ")));
+	TestFalse(TEXT("The first bone to filter is settable"), AnyLineContains(Unsettable, TEXT(".Settings.BonesToFilter[0]")));
+	TestFalse(TEXT("The first pair is settable"), AnyLineContains(Unsettable, TEXT(".Settings.BonesToPin[0]")));
+
+	// the op runs its pairs in order, so the later pair decides the bone: the script still sets it, and SetBonePair gives the bone that source
+	const TArray<FString> Lines = UIKRigPythonEmitter::GenerateRetargeterPythonCommands(Retargeter, RebuildFolder, MakeAssetName(TEXT("RTG_DuplicateBones")));
+	TestTrue(TEXT("The later pair that copies to the same bone is set"), AnyLineContains(Lines, TEXT("op_controller.set_bone_pair, 'Head', 'Spine')")));
 	return true;
 }
 

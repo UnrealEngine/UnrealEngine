@@ -27,8 +27,14 @@ class UIKRigDefinition;
  * from older versions, converted when the asset loads), FGuid values (identifiers made when an item is created), the IK Rig skeleton's working
  * state (the current pose and the mesh it was last initialized with), and the names of the objects the asset owns (goals are compared by their
  * properties, in order). Floating point values are equal when they differ by no more than 1e-5 relative to the larger of the two, or by no more
- * than 1e-8 (for values near zero): a pose computed again from the mesh, or a quaternion normalized again, differs in the last digits. Arrays of per-chain settings are matched by target chain name, since
- * the ops keep them in the order of their IK Rig's chains, which is not a setting; the generated scripts give them in that order.
+ * than 1e-8 (for values near zero): a pose computed again from the mesh, or a quaternion normalized again, differs in the last digits; an infinity
+ * or NaN is only equal to the same value. Arrays of per-chain settings in the assets' ops are matched by target chain name, since the ops keep them
+ * in the order of their IK Rig's chains, which is not a setting; the generated scripts give them in that order, matching names without regard to
+ * case, as the engine does. In Stride Warp and Speed Plant, whose entries are made from their parent op's chains, a chain with no entry and a
+ * chain whose entry is turned off (EnableStrideWarping false, or Alpha 0) are equal, since neither is run; the generated scripts add the entries
+ * an asset lacks turned off. Override sets are compared by their place among the sets under the same parent, which is what the editor shows, not
+ * by their display order values. How large the editor draws bones (BoneSize, BoneDrawSize) is a display preference: the scripts leave it and the
+ * comparisons ignore it.
  */
 UCLASS(MinimalAPI, BlueprintType)
 class UIKRigPythonEmitter : public UObject
@@ -47,7 +53,7 @@ public:
 	 * @param InAssetName the name of the new IK Rig; the script raises if an asset of that name is already in the folder
 	 * @return the lines of the script */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Rig")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> GenerateIKRigPythonCommands(const UIKRigDefinition* InIKRig, const FString& InPackagePath, const FString& InAssetName);
 
 	/** List the settings of InIKRig that the script GenerateIKRigPythonCommands makes cannot set, each as "<property path>: <reason>" (the same
@@ -56,7 +62,7 @@ public:
 	 * @param InIKRig the IK Rig to check
 	 * @return a line for each setting that cannot be set */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Rig")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> GetIKRigUnsettableFields(const UIKRigDefinition* InIKRig);
 
 	/** Generate a Python script that creates a new IK Retargeter and rebuilds InRetargeter into it through the IK Retargeter controller and its op
@@ -72,7 +78,7 @@ public:
 	 * @param InAssetName the name of the new IK Retargeter; the script raises if an asset of that name is already in the folder
 	 * @return the lines of the script */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> GenerateRetargeterPythonCommands(const UIKRetargeter* InRetargeter, const FString& InPackagePath, const FString& InAssetName);
 
 	/** List the settings of InRetargeter that the script GenerateRetargeterPythonCommands makes cannot set, each as "<property path>: <reason>"
@@ -81,7 +87,7 @@ public:
 	 * @param InRetargeter the IK Retargeter to check
 	 * @return a line for each setting that cannot be set */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> GetRetargeterUnsettableFields(const UIKRetargeter* InRetargeter);
 
 	/** Compare two IK Rigs property by property (skeleton, goals, solvers with their settings, retarget definition and the other properties), and
@@ -91,7 +97,7 @@ public:
 	 * @param InOtherIKRig the IK Rig to compare it with, for example the one a generated script made
 	 * @return the differences; empty if the IK Rigs are equal */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Rig")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> CompareIKRigs(const UIKRigDefinition* InIKRig, const UIKRigDefinition* InOtherIKRig);
 
 	/** Compare two IK Retargeters property by property (IK Rigs, preview meshes, retarget poses, ops with their settings, profiles, override sets,
@@ -102,7 +108,7 @@ public:
 	 * @param InOtherRetargeter the IK Retargeter to compare it with, for example the one a generated script made
 	 * @return the differences; empty if the IK Retargeters are equal */
 	UFUNCTION(meta = (PythonCallable), Category = "IK Retarget")
-	UE_EXPERIMENTAL(5.8, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
+	UE_EXPERIMENTAL(5.9, "Generating Python scripts that rebuild IK Rigs and IK Retargeters is experimental and may change.")
 	static UE_API TArray<FString> CompareRetargeters(const UIKRetargeter* InRetargeter, const UIKRetargeter* InOtherRetargeter);
 };
 
