@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if USING_CODE_ANALYSIS
+#include "Algo/Reverse.h"
 #include "Curve/ClipperUtils.h"
 #endif
 
@@ -128,29 +129,43 @@ namespace UE::Geometry::Private
 	template <typename InputType, typename RealType>
 	void ConvertPolyTreeToPolygons(const Clipper2Lib::PolyPath<InputType>* InPaths, TArray<UE::Geometry::TGeneralPolygon2<RealType>>& OutPolygons, const TVector2<RealType>& InMin, const RealType& InRange, int ParentPolygonIdx)
 	{
-		if (OutPolygons.IsEmpty())
+		// Iterative traversal: the tree can nest once per concentric ring, and recursing
+		// per level overflows the stack on deeply nested results
+		struct FNodeToVisit
 		{
-			ParentPolygonIdx = -1;
-		}
+			const Clipper2Lib::PolyPath<InputType>* Node;
+			int ParentPolygonIdx;
+		};
+		TArray<FNodeToVisit> Stack;
+		Stack.Add({ InPaths, ParentPolygonIdx });
 
-		const Clipper2Lib::Path<InputType>& InputPolygon = InPaths->Polygon();
-		TPolygon2<RealType> OutputPolygon = ConvertPathToPolygon<InputType, RealType>(InputPolygon, InMin, InRange);
-
-		if(OutputPolygon.VertexCount() > 0)
+		while (!Stack.IsEmpty())
 		{
-			if (InPaths->IsHole() && ensure(OutPolygons.IsValidIndex(ParentPolygonIdx)))
+			const FNodeToVisit Current = Stack.Pop(EAllowShrinking::No);
+			int CurrentParentIdx = OutPolygons.IsEmpty() ? -1 : Current.ParentPolygonIdx;
+
+			const Clipper2Lib::Path<InputType>& InputPolygon = Current.Node->Polygon();
+			TPolygon2<RealType> OutputPolygon = ConvertPathToPolygon<InputType, RealType>(InputPolygon, InMin, InRange);
+
+			if (OutputPolygon.VertexCount() > 0)
 			{
-				OutPolygons[ParentPolygonIdx].AddHole(OutputPolygon, false, false);
+				if (Current.Node->IsHole() && ensure(OutPolygons.IsValidIndex(CurrentParentIdx)))
+				{
+					OutPolygons[CurrentParentIdx].AddHole(OutputPolygon, false, false);
+				}
+				else
+				{
+					CurrentParentIdx = OutPolygons.Emplace(OutputPolygon);
+				}
 			}
-			else
-			{
-				ParentPolygonIdx = OutPolygons.Emplace(OutputPolygon);
-			}
-		}
 
-		for(const Clipper2Lib::PolyPath<InputType>* const ChildPath : *InPaths)
-		{
-			ConvertPolyTreeToPolygons<InputType, RealType>(ChildPath, OutPolygons, InMin, InRange, ParentPolygonIdx);
+			// Push the children in reverse so they are converted in tree order
+			const int32 FirstChildIdx = Stack.Num();
+			for (const Clipper2Lib::PolyPath<InputType>* const ChildPath : *Current.Node)
+			{
+				Stack.Add({ ChildPath, CurrentParentIdx });
+			}
+			Algo::Reverse(Stack.GetData() + FirstChildIdx, Stack.Num() - FirstChildIdx);
 		}
 	}
 

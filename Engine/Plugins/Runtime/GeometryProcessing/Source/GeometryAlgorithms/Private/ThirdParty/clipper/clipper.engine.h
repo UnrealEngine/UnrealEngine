@@ -303,9 +303,18 @@ namespace Clipper2Lib {
 		typename std::vector<PolyPath*>::const_iterator begin() const { return childs_.cbegin(); }
 		typename std::vector<PolyPath*>::const_iterator end() const { return childs_.cend(); }
 
-		void Clear() { 
-			for (PolyPath<T>* child : childs_) delete child;
-			childs_.resize(0); 
+		void Clear() {
+			// UE: delete iteratively; deleting a deeply nested tree through each child's
+			// destructor recurses once per nesting level and can overflow the stack
+			std::vector<PolyPath<T>*> to_delete(childs_.begin(), childs_.end());
+			childs_.resize(0);
+			while (!to_delete.empty()) {
+				PolyPath<T>* node = to_delete.back();
+				to_delete.pop_back();
+				to_delete.insert(to_delete.end(), node->childs_.begin(), node->childs_.end());
+				node->childs_.resize(0);
+				delete node;
+			}
 		}
 
 		void reserve(size_t size)
