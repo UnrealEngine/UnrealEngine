@@ -14,7 +14,7 @@
 
 #include "StateTreeDebuggerTypes.generated.h"
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EStateTreeBreakpointType : uint8
 {
 	Unset,
