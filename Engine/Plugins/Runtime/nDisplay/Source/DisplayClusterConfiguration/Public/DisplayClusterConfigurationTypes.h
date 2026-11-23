@@ -36,6 +36,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NDisplay)
 	FString Description;
 
+	/** Version of the .ndisplay file this asset was imported from (5.00 for assets created in the editor). Set on import; read-only. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = NDisplay)
 	FString Version;
 
@@ -163,7 +164,7 @@ protected:
 
 ////////////////////////////////////////////////////////////////
 // Cluster
-USTRUCT(Blueprintable)
+USTRUCT(Blueprintable, BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationPrimaryNodePorts
 {
 	GENERATED_BODY()
@@ -298,7 +299,7 @@ public:
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationExternalImage
 {
 	GENERATED_BODY()
@@ -473,10 +474,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Configuration")
 	FLinearColor Color;
 	
-	UPROPERTY()
+	/** Whether the host is shown in the Output Mapping view. */
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bIsVisible;
 
-	UPROPERTY()
+	/** Whether the host can be moved in the Output Mapping view. */
+	UPROPERTY(meta = (PythonReadWrite))
 	bool bIsUnlocked;
 };
 
@@ -537,7 +540,7 @@ public:
 	UDisplayClusterConfigurationClusterNode* GetNode(const FString& NodeId) const;
 };
 
-USTRUCT(Blueprintable)
+USTRUCT(Blueprintable, BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationDiagnostics
 {
 	GENERATED_BODY()
@@ -560,7 +563,16 @@ struct FDisplayClusterConfigurationDataMetaInfo
 };
 
 ////////////////////////////////////////////////////////////////
-// Main configuration data container
+/**
+ * Main configuration data container of an nDisplay asset (its config) and of each placed stage (root_actor.current_config_data).
+ *
+ * Script edits: change properties with obj.edit_property(name) (a context manager) or obj.modify_property(name, fn),
+ * or wrap writes in `with unreal.ScopedEditorTransaction("..."):`. These record an undo transaction, and for placed
+ * nDisplay stages Multi-User replicates it to render nodes. set_editor_property() and attribute assignment alone are
+ * neither undoable nor replicated. Edit asset defaults on the asset's config
+ * (unreal.get_default_object(bp.generated_class()).current_config_data); stages placed in the level follow in the same
+ * transaction unless they override the value (see DisplayClusterConfiguratorEditorSubsystem.get_stage_config_overrides).
+ */
 UCLASS(Blueprintable, BlueprintType, PerObjectConfig, config = EditorPerProjectUserSettings)
 class DISPLAYCLUSTERCONFIGURATION_API UDisplayClusterConfigurationData
 	: public UDisplayClusterConfigurationData_Base
@@ -664,11 +676,12 @@ public:
 #if WITH_EDITORONLY_DATA
 
 public:
-	UPROPERTY(config)
+	/** The .ndisplay file this asset was last exported to (per-user setting); empty if never exported. */
+	UPROPERTY(config, meta = (PythonReadOnly))
 	FString PathToConfig;
 
-	/** The path used when originally importing. */
-	UPROPERTY()
+	/** The .ndisplay file this asset was imported from; empty for assets created in the editor. */
+	UPROPERTY(meta = (PythonReadOnly))
 	FString ImportedPath;
 
 public:

@@ -36,19 +36,22 @@ public:
 	float BlendWeight = 1;
 };
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationViewport_CustomPostprocess
 {
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	/** Applied before the viewport's postprocess. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationViewport_CustomPostprocessSettings Start;
 
-	UPROPERTY()
+	/** Overrides the viewport's postprocess. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationViewport_CustomPostprocessSettings Override;
 
-	UPROPERTY()
+	/** Applied after the viewport's postprocess. */
+	UPROPERTY(meta = (PythonReadWrite))
 	FDisplayClusterConfigurationViewport_CustomPostprocessSettings Final;
 };
 
@@ -196,8 +199,8 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationViewport_Colo
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Overrides", meta = (PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_ColorCorrectionShadowsMax:1;
 
-	// Not Implemented: Blend weight
-	UPROPERTY()
+	/** Experimental: not used by the renderer yet. Blend weight. */
+	UPROPERTY(meta = (PythonReadWrite))
 	float BlendWeight = 1.0f;
 
 	// Exposure compensation

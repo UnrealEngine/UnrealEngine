@@ -531,6 +531,15 @@ void UDisplayClusterICVFXCameraComponent::PreEditChange(FProperty* PropertyThatW
 
 void UDisplayClusterICVFXCameraComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	// A new upscaling method gets that method's settings (as the details panel does before it sets the method).
+	// Script edits may write the whole CameraSettings, so any CameraSettings edit checks it; a matching bag is kept.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UDisplayClusterICVFXCameraComponent, CameraSettings)
+		&& PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive
+		&& !GIsTransacting)
+	{
+		CameraSettings.UpscalerSettings.RefreshEditingData();
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	FName PropertyName = PropertyChangedEvent.GetPropertyName();
