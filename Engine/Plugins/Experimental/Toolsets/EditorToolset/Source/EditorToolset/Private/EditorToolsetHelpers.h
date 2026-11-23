@@ -27,6 +27,24 @@ namespace UE::EditorToolset
 	bool RequireEditable(UObject* Object);
 
 	/**
+	 * Brings the world transforms and bounds of Object's unregistered scene components up to date,
+	 * without registering them. Object may be an actor (all of its components), or an actor component
+	 * (that component, unless its owning actor is unregistered, in which case all of the actor's).
+	 *
+	 * Call it before any world-space read or write of a caller-supplied actor or component, such as one
+	 * in a level that is loaded but not open. Registered components and templates are left alone.
+	 * Components attached to a socket of an unregistered skinned mesh are not placed correctly.
+	 */
+	void ReconcileWorldTransform(UObject* Object);
+
+	/**
+	 * Returns the world-space box around Actor's primitive components, colliding or not, as
+	 * AActor::GetActorBounds does. Unlike it, also correct for an actor whose components are not
+	 * registered (see ReconcileWorldTransform), counting the components that registering would.
+	 */
+	FBox GetActorBounds(AActor* Actor);
+
+	/**
 	 * Updates the position, rotation, and/or scale of an actor.
 	 *
 	 * Raises if Actor is a blueprint actor with no root component.
