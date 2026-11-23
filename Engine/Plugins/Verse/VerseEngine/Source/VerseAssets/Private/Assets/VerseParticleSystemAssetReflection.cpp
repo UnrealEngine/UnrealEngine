@@ -306,6 +306,11 @@ namespace verse::ParticleReflection
 		return Controller;
 	}
 
+	bool CanReflectParticleSystemWithoutSceneGraph()
+	{
+		return FVerseParticleReflectionUtils::ForceEnableReflection();
+	}
+
 	FParticleSystemAssetReflection::FParticleSystemAssetReflection(const FString& AssetTypeName)
 		: IPropertyReflection::InstancedReflection(AssetTypeName)
 		, VerseParticleReflectionUtils(MakeShared<FVerseParticleReflectionUtils>())

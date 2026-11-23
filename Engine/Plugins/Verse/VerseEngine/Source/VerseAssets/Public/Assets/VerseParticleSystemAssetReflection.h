@@ -48,5 +48,7 @@ namespace verse::ParticleReflection
 
 		TSharedPtr<FVerseParticleReflectionUtils> VerseParticleReflectionUtils;
 	};
+
+	VERSEASSETS_API bool CanReflectParticleSystemWithoutSceneGraph();
 #endif //WITH_VERSE_COMPILER
 }
