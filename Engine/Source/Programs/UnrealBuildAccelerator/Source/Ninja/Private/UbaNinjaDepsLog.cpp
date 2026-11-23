@@ -18,10 +18,11 @@ namespace uba
 	// Must match stock ninja's deps_log.cc.
 	static constexpr u32 kDepsMask = 0x80000000u;
 
-	static void NormalizePathForKey(StringBufferBase& path)
+	static StringKey NormalizeAndHashPath(StringBufferBase& path)
 	{
 		if (CaseInsensitiveFs)
 			ToLower(path.data);
+		return ToStringKey(path);
 	}
 
 	// Transient/derivative files that must NOT become deps. Recording them
@@ -191,7 +192,7 @@ namespace uba
 					u32 checksum;
 					memcpy(&checksum, p + 4 + paddedLen, 4);
 					u32 pathId = ~checksum;
-					m_pathIds.emplace(CaseInsensitiveFs ? ToStringKeyLower(absKey) : ToStringKey(absKey), pathId);
+					m_pathIds.emplace(NormalizeAndHashPath(absKey), pathId);
 					if (pathId + 1 > m_nextPathId)
 						m_nextPathId = pathId + 1;
 
@@ -249,9 +250,8 @@ namespace uba
 		}
 	}
 
-	u32 NinjaDepsLog::GetOrAddPath(StringView absPath)
+	u32 NinjaDepsLog::GetOrAddPath(StringView absPath, StringKey key)
 	{
-		StringKey key = CaseInsensitiveFs ? ToStringKeyLower(absPath) : ToStringKey(absPath);
 		{
 			SCOPED_READ_LOCK(m_pathLock, rl);
 			auto it = m_pathIds.find(key);
@@ -358,7 +358,8 @@ namespace uba
 		// A tool can read an existing output before updating it (for example touch).
 		// Exclude this action's outputs, while retaining reads of other actions' outputs.
 		UnorderedSet<StringKey> ownOutputs;
-		ownOutputs.emplace(CaseInsensitiveFs ? ToStringKeyLower(firstOutput) : ToStringKey(firstOutput));
+		StringKey outputKey = NormalizeAndHashPath(firstOutput);
+		ownOutputs.emplace(outputKey);
 		if (!trackedOutputs.empty())
 		{
 			BinaryReader reader(trackedOutputs.data(), 0, trackedOutputs.size());
@@ -367,16 +368,18 @@ namespace uba
 			{
 				path.Clear();
 				if (!ReadTrackedPath(logger, reader, path, handle, TC("outputs"))) return;
-				ownOutputs.emplace(CaseInsensitiveFs ? ToStringKeyLower(path) : ToStringKey(path));
+				ownOutputs.emplace(NormalizeAndHashPath(path));
 			}
 		}
 
-		Vector<u32> depIds;
+		// Ninja v4 dependency record: flagged byte length, output id, mtime low/high, input ids.
+		Vector<u32> record;
+		record.reserve(trackedInputs.empty() ? 4 : 128);
+		record.resize(4);
 		if (!trackedInputs.empty())
 		{
 			BinaryReader r(trackedInputs.data(), 0, trackedInputs.size());
 			StringBuffer<MaxPath> depPath;
-			depIds.reserve(128);
 			while (r.GetLeft())
 			{
 				depPath.Clear();
@@ -384,40 +387,24 @@ namespace uba
 					return;
 				if (!depPath.count)
 					continue;
-				NormalizePathForKey(depPath);
-				if (ownOutputs.find(ToStringKey(depPath)) != ownOutputs.end()) continue;
+				StringKey key = NormalizeAndHashPath(depPath);
+				if (ownOutputs.contains(key)) continue;
 				if (IsTransientDep(depPath.data, depPath.count))
 					continue;
-				depIds.push_back(GetOrAddPath(StringView(depPath.data, depPath.count)));
+				record.push_back(GetOrAddPath(depPath, key));
 			}
 		}
 
-		NormalizePathForKey(firstOutput);
-		u32 outId = GetOrAddPath(StringView(firstOutput.data, firstOutput.count));
-
-		// Deps record v4: u32 size|kDepsMask | u32 outId | u32 mtimeLo | u32 mtimeHi | u32 depIds[]
-		u32 depCount   = u32(depIds.size());
-		u32 recordSize = 4u * (3u + depCount);
-		u32 totalBytes = 4u + recordSize;
-
-		u32 mtimeLo = u32(outputMtime & 0xFFFFFFFFu);
-		u32 mtimeHi = u32(outputMtime >> 32);
-
+		record[0] = kDepsMask | u32((record.size() - 1) * sizeof(u32));
+		record[1] = GetOrAddPath(firstOutput, outputKey);
+		record[2] = u32(outputMtime);
+		record[3] = u32(outputMtime >> 32);
 		{
-			Vector<u8> rec(totalBytes);
-			u8* p = rec.data();
-			u32 sizeWithFlag = recordSize | kDepsMask;
-			memcpy(p, &sizeWithFlag, 4); p += 4;
-			memcpy(p, &outId,      4); p += 4;
-			memcpy(p, &mtimeLo,    4); p += 4;
-			memcpy(p, &mtimeHi,    4); p += 4;
-			if (depCount)
-				memcpy(p, depIds.data(), 4u * depCount);
-
 			SCOPED_WRITE_LOCK(m_depsLock, wl);
-			u64 off = m_depsBuf.size();
-			m_depsBuf.resize(off + totalBytes);
-			memcpy(m_depsBuf.data() + off, rec.data(), totalBytes);
+			u64 offset = m_depsBuf.size();
+			u64 bytes = record.size() * sizeof(u32);
+			m_depsBuf.resize(offset + bytes);
+			memcpy(m_depsBuf.data() + offset, record.data(), bytes);
 		}
 
 		// Log record v5: start_ms\tend_ms\tmtime\toutput_path\tcmd_hash_hex\n

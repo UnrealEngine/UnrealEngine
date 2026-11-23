@@ -98,7 +98,7 @@ namespace uba
 		Atomic<bool> m_recordingFailed = false;
 
 		// Returns the path ID; writes a path record to m_pathBuf if new.
-		u32 GetOrAddPath(StringView absPath);
+		u32 GetOrAddPath(StringView absPath, StringKey key);
 
 		// Strip m_workingDir prefix from absPath if present; otherwise copy as-is.
 		void MakeRelative(StringBufferBase& out, StringView absPath) const;
