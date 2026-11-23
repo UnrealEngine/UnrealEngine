@@ -552,6 +552,27 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Creation")
 	UE_API FUMGWidgetInfo SetNamedSlotContent(UWidgetBlueprint* WidgetBlueprint, FName SlotName, TSubclassOf<UWidget> WidgetClass, FName WidgetName, UWidget* HostWidget = nullptr);
 
+	// ---- Palette Favorites ----
+
+	/** Returns the Palette entry names in the Favorites category, as stored in the per-project user settings. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Palette")
+	UE_API TArray<FString> GetPaletteFavorites();
+
+	/**
+	 * Adds a Palette entry to the Favorites category and saves the per-project user settings.
+	 * Open palettes drop names that match no entry the next time they rebuild.
+	 * @param EntryName The name the Palette shows for the entry, e.g. "Border" or a widget blueprint's asset name.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Palette")
+	UE_API void AddPaletteFavorite(const FString& EntryName);
+
+	/**
+	 * Removes a Palette entry from the Favorites category and saves the per-project user settings.
+	 * @param EntryName The name the Palette shows for the entry. Must be a current favorite.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Palette")
+	UE_API void RemovePaletteFavorite(const FString& EntryName);
+
 	// ---- Query ----
 
 	/**
