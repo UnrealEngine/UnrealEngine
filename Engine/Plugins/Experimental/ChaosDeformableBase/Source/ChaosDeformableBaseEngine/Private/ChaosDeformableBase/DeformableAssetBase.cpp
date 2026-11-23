@@ -207,6 +207,8 @@ void UChaosDeformableAssetBase::FinishAsyncCompilation()
 
 void UChaosDeformableAssetBase::OnAssetChanged(const bool bReregisterComponents) const
 {
+	ensure(IsInGameThread());
+
 	// Context will go out of scope, causing the components to be re-registered, but only when bReregisterComponents is true
 	const FMultiComponentReregisterContext MultiComponentReregisterContext(bReregisterComponents ? GetDependentComponents() : TArray<UActorComponent*>());
 
@@ -231,6 +233,8 @@ void UChaosDeformableAssetBase::OnAssetChanged(const bool bReregisterComponents)
 
 TArray<UActorComponent*> UChaosDeformableAssetBase::GetDependentComponents() const
 {
+	ensure(IsInGameThread());
+
 	TArray<UActorComponent*> DependentComponents;
 
 	// Find the components rendering this asset

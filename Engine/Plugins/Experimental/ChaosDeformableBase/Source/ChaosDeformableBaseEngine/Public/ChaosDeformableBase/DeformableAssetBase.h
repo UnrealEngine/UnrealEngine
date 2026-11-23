@@ -423,10 +423,10 @@ protected:
 	virtual void OnPropertyChanged(const bool bReregisterComponents = false) const
 	PURE_VIRTUAL(UChaosDeformableAssetBase::OnPropertyChanged, );
 
-	/** Update all components and Skeletal Mesh clothing data currently using this asset. */
+	/** Update all components and Skeletal Mesh clothing data currently using this asset. Game thread only. */
 	UE_API virtual void OnAssetChanged(const bool bReregisterComponents = true) const;
 
-	/** Return all components currently using this asset, directly or through Skeletal Mesh clothing data. */
+	/** Return all components currently using this asset, directly or through Skeletal Mesh clothing data. Game thread only. */
 	UE_API virtual TArray<UActorComponent*> GetDependentComponents() const;
 
 	/** Finish any pending async compilation of this asset before rebuilding it. */
