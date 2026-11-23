@@ -30,6 +30,7 @@
 #endif
 
 #if USE_LOCAL_SWARM_INTERFACE
+#include "Async/TaskGraphInterfaces.h"
 #include "IMessagingModule.h"
 #endif
 
