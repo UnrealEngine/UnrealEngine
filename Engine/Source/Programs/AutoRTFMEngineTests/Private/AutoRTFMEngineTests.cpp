@@ -152,7 +152,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	PostInit();
 
 	UAutoRTFMTestEngine* TestEngine = NewObject<UAutoRTFMTestEngine>(GetTransientPackage());
-	TestEngine->DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
+	TestEngine->SetDefaultPhysMaterial(NewObject<UPhysicalMaterial>());
 	TestEngine->WorldSettingsClass = AWorldSettings::StaticClass();
 	TestEngine->InitializeEngineSubsystemCollection();
 	GEngine = TestEngine;

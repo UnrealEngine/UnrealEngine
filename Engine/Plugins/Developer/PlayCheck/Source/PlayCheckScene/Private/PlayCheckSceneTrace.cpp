@@ -253,7 +253,7 @@ namespace
 		Entry.bBlocking = Hit.bBlockingHit;
 		Entry.bStartedInside = Hit.bStartPenetrating;
 		const UPhysicalMaterial* const Material = Hit.PhysMaterial.Get();
-		if (Material != nullptr && (GEngine == nullptr || Material != GEngine->DefaultPhysMaterial))
+		if (Material != nullptr && (GEngine == nullptr || !GEngine->IsDefaultPhysMaterial(Material)))
 		{
 			Entry.PhysicalMaterial = Material->GetName();
 		}

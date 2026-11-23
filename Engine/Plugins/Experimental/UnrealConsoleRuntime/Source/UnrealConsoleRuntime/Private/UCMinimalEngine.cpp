@@ -10,11 +10,14 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
+#include "HAL/PlatformTime.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
 #include "EditorSubsystem.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
+#include "PhysicsPublic.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
 #include "UnrealConsole.h"
@@ -104,6 +107,18 @@ void UUnrealConsoleMinimalEngine::Init(IEngineLoop* InEngineLoop)
 
 	WorldPartitionEditorPreSaveHandle = FCoreUObjectDelegates::OnObjectPreSave.AddUObject(this, &UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave);
 
+	// UEngine::InitializeObjectReferences loads the default physical material at boot. Here GetDefaultPhysMaterial loads
+	// it on the first game thread call instead, but physics state creation also reads it on parallel game thread work,
+	// where it can't be loaded, so it is loaded when the first physics scene is created, which precedes every body in it.
+	// A reader elsewhere off the game thread that gets there first gets the getter's ensure and no material.
+	if (!SetMockDefaultPhysMaterialIfMissing())
+	{
+		DefaultPhysMaterialPhysSceneInitHandle = FPhysicsDelegates::OnPhysSceneInit.AddWeakLambda(this, [this](FPhysScene*)
+			{
+				PreloadDefaultPhysMaterial();
+			});
+	}
+
 	bIsInitialized = true;
 
 	// FEngineLoop::Init sets this once the engine has started, and editor code gates real work on it:
@@ -132,6 +147,48 @@ void UUnrealConsoleMinimalEngine::LoadWorldPartitionEditorOnFirstLevelSave(UObje
 	WorldPartitionEditorPreSaveHandle.Reset();
 
 	FModuleManager::LoadModuleChecked<IModuleInterface>(TEXT("WorldPartitionEditor"));
+}
+
+void UUnrealConsoleMinimalEngine::PreloadDefaultPhysMaterial()
+{
+	// A physics scene built off the game thread can't load it, and loading is fatal while a package saves; the getter's
+	// ensure reports a reader that gets there first
+	if (!IsInGameThread() || UE::IsSavingPackage())
+	{
+		return;
+	}
+
+	const double StartSeconds = FPlatformTime::Seconds();
+	const UPhysicalMaterial* DefaultPhysicalMaterial = GetDefaultPhysMaterial();
+	if (!DefaultPhysicalMaterial)
+	{
+		return;
+	}
+	UE_LOGF(LogUnrealConsole, Log, "Default physical material %ls ready in %.2fms", *GetPathNameSafe(DefaultPhysicalMaterial), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+	RemoveDefaultPhysMaterialTrigger();
+}
+
+// A host with no engine content, such as an exported one outside a workspace, can't load the default. The getter would
+// log an error and fall back to a transient material; this sets one up front instead, as the mock render material is.
+bool UUnrealConsoleMinimalEngine::SetMockDefaultPhysMaterialIfMissing()
+{
+	const double StartSeconds = FPlatformTime::Seconds();
+	if (FPackageName::DoesPackageExist(DefaultPhysMaterialName.GetLongPackageName()))
+	{
+		return false;
+	}
+
+	UPhysicalMaterial* MockDefaultPhysMaterial = NewObject<UPhysicalMaterial>(GetTransientPackage(), FName("MockDefaultPhysMaterial"), RF_Transient);
+	SetDefaultPhysMaterial(MockDefaultPhysMaterial);
+	UE_LOGF(LogUnrealConsole, Display, "Default physical material %ls is not available; using %ls, which has the physical material defaults (%.2fms)",
+		*DefaultPhysMaterialName.ToString(), *MockDefaultPhysMaterial->GetPathName(), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
+	return true;
+}
+
+void UUnrealConsoleMinimalEngine::RemoveDefaultPhysMaterialTrigger()
+{
+	FPhysicsDelegates::OnPhysSceneInit.Remove(DefaultPhysMaterialPhysSceneInitHandle);
+	DefaultPhysMaterialPhysSceneInitHandle.Reset();
 }
 
 void UUnrealConsoleMinimalEngine::TickEditorWorldLevelInstances()
@@ -170,6 +227,10 @@ void UUnrealConsoleMinimalEngine::InitializeObjectReferencesForRendering()
 
 	// UEditorEngine's override would initialize the editor subsystem collection a second time; Init already has.
 	UEngine::InitializeObjectReferences();
+
+	// That loads the default physical material along with the rest unless it can't load here (a bring-up mid-save); the
+	// trigger stays bound until the material is loaded
+	PreloadDefaultPhysMaterial();
 }
 
 void UUnrealConsoleMinimalEngine::PreExit()
@@ -194,6 +255,8 @@ void UUnrealConsoleMinimalEngine::PreExit()
 
 	FCoreUObjectDelegates::OnObjectPreSave.Remove(WorldPartitionEditorPreSaveHandle);
 	WorldPartitionEditorPreSaveHandle.Reset();
+
+	RemoveDefaultPhysMaterialTrigger();
 
 	// First, exactly as UEngine::PreExit opens: anything registered for engine teardown has to run
 	// before the subsystem collections go away.

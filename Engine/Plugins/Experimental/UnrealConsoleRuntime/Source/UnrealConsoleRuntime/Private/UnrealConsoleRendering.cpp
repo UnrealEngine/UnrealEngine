@@ -468,7 +468,9 @@ namespace UE::UnrealConsole
 			[](FName KeyName, const FString& Value)
 			{
 				FString Key = KeyName.ToString();
-				if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")))
+				// Physical materials (DefaultPhysMaterialName, DefaultDestructiblePhysMaterialName) aren't render materials,
+				// and the engine loads them without a renderer; pointed at the mock, they would never load
+				if (Key.Contains(TEXT("Default")) && Key.Contains(TEXT("Material")) && !Key.Contains(TEXT("Color")) && !Key.Contains(TEXT("PhysMaterial")))
 				{
 					ReplacedDefaultMaterialConfig.Emplace(MoveTemp(Key), Value);
 				}

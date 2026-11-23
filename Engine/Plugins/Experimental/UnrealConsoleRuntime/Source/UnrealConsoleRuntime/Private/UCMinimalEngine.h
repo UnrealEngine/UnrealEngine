@@ -112,6 +112,21 @@ private:
 	void LoadWorldPartitionEditorOnFirstLevelSave(UObject* InObject, FObjectPreSaveContext InSaveContext);
 
 	/**
+	 * Loads the default physical material, which UEngine::InitializeObjectReferences would have loaded at boot, and
+	 * once it is loaded removes the binding that calls this. Does nothing off the game thread or while a package saves.
+	 */
+	void PreloadDefaultPhysMaterial();
+
+	/**
+	 * Sets a transient physical material as the default if DefaultPhysMaterialName names no package that exists, and
+	 * returns whether it did. Then nothing has to load the default.
+	 */
+	bool SetMockDefaultPhysMaterialIfMissing();
+
+	/** Removes the binding that calls PreloadDefaultPhysMaterial */
+	void RemoveDefaultPhysMaterialTrigger();
+
+	/**
 	 * Activates SubsystemClass in every collection of its type and returns its instance in Collection, the one being
 	 * looked up in. Returns nullptr if the class doesn't opt in, if this isn't a safe point to create it, or if it
 	 * declined (ShouldCreateSubsystem).
@@ -133,4 +148,7 @@ private:
 
 	/** OnObjectPreSave binding for LoadWorldPartitionEditorOnFirstLevelSave, from Init to the first level save or PreExit */
 	FDelegateHandle WorldPartitionEditorPreSaveHandle;
+
+	/** FPhysicsDelegates::OnPhysSceneInit binding for PreloadDefaultPhysMaterial, from Init until it has loaded or PreExit */
+	FDelegateHandle DefaultPhysMaterialPhysSceneInitHandle;
 };

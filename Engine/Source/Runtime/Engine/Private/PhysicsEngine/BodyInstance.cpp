@@ -3243,9 +3243,10 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 		return Cached->ResolvedSimpleMaterial;
 	}
 
-	if(!GEngine || !GEngine->DefaultPhysMaterial)
+	UPhysicalMaterial* EngineDefaultPhysMaterial = GEngine ? GEngine->GetDefaultPhysMaterial() : nullptr;
+	if (!EngineDefaultPhysMaterial)
 	{
-		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetSimplePhysicalMaterial : no default physical material (GEngine not initialized, or the default isn't loaded yet off the game thread)! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
 
 		return nullptr;
 	}
@@ -3297,7 +3298,7 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 				// fallback is default physical material
 				else
 				{
-					ReturnPhysMaterial = GEngine->DefaultPhysMaterial;
+					ReturnPhysMaterial = EngineDefaultPhysMaterial;
 					check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
 				}
 			}
@@ -3348,9 +3349,10 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 		return;
 	}
 
-	if(!GEngine || !GEngine->DefaultPhysMaterial)
+	UPhysicalMaterial* EngineDefaultPhysMaterial = GEngine ? GEngine->GetDefaultPhysMaterial() : nullptr;
+	if (!EngineDefaultPhysMaterial)
 	{
-		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetComplexPhysicalMaterials : no default physical material (GEngine not initialized, or the default isn't loaded yet off the game thread)! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
 		return;
 	}
 
@@ -3388,7 +3390,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 
 				for (int32 MatIdx = 0; MatIdx < NumMaterials; MatIdx++)
 				{
-					UPhysicalMaterial* PhysMat = GEngine->DefaultPhysMaterial;
+					UPhysicalMaterial* PhysMat = EngineDefaultPhysMaterial;
 					UMaterialInterface* Material = EffectiveBodyInstanceOwner->GetMaterial(MatIdx);
 					if (Material)
 					{

@@ -17,6 +17,7 @@ public class UnrealConsoleRuntime : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"PhysicsCore",
 			"UnrealEd",
 			"EditorSubsystem",
 			"Projects",

@@ -2461,7 +2461,7 @@ class UPhysicalMaterial* UBodySetup::GetPhysMaterial() const
 
 	if (PhysMat == NULL && GEngine != NULL)
 	{
-		PhysMat = GEngine->DefaultPhysMaterial;
+		PhysMat = GEngine->GetDefaultPhysMaterial();
 	}
 	return PhysMat;
 }

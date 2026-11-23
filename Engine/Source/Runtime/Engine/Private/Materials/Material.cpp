@@ -2646,7 +2646,7 @@ UPhysicalMaterial* UMaterial::GetPhysicalMaterial() const
 {
 	if (GEngine)
 	{
-		return (PhysMaterial != nullptr) ? PhysMaterial : GEngine->DefaultPhysMaterial;
+		return (PhysMaterial != nullptr) ? PhysMaterial.Get() : GEngine->GetDefaultPhysMaterial();
 	}
 	return nullptr;
 }

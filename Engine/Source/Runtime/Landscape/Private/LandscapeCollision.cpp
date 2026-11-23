@@ -862,7 +862,7 @@ void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 				{
 					// If a material fails to load, we have a null value in PhysicalMaterialRenderObjects and end up here.  Substitute the default material.
 					ALandscapeProxy* Proxy = GetLandscapeProxy();
-					UPhysicalMaterial* DefMaterial = (Proxy && Proxy->DefaultPhysMaterial) ? Proxy->DefaultPhysMaterial : GEngine->DefaultPhysMaterial;
+					UPhysicalMaterial* DefMaterial = (Proxy && Proxy->DefaultPhysMaterial) ? Proxy->DefaultPhysMaterial.Get() : GEngine->GetDefaultPhysMaterial();
 					DestMaterialHandles.Add(DefMaterial->GetPhysicsMaterial());
 				}
 			}
@@ -1240,7 +1240,7 @@ bool ULandscapeHeightfieldCollisionComponent::GenerateCollisionData(const FWrite
 		return false;
 	}
 
-	UPhysicalMaterial* DefMaterial = Proxy->DefaultPhysMaterial ? Proxy->DefaultPhysMaterial : GEngine->DefaultPhysMaterial;
+	UPhysicalMaterial* DefMaterial = Proxy->DefaultPhysMaterial ? Proxy->DefaultPhysMaterial.Get() : GEngine->GetDefaultPhysMaterial();
 
 	// GetComponentTransform() might not be initialized at this point, so use landscape transform
 	const FVector LandscapeScale = Proxy->GetRootComponent()->GetRelativeScale3D();

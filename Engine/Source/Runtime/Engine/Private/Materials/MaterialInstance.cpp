@@ -3391,8 +3391,9 @@ UPhysicalMaterial* UMaterialInstance::GetPhysicalMaterial() const
 		}
 		else
 		{
-			check(GEngine->DefaultPhysMaterial != NULL);
-			return GEngine->DefaultPhysMaterial;
+			UPhysicalMaterial* DefaultPhysMaterial = GEngine->GetDefaultPhysMaterial();
+			check(DefaultPhysMaterial != nullptr);
+			return DefaultPhysMaterial;
 		}
 	}
 	else if (Parent)
@@ -3403,8 +3404,9 @@ UPhysicalMaterial* UMaterialInstance::GetPhysicalMaterial() const
 	else
 	{
 		// no material specified and no parent, fall back to default physical material
-		check( GEngine->DefaultPhysMaterial != NULL );
-		return GEngine->DefaultPhysMaterial;
+		UPhysicalMaterial* DefaultPhysMaterial = GEngine->GetDefaultPhysMaterial();
+		check(DefaultPhysMaterial != nullptr);
+		return DefaultPhysMaterial;
 	}
 }
 

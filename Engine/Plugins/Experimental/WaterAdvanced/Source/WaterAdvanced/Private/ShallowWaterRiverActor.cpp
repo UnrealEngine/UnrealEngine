@@ -1834,7 +1834,7 @@ void UShallowWaterRiverComponent::CreateHeightfieldPhysicsActor()
 	UPhysicalMaterial* PhysMat = HitResolutionComponent->BodyInstance.GetSimplePhysicalMaterial();
 	if (PhysMat == nullptr) 
 	{
-		PhysMat = GEngine->DefaultPhysMaterial;
+		PhysMat = GEngine->GetDefaultPhysMaterial();
 	}
 	
 	if (PhysMat)

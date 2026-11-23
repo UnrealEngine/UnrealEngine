@@ -12,6 +12,8 @@
 #include "HAL/IConsoleManager.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
+#include <atomic>
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicalMaterial)
 
 namespace PhysicalMaterialCVars
@@ -169,11 +171,12 @@ FPhysicsMaterialHandle& UPhysicalMaterial::GetPhysicsMaterial()
 }
 
 //This is a bit of a hack, should probably just have a default material live in PhysicsCore instead of in Engine
-static UPhysicalMaterial* GEngineDefaultPhysMaterial = nullptr;
+// The engine can register it on the game thread while DetermineSurfaceType reads it on another thread
+static std::atomic<UPhysicalMaterial*> GEngineDefaultPhysMaterial = nullptr;
 
 void UPhysicalMaterial::SetEngineDefaultPhysMaterial(UPhysicalMaterial* Material)
 {
-	GEngineDefaultPhysMaterial = Material;
+	GEngineDefaultPhysMaterial.store(Material, std::memory_order_release);
 }
 
 static UPhysicalMaterial* GEngineDefaultDestructiblePhysMaterial = nullptr;
@@ -187,7 +190,7 @@ EPhysicalSurface UPhysicalMaterial::DetermineSurfaceType(UPhysicalMaterial const
 {
 	if (PhysicalMaterial == NULL)
 	{
-		PhysicalMaterial = GEngineDefaultPhysMaterial;
+		PhysicalMaterial = GEngineDefaultPhysMaterial.load(std::memory_order_acquire);
 	}
 	// Null until the engine registers its default physical material (SetEngineDefaultPhysMaterial), which a host that
 	// defers or skips loading it hasn't done yet

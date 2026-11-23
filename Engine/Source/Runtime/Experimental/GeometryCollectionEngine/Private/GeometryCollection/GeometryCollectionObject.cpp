@@ -160,7 +160,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	ValidRenderDataGuid = StateGuid;
 	bStripOnCook = GeometryCollectionAssetForceStripOnCook;
 #endif
-	PhysicsMaterial = GEngine? GEngine->DefaultPhysMaterial: nullptr;
+	PhysicsMaterial = GEngine ? GEngine->GetDefaultPhysMaterial() : nullptr;
 
 	// make sure we have at least one size specific entry
 	SizeSpecificData.AddDefaulted();
@@ -482,7 +482,7 @@ void UGeometryCollection::CacheMaterialDensity()
 	UPhysicalMaterial* PhysicsMaterialForDensity = PhysicsMaterial;
 	if (!PhysicsMaterialForDensity)
 	{
-		PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial.Get() : nullptr;
+		PhysicsMaterialForDensity = GEngine ? GEngine->GetDefaultPhysMaterial() : nullptr;
 	}
 	if (PhysicsMaterialForDensity)
 	{
@@ -512,7 +512,7 @@ float UGeometryCollection::GetMassOrDensityInternal(bool& bOutIsDensity, bool bC
 			UPhysicalMaterial* PhysicsMaterialForDensity = PhysicsMaterial;
 			if (!PhysicsMaterialForDensity)
 			{
-				PhysicsMaterialForDensity = GEngine ? GEngine->DefaultPhysMaterial.Get() : nullptr;
+				PhysicsMaterialForDensity = GEngine ? GEngine->GetDefaultPhysMaterial() : nullptr;
 			}
 			if (ensureMsgf(PhysicsMaterialForDensity, TEXT("bDensityFromPhysicsMaterial is true but no physics material has been set (and engine default cannot be found )")))
 			{

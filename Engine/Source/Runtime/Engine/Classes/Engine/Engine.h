@@ -24,6 +24,7 @@
 #include "DynamicRenderScaling.h"
 #include "Misc/StatusLog.h"
 
+#include <atomic>
 #include <type_traits>
 
 #include "Engine.generated.h"
@@ -1400,13 +1401,52 @@ public:
 	FSoftObjectPath EditorBrushMaterialName;
 #endif
 
-	/** PhysicalMaterial to use if none is defined for a particular object. */
-	UPROPERTY()
+	UE_DEPRECATED(6.0, "DefaultPhysMaterial is null until UEngine::GetDefaultPhysMaterial has loaded the default, which it does on first use. Use UEngine::GetDefaultPhysMaterial to read it, UEngine::IsDefaultPhysMaterial to compare against it, or UEngine::SetDefaultPhysMaterial to replace it. A value assigned here before the first load is still used as the default.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="Use UEngine::GetDefaultPhysMaterial"))
 	TObjectPtr<class UPhysicalMaterial> DefaultPhysMaterial;
 
 	/** Path of the PhysicalMaterial to use if none is defined for a particular object. */
 	UPROPERTY(globalconfig)
 	FSoftObjectPath DefaultPhysMaterialName;
+
+	/**
+	 * PhysicalMaterial to use if none is defined for a particular object, loaded from DefaultPhysMaterialName on first use.
+	 * InitializeObjectReferences loads it, so this only loads in a host that skips that, or before it runs. Only the
+	 * game thread loads it: elsewhere this returns null, and ensures, until something has, so a host that defers the
+	 * load has to load it on the game thread before code off it can ask.
+	 */
+	ENGINE_API UPhysicalMaterial* GetDefaultPhysMaterial();
+
+	/**
+	 * Whether PhysicalMaterial is the default physical material, without loading it. Always false for null, which is
+	 * never the default. Safe on any thread; before the default is loaded, off the game thread it only recognizes the
+	 * material at DefaultPhysMaterialName, not one an engine subclass assigned to the deprecated member.
+	 */
+	ENGINE_API bool IsDefaultPhysMaterial(const UPhysicalMaterial* PhysicalMaterial) const;
+
+	/**
+	 * Sets the default physical material, for hosts with no content to load it from. Game thread only, and before anything
+	 * reads it: readers keep the material they got, and IsDefaultPhysMaterial only recognizes the current one.
+	 */
+	ENGINE_API void SetDefaultPhysMaterial(UPhysicalMaterial* PhysicalMaterial);
+
+private:
+	/**
+	 * Storage for GetDefaultPhysMaterial and SetDefaultPhysMaterial. Atomic because off the game thread the getter and
+	 * IsDefaultPhysMaterial can run while the game thread loads it; set last, so a reader that sees it also sees it
+	 * registered with PhysicsCore. AddReferencedObjects reports it to garbage collection and follows its reference
+	 * elimination, which a separate UPROPERTY holding the same material would get out of step with.
+	 */
+	std::atomic<class UPhysicalMaterial*> PublishedDefaultPhysMaterial = nullptr;
+
+	/**
+	 * Loads the default physical material from DefaultPhysMaterialName, or takes what an engine subclass assigned to the
+	 * deprecated DefaultPhysMaterial, and registers it with PhysicsCore, unless it is loaded already. Only on the game
+	 * thread, outside a package save or a garbage collection; elsewhere it ensures and leaves it unloaded.
+	 */
+	void ConditionallyLoadDefaultPhysMaterial();
+
+public:
 
 	/** PhysicalMaterial to use if none is defined for a Destructible object. */
 	UPROPERTY()

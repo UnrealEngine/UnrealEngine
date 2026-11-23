@@ -82,8 +82,10 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/SlateRenderer.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/GarbageCollectionHistory.h"
 #include "UObject/ReachabilityAnalysis.h"
+#include "UObject/SoftObjectPath.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SWindow.h"
 #include "Engine/EngineCustomTimeStep.h"
@@ -4039,17 +4041,7 @@ void UEngine::InitializeObjectReferences()
 	FTextureCompilingManager::Get().FinishAllCompilation();
 #endif
 
-	if ( DefaultPhysMaterial == NULL )
-	{
-		DefaultPhysMaterial = LoadObject<UPhysicalMaterial>(NULL, *DefaultPhysMaterialName.ToString(), NULL, LOAD_None, NULL);
-		if(!DefaultPhysMaterial)
-		{
-			UE_LOGF(LogEngine, Error, "The default physical material (%ls) was not found. Please make sure you have your default physical material set up correctly.", *DefaultPhysMaterialName.ToString());
-			DefaultPhysMaterial = NewObject<UPhysicalMaterial>();
-		}
-	}
-	
-	UPhysicalMaterial::SetEngineDefaultPhysMaterial(DefaultPhysMaterial);
+	ConditionallyLoadDefaultPhysMaterial();
 
 	if (DefaultDestructiblePhysMaterial == NULL)
 	{
@@ -4201,6 +4193,84 @@ void UEngine::InitializeObjectReferences()
 
 	const UUserInterfaceSettings* UISettings = GetDefault<UUserInterfaceSettings>(UUserInterfaceSettings::StaticClass());
 	UISettings->ForceLoadResources();
+}
+
+UPhysicalMaterial* UEngine::GetDefaultPhysMaterial()
+{
+	ConditionallyLoadDefaultPhysMaterial();
+	return PublishedDefaultPhysMaterial.load(std::memory_order_acquire);
+}
+
+void UEngine::ConditionallyLoadDefaultPhysMaterial()
+{
+	if (PublishedDefaultPhysMaterial.load(std::memory_order_acquire))
+	{
+		return;
+	}
+
+	// Physics and material code asks from worker threads, the loading thread and mid-save, none of which may load
+	if (!ensureMsgf(IsInGameThread() && !UE::IsSavingPackage() && !IsGarbageCollectingAndLockingUObjectHashTables(),
+		TEXT("The default physical material (%s) was asked for before it was loaded, from a thread or point that can't load it. Load it with UEngine::GetDefaultPhysMaterial on the game thread before anything off it can ask."),
+		*DefaultPhysMaterialName.ToString()))
+	{
+		return;
+	}
+
+	// An engine subclass could supply its own default by assigning the member; keep honoring that while it is deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UPhysicalMaterial* PhysicalMaterial = DefaultPhysMaterial;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!PhysicalMaterial)
+	{
+		PhysicalMaterial = LoadObject<UPhysicalMaterial>(nullptr, *DefaultPhysMaterialName.ToString());
+		if (!PhysicalMaterial)
+		{
+			UE_LOGF(LogEngine, Error, "The default physical material (%ls) was not found. Please make sure you have your default physical material set up correctly.", *DefaultPhysMaterialName.ToString());
+			PhysicalMaterial = NewObject<UPhysicalMaterial>();
+		}
+	}
+	SetDefaultPhysMaterial(PhysicalMaterial);
+}
+
+bool UEngine::IsDefaultPhysMaterial(const UPhysicalMaterial* PhysicalMaterial) const
+{
+	if (!PhysicalMaterial)
+	{
+		return false;
+	}
+	if (const UPhysicalMaterial* DefaultMaterial = PublishedDefaultPhysMaterial.load(std::memory_order_acquire))
+	{
+		return PhysicalMaterial == DefaultMaterial;
+	}
+	// The game thread writes the deprecated member when it loads the default, so only the game thread can read it here
+	if (IsInGameThread())
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (DefaultPhysMaterial)
+		{
+			// An engine subclass's own default, which the first load will pick
+			return PhysicalMaterial == DefaultPhysMaterial;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	// Not loaded through the getter yet, but something may have loaded the asset itself
+	return FSoftObjectPath(PhysicalMaterial) == DefaultPhysMaterialName;
+}
+
+void UEngine::SetDefaultPhysMaterial(UPhysicalMaterial* PhysicalMaterial)
+{
+	check(IsInGameThread());
+	check(PhysicalMaterial);
+	// A store to the atomic has no garbage collection barrier; making a TObjectPtr marks the material reachable when an
+	// incremental reachability pass is under way, which could otherwise miss it. The assignment to the deprecated member
+	// below runs the barrier as well, but this has to stay when that member goes.
+	TObjectPtr<UPhysicalMaterial> ReachablePhysicalMaterial(PhysicalMaterial);
+	// Code that still reads the deprecated member gets the same material while it is deprecated
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DefaultPhysMaterial = ReachablePhysicalMaterial;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	UPhysicalMaterial::SetEngineDefaultPhysMaterial(ReachablePhysicalMaterial);
+	PublishedDefaultPhysMaterial.store(ReachablePhysicalMaterial, std::memory_order_release);
 }
 
 void UEngine::LoadDefaultBloomTexture()
@@ -4490,6 +4560,32 @@ void UEngine::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collect
 
 	// Keep Engine subsystems alive
 	This->EngineSubsystemCollection.AddReferencedObjects(This, Collector);
+
+	// The default physical material is held in an atomic for readers on any thread, which the collector can't take; if
+	// the collector changes the reference, the stored material and PhysicsCore's copy have to follow
+	if (UPhysicalMaterial* PublishedPhysicalMaterial = This->PublishedDefaultPhysMaterial.load(std::memory_order_acquire))
+	{
+		// Wrapped rather than constructed: during an incremental reachability pass, constructing a TObjectPtr would run the
+		// barrier and mark the material reachable, keeping a garbage material alive for another cycle after its reference
+		// is cleared
+		UPhysicalMaterial* ReferencedPhysicalMaterial = PublishedPhysicalMaterial;
+		TObjectPtr<UPhysicalMaterial>& ReferencedPhysicalMaterialPtr = ObjectPtrWrap(ReferencedPhysicalMaterial);
+		Collector.AddReferencedObject(ReferencedPhysicalMaterialPtr, This);
+		if (ReferencedPhysicalMaterial != PublishedPhysicalMaterial)
+		{
+			// Garbage elimination or a reference-clearing archive leaves null, a reference-replacing archive any object, and
+			// garbage collection a remote object handle when the material migrated. Readers can only take a local physical
+			// material; for anything else they get null until the game thread loads the default again.
+			UPhysicalMaterial* NewPhysicalMaterial = nullptr;
+			if (IsObjectHandleResolved_ForGC(ReferencedPhysicalMaterialPtr.GetHandle()))
+			{
+				UObject* ReferencedObject = ReferencedPhysicalMaterial;
+				NewPhysicalMaterial = Cast<UPhysicalMaterial>(ReferencedObject);
+			}
+			UPhysicalMaterial::SetEngineDefaultPhysMaterial(NewPhysicalMaterial);
+			This->PublishedDefaultPhysMaterial.store(NewPhysicalMaterial, std::memory_order_release);
+		}
+	}
 
 	Super::AddReferencedObjects(This, Collector);
 }
