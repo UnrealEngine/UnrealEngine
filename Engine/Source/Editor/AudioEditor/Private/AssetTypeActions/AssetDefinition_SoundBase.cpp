@@ -383,7 +383,7 @@ ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedMute(const FToolMenuCo
 
 			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
+				if (Debugger.IsSoundCueExplicitlyMuted(SoundCueAsset.AssetName))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -391,7 +391,7 @@ ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedMute(const FToolMenuCo
 				
 			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
+				if (Debugger.IsSoundWaveExplicitlyMuted(SoundWaveAsset.AssetName))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -414,7 +414,7 @@ ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedSolo(const FToolMenuCo
 
 			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
+				if (Debugger.IsSoundCueExplicitlySoloed(SoundCueAsset.AssetName))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -422,7 +422,7 @@ ECheckBoxState UAssetDefinition_SoundBase::IsActionCheckedSolo(const FToolMenuCo
 				
 			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
+				if (Debugger.IsSoundWaveExplicitlySoloed(SoundWaveAsset.AssetName))
 				{
 					return ECheckBoxState::Checked;
 				}
@@ -530,7 +530,7 @@ bool UAssetDefinition_SoundBase::CanExecuteMuteCommand(const FToolMenuContext& I
 
 			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				if (Debugger.IsSoloSoundCue(SoundCueAsset.AssetName))
+				if (Debugger.IsSoundCueExplicitlySoloed(SoundCueAsset.AssetName))
 				{
 					return false;
 				}
@@ -538,7 +538,7 @@ bool UAssetDefinition_SoundBase::CanExecuteMuteCommand(const FToolMenuContext& I
 				
 			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				if (Debugger.IsSoloSoundWave(SoundWaveAsset.AssetName))
+				if (Debugger.IsSoundWaveExplicitlySoloed(SoundWaveAsset.AssetName))
 				{
 					return false;
 				}
@@ -564,7 +564,7 @@ bool UAssetDefinition_SoundBase::CanExecuteSoloCommand(const FToolMenuContext& I
 			
 			for (const FAssetData& SoundCueAsset : CBContext->GetSelectedAssetsOfType(USoundCue::StaticClass()))
 			{
-				if (Debugger.IsMuteSoundCue(SoundCueAsset.AssetName))
+				if (Debugger.IsSoundCueExplicitlyMuted(SoundCueAsset.AssetName))
 				{
 					return false;
 				}
@@ -572,7 +572,7 @@ bool UAssetDefinition_SoundBase::CanExecuteSoloCommand(const FToolMenuContext& I
 
 			for (const FAssetData& SoundWaveAsset : CBContext->GetSelectedAssetsOfType(USoundWave::StaticClass()))
 			{
-				if (Debugger.IsMuteSoundWave(SoundWaveAsset.AssetName))
+				if (Debugger.IsSoundWaveExplicitlyMuted(SoundWaveAsset.AssetName))
 				{
 					return false;
 				}

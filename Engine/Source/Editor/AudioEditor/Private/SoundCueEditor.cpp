@@ -439,7 +439,7 @@ bool FSoundCueEditor::CanExcuteToggleSolo() const
 	// Allow Solo if Mute is not Toggle on
 	if (Debugger)
 	{
-		return !Debugger->IsMuteSoundCue(SoundCue->GetFName());
+		return !Debugger->IsSoundCueExplicitlyMuted(SoundCue->GetFName());
 	}
 #endif
 	return false;
@@ -450,7 +450,7 @@ bool FSoundCueEditor::IsSoloToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsSoloSoundCue(SoundCue->GetFName());
+		return Debugger->IsSoundCueExplicitlySoloed(SoundCue->GetFName());
 	}
 #endif
 	return false;
@@ -472,7 +472,7 @@ bool FSoundCueEditor::CanExcuteToggleMute() const
 	// Allow Mute if Solo is not Toggle on
 	if (Debugger)
 	{
-		return !Debugger->IsSoloSoundCue(SoundCue->GetFName());
+		return !Debugger->IsSoundCueExplicitlySoloed(SoundCue->GetFName());
 	}
 #endif
 	return false;
@@ -483,7 +483,7 @@ bool FSoundCueEditor::IsMuteToggled() const
 #if ENABLE_AUDIO_DEBUG
 	if (Debugger)
 	{
-		return Debugger->IsMuteSoundCue(SoundCue->GetFName());
+		return Debugger->IsSoundCueExplicitlyMuted(SoundCue->GetFName());
 	}
 #endif
 	return false;
