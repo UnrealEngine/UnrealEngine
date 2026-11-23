@@ -863,6 +863,8 @@ void UMovieSceneSection::InitialPlacementOnRow(const TArray<UMovieSceneSection*>
 		{
 			if (OtherSection != nullptr && OtherSection != this && OtherSection->GetRowIndex() >= RowIndex)
 			{
+				// SetRowIndex doesn't record the section, so undoing the add would leave it on the new row.
+				OtherSection->Modify();
 				OtherSection->SetRowIndex(OtherSection->GetRowIndex()+1);
 			}
 		}
