@@ -175,6 +175,24 @@ public:
 	UE_API void PasteStatesFromClipboard(UStateTreeState* AfterState);
 	UE_API void PasteStatesAsChildrenFromClipboard(UStateTreeState* ParentState);
 	UE_API void DuplicateSelectedStates();
+
+	/**
+	 * @return TreeData's states as the text Copy puts on the clipboard, with their children and the bindings into them. A state listed
+	 * twice, or contained in another of the states, is copied once.
+	 */
+	UE_API static FString ExportStatesToText(UStateTreeEditorData* TreeData, TArray<UStateTreeState*> States);
+
+	/** @return whether the text holds at least one state to paste, such as text from ExportStatesToText or the clipboard. */
+	UE_API static bool CanPasteStatesFromText(const FString& Text);
+
+	/**
+	 * Pastes states from text as children of ParentState, or as subtrees when ParentState is null, at IndexToInsertAt or at the end
+	 * when it is INDEX_NONE. ParentState must be a state of this tree and IndexToInsertAt within its children. The pasted states get
+	 * new IDs. Caller owns the undo transaction.
+	 * @return the top-level pasted states, in order.
+	 */
+	UE_API TArray<UStateTreeState*> PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt);
+
 	UE_API void MoveSelectedStatesBefore(UStateTreeState* TargetState);
 	UE_API void MoveSelectedStatesAfter(UStateTreeState* TargetState);
 	UE_API void MoveSelectedStatesInto(UStateTreeState* TargetState);
@@ -329,8 +347,6 @@ protected:
 	UE_API void GetExpandedStatesRecursive(UStateTreeState* State, TSet<TWeakObjectPtr<UStateTreeState>>& ExpandedStates);
 
 	UE_API void MoveSelectedStates(UStateTreeState* TargetState, const EStateTreeViewModelInsert RelativeLocation);
-
-	UE_API void PasteStatesAsChildrenFromText(const FString& TextToImport, UStateTreeState* ParentState, const int32 IndexToInsertAt);
 
 	UE_API void HandleIdentifierChanged(const UStateTree& StateTree) const;
 	
