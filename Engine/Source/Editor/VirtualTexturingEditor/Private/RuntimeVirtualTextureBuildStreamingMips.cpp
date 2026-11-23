@@ -344,6 +344,7 @@ namespace RuntimeVirtualTexture
 		// We will need to build VTs for both shading paths
 		const ERHIFeatureLevel::Type CurFeatureLevel = InParams.World->GetFeatureLevel();
 		const ERHIFeatureLevel::Type AltFeatureLevel = (CurFeatureLevel == ERHIFeatureLevel::ES3_1 ? GMaxRHIFeatureLevel : ERHIFeatureLevel::ES3_1);
+		const bool bAltFeatureLevelWasRequired = (UMaterialInterface::GetFeatureLevelsToCompileForAllMaterials() & (1u << AltFeatureLevel)) != 0;
 		const EShadingPath CurShadingPath = FSceneInterface::GetShadingPath(CurFeatureLevel);
 		const EShadingPath AltShadingPath = FSceneInterface::GetShadingPath(AltFeatureLevel);
 
@@ -479,7 +480,10 @@ namespace RuntimeVirtualTexture
 				if (InParams.bRestoreFeatureLevelAfterBuilding)
 				{
 					Task.EnterProgressFrame();
-					UMaterialInterface::SetGlobalRequiredFeatureLevel(CurFeatureLevel, /*bShouldCompile = */ false);
+					if (!bAltFeatureLevelWasRequired)
+					{
+						UMaterialInterface::SetGlobalRequiredFeatureLevel(AltFeatureLevel, /*bShouldCompile = */ false);
+					}
 					InParams.World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[CurFeatureLevel]);
 				}
 			}
