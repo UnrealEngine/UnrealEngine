@@ -65,6 +65,7 @@ public class CustomizableObjectEditor : ModuleRules
 				
 				"AssetDefinition",
 				"ContentBrowser",
+				"ContentBrowserData",
 				
 				"TextureCompressor",
 				"TextureBuildUtilities",
@@ -92,6 +93,8 @@ public class CustomizableObjectEditor : ModuleRules
 				"CustomizableObject",
 				"DerivedDataCache",
 				"MutableTools",
+				"EditorSubsystem", // UCustomizableObjectScriptingSubsystem
+				"ToolsetCore",     // UCustomizableObjectScriptingSubsystem is also an AI agent toolset (IToolsetProvider)
 			}
 		);
 	}
