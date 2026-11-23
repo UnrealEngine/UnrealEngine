@@ -644,12 +644,20 @@ namespace uba
 		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::CacheWorkingDirectoryBoundary);
 	}
 
-	static bool CheckServerFileNameCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool customCas, u32 pathKind = 0)
+	static bool CheckServerFileNameCase(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool customCas, u32 pathKind = 0, bool deep = false)
 	{
 		Config config;
 		config.AddTable(TC("Session")).AddValue(TC("CustomCasKeysEnabled"), customCas);
 		return RunLocal(logger, testRootDir, config, [&](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
 			{
+				StringBuffer<> directory(workingDir);
+				if (deep)
+				{
+					while (directory.count < 600)
+						directory.EnsureEndsWithSlash().Append(TCV("library-search-directory"));
+					CHECK_TRUE(session.GetStorage().CreateDirectory(directory.data));
+					workingDir = directory.data;
+				}
 				StringBuffer<> files[2];
 				StringView names[2] = {TCV("library.so"), TCV("LIBRARY.so")};
 				CasKey keys[2];
@@ -705,7 +713,7 @@ namespace uba
 					writer.WriteString(workingDir);
 					writer.WriteString(workingDir);
 					if (pathKind != 2)
-						writer.WriteString(pathKind == 1 ? TCV("missing") : TCV("."));
+						writer.WriteString(pathKind == 1 ? TCV("missing") : deep ? StringView(directory) : TCV("."));
 					StackBinaryReader<1024> reader;
 					CHECK_TRUE(msg.Send(reader));
 					CHECK_TRUE(reader.ReadCasKey() == keys[index]);
@@ -735,4 +743,14 @@ namespace uba
 	{
 		return CheckServerFileNameCase(logger, testRootDir, true, 2);
 	}
+	UBA_TEST_IF(LibraryLookup, LongLoaderDirectory, IsLinux)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, false, 0, true);
+	}
+
+	UBA_TEST_IF(LibraryLookup, LongWorkingDirectory, IsLinux)
+	{
+		return CheckServerFileNameCase(logger, testRootDir, false, 1, true);
+	}
+
 }

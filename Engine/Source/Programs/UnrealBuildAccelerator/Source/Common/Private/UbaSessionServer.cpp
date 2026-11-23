@@ -1517,10 +1517,6 @@ namespace uba
 			return true;
 		}
 
-		Vector<TString> loaderPaths;
-		while (reader.GetLeft())
-			loaderPaths.push_back(reader.ReadString());
-
 		CasKey casKey = CasKeyZero;
 		StringBuffer<> absoluteFile;
 
@@ -1537,69 +1533,45 @@ namespace uba
 			};
 
 
-		if (!loaderPaths.empty())
+		if (reader.GetLeft())
 		{
-			auto AppendDirectory = [](StringBufferBase& path, const TString& directory)
+			StringBuffer<> directory;
+			StringBuffer<> fullPath;
+			auto storeLibrary = [&]()
 				{
-					if (directory.empty())
-						return path.count != 0;
-					if (path.count + directory.size() + (directory.back() != PathSeparator) >= path.capacity)
-						return false;
-					path.Append(directory).EnsureEndsWithSlash();
-					return true;
-				};
-
-			for (auto& loaderPath : loaderPaths)
-			{
-				StringBuffer<> fullPath;
-
-				#if PLATFORM_LINUX
-				if (loaderPath[0] != '/') // TODO: Revisit this.. should be done in a less hacky way.
-				#endif
-					if (!AppendDirectory(fullPath, applicationDir))
-						return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
-				if (!AppendDirectory(fullPath, loaderPath) || fullPath.count + fileName.count >= fullPath.capacity)
-					return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
-				fullPath.Append(fileName);
-				if (GetFileAttributesW(fullPath.data) == INVALID_FILE_ATTRIBUTES)
-					continue;
-				FixPath(fullPath.data, nullptr, 0, absoluteFile);
-				FixCrossArchitecture(absoluteFile);
-				fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(absoluteFile) : ToStringKey(absoluteFile);
-				if (!IsKnownSystemFile(fileName.data))
-					if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
-						return false;
-				break;
-			}
-
-			// dlopen(3) slash-but-not-absolute paths resolve against cwd (bindgen via LIBCLANG_PATH); loaderPaths loop misses since Shared_LoadLibrary hands {"/"}.
-			#if PLATFORM_LINUX
-			if (casKey == CasKeyZero && !IsAbsolutePath(fileName.data) && TStrchr(fileName.data, PathSeparator))
-			{
-				StringBuffer<> fullPath;
-				if (!AppendDirectory(fullPath, workingDir) || fullPath.count + fileName.count >= fullPath.capacity)
-					return m_logger.Error(TC("Invalid or oversized remote library search path for %s"), fileName.data);
-				fullPath.Append(fileName);
-				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
-				{
-					FixPath(fullPath.data, nullptr, 0, absoluteFile);
+					if (!FixPath(absoluteFile.Clear(), fullPath, {}))
+						return m_logger.Error(TC("Invalid remote library path %s"), fullPath.data);
 					FixCrossArchitecture(absoluteFile);
 					fileNameKey = CaseInsensitiveFs ? ToStringKeyLower(absoluteFile) : ToStringKey(absoluteFile);
-					if (!IsKnownSystemFile(fileName.data))
-						if (!StoreCasFile(casKey, fileNameKey, absoluteFile.data))
-							return false;
+					return IsKnownSystemFile(fileName.data) || StoreCasFile(casKey, fileNameKey, absoluteFile.data);
+				};
+			while (reader.GetLeft())
+			{
+				reader.ReadString(directory.Clear());
+				fullPath.Clear();
+				if (!IsLinux || directory[0] != '/')
+				{
+					if (applicationDir.empty())
+						return m_logger.Error(TC("Missing application directory for remote library %s"), fileName.data);
+					fullPath.Append(applicationDir).EnsureEndsWithSlash();
+				}
+				fullPath.Append(directory).EnsureEndsWithSlash().Append(fileName);
+				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES)
+				{
+					if (!storeLibrary())
+						return false;
+					break;
 				}
 			}
-			#endif
 
-			#if 0
-			if (casKey == CasKeyZero)
+			#if PLATFORM_LINUX
+			if (casKey == CasKeyZero && !IsAbsolutePath(fileName) && fileName.Contains(PathSeparator))
 			{
-				m_logger.Warning(TC("HandleEnsureBinaryFile - Failed to find file %s"), fileName.data);
-				for (auto& loaderPath : loaderPaths)
-				{
-					m_logger.Warning(TC("   LoaderPath %s"), loaderPath.c_str());
-				}
+				if (workingDir.empty())
+					return m_logger.Error(TC("Missing working directory for remote library %s"), fileName.data);
+				fullPath.Clear().Append(workingDir).EnsureEndsWithSlash().Append(fileName);
+				if (GetFileAttributesW(fullPath.data) != INVALID_FILE_ATTRIBUTES && !storeLibrary())
+					return false;
 			}
 			#endif
 		}
@@ -1616,6 +1588,8 @@ namespace uba
 			}
 		}
 
+		if (sizeof(CasKey) + GetStringWriteSize(absoluteFile.data, absoluteFile.count) > writer.GetCapacityLeft())
+			return m_logger.Error(TC("Remote library path exceeds reply capacity for %s"), fileName.data);
 		u64 startPos = writer.GetPosition();
 		writer.WriteCasKey(casKey);
 		writer.WriteString(absoluteFile);

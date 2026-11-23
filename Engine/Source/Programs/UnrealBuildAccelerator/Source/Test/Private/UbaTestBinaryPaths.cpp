@@ -160,17 +160,17 @@ namespace uba
 
 	UBA_TEST(BinaryPaths, LoaderDirectoryOverflow)
 	{
-		return CheckBinaryPath(logger, testRootDir, 600, 0, false, false);
+		return CheckBinaryPath(logger, testRootDir, 600, 0, false, true);
 	}
 
 	UBA_TEST(BinaryPaths, CombinedPathOverflow)
 	{
-		return CheckBinaryPath(logger, testRootDir, 501, 0, false, false);
+		return CheckBinaryPath(logger, testRootDir, 501, 0, false, true);
 	}
 
 	UBA_TEST(BinaryPaths, ApplicationDirectoryOverflow)
 	{
-		return CheckBinaryPath(logger, testRootDir, 600, 1, false, false);
+		return CheckBinaryPath(logger, testRootDir, 600, 1, false, true);
 	}
 
 	UBA_TEST(BinaryPaths, CacheFieldBoundaries)
@@ -230,7 +230,7 @@ namespace uba
 	#if PLATFORM_LINUX
 	UBA_TEST(BinaryPaths, WorkingDirectoryOverflow)
 	{
-		return CheckBinaryPath(logger, testRootDir, 600, 2, false, false);
+		return CheckBinaryPath(logger, testRootDir, 600, 2, false, true);
 	}
 	#endif
 }

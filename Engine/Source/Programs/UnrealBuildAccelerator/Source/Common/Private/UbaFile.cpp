@@ -1413,6 +1413,11 @@ namespace uba
 				SetLastError(ERROR_DIRECTORY);
 				return INVALID_FILE_ATTRIBUTES;
 			}
+			if (error == ENAMETOOLONG)
+			{
+				SetLastError(error);
+				return INVALID_FILE_ATTRIBUTES;
+			}
 			UBA_ASSERTF(false, TC("GetFileAttributesW error handling not implemented %s (%s)"), fileName, strerror(error));
 			return INVALID_FILE_ATTRIBUTES;
 		}
