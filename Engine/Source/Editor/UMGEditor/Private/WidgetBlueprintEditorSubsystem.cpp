@@ -2,7 +2,10 @@
 
 #include "WidgetBlueprintEditorSubsystem.h"
 
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/WidgetAnimationBinding.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetBlueprintGeneratedClass.h"
@@ -29,6 +32,7 @@
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
+#include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
 #include "Templates/WidgetTemplateBlueprintClass.h"
 #include "Templates/WidgetTemplateClass.h"
@@ -3642,6 +3646,709 @@ bool UWidgetBlueprintEditorSubsystem::RemoveWidget(UWidgetBlueprint* WidgetBluep
 	}
 	
 	return true;
+}
+
+// ============================================================================
+// Animations
+// ============================================================================
+
+namespace UE::UMGEditor::Private
+{
+	bool ValidateBlueprintAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, const TCHAR* FunctionName)
+	{
+		if (!WidgetBlueprint || !Animation)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: WidgetBlueprint and Animation are required."), FunctionName));
+			return false;
+		}
+
+		if (GEditor->IsPlayingSessionInEditor())
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Not supported during PIE."), FunctionName));
+			return false;
+		}
+
+		if (!WidgetBlueprint->Animations.Contains(Animation))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' is not an animation of '%s'."), FunctionName, *Animation->GetName(), *WidgetBlueprint->GetName()));
+			return false;
+		}
+		return true;
+	}
+
+	bool IsValidWidgetAnimationLength(float LengthSeconds)
+	{
+		return FMath::IsFinite(LengthSeconds) && LengthSeconds > 0.0f;
+	}
+
+	/** Sets the playback range to [0, LengthSeconds], keeping the end frame inclusive as the Animations tab does. */
+	void SetWidgetAnimationPlaybackLength(UMovieScene& MovieScene, float LengthSeconds)
+	{
+		const FFrameTime EndFrame = LengthSeconds * MovieScene.GetTickResolution();
+		MovieScene.SetPlaybackRange(TRange<FFrameNumber>(FFrameNumber(0), EndFrame.FrameNumber + 1));
+	}
+
+	FWidgetAnimationInfo MakeWidgetAnimationInfo(UWidgetAnimation* Animation)
+	{
+		FWidgetAnimationInfo Info;
+		if (!Animation)
+		{
+			return Info;
+		}
+
+		Info.Animation = Animation;
+		Info.AnimationName = Animation->GetFName();
+		Info.DisplayLabel = Animation->GetDisplayLabel();
+		if (const UMovieScene* MovieScene = Animation->GetMovieScene())
+		{
+			const TRange<FFrameNumber> PlaybackRange = MovieScene->GetPlaybackRange();
+			Info.LengthSeconds = static_cast<float>(MovieScene->GetTickResolution().AsSeconds(PlaybackRange.GetUpperBoundValue() - PlaybackRange.GetLowerBoundValue()));
+		}
+		Info.BindingCount = Animation->GetBindings().Num();
+		return Info;
+	}
+} // namespace UE::UMGEditor::Private
+
+bool UWidgetBlueprintEditorSubsystem::VerifyWidgetAnimationRename(UWidgetBlueprint* WidgetBlueprint, const FString& NewAnimationName, FText& OutErrorMessage)
+{
+	if (NewAnimationName != SlugStringForValidName(NewAnimationName))
+	{
+		const FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS;
+		FString FoundInvalidCharacters;
+		for (int32 StringIndex = 0; StringIndex < InvalidCharacters.Len(); ++StringIndex)
+		{
+			const FString CurrentInvalidCharacter = InvalidCharacters.Mid(StringIndex, 1);
+			if (NewAnimationName.Contains(CurrentInvalidCharacter))
+			{
+				FoundInvalidCharacters += CurrentInvalidCharacter;
+			}
+		}
+
+		OutErrorMessage = FText::Format(LOCTEXT("NameContainsInvalidCharacters", "The object name may not contain the following characters:  {0}"), FText::FromString(FoundInvalidCharacters));
+		return false;
+	}
+
+	if (FindObject<UWidgetAnimation>(WidgetBlueprint, *NewAnimationName, EFindObjectFlags::ExactClass))
+	{
+		OutErrorMessage = LOCTEXT("NameInUseByAnimation", "An animation with this name already exists");
+		return false;
+	}
+
+	const FName NewAnimationFName(*NewAnimationName);
+	if (WidgetBlueprint->WidgetTree && WidgetBlueprint->WidgetTree->FindWidget<UWidget>(NewAnimationFName))
+	{
+		OutErrorMessage = LOCTEXT("NameInUseByWidget", "A widget with this name already exists");
+		return false;
+	}
+
+	// Functions come from the open editor's preview, or from the generated class when no editor is open.
+	const FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+	const UUserWidget* PreviewWidget = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
+	const UClass* ClassWithFunctions = PreviewWidget ? PreviewWidget->GetClass() : WidgetBlueprint->GeneratedClass.Get();
+	if (ClassWithFunctions && ClassWithFunctions->FindFunctionByName(NewAnimationFName))
+	{
+		OutErrorMessage = LOCTEXT("NameInUseByFunction", "A function with this name already exists");
+		return false;
+	}
+
+	// A BindWidgetAnim property of the parent class must be fulfilled by an animation of the same name.
+	if (WidgetBlueprint->ParentClass)
+	{
+		const FProperty* Property = WidgetBlueprint->ParentClass->FindPropertyByName(NewAnimationFName);
+		if (Property && FWidgetBlueprintEditorUtils::IsBindWidgetAnimProperty(Property))
+		{
+			return true;
+		}
+	}
+
+	FKismetNameValidator Validator(WidgetBlueprint);
+	const EValidatorResult ValidationResult = Validator.IsValid(NewAnimationName);
+	if (ValidationResult != EValidatorResult::Ok)
+	{
+		OutErrorMessage = FText::FromString(FKismetNameValidator::GetErrorString(NewAnimationName, ValidationResult));
+		return false;
+	}
+
+	return true;
+}
+
+UWidgetAnimation* UWidgetBlueprintEditorSubsystem::ConstructWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName, float LengthSeconds)
+{
+	UWidgetAnimation* NewAnimation = NewObject<UWidgetAnimation>(WidgetBlueprint, AnimationName, RF_Transactional);
+	NewAnimation->SetDisplayLabel(AnimationName.ToString());
+
+	UMovieScene* MovieScene = NewObject<UMovieScene>(NewAnimation, AnimationName, RF_Transactional);
+	NewAnimation->MovieScene = MovieScene;
+	MovieScene->SetDisplayRate(FFrameRate(GetDefault<UUMGEditorProjectSettings>()->DefaultWidgetAnimationFrameRate, 1));
+	UE::UMGEditor::Private::SetWidgetAnimationPlaybackLength(*MovieScene, LengthSeconds);
+	MovieScene->GetEditorData().WorkStart = 0.0;
+	MovieScene->GetEditorData().WorkEnd = LengthSeconds;
+	return NewAnimation;
+}
+
+void UWidgetBlueprintEditorSubsystem::SetWidgetAnimationName(UWidgetAnimation* Animation, const FString& NewName)
+{
+	Animation->Modify();
+	Animation->SetDisplayLabel(NewName);
+	Animation->Rename(*NewName);
+
+	if (UMovieScene* MovieScene = Animation->GetMovieScene())
+	{
+		MovieScene->Modify();
+		MovieScene->Rename(*NewName);
+	}
+}
+
+FWidgetAnimationInfo UWidgetBlueprintEditorSubsystem::CreateWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName, float LengthSeconds)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetAnimation: WidgetBlueprint is required."));
+		return FWidgetAnimationInfo();
+	}
+
+	if (AnimationName.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetAnimation: AnimationName is required."));
+		return FWidgetAnimationInfo();
+	}
+
+	if (!UE::UMGEditor::Private::IsValidWidgetAnimationLength(LengthSeconds))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CreateWidgetAnimation: LengthSeconds must be finite and > 0."));
+		return FWidgetAnimationInfo();
+	}
+
+	FText ErrorMessage;
+	if (!VerifyWidgetAnimationRename(WidgetBlueprint, AnimationName.ToString(), ErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CreateWidgetAnimation: %s"), *ErrorMessage.ToString()));
+		return FWidgetAnimationInfo();
+	}
+
+	UWidgetAnimation* NewAnimation = nullptr;
+	{
+		const FScopedTransaction Transaction(LOCTEXT("NewAnimation", "New Animation"));
+		NewAnimation = ConstructWidgetAnimation(WidgetBlueprint, AnimationName, LengthSeconds);
+		AddWidgetAnimation(WidgetBlueprint, NewAnimation);
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return UE::UMGEditor::Private::MakeWidgetAnimationInfo(NewAnimation);
+}
+
+TArray<FWidgetAnimationInfo> UWidgetBlueprintEditorSubsystem::ListWidgetAnimations(UWidgetBlueprint* WidgetBlueprint)
+{
+	TArray<FWidgetAnimationInfo> Result;
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ListWidgetAnimations: WidgetBlueprint is required."));
+		return Result;
+	}
+
+	Result.Reserve(WidgetBlueprint->Animations.Num());
+	for (UWidgetAnimation* Animation : WidgetBlueprint->Animations)
+	{
+		if (Animation)
+		{
+			Result.Add(UE::UMGEditor::Private::MakeWidgetAnimationInfo(Animation));
+		}
+	}
+	return Result;
+}
+
+FWidgetAnimationInfo UWidgetBlueprintEditorSubsystem::FindWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, FName AnimationName)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("FindWidgetAnimation: WidgetBlueprint is required."));
+		return FWidgetAnimationInfo();
+	}
+
+	const TObjectPtr<UWidgetAnimation>* Found = WidgetBlueprint->Animations.FindByPredicate([AnimationName](const UWidgetAnimation* Animation)
+	{
+		return Animation && Animation->GetFName() == AnimationName;
+	});
+	return UE::UMGEditor::Private::MakeWidgetAnimationInfo(Found ? Found->Get() : nullptr);
+}
+
+bool UWidgetBlueprintEditorSubsystem::RenameWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, FName NewName)
+{
+	if (!UE::UMGEditor::Private::ValidateBlueprintAnimation(WidgetBlueprint, Animation, TEXT("RenameWidgetAnimation")))
+	{
+		return false;
+	}
+
+	if (NewName.IsNone())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RenameWidgetAnimation: NewName is required."));
+		return false;
+	}
+
+	const FName OldName = Animation->GetFName();
+	if (OldName == NewName)
+	{
+		return true;
+	}
+
+	FText ErrorMessage;
+	if (!VerifyWidgetAnimationRename(WidgetBlueprint, NewName.ToString(), ErrorMessage))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RenameWidgetAnimation: %s"), *ErrorMessage.ToString()));
+		return false;
+	}
+
+	{
+		const FScopedTransaction Transaction(LOCTEXT("RenameAnimation", "Rename Animation"));
+		SetWidgetAnimationName(Animation, NewName.ToString());
+		WidgetBlueprint->OnVariableRenamed(OldName, NewName);
+		FBlueprintEditorUtils::ReplaceVariableReferences(WidgetBlueprint, OldName, NewName);
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::SetWidgetAnimationDisplayLabel(UWidgetAnimation* Animation, const FString& DisplayLabel)
+{
+	if (!Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationDisplayLabel: Animation is required."));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetAnimDisplayLabel", "Set Widget Animation Display Label"));
+	Animation->Modify();
+	Animation->SetDisplayLabel(DisplayLabel);
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::SetWidgetAnimationLength(UWidgetAnimation* Animation, float LengthSeconds)
+{
+	if (!Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: Animation is required."));
+		return false;
+	}
+
+	if (!UE::UMGEditor::Private::IsValidWidgetAnimationLength(LengthSeconds))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: LengthSeconds must be finite and > 0."));
+		return false;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetAnimationLength: Animation has no MovieScene."));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetAnimLength", "Set Widget Animation Length"));
+	// Modifying the blueprint marks the asset dirty; a transient animation has none.
+	if (UWidgetBlueprint* OwningBlueprint = Animation->GetTypedOuter<UWidgetBlueprint>())
+	{
+		OwningBlueprint->Modify();
+	}
+	MovieScene->Modify();
+	UE::UMGEditor::Private::SetWidgetAnimationPlaybackLength(*MovieScene, LengthSeconds);
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::RemoveWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	if (!UE::UMGEditor::Private::ValidateBlueprintAnimation(WidgetBlueprint, Animation, TEXT("RemoveWidgetAnimation")))
+	{
+		return false;
+	}
+
+	{
+		const FScopedTransaction Transaction(LOCTEXT("DeleteAnimationTransaction", "Delete Animation"));
+		WidgetBlueprint->Modify();
+		const FName RemovedAnimationName = Animation->GetFName();
+		// The transient package frees the name for a new animation at once.
+		Animation->Rename(nullptr, GetTransientPackage());
+		WidgetBlueprint->Animations.Remove(Animation);
+		WidgetBlueprint->OnVariableRemoved(RemovedAnimationName);
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+	if (FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint))
+	{
+		BlueprintEditor->NotifyWidgetAnimListChanged();
+		if (BlueprintEditor->GetCurrentAnimation() == Animation)
+		{
+			BlueprintEditor->ChangeViewedAnimation(*UWidgetAnimation::GetNullAnimation());
+		}
+	}
+	return true;
+}
+
+UWidgetAnimation* UWidgetBlueprintEditorSubsystem::CreateWidgetAnimationDuplicate(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	UWidgetAnimation* NewAnimation = DuplicateObject<UWidgetAnimation>(
+		Animation,
+		WidgetBlueprint,
+		MakeUniqueObjectName(WidgetBlueprint, UWidgetAnimation::StaticClass(), Animation->GetFName()));
+
+	NewAnimation->MovieScene->Rename(*NewAnimation->GetName(), nullptr, REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
+	NewAnimation->SetDisplayLabel(NewAnimation->GetName());
+	return NewAnimation;
+}
+
+void UWidgetBlueprintEditorSubsystem::AddWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	WidgetBlueprint->Modify();
+	WidgetBlueprint->Animations.Add(Animation);
+	WidgetBlueprint->OnVariableAdded(Animation->GetFName());
+
+	if (FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint))
+	{
+		BlueprintEditor->NotifyWidgetAnimListChanged();
+	}
+}
+
+UWidgetAnimation* UWidgetBlueprintEditorSubsystem::DuplicateWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	if (!UE::UMGEditor::Private::ValidateBlueprintAnimation(WidgetBlueprint, Animation, TEXT("DuplicateWidgetAnimation")))
+	{
+		return nullptr;
+	}
+
+	UWidgetAnimation* NewAnimation = nullptr;
+	{
+		const FScopedTransaction Transaction(LOCTEXT("DuplicateAnimation", "Duplicate Animation"));
+		NewAnimation = CreateWidgetAnimationDuplicate(WidgetBlueprint, Animation);
+		AddWidgetAnimation(WidgetBlueprint, NewAnimation);
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return NewAnimation;
+}
+
+bool UWidgetBlueprintEditorSubsystem::MoveWidgetAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, int32 NewIndex)
+{
+	if (!UE::UMGEditor::Private::ValidateBlueprintAnimation(WidgetBlueprint, Animation, TEXT("MoveWidgetAnimation")))
+	{
+		return false;
+	}
+
+	if (!WidgetBlueprint->Animations.IsValidIndex(NewIndex))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("MoveWidgetAnimation: NewIndex %d is out of range [0, %d]."), NewIndex, WidgetBlueprint->Animations.Num() - 1));
+		return false;
+	}
+
+	if (WidgetBlueprint->Animations[NewIndex] == Animation)
+	{
+		return true;
+	}
+
+	{
+		const FScopedTransaction Transaction(LOCTEXT("MoveAnimation", "Move Animation"));
+		WidgetBlueprint->Modify();
+		WidgetBlueprint->Animations.Remove(Animation);
+		WidgetBlueprint->Animations.Insert(Animation, NewIndex);
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+	if (FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint))
+	{
+		BlueprintEditor->NotifyWidgetAnimListChanged();
+	}
+	return true;
+}
+
+FMovieSceneBindingProxy UWidgetBlueprintEditorSubsystem::AddWidgetToAnimation(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation, UObject* ObjectToBind)
+{
+	if (!WidgetBlueprint || !Animation || !ObjectToBind)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: WidgetBlueprint, Animation and ObjectToBind are required."));
+		return FMovieSceneBindingProxy();
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: Animation has no MovieScene."));
+		return FMovieSceneBindingProxy();
+	}
+
+	FString BindingDisplayName;
+	if (const UPanelSlot* Slot = Cast<UPanelSlot>(ObjectToBind))
+	{
+		if (!Slot->Content)
+		{
+			UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: Cannot bind an empty UPanelSlot (Content is null)."));
+			return FMovieSceneBindingProxy();
+		}
+		BindingDisplayName = Slot->Content->GetName();
+	}
+	else if (const UWidget* Widget = Cast<UWidget>(ObjectToBind))
+	{
+		BindingDisplayName = Widget->GetName();
+	}
+	else
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: ObjectToBind must be a UWidget or a UPanelSlot."));
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!UE::PropertyEditor::IsClassAllowed(ObjectToBind->GetClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddWidgetToAnimation: '%s' is not permitted in this project."), *ObjectToBind->GetClass()->GetName()));
+		return FMovieSceneBindingProxy();
+	}
+
+	// Bindings resolve by name against the user widget's own tree at runtime, so a widget of another blueprint never resolves.
+	if (!ObjectToBind->IsIn(WidgetBlueprint))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("AddWidgetToAnimation: '%s' does not belong to '%s'; cross-blueprint bindings won't resolve at runtime. Bind a widget or slot from this Widget Blueprint instead."),
+			*ObjectToBind->GetName(), *WidgetBlueprint->GetName()));
+		return FMovieSceneBindingProxy();
+	}
+
+	if (!WidgetBlueprint->GeneratedClass || !WidgetBlueprint->GeneratedClass->IsChildOf(UUserWidget::StaticClass()))
+	{
+		FKismetEditorUtilities::CompileBlueprint(WidgetBlueprint);
+	}
+	if (!WidgetBlueprint->GeneratedClass || !WidgetBlueprint->GeneratedClass->IsChildOf(UUserWidget::StaticClass()))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: Widget Blueprint has no valid UUserWidget GeneratedClass (compile failed?)."));
+		return FMovieSceneBindingProxy();
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("AddWidgetToAnimation", "Add widget to animation"));
+	WidgetBlueprint->Modify();
+	Animation->Modify();
+	MovieScene->Modify();
+
+	const FGuid NewGuid = MovieScene->AddPossessable(BindingDisplayName, ObjectToBind->GetClass());
+	if (!NewGuid.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("AddWidgetToAnimation: MovieScene::AddPossessable returned an invalid GUID."));
+		return FMovieSceneBindingProxy();
+	}
+
+	// The context only tells a root widget binding apart and the binding entry is name based, so the CDO is enough.
+	UUserWidget* BindingContext = WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>();
+	Animation->BindPossessableObject(NewGuid, *ObjectToBind, BindingContext);
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+	return FMovieSceneBindingProxy(NewGuid, Animation);
+}
+
+TArray<FMovieSceneBindingProxy> UWidgetBlueprintEditorSubsystem::GetWidgetAnimationBindings(UWidgetAnimation* Animation)
+{
+	TArray<FMovieSceneBindingProxy> Result;
+	if (!Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetAnimationBindings: Animation is required."));
+		return Result;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		return Result;
+	}
+
+	const int32 PossessableCount = MovieScene->GetPossessableCount();
+	Result.Reserve(PossessableCount);
+	for (int32 Index = 0; Index < PossessableCount; ++Index)
+	{
+		Result.Emplace(MovieScene->GetPossessable(Index).GetGuid(), Animation);
+	}
+	return Result;
+}
+
+bool UWidgetBlueprintEditorSubsystem::RemoveWidgetBinding(UWidgetAnimation* Animation, FGuid BindingGuid)
+{
+	if (!Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetBinding: Animation is required."));
+		return false;
+	}
+
+	if (!BindingGuid.IsValid())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetBinding: BindingGuid is invalid."));
+		return false;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		return false;
+	}
+
+	if (!MovieScene->FindPossessable(BindingGuid))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("RemoveWidgetBinding: BindingGuid does not match an existing binding on this animation."));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("RemoveWidgetBinding", "Remove Widget Binding"));
+	Animation->Modify();
+	MovieScene->Modify();
+	Animation->UnbindPossessableObjects(BindingGuid);
+	MovieScene->RemovePossessable(BindingGuid);
+	return true;
+}
+
+TArray<FWidgetAnimationBindingInfo> UWidgetBlueprintEditorSubsystem::GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	TArray<FWidgetAnimationBindingInfo> Result;
+	if (!WidgetBlueprint || !Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetAnimationBindingInfos: WidgetBlueprint and Animation are required."));
+		return Result;
+	}
+
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		return Result;
+	}
+
+	// A child Widget Blueprint with no root widget of its own uses its parent's widget tree.
+	const UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
+	const UWidgetBlueprint* Ancestor = WidgetBlueprint;
+	while ((!WidgetTree || !WidgetTree->RootWidget) && Ancestor)
+	{
+		Ancestor = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Ancestor->ParentClass));
+		if (Ancestor)
+		{
+			WidgetTree = Ancestor->WidgetTree;
+		}
+	}
+
+	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+	{
+		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
+		FWidgetAnimationBindingInfo& Info = Result.Emplace_GetRef();
+		Info.Binding = FMovieSceneBindingProxy(Possessable.GetGuid(), Animation);
+
+		// One possessable can be bound to several widgets, so every entry for its GUID counts.
+		bool bHasBindingEntry = false;
+		for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
+		{
+			if (Binding.AnimationGuid != Possessable.GetGuid())
+			{
+				continue;
+			}
+
+			if (!bHasBindingEntry)
+			{
+				Info.WidgetName = Binding.WidgetName;
+				Info.SlotWidgetName = Binding.SlotWidgetName;
+				Info.bIsRootWidget = Binding.bIsRootWidget;
+				bHasBindingEntry = true;
+			}
+
+			// The root binding animates the user widget itself, which always exists.
+			if (Binding.bIsRootWidget || (WidgetTree && WidgetTree->FindWidget(Binding.WidgetName)))
+			{
+				Info.bWidgetExists = true;
+			}
+		}
+
+		if (!bHasBindingEntry)
+		{
+			// Without a binding entry the possessable resolves no widget, even if a widget has its name.
+			Info.WidgetName = FName(*Possessable.GetName());
+		}
+	}
+	return Result;
+}
+
+FWidgetAnimation2DTransformChannels UWidgetBlueprintEditorSubsystem::GetTransformMask2D(UMovieScene2DTransformSection* Section)
+{
+	FWidgetAnimation2DTransformChannels Result;
+	if (!Section)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetTransformMask2D: Section is required."));
+		return Result;
+	}
+
+	const EMovieScene2DTransformChannel Channels = Section->GetMask().GetChannels();
+	Result.bTranslationX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::TranslationX);
+	Result.bTranslationY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::TranslationY);
+	Result.bRotation = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::Rotation);
+	Result.bScaleX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ScaleX);
+	Result.bScaleY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ScaleY);
+	Result.bShearX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ShearX);
+	Result.bShearY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ShearY);
+	return Result;
+}
+
+bool UWidgetBlueprintEditorSubsystem::SetTransformMask2D(UMovieScene2DTransformSection* Section, const FWidgetAnimation2DTransformChannels& Channels)
+{
+	if (!Section)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetTransformMask2D: Section is required."));
+		return false;
+	}
+
+	const TPair<bool, EMovieScene2DTransformChannel> ChannelStates[] =
+	{
+		{ Channels.bTranslationX, EMovieScene2DTransformChannel::TranslationX },
+		{ Channels.bTranslationY, EMovieScene2DTransformChannel::TranslationY },
+		{ Channels.bRotation, EMovieScene2DTransformChannel::Rotation },
+		{ Channels.bScaleX, EMovieScene2DTransformChannel::ScaleX },
+		{ Channels.bScaleY, EMovieScene2DTransformChannel::ScaleY },
+		{ Channels.bShearX, EMovieScene2DTransformChannel::ShearX },
+		{ Channels.bShearY, EMovieScene2DTransformChannel::ShearY },
+	};
+
+	EMovieScene2DTransformChannel Mask = EMovieScene2DTransformChannel::None;
+	for (const TPair<bool, EMovieScene2DTransformChannel>& ChannelState : ChannelStates)
+	{
+		if (ChannelState.Key)
+		{
+			Mask |= ChannelState.Value;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetTransformMask2D", "Set 2D Transform Active Channels"));
+	Section->Modify();
+	// SetMask also drops the channel proxy, so the section's channel list rebuilds with the new mask.
+	Section->SetMask(FMovieScene2DTransformMask(Mask));
+	return true;
+}
+
+bool UWidgetBlueprintEditorSubsystem::SetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track, const TArray<FName>& BrushPropertyPath)
+{
+	if (!Track)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetMaterialTrackBrushPropertyPath: Track is required."));
+		return false;
+	}
+
+	if (BrushPropertyPath.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetMaterialTrackBrushPropertyPath: BrushPropertyPath is required."));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetWidgetMaterialTrackBrushPropertyPath", "Set Widget Material Track Brush Property Path"));
+	Track->Modify();
+	Track->SetBrushPropertyNamePath(BrushPropertyPath);
+	return true;
+}
+
+TArray<FName> UWidgetBlueprintEditorSubsystem::GetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track)
+{
+	if (!Track)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetMaterialTrackBrushPropertyPath: Track is required."));
+		return TArray<FName>();
+	}
+	return Track->GetBrushPropertyNamePath();
 }
 
 // ============================================================================
