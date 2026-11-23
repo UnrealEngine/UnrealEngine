@@ -90,9 +90,9 @@ public:
 	{
 	}
 	[[nodiscard]] UE_STRING_CLASS(UE_STRING_CLASS&&) = default;
-	[[nodiscard]] UE_STRING_CLASS(const UE_STRING_CLASS&) = default;
+	[[nodiscard]] CORE_API UE_STRING_CLASS(const UE_STRING_CLASS& Other);
 	UE_STRING_CLASS& operator=(UE_STRING_CLASS&&) = default;
-	UE_STRING_CLASS& operator=(const UE_STRING_CLASS&) = default;
+	CORE_API UE_STRING_CLASS& operator=(const UE_STRING_CLASS& Other);
 
 	/**
 	 * Create a copy of the Other string with extra space for characters at the end of the string
