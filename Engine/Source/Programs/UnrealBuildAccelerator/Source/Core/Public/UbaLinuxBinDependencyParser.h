@@ -57,7 +57,6 @@ namespace uba
 		TCV("libthread_db.so"),
 		TCV("libmvec.so"),
 		TCV("libBrokenLocale.so"),
-		TCV("libnss_"),           // prefix: libnss_files.so.2, libnss_dns.so.2, libnss_systemd.so.2, ...
 		TCV("libcrypt.so"),
 		// Kernel-policy / syscall coupled. libselinux deliberately omitted — AOSP sbox ships its own copy (and libpcre2), helper system copy may ABI-mismatch.
 		TCV("libcap.so"),
@@ -111,11 +110,24 @@ namespace uba
 	inline bool IsKnownSystemFile(const tchar* fileName)
 	{
 		StringView file = ToView(fileName);
+		if (file.StartsWith(TCV("libnss_"), false))
+			return true;
+
+		// Strip numeric SONAME versions before comparing the library name.
+		while (file.count)
+		{
+			u32 end = file.count;
+			while (end && file[end - 1] >= '0' && file[end - 1] <= '9')
+				--end;
+			if (end == file.count || !end || file[end - 1] != '.')
+				break;
+			file.count = end - 1;
+		}
 		for (auto systemFile : g_kernelBoundFiles)
-			if (file.StartsWith(systemFile.data))
+			if (file.Equals(systemFile, false))
 				return true;
 		for (auto systemFile : g_commonSystemFiles)
-			if (file.StartsWith(systemFile.data))
+			if (file.Equals(systemFile, false))
 				return true;
 		return false;
 	}

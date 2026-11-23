@@ -62,6 +62,18 @@ namespace uba
 		return CreateTestFile(path, logger, root, name, StringView((const char*)&fixture, sizeof(fixture)));
 	}
 
+	UBA_TEST(LinuxDependencies, SystemLibraryNames)
+	{
+		CHECK_TRUE(IsKnownSystemFile("libz.so"));
+		CHECK_TRUE(IsKnownSystemFile("libz.so.1.3.1"));
+		CHECK_TRUE(IsKnownSystemFile("libglib-2.0.so.0"));
+		CHECK_TRUE(IsKnownSystemFile("libnss_files.so.2"));
+		CHECK_TRUE(!IsKnownSystemFile("libZ.so.1"));
+		CHECK_TRUE(!IsKnownSystemFile("libz.software.so"));
+		CHECK_TRUE(!IsKnownSystemFile("libz.so.private.1"));
+		return true;
+	}
+
 	UBA_TEST(LinuxDependencies, IncludeSystemImports)
 	{
 		StringBuffer<> path;
