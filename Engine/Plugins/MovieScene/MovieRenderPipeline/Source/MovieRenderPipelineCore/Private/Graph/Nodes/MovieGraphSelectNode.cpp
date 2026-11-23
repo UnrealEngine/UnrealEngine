@@ -7,8 +7,6 @@
 #include "Graph/MovieGraphPin.h"
 #include "Graph/MovieGraphUtils.h"
 #include "Kismet/KismetSystemLibrary.h"
-#include "Misc/Char.h"
-#include "Misc/CString.h"
 #include "Styling/AppStyle.h"
 #include "UObject/NameTypes.h"
 
@@ -386,81 +384,37 @@ void UMovieGraphSelectNode::SetDataType(const EMovieGraphValueType ValueType, UO
 
 namespace UE::MovieGraph::SelectNode::Private
 {
-	FString GetValueTypeName(const EMovieGraphValueType InValueType)
-	{
-		return StaticEnum<EMovieGraphValueType>()->GetNameStringByValue(static_cast<int64>(InValueType));
-	}
-
 	/**
 	 * Parses a value in the string format used by SetOptions() and SetSelectedOption(). Bool, Byte, Int32, Int64, and Enum values are returned
 	 * in OutIntegerValue. Name values must fit within FName's length limit. String and Text values are used as-is.
 	 */
 	bool ParseValue(const EMovieGraphValueType InValueType, const UEnum* InEnum, const FString& InString, int64& OutIntegerValue)
 	{
-		// Accepts an optional "-" followed by digits. Values outside [InMin, InMax] are rejected, including ones too large for int64.
-		auto ParseInteger = [&InString, &OutIntegerValue](const int64 InMin, const int64 InMax)
-		{
-			const TCHAR* Start = *InString;
-			const bool bIsNegative = *Start == TEXT('-');
-			const TCHAR* Digits = Start + (bIsNegative ? 1 : 0);
-			if (!FChar::IsDigit(*Digits))
-			{
-				return false;
-			}
-
-			TCHAR* End = nullptr;
-			const uint64 Magnitude = FCString::Strtoui64(Digits, &End, 10);
-			// Unsigned overflow saturates to MAX_uint64, above either signed magnitude limit.
-			const uint64 MaxMagnitude = static_cast<uint64>(MAX_int64) + (bIsNegative ? 1 : 0);
-			if (End != Start + InString.Len() || Magnitude > MaxMagnitude)
-			{
-				return false;
-			}
-
-			if (bIsNegative)
-			{
-				OutIntegerValue = Magnitude == MaxMagnitude ? MIN_int64 : -static_cast<int64>(Magnitude);
-			}
-			else
-			{
-				OutIntegerValue = static_cast<int64>(Magnitude);
-			}
-			return OutIntegerValue >= InMin && OutIntegerValue <= InMax;
-		};
-
 		OutIntegerValue = 0;
 		switch (InValueType)
 		{
 		case EMovieGraphValueType::Bool:
-			OutIntegerValue = InString.Equals(TEXT("true"), ESearchCase::IgnoreCase) ? 1 : 0;
-			return InString.Equals(TEXT("true"), ESearchCase::IgnoreCase) || InString.Equals(TEXT("false"), ESearchCase::IgnoreCase);
+			{
+				bool bValue = false;
+				const bool bIsValid = UE::MovieGraph::ParseBool(InString, bValue);
+				OutIntegerValue = bValue ? 1 : 0;
+				return bIsValid;
+			}
 
 		case EMovieGraphValueType::Byte:
-			return ParseInteger(MIN_uint8, MAX_uint8);
+			return UE::MovieGraph::ParseInteger(InString, OutIntegerValue) && (OutIntegerValue >= MIN_uint8) && (OutIntegerValue <= MAX_uint8);
 
 		case EMovieGraphValueType::Int32:
-			return ParseInteger(MIN_int32, MAX_int32);
+			return UE::MovieGraph::ParseInteger(InString, OutIntegerValue) && (OutIntegerValue >= MIN_int32) && (OutIntegerValue <= MAX_int32);
 
 		case EMovieGraphValueType::Int64:
-			return ParseInteger(MIN_int64, MAX_int64);
+			return UE::MovieGraph::ParseInteger(InString, OutIntegerValue);
 
 		case EMovieGraphValueType::Enum:
-			if (!InEnum)
-			{
-				return false;
-			}
-
-			// Accept either the enumerator's name or its display name
-			OutIntegerValue = InEnum->GetValueByNameString(InString);
-			for (int32 Index = 0; (OutIntegerValue == INDEX_NONE) && (Index < InEnum->NumEnums()); ++Index)
-			{
-				if (InEnum->GetDisplayNameTextByIndex(Index).ToString() == InString)
-				{
-					OutIntegerValue = InEnum->GetValueByIndex(Index);
-				}
-			}
-			// Pin generation and evaluation both store enum values as bytes.
-			return (OutIntegerValue >= MIN_uint8) && (OutIntegerValue <= MAX_uint8);
+			// Pin generation and evaluation both store enum values as bytes. Options become pin labels and are returned by the getters as
+			// enumerator names, so a combination of flags (which has no single name) isn't a valid option.
+			return UE::MovieGraph::ParseEnum(InString, InEnum, OutIntegerValue) && InEnum->IsValidEnumValue(OutIntegerValue)
+				&& (OutIntegerValue >= MIN_uint8) && (OutIntegerValue <= MAX_uint8);
 
 		case EMovieGraphValueType::Name:
 			return InString.Len() < NAME_SIZE;
@@ -501,7 +455,7 @@ void UMovieGraphSelectNode::SetOptions(const TArray<FString>& InOptions)
 	if (!IsDataTypeSupported(ValueType))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The node's data type (%s) is not supported; call SetDataType() first."),
-			__FUNCTION__, *GetValueTypeName(ValueType)));
+			__FUNCTION__, *UE::MovieGraph::GetValueTypeName(ValueType)));
 		return;
 	}
 
@@ -515,7 +469,7 @@ void UMovieGraphSelectNode::SetOptions(const TArray<FString>& InOptions)
 		int64 IntegerValue = 0;
 		if (!ParseValue(ValueType, Enum, Option, IntegerValue))
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: '%s' is not a valid %s option."), __FUNCTION__, *Option, *GetValueTypeName(ValueType)));
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: '%s' is not a valid %s option."), __FUNCTION__, *Option, *UE::MovieGraph::GetValueTypeName(ValueType)));
 			return;
 		}
 
@@ -661,14 +615,14 @@ void UMovieGraphSelectNode::SetSelectedOption(const FString& InSelectedOption)
 	if (!IsDataTypeSupported(ValueType))
 	{
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: The node's data type (%s) is not supported; call SetDataType() first."),
-			__FUNCTION__, *GetValueTypeName(ValueType)));
+			__FUNCTION__, *UE::MovieGraph::GetValueTypeName(ValueType)));
 		return;
 	}
 
 	int64 IntegerValue = 0;
 	if (!ParseValue(ValueType, Enum, InSelectedOption, IntegerValue))
 	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: '%s' is not a valid %s value."), __FUNCTION__, *InSelectedOption, *GetValueTypeName(ValueType)));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%hs: '%s' is not a valid %s value."), __FUNCTION__, *InSelectedOption, *UE::MovieGraph::GetValueTypeName(ValueType)));
 		return;
 	}
 

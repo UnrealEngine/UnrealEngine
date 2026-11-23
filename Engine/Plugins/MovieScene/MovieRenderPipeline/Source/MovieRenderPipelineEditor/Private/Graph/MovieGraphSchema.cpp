@@ -2,9 +2,11 @@
 
 #include "MovieGraphSchema.h"
 
+#include "Algo/AnyOf.h"
 #include "EdGraphSchema_K2.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/Nodes/MovieGraphInputNode.h"
+#include "Graph/Nodes/MovieGraphOperatorNode.h"
 #include "Graph/Nodes/MovieGraphOutputNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
@@ -55,6 +57,33 @@ const FText FMovieGraphSchemaAction::GlobalVariablesCategory = LOCTEXT("GlobalVa
 
 namespace UE::MovieGraph::Private
 {
+	/** Determines whether an operator offered by the creation menu can wire to the dragged pin. */
+	bool CanConnectOperatorToPin(const UMovieGraphOperatorNode* InOperator, const UMovieGraphPin* InPin, const EEdGraphPinDirection InDirection)
+	{
+		if (InPin->Properties.bIsBranch)
+		{
+			return false;
+		}
+
+		if (InPin->Properties.bIsWildcard)
+		{
+			return true;
+		}
+
+		// The new node adopts the pin's type before its editor pins are created (see FMovieGraphSchemaAction_NewNode::PerformAction())
+		if (InOperator->CanAdoptPinType(InPin))
+		{
+			return true;
+		}
+
+		const TArray<FMovieGraphPinProperties> OperatorPins = (InDirection == EGPD_Input)
+			? InOperator->GetOutputPinProperties() : InOperator->GetInputPinProperties();
+		return Algo::AnyOf(OperatorPins, [InPin](const FMovieGraphPinProperties& Properties)
+		{
+			return !Properties.bIsBranch && (Properties.Type == InPin->Properties.Type) && (Properties.TypeObject == InPin->Properties.TypeObject);
+		});
+	}
+
 	UMovieGraphNode* GetGraphNodeFromEdPin(const UEdGraphPin* InPin)
 	{
 		if (!InPin)
@@ -430,6 +459,11 @@ void UMovieGraphSchema::GetGraphContextActions(FGraphContextMenuBuilder& Context
 				{
 					bCanAppearInMenu = true;
 				}
+				else if (PipelineNodeClass->IsChildOf<UMovieGraphOperatorNode>())
+				{
+					bCanAppearInMenu = (ContextMenuBuilder.FromPin->PinType.ContainerType == EPinContainerType::None)
+						&& UE::MovieGraph::Private::CanConnectOperatorToPin(CastChecked<UMovieGraphOperatorNode>(PipelineNode), FromGraphPin, ContextMenuBuilder.FromPin->Direction);
+				}
 				else
 				{
 					bCanAppearInMenu = bBranchRestrictionIsOk && (ContextMenuBuilder.FromPin->PinType.PinCategory == PC_Branch);
@@ -529,6 +563,9 @@ bool UMovieGraphSchema::TryCreateConnection(UEdGraphPin* InA, UEdGraphPin* InB) 
 		//{
 		//	RuntimeNodeB->ReconstructNode();
 		//}
+
+		// Node titles can describe their connections (eg, an operator shows a connected input by name instead of its value)
+		ForceVisualizationCacheClear();
 	}
 
 	return bModified;
@@ -562,6 +599,8 @@ void UMovieGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNodeNot
 	{
 		RuntimeGraph->RemoveOutboundEdges(RuntimeNode, TargetPin.PinName);
 	}
+
+	ForceVisualizationCacheClear();
 }
 
 void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* TargetPin) const
@@ -588,6 +627,8 @@ void UMovieGraphSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UEdGraphPin* 
 	check(RuntimeGraph);
 
 	RuntimeGraph->RemoveLabeledEdge(SourceRuntimeNode, SourcePin->PinName, TargetRuntimeNode, TargetPin->PinName);
+
+	ForceVisualizationCacheClear();
 }
 
 FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const FName& InPinSubCategory)
@@ -786,6 +827,12 @@ UEdGraphNode* FMovieGraphSchemaAction_NewNode::PerformAction(UEdGraph* ParentGra
 	ParentGraph->Modify();
 
 	UMovieGraphNode* RuntimeNode = RuntimeGraph->ConstructRuntimeNode<UMovieGraphNode>(NodeClass);
+
+	// Nodes whose pin types can change adopt the dragged pin's type before their editor pins are created, so they can be autowired below
+	if (const UMovieGraphPin* FromGraphPin = FromPin ? UE::MovieGraph::Private::GetGraphPinFromEdPin(FromPin) : nullptr)
+	{
+		RuntimeNode->AdoptPinType(FromGraphPin);
+	}
 
 	// Now create the editor graph node
 	FGraphNodeCreator<UMoviePipelineEdGraphNode> NodeCreator(*ParentGraph);

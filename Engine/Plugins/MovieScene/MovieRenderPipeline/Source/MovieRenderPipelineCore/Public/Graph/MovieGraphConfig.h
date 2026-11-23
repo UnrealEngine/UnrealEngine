@@ -451,6 +451,19 @@ struct FMovieGraphEvaluationContext_VisitedNodeInfo
 	TSet<TObjectPtr<UMovieGraphNode>> VisitedNodes;
 };
 
+/** Identifies an output value being resolved within one invocation of its owning graph. */
+USTRUCT()
+struct FMovieGraphValueResolutionEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<const UMovieGraphNode> Node;
+
+	UPROPERTY()
+	TArray<TObjectPtr<const UMovieGraphSubgraphNode>> SubgraphStack;
+};
+
 /**
 * This stores short-term information needed during traversal of the graph
 * such as disabled nodes, already visited nodes, etc. This information is
@@ -487,6 +500,13 @@ public:
 	*/
 	UPROPERTY()
 	TArray<TObjectPtr<const UMovieGraphSubgraphNode>> SubgraphStack;
+
+	/**
+	 * The output values currently being resolved, outermost first. The subgraph stack distinguishes repeated uses of the same graph asset
+	 * so that only returning to a node within the same invocation is treated as a cycle.
+	 */
+	UPROPERTY(Transient)
+	TArray<FMovieGraphValueResolutionEntry> ValueResolutionStack;
 
 	/**
 	 * Whether a circular graph reference was found during traversal.
