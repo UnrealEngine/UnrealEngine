@@ -57,6 +57,7 @@ UReplicationGraph::InitConnectionGraphNodes
 
 #define UE_API REPLICATIONGRAPH_API
 
+class APlayerController;
 struct FReplicationGraphDestructionSettings;
 
 typedef TObjectKey<class UNetReplicationGraphConnection> FRepGraphConnectionKey;
@@ -1061,6 +1062,17 @@ public:
 
 	/** Print the Net Culling Distance of all actors in the RepGraph. When a connection is specified will also output the cull distance in the connection info list*/
 	UE_API void DebugPrintCullDistances(UNetReplicationGraphConnection* SpecificConnection=nullptr) const;
+
+	/**
+	 * Logs the server Actor's replication to LogReplicationGraph, only on PlayerController's connection if given. A null Actor clears. Logs nothing in Shipping.
+	 * Net.RepGraph.SetDebugActor and the Net.RepGraph.ConditionalPairName threshold replace this actor. Actors that Net.RepGraph.ConditionalBreakpointActorName matches also log, on every connection.
+	 */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API void SetLoggedActor(AActor* Actor, APlayerController* PlayerController = nullptr);
+
+	/** Returns the logged actor, and the controller of its connection or null when it logs on every connection. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph|Debugging")
+	static UE_API AActor* GetLoggedActor(APlayerController*& OutPlayerController);
 
 	/** Prioritization Constants: these affect how the final priority of an actor is calculated in the prioritize phase */
 	struct FPrioritizationConstants
