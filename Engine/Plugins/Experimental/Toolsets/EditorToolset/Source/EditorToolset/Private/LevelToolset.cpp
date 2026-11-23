@@ -49,7 +49,6 @@
 #include "WorldPartition/ActorDescContainerInstanceCollection.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "WorldPartition/DataLayer/DataLayerInstance.h"
-#include "WorldPartition/LoaderAdapter/LoaderAdapterActorList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
@@ -80,36 +79,6 @@ namespace
 			AVolumetricCloud::StaticClass(),
 		};
 		return Classes;
-	}
-
-	// UWorldPartitionBlueprintLibrary::GetActorDescs/LoadActors/UnloadActors are UFUNCTIONs on a
-	// UCLASS(MinimalAPI) library with no per-function export macro, so calling them directly from
-	// another module is a link error (LNK2019) even though Blueprint/Python reach them fine via
-	// reflection. Reimplemented below against the exported building blocks it itself uses
-	// internally (UWorld::GetWorldPartition, FLoaderAdapterActorList, and FActorDesc's own exported
-	// FWorldPartitionActorDescInstance constructor), including the same OnWorldPartitionUninitialized
-	// cleanup the original registers: ILoaderAdapter::RegisterDelegates subscribes each adapter to a
-	// global, cross-world refresh broadcast, so an entry left in this map after its WorldPartition is
-	// destroyed (e.g. a map change) would still be reachable from a later data layer refresh through
-	// its now-dangling UWorld pointer.
-	TMap<UWorldPartition*, TUniquePtr<FLoaderAdapterActorList>>& LoaderAdapterMap()
-	{
-		static TMap<UWorldPartition*, TUniquePtr<FLoaderAdapterActorList>> Map;
-		return Map;
-	}
-
-	FDelegateHandle& OnWorldPartitionUninitializedHandle()
-	{
-		static FDelegateHandle Handle;
-		return Handle;
-	}
-
-	void OnWorldPartitionUninitialized(UWorldPartition* WorldPartition)
-	{
-		if (LoaderAdapterMap().Remove(WorldPartition) && LoaderAdapterMap().IsEmpty())
-		{
-			WorldPartition->GetWorld()->OnWorldPartitionUninitialized().Remove(OnWorldPartitionUninitializedHandle());
-		}
 	}
 
 	// Null during PIE, when the editor world and its World Partition descriptors can't be queried.
@@ -423,36 +392,6 @@ namespace
 		return false;
 	}
 
-	// Resolves instance guids to handles the loader adapter can act on. Only the main World Partition's
-	// containers qualify; a handle into a level instance's container would dangle once it unloads.
-	TMap<FGuid, FWorldPartitionHandle> FindActorDescHandles(const TSet<FGuid>& InstanceGuids)
-	{
-		TMap<FGuid, FWorldPartitionHandle> Handles;
-		UWorld* World = ResolveEditorWorld();
-		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-		if (!WorldPartition || InstanceGuids.IsEmpty())
-		{
-			return Handles;
-		}
-		WorldPartition->ForEachActorDescContainerInstance(
-			[&](UActorDescContainerInstance* ContainerInstance)
-			{
-				ForEachContainerInstanceActorDesc(ContainerInstance,
-					[&](UActorDescContainerInstance* Container, const FWorldPartitionActorDescInstance& DescInstance)
-					{
-						const FGuid InstanceGuid = Container->GetContainerID().GetActorGuid(DescInstance.GetGuid());
-						const UWorldPartition* ContainerWorldPartition = Container->GetOuterWorldPartition();
-						if (ContainerWorldPartition && ContainerWorldPartition->IsMainWorldPartition()
-							&& InstanceGuids.Contains(InstanceGuid) && !Handles.Contains(InstanceGuid))
-						{
-							Handles.Emplace(InstanceGuid, FWorldPartitionHandle(Container, DescInstance.GetGuid()));
-						}
-					});
-			},
-			/*bRecursive=*/true);
-		return Handles;
-	}
-
 	// Returns the first descriptor Find returns from the editor world's containers, or null if there is none.
 	const FWorldPartitionActorDescInstance* FindInContainerInstances(
 		TFunctionRef<const FWorldPartitionActorDescInstance*(UActorDescContainerInstance*)> Find)
@@ -510,38 +449,6 @@ namespace
 				}
 				return nullptr;
 			});
-	}
-
-	void LoadWorldPartitionActors(const TArray<FWorldPartitionHandle>& Handles)
-	{
-		UWorld* World = ResolveEditorWorld();
-		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-		if (!WorldPartition)
-		{
-			return;
-		}
-		if (LoaderAdapterMap().IsEmpty())
-		{
-			OnWorldPartitionUninitializedHandle() =
-				World->OnWorldPartitionUninitialized().AddStatic(&OnWorldPartitionUninitialized);
-		}
-		TUniquePtr<FLoaderAdapterActorList>& Adapter = LoaderAdapterMap().FindOrAdd(WorldPartition);
-		if (!Adapter)
-		{
-			Adapter = MakeUnique<FLoaderAdapterActorList>(World);
-		}
-		Adapter->AddActors(Handles);
-	}
-
-	void UnloadWorldPartitionActors(const TArray<FWorldPartitionHandle>& Handles)
-	{
-		UWorld* World = ResolveEditorWorld();
-		UWorldPartition* WorldPartition = World ? World->GetWorldPartition() : nullptr;
-		TUniquePtr<FLoaderAdapterActorList>* Adapter = WorldPartition ? LoaderAdapterMap().Find(WorldPartition) : nullptr;
-		if (Adapter && *Adapter)
-		{
-			(*Adapter)->RemoveActors(Handles);
-		}
 	}
 }
 
@@ -669,95 +576,6 @@ TArray<FActorDesc> ULevelToolset::FindActors(const FActorSearchFilter& Filter)
 		Descs.Append(QueryUnloadedActors(Filter.Name, ActorType, Filter.Bounds, DataLayerPath));
 	}
 	return Descs;
-}
-
-TArray<AActor*> ULevelToolset::LoadActors(const TArray<FActorDesc>& Actors)
-{
-	// Skip actors that are already resident so loading doesn't churn them (e.g. a committed level
-	// instance's contents).
-	TSet<FGuid> Requested;
-	for (const FActorDesc& Desc : Actors)
-	{
-		Requested.Add(GetInstanceGuid(Desc));
-	}
-	TMap<FGuid, AActor*> LoadedActors = FindLoadedActors(Requested);
-	TSet<FGuid> ToLoad;
-	for (const FGuid& InstanceGuid : Requested)
-	{
-		if (!LoadedActors.Contains(InstanceGuid))
-		{
-			ToLoad.Add(InstanceGuid);
-		}
-	}
-	if (!ToLoad.IsEmpty())
-	{
-		if (IsPie())
-		{
-			UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot load actors while PIE is active."));
-			return {};
-		}
-		const TMap<FGuid, FWorldPartitionHandle> Handles = FindActorDescHandles(ToLoad);
-		TSet<FGuid> Unhandled;
-		for (const FGuid& InstanceGuid : ToLoad)
-		{
-			if (!Handles.Contains(InstanceGuid))
-			{
-				Unhandled.Add(InstanceGuid);
-			}
-		}
-		// Nothing loads unless every descriptor that isn't resident has something to load.
-		for (const FActorDesc& Desc : Actors)
-		{
-			if (!Unhandled.Contains(GetInstanceGuid(Desc)))
-			{
-				continue;
-			}
-			// Only a descriptor inside a level instance's container gets the level instance explanation.
-			UKismetSystemLibrary::RaiseScriptError(Desc.ParentInstanceGuid.Get(FGuid()).IsValid()
-				? FString::Printf(
-					TEXT("Cannot load actor %s (%s): its actors cannot be loaded individually because it is inside a level instance. "
-						"Look up the containing level instance, then load that instead."),
-					*Desc.Label.ToString(), *Desc.ActorPath.ToString())
-				: FString::Printf(TEXT("Failed to load actor %s (%s)."), *Desc.Label.ToString(), *Desc.ActorPath.ToString()));
-			return {};
-		}
-		TArray<FWorldPartitionHandle> HandleArray;
-		Handles.GenerateValueArray(HandleArray);
-		LoadWorldPartitionActors(HandleArray);
-		LoadedActors = FindLoadedActors(Requested);
-	}
-	TArray<AActor*> Loaded;
-	Loaded.Reserve(Actors.Num());
-	for (const FActorDesc& Desc : Actors)
-	{
-		AActor* const* Found = LoadedActors.Find(GetInstanceGuid(Desc));
-		AActor* Actor = Found ? *Found : nullptr;
-		if (!Actor)
-		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Failed to load actor %s (%s)."), *Desc.Label.ToString(), *Desc.ActorPath.ToString()));
-			return {};
-		}
-		Loaded.Add(Actor);
-	}
-	return Loaded;
-}
-
-void ULevelToolset::UnloadActors(const TArray<FActorDesc>& Actors)
-{
-	if (IsPie())
-	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("Cannot unload actors while PIE is active."));
-		return;
-	}
-	TSet<FGuid> InstanceGuids;
-	for (const FActorDesc& Desc : Actors)
-	{
-		InstanceGuids.Add(GetInstanceGuid(Desc));
-	}
-	TArray<FWorldPartitionHandle> Handles;
-	FindActorDescHandles(InstanceGuids).GenerateValueArray(Handles);
-	UnloadWorldPartitionActors(Handles);
 }
 
 AActor* ULevelToolset::AddToSceneFromClass(

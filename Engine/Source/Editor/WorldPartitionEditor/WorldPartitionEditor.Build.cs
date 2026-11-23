@@ -34,6 +34,7 @@ public class WorldPartitionEditor : ModuleRules
 				"Renderer",
 				"RHI",				
 				"ToolMenus",
+				"ToolsetCore",
 				"UnrealEd",
 				"WorldBrowser"
 			}
