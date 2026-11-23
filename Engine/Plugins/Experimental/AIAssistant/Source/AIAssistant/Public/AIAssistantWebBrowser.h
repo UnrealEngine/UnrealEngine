@@ -117,6 +117,7 @@ private:
 public:
 	using FOnConversationUpdated = TMulticastDelegate<void(const UE::AIAssistant::FConversationUpdateEvent&)>;
 	using FOnConversationSelectionFailed = TMulticastDelegate<void(const UE::AIAssistant::FConversationId&, const FString&)>;
+	using FOnConversationSelectionNeedsSignIn = TMulticastDelegate<void(const UE::AIAssistant::FConversationId&)>;
 	using FOnConversationSelectionSucceeded = TMulticastDelegate<void(const UE::AIAssistant::FConversationId&)>;
 
 	SLATE_BEGIN_ARGS(SAIAssistantWebBrowser) {}
@@ -172,6 +173,9 @@ public:
 
 	FOnConversationUpdated OnConversationUpdated;
 	FOnConversationSelectionFailed OnConversationSelectionFailed;
+	// Broadcast when the page rejects SelectConversation because the user has to sign in first. The browser then stops
+	// retrying, keeps the conversation desired, and requests it again when a page that replaces this one has loaded.
+	FOnConversationSelectionNeedsSignIn OnConversationSelectionNeedsSignIn;
 	// Broadcast once when the latest SelectConversation succeeds: the web API selected the conversation and the route
 	// change was sent to the page. It does not mean that the page has rendered it. A replaced (stale) selection is not
 	// reported.
@@ -325,6 +329,11 @@ private:
 	int32 DesiredConversationSelectionFailureCount = 0;
 	bool bDesiredConversationSelectionPending = false;
 	bool bDesiredConversationRetryScheduled = false;
+	// Set when the page asks for a sign-in before it selects DesiredConversationId. Later load reports of that page
+	// request nothing. After the user signs in from another browser, that page accepts the selection but still shows its
+	// sign-in, and the page load that ends its own sign-in does not keep the selected conversation. The first load
+	// report of the page that replaces it clears the flag and requests the conversation.
+	bool bDesiredConversationWaitsForPageReplacement = false;
 
 	// The embedded browser only runs when the game thread pumps it, so a frame that stalls the game thread gives the
 	// page no time to load. A frame counts toward the page load timeout for at most this long.
