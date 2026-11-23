@@ -2,12 +2,8 @@
 
 #pragma once
 
-
 #include "LumenWorldCacheSampling.ush"
-#include "../Quantization.ush"
-#include "../RandomPCG.ush"
 
-#define LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED			0xFFu
 #define LUMEN_WORLD_CACHE_ACCUMULATION_SCALE		1000.0
 
 // Debug stats written by LumenWorldCacheUpdateCS and printed by LumenWorldCacheDebugStatsCS
@@ -19,7 +15,6 @@
 #define LUMEN_WORLD_CACHE_DEBUG_STAT_NUM_EVICTED_OUT_OF_RANGE	5
 
 #if LUMEN_WORLD_CACHE_RW
-RWBuffer<uint> RWLumenWorldCacheEntryState;
 RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
 	#if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
 		RWStructuredBuffer<uint3> RWLumenWorldCacheIndirectAccumulation;
@@ -27,9 +22,6 @@ RWStructuredBuffer<uint4> RWLumenWorldCacheAccumulation;
 #endif
 
 uint LumenWorldCacheFrameIndex;
-float LumenWorldCacheMaxRayIntensity;
-float LumenWorldCachePreExposure;
-float3 LumenWorldCacheQuantizationError;
 
 float3 GetWorldCacheCellSnappedCameraRelativePosition(uint3 CellCoord, uint ClipmapIndex)
 {
@@ -38,83 +30,10 @@ float3 GetWorldCacheCellSnappedCameraRelativePosition(uint3 CellCoord, uint Clip
 	return FinestCellCoordOffset * LumenWorldCacheFirstClipmapCellSize;
 }
 
-FWorldCacheHashKey UnpackWorldCacheHashKey(uint HashKey)
-{
-	FWorldCacheHashKey Key;
-	Key.CellCoordMod256.x = BitFieldExtractU32(HashKey, 8, 0);
-	Key.CellCoordMod256.y = BitFieldExtractU32(HashKey, 8, 8);
-	Key.CellCoordMod256.z = BitFieldExtractU32(HashKey, 8, 16);
-	Key.ClipmapIndex = BitFieldExtractU32(HashKey, 5, 24);
-	Key.FaceIndex = BitFieldExtractU32(HashKey, 3, 29);
-	return Key;
-}
-
-// Key stores cell coordinates mod 256, so unwrap them into [-128, 127] cells around the cache origin cell of the key's clipmap
-int3 GetWorldCacheCellOffsetFromKey(FWorldCacheHashKey Key, uint3 CacheOriginCellCoord)
-{
-	const int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheOriginCellCoord) & 0xFF);
-	return select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
-}
-
-uint FindWorldCacheParentEntry(uint HashKey)
-{
-	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
-
-	uint ParentEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
-
-	if (Key.ClipmapIndex < LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP)
-	{
-		// Key stores cell coordinates mod 256, which loses the bit needed by the parent, so unwrap them first
-		const uint3 CacheOriginCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) >> Key.ClipmapIndex;
-		const uint3 CellCoord = CacheOriginCellCoord + uint3(GetWorldCacheCellOffsetFromKey(Key, CacheOriginCellCoord));
-
-		Key.CellCoordMod256 = (CellCoord >> 1) & 0xFF;
-		Key.ClipmapIndex += 1;
-
-		bool bCollision;
-		ParentEntryIndex = FindWorldCacheEntry(PackWorldCacheHashKey(Key), bCollision);
-	}
-
-	return ParentEntryIndex;
-}
-
-struct FWorldCacheEntryState
-{
-	uint NumFramesUnused;
-	uint NumFramesAccumulated;
-};
-
-FWorldCacheEntryState UnpackWorldCacheEntryState(uint PackedEntryState)
-{
-	FWorldCacheEntryState EntryState;
-	EntryState.NumFramesUnused = BitFieldExtractU32(PackedEntryState, 8, 0);
-	EntryState.NumFramesAccumulated = BitFieldExtractU32(PackedEntryState, 8, 8);
-	return EntryState;
-}
-
-uint PackWorldCacheEntryState(FWorldCacheEntryState EntryState)
-{
-	uint PackedEntryState = 0;
-	BitFieldSetU32(PackedEntryState, EntryState.NumFramesUnused, 8, 0);
-	BitFieldSetU32(PackedEntryState, EntryState.NumFramesAccumulated, 8, 8);
-	return PackedEntryState;
-}
-
-float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
-{
-	return QuantizeFloatColor(Lighting * LumenWorldCachePreExposure, LumenWorldCacheQuantizationError, RandomScalar);
-}
-
 #if LUMEN_WORLD_CACHE_RW
 
-FWorldCacheEntryState LoadWorldCacheEntryState(uint EntryIndex)
+uint3 QuantizeWorldCacheAccumulation(float3 PreExposedLighting)
 {
-	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[EntryIndex]);
-}
-
-uint3 QuantizeWorldCacheAccumulation(float3 Lighting)
-{
-	const float3 PreExposedLighting = Lighting * View.PreExposure;
 	return (uint3)max(PreExposedLighting * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE + 0.5, 0.0);
 }
 
@@ -123,14 +42,14 @@ float3 ResolveWorldCacheAccumulation(uint3 FixedPointLightingSum, uint Weight)
 	return float3(FixedPointLightingSum) * View.OneOverPreExposure / (Weight * LUMEN_WORLD_CACHE_ACCUMULATION_SCALE);
 }
 
-void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
+void AccumulateWorldCacheLighting(uint EntryIndex, float3 PreExposedLighting, uint Weight)
 {
 	if (Weight > 0)
 	{
 		InterlockedAdd(RWLumenWorldCacheAccumulation[EntryIndex].w, Weight);
 	}
 
-	const uint3 FixedPointLighting = QuantizeWorldCacheAccumulation(Lighting);
+	const uint3 FixedPointLighting = QuantizeWorldCacheAccumulation(PreExposedLighting);
 
 	if (FixedPointLighting.x > 0)
 	{
@@ -148,10 +67,10 @@ void AccumulateWorldCacheLighting(uint EntryIndex, float3 Lighting, uint Weight)
 	}
 }
 
-void AccumulateWorldCacheIndirectLighting(uint EntryIndex, float3 Radiance)
+void AccumulateWorldCacheIndirectLighting(uint EntryIndex, float3 PreExposedRadiance)
 {
 #if LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING
-	const uint3 FixedPointRadiance = QuantizeWorldCacheAccumulation(Radiance);
+	const uint3 FixedPointRadiance = QuantizeWorldCacheAccumulation(PreExposedRadiance);
 
 	if (FixedPointRadiance.x > 0)
 	{

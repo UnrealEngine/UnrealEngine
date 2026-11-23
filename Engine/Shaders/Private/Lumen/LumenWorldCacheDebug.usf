@@ -2,12 +2,30 @@
 
 #include "../Common.ush"
 #include "../ShaderPrint.ush"
+#include "../ComputeShaderUtils.ush"
 #include "LumenWorldCache.ush"
+#include "LumenWorldCachePathVertex.ush"
+
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_VERTICES			0
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32		1
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_32		2
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64		3
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_64		4
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_32		5
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_64		6
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_MAX_MATERIAL	7
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM			8
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_VERTEX_LIST		0
+#define LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_TILES			LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM
+
+#ifdef LumenWorldCacheDebugStatsCS
 
 StructuredBuffer<uint> DebugStats;
+StructuredBuffer<uint> MaterialSortStats;
 
 uint NumPaths;
 uint MaxBounces;
+uint MaterialSort;
 
 void BeginSection(inout FShaderPrintContext Context, FShaderPrintText Title)
 {
@@ -90,4 +108,190 @@ void LumenWorldCacheDebugStatsCS()
 	PrintCount(Context, TEXT("Samples"), NumSamples);
 	PrintAverage(Context, TEXT("SamplesPerEntry"), NumUsed > 0 ? float(NumSamples) / NumUsed : 0.0f);
 	EndSection(Context);
+
+	// Unique materials and path vertex bounding box area per wave, summed over material bounces
+	if (MaterialSort != 0)
+	{
+		const uint ListOffset = LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_VERTEX_LIST;
+		const uint TilesOffset = LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_TILES;
+
+		BeginSection(Context, TEXT("World Cache Material Sort"));
+		PrintCount(Context, TEXT("TileVertices"), MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_VERTICES]);
+		PrintCount(Context, TEXT("ListVertices"), MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_VERTICES]);
+		PrintAverage(Context, TEXT("Tile8x4 Mat/Wave"), float(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_32]) / max(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32], 1u));
+		PrintAverage(Context, TEXT("List32 Mat/Wave"), float(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_32]) / max(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32], 1u));
+		PrintAverage(Context, TEXT("Tile8x8 Mat/Wave"), float(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_64]) / max(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64], 1u));
+		PrintAverage(Context, TEXT("List64 Mat/Wave"), float(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_64]) / max(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64], 1u));
+		PrintAverage(Context, TEXT("Tile8x4 Area/Wave"), float(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_32]) / max(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32], 1u));
+		PrintAverage(Context, TEXT("List32 Area/Wave"), float(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_32]) / max(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32], 1u));
+		PrintAverage(Context, TEXT("Tile8x8 Area/Wave"), float(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_64]) / max(MaterialSortStats[TilesOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64], 1u));
+		PrintAverage(Context, TEXT("List64 Area/Wave"), float(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_64]) / max(MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64], 1u));
+		PrintCount(Context, TEXT("MaxMaterial"), MaterialSortStats[ListOffset + LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_MAX_MATERIAL]);
+		EndSection(Context);
+	}
 }
+
+#endif // LumenWorldCacheDebugStatsCS
+
+#ifdef LumenWorldCacheMaterialSortStatsCS
+
+uint2 NumPathVertices2D;
+Texture2D<uint> PathVertexSortKey;
+Buffer<uint> VertexListAllocator;
+Buffer<uint> VertexList;
+RWStructuredBuffer<uint> RWMaterialSortStats;
+
+groupshared uint SharedMaterials[THREADGROUP_SIZE];
+groupshared uint SharedVertexCoords[THREADGROUP_SIZE];
+groupshared uint SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM];
+
+/**
+ * Accumulates one block of material sort stats at StatsOffset, where every thread of the group provides one path vertex
+ */
+void AccumulateMaterialSortStats(uint GroupThreadIndex, uint MaterialShaderIndex, uint2 VertexCoord, uint StatsOffset)
+{
+	if (GroupThreadIndex < LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM)
+	{
+		SharedStats[GroupThreadIndex] = 0;
+	}
+
+	SharedMaterials[GroupThreadIndex] = MaterialShaderIndex;
+	SharedVertexCoords[GroupThreadIndex] = PackWorldCacheVertexCoord(VertexCoord);
+	GroupMemoryBarrierWithGroupSync();
+
+	// Path vertex bounding box area of every 32 and 64 lanes with a path vertex, which measures ray coherence of the bookmark resolve pass
+	if (GroupThreadIndex % 32 == 0)
+	{
+		uint2 Wave32Min = 0xFFFF;
+		uint2 Wave32Max = 0;
+		uint2 Wave64Min = 0xFFFF;
+		uint2 Wave64Max = 0;
+
+		for (uint LaneIndex = 0; LaneIndex < THREADGROUP_SIZE; ++LaneIndex)
+		{
+			if (SharedMaterials[LaneIndex] != LUMEN_WORLD_CACHE_INVALID_SORT_KEY)
+			{
+				const uint2 LaneVertexCoord = UnpackWorldCacheVertexCoord(SharedVertexCoords[LaneIndex]);
+				Wave64Min = min(Wave64Min, LaneVertexCoord);
+				Wave64Max = max(Wave64Max, LaneVertexCoord);
+
+				if (LaneIndex / 32 == GroupThreadIndex / 32)
+				{
+					Wave32Min = min(Wave32Min, LaneVertexCoord);
+					Wave32Max = max(Wave32Max, LaneVertexCoord);
+				}
+			}
+		}
+
+		if (all(Wave32Min <= Wave32Max))
+		{
+			InterlockedAdd(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_32], (Wave32Max.x - Wave32Min.x + 1) * (Wave32Max.y - Wave32Min.y + 1));
+		}
+
+		if (GroupThreadIndex == 0 && all(Wave64Min <= Wave64Max))
+		{
+			InterlockedAdd(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_AREA_64], (Wave64Max.x - Wave64Min.x + 1) * (Wave64Max.y - Wave64Min.y + 1));
+		}
+	}
+
+	if (MaterialShaderIndex != LUMEN_WORLD_CACHE_INVALID_SORT_KEY)
+	{
+		InterlockedMax(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_MAX_MATERIAL], MaterialShaderIndex);
+
+		const uint Wave32Start = GroupThreadIndex & ~31u;
+		bool bFirstInWave32 = true;
+		bool bFirstInWave64 = true;
+
+		for (uint LaneIndex = 0; LaneIndex < GroupThreadIndex; ++LaneIndex)
+		{
+			if (SharedMaterials[LaneIndex] == MaterialShaderIndex)
+			{
+				bFirstInWave64 = false;
+				bFirstInWave32 = bFirstInWave32 && LaneIndex < Wave32Start;
+			}
+		}
+
+		InterlockedAdd(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_VERTICES], 1);
+		InterlockedOr(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32], GroupThreadIndex < 32 ? 1u : 2u);
+		InterlockedOr(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_64], 1u);
+
+		if (bFirstInWave32)
+		{
+			InterlockedAdd(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_32], 1);
+		}
+
+		if (bFirstInWave64)
+		{
+			InterlockedAdd(SharedStats[LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_UNIQUE_64], 1);
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	if (GroupThreadIndex < LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_NUM)
+	{
+		uint Value = SharedStats[GroupThreadIndex];
+
+		// Wave stats are masks of waves with at least one path vertex
+		if (GroupThreadIndex == LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_WAVES_32)
+		{
+			Value = countbits(Value);
+		}
+
+		if (Value > 0)
+		{
+			if (GroupThreadIndex == LUMEN_WORLD_CACHE_MATERIAL_SORT_STAT_MAX_MATERIAL)
+			{
+				InterlockedMax(RWMaterialSortStats[StatsOffset + GroupThreadIndex], Value);
+			}
+			else
+			{
+				InterlockedAdd(RWMaterialSortStats[StatsOffset + GroupThreadIndex], Value);
+			}
+		}
+	}
+}
+
+/**
+ * Debug pass measuring material coherence, as the number of unique materials and the path vertex bounding box area per 32 and 64 consecutive lanes
+ * Every group measures 64 consecutive entries of the sorted vertex list in its bookmark resolve order, and one 8x8 tile of the path vertices read as two 8x4 halves, which approximates the unsorted 2D dispatch
+ */
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheMaterialSortStatsCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint GroupIndex = GetUnWrappedDispatchGroupId(GroupId);
+
+	{
+		uint MaterialShaderIndex = LUMEN_WORLD_CACHE_INVALID_SORT_KEY;
+		uint2 VertexCoord = 0;
+
+		const uint VertexListIndex = GroupIndex * THREADGROUP_SIZE + GroupThreadIndex;
+		if (VertexListIndex < VertexListAllocator[0])
+		{
+			VertexCoord = UnpackWorldCacheVertexCoord(VertexList[VertexListIndex]);
+			MaterialShaderIndex = PathVertexSortKey[VertexCoord];
+		}
+
+		AccumulateMaterialSortStats(GroupThreadIndex, MaterialShaderIndex, VertexCoord, LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_VERTEX_LIST);
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	{
+		const uint NumStatsTilesX = (NumPathVertices2D.x + STATS_TILE_SIZE - 1) / STATS_TILE_SIZE;
+		const uint2 StatsTileCoord = uint2(GroupIndex % NumStatsTilesX, GroupIndex / NumStatsTilesX);
+		const uint2 VertexCoord = StatsTileCoord * STATS_TILE_SIZE + uint2(GroupThreadIndex % STATS_TILE_SIZE, GroupThreadIndex / STATS_TILE_SIZE);
+
+		uint MaterialShaderIndex = LUMEN_WORLD_CACHE_INVALID_SORT_KEY;
+		if (all(VertexCoord < NumPathVertices2D))
+		{
+			MaterialShaderIndex = PathVertexSortKey[VertexCoord];
+		}
+
+		AccumulateMaterialSortStats(GroupThreadIndex, MaterialShaderIndex, VertexCoord, LUMEN_WORLD_CACHE_MATERIAL_SORT_STATS_TILES);
+	}
+}
+
+#endif // LumenWorldCacheMaterialSortStatsCS

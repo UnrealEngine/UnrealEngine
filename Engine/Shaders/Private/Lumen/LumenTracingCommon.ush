@@ -153,16 +153,6 @@ float3 GetSkylightLeakingForReflections(float3 HitNormal)
 	return Lighting;
 }
 
-float3 ClampMaxRayIntensity(float3 Radiance, float MaxRayIntensity)
-{
-	float MaxLighting = max3(Radiance.x, Radiance.y, Radiance.z);
-	if (MaxLighting > MaxRayIntensity * View.OneOverPreExposure)
-	{
-		Radiance *= MaxRayIntensity * View.OneOverPreExposure / MaxLighting;
-	}
-	return Radiance;
-}
-
 /*
  * Computes height fog integrated along the traced ray
  * Returns: inscattering (rgb) and transmittance (a)

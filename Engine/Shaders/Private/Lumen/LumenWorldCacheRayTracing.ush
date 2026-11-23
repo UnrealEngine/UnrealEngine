@@ -1,0 +1,76 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../RandomPCG.ush"
+#define LUMEN_WORLD_CACHE_RW 1
+#include "LumenWorldCache.ush"
+#include "LumenWorldCachePathVertex.ush"
+#include "../LumenPT/LumenPTLightSampler.ush"
+#include "LumenDebug.ush"
+
+RaytracingAccelerationStructure TLAS;
+
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
+StructuredBuffer<FHitGroupRootConstants> HitGroupData;
+StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
+#endif
+
+uint MaxTraversalIterations;
+uint MeshSectionVisibilityTest;
+uint PathDownsampleFactor;
+uint MaxBounces;
+float2 RayHitRayBias;
+
+FRayTracedLightingContext CreateRayContext(uint2 TraceCoord, uint LinearCoord)
+{
+	FRayCone RayCone = (FRayCone)0;
+	FRayTracedLightingContext Context = CreateRayTracedLightingContext(
+		RayCone,
+		TraceCoord,
+		LinearCoord,
+		RAY_FLAG_NONE,
+		MaxTraversalIterations,
+		MeshSectionVisibilityTest != 0);
+
+#if LUMEN_HARDWARE_INLINE_RAYTRACING
+	Context.HitGroupData = HitGroupData;
+	Context.RayTracingSceneMetadata = RayTracingSceneMetadata;
+	Context.RWInstanceHitCountBuffer = RWInstanceHitCountBuffer;
+#endif
+	Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_GI;
+
+	return Context;
+}
+
+FDebugContext InitWorldCacheDebugContext(uint2 PathCoord)
+{
+	const int2 CursorPosition = all(View.CursorPosition >= 0) ? int2(View.CursorPosition * View.ViewResolutionFraction) - int2(View.ViewRectMinAndSize.xy) : -1;
+	const bool bDebugPath = all(CursorPosition >= 0) && all(PathCoord == uint2(CursorPosition) / PathDownsampleFactor);
+	return InitDebugContext(bDebugPath, float2(0.05, 0.05));
+}
+
+// Stateless PCG hash per sample dimension
+#define PATH_RANDOM_GBUFFER_RAY			0	// xy direction, z lobe
+#define PATH_RANDOM_LIGHT_SAMPLING		1	// x light sampler, y local light iterator
+#define PATH_RANDOM_AREA_LIGHT			2	// xy area light direction, separate as it's only used for a valid light sample
+#define PATH_RANDOM_CONTINUE			3	// x path continuation
+#define PATH_RANDOM_PATH_DIRECTION		4	// xy next path direction
+#define PATH_RANDOM_NUM_DIMENSIONS		5
+
+int3 GetPathRandomSeed(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	const uint FirstDimension = (LumenWorldCacheFrameIndex * MaxBounces + VertexIndex) * PATH_RANDOM_NUM_DIMENSIONS;
+	return int3(PathCoord, FirstDimension + Dimension);
+}
+
+float3 GetPathRandom16(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	return Rand16ToFloat(Rand3DPCG16(GetPathRandomSeed(PathCoord, VertexIndex, Dimension)));
+}
+
+float3 GetPathRandom32(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	return Rand32ToFloat(Rand3DPCG32(GetPathRandomSeed(PathCoord, VertexIndex, Dimension)));
+}

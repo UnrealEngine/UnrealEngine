@@ -2,6 +2,8 @@
 
 #include "../Common.ush"
 #include "../ComputeShaderUtils.ush"
+#include "../Quantization.ush"
+#include "../RandomPCG.ush"
 #define LUMEN_WORLD_CACHE_RW 1
 #include "LumenWorldCache.ush"
 
@@ -9,9 +11,87 @@
 	#define THREADGROUP_SIZE 1
 #endif
 
+#define LUMEN_WORLD_CACHE_MAX_FRAMES_UNUSED 0xFFu
+
+RWBuffer<uint> RWLumenWorldCacheEntryState;
+
 uint NumFramesToKeepUnusedEntries;
 float MaxFramesAccumulated;
 uint MaxEntryCellOffset;
+float LumenWorldCachePreExposure;
+float3 LumenWorldCacheQuantizationError;
+
+FWorldCacheHashKey UnpackWorldCacheHashKey(uint HashKey)
+{
+	FWorldCacheHashKey Key;
+	Key.CellCoordMod256.x = BitFieldExtractU32(HashKey, 8, 0);
+	Key.CellCoordMod256.y = BitFieldExtractU32(HashKey, 8, 8);
+	Key.CellCoordMod256.z = BitFieldExtractU32(HashKey, 8, 16);
+	Key.ClipmapIndex = BitFieldExtractU32(HashKey, 5, 24);
+	Key.FaceIndex = BitFieldExtractU32(HashKey, 3, 29);
+	return Key;
+}
+
+// Key stores cell coordinates mod 256, so unwrap them into [-128, 127] cells around the cache origin cell of the key's clipmap
+int3 GetWorldCacheCellOffsetFromKey(FWorldCacheHashKey Key, uint3 CacheOriginCellCoord)
+{
+	const int3 CellCoordOffset = int3((Key.CellCoordMod256 - CacheOriginCellCoord) & 0xFF);
+	return select(CellCoordOffset >= 128, CellCoordOffset - 256, CellCoordOffset);
+}
+
+uint FindWorldCacheParentEntry(uint HashKey)
+{
+	FWorldCacheHashKey Key = UnpackWorldCacheHashKey(HashKey);
+
+	uint ParentEntryIndex = LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX;
+
+	if (Key.ClipmapIndex < LUMEN_WORLD_CACHE_KEY_MAX_CLIPMAP)
+	{
+		// Key stores cell coordinates mod 256, which loses the bit needed by the parent, so unwrap them first
+		const uint3 CacheOriginCellCoord = uint3(LumenWorldCacheSnappedCameraCellCoord) >> Key.ClipmapIndex;
+		const uint3 CellCoord = CacheOriginCellCoord + uint3(GetWorldCacheCellOffsetFromKey(Key, CacheOriginCellCoord));
+
+		Key.CellCoordMod256 = (CellCoord >> 1) & 0xFF;
+		Key.ClipmapIndex += 1;
+
+		bool bCollision;
+		ParentEntryIndex = FindWorldCacheEntry(PackWorldCacheHashKey(Key), bCollision);
+	}
+
+	return ParentEntryIndex;
+}
+
+struct FWorldCacheEntryState
+{
+	uint NumFramesUnused;
+	uint NumFramesAccumulated;
+};
+
+FWorldCacheEntryState UnpackWorldCacheEntryState(uint PackedEntryState)
+{
+	FWorldCacheEntryState EntryState;
+	EntryState.NumFramesUnused = BitFieldExtractU32(PackedEntryState, 8, 0);
+	EntryState.NumFramesAccumulated = BitFieldExtractU32(PackedEntryState, 8, 8);
+	return EntryState;
+}
+
+uint PackWorldCacheEntryState(FWorldCacheEntryState EntryState)
+{
+	uint PackedEntryState = 0;
+	BitFieldSetU32(PackedEntryState, EntryState.NumFramesUnused, 8, 0);
+	BitFieldSetU32(PackedEntryState, EntryState.NumFramesAccumulated, 8, 8);
+	return PackedEntryState;
+}
+
+FWorldCacheEntryState LoadWorldCacheEntryState(uint EntryIndex)
+{
+	return UnpackWorldCacheEntryState(RWLumenWorldCacheEntryState[EntryIndex]);
+}
+
+float3 PackWorldCacheLighting(float3 Lighting, float RandomScalar)
+{
+	return QuantizeFloatColor(Lighting * LumenWorldCachePreExposure, LumenWorldCacheQuantizationError, RandomScalar);
+}
 
 #if DEBUG_MODE
 RWStructuredBuffer<uint> RWDebugStats;
