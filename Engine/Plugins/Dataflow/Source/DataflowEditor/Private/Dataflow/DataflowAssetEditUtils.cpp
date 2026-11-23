@@ -96,6 +96,11 @@ namespace UE::Dataflow
 			{
 				FScopedTransaction Transaction(TransactionName);
 
+				// make sure we snapshot the asset before it is changed
+				// Modify() records the state undo will restore, so calling it after the change makes undo a no-op
+				// the callback may not change anything, so dirty the package only once it reports it did
+				DataflowAsset->Modify(/*bAlwaysMarkDirty =*/ false);
+
 				const EChangeResult Result = InFunction(*DataflowAsset);
 				switch (Result)
 				{
@@ -105,7 +110,7 @@ namespace UE::Dataflow
 
 				case EChangeResult::Changed:
 				{
-					DataflowAsset->Modify();
+					DataflowAsset->MarkPackageDirty();
 					if (!ChangedPropertyName.IsNone())
 					{
 						FPropertyChangedEvent PropertyChangedEvent(nullptr);
@@ -120,6 +125,8 @@ namespace UE::Dataflow
 				}
 				case EChangeResult::None:
 				default:
+					// nothing changed, so the record holds no delta and the transaction is dropped as transient
+					// cancelling here instead would take any enclosing transaction down with it
 					break;
 				}
 			}
