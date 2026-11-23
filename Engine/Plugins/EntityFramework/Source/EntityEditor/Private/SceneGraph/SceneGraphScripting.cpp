@@ -870,6 +870,7 @@ namespace UE::SceneGraphScripting
 			const UPackage* EntityPackage = Entity->GetPackage();
 			Node.PackageName = GetNameSafe(EntityPackage);
 			Node.bInExternalPackage = (HomePackage != nullptr && EntityPackage != HomePackage);
+			Node.bIsTopEntityOfExternalPackage = Entity->IsPackageExternal();
 			if (Node.bInExternalPackage)
 			{
 				Counters.NumEntitiesInExternalPackages++;

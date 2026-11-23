@@ -823,8 +823,13 @@ struct FSceneGraphEntityDescription
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString PackageName;
 
+	/** True when the entity is stored in an external file: its own, or the one of an entity above it. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bInExternalPackage = false;
+
+	/** True when the external file is the entity's own. Only such an entity can be passed to SaveEntities. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bIsTopEntityOfExternalPackage = false;
 };
 
 /**
@@ -1153,8 +1158,13 @@ struct FSceneGraphArchetypeObject
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	FString StoragePackageName;
 
+	/** True when the object is stored in an external file: its own, or the one of an entity above it. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
 	bool bInExternalPackage = false;
+
+	/** True when the external file is the object's own. False when it is stored in the file of an object above it. */
+	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")
+	bool bIsTopObjectOfExternalPackage = false;
 
 	/** The storage package has unsaved changes, so live state can differ from what is on disk. */
 	UPROPERTY(BlueprintReadOnly, Category = "SceneGraph")

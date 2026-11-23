@@ -55,11 +55,14 @@ namespace UE::SceneGraphScripting
 			}
 			Record.OwningPrefab = GetGeneratingPrefab(OwningDefaultObject->GetClass());
 		}
-		const UPackage* OuterPackage = Object->GetOutermost();
+		// GetOutermostObject is null for a package, which has no outer package to differ from.
+		const UObject* OutermostObject = Object->GetOutermostObject();
 		const UPackage* StoragePackage = Object->GetPackage();
+		const UPackage* OuterPackage = OutermostObject ? OutermostObject->GetPackage() : StoragePackage;
 		Record.OuterPackageName = GetNameSafe(OuterPackage);
 		Record.StoragePackageName = GetNameSafe(StoragePackage);
 		Record.bInExternalPackage = StoragePackage != OuterPackage;
+		Record.bIsTopObjectOfExternalPackage = Object->IsPackageExternal();
 		Record.bStoragePackageDirty = StoragePackage && StoragePackage->IsDirty();
 		Record.bNeedsLoad = Object->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad);
 		UObject* Archetype = nullptr;

@@ -815,13 +815,12 @@ void USceneGraphEditorSubsystem::SaveEntities(const TArray<UBaseEntity*>& Entiti
 		{
 			return; // Already raised an error.
 		}
-		// Only a parent that saves its owned entities as external files gives them a file of their own, and never to a transient one.
-		const verse::entity* ParentEntity = Cast<verse::entity>(VerseEntity->GetOuter());
-		UPackage* EntityPackage = (ParentEntity && ParentEntity->GetSaveOwnedEntitiesAsExternalFiles()) ? VerseEntity->GetExternalPackage() : nullptr;
+		UPackage* EntityPackage = VerseEntity->GetExternalPackage();
 		if (EntityPackage == nullptr)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("Entity '%s' has no file of its own and cannot be saved on its own."), *VerseEntity->GetPathName()));
+				TEXT("Entity '%s' has no file of its own. It is stored in '%s': save that level, prefab or entity instead."),
+				*VerseEntity->GetPathName(), *GetNameSafe(VerseEntity->GetPackage())));
 			return;
 		}
 		Packages.AddUnique(EntityPackage);

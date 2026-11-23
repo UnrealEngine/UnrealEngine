@@ -132,6 +132,72 @@ BEGIN_DEFINE_SPEC(
 		Prefab->GetPackage()->SetDirtyFlag(false);
 	}
 
+	// Creates an entity under Parent and returns it, null on failure. The caller asserts via ExpectNoException.
+	UBaseEntity* CreateChildEntity(UBaseEntity* Parent, const TCHAR* Name)
+	{
+		check(RaisedErrors.IsValid());
+		FSceneGraphEntityInfo Created;
+		RaisedErrors->CaptureErrorsIn([this, &Created, Parent, Name]()
+		{
+			Created = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, Name, Parent);
+		});
+		return Created.Entity;
+	}
+
+	// The first component of Entity (CreateEntity auto-adds a transform component), null when it has none.
+	UObject* GetFirstComponent(UBaseEntity* Entity)
+	{
+		check(RaisedErrors.IsValid());
+		TArray<FSceneGraphEntityComponentInfo> Components;
+		RaisedErrors->CaptureErrorsIn([this, &Components, Entity]() { Components = Subsystem->GetComponents(Entity); });
+		return Components.IsEmpty() ? nullptr : Components[0].Component.Get();
+	}
+
+	// Where an object is stored. The home file is the level's or the prefab's.
+	enum class EStorage : uint8
+	{
+		HomeFile,
+		TopOfExternalFile,
+		InsideExternalFile,
+	};
+
+	// Checks one entity of a DescribeWorld or DescribePrefab result against where it is stored.
+	void TestEntityStorage(const FString& What, const FSceneGraphEntityDescription& Entity, EStorage Storage, const UPackage* StoragePackage)
+	{
+		TestTrue(*(What + TEXT(": in an external package")), Entity.bInExternalPackage == (Storage != EStorage::HomeFile));
+		TestTrue(*(What + TEXT(": top entity of an external package")), Entity.bIsTopEntityOfExternalPackage == (Storage == EStorage::TopOfExternalFile));
+		TestEqual(*(What + TEXT(": package")), Entity.PackageName, GetNameSafe(StoragePackage));
+	}
+
+	// Checks what DescribeArchetypeChain reports for Object against where it is stored.
+	void TestArchetypeStorage(const FString& What, UObject* Object, EStorage Storage, const UPackage* StoragePackage, const UPackage* HomePackage)
+	{
+		check(RaisedErrors.IsValid());
+		if (Object == nullptr)
+		{
+			AddError(What + TEXT(": no object to describe"));
+			return;
+		}
+		FSceneGraphArchetypeReport Report;
+		RaisedErrors->CaptureErrorsIn([this, &Report, Object]() { Report = Subsystem->DescribeArchetypeChain(Object); });
+		ExpectNoException();
+		if (!TestTrue(*(What + TEXT(": the archetype chain starts with it")), !Report.Objects.IsEmpty()))
+		{
+			return;
+		}
+		const FSceneGraphArchetypeObject& Record = Report.Objects[0];
+		TestTrue(*(What + TEXT(": in an external package, per the archetype chain")), Record.bInExternalPackage == (Storage != EStorage::HomeFile));
+		TestTrue(*(What + TEXT(": top object of an external package")), Record.bIsTopObjectOfExternalPackage == (Storage == EStorage::TopOfExternalFile));
+		TestEqual(*(What + TEXT(": storage package")), Record.StoragePackageName, GetNameSafe(StoragePackage));
+		TestEqual(*(What + TEXT(": outer package")), Record.OuterPackageName, GetNameSafe(HomePackage));
+	}
+
+	// SaveEntities refuses Entity. The text names the entity so one spec can expect several refusals.
+	void ExpectSaveRefused(UBaseEntity* Entity)
+	{
+		ExpectRaise(FString::Printf(TEXT("'%s' has no file of its own"), *Entity->GetPathName()), [this, Entity]() { Subsystem->SaveEntities({ Entity }); });
+	}
+
 private:
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
@@ -1742,7 +1808,7 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectRaise(TEXT("No entity was provided"), [this]() { Subsystem->SaveEntities({ nullptr }); });
 		});
 
-		It(TEXT("Raises on an entity stored with its prefab"), [this]()
+		It(TEXT("Refuses the entities of a prefab, and both describe tools tell where each prefab entity is stored"), [this]()
 		{
 			UEntityPrefab* Prefab = nullptr;
 			UBaseEntity* Root = CreateScratchPrefab(Prefab);
@@ -1753,10 +1819,47 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				return;
 			}
 
-			ExpectRaise(TEXT("cannot be saved on its own"), [this, Root]() { Subsystem->SaveEntities({ Root }); });
+			verse::entity* RootEntity = Cast<verse::entity>(Root);
+			UBaseEntity* Child = CreateChildEntity(Root, TEXT("ToolsetPrefabChild"));
+			ExpectNoException();
+			if (Child == nullptr || RootEntity == nullptr || Prefab == nullptr)
+			{
+				AddError(TEXT("The prefab child was not created"));
+				return;
+			}
+			const UPackage* PrefabPackage = Prefab->GetPackage();
+
+			// Case: prefab root and child stored in the prefab's file. Neither can be saved alone.
+			ExpectSaveRefused(Root);
+			ExpectSaveRefused(Child);
+			FSceneGraphPrefabDescription PrefabDescription;
+			RaisedErrors->CaptureErrorsIn([this, &PrefabDescription, Prefab]() { PrefabDescription = Subsystem->DescribePrefab(Prefab); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The prefab root and its child are described"), PrefabDescription.Entities.Num(), 2))
+			{
+				return;
+			}
+			TestEntityStorage(TEXT("Prefab root"), PrefabDescription.Entities[0], EStorage::HomeFile, PrefabPackage);
+			TestEntityStorage(TEXT("Prefab child"), PrefabDescription.Entities[1], EStorage::HomeFile, PrefabPackage);
+			TestEqual(TEXT("No prefab entity is counted"), PrefabDescription.NumEntitiesInExternalPackages, 0);
+			TestArchetypeStorage(TEXT("Prefab child"), Child, EStorage::HomeFile, PrefabPackage, PrefabPackage);
+
+			// Case: prefab child with its own file, once the root saves its entities as external files.
+			UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntity, true);
+			ON_SCOPE_EXIT { UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(RootEntity, false); };
+			RaisedErrors->CaptureErrorsIn([this, &PrefabDescription, Prefab]() { PrefabDescription = Subsystem->DescribePrefab(Prefab); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The prefab root and its external child are described"), PrefabDescription.Entities.Num(), 2))
+			{
+				return;
+			}
+			TestEntityStorage(TEXT("Prefab root with an external child"), PrefabDescription.Entities[0], EStorage::HomeFile, PrefabPackage);
+			TestEntityStorage(TEXT("External prefab child"), PrefabDescription.Entities[1], EStorage::TopOfExternalFile, Child->GetPackage());
+			TestEqual(TEXT("Only the external prefab child is counted"), PrefabDescription.NumEntitiesInExternalPackages, 1);
+			TestArchetypeStorage(TEXT("External prefab child"), Child, EStorage::TopOfExternalFile, Child->GetPackage(), PrefabPackage);
 		});
 
-		It(TEXT("Saves an entity stored in its own file and refuses one nested in that file"), [this]()
+		It(TEXT("Saves only an entity with its own file, and both describe tools tell where each entity and component is stored"), [this]()
 		{
 			ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>();
 			ULevel* OriginalLevel = GetEditorPersistentLevel();
@@ -1787,6 +1890,37 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 				AddError(TEXT("The new level has no persistent level"));
 				return;
 			}
+
+			const UPackage* LevelPackage = Level->GetPackage();
+
+			// Case: entity, child and component stored in the level's file. Neither entity can be saved alone.
+			UBaseEntity* InlineEntity = CreateScratchEntity();
+			UBaseEntity* InlineChild = InlineEntity ? CreateChildEntity(InlineEntity, TEXT("ToolsetInlineChild")) : nullptr;
+			ExpectNoException();
+			if (InlineEntity == nullptr || InlineChild == nullptr)
+			{
+				AddError(TEXT("The entities of the level's file were not created"));
+				return;
+			}
+			FSceneGraphWorldTree Tree;
+			RaisedErrors->CaptureErrorsIn([this, &Tree, InlineEntity]() { Tree = Subsystem->DescribeWorld(InlineEntity); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The entity in the level's file and its child are described"), Tree.Entities.Num(), 2))
+			{
+				return;
+			}
+			TestEntityStorage(TEXT("Entity in the level's file"), Tree.Entities[0], EStorage::HomeFile, LevelPackage);
+			TestEntityStorage(TEXT("Child of an entity in the level's file"), Tree.Entities[1], EStorage::HomeFile, LevelPackage);
+			TestEqual(TEXT("No entity in the level's file is counted"), Tree.NumEntitiesInExternalPackages, 0);
+			TestArchetypeStorage(TEXT("Entity in the level's file"), InlineEntity, EStorage::HomeFile, LevelPackage, LevelPackage);
+			TestArchetypeStorage(TEXT("Child of an entity in the level's file"), InlineChild, EStorage::HomeFile, LevelPackage, LevelPackage);
+			TestArchetypeStorage(TEXT("Component of an entity in the level's file"), GetFirstComponent(InlineEntity), EStorage::HomeFile, LevelPackage, LevelPackage);
+			ExpectSaveRefused(InlineEntity);
+			ExpectSaveRefused(InlineChild);
+			DeleteScratchEntity(InlineEntity);
+			ExpectNoException();
+
+			// Case: entity with its own file, once the level saves its entities as external files. It can be saved alone.
 			UE::SceneGraphUtil::SetOwnedEntitiesAsExternalFiles(ALevelEntity::GetOrCreateLevelEntityActor(Level)->GetLevelEntity(), true);
 
 			UBaseEntity* Scratch = CreateScratchEntity();
@@ -1801,18 +1935,28 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectNoException();
 			TestFalse(TEXT("Entity package no longer dirty after saving"), Scratch->GetPackage()->IsDirty());
 
-			FSceneGraphEntityInfo Nested;
-			RaisedErrors->CaptureErrorsIn([this, &Nested, Scratch]()
-			{
-				Nested = Subsystem->CreateEntity(verse::entity::StaticClass(), FTransform::Identity, TEXT("ToolsetNestedTest"), Scratch);
-			});
+			// Case: child and component stored inside that entity's file. The child cannot be saved alone.
+			UBaseEntity* NestedEntity = CreateChildEntity(Scratch, TEXT("ToolsetNestedTest"));
 			ExpectNoException();
-			UBaseEntity* NestedEntity = Nested.Entity;
 			if (NestedEntity == nullptr)
+			{
+				AddError(TEXT("The nested entity was not created"));
+				return;
+			}
+			const UPackage* ScratchPackage = Scratch->GetPackage();
+			ExpectSaveRefused(NestedEntity);
+			RaisedErrors->CaptureErrorsIn([this, &Tree, Scratch]() { Tree = Subsystem->DescribeWorld(Scratch); });
+			ExpectNoException();
+			if (!TestEqual(TEXT("The entity and its nested child are described"), Tree.Entities.Num(), 2))
 			{
 				return;
 			}
-			ExpectRaise(TEXT("has no file of its own"), [this, NestedEntity]() { Subsystem->SaveEntities({ NestedEntity }); });
+			TestEntityStorage(TEXT("Entity with its own file"), Tree.Entities[0], EStorage::TopOfExternalFile, ScratchPackage);
+			TestEntityStorage(TEXT("Entity nested in that file"), Tree.Entities[1], EStorage::InsideExternalFile, ScratchPackage);
+			TestEqual(TEXT("Both entities are counted"), Tree.NumEntitiesInExternalPackages, 2);
+			TestArchetypeStorage(TEXT("Entity with its own file"), Scratch, EStorage::TopOfExternalFile, ScratchPackage, LevelPackage);
+			TestArchetypeStorage(TEXT("Entity nested in that file"), NestedEntity, EStorage::InsideExternalFile, ScratchPackage, LevelPackage);
+			TestArchetypeStorage(TEXT("Component of the entity with its own file"), GetFirstComponent(Scratch), EStorage::InsideExternalFile, ScratchPackage, LevelPackage);
 		});
 	});
 
@@ -2107,6 +2251,12 @@ void FSceneGraphEditorSubsystemEntitySpec::Define()
 			ExpectRaise(TEXT("No object"), [this]() { Subsystem->DescribeArchetypeChain(nullptr); });
 			UObject* Object = NewObject<USceneGraphEditorSubsystemTestSubobject>();
 			ExpectRaise(TEXT("MaxChainDepth"), [this, Object]() { Subsystem->DescribeArchetypeChain(Object, /*MaxChainDepth=*/ 0); });
+		});
+
+		It(TEXT("Does not report a package as in an external package or as the top object of one"), [this]()
+		{
+			UPackage* Package = GetTransientPackage();
+			TestArchetypeStorage(TEXT("Package"), Package, EStorage::HomeFile, Package, Package);
 		});
 	});
 

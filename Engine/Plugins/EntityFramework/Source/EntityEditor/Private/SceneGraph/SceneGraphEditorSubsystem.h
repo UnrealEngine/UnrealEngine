@@ -236,9 +236,10 @@ public:
 
 	/**
 	 * Save the files of entities that each have a file of their own, whether or not they have unsaved changes.
+	 * DescribeWorld and DescribePrefab report such an entity with bIsTopEntityOfExternalPackage
 	 *
-	 * @param Entities The entities to save. An entity stored in the file of its level, its prefab or an entity above it
-	 *        is refused, and then nothing is saved.
+	 * @param Entities The entities to save. Any other entity is refused, and then nothing is saved: save its level, its prefab
+	 *        asset, or the nearest parent entity that has a file of its own.
 	 */
 	UFUNCTION(meta = (AICallable, PythonCallable, AIAccessMode = "Write"))
 	void SaveEntities(const TArray<UBaseEntity*>& Entities);
