@@ -253,7 +253,7 @@ void SCaptureManagerWidget::Construct(const FArguments& InArgs, const TSharedPtr
 
 	GenerateMessageWidget();
 
-	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in 5.9");
+	FText CaptureManagerWarningText = LOCTEXT("CaptureManagerMoved", "Capture Manager has moved to Live Link Hub and will be removed from Unreal Editor in a future release");
 
 	ChildSlot
 		[
