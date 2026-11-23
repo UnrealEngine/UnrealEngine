@@ -209,10 +209,11 @@ assert{TestDiagnosticString[e.B, "(/Verse.org/VerseTests:)e.B"]}
 
 # Structs
 
-s := struct{X:int, Y:float}
+# A name no other test uses: builds without case-preserving names print it with the case of whichever test in the same process registered it first.
+to_diagnostic_test_struct := struct{X:int, Y:float}
 
-assert{TestDiagnosticString[s{X:=10,Y:=11.1}, "(/Verse.org/VerseTests:)s\{X := 10, Y := 11.1\}"]}
-assert{TestDiagnosticString[s{X:=12,Y:=13.1}, "(/Verse.org/VerseTests:)s\{X := 12, Y := 13.1\}"]}
+assert{TestDiagnosticString[to_diagnostic_test_struct{X:=10,Y:=11.1}, "(/Verse.org/VerseTests:)to_diagnostic_test_struct\{X := 10, Y := 11.1\}"]}
+assert{TestDiagnosticString[to_diagnostic_test_struct{X:=12,Y:=13.1}, "(/Verse.org/VerseTests:)to_diagnostic_test_struct\{X := 12, Y := 13.1\}"]}
 
 assert{TestDiagnosticString[tuple_struct{Elem0:=14,Elem1:=15.1}, "(/Verse.org/Tests/VerseTestScriptCmd:)tuple_struct\{Elem0 := 14, Elem1 := 15.1\}"]}
 
@@ -256,7 +257,7 @@ assert{TestTypeDiagnosticString[my_parametric_class                , "(/Verse.or
 assert{TestTypeDiagnosticString[my_parametric_class(int)           , "(/Verse.org/VerseTests:)my_parametric_class(int)"  , "VerseClass /SolIdeDataSources/_Verse.my_parametric_class"                    , "(/Verse.org/VerseTests:)my_parametric_class"            ]}
 assert{TestTypeDiagnosticString[diagnosable                        , "(/Verse.org/Verse:)diagnosable"                    , "VerseClass /Verse/_Verse/VNI/Verse.Verse_diagnosable"                        , "(/Verse.org/Verse:)diagnosable"                         ]}
 assert{TestTypeDiagnosticString[e                                  , "(/Verse.org/VerseTests:)e"                         , "None"                                                                        , "(/Verse.org/VerseTests:)e"                              ]}
-assert{TestTypeDiagnosticString[s                                  , "(/Verse.org/VerseTests:)s"                         , "VerseStruct /SolIdeDataSources/_Verse.s"                                                                        , "(/Verse.org/VerseTests:)s"                              ]}
+assert{TestTypeDiagnosticString[to_diagnostic_test_struct          , "(/Verse.org/VerseTests:)to_diagnostic_test_struct" , "VerseStruct /SolIdeDataSources/_Verse.to_diagnostic_test_struct"              , "(/Verse.org/VerseTests:)to_diagnostic_test_struct"      ]}
 
 # ToDiagnostic on a diagnostic should just yield the diagnostic again.
 assert{TestDiagnosticString[ToDiagnostic("test"), "\"test\""]}
