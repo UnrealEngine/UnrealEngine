@@ -102,7 +102,7 @@ namespace AutomationTool.Tasks
 				// Cooks predating shader-mode settings retain the ordinary archive path.
 				if (FileReference.Exists(shaderSettings))
 				{
-					ConfigHierarchy settings = new ConfigHierarchy(new[] { new ConfigFile(shaderSettings) });
+					using ConfigHierarchy settings = new ConfigHierarchy(new[] { new ConfigFile(shaderSettings) });
 					if (!settings.GetString("ShaderLibraryOutput", "Mode", out string mode)
 						|| (mode != "ZenChunks" && mode != "Ordinary" && mode != "Disabled"))
 					{
