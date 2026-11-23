@@ -8,7 +8,6 @@
 
 
 // Forward Declarations
-class UAudioComponent;
 class USoundAttenuation;
 class USoundConcurrency;
 class USoundModulatorBase;
@@ -24,7 +23,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetAttenuation() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundAttenuation> Attenuation;
@@ -38,7 +37,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetConcurrency() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TSet<TObjectPtr<USoundConcurrency>> Concurrency;
@@ -52,7 +51,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetModulationRouting() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TSet<TObjectPtr<USoundModulatorBase>> Modulators;

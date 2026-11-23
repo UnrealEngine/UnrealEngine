@@ -7,7 +7,6 @@
 
 
 // Forward Declarations
-class UAudioComponent;
 class USoundBase;
 
 
@@ -21,7 +20,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetSound() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		// Sound to play.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")

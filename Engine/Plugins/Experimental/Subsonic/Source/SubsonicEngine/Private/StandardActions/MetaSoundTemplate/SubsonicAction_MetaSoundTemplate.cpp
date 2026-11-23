@@ -4,7 +4,6 @@
 
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
-#include "Components/AudioComponent.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDataReference.h"
@@ -14,6 +13,7 @@
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
 #include "StructUtils/PropertyBag.h"
 #include "SubsonicCoreLog.h"
@@ -219,11 +219,11 @@ namespace UE::Subsonic
 			return SoundName;
 		}
 
-		const FName ComponentName = GetComponentName();
-		return !ComponentName.IsNone() ? ComponentName : InEventName;
+		const FName HandleName = GetHandleName();
+		return !HandleName.IsNone() ? HandleName : InEventName;
 	}
 
-	FName FSubsonicEventAction_MetaSoundTemplatePlay::GetComponentName() const
+	FName FSubsonicEventAction_MetaSoundTemplatePlay::GetHandleName() const
 	{
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplatePlay, Handle);
 		return GetAudioHandleName(HandlePath);
@@ -292,7 +292,7 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_MetaSoundTemplateStop::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_MetaSoundTemplateStop, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
@@ -300,9 +300,9 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::FindComponent(Core::FExecutorScopeKey(InExecutor), HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::FindActiveSound(Core::FExecutorScopeKey(InExecutor), HandleName))
 		{
-			AudioComponent->Stop();
+			ActiveSound->Stop();
 		}
 	}
 

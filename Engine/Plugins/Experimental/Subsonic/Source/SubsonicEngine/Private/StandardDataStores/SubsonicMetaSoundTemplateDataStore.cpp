@@ -2,12 +2,12 @@
 
 #include "StandardDataStores/SubsonicMetaSoundTemplateDataStore.h"
 
-#include "Components/AudioComponent.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundSource.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
 #include "StandardActions/MetaSoundTemplate/SubsonicAction_MetaSoundTemplate.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicGeneratorSourceParameterStore.h"
 #include "UObject/GarbageCollection.h"
@@ -15,8 +15,25 @@
 
 namespace UE::Subsonic
 {
+	void FMetaSoundTemplateInstance::EndAuditions()
+	{
+		// Moved out first: ending an audition runs the builder's code, which must not find the list half walked.
+		TArray<FPlayingSound> EndingSounds = MoveTemp(PlayingSounds);
+		for (FPlayingSound& EndingSound : EndingSounds)
+		{
+			EndingSound.OnAuditionFinished.ExecuteIfBound();
+		}
+	}
+
 	void USubsonicMetaSoundTemplateDataStore::Deinitialize()
 	{
+		for (TPair<Core::FExecutorScopeKey, TMap<Core::FActionHandle, FMetaSoundTemplateInstance>>& ExecutorInstances : Instances)
+		{
+			for (TPair<Core::FActionHandle, FMetaSoundTemplateInstance>& Pair : ExecutorInstances.Value)
+			{
+				Pair.Value.EndAuditions();
+			}
+		}
 		Instances.Empty();
 		Super::Deinitialize();
 	}
@@ -48,7 +65,16 @@ namespace UE::Subsonic
 
 	void USubsonicMetaSoundTemplateDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
-		Instances.Remove(Core::FExecutorScopeKey(InExecutor));
+		const Core::FExecutorScopeKey Key(InExecutor);
+		if (TMap<Core::FActionHandle, FMetaSoundTemplateInstance>* ExecutorInstances = Instances.Find(Key))
+		{
+			// Its sounds are stopped and dropped with the executor, and report nothing back, so their auditions end here.
+			for (TPair<Core::FActionHandle, FMetaSoundTemplateInstance>& Pair : *ExecutorInstances)
+			{
+				Pair.Value.EndAuditions();
+			}
+		}
+		Instances.Remove(Key);
 	}
 
 	void USubsonicMetaSoundTemplateDataStore::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -70,15 +96,16 @@ namespace UE::Subsonic
 	{
 		using namespace ActiveSoundPrivate;
 
-		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		// Checked before building the template instance, which the data store keeps.
-		const FName ComponentName = InAction.GetComponentName();
-		if (ComponentName.IsNone())
+		const FName HandleName = InAction.GetHandleName();
+		if (HandleName.IsNone())
 		{
 			return;
 		}
 
-		FMetaSoundTemplateInstance* Instance = FindOrBuildInstance(Core::FExecutorScopeKey(InExecutor), InHandle, InAction);
+		const Core::FExecutorScopeKey Key(InExecutor);
+		FMetaSoundTemplateInstance* Instance = FindOrBuildInstance(Key, InHandle, InAction);
 		if (!Instance)
 		{
 			return;
@@ -90,22 +117,73 @@ namespace UE::Subsonic
 			Instance->Builder->SetTemplate(InAction.Template);
 		}
 
-		UAudioComponent* AudioComponent = AccessComponent(InExecutor, ESubsonicActiveSoundAccess::Add, ComponentName);
-		if (!AudioComponent)
+		const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = AccessActiveSound(InExecutor, ESubsonicActiveSoundAccess::Add, HandleName);
+		if (!ActiveSound)
 		{
 			return;
 		}
 
-		AudioComponent->SetSound(&Instance->Builder->GetBuilder().CastDocumentObjectChecked<UMetaSoundSource>());
-		ResetBuiltInDefaults(*AudioComponent);
-		ApplyParametersToComponent(*AudioComponent, InParameters, true);
-		Instance->Builder->Audition(InExecutor.GetParent(), AudioComponent, { }, GIsEditor);
-
-		Instance->AudioComponents.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& InComponent)
+		// The builder prepares its source and hands it to the step below, which starts it under the sound's id with no
+		// UAudioComponent behind it, and keeps the OnFinished that ends the audition once the sound does.
+		auto PlayAuditionedSource = [this, &Key, &InHandle, &InParameters, ActiveSound](UMetaSoundSource& Source, FSimpleDelegate OnFinished)
 		{
-			return !InComponent.IsValid() || !InComponent->IsPlaying();
+			ActiveSound->SetSound(&Source);
+			ResetBuiltInDefaults(*ActiveSound);
+			ApplyParametersToActiveSound(*ActiveSound, InParameters, true);
+			ActiveSound->Play(0.0f);
+
+			// Nothing started, so nothing will report back: the audition ends now.
+			if (!ActiveSound->IsPlaying())
+			{
+				OnFinished.ExecuteIfBound();
+				return;
+			}
+
+			// Found again rather than through Instance: what the sound ran while starting, its owner's actor sound
+			// parameters, can have unregistered the executor or added template instances, either of which leaves Instance
+			// dangling.
+			TMap<Core::FActionHandle, FMetaSoundTemplateInstance>* ExecutorInstances = Instances.Find(Key);
+			FMetaSoundTemplateInstance* PlayingInstance = ExecutorInstances ? ExecutorInstances->Find(InHandle) : nullptr;
+			if (!PlayingInstance)
+			{
+				OnFinished.ExecuteIfBound();
+				return;
+			}
+
+			PlayingInstance->PlayingSounds.Add({ ActiveSound->AsWeak(), MoveTemp(OnFinished) });
+
+			// Keyed by this data store, so the sound reports here once however often it is played.
+			ActiveSound->SetFinishedListener(this, FSubsonicActiveSoundInstance::FOnActiveSoundFinished::FDelegate::CreateWeakLambda(this,
+				[this, Key, InHandle](FSubsonicActiveSoundInstance& FinishedSound, bool /*bFailedToStart*/)
+				{
+					OnSoundFinished(Key, InHandle, FinishedSound);
+				}));
+		};
+		Instance->Builder->Audition(ActiveSound->GetAudioComponentID(), GetAudioDeviceId(), PlayAuditionedSource, GIsEditor);
+	}
+
+	void USubsonicMetaSoundTemplateDataStore::OnSoundFinished(const Core::FExecutorScopeKey& InKey, const Core::FActionHandle& InHandle, const FSubsonicActiveSoundInstance& InSound)
+	{
+		TMap<Core::FActionHandle, FMetaSoundTemplateInstance>* ExecutorInstances = Instances.Find(InKey);
+		FMetaSoundTemplateInstance* Instance = ExecutorInstances ? ExecutorInstances->Find(InHandle) : nullptr;
+		if (!Instance)
+		{
+			return;
+		}
+
+		const int32 SoundIndex = Instance->PlayingSounds.IndexOfByPredicate([&InSound](const FMetaSoundTemplateInstance::FPlayingSound& PlayingSound)
+		{
+			return PlayingSound.Sound.Pin().Get() == &InSound;
 		});
-		Instance->AudioComponents.Add(AudioComponent);
+		if (SoundIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		// Out of the list before the audition ends, since ending it runs the builder's code.
+		FSimpleDelegate OnAuditionFinished = MoveTemp(Instance->PlayingSounds[SoundIndex].OnAuditionFinished);
+		Instance->PlayingSounds.RemoveAtSwap(SoundIndex);
+		OnAuditionFinished.ExecuteIfBound();
 	}
 
 #if WITH_EDITOR
@@ -121,11 +199,7 @@ namespace UE::Subsonic
 				continue;
 			}
 
-			Instance->AudioComponents.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& InComponent)
-			{
-				return !InComponent.IsValid() || !InComponent->IsPlaying();
-			});
-			if (Instance->AudioComponents.IsEmpty())
+			if (Instance->PlayingSounds.IsEmpty())
 			{
 				continue;
 			}
@@ -136,10 +210,13 @@ namespace UE::Subsonic
 				Instance->Builder->SetTemplate(InAction.Template);
 			}
 
-			for (const TWeakObjectPtr<UAudioComponent>& AudioComponent : Instance->AudioComponents)
+			for (const FMetaSoundTemplateInstance::FPlayingSound& PlayingSound : Instance->PlayingSounds)
 			{
-				ResetBuiltInDefaults(*AudioComponent);
-				ApplyParametersToComponent(*AudioComponent, InAction.SourceParameters, true);
+				if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = PlayingSound.Sound.Pin(); ActiveSound && ActiveSound->IsPlaying())
+				{
+					ResetBuiltInDefaults(*ActiveSound);
+					ApplyParametersToActiveSound(*ActiveSound, InAction.SourceParameters, true);
+				}
 			}
 		}
 	}
@@ -176,7 +253,7 @@ namespace UE::Subsonic
 			return &Instance;
 		}
 
-		Instance.AudioComponents.Reset();
+		Instance.EndAuditions();
 		Instance.Builder = MetaSoundTemplatePrivate::CreateTemplateBuilder(SoundName, InAction.Template);
 		if (!Instance.Builder)
 		{

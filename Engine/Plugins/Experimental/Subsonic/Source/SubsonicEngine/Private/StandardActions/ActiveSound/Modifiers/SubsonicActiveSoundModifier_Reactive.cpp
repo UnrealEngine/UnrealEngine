@@ -2,12 +2,12 @@
 
 #include "SubsonicActiveSoundModifier_Reactive.h"
 
-#include "Components/AudioComponent.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "SubsonicExecutor.h"
 
 namespace UE::Subsonic
 {
-	void FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished::Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const
 	{
 		static const FName EventPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished, Event);
 
@@ -17,13 +17,21 @@ namespace UE::Subsonic
 			return;
 		}
 
-		AudioComponent.OnAudioFinishedNative.Remove(ActiveDelegate);
-		ActiveDelegate = AudioComponent.OnAudioFinishedNative.AddLambda([ExecWeakPtr = InExecutor.AsWeak(), EventName = *ResolvedEvent](UAudioComponent* Component)
-		{
-			if (TSharedPtr<const Core::FSubsonicExecutor> ExecPtr = ExecWeakPtr.Pin())
+		// Keyed by this action, so executing it again on the same sound rebinds rather than adding a second listener. Each
+		// executor has a sound of its own, so the action, which every executor shares, fires once per executor.
+		ActiveSound.SetFinishedListener(this, FSubsonicActiveSoundInstance::FOnActiveSoundFinished::FDelegate::CreateLambda(
+			[ExecWeakPtr = InExecutor.AsWeak(), EventName = *ResolvedEvent](FSubsonicActiveSoundInstance&, const bool bFailedToStart)
 			{
-				ExecPtr->ExecuteEvent(EventName, { });
-			}
-		});
+				// A start the device rejected never played, so it never finished either, as UAudioComponent::OnAudioFinished has it.
+				if (bFailedToStart)
+				{
+					return;
+				}
+
+				if (TSharedPtr<const Core::FSubsonicExecutor> ExecPtr = ExecWeakPtr.Pin())
+				{
+					ExecPtr->ExecuteEvent(EventName, { });
+				}
+			}));
 	}
 } // namespace UE::Subsonic

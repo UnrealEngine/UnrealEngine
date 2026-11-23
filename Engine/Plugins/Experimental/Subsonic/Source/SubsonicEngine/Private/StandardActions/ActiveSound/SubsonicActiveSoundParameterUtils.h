@@ -1,24 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #pragma once
-
-
-// Forward Declarations
-class UAudioComponent;
 
 
 namespace UE::Subsonic
 {
+	// Forward Declarations
+	class FSubsonicActiveSoundInstance;
 	struct FGeneratorSourceParameterStore;
 
 	namespace ActiveSoundPrivate
 	{
-		// Applies a generator-source parameter store to AudioComponent, routing each entry to the
-		// Sound's exposed inputs or to the matching native control. If set to true, bResetParameters
-		// clears all other parameters on the AudioComponent other than what is valid and provided by
-		// the parameterized store reference.
-		void ApplyParametersToComponent(UAudioComponent& AudioComponent, const FGeneratorSourceParameterStore& Store, bool bResetParameters);
+		// Applies a generator-source parameter store to ActiveSound, routing each entry to the Sound's exposed inputs or to
+		// the matching native control. If set to true, bResetParameters clears all other parameters on ActiveSound other
+		// than what is valid and provided by the store.
+		void ApplyParametersToActiveSound(FSubsonicActiveSoundInstance& ActiveSound, const FGeneratorSourceParameterStore& Store, bool bResetParameters);
 
 		// Restores the native controls that built-in Default parameters drive (volume, pitch, LPF/HPF) to their neutral defaults.
-		void ResetBuiltInDefaults(UAudioComponent& AudioComponent);
+		void ResetBuiltInDefaults(FSubsonicActiveSoundInstance& ActiveSound);
 	} // namespace ActiveSoundPrivate
 } // namespace UE::Subsonic

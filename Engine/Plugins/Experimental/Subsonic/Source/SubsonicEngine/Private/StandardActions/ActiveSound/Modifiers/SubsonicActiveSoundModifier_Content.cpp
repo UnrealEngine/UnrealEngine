@@ -2,9 +2,9 @@
 
 #include "SubsonicActiveSoundModifier_Content.h"
 
-#include "Components/AudioComponent.h"
 #include "Internationalization/Internationalization.h"
 #include "Sound/SoundBase.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 
 namespace UE::Subsonic
 {
@@ -15,7 +15,7 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_ActiveSoundModifier_SetSound::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_SetSound::Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const
 	{
 		static const FName SoundPropName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifier_SetSound, Sound);
 
@@ -25,6 +25,6 @@ namespace UE::Subsonic
 			return;
 		}
 
-		AudioComponent.SetSound(*ResolvedSound);
+		ActiveSound.SetSound(*ResolvedSound);
 	}
 } // namespace UE::Subsonic

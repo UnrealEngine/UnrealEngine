@@ -5,27 +5,27 @@
 #include "StructUtils/InstancedStruct.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicExecutor.h"
+#include "Templates/SharedPointer.h"
 
 #include "SubsonicActiveSoundModifierBase.generated.h"
 
 
-// Forward Declarations
-class UAudioComponent;
-
-
 namespace UE::Subsonic
 {
+	// Forward Declarations
+	class FSubsonicActiveSoundInstance;
+
 	UENUM()
 	enum class ESubsonicActiveSoundAccess : uint8
 	{
-		// Adds new component, releasing any existing component matching the given name.
-		// Stops existing component if sound is not one-shot.
+		// Adds a new sound, releasing any existing sound under the given name.
+		// Stops the existing sound if it is not one-shot.
 		Add,
 
-		// Finds existing component with the given name, or creates a new one.
+		// Finds the existing sound with the given name, or creates a new one.
 		FindOrAdd,
 
-		// Ignore request if component with the given name doesn't already exist.
+		// Ignores the request if no sound with the given name exists yet.
 		Find
 	};
 
@@ -55,7 +55,7 @@ namespace UE::Subsonic
 	};
 
 	/**
-	 * A unit of work smaller than an action: it operates on a UAudioComponent the owning action has
+	 * A unit of work smaller than an action: it operates on a sound the owning action has
 	 * already resolved, so it takes that target as a direct parameter and carries no addressing
 	 * properties and no Bindings map of its own.
 	 *
@@ -91,7 +91,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifierBase() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const { }
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const { }
 
 	protected:
 		// Resolves a modifier UPROPERTY through the owning action's binding map (if any
@@ -254,12 +254,12 @@ namespace UE::Subsonic
 
 	namespace ActiveSoundPrivate
 	{
-		// Resolves the executor's named audio component per the requested access mode, creating
-		// one when the mode permits. Shared by the top-level access actions and the
-		// modifier-action shell.
-		UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name);
+		// Resolves the executor's named sound per the requested access mode, creating one when the mode
+		// permits. Shared by the top-level access actions and the modifier-action shell. Held for as long as the sound is
+		// used, since starting it can drop it from the data store (see USubsonicActiveSoundDataStore::AddActiveSound).
+		TSharedPtr<FSubsonicActiveSoundInstance> AccessActiveSound(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name);
 
-		// Finds the executor's named audio component without creating one.
-		UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name);
+		// Finds the executor's named sound without creating one.
+		TSharedPtr<FSubsonicActiveSoundInstance> FindActiveSound(const Core::FExecutorScopeKey& InKey, FName Name);
 	} // namespace ActiveSoundPrivate
 } // namespace UE::Subsonic

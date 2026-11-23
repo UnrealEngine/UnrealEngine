@@ -3,11 +3,12 @@
 #include "SubsonicEventCollectionViewportClient.h"
 
 #include "AssetEditorModeManager.h"
-#include "AudioComponentVisualizer.h"
-#include "Components/AudioComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "SceneManagement.h"
+#include "SceneView.h"
 #include "SEditorViewport.h"
+#include "SubsonicDeviceUtils.h"
 #include "SubsonicPreviewScene.h"
 #include "UnrealWidget.h"
 
@@ -19,6 +20,108 @@ namespace UE::Subsonic::Editor
 		// Frames the emitter at the origin from slightly above and behind.
 		const FVector DefaultViewLocation(-600.0f, 0.0f, 250.0f);
 		const FRotator DefaultViewRotation(-15.0f, 0.0f, 0.0f);
+
+		const FColor OuterRadiusColor(255, 153, 0);
+		const FColor InnerRadiusColor(216, 130, 0);
+
+		// Draws one collected attenuation shape. Mirrors TAttenuatedComponentVisualizer's drawing, which
+		// cannot be reused here: it is keyed on a UActorComponent, and a Subsonic sound has none.
+		void DrawAttenuationShape(FPrimitiveDrawInterface* PDI, const FTransform& Transform, EAttenuationShape::Type ShapeType
+			, const FBaseAttenuationSettings::AttenuationShapeDetails& ShapeDetails)
+		{
+			const FVector Translation = Transform.GetTranslation();
+			const FVector UnitXAxis = Transform.GetUnitAxis(EAxis::X);
+			const FVector UnitYAxis = Transform.GetUnitAxis(EAxis::Y);
+			const FVector UnitZAxis = Transform.GetUnitAxis(EAxis::Z);
+			const bool bHasFalloff = ShapeDetails.Falloff > 0.0f;
+
+			switch (ShapeType)
+			{
+				case EAttenuationShape::Box:
+				{
+					if (bHasFalloff)
+					{
+						DrawOrientedWireBox(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis
+							, ShapeDetails.Extents + FVector(ShapeDetails.Falloff), OuterRadiusColor, SDPG_World);
+						DrawOrientedWireBox(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, ShapeDetails.Extents, InnerRadiusColor, SDPG_World);
+					}
+					else
+					{
+						DrawOrientedWireBox(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, ShapeDetails.Extents, OuterRadiusColor, SDPG_World);
+					}
+				}
+				break;
+
+				case EAttenuationShape::Capsule:
+				{
+					if (bHasFalloff)
+					{
+						DrawWireCapsule(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, OuterRadiusColor
+							, ShapeDetails.Extents.Y + ShapeDetails.Falloff, ShapeDetails.Extents.X + ShapeDetails.Falloff, 25, SDPG_World);
+						DrawWireCapsule(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, InnerRadiusColor
+							, ShapeDetails.Extents.Y, ShapeDetails.Extents.X, 25, SDPG_World);
+					}
+					else
+					{
+						DrawWireCapsule(PDI, Translation, UnitXAxis, UnitYAxis, UnitZAxis, OuterRadiusColor
+							, ShapeDetails.Extents.Y, ShapeDetails.Extents.X, 25, SDPG_World);
+					}
+				}
+				break;
+
+				case EAttenuationShape::Cone:
+				{
+					FTransform ConeOrigin = Transform;
+					ConeOrigin.SetScale3D(FVector(1.0f));
+					ConeOrigin.SetTranslation(Translation - (UnitXAxis * ShapeDetails.ConeOffset));
+
+					if (bHasFalloff || ShapeDetails.Extents.Z > 0.0f)
+					{
+						DrawWireSphereCappedCone(PDI, ConeOrigin, ShapeDetails.Extents.X + ShapeDetails.Falloff + ShapeDetails.ConeOffset
+							, ShapeDetails.Extents.Y + ShapeDetails.Extents.Z, 16, 4, 10, OuterRadiusColor, SDPG_World);
+						DrawWireSphereCappedCone(PDI, ConeOrigin, ShapeDetails.Extents.X + ShapeDetails.ConeOffset
+							, ShapeDetails.Extents.Y, 16, 4, 10, InnerRadiusColor, SDPG_World);
+					}
+					else
+					{
+						DrawWireSphereCappedCone(PDI, ConeOrigin, ShapeDetails.Extents.X + ShapeDetails.ConeOffset
+							, ShapeDetails.Extents.Y, 16, 4, 10, OuterRadiusColor, SDPG_World);
+					}
+
+					if (!FMath::IsNearlyZero(ShapeDetails.ConeSphereRadius, UE_KINDA_SMALL_NUMBER))
+					{
+						if (ShapeDetails.ConeSphereFalloff > 0.0f)
+						{
+							DrawWireSphereAutoSides(PDI, ConeOrigin, OuterRadiusColor
+								, ShapeDetails.ConeSphereRadius + ShapeDetails.ConeSphereFalloff, SDPG_World);
+							DrawWireSphereAutoSides(PDI, ConeOrigin, InnerRadiusColor, ShapeDetails.ConeSphereRadius, SDPG_World);
+						}
+						else
+						{
+							DrawWireSphereAutoSides(PDI, ConeOrigin, OuterRadiusColor, ShapeDetails.ConeSphereRadius, SDPG_World);
+						}
+					}
+				}
+				break;
+
+				case EAttenuationShape::Sphere:
+				{
+					if (bHasFalloff)
+					{
+						DrawWireSphereAutoSides(PDI, Translation, OuterRadiusColor, ShapeDetails.Extents.X + ShapeDetails.Falloff, SDPG_World);
+						DrawWireSphereAutoSides(PDI, Translation, InnerRadiusColor, ShapeDetails.Extents.X, SDPG_World);
+					}
+					else
+					{
+						DrawWireSphereAutoSides(PDI, Translation, OuterRadiusColor, ShapeDetails.Extents.X, SDPG_World);
+					}
+				}
+				break;
+
+				default:
+					break;
+			}
+		}
 	} // namespace ViewportClientPrivate
 
 	FSubsonicEventCollectionViewportClient::FSubsonicEventCollectionViewportClient(
@@ -46,9 +149,6 @@ namespace UE::Subsonic::Editor
 		EngineShowFlags.SetAudioRadius(true);
 		EngineShowFlags.SetGrid(true);
 
-		// Raised only while auditioning; see UpdateSpriteVisibility.
-		EngineShowFlags.SetBillboardSprites(false);
-
 		// Distance is the whole point of this viewport, so the ground grid and a marked origin are
 		// what the emitter's position is read against.
 		DrawHelper.bDrawGrid = true;
@@ -74,25 +174,20 @@ namespace UE::Subsonic::Editor
 			return;
 		}
 
-		const AActor* EmitterActor = GetEmitterActor();
-		if (!EmitterActor)
+		if (!View->Family->EngineShowFlags.AudioRadius)
 		{
 			return;
 		}
 
-		// Component visualizers are dispatched off the level editor selection, which a preview scene
-		// has no part in, so the attenuation shapes are drawn here instead.
-		FAudioComponentVisualizer AttenuationVisualizer;
-		for (const UActorComponent* ActorComponent : EmitterActor->GetComponents())
+		// A Subsonic sound has no component to dispatch a component visualizer against, so the shapes are
+		// collected from the sounds actually playing in the scene's world and drawn here.
+		TArray<FSubsonicSoundAttenuationShapes> SoundShapes;
+		CollectSoundAttenuationShapes(PreviewSceneRef->GetAudioDeviceId(), PreviewSceneRef->GetWorld(), SoundShapes);
+		for (const FSubsonicSoundAttenuationShapes& SoundShape : SoundShapes)
 		{
-			const UAudioComponent* AudioComponent = Cast<UAudioComponent>(ActorComponent);
-
-			// An action that only configures a component never plays it, and a stopped one stays
-			// attached rather than being destroyed. The visualizer reads attenuation off the assigned
-			// sound alone, so either would keep drawing a shape for something inaudible.
-			if (AudioComponent && AudioComponent->IsPlaying())
+			for (const TPair<EAttenuationShape::Type, FBaseAttenuationSettings::AttenuationShapeDetails>& ShapeDetailsPair : SoundShape.ShapeDetails)
 			{
-				AttenuationVisualizer.DrawVisualization(AudioComponent, View, PDI);
+				ViewportClientPrivate::DrawAttenuationShape(PDI, SoundShape.Transform, ShapeDetailsPair.Key, ShapeDetailsPair.Value);
 			}
 		}
 	}
@@ -143,16 +238,6 @@ namespace UE::Subsonic::Editor
 		}
 
 		UpdateAudioListener();
-		UpdateSpriteVisibility(PreviewSceneRef->IsAuditioning());
-	}
-
-	void FSubsonicEventCollectionViewportClient::UpdateSpriteVisibility(bool bInIsAuditioning)
-	{
-		// Every UAudioComponent constructs with bVisualizeComponent set, so the components an audition
-		// leaves attached to the emitter each keep a billboard sprite. The sprite is a real primitive
-		// rather than a debug draw, so it outlives this client's own drawing and has to be hidden through
-		// the show flag that gates it.
-		EngineShowFlags.SetBillboardSprites(bInIsAuditioning);
 	}
 
 	void FSubsonicEventCollectionViewportClient::UpdateAudioListener() const

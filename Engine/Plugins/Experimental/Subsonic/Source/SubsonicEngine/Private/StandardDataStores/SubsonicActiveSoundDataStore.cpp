@@ -3,346 +3,387 @@
 #include "StandardDataStores/SubsonicActiveSoundDataStore.h"
 
 #include "Sound/SoundBase.h"
+#include "StandardDataStores/SubsonicActiveSoundCompletionQueue.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "StandardDataStores/SubsonicStandardDataStoreHandles.h"
 #include "SubsonicCoreLog.h"
 #include "SubsonicDataStoreMap.h"
 #include "SubsonicExecutor.h"
 #include "UObject/GCObject.h"
-#include "UObject/UObjectGlobals.h"
 
 
 namespace UE::Subsonic
 {
 	namespace ActiveSoundDataStorePrivate
 	{
-		struct FInstanceAudioComponents : public FGCObject
+		// Shared rather than unique so settling can keep an instance alive through its own OnFinished broadcast,
+		// whatever a listener does to the store in the meantime.
+		using FActiveSoundInstancePtr = TSharedPtr<FSubsonicActiveSoundInstance>;
+
+		// The sounds under one name: the one actions still address, plus the ones a release handed over to the device,
+		// which are only tracked until it reports them finished.
+		struct FInstanceActiveSounds
 		{
-		private:
-			// Currently addressable component via handle
-			TObjectPtr<UAudioComponent> ActiveComponent;
-			FDelegateHandle OnFinishHandle;
+			FActiveSoundInstancePtr ActiveInstance;
+			TArray<FActiveSoundInstancePtr> ReleasedInstances;
 
-			// Components no longer addressable from actions but actively
-			// playing. Continually tracked here to avoid GC while finishing.
-			TArray<TObjectPtr<UAudioComponent>> ReleasedComponents;
-			TArray<FDelegateHandle> OnReleaseOnFinishHandles;
-
-		public:
-			const TObjectPtr<UAudioComponent> GetActiveComponent() const
+			// The instance, addressable or released, the id belongs to.
+			FActiveSoundInstancePtr FindInstance(const uint64 AudioComponentID) const
 			{
-				return ActiveComponent;
-			}
-
-			const TArray<TObjectPtr<UAudioComponent>> GetReleasedComponents() const
-			{
-				return ReleasedComponents;
-			}
-
-			void SetActiveComponent(TObjectPtr<UAudioComponent> Component, FDelegateHandle&& InOnFinishHandle)
-			{
-				ActiveComponent = Component;
-				OnFinishHandle = MoveTemp(InOnFinishHandle);
-			}
-
-			virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-			{
-				Collector.AddReferencedObject(ActiveComponent);
-				Collector.AddStableReferenceArray(&ReleasedComponents);
-			}
-
-			virtual FString GetReferencerName() const override
-			{
-				return "UE::Subsonic::InstanceAudioComponents";
-			}
-
-			void OnComponentFinished(UAudioComponent* FinishingComponent)
-			{
-				if (ActiveComponent.Get() == FinishingComponent)
+				if (ActiveInstance && ActiveInstance->GetAudioComponentID() == AudioComponentID)
 				{
-					ActiveComponent.Get()->OnAudioFinishedNative.Remove(OnFinishHandle);
-					ActiveComponent = nullptr;
-					OnFinishHandle.Reset();
+					return ActiveInstance;
 				}
 
-				for (int32 Index = ReleasedComponents.Num() - 1; Index >= 0; --Index)
+				for (const FActiveSoundInstancePtr& Instance : ReleasedInstances)
 				{
-					if (ReleasedComponents[Index].Get() == FinishingComponent)
+					if (Instance->GetAudioComponentID() == AudioComponentID)
 					{
-						ReleasedComponents[Index]->OnAudioFinishedNative.Remove(OnReleaseOnFinishHandles[Index]);
-						ReleasedComponents.RemoveAtSwap(Index);
-						OnReleaseOnFinishHandles.RemoveAtSwap(Index);
+						return Instance;
 					}
-				}
-
-			}
-
-			bool IsEmpty() const
-			{
-				return !ActiveComponent.Get() && ReleasedComponents.IsEmpty();
-			}
-
-			void ReleaseComponent()
-			{
-				if (UAudioComponent* Component = ActiveComponent.Get())
-				{
-					if (Component->IsPlaying())
-					{
-						ReleasedComponents.Add(ActiveComponent);
-						OnReleaseOnFinishHandles.Add(OnFinishHandle);
-					}
-					else
-					{
-						// A component attached to a parent is registered and held by its owning
-						// actor, so bAutoDestroy never fires for one that was never played and
-						// dropping the reference alone would leave it on the actor.
-						Component->OnAudioFinishedNative.Remove(OnFinishHandle);
-						Component->DestroyComponent();
-					}
-				}
-
-				OnFinishHandle.Reset();
-				ActiveComponent = nullptr;
-			}
-
-			// Stops the active component when its sound would go on playing after it stops being
-			// addressable. Reports whether one was stopped, leaving the caller to name it as its own scope
-			// spells it.
-			//
-			// The finish delegate is unbound first. Stopping runs the completion path inline whenever the
-			// audio thread is not running, and the bound handler erases an emptied instance from the store
-			// holding it, which would strand a caller midway through a reference to that instance.
-			bool StopActiveIfPlaybackWouldLeak()
-			{
-				UAudioComponent* Component = ActiveComponent.Get();
-				if (!Component || !Component->IsPlaying())
-				{
-					return false;
-				}
-
-				const USoundBase* Sound = Component->GetSound();
-				if (!Sound || Sound->IsOneShot())
-				{
-					return false;
-				}
-
-				Component->OnAudioFinishedNative.Remove(OnFinishHandle);
-				OnFinishHandle.Reset();
-				Component->Stop();
-
-				return true;
-			}
-
-			// Stop is a no-op on a component that never played, it returns early on inactive components,
-			// meaning bAutoDestroy never fires and dropping the last reference would strand it registered on
-			// its parent.
-			static void StopOrDestroy(UAudioComponent& Component)
-			{
-				if (Component.IsPlaying())
-				{
-					Component.Stop();
-				}
-				else
-				{
-					Component.DestroyComponent();
-				}
-			}
-
-			void StopAll()
-			{
-				if (UAudioComponent* Component = ActiveComponent.Get())
-				{
-					Component->OnAudioFinishedNative.Remove(OnFinishHandle);
-					StopOrDestroy(*Component);
-				}
-
-				for (int32 Index = 0; Index < ReleasedComponents.Num(); ++Index)
-				{
-					if (UAudioComponent* Component = ReleasedComponents[Index].Get())
-					{
-						Component->OnAudioFinishedNative.Remove(OnReleaseOnFinishHandles[Index]);
-						StopOrDestroy(*Component);
-					}
-				}
-
-				ActiveComponent = nullptr;
-				OnFinishHandle.Reset();
-
-				ReleasedComponents.Reset();
-				OnReleaseOnFinishHandles.Reset();
-
-			}
-		};
-
-		using FInstanceAudioComponentsPtr = TUniquePtr<FInstanceAudioComponents>;
-		using FAudioComponentsCache = TMap<FName, FInstanceAudioComponentsPtr>;
-
-		class FDataStoreImpl : public TSharedFromThis<FDataStoreImpl>
-		{
-		public:
-			Core::TDataStoreMap<FInstanceAudioComponentsPtr> Components;
-
-			static UAudioComponent* CreateComponent(UObject& Parent, Audio::FDeviceId DeviceId, FName Name)
-			{
-				const FName ComponentName = MakeUniqueObjectName(&Parent, UAudioComponent::StaticClass(), Name);
-				UAudioComponent* NewComponent = NewObject<UAudioComponent>(&Parent, ComponentName);
-
-				check(NewComponent);
-				NewComponent->AudioDeviceID = DeviceId;
-
-				// Registration must not start playback: the component is configured by
-				// subsequent actions and only plays when one of them says so.
-				NewComponent->bAutoActivate = false;
-				NewComponent->bAutoDestroy = true;
-				NewComponent->bIsUISound = true;
-				NewComponent->bAllowSpatialization = false;
-				NewComponent->bReverb = false;
-				NewComponent->bCenterChannelOnly = false;
-
-				return NewComponent;
-			}
-
-			template <typename KeyType>
-			bool ContainsCacheComponent(const TMap<KeyType, FAudioComponentsCache>& ScopeComponentMap, const KeyType& InKey, FName Name) const
-			{
-				if (const FAudioComponentsCache* Cache = ScopeComponentMap.Find(InKey))
-				{
-					if (const FInstanceAudioComponentsPtr* CacheComponentsPtr = Cache->Find(Name))
-					{
-						return CacheComponentsPtr->IsValid();
-					}
-				}
-
-				return false;
-			}
-
-		public:
-			void RemoveAllComponents()
-			{
-				auto StopAll = [](FName, FInstanceAudioComponentsPtr& InstanceComponents)
-				{
-					if (InstanceComponents.IsValid())
-					{
-						InstanceComponents->StopAll();
-					}
-				};
-				Components.Empty(StopAll);
-			}
-
-			void Deinitialize()
-			{
-				RemoveAllComponents();
-			}
-
-			UAudioComponent* AddComponent(UObject& Parent, Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
-			{
-				// Reference into the store, so nothing below may add to or remove from it.
-				FInstanceAudioComponentsPtr& InstanceComponents = Components.FindOrAdd(InKey, Name);
-				if (InstanceComponents.IsValid())
-				{
-					if (bReleaseExisting)
-					{
-						if (InstanceComponents->StopActiveIfPlaybackWouldLeak())
-						{
-							UE_LOGF(LogSubsonic, Warning,
-								"Stopping released sound with handle '%ls': "
-									"Sound is not one shot and continued play would result in leaked playback.",
-								*InKey.ToString())
-						}
-
-						InstanceComponents->ReleaseComponent();
-					}
-				}
-				else
-				{
-					InstanceComponents = MakeUnique<FInstanceAudioComponents>();
-				}	
-
-				TObjectPtr<UAudioComponent> ActiveComponent = InstanceComponents->GetActiveComponent();
-				if (!ActiveComponent)
-				{
-					ActiveComponent = CreateComponent(Parent, DeviceId, Name);
-					FDelegateHandle OnFinishedHandle = ActiveComponent->OnAudioFinishedNative.AddLambda([WeakImpl = AsWeak(), FinishKey = InKey, Name](UAudioComponent* FinishingComponent)
-					{
-						if (TSharedPtr<FDataStoreImpl> Impl = WeakImpl.Pin())
-						{
-							if (FInstanceAudioComponentsPtr* ComponentsPtr = Impl->Components.Find(FinishKey, Name))
-							{
-								(*ComponentsPtr)->OnComponentFinished(FinishingComponent);
-								if ((*ComponentsPtr)->IsEmpty())
-								{
-									Impl->Components.Remove(FinishKey, Name);
-								}
-							}
-						}
-					});
-					InstanceComponents->SetActiveComponent(ActiveComponent, MoveTemp(OnFinishedHandle));
-				}
-
-				return ActiveComponent;
-			}
-
-			UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name) const
-			{
-				if (const FInstanceAudioComponentsPtr* ComponentsPtr = Components.Find(InKey, Name))
-				{
-					return (*ComponentsPtr)->GetActiveComponent();
 				}
 
 				return nullptr;
 			}
 
-			void OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
+			// Drops the given instance, addressable or released, and reports whether it was held here.
+			bool RemoveInstance(const FSubsonicActiveSoundInstance& Instance)
 			{
+				if (ActiveInstance.Get() == &Instance)
+				{
+					ActiveInstance = nullptr;
+					return true;
+				}
+
+				return ReleasedInstances.RemoveAllSwap([&Instance](const FActiveSoundInstancePtr& Released)
+				{
+					return Released.Get() == &Instance;
+				}) > 0;
+			}
+
+			bool IsEmpty() const
+			{
+				return !ActiveInstance && ReleasedInstances.IsEmpty();
+			}
+
+			// Hands the addressable instance over to the device, keeping it tracked while the device still owes it a
+			// completion, stopped ones included, so its OnFinished is still raised. One that never started, or whose last
+			// completion has settled, has nothing left to finish, so it goes away here. Either way it never starts again,
+			// including a start in progress when the release came from inside it.
+			void ReleaseInstance()
+			{
+				if (ActiveInstance)
+				{
+					ActiveInstance->MarkReleased();
+					if (ActiveInstance->IsAwaitingCompletion())
+					{
+						ReleasedInstances.Add(MoveTemp(ActiveInstance));
+					}
+				}
+				ActiveInstance = nullptr;
+			}
+
+			// Stops the addressable instance when its sound would go on playing after it stops being addressable.
+			// Reports whether one was stopped, leaving the caller to name it as its own scope spells it.
+			bool StopActiveIfPlaybackWouldLeak()
+			{
+				if (!ActiveInstance || !ActiveInstance->IsPlaying())
+				{
+					return false;
+				}
+
+				const USoundBase* Sound = ActiveInstance->GetSound();
+				if (!Sound || Sound->IsOneShot())
+				{
+					return false;
+				}
+
+				ActiveInstance->Stop();
+				return true;
+			}
+
+			// Stops every instance and drops it. Stopped here rather than by dropping the last reference, which a caller still
+			// using a sound may hold.
+			void StopAll()
+			{
+				ForEachInstance([](FSubsonicActiveSoundInstance& Instance)
+				{
+					Instance.MarkReleased();
+					Instance.Stop();
+				});
+				ActiveInstance = nullptr;
+				ReleasedInstances.Reset();
+			}
+
+			void ForEachInstance(TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor) const
+			{
+				if (ActiveInstance)
+				{
+					Visitor(*ActiveInstance);
+				}
+
+				for (const FActiveSoundInstancePtr& Instance : ReleasedInstances)
+				{
+					Visitor(*Instance);
+				}
+			}
+		};
+
+		using FInstanceActiveSoundsPtr = TUniquePtr<FInstanceActiveSounds>;
+
+		class FDataStoreImpl : public TSharedFromThis<FDataStoreImpl>, public FGCObject
+		{
+		public:
+			void Deinitialize()
+			{
+				RemoveAllInstances();
+			}
+
+			FActiveSoundInstancePtr AddInstance(const ::Audio::FDeviceId DeviceId, const Core::FExecutorScopeKey& InKey, const FName Name
+				, UWorld* World, USceneComponent* TransformSource, AActor* Owner, const bool bReleaseExisting)
+			{
+				// Reference into the store, so nothing below may add to or remove from it.
+				FInstanceActiveSoundsPtr& Instances = Sounds.FindOrAdd(InKey, Name);
+				if (!Instances.IsValid())
+				{
+					Instances = MakeUnique<FInstanceActiveSounds>();
+				}
+				else if (bReleaseExisting)
+				{
+					if (Instances->StopActiveIfPlaybackWouldLeak())
+					{
+						UE_LOGF(LogSubsonic, Warning,
+							"Stopping released sound with handle '%ls': "
+								"Sound is not one shot and continued play would result in leaked playback.",
+							*InKey.ToString())
+					}
+					Instances->ReleaseInstance();
+				}
+
+				if (!Instances->ActiveInstance)
+				{
+					// The instance registers this under its own id and holds the registration for as long as it lives.
+					Instances->ActiveInstance = MakeShared<FSubsonicActiveSoundInstance>(DeviceId, Name, World, TransformSource, Owner
+						, ::Audio::FOnActiveSoundComplete::CreateSP(this, &FDataStoreImpl::QueueCompletion));
+				}
+
+				return Instances->ActiveInstance;
+			}
+
+			FActiveSoundInstancePtr FindInstance(const Core::FExecutorScopeKey& InKey, const FName Name) const
+			{
+				const FInstanceActiveSoundsPtr* Instances = Sounds.Find(InKey, Name);
+				return Instances && Instances->IsValid() ? (*Instances)->ActiveInstance : nullptr;
+			}
+
+			void RemoveInstance(const Core::FExecutorScopeKey& InKey, const FName Name)
+			{
+				if (FInstanceActiveSoundsPtr* Instances = Sounds.Find(InKey, Name))
+				{
+					check(Instances->IsValid());
+					(*Instances)->StopAll();
+					Sounds.Remove(InKey, Name);
+				}
+			}
+
+			void RemoveAllInstances()
+			{
+				Sounds.Empty([](FName, FInstanceActiveSoundsPtr& Instances)
+				{
+					if (Instances.IsValid())
+					{
+						Instances->StopAll();
+					}
+				});
+
+				// Nothing is left to claim them.
+				Completions.Reset();
 			}
 
 			void OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 			{
 				const Core::FExecutorScopeKey Key(InExecutor);
-				Components.ForEach(Key, [this](FName, FInstanceAudioComponentsPtr& ComponentsPtr)
+				Sounds.ForEach(Key, [](FName, FInstanceActiveSoundsPtr& Instances)
 				{
-					check(ComponentsPtr.IsValid());
-					ComponentsPtr->StopAll();
+					check(Instances.IsValid());
+					Instances->StopAll();
 				});
-				Components.Remove(Key);
+				Sounds.Remove(Key);
 			}
 
-			void RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+			// The delegate every instance registers under its own id. Only records the report, since it can arrive inside
+			// the action that caused it: settling it is SettleCompletions' job, at the top of the next tick.
+			void QueueCompletion(const uint64 AudioComponentID, const bool bFailedToStart)
 			{
-				if (FInstanceAudioComponentsPtr* ComponentsPtr = Components.Find(InKey, Name))
+				check(IsInGameThread());
+				Completions.Record(AudioComponentID, bFailedToStart);
+			}
+
+			// Settles every completion recorded since the last tick.
+			void SettleCompletions()
+			{
+				Completions.SettleAll([this](const uint64 AudioComponentID, const bool bFailedToStart)
 				{
-					check(ComponentsPtr->IsValid());
-					(*ComponentsPtr)->StopAll();
-					Components.Remove(InKey, Name);
+					SettleCompletion(AudioComponentID, bFailedToStart);
+				});
+			}
+
+			// Stops each sound whose owner is gone, and moves each one with a transform source to where its source is now.
+			void TickInstances()
+			{
+				ForEachInstance([](FSubsonicActiveSoundInstance& Instance)
+				{
+					Instance.StopIfOwnerGone();
+					Instance.SyncTransform();
+				});
+			}
+
+			void ForEachInstance(TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor) const
+			{
+				Sounds.ForEach([&Visitor](const Core::FExecutorScopeKey&, const FName&, const FInstanceActiveSoundsPtr& Instances)
+				{
+					if (Instances.IsValid())
+					{
+						Instances->ForEachInstance(Visitor);
+					}
+				});
+			}
+
+			void ForEachInstance(const Core::FExecutorScopeKey& InKey, TFunctionRef<void(FSubsonicActiveSoundInstance&)> Visitor)
+			{
+				Sounds.ForEach(InKey, [&Visitor](FName, FInstanceActiveSoundsPtr& Instances)
+				{
+					if (Instances.IsValid())
+					{
+						Instances->ForEachInstance(Visitor);
+					}
+				});
+			}
+
+			//~ Begin FGCObject interface
+			virtual void AddReferencedObjects(FReferenceCollector& Collector) override
+			{
+				ForEachInstance([&Collector](FSubsonicActiveSoundInstance& Instance)
+				{
+					Instance.AddReferencedObjects(Collector);
+				});
+
+				for (const FActiveSoundInstancePtr& Instance : SettlingInstances)
+				{
+					Instance->AddReferencedObjects(Collector);
 				}
 			}
+
+			virtual FString GetReferencerName() const override
+			{
+				return TEXT("UE::Subsonic::ActiveSoundDataStore");
+			}
+			//~ End FGCObject interface
+
+		private:
+			// The instance the id belongs to, and where its entry lives. Finds only, running nothing: what settling runs
+			// may add to or remove from the store, so none of it may happen while the store is being walked.
+			FActiveSoundInstancePtr FindInstanceByID(const uint64 AudioComponentID, Core::FExecutorScopeKey& OutKey, FName& OutName) const
+			{
+				FActiveSoundInstancePtr Found;
+				Sounds.ForEach([AudioComponentID, &Found, &OutKey, &OutName](const Core::FExecutorScopeKey& Key, const FName& Name, const FInstanceActiveSoundsPtr& Instances)
+				{
+					if (!Found && Instances.IsValid())
+					{
+						Found = Instances->FindInstance(AudioComponentID);
+						if (Found)
+						{
+							OutKey = Key;
+							OutName = Name;
+						}
+					}
+				});
+				return Found;
+			}
+
+			// Settles one recorded completion on the instance its id belongs to. The id names at most one instance on this device.
+			void SettleCompletion(const uint64 AudioComponentID, const bool bFailedToStart)
+			{
+				Core::FExecutorScopeKey Key;
+				FName Name;
+				const FActiveSoundInstancePtr Instance = FindInstanceByID(AudioComponentID, Key, Name);
+				if (!Instance || !Instance->SettlePlaybackCompleted())
+				{
+					return;
+				}
+
+				// Out of the store before anyone hears about it, so a listener that plays this name again gets a new sound
+				// rather than this one, and nothing authored for this one carries over. Instance keeps it alive until the
+				// broadcast is over, and SettlingInstances keeps what it references reported to the garbage collector.
+				FInstanceActiveSoundsPtr* Instances = Sounds.Find(Key, Name);
+				if (Instances && Instances->IsValid() && (*Instances)->RemoveInstance(*Instance) && (*Instances)->IsEmpty())
+				{
+					Sounds.Remove(Key, Name);
+				}
+
+				Instance->MarkReleased();
+				SettlingInstances.Add(Instance);
+				Instance->BroadcastFinished(bFailedToStart);
+				SettlingInstances.RemoveSingleSwap(Instance);
+			}
+
+			Core::TDataStoreMap<FInstanceActiveSoundsPtr> Sounds;
+
+			// Instances that have left the store and are raising OnFinished.
+			TArray<FActiveSoundInstancePtr> SettlingInstances;
+			FActiveSoundCompletionQueue Completions;
 		};
 	} // namespace ActiveSoundDataStorePrivate
+
+	USubsonicActiveSoundDataStore::USubsonicActiveSoundDataStore()
+		: FTickableGameObject(ETickableTickType::Never)
+	{
+	}
 
 	void USubsonicActiveSoundDataStore::Initialize(FSubsystemCollectionBase& Collection)
 	{
 		Super::Initialize(Collection);
 		Impl = MakeShared<ActiveSoundDataStorePrivate::FDataStoreImpl>();
+		SetTickableTickType(ETickableTickType::Always);
 	}
 
 	void USubsonicActiveSoundDataStore::Deinitialize()
 	{
+		SetTickableTickType(ETickableTickType::Never);
 		Impl->Deinitialize();
 		Super::Deinitialize();
 	}
 
-	UAudioComponent* USubsonicActiveSoundDataStore::AddComponent(UObject* Parent, const Core::FExecutorScopeKey& InKey, FName Name, bool bReleaseExisting)
+	TSharedPtr<FSubsonicActiveSoundInstance> USubsonicActiveSoundDataStore::AddActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name, UWorld* World
+		, USceneComponent* TransformSource, AActor* Owner, const bool bReleaseExisting)
 	{
-		return Impl->AddComponent(Parent ? *Parent : *this, GetAudioDeviceId(), InKey, Name, bReleaseExisting);
+		return Impl->AddInstance(GetAudioDeviceId(), InKey, Name, World, TransformSource, Owner, bReleaseExisting);
 	}
 
-	UAudioComponent* USubsonicActiveSoundDataStore::FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	TSharedPtr<FSubsonicActiveSoundInstance> USubsonicActiveSoundDataStore::FindActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name)
 	{
-		return Impl->FindComponent(InKey, Name);
+		return Impl->FindInstance(InKey, Name);
 	}
 
-	void USubsonicActiveSoundDataStore::RemoveComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	void USubsonicActiveSoundDataStore::RemoveActiveSound(const Core::FExecutorScopeKey& InKey, const FName Name)
 	{
-		return Impl->RemoveComponent(InKey, Name);
+		Impl->RemoveInstance(InKey, Name);
+	}
+
+	void USubsonicActiveSoundDataStore::ForEachActiveSound(TFunctionRef<void(const FSubsonicActiveSoundInstance&)> Visitor) const
+	{
+		Impl->ForEachInstance([&Visitor](const FSubsonicActiveSoundInstance& Instance)
+		{
+			Visitor(Instance);
+		});
+	}
+
+	void USubsonicActiveSoundDataStore::ForEachActiveSound(const Core::FExecutorScopeKey& InKey, TFunctionRef<void(const FSubsonicActiveSoundInstance&)> Visitor) const
+	{
+		Impl->ForEachInstance(InKey, [&Visitor](const FSubsonicActiveSoundInstance& Instance)
+		{
+			Visitor(Instance);
+		});
 	}
 
 	const UScriptStruct* USubsonicActiveSoundDataStore::GetAudioHandleType() const
@@ -352,11 +393,23 @@ namespace UE::Subsonic
 
 	void USubsonicActiveSoundDataStore::OnExecutorRegistered(const Core::FSubsonicExecutor& InExecutor)
 	{
-		Impl->OnExecutorRegistered(InExecutor);
 	}
 
 	void USubsonicActiveSoundDataStore::OnExecutorUnregistered(const Core::FSubsonicExecutor& InExecutor)
 	{
 		Impl->OnExecutorUnregistered(InExecutor);
+	}
+
+	void USubsonicActiveSoundDataStore::Tick(const float DeltaTime)
+	{
+		// Completions recorded since the last tick are settled before anything else, so a sound an OnFinished listener
+		// starts is ticked with the rest below.
+		Impl->SettleCompletions();
+		Impl->TickInstances();
+	}
+
+	TStatId USubsonicActiveSoundDataStore::GetStatId() const
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(USubsonicActiveSoundDataStore, STATGROUP_Tickables);
 	}
 } // namespace UE::Subsonic

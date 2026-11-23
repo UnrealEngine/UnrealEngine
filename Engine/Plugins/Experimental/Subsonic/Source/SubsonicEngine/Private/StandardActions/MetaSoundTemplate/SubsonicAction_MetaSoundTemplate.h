@@ -15,7 +15,7 @@ class UMetaSoundSourceBuilder;
 
 namespace UE::Subsonic
 {
-	// Plays a transient MetaSound built from a MetaSound Template on a new audio component. Its data store builds
+	// Plays a transient MetaSound built from a MetaSound Template as a new sound. Its data store builds
 	// the MetaSound when the executor registers.
 	USTRUCT(DisplayName = "Play MetaSound Template", meta = (Category = "Sound"))
 	struct FSubsonicEventAction_MetaSoundTemplatePlay : public Core::FSubsonicEventActionBase
@@ -44,7 +44,7 @@ namespace UE::Subsonic
 		FName ResolveSoundName(FName InEventName) const;
 
 		// The name Name binds to (see Core::FSubsonicEventActionBase::GetAudioHandleName).
-		FName GetComponentName() const;
+		FName GetHandleName() const;
 
 		// The sound the template plays.
 		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (NoBinding))

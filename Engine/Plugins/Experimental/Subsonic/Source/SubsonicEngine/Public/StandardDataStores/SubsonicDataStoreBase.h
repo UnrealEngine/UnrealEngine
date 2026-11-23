@@ -12,7 +12,7 @@ namespace UE::Subsonic
 	class USubsonicSubsystem;
 
 	/**
-	 * Base for the objects that own the state actions manipulate -- audio components, generator
+	 * Base for the objects that own the state actions manipulate -- sounds, generator
 	 * sources, pending delayed events -- keyed by the executor scope that asked for it.
 	 *
 	 * Writing one. Deriving from UAudioMixerEngineSubsystem is what gives one instance per audio

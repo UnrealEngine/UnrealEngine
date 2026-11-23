@@ -8,7 +8,6 @@
 
 
 // Forward Declarations
-class UAudioComponent;
 
 
 namespace UE::Subsonic
@@ -23,7 +22,7 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_SetParameters() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		// If true, resets parameters not provided. If false, leaves unlisted parameters as set prior to action execution.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")

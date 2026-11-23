@@ -279,7 +279,7 @@ namespace UE::Subsonic
 	 * FSoundContainerEntryPlaybackMetadata carry the built-in playback values (see BuiltInParameters): level, pitch and
 	 * filters for every entry; each entry's window, fades and release; and per-entry level, pitch and filters a consumer
 	 * can stack on the shared ones (SoundContainer::StackDecibels and its siblings). SoundContainer::MakeBuiltInParameterStore
-	 * turns a pair of them into the store a GeneratorSource or an AudioComponent applies.
+	 * turns a pair of them into the store a GeneratorSource or a sound applies.
 	 *
 	 * Loading. Entries hold their waves softly, and LoadBehavior decides when they load: as a play picks one, or every one
 	 * of them as an executor of the collection registers. USubsonicSoundContainerDataStore does both and keeps a loaded wave

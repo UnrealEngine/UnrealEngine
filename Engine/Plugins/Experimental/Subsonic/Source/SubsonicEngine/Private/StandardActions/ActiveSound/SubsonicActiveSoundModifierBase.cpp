@@ -2,10 +2,11 @@
 
 #include "StandardActions/ActiveSound/SubsonicActiveSoundModifierBase.h"
 
-#include "Components/AudioComponent.h"
 #include "Components/SceneComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "StandardDataStores/SubsonicActiveSoundDataStore.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "SubsonicDeviceUtils.h"
 #include "SubsonicExecutor.h"
 
@@ -39,17 +40,35 @@ namespace UE::Subsonic::ActiveSoundPrivate
 		return nullptr;
 	}
 
-	UAudioComponent* FindComponent(const Core::FExecutorScopeKey& InKey, FName Name)
+	// Returns the actor InParent is or belongs to, which owns the sounds an executor under it plays, or null when
+	// InParent is no actor and belongs to none. A component belongs to its owner, any other object to the actor it is
+	// outered to. Independent of FindAttachParent: an actor with no root component still owns its sounds.
+	AActor* FindOwner(UObject* InParent)
+	{
+		if (AActor* Actor = Cast<AActor>(InParent))
+		{
+			return Actor;
+		}
+
+		if (const UActorComponent* ActorComponent = Cast<UActorComponent>(InParent))
+		{
+			return ActorComponent->GetOwner();
+		}
+
+		return InParent ? InParent->GetTypedOuter<AActor>() : nullptr;
+	}
+
+	TSharedPtr<FSubsonicActiveSoundInstance> FindActiveSound(const Core::FExecutorScopeKey& InKey, FName Name)
 	{
 		if (USubsonicActiveSoundDataStore* ActiveSoundDataStore = FindDeviceSubsystem<USubsonicActiveSoundDataStore>(InKey))
 		{
-			return ActiveSoundDataStore->FindComponent(InKey, Name);
+			return ActiveSoundDataStore->FindActiveSound(InKey, Name);
 		}
 
 		return nullptr;
 	}
 
-	UAudioComponent* AccessComponent(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name)
+	TSharedPtr<FSubsonicActiveSoundInstance> AccessActiveSound(const Core::FSubsonicExecutor& InExecutor, ESubsonicActiveSoundAccess Access, FName Name)
 	{
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
 		USubsonicActiveSoundDataStore* ActiveSoundDataStore = FindDeviceSubsystem<USubsonicActiveSoundDataStore>(ScopeKey);
@@ -60,9 +79,9 @@ namespace UE::Subsonic::ActiveSoundPrivate
 
 		if (Access == ESubsonicActiveSoundAccess::Find || Access == ESubsonicActiveSoundAccess::FindOrAdd)
 		{
-			if (UAudioComponent* Component = ActiveSoundDataStore->FindComponent(ScopeKey, Name))
+			if (TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundDataStore->FindActiveSound(ScopeKey, Name))
 			{
-				return Component;
+				return ActiveSound;
 			}
 
 			if (Access == ESubsonicActiveSoundAccess::Find)
@@ -71,22 +90,14 @@ namespace UE::Subsonic::ActiveSoundPrivate
 			}
 		}
 
-		// The new component follows the executor's parent.
-		USceneComponent* AttachParent = FindAttachParent(InExecutor.GetParent());
-
-		// The owning actor is both the new component's outer and what makes it registerable.
-		// Without one the component is created against the data store and stays a 2D sound.
-		AActor* AttachOwner = AttachParent ? AttachParent->GetOwner() : nullptr;
-		UAudioComponent* Component = ActiveSoundDataStore->AddComponent(AttachOwner, ScopeKey, Name);
-		if (Component && AttachOwner)
-		{
-			// SetupAttachment before RegisterComponent: the component is freshly created and
-			// unregistered, and registration is what propagates the parent transform onto it.
-			Component->SetupAttachment(AttachParent);
-			Component->RegisterComponent();
-		}
-
-		return Component;
+		// The new sound follows the executor's parent, in its world, and reports the parent's actor as its owner. A parent
+		// with no transform leaves it with no position but still in its world, whose audio rules then apply (a widget's,
+		// say), and one with no world leaves it a 2D sound with no world.
+		UObject* Parent = InExecutor.GetParent();
+		USceneComponent* TransformSource = FindAttachParent(Parent);
+		AActor* Owner = FindOwner(Parent);
+		UWorld* World = TransformSource ? TransformSource->GetWorld() : (Parent ? Parent->GetWorld() : nullptr);
+		return ActiveSoundDataStore->AddActiveSound(ScopeKey, Name, World, TransformSource, Owner);
 	}
 } // namespace UE::Subsonic::ActiveSoundPrivate
 
@@ -100,7 +111,7 @@ namespace UE::Subsonic
 			return;
 		}
 
-		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifierActionBase, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
@@ -108,13 +119,13 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::AccessComponent(InExecutor, Access, HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::AccessActiveSound(InExecutor, Access, HandleName))
 		{
 			// Path prefix matches the embedded member name so a binding authored on an inner
 			// field resolves against the same "Modifier.<Field>" path the editor produces.
 			static const FName ModifierPathPrefix = TEXT("Modifier");
 			const FActiveSoundModifierContext ModifierContext(*this, ModifierPathPrefix, InContext);
-			Modifier->Execute(InExecutor, *AudioComponent, ModifierContext);
+			Modifier->Execute(InExecutor, *ActiveSound, ModifierContext);
 		}
 	}
 

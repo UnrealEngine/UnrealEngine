@@ -8,7 +8,6 @@
 
 
 // Forward Declarations
-class UAudioComponent;
 
 
 namespace UE::Subsonic
@@ -22,14 +21,10 @@ namespace UE::Subsonic
 	public:
 		virtual ~FSubsonicEventAction_ActiveSoundModifier_ExecuteOnFinished() = default;
 
-		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const override;
+		virtual void Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const override;
 
 		// Event in parent collection to execute.
 		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		FName Event;
-
-	private:
-		// Should really be tracked by a data store to support cancelation, replacement, data-oriented execution ordering, const correctness, etc.
-		mutable FDelegateHandle ActiveDelegate;
 	};
 } // namespace UE::Subsonic

@@ -2,11 +2,11 @@
 
 #include "SubsonicAction_ActiveSound.h"
 
-#include "Components/AudioComponent.h"
 #include "Internationalization/Internationalization.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 #include "SubsonicActiveSoundModifierBase.h"
 #include "SubsonicExecutor.h"
 #include "SubsonicHandles.h"
@@ -23,7 +23,7 @@ namespace UE::Subsonic
 {
 	void FSubsonicEventAction_ActiveSoundModify::Execute(const Core::FSubsonicExecutor& InExecutor, const Core::FActionHandle& InHandle, const Core::FExecutorContext& InContext) const
 	{
-		// With no handle the action addresses nothing: NAME_None would key one component that every such action shares.
+		// With no handle the action addresses nothing: NAME_None would key one sound that every such action shares.
 		static const FName HandlePath = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModify, Handle);
 		const FName HandleName = GetAudioHandleName(HandlePath);
 		if (HandleName.IsNone())
@@ -31,7 +31,7 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::AccessComponent(InExecutor, Access, HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::AccessActiveSound(InExecutor, Access, HandleName))
 		{
 			static const FString ModifiersName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModify, Modifiers).ToString();
 			for (int32 Index = 0; Index < Modifiers.Num(); ++Index)
@@ -40,7 +40,7 @@ namespace UE::Subsonic
 				{
 					const FName IndexedPrefix(*FString::Printf(TEXT("%s[%d]"), *ModifiersName, Index));
 					const FActiveSoundModifierContext ModifierContext(*this, IndexedPrefix, InContext);
-					ModPtr->Execute(InExecutor, *AudioComponent, ModifierContext);
+					ModPtr->Execute(InExecutor, *ActiveSound, ModifierContext);
 				}
 			}
 		}
@@ -162,17 +162,17 @@ namespace UE::Subsonic
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::AccessComponent(InExecutor, Access, HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::AccessActiveSound(InExecutor, Access, HandleName))
 		{
 			const TObjectPtr<USoundWave>* ResolvedSound = GetParameter<TObjectPtr<USoundWave>>(InContext, SoundPropName);
 			if (ResolvedSound && *ResolvedSound)
 			{
 				const FGeneratorSourceParameterStore Store = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName);
 
-				AudioComponent->SetSound(*ResolvedSound);
-				ActiveSoundPrivate::ResetBuiltInDefaults(*AudioComponent);
-				ActiveSoundPrivate::ApplyParametersToComponent(*AudioComponent, Store, bResetParameters);
-				AudioComponent->Play();
+				ActiveSound->SetSound(*ResolvedSound);
+				ActiveSoundPrivate::ResetBuiltInDefaults(*ActiveSound);
+				ActiveSoundPrivate::ApplyParametersToActiveSound(*ActiveSound, Store, bResetParameters);
+				ActiveSound->Play(0.0f);
 			}
 		}
 	}
@@ -187,9 +187,9 @@ namespace UE::Subsonic
 		}
 
 		const Core::FExecutorScopeKey ScopeKey(InExecutor);
-		if (UAudioComponent* AudioComponent = ActiveSoundPrivate::FindComponent(ScopeKey, HandleName))
+		if (const TSharedPtr<FSubsonicActiveSoundInstance> ActiveSound = ActiveSoundPrivate::FindActiveSound(ScopeKey, HandleName))
 		{
-			AudioComponent->Stop();
+			ActiveSound->Stop();
 		}
 	}
 

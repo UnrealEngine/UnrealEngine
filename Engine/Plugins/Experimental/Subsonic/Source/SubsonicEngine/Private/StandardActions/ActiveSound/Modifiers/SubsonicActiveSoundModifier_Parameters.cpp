@@ -2,9 +2,9 @@
 
 #include "SubsonicActiveSoundModifier_Parameters.h"
 
-#include "Components/AudioComponent.h"
 #include "Internationalization/Internationalization.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
+#include "StandardDataStores/SubsonicActiveSoundInstance.h"
 
 namespace UE::Subsonic
 {
@@ -15,11 +15,11 @@ namespace UE::Subsonic
 	}
 #endif // WITH_EDITOR
 
-	void FSubsonicEventAction_ActiveSoundModifier_SetParameters::Execute(const Core::FSubsonicExecutor& InExecutor, UAudioComponent& AudioComponent, const FActiveSoundModifierContext& InContext) const
+	void FSubsonicEventAction_ActiveSoundModifier_SetParameters::Execute(const Core::FSubsonicExecutor& InExecutor, FSubsonicActiveSoundInstance& ActiveSound, const FActiveSoundModifierContext& InContext) const
 	{
 		static const FName SourceParamsName = GET_MEMBER_NAME_CHECKED(FSubsonicEventAction_ActiveSoundModifier_SetParameters, SourceParameters);
 
 		const FGeneratorSourceParameterStore Store = ResolveParameter<FGeneratorSourceParameterStore>(InContext, SourceParamsName, StaticStruct());
-		ActiveSoundPrivate::ApplyParametersToComponent(AudioComponent, Store, bResetParameters);
+		ActiveSoundPrivate::ApplyParametersToActiveSound(ActiveSound, Store, bResetParameters);
 	}
 } // namespace UE::Subsonic

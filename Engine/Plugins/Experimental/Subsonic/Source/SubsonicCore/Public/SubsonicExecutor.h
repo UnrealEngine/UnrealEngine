@@ -31,7 +31,7 @@ namespace UE::Subsonic::Core
 	 * every data store on the matching audio device, and Unregister (also called by the destructor)
 	 * fans the unregistration that makes those data stores release the state they keyed to this
 	 * executor. That teardown is the only reliable release point -- dropping the executor without
-	 * it leaks audio components and generator sources for the process lifetime.
+	 * it leaks sounds and generator sources for the process lifetime.
 	 *
 	 * The collection is reached through an ICollectionAccessor indirection rather than a raw
 	 * pointer, so a UObject-backed asset and a transient native definition present the same
@@ -41,8 +41,9 @@ namespace UE::Subsonic::Core
 	 * cooked builds (where inheritance was already flattened), gates on the event being Public, and
 	 * brackets dispatch with the registry's pre/post callbacks.
 	 *
-	 * Parent is a weak pointer used only where the actor-based audio component path needs an outer,
-	 * such as attenuation and component attachment. Actions should not otherwise reach for it.
+	 * Parent is a weak pointer used only where a sound needs a place in the world: the transform it
+	 * follows, the world it plays in and the actor it reports as its owner. Actions should not
+	 * otherwise reach for it.
 	 */
 	struct FSubsonicExecutor final : public TSharedFromThis<FSubsonicExecutor>
 	{

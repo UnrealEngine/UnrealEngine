@@ -10,10 +10,6 @@
 #include "SubsonicAction_ActiveSound.generated.h"
 
 
-// Forward Declarations
-class UAudioComponent;
-
-
 namespace UE::Subsonic
 {
 	USTRUCT(MinimalAPI, DisplayName = "Modify Sound", meta = (Category = "Sound"))
