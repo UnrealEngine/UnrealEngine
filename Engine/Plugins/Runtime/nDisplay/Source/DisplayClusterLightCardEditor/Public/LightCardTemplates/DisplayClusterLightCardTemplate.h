@@ -10,8 +10,8 @@
 /**
  * A template asset to store appearance settings from Light Card actors.
  */
-UCLASS(NotBlueprintType, NotBlueprintable, NotPlaceable)
-class UDisplayClusterLightCardTemplate : public UDisplayClusterStageActorTemplate
+UCLASS(BlueprintType, NotBlueprintable, NotPlaceable)
+class DISPLAYCLUSTERLIGHTCARDEDITOR_API UDisplayClusterLightCardTemplate : public UDisplayClusterStageActorTemplate
 {
 	GENERATED_BODY()
 

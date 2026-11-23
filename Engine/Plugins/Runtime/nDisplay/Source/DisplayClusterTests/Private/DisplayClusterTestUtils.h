@@ -22,12 +22,13 @@ namespace DisplayClusterTestUtils
 	/**
 	 * Create a display cluster asset using a new UDisplayClusterConfiguratorFactory.
 	 * If the asset is invalid or not a UDisplayClusterBlueprint, the package will be immediately cleaned up.
+	 * The asset is created in /Temp/<AssetName>; give assets that must exist at the same time different names.
 	 */
-	UDisplayClusterBlueprint* CreateDisplayClusterAsset();
+	UDisplayClusterBlueprint* CreateDisplayClusterAsset(const FString& AssetName = TEXT("NewClusterAsset"));
 
 	/**
 	 * Create a display cluster asset in the given package (for example "/Game/Automation/MyClusterAsset") with the given
-	 * object flags. The parameterless overload creates a transient asset under /Temp/, which cannot be saved; pass a package
+	 * object flags. The AssetName overload creates a transient asset under /Temp/, which cannot be saved; pass a package
 	 * under a writable mount and RF_Public | RF_Standalone | RF_Transactional for an asset that has to be saved and reloaded.
 	 * If the asset is invalid or not a UDisplayClusterBlueprint, the package will be immediately cleaned up.
 	 */
