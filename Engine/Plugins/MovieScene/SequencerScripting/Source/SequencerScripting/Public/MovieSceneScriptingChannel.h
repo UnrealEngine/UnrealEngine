@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Channels/MovieSceneChannel.h"
 #include "Channels/MovieSceneChannelHandle.h"
 #include "Channels/MovieSceneChannelTraits.h"
 #include "SequencerScriptingRange.h"
@@ -525,11 +526,34 @@ struct TMovieSceneScriptingKey
 		ChannelType* Channel = ChannelHandle.Get();
 		if (Channel)
 		{
+			// GetKeyTime leaves the time untouched for a stale handle, so confirm the handle is among the keys at that time.
+			// A stale handle must not delete the key at the target frame without moving anything there.
+			FFrameNumber CurrentTime(0);
+			Channel->GetKeyTime(KeyHandle, CurrentTime);
+			TArray<FKeyHandle> KeysAtCurrentTime;
+			Channel->GetKeys(TRange<FFrameNumber>::Inclusive(CurrentTime, CurrentTime), nullptr, &KeysAtCurrentTime);
+			if (!KeysAtCurrentTime.Contains(KeyHandle))
+			{
+				UE::SequencerScripting::RaiseScriptingChannelError(TEXT("The key is no longer present in this channel"));
+				return;
+			}
+
+			TArray<FKeyHandle> ReplacedKeys;
+			Channel->GetKeys(TRange<FFrameNumber>::Inclusive(KeyFrameNumber, KeyFrameNumber), nullptr, &ReplacedKeys);
+			ReplacedKeys.Remove(KeyHandle);
+
 			if (Section.IsValid())
 			{
 				Section->Modify();
 			}
 
+			if (ReplacedKeys.Num() > 0)
+			{
+				// Replacing is a raw edit, so detach key-deleted listeners (such as Control Rig space compensation) while the replaced keys go
+				FMovieSceneChannelDataKeyDeletedEvent SavedKeyDeletedEvent = MoveTemp(Channel->OnKeyDeletedEvent());
+				Channel->DeleteKeys(ReplacedKeys);
+				Channel->OnKeyDeletedEvent() = MoveTemp(SavedKeyDeletedEvent);
+			}
 			Channel->SetKeyTime(KeyHandle, KeyFrameNumber);
 			return;
 		}
