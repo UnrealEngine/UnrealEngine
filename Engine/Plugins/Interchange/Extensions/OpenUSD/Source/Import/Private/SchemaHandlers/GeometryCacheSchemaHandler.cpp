@@ -261,7 +261,7 @@ namespace UE::Interchange::USD
 
 		if (bSuccess)
 		{
-			InOutPayloadData.Emplace(MeshPayloadData);
+			InOutPayloadData.Emplace(MoveTemp(MeshPayloadData));
 		}
 
 		return bSuccess;

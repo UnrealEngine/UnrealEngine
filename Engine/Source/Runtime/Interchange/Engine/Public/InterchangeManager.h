@@ -32,6 +32,7 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Containers/Ticker.h"
 
 #include "InterchangeManager.generated.h"
@@ -370,6 +371,13 @@ namespace UE
 
 				UObject* GetImportedObject() const 
 				{ 
+					// Resolving the path goes through the object name lookups every time, which adds up when an import has lots of
+					// objects, so only do it if the object we were given is gone
+					if (UObject* Object = CachedImportedObject.Get())
+					{
+						return Object;
+					}
+
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					return ImportedObject.TryLoad(); 
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -380,12 +388,16 @@ namespace UE
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					ImportedObject = InImportedObject; 
 					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+					CachedImportedObject = InImportedObject;
 				}
 
 				UInterchangeFactoryBase* Factory = nullptr; //The factory that created the imported object.
 				UInterchangeFactoryBaseNode* FactoryNode = nullptr; //The node that describes the object.
 				bool bIsReimport;
 				mutable bool bPostEditChangeCalled = false; //This field is set by the PreCompletionTask and need to be mutable
+
+			private:
+				TWeakObjectPtr<UObject> CachedImportedObject;	 // The object ImportedObject pointed to when it was set
 			};
 
 			UE_API FImportedObjectInfo& AddDefaultImportedAssetGetRef(int32 SourceIndex);

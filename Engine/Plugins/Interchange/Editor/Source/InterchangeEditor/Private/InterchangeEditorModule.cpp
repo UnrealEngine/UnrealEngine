@@ -57,8 +57,20 @@ static FAutoConsoleVariableRef CCvarInterchangeImportAnimationIntoLevelSequence(
 	TEXT("Whether Sequencer offers importing animation into the opened sequence through Interchange. When enabled, Sequencer's legacy FBX import entries are replaced with entries that go through Interchange instead, which supports every format that has an Interchange translator."),
 	ECVF_Default);
 
+static bool GInterchangeDisableCPUThrottling = true;
+static FAutoConsoleVariableRef CCvarInterchangeDisableCPUThrottling(
+	TEXT("Interchange.FeatureFlags.Import.DisableCPUThrottling"),
+	GInterchangeDisableCPUThrottling,
+	TEXT("Whether to prevent the editor from throttling its CPU usage while an Interchange import is in progress. Interchange runs a lot of its import work on the game thread tick, so throttling the editor while it is in the background can make large imports take much longer."),
+	ECVF_Default);
+
 namespace UE::Interchange::InterchangeEditorModule
 {
+	bool ShouldDisableCPUThrottling()
+	{
+		return GInterchangeDisableCPUThrottling && UInterchangeManager::GetInterchangeManager().IsInterchangeActive();
+	}
+
 	bool HasErrorsOrWarnings(TStrongObjectPtr<UInterchangeResultsContainer> InResultsContainer)
 	{
 		for (UInterchangeResult* Result : InResultsContainer->GetResults())
@@ -503,6 +515,7 @@ void FInterchangeEditorModule::StartupModule()
 		FDelegateHandle OnImportedObjectsAvailableHandle;
 		FDelegateHandle OnImportFinishedHandle;
 		FDelegateHandle OnSanitizeNameHandle;
+		FDelegateHandle ShouldDisableCPUThrottlingHandle;
 
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 		OnBatchImportCompleteHandle = InterchangeManager.OnBatchImportComplete.AddStatic(&InterchangeEditorModule::LogErrors);
@@ -518,12 +531,21 @@ void FInterchangeEditorModule::StartupModule()
 				AssetTools.SanitizeName(SanitizeName);
 			});
 
+		if (GEditor && !IsRunningCommandlet())
+		{
+			GEditor->ShouldDisableCPUThrottlingDelegates.Add(
+				UEditorEngine::FShouldDisableCPUThrottling::CreateStatic(&InterchangeEditorModule::ShouldDisableCPUThrottling)
+			);
+			ShouldDisableCPUThrottlingHandle = GEditor->ShouldDisableCPUThrottlingDelegates.Last().GetHandle();
+		}
+
 		auto UnregisterItems = [
 			OnBatchImportCompleteHandle,
 			OnImportStartedHandle,
 			OnImportedObjectsAvailableHandle,
 			OnImportFinishedHandle,
-			OnSanitizeNameHandle]()
+			OnSanitizeNameHandle,
+			ShouldDisableCPUThrottlingHandle]()
 		{
 			UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 			InterchangeManager.OnBatchImportComplete.Remove(OnBatchImportCompleteHandle);
@@ -531,6 +553,16 @@ void FInterchangeEditorModule::StartupModule()
 			InterchangeManager.OnImportedObjectsAvailable.Remove(OnImportedObjectsAvailableHandle);
 			InterchangeManager.OnImportFinished.Remove(OnImportFinishedHandle);
 			InterchangeManager.OnSanitizeName.Remove(OnSanitizeNameHandle);
+
+			if (GEditor && ShouldDisableCPUThrottlingHandle.IsValid())
+			{
+				GEditor->ShouldDisableCPUThrottlingDelegates.RemoveAll(
+					[ShouldDisableCPUThrottlingHandle](const UEditorEngine::FShouldDisableCPUThrottling& Delegate)
+					{
+						return Delegate.GetHandle() == ShouldDisableCPUThrottlingHandle;
+					}
+				);
+			}
 		};
 
 		InterchangeManager.OnPreDestroyInterchangeManager.AddLambda(UnregisterItems);

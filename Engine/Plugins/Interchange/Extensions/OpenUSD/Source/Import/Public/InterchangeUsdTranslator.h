@@ -77,7 +77,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "USD Translator")
 	TArray<FSchemaHandlerEntry> CustomHandlerEntries;
 
-	/** Only import geometry prims with these specific purposes from the USD file */
+	/**
+	 * Only import geometry prims with these specific purposes from the USD file.
+	 * Defaults to only the default and render purposes, as proxy and guide geometry usually just accompanies the render geometry.
+	 */
 	UPROPERTY(EditAnywhere, Category = "USD Translator", meta = (Bitmask, BitmaskEnum = "/Script/UnrealUSDWrapper.EUsdPurpose"))
 	int32 GeometryPurpose;
 

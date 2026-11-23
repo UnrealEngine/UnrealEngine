@@ -138,13 +138,6 @@ static FAutoConsoleVariableRef CVarSkipMeshTangentComputation(
 	TEXT("Skip computing tangents for meshes. With meshes with a huge numer of vertices, it can take a very long time to compute them.")
 );
 
-static bool GTriangulateQuadsAndNgons = true;
-static FAutoConsoleVariableRef CVarTriangulateQuadsAndNgons(
-	TEXT("USD.TriangulateQuadsAndNgons"),
-	GTriangulateQuadsAndNgons,
-	TEXT("Triangulate quad and ngon faces when generating static and skeletal meshes.")
-);
-
 static bool GUseColorPrimvarsAsDisplayColor = true;
 static FAutoConsoleVariableRef CVarUseColorPrimvarsAsDisplayColor(
 	TEXT("USD.UseColorPrimvarsAsDisplayColor"),
@@ -3631,39 +3624,6 @@ namespace UE::UsdGeomMeshConversion::Private
 			);
 		}
 
-		// Triangulate quads and ngons in order to avoid bad recomputed normals (UE-330573) 
-		if (GTriangulateQuadsAndNgons)
-		{
-			TArray<FPolygonID> NonTrianglesToDelete;
-			for (const FPolygonID PolygonID : OutMeshDescription.Polygons().GetElementIDs())
-			{
-				TArrayView<const FTriangleID> TriangleIDs = OutMeshDescription.GetPolygonTriangles(PolygonID);
-				if (TriangleIDs.Num() < 2)
-				{
-					continue;
-				}
-
-				const FPolygonGroupID PolygonGroupID = OutMeshDescription.GetPolygonPolygonGroup(PolygonID);
-				for (const FTriangleID TriangleID : TriangleIDs)
-				{
-					FVertexInstanceID VertexInstanceIDs[] { 
-						OutMeshDescription.GetTriangleVertexInstance(TriangleID, 0),
-						OutMeshDescription.GetTriangleVertexInstance(TriangleID, 1), 
-						OutMeshDescription.GetTriangleVertexInstance(TriangleID, 2) 
-					};
-				
-					OutMeshDescription.CreateTriangle(PolygonGroupID, VertexInstanceIDs);
-				}
-
-				NonTrianglesToDelete.Add(PolygonID);
-			}
-
-			for (FPolygonID PolygonID : NonTrianglesToDelete)
-			{
-				OutMeshDescription.DeletePolygon(PolygonID);
-			}
-		}
-		
 		return true;
 	}
 }	 // namespace UE::UsdGeomMeshConversion::Private

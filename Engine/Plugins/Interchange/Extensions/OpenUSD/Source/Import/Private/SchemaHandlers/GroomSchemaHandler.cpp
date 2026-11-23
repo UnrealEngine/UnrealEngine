@@ -157,7 +157,7 @@ namespace UE::Interchange::USD
 
 		if (bSuccess && PayloadData.HairDescription.IsValid())
 		{
-			InOutPayloadData = PayloadData;
+			InOutPayloadData = MoveTemp(PayloadData);
 			return true;
 		}
 
