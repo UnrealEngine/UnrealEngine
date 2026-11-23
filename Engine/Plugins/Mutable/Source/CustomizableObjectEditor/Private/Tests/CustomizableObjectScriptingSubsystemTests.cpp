@@ -2535,7 +2535,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingNodeInfo Linked = Scripting->GetNodeInfo(Object, Section.Name); // FindPin points into it
 			const FCustomizableObjectScriptingPinInfo* Pin = FindPin(Linked, HiddenImage->Name, TEXT("Input"));
 			const FCustomizableObjectScriptingPinDetails* Details = FindPinDetails(Linked, Pin);
-			const bool bLinkedAndShown = Details && !Details->bIsHidden && Pin->LinkedPinPaths.Contains(TextureOutput->Path);
+			const bool bLinkedAndShown = Details && Pin && !Details->bIsHidden && Pin->LinkedPinPaths.Contains(TextureOutput->Path);
 			TestTrue(TEXT("Pin linked and shown"), bLinkedAndShown);
 			TestTrue(TEXT("Pin now in Mutable mode"), Pin && Pin->PinType == TEXT("image"));
 		});
