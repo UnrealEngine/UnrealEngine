@@ -1657,6 +1657,7 @@ bool FMovieGraphOperatorPresentationTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(EditorSchema && EqualEditorNode && NotEditorNode);
 
 	int32 TitleCacheId = EditorSchema->GetCurrentVisualizationCacheID();
 	UEdGraphPin* EqualResultEdPin = EqualEditorNode->FindPin(UMovieGraphOperatorNode::ResultPinName, EGPD_Output);
