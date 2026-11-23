@@ -9,8 +9,10 @@
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/UnrealTemplate.h"
 #include "TraceServices/Model/AnalysisSession.h"
 #include "TraceServices/Model/Frames.h"
+#include "UObject/UObjectThreadContext.h"
 #include "UObject/UnrealType.h"
 #include "Variables/UAFNativeInputVariables.h"
 #endif
@@ -196,7 +198,12 @@ void FVariableWatchTraceReader::ReadPropertyBag(const FUAFProvider& InUAFProvide
 	FMemoryReader ValueReader(InData.ValueData);
 	FObjectAsTraceIdProxyArchiveReader ValueReaderProxy(ValueReader, &InGameplayProvider);
 	uint8* BagMemory = Bag->GetMutableValue().GetMemory();
-	BagStruct->SerializeItem(ValueReaderProxy, BagMemory, nullptr);
+	{
+		// Loading a traced value runs the same struct hooks as loading a package, so it gets the same guard against
+		// calling a UFunction from them
+		TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, true);
+		BagStruct->SerializeItem(ValueReaderProxy, BagMemory, nullptr);
+	}
 
 	for (int32 RequestIndex = 0; RequestIndex < InOutRequests.Num(); ++RequestIndex)
 	{
@@ -233,7 +240,10 @@ void FVariableWatchTraceReader::ReadStruct(const IGameplayProvider& InGameplayPr
 	FMemoryReader ValueReader(InData.ValueData);
 	FObjectAsTraceIdProxyArchiveReader ValueReaderProxy(ValueReader, &InGameplayProvider);
 	FInstancedStruct RecordedStruct;
-	FInstancedStruct::StaticStruct()->SerializeItem(ValueReaderProxy, &RecordedStruct, nullptr);
+	{
+		TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, true);
+		FInstancedStruct::StaticStruct()->SerializeItem(ValueReaderProxy, &RecordedStruct, nullptr);
+	}
 
 	const UScriptStruct* Struct = RecordedStruct.GetScriptStruct();
 	if (Struct == nullptr)

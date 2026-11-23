@@ -21,8 +21,10 @@
 #include "UAFAssetInstance.h"
 #include "Serialization/MemoryReader.h"
 #include "StructUtils/PropertyBag.h"
+#include "Templates/UnrealTemplate.h"
 #include "TraceServices/Model/Frames.h"
 #include "UObject/SoftObjectPath.h"
+#include "UObject/UObjectThreadContext.h"
 #include "Workspace/AnimNextWorkspaceEditorMode.h"
 #include "Workspace/AnimNextWorkspaceFactory.h"
 
@@ -191,6 +193,9 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								UPropertyBag* PropertyBagStruct = const_cast<UPropertyBag*>(DetailsObject->Properties.Last().PropertyBag.GetPropertyBagStruct());
 								if (PropertyBagStruct != nullptr)
 								{
+									// Loading a traced value runs the same struct hooks as loading a package, so it gets the same
+									// guard against calling a UFunction from them
+									TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, true);
 									PropertyBagStruct->SerializeItem(ReaderProxy, PropertyBag.GetMutableValue().GetMemory(), nullptr);
 								}
 							}
@@ -202,6 +207,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								DetailsObject->NativeProperties.SetNum(DetailsObject->NativeProperties.Num() + 1);
 								FInstancedStruct& InstancedStruct = DetailsObject->NativeProperties.Last();
 
+								TGuardValue<bool> GuardIsRoutingPostLoad(FUObjectThreadContext::Get().IsRoutingPostLoad, true);
 								FInstancedStruct::StaticStruct()->SerializeItem(ReaderProxy, &InstancedStruct, nullptr);
 							}
 
