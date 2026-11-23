@@ -67,8 +67,14 @@ TArray<UMovieGraphPin*> UMovieGraphBranchNode::EvaluatePinsToFollow(FMovieGraphE
 		return PinsToFollow;
 	}
 
+	// A connected condition can fail to resolve, eg, if it's driven by an operator node whose inputs can't be evaluated. Following the False
+	// branch would silently pick a path the graph doesn't intend, so treat it like an unconnected condition.
 	FString ResolvedValue;
-	UE::MovieGraph::ResolveConnectedPinValue(ConditionalPin, {OtherPin}, InContext, ResolvedValue);
+	if (!UE::MovieGraph::ResolveConnectedPinValue(ConditionalPin, {OtherPin}, InContext, ResolvedValue))
+	{
+		UE_LOGF(LogMovieRenderPipeline, Warning, "The value connected to the conditional pin could not be resolved, so neither branch will be followed. Node: %ls", *GetName());
+		return PinsToFollow;
+	}
 
 	// TODO: Comparing against a string like this is not ideal. This could use GetPropertyValueContainerForPin() instead,
 	// however that may not work in a general case. This fits variables nicely since they already have a

@@ -4,6 +4,7 @@
 
 #include "Graph/IMovieGraphEditorBridge.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/MovieGraphValueContainer.h"
 #include "Graph/Nodes/MovieGraphRerouteNode.h"
 #include "UObject/TextProperty.h"
 
@@ -273,6 +274,16 @@ void UMovieGraphNode::UnpromotePropertyFromPin(const FName& PropertyName)
 }
 
 bool UMovieGraphNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	return false;
+}
+
+bool UMovieGraphNode::CanAdoptPinType(const UMovieGraphPin* InPin) const
+{
+	return false;
+}
+
+bool UMovieGraphNode::AdoptPinType(const UMovieGraphPin* InPin)
 {
 	return false;
 }
@@ -800,6 +811,24 @@ TArray<FMovieGraphPropertyInfo> UMovieGraphNode::GetOverrideablePropertyInfo() c
 	}
 
 	return OverrideableProperties;
+}
+
+bool UMovieGraphNode::ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const
+{
+	TObjectPtr<UMovieGraphValueContainer> ValueContainer;
+	if (GetResolvedValueForOutputPin(InPinName, &InContext.UserContext, ValueContainer))
+	{
+		if (!ValueContainer)
+		{
+			return false;
+		}
+
+		OutResolvedValue = ValueContainer->GetValueSerializedString();
+		return true;
+	}
+
+	OutResolvedValue = GetResolvedValueForOutputPin(InPinName, &InContext.UserContext);
+	return !OutResolvedValue.IsEmpty();
 }
 
 TArray<UMovieGraphPin*> UMovieGraphNode::EvaluatePinsToFollow(FMovieGraphEvaluationContext& InContext) const
