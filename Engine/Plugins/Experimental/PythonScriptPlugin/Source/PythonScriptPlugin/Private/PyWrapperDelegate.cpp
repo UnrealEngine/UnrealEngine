@@ -450,7 +450,7 @@ struct TPyWrapperDelegateImpl
 	{
 		if (InSelf->DelegateInstance)
 		{
-			FactoryType::Get().UnmapInstance(InSelf->DelegateInstance, Py_TYPE(InSelf));
+			FactoryType::Get().UnmapInstance(InSelf->DelegateInstance, InSelf);
 		}
 
 		InSelf->OwnerContext.Reset();
@@ -788,7 +788,7 @@ void FPyWrapperSparseMulticastDelegate::Deinit(FPyWrapperSparseMulticastDelegate
 	if (const FSparseDelegateReference* Reference = InSelf->Storage.TryGet<FSparseDelegateReference>())
 	{
 		FPyWrapperSparseMulticastDelegateFactory::Get().UnmapInstance(
-			FPyWrapperSparseMulticastDelegateKey(Reference->Address, Reference->Owner), Py_TYPE(InSelf));
+			FPyWrapperSparseMulticastDelegateKey(Reference->Address, Reference->Owner), InSelf);
 	}
 	InSelf->Storage.Set<FEmptyVariantState>(FEmptyVariantState());
 	InSelf->OwnerContext.Reset();

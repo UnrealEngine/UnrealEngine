@@ -446,7 +446,7 @@ void FPyWrapperSet::InvalidateOwnedInstance(FPyWrapperSet* InSelf)
 {
 	if (InSelf->SetInstance)
 	{
-		FPyWrapperSetFactory::Get().UnmapInstance(InSelf->SetInstance, Py_TYPE(InSelf));
+		FPyWrapperSetFactory::Get().UnmapInstance(InSelf->SetInstance, InSelf);
 	}
 
 	if (InSelf->bOwnsSetInstance && InSelf->SetInstance)
