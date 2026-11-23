@@ -41,6 +41,7 @@ namespace UE::IKRigEditor::Tests
 			TEXT("BindPropertyOverrideToVariable: "), TEXT("ClearPropertyOverrideBinding: "), TEXT("GetCurveBoundToPropertyOverride: "),
 			TEXT("GetVariableBoundToPropertyOverride: "), TEXT("DeleteVariable: "), TEXT("RenameVariable: "), TEXT("GetVariableValueType: "),
 			TEXT("GetVariableValueTypeObject: "), TEXT("SetVariableValueType: "), TEXT("GetVariableDefaultValue: "), TEXT("SetVariableDefaultValue: "),
+			TEXT("MoveRetargetOpInStack: "), TEXT("AutoMapChains: "),
 		};
 		for (const TCHAR* Warning : Warnings)
 		{
@@ -83,6 +84,17 @@ namespace UE::IKRigEditor::Tests
 			return NAME_None;
 		}
 	};
+
+	// the names of the ops in the stack, in stack order
+	inline TArray<FName> GetOpNamesInStackOrder(const UIKRetargeterController& Controller)
+	{
+		TArray<FName> OpNames;
+		for (int32 OpIndex = 0; OpIndex < Controller.GetNumRetargetOps(); ++OpIndex)
+		{
+			OpNames.Add(Controller.GetOpName(OpIndex));
+		}
+		return OpNames;
+	}
 
 	inline const FIKRetargetOpTypeInfo* FindOpTypeInfo(const TArray<FIKRetargetOpTypeInfo>& OpTypes, const UScriptStruct* OpType)
 	{
@@ -923,6 +935,197 @@ bool FIKRetargeterControllerValidateTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("A retargeter whose only enabled op is under a disabled parent is not ready"), Report.bIsReady);
 		TestTrue(TEXT("No op that can run is an error"), HasLine(Report.Errors, TEXT("None of the enabled ops")));
 	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterControllerMoveOpOutOfRangeTest, "Animation.IKRig.Scripting.Retargeter.MoveOpInStackRejectsOutOfRangeIndex", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterControllerMoveOpOutOfRangeTest, "Animation.IKRig.Scripting.Retargeter.MoveOpInStackRejectsOutOfRangeIndex", TEXT("[Retargeting]"))
+
+bool FIKRetargeterControllerMoveOpOutOfRangeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+
+	const TArray<FName> OpsBefore = GetOpNamesInStackOrder(*Controller);
+	const int32 NumOps = OpsBefore.Num();
+	if (!TestTrue(TEXT("The default stack has more than one op"), NumOps > 1))
+	{
+		return false;
+	}
+
+	// an index outside the stack is refused, raises, and leaves the stack as it was
+	struct FBadMove
+	{
+		int32 SourceIndex;
+		int32 TargetIndex;
+		const TCHAR* What;
+	};
+	const FBadMove BadMoves[] =
+	{
+		{ 0, 99, TEXT("a target index far past the end") },
+		{ 0, NumOps, TEXT("a target index one past the end") },
+		{ 0, -1, TEXT("a negative target index") },
+		{ NumOps, 0, TEXT("a source index past the end") },
+		{ -1, 0, TEXT("a negative source index") },
+	};
+	for (const FBadMove& BadMove : BadMoves)
+	{
+		bool bMoved = true;
+		const FString Raised = CaptureScriptErrors([&]() { bMoved = Controller->MoveRetargetOpInStack(BadMove.SourceIndex, BadMove.TargetIndex); });
+		TestFalse(*FString::Printf(TEXT("MoveRetargetOpInStack returns false for %s"), BadMove.What), bMoved);
+		TestTrue(*FString::Printf(TEXT("MoveRetargetOpInStack raises for %s"), BadMove.What),
+			Raised.Contains(TEXT("MoveRetargetOpInStack")) && Raised.Contains(TEXT("out of range")));
+		TestTrue(*FString::Printf(TEXT("The stack is unchanged after %s"), BadMove.What), GetOpNamesInStackOrder(*Controller) == OpsBefore);
+	}
+
+	// a stack with no ops has no valid index
+	FTestRetargeter EmptyStack;
+	if (EmptyStack.Controller)
+	{
+		bool bMoved = true;
+		const FString Raised = CaptureScriptErrors([&]() { bMoved = EmptyStack.Controller->MoveRetargetOpInStack(0, 0); });
+		TestFalse(TEXT("MoveRetargetOpInStack returns false on an empty stack"), bMoved);
+		TestTrue(TEXT("MoveRetargetOpInStack raises on an empty stack"), Raised.Contains(TEXT("MoveRetargetOpInStack")) && Raised.Contains(TEXT("out of range")));
+		TestEqual(TEXT("The empty stack is still empty"), EmptyStack.Controller->GetNumRetargetOps(), 0);
+	}
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterControllerMoveOpValidTest, "Animation.IKRig.Scripting.Retargeter.MoveOpInStackMovesValidIndex", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterControllerMoveOpValidTest, "Animation.IKRig.Scripting.Retargeter.MoveOpInStackMovesValidIndex", TEXT("[Retargeting]"))
+
+bool FIKRetargeterControllerMoveOpValidTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+
+	// the default stack is five top-level ops: A B C D E
+	const TArray<FName> Ops = GetOpNamesInStackOrder(*Controller);
+	if (!TestEqual(TEXT("The default stack has five ops"), Ops.Num(), 5))
+	{
+		return false;
+	}
+	const int32 LastIndex = Ops.Num() - 1;
+
+	auto TestMove = [this, Controller](const int32 SourceIndex, const int32 TargetIndex, const TArray<FName>& ExpectedOrder, const TCHAR* What)
+	{
+		bool bMoved = false;
+		const FString Raised = CaptureScriptErrors([&]() { bMoved = Controller->MoveRetargetOpInStack(SourceIndex, TargetIndex); });
+		TestTrue(*FString::Printf(TEXT("MoveRetargetOpInStack returns true for %s"), What), bMoved);
+		TestRaisedNothing(*this, *FString::Printf(TEXT("MoveRetargetOpInStack raises nothing for %s"), What), Raised);
+		TestTrue(*FString::Printf(TEXT("The stack has the expected order after %s"), What), GetOpNamesInStackOrder(*Controller) == ExpectedOrder);
+	};
+
+	TestMove(0, 1, { Ops[1], Ops[0], Ops[2], Ops[3], Ops[4] }, TEXT("a move down by one"));
+	TestMove(0, LastIndex, { Ops[0], Ops[2], Ops[3], Ops[4], Ops[1] }, TEXT("a move to the last index"));
+	TestMove(LastIndex, 0, { Ops[1], Ops[0], Ops[2], Ops[3], Ops[4] }, TEXT("a move from the last index to the first"));
+
+	// a child op stays parented, directly above its parent, wherever it is moved to and wherever its parent is moved to
+	const FName RunIKRigOp = Fixture.FindOpOfType(FIKRetargetRunIKRigOp::StaticStruct());
+	const int32 ChildIndex = Controller->AddRetargetOp(FIKRetargetScaleGoalsOp::StaticStruct(), RunIKRigOp);
+	if (!TestTrue(TEXT("A child op was added to Run IK Rig"), ChildIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	const FName ChildOp = Controller->GetOpName(ChildIndex);
+	const int32 NumOpsWithChild = Controller->GetNumRetargetOps();
+
+	auto TestChildStaysWithParent = [this, Controller, RunIKRigOp, ChildOp, NumOpsWithChild](const int32 SourceIndex, const int32 TargetIndex, const TCHAR* What)
+	{
+		bool bMoved = false;
+		const FString Raised = CaptureScriptErrors([&]() { bMoved = Controller->MoveRetargetOpInStack(SourceIndex, TargetIndex); });
+		TestTrue(*FString::Printf(TEXT("MoveRetargetOpInStack returns true for %s"), What), bMoved);
+		TestRaisedNothing(*this, *FString::Printf(TEXT("MoveRetargetOpInStack raises nothing for %s"), What), Raised);
+		TestEqual(*FString::Printf(TEXT("The number of ops is unchanged after %s"), What), Controller->GetNumRetargetOps(), NumOpsWithChild);
+		TestEqual(*FString::Printf(TEXT("The child op keeps its parent after %s"), What), Controller->GetParentOpByName(ChildOp), RunIKRigOp);
+		TestEqual(*FString::Printf(TEXT("The child op is directly above its parent after %s"), What),
+			Controller->GetIndexOfOpByName(ChildOp), Controller->GetIndexOfOpByName(RunIKRigOp) - 1);
+	};
+
+	TestChildStaysWithParent(Controller->GetIndexOfOpByName(ChildOp), 0, TEXT("moving the child op to the top"));
+	TestChildStaysWithParent(Controller->GetIndexOfOpByName(RunIKRigOp), 0, TEXT("moving the parent op to the top"));
+	TestChildStaysWithParent(Controller->GetIndexOfOpByName(RunIKRigOp), NumOpsWithChild - 1, TEXT("moving the parent op to the bottom"));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterControllerAutoMapNoMappingOpTest, "Animation.IKRig.Scripting.Retargeter.AutoMapChainsRefusesWithNoMappingOp", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterControllerAutoMapNoMappingOpTest, "Animation.IKRig.Scripting.Retargeter.AutoMapChainsRefusesWithNoMappingOp", TEXT("[Retargeting]"))
+
+bool FIKRetargeterControllerAutoMapNoMappingOpTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	// a new retargeter has no ops, so nothing can be mapped: the error says how to get an op that maps chains
+	FTestRetargeter EmptyStack;
+	if (!TestNotNull(TEXT("Retargeter controller"), EmptyStack.Controller))
+	{
+		return false;
+	}
+	FString Raised = CaptureScriptErrors([&]() { EmptyStack.Controller->AutoMapChains(EAutoMapChainType::Exact, true); });
+	TestTrue(TEXT("AutoMapChains raises on a stack with no ops"), Raised.Contains(TEXT("AutoMapChains")) && Raised.Contains(TEXT("AddDefaultOps")));
+	TestEqual(TEXT("AutoMapChains adds no ops"), EmptyStack.Controller->GetNumRetargetOps(), 0);
+
+	// a stack whose only op has no chain map is refused the same way
+	FTestRetargeter NoChainMapStack;
+	if (!TestNotNull(TEXT("Retargeter controller"), NoChainMapStack.Controller))
+	{
+		return false;
+	}
+	NoChainMapStack.Controller->AddRetargetOp(FIKRetargetPelvisMotionOp::StaticStruct());
+	const TArray<FName> OpsBefore = GetOpNamesInStackOrder(*NoChainMapStack.Controller);
+	Raised = CaptureScriptErrors([&]() { NoChainMapStack.Controller->AutoMapChains(EAutoMapChainType::Fuzzy, true); });
+	TestTrue(TEXT("AutoMapChains raises when no op has a chain map"), Raised.Contains(TEXT("AutoMapChains")) && Raised.Contains(TEXT("AddDefaultOps")));
+	TestTrue(TEXT("AutoMapChains leaves a stack with no chain map unchanged"), GetOpNamesInStackOrder(*NoChainMapStack.Controller) == OpsBefore);
+
+	// naming an op that does not exist, or one that has no chain map, is refused and leaves every chain map as it was
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller))
+	{
+		return false;
+	}
+	const FName FKChainsOp = Fixture.FindOpOfType(FIKRetargetFKChainsOp::StaticStruct());
+	const FName PelvisOp = Fixture.FindOpOfType(FIKRetargetPelvisMotionOp::StaticStruct());
+	if (!TestFalse(TEXT("The stack has an FK Chains op"), FKChainsOp.IsNone()) || !TestFalse(TEXT("The stack has a Pelvis Motion op"), PelvisOp.IsNone()))
+	{
+		return false;
+	}
+	Controller->AutoMapChains(EAutoMapChainType::Clear, true, FKChainsOp);
+	Controller->SetSourceChain(TEXT("Spine"), TEXT("Spine"), FKChainsOp);
+	const TMap<FName, FName> ChainMapBefore = Controller->GetChainMap(FKChainsOp);
+
+	for (const FName BadOp : { FName(TEXT("NoSuchOp")), PelvisOp })
+	{
+		Raised = CaptureScriptErrors([&]() { Controller->AutoMapChains(EAutoMapChainType::Exact, true, BadOp); });
+		TestTrue(*FString::Printf(TEXT("AutoMapChains raises for %s"), *BadOp.ToString()), Raised.Contains(TEXT("AutoMapChains")) && Raised.Contains(BadOp.ToString()));
+		TestTrue(*FString::Printf(TEXT("AutoMapChains for %s leaves the chain map unchanged"), *BadOp.ToString()), Controller->GetChainMap(FKChainsOp).OrderIndependentCompareEqual(ChainMapBefore));
+	}
+
+	// with an op that maps chains, auto mapping works and raises nothing
+	Raised = CaptureScriptErrors([&]() { Controller->AutoMapChains(EAutoMapChainType::Exact, true); });
+	TestRaisedNothing(*this, TEXT("AutoMapChains raises nothing when an op has a chain map"), Raised);
+	TestEqual(TEXT("AutoMapChains maps the leg"), Controller->GetSourceChain(TEXT("Leg"), FKChainsOp), FName(TEXT("Leg")));
 
 	return true;
 }
