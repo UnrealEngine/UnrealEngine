@@ -612,16 +612,16 @@ public:
 	fields too, so we don't hide them. bIsPrivate/bIsProtected on the result say which case it is.
 
 	@param WidgetBlueprint - WidgetBlueprint the property path is resolved within.
+	@param PropertyPath - Dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
 	@param Context - Object that contains the property. Can be the following:
 		- UWidget: property is from a widget in the widget blueprint's widgettree
 		- UClass: property is from a widget blueprint's ViewModel
-		- Null: property is from the widget blueprint
-	@param PropertyPath - Dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+		- Omitted or null: property is from the widget blueprint itself
 	@return the resolved field (0 or 1 entries). If the path doesn't
 		resolve, ErrorMessage carries why -- not treated as a script error.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
-	static FMVVMBindableFieldListResult ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, UObject* Context, const FString& PropertyPath);
+	static FMVVMBindableFieldListResult ListPropertyPathBindableFields(UWidgetBlueprint* WidgetBlueprint, const FString& PropertyPath, UObject* Context = nullptr);
 
 	/*
 	Creates a View Binding from the SourceProperty to the Destination property.
@@ -644,12 +644,12 @@ public:
 	object's declared type won't resolve. Bind to the intermediate object and cast inside a conversion function instead.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
+	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
 	@param SourceContext - Source object that contains the source property.
 		Can be the following:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
 		- UClass: source property is from a widget blueprint's ViewModel
-		- Null: source property is from the widget blueprint
-	@param SourcePropertyPath - Property to read data from. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+		- Omitted or null: source property is from the widget blueprint itself
 	@param DestinationContext - Destination object that contains the destination property.
 		Can be the following:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
@@ -668,7 +668,7 @@ public:
 	@return Valid FGuid if the binding was created, otherwise returns an invalid zero-guid
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
-	static FGuid CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, FName ConversionName);
+	static FGuid CreateViewBinding(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, UObject* SourceContext = nullptr, UObject* DestinationContext = nullptr, FName ConversionName = NAME_None);
 
 	/*
 	List Available Conversion functions for a WidgetBlueprint that bind a Source Property to a Destination Property
@@ -688,10 +688,12 @@ public:
 	ErrorMessage says which field and the type it needs.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
-	@param SourceContext - Object containing the candidate source property. Same contract as CreateViewBinding's SourceContext.
 	@param SourcePropertyPath - Property path to the candidate source field.
-	@param DestinationContext - Object containing the candidate destination property. Same contract as CreateViewBinding's DestinationContext.
 	@param DestinationPropertyPath - Property path to the candidate destination field.
+	@param SourceContext - Object containing the candidate source property. Same contract as CreateViewBinding's SourceContext;
+		omitted or null means the widget blueprint itself.
+	@param DestinationContext - Object containing the candidate destination property. Same contract as CreateViewBinding's
+		DestinationContext; omitted or null means the widget blueprint itself.
 	@return whether the two fields bind directly, and/or which conversion functions (if any) bridge them.
 		Use each option's Name, not DisplayName, as CreateViewBinding's ConversionName.
 		If either path can't be used, ErrorMessage says which one and why; this is not raised as a script error. That
@@ -699,7 +701,7 @@ public:
 		An empty ErrorMessage with bDirectlyCompatible false and no options means the two fields can't be bound.
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Read"), Category = "MVVM")
-	static FMVVMBindingConversionResult ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath);
+	static FMVVMBindingConversionResult ListBindingConversionOptions(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, UObject* SourceContext = nullptr, UObject* DestinationContext = nullptr);
 
 	/*
 	Returns the MVVM View configuration.
@@ -732,22 +734,22 @@ public:
 	Creates a View Event Binding from the EventProperty to the Destination property.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
+	@param EventPropertyPath - Event property to listen to. Contains a dot '.' separated path to the reflected property (path.SubField). Not case-sensitive.
+	@param DestinationPropertyPath - Property modify when event is triggered. Contains a dot '.' separated path to the field (path.subfield)
 	@param EventContext - Event object that contains the source property.
 		Can be the following:
 		- UWidget: source property is from a widget in the widget blueprint's widgettree
 		- UClass: source property is from a widget blueprint's ViewModel
-		- Null: source property is from the widget blueprint
-	@param EventPropertyPath - Event property to listen to. Contains a dot '.' separated path to the reflected property (path.SubField). Case-sensitive
+		- Omitted or null: source property is from the widget blueprint itself (e.g. its OnVisibilityChanged)
 	@param DestinationContext - Destination object that contains the destination property.
 		Can be the following:
 		- UWidget: destination property is from a widget in the widget blueprint's widgettree
 		- UClass: destination property is from a widget blueprint's ViewModel
-		- Null: destination property is from the widget blueprint
-	@param DestinationPropertyPath - Property modify when event is triggered. Contains a dot '.' separated path to the field (path.subfield)
+		- Omitted or null: destination property is from the widget blueprint itself
 	@return Valid UMVVMBlueprintViewEvent* if the event was created
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable), Category = "MVVM")
-	static UMVVMBlueprintViewEvent* CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, UObject* EventContext, const FString& EventPropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath);
+	static UMVVMBlueprintViewEvent* CreateViewEventBinding(UWidgetBlueprint* WidgetBlueprint, const FString& EventPropertyPath, const FString& DestinationPropertyPath, UObject* EventContext = nullptr, UObject* DestinationContext = nullptr);
 
 	/*
 	List Available Event Properties for a WidgetBlueprint (i.e. a Multicast Delegate)
@@ -852,24 +854,24 @@ public:
 	property is set to its type's default value, not to the source value.
 
 	@param WidgetBlueprint - WidgetBlueprint to use
+	@param SourcePropertyPath - Property or getter to compare. Contains a dot '.' separated path to the field (path.SubField). Must be a bool, uint8 (not an enum), int32, int64, float or double. Not case-sensitive.
+	@param DestinationPropertyPath - Function to call or property to set when the condition is true. Contains a dot '.' separated path to the field (path.SubField)
+	@param Operation - Comparison of the source value against Value
+	@param Value - Value the source is compared against; the lower bound of a Between operation
 	@param SourceContext - Object that contains the source property.
 		Can be the following:
 		- UClass: source property is from a widget blueprint's ViewModel
-		- Null: source property is from the widget blueprint
-	@param SourcePropertyPath - Property or getter to compare. Contains a dot '.' separated path to the field (path.SubField). Must be a bool, uint8 (not an enum), int32, int64, float or double. Case-sensitive
+		- Omitted or null: source property is from the widget blueprint itself
 	@param DestinationContext - Object that contains the destination.
 		Can be the following:
 		- UWidget: destination is on a widget in the widget blueprint's widgettree
 		- UClass: destination is on a widget blueprint's ViewModel
-		- Null: destination is on the widget blueprint
-	@param DestinationPropertyPath - Function to call or property to set when the condition is true. Contains a dot '.' separated path to the field (path.SubField)
-	@param Operation - Comparison of the source value against Value
-	@param Value - Value the source is compared against; the lower bound of a Between operation
+		- Omitted or null: destination is on the widget blueprint itself
 	@param MaxValue - Upper bound of a Between operation
 	@return The new condition
 	*/
 	UFUNCTION(BlueprintCallable, meta = (Experimental, AICallable, AIAccessMode = "Write"), Category = "MVVM")
-	static UMVVMBlueprintViewCondition* AddViewCondition(UWidgetBlueprint* WidgetBlueprint, UObject* SourceContext, const FString& SourcePropertyPath, UObject* DestinationContext, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, float MaxValue = 0.0f);
+	static UMVVMBlueprintViewCondition* AddViewCondition(UWidgetBlueprint* WidgetBlueprint, const FString& SourcePropertyPath, const FString& DestinationPropertyPath, EMVVMConditionOperation Operation, float Value, UObject* SourceContext = nullptr, UObject* DestinationContext = nullptr, float MaxValue = 0.0f);
 
 	/*
 	List all conditions on the WidgetBlueprint's View.
