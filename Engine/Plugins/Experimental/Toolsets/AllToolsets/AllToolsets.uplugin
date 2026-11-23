@@ -166,6 +166,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "WidgetExecutor",
+			"Enabled": true
+		},
+		{
 			"Name": "WidgetFinder",
 			"Enabled": true
 		},
