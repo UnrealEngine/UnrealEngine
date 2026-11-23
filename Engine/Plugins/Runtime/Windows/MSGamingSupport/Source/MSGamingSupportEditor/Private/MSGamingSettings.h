@@ -32,6 +32,10 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category=Packaging)
 	bool bAutoGeneratePackage = true;
 
+	/* Package with MSIXVC2 instead of the original MSIXVC format, where the selected GDK supports it. See the GDK documentation for details */
+	UPROPERTY(EditAnywhere, Config, Category=Packaging, Meta=(DisplayName="Use MSIXVC2 Packaging"))
+	bool bUseMSIXVC2 = false;
+
 	/* Whether to always include DX11 dependency, regardless of the 'default rhi' setting. Use this if you plan to expose bUseD3D12InGame to users, or provide an alternative method of choosing an RHI */
 	UPROPERTY(EditAnywhere, Config, Category = Packaging, Meta=(DisplayName="Always Include DX11 Dependency"))
 	bool bAlwaysIncludeDX11Dependency = false;

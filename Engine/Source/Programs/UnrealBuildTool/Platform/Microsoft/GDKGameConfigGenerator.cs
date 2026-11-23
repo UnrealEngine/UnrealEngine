@@ -624,17 +624,18 @@ namespace UnrealBuildTool.GDK
 									continue;
 								}
 
-								if (UEStageIdToAppXCultureId.TryGetValue(StageId, out string? CultureId))
+								if (!UEStageIdToAppXCultureId.TryGetValue(StageId, out string? CultureId))
 								{
-									string DisplayName = CultureProperties["DisplayName"];
-									if (!String.IsNullOrEmpty(DisplayName))
-									{
-										AppXResources!.AddCultureString(CultureId, ResourceEntryName, DisplayName);
-									}
+									// no explicit remap for this StageId - use it directly, same fallback as the main culture list
+									CultureId = StageId;
+									UEStageIdToAppXCultureId[StageId] = CultureId;
+									AppXResources!.AddCulture(CultureId);
 								}
-								else
+
+								string DisplayName = CultureProperties["DisplayName"];
+								if (!String.IsNullOrEmpty(DisplayName))
 								{
-									throw new InvalidDataException($"Unknown StageId {StageId} in feature {Id}. Make sure there is an entry in the main PerCultureResources");
+									AppXResources!.AddCultureString(CultureId, ResourceEntryName, DisplayName);
 								}
 							}
 						}
