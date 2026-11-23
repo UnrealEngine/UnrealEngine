@@ -19,6 +19,23 @@ public:
 	void TestDefault(FGuid TestGuid = FGuid()) {}
 };
 
+/** A typed id: a struct derived from FGuid that adds nothing to it */
+USTRUCT()
+struct FGuidConverterTestTypedId : public FGuid
+{
+	GENERATED_BODY()
+};
+
+/** A struct derived from FGuid that adds a member of its own */
+USTRUCT()
+struct FGuidConverterTestExtendedGuid : public FGuid
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Extra = 0;
+};
+
 USTRUCT(BlueprintType)
 struct FGuidConverterTest
 {
@@ -32,4 +49,10 @@ public:
 	 */
 	UPROPERTY()
 	FGuid TestDocumentedGuid;
+
+	UPROPERTY()
+	FGuidConverterTestTypedId TestTypedId;
+
+	UPROPERTY()
+	FGuidConverterTestExtendedGuid TestExtendedGuid;
 };

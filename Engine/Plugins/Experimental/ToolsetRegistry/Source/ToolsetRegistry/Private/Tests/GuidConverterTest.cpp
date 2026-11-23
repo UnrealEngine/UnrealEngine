@@ -20,6 +20,7 @@ namespace
 {
 	const FGuid SampleGuid(0xE05FCC13, 0x4D379D7A, 0xE2388385, 0x9F29AD74);
 	const FString SampleHyphenated(TEXT("E05FCC13-4D37-9D7A-E238-83859F29AD74"));
+	const FString SampleLowercase(TEXT("e05fcc13-4d37-9d7a-e238-83859f29ad74"));
 	const FString ZeroHyphenated(TEXT("00000000-0000-0000-0000-000000000000"));
 }
 
@@ -93,7 +94,7 @@ void FToolsetGuidConverterSpec::Define()
 		TestFalse("PatternNonEmpty", Pattern.IsEmpty());
 	});
 
-	It("Serializes FGuid as a hyphenated string", [this]()
+	It("Serializes FGuid as a lowercase hyphenated string", [this]()
 	{
 		UStruct* Struct = FGuidConverterTest::StaticStruct();
 		FProperty* Property = Struct->FindPropertyByName("TestGuid");
@@ -108,7 +109,7 @@ void FToolsetGuidConverterSpec::Define()
 		}
 
 		TestEqual("Type", static_cast<int32>(OutJson->Type), static_cast<int32>(EJson::String));
-		TestEqual("Value", OutJson->AsString(), SampleHyphenated);
+		TestEqual("Value", OutJson->AsString(), SampleLowercase);
 	});
 
 	It("Round-trips FGuid through JSON", [this]()
@@ -174,7 +175,7 @@ void FToolsetGuidConverterSpec::Define()
 		TestFalse("Import is rejected", JsonDataToProperty(MakeShared<FJsonValueString>(TEXT("not-a-guid")), Property, &TestOut.TestGuid));
 	});
 
-	It("Accepts canonical hyphenated GUID via tool call", [this]()
+	It("Accepts uppercase hyphenated GUID via tool call", [this]()
 	{
 		TObjectPtr<UGuidConverterTestObject> TestObject = NewObject<UGuidConverterTestObject>();
 		UE::ToolsetRegistry::FJsonValueOrError Result = UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
@@ -202,6 +203,46 @@ void FToolsetGuidConverterSpec::Define()
 			TEXT(R"({"testGuid": "XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"})"));
 
 		TestTrue("Should have error", Result.HasError());
+	});
+
+	It("Converts a struct derived from FGuid that adds nothing as a GUID string", [this]()
+	{
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestTypedId");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Property);
+		if (!TestTrue("Schema", Schema.IsValid()))
+		{
+			return;
+		}
+		FString Type;
+		TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
+		TestEqual("Type", Type, FString(TEXT("string")));
+		TestFalse("NoProperties", Schema->HasField(TEXT("properties")));
+
+		FGuidConverterTest TestIn;
+		static_cast<FGuid&>(TestIn.TestTypedId) = SampleGuid;
+		const TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestTypedId);
+		if (!TestTrue("OutJson", OutJson.IsValid()))
+		{
+			return;
+		}
+		TestEqual("Value", OutJson->AsString(), SampleLowercase);
+
+		FGuidConverterTest TestOut;
+		TestTrue("Import", JsonDataToProperty(OutJson, Property, &TestOut.TestTypedId));
+		TestEqual("Round trip", static_cast<const FGuid&>(TestOut.TestTypedId), SampleGuid);
+	});
+
+	It("Leaves a struct derived from FGuid with members of its own to the default conversion", [this]()
+	{
+		FProperty* Property = FGuidConverterTest::StaticStruct()->FindPropertyByName("TestExtendedGuid");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Property);
+		if (!TestTrue("Schema", Schema.IsValid()))
+		{
+			return;
+		}
+		FString Type;
+		TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
+		TestEqual("Type", Type, FString(TEXT("object")));
 	});
 
 	It("Can read FGuid default in UFunction inputSchema", [this]()
