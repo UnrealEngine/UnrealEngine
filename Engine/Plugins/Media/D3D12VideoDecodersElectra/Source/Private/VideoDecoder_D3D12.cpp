@@ -53,6 +53,12 @@ FAutoConsoleVariableRef CVarElectraDecoderD3D12DoNotUse(
 	bDoNotUseThisDecoder,
 	TEXT("Do not use the D3D12 native video decoder on this platform"));
 
+static TAutoConsoleVariable<bool> CVarElectraDecoderD3D12AddRefDevice(
+	TEXT("ElectraDecoders.D3D12Video.AddRefD3DDevice"),
+	true,
+	TEXT("Add a reference to the D3D12 device used while creating a decoder. When off, every decoder creation drops a device reference it never added, which eventually destroys the device."),
+	ECVF_Default);
+
 int32 FCodecFormatHelper::FindSupportedFormats(ID3D12Device* InD3D12Device)
 {
 	HRESULT Result;
@@ -490,7 +496,19 @@ public:
 		// Verify that we are using the same D3D device that was used in the initial format determination.
 		TRefCountPtr<ID3D12Device> D3DDevice;
 		int32 D3DDeviceVersion = 0;
-		if (!FElectraDecodersPlatformResources::GetD3DDeviceAndVersion((void**)D3DDevice.GetInitReference(), &D3DDeviceVersion))
+		bool bHaveDevice;
+		if (CVarElectraDecoderD3D12AddRefDevice.GetValueOnAnyThread())
+		{
+			// GetD3DDeviceAndVersion() does not add a reference, but D3DDevice releases one when it goes out of scope.
+			void* Device = nullptr;
+			bHaveDevice = FElectraDecodersPlatformResources::GetD3DDeviceAndVersion(&Device, &D3DDeviceVersion);
+			D3DDevice = static_cast<ID3D12Device*>(Device);
+		}
+		else
+		{
+			bHaveDevice = FElectraDecodersPlatformResources::GetD3DDeviceAndVersion((void**)D3DDevice.GetInitReference(), &D3DDeviceVersion);
+		}
+		if (!bHaveDevice)
 		{
 			UE_LOGF(LogD3D12VideoDecodersElectra, Error, "Could not obtain the current RHI D3D device.");
 			return nullptr;
