@@ -16442,7 +16442,8 @@ bool URigVMController::SetFunctionIsPure(const FName& InFunctionName, bool bIsPu
 		// After removing the execute pin, break any links to InputVariable pins that are
 		// now illegal. A non-local variable getter or entry node pin feeding an InputVariable
 		// pin would let the pure function mutate external state — those links must be broken.
-		// Local variable getters remain valid (function-scoped, not external state).
+		// Local variable getters remain valid (function-scoped, not external state), and so do
+		// links into pins that can't write, such as a call to a pure function (see IsWritableReference).
 		{
 			URigVMGraph* ContainedGraph = FunctionNode->GetContainedGraph();
 			const TArray<URigVMLink*>& Links = ContainedGraph->GetLinks();
@@ -16457,7 +16458,7 @@ bool URigVMController::SetFunctionIsPure(const FName& InFunctionName, bool bIsPu
 					continue;
 				}
 
-				if (!TargetPin->IsDefinedAsInputVariable())
+				if (!TargetPin->IsDefinedAsInputVariable() || !TargetPin->IsWritableReference())
 				{
 					continue;
 				}
@@ -26952,7 +26953,7 @@ FRigVMClientPatchResult URigVMController::PatchPinGuidInCollapseNodes()
 	return Result;
 }
 
-FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments(bool bInSetupUndoRedo)
+FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments(bool bInSetupUndoRedo, bool bInBindCallInputVariables)
 {
 	FRigVMClientPatchResult Result;
 	if (const URigVMGraph* Graph = GetGraph())
@@ -26961,41 +26962,69 @@ FRigVMClientPatchResult URigVMController::PatchExternalVariablesToArguments(bool
 		{
 			if (const URigVMLibraryNode* CollapseNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
 			{
-				// if this function isn't public - don't bother
-				if (!FunctionLibrary->PublicFunctionNames.Contains(CollapseNode->GetFName()))
+				// only public functions expose their external variables as arguments
+				if (FunctionLibrary->PublicFunctionNames.Contains(CollapseNode->GetFName()))
 				{
-					return Result;
-				}
-				
-				const TArray<FRigVMExternalVariable> ExternalVariables = Graph->GetExternalVariables();
-				const TArray<FRigVMGraphVariableDescription> LocalVariables = Graph->GetLocalVariables(false);
-				for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
-				{
-					if (CollapseNode->FindRootPinByName(ExternalVariable.GetName()))
+					const TArray<FRigVMExternalVariable> ExternalVariables = Graph->GetExternalVariables();
+					const TArray<FRigVMGraphVariableDescription> LocalVariables = Graph->GetLocalVariables(false);
+					for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 					{
-						continue;
-					}
-					if (LocalVariables.ContainsByPredicate([&ExternalVariable](const FRigVMGraphVariableDescription& LocalVariable) -> bool
+						if (CollapseNode->FindRootPinByName(ExternalVariable.GetName()))
 						{
-							return ExternalVariable.GetName() == LocalVariable.Name;
-						}))
-					{
-						continue;
-					}
+							continue;
+						}
+						if (LocalVariables.ContainsByPredicate([&ExternalVariable](const FRigVMGraphVariableDescription& LocalVariable) -> bool
+							{
+								return ExternalVariable.GetName() == LocalVariable.Name;
+							}))
+						{
+							continue;
+						}
 
-					const FString TypeName = ExternalVariable.GetExtendedCPPType().ToString();
-					const FName PinName = AddExposedPin(ExternalVariable.GetName(), ERigVMPinDirection::Input, TypeName, *ExternalVariable.GetCPPTypeObjectPathName(), FString(), bInSetupUndoRedo, false, true);
-					Result.bSucceeded = !PinName.IsNone();
-					if (Result.bSucceeded)
+						const FString TypeName = ExternalVariable.GetExtendedCPPType().ToString();
+						const FName PinName = AddExposedPin(ExternalVariable.GetName(), ERigVMPinDirection::Input, TypeName, *ExternalVariable.GetCPPTypeObjectPathName(), FString(), bInSetupUndoRedo, false, true);
+						Result.bSucceeded = !PinName.IsNone();
+						if (Result.bSucceeded)
+						{
+							Result.bChangedContent = true;
+						}
+					}
+				}
+
+				// On load, bind call input variable pins that have no source; assets saved while pure callers refused the bind hold such pins.
+				// Edits skip this pass, because each bind adds a getter node, which runs this patch again.
+				if (bInBindCallInputVariables)
+				{
+					// Binding adds and moves getter nodes, so walk a copy of the node list.
+					const TArray<URigVMNode*> Nodes = Graph->GetNodes();
+					for (const URigVMNode* Node : Nodes)
 					{
-						Result.bChangedContent = true;
+						const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node);
+						if (!FunctionReferenceNode)
+						{
+							continue;
+						}
+						for (URigVMPin* Pin : Node->GetPins())
+						{
+							if (!Pin->IsDefinedAsInputVariable() || Pin->IsBoundToVariable() || !Pin->GetSourceLinks().IsEmpty())
+							{
+								continue;
+							}
+							const FString MappedVariablePath = FunctionReferenceNode->GetOuterVariablePath(Pin->GetFName());
+							if (!MappedVariablePath.IsEmpty() && BindPinToVariable(Pin, MappedVariablePath, bInSetupUndoRedo))
+							{
+								Result.bChangedContent = true;
+							}
+						}
 					}
 				}
 			}
 		}
 		else
 		{
-			for (const URigVMNode* Node : Graph->GetNodes())
+			// Binding adds and moves getter nodes, so walk a copy of the node list.
+			const TArray<URigVMNode*> Nodes = Graph->GetNodes();
+			for (const URigVMNode* Node : Nodes)
 			{
 				const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(Node);
 				if (!FunctionReferenceNode)

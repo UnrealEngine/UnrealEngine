@@ -3057,13 +3057,13 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 								}
 							}
 
-							// Reject non-local sources connected to non-constant IO pins.
-							// Only local variable getters can connect to IO pins in pure functions.
+							// Reject non-local sources connected to writable IO pins.
+							// Only local variable getters can connect to them in pure functions.
 							if (!ModelNode->IsA<URigVMRerouteNode>())
 							{
 								for (const URigVMPin* Pin : ModelNode->GetPins())
 								{
-									if (Pin->GetDirection() != ERigVMPinDirection::IO || Pin->IsDefinedAsConstant())
+									if (Pin->GetDirection() != ERigVMPinDirection::IO || !Pin->IsWritableReference())
 									{
 										continue;
 									}
