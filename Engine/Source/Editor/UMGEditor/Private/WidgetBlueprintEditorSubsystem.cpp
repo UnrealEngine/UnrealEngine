@@ -42,12 +42,15 @@
 #include "UMGEditorProjectSettings.h"
 #include "UObject/EnumProperty.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ImageUtils.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/BufferArchive.h"
 #include "Settings/WidgetDesignerSettings.h"
 #include "WidgetPaletteFavorites.h"
+#include "Engine/Texture2D.h"
 #include "UObject/ScriptInterface.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -2703,23 +2706,30 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::GetWidgetInfo(UWidget* Widget, U
 // Preview export
 // ============================================================================
 
-bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename, FText& OutErrorMessage)
+bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename)
 {
 	if (!WidgetBlueprint)
 	{
-		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_NoBlueprint", "WidgetBlueprint is required.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ExportWidgetPreviewToPNG: WidgetBlueprint is required."));
 		return false;
 	}
 
 	if (Filename.TrimStartAndEnd().IsEmpty())
 	{
-		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_NoFilename", "Filename is required.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ExportWidgetPreviewToPNG: Filename is required."));
 		return false;
 	}
 
 	if (!WidgetBlueprint->GeneratedClass)
 	{
-		OutErrorMessage = FText::Format(LOCTEXT("ExportWidgetBlueprint_NoGeneratedClass", "'{0}' has no generated class. Compile it first."), FText::FromString(WidgetBlueprint->GetName()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("ExportWidgetPreviewToPNG: '%s' has no generated class. Compile it first."), *WidgetBlueprint->GetName()));
+		return false;
+	}
+
+	if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ExportWidgetPreviewToPNG: Rendering is unavailable in a commandlet or with -nullrhi."));
 		return false;
 	}
 
@@ -2741,31 +2751,20 @@ bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint*
 	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
 	if (!FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTarget(PreviewWidget, RenderTarget2D).IsSet())
 	{
-		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_ImageSourceFailedToCreate", "Failed to create image source.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ExportWidgetPreviewToPNG: Failed to create image source."));
 		return false;
 	}
 
 	FBufferArchive Buffer;
 	if (!FImageUtils::ExportRenderTarget2DAsPNG(RenderTarget2D, Buffer))
 	{
-		OutErrorMessage = LOCTEXT("ExportWidgetBlueprint_EncodeFailed", "Failed to encode the preview as PNG.");
+		UKismetSystemLibrary::RaiseScriptError(TEXT("ExportWidgetPreviewToPNG: Failed to encode the preview as PNG."));
 		return false;
 	}
 
 	if (!FFileHelper::SaveArrayToFile(Buffer, *Filename))
 	{
-		OutErrorMessage = FText::Format(LOCTEXT("ExportWidgetBlueprint_WriteFailed", "Failed to write '{0}'."), FText::FromString(Filename));
-		return false;
-	}
-	return true;
-}
-
-bool UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename)
-{
-	FText ErrorMessage;
-	if (!ExportWidgetPreviewToPNG(WidgetBlueprint, Filename, ErrorMessage))
-	{
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ExportWidgetPreviewToPNG: %s"), *ErrorMessage.ToString()));
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("ExportWidgetPreviewToPNG: Failed to write '%s'."), *Filename));
 		return false;
 	}
 	return true;
@@ -3079,6 +3078,71 @@ FUMGWidgetInfo UWidgetBlueprintEditorSubsystem::SetNamedSlotContent(UWidgetBluep
 	NewInfo.NamedSlotHost = HostWidget;
 	return NewInfo;
 
+}
+
+// ============================================================================
+// Thumbnail
+// ============================================================================
+
+UTexture2D* UWidgetBlueprintEditorSubsystem::CaptureWidgetThumbnail(UWidgetBlueprint* WidgetBlueprint)
+{
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureWidgetThumbnail: WidgetBlueprint is required.")));
+		return nullptr;
+	}
+
+	if (!WidgetBlueprint->GeneratedClass)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("CaptureWidgetThumbnail: '%s' has no generated class. Compile it first."), *WidgetBlueprint->GetName()));
+
+		return nullptr;
+	}
+
+	if (!FSlateApplication::IsInitialized() || !FApp::CanEverRender())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CaptureWidgetThumbnail: Rendering is unavailable in a commandlet or with -nullrhi."));
+
+		return nullptr;
+	}
+
+	// Without an open editor there is no designer preview, so render a design time instance like the Content Browser thumbnail renderer does.
+	FWidgetBlueprintEditor* BlueprintEditor = Private::GetWidgetBlueprintEditorIfOpen(WidgetBlueprint);
+	UUserWidget* EditorPreview = BlueprintEditor ? BlueprintEditor->GetPreview() : nullptr;
+	UUserWidget* PreviewWidget = EditorPreview ? EditorPreview : FWidgetBlueprintEditorUtils::CreateUserWidgetFromBlueprint(
+		GEditor->GetEditorWorldContext().World(),
+		WidgetBlueprint,
+		FWidgetBlueprintEditorUtils::FCreateWidgetFromBlueprintParams{ EWidgetDesignFlags::Designing | EWidgetDesignFlags::ExecutePreConstruct });
+	ON_SCOPE_EXIT
+	{
+		if (PreviewWidget != EditorPreview)
+		{
+			FWidgetBlueprintEditorUtils::DestroyUserWidget(PreviewWidget);
+		}
+	};
+
+	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
+	const TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties> ScaleAndOffset =
+		FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTargetForThumbnail(
+			PreviewWidget, RenderTarget2D, FVector2D(256.f, 256.f), TOptional<FVector2D>(), EThumbnailPreviewSizeMode::MatchDesignerMode);
+	if (!ScaleAndOffset.IsSet())
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureWidgetThumbnail: The preview could not be drawn.")));
+
+		return nullptr;
+	}
+
+	FImage Image;
+	if (!FImageUtils::GetRenderTargetImage(RenderTarget2D, Image))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("CaptureWidgetThumbnail: The drawn preview could not be read back.")));
+
+		return nullptr;
+	}
+
+	FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(WidgetBlueprint, Image);
+	return WidgetBlueprint->ThumbnailImage;
 }
 
 // ============================================================================

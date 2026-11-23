@@ -18,7 +18,6 @@ public:
 
 private:
 	FReply LoadThumbnailFromFile();
-	void ClearThumbnail();
 	bool IsThumbnailAutomatic() const;
 	bool IsThumbnailAutomaticAndCustom() const;
 

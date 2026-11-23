@@ -21,6 +21,7 @@ class UWidgetEditingProjectSettings;
 class FWidgetObjectTextFactory;
 class ULocalPlayer;
 class FWidgetTemplateClass;
+struct FImageView;
 
 //////////////////////////////////////////////////////////////////////////
 // FWidgetBlueprintEditorUtils
@@ -157,7 +158,11 @@ public:
 
 	static UE_API TTuple<float, FVector2D> GetThumbnailImageScaleAndOffset(FVector2D WidgetSize, FVector2D ThumbnailSize);
 
+	/** Moves ThumbnailTexture into WidgetBlueprint as its custom thumbnail, or clears it for null, as one undoable step that dirties the asset. */
 	static UE_API void SetTextureAsAssetThumbnail(UWidgetBlueprint* WidgetBlueprint, UTexture2D* ThumbnailTexture);
+
+	/** Sets Image, shrunk to at most 256 pixels on its longest side, as the custom thumbnail in a texture that is saved with the asset. */
+	static UE_API void SetImageAsAssetThumbnail(UWidgetBlueprint* WidgetBlueprint, const FImageView& Image);
 
 	static UE_API FText GetPaletteCategory(const TSubclassOf<UWidget> Widget);
 	static UE_API FText GetPaletteCategory(const FAssetData& WidgetAsset, const TSubclassOf<UWidget> NativeClass);

@@ -26,6 +26,7 @@ class UWidgetAnimation;
 class UMovieScene2DTransformSection;
 class UMovieSceneWidgetMaterialTrack;
 class FWidgetBlueprintEditor;
+class UTexture2D;
 
 // ============================================================================
 // Structs
@@ -702,16 +703,13 @@ public:
 	/**
 	 * Renders the designer preview and saves it as a PNG file (File > Export as PNG in the widget editor, without the save dialog).
 	 * The image size follows the blueprint's design size settings. Uses the open editor's preview, or a temporary design time
-	 * instance when the blueprint is not open.
+	 * instance when the blueprint is not open. Needs rendering, so it fails in a commandlet or with -nullrhi.
 	 * @param WidgetBlueprint The widget blueprint to render. Must be compiled.
 	 * @param Filename Absolute or project-relative path of the PNG file to write. Missing folders are created and an existing file is replaced.
 	 * @return true if the file was written.
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Preview")
 	UE_API bool ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename);
-
-	/** Same as above, but reports a failure through OutErrorMessage instead of a script error. */
-	static UE_API bool ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename, FText& OutErrorMessage);
 
 	/**
 	 * Returns navigation/focus documentation for a container widget class - both layout panels
@@ -722,6 +720,19 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "UMG|Query")
 	UE_API FUMGNavigationDoc GetContainerWidgetNavigationDoc(TSubclassOf<UWidget> WidgetClass);
+
+	// ---- Thumbnail ----
+
+	/**
+	 * Renders the designer preview at 256x256 and sets it as the blueprint's Content Browser thumbnail, in a texture saved with the
+	 * asset, as one undoable step (Asset > Thumbnail > Capture and Set as Thumbnail in the widget editor). Uses the open editor's
+	 * preview, or a temporary design time instance when the blueprint is not open. Needs rendering, so it fails in a commandlet or
+	 * with -nullrhi.
+	 * @param WidgetBlueprint The widget blueprint to capture. Must be compiled.
+	 * @return The new thumbnail texture, or null on failure.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Thumbnail")
+	UE_API UTexture2D* CaptureWidgetThumbnail(UWidgetBlueprint* WidgetBlueprint);
 
 	// ---- Modification ----
 
