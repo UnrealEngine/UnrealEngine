@@ -189,6 +189,13 @@ public:
 	// returns the cached VM hash
 	RIGVM_API virtual uint32 GetVMHash() const;
 
+	// Returns how many initializations ran the byte code passes rather than reusing an earlier result. For tests.
+	uint32 GetByteCodeValidationRunCount() const
+	{
+		UE::TReadScopeLock<FTransactionallySafeRWLock> SharedCacheLock(SharedCacheMutex);
+		return ByteCodeValidationRunCount;
+	}
+
 	// Returns the canonical VM hash — the hash of the VM as compiled without
 	// nativized substitutions. Used for matching against nativized assets.
 	// If no nativization occurred, this equals GetVMHash().
@@ -1134,6 +1141,27 @@ private:
 	// matching FRigVMExtendedExecuteContext::ExecutingThreadId: it is written under the mutex, and a stale
 	// read on the failure path only costs a missed or spurious check.
 	int32 SharedCacheLockOwnerThreadId = INDEX_NONE;
+
+	// What the byte code passes read, hashed. Every host built from one asset shares this VM, so an initialization
+	// that finds the same inputs as the last one that passed reuses that result instead of running the passes again.
+	struct FValidatedInputs
+	{
+		uint32 ProgramHash = 0;
+		uint32 FunctionsHash = 0;
+		uint32 MemoryHash = 0;
+		uint32 ExternalsHash = 0;
+		bool bIsSet = false;
+
+		bool operator==(const FValidatedInputs& InOther) const = default;
+	};
+	RIGVM_API FValidatedInputs ComputeValidatedInputs_NoLock() const;
+	// The external variable part of the above. A host-owned VM takes its variables from the host while memory is
+	// prepared, so initialization hashes them again after that.
+	RIGVM_API uint32 ComputeValidatedExternalsHash_NoLock() const;
+
+	// Guarded by SharedCacheMutex.
+	FValidatedInputs ValidatedInputs;
+	uint32 ByteCodeValidationRunCount = 0;
 
 protected:
 

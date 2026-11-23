@@ -27,6 +27,7 @@
 #include "Misc/ScopeLock.h"
 #include "RigVMTrace.h"
 #include "RigVMCore/RigVMScriptErrors.h"
+#include "Hash/CityHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVM)
 
@@ -57,6 +58,11 @@ static TAutoConsoleVariable<int32> CVarRigVMValidateBytecode(
 	TEXT("RigVM.ValidateBytecode"),
 	1,
 	TEXT("Validate byte code structure and operand types when a VM initializes and when a host loads one. 0 skips both passes and a program that would fail them runs as it is. The byte code parser and the execution limits are not affected."));
+
+static TAutoConsoleVariable<int32> CVarRigVMReuseBytecodeValidation(
+	TEXT("RigVM.ReuseBytecodeValidation"),
+	1,
+	TEXT("A VM that initializes again with the same byte code, functions, memory layout and external variables reuses the result of its last byte code validation. 0 validates on every initialization."));
 
 static TAutoConsoleVariable<int32> CVarControlRigCacheMemoryHandlesBatchSize(
 	TEXT("ControlRig.CacheMemoryHandlesBatchSize"),
@@ -633,6 +639,13 @@ bool URigVM::ValidateBytecode()
 		return true;
 	}
 
+	// An initialization that passed has run everything below and more, so the same inputs need no second look.
+	if(ValidatedInputs.bIsSet && CVarRigVMReuseBytecodeValidation.GetValueOnAnyThread() != 0 && ValidatedInputs == ComputeValidatedInputs_NoLock())
+	{
+		RefreshArgumentNameCaches();
+		return true;
+	}
+
 	if(!ValidateBytecodeStructure_NoLock())
 	{
 		return false;
@@ -648,6 +661,7 @@ bool URigVM::ValidateBytecode()
 
 bool URigVM::ValidateBytecodeStructure_NoLock()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigVM::ValidateBytecodeStructure);
 	CheckSharedCacheLockHeld();
 
 	// check all operands on all ops for validity
@@ -1226,6 +1240,7 @@ void URigVM::RefreshResolvedFunctionFlags(TBitArray<>& OutResolvedFunctionFlags)
 
 bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool bExternalVariablesBound, const TBitArray<>& InResolvedFunctionFlags)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(URigVM::ValidateOperandTypes);
 	// Indexed by FRigVMOperand::GetContainerIndex. Debug memory is deliberately absent: the compiler never places an
 	// operand there (debug values are mirrored through Context.OperandToDebugRegister), and cooked builds have no
 	// default debug storage to bind such an operand to.
@@ -1294,8 +1309,61 @@ bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool 
 		return Type;
 	};
 
-	auto MakeOperandTypeFromProperty = [&InRegistry](const FProperty* InProperty) -> FOperandType
+	// What decides the type a property derives: its struct or enum, or its property class for a plain value, and the
+	// same of the innermost element plus the nesting depth for an array. A null key means the property is not one of
+	// those and is derived every time.
+	auto FindTypeIdentity = [](const FProperty* InProperty) -> TPair<const void*, int32>
 	{
+		int32 ArrayDepth = 0;
+		while(const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InProperty))
+		{
+			InProperty = ArrayProperty->Inner;
+			ArrayDepth++;
+		}
+
+		const void* Leaf = nullptr;
+		if(const FStructProperty* StructProperty = CastField<FStructProperty>(InProperty))
+		{
+			Leaf = StructProperty->Struct;
+		}
+		else if(const FEnumProperty* EnumProperty = CastField<FEnumProperty>(InProperty))
+		{
+			Leaf = EnumProperty->GetEnum();
+		}
+		else if(const FByteProperty* ByteProperty = CastField<FByteProperty>(InProperty))
+		{
+			Leaf = ByteProperty->Enum ? static_cast<const void*>(ByteProperty->Enum) : static_cast<const void*>(FByteProperty::StaticClass());
+		}
+		else if(InProperty)
+		{
+			const FFieldClass* PropertyClass = InProperty->GetClass();
+			if(PropertyClass == FBoolProperty::StaticClass() || PropertyClass == FIntProperty::StaticClass() ||
+				PropertyClass == FInt64Property::StaticClass() || PropertyClass == FUInt32Property::StaticClass() ||
+				PropertyClass == FUInt64Property::StaticClass() || PropertyClass == FFloatProperty::StaticClass() ||
+				PropertyClass == FDoubleProperty::StaticClass() || PropertyClass == FStrProperty::StaticClass() ||
+				PropertyClass == FNameProperty::StaticClass())
+			{
+				Leaf = PropertyClass;
+			}
+		}
+		return TPair<const void*, int32>(Leaf, ArrayDepth);
+	};
+
+	// Deriving a type builds its name and looks it up in the registry, and most operands of a program share a handful
+	// of types, so each identity is derived once per pass.
+	TMap<TPair<const void*, int32>, FOperandType> TypesByIdentity;
+
+	auto MakeOperandTypeFromProperty = [&InRegistry, &FindTypeIdentity, &TypesByIdentity](const FProperty* InProperty) -> FOperandType
+	{
+		const TPair<const void*, int32> Identity = FindTypeIdentity(InProperty);
+		if(Identity.Key != nullptr)
+		{
+			if(const FOperandType* KnownType = TypesByIdentity.Find(Identity))
+			{
+				return *KnownType;
+			}
+		}
+
 		FName CPPType = NAME_None;
 		UObject* CPPTypeObject = nullptr;
 		RigVMPropertyUtils::GetTypeFromProperty(InProperty, CPPType, CPPTypeObject);
@@ -1303,6 +1371,10 @@ bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool 
 		FOperandType Type;
 		Type.Value = FRigVMTemplateArgumentType(CPPType, CPPTypeObject);
 		Type.Index = InRegistry->GetTypeIndex_NoLock(Type.Value);
+		if(Identity.Key != nullptr)
+		{
+			TypesByIdentity.Add(Identity, Type);
+		}
 		return Type;
 	};
 
@@ -1651,7 +1723,6 @@ bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool 
 				if(FunctionInfo == nullptr)
 				{
 					FunctionInfo = &FunctionInfos.Add(Function);
-					Function->GetArgumentTypeIndices_NoLock(InRegistry, FunctionInfo->TypeIndices);
 					// Units cache their argument names at construction; dispatch permutations do not.
 					if(Function->ArgumentNames.Num() == Function->Arguments.Num())
 					{
@@ -1664,6 +1735,21 @@ bool URigVM::ValidateOperandTypes_NoLock(FRigVMRegistryHandle& InRegistry, bool 
 						{
 							FunctionInfo->ArgumentNames.Add(FName(Argument.Name));
 						}
+					}
+					if(Function->Struct && Function->Factory == nullptr)
+					{
+						// What GetArgumentTypeIndices_NoLock does for a unit, with the names and types already at hand
+						// instead of building each one from its string again.
+						FunctionInfo->TypeIndices.Reserve(FunctionInfo->ArgumentNames.Num());
+						for(const FName& ArgumentName : FunctionInfo->ArgumentNames)
+						{
+							const FProperty* ArgumentProperty = Function->Struct->FindPropertyByName(ArgumentName);
+							FunctionInfo->TypeIndices.Add(ArgumentProperty ? MakeOperandTypeFromProperty(ArgumentProperty).Index : INDEX_NONE);
+						}
+					}
+					else
+					{
+						Function->GetArgumentTypeIndices_NoLock(InRegistry, FunctionInfo->TypeIndices);
 					}
 				}
 				const TConstArrayView<FName> FunctionArgumentNames = FunctionInfo->ArgumentNames;
@@ -3212,7 +3298,25 @@ bool URigVM::Initialize_NoLock(FRigVMExtendedExecuteContext& Context)
 	// host load, so the structural checks run here as well. They sort the callables once and binary-search them for
 	// every scope question, so the pass costs about (instructions + branches) x log(callables).
 	// Read once so the structural, local and external passes of this initialization agree.
-	const bool bValidateBytecode = CVarRigVMValidateBytecode.GetValueOnAnyThread() != 0;
+	bool bValidateBytecode = CVarRigVMValidateBytecode.GetValueOnAnyThread() != 0;
+
+	// One VM serves every host built from its asset, and each of them initializes it. The passes only read the inputs
+	// hashed here, so identical inputs give the identical verdict and the passes run once per distinct set.
+	FValidatedInputs CurrentInputs;
+	if(bValidateBytecode && CVarRigVMReuseBytecodeValidation.GetValueOnAnyThread() != 0)
+	{
+		CurrentInputs = ComputeValidatedInputs_NoLock();
+		if(ValidatedInputs == CurrentInputs)
+		{
+			bValidateBytecode = false;
+		}
+	}
+	if(bValidateBytecode)
+	{
+		// Stays cleared until every pass below has passed, so a failure leaves nothing to reuse.
+		ValidatedInputs = FValidatedInputs();
+		ByteCodeValidationRunCount++;
+	}
 
 	if(bValidateBytecode && !ValidateBytecodeStructure_NoLock())
 	{
@@ -3251,20 +3355,146 @@ bool URigVM::Initialize_NoLock(FRigVMExtendedExecuteContext& Context)
 	// which is what the surrounding code has always relied on.
 	PrepareMemoryForExecution(Context);
 
+	// A host-owned VM took its external variables from the host just above, so they are hashed again here. A set the
+	// last passing run did not see gets the externals pass even when everything else was reused.
+	bool bValidateExternals = bValidateBytecode;
+	if(CurrentInputs.bIsSet)
+	{
+		CurrentInputs.ExternalsHash = ComputeValidatedExternalsHash_NoLock();
+		if(!bValidateBytecode && ValidatedInputs != CurrentInputs)
+		{
+			ValidatedInputs = FValidatedInputs();
+			ByteCodeValidationRunCount++;
+			bValidateExternals = true;
+		}
+	}
+
 	// The externals pass revisits only instructions with an external operand; it must run even with no external
 	// variables bound, since such an operand then has nothing to bind to.
 	{
 		UE_RIGVM_GET_READ_REGISTRY_CONTEXT();
-		if(bValidateBytecode && !ValidateOperandTypes_NoLock(RegistryHandle, true, ResolvedFunctionFlags))
+		if(bValidateExternals && !ValidateOperandTypes_NoLock(RegistryHandle, true, ResolvedFunctionFlags))
 		{
 			ResetAfterFailedValidation();
 			return false;
 		}
 	}
 
+	if(bValidateExternals && CurrentInputs.bIsSet)
+	{
+		ValidatedInputs = CurrentInputs;
+	}
+
 	CacheMemoryHandles(Context);
 
 	return true;
+}
+
+URigVM::FValidatedInputs URigVM::ComputeValidatedInputs_NoLock() const
+{
+	CheckSharedCacheLockHeld();
+
+	auto HashBytes = [](const void* InData, int64 InNumBytes) -> uint32
+	{
+		return InNumBytes > 0 ? CityHash32(static_cast<const char*>(InData), static_cast<uint32>(InNumBytes)) : 0;
+	};
+
+	FValidatedInputs Inputs;
+
+	const FRigVMByteCode& ByteCode = GetByteCode();
+	Inputs.ProgramHash = HashBytes(ByteCode.ByteCode.GetData(), ByteCode.ByteCode.NumBytes());
+	Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(ByteCode.Entries.Num()));
+	for(const FRigVMByteCodeEntry& Entry : ByteCode.Entries)
+	{
+		Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(Entry.Name));
+		Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(Entry.InstructionIndex));
+	}
+	Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(ByteCode.BranchInfos.Num()));
+	for(const FRigVMBranchInfo& BranchInfo : ByteCode.BranchInfos)
+	{
+		Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(BranchInfo));
+		// The branch hash leaves the index out, and the structure pass reads it.
+		Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(BranchInfo.Index));
+	}
+	Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(ByteCode.NumPredicateBranches()));
+	Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(ByteCode.CallableInfos.Num()));
+	for(const FRigVMCallableInfo& CallableInfo : ByteCode.CallableInfos)
+	{
+		Inputs.ProgramHash = HashCombineFast(Inputs.ProgramHash, GetTypeHash(CallableInfo));
+	}
+
+	// The resolved function and factory pointers are what the operand pass reads argument types from.
+	const TArray<const FRigVMFunction*>& Functions = GetFunctions();
+	const TArray<const FRigVMDispatchFactory*>& Factories = GetFactories();
+	Inputs.FunctionsHash = HashBytes(Functions.GetData(), Functions.NumBytes());
+	Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, HashBytes(Factories.GetData(), Factories.NumBytes()));
+	Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, GetTypeHash(Functions.Num()));
+	{
+		// The registry can empty a function's slot and fill it again in place, so what the slot holds counts as well as
+		// its address.
+		UE_RIGVM_GET_READ_REGISTRY_CONTEXT();
+		(void)RegistryHandle;
+		for(const FRigVMFunction* Function : Functions)
+		{
+			if(Function == nullptr)
+			{
+				continue;
+			}
+			Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, GetTypeHash(reinterpret_cast<UPTRINT>(Function->FunctionPtr)));
+			Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, PointerHash(Function->Struct));
+			Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, PointerHash(Function->Factory));
+			Inputs.FunctionsHash = HashCombineFast(Inputs.FunctionsHash, GetTypeHash(Function->Arguments.Num()));
+		}
+	}
+
+	for(const FRigVMMemoryStorageStruct* Memory : { &GetDefaultLiteralMemory(), &GetDefaultWorkMemory() })
+	{
+		const TArray<const FProperty*>& Properties = Memory->GetProperties();
+		Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(Properties.Num()));
+		Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, HashBytes(Properties.GetData(), Properties.NumBytes()));
+		Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, Memory->GetMemoryHash());
+
+		const TArray<FRigVMPropertyPath>& PropertyPaths = Memory->GetPropertyPaths();
+		Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(PropertyPaths.Num()));
+		for(const FRigVMPropertyPath& PropertyPath : PropertyPaths)
+		{
+			// Every segment: the operand pass reads the first and the tail, and the tail follows from the last.
+			Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(PropertyPath.Num()));
+			for(const FRigVMPropertyPathSegment& Segment : PropertyPath.GetSegments())
+			{
+				Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, PointerHash(Segment.Property));
+				Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(static_cast<int32>(Segment.Type)));
+				Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(Segment.Index));
+				Inputs.MemoryHash = HashCombineFast(Inputs.MemoryHash, GetTypeHash(Segment.Name));
+			}
+		}
+	}
+
+	Inputs.ExternalsHash = ComputeValidatedExternalsHash_NoLock();
+
+	Inputs.bIsSet = true;
+	return Inputs;
+}
+
+uint32 URigVM::ComputeValidatedExternalsHash_NoLock() const
+{
+	CheckSharedCacheLockHeld();
+
+	uint32 Hash = GetTypeHash(ExternalVariables.Num());
+	for(const FRigVMExternalVariableDef& ExternalVariable : ExternalVariables)
+	{
+		Hash = HashCombineFast(Hash, PointerHash(ExternalVariable.GetProperty()));
+		Hash = HashCombineFast(Hash, GetTypeHash(ExternalVariable.GetName()));
+		Hash = HashCombineFast(Hash, GetTypeHash(ExternalVariable.GetExtendedCPPType()));
+	}
+	Hash = HashCombineFast(Hash, GetTypeHash(ExternalPropertyPathDescriptions.Num()));
+	for(const FRigVMPropertyPathDescription& Description : ExternalPropertyPathDescriptions)
+	{
+		Hash = HashCombineFast(Hash, GetTypeHash(Description.PropertyIndex));
+		Hash = HashCombineFast(Hash, GetTypeHash(Description.HeadCPPType));
+		Hash = HashCombineFast(Hash, GetTypeHash(Description.SegmentPath));
+	}
+	return Hash;
 }
 
 bool URigVM::InitializeInstance(FRigVMExtendedExecuteContext& Context, bool bCopyMemory)
