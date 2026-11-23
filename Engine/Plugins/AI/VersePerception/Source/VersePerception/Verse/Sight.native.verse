@@ -258,6 +258,7 @@ Perception<public> := module:
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
+        @available{MinUploadedAtFNVersion := 4420}
         TakeDeliveredEnds<private>()<transacts>:[]tuple(sight_subscription, sight_detection_end) =
             DetectorPosition := Entity.GetGlobalTransform().Translation
             var Ends:[]tuple(sight_subscription, sight_detection_end) = array{}

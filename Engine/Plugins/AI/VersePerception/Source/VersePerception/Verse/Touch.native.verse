@@ -179,6 +179,7 @@ Perception<public> := module:
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
+        @available{MinUploadedAtFNVersion := 4420}
         TakeDeliveredEnds<private>(Contacts:[entity]touch_contact)<transacts>:[]tuple(touch_subscription, touch_detection_end) =
             var Ends:[]tuple(touch_subscription, touch_detection_end) = array{}
             for (Sub : Subscriptions):

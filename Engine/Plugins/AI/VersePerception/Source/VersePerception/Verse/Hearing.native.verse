@@ -234,6 +234,7 @@ Perception<public> := module:
             (super:)OnEndSimulation()
 
         # Empties every subscription's delivery record, returning the subscription and the end of each Active it held.
+        @available{MinUploadedAtFNVersion := 4420}
         TakeDeliveredEnds<private>(Heard:[hearing_emitter_component]hearing_data)<transacts>:[]tuple(hearing_subscription, hearing_detection_end) =
             var Ends:[]tuple(hearing_subscription, hearing_detection_end) = array{}
             for (Sub : Subscriptions):
