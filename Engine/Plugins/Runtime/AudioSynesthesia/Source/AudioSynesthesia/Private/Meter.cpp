@@ -2,6 +2,7 @@
 
 #include "Meter.h"
 #include "MeterFactory.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Meter)
 
@@ -49,6 +50,20 @@ FText UMeterSettings::GetAssetActionName() const
 UClass* UMeterSettings::GetSupportedClass() const
 {
 	return UMeterSettings::StaticClass();
+}
+
+void UMeterSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	// With nonzero attack times a peak mode reports a smoothed average, which is unusual
+	// and unexpected for a peak measurement.
+	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMeterSettings, PeakMode)
+		&& (PeakMode == EMeterPeakType::Peak || PeakMode == EMeterPeakType::TruePeak))
+	{
+		MeterAttackTime = 0;
+		bIsAnalog = false;
+	}
+
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 #endif
 
