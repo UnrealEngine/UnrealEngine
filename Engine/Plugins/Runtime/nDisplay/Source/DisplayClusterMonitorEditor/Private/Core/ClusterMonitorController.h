@@ -45,6 +45,7 @@ public:
 
 	virtual bool StartCommunication() override;
 	virtual void StopCommunication() override;
+	virtual bool IsCommunicating() const override;
 
 public:
 
@@ -52,6 +53,8 @@ public:
 	virtual TSharedPtr<IClusterResidence> GetResidence(const FGuid& InObservableGuid) const override;
 
 	virtual int32 GetObservablesNum() const override;
+	virtual TArray<TSharedRef<IClusterObservable>> GetObservables() const override;
+	virtual TArray<TSharedRef<IClusterResidence>> GetResidences() const override;
 	virtual int32 GetActiveSessionsNum() const override;
 	virtual int32 GetUnresponsiveNodesNum() const override;
 
@@ -59,6 +62,8 @@ public:
 
 	virtual void Rescan() override;
 	virtual void ClearUnresponsiveEndpoints() override;
+	virtual void ExecuteConsoleCommand(const FString& ExecutorName, const FString& Command, const TArray<FGuid>& ResidenceIds) override;
+	virtual void BroadcastCurrentState() override;
 
 	virtual void RequestSessionStart(const FGuid& InObservableGuid) override;
 	virtual void RequestSessionStop(const FGuid& InObservableGuid) override;
@@ -111,6 +116,21 @@ public:
 	//~ End IClusterMonitorController
 
 private:
+
+	/** Subscribes to the messenger events */
+	void SubscribeToMessenger();
+
+	/** Unsubscribes from the messenger events */
+	void UnsubscribeFromMessenger();
+
+	/**
+	 * Forgets every discovered cluster, residence and observable, and stops their sessions.
+	 * Fires OnObservableLeft for each observable if bNotifyListeners.
+	 */
+	void ResetDiscoveredState(bool bNotifyListeners);
+
+	/** Stops messaging without cancelling a pending restart */
+	void StopCommunicationInternal();
 
 	/** Finds existing, or creates a new residence entity for local tracking based on the residence descriptor */
 	TSharedRef<IClusterResidence> FindOrCreateNodeResidence(const FDCMData_ResidenceDescriptor& InResidence);
@@ -174,6 +194,9 @@ private:
 
 	/** MessageBus messenger */
 	TSharedRef<FDCMessenger> Messenger;
+
+	/** Whether Rescan() stopped communication and will start it again */
+	bool bRestartPending = false;
 
 private:
 

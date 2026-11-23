@@ -92,6 +92,12 @@ void FDisplayClusterMessageInterceptor::Stop()
 	InterceptedBus.Reset();
 }
 
+int32 FDisplayClusterMessageInterceptor::GetQueuedMessageCount() const
+{
+	FScopeLock Lock(&ContextQueueCS);
+	return ContextMap.Num();
+}
+
 void FDisplayClusterMessageInterceptor::SyncMessages()
 {
 	if (ClusterManager)

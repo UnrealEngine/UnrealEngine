@@ -46,7 +46,7 @@ private:
 	void SendReplicationQueue();
 
 private:
-	// CVar value PrimaryOnly
+	// Replicate on the primary node only (settings, or the PrimaryOnly CVar)
 	const bool bInterceptOnPrimaryOnly;
 	// Cluster events listener
 	FOnClusterEventBinaryListener EventsListener;

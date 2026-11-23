@@ -2,6 +2,7 @@
 
 #include "DisplayClusterRemoteControlInterceptor.h"
 #include "DisplayClusterRemoteControlInterceptorLog.h"
+#include "DisplayClusterRemoteControlInterceptorSettings.h"
 
 #include "IDisplayCluster.h"
 #include "Cluster/DisplayClusterClusterEvent.h"
@@ -14,26 +15,16 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/CommandLine.h"
 
-// Data interception source
-static TAutoConsoleVariable<int32> CVarInterceptOnPrimaryOnly(
-	TEXT("nDisplay.RemoteControlInterceptor.PrimaryOnly"),
-	1,
-	TEXT("RemoteControl commands interception location\n")
-	TEXT("0 : All nodes\n")
-	TEXT("1 : Primary only\n")
-	,
-	ECVF_ReadOnly
-);
-
 // Magic numbers for now. Unfortunately there is no any ID management for binary events yet.
 // This will be refactored once we have some global events registry to prevent any ID conflicts.
 const int32 EventId_InterceptorQueue		= 0xaabb0704;
 
 FDisplayClusterRemoteControlInterceptor::FDisplayClusterRemoteControlInterceptor()
-	: bInterceptOnPrimaryOnly(CVarInterceptOnPrimaryOnly.GetValueOnGameThread() == 1)
-	, bForceApply(false)
+	: bInterceptOnPrimaryOnly(UDisplayClusterRemoteControlInterceptorSettings::GetEffectiveInterceptOnPrimaryOnly())
+	, bForceApply(UDisplayClusterRemoteControlInterceptorSettings::GetEffectiveForceApplyResponse())
 {
-	bForceApply = FParse::Param(FCommandLine::Get(), TEXT("ClusterForceApplyResponse"));
+	UE_LOGF(LogDisplayClusterRemoteControlInterceptor, Log, "Remote Control interception: primary only=%d, force apply=%d",
+		bInterceptOnPrimaryOnly ? 1 : 0, bForceApply ? 1 : 0);
 	
 	// Set up cluster events handler
 	EventsListener.BindRaw(this, &FDisplayClusterRemoteControlInterceptor::OnClusterEventBinaryHandler);

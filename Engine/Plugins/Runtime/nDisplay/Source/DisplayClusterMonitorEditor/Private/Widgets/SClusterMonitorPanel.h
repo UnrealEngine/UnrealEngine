@@ -4,6 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 class FSpawnTabArgs;
 class FWorkspaceItem;
@@ -12,6 +13,7 @@ class SClusterSessionsView;
 class SClusterTreeView;
 class SDockTab;
 class SMultiLineEditableTextBox;
+class UDisplayClusterMonitorEditorSubsystem;
 
 
 /**
@@ -110,8 +112,11 @@ private:
 
 private:
 
-	/** A controller that provides cluster data, and manages internal processes */
+	/** A controller that provides cluster data, and manages internal processes. Shared with the script API (UDisplayClusterMonitorEditorSubsystem). */
 	TSharedPtr<IClusterMonitorController> Controller;
+
+	/** The subsystem that owns the controller; null if the controller is owned by this panel */
+	TWeakObjectPtr<UDisplayClusterMonitorEditorSubsystem> MonitorSubsystem;
 
 	/** A tree based layout showing currently existing observables */
 	TSharedPtr<SClusterTreeView> ClusterTreeView;

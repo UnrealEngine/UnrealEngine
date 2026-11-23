@@ -11,7 +11,10 @@ public class StageMonitor : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
+				"CoreUObject",
+				"Engine",
 				"StageDataCore",
 			}
 		);
@@ -19,8 +22,6 @@ public class StageMonitor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"CoreUObject",
-				"Engine",
 				"GameplayTags",
 				"Json",
 				"JsonUtilities",
