@@ -442,48 +442,23 @@ void FWidgetBlueprintEditor::TakeSnapshot()
 			EFileDialogFlags::None,
 			SaveFilenames
 		);
-		if (SaveFilenames.Num() > 0)
+		if (SaveFilenames.Num() > 0 && !UWidgetBlueprintEditorSubsystem::Get()->ExportWidgetPreviewToPNG(GetWidgetBlueprintObj(), SaveFilenames[0]))
 		{
-			FText ErrorMessage;
-			if (!UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(GetWidgetBlueprintObj(), SaveFilenames[0], ErrorMessage))
-			{
-				FMessageLog("Blueprint").Warning(FText::Format(LOCTEXT("ExportWidgetBlueprint_Failed", "ExportWidgetBlueprint: {0}"), ErrorMessage));
-			}
+			FMessageLog("Blueprint").Warning(FText::Format(
+				LOCTEXT("ExportWidgetBlueprint_Failed", "ExportWidgetBlueprint: Failed to export the preview to '{0}'."),
+				FText::FromString(SaveFilenames[0])));
 		}
 	}
 }
 
 void FWidgetBlueprintEditor::CaptureThumbnail()
 {
-	TSharedPtr<SWidget> WindowContent;
-	UUserWidget* PreviewWidget = GetPreview();
-
-	if (!PreviewWidget)
-	{
-		return;
-	}
-
-	UTextureRenderTarget2D* RenderTarget2D = NewObject<UTextureRenderTarget2D>();
-	TOptional<FWidgetBlueprintEditorUtils::FWidgetThumbnailProperties> ScaleAndOffset = FWidgetBlueprintEditorUtils::DrawSWidgetInRenderTargetForThumbnail(PreviewWidget, RenderTarget2D, FVector2D(256.f, 256.f), TOptional<FVector2D>(), EThumbnailPreviewSizeMode::MatchDesignerMode);
-
-	if (!ScaleAndOffset.IsSet())
-	{
-		return;
-	}
-
-	FImage Image;
-	if ( !FImageUtils::GetRenderTargetImage(RenderTarget2D,Image) )
-	{
-		return;
-	}
-
-	UTexture2D* ThumbnailTexture = FImageUtils::CreateTexture2DFromImage(Image);
-	FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(GetWidgetBlueprintObj(), ThumbnailTexture);
+	UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(GetWidgetBlueprintObj());
 }
 
 void FWidgetBlueprintEditor::ClearThumbnail() 
 {
-	GetWidgetBlueprintObj()->ThumbnailImage = nullptr;
+	FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(GetWidgetBlueprintObj(), nullptr);
 }
 
 bool FWidgetBlueprintEditor::IsImageUsedAsThumbnail()

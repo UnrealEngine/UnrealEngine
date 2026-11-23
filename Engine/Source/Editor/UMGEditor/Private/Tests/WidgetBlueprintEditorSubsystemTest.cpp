@@ -36,18 +36,23 @@
 #include "HAL/FileManager.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Engine/Texture2D.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "MovieScene.h"
 #include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "ObjectTools.h"
 #include "ScopedTransaction.h"
 #include "Settings/WidgetDesignerSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UMGEditorProjectSettings.h"
 #include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 #include "WidgetBlueprintEditor.h"
@@ -2697,6 +2702,370 @@ void FWidgetBlueprintEditorSubsystemSpec_ReplaceWidgetWithChild::Define()
 }
 
 // ============================================================================
+// CaptureWidgetThumbnail
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::ThumbnailPrivate
+{
+	/** Creates a fresh, uniquely named widget blueprint in the sandbox with a border root and a clean package. */
+	inline UWidgetBlueprint* CreateBlueprint(const TCHAR* Prefix)
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(Prefix, UBorder::StaticClass());
+		if (Blueprint)
+		{
+			Blueprint->GetPackage()->SetDirtyFlag(false);
+		}
+		return Blueprint;
+	}
+}
+
+namespace ThumbnailTest = UE::UMGEditor::Tests::ThumbnailPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Thumbnail,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.Thumbnail", UE::UMGEditor::Tests::Flags | EAutomationTestFlags::NonNullRHI)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_Thumbnail)
+
+void FWidgetBlueprintEditorSubsystemSpec_Thumbnail::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	// Thumbnail changes are undoable, and the undo history would otherwise keep the test blueprints alive.
+	AfterEach([this]()
+	{
+		OpTest::ResetUndo();
+	});
+
+	It("Captures a thumbnail texture into the blueprint without an open editor", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbCapture"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UTexture2D* Thumbnail = UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint);
+		if (!TestNotNull(TEXT("Thumbnail"), Thumbnail))
+		{
+			return;
+		}
+
+		TestTrue(TEXT("Set as the blueprint thumbnail"), Blueprint->ThumbnailImage == Thumbnail);
+		TestTrue(TEXT("Stored inside the blueprint"), Thumbnail->GetOuter() == Blueprint);
+		TestEqual(TEXT("Thumbnail object name"), Thumbnail->GetName(), FString(TEXT("Thumbnail")));
+		TestTrue(TEXT("Has pixels"), Thumbnail->GetSizeX() > 0 && Thumbnail->GetSizeY() > 0);
+		TestFalse(TEXT("Saved with the blueprint"), Thumbnail->HasAnyFlags(RF_Transient));
+		TestTrue(TEXT("Has source data to save"), Thumbnail->Source.IsValid());
+		TestTrue(TEXT("Dirties the package"), Blueprint->GetPackage()->IsDirty());
+	});
+
+	It("Uses the default designer preview size when no designer has stored one", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbDefaultSize"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		// A designer stores these keys when it opens, so a machine that never opened one has neither.
+		const TCHAR* Section = TEXT("UMGEditor.Designer");
+		int32 StoredWidth = 0;
+		int32 StoredHeight = 0;
+		const bool bHadWidth = GConfig->GetInt(Section, TEXT("PreviewWidth"), StoredWidth, GEditorPerProjectIni);
+		const bool bHadHeight = GConfig->GetInt(Section, TEXT("PreviewHeight"), StoredHeight, GEditorPerProjectIni);
+		ON_SCOPE_EXIT
+		{
+			if (bHadWidth)
+			{
+				GConfig->SetInt(Section, TEXT("PreviewWidth"), StoredWidth, GEditorPerProjectIni);
+			}
+			if (bHadHeight)
+			{
+				GConfig->SetInt(Section, TEXT("PreviewHeight"), StoredHeight, GEditorPerProjectIni);
+			}
+		};
+		GConfig->RemoveKey(Section, TEXT("PreviewWidth"), GEditorPerProjectIni);
+		GConfig->RemoveKey(Section, TEXT("PreviewHeight"), GEditorPerProjectIni);
+		int32 Unused = 0;
+		if (!TestFalse(TEXT("No stored preview size"), GConfig->GetInt(Section, TEXT("PreviewWidth"), Unused, GEditorPerProjectIni)
+			|| GConfig->GetInt(Section, TEXT("PreviewHeight"), Unused, GEditorPerProjectIni)))
+		{
+			return;
+		}
+
+		UTexture2D* Thumbnail = UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint);
+		if (!TestNotNull(TEXT("Thumbnail"), Thumbnail))
+		{
+			return;
+		}
+		// The fill screen preview has the default size's aspect ratio, shrunk to fit the 256 pixel thumbnail.
+		const FUintVector2 DefaultSize = GetDefault<UWidgetDesignerSettings>()->DefaultPreviewResolution;
+		const double Scale = 256.0 / FMath::Max(DefaultSize.X, DefaultSize.Y);
+		const FString ExpectedSize = FString::Printf(TEXT("%dx%d"),
+			FMath::RoundToInt32(DefaultSize.X * Scale), FMath::RoundToInt32(DefaultSize.Y * Scale));
+		TestEqual(TEXT("Size"), FString::Printf(TEXT("%lldx%lld"), Thumbnail->Source.GetSizeX(), Thumbnail->Source.GetSizeY()), ExpectedSize);
+	});
+
+	It("Replaces the previous thumbnail on a second capture", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbRecapture"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		UTexture2D* First = Subsystem->CaptureWidgetThumbnail(Blueprint);
+		UTexture2D* Second = Subsystem->CaptureWidgetThumbnail(Blueprint);
+		if (!TestNotNull(TEXT("First"), First) || !TestNotNull(TEXT("Second"), Second))
+		{
+			return;
+		}
+
+		TestTrue(TEXT("New texture"), First != Second);
+		TestTrue(TEXT("Second is the thumbnail"), Blueprint->ThumbnailImage == Second);
+		TestTrue(TEXT("First moved out of the blueprint"), First->GetOuter() != Blueprint);
+	});
+
+	It("Saves the captured thumbnail with the blueprint, so it loads back", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbSave"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint)
+			|| !TestNotNull(TEXT("Thumbnail"), UWidgetBlueprintEditorSubsystem::Get()->CaptureWidgetThumbnail(Blueprint)))
+		{
+			return;
+		}
+
+		// A copy under another name loads as a new package, and LOAD_ForDiff only accepts /Temp names.
+		const FString ReloadName = FString::Printf(TEXT("/Temp/%s_Reload"), *Blueprint->GetName());
+		const FString Filename = FPackageName::LongPackageNameToFilename(ReloadName, FPackageName::GetAssetPackageExtension());
+		ON_SCOPE_EXIT
+		{
+			IFileManager::Get().Delete(*Filename, /*RequireExists=*/false, /*EvenReadOnly=*/true, /*Quiet=*/true);
+		};
+		FSavePackageArgs SaveArgs;
+		SaveArgs.TopLevelFlags = RF_Public | RF_Standalone;
+		SaveArgs.SaveFlags = SAVE_NoError;
+		if (!TestTrue(TEXT("Saved"), UPackage::SavePackage(Blueprint->GetPackage(), nullptr, *Filename, SaveArgs)))
+		{
+			return;
+		}
+
+		UPackage* ReloadedPackage = LoadPackage(nullptr, *ReloadName, LOAD_ForDiff | LOAD_DisableCompileOnLoad);
+		UWidgetBlueprint* ReloadedBlueprint = ReloadedPackage ? FindObject<UWidgetBlueprint>(ReloadedPackage, *Blueprint->GetName()) : nullptr;
+		ON_SCOPE_EXIT
+		{
+			if (ReloadedBlueprint)
+			{
+				ReloadedBlueprint->ClearFlags(RF_Standalone);
+			}
+			if (ReloadedPackage)
+			{
+				ResetLoaders(ReloadedPackage);
+			}
+		};
+		if (!TestNotNull(TEXT("Reloaded blueprint"), ReloadedBlueprint))
+		{
+			return;
+		}
+
+		UTexture2D* Thumbnail = ReloadedBlueprint->ThumbnailImage;
+		if (TestNotNull(TEXT("Thumbnail survives the reload"), Thumbnail))
+		{
+			TestTrue(TEXT("Thumbnail keeps its pixels"), Thumbnail->Source.GetSizeX() > 0 && Thumbnail->Source.GetSizeY() > 0);
+		}
+	});
+
+	It("Shrinks an image to at most 256 pixels on its longest side", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbShrink"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, FImage(1024, 512, ERawImageFormat::BGRA8, EGammaSpace::sRGB));
+		if (TestNotNull(TEXT("Thumbnail"), Blueprint->ThumbnailImage.Get()))
+		{
+			const FTextureSource& Source = Blueprint->ThumbnailImage->Source;
+			TestEqual(TEXT("Size"), FString::Printf(TEXT("%lldx%lld"), Source.GetSizeX(), Source.GetSizeY()), FString(TEXT("256x128")));
+		}
+	});
+
+	It("Keeps the color of transparent pixels out of visible pixels when it shrinks an image", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbAlpha"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		// Transparent red on the left half, opaque blue on the right half.
+		FImage Image(512, 2, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		TArrayView64<FColor> Pixels = Image.AsBGRA8();
+		for (int64 Index = 0; Index < Pixels.Num(); ++Index)
+		{
+			Pixels[Index] = Index % Image.SizeX < Image.SizeX / 2 ? FColor(255, 0, 0, 0) : FColor(0, 0, 255, 255);
+		}
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, Image);
+
+		FImage Thumbnail;
+		if (!TestNotNull(TEXT("Thumbnail"), Blueprint->ThumbnailImage.Get())
+			|| !TestTrue(TEXT("Read the thumbnail pixels"), Blueprint->ThumbnailImage->Source.GetMipImage(Thumbnail, 0)))
+		{
+			return;
+		}
+		uint8 MaxVisibleRed = 0;
+		for (const FColor& Pixel : Thumbnail.AsBGRA8())
+		{
+			MaxVisibleRed = Pixel.A > 0 ? FMath::Max(MaxVisibleRed, Pixel.R) : MaxVisibleRed;
+		}
+		TestEqual(TEXT("Red in visible pixels"), MaxVisibleRed, uint8(0));
+	});
+
+	It("Marks the cached Content Browser thumbnail dirty on set and clear, so the next save renders it again", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbCached"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		const FString FullName = Blueprint->GetFullName();
+		ON_SCOPE_EXIT
+		{
+			ThumbnailTools::CacheThumbnail(FullName, nullptr, Blueprint->GetPackage());
+		};
+		FObjectThumbnail CleanThumbnail;
+		CleanThumbnail.SetImageSize(1, 1);
+		CleanThumbnail.AccessImageData().AddZeroed(4);
+
+		FObjectThumbnail* Cached = ThumbnailTools::CacheThumbnail(FullName, &CleanThumbnail, Blueprint->GetPackage());
+		if (!TestNotNull(TEXT("Cached before set"), Cached) || !TestFalse(TEXT("Clean before set"), Cached->IsDirty()))
+		{
+			return;
+		}
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, FImage(16, 16, ERawImageFormat::BGRA8, EGammaSpace::sRGB));
+		TestTrue(TEXT("Set dirties the cached thumbnail"), Cached->IsDirty());
+
+		Cached = ThumbnailTools::CacheThumbnail(FullName, &CleanThumbnail, Blueprint->GetPackage());
+		if (!TestNotNull(TEXT("Cached before clear"), Cached) || !TestFalse(TEXT("Clean before clear"), Cached->IsDirty()))
+		{
+			return;
+		}
+		FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(Blueprint, nullptr);
+		TestTrue(TEXT("Clear dirties the cached thumbnail"), Cached->IsDirty());
+	});
+
+	It("Sets, replaces and clears the thumbnail as one undoable step each, and keeps earlier edits", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbUndo"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		OpTest::ResetUndo();
+		{
+			const FScopedTransaction Transaction(INVTEXT("Earlier edit"));
+			Blueprint->Modify();
+			Blueprint->ThumbnailSizeMode = EThumbnailPreviewSizeMode::Custom;
+		}
+
+		const OpTest::FUndoProbe Probe;
+		const FImage Image(16, 16, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, Image);
+		UTexture2D* First = Blueprint->ThumbnailImage;
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, Image);
+		UTexture2D* Second = Blueprint->ThumbnailImage;
+		if (!TestNotNull(TEXT("First"), First) || !TestNotNull(TEXT("Second"), Second))
+		{
+			return;
+		}
+		TestEqual(TEXT("Undo entries"), Probe.NewEntries(), 2);
+
+		TestTrue(TEXT("Undo replace"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the first thumbnail"), Blueprint->ThumbnailImage == First && First->GetOuter() == Blueprint);
+		TestTrue(TEXT("Undo moves the second texture out"), Second->GetOuter() != Blueprint);
+		TestTrue(TEXT("Undo set"), GEditor->UndoTransaction());
+		TestNull(TEXT("Undo removes the thumbnail"), Blueprint->ThumbnailImage.Get());
+		TestNull(TEXT("No thumbnail object left"), FindObject<UTexture2D>(Blueprint, TEXT("Thumbnail"), EFindObjectFlags::None));
+		TestTrue(TEXT("Earlier edit kept"), Blueprint->ThumbnailSizeMode == EThumbnailPreviewSizeMode::Custom);
+
+		// Thumbnails saved by older versions are not transactional.
+		FWidgetBlueprintEditorUtils::SetImageAsAssetThumbnail(Blueprint, Image);
+		UTexture2D* Third = Blueprint->ThumbnailImage;
+		if (!TestNotNull(TEXT("Third"), Third))
+		{
+			return;
+		}
+		Third->ClearFlags(RF_Transactional);
+		Blueprint->GetPackage()->SetDirtyFlag(false);
+
+		FWidgetBlueprintEditorUtils::SetTextureAsAssetThumbnail(Blueprint, nullptr);
+		TestNull(TEXT("Clear removes the thumbnail"), Blueprint->ThumbnailImage.Get());
+		TestTrue(TEXT("Clear moves the texture out"), Third->GetOuter() != Blueprint);
+		TestTrue(TEXT("Clear dirties the package"), Blueprint->GetPackage()->IsDirty());
+		TestTrue(TEXT("Undo clear"), GEditor->UndoTransaction());
+		TestTrue(TEXT("Undo restores the cleared thumbnail"), Blueprint->ThumbnailImage == Third && Third->GetOuter() == Blueprint);
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbScriptOk"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("CaptureWidgetThumbnail"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Errors"), Call.CallAndCaptureErrors(), FString());
+		UTexture2D* Result = Call.Param<UTexture2D*>(TEXT("ReturnValue"));
+		TestNotNull(TEXT("Result"), Result);
+		TestTrue(TEXT("Result is the thumbnail"), Result == Blueprint->ThumbnailImage);
+	});
+
+	It("Raises a script error for a null blueprint", [this]()
+	{
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("CaptureWidgetThumbnail"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = nullptr;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(), FString(TEXT("CaptureWidgetThumbnail: WidgetBlueprint is required.")));
+		TestNull(TEXT("Result"), Call.Param<UTexture2D*>(TEXT("ReturnValue")));
+	});
+
+	It("Raises a script error and changes nothing when the blueprint has no generated class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = ThumbnailTest::CreateBlueprint(TEXT("ThumbNoClass"));
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UClass* GeneratedClass = Blueprint->GeneratedClass;
+		Blueprint->GeneratedClass = nullptr;
+		ON_SCOPE_EXIT
+		{
+			Blueprint->GeneratedClass = GeneratedClass;
+		};
+
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("CaptureWidgetThumbnail"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(),
+			FString::Printf(TEXT("CaptureWidgetThumbnail: '%s' has no generated class. Compile it first."), *Blueprint->GetName()));
+		TestNull(TEXT("No thumbnail"), Blueprint->ThumbnailImage.Get());
+		TestFalse(TEXT("Package stays clean"), Blueprint->GetPackage()->IsDirty());
+	});
+}
+
+// ============================================================================
 // ReplaceWidgetWithNamedSlot
 // ============================================================================
 
@@ -2814,7 +3183,7 @@ namespace UE::UMGEditor::Tests::PreviewExportPrivate
 namespace PreviewExportTest = UE::UMGEditor::Tests::PreviewExportPrivate;
 
 BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PreviewExport,
-	"Editor.UMG.WidgetBlueprint.EditorSubsystem.PreviewExport", UE::UMGEditor::Tests::Flags)
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.PreviewExport", UE::UMGEditor::Tests::Flags | EAutomationTestFlags::NonNullRHI)
 END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PreviewExport)
 
 void FWidgetBlueprintEditorSubsystemSpec_PreviewExport::Define()
@@ -2878,13 +3247,6 @@ void FWidgetBlueprintEditorSubsystemSpec_PreviewExport::Define()
 		Call.Param<FString>(TEXT("Filename")) = FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Script.png"));
 		TestEqual(TEXT("Errors"), Call.CallAndCaptureErrors(), FString());
 		TestTrue(TEXT("Result"), Call.Param<bool>(TEXT("ReturnValue")));
-	});
-
-	It("Reports a failure through the error message of the C++ overload", [this]()
-	{
-		FText ErrorMessage;
-		TestFalse(TEXT("Null blueprint"), UWidgetBlueprintEditorSubsystem::ExportWidgetPreviewToPNG(nullptr, FPaths::Combine(PreviewExportTest::GetOutputDir(), TEXT("Overload.png")), ErrorMessage));
-		TestEqual(TEXT("Error message"), ErrorMessage.ToString(), FString(TEXT("WidgetBlueprint is required.")));
 	});
 
 	It("Raises a script error for a null blueprint or an empty filename", [this]()
