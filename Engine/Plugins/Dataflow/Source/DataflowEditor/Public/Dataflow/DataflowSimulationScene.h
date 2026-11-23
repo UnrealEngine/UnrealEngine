@@ -146,8 +146,8 @@ private:
 	void RegisterOnBlueprintCompiledDelegate();
 	void UnregisterOnBlueprintCompiledDelegate();
 
-	/** Simulation scene linked to that descriptor */
-	class FDataflowSimulationScene* SimulationScene;
+	/** Simulation scene linked to that descriptor. Null once that scene has been destroyed, since this object can outlive it in the transaction buffer. */
+	class FDataflowSimulationScene* SimulationScene = nullptr;
 
 	/** Render geometry positions from interpolation */
 	TArray<TArray<FVector3f>> RenderPositions;
