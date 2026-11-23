@@ -3,6 +3,7 @@
 #include "Rig/Solvers/IKRigBodyMoverSolver.h"
 #include "Rig/IKRigDataTypes.h"
 #include "Rig/IKRigSkeleton.h"
+#include "IKRigLogger.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Rig/Solvers/PointsToRotation.h"
 
@@ -214,6 +215,9 @@ FIKRigBodyMoverGoalSettings UIKRigBodyMoverController::GetGoalSettings(const FNa
 	{
 		return *static_cast<FIKRigBodyMoverGoalSettings*>(GoalSettings);
 	}
+
+	UE_LOGF(LogIKRig, Warning, "GetGoalSettings: Goal is not connected to this solver: %ls.", *InGoalName.ToString());
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("GetGoalSettings: Goal is not connected to this solver: %s."), *InGoalName.ToString()));
 	return FIKRigBodyMoverGoalSettings();
 }
 

@@ -190,8 +190,10 @@ const UClass* FIKRetargetAlignPoleVectorOpSettings::GetControllerType() const
 
 void FIKRetargetAlignPoleVectorOpSettings::CopySettingsAtRuntime(const FIKRetargetOpSettingsBase* InSettingsToCopyFrom)
 {
-	// copy everything except the chains
-	const TArray<FName> PropertiesToIgnore = {GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, ChainsToAlign)};
+	// copy everything except the chains (copied by chain name below) and the IK Rig (changing it requires reinit, like the Stretch Chain op)
+	const TArray<FName> PropertiesToIgnore = {
+		GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, ChainsToAlign),
+		GET_MEMBER_NAME_CHECKED(FIKRetargetAlignPoleVectorOpSettings, IKRigAsset)};
 	FIKRetargetOpBase::CopyStructProperties(
 		FIKRetargetAlignPoleVectorOpSettings::StaticStruct(),
 		InSettingsToCopyFrom,
@@ -446,6 +448,15 @@ void UIKRetargetAlignPoleVectorController::SetSettings(FIKRetargetAlignPoleVecto
 		return;
 	}
 	ApplySettings(TEXT("SetSettings"), FIKRetargetAlignPoleVectorOpSettings::StaticStruct(), InSettings);
+}
+
+void UIKRetargetAlignPoleVectorController::SetIKRig(UIKRigDefinition* InIKRig)
+{
+	if (!HasOpSettings(TEXT("SetIKRig")))
+	{
+		return;
+	}
+	AssignTargetIKRigToOp(TEXT("SetIKRig"), InIKRig);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -152,7 +152,7 @@ public:
 
 	/* Get the settings for the specified goal.
 	 * @param InGoalName the name of the goal to get settings for
-	 * @return FIKRigBodyMoverGoalSettings struct (empty if the specified goal does not belong to this solver) */
+	 * @return FIKRigBodyMoverGoalSettings struct. Raises a script error, and returns an empty struct, if the goal is not connected to this solver. */
 	UFUNCTION(BlueprintCallable, Category = IKRig)
 	UE_API FIKRigBodyMoverGoalSettings GetGoalSettings(const FName InGoalName);
 
