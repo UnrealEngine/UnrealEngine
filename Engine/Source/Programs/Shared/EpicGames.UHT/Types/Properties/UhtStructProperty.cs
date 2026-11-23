@@ -72,27 +72,13 @@ namespace EpicGames.UHT.Types
 		/// Construct property
 		/// </summary>
 		/// <param name="propertySettings">Property settings</param>
-		/// <param name="cppForm">The form the struct appeared in code</param>
 		/// <param name="scriptStruct">USTRUCT being referenced</param>
-		public UhtStructProperty(UhtPropertySettings propertySettings, UhtStructCppForm cppForm, UhtScriptStruct scriptStruct) : base(propertySettings)
+		public UhtStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct) : base(propertySettings)
 		{
-			CppForm = cppForm;
+			CppForm = UhtStructCppForm.Struct;
 			ScriptStruct = scriptStruct;
 			HeaderFile.AddReferencedHeader(scriptStruct);
-			switch (cppForm)
-			{
-				case UhtStructCppForm.Struct:
-					PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
-					break;
-
-				case UhtStructCppForm.Tuple:
-					PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
-					break;
-
-				default:
-					throw new NotImplementedException();
-			}
-
+			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 			UpdateCaps();
 		}
 
@@ -590,7 +576,7 @@ namespace EpicGames.UHT.Types
 		/// <param name="templateWrapperName">The name of wrapping template type</param>
 		/// <param name="templateArgumentStruct">The path name of the type being managed by the template</param>
 		public UhtTemplateStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct, string templateWrapperName, UhtScriptStruct templateArgumentStruct) 
-			: base(propertySettings, UhtStructCppForm.Struct, scriptStruct)
+			: base(propertySettings, scriptStruct)
 		{
 			TemplateWrapperName = templateWrapperName;
 			TemplateArgumentStruct = templateArgumentStruct;
@@ -747,7 +733,7 @@ namespace EpicGames.UHT.Types
 			}
 			identifier.RedirectTypeIdentifier(args.Config);
 
-			UhtStructProperty instancedStructProperty = new(propertySettings, UhtStructCppForm.Struct, args.Session.FStateTreePropertyRef!);
+			UhtStructProperty instancedStructProperty = new(propertySettings, args.Session.FStateTreePropertyRef!);
 
 			// TStateTreePropertyRef supports UStructs, UClasses, enums and primitive types.
 			UhtType? foundType = propertySettings.Outer.FindSourceType(UhtFindOptions.TypesMask, identifier);

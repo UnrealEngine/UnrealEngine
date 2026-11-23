@@ -11,15 +11,9 @@ namespace EpicGames.UHT.Verse.Types.Properties;
 /// Verse struct
 /// </summary>
 /// <param name="outerType">Verse type containing the type expression the property was created from</param>
-/// <param name="cppForm">Form of the structure</param>
 /// <param name="classObj">Referenced structure</param>
-public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppForm cppForm, UhtVerseClass classObj) : UhtVerseProperty(outerType)
+public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtVerseClass classObj) : UhtVerseProperty(outerType)
 {
-	/// <summary>
-	/// Form of the structure
-	/// </summary>
-	public UhtStructCppForm CppForm { get; } = cppForm;
-
 	/// <summary>
 	/// Referenced structure
 	/// </summary>
@@ -50,12 +44,12 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtStructCppF
 	/// <inheritdoc/>
 	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
-		return property is UhtStructProperty structProperty && structProperty.CppForm == CppForm && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
+		return property is UhtStructProperty structProperty && structProperty.CppForm == UhtStructCppForm.Struct && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
 	}
 
 	/// <inheritdoc/>
 	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		return Class.UEFieldType is UhtScriptStruct scriptStruct ? new UhtStructProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), CppForm, scriptStruct) : null;
+		return Class.UEFieldType is UhtScriptStruct scriptStruct ? new UhtStructProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), scriptStruct) : null;
 	}
 }

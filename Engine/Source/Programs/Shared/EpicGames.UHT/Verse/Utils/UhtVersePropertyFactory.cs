@@ -1088,7 +1088,7 @@ public sealed partial class UhtVersePropertyFactory : IUhtMessageSite
 		{
 			null => null,
 			UhtVerseEnum enumObj => new UhtVerseEnumProperty(_outerType, enumObj),
-			UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Struct => new UhtVerseStructProperty(_outerType, UhtStructCppForm.Struct, classObj),
+			UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Struct => new UhtVerseStructProperty(_outerType, classObj),
 			UhtVerseClass classObj when classObj.TypeKind == UhtVerseTypeKind.Interface => new UhtVerseObjectProperty(_outerType, UhtObjectCppForm.TInterfaceInstance, classObj, false),
 			UhtVerseClass classObj => new UhtVerseObjectProperty(_outerType, UhtObjectCppForm.NativeObject, classObj, true),
 			UhtVerseTypeAlias typeAlias => CreateAliasProperty(typeAlias, typeAlias.Value, tokenList.Tokens[^1]),

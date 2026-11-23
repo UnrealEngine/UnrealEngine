@@ -38,6 +38,6 @@ public sealed class UhtVerseRationalProperty(UhtVerseType outerType) : UhtVerseP
 	/// <inheritdoc/>
 	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
-		return new UhtStructProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), UhtStructCppForm.Struct, OuterType.Session.FVerseRational!);
+		return new UhtStructProperty(CreatePropertySettings(outer, sourceName, typeTokens, null), OuterType.Session.FVerseRational!);
 	}
 }
