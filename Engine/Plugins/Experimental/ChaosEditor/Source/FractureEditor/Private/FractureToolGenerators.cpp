@@ -1004,7 +1004,6 @@ AGeometryCollectionActor* UFractureToolGenerateAsset::ConvertActorsToGeometryCol
 	if (Params.bUseRootProxies)
 	{
 		FracturedGeometryCollection->CustomRendererType = UGeometryCollectionRootProxyRenderer::StaticClass();
-		FracturedGeometryCollection->SetRootProxiesFromGeometrySources();
 	}
 
 	FracturedGeometryCollection->InitializeMaterials(bAddInternalMaterials);
@@ -1017,6 +1016,15 @@ AGeometryCollectionActor* UFractureToolGenerateAsset::ConvertActorsToGeometryCol
 	AddSingleRootNodeIfRequired(FracturedGeometryCollection);
 
 	FracturedGeometryCollection->InvalidateCollection();
+
+	// the proxy transforms are relative to the root node, and AddSingleRootNodeIfRequired may just have
+	// clustered everything under a new one, so build them only once InvalidateCollection has recached the
+	// root index, otherwise we lose the rotation the original root was carrying
+	if (Params.bUseRootProxies)
+	{
+		FracturedGeometryCollection->SetRootProxiesFromGeometrySources();
+	}
+
 	FracturedGeometryCollection->RebuildRenderData();
 
 	// Add and initialize guids
