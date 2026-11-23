@@ -98,6 +98,23 @@ public sealed class CompileScriptModulesTests
 		Assert.IsTrue(CompileScriptModule.ValidateGlobbedFiles(project, [glob], dependencies, out _));
 	}
 
+	[TestMethod]
+	public void GlobbedFileMatchesDependencyIgnoringCaseOnCaseInsensitiveFileSystems()
+	{
+		// MSBuild records an include's fixed part as written, which a file system that ignores case lets differ from the
+		// folder's own case
+		AddFile("Project/Automation/Foo.Automation.cs");
+		DirectoryReference project = DirectoryReference.Combine(_scratchDir, "Project");
+		if (!DirectoryReference.Exists(DirectoryReference.Combine(project, "automation")))
+		{
+			Assert.Inconclusive("The scratch directory's file system is case-sensitive");
+		}
+		List<CsProjBuildRecord.Glob> globs = [new() { ItemType = "Compile", Include = ["automation/*.Automation.cs"] }];
+		HashSet<string> dependencies = ["automation/Foo.Automation.cs"];
+
+		Assert.IsTrue(CompileScriptModule.ValidateGlobbedFiles(project, globs, dependencies, out _));
+	}
+
 	private readonly DirectoryReference _scratchDir = new(Path.Combine(Path.GetTempPath(), $"CompileScriptModulesTests-{Guid.NewGuid():N}"));
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 

@@ -723,7 +723,9 @@ namespace UnrealBuildBase
 			// Then, validation that our evaluation matches what we're comparing against
 
 			// Look for extra files that were found.
-			HashSet<string> newFiles = [.. files.Values.SelectMany(x => x)];
+			// Compared as file references would be, since MSBuild records the fixed part of an include as written
+			// rather than as it is on disk.
+			HashSet<string> newFiles = new(files.Values.SelectMany(x => x), FileSystemReference.Comparer);
 			newFiles.ExceptWith(dependencies);
 			if (outsideFiles.Count > 0)
 			{
