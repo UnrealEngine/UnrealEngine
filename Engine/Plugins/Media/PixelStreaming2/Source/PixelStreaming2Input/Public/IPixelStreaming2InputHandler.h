@@ -120,6 +120,13 @@ public:
 	virtual bool IsElevated(const FString& Id) = 0;
 
 	/**
+	 * @brief Sets a check that decides whether messages received from a source are processed. Messages from rejected sources are dropped.
+	 *
+	 * @param CheckFn A callback that takes a SourceId and returns true if its messages may be processed. Called from the input handler's Tick.
+	 */
+	virtual void SetInputAllowedCheck(const TFunction<bool(FString)>& CheckFn) = 0;
+
+	/**
 	 * @brief Find the function to be called whenever the specified message type is received.
 	 *
 	 * @param MessageType The human readable identifier for the message

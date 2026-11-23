@@ -94,6 +94,10 @@ public:
 	UPROPERTY(config)
 	bool bAutoHostWithGame = true;
 
+	/* Whether the host plays back keyboard input from clients. Keyboard input can reach any focused widget, including console and script inputs, so only enable this for trusted clients */
+	UPROPERTY(config)
+	bool bAllowKeyboardInput = false;
+
 	/* Image quality (1-100) */
 	UPROPERTY(config)
 	int32 ImageQuality = 80;

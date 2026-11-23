@@ -2218,6 +2218,19 @@ namespace UE::PixelStreaming2
 			return;
 		}
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol = InputHandler->GetToStreamerProtocol();
+		const bool bIsRelayMessage = Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::Multiplexed)->GetID()
+			|| Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::ChannelRelayStatus)->GetID();
+		if (bIsRelayMessage)
+		{
+			// Relay messages name the player they act for, so only trust them from the SFU's own data track.
+			FString SenderId;
+			if (!FindPlayerFromTrack(DataTrack, SenderId) || !IsSFU(SenderId))
+			{
+				UE_LOGF(LogPixelStreaming2RTC, Verbose, "FEpicRtcStreamer::OnDataTrackMessage(Ignoring relay message of type [%d] from non-SFU data track [%ls])", Type, *DataTrackId);
+				return;
+			}
+		}
+
 		if (Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::Multiplexed)->GetID())
 		{
 			// skip type

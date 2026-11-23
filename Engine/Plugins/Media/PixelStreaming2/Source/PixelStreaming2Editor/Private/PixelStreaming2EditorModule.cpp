@@ -4,6 +4,7 @@
 
 #include "PixelStreaming2Style.h"
 #include "PixelStreaming2Toolbar.h"
+#include "RemoteControlGate.h"
 #include "Engine/GameViewportClient.h"
 #include "UtilsCore.h"
 #include "Editor.h"
@@ -162,6 +163,7 @@ namespace UE::EditorPixelStreaming2
 		UnregisterCPUThrottlingOptOut();
 		StopSignalling(true);
 		AllowedClientIPs.Empty();
+		FRemoteControlGate::Shutdown();
 	}
 
 	void FPixelStreaming2EditorModule::InitEditorStreaming(IPixelStreaming2RTCModule& Module)
@@ -172,6 +174,8 @@ namespace UE::EditorPixelStreaming2
 		}
 
 		EditorStreamer = IPixelStreaming2Module::Get().CreateStreamer(EditorStreamerID);
+		// The streamer can also be started through IPixelStreaming2Module, which bypasses StartStreaming here.
+		FRemoteControlGate::Get().Install(EditorStreamer);
 
 		// Bind to start/stop streaming so we disable/restore relevant editor settings
 		EditorStreamer->OnStreamingStarted().AddLambda([this](IPixelStreaming2Streamer* Streamer) {
@@ -241,6 +245,7 @@ namespace UE::EditorPixelStreaming2
 		{
 			return;
 		}
+		FRemoteControlGate::Get().Install(EditorStreamer);
 
 		// Add custom handle for { type: "Command", Resolution.Width: "1920", Resolution.Height: "1080" } when doing Editor streaming
 		// because we cannot resize the game viewport, but instead want to resize the parent window.
@@ -685,6 +690,8 @@ namespace UE::EditorPixelStreaming2
 		{
 			return;
 		}
+		// Remote keyboard input can reach editor widgets outside the PIE viewport, so PIE streams are gated too.
+		FRemoteControlGate::Get().Install(PIEStreamer);
 
 		UGameViewportClient* Viewport = nullptr;
 		// Iterate through world contexts to get the first PIE viewport that is for a client or a standalone game

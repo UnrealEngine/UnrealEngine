@@ -171,7 +171,7 @@ bool FRemoteSessionModule::HandleSettingsSaved()
 	URemoteSessionSettings* Settings = URemoteSessionSettings::StaticClass()->GetDefaultObject<URemoteSessionSettings>();
 
 	bAutoHostWithPIE = Settings->bAutoHostWithPIE;
-	bAutoHostWithGame = Settings->bAutoHostWithPIE;
+	bAutoHostWithGame = Settings->bAutoHostWithGame;
 	DefaultPort = Settings->HostPort;
 
 	// port can be overriden on the command line

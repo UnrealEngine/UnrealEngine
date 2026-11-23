@@ -7,6 +7,9 @@
 #include "Messages.h"
 #include "Engine/GameViewportClient.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GameFramework/InputSettings.h"
+#include "InputCoreTypes.h"
+#include "RemoteSessionTypes.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Input/HittestGrid.h"
@@ -42,6 +45,30 @@ namespace
 	bool GestureUsesScreenPosition(EGestureEvent GestureType)
 	{
 		return GestureType == EGestureEvent::Tap || GestureType == EGestureEvent::LongPress;
+	}
+
+	// Clients are unauthenticated, and keyboard input reaches whichever widget has focus, including console and script inputs.
+	bool IsRemoteKeyboardAllowed()
+	{
+		return GetDefault<URemoteSessionSettings>()->bAllowKeyboardInput;
+	}
+
+	bool IsConsoleKey(const FKey& Key)
+	{
+		return GetDefault<UInputSettings>()->ConsoleKeys.Contains(Key);
+	}
+
+	// Checked before resolving key codes, since resolving an unknown character code registers a new key.
+	bool IsRemoteKeyAllowed(int32 KeyCode, uint32 CharCode)
+	{
+		return IsRemoteKeyboardAllowed() && !IsConsoleKey(FInputKeyManager::Get().GetKeyFromCodes(KeyCode, CharCode));
+	}
+
+	// Controller messages name their key, so reject names that would inject keyboard keys such as the console key.
+	bool IsRemoteGamepadKey(const FString& KeyName)
+	{
+		const FKey Key = FKey(FName(*KeyName));
+		return Key.IsGamepadKey() && !IsConsoleKey(Key);
 	}
 }
 
@@ -296,7 +323,10 @@ bool FRecordingMessageHandler::OnKeyChar(const TCHAR Character, const bool IsRep
 void FRecordingMessageHandler::PlayOnKeyChar(FArchive& Ar)
 {
 	TwoParamMsg<TCHAR, bool> Msg(Ar);
-	OnKeyChar(Msg.Param1, Msg.Param2);
+	if (IsRemoteKeyboardAllowed())
+	{
+		OnKeyChar(Msg.Param1, Msg.Param2);
+	}
 }
 
 bool FRecordingMessageHandler::OnKeyDown(const int32 KeyCode, const uint32 CharacterCode, const bool IsRepeat)
@@ -318,7 +348,10 @@ bool FRecordingMessageHandler::OnKeyDown(const int32 KeyCode, const uint32 Chara
 void FRecordingMessageHandler::PlayOnKeyDown(FArchive& Ar)
 {
 	ThreeParamMsg<int32, TCHAR, bool> Msg(Ar);
-	OnKeyDown(Msg.Param1, Msg.Param2, Msg.Param3);
+	if (IsRemoteKeyAllowed(Msg.Param1, Msg.Param2))
+	{
+		OnKeyDown(Msg.Param1, Msg.Param2, Msg.Param3);
+	}
 }
 
 
@@ -341,7 +374,10 @@ bool FRecordingMessageHandler::OnKeyUp(const int32 KeyCode, const uint32 Charact
 void FRecordingMessageHandler::PlayOnKeyUp(FArchive& Ar)
 {
 	ThreeParamMsg<int32, TCHAR, bool> Msg(Ar);
-	OnKeyUp(Msg.Param1, Msg.Param2, Msg.Param3);
+	if (IsRemoteKeyAllowed(Msg.Param1, Msg.Param2))
+	{
+		OnKeyUp(Msg.Param1, Msg.Param2, Msg.Param3);
+	}
 }
 
 bool FRecordingMessageHandler::OnTouchStarted(const TSharedPtr< FGenericWindow >& Window, const FVector2D& Location, float Force, int32 TouchIndex, int32 ControllerId)
@@ -803,6 +839,10 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FRecordingMessageHandler::PlayOnControllerAnalog(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, float > Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 	
 	const int32 LegacyControllerId = Msg.Param2;
 	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
@@ -815,6 +855,10 @@ void FRecordingMessageHandler::PlayOnControllerAnalog(FArchive& Ar)
 void FRecordingMessageHandler::PlayOnControllerButtonPressed(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, bool > Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 
 	const int32 LegacyControllerId = Msg.Param2;
 	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
@@ -827,6 +871,10 @@ void FRecordingMessageHandler::PlayOnControllerButtonPressed(FArchive& Ar)
 void FRecordingMessageHandler::PlayOnControllerButtonReleased(FArchive& Ar)
 {
 	ThreeParamMsg<FString, int32, bool > Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 
 	const int32 LegacyControllerId = Msg.Param2;
 	FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
@@ -856,6 +904,10 @@ bool FRecordingMessageHandler::OnControllerAnalog(FGamepadKeyNames::Type KeyName
 void FRecordingMessageHandler::PlayOnControllerAnalogWithPlatformUser(FArchive& Ar)
 {
 	FourParamMsg<FString, int32, int32, float> Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 	OnControllerAnalog(FName(*Msg.Param1), FPlatformUserId::CreateFromInternalId(Msg.Param2), FInputDeviceId::CreateFromInternalId(Msg.Param3), Msg.Param4);
 }
 
@@ -878,6 +930,10 @@ bool FRecordingMessageHandler::OnControllerButtonPressed(FGamepadKeyNames::Type 
 void FRecordingMessageHandler::PlayOnControllerButtonPressedWithPlatformUser(FArchive& Ar)
 {
 	FourParamMsg<FString, int32, int32, bool> Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 	OnControllerButtonPressed(FName(*Msg.Param1), FPlatformUserId::CreateFromInternalId(Msg.Param2), FInputDeviceId::CreateFromInternalId(Msg.Param3), Msg.Param4);
 }
 
@@ -900,6 +956,10 @@ bool FRecordingMessageHandler::OnControllerButtonReleased(FGamepadKeyNames::Type
 void FRecordingMessageHandler::PlayOnControllerButtonReleasedWithPlatformUser(FArchive& Ar)
 {
 	FourParamMsg<FString, int32, int32, bool> Msg(Ar);
+	if (!IsRemoteGamepadKey(Msg.Param1))
+	{
+		return;
+	}
 	OnControllerButtonReleased(FName(*Msg.Param1), FPlatformUserId::CreateFromInternalId(Msg.Param2), FInputDeviceId::CreateFromInternalId(Msg.Param3), Msg.Param4);
 }
 

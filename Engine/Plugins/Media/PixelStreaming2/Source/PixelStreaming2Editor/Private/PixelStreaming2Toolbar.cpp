@@ -7,6 +7,7 @@
 #include "IPixelStreaming2Module.h"
 #include "Widgets/SViewport.h"
 #include "PixelStreaming2EditorModule.h"
+#include "RemoteControlGate.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SButton.h"
 #include <SocketSubsystem.h>
@@ -753,6 +754,22 @@ namespace UE::EditorPixelStreaming2
     					NAME_None,                                              // Tutorial highlight
     					TAttribute<EVisibility>::Create([Streamer]() { return !Streamer->IsStreaming() ? EVisibility::Visible : EVisibility::Collapsed; })
 					);
+
+					MenuBuilder.AddMenuEntry(
+						LOCTEXT("PixelStreaming2_AlwaysAllowRemoteControl", "Always Allow Remote Control"),
+						LOCTEXT("PixelStreaming2_AlwaysAllowRemoteControlToolTip", "Let players control editor streams without asking. WARNING: a player in control has full access to the editor, including console commands and scripts."),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateLambda([]() {
+								FRemoteControlGate& Gate = FRemoteControlGate::Get();
+								Gate.SetAlwaysAllowEnabled(!Gate.IsAlwaysAllowEnabled());
+							}),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateLambda([]() {
+								return FRemoteControlGate::Get().IsAlwaysAllowEnabled();
+							})),
+						NAME_None,
+						EUserInterfaceActionType::ToggleButton);
 				}
 				else
 				{

@@ -30,6 +30,7 @@ namespace UE::PixelStreaming2Input
 
 		UE_API virtual void SetElevatedCheck(const TFunction<bool(FString)>& CheckFn) override;
 		UE_API virtual bool IsElevated(const FString& Id) override;
+		UE_API virtual void SetInputAllowedCheck(const TFunction<bool(FString)>& CheckFn) override;
 
 		UE_API virtual TSharedPtr<IPixelStreaming2DataProtocol> GetToStreamerProtocol() override;
 		UE_API virtual TSharedPtr<IPixelStreaming2DataProtocol> GetFromStreamerProtocol() override;
@@ -165,6 +166,9 @@ namespace UE::PixelStreaming2Input
 			uint64 									 EnqueueCycles;
 		};
 
+		/** Returns false if the input allowed check rejects the message's sender. Subclasses that override Tick must call this before dispatching. */
+		UE_API bool IsMessageAllowed(const FMessage& Message) const;
+
 		TWeakPtr<SWindow>			  TargetWindow;
 		TWeakPtr<SViewport>			  TargetViewport;
 		TWeakPtr<FIntPoint>			  TargetScreenSize; // Deprecated functionality but remaining until it can be removed
@@ -235,6 +239,7 @@ namespace UE::PixelStreaming2Input
 		TMap<FString, CommandHandlerFn> CommandHandlers;
 
 		TFunction<bool(FString)> ElevatedCheck;
+		TFunction<bool(FString)> InputAllowedCheck;
 
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol;
 		TSharedPtr<IPixelStreaming2DataProtocol> FromStreamerProtocol;

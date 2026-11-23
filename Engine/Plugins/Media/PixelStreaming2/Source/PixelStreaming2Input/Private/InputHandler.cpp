@@ -8,6 +8,7 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 #include "Engine/Engine.h"
+#include "GameFramework/InputSettings.h"
 #include "Framework/Application/SlateUser.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Input/HittestGrid.h"
@@ -16,6 +17,7 @@
 #include "InputDevice.h"
 #include "Logging.h"
 #include "PixelStreaming2PluginSettings.h"
+#include "PixelStreaming2InputEnums.h"
 
 #if WITH_EDITOR
 	#include "UObject/UObjectGlobals.h"
@@ -23,6 +25,16 @@
 
 // TODO: Gesture recognition is moving to the browser, so add handlers for the gesture events.
 // The gestures supported will be swipe, pinch,
+
+namespace
+{
+	// Opening the console is equivalent to sending console commands, so it follows the same opt-in.
+	bool IsConsoleKeyBlocked(const FKey& Key)
+	{
+		return !UPixelStreaming2PluginSettings::CVarInputAllowConsoleCommands.GetValueOnAnyThread()
+			&& GetDefault<UInputSettings>()->ConsoleKeys.Contains(Key);
+	}
+} // namespace
 
 namespace UE::PixelStreaming2Input
 {
@@ -173,6 +185,11 @@ namespace UE::PixelStreaming2Input
 		FMessage Message;
 		while (Messages.Dequeue(Message))
 		{
+			if (!IsMessageAllowed(Message))
+			{
+				continue;
+			}
+
 			TOptional<FString> MessageName = [this](uint8 Id) -> TOptional<FString> {
 				if (TSharedPtr<IPixelStreaming2DataProtocol> Protocol = GetToStreamerProtocol(); Protocol)
 				{
@@ -500,6 +517,11 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnControllerButtonPressed(uint8 ControllerIndex, FKey Key, bool bIsRepeat)
 	{
+		if (IsConsoleKeyBlocked(Key))
+		{
+			return true;
+		}
+
 		FInputDeviceId	DeviceId = INPUTDEVICEID_NONE;
 		FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
 		if (!FInputDevice::GetInputDevice()->GetPlatformUserAndDevice(ControllerIndex, DeviceId, PlatformUserId))
@@ -514,6 +536,11 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::OnControllerButtonReleased(uint8 ControllerIndex, FKey Key)
 	{
+		if (IsConsoleKeyBlocked(Key))
+		{
+			return true;
+		}
+
 		FInputDeviceId	DeviceId = INPUTDEVICEID_NONE;
 		FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
 		if (!FInputDevice::GetInputDevice()->GetPlatformUserAndDevice(ControllerIndex, DeviceId, PlatformUserId))
@@ -895,6 +922,28 @@ namespace UE::PixelStreaming2Input
 		return !ElevatedCheck || ElevatedCheck(Id);
 	}
 
+	void FPixelStreaming2InputHandler::SetInputAllowedCheck(const TFunction<bool(FString)>& CheckFn)
+	{
+		InputAllowedCheck = CheckFn;
+	}
+
+	bool FPixelStreaming2InputHandler::IsMessageAllowed(const FMessage& Message) const
+	{
+		if (!InputAllowedCheck)
+		{
+			return true;
+		}
+
+		// Frontends send this on connect, so it shouldn't prompt for viewers that never send input.
+		const TSharedPtr<IPixelStreaming2InputMessage> QualityControlMessage = ToStreamerProtocol ? ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::RequestQualityControl) : nullptr;
+		if (QualityControlMessage && Message.Type == QualityControlMessage->GetID())
+		{
+			return true;
+		}
+
+		return InputAllowedCheck(Message.SourceId);
+	}
+
 	FVector2D FPixelStreaming2InputHandler::ConvertToNormalizedScreenLocation(FVector2D Pos)
 	{
 		FVector2D NormalizedLocation = FVector2D::ZeroVector;
@@ -1013,6 +1062,11 @@ namespace UE::PixelStreaming2Input
 
 	bool FPixelStreaming2InputHandler::FilterKey(const FKey& Key)
 	{
+		if (IsConsoleKeyBlocked(Key))
+		{
+			return false;
+		}
+
 		for (auto&& FilteredKey : FilteredKeys)
 		{
 			if (FilteredKey == Key)
