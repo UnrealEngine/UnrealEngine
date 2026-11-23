@@ -12,7 +12,9 @@ public class AnimationBlueprintLibrary : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
-				"TimeManagement"
+				"MessageLog",
+				"TimeManagement",
+				"UnrealEd"
 			}
 		);
 
