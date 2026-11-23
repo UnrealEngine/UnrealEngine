@@ -54,7 +54,7 @@ namespace UE::IKRigEditor::Tests
 		return bRaisedNothing;
 	}
 
-	// A refusal logs a warning for native callers (LogIKRigEditor, or LogTemp for the batch), and inside a script frame RaiseScriptError logs another
+	// A refusal logs a warning for native callers (LogIKRigEditor), and inside a script frame RaiseScriptError logs another
 	// (LogScript). Register them all as expected so that the tests also pass in a project that elevates log warnings to errors. The count is -1
 	// because how often each one shows up is not what the tests are about. The patterns also apply to the text of a failed assertion, so do not
 	// quote a raised message in one (see TestRaisedNothing).

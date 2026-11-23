@@ -1,16 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RetargetEditor/IKRetargetBatchOperation.h"
+#include "IKRigEditor.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
 #include "AnimationBlueprintLibrary.h"
 #include "AnimPose.h"
+#include "AssetCompilingManager.h"
 #include "AssetToolsModule.h"
+#include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "Containers/Ticker.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "Editor/EditorEngineDelegates.h"
 #include "EditorReimportHandler.h"
+#include "EditorUndoClient.h"
 #include "IContentBrowserDataModule.h"
+#include "Misc/ITransaction.h"
+#include "Misc/TransactionObjectEvent.h"
+#include "RetargetEditor/IKRetargetEvaluationSubsystem.h"
+#include "UObject/ObjectSaveContext.h"
 #include "IContentBrowserSingleton.h"
 #include "SSkeletonWidget.h"
 #include "EditorFramework/AssetImportData.h"
@@ -218,6 +229,18 @@ namespace UE::IKRigEditor::Private
 		}
 		return NotWritable;
 	}
+
+	// warns about the speed curves the sequences a batch retargeted did not have
+	static void LogMissingSpeedCurves(const FRetargetFrameEvaluator& InEvaluator)
+	{
+		for (const TPair<FString, TSet<FName>>& Pair : InEvaluator.GetMissingSpeedCurves())
+		{
+			for (const FName& MissingCurve : Pair.Value)
+			{
+				UE_LOGF(LogIKRigEditor, Warning, "IK Retarget Batch Operation: Missing speed curve, %ls on sequence %ls.", *MissingCurve.ToString(), *Pair.Key);
+			}
+		}
+	}
 }
 
 int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperationContext& Context)
@@ -232,7 +255,7 @@ int32 UIKRetargetBatchOperation::GenerateAssetLists(const FIKRetargetBatchOperat
 	{
 		if (InAnimBlueprint->GetAnimBlueprintGeneratedClass() == nullptr)
 		{
-			UE_LOGF(LogTemp, Warning, "Batch retarget skipped Anim Blueprint %ls. It has no compiled class, its parent class or an asset it depends on may be missing.", *InAnimBlueprint->GetPathName());
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget skipped Anim Blueprint %ls. It has no compiled class, its parent class or an asset it depends on may be missing.", *InAnimBlueprint->GetPathName());
 			RecordSkippedAsset(InAnimBlueprint, TEXT("It is an Animation Blueprint with no compiled class; its parent class or an asset it depends on may be missing."));
 			return;
 		}
@@ -455,17 +478,43 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	const FIKRetargetBatchOperationContext& Context,
 	FScopedSlowTask& Progress)
 {
-	USkeleton* OldSkeleton = Context.SourceMesh->GetSkeleton();
+	TArray<FAdditiveRetargetSettings> SettingsToRestoreAfterRetarget;
+	if (!PrepareDuplicatesForRetarget(Context, Progress, SettingsToRestoreAfterRetarget))
+	{
+		return;
+	}
+
+	// convert the animation using the IK retargeter. Initializing the processor points the retargeter's ops at the processor's copies (the
+	// Retarget Editor reads them), so the pointers are put back after the processor goes away.
+	TOptional<UE::IKRigEditor::Private::FScopedEditorInstancePointers> KeepEditorInstances;
+	if (Context.IKRetargetAsset)
+	{
+		KeepEditorInstances.Emplace(*Context.IKRetargetAsset);
+	}
+	FIKRetargetProcessor Processor;
+	FRetargetProfile RetargetProfile;
+	if (!InitializeBatchProcessor(Context, RetargetProfile, Processor))
+	{
+		return;
+	}
+
+	ConvertAnimation(Context, Processor, Progress);
+
+	FinishRetargetAssets(Context, Processor, SettingsToRestoreAfterRetarget, Progress);
+}
+
+bool UIKRetargetBatchOperation::PrepareDuplicatesForRetarget(
+	const FIKRetargetBatchOperationContext& Context,
+	FScopedSlowTask& Progress,
+	TArray<FAdditiveRetargetSettings>& OutSettingsToRestore)
+{
 	USkeleton* NewSkeleton = Context.TargetMesh->GetSkeleton();
 
-	TArray<FAdditiveRetargetSettings> SettingsToRestoreAfterRetarget;
-
-	
 	for (UAnimationAsset* AssetToRetarget : AnimationAssetsToRetarget)
 	{
 		if (Progress.ShouldCancel())
 		{
-			return;
+			return false;
 		}
 		
 		// prepare animation sequence asset to receive retargeted animation
@@ -483,7 +532,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 			// reset all additive animation properties to ensure WYSIWYG playback of additive anims between retargeter and sequence
 			FAdditiveRetargetSettings SequenceSettings;
 			SequenceSettings.PrepareForRetarget(AnimSequenceToRetarget);
-			SettingsToRestoreAfterRetarget.Add(SequenceSettings);
+			OutSettingsToRestore.Add(SequenceSettings);
 			
 			// set the retarget source to the target skeletal mesh
 			AnimSequenceToRetarget->RetargetSource = NAME_None;
@@ -510,50 +559,61 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	{
 		if (Progress.ShouldCancel())
 		{
-			return;
+			return false;
 		}
-		
+
 		// force updating of the retarget pose, this is normally done on PreSave() but is guarded against procedural saves
 		if (UAnimSequence* AnimSequenceToRetarget = Cast<UAnimSequence>(AssetToRetarget))
 		{
 			AnimSequenceToRetarget->UpdateRetargetSourceAssetData();
 		}
-		
+
 		AssetToRetarget->PostEditChange();
 		AssetToRetarget->MarkPackageDirty();
 	}
+	return true;
+}
 
-	// convert the animation using the IK retargeter	
-	FIKRetargetProcessor Processor;
-	FRetargetProfile RetargetProfile;
-	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
+bool UIKRetargetBatchOperation::InitializeBatchProcessor(
+	const FIKRetargetBatchOperationContext& Context,
+	FRetargetProfile& OutProfile,
+	FIKRetargetProcessor& OutProcessor)
+{
+	OutProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
 	// initialize the retarget processor
 	FRetargetInitParameters Params;
 	Params.SourceSkeletalMesh = Context.SourceMesh;
 	Params.TargetSkeletalMesh = Context.TargetMesh;
 	Params.RetargeterAsset = Context.IKRetargetAsset;
-	Params.CustomProfile = &RetargetProfile;
+	Params.CustomProfile = &OutProfile;
 	Params.bSuppressWarnings = false;
-	Processor.Initialize(Params);
-	if (!Processor.IsInitialized())
+	OutProcessor.Initialize(Params);
+	if (!OutProcessor.IsInitialized())
 	{
-		UE_LOGF(LogTemp, Warning, "Unable to initialize the IK Retargeter. Newly created animations were not retargeted!");
-		return;
+		UE_LOGF(LogIKRigEditor, Warning, "Unable to initialize the IK Retargeter. Newly created animations were not retargeted!");
+		return false;
 	}
+	return true;
+}
 
-	ConvertAnimation(Context, Processor, Progress);
-
+void UIKRetargetBatchOperation::FinishRetargetAssets(
+	const FIKRetargetBatchOperationContext& Context,
+	const FIKRetargetProcessor& InProcessor,
+	const TArray<FAdditiveRetargetSettings>& InSettingsToRestore,
+	FScopedSlowTask& Progress)
+{
+	USkeleton* NewSkeleton = Context.TargetMesh->GetSkeleton();
 
 	// optionally restore the additive flags
 	if (Context.bRetainAdditiveFlags)
 	{
-		for (FAdditiveRetargetSettings SettingsToRestore : SettingsToRestoreAfterRetarget)
+		for (const FAdditiveRetargetSettings& SettingsToRestore : InSettingsToRestore)
 		{
 			SettingsToRestore.RestoreOnAsset();
 		}
 	}
 
-	// convert all Animation Blueprints and compile 
+	// convert all Animation Blueprints and compile
 	for (UAnimBlueprint* AnimBlueprint : AnimBlueprintsToRetarget)
 	{
 		if (Progress.ShouldCancel())
@@ -591,7 +651,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	}
 
 	// apply any curve operations to duplicate sequences
-	ApplyCurveOps(Context, Processor, Progress);
+	ApplyCurveOps(Context, InProcessor, Progress);
 }
 
 void UIKRetargetBatchOperation::ConvertAnimation(
@@ -599,18 +659,13 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 	FIKRetargetProcessor& OutProcessor,
 	FScopedSlowTask& Progress)
 {
-	// target skeleton data
-	const FRetargetSkeleton& TargetSkeleton = OutProcessor.GetSkeleton(ERetargetSourceOrTarget::Target);
-	const TArray<FName>& TargetBoneNames = TargetSkeleton.BoneNames;
-	const int32 NumTargetBones = TargetBoneNames.Num();
-
 	// allocate target keyframe data
 	TArray<FRawAnimSequenceTrack> BoneTracks;
-	BoneTracks.SetNumZeroed(NumTargetBones);
+	BoneTracks.SetNumZeroed(OutProcessor.GetSkeleton(ERetargetSourceOrTarget::Target).BoneNames.Num());
 
 	// retargets each frame the same way as the scripting evaluation does (speed curves, bound curves, profile and override sets)
 	UE::IKRigEditor::Private::FRetargetFrameEvaluator Evaluator(OutProcessor, *Context.IKRetargetAsset, Context.OverrideSetNames);
-	
+
 	// for each pair of source / target animation sequences
 	for (TPair<UAnimationAsset*, UAnimationAsset*>& Pair : DuplicatedAnimAssets)
 	{
@@ -618,7 +673,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 		{
 			return;
 		}
-		
+
 		UAnimSequence* SourceSequence = Cast<UAnimSequence>(Pair.Key);
 		UAnimSequence* TargetSequence = Cast<UAnimSequence>(Pair.Value);
 		if (!(SourceSequence && TargetSequence))
@@ -626,85 +681,99 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			continue;
 		}
 
-		// increment progress bar
-		FString AssetName = TargetSequence->GetName();
-		Progress.EnterProgressFrame(1.f, FText::Format(LOCTEXT("RunningBatchRetarget", "Retargeting animation asset: {0}"), FText::FromString(AssetName)));
-
-		// update the sequence to use the new skeleton
-		IAnimationDataController& TargetSeqController = TargetSequence->GetController();
-		constexpr bool bShouldTransact = false;
-		TargetSeqController.OpenBracket(FText::FromString("Generating Retargeted Animation Data"), bShouldTransact);
-		TargetSeqController.NotifyPopulated(); // must set bIsPopulated=true otherwise "UpdateWithSkeleton" will early out
-		// this removes all bone tracks and reinitializes the FKControlRig to use the new skeleton.
-		// NOTE: we do NOT ResetModel() because we want to keep curves and attributes from the source
-		TargetSeqController.RemoveAllBoneTracks(bShouldTransact);
-		TargetSeqController.UpdateWithSkeleton(const_cast<USkeleton*>(TargetSkeleton.SkeletalMesh->GetSkeleton()), bShouldTransact);
-
-		// number of frames in this animation
-		const int32 NumFrames = SourceSequence->GetNumberOfSampledKeys();
-
-		// BoneTracks arrays allocation
-		for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
+		if (!ConvertSequence(OutProcessor, Evaluator, BoneTracks, *SourceSequence, *TargetSequence, Progress))
 		{
-			BoneTracks[TargetBoneIndex].PosKeys.SetNum(NumFrames);
-			BoneTracks[TargetBoneIndex].RotKeys.SetNum(NumFrames);
-			BoneTracks[TargetBoneIndex].ScaleKeys.SetNum(NumFrames);
+			return;
 		}
-
-		// evaluate the source with the source mesh and reset playback of ops
-		Evaluator.BeginSequence(*SourceSequence);
-		
-		// retarget each frame's pose from source to target
-		for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
-		{
-			if (Progress.ShouldCancel())
-			{
-				TargetSeqController.CloseBracket(bShouldTransact);
-				return;
-			}
-			
-			// retarget this frame's pose from source to target
-			const TArray<FTransform>& TargetComponentPose = Evaluator.EvaluateFrame(FrameIndex);
-
-			// convert to a local-space pose
-			TArray<FTransform> TargetLocalPose = TargetComponentPose;
-			TargetSkeleton.UpdateLocalTransformsBelowBone(0,TargetLocalPose, TargetComponentPose);
-
-			// store key data for each bone
-			for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
-			{
-				const FTransform& LocalPose = TargetLocalPose[TargetBoneIndex];
-				
-				FRawAnimSequenceTrack& BoneTrack = BoneTracks[TargetBoneIndex];
-				
-				BoneTrack.PosKeys[FrameIndex] = FVector3f(LocalPose.GetLocation());
-				BoneTrack.RotKeys[FrameIndex] = FQuat4f(LocalPose.GetRotation().GetNormalized());
-				BoneTrack.ScaleKeys[FrameIndex] = FVector3f(LocalPose.GetScale3D());
-			}
-			
-		} // END for each frame
-
-		// add keys to bone tracks
-		for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
-		{
-			const FName& TargetBoneName = TargetBoneNames[TargetBoneIndex];
-
-			const FRawAnimSequenceTrack& RawTrack = BoneTracks[TargetBoneIndex];
-			TargetSeqController.AddBoneCurve(TargetBoneName, bShouldTransact);
-			TargetSeqController.SetBoneTrackKeys(TargetBoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
-		}
-
-		TargetSeqController.CloseBracket(bShouldTransact);
 	}
 
-	// warn about any missing curves
-	for (const TPair<FString, TSet<FName>>& Pair : Evaluator.GetMissingSpeedCurves())
+	UE::IKRigEditor::Private::LogMissingSpeedCurves(Evaluator);
+}
+
+bool UIKRetargetBatchOperation::ConvertSequence(
+	FIKRetargetProcessor& InProcessor,
+	UE::IKRigEditor::Private::FRetargetFrameEvaluator& InEvaluator,
+	TArray<FRawAnimSequenceTrack>& InOutBoneTracks,
+	UAnimSequence& InSourceSequence,
+	UAnimSequence& InTargetSequence,
+	FScopedSlowTask& Progress)
+{
+	// target skeleton data
+	const FRetargetSkeleton& TargetSkeleton = InProcessor.GetSkeleton(ERetargetSourceOrTarget::Target);
+	const TArray<FName>& TargetBoneNames = TargetSkeleton.BoneNames;
+	const int32 NumTargetBones = TargetBoneNames.Num();
+	InOutBoneTracks.SetNumZeroed(NumTargetBones);
+
+	// increment progress bar
+	FString AssetName = InTargetSequence.GetName();
+	Progress.EnterProgressFrame(1.f, FText::Format(LOCTEXT("RunningBatchRetarget", "Retargeting animation asset: {0}"), FText::FromString(AssetName)));
+
+	// update the sequence to use the new skeleton
+	IAnimationDataController& TargetSeqController = InTargetSequence.GetController();
+	constexpr bool bShouldTransact = false;
+	TargetSeqController.OpenBracket(FText::FromString("Generating Retargeted Animation Data"), bShouldTransact);
+	TargetSeqController.NotifyPopulated(); // must set bIsPopulated=true otherwise "UpdateWithSkeleton" will early out
+	// this removes all bone tracks and reinitializes the FKControlRig to use the new skeleton.
+	// NOTE: we do NOT ResetModel() because we want to keep curves and attributes from the source
+	TargetSeqController.RemoveAllBoneTracks(bShouldTransact);
+	TargetSeqController.UpdateWithSkeleton(const_cast<USkeleton*>(TargetSkeleton.SkeletalMesh->GetSkeleton()), bShouldTransact);
+
+	// number of frames in this animation
+	const int32 NumFrames = InSourceSequence.GetNumberOfSampledKeys();
+
+	// BoneTracks arrays allocation
+	for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
 	{
-		for (const FName& MissingCurve : Pair.Value)
-		{
-			UE_LOGF(LogTemp, Warning, "IK Retarget Batch Operation: Missing speed curve, %ls on sequence %ls.", *MissingCurve.ToString(), *Pair.Key);	
-		}
+		InOutBoneTracks[TargetBoneIndex].PosKeys.SetNum(NumFrames);
+		InOutBoneTracks[TargetBoneIndex].RotKeys.SetNum(NumFrames);
+		InOutBoneTracks[TargetBoneIndex].ScaleKeys.SetNum(NumFrames);
 	}
+
+	// evaluate the source with the source mesh and reset playback of ops
+	InEvaluator.BeginSequence(InSourceSequence);
+
+	// retarget each frame's pose from source to target
+	for (int32 FrameIndex=0; FrameIndex<NumFrames; ++FrameIndex)
+	{
+		if (Progress.ShouldCancel())
+		{
+			TargetSeqController.CloseBracket(bShouldTransact);
+			return false;
+		}
+
+		// retarget this frame's pose from source to target
+		const TArray<FTransform>& TargetComponentPose = InEvaluator.EvaluateFrame(FrameIndex);
+
+		// convert to a local-space pose
+		TArray<FTransform> TargetLocalPose = TargetComponentPose;
+		TargetSkeleton.UpdateLocalTransformsBelowBone(0,TargetLocalPose, TargetComponentPose);
+
+		// store key data for each bone
+		for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
+		{
+			const FTransform& LocalPose = TargetLocalPose[TargetBoneIndex];
+
+			FRawAnimSequenceTrack& BoneTrack = InOutBoneTracks[TargetBoneIndex];
+
+			BoneTrack.PosKeys[FrameIndex] = FVector3f(LocalPose.GetLocation());
+			BoneTrack.RotKeys[FrameIndex] = FQuat4f(LocalPose.GetRotation().GetNormalized());
+			BoneTrack.ScaleKeys[FrameIndex] = FVector3f(LocalPose.GetScale3D());
+		}
+
+	} // END for each frame
+
+	// add keys to bone tracks
+	for (int32 TargetBoneIndex=0; TargetBoneIndex<NumTargetBones; ++TargetBoneIndex)
+	{
+		const FName& TargetBoneName = TargetBoneNames[TargetBoneIndex];
+
+		const FRawAnimSequenceTrack& RawTrack = InOutBoneTracks[TargetBoneIndex];
+		TargetSeqController.AddBoneCurve(TargetBoneName, bShouldTransact);
+		TargetSeqController.SetBoneTrackKeys(TargetBoneName, RawTrack.PosKeys, RawTrack.RotKeys, RawTrack.ScaleKeys, bShouldTransact);
+	}
+
+	TargetSeqController.CloseBracket(bShouldTransact);
+	return true;
 }
 
 void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationContext& Context, const FIKRetargetProcessor& InProcessor, FScopedSlowTask& Progress)
@@ -798,7 +867,7 @@ void UIKRetargetBatchOperation::ApplyCurveOps(const FIKRetargetBatchOperationCon
 			
 		if(!bLoadedData)
 		{
-			UE_LOGF(LogTemp, Warning, "No animation curves found for retargeting in Anim Sequence: %ls", *SourceSequence->GetName());
+			UE_LOGF(LogIKRigEditor, Warning, "No animation curves found for retargeting in Anim Sequence: %ls", *SourceSequence->GetName());
 		}
 
 		TargetSeqController.CloseBracket(bShouldTransact);
@@ -983,7 +1052,7 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 		{
 			if (NewAsset)
 			{
-				UE_LOGF(LogTemp, Display, "Duplicate and Retarget - New Asset Created: %ls", *NewAsset->GetName());
+				UE_LOGF(LogIKRigEditor, Verbose, "Duplicate and Retarget - New Asset Created: %ls", *NewAsset->GetName());
 			}
 		}
 	
@@ -1106,6 +1175,17 @@ void UIKRetargetBatchOperation::RecordSkippedAsset(const UObject* InAsset, const
 	}
 }
 
+void UIKRetargetBatchOperation::RecordFailedAsset(const UObject* InAsset, const FString& InReason)
+{
+	// the asset may be deleted already, so the data comes from the record made while it was loaded
+	if (FailedAssets.ContainsByPredicate([InAsset](const FBatchAssetRecord& Record) { return Record.Asset == InAsset; }))
+	{
+		return;
+	}
+	const FBatchAssetRecord* Source = SourceAssets.FindByPredicate([InAsset](const FBatchAssetRecord& Record) { return Record.Asset == InAsset; });
+	FailedAssets.Add({ InAsset, Source ? Source->Data : FAssetData(), InReason });
+}
+
 void UIKRetargetBatchOperation::GetAssetResults(TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>>& OutResults) const
 {
 	// the requested assets first, then the ones the batch took in because they are referenced
@@ -1140,6 +1220,7 @@ void UIKRetargetBatchOperation::GetAssetResults(TArray<TPair<const UObject*, FIK
 
 		// the source is only compared: an overwrite in the source folder may have deleted it
 		const FBatchAssetRecord* Skipped = SkippedAssets.FindByPredicate([&Record](const FBatchAssetRecord& Entry) { return Entry.Asset == Record.Asset; });
+		const FBatchAssetRecord* Failed = FailedAssets.FindByPredicate([&Record](const FBatchAssetRecord& Entry) { return Entry.Asset == Record.Asset; });
 		const UObject* Copy = nullptr;
 		for (const TPair<UAnimationAsset*, UAnimationAsset*>& Pair : DuplicatedAnimAssets)
 		{
@@ -1154,6 +1235,11 @@ void UIKRetargetBatchOperation::GetAssetResults(TArray<TPair<const UObject*, FIK
 		{
 			Result.Status = EIKRetargetBatchAssetStatus::Skipped;
 			Result.Reason = Skipped->SkipReason;
+		}
+		else if (Failed)
+		{
+			Result.Status = EIKRetargetBatchAssetStatus::Failed;
+			Result.Reason = Failed->SkipReason;
 		}
 		else if (Copy)
 		{
@@ -1179,7 +1265,7 @@ FIKRetargetAutoGeneratedAssets UIKRetargetBatchOperation::AutoGenerateRetargetAs
 {
 	auto Refuse = [](const FString& InReason)
 	{
-		UE_LOGF(LogTemp, Warning, "Could not auto-generate retarget assets. %ls", *InReason);
+		UE_LOGF(LogIKRigEditor, Warning, "Could not auto-generate retarget assets. %ls", *InReason);
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("AutoGenerateRetargetAssets: %s"), *InReason));
 		return FIKRetargetAutoGeneratedAssets();
 	};
@@ -1437,7 +1523,7 @@ FIKRetargetAutoGeneratedAssets UIKRetargetBatchOperation::AutoGenerateRetargetAs
 		}
 		if (Problem)
 		{
-			UE_LOGF(LogTemp, Warning, "The full body IK of the %ls IK Rig, for %ls, could not be set up fully, because %ls. The IK Retargeter does not run the IK pass, so it does not use it.",
+			UE_LOGF(LogIKRigEditor, Warning, "The full body IK of the %ls IK Rig, for %ls, could not be set up fully, because %ls. The IK Retargeter does not run the IK pass, so it does not use it.",
 				bIsSource ? TEXT("source") : TEXT("target"), *(bIsSource ? SourceMesh : TargetMesh)->GetName(), Problem);
 		}
 	}
@@ -1461,7 +1547,7 @@ FIKRetargetAutoGeneratedAssets UIKRetargetBatchOperation::AutoGenerateRetargetAs
 		if (!MissingLimbs.IsEmpty())
 		{
 			const bool bIsSource = Results == &SourceResults;
-			UE_LOGF(LogTemp, Warning, "The %ls mesh, %ls, lacks these limb chains of the %ls template, so its IK Rig has no retarget chain or IK goal for them: %ls.",
+			UE_LOGF(LogIKRigEditor, Warning, "The %ls mesh, %ls, lacks these limb chains of the %ls template, so its IK Rig has no retarget chain or IK goal for them: %ls.",
 				bIsSource ? TEXT("source") : TEXT("target"), *(bIsSource ? SourceMesh : TargetMesh)->GetName(), *Results->BestTemplateName.ToString(), *FString::Join(MissingLimbs, TEXT(", ")));
 		}
 	}
@@ -1473,14 +1559,14 @@ FIKRetargetAutoGeneratedAssets UIKRetargetBatchOperation::AutoGenerateRetargetAs
 		{
 			OpNames.Add(OpName.ToString());
 		}
-		UE_LOGF(LogTemp, Warning, "These ops of the IK Retargeter set up for %ls and %ls cannot run with the meshes, so they have no effect: %ls. %ls",
+		UE_LOGF(LogIKRigEditor, Warning, "These ops of the IK Retargeter set up for %ls and %ls cannot run with the meshes, so they have no effect: %ls. %ls",
 			*SourceMesh->GetName(), *TargetMesh->GetName(), *FString::Join(OpNames, TEXT(", ")), *FString::Join(Report.Errors, TEXT(" ")));
 	}
 
 	// and what else validation warned about (a pinned bone the target skeleton does not have, for one), which leaves part of the setup without effect
 	if (!Report.Warnings.IsEmpty())
 	{
-		UE_LOGF(LogTemp, Warning, "Setting up the IK Retargeter for %ls and %ls left part of it without effect: %ls",
+		UE_LOGF(LogIKRigEditor, Warning, "Setting up the IK Retargeter for %ls and %ls left part of it without effect: %ls",
 			*SourceMesh->GetName(), *TargetMesh->GetName(), *FString::Join(Report.Warnings, TEXT(" ")));
 	}
 
@@ -1493,10 +1579,7 @@ FIKRetargetAutoGeneratedAssets UIKRetargetBatchOperation::AutoGenerateRetargetAs
 	return Result;
 }
 
-TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
-	const FIKRetargetBatchOperationInputs& Inputs,
-	const TCHAR* InFunctionName,
-	TArray<FIKRetargetBatchAssetResult>* OutResults)
+FString UIKRetargetBatchOperation::PrepareScriptBatch(const FIKRetargetBatchOperationInputs& Inputs, FScriptBatch& OutBatch)
 {
 	// A target path in no content folder is refused before anything is loaded or duplicated. A virtual path, as the Content Browser shows
 	// it, is converted to the package path it stands for, and the per-asset results give the copies' paths in the same form.
@@ -1506,14 +1589,14 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 		&& !UE::IKRigEditor::Private::ResolveBatchTargetPath(Inputs.TargetPath, TargetPackagePath, bTargetPathIsVirtual))
 	{
 		const FString Reason = FString::Printf(TEXT("The target path %s is not in any content folder (it resolves to no mount point)."), *Inputs.TargetPath);
-		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
-		return TArray<FAssetData>();
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. %ls", *Reason);
+		return Reason;
 	}
+	OutBatch.bTargetPathIsVirtual = bTargetPathIsVirtual;
 
 	// fill the context with all the data needed to run a batch retarget
-	FIKRetargetBatchOperationContext Context;
-	TArray<const UObject*> InputObjects;
+	FIKRetargetBatchOperationContext& Context = OutBatch.Context;
+	TArray<const UObject*>& InputObjects = OutBatch.InputObjects;
 	for (const FAssetData& Asset : Inputs.AssetsToRetarget)
 	{
 		UObject* Object = Asset.GetAsset();
@@ -1550,9 +1633,8 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 			{
 				Reason += FString::Printf(TEXT(" The target path %s stands for it."), *Inputs.TargetPath);
 			}
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
-			return TArray<FAssetData>();
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. %ls", *Reason);
+			return Reason;
 		}
 	}
 
@@ -1593,10 +1675,9 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 			const FString Reason = FString::Printf(
 				TEXT("Cannot create assets in %s: %s not writable. With bUseSourcePath the copies are created next to the assets they copy; remove those assets from the batch, or set a writable TargetPath and turn bUseSourcePath off."),
 				*FString::Join(NotWritable, TEXT(", ")), NotWritable.Num() == 1 ? TEXT("the folder is") : TEXT("the folders are"));
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. %ls", *Reason);
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Reason));
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. %ls", *Reason);
 			BatchOperation->RemoveFromRoot();
-			return TArray<FAssetData>();
+			return Reason;
 		}
 	}
 
@@ -1607,10 +1688,9 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	if (!EmptyAnimations.IsEmpty())
 	{
 		const FString EmptyList = FString::Join(EmptyAnimations, TEXT("; "));
-		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *EmptyList);
-		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: Nothing was retargeted, because these animations would come out empty: %s. Remove them from the batch and run it again."), InFunctionName, *EmptyList));
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *EmptyList);
 		BatchOperation->RemoveFromRoot();
-		return TArray<FAssetData>();
+		return FString::Printf(TEXT("Nothing was retargeted, because these animations would come out empty: %s. Remove them from the batch and run it again."), *EmptyList);
 	}
 
 	// A retargeter with nothing to retarget with only ever produces static reference pose animations, so refuse it up front, before
@@ -1627,15 +1707,34 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 		const FString Blocker = bOnlySkeletonSwaps ? FString() : UE::IKRigEditor::Private::GetBatchRetargetBlocker(Inputs);
 		if (!Blocker.IsEmpty())
 		{
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. The IK Retargeter, %ls, cannot retarget anything because %ls.", *Inputs.IKRetargetAsset->GetName(), *Blocker);
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: The IK Retargeter, %s, cannot retarget anything because %s."), InFunctionName, *Inputs.IKRetargetAsset->GetName(), *Blocker));
+			const FString Refusal = FString::Printf(TEXT("The IK Retargeter, %s, cannot retarget anything because %s."), *Inputs.IKRetargetAsset->GetName(), *Blocker);
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. %ls", *Refusal);
 			BatchOperation->RemoveFromRoot();
-			return TArray<FAssetData>();
+			return Refusal;
 		}
 	}
 
+	OutBatch.BatchOperation = BatchOperation;
+	return FString();
+}
+
+TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
+	const FIKRetargetBatchOperationInputs& Inputs,
+	const TCHAR* InFunctionName,
+	TArray<FIKRetargetBatchAssetResult>* OutResults)
+{
+	// refuse what cannot run, before anything is duplicated
+	FScriptBatch Batch;
+	const FString Refusal = PrepareScriptBatch(Inputs, Batch);
+	UIKRetargetBatchOperation* BatchOperation = Batch.BatchOperation;
+	if (!Refusal.IsEmpty() || !BatchOperation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Refusal));
+		return TArray<FAssetData>();
+	}
+
 	// actually run the batch operation
-	BatchOperation->RunRetarget(Context);
+	BatchOperation->RunRetarget(Batch.Context);
 
 	// create array of FAssetData to return
 	// NOTE: only the duplicates this run created. AnimationAssetsToRetarget holds the ORIGINAL assets until they are duplicated,
@@ -1654,59 +1753,9 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	TArray<UObject*> NewAssets;
 	BatchOperation->GetNewAssets(NewAssets);
 
-	// the result for each asset, in the order the inputs gave them (matched by the loaded asset, so a redirector input keeps its place, and an
-	// asset given twice gets one result), the ones that could not be loaded included, then the referenced ones
 	if (OutResults && !NewAssets.IsEmpty())
 	{
-		TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>> Handled;
-		BatchOperation->GetAssetResults(Handled);
-		TSet<const UObject*> Reported;
-		TSet<FSoftObjectPath> ReportedNotLoaded;
-		for (int32 InputIndex = 0; InputIndex < Inputs.AssetsToRetarget.Num(); ++InputIndex)
-		{
-			const UObject* Object = InputObjects[InputIndex];
-			if (!Object)
-			{
-				bool bAlreadyReported = false;
-				ReportedNotLoaded.Add(Inputs.AssetsToRetarget[InputIndex].GetSoftObjectPath(), &bAlreadyReported);
-				if (bAlreadyReported)
-				{
-					continue;
-				}
-				FIKRetargetBatchAssetResult& Result = OutResults->AddDefaulted_GetRef();
-				Result.SourceAsset = Inputs.AssetsToRetarget[InputIndex];
-				Result.Status = EIKRetargetBatchAssetStatus::Skipped;
-				Result.Reason = TEXT("It could not be loaded.");
-				continue;
-			}
-			const TPair<const UObject*, FIKRetargetBatchAssetResult>* Entry = Handled.FindByPredicate(
-				[Object](const TPair<const UObject*, FIKRetargetBatchAssetResult>& Candidate) { return Candidate.Key == Object; });
-			if (Entry && !Reported.Contains(Object))
-			{
-				OutResults->Add(Entry->Value);
-				Reported.Add(Object);
-			}
-		}
-		for (const TPair<const UObject*, FIKRetargetBatchAssetResult>& Entry : Handled)
-		{
-			if (!Reported.Contains(Entry.Key))
-			{
-				OutResults->Add(Entry.Value);
-				Reported.Add(Entry.Key);
-			}
-		}
-
-		// the copies' paths in the form the target path was given
-		if (bTargetPathIsVirtual)
-		{
-			for (FIKRetargetBatchAssetResult& Result : *OutResults)
-			{
-				if (Result.RetargetedAsset.IsValid())
-				{
-					Result.RetargetedAssetPath = UE::IKRigEditor::Private::GetVirtualObjectPath(Result.RetargetedAsset);
-				}
-			}
-		}
+		BatchOperation->GetScriptResults(Inputs, Batch, *OutResults);
 	}
 
 	BatchOperation->RemoveFromRoot();
@@ -1719,6 +1768,64 @@ TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetargetInternal(
 	}
 
 	return Results;
+}
+
+void UIKRetargetBatchOperation::GetScriptResults(
+	const FIKRetargetBatchOperationInputs& Inputs,
+	const FScriptBatch& InBatch,
+	TArray<FIKRetargetBatchAssetResult>& OutResults) const
+{
+	// the result for each asset, in the order the inputs gave them (matched by the loaded asset, so a redirector input keeps its place, and an
+	// asset given twice gets one result), the ones that could not be loaded included, then the referenced ones
+	TArray<TPair<const UObject*, FIKRetargetBatchAssetResult>> Handled;
+	GetAssetResults(Handled);
+	TSet<const UObject*> Reported;
+	TSet<FSoftObjectPath> ReportedNotLoaded;
+	for (int32 InputIndex = 0; InputIndex < Inputs.AssetsToRetarget.Num() && InputIndex < InBatch.InputObjects.Num(); ++InputIndex)
+	{
+		const UObject* Object = InBatch.InputObjects[InputIndex];
+		if (!Object)
+		{
+			bool bAlreadyReported = false;
+			ReportedNotLoaded.Add(Inputs.AssetsToRetarget[InputIndex].GetSoftObjectPath(), &bAlreadyReported);
+			if (bAlreadyReported)
+			{
+				continue;
+			}
+			FIKRetargetBatchAssetResult& Result = OutResults.AddDefaulted_GetRef();
+			Result.SourceAsset = Inputs.AssetsToRetarget[InputIndex];
+			Result.Status = EIKRetargetBatchAssetStatus::Skipped;
+			Result.Reason = TEXT("It could not be loaded.");
+			continue;
+		}
+		const TPair<const UObject*, FIKRetargetBatchAssetResult>* Entry = Handled.FindByPredicate(
+			[Object](const TPair<const UObject*, FIKRetargetBatchAssetResult>& Candidate) { return Candidate.Key == Object; });
+		if (Entry && !Reported.Contains(Object))
+		{
+			OutResults.Add(Entry->Value);
+			Reported.Add(Object);
+		}
+	}
+	for (const TPair<const UObject*, FIKRetargetBatchAssetResult>& Entry : Handled)
+	{
+		if (!Reported.Contains(Entry.Key))
+		{
+			OutResults.Add(Entry.Value);
+			Reported.Add(Entry.Key);
+		}
+	}
+
+	// the copies' paths in the form the target path was given
+	if (InBatch.bTargetPathIsVirtual)
+	{
+		for (FIKRetargetBatchAssetResult& Result : OutResults)
+		{
+			if (Result.RetargetedAsset.IsValid())
+			{
+				Result.RetargetedAssetPath = UE::IKRigEditor::Private::GetVirtualObjectPath(Result.RetargetedAsset);
+			}
+		}
+	}
 }
 
 TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
@@ -1754,13 +1861,14 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	return RunBatchRetarget(Inputs);
 }
 
-void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Context)
+int32 UIKRetargetBatchOperation::BeginRun(const FIKRetargetBatchOperationContext& Context)
 {
 	Reset();
 
 	// record the requested assets and the assets the lists hold, while they are all loaded, for the per-asset results
 	RequestedAssets.Reset();
 	SourceAssets.Reset();
+	FailedAssets.Reset();
 	for (const TWeakObjectPtr<UObject>& Asset : Context.AssetsToRetarget)
 	{
 		const UObject* Object = Asset.Get();
@@ -1770,7 +1878,6 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 		}
 	}
 
-	// validate animation assets were provided
 	const int32 NumAssets = GenerateAssetLists(Context);
 	for (UAnimationAsset* Asset : AnimationAssetsToRetarget)
 	{
@@ -1780,9 +1887,16 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	{
 		SourceAssets.Add({ Blueprint, FAssetData(Blueprint) });
 	}
+	return NumAssets;
+}
+
+void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Context)
+{
+	// validate animation assets were provided
+	const int32 NumAssets = BeginRun(Context);
 	if (NumAssets == 0)
 	{
-		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No animation assets were specified.");
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. No animation assets were specified.");
 		return;
 	}
 
@@ -1790,7 +1904,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	const TArray<FString> EmptyAnimations = GetAnimationsThatWouldComeOutEmpty();
 	if (!EmptyAnimations.IsEmpty())
 	{
-		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *FString::Join(EmptyAnimations, TEXT("; ")));
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. These animations would come out empty: %ls. Remove them from the batch and run it again.", *FString::Join(EmptyAnimations, TEXT("; ")));
 
 		// the batch window shows no other result for a run that stops here
 		if (!IsRunningCommandlet() && !FApp::IsUnattended())
@@ -1807,7 +1921,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	// validate a retarget asset was provided
 	if (!Context.IKRetargetAsset)
 	{
-		UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No IK Retargeter asset was specified.");
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. No IK Retargeter asset was specified.");
 		return;
 	}
 
@@ -1824,7 +1938,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 		
 		if (!Context.SourceMesh)
 		{
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. ");
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. No source mesh was specified and the source IK Rig did not have one. ");
 			return;	
 		}
 	}
@@ -1841,7 +1955,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 		
 		if (!Context.TargetMesh)
 		{
-			UE_LOGF(LogTemp, Warning, "Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. ");
+			UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. No target mesh was specified and the target IK Rig did not have one. ");
 			return;
 		}
 	}
@@ -1866,7 +1980,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	if (Progress.ShouldCancel())
 	{
 		CleanupIfCancelled(Progress);
-		UE_LOGF(LogTemp, Display, "Batch retarget cancelled.");
+		UE_LOGF(LogIKRigEditor, Verbose, "Batch retarget cancelled.");
 		Reset();
 	}
 }
@@ -1878,6 +1992,704 @@ void UIKRetargetBatchOperation::Reset()
 	DuplicatedAnimAssets.Reset();
 	DuplicatedBlueprints.Reset();
 	RemappedAnimAssets.Reset();
+}
+
+namespace UE::IKRigEditor::Private
+{
+	// Deletes the copies an async run made, as the batch window's Cancel deletes its duplicates, but without asking: no one else made them or
+	// refers to them yet, and a script that stops a run is not there to answer a dialog. The copies' animation compression, which the run
+	// starts when it moves them onto the target skeleton, is finished first, so that nothing is still working on them.
+	static void DeleteCopiesOfARun(const TArray<UObject*>& InCopies)
+	{
+		FAssetCompilingManager::Get().FinishCompilationForObjects(InCopies);
+		constexpr bool bShowConfirmation = false;
+		ObjectTools::ForceDeleteObjects(InCopies, bShowConfirmation);
+	}
+
+	// One RunBatchRetargetAsync call: the batch, run a step per editor frame by the core ticker, and what it watches between the frames.
+	// The first step duplicates the assets and moves the copies onto the target skeleton, then each step retargets one animation, and the
+	// last one finishes the batch as RetargetAssets does (Animation Blueprints, curve ops, overwrites). Between the steps the editor runs, so
+	// before each step the run checks that what it uses is still there and unchanged; if not, it deletes its copies and fails with the reason.
+	struct FBatchRetargetAsyncRun : public TSharedFromThis<FBatchRetargetAsyncRun>, public FSelfRegisteringEditorUndoClient
+	{
+		FBatchRetargetAsyncRun(
+			const FIKRetargetBatchOperationInputs& InInputs,
+			const TCHAR* InFunctionName,
+			UAsyncFunctionResultIKRetargetBatchResults* InResult,
+			UIKRetargetBatchOperation::FScriptBatch&& InBatch)
+			: Inputs(InInputs)
+			, FunctionName(InFunctionName)
+			, Result(InResult)
+			, Batch(MoveTemp(InBatch))
+		{
+			const FIKRetargetBatchOperationContext& Context = Batch.Context;
+			if (const UIKRetargeter* Retargeter = Context.IKRetargetAsset)
+			{
+				RetargeterVersion = Retargeter->GetVersion();
+				Watch(Retargeter, FString::Printf(TEXT("The IK Retargeter, %s,"), *Retargeter->GetName()));
+				for (const ERetargetSourceOrTarget SourceOrTarget : { ERetargetSourceOrTarget::Source, ERetargetSourceOrTarget::Target })
+				{
+					if (const UIKRigDefinition* IKRig = Retargeter->GetIKRig(SourceOrTarget))
+					{
+						Watch(IKRig, FString::Printf(TEXT("The IK Rig, %s,"), *IKRig->GetName()));
+					}
+				}
+				// an op can run with its own IK Rig instead of the retargeter's target IK Rig
+				for (const FInstancedStruct& OpStruct : Retargeter->GetRetargetOps())
+				{
+					const FIKRetargetOpBase* Op = OpStruct.GetPtr<FIKRetargetOpBase>();
+					if (const UIKRigDefinition* OpIKRig = Op ? Op->GetCustomTargetIKRig() : nullptr)
+					{
+						Watch(OpIKRig, FString::Printf(TEXT("The IK Rig, %s,"), *OpIKRig->GetName()));
+					}
+				}
+			}
+			// a mesh's skeleton is an asset of its own, and evaluating the animations reads it
+			if (const USkeletalMesh* SourceMesh = Context.SourceMesh)
+			{
+				Watch(SourceMesh, FString::Printf(TEXT("The source mesh, %s,"), *SourceMesh->GetName()));
+				if (const USkeleton* SourceSkeleton = SourceMesh->GetSkeleton())
+				{
+					Watch(SourceSkeleton, FString::Printf(TEXT("The source skeleton, %s,"), *SourceSkeleton->GetName()));
+				}
+			}
+			if (const USkeletalMesh* TargetMesh = Context.TargetMesh)
+			{
+				Watch(TargetMesh, FString::Printf(TEXT("The target mesh, %s,"), *TargetMesh->GetName()));
+				if (const USkeleton* TargetSkeleton = TargetMesh->GetSkeleton())
+				{
+					Watch(TargetSkeleton, FString::Printf(TEXT("The target skeleton, %s,"), *TargetSkeleton->GetName()));
+				}
+			}
+			if (const UIKRetargetBatchOperation* BatchOperation = Batch.BatchOperation)
+			{
+				for (UAnimationAsset* Asset : BatchOperation->AnimationAssetsToRetarget)
+				{
+					if (Asset)
+					{
+						FAssetCopy& Entry = Assets.AddDefaulted_GetRef();
+						Entry.Source = Asset;
+						Entry.SourceWeak = Asset;
+						Entry.SourceAnimation = Asset;
+						Entry.SourceName = Asset->GetName();
+					}
+				}
+				for (UAnimBlueprint* Asset : BatchOperation->AnimBlueprintsToRetarget)
+				{
+					if (Asset)
+					{
+						FAssetCopy& Entry = Assets.AddDefaulted_GetRef();
+						Entry.Source = Asset;
+						Entry.SourceWeak = Asset;
+						Entry.SourceBlueprint = Asset;
+						Entry.SourceName = Asset->GetName();
+					}
+				}
+			}
+		}
+
+		virtual ~FBatchRetargetAsyncRun() override
+		{
+			Release();
+		}
+
+		// starts watching the editor, and ticking from the next frame
+		void Start()
+		{
+			ObjectModifiedHandle = FCoreUObjectDelegates::OnObjectModified.AddSP(this, &FBatchRetargetAsyncRun::OnObjectModified);
+			PreBeginPIEHandle = UE::Editor::PIE::OnPreBegin.AddSP(this, &FBatchRetargetAsyncRun::OnPreBeginPIE);
+			PreSaveHandle = UPackage::PreSavePackageWithContextEvent.AddSP(this, &FBatchRetargetAsyncRun::OnPreSavePackage);
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FBatchRetargetAsyncRun::Tick));
+		}
+
+		// Stops a run that has not finished without deleting anything (the editor is shutting down), and fails its result with InReason
+		void Abort(const FString& InReason)
+		{
+			Release();
+			if (Result && !Result->bIsComplete)
+			{
+				Result->SetError(InReason);
+			}
+		}
+
+		bool Tick(float InDeltaTime);
+
+		// FEditorUndoClient: only an undo or redo that touches what the run uses stops it
+		virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const override
+		{
+			for (const TPair<UObject*, FTransactionObjectEvent>& ObjectContext : TransactionObjectContexts)
+			{
+				if (!FindWatched(ObjectContext.Key, true).IsEmpty())
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		virtual void PostUndo(bool bSuccess) override
+		{
+			Interrupt(TEXT("An undo changed the assets the batch uses during the run."));
+		}
+
+		virtual void PostRedo(bool bSuccess) override
+		{
+			Interrupt(TEXT("A redo changed the assets the batch uses during the run."));
+		}
+
+	private:
+		enum class EStep : uint8
+		{
+			Duplicate,
+			Convert,
+			Finish,
+		};
+
+		// what the run uses for the whole batch: the retargeter, its IK Rigs and the meshes
+		struct FWatched
+		{
+			TWeakObjectPtr<const UObject> Object;
+			FString Description;
+		};
+
+		// An asset the batch copies, with the copy the run made of it. The raw pointers are kept to find the asset in the batch operation's
+		// lists, which hold raw pointers, and are only compared once the asset is gone.
+		struct FAssetCopy
+		{
+			const UObject* Source = nullptr;
+			TWeakObjectPtr<UObject> SourceWeak;
+			UAnimationAsset* SourceAnimation = nullptr;
+			UAnimBlueprint* SourceBlueprint = nullptr;
+			FString SourceName;
+			const UObject* CopyRaw = nullptr;
+			TWeakObjectPtr<UObject> Copy;
+			bool bLeftOut = false;
+		};
+
+		void Watch(const UObject* InObject, const FString& InDescription)
+		{
+			if (!Watched.ContainsByPredicate([InObject](const FWatched& Entry) { return Entry.Object.Get() == InObject; }))
+			{
+				Watched.Add({ InObject, InDescription });
+			}
+		}
+
+		// what InObject is, if the run uses it or it belongs to something the run uses (its copies too, when bIncludeCopies); empty otherwise
+		FString FindWatched(const UObject* InObject, const bool bIncludeCopies) const
+		{
+			if (!InObject)
+			{
+				return FString();
+			}
+			for (const FWatched& Entry : Watched)
+			{
+				const UObject* Object = Entry.Object.Get();
+				if (Object && (InObject == Object || InObject->IsIn(Object)))
+				{
+					return Entry.Description;
+				}
+			}
+			for (const FAssetCopy& Asset : Assets)
+			{
+				const UObject* Source = Asset.SourceWeak.Get();
+				if (Source && (InObject == Source || InObject->IsIn(Source)))
+				{
+					return FString::Printf(TEXT("The animation asset %s"), *Asset.SourceName);
+				}
+				const UObject* Copy = bIncludeCopies ? Asset.Copy.Get() : nullptr;
+				if (Copy && (InObject == Copy || InObject->IsIn(Copy)))
+				{
+					return FString::Printf(TEXT("The copy %s"), *Copy->GetName());
+				}
+			}
+			return FString();
+		}
+
+		// stops the run on its next frame, with the first reason given
+		void Interrupt(const FString& InReason)
+		{
+			if (PendingInterrupt.IsEmpty())
+			{
+				PendingInterrupt = InReason;
+			}
+		}
+
+		void OnObjectModified(UObject* InObject)
+		{
+			// the run's own edits are not edits from outside, and only the run edits its copies (an edit of one stops nothing)
+			if (bInStep || !PendingInterrupt.IsEmpty())
+			{
+				return;
+			}
+			const FString Description = FindWatched(InObject, false);
+			if (!Description.IsEmpty())
+			{
+				Interrupt(FString::Printf(TEXT("%s was edited during the run, so the animations would not all be retargeted the same way."), *Description));
+			}
+		}
+
+		void OnPreBeginPIE(const bool bIsSimulating)
+		{
+			Interrupt(TEXT("Play In Editor started during the run."));
+		}
+
+		void OnPreSavePackage(UPackage* InPackage, FObjectPreSaveContext InSaveContext)
+		{
+			if (bInStep || !InPackage || (InSaveContext.GetSaveFlags() & SAVE_FromAutosave) != 0)
+			{
+				return;
+			}
+			for (const FAssetCopy& Asset : Assets)
+			{
+				const UObject* Copy = Asset.Copy.Get();
+				if (Copy && Copy->GetPackage() == InPackage)
+				{
+					Interrupt(FString::Printf(TEXT("The copy %s was saved before it was retargeted."), *Copy->GetName()));
+				}
+			}
+		}
+
+		// Why the run cannot go on: something it uses for the whole batch was deleted, edited or undone, or Play In Editor runs. Empty if it can.
+		FString GetReasonToStop() const
+		{
+			if (!PendingInterrupt.IsEmpty())
+			{
+				return PendingInterrupt;
+			}
+			for (const FWatched& Entry : Watched)
+			{
+				if (!Entry.Object.IsValid())
+				{
+					return FString::Printf(TEXT("%s was deleted during the run."), *Entry.Description);
+				}
+			}
+			const UIKRetargeter* Retargeter = Batch.Context.IKRetargetAsset;
+			if (Retargeter && Retargeter->GetVersion() != RetargeterVersion)
+			{
+				return FString::Printf(TEXT("The IK Retargeter, %s, was edited during the run, so the animations would not all be retargeted the same way."), *Retargeter->GetName());
+			}
+			if (GEditor && GEditor->IsPlaySessionInProgress())
+			{
+				return TEXT("Play In Editor started during the run.");
+			}
+			return FString();
+		}
+
+		// An asset whose source or copy was deleted between two frames is left out: its result is Failed, with the reason, its copy is deleted,
+		// and the run goes on with the others
+		void LeaveOutDeletedAssets(UIKRetargetBatchOperation& InBatchOperation)
+		{
+			TArray<UObject*> CopiesToDelete;
+			for (FAssetCopy& Asset : Assets)
+			{
+				const bool bSourceDeleted = !Asset.SourceWeak.IsValid();
+				const bool bCopyDeleted = Asset.CopyRaw && !Asset.Copy.IsValid();
+				if (Asset.bLeftOut || (!bSourceDeleted && !bCopyDeleted))
+				{
+					continue;
+				}
+				Asset.bLeftOut = true;
+				InBatchOperation.RecordFailedAsset(Asset.Source, bSourceDeleted ? TEXT("It was deleted during the run.") : TEXT("Its copy was deleted during the run."));
+				if (UObject* Copy = Asset.Copy.Get())
+				{
+					CopiesToDelete.Add(Copy);
+				}
+
+				// forget the asset and its copy, so no later step reads them (before the copies are made, the lists hold the sources)
+				const UObject* Source = Asset.Source;
+				const UObject* CopyRaw = Asset.CopyRaw;
+				InBatchOperation.AnimationAssetsToRetarget.RemoveAll([Source, CopyRaw](const UAnimationAsset* Entry) { return Entry == Source || (CopyRaw && Entry == CopyRaw); });
+				InBatchOperation.AnimBlueprintsToRetarget.RemoveAll([Source, CopyRaw](const UAnimBlueprint* Entry) { return Entry == Source || (CopyRaw && Entry == CopyRaw); });
+				SettingsToRestore.RemoveAll([CopyRaw](const FAdditiveRetargetSettings& Settings) { return CopyRaw && Settings.SequenceAsset == CopyRaw; });
+				if (Asset.SourceAnimation)
+				{
+					InBatchOperation.DuplicatedAnimAssets.Remove(Asset.SourceAnimation);
+					InBatchOperation.RemappedAnimAssets.Remove(Asset.SourceAnimation);
+				}
+				if (Asset.SourceBlueprint)
+				{
+					InBatchOperation.DuplicatedBlueprints.Remove(Asset.SourceBlueprint);
+				}
+				Asset.Copy.Reset();
+				Asset.CopyRaw = nullptr;
+			}
+			SequencesToConvert.RemoveAll([this](const int32 AssetIndex) { return !Assets.IsValidIndex(AssetIndex) || Assets[AssetIndex].bLeftOut; });
+			if (!CopiesToDelete.IsEmpty())
+			{
+				DeleteCopiesOfARun(CopiesToDelete);
+			}
+		}
+
+		// deletes every copy the run made, as the batch window's Cancel does; returns a note about any that could not be deleted
+		FString DeleteCopies()
+		{
+			TArray<UObject*> CopiesToDelete;
+			TArray<TWeakObjectPtr<UObject>> ToDelete;
+			for (FAssetCopy& Asset : Assets)
+			{
+				if (UObject* Copy = Asset.Copy.Get())
+				{
+					CopiesToDelete.Add(Copy);
+					ToDelete.Add(Copy);
+				}
+				Asset.Copy.Reset();
+				Asset.CopyRaw = nullptr;
+			}
+			if (CopiesToDelete.IsEmpty())
+			{
+				return FString();
+			}
+			DeleteCopiesOfARun(CopiesToDelete);
+			TArray<FString> Left;
+			for (const TWeakObjectPtr<UObject>& Copy : ToDelete)
+			{
+				if (const UObject* Remaining = Copy.Get())
+				{
+					Left.Add(Remaining->GetPathName());
+				}
+			}
+			return Left.IsEmpty() ? FString() : FString::Printf(TEXT(" These copies could not be deleted: %s."), *FString::Join(Left, TEXT(", ")));
+		}
+
+		// Ends a run that did not finish: deletes the copies, stops watching, and fails the result with InError (when one is given; a result
+		// completed from outside already has its outcome)
+		void Stop(const FString& InError)
+		{
+			FString Error = InError;
+			const FString NotDeleted = DeleteCopies();
+			if (!Error.IsEmpty())
+			{
+				Error += NotDeleted;
+				UE_LOGF(LogIKRigEditor, Warning, "%ls", *Error);
+			}
+			Release();
+			if (Result && !Error.IsEmpty())
+			{
+				Result->SetError(Error);
+			}
+		}
+
+		// stops watching the editor and ticking, and lets the batch operation go
+		void Release()
+		{
+			FCoreUObjectDelegates::OnObjectModified.Remove(ObjectModifiedHandle);
+			UE::Editor::PIE::OnPreBegin.Remove(PreBeginPIEHandle);
+			UPackage::PreSavePackageWithContextEvent.Remove(PreSaveHandle);
+			ObjectModifiedHandle.Reset();
+			PreBeginPIEHandle.Reset();
+			PreSaveHandle.Reset();
+			if (TickerHandle.IsValid())
+			{
+				FTSTicker::RemoveTicker(TickerHandle);
+				TickerHandle.Reset();
+			}
+			if (Batch.BatchOperation && UObjectInitialized())
+			{
+				Batch.BatchOperation->RemoveFromRoot();
+			}
+			Batch.BatchOperation = nullptr;
+			Evaluator.Reset();
+			// Before the processor goes, point the retargeter's ops that still point at its copies back where they pointed before it (see
+			// DuplicateAssets). The retargeter can have changed during the run, so only its current ops are touched (see RestoreOpsPointingInto).
+			if (KeepEditorInstances.IsSet())
+			{
+				const UIKRetargeter* Retargeter = Batch.Context.IKRetargetAsset;
+				if (Processor && UObjectInitialized() && IsValid(Retargeter))
+				{
+					KeepEditorInstances->RestoreOpsPointingInto(*Retargeter, Processor->GetRetargetOps());
+				}
+				KeepEditorInstances->Forget();
+				KeepEditorInstances.Reset();
+			}
+			Processor.Reset();
+			Profile.Reset();
+		}
+
+		// the first step: duplicates the assets and moves the copies onto the target skeleton. Returns an error if the run cannot go on.
+		FString DuplicateAssets(UIKRetargetBatchOperation& InBatchOperation, FScopedSlowTask& InProgress)
+		{
+			const FIKRetargetBatchOperationContext& Context = Batch.Context;
+			InBatchOperation.DuplicateRetargetAssets(Context, InProgress);
+			for (FAssetCopy& Asset : Assets)
+			{
+				UAnimationAsset* const* CopyAnimation = Asset.SourceAnimation && !Asset.bLeftOut ? InBatchOperation.DuplicatedAnimAssets.Find(Asset.SourceAnimation) : nullptr;
+				UAnimBlueprint* const* CopyBlueprint = Asset.SourceBlueprint && !Asset.bLeftOut ? InBatchOperation.DuplicatedBlueprints.Find(Asset.SourceBlueprint) : nullptr;
+				UObject* Copy = CopyAnimation ? static_cast<UObject*>(*CopyAnimation) : (CopyBlueprint ? static_cast<UObject*>(*CopyBlueprint) : nullptr);
+				Asset.CopyRaw = Copy;
+				Asset.Copy = Copy;
+			}
+
+			InBatchOperation.PrepareDuplicatesForRetarget(Context, InProgress, SettingsToRestore);
+
+			Profile = MakeUnique<FRetargetProfile>();
+			// initializing the processor points the retargeter's ops at the processor's copies; Release puts them back
+			if (Context.IKRetargetAsset && !KeepEditorInstances.IsSet())
+			{
+				KeepEditorInstances.Emplace(*Context.IKRetargetAsset);
+			}
+			Processor = MakeUnique<FIKRetargetProcessor>();
+			if (!Context.IKRetargetAsset || !UIKRetargetBatchOperation::InitializeBatchProcessor(Context, *Profile, *Processor))
+			{
+				return FString(TEXT("The IK Retargeter could not be initialized with these meshes, so nothing was retargeted, and the copies the run made were deleted."));
+			}
+			Evaluator = MakeUnique<FRetargetFrameEvaluator>(*Processor, *Context.IKRetargetAsset, Context.OverrideSetNames);
+			BoneTracks.SetNumZeroed(Processor->GetSkeleton(ERetargetSourceOrTarget::Target).BoneNames.Num());
+
+			// the sequences in the order ConvertAnimation retargets them
+			for (const TPair<UAnimationAsset*, UAnimationAsset*>& Pair : InBatchOperation.DuplicatedAnimAssets)
+			{
+				const int32 AssetIndex = Assets.IndexOfByPredicate([&Pair](const FAssetCopy& Asset) { return Asset.SourceAnimation == Pair.Key; });
+				if (AssetIndex != INDEX_NONE && Cast<UAnimSequence>(Pair.Key) && Cast<UAnimSequence>(Pair.Value))
+				{
+					SequencesToConvert.Add(AssetIndex);
+				}
+			}
+			return FString();
+		}
+
+		// retargets the next sequence into its copy, the step ConvertAnimation takes for each
+		void ConvertNextSequence(UIKRetargetBatchOperation& InBatchOperation, FScopedSlowTask& InProgress)
+		{
+			if (SequencesToConvert.IsEmpty() || !Processor || !Evaluator)
+			{
+				return;
+			}
+			const int32 AssetIndex = SequencesToConvert[0];
+			SequencesToConvert.RemoveAt(0);
+			if (!Assets.IsValidIndex(AssetIndex))
+			{
+				return;
+			}
+			const FAssetCopy& Asset = Assets[AssetIndex];
+			UAnimSequence* SourceSequence = Cast<UAnimSequence>(Asset.SourceWeak.Get());
+			UAnimSequence* CopySequence = Cast<UAnimSequence>(Asset.Copy.Get());
+			if (SourceSequence && CopySequence)
+			{
+				InBatchOperation.ConvertSequence(*Processor, *Evaluator, BoneTracks, *SourceSequence, *CopySequence, InProgress);
+			}
+		}
+
+		// the last step: finishes the batch as RetargetAssets and RunRetarget do, and completes the result
+		void Finish(UIKRetargetBatchOperation& InBatchOperation, FScopedSlowTask& InProgress)
+		{
+			const FIKRetargetBatchOperationContext& Context = Batch.Context;
+			if (Evaluator)
+			{
+				LogMissingSpeedCurves(*Evaluator);
+			}
+			if (Processor)
+			{
+				InBatchOperation.FinishRetargetAssets(Context, *Processor, SettingsToRestore, InProgress);
+			}
+			InBatchOperation.OverwriteExistingAssets(Context, InProgress);
+			InBatchOperation.NotifyUserOfResults(Context, InProgress);
+
+			TArray<UObject*> NewAssets;
+			InBatchOperation.GetNewAssets(NewAssets);
+			TArray<FIKRetargetBatchAssetResult> Results;
+			if (!NewAssets.IsEmpty())
+			{
+				InBatchOperation.GetScriptResults(Inputs, Batch, Results);
+			}
+
+			// the copies are finished, so they are no longer the run's to delete
+			for (FAssetCopy& Asset : Assets)
+			{
+				Asset.Copy.Reset();
+				Asset.CopyRaw = nullptr;
+			}
+			Release();
+			if (!Result)
+			{
+				return;
+			}
+			if (NewAssets.IsEmpty())
+			{
+				const FString Error = FString::Printf(TEXT("%s: No animations were retargeted. The Output Log may say why."), *FunctionName);
+				UE_LOGF(LogIKRigEditor, Warning, "%ls", *Error);
+				Result->SetError(Error);
+			}
+			else
+			{
+				Result->SetValue(MoveTemp(Results));
+			}
+		}
+
+		FIKRetargetBatchOperationInputs Inputs;
+		FString FunctionName;
+		TStrongObjectPtr<UAsyncFunctionResultIKRetargetBatchResults> Result;
+		UIKRetargetBatchOperation::FScriptBatch Batch;
+
+		TArray<FWatched> Watched;
+		int32 RetargeterVersion = 0;
+		TArray<FAssetCopy> Assets;
+		// the sequences still to retarget (indices into Assets), in order
+		TArray<int32> SequencesToConvert;
+
+		EStep Step = EStep::Duplicate;
+		TArray<FAdditiveRetargetSettings> SettingsToRestore;
+		TUniquePtr<FRetargetProfile> Profile;
+		TUniquePtr<FIKRetargetProcessor> Processor;
+		TUniquePtr<FRetargetFrameEvaluator> Evaluator;
+		TOptional<UE::IKRigEditor::Private::FScopedEditorInstancePointers> KeepEditorInstances;
+		TArray<FRawAnimSequenceTrack> BoneTracks;
+
+		// set while a step runs, so the run's own edits are not taken for edits from outside
+		bool bInStep = false;
+		FString PendingInterrupt;
+		FDelegateHandle ObjectModifiedHandle;
+		FDelegateHandle PreBeginPIEHandle;
+		FDelegateHandle PreSaveHandle;
+		FTSTicker::FDelegateHandle TickerHandle;
+	};
+
+	// the async runs that have not finished
+	static TArray<TSharedRef<FBatchRetargetAsyncRun>> AsyncBatchRuns;
+
+	bool FBatchRetargetAsyncRun::Tick(float InDeltaTime)
+	{
+		// the ticker keeps this run alive until the call returns, so it can let the list go
+		const TSharedRef<FBatchRetargetAsyncRun> This = AsShared();
+		auto End = [this, &This](const FString& InError)
+		{
+			Stop(InError);
+			AsyncBatchRuns.Remove(This);
+			return false;
+		};
+
+		UIKRetargetBatchOperation* BatchOperation = Batch.BatchOperation;
+		if (!Result || !BatchOperation)
+		{
+			return End(FString());
+		}
+
+		// stopped from outside: completed by someone else (a script that stops the run with set_error), or cancelled through the token
+		if (Result->bIsComplete)
+		{
+			return End(FString());
+		}
+		if (Result->IsCanceled())
+		{
+			return End(FString::Printf(TEXT("%s: %s The copies the run made were deleted."), *FunctionName, *UE::AsyncFunctionResult::CancelError));
+		}
+
+		const FString ReasonToStop = GetReasonToStop();
+		if (!ReasonToStop.IsEmpty())
+		{
+			return End(FString::Printf(TEXT("%s: %s Nothing was retargeted, and the copies the run made were deleted."), *FunctionName, *ReasonToStop));
+		}
+
+		// the run's own edits, deletions included, are not edits from outside
+		TGuardValue<bool> InStep(bInStep, true);
+		LeaveOutDeletedAssets(*BatchOperation);
+
+		// the batch's steps get no cancel button: the result is cancelled between them
+		FScopedSlowTask Progress(0.0f, FText::GetEmpty(), false);
+		switch (Step)
+		{
+		case EStep::Duplicate:
+		{
+			const FString Error = DuplicateAssets(*BatchOperation, Progress);
+			if (!Error.IsEmpty())
+			{
+				return End(FString::Printf(TEXT("%s: %s"), *FunctionName, *Error));
+			}
+			Step = SequencesToConvert.IsEmpty() ? EStep::Finish : EStep::Convert;
+			return true;
+		}
+		case EStep::Convert:
+			ConvertNextSequence(*BatchOperation, Progress);
+			Step = SequencesToConvert.IsEmpty() ? EStep::Finish : EStep::Convert;
+			return true;
+		case EStep::Finish:
+		default:
+			Finish(*BatchOperation, Progress);
+			AsyncBatchRuns.Remove(This);
+			return false;
+		}
+	}
+}
+
+UAsyncFunctionResultIKRetargetBatchResults* UIKRetargetBatchOperation::RunBatchRetargetAsync(const FIKRetargetBatchOperationInputs& Inputs, const TCHAR* InFunctionName)
+{
+	// a refused call raises a script error, as the synchronous functions do, and returns a result that has already failed with the same reason
+	auto Refuse = [InFunctionName](const FString& InReason)
+	{
+		const FString Error = FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason);
+		UKismetSystemLibrary::RaiseScriptError(Error);
+		return UE::AsyncFunctionResult::MakeErrorResult<UAsyncFunctionResultIKRetargetBatchResults>(Error);
+	};
+	auto RefuseAndLog = [&Refuse](const FString& InReason)
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "Batch retarget aborted. %ls", *InReason);
+		return Refuse(InReason);
+	};
+
+	// what the batch cannot start without
+	if (!Inputs.IKRetargetAsset)
+	{
+		return RefuseAndLog(TEXT("No IK Retargeter was given (IKRetargetAsset is None)."));
+	}
+	if (Inputs.AssetsToRetarget.IsEmpty())
+	{
+		return RefuseAndLog(TEXT("There is nothing to retarget: no animation assets were given (AssetsToRetarget is empty)."));
+	}
+	if (GEditor && GEditor->IsPlaySessionInProgress())
+	{
+		return RefuseAndLog(TEXT("Play In Editor is running. Run the batch when it has stopped."));
+	}
+
+	// what RunBatchRetargetWithResults refuses, in its order
+	FScriptBatch Batch;
+	const FString Refusal = PrepareScriptBatch(Inputs, Batch);
+	UIKRetargetBatchOperation* BatchOperation = Batch.BatchOperation;
+	if (!Refusal.IsEmpty() || !BatchOperation)
+	{
+		return Refuse(Refusal);
+	}
+
+	// the meshes the batch uses, as RunRetarget falls back to them, and the assets it retargets
+	FIKRetargetBatchOperationContext& Context = Batch.Context;
+	const UIKRetargeter* Retargeter = Context.IKRetargetAsset;
+	const UIKRigDefinition* SourceIKRig = Retargeter ? Retargeter->GetIKRig(ERetargetSourceOrTarget::Source) : nullptr;
+	const UIKRigDefinition* TargetIKRig = Retargeter ? Retargeter->GetIKRig(ERetargetSourceOrTarget::Target) : nullptr;
+	Context.SourceMesh = Context.SourceMesh ? Context.SourceMesh : (SourceIKRig ? SourceIKRig->GetPreviewMesh() : nullptr);
+	Context.TargetMesh = Context.TargetMesh ? Context.TargetMesh : (TargetIKRig ? TargetIKRig->GetPreviewMesh() : nullptr);
+	FString Missing;
+	if (!Context.SourceMesh)
+	{
+		Missing = TEXT("No source mesh was given and the source IK Rig does not have one.");
+	}
+	else if (!Context.TargetMesh)
+	{
+		Missing = TEXT("No target mesh was given and the target IK Rig does not have one.");
+	}
+	else if (BatchOperation->BeginRun(Context) == 0)
+	{
+		Missing = TEXT("There is nothing to retarget: none of the given assets is an animation asset or Animation Blueprint that can be retargeted.");
+	}
+	if (!Missing.IsEmpty())
+	{
+		BatchOperation->RemoveFromRoot();
+		return RefuseAndLog(Missing);
+	}
+
+	// the run starts on the next frame
+	UAsyncFunctionResultIKRetargetBatchResults* Result = NewObject<UAsyncFunctionResultIKRetargetBatchResults>();
+	const TSharedRef<UE::IKRigEditor::Private::FBatchRetargetAsyncRun> Run = MakeShared<UE::IKRigEditor::Private::FBatchRetargetAsyncRun>(Inputs, InFunctionName, Result, MoveTemp(Batch));
+	UE::IKRigEditor::Private::AsyncBatchRuns.Add(Run);
+	Run->Start();
+	return Result;
+}
+
+void UIKRetargetBatchOperation::AbortAsyncBatches(const FString& InReason)
+{
+	const TArray<TSharedRef<UE::IKRigEditor::Private::FBatchRetargetAsyncRun>> Runs = MoveTemp(UE::IKRigEditor::Private::AsyncBatchRuns);
+	UE::IKRigEditor::Private::AsyncBatchRuns.Reset();
+	for (const TSharedRef<UE::IKRigEditor::Private::FBatchRetargetAsyncRun>& Run : Runs)
+	{
+		Run->Abort(InReason);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

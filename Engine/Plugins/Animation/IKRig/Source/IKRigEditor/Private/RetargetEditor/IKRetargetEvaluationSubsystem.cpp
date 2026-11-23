@@ -19,6 +19,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetEvaluationSubsystem)
 
+UAsyncFunctionResultIKRetargetBatchResults* UIKRetargetEvaluationSubsystem::RunBatchRetargetAsync(const FIKRetargetBatchOperationInputs& Inputs)
+{
+	return UIKRetargetBatchOperation::RunBatchRetargetAsync(Inputs, TEXT("RunBatchRetargetAsync"));
+}
+
+void UIKRetargetEvaluationSubsystem::Deinitialize()
+{
+	UIKRetargetBatchOperation::AbortAsyncBatches(TEXT("RunBatchRetargetAsync: The editor is shutting down, so the batch was stopped."));
+	Super::Deinitialize();
+}
+
 namespace IKRetargetEvaluationPrivate
 {
 	// A refused call logs a warning for native callers and raises a script error, which only reaches Python and Blueprint callers.
