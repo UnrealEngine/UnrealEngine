@@ -3,10 +3,12 @@
 #include "WidgetDescriptionRenderer.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/PanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/Widget.h"
+#include "Engine/Blueprint.h"
 #include "Extensions/UIComponent.h"
 #include "Misc/StringBuilder.h"
 #include "UIComponentWidgetBlueprintExtension.h"
@@ -36,17 +38,22 @@ namespace
 	}
 
 	/**
-	 * True when Widget's name matches a widget-typed UPROPERTY declared (or inherited) on
-	 * WidgetBlueprint's ParentClass -- i.e. this widget's identity was already declared by an
-	 * ancestor class (native C++ or a base Widget Blueprint), not created fresh in this tree.
-	 * Non-widget properties are ignored, so a widget that happens to be named after one (Padding,
-	 * Visibility, ...) is not reported as inherited.
+	 * True when Widget comes from a parent Widget Blueprint's tree, or when its name matches a
+	 * widget-typed UPROPERTY declared (or inherited) on WidgetBlueprint's ParentClass -- i.e. this
+	 * widget's identity was already declared by an ancestor class (native C++ or a base Widget
+	 * Blueprint), not created fresh in this tree. Non-widget properties are ignored, so a widget that
+	 * happens to be named after one (Padding, Visibility, ...) is not reported as inherited.
 	 */
 	bool ComputeIsInherited(const UWidgetBlueprint* WidgetBlueprint, const UWidget* Widget)
 	{
 		if (!WidgetBlueprint || !Widget || Widget->GetFName().IsNone())
 		{
 			return false;
+		}
+
+		if (!Widget->IsIn(WidgetBlueprint->WidgetTree.Get()))
+		{
+			return true;
 		}
 
 		UClass* ParentClass = WidgetBlueprint->ParentClass;
@@ -70,8 +77,34 @@ namespace
 			return nullptr;
 		}
 
-		return FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(
-			const_cast<UWidget*>(StartWidget), WidgetBlueprint->WidgetTree);
+		const UWidgetBlueprint* TreeOwner = UWidgetBlueprintEditorSubsystem::FindWidgetTreeOwningBlueprint(WidgetBlueprint);
+		UWidgetTree* ContainingTree = StartWidget->GetTypedOuter<UWidgetTree>();
+		if (!ContainingTree)
+		{
+			return nullptr;
+		}
+
+		// Content a child blueprint puts into an inherited UNamedSlot is hosted by that slot, which is in the
+		// tree owner's layout or in slot content an ancestor in between added to it.
+		if (ContainingTree != TreeOwner->WidgetTree)
+		{
+			const UWidgetBlueprint* ContentOwner = StartWidget->GetTypedOuter<UWidgetBlueprint>();
+			const FName* SlotName = ContainingTree->NamedSlotBindings.FindKey(const_cast<UWidget*>(StartWidget));
+			for (const UWidgetBlueprint* Ancestor = (SlotName && ContentOwner) ? Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(ContentOwner->ParentClass)) : nullptr;
+				Ancestor; Ancestor = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Ancestor->ParentClass)))
+			{
+				if (UNamedSlot* InheritedSlot = Ancestor->WidgetTree ? Cast<UNamedSlot>(Ancestor->WidgetTree->FindWidget(*SlotName)) : nullptr)
+				{
+					return InheritedSlot;
+				}
+				if (Ancestor == TreeOwner)
+				{
+					break;
+				}
+			}
+		}
+
+		return FWidgetBlueprintEditorUtils::FindNamedSlotHostWidgetForContent(const_cast<UWidget*>(StartWidget), ContainingTree);
 	}
 
 	/** Name of the slot on Host (a widget, or the widget tree for slots inherited from a parent class) that holds Content, or NAME_None. */
@@ -217,13 +250,11 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 	// a widget at depth D with SlotName set, AncestorAtDepth[D - 1] is that widget's host.
 	TArray<const UWidget*> AncestorAtDepth;
 	UWidget* StartWidgetNamedSlotHost = FindStartWidgetNamedSlotHost(WidgetBlueprint, StartWidget);
-	UUIComponentWidgetBlueprintExtension* UIComponentExtension =
-		UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint);
 
 	UWidgetBlueprintEditorSubsystem::WalkWidgetTree(
 		WidgetBlueprint, StartWidget, MaxDepth,
 		[&Result, &Out, WidgetBlueprint, &PropertyNameFilter, bSkipDefaultValues, bIncludeFullDescription, &AncestorAtDepth,
-			StartWidgetNamedSlotHost, UIComponentExtension]
+			StartWidgetNamedSlotHost]
 		(const UWidget* Widget, int32 Depth, FName SlotName)
 		{
 			if (AncestorAtDepth.Num() <= Depth)
@@ -250,7 +281,10 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 				{
 					SlotHost = WidgetBlueprint->WidgetTree.Get();
 				}
-				SlotName = FindNamedSlotName(SlotHost, Widget);
+				// A UNamedSlot in a parent Widget Blueprint's layout is its own slot name.
+				SlotName = StartWidgetNamedSlotHost && StartWidgetNamedSlotHost->IsA<UNamedSlot>()
+					? StartWidgetNamedSlotHost->GetFName()
+					: FindNamedSlotName(SlotHost, Widget);
 			}
 			else if (SlotName != NAME_None)
 			{
@@ -265,7 +299,10 @@ FWidgetDescriptionResult FWidgetDescriptionRenderer::RenderDescription(const UWi
 				PopulateProperties(Entry.SlotProperties, Widget->Slot, PropertyNameFilter, bSkipDefaultValues);
 			}
 
-			if (UIComponentExtension)
+			// An inherited widget's components live on the blueprint that owns it.
+			const UWidgetBlueprint* ComponentOwner = Widget->GetTypedOuter<UWidgetBlueprint>();
+			if (UUIComponentWidgetBlueprintExtension* UIComponentExtension =
+				UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(ComponentOwner ? ComponentOwner : WidgetBlueprint))
 			{
 				for (UUIComponent* Component : UIComponentExtension->GetComponentsFor(Widget))
 				{
