@@ -14,6 +14,7 @@
 #include "IO/PackageId.h"
 #include "Math/Box.h"
 #include "Math/BoxSphereBounds.h"
+#include "Math/Rotator.h"
 #include "Templates/TypeHash.h"
 #include "Templates/UniquePtr.h"
 #include "Async/Mutex.h"
@@ -24,6 +25,7 @@
 #if UE_IAX_DEBUG_EVENTS_ENABLED
 
 class APlayerController;
+class FArchive;
 namespace UE { class FPersistentCVarSettings; }
 class IConsoleVariable;
 class UCanvas;
@@ -59,6 +61,7 @@ enum class EColor : uint8
  * - A HUD table of in-flight and recently finished IAS requests, grouped by HTTP request, asset and mip.
  * - Labels on rendered meshes whose assets are streaming, colored by IAS state.
  * - Optionally a top-down minimap of their footprints around each view.
+ * ias.StreamingVisualizer.Dump writes the same information to a JSON lines file, with or without the display.
  */
 class FIoStoreOnDemandStreamingVisualizer final : private FUObjectArray::FUObjectCreateListener
 {
@@ -248,6 +251,8 @@ private:
 	void OnRequestEvent(const FOnDemandDebugStreamingRequestParams& Event);
 
 	bool Tick(float DeltaTime);
+	/** Updates what the labels, minimap and HUD show from the tracked assets: download lanes, views and overlay components. */
+	void TickVisualizer(double Now);
 	void ProcessEvents(double Now);
 
 	/** Records a finished request: per-source totals, the asset's arrival pulse and the HUD list. */
@@ -326,8 +331,56 @@ private:
 	/** Lays out the table columns and draws Lines, with the legend drawn before line LegendLineIndex. */
 	void DrawHudLines(UCanvas* Canvas, const FHudLayout& Layout, const TArray<FHudLine>& Lines, int32 LegendLineIndex, double Now);
 
+	/** How a request record came to be written, which the record says when it is not at the time of the event. */
+	enum class EDumpRequestKind : uint8
+	{
+		Live,
+		/** Finished while its package was not indexed, and written when it was resolved. */
+		Deferred,
+		/** In flight when its asset first passed the filter, and written then. */
+		Late,
+		/** Attributed to its asset after it was issued. */
+		Reattributed
+	};
+
+	/** A request record's part in its read, so a read whose issue was written also has its finish written. */
+	enum class EDumpReadRole : uint8
+	{
+		None,
+		Issue,
+		Finish
+	};
+
+	/** Opens or closes the ias.StreamingVisualizer.Dump file. */
+	void SetDumping(bool bInDumping);
+	/** Writes the records the filter decides on this tick, the view and stats records when due, and flushes the file. */
+	void TickDump(double Now);
+	/** Writes a filter record when the filter has changed, and has the assets decided again. */
+	void UpdateDumpFilter(double Now);
+	/** Writes the issue records of NumReads of the identical reads found in flight, for a dump that missed their issue. */
+	void QueueDumpLateRequest(const FInFlightKey& Key, const FInFlightRequest& InFlight, int32 NumReads);
+	/** Starts a record line with its type, frame and time, for the caller to add fields to and pass to WriteDumpLine. */
+	FString BeginDumpRecord(const TCHAR* Type, double Time) const;
+	void WriteDumpLine(FString& Record);
+	/** Writes the record, or holds it until the end of the tick when the filter has to decide on its asset. */
+	void QueueDumpRecord(const UStreamableRenderAsset* Asset, FString&& Record, const FInFlightKey& Read, EDumpReadRole Role);
+	struct FPendingDumpRecord;
+	/** Writes a queued record, keeping DumpWrittenReads up to date. */
+	void WriteDumpRecord(FPendingDumpRecord& Pending);
+	void QueueDumpRequest(const FOnDemandDebugStreamingRequestParams& Event, const FAttribution& Attribution, double Time, uint32 DurationMs, EDumpRequestKind Kind);
+	void QueueDumpAbandoned(const FTrackedAsset& Tracked, double Now);
+	/** True once the asset has passed the filter in this dump, so its later records are written even if it stops passing. */
+	bool PassesDumpFilter(const FObjectKey& AssetKey);
+	/** The component's id in the dump, writing its comp record the first time. */
+	int32 GetDumpComponentId(const FObjectKey& Key, const FOverlayComponent& Entry, double Now);
+	void WriteDumpCameraRecord(double Now);
+	/** Writes the streaming assets, and the components near them, whose state has changed since they were last written. */
+	void UpdateDumpAssets(double Now);
+	void WriteDumpStatsRecord(double Now);
+
 	bool bEnabled = false;
 	FDelegateHandle EnabledCVarChangedHandle;
+	FDelegateHandle DumpCVarChangedHandle;
 	FDelegateHandle RequestEventHandle;
 	FDelegateHandle DebugDrawHandle;
 	FTSTicker::FDelegateHandle TickerHandle;
@@ -436,6 +489,85 @@ private:
 	uint64 NumCanceled = 0;
 	uint64 HttpBytes = 0;
 	uint64 CacheBytes = 0;
+
+	/** The ias.StreamingVisualizer.Dump file, while it is written. */
+	TUniquePtr<FArchive> DumpFile;
+	double DumpStartTime = 0.0;
+	double DumpNextCameraTime = 0.0;
+	double DumpNextStatsTime = 0.0;
+	double DumpNextFlushTime = 0.0;
+	/** FilterSerial the dump last wrote a filter record for. */
+	uint32 DumpFilterSerial = 0;
+	/** Records made this tick whose asset the filter decides once the tick's components are gathered. */
+	struct FPendingDumpRecord
+	{
+		FObjectKey Asset;
+		FString Record;
+		FInFlightKey Read;
+		EDumpReadRole Role = EDumpReadRole::None;
+	};
+	TArray<FPendingDumpRecord> PendingDumpRecords;
+	/**
+	 * Reads whose issue record was written and whose finish has not been, whatever the filter is now, with how many, as
+	 * identical concurrent reads share a key.
+	 */
+	TMap<FInFlightKey, int32> DumpWrittenReads;
+	/** Set when the dump starts, so requests already in flight get an issue record to go with their finish. */
+	bool bDumpBackfillPending = false;
+	/** Assets that have passed the filter since the dump started or the filter changed. */
+	TSet<FObjectKey> DumpedAssets;
+	/** Ids of the components the dump has written a comp record for. */
+	TMap<FObjectKey, int32> DumpComponentIds;
+	int32 NextDumpComponentId = 1;
+	/** Views drawn last frame, those being drawn this frame, and those in the last camera record. */
+	struct FDumpView
+	{
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		float FOV = 0.0f;
+	};
+	TArray<FDumpView> DumpViews;
+	TArray<FDumpView> DumpViewsThisFrame;
+	TArray<FDumpView> DumpWrittenViews;
+	/** The fields of an asset record that are compared to find a change. */
+	struct FDumpAssetValues
+	{
+		int32 Pending = 0;
+		int32 Sending = 0;
+		int32 ResidentLODs = 0;
+		int32 RequestedLODs = 0;
+		int32 WantedLODs = 0;
+		int32 LODBias = 0;
+		bool bForced = false;
+		TArray<int32, TInlineAllocator<16>> ComponentIds;
+
+		bool operator==(const FDumpAssetValues& Other) const
+		{
+			return Pending == Other.Pending && Sending == Other.Sending && ResidentLODs == Other.ResidentLODs
+				&& RequestedLODs == Other.RequestedLODs && WantedLODs == Other.WantedLODs && LODBias == Other.LODBias
+				&& bForced == Other.bForced && ComponentIds == Other.ComponentIds;
+		}
+	};
+	/** The streaming assets as last written, so an asset record is only written when one changes. */
+	struct FDumpAssetState
+	{
+		FString Path;
+		FDumpAssetValues Values;
+		uint64 UpdateSerial = 0;
+		bool bWritten = false;
+	};
+	TMap<FObjectKey, FDumpAssetState> DumpAssetStates;
+	/** Where the listed components were last written to be, their size, and whether they were rendered. */
+	struct FDumpComponentState
+	{
+		FVector Location = FVector::ZeroVector;
+		double Radius = 0.0;
+		bool bVisible = false;
+		uint64 UpdateSerial = 0;
+	};
+	TMap<FObjectKey, FDumpComponentState> DumpComponentStates;
+	/** Changed every UpdateDumpAssets, to find the assets and components it did not list. */
+	uint64 DumpUpdateSerial = 0;
 };
 
 } // namespace UE::IoStore

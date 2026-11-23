@@ -30,12 +30,20 @@
 #include "Engine/TextureCubeArray.h"
 #include "Engine/VolumeTexture.h"
 #include "GameFramework/Actor.h"
+#include "Containers/StringConv.h"
 #include "HAL/CriticalSection.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformProperties.h"
 #include "HAL/PlatformTime.h"
 #include "Materials/Material.h"
+#include "Math/RotationMatrix.h"
 #include "Logging/LogMacros.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "Misc/PersistentCVarSettings.h"
 #include "Misc/ScopeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -130,6 +138,24 @@ static FAutoConsoleVariableRef CVar_IasStreamingVisualizerFilter(
 	TEXT("labels and minimap only show meshes whose actor name or class path, or the path of one of whose textures or meshes, ")
 	TEXT("contains one of them, and the HUD table only lists the textures and meshes of those meshes and assets whose path ")
 	TEXT("contains one.")
+);
+
+static bool GIasStreamingVisualizerDump = false;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerDump(
+	TEXT("ias.StreamingVisualizer.Dump"),
+	GIasStreamingVisualizerDump,
+	TEXT("Writes what the streaming visualizer tracks to IasStreamingDump-<date>.jsonl in the log folder, one JSON record per ")
+	TEXT("line: IAS requests with their assets and streaming state, the components using those assets, and the views. Works ")
+	TEXT("with ias.StreamingVisualizer on or off, and only writes what ias.StreamingVisualizer.Filter lets through.")
+);
+
+static float GIasStreamingVisualizerDumpCameraSeconds = 0.25f;
+static FAutoConsoleVariableRef CVar_IasStreamingVisualizerDumpCameraSeconds(
+	TEXT("ias.StreamingVisualizer.Dump.CameraSeconds"),
+	GIasStreamingVisualizerDumpCameraSeconds,
+	TEXT("Seconds between the dump's camera records, which are only written when a view has moved, turned or zoomed since. ")
+	TEXT("0 checks every frame, and a negative value writes none. The streaming assets and the components near them are ")
+	TEXT("written whenever they change, whatever this is.")
 );
 
 // Saved settings are always excluded from shipping builds, even if UE_IAX_DEBUG_EVENTS_ENABLED is turned on there.
@@ -328,6 +354,7 @@ static void DrawCanvasText(UCanvas* Canvas, const UFont* Font, const FString& Te
 FIoStoreOnDemandStreamingVisualizer::FIoStoreOnDemandStreamingVisualizer()
 {
 	EnabledCVarChangedHandle = CVar_IasStreamingVisualizer->OnChangedDelegate().AddRaw(this, &FIoStoreOnDemandStreamingVisualizer::OnEnabledChanged);
+	DumpCVarChangedHandle = CVar_IasStreamingVisualizerDump->OnChangedDelegate().AddRaw(this, &FIoStoreOnDemandStreamingVisualizer::OnEnabledChanged);
 
 	// Always excluded from shipping builds, even if UE_IAX_DEBUG_EVENTS_ENABLED is turned on there.
 #if !UE_BUILD_SHIPPING
@@ -345,12 +372,15 @@ FIoStoreOnDemandStreamingVisualizer::FIoStoreOnDemandStreamingVisualizer()
 FIoStoreOnDemandStreamingVisualizer::~FIoStoreOnDemandStreamingVisualizer()
 {
 	CVar_IasStreamingVisualizer->OnChangedDelegate().Remove(EnabledCVarChangedHandle);
+	CVar_IasStreamingVisualizerDump->OnChangedDelegate().Remove(DumpCVarChangedHandle);
 	SetEnabled(false);
 }
 
 void FIoStoreOnDemandStreamingVisualizer::OnEnabledChanged(IConsoleVariable* Variable)
 {
-	SetEnabled(GIasStreamingVisualizer);
+	// The dump is written from the same tracking as the display, so either keeps it running.
+	SetEnabled(GIasStreamingVisualizer || GIasStreamingVisualizerDump);
+	SetDumping(bEnabled && GIasStreamingVisualizerDump);
 }
 
 void FIoStoreOnDemandStreamingVisualizer::SetEnabled(bool bInEnabled)
@@ -388,6 +418,9 @@ void FIoStoreOnDemandStreamingVisualizer::SetEnabled(bool bInEnabled)
 	}
 	else
 	{
+		// Before the totals are cleared, as the end record gives them.
+		SetDumping(false);
+
 		RemoveOnDemandDebugStreamingRequestListener(RequestEventHandle);
 		RequestEventHandle.Reset();
 
@@ -474,27 +507,16 @@ bool FIoStoreOnDemandStreamingVisualizer::Tick(float DeltaTime)
 
 	const double Now = FPlatformTime::Seconds();
 	UpdateFilter();
+	// Before any record of this tick, so the file shows the filter each record was decided by.
+	UpdateDumpFilter(Now);
 	IndexCreatedObjects();
 	ReattributeInFlightRequests(Now);
 	PruneAssetIndex(Now);
 	ProcessEvents(Now);
 	ResolveDeferredEvents(Now);
 	UpdateTrackedAssets(Now);
-	UpdateAssetNumbers();
-	// The views drawn last frame decide what the minimap covers. Keep the previous ones if nothing was drawn.
-	if (!MiniMapViewsThisFrame.IsEmpty())
-	{
-		Swap(MiniMapViews, MiniMapViewsThisFrame);
-		MiniMapViewsThisFrame.Reset();
-	}
-	// The labels and minimap draw from the same set of rendered components.
-	if (GIasStreamingVisualizerLabelsShow || GIasStreamingVisualizerMiniMapShow)
-	{
-		// TODO: GetAssetComponents returns nothing when FSimpleStreamableAssetManager is enabled, so no labels or minimap shapes are drawn then.
-		AddTrackedAssetComponents(Now);
-		GatherComponentAssets();
-		UpdateOverlayComponents(Now);
-	}
+	TickVisualizer(Now);
+	TickDump(Now);
 
 	CSV_CUSTOM_STAT(IasVisualizer, OverlayComponents, OverlayComponents.Num(), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(IasVisualizer, TrackedAssets, TrackedAssets.Num(), ECsvCustomStatOp::Set);
@@ -505,6 +527,25 @@ bool FIoStoreOnDemandStreamingVisualizer::Tick(float DeltaTime)
 	return true;
 }
 
+void FIoStoreOnDemandStreamingVisualizer::TickVisualizer(double Now)
+{
+	UpdateAssetNumbers();
+	// The views drawn last frame decide what the minimap covers. Keep the previous ones if nothing was drawn.
+	if (!MiniMapViewsThisFrame.IsEmpty())
+	{
+		Swap(MiniMapViews, MiniMapViewsThisFrame);
+		MiniMapViewsThisFrame.Reset();
+	}
+	// The labels and minimap draw from the same set of rendered components, which the dump records too.
+	if (GIasStreamingVisualizerLabelsShow || GIasStreamingVisualizerMiniMapShow || DumpFile)
+	{
+		// TODO: GetAssetComponents returns nothing when FSimpleStreamableAssetManager is enabled, so no labels or minimap shapes are drawn then.
+		AddTrackedAssetComponents(Now);
+		GatherComponentAssets();
+		UpdateOverlayComponents(Now);
+	}
+}
+
 void FIoStoreOnDemandStreamingVisualizer::OnDraw(UCanvas* Canvas, APlayerController* PlayerController)
 {
 	CSV_SCOPED_TIMING_STAT(IasVisualizer, OnDraw);
@@ -512,6 +553,23 @@ void FIoStoreOnDemandStreamingVisualizer::OnDraw(UCanvas* Canvas, APlayerControl
 
 	if (!Canvas)
 	{
+		return;
+	}
+
+	if (DumpFile && Canvas->SceneView && DumpViewsThisFrame.Num() < 8)
+	{
+		// From the view matrix, as ViewRotation is not set for game views.
+		const FSceneView& View = *Canvas->SceneView;
+		const FRotator Rotation = FRotationMatrix::MakeFromXZ(View.GetViewDirection(), View.GetViewUp()).Rotator();
+		DumpViewsThisFrame.Add({ View.ViewMatrices.GetViewOrigin(), Rotation, View.FOV });
+	}
+	// With only the dump on nothing is drawn, but the views still decide which components the minimap would cover.
+	if (!GIasStreamingVisualizer)
+	{
+		if (GIasStreamingVisualizerMiniMapShow && Canvas->SceneView && MiniMapViewsThisFrame.Num() < 8)
+		{
+			MiniMapViewsThisFrame.Add(Canvas->SceneView->ViewMatrices.GetViewOrigin());
+		}
 		return;
 	}
 
@@ -564,6 +622,7 @@ void FIoStoreOnDemandStreamingVisualizer::ProcessEvents(double Now)
 				Tracked.Asset = Attribution.Asset;
 				++Tracked.PendingIasRequests;
 			}
+			QueueDumpRequest(Event, Attribution, Now, 0, EDumpRequestKind::Live);
 			continue;
 		}
 
@@ -572,6 +631,7 @@ void FIoStoreOnDemandStreamingVisualizer::ProcessEvents(double Now)
 			if (FInFlightRequest* InFlight = InFlightRequests.Find(Key))
 			{
 				InFlight->Priority = Event.Priority;
+				QueueDumpRequest(Event, { Cast<UStreamableRenderAsset>(InFlight->Asset.ResolveObjectPtr()), InFlight->MipIndex }, Now, 0, EDumpRequestKind::Live);
 			}
 			continue;
 		}
@@ -604,6 +664,7 @@ void FIoStoreOnDemandStreamingVisualizer::ProcessEvents(double Now)
 			{
 				++SendingTracked->SendingIasRequests;
 			}
+			QueueDumpRequest(Event, { Cast<UStreamableRenderAsset>(InFlight->Asset.ResolveObjectPtr()), InFlight->MipIndex }, Now, 0, EDumpRequestKind::Live);
 			continue;
 		}
 
@@ -698,6 +759,7 @@ void FIoStoreOnDemandStreamingVisualizer::ProcessEvents(double Now)
 			continue;
 		}
 
+		QueueDumpRequest(Event, Attribution, Now, DurationMs, EDumpRequestKind::Live);
 		FinishEvent(Event, Attribution, Tracked, Now, DurationMs);
 	}
 
@@ -842,6 +904,7 @@ void FIoStoreOnDemandStreamingVisualizer::ReportAbandonedStreamIn(FTrackedAsset&
 	Recent.Status = EOnDemandDebugStreamingStatus::Canceled;
 	AddRecentEvent(MoveTemp(Recent));
 
+	QueueDumpAbandoned(Tracked, Now);
 	Abandoned = FAbandonedStreamIn();
 }
 
@@ -870,7 +933,9 @@ void FIoStoreOnDemandStreamingVisualizer::ResolveDeferredEvents(double Now)
 	DeferredEvents.RemoveAt(0, NumToResolve, EAllowShrinking::No);
 	for (const FDeferredEvent& Deferred : Events)
 	{
-		FinishEvent(Deferred.Event, Attribute(Deferred.Event, Now), nullptr, Now, Deferred.DurationMs);
+		const FAttribution Attribution = Attribute(Deferred.Event, Now);
+		QueueDumpRequest(Deferred.Event, Attribution, Deferred.Time, Deferred.DurationMs, EDumpRequestKind::Deferred);
+		FinishEvent(Deferred.Event, Attribution, nullptr, Now, Deferred.DurationMs);
 	}
 }
 
@@ -910,6 +975,7 @@ void FIoStoreOnDemandStreamingVisualizer::ReattributeInFlightRequests(double Now
 		Tracked.Asset = Attribution.Asset;
 		Tracked.PendingIasRequests += InFlight.Count;
 		Tracked.SendingIasRequests += InFlight.NumSending;
+		QueueDumpRequest(Event, Attribution, Now, 0, EDumpRequestKind::Reattributed);
 	}
 }
 
@@ -1817,6 +1883,9 @@ void FIoStoreOnDemandStreamingVisualizer::RemoveOverlayComponent(const FObjectKe
 	}
 	ColoredComponents.Remove(Key);
 	OverlayComponents.Remove(Key);
+	// A component found again gets a new id and comp record, as its mesh or materials may have changed meanwhile.
+	DumpComponentIds.Remove(Key);
+	DumpComponentStates.Remove(Key);
 }
 
 void FIoStoreOnDemandStreamingVisualizer::UpdateOverlayColor(FOverlayComponent& Entry, double Now)
@@ -3559,6 +3628,794 @@ void FIoStoreOnDemandStreamingVisualizer::DrawHudLines(UCanvas* Canvas, const FH
 		}
 		Position.Y += LineHeight;
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Dump: the records ias.StreamingVisualizer.Dump writes, one JSON object per line.
+
+namespace StreamingVisualizer::Dump
+{
+
+/** Changed when a record's fields change meaning, so a reader can tell which layout a file has. */
+static constexpr int32 Version = 1;
+
+static constexpr double StatsSeconds = 1.0;
+
+static constexpr double FlushSeconds = 1.0;
+
+/** Components listed per asset in an asset record, the nearest. Shared textures can be used by thousands. */
+static constexpr int32 MaxComponentsPerAsset = 16;
+
+/** Movement in centimeters, and turns or zooms in degrees, below which a camera or component record is not written again. */
+static constexpr double CameraMoveThreshold = 10.0;
+static constexpr float CameraTurnThreshold = 0.5f;
+static constexpr double ComponentMoveThreshold = 100.0;
+
+static void AppendString(FString& Out, FStringView Text)
+{
+	Out.AppendChar(TEXT('"'));
+	for (TCHAR Character : Text)
+	{
+		switch (Character)
+		{
+		case TEXT('"'):
+			Out.Append(TEXT("\\\""));
+			break;
+		case TEXT('\\'):
+			Out.Append(TEXT("\\\\"));
+			break;
+		case TEXT('\n'):
+			Out.Append(TEXT("\\n"));
+			break;
+		case TEXT('\r'):
+			Out.Append(TEXT("\\r"));
+			break;
+		case TEXT('\t'):
+			Out.Append(TEXT("\\t"));
+			break;
+		default:
+			if (uint32(Character) < 0x20)
+			{
+				Out.Appendf(TEXT("\\u%04x"), uint32(Character));
+			}
+			else
+			{
+				Out.AppendChar(Character);
+			}
+			break;
+		}
+	}
+	Out.AppendChar(TEXT('"'));
+}
+
+static void AppendStringField(FString& Out, const TCHAR* Key, FStringView Text)
+{
+	Out.Appendf(TEXT(",\"%s\":"), Key);
+	AppendString(Out, Text);
+}
+
+/** Positions are written in whole centimeters. */
+static void AppendVectorField(FString& Out, const TCHAR* Key, const FVector& Vector)
+{
+	Out.Appendf(TEXT(",\"%s\":[%.0f,%.0f,%.0f]"), Key, Vector.X, Vector.Y, Vector.Z);
+}
+
+static void AppendIntArrayField(FString& Out, const TCHAR* Key, TConstArrayView<int32> Values)
+{
+	Out.Appendf(TEXT(",\"%s\":["), Key);
+	for (int32 Index = 0; Index < Values.Num(); ++Index)
+	{
+		Out.Appendf(TEXT("%s%d"), Index == 0 ? TEXT("") : TEXT(","), Values[Index]);
+	}
+	Out.AppendChar(TEXT(']'));
+}
+
+/** Lower case names that stay the same, unlike the HUD's. */
+static const TCHAR* GetStatusName(EOnDemandDebugStreamingStatus Status)
+{
+	switch (Status)
+	{
+	case EOnDemandDebugStreamingStatus::Issued:
+		return TEXT("issued");
+	case EOnDemandDebugStreamingStatus::SendingHttp:
+		return TEXT("sending");
+	case EOnDemandDebugStreamingStatus::CompletedHttp:
+		return TEXT("http");
+	case EOnDemandDebugStreamingStatus::CompletedCache:
+		return TEXT("cache");
+	case EOnDemandDebugStreamingStatus::Failed:
+		return TEXT("failed");
+	case EOnDemandDebugStreamingStatus::Canceled:
+		return TEXT("canceled");
+	case EOnDemandDebugStreamingStatus::PriorityChanged:
+		return TEXT("priority");
+	default:
+		return TEXT("unknown");
+	}
+}
+
+static const TCHAR* GetQualitySlotName(UE::Analytics::Streaming::EStreamingQualitySlot Slot)
+{
+	using UE::Analytics::Streaming::EStreamingQualitySlot;
+	static_assert(int32(EStreamingQualitySlot::Num) == 3, "Name the new EStreamingQualitySlot value here, for the dump");
+	switch (Slot)
+	{
+	case EStreamingQualitySlot::RenderTextureAssets:
+		return TEXT("textures");
+	case EStreamingQualitySlot::RenderStaticMeshAssets:
+		return TEXT("staticmeshes");
+	case EStreamingQualitySlot::RenderSkeletalMeshAssets:
+		return TEXT("skeletalmeshes");
+	default:
+		return TEXT("unknown");
+	}
+}
+
+/** The detail levels (mips or LODs) the asset has and the texture streamer wants, and what forces or biases them. */
+static void AppendAssetStateField(FString& Out, const UStreamableRenderAsset& Asset)
+{
+	const FStreamableRenderResourceState State = Asset.GetStreamableResourceState();
+	Out.Appendf(TEXT(",\"as\":{\"res\":%d,\"req\":%d,\"want\":%d,\"max\":%d,\"nonstream\":%d,\"forced\":%d,\"group\":%d,\"bias\":%d"),
+		int32(State.NumResidentLODs), int32(State.NumRequestedLODs), int32(Asset.GetCachedNumWantedLODs()), int32(State.MaxNumLODs),
+		int32(State.NumNonStreamingLODs), Asset.ShouldMipLevelsBeForcedResident() ? 1 : 0, Asset.GetLODGroupForStreaming(), Asset.GetCachedLODBias());
+	Out.AppendChar(TEXT('}'));
+}
+
+/** Seconds since the asset was last rendered. Kept out of the "as" object, which is compared to find changes. */
+static void AppendRenderTimeField(FString& Out, const UStreamableRenderAsset& Asset)
+{
+	// In FApp::GetCurrentTime's clock, and not set until the asset has been rendered. It can be ahead of the current
+	// time, which the texture streamer counts as just rendered, as here.
+	const float LastRenderTime = Asset.GetLastRenderTimeForStreaming();
+	if (LastRenderTime > 0.0f)
+	{
+		Out.Appendf(TEXT(",\"rendered\":%.2f"), FMath::Max(0.0, FApp::GetCurrentTime() - double(LastRenderTime)));
+	}
+}
+
+} // namespace StreamingVisualizer::Dump
+
+void FIoStoreOnDemandStreamingVisualizer::SetDumping(bool bInDumping)
+{
+	using namespace StreamingVisualizer;
+
+	if (bInDumping == DumpFile.IsValid())
+	{
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	if (bInDumping)
+	{
+		// With milliseconds, so a dump stopped and started again in the same second does not overwrite the first.
+		const FString Path = FPaths::ProjectLogDir() / FString::Printf(TEXT("IasStreamingDump-%s.jsonl"), *FDateTime::Now().ToString(TEXT("%Y.%m.%d-%H.%M.%S.%s")));
+		// Readable while it is written, so a run can be checked as it goes.
+		DumpFile.Reset(IFileManager::Get().CreateFileWriter(*Path, FILEWRITE_AllowRead));
+		if (!DumpFile)
+		{
+			UE_LOGF(LogIasStreamingVisualizer, Warning, "Could not create the IAS streaming dump file %ls.", *Path);
+			return;
+		}
+		DumpStartTime = Now;
+		DumpNextCameraTime = Now;
+		DumpNextStatsTime = Now + Dump::StatsSeconds;
+		// So the first tick writes a filter record, and the requests already in flight.
+		DumpFilterSerial = 0;
+		bDumpBackfillPending = true;
+
+		FString Record = BeginDumpRecord(TEXT("start"), Now);
+		Record.Appendf(TEXT(",\"v\":%d"), Dump::Version);
+		Dump::AppendStringField(Record, TEXT("engine"), FEngineVersion::Current().ToString());
+		Dump::AppendStringField(Record, TEXT("build"), FApp::GetBuildVersion());
+		Dump::AppendStringField(Record, TEXT("platform"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
+		// The settings that shape what streams and what the dump sees, so runs can be compared.
+		static const TCHAR* const SettingNames[] =
+		{
+			TEXT("ias.HttpRateLimitKiBPerSecond"),
+			TEXT("iax.HttpSortRequestsByType"),
+			TEXT("r.Streaming.PoolSize"),
+			TEXT("r.Streaming.HiddenPrimitiveScale"),
+			TEXT("r.Streaming.Texture.IoDispatcherPriority"),
+			TEXT("r.Streaming.Texture.PrioritizedIoDispatcherPriority"),
+			TEXT("ias.StreamingVisualizer.Labels.Show"),
+			TEXT("ias.StreamingVisualizer.MiniMap.Show"),
+			TEXT("ias.StreamingVisualizer.Dump.CameraSeconds"),
+		};
+		Record.Append(TEXT(",\"cvars\":{"));
+		bool bFirstSetting = true;
+		for (const TCHAR* SettingName : SettingNames)
+		{
+			if (const IConsoleVariable* Setting = IConsoleManager::Get().FindConsoleVariable(SettingName))
+			{
+				Record.Append(bFirstSetting ? TEXT("") : TEXT(","));
+				bFirstSetting = false;
+				Dump::AppendString(Record, SettingName);
+				Record.AppendChar(TEXT(':'));
+				Dump::AppendString(Record, Setting->GetString());
+			}
+		}
+		Record.AppendChar(TEXT('}'));
+		WriteDumpLine(Record);
+		UE_LOGF(LogIasStreamingVisualizer, Display, "IAS streaming dump started: %ls", *FPaths::ConvertRelativePathToFull(Path));
+	}
+	else
+	{
+		WriteDumpStatsRecord(Now);
+		FString Record = BeginDumpRecord(TEXT("end"), Now);
+		WriteDumpLine(Record);
+		DumpFile->Close();
+		DumpFile.Reset();
+
+		// Records only wait for the filter within a tick, and the dump is stopped between ticks, so none are lost here.
+		PendingDumpRecords.Empty();
+		DumpWrittenReads.Empty();
+		DumpedAssets.Empty();
+		DumpComponentIds.Empty();
+		NextDumpComponentId = 1;
+		DumpViews.Empty();
+		DumpViewsThisFrame.Empty();
+		DumpWrittenViews.Empty();
+		DumpAssetStates.Empty();
+		DumpComponentStates.Empty();
+		UE_LOGF(LogIasStreamingVisualizer, Display, "IAS streaming dump finished.");
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::TickDump(double Now)
+{
+	using namespace StreamingVisualizer;
+
+	if (!DumpFile)
+	{
+		return;
+	}
+
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, TickDump);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_TickDump);
+
+	// Requests already in flight when the dump started, so their finishes have an issue to go with. With a filter, the
+	// catch-up below writes those of the assets that pass.
+	if (bDumpBackfillPending)
+	{
+		bDumpBackfillPending = false;
+		if (FilterFragments.IsEmpty())
+		{
+			for (const TPair<FInFlightKey, FInFlightRequest>& Pair : InFlightRequests)
+			{
+				// Identical reads share the key, so only the ones whose issue is not written yet.
+				const int32 NumMissing = Pair.Value.Count - DumpWrittenReads.FindRef(Pair.Key);
+				if (Pair.Value.IssueTime < Now && NumMissing > 0)
+				{
+					QueueDumpLateRequest(Pair.Key, Pair.Value, NumMissing);
+				}
+			}
+		}
+	}
+
+	if (!FilterFragments.IsEmpty())
+	{
+		CSV_SCOPED_TIMING_STAT(IasVisualizer, DumpFilterRecords);
+
+		// Components gathered since the events were processed this tick can let more assets through.
+		HudFilterMatches.Reset();
+
+		// An asset that first passes now has its requests already in flight written first, so its records start with them.
+		TArray<FPendingDumpRecord> TickRecords;
+		Swap(TickRecords, PendingDumpRecords);
+		// Issues made this tick and not yet decided, so the catch-up does not write them a second time.
+		TMap<FInFlightKey, int32> TickIssues;
+		for (const FPendingDumpRecord& Pending : TickRecords)
+		{
+			if (Pending.Role == EDumpReadRole::Issue)
+			{
+				++TickIssues.FindOrAdd(Pending.Read);
+			}
+		}
+		for (const TPair<FInFlightKey, FInFlightRequest>& Pair : InFlightRequests)
+		{
+			const FInFlightRequest& InFlight = Pair.Value;
+			if (InFlight.Asset == FObjectKey() || InFlight.IssueTime >= Now || DumpedAssets.Contains(InFlight.Asset))
+			{
+				continue;
+			}
+			// Identical reads share the key, so only the ones whose issue is neither written nor about to be.
+			const int32 NumMissing = InFlight.Count - DumpWrittenReads.FindRef(Pair.Key) - TickIssues.FindRef(Pair.Key);
+			if (NumMissing > 0 && PassesFilter(InFlight.Asset))
+			{
+				QueueDumpLateRequest(Pair.Key, InFlight, NumMissing);
+			}
+		}
+		PendingDumpRecords.Append(MoveTemp(TickRecords));
+
+		// Decided after one tick, so a finished request whose matching component is gathered later is dropped (dump without a
+		// filter to keep it). To keep it here: hold records a few seconds, skip held reads in the catch-up, have readers sort by "s".
+		for (FPendingDumpRecord& Pending : PendingDumpRecords)
+		{
+			// A read whose issue was written is finished in the file too, even if the filter changed since.
+			const bool bFinishesWrittenRead = Pending.Role == EDumpReadRole::Finish && DumpWrittenReads.Contains(Pending.Read);
+			if (bFinishesWrittenRead || PassesDumpFilter(Pending.Asset))
+			{
+				WriteDumpRecord(Pending);
+			}
+		}
+		PendingDumpRecords.Reset();
+	}
+
+	if (!DumpViewsThisFrame.IsEmpty())
+	{
+		Swap(DumpViews, DumpViewsThisFrame);
+		DumpViewsThisFrame.Reset();
+	}
+	if (GIasStreamingVisualizerDumpCameraSeconds >= 0.0f && Now >= DumpNextCameraTime)
+	{
+		DumpNextCameraTime = Now + double(GIasStreamingVisualizerDumpCameraSeconds);
+		WriteDumpCameraRecord(Now);
+	}
+	UpdateDumpAssets(Now);
+	if (Now >= DumpNextStatsTime)
+	{
+		DumpNextStatsTime = Now + Dump::StatsSeconds;
+		WriteDumpStatsRecord(Now);
+	}
+
+	// Once a second, so a run that crashes or is killed keeps all but its last second. Every tick cost 4-5 ms a frame on
+	// Switch, where the file is written to the host PC.
+	if (Now >= DumpNextFlushTime)
+	{
+		CSV_SCOPED_TIMING_STAT(IasVisualizer, DumpFlush);
+		DumpNextFlushTime = Now + Dump::FlushSeconds;
+		DumpFile->Flush();
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateDumpFilter(double Now)
+{
+	using namespace StreamingVisualizer;
+
+	if (!DumpFile || DumpFilterSerial == FilterSerial)
+	{
+		return;
+	}
+	DumpFilterSerial = FilterSerial;
+	// Assets the old filter let through are decided again.
+	DumpedAssets.Reset();
+	FString Record = BeginDumpRecord(TEXT("filter"), Now);
+	Dump::AppendStringField(Record, TEXT("filter"), FString::Join(FilterFragments, TEXT("+")));
+	WriteDumpLine(Record);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::QueueDumpLateRequest(const FInFlightKey& Key, const FInFlightRequest& InFlight, int32 NumReads)
+{
+	FOnDemandDebugStreamingRequestParams Event;
+	Event.ChunkId = Key.ChunkId;
+	Event.Offset = Key.Offset;
+	Event.Size = Key.Size;
+	Event.HttpRequestId = InFlight.HttpRequestId;
+	Event.HttpRangeMin = InFlight.HttpRangeMin;
+	Event.HttpRangeMax = InFlight.HttpRangeMax;
+	Event.Priority = InFlight.Priority;
+	// One record per read, as identical reads share the key.
+	for (int32 ReadIndex = 0; ReadIndex < NumReads; ++ReadIndex)
+	{
+		QueueDumpRequest(Event, { Cast<UStreamableRenderAsset>(InFlight.Asset.ResolveObjectPtr()), InFlight.MipIndex }, InFlight.IssueTime, 0, EDumpRequestKind::Late);
+	}
+}
+
+FString FIoStoreOnDemandStreamingVisualizer::BeginDumpRecord(const TCHAR* Type, double Time) const
+{
+	return FString::Printf(TEXT("{\"t\":\"%s\",\"f\":%llu,\"s\":%.3f"), Type, uint64(GFrameCounter), Time - DumpStartTime);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::WriteDumpLine(FString& Record)
+{
+	Record.Append(TEXT("}\n"));
+	const FTCHARToUTF8 Utf8(*Record);
+	DumpFile->Serialize(const_cast<void*>(static_cast<const void*>(Utf8.Get())), Utf8.Length());
+}
+
+void FIoStoreOnDemandStreamingVisualizer::QueueDumpRecord(const UStreamableRenderAsset* Asset, FString&& Record, const FInFlightKey& Read, EDumpReadRole Role)
+{
+	FPendingDumpRecord Pending{ FObjectKey(Asset), MoveTemp(Record), Read, Role };
+	if (FilterFragments.IsEmpty())
+	{
+		WriteDumpRecord(Pending);
+		return;
+	}
+	PendingDumpRecords.Add(MoveTemp(Pending));
+}
+
+void FIoStoreOnDemandStreamingVisualizer::WriteDumpRecord(FPendingDumpRecord& Pending)
+{
+	WriteDumpLine(Pending.Record);
+	if (Pending.Role == EDumpReadRole::Issue)
+	{
+		++DumpWrittenReads.FindOrAdd(Pending.Read);
+	}
+	else if (Pending.Role == EDumpReadRole::Finish)
+	{
+		int32* NumWritten = DumpWrittenReads.Find(Pending.Read);
+		if (NumWritten && --*NumWritten <= 0)
+		{
+			DumpWrittenReads.Remove(Pending.Read);
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::QueueDumpRequest(const FOnDemandDebugStreamingRequestParams& Event, const FAttribution& Attribution, double Time, uint32 DurationMs, EDumpRequestKind Kind)
+{
+	using namespace StreamingVisualizer;
+
+	if (!DumpFile)
+	{
+		return;
+	}
+
+	FString Record = BeginDumpRecord(TEXT("req"), Time);
+	Dump::AppendStringField(Record, TEXT("st"), Kind == EDumpRequestKind::Reattributed ? TEXT("reattributed") : Dump::GetStatusName(Event.Status));
+	if (Kind == EDumpRequestKind::Deferred)
+	{
+		Record.Append(TEXT(",\"deferred\":1"));
+	}
+	else if (Kind == EDumpRequestKind::Late)
+	{
+		Record.Append(TEXT(",\"late\":1"));
+	}
+
+	if (Attribution.Asset)
+	{
+		Dump::AppendStringField(Record, TEXT("a"), Attribution.Asset->GetPathName());
+		if (Attribution.MipIndex != INDEX_NONE)
+		{
+			Record.Appendf(TEXT(",\"mip\":%d"), Attribution.MipIndex);
+		}
+	}
+	else
+	{
+		const TWeakObjectPtr<UPackage>* WeakPackage = PackagesById.Find(GetPackageId(Event.ChunkId));
+		if (const UPackage* Package = WeakPackage ? WeakPackage->Get() : nullptr)
+		{
+			Dump::AppendStringField(Record, TEXT("pkg"), Package->GetName());
+		}
+	}
+	Dump::AppendStringField(Record, TEXT("chunk"), LexToString(Event.ChunkId));
+	Dump::AppendStringField(Record, TEXT("ct"), LexToString(Event.ChunkId.GetChunkType()));
+	// Sending events carry the HTTP range instead.
+	if (Event.Size > 0)
+	{
+		Record.Appendf(TEXT(",\"off\":%llu,\"size\":%llu"), Event.Offset, Event.Size);
+	}
+
+	const bool bIssued = Event.Status == EOnDemandDebugStreamingStatus::Issued;
+	if (Kind != EDumpRequestKind::Reattributed)
+	{
+		if (Event.HttpRequestId != 0)
+		{
+			Record.Appendf(TEXT(",\"http\":%u"), Event.HttpRequestId);
+		}
+		if (Event.HttpRangeMax > Event.HttpRangeMin)
+		{
+			Record.Appendf(TEXT(",\"rng\":[%u,%u]"), Event.HttpRangeMin, Event.HttpRangeMax);
+		}
+		if (bIssued || Event.Status == EOnDemandDebugStreamingStatus::PriorityChanged)
+		{
+			Record.Appendf(TEXT(",\"pri\":%d"), Event.Priority);
+		}
+		if (!bIssued && Event.Status != EOnDemandDebugStreamingStatus::SendingHttp && Event.Status != EOnDemandDebugStreamingStatus::PriorityChanged)
+		{
+			Record.Appendf(TEXT(",\"ms\":%u"), DurationMs);
+		}
+	}
+	// What the streamer wanted of the asset when it asked for the data.
+	if (Attribution.Asset && (bIssued || Kind == EDumpRequestKind::Reattributed))
+	{
+		Dump::AppendAssetStateField(Record, *Attribution.Asset);
+		Dump::AppendRenderTimeField(Record, *Attribution.Asset);
+	}
+
+	const bool bFinished = Event.Status == EOnDemandDebugStreamingStatus::CompletedHttp || Event.Status == EOnDemandDebugStreamingStatus::CompletedCache
+		|| Event.Status == EOnDemandDebugStreamingStatus::Failed || Event.Status == EOnDemandDebugStreamingStatus::Canceled;
+	const EDumpReadRole Role = Kind == EDumpRequestKind::Reattributed ? EDumpReadRole::None
+		: bIssued ? EDumpReadRole::Issue : bFinished ? EDumpReadRole::Finish : EDumpReadRole::None;
+	QueueDumpRecord(Attribution.Asset, MoveTemp(Record), { Event.ChunkId, Event.Offset, Event.Size }, Role);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::QueueDumpAbandoned(const FTrackedAsset& Tracked, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	if (!DumpFile)
+	{
+		return;
+	}
+
+	const FAbandonedStreamIn& Abandoned = Tracked.Abandoned;
+	const UStreamableRenderAsset* Asset = Tracked.Asset.Get();
+	FString Record = BeginDumpRecord(TEXT("abandon"), Now);
+	if (Asset)
+	{
+		Dump::AppendStringField(Record, TEXT("a"), Asset->GetPathName());
+	}
+	Dump::AppendIntArrayField(Record, TEXT("canceled"), Abandoned.CanceledMips);
+	Dump::AppendIntArrayField(Record, TEXT("dropped"), Abandoned.DroppedMips);
+	Record.Appendf(TEXT(",\"other\":%d,\"bytes\":%llu,\"ms\":%.0f"), Abandoned.NumOtherCanceled, Abandoned.DroppedBytes,
+		FMath::Max(0.0, (Abandoned.LastActivityTime - Abandoned.StartTime) * 1000.0));
+	QueueDumpRecord(Asset, MoveTemp(Record), FInFlightKey(), EDumpReadRole::None);
+}
+
+bool FIoStoreOnDemandStreamingVisualizer::PassesDumpFilter(const FObjectKey& AssetKey)
+{
+	if (FilterFragments.IsEmpty() || DumpedAssets.Contains(AssetKey))
+	{
+		return true;
+	}
+	if (AssetKey == FObjectKey() || !PassesFilter(AssetKey))
+	{
+		return false;
+	}
+	DumpedAssets.Add(AssetKey);
+	return true;
+}
+
+int32 FIoStoreOnDemandStreamingVisualizer::GetDumpComponentId(const FObjectKey& Key, const FOverlayComponent& Entry, double Now)
+{
+	using namespace StreamingVisualizer;
+
+	if (const int32* ExistingId = DumpComponentIds.Find(Key))
+	{
+		return *ExistingId;
+	}
+	const int32 Id = NextDumpComponentId++;
+	DumpComponentIds.Add(Key, Id);
+
+	const UPrimitiveComponent* Component = Entry.Component.Get();
+	FString Record = BeginDumpRecord(TEXT("comp"), Now);
+	Record.Appendf(TEXT(",\"id\":%d"), Id);
+	if (Component)
+	{
+		Dump::AppendStringField(Record, TEXT("path"), Component->GetPathName());
+		if (const AActor* Owner = Component->GetOwner())
+		{
+			Dump::AppendStringField(Record, TEXT("owner"), Owner->GetName());
+			Dump::AppendStringField(Record, TEXT("class"), Owner->GetClass()->GetPathName());
+		}
+		if (const UStreamableRenderAsset* MeshAsset = Overlay::GetComponentMesh(*Component))
+		{
+			Dump::AppendStringField(Record, TEXT("mesh"), MeshAsset->GetPathName());
+		}
+		Dump::AppendVectorField(Record, TEXT("o"), Component->Bounds.Origin);
+		Dump::AppendVectorField(Record, TEXT("e"), Component->Bounds.BoxExtent);
+	}
+	Record.Append(TEXT(",\"assets\":["));
+	bool bFirstAsset = true;
+	for (const TWeakObjectPtr<UStreamableRenderAsset>& WeakAsset : Entry.Assets)
+	{
+		if (const UStreamableRenderAsset* Asset = WeakAsset.Get())
+		{
+			if (!bFirstAsset)
+			{
+				Record.AppendChar(TEXT(','));
+			}
+			bFirstAsset = false;
+			Dump::AppendString(Record, Asset->GetPathName());
+		}
+	}
+	Record.AppendChar(TEXT(']'));
+	WriteDumpLine(Record);
+	return Id;
+}
+
+void FIoStoreOnDemandStreamingVisualizer::WriteDumpCameraRecord(double Now)
+{
+	using namespace StreamingVisualizer;
+
+	// Only when a view moved, turned or zoomed, or a split screen view came or went.
+	bool bChanged = DumpViews.Num() != DumpWrittenViews.Num();
+	for (int32 ViewIndex = 0; !bChanged && ViewIndex < DumpViews.Num(); ++ViewIndex)
+	{
+		const FDumpView& View = DumpViews[ViewIndex];
+		const FDumpView& Written = DumpWrittenViews[ViewIndex];
+		bChanged = FVector::DistSquared(View.Location, Written.Location) > FMath::Square(Dump::CameraMoveThreshold)
+			|| !View.Rotation.Equals(Written.Rotation, Dump::CameraTurnThreshold) || FMath::Abs(View.FOV - Written.FOV) > Dump::CameraTurnThreshold;
+	}
+	if (!bChanged)
+	{
+		return;
+	}
+	DumpWrittenViews = DumpViews;
+
+	FString Record = BeginDumpRecord(TEXT("cam"), Now);
+	Record.Append(TEXT(",\"views\":["));
+	for (int32 ViewIndex = 0; ViewIndex < DumpViews.Num(); ++ViewIndex)
+	{
+		const FDumpView& View = DumpViews[ViewIndex];
+		Record.Appendf(TEXT("%s{\"loc\":[%.0f,%.0f,%.0f],\"rot\":[%.1f,%.1f,%.1f],\"fov\":%.1f}"), ViewIndex == 0 ? TEXT("") : TEXT(","),
+			View.Location.X, View.Location.Y, View.Location.Z, View.Rotation.Pitch, View.Rotation.Yaw, View.Rotation.Roll, View.FOV);
+	}
+	Record.AppendChar(TEXT(']'));
+	WriteDumpLine(Record);
+}
+
+void FIoStoreOnDemandStreamingVisualizer::UpdateDumpAssets(double Now)
+{
+	using namespace StreamingVisualizer;
+
+	CSV_SCOPED_TIMING_STAT(IasVisualizer, UpdateDumpAssets);
+	TRACE_CPUPROFILER_EVENT_SCOPE(IasVisualizer_UpdateDumpAssets);
+
+	// Each streaming asset with its nearest components, which says what was around the view and what the streamer wanted.
+	// Checked every tick but written only when it changes, so nothing is lost between samples and nothing is repeated.
+	struct FViewComponent
+	{
+		FObjectKey Key;
+		FOverlayComponent* Entry = nullptr;
+		double DistanceSquared = 0.0;
+	};
+	TArray<FViewComponent> AssetComponents;
+	FDumpAssetValues Values;
+	// To the nearest view, so split screen views each keep the components near them.
+	auto GetViewDistanceSquared = [this](const FVector& Location)
+	{
+		double NearestSquared = DumpViews.IsEmpty() ? 0.0 : TNumericLimits<double>::Max();
+		for (const FDumpView& View : DumpViews)
+		{
+			NearestSquared = FMath::Min(NearestSquared, FVector::DistSquared(Location, View.Location));
+		}
+		return NearestSquared;
+	};
+	++DumpUpdateSerial;
+
+	for (const TPair<FObjectKey, FTrackedAsset>& Pair : TrackedAssets)
+	{
+		const UStreamableRenderAsset* Asset = Pair.Value.Asset.Get();
+		if (!Asset || !PassesDumpFilter(Pair.Key))
+		{
+			continue;
+		}
+
+		AssetComponents.Reset();
+		if (const TArray<FObjectKey, TInlineAllocator<4>>* Components = ComponentsByAsset.Find(Pair.Key))
+		{
+			for (const FObjectKey& ComponentKey : *Components)
+			{
+				FOverlayComponent* Entry = OverlayComponents.Find(ComponentKey);
+				const UPrimitiveComponent* Component = Entry ? Entry->Component.Get() : nullptr;
+				if (!Component || !PassesFilter(*Entry))
+				{
+					continue;
+				}
+				AssetComponents.Add({ ComponentKey, Entry, GetViewDistanceSquared(Component->Bounds.Origin) });
+			}
+		}
+		// Only the nearest are kept when there are too many. Their order does not matter, as their ids are sorted below.
+		const int32 NumComponents = AssetComponents.Num();
+		if (NumComponents > Dump::MaxComponentsPerAsset)
+		{
+			Algo::Sort(AssetComponents, [](const FViewComponent& A, const FViewComponent& B)
+			{
+				return A.DistanceSquared < B.DistanceSquared;
+			});
+			AssetComponents.SetNum(Dump::MaxComponentsPerAsset, EAllowShrinking::No);
+		}
+
+		// The values compared to find a change, kept as numbers since formatting them every tick costs milliseconds on
+		// consoles. Ids sorted, so a change in which are nearest is a change but a change in their order is not.
+		const FStreamableRenderResourceState ResourceState = Asset->GetStreamableResourceState();
+		Values.Pending = Pair.Value.PendingIasRequests;
+		Values.Sending = Pair.Value.SendingIasRequests;
+		Values.ResidentLODs = ResourceState.NumResidentLODs;
+		Values.RequestedLODs = ResourceState.NumRequestedLODs;
+		Values.WantedLODs = Asset->GetCachedNumWantedLODs();
+		Values.LODBias = Asset->GetCachedLODBias();
+		Values.bForced = Asset->ShouldMipLevelsBeForcedResident();
+		Values.ComponentIds.Reset();
+		for (const FViewComponent& ViewComponent : AssetComponents)
+		{
+			Values.ComponentIds.Add(GetDumpComponentId(ViewComponent.Key, *ViewComponent.Entry, Now));
+		}
+		Values.ComponentIds.Sort();
+
+		FDumpAssetState& State = DumpAssetStates.FindOrAdd(Pair.Key);
+		State.UpdateSerial = DumpUpdateSerial;
+		if (!State.bWritten || !(State.Values == Values))
+		{
+			if (State.Path.IsEmpty())
+			{
+				State.Path = Asset->GetPathName();
+			}
+			FString Record = BeginDumpRecord(TEXT("asset"), Now);
+			Dump::AppendStringField(Record, TEXT("a"), State.Path);
+			Record.Appendf(TEXT(",\"pend\":%d,\"send\":%d"), Values.Pending, Values.Sending);
+			Dump::AppendAssetStateField(Record, *Asset);
+			Dump::AppendIntArrayField(Record, TEXT("c"), Values.ComponentIds);
+			// Not compared, as they change most ticks: the components the overlay knows come and go as they are rendered.
+			Record.Appendf(TEXT(",\"nc\":%d"), NumComponents);
+			Dump::AppendRenderTimeField(Record, *Asset);
+			if (!DumpViews.IsEmpty() && !AssetComponents.IsEmpty())
+			{
+				double NearestSquared = AssetComponents[0].DistanceSquared;
+				for (const FViewComponent& ViewComponent : AssetComponents)
+				{
+					NearestSquared = FMath::Min(NearestSquared, ViewComponent.DistanceSquared);
+				}
+				Record.Appendf(TEXT(",\"d\":%.0f"), FMath::Sqrt(NearestSquared));
+			}
+			WriteDumpLine(Record);
+			State.Values = Values;
+			State.bWritten = true;
+		}
+
+		// Where each listed component is, written when it moves, grows or shrinks, or its rendering changes.
+		for (const FViewComponent& ViewComponent : AssetComponents)
+		{
+			const UPrimitiveComponent* Component = ViewComponent.Entry->Component.Get();
+			const FVector& Location = Component->Bounds.Origin;
+			const double Radius = Component->Bounds.SphereRadius;
+			const bool bVisible = Component->WasRecentlyRendered(0.1f);
+			FDumpComponentState* ComponentState = DumpComponentStates.Find(ViewComponent.Key);
+			if (!ComponentState || ComponentState->bVisible != bVisible
+				|| FVector::DistSquared(ComponentState->Location, Location) > FMath::Square(Dump::ComponentMoveThreshold)
+				|| FMath::Abs(ComponentState->Radius - Radius) > Dump::ComponentMoveThreshold)
+			{
+				ComponentState = &DumpComponentStates.Add(ViewComponent.Key, { Location, Radius, bVisible });
+				FString Record = BeginDumpRecord(TEXT("cpos"), Now);
+				Record.Appendf(TEXT(",\"id\":%d"), DumpComponentIds.FindChecked(ViewComponent.Key));
+				Dump::AppendVectorField(Record, TEXT("loc"), Location);
+				Record.Appendf(TEXT(",\"r\":%.0f,\"vis\":%d"), Radius, bVisible ? 1 : 0);
+				WriteDumpLine(Record);
+			}
+			ComponentState->UpdateSerial = DumpUpdateSerial;
+		}
+	}
+
+	// Assets no longer listed, because they stopped streaming or the filter changed, say so once.
+	for (TMap<FObjectKey, FDumpAssetState>::TIterator It = DumpAssetStates.CreateIterator(); It; ++It)
+	{
+		if (It.Value().UpdateSerial != DumpUpdateSerial)
+		{
+			FString Record = BeginDumpRecord(TEXT("asset"), Now);
+			Dump::AppendStringField(Record, TEXT("a"), It.Value().Path);
+			Record.Append(TEXT(",\"gone\":1"));
+			WriteDumpLine(Record);
+			It.RemoveCurrent();
+		}
+	}
+	// Components no longer listed get a new cpos record if they are listed again.
+	for (TMap<FObjectKey, FDumpComponentState>::TIterator It = DumpComponentStates.CreateIterator(); It; ++It)
+	{
+		if (It.Value().UpdateSerial != DumpUpdateSerial)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
+void FIoStoreOnDemandStreamingVisualizer::WriteDumpStatsRecord(double Now)
+{
+	using namespace StreamingVisualizer;
+	using namespace UE::Analytics::Streaming;
+
+	FString Record = BeginDumpRecord(TEXT("stats"), Now);
+	Record.Appendf(TEXT(",\"pend\":%d,\"inflight\":%d,\"tracked\":%d,\"deferred\":%d,\"http\":[%llu,%llu],\"cache\":[%llu,%llu],\"failed\":%llu,\"canceled\":%llu,\"dropped\":%u"),
+		PendingIasRequests, InFlightRequests.Num(), TrackedAssets.Num(), DeferredEvents.Num(), NumHttpCompleted, HttpBytes, NumCacheCompleted, CacheBytes,
+		NumFailed, NumCanceled, DroppedEventsTotal);
+	// The share of each kind of asset below the detail the streamer wants, as on the HUD, while the sampler publishes it.
+	if (FStreamingQualitySamplerConfig::Get().bEnabled && IStreamingManager::Get().IsRenderAssetStreamingEnabled(EStreamableRenderAssetType::None))
+	{
+		Record.Append(TEXT(",\"wanting\":{"));
+		bool bFirstSlot = true;
+		for (int32 SlotIndex = 0; SlotIndex < int32(EStreamingQualitySlot::Num); ++SlotIndex)
+		{
+			const EStreamingQualitySlot Slot = EStreamingQualitySlot(SlotIndex);
+			const FStreamingResidencyStats Residency = GetStreamingQualityStats(Slot).LastResidencySample;
+			if (Residency.NumTracked > 0)
+			{
+				Record.Appendf(TEXT("%s\"%s\":%.3f"), bFirstSlot ? TEXT("") : TEXT(","), Dump::GetQualitySlotName(Slot), Residency.GetWantingRatio());
+				bFirstSlot = false;
+			}
+		}
+		Record.AppendChar(TEXT('}'));
+	}
+	WriteDumpLine(Record);
 }
 
 } // namespace UE::IoStore
