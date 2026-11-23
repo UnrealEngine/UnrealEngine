@@ -14,11 +14,19 @@ public class PhysicsAssetEditor : ModuleRules
             }
         );
 
-        PrivateDependencyModuleNames.AddRange(
+		// Needed by the public PhysicsAssetEditorSubsystem.h and its option structs
+		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"EditorSubsystem",
+				"PhysicsUtilities",
+			}
+		);
+
+        PrivateDependencyModuleNames.AddRange(
+			new string[] {
                 "InputCore",
 				"RenderCore",
 				"Slate",
@@ -37,14 +45,17 @@ public class PhysicsAssetEditor : ModuleRules
                 "PinnedCommandList",
 				"ToolMenus",
 				"PhysicsCore",
-				"PhysicsUtilities",
 				"MeshUtilitiesCommon",
 				"ApplicationCore",
 				"EditorStyle",
 				"ToolWidgets",
 				"TypedElementRuntime",
 				"EditorInteractiveToolsFramework",
-				"InteractiveToolsFramework"
+				"InteractiveToolsFramework",
+				// PhysicsAssetEditorSubsystem : vertex gathering, asset creation and animation ROM
+				"MeshUtilitiesEngine",
+				"AssetRegistry",
+				"AnimationBlueprintLibrary"
 			}
         );
 		SetupModulePhysicsSupport(Target);
