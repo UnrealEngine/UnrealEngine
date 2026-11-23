@@ -92,8 +92,15 @@ namespace Metasound
 			
 			// Make sure if we're using the "ChannelEnum" as the order, everything can resolve to an enum entry.
 			auto NotConvertableToShortSpeakerName = [](const FSpeaker& i) -> bool { return !NameToShortSpeakerName(i.ID).IsSet(); };
-			if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum && 
-				Speakers.FindByPredicate(NotConvertableToShortSpeakerName) == nullptr)
+			if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum &&
+				Speakers.FindByPredicate(NotConvertableToShortSpeakerName) != nullptr)
+			{
+				// Formats past 7.1.4 name speakers (wides, top centre) the enum has no slot for. Load them in authored
+				// order instead of failing the whole load.
+				UE_LOGF(LogMetaSound, Warning, "LoadChannelAgosticDataSchemas: '%ls' uses ChannelEnum order, but some speakers have no channel enum entry, so it keeps its authored order. Give it an Explicit order: %ls",
+					*InSchema.Name.ToString(), *MakePrettyString(Speakers));
+			}
+			else if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum)
 			{
 				auto WavSortOrder = [](const FSpeaker& A,const FSpeaker& B) -> bool 
 				{
