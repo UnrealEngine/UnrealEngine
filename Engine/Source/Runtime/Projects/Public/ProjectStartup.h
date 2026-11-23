@@ -45,6 +45,23 @@ UE_API EProjectToken ExtractProjectToken(TArray<FString>& Tokens, TArray<FString
 // project file path relative. Does nothing for EProjectToken::None.
 UE_API void ApplyProjectToken(EProjectToken Token, TArray<FString>& Tokens, const TArray<FString>& QuotedTokens);
 
+// When the project file that is set does not exist, finds the project through the .uprojectdirs files and replaces
+// PathOnCommandLine with it in the command line. Returns true when the command line changed. Does nothing in programs.
+UE_API bool FindMissingProjectFile(const FString& PathOnCommandLine);
+
+// The directories that hold the Binaries directories of the engine and of the project. Project is empty without a
+// project. They differ from the engine and project directories when a modular game runs from a staged layout.
+struct FBinariesRoots
+{
+	FString Engine;
+	FString Project;
+};
+UE_API FBinariesRoots GetBinariesRoots();
+
+// Loads the project's PreInit module if it exists, or its Common module in a merged modules build. The PreInit module
+// holds what a project has to set up very early, such as pak decryption. Does nothing in monolithic targets.
+UE_API void LoadProjectPreInitModule(const FString& ProjectBinariesRoot);
+
 // Loads the project file if one is set, and tells the module manager where the project's binaries are.
 // Returns false when the project file is invalid, after the project manager has reported why.
 UE_API bool LoadStartupProject(const FStartupProject& Project = {});

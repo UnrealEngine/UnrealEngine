@@ -26,11 +26,21 @@ public class Launch : ModuleRules
 	{
 		bRequiresPlatformSDK = true;
 
+		// Everything that only the WITH_ENGINE code in this module uses is added under this flag, so that a target
+		// with bCompileAgainstEngine = false gets a Launch module that does not pull in Engine, Slate or the renderer.
+		bool bWithEngine = Target.bCompileAgainstEngine;
+
 		PrivateIncludePathModuleNames.AddRange(new string[] {
-				"AutomationController",
 				"AutomationTest",
-				"ProfileVisualizer",
 		});
+
+		if (bWithEngine)
+		{
+			PrivateIncludePathModuleNames.AddRange(new string[] {
+					"AutomationController",
+					"ProfileVisualizer",
+			});
+		}
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 				"BuildSettings",
@@ -39,27 +49,40 @@ public class Launch : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] {
 				"Core",
 				"CoreUObject",
-				"Engine",
-				"InputCore",
-				"MaterialShaderQualitySettings",
-				"MoviePlayer",
-				"MoviePlayerProxy",
-				"Networking",
 				"PakFile",
 				"Projects",
-				"RenderCore",
-				"RHI",
 				"SandboxFile",
-				"Serialization",
 				"ApplicationCore",
-				"Slate",
-				"SlateCore",
-				"Sockets",
 				"TraceLog",
-				"Overlay",
-				"PreLoadScreen",
-				"InstallBundleManager", 
 			});
+
+		// Only the step loop uses MainLoop, and the old flow registers console variables that MainLoop also registers.
+		// Goes to every target together with UE_LAUNCH_STEP_LOOP in LaunchEngineLoop.h.
+		if (!bWithEngine)
+		{
+			PrivateDependencyModuleNames.Add("MainLoop");
+		}
+
+		if (bWithEngine)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+					"Engine",
+					"InputCore",
+					"MaterialShaderQualitySettings",
+					"MoviePlayer",
+					"MoviePlayerProxy",
+					"Networking",
+					"RenderCore",
+					"RHI",
+					"Serialization",
+					"Slate",
+					"SlateCore",
+					"Sockets",
+					"Overlay",
+					"PreLoadScreen",
+					"InstallBundleManager",
+				});
+		}
 
 		// Set a macro allowing us to switch between debuggame/development configuration
 		if (Target.Configuration == UnrealTargetConfiguration.DebugGame)
@@ -87,7 +110,7 @@ public class Launch : ModuleRules
 		
 		PublicDefinitions.Add("UE_ENABLE_IOS_CRASHDUMP=" + (EnableIOSCrashDump ? "1" : "0"));
 
-		if (Target.Type != TargetType.Server)
+		if (bWithEngine && Target.Type != TargetType.Server)
 		{
 			PrivateDependencyModuleNames.AddRange(new string[] {
 					"HeadMountedDisplay",
@@ -146,11 +169,15 @@ public class Launch : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] {
 					"NetworkFile",
 					"StreamingFile",
-					"AutomationWorker"
 			});
+
+			if (bWithEngine)
+			{
+				PrivateDependencyModuleNames.Add("AutomationWorker");
+			}
 		}
 
-		if (Target.Type != TargetType.Server)
+		if (bWithEngine && Target.Type != TargetType.Server)
 		{
 			DynamicallyLoadedModuleNames.Add("Renderer");
 		}
@@ -172,7 +199,7 @@ public class Launch : ModuleRules
 				PrivateIncludePathModuleNames.Add("DerivedDataCache");
 			}
 
-			// LaunchEngineLoop.cpp will still attempt to load XMPP but not all projects require it so it will silently fail unless referenced by the project's build.cs file.
+			// LaunchLoop.cpp will still attempt to load XMPP but not all projects require it so it will silently fail unless referenced by the project's build.cs file.
 			// DynamicallyLoadedModuleNames.Add("XMPP");
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
@@ -193,7 +220,7 @@ public class Launch : ModuleRules
 			}
 		}
 
-		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
+		if (bWithEngine && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
 				"ProfileVisualizer",
@@ -201,7 +228,7 @@ public class Launch : ModuleRules
 		}
 
 		// The engine can use AutomationController in any connfiguration besides shipping.  This module is loaded
-		// dynamically in LaunchEngineLoop.cpp in non-shipping configurations
+		// dynamically in LaunchLoop.cpp in non-shipping configurations
 		if (Target.bCompileAgainstEngine && Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] { "AutomationController" });
@@ -247,7 +274,7 @@ public class Launch : ModuleRules
 			}
 		}
 
-		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
+		if (bWithEngine && Target.IsInPlatformGroup(UnrealPlatformGroup.Android))
 		{
 			PrivateDependencyModuleNames.Add("OpenGLDrv");
 			PrivateDependencyModuleNames.Add("AudioMixerAndroid");
@@ -265,8 +292,8 @@ public class Launch : ModuleRules
 			SwiftInteropHeader = Path.Combine(ModuleDirectory, "Private/Apple/LaunchCPPToSwift.h");
 		}
 
-		if ((Target.Platform == UnrealTargetPlatform.Win64) ||
-			(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetType.Server))
+		if (bWithEngine && ((Target.Platform == UnrealTargetPlatform.Win64) ||
+			(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetType.Server)))
 		{
 			// TODO: re-enable after implementing resource tables for OpenGL.
 			DynamicallyLoadedModuleNames.Add("OpenGLDrv");
@@ -280,7 +307,10 @@ public class Launch : ModuleRules
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
 			PrivateDependencyModuleNames.Add("StorageServerClient");
-			PrivateDependencyModuleNames.Add("StorageServerClientDebug");
+			if (bWithEngine)
+			{
+				PrivateDependencyModuleNames.Add("StorageServerClientDebug");
+			}
 
 			if (Target.Type != TargetType.Program)
 			{

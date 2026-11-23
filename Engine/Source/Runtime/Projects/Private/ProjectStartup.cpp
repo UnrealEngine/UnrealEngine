@@ -14,7 +14,9 @@
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/PathViews.h"
 #include "Misc/Paths.h"
+#include "Misc/UProjectInfo.h"
 #include "ProjectDescriptor.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/BootProfiling.h"
@@ -213,6 +215,110 @@ void ApplyProjectToken(EProjectToken Token, TArray<FString>& Tokens, const TArra
 			FPaths::SetProjectFilePath(RelativeProjectFilePath);
 		}
 	}
+}
+
+bool FindMissingProjectFile(const FString& PathOnCommandLine)
+{
+	if (FPlatformProperties::IsProgram() || !FPaths::IsProjectFilePathSet())
+	{
+		return false;
+	}
+	SCOPED_BOOT_TIMING("Fix up the relative project path");
+
+	const FString ProjectFilePath = FPaths::GetProjectFilePath();
+	if (FPaths::FileExists(ProjectFilePath))
+	{
+		return false;
+	}
+	// Displayed in several ways, it is a very important error message.
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Project file not found: %s\n"), *ProjectFilePath);
+	UE_LOGF(LogInit, Display, "Project file not found: %ls", *ProjectFilePath);
+	UE_LOGF(LogInit, Display, "\tAttempting to find via project info helper.");
+
+	const FString FoundProjectFile = FUProjectDictionary::GetDefault().GetRelativeProjectPathForGame(FApp::GetProjectName(), FPlatformProcess::BaseDir());
+	if (FoundProjectFile.IsEmpty())
+	{
+		return false;
+	}
+	UE_LOGF(LogInit, Display, "\tFound project file %ls.", *FoundProjectFile);
+	FPaths::SetProjectFilePath(FoundProjectFile);
+
+	// The arguments that follow the project file only parse when the command line names the file that was found.
+	FString CommandLine(FCommandLine::Get());
+	CommandLine.ReplaceInline(*PathOnCommandLine, *FoundProjectFile, ESearchCase::CaseSensitive);
+	FCommandLine::Set(*CommandLine);
+	return true;
+}
+
+FBinariesRoots GetBinariesRoots()
+{
+	FBinariesRoots Roots{ FPlatformMisc::EngineDir() };
+	if (FApp::HasProjectName())
+	{
+		Roots.Project = FPlatformMisc::ProjectDir();
+#if !IS_PROGRAM && !IS_MONOLITHIC
+		FPlatformMisc::GetEngineAndProjectAbsoluteDirsFromExecutable(Roots.Project, Roots.Engine);
+#endif
+	}
+	return Roots;
+}
+
+void LoadProjectPreInitModule(const FString& ProjectBinariesRoot)
+{
+#if !IS_MONOLITHIC
+	if (!FApp::HasProjectName())
+	{
+		return;
+	}
+
+	// The module is named "App" + "-ModuleName" + "-Platform-Config", so "-Platform-Config" is split off the executable name.
+	const FString ExecutableName = FPlatformProcess::ExecutableName();
+	const FStringView BaseExecutableName = FPathViews::GetBaseFilename(ExecutableName);
+	FStringView BasePrefix = BaseExecutableName;
+	FString BaseSuffix;
+	if (FApp::GetBuildConfiguration() != EBuildConfiguration::Development)
+	{
+		for (int32 Dashes = 0, LastDash = INDEX_NONE; Dashes < 2 && BasePrefix.FindLastChar(TEXT('-'), LastDash); ++Dashes)
+		{
+			BasePrefix.LeftInline(LastDash);
+		}
+		BaseSuffix = BaseExecutableName.RightChop(BasePrefix.Len());
+	}
+
+	// Module file names carry the platform prefix ("lib" on Unix)
+	const TCHAR* ModulePrefix = FPlatformProcess::GetModulePrefix();
+	const TCHAR* ModuleExtension = FPlatformProcess::GetModuleExtension();
+	const TCHAR* BinariesSubdirectory = FPlatformProcess::GetBinariesSubdirectory();
+	const TCHAR* Configuration = LexToString(FApp::GetBuildConfiguration());
+	const FString PathPrefix = FPaths::Combine(FPathViews::GetPath(ExecutableName), ModulePrefix + FString(BasePrefix));
+
+	const FString FileNames[] =
+	{
+#if UE_MERGED_MODULES
+		// The Common module is a merged binary that holds the important modules of the project.
+		FString::Printf(TEXT("%s-Common%s.%s"), *PathPrefix, *BaseSuffix, ModuleExtension),
+		FString::Printf(TEXT("%s%s-Common-%s-%s.%s"), ModulePrefix, *ExecutableName, BinariesSubdirectory, Configuration, ModuleExtension),
+#else
+		FString::Printf(TEXT("%s-%sPreInit%s.%s"), *PathPrefix, FApp::GetProjectName(), *BaseSuffix, ModuleExtension),
+		FString::Printf(TEXT("%s%s-%sPreInit-%s-%s.%s"), ModulePrefix, *FApp::GetName(), FApp::GetProjectName(), BinariesSubdirectory, Configuration, ModuleExtension),
+#endif
+	};
+
+	// UE-230629: the tag asserts on the main thread of Mac programs with an application.
+#if !(PLATFORM_MAC && WITH_APPLICATION_CORE)
+	FTaskTagScope Scope(ETaskTag::EStaticInit);
+#endif
+
+	for (const FString& FileName : FileNames)
+	{
+		const FString ModulePath = FPaths::Combine(ProjectBinariesRoot, "Binaries", BinariesSubdirectory, FileName);
+		if (FPaths::FileExists(ModulePath))
+		{
+			FPlatformProcess::GetDllHandle(*ModulePath);
+			break;
+		}
+	}
+#endif
 }
 
 bool LoadStartupProject(const FStartupProject& Project)

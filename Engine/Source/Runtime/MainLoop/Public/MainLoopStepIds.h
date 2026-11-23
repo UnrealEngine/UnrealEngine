@@ -8,7 +8,7 @@
 //
 // What runs in which order is in the step tables, all in MainLoopSteps.inl. The editor and game add the core
 // table and their own (Runtime/Launch/Private/LaunchEditorSteps.inl, LaunchExitSteps.inl) in AddLaunchSteps of
-// Runtime/Launch/Private/LaunchEngineLoop.cpp.
+// Runtime/Launch/Private/LaunchLoop.cpp.
 namespace UE::MainLoop::Steps
 {
 	// Process steps

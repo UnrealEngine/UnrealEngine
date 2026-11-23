@@ -10,6 +10,14 @@
 	#include "UnrealEngine.h"
 #endif
 
+// Selects the startup flow: 1 is the step loop in LaunchLoop.cpp, 0 the old flow in ToBeDeletedLaunchEngineLoop.cpp.
+// A game without the engine only exists with the step loop.
+#if !WITH_ENGINE && !IS_PROGRAM
+	#define UE_LAUNCH_STEP_LOOP 1
+#else
+	#define UE_LAUNCH_STEP_LOOP 0
+#endif
+
 class FEngineService;
 class FTraceService;
 class FPendingCleanupObjects;
@@ -158,8 +166,10 @@ public:
 	static void AppExit();
 
 private:
+#if !UE_LAUNCH_STEP_LOOP
 	/** The first part of AppInit, which is shared with AppInitLoggingOnly. */
 	static void AppInitUpToSetupOutputDevices();
+#endif
 
 	/** Utility function that processes Slate operations. */
 	void ProcessLocalPlayerSlateOperations() const;
@@ -183,11 +193,12 @@ protected:
 
 #if WITH_ENGINE
 
-	/** Holds the objects which need to be cleaned up when the rendering thread finishes the previous frame. */
-	FPendingCleanupObjects* PendingCleanupObjects;
+	/** Holds the objects which need to be cleaned up when the rendering thread finishes the previous frame. Deleted before being assigned in the first frame. */
+	FPendingCleanupObjects* PendingCleanupObjects = nullptr;
 
 #endif //WITH_ENGINE
 
+#if !UE_LAUNCH_STEP_LOOP
 private:
 
 	// PreInitPostStartupScreen helper functions, splitting up the monolithic function into more manageable functions
@@ -217,6 +228,7 @@ private:
 
 #endif // WITH_ENGINE
 	FPreInitContext PreInitContext;
+#endif // !UE_LAUNCH_STEP_LOOP
 };
 
 

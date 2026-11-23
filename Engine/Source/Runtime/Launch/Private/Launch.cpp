@@ -6,7 +6,13 @@
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
 #include "LaunchEngineLoop.h"
-#include "PhysicsPublic.h"
+#if WITH_ENGINE
+	#include "PhysicsPublic.h"
+#else
+	#include "Containers/Ticker.h"
+	#include "LaunchLoop.h"
+	#include "Misc/OutputDeviceRedirector.h"
+#endif
 #include "HAL/ExceptionHandling.h"
 #include "Modules/ModuleManager.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
@@ -42,6 +48,8 @@ AUTORTFM_DISABLE int32 EnginePreInit( const TCHAR* CmdLine )
 
 	return( ErrorLevel );
 }
+
+#if WITH_ENGINE
 
 /** 
  * Inits the engine loop 
@@ -80,6 +88,46 @@ void LaunchStaticShutdownAfterError()
 	// Make sure physics is correctly torn down.
 	TermGamePhys();
 }
+
+#else // WITH_ENGINE
+
+AUTORTFM_DISABLE int32 EngineInit()
+{
+	const bool bInitialized = GLaunchLoop.Init();
+	GLog->EnableBacklog(false);
+	GIsRunning = bInitialized;
+	// A failed init has requested exit, which the first EngineTick turns into the engine exit request.
+	return bInitialized ? 0 : GLaunchLoop.GetContext().GetExitCode();
+}
+
+AUTORTFM_DISABLE LAUNCH_API void EngineTick( void )
+{
+	LaunchCheckTestExit();
+	GLaunchLoop.Update();
+
+	const UE::MainLoop::FContext& Context = GLaunchLoop.GetContext();
+	if (Context.IsExitRequested() && !IsEngineExitRequested())
+	{
+		RequestEngineExit(Context.GetExitReason());
+	}
+}
+
+AUTORTFM_DISABLE LAUNCH_API void EngineExit( void )
+{
+	RequestEngineExit(TEXT("EngineExit() was called"));
+	GIsRunning = false;
+
+	// Tickers can hold on to resources in their captures, so release them before anything shuts down.
+	FTSTicker::GetCoreTicker().Reset();
+	FEngineLoop::AppPreExit();
+	GLaunchLoop.Exit();
+}
+
+void LaunchStaticShutdownAfterError()
+{
+}
+
+#endif // WITH_ENGINE
 
 /**
  * Static guarded main function. Rolled into own function so we can have error handling for debug/ release builds depending
@@ -212,6 +260,10 @@ AUTORTFM_DISABLE int32 GuardedMain( const TCHAR* CmdLine )
 	{
 		EditorExit();
 	}
+#endif
+#if !WITH_ENGINE
+	// A step that requested exit during an update decides the exit code.
+	ErrorLevel = GLaunchLoop.GetContext().GetExitCode();
 #endif
 	return ErrorLevel;
 }

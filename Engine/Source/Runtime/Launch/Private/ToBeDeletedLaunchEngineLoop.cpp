@@ -2,6 +2,9 @@
 
 #include "LaunchEngineLoop.h"
 
+// The startup flow from before the step loop in LaunchLoop.cpp, kept until that one has proven itself.
+#if !UE_LAUNCH_STEP_LOOP
+
 #include "AutoRTFM/AutoRTFMUE.h"
 #include "BuildSettings.h"
 #include "HAL/PlatformStackWalk.h"
@@ -7016,3 +7019,5 @@ void FPreInitContext::Cleanup()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#endif // !UE_LAUNCH_STEP_LOOP

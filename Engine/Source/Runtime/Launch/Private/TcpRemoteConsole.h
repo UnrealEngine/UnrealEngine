@@ -2,7 +2,12 @@
 
 #pragma once
 
+#if WITH_ENGINE
 #include "RemoteConsoleServer.h"
+#else
+// FRemoteConsoleServer lives in the Engine module, so there is no remote console without it.
+#define WITH_TCP_REMOTE_CONSOLE 0
+#endif
 
 /**
  * Platforms that use the generic UE Sockets-based TCP transport for the remote console.
