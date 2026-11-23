@@ -13,7 +13,7 @@
 
 class EnvQueryContext;
 
-UENUM()
+UENUM(meta = (PythonType))
 enum class EEnvQueryPointSpacingMethod :uint8
 {
 	// Use the SpaceBetween value to determine how far apart points should be.

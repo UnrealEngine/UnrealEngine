@@ -11,7 +11,7 @@ class FDebugRenderSceneProxy;
 class USmartObjectSubsystem;
 
 /** Base class for SmartObject tests. */
-UCLASS(MinimalAPI, Abstract, EditInlineNew)
+UCLASS(MinimalAPI, Abstract, EditInlineNew, meta = (PythonType))
 class USmartObjectTest : public UObject
 {
 	GENERATED_BODY()

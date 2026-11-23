@@ -41,7 +41,7 @@ namespace EGameplayAbilityInputBinds
 /**
  *	Example struct that pairs a enum input command to a GameplayAbilityClass.6
  */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FGameplayAbilityBindInfo
 {
 	GENERATED_USTRUCT_BODY()

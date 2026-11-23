@@ -22,7 +22,7 @@ struct FSmartObjectWorldConditionSlotTagQueryState
 	FDelegateHandle DelegateHandle;
 };
 
-USTRUCT(meta=(DisplayName="Match Runtime Slot Tags"))
+USTRUCT(meta=(DisplayName="Match Runtime Slot Tags", PythonType))
 struct FSmartObjectWorldConditionSlotTagQuery : public FSmartObjectWorldConditionBase
 {
 	GENERATED_BODY()
