@@ -43,6 +43,8 @@ public:
 
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
+	// Place before default Post-Process Scene View Extensions, so that extensions such as Color Correct Regions can modify the result
+	virtual int32 GetPriority() const override { return 1; }
 
 	void RegisterComponent(const UGaussianSplatComponent* InComponent);
 	void UnregisterComponent(const UGaussianSplatComponent* InComponent);
