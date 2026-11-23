@@ -148,6 +148,11 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ShellToolset",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
 			"Name": "SlateDebugger",
 			"Enabled": true
 		},
