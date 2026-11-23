@@ -21,7 +21,9 @@ On Linux, two detour paths exist and must stay in sync:
   into dynamically linked processes.
 - **`DetoursStatic/`** builds `UbaStaticStub.bin`, a blob patched into
   statically linked and stripped binaries (Go tools, patched clang) that
-  ignore `LD_PRELOAD`. UBT does not build it; run `DetoursStatic/Build.sh`.
+  ignore `LD_PRELOAD`. UBT does not build it. The UBA binary build runs
+  `DetoursStatic/Build.sh` and delivers the blob with the other UBA Linux
+  binaries. Run the script yourself to test a change locally.
 
 Shared logic lives in `Source/Detours/Private/PosixOS/UbaDetoursShared*`
 and compiles into both.

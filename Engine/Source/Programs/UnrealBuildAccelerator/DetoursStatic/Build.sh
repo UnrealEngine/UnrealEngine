@@ -10,8 +10,8 @@
 # 0xDEADBEEFCAFEBABE in it, and embeds the bytes into the target ELF
 # after patching the sentinel to the target's original e_entry.
 #
-# Run manually whenever the .S source changes. Inside an engine the .bin is
-# checked in to p4 alongside the other UBA Linux binaries.
+# Inside an engine, the UBA binary build runs this script and delivers the .bin
+# with the other UBA Linux binaries. Run it locally to test a change.
 #
 # Invoke from Linux (or WSL):
 #   bash Build.sh
@@ -21,10 +21,10 @@
 #   UBA_ENGINE_ROOT - the directory that contains Engine/, required outside an engine. BLAKE3 and the AutoSDK toolchain are found through it.
 #   UBA_STUB_OUTPUT_DIR — optional isolated output directory for regression testing.
 #   UBA_STUB_TEST=1 — also build and run the freestanding last-error regression.
+#   UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN=1 — fail unless the toolchain is the Linux_SDK.json MainVersion, so the blob is reproducible.
 #   CLANG, CLANGXX, LD, OBJCOPY, LLVMNM, LLVMREADELF  — toolchain paths.
 #     Optional: the script uses the engine's own linux toolchain when present
-#     (LINUX_MULTIARCH_ROOT / UE_SDKS_ROOT / ../AutoSDK / ~/UnrealToolchains)
-#     and otherwise falls back to clang/lld/llvm on PATH. See Readme.txt.
+#     and otherwise falls back to clang/lld/llvm on PATH. See Readme.txt for the search order.
 
 set -euo pipefail
 
@@ -90,8 +90,16 @@ newest_existing_dir() {
     printf '%s' "$last"
 }
 
+# Same order as UBT for the other UBA Linux binaries, so the blob matches them: AutoSDK at the Linux_SDK.json version wins over LINUX_MULTIARCH_ROOT
+sdk_version=$(sed -n 's/.*"MainVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$engine_root/Engine/Config/Linux/Linux_SDK.json" 2>/dev/null || true)
+sdk_dir_name=${sdk_version:-/nonexistent}
+
 toolchain_candidates=(
+    "${UE_SDKS_ROOT:-/nonexistent}/HostLinux/Linux_x64/$sdk_dir_name/x86_64-unknown-linux-gnu/bin"
     "${LINUX_MULTIARCH_ROOT:-/nonexistent}/x86_64-unknown-linux-gnu/bin"
+    "$engine_root/../AutoSDK/HostLinux/Linux_x64/$sdk_dir_name/x86_64-unknown-linux-gnu/bin"
+    "$engine_root/Engine/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$sdk_dir_name/x86_64-unknown-linux-gnu/bin"
+    "${HOME:-/nonexistent}/UnrealToolchains/$sdk_dir_name/x86_64-unknown-linux-gnu/bin"
     "$(newest_existing_dir "${UE_SDKS_ROOT:-/nonexistent}"/HostLinux/Linux_x64/*/x86_64-unknown-linux-gnu/bin)"
     "$(newest_existing_dir "$engine_root"/../AutoSDK/HostLinux/Linux_x64/*/x86_64-unknown-linux-gnu/bin)"
     "$(newest_existing_dir "${HOME:-/nonexistent}"/UnrealToolchains/*/x86_64-unknown-linux-gnu/bin)"
@@ -99,6 +107,10 @@ toolchain_candidates=(
 
 toolchain_bin=""
 for candidate in "${toolchain_candidates[@]}"; do
+    # A LINUX_MULTIARCH_ROOT at another version must not hide the pinned version installed further down the list
+    if [[ "${UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN:-0}" == "1" && "$candidate" != *"/$sdk_version/"* ]]; then
+        continue
+    fi
     if [[ -n "$candidate" && -x "$candidate/clang++" ]]; then
         toolchain_bin="$candidate"
         break
@@ -131,6 +143,11 @@ else
     echo "=== toolchain: from PATH ==="
 fi
 
+if [[ "${UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN:-0}" == "1" && ( -z "$sdk_version" || "$toolchain_bin" != *"/$sdk_version/"* ) ]]; then
+    echo "ERROR: UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN is set, but the toolchain is not ${sdk_version:-the Linux_SDK.json MainVersion}." >&2
+    exit 1
+fi
+
 for tool_var in CLANG CLANGXX LD OBJCOPY LLVMNM LLVMREADELF; do
     tool=${!tool_var}
     if [[ -z "$tool" || ! -x "$tool" ]]; then
@@ -138,7 +155,16 @@ for tool_var in CLANG CLANGXX LD OBJCOPY LLVMNM LLVMREADELF; do
         echo "       Install clang/lld/llvm (or set up the engine's linux toolchain) or set $tool_var explicitly. See Readme.txt." >&2
         exit 1
     fi
+    if [[ "${UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN:-0}" == "1" && "$tool" != "$toolchain_bin/"* ]]; then
+        echo "ERROR: UBA_STUB_REQUIRE_ENGINE_TOOLCHAIN is set, but $tool_var is $tool, outside $toolchain_bin." >&2
+        exit 1
+    fi
 done
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to stamp the blob. See Readme.txt." >&2
+    exit 1
+fi
+echo "=== $("$CLANGXX" --version | sed -n 1p) ==="
 
 mkdir -p "$out_dir"
 
@@ -168,6 +194,8 @@ CFLAGS_COMMON=(
     -DUBA_BRIDGE_SANITY=1
     # Without NDEBUG, BLAKE3's asserts emit callq *<GOT slot>; our linker script drops .got so the slot reads 0 and the call jumps to 0.
     -DNDEBUG=1
+    # __FILE__ of the shared asserts would put the checkout path in the blob. The stub's UbaAssert does not print it.
+    "-ffile-prefix-map=$engine_root/="
 )
 
 # Disable auto-vectorization: clang otherwise emits SSE movdqu over .rodata which faults inside stub-patched Go binaries early in

@@ -6,8 +6,8 @@ How to build targets and run the deploy scripts is in
 ## The stub blob is built separately
 
 The most common reason a fix "isn't firing" is a stale
-`UbaStaticStub.bin`. UBT does not build it; run `DetoursStatic/Build.sh`
-yourself (Linux or WSL). Statically linked and stripped binaries (Go
+`UbaStaticStub.bin`. UBT does not build it, so to test locally, run
+`DetoursStatic/Build.sh` yourself (Linux or WSL). Statically linked and stripped binaries (Go
 tools, patched clang, …) run the stub, not `libUbaDetours.so`, so a fresh
 `.so` next to a stale blob runs old code in those binaries with no
 warning.
@@ -16,7 +16,9 @@ warning.
   of the UBT target that also uses it. Read `Build.sh` for the list.
 - The stub has its own compiler flags. Code that behaves one way in
   `libUbaDetours.so` can behave differently in the stub.
-- The `.bin` is checked in. Submit it together with the source change.
+- The UBA binary build rebuilds the `.bin` and delivers it with the other
+  UBA Linux binaries. Do not submit it with a source change. Until the
+  next delivery it would run against the old host binaries.
 - Only the host needs the new blob; remote agents get it from the host.
 
 A change to a versioned format (AGENTS.md hard rule 10) needs both sides

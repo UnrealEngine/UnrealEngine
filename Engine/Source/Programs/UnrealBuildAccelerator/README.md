@@ -47,4 +47,4 @@ Targets: UbaAgent, UbaCli, UbaDetours, UbaHost, UbaCacheService, UbaVisualizer, 
 ## Components not built by UBT
 
 - `Source/Wine`: `UbaWine.dll.so` and `UbaWineServerAffinity.so` for running under Wine. Build with `Source/Wine/Build.sh` and `Source/Wine/BuildWineServerAffinity.sh`, see `Source/Wine/Readme.txt`.
-- `DetoursStatic`: `UbaStaticStub.bin`, injected into statically linked Linux binaries. Build with `DetoursStatic/Build.sh`, see `DetoursStatic/Readme.txt`.
+- `DetoursStatic`: `UbaStaticStub.bin`, injected into statically linked Linux binaries. The UBA binary build runs `DetoursStatic/Build.sh` and delivers it with the other UBA Linux binaries. Run the script yourself to test a change locally, see `DetoursStatic/Readme.txt`.
