@@ -192,7 +192,7 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryEditorSubsystem::DuplicateOption(UE
 
 	UEnvironmentQueryGraph* Graph = Option ? Cast<UEnvironmentQueryGraph>(Option->GetGraph()) : nullptr;
 	UEnvironmentQueryGraphNode_Root* Root = Graph ? FindRoot(*Graph) : nullptr;
-	if (!Cast<UEnvironmentQueryGraphNode_Option>(Option) || Root == nullptr || Option->NodeInstance == nullptr)
+	if (Option == nullptr || !Cast<UEnvironmentQueryGraphNode_Option>(Option) || Root == nullptr || Option->NodeInstance == nullptr)
 	{
 		RaiseScriptError(FString::Printf(TEXT("DuplicateOption needs an option graph node of an Environment Query (see EnvironmentQueryToolset.GetOptionGraphNodes); got %s"),
 			*GetNameSafe(Option)));
@@ -283,14 +283,14 @@ UEnvironmentQueryGraphNode* UEnvironmentQueryEditorSubsystem::CopyTest(UEnvironm
 {
 	using namespace UE::EnvironmentQueryEditor::Private;
 
-	if (!Cast<UEnvironmentQueryGraphNode_Test>(Test) || Test->NodeInstance == nullptr || !Cast<UEnvironmentQueryGraph>(Test->GetGraph()))
+	if (Test == nullptr || !Cast<UEnvironmentQueryGraphNode_Test>(Test) || Test->NodeInstance == nullptr || !Cast<UEnvironmentQueryGraph>(Test->GetGraph()))
 	{
 		RaiseScriptError(FString::Printf(TEXT("CopyTest needs a test graph node of an option (see EnvironmentQueryToolset.GetTestGraphNodes); got %s"),
 			*GetNameSafe(Test)));
 		return nullptr;
 	}
 	UEnvironmentQueryGraph* TargetGraph = TargetOption ? Cast<UEnvironmentQueryGraph>(TargetOption->GetGraph()) : nullptr;
-	if (!Cast<UEnvironmentQueryGraphNode_Option>(TargetOption) || TargetGraph == nullptr || TargetOption->NodeInstance == nullptr)
+	if (TargetOption == nullptr || !Cast<UEnvironmentQueryGraphNode_Option>(TargetOption) || TargetGraph == nullptr || TargetOption->NodeInstance == nullptr)
 	{
 		RaiseScriptError(FString::Printf(TEXT("CopyTest needs an option graph node to copy the test into; got %s"), *GetNameSafe(TargetOption)));
 		return nullptr;
