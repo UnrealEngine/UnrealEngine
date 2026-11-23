@@ -655,8 +655,15 @@ float3 GetIrradianceForLight(FDeferredLightData LightData, float3 WorldNormal, f
 
 			if (IsRectVisible(Rect))
 			{
-				const FRectTexture SourceTexture = ConvertToRectTexture(LightData);
-				AreaLight = CreateAreaLight(Roughness, WorldNormal, V, Rect, SourceTexture);
+				// For diffuse only we can simplify calculations by evaluating in the rect's local frame instead of world space
+				const float3 LocalNormal = mul(Rect.Axis, WorldNormal);
+				Rect.Origin = mul(Rect.Axis, Rect.Origin);
+				Rect.Axis = float3x3(
+					1, 0, 0,
+					0, 1, 0,
+					0, 0, 1);
+
+				AreaLight = CreateAreaLight(Roughness, LocalNormal, V, Rect, ConvertToRectTexture(LightData));
 				Attenuation = AreaLight.Falloff;
 			}
 		}
