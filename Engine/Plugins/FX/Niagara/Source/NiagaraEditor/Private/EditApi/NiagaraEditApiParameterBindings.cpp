@@ -91,6 +91,28 @@ namespace NiagaraEditApiParameterBindingsPrivate
 			Namespaces.Num() > 0 ? *FString::Join(Namespaces, TEXT(", ")) : TEXT("no namespace"));
 	}
 
+	/** For an object parameter of a subclass of a class the binding takes exactly, why the subclass is refused. */
+	FString DescribeSubclassRefusal(const FParameterBindingLocation& Location, const FNiagaraVariableBase& Requested)
+	{
+		const UClass* RequestedClass = Requested.GetType().GetClass();
+		if (RequestedClass == nullptr)
+		{
+			return FString();
+		}
+		FNiagaraParameterBindingConstraints Constraints;
+		UE::Niagara::ParameterBindings::GatherParameterBindingConstraints(*Location.Owner, *Location.Binding, Constraints);
+		for (const FNiagaraTypeDefinition& Allowed : Constraints.AllowedTypeDefinitions)
+		{
+			// The bound value is looked up by name and the binding's own type, so a parameter declared as a subclass is never found.
+			const UClass* AllowedClass = Allowed.GetClass();
+			if (AllowedClass != nullptr && AllowedClass != RequestedClass && RequestedClass->IsChildOf(AllowedClass))
+			{
+				return FString::Printf(TEXT(" It takes a %s parameter exactly, not a subclass such as %s: declare the parameter as a %s."), *AllowedClass->GetName(), *RequestedClass->GetName(), *AllowedClass->GetName());
+			}
+		}
+		return FString();
+	}
+
 	/** Why a binding that takes one value for its whole owner refuses a particle attribute, and for a material parameter what reads one instead. */
 	FString DescribeParticleRefusal(const FParameterBindingLocation& Location, const FNiagaraVariableBase& Requested)
 	{
@@ -201,7 +223,7 @@ void UNiagaraEditApiParameterBindings::SetBinding(const FNiagaraParameterBinding
 		const FNiagaraVariableBase* SameName = Candidates.FindByPredicate([&Requested](const FNiagaraVariableBase& Candidate) { return Candidate.GetName() == Requested.GetName(); });
 		RaiseError<void>(SameName != nullptr
 			? FString::Printf(TEXT("'%s' is a candidate for '%s' only as %s, not %s."), *Parameter.Name.ToString(), *Handle.ToDisplayString(), *FNiagaraApiTypeDescriptor::FromTypeDefinition(SameName->GetType()).ToDisplayString(), *Parameter.Type.ToDisplayString())
-			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s.%s"), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates), *DescribeParticleRefusal(Location, Requested)));
+			: FString::Printf(TEXT("%s is not a parameter '%s' can bind to; it accepts %s. Available: %s.%s"), *Parameter.ToDisplayString(), *Handle.ToDisplayString(), *DescribeAccepted(Location), *JoinForDisplay(Candidates), *(DescribeParticleRefusal(Location, Requested) + DescribeSubclassRefusal(Location, Requested))));
 		return;
 	}
 

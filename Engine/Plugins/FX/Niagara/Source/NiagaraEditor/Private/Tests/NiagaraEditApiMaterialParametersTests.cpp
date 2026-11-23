@@ -269,6 +269,23 @@ void FNiagaraEditApiMaterialParametersSpec::Define()
 		}
 	});
 
+	It("Binding an object parameter of a subclass of the type a binding takes says to declare it as that type", [this]()
+	{
+		if (!TestNotNull(TEXT("The sprite is added"), Sprite))
+		{
+			return;
+		}
+		const TArray<FNiagaraParameterBindingHandle> Handles = Bindings()->GetBindings(Sprite);
+		const FNiagaraParameterBindingHandle* MaterialBinding = Handles.FindByPredicate([](const FNiagaraParameterBindingHandle& Handle) { return Handle.ToDisplayString().Contains(TEXT("MaterialUserParamBinding")); });
+		if (!TestNotNull(TEXT("The sprite has a material user parameter binding"), MaterialBinding))
+		{
+			return;
+		}
+		const FNiagaraParameterBindingHandle Handle = *MaterialBinding;
+		TestRaised(TEXT("Binding a Material parameter to a binding that takes MaterialInterface"), [this, &Handle]() { Bindings()->SetBinding(Handle, Descriptor(FNiagaraTypeDefinition(UMaterial::StaticClass()), TEXT("User.Mat"))); }, TEXT("takes a MaterialInterface parameter exactly, not a subclass such as Material"));
+		TestEqual(TEXT("The refusal records no transaction"), Transactions->GetQueueLength(), 0);
+	});
+
 	It("The parameter bindings and literals areas are Python callable only, and every write can join a caller's transaction", [this]()
 	{
 		static const FName NAME_PythonCallable(TEXT("PythonCallable"));

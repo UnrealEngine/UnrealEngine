@@ -28,7 +28,10 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	FNiagaraApiVariableDescriptor GetBinding(const FNiagaraParameterBindingHandle& Handle) const;
 
-	/** Parameters set_binding will accept, from the owning system and emitter graphs. */
+	/**
+	 * Parameters set_binding will accept, from the owning system and emitter graphs. Types must match the binding's exactly, so an empty
+	 * list can mean a parameter exists with another type, such as a subclass; set_binding's refusal names the type it takes.
+	 */
 	UFUNCTION(meta = (PythonCallable))
 	TArray<FNiagaraApiVariableDescriptor> GetCandidates(const FNiagaraParameterBindingHandle& Handle) const;
 
