@@ -81,7 +81,8 @@ public:
 	static CORE_API const TCHAR* GetBuildURL();
 
 	/* 
-	 * Gets the URL for the currently running Horde job/step if any. 
+	 * Gets the URL for the currently running Horde job/step if any.
+	 * Outside of Horde, falls back to the UE_EXECUTING_JOB_URL environment variable
 	 * May be overridden with FCoreDelegates::OnGetExecutingJobURL
 	 */ 
 	static CORE_API const TCHAR* GetExecutingJobURL();

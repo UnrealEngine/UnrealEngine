@@ -94,28 +94,26 @@ const TCHAR* FApp::GetExecutingJobURL()
 
 	static const FString URL = []() -> FString {
 		FString HordeUrl = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_URL"));
-		if (HordeUrl.IsEmpty())
-		{
-			return FString();
-		}
-		else
+		if (!HordeUrl.IsEmpty())
 		{
 			HordeUrl.RemoveFromEnd(TEXT("/"));
 		}
 		FString HordeJobId = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_JOBID"));
-		if (HordeJobId.IsEmpty())
+		if (!HordeJobId.IsEmpty())
 		{
-			return FString();
+		    FString HordeStepId = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_STEPID"));
+		    if (HordeStepId.IsEmpty())
+		    {
+			    return FString::Printf(TEXT("%s/job/%s"), *HordeUrl, *HordeJobId);
+		    }
+		    else 
+		    {
+			    return FString::Printf(TEXT("%s/job/%s?step=%s"), *HordeUrl, *HordeJobId, *HordeStepId);
+		    }
 		}
-		FString HordeStepId = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_STEPID"));
-		if (HordeStepId.IsEmpty())
-		{
-			return FString::Printf(TEXT("%s/job/%s"), *HordeUrl, *HordeJobId);
-		}
-		else 
-		{
-			return FString::Printf(TEXT("%s/job/%s?step=%s"), *HordeUrl, *HordeJobId, *HordeStepId);
-		}
+		
+		// Fallback : use a generic UE_EXECUTING_JOB_URL environment variable if it exists
+		return FPlatformMisc::GetEnvironmentVariable(TEXT("UE_EXECUTING_JOB_URL"));
 	}();
 	return *URL;
 }
