@@ -242,6 +242,7 @@ namespace uba
 
 		// Phase 2: parallel directory stat. Each unique parent dir walked once
 		// via TraverseDir; cache files and directories by full path.
+		UnorderedSet<StringKey> epochSymlinks;
 		Futex mtimeLock;
 
 		if (!uniqueDirs.empty())
@@ -266,6 +267,11 @@ namespace uba
 							StringKey fileKey = CaseInsensitiveFs
 								? ToStringKeyLower(StringView(full.data, full.count))
 								: ToStringKeyNoCheck(full.data, full.count);
+							if (!entry.lastWritten && IsSymlink(entry.attributes))
+							{
+								SCOPED_FUTEX(mtimeLock, lock);
+								epochSymlinks.insert(fileKey);
+							}
 							(IsDirectory(entry.attributes) ? dirs : local).emplace_back(fileKey, entry.lastWritten);
 						});
 
@@ -405,12 +411,18 @@ namespace uba
 					return;
 				}
 
+				auto inputIsClean = [&](StringKey key, const u64* mtime)
+				{
+					// The scan timestamps the link itself. An epoch link can point to a newer input.
+					return mtime ? *mtime <= minOut && (*mtime || !epochSymlinks.contains(key)) : !directoryOutput;
+				};
+
 				// 3. Declared input freshness
 				// Suppress a directory-producing rule only if all its freshness inputs are present.
 				for (u32 k = ep.inStart; k < ep.end; ++k)
 				{
 					const u64* t = getMtime(pathKeys[k]);
-					if (t ? *t <= minOut : !directoryOutput)
+					if (inputIsClean(pathKeys[k], t))
 						continue;
 					++dbgReason[4];
 					if (explain || dbgReason[4] <= 3)
@@ -420,7 +432,7 @@ namespace uba
 						bool implicit = k >= ep.implicitInStart;
 						auto in = stringPool.GetString(implicit ? edge.implicitDeps[k - ep.implicitInStart] : edge.inputs[k - ep.inStart]);
 						logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
-							t ? TC("input-newer") : TC("missing-input"), n.length, n.data, in.length, in.data,
+							!t ? TC("missing-input") : *t ? TC("input-newer") : TC("epoch-symlink"), n.length, n.data, in.length, in.data,
 							implicit ? TC("implicit") : TC("declared"), (unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 					}
 					return;
@@ -435,7 +447,7 @@ namespace uba
 					{
 						const auto& path = logIndex.GetDep(de.depOffset + k);
 						const u64* t = getMtime(path.key);
-						if (t ? *t <= minOut : !directoryOutput)
+						if (inputIsClean(path.key, t))
 							continue;
 						++dbgReason[5];
 						if (explain || dbgReason[5] <= 3)
@@ -443,7 +455,7 @@ namespace uba
 							auto n = dbgFirstOutName(i);
 							u64 mtime = t ? *t : 0;
 							logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
-								t ? TC("dep-newer") : TC("missing-dep"), n.length, n.data,
+								!t ? TC("missing-dep") : *t ? TC("dep-newer") : TC("epoch-symlink"), n.length, n.data,
 								path.len, logIndex.depPathBuf.data() + path.offset,
 								(unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 						}

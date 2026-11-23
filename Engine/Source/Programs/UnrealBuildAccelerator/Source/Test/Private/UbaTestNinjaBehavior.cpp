@@ -366,14 +366,22 @@ namespace uba
 			CHECK_TRUE(f.Write("declared", TCV("input")) && f.Write("logged", TCV("input")));
 			CHECK_TRUE(f.Write("build.ninja", TCV(
 				"rule write\n  command = touch result side\n"
+				"rule link\n  command = ln -s result linkout\n"
 				"rule directory\n  command = mkdir -p dirout\n"
-				"build result | side: write\nbuild dirout: directory | declared\nbuild all: phony result dirout\n")));
+				"build result | side: write\nbuild dirout: directory | declared\nbuild linkout: link\nbuild all: phony result dirout linkout\n")));
 			CHECK_TRUE(f.Run("-stop-on-error"));
 			CHECK_TRUE(WriteNinjaDeps(f, {"dirout", "logged"}, {{0, 1}}));
 			timespec epoch[2]{};
-			for (const char* name : {"result", "side", "declared", "logged"})
-				CHECK_TRUE(utimensat(AT_FDCWD, StringBuffer<>(f.dir).Append(name).data, epoch, 0) == 0);
+			for (const char* name : {"result", "side", "dirout", "declared", "logged", "linkout"})
+				CHECK_TRUE(utimensat(AT_FDCWD, StringBuffer<>(f.dir).Append(name).data, epoch, AT_SYMLINK_NOFOLLOW) == 0);
 			CHECK_TRUE(CheckNinjaNoop(f));
+			StringBuffer<> declared(f.dir);
+			declared.Append(TCV("declared"));
+			CHECK_TRUE(f.Write("target", TCV("newer")) && DeleteFileW(declared.data));
+			CHECK_TRUE(symlink("target", declared.data) == 0 && utimensat(AT_FDCWD, declared.data, epoch, AT_SYMLINK_NOFOLLOW) == 0);
+			CHECK_TRUE(f.Run("-n -v") && ToView(f.output).Contains(TCV("mkdir -p dirout")));
+			CHECK_TRUE(DeleteFileW(declared.data) && f.Write("declared", TCV("input")));
+			CHECK_TRUE(utimensat(AT_FDCWD, declared.data, epoch, 0) == 0);
 			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("side")).data));
 			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("logged")).data));
 			CHECK_TRUE(f.Run("-n -d explain"));
