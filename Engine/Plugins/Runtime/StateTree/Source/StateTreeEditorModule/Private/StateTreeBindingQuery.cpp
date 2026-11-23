@@ -583,8 +583,18 @@ void GatherProperties(const UStruct& InStruct, const void* InValue, const FGuid 
 		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
 		{
 			const void* Value = InValue != nullptr ? Property->ContainerPtrToValuePtr<void>(InValue) : nullptr;
-			if (StructProperty->Struct != nullptr && !IsNodeStructProperty(Property, Value)
-				&& StructProperty->Struct != TBaseStructure<FInstancedStruct>::Get()
+			if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
+			{
+				// Like the bind menu, descend into an instanced struct (e.g. an event payload) only when its value type is known.
+				const FInstancedStruct* InstancedValue = static_cast<const FInstancedStruct*>(Value);
+				const UScriptStruct* InstancedStruct = InstancedValue != nullptr ? InstancedValue->GetScriptStruct() : nullptr;
+				if (InstancedStruct != nullptr && !IsNodeStructProperty(Property, Value))
+				{
+					InOutSegments.Last().SetInstanceStruct(InstancedStruct, EPropertyBindingPropertyAccessType::StructInstance);
+					GatherProperties(*InstancedStruct, InstancedValue->GetMemory(), InID, InMaxDepth, InOutSegments, OutPaths);
+				}
+			}
+			else if (StructProperty->Struct != nullptr && !IsNodeStructProperty(Property, Value)
 				&& StructProperty->Struct != TBaseStructure<FSharedStruct>::Get())
 			{
 				GatherProperties(*StructProperty->Struct, Value, InID, InMaxDepth, InOutSegments, OutPaths);
