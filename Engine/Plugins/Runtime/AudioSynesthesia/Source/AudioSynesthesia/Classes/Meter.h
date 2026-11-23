@@ -35,7 +35,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer, meta = (ClampMin = "0.01", ClampMax = "0.25"))
 	float AnalysisPeriod = 0.01f;
 
-	/** Meter envelope type type */
+	/**
+	 * Meter envelope type. MeterAttackTime, MeterReleaseTime and bIsAnalog smooth the envelope in every mode, so Peak and
+	 * TruePeak report the peak only with no attack. Setting PeakMode to Peak or TruePeak in the editor, or with
+	 * set_editor_property, sets MeterAttackTime to 0 and bIsAnalog to false.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	EMeterPeakType PeakMode = EMeterPeakType::RootMeanSquared;
 
@@ -55,7 +59,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer, meta = (ClampMin = "0.0"))
 	float ClippingThreshold = 1.0f;
 
-	/** Analog response. */
+	/**
+	 * Analog response: the meter covers about 63% of a level change in the attack or release time. Digital (false)
+	 * covers about 99%, so it falls back faster after a peak.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = AudioAnalyzer)
 	bool bIsAnalog = true;
 
@@ -66,6 +73,8 @@ public:
 	UE_API virtual FText GetAssetActionName() const override;
 
 	UE_API virtual UClass* GetSupportedClass() const override;
+
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 };
 
