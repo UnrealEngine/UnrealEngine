@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Location = Jupiter.DataStore.BlockPartitionStore.Location;
 
 namespace Jupiter.Tests.Unit;
 
@@ -20,6 +21,7 @@ namespace Jupiter.Tests.Unit;
 [DoNotParallelize]
 public class BlockPartitionStoreTests
 {
+
 	private static DataStorePartitionKey Key(int id)
 	{
 		Span<byte> bytes = stackalloc byte[20];
@@ -75,48 +77,48 @@ public class BlockPartitionStoreTests
 	[TestMethod]
 	public void IndexRejectsNewKeysBeforeSplittingButAllowsUpdatesAndReinsertion()
 	{
-		BlockRecordIndex<long> index = new(BlockRecordIndex<long>.PageSize);
-		for (int i = 0; i < BlockRecordIndex<long>.PageSize; i++)
+		BlockRecordIndex index = new(BlockRecordIndex.PageSize);
+		for (int i = 0; i < BlockRecordIndex.PageSize; i++)
 		{
-			index.Set(Key(i), i);
+			index.Set(Key(i), new(i, 0));
 		}
 		long capacity = index.Capacity;
-		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(1000), 1000));
+		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(1000), new(1000, 0)));
 		Assert.AreEqual(capacity, index.Capacity);
-		Assert.AreEqual(BlockRecordIndex<long>.PageSize, index.Count);
+		Assert.AreEqual(BlockRecordIndex.PageSize, index.Count);
 		Assert.IsFalse(index.TryGetValue(Key(1000), out _));
-		index.Set(Key(0), -1);
-		Assert.IsTrue(index.TryGetValue(Key(0), out long value));
-		Assert.AreEqual(-1L, value);
+		index.Set(Key(0), new(-1, 0));
+		Assert.IsTrue(index.TryGetValue(Key(0), out Location value));
+		Assert.AreEqual(-1L, value.BlockId);
 		Assert.IsTrue(index.Remove(Key(0)));
-		index.Set(Key(1000), 1000);
-		Assert.AreEqual(BlockRecordIndex<long>.PageSize, index.Count);
+		index.Set(Key(1000), new(1000, 0));
+		Assert.AreEqual(BlockRecordIndex.PageSize, index.Count);
 	}
 
 	[TestMethod]
 	public void IndexCountOverflowRejectsBeforeLogicalOrStructuralMutation()
 	{
-		BlockRecordIndex<long> index = new();
-		index.Set(Key(0), 1);
-		typeof(BlockRecordIndex<long>).GetProperty(nameof(index.Count))!.SetValue(index, int.MaxValue);
-		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(1), 2));
+		BlockRecordIndex index = new(int.MaxValue);
+		index.Set(Key(0), new(1, 0));
+		typeof(BlockRecordIndex).GetProperty(nameof(index.Count))!.SetValue(index, int.MaxValue);
+		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(1), new(2, 0)));
 		Assert.AreEqual(int.MaxValue, index.Count);
 		Assert.IsFalse(index.TryGetValue(Key(1), out _));
-		index.Set(Key(0), 3);
-		Assert.IsTrue(index.TryGetValue(Key(0), out long value));
-		Assert.AreEqual(3L, value);
+		index.Set(Key(0), new(3, 0));
+		Assert.IsTrue(index.TryGetValue(Key(0), out Location value));
+		Assert.AreEqual(3L, value.BlockId);
 	}
 
 	[TestMethod]
 	public void BulkBuiltIndexPreservesItsCapacityLimit()
 	{
-		BlockRecordIndex<long>.Entry[] entries = [new(Key(0), 1), new(Key(1), 2)];
-		Assert.ThrowsExactly<PartitionCapacityException>(() => BlockRecordIndex<long>.FromSorted(entries, maxRecords: 1));
-		BlockRecordIndex<long> index = BlockRecordIndex<long>.FromSorted(entries, maxRecords: 2);
-		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(2), 3));
-		index.Set(Key(0), 4);
+		BlockRecordIndex.Entry[] entries = [new(Key(0), new(1, 0)), new(Key(1), new(2, 0))];
+		Assert.ThrowsExactly<PartitionCapacityException>(() => BlockRecordIndex.FromSorted(entries, maxRecords: 1));
+		BlockRecordIndex index = BlockRecordIndex.FromSorted(entries, maxRecords: 2);
+		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(2), new(3, 0)));
+		index.Set(Key(0), new(4, 0));
 		Assert.IsTrue(index.Remove(Key(1)));
-		index.Set(Key(2), 3);
+		index.Set(Key(2), new(3, 0));
 		Assert.AreEqual(2, index.Count);
 	}
 
@@ -182,16 +184,16 @@ public class BlockPartitionStoreTests
 	[TestMethod]
 	public void IndexSplitsCoalescesAndOrdersFullKeys()
 	{
-		BlockRecordIndex<long> index = new();
+		BlockRecordIndex index = new(int.MaxValue);
 		Random random = new(117);
 		int[] order = Enumerable.Range(0, 30000).OrderBy(_ => random.Next()).ToArray();
 		foreach (int id in order)
 		{
-			index.Set(Key(id), id * 3L);
+			index.Set(Key(id), new(id * 3L, 0));
 		}
 		Assert.AreEqual(order.Length, index.Count);
-		Assert.IsTrue(index.Capacity <= 2L * order.Length + BlockRecordIndex<long>.PageSize);
-		BlockRecordIndex<long>.Entry[] batch = new BlockRecordIndex<long>.Entry[71];
+		Assert.IsTrue(index.Capacity <= 2L * order.Length + BlockRecordIndex.PageSize);
+		BlockRecordIndex.Entry[] batch = new BlockRecordIndex.Entry[71];
 		DataStorePartitionKey? after = null;
 		int seen = 0, count;
 		while ((count = index.CopyNext(after, batch)) != 0)
@@ -199,23 +201,23 @@ public class BlockPartitionStoreTests
 			for (int i = 0; i < count; i++, seen++)
 			{
 				Assert.AreEqual(Key(seen), batch[i].Key);
-				Assert.AreEqual(seen * 3L, batch[i].Value);
+				Assert.AreEqual(seen * 3L, batch[i].Value.BlockId);
 			}
 			after = batch[count - 1].Key;
 		}
 		Assert.AreEqual(order.Length, seen);
 		foreach (int id in order)
 		{
-			Assert.IsTrue(index.TryGetValue(Key(id), out long found));
-			Assert.AreEqual(id * 3L, found);
+			Assert.IsTrue(index.TryGetValue(Key(id), out Location found));
+			Assert.AreEqual(id * 3L, found.BlockId);
 			Assert.IsTrue(index.Remove(Key(id)));
 			Assert.IsFalse(index.TryGetValue(Key(id), out _));
 		}
 		Assert.AreEqual(0, index.Count);
-		Assert.AreEqual((long)BlockRecordIndex<long>.PageSize, index.Capacity);
-		index.Set(Key(8), 123);
-		Assert.IsTrue(index.TryGetValue(Key(8), out long reinserted));
-		Assert.AreEqual(123L, reinserted);
+		Assert.AreEqual((long)BlockRecordIndex.PageSize, index.Capacity);
+		index.Set(Key(8), new(123, 0));
+		Assert.IsTrue(index.TryGetValue(Key(8), out Location reinserted));
+		Assert.AreEqual(123L, reinserted.BlockId);
 	}
 
 	[TestMethod]
@@ -265,37 +267,37 @@ public class BlockPartitionStoreTests
 	public void BulkBuiltIndexSupportsSplitsUpdatesAndCompleteRemoval()
 	{
 		const int Count = 9000;
-		BlockRecordIndex<long>.Entry[] entries = Enumerable.Range(0, Count)
-			.Select(i => new BlockRecordIndex<long>.Entry(Key(2 * i), i)).ToArray();
-		BlockRecordIndex<long> index = BlockRecordIndex<long>.FromSorted(entries);
+		BlockRecordIndex.Entry[] entries = Enumerable.Range(0, Count)
+			.Select(i => new BlockRecordIndex.Entry(Key(2 * i), new(i, 0))).ToArray();
+		BlockRecordIndex index = BlockRecordIndex.FromSorted(entries);
 		Random random = new(731);
 		int[] order = Enumerable.Range(0, Count * 2).OrderBy(_ => random.Next()).ToArray();
 		foreach (int i in order)
 		{
-			index.Set(Key(i), i * 7L);
+			index.Set(Key(i), new(i * 7L, 0));
 		}
 		Assert.AreEqual(Count * 2, index.Count);
 		foreach (int i in order)
 		{
-			Assert.IsTrue(index.TryGetValue(Key(i), out long value));
-			Assert.AreEqual(i * 7L, value);
+			Assert.IsTrue(index.TryGetValue(Key(i), out Location value));
+			Assert.AreEqual(i * 7L, value.BlockId);
 			Assert.IsTrue(index.Remove(Key(i)));
 		}
 		Assert.AreEqual(0, index.Count);
-		Assert.AreEqual((long)BlockRecordIndex<long>.PageSize, index.Capacity);
-		index.Set(Key(5), 17);
-		Assert.IsTrue(index.TryGetValue(Key(5), out long reinserted));
-		Assert.AreEqual(17L, reinserted);
+		Assert.AreEqual((long)BlockRecordIndex.PageSize, index.Capacity);
+		index.Set(Key(5), new(17, 0));
+		Assert.IsTrue(index.TryGetValue(Key(5), out Location reinserted));
+		Assert.AreEqual(17L, reinserted.BlockId);
 	}
 
 	[TestMethod]
 	public void BulkIndexRejectsDuplicateAndDecreasingKeys()
 	{
-		BlockRecordIndex<long>.Entry first = new(Key(1), 1);
-		BlockRecordIndex<long>.Entry second = new(Key(2), 2);
-		Assert.ThrowsExactly<ArgumentException>(() => BlockRecordIndex<long>.FromSorted(new[] { first, first }));
-		Assert.ThrowsExactly<ArgumentException>(() => BlockRecordIndex<long>.FromSorted(new[] { second, first }));
-		Assert.AreEqual(0, BlockRecordIndex<long>.FromSorted(Array.Empty<BlockRecordIndex<long>.Entry>()).Count);
+		BlockRecordIndex.Entry first = new(Key(1), new(1, 0));
+		BlockRecordIndex.Entry second = new(Key(2), new(2, 0));
+		Assert.ThrowsExactly<ArgumentException>(() => BlockRecordIndex.FromSorted(new[] { first, first }));
+		Assert.ThrowsExactly<ArgumentException>(() => BlockRecordIndex.FromSorted(new[] { second, first }));
+		Assert.AreEqual(0, BlockRecordIndex.FromSorted(Array.Empty<BlockRecordIndex.Entry>()).Count);
 	}
 
 	[TestMethod]

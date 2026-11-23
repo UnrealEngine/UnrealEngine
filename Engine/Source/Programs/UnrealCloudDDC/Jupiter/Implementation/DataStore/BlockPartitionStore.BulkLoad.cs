@@ -87,7 +87,7 @@ internal sealed partial class BlockPartitionStore
 			}
 			double sortMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 			started = Stopwatch.GetTimestamp();
-			BlockRecordIndex<Location>.Entry[] directory = new BlockRecordIndex<Location>.Entry[count];
+			BlockRecordIndex.Entry[] directory = new BlockRecordIndex.Entry[count];
 			for (int first = 0; first < count;)
 			{
 				token.ThrowIfCancellationRequested();
@@ -102,7 +102,7 @@ internal sealed partial class BlockPartitionStore
 					bytes = checked(bytes + length);
 					rows++;
 				}
-				long scratch = 2L * bytes + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex<Location>.Entry>());
+				long scratch = 2L * bytes + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex.Entry>());
 				using BlockMaintenanceBudget.Lease reservation = await _budget.ReserveAsync(scratch, token, allowOversizedRecord: rows == 1);
 				byte[] payload = new byte[bytes];
 				Row[] metadata = new Row[rows];
@@ -126,7 +126,7 @@ internal sealed partial class BlockPartitionStore
 			}
 			double packMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 			started = Stopwatch.GetTimestamp();
-			built._index = BlockRecordIndex<Location>.FromSorted(directory, _options.MaxPartitionRecords, token);
+			built._index = BlockRecordIndex.FromSorted(directory, _options.MaxPartitionRecords, token);
 			double indexMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
 			// Release arena references before publication, including when a caller retains the completed task.
 			buffer.Dispose();

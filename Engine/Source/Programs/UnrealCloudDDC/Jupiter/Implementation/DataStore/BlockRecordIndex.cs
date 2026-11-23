@@ -2,6 +2,7 @@
 
 using System;
 using System.Threading;
+using Location = Jupiter.DataStore.BlockPartitionStore.Location;
 
 namespace Jupiter.DataStore;
 
@@ -9,12 +10,22 @@ namespace Jupiter.DataStore;
 /// A mutable ordered directory with pointer-free leaf pages. Growth copies at most one 256-entry page per
 /// level, never an array proportional to the partition. The owner supplies synchronization.
 /// </summary>
-internal sealed class BlockRecordIndex<T> where T : unmanaged
+internal sealed class BlockRecordIndex
 {
-	internal readonly record struct Entry(DataStorePartitionKey Key, T Value);
+	// One aligned 32-byte representation, including all key and location bits.
+	internal readonly record struct Entry(ulong Prefix, ulong Middle, long BlockId, uint Suffix, int Row)
+	{
+		public Entry(DataStorePartitionKey key, Location value) : this(key.Prefix, key.Middle, value.BlockId, key.Suffix, value.Row)
+		{
+		}
+
+		public DataStorePartitionKey Key => new(Prefix, Middle, Suffix);
+		public Location Value => new(BlockId, Row);
+	}
+
 	internal const int PageSize = 256;
 	private const int Fanout = 32;
-	private Node _root = new();
+	private Node _root;
 	private readonly int _maxRecords;
 	public int Count { get; private set; }
 	public long Capacity { get; private set; } = PageSize;
@@ -27,10 +38,11 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(maxRecords);
 		_maxRecords = maxRecords;
+		_root = new();
 	}
 
 	/// <summary>Constructs dense leaf pages and branch levels from strictly increasing, unique keys.</summary>
-	internal static BlockRecordIndex<T> FromSorted(ReadOnlySpan<Entry> entries, int maxRecords = int.MaxValue, CancellationToken token = default)
+	internal static BlockRecordIndex FromSorted(ReadOnlySpan<Entry> entries, int maxRecords = int.MaxValue, CancellationToken token = default)
 	{
 		ArgumentOutOfRangeException.ThrowIfNegative(maxRecords);
 		if (entries.Length > maxRecords)
@@ -98,11 +110,11 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 			{
 				throw new ArgumentOutOfRangeException(nameof(position));
 			}
-			_leaves[position / PageSize].Entries![position % PageSize] = entry;
+			_leaves[position / PageSize].Entries[position % PageSize] = entry;
 		}
 
 		/// <summary>All positions must contain strictly increasing, unique keys before ownership is transferred.</summary>
-		public BlockRecordIndex<T> Build(CancellationToken token = default)
+		public BlockRecordIndex Build(CancellationToken token = default)
 		{
 			Node[] leaves = _leaves ?? throw new InvalidOperationException("The sorted builder has transferred its pages.");
 			token.ThrowIfCancellationRequested();
@@ -113,7 +125,7 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 				token.ThrowIfCancellationRequested();
 				for (int i = 0; i < leaf.Count; i++)
 				{
-					DataStorePartitionKey key = leaf.Entries![i].Key;
+					DataStorePartitionKey key = leaf.Entries[i].Key;
 					if (!first && previous >= key)
 					{
 						throw new ArgumentException("Bulk index keys must be strictly increasing.");
@@ -122,15 +134,15 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 					first = false;
 				}
 			}
-			BlockRecordIndex<T> result = CompleteSorted(leaves, _count, _maxRecords, token);
+			BlockRecordIndex result = CompleteSorted(leaves, _count, _maxRecords, token);
 			_leaves = null;
 			return result;
 		}
 	}
 
-	private static BlockRecordIndex<T> CompleteSorted(Node[] level, int count, int maxRecords, CancellationToken token)
+	private static BlockRecordIndex CompleteSorted(Node[] level, int count, int maxRecords, CancellationToken token)
 	{
-		BlockRecordIndex<T> index = new(maxRecords);
+		BlockRecordIndex index = new(maxRecords);
 		if (count == 0)
 		{
 			return index;
@@ -157,7 +169,7 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 
 	private sealed class Node
 	{
-		public readonly Entry[]? Entries;
+		public readonly Entry[] Entries;
 		public readonly Node?[]? Children;
 		public int Count;
 		public Node(bool branch = false)
@@ -165,25 +177,28 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 			if (branch)
 			{
 				Children = new Node?[Fanout];
+				Entries = Array.Empty<Entry>();
 			}
 			else
 			{
 				Entries = new Entry[PageSize];
 			}
 		}
-		public bool Full => Count == (Entries != null ? PageSize : Fanout);
+		public bool Full => Count == (Children == null ? PageSize : Fanout);
 		public bool Empty => Count == 0 || (Children != null && Children[0]!.Empty);
-		public DataStorePartitionKey First => Entries != null ? Entries[0].Key : Children![0]!.First;
-		public DataStorePartitionKey Last => Entries != null ? Entries[Count - 1].Key : Children![Count - 1]!.Last;
+		public DataStorePartitionKey First => Children == null ? Entries[0].Key : Children![0]!.First;
+		public DataStorePartitionKey Last => Children == null ? Entries[Count - 1].Key : Children![Count - 1]!.Last;
 	}
 
 	private static int Find(Node leaf, DataStorePartitionKey key)
 	{
-		int low = 0, high = leaf.Count - 1;
+		Entry[] entries = leaf.Entries;
+		int count = leaf.Count;
+		int low = 0, high = count - 1;
 		while (low <= high)
 		{
 			int mid = low + ((high - low) >> 1);
-			int comparison = leaf.Entries![mid].Key.CompareTo(key);
+			int comparison = entries[mid].Key.CompareTo(key);
 			if (comparison == 0)
 			{
 				return mid;
@@ -228,21 +243,21 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 		return node;
 	}
 
-	public bool TryGetValue(DataStorePartitionKey key, out T value)
+	public bool TryGetValue(DataStorePartitionKey key, out Location value)
 	{
 		Node leaf = Leaf(key);
 		int position = Find(leaf, key);
-		value = position >= 0 ? leaf.Entries![position].Value : default;
+		value = position >= 0 ? leaf.Entries[position].Value : default;
 		return position >= 0;
 	}
 
-	public void Set(DataStorePartitionKey key, T value)
+	public void Set(DataStorePartitionKey key, Location value)
 	{
 		Node leaf = Leaf(key);
 		int position = Find(leaf, key);
 		if (position >= 0)
 		{
-			leaf.Entries![position] = new Entry(key, value);
+			leaf.Entries[position] = new Entry(key, value);
 			return;
 		}
 		// Check after the update lookup, but before any split or mutation (including Count overflow).
@@ -273,8 +288,8 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 			node = node.Children[child]!;
 		}
 		position = ~Find(node, key);
-		Array.Copy(node.Entries!, position, node.Entries!, position + 1, node.Count - position);
-		node.Entries![position] = new Entry(key, value);
+		Array.Copy(node.Entries, position, node.Entries, position + 1, node.Count - position);
+		node.Entries[position] = new Entry(key, value);
 		node.Count++;
 		Count++;
 	}
@@ -285,9 +300,9 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 		Node right = new(branch: left.Children != null);
 		int half = left.Count / 2;
 		right.Count = left.Count - half;
-		if (left.Entries != null)
+		if (left.Children == null)
 		{
-			Array.Copy(left.Entries, half, right.Entries!, 0, right.Count);
+			Array.Copy(left.Entries, half, right.Entries, 0, right.Count);
 			Array.Clear(left.Entries, half, right.Count);
 			Capacity += PageSize;
 		}
@@ -318,7 +333,7 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 
 	private bool Remove(Node node, DataStorePartitionKey key)
 	{
-		if (node.Entries != null)
+		if (node.Children == null)
 		{
 			int position = Find(node, key);
 			if (position < 0)
@@ -348,11 +363,11 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 		{
 			Node left = node.Children[leftIndex]!;
 			Node right = node.Children[leftIndex + 1]!;
-			if (left.Count + right.Count <= (left.Entries != null ? PageSize : Fanout))
+			if (left.Count + right.Count <= (left.Children == null ? PageSize : Fanout))
 			{
-				if (left.Entries != null)
+				if (left.Children == null)
 				{
-					Array.Copy(right.Entries!, 0, left.Entries, left.Count, right.Count);
+					Array.Copy(right.Entries, 0, left.Entries, left.Count, right.Count);
 					Capacity -= PageSize;
 				}
 				else
@@ -376,7 +391,7 @@ internal sealed class BlockRecordIndex<T> where T : unmanaged
 		{
 			return 0;
 		}
-		if (node.Entries != null)
+		if (node.Children == null)
 		{
 			int start = 0;
 			if (after.HasValue)

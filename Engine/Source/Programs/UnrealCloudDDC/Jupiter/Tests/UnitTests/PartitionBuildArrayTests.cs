@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Moq;
+using Location = Jupiter.DataStore.BlockPartitionStore.Location;
 
 namespace Jupiter.Tests.Unit;
 
@@ -202,36 +203,36 @@ public class PartitionBuildArrayTests
 	public void SortedBuilderWritesFinalLeavesAndTransfersOwnership()
 	{
 		const int count = 10003;
-		BlockRecordIndex<long>.SortedBuilder builder = new(count, count);
+		BlockRecordIndex.SortedBuilder builder = new(count, count);
 		for (int i = count - 1; i >= 0; i--)
 		{
-			builder.Set(i, new(Key(i), i * 13));
+			builder.Set(i, new(Key(i), new(i * 13, 0)));
 		}
-		BlockRecordIndex<long> index = builder.Build();
+		BlockRecordIndex index = builder.Build();
 		Assert.AreEqual(count, index.Count);
 		for (int i = 0; i < count; i++)
 		{
-			Assert.IsTrue(index.TryGetValue(Key(i), out long value));
-			Assert.AreEqual(i * 13L, value);
+			Assert.IsTrue(index.TryGetValue(Key(i), out Location value));
+			Assert.AreEqual(i * 13L, value.BlockId);
 		}
-		Assert.ThrowsExactly<InvalidOperationException>(() => builder.Set(0, new(Key(0), -1)));
+		Assert.ThrowsExactly<InvalidOperationException>(() => builder.Set(0, new(Key(0), new(-1, 0))));
 		Assert.ThrowsExactly<InvalidOperationException>(() => builder.Build());
-		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(count), 1));
-		Assert.AreEqual(0, new BlockRecordIndex<long>.SortedBuilder(0, 0).Build().Count);
+		Assert.ThrowsExactly<PartitionCapacityException>(() => index.Set(Key(count), new(1, 0)));
+		Assert.AreEqual(0, new BlockRecordIndex.SortedBuilder(0, 0).Build().Count);
 	}
 
 	[TestMethod]
 	public void SortedBuilderRejectsInvalidOrderCapacityAndCancellation()
 	{
-		Assert.ThrowsExactly<PartitionCapacityException>(() => new BlockRecordIndex<long>.SortedBuilder(2, 1));
-		BlockRecordIndex<long>.SortedBuilder builder = new(257, 257);
+		Assert.ThrowsExactly<PartitionCapacityException>(() => new BlockRecordIndex.SortedBuilder(2, 1));
+		BlockRecordIndex.SortedBuilder builder = new(257, 257);
 		for (int i = 0; i < 257; i++)
 		{
-			builder.Set(i, new(Key(i), i));
+			builder.Set(i, new(Key(i), new(i, 0)));
 		}
-		builder.Set(256, new(Key(255), 256));
+		builder.Set(256, new(Key(255), new(256, 0)));
 		Assert.ThrowsExactly<ArgumentException>(() => builder.Build());
-		builder.Set(256, new(Key(256), 256));
+		builder.Set(256, new(Key(256), new(256, 0)));
 		using CancellationTokenSource cancellation = new();
 		cancellation.Cancel();
 		Assert.ThrowsExactly<OperationCanceledException>(() => builder.Build(cancellation.Token));

@@ -60,7 +60,7 @@ internal sealed partial class BlockPartitionStore
 			// Pack in file order so each surviving payload is read once, sequentially, into its final block.
 			// The independent directory remains in key order for bottom-up construction.
 			PartitionBuildArray<int> readOrder = CreateSpoolReadOrder(sorted, token);
-			BlockRecordIndex<Location>.SortedBuilder directory = new(count, _options.MaxPartitionRecords, token);
+			BlockRecordIndex.SortedBuilder directory = new(count, _options.MaxPartitionRecords, token);
 			for (int first = 0; first < count;)
 			{
 				token.ThrowIfCancellationRequested();
@@ -75,7 +75,7 @@ internal sealed partial class BlockPartitionStore
 					bytes = checked(bytes + length);
 					rows++;
 				}
-				long scratch = (UsesPayloadFiles ? (long)Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024)) + Math.Min(bytes, BlockMaintenanceBudget.ColdWriteBufferBytes) : bytes) + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex<Location>.Entry>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0));
+				long scratch = (UsesPayloadFiles ? (long)Math.Max(_options.PayloadHeaderLength, Math.Min(bytes, 1024 * 1024)) + Math.Min(bytes, BlockMaintenanceBudget.ColdWriteBufferBytes) : bytes) + (long)rows * (Unsafe.SizeOf<Row>() + Unsafe.SizeOf<BlockRecordIndex.Entry>() + (UsesPayloadFiles ? Unsafe.SizeOf<BlockPayloadRow>() + _options.PayloadHeaderLength : 0));
 				using BlockMaintenanceBudget.Lease reservation = await _budget.ReserveAsync(scratch, token, allowOversizedRecord: rows == 1);
 				if (UsesPayloadFiles)
 				{
@@ -115,7 +115,7 @@ internal sealed partial class BlockPartitionStore
 	}
 	private async Task PackColdBlockAsync(BlockPartitionStore built,
 		PartitionBuildArray<KeyValuePair<DataStorePartitionKey, PartitionSpoolEntry>> sorted, PartitionBuildArray<int> readOrder,
-		BlockRecordIndex<Location>.SortedBuilder directory, PartitionReplaySpool spool, int first, int count, int bytes, CancellationToken token)
+		BlockRecordIndex.SortedBuilder directory, PartitionReplaySpool spool, int first, int count, int bytes, CancellationToken token)
 	{
 		bool reuseOutput = bytes >= BlockMaintenanceBudget.ColdWriteBufferBytes;
 		byte[] output = reuseOutput ? _budget.RentColdWriteBuffer() : new byte[bytes];

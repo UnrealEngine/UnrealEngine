@@ -32,6 +32,17 @@ public readonly struct DataStorePartitionKey : IEquatable<DataStorePartitionKey>
 	private readonly ulong _b;
 	private readonly uint _c;
 
+	// Word access avoids serialization when projecting Block-local compact keys.
+	internal ulong Middle => _b;
+	internal uint Suffix => _c;
+	[MethodImpl(MethodImplOptions.AggressiveInlining)]
+	internal DataStorePartitionKey(ulong prefix, ulong middle, uint suffix)
+	{
+		_a = prefix;
+		_b = middle;
+		_c = suffix;
+	}
+
 	public DataStorePartitionKey(ReadOnlySpan<byte> key)
 	{
 		if (key.Length != Length)

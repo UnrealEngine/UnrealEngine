@@ -75,7 +75,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	private readonly BlockMaintenanceGate _maintenance = new();
 	private readonly BlockPayloadMemory _residentPayload;
 	private readonly BlockReaderHandoff? _readerHandoff;
-	private BlockRecordIndex<Location> _index;
+	private BlockRecordIndex _index;
 	private Dictionary<DataStorePartitionKey, Pending> _pending = new();
 	private Dictionary<long, Block> _blocks = new();
 	private static long s_nextBlockId;
@@ -93,9 +93,18 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	internal Action? BeforeContendedReadAdmission { get; set; }
 	internal Action? BeforeBulkPublish { get; set; }
 
-	private readonly record struct Location(long BlockId, int Row);
+	internal readonly record struct Location(long BlockId, int Row);
 	private readonly record struct Pending(byte[]? Payload, long Ticks, long Version, bool Finalized);
-	internal readonly record struct Row(DataStorePartitionKey Key, long Ticks, int Offset, int Length, bool Finalized);
+	// Wide fields precede the 32-bit fields to keep the complete row aligned in 40 bytes.
+	internal readonly record struct Row(long Ticks, ulong Prefix, ulong Middle, uint Suffix, int Offset, int Length, bool Finalized)
+	{
+		public Row(DataStorePartitionKey key, long ticks, int offset, int length, bool finalized)
+			: this(ticks, key.Prefix, key.Middle, key.Suffix, offset, length, finalized)
+		{
+		}
+
+		public DataStorePartitionKey Key => new(Prefix, Middle, Suffix);
+	}
 
 	internal sealed class Block(long id, byte[]? payload, Row[] rows, BlockMaintenanceBudget budget, BlockPayloadStorage.PayloadFile? file = null, BlockPayloadRow[]? payloadRows = null, byte[]? headers = null)
 	{
@@ -107,12 +116,12 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		public BlockPayloadRow[]? PayloadRows { get; } = payloadRows;
 		public byte[]? Headers { get; } = headers;
 		// Metadata is mutable only under _gate; readers capture a row by value under that lock.
-		public Row[] Rows { get; } = rows;
+		public readonly Row[] Rows = rows;
 		public long LiveBytes;
 		public int LiveRows;
 		// Protected by _gate. A destination may have no live rows between publication batches.
 		public bool PublicationInProgress;
-		public long Size => (payload?.LongLength ?? 0) + (long)Rows.Length * Unsafe.SizeOf<Row>() + (long)(PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (Headers?.LongLength ?? 0);
+		public long Size => (payload?.LongLength ?? 0) + (Rows.LongLength * Unsafe.SizeOf<Row>()) + (long)(PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (Headers?.LongLength ?? 0);
 		private readonly Lock _lifetime = new();
 		private int _readers;
 		private bool _retired;
@@ -222,7 +231,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 			// Estimate dictionary entries plus buckets, excluding array/object headers and runtime-specific padding.
 			long pendingMetadataBytes = (long)pendingCapacity * (Unsafe.SizeOf<KeyValuePair<DataStorePartitionKey, Pending>>() + 3 * sizeof(int));
 			return new(_index.Count, _blocks.Count, _pending.Count, _pendingBytes, _logicalBytes, _physicalBytes,
-				_physicalBytes - _packedBytes, _metadataBytes, _index.Capacity * Unsafe.SizeOf<BlockRecordIndex<Location>.Entry>(),
+				_physicalBytes - _packedBytes, _metadataBytes, _index.Capacity * Unsafe.SizeOf<BlockRecordIndex.Entry>(),
 				_flushCount, _compactionCount, _flushCopiedBytes, _compactionCopiedBytes, _admissionDenials, _budget.Usage.RetiredBytes, pendingCapacity, _metadataUpdates, handoffs, readers, pendingReads, pendingMetadataBytes);
 		}
 	}
@@ -440,8 +449,10 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 					throw new InvalidOperationException("Oversized paged writes require asynchronous admission.");
 				}
 				BlockPayloadRow[]? payloadRows = prepared == null ? null : new[] { preparedRow };
+				Row[] directRows = new Row[1];
+				directRows[0] = new(key, value.LastLogWriteTimeUtc.Ticks, 0, payload.Length, value.IsFinalized);
 				Block direct = new(Interlocked.Increment(ref s_nextBlockId), prepared == null ? payload : null,
-					new[] { new Row(key, value.LastLogWriteTimeUtc.Ticks, 0, payload.Length, value.IsFinalized) }, _budget, prepared, payloadRows, preparedHeader);
+					directRows, _budget, prepared, payloadRows, preparedHeader);
 				direct.LiveRows = 1;
 				direct.LiveBytes = payload.Length;
 				AddBlock(direct);
@@ -587,7 +598,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	{
 		_blocks.Remove(block.Id);
 		_physicalBytes -= block.PayloadLength;
-		_metadataBytes -= (long)block.Rows.Length * Unsafe.SizeOf<Row>() + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
+		_metadataBytes -= (block.Rows.LongLength * Unsafe.SizeOf<Row>()) + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
 		block.Retire();
 	}
 
@@ -1030,7 +1041,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 		_blocks.Add(block.Id, block);
 		block.TrackResidentPayload(_residentPayload);
 		_physicalBytes += block.PayloadLength;
-		_metadataBytes += (long)block.Rows.Length * Unsafe.SizeOf<Row>() + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
+		_metadataBytes += (block.Rows.LongLength * Unsafe.SizeOf<Row>()) + (long)(block.PayloadRows?.Length ?? 0) * Unsafe.SizeOf<BlockPayloadRow>() + (block.Headers?.LongLength ?? 0);
 	}
 
 	private async ValueTask<BlockOperationResult> CompactBlockAsync(long id, long generation, TimeSpan waitLimit, CancellationToken token)
@@ -1190,7 +1201,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 
 	public void Clear()
 	{
-		BlockRecordIndex<Location> index = new(_options.MaxPartitionRecords);
+		BlockRecordIndex index = new(_options.MaxPartitionRecords);
 		Dictionary<long, Block> blocks = new();
 		Dictionary<DataStorePartitionKey, Pending> pending = new();
 		lock (_gate)
@@ -1221,7 +1232,7 @@ internal sealed partial class BlockPartitionStore : IPartitionRecordStore, IPart
 	/// <summary>Partition scans follow replacements at page boundaries without retaining detached blocks.</summary>
 	internal IEnumerable<DataStorePartitionKey> EnumerateKeys(Func<BlockPartitionStore>? current)
 	{
-		BlockRecordIndex<Location>.Entry[] page = new BlockRecordIndex<Location>.Entry[BlockRecordIndex<Location>.PageSize];
+		BlockRecordIndex.Entry[] page = new BlockRecordIndex.Entry[BlockRecordIndex.PageSize];
 		DataStorePartitionKey? after = null;
 		while (true)
 		{
