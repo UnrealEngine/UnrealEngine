@@ -523,6 +523,24 @@ void FReplicationGraphClassSettingsSpec::Define()
 			GridNode->RemoveActor_Static(FNewReplicatedActorInfo(Pawn));
 			Graph->RemoveGlobalGraphNode(GridNode);
 		});
+
+		It(TEXT("returns each actor of a node and its child nodes once"), [this]()
+		{
+			UReplicationGraphNode_ActorList* Node = Graph->CreateNewNode<UReplicationGraphNode_ActorList>();
+			UReplicationGraphNode_ActorList* ChildNode = Node->CreateChildNode<UReplicationGraphNode_ActorList>();
+			ChildNode->NotifyAddNetworkActor(FNewReplicatedActorInfo(Pawn));
+			TestTrue(TEXT("Actors of the node include the child node's actor"), Node->GetActors() == TArray<AActor*>({ Pawn }));
+
+			Node->NotifyAddNetworkActor(FNewReplicatedActorInfo(Pawn));
+			TestTrue(TEXT("An actor in the node and its child node is returned once"), Node->GetActors() == TArray<AActor*>({ Pawn }));
+		});
+
+		It(TEXT("returns the torn off actors of a connection's tear off node"), [this]()
+		{
+			UReplicationGraphNode_TearOff_ForConnection* Node = Graph->CreateNewNode<UReplicationGraphNode_TearOff_ForConnection>();
+			Node->NotifyTearOffActor(Pawn, 0);
+			TestTrue(TEXT("Actors of the tear off node include the torn off actor"), Node->GetActors() == TArray<AActor*>({ Pawn }));
+		});
 	});
 }
 

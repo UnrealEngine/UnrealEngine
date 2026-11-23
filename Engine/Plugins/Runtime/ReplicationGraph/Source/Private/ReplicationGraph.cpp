@@ -503,6 +503,22 @@ void UReplicationGraph::RemoveConnectionGraphNode(UReplicationGraphNode* GraphNo
 	ConnectionManager->RemoveConnectionGraphNode(GraphNode);
 }
 
+TArray<UReplicationGraphNode*> UReplicationGraph::GetGlobalGraphNodes() const
+{
+	return GlobalGraphNodes;
+}
+
+TArray<UReplicationGraphNode*> UReplicationGraph::GetConnectionGraphNodes(const UNetReplicationGraphConnection* Connection) const
+{
+	if (Connection == nullptr)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Connection must not be null."));
+		return {};
+	}
+
+	return Connection->GetConnectionGraphNodes();
+}
+
 UNetReplicationGraphConnection* UReplicationGraph::FindConnectionManager(UNetConnection* NetConnection) const
 {
 #if WITH_SERVER_CODE
@@ -3659,6 +3675,28 @@ void UReplicationGraphNode::CleanChildNodes(UReplicationGraphNode::NodeOrdering 
 
 }
 
+TArray<UReplicationGraphNode*> UReplicationGraphNode::GetChildNodes() const
+{
+	TArray<UReplicationGraphNode*> ChildNodes(AllChildNodes);
+	ChildNodes.Remove(nullptr);
+	return ChildNodes;
+}
+
+TArray<AActor*> UReplicationGraphNode::GetActors() const
+{
+	TArray<FActorRepListType> NodeActors;
+	GetAllActorsInNode_Debugging(NodeActors);
+
+	// A spatial grid lists a dynamic actor in every cell it overlaps.
+	TSet<AActor*> UniqueActors;
+	for (AActor* Actor : NodeActors)
+	{
+		UniqueActors.Add(Actor);
+	}
+	UniqueActors.Remove(nullptr);
+	return UniqueActors.Array();
+}
+
 void UReplicationGraphNode::TearDown()
 {
 	for (UReplicationGraphNode* Node : AllChildNodes)
@@ -3968,10 +4006,7 @@ void UReplicationGraphNode_ActorList::GetAllActorsInNode_Debugging(TArray<FActor
 {
 	ReplicationActorList.AppendToTArray(OutArray);
 	StreamingLevelCollection.GetAll_Debug(OutArray);
-	for (UReplicationGraphNode* ChildNode : AllChildNodes)
-	{
-		ChildNode->GetAllActorsInNode_Debugging(OutArray);
-	}
+	Super::GetAllActorsInNode_Debugging(OutArray);
 }
 
 void UReplicationGraphNode_ActorList::VerifyActorReferencesInternal()
@@ -4250,10 +4285,7 @@ void UReplicationGraphNode_ActorListFrequencyBuckets::GetAllActorsInNode_Debuggi
 		List.AppendToTArray(OutArray);
 	}
 	StreamingLevelCollection.GetAll_Debug(OutArray);
-	for (UReplicationGraphNode* ChildNode : AllChildNodes)
-	{
-		ChildNode->GetAllActorsInNode_Debugging(OutArray);
-	}
+	Super::GetAllActorsInNode_Debugging(OutArray);
 }
 
 void UReplicationGraphNode_ActorListFrequencyBuckets::VerifyActorReferencesInternal()
@@ -6926,6 +6958,15 @@ void UReplicationGraphNode_TearOff_ForConnection::NotifyTearOffActor(AActor* Act
 	TearOffActors.Emplace( Actor, FrameNum);
 }
 
+void UReplicationGraphNode_TearOff_ForConnection::GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const
+{
+	Super::GetAllActorsInNode_Debugging(OutArray);
+	for (const FTearOffActorInfo& TearOffInfo : TearOffActors)
+	{
+		OutArray.Add(TearOffInfo.Actor);
+	}
+}
+
 // -------------------------------------------------------
 
 void UReplicationGraphNode_AlwaysRelevant_ForConnection::AddCachedRelevantActor(const FConnectionGatherActorListParameters& Params, AActor* NewActor, TWeakObjectPtr<AActor>& LastActor)
@@ -7001,6 +7042,24 @@ void UReplicationGraphNode_AlwaysRelevant_ForConnection::TearDown()
 	Super::TearDown();
 
 	ReplicationActorList.TearDown();
+}
+
+void UReplicationGraphNode_AlwaysRelevant_ForConnection::GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const
+{
+	Super::GetAllActorsInNode_Debugging(OutArray);
+
+	// The viewer list is only rebuilt on gather, so it can hold destroyed actors. The graph stops tracking an actor when it is destroyed.
+	const FGlobalActorReplicationInfoMap* GlobalInfoMap = GraphGlobals.IsValid() ? GraphGlobals->GlobalActorReplicationInfoMap : nullptr;
+	if (GlobalInfoMap)
+	{
+		for (const FActorRepListType& Actor : ReplicationActorList)
+		{
+			if (GlobalInfoMap->Find(Actor))
+			{
+				OutArray.Add(Actor);
+			}
+		}
+	}
 }
 
 void UReplicationGraphNode_AlwaysRelevant_ForConnection::OnCollectActorRepListStats(FActorRepListStatCollector& StatsCollector) const

@@ -156,6 +156,13 @@ public:
 	/** Remove all null and about to be destroyed nodes from our list */
 	UE_API void CleanChildNodes(UReplicationGraphNode::NodeOrdering NodeOrder);
 
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetChildNodes() const;
+
+	/** Returns the actors in this node and its child nodes, each once. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<AActor*> GetActors() const;
+
 protected:
 
 	/**
@@ -845,6 +852,8 @@ public:
 
 	UE_API virtual void TearDown() override;
 
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+
 	/** Rebuilt-every-frame list based on UNetConnection state */
 	FActorRepListRefView ReplicationActorList;
 
@@ -913,6 +922,8 @@ public:
 
 	UE_API void NotifyTearOffActor(AActor* Actor, uint32 FrameNum);
 
+	UE_API virtual void GetAllActorsInNode_Debugging(TArray<FActorRepListType>& OutArray) const override;
+
 	// Fixme: not safe to have persistent FActorRepListrefViews yet, so need a uproperty based list to hold the persistent items.
 	UPROPERTY()
 	TArray<FTearOffActorInfo> TearOffActors;
@@ -946,7 +957,7 @@ public:
 	TObjectPtr<UNetDriver>	NetDriver;
 
 	/** List of connection managers. This list is not sorted and not stable. */
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TArray<TObjectPtr<UNetReplicationGraphConnection>> Connections;
 
 	/** ConnectionManagers that we have created but haven't officially been added to the net driver's ClientConnection list. This is a  hack for silly order of initialization issues. */
@@ -1086,6 +1097,13 @@ public:
 
 	UE_API void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetReplicationGraphConnection* ConnectionManager);
 	void RemoveConnectionGraphNode(UReplicationGraphNode* GraphNode, UNetConnection* NetConnection) { RemoveConnectionGraphNode(GraphNode, FindOrAddConnectionManager(NetConnection)); }
+
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetGlobalGraphNodes() const;
+
+	/** Returns the nodes that only Connection uses. Raises a script error if Connection is null. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UReplicationGraphNode*> GetConnectionGraphNodes(const UNetReplicationGraphConnection* Connection) const;
 
 	// --------------------------------------------------------------
 
@@ -1368,7 +1386,7 @@ public:
 
 	UE_API UNetReplicationGraphConnection();
 
-	UPROPERTY()
+	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNetConnection> NetConnection;
 
 	/** A map of all of our per-actor data */

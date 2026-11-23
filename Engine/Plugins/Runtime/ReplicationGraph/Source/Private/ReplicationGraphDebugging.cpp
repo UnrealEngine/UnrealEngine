@@ -12,6 +12,7 @@
 #include "Engine/ChildConnection.h"
 #include "Engine/NetConnection.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 
 /**
  *	
@@ -314,6 +315,7 @@ void AReplicationGraphDebugActor::ServerPrintAllActorInfo_Implementation(const F
 void AReplicationGraphDebugActor::PrintAllActorInfo(FString MatchString)
 {
 	auto Matches = [&MatchString](UObject* Obj) { return MatchString.IsEmpty() || Obj->GetPathName().Contains(MatchString); };
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 
 	GLog->Logf(TEXT("================================================================"));
 	GLog->Logf(TEXT("Printing All Actor Info. Replication Frame: %d. MatchString: %s"), ReplicationGraph->GetReplicationGraphFrame(), *MatchString);
@@ -1003,6 +1005,7 @@ void LogGraphHelper(FOutputDevice& Ar, const TArray< FString >& Args)
 
 FAutoConsoleCommand RepGraphPrintGraph(TEXT("Net.RepGraph.PrintGraph"), TEXT(""), FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args) 
 { 
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 	LogGraphHelper(*GLog, Args);
 	
 }));
@@ -1097,7 +1100,7 @@ void UReplicationGraph::LogConnectionGraphNodes(FReplicationGraphDebugInfo& Debu
 {
 	for (const UNetReplicationGraphConnection* ConnectionManager: Connections)
 	{
-		DebugInfo.Log(FString::Printf(TEXT("Connection: %s"), *ConnectionManager->NetConnection->GetPlayerOnlinePlatformName().ToString()));
+		DebugInfo.Log(FString::Printf(TEXT("Connection: %s %s"), *ConnectionManager->GetName(), *GetNameSafe(ConnectionManager->NetConnection)));
 
 		DebugInfo.PushIndent();
 		for (UReplicationGraphNode* Node : ConnectionManager->ConnectionGraphNodes)
@@ -1485,6 +1488,7 @@ TFunction<void()> LogPrioritizedListHelper(FOutputDevice& Ar, const TArray< FStr
 	DO_REPGRAPH_DETAILS(ConnectionManager->bEnableFullActorPrioritizationDetails = true);
 	Handle = ConnectionManager->OnPostReplicatePrioritizeLists.AddLambda([&Ar, bAutoUnregister](UNetReplicationGraphConnection* InConnectionManager, FPrioritizedRepList* List)
 	{
+		FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 		PrintPrioritizedList(Ar, InConnectionManager, List);
 		if (bAutoUnregister)
 		{
@@ -1582,6 +1586,7 @@ FAutoConsoleCommand RepGraphPrintAllCmd(TEXT("Net.RepGraph.PrintAll"), TEXT(""),
 	DO_REPGRAPH_DETAILS(ConnectionManager->bEnableFullActorPrioritizationDetails = true);
 	*Handle = ConnectionManager->OnPostReplicatePrioritizeLists.AddLambda([Handle, FrameCountPtr, Graph](UNetReplicationGraphConnection* InConnectionManager, FPrioritizedRepList* List)
 	{
+		FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
 		GLog->Logf(TEXT(""));
 		GLog->Logf(TEXT("===================================================="));
 		GLog->Logf(TEXT("Replication Frame %d"), Graph->GetReplicationGraphFrame());
@@ -1614,7 +1619,8 @@ FAutoConsoleCommand RepDriverListsStatsCmd(TEXT("Net.RepGraph.Lists.Stats"), TEX
 	FActorRepListStatCollector StatCollector;
 	Graph->CollectRepListStats(StatCollector);
 
-	UE_LOGF(LogReplicationGraph, Display, "Printing ActorRepList stats of %ls", *Graph->GetName());
+	FLogScopedCategoryAndVerbosityOverride LogOverride(UE_LOG_CATEGORY_TO_FNAME(LogReplicationGraph), ELogVerbosity::Log);
+	GLog->Logf(TEXT("Printing ActorRepList stats of %s"), *Graph->GetName());
 	StatCollector.PrintCollectedData(*GLog);
 }));
 
