@@ -184,6 +184,7 @@ FTransform UActorToolset::GetActorTransform(AActor* Actor)
 		USceneComponent* Root = GetRootComponent(Actor);
 		return Root ? Root->GetRelativeTransform() : FTransform();
 	}
+	UE::EditorToolset::ReconcileWorldTransform(Actor);
 	return Actor->GetActorTransform();
 }
 
@@ -256,6 +257,7 @@ FTransform UActorToolset::GetComponentTransform(USceneComponent* Component)
 	{
 		return ComponentTransformRelativeToActor(Component);
 	}
+	UE::EditorToolset::ReconcileWorldTransform(Component);
 	return Component->GetComponentToWorld();
 }
 
@@ -268,15 +270,21 @@ void UActorToolset::SetComponentTransform(
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Component must not be null."));
 		return;
 	}
-	// Read the current transform in the space it's written in.
-	const FTransform Xform = WithOverrides(
-		bWorldSpace ? GetComponentTransform(Component) : Component->GetRelativeTransform(),
-		Translation, Rotation, Scale);
 	if (!UE::EditorToolset::RequireEditable(Component))
 	{
 		return;
 	}
 	const FBlueprintActorContext Context = GetBlueprintActorContext(Component);
+	if (bWorldSpace && !Context.Blueprint)
+	{
+		UE::EditorToolset::ReconcileWorldTransform(Component);
+	}
+	// Read the current transform in the space it's written in.
+	const FTransform Xform = WithOverrides(
+		bWorldSpace
+			? (Context.Blueprint ? ComponentTransformRelativeToActor(Component) : Component->GetComponentToWorld())
+			: Component->GetRelativeTransform(),
+		Translation, Rotation, Scale);
 	const FScopedTransaction Transaction(LOCTEXT("SetComponentTransform", "Set Component Transform"));
 	Component->Modify();
 	if (Context.Blueprint)
@@ -333,6 +341,7 @@ void UActorToolset::LookAt(AActor* Actor, const FVector& Target)
 		RequireBlueprintCompiles(Blueprint);
 		return;
 	}
+	UE::EditorToolset::ReconcileWorldTransform(Actor);
 	const FScopedTransaction Transaction(LOCTEXT("LookAt", "Look At"));
 	const FRotator Rotation = UKismetMathLibrary::FindLookAtRotation(Actor->GetActorLocation(), Target);
 	if (USceneComponent* Root = Actor->GetRootComponent())
@@ -590,10 +599,7 @@ FBox UActorToolset::GetActorBounds(AActor* Actor)
 		UKismetSystemLibrary::RaiseScriptError(TEXT("Actor must not be null."));
 		return FBox(EForceInit::ForceInit);
 	}
-	FVector Origin;
-	FVector Extent;
-	Actor->GetActorBounds(false, Origin, Extent);
-	return FBox(Origin - Extent, Origin + Extent);
+	return UE::EditorToolset::GetActorBounds(Actor);
 }
 
 TArray<UActorComponent*> UActorToolset::GetComponents(
