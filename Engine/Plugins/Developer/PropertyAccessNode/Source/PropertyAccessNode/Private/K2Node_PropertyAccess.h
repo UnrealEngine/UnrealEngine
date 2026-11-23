@@ -67,6 +67,7 @@ public:
 private:
 	friend class FAnimGraphEditorUtils;
 
+private:
 	/** Path that this access exposes */
 	UPROPERTY()
 	TArray<FString> Path;
