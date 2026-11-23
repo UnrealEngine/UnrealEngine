@@ -37,7 +37,9 @@ rem ## Command line arguments
 set MSBUILD_LOGLEVEL=%1
 if not defined %MSBUILD_LOGLEVEL set MSBUILD_LOGLEVEL=quiet
 
-rem Ensure intermediate directory exists
+rem Ensure intermediate directory exists, one level at a time. A nested mkdir tries to create every folder from the top
+rem of the path and gives up if one fails with anything but "already exists", as a container's bind-mounted workspace root does.
+if not exist ..\Intermediate mkdir ..\Intermediate >nul 2>&1
 if not exist ..\Intermediate\Build mkdir ..\Intermediate\Build >nul 2>&1
 
 rem Force build by deleting dependency file
