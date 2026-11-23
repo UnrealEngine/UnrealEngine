@@ -74,7 +74,7 @@ void UBlendSpace::PostLoad()
 	{
 		if (CanRebuildRuntimeData())
 		{
-			UE_LOGF(LogAnimation, Warning, "%ls: the blend space data does not match the samples. Rebuilding it. Resave the asset to keep the repair.", *GetFullName());
+			UE_LOGF(LogAnimation, Display, "%ls: the blend space data does not match the samples. Rebuilding it. Resave the asset to keep the repair.", *GetFullName());
 			ResampleData();
 		}
 		else
