@@ -224,6 +224,24 @@ namespace
 		return LeafField.GetProperty();
 	}
 
+	// Explains why ResolvePropertyForConversion returned null for a path. PathName is the parameter name (e.g.
+	// "SourcePropertyPath") so the caller knows which side to fix.
+	FString DescribeUnusableConversionPath(UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintPropertyPath& Path, const TCHAR* PathName, const FString& PathText, const FString& ResolveError)
+	{
+		if (!ResolveError.IsEmpty() || !Path.IsValid())
+		{
+			return FString::Printf(TEXT("%s '%s' can't be resolved: %s"), PathName, *PathText, ResolveError.IsEmpty() ? TEXT("invalid property path.") : *ResolveError);
+		}
+
+		const TArray<UE::MVVM::FMVVMConstFieldVariant> Fields = Path.GetCompleteFields(WidgetBlueprint);
+		if (!Fields.IsEmpty() && Fields.Last().IsFunction())
+		{
+			return FString::Printf(TEXT("%s '%s' is a function-backed field; only property-backed fields can be compared. Use ListPropertyPathBindableFields to check its FunctionArgumentType or FunctionReturnType, then call CreateViewBinding directly."), PathName, *PathText);
+		}
+
+		return FString::Printf(TEXT("%s '%s' doesn't resolve to a field that can be compared."), PathName, *PathText);
+	}
+
 	// GetCPPType() alone drops container inner types (e.g. "TArray" instead of "TArray<int32>").
 	FString GetFullCPPTypeName(const FProperty* Property)
 	{
@@ -1761,16 +1779,30 @@ FMVVMBindingConversionResult UMVVMToolset::ListBindingConversionOptions(UWidgetB
 	SourceContext = GetNewestViewModelContext(SourceContext);
 	DestinationContext = GetNewestViewModelContext(DestinationContext);
 
-	FString Error;
-	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, Error);
-	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, Error);
+	FString SourceError;
+	FString DestinationError;
+	const FMVVMBlueprintPropertyPath SourcePath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, SourceContext, SourcePropertyPath, SourceError);
+	const FMVVMBlueprintPropertyPath DestinationPath = MVVMEditorSubsystem->ResolvePropertyPath(WidgetBlueprint, DestinationContext, DestinationPropertyPath, DestinationError);
 
-	// An unresolved or function-backed side isn't a caller mistake -- no script error is raised.
+	// An unresolved or function-backed side isn't a caller mistake -- no script error is raised. ErrorMessage says
+	// which side and why, so the result can't be mistaken for two fields that can't be bridged.
 	const FProperty* SourceProperty = ResolvePropertyForConversion(WidgetBlueprint, SourcePath);
 	const FProperty* DestinationProperty = ResolvePropertyForConversion(WidgetBlueprint, DestinationPath);
 	if (SourceProperty == nullptr || DestinationProperty == nullptr)
 	{
-		return FMVVMBindingConversionResult();
+		TArray<FString> Reasons;
+		if (SourceProperty == nullptr)
+		{
+			Reasons.Add(DescribeUnusableConversionPath(WidgetBlueprint, SourcePath, TEXT("SourcePropertyPath"), SourcePropertyPath, SourceError));
+		}
+		if (DestinationProperty == nullptr)
+		{
+			Reasons.Add(DescribeUnusableConversionPath(WidgetBlueprint, DestinationPath, TEXT("DestinationPropertyPath"), DestinationPropertyPath, DestinationError));
+		}
+
+		FMVVMBindingConversionResult Result;
+		Result.ErrorMessage = FString::Join(Reasons, TEXT(" "));
+		return Result;
 	}
 
 	FMVVMBindingConversionResult Result;
