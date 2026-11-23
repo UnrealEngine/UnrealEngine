@@ -343,6 +343,10 @@ private:
 	 *  Game thread. */
 	void UpdateViewportSize(class FLevelEditorViewportClient* ViewportClient);
 
+	/** Ticks ViewportClient and draws it at the stream's rate, as the editor does a viewport someone can see, while
+	 *  the editor skips it: behind another tab, or in a minimized or offscreen editor. Game thread. */
+	void UpdateHiddenViewport(class FLevelEditorViewportClient& ViewportClient, float DeltaTime, double NowSeconds);
+
 	bool bStreaming        = false;
 	// Viewport we called SetRealtime(true) on; null if the viewport was already realtime.
 	// Stored so Stop() restores exactly that viewport, not whichever happens to be first.
@@ -367,6 +371,10 @@ private:
 	std::atomic<float> EditorFrameRate{0.0f};
 	double AverageFrameMs = 0.0;
 	double LastTickSeconds = 0.0;
+
+	// Game thread: whether UpdateHiddenViewport draws the viewport because the editor does not, and when it next does.
+	bool bDrawingHiddenViewport = false;
+	double NextHiddenDrawSeconds = 0.0;
 
 	// Number of connected clients — written from FTcpListener's runnable thread
 	// (OnClientConnected) and the stream worker (ServiceClients); read by the worker.

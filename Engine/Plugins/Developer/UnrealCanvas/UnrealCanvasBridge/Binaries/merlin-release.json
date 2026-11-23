@@ -152,31 +152,31 @@
       }
     ]
   },
-  "commit_date": "2026-11-11T18:11:55-05:00",
+  "commit_date": "2026-11-22T01:18:22-08:00",
   "platforms": {
     "linux-x64": {
-      "sha256": "8c39c8ee7b036c5356a7dfd7cacd75afe5560bcd84533c854789e086923b3fce",
-      "size": 35181681,
-      "source_asset": "unrealcanvas-server-v0.23.0-linux-x64.zip",
+      "sha256": "c0c13ebf46f7f9b6580939ac25030dbf3852867a02f3fb77da07471d8519e4df",
+      "size": 38274340,
+      "source_asset": "unrealcanvas-server-v0.27.0-linux-x64.zip",
       "zip": "unrealcanvas-server-linux-x64.zip"
     },
     "macos-arm64": {
-      "sha256": "01d7f31b1faf374dfdaf6134b99960a1e5f7be81bf73dee0b267399addd275a4",
-      "size": 37494335,
-      "source_asset": "unrealcanvas-server-v0.23.0-macos-arm64.zip",
+      "sha256": "49c858df05ebfdbaf9c0aaa30eeebf4eec757b1d91f599b00694eaefe1996a5e",
+      "size": 40236680,
+      "source_asset": "unrealcanvas-server-v0.27.0-macos-arm64.zip",
       "zip": "unrealcanvas-server-macos-arm64.zip"
     },
     "windows-x64": {
-      "sha256": "3ab8414481427349f615671a23cf7f4fe19e88ddc6672210e4ce427c0e8281c5",
-      "size": 37879786,
-      "source_asset": "unrealcanvas-server-v0.23.0-windows-x64.zip",
+      "sha256": "a549832d29a7becbaf220941059047cf0c9177196dea442e4edb084476df8055",
+      "size": 40939482,
+      "source_asset": "unrealcanvas-server-v0.27.0-windows-x64.zip",
       "zip": "unrealcanvas-server-windows-x64.zip"
     }
   },
   "release_url": "",
-  "released_at": "2026-11-12T01:44:11Z",
+  "released_at": "2026-11-22T09:49:39Z",
   "schema": 1,
-  "server_version": "0.23.0",
-  "tag": "v0.23.0",
-  "version": "v0.23.0"
+  "server_version": "0.27.0",
+  "tag": "v0.27.0",
+  "version": "v0.27.0"
 }

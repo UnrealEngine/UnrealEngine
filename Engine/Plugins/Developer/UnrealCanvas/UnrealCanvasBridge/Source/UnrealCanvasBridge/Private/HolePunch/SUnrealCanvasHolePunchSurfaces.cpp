@@ -121,8 +121,7 @@ void SUnrealCanvasHolePunchSurfaces::AddSurfaceWidget(int32 Slot, float ZOrder)
 		.Covers_Lambda([WeakBinding, Slot]() -> TArray<FBox2f>
 		{
 			const UUnrealCanvasHolePunchBinding* B = WeakBinding.Get();
-			FUnrealCanvasHolePunchRect R;
-			return B && B->GetDelayedSurfaceInSlot(Slot, UUnrealCanvasHolePunchBinding::GetConfiguredDelay(), R) ? R.Covers : TArray<FBox2f>();
+			return B ? B->GetDelayedCovers(Slot, UUnrealCanvasHolePunchBinding::GetConfiguredDelay()) : TArray<FBox2f>();
 		})
 		.Visibility_Lambda([Surface, IsReady, IsFailed]() -> EVisibility
 		{
@@ -132,8 +131,8 @@ void SUnrealCanvasHolePunchSurfaces::AddSurfaceWidget(int32 Slot, float ZOrder)
 			// own picture there, as for a failed primary. Only the media tier
 			// reports that, and it ticks while collapsed, so a live picture
 			// still comes back on its sender's first frame. No surface under
-			// this one shows through instead: the page sends this surface's box
-			// in the covers of any surface it lies over, which leave it out.
+			// this one shows through instead: its box is in the covers of the
+			// surfaces it lies over (GetDelayedCovers), which leave it out.
 			FUnrealCanvasHolePunchRect R;
 			const bool bFresh = Surface(R)
 				&& ((FPlatformTime::Seconds() - R.ReceivedAt) < 1.0 || (GFrameCounter - R.ReceivedFrame) <= 5);

@@ -635,8 +635,9 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 			}
 			else
 			{
-				// The same for an extra surface's own curtain.
-				ReportSlotState(bHold);
+				// The same for an extra surface's own curtain. The held picture is not the new content, so content a
+				// tier already gave up on stays left to the page instead of reading ready, which would end its failure.
+				ReportSlotState(bHold && !B->IsSurfaceInSlotFailed(Slot));
 			}
 			CarrySeconds = Seconds;
 			bCarryPlaying = bPlay;
@@ -850,7 +851,13 @@ bool SUnrealCanvasHolePunchMedia::Reconcile(float /*DeltaSeconds*/)
 			{
 				B->SetContentReadySignature(OpenSignature);
 			}
-			ReportSlotState(true);
+			// Mid-carry the held picture stays up until TickCarry lands on this one. Content a tier had given up on is
+			// ready from then: before, the surface would show the held picture where the page draws its own.
+			const bool bShowsHeld = CarrySeconds >= 0.0 && HeldTexture.IsValid() && Brush.GetResourceObject() == HeldTexture.Get();
+			if (!bShowsHeld || !B->IsSurfaceInSlotFailed(Slot))
+			{
+				ReportSlotState(true);
+			}
 			UE_LOGF(LogUnrealCanvasPunchMedia, Log, "punch media ready: %ls via %ls",
 				*FPaths::GetCleanFilename(PlayFile), *Player->GetPlayerName().ToString());
 		}
@@ -1598,6 +1605,11 @@ void SUnrealCanvasHolePunchMedia::TickCarry(const FVector2D& SurfaceSize)
 		Brush.ImageSize = FVector2f(SurfaceSize);
 	}
 	ReleaseHeld();
+	// The new picture is what shows now: content held back from reading ready over the held one (Reconcile) is.
+	if (!bSlotReady && !bFailed)
+	{
+		ReportSlotState(true);
+	}
 }
 
 void SUnrealCanvasHolePunchMedia::SetPlaying(bool bPlay)
@@ -2052,9 +2064,8 @@ FUnrealCanvasPunchSyncGroup::FReport SUnrealCanvasHolePunchMedia::MakeGroupRepor
 
 void SUnrealCanvasHolePunchMedia::UpdateTimelineState(double GroupTime)
 {
-	bInWindow = !bHasGroupWindow || (GroupTime >= GroupWindowStart && GroupTime < GroupWindowEnd);
-	// Clip-local: from the window's start.
-	const double LocalSeconds = GroupTime - (bHasGroupWindow ? GroupWindowStart : 0.0);
+	bInWindow = FUnrealCanvasPunchSyncGroup::IsInWindow(GroupTime, bHasGroupWindow, GroupWindowStart, GroupWindowEnd);
+	const double LocalSeconds = FUnrealCanvasPunchSyncGroup::LocalSecondsAt(GroupTime, bHasGroupWindow, GroupWindowStart);
 	PictureOpacity = static_cast<float>(FMath::Clamp(OpacityKeys.Evaluate(LocalSeconds), 0.0, 1.0));
 	GroupVolume = VolumeKeys.IsSet() ? static_cast<float>(FMath::Clamp(VolumeKeys->Evaluate(LocalSeconds), 0.0, 1.0)) : 0.0f;
 }

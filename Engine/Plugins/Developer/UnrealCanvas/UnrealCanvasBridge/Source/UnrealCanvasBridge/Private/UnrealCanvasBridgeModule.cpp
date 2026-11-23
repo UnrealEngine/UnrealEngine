@@ -35,6 +35,8 @@
 #include "Install/UnrealCanvasRemoteCatalog.h"
 #include "WindowShare/UnrealCanvasWindowShare.h"
 #include "WindowShare/UnrealCanvasWindowShareTools.h"
+#include "UnrealCanvasRemoteDrag.h"
+#include "UnrealCanvasAssetDragWatch.h"
 #include "UnrealCanvasViewportStreamer.h"
 #include "UnrealCanvasEditorRegistry.h"
 #include "UnrealCanvasPanel.h"
@@ -156,6 +158,8 @@ namespace UE::UnrealCanvasBridge::Private
 		AddConsoleVariableTools(ToolList);
 		AddConsoleCommandTools(ToolList);
 		AddWindowShareTools(ToolList);
+		AddRemoteDragTools(ToolList);
+		AddAssetDragWatchTools(ToolList);
 
 		TArray<TSharedRef<IModelContextProtocolTool>> Tools = MoveTemp(ToolList.PanelTools);
 		if (bWithLevelTools)
@@ -433,6 +437,7 @@ void FUnrealCanvasBridgeModule::ShutdownModule()
 	}
 
 	UE::UnrealCanvasBridge::EditorRegistry::Withdraw();
+	UE::UnrealCanvasBridge::ShutdownAssetDragWatch();
 	if (OnMapChangeHandle.IsValid())
 	{
 		FEditorDelegates::MapChange.Remove(OnMapChangeHandle);

@@ -30,6 +30,8 @@ struct FUnrealCanvasWindowFrame
 	double AppliedTime = 0.0;
 	/** When the render thread queued the copy of the window's back buffer. */
 	double CopyTime = 0.0;
+	/** The capture plan it was composited to (FPlan::Seq): where the popups were and which cursor showed. */
+	uint64 PlanSeq = 0;
 	/** When the composite was done. */
 	double PublishTime = 0.0;
 	/** Windows composited: the host and the popups over it. */
@@ -161,6 +163,8 @@ private:
 	struct FPublished
 	{
 		TSharedPtr<FUnrealCanvasWindowFrame, ESPMode::ThreadSafe> Frame;
+		/** The newest plan of a frame offered (FUnrealCanvasWindowFrame::PlanSeq), kept when the frame showed nothing new. */
+		uint64 PlanSeq = 0;
 		/** Counts the share's distinct frames, by pixels or cursor, and its closing. */
 		uint32 FrameId = 0;
 		/** Counts the share's distinct pictures, by pixels or size, and its closing: a cursor change is not one. */
