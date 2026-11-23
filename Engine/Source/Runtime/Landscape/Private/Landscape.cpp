@@ -36,6 +36,7 @@ Landscape.cpp: Terrain rendering
 #include "LandscapeMeshProxyComponent.h"
 #include "LandscapeNaniteComponent.h"
 #include "LandscapeRender.h"
+#include "LandscapeScriptUtils.h"
 #include "LandscapeModule.h"
 #include "LandscapePrivate.h"
 #include "Logging/StructuredLog.h"
@@ -8017,6 +8018,218 @@ TSet<ULandscapeLayerInfoObject*> ALandscapeProxy::GetValidTargetLayerObjects() c
 			}
 		});
 	return ValidLayerInfoObjects;
+}
+
+namespace UE::Landscape::Private
+{
+	/**
+	 * Raises a script error and returns true unless InLayerInfo can be assigned to the target layer InName. A layer info carries the name of the
+	 * one target layer it is for, which also keeps it from being assigned to two target layers of a landscape.
+	 */
+	static bool RaiseIfLayerInfoDoesNotFitTargetLayer(FName InName, const ULandscapeLayerInfoObject& InLayerInfo)
+	{
+		if (InLayerInfo.GetLayerName() != InName)
+		{
+			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InLayerInfo) layer info '%s' is for layer '%s', not '%s'"),
+				*InLayerInfo.GetName(), *InLayerInfo.GetLayerName().ToString(), *InName.ToString()));
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Weight data is edited through the landscape info, and an edit would miss the components of an unloaded streaming proxy.
+	 * @return the landscape info of InLandscape, null after raising a script error when it has none or when a streaming proxy is unloaded
+	 */
+	static ULandscapeInfo* FindFullyLoadedLandscapeInfoOrRaise(const ALandscape& InLandscape, const TCHAR* InAction)
+	{
+		ULandscapeInfo* LandscapeInfo = InLandscape.GetLandscapeInfo();
+		if (LandscapeInfo == nullptr)
+		{
+			RaiseScriptError(FString::Printf(TEXT("landscape '%s' has no landscape info; it has not been registered with the world."), *InLandscape.GetActorNameOrLabel()));
+			return nullptr;
+		}
+
+		const FIntRect CompleteExtent = LandscapeInfo->GetCompleteLandscapeExtent();
+		if (LandscapeInfo->HasUnloadedComponentsInRegion(CompleteExtent.Min.X, CompleteExtent.Min.Y, CompleteExtent.Max.X, CompleteExtent.Max.Y))
+		{
+			RaiseScriptError(FString::Printf(TEXT("landscape '%s' has unloaded streaming proxies. Load the whole landscape before %s."),
+				*InLandscape.GetActorNameOrLabel(), InAction));
+			return nullptr;
+		}
+
+		return LandscapeInfo;
+	}
+
+	/** Raises a script error and returns true when InLandscape has no target layer named InName */
+	static bool RaiseIfInvalidTargetLayer(const ALandscape& InLandscape, FName InName)
+	{
+		if (!InLandscape.HasTargetLayer(InName))
+		{
+			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' has no target layer named '%s'. Call GetTargetLayerNames() to list them."),
+				*InLandscape.GetActorNameOrLabel(), *InName.ToString()));
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Raises and returns true for the visibility layer, which holds the landscape's holes. The editor doesn't let a user remove it or change its layer info :
+	 *  the landscape recognizes its weight data by the layer info ALandscapeProxy::VisibilityLayer
+	 */
+	static bool RaiseIfVisibilityLayer(FName InName, const TCHAR* InRestriction)
+	{
+		if ((ALandscapeProxy::VisibilityLayer != nullptr) && (InName == ALandscapeProxy::VisibilityLayer->GetLayerName()))
+		{
+			RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) '%s' is the visibility layer, %s"), *InName.ToString(), InRestriction));
+			return true;
+		}
+
+		return false;
+	}
+} // namespace UE::Landscape::Private
+
+TArray<FName> ALandscape::GetTargetLayerNames_Script(bool bInIncludeVisibilityLayer) const
+{
+	// Unlike GetTargetLayerNames, which only lists the target layers that have a layer info, this lists all of them : a script has to see
+	// a target layer without a layer info in order to assign one
+	TArray<FName> TargetLayerNames;
+	GetTargetLayers().GenerateKeyArray(TargetLayerNames);
+
+	if (!bInIncludeVisibilityLayer && (ALandscapeProxy::VisibilityLayer != nullptr))
+	{
+		TargetLayerNames.Remove(ALandscapeProxy::VisibilityLayer->GetLayerName());
+	}
+
+	return TargetLayerNames;
+}
+
+ULandscapeLayerInfoObject* ALandscape::GetTargetLayerInfo_Script(FName InName) const
+{
+	if (UE::Landscape::Private::RaiseIfInvalidTargetLayer(*this, InName))
+	{
+		return nullptr;
+	}
+
+	return GetTargetLayers().FindChecked(InName).LayerInfoObj;
+}
+
+void ALandscape::SetTargetLayerInfo_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo)
+{
+	using namespace UE::Landscape::Private;
+
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	if (RaiseIfInvalidTargetLayer(*this, InName) || RaiseIfVisibilityLayer(InName, TEXT("whose layer info cannot be changed")))
+	{
+		return;
+	}
+
+	if (InLayerInfo == nullptr)
+	{
+		// Clearing the layer info would delete the weight data painted with it : a script has to ask for that by removing the target layer
+		UE::Landscape::RaiseScriptError(TEXT("[InvalidArgument:Arg] (InLayerInfo) Value: None is not allowed. Call RemoveTargetLayer() and AddTargetLayer() to clear a layer info."));
+		return;
+	}
+
+	if (RaiseIfLayerInfoDoesNotFitTargetLayer(InName, *InLayerInfo))
+	{
+		return;
+	}
+
+	ULandscapeLayerInfoObject* CurrentLayerInfo = GetTargetLayers().FindChecked(InName).LayerInfoObj;
+	if (CurrentLayerInfo == InLayerInfo)
+	{
+		return;
+	}
+
+	if (CurrentLayerInfo == nullptr)
+	{
+		UpdateTargetLayer(InName, FLandscapeTargetLayerSettings(InLayerInfo));
+		OnTargetLayersChangedDelegate.Broadcast();
+		return;
+	}
+
+	// UpdateTargetLayer only replaces the settings : the weight data painted with the current layer info has to move to the new one
+	if (ULandscapeInfo* LandscapeInfo = FindFullyLoadedLandscapeInfoOrRaise(*this, TEXT("changing a layer info")))
+	{
+		LandscapeInfo->ReplaceLayer(CurrentLayerInfo, InLayerInfo);
+		OnTargetLayersChangedDelegate.Broadcast();
+	}
+}
+
+void ALandscape::AddTargetLayer_Script(FName InName, ULandscapeLayerInfoObject* InLayerInfo)
+{
+	using namespace UE::Landscape::Private;
+
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	// AddTargetLayer generates a name for NAME_None, which no landscape material samples
+	if (UE::Landscape::RaiseIfEqual(InName, NAME_None, TEXTVIEW("InName")))
+	{
+		return;
+	}
+
+	if (HasTargetLayer(InName))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' already has a target layer named '%s'"),
+			*GetActorNameOrLabel(), *InName.ToString()));
+		return;
+	}
+
+	// A target layer can be added without a layer info
+	if ((InLayerInfo != nullptr) && (RaiseIfLayerInfoDoesNotFitTargetLayer(InName, *InLayerInfo) || RaiseIfVisibilityLayer(InName, TEXT("which cannot be given a layer info"))))
+	{
+		return;
+	}
+
+	AddTargetLayer(InName, FLandscapeTargetLayerSettings(InLayerInfo));
+	OnTargetLayersChangedDelegate.Broadcast();
+}
+
+void ALandscape::RemoveTargetLayer_Script(FName InName)
+{
+	using namespace UE::Landscape::Private;
+
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	if (RaiseIfInvalidTargetLayer(*this, InName))
+	{
+		return;
+	}
+
+	if (RaiseIfVisibilityLayer(InName, TEXT("which cannot be removed")))
+	{
+		return;
+	}
+
+	ULandscapeLayerInfoObject* LayerInfo = GetTargetLayers().FindChecked(InName).LayerInfoObj;
+	if (LayerInfo == nullptr)
+	{
+		RemoveTargetLayer(InName);
+		OnTargetLayersChangedDelegate.Broadcast();
+		return;
+	}
+
+	ULandscapeInfo* LandscapeInfo = FindFullyLoadedLandscapeInfoOrRaise(*this, TEXT("removing a target layer"));
+	if (LandscapeInfo == nullptr)
+	{
+		return;
+	}
+
+	// Deletes the weight data painted with the layer info and calls RemoveTargetLayer on the landscape actor
+	LandscapeInfo->DeleteLayer(LayerInfo, InName);
+	OnTargetLayersChangedDelegate.Broadcast();
 }
 #endif
 

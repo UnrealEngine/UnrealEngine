@@ -75,6 +75,19 @@ void ULandscapeLayerInfoObject::SetBlendGroup(const FName& InBlendGroup, bool bI
 #endif // WITH_EDITOR
 }
 
+void ULandscapeLayerInfoObject::SetBlendGroup_Script(FName InBlendGroup, bool bInModify)
+{
+	if (BlendMethod != ELandscapeTargetLayerBlendMethod::PremultipliedAlphaBlending)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(
+			TEXT("[InvalidArgument:Arg] (InBlendGroup) the blend group is only used by the blend method PremultipliedAlphaBlending, and this layer info uses %s. Call SetBlendMethod first."),
+			*UE::Landscape::ArgValueToString(BlendMethod)));
+		return;
+	}
+
+	SetBlendGroup(InBlendGroup, bInModify);
+}
+
 // TODO [jared.ritchie] when deprecated public properties are made private, re-enable deprecation warnings
 void ULandscapeLayerInfoObject::SetLayerName(const FName& InLayerName, bool bInModify)
 {
