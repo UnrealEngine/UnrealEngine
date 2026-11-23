@@ -2,14 +2,17 @@
 writes for the same arguments, the result counts its bytes and records, and the pipe the server drains does not
 throttle the export child (a sleep after every drain once made an 879 MB export over 10 times as slow as the CLI on
 Windows and 4 times on Linux). Needs UIMCP_TEST_TRACE: a trace with CPU scopes (on the Lyra test trace the export of
-the timers named *Tick* is 110 MB). Any platform."""
+the timers named *Tick* is 110 MB). It does not overwrite a trace file: the loaded trace, under any spelling of its path,
+or another trace, nor a file it cannot read; a file that is no trace it overwrites. Any platform."""
 import filecmp
 import os
+import stat
 import subprocess
 import time
 
-from common import (EXE, SMALL_TRACE, Proxy, check, delete_at_exit, env_for, fresh_state, have_trace, info, need, report,
-                    require_exe, section, skip)
+from common import (EXE, IS_WINDOWS, SMALL_TRACE, Proxy, check, delete_at_exit, env_for, fresh_state, have_trace, info, need,
+                    report, require_exe, section, skip)
+from trace_writer import UINT32, UINT8_ARRAY, WIDE_STRING, TraceWriter, varint
 
 require_exe()
 if not have_trace(SMALL_TRACE):
@@ -60,6 +63,105 @@ if cli_bytes >= 10_000_000:
           f"{cli_bytes / 1e6:.0f} MB)")
 else:
     info(f"skipped: the speed check; the export is only {cli_bytes / 1e6:.1f} MB")
+
+section("trace_export_stream does not overwrite a trace file: the loaded trace, under any spelling of its path, or another")
+
+
+def write_scope_trace(path):
+    """A trace with one CPU scope. These traces, not UIMCP_TEST_TRACE: a build without the check truncates the file."""
+    with TraceWriter(path) as trace:
+        trace.declare("CpuProfiler", "EventSpec", [("Id", UINT32), ("Name", WIDE_STRING)])
+        trace.declare("CpuProfiler", "EventBatchV3", [("Data", UINT8_ARRAY)])
+        trace.event("CpuProfiler", "EventSpec", Id=1, Name="SynthTick")
+        trace.event("CpuProfiler", "EventBatchV3", Data=varint((trace.cycle(1.0) << 2) | 1) + varint(1 << 1)
+                    + varint(trace.cycle(1.5) << 2))
+
+
+def file_bytes(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+loaded_trace = os.path.join(state, "loaded.utrace")
+other_trace = os.path.join(state, "other.utrace")
+write_scope_trace(loaded_trace)
+write_scope_trace(other_trace)
+os.makedirs(os.path.join(state, "sub"), exist_ok=True)
+opened = p.tool_result(3, "trace_open", {"file_path": loaded_trace}, timeout=300)
+need(isinstance(opened, dict) and opened.get("status") == "ok", f"a synthetic trace opened ({str(opened)[:120]})")
+targets = [(loaded_trace, "the loaded trace"),
+           (os.path.join(state, "sub", "..", "loaded.utrace"), "the loaded trace, through sub/.."),
+           (other_trace, "another trace, not loaded")]
+# Another case of the file name: the loaded trace on a file system that ignores case (Windows, and macOS by default),
+# a new file on one that does not.
+case_variant = os.path.join(state, "LOADED.utrace")
+case_insensitive = os.path.exists(case_variant)
+if case_insensitive:
+    targets.insert(2, (case_variant, "the loaded trace, in upper case"))
+for rid, (target, what) in enumerate(targets, start=4):
+    before = file_bytes(target)
+    refused = p.tool(rid, "call_tool", {"toolset_name": "trace-export", "tool_name": "trace_export_stream",
+                                        "arguments": {"output_path": target}}, timeout=300)
+    error = (refused or {}).get("error") or {}
+    check(error.get("code") == -32602 and "is a trace file" in str(error.get("message")) and file_bytes(target) == before,
+          f"output_path naming {what} is invalid params, and the file is unchanged ({str(refused)[:200]})")
+earlier_export = os.path.join(state, "earlier.jsonl")
+delete_at_exit(earlier_export)
+with open(earlier_export, "wb") as f:
+    f.write(b"an earlier export\n" * 4096)  # longer than the export: a file not emptied first would keep its tail
+result = p.tool_result(10, "call_tool", {"toolset_name": "trace-export", "tool_name": "trace_export_stream",
+                                         "arguments": {"output_path": earlier_export}}, timeout=300)
+check(isinstance(result, dict) and result.get("status") == "ok" and b"SynthTick" in file_bytes(earlier_export)
+      and b"an earlier export" not in file_bytes(earlier_export)
+      and os.path.getsize(earlier_export) == result.get("bytes_written"),
+      f"a file that is no trace, an earlier and longer export, is overwritten and holds the export alone "
+      f"({os.path.getsize(earlier_export)} bytes; {str(result)[:160]})")
+
+if not case_insensitive:
+    before = file_bytes(loaded_trace)
+    delete_at_exit(case_variant)
+    result = p.tool_result(11, "call_tool", {"toolset_name": "trace-export", "tool_name": "trace_export_stream",
+                                             "arguments": {"output_path": case_variant}}, timeout=300)
+    check(isinstance(result, dict) and result.get("status") == "ok" and os.path.exists(case_variant)
+          and b"SynthTick" in file_bytes(case_variant) and file_bytes(loaded_trace) == before,
+          f"on a file system that tells case apart, output_path naming the loaded trace in upper case is a new file, "
+          f"written, and the loaded trace is unchanged ({str(result)[:160]})")
+
+# A trace the server cannot read could be overwritten unseen: it is refused too. Windows denies the user reading its data
+# (icacls), other systems leave the owner only the write permission; skipped where the user still reads it (root).
+unreadable = os.path.join(state, "unreadable.utrace")
+write_scope_trace(unreadable)
+unreadable_bytes = file_bytes(unreadable)
+user = os.environ.get("USERDOMAIN", "") + "\\" + os.environ.get("USERNAME", "")
+
+
+def set_readable(readable):
+    if IS_WINDOWS:
+        args = ["/remove:d", user] if readable else ["/deny", user + ":(RD)"]
+        subprocess.run(["icacls", unreadable, *args], capture_output=True, check=True)
+    else:
+        os.chmod(unreadable, stat.S_IRUSR | stat.S_IWUSR if readable else stat.S_IWUSR)
+
+
+set_readable(False)
+try:
+    try:
+        file_bytes(unreadable)
+        made_unreadable = False
+    except PermissionError:
+        made_unreadable = True
+    if made_unreadable:
+        refused = p.tool(12, "call_tool", {"toolset_name": "trace-export", "tool_name": "trace_export_stream",
+                                           "arguments": {"output_path": unreadable}}, timeout=300)
+finally:
+    set_readable(True)
+if made_unreadable:
+    error = (refused or {}).get("error") or {}
+    check(error.get("code") == -32602 and file_bytes(unreadable) == unreadable_bytes,
+          f"output_path naming a trace the server cannot read is invalid params, and the file is unchanged "
+          f"({str(refused)[:200]})")
+else:
+    info("skipped: the unreadable trace; this user reads a file without the read permission")
 p.close()
 
 report()
