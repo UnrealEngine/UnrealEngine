@@ -157,8 +157,11 @@ namespace UE::SwitchboardListener::Private
 		// in-place, replacing 'XXXXXX' with randomly-generated unique characters.
 		TArray<UTF8CHAR> TempFilePathU8(*TempFilePathTemplate, TempFilePathTemplate.Len() + 1);
 
+		// Newer toolchains reject umask() with other bits set.
+		constexpr mode_t PermissionBits = S_IRWXU | S_IRWXG | S_IRWXO;
+
 		// Create the directory tree with appropriate permissions.
-		const mode_t OriginalUmask = umask(~CredentialDirPermissionFlags);
+		const mode_t OriginalUmask = umask(~CredentialDirPermissionFlags & PermissionBits);
 		ON_SCOPE_EXIT{ umask(OriginalUmask); };
 
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -166,7 +169,7 @@ namespace UE::SwitchboardListener::Private
 
 		// Create the temporary file with appropriately restrictive permissions.
 		// POSIX.1-2008 says this umask should be redundant, but just to be safe.
-		umask(~CredentialFilePermissionFlags);
+		umask(~CredentialFilePermissionFlags & PermissionBits);
 		int TempFd = mkstemp(reinterpret_cast<char*>(TempFilePathU8.GetData()));
 		if (!ensure(TempFd != -1))
 		{

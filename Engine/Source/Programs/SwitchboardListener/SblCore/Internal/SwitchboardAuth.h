@@ -8,6 +8,7 @@
 #include "Containers/Utf8String.h"
 #include "Misc/CoreMiscDefines.h" // UE_PUSH_MACRO
 #include "Misc/DateTime.h"
+#include "Misc/Optional.h"
 #include "Misc/TVariant.h"
 
 UE_PUSH_MACRO("UI")
