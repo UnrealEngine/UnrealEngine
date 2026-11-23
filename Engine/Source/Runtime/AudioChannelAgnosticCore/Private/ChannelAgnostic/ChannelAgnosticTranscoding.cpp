@@ -252,7 +252,19 @@ namespace Audio
 					);
 				}
 			}
-			
+
+			// Nothing would write the destination, so a scratch reused across inputs would keep the previous input's samples.
+			if (Coders.IsEmpty())
+			{
+				return [](const FTranscodeParams& InTranscode)
+					{
+						for (FAudioBufferHandle* Destination : InTranscode.DestinationChannels)
+						{
+							InTranscode.Table.Release(*Destination);
+						}
+					};
+			}
+
 			return [Coders](const FTranscodeParams& InTranscode)
 				{
 					for (const FCoderInfo& i : Coders)
