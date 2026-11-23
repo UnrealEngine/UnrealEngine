@@ -4725,6 +4725,7 @@ void FBlueprintReferencesSpec::Define()
 			{
 				return;
 			}
+			check(AnimGraph && EventGraph);
 
 			auto IsFilteredOut = [AnimBlueprint](UK2Node_AnimGetter& Getter, UEdGraph& Graph)
 			{
