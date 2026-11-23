@@ -2425,8 +2425,8 @@ FString UAnimGenOfflineScriptingSubsystem::DescribeSection(UAnimGenOfflineGenera
 	TargetsJson->SetArrayField(TEXT("transform_key_frames"), MakeJsonIntArray(TransformKeyFrames));
 	Json->SetObjectField(TEXT("targets"), TargetsJson);
 
-	FString StatusError;
-	const TSharedPtr<FJsonObject> GenerationJson = ParseJsonObject(GetGenerationStatus(Section), StatusError);
+	FString GenerationStatusError;
+	const TSharedPtr<FJsonObject> GenerationJson = ParseJsonObject(GetGenerationStatus(Section), GenerationStatusError);
 	if (GenerationJson.IsValid())
 	{
 		FString State;
