@@ -126,7 +126,6 @@ private:
 	bool bWorldRenameCallbacksRegistered = false;
 	FString PreviousWorldPath;
 	FString PreviousWorldName;
-	FString PreviousLevelName;
 #endif
 
 #if WITH_EDITORONLY_DATA
