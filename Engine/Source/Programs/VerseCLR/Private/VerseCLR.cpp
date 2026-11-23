@@ -347,9 +347,7 @@ AUTORTFM_DISABLE int GuardedMain(int argc, char* argv[])
     using namespace UE::MainLoop;
     FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, argc, argv, "-NOCONSOLE -LogCmds=\"LogAssetRegistry Fatal\" -AssetGatherAll=0 -AssetGatherSync=1"));
     FLoop Loop(LoopContext);
-    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
-    // Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
-    Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit, Steps::EarlyModuleUnload });
     if (!Loop.Init())
     {
         VerseCLRLog::ErrorLog("%s","Failed to initialize the engine"); // uLang not initialized yet here

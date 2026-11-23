@@ -150,9 +150,7 @@ struct FVerseCmdMainInitScope
 
         using namespace UE::MainLoop;
         Context.CommandLine = FCommandLine::BuildFromArgV(nullptr, 1, argv, ExtraUECommandLine);
-        AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit });
-        // Solaris shuts down with the Verse runtime up, so modules unload before the CoreUObject exit step.
-        Loop.Add({ .Id = "ModulesBeforeVerse", .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } });
+        AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit, Steps::EarlyModuleUnload });
         if (!Loop.Init())
         {
             fprintf(stderr, "Failed to initialize the engine.\n"); // uLang not initialized yet here

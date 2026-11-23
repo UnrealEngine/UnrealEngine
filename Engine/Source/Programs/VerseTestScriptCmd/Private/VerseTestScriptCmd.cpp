@@ -9197,7 +9197,7 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     using namespace UE::MainLoop;
     FContext LoopContext(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, UECommandLine));
     FLoop Loop(LoopContext);
-    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit });
+    AddProgramSteps(Loop, { Steps::PluginsPostConfigInit, Steps::EnginePreExit, Steps::EarlyModuleUnload });
     if (!Loop.Init())
     {
         fprintf(stderr, "Failed to initialize the engine (PreInit failed).\n"); // uLang not initialized yet here
@@ -10103,10 +10103,6 @@ AUTORTFM_DISABLE INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
     }
 
     // Shut the engine down gracefully.
-    FCoreDelegates::OnEnginePreExit.Broadcast();
-    FCoreDelegates::OnPreExit.Broadcast();
-    FCoreDelegates::OnExit.Broadcast();
-    FModuleManager::Get().UnloadModulesAtShutdown();
     RequestEngineExit(TEXT("VerseTestScriptCmd completed."));
     Loop.Exit();
 

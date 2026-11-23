@@ -149,7 +149,10 @@ static const FStep GCoreUObjectSteps[] =
 	// The Verse runtime turns the AutoRTFM runtime on when it starts.
 	{ .Id = Steps::CoreUObject, .Function = InitCoreUObjectStep, .Requires = { Steps::CoreUObjectModule, Steps::OnInit, Steps::AutoRTFM } },
 	{ .Id = Steps::UObjectRegistration, .Function = CloseUObjectRegistrationStep, .Requires = { Steps::CoreUObject } },
+	// Not part of UObjectRegistration: its exit step runs only in a loop that requires it.
+	{ .Id = Steps::EarlyModuleUnload, .Requires = { Steps::CoreUObject } },
 
+	{ .Id = Steps::EarlyModuleUnload, .Phase = EPhase::Exit, .Function = ExitModules, .After = { Steps::PreExit }, .Before = { Steps::CoreUObject } },
 	{ .Id = Steps::CoreUObject, .Phase = EPhase::Exit, .Function = ExitCoreUObjectStep, .After = { Steps::PreExit }, .Before = { Steps::Modules } },
 };
 
