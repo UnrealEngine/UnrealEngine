@@ -22,6 +22,7 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "LandscapeEditTypes.h"
 #include "LandscapeUtils.h"
 #include "LandscapeUtilsPrivate.h"
+#include "LandscapeScriptUtils.h"
 #include "LandscapeSubsystem.h"
 #include "LandscapeTextureStreamingManager.h"
 #include "LandscapeEdgeFixup.h"
@@ -8062,6 +8063,11 @@ int32 ALandscape::GetLayerIndex(const FGuid& InLayerGuid) const
 	return LandscapeEditLayers.IndexOfByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
 }
 
+int32 ALandscape::GetLayerIndex(const ULandscapeEditLayerBase* InEditLayer) const
+{
+	return LandscapeEditLayers.IndexOfByPredicate([InEditLayer](const FLandscapeLayer& Layer) { return Layer.EditLayer == InEditLayer; });
+}
+
 const FLandscapeLayer* ALandscape::GetLayerConst(const FGuid& InLayerGuid) const
 {
 	return LandscapeEditLayers.FindByPredicate([&InLayerGuid](const FLandscapeLayer& Other) { return Other.EditLayer->GetGuid() == InLayerGuid; });
@@ -8143,6 +8149,17 @@ ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FGuid& InLayerGuid) cons
 ULandscapeEditLayerBase* ALandscape::GetEditLayer(const FName& InLayerName) const
 {
 	return const_cast<ULandscapeEditLayerBase*>(GetEditLayerConst(InLayerName));
+}
+
+ULandscapeEditLayerBase* ALandscape::GetEditLayer_Script(FName InLayerName) const
+{
+	ULandscapeEditLayerBase* EditLayer = GetEditLayer(InLayerName);
+	if (EditLayer == nullptr)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InLayerName) landscape '%s' has no edit layer named '%s'. Call GetEditLayers() to list them."),
+			*GetActorNameOrLabel(), *InLayerName.ToString()));
+	}
+	return EditLayer;
 }
 
 const ULandscapeEditLayerBase* ALandscape::FindEditLayerOfTypeConst(const TSubclassOf<ULandscapeEditLayerBase>& InLayerClass) const
@@ -8291,17 +8308,15 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 	Modify();
 
-	// If the layer to delete is below the current selected layer index, shift the selected index down
-	if (SelectedEditLayerIndex >= InLayerIndex)
+	// Keep the same layer selected : a selected layer above the deleted one moves down by one index. When the selected layer is the one
+	//  being deleted, the layer below it takes over, or the new bottom layer if there is none below
+	if (SelectedEditLayerIndex > InLayerIndex)
 	{
-		if (LandscapeEditLayers.IsValidIndex(InLayerIndex - 1))
-		{
-			SetSelectedEditLayerIndex(InLayerIndex - 1);
-		}
-		else
-		{
-			SetSelectedEditLayerIndex(0);
-		}
+		SetSelectedEditLayerIndex(SelectedEditLayerIndex - 1);
+	}
+	else if (SelectedEditLayerIndex == InLayerIndex)
+	{
+		SetSelectedEditLayerIndex(FMath::Max(InLayerIndex - 1, 0));
 	}
 
 	// We're about to remove the layer from our list, which will invalidate our LayerStruct pointer.
@@ -8339,6 +8354,7 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 	// Request Update
 	RequestLayersContentUpdateForceAll();
 
+	OnEditLayersChangedDelegate.Broadcast();
 	return true;
 }
 
@@ -8920,6 +8936,8 @@ int32 ALandscape::CreateLayer(FName InName, const TSubclassOf<ULandscapeEditLaye
 	NewLayer.EditLayer->SetName(GenerateUniqueLayerName(InName), /*bInModify = */true);
 
 	OnLayerCreatedInternal(NewLayer.EditLayer);
+
+	OnEditLayersChangedDelegate.Broadcast();
 	return LayerIndex;
 }
 
@@ -8988,10 +9006,149 @@ bool ALandscape::ReorderLayer(int32 InStartingLayerIndex, int32 InDestinationLay
 		FLandscapeLayer Layer = LandscapeEditLayers[InStartingLayerIndex];
 		LandscapeEditLayers.RemoveAt(InStartingLayerIndex);
 		LandscapeEditLayers.Insert(Layer, InDestinationLayerIndex);
+
+		// Keep the same layer selected : it is either the layer that moved or one of the layers that shifted by one index to make room
+		if (SelectedEditLayerIndex == InStartingLayerIndex)
+		{
+			SelectedEditLayerIndex = InDestinationLayerIndex;
+		}
+		else if ((SelectedEditLayerIndex > InStartingLayerIndex) && (SelectedEditLayerIndex <= InDestinationLayerIndex))
+		{
+			--SelectedEditLayerIndex;
+		}
+		else if ((SelectedEditLayerIndex < InStartingLayerIndex) && (SelectedEditLayerIndex >= InDestinationLayerIndex))
+		{
+			++SelectedEditLayerIndex;
+		}
+
 		RequestLayersContentUpdateForceAll();
+
+		OnEditLayersChangedDelegate.Broadcast();
 		return true;
 	}
 	return false;
+}
+
+ULandscapeEditLayerBase* ALandscape::CreateEditLayer_Script(FName InName, TSubclassOf<ULandscapeEditLayerBase> InEditLayerClass)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return nullptr;
+	}
+
+	const TSubclassOf<ULandscapeEditLayerBase> EditLayerClass = InEditLayerClass ? InEditLayerClass : TSubclassOf<ULandscapeEditLayerBase>(ULandscapeEditLayer::StaticClass());
+	if (EditLayerClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) %s is abstract or deprecated. Use a concrete class such as LandscapeEditLayer."),
+			*EditLayerClass->GetName()));
+		return nullptr;
+	}
+
+	// CreateLayer doesn't enforce single-instance edit layer classes : only the editor UI does
+	if (!EditLayerClass.GetDefaultObject()->SupportsMultiple() && !GetLayersOfTypeConst(EditLayerClass).IsEmpty())
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayerClass) landscape '%s' already has an edit layer of class %s, and only one is allowed"),
+			*GetActorNameOrLabel(), *EditLayerClass->GetName()));
+		return nullptr;
+	}
+
+	if (IsMaxLayersReached())
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' already has the maximum number of edit layers (%d, set in the Landscape project settings)."),
+			*GetActorNameOrLabel(), GetDefault<ULandscapeSettings>()->MaxNumberOfLayers));
+		return nullptr;
+	}
+
+	// CreateLayer makes a name that is already taken unique instead of rejecting it. A script that asked for a name must get that name, so
+	// only NAME_None is left for CreateLayer to generate a name for
+	if (!InName.IsNone() && !IsLayerNameUnique(InName))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InName) landscape '%s' already has an edit layer named '%s'"),
+			*GetActorNameOrLabel(), *InName.ToString()));
+		return nullptr;
+	}
+
+	const int32 EditLayerIndex = CreateLayer(InName, EditLayerClass);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not create the edit layer."), *GetActorNameOrLabel()));
+		return nullptr;
+	}
+
+	return GetEditLayer(EditLayerIndex);
+}
+
+void ALandscape::DeleteEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
+	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	{
+		return;
+	}
+
+	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (InEditLayer->RaiseIfLocked())
+	{
+		return;
+	}
+
+	// DeleteLayer would leave the landscape without any edit layer
+	if (LandscapeEditLayers.Num() <= 1)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is the only edit layer of landscape '%s', which can't be deleted"),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (!DeleteLayer(EditLayerIndex))
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("landscape '%s' could not delete edit layer '%s'."), *GetActorNameOrLabel(), *InEditLayer->GetLayerName().ToString()));
+	}
+}
+
+void ALandscape::ReorderEditLayer_Script(const ULandscapeEditLayerBase* InEditLayer, int32 InNewIndex)
+{
+	if (UE::Landscape::RaiseIfNotEditorWorld(this))
+	{
+		return;
+	}
+
+	// Checked before the lookup : a layer whose edit layer object failed to load would match a null argument
+	if (UE::Landscape::RaiseIfNull(InEditLayer, TEXTVIEW("InEditLayer")))
+	{
+		return;
+	}
+
+	const int32 EditLayerIndex = GetLayerIndex(InEditLayer);
+	if (EditLayerIndex == INDEX_NONE)
+	{
+		UE::Landscape::RaiseScriptError(FString::Printf(TEXT("[InvalidArgument:Arg] (InEditLayer) '%s' is not an edit layer of landscape '%s'. Call GetEditLayers() to list them."),
+			*InEditLayer->GetLayerName().ToString(), *GetActorNameOrLabel()));
+		return;
+	}
+
+	if (UE::Landscape::RaiseIfNotInRange(InNewIndex, 0, LandscapeEditLayers.Num() - 1, TEXTVIEW("InNewIndex")))
+	{
+		return;
+	}
+
+	// ReorderLayer returns false for an edit layer that is already in place, which is not an error for a script
+	if ((InNewIndex != EditLayerIndex) && !InEditLayer->RaiseIfLocked())
+	{
+		verify(ReorderLayer(EditLayerIndex, InNewIndex));
+	}
 }
 
 FName ALandscape::GenerateUniqueLayerName(FName InName) const
