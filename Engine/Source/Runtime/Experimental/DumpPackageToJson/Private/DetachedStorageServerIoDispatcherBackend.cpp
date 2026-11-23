@@ -96,8 +96,15 @@ void FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHead
 	const FZenPackageSummary* PackageSummary = reinterpret_cast<const FZenPackageSummary*>(PackageHeaderDataPtr);
 
 #if WITH_OFFSET_TABLE
+	// The request may be for the start of the chunk only, and MakeView takes the whole chunk or exactly the header
+	if (Buffer.GetSize() < sizeof(FZenPackageSummary) || PackageSummary->HeaderSize > Buffer.GetSize())
+	{
+		UE_LOGF(LogDumpPackageToJson, Error, "Unable to patch zen header in place: the buffer does not hold the header");
+		return;
+	}
+
 	FString HeaderError;
-	const FZenPackageHeader Header = FZenPackageHeader::MakeView(Buffer.GetView(), HeaderError);
+	const FZenPackageHeader Header = FZenPackageHeader::MakeView(Buffer.GetView().Left(PackageSummary->HeaderSize), HeaderError);
 	if (!HeaderError.IsEmpty())
 	{
 		UE_LOGF(LogDumpPackageToJson, Error, "Unable to patch zen header in place: %ls", *HeaderError);

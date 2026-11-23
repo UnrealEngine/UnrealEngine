@@ -93,6 +93,12 @@ static bool SerializeRow(FMemoryView Data, TFunctionRef<void(FArchive&)> Seriali
 static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
 {
 	FZenPackageHeader PackageHeader;
+	if (Memory.GetSize() < sizeof(FZenPackageSummary))
+	{
+		OutError = FString::Printf(TEXT("Corrupted package: MemorySize=%llu, header is smaller than summary"), Memory.GetSize());
+		return PackageHeader;
+	}
+
 	const FZenPackageSummary* PackageSummary = static_cast<const FZenPackageSummary*>(Memory.GetData());
 	PackageHeader.PackageSummary = PackageSummary;
 	checkf(PackageSummary->HeaderSize <= Memory.GetSize(), TEXT("Corrupted package: HeaderSize=%u exceeds MemorySize=%llu"), PackageSummary->HeaderSize, Memory.GetSize());
@@ -115,8 +121,14 @@ static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
 		}
 	};
 
-	const FMemoryView PrimaryMemory = Memory.Mid(sizeof(FZenPackageSummary), PackageSummary->HeaderSize - sizeof(FZenPackageSummary));
-	PackageHeader.OffsetTable = FPackageOffsetTableView::Make(PrimaryMemory);
+	if (PackageSummary->HeaderSize < sizeof(FZenPackageSummary))
+	{
+		SetCorrupt(TEXT("header size"));
+	}
+
+	// The header's rows lie in the header; only the bulkdata rows, read last, follow the export data
+	const FMemoryView HeaderMemory = Memory.Left(PackageSummary->HeaderSize);
+	PackageHeader.OffsetTable = FPackageOffsetTableView::Make(HeaderMemory.RightChop(sizeof(FZenPackageSummary)));
 	const FPackageOffsetTableView& Table = PackageHeader.OffsetTable;
 	if (!Table.IsValid())
 	{
@@ -137,14 +149,14 @@ static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
 	if (Table.Find(GetRowDesc(EZenPackageRow::Versioning).FourCc))
 	{
 		FZenPackageVersioningInfo& VersioningInfo = PackageHeader.VersioningInfo.Emplace();
-		CheckRow(EZenPackageRow::Versioning, GetRowData(Table, Memory, EZenPackageRow::Versioning, Data)
+		CheckRow(EZenPackageRow::Versioning, GetRowData(Table, HeaderMemory, EZenPackageRow::Versioning, Data)
 			&& SerializeRow(Data, [&VersioningInfo](FArchive& Ar) { Ar << VersioningInfo; }));
 	}
 
 	bool bNameMapRead = false;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(LoadPackageNameMap);
-		bNameMapRead = GetRowData(Table, Memory, EZenPackageRow::NameMap, Data)
+		bNameMapRead = GetRowData(Table, HeaderMemory, EZenPackageRow::NameMap, Data)
 			&& SerializeRow(Data, [&PackageHeader](FArchive& Ar) { PackageHeader.NameMap.Load(Ar, FMappedName::EType::Package); });
 		CheckRow(EZenPackageRow::NameMap, bNameMapRead);
 	}
@@ -155,14 +167,15 @@ static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
 	}
 
 	CheckRow(EZenPackageRow::ImportedPublicExportHashes,
-		GetRowArray(Table, Memory, EZenPackageRow::ImportedPublicExportHashes, PackageHeader.ImportedPublicExportHashes));
-	CheckRow(EZenPackageRow::ImportMap, GetRowArray(Table, Memory, EZenPackageRow::ImportMap, PackageHeader.ImportMap));
-	CheckRow(EZenPackageRow::ExportMap, GetRowArray(Table, Memory, EZenPackageRow::ExportMap, PackageHeader.ExportMap));
-	CheckRow(EZenPackageRow::CellImportMap, GetRowArray(Table, Memory, EZenPackageRow::CellImportMap, PackageHeader.CellImportMap));
-	CheckRow(EZenPackageRow::CellExportMap, GetRowArray(Table, Memory, EZenPackageRow::CellExportMap, PackageHeader.CellExportMap));
+		GetRowArray(Table, HeaderMemory, EZenPackageRow::ImportedPublicExportHashes, PackageHeader.ImportedPublicExportHashes));
+	CheckRow(EZenPackageRow::ImportMap, GetRowArray(Table, HeaderMemory, EZenPackageRow::ImportMap, PackageHeader.ImportMap));
+	CheckRow(EZenPackageRow::ExportMap, GetRowArray(Table, HeaderMemory, EZenPackageRow::ExportMap, PackageHeader.ExportMap));
+	CheckRow(EZenPackageRow::CellImportMap, GetRowArray(Table, HeaderMemory, EZenPackageRow::CellImportMap, PackageHeader.CellImportMap));
+	CheckRow(EZenPackageRow::CellExportMap, GetRowArray(Table, HeaderMemory, EZenPackageRow::CellExportMap, PackageHeader.CellExportMap));
 	PackageHeader.ExportCount = PackageHeader.ExportMap.Num();
 
-	CheckRow(EZenPackageRow::ExportBundleEntries, GetRowArray(Table, Memory, EZenPackageRow::ExportBundleEntries, PackageHeader.ExportBundleEntries));
+	CheckRow(EZenPackageRow::ExportBundleEntries,
+		GetRowArray(Table, HeaderMemory, EZenPackageRow::ExportBundleEntries, PackageHeader.ExportBundleEntries));
 	const int32 ExportBundleEntryNum = int32(PackageHeader.ExportCount + PackageHeader.CellExportMap.Num()) * FExportBundleEntry::ExportCommandType_Count;
 	if (PackageHeader.ExportBundleEntries.Num() != ExportBundleEntryNum)
 	{
@@ -170,24 +183,49 @@ static FZenPackageHeader MakeView(FMemoryView Memory, FString& OutError)
 	}
 
 	CheckRow(EZenPackageRow::DependencyBundleHeaders,
-		GetRowArray(Table, Memory, EZenPackageRow::DependencyBundleHeaders, PackageHeader.DependencyBundleHeaders));
+		GetRowArray(Table, HeaderMemory, EZenPackageRow::DependencyBundleHeaders, PackageHeader.DependencyBundleHeaders));
 	CheckRow(EZenPackageRow::DependencyBundleEntries,
-		GetRowArray(Table, Memory, EZenPackageRow::DependencyBundleEntries, PackageHeader.DependencyBundleEntries));
+		GetRowArray(Table, HeaderMemory, EZenPackageRow::DependencyBundleEntries, PackageHeader.DependencyBundleEntries));
 
 #if WITH_EDITOR
 	// Only read the imported package names in editor builds where we need to interact with uncooked packages
 	{
 		FZenPackageImportedPackageNamesContainer Container;
-		CheckRow(EZenPackageRow::ImportedPackageNames, GetRowData(Table, Memory, EZenPackageRow::ImportedPackageNames, Data)
+		CheckRow(EZenPackageRow::ImportedPackageNames, GetRowData(Table, HeaderMemory, EZenPackageRow::ImportedPackageNames, Data)
 			&& SerializeRow(Data, [&Container](FArchive& Ar) { Ar << Container; }));
 		PackageHeader.ImportedPackageNames = MoveTemp(Container.Names);
 	}
 #endif
 
+	// With payloads but no lookup table, the loader would read the bulkdata metadata from the exports, where it is not
+	if (CountRows(Table, GetRowDesc(EZenPackageRow::InlineBulkData).FourCc) > 0
+		&& CountRows(Table, GetRowDesc(EZenPackageRow::BulkDataLookupTable).FourCc) == 0)
+	{
+		SetCorrupt(TEXT("inline bulkdata present without its lookup table"));
+	}
+
 	// The lookup table and the inline payloads follow the export data, so a view of exactly the header has neither
 	PackageHeader.bHasInlineBulkDataSection = true;
 	if (Memory.GetSize() > PackageSummary->HeaderSize)
 	{
+		// Exports are read at these offsets from the end of the header, with no other check
+		const uint64 ExportDataSize = Memory.GetSize() - PackageSummary->HeaderSize;
+		auto CheckExport = [&SetCorrupt, ExportDataSize](uint64 SerialOffset, uint64 SerialSize)
+		{
+			if (SerialSize > ExportDataSize || SerialOffset > ExportDataSize - SerialSize)
+			{
+				SetCorrupt(TEXT("export outside of the package data"));
+			}
+		};
+		for (const FExportMapEntry& Export : PackageHeader.ExportMap)
+		{
+			CheckExport(Export.CookedSerialOffset, Export.CookedSerialSize);
+		}
+		for (const FCellExportMapEntry& CellExport : PackageHeader.CellExportMap)
+		{
+			CheckExport(CellExport.CookedSerialOffset, CellExport.CookedSerialSize);
+		}
+
 		CheckRow(EZenPackageRow::BulkDataLookupTable,
 			GetRowArray(Table, Memory, EZenPackageRow::BulkDataLookupTable, PackageHeader.BulkDataLookupTable));
 		// The payloads are read through the lookup table's entries; their row is only checked to be in the chunk

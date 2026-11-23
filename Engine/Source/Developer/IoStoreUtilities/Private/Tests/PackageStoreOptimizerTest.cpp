@@ -174,14 +174,15 @@ static TArray<FString> GetExpectedFourCcs(TConstArrayView<FFourCc> RuntimeRows, 
 	{
 		FourCcs.Add(FString::ConstructFromPtrSize(FourCc.Value, FFourCc::CcNum));
 	}
-	for (uint8 RowIndex = 0; RowIndex < uint8(EZenPackageRow::Count); ++RowIndex)
+	// Spelled out, not taken from FZenPackageHeader, so that a wrong FourCC or requirement there fails the tests
+	if (bVersioned)
 	{
-		const EZenPackageRow Row = EZenPackageRow(RowIndex);
-		if (FZenPackageHeader::IsRowRequired(Row) || (bVersioned && Row == EZenPackageRow::Versioning)
-			|| (bBulkData && (Row == EZenPackageRow::BulkDataLookupTable || Row == EZenPackageRow::InlineBulkData)))
-		{
-			FourCcs.Add(FString::ConstructFromPtrSize(FZenPackageHeader::GetRowFourCc(Row).Value, FFourCc::CcNum));
-		}
+		FourCcs.Add(TEXT("zver"));
+	}
+	FourCcs.Append({ TEXT("znam"), TEXT("zieh"), TEXT("zimp"), TEXT("zexp"), TEXT("zebe"), TEXT("zdbh"), TEXT("zdbe"), TEXT("zipn") });
+	if (bBulkData)
+	{
+		FourCcs.Append({ TEXT("zbdm"), TEXT("zibd") });
 	}
 	return FourCcs;
 }
@@ -253,7 +254,10 @@ TEST_CASE_NAMED(FZenHeaderRowOrderTest, "IoStoreUtilities::PackageStoreOptimizer
 		const FIoBuffer Chunk = StageTestCookedPackage(Desc);
 		FString Error;
 		const FZenPackageHeader Header = FZenPackageHeader::MakeView(Chunk.GetView(), Error);
-		check(Error.IsEmpty() && Header.OffsetTable.IsValid());
+		if (!Error.IsEmpty() || !Header.OffsetTable.IsValid())
+		{
+			return TArray<FString>{ FString::Printf(TEXT("MakeView failed: %s"), *Error) };
+		}
 		return GetRowFourCcs(Header.OffsetTable);
 	};
 
@@ -345,14 +349,19 @@ TEST_CASE_NAMED(FZenHeaderMalformedTest, "IoStoreUtilities::PackageStoreOptimize
 {
 	using namespace UE::PackageStoreOptimizer::Tests;
 
-	const FIoBuffer Chunk = StageTestCookedPackage({ .bVersioned = true });
+	const FFourCc Sections[] = { FFourCc("test") };
+	const FIoBuffer Chunk = StageTestCookedPackage({ .SectionFourCcs = Sections, .bVersioned = true });
 	FString Error;
 	const FZenPackageHeader Header = FZenPackageHeader::MakeView(Chunk.GetView(), Error);
 	REQUIRE(Error.IsEmpty());
 	const FPackageOffsetTableView& Table = Header.OffsetTable;
+	const uint32 RuntimeRow = FindRowIndex(Table, FFourCc("test"));
+	const uint32 NameMapRow = FindRowIndex(Table, FZenPackageHeader::GetRowFourCc(EZenPackageRow::NameMap));
 	const uint32 VersioningRow = FindRowIndex(Table, FZenPackageHeader::GetRowFourCc(EZenPackageRow::Versioning));
 	const uint32 ImportMapRow = FindRowIndex(Table, FZenPackageHeader::GetRowFourCc(EZenPackageRow::ImportMap));
 	const uint32 ExportMapRow = FindRowIndex(Table, FZenPackageHeader::GetRowFourCc(EZenPackageRow::ExportMap));
+	REQUIRE(RuntimeRow < Table.Num());
+	REQUIRE(NameMapRow < Table.Num());
 	REQUIRE(VersioningRow < Table.Num());
 	REQUIRE(ImportMapRow < Table.Num());
 	REQUIRE(ExportMapRow < Table.Num());
@@ -362,15 +371,12 @@ TEST_CASE_NAMED(FZenHeaderMalformedTest, "IoStoreUtilities::PackageStoreOptimize
 		return GetCorruptError(Chunk, Corrupt).StartsWith(TEXT("Corrupt Zen header"));
 	};
 
-	// Missing and duplicated required rows
+	// A missing required row
 	CHECK(IsCorrupt([ImportMapRow](uint8* Data) { FMemory::Memcpy(Data + GetRowEntryOffset(ImportMapRow), "xxxx", 4); }));
-	CHECK(IsCorrupt([ImportMapRow](uint8* Data) { FMemory::Memcpy(Data + GetRowEntryOffset(ImportMapRow), "znam", 4); }));
 
-	// A duplicated row that is not required
-	CHECK(IsCorrupt([VersioningRow, ImportMapRow](uint8* Data)
-	{
-		FMemory::Memcpy(Data + GetRowEntryOffset(ImportMapRow), Data + GetRowEntryOffset(VersioningRow), 4);
-	}));
+	// A duplicated row, required then not, written over the runtime row so that no row goes missing
+	CHECK(IsCorrupt([RuntimeRow](uint8* Data) { FMemory::Memcpy(Data + GetRowEntryOffset(RuntimeRow), "znam", 4); }));
+	CHECK(IsCorrupt([RuntimeRow](uint8* Data) { FMemory::Memcpy(Data + GetRowEntryOffset(RuntimeRow), "zver", 4); }));
 
 	// Bad magic
 	CHECK(IsCorrupt([](uint8* Data) { Data[sizeof(FZenPackageSummary)] ^= 0xff; }));
@@ -392,6 +398,23 @@ TEST_CASE_NAMED(FZenHeaderMalformedTest, "IoStoreUtilities::PackageStoreOptimize
 		--SizeLow;
 		FMemory::Memcpy(Data + GetRowEntryOffset(VersioningRow) + 12, &SizeLow, sizeof(SizeLow));
 	}));
+
+	// A view too short for the summary
+	FZenPackageHeader::MakeView(MakeMemoryView(Chunk.Data(), sizeof(FZenPackageSummary) - 1), Error);
+	CHECK_FALSE(Error.IsEmpty());
+
+	// A header size smaller than the summary
+	CHECK(IsCorrupt([](uint8* Data) { FMemory::Memzero(Data, sizeof(uint32)); }));
+
+	// A header row in the chunk but past the header: the name map, copied whole to the end of the chunk
+	const FPackageOffsetTable::FSpan NameMap = FindRow(Header, EZenPackageRow::NameMap);
+	REQUIRE(NameMap.Size > 0);
+	TArray<uint8> Moved(Chunk.Data(), int32(Chunk.DataSize()));
+	const uint32 MovedOffset = uint32(Moved.Num());
+	Moved.Append(Chunk.Data() + NameMap.Offset, int32(NameMap.Size));
+	FMemory::Memcpy(Moved.GetData() + GetRowEntryOffset(NameMapRow) + 8, &MovedOffset, sizeof(MovedOffset));
+	FZenPackageHeader::MakeView(MakeMemoryView(Moved), Error);
+	CHECK(Error.StartsWith(TEXT("Corrupt Zen header")));
 }
 
 TEST_CASE_NAMED(FZenHeaderHeaderOnlyTest, "IoStoreUtilities::PackageStoreOptimizer::ZenHeader::HeaderOnly", "[IoStoreUtilities][PackageOffsetTable]")
@@ -530,6 +553,12 @@ TEST_CASE_NAMED(FZenHeaderBulkDataTest, "IoStoreUtilities::PackageStoreOptimizer
 		FZenPackageHeader::MakeView(MakeMemoryView(Chunk.Data(), uint64(PayloadsOffset) - 1), Error);
 		CHECK(Error.StartsWith(TEXT("Corrupt Zen header")));
 		FZenPackageHeader::MakeView(MakeMemoryView(Chunk.Data(), Chunk.DataSize() - 1), Error);
+		CHECK(Error.StartsWith(TEXT("Corrupt Zen header")));
+
+		// The payloads' row without the lookup table's
+		const uint32 TableRow = FindRowIndex(Header.OffsetTable, FZenPackageHeader::GetRowFourCc(EZenPackageRow::BulkDataLookupTable));
+		REQUIRE(TableRow < Header.OffsetTable.Num());
+		Error = GetCorruptError(Chunk, [TableRow](uint8* Data) { FMemory::Memcpy(Data + GetRowEntryOffset(TableRow), "xxxx", 4); });
 		CHECK(Error.StartsWith(TEXT("Corrupt Zen header")));
 	}
 }
