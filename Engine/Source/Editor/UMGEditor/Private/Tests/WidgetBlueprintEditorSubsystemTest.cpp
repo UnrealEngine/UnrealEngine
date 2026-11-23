@@ -41,6 +41,7 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
+#include "Settings/WidgetDesignerSettings.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
@@ -628,6 +629,130 @@ void FWidgetBlueprintEditorSubsystemSpec_CreateWidgetFromClass::Define()
 			TestNull(TEXT("not in the tree yet"), Blueprint->WidgetTree->RootWidget.Get());
 		}
 		TestTrue(TEXT("error untouched"), Error.IsEmpty());
+	});
+}
+
+// ============================================================================
+// GetPaletteFavorites, AddPaletteFavorite and RemovePaletteFavorite
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::PaletteFavoritesPrivate
+{
+	/** Names no Palette entry uses, so the tests never touch a favorite the user set. */
+	const FString FirstName = TEXT("UMGEditorTest Favorite A");
+	const FString SecondName = TEXT("UMGEditorTest Favorite B");
+
+	inline UWidgetPaletteFavorites* GetFavorites()
+	{
+		return GetDefault<UWidgetDesignerSettings>()->Favorites;
+	}
+
+	/** Removes the test names, so a failed case does not leave them in the user's settings. */
+	inline void RemoveTestNames()
+	{
+		for (const FString& Name : { FirstName, SecondName })
+		{
+			if (GetFavorites()->GetFavorites().Contains(Name))
+			{
+				GetFavorites()->Remove(Name);
+			}
+		}
+	}
+}
+
+namespace FavoritesTest = UE::UMGEditor::Tests::PaletteFavoritesPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PaletteFavorites,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.PaletteFavorites", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_PaletteFavorites)
+
+void FWidgetBlueprintEditorSubsystemSpec_PaletteFavorites::Define()
+{
+	BeforeEach([this]()
+	{
+		FavoritesTest::RemoveTestNames();
+	});
+
+	AfterEach([this]()
+	{
+		FavoritesTest::RemoveTestNames();
+	});
+
+	It("Adds and removes favorites, keeping the user's other favorites, and notifies open palettes", [this]()
+	{
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		const TArray<FString> UserFavorites = Subsystem->GetPaletteFavorites();
+
+		int32 UpdateCount = 0;
+		const FDelegateHandle Handle = FavoritesTest::GetFavorites()->OnFavoritesUpdated.AddLambda([&UpdateCount]()
+		{
+			++UpdateCount;
+		});
+		ON_SCOPE_EXIT
+		{
+			FavoritesTest::GetFavorites()->OnFavoritesUpdated.Remove(Handle);
+		};
+
+		Subsystem->AddPaletteFavorite(FavoritesTest::FirstName);
+		Subsystem->AddPaletteFavorite(FavoritesTest::SecondName);
+		TestTrue(TEXT("First added"), Subsystem->GetPaletteFavorites().Contains(FavoritesTest::FirstName));
+		TestTrue(TEXT("Second added"), Subsystem->GetPaletteFavorites().Contains(FavoritesTest::SecondName));
+		TestEqual(TEXT("Notified per add"), UpdateCount, 2);
+
+		Subsystem->RemovePaletteFavorite(FavoritesTest::FirstName);
+		TestFalse(TEXT("First removed"), Subsystem->GetPaletteFavorites().Contains(FavoritesTest::FirstName));
+		TestTrue(TEXT("Second kept"), Subsystem->GetPaletteFavorites().Contains(FavoritesTest::SecondName));
+		TestEqual(TEXT("Notified on remove"), UpdateCount, 3);
+
+		Subsystem->RemovePaletteFavorite(FavoritesTest::SecondName);
+		TestEqual(TEXT("User favorites unchanged"), Subsystem->GetPaletteFavorites(), UserFavorites);
+	});
+
+	It("Lists a name once when it is added twice", [this]()
+	{
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		Subsystem->AddPaletteFavorite(FavoritesTest::FirstName);
+		Subsystem->AddPaletteFavorite(FavoritesTest::FirstName);
+
+		const TArray<FString> Favorites = Subsystem->GetPaletteFavorites();
+		TestEqual(TEXT("Occurrences"), Favorites.FilterByPredicate([](const FString& Name) { return Name == FavoritesTest::FirstName; }).Num(), 1);
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UE::UMGEditor::Tests::FScriptCall Add(UWidgetBlueprintEditorSubsystem::Get(), TEXT("AddPaletteFavorite"));
+		Add.Param<FString>(TEXT("EntryName")) = FavoritesTest::FirstName;
+		TestEqual(TEXT("AddPaletteFavorite errors"), Add.CallAndCaptureErrors(), FString());
+
+		UE::UMGEditor::Tests::FScriptCall Get(UWidgetBlueprintEditorSubsystem::Get(), TEXT("GetPaletteFavorites"));
+		TestEqual(TEXT("GetPaletteFavorites errors"), Get.CallAndCaptureErrors(), FString());
+		TestTrue(TEXT("GetPaletteFavorites result"), Get.Param<TArray<FString>>(TEXT("ReturnValue")).Contains(FavoritesTest::FirstName));
+
+		UE::UMGEditor::Tests::FScriptCall Remove(UWidgetBlueprintEditorSubsystem::Get(), TEXT("RemovePaletteFavorite"));
+		Remove.Param<FString>(TEXT("EntryName")) = FavoritesTest::FirstName;
+		TestEqual(TEXT("RemovePaletteFavorite errors"), Remove.CallAndCaptureErrors(), FString());
+	});
+
+	It("Raises a script error and changes nothing for an empty or whitespace name", [this]()
+	{
+		const TArray<FString> Before = UWidgetBlueprintEditorSubsystem::Get()->GetPaletteFavorites();
+
+		for (const TCHAR* EmptyName : { TEXT(""), TEXT("  ") })
+		{
+			UE::UMGEditor::Tests::FScriptCall Add(UWidgetBlueprintEditorSubsystem::Get(), TEXT("AddPaletteFavorite"));
+			Add.Param<FString>(TEXT("EntryName")) = EmptyName;
+			TestEqual(FString::Printf(TEXT("'%s'"), EmptyName), Add.CallAndCaptureErrors(), FString(TEXT("AddPaletteFavorite: EntryName is required.")));
+		}
+
+		TestEqual(TEXT("Favorites unchanged"), UWidgetBlueprintEditorSubsystem::Get()->GetPaletteFavorites(), Before);
+	});
+
+	It("Raises a script error for a name that is not a favorite", [this]()
+	{
+		UE::UMGEditor::Tests::FScriptCall Remove(UWidgetBlueprintEditorSubsystem::Get(), TEXT("RemovePaletteFavorite"));
+		Remove.Param<FString>(TEXT("EntryName")) = FavoritesTest::FirstName;
+		TestEqual(TEXT("Error"), Remove.CallAndCaptureErrors(),
+			FString::Printf(TEXT("RemovePaletteFavorite: '%s' is not a Palette favorite."), *FavoritesTest::FirstName));
 	});
 }
 
