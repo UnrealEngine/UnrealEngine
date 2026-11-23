@@ -546,9 +546,9 @@ void FChaosClothAssetEditorToolkit::GetSaveableObjects(TArray<UObject*>& OutObje
 
 	UChaosClothAsset* const ClothAsset = GetAsset();
 	UDataflow* const DataflowAsset = ClothAsset->GetDataflow();
-	if (DataflowAsset)
+	// An embedded Dataflow is owned by the cloth asset and saved with it, so only a standalone Dataflow asset needs adding
+	if (DataflowAsset && DataflowAsset->IsAsset())
 	{
-		check(DataflowAsset->IsAsset());
 		OutObjects.Add(DataflowAsset);
 	}
 }
