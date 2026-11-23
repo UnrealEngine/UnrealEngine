@@ -10,9 +10,12 @@
 #include "ISolarisIde.h"
 #include "ISolarisModule.h"
 #include "ISolarisRuntime.h"
+#include "CoreGlobals.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Optional.h"
+#include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
+#include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SolBuildDiagnostic.h"
 #include "SolarisCVars.h"
@@ -378,8 +381,9 @@ FString MakeResultsJson(const IBenchmarkProject& Project, const TArray<FStepDefi
 
 void PrintResultsTable(const IBenchmarkProject& Project, const TArray<FStepDefinition>& Steps, const TArray<FStepResult>& Results, int32 Iterations, int32 Warmup)
 {
-	PrintLine(FString::Printf(TEXT("\n[%s] %d packages, %d functions, %d assets, %d warmup + %d timed iterations (ms)"),
-		*Project.GetName(), Project.GetPackageCount(), Project.GetFunctionCount(), Project.GetAssetCount(), Warmup, Iterations));
+	TStringBuilder<4096> Table;
+	Table.Appendf(TEXT("\n[%s] %d packages, %d functions, %d assets, %d warmup + %d timed iterations (ms)\n"),
+		*Project.GetName(), Project.GetPackageCount(), Project.GetFunctionCount(), Project.GetAssetCount(), Warmup, Iterations);
 
 	// Width the per-metric columns to the longest metric name so the header labels and the data below them line up.
 	// Some names ("Incrementalize", "SemanticAnalysis") exceed a fixed 12-wide field and would otherwise overflow it,
@@ -395,27 +399,31 @@ void PrintResultsTable(const IBenchmarkProject& Project, const TArray<FStepDefin
 		return FString::ChrN(FMath::Max(0, MetricColumnWidth - Cell.Len()), TEXT(' ')) + Cell;
 	};
 
-	FString Header = FString::Printf(TEXT("%-26s %8s %10s %10s"), TEXT("scenario"), TEXT("compiled"), TEXT("total med"), TEXT("total min"));
+	Table.Appendf(TEXT("%-26s %8s %10s %10s"), TEXT("scenario"), TEXT("compiled"), TEXT("total med"), TEXT("total min"));
 	for (int32 Metric = MetricCreateSource; Metric < NumMetrics; ++Metric)
 	{
-		Header += TEXT(" ") + RightJustified(MetricNames[Metric]);
+		Table << TEXT(' ') << RightJustified(MetricNames[Metric]);
 	}
-	PrintLine(Header);
 
 	for (int32 StepIndex = 0; StepIndex < Steps.Num(); ++StepIndex)
 	{
 		const FStepResult& Result = Results[StepIndex];
-		FString Row = FString::Printf(TEXT("%-26s %8d %10.1f %10.1f"),
+		Table.Appendf(TEXT("\n%-26s %8d %10.1f %10.1f"),
 			Steps[StepIndex].Name,
 			Result.LastCompiledPackages.Num(),
 			GetMedian(Result.Samples[MetricTotal]),
 			GetMinimum(Result.Samples[MetricTotal]));
 		for (int32 Metric = MetricCreateSource; Metric < NumMetrics; ++Metric)
 		{
-			Row += TEXT(" ") + RightJustified(FString::Printf(TEXT("%.1f"), GetMedian(Result.Samples[Metric])));
+			Table << TEXT(' ') << RightJustified(FString::Printf(TEXT("%.1f"), GetMedian(Result.Samples[Metric])));
 		}
-		PrintLine(Row);
 	}
+
+	// The log reaches the console separately from the CRT stdout stream PrintLine uses, so lines other threads have
+	// buffered would otherwise land between the rows. Drain them first, then emit the whole table in one write.
+	GLog->Flush();
+	PrintLine(FString(Table.ToView()));
+	fflush(stdout);
 }
 
 TArray<FStepDefinition> MakeScenarios(bool bColdOnly)

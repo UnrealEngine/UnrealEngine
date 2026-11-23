@@ -29,6 +29,7 @@ struct FVerseCompileBenchRunOptions
  * Requires the Solaris module to be initialized and the native Verse packages the project resolves against to be
  * loaded by the caller before this runs.
  */
-// AUTORTFM_DISABLE must appear on this first declaration (not only on the definition): the standalone Program compiles
-// Core under the AutoRTFM compiler, which rejects the attribute if it is absent here.
-VERSECOMPILEBENCHCORE_API AUTORTFM_DISABLE int32 RunVerseCompileBenchmark(const IBenchmarkProject& Project, const FVerseCompileBenchRunOptions& Options);
+// AUTORTFM_DISABLE must be on this first declaration, not only the definition, because the AutoRTFM compiler rejects
+// it otherwise. It must also precede the API macro: in modular builds that macro expands to an attribute after which
+// the compiler applies AUTORTFM_DISABLE to the return type and rejects it.
+AUTORTFM_DISABLE VERSECOMPILEBENCHCORE_API int32 RunVerseCompileBenchmark(const IBenchmarkProject& Project, const FVerseCompileBenchRunOptions& Options);

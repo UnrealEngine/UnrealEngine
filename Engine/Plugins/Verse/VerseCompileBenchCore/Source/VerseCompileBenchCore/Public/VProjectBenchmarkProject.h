@@ -19,8 +19,8 @@ struct FVProjectBenchmarkProjectOptions
 
 	// Pre-create empty in-memory UObject UPackages for every external package before code generation. Needed when the
 	// external packages' real C++ modules are NOT loaded (the engine-free synthetic Program), so the linker's package
-	// lookup is satisfied without pulling in the real modules. Leave false when the real native modules ARE loaded (the
-	// Fortnite editor), where loading them creates the real packages and an empty shadow would break codegen.
+	// lookup is satisfied without pulling in the real modules. Leave false when the real native modules ARE loaded (a full
+	// editor), where loading them creates the real packages and an empty shadow would break codegen.
 	bool bPreCreateExternalPackages = false;
 };
 

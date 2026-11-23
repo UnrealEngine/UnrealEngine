@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Verse Compile Bench Core",
-	"Description": "Shared benchmark driver and reusable .vproject project loader for the Verse compilation benchmarks (synthetic Program and Fortnite commandlet).",
+	"Description": "Shared benchmark driver and reusable .vproject project loader for the Verse compilation benchmarks (synthetic Program and real-project hosts).",
 	"Category": "Verse",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",

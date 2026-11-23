@@ -31,8 +31,8 @@ struct FBenchEdit
 };
 
 /**
- * A project the harness can benchmark: the synthetic generated project, a captured bundle, or a real UEFN project
- * opened in-process. The runner drives every project through the same scenarios via this interface, so it never needs
+ * A project the harness can benchmark: the synthetic generated project, a captured bundle, or a real project opened
+ * in-process. The runner drives every project through the same scenarios via this interface, so it never needs
  * to know which kind it is building.
  */
 class IBenchmarkProject
