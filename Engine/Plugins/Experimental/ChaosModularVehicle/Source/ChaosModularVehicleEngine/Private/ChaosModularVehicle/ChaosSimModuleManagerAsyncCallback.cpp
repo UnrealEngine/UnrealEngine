@@ -182,6 +182,23 @@ namespace ChaosModularVehicleSnapshotCodec
 		}
 		return !Ar.IsError();
 	}
+
+	/** Whether a layout that arrived as a NetToken meets what SerializeInputLayout enforces while it reads an inline layout */
+	static bool IsValidInputLayout(const FModuleInputNetTokenData& Layout)
+	{
+		if (Layout.Types.Num() != Layout.DecayValues.Num() || static_cast<uint32>(Layout.Types.Num()) > MaxSnapshotInputs)
+		{
+			return false;
+		}
+		for (const uint8 Type : Layout.Types)
+		{
+			if (Type > static_cast<uint8>(EModuleInputValueType::MInteger))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 namespace ChaosModularVehicleBatchDelta
@@ -1093,9 +1110,24 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 			}
 			else
 			{
+				/** A receiver rejects a layout that IsValidInputLayout rejects, so the sender must not export one */
+				if (Ar.IsSaving() && !ChaosModularVehicleSnapshotCodec::IsValidInputLayout(InputStateData))
+				{
+					UE_LOGF(LogModularVehicleSim, Error, "An input layout of %d inputs cannot be sent, the limit is %u", InputStateData.Types.Num(), ChaosModularVehicleSnapshotCodec::MaxSnapshotInputs);
+					Ar.SetError();
+					bOutSuccess = false;
+					return bOutSuccess;
+				}
 				const bool bNetTokenSuccess = TStructNetTokenDataStoreHelper<FModuleInputNetTokenData>::NetSerializeAndExportToken(Ar,Map,InputStateData);
 				if (!bNetTokenSuccess)
 				{
+					bOutSuccess = false;
+					return bOutSuccess;
+				}
+				/** The sender fills the arrays of the token separately, so their lengths can differ and a type can be unknown */
+				if (Ar.IsLoading() && !ChaosModularVehicleSnapshotCodec::IsValidInputLayout(InputStateData))
+				{
+					Ar.SetError();
 					bOutSuccess = false;
 					return bOutSuccess;
 				}
