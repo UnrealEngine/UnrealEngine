@@ -66,7 +66,6 @@ public:
 		static constexpr char PreStaticLocalInitializer[] = "autortfm_pre_static_local_initializer";
 		static constexpr char PostStaticLocalInitializer[] = "autortfm_post_static_local_initializer";
 		static constexpr char SanitizerOpenWrite[] = "autortfm_sanitizer_open_write";
-		static constexpr char CoverageProbe[] = "autortfm_coverage_probe";
 		static constexpr char CoverageRegisterImage[] = "autortfm_coverage_register_image";
 		static constexpr char CoverageUnregisterImage[] = "autortfm_coverage_unregister_image";
 		static constexpr char DebugDumpIR[] = "autortfm_debug_dump_ir";
@@ -116,7 +115,6 @@ public:
 	FunctionCallee PreStaticLocalInitializer();
 	FunctionCallee PostStaticLocalInitializer();
 	FunctionCallee SanitizerOpenWrite();
-	FunctionCallee CoverageProbe();
 	FunctionCallee CoverageRegisterImage();
 	FunctionCallee CoverageUnregisterImage();
 	FunctionCallee AtExit();
@@ -203,7 +201,6 @@ private:
 		FunctionCallee PreStaticLocalInitializer;
 		FunctionCallee PostStaticLocalInitializer;
 		FunctionCallee SanitizerOpenWrite;
-		FunctionCallee CoverageProbe;
 		FunctionCallee CoverageRegisterImage;
 		FunctionCallee CoverageUnregisterImage;
 		FunctionCallee AtExit;

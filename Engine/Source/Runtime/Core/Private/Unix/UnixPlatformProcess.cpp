@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Unix/UnixPlatformProcess.h"
+#include "AutoRTFM.h"
 #include "Unix/UnixPlatformCrashContext.h"
 #include "Unix/UnixPlatformRealTimeSignals.h"
 #include "Unix/UnixForkPageProtector.h"
@@ -1990,6 +1991,12 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 				if (bSkipFork)
 				{
 					ChildPID = 0;
+
+					// A process restored from a snapshot of the parent takes this path without forking,
+					// so nothing else tells AutoRTFM's closed-function coverage that it is a process of
+					// its own. This gives it coverage files of its own, as a fork does for a child.
+					AutoRTFM::UnreachableIfClosed("WaitAndFork is never called in a transaction");
+					autortfm_coverage_reexport_images();
 				}
 				else
 				{

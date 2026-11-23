@@ -230,7 +230,7 @@ var (
 		"llvm-strip",
 		"llvm-symbolizer",
 		"llvm-undname",
-		"llvm-dwarfdump"
+		"llvm-dwarfdump",
 	}
 
 	// The libc++ runtimes to build. Like compiler-rt these are target
@@ -2715,11 +2715,13 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 		`--param`, `WINDOWS_SYSTEM_INCLUDES=`+strings.Join(b.windowsSystemIncludes(), ";"),
 	)
 
-	// Whatever is being run, it is run twice. The verifying run checks the IR
-	// after each pass phase, and the plain run exercises the configuration the
-	// compiler actually ships in.
+	// Whatever is being run, it is run four times. The verifying runs check the
+	// IR after each pass phase, and the plain runs exercise the configuration the
+	// compiler actually ships in. Each of those runs once in the instrumentation
+	// mode the compiler uses by default and once in the early instrumentation
+	// mode, which clones and instruments the closed variants before optimization.
 	runLit := func(extraArgs string) error {
-		args := append(slices.Clone(args), `--param`, `EXTRA_ARGS=`+extraArgs)
+		args := append(slices.Clone(args), `--param`, `EXTRA_ARGS="`+extraArgs+`"`)
 		args, err := expandList(args, cfg.Version.pathReplacements(b.paths))
 		if err != nil {
 			return err
@@ -2727,11 +2729,19 @@ func (b *Builder) testClang(cfg ClangBuildConfig) error {
 		_, err = b.invoke(b.tools.python, b.paths.Lit, args...)
 		return err
 	}
+	const verify = ` -Xclang -mllvm -Xclang -autortfm-verify`
+	const early = ` -Xclang -mllvm -Xclang -autortfm-early-instrumentation`
 	b.do("running "+what+" with verification", func() error {
-		return runLit(`" -Xclang -mllvm -Xclang -autortfm-verify"`)
+		return runLit(verify)
 	})
 	b.do("running "+what+" without verification", func() error {
-		return runLit(`""`)
+		return runLit(``)
+	})
+	b.do("running "+what+" in the early instrumentation mode with verification", func() error {
+		return runLit(early + verify)
+	})
+	b.do("running "+what+" in the early instrumentation mode without verification", func() error {
+		return runLit(early)
 	})
 	return b.err
 }

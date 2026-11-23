@@ -5,10 +5,10 @@
 
 #include "AutoRTFM.h"
 
-// CHECK: define {{(dso_local )?}}{{(zeroext )?}}i8 @FoldsAwayInClosed()
+// CHECK: define {{.*}}i8 @FoldsAwayInClosed()
 // CHECK: tail call i32 @autortfm_get_context_status()
 
-// CHECK: define {{(dso_local )?}}{{(zeroext )?}}i8 @__RTFM.FoldsAwayInClosed()
+// CHECK: define {{.*}}i8 @__RTFM.FoldsAwayInClosed()
 // CHECK-NOT: @autortfm_get_context_status
 // CHECK: ret i8 1
 extern "C" AutoRTFM::EContextStatus FoldsAwayInClosed()

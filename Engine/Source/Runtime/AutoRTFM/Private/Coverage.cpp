@@ -46,7 +46,9 @@ enum EImageState : uint32_t
 	// what unregistering returns it to.
 	Unregistered = 0,
 
-	// In the list and waiting to be exported.
+	// In the list and waiting to be exported. An image that was exported, and that
+	// this process must export again into a file of its own, is pending too, and
+	// keeps its previous View until the new one replaces it.
 	Pending,
 
 	// In the list, with a coverage file written. View is the mapping that backs
@@ -364,7 +366,7 @@ AUTORTFM_DISABLE uint64_t Size(const autortfm_coverage_image& Image)
 	return (Image.Start && Image.Stop > Image.Start) ? static_cast<uint64_t>(Image.Stop - Image.Start) : 0;
 }
 
-AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const FImageInfo& Info, uint64_t FlagCount, uint64_t BitmapFileOffset)
+AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const autortfm_coverage_image& Image, const FImageInfo& Info, uint64_t FlagCount, uint64_t BitmapFileOffset)
 {
 	std::memcpy(Header.Magic, "RTFMCOV", sizeof(Header.Magic));
 	Header.FormatVersion = FormatVersion;
@@ -382,6 +384,7 @@ AUTORTFM_DISABLE void FillHeader(FFileHeader& Header, const FImageInfo& Info, ui
 	CopyString(Header.BuildURL, sizeof(Header.BuildURL), AUTORTFM_COVERAGE_BUILD_URL);
 	CopyString(Header.ImageName, sizeof(Header.ImageName), Info.Name);
 	CopyString(Header.RunKind, sizeof(Header.RunKind), GRunKind);
+	Header.SentinelFlag = static_cast<uint64_t>(Image.Sentinel - Image.Start);
 }
 
 // Describes the image a record belongs to. The record lives in its own image,
@@ -413,26 +416,41 @@ AUTORTFM_DISABLE void FoldMarks(uint8_t* View, const uint8_t* Flags, uint64_t By
 	}
 }
 
+// Where an image's marks are now. That is the mapping of its coverage file once
+// it has one, and the image's own flag array until then.
+AUTORTFM_DISABLE const uint8_t* CurrentFlags(const autortfm_coverage_image& Image)
+{
+	return Image.View ? Image.View : Image.Start;
+}
+
 // Points an image's marks at View, a mapping of its coverage file, and folds in
-// the marks the image's array holds.
+// the marks held wherever they landed before, which is the image's array or,
+// when the image is exported again, its previous mapping.
 AUTORTFM_DISABLE void PublishView(autortfm_coverage_image& Image, uint8_t* View)
 {
 	const uint64_t Bytes = Size(Image);
+	uint8_t* const Previous = Image.View;
 
 	// Every mark lands in the mapping from here on. The bias is read with a plain
 	// load, so publishing it is a release store against a racing plain read,
 	// exactly as compiler-rt does for __llvm_profile_counter_bias.
 	__atomic_store_n(Image.Bias, static_cast<int64_t>(View - Image.Start), __ATOMIC_RELEASE);
 
-	// The array holds every mark made before the bias was published, including
-	// those of a thread that read the bias before the store above. A mark that
-	// lands after this fold is lost, and the function that lost it marks again
-	// the next time it runs.
-	FoldMarks(View, Image.Start, Bytes);
+	// The array or the previous mapping holds every mark made before the bias was
+	// published, including those of a thread that read the bias before the store
+	// above. A mark that lands after this fold is lost, and the function that lost
+	// it marks again the next time it runs.
+	FoldMarks(View, Previous ? Previous : Image.Start, Bytes);
 
-	// Nothing reads the array from here on, so its memory goes back.
-	ReleaseBitmapPages(Image.Start, Bytes);
+	if (!Previous)
+	{
+		// Nothing reads the array from here on, so its memory goes back.
+		ReleaseBitmapPages(Image.Start, Bytes);
+	}
 
+	// A previous mapping is deliberately left in place, for the same reason that
+	// unregistering leaves one, because a thread may still mark through a bias it
+	// has already loaded.
 	Image.View = View;
 }
 
@@ -468,7 +486,7 @@ AUTORTFM_DISABLE bool WriteImage(autortfm_coverage_image& Image, const FImageInf
 	}
 
 	FFileHeader Header{};
-	FillHeader(Header, Info, Bytes, BitmapFileOffset);
+	FillHeader(Header, Image, Info, Bytes, BitmapFileOffset);
 
 	FFileHeader Existing{};
 	const uint64_t ExistingSize = GetFileSize(File);
@@ -485,7 +503,7 @@ AUTORTFM_DISABLE bool WriteImage(autortfm_coverage_image& Image, const FImageInf
 			// A file that is not mapped for the image's own marks is mapped just long
 			// enough to fold them in, because writing the flags would undo marks
 			// another process has made since they were read.
-			FoldMarks(View, Image.Start, Bytes);
+			FoldMarks(View, CurrentFlags(Image), Bytes);
 			FlushView(View, Bytes);
 			UnmapView(View, Bytes);
 		}
@@ -511,8 +529,10 @@ AUTORTFM_DISABLE bool WriteImage(autortfm_coverage_image& Image, const FImageInf
 	//
 	// The image's own code may have run closed before it was exported, which is
 	// certain for a module loaded after Initialize, so the file starts from the
-	// flags as they stand rather than from an unmarked array.
-	bool bWritten = WriteAt(File, BitmapFileOffset, Image.Start, Bytes);
+	// flags as they stand rather than from an unmarked array. An image exported
+	// again after a fork starts from its previous mapping, which is where its
+	// marks have been landing.
+	bool bWritten = WriteAt(File, BitmapFileOffset, CurrentFlags(Image), Bytes);
 	if (bWritten)
 	{
 		bWritten = WriteAt(File, 0, &Header, sizeof(Header));
@@ -546,8 +566,18 @@ AUTORTFM_DISABLE bool WriteImage(autortfm_coverage_image& Image, const FImageInf
 }
 
 // Exports one pending image. Must be called with GMutex held.
+//
+// An image exported again, after a fork or by autortfm_coverage_reexport_images,
+// already has a mapping of the file it marked before, which a forked child
+// shares with its parent. When this export fails, the image carries on marking
+// that file, which still records only functions that really ran, so the image
+// stays exported rather than skipped.
 AUTORTFM_DISABLE void ExportLocked(autortfm_coverage_image& Image, char* PathOut, size_t PathCapacityOut)
 {
+	uint8_t* const Previous = Image.View;
+	const EImageState Failed = Previous ? Exported : Skipped;
+	const char* const Consequence = Previous ? "its marks go on to the file it marked before" : "it records no coverage";
+
 	if (GDisabled || Size(Image) == 0)
 	{
 		Image.State = Skipped;
@@ -567,8 +597,8 @@ AUTORTFM_DISABLE void ExportLocked(autortfm_coverage_image& Image, char* PathOut
 	// an image that cannot be identified writes no file at all.
 	if (Info.BuildIdSize == 0)
 	{
-		AUTORTFM_ENSURE_MSG(false, "Coverage cannot identify image '%s', which has no linker build id, so it records no coverage", Info.Name);
-		Image.State = Skipped;
+		AUTORTFM_ENSURE_MSG(false, "Coverage cannot identify image '%s', which has no linker build id, so %s", Info.Name, Consequence);
+		Image.State = Failed;
 		return;
 	}
 
@@ -576,22 +606,25 @@ AUTORTFM_DISABLE void ExportLocked(autortfm_coverage_image& Image, char* PathOut
 	// replace that image's live coverage, so the image writes nothing.
 	if (!ResolvePath(Info, PathOut, PathCapacityOut))
 	{
-		AUTORTFM_ENSURE_MSG(false, "Coverage file path for image '%s' is longer than %zu characters, cut short as '%s', so it records no coverage", Info.Name, PathCapacityOut - 1, PathOut);
-		Image.State = Skipped;
+		AUTORTFM_ENSURE_MSG(false, "Coverage file path for image '%s' is longer than %zu characters, cut short as '%s', so %s", Info.Name, PathCapacityOut - 1, PathOut, Consequence);
+		Image.State = Failed;
 		return;
 	}
 
 	if (!WriteImage(Image, Info, /* bMap */ true, PathOut))
 	{
-		AUTORTFM_ENSURE_MSG(false, "Coverage file '%s' could not be created or written, so image '%s' records no coverage", PathOut, Info.Name);
-		Image.State = Skipped;
+		AUTORTFM_ENSURE_MSG(false, "Coverage file '%s' could not be created or written, so for image '%s' %s", PathOut, Info.Name, Consequence);
+		Image.State = Failed;
 		return;
 	}
 
 	// Without a mapping, a fresh file holds the image's coverage as it stood when
 	// exported, and a file that was kept is left as it was. Either way the
-	// image's later marks stay in its own array and never reach the file.
-	AUTORTFM_ENSURE_MSG(Image.View, "Coverage file '%s' could not be mapped, so image '%s' records no further coverage", PathOut, Info.Name);
+	// image's later marks never reach the file. They stay in its own array, or go
+	// on to its previous mapping when it had one.
+	AUTORTFM_ENSURE_MSG(Image.View && Image.View != Previous,
+		"Coverage file '%s' could not be mapped, so image '%s' %s", PathOut, Info.Name,
+		Previous ? "goes on marking the file it marked before" : "records no further coverage");
 	Image.State = Exported;
 }
 
@@ -634,6 +667,55 @@ AUTORTFM_DISABLE size_t ExportAllPendingLocked(char* FirstPath, size_t FirstPath
 	return Count;
 }
 
+// Makes every exported image pending again, so that the next export gives this
+// process coverage files of its own, starting from the marks its mappings hold.
+// Must be called with GMutex held. It creates no file and reports nothing, so
+// that it is safe in a child between fork and exec, and the files are made on
+// the way into the next transaction. Nothing is lost by waiting, because only
+// closed code marks, and closed code only runs inside a transaction.
+AUTORTFM_DISABLE void ReexportLocked()
+{
+	if (!GInitialized || GDisabled)
+	{
+		return;
+	}
+
+	bool bAny = false;
+	for (autortfm_coverage_image* Image = GImages; Image; Image = Image->Next)
+	{
+		if (Image->State == Exported)
+		{
+			Image->State = Pending;
+			bAny = true;
+		}
+	}
+
+	if (bAny)
+	{
+		GHasPendingImages.store(true, std::memory_order_release);
+	}
+}
+
+// A child inherits its parent's mappings, so without these the parent and every
+// child it forks would mark the same files. The mutex is held across the fork,
+// so that the child never inherits it locked by a thread that does not exist in
+// the child, and the child gets files of its own on its first transaction.
+AUTORTFM_DISABLE void BeforeFork()
+{
+	GMutex.lock();
+}
+
+AUTORTFM_DISABLE void AfterForkInParent()
+{
+	GMutex.unlock();
+}
+
+AUTORTFM_DISABLE void AfterForkInChild()
+{
+	ReexportLocked();
+	GMutex.unlock();
+}
+
 }  // anonymous namespace
 
 void Initialize()
@@ -646,6 +728,7 @@ void Initialize()
 
 	ReadConfiguration();
 	GInitialized = true;
+	InstallForkHandlers(BeforeFork, AfterForkInParent, AfterForkInChild);
 	ReportRejectedImagesLocked();
 
 	char FirstPath[PathCapacity] = {};
@@ -680,10 +763,11 @@ extern "C" void autortfm_coverage_register_image(autortfm_coverage_image* Image)
 	std::lock_guard Lock(GMutex);
 
 	// A record from a compiler that lays it out differently cannot be read at
-	// all, so the image records no coverage. This runs from an image constructor,
-	// possibly before the runtime can report anything, so the image is counted,
-	// and the next export reports it.
-	if (Image->Version != ImageVersion)
+	// all, so the image records no coverage. Neither can one whose sentinel is
+	// not among its flags, because its coverage file could not name it. This
+	// runs from an image constructor, possibly before the runtime can report
+	// anything, so the image is counted, and the next export reports it.
+	if (Image->Version != ImageVersion || !Image->Sentinel || Image->Sentinel < Image->Start || Image->Sentinel >= Image->Stop)
 	{
 		++GRejectedImages;
 		if (GInitialized)
@@ -774,6 +858,19 @@ extern "C" void autortfm_coverage_unregister_image(autortfm_coverage_image* Imag
 
 	Image->State = Unregistered;
 	Image->Next = nullptr;
+}
+
+extern "C" void autortfm_coverage_reexport_images() noexcept
+{
+	std::lock_guard Lock(GMutex);
+	ReexportLocked();
+}
+
+#elif UE_AUTORTFM
+
+// A build without coverage has no files to give a process of its own.
+extern "C" void autortfm_coverage_reexport_images() noexcept
+{
 }
 
 #endif  // AUTORTFM_COVERAGE

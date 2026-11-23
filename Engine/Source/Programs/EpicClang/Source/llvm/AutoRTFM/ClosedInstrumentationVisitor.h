@@ -48,6 +48,21 @@ public:
 
 	StoreMapType Visit(Function& F);
 
+	// Instruments the memory intrinsics in the closed code of F, and nothing
+	// else. Visit has already instrumented every other write of F, and this
+	// covers the intrinsics that optimization created afterwards.
+	void VisitMemoryIntrinsics(Function& F);
+
+	// When set, a memory intrinsic of constant, non-zero size is instrumented by
+	// recording its destination and keeping the intrinsic, which leaves the
+	// optimizer free to lower it as it would in an open variant. Otherwise it is
+	// replaced by the runtime's equivalent, which records and then writes.
+	void SetKeepConstantSizeMemoryIntrinsics(bool bKeep) { bKeepConstantSizeMemoryIntrinsics = bKeep; }
+
+	// The metadata on a memory intrinsic whose destination has already been
+	// recorded.
+	static constexpr char RecordedMetadataName[] = "autortfm.recorded";
+
 private:
 	ImportedFunctions& Import;
 	SmallVector<CallBase*, 32>& DeferredCallsToProcess;
@@ -57,6 +72,7 @@ private:
 	bool const bStaticLinkage;
 	bool const bErrorOnUnsupportedInstruction;
 	bool const bEnableRedirectionInstrumentation;
+	bool bKeepConstantSizeMemoryIntrinsics = false;
 	BasicTypes& Ty{Import.Ty};
 	Module& M;
 	LLVMContext& C;
@@ -89,6 +105,10 @@ private:
 	// We need to overload this variant because we need to be able to skip
 	// visiting certain basic blocks that are to be left open!
 	void visit(BasicBlock& BB);
+
+	// True for a write that needs no recording because it is to the stack of the
+	// function being visited or to memory it freshly allocated.
+	bool IsLocalOrFresh(Value* Pointer, const Function& F);
 
 	void emitRecordWriteCall(Instruction& StoreInst, Value* Pointer, uint64_t Size);
 	void processDeferredLoadsStores();

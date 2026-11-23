@@ -4,24 +4,33 @@
 // RUN: opt -passes='thinlto<O2>' %t.thin.ll -S -o - | FileCheck %s %filecheck_options
 // RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -flto -S -emit-llvm -O2 -o %t.full.ll %s && FileCheck %s %filecheck_options --input-file=%t.full.ll
 // RUN: opt -passes='lto<O2>' %t.full.ll -S -o - | FileCheck %s %filecheck_options
+// RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -flto=thin -O2 -c -o %t.thin.o %s
+// RUN: clang++ %linux_x64_options -fuse-ld=lld -flto=thin -nostdlib -Wl,-e,Caller -Wl,--unresolved-symbols=ignore-all -Wl,--gc-sections -o %t.thin.elf %t.thin.o
+// RUN: llvm-nm %t.thin.elf | FileCheck %s %filecheck_options -check-prefix=LINKED
+// RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -flto -O2 -c -o %t.full.o %s
+// RUN: clang++ %linux_x64_options -fuse-ld=lld -flto -nostdlib -Wl,-e,Caller -Wl,--unresolved-symbols=ignore-all -Wl,--gc-sections -o %t.full.elf %t.full.o
+// RUN: llvm-nm %t.full.elf | FileCheck %s %filecheck_options -check-prefix=LINKED
 
-// Coverage records the same thing under link time optimization, where the whole
-// pipeline runs twice and the passes sit in the earlier half of it. The probes
-// go in at the start of the pre-link pipeline and the InstrumentationPass lowers
-// them at its end, which for ThinLTO is before the module has been simplified
-// even once more and for both flavors is before the link-time pipeline runs at
-// all. The four runs below are the two pre-link compiles and the two link-time
-// pipelines applied to what they produced.
-//
-// Everything the link-time half then does to a marked function is what should
-// happen: inlining a closed variant into another closed variant carries the
-// mark with the body, which is the same answer the mark gave on its own. The
-// store is volatile, so nothing may drop or move it, and the flag is in
-// llvm.compiler.used, so nothing may delete the byte it names.
+// Coverage records the same thing under link time optimization, where the
+// pipeline runs once before the link and once at it, and the AutoRTFM passes run
+// only before it. The first four runs are the two pre-link compiles and the two
+// link-time pipelines applied to what they produced, and the last two link each
+// flavor with dead stripping. The link-time pipeline neither drops a mark nor
+// deletes a flag, and inlining a closed variant into another carries its mark
+// along.
 
 // CHECK-DAG: @"__RTFM.$covered.Caller" = hidden global i8 -1, section "__autortfm_coverage"
 // CHECK-DAG: @"__RTFM.$covered._ZL6HelperPi" = internal global i8 -1, section "__autortfm_coverage"
 // CHECK-DAG: @llvm.compiler.used = {{.*}}@"__RTFM.$covered.Caller"
+
+// The image's sentinel flag survives both halves of the pipeline, although
+// nothing references it.
+// CHECK-DAG: @"__RTFM.$coverage_sentinel" = {{.*}}global i8 -1, section "__autortfm_coverage"
+// CHECK-DAG: @llvm.used = {{.*}}@"__RTFM.$coverage_sentinel"
+
+// A linked image holds the sentinel among its flags.
+// LINKED: d __RTFM.$coverage_sentinel{{$}}
+// LINKED: d __RTFM.$covered.Caller{{$}}
 
 // The caller's closed variant marks its own flag and the one belonging to the
 // body it inlined, each displaced by the bias the runtime publishes.
@@ -29,7 +38,7 @@
 // CHECK-DAG:   load i64, ptr @"__RTFM.$coverage_bias"
 // CHECK-DAG:   getelementptr i8, ptr @"__RTFM.$covered.Caller"
 // CHECK-DAG:   getelementptr i8, ptr @"__RTFM.$covered._ZL6HelperPi"
-// CHECK-DAG:   store volatile i8 0
+// CHECK-DAG:   store i8 0
 
 static void Helper(int* P)
 {

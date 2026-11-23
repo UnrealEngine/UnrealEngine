@@ -19,24 +19,27 @@
 // RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_bias --input-file=%t.a.map
 // RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_image --input-file=%t.a.map
 // RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_register --input-file=%t.a.map
+// RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_sentinel --input-file=%t.a.map
+// RUN: FileCheck %s %filecheck_options -check-prefix=ONCE -DSYM=__RTFM.$coverage_sentinel --input-file=%t.b.map
 // RUN: llvm-readobj --coff-exports %t.a.dll | FileCheck %s %filecheck_options -check-prefix=COFF-EXPORTS --implicit-check-not=$covered --implicit-check-not=$coverage_
 
 // Each image linked from instrumented translation units is a unit of coverage
 // of its own. Two shared libraries built from these translation units each hold
-// their own bias, record and registering constructor, and their own copy of the
-// flag of the exported inline function they both use. Nothing coverage-related
+// their own bias, record, registering constructor and sentinel flag, and their
+// own copy of the flag of the exported inline function they both use. Nothing coverage-related
 // is exported from an image or resolved from another one, so the only symbols an
 // image needs from outside are the runtime's registration functions.
 
 // ELF-NM:       b __RTFM.$coverage_bias{{$}}
 // ELF-NM:       d __RTFM.$coverage_image{{$}}
 // ELF-NM:       t __RTFM.$coverage_register{{$}}
+// ELF-NM:       d __RTFM.$coverage_sentinel{{$}}
 // ELF-NM:       t __RTFM.$coverage_unregister{{$}}
 // ELF-NM-A:     d __RTFM.$covered.A{{$}}
 // ELF-NM-B:     d __RTFM.$covered.B{{$}}
 // ELF-NM:       d __RTFM.$covered._Z6SharedPi{{$}}
 // ELF-NM:      [[#%x,START:]] d __start___autortfm_coverage
-// ELF-NM-NEXT: [[#%.16x,START+3]] d __stop___autortfm_coverage
+// ELF-NM-NEXT: [[#%.16x,START+4]] d __stop___autortfm_coverage
 // ELF-NM:       U autortfm_coverage_register_image
 // ELF-NM:       U autortfm_coverage_unregister_image
 
@@ -51,11 +54,12 @@
 // COFF-UNDEFINED-DAG: undefined symbol: autortfm_coverage_unregister_image
 
 // COFF-MAP:      [[SEC:[0-9a-f]+]]:00000000 00000001H .artfmc$A
-// COFF-MAP-NEXT: [[SEC]]:00000001 00000003H .artfmc$M
-// COFF-MAP-NEXT: [[SEC]]:00000004 00000001H .artfmc$Z
+// COFF-MAP-NEXT: [[SEC]]:00000001 00000004H .artfmc$M
+// COFF-MAP-NEXT: [[SEC]]:00000005 00000001H .artfmc$Z
 // COFF-MAP:      [[SEC]]:00000000 __RTFM.$coverage_begin
-// COFF-MAP:      [[SEC]]:00000003 __RTFM.$covered.?Shared@@YAXPEAH@Z
-// COFF-MAP:      [[SEC]]:00000004 __RTFM.$coverage_end
+// COFF-MAP-DAG:  [[SEC]]:0000000{{[1-4]}} __RTFM.$covered.?Shared@@YAXPEAH@Z
+// COFF-MAP-DAG:  [[SEC]]:0000000{{[1-4]}} __RTFM.$coverage_sentinel
+// COFF-MAP:      [[SEC]]:00000005 __RTFM.$coverage_end
 
 // ONCE:     {{ }}[[SYM]]{{ }}
 // ONCE-NOT: {{ }}[[SYM]]{{ }}

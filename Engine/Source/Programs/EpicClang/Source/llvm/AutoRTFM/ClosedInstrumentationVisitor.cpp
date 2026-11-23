@@ -21,6 +21,7 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/IRBuilder.h"
 
 #include <variant>
@@ -85,6 +86,64 @@ ClosedInstrumentationVisitor::StoreMapType ClosedInstrumentationVisitor::Visit(F
 	return Ret;
 }
 
+void ClosedInstrumentationVisitor::VisitMemoryIntrinsics(Function& F)
+{
+	SkipInstructions = ComputeInstructionModes(
+	    F, M, autortfm_mode_enable,
+	    {autortfm_mode_open, autortfm_mode_internal, autortfm_mode_disable});
+
+	if (F.hasPersonalityFn())
+	{
+		BlockColors = colorEHFunclets(F);
+	}
+
+	SmallVector<MemIntrinsic*, 8> Intrinsics;
+	for (Instruction& I : instructions(F))
+	{
+		if (MemIntrinsic* const MI = dyn_cast<MemIntrinsic>(&I); MI && !SkipInstructions.Contains(MI) && !MI->getMetadata(RecordedMetadataName))
+		{
+			Intrinsics.push_back(MI);
+		}
+	}
+
+	for (MemIntrinsic* const MI : Intrinsics)
+	{
+		if (MemSetInst* const MS = dyn_cast<MemSetInst>(MI))
+		{
+			visitMemSetInst(*MS);
+		}
+		else if (MemCpyInst* const MC = dyn_cast<MemCpyInst>(MI))
+		{
+			visitMemCpyInst(*MC);
+		}
+		else if (MemMoveInst* const MM = dyn_cast<MemMoveInst>(MI))
+		{
+			visitMemMoveInst(*MM);
+		}
+	}
+
+	SkipInstructions = {};
+	BlockColors.clear();
+}
+
+bool ClosedInstrumentationVisitor::IsLocalOrFresh(Value* const Pointer, const Function& F)
+{
+	if (IsFromAllocationFn(Pointer, GetTLI))
+	{
+		return true;
+	}
+
+	// A coroutine that has not been split yet keeps the locals that live across
+	// a suspend point in allocas, which splitting moves into the coroutine frame
+	// on the heap. Its allocas are therefore not known to be stack memory.
+	if (F.hasFnAttribute(Attribute::PresplitCoroutine))
+	{
+		return false;
+	}
+
+	return findAllocaForValue(Pointer) != nullptr;
+}
+
 SmallVector<OperandBundleDef, 1> ClosedInstrumentationVisitor::GetFuncletBundle(Instruction& I)
 {
 	SmallVector<OperandBundleDef, 1> Bundles;
@@ -143,7 +202,7 @@ void ClosedInstrumentationVisitor::emitRecordWriteCall(Instruction& StoreInst, V
 	}
 
 	// Skip any stores to function local allocas or newly allocated heap memory.
-	if (findAllocaForValue(Pointer) || IsFromAllocationFn(Pointer, GetTLI))
+	if (IsLocalOrFresh(Pointer, *StoreInst.getFunction()))
 	{
 		return;
 	}
@@ -559,9 +618,22 @@ void ClosedInstrumentationVisitor::replaceMemInst(FunctionCallee MemstuffFunctio
 {
 	Value* const Dest = I.getDest();
 
+	// The runtime's equivalent records the destination and then writes it, so
+	// for a constant, non-zero size the same recording can be made here instead,
+	// keeping the intrinsic.
+	if (bKeepConstantSizeMemoryIntrinsics && !bEnableRedirectionInstrumentation)
+	{
+		if (ConstantInt* const Length = dyn_cast<ConstantInt>(I.getLength()); Length && !Length->isZero())
+		{
+			emitRecordWriteCall(I, Dest, Length->getZExtValue());
+			I.setMetadata(RecordedMetadataName, MDNode::get(C, {}));
+			return;
+		}
+	}
+
 	// if the destination is to a local alloca or is transactional 'new' 
 	// memory, we don't need to instrument it
-	const bool bDestIsInstrumented = !findAllocaForValue(Dest) && !IsFromAllocationFn(Dest, GetTLI);
+	const bool bDestIsInstrumented = !IsLocalOrFresh(Dest, *I.getFunction());
 
 	if (!bDestIsInstrumented)
 	{
@@ -573,7 +645,7 @@ void ClosedInstrumentationVisitor::replaceMemInst(FunctionCallee MemstuffFunctio
 			if (MemTransferInst* MTI = dyn_cast<MemTransferInst>(&I))
 			{
 				Value* const Src = MTI->getSource();
-				bSrcIsInstrumented = !findAllocaForValue(Src) && !IsFromAllocationFn(Src, GetTLI);
+				bSrcIsInstrumented = !IsLocalOrFresh(Src, *I.getFunction());
 			}
 		}
 
@@ -738,7 +810,6 @@ void ClosedInstrumentationVisitor::visitCallBase(CallBase& Call)
 			.Case(ImportedFunctions::Names::EndMode, true)
 			.Case(ImportedFunctions::Names::IsClosed, true)
 			.Case(ImportedFunctions::Names::Unreachable, true)
-			.Case(ImportedFunctions::Names::CoverageProbe, true)
 			.Case("__sanitizer_annotate_contiguous_container", true)
 			.Case("__asan_addr_is_in_fake_stack", true)
 			.Case("__asan_address_is_poisoned", true)

@@ -37,10 +37,11 @@ extern "C" Element* NewArray(unsigned long Count)
 	return new Element[Count];
 }
 
+// The elements are recorded either as one range or one element at a time.
 // CHECK-LABEL: define {{.*}}@__RTFM.NewPooledArray(
 // CHECK: store i64 %{{.*}}, ptr %{{.*}}, !nosanitize
 // CHECK: __asan_poison_cxx_array_cookie
-// CHECK: @autortfm_memset(
+// CHECK: {{@autortfm_memset\(|@autortfm_record_write_4\(}}
 // CHECK: ret ptr
 extern "C" Pooled* NewPooledArray(unsigned long Count)
 {

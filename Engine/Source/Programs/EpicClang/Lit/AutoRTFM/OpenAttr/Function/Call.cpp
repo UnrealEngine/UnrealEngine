@@ -10,8 +10,10 @@
 // CHECK-LABEL: void @_Z8FunctionRc(
 // CHECK:       ret
 
+// The trampoline runs Function(), called or inlined, unrecorded, then maybe_throw().
 // CHECK-LABEL: void @__RTFM._Z8FunctionRc(
-// CHECK:       call void @_Z8FunctionRc
+// CHECK-NOT:   autortfm_record_write
+// CHECK:       {{call void @_Z8FunctionRc|store i8 42}}
 // CHECK-NEXT:  call void @autortfm_maybe_throw()
 // CHECK-NEXT:  ret
 AUTORTFM_OPEN void Function(char& X)

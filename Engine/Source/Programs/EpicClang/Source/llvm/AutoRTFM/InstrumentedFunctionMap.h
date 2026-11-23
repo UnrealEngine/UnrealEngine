@@ -54,6 +54,12 @@ public:
 	// directions.
 	void AddUninstrumentedMapping(Function* Open, Function* Closed);
 
+	// Record a closed variant whose open function is no longer in the module,
+	// which happens once the optimizer has deleted an open function that every
+	// caller inlined. Such a closed variant still runs in closed context, so the
+	// role queries below answer for it, but MapClosedToOpen returns null.
+	void AddUnpairedClosed(Function* Closed, bool bInstrumented);
+
 	// Erase a function (and its counterpart's reverse entry) from the map. Used
 	// when a function is deleted from the module.
 	void EraseFunction(Function* F);
@@ -65,7 +71,7 @@ public:
 
 	// Returns the original function for a closed variant (clone, trampoline,
 	// external closed, or - for a self-mapped function - itself), or null if F
-	// is not a closed function.
+	// is not a closed function or is an unpaired one.
 	Function* MapClosedToOpen(const Function* F) const;
 
 	// Returns true if F is a `__RTFM.` clone whose body the pass instrumented.
@@ -75,7 +81,7 @@ public:
 	bool IsInstrumentedClone(const Function* F) const;
 
 	// Returns true if F is any closed function (instrumented clone, trampoline,
-	// external closed, or self-mapped). Equivalent to MapClosedToOpen(F) != null.
+	// external closed, or self-mapped), whether or not it is paired.
 	bool IsClosedFunction(const Function* F) const;
 
 	// Returns true if F already participates in the pairing, on either side.
@@ -98,12 +104,14 @@ private:
 		// (UninstrumentedClosed) trampoline, external map -> the supplied closed.
 		Original,
 
-		// A `__RTFM.` clone whose body we instrumented. Counterpart is its Original.
+		// A `__RTFM.` clone whose body we instrumented. Counterpart is its
+		// Original, or null once that has been deleted.
 		InstrumentedClone,
 
 		// A closed function we did NOT instrument: an open-mode trampoline, an
 		// external-mapping-supplied closed, or one that another translation unit
-		// clones and this one only declares.
+		// clones and this one only declares. Counterpart is its Original, or
+		// null once that has been deleted.
 		UninstrumentedClosed,
 
 		// An external mapping whose open and closed names are identical: the

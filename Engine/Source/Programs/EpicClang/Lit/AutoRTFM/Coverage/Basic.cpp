@@ -26,22 +26,22 @@
 
 // The open variant is untouched. Only closed execution is measured.
 // ON:      define {{.*}} @Enabled(
-// ON-NOT:    store volatile i8 0
+// ON-NOT:    $coverage_bias
 // ON:      }
 
 // The closed variant clears the byte on entry, through a displacement the
 // runtime publishes for this image so that it can record coverage in a mapping
-// of the coverage file rather than in the image. The store is volatile so that
-// it cannot be moved off the path it was placed on, which would leave a function
-// that did run looking as though it had not.
+// of the coverage file rather than in the image. The store is marked as the
+// compiler's own instrumentation, so it is never recorded for rollback, and a
+// function that ran stays recorded when its transaction aborts.
 // ON:      define {{.*}} @__RTFM.Enabled(
 // ON-NEXT:   %[[BIAS:[a-z0-9.]+]] = load i64, ptr @"__RTFM.$coverage_bias"
 // ON-NEXT:   %[[AT:[a-z0-9.]+]] = getelementptr i8, ptr @"__RTFM.$covered.Enabled", i64 %[[BIAS]]
-// ON-NEXT:   store volatile i8 0, ptr %[[AT]]
+// ON-NEXT:   store i8 0, ptr %[[AT]], align 1, !nosanitize
 
-// Recording costs nothing at runtime beyond the store. No probe is left over
-// for the runtime to resolve or call.
-// ON-NOT: autortfm_coverage_probe
+// Recording costs nothing at runtime beyond the store, and calls nothing.
+// ON-NOT:    call {{.*}}autortfm_coverage
+// ON:      }
 
 extern "C" void Enabled(int* P)
 {

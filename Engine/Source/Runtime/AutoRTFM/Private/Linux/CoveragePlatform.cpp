@@ -12,6 +12,7 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <link.h>
+#include <pthread.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -402,6 +403,11 @@ void ReleaseBitmapPages(uint8_t* Start, uint64_t Size)
 	{
 		madvise(reinterpret_cast<void*>(Begin), static_cast<size_t>(End - Begin), MADV_DONTNEED);
 	}
+}
+
+void InstallForkHandlers(void (*Prepare)(), void (*Parent)(), void (*Child)())
+{
+	pthread_atfork(Prepare, Parent, Child);
 }
 
 }  // namespace AutoRTFM::Coverage

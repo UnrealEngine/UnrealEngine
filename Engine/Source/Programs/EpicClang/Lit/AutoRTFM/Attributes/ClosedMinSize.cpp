@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -O3 -S -emit-llvm -o - %s | FileCheck %s %filecheck_options
-// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -O3 -S -emit-llvm -o - %s | FileCheck %s %filecheck_options
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -O3 -S -emit-llvm -o - %s | FileCheck %s %filecheck_options --check-prefixes=CHECK,%instrumentation_mode
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -O3 -S -emit-llvm -o - %s | FileCheck %s %filecheck_options --check-prefixes=CHECK,%instrumentation_mode
 // RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -O3 -c -o %t.x64.o %s
 // RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -O3 -c -o %t.arm64.o %s
 
-// Both variants retain minsize and noinline without adding optsize.
+// Both variants retain minsize and noinline without adding optsize. In the early
+// instrumentation mode the optimizer infers different attributes for the two, so
+// each has an attribute group of its own.
 
 extern "C" __attribute__((noinline, minsize)) int Tiny(int* Value)
 {
@@ -13,7 +15,8 @@ extern "C" __attribute__((noinline, minsize)) int Tiny(int* Value)
 }
 
 // CHECK-DAG: define {{[^@]*}}@Tiny(ptr {{[^)]*}}) {{[^#]*}}#[[SIZE:[0-9]+]]
-// CHECK-DAG: define {{[^@]*}}@__RTFM.Tiny(ptr {{[^)]*}}) {{[^#]*}}#[[SIZE]]
+// FULL-DAG: define {{[^@]*}}@__RTFM.Tiny(ptr {{[^)]*}}) {{[^#]*}}#[[SIZE]]
+// EARLY-DAG: define {{[^@]*}}@__RTFM.Tiny(ptr {{[^)]*}}) {{[^#]*}}#[[CLOSED_SIZE:[0-9]+]]
 // CHECK: attributes #[[SIZE]] = {
 // CHECK-NOT: optsize
 // CHECK-SAME: minsize
@@ -21,3 +24,10 @@ extern "C" __attribute__((noinline, minsize)) int Tiny(int* Value)
 // CHECK-SAME: noinline
 // CHECK-NOT: optsize
 // CHECK-SAME: }{{$}}
+// EARLY: attributes #[[CLOSED_SIZE]] = {
+// EARLY-NOT: optsize
+// EARLY-SAME: minsize
+// EARLY-NOT: optsize
+// EARLY-SAME: noinline
+// EARLY-NOT: optsize
+// EARLY-SAME: }{{$}}

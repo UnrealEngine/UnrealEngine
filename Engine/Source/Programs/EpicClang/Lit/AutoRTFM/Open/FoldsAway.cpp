@@ -10,7 +10,9 @@
 // CHECK-NEXT:  ret void
 
 // CHECK-LABEL: define dso_local void @__RTFM.OpenFoldsAway
-// CHECK:       call preserve_mostcc ptr @"__RTFM.$lookup.autortfm_open"()
+// The closed variant of autortfm_open is looked up, through the lookup wrapper or
+// through its cache where the wrapper has been inlined.
+// CHECK:       {{call preserve_mostcc ptr @"__RTFM.\$lookup.autortfm_open"\(\)|load ptr, ptr @"__RTFM.\$cached_var.autortfm_open"}}
 extern "C" void OpenFoldsAway(char& X)
 {
 	AutoRTFM::Open([&]

@@ -55,7 +55,7 @@ extern "C" void CallMissing()
     });
 }
 
-// COMPILE: define {{[^@]+}}@"__RTFM.$lookup.MissingFoo"
+// COMPILE: @"__RTFM.$cached_var.MissingFoo" = {{.*}}global ptr @__RTFM.MissingFoo
 // COMPILE: call ptr @autortfm_lookup_function(ptr {{[^@]*}}@MissingFoo
 
 // After the LTO post-link optimization pipeline has run (inlining +

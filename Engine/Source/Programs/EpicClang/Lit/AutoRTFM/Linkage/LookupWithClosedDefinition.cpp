@@ -71,8 +71,8 @@ extern "C" void CallFoo()
     });
 }
 
-// CALLER: declare {{.*}} @__RTFM.Foo
-// CALLER: define {{[^@]+}}@"__RTFM.$lookup.Foo"
+// CALLER-DAG: @"__RTFM.$cached_var.Foo" = {{.*}}global ptr @__RTFM.Foo
+// CALLER-DAG: declare {{.*}} @__RTFM.Foo
 
 #endif
 

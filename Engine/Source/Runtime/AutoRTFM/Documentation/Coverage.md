@@ -1,6 +1,6 @@
 # Closed-Function Coverage
 
-Last updated: 2026-11-03
+Last updated: 2026-11-18
 
 A target built with `bAutoRTFMCoverage` records which AutoRTFM-enabled functions
 actually executed in closed (transactional) context. The point is triage rather
@@ -29,8 +29,8 @@ writes one coverage file per image, and nothing in the runtime treats the two
 kinds of build differently.
 
 The record is `autortfm_coverage_image` in `Public/AutoRTFM/CAPI.h`. The
-compiler emits it and fills in where the image's flags start and stop and where
-its bias is. A constructor in the image passes it to
+compiler emits it and fills in where the image's flags start and stop, where
+its bias is and where its sentinel flag is. A constructor in the image passes it to
 `autortfm_coverage_register_image`, and registers
 `autortfm_coverage_unregister_image` with `atexit`, which runs when a shared
 library is unloaded as well as when the process exits. The runtime keeps all its
@@ -75,6 +75,8 @@ registration set. That keeps file creation out of the constructor, which on
 Windows runs under the loader lock. Nothing is lost by waiting. An image's bias
 is zero until it is exported, so a mark made before then lands on the flag
 itself, and exporting starts the coverage file from the flags as they stand.
+A child that the process forks exports every image again, into files of its
+own, as [Forked processes](#forked-processes) describes.
 
 Unregistering removes the image from the list. A mapped image's mapping is
 flushed to its file, and left in place, because unmapping would race any thread
@@ -138,8 +140,8 @@ it be truncated, because on Linux the next mark through the mapping then raises
 
 The mapping goes wherever the system puts it, and the instrumentation reaches it
 through the image's bias, a displacement the exporter publishes once and every
-probe in the image adds to its flag's address. It costs a load and an add per
-probe, and in exchange the whole array is backed on every platform with nothing
+mark in the image adds to its flag's address. It costs a load and an add per
+mark, and in exchange the whole array is backed on every platform with nothing
 left to copy out. compiler-rt reaches the profiling counters the same way on ELF
 and COFF, through `__llvm_profile_counter_bias` and the compiler's
 `-runtime-counter-relocation`.
@@ -164,7 +166,9 @@ its coverage without a report of its own. The exporter only runs once
 `autortfm_initialize` has bound the runtime's ensure callback, so these are
 always reported. They are:
 
-- a coverage file that cannot be created, replaced, sized or written,
+- a coverage file that cannot be created, replaced, sized or written, in
+  which case an image exported again in a forked child goes on marking the
+  file it shares with its parent,
 - an image with no linker build id (see [The coverage file](#the-coverage-file)),
 - a coverage file that cannot be mapped, in which case a fresh file holds the
   image's coverage as it stood when exported, a file that was kept is left as
@@ -175,9 +179,10 @@ always reported. They are:
   substitutions are expanded, in which case the image writes no file at all,
   because the path cut short could lose the part that names the image and
   replace another image's file,
-- an image whose registration record has a layout this runtime cannot read.
-  Registration can run before `autortfm_initialize`, so such an image is
-  counted, and the next export reports it.
+- an image whose registration record has a layout this runtime cannot read,
+  or whose sentinel does not lie among its flags. Registration can run before
+  `autortfm_initialize`, so such an image is counted, and the next export
+  reports it.
 
 No failure leaves a file that misreads. A file whose flags or header could not
 be written is never mapped, because on a full disk its blocks may never have
@@ -257,17 +262,49 @@ file, as [Existing coverage files](#existing-coverage-files) describes.
 
 ### Forked processes
 
-A process that forks after `autortfm_initialize` shares its coverage files with
-its children. Every image exported before the fork is backed by a shared
-mapping, which `fork()` keeps shared, so the parent and all of its children mark
-the same files, and each file holds the union of what they all ran. A child
-never reads the configuration again, because it inherits the parent's. An image
-that a child loads after the fork is exported by that child, into a file of its
-own when the name spells `${UNIQUE_ID}`.
+A child that a process forks after `autortfm_initialize` exports every image
+again, into coverage files of its own, on the way into its first transaction.
+Each of the child's files starts from the marks the parent had made when the
+child exported it, and from then on the child marks only its own files and the
+parent only its own. Only closed code marks, and closed code only runs inside a
+transaction, so nothing the child runs is lost by waiting for its first one,
+and the fork itself creates no file, which keeps a child that goes on to call
+`exec` cheap. The runtime registers handlers with `pthread_atfork` to do this,
+and they hold the image list's mutex across the fork, so that a child never
+inherits it locked by a thread that does not exist in the child.
 
-These files follow the rules in
-[Getting the data out](#getting-the-data-out), and the rules hold until the last
-process sharing a file has exited.
+A child never reads the configuration again, because it inherits the parent's,
+but it expands the path again, so `${PROCESS_ID}` and `${UNIQUE_ID}` name the
+child's own files. The host can therefore give every process a directory of its
+own, and delete it once that process has exited and the directory has been
+copied.
+
+```
+AUTORTFM_COVERAGE_DIR='/var/lib/autortfm-coverage/${PROCESS_ID}'
+AUTORTFM_COVERAGE_FILE='${IMAGE_NAME}.rtfmcovdat'
+```
+
+A path that spells neither resolves in the child to the parent's file, which
+the child's export keeps, as [Existing coverage files](#existing-coverage-files)
+describes, so the parent and the child mark the same file again. Such a file
+follows the rules in [Getting the data out](#getting-the-data-out) until the
+last process marking it has exited.
+
+The mapping the child inherited is left in place, as unregistering leaves one,
+because a thread may still mark through a bias it loaded before the export. A
+mark that lands there reaches the parent's file, which records a function that
+really ran, and it reaches the child's file too when the export folds it in.
+If the child's export fails, the image goes on marking the parent's file, and
+the export raises an ensure (see [Failures](#failures)).
+
+A process brought back from a snapshot of another process's memory is not
+forked, so nothing tells the runtime that it is a different process. It calls
+`autortfm_coverage_reexport_images`, from `Public/AutoRTFM/CAPI.h`, once it is
+running, which makes the same export as a fork does, on the way into the next
+transaction. A dedicated server restored from a snapshot of its master runs the
+engine's ordinary child code without forking, through
+`FUnixPlatformProcess::WaitAndFork` with `-WaitAndForkSkipFork`, and that path
+makes the call.
 
 ## The coverage file
 
@@ -295,6 +332,17 @@ A flag's position is its identity. The function it belongs to is whichever
 `__RTFM.$covered.` symbol sits at that offset into the coverage section of the
 image that produced the coverage file, which is what the coverage index records
 once at build time and `rtfmcov` reads back.
+
+One flag of every image belongs to no function. The compiler gives each image a
+sentinel flag, `__RTFM.$coverage_sentinel`, which nothing ever marks, so a
+coverage file in which it is set cannot have come from a real run, and every
+reader refuses such a file. The sentinel's place among the flags is whatever the
+linker gives it, so the registration record carries its address, and
+`SentinelFlag` holds its position, which is its byte offset from the image's
+first flag. Recording the position in the header is what lets a reader check a
+coverage file on its own, without the image or its coverage index. A reader
+that pairs the file with a coverage index also checks that the two give the
+sentinel the same position, because the index takes it from the linked image.
 
 The header identifies the image, the build and the run, and carries a handful
 of labels. `LinkerBuildId` identifies the image, because it is the only field

@@ -38,6 +38,11 @@ void InstrumentedFunctionMap::AddUninstrumentedMapping(Function* const Open, Fun
 	}
 }
 
+void InstrumentedFunctionMap::AddUnpairedClosed(Function* const Closed, const bool bInstrumented)
+{
+	SetFunctionInfo(Closed, {bInstrumented ? FunctionKind::InstrumentedClone : FunctionKind::UninstrumentedClosed, nullptr});
+}
+
 void InstrumentedFunctionMap::EraseFunction(Function* const F)
 {
 	auto Iter = Functions.find(F);
@@ -45,7 +50,7 @@ void InstrumentedFunctionMap::EraseFunction(Function* const F)
 	{
 		Function* const Counterpart = Iter->second.Counterpart;
 		Functions.erase(Iter);
-		if (Counterpart != F)
+		if (Counterpart && Counterpart != F)
 		{
 			Functions.erase(Counterpart);
 		}
@@ -101,7 +106,21 @@ bool InstrumentedFunctionMap::IsInstrumentedClone(const Function* F) const
 
 bool InstrumentedFunctionMap::IsClosedFunction(const Function* F) const
 {
-	return MapClosedToOpen(F) != nullptr;
+	auto Iter = Functions.find(F);
+	if (Iter == Functions.end())
+	{
+		return false;
+	}
+
+	switch (Iter->second.Kind)
+	{
+		case FunctionKind::InstrumentedClone:
+		case FunctionKind::UninstrumentedClosed:
+		case FunctionKind::SelfMapped:
+			return true;
+		default:
+			return false;
+	}
 }
 
 bool InstrumentedFunctionMap::Contains(const Function* F) const

@@ -51,7 +51,7 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
  #include "llvm/Transforms/Instrumentation/DataFlowSanitizer.h"
  #include "llvm/Transforms/Instrumentation/GCOVProfiler.h"
  #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
-@@ -1095,6 +1096,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
+@@ -1101,6 +1102,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
          Diags.Report(diag::err_autortfm_error_reading_mapping_files)
              << toString(Result.takeError());
        }

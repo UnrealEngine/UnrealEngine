@@ -19,7 +19,7 @@ Subject: AutoRTFM core
  clang/lib/AST/ExprConstant.cpp                | 13 +++
  clang/lib/AST/ItaniumMangle.cpp               | 16 ++++
  clang/lib/Analysis/CFG.cpp                    |  6 +-
- clang/lib/CodeGen/BackendUtil.cpp             | 14 +++
+ clang/lib/CodeGen/BackendUtil.cpp             | 29 ++++++
  clang/lib/CodeGen/CGCall.cpp                  | 33 +++++++
  clang/lib/CodeGen/CGDeclCXX.cpp               | 29 ++++++
  clang/lib/CodeGen/CGException.cpp             |  3 +
@@ -49,13 +49,13 @@ Subject: AutoRTFM core
  .../CodeGen/TargetLoweringObjectFileImpl.cpp  |  9 ++
  llvm/lib/IR/Attributes.cpp                    |  8 ++
  llvm/lib/Passes/PassBuilder.cpp               |  1 +
- llvm/lib/Passes/PassRegistry.def              |  2 +
+ llvm/lib/Passes/PassRegistry.def              |  4 +
  llvm/lib/Target/X86/X86CallingConv.td         |  2 +
  llvm/lib/Target/X86/X86RegisterInfo.cpp       |  4 +
  llvm/lib/Transforms/IPO/FunctionAttrs.cpp     |  4 +-
  .../Transforms/Instrumentation/CMakeLists.txt | 11 +++
  llvm/lib/Transforms/Utils/CodeExtractor.cpp   |  2 +
- 54 files changed, 819 insertions(+), 17 deletions(-)
+ 54 files changed, 836 insertions(+), 17 deletions(-)
 
 diff --git a/clang/include/clang/AST/ASTContext.h b/clang/include/clang/AST/ASTContext.h
 --- a/clang/include/clang/AST/ASTContext.h
@@ -627,18 +627,24 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
  #include "llvm/Bitcode/BitcodeReader.h"
  #include "llvm/Bitcode/BitcodeWriter.h"
  #include "llvm/Bitcode/BitcodeWriterPass.h"
-@@ -1086,6 +1087,19 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
+@@ -1086,8 +1087,36 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
      // Don't add sanitizers if we are here from ThinLTO PostLink. That already
      // done on PreLink stage.
      if (!IsThinLTOPostLink) {
++      // Under the early instrumentation mode, the closed variants are cloned and
++      // instrumented before optimization, and finished after it.
++      bool const AutoRTFMEarly = llvm::AutoRTFM::IsEarlyInstrumentationEnabled();
++      bool const AutoRTFMSanitizer = LangOpts.Sanitize.has(SanitizerKind::AutoRTFM);
++      std::shared_ptr<llvm::AutoRTFM::FExternalMappings> AutoRTFMMappings;
 +      if (auto Result = llvm::AutoRTFM::ParseExternalMappings(*VFS, LangOpts.AutoRTFMFunctionMappingFiles)) {
 +        auto ExternalMappings = std::make_shared<llvm::AutoRTFM::FExternalMappings>(std::move(*Result));
-+        bool const AutoRTFMSanitizer = LangOpts.Sanitize.has(SanitizerKind::AutoRTFM);
++        AutoRTFMMappings = ExternalMappings;
 +        PB.registerPipelineStartEPCallback([this, ExternalMappings, AutoRTFMSanitizer](ModulePassManager &MPM, OptimizationLevel Level) {
 +          MPM.addPass(llvm::AutoRTFM::EarlyPass(ExternalMappings, LangOpts.AutoRTFM, LangOpts.CXXExceptions, AutoRTFMSanitizer));
 +        });
-+        PB.registerOptimizerLastEPCallback([this, ExternalMappings, AutoRTFMSanitizer](ModulePassManager &MPM, OptimizationLevel Level, ThinOrFullLTOPhase) {
-+          MPM.addPass(llvm::AutoRTFM::InstrumentationPass(ExternalMappings, LangOpts.AutoRTFM, AutoRTFMSanitizer));
++        auto const Phase = AutoRTFMEarly ? llvm::AutoRTFM::InstrumentationPhase::Late : llvm::AutoRTFM::InstrumentationPhase::Full;
++        PB.registerOptimizerLastEPCallback([this, ExternalMappings, AutoRTFMSanitizer, Phase](ModulePassManager &MPM, OptimizationLevel Level, ThinOrFullLTOPhase) {
++          MPM.addPass(llvm::AutoRTFM::InstrumentationPass(ExternalMappings, LangOpts.AutoRTFM, AutoRTFMSanitizer, Phase));
 +        });
 +      } else {
 +        Diags.Report(diag::err_autortfm_error_reading_mapping_files)
@@ -646,7 +652,18 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
 +      }
        addSanitizers(TargetTriple, CodeGenOpts, LangOpts, PB);
        addKCFIPass(TargetTriple, LangOpts, PB);
++
++      // Registered after the EarlyPass and the other pipeline-start passes above,
++      // so that the closed variants are cloned from bodies those passes have
++      // already transformed.
++      if (AutoRTFMMappings && AutoRTFMEarly) {
++        PB.registerPipelineStartEPCallback([this, AutoRTFMMappings, AutoRTFMSanitizer](ModulePassManager &MPM, OptimizationLevel Level) {
++          MPM.addPass(llvm::AutoRTFM::InstrumentationPass(AutoRTFMMappings, LangOpts.AutoRTFM, AutoRTFMSanitizer, llvm::AutoRTFM::InstrumentationPhase::Early));
++        });
++      }
      }
+ 
+     if (std::optional<GCOVOptions> Options =
 diff --git a/clang/lib/CodeGen/CGCall.cpp b/clang/lib/CodeGen/CGCall.cpp
 --- a/clang/lib/CodeGen/CGCall.cpp
 +++ b/clang/lib/CodeGen/CGCall.cpp
@@ -1679,12 +1696,14 @@ diff --git a/llvm/lib/Passes/PassBuilder.cpp b/llvm/lib/Passes/PassBuilder.cpp
 diff --git a/llvm/lib/Passes/PassRegistry.def b/llvm/lib/Passes/PassRegistry.def
 --- a/llvm/lib/Passes/PassRegistry.def
 +++ b/llvm/lib/Passes/PassRegistry.def
-@@ -49,6 +49,8 @@ MODULE_ALIAS_ANALYSIS("globals-aa", GlobalsAA())
+@@ -49,6 +49,10 @@ MODULE_ALIAS_ANALYSIS("globals-aa", GlobalsAA())
  #ifndef MODULE_PASS
  #define MODULE_PASS(NAME, CREATE_PASS)
  #endif
 +MODULE_PASS("autortfm-early", AutoRTFM::EarlyPass())
 +MODULE_PASS("autortfm-instrumentation", AutoRTFM::InstrumentationPass())
++MODULE_PASS("autortfm-instrumentation-early", AutoRTFM::InstrumentationPass(AutoRTFM::InstrumentationPhase::Early))
++MODULE_PASS("autortfm-instrumentation-late", AutoRTFM::InstrumentationPass(AutoRTFM::InstrumentationPhase::Late))
  MODULE_PASS("always-inline", AlwaysInlinerPass())
  MODULE_PASS("annotation2metadata", Annotation2MetadataPass())
  MODULE_PASS("assign-guid", AssignGUIDPass())

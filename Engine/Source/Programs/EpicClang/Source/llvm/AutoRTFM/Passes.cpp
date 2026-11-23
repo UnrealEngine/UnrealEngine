@@ -13,12 +13,14 @@
 #include "llvm/Analysis/MemoryBuiltins.h"
 #include "llvm/Analysis/PostDominators.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Analysis/ValueTracking.h"
 #include "llvm/Config/llvm-config.h"
 #include "llvm/InitializePasses.h"
 #include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/DebugInfo.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/Dominators.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/InstVisitor.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/MDBuilder.h"
@@ -104,6 +106,8 @@ static cl::opt<bool> EnableRedirectionInstrumentation("autortfm-enable-redirecti
 static cl::opt<bool> ForceSanitizerEnabledOpt("autortfm-force-sanitizer-enabled", cl::desc("Force SanitizerEnabled=true (test-only; ignored when the pass already runs with sanitizer enabled)"), cl::init(false));
 
 static cl::opt<bool> CoverageOpt("autortfm-coverage", cl::desc("Record which functions execute in closed context, one byte per function"), cl::init(false));
+
+static cl::opt<bool> EarlyInstrumentationOpt("autortfm-early-instrumentation", cl::desc("Clone and instrument the closed variants before optimization, and finish them after it"), cl::init(false));
 
 #define Check(Condition) if (LLVM_UNLIKELY(VerifyOpt) && LLVM_UNLIKELY(!(Condition))) { llvm::errs() << __FILE__ << ":" << __LINE__ << ": Check '" << #Condition << "' failed!\n"; llvm::errs().flush(); abort(); }
 
@@ -461,6 +465,77 @@ DenseSet<Function*> GatherGlobalCtorDtorRoots(Module& M)
     return Roots;
 }
 
+// Returns the function whose closed variant V is a lookup of, or null if V is not
+// one. A lookup is a load of the function's cache variable, a call to its lookup
+// wrapper, a call to autortfm_lookup_function with the function itself, or a phi
+// or select that merges lookups of one function, which is the shape an inlined
+// lookup wrapper leaves behind.
+static Function* GetLookedUpFunction(Module& M, Value* V, SmallPtrSetImpl<Value*>& Visited)
+{
+    V = V->stripPointerCasts();
+    if (!Visited.insert(V).second)
+    {
+        return nullptr;
+    }
+
+    auto FunctionNamedAfter = [&M](StringRef Name, StringRef Prefix) -> Function*
+    {
+        return Name.consume_front(Prefix) ? M.getFunction(Name) : nullptr;
+    };
+
+    if (LoadInst* const Load = dyn_cast<LoadInst>(V))
+    {
+        if (GlobalVariable* const Cache = dyn_cast<GlobalVariable>(Load->getPointerOperand()->stripPointerCasts()))
+        {
+            return FunctionNamedAfter(Cache->getName(), (AutoRTFMPrefix + "$cached_var.").str());
+        }
+        return nullptr;
+    }
+
+    if (CallBase* const Call = dyn_cast<CallBase>(V))
+    {
+        Function* const Callee = Call->getCalledFunction();
+        if (!Callee)
+        {
+            return nullptr;
+        }
+        if (Callee->getName() == ImportedFunctions::Names::LookupFunction)
+        {
+            return dyn_cast<Function>(Call->getArgOperand(0)->stripPointerCasts());
+        }
+        return FunctionNamedAfter(Callee->getName(), (AutoRTFMPrefix + "$lookup.").str());
+    }
+
+    SmallVector<Value*, 4> Incoming;
+    if (PHINode* const Phi = dyn_cast<PHINode>(V))
+    {
+        Incoming.append(Phi->incoming_values().begin(), Phi->incoming_values().end());
+    }
+    else if (SelectInst* const Select = dyn_cast<SelectInst>(V))
+    {
+        Incoming.append({ Select->getTrueValue(), Select->getFalseValue() });
+    }
+
+    Function* Common = nullptr;
+    for (Value* const In : Incoming)
+    {
+        // A lookup wrapper caches what it looked up, so one of the merged values
+        // can be the slow path's own result, already visited.
+        if (Visited.contains(In->stripPointerCasts()))
+        {
+            continue;
+        }
+
+        Function* const F = GetLookedUpFunction(M, In, Visited);
+        if (!F || (Common && Common != F))
+        {
+            return nullptr;
+        }
+        Common = F;
+    }
+    return Common;
+}
+
 DenseSet<Function*> GatherNonTransactionalFunctions(
     Module& M,
     OpenOnlyBlocksCacheType& OpenOnlyBlocksCache,
@@ -557,8 +632,15 @@ DenseSet<Function*> GatherNonTransactionalFunctions(
             // point (atexit, autortfm_open, ...) - that registration never
             // runs Fn in the closed. The set lookup goes first: it is cheaper
             // than walking the operands, and it rejects indirect calls (null
-            // callee) and every other callee without looking at them.
-            Function* const CalledFunction = Call->getCalledFunction();
+            // callee) and every other callee without looking at them. Closed
+            // code calls an entry point through a lookup of its closed variant,
+            // which counts as a call to the entry point.
+            Function* CalledFunction = Call->getCalledFunction();
+            if (!CalledFunction)
+            {
+                SmallPtrSet<Value*, 8> Visited;
+                CalledFunction = GetLookedUpFunction(M, Call->getCalledOperand(), Visited);
+            }
             if (CalledFunction &&
                 NonTransactionalEntryPoints.contains(CalledFunction) &&
                 Call->isArgOperand(&U))
@@ -831,10 +913,11 @@ static constexpr char CoverageBeginName[] = "__RTFM.$coverage_begin";
 static constexpr char CoverageEndName[] = "__RTFM.$coverage_end";
 static constexpr char CoverageRegisterName[] = "__RTFM.$coverage_register";
 static constexpr char CoverageUnregisterName[] = "__RTFM.$coverage_unregister";
+static constexpr char CoverageSentinelName[] = "__RTFM.$coverage_sentinel";
 
 // The layout version of autortfm_coverage_image, which the runtime declares in
 // Public/AutoRTFM/CAPI.h and checks before it reads anything else in a record.
-static constexpr uint32_t CoverageImageVersion = 1;
+static constexpr uint32_t CoverageImageVersion = 2;
 
 // Gives GO the linkage that leaves exactly one copy in each linked image.
 //
@@ -880,7 +963,7 @@ static GlobalVariable* GetCoverageBias(Module& M, BasicTypes& Ty)
     return Bias;
 }
 
-// Returns the address a probe should mark, which is its flag displaced by the
+// Returns the address a mark should store to, which is its flag displaced by the
 // bias the runtime published.
 //
 // The displacement is what lets the runtime record coverage in a mapping of the
@@ -888,9 +971,8 @@ static GlobalVariable* GetCoverageBias(Module& M, BasicTypes& Ty)
 // the array's own pages. compiler-rt reaches for the same thing on every
 // platform but Darwin, through __llvm_profile_counter_bias.
 //
-// The load is not volatile, so the several probes an inlined body accumulates
-// share one load of the bias, and it is hoisted out of any loop the inliner
-// dropped them into. Only the store has to stay exactly where it was placed.
+// The load is an ordinary one, so the marks an inlined body accumulates share one
+// load of the bias wherever no call separates them.
 static Value* RelocateCoverageFlag(IRBuilder<>& Builder, Value* Flag, GlobalVariable* Bias)
 {
     LoadInst* const Offset = Builder.CreateAlignedLoad(
@@ -958,7 +1040,7 @@ static std::pair<Constant*, Constant*> GetCoverageBounds(Module& M, BasicTypes& 
 // constructor that hands it over.
 //
 // The record is laid out as autortfm_coverage_image in Public/AutoRTFM/CAPI.h.
-// The compiler fills in where the flags are and where the bias is, and the
+// The compiler fills in where the flags, the bias and the sentinel are, and the
 // runtime owns the rest, so registering an image needs no allocation and can
 // happen before the runtime is initialized.
 //
@@ -969,7 +1051,7 @@ static std::pair<Constant*, Constant*> GetCoverageBounds(Module& M, BasicTypes& 
 // constructor is also in llvm.used, because nothing else references it. On COFF
 // the constructor table entry is associative to the constructor's comdat, and
 // /OPT:REF would otherwise discard both.
-static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorImpl<GlobalValue*>& Used)
+static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorImpl<GlobalValue*>& Used, GlobalVariable* Sentinel)
 {
     if (M.getGlobalVariable(CoverageImageName))
     {
@@ -982,8 +1064,8 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
     const auto [Start, Stop] = GetCoverageBounds(M, Ty, Used);
     GlobalVariable* const Bias = GetCoverageBias(M, Ty);
 
-    // { Version, State, Start, Stop, Bias, Next, View }
-    StructType* const RecordTy = StructType::get(C, { Ty.Int32, Ty.Int32, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr });
+    // { Version, State, Start, Stop, Bias, Sentinel, Next, View }
+    StructType* const RecordTy = StructType::get(C, { Ty.Int32, Ty.Int32, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr, Ty.Ptr });
     Constant* const Null = ConstantPointerNull::get(Ty.Ptr);
 
     GlobalVariable* const Record = new GlobalVariable(
@@ -994,6 +1076,7 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
             Start,
             Stop,
             Bias,
+            Sentinel,
             Null,
             Null,
         }),
@@ -1011,7 +1094,7 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
         MakeOnePerImage(M, *F);
 
         // Start-up plumbing that only ever runs in open context, so it gets no
-        // closed variant and no probe of its own.
+        // closed variant and no flag of its own.
         SetMode(*F, autortfm_mode_disable);
         F->setUWTableKind(UWTableKind::Default);
         F->addFnAttr(Attribute::MinSize);
@@ -1041,25 +1124,61 @@ static void EmitCoverageImage(Module& M, ImportedFunctions& Import, SmallVectorI
     appendToUsed(M, { Register });
 }
 
-// Places a coverage probe at the top of every enable-mode function, and creates
-// the flag byte that probe marks.
+// Emits the image's sentinel, a flag that belongs to no function and that
+// nothing ever marks.
 //
-// This runs before optimization so that inlining carries a copy of the probe
-// into every caller. A function that survives only as inlined copies still has
-// its flag set when one of those copies executes, which a probe emitted after
-// optimization could not achieve because there would be no body left to place it
-// in. LowerCoverageProbes (InstrumentationPass) keeps the copies that ended up
-// inside a closed clone and erases every other copy.
+// It sits among the image's flags, in the same section and with the same
+// initial value, so it is one flag of the image like any other. Because nothing
+// can mark it, a coverage file in which it is set cannot have come from a real
+// run, and readers reject the file. The image's record points at it, so that
+// the runtime can write its position into the image's coverage file.
 //
-// The probe is a call rather than a store because a call is what survives
-// inlining unchanged, the same reason the mode markers are calls.
-static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
+// Nothing references it, so it is in llvm.used rather than llvm.compiler.used.
+// That is what keeps it through --gc-sections and /OPT:REF, and through the
+// link-time half of LTO.
+static GlobalVariable* EmitCoverageSentinel(Module& M, BasicTypes& Ty, const std::string& SectionName)
 {
-    const DenseSet<Function*> CtorDtorRoots = GatherGlobalCtorDtorRoots(M);
+    if (GlobalVariable* const Existing = M.getGlobalVariable(CoverageSentinelName))
+    {
+        return Existing;
+    }
+
+    GlobalVariable* const Sentinel = new GlobalVariable(
+        M, Ty.Int8, /* isConstant */ false, GlobalValue::LinkOnceODRLinkage,
+        ConstantInt::get(Ty.Int8, 0xFF), CoverageSentinelName);
+    Sentinel->setAlignment(Align(1));
+    Sentinel->setSection(SectionName);
+    MakeOnePerImage(M, *Sentinel);
+    appendToUsed(M, { Sentinel });
+    return Sentinel;
+}
+
+// Creates the flag byte of every instrumented clone's function, and has the clone
+// mark it on entry.
+//
+// The mark is a store at the top of the clone. Under the early instrumentation
+// mode the clones exist before optimization, so inlining a clone into another
+// carries its mark along, and a function that survives only as inlined copies
+// still marks its flag wherever one of those copies runs in closed context. No
+// open variant ever holds a mark, because only clones are given one, and the
+// body of an open function is never inlined into the closed code of a clone,
+// whose calls have already been redirected to closed variants.
+//
+// The store is an ordinary one. Every runtime call through which a transaction
+// can abort is declared without willreturn and may read any memory, so the
+// optimizer can neither delete a mark that precedes one nor move it past one, and
+// what it may do instead (merging repeated marks of one flag, or moving a mark
+// out of a loop that makes no calls) never loses one. It carries !nosanitize, so
+// that it is taken as a write of the compiler's own instrumentation, which is
+// never recorded or rolled back. Entering a closed function proves its closed
+// variant was needed whether or not the transaction went on to commit.
+static void EmitCoverageFlags(Module& M, ImportedFunctions& Import, ArrayRef<std::pair<Function*, Function*>> Clones)
+{
     const std::string SectionName = CoverageSectionName(M);
     const bool bSupportsComdat = !Triple(M.getTargetTriple()).isMacOSX();
 
     BasicTypes& Ty = Import.Ty;
+    LLVMContext& C = M.getContext();
 
     // 0xFF means "never executed", and a covered function is marked by storing
     // zero. The inverted sense lets AArch64 mark with the zero register, which
@@ -1084,30 +1203,14 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
         }
     }
 
+    GlobalVariable* Bias = nullptr;
     SmallVector<GlobalValue*, 32> Used;
 
-    for (Function& F : M)
+    for (auto [F, Clone] : Clones)
     {
-        if (F.isDeclaration())
-        {
-            continue;
-        }
-
-        // Skip anything this pass synthesized (e.g. trampolines), which are
-        // stamped enable and so would slip past the mode check below.
-        if (F.getName().starts_with(AutoRTFMPrefix))
-        {
-            continue;
-        }
-
-        // We only want coverage information for enabled functions.
-        if (GetStampedMode(F) != autortfm_mode_enable)
-        {
-            continue;
-        }
-
-        // Ignore global ctors and dtors as they're not transactional.
-        if (CtorDtorRoots.contains(&F))
+        // Skip the clones of anything the passes synthesized, such as the mode
+        // trampolines, which are not functions anyone wrote.
+        if (F->getName().starts_with(AutoRTFMPrefix))
         {
             continue;
         }
@@ -1118,20 +1221,20 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
             /* isConstant */ false,
             GlobalValue::ExternalLinkage,  // Replaced below.
             NotCovered,
-            (Twine(AutoRTFMPrefix) + "$covered." + F.getName()).str());
+            (Twine(AutoRTFMPrefix) + "$covered." + F->getName()).str());
 
         Flag->setAlignment(Align(1));
         Flag->setSection(SectionName);
 
         // The flag's linkage mirrors the function's so that the byte is unique
         // per function and shared by every copy of it within the image. A
-        // linkonce_odr function's probe can be inlined into a different
-        // translation unit, and both copies have to resolve to the same byte.
-        if (F.hasLocalLinkage())
+        // linkonce_odr function's clone can be inlined in more than one
+        // translation unit, and every copy has to mark the same byte.
+        if (F->hasLocalLinkage())
         {
             Flag->setLinkage(GlobalValue::InternalLinkage);
         }
-        else if (F.hasExternalLinkage())
+        else if (F->hasExternalLinkage())
         {
             Flag->setLinkage(GlobalValue::ExternalLinkage);
         }
@@ -1143,10 +1246,10 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
         }
 
         // A flag is hidden whatever its function's visibility, so that every
-        // reference binds to the copy in its own image. A probe marks its flag
-        // displaced by its own image's bias, so a reference the dynamic linker
-        // bound to another image's copy of an exported inline function's flag
-        // would store to an address that is in neither image's coverage file.
+        // reference binds to the copy in its own image. A mark displaces its flag
+        // by its own image's bias, so a reference the dynamic linker bound to
+        // another image's copy of an exported inline function's flag would store
+        // to an address that is in neither image's coverage file.
         if (!Flag->hasLocalLinkage())
         {
             Flag->setVisibility(GlobalValue::HiddenVisibility);
@@ -1185,7 +1288,7 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
         // Clang emits no subprogram for a function marked nodebug, which covers
         // every intrinsic header, so the compile unit stands in and the flag
         // gives up its line number rather than its identity.
-        DISubprogram* const SP = F.getSubprogram();
+        DISubprogram* const SP = F->getSubprogram();
         DICompileUnit* const Unit = SP && SP->getUnit() ? SP->getUnit() : DefaultUnit;
 
         if (Unit)
@@ -1212,13 +1315,20 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
                 /* IsLocalToUnit */ Flag->hasLocalLinkage()));
         }
 
-        // Keep the flag alive even once the function's own body has been deleted
-        // because every caller inlined it. The inlined probe copies still refer
-        // to this byte.
+        // Keep the flag alive even once the clone's own body has been deleted
+        // because every caller inlined it. The inlined copies of its mark still
+        // refer to this byte.
         Used.push_back(Flag);
 
-        IRBuilder<> Builder(&*F.getEntryBlock().getFirstInsertionPt());
-        Builder.CreateCall(Import.CoverageProbe(), { Flag });
+        if (!Bias)
+        {
+            Bias = GetCoverageBias(M, Ty);
+        }
+
+        IRBuilder<> Builder(&*Clone->getEntryBlock().getFirstNonPHIOrDbgOrAlloca());
+        Value* const Address = RelocateCoverageFlag(Builder, Flag, Bias);
+        StoreInst* const Store = Builder.CreateAlignedStore(ConstantInt::get(Ty.Int8, 0), Address, Align(1));
+        Store->setMetadata(LLVMContext::MD_nosanitize, MDNode::get(C, {}));
     }
 
     for (auto& Entry : Builders)
@@ -1233,7 +1343,8 @@ static void EmitCoverageProbes(Module& M, ImportedFunctions& Import)
         return;
     }
 
-    EmitCoverageImage(M, Import, Used);
+    GlobalVariable* const Sentinel = EmitCoverageSentinel(M, Ty, SectionName);
+    EmitCoverageImage(M, Import, Used, Sentinel);
 
     appendToCompilerUsed(M, Used);
 }
@@ -1552,12 +1663,6 @@ struct AutoRTFMEarlyPassImpl final
         {
             ValidateExternalMappings();
             EmitModeTrampolinesForAddressTakes(M, Import);
-
-            if (CoverageOpt)
-            {
-                EmitCoverageProbes(M, Import);
-            }
-
             EmitSanitizerCalls();
 
             Verify("Early", M);
@@ -1595,7 +1700,8 @@ struct AutoRTFMInstrumentationPassImpl final
         function_ref<TargetLibraryInfo& (Function&)> GetTLI,
         std::shared_ptr<FExternalMappings> ExternalMappings,
         bool AutoRTFMEnabled,
-        bool SanitizerEnabled)
+        bool SanitizerEnabled,
+        InstrumentationPhase Phase)
             : M{M}
             , GetTLI{GetTLI}
             , C{M.getContext()}
@@ -1603,6 +1709,7 @@ struct AutoRTFMInstrumentationPassImpl final
             , ExternalMappings{ExternalMappings}
             , AutoRTFMEnabled{AutoRTFMEnabled}
             , SanitizerEnabled{SanitizerEnabled}
+            , Phase{Phase}
     {}
 
     void MakeComdat(GlobalObject* const GO)
@@ -1775,10 +1882,54 @@ struct AutoRTFMInstrumentationPassImpl final
 
     void Run()
     {
-        DebugDumpTaggedFunctions(M, "pre-InstrumentationPass");
+        const StringRef Stage =
+            Phase == InstrumentationPhase::Early ? "InstrumentationPass.Early" :
+            Phase == InstrumentationPhase::Late ? "InstrumentationPass.Late" :
+            "InstrumentationPass";
+
+        DebugDumpTaggedFunctions(M, ("pre-" + Stage).str());
 
         CreateOpenToClosedTableType();
         ApplyTargetModeOverrides();
+
+        switch (Phase)
+        {
+            case InstrumentationPhase::Full:
+                RunFull();
+                break;
+            case InstrumentationPhase::Early:
+                RunEarly();
+                break;
+            case InstrumentationPhase::Late:
+                RunLate();
+                break;
+        }
+
+        RemoveUnusedFunctionAndVarPrototypes();
+
+        // The mode markers stay in the module between the early and the late
+        // phase, and the late phase removes them.
+        if (Phase != InstrumentationPhase::Early)
+        {
+            VerifyNoRemainingSyntheticFunctions();
+        }
+
+        Verify(Stage, M);
+
+        DebugDumpTaggedFunctions(M, ("post-" + Stage).str(), /* bStrip */ Phase != InstrumentationPhase::Early);
+
+        Reset();
+    }
+
+    // Instruments the module after optimization, in one go.
+    void RunFull()
+    {
+        // A mark placed after optimization could not reach a function that every
+        // caller inlined, so coverage would go missing without a trace.
+        if (CoverageOpt)
+        {
+            Error{C} << "-autortfm-coverage requires the early instrumentation mode";
+        }
 
         if (AutoRTFMEnabled)
         {
@@ -1800,38 +1951,629 @@ struct AutoRTFMInstrumentationPassImpl final
                 RunOpenSanitizer();
             }
 
-            // Before FinalizeModeMarkers, which strips the markers that tell
-            // a clone's open regions apart from its closed code.
-            EraseCoverageProbesInOpenRegions();
-
             FinalizeModeMarkers();
+        }
+    }
 
-            // Last, so that the store the probe becomes is invisible to every
-            // other phase. ClosedInstrumentationVisitor has already run, so the
-            // store is never turned into an autortfm_record_write_1 and the mark
-            // is therefore never rolled back by an abort, which is what we want:
-            // entering a closed function proves the closed variant was needed
-            // whether or not the transaction went on to commit. RunOpenSanitizer
-            // has already run too, so the sanitizer never sees an open write it
-            // would have to be taught to ignore.
-            LowerCoverageProbes();
+    // Clones and instruments the closed variants before optimization, so that the
+    // optimizer works on them as it does on every other function. What can only
+    // be decided once optimization is over is left to RunLate, and the pairing of
+    // each open function with its closed variant is recorded in the IR for it.
+    void RunEarly()
+    {
+        if (AutoRTFMEnabled)
+        {
+            CanonicalizeBeforeCloning();
+            ResolveExternalMappings();
+            CloneFunctions();
+
+            // Before the query wrappers are inlined, so that each wrapper's clone
+            // carries its mark into the clones it is inlined into.
+            if (CoverageOpt)
+            {
+                SmallVector<std::pair<Function*, Function*>, 16> Clones;
+                for (Function* const Clone : IFM.GatherInstrumentedClones(M))
+                {
+                    Clones.push_back({IFM.MapClosedToOpen(Clone), Clone});
+                }
+                EmitCoverageFlags(M, Import, Clones);
+            }
+
+            InlineQueryWrappersIntoClones();
         }
 
-        RemoveUnusedFunctionAndVarPrototypes();
+        // Before the closed instrumentation, which then never sees the code that
+        // folding the context queries made dead.
+        PostProcessAutoRTFMCalls();
 
-        VerifyNoRemainingSyntheticFunctions();
+        if (AutoRTFMEnabled)
+        {
+            InstrumentClosedFunctions();
+            RecordInstrumentationInIR();
+        }
+    }
 
-        Verify("Instrumentation", M);
+    // Finishes the closed variants RunEarly created, once optimization is over.
+    void RunLate()
+    {
+        if (!AutoRTFMEnabled)
+        {
+            return;
+        }
 
-        DebugDumpTaggedFunctions(M, "post-InstrumentationPass", /* bStrip */ true);
+        RecoverInstrumentationFromIR();
 
-        Reset();
+        // Folds the lookups whose target optimization has made known.
+        PostProcessAutoRTFMCalls();
+
+        InstrumentLateMemoryIntrinsics();
+        RemoveLateRedundantRecordings();
+
+        EmitLinkerMetadata();
+
+        if (SanitizerEnabled)
+        {
+            RunOpenSanitizer();
+        }
+
+        FinalizeModeMarkers();
+    }
+
+    // Inlines the closed variant of each always-inline wrapper around an AutoRTFM
+    // context query, such as AutoRTFM::IsClosed(), into the closed variants that
+    // call it.
+    //
+    // Code is guarded against running in closed context with such a wrapper, and
+    // the guard only folds once the query sits in the guarded function itself.
+    // The always-inliner puts it there, but it runs after RunEarly, so the closed
+    // instrumentation would otherwise see code that the guard makes unreachable
+    // in closed context, and instrument it or, under
+    // -autortfm-error-on-unsupported, reject it. Inlining the wrappers first
+    // gives the closed instrumentation the code it sees after optimization, and
+    // it is the inlining the always-inliner would have done anyway.
+    //
+    // Only the closed variants are changed, and each wrapper is inlined as its
+    // own closed variant, so that under -autortfm-coverage it brings its mark
+    // along. The open variants are left to the always-inliner, as in the default
+    // mode. A call in a region of a closed variant that runs open is left alone
+    // too, because the closed instrumentation never sees that region, and a
+    // closed variant inlined there would mark a wrapper that ran open.
+    void InlineQueryWrappersIntoClones()
+    {
+        // The open functions that wrap a query, directly or by calling another
+        // always-inline function that does.
+        SmallPtrSet<Function*, 8> Wrappers;
+        SmallVector<Function*, 8> Worklist;
+
+        auto AddWrapper = [&](Function* F)
+        {
+            if (F->hasFnAttribute(Attribute::AlwaysInline) &&
+                !IFM.IsInstrumentedClone(F) &&
+                Wrappers.insert(F).second)
+            {
+                Worklist.push_back(F);
+            }
+        };
+
+        for (const char* const Name : {
+            ImportedFunctions::Names::IsClosed,
+            ImportedFunctions::Names::IsContextStatus,
+            ImportedFunctions::Names::GetContextStatus})
+        {
+            if (Function* const Query = M.getFunction(Name))
+            {
+                for (CallBase* const Call : GetDirectCallers(*Query))
+                {
+                    AddWrapper(Call->getFunction());
+                }
+            }
+        }
+
+        while (!Worklist.empty())
+        {
+            for (CallBase* const Call : GetDirectCallers(*Worklist.pop_back_val()))
+            {
+                AddWrapper(Call->getFunction());
+            }
+        }
+
+        // Returns the closed variant to inline at Call, or null if Call is not a
+        // call from closed code to a wrapper that has one.
+        DenseMap<Function*, InstructionModeSet> OpenRegions;
+        auto GetClosedWrapper = [&](CallBase* Call) -> Function*
+        {
+            Function* const Callee = Call->getCalledFunction();
+            if (!Callee || !Wrappers.contains(Callee))
+            {
+                return nullptr;
+            }
+
+            Function* const Caller = Call->getFunction();
+            Function* const ClosedCallee = IFM.MapOpenToClosed(Callee);
+            if (!ClosedCallee || ClosedCallee == Caller || !IFM.IsInstrumentedClone(ClosedCallee))
+            {
+                return nullptr;
+            }
+
+            auto [It, bInserted] = OpenRegions.try_emplace(Caller);
+            if (bInserted)
+            {
+                It->second = ComputeInstructionModes(
+                    *Caller, M, autortfm_mode_enable,
+                    {autortfm_mode_open, autortfm_mode_internal, autortfm_mode_disable});
+            }
+            return It->second.Contains(Call) ? nullptr : ClosedCallee;
+        };
+
+        // Each call is paired with the index into History of the inlining that
+        // exposed it, or -1. History holds each inlined closed variant with the
+        // index of the inlining that exposed its call, so that a wrapper is never
+        // inlined into a copy of itself, as LLVM's inliner keeps an inline history.
+        SmallVector<std::pair<Function*, int>, 16> History;
+        auto IsInHistory = [&History](Function* F, int Index)
+        {
+            for (; Index >= 0; Index = History[Index].second)
+            {
+                if (History[Index].first == F)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        SmallVector<std::pair<CallBase*, int>, 16> Calls;
+        for (Function* const Wrapper : Wrappers)
+        {
+            for (CallBase* const Call : GetDirectCallers(*Wrapper))
+            {
+                if (IFM.IsInstrumentedClone(Call->getFunction()))
+                {
+                    Calls.push_back({Call, -1});
+                }
+            }
+        }
+
+        // Inlining a wrapper exposes the calls it makes to the wrappers within it,
+        // which are inlined in turn.
+        while (!Calls.empty())
+        {
+            auto [Call, HistoryIndex] = Calls.pop_back_val();
+            Function* const ClosedCallee = GetClosedWrapper(Call);
+            if (!ClosedCallee || IsInHistory(ClosedCallee, HistoryIndex))
+            {
+                continue;
+            }
+
+            Function* const Caller = Call->getFunction();
+            Function* const OpenCallee = Call->getCalledFunction();
+            Call->setCalledFunction(ClosedCallee);
+
+            InlineFunctionInfo Info;
+            if (!InlineFunction(*Call, Info).isSuccess())
+            {
+                Call->setCalledFunction(OpenCallee);
+                continue;
+            }
+
+            // Inlining changed the caller's body, so its regions are recomputed
+            // the next time they are asked for.
+            OpenRegions.erase(Caller);
+
+            History.push_back({ClosedCallee, HistoryIndex});
+            const int NewIndex = static_cast<int>(History.size()) - 1;
+            for (CallBase* const Inlined : Info.InlinedCallSites)
+            {
+                Calls.push_back({Inlined, NewIndex});
+            }
+        }
+    }
+
+    // Runs the canonicalization that opens LLVM's function simplification pipeline
+    // over every function the optimizer may change, before the closed variants
+    // are cloned.
+    //
+    // Clang spills every parameter to an alloca, so a function passed to a
+    // wrapper such as AutoRTFM::Open() is stored to a local, and the uses that
+    // decide whether a function can be reached from closed code (see
+    // GatherNonTransactionalFunctions) are only recognizable once those spills
+    // are gone. The pipeline runs these passes first anyway, so open code is
+    // unaffected, and the closed variants start from the same canonical bodies.
+    void CanonicalizeBeforeCloning()
+    {
+        SmallVector<Function*, 64> Functions;
+        for (Function& F : M.functions())
+        {
+            if (!F.isDeclaration() && !F.hasOptNone())
+            {
+                Functions.push_back(&F);
+            }
+        }
+
+        RunFunctionPipeline(Functions, "sroa<modify-cfg>,early-cse<>,simplifycfg");
+    }
+
+    // The function metadata that names an open function's closed variant between
+    // the early and the late phase.
+    static constexpr StringRef ClosedMetadataName = "autortfm.closed";
+
+    // The function attribute that marks a closed variant between the early and the
+    // late phase, with one of the role values below. It is a string attribute so
+    // that a function the optimizer derives from a closed variant, such as one
+    // outlined from it, inherits it.
+    static constexpr StringRef ClosedRoleAttribute = "autortfm-closed";
+    static constexpr StringRef ClosedRoleInstrumented = "instrumented";
+    static constexpr StringRef ClosedRoleUninstrumented = "uninstrumented";
+    static constexpr StringRef ClosedRoleStatic = "static";
+
+    // The prefix every lookup wrapper the pass synthesizes is named with.
+    static constexpr StringRef LookupWrapperPrefix = "__RTFM.$lookup";
+
+    // Records the open<->closed pairing in the IR, where RecoverInstrumentationFromIR
+    // reads it back once optimization is over. The optimizer deletes and replaces
+    // functions in between, which neither metadata nor an attribute minds:
+    // metadata follows a replaced function and is not a use, and an attribute
+    // travels with its function.
+    //
+    // A closed variant must also stay alive for as long as its open function
+    // does, because the runtime finds it from the open function's address. After
+    // optimization the magic prefix keeps it alive, but the real prefix cannot be
+    // in place during optimization, since on ELF it refers to the open function
+    // itself and so would make every open function look address-taken. Each open
+    // definition is therefore given a placeholder prefix that refers only to its
+    // closed variant, which ties the two together exactly as the real prefix
+    // does, and the late phase replaces it.
+    void RecordInstrumentationInIR()
+    {
+        const unsigned ClosedKind = C.getMDKindID(ClosedMetadataName);
+        SmallVector<GlobalValue*, 8> KeepAlive;
+
+        for (Function& F : M.functions())
+        {
+            if (IFM.IsInstrumentedClone(&F))
+            {
+                F.addFnAttr(ClosedRoleAttribute, ClosedRoleInstrumented);
+            }
+            else if (IFM.IsClosedFunction(&F))
+            {
+                F.addFnAttr(ClosedRoleAttribute,
+                    StaticallyLinkedClosed.contains(&F) ? ClosedRoleStatic : ClosedRoleUninstrumented);
+            }
+
+            Function* const Closed = IFM.MapOpenToClosed(&F);
+            if (!Closed)
+            {
+                continue;
+            }
+
+            F.setMetadata(ClosedKind, MDNode::get(C, { ValueAsMetadata::get(Closed) }));
+
+            if (Closed == &F || F.isDeclaration())
+            {
+                continue;
+            }
+
+            if (F.hasPrefixData())
+            {
+                KeepAlive.push_back(Closed);
+            }
+            else
+            {
+                F.setPrefixData(ConstantExpr::getPtrToInt(Closed, Ty.Int64));
+            }
+        }
+
+        if (!KeepAlive.empty())
+        {
+            appendToCompilerUsed(M, KeepAlive);
+        }
+    }
+
+    // Rebuilds the open<->closed map from what RecordInstrumentationInIR recorded,
+    // and removes the record along with the placeholder prefixes.
+    void RecoverInstrumentationFromIR()
+    {
+        const unsigned ClosedKind = C.getMDKindID(ClosedMetadataName);
+
+        SmallVector<std::pair<Function*, Function*>, 32> Pairs;
+        for (Function& F : M.functions())
+        {
+            MDNode* const MD = F.getMetadata(ClosedKind);
+            if (!MD)
+            {
+                continue;
+            }
+
+            F.setMetadata(ClosedKind, nullptr);
+
+            // The closed variant is null once the optimizer has deleted it, which
+            // it does when nothing, the open function included, still refers to
+            // it.
+            Function* const Closed = MD->getNumOperands() == 1
+                ? mdconst::dyn_extract_or_null<Function>(MD->getOperand(0))
+                : nullptr;
+            if (!Closed)
+            {
+                continue;
+            }
+
+            if (!F.isDeclaration() && F.hasPrefixData())
+            {
+                ConstantExpr* const Prefix = dyn_cast<ConstantExpr>(F.getPrefixData());
+                if (Prefix && Prefix->getOpcode() == Instruction::PtrToInt && Prefix->getOperand(0) == Closed)
+                {
+                    F.setPrefixData(nullptr);
+                }
+            }
+
+            Pairs.push_back({&F, Closed});
+        }
+
+        DenseMap<Function*, StringRef> Roles;
+        for (Function& F : M.functions())
+        {
+            const Attribute Role = F.getFnAttribute(ClosedRoleAttribute);
+            if (Role.isValid())
+            {
+                Roles[&F] = Role.getValueAsString();
+                F.removeFnAttr(ClosedRoleAttribute);
+            }
+        }
+
+        for (auto [Open, Closed] : Pairs)
+        {
+            auto It = Roles.find(Closed);
+            if (It == Roles.end())
+            {
+                continue;
+            }
+
+            // A function the optimizer derived from an open function, such as a
+            // specialization, inherits the open function's metadata, so more than
+            // one function can name the same closed variant. The first keeps it.
+            if (IFM.Contains(Open) || (Closed != Open && IFM.Contains(Closed)))
+            {
+                continue;
+            }
+
+            if (It->second == ClosedRoleInstrumented)
+            {
+                IFM.AddInstrumentedClone(Open, Closed);
+            }
+            else
+            {
+                IFM.AddUninstrumentedMapping(Open, Closed);
+
+                if (It->second == ClosedRoleStatic)
+                {
+                    OpenSkipsGlobalRegister.insert(Open);
+                }
+            }
+        }
+
+        TrimUnreachableClones(Pairs);
+
+        for (auto [Open, Closed] : Pairs)
+        {
+            if (IFM.MapOpenToClosed(Open) != Closed || OpenSkipsGlobalRegister.contains(Open))
+            {
+                continue;
+            }
+
+            // The body of an instrumented clone's open function was dropped, as
+            // an available_externally one is, so the translation unit that
+            // defines it registers the pair.
+            if (Open->isDeclaration() && IFM.IsInstrumentedClone(Closed))
+            {
+                OpenSkipsGlobalRegister.insert(Open);
+            }
+            else
+            {
+                TrySkipGlobalRegister(Open);
+            }
+        }
+
+        for (auto [Closed, Role] : Roles)
+        {
+            if (!IFM.Contains(Closed))
+            {
+                IFM.AddUnpairedClosed(Closed, Role == ClosedRoleInstrumented);
+            }
+        }
+
+        // The lookup wrappers RunEarly synthesized.
+        for (Function& F : M.functions())
+        {
+            if (F.getName().starts_with(LookupWrapperPrefix))
+            {
+                SkipICFDefeating.insert(&F);
+            }
+        }
+    }
+
+    // Deletes each instrumented clone that nothing can reach any more.
+    //
+    // RunEarly clones what can be reached from closed code before optimization,
+    // and that includes functions whose only route there optimization removes,
+    // such as one whose address is only ever handed to autortfm_open once a
+    // wrapper around it is inlined. A clone that no closed code calls is reached
+    // only by a lookup of its open function, so if its open function is one that
+    // CloneFunctions would not have cloned after optimization, the clone is
+    // unreachable, and keeping it would only cost code. This gives the late phase
+    // the clones the full phase would have created.
+    void TrimUnreachableClones(ArrayRef<std::pair<Function*, Function*>> Pairs)
+    {
+        // The pairing is ignored here, since it is what is being decided.
+        InstrumentedFunctionMap NoPairing{VerifyOpt};
+        OpenOnlyBlocksCacheType OpenOnlyBlocksCache;
+        const DenseSet<Function*> Unreachable = GatherNonTransactionalFunctions(M, OpenOnlyBlocksCache, NoPairing);
+
+        for (auto [Open, Clone] : Pairs)
+        {
+            if (!IFM.IsInstrumentedClone(Clone) || IFM.MapOpenToClosed(Open) != Clone)
+            {
+                continue;
+            }
+
+            // The placeholder prefix that RecoverInstrumentationFromIR removed
+            // leaves a dead constant behind that still uses the clone.
+            Clone->removeDeadConstantUsers();
+
+            if (!Unreachable.contains(Open) || !Clone->use_empty() || !Clone->isDiscardableIfUnused())
+            {
+                continue;
+            }
+
+            IFM.EraseFunction(Open);
+            Clone->eraseFromParent();
+        }
+    }
+
+    // Instruments the memory intrinsics that optimization created in the closed
+    // code of a clone after RunEarly instrumented it, such as a memcpy that a
+    // copy of an aggregate became. A write made through one would otherwise go
+    // unrecorded.
+    void InstrumentLateMemoryIntrinsics()
+    {
+        ClosedInstrumentationVisitor Visitor
+        {
+            M,
+            Import,
+            DeferredCallsToProcess,
+            IFM,
+            GetTLI,
+            VerifyOpt,
+            StaticLinkageOpt,
+            ErrorOnUnsupportedInstructionOpt,
+            EnableRedirectionInstrumentation
+        };
+
+        Visitor.SetKeepConstantSizeMemoryIntrinsics(true);
+
+        for (Function* const Clone : IFM.GatherInstrumentedClones(M))
+        {
+            if (!Clone->isDeclaration())
+            {
+                Visitor.VisitMemoryIntrinsics(*Clone);
+            }
+        }
+
+        // The marks have served their purpose, and nothing after this pass reads
+        // them.
+        const unsigned RecordedKind = C.getMDKindID(ClosedInstrumentationVisitor::RecordedMetadataName);
+        for (Function& F : M.functions())
+        {
+            for (Instruction& I : instructions(F))
+            {
+                if (isa<MemIntrinsic>(I))
+                {
+                    I.setMetadata(RecordedKind, nullptr);
+                }
+            }
+        }
+    }
+
+    // Removes the recordings and lookups that inlining made redundant after
+    // RunEarly last removed them.
+    //
+    // That includes a recording of a write to the stack of the function it is in,
+    // or to memory that function freshly allocated, which the closed
+    // instrumentation never records. A clone that writes through a pointer
+    // records the write, and once the clone is inlined the pointer can turn out
+    // to be such memory of its caller, as the object a constructor initializes
+    // often is. Every alloca of a closed function lives in a frame the
+    // transaction created, which an abort discards, so the write needs no record
+    // there either.
+    void RemoveLateRedundantRecordings()
+    {
+        const std::pair<const char*, uint64_t> FastRecordings[] =
+        {
+            { ImportedFunctions::Names::RecordWrite1, 1 },
+            { ImportedFunctions::Names::RecordWrite2, 2 },
+            { ImportedFunctions::Names::RecordWrite4, 4 },
+            { ImportedFunctions::Names::RecordWrite8, 8 },
+        };
+
+        DenseMap<Function*, ClosedInstrumentationVisitor::StoreMapType> StoreMaps;
+
+        SmallVector<CallInst*, 16> LocalRecordings;
+
+        auto Add = [&](CallBase* Call, uint64_t Size)
+        {
+            auto* const CI = dyn_cast<CallInst>(Call);
+            if (!CI || !IFM.IsInstrumentedClone(CI->getFunction()))
+            {
+                return;
+            }
+
+            Value* const Pointer = CI->getArgOperand(0);
+            if (findAllocaForValue(Pointer) || IsFromAllocationFn(Pointer, GetTLI))
+            {
+                LocalRecordings.push_back(CI);
+                return;
+            }
+
+            StoreMaps[CI->getFunction()][Pointer].push_back({Size, CI});
+        };
+
+        for (auto [Name, Size] : FastRecordings)
+        {
+            if (Function* const Record = M.getFunction(Name))
+            {
+                for (CallBase* const Call : GetDirectCallers(*Record))
+                {
+                    Add(Call, Size);
+                }
+            }
+        }
+
+        if (Function* const Record = M.getFunction(ImportedFunctions::Names::RecordWrite))
+        {
+            for (CallBase* const Call : GetDirectCallers(*Record))
+            {
+                if (auto* const Size = dyn_cast<ConstantInt>(Call->getArgOperand(1)))
+                {
+                    Add(Call, Size->getZExtValue());
+                }
+            }
+        }
+
+        for (CallInst* const CI : LocalRecordings)
+        {
+            CI->eraseFromParent();
+        }
+
+        for (auto& [F, StoreMap] : StoreMaps)
+        {
+            RemoveRedundantStoreRecordings(*F, StoreMap);
+        }
+
+        if (Function* const Lookup = M.getFunction(ImportedFunctions::Names::LookupFunction))
+        {
+            for (CallBase* const Call : GetDirectCallers(*Lookup))
+            {
+                if (IFM.IsInstrumentedClone(Call->getFunction()))
+                {
+                    LookupCallsMap[Call->getFunction()][Call->getArgOperand(0)].push_back(Call);
+                }
+            }
+        }
+
+        RemoveRedundantLookupCalls();
     }
 
     // Creates the autortfm_open_to_closed_table struct type used by the global
     // registration table that InjectConstructor builds on the non-Windows path.
     void CreateOpenToClosedTableType()
     {
+        // Under the early instrumentation mode, the early phase has created it
+        // already.
+        if (StructType* const Existing = StructType::getTypeByName(C, "autortfm_open_to_closed_table"))
+        {
+            OpenToClosedTableType = Existing;
+            return;
+        }
+
         SmallVector<Type*, 2> MemberTypes
         {
             Ty.Ptr, // Function table
@@ -1875,6 +2617,11 @@ struct AutoRTFMInstrumentationPassImpl final
             ErrorOnUnsupportedInstructionOpt,
             EnableRedirectionInstrumentation
         };
+
+        // Before optimization, a memory intrinsic of constant size is one the
+        // optimizer would go on to lower, often into a handful of stores, so it is
+        // kept for it to lower rather than replaced by a runtime call.
+        Visitor.SetKeepConstantSizeMemoryIntrinsics(Phase == InstrumentationPhase::Early);
 
         for (Function* InstrumentedFunction : IFM.GatherInstrumentedClones(M))
         {
@@ -1945,108 +2692,6 @@ struct AutoRTFMInstrumentationPassImpl final
         SimplifyCFGForFunctions(MarkerFunctions);
     }
 
-    // Erases the coverage probes that sit in an open, internal or disabled region
-    // of an instrumented clone, such as a static-local initializer or the inlined
-    // body of an open function. The body such a probe came from runs with the
-    // transaction suspended, so it must not be recorded as having run closed.
-    // The regions are found with the same mode markers, and the same walk, that
-    // ClosedInstrumentationVisitor uses to leave them uninstrumented, so this has
-    // to run before FinalizeModeMarkers strips the markers.
-    void EraseCoverageProbesInOpenRegions()
-    {
-        Function* const Probe = M.getFunction(ImportedFunctions::Names::CoverageProbe);
-        if (!Probe)
-        {
-            return;
-        }
-
-        DenseMap<Function*, InstructionModeSet> OpenRegions;
-
-        for (CallBase* const Call : GetDirectCallers(*Probe))
-        {
-            Function* const Parent = Call->getFunction();
-
-            // LowerCoverageProbes erases every probe outside an instrumented
-            // clone.
-            if (!IFM.IsInstrumentedClone(Parent))
-            {
-                continue;
-            }
-
-            auto [It, Inserted] = OpenRegions.try_emplace(Parent);
-            if (Inserted)
-            {
-                It->second = ComputeInstructionModes(
-                    *Parent, M, autortfm_mode_enable,
-                    {autortfm_mode_open, autortfm_mode_internal,
-                     autortfm_mode_disable});
-            }
-
-            if (It->second.Contains(Call))
-            {
-                Call->eraseFromParent();
-            }
-        }
-    }
-
-    // Turns the coverage probes the EarlyPass placed into the stores that
-    // actually record execution, and removes every probe that does not describe
-    // closed execution.
-    //
-    // By this point optimization has run, so a probe's position tells us where
-    // its function's body ended up. A probe sitting in an instrumented clone
-    // marks a body that runs transactionally, whether the clone is the function's
-    // own or a caller that inlined it. EraseCoverageProbesInOpenRegions has
-    // already removed the probes in the parts of a clone that run open. A probe
-    // anywhere else describes an open, disabled, internal or trampoline body,
-    // none of which answer the question, so it is discarded along with the open
-    // half of every cloned pair.
-    void LowerCoverageProbes()
-    {
-        Function* const Probe = M.getFunction(ImportedFunctions::Names::CoverageProbe);
-        if (!Probe)
-        {
-            return;
-        }
-
-        GlobalVariable* const Bias = GetCoverageBias(M, Ty);
-
-        for (CallBase* const Call : GetDirectCallers(*Probe))
-        {
-            Function* const Parent = Call->getFunction();
-
-            if (IFM.IsInstrumentedClone(Parent))
-            {
-                IRBuilder<> Builder(Call);
-                Value* const Flag = RelocateCoverageFlag(Builder, Call->getArgOperand(0), Bias);
-
-                // Volatile so that no later pass, MachineSink in particular, can
-                // move the store off the path its probe was on. A store that
-                // sank past an early return would leave a function that really
-                // did execute looking as though it never had, and under-reporting
-                // is the one error that could make us drop instrumentation from
-                // something that needs it.
-                StoreInst* const Store = Builder.CreateStore(
-                    ConstantInt::get(Ty.Int8, 0), Flag, /* isVolatile */ true);
-                Store->setAlignment(Align(1));
-            }
-
-            Call->eraseFromParent();
-        }
-
-        // The loop above erased every direct call, and nothing else can
-        // reference a marker this pass synthesized. Erasing a function that is
-        // still used would malform the module, so report it instead.
-        if (!Probe->use_empty())
-        {
-            Error{C} << ImportedFunctions::Names::CoverageProbe << " has "
-                     << Probe->getNumUses() << " remaining use(s) after lowering";
-            return;
-        }
-
-        Probe->eraseFromParent();
-    }
-
     // Verifies that no autortfm_is_closed, autortfm_begin_mode, or
     // autortfm_end_mode calls or definitions remain after the InstrumentationPass.
     void VerifyNoRemainingSyntheticFunctions()
@@ -2055,7 +2700,6 @@ struct AutoRTFMInstrumentationPassImpl final
             ImportedFunctions::Names::IsClosed,
             ImportedFunctions::Names::BeginMode,
             ImportedFunctions::Names::EndMode,
-            ImportedFunctions::Names::CoverageProbe,
         };
 
         for (const char* Name : Names)
@@ -2432,6 +3076,7 @@ struct AutoRTFMInstrumentationPassImpl final
         // closed declaration from the table here would pin an unused undefined symbol
         // into the link for every function the module merely declares.
         OpenSkipsGlobalRegister.insert(&F);
+        StaticallyLinkedClosed.insert(Closed);
 
         return Closed;
     }
@@ -3399,6 +4044,18 @@ struct AutoRTFMInstrumentationPassImpl final
     // SimplifyCFG folds these away to avoid code bloat.
     void SimplifyCFGForFunctions(ArrayRef<Function*> Functions)
     {
+        RunFunctionPipeline(Functions, "simplifycfg");
+
+        for (Function* F : Functions)
+        {
+            EliminateUnreachableBlocks(*F);
+        }
+    }
+
+    // Runs the function pass pipeline Pipeline, in the syntax of opt -passes, over
+    // each of Functions.
+    void RunFunctionPipeline(ArrayRef<Function*> Functions, StringRef Pipeline)
+    {
         if (Functions.empty())
         {
             return;
@@ -3421,16 +4078,15 @@ struct AutoRTFMInstrumentationPassImpl final
         PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
         FunctionPassManager FPM;
-        if (auto Err = PB.parsePassPipeline(FPM, "simplifycfg"))
+        if (llvm::Error Err = PB.parsePassPipeline(FPM, Pipeline))
         {
-            llvm::errs() << "AutoRTFM: failed to parse simplifycfg pass pipeline\n";
+            AutoRTFM::Error{C} << "failed to parse the pass pipeline '" << Pipeline << "': " << toString(std::move(Err));
             return;
         }
 
         for (Function* F : Functions)
         {
             FPM.run(*F, FAM);
-            EliminateUnreachableBlocks(*F);
         }
     }
 
@@ -4246,8 +4902,19 @@ struct AutoRTFMInstrumentationPassImpl final
     // register or otherwise reference a function we just erased.
     void DeleteFunction(Function& F)
     {
+        // A closed variant outlives its open function, and still runs in closed
+        // context.
+        Function* const Closed = IFM.MapOpenToClosed(&F);
+        const bool bInstrumented = Closed && IFM.IsInstrumentedClone(Closed);
+
         IFM.EraseFunction(&F);
         OpenSkipsGlobalRegister.erase(&F);
+
+        if (Closed && Closed != &F)
+        {
+            IFM.AddUnpairedClosed(Closed, bInstrumented);
+        }
+
         F.eraseFromParent();
     }
 
@@ -4258,6 +4925,7 @@ struct AutoRTFMInstrumentationPassImpl final
         OpenSkipsGlobalRegister.clear();
         SkipICFDefeating.clear();
         PrefixTiedToClosed.clear();
+        StaticallyLinkedClosed.clear();
         DeferredCallsToProcess.clear();
         Import.Clear();
 	}
@@ -4283,8 +4951,13 @@ struct AutoRTFMInstrumentationPassImpl final
     // they don't need the unique-asm ICF defeat (see DefeatTheDreadedICF).
     DenseSet<Function*> PrefixTiedToClosed;
 
+    // Closed variants declared for -autortfm-closed-static-linkage, which the
+    // translation unit that defines them registers.
+    DenseSet<Function*> StaticallyLinkedClosed;
+
     const bool AutoRTFMEnabled;
     const bool SanitizerEnabled;
+    const InstrumentationPhase Phase;
 
     const bool bIsTargetWindows = Triple(M.getTargetTriple()).isOSWindows();
 
@@ -4297,6 +4970,11 @@ struct AutoRTFMInstrumentationPassImpl final
 };
 
 } // anonymous namespace
+
+bool IsEarlyInstrumentationEnabled()
+{
+    return EarlyInstrumentationOpt || CoverageOpt;
+}
 
 PreservedAnalyses EarlyPass::run(Module& M, ModuleAnalysisManager& MAM)
 {
@@ -4315,7 +4993,7 @@ PreservedAnalyses InstrumentationPass::run(Module& M, ModuleAnalysisManager& MAM
     };
 
     bool const Sanitizer = SanitizerEnabled || ForceSanitizerEnabledOpt;
-    AutoRTFMInstrumentationPassImpl Impl(M, GetTLI, ExternalMappings, AutoRTFMEnabled, Sanitizer);
+    AutoRTFMInstrumentationPassImpl Impl(M, GetTLI, ExternalMappings, AutoRTFMEnabled, Sanitizer, Phase);
     Impl.Run();
     return PreservedAnalyses::none();
 }

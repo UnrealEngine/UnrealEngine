@@ -54,20 +54,45 @@ public:
   static bool isRequired() { return true; }
 };
 
+// Which part of the instrumentation an InstrumentationPass performs.
+enum class InstrumentationPhase
+{
+  // Everything, after optimization.
+  Full,
+
+  // Under the early instrumentation mode, the part that runs before
+  // optimization. It clones the closed variants and instruments their bodies.
+  Early,
+
+  // Under the early instrumentation mode, the part that runs after
+  // optimization. It finishes the closed variants that Early created.
+  Late,
+};
+
+// True when the closed variants are to be cloned and instrumented before
+// optimization, which -autortfm-early-instrumentation and -autortfm-coverage
+// both select.
+bool IsEarlyInstrumentationEnabled();
+
 class InstrumentationPass final : public PassInfoMixin<InstrumentationPass>
 {
   const std::shared_ptr<AutoRTFM::FExternalMappings> ExternalMappings;
   const bool AutoRTFMEnabled = true;
   const bool SanitizerEnabled = false;
+  const InstrumentationPhase Phase = InstrumentationPhase::Full;
 public:
   // This is just so that if we run with `opt` we can test the pass.
-  InstrumentationPass() {}
+  explicit InstrumentationPass(InstrumentationPhase Phase = InstrumentationPhase::Full)
+      : Phase{Phase}
+      {}
   InstrumentationPass(
       std::shared_ptr<AutoRTFM::FExternalMappings> ExternalMappings,
-      bool AutoRTFMEnabled, bool SanitizerEnabled)
+      bool AutoRTFMEnabled, bool SanitizerEnabled,
+      InstrumentationPhase Phase = InstrumentationPhase::Full)
       : ExternalMappings{ExternalMappings}
       , AutoRTFMEnabled{AutoRTFMEnabled}
       , SanitizerEnabled{SanitizerEnabled}
+      , Phase{Phase}
       {}
   PreservedAnalyses run(Module& M, ModuleAnalysisManager& MAM);
   static bool isRequired() { return true; }

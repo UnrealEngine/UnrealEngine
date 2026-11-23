@@ -1,6 +1,6 @@
 # EpicClang Toolchain
 
-Last updated: 2026-11-16
+Last updated: 2026-11-20
 
 EpicClang is Epic's customized Clang/LLVM toolchain. It is an otherwise-normal
 build of Clang, LLD, clangd, and compiler-rt from a pinned upstream LLVM release,
@@ -151,6 +151,7 @@ The table below shows the LLVM 20 series.
 | `0011-MergeICmps-Bail-out-when-memcmp-is-not-emittable.patch` | Stops MergeICmps from crashing when the module already has a `memcmp` that is not a function with memcmp's prototype |
 | `0012-Install-custom-libcxx-without-the-POSIX-env-binary.patch` | Lets compiler-rt install its private libc++ on a Windows host, which has no `env` |
 | `0013-Allow-selecting-a-linker-for-libFuzzer-s-partial-lib.patch` | Lets the libFuzzer partial link pick a linker, which a Windows host must do |
+| `0014-Demangler-fixes.patch` | Lets `llvm-undname` demangle C++20 class-type and other structural non-type template arguments, and `llvm-cxxfilt` demangle generic lambdas in functions that are not inline, constructor and conversion operator templates named by a substitution, and `char8_t`, `char16_t` and `char32_t` literals |
 
 The out-of-tree `.cpp` files are compiled into the LLVM/Clang libraries by
 listing them in the patched `CMakeLists.txt` of the library each belongs to
@@ -219,7 +220,7 @@ only those phases.
 | `clean` | no | Deletes build/install/test directories before building |
 | `genpgo` | no | Builds a PGO-instrumented compiler, compiles the profiling targets with it, and merges the resulting profraw files into profdata |
 | `build` | yes | Builds compiler-rt for every target and each host toolchain in `hostsToBuild` (Windows x64/arm64, Linux x64/arm64) |
-| `test` | yes | Runs the lit test suite (both with and without `-autortfm-verify`). Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests) |
+| `test` | yes | Runs the lit test suite four times, with and without `-autortfm-verify`, in each AutoRTFM instrumentation mode. Naming tests after this action runs only those. See [Running Specific Tests](#running-specific-tests) |
 | `bundle` | no | Assembles the distributable Linux toolchain from a previous build. See [Bundles](#bundles) |
 | `deploy` | yes | Copies built binaries to the deployment directories and p4 reconciles them into the default changelist |
 
@@ -282,9 +283,8 @@ build.bat build test AutoRTFM/Linkage/ICFFoldSafety.cpp
 A pattern that matches nothing is an error, so a mistyped path fails instead of
 quietly running fewer tests than were asked for. The `Inputs` directories never
 match, because they hold input files for the tests next to them rather than
-tests. Overlapping patterns are fine, and each test still runs once. The named
-tests run twice, once with `-autortfm-verify` and once without, just as they do
-in a full run.
+tests. Overlapping patterns are fine, and each test still runs once in each
+configuration. The named tests run four times, just as they do in a full run.
 
 ### Flags
 
@@ -377,9 +377,10 @@ The build script performs these steps in order:
    builds. The native Windows x64 host also links the rpmalloc CRT allocator
    for build performance.
 
-7. **Run tests** -- Executes the lit test suite in `Engine/Source/Programs/EpicClang/Lit/` twice:
-   - Once with `-autortfm-verify` enabled (full verification)
-   - Once without verification
+7. **Run tests** -- Executes the lit test suite in `Engine/Source/Programs/EpicClang/Lit/`
+   four times, with and without `-autortfm-verify`, each in the default AutoRTFM
+   instrumentation mode and in the early instrumentation mode
+   (`-autortfm-early-instrumentation`).
 
    The suite covers every hosted feature, with one top-level directory each for
    AutoRTFM, EpicTSAN, the Unreal Engine diagnostics and CodeView debug

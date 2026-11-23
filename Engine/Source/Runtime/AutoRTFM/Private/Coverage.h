@@ -107,7 +107,15 @@ struct FFileHeader final
 	// with coverage from production. Empty when the variable is not set.
 	char RunKind[32];
 
-	uint8_t Reserved[3352];
+	// The position of the image's sentinel flag among its flags, which is the
+	// sentinel's byte offset from the image's first flag. The compiler gives
+	// every image one flag that belongs to no function and that no probe ever
+	// marks, so a coverage file in which that flag is set cannot have come from
+	// a real run. Recording its position here lets a reader refuse such a file
+	// without the image or its coverage index.
+	uint64_t SentinelFlag;
+
+	uint8_t Reserved[3344];
 };
 
 static_assert(sizeof(FFileHeader) == 4096, "FFileHeader must be exactly 4 KiB; adjust Reserved");
@@ -134,7 +142,7 @@ enum class EFlagEncoding : uint32_t
 constexpr uint32_t FormatVersion = 2;
 
 // The autortfm_coverage_image layout version this runtime reads.
-constexpr uint32_t ImageVersion = 1;
+constexpr uint32_t ImageVersion = 2;
 
 // Exports every image registered so far, and every image registered from here
 // on as soon as ProcessPendingImages next runs. Each image's coverage file is
@@ -145,6 +153,10 @@ constexpr uint32_t ImageVersion = 1;
 // Called from autortfm_initialize. Anything an instrumented function marked
 // before an image was exported landed on that image's flag array itself, and is
 // folded in when it is. Repeat calls do nothing.
+//
+// Initialize also arranges for every child that the process forks to export
+// its images again, into coverage files of the child's own, on the way into
+// the child's first transaction, as autortfm_coverage_reexport_images does.
 AUTORTFM_DISABLE void Initialize();
 
 // Set when an image registers after Initialize, which is how a module loaded

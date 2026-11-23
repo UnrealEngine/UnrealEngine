@@ -12,9 +12,10 @@
 // RUN: clang++ -fno-exceptions -fautortfm -Xclang -mllvm -Xclang -autortfm-coverage %linux_x64_options -S -emit-llvm -O2 -DNO_FLAGS -o - %s | FileCheck %s %filecheck_options -check-prefixes=NONE
 
 // A translation unit that emits coverage flags also emits one copy of each
-// object its image needs to register those flags with the runtime. Every copy is
-// a hidden linkonce_odr definition in a comdat of its own, so a link keeps
-// exactly one per image and no image ever binds to another image's copy.
+// object its image needs to register those flags with the runtime, and one copy
+// of the image's sentinel flag. Every copy is a hidden linkonce_odr definition
+// in a comdat of its own, so a link keeps exactly one per image and no image
+// ever binds to another image's copy.
 
 // The image's bias, which every closed variant in the image adds to a flag's
 // address, starts at zero.
@@ -34,15 +35,23 @@
 // COFF-DAG: @"__RTFM.$coverage_end" = linkonce_odr hidden global i8 -1, section ".artfmc$Z", comdat, align 1
 
 // The image record holds the layout version, the bounds of the image's flags and
-// the address of the image's bias, with the runtime's fields zeroed. The first
-// flag on COFF is one past the opening bracket.
+// the addresses of the image's bias and sentinel, with the runtime's fields
+// zeroed. The first flag on COFF is one past the opening bracket.
 // CHECK-DAG: $"__RTFM.$coverage_image" = comdat any
-// ELF-DAG:  @"__RTFM.$coverage_image" = linkonce_odr hidden global { i32, i32, ptr, ptr, ptr, ptr, ptr } { i32 1, i32 0, ptr @__start___autortfm_coverage, ptr @__stop___autortfm_coverage, ptr @"__RTFM.$coverage_bias", ptr null, ptr null }, comdat, align 8
-// COFF-DAG: @"__RTFM.$coverage_image" = linkonce_odr hidden global { i32, i32, ptr, ptr, ptr, ptr, ptr } { i32 1, i32 0, ptr getelementptr {{.*}}(i8, ptr @"__RTFM.$coverage_begin", i64 1), ptr @"__RTFM.$coverage_end", ptr @"__RTFM.$coverage_bias", ptr null, ptr null }, comdat, align 8
+// ELF-DAG:  @"__RTFM.$coverage_image" = linkonce_odr hidden global { i32, i32, ptr, ptr, ptr, ptr, ptr, ptr } { i32 2, i32 0, ptr @__start___autortfm_coverage, ptr @__stop___autortfm_coverage, ptr @"__RTFM.$coverage_bias", ptr @"__RTFM.$coverage_sentinel", ptr null, ptr null }, comdat, align 8
+// COFF-DAG: @"__RTFM.$coverage_image" = linkonce_odr hidden global { i32, i32, ptr, ptr, ptr, ptr, ptr, ptr } { i32 2, i32 0, ptr getelementptr {{.*}}(i8, ptr @"__RTFM.$coverage_begin", i64 1), ptr @"__RTFM.$coverage_end", ptr @"__RTFM.$coverage_bias", ptr @"__RTFM.$coverage_sentinel", ptr null, ptr null }, comdat, align 8
 
-// The registering constructor is kept even though nothing references it, and its
-// constructor table entry is keyed to its comdat so that it runs once per image.
-// CHECK-DAG: @llvm.used = appending global [1 x ptr] [ptr @"__RTFM.$coverage_register"]
+// The image's sentinel is one more flag byte among the image's flags, starting
+// at the same value as every flag. It belongs to no function, and nothing marks
+// it.
+// CHECK-DAG: $"__RTFM.$coverage_sentinel" = comdat any
+// ELF-DAG:   @"__RTFM.$coverage_sentinel" = linkonce_odr hidden global i8 -1, section "__autortfm_coverage", comdat, align 1
+// COFF-DAG:  @"__RTFM.$coverage_sentinel" = linkonce_odr hidden global i8 -1, section ".artfmc$M", comdat, align 1
+
+// The registering constructor and the sentinel are kept even though nothing
+// references them, and the constructor's table entry is keyed to its comdat so
+// that it runs once per image.
+// CHECK-DAG: @llvm.used = appending global [2 x ptr] {{\[ptr @"__RTFM.\$coverage_register", ptr @"__RTFM.\$coverage_sentinel"\]|\[ptr @"__RTFM.\$coverage_sentinel", ptr @"__RTFM.\$coverage_register"\]}}
 // CHECK-DAG: @llvm.global_ctors = appending global [{{[0-9]+}} x { i32, ptr, ptr }] [{{.*}}{ i32 0, ptr @"__RTFM.$coverage_register", ptr @"__RTFM.$coverage_register" }
 
 // The constructor registers the record and arranges for it to be unregistered

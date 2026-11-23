@@ -1,17 +1,21 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -mllvm -autortfm-enable-redirection-instrumentation -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
-// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -mllvm -autortfm-enable-redirection-instrumentation -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options
-// RUN: clang-cl %windows_options -fautortfm /c -Xclang -emit-llvm -Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation /O2 /Fo%t_winO2.ll %s && FileCheck %s %filecheck_options --input-file=%t_winO2.ll
+// RUN: clang++ -fautortfm -fno-exceptions %linux_x64_options -mllvm -autortfm-enable-redirection-instrumentation -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options --check-prefixes=CHECK,%instrumentation_mode
+// RUN: clang++ -fautortfm -fno-exceptions %linux_aarch64_options -mllvm -autortfm-enable-redirection-instrumentation -S -emit-llvm -O3 -o - %s | FileCheck %s %filecheck_options --check-prefixes=CHECK,%instrumentation_mode
+// RUN: clang-cl %windows_options -fautortfm /c -Xclang -emit-llvm -Xclang -mllvm -Xclang -autortfm-enable-redirection-instrumentation /O2 /Fo%t_winO2.ll %s && FileCheck %s %filecheck_options --check-prefixes=CHECK,%instrumentation_mode --input-file=%t_winO2.ll
 
 #include "AutoRTFM.h"
+
+// In the early instrumentation mode the optimizer tests the sign of the pointer
+// directly, and converts it to an integer only on the redirecting path.
 
 // CHECK-LABEL: define dso_local i32 @RedirectedHeapIntRead
 // CHECK:       load i32, ptr %[[P:[0-9a-zA-Z_.]+]], align 4
 //
 // CHECK-LABEL: define dso_local i32 @__RTFM.RedirectedHeapIntRead
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[LoadRedirectBlock:[0-9a-zA-Z_.]+]], label %[[LoadOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadOkBlock]]:
@@ -19,7 +23,7 @@
 // CHECK:       br label %[[MergeBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadRedirectBlock]]:
-// CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = call i32 @autortfm_redirected_load_4(i32 0, i64 %[[PAsInt]], i1 false)
+// CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = {{(tail )?}}call i32 @autortfm_redirected_load_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i1 false)
 // CHECK:       br label %[[MergeBlock]]
 
 // CHECK:       [[MergeBlock]]:
@@ -33,16 +37,17 @@ extern "C" int RedirectedHeapIntRead(int* P)
 // CHECK:       store i32 %[[StoreVal:[0-9a-zA-Z_.]+]], ptr %[[P:[0-9a-zA-Z_.]+]], align 4
 //
 // CHECK-LABEL: define dso_local void @__RTFM.RedirectedHeapIntWrite
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[StoreRedirectBlock:[0-9a-zA-Z_.]+]], label %[[StoreOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[StoreOkBlock]]:
-// CHECK:       call void @autortfm_record_write_4(ptr readonly %[[P]])
+// CHECK:       call void @autortfm_record_write_4(ptr {{[^%]*}}%[[P]])
 // CHECK:       store i32 %[[V:[0-9a-zA-Z_.]+]], ptr %[[P]], align 4
 
 // CHECK:       [[StoreRedirectBlock]]:
-// CHECK:       call void @autortfm_redirected_store_4(i32 0, i64 %[[PAsInt]], i32 %[[V]])
+// CHECK:       call void @autortfm_redirected_store_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i32 %[[V]])
 extern "C" void RedirectedHeapIntWrite(int* P, int V)
 {
 	P[2] = V;
@@ -52,8 +57,9 @@ extern "C" void RedirectedHeapIntWrite(int* P, int V)
 // CHECK:       load double, ptr %[[P:[0-9a-zA-Z_.]+]], align 8
 //
 // CHECK-LABEL: define dso_local double @__RTFM.RedirectedHeapDoubleRead
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[LoadRedirectBlock:[0-9a-zA-Z_.]+]], label %[[LoadOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadOkBlock]]:
@@ -61,7 +67,7 @@ extern "C" void RedirectedHeapIntWrite(int* P, int V)
 // CHECK:       br label %[[MergeBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadRedirectBlock]]:
-// CHECK:       %[[LoadedValRaw:[0-9a-zA-Z_.]+]] = call i64 @autortfm_redirected_load_8(i32 0, i64 %[[PAsInt]], i1 false)
+// CHECK:       %[[LoadedValRaw:[0-9a-zA-Z_.]+]] = {{(tail )?}}call i64 @autortfm_redirected_load_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i1 false)
 // CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = bitcast i64 %[[LoadedValRaw]] to double
 // CHECK:       br label %[[MergeBlock]]
 
@@ -76,17 +82,18 @@ extern "C" double RedirectedHeapDoubleRead(double* P)
 // CHECK:       store double %[[V:[0-9a-zA-Z_.]+]], ptr %[[ArrayIdx:[0-9a-zA-Z_.]+]], align 8
 //
 // CHECK-LABEL: define dso_local void @__RTFM.RedirectedHeapDoubleWrite
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[StoreRedirectBlock:[0-9a-zA-Z_.]+]], label %[[StoreOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[StoreOkBlock]]:
-// CHECK:       call void @autortfm_record_write_8(ptr readonly %[[P]])
+// CHECK:       call void @autortfm_record_write_8(ptr {{[^%]*}}%[[P]])
 // CHECK:       store double %[[V:[0-9a-zA-Z_.]+]], ptr %[[P]], align 8
 
 // CHECK:       [[StoreRedirectBlock]]:
 // CHECK:       %[[VRaw:[0-9a-zA-Z_.]+]] = bitcast double %[[V]] to i64
-// CHECK:       call void @autortfm_redirected_store_8(i32 0, i64 %[[PAsInt]], i64 %[[VRaw]])
+// CHECK:       call void @autortfm_redirected_store_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i64 %[[VRaw]])
 extern "C" void RedirectedHeapDoubleWrite(double* P, double V)
 {
 	P[2] = V;
@@ -101,8 +108,9 @@ extern "C" void RedirectedHeapDoubleWrite(double* P, double V)
 // CHECK:       store i32 %{{[0-9a-zA-Z_.]+}}, ptr %[[P]], align 4
 //
 // CHECK-LABEL: define dso_local i32 @__RTFM.RedirectedHeapIntReadThenWrite
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[LoadRedirectBlock:[0-9a-zA-Z_.]+]], label %[[LoadOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadOkBlock]]:
@@ -110,12 +118,16 @@ extern "C" void RedirectedHeapDoubleWrite(double* P, double V)
 // CHECK:       br label %[[MergeBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadRedirectBlock]]:
-// CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = call i32 @autortfm_redirected_load_4(i32 0, i64 %[[PAsInt]], i1 true)
+// CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = {{(tail )?}}call i32 @autortfm_redirected_load_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i1 true)
+// EARLY:       call void @autortfm_redirected_store_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i32 %{{[0-9a-zA-Z_.]+}})
 // CHECK:       br label %[[MergeBlock]]
 
+// The early instrumentation mode leaves the optimizer to duplicate the store
+// into each path.
 // CHECK:       [[MergeBlock]]:
-// CHECK:       phi i32 [ %[[LoadedValOk]], %[[LoadOkBlock]] ], [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ]
-// CHECK:       call void @autortfm_redirected_store_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i32 %{{[0-9a-zA-Z_.]+}})
+// FULL:        phi i32 [ %[[LoadedValOk]], %[[LoadOkBlock]] ], [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ]
+// FULL:        call void @autortfm_redirected_store_4(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i32 %{{[0-9a-zA-Z_.]+}})
+// EARLY:       phi i32 [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ], [ %[[LoadedValOk]], %[[LoadOkBlock]] ]
 extern "C" int RedirectedHeapIntReadThenWrite(int* P)
 {
 	int val = P[0];
@@ -131,8 +143,9 @@ extern "C" int RedirectedHeapIntReadThenWrite(int* P)
 // CHECK:       store double %{{[0-9a-zA-Z_.]+}}, ptr %[[P]], align 8
 //
 // CHECK-LABEL: define dso_local double @__RTFM.RedirectedHeapDoubleReadThenWrite
-// CHECK:       %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
-// CHECK:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %[[PAsInt]], 0
+// FULL:        %[[PAsInt:[0-9a-zA-Z_.]+]] = ptrtoint ptr %[[P:[0-9a-zA-Z_.]+]] to i64
+// FULL:        %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt i64 %{{[0-9a-zA-Z_.]+}}, 0
+// EARLY:       %[[PIsNeg:[0-9a-zA-Z_.]+]] = icmp slt ptr %[[P:[0-9a-zA-Z_.]+]], null
 // CHECK:       br i1 %[[PIsNeg]], label %[[LoadRedirectBlock:[0-9a-zA-Z_.]+]], label %[[LoadOkBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadOkBlock]]:
@@ -140,13 +153,15 @@ extern "C" int RedirectedHeapIntReadThenWrite(int* P)
 // CHECK:       br label %[[MergeBlock:[0-9a-zA-Z_.]+]]
 
 // CHECK:       [[LoadRedirectBlock]]:
-// CHECK:       %[[LoadedValRaw:[0-9a-zA-Z_.]+]] = call i64 @autortfm_redirected_load_8(i32 0, i64 %[[PAsInt]], i1 true)
+// CHECK:       %[[LoadedValRaw:[0-9a-zA-Z_.]+]] = {{(tail )?}}call i64 @autortfm_redirected_load_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i1 true)
 // CHECK:       %[[LoadedValRedirected:[0-9a-zA-Z_.]+]] = bitcast i64 %[[LoadedValRaw]] to double
+// EARLY:       call void @autortfm_redirected_store_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i64 %{{[0-9a-zA-Z_.]+}})
 // CHECK:       br label %[[MergeBlock]]
 
 // CHECK:       [[MergeBlock]]:
-// CHECK:       phi double [ %[[LoadedValOk]], %[[LoadOkBlock]] ], [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ]
-// CHECK:       call void @autortfm_redirected_store_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i64 %{{[0-9a-zA-Z_.]+}})
+// FULL:        phi double [ %[[LoadedValOk]], %[[LoadOkBlock]] ], [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ]
+// FULL:        call void @autortfm_redirected_store_8(i32 0, i64 %{{[0-9a-zA-Z_.]+}}, i64 %{{[0-9a-zA-Z_.]+}})
+// EARLY:       phi double [ %[[LoadedValRedirected]], %[[LoadRedirectBlock]] ], [ %[[LoadedValOk]], %[[LoadOkBlock]] ]
 extern "C" double RedirectedHeapDoubleReadThenWrite(double* P)
 {
 	double val = P[0];

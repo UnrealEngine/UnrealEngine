@@ -362,6 +362,11 @@ void ReleaseBitmapPages(uint8_t* /* Start */, uint64_t /* Size */)
 	// copy-on-write page and keeps costing memory while the image is loaded.
 }
 
+void InstallForkHandlers(void (* /* Prepare */)(), void (* /* Parent */)(), void (* /* Child */)())
+{
+	// Windows has no fork, so no process ever inherits another's mappings.
+}
+
 }  // namespace AutoRTFM::Coverage
 
 #endif  // AUTORTFM_COVERAGE

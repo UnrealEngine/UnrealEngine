@@ -51,7 +51,7 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
  #include "llvm/Transforms/Instrumentation/DataFlowSanitizer.h"
  #include "llvm/Transforms/Instrumentation/GCOVProfiler.h"
  #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
-@@ -1100,6 +1101,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
+@@ -1106,6 +1107,20 @@ void EmitAssemblyHelper::RunOptimizationPipeline(
          Diags.Report(diag::err_autortfm_error_reading_mapping_files)
              << toString(Result.takeError());
        }
@@ -71,7 +71,7 @@ diff --git a/clang/lib/CodeGen/BackendUtil.cpp b/clang/lib/CodeGen/BackendUtil.c
 +      }
        addSanitizers(TargetTriple, CodeGenOpts, LangOpts, PB);
        addKCFIPass(TargetTriple, LangOpts, PB);
-     }
+ 
 diff --git a/clang/lib/CodeGen/CodeGenModule.cpp b/clang/lib/CodeGen/CodeGenModule.cpp
 --- a/clang/lib/CodeGen/CodeGenModule.cpp
 +++ b/clang/lib/CodeGen/CodeGenModule.cpp

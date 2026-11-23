@@ -377,26 +377,6 @@ FunctionCallee ImportedFunctions::SanitizerOpenWrite()
 	return Functions.SanitizerOpenWrite;
 }
 
-FunctionCallee ImportedFunctions::CoverageProbe()
-{
-	if (!Functions.CoverageProbe)
-	{
-		// A marker, not a real runtime function. The EarlyPass places one at the
-		// top of every enable-mode function, inlining carries copies of it into
-		// every caller, and LowerCoverageProbes turns the copies that ended up in
-		// a closed clone into stores and erases the rest. Nothing ever calls this
-		// at runtime, so no implementation exists.
-		//
-		// The attributes are chosen to keep the marker alive through optimization
-		// while perturbing it as little as possible. inaccessibleMemOnly leaves
-		// alias analysis untouched because the flag byte is never named by the
-		// IR, and is what llvm.pseudoprobe uses for the same reason.
-		Functions.CoverageProbe = ImportFunction<NoUnwind | WillReturn | NoCallback | InaccessibleMem>(
-			Names::CoverageProbe, FunctionType::get(Ty.Void, { Ty.Ptr }, /* isVarArg */ false));
-	}
-	return Functions.CoverageProbe;
-}
-
 FunctionCallee ImportedFunctions::CoverageRegisterImage()
 {
 	if (!Functions.CoverageRegisterImage)

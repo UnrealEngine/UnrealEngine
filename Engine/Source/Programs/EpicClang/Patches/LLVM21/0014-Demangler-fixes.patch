@@ -1,0 +1,1541 @@
+Subject: Demangler fixes
+
+This fixes four demangler failures on valid names. llvm-undname rejects
+every name that contains a class-type non-type template argument.
+llvm-cxxfilt rejects the call operator of a generic lambda, and anything
+named after it, when the lambda is in a function that is not inline. It
+also rejects an encoding whose name reuses the substitution for a
+constructor or conversion operator template, and an integer literal of
+type char8_t, char16_t or char32_t.
+
+Microsoft demangler
+===================
+
+What fails
+----------
+
+  struct I { int v; };
+  template <auto X> struct S {};
+  template <typename T> void f() {}
+  template void f<S<I{7}>>();
+
+Clang mangles the instantiation as ??$f@U?$S@$2UI@@H06@@@@@YAXXZ, and MSVC
+mangles it as ??$f@U?$S@$MUI@@2U1@H06@@@@@YAXXZ. llvm-undname reports both
+as invalid. MSVC's undname gives
+
+  void __cdecl f<struct S<struct I{int:7}> >(void)
+
+and llvm-undname now gives
+
+  void __cdecl f<struct S<struct I{int:7}>>(void)
+
+A member array is a nested value. For struct A { char c[3]; } and
+f<S<A{{'a', 'b', 0}}>>, the argument is $2UA@@3D0GB@@0GC@@0A@@@@, which
+now prints as struct A{char{97, 98, 0}}. The same happens for unions,
+floating-point values, pointers and references to variables, functions and
+subobjects, member pointers, and floating-point and subobject template
+arguments that are not of class type.
+
+Root cause
+----------
+
+demangleTemplateParameterList handles the $0, $1, $E, $F to $J and $M
+argument forms, but not the value forms that C++20 added for class-type and
+other structural non-type template arguments.
+
+The fix
+-------
+
+demangleTemplateParameterList now recognises $2, $7, $A, $B, $6 and $C,
+each with or without the $M <type> prefix of an auto parameter, and hands
+the value to a new recursive-descent parser for the value grammar below. The
+member pointer forms are moved into a helper, demangleMemberPointerArg, so
+that the top-level arguments and the members of a class value share it.
+Five node types print the results: BracedValueNode, LabeledValueNode,
+FloatLiteralNode, SubobjectNode and AddressOfNode.
+
+The output follows undname, which prints a class or union value as its type
+followed by its members in braces, with a scalar member as <type>:<value>,
+an array as <element type>{<elements>}, the active member of a union as
+<name>:<value>, a subobject as <variable>.<member> or <variable>[<index>],
+and floating-point values with "%f". It differs from undname in the ways
+that llvm-undname already does for other template arguments. Lists are
+separated by ", ", and __ptr64 is not printed. A pointer that holds the
+address of a variable or function prints with &, as a $1 argument does,
+where undname prints the address of a complete object without one.
+
+The grammar
+-----------
+
+The grammar comes from mangleTemplateArg, mangleTemplateArgValue and their
+helpers in clang/lib/AST/MicrosoftMangle.cpp. Every form was then compiled
+with MSVC 19.50.35739 (toolset 14.50.35717, cl /std:c++20) and with clang-cl,
+and the names were demangled with that toolset's undname and with the
+patched llvm-undname. The two compilers produce the same value bytes for
+every form that both accept, with the two exceptions noted below the grammar.
+
+Each of these follows the $ of a template argument, or $M <type> for an
+auto parameter.
+
+  <template-arg-value> ::= 2 <type> <member-value>* @      # class
+                       ::= 7 <type> [<name> <value>] @     # union
+                       ::= A <number>                      # float, as bits
+                       ::= B <number>                      # double, as bits
+                       ::= <subobject>                     # address, 1 base
+                       ::= 0 <number> | 1 <mangled-name>   # existing forms
+                       ::= E <mangled-name> | F | G | H | I | J ...
+
+The value of a member, array element or union member is
+
+  <value> ::= 0 <number>                                   # integer
+          ::= A <number> | B <number>                      # float, double
+          ::= E <mangled-name>                             # variable, func
+          ::= 5 <subobject> @                              # pointer to it
+          ::= 6 <subobject> <name> @                       # ref to member
+          ::= C <subobject> 0 <number> @                   # ref to element
+          ::= 8 <scope>* @ <name> @                        # &C::m
+          ::= N                                            # null memptr
+          ::= F <number> <number>                          # data memptr,
+          ::= G <number> <number> <number>                 #  by components
+          ::= H <number> | I <number> <number>             # null function
+          ::= J <number> <number> <number>                 #  memptr
+          ::= 2 <type> <member-value>* @                   # class
+          ::= 3 <type> (<value> @)* @                      # array of <type>
+          ::= 7 <type> [<name> <value>] @                  # union
+
+  <member-value> ::= <type> <value>   # a scalar member
+                 ::= <value>          # a base, or a class, array or union
+
+  <subobject> ::= <object-code> <mangled-name>             # the variable
+              ::= 6 <subobject> <name> @                   # .member
+              ::= C <subobject> 0 <number> @               # [index]
+
+The object code is 1 in a template argument and E inside a class value.
+Types are escaped as template type arguments are, with $$B before an array
+type and $$C before a qualified type. Base classes come before the members,
+unnamed bit-fields are skipped, and a union without an active member is
+7 <type> @.
+
+The digit codes after $ are therefore $0 (integer), $1 (address), $2
+(class), $6 and $C (address of a member or element) and $7 (union). There
+is no top-level $3, $5 or $8. An array cannot be the value of a non-type
+template parameter, and the address of its first element is mangled as $1
+on the array. 3, 5 and 8 appear only inside a class value.
+
+The two compilers differ in these ways.
+
+  * For an auto parameter MSVC writes $M <type> before a class or union
+    value, and Clang writes no $M. Both forms are accepted.
+  * MSVC never memorizes the member names in 6, 7 and 8 for
+    back-referencing, so a repeated member name is spelled out again, and
+    later back-references keep their numbering. Clang memorizes them. For
+    f2<&g.i.v, &g.i.v> MSVC writes 661?1@3U2@Ai@@v@@ for the second argument
+    and Clang writes 661?1@3U2@A3@4@. The demangler follows MSVC and rejects
+    a back-reference in that position, which undname also does, rather than
+    printing a wrong name.
+
+Clang also emits a few forms that MSVC has none of. A __clang::_Complex
+integer is a class value whose two parts are integers without types, and
+a vector is a class value that holds an array. Both are handled. The
+floating-point codes V, W, X, Y and Z for _Float16, __bf16, long double on
+x86, __float128 and the PowerPC double-double are not handled, and nor is
+a _Complex floating-point value, whose first part cannot be told apart
+from a type. The ??__N names of template parameter objects are not handled
+either.
+
+Itanium demangler
+=================
+
+What fails
+----------
+
+  template <typename T> void Sink(T) {}
+  void direct() {
+    auto G = [](auto x) { Sink(x); };
+    G(1.0f);
+  }
+
+Clang names a lambda in a function that is not inline $_N, so the call
+operator is _ZZ6directvENK3$_0clIfEEDaT_. GNU c++filt 2.46 gives
+
+  auto direct()::$_0::operator()<float>(float) const
+
+and llvm-cxxfilt returned the name unchanged. Every name that contains
+the call operator fails the same way, such as that of a function template
+specialized for a lambda inside it.
+
+  void nested() {
+    auto G = [](auto x) {
+      auto L = [x]() { Sink(x); };
+      Run<decltype(L)>();
+    };
+    G(1);
+  }
+
+  _Z3RunIZZ6nestedvENK3$_0clIiEEDaT_EUlvE_Evv
+  void Run<auto nested()::$_0::operator()<int>(int) const::'lambda'()>()
+
+The hand-written _ZZ1fvENK1AclIiEEvT_, which GNU c++filt gives as
+void f()::A::operator()<int>(int) const, fails for the same reason.
+
+Root cause
+----------
+
+parseLocalName wraps the parsing of the entity name in a SaveTemplateParams
+scope. When the local name is the name of an <encoding>, the entity's
+template arguments are the ones that the rest of the encoding refers to.
+The scope throws them away when parseLocalName returns, so the T_ in the
+<bare-function-type> cannot be resolved and the whole name fails.
+
+The fix
+-------
+
+parseLocalName now saves the template parameters only when it is not
+parsing the name of an encoding, which is when State is null. When State is
+set, parseEncoding has already saved those of the enclosing context, and
+parseTemplateArgs records the entity's arguments only in this case
+(TagTemplates is State != nullptr). The entity's template parameters
+therefore stay in scope for the signature that follows, as they do for any
+other function name. A local name nested in a type or template argument
+still gets its own scope, so it cannot see or overwrite the template
+parameters of the context around it, and the inner encoding still has the
+scope that parseEncoding gives it.
+
+Comparison with GNU c++filt
+---------------------------
+
+Every name in the tests below gives the same result as GNU c++filt 2.46,
+apart from the style differences that llvm-cxxfilt already has ('lambda'
+for {lambda()#1}, and the return type of the enclosing function). The
+exception is the default argument _ZZ1fiEd_NK3$_0clIiEEDaT_, which GNU
+c++filt prints as f(int)::{default arg#1}::$_0::operator()<int>(auto, int)
+const, and which llvm-cxxfilt prints, as it prints other Ed names, without
+the default argument scope. Over the Itanium symbols of five large LLVM and
+Clang libraries (71,445 names), the change alters 9 results, all of names
+that llvm-cxxfilt could not demangle before, and those 9 agree with GNU
+c++filt. Over the Microsoft symbols of four such libraries (79,097 names),
+llvm-undname gives the same results as before.
+
+This does not change how a substitution of a template parameter is
+resolved, which still differs from GNU c++filt. When Clang reuses such a
+substitution between the encoding inside a local name and the outer one,
+as in _Z4TakeIZZ6nestedvENK3$_0clIiEEDaT_EUlvE_EvPS2_ (a call of
+template <typename F> void Take(F *) with &L in place of Run), GNU c++filt
+resolves S2_ in the outer context and prints the lambda type, where
+llvm-cxxfilt prints the inner argument, int. llvm-cxxfilt did the same
+before this change for names that it could demangle, such as
+_Z4TakeIZZ1kvENKUlT_E_clIcEEDaS0_EUlvE_EvPS0_, whose parameter it prints
+as auto*.
+
+Itanium demangler: constructor templates named by a substitution
+================================================================
+
+What fails
+----------
+
+  struct A {
+    template <typename T> A(T) : A(0, [] {}, [] {}) {}
+    template <typename... F> A(int, F...) {}
+  };
+  void g() { A a(1.0); }
+
+Clang mangles the target of the delegating constructor as
+
+  _ZN1AC2IJZNS_C1IdEET_EUlvE_ZNS1_IdEES2_EUlvE0_EEEiDpT_
+
+The second lambda is local to the same constructor as the first, so its
+<local-name> spells the constructor as NS1_IdEE, where S1_ is the
+<template-prefix> A::A. GNU c++filt 2.46 gives
+
+  A::A<A::A<double>(double)::{lambda()#1},
+       A::A<double>(double)::{lambda()#2}>(int, ...)
+
+and llvm-cxxfilt rejected the name. A conversion operator template fails in
+the same way, as in _Z1hIJZN1BcvPT_IiEEvEUlvE_ZNS3_IiEEvEUlvE0_EEvDpT_ for
+h([] {}, [] {}) called from template <typename T> operator T*() of struct
+B.
+
+Root cause
+----------
+
+An <encoding> whose name ends in <template-args> has a return type, unless
+the name is a constructor, destructor or conversion operator, which
+parseEncoding learns from NameState::CtorDtorConversion. Only
+parseCtorDtorName and the cv case of parseOperatorName set that flag, so
+when the <template-prefix> comes from a substitution, the parser reads
+S2_ in the example as a return type and then finds no parameters.
+
+The fix
+-------
+
+When a <nested-name> starts with a substitution for a <nested-name> that
+ends in a constructor or conversion operator name, parseNestedName sets
+CtorDtorConversion, as it would have been set had the name been spelled
+out. Such a prefix can only be followed by <template-args>, so the flag
+still describes the whole name.
+
+Evidence
+--------
+
+The Itanium C++ ABI makes every <template-prefix> a substitution candidate,
+whatever its unqualified name, and does not give a constructor template a
+return type. Clang's mangleTemplatePrefix adds the substitution for the
+template of a constructor or conversion operator as it does for any other
+template, and reuses it when a later name refers to the same template.
+GNU c++filt 2.46 decodes both names above, and llvm-cxxfilt now gives the
+same results apart from its usual 'lambda' style. The change alters none
+of the 71,445 results above.
+
+Itanium demangler: char8_t, char16_t and char32_t literals
+==========================================================
+
+What fails
+----------
+
+  template <auto V> void f() {}
+  template void f<u'7'>();
+
+Clang mangles the instantiation as _Z1fITnDaLDs55EEvv. GNU c++filt 2.46
+gives void f<(char16_t)55>(), and llvm-cxxfilt rejected the name. The same
+happens for U'7' (LDi55E) and u8'7' (LDu55E), and for any class value that
+holds such a character, such as a char16_t array.
+
+Root cause
+----------
+
+parseExprPrimary handles each builtin character and integer type that has
+a one-letter code, such as w for wchar_t. The D case accepts only LDnE and
+LDn0E, for nullptr, and rejects every other two-letter builtin type that
+starts with D, including the three character types.
+
+The fix
+-------
+
+The D case now passes Du, Ds and Di to parseIntegerLiteral, as the w case
+does for wchar_t, so the literals print as (char8_t)55, (char16_t)55 and
+(char32_t)55. Every other type that starts with D is handled as before.
+
+Evidence
+--------
+
+The Itanium C++ ABI gives an integer literal as L <type> <value number> E
+for any integer type, and lists Du, Di and Ds as the codes of char8_t,
+char32_t and char16_t. Clang's mangleIntegerLiteral writes the type with
+mangleType and the value as a decimal number. GNU c++filt 2.46 prints
+these literals the same way, including a negative value as (char16_t)-5.
+The change alters none of the 71,445 results above.
+
+Tests
+=====
+
+  * llvm/test/Demangle/ms-cxx20-nttp.test covers each value form above,
+    with MSVC's and Clang's spelling where they differ, nesting of classes,
+    arrays and unions, back-references to symbols inside values, and a
+    string literal held in a class template argument used in the names of
+    a lambda in a function template.
+  * llvm/test/Demangle/invalid-manglings.test gains Clang's member-name
+    back-references, a union with two members, a float with more than 32
+    bits and two truncated values.
+  * libcxxabi/test/DemangleTestCases.inc gains generic lambdas in
+    functions that are not inline, including a member function, two
+    template parameters, a requires-clause, a conversion operator, a
+    default argument and a nested lambda, together with two names in which
+    a local name nested in a template argument must keep its own scope. It
+    also gains a constructor template and a conversion operator template
+    named by a substitution, and char8_t, char16_t and char32_t literals.
+
+llvm/include/llvm/Demangle/ItaniumDemangle.h and
+libcxxabi/src/demangle/ItaniumDemangle.h are changed identically, as
+libcxxabi/src/demangle/cp-to-llvm.sh keeps them, and still differ only in
+the two header lines that the script rewrites. The script also keeps
+llvm/include/llvm/Testing/Demangle/DemangleTestCases.inc identical to
+libcxxabi/test/DemangleTestCases.inc, so it gains the same cases.
+---
+ libcxxabi/src/demangle/ItaniumDemangle.h      |  56 ++-
+ libcxxabi/test/DemangleTestCases.inc          |  16 +
+ llvm/include/llvm/Demangle/ItaniumDemangle.h  |  56 ++-
+ .../include/llvm/Demangle/MicrosoftDemangle.h |   9 +
+ .../llvm/Demangle/MicrosoftDemangleNodes.h    |  84 ++++
+ .../Testing/Demangle/DemangleTestCases.inc    |  16 +
+ llvm/lib/Demangle/MicrosoftDemangle.cpp       | 408 +++++++++++++++---
+ llvm/lib/Demangle/MicrosoftDemangleNodes.cpp  |  38 ++
+ llvm/test/Demangle/invalid-manglings.test     |  35 ++
+ llvm/test/Demangle/ms-cxx20-nttp.test         | 280 ++++++++++++
+ 10 files changed, 898 insertions(+), 100 deletions(-)
+ create mode 100644 llvm/test/Demangle/ms-cxx20-nttp.test
+
+diff --git a/libcxxabi/src/demangle/ItaniumDemangle.h b/libcxxabi/src/demangle/ItaniumDemangle.h
+--- a/libcxxabi/src/demangle/ItaniumDemangle.h
++++ b/libcxxabi/src/demangle/ItaniumDemangle.h
+@@ -3110,25 +3110,35 @@ Node *AbstractManglingParser<Derived, Alloc>::parseLocalName(NameState *State) {
+     return make<LocalName>(Encoding, StringLitName);
+   }
+ 
+-  // The template parameters of the inner name are unrelated to those of the
+-  // enclosing context.
+-  SaveTemplateParams SaveTemplateParamsScope(this);
++  auto ParseEntity = [&]() -> Node * {
++    if (consumeIf('d')) {
++      parseNumber(true);
++      if (!consumeIf('_'))
++        return nullptr;
++      Node *N = getDerived().parseName(State);
++      if (N == nullptr)
++        return nullptr;
++      return make<LocalName>(Encoding, N);
++    }
+ 
+-  if (consumeIf('d')) {
+-    parseNumber(true);
+-    if (!consumeIf('_'))
+-      return nullptr;
+-    Node *N = getDerived().parseName(State);
+-    if (N == nullptr)
++    Node *Entity = getDerived().parseName(State);
++    if (Entity == nullptr)
+       return nullptr;
+-    return make<LocalName>(Encoding, N);
+-  }
++    First = parse_discriminator(First, Last);
++    return make<LocalName>(Encoding, Entity);
++  };
+ 
+-  Node *Entity = getDerived().parseName(State);
+-  if (Entity == nullptr)
+-    return nullptr;
+-  First = parse_discriminator(First, Last);
+-  return make<LocalName>(Encoding, Entity);
++  // When this is the name of an <encoding>, the template parameters of the
++  // entity are those that the rest of the <encoding> refers to, as they are for
++  // any other function name, so they must remain in scope. parseEncoding has
++  // already saved those of the enclosing context.
++  if (State != nullptr)
++    return ParseEntity();
++
++  // Otherwise the template parameters of the inner name are unrelated to those
++  // of the enclosing context.
++  SaveTemplateParams SaveTemplateParamsScope(this);
++  return ParseEntity();
+ }
+ 
+ // <unscoped-name> ::= <unqualified-name>
+@@ -3675,6 +3685,14 @@ AbstractManglingParser<Derived, Alloc>::parseNestedName(NameState *State) {
+           return nullptr; // Cannot have a prefix.
+         } else {
+           SoFar = S;
++          // A substitution for the template prefix of a constructor or a
++          // conversion operator still names one, so the <encoding> has no
++          // return type.
++          if (State && S->getKind() == Node::KNestedName) {
++            Node::Kind K = static_cast<NestedName *>(S)->Name->getKind();
++            if (K == Node::KCtorDtorName || K == Node::KConversionOperatorType)
++              State->CtorDtorConversion = true;
++          }
+           continue; // Do not push a new substitution.
+         }
+       }
+@@ -4878,6 +4896,12 @@ Node *AbstractManglingParser<Derived, Alloc>::parseExprPrimary() {
+     return nullptr;
+   }
+   case 'D':
++    if (consumeIf("Du"))
++      return getDerived().parseIntegerLiteral("char8_t");
++    if (consumeIf("Ds"))
++      return getDerived().parseIntegerLiteral("char16_t");
++    if (consumeIf("Di"))
++      return getDerived().parseIntegerLiteral("char32_t");
+     if (consumeIf("Dn") && (consumeIf('0'), consumeIf('E')))
+       return make<NameType>("nullptr");
+     return nullptr;
+diff --git a/libcxxabi/test/DemangleTestCases.inc b/libcxxabi/test/DemangleTestCases.inc
+--- a/libcxxabi/test/DemangleTestCases.inc
++++ b/libcxxabi/test/DemangleTestCases.inc
+@@ -29652,6 +29652,22 @@
+ {"_ZNV3$_35test9Ev", "$_3::test9() volatile"},
+ {"_ZN5Test8I3$_2EC1ES0_", "Test8<$_2>::Test8($_2)"},
+ {"_Z3fooIZN3BarC1EvE3$_0EvT_", "void foo<Bar::Bar()::$_0>(Bar::Bar()::$_0)"},
++{"_ZZ6directvENK3$_0clIfEEDaT_", "auto direct()::$_0::operator()<float>(float) const"},
++{"_ZZN2ns1C1mEvENK3$_0clIcEEDaT_", "auto ns::C::m()::$_0::operator()<char>(char) const"},
++{"_ZZ9twoparamsvENK3$_0clIiKcEEDaT_PT0_", "auto twoparams()::$_0::operator()<int, char const>(int, char const*) const"},
++{"_ZZ11constrainedvENK3$_0clIdEEDaT_Q3AnyIS1_E", "auto constrained()::$_0::operator()<double>(double) const requires Any<double>"},
++{"_ZZ10conversionvENK3$_0cvPFDaT_EIiEEv", "conversion()::$_0::operator auto (*)(int)<int>() const"},
++{"_ZZ1fiEd_NK3$_0clIiEEDaT_", "auto f(int)::$_0::operator()<int>(int) const"},
++{"_ZZ1fvENK1AclIiEEvT_", "void f()::A::operator()<int>(int) const"},
++{"_Z3RunIZZ6nestedvENK3$_0clIiEEDaT_EUlvE_Evv", "void Run<auto nested()::$_0::operator()<int>(int) const::'lambda'()>()"},
++{"_Z1fIiZ1gIcEvT_E1AEvT0_", "void f<int, void g<char>(char)::A>(void g<char>(char)::A)"},
++{"_Z1fIZ1gvE1AIiEEvT_", "void f<g()::A<int>>(g()::A<int>)"},
++{"_ZN1AC2IJZNS_C1IdEET_EUlvE_ZNS1_IdEES2_EUlvE0_EEEiDpT_", "A::A<A::A<double>(double)::'lambda'(), A::A<double>(double)::'lambda0'()>(int, A::A<double>(double)::'lambda'(), A::A<double>(double)::'lambda0'())"},
++{"_Z1hIJZN1BcvPT_IiEEvEUlvE_ZNS3_IiEEvEUlvE0_EEvDpT_", "void h<B::operator int*<int>()::'lambda'(), B::operator int*<int>()::'lambda0'()>(B::operator int*<int>()::'lambda'(), B::operator int*<int>()::'lambda0'())"},
++{"_Z1fITnDaLDs55EEvv", "void f<(char16_t)55>()"},
++{"_Z1fITnDaLDi55EEvv", "void f<(char32_t)55>()"},
++{"_Z1fITnDaLDu55EEvv", "void f<(char8_t)55>()"},
++{"_Z1fILDsn5EEvv", "void f<(char16_t)-5>()"},
+ {"_ZGVZN1N1gEvE1a", "guard variable for N::g()::a"},
+ {"_ZplRK1YRA100_P1X", "operator+(Y const&, X* (&) [100])"},
+ {"_Z1fno", "f(__int128, unsigned __int128)"},
+diff --git a/llvm/include/llvm/Demangle/ItaniumDemangle.h b/llvm/include/llvm/Demangle/ItaniumDemangle.h
+--- a/llvm/include/llvm/Demangle/ItaniumDemangle.h
++++ b/llvm/include/llvm/Demangle/ItaniumDemangle.h
+@@ -3110,25 +3110,35 @@ Node *AbstractManglingParser<Derived, Alloc>::parseLocalName(NameState *State) {
+     return make<LocalName>(Encoding, StringLitName);
+   }
+ 
+-  // The template parameters of the inner name are unrelated to those of the
+-  // enclosing context.
+-  SaveTemplateParams SaveTemplateParamsScope(this);
++  auto ParseEntity = [&]() -> Node * {
++    if (consumeIf('d')) {
++      parseNumber(true);
++      if (!consumeIf('_'))
++        return nullptr;
++      Node *N = getDerived().parseName(State);
++      if (N == nullptr)
++        return nullptr;
++      return make<LocalName>(Encoding, N);
++    }
+ 
+-  if (consumeIf('d')) {
+-    parseNumber(true);
+-    if (!consumeIf('_'))
+-      return nullptr;
+-    Node *N = getDerived().parseName(State);
+-    if (N == nullptr)
++    Node *Entity = getDerived().parseName(State);
++    if (Entity == nullptr)
+       return nullptr;
+-    return make<LocalName>(Encoding, N);
+-  }
++    First = parse_discriminator(First, Last);
++    return make<LocalName>(Encoding, Entity);
++  };
+ 
+-  Node *Entity = getDerived().parseName(State);
+-  if (Entity == nullptr)
+-    return nullptr;
+-  First = parse_discriminator(First, Last);
+-  return make<LocalName>(Encoding, Entity);
++  // When this is the name of an <encoding>, the template parameters of the
++  // entity are those that the rest of the <encoding> refers to, as they are for
++  // any other function name, so they must remain in scope. parseEncoding has
++  // already saved those of the enclosing context.
++  if (State != nullptr)
++    return ParseEntity();
++
++  // Otherwise the template parameters of the inner name are unrelated to those
++  // of the enclosing context.
++  SaveTemplateParams SaveTemplateParamsScope(this);
++  return ParseEntity();
+ }
+ 
+ // <unscoped-name> ::= <unqualified-name>
+@@ -3675,6 +3685,14 @@ AbstractManglingParser<Derived, Alloc>::parseNestedName(NameState *State) {
+           return nullptr; // Cannot have a prefix.
+         } else {
+           SoFar = S;
++          // A substitution for the template prefix of a constructor or a
++          // conversion operator still names one, so the <encoding> has no
++          // return type.
++          if (State && S->getKind() == Node::KNestedName) {
++            Node::Kind K = static_cast<NestedName *>(S)->Name->getKind();
++            if (K == Node::KCtorDtorName || K == Node::KConversionOperatorType)
++              State->CtorDtorConversion = true;
++          }
+           continue; // Do not push a new substitution.
+         }
+       }
+@@ -4878,6 +4896,12 @@ Node *AbstractManglingParser<Derived, Alloc>::parseExprPrimary() {
+     return nullptr;
+   }
+   case 'D':
++    if (consumeIf("Du"))
++      return getDerived().parseIntegerLiteral("char8_t");
++    if (consumeIf("Ds"))
++      return getDerived().parseIntegerLiteral("char16_t");
++    if (consumeIf("Di"))
++      return getDerived().parseIntegerLiteral("char32_t");
+     if (consumeIf("Dn") && (consumeIf('0'), consumeIf('E')))
+       return make<NameType>("nullptr");
+     return nullptr;
+diff --git a/llvm/include/llvm/Demangle/MicrosoftDemangle.h b/llvm/include/llvm/Demangle/MicrosoftDemangle.h
+--- a/llvm/include/llvm/Demangle/MicrosoftDemangle.h
++++ b/llvm/include/llvm/Demangle/MicrosoftDemangle.h
+@@ -197,6 +197,15 @@ private:
+   NodeArrayNode *demangleFunctionParameterList(std::string_view &MangledName,
+                                                bool &IsVariadic);
+   NodeArrayNode *demangleTemplateParameterList(std::string_view &MangledName);
++  TemplateParameterReferenceNode *
++  demangleMemberPointerArg(std::string_view &MangledName);
++  TypeNode *demangleTemplateArgValueType(std::string_view &MangledName);
++  Node *demangleTemplateArgValue(std::string_view &MangledName, TypeNode *Type);
++  Node *demangleTemplateArgSubobject(std::string_view &MangledName,
++                                     char ObjectCode);
++  SymbolNode *demangleTemplateArgSymbol(std::string_view &MangledName);
++  IdentifierNode *demangleTemplateArgMemberName(std::string_view &MangledName);
++  FloatLiteralNode *demangleFloatLiteral(std::string_view &MangledName);
+ 
+   std::pair<uint64_t, bool> demangleNumber(std::string_view &MangledName);
+   uint64_t demangleUnsigned(std::string_view &MangledName);
+diff --git a/llvm/include/llvm/Demangle/MicrosoftDemangleNodes.h b/llvm/include/llvm/Demangle/MicrosoftDemangleNodes.h
+--- a/llvm/include/llvm/Demangle/MicrosoftDemangleNodes.h
++++ b/llvm/include/llvm/Demangle/MicrosoftDemangleNodes.h
+@@ -265,6 +265,11 @@ enum class NodeKind {
+   PointerAuthQualifier,
+ 
+   IntegerLiteral,
++  FloatLiteral,
++  BracedValue,
++  LabeledValue,
++  Subobject,
++  AddressOf,
+ 
+   NodeArray,
+ 
+@@ -306,6 +311,11 @@ struct QualifiedNameNode;
+ struct TemplateParameterReferenceNode;
+ struct EncodedStringLiteralNode;
+ struct IntegerLiteralNode;
++struct FloatLiteralNode;
++struct BracedValueNode;
++struct LabeledValueNode;
++struct SubobjectNode;
++struct AddressOfNode;
+ struct RttiBaseClassDescriptorNode;
+ struct LocalStaticGuardVariableNode;
+ struct SymbolNode;
+@@ -668,6 +678,80 @@ struct IntegerLiteralNode : public Node {
+   bool IsNegative = false;
+ };
+ 
++struct FloatLiteralNode : public Node {
++  explicit FloatLiteralNode(double Value)
++      : Node(NodeKind::FloatLiteral), Value(Value) {}
++
++  void output(OutputBuffer &OB, OutputFlags Flags) const override;
++
++  static bool classof(const Node *N) {
++    return N->kind() == NodeKind::FloatLiteral;
++  }
++
++  double Value = 0;
++};
++
++// A class, union or array value used as a template argument, printed as its
++// type followed by its elements in braces, such as "struct S{int:1, int:2}" or
++// "char{97, 0}". For an array, Type is the element type.
++struct BracedValueNode : public Node {
++  BracedValueNode() : Node(NodeKind::BracedValue) {}
++
++  void output(OutputBuffer &OB, OutputFlags Flags) const override;
++
++  static bool classof(const Node *N) {
++    return N->kind() == NodeKind::BracedValue;
++  }
++
++  Node *Type = nullptr;
++  NodeArrayNode *Elements = nullptr;
++};
++
++// An element of a braced value that carries a label, which is either the type
++// of a class member ("int:1") or the name of the active member of a union
++// ("a:1").
++struct LabeledValueNode : public Node {
++  LabeledValueNode() : Node(NodeKind::LabeledValue) {}
++
++  void output(OutputBuffer &OB, OutputFlags Flags) const override;
++
++  static bool classof(const Node *N) {
++    return N->kind() == NodeKind::LabeledValue;
++  }
++
++  Node *Label = nullptr;
++  Node *Value = nullptr;
++};
++
++// A member or array element of a variable, printed after the variable, such
++// as "struct S x.m" or "int * x[2]". Member is null for an array element.
++struct SubobjectNode : public Node {
++  SubobjectNode() : Node(NodeKind::Subobject) {}
++
++  void output(OutputBuffer &OB, OutputFlags Flags) const override;
++
++  static bool classof(const Node *N) {
++    return N->kind() == NodeKind::Subobject;
++  }
++
++  Node *Object = nullptr;
++  IdentifierNode *Member = nullptr;
++  uint64_t Index = 0;
++};
++
++struct AddressOfNode : public Node {
++  explicit AddressOfNode(Node *Operand)
++      : Node(NodeKind::AddressOf), Operand(Operand) {}
++
++  void output(OutputBuffer &OB, OutputFlags Flags) const override;
++
++  static bool classof(const Node *N) {
++    return N->kind() == NodeKind::AddressOf;
++  }
++
++  Node *Operand = nullptr;
++};
++
+ struct RttiBaseClassDescriptorNode : public IdentifierNode {
+   RttiBaseClassDescriptorNode()
+       : IdentifierNode(NodeKind::RttiBaseClassDescriptor) {}
+diff --git a/llvm/include/llvm/Testing/Demangle/DemangleTestCases.inc b/llvm/include/llvm/Testing/Demangle/DemangleTestCases.inc
+--- a/llvm/include/llvm/Testing/Demangle/DemangleTestCases.inc
++++ b/llvm/include/llvm/Testing/Demangle/DemangleTestCases.inc
+@@ -29652,6 +29652,22 @@
+ {"_ZNV3$_35test9Ev", "$_3::test9() volatile"},
+ {"_ZN5Test8I3$_2EC1ES0_", "Test8<$_2>::Test8($_2)"},
+ {"_Z3fooIZN3BarC1EvE3$_0EvT_", "void foo<Bar::Bar()::$_0>(Bar::Bar()::$_0)"},
++{"_ZZ6directvENK3$_0clIfEEDaT_", "auto direct()::$_0::operator()<float>(float) const"},
++{"_ZZN2ns1C1mEvENK3$_0clIcEEDaT_", "auto ns::C::m()::$_0::operator()<char>(char) const"},
++{"_ZZ9twoparamsvENK3$_0clIiKcEEDaT_PT0_", "auto twoparams()::$_0::operator()<int, char const>(int, char const*) const"},
++{"_ZZ11constrainedvENK3$_0clIdEEDaT_Q3AnyIS1_E", "auto constrained()::$_0::operator()<double>(double) const requires Any<double>"},
++{"_ZZ10conversionvENK3$_0cvPFDaT_EIiEEv", "conversion()::$_0::operator auto (*)(int)<int>() const"},
++{"_ZZ1fiEd_NK3$_0clIiEEDaT_", "auto f(int)::$_0::operator()<int>(int) const"},
++{"_ZZ1fvENK1AclIiEEvT_", "void f()::A::operator()<int>(int) const"},
++{"_Z3RunIZZ6nestedvENK3$_0clIiEEDaT_EUlvE_Evv", "void Run<auto nested()::$_0::operator()<int>(int) const::'lambda'()>()"},
++{"_Z1fIiZ1gIcEvT_E1AEvT0_", "void f<int, void g<char>(char)::A>(void g<char>(char)::A)"},
++{"_Z1fIZ1gvE1AIiEEvT_", "void f<g()::A<int>>(g()::A<int>)"},
++{"_ZN1AC2IJZNS_C1IdEET_EUlvE_ZNS1_IdEES2_EUlvE0_EEEiDpT_", "A::A<A::A<double>(double)::'lambda'(), A::A<double>(double)::'lambda0'()>(int, A::A<double>(double)::'lambda'(), A::A<double>(double)::'lambda0'())"},
++{"_Z1hIJZN1BcvPT_IiEEvEUlvE_ZNS3_IiEEvEUlvE0_EEvDpT_", "void h<B::operator int*<int>()::'lambda'(), B::operator int*<int>()::'lambda0'()>(B::operator int*<int>()::'lambda'(), B::operator int*<int>()::'lambda0'())"},
++{"_Z1fITnDaLDs55EEvv", "void f<(char16_t)55>()"},
++{"_Z1fITnDaLDi55EEvv", "void f<(char32_t)55>()"},
++{"_Z1fITnDaLDu55EEvv", "void f<(char8_t)55>()"},
++{"_Z1fILDsn5EEvv", "void f<(char16_t)-5>()"},
+ {"_ZGVZN1N1gEvE1a", "guard variable for N::g()::a"},
+ {"_ZplRK1YRA100_P1X", "operator+(Y const&, X* (&) [100])"},
+ {"_Z1fno", "f(__int128, unsigned __int128)"},
+diff --git a/llvm/lib/Demangle/MicrosoftDemangle.cpp b/llvm/lib/Demangle/MicrosoftDemangle.cpp
+--- a/llvm/lib/Demangle/MicrosoftDemangle.cpp
++++ b/llvm/lib/Demangle/MicrosoftDemangle.cpp
+@@ -24,6 +24,7 @@
+ #include <array>
+ #include <cctype>
+ #include <cstdio>
++#include <cstring>
+ #include <optional>
+ #include <string_view>
+ #include <tuple>
+@@ -2336,7 +2337,6 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
+         return nullptr;
+     }
+ 
+-    TemplateParameterReferenceNode *TPRN = nullptr;
+     if (consumeFront(MangledName, "$$Y")) {
+       // Template alias
+       TP.N = demangleFullyQualifiedTypeName(MangledName);
+@@ -2349,82 +2349,37 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
+     } else if (startsWith(MangledName, "$1", "1", !IsAutoNTTP) ||
+                startsWith(MangledName, "$H", "H", !IsAutoNTTP) ||
+                startsWith(MangledName, "$I", "I", !IsAutoNTTP) ||
+-               startsWith(MangledName, "$J", "J", !IsAutoNTTP)) {
+-      // Pointer to member
+-      TP.N = TPRN = Arena.alloc<TemplateParameterReferenceNode>();
+-      TPRN->IsMemberPointer = true;
+-
++               startsWith(MangledName, "$J", "J", !IsAutoNTTP) ||
++               startsWith(MangledName, "$F", "F", !IsAutoNTTP) ||
++               startsWith(MangledName, "$G", "G", !IsAutoNTTP)) {
+       if (!IsAutoNTTP)
+         MangledName.remove_prefix(1); // Remove leading '$'
+-
+-      // 1 - single inheritance       <name>
+-      // H - multiple inheritance     <name> <number>
+-      // I - virtual inheritance      <name> <number> <number>
+-      // J - unspecified inheritance  <name> <number> <number> <number>
+-      char InheritanceSpecifier = MangledName.front();
+-      MangledName.remove_prefix(1);
+-      SymbolNode *S = nullptr;
+-      if (llvm::itanium_demangle::starts_with(MangledName, '?')) {
+-        S = parse(MangledName);
+-        if (Error || !S->Name) {
+-          Error = true;
+-          return nullptr;
+-        }
+-        memorizeIdentifier(S->Name->getUnqualifiedIdentifier());
+-      }
+-
+-      switch (InheritanceSpecifier) {
+-      case 'J':
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        DEMANGLE_FALLTHROUGH;
+-      case 'I':
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        DEMANGLE_FALLTHROUGH;
+-      case 'H':
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        DEMANGLE_FALLTHROUGH;
+-      case '1':
+-        break;
+-      default:
+-        DEMANGLE_UNREACHABLE;
+-      }
+-      TPRN->Affinity = PointerAffinity::Pointer;
+-      TPRN->Symbol = S;
++      TP.N = demangleMemberPointerArg(MangledName);
+     } else if (llvm::itanium_demangle::starts_with(MangledName, "$E?")) {
+       consumeFront(MangledName, "$E");
+       // Reference to symbol
+-      TP.N = TPRN = Arena.alloc<TemplateParameterReferenceNode>();
++      TemplateParameterReferenceNode *TPRN =
++          Arena.alloc<TemplateParameterReferenceNode>();
++      TP.N = TPRN;
+       TPRN->Symbol = parse(MangledName);
+       TPRN->Affinity = PointerAffinity::Reference;
+-    } else if (startsWith(MangledName, "$F", "F", !IsAutoNTTP) ||
+-               startsWith(MangledName, "$G", "G", !IsAutoNTTP)) {
+-      TP.N = TPRN = Arena.alloc<TemplateParameterReferenceNode>();
+-
+-      // Data member pointer.
++    } else if (startsWith(MangledName, "$2", "2", !IsAutoNTTP) ||
++               startsWith(MangledName, "$7", "7", !IsAutoNTTP) ||
++               startsWith(MangledName, "$A", "A", !IsAutoNTTP) ||
++               startsWith(MangledName, "$B", "B", !IsAutoNTTP)) {
++      // Class, union or floating-point value
+       if (!IsAutoNTTP)
+         MangledName.remove_prefix(1); // Remove leading '$'
+-      char InheritanceSpecifier = MangledName.front();
+-      MangledName.remove_prefix(1);
+-
+-      switch (InheritanceSpecifier) {
+-      case 'G':
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        DEMANGLE_FALLTHROUGH;
+-      case 'F':
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] =
+-            demangleSigned(MangledName);
+-        break;
+-      default:
+-        DEMANGLE_UNREACHABLE;
+-      }
+-      TPRN->IsMemberPointer = true;
+-
++      TP.N = demangleTemplateArgValue(MangledName, nullptr);
++    } else if (startsWith(MangledName, "$6", "6", !IsAutoNTTP) ||
++               startsWith(MangledName, "$C", "C", !IsAutoNTTP)) {
++      // Address of a member or array element of a variable
++      if (!IsAutoNTTP)
++        MangledName.remove_prefix(1); // Remove leading '$'
++      Node *Subobject = demangleTemplateArgSubobject(MangledName, '1');
++      if (Error)
++        return nullptr;
++      TP.N = Arena.alloc<AddressOfNode>(Subobject);
+     } else if (consumeFront(MangledName, "$0", "0", !IsAutoNTTP)) {
+       // Integral non-type template parameter
+       bool IsNegative = false;
+@@ -2452,6 +2407,323 @@ Demangler::demangleTemplateParameterList(std::string_view &MangledName) {
+   return nodeListToNodeArray(Arena, Head, Count);
+ }
+ 
++// <member-pointer-arg> ::= 1 <mangled-name>
++//                      ::= H [<mangled-name>] <number>
++//                      ::= I [<mangled-name>] <number> <number>
++//                      ::= J [<mangled-name>] <number> <number> <number>
++//                      ::= F <number> <number>
++//                      ::= G <number> <number> <number>
++TemplateParameterReferenceNode *
++Demangler::demangleMemberPointerArg(std::string_view &MangledName) {
++  TemplateParameterReferenceNode *TPRN =
++      Arena.alloc<TemplateParameterReferenceNode>();
++  TPRN->IsMemberPointer = true;
++
++  char InheritanceSpecifier = MangledName.front();
++  MangledName.remove_prefix(1);
++
++  // Data member pointer.
++  switch (InheritanceSpecifier) {
++  case 'G':
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    DEMANGLE_FALLTHROUGH;
++  case 'F':
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    return TPRN;
++  }
++
++  // Pointer to member function, or to a function or variable.
++  // 1 - single inheritance       <name>
++  // H - multiple inheritance     <name> <number>
++  // I - virtual inheritance      <name> <number> <number>
++  // J - unspecified inheritance  <name> <number> <number> <number>
++  if (llvm::itanium_demangle::starts_with(MangledName, '?')) {
++    TPRN->Symbol = demangleTemplateArgSymbol(MangledName);
++    if (Error)
++      return nullptr;
++  }
++
++  switch (InheritanceSpecifier) {
++  case 'J':
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    DEMANGLE_FALLTHROUGH;
++  case 'I':
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    DEMANGLE_FALLTHROUGH;
++  case 'H':
++    TPRN->ThunkOffsets[TPRN->ThunkOffsetCount++] = demangleSigned(MangledName);
++    DEMANGLE_FALLTHROUGH;
++  case '1':
++    break;
++  default:
++    DEMANGLE_UNREACHABLE;
++  }
++  TPRN->Affinity = PointerAffinity::Pointer;
++  return TPRN;
++}
++
++// A type in a template argument value is escaped as a template type argument
++// is, with $$B before an array type and $$C before a qualified type.
++TypeNode *
++Demangler::demangleTemplateArgValueType(std::string_view &MangledName) {
++  if (consumeFront(MangledName, "$$C"))
++    return demangleType(MangledName, QualifierMangleMode::Mangle);
++  consumeFront(MangledName, "$$B");
++  return demangleType(MangledName, QualifierMangleMode::Drop);
++}
++
++static bool isNonReferencePointer(const TypeNode *Type) {
++  return Type && Type->kind() == NodeKind::PointerType &&
++         static_cast<const PointerTypeNode *>(Type)->Affinity ==
++             PointerAffinity::Pointer;
++}
++
++// The value of a class-type template argument, or of one of its members. Type
++// is the type of the value when the mangling gives one, and only decides
++// whether the address of a variable prints as a pointer or as a reference.
++//
++// <value> ::= 0 <number>                          # integer
++//         ::= A <number>                          # float, as its bits
++//         ::= B <number>                          # double, as its bits
++//         ::= E <mangled-name>                    # variable or function
++//         ::= 5 <subobject> @                     # pointer to a subobject
++//         ::= 6 <subobject> <member-name> @       # reference to a member
++//         ::= C <subobject> 0 <number> @          # reference to an element
++//         ::= 8 <scope>* @ <member-name> @        # data member pointer
++//         ::= N                                   # null member pointer
++//         ::= <member-pointer-arg>                # member pointer
++//         ::= 2 <type> <member-value>* @          # class
++//         ::= 3 <type> (<value> @)* @             # array of <type>
++//         ::= 7 <type> [<member-name> <value>] @  # union
++//
++// <member-value> ::= <type> <value>  # scalar member
++//                ::= <value>         # base, or class, array or union member
++Node *Demangler::demangleTemplateArgValue(std::string_view &MangledName,
++                                          TypeNode *Type) {
++  if (MangledName.empty()) {
++    Error = true;
++    return nullptr;
++  }
++
++  switch (MangledName.front()) {
++  case '0': {
++    MangledName.remove_prefix(1);
++    bool IsNegative = false;
++    uint64_t Value = 0;
++    std::tie(Value, IsNegative) = demangleNumber(MangledName);
++    if (Error)
++      return nullptr;
++    return Arena.alloc<IntegerLiteralNode>(Value, IsNegative);
++  }
++
++  case 'A':
++  case 'B':
++    return demangleFloatLiteral(MangledName);
++
++  case 'E': {
++    MangledName.remove_prefix(1);
++    SymbolNode *Symbol = demangleTemplateArgSymbol(MangledName);
++    if (Error)
++      return nullptr;
++    if (isNonReferencePointer(Type))
++      return Arena.alloc<AddressOfNode>(Symbol);
++    return Symbol;
++  }
++
++  case '5': {
++    MangledName.remove_prefix(1);
++    Node *Subobject = demangleTemplateArgSubobject(MangledName, 'E');
++    if (Error || !consumeFront(MangledName, '@')) {
++      Error = true;
++      return nullptr;
++    }
++    return Arena.alloc<AddressOfNode>(Subobject);
++  }
++
++  case '6':
++  case 'C':
++    return demangleTemplateArgSubobject(MangledName, 'E');
++
++  case '8': {
++    MangledName.remove_prefix(1);
++    // The scopes come innermost first and end with '@', as they do after the
++    // unqualified name in an ordinary qualified name. The member name follows.
++    QualifiedNameNode *QN = demangleNameScopeChain(MangledName, nullptr);
++    if (Error)
++      return nullptr;
++    QN->Components->Nodes[QN->Components->Count - 1] =
++        demangleTemplateArgMemberName(MangledName);
++    if (Error || !consumeFront(MangledName, '@')) {
++      Error = true;
++      return nullptr;
++    }
++    return Arena.alloc<AddressOfNode>(QN);
++  }
++
++  case 'N': {
++    MangledName.remove_prefix(1);
++    NamedIdentifierNode *Null = Arena.alloc<NamedIdentifierNode>();
++    Null->Name = "nullptr";
++    return Null;
++  }
++
++  case 'F':
++  case 'G':
++  case 'H':
++  case 'I':
++  case 'J':
++    return demangleMemberPointerArg(MangledName);
++
++  case '2':
++  case '3':
++  case '7':
++    break;
++
++  default:
++    Error = true;
++    return nullptr;
++  }
++
++  char Kind = MangledName.front();
++  MangledName.remove_prefix(1);
++
++  BracedValueNode *Value = Arena.alloc<BracedValueNode>();
++  TypeNode *ValueType = demangleTemplateArgValueType(MangledName);
++  if (Error)
++    return nullptr;
++  Value->Type = ValueType;
++
++  NodeList *Head = nullptr;
++  NodeList **Current = &Head;
++  size_t Count = 0;
++  while (!consumeFront(MangledName, '@')) {
++    if (MangledName.empty() || (Kind == '7' && Count == 1)) {
++      Error = true;
++      return nullptr;
++    }
++
++    Node *Element = nullptr;
++    if (Kind == '3') {
++      // Array elements have the element type, and each one ends with '@'.
++      Element = demangleTemplateArgValue(MangledName, ValueType);
++      if (!Error && !consumeFront(MangledName, '@'))
++        Error = true;
++    } else if (Kind == '7') {
++      // The active member of a union, whose value has no type.
++      LabeledValueNode *Member = Arena.alloc<LabeledValueNode>();
++      Member->Label = demangleTemplateArgMemberName(MangledName);
++      if (!Error)
++        Member->Value = demangleTemplateArgValue(MangledName, nullptr);
++      Element = Member;
++    } else if (startsWithDigit(MangledName)) {
++      // No type comes before a class, array or union value. The parts of a
++      // Clang _Complex integer are integer values without a type, too.
++      Element = demangleTemplateArgValue(MangledName, nullptr);
++    } else {
++      LabeledValueNode *Member = Arena.alloc<LabeledValueNode>();
++      TypeNode *MemberType = demangleTemplateArgValueType(MangledName);
++      Member->Label = MemberType;
++      if (!Error)
++        Member->Value = demangleTemplateArgValue(MangledName, MemberType);
++      Element = Member;
++    }
++    if (Error)
++      return nullptr;
++
++    *Current = Arena.alloc<NodeList>();
++    (*Current)->N = Element;
++    Current = &(*Current)->Next;
++    ++Count;
++  }
++
++  Value->Elements = nodeListToNodeArray(Arena, Head, Count);
++  return Value;
++}
++
++// <subobject> ::= <object-code> <mangled-name>   # the variable itself
++//             ::= 6 <subobject> <member-name> @  # a member of it
++//             ::= C <subobject> 0 <number> @     # an array element of it
++//
++// The object code is 1 in a template argument and E in a class value.
++Node *Demangler::demangleTemplateArgSubobject(std::string_view &MangledName,
++                                              char ObjectCode) {
++  if (consumeFront(MangledName, ObjectCode))
++    return demangleTemplateArgSymbol(MangledName);
++
++  SubobjectNode *Subobject = Arena.alloc<SubobjectNode>();
++  if (consumeFront(MangledName, '6')) {
++    Subobject->Object = demangleTemplateArgSubobject(MangledName, ObjectCode);
++    if (!Error)
++      Subobject->Member = demangleTemplateArgMemberName(MangledName);
++  } else if (consumeFront(MangledName, 'C')) {
++    Subobject->Object = demangleTemplateArgSubobject(MangledName, ObjectCode);
++    if (!Error && !consumeFront(MangledName, '0'))
++      Error = true;
++    if (!Error)
++      Subobject->Index = demangleUnsigned(MangledName);
++  } else {
++    Error = true;
++  }
++
++  if (Error || !consumeFront(MangledName, '@')) {
++    Error = true;
++    return nullptr;
++  }
++  return Subobject;
++}
++
++SymbolNode *
++Demangler::demangleTemplateArgSymbol(std::string_view &MangledName) {
++  if (!llvm::itanium_demangle::starts_with(MangledName, '?')) {
++    Error = true;
++    return nullptr;
++  }
++  SymbolNode *Symbol = parse(MangledName);
++  if (Error || !Symbol->Name) {
++    Error = true;
++    return nullptr;
++  }
++  memorizeIdentifier(Symbol->Name->getUnqualifiedIdentifier());
++  return Symbol;
++}
++
++// The name of a class or union member in a template argument value. MSVC
++// spells these names out every time and does not memorize them for
++// back-referencing, so one never starts with a digit.
++IdentifierNode *
++Demangler::demangleTemplateArgMemberName(std::string_view &MangledName) {
++  if (startsWithDigit(MangledName) ||
++      llvm::itanium_demangle::starts_with(MangledName, '?')) {
++    Error = true;
++    return nullptr;
++  }
++  return demangleSimpleName(MangledName, /*Memorize=*/false);
++}
++
++FloatLiteralNode *
++Demangler::demangleFloatLiteral(std::string_view &MangledName) {
++  bool IsDouble = MangledName.front() == 'B';
++  MangledName.remove_prefix(1);
++
++  uint64_t Bits = demangleUnsigned(MangledName);
++  if (Error || (!IsDouble && Bits > UINT32_MAX)) {
++    Error = true;
++    return nullptr;
++  }
++
++  double Value;
++  if (IsDouble) {
++    std::memcpy(&Value, &Bits, sizeof(Value));
++  } else {
++    uint32_t FloatBits = static_cast<uint32_t>(Bits);
++    float FloatValue;
++    std::memcpy(&FloatValue, &FloatBits, sizeof(FloatValue));
++    Value = FloatValue;
++  }
++  return Arena.alloc<FloatLiteralNode>(Value);
++}
++
+ void Demangler::dumpBackReferences() {
+   std::printf("%d function parameter backreferences\n",
+               (int)Backrefs.FunctionParamCount);
+diff --git a/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp b/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
+--- a/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
++++ b/llvm/lib/Demangle/MicrosoftDemangleNodes.cpp
+@@ -13,6 +13,7 @@
+ #include "llvm/Demangle/MicrosoftDemangleNodes.h"
+ #include "llvm/Demangle/Utility.h"
+ #include <cctype>
++#include <cstdio>
+ #include <string>
+ 
+ using namespace llvm;
+@@ -198,6 +199,43 @@ void IntegerLiteralNode::output(OutputBuffer &OB, OutputFlags Flags) const {
+   OB << Value;
+ }
+ 
++void FloatLiteralNode::output(OutputBuffer &OB, OutputFlags Flags) const {
++  // undname prints these with "%f". The longest result, for the largest
++  // double, has 309 digits before the decimal point.
++  char Buffer[512];
++  int Length = std::snprintf(Buffer, sizeof(Buffer), "%f", Value);
++  if (Length > 0 && static_cast<size_t>(Length) < sizeof(Buffer))
++    OB << std::string_view(Buffer, Length);
++}
++
++void BracedValueNode::output(OutputBuffer &OB, OutputFlags Flags) const {
++  Type->output(OB, Flags);
++  OB << "{";
++  Elements->output(OB, Flags);
++  OB << "}";
++}
++
++void LabeledValueNode::output(OutputBuffer &OB, OutputFlags Flags) const {
++  Label->output(OB, Flags);
++  OB << ":";
++  Value->output(OB, Flags);
++}
++
++void SubobjectNode::output(OutputBuffer &OB, OutputFlags Flags) const {
++  Object->output(OB, Flags);
++  if (Member) {
++    OB << ".";
++    Member->output(OB, Flags);
++  } else {
++    OB << "[" << Index << "]";
++  }
++}
++
++void AddressOfNode::output(OutputBuffer &OB, OutputFlags Flags) const {
++  OB << "&";
++  Operand->output(OB, Flags);
++}
++
+ void TemplateParameterReferenceNode::output(OutputBuffer &OB,
+                                             OutputFlags Flags) const {
+   if (ThunkOffsetCount > 0)
+diff --git a/llvm/test/Demangle/invalid-manglings.test b/llvm/test/Demangle/invalid-manglings.test
+--- a/llvm/test/Demangle/invalid-manglings.test
++++ b/llvm/test/Demangle/invalid-manglings.test
+@@ -403,3 +403,38 @@
+ ; CHECK-NEXT: error: Invalid mangled name
+ 
+ ; End GH129970
++
++??$f2@$MPEAH661?gg@@3UG@@Ai@@v@@$MPEAH661?1@3U2@A3@4@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f2@$MPEAH661?gg@@3UG@@Ai@@v@@$MPEAH661?1@3U2@A3@4@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$S@$2UMP2@@PEQX@@H82@a@@PEQ2@H82@3@@@@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$S@$2UMP2@@PEQX@@H82@a@@PEQ2@H82@3@@@@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$S@$2UUU@@7TU@@a@00@7T2@301@@@@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$S@$2UUU@@7TU@@a@00@7T2@301@@@@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$S@$7TU@@a@00b@01@@@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$S@$7TU@@a@00b@01@@@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$SF@$ABAAAAAAAA@@@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$SF@$ABAAAAAAAA@@@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$S@$2UI@@H06
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$S@$2UI@@H06
++; CHECK-NEXT: error: Invalid mangled name
++
++??$f@U?$S@$2UA@@3D0GB@0GC@@@@@@@YAXXZ
++; CHECK-EMPTY:
++; CHECK-NEXT: ??$f@U?$S@$2UA@@3D0GB@0GC@@@@@@@YAXXZ
++; CHECK-NEXT: error: Invalid mangled name
+diff --git a/llvm/test/Demangle/ms-cxx20-nttp.test b/llvm/test/Demangle/ms-cxx20-nttp.test
+new file mode 100644
+--- /dev/null
++++ b/llvm/test/Demangle/ms-cxx20-nttp.test
+@@ -0,0 +1,280 @@
++; RUN: llvm-undname < %s | FileCheck %s
++
++; CHECK-NOT: Invalid mangled name
++
++; Class values. Each member that is not a class, array or union has its type, and MSVC
++; adds $M and the type before the value of an auto template parameter.
++
++??$f@U?$S@$2UI@@H06@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct I{int:7}>>(void)
++
++??$f@U?$S@$MUI@@2U1@H06@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct I{int:7}>>(void)
++
++??$f@U?$S@$2UI@@H0?6@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct I{int:-7}>>(void)
++
++??$f@U?$S@$2UI@@H0A@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct I{int:0}>>(void)
++
++??$f@U?$SI@$2UI@@H08@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SI<struct I{int:9}>>(void)
++
++??$f@U?$S@$2UE@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct E{}>>(void)
++
++??$f@U?$S@$MUE@@2U1@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct E{}>>(void)
++
++??$f@U?$S@$2UB@@_N00D0HI@_J0?4_K0?0@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct B{bool:1, char:120, __int64:-5, unsigned __int64:-1}>>(void)
++
++??$f@U?$S@$2UCH@@_S0GB@_W0GC@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct CH{char16_t:97, wchar_t:98}>>(void)
++
++??$f@U?$S@$2UCF@@$$CBH04@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct CF{int const:5}>>(void)
++
++??$f@U?$S@$2UNP@@$$T0A@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct NP{std::nullptr_t:0}>>(void)
++
++??$f@U?$S@$2UBF@@H00H01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct BF{int:1, int:2}>>(void)
++
++??$f@U?$S@$2U?$TI@H@ns@@H02@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct ns::TI<int>{int:3}>>(void)
++
++??$f@U?$S@$MU?$TI@H@ns@@2U12@H02@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct ns::TI<int>{int:3}>>(void)
++
++??$addr@$2UI@@H04@@@YAPEBUI@@XZ
++; CHECK: struct I const * __cdecl addr<struct I{int:5}>(void)
++
++??$f2@$2UI@@H00@$2U1@H00@@@YAXXZ
++; CHECK: void __cdecl f2<struct I{int:1}, struct I{int:1}>(void)
++
++??$f2@$MUI@@2U1@H00@$MU1@2U1@H00@@@YAXXZ
++; CHECK: void __cdecl f2<struct I{int:1}, struct I{int:1}>(void)
++
++?h@@YAXU?$S@$2UI@@H00@@@UI@@@Z
++; CHECK: void __cdecl h(struct S<struct I{int:1}>, struct I)
++
++; Base classes and members of class type.
++
++??$f@U?$S@$2UN@@2UI@@H00@H01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct N{struct I{int:1}, int:2}>>(void)
++
++??$f@U?$S@$2UD@@2UI@@H00@H01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct D{struct I{int:1}, int:2}>>(void)
++
++??$f@U?$S@$MUD@@2U1@2UI@@H00@H01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct D{struct I{int:1}, int:2}>>(void)
++
++??$f@U?$S@$2UDE@@2UE@@@H01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct DE{struct E{}, int:2}>>(void)
++
++??$f@U?$S@$2UNI@@2UI@@H00@2U2@H01@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct NI{struct I{int:1}, struct I{int:2}}>>(void)
++
++??$f@U?$S@$2UBig@@2U?$TI@H@ns@@H00@2UQ@3@H01@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct Big{struct ns::TI<int>{int:1}, struct ns::Q{int:2}}>>(void)
++
++; Arrays. The elements have the element type, and each ends with @.
++
++??$f@U?$S@$2UA@@3D0GB@@0GC@@0A@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct A{char{97, 98, 0}}>>(void)
++
++??$f@U?$S@$MUA@@2U1@3D0GB@@0GC@@0A@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct A{char{97, 98, 0}}>>(void)
++
++??$f@U?$S@$2UAA@@3$$BY01H3H00@01@@@3H02@03@@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct AA{int[2]{int{1, 2}, int{3, 4}}}>>(void)
++
++??$f@U?$S@$2UAS@@3UI@@2U2@H00@@2U2@H01@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct AS{struct I{struct I{int:1}, struct I{int:2}}}>>(void)
++
++??$f@U?$S@$2UEA@@3UE@@2U2@@@2U2@@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct EA{struct E{struct E{}, struct E{}}}>>(void)
++
++??$f@U?$S@$2UBA@@3_N00@0A@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct BA{bool{1, 0}}>>(void)
++
++??$f@U?$S@$2UFA@@3MADPIAAAAA@@AEAAAAAAA@@@3NBEAAIAAAAAAAAAAAA@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct FA{float{1.000000, 2.000000}, double{3.000000}}>>(void)
++
++??$f@U?$S@$MUPA@@2U1@3PEBHE?gc@@3HB@0A@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct PA{int const *{&int const gc, 0}}>>(void)
++
++; Unions, with and without an active member.
++
++??$f@U?$S@$7TU@@a@02@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<union U{a:3}>>(void)
++
++??$f@U?$S@$MTU@@7T1@a@02@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<union U{a:3}>>(void)
++
++??$f@U?$S@$7TU@@b@ADPMAAAAA@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<union U{b:1.500000}>>(void)
++
++??$f@U?$S@$7TUN@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<union UN{}>>(void)
++
++??$f@U?$S@$MTUN@@7T1@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<union UN{}>>(void)
++
++??$f@U?$S@$2UUF@@7TU@@a@03@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct UF{union U{a:4}}>>(void)
++
++??$f@U?$S@$2UUA@@3T<unnamed-type-u>@1@7T21@x@0A@@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct UA{union UA::<unnamed-type-u>{union UA::<unnamed-type-u>{x:0}}}>>(void)
++
++??$f@U?$S@$MUUU@@2U1@7TU@@a@00@7T2@a@01@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct UU{union U{a:1}, union U{a:2}}>>(void)
++
++; Floating-point values, as the bits of a float (A) or a double (B).
++
++??$f@U?$S@$2UFD@@MADPIAAAAA@NBMAAEAAAAAAAAAAAA@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct FD{float:1.000000, double:-2.500000}>>(void)
++
++??$f@U?$SF@$ADPAAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SF<0.500000>>(void)
++
++??$f@U?$SD@$BDPNAAAAAAAAAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SD<0.250000>>(void)
++
++??$f@U?$SD@$BIAAAAAAAAAAAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SD<-0.000000>>(void)
++
++??$f@U?$S@$MMADPMAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<1.500000>>(void)
++
++??$f@U?$S@$MNBMAAAAAAAAAAAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<-2.000000>>(void)
++
++??$f@U?$S@$MMAHPIAAAAA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<inf>>(void)
++
++??$f2@$MMADPIAAAAA@$MNBEAAAAAAAAAAAAAAA@@@YAXXZ
++; CHECK: void __cdecl f2<1.000000, 2.000000>(void)
++
++; Pointers and references. A pointer to a variable or function prints with &.
++
++??$f@U?$S@$2UP@@PEBH0A@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct P{int const *:0}>>(void)
++
++??$f@U?$S@$2UP@@PEBHE?g@@3HA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct P{int const *:&int g}>>(void)
++
++??$f@U?$S@$2UR@@AEBHE?g@@3HA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct R{int const &:int g}>>(void)
++
++??$f@U?$S@$2UFP@@P6AXXZ0A@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct FP{void (__cdecl *)(void):0}>>(void)
++
++??$f@U?$S@$2UFP@@P6AXXZE?fn@@YAXXZ@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct FP{void (__cdecl *)(void):&void __cdecl fn(void)}>>(void)
++
++??$f@U?$S@$2UP2@@PEBHE?g@@3HAPEBHE?2@3HA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct P2{int const *:&int g, int const *:&int g}>>(void)
++
++; Pointers and references to subobjects.
++
++??$f@U?$S@$2UP@@PEBH56E?gx@@3UX@@Ab@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct P{int const *:&struct X gx.b}>>(void)
++
++??$f@U?$S@$2UP@@PEBH5CE?garr@@3PAHA01@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct P{int const *:&int *garr[2]}>>(void)
++
++??$f@U?$S@$2UR@@AEBH6E?gi@@3UI@@Av@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct R{int const &:struct I gi.v}>>(void)
++
++??$f@U?$S@$MPEAH61?gx@@3UX@@Ab@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<&struct X gx.b>>(void)
++
++??$f@U?$S@$MPEAHC1?garr@@3PAHA01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<&int *garr[2]>>(void)
++
++??$f@U?$S@$MPEAH661?gg@@3UG@@Ai@@v@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<&struct G gg.i.v>>(void)
++
++??$f@U?$S@$MPEAHC61?gg@@3UG@@Aarr@@01@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<&struct G gg.arr[2]>>(void)
++
++??$f@U?$SP@$C1?garr@@3PAHA00@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SP<&int *garr[1]>>(void)
++
++??$f@U?$SR@$61?gi@@3UI@@Av@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SR<&struct I gi.v>>(void)
++
++??$f@U?$SR@$661?gg@@3UG@@Ai@@v@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SR<&struct G gg.i.v>>(void)
++
++??$f@U?$SR@$C61?gg@@3UG@@Aarr@@00@@@@@YAXXZ
++; CHECK: void __cdecl f<struct SR<&struct G gg.arr[1]>>(void)
++
++??$f2@$MPEAH661?gg@@3UG@@Ai@@v@@$MPEAH661?1@3U2@Ai@@v@@@@YAXXZ
++; CHECK: void __cdecl f2<&struct G gg.i.v, &struct G gg.i.v>(void)
++
++; Member pointers, by name, as null, and by their components.
++
++??$f@U?$S@$2UMP@@PEQX@@H82@b@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MP{int X::*:&X::b}>>(void)
++
++??$f@U?$S@$2UMP@@PEQX@@HN@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MP{int X::*:nullptr}>>(void)
++
++??$f@U?$S@$MUMP2@@2U1@PEQX@@H82@a@@PEQ2@H82@a@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MP2{int X::*:&X::a, int X::*:&X::a}>>(void)
++
++??$f@U?$S@$2UVMP@@PEQVD@@HF7A@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct VMP{int VD::*:{8, 0}}>>(void)
++
++??$f@U?$S@$2UVMP@@PEQVD@@HFA@?0@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct VMP{int VD::*:{0, -1}}>>(void)
++
++??$f@U?$S@$2UUMP@@PEQUNS@@HGA@A@?0@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct UMP{int UNS::*:{0, 0, -1}}>>(void)
++
++??$f@U?$S@$2UMF@@P8X@@EAAXXZE?m@2@QEAAXXZ@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MF{void (__cdecl X::*)(void):&public: void __cdecl X::m(void)}>>(void)
++
++??$f@U?$S@$2UMF@@P8X@@EAAXXZE??_92@$BA@AA@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MF{void (__cdecl X::*)(void):&[thunk]: __cdecl X::`vcall'{0, {flat}}}>>(void)
++
++??$f@U?$S@$2UMF@@P8X@@EAAXXZN@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MF{void (__cdecl X::*)(void):nullptr}>>(void)
++
++??$f@U?$S@$2UMIF@@P8MI@@EAAXXZE?h@2@QEAAXXZ@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MIF{void (__cdecl MI::*)(void):&public: void __cdecl MI::h(void)}>>(void)
++
++??$f@U?$S@$2UMIF@@P8MI@@EAAXXZHA@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct MIF{void (__cdecl MI::*)(void):{0}}>>(void)
++
++??$f@U?$S@$2UUMF@@P8UNS@@EAAXXZJA@A@?0@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct UMF{void (__cdecl UNS::*)(void):{0, 0, -1}}>>(void)
++
++; Clang extensions, which have no MSVC equivalent.
++
++??$f@U?$S@$2UVV@@2T?$__vector@M$03@__clang@@3MADPIAAAAA@@AEAAAAAAA@@AEAEAAAAA@@AEAIAAAAA@@@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct VV{union __clang::__vector<float, 4>{float{1.000000, 2.000000, 3.000000, 4.000000}}}>>(void)
++
++??$f@U?$S@$2UCI@@2U?$_Complex@H@__clang@@0A@0A@@@@@@@YAXXZ
++; CHECK: void __cdecl f<struct S<struct CI{struct __clang::_Complex<int>{0, 0}}>>(void)
++
++; A string literal held in a class template argument, used in the name of a
++; lambda in a function template, as MSVC and Clang mangle it.
++
++??$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z
++; CHECK: void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)
++
++??R<lambda_1>@?1???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@QEBA@XZ
++; CHECK: public: __cdecl `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1>::operator()(void) const
++
++??R<lambda_1>@?0???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@QEBA?A?<auto>@@XZ
++; CHECK: public: <auto> __cdecl `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`1'::<lambda_1>::operator()(void) const
++
++??R?$Func@V<lambda_1>@?1???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@@@QEAAXXZ
++; CHECK: public: void __cdecl Func<class `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1>>::operator()(void)
++
++??$?0AEAV<lambda_1>@?1???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@@?$Func@V<lambda_1>@?1???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@@@QEAA@AEAV<lambda_1>@?1???$Fetch@U?$Tagged@UData@@$2U?$FixedString@D$04@lib@@3D0GO@@0GB@@0GN@@0GF@@0A@@@@@@@@YAXPEAH@Z@@Z
++; CHECK: public: __cdecl Func<class `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1>>::Func<class `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1>><class `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1> &>(class `void __cdecl Fetch<struct Tagged<struct Data, struct lib::FixedString<char, 5>{char{110, 97, 109, 101, 0}}>>(int *)'::`2'::<lambda_1> &)

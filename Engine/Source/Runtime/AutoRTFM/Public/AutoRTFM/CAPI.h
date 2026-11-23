@@ -442,8 +442,8 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 	// autortfm_coverage_register_image(). A modular build therefore registers one
 	// per module, and a monolithic build registers one for the whole program.
 	//
-	// The compiler writes Version, Start, Stop and Bias, and zero-initializes the
-	// rest, which the runtime owns. Keeping the runtime's state in the record is
+	// The compiler writes Version, Start, Stop, Bias and Sentinel, and
+	// zero-initializes the rest, which the runtime owns. Keeping the runtime's state in the record is
 	// what lets an image register before the runtime is initialized, without an
 	// allocation. The layout is shared with EmitCoverageImage in the EpicClang
 	// AutoRTFM pass, so the two change together and Version is bumped.
@@ -459,6 +459,10 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 		// This image's displacement from a flag to the byte that records it, which
 		// the runtime publishes once it has mapped the image's coverage file.
 		int64_t* Bias;
+		// This image's sentinel flag, which lies in [Start, Stop) and which no
+		// probe ever marks. Its offset from Start is written into the image's
+		// coverage file, so that a reader can refuse a file in which it is set.
+		uint8_t* Sentinel;
 		// Runtime-owned intrusive list pointer.
 		struct autortfm_coverage_image* Next;
 		// Runtime-owned. The mapping of the coverage file that backs the flags.
@@ -474,6 +478,19 @@ UE_AUTORTFM_CRITICAL_INLINE void autortfm_unregister_open_to_closed_functions(au
 		struct autortfm_coverage_image* Image) AUTORTFM_NOEXCEPT;
 	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_coverage_unregister_image(
 		struct autortfm_coverage_image* Image) AUTORTFM_NOEXCEPT;
+
+	// Gives this process coverage files of its own, starting from every mark it
+	// has made so far. A process that forks does this in every child by itself,
+	// so that a child never marks its parent's files. A process brought back
+	// from a snapshot of another process's memory calls this once it is running,
+	// because it would otherwise mark the files of the process it was taken
+	// from. The files are made on the way into the next transaction. Does
+	// nothing in a build without coverage.
+	AUTORTFM_DISABLE UE_AUTORTFM_API void autortfm_coverage_reexport_images(void) AUTORTFM_NOEXCEPT;
+#else
+UE_AUTORTFM_CRITICAL_INLINE void autortfm_coverage_reexport_images(void) AUTORTFM_NOEXCEPT
+{
+}
 #endif
 
 #if UE_AUTORTFM_ENABLED

@@ -9,11 +9,13 @@
 
 extern "C" void AnExternalFunction();
 
-// The trampoline calls Function() then maybe_throw().
-// Sanitizer control is in the Function() body, not the trampoline.
+// The trampoline runs Function(), called or inlined, unrecorded, then
+// maybe_throw(). Sanitizer control is in the Function() body, not the trampoline.
 // CHECK-LABEL: void @__RTFM._Z8FunctionRc(
-// CHECK:       call void @_Z8FunctionRc
-// CHECK-NEXT:  call void @autortfm_maybe_throw()
+// CHECK-NOT:   autortfm_record_write
+// CHECK:       {{call void @(_Z8FunctionRc|AnExternalFunction)}}
+// CHECK-NOT:   autortfm_record_write
+// CHECK:       call void @autortfm_maybe_throw()
 // CHECK-NEXT:  ret
 AUTORTFM_OPEN_NO_VALIDATION void Function(char& X)
 {

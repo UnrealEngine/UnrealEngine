@@ -12,8 +12,10 @@
 
 #include "AutoRTFM.h"
 
-// CHECK:     "__RTFM.$lookup.External"
-// CHECK-NOT: "__RTFM.$lookup.autortfm_lookup_function"
+// The lookups go through the lookup wrapper, or through its cache where the
+// wrapper has been inlined.
+// CHECK:     {{"__RTFM.\$(lookup|cached_var).External"}}
+// CHECK-NOT: {{"__RTFM.\$(lookup|cached_var).autortfm_lookup_function"}}
 extern "C" void External();
 
 extern "C" void Function()

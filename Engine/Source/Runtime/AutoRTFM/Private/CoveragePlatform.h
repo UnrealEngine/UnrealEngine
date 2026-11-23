@@ -132,6 +132,11 @@ AUTORTFM_DISABLE void FlushView(uint8_t* View, uint64_t Size);
 // Does nothing where the platform cannot release it.
 AUTORTFM_DISABLE void ReleaseBitmapPages(uint8_t* Start, uint64_t Size);
 
+// Arranges for Prepare to run in the parent just before every fork, and for
+// Parent and Child to run just after it in the parent and in the child. Does
+// nothing where the platform has no fork.
+AUTORTFM_DISABLE void InstallForkHandlers(void (*Prepare)(), void (*Parent)(), void (*Child)());
+
 AUTORTFM_DISABLE inline uint64_t AlignUp(uint64_t Value, uint64_t Alignment)
 {
 	return (Value + Alignment - 1) / Alignment * Alignment;

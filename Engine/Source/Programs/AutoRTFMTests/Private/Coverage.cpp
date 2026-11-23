@@ -7,6 +7,11 @@
 #include "HAL/Platform.h"
 #include "Modules/ModuleManager.h"
 
+#if PLATFORM_LINUX
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 // Coverage tests look these functions up by name, so they have C linkage and are
 // never inlined.
 
@@ -14,6 +19,13 @@
 extern "C" FORCENOINLINE void AutoRTFMTestsCoverageCalled(int* Value)
 {
 	*Value += 1;
+}
+
+// Runs in closed context only in a forked child, so it is covered only in the
+// child's coverage files.
+extern "C" FORCENOINLINE void AutoRTFMTestsCoverageForkChild(int* Value)
+{
+	*Value += 4;
 }
 
 // Never called, so it is never covered.
@@ -70,3 +82,36 @@ TEST_CASE("Coverage.Reload")
 
 	REQUIRE(3 == Value);
 }
+
+#if PLATFORM_LINUX
+
+// Forks a child, which calls a function in closed context and exits. The child's
+// first transaction gives it coverage files of its own, starting from the
+// parent's marks. Run with an AUTORTFM_COVERAGE_FILE that spells ${PROCESS_ID},
+// the parent's files then lack AutoRTFMTestsCoverageForkChild and the child's
+// have it, along with everything the parent covered before the fork. Without
+// one, the child's files resolve to the parent's paths, so both mark the same
+// files and the parent's report covers the function too.
+TEST_CASE("Coverage.Fork")
+{
+	const pid_t Child = fork();
+	REQUIRE(Child >= 0);
+
+	if (Child == 0)
+	{
+		// The child leaves with _exit, so that it never runs the test framework's
+		// or the engine's exit handlers, which belong to the parent.
+		int Value = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFMTestsCoverageForkChild(&Value);
+		});
+		_exit(Value);
+	}
+
+	int Status = 0;
+	REQUIRE(Child == waitpid(Child, &Status, 0));
+	REQUIRE(WIFEXITED(Status));
+	REQUIRE(4 == WEXITSTATUS(Status));
+}
+#endif

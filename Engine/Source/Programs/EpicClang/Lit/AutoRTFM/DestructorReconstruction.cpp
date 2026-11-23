@@ -15,7 +15,7 @@ struct Cell
 };
 
 // CHECK-LABEL: define dso_local void @__RTFM.Reconstruct(
-// CHECK: call void @autortfm_record_write_4(ptr readonly %[[PTR:[^ )]+]])
+// CHECK: call void @autortfm_record_write_4(ptr {{[^%]*}}%[[PTR:[^ )]+]])
 // CHECK: store i32 1, ptr %[[PTR]]
 // CHECK: call void @_ZN4CellC2Ev(ptr {{.*}}%[[PTR]])
 // CHECK: call void @autortfm_maybe_throw()
