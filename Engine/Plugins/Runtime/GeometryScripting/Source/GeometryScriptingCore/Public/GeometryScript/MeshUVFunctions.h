@@ -565,6 +565,8 @@ public:
 	/**
 	* Recomputes UVs in the UV Channel for a Mesh based on different types of well-defined UV islands, such as existing UV islands, PolyGroups, 
 	* or a subset of the mesh based on a non-empty Selection.
+	* Islands that cannot be flattened, such as closed islands with the Conformal methods, keep their previous UVs
+	* and are reported in a warning.
 	*/
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, HidePin = "Debug"))
 	static UE_API UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
