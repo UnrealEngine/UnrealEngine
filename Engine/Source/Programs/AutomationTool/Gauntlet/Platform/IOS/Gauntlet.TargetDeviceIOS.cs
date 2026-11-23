@@ -295,6 +295,14 @@ namespace Gauntlet
 
 				DeviceFarmProvider?.CleanUpHostPairing(UUID);
 
+				// CleanUpHostPairing unpairs the device; without this, a cached bConnected=true on the
+				// static ConnectedDevices entry would let a later Connect() for this UUID in the same
+				// process short-circuit and report success without ever re-running 'manage pair'.
+				if (ConnectedDevices.ContainsKey(UUID))
+				{
+					ConnectedDevices[UUID].bConnected = false;
+				}
+
 				DisposedValue = true;
 			}
 		}
@@ -319,7 +327,25 @@ namespace Gauntlet
 			{
 				ConnectedDevices[UUID].bConnected = false;
 			}
+
+			LogBatteryDiagnostics("connect-failed");
 			return false;
+		}
+
+		/// <summary>Logs battery health/thermal state at a diagnostic moment (e.g. a connect failure), to correlate CoreDeviceError
+		/// connection drops against battery wear/temperature. No-op if the farm provider or Megazord data is unavailable.</summary>
+		private void LogBatteryDiagnostics(string Context)
+		{
+			IOSDeviceBatteryInfo BatteryInfo = DeviceFarmProvider?.QueryBatteryInfo(UUID);
+			if (BatteryInfo == null)
+			{
+				Log.Verbose("[{0}] No battery info available for device {1}", Context, UUID);
+				return;
+			}
+
+			Log.Info("[{0}] Battery diagnostics for device {1}: Level={2}%, TempC={3}, CycleCount={4}, Charging={5}, FullyCharged={6}, ExternalConnected={7}, DesignCapacityMah={8}",
+				Context, UUID, BatteryInfo.LevelPercent, BatteryInfo.TemperatureCelsius, BatteryInfo.CycleCount,
+				BatteryInfo.IsCharging, BatteryInfo.FullyCharged, BatteryInfo.ExternalConnected, BatteryInfo.DesignCapacityMah);
 		}
 
 		/// <summary>bForce bypasses the cached bConnected=true state to force a re-pair, e.g. after detecting a dropped CoreDevice tunnel.</summary>
@@ -417,7 +443,12 @@ namespace Gauntlet
 					// Parse JSON and validate connection immediately with fresh data
 					try
 					{
-						JsonDevice = JsonObject.Parse(File.ReadAllText(DetailsFile)).GetObjectField("result");
+						string DetailsJsonText = File.ReadAllText(DetailsFile);
+						// Full response, not just the few fields parsed below - keeps whatever else Apple
+						// reports (storage, thermal, etc.) available for diagnosing connection failures later.
+						Log.Verbose("Device info details for {0} (attempt {1}): {2}", UUID, attempt, DetailsJsonText);
+
+						JsonDevice = JsonObject.Parse(DetailsJsonText).GetObjectField("result");
 						Log.Verbose("Successfully retrieved device details for {0} on attempt {1}", UUID, attempt);
 
 						// Validate connection state immediately while data is fresh
@@ -475,6 +506,8 @@ namespace Gauntlet
 					ConnectedDevice Device = new ConnectedDevice(UUID, IOSMajorVersion, true);
 					ConnectedDevices.Add(UUID, Device);
 				}
+
+				LogBatteryDiagnostics("connect-succeeded");
 			}
 
 			return true;
@@ -543,9 +576,7 @@ namespace Gauntlet
 			// Patterns for apps that should NOT be uninstalled (supports wildcard matching via EndsWith)
 			List<string> AppAllowListPatterns = new List<string>
 			{
-				"WebDriverAgent.xctrunner",
-				"deviceControl.xctrunner",
-				"deviceControl"
+				"WebDriverAgent.xctrunner"
 			};
 			string AppOutput;
 			if (UseDeviceCtl)
