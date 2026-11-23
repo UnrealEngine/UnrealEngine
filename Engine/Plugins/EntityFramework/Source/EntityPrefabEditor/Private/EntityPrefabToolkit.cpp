@@ -6,6 +6,7 @@
 #include "Columns/EntityEditorWidgetColumns.h" // FHideEntityGuidsTag
 #include "Columns/EntityIdentificationColumns.h" // FEntityTag
 #include "Columns/VerseAccessSpecifierColumns.h"
+#include "Columns/WidgetDecoratorColumns.h" // FTedsTrackHoverTag
 #include "EditorViewportCommands.h"
 #include "EditorViewportTabContent.h"
 #include "MeshEntityComponent.h"
@@ -1568,7 +1569,10 @@ void FEntityPrefabToolkit::CreateHierarchyViewer()
 			.ListSelectionMode(EntityPrefabToolkitLocals::CVarUseMultiSelectInEntityPrefabEditor->GetBool() ? ESelectionMode::Multi : ESelectionMode::Single)
 			.AllowInvisibleItemSelection(true)
 			.AllowDragToScroll(true)
-			.ShowWires(true));
+			.ShowWires(true)
+			// Every row tracks hover (FTedsWidgetHoveredTag on its UI row, which references the row's item), so hovered entities can be found by query
+			.ConditionalUIRowTags(UE::Editor::DataStorage::FTedsConditionalUIRowTags().Add({ FTedsTrackHoverTag::StaticStruct() },
+				[](const UE::Editor::DataStorage::ICoreProvider&, UE::Editor::DataStorage::RowHandle) { return true; })));
 
 	HierarchyViewer->SetDropHandler(MakeUnique<EntityPrefabToolkitLocals::FEntityPrefabHierarchyDropHandler>(HierarchyViewer, GetEditorModeManager().GetEditorSelectionSet(), PrefabEditorScopeRow));
 
