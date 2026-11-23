@@ -4,12 +4,14 @@ UIMCP_TEST_LIVE_TARGET (an engine process, such as an editor in -game mode with 
 session details; trace_target_status reports its tail, channels and presets; trace_start traces it to a file, with the
 channels it turned on, and refuses a second start; trace_channels, trace_pause, trace_resume and trace_bookmark act on
 that trace; trace_stop ends it, turns channels off and loads the file; trace_start to a trace server (a TCP listener of
-this script) sends the trace there, and trace_stop ends the connection; trace_start to the MCP recorder has the target
-send its trace to the daemon, which writes it to a file, and trace_stop waits for the file and loads it; a relative path
-goes under the target's Profiling folder, and stopping a paused trace warns that its paused channels stay off; the
-daemon's shutdown stops a recorder trace first, so its file is complete; once the target is gone, it drops out of the
-list and the daemon forgets it. Heavy (an editor takes tens of seconds to start). Any platform with such a target and UDP
-multicast between the processes."""
+this script) sends the trace there, and trace_stop ends the connection (with store_port, it asks the store on that port);
+trace_stop's auto_open finds a trace sent to the UnrealTraceServer on this computer (the one the target's engine starts
+as it starts; skipped when no store answers) in its store and loads it, and the trace is then deleted from the store;
+trace_start to the MCP recorder has the target send its trace to the daemon, which writes it to a file, and trace_stop
+waits for the file and loads it; a relative path goes under the target's Profiling folder, and stopping a paused trace
+warns that its paused channels stay off; the daemon's shutdown stops a recorder trace first, so its file is complete;
+once the target is gone, it drops out of the list and the daemon forgets it. Heavy (an editor takes tens of seconds to
+start). Any platform with such a target and UDP multicast between the processes."""
 import atexit
 import os
 import shlex
@@ -19,8 +21,8 @@ import threading
 import time
 import uuid
 
-from common import (INIT, IS_WINDOWS, LIVE_TARGET, Proxy, check, daemon_log, env_for, fresh_state, info, need, report,
-                    require_exe, section, skip, stop_daemons, tool_json, wait_until)
+from common import (INIT, IS_WINDOWS, LIVE_TARGET, Proxy, check, daemon_log, delete_file, env_for, fresh_state,
+                    info, need, report, require_exe, section, skip, stop_daemons, tool_json, wait_until)
 
 require_exe()
 if not LIVE_TARGET:
@@ -168,38 +170,105 @@ check(failed and "not tracing" in idle_pause.get("error", ""),
       f"and so is trace_pause, which would mute the channels of its next trace ({idle_pause.get('error', '')[:100]})")
 
 section("trace_start to a trace server sends the trace there, and trace_stop ends that connection")
-listener = socket.socket()
-listener.bind(("127.0.0.1", 0))
-listener.listen(1)
-listener.settimeout(60)
+
+
+def listen_as_trace_server():
+    """A TCP listener of this script on 127.0.0.1, doing a trace server's first step: it takes the target's connection and
+    reads it to its end. Returns the listener and what it received."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(60)
+    received = {"bytes": 0, "eof": False}
+
+    def drain():
+        try:
+            connection, _ = listener.accept()
+        except OSError:
+            return
+        with connection:
+            while True:
+                data = connection.recv(65536)
+                if not data:
+                    received["eof"] = True
+                    return
+                received["bytes"] += len(data)
+
+    threading.Thread(target=drain, daemon=True).start()
+    return listener, received
+
+
+listener, received = listen_as_trace_server()
 port = listener.getsockname()[1]
-received = {"bytes": 0, "eof": False}
-
-
-def drain():
-    """A trace server's first step: take the target's connection and read it to its end."""
-    try:
-        connection, _ = listener.accept()
-    except OSError:
-        return
-    with connection:
-        while True:
-            data = connection.recv(65536)
-            if not data:
-                received["eof"] = True
-                return
-            received["bytes"] += len(data)
-
-
-threading.Thread(target=drain, daemon=True).start()
 started, failed = call("trace_start", {"destination": "host", "host": f"127.0.0.1:{port}", "channels": ["cpu"]})
 check(not failed and started.get("destination") == "host" and started.get("endpoint", "").endswith(f":{port}")
       and wait_until(lambda: received["bytes"] > 0, 10),
       f"trace_start sends the trace to host:port ({started.get('endpoint')}, {received['bytes']} bytes received)")
 stopped, failed = call("trace_stop", {"auto_open": True})
-check(not failed and stopped.get("destination") == "host" and stopped.get("open_error") and wait_until(lambda: received["eof"], 15),
-      f"trace_stop ends the connection, and says why it cannot open the trace ({received['bytes']} bytes; {stopped.get('open_error', '')[:80]})")
+# The store on this computer answers that it receives no such trace (after looking for up to 2 s, in case the trace has
+# just started), or no store answers. Not a timeout, or any other failure to ask.
+open_error = stopped.get("open_error", "")
+check(not failed and stopped.get("destination") == "host" and ("receives no trace" in open_error or "No trace store answered" in open_error)
+      and "store" not in stopped and wait_until(lambda: received["eof"], 15),
+      f"trace_stop ends the connection, and says why it cannot open the trace: no trace store has it ({received['bytes']} bytes; {open_error[:120]})")
 listener.close()
+
+section("trace_stop's store_port names the port of the trace server's store")
+listener, received = listen_as_trace_server()
+port = listener.getsockname()[1]
+with socket.socket() as unused:
+    unused.bind(("127.0.0.1", 0))
+    no_store_port = unused.getsockname()[1]  # Free once closed: nothing listens on it.
+started, failed = call("trace_start", {"destination": "host", "host": f"127.0.0.1:{port}", "channels": ["cpu"]})
+check(not failed and wait_until(lambda: received["bytes"] > 0, 10),
+      f"trace_start sends a trace to the script's listener again ({started.get('endpoint')}, {received['bytes']} bytes received)")
+stopped, failed = call("trace_stop", {"auto_open": True, "store_port": no_store_port})
+open_error = stopped.get("open_error", "")
+check(not failed and stopped.get("stopped") and f"No trace store answered at 127.0.0.1:{no_store_port}." in open_error
+      and "store" not in stopped and wait_until(lambda: received["eof"], 15),
+      f"trace_stop with store_port asks the store on that port, where none answers, and stops the trace ({open_error[:120]})")
+listener.close()
+
+section("trace_stop's auto_open finds a trace sent to the UnrealTraceServer on this computer in its store, and loads it once the server has closed its file")
+
+
+def store_answers():
+    try:
+        with socket.create_connection(("127.0.0.1", 1989), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+# The script starts no trace server: an engine process starts one as it starts (FTraceAuxiliary::Initialize), unless
+# told not to (-notraceserver, -buildmachine), and replaces an older one that runs.
+if not store_answers():
+    info("skipped: no UnrealTraceServer store answers on 127.0.0.1:1989 (the target's engine starts a trace server as it "
+         "starts, unless -notraceserver or -buildmachine)")
+else:
+    section_began = time.time()
+    started, failed = call("trace_start", {"destination": "host", "host": "127.0.0.1", "channels": ["cpu"]})
+    check(not failed and started.get("destination") == "host" and started.get("endpoint") == "127.0.0.1",
+          f"trace_start sends the trace to the trace server ({started.get('endpoint')}; {str(started.get('error', ''))[:120]})")
+    time.sleep(1)  # A second of frames in the trace.
+    stopped, failed = call("trace_stop", {"auto_open": True}, timeout=300)
+    store = stopped.get("store") or {}
+    opened = stopped.get("opened") or {}
+    store_file = store.get("file") or ""
+    check(not failed and stopped.get("destination") == "host" and store.get("address") == "127.0.0.1:1989"
+          and store.get("on_this_computer") is True and store.get("receiving") is False and store.get("trace_id")
+          and os.path.isfile(store_file),
+          f"trace_stop finds the trace in the server's store, and waits for the server to close its file ({store or str(stopped)[:200]})")
+    check(opened.get("session_id") and same_path(opened.get("file"), store_file) and (opened.get("game_frame_count") or 0) > 0,
+          f"and auto_open loads that file ({opened.get('session_id')}, {opened.get('game_frame_count')} game frames; {stopped.get('open_error', '')})")
+    # The trace is this script's: closed, then deleted from the store, which drops the traces whose files go. Only a file
+    # written since this section began is deleted, in case the store gave another trace's.
+    rid += 1
+    p.tool(rid, "call_tool", {"toolset_name": "trace-session", "tool_name": "trace_close", "arguments": {"session_id": opened.get("session_id") or ""}}, timeout=60)
+    if store_file and store.get("on_this_computer") and os.path.isfile(store_file):
+        is_new = os.path.getmtime(store_file) >= section_began - 2
+        check(is_new and wait_until(lambda: delete_file(store_file), 10),
+              f"the trace, a file the trace server wrote during this section, is deleted from its store ({store_file})")
 
 section("trace_start to the MCP recorder writes the trace to a file on this computer; trace_stop closes the file and loads it")
 recorder_path = os.path.join(state, f"live_target_recorder_{instance_id[:8]}")
