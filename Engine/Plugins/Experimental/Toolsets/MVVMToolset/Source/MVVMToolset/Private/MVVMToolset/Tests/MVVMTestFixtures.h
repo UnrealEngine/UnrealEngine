@@ -8,6 +8,13 @@
 
 class UTexture2D;
 
+UENUM()
+enum class EMVVMTestConversionMode : uint8
+{
+	First,
+	Second,
+};
+
 /**
  * Minimal ViewModel for use as a custom parent class in CreateViewModel tests.
  * Lets tests verify that CreateViewModel respects a non-default parent class
@@ -94,4 +101,8 @@ public:
 	/** The input of K2Node_LoadAssets, whose array result can't feed a setter of one object. */
 	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
 	TArray<TSoftObjectPtr<UObject>> SoftObjects;
+
+	/** An enum class, which no one-input conversion function takes but K2Node_GenericToText converts to text. */
+	UPROPERTY(BlueprintReadWrite, FieldNotify, Category = "Test")
+	EMVVMTestConversionMode Mode = EMVVMTestConversionMode::First;
 };
