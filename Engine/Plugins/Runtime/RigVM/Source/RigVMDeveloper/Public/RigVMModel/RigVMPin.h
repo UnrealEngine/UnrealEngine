@@ -226,7 +226,14 @@ public:
 	UE_API bool IsDefinedAsInputVariable() const;
 
 	// Returns the description of the input variable
-	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const; 
+	UE_API FRigVMGraphVariableDescription GetInputVariableDescription() const;
+
+	/**
+	 * Returns true if the node can write through this pin into whatever is linked into it.
+	 * That is a non-constant IO pin, or a non-constant input variable pin unless the node is a call to a pure function.
+	 * Pure functions use this to keep non-local data from reaching a writable reference.
+	 */
+	UE_API bool IsWritableReference() const;
 
 	// Returns true if the pin should be watched
 	UFUNCTION(BlueprintCallable, Category = RigVMPin)
