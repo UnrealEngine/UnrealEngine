@@ -2616,7 +2616,11 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 						if (ToolKit)
 						{
 							ToolKit->bViewsNeedRefresh = true;
-							ToolKit->GraphEditor->NotifyGraphChanged();
+							// the graph editor can be gone by the time the evaluation completes (editor closed or widget rebuilt)
+							if (ToolKit->GraphEditor)
+							{
+								ToolKit->GraphEditor->NotifyGraphChanged();
+							}
 						}
 						if (TSharedPtr<const FDataflowNode> Node = WeakNode.Pin())
 						{
