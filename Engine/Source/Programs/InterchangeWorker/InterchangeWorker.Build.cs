@@ -7,6 +7,7 @@ public class InterchangeWorker : ModuleRules
 {
 	public InterchangeWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		if (Target.Platform != UnrealTargetPlatform.Win64 &&
 			Target.Platform != UnrealTargetPlatform.Linux &&
 			Target.Platform != UnrealTargetPlatform.Mac)

@@ -7,6 +7,7 @@ public class DatasmithCADWorker : ModuleRules
 {
 	public DatasmithCADWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(

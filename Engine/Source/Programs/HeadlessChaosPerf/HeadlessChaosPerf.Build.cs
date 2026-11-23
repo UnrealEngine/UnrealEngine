@@ -9,6 +9,7 @@ public class HeadlessChaosPerf : ModuleRules
 {
 	public HeadlessChaosPerf(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 
 		SetupModulePhysicsSupport(Target);

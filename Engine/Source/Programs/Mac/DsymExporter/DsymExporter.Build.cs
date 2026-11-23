@@ -6,6 +6,7 @@ public class DsymExporter : ModuleRules
 {
 	public DsymExporter( ReadOnlyTargetRules Target ) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateIncludePathModuleNames.Add( "Launch" );
 		bRequiresPlatformSDK = true;
 	

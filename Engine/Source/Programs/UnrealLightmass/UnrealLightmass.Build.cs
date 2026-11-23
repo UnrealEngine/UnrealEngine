@@ -7,6 +7,7 @@ public class UnrealLightmass : ModuleRules
 {
 	public UnrealLightmass(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bRequiresPlatformSDK = true;
 
 		PublicIncludePathModuleNames.Add("Launch");

@@ -7,6 +7,7 @@ public class NvdbgGenerator : ModuleRules
 {
 	public NvdbgGenerator(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PrivateIncludePathModuleNames.AddRange(new string[] {

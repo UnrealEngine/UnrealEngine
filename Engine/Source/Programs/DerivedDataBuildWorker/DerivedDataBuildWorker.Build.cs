@@ -6,6 +6,7 @@ public class DerivedDataBuildWorker : ModuleRules
 {
 	public DerivedDataBuildWorker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 		PublicIncludePathModuleNames.Add("DerivedDataCache");
 

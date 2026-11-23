@@ -6,6 +6,7 @@ public class LocResChunker : ModuleRules
 {
 	public LocResChunker(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PublicIncludePathModuleNames.Add("Launch");

@@ -7,6 +7,7 @@ public class ShaderSymbolTool : ModuleRules
 {
 	public ShaderSymbolTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PublicIncludePathModuleNames.Add("Launch");

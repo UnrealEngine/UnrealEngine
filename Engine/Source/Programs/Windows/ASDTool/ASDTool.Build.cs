@@ -7,6 +7,7 @@ public class ASDTool : ModuleRules
 {
 	public ASDTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PrivateIncludePathModuleNames.AddRange(new string[] {

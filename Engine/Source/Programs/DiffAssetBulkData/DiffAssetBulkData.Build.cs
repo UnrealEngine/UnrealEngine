@@ -6,6 +6,7 @@ public class DiffAssetBulkData : ModuleRules
 {
 	public DiffAssetBulkData(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

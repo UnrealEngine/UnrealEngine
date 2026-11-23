@@ -6,6 +6,7 @@ public class UnrealAtoS : ModuleRules
 {
 	public UnrealAtoS( ReadOnlyTargetRules Target ) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateIncludePathModuleNames.Add( "Launch" );
 		bRequiresPlatformSDK = true;
 	

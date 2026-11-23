@@ -6,6 +6,7 @@ public class VerseCmd : ModuleRules
 {
 	public VerseCmd(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bForceIncludeTestsFolder = true;
 		
 		SetupVerse("/Verse.org/Verse", VerseScope.PublicAPI);

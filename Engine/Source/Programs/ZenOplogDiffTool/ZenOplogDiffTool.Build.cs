@@ -6,6 +6,7 @@ public class ZenOplogDiffTool : ModuleRules
 {
 	public ZenOplogDiffTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 		PrivateDependencyModuleNames.Add("ApplicationCore");
 		PrivateDependencyModuleNames.Add("Core");

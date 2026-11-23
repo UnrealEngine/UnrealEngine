@@ -7,6 +7,7 @@ public class VerseTestScriptCmd : ModuleRules
 {
 	public VerseTestScriptCmd(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		if (Target.Platform == UnrealTargetPlatform.Android)
 		{
 			// Core's UPL must run before the low level tests' UPL, which wipes the Java sources Core's adds.

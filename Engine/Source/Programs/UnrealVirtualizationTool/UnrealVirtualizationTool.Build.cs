@@ -6,6 +6,7 @@ public class UnrealVirtualizationTool : ModuleRules
 {
 	public UnrealVirtualizationTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

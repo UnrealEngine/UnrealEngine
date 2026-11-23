@@ -6,6 +6,7 @@ public class CSVToTelemetry : ModuleRules
 {
 	public CSVToTelemetry(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		PublicIncludePathModuleNames.Add("Launch");
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

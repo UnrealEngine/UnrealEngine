@@ -6,6 +6,7 @@ public class DerivedDataTool : ModuleRules
 {
 	public DerivedDataTool(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PublicIncludePathModuleNames.Add("Launch");

@@ -7,6 +7,7 @@ public class VerseRuntimeTests : ModuleRules
 {
 	public VerseRuntimeTests(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		SetupVerse("/Verse.org/Tests/VerseRuntimeTests", VerseScope.InternalAPI);
 
 		PublicIncludePathModuleNames.Add("Launch");

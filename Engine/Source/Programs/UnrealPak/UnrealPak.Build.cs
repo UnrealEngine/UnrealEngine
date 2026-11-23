@@ -6,6 +6,7 @@ public class UnrealPak : ModuleRules
 {
 	public UnrealPak(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		bTreatAsEngineModule = true;
 
 		PublicIncludePathModuleNames.Add("Launch");

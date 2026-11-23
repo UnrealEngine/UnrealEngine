@@ -7,6 +7,7 @@ public class VerseCLR : ModuleRules
 {
 	public VerseCLR(ReadOnlyTargetRules Target) : base(Target)
 	{
+		PrivateDependencyModuleNames.Add("MainLoop");
 		SetupVerse("/Verse.org/VerseCLR", VerseScope.PublicAPI);
 
 		PublicIncludePathModuleNames.Add("Launch");
