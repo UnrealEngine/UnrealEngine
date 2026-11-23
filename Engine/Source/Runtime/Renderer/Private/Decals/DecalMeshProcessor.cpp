@@ -1,43 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "RHI.h"
-#include "HitProxies.h"
-#include "Shader.h"
-#include "SceneUtils.h"
-#include "RHIStaticStates.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "MaterialShaderType.h"
-#include "MeshMaterialShader.h"
-#include "ShaderBaseClasses.h"
-#include "DepthRendering.h"
-#include "Decals/DecalRenderingCommon.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DebugViewModeHelpers.h"
 #include "Decals/DecalRendering.h"
-#include "SceneRendering.h"
-#include "ScenePrivate.h"
-#include "UnrealEngine.h"
-#include "DebugViewModeRendering.h"
-#include "MeshPassProcessor.inl"
-#include "SimpleMeshDrawCommandPass.h"
-#include "ComponentRecreateRenderStateContext.h"
-#include "PSOPrecacheSettings.h"
+#include "Decals/DecalRenderingCommon.h"
 #include "Decals/DecalSceneExtension.h"
 #include "LocalVertexFactory.h"
-#include "SceneProxies/DecalSceneProxy.h"
+#include "MaterialDomain.h"
+#include "MaterialShaderType.h"
+#include "MaterialShared.h"
+#include "MeshMaterialShader.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
 #include "MobileBasePassRendering.h"
-#include "SceneProxies/SkyLightSceneProxy.h"
-#include "Materials/Material.h"
-#include "DataDrivenShaderPlatformInfo.h"
+#include "PostProcess/SceneRenderTargets.h"
+#include "PSOPrecacheSettings.h"
 #include "ReadOnlyCVARCache.h"
 #include "ReflectionEnvironmentSceneExtension.h"
-
-static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
-	TEXT("r.ParallelMeshDecal"),
-	1,
-	TEXT("Toggles parallel mesh decal rendering. Parallel rendering must be enabled for this to have an effect."),
-	ECVF_RenderThreadSafe
-);
+#include "RenderUtils.h"
+#include "RHIGlobals.h"
+#include "RHIStaticStates.h"
+#include "ScenePrivate.h"
+#include "SceneProxies/DecalSceneProxy.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
 
 static constexpr uint32 GetMeshDecalStencilRef()
 {
@@ -441,7 +428,7 @@ private:
 		const EDecalRenderStage InDecalRenderStage,
 		TArray<FPSOPrecacheData>& OutPSOInitializers);
 
-	void CollectDeferredDecalMeshPSOInitializers(
+	void CollectMeshDecalPSOInitializers(
 		const FSceneTexturesConfig& SceneTexturesConfig,
 		const FPSOPrecacheVertexFactoryData& VertexFactoryData,
 		const FPSOPrecacheParams& PreCacheParams,
@@ -455,10 +442,6 @@ private:
 	const EDecalRenderTargetMode RenderTargetMode;
 	const EShadingPath MeshPassShadingPath;
 };
-
-IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(DeferredDecals);
-IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDeferredDecalUniformParameters, "DeferredDecal", DeferredDecals);
-
 
 FMeshDecalMeshProcessor::FMeshDecalMeshProcessor(const FScene* Scene, 
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -707,7 +690,7 @@ void FMeshDecalMeshProcessor::CollectProjectedDecalPSOInitializers(
 	Shaders.TryGetPixelShader(PassShaders.PixelShader);
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	GetDeferredDecalRenderTargetsInfo(InSceneTexturesConfig, LocalRenderTargetMode, RenderTargetsInfo);
+	GetDecalRenderTargetsInfo(InSceneTexturesConfig, LocalRenderTargetMode, RenderTargetsInfo);
 
 	uint8 SubpassIndex = 0;
 	ESubpassHint SubpassHint = ESubpassHint::None;
@@ -739,7 +722,7 @@ void FMeshDecalMeshProcessor::CollectProjectedDecalPSOInitializers(
 	}
 }
 
-void FMeshDecalMeshProcessor::CollectDeferredDecalMeshPSOInitializers(	
+void FMeshDecalMeshProcessor::CollectMeshDecalPSOInitializers(	
 	const FSceneTexturesConfig& SceneTexturesConfig,
 	const FPSOPrecacheVertexFactoryData& VertexFactoryData,
 	const FPSOPrecacheParams& PreCacheParams,
@@ -784,7 +767,7 @@ void FMeshDecalMeshProcessor::CollectDeferredDecalMeshPSOInitializers(
 	Shaders.TryGetPixelShader(MeshDecalPassShaders.PixelShader);
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
-	GetDeferredDecalRenderTargetsInfo(SceneTexturesConfig, LocalRenderTargetMode, RenderTargetsInfo);
+	GetDecalRenderTargetsInfo(SceneTexturesConfig, LocalRenderTargetMode, RenderTargetsInfo);
 
 	uint8 SubpassIndex = 0;
 	ESubpassHint SubpassHint = ESubpassHint::None;
@@ -848,31 +831,31 @@ void FMeshDecalMeshProcessor::CollectPSOInitializers(
 		CollectProjectedDecalPSOInitializers(SceneTexturesConfig, VertexFactoryData, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
 		
 		// Collect decal mesh PSOs
-		CollectDeferredDecalMeshPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
+		CollectMeshDecalPSOInitializers(SceneTexturesConfig, VertexFactoryData, PreCacheParams, Material, DecalBlendDesc, LocalDecalRenderStage, PSOInitializers);
 	}
 }
 
-FMeshPassProcessor* CreateMeshDecalDBufferMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalDBufferMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::DBuffer, EShadingPath::Deferred, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColorAndGBuffer, EShadingPath::Deferred, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferNoNormalMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferNoNormalMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColorAndGBufferNoNormal, EShadingPath::Deferred, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalSceneColorMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorMeshProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColor, EShadingPath::Deferred, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalAmbientOcclusionProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalAmbientOcclusionProcessor(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::AmbientOcclusion, EShadingPath::Deferred, InDrawListContext);
 }
@@ -883,22 +866,22 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MeshDecal_SceneColorAndGBufferNoNorm
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MeshDecal_SceneColor, CreateMeshDecalSceneColorMeshProcessor, EShadingPath::Deferred, EMeshPass::MeshDecal_SceneColor, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(MeshDecal_AmbientOcclusion, CreateMeshDecalAmbientOcclusionProcessor, EShadingPath::Deferred, EMeshPass::MeshDecal_AmbientOcclusion, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 
-FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColorAndGBuffer, EShadingPath::Mobile, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferNoNormalMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorAndGBufferNoNormalMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColorAndGBufferNoNormal, EShadingPath::Mobile, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalSceneColorMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalSceneColorMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::SceneColor, EShadingPath::Mobile, InDrawListContext);
 }
 
-FMeshPassProcessor* CreateMeshDecalDBufferMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
+static FMeshPassProcessor* CreateMeshDecalDBufferMeshProcessor_Mobile(ERHIFeatureLevel::Type FeatureLevel, const FScene* Scene, const FSceneView* InViewIfDynamicMeshCommand, FMeshPassDrawListContext* InDrawListContext)
 {
 	return new FMeshDecalMeshProcessor(Scene, FeatureLevel, InViewIfDynamicMeshCommand, EDecalRenderTargetMode::DBuffer, EShadingPath::Mobile, InDrawListContext);
 }
@@ -907,119 +890,3 @@ REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(Mobile_MeshDecal_SceneColorAndGBuffe
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(Mobile_MeshDecal_SceneColorAndGBufferNoNormal, CreateMeshDecalSceneColorAndGBufferNoNormalMeshProcessor_Mobile, EShadingPath::Mobile, EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(Mobile_MeshDecal_SceneColor, CreateMeshDecalSceneColorMeshProcessor_Mobile, EShadingPath::Mobile, EMeshPass::MeshDecal_SceneColor, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
 REGISTER_MESHPASSPROCESSOR_AND_PSOCOLLECTOR(Mobile_MeshDecal_DBuffer, CreateMeshDecalDBufferMeshProcessor_Mobile, EShadingPath::Mobile, EMeshPass::MeshDecal_DBuffer, EMeshPassFlags::CachedMeshCommands | EMeshPassFlags::MainView);
-
-void DrawDecalMeshCommands(
-	FRDGBuilder& GraphBuilder,
-	const FScene& Scene,
-	FViewInfo& View,
-	const FDeferredDecalPassTextures& DecalPassTextures,
-	FInstanceCullingManager& InstanceCullingManager,
-	EDecalRenderStage DecalRenderStage,
-	EDecalRenderTargetMode RenderTargetMode)
-{
-	auto* PassParameters = GraphBuilder.AllocParameters<FDeferredDecalPassParameters>();
-	GetDeferredDecalPassParameters(GraphBuilder, View, DecalPassTextures, DecalRenderStage, RenderTargetMode, *PassParameters);
-
-	EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType(RenderTargetMode);
-	if (auto* Pass = View.ParallelMeshDrawCommandPasses[DecalMeshPassType]; HasAnyDraw(Pass))
-	{
-		const bool bRenderInParallel = GRHICommandList.UseParallelAlgorithms() && CVarParallelMeshDecal.GetValueOnRenderThread() == 1;
-
-		Pass->BuildRenderingCommands(GraphBuilder, Scene.GPUScene, PassParameters->InstanceCullingDrawParams);
-
-		if (bRenderInParallel)
-		{
-			// Make sure we are not clearing any render targets via the pass parameters (otherwise it might be cleared multiple times)
-			for (FRenderTargetBinding& RenderTarget : PassParameters->RenderTargets.Output)
-			{
-				if (RenderTarget.GetLoadAction() == ERenderTargetLoadAction::EClear)
-				{
-					AddClearRenderTargetPass(GraphBuilder, RenderTarget.GetTexture());
-					RenderTarget.SetLoadAction(ERenderTargetLoadAction::ELoad);
-				}
-			}
-
-			GraphBuilder.AddDispatchPass(
-				RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[Pass, PassParameters, DecalMeshPassType](FRDGDispatchPassBuilder& DispatchPassBuilder)
-				{
-					Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
-				});
-		}
-		else
-		{
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
-				PassParameters,
-				ERDGPassFlags::Raster,
-				[&View, Pass, PassParameters, DecalMeshPassType](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					FSceneRenderer::SetStereoViewport(RHICmdList, View, 1.0f);
-					Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
-				});
-		}
-	}
-}
-
-bool HasAnyDrawCommandDecalCount(
-	EDecalRenderStage DecalRenderStage,
-	const FViewInfo& View)
-{
-	switch (DecalRenderStage)
-	{
-	case EDecalRenderStage::BeforeBasePass:	
-		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_DBuffer]);
-
-	case EDecalRenderStage::BeforeLighting:
-	case EDecalRenderStage::MobileBeforeLighting:
-		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBuffer]) || HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColorAndGBufferNoNormal]);
-
-	case EDecalRenderStage::Mobile:
-		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
-
-	case EDecalRenderStage::Emissive:
-		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_SceneColor]);
-
-	case EDecalRenderStage::AmbientOcclusion:
-		return HasAnyDraw(View.ParallelMeshDrawCommandPasses[EMeshPass::MeshDecal_AmbientOcclusion]);
-	}
-	return false;
-}
-
-void RenderMeshDecals(
-	FRDGBuilder& GraphBuilder,
-	const FScene& Scene,
-	FViewInfo& View,
-	const FDeferredDecalPassTextures& DecalPassTextures,
-	FInstanceCullingManager& InstanceCullingManager,
-	EDecalRenderStage DecalRenderStage)
-{
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderMeshDecals);
-
-	switch (DecalRenderStage)
-	{
-	case EDecalRenderStage::BeforeBasePass:
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::DBuffer);
-		break;
-
-	case EDecalRenderStage::BeforeLighting:
-	case EDecalRenderStage::MobileBeforeLighting:
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::SceneColorAndGBuffer);
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::SceneColorAndGBufferNoNormal);
-		break;
-
-	case EDecalRenderStage::Mobile:
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::SceneColor);
-		break;
-
-	case EDecalRenderStage::Emissive:
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::SceneColor);
-		break;
-
-	case EDecalRenderStage::AmbientOcclusion:
-		DrawDecalMeshCommands(GraphBuilder, Scene, View, DecalPassTextures, InstanceCullingManager, DecalRenderStage, EDecalRenderTargetMode::AmbientOcclusion);
-		break;
-	}
-}

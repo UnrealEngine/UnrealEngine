@@ -26,7 +26,6 @@
 #include "RenderUtils.h"
 #include "LocalFogVolumeRendering.h"
 #include "DBufferTextures.h"
-#include "Decals/DecalRendering.h"
 #include "MobileSSR.h"
 
 struct FMobileBasePassTextures

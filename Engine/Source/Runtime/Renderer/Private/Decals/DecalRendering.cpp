@@ -1,26 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Decals/DecalRendering.h"
-#include "CompositionLighting/PostProcessAmbientOcclusion.h"
 
-#include "ClearQuad.h"
+#include "CompositionLighting/PostProcessAmbientOcclusion.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "DBufferTextures.h"
 #include "Decals/DecalRenderingCommon.h"
-#include "PipelineStateCache.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "RendererUtils.h"
-#include "SceneUtils.h"
-#include "ScenePrivate.h"
-#include "SystemTextures.h"
-#include "VelocityRendering.h"
-#include "Visualization/VisualizeTexture.h"
-#include "RenderCore.h"
-#include "VariableRateShadingImageManager.h"
-#include "PSOPrecacheValidation.h"
-#include "Rendering/CustomRenderPass.h"
-#include "SceneViewState.h"
-#include "LocalVertexFactory.h"
+#include "HAL/IConsoleManager.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "MeshDrawCommands.h"
+#include "MeshPassProcessor.h"
 #include "RayTracing/RaytracingOptions.h"
+#include "RendererUtils.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "Rendering/CustomRenderPass.h"
+#include "RenderUtils.h"
+#include "RHICommandList.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextureParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUniformBuffer.h"
+#include "SceneView.h"
+#include "SceneViewState.h"
+#include "ShaderParameterMacros.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "VariableRateShadingImageManager.h"
+#include "VelocityRendering.h"
 
 // Projected decals draw in the mesh decal passes now, there is no per-decal stencil pre-pass anymore.
 static float GDecalStencilSizeThreshold_Deprecated = 0.1f;
@@ -34,7 +45,7 @@ static FAutoConsoleVariableRef CVarStencilSizeThreshold(
 
 static TAutoConsoleVariable<float> CVarDBufferDecalNormalReprojectionThresholdLow(
 	TEXT("r.Decal.NormalReprojectionThresholdLow"),
-	0.990f, 
+	0.990f,
 	TEXT("When reading the normal from a SceneTexture node in a DBuffer decal shader, ")
 	TEXT("the normal is a mix of the geometry normal (extracted from the depth buffer) and the normal from the reprojected ")
 	TEXT("previous frame. When the dot product of the geometry and reprojected normal is below the r.Decal.NormalReprojectionThresholdLow, ")
@@ -44,7 +55,7 @@ static TAutoConsoleVariable<float> CVarDBufferDecalNormalReprojectionThresholdLo
 
 static TAutoConsoleVariable<float> CVarDBufferDecalNormalReprojectionThresholdHigh(
 	TEXT("r.Decal.NormalReprojectionThresholdHigh"),
-	0.995f, 
+	0.995f,
 	TEXT("When reading the normal from a SceneTexture node in a DBuffer decal shader, ")
 	TEXT("the normal is a mix of the geometry normal (extracted from the depth buffer) and the normal from the reprojected ")
 	TEXT("previous frame. When the dot product of the geometry and reprojected normal is below the r.Decal.NormalReprojectionThresholdLow, ")
@@ -54,10 +65,65 @@ static TAutoConsoleVariable<float> CVarDBufferDecalNormalReprojectionThresholdHi
 
 static TAutoConsoleVariable<bool> CVarDBufferDecalNormalReprojectionEnabled(
 	TEXT("r.Decal.NormalReprojectionEnabled"),
-	false, 
+	false,
 	TEXT("If true, normal reprojection from the previous frame is allowed in SceneTexture nodes on DBuffer decals, provided that motion ")
 	TEXT("in depth prepass is enabled as well (r.VelocityOutputPass=0). Otherwise the fallback is the normal extracted from the depth buffer."),
 	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> CVarParallelMeshDecal(
+	TEXT("r.ParallelMeshDecal"),
+	1,
+	TEXT("Toggles parallel mesh decal rendering. Parallel rendering must be enabled for this to have an effect."),
+	ECVF_RenderThreadSafe
+);
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDecalPassUniformParameters, )
+	SHADER_PARAMETER_STRUCT(FSceneTextureUniformParameters, SceneTextures)
+	SHADER_PARAMETER_STRUCT(FSubstratePublicParameters, SubstratePublic)
+	SHADER_PARAMETER_RDG_UNIFORM_BLOCK(float4, EyeAdaptationBuffer, 2)
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass", SceneTextures);
+
+/**
+ * DBuffer normal reprojection parameters. Shaders read them as DeferredDecal (DBufferNormalReprojection.ush, included by
+ * MaterialTemplate.ush), a name that stays because changing it would recompile every material shader.
+ */
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FDecalNormalReprojectionUniformParameters, )
+	SHADER_PARAMETER_TEXTURE(Texture2D, PreviousFrameNormal)
+	SHADER_PARAMETER(int32, NormalReprojectionEnabled)
+	SHADER_PARAMETER(float, NormalReprojectionThresholdLow)
+	SHADER_PARAMETER(float, NormalReprojectionThresholdHigh)
+	SHADER_PARAMETER(float, NormalReprojectionThresholdScaleHelper)
+	SHADER_PARAMETER(FVector2f, NormalReprojectionJitter)
+END_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_STATIC_UNIFORM_BUFFER_SLOT(DeferredDecals);
+IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalNormalReprojectionUniformParameters, "DeferredDecal", DeferredDecals);
+
+BEGIN_SHADER_PARAMETER_STRUCT(FDecalPassParameters, )
+	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
+	SHADER_PARAMETER_STRUCT_REF(FDecalNormalReprojectionUniformParameters, DecalNormalReprojection)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FDecalPassUniformParameters, DecalPass)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+	RENDER_TARGET_BINDING_SLOTS()
+END_SHADER_PARAMETER_STRUCT()
+
+/** What the mesh decal passes of one render stage bind, shared by the render target modes of the stage. */
+struct FDecalPassTextures
+{
+	TRDGUniformBufferRef<FDecalPassUniformParameters> DecalPassUniformBuffer = nullptr;
+
+	// Potential render targets for the decal pass.
+	FRDGTextureMSAA Depth;
+	FRDGTextureRef Color = nullptr;
+	FRDGTextureRef ScreenSpaceAO = nullptr;
+	FRDGTextureRef GBufferA = nullptr;
+	FRDGTextureRef GBufferB = nullptr;
+	FRDGTextureRef GBufferC = nullptr;
+	FDBufferTextures* DBufferTextures = nullptr;
+};
 
 bool AreDecalsEnabled(const FViewInfo& View)
 {
@@ -71,27 +137,105 @@ bool IsDBufferEnabled(const FSceneViewFamily& ViewFamily, EShaderPlatform Shader
 	return IsUsingDBuffers(ShaderPlatform) && !ViewFamily.EngineShowFlags.ShaderComplexity;
 }
 
-IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDecalPassUniformParameters, "DecalPass", SceneTextures);
-
-FDeferredDecalPassTextures GetDeferredDecalPassTextures(
-	FRDGBuilder& GraphBuilder, 
-	const FViewInfo& View,
-	const FSceneTextures& SceneTextures, 
-	FDBufferTextures* DBufferTextures,
-	EDecalRenderStage DecalRenderStage)
+bool IsDecalStageEnabled(const FViewInfo& View, EDecalRenderStage DecalRenderStage)
 {
-	FDeferredDecalPassTextures PassTextures;
+	if (!AreDecalsEnabled(View) || HasRayTracedOverlay(*View.Family))
+	{
+		return false;
+	}
 
-	auto* Parameters = GraphBuilder.AllocParameters<FDecalPassUniformParameters>(); //
-	ESceneTextureSetupMode TextureReadAccess = ESceneTextureSetupMode::GBufferA | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::CustomDepth;
+	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+	const bool bDBufferEnabled = IsDBufferEnabled(*View.Family, ShaderPlatform);
 
-	SetupSceneTextureUniformParameters(GraphBuilder, &SceneTextures, View.FeatureLevel, TextureReadAccess, Parameters->SceneTextures);
-	Parameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, View));
+	switch (DecalRenderStage)
+	{
+	case EDecalRenderStage::BeforeBasePass:
+	case EDecalRenderStage::Emissive:
+		return bDBufferEnabled;
+	case EDecalRenderStage::BeforeLighting:
+		return !bDBufferEnabled && IsUsingGBuffers(ShaderPlatform);
+	case EDecalRenderStage::AmbientOcclusion:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static const TCHAR* GetDecalRenderStageName(EDecalRenderStage InDecalRenderStage)
+{
+	switch (InDecalRenderStage)
+	{
+	case EDecalRenderStage::BeforeBasePass: return TEXT("BeforeBasePass");
+	case EDecalRenderStage::BeforeLighting: return TEXT("BeforeLighting");
+	case EDecalRenderStage::Mobile: return TEXT("Mobile");
+	case EDecalRenderStage::MobileBeforeLighting: return TEXT("MobileBeforeLighting");
+	case EDecalRenderStage::Emissive: return TEXT("Emissive");
+	case EDecalRenderStage::AmbientOcclusion: return TEXT("AmbientOcclusion");
+	}
+	return TEXT("<UNKNOWN>");
+}
+
+/** Render target modes a decal render stage draws to, one mesh decal pass each (DecalRendering::GetMeshPassType). */
+static TConstArrayView<EDecalRenderTargetMode> GetDecalStageRenderTargetModes(EDecalRenderStage InDecalRenderStage)
+{
+	static const EDecalRenderTargetMode DBufferModes[] = { EDecalRenderTargetMode::DBuffer };
+	static const EDecalRenderTargetMode GBufferModes[] = { EDecalRenderTargetMode::SceneColorAndGBuffer, EDecalRenderTargetMode::SceneColorAndGBufferNoNormal };
+	static const EDecalRenderTargetMode SceneColorModes[] = { EDecalRenderTargetMode::SceneColor };
+	static const EDecalRenderTargetMode AmbientOcclusionModes[] = { EDecalRenderTargetMode::AmbientOcclusion };
+
+	switch (InDecalRenderStage)
+	{
+	case EDecalRenderStage::BeforeBasePass:
+		return DBufferModes;
+
+	case EDecalRenderStage::BeforeLighting:
+	case EDecalRenderStage::MobileBeforeLighting:
+		return GBufferModes;
+
+	case EDecalRenderStage::Mobile:
+	case EDecalRenderStage::Emissive:
+		return SceneColorModes;
+
+	case EDecalRenderStage::AmbientOcclusion:
+		return AmbientOcclusionModes;
+
+	default:
+		return {};
+	}
+}
+
+bool HasAnyDecalDraws(EDecalRenderStage DecalRenderStage, const FViewInfo& View)
+{
+	for (const EDecalRenderTargetMode RenderTargetMode : GetDecalStageRenderTargetModes(DecalRenderStage))
+	{
+		if (HasAnyDraw(View.ParallelMeshDrawCommandPasses[DecalRendering::GetMeshPassType(RenderTargetMode)]))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+static FDecalPassTextures GetDecalPassTextures(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo const& InView,
+	FSceneTextures const& InSceneTextures,
+	FDBufferTextures* InDBufferTextures,
+	EDecalRenderStage InDecalRenderStage,
+	FRDGTextureRef InScreenSpaceAO)
+{
+	FDecalPassTextures PassTextures;
+
+	FDecalPassUniformParameters* Parameters = GraphBuilder.AllocParameters<FDecalPassUniformParameters>();
+	const ESceneTextureSetupMode TextureReadAccess = ESceneTextureSetupMode::GBufferA | ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::CustomDepth;
+
+	SetupSceneTextureUniformParameters(GraphBuilder, &InSceneTextures, InView.FeatureLevel, TextureReadAccess, Parameters->SceneTextures);
+	Parameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, InView));
 
 	// When using SubstrateDbufferPass, the DBuffer are rendered after the BasePass. In this case, the toplayer data can be piped to the DBuffer base pass for normal reading.
-	if (DecalRenderStage == EDecalRenderStage::Emissive || (DecalRenderStage == EDecalRenderStage::BeforeBasePass && Substrate::IsDBufferPassEnabled(View.GetShaderPlatform())))
+	if (InDecalRenderStage == EDecalRenderStage::Emissive || (InDecalRenderStage == EDecalRenderStage::BeforeBasePass && Substrate::IsDBufferPassEnabled(InView.GetShaderPlatform())))
 	{
-		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, SceneTextures.SubstrateSceneData.Get(), Parameters->SubstratePublic);
+		Substrate::BindSubstratePublicGlobalUniformParameters(GraphBuilder, InSceneTextures.SubstrateSceneData.Get(), Parameters->SubstratePublic);
 	}
 	else
 	{
@@ -99,24 +243,24 @@ FDeferredDecalPassTextures GetDeferredDecalPassTextures(
 	}
 	PassTextures.DecalPassUniformBuffer = GraphBuilder.CreateUniformBuffer(Parameters);
 
-	PassTextures.Depth = SceneTextures.Depth;
-	PassTextures.Color = SceneTextures.Color.Target;
+	PassTextures.Depth = InSceneTextures.Depth;
+	PassTextures.Color = InSceneTextures.Color.Target;
+	PassTextures.ScreenSpaceAO = InScreenSpaceAO;
 
-	// Mobile deferred renderer does not use dbuffer 
-	if (View.GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
+	// Mobile deferred renderer does not use dbuffer
+	if (InView.GetFeatureLevel() > ERHIFeatureLevel::ES3_1)
 	{
-		PassTextures.GBufferA = SceneTextures.GBufferA;
-		PassTextures.GBufferB = SceneTextures.GBufferB;
-		PassTextures.GBufferC = SceneTextures.GBufferC;
-		PassTextures.GBufferE = SceneTextures.GBufferE;
+		PassTextures.GBufferA = InSceneTextures.GBufferA;
+		PassTextures.GBufferB = InSceneTextures.GBufferB;
+		PassTextures.GBufferC = InSceneTextures.GBufferC;
 	}
 
-	PassTextures.DBufferTextures = DBufferTextures;
+	PassTextures.DBufferTextures = InDBufferTextures;
 
 	return PassTextures;
 }
 
-void GetDeferredDecalRenderTargetsInfo(
+void GetDecalRenderTargetsInfo(
 	const FSceneTexturesConfig& Config,
 	EDecalRenderTargetMode RenderTargetMode,
 	FGraphicsPipelineRenderTargetsInfo& RenderTargetsInfo)
@@ -154,7 +298,7 @@ void GetDeferredDecalRenderTargetsInfo(
 		break;
 	}
 	case EDecalRenderTargetMode::AmbientOcclusion:
-	{		
+	{
 		const FRDGTextureDesc AOTextureDesc = GetScreenSpaceAOTextureDesc(Config.FeatureLevel, Config.Extent);
 		AddRenderTargetInfo(AOTextureDesc.Format, AOTextureDesc.Flags, RenderTargetsInfo);
 		break;
@@ -171,7 +315,7 @@ void GetDeferredDecalRenderTargetsInfo(
 		case EDecalRenderTargetMode::SceneColorAndGBuffer:
 		case EDecalRenderTargetMode::SceneColorAndGBufferNoNormal:
 		case EDecalRenderTargetMode::SceneColor:
-			AddRenderTargetInfo(Config.bPreciseDepthAux ? PF_R32_FLOAT : PF_R16F, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead, RenderTargetsInfo);	
+			AddRenderTargetInfo(Config.bPreciseDepthAux ? PF_R32_FLOAT : PF_R16F, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_InputAttachmentRead, RenderTargetsInfo);
 		};
 	}
 	if (Config.bCustomResolveSubpass)
@@ -186,27 +330,53 @@ void GetDeferredDecalRenderTargetsInfo(
 		ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
 }
 
-void GetDeferredDecalPassParameters(
-	FRDGBuilder &GraphBuilder,
-	const FViewInfo& View,
-	const FDeferredDecalPassTextures& Textures,
-	EDecalRenderStage DecalRenderStage,
-	EDecalRenderTargetMode RenderTargetMode,
-	FDeferredDecalPassParameters& PassParameters)
+static TUniformBufferRef<FDecalNormalReprojectionUniformParameters> CreateDecalNormalReprojectionUniformBuffer(FViewInfo const& InView)
 {
-	PassParameters.View = View.GetShaderParameters();
-	PassParameters.Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
-	PassParameters.DeferredDecal = CreateDeferredDecalUniformBuffer(View);
-	PassParameters.DecalPass = Textures.DecalPassUniformBuffer;
-	
-	FRDGTextureRef DepthTexture = Textures.Depth.Target;
+	const bool bIsMotionInDepth = FVelocityRendering::DepthPassCanOutputVelocity(InView.GetFeatureLevel());
+	// if we have early motion vectors (bIsMotionInDepth) and the cvar is enabled and we actually have a buffer from the previous frame (InView.PrevViewInfo.GBufferA.IsValid())
+	const bool bIsNormalReprojectionEnabled = (bIsMotionInDepth && CVarDBufferDecalNormalReprojectionEnabled.GetValueOnRenderThread() && InView.PrevViewInfo.GBufferA.IsValid());
 
-	FRenderTargetBindingSlots& RenderTargets = PassParameters.RenderTargets;
-	PassParameters.RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, View, FVariableRateShadingImageManager::EVRSPassType::Decals);
-	PassParameters.RenderTargets.MultiViewCount = View.GetMultiViewCount();
+	FDecalNormalReprojectionUniformParameters UniformParameters;
+	UniformParameters.NormalReprojectionThresholdLow  = CVarDBufferDecalNormalReprojectionThresholdLow .GetValueOnRenderThread();
+	UniformParameters.NormalReprojectionThresholdHigh = CVarDBufferDecalNormalReprojectionThresholdHigh.GetValueOnRenderThread();
+	UniformParameters.NormalReprojectionEnabled = bIsNormalReprojectionEnabled ? 1 : 0;
+
+	// the algorithm is:
+	//    value = (dot - low)/(high - low)
+	// so calculate the divide in the helper to turn the math into:
+	//    helper = 1.0f/(high - low)
+	//    value = (dot - low)*helper;
+	// also check for the case where high <= low.
+	float Denom = FMath::Max(UniformParameters.NormalReprojectionThresholdHigh - UniformParameters.NormalReprojectionThresholdLow,1e-4f);
+	UniformParameters.NormalReprojectionThresholdScaleHelper = 1.0f / Denom;
+
+	UniformParameters.PreviousFrameNormal = (bIsNormalReprojectionEnabled) ? InView.PrevViewInfo.GBufferA->GetRHI() : GSystemTextures.BlackDummy->GetRHI();
+
+	UniformParameters.NormalReprojectionJitter = FVector2f(InView.PrevViewInfo.ViewMatrices.GetTemporalAAJitter());
+
+	return TUniformBufferRef<FDecalNormalReprojectionUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_SingleFrame);
+}
+
+static void GetDecalPassParameters(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo const& InView,
+	FDecalPassTextures const& InTextures,
+	EDecalRenderTargetMode InRenderTargetMode,
+	FDecalPassParameters& OutPassParameters)
+{
+	OutPassParameters.View = InView.GetShaderParameters();
+	OutPassParameters.Scene = InView.GetSceneUniforms().GetBuffer(GraphBuilder);
+	OutPassParameters.DecalNormalReprojection = CreateDecalNormalReprojectionUniformBuffer(InView);
+	OutPassParameters.DecalPass = InTextures.DecalPassUniformBuffer;
+
+	FRDGTextureRef DepthTexture = InTextures.Depth.Target;
+
+	FRenderTargetBindingSlots& RenderTargets = OutPassParameters.RenderTargets;
+	RenderTargets.ShadingRateTexture = GVRSImageManager.GetVariableRateShadingImage(GraphBuilder, InView, FVariableRateShadingImageManager::EVRSPassType::Decals);
+	RenderTargets.MultiViewCount = InView.GetMultiViewCount();
 	uint32 ColorTargetIndex = 0;
 
-	const auto AddColorTarget = [&](FRDGTextureRef Texture, ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ELoad, FRDGTextureRef TextureArray = nullptr, bool bIsMobileMultiView = false)
+	const auto AddColorTarget = [&RenderTargets, &ColorTargetIndex](FRDGTextureRef Texture, ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ELoad, FRDGTextureRef TextureArray = nullptr, bool bIsMobileMultiView = false)
 	{
 		if (bIsMobileMultiView)
 		{
@@ -220,30 +390,30 @@ void GetDeferredDecalPassParameters(
 		}
 	};
 
-	switch (RenderTargetMode)
+	switch (InRenderTargetMode)
 	{
 	case EDecalRenderTargetMode::SceneColorAndGBuffer:
-		AddColorTarget(Textures.Color);
-		AddColorTarget(Textures.GBufferA);
-		AddColorTarget(Textures.GBufferB);
-		AddColorTarget(Textures.GBufferC);
+		AddColorTarget(InTextures.Color);
+		AddColorTarget(InTextures.GBufferA);
+		AddColorTarget(InTextures.GBufferB);
+		AddColorTarget(InTextures.GBufferC);
 		break;
 	case EDecalRenderTargetMode::SceneColorAndGBufferNoNormal:
-		AddColorTarget(Textures.Color);
-		AddColorTarget(Textures.GBufferB);
-		AddColorTarget(Textures.GBufferC);
+		AddColorTarget(InTextures.Color);
+		AddColorTarget(InTextures.GBufferB);
+		AddColorTarget(InTextures.GBufferC);
 		break;
 	case EDecalRenderTargetMode::SceneColor:
-		AddColorTarget(Textures.Color);
+		AddColorTarget(InTextures.Color);
 		break;
 
 	case EDecalRenderTargetMode::DBuffer:
 	{
-		check(Textures.DBufferTextures);
+		check(InTextures.DBufferTextures);
 
-		FDBufferTextures& DBufferTextures = *Textures.DBufferTextures;
+		FDBufferTextures& DBufferTextures = *InTextures.DBufferTextures;
 
-		const bool bUseTextureArrays = View.UsesMobileMultiViewShaders();
+		const bool bUseTextureArrays = InView.UsesMobileMultiViewShaders();
 		const ERenderTargetLoadAction LoadAction = (bUseTextureArrays ? DBufferTextures.bDBufferTexArrayProduced : DBufferTextures.bDBufferProduced)
 			? ERenderTargetLoadAction::ELoad
 			: ERenderTargetLoadAction::EClear;
@@ -267,19 +437,19 @@ void GetDeferredDecalPassParameters(
 		AddColorTarget(DBufferTextures.DBufferB, LoadAction, DBufferTextures.DBufferBTexArray, bUseTextureArrays);
 		AddColorTarget(DBufferTextures.DBufferC, LoadAction, DBufferTextures.DBufferCTexArray, bUseTextureArrays);
 
-		const EDecalDBufferMaskTechnique DBufferMaskTechnique = GetDBufferMaskTechnique(View.Family->GetShaderPlatform());
+		const EDecalDBufferMaskTechnique DBufferMaskTechnique = GetDBufferMaskTechnique(InView.Family->GetShaderPlatform());
 		if (DBufferMaskTechnique == EDecalDBufferMaskTechnique::PerPixel)
 		{
 			AddColorTarget(DBufferTextures.DBufferMask, LoadAction);
 		}
 
 		// D-Buffer always uses the resolved depth; no MSAA.
-		DepthTexture = Textures.Depth.Resolve;
+		DepthTexture = InTextures.Depth.Resolve;
 		break;
 	}
 	case EDecalRenderTargetMode::AmbientOcclusion:
 	{
-		AddColorTarget(Textures.ScreenSpaceAO);
+		AddColorTarget(InTextures.ScreenSpaceAO);
 		break;
 	}
 
@@ -294,82 +464,75 @@ void GetDeferredDecalPassParameters(
 		FExclusiveDepthStencil::DepthRead_StencilWrite);
 }
 
-TUniformBufferRef<FDeferredDecalUniformParameters> CreateDeferredDecalUniformBuffer(const FViewInfo& View)
-{
-	const bool bIsMotionInDepth = FVelocityRendering::DepthPassCanOutputVelocity(View.GetFeatureLevel());
-	// if we have early motion vectors (bIsMotionInDepth) and the cvar is enabled and we actually have a buffer from the previous frame (View.PrevViewInfo.GBufferA.IsValid())
-	const bool bIsNormalReprojectionEnabled = (bIsMotionInDepth && CVarDBufferDecalNormalReprojectionEnabled.GetValueOnRenderThread() && View.PrevViewInfo.GBufferA.IsValid());
-
-	FDeferredDecalUniformParameters UniformParameters;
-	UniformParameters.NormalReprojectionThresholdLow  = CVarDBufferDecalNormalReprojectionThresholdLow .GetValueOnRenderThread();
-	UniformParameters.NormalReprojectionThresholdHigh = CVarDBufferDecalNormalReprojectionThresholdHigh.GetValueOnRenderThread();
-	UniformParameters.NormalReprojectionEnabled = bIsNormalReprojectionEnabled ? 1 : 0;
-	
-	// the algorithm is:
-	//    value = (dot - low)/(high - low)
-	// so calculate the divide in the helper to turn the math into:
-	//    helper = 1.0f/(high - low)
-	//    value = (dot - low)*helper;
-	// also check for the case where high <= low.
-	float Denom = FMath::Max(UniformParameters.NormalReprojectionThresholdHigh - UniformParameters.NormalReprojectionThresholdLow,1e-4f);
-	UniformParameters.NormalReprojectionThresholdScaleHelper = 1.0f / Denom;
-
-	UniformParameters.PreviousFrameNormal = (bIsNormalReprojectionEnabled) ? View.PrevViewInfo.GBufferA->GetRHI() : GSystemTextures.BlackDummy->GetRHI();
-
-	UniformParameters.NormalReprojectionJitter = FVector2f(View.PrevViewInfo.ViewMatrices.GetTemporalAAJitter());
-
-	return TUniformBufferRef<FDeferredDecalUniformParameters>::CreateUniformBufferImmediate(UniformParameters, UniformBuffer_SingleFrame);
-}
-
-static const TCHAR* GetStageName(EDecalRenderStage Stage)
-{
-	switch (Stage)
-	{
-	case EDecalRenderStage::BeforeBasePass: return TEXT("BeforeBasePass");
-	case EDecalRenderStage::BeforeLighting: return TEXT("BeforeLighting");
-	case EDecalRenderStage::Mobile: return TEXT("Mobile");
-	case EDecalRenderStage::MobileBeforeLighting: return TEXT("MobileBeforeLighting");
-	case EDecalRenderStage::Emissive: return TEXT("Emissive");
-	case EDecalRenderStage::AmbientOcclusion: return TEXT("AmbientOcclusion");
-	}
-	return TEXT("<UNKNOWN>");
-}
-
-bool IsDecalStageEnabled(const FViewInfo& View, EDecalRenderStage DecalRenderStage)
-{
-	if (!AreDecalsEnabled(View) || HasRayTracedOverlay(*View.Family))
-	{
-		return false;
-	}
-
-	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
-	const bool bDBufferEnabled = IsDBufferEnabled(*View.Family, ShaderPlatform);
-
-	switch (DecalRenderStage)
-	{
-	case EDecalRenderStage::BeforeBasePass:
-	case EDecalRenderStage::Emissive:
-		return bDBufferEnabled;
-	case EDecalRenderStage::BeforeLighting:
-		return !bDBufferEnabled && IsUsingGBuffers(ShaderPlatform);
-	case EDecalRenderStage::AmbientOcclusion:
-		return true;
-	default:
-		return false;
-	}
-}
-
-void AddDeferredDecalPass(
+/** Draws the mesh decal pass of one render target mode. */
+static void DrawDecalMeshCommands(
 	FRDGBuilder& GraphBuilder,
-	FViewInfo& View,
-	const FDeferredDecalPassTextures& PassTextures,
-	FInstanceCullingManager& InstanceCullingManager,
-	EDecalRenderStage DecalRenderStage)
+	FScene const& InScene,
+	FViewInfo& InView,
+	FDecalPassTextures const& InDecalPassTextures,
+	EDecalRenderTargetMode InRenderTargetMode)
 {
-	check(PassTextures.Depth.IsValid());
-	check(DecalRenderStage != EDecalRenderStage::BeforeBasePass || PassTextures.DBufferTextures);
+	FDecalPassParameters* PassParameters = GraphBuilder.AllocParameters<FDecalPassParameters>();
+	GetDecalPassParameters(GraphBuilder, InView, InDecalPassTextures, InRenderTargetMode, *PassParameters);
 
-	const FSceneViewFamily& ViewFamily = *(View.Family);
+	const EMeshPass::Type DecalMeshPassType = DecalRendering::GetMeshPassType(InRenderTargetMode);
+	FParallelMeshDrawCommandPass* Pass = InView.ParallelMeshDrawCommandPasses[DecalMeshPassType];
+	if (!HasAnyDraw(Pass))
+	{
+		return;
+	}
+
+	const bool bRenderInParallel = GRHICommandList.UseParallelAlgorithms() && CVarParallelMeshDecal.GetValueOnRenderThread() == 1;
+
+	Pass->BuildRenderingCommands(GraphBuilder, InScene.GPUScene, PassParameters->InstanceCullingDrawParams);
+
+	if (bRenderInParallel)
+	{
+		// Make sure we are not clearing any render targets via the pass parameters (otherwise it might be cleared multiple times)
+		for (FRenderTargetBinding& RenderTarget : PassParameters->RenderTargets.Output)
+		{
+			if (RenderTarget.GetLoadAction() == ERenderTargetLoadAction::EClear)
+			{
+				AddClearRenderTargetPass(GraphBuilder, RenderTarget.GetTexture());
+				RenderTarget.SetLoadAction(ERenderTargetLoadAction::ELoad);
+			}
+		}
+
+		GraphBuilder.AddDispatchPass(
+			RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[Pass, PassParameters](FRDGDispatchPassBuilder& DispatchPassBuilder)
+			{
+				Pass->Dispatch(DispatchPassBuilder, &PassParameters->InstanceCullingDrawParams);
+			});
+	}
+	else
+	{
+		GraphBuilder.AddPass(
+			RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
+			PassParameters,
+			ERDGPassFlags::Raster,
+			[&InView, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
+			{
+				FSceneRenderer::SetStereoViewport(RHICmdList, InView, 1.0f);
+				Pass->Draw(RHICmdList, &PassParameters->InstanceCullingDrawParams);
+			});
+	}
+}
+
+void AddDecalPass(
+	FRDGBuilder& GraphBuilder,
+	FViewInfo& InView,
+	FSceneTextures const& InSceneTextures,
+	FDBufferTextures* InDBufferTextures,
+	EDecalRenderStage InDecalRenderStage,
+	FRDGTextureRef InScreenSpaceAO)
+{
+	check(InSceneTextures.Depth.IsValid());
+	check(InDecalRenderStage != EDecalRenderStage::BeforeBasePass || InDBufferTextures);
+
+	FSceneViewFamily const& ViewFamily = *InView.Family;
 
 	// Debug view framework does not yet support decals.
 	if (!ViewFamily.EngineShowFlags.Decals || ViewFamily.UseDebugViewPS())
@@ -377,43 +540,40 @@ void AddDeferredDecalPass(
 		return;
 	}
 
-	const FScene& Scene = *(FScene*)ViewFamily.Scene;
-	const EShaderPlatform ShaderPlatform = View.GetShaderPlatform();
+	FScene const& Scene = *static_cast<FScene const*>(ViewFamily.Scene);
+	const EShaderPlatform ShaderPlatform = InView.GetShaderPlatform();
 
-	checkf(DecalRenderStage != EDecalRenderStage::AmbientOcclusion || PassTextures.ScreenSpaceAO, TEXT("Attepting to render AO decals without SSAO having emitted a valid render target."));
-	checkf(DecalRenderStage != EDecalRenderStage::BeforeBasePass || IsUsingDBuffers(ShaderPlatform), TEXT("Only DBuffer decals are supported before the base pass."));
+	checkf(InDecalRenderStage != EDecalRenderStage::AmbientOcclusion || InScreenSpaceAO, TEXT("Attepting to render AO decals without SSAO having emitted a valid render target."));
+	checkf(InDecalRenderStage != EDecalRenderStage::BeforeBasePass || IsUsingDBuffers(ShaderPlatform), TEXT("Only DBuffer decals are supported before the base pass."));
+
+	// Substrate only supports DBuffer, SceneColor and AO decals, unless its GBuffer is blendable.
+	const bool bStageSupported = InDecalRenderStage != EDecalRenderStage::BeforeLighting
+		|| !Substrate::IsSubstrateEnabled()
+		|| Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform);
 
 	// Projected decals are primitives drawn by the mesh decal mesh processor, in the same passes as mesh decals.
-	if (HasAnyDrawCommandDecalCount(DecalRenderStage, View))
+	if (bStageSupported && HasAnyDecalDraws(InDecalRenderStage, InView))
 	{
-		RDG_EVENT_SCOPE(GraphBuilder, "DeferredDecals %s", GetStageName(DecalRenderStage));
+		RDG_EVENT_SCOPE(GraphBuilder, "Decals %s", GetDecalRenderStageName(InDecalRenderStage));
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderMeshDecals);
 
-		if (DecalRenderStage == EDecalRenderStage::BeforeBasePass || DecalRenderStage == EDecalRenderStage::BeforeLighting || DecalRenderStage == EDecalRenderStage::Emissive || DecalRenderStage == EDecalRenderStage::AmbientOcclusion)
+		const FDecalPassTextures PassTextures = GetDecalPassTextures(GraphBuilder, InView, InSceneTextures, InDBufferTextures, InDecalRenderStage, InScreenSpaceAO);
+		for (const EDecalRenderTargetMode RenderTargetMode : GetDecalStageRenderTargetModes(InDecalRenderStage))
 		{
-			// Sanity check - Substrate only support DBuffer, SceneColor, or AO decals
-			bool bDecalSupported = true;
-			if (Substrate::IsSubstrateEnabled() && !Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform) && DecalRenderStage == EDecalRenderStage::BeforeLighting)
-			{
-				bDecalSupported = false;
-			}
-
-			if (bDecalSupported)
-			{
-				RenderMeshDecals(GraphBuilder, Scene, View, PassTextures, InstanceCullingManager, DecalRenderStage);
-			}
+			DrawDecalMeshCommands(GraphBuilder, Scene, InView, PassTextures, RenderTargetMode);
 		}
 	}
 
 	// Last D-Buffer pass in the frame decodes the write mask (if supported and decals were rendered).
 	const EDecalDBufferMaskTechnique DBufferMaskTechnique = GetDBufferMaskTechnique(ShaderPlatform);
 	if (DBufferMaskTechnique == EDecalDBufferMaskTechnique::WriteMask &&
-		DecalRenderStage == EDecalRenderStage::BeforeBasePass &&
-		PassTextures.DBufferTextures->IsValid() &&
-		View.IsLastInFamily())
+		InDecalRenderStage == EDecalRenderStage::BeforeBasePass &&
+		InDBufferTextures->IsValid() &&
+		InView.IsLastInFamily())
 	{
 		// Combine DBuffer RTWriteMasks; will end up in one texture we can load from in the base pass PS and decide whether to do the actual work or not.
-		FRDGTextureRef Textures[] = { PassTextures.DBufferTextures->DBufferA, PassTextures.DBufferTextures->DBufferB, PassTextures.DBufferTextures->DBufferC };
-		FRenderTargetWriteMask::Decode(GraphBuilder, View.ShaderMap, MakeArrayView(Textures), PassTextures.DBufferTextures->DBufferMask, GFastVRamConfig.DBufferMask, TEXT("DBufferMaskCombine"));
+		FRDGTextureRef Textures[] = { InDBufferTextures->DBufferA, InDBufferTextures->DBufferB, InDBufferTextures->DBufferC };
+		FRenderTargetWriteMask::Decode(GraphBuilder, InView.ShaderMap, MakeArrayView(Textures), InDBufferTextures->DBufferMask, GFastVRamConfig.DBufferMask, TEXT("DBufferMaskCombine"));
 	}
 }
 

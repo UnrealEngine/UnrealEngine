@@ -8,7 +8,6 @@
 
 #include "CoreMinimal.h"
 #include "SceneRendering.h"
-#include "Decals/DecalRendering.h"
 #include "CompositionLighting/PostProcessAmbientOcclusion.h"
 
 /**

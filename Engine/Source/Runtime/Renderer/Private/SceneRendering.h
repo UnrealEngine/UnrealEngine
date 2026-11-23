@@ -136,7 +136,6 @@ class FAdaptiveVolumetricShadowMapUniformBufferParameters;
 class FBeerShadowMapUniformBufferParameters;
 struct FILCUpdatePrimTaskData;
 class FPostprocessContext;
-struct FDeferredDecalPassTextures;
 class FRayTracingDecals;
 class FRayTracingLocalShaderBindingWriter;
 class FVirtualShadowMapClipmap;

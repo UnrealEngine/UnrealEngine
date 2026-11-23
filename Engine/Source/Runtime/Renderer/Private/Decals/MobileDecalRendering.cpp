@@ -4,21 +4,19 @@
 	MobileDecalRendering.cpp: Decals for mobile renderer
 =============================================================================*/
 
-#include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "RHIDefinitions.h"
-#include "RHI.h"
-#include "SceneUtils.h"
-#include "RHIStaticStates.h"
-#include "PostProcess/SceneRenderTargets.h"
-#include "SceneRendering.h"
-#include "ScenePrivate.h"
-#include "Decals/DecalRenderingCommon.h"
-#include "RenderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Decals/DecalRendering.h"
-#include "DBufferTextures.h"
-
+#include "Decals/DecalRenderingCommon.h"
+#include "MeshDrawCommands.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderCore.h"
+#include "RenderGraphBuilder.h"
+#include "RenderUtils.h"
+#include "RHICommandList.h"
+#include "RHIGlobals.h"
+#include "SceneRendering.h"
+#include "Stats/Stats.h"
 
 static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 {
@@ -77,7 +75,6 @@ void FMobileSceneRenderer::RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FView
 		}
 
 		// Mesh and projected decals of the DBuffer stage draw in the DBuffer mesh decal pass.
-		FDeferredDecalPassTextures DecalPassTextures = GetDeferredDecalPassTextures(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
-		AddDeferredDecalPass(GraphBuilder, View, DecalPassTextures, InstanceCullingManager, EDecalRenderStage::BeforeBasePass);
+		AddDecalPass(GraphBuilder, View, SceneTextures, &DBufferTextures, EDecalRenderStage::BeforeBasePass);
 	}
 }
