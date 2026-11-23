@@ -287,6 +287,25 @@ namespace UnrealBuildTool
 	 *	<setStringAdd result="Input" arg1="$S(Output)" arg2="sample\n"/>
 	 *	<setStringReplace result="Input" source="$S(Output)" find=".LAUNCH" with=".INFO"/>
 	 *	
+	 * <addNamespace> allows you to add a namespace and associated schema. This can be useful
+	 * when attempting to add custom nodes that rely on a namespace other than "android". To use the
+	 * node you must provide the name of the namespace and the url for the schema.
+	 *
+	 *	<addNamespace name="example" url="http://schemas.android.com/example"/>
+	 *
+	 * <addNamespace> must be used in the init section, so that the namespace is declared on the root manifest
+	 * element before any manifest text is parsed. It is skipped with a warning in any other section.
+	 *
+	 * <addNamespace> only applies to names given as strings to other nodes, such as the name in addAttribute
+	 * or the value in setElement. XML that UPL parses, such as the plugin file itself or the xml attribute of
+	 * setElement, must still declare its own namespaces with xmlns.
+	 *
+	 * Do not also declare a namespace added with <addNamespace> in ExtraManifestNodeTags, since the root
+	 * manifest element would then have a duplicate attribute and fail to parse.
+	 *
+	 * The namespace names are shared by all plugins and already include android, dist and tools. Redefining
+	 * a name with a different url is skipped with a warning.
+	 *
 	 * XML manipulation uses the following nodes:
 	 * 
 	 *	<addElement tag="" name=""/>
@@ -509,6 +528,7 @@ namespace UnrealBuildTool
 	 * <setStringReplace result="" source="" find="" with=""/>
 	 * <setStringToLower result="" source=""/>
 	 * <setStringToUpper result="" source=""/>
+	 * <addNamespace name="" url=""/>
 	 * 
 	 */
 
@@ -665,6 +685,16 @@ namespace UnrealBuildTool
 		public IoHash GetUPLHash()
 		{
 			return IoHash.Compute(_xDoc.ToString());
+		}
+
+		public List<AliasedXMLNamespace> GetNamespaces()
+		{
+			List<AliasedXMLNamespace> namespaces = [];
+			foreach (KeyValuePair<string, XNamespace> pair in _xmlNameSpaceAliases)
+			{
+				namespaces.Add(new AliasedXMLNamespace() { Alias = pair.Key, Url = pair.Value.ToString() });
+			}
+			return namespaces;
 		}
 
 		public bool MergeXML(XDocument mergeDoc, string filename, string pluginDir, List<(string UEArch, string NativeArch)> archs)
@@ -2676,6 +2706,32 @@ namespace UnrealBuildTool
 									{
 										_logger.LogError(e, "XML parsing {Parse} failed! {Ex} (skipping instruction)", parse, e);
 									}
+								}
+							}
+						}
+						break;
+
+					case "addNamespace":
+						{
+							// Namespaces are written to the root manifest element before any later section runs.
+							if (nodeName != "init")
+							{
+								_logger.LogWarning("addNamespace is only supported in the init section, found in '{Section}' in '{Node}' (skipping instruction)", nodeName, TraceNodeString(currentContext, node));
+								break;
+							}
+
+							string? name = GetAttribute(currentContext, node, "name");
+							string? url = GetAttribute(currentContext, node, "url");
+							if (name != null && url != null)
+							{
+								// Redefining a name would change what it resolves to for every other plugin.
+								if (_xmlNameSpaceAliases.TryGetValue(name, out XNamespace? existingNamespace) && existingNamespace.NamespaceName != url)
+								{
+									_logger.LogWarning("Namespace '{Name}' is already defined as '{Url}' in '{Node}' (skipping instruction)", name, existingNamespace.NamespaceName, TraceNodeString(currentContext, node));
+								}
+								else
+								{
+									_xmlNameSpaceAliases[name] = url;
 								}
 							}
 						}
