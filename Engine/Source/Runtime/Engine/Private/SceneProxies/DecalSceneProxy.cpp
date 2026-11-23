@@ -2,7 +2,7 @@
 
 #include "SceneProxies/DecalSceneProxy.h"
 
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "DynamicMeshBuilder.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/TextureStreamingTypes.h"
@@ -333,7 +333,7 @@ static float GetInstanceFaceScale(FMatrix44f const& InLocalToPrimitive)
 	return FMath::Max(InLocalToPrimitive.GetScaledAxis(EAxis::Y).Size(), InLocalToPrimitive.GetScaledAxis(EAxis::Z).Size());
 }
 
-void FDecalSceneProxy::InitProxyDesc(const FDeferredDecalSceneProxyDesc& InDecalDesc, FDecalPrimitiveSceneProxyDesc& OutProxyDesc)
+void FDecalSceneProxy::InitProxyDesc(const FDecalDesc& InDecalDesc, FDecalPrimitiveSceneProxyDesc& OutProxyDesc)
 {
 	OutProxyDesc.SingleInstance = FDecalInstance();
 	OutProxyDesc.SingleInstance.Color = InDecalDesc.DecalColor;
@@ -383,7 +383,7 @@ void FDecalSceneProxy::InitProxyDesc(const FDeferredDecalSceneProxyDesc& InDecal
 	OutProxyDesc.LightingChannels.bChannel2 = false;
 }
 
-FDecalSceneProxy::FDecalSceneProxy(const FDecalPrimitiveSceneProxyDesc& InProxyDesc, const FDeferredDecalSceneProxyDesc& InDecalDesc)
+FDecalSceneProxy::FDecalSceneProxy(const FDecalPrimitiveSceneProxyDesc& InProxyDesc, const FDecalDesc& InDecalDesc)
 	: FPrimitiveSceneProxy(InProxyDesc, InProxyDesc.DecalMaterial ? InProxyDesc.DecalMaterial->GetFName() : NAME_None)
 	, DecalMaterial(InProxyDesc.DecalMaterial ? InProxyDesc.DecalMaterial : GetEffectiveDecalMaterial(InDecalDesc.DecalMaterial))
 	, SortOrder(InDecalDesc.SortOrder)

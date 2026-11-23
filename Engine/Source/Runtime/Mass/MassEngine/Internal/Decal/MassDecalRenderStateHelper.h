@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Math/Transform.h"
 #include "Mesh/MassRenderStateHelper.h"
 #include "Misc/Optional.h"
@@ -64,7 +64,7 @@ struct FMassDecalRenderStateHelper : public FMassRenderStateHelper
 	 */
 	UE_API bool RefreshShouldCreateRenderState(const FMassDecalFragment& DecalFragment);
 
-	const FDeferredDecalSceneProxyDesc& GetDecalSceneProxyDesc() const
+	const FDecalDesc& GetDecalDesc() const
 	{
 		return Desc;
 	}
@@ -150,7 +150,7 @@ private:
 	 * What the live proxy was given, while one exists: written whole at creation, then only the fields an in-place update changes.
 	 * Left as it was after a destroy, until the next creation rewrites it.
 	 */
-	FDeferredDecalSceneProxyDesc Desc{};
+	FDecalDesc Desc{};
 
 	/**
 	 * The live primitive, null until the create pass builds it and again after a destroy.

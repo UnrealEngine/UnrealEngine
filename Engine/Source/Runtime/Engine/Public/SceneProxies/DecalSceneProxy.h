@@ -9,7 +9,7 @@
 
 #define UE_API ENGINE_API
 
-struct FDeferredDecalSceneProxyDesc;
+struct FDecalDesc;
 struct FPrimitiveSceneDesc;
 struct FPSOPrecacheVertexFactoryData;
 class FLocalVertexFactory;
@@ -137,7 +137,7 @@ struct FDecalPrimitiveSceneProxyDesc : public FPrimitiveSceneProxyDesc
 class FDecalSceneProxy : public FPrimitiveSceneProxy
 {
 public:
-	UE_API FDecalSceneProxy(const FDecalPrimitiveSceneProxyDesc& InProxyDesc, const FDeferredDecalSceneProxyDesc& InDecalDesc);
+	UE_API FDecalSceneProxy(const FDecalPrimitiveSceneProxyDesc& InProxyDesc, const FDecalDesc& InDecalDesc);
 	UE_API virtual ~FDecalSceneProxy();
 
 	/**
@@ -145,7 +145,7 @@ public:
 	 * The caller sets the owner fields (Component, Owner, Scene, World, ComponentId, PrimitiveComponentInterface), and
 	 * Instances or NumGPUInstances for a multi-instance primitive.
 	 */
-	static UE_API void InitProxyDesc(const FDeferredDecalSceneProxyDesc& InDecalDesc, FDecalPrimitiveSceneProxyDesc& OutProxyDesc);
+	static UE_API void InitProxyDesc(const FDecalDesc& InDecalDesc, FDecalPrimitiveSceneProxyDesc& OutProxyDesc);
 
 	/**
 	 * Game thread: replaces CPU-built instances [InFirstInstance, InFirstInstance + InInstances.Num()) of a decal primitive

@@ -16,7 +16,7 @@
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MarkActorRenderStateDirtyTask.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "SceneProxies/DecalSceneProxy.h"
 #include "Decals/DecalLifespan.h"
 #include "PrimitiveSceneProxyDesc.h"
@@ -40,7 +40,7 @@ static TAutoConsoleVariable<float> CVarDecalFadeDurationScale(
 	TEXT("Scales the per decal fade durations. Lower values shortens lifetime and fade duration. Default is 1.0f.")
 	);
 
-FDeferredDecalSceneProxyDesc::FDeferredDecalSceneProxyDesc(const UDecalComponent* InComponent)
+FDecalDesc::FDecalDesc(const UDecalComponent* InComponent)
 {
 	Component = InComponent;
 	Bounds = InComponent->CalcBounds(InComponent->GetComponentTransform());
@@ -372,7 +372,7 @@ FDecalSceneProxy* UDecalComponent::CreateDecalSceneProxy()
 		return nullptr;
 	}
 
-	FDeferredDecalSceneProxyDesc DecalDesc(this);
+	FDecalDesc DecalDesc(this);
 
 	// Fade constants come from the component (render state creation time, SetFadeOut, SetFadeIn).
 	DecalDesc.bShouldFade = false;

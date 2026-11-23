@@ -8,7 +8,7 @@
 #include "Decal/MassDecalRenderStateFragment.h"
 #include "Decal/MassDecalRenderStateHelper.h"
 #include "Decal/MassEngineDecalFragments.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -265,7 +265,7 @@ namespace UE::MassEngine::Decal::Debug
 			}
 
 			const FMassDecalRenderStateHelper& Helper = RenderStateFragment->GetRenderStateHelper<FMassDecalRenderStateHelper>();
-			const FDeferredDecalSceneProxyDesc& Desc = Helper.GetDecalSceneProxyDesc();
+			const FDecalDesc& Desc = Helper.GetDecalDesc();
 			const bool bCreated = Helper.IsRenderStateCreated();
 			NumWithProxy += bCreated ? 1 : 0;
 

@@ -14,7 +14,7 @@
 
 #include "Async/Async.h"
 #include "Components/LineBatchComponent.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "GPUSceneWriter.h"
@@ -100,7 +100,7 @@ namespace NiagaraRendererDecalsLocal
 			// to the primitive's tile (PositionHigh), CPU-built ones relative to this transform.
 			PrimitiveToWorld = FTransform(InWorldBounds.GetCenter());
 
-			FDeferredDecalSceneProxyDesc DecalDesc;
+			FDecalDesc DecalDesc;
 			DecalDesc.DecalMaterial = Settings.Material;
 			DecalDesc.SortOrder = Settings.SortOrder;
 			DecalDesc.bDrawInGame = Settings.bDrawInGame;

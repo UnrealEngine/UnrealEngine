@@ -4,7 +4,7 @@
 
 #include "FastGeoComponent.h"
 #include "Decals/DecalBatching.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/TimerHandle.h"
 #include "SceneProxies/DecalSceneProxy.h"
 
@@ -129,7 +129,7 @@ private:
 
 	// Persistent data
 	FVector DecalSize;
-	FDeferredDecalSceneProxyDesc SceneProxyDesc{};
+	FDecalDesc DecalDesc{};
 	uint8 bIsVisible : 1 = true;
 	uint8 bDestroyOwnerAfterFade : 1 = false;
 	/** The decals merged into this component when the cell was built (TryMerge), drawn after the decal of the component itself. */

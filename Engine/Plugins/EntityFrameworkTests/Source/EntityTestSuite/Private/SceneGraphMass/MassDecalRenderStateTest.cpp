@@ -6,7 +6,7 @@
 
 #include "Decal/MassDecalRenderStateHelper.h"
 #include "Decal/MassEngineDecalFragments.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
@@ -29,7 +29,7 @@ using namespace SceneGraphTestFixtures;
 
 // Pinned so a new desc field fails this file's compilation until FMassDecalRenderStateHelper accounts for it.
 #if PLATFORM_WINDOWS
-static_assert(sizeof(FDeferredDecalSceneProxyDesc) == 256, "FDeferredDecalSceneProxyDesc changed; update FMassDecalRenderStateHelper");
+static_assert(sizeof(FDecalDesc) == 256, "FDecalDesc changed; update FMassDecalRenderStateHelper");
 #endif // PLATFORM_WINDOWS
 
 /** The decal render-state fragment is private to MassEngine, so the test reaches its helper by reflection, the way the generic passes view it. */
@@ -190,7 +190,7 @@ bool FMassDecalRenderStateProxyTest::RunTest(const FString& Parameters)
 	Scene.Signal(UE::Mass::Signals::DecalVisualPropertyChanged);
 	TestTrue(TEXT("A color change keeps the created tag"), Scene.TickAndHasCreatedTag());
 	TestTrue(TEXT("A color change keeps the proxy pointer"), Scene.GetProxy() == CreatedProxy);
-	TestEqual(TEXT("The desc follows the in-place update"), Helper->GetDecalSceneProxyDesc().DecalColor, FLinearColor::Red);
+	TestEqual(TEXT("The desc follows the in-place update"), Helper->GetDecalDesc().DecalColor, FLinearColor::Red);
 
 	// A color written without its signal: a move must not pick it up.
 	Scene.GetInstanceFragment().DecalColor = FLinearColor::Green;
@@ -199,19 +199,19 @@ bool FMassDecalRenderStateProxyTest::RunTest(const FString& Parameters)
 	Scene.Signal(UE::Mass::Signals::TransformChanged);
 	TestTrue(TEXT("A move keeps the created tag"), Scene.TickAndHasCreatedTag());
 	TestTrue(TEXT("A move keeps the proxy pointer"), Scene.GetProxy() == CreatedProxy);
-	TestTrue(TEXT("The desc follows the move"), Helper->GetDecalSceneProxyDesc().TransformWithDecalScale.GetLocation().Equals(MovedLocation));
-	TestEqual(TEXT("A move leaves the color the proxy was given"), Helper->GetDecalSceneProxyDesc().DecalColor, FLinearColor::Red);
+	TestTrue(TEXT("The desc follows the move"), Helper->GetDecalDesc().TransformWithDecalScale.GetLocation().Equals(MovedLocation));
+	TestEqual(TEXT("A move leaves the color the proxy was given"), Helper->GetDecalDesc().DecalColor, FLinearColor::Red);
 
 	Scene.Signal(UE::Mass::Signals::RenderStateDirty);
 	TestTrue(TEXT("The primitive rebuild sweep never reaches a decal"), Scene.TickAndHasCreatedTag());
 	TestTrue(TEXT("The primitive rebuild sweep keeps the proxy pointer"), Scene.GetProxy() == CreatedProxy);
 
 	// The spawn time only matters to an armed fade, and this decal keeps the default zero fade durations, so a re-stamp must not rebuild it.
-	const float OriginalSpawnTimeSeconds = Helper->GetDecalSceneProxyDesc().InitializationWorldTimeSeconds;
+	const float OriginalSpawnTimeSeconds = Helper->GetDecalDesc().InitializationWorldTimeSeconds;
 	Scene.GetInstanceFragment().SpawnTimeSeconds = OriginalSpawnTimeSeconds + 5.f;
 	Scene.Signal(UE::Mass::Signals::DecalVisualPropertyChanged);
 	TestTrue(TEXT("A spawn-time change on a decal without fades keeps the created tag"), Scene.TickAndHasCreatedTag());
-	const float UpdatedSpawnTimeSeconds = Helper->GetDecalSceneProxyDesc().InitializationWorldTimeSeconds;
+	const float UpdatedSpawnTimeSeconds = Helper->GetDecalDesc().InitializationWorldTimeSeconds;
 	TestEqual(TEXT("An in-place update leaves the desc's spawn time alone"), UpdatedSpawnTimeSeconds, OriginalSpawnTimeSeconds);
 
 	Scene.Signal(UE::Mass::Signals::DecalRenderStateInvalidated);

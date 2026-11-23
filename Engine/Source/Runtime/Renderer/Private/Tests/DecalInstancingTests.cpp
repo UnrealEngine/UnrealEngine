@@ -4,8 +4,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
+#include "Decals/DecalDesc.h"
 #include "Decals/DecalSceneExtension.h"
-#include "DeferredDecalSceneProxyDesc.h"
 #include "Engine/World.h"
 #include "GlobalShader.h"
 #include "GPUSceneWriter.h"
@@ -121,7 +121,7 @@ namespace UE::DecalInstancingTests
 			Instances = MoveTemp(InInstances);
 			bGPUWritten = bInGPUWritten;
 
-			FDeferredDecalSceneProxyDesc DecalDesc;
+			FDecalDesc DecalDesc;
 			DecalDesc.DecalMaterial = InMaterial;
 			DecalDesc.SortOrder = InSortOrder;
 			DecalDesc.bDrawInGame = true;

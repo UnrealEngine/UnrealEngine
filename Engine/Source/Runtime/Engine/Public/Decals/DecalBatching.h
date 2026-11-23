@@ -10,7 +10,7 @@
 
 #define UE_API ENGINE_API
 
-struct FDeferredDecalSceneProxyDesc;
+struct FDecalDesc;
 class FSceneInterface;
 class UMaterialInterface;
 class UObject;
@@ -51,10 +51,10 @@ namespace UE::Decal::Batching
 	 * True when the decal may share a primitive with others: no owner-see flag and not addressed individually by
 	 * gameplay (bInAddressedIndividually, for example a lifespan timer or destroy-after-fade).
 	 */
-	UE_API bool CanBatch(FDeferredDecalSceneProxyDesc const& InDesc, const bool bInAddressedIndividually);
+	UE_API bool CanBatch(FDecalDesc const& InDesc, const bool bInAddressedIndividually);
 
 	/** The batch key of a decal in owner group InGroupId. */
-	UE_API FBatchKey MakeBatchKey(FDeferredDecalSceneProxyDesc const& InDesc, const uint64 InGroupId);
+	UE_API FBatchKey MakeBatchKey(FDecalDesc const& InDesc, const uint64 InGroupId);
 
 	/**
 	 * Groups decals by key. InKeys holds one entry per decal, unset for decals that cannot batch. Returns the groups,
@@ -67,7 +67,7 @@ namespace UE::Decal::Batching
 	 * The instance of a decal in a batched primitive whose transform is a translation to InPrimitiveOrigin.
 	 * InSpawnTime arms the lifetime fade when InDesc.bShouldFade is set (InitializationWorldTimeSeconds is ignored).
 	 */
-	UE_API FDecalInstance MakeInstance(FDeferredDecalSceneProxyDesc const& InDesc, FVector const& InPrimitiveOrigin, const float InSpawnTime);
+	UE_API FDecalInstance MakeInstance(FDecalDesc const& InDesc, FVector const& InPrimitiveOrigin, const float InSpawnTime);
 }
 
 /**
@@ -100,14 +100,14 @@ public:
 	 * Adds a single-instance decal primitive (the decal transform in the primitive, as UDecalComponent). InSpawnTime arms
 	 * the lifetime fade when InDecalDesc.bShouldFade is set.
 	 */
-	static UE_API FDecalPrimitive* CreateSingle(FSceneInterface& InScene, FDeferredDecalSceneProxyDesc const& InDecalDesc, const float InSpawnTime, FOwnerInfo const& InOwnerInfo);
+	static UE_API FDecalPrimitive* CreateSingle(FSceneInterface& InScene, FDecalDesc const& InDecalDesc, const float InSpawnTime, FOwnerInfo const& InOwnerInfo);
 
 	/**
 	 * Adds a batched decal primitive at InPrimitiveOrigin with InInstances (relative to it, see
 	 * UE::Decal::Batching::MakeInstance) in draw order. InDecalDesc gives the material, sort order and visibility flags
 	 * shared by every instance, its transform and values are not used.
 	 */
-	static UE_API FDecalPrimitive* CreateBatched(FSceneInterface& InScene, FDeferredDecalSceneProxyDesc const& InDecalDesc, FVector const& InPrimitiveOrigin, TArray<FDecalInstance>&& InInstances, FOwnerInfo const& InOwnerInfo);
+	static UE_API FDecalPrimitive* CreateBatched(FSceneInterface& InScene, FDecalDesc const& InDecalDesc, FVector const& InPrimitiveOrigin, TArray<FDecalInstance>&& InInstances, FOwnerInfo const& InOwnerInfo);
 
 	/** Removes the primitive from the scene and deletes the owner on the render thread. Null is ignored. */
 	static UE_API void RemoveAndDelete(FDecalPrimitive* InPrimitive);

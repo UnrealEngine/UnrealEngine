@@ -6,7 +6,7 @@
 #include "Decal/MassEngineDecalFragments.h"
 #include "Decal/MassEngineDecalUtils.h"
 #include "Decals/DecalBatching.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/World.h"
 #include "Mass/EntityFragments.h"
 #include "Mass/EntityManager.h"
@@ -29,7 +29,7 @@ namespace UE::MassEngine::Decal::Private
 	 * The values of the decal of a single-instance primitive, as it was built from Desc.
 	 * Keep in step with the SingleInstance fill of FDecalSceneProxy::InitProxyDesc, a value missed here is reset by the next update.
 	 */
-	static FDecalInstance MakeDecalValues(const FDeferredDecalSceneProxyDesc& Desc)
+	static FDecalInstance MakeDecalValues(const FDecalDesc& Desc)
 	{
 		FDecalInstance Values;
 		Values.Color = Desc.DecalColor;
@@ -279,7 +279,7 @@ void FMassDecalRenderStateHelper::CreateDecalRenderState(const FAuthoredFragment
 	}
 
 	// Decals do not fade while editing, only in PIE and game.
-	// Matches the UDecalComponent constructor of FDeferredDecalSceneProxyDesc.
+	// Matches the UDecalComponent constructor of FDecalDesc.
 	const UWorld* World = GetWorld();
 	const bool bShouldFade = !GIsEditor || (World && World->IsPlayInEditor());
 

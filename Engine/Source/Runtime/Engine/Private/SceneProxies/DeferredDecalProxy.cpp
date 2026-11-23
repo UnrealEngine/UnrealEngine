@@ -3,7 +3,7 @@
 #include "SceneProxies/DeferredDecalProxy.h"
 
 #include "Components/DecalComponent.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "Engine/World.h"
 #include "Materials/Material.h"
 #include "SceneProxies/DecalSceneProxy.h"
@@ -54,7 +54,7 @@ FDeferredDecalProxy::FDeferredDecalProxy(const USceneComponent* InComponent, UMa
 	}
 }
 
-FDeferredDecalProxy::FDeferredDecalProxy(const FDeferredDecalSceneProxyDesc& Desc)
+FDeferredDecalProxy::FDeferredDecalProxy(const FDecalDesc& Desc)
 	: InvFadeDuration(-1.0f)
 	, InvFadeInDuration(1.0f)
 	, FadeStartDelayNormalized(1.0f)

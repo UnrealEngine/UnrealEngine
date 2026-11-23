@@ -16,13 +16,13 @@ class USceneComponent;
  * Deprecated: decals are scene primitives now (FDecalSceneProxy, see SceneProxies/DecalSceneProxy.h).
  * The type only keeps callers of the deprecated FSceneInterface::BatchUpdateDecals compiling, that call draws nothing.
  */
-class UE_DEPRECATED(6.0, "Decals are scene primitives now, use FDecalSceneProxy and FDeferredDecalSceneProxyDesc.") FDeferredDecalProxy
+class UE_DEPRECATED(6.0, "Decals are scene primitives now, use FDecalSceneProxy and FDecalDesc.") FDeferredDecalProxy
 {
 public:
 	/** constructor */
 	ENGINE_API FDeferredDecalProxy(const UDecalComponent* InComponent);
 	ENGINE_API FDeferredDecalProxy(const USceneComponent* InComponent, UMaterialInterface* InMaterial);
-	ENGINE_API FDeferredDecalProxy(const struct FDeferredDecalSceneProxyDesc& Desc);
+	ENGINE_API FDeferredDecalProxy(const struct FDecalDesc& Desc);
 	ENGINE_API ~FDeferredDecalProxy();
 
 	ENGINE_API void SetTransformIncludingDecalSize(const FTransform& InComponentToWorldIncludingDecalSize, const FBoxSphereBounds& InBounds);

@@ -4,9 +4,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
-#include "Decals/DecalSceneExtension.h"
 #include "Decals/DecalBatching.h"
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
+#include "Decals/DecalSceneExtension.h"
 #include "Engine/World.h"
 #include "InstanceDataSceneProxy.h"
 #include "Materials/Material.h"
@@ -31,9 +31,9 @@ namespace UE::DecalBatchingTests
 		return static_cast<const FDecalSceneProxy*>(PrimitiveSceneInfo->Proxy);
 	}
 
-	static FDeferredDecalSceneProxyDesc MakeDesc(UMaterialInterface* InMaterial, FVector const& InLocation = FVector::ZeroVector)
+	static FDecalDesc MakeDesc(UMaterialInterface* InMaterial, FVector const& InLocation = FVector::ZeroVector)
 	{
-		FDeferredDecalSceneProxyDesc Desc;
+		FDecalDesc Desc;
 		Desc.DecalMaterial = InMaterial;
 		Desc.TransformWithDecalScale = FTransform(FRotator::ZeroRotator, InLocation, FVector(64.0, 128.0, 128.0));
 		Desc.SortOrder = 0;
@@ -158,12 +158,12 @@ bool FDecalBatchingGroupingTest::RunTest(const FString& Parameters)
 	UMaterial* SurfaceMaterial = NewObject<UMaterial>(GetTransientPackage());
 	SurfaceMaterial->MaterialDomain = MD_Surface;
 
-	const FDeferredDecalSceneProxyDesc Base = MakeDesc(MaterialA);
+	const FDecalDesc Base = MakeDesc(MaterialA);
 	const FBatchKey BaseKey = MakeBatchKey(Base, 7);
 
 	// Same key: per-decal transform (positive scale) and values.
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.TransformWithDecalScale = FTransform(FRotator(10.0, 45.0, -30.0), FVector(1000.0, -500.0, 20.0), FVector(32.0, 300.0, 64.0));
 		Desc.DecalColor = FLinearColor::Red;
 		Desc.FadeScreenSize = 0.05f;
@@ -176,26 +176,26 @@ bool FDecalBatchingGroupingTest::RunTest(const FString& Parameters)
 	}
 	// Different key.
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.DecalMaterial = MaterialB;
 		TestFalse(TEXT("Material splits batches"), MakeBatchKey(Desc, 7) == BaseKey);
 	}
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.DecalMaterial = SurfaceMaterial;
 		TestTrue(TEXT("A non-decal material batches with the default decal material it renders with"), MakeBatchKey(Desc, 7) == BaseKey);
 		Desc.DecalMaterial = nullptr;
 		TestTrue(TEXT("No material batches with the default decal material"), MakeBatchKey(Desc, 7) == BaseKey);
 	}
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.SortOrder = 1;
 		TestFalse(TEXT("Sort order splits batches"), MakeBatchKey(Desc, 7) == BaseKey);
 		Desc.SortOrder = -1;
 		TestFalse(TEXT("Negative sort order splits batches"), MakeBatchKey(Desc, 7) == BaseKey);
 	}
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.bDrawInGame = false;
 		TestFalse(TEXT("Draw in game splits batches"), MakeBatchKey(Desc, 7) == BaseKey);
 		Desc = Base;
@@ -203,7 +203,7 @@ bool FDecalBatchingGroupingTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("Draw in editor splits batches"), MakeBatchKey(Desc, 7) == BaseKey);
 	}
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.TransformWithDecalScale.SetScale3D(FVector(-64.0, 128.0, 128.0));
 		const FBatchKey Mirrored = MakeBatchKey(Desc, 7);
 		TestTrue(TEXT("Mirrored key"), Mirrored.bMirrored);
@@ -217,7 +217,7 @@ bool FDecalBatchingGroupingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("A plain decal can batch"), CanBatch(Base, false));
 	TestFalse(TEXT("Individually addressed decals do not batch"), CanBatch(Base, true));
 	{
-		FDeferredDecalSceneProxyDesc Desc = Base;
+		FDecalDesc Desc = Base;
 		Desc.bOwnerNoSee = true;
 		TestFalse(TEXT("Owner-no-see decals do not batch"), CanBatch(Desc, false));
 		Desc = Base;
@@ -286,7 +286,7 @@ bool FDecalBatchingScenePrimitiveTest::RunTest(const FString& Parameters)
 	TArray<FDecalInstance> Instances;
 	for (int32 Index = 0; Index < NumDecals; ++Index)
 	{
-		FDeferredDecalSceneProxyDesc Desc = MakeDesc(Material, Origin + FVector(300.0 * (Index % 8), 300.0 * (Index / 8), 0.0));
+		FDecalDesc Desc = MakeDesc(Material, Origin + FVector(300.0 * (Index % 8), 300.0 * (Index / 8), 0.0));
 		Desc.DecalColor = FLinearColor(float(Index) / NumDecals, 0.0f, 0.0f, 1.0f);
 		Instances.Add(MakeInstance(Desc, Origin, 0.0f));
 	}
@@ -369,11 +369,11 @@ bool FDecalBatchingMirroredPrimitiveTest::RunTest(const FString& Parameters)
 	TArray<FDecalInstance> Instances;
 	for (int32 Index = 0; Index < 4; ++Index)
 	{
-		FDeferredDecalSceneProxyDesc Desc = MakeDesc(Material, Origin + FVector(300.0 * Index, 0.0, 0.0));
+		FDecalDesc Desc = MakeDesc(Material, Origin + FVector(300.0 * Index, 0.0, 0.0));
 		Desc.TransformWithDecalScale.SetScale3D(FVector(64.0, -128.0, 128.0));
 		Instances.Add(MakeInstance(Desc, Origin, 0.0f));
 	}
-	FDeferredDecalSceneProxyDesc BatchDesc = MakeDesc(Material, Origin);
+	FDecalDesc BatchDesc = MakeDesc(Material, Origin);
 	BatchDesc.TransformWithDecalScale.SetScale3D(FVector(64.0, -128.0, 128.0));
 	FDecalPrimitive* Batched = FDecalPrimitive::CreateBatched(*World->Scene, BatchDesc, Origin, MoveTemp(Instances), FDecalPrimitive::FOwnerInfo());
 
@@ -393,7 +393,7 @@ bool FDecalBatchingMirroredPrimitiveTest::RunTest(const FString& Parameters)
 
 	TestInstances(TEXT("Created"), ReadSceneDecalTransforms(World, Scene, Batched->GetPrimitiveSceneId()));
 
-	FDeferredDecalSceneProxyDesc MovedDesc = MakeDesc(Material, Origin + FVector(0.0, 500.0, 0.0));
+	FDecalDesc MovedDesc = MakeDesc(Material, Origin + FVector(0.0, 500.0, 0.0));
 	MovedDesc.TransformWithDecalScale.SetScale3D(FVector(64.0, -128.0, 128.0));
 	TArray<FDecalInstance> Moved;
 	Moved.Add(MakeInstance(MovedDesc, Origin, 0.0f));

@@ -2,14 +2,14 @@
 
 #include "Decals/DecalBatching.h"
 
-#include "DeferredDecalSceneProxyDesc.h"
+#include "Decals/DecalDesc.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "RenderingThread.h"
 #include "SceneInterface.h"
 
 namespace UE::Decal::Batching
 {
-	bool CanBatch(FDeferredDecalSceneProxyDesc const& InDesc, const bool bInAddressedIndividually)
+	bool CanBatch(FDecalDesc const& InDesc, const bool bInAddressedIndividually)
 	{
 		if (bInAddressedIndividually)
 		{
@@ -23,7 +23,7 @@ namespace UE::Decal::Batching
 		return true;
 	}
 
-	FBatchKey MakeBatchKey(FDeferredDecalSceneProxyDesc const& InDesc, const uint64 InGroupId)
+	FBatchKey MakeBatchKey(FDecalDesc const& InDesc, const uint64 InGroupId)
 	{
 		FBatchKey Key;
 		Key.Material = FDecalSceneProxy::GetEffectiveDecalMaterial(InDesc.DecalMaterial);
@@ -62,7 +62,7 @@ namespace UE::Decal::Batching
 		return Groups;
 	}
 
-	FDecalInstance MakeInstance(FDeferredDecalSceneProxyDesc const& InDesc, FVector const& InPrimitiveOrigin, const float InSpawnTime)
+	FDecalInstance MakeInstance(FDecalDesc const& InDesc, FVector const& InPrimitiveOrigin, const float InSpawnTime)
 	{
 		FDecalInstance Instance;
 		FTransform DecalToPrimitive = InDesc.TransformWithDecalScale;
@@ -104,14 +104,14 @@ void FDecalPrimitive::InitOwnerFields(FDecalPrimitiveSceneProxyDesc& OutProxyDes
 #endif
 }
 
-FDecalPrimitive* FDecalPrimitive::CreateSingle(FSceneInterface& InScene, FDeferredDecalSceneProxyDesc const& InDecalDesc, const float InSpawnTime, FOwnerInfo const& InOwnerInfo)
+FDecalPrimitive* FDecalPrimitive::CreateSingle(FSceneInterface& InScene, FDecalDesc const& InDecalDesc, const float InSpawnTime, FOwnerInfo const& InOwnerInfo)
 {
 	FDecalPrimitive* Primitive = new FDecalPrimitive();
 	Primitive->Scene = &InScene;
 	Primitive->bBatched = false;
 	Primitive->PrimitiveOrigin = InDecalDesc.TransformWithDecalScale.GetLocation();
 
-	FDeferredDecalSceneProxyDesc DecalDesc = InDecalDesc;
+	FDecalDesc DecalDesc = InDecalDesc;
 	DecalDesc.InitializationWorldTimeSeconds = InSpawnTime;
 
 	FDecalPrimitiveSceneProxyDesc ProxyDesc;
@@ -123,7 +123,7 @@ FDecalPrimitive* FDecalPrimitive::CreateSingle(FSceneInterface& InScene, FDeferr
 	return Primitive;
 }
 
-FDecalPrimitive* FDecalPrimitive::CreateBatched(FSceneInterface& InScene, FDeferredDecalSceneProxyDesc const& InDecalDesc, FVector const& InPrimitiveOrigin, TArray<FDecalInstance>&& InInstances, FOwnerInfo const& InOwnerInfo)
+FDecalPrimitive* FDecalPrimitive::CreateBatched(FSceneInterface& InScene, FDecalDesc const& InDecalDesc, FVector const& InPrimitiveOrigin, TArray<FDecalInstance>&& InInstances, FOwnerInfo const& InOwnerInfo)
 {
 	check(!InInstances.IsEmpty());
 	FDecalPrimitive* Primitive = new FDecalPrimitive();

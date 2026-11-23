@@ -168,7 +168,7 @@ bool FFastGeoDecalBatchingGroupingTest::RunTest(const FString& Parameters)
 
 /**
  * Lifetime fades of FastGeo decals. The serialized bShouldFade is computed when the cell is built in the editor, where
- * FDeferredDecalSceneProxyDesc does not fade, so it is false in every cooked cell. The runtime value comes from the world
+ * FDecalDesc does not fade, so it is false in every cooked cell. The runtime value comes from the world
  * the decal renders in: game and PIE worlds fade, editor worlds do not. Before decals were primitives, BatchUpdateDecals
  * armed the fade from the fade duration alone.
  */
@@ -183,7 +183,7 @@ bool FFastGeoDecalFadeWorldTest::RunTest(const FString& Parameters)
 	// The editor build of a cell, as the cook runs it.
 	UDecalComponent* Component = NewObject<UDecalComponent>(EditorWorld);
 	Component->SetFadeOut(1.0f, 2.0f, false);
-	const FDeferredDecalSceneProxyDesc CookedDesc(Component);
+	const FDecalDesc CookedDesc(Component);
 	TestFalse(TEXT("The desc built in the editor does not fade (the serialized FastGeo value)"), CookedDesc.bShouldFade != 0);
 
 	TestTrue(TEXT("FastGeo decals fade in game worlds"), FFastGeoDecalComponent::ShouldFadeInWorld(GameWorld));

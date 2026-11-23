@@ -1,57 +1,22 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+// HEADER_UNIT_SKIP - Deprecated
+
 #pragma once
 
-#include "CoreTypes.h"
-#include "Containers/Array.h"
-#include "Math/Color.h"
-#include "Math/Transform.h"
-#include "Math/BoxSphereBounds.h"
+#include "Decals/DecalDesc.h"
+#include "Misc/CoreMiscDefines.h"
 
-#define UE_API ENGINE_API
+UE_DEPRECATED_HEADER(6.0, "DeferredDecalSceneProxyDesc.h is deprecated, include Decals/DecalDesc.h and use FDecalDesc instead.")
 
-class UDecalComponent;
-class UMaterialInterface;
-class UObject;
-
-/**
- * Description of one projected (deferred) decal, shared by every owner (UDecalComponent, Niagara, FastGeo, Mass).
- * FDecalSceneProxy is built from it, see SceneProxies/DecalSceneProxy.h.
- */
-struct FDeferredDecalSceneProxyDesc
+/** The former name of FDecalDesc. Derived rather than an alias so that existing forward declarations keep compiling. */
+struct UE_DEPRECATED(6.0, "FDeferredDecalSceneProxyDesc has been renamed to FDecalDesc, see Decals/DecalDesc.h.") FDeferredDecalSceneProxyDesc : public FDecalDesc
 {
+	using FDecalDesc::FDecalDesc;
+
 	FDeferredDecalSceneProxyDesc() = default;
-	UE_API FDeferredDecalSceneProxyDesc(const UDecalComponent* Decal);
-
-	UMaterialInterface* DecalMaterial = nullptr;
-	const UDecalComponent* Component = nullptr;
-
-	/** Owner object of the decal for stats, names and owner-see (usually the component, may be null). */
-	const UObject* OwnerObject = nullptr;
-
-	FTransform TransformWithDecalScale = FTransform::Identity;
-	FBoxSphereBounds Bounds{};
-
-	FLinearColor DecalColor = FLinearColor::White;
-
-	float InitializationWorldTimeSeconds = 0.0f;
-	float FadeScreenSize = 0.0f;
-	float FadeDuration = 0.0f;
-	float FadeStartDelay = 0.0f;
-	float FadeInDuration = 0.0f;
-	float FadeInStartDelay = 0.0f;
-	int32 SortOrder = INDEX_NONE;
-
-	/** Unique IDs of the actors which directly or indirectly own the decal. Only needed when bOnlyOwnerSee or bOwnerNoSee is set. */
-	TArray<uint32> ActorOwners;
-
-	uint8 bDrawInGame : 1 = false;
-	uint8 bDrawInEditor : 1 = false;
-	uint8 bShouldFade : 1 = true;
-	/** Mirrors UDecalComponent::bOnlyOwnerSee. */
-	uint8 bOnlyOwnerSee : 1 = false;
-	/** Mirrors UDecalComponent::bOwnerNoSee. */
-	uint8 bOwnerNoSee : 1 = false;
+	FDeferredDecalSceneProxyDesc(const FDecalDesc& InDecalDesc)
+		: FDecalDesc(InDecalDesc)
+	{
+	}
 };
-
-#undef UE_API

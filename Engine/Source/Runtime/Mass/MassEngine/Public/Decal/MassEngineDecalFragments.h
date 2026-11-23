@@ -92,7 +92,7 @@ struct FMassDecalFragment : public FMassConstSharedFragment
 	float FadeInStartDelay = 0.0f;
 
 	/**
-	 * Both default true, unlike FDeferredDecalSceneProxyDesc's own members.
+	 * Both default true, unlike FDecalDesc's own members.
 	 * The decal primitive consults bDrawInEditor for editor views and bDrawInGame otherwise, and bDrawInEditor only under WITH_EDITOR.
 	 * Under WITH_EDITOR it also hides a decal without bDrawInEditor in a non-game-view editor viewport that has the Game show flag set.
 	 * A decal that cannot draw in any view of the build (both clear, or bDrawInGame clear without WITH_EDITOR) gets no proxy at all.
