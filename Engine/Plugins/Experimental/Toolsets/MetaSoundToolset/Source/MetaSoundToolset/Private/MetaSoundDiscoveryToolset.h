@@ -4,6 +4,7 @@
 
 #include "MetaSoundToolsetTypes.h"
 #include "MetasoundEditorDataTypes.h"
+#include "MetasoundEditorInterfaceTypes.h"
 #include "ToolsetRegistry/ToolsetDefinition.h"
 
 #include "MetaSoundDiscoveryToolset.generated.h"
@@ -64,9 +65,19 @@ public:
 		const FString& Name,
 		const FString& Variant);
 
-	/** Every registered MetaSound interface, at its highest registered version. */
+	/**
+	 * Returns every registered interface at its highest version, sorted by name. Deprecated interfaces are listed too.
+	 * Their UClassOptions mark them not modifiable.
+	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
-	static TArray<FMetasoundFrontendVersion> FindInterfaces();
+	static TArray<FMetasoundFrontendVersion> GetAllInterfaces();
+
+	/**
+	 * Returns the highest registered version of one interface: its inputs, outputs, description and per-class
+	 * options. Errors on an unknown name.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "MetaSoundDiscoveryToolset")
+	static FMetaSoundInterfaceInfo GetInterfaceInfo(const FString& InterfaceName);
 
 	/**
 	 * Lists the data types a graph input, output or variable can use, sorted by name. Array types are not listed.

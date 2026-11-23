@@ -907,4 +907,38 @@ FMetaSoundDataTypeInfo UMetaSoundEditorSubsystem::GetDataTypeInfo(FName DataType
 	return Metasound::Editor::SubsystemPrivate::MakeDataTypeInfo(Registry, Entry->GetDataTypeInfo());
 }
 
+TArray<FMetasoundFrontendVersion> UMetaSoundEditorSubsystem::GetAllInterfaces()
+{
+	TArray<FMetasoundFrontendVersion> Versions = Metasound::Frontend::ISearchEngine::Get().FindAllInterfaceVersions(/*bInIncludeAllVersions*/ false);
+	Versions.Sort([](const FMetasoundFrontendVersion& A, const FMetasoundFrontendVersion& B) { return A.Name.LexicalLess(B.Name); });
+	return Versions;
+}
+
+FMetaSoundInterfaceInfo UMetaSoundEditorSubsystem::GetInterfaceInfo(FName InterfaceName)
+{
+	FMetasoundFrontendInterface Interface;
+	if (!Metasound::Frontend::ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+	{
+		UE::Audio::EditorScripting::RaiseError(TEXT("GetInterfaceInfo"), FString::Printf(
+			TEXT("No registered MetaSound interface '%s'. Call GetAllInterfaces to list the names."), *InterfaceName.ToString()));
+		return FMetaSoundInterfaceInfo();
+	}
+
+	FMetaSoundInterfaceInfo Info;
+	Info.Version = Interface.Metadata.Version;
+	Info.Description = Interface.Metadata.Description.ToString();
+	for (const FMetasoundFrontendInterfaceUClassOptions& Options : Interface.Metadata.UClassOptions)
+	{
+		FMetaSoundInterfaceClassOptions& ClassOptions = Info.UClassOptions.AddDefaulted_GetRef();
+		ClassOptions.ClassPath = Options.ClassPath.ToString();
+		ClassOptions.bIsModifiable = Options.bIsModifiable;
+		ClassOptions.bIsDefault = Options.bIsDefault;
+	}
+
+	FMetaSoundNodeClassPins Pins(Interface);
+	Info.Inputs = MoveTemp(Pins.Inputs);
+	Info.Outputs = MoveTemp(Pins.Outputs);
+	return Info;
+}
+
 #undef LOCTEXT_NAMESPACE // "MetaSoundEditor"
