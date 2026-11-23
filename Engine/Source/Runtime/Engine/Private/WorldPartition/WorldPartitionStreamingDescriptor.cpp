@@ -9,6 +9,7 @@
 #include "WorldPartition/WorldPartitionRuntimeHash.h"
 #include "WorldPartition/WorldPartitionRuntimeSpatialHash.h"
 #include "WorldPartition/WorldPartitionRuntimeCellDataSpatialHash.h"
+#include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/WorldPartitionUtils.h"
 #include "WorldPartition/RuntimeHashSet/WorldPartitionRuntimeHashSet.h"
 #include "WorldPartition/RuntimeHashSet/RuntimePartitionLHGrid.h"
@@ -20,6 +21,7 @@
 #include "Editor.h"
 #include "String/Join.h"
 #include "Misc/AsciiSet.h"
+#include "Misc/HierarchicalLogArchive.h"
 
 static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 	TEXT("wp.editor.GenerateStreamingDescriptor"),
@@ -32,10 +34,14 @@ static FAutoConsoleCommand GenerateStreamingDescriptorCmd(
 			{
 				if (!World->IsGameWorld())
 				{
-					if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
+					// An empty file would read as a world without streaming cells
+					FWorldPartitionStreamingDescriptor StreamingDescriptor;
+					if (!FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(World, StreamingDescriptor))
 					{
-						UE::Private::WorldPartition::FStreamingDescriptor StreamingDescriptor;
-						UE::Private::WorldPartition::FStreamingDescriptor::GenerateStreamingDescriptor(World, StreamingDescriptor);
+						UE_LOGF(LogWorldPartition, Error, "wp.editor.GenerateStreamingDescriptor: generation failed for '%ls', '%ls' not written.", *World->GetName(), *Args[0]);
+					}
+					else if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
+					{
 						{				
 							FHierarchicalLogArchive HierarchicalLogAr(*LogFile);
 							StreamingDescriptor.DumpStateLog(HierarchicalLogAr);
@@ -120,12 +126,14 @@ static void ResolveCellDataLayers(TArrayView<FName> DataLayerNames, UDataLayerMa
 		|| (LogicOp == EWorldPartitionDataLayersLogicOperator::And ? bAllLoaded : bAnyLoaded);
 }
 
-void FStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
+}
+
+void FWorldPartitionStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
 {
 	struct FCellRow
 	{
-		const FStreamingGrid& Grid;
-		const FStreamingCell& Cell;
+		const FWorldPartitionStreamingDescriptorGrid& Grid;
+		const FWorldPartitionStreamingDescriptorCell& Cell;
 		FVector Position;
 		FBox Bounds;
 	};
@@ -138,16 +146,16 @@ void FStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
 
 	static const FCellColumn Columns[] =
 	{
-		{ UTF8TEXTVIEW("PackageName"),               [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Cell.CellPackage); } },
-		{ UTF8TEXTVIEW("DebugName"),                 [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, FStringView(Row.Cell.DebugName)); } },
-		{ UTF8TEXTVIEW("GridName"),                  [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Grid.Name); } },
+		{ UTF8TEXTVIEW("PackageName"),               [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { UE::Private::WorldPartition::AppendCsvEscaped(Out, Row.Cell.CellPackage); } },
+		{ UTF8TEXTVIEW("DebugName"),                 [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { UE::Private::WorldPartition::AppendCsvEscaped(Out, FStringView(Row.Cell.DebugName)); } },
+		{ UTF8TEXTVIEW("GridName"),                  [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { UE::Private::WorldPartition::AppendCsvEscaped(Out, Row.Grid.Name); } },
 		{ UTF8TEXTVIEW("CellSize"),                  [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Grid.CellSize; } },
 		{ UTF8TEXTVIEW("LoadingRange"),              [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Grid.LoadingRange; } },
 		{ UTF8TEXTVIEW("IsSpatiallyLoaded"),         [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsSpatiallyLoaded ? '1' : '0'); } },
 		{ UTF8TEXTVIEW("IsAlwaysLoaded"),            [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsAlwaysLoaded ? '1' : '0'); } },
 		{ UTF8TEXTVIEW("IsHLOD"),                    [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bIsHLOD ? '1' : '0'); } },
 		{ UTF8TEXTVIEW("NumDataLayers"),             [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Cell.DataLayers.Num(); } },
-		{ UTF8TEXTVIEW("DataLayers"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { AppendCsvEscaped(Out, Row.Cell.DataLayers, ';'); } },
+		{ UTF8TEXTVIEW("DataLayers"),                [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { UE::Private::WorldPartition::AppendCsvEscaped(Out, Row.Cell.DataLayers, ';'); } },
 		{ UTF8TEXTVIEW("DataLayersInitiallyLoaded"), [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.bDataLayersInitiallyLoaded ? '1' : '0'); } },
 		{ UTF8TEXTVIEW("HasContentBundle"),          [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << (Row.Cell.ContentBundleID.IsValid() ? '1' : '0'); } },
 		{ UTF8TEXTVIEW("PosX"),                      [](FUtf8StringBuilderBase& Out, const FCellRow& Row) { Out << Row.Position.X; } },
@@ -167,9 +175,9 @@ void FStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
 	Line << UE::String::JoinBy(Columns, &FCellColumn::Header, ',') << '\n';
 	Ar.Serialize(Line.GetData(), Line.Len());
 
-	for (const FStreamingGrid& Grid : StreamingGrids)
+	for (const FWorldPartitionStreamingDescriptorGrid& Grid : StreamingGrids)
 	{
-		for (const FStreamingCell& Cell : Grid.StreamingCells)
+		for (const FWorldPartitionStreamingDescriptorCell& Cell : Grid.StreamingCells)
 		{
 			const FBox RowBounds = Cell.Bounds.IsValid ? Cell.Bounds : FBox(ForceInit);
 			const FCellRow Row{ Grid, Cell, RowBounds.GetCenter(), RowBounds };
@@ -189,7 +197,7 @@ void FStreamingDescriptor::WriteStreamingCellsCsv(FArchive& Ar) const
 	}
 }
 
-void FStreamingDescriptor::FStreamingActor::DumpStateLog(FHierarchicalLogArchive& Ar)
+void FWorldPartitionStreamingDescriptorActor::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
 	UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintIndent(*Path.ToString()));
 	
@@ -202,7 +210,7 @@ void FStreamingDescriptor::FStreamingActor::DumpStateLog(FHierarchicalLogArchive
 	Ar.Printf(TEXT("     Package: %s"), *Package.ToString());
 }
 
-void FStreamingDescriptor::FStreamingCell::DumpStateLog(FHierarchicalLogArchive& Ar)
+void FWorldPartitionStreamingDescriptorCell::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
 	Ar.Printf(TEXT("          Bounds: %s"), *Bounds.ToString());
 	Ar.Printf(TEXT("   Always Loaded: %s"), bIsAlwaysLoaded ? TEXT("1" : TEXT("0")));
@@ -220,14 +228,14 @@ void FStreamingDescriptor::FStreamingCell::DumpStateLog(FHierarchicalLogArchive&
 	if (Actors.Num())
 	{
 		UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Actors:")));
-		for (FStreamingActor& Actor : Actors)
+		for (FWorldPartitionStreamingDescriptorActor& Actor : Actors)
 		{
 			Actor.DumpStateLog(Ar);
 		}
 	}
 }
 
-void FStreamingDescriptor::FStreamingGrid::DumpStateLog(FHierarchicalLogArchive& Ar)
+void FWorldPartitionStreamingDescriptorGrid::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
 	UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintIndent(*Name.ToString()));
 
@@ -238,34 +246,42 @@ void FStreamingDescriptor::FStreamingGrid::DumpStateLog(FHierarchicalLogArchive&
 	if (StreamingCells.Num())
 	{
 		UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Streaming Cells:")));
-		for (FStreamingCell& StreamingCell : StreamingCells)
+		for (FWorldPartitionStreamingDescriptorCell& StreamingCell : StreamingCells)
 		{
 			StreamingCell.DumpStateLog(Ar);
 		}
 	}
 }
 
-void FStreamingDescriptor::DumpStateLog(FHierarchicalLogArchive& Ar)
+void FWorldPartitionStreamingDescriptor::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
 	UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Streaming Grids:")));
 
-	for (FStreamingGrid& StreamingGrid : StreamingGrids)
+	for (FWorldPartitionStreamingDescriptorGrid& StreamingGrid : StreamingGrids)
 	{
 		StreamingGrid.DumpStateLog(Ar);
 	}
 }
 
-bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreamingDescriptor& OutStreamingDescriptor, const FStreamingDescriptorParams& InParams)
+bool FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FWorldPartitionStreamingDescriptor& OutStreamingDescriptor, const FStreamingDescriptorParams& InParams)
 {
 	check(InWorld);
 
 	if (UWorldPartition* WorldPartition = InWorld->GetWorldPartition())
 	{
+		// Flushing streaming after a refused simulation would tear down the streaming that is already generated, as for Play In Editor
+		FText Reason;
+		if (!FWorldPartitionUtils::FSimulateCookedSession::CanSimulateCook(WorldPartition, Reason))
+		{
+			UE_LOGF(LogWorldPartition, Warning, "Can't generate the streaming descriptor of '%ls': %ls", *InWorld->GetName(), *Reason.ToString());
+			return false;
+		}
+
 		FWorldPartitionUtils::FSimulateCookSessionParams Params;
 		Params.FilteredClasses = InParams.FilteredClasses;
 		FWorldPartitionUtils::FSimulateCookedSession SimulateCookedSession(InWorld, Params);
 
-		const bool bResult = BuildFromRuntimeHash(WorldPartition, OutStreamingDescriptor);
+		const bool bResult = SimulateCookedSession.IsValid() && BuildFromRuntimeHash(WorldPartition, OutStreamingDescriptor);
 		WorldPartition->FlushStreaming();
 		return bResult;
 	}
@@ -273,19 +289,19 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 	return false;
 }
 
-bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition, FStreamingDescriptor& OutStreamingDescriptor)
+bool FWorldPartitionStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition, FWorldPartitionStreamingDescriptor& OutStreamingDescriptor)
 {
 	if (WorldPartition && WorldPartition->RuntimeHash)
 	{
 		UDataLayerManager* DataLayerManager = WorldPartition->GetDataLayerManager();
 		const EWorldPartitionDataLayersLogicOperator LogicOp = WorldPartition->GetDataLayersLogicOperator();
-		TMap<FName, FStreamingDescriptor::FStreamingGrid> StreamingGrids;
+		TMap<FName, FWorldPartitionStreamingDescriptorGrid> StreamingGrids;
 
 		if (const UWorldPartitionRuntimeSpatialHash* RuntimeSpatialHash = Cast<UWorldPartitionRuntimeSpatialHash>(WorldPartition->RuntimeHash))
 		{
 			RuntimeSpatialHash->ForEachStreamingGrid([&StreamingGrids](const FSpatialHashStreamingGrid& SpatialHashStreamingGrid)
 			{
-				FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.Add(SpatialHashStreamingGrid.GridName);
+				FWorldPartitionStreamingDescriptorGrid& StreamingGrid = StreamingGrids.Add(SpatialHashStreamingGrid.GridName);
 				StreamingGrid.Name = SpatialHashStreamingGrid.GridName;
 				StreamingGrid.Bounds = SpatialHashStreamingGrid.WorldBounds;
 				StreamingGrid.CellSize = SpatialHashStreamingGrid.CellSize;
@@ -300,7 +316,7 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 					
 					for (FSpatialHashStreamingGrid& SpatialHashGrid : ExternalStreamingObject->StreamingGrids)
 					{
-						FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindOrAdd(SpatialHashGrid.GridName);
+						FWorldPartitionStreamingDescriptorGrid& StreamingGrid = StreamingGrids.FindOrAdd(SpatialHashGrid.GridName);
 						StreamingGrid.ExternalStreamingObjects.AddUnique(ExternalStreamingObject->GetPackagePathToCreate());
 					}					
 				}
@@ -309,9 +325,10 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 			WorldPartition->RuntimeHash->ForEachStreamingCells([&StreamingGrids, DataLayerManager, LogicOp](const UWorldPartitionRuntimeCell* Cell)
 			{
 				UWorldPartitionRuntimeCellDataSpatialHash* CellDataSpatialHash = CastChecked<UWorldPartitionRuntimeCellDataSpatialHash>(Cell->RuntimeCellData);
-				FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindChecked(CellDataSpatialHash->GridName);
-				FStreamingDescriptor::FStreamingCell& StreamingCell = *new(StreamingGrid.StreamingCells) FStreamingDescriptor::FStreamingCell;
+				FWorldPartitionStreamingDescriptorGrid& StreamingGrid = StreamingGrids.FindChecked(CellDataSpatialHash->GridName);
+				FWorldPartitionStreamingDescriptorCell& StreamingCell = *new(StreamingGrid.StreamingCells) FWorldPartitionStreamingDescriptorCell;
 				StreamingCell.Bounds = Cell->GetCellBounds();
+				StreamingCell.ContentBounds = Cell->GetContentBounds();
 				StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
 				StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
 				StreamingCell.bIsHLOD = Cell->GetIsHLOD();
@@ -321,17 +338,23 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 
 				StreamingCell.DataLayers = Cell->GetDataLayers();
 
-				ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
+				UE::Private::WorldPartition::ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
 
 				const UWorldPartitionRuntimeLevelStreamingCell* LevelStreamingCell = CastChecked<const UWorldPartitionRuntimeLevelStreamingCell>(Cell);
 				const TArray<FWorldPartitionRuntimeCellObjectMapping>& CellPackages = LevelStreamingCell->GetPackages();
 
-				TArray<FStreamingDescriptor::FStreamingActor> Actors;
+				TArray<FWorldPartitionStreamingDescriptorActor> Actors;
 				StreamingCell.Actors.Reserve(CellPackages.Num());
 
 				for (const FWorldPartitionRuntimeCellObjectMapping& CellPackage : CellPackages)
 				{
-					FStreamingDescriptor::FStreamingActor& StreaminActor = StreamingCell.Actors.AddDefaulted_GetRef();
+					// Editor references of an actor are only loaded with the cell in the editor, a cook leaves them out
+					if (CellPackage.bIsEditorOnly)
+					{
+						continue;
+					}
+
+					FWorldPartitionStreamingDescriptorActor& StreaminActor = StreamingCell.Actors.AddDefaulted_GetRef();
 					StreaminActor.BaseClass = CellPackage.BaseClass; 
 					StreaminActor.NativeClass = CellPackage.NativeClass;
 					StreaminActor.Path = CellPackage.Path.ToString();
@@ -359,7 +382,7 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 
 					for (const FRuntimePartitionStreamingData& StreamingData : ExternalStreamingObject->RuntimeStreamingData)
 					{
-						FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindOrAdd(StreamingData.Name);
+						FWorldPartitionStreamingDescriptorGrid& StreamingGrid = StreamingGrids.FindOrAdd(StreamingData.Name);
 						StreamingGrid.ExternalStreamingObjects.AddUnique(ExternalStreamingObject->GetPackagePathToCreate());
 
 						StreamingDataList.Add(&StreamingData);
@@ -369,7 +392,7 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 
 			for (const FRuntimePartitionStreamingData* StreamingData : StreamingDataList)
 			{
-				FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindOrAdd(StreamingData->Name);
+				FWorldPartitionStreamingDescriptorGrid& StreamingGrid = StreamingGrids.FindOrAdd(StreamingData->Name);
 
 				if (StreamingGrid.Name.IsNone())
 				{
@@ -390,9 +413,10 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 				{
 					for (const TObjectPtr<UWorldPartitionRuntimeCell>& Cell : Cells)
 					{
-						FStreamingDescriptor::FStreamingCell& StreamingCell = *new(StreamingGrid.StreamingCells) FStreamingDescriptor::FStreamingCell;
+						FWorldPartitionStreamingDescriptorCell& StreamingCell = *new(StreamingGrid.StreamingCells) FWorldPartitionStreamingDescriptorCell;
 
 						StreamingCell.Bounds = Cell->GetCellBounds();
+						StreamingCell.ContentBounds = Cell->GetContentBounds();
 						StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
 						StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
 						StreamingCell.bIsHLOD = Cell->GetIsHLOD();
@@ -401,17 +425,23 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 						StreamingCell.CellPackage = Cell->GetLevelPackageName();
 						StreamingCell.DebugName = Cell->GetDebugName();
 
-						ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
+						UE::Private::WorldPartition::ResolveCellDataLayers(StreamingCell.DataLayers, DataLayerManager, LogicOp, StreamingCell.bDataLayersInitiallyLoaded);
 
 						const UWorldPartitionRuntimeLevelStreamingCell* LevelStreamingCell = CastChecked<const UWorldPartitionRuntimeLevelStreamingCell>(Cell);
 						const TArray<FWorldPartitionRuntimeCellObjectMapping>& CellPackages = LevelStreamingCell->GetPackages();
 
-						TArray<FStreamingDescriptor::FStreamingActor> Actors;
+						TArray<FWorldPartitionStreamingDescriptorActor> Actors;
 						StreamingCell.Actors.Reserve(CellPackages.Num());
 
 						for (const FWorldPartitionRuntimeCellObjectMapping& CellPackage : CellPackages)
 						{
-							FStreamingDescriptor::FStreamingActor& StreaminActor = StreamingCell.Actors.AddDefaulted_GetRef();
+							// Editor references of an actor are only loaded with the cell in the editor, a cook leaves them out
+							if (CellPackage.bIsEditorOnly)
+							{
+								continue;
+							}
+
+							FWorldPartitionStreamingDescriptorActor& StreaminActor = StreamingCell.Actors.AddDefaulted_GetRef();
 							StreaminActor.BaseClass = CellPackage.BaseClass;
 							StreaminActor.NativeClass = CellPackage.NativeClass;
 							StreaminActor.Path = CellPackage.Path.ToString();
@@ -435,21 +465,22 @@ bool FStreamingDescriptor::BuildFromRuntimeHash(UWorldPartition* WorldPartition,
 	return false;
 }
 
-TMap<FName, TArray<FStreamingDescriptor::FGeneratedPackage>> FStreamingDescriptor::GenerateWorldPluginPackagesList(UWorld* InWorld)
+bool FWorldPartitionStreamingDescriptor::GenerateWorldPluginPackagesList(UWorld* InWorld, TMap<FName, TArray<FGeneratedPackage>>& OutPluginPackages)
 {
-	TMap<FName, TArray<FGeneratedPackage>> PluginPackages;
-
-	FStreamingDescriptor Descriptor;
-	FStreamingDescriptor::GenerateStreamingDescriptor(InWorld, Descriptor);
-
-	for (FStreamingDescriptor::FStreamingGrid& Grid : Descriptor.StreamingGrids)
+	FWorldPartitionStreamingDescriptor Descriptor;
+	if (!FWorldPartitionStreamingDescriptor::GenerateStreamingDescriptor(InWorld, Descriptor))
 	{
-		for (FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
+		return false;
+	}
+
+	for (FWorldPartitionStreamingDescriptorGrid& Grid : Descriptor.StreamingGrids)
+	{
+		for (FWorldPartitionStreamingDescriptorCell& Cell : Grid.StreamingCells)
 		{
 			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(Cell.CellPackage.ToString()));			
 			FName PackageName = Cell.CellPackage;
 
-			PluginPackages.FindOrAdd(PluginName).Add({PackageName, true});
+			OutPluginPackages.FindOrAdd(PluginName).Add({PackageName, true});
 		}
 
 		for (FString& ExternalStreamingObject : Grid.ExternalStreamingObjects)
@@ -457,14 +488,12 @@ TMap<FName, TArray<FStreamingDescriptor::FGeneratedPackage>> FStreamingDescripto
 			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(ExternalStreamingObject));			
 			FName PackageName = FName(ExternalStreamingObject);
 
-			PluginPackages.FindOrAdd(PluginName).Add({PackageName, false});
+			OutPluginPackages.FindOrAdd(PluginName).Add({PackageName, false});
 		}
 	}
 
-	return PluginPackages;
+	return true;
 }
-
-};
 
 
 static FAutoConsoleCommand GenerateWorldPluginPackagesList(
@@ -478,17 +507,22 @@ static FAutoConsoleCommand GenerateWorldPluginPackagesList(
 			{
 				if (!World->IsGameWorld())
 				{
-					if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
+					// An empty file would read as a world without generated packages
+					TMap<FName, TArray<FWorldPartitionStreamingDescriptor::FGeneratedPackage>> PluginsPackageList;
+					if (!FWorldPartitionStreamingDescriptor::GenerateWorldPluginPackagesList(World, PluginsPackageList))
 					{
-						TMap<FName, TArray<UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage>> PluginsPackageList = UE::Private::WorldPartition::FStreamingDescriptor::GenerateWorldPluginPackagesList(World);
+						UE_LOGF(LogWorldPartition, Error, "wp.editor.GenerateWorldPluginPackagesList: generation failed for '%ls', '%ls' not written.", *World->GetName(), *Args[0]);
+					}
+					else if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
+					{
 						{
 							FHierarchicalLogArchive Ar(*LogFile);
 
-							for (TPair<FName, TArray<UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage>> PluginPackageList : PluginsPackageList)
+							for (TPair<FName, TArray<FWorldPartitionStreamingDescriptor::FGeneratedPackage>> PluginPackageList : PluginsPackageList)
 							{
 								UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Plugin: %s"), *PluginPackageList.Key.ToString()));
 
-								for (UE::Private::WorldPartition::FStreamingDescriptor::FGeneratedPackage& GeneratedPackage : PluginPackageList.Value)
+								for (FWorldPartitionStreamingDescriptor::FGeneratedPackage& GeneratedPackage : PluginPackageList.Value)
 								{
 									Ar.Printf(TEXT("Package: %s, IsLevelPackage: %i"), *GeneratedPackage.PackagePathName.ToString(), GeneratedPackage.bIsLevelPackage);
 								}

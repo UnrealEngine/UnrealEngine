@@ -25,8 +25,6 @@ static FAutoConsoleVariableRef CVarWorldPartitionExportStreamingCellsCSVDir(
 
 static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 {
-	using namespace UE::Private::WorldPartition;
-
 	if (GWorldPartitionExportStreamingCellsCSVDir.IsEmpty() || !IsRunningCookCommandlet() || WorldPartition == nullptr)
 	{
 		return;
@@ -34,8 +32,8 @@ static void WriteCookStreamingCellsCsv(UWorldPartition* WorldPartition)
 
 	const UWorld* World = WorldPartition->GetWorld();
 
-	FStreamingDescriptor Descriptor;
-	if (!FStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
+	FWorldPartitionStreamingDescriptor Descriptor;
+	if (!FWorldPartitionStreamingDescriptor::BuildFromRuntimeHash(WorldPartition, Descriptor))
 	{
 		UE_LOGF(LogWorldPartition, Warning, "Streaming cells export: no streaming descriptor for '%ls'; CSV not written.", *GetPathNameSafe(World));
 		return;
