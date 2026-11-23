@@ -8,9 +8,12 @@
 
 
 /**
- * Implements nDisplay settings
+ * Implements nDisplay settings (Project Settings > Plugins > nDisplay). Edits made from script with edit_property or
+ * set_editor_property are saved to the project's DefaultEngine.ini, like edits in the Project Settings window. A script
+ * edit always applies to the session; it is saved only when that file is writable (a failed save is logged as an error
+ * naming the file).
  **/
-UCLASS(config = Engine, defaultconfig)
+UCLASS(config = Engine, defaultconfig, BlueprintType)
 class DISPLAYCLUSTEREDITOR_API UDisplayClusterEditorSettings : public UObject
 {
 	GENERATED_BODY()

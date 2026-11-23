@@ -16,8 +16,10 @@ public class DisplayClusterTests : ModuleRules
 				"DisplayClusterLightCardExtender",
 				"DisplayClusterMedia",
 				"DisplayClusterModularFeaturesEditor",
+				"DisplayClusterMonitorEditor",
 				"DisplayClusterOperator",
 				"DisplayClusterProjection",
+				"DisplayClusterRemoteControlInterceptor",
 				"DisplayClusterScenePreview",
 				"AsyncFunctionResult",
 				"MediaAssets",
@@ -31,8 +33,21 @@ public class DisplayClusterTests : ModuleRules
 				"SubobjectDataInterface",
 				"UnrealEd",
 				"UMG",
+				"LevelEditor",
+				"Slate",
 				"SlateCore"
 			});
+
+		// DisplayClusterMultiUser is Win64-only (nDisplay.uplugin); its spec section compiles only there.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PrivateDependencyModuleNames.Add("DisplayClusterMultiUser");
+			PrivateDefinitions.Add("WITH_DISPLAYCLUSTER_MULTIUSER=1");
+		}
+		else
+		{
+			PrivateDefinitions.Add("WITH_DISPLAYCLUSTER_MULTIUSER=0");
+		}
 		
 		OptimizeCode = CodeOptimization.Never;
 		PCHUsage = PCHUsageMode.NoPCHs;

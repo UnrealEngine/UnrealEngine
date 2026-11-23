@@ -3,6 +3,7 @@
 #include "DisplayClusterEditorSettings.h"
 
 #include "DisplayClusterEditorEngine.h"
+#include "DisplayClusterEditorLog.h"
 #include "DisplayClusterGameEngine.h"
 #include "DisplayClusterPlayerInput.h"
 #include "DisplayClusterViewportClient.h"
@@ -23,6 +24,12 @@ void UDisplayClusterEditorSettings::PostEditChangeProperty(FPropertyChangedEvent
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	SaveConfig();
+
+	// Persist like the Project Settings window does, so script edits outlive the session
+	if (!TryUpdateDefaultConfigFile(FString(), false))
+	{
+		UE_LOGF(LogDisplayClusterEditor, Error, "Couldn't save the nDisplay settings to %ls (is it read-only?); the change applies to this session only", *GetDefaultConfigFilename());
+	}
 
 	if (PropertyChangedEvent.Property != nullptr)
 	{

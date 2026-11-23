@@ -11,15 +11,24 @@
 /**
  * Cluster monitor settings
  * 
- * Contains both editor only and runtime cluster monitor settings
+ * Contains both editor only and runtime cluster monitor settings.
+ * Script edits (edit_property, set_editor_property) are saved to the project's DefaultGame.ini, like edits in the
+ * Project Settings window. A script edit always applies to the session; it is saved only when that file is writable (a
+ * failed save is logged as an error naming the file).
  */
-UCLASS(Config = Game, DefaultConfig)
+UCLASS(Config = Game, DefaultConfig, BlueprintType)
 class DISPLAYCLUSTERMONITOR_API UDisplayClusterMonitorSettings
 	: public UObject
 {
 	GENERATED_BODY()
 
 public:
+
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+#endif
 
 	/**
 	 * Heartbeat pulse interval for the messenger. Used to detect unresponsive or crashed nodes.

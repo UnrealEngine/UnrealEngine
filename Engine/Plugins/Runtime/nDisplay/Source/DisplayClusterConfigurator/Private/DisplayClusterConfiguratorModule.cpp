@@ -10,6 +10,7 @@
 #include "DisplayClusterConfiguratorVersionUtils.h"
 #include "Framework/Application/SlateApplication.h"
 #include "PropertyEditorModule.h"
+#include "Settings/DisplayClusterConfiguratorOutputMappingSettings.h"
 #include "Settings/DisplayClusterConfiguratorSettings.h"
 #include "Views/Details/DisplayClusterRootActorDetailsCustomization.h"
 #include "Views/OutputMapping/DisplayClusterConfiguratorOutputMappingCommands.h"
@@ -109,6 +110,9 @@ void FDisplayClusterConfiguratorModule::StartupModule()
 	RegisterCustomLayouts();
 	RegisterSettings();
 	RegisterSectionMappings();
+
+	// Settings the Output Mapping view used to save under [nDisplay.OutputMapping]
+	UDisplayClusterConfiguratorOutputMappingSettings::MigrateLegacySettings();
 	
 	FDisplayClusterConfiguratorStyle::Get();
 
@@ -208,6 +212,11 @@ void FDisplayClusterConfiguratorModule::RegisterSettings()
 			LOCTEXT("nDisplayEditorName", "nDisplay Editor"),
 			LOCTEXT("nDisplayEditorDescription", "Configure settings for the nDisplay Editor."),
 			GetMutableDefault<UDisplayClusterConfiguratorEditorSettings>());
+
+		SettingsModule->RegisterSettings("Editor", "Plugins", "nDisplayOutputMapping",
+			LOCTEXT("nDisplayOutputMappingName", "nDisplay Output Mapping"),
+			LOCTEXT("nDisplayOutputMappingDescription", "Configure the Output Mapping view of the nDisplay Config Editor."),
+			GetMutableDefault<UDisplayClusterConfiguratorOutputMappingSettings>());
 	}
 }
 
@@ -216,6 +225,7 @@ void FDisplayClusterConfiguratorModule::UnregisterSettings()
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->UnregisterSettings("Editor", "Plugins", "nDisplayEditor");
+		SettingsModule->UnregisterSettings("Editor", "Plugins", "nDisplayOutputMapping");
 	}
 }
 
