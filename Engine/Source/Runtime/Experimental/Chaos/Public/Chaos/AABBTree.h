@@ -15,6 +15,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "ChaosStats.h"
 #include "Math/VectorRegister.h"
+#include "Containers/StaticArray.h"
 #include <type_traits>
 
 #ifndef CHAOS_DEBUG_NAME
@@ -262,8 +263,19 @@ template <typename TPayloadType, bool bComputeBounds = true, typename T = FReal>
 struct TAABBTreeLeafArray : public TBoundsWrapperHelper<TPayloadType, T, bComputeBounds>
 {
 	TAABBTreeLeafArray() {}
-	//todo: avoid copy?
 	TAABBTreeLeafArray(const TArray<TPayloadBoundsElement<TPayloadType, T>>& InElems)
+		: Elems(InElems)
+	{
+		this->ComputeBounds(Elems, false);
+	}
+
+	TAABBTreeLeafArray(TArray<TPayloadBoundsElement<TPayloadType, T>>&& InElems)
+		: Elems(MoveTemp(InElems))
+	{
+		this->ComputeBounds(Elems, false);
+	}
+
+	TAABBTreeLeafArray(TArrayView<const TPayloadBoundsElement<TPayloadType, T>> InElems)
 		: Elems(InElems)
 	{
 		this->ComputeBounds(Elems, false);
@@ -628,6 +640,19 @@ public:
 		}		
 		return NumOfValidElements - 1;
 	}
+	SizeType Add(FLeafType&& Item)
+	{
+		NumOfValidElements++;
+		if (NumOfValidElements > FParent::Num())
+		{
+			FParent::Add(MoveTemp(Item));
+		}
+		else
+		{
+			(*this)[NumOfValidElements - 1] = MoveTemp(Item);
+		}
+		return NumOfValidElements - 1;
+	}
 
 	void Serialize(FChaosArchive& Ar)
 	{
@@ -846,6 +871,7 @@ public:
 		WorkStack.Reset();
 		WorkPoolFreeList.Reset();
 		WorkPool.Reset();
+		EmptyBuildElems();
 
 		bShouldRebuild = true;
 		NumDirtyPayloads = 0;
@@ -3293,14 +3319,9 @@ private:
 
 	void FreeWorkSnapshot(int32 WorkSnapshotIdx)
 	{
-		// Reset for next time they want to use it, but keep the element buffer, so that the next node does not allocate a new one.
-		FWorkSnapshot& Snapshot = WorkPool[WorkSnapshotIdx];
-		TArray<FElement> Elems = MoveTemp(Snapshot.Elems);
-		Elems.Reset();
-		Snapshot = FWorkSnapshot();
-		Snapshot.Elems = MoveTemp(Elems);
+		// Reset for next time they want to use it
+		WorkPool[WorkSnapshotIdx] = FWorkSnapshot();
 		WorkPoolFreeList.Add(WorkSnapshotIdx);
-		
 	}
 
 	template <typename TParticles>
@@ -3309,7 +3330,14 @@ private:
 		SCOPE_CYCLE_COUNTER(STAT_AABBTreeGenerateTree);
 		this->SetAsyncTimeSlicingComplete(false);
 
-		ensure(WorkStack.Num() == 0);
+		// Snapshots of an unfinished build index the element buffers, so they must not survive into this build.
+		if (!ensure(WorkStack.Num() == 0))
+		{
+			WorkStack.Reset();
+			WorkPoolFreeList.Reset();
+			WorkPool.Reset();
+			EmptyBuildElems();
+		}
 
 		int32 NumParticles = 0;
 		constexpr bool bIsValidParticleArray = !std::is_same_v<TParticles, std::nullptr_t>;
@@ -3325,7 +3353,6 @@ private:
 
 		const int32 CurIdx = GetNewWorkSnapshot();
 		FWorkSnapshot& WorkSnapshot = WorkPool[CurIdx];
-		WorkSnapshot.Elems.Reserve(NumParticles);
 		
 		
 		GlobalPayloads.Reset();
@@ -3379,6 +3406,7 @@ private:
 			return;
 		}
 
+		BuildElems[0].Reset(NumParticles);
 		WorkSnapshot.Bounds = TAABB<T, 3>::EmptyAABB();
 
 		{
@@ -3418,7 +3446,7 @@ private:
 						}
 						else
 						{
-							FReal NumElems = (FReal)(WorkSnapshot.Elems.Add(FElement{ Payload, ElemBounds }) + 1);
+							FReal NumElems = (FReal)(BuildElems[0].Add(FElement{ Payload, ElemBounds }) + 1);
 							WorkSnapshot.Bounds.GrowToInclude(ElemBounds);
 
 							// Include the current particle in the average and scaled variance of the particle centers using Welford's method.
@@ -3451,6 +3479,22 @@ private:
 
 		{
 			SCOPE_CYCLE_COUNTER(STAT_AABBTreeInitialTimeSlice);
+			WorkSnapshot.ElemsBuffer = 0;
+			WorkSnapshot.ElemsBegin = 0;
+			WorkSnapshot.ElemsEnd = BuildElems[0].Num();
+			// The other buffer is only needed when the root splits.
+			if (BuildElems[0].Num() > MaxChildrenInLeaf && MaxTreeDepth > 0)
+			{
+				// The first split writes every element before anything reads it.
+				if constexpr (std::is_trivially_copyable_v<FElement>)
+				{
+					BuildElems[1].SetNumUninitialized(BuildElems[0].Num());
+				}
+				else
+				{
+					BuildElems[1].SetNum(BuildElems[0].Num());
+				}
+			}
 			WorkSnapshot.NewNodeIdx = 0;
 			WorkSnapshot.NodeLevel = 0;
 
@@ -3513,7 +3557,31 @@ private:
 		eTimeSlicePhase TimeslicePhase;
 
 		TAABB<T, 3> Bounds;
-		TArray<FElement> Elems;
+
+		// The range of the elements of this snapshot in BuildElems[ElemsBuffer]. If bElemsReversed, the range holds them in reverse order.
+		int32 ElemsBuffer = 0;
+		int32 ElemsBegin = 0;
+		int32 ElemsEnd = 0;
+		bool bElemsReversed = false;
+
+		int32 NumElems() const
+		{
+			return ElemsEnd - ElemsBegin;
+		}
+
+		/**
+		 * Starts this snapshot as an empty child of Parent, in the same range of the other element buffer. The first child fills the range
+		 * from the front. The second child fills it from the back, so its range holds its elements in reverse order.
+		 */
+		void StartChildRange(const FWorkSnapshot& Parent, const bool bSecondChild)
+		{
+			ElemsBuffer = 1 - Parent.ElemsBuffer;
+			bElemsReversed = bSecondChild;
+			ElemsBegin = bSecondChild ? Parent.ElemsEnd : Parent.ElemsBegin;
+			ElemsEnd = ElemsBegin;
+			AverageCenter = TVec3<T>(0);
+			ScaledCenterVariance = TVec3<T>(0);
+		}
 
 		// The average of the element centers and their variance times the number of elements.
 		TVec3<T> AverageCenter;
@@ -3534,13 +3602,13 @@ private:
 		{
 			// When TimeSlicing by a millisecond budget, try to process all nodes.
 			// We will stop if we ran out of time and continue on the next frame
-			LastNodeToProcessIndex = WorkPool[CurrentIndex].Elems.Num();
+			LastNodeToProcessIndex = WorkPool[CurrentIndex].NumElems();
 		}
 		else
 		{
 			const bool WeAreTimeslicing = (MaxNumToProcess > 0);
 			const int32 NumWeCanProcess = MaxNumToProcess - NumProcessedThisSlice;
-			LastNodeToProcessIndex = WeAreTimeslicing ? FMath::Min(WorkPool[CurrentIndex].BestBoundsCurIdx + NumWeCanProcess, WorkPool[CurrentIndex].Elems.Num()) : WorkPool[CurrentIndex].Elems.Num();
+			LastNodeToProcessIndex = WeAreTimeslicing ? FMath::Min(WorkPool[CurrentIndex].BestBoundsCurIdx + NumWeCanProcess, WorkPool[CurrentIndex].NumElems()) : WorkPool[CurrentIndex].NumElems();
 		}
 
 		return LastNodeToProcessIndex;
@@ -3594,14 +3662,36 @@ private:
 		return bCanDoWork;
 	}
 
+	/** Appends Elem to a work snapshot, in the element order of the snapshot. */
+	void AddSnapshotElem(FWorkSnapshot& Snapshot, const FElement& Elem)
+	{
+		const int32 BufferElemIdx = Snapshot.bElemsReversed ? --Snapshot.ElemsBegin : Snapshot.ElemsEnd++;
+		BuildElems[Snapshot.ElemsBuffer][BufferElemIdx] = Elem;
+	}
+
+	/** Returns element ElemIdx of a work snapshot, in the element order of the snapshot. */
+	const FElement& GetSnapshotElem(const FWorkSnapshot& Snapshot, const int32 ElemIdx) const
+	{
+		const int32 BufferElemIdx = Snapshot.bElemsReversed ? Snapshot.ElemsEnd - 1 - ElemIdx : Snapshot.ElemsBegin + ElemIdx;
+		return BuildElems[Snapshot.ElemsBuffer][BufferElemIdx];
+	}
+
+	/**
+	 * Distributes the elements of CurrentSnapshot from StartElemIdx up to InOutLastElem between its two children, in order. The children use the
+	 * same range in the other element buffer: the first child fills it from the front, and the second child from the back, so its range holds
+	 * its elements in reverse order. Both children see their elements in the order of the parent.
+	 * On return, InOutLastElem is the index of the first element that is not distributed yet.
+	 */
 	void FindBestBounds(const int32 StartElemIdx, int32& InOutLastElem, FWorkSnapshot& CurrentSnapshot, int32 MaxAxis, const TVec3<T>& SplitCenter)
 	{
 		const T SplitVal = SplitCenter[MaxAxis];
+		FWorkSnapshot& FirstChild = WorkPool[CurrentSnapshot.SplitInfos[0].WorkSnapshotIdx];
+		FWorkSnapshot& SecondChild = WorkPool[CurrentSnapshot.SplitInfos[1].WorkSnapshotIdx];
 
 		// add all elements to one of the two split infos at this level - root level [ not taking into account the max number allowed or anything
 		for (int32 ElemIdx = StartElemIdx; ElemIdx < InOutLastElem; ++ElemIdx)
 		{
-			const FElement& Elem = CurrentSnapshot.Elems[ElemIdx];
+			const FElement& Elem = GetSnapshotElem(CurrentSnapshot, ElemIdx);
 			int32 BoxIdx = 0;
 			const TVec3<T> ElemCenter = Elem.Bounds.Center();
 			
@@ -3621,9 +3711,10 @@ private:
 			const int32 MinBoxIdx = CenterVal <= SplitVal ? 0 : 1;
 			
 			FSplitInfo& SplitInfo = CurrentSnapshot.SplitInfos[MinBoxIdx];
-			FWorkSnapshot& WorkSnapshot = WorkPool[SplitInfo.WorkSnapshotIdx];
-			T NumElems = (T)(WorkSnapshot.Elems.Add(Elem) + 1);
+			FWorkSnapshot& WorkSnapshot = MinBoxIdx == 0 ? FirstChild : SecondChild;
 			SplitInfo.RealBounds.GrowToInclude(Elem.Bounds);
+			AddSnapshotElem(WorkSnapshot, Elem);
+			const T NumElems = (T)WorkSnapshot.NumElems();
 
 			// Include the current particle in the average and scaled variance of the particle centers using Welford's method.
 			TVec3<T> CenterDelta = ElemCenter - WorkSnapshot.AverageCenter;
@@ -3677,25 +3768,42 @@ private:
 			auto& PayloadToInfoRef = PayloadToInfo;
 			auto& LeavesRef = Leaves;
 			auto& NodesRef = Nodes;
-			auto& WorkPoolRef = WorkPool;
 			auto& TreeExpensiveStatsRef = TreeExpensiveStats;
-			auto MakeLeaf = [NewNodeIdx, &PayloadToInfoRef, &WorkPoolRef, CurIdx, &LeavesRef, &NodesRef, &TreeExpensiveStatsRef]()
+			auto MakeLeaf = [this, NewNodeIdx, CurIdx, &PayloadToInfoRef, &LeavesRef, &NodesRef, &TreeExpensiveStatsRef]()
 			{
+				const FWorkSnapshot& Snapshot = WorkPool[CurIdx];
+				const int32 NumLeafElems = Snapshot.NumElems();
+
 				if (bMutable)
 				{
 					//todo: does this need time slicing in the case when we have a ton of elements that can't be split?
 					//hopefully not a real issue
-					for (const FElement& Elem : WorkPoolRef[CurIdx].Elems)
+					for (int32 ElemIdx = 0; ElemIdx < NumLeafElems; ++ElemIdx)
 					{
-						PayloadToInfoRef.Add(Elem.Payload, FAABBTreePayloadInfo{ INDEX_NONE, INDEX_NONE, LeavesRef.Num() });
+						PayloadToInfoRef.Add(GetSnapshotElem(Snapshot, ElemIdx).Payload, FAABBTreePayloadInfo{ INDEX_NONE, INDEX_NONE, LeavesRef.Num() });
 					}
 				}
 
 				NodesRef[NewNodeIdx].bLeaf = true;
-				NodesRef[NewNodeIdx].ChildrenNodes[0] = LeavesRef.Add(TLeafType{ WorkPoolRef[CurIdx].Elems }); //todo: avoid copy?
+				if (!Snapshot.bElemsReversed)
+				{
+					// A forward range is already in leaf order, so the leaf can read it in place.
+					const TArrayView<const FElement> LeafElems(BuildElems[Snapshot.ElemsBuffer].GetData() + Snapshot.ElemsBegin, NumLeafElems);
+					NodesRef[NewNodeIdx].ChildrenNodes[0] = LeavesRef.Add(TLeafType{ LeafElems });
+				}
+				else
+				{
+					TArray<FElement> LeafElems;
+					LeafElems.Reserve(NumLeafElems);
+					for (int32 ElemIdx = 0; ElemIdx < NumLeafElems; ++ElemIdx)
+					{
+						LeafElems.Add(GetSnapshotElem(Snapshot, ElemIdx));
+					}
+					NodesRef[NewNodeIdx].ChildrenNodes[0] = LeavesRef.Add(TLeafType{ MoveTemp(LeafElems) });
+				}
 			};
 
-			if (WorkPool[CurIdx].Elems.Num() <= MaxChildrenInLeaf || WorkPool[CurIdx].NodeLevel >= MaxTreeDepth)
+			if (WorkPool[CurIdx].NumElems() <= MaxChildrenInLeaf || WorkPool[CurIdx].NodeLevel >= MaxTreeDepth)
 			{
 
 				MakeLeaf();
@@ -3721,17 +3829,8 @@ private:
 
 				WorkPool[CurIdx].BestBoundsCurIdx = 0;
 				WorkPool[CurIdx].TimeslicePhase = eTimeSlicePhase::DuringFindBestBounds;
-				const int32 ExpectedNumPerChild = WorkPool[CurIdx].Elems.Num() / 2;
-				{
-					WorkPool[FirstChildIdx].Elems.Reserve(ExpectedNumPerChild);
-					WorkPool[SecondChildIdx].Elems.Reserve(ExpectedNumPerChild);
-
-					// Initialize the the two info's element center average and scaled variance.
-					WorkPool[FirstChildIdx].AverageCenter = TVec3<T>(0);
-					WorkPool[FirstChildIdx].ScaledCenterVariance = TVec3<T>(0);
-					WorkPool[SecondChildIdx].AverageCenter = TVec3<T>(0);
-					WorkPool[SecondChildIdx].ScaledCenterVariance = TVec3<T>(0);
-				}
+				WorkPool[FirstChildIdx].StartChildRange(WorkPool[CurIdx], false);
+				WorkPool[SecondChildIdx].StartChildRange(WorkPool[CurIdx], true);
 				
 				if (!CanContinueProcessingNodes(bOnlyUseTimeStampCheck))
 				{
@@ -3760,7 +3859,7 @@ private:
 				WorkPool[CurIdx].BestBoundsCurIdx = LastIdxToProcess;
 
 				// FindBestBounds stops early when the slice runs out. The node can only split after it has seen all of its elements.
-				if (LastIdxToProcess < WorkPool[CurIdx].Elems.Num())
+				if (LastIdxToProcess < WorkPool[CurIdx].NumElems())
 				{
 					return;
 				}
@@ -3775,7 +3874,7 @@ private:
 			const int32 FirstChildIdx = WorkPool[CurIdx].SplitInfos[0].WorkSnapshotIdx;
 			const int32 SecondChildIdx = WorkPool[CurIdx].SplitInfos[1].WorkSnapshotIdx;
 
-			const bool bChildrenInBothHalves = WorkPool[FirstChildIdx].Elems.Num() && WorkPool[SecondChildIdx].Elems.Num();
+			const bool bChildrenInBothHalves = WorkPool[FirstChildIdx].NumElems() && WorkPool[SecondChildIdx].NumElems();
 
 			// if children in both halves, push them on the stack to continue the split
 			if (bChildrenInBothHalves)
@@ -3819,6 +3918,7 @@ private:
 		//Stack is empty, clean up pool and mark task as complete
 		WorkPoolFreeList.Reset();
 		WorkPool.Reset();
+		EmptyBuildElems();
 		this->SetAsyncTimeSlicingComplete(true);
 	}
 
@@ -4018,6 +4118,7 @@ private:
 		WorkStack.Empty();
 		WorkPool.Empty();
 		WorkPoolFreeList.Empty();
+		EmptyBuildElems();
 		if(this != &Rhs)
 		{
 			Nodes = Rhs.Nodes;
@@ -4118,6 +4219,14 @@ private:
 	TArray<int32> WorkStack;
 	TArray<int32> WorkPoolFreeList;
 	TArray<FWorkSnapshot> WorkPool;
+	// The elements of the tree being built, in two buffers. A work snapshot holds a range of one of them, and its children use the same range of the other.
+	TStaticArray<TArray<FElement>, 2> BuildElems;
+
+	void EmptyBuildElems()
+	{
+		BuildElems[0].Empty();
+		BuildElems[1].Empty();
+	}
 
 	bool bModifyingTreeMultiThreadingFastCheck; // Used for fast but not perfect multithreading sanity check
 
