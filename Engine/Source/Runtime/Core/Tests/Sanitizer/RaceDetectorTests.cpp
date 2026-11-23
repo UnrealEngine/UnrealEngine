@@ -1393,7 +1393,7 @@ namespace UE { namespace TasksTests
 
 		ToggleRaceDetection(false);
 
-		CHECK(GAutoRTFMRollbackRaceValue == 0 || GAutoRTFMRollbackRaceValue == 0xBEEF);
+		CHECK((GAutoRTFMRollbackRaceValue == 0 || GAutoRTFMRollbackRaceValue == 0xBEEF));
 		CHECK(AutoRTFM::HasAborted(Result));
 
 		// The rollback restore-write races with the worker's concurrent write to the
