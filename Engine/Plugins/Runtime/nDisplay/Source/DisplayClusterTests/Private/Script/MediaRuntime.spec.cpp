@@ -145,7 +145,7 @@ void FMediaRuntimeScriptSpec::Define()
 		{
 			FDisplayClusterMediaDeviceInfo Info;
 			TestTrue(TEXT("Tile is (-1,-1)"), Info.Tile == FIntPoint(-1, -1));
-			TestTrue(TEXT("State is Stopped"), Info.State == EDisplayClusterMediaDeviceState::Stopped);
+			TestEqual(TEXT("State is Stopped"), static_cast<int32>(Info.State), static_cast<int32>(EDisplayClusterMediaDeviceState::Stopped));
 			TestTrue(TEXT("No media object"), Info.MediaObject == nullptr);
 		});
 	});
