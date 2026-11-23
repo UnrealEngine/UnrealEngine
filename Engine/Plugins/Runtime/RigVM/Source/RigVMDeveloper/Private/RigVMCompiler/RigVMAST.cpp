@@ -2246,6 +2246,11 @@ FRigVMExprAST* FRigVMParserAST::TraverseLink(int32 InLinkIndex, FRigVMExprAST* I
 			{
 				bRequiresCopy = true;
 			}
+			else if (TargetRootPin->GetNode() == LibraryNodeBeingCompiled->GetReturnNode())
+			{
+				// Folding would alias the return onto the external variable, so nothing would write the output.
+				bRequiresCopy = IsExternalVariableGetterSource(SourceRootPin);
+			}
 		}
 	}
 
@@ -4640,6 +4645,28 @@ bool FRigVMParserAST::IsConstantDispatchValuePin(const URigVMPin* InPin)
 		return InPin->GetFName() == FRigVMDispatch_Constant::ValueName.Resolve();
 	}
 	return false;
+}
+
+// True when InSourcePin, followed back through Constant and reroute pass-throughs, is the value of a getter for a variable in external memory (not a local variable or input argument).
+bool FRigVMParserAST::IsExternalVariableGetterSource(const URigVMPin* InSourcePin)
+{
+	// Constant and reroute nodes pass their value straight through and fold away, so test what feeds them.
+	const URigVMPin* SourcePin = InSourcePin;
+	TSet<const URigVMPin*, DefaultKeyFuncs<const URigVMPin*>, TInlineSetAllocator<4>> VisitedPins;
+	while (SourcePin && (IsConstantDispatchValuePin(SourcePin) || SourcePin->GetNode()->IsA<URigVMRerouteNode>()))
+	{
+		bool bAlreadyVisited = false;
+		VisitedPins.Add(SourcePin, &bAlreadyVisited);
+		const TArray<URigVMPin*> FeedingPins = SourcePin->GetLinkedSourcePins();
+		if (bAlreadyVisited || FeedingPins.Num() != 1)
+		{
+			return false;
+		}
+		SourcePin = FeedingPins[0];
+	}
+
+	const URigVMVariableNode* VariableNode = SourcePin ? Cast<URigVMVariableNode>(SourcePin->GetNode()) : nullptr;
+	return VariableNode && !VariableNode->IsLocalVariable() && !VariableNode->IsInputArgument();
 }
 
 bool FRigVMParserAST::IsMakeStructDispatchNode(const URigVMNode* InNode)

@@ -1425,6 +1425,7 @@ private:
 	static bool IsNoOpUnitNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchNode(const URigVMNode* InNode);
 	static bool IsConstantDispatchValuePin(const URigVMPin* InPin);
+	static bool IsExternalVariableGetterSource(const URigVMPin* InSourcePin);
  	static bool IsMakeStructDispatchNode(const URigVMNode* InNode);
 	static bool IsMakeStructDispatchElementsPin(const URigVMPin* InPin);
 	static bool IsMakeStructDispatchStructPin(const URigVMPin* InPin);
