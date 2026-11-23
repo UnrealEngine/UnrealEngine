@@ -75,10 +75,12 @@ void FVerseVMCoroutineTestFixture::Define()
 			// Observe when the task dies.
 			TGlobalHeapPtr<VWeakCellMap> Witness;
 			bool bResumed = false;
+			// The test owns the last reference to the scope, so it is destroyed on the game thread rather than by the Verse
+			// collector destroying the task's native hook.
+			TSharedPtr<verse::FContentScope> Scope = verse::MakeContentScope(nullptr);
 			FRunningContext::Create([&](FRunningContext Context) {
 				Witness.Set(Context, &VWeakCellMap::New(Context));
-				auto Scope = verse::MakeContentScope(nullptr);
-				verse::FContentScopeGuard ScopeGuard(Scope);
+				verse::FContentScopeGuard ScopeGuard(Scope.ToSharedRef());
 				TVerseCall<void> Call = MakeSuspendedCall(Context, Witness.Get());
 				Call.Defer(verse::FExecutionContext::GetActiveContext(), [&] { bResumed = true; });
 				Queue.Enqueue(MoveTemp(Call));
@@ -120,6 +122,8 @@ void FVerseVMCoroutineTestFixture::Define()
 			TestTrue(TEXT("The suspended task's native defer ran"), bResumed);
 			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 			TestTrue(TEXT("The task is collectible after the worker stack exits"), Witness->IsEmpty());
+			// Terminating the scope's task group needs a VM context.
+			Scope.Reset();
 			VerseRuntimeTestsCpp::ExitVMContext();
 		});
 	}
@@ -138,14 +142,19 @@ void FVerseVMCoroutineTestFixture::Define()
 		// Each worker writes only its own slot; resumption runs in a transaction, which cannot do atomic writes.
 		TArray<int32> NumResumed;
 		NumResumed.SetNumZeroed(NumWorkers);
+		// The test owns the last reference to each worker's scope, so it is destroyed on the game thread.
+		TArray<TSharedRef<verse::FContentScope>> Scopes;
+		for (int32 Index = 0; Index < NumWorkers; ++Index)
+		{
+			Scopes.Add(verse::MakeContentScope(nullptr));
+		}
 		VerseRuntimeTestsCpp::EnterVMContext();
 		TArray<TUniquePtr<FThread>> Workers;
 		for (int32 Index = 0; Index < NumWorkers; ++Index)
 		{
 			Workers.Add(MakeUnique<FThread>(TEXT("VerseCallRegistry"), [&, Index] {
 				FRunningContext::Create([&](FRunningContext Context) {
-					auto Scope = verse::MakeContentScope(nullptr);
-					verse::FContentScopeGuard ScopeGuard(Scope);
+					verse::FContentScopeGuard ScopeGuard(Scopes[Index]);
 					const verse::FExecutionContext ExecContext = verse::FExecutionContext::GetActiveContext();
 					auto ReturnCall = [&](TVerseCall<void>& Call) {
 						Call.Defer(ExecContext, [&] { ++NumResumed[Index]; });
@@ -180,6 +189,10 @@ void FVerseVMCoroutineTestFixture::Define()
 		{
 			Worker->Join();
 		}
+		// Terminating the scopes' task groups needs a VM context.
+		VerseRuntimeTestsCpp::EnterVMContext();
+		Scopes.Empty();
+		VerseRuntimeTestsCpp::ExitVMContext();
 		TestEqual(TEXT("Every call returned"), NumReturned.load(), NumWorkers * (NumCallsPerWorker + 1));
 		int32 TotalResumed = 0;
 		for (const int32 Count : NumResumed)
@@ -194,10 +207,12 @@ void FVerseVMCoroutineTestFixture::Define()
 		TGlobalHeapPtr<VWeakCellMap> Witness;
 		// Native heap storage is neither visited nor conservatively scanned.
 		auto UnvisitedCall = MakeUnique<TVerseCall<void>>();
+		// The test owns the last reference to the scope, so it is destroyed on the game thread rather than by the Verse
+		// collector destroying the task's native hook.
+		TSharedPtr<verse::FContentScope> Scope = verse::MakeContentScope(nullptr);
 		FRunningContext::Create([&](FRunningContext Context) {
 			Witness.Set(Context, &VWeakCellMap::New(Context));
-			auto Scope = verse::MakeContentScope(nullptr);
-			verse::FContentScopeGuard ScopeGuard(Scope);
+			verse::FContentScopeGuard ScopeGuard(Scope.ToSharedRef());
 			TVerseCall<void> Call = MakeSuspendedCall(Context, Witness.Get());
 			Queue.Enqueue(MoveTemp(Call));
 			verify(Queue.Dequeue(*UnvisitedCall));
@@ -211,6 +226,8 @@ void FVerseVMCoroutineTestFixture::Define()
 			// Do not resume the dead task.
 			// Destroying a weak call does not dereference it.
 			UnvisitedCall.Reset();
+			// Terminating the scope's task group needs a VM context.
+			Scope.Reset();
 		});
 	});
 }
