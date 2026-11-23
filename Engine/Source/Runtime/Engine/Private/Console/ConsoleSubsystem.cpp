@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ConsoleToolset.h"
+#include "Console/ConsoleSubsystem.h"
 
+#include "CoreGlobals.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Engine.h"
 #include "Features/IModularFeatures.h"
@@ -14,9 +15,9 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleToolset)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ConsoleSubsystem)
 
-namespace UE::ConsoleToolset::Private
+namespace UE::ConsoleSubsystem::Private
 {
 	class FCaptureDevice : public FOutputDevice
 	{
@@ -102,7 +103,7 @@ namespace UE::ConsoleToolset::Private
 	}
 }
 
-FString UConsoleToolset::SearchCVars(const FString& Name)
+FString UConsoleSubsystem::SearchCVars(const FString& Name)
 {
 	TSharedPtr<FJsonObject> Results = MakeShared<FJsonObject>();
 	const auto OnConsoleVariable = [&Results](const TCHAR* Name, IConsoleObject* CVar)
@@ -121,7 +122,7 @@ FString UConsoleToolset::SearchCVars(const FString& Name)
 	return JsonString;
 }
 
-TMap<FString, FString> UConsoleToolset::SearchConsoleCommands(const FString& Name)
+TMap<FString, FString> UConsoleSubsystem::SearchConsoleCommands(const FString& Name)
 {
 	TMap<FString, FString> Results;
 
@@ -135,7 +136,7 @@ TMap<FString, FString> UConsoleToolset::SearchConsoleCommands(const FString& Nam
 	// Union of registered console commands and unregistered FParse::Command handlers, same list as DumpConsoleCommands.
 	// The engine only exposes this data via ConsoleCommandLibrary_DumpLibrary (Parse.cpp:72). The implementation is kind of sketchy, so making it into a proper read only API is not trivial
 	// So we use ConsoleCommandLibrary_DumpLibrary and scrape the log for the output. This could also be done by the LLM directly, but this is trying to save it some effort
-	UE::ConsoleToolset::Private::FCaptureDevice Capture;
+	UE::ConsoleSubsystem::Private::FCaptureDevice Capture;
 	ConsoleCommandLibrary_DumpLibrary(GEngine->GetCurrentPlayWorld(), *GEngine, TEXT(""), Capture);
 
 	IConsoleManager& ConsoleManager = IConsoleManager::Get();
@@ -184,7 +185,7 @@ TMap<FString, FString> UConsoleToolset::SearchConsoleCommands(const FString& Nam
 	return Results;
 }
 
-FString UConsoleToolset::GetCVarValue(const FString& Name)
+FString UConsoleSubsystem::GetCVarValue(const FString& Name)
 {
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
 	if (!CVar || !CVar->IsEnabled())
@@ -196,7 +197,7 @@ FString UConsoleToolset::GetCVarValue(const FString& Name)
 	return CVar->GetString();
 }
 
-void UConsoleToolset::SetCVarValue(const FString& Name, const FString& Value)
+void UConsoleSubsystem::SetCVarValue(const FString& Name, const FString& Value)
 {
 	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
 	if (!CVar || !CVar->IsEnabled())
@@ -244,7 +245,7 @@ void UConsoleToolset::SetCVarValue(const FString& Name, const FString& Value)
 	CVar->Set(*Value, ECVF_SetByConsole);
 }
 
-TArray<FString> UConsoleToolset::RunConsoleCommand(const FString& Command)
+TArray<FString> UConsoleSubsystem::RunConsoleCommand(const FString& Command)
 {
 #if UE_BUILD_SHIPPING && !WITH_EDITOR
 	// Arbitrary-command exec is a dev-time escape hatch. Allowed in editor builds
@@ -260,21 +261,21 @@ TArray<FString> UConsoleToolset::RunConsoleCommand(const FString& Command)
 		return {};
 	}
 
-	if (UE::ConsoleToolset::Private::RunsPython(Command))
+	if (UE::ConsoleSubsystem::Private::RunsPython(Command))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: running Python through the console isn't supported. Run Python with the Python scripting tool instead, which returns the script's result and its errors."));
 		return {};
 	}
 
-	if (UE::ConsoleToolset::Private::RunsExec(Command))
+	if (UE::ConsoleSubsystem::Private::RunsExec(Command))
 	{
 		UKismetSystemLibrary::RaiseScriptError(TEXT("RunConsoleCommand: EXEC isn't supported, because it runs a file of console commands that bypass this tool's checks. Run the commands individually instead."));
 		return {};
 	}
 
-	UE::ConsoleToolset::Private::FCategoryProbe Probe;
+	UE::ConsoleSubsystem::Private::FCategoryProbe Probe;
 	GLog->AddOutputDevice(&Probe);
-	if (IConsoleCommandExecutor* Executor = UE::ConsoleToolset::Private::FindConsoleCommandExecutor())
+	if (IConsoleCommandExecutor* Executor = UE::ConsoleSubsystem::Private::FindConsoleCommandExecutor())
 	{
 		Executor->Exec(*Command);
 	}
@@ -297,7 +298,7 @@ TArray<FString> UConsoleToolset::RunConsoleCommand(const FString& Command)
 #endif
 }
 
-TSharedPtr<FJsonObject> UConsoleToolset::CVarToJson(IConsoleObject* CVar)
+TSharedPtr<FJsonObject> UConsoleSubsystem::CVarToJson(IConsoleObject* CVar)
 {
 	if (!CVar || !CVar->IsEnabled())
 	{
@@ -336,7 +337,7 @@ TSharedPtr<FJsonObject> UConsoleToolset::CVarToJson(IConsoleObject* CVar)
 	return CVarData;
 }
 
-bool UConsoleToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
+bool UConsoleSubsystem::IsToolsetHidden_Implementation(const TScriptInterface<IToolsetPermissionProvider>& Provider) const
 {
 	// Restricted providers scope what creators see, and creators only run Shipping editors
 #if UE_BUILD_SHIPPING
@@ -344,4 +345,37 @@ bool UConsoleToolset::IsToolsetHidden_Implementation(const TScriptInterface<IToo
 #else
 	return false;
 #endif
+}
+
+bool UConsoleSubsystem::UsesInstanceDispatch() const
+{
+	return true;
+}
+
+UObject* UConsoleSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEngine ? GEngine->GetEngineSubsystem<UConsoleSubsystem>() : nullptr;
+}
+
+bool UConsoleSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	// Shipping editors (UEFN) keep the tools, and IsToolsetHidden withholds them from restricted hosts there.
+	// Shipping games and dedicated servers never carried them, and server CVars can hold secrets.
+#if WITH_EDITOR || !UE_BUILD_SHIPPING
+	return !IsRunningDedicatedServer() && Super::ShouldCreateSubsystem(Outer);
+#else
+	return false;
+#endif
+}
+
+void UConsoleSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	ToolsetRegistration.Emplace(UConsoleSubsystem::StaticClass());
+}
+
+void UConsoleSubsystem::Deinitialize()
+{
+	ToolsetRegistration.Reset();
+	Super::Deinitialize();
 }

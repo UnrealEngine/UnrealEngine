@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LogsToolset.h"
+#include "Console/LogSubsystem.h"
 
+#include "CoreGlobals.h"
+#include "Engine/Engine.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "Internationalization/Regex.h"
@@ -14,7 +16,7 @@
 #include "Misc/OutputDeviceNull.h"
 #include "Misc/Paths.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(LogsToolset)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(LogSubsystem)
 
 namespace
 {
@@ -55,7 +57,7 @@ namespace
 	};
 }
 
-TArray<FString> ULogsToolset::GetLogEntries(
+TArray<FString> ULogSubsystem::GetLogEntries(
 	const FString& LogCategory, const FString& Pattern, int32 MaxEntries, const FString& LogFilePath,
 	int32 MaxCharsPerEntry)
 {
@@ -149,7 +151,7 @@ TArray<FString> ULogsToolset::GetLogEntries(
 	return Results;
 }
 
-TArray<FString> ULogsToolset::GetLogCategories(const FString& Filter, const FString& LogFilePath)
+TArray<FString> ULogSubsystem::GetLogCategories(const FString& Filter, const FString& LogFilePath)
 {
 	// An empty or session-log path uses the live registry below, which lists even categories that have
 	// registered but not yet logged a line. Any other file is parsed from its text instead.
@@ -216,7 +218,7 @@ TArray<FString> ULogsToolset::GetLogCategories(const FString& Filter, const FStr
 	return Categories;
 }
 
-FString ULogsToolset::GetVerbosity(const FString& LogCategory)
+FString ULogSubsystem::GetVerbosity(const FString& LogCategory)
 {
 	if (LogCategory.IsEmpty())
 	{
@@ -245,7 +247,7 @@ FString ULogsToolset::GetVerbosity(const FString& LogCategory)
 	return FString();
 }
 
-void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbosity)
+void ULogSubsystem::SetVerbosity(const FString& LogCategory, const FString& Verbosity)
 {
 	if (LogCategory.IsEmpty())
 	{
@@ -293,18 +295,18 @@ void ULogsToolset::SetVerbosity(const FString& LogCategory, const FString& Verbo
 		nullptr, *FString::Printf(TEXT("log %s %s"), *LogCategory, *Verbosity), Null);
 }
 
-FString ULogsToolset::GetLogFilePathRaw()
+FString ULogSubsystem::GetLogFilePathRaw()
 {
 	return FPaths::ConvertRelativePathToFull(FPlatformOutputDevices::GetAbsoluteLogFilename());
 }
 
-bool ULogsToolset::IsAllowedExternalLogPath(const FString& LogFilePath)
+bool ULogSubsystem::IsAllowedExternalLogPath(const FString& LogFilePath)
 {
 	return FPaths::GetExtension(LogFilePath).Equals(TEXT("log"), ESearchCase::IgnoreCase)
 		&& FPaths::IsUnderDirectory(LogFilePath, FPaths::ProjectSavedDir());
 }
 
-FString ULogsToolset::GetLogFilePath()
+FString ULogSubsystem::GetLogFilePath()
 {
 	const FString AbsLogPath = GetLogFilePathRaw();
 	if (!AbsLogPath.IsEmpty() && IFileManager::Get().FileExists(*AbsLogPath))
@@ -317,7 +319,7 @@ FString ULogsToolset::GetLogFilePath()
 	return FString();
 }
 
-TArray<FString> ULogsToolset::ReadLogLines(const FString& LogFilePath)
+TArray<FString> ULogSubsystem::ReadLogLines(const FString& LogFilePath)
 {
 	check(!LogFilePath.IsEmpty());
 
@@ -334,4 +336,37 @@ TArray<FString> ULogsToolset::ReadLogLines(const FString& LogFilePath)
 	Content.ParseIntoArrayLines(Lines, /*bCullEmpty=*/false);
 	Lines.RemoveAll([](const FString& Line) { return Line.TrimEnd().IsEmpty(); });
 	return Lines;
+}
+
+bool ULogSubsystem::UsesInstanceDispatch() const
+{
+	return true;
+}
+
+UObject* ULogSubsystem::ResolveToolDispatchTarget() const
+{
+	return GEngine ? GEngine->GetEngineSubsystem<ULogSubsystem>() : nullptr;
+}
+
+bool ULogSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	// GetLogEntries filters with FRegexMatcher, which never matches without ICU. Shipping games and dedicated
+	// servers never carried these tools.
+#if UE_ENABLE_ICU && (WITH_EDITOR || !UE_BUILD_SHIPPING)
+	return !IsRunningDedicatedServer() && Super::ShouldCreateSubsystem(Outer);
+#else
+	return false;
+#endif
+}
+
+void ULogSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	ToolsetRegistration.Emplace(ULogSubsystem::StaticClass());
+}
+
+void ULogSubsystem::Deinitialize()
+{
+	ToolsetRegistration.Reset();
+	Super::Deinitialize();
 }
