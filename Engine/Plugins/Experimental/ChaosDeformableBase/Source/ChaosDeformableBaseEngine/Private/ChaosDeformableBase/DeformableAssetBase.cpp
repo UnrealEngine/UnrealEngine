@@ -15,7 +15,6 @@
 #include "UObject/UObjectIterator.h"
 #if WITH_EDITOR
 #include "CoreGlobals.h"
-#include "DerivedDataCacheInterface.h"
 #include "Engine/RendererSettings.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -27,6 +26,12 @@
 #include "Serialization/LargeMemoryWriter.h"
 #include "SkinnedAssetCompiler.h"
 #endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #include "Misc/App.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -849,24 +854,33 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 		return;
 	}
 
-	TArray64<uint8> DerivedData;
+	FSharedBuffer DerivedData;
 	double FetchSeconds = 0.0;
-	bool bHit = false;
 	{
+		using namespace UE::DerivedData;
 		FScopedDurationTimer Timer(FetchSeconds);
-		bHit = GetDerivedDataCacheRef().GetSynchronous(*Key, DerivedData, GetPathName());
+		FRequestOwner BlockingOwner(EPriority::Blocking);
+		GetCache().GetValue({{{GetPathName()}, ConvertLegacyCacheKey(Key)}}, BlockingOwner,
+			[&DerivedData](FCacheGetValueResponse&& Response)
+			{
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+				{
+					DerivedData = Response.Value.GetData().Decompress();
+				}
+			});
+		BlockingOwner.Wait();
 	}
 
-	if (bHit)
+	if (DerivedData)
 	{
 		SetResourceForRendering(MakeUnique<FSkeletalMeshRenderData>());
-		FLargeMemoryReader Ar(DerivedData.GetData(), DerivedData.Num(), ELargeMemoryReaderFlags::Persistent);
+		FLargeMemoryReader Ar(static_cast<const uint8*>(DerivedData.GetData()), int64(DerivedData.GetSize()), ELargeMemoryReaderFlags::Persistent);
 		GetResourceForRendering()->Serialize(Ar, this);
 		GetResourceForRendering()->DerivedDataKey = Key;
 		UE_LOGF(LogChaosDeformableBase, Display,
 			"[%ls] DDC hit: loaded %" INT64_FMT " bytes for [%ls] in %.1f ms (key=%ls).",
 			*GetName(),
-			DerivedData.Num(),
+			int64(DerivedData.GetSize()),
 			*RunningPlatform->PlatformName(),
 			FetchSeconds * 1000.0,
 			*FormatDDCKeyTail(Key));
@@ -883,8 +897,17 @@ void UChaosDeformableAssetBase::CacheDerivedData(FSkinnedAssetCompilationContext
 			// Resizing LODInfo changed the key the platform walk asserts against, so the head key is re-stamped.
 			// The fetched render data is stored under the new key only when it is non-empty and not already cached.
 			const FString ReconciledKey = BuildDerivedDataKey(RunningPlatform);
-			if (GetResourceForRendering()->LODRenderData.Num() &&
-				!GetDerivedDataCacheRef().CachedDataProbablyExists(*ReconciledKey))
+			auto CachedDataProbablyExists = [this, &ReconciledKey]
+			{
+				using namespace UE::DerivedData;
+				bool bExists = false;
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{{GetPathName()}, ConvertLegacyCacheKey(ReconciledKey), ECachePolicy::Query | ECachePolicy::SkipData}}, BlockingOwner,
+					[&bExists](FCacheGetValueResponse&& Response) { bExists = Response.Status == EStatus::Ok; });
+				BlockingOwner.Wait();
+				return bExists;
+			};
+			if (GetResourceForRendering()->LODRenderData.Num() && !CachedDataProbablyExists())
 			{
 				StoreDerivedData();
 			}
@@ -957,8 +980,11 @@ void UChaosDeformableAssetBase::StoreDerivedData()
 		FLargeMemoryWriter Ar(0, /*bIsPersistent=*/true);
 		GetResourceForRendering()->Serialize(Ar, this);
 		DerivedDataSize = Ar.TotalSize();
-		TArrayView64<const uint8> ArView(Ar.GetData(), DerivedDataSize);
-		GetDerivedDataCacheRef().Put(*Key, ArView, GetPathName());
+		using namespace UE::DerivedData;
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{{GetPathName()}, ConvertLegacyCacheKey(Key),
+			FValue::Compress(FSharedBuffer::TakeOwnership(Ar.ReleaseOwnership(), uint64(DerivedDataSize), FMemory::Free)), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
 	}
 	GetResourceForRendering()->DerivedDataKey = Key;
 

@@ -46,6 +46,7 @@ public class ChaosDeformableBaseEngine : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"DerivedDataCache",
 					"Slate",
 					"SlateCore"
 				}
