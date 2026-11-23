@@ -3,8 +3,10 @@
 #include "LiveTrace.h"
 #include "LocalIpc.h"
 #include "TraceRecorder.h"
+#include "TraceStore.h"
 #include "UnrealInsightsMCP.h"
 
+#include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Ticker.h"
 #include "HAL/FileManager.h"
@@ -35,6 +37,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "SocketSubsystem.h"
+#include "Sockets.h"
 #include "Tasks/Task.h"
 
 namespace UE::InsightsMCP::LiveTrace
@@ -882,6 +885,267 @@ namespace
 				return NowSeconds - SameSizeSince >= SteadySeconds;
 			});
 		return bSettled ? EFileState::Settled : EFileState::StillChanging;
+	}
+
+	/** How RunOffMainThread ended. */
+	enum class EOffMainThread : uint8
+	{
+		Done,
+		/** Work had not returned within the wait. */
+		TimedOut,
+		/** The request was cancelled, whether or not Work had returned. */
+		Cancelled,
+		/** No thread was started: MaxBlockedThreads earlier ones have not returned. */
+		Busy,
+	};
+
+	/** The threads RunOffMainThread started whose Work has not returned. A store that never answers blocks one for good. */
+	std::atomic<int32> OffMainThreadCount{0};
+
+	/**
+	 * RunOffMainThread starts no thread while this many earlier ones have not returned. The main thread serves one request
+	 * at a time, so these are threads it gave up on: this bounds what stores that never answer can hold.
+	 */
+	constexpr int32 MaxBlockedThreads = 4;
+
+	/**
+	 * Runs Work on a thread of its own while this thread pumps, since Work blocks (the store client has no timeouts) and
+	 * the main thread serves every request. When Work has not returned within WaitSeconds, or the request was cancelled,
+	 * Work is told to end (its flag is set) and left to end on its own, so it must own what it uses.
+	 */
+	template <typename ResultType>
+	EOffMainThread RunOffMainThread(FLiveHost& Host, double WaitSeconds, TUniqueFunction<ResultType(const std::atomic<bool>& bAbandon)> Work, ResultType& OutResult)
+	{
+		if (OffMainThreadCount.load() >= MaxBlockedThreads)
+		{
+			return EOffMainThread::Busy;
+		}
+		++OffMainThreadCount;
+		const TSharedRef<std::atomic<bool>> bAbandon = MakeShared<std::atomic<bool>>(false);
+		TFuture<ResultType> Future = Async(EAsyncExecution::Thread, [Work = MoveTemp(Work), bAbandon]() mutable
+		{
+			ON_SCOPE_EXIT
+			{
+				--OffMainThreadCount;
+			};
+			return Work(*bAbandon);
+		});
+		Host.Pump(WaitSeconds, []() {}, [&Future]() { return Future.IsReady(); });
+		// Pump looks for the end of Work before it looks for a cancel, so a cancel that came as Work ended is checked here.
+		const bool bCancelled = UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled();
+		if (bCancelled || !Future.IsReady())
+		{
+			*bAbandon = true;
+			return bCancelled ? EOffMainThread::Cancelled : EOffMainThread::TimedOut;
+		}
+		OutResult = Future.Get();
+		return EOffMainThread::Done;
+	}
+
+	/** What a store lookup gives back: the trace, or the reason there is none. */
+	struct FStoreLookup
+	{
+		FStoreTrace Trace;
+		FString Error;
+		EStoreLookup Answer = EStoreLookup::Failed;
+	};
+
+	/** How much longer than the store thread's own wait its answer is waited for: the connection, and the last answer. */
+	constexpr double StoreAnswerSeconds = 2.0;
+
+	/**
+	 * How long trace_stop starts new lookups for a trace that has just started, in the store: the target makes its
+	 * connection, then its trace guid, and the store learns that guid once it has read the trace's metadata.
+	 */
+	constexpr double StoreListSeconds = 2.0;
+
+	/** Why the store at StoreLabel (host:port) was not asked, or gave no answer, for a RunOffMainThread outcome other than Done. */
+	FString StoreNotAskedError(EOffMainThread Outcome, const FString& StoreLabel, double WaitSeconds, const TCHAR* When)
+	{
+		switch (Outcome)
+		{
+		case EOffMainThread::Busy:
+			return FString::Printf(TEXT("The trace store at %s was not asked: %d earlier requests to trace stores have had no answer, and hold a thread each until their store answers or this server exits."),
+				*StoreLabel, OffMainThreadCount.load());
+		case EOffMainThread::Cancelled:
+			return FString::Printf(TEXT("The request was cancelled while the trace store at %s was asked%s."), *StoreLabel, When);
+		default:
+			return FString::Printf(TEXT("The trace store at %s did not answer within %.1f s%s."), *StoreLabel, WaitSeconds, When);
+		}
+	}
+
+	FString CancelledBeforeStopError()
+	{
+		return ErrorJson(TEXT("The request was cancelled before the trace was stopped."));
+	}
+
+	/**
+	 * The host whose store holds a trace sent to Endpoint (host[:port] as the target was given it; the runtime splits it
+	 * at the first colon), as this computer reaches it; empty, with OutError, when this computer cannot reach it under
+	 * that name: a loopback host of a target on another computer names that computer.
+	 */
+	FString GetStoreHost(const FString& Endpoint, const TOptional<bool>& bOnThisComputer, FString& OutError)
+	{
+		FString StoreHost = Endpoint;
+		int32 Colon = INDEX_NONE;
+		if (StoreHost.FindChar(TEXT(':'), Colon))
+		{
+			StoreHost.LeftInline(Colon);
+		}
+		StoreHost.TrimStartAndEndInline();
+		if (StoreHost.IsEmpty())
+		{
+			OutError = TEXT("The target's status does not say which trace server the trace went to.");
+			return FString();
+		}
+		const bool bLoopback = StoreHost.Equals(TEXT("localhost"), ESearchCase::IgnoreCase) || StoreHost.StartsWith(TEXT("127."));
+		if (bLoopback && !bOnThisComputer.Get(true))
+		{
+			OutError = FString::Printf(TEXT("The trace went to a trace server on the target's computer (%s), whose store this server cannot reach under that name."), *Endpoint);
+			return FString();
+		}
+		return StoreHost;
+	}
+
+	/**
+	 * Whether an IPv4 address (a.b.c.d) is this computer's: a loopback one, or one a socket binds to, which only an address
+	 * of this computer's interfaces does. (GetLocalAdapterAddresses leaves some out, such as a VPN's on Windows.)
+	 */
+	bool IsThisComputersAddress(const FString& Address)
+	{
+		if (Address.StartsWith(TEXT("127.")))
+		{
+			return true;
+		}
+		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+		if (Address.IsEmpty() || SocketSubsystem == nullptr)
+		{
+			return false;
+		}
+		const TSharedRef<FInternetAddr> InternetAddr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
+		bool bIsValid = false;
+		InternetAddr->SetIp(*Address, bIsValid);
+		if (!bIsValid)
+		{
+			return false;
+		}
+		InternetAddr->SetPort(0);
+		const FUniqueSocket Socket = SocketSubsystem->CreateUniqueSocket(NAME_DGram, TEXT("UnrealInsightsMCP address check"), FNetworkProtocolTypes::IPv4);
+		return Socket.IsValid() && Socket->Bind(*InternetAddr);
+	}
+
+	/** The store as trace_stop names it: host:port. */
+	FString MakeStoreLabel(const FString& StoreHost, uint16 StorePort)
+	{
+		return FString::Printf(TEXT("%s:%u"), *StoreHost, static_cast<uint32>(StorePort));
+	}
+
+	FJsonDomBuilder::FObject StoreTraceJson(const FString& StoreLabel, const FStoreTrace& Trace, bool bOnThisComputer)
+	{
+		FJsonDomBuilder::FObject Object;
+		Object.Set(TEXT("address"), StoreLabel)
+			.Set(TEXT("on_this_computer"), bOnThisComputer)
+			.Set(TEXT("trace_id"), static_cast<double>(Trace.TraceId))
+			.Set(TEXT("file"), Trace.FilePath)
+			.Set(TEXT("receiving"), Trace.bReceiving);
+		return Object;
+	}
+
+	/**
+	 * trace_stop's lookup, before the stop, of the trace Before shows the instance sending to a trace server, in the store
+	 * on StoreHost:StorePort: by the trace guid in its status, since the store keeps the guid only while it receives the
+	 * trace. A status can show a trace whose connection the runtime's trace writer has not taken over yet, with no guid or
+	 * the guid of the trace before (FindRecorder): the writer takes the connection over, and makes the new guid, at its
+	 * next update (every 17 ms by default; -tracethreadsleeptime). And the store learns the guid once it has read the
+	 * trace's metadata. So new rounds of a lookup and a fresh status start for up to StoreListSeconds; each store request
+	 * and each status gets up to WaitSeconds, so a slow store or target makes it longer. A trace found counts only when a
+	 * status received after the lookup still shows its guid. A trace before stays in the store for up to 500 ms after its
+	 * end, so it can be found instead only when it ended that recently and both statuses came within one update of the
+	 * writer (the target builds them in different frames).
+	 *
+	 * @return the error JSON that ends trace_stop before the stop: a cancel, an instance that does not answer, or a trace
+	 *         that ended or went elsewhere meanwhile. Empty otherwise, with the trace in OutStore, or why there is none in
+	 *         OutStore.Error.
+	 */
+	FString FindStoreTraceBeforeStop(FLiveHost& Host, const FGuid& InstanceId, const FTraceStatus& Before, const FString& StoreHost, uint16 StorePort,
+		double WaitSeconds, FStoreLookup& OutStore)
+	{
+		const double EndSeconds = FPlatformTime::Seconds() + FMath::Min(WaitSeconds, StoreListSeconds);
+		FGuid TraceGuid = Before.TraceGuid;
+		for (;;)
+		{
+			const double LookupSeconds = FPlatformTime::Seconds();
+			FStoreLookup Lookup;
+			if (TraceGuid.IsValid())
+			{
+				const EOffMainThread Outcome = RunOffMainThread<FStoreLookup>(Host, WaitSeconds, [StoreHost, StorePort, TraceGuid](const std::atomic<bool>&)
+					{
+						FStoreLookup Result;
+						Result.Answer = FindReceivingTrace(StoreHost, StorePort, TraceGuid, Result.Trace, Result.Error);
+						return Result;
+					}, Lookup);
+				if (Outcome == EOffMainThread::Cancelled)
+				{
+					return CancelledBeforeStopError();
+				}
+				if (Outcome != EOffMainThread::Done)
+				{
+					OutStore.Error = StoreNotAskedError(Outcome, MakeStoreLabel(StoreHost, StorePort), WaitSeconds, TEXT(""));
+					return FString();
+				}
+				if (Lookup.Answer == EStoreLookup::Failed)
+				{
+					OutStore = MoveTemp(Lookup);
+					return FString();
+				}
+			}
+			else
+			{
+				Lookup.Answer = EStoreLookup::NotListed;
+				Lookup.Error = TEXT("The target's status gives no trace guid, which the trace server's store is asked for.");
+			}
+
+			FKnownStatus Fresh;
+			if (!AwaitStatus(Host, InstanceId, WaitSeconds, [LookupSeconds](const FKnownStatus& Known) { return Known.StatusSeconds > LookupSeconds; })
+				|| !Host.FindStatus(InstanceId, Fresh))
+			{
+				return UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled() ? CancelledBeforeStopError() : NotAnsweredError(InstanceId, WaitSeconds);
+			}
+			if (!Fresh.Status.bIsTracing)
+			{
+				return ErrorJson(FString::Printf(TEXT("Instance %s stopped tracing while its trace was looked up in the trace server's store: there is no trace to stop."),
+					*GuidToString(InstanceId)));
+			}
+			if (Fresh.Status.TraceSystemStatus != Before.TraceSystemStatus || !Fresh.Status.Endpoint.Equals(Before.Endpoint, ESearchCase::IgnoreCase))
+			{
+				return ErrorJson(FString::Printf(TEXT("Instance %s started another trace (%s, %s) while its trace was looked up in the trace server's store; that trace was not stopped."),
+					*GuidToString(InstanceId), TraceSystemStatusToString(Fresh.Status.TraceSystemStatus), *Fresh.Status.Endpoint));
+			}
+			const bool bSameTrace = Fresh.Status.TraceGuid == TraceGuid;
+			if (Lookup.Answer == EStoreLookup::Found && bSameTrace)
+			{
+				OutStore = MoveTemp(Lookup);
+				return FString();
+			}
+			if (FPlatformTime::Seconds() >= EndSeconds)
+			{
+				if (Lookup.Answer == EStoreLookup::Found)
+				{
+					Lookup.Answer = EStoreLookup::Failed;
+					Lookup.Error = FString::Printf(TEXT("The target's trace guid kept changing while the trace server's store was asked for the trace (last %s)."),
+						*GuidToString(Fresh.Status.TraceGuid));
+				}
+				OutStore = MoveTemp(Lookup);
+				return FString();
+			}
+			TraceGuid = Fresh.Status.TraceGuid;
+			// The next round's lookup and status, a tenth of a second on.
+			Host.Pump(0.1, []() {}, []() { return false; });
+			if (UE::Tasks::FCancellationTokenScope::IsCurrentWorkCanceled())
+			{
+				return CancelledBeforeStopError();
+			}
+		}
 	}
 
 	/** A recorder trace_start started: the instance it records, and the endpoint (host:port) that instance was given. */
@@ -1755,9 +2019,27 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 	const FString Endpoint = Before.Status.Endpoint;
 	const FTraceStatus::ETraceSystemStatus TracedTo = Before.Status.TraceSystemStatus;
 	const bool bWasPaused = Before.Status.bIsPaused;
-	// A trace to this daemon's recorder is marked as ended by trace_stop before the stop goes out.
 	const TSharedPtr<FTraceRecorder> Recorder = TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer
 		? FindRecorder(InstanceId, &Endpoint, Before.StatusSeconds) : nullptr;
+
+	// auto_open of a trace sent to a trace server: the trace is looked up in the server's store before the stop, by its
+	// trace guid, which the store keeps only while it receives the trace (FindReceivingTrace).
+	FString StoreHost;
+	FStoreLookup Store;
+	if (Request.OpenTraceFile && !Recorder.IsValid() && TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer)
+	{
+		StoreHost = GetStoreHost(Endpoint, IsOnThisComputer(Host->FindSessionInstance(InstanceId)), Store.Error);
+		if (!StoreHost.IsEmpty())
+		{
+			const FString NotStoppedError = FindStoreTraceBeforeStop(*Host, InstanceId, Before.Status, StoreHost, Request.StorePort, Request.WaitSeconds, Store);
+			if (!NotStoppedError.IsEmpty())
+			{
+				return NotStoppedError;
+			}
+		}
+	}
+
+	// A trace to this daemon's recorder is marked as ended by trace_stop before the stop goes out.
 	const bool bMarked = Recorder.IsValid() && SetRecorderStoppedBy(Recorder, TEXT("trace_stop"));
 	const double SentSeconds = FPlatformTime::Seconds();
 	if (!SendCommand(*Host, InstanceId, [](ITraceControllerCommands& Commands) { Commands.Stop(); }))
@@ -1846,6 +2128,36 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 		Result.Set(TEXT("recorder"), RecorderJson(Recorder));
 	}
 
+	bool bStoreOnThisComputer = false;
+	if (Store.Answer == EStoreLookup::Found)
+	{
+		// The store closes the trace's file once the instance's connection has ended, then drops its session. The thread
+		// asks for up to WaitSeconds; the wait for its answer allows for the connection too.
+		FStoreLookup Completed;
+		const EOffMainThread Outcome = RunOffMainThread<FStoreLookup>(*Host, Request.WaitSeconds + StoreAnswerSeconds,
+			[StoreHost, StorePort = Request.StorePort, Found = Store.Trace, WaitSeconds = Request.WaitSeconds](const std::atomic<bool>& bAbandon)
+			{
+				FStoreLookup Lookup;
+				Lookup.Trace = Found;
+				Lookup.Answer = AwaitStoreTraceComplete(StoreHost, StorePort, WaitSeconds, bAbandon, Lookup.Trace, Lookup.Error) ? EStoreLookup::Found : EStoreLookup::Failed;
+				return Lookup;
+			}, Completed);
+		if (Outcome != EOffMainThread::Done)
+		{
+			Store.Error = StoreNotAskedError(Outcome, MakeStoreLabel(StoreHost, Request.StorePort), Request.WaitSeconds + StoreAnswerSeconds, TEXT(" after the stop"));
+		}
+		else if (Completed.Answer != EStoreLookup::Found)
+		{
+			Store.Error = Completed.Error;
+		}
+		else
+		{
+			Store.Trace = Completed.Trace;
+		}
+		bStoreOnThisComputer = IsThisComputersAddress(Store.Trace.StoreAddress);
+		Result.Set(TEXT("store"), StoreTraceJson(MakeStoreLabel(StoreHost, Request.StorePort), Store.Trace, bStoreOnThisComputer));
+	}
+
 	if (Request.OpenTraceFile)
 	{
 		FString OpenError;
@@ -1868,11 +2180,42 @@ FString Stop(const FStopRequest& Request, bool& bOutIsError)
 				OpenPath = RecorderStatus.FilePath;
 			}
 		}
+		else if (TracedTo == FTraceStatus::ETraceSystemStatus::TracingToServer)
+		{
+			if (!Store.Error.IsEmpty())
+			{
+				OpenError = Store.Error;
+			}
+			else if (!bStoreOnThisComputer)
+			{
+				OpenError = FString::Printf(TEXT("The trace is in the store of the trace server at %s, on another computer (its trace %u, %s); only a trace in a store on this computer can be opened so far."),
+					*StoreHost, Store.Trace.TraceId, *Store.Trace.FilePath);
+			}
+			else if (Store.Trace.bReceiving)
+			{
+				OpenError = FString::Printf(TEXT("The trace server was still writing the trace %.1f s after the stop; trace_open opens %s once it has."),
+					Request.WaitSeconds, *Store.Trace.FilePath);
+			}
+			else if (IsRelativePath(Store.Trace.FilePath))
+			{
+				// A store directory given to the server as a relative path (--storedir) stays relative.
+				OpenError = FString::Printf(TEXT("The trace store on this computer gives the trace's file as %s, relative to the trace server's working directory, which this server does not know."),
+					*Store.Trace.FilePath);
+			}
+			else if (IFileManager::Get().FileSize(*Store.Trace.FilePath) < 0)
+			{
+				OpenError = FString::Printf(TEXT("This PC has no file %s, which the trace store on this computer gives for the trace."), *Store.Trace.FilePath);
+			}
+			else
+			{
+				OpenPath = Store.Trace.FilePath;
+			}
+		}
 		else if (TracedTo != FTraceStatus::ETraceSystemStatus::TracingToFile)
 		{
 			OpenError = Endpoint.IsEmpty()
-				? FString(TEXT("Only a trace to a file, or to this daemon's recorder, can be opened so far, and the target's status does not say where this one went."))
-				: FString::Printf(TEXT("Only a trace to a file, or to this daemon's recorder, can be opened so far; this one went to %s (%s)."), DestinationName(TracedTo), *Endpoint);
+				? FString(TEXT("Only a trace to a file, a trace server or this daemon's recorder can be opened, and the target's status does not say where this one went."))
+				: FString::Printf(TEXT("Only a trace to a file, a trace server or this daemon's recorder can be opened; this one went to %s (%s)."), DestinationName(TracedTo), *Endpoint);
 		}
 		// A file at the same path on this PC is the trace only when the target runs here, or the path is a network one.
 		else if (!bOnThisComputer.Get(false) && !IsNetworkPath(Endpoint))
