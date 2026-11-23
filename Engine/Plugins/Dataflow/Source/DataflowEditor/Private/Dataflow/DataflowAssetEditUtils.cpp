@@ -1287,6 +1287,11 @@ namespace UE::Dataflow
 	{
 		using namespace EditAssetUtils::Private;
 
+		if (NewVariableName.IsNone())
+		{
+			return;  // a variable named None cannot be serialized, the callers are expected to have refused it already
+		}
+
 		const FText TransactionName{ LOCTEXT("RenameDataflowVariable", "Rename Dataflow Variable") };
 
 		auto SetVariableNameInternal =

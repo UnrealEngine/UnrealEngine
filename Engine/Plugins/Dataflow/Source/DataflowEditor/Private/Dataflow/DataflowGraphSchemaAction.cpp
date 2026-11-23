@@ -146,6 +146,10 @@ bool FEdGraphSchemaAction_DataflowVariable::CanRenameItem(FText NewName) const
 			return true; // same value allowed
 		}
 		const FName NewVariableName(NewName.ToString());
+		if (NewVariableName.IsNone())
+		{
+			return false;  // SanitizePropertyName lets None through, and a variable named None cannot be serialized
+		}
 		const FName SanitizedName = FInstancedPropertyBag::SanitizePropertyName(NewVariableName);
 		if (SanitizedName != NewVariableName)
 		{
