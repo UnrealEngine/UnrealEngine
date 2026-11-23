@@ -262,7 +262,9 @@ bool FUnrealMutableModelBulkReader::DoesBlockExist(const UE::Mutable::Private::F
 	}
 #endif
 
+#if !WITH_EDITOR
 	return false;
+#endif
 }
 
 
