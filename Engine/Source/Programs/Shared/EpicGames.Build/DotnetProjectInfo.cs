@@ -185,7 +185,7 @@ public sealed record class DotnetProjectInfo : IDotnetProjectInfo
 			{
 				innerProps["TargetFramework"] = targetFrameworks.Order().Last();
 			}
-			project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
+			project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, projectOptions.LoadSettings);
 		}
 
 		Dictionary<string, string> properties = project.Properties.ToDictionary(p => p.Name, p => p.EvaluatedValue);
