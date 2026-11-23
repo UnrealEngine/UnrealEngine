@@ -21,6 +21,8 @@ enum class EAlphaBlendOption : uint8;
 
 namespace UE::UAF
 {
+	class FUAFMontageInertialTransitionNode;
+
 	/** How a montage slot blends when a montage inertializes in or out of it. */
 	UENUM()
 	enum class EUAFMontageSlotInertializationMode : uint8
@@ -128,6 +130,20 @@ namespace UE::UAF
 		// Returns an unset value when no montage in this slot inertializes, or when the request has no duration.
 		TOptional<FSlotInertialization> FindInertialization(const FUAFAnimGraphUpdateContext& Context) const;
 
+		// Returns this node's child when it is an inertialization transition that hasn't completed, otherwise nullptr.
+		const FUAFMontageInertialTransitionNode* FindRunningInertialTransition() const;
+
+		// Returns the duration in seconds for an inertialization that is about to replace this node's child.
+		// When it interrupts a running inertialization, it records the time that one had left as InertializationDeficit.
+		// From the second interruption in a row, it shortens the duration by that time, down to zero, which snaps.
+		// When it interrupts nothing, it clears InertializationDeficit and returns RequestedDuration.
+		// Dead blending always gets RequestedDuration.
+		// Call it before the child is replaced, while the interrupted inertialization is still in place.
+		float ApplyInertializationDeficit(float RequestedDuration);
+
+		// Pays down InertializationDeficit by DeltaTime in seconds while an inertialization runs, and clears it once none does.
+		void UpdateInertializationDeficit(float DeltaTime);
+
 		// Replaces this node's child with an inertialization transition that blends from the recorded slot output to the child.
 		void CreateInertializationTransition(FUAFAnimGraphUpdateContext& Context, const FSlotInertialization& Inertialization);
 
@@ -153,6 +169,11 @@ namespace UE::UAF
 		// Set by UpdateMontageData when a montage started, stopped or started blending out in this slot this update.
 		// Together with an inertialization request for the slot group this is what triggers an inertialization.
 		bool bMontagesChangedThisUpdate = false;
+
+		// Inertialization time in seconds lost to interruptions, paid down while an inertialization runs.
+		// From the second interruption in a row, each new inertialization is shortened by it, as FAnimNode_Inertialization does.
+		// Without that, montages that keep interrupting each other blend towards a target that never settles, and the pose contorts.
+		float InertializationDeficit = 0.0f;
 
 		// Total weight of all non-additive montages
 		float TotalNonAdditiveMontageWeight = 0.0f;
