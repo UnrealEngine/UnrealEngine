@@ -93,7 +93,7 @@ struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(meta=(DeprecatedProperty))
 	FName TargetPelvisBone_DEPRECATED;
 
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
 	bool Serialize(FArchive& Ar);
 };
 
