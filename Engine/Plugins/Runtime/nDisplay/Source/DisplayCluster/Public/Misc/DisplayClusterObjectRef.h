@@ -8,6 +8,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/GameEngine.h"
 #include "EngineUtils.h"
+#include "UObject/GarbageCollection.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -67,6 +68,13 @@ public:
 
 			// Do not do anything after the exit request.
 			if (IsEngineExitRequested())
+			{
+				return nullptr;
+			}
+
+			// Finding the actor again can load its class, which asserts during garbage collection (e.g. when a stage's
+			// viewport manager is released from BeginDestroy); an actor that is gone stays unresolved until then.
+			if (IsGarbageCollecting())
 			{
 				return nullptr;
 			}
