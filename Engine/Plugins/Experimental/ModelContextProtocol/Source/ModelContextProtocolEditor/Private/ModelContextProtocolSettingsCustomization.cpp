@@ -50,9 +50,13 @@ TOptional<EModelContextProtocolClient> FModelContextProtocolSettingsCustomizatio
 	}
 }
 
-FModelContextProtocolSettingsCustomization::FClientConfigurationConnection FModelContextProtocolSettingsCustomization::ResolveClientConfigurationConnection(const TOptional<FClientConfigurationConnection>& ActiveConnection, uint32 ConfiguredPort, const FString& ConfiguredUrlPath)
+TOptional<FModelContextProtocolSettingsCustomization::FClientConfigurationConnection> FModelContextProtocolSettingsCustomization::ResolveClientConfigurationConnection(const FModelContextProtocolServer* Server)
 {
-	return ActiveConnection.IsSet() ? ActiveConnection.GetValue() : FClientConfigurationConnection{ ConfiguredPort, ConfiguredUrlPath };
+	if (Server == nullptr || !Server->IsRunning())
+	{
+		return {};
+	}
+	return FClientConfigurationConnection{ Server->GetPort(), Server->GetUrlPath() };
 }
 
 FText FModelContextProtocolSettingsCustomization::GetServerActionText(bool bIsServerRunning)
@@ -203,12 +207,17 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 	// The transient selector has no useful persisted reset action; omit the default-value decoration.
 	ClientSelectionRow.GetDefaultWidgets(ClientSelectionNameWidget, ClientSelectionValueWidget);
 
-	const auto GetClientConfigTooltip = [Settings]() -> FText
+	const auto GetClientConfigTooltip = [Settings, IsServerRunning]() -> FText
 	{
 		UModelContextProtocolSettings* SettingsObject = Settings.Get();
 		if (!SettingsObject)
 		{
 			return FText::GetEmpty();
+		}
+
+		if (!IsServerRunning())
+		{
+			return LOCTEXT("ClientConfigServerNotRunning", "The MCP server is not running. Click Start Server before generating a client configuration.");
 		}
 
 		if (SettingsObject->ClientSelection == EModelContextProtocolClientSelection::All)
@@ -271,17 +280,17 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 			{
 				if (UModelContextProtocolSettings* SettingsObject = Settings.Get())
 				{
-					TOptional<FClientConfigurationConnection> ActiveConnection;
-					if (FModelContextProtocolServer* Server = ResolveServer(); Server != nullptr && Server->IsRunning())
+					const TOptional<FClientConfigurationConnection> Connection = ResolveClientConfigurationConnection(ResolveServer());
+					if (!Connection.IsSet())
 					{
-						ActiveConnection = FClientConfigurationConnection{ Server->GetPort(), Server->GetUrlPath() };
+						ShowClientConfigurationNotification(LOCTEXT("ServerNotRunning", "No client configuration was generated because the MCP server is not running. Click Start Server, then try again."), SNotificationItem::CS_Fail);
+						return FReply::Handled();
 					}
 
-					const FClientConfigurationConnection Connection = ResolveClientConfigurationConnection(ActiveConnection, UE::ModelContextProtocol::GetServerPortNumber(), UE::ModelContextProtocol::GetServerUrlPath());
 					if (SettingsObject->ClientSelection == EModelContextProtocolClientSelection::All)
 					{
 						const int32 ClientCount = static_cast<int32>(EModelContextProtocolClient::Count);
-						const int32 SuccessCount = UE::ModelContextProtocol::ClientConfiguration::WriteAll(Connection.Port, Connection.UrlPath);
+						const int32 SuccessCount = UE::ModelContextProtocol::ClientConfiguration::WriteAll(Connection->Port, Connection->UrlPath);
 						const bool bAllSucceeded = SuccessCount == ClientCount;
 						const FText Message = bAllSucceeded
 							? FText::Format(LOCTEXT("GeneratedAllClientConfigs", "Generated {0} client configuration files."), FText::AsNumber(SuccessCount))
@@ -299,7 +308,7 @@ void FModelContextProtocolSettingsCustomization::CustomizeDetails(IDetailLayoutB
 
 					FString FilePath = UE::ModelContextProtocol::ClientConfiguration::GetFilePath(Client.GetValue());
 					FPaths::NormalizeFilename(FilePath);
-					const bool bSucceeded = UE::ModelContextProtocol::ClientConfiguration::Write(Client.GetValue(), Connection.Port, Connection.UrlPath);
+					const bool bSucceeded = UE::ModelContextProtocol::ClientConfiguration::Write(Client.GetValue(), Connection->Port, Connection->UrlPath);
 					const FText Message = bSucceeded
 						? FText::Format(LOCTEXT("GeneratedClientConfig", "Generated client configuration at {0}."), FText::FromString(FilePath))
 						: FText::Format(LOCTEXT("FailedClientConfig", "Failed to generate client configuration at {0}. See Output Log."), FText::FromString(FilePath));

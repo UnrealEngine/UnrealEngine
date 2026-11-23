@@ -5,6 +5,7 @@
 #include "ModelContextProtocolUtils.h"
 #include "ModelContextProtocolServerAccessor.h"
 #include "ModelContextProtocolTestCase.h"
+#include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
 #include "Async/Async.h"
@@ -19,13 +20,10 @@
 #include "Misc/ScopeExit.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "Sockets.h"
-#include "SocketSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolRequestTests, "AIAssistant.ModelContextProtocol.Request", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
-	static uint32 FindAvailablePort();
 	uint32 ListenerPorts[2] = {};
 	uint32 StartOnAvailablePort(FModelContextProtocolServer& Server, const FString& UrlPath, int32 ListenerIndex = 0);
 	FHttpServerRequest MakeRequest(const FString& Body);
@@ -37,42 +35,12 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolRequestTests, "AIAssistant.ModelContextPr
 	UE::ModelContextProtocol::EProtocolVersion PreviousMaximumProtocolVersion = UE::ModelContextProtocol::DefaultMaximumProtocolVersion;
 END_DEFINE_SPEC(FModelContextProtocolRequestTests)
 
-uint32 FModelContextProtocolRequestTests::FindAvailablePort()
-{
-	ISocketSubsystem* const SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	if (!SocketSubsystem)
-	{
-		return 0;
-	}
-	FSocket* const Socket = SocketSubsystem->CreateSocket(NAME_Stream, TEXT("ModelContextProtocolTestPort"), false);
-	if (!Socket)
-	{
-		return 0;
-	}
-	ON_SCOPE_EXIT { SocketSubsystem->DestroySocket(Socket); };
-	const TSharedRef<FInternetAddr> Address = SocketSubsystem->CreateInternetAddr();
-	Address->SetIp(0x7F000001);
-	Address->SetPort(0);
-	if (!Socket->Bind(*Address))
-	{
-		return 0;
-	}
-	Socket->GetAddress(*Address);
-	return static_cast<uint32>(Address->GetPort());
-}
-
+// Starts Server on the port cached for ListenerIndex, or on another available port, and caches the port that Server started on.
 uint32 FModelContextProtocolRequestTests::StartOnAvailablePort(FModelContextProtocolServer& Server, const FString& UrlPath, int32 ListenerIndex)
 {
 	uint32& ListenerPort = ListenerPorts[ListenerIndex];
-	for (int32 Attempt = 0; Attempt < 10; ++Attempt)
-	{
-		const uint32 Port = ListenerPort != 0 ? ListenerPort : FindAvailablePort();
-		if (Port == 0) { continue; }
-		Server.Start(Port, UrlPath);
-		if (Server.IsRunning()) { ListenerPort = Port; return Port; }
-		ListenerPort = 0;
-	}
-	return 0;
+	ListenerPort = UE::ModelContextProtocol::Tests::StartOnAvailablePort(Server, UrlPath, ListenerPort);
+	return ListenerPort;
 }
 
 FHttpServerRequest FModelContextProtocolRequestTests::MakeMetadataRequest(const FString& Version, const FString& Method)
