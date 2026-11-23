@@ -45,6 +45,7 @@ namespace uba
 	{
 		// glibc family (syscall ABI, vDSO, NPTL, NSS — all coupled to the running kernel/glibc)
 		TCV("ld-linux-x86-64.so"),
+		TCV("ld-linux-aarch64.so"),
 		TCV("libc.so"),
 		TCV("libpthread.so"),
 		TCV("libdl.so"),

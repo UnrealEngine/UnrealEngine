@@ -64,6 +64,9 @@ namespace uba
 
 	UBA_TEST(LinuxDependencies, SystemLibraryNames)
 	{
+		CHECK_TRUE(IsKnownSystemFile("ld-linux-x86-64.so.2"));
+		CHECK_TRUE(IsKnownSystemFile("ld-linux-aarch64.so.1"));
+		CHECK_TRUE(!IsKnownSystemFile("ld-linux-custom.so.1"));
 		CHECK_TRUE(IsKnownSystemFile("libz.so"));
 		CHECK_TRUE(IsKnownSystemFile("libz.so.1.3.1"));
 		CHECK_TRUE(IsKnownSystemFile("libglib-2.0.so.0"));
