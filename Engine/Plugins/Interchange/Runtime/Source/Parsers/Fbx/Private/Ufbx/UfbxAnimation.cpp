@@ -431,6 +431,8 @@ namespace UE::Interchange::Private
 		int32 AnimStackCount = Parser.Scene->anim_stacks.count;
 		for (int32 AnimStackIndex = 0; AnimStackIndex < AnimStackCount; ++AnimStackIndex)
 		{
+			CHECK_CANCELED()
+
 			ufbx_anim_stack* Stack = Parser.Scene->anim_stacks[AnimStackIndex];
 
 			// keep track nodes for current AnimStackIndex only (not all TrackNodes!)
@@ -462,8 +464,13 @@ namespace UE::Interchange::Private
 
 			FString DisplayString = Convert::ToUnrealString(Stack->name);
 
-			auto GetTrackNode = [&](FString SkeletonRootNodeUid, TInterval<double> AnimInterval=TInterval<double>())
+			auto GetTrackNode = [&](const FString& SkeletonRootNodeUid, TInterval<double> AnimInterval=TInterval<double>()) -> UInterchangeSkeletalAnimationTrackNode*
 			{
+				if (SkeletonRootNodeUid.IsEmpty())
+				{
+					return nullptr;
+				}
+
 				UInterchangeSkeletalAnimationTrackNode*& SkeletalAnimationTrackNode = TrackNodePerSkeletonRoot.FindOrAdd(SkeletonRootNodeUid);
 				if (!SkeletalAnimationTrackNode)
 				{
@@ -503,6 +510,8 @@ namespace UE::Interchange::Private
 
 			for (int32 BakedNodeIndex = 0; BakedNodeIndex < BakedNodes.Num(); ++BakedNodeIndex)
 			{
+				CHECK_CANCELED()
+
 				const ufbx_baked_node& BakedNode = BakedNodes[BakedNodeIndex];
 
 				if (!ensureMsgf(FbxNodes.IsValidIndex(BakedNode.typed_id), TEXT("Unexpected type_id encountered in ufbx baked anim nodes")))
@@ -522,17 +531,18 @@ namespace UE::Interchange::Private
 
 					if (Interval.IsValid())
 					{
-						UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node), Interval);
+						if (UInterchangeSkeletalAnimationTrackNode* SkeletalAnimationTrackNode = GetTrackNode(Scene.GetSkeletonRoot(Node), Interval))
+						{
+							// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
+							// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
+							// or maybe there's an option in ufbx baking that already does that?
 
-						// #ufbx_todo: Need check animated parents - whole subtree has to be animated too?
-						// see UE::Interchange::Private::FFbxAnimation::AddSkeletalTransformAnimation
-						// or maybe there's an option in ufbx baking that already does that?
+							FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
 
-						FString PayLoadKey = NodeUid + TEXT("_") + FString::FromInt(AnimStackIndex) + TEXT("_SkeletalAnimationPayloadKey");
+							Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{ NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim });
 
-						Parser.PayloadContexts.Add(PayLoadKey, FSkeletalAnimationPayloadContext{NodeUid, AnimStackIndex, BakedNodeIndex, BakedAnim});
-
-						SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+							SkeletalAnimationTrackNode->SetAnimationPayloadKeyForSceneNodeUid(NodeUid, PayLoadKey, EInterchangeAnimationPayLoadType::BAKED);
+						}
 					}
 				}
 			}
@@ -540,12 +550,16 @@ namespace UE::Interchange::Private
 			// Collect curves for other animated properties - morph, ..
 			for (int32 LayerIndex = 0; LayerIndex < Stack->layers.count; ++LayerIndex)
 			{
+				CHECK_CANCELED()
+
 				ufbx_anim_layer* Layer = Stack->layers[LayerIndex];
 
 				TMap<const ufbx_node*, FRigidAnimationPayloadContext> TransformationPayloadContexts;
 
 				for (int32 AnimPropIndex = 0; AnimPropIndex < Layer->anim_props.count; ++AnimPropIndex)
 				{
+					CHECK_CANCELED()
+
 					const ufbx_anim_prop& Prop = Layer->anim_props[AnimPropIndex];
 
 					// Morph animation is DeformPercent
@@ -586,7 +600,11 @@ namespace UE::Interchange::Private
 									{
 										for (ufbx_skin_cluster* Cluster : Deformer->clusters)
 										{
-											Tracks.Add(GetTrackNode(Scene.GetSkeletonRoot(Cluster->bone_node)));
+											FString TrackNodeID = Scene.GetSkeletonRoot(Cluster->bone_node);
+											if (!TrackNodeID.IsEmpty())
+											{
+												Tracks.Add(GetTrackNode(TrackNodeID));
+											}
 										}
 									}
 								}
@@ -658,6 +676,8 @@ namespace UE::Interchange::Private
 
 				for (const TPair<const ufbx_node*, FRigidAnimationPayloadContext>& Pair  : TransformationPayloadContexts)
 				{
+					CHECK_CANCELED()
+
 					const ufbx_node* Node = Pair.Key;
 					const FRigidAnimationPayloadContext& RigidAnimationPayloadContext = Pair.Value;
 

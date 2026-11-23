@@ -27,11 +27,16 @@ namespace UE::Interchange
 		return SkeletonHelper;
 	}
 
-	void FFbxSkeletonParseHelper::ProcessSkeletons(UInterchangeBaseNodeContainer& NodeContainer)
+	void FFbxSkeletonParseHelper::ProcessSkeletons(UInterchangeBaseNodeContainer& NodeContainer, TFunctionRef<bool()> IsCancelRequested)
 	{
 		//SkeletonUID and FSkeletonHelper pairs
 		for (TPair<FString, FSkeletonHelper>& Skeleton : Skeletons)
 		{
+			if (IsCancelRequested())
+			{
+				return;
+			}
+
 			const FString& SkeletonUID = Skeleton.Key;
 			FSkeletonHelper& Helper = Skeleton.Value;
 
@@ -51,6 +56,11 @@ namespace UE::Interchange
 			// Mesh Local -> [Entry.Transform] -> World -> [InverseGlobalTransform] -> Skeleton-Relative
 			for (const FInterchangeLODMeshDataExtended& LODMeshDataExtended : Helper.LODMeshData)
 			{
+				if (IsCancelRequested())
+				{
+					return;
+				}
+
 				if (!LODMeshDataExtended.OriginalInstantiatingNode)
 				{
 					continue;
@@ -120,6 +130,11 @@ namespace UE::Interchange
 
 			for (const TPair<UInterchangeTransformNode*, TMap<int32, TArray<FInterchangeLODMeshData>>>& LODGroup : Helper.LODGroups)
 			{
+				if (IsCancelRequested())
+				{
+					return;
+				}
+
 				FString OriginalInstantiatingNodeUid = LODGroup.Key->GetUniqueID();
 
 				//Each entry gets its own LODContainerNode so that it can store a FInterchangeLODMeshData.
@@ -141,8 +156,18 @@ namespace UE::Interchange
 
 				for (const TPair<int32, TArray<FInterchangeLODMeshData>>& LODMeshDataPerIndex : LODGroup.Value)
 				{
+					if (IsCancelRequested())
+					{
+						return;
+					}
+
 					for (const FInterchangeLODMeshData& LODMeshData : LODMeshDataPerIndex.Value)
 					{
+						if (IsCancelRequested())
+						{
+							return;
+						}
+
 						FInterchangeLODMeshData SkeletonRelativeEntry = LODMeshData;
 						SkeletonRelativeEntry.Transform = LODMeshData.Transform * Helper.InverseGlobalTransform;
 						LODContainerNode->AddLODMeshDataForLODIndex(LODMeshDataPerIndex.Key, SkeletonRelativeEntry);

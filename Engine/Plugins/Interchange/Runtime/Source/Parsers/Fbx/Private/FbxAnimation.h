@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 

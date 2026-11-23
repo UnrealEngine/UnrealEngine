@@ -111,6 +111,8 @@ namespace UE::Interchange::Private
 
 	void FUfbxScene::InitHierarchyRecursively(TArray<UnrealNodeInfo>& OutNodeInfos, const ufbx_node& Node, const FString& ParentUid)
 	{
+		CHECK_CANCELED()
+
 		FString Label(Parser.GetNodeLabel(Node));
 		FString UniqueID(Parser.GetNodeUid(Node));
 
@@ -125,6 +127,8 @@ namespace UE::Interchange::Private
 
 		for (ufbx_node* Child : Node.children)
 		{
+			CHECK_CANCELED()
+
 			InitHierarchyRecursively(OutNodeInfos, *Child, UniqueID);
 		}
 	};
@@ -135,6 +139,8 @@ namespace UE::Interchange::Private
 	{
 		//#interchange_LODRefactor_Note: Seems the expectation is that the LODIndex is driven by the Child placement (index) on the eLODGroup.
 		//									(Not the node names.)
+
+		CHECK_CANCELED()
 
 		if (Node.mesh)
 		{
@@ -440,7 +446,7 @@ namespace UE::Interchange::Private
 
 						if (UInterchangeLightNode* InterchangeLightNode = Cast<UInterchangeLightNode>(BaseLightNode))
 						{
-							float CustomAttenuationRadius = Light.decay == UFBX_LIGHT_DECAY_NONE ? FBXSDK_FLOAT_MAX : Light.decay_start;
+							float CustomAttenuationRadius = Light.decay == UFBX_LIGHT_DECAY_NONE ? UE_BIG_NUMBER : Light.decay_start;
 							if (CustomAttenuationRadius > 0)
 							{
 								InterchangeLightNode->SetCustomAttenuationRadius(CustomAttenuationRadius);
@@ -477,11 +483,16 @@ namespace UE::Interchange::Private
 				LODIndex++;
 			}
 
+			//ParseMeshLODs() bails out on cancel, leaving the helper partially filled
+			CHECK_CANCELED()
+
 			FbxLODGroupParseHelper.ProcessLODGroup(&NodeContainer, Parser.SkeletonParseHelper, TransformNode);
 		}
 
 		for (const ufbx_prop& Prop : InNode.props.props)
 		{
+			CHECK_CANCELED()
+
 			if (SceneUtils::IsPropTypeSupported(Prop.type) &&
 				Prop.flags & UFBX_PROP_FLAG_USER_DEFINED)
 			{
@@ -490,6 +501,8 @@ namespace UE::Interchange::Private
 				{
 					for (const ufbx_connection& Connection : InNode.element.connections_dst)
 					{
+						CHECK_CANCELED()
+
 						// Property and its connection have same name string pointer in ufbx
 						if (Connection.dst_prop.data == Prop.name.data)
 						{
@@ -531,10 +544,14 @@ namespace UE::Interchange::Private
 		{
 			for (const ufbx_prop& Prop : Attrib->props.props)
 			{
+				CHECK_CANCELED()
+
 				if (SceneUtils::IsPropTypeSupported(Prop.type) && Prop.flags & UFBX_PROP_FLAG_ANIMATED)
 				{
 					for (const ufbx_connection& Connection : Attrib->connections_dst)
 					{
+						CHECK_CANCELED()
+
 						// Property and its connection have same name string pointer in ufbx
 						if (Connection.dst_prop.data == Prop.name.data)
 						{
@@ -575,6 +592,8 @@ namespace UE::Interchange::Private
 	{
 		for (ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			ProcessNode(NodeContainer, *Node);
 		}
 	}
@@ -598,13 +617,17 @@ namespace UE::Interchange::Private
 		// Collect bind_to_world for each bone
 		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
 		{
+			CHECK_CANCELED()
+
 			// #ufbx_todo: fix getting existing mesh element Uid using ufbx_mesh param instead of element
 			FString MeshUid = Parser.GetMeshUid(Mesh->element);
 			for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 			{
+				CHECK_CANCELED()
+
 				for (ufbx_skin_cluster* Cluster : Deformer->clusters)
 				{
-					
+
 					TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = BoneToMeshIdToBindToWorldMap.FindOrAdd(Cluster->bone_node);
 
 					const FMatrix BindMatrix = Convert::ConvertMatrix(Cluster->bind_to_world);
@@ -619,6 +642,8 @@ namespace UE::Interchange::Private
 		// Find root bone of each skeleton
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			if (Node->bone || BoneToMeshIdToGeometryToBone.Contains(Node))
 			{
 				if (const ufbx_node* SkeletonRoot = Parser.GetSkeletonNode(Node))
@@ -634,6 +659,8 @@ namespace UE::Interchange::Private
 		// Build BindPose from skin clusters
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			if (TMap<FString, FMatrix>* Found = BoneToMeshIdToBindToWorldMap.Find(Node))
 			{
 				FString MeshUid;
@@ -670,6 +697,8 @@ namespace UE::Interchange::Private
 		bool bClusterVsPoseMissmatch = false;
 		for (ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			if (Node->bind_pose && Node->bind_pose->is_bind_pose)
 			{
 				ufbx_bone_pose* Pose = ufbx_get_bone_pose(Node->bind_pose, Node);
@@ -698,6 +727,8 @@ namespace UE::Interchange::Private
 			}
 		}
 
+		CHECK_CANCELED()
+
 		if (bClusterVsPoseMissmatch)
 		{
 			UInterchangeResultWarning_Generic* Message = Parser.AddMessage<UInterchangeResultWarning_Generic>();
@@ -709,6 +740,8 @@ namespace UE::Interchange::Private
 		// Since rigid animation has no bind pose or skin clusters to get bone position from.
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			if (!bHasPose.Contains(Node))
 			{
 				// #ufbx_todo: Using first frame of animation instead of Node->node_to_world to match legacy behavior but node_to_world might 
@@ -729,6 +762,8 @@ namespace UE::Interchange::Private
 		// then we need to rebase it (assume global transforms of nodes as local to this root)
 		for (TTuple<const ufbx_node*, FMatrix>& P : BindPose)
 		{
+			CHECK_CANCELED()
+
 			const ufbx_node* Node = P.Key;
 
 			// Check node ancestors having defined pose when this node has the pose
@@ -754,11 +789,14 @@ namespace UE::Interchange::Private
 		// Finally, Collect bind pose matrices for reskin
 		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
 		{
+			CHECK_CANCELED()
+
 			// #ufbx_todo: fix getting existing mesh element Uid using ufbx_mesh param instead of element
 			FString MeshUid = Parser.GetMeshUid(Mesh->element);
 			for (const ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 			{
-					
+				CHECK_CANCELED()
+
 				for (const ufbx_skin_cluster* Cluster : Deformer->clusters)
 				{
 					const FMatrix GeometryToBone = Convert::ConvertMatrix(Cluster->geometry_to_bone);
@@ -770,6 +808,8 @@ namespace UE::Interchange::Private
 
 			for (ufbx_skin_deformer* Deformer : Mesh->skin_deformers)
 			{
+				CHECK_CANCELED()
+
 				for (ufbx_skin_cluster* Cluster : Deformer->clusters)
 				{
 					TMap<FString, FMatrix>& MeshIdToGlobalBindPoseJointMap = JointToMeshIdToGlobalBindPoseJointMap.FindOrAdd(Cluster->bone_node);
@@ -789,6 +829,8 @@ namespace UE::Interchange::Private
 		// Make unique names for nodes
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+
 			FString BaseName = Parser.GetElementNameRaw(Node->element);
 
 
@@ -801,6 +843,8 @@ namespace UE::Interchange::Private
 			Parser.NodeNames.MakeUniqueName(Node->element, BaseName);
 		}
 
+		CHECK_CANCELED()
+
 		TArray<UnrealNodeInfo> UnrealNodeInfos;
 		UnrealNodeInfos.Reserve(Parser.Scene->nodes.count);
 
@@ -808,13 +852,14 @@ namespace UE::Interchange::Private
 
 		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
+			CHECK_CANCELED()
+			
 			if (!ensureMsgf(Node, TEXT("Not expected ufbx scene nodes to contain a nullptr")))
 			{
 				continue;
 			}
 
-
-			if (!Node->parent && (Node->element_id != RootNode->element_id)) 
+			if (!Node->parent && (Node->element_id != RootNode->element_id))
 			{
 				InitHierarchyRecursively(UnrealNodeInfos, *Node, TEXT(""));
 			}
@@ -823,6 +868,8 @@ namespace UE::Interchange::Private
 		//Create Unreal Nodes
 		for (const UnrealNodeInfo& Info : UnrealNodeInfos)
 		{
+			CHECK_CANCELED()
+
 			UInterchangeTransformNode* TransformNode;
 
 			const ufbx_node* Node = Info.Node;
@@ -872,6 +919,11 @@ namespace UE::Interchange::Private
 
 	FString FUfbxScene::GetSkeletonRoot(ufbx_node* Node)
 	{
+		if (Parser.IsCancelRequested())
+		{
+			return FString();
+		}
+
 		FString* SkeletonRootFound = SkeletonRootPerBone.Find(Node);
 		return SkeletonRootFound ? *SkeletonRootFound : Parser.GetNodeUid(*Parser.GetSkeletonNode(Node));
 	}

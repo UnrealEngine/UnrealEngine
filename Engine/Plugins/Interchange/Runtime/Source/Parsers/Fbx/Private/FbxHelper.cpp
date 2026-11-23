@@ -2,10 +2,8 @@
 
 #include "FbxHelper.h"
 
-#include "CoreMinimal.h"
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "FbxConvert.h"
-#include "FbxInclude.h"
 #include "InterchangeHelper.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"

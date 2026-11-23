@@ -1857,6 +1857,11 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 	
 	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 	{
+		if (Parser.IsCancelRequested())
+		{
+			return;
+		}
+
 		FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
 		if (Geometry->GetAttributeType() != FbxNodeAttribute::eMesh)
 		{
@@ -1935,6 +1940,11 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 
 		for (int32 MorphTargetIndex = 0; MorphTargetIndex < MorphTargetCount; ++MorphTargetIndex)
 		{
+			if (Parser.IsCancelRequested())
+			{
+				return;
+			}
+
 			FbxBlendShape* MorphTarget = (FbxBlendShape*)Geometry->GetDeformer(MorphTargetIndex, FbxDeformer::eBlendShape);
 			const int32 MorphTargetChannelCount = MorphTarget->GetBlendShapeChannelCount();
 			FString MorphTargetName = Parser.GetFbxHelper()->GetFbxObjectName(MorphTarget);
@@ -1942,6 +1952,11 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 			const bool bMightBeBadMAXFile = (MorphTargetName == FString("Morpher"));
 			for (int32 ChannelIndex = 0; ChannelIndex < MorphTargetChannelCount; ++ChannelIndex)
 			{
+				if (Parser.IsCancelRequested())
+				{
+					return;
+				}
+
 				FbxBlendShapeChannel* Channel = MorphTarget->GetBlendShapeChannel(ChannelIndex);
 				if (!Channel)
 				{
@@ -1962,6 +1977,11 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 				}
 				for (int32 ChannelMorphTargetIndex = 0; ChannelMorphTargetIndex < CurrentChannelMorphTargetCount; ++ChannelMorphTargetIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					FbxShape* Shape = Channel->GetTargetShape(ChannelMorphTargetIndex);
 					FString ShapeName;
 					if (CurrentChannelMorphTargetCount > 1)
@@ -2047,6 +2067,11 @@ void FFbxMesh::AddAllMeshes(FbxScene* SDKScene, FbxGeometryConverter* SDKGeometr
 				FString MorphTargetUniqueID = Parser.GetFbxHelper()->GetMeshUniqueID(Shape);
 				for (int32 AnimationIndex = 0; AnimationIndex < NumAnimations; AnimationIndex++)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					FbxAnimStack* AnimStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
 					if (AnimStack)
 					{
@@ -2378,6 +2403,8 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 	const int32 GeometryCount = SDKScene->GetGeometryCount();
 	for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 	{
+		CHECK_CANCELED()
+
 		FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
 		if (!ensure(Geometry))
 		{
@@ -2398,6 +2425,8 @@ FFbxJointMeshBindPoseGenerator::FFbxJointMeshBindPoseGenerator(FbxScene* SDKScen
 			const int32 ClusterCount = Skin->GetClusterCount();
 			for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
 			{
+				CHECK_CANCELED()
+
 				FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
 				// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
 				// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.

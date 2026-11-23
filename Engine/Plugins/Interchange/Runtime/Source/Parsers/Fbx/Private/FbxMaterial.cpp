@@ -2,7 +2,7 @@
 
 #include "FbxMaterial.h"
 
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 #include "IImageWrapperModule.h"
@@ -437,9 +437,19 @@ namespace UE
 
 			void FFbxMaterial::AddAllTextures(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer)
 			{
+				if (!SDKScene)
+				{
+					return;
+				}
+
 				int32 TextureCount = SDKScene->GetSrcObjectCount<FbxFileTexture>();
 				for (int32 TextureIndex = 0; TextureIndex < TextureCount; ++TextureIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					if (FbxFileTexture* Texture = SDKScene->GetSrcObject<FbxFileTexture>(TextureIndex))
 					{
 						const FString TextureFilename = FindTextureFilePath(Parser, *Texture);
@@ -479,6 +489,11 @@ namespace UE
 				UniqueSlotNames.Reserve(MaterialCount);
 				for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					if (FbxSurfaceMaterial* SurfaceMaterial = ParentFbxNode->GetMaterial(MaterialIndex))
 					{
 						const UInterchangeMaterialInstanceNode* MaterialInstanceNode = AddMaterialInstanceNode(SurfaceMaterial, NodeContainer);
@@ -497,9 +512,19 @@ namespace UE
 
 			void FFbxMaterial::AddAllMaterials(FbxScene* SDKScene, UInterchangeBaseNodeContainer& NodeContainer)
 			{
+				if (!SDKScene)
+				{
+					return;
+				}
+
 				int32 MaterialCount = SDKScene->GetMaterialCount();
 				for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; ++MaterialIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					if (FbxSurfaceMaterial* SurfaceMaterial = SDKScene->GetMaterial(MaterialIndex))
 					{
 						AddMaterialInstanceNode(SurfaceMaterial, NodeContainer);

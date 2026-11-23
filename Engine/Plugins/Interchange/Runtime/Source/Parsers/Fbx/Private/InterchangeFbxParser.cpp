@@ -2,8 +2,7 @@
 
 #include "InterchangeFbxParser.h"
 
-#include "CoreMinimal.h"
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "Ufbx/UfbxParser.h"
 #include "HAL/IConsoleManager.h"
 #include "InterchangeTextureNode.h"
@@ -20,12 +19,25 @@
 
 namespace UE::Interchange
 {
+	namespace Private
+	{
+		//ReleaseResources() drops the container, and a translation retried on the same translator reaches the fetches without it.
+		//It cannot be recreated there: that translation runs off the game thread, where a UObject cannot be created and rooted.
+		static void EmptyResultsContainerIfValid(const TStrongObjectPtr<UInterchangeResultsContainer>& ResultsContainer)
+		{
+			if (ResultsContainer.IsValid())
+			{
+				ResultsContainer->Empty();
+			}
+		}
+	}
 
 	FInterchangeFbxParser::FInterchangeFbxParser()
 	{
 		ResultsContainer.Reset(NewObject<UInterchangeResultsContainer>(GetTransientPackage()));
-		FbxParserPrivate = MakeUnique<Private::FFbxParser>(ResultsContainer.Get());
+		FbxParserPrivate = MakeUnique<Private::FFbxParser>(ResultsContainer.Get(), bCancelRequested);
 	}
+
 	FInterchangeFbxParser::~FInterchangeFbxParser()
 	{
 		ReleaseResources();
@@ -35,6 +47,7 @@ namespace UE::Interchange
 	{
 		ResultsContainer = nullptr;
 		FbxParserPrivate = nullptr;
+		bCancelRequested.store(false);
 	}
 
 	const TCHAR* FInterchangeFbxParser::GetName()
@@ -50,17 +63,17 @@ namespace UE::Interchange
 	void FInterchangeFbxParser::Reset(bool bInUseUfbxParser)
 	{
 		ResultPayloads.Reset();
-		FbxParserPrivate->Reset();
+		bCancelRequested.store(false);
 
-		// recreate parser when switched between fbxsdk/ufbx 
+		// recreate parser when switched between fbxsdk/ufbx
 		bUseUfbxParser = bInUseUfbxParser;
 		if (bUseUfbxParser)
 		{
-			FbxParserPrivate = MakeUnique<Private::FUfbxParser>(ResultsContainer.Get());
+			FbxParserPrivate = MakeUnique<Private::FUfbxParser>(ResultsContainer.Get(), bCancelRequested);
 		}
 		else
 		{
-			FbxParserPrivate = MakeUnique<Private::FFbxParser>(ResultsContainer.Get());
+			FbxParserPrivate = MakeUnique<Private::FFbxParser>(ResultsContainer.Get(), bCancelRequested);
 		}
 	}
 
@@ -81,7 +94,7 @@ namespace UE::Interchange
 
 		check(GetFbxParserPtr());
 		SourceFilename = Filename;
-		ResultsContainer->Empty();
+		Private::EmptyResultsContainerIfValid(ResultsContainer);
 
 		//Since we are not in main thread we cannot use TStrongPtr, so we will add the object to the root and remove it when we are done
 		UInterchangeBaseNodeContainer* Container = NewObject<UInterchangeBaseNodeContainer>(GetTransientPackage(), NAME_None);
@@ -96,12 +109,16 @@ namespace UE::Interchange
 			return;
 		}
 
-		if (!GetFbxParser().LoadFbxFile(Filename, *Container))
+		Private::IFbxParser::ELoadResultType LoadResult = GetFbxParser().LoadFbxFile(Filename, *Container);
+		if (LoadResult != Private::IFbxParser::ELoadResultType::Success)
 		{
-			if (UInterchangeResultError_Generic* Error = AddMessage<UInterchangeResultError_Generic>())
+			if (LoadResult == Private::IFbxParser::ELoadResultType::Failed)
 			{
-				Error->SourceAssetName = SourceFilename;
-				Error->Text = LOCTEXT("CantLoadFbxFile", "Cannot load the FBX file.");
+				if (UInterchangeResultError_Generic* Error = AddMessage<UInterchangeResultError_Generic>())
+				{
+					Error->SourceAssetName = SourceFilename;
+					Error->Text = LOCTEXT("CantLoadFbxFile", "Cannot load the FBX file.");
+				}
 			}
 			return;
 		}
@@ -110,7 +127,10 @@ namespace UE::Interchange
 
 		Container->AddToRoot();
 		GetFbxParser().FillContainerWithFbxScene(*Container);
-		Container->SaveToFile(ResultFilepath);
+		if (!IsCancelRequested())
+		{
+			Container->SaveToFile(ResultFilepath);
+		}
 		Container->RemoveFromRoot();
 	}
 
@@ -129,15 +149,20 @@ namespace UE::Interchange
 			return;
 		}
 		
-		if (!GetFbxParser().LoadFbxFile(Filename, BaseNodecontainer))
+		Private::IFbxParser::ELoadResultType LoadResult = GetFbxParser().LoadFbxFile(Filename, BaseNodecontainer);
+		if (LoadResult != Private::IFbxParser::ELoadResultType::Success)
 		{
-			if (UInterchangeResultError_Generic* Error = AddMessage<UInterchangeResultError_Generic>())
+			if (LoadResult == Private::IFbxParser::ELoadResultType::Failed)
 			{
-				Error->SourceAssetName = SourceFilename;
-				Error->Text = LOCTEXT("CantLoadFbxFile_ParserError", "FInterchangeFbxParser::LoadFbxFile: Cannot load the FBX file. There was an error when parsing the file.");
+				if (UInterchangeResultError_Generic* Error = AddMessage<UInterchangeResultError_Generic>())
+				{
+					Error->SourceAssetName = SourceFilename;
+					Error->Text = LOCTEXT("CantLoadFbxFile_ParserError", "FInterchangeFbxParser::LoadFbxFile: Cannot load the FBX file. There was an error when parsing the file.");
+				}
 			}
 			return;
 		}
+
 		GetFbxParser().FillContainerWithFbxScene(BaseNodecontainer);
 	}
 
@@ -145,7 +170,7 @@ namespace UE::Interchange
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeFbxParser::FetchPayload)
 
-		ResultsContainer->Empty();
+		Private::EmptyResultsContainerIfValid(ResultsContainer);
 		if (!ensure(GetFbxParserPtr()))
 		{
 			if (UInterchangeResultError_Generic* Error = AddMessage<UInterchangeResultError_Generic>())
@@ -182,7 +207,7 @@ namespace UE::Interchange
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FInterchangeFbxParser::FetchMeshPayload)
 
-		ResultsContainer->Empty();
+		Private::EmptyResultsContainerIfValid(ResultsContainer);
 		FString PayloadFilepathCopy;
 		FString ResultPayloadUniqueId = PayloadKey + MeshGlobalTransform.ToString();
 

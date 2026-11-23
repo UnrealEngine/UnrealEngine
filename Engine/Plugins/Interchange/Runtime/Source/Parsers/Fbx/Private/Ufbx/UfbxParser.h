@@ -13,7 +13,6 @@
 // also might do #define UFBX_MINIMAL and enable what's needed
 #include <ufbx.h>
 
-// #ufbx_todo: move IFbxParser to separate file and include IFbxParser.h instead
 #include "FbxAPI.h"
 #include "InterchangeHelper.h"
 
@@ -89,7 +88,7 @@ namespace UE::Interchange::Private
 	class FUfbxParser: public IFbxParser, public FNoncopyable
 	{
 	public:
-		explicit FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer);
+		explicit FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer, const std::atomic<bool>& bInCancelRequested);
 		virtual ~FUfbxParser() override;
 
 		virtual const TCHAR* GetName() override { return TEXT("uFBX"); }
@@ -105,7 +104,7 @@ namespace UE::Interchange::Private
 			bConsiderClusterBeforePoseForMeshBindPose = InbConsiderClusterBeforePoseForMeshBindPose;
 		}
 
-		virtual bool LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
+		virtual ELoadResultType LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer) override;
 
 		/* Extract the fbx data from the sdk into our node container */
 		virtual void FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer) override;

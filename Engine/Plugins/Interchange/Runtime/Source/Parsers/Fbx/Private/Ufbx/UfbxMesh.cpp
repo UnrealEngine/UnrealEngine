@@ -189,6 +189,8 @@ namespace UE::Interchange::Private
 	{
 		for (ufbx_mesh* Mesh : Parser.Scene->meshes)
 		{
+			CHECK_CANCELED()
+
 			Convert::FMeshNameAndUid MeshNameAndUid(Parser, *Mesh);
 
 			if (Cast<UInterchangeMeshNode>(NodeContainer.GetNode(MeshNameAndUid.UniqueID)))
@@ -235,6 +237,8 @@ namespace UE::Interchange::Private
 				{
 					for (ufbx_skin_cluster* Cluster : Skin->clusters)
 					{
+						CHECK_CANCELED()
+
 						if (Cluster->bone_node)
 						{
 							UpdateSkeleton(Cluster->bone_node);
@@ -253,6 +257,8 @@ namespace UE::Interchange::Private
 			FBox MeshBoundingBox;
 			for (int VertexIndex = 0; VertexIndex < Mesh->num_vertices; ++VertexIndex)
 			{
+				CHECK_CANCELED()
+
 				FVector Pos = Convert::ConvertVec3(Mesh->vertex_position.values.data[VertexIndex]);
 				MeshBoundingBox += Pos;
 			}
@@ -292,6 +298,8 @@ namespace UE::Interchange::Private
 			//											(aka group for Mesh instances for Skeleton into a LODContainerNode.)
 			for (ufbx_node* Instance : Mesh->instances)
 			{
+				CHECK_CANCELED()
+
 				if (UInterchangeTransformNode** Found = Parser.ElementIdToUnrealNode.Find(Instance->element_id))
 				{
 					FString SkeletonUid = SkeletonDependencyUid;
@@ -338,9 +346,13 @@ namespace UE::Interchange::Private
 
 			for (ufbx_blend_deformer* Deformer : Mesh->blend_deformers)
 			{
+				CHECK_CANCELED()
+
 				const FString MorphTargetName = Parser.GetElementName(Deformer->element);
 				for (int32 ChannelIndex = 0; ChannelIndex < Deformer->channels.count; ++ChannelIndex)
 				{
+					CHECK_CANCELED()
+
 					const ufbx_blend_channel* Channel = Deformer->channels[ChannelIndex];
 
 					const int32 CurrentChannelMorphTargetCount = Channel->keyframes.count;
@@ -354,6 +366,8 @@ namespace UE::Interchange::Private
 
 					for (int32 ChannelMorphTargetIndex = 0; ChannelMorphTargetIndex < Channel->keyframes.count; ++ChannelMorphTargetIndex)
 					{
+						CHECK_CANCELED()
+
 						const ufbx_blend_keyframe& Keyframe = Channel->keyframes[ChannelMorphTargetIndex];
 						const ufbx_blend_shape* Shape = Keyframe.shape;
 

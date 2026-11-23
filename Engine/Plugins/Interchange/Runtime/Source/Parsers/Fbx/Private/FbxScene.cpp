@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "FbxAnimation.h"
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "FbxConvert.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
@@ -308,7 +308,9 @@ namespace UE
 				, bool& bBadBindPoseMessageDisplay
 				, FFbxJointMeshBindPoseGenerator& FbxJointMeshBindPoseGenerator
 				, FFbxSkeletonParseHelper& SkeletonParseHelper)
-			{	
+			{
+				CHECK_CANCELED()
+
 				UInterchangeTransformNode* UnrealNode = CreateUnrealNode(UnrealParentNode, Node, SDKScene, NodeContainer,
 					ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
 
@@ -330,6 +332,8 @@ namespace UE
 				const int32 AttributeCount = Node->GetNodeAttributeCount();
 				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
 				{
+					CHECK_CANCELED()
+
 					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
 					switch (NodeAttribute->GetAttributeType())
 					{
@@ -426,11 +430,15 @@ namespace UE
 				//Add all Node Attributes for the node
 				for(int32 i = 0, Count = Node->GetNodeAttributeCount(); i < Count; ++i)
 				{
+					CHECK_CANCELED()
+
 					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(i);
 					FbxProperty Property = NodeAttribute->GetFirstProperty();
 
 					while(Property.IsValid())
 					{
+						CHECK_CANCELED()
+
 						FbxAnimCurveNode* CurveNode = Property.GetCurveNode();
 						EFbxType PropertyType = Property.GetPropertyDataType().GetType();
 						if(CurveNode && CurveNode->IsAnimated() && FFbxAnimation::IsFbxPropertyTypeSupported(PropertyType))
@@ -464,6 +472,8 @@ namespace UE
 				//Add all custom Attributes for the node
 				while (Property.IsValid())
 				{
+					CHECK_CANCELED()
+
 					EFbxType PropertyType = Property.GetPropertyDataType().GetType();
 					if (Property.GetFlag(FbxPropertyFlags::eUserDefined) && FFbxAnimation::IsFbxPropertyTypeSupported(PropertyType))
 					{
@@ -502,6 +512,8 @@ namespace UE
 					const int32 ChildCount = Node->GetChildCount();
 					for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 					{
+						CHECK_CANCELED()
+
 						FbxNode* ChildNode = Node->GetChild(ChildIndex);
 						AddHierarchyRecursively(UnrealNode, ChildNode, SDKScene, NodeContainer, PayloadContexts, ForceJointNodes, bBadBindPoseMessageDisplay, FbxJointMeshBindPoseGenerator, SkeletonParseHelper);
 					}
@@ -875,8 +887,12 @@ namespace UE
 				//We must consider those node has joint
 				TArray<FbxNode*> ForceJointNodes = FindForceJointNode(SDKScene);
 
+				CHECK_CANCELED()
+
 				//Cache the common root joint
 				FillCommonJointRootNode(SDKScene, ForceJointNodes);
+
+				CHECK_CANCELED()
 
 				FFbxJointMeshBindPoseGenerator FbxJointMeshBindPoseGenerator(SDKScene, Parser, Parser.GetUseFbxClustersForBindPoseMatrices());
 
@@ -899,7 +915,10 @@ namespace UE
 					}
 				}
 
-				SkeletonParseHelper.ProcessSkeletons(NodeContainer);
+				SkeletonParseHelper.ProcessSkeletons(NodeContainer, [this]() -> bool
+					{
+						return this->Parser.IsCancelRequested();
+					});
 			}
 
 			void FFbxScene::AddRigidAnimation(FbxNode* Node
@@ -995,6 +1014,8 @@ namespace UE
 				int32 NodeCount = SDKScene->GetNodeCount();
 				for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
 				{
+					CHECK_CANCELED()
+
 					if (FbxNode* Node = SDKScene->GetNode(NodeIndex))
 					{
 						bool bProcessNode = ForceJointNodes.Contains(Node);
@@ -1024,13 +1045,18 @@ namespace UE
 				}
 			}
 
-			TArray<FbxNode*> FFbxScene::FindForceJointNode(FbxScene* SDKScene)
+			TArray<FbxNode*> FFbxScene::FindForceJointNode(FbxScene* SDKScene) const
 			{
 				TArray<FbxNode*> ForceJointNodes;
 
 				int32 GeometryCount = SDKScene->GetGeometryCount();
 				for (int32 GeometryIndex = 0; GeometryIndex < GeometryCount; ++GeometryIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return ForceJointNodes;
+					}
+
 					FbxGeometry* Geometry = SDKScene->GetGeometry(GeometryIndex);
 					if (Geometry->GetAttributeType() != FbxNodeAttribute::eMesh)
 					{
@@ -1052,6 +1078,11 @@ namespace UE
 						const int32 ClusterCount = Skin->GetClusterCount();
 						for (int32 ClusterIndex = 0; ClusterIndex < ClusterCount; ClusterIndex++)
 						{
+							if (Parser.IsCancelRequested())
+							{
+								return ForceJointNodes;
+							}
+
 							FbxCluster* Cluster = Skin->GetCluster(ClusterIndex);
 							// When Maya plug-in exports rigid binding, it will generate "CompensationCluster" for each ancestor links.
 							// FBX writes these "CompensationCluster" out. The CompensationCluster also has weight 1 for vertices.
@@ -1143,6 +1174,8 @@ namespace UE
 
 					for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount && !HasSkeletonAttribute; ++AttributeIndex)
 					{
+						CHECK_CANCELED()
+
 						FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
 						switch (NodeAttribute->GetAttributeType())
 						{
@@ -1204,6 +1237,8 @@ namespace UE
 				const int32 ChildCount = Node->GetChildCount();
 				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 				{
+					CHECK_CANCELED()
+
 					FbxNode* ChildNode = Node->GetChild(ChildIndex);
 					AddAnimationRecursively(ChildNode, SDKScene, NodeContainer, PayloadContexts, SkeletalAnimationTrackNode, SkeletalAnimationAddedToContainer, RootSceneNodeUid, SkeletonRootNodeUids, AnimationIndex, ForceJointNodes);
 				}
@@ -1218,16 +1253,23 @@ namespace UE
 				//We must consider those node has joint
 				TArray<FbxNode*> ForceJointNodes = FindForceJointNode(SDKScene);
 
+				CHECK_CANCELED()
+
 				//acquire Skeletal Node Uids from Meshes (via the skeletondependencies: )
 				TSet<FString> SkeletonRootNodeUids;
-				NodeContainer.IterateNodesOfType<UInterchangeMeshNode>([&](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+				NodeContainer.BreakableIterateNodesOfType<UInterchangeMeshNode>([&](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
 					{
+						if (Parser.IsCancelRequested())
+						{
+							return true;
+						}
+
 						//Find the root joint for this MeshGeometry
 						FString JointNodeUid;
 						FString ParentNodeUid;
 						MeshNode->GetSkeletonDependencyUid(JointNodeUid);
 						ParentNodeUid = JointNodeUid;
-						
+
 						while (!JointNodeUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
 						{
 							if (const UInterchangeTransformNode* Node = Cast<UInterchangeTransformNode>(NodeContainer.GetNode(ParentNodeUid)))
@@ -1252,13 +1294,22 @@ namespace UE
 						{
 							SkeletonRootNodeUids.Add(JointNodeUid);
 						}
+
+						return false;
 					});
-				
+
+				CHECK_CANCELED()
+
 				//In case we import animation only and there is no meshes
 				if (SkeletonRootNodeUids.Num() == 0)
 				{
-					NodeContainer.IterateNodesOfType<UInterchangeBoneNode>([&](const FString& NodeUid, UInterchangeBoneNode* JointNode)
+					NodeContainer.BreakableIterateNodesOfType<UInterchangeBoneNode>([&](const FString& NodeUid, UInterchangeBoneNode* JointNode)
 						{
+							if (Parser.IsCancelRequested())
+							{
+								return true;
+							}
+
 							//Find the root joint for this MeshGeometry
 							FString JointNodeUid = NodeUid;
 							FString ParentNodeUid = JointNode->GetParentUid();
@@ -1280,18 +1331,26 @@ namespace UE
 							{
 								SkeletonRootNodeUids.Add(JointNodeUid);
 							}
+
+							return false;
 						});
 				}
+
+				CHECK_CANCELED()
 
 				int32 NumAnimations = SDKScene->GetSrcObjectCount<FbxAnimStack>();
 
 
 				for (int32 AnimationIndex = 0; AnimationIndex < NumAnimations; AnimationIndex++)
 				{
+					CHECK_CANCELED()
+
 					AddAnimationRecursively(RootNode, SDKScene, NodeContainer, PayloadContexts, nullptr, false, RootSceneNodeUniqueID, SkeletonRootNodeUids, AnimationIndex, ForceJointNodes);
 					int32 NodeCount = SDKScene->GetNodeCount();
 					for (int32 NodeIndex = 0; NodeIndex < NodeCount; ++NodeIndex)
 					{
+						CHECK_CANCELED()
+
 						if (FbxNode* Node = SDKScene->GetNode(NodeIndex))
 						{
 							if (Node != RootNode)
@@ -1306,10 +1365,19 @@ namespace UE
 				}
 
 				TArray<FString> TransformAnimTrackNodeUids;
-				NodeContainer.IterateNodesOfType<UInterchangeAnimationTrackNode>([&](const FString& NodeUid, UInterchangeAnimationTrackNode* TransformAnimationTrackNode)
+				NodeContainer.BreakableIterateNodesOfType<UInterchangeAnimationTrackNode>([&](const FString& NodeUid, UInterchangeAnimationTrackNode* TransformAnimationTrackNode)
 					{
+						if (Parser.IsCancelRequested())
+						{
+							return true;
+						}
+
 						TransformAnimTrackNodeUids.Add(NodeUid);
+
+						return false;
 					});
+
+				CHECK_CANCELED()
 
 				//Only one Track Set Node per fbx file:
 				if (TransformAnimTrackNodeUids.Num() > 0)
@@ -1326,6 +1394,8 @@ namespace UE
 
 					for (const FString& TransformAnimTrackNodeUid : TransformAnimTrackNodeUids)
 					{
+						CHECK_CANCELED()
+
 						TrackSetNode->AddCustomAnimationTrackUid(TransformAnimTrackNodeUid);
 					}
 				}
@@ -1339,6 +1409,8 @@ namespace UE
 				TMap<FString, FString> EvaluatedJoints;
 				for (const FMorphTargetAnimationBuildingData& MorphTargetAnimationBuildingData : MorphTargetAnimationsBuildingData)
 				{
+					CHECK_CANCELED()
+
 					if (MorphTargetAnimationBuildingData.StartTime == MorphTargetAnimationBuildingData.StopTime)
 					{
 						//in case the interval is 0 skip the MorphTargetAnimation.
@@ -1394,13 +1466,20 @@ namespace UE
 					{
 						//Find MeshInstances: where CustomAssetInstanceUid == MeshNode->GetUniqueID
 						// For every occurance create a morphtarget entry with given MeshNode->GetUniqueID 
-						NodeContainer.IterateNodesOfType<UInterchangeSceneNode>([&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
+						NodeContainer.BreakableIterateNodesOfType<UInterchangeSceneNode>([&](const FString& NodeUid, UInterchangeSceneNode* SceneNode)
 							{
+								if (Parser.IsCancelRequested())
+								{
+									return true;
+								}
+
 								FString AssetInstanceUid;
 								if (SceneNode->GetCustomAssetInstanceUid(AssetInstanceUid) && AssetInstanceUid == MorphTargetAnimationBuildingData.InterchangeMeshNode->GetUniqueID())
 								{
 									SkeletonUids.Add(SceneNode->GetUniqueID());
 								}
+
+								return false;
 							});
 						
 						if (SkeletonUids.Num() == 0)
@@ -1413,6 +1492,8 @@ namespace UE
 
 					for (const FString& SkeletonUid : SkeletonUids)
 					{
+						CHECK_CANCELED()
+
 						if (const UInterchangeTransformNode* SkeletonNode = Cast< UInterchangeTransformNode >(NodeContainer.GetNode(SkeletonUid)))
 						{
 							//For the given skeleton:
@@ -1426,11 +1507,15 @@ namespace UE
 				
 				for (const TPair<const UInterchangeTransformNode*, TMap<int32, TArray<FMorphTargetAnimationBuildingData>>>& MorphTargetAnimationBuildingDataGrouped : MorphTargetAnimationsBuildingDataGrouped)
 				{
+					CHECK_CANCELED()
+
 					const UInterchangeTransformNode* SkeletonNode = MorphTargetAnimationBuildingDataGrouped.Key;
 					FString SkeletonDisplayLabel = SkeletonNode->GetDisplayLabel();
 
 					for (const TPair<int32, TArray<FMorphTargetAnimationBuildingData>>& MorphTargetAnimationsBuildingDataPerSkeleton : MorphTargetAnimationBuildingDataGrouped.Value)
 					{
+						CHECK_CANCELED()
+
 						int32 AnimationIndex = MorphTargetAnimationsBuildingDataPerSkeleton.Key;
 
 						FbxAnimStack* CurrentAnimationStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
@@ -1466,6 +1551,8 @@ namespace UE
 						
 						for (const FMorphTargetAnimationBuildingData& MorphTargetAnimationBuildingDataPerSkeletonPerAnimationIndex : MorphTargetAnimationsBuildingDataPerSkeleton.Value)
 						{
+							CHECK_CANCELED()
+
 							UE::Interchange::Private::FFbxAnimation::AddMorphTargetCurvesAnimation(SDKScene, Parser, SkeletalAnimationTrackNode, PayloadContexts, MorphTargetAnimationBuildingDataPerSkeletonPerAnimationIndex);
 						}
 					}

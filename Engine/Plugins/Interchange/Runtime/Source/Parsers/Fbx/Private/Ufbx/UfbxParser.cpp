@@ -36,8 +36,9 @@
 namespace UE::Interchange::Private
 {
 
-	FUfbxParser::FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer)
-		: ResultsContainer(InResultsContainer)
+	FUfbxParser::FUfbxParser(TWeakObjectPtr<UInterchangeResultsContainer> InResultsContainer, const std::atomic<bool>& bInCancelRequested)
+		: IFbxParser(bInCancelRequested)
+		, ResultsContainer(InResultsContainer)
 		, ElementNames(*this)
 		, NodeNames(*this)
 		, BoneNames(*this)
@@ -76,11 +77,16 @@ namespace UE::Interchange::Private
 		ResultsContainer = Result;
 	}
 
-	bool FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer)
+	IFbxParser::ELoadResultType FUfbxParser::LoadFbxFile(const FString& Filename, UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FUfbxParser::FillContainerWithFbxScene)
 
-			SourceFilename = Filename;
+		SourceFilename = Filename;
+
+		if (IsCancelRequested())
+		{
+			return IFbxParser::ELoadResultType::Cancelled;
+		}
 
 		ufbx_load_opts LoadOpts = { 0 };
 		LoadOpts.evaluate_skinning = false;
@@ -130,8 +136,21 @@ namespace UE::Interchange::Private
 		LoadOpts.target_light_axes.up = UFBX_COORDINATE_AXIS_NEGATIVE_Z;
 		LoadOpts.target_light_axes.right = UFBX_COORDINATE_AXIS_POSITIVE_Y;
 
+		//ufbx only polls progress_cb while reading the file, not while finalizing the scene, so a cancel
+		//requested late in the load is only observed once ufbx_load_file() returns.
+		auto ProgressCallback = [this](const ufbx_progress*)
+			{
+				return IsCancelRequested() ? UFBX_PROGRESS_CANCEL : UFBX_PROGRESS_CONTINUE;
+			};
+		LoadOpts.progress_cb = &ProgressCallback;
+
 		ufbx_error Error;
 		Scene = ufbx_load_file(TCHAR_TO_UTF8(*Filename), &LoadOpts, &Error);
+
+		if (IsCancelRequested())
+		{
+			return IFbxParser::ELoadResultType::Cancelled;
+		}
 
 		if (!Scene)
 		{
@@ -141,7 +160,7 @@ namespace UE::Interchange::Private
 			};
 			UInterchangeResultError_Generic* Message = AddMessage<UInterchangeResultError_Generic>();
 			Message->Text = FText::Format(LOCTEXT("CannotOpenFBXFile", "Cannot open FBX file '{Filename}'."), FilenameText);
-			return false;
+			return IFbxParser::ELoadResultType::Failed;
 		}
 		// #ufbx_todo: read scene converter to UE's
 
@@ -207,29 +226,60 @@ namespace UE::Interchange::Private
 
 		// #ufbx_todo: FileDetails
 
-		return true;
+		return IsCancelRequested() ? IFbxParser::ELoadResultType::Cancelled : IFbxParser::ELoadResultType::Success;
 	}
 
 	void FUfbxParser::FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeContainer)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FUfbxParser::FillContainerWithFbxScene)
 
-			FUfbxScene SceneConverter(*this);
+		FUfbxScene SceneConverter(*this);
 		SceneConverter.InitHierarchy(NodeContainer);
+
+		if (IsCancelRequested())
+		{
+			return;
+		}
 
 		// #ufbx_todo: CleanupFbxData();
 		FUfbxMaterial UfbxMaterial(*this);
 		UfbxMaterial.AddMaterials(NodeContainer);
 		UfbxMaterial.AddAllTextures(NodeContainer);
 
+		if (IsCancelRequested())
+		{
+			return;
+		}
+
 		FUfbxMesh Meshes(*this);
 		// Get meshes first, nodes reference them later in ProcessNodes
 		Meshes.AddAllMeshes(NodeContainer);
 
+		if (IsCancelRequested())
+		{
+			return;
+		}
+
 		SceneConverter.ProcessNodes(NodeContainer);
+		
+		if (IsCancelRequested())
+		{
+			return;
+		}
+
+		//ufbx_bake_anim() (called per anim stack inside AddAnimation) takes no progress or cancel callback,
+		//so a cancel requested during a bake is only observed once that stack finishes baking.
 		FUfbxAnimation::AddAnimation(*this, SceneConverter, Meshes, NodeContainer);
 
-		SkeletonParseHelper.ProcessSkeletons(NodeContainer);
+		if (IsCancelRequested())
+		{
+			return;
+		}
+
+		SkeletonParseHelper.ProcessSkeletons(NodeContainer, [this]() -> bool
+			{
+				return this->IsCancelRequested();
+			});
 	}
 
 	bool FUfbxParser::FetchPayloadData(const FString& PayloadKey, const FString& PayloadFilepath)

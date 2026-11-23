@@ -71,7 +71,7 @@ namespace UE
 			FSkeletonHelper& GetSkeletonForUID(const FString& SkeletonUID);
 
 			//Updates LODMeshData transforms, creates Interchange objects where needed and setsup instantiations.
-			void ProcessSkeletons(UInterchangeBaseNodeContainer& NodeContainer);
+			void ProcessSkeletons(UInterchangeBaseNodeContainer& NodeContainer, TFunctionRef<bool()> IsCancelRequested);
 
 			/**
 			* If data parsing is driven by Node hierarchy, then we can track the SkeletonUid that is being processed.

@@ -3,7 +3,7 @@
 #include "FbxCamera.h"
 
 #include "CoreMinimal.h"
-#include "FbxAPI.h"
+#include "FbxParser.h"
 #include "FbxHelper.h"
 #include "FbxInclude.h"
 #include "InterchangeCameraNode.h"
@@ -61,6 +61,11 @@ namespace UE
 				int32 AttributeCount = Node->GetNodeAttributeCount();
 				for (int32 AttributeIndex = 0; AttributeIndex < AttributeCount; ++AttributeIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					FbxNodeAttribute* NodeAttribute = Node->GetNodeAttributeByIndex(AttributeIndex);
 
 					if (NodeAttribute && NodeAttribute->GetAttributeType() == FbxNodeAttribute::eCamera)
@@ -81,6 +86,11 @@ namespace UE
 				const int32 ChildCount = Node->GetChildCount();
 				for (int32 ChildIndex = 0; ChildIndex < ChildCount; ++ChildIndex)
 				{
+					if (Parser.IsCancelRequested())
+					{
+						return;
+					}
+
 					FbxNode* ChildNode = Node->GetChild(ChildIndex);
 					AddCamerasRecursively(ChildNode, NodeContainer);
 				}

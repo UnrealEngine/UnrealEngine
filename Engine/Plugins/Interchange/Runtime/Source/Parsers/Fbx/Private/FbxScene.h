@@ -116,7 +116,7 @@ namespace UE
 					, FbxNode* Node
 					, FbxScene* SDKScene);
 
-				static TArray<FbxNode*> FindForceJointNode(FbxScene* SDKScene);
+				TArray<FbxNode*> FindForceJointNode(FbxScene* SDKScene) const;
 				static bool IsValidBindPose(FbxScene* SDKScene, FbxNode* RootJoint);
 
 				TMap<FbxNode*, FRootJointInfo> CommonJointRootNodes;

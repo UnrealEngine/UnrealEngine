@@ -178,6 +178,8 @@ namespace UE::Interchange::Private
 	{
 		for (const ufbx_texture* Texture : Parser.Scene->textures)
 		{
+			CHECK_CANCELED()
+
 			FMaterialMapConverter::CreateTexture2DNode(Parser, NodeContainer, *Texture);
 		}
 	}
@@ -188,6 +190,8 @@ namespace UE::Interchange::Private
 
 		for (ufbx_material* Material : Parser.Scene->materials)
 		{
+			CHECK_CANCELED()
+
 			if (!Material)
 			{
 				continue;

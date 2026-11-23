@@ -202,7 +202,13 @@ UInterchangeFbxTranslator::UInterchangeFbxTranslator()
 	}
 
 	//Run the import in parallel only if we can start interchange worker
-	if (GInterchangeFBXTranslatorUseWorker)
+	//Force-disabled regardless of GInterchangeFBXTranslatorUseWorker: CancelRequested() has no way to
+	//propagate a cancellation into the InterchangeDispatcher worker process (see CancelRequested() in
+	//InterchangeFbxTranslator.h), so a cancel request during a worker-driven translation would be
+	//silently ignored. This is intentional until the InterchangeDispatcher usage in this translator is
+	//removed.
+	constexpr bool bAllowWorkerImport = false;
+	if (bAllowWorkerImport && GInterchangeFBXTranslatorUseWorker)
 	{
 		//Create the dispatcher
 		Dispatcher = MakeUnique<UE::Interchange::FInterchangeDispatcher>(ResultFolder, 1);
@@ -269,9 +275,9 @@ TArray<FString> UInterchangeFbxTranslator::GetSupportedFormats() const
 	return TArray<FString>{};
 }
 
-bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer) const
+bool UInterchangeFbxTranslator::DoTranslate(UInterchangeBaseNodeContainer& BaseNodeContainer) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeFbxTranslator::Translate);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeFbxTranslator::DoTranslate);
 	using namespace UE::Interchange::Private;
 
 	if (AnalyticsHandler)
@@ -302,7 +308,6 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	}
 
 	GetSettings();
-	ensure(CacheFbxTranslatorSettings);
 	const bool bConvertScene = CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bConvertScene : true;
 	const bool bForceFrontXAxis = CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bForceFrontXAxis : false;
 	const bool bConvertSceneUnit = CacheFbxTranslatorSettings ? CacheFbxTranslatorSettings->bConvertSceneUnit : true;
@@ -387,9 +392,20 @@ bool UInterchangeFbxTranslator::Translate(UInterchangeBaseNodeContainer& BaseNod
 	{
 #if WITH_EDITOR
 		FbxParser.Reset(bUseUfbxParser);
+		//Reset() clears the parser's cancel flag, and CancelRequested() fires only once per cancel, so re-sync it
+		//from the translator's flag in case the cancel landed earlier in DoTranslate().
+		if (IsCancelRequested())
+		{
+			FbxParser.RequestCancel();
+		}
 		FbxParser.SetResultContainer(Results);
 		FbxParser.SetConvertSettings(bConvertScene, bForceFrontXAxis, bConvertSceneUnit, bKeepFbxNamespace, bConsiderClusterBeforePoseForMeshBindPose);
 		FbxParser.LoadFbxFile(FilePath, BaseNodeContainer);
+
+		if (FbxParser.IsCancelRequested())
+		{
+			return false;
+		}
 
 		TArray<UInterchangeResult*> TranslatorResults = Results->GetResults();
 		if (!TranslatorResults.IsEmpty())
@@ -470,7 +486,6 @@ void UInterchangeFbxTranslator::ReleaseSource()
 		constexpr bool Tree = true;
 		IFileManager::Get().DeleteDirectory(*ResultFolder, RequireExists, Tree);
 	}
-	ResultFolder.Empty();
 
 	if (CacheFbxTranslatorSettings)
 	{
@@ -641,18 +656,23 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeFbxTranslator::GetMeshP
 				ErrorResult->SourceAssetName = SourceData ? SourceData->GetFilename() : FString();
 				ErrorResult->Text = NSLOCTEXT("UInterchangeFbxTranslator", "GetMeshPayloadData_ValidateMeshDescriptionFail", "Invalid mesh data (NAN) was found and fix to zero. Mesh render can be bad.");
 			}
+
+			//Read the counts before the payload is moved out below -- SetValue() consumes MeshPayloadData,
+			//and reading from a moved-from FMeshDescription afterward would log bogus counts.
+			MeshTriangleCount += MeshPayloadData.MeshDescription.Triangles().Num();
+			MeshVertexCount += MeshPayloadData.MeshDescription.Vertices().Num();
+
+			Promise->SetValue(MoveTemp(MeshPayloadData));
 		}
 		else
 		{
-			// ensure(false);
+			//Report the fetch failure the same way the (now force-disabled) worker path did: an unset
+			//optional, not an empty-but-present payload, so callers can tell failure from an empty mesh.
+			Promise->SetValue(TOptional<UE::Interchange::FMeshPayloadData>());
 		}
-
-		Promise->SetValue(MoveTemp(MeshPayloadData));
 
 		MeshPayloadTime += FPlatformTime::Cycles64() - PayloadStartTime;
 		MeshMeshCount++;
-		MeshTriangleCount += MeshPayloadData.MeshDescription.Triangles().Num();
-		MeshVertexCount += MeshPayloadData.MeshDescription.Vertices().Num();
 #endif
 	}
 	else
