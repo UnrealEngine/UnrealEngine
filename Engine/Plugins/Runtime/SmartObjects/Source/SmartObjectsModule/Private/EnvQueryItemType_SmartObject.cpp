@@ -24,3 +24,9 @@ FVector UEnvQueryItemType_SmartObject::GetItemLocation(const uint8* RawData) con
 {
 	return UEnvQueryItemType_SmartObject::GetValue(RawData).Location;
 }
+
+FString UEnvQueryItemType_SmartObject::GetDescription(const uint8* RawData) const
+{
+	const FSmartObjectSlotEQSItem& Item = GetValue(RawData);
+	return FString::Printf(TEXT("%s %s"), *Super::GetDescription(RawData), *LexToString(Item.SlotHandle));
+}
