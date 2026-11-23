@@ -1646,41 +1646,76 @@ FIKRetargetPelvisVolumeOpSettings* UIKRetargetPelvisVolumeController::GetPelvisV
 
 FIKRetargetPelvisVolumeOpSettings UIKRetargetPelvisVolumeController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *GetPelvisVolumeOpSettings();
 }
 
 void UIKRetargetPelvisVolumeController::SetSettings(FIKRetargetPelvisVolumeOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPelvisVolumeOpSettings::StaticStruct(), InSettings);
 }
 
 void UIKRetargetPelvisVolumeController::SetSourcePelvisBone(FName InSourcePelvisBone)
 {
+	if (!HasOpSettings(TEXT("SetSourcePelvisBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetPelvisVolumeOpSettings()->SourcePelvisBone.BoneName = InSourcePelvisBone;
 }
 
 FName UIKRetargetPelvisVolumeController::GetSourcePelvisBone()
 {
+	if (!HasOpSettings(TEXT("GetSourcePelvisBone")))
+	{
+		return {};
+	}
 	return GetPelvisVolumeOpSettings()->SourcePelvisBone.BoneName;
 }
 
 void UIKRetargetPelvisVolumeController::SetTargetPelvisBone(FName InTargetPelvisBone)
 {
+	if (!HasOpSettings(TEXT("SetTargetPelvisBone")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetPelvisVolumeOpSettings()->TargetPelvisBone.BoneName = InTargetPelvisBone;
 }
 
 FName UIKRetargetPelvisVolumeController::GetTargetPelvisBone()
 {
+	if (!HasOpSettings(TEXT("GetTargetPelvisBone")))
+	{
+		return {};
+	}
 	return GetPelvisVolumeOpSettings()->TargetPelvisBone.BoneName;
 }
 
 void UIKRetargetPelvisVolumeController::SetMatchOverrideAlpha(double InAlpha)
 {
+	if (!HasOpSettings(TEXT("SetMatchOverrideAlpha")))
+	{
+		return;
+	}
+	ModifyOwningRetargeter();
 	GetPelvisVolumeOpSettings()->MatchOverrideAlpha = FMath::Clamp(InAlpha, 0.0, 1.0);
 }
 
 double UIKRetargetPelvisVolumeController::GetMatchOverrideAlpha()
 {
+	if (!HasOpSettings(TEXT("GetMatchOverrideAlpha")))
+	{
+		return {};
+	}
 	return GetPelvisVolumeOpSettings()->MatchOverrideAlpha;
 }
 

@@ -45,6 +45,18 @@ namespace UnrealBuildTool.Rules
 				}
 				);
 
+			// the automation tests of the op controllers edit a retargeter through its editor controller
+			if (Target.bBuildEditor)
+			{
+				PrivateDependencyModuleNames.AddRange(
+					new string[]
+					{
+					"IKRigEditor",
+					"UnrealEd"
+					}
+					);
+			}
+
 
 			DynamicallyLoadedModuleNames.AddRange(
 				new string[]

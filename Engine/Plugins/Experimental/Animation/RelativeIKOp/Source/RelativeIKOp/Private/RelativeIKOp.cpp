@@ -2661,12 +2661,20 @@ void FIKRetargetRelativeIKOp::OnParentReinitPropertyEdited(const FIKRetargetOpBa
 
 FIKRetargetRelativeIKOpSettings UIKRetargetRelativeIKController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetRelativeIKOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetRelativeIKController::SetSettings(FIKRetargetRelativeIKOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetRelativeIKOpSettings::StaticStruct(), InSettings);
 }
 
 #if WITH_EDITOR
