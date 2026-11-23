@@ -3,6 +3,13 @@
 #include "Editor/EditorEngine.h"
 #include "PlayLevel.h"
 #include "PlaySessionUrlOptions.h"
+#include "Containers/Ticker.h"
+#include "HAL/FileManager.h"
+#include "Misc/App.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "HeadMountedDisplayTypes.h"
 #include "Editor.h"
 #include "GameFramework/GameModeBase.h"
@@ -12,6 +19,56 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Net/OnlineEngineInterface.h"
 #include "Misc/StringBuilder.h"
+
+namespace UE::PlaySession::Private
+{
+	constexpr float DedicatedServerProcessPollSeconds = 0.25f;
+
+	/** Takes the handle by value, as IsProcRunning takes a mutable one. */
+	bool IsProcessRunning(FProcHandle ProcessHandle)
+	{
+		return ProcessHandle.IsValid() && FPlatformProcess::IsProcRunning(ProcessHandle);
+	}
+
+	/**
+	 * Adds ABSLOG= for a log file named after the project and ProcessName unless the command line names its own, and returns
+	 * the file it adds. Picks the file the way FOutputDeviceFile does, adding _2, _3 and so on while another process writes the file.
+	 */
+	FString AddProcessLogFilename(FString& InOutCommandLine, const FString& ProcessName)
+	{
+		const bool bShouldStopOnSeparator = false;
+		FString LogFilename;
+		if (FParse::Value(*InOutCommandLine, TEXT("LOG="), LogFilename, bShouldStopOnSeparator)
+			|| FParse::Value(*InOutCommandLine, TEXT("LogFileName="), LogFilename, bShouldStopOnSeparator)
+			|| FParse::Value(*InOutCommandLine, TEXT("ABSLOG="), LogFilename, bShouldStopOnSeparator))
+		{
+			return FString();
+		}
+
+		const FString BaseFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectLogDir() / FString::Printf(TEXT("%s_%s"), FApp::GetProjectName(), *ProcessName));
+		constexpr int32 MaxAttempts = 32;
+		for (int32 FileIndex = 1; FileIndex < MaxAttempts; ++FileIndex)
+		{
+			LogFilename = FileIndex == 1 ? BaseFilename + TEXT(".log") : FString::Printf(TEXT("%s_%d.log"), *BaseFilename, FileIndex);
+			const TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Append | FILEWRITE_AllowRead | FILEWRITE_Silent));
+			if (Writer)
+			{
+				InOutCommandLine += FString::Printf(TEXT(" -ABSLOG=\"%s\""), *LogFilename);
+				return LogFilename;
+			}
+		}
+		return FString();
+	}
+
+	/** Adds PIEServerReadyFile= for a new file that UWorld::Listen writes the port to, and returns that file. */
+	FString AddServerReadyFilename(FString& InOutCommandLine)
+	{
+		const FString ReadyFilename = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("PlaySession")
+			/ FString::Printf(TEXT("DedicatedServerReady_%s.txt"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		InOutCommandLine += FString::Printf(TEXT(" -PIEServerReadyFile=\"%s\""), *ReadyFilename);
+		return ReadyFilename;
+	}
+}
 
 void UEditorEngine::StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams)
 {
@@ -408,6 +465,14 @@ bool UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	FString FinalCommandLine = FString::Format(
 		TEXT("{GameNameOrProjectFile} {PlayWorldURL} -game -PIEVIACONSOLE {SubprocessCommandLine} {CommandLineParams}"), NamedArguments);
 
+	const FString ProcessName = bIsDedicatedServer ? FString(TEXT("PIEServer")) : FString::Printf(TEXT("PIEGame%d"), InInstanceNum);
+	const FString LogFilename = UE::PlaySession::Private::AddProcessLogFilename(FinalCommandLine, ProcessName);
+	FString ServerReadyFilename;
+	if (bIsDedicatedServer)
+	{
+		ServerReadyFilename = UE::PlaySession::Private::AddServerReadyFilename(FinalCommandLine);
+	}
+
 	// Only the map or server address: URL options and the full command line can carry secrets such as passwords or login credentials.
 	// A client URL can start with options ("?game=... 127.0.0.1:17777"), so keep the part before the options of each word.
 	TArray<FString> PlayWorldURLParts;
@@ -426,6 +491,7 @@ bool UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 		}
 	}
 	UE_LOGF(LogPlayLevel, Log, "Launching %ls process: %ls", bIsDedicatedServer ? TEXT("dedicated server") : TEXT("game"), *PlayWorldTarget);
+	UE_CLOGF(!LogFilename.IsEmpty(), LogPlayLevel, Log, "%ls process log file: %ls", bIsDedicatedServer ? TEXT("Dedicated server") : TEXT("Game"), *LogFilename);
 
 	// Create a handle that we can keep track of for later killing.
 	const TCHAR* ExecutablePath = FPlatformProcess::ExecutablePath();
@@ -445,7 +511,85 @@ bool UEditorEngine::LaunchNewProcess(const FRequestPlaySessionParams& InParams, 
 	FPlayOnPCInfo& NewSession = PlayOnLocalPCSessions.Add_GetRef(FPlayOnPCInfo());
 	NewSession.ProcessHandle = MoveTemp(ProcessHandle);
 
+	if (bIsDedicatedServer)
+	{
+		NewSession.ServerReadyFilename = ServerReadyFilename;
+		NewSession.ServerLogFilename = LogFilename;
+		NewSession.ServerState = EDedicatedServerState::Starting;
+
+		// Stops by itself once the play session that launched this server ends.
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, ServerReadyFilename](float DeltaTime)
+		{
+			FPlayOnPCInfo* Session = FindDedicatedServerSession();
+			return Session && Session->ServerReadyFilename == ServerReadyFilename && PollDedicatedServerProcess(*Session);
+		}), UE::PlaySession::Private::DedicatedServerProcessPollSeconds);
+	}
+
 	// Notify anyone listening that we started a new Standalone Process.
 	FEditorDelegates::BeginStandaloneLocalPlay.Broadcast(ProcessID);
+	return true;
+}
+
+UEditorEngine::FPlayOnPCInfo* UEditorEngine::FindDedicatedServerSession()
+{
+	return PlayOnLocalPCSessions.FindByPredicate([](const FPlayOnPCInfo& Session) { return Session.ServerState != EDedicatedServerState::None; });
+}
+
+const UEditorEngine::FPlayOnPCInfo* UEditorEngine::FindDedicatedServerSession() const
+{
+	return PlayOnLocalPCSessions.FindByPredicate([](const FPlayOnPCInfo& Session) { return Session.ServerState != EDedicatedServerState::None; });
+}
+
+bool UEditorEngine::HasDedicatedServerProcess() const
+{
+	return FindDedicatedServerSession() != nullptr;
+}
+
+bool UEditorEngine::IsDedicatedServerProcessRunning() const
+{
+	const FPlayOnPCInfo* Session = FindDedicatedServerSession();
+	return Session && UE::PlaySession::Private::IsProcessRunning(Session->ProcessHandle);
+}
+
+bool UEditorEngine::IsDedicatedServerProcessReady()
+{
+	FPlayOnPCInfo* Session = FindDedicatedServerSession();
+	if (!Session)
+	{
+		return false;
+	}
+	PollDedicatedServerProcess(*Session);
+	return Session->ServerState == EDedicatedServerState::Listening && UE::PlaySession::Private::IsProcessRunning(Session->ProcessHandle);
+}
+
+FString UEditorEngine::GetDedicatedServerProcessLogFilename() const
+{
+	const FPlayOnPCInfo* Session = FindDedicatedServerSession();
+	return Session ? Session->ServerLogFilename : FString();
+}
+
+bool UEditorEngine::PollDedicatedServerProcess(FPlayOnPCInfo& Session)
+{
+	if (Session.ServerState != EDedicatedServerState::Starting)
+	{
+		return false;
+	}
+
+	// Checked before reading, so that a server that wrote the file and then exited is still seen listening.
+	const bool bWasRunning = UE::PlaySession::Private::IsProcessRunning(Session.ProcessHandle);
+	FString Port;
+	if (FFileHelper::LoadFileToString(Port, *Session.ServerReadyFilename, FFileHelper::EHashOptions::None, FILEREAD_Silent))
+	{
+		Session.ServerState = EDedicatedServerState::Listening;
+		UE_LOGF(LogPlayLevel, Log, "Dedicated server process listening on port %ls", *Port);
+		return false;
+	}
+	if (!bWasRunning)
+	{
+		Session.ServerState = EDedicatedServerState::ExitedBeforeListening;
+		UE_CLOGF(Session.ServerLogFilename.IsEmpty(), LogPlayLevel, Warning, "Dedicated server process exited before it was listening.");
+		UE_CLOGF(!Session.ServerLogFilename.IsEmpty(), LogPlayLevel, Warning, "Dedicated server process exited before it was listening. Its log file is %ls", *Session.ServerLogFilename);
+		return false;
+	}
 	return true;
 }

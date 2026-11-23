@@ -3,6 +3,7 @@
 #include "PlayLevel.h"
 #include "Editor/EditorEngineDelegates.h"
 #include "PlaySessionUrlOptions.h"
+#include "HAL/FileManager.h"
 #include "CoreMinimal.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -1248,6 +1249,13 @@ void UEditorEngine::EndPlayOnLocalPc( )
 				FPlatformProcess::TerminateProc(PlayOnLocalPCSessions[i].ProcessHandle);
 			}
 			PlayOnLocalPCSessions[i].ProcessHandle.Reset();
+		}
+		if (!PlayOnLocalPCSessions[i].ServerReadyFilename.IsEmpty())
+		{
+			const bool bRequireExists = false;
+			const bool bEvenReadOnly = true;
+			const bool bQuiet = true;
+			IFileManager::Get().Delete(*PlayOnLocalPCSessions[i].ServerReadyFilename, bRequireExists, bEvenReadOnly, bQuiet);
 		}
 	}
 
