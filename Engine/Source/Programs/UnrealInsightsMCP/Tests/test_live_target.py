@@ -4,9 +4,11 @@ UIMCP_TEST_LIVE_TARGET (an engine process, such as an editor in -game mode with 
 session details; trace_target_status reports its tail, channels and presets; trace_start traces it to a file, with the
 channels it turned on, and refuses a second start; trace_channels, trace_pause, trace_resume and trace_bookmark act on
 that trace; trace_stop ends it, turns channels off and loads the file; trace_start to a trace server (a TCP listener of
-this script) sends the trace there, and trace_stop ends the connection; a relative path goes under the target's
-Profiling folder, and stopping a paused trace warns that its paused channels stay off; once it is gone, it drops out of
-the list and the daemon forgets it. Heavy (an editor takes tens of seconds to start). Any platform with such a target and UDP
+this script) sends the trace there, and trace_stop ends the connection; trace_start to the MCP recorder has the target
+send its trace to the daemon, which writes it to a file, and trace_stop waits for the file and loads it; a relative path
+goes under the target's Profiling folder, and stopping a paused trace warns that its paused channels stay off; the
+daemon's shutdown stops a recorder trace first, so its file is complete; once the target is gone, it drops out of the
+list and the daemon forgets it. Heavy (an editor takes tens of seconds to start). Any platform with such a target and UDP
 multicast between the processes."""
 import atexit
 import os
@@ -199,6 +201,59 @@ check(not failed and stopped.get("destination") == "host" and stopped.get("open_
       f"trace_stop ends the connection, and says why it cannot open the trace ({received['bytes']} bytes; {stopped.get('open_error', '')[:80]})")
 listener.close()
 
+section("trace_start to the MCP recorder writes the trace to a file on this computer; trace_stop closes the file and loads it")
+recorder_path = os.path.join(state, f"live_target_recorder_{instance_id[:8]}")
+recorder_file = recorder_path + ".utrace"
+started, failed = call("trace_start", {"destination": "recorder", "path": recorder_path, "channels": ["cpu"]})
+recorder = started.get("recorder") or {}
+check(not failed and started.get("destination") == "recorder" and started.get("endpoint", "").startswith("127.0.0.1:")
+      and recorder.get("listen_address") == "127.0.0.1"
+      and os.path.normcase(os.path.abspath(recorder.get("file", ""))) == os.path.normcase(os.path.abspath(recorder_file))
+      and recorder.get("state") == "connected",
+      f"the target sends its trace to the recorder, which listens on 127.0.0.1 only for a target on this computer and writes the path given with .utrace added ({started.get('endpoint')}; {recorder})")
+time.sleep(1)  # A second of frames in the file.
+listed_recorder = {}
+for attempt in range(5):  # Asked again for a few seconds: with a filter, trace_targets returns once the target answers.
+    if attempt:
+        time.sleep(1)
+    listed, _ = call("trace_targets", {"wait_s": 1})
+    listed_recorder = ((listed.get("instances") or [{}])[0]).get("recorder") or {}
+    if listed_recorder.get("state") == "connected" and (listed_recorder.get("bytes_received") or 0) > 0:
+        break
+check(listed_recorder.get("state") == "connected" and (listed_recorder.get("bytes_received") or 0) > 0,
+      f"trace_targets shows the recorder receiving ({listed_recorder})")
+stopped, failed = call("trace_stop", {"auto_open": True}, timeout=300)
+recorder = stopped.get("recorder") or {}
+opened = stopped.get("opened") or {}
+size = os.path.getsize(recorder_file) if os.path.isfile(recorder_file) else -1
+check(not failed and stopped.get("destination") == "recorder" and recorder.get("state") == "complete"
+      and recorder.get("ended_by") == "trace_stop" and (recorder.get("bytes_received") or 0) > 0
+      and recorder.get("file_size") == recorder.get("bytes_received") == size,
+      f"trace_stop waits for the recorder to close its file, which holds every byte received ({size} bytes; {recorder})")
+check(opened.get("session_id") and same_path(opened.get("file"), recorder_file) and (opened.get("game_frame_count") or 0) > 0,
+      f"and auto_open loads it ({opened.get('session_id')}, {opened.get('game_frame_count')} game frames; {stopped.get('open_error', '')})")
+again, failed = call("trace_start", {"destination": "recorder", "path": recorder_path})
+after_refusal, _ = call("trace_target_status", {})
+refusal = str(again.get("error", ""))
+check(failed and "exists" in refusal and after_refusal.get("is_tracing") is False,
+      f"a recorder trace to an existing file is refused without truncate, and the target is not told to trace ({refusal[:100]})")
+# Closed first, so that no loaded trace holds the file.
+rid += 1
+p.tool(rid, "call_tool", {"toolset_name": "trace-session", "tool_name": "trace_close", "arguments": {"session_id": opened.get("session_id") or ""}}, timeout=60)
+# Made far larger than the next trace, so that bytes left from it would show in the size.
+try:
+    with open(recorder_file, "ab") as padded:
+        padded.write(bytes(16 << 20))
+except OSError as e:  # Still open: the stop above failed, and so does the check below.
+    print(f"  could not pad {recorder_file}: {e}")
+again, failed = call("trace_start", {"destination": "recorder", "path": recorder_path, "truncate": True, "channels": ["cpu"]})
+time.sleep(0.5)
+stopped, failed_stop = call("trace_stop", {})
+recorder = stopped.get("recorder") or {}
+size = os.path.getsize(recorder_file) if os.path.isfile(recorder_file) else -1
+check(not failed and not failed_stop and recorder.get("state") == "complete" and 0 < size == recorder.get("bytes_received"),
+      f"with truncate it overwrites the file, which then holds that trace only ({size} bytes; {recorder or str(again)[:120] + ' / ' + str(stopped)[:120]})")
+
 section("trace_start puts a relative path under the target's Profiling folder, and trace_stop warns when it stops a paused trace")
 # A name of this run's own: the start does not overwrite a file that an aborted run left behind.
 relative_name = f"live_target_relative_{instance_id[:8]}"
@@ -219,6 +274,45 @@ if endpoint and os.path.isfile(endpoint):
             os.rmdir(os.path.dirname(endpoint))
     except OSError as e:  # Still open: the stop failed.
         print(f"  could not remove {endpoint}: {e}")
+
+section("the daemon's shutdown stops a recorder trace first, so that its file is complete")
+# The paused trace stopped above left its channels off: frame is turned on again, so the file has frames to show.
+started, failed = call("trace_start", {"destination": "recorder", "channels": ["cpu", "frame"]})
+default_file = (started.get("recorder") or {}).get("file", "")
+recordings = os.path.join(state, "Recordings")
+check(not failed and default_file.endswith(".utrace")
+      and os.path.normcase(os.path.dirname(os.path.abspath(default_file))) == os.path.normcase(os.path.abspath(recordings)),
+      f"without a path, the recorder writes to the Recordings folder of the state directory ({default_file or str(started)[:160]})")
+time.sleep(1)
+p.close()  # The daemon's only client: it shuts down after its grace.
+
+
+def shutdown_logged():
+    """The daemon's log line for the recorder trace it stopped at its shutdown."""
+    lines = [line for line in daemon_log(state).splitlines() if "recorder trace" in line and os.path.basename(default_file) in line]
+    return next((line for line in lines if " complete, " in line or " truncated, " in line), None)
+
+
+line = wait_until(shutdown_logged, 30) and shutdown_logged()
+stop_sent = any("stopping the recorder trace of instance" in log_line and os.path.basename(default_file) in log_line
+                for log_line in daemon_log(state).splitlines())
+check(line and " complete, " in line and stop_sent,
+      f"the daemon sends the target a stop at its shutdown (stop {'sent' if stop_sent else 'not sent'}), and the file is complete ({line})")
+p = Proxy(env_for(state, "live-target", grace=3))
+need(p.rpc(1, "initialize", INIT, timeout=60), "a new proxy answers initialize (a new daemon)")
+
+
+def listed_not_tracing():
+    """Whether the new daemon lists the target, not tracing. Its first discovery requests can go unanswered."""
+    listed, failed_list = call("trace_targets", {"wait_s": 5})
+    instances = listed.get("instances") or []
+    return not failed_list and bool(instances) and instances[0].get("is_tracing") is False
+
+
+check(wait_until(listed_not_tracing, 60, 1), "the new daemon finds the target, which is no longer tracing")
+reopened = tool_json(p.rpc(2, "tools/call", {"name": "trace_open", "arguments": {"file_path": default_file}}, timeout=300))
+check((reopened.get("game_frame_count") or 0) > 0,
+      f"and the file opens ({reopened.get('game_frame_count')} game frames; {str(reopened)[:120] if 'error' in reopened else ''})")
 
 section("a client that is gone drops out of trace_targets, and the daemon forgets it")
 target.kill()
