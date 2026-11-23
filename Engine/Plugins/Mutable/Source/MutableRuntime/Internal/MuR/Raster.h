@@ -19,7 +19,7 @@ namespace UE::Mutable::Private
 		//! Raster coordinates of the vertex in image space.
 		float x,y;
 
-		//! Extra channels to interpolate accross de triangles.
+		//! Extra channels to interpolate across the triangles.
 		float interpolators[NUM_INTERPOLATORS];
 	};
 

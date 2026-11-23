@@ -192,7 +192,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	TotalUpdateTime += Context->UpdateTime;
 	++NumUpdates;
 
-	InstanceBuildTimeAvrg = TotalUpdateTime / NumUpdates;
+	InstanceBuildTimeAvg = TotalUpdateTime / NumUpdates * 1000.0;
 
 	const UCustomizableObjectInstance* Instance = Context->Instance.Get();
 	if (!Instance)
@@ -237,7 +237,8 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	UpdateData.UpdateType = TEXT("Mesh");
 	UpdateData.CustomizableObjectPathName = Context->Instance->GetCustomizableObject()->GetPathName();
 	UpdateData.CustomizableObjectInstancePathName = Instance->GetPathName();
-	UpdateData.Descriptor = Context->GetCapturedDescriptor().ToString();
+	// Updates that failed before starting have not captured any descriptor.
+	UpdateData.Descriptor = Context->CapturedDescriptor ? Context->GetCapturedDescriptor().ToString() : FString();
 	UpdateData.UpdateResult = Context->UpdateResult;
 	UpdateData.bLevelBegunPlay = Context->bLevelBegunPlay;
 	UpdateData.TriangleCount = TriangleCount;

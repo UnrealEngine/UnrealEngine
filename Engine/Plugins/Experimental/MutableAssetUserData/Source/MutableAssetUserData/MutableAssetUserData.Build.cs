@@ -15,14 +15,10 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"Core",
 					"CoreUObject",
-					"MutableRuntime"
-				});
-
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
+					"MutableRuntime",
 					"CustomizableObject"
 				});
+
 		}
 	}
 }

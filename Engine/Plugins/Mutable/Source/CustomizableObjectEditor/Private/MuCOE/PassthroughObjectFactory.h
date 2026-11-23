@@ -9,6 +9,14 @@ namespace UE::Mutable::Private
 	class FPassthroughObjectFactory
 	{
 	public:
+		/** 
+		 * Add an object to the list of referenced objects and assign a unique id. 
+		 * 
+		 * @param Object     - Object to add to the list of referenced object.
+		 * @param bDuplicate - Whether the object will need to be duplicated and owned by the CO when cooking.  
+		 *
+		 * @return Returns the id for the object.
+		 */
 		PASSTHROUGH_ID Add(UObject& Object, bool bDuplicate);
 		
 		TMap<PASSTHROUGH_ID, TSoftObjectPtr<UObject>>& GetAll();

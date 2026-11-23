@@ -133,6 +133,18 @@ EAddPinNodeButtonLocation UCONodeMaterialBreak::GetAddPinButtonNodeSide() const
 }
 
 
+FText UCONodeMaterialBreak::GetAddPinButtonText() const
+{
+	return LOCTEXT("MaterialBreakNode_AddPinButton", "Add Parameter pin");
+}
+
+
+FText UCONodeMaterialBreak::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("MaterialBreakNode_AddPinButton_Tooltip", "Add a new parameter pin to be able to get the texture, color or scalar the material is using.");
+}
+
+
 UCustomizableObjectNodeRemapPins* UCONodeMaterialBreak::CreateRemapPinsDefault() const
 {
 	return NewObject<UCustomizableObjectNodeRemapPinsByPosition>();
@@ -143,7 +155,7 @@ TArray<FName> UCONodeMaterialBreak::GetAllowedPinViewerCreationTypes() const
 {
 	return { 
 		UEdGraphSchema_CustomizableObject::PC_Texture, 
-		UEdGraphSchema_CustomizableObject::PC_Texture_Passthrough, 
+		UEdGraphSchema_CustomizableObject::PC_Texture_Object, 
 		UEdGraphSchema_CustomizableObject::PC_Color, 
 		UEdGraphSchema_CustomizableObject::PC_Float 
 	};

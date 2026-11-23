@@ -6,7 +6,9 @@
 #include "MuR/Ptr.h"
 #include "MuR/RefCounted.h"
 #include "MuT/Node.h"
-#include "MuT/NodeRange.h"
+#include "MuT/NodeImageObject.h"
+#include "MuT/NodeMaterialObject.h"
+#include "MuT/NodeSkeletalMeshObject.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -68,8 +70,6 @@ namespace UE::Mutable::Private
 		bool DefaultValue;
 		FString Name;
 		FString UID;
-
-		TArray<Ptr<NodeRange>> Ranges;
 
 	public:
 
@@ -140,6 +140,107 @@ namespace UE::Mutable::Private
 	};
 
 
+	/** */
+	class NodeBoolOr : public NodeBool
+	{
+	public:
+		Ptr<NodeBool> A;
+		Ptr<NodeBool> B;
+		
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolOr() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
+
+
+	/** Node returning whether a Skeletal Mesh object is null. */
+	class NodeBoolIsSkeletalMeshObjectNull : public NodeBool
+	{
+	public:
+
+		/** Object checked for null. */
+		Ptr<NodeSkeletalMeshObject> Object;
+
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolIsSkeletalMeshObjectNull() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
+
+
+	/** Node returning whether a Texture object is null. */
+	class NodeBoolIsImageObjectNull : public NodeBool
+	{
+	public:
+
+		/** Object checked for null. */
+		Ptr<NodeImageObject> Object;
+
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolIsImageObjectNull() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
+
+
+	/** Node returning whether a Material object is null. */
+	class NodeBoolIsMaterialObjectNull : public NodeBool
+	{
+	public:
+
+		/** Object checked for null. */
+		Ptr<NodeMaterialObject> Object;
+
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeBoolIsMaterialObjectNull() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
 }
 
 #undef UE_API

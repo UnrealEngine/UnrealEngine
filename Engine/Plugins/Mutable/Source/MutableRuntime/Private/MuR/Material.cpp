@@ -50,6 +50,7 @@ namespace UE::Mutable::Private
 	{
 		TManagedPtr<FMaterial> Result = MakeManaged<FMaterial>();
 
+		Result->PassthroughId = PassthroughId;
 		Result->PassthroughObject = PassthroughObject;
 		Result->ImageParameters = ImageParameters;
 		Result->ColorParameters = ColorParameters;
@@ -61,7 +62,7 @@ namespace UE::Mutable::Private
 
 	bool FMaterial::operator==(const FMaterial& Other) const
 	{
-		return PassthroughObject == Other.PassthroughObject &&
+		return PassthroughId == Other.PassthroughId &&
 			ImageParameters == Other.ImageParameters &&
 			ColorParameters == Other.ColorParameters &&
 			ScalarParameters == Other.ScalarParameters;

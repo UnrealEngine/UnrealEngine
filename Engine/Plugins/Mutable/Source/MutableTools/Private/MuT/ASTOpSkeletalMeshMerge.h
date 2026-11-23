@@ -17,6 +17,9 @@ namespace UE::Mutable::Private
 	public:
 		ASTChild BaseMesh;
 		ASTChild AddedMesh;
+
+		/** Write the overlay material of the added mesh into its slots that have none, so that its sections keep rendering it. */
+		bool bBakeAddedOverlayMaterial = true;
 		
 		ASTOpSkeletalMeshMerge();
 		ASTOpSkeletalMeshMerge(const ASTOpSkeletalMeshMerge&) = delete;

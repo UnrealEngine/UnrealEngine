@@ -35,7 +35,11 @@ namespace UE::Mutable::Private
 		int32 AssetLODIndex = -1;
 		TArray<FMeshToMeshVertData, FDefaultMemoryTrackingAllocator<MemoryCounters::FMeshMemoryCounter>> Data;
 		
-		TPassthroughObjectPtr<UClothingAssetBase> ClothingAsset;
+		/** Id of the clothing asset. This is the identity of the asset at compile time. */
+		PASSTHROUGH_ID ClothingAssetId = PASSTHROUGH_ID_INVALID;
+
+		/** Future to the clothing asset, only requested at run-time. */
+		UE::Tasks::TTask<TStrongObjectPtr<UClothingAssetBase>> ClothingAsset;
 	};
 }
 

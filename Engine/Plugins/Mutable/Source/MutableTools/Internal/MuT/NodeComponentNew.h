@@ -7,6 +7,7 @@
 #include "MuR/ComponentId.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMeshObject.h"
+#include "MuT/NodeAnimClass.h"
 #include "MuT/Node.h"
 #include "MuT/NodeMaterial.h"
 
@@ -24,8 +25,13 @@ namespace UE::Mutable::Private
 		FComponentId Id = INDEX_NONE;
 
 		Ptr<NodeMaterial> OverlayMaterial;
-		
+
 		Ptr<NodeSkeletalMeshObject> SkeletalMeshObject;
+
+		Ptr<NodeAnimClass> AnimClass;
+
+		/** Overrides the Post Process Anim Blueprint of the skeletal mesh. */
+		Ptr<NodeAnimClass> PostProcessAnimClass;
 
 		/** Map where the key is the target Material slot and the value the replacement material to be used in the target material slot*/
 		TMap<const FName, Ptr<NodeMaterial>> OverrideMaterials;

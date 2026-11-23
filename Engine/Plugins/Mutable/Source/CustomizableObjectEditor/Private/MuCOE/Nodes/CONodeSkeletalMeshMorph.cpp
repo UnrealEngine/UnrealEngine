@@ -5,6 +5,7 @@
 #include "CustomizableObjectNodeStaticString.h"
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
+#include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor"
 
@@ -43,7 +44,11 @@ void UCONodeSkeletalMeshMorph::SetPinEditableName(const UEdGraphPin& Pin, const 
 {
 	if (CanRenamePin(Pin))
 	{
+		FScopedTransaction LocalTransaction(LOCTEXT("CONodeSkeletalMeshMorph_SetMorphTargetNameTransaction", "Change Morph Target Name"));
+		Modify();
+
 		MorphTargetName = Value.ToString();
+		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}
 }
 

@@ -41,7 +41,6 @@ void FCustomizableObjectDetails::CustomizeDetails( IDetailLayoutBuilder& DetailB
 		DetailBuilder.HideProperty("bEnable16BitBoneWeights");
 		DetailBuilder.HideProperty("bEnableAltSkinWeightProfiles");
 		DetailBuilder.HideProperty("bEnablePhysicsAssetMerge");
-		DetailBuilder.HideProperty("bEnableAnimBpPhysicsAssetsManipulation");
 		DetailBuilder.HideProperty("bDisableTableMaterialsParentCheck");
 		DetailBuilder.HideProperty("bEnableMeshCache");
 		DetailBuilder.HideProperty("bEnableUseRefSkeletalMeshAsPlaceholder");

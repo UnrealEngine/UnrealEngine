@@ -9,39 +9,21 @@
 
 void UCustomizableObjectNodeRemapPinsByNameDefaultPin::RemapPins(const UCustomizableObjectNode& Node, const TArray<UEdGraphPin*>& OldPins, const TArray<UEdGraphPin*>& NewPins, TMap<UEdGraphPin*, UEdGraphPin*>& PinsToRemap, TArray<UEdGraphPin*>& PinsToOrphan)
 {
-	if (DefaultPin)
+	Super::RemapPins(Node, OldPins, NewPins, PinsToRemap, PinsToOrphan);
+
+	if (DefaultPin && DefaultPin->LinkedTo.Num() && !PinsToRemap.Contains(DefaultPin))
 	{
-		check(DefaultPin->Direction == EGPD_Output);
-
-		// Remap the default pin to the first mesh pin
-		// Orphan all pins except the default
-		for (UEdGraphPin* Pin : OldPins)
+		for (UEdGraphPin* NewPin : NewPins)
 		{
-			if (Pin->LinkedTo.Num() && Pin != DefaultPin)
+			if (NewPin->Direction == EGPD_Output && NewPin->PinType == DefaultPin->PinType)
 			{
-				PinsToOrphan.Add(Pin);
-			}
-		}
-
-		// Find the first mesh pin
-		UEdGraphPin* FirstMeshPin = nullptr;
-		for (UEdGraphPin* Pin : NewPins)
-		{
-			if (Pin->Direction == EGPD_Output && Pin->PinType == DefaultPin->PinType)
-			{
-				FirstMeshPin = Pin;
+				PinsToRemap.Add(DefaultPin, NewPin);
 				break;
 			}
 		}
 
-		if (FirstMeshPin)
-		{
-			PinsToRemap.Add(DefaultPin, FirstMeshPin);
-		}
-	}
-	else
-	{
-		Super::RemapPins(Node, OldPins, NewPins, PinsToRemap, PinsToOrphan);
+		// The byname pass may have added the default pin to the to orphan set but we are remapping it.
+		PinsToOrphan.Remove(DefaultPin); 
 	}
 }
 

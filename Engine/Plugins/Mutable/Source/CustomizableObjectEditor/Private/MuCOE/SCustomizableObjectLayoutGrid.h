@@ -8,6 +8,7 @@
 #define UE_MUTABLE_UI_DRAWBUFFERS 2
 
 class FPaintArgs;
+class FScopedTransaction;
 class FSlateRect;
 class FSlateWindowElementList;
 class FWidgetStyle;
@@ -78,8 +79,10 @@ public:
 
 	SLATE_END_ARGS()
 
-	void Construct( const FArguments& InArgs );
+	SCustomizableObjectLayoutGrid();
 	virtual ~SCustomizableObjectLayoutGrid() override;
+
+	void Construct( const FArguments& InArgs );
 
 	// SWidgetInterface
 	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyClippingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
@@ -89,6 +92,7 @@ public:
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	virtual FReply OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
 	virtual bool SupportsKeyboardFocus() const override { return true; }
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -229,6 +233,9 @@ private:
 
 	/** Position where the drag started */
 	FVector2D DragStart;
+
+	/** Open while dragging or resizing blocks, so the whole drag is a single undo step. */
+	TUniquePtr<FScopedTransaction> DragTransaction;
 
 	/** Position where the layout grid starts to be drawn */
 	FVector2D DrawOrigin;

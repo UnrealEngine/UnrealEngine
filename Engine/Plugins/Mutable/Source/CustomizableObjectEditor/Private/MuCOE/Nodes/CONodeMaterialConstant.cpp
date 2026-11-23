@@ -17,6 +17,7 @@ struct FSlateBrush;
 void UCONodeMaterialConstant::AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins)
 { 
 	MaterialPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material);
+	MaterialObjectPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material_Object);
 }
 
 
@@ -34,6 +35,11 @@ void UCONodeMaterialConstant::BackwardsCompatibleFixup(int32 CustomizableObjectC
 				break;
 			}
 		}
+	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::MaterialObjectPin)
+	{
+		MaterialObjectPin = CustomCreatePin(EGPD_Output, UEdGraphSchema_CustomizableObject::PC_Material_Object);
 	}
 }
 

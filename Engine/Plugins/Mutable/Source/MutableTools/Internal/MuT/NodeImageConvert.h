@@ -5,6 +5,7 @@
 #include "MuR/Ptr.h"
 #include "MuR/ImageTypes.h"
 #include "MuT/Node.h"
+#include "MuT/NodeImage.h"
 #include "MuT/NodeImageObjectParameter.h"
 
 #define UE_API MUTABLETOOLS_API

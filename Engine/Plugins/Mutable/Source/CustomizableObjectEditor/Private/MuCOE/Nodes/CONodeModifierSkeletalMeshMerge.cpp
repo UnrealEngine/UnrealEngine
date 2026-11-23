@@ -311,6 +311,16 @@ void UCONodeModifierMutableSkeletalMeshMerge::BackwardsCompatibleFixup(int32 Cus
 			Graph->NotifyNodeChanged(this);
 		}
 	}
+
+	else if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::ModifierSkeletalMeshMergeAddedPinName)
+	{
+		UEdGraphPin* SkeletalMeshPinPtr = SkeletalMeshPin.Get();
+		if (SkeletalMeshPinPtr && SkeletalMeshPinPtr->PinName == TEXT("Skeletal Mesh"))
+		{
+			SkeletalMeshPinPtr->PinName = TEXT("Added");
+			SkeletalMeshPinPtr->PinFriendlyName = LOCTEXT("CONodeModifierSkeletalMeshMerge_ToAddSkeletalMeshName", "Added");
+		}
+	}
 }
 
 

@@ -4,9 +4,9 @@
 
 #include "NodeSkeletalMeshObject.h"
 
+#include "MuR/PassthroughObject.h"
 #include "MuR/Ptr.h"
 #include "MuT/NodeSkeletalMesh.h"
-#include "MuT/LODInfo.h"
 #include "UObject/PerPlatformProperties.h"
 #include "PerQualityLevelProperties.h"
 
@@ -19,7 +19,16 @@ namespace UE::Mutable::Private
 	{
 	public:
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
-		
+
+		PASSTHROUGH_ID PhysicsAssetId = PASSTHROUGH_ID_INVALID;
+		PASSTHROUGH_ID ShadowPhysicsAssetId = PASSTHROUGH_ID_INVALID;
+
+		bool bEnablePerPolyCollision = false;
+
+		/** Per LOD settings. Both are NumLODs entries long. */
+		TArray<bool> bAllowCPUAccess;
+		TArray<bool> bSupportUniformlyDistributedSampling;
+
 		FName Name;
 		int32 NumLODs = 0;
 		int32 FirstLODAvailable = 0;
@@ -27,9 +36,10 @@ namespace UE::Mutable::Private
 		
 		FPerPlatformInt MinLODs;
 		FPerQualityLevelInt MinQualityLevelLODs;
-		
-		TArray<FLODInfo> LODInfos;
-		
+
+		PASSTHROUGH_ID LODSettingsId = PASSTHROUGH_ID_INVALID;
+		PASSTHROUGH_ID SkeletonId = PASSTHROUGH_ID_INVALID;
+
 		// Node interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }
 		static const FNodeType* GetStaticType() { return &StaticType; }

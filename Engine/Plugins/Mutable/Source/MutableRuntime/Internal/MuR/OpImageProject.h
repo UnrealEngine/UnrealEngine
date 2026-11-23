@@ -47,6 +47,7 @@ namespace UE::Mutable::Private
 		UE::Math::TIntVector2<uint16> CropMin, UE::Math::TIntVector2<uint16> UncroppedSize,
 		FScratchImageProject* Scratch, bool bUseVectorImplementation = false);
 
+	/** pMesh may be null or empty, in which case the smallest mip is returned. */
 	extern float ComputeProjectedFootprintBestMip(
 			const FMesh* pMesh, const FProjector& Projector, const FVector2f& TargetSize, const FVector2f& SourceSize);
 

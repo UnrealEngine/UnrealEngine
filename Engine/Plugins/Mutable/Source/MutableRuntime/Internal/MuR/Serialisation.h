@@ -21,6 +21,7 @@
 #include "Containers/Map.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/SoftObjectPtr.h"
 
 struct FMeshToMeshVertData;
 class UTexture;
@@ -32,6 +33,7 @@ namespace UE::Mutable::Private
 {    
     class FImage;
 	class FModel;
+	struct FPrimitiveExpr;
 	enum class EDataType : uint8;
 
 #define MUTABLE_DEFINE_POD_SERIALISABLE(Type)									\
@@ -68,8 +70,6 @@ namespace UE::Mutable::Private
         //! Identifier of reading data operations sent to this interface.
 		//! Negative values indicate an error.
         typedef int32 FOperationID;
-
-		virtual bool DoesBlockExist(const FModel*, uint32 BlockKey) = 0;
 
 		//! \brief Start a data request operation.
 		//! \param Model.
@@ -350,6 +350,10 @@ namespace UE::Mutable::Private
 	MUTABLERUNTIME_API void operator>>(FInputArchive&, FMeshToMeshVertData&);
 
 	//---------------------------------------------------------------------------------------------
+	MUTABLERUNTIME_API void operator<<(FOutputArchive&, const FPrimitiveExpr&);
+	MUTABLERUNTIME_API void operator>>(FInputArchive&, FPrimitiveExpr&);
+
+	//---------------------------------------------------------------------------------------------
 	template<typename T, typename Alloc> 
 	void operator<<(FOutputArchive& Arch, const TArray<T, Alloc>& V)
 	{
@@ -390,7 +394,31 @@ namespace UE::Mutable::Private
 	template<typename T>
 	void operator>>(FInputArchive& Arch, TStrongObjectPtr<T>& V)
 	{
-    	// Do Nothing. UObjects values are saved in the CO.	
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator<<(FOutputArchive& Arch, const TSoftObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator>>(FInputArchive& Arch, TSoftObjectPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator<<(FOutputArchive& Arch, const TSoftClassPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
+	}
+
+	template<typename T>
+	void operator>>(FInputArchive& Arch, TSoftClassPtr<T>& V)
+	{
+    	// Do Nothing. UObjects values are saved in the CO.
 	}
 
 	MUTABLERUNTIME_API void operator<<(FOutputArchive& Arch, const TManagedPtr<const FInstancedStruct>& V);
@@ -611,7 +639,29 @@ namespace UE::Mutable::Private
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FVector2f);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FVector4f);
 	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FMatrix44f);
-	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FRichCurveKey);
+
+	/** Writes the keys with a zeroed padding byte, in the same layout as a raw write of the array. */
+	MUTABLERUNTIME_API void WriteRichCurveKeysWithoutPadding(FOutputArchive& Arch, const FRichCurveKey* Keys, uint32 Num);
+
+	template<class Alloc>
+	void DLLEXPORT operator<<(FOutputArchive& Arch, const TArray<FRichCurveKey, Alloc>& V)
+	{
+		uint32 Num = uint32(V.Num());
+		Arch << Num;
+		WriteRichCurveKeysWithoutPadding(Arch, V.GetData(), Num);
+	}
+
+	template<class Alloc>
+	void DLLEXPORT operator>>(FInputArchive& Arch, TArray<FRichCurveKey, Alloc>& V)
+	{
+		uint32 Num;
+		Arch >> Num;
+		V.SetNum(Num);
+		if (Num)
+		{
+			Arch.Stream->Read(V.GetData(), Num * sizeof(FRichCurveKey));
+		}
+	}
 
 
 	template < 

@@ -179,6 +179,7 @@ void SMutableMeshViewer::Construct(const FArguments& InArgs)
 	[
 		SNew(SSplitter)
 		.Orientation(Orient_Vertical)
+		
 		+ SSplitter::Slot()
 		.Value(TablesSplitterValue)
 		[
@@ -794,6 +795,7 @@ TSharedRef<ITableRow> SMutableMeshViewer::OnGenerateBufferRow(TSharedPtr<FBuffer
 	TSharedRef<SMutableMeshBufferListRow> Row = SNew(SMutableMeshBufferListRow, OwnerTable, InBuffer, SharedThis(this) );
 	return Row;
 }
+
 
 TSharedRef<ITableRow> SMutableMeshViewer::OnGenerateBufferChannelRow(TSharedPtr<FBufferChannelElement> InBufferChannel,
                                                                      const TSharedRef<STableViewBase>& OwnerTable)

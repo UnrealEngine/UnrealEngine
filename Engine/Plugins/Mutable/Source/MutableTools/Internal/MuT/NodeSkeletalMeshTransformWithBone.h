@@ -21,7 +21,9 @@ namespace UE::Mutable::Private
 		FName BoneName = NAME_None;
 		
 		float ThresholdFactor = 0.0f;
-		
+
+		bool bTransformBonePose = false;
+
 		Ptr<NodeSkeletalMesh> Source;
 
 		Ptr<NodeMatrix> MatrixNode;

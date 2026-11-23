@@ -3,6 +3,7 @@
 #include "MuT/CodeGenerator.h"
 
 #include "ASTOpAddOverlayMaterial.h"
+#include "ASTOpAddAnimClass.h"
 #include "ASTOpAddOverrideMaterial.h"
 #include "ASTOpAddSkeletalMesh.h"
 #include "ASTOpEntry.h"
@@ -51,10 +52,13 @@
 #include "MuT/NodeColor.h"
 #include "MuT/NodeComponent.h"
 #include "MuT/NodeComponentSwitch.h"
+#include "MuT/NodeComponentConditional.h"
 #include "MuT/NodeComponentVariation.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageConstant.h"
 #include "MuT/NodeImageFormat.h"
+#include "MuT/NodeImageObjectParameter.h"
+#include "MuT/NodeMaterialObjectParameter.h"
 #include "MuT/NodeMesh.h"
 #include "MuT/NodeMeshConstant.h"
 #include "MuT/NodeSurfaceModifier.h"
@@ -67,8 +71,6 @@
 #include "MuT/NodeSurfaceModifierSurfaceEdit.h"
 #include "MuT/NodeObject.h"
 #include "MuT/NodeObjectNew.h"
-#include "MuT/NodeRange.h"
-#include "MuT/NodeRangeFromScalar.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/NodeScalarEnumParameter.h"
@@ -256,6 +258,32 @@ namespace UE::Mutable::Private
 			return;
 		}
 
+		else if (InNode->GetType()->IsA(NodeSkeletalMeshObjectParameter::GetStaticType()))
+		{
+			const NodeSkeletalMeshObjectParameter* SkeletalMeshObjectParameter = static_cast<const NodeSkeletalMeshObjectParameter*>(InNode.get());
+			FSkeletalMeshObjectGenerationResult ObjectResult;
+			FSkeletalMeshGenerationOptions ObjectOptions(Options, nullptr);
+			GenerateSkeletalMeshObject(ObjectResult, ObjectOptions, SkeletalMeshObjectParameter);
+			OutResult.Op = ObjectResult.SkeletalMeshOp;
+		}
+		
+		else if (InNode->GetType()->IsA(NodeImageObjectParameter::GetStaticType()))
+		{
+			const NodeImageObjectParameter* ImageObjectParameter = static_cast<const NodeImageObjectParameter*>(InNode.get());
+			FImageGenerationOptions ObjectOptions(-1, -1);
+			ObjectOptions.GenericOptions = Options;
+
+			OutResult.Op = GenerateImageObject(ObjectOptions, ImageObjectParameter);
+		}
+
+		else if (InNode->GetType()->IsA(NodeMaterialObjectParameter::GetStaticType()))
+		{
+			const NodeMaterialObjectParameter* MaterialObjectParameter = static_cast<const NodeMaterialObjectParameter*>(InNode.get());
+			FMaterialObjectGenerationResult ObjectResult;
+			GenerateMaterialObject(ObjectResult, Options, MaterialObjectParameter);
+
+			OutResult.Op = ObjectResult.MaterialObjectOp;
+		}
 		else
 		{
 			// Unsupported node.
@@ -303,53 +331,6 @@ namespace UE::Mutable::Private
 		GeneratedObjects.Add(Key, OutResult);
 	}
 
-
-	void CodeGenerator::GenerateRange(FRangeGenerationResult& Result, const FGenericGenerationOptions& Options, Ptr<const NodeRange> Untyped)
-	{
-		if (!Untyped)
-		{
-			Result = FRangeGenerationResult();
-			return;
-		}
-
-		// See if it was already generated
-		FGeneratedCacheKey Key;
-		Key.Node = Untyped;
-		Key.Options = Options;
-
-		{
-			UE::TUniqueLock Lock(GeneratedRanges.Mutex);
-			FGeneratedRangeMap::ValueType* Found = GeneratedRanges.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
-		}
-
-		// Generate for each different type of node
-		if (Untyped->GetType()==NodeRangeFromScalar::GetStaticType())
-		{
-			const NodeRangeFromScalar* FromScalar = static_cast<const NodeRangeFromScalar*>(Untyped.get());
-
-			Result = FRangeGenerationResult();
-			Result.rangeName = FromScalar->Name;
-
-			FScalarGenerationResult ChildResult;
-			GenerateScalar(ChildResult, Options, FromScalar->Size);
-			Result.sizeOp = ChildResult.op;
-		}
-		else
-		{
-			check(false);
-		}
-
-		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedRanges.Mutex);
-			GeneratedRanges.Map.Add(Key, Result);
-		}
-	}
 
 
 	Ptr<NodeScalar> CodeGenerator::GenerateTableVariableNode(const Node& InNode, const FTableCacheKey& CacheKey, bool bAddNoneOption, const FString& DefaultRowName)
@@ -575,6 +556,10 @@ namespace UE::Mutable::Private
 		{
 			GenerateComponent_Switch(InOptions, OutResult, static_cast<const NodeComponentSwitch*>(InUntypedNode));
 		}
+		else if (Type == NodeComponentConditional::GetStaticType())
+		{
+			GenerateComponent_Conditional(InOptions, OutResult, static_cast<const NodeComponentConditional*>(InUntypedNode));
+		}
 		else if (Type == NodeComponentVariation::GetStaticType())
 		{
 			GenerateComponent_Variation(InOptions, OutResult, static_cast<const NodeComponentVariation*>(InUntypedNode));
@@ -595,6 +580,22 @@ namespace UE::Mutable::Private
 		FSkeletalMeshGenerationOptions SkeletalMeshOptions(Options, InNode);
 		GenerateSkeletalMeshObject(SkeletalMeshResult, SkeletalMeshOptions, InNode->SkeletalMeshObject.get());
 
+		Ptr<ASTOp> AnimClassOp;
+		if (InNode->AnimClass)
+		{
+			FAnimClassGenerationResult AnimClassResult;
+			GenerateAnimClass(AnimClassResult, Options, InNode->AnimClass);
+			AnimClassOp = AnimClassResult.AnimClassOp;
+		}
+
+		Ptr<ASTOp> PostProcessAnimClassOp;
+		if (InNode->PostProcessAnimClass)
+		{
+			FAnimClassGenerationResult AnimClassResult;
+			GenerateAnimClass(AnimClassResult, Options, InNode->PostProcessAnimClass);
+			PostProcessAnimClassOp = AnimClassResult.AnimClassOp;
+		}
+
 		Ptr<ASTOpAddSkeletalMesh> AddSkeletalMeshOp = new ASTOpAddSkeletalMesh();
 		AddSkeletalMeshOp->SkeletalMesh = SkeletalMeshResult.SkeletalMeshOp;
 
@@ -604,7 +605,7 @@ namespace UE::Mutable::Private
 		// There could be more concurrency here, but it doesn't look like it is relevant yet.
 		FComponentTask ComponentTask = LocalPipe.Launch(TEXT("MutableComponentNew"),
 			[
-				LastInstOp, InNode, Options,
+				LastInstOp, AnimClassOp, PostProcessAnimClassOp, InNode, Options,
 				this
 			]
 			() mutable
@@ -652,6 +653,27 @@ namespace UE::Mutable::Private
 					AddOverlayMaterialOp->Material = MaterialResult.op;
 
 					LastInstOp = AddOverlayMaterialOp;
+				}
+
+				// Anim Class (applied to the component instance).
+				if (AnimClassOp)
+				{
+					Ptr<ASTOpAddAnimClass> AddAnimClassOp = new ASTOpAddAnimClass();
+					AddAnimClassOp->Instance = LastInstOp;
+					AddAnimClassOp->AnimClass = AnimClassOp;
+
+					LastInstOp = AddAnimClassOp;
+				}
+
+				// Post Process Anim Blueprint (applied to the component instance, overriding the skeletal mesh's one).
+				if (PostProcessAnimClassOp)
+				{
+					Ptr<ASTOpAddAnimClass> AddPostProcessAnimClassOp = new ASTOpAddAnimClass();
+					AddPostProcessAnimClassOp->Type = EOpType::IN_ADDPOSTPROCESSANIMCLASS;
+					AddPostProcessAnimClassOp->Instance = LastInstOp;
+					AddPostProcessAnimClassOp->AnimClass = PostProcessAnimClassOp;
+
+					LastInstOp = AddPostProcessAnimClassOp;
 				}
 
 				Ptr<ASTOpComponentAdd> InstanceOp = new ASTOpComponentAdd();
@@ -745,6 +767,57 @@ namespace UE::Mutable::Private
 	}
 
 
+	void CodeGenerator::GenerateComponent_Conditional(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentConditional* Node)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(NodeComponentConditional);
+
+		Ptr<ASTOpConditional> Op = new ASTOpConditional();
+		Op->type = EOpType::IN_CONDITIONAL;
+
+		// Condition
+		if (Node->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Node->Condition);
+			Op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			Op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Node->GetMessageContext());
+		}
+
+		check(Op->condition);
+
+		// Options
+		if (Node->True)
+		{
+			FGenericGenerationResult BaseResult;
+			GenerateComponent(Options, BaseResult, Node->True.get());
+			Op->yes = BaseResult.Op;
+		}
+		else
+		{
+			// This argument is not required
+			Op->yes = Options.BaseInstance;
+		}
+
+		if (Node->False)
+		{
+			FGenericGenerationResult BaseResult;
+			GenerateComponent(Options, BaseResult, Node->False.get());
+			Op->no = BaseResult.Op;
+		}
+		else
+		{
+			// This argument is not required
+			Op->no = Options.BaseInstance;
+		}
+
+		Result.Op = Op;
+	}
+
+
 	void CodeGenerator::GenerateComponent_Variation(const FComponentGenerationOptions& Options, FGenericGenerationResult& Result, const NodeComponentVariation* Node)
 	{
 		Ptr<ASTOp> CurrentMeshOp = Options.BaseInstance;
@@ -825,6 +898,7 @@ namespace UE::Mutable::Private
 			FInt32Rect BlockPatchRect = PatchRectInPixels;
 			BlockPatchRect.Clip(BlockRectInPixels);
 
+			// Area() and the mask offsets are int32: GenerateMaterialImage rejects blocks over MAX_int32 pixels before this.
 			if (BlockPatchRect.Area() > 0)
 			{
 				FInt32Point BlockSize = BlockRectInPixels.Size();
@@ -923,22 +997,19 @@ namespace UE::Mutable::Private
 		const bool bNormalizeUVs = false; // !SurfaceNode->Images.IsEmpty();
 		MeshDynamicOptions.bNormalizeUVs = bNormalizeUVs;
 
-		// The options depenend on the shared surface being generated, so we need to add the previous lod dependency
+		// The options depend on the shared surface being generated, so they wait for the previous LOD and for the previously
+		// requested surface with the same SurfaceGuid (see SurfaceRequests).
+		check(SurfaceNode->SurfaceGuid.IsValid());
+		const FSurfaceRequestTicket SurfaceTicket = SurfaceRequests.Request(SurfaceNode->SurfaceGuid);
+
 		FMeshOptionsTask MeshOptionsTask = LocalPipe.Launch(TEXT("MutableSurfaceMeshOptions"),
-			[MeshDynamicOptions, BaseSurfaceGuid = SurfaceNode->SurfaceGuid, this]() mutable
-			{	
-				// This assumes that the lods are processed in order.
-
-				UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
-
-				check(BaseSurfaceGuid.IsValid());
-				const FMeshGenerationResult* BaseMeshResult = BaseMeshOptions.Map.Find(BaseSurfaceGuid);
-
-				// If this is true, we will reuse the surface properties from a higher LOD, so we can skip the generation of material properties and images.
-				if (BaseMeshResult)
+			[MeshDynamicOptions, BaseSurfaceGuid = SurfaceNode->SurfaceGuid, RequestIndex = SurfaceTicket.RequestIndex, this]() mutable
+			{
+				// If this is set, we will reuse the surface properties from a higher LOD, so we can skip the generation of material properties and images.
+				if (TOptional<TArray<FGeneratedLayout>> BaseLayouts = SurfaceRequests.FindPublishedBefore(BaseSurfaceGuid, RequestIndex))
 				{
 					// Override the layouts with the ones from the surface we share
-					MeshDynamicOptions.OverrideLayouts = BaseMeshResult->GeneratedLayouts;
+					MeshDynamicOptions.OverrideLayouts = *BaseLayouts;
 				}
 
 				// Ensure UV islands remain within their main layout block to fix small displacements on vertices
@@ -947,7 +1018,7 @@ namespace UE::Mutable::Private
 
 				return MeshDynamicOptions;
 			},
-			PreviousLODTask
+			UE::Tasks::Prerequisites(PreviousLODTask, SurfaceTicket.Previous)
 		);
 
         FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, MeshOptionsTask, SurfaceNode->Mesh);
@@ -961,7 +1032,8 @@ namespace UE::Mutable::Private
 			[
 				MeshTask,
 					SurfaceNode,
-					ComponentId, Options, 
+					RequestIndex = SurfaceTicket.RequestIndex,
+					ComponentId, Options,
 					Modifiers,
 					TargetSurfaces,
 					// We need to call some local methods which should be fine since. 
@@ -976,19 +1048,9 @@ namespace UE::Mutable::Private
 				TArray<FGeneratedLayout> SurfaceReferenceLayouts;
 				TArray<Ptr<ASTOp>> SurfaceLayoutOps;
 
-				{	// This assumes that the lods are processed in order.
-
-					UE::TUniqueLock Lock(BaseMeshOptions.Mutex);
-
-					// Store the base mesh layouts to reuse them in higher LODs.
-					check(SurfaceNode->SurfaceGuid.IsValid());
-					if (!BaseMeshOptions.Map.Contains(SurfaceNode->SurfaceGuid))
-					{
-						FMeshGenerationResult BaseMeshResults;
-						BaseMeshResults.GeneratedLayouts = MeshResults.GeneratedLayouts;
-						BaseMeshOptions.Map.Add(SurfaceNode->SurfaceGuid, MoveTemp(BaseMeshResults));
-					}
-				}
+				// Store the base mesh layouts to reuse them in higher LODs. The first surface of the guid to run stores them, as it
+				// also becomes the base in SharedSurfaceOptions and ExtraLayoutsOptions.
+				SurfaceRequests.PublishIfUnset(SurfaceNode->SurfaceGuid, RequestIndex, MeshResults.GeneratedLayouts);
 
 				FGuid SharedSurfaceGuid = SurfaceNode->SurfaceGuid;
 
@@ -1258,6 +1320,8 @@ namespace UE::Mutable::Private
 			TargetSurface->ResultSurfaceTask = SurfaceTask;
 		}
 
+		SurfaceRequests.SetWork(SurfaceTicket, SurfaceTask);
+
 		return SurfaceTask;
 	}
 
@@ -1369,7 +1433,8 @@ namespace UE::Mutable::Private
 					MaterialSlot.SlotName = SurfaceData.Node->Name;
 					MaterialSlot.Id = SurfaceId > 0 ? SurfaceId : 1; // It cannot be 0 because it is a special case for the merge operation.
 					MaterialSlot.ExternalId = SurfaceData.Node->ExternalId;
-					
+					MaterialSlot.UVChannelDensities = SurfaceData.Node->UVChannelDensities;
+
 					Result.MaterialSlots.Add(MaterialSlot);
 
 					// Add the mesh with its condition
@@ -1974,7 +2039,7 @@ namespace UE::Mutable::Private
 				{
 					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
-					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughObject.GetId();
+					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughId;
 
 					bool bRunImmediatlyIfPossible = IsInGameThread();
 					TargetMeshTask = CompilerOptions->OptimisationOptions.ReferencedMeshResourceProvider(
@@ -2138,7 +2203,7 @@ namespace UE::Mutable::Private
 				{
 					FMesh* OriginalMesh = static_cast<const NodeMeshConstant*>(OriginalMeshNode)->Value.Get();
 					check(OriginalMesh->IsReference());
-					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughObject.GetId();
+					PASSTHROUGH_ID OriginalMeshID = OriginalMesh->PassthroughId;
 
 					bool bRunImmediatlyIfPossible = IsInGameThread();
 					FString NoMorph;

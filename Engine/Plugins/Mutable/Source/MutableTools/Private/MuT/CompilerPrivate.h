@@ -82,8 +82,8 @@ namespace UE::Mutable::Private
 		/** */
 		TFunction<void()> WaitCallback;
 
-		/** */
-		void GenerateRoms(FModel*, const FLinkerOptions::FAdditionalData&);
+		/** Packs the constant resources into roms. Returns false if a resource is too large. */
+		bool GenerateRoms(FModel*, const FLinkerOptions::FAdditionalData&);
     };
 
 }

@@ -11,7 +11,10 @@ namespace UE::Mutable::Private
 	public:
 
 		FName MaterialSlotNameToModify;
-		
+
+		/** Material slot to modify. INDEX_NONE means target by MaterialSlotNameToModify. */
+		int8 MaterialSlotIndexToModify = INDEX_NONE;
+
 		/** SkeletalMesh to Modify */
 		ASTChild SkeletalMesh;
 

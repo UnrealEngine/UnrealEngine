@@ -1057,7 +1057,7 @@ namespace UE::Mutable::Private
 		// Early out if nothing will be modified and the vertices discarded. return null in this
 		// case indicating nothing has modified so the Base Mesh can be reused.
 		const bool bSkeletonModification = Result->GetSkeleton() && bReshapeSkeleton;
-		const bool bPhysicsModification = (Result->GetPhysicsBody() || Result->AdditionalPhysicsBodies.Num()) && bReshapePhysics;
+		const bool bPhysicsModification = Result->GetPhysicsBody() && bReshapePhysics;
 
 		if (!bReshapeVertices && !bSkeletonModification && !bPhysicsModification)
 		{
@@ -1125,25 +1125,12 @@ namespace UE::Mutable::Private
 		}
 
 		const FPhysicsBody* ResultPhysicsBody = Result->PhysicsBody.Get();
-		if (bReshapePhysics && Result->GetSkeleton() && (ResultPhysicsBody || Result->AdditionalPhysicsBodies.Num()))
+		if (bReshapePhysics && Result->GetSkeleton() && ResultPhysicsBody)
 		{
 			MUTABLE_CPUPROFILER_SCOPE(BindPhysicsBody);
 
-			// Gather bodies respecting order, first main physics body then additional bodies.
-			// Null entries are need to be able to maintain that order.  
-			TArray<const FPhysicsBody*> PhysicsBodiesToBind;
-			{
-				PhysicsBodiesToBind.Reserve(Result->AdditionalPhysicsBodies.Num() + 1);
-
-				PhysicsBodiesToBind.Add(ResultPhysicsBody);
-				for (const TManagedPtr<const FPhysicsBody>& Body : Result->AdditionalPhysicsBodies)
-				{
-					PhysicsBodiesToBind.Add(Body.Get());
-				}
-			}
-
-			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData = 
-					BindPhysicsBodies(PhysicsBodiesToBind, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
+			TTuple<TArray<FReshapePointBindingData>, TArray<int32>, TArray<int32>> PhysicsBindingData =
+					BindPhysicsBodies({ResultPhysicsBody}, ShapeMeshTree, *Result, *Result->GetSkeleton(), PhysicsToDeform, bReshapePhysicsVolumesInvertSelection);
 
 			const TArray<FReshapePointBindingData>& PhysicsBindDataArray = PhysicsBindingData.Get<0>();
 			const TArray<int32>& DeformedBodyIndices = PhysicsBindingData.Get<1>();

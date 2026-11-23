@@ -87,37 +87,15 @@ namespace UE::Mutable::Private
 		if (SkeletalMesh)
 		{
 			Args.value = SkeletalMesh->LinkedAddress;
-
-			SubtreeResourceRelevantParametersVisitorAST Visitor;
-			Visitor.Run(SkeletalMesh.child());
-
-			TArray<uint16> Params;
-			for (const FString& ParameterName : Visitor.Parameters)
-			{
-				for (int32 Index = 0; Index < Program.Parameters.Num(); ++Index)
-				{
-					const FParameterDesc& ParameterDesc = Program.Parameters[Index];
-					if (ParameterDesc.Name == ParameterName)
-					{
-						Params.Add(static_cast<uint16>(Index));
-						break;
-					}
-				}
-			}
-
-			Params.Sort();
-
-			int32 It = Program.ParameterLists.Find(Params);
-
-			if (It != INDEX_NONE)
-			{
-				Program.RelevantParameterList.Add(SkeletalMesh->LinkedAddress, It);
-			}
-			else
-			{
-				Program.RelevantParameterList.Add(SkeletalMesh->LinkedAddress, Program.ParameterLists.Num());
-				Program.ParameterLists.Add(Params);
-			}
+			
+			SubtreeRelevantParametersVisitorAST FullVisitor;
+			FullVisitor.Run(SkeletalMesh.child());
+			Program.RelevantParameterList.Add(SkeletalMesh->LinkedAddress, Program.AddParameterList(FullVisitor.Parameters));
+			
+			// Geometry only.
+			SubtreeResourceRelevantParametersVisitorAST GeometryVisitor;
+			GeometryVisitor.Run(SkeletalMesh.child());
+			Program.PartialRelevantParameterList.Add(SkeletalMesh->LinkedAddress, Program.AddParameterList(GeometryVisitor.Parameters));
 		}
 		
 		++Program.NumOps;

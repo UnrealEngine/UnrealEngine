@@ -52,6 +52,24 @@ namespace UE::Mutable::Private
     	return Components[ComponentIndex].SkeletalMeshId;
 	}
 
+
+	FSkeletalMeshGeometryId FInstance::GetSkeletalMeshGeometryId(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].SkeletalMeshGeometryId;
+	}
+
+
+	FAnimClassId FInstance::GetAnimClassId(int32 ComponentIndex) const
+	{
+    	return Components[ComponentIndex].AnimClassId;
+	}
+
+
+	FAnimClassId FInstance::GetPostProcessAnimClassId(int32 ComponentIndex) const
+	{
+		return Components[ComponentIndex].PostProcessAnimClassId;
+	}
+
 	
 	FMaterialId FInstance::GetOverlayMaterialId(int32 ComponentIndex) const
 	{
@@ -117,6 +135,39 @@ namespace UE::Mutable::Private
 
     	Components[ComponentIndex].SkeletalMeshId = SkeletalMeshId;
     }
+
+
+	void FInstance::SetSkeletalMeshGeometryId(int32 ComponentIndex, const FSkeletalMeshGeometryId& SkeletalMeshGeometryId)
+    {
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].SkeletalMeshGeometryId = SkeletalMeshGeometryId;
+    }
+
+
+	void FInstance::SetAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId)
+    {
+    	while (ComponentIndex >= Components.Num())
+    	{
+    		AddComponent();
+    	}
+
+    	Components[ComponentIndex].AnimClassId = AnimClassId;
+    }
+
+
+	void FInstance::SetPostProcessAnimClassId(int32 ComponentIndex, const FAnimClassId& AnimClassId)
+	{
+		while (ComponentIndex >= Components.Num())
+		{
+			AddComponent();
+		}
+
+		Components[ComponentIndex].PostProcessAnimClassId = AnimClassId;
+	}
 
 
 	void FInstance::SetOverlayMaterialId(int32 ComponentIndex, const FMaterialId& MaterialId)

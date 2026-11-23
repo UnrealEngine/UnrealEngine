@@ -1579,10 +1579,27 @@ float ComputeProjectedFootprintBestMip(
 	const bool bIsCylindicalProjection = Projector.type == EProjectorType::Cylindrical;
 	const bool bIsWrappingProjection = Projector.type == EProjectorType::Wrapping;
 
-	check(pMesh->GetIndexBuffers().GetElementSize(0) == sizeof(uint32));
-	const uint32* IndicesPtr = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
+	const float SmallestMip = FMath::Log2(FMath::Max(1.0f, SourceSize.X * SourceSize.Y)) * 0.5f;
+
+	// A null or empty mesh, like the one of a mesh parameter with no mesh set, has no footprint on the target and
+	// may not have buffers at all. Use the smallest mip.
+	if (!pMesh || pMesh->GetIndexBuffers().GetElementCount() == 0)
+	{
+		return SmallestMip;
+	}
+
+	// The buffers are reinterpreted below, so the mesh needs the format the rasterizer for this projector
+	// type requires.
+	const EMeshFlags RequiredFormat = bIsWrappingProjection ? EMeshFlags::ProjectWrappingFormat : EMeshFlags::ProjectFormat;
+	if (!ensureMsgf(EnumHasAnyFlags(pMesh->Flags, RequiredFormat), TEXT("Mesh with geometry is not in the format required by the projector.")))
+	{
+		return SmallestMip;
+	}
 
 	const uint32 NumIndices = pMesh->GetIndexBuffers().GetElementCount();
+
+	check(pMesh->GetIndexBuffers().GetElementSize(0) == sizeof(uint32));
+	const uint32* IndicesPtr = reinterpret_cast<const uint32*>(pMesh->GetIndexBuffers().GetBufferData(0));
 
 	// Source area is the fraction of source image that is covered by the projected mesh.
 	float SourceArea = UE_KINDA_SMALL_NUMBER;
@@ -1595,7 +1612,8 @@ float ComputeProjectedFootprintBestMip(
 	};
 
 	check(NumIndices % 3 == 0);
-	
+	check(!pMesh->GetVertexBuffers().IsDescriptor());
+
 	// TODO: evaluate other strategies to get a better mip estimate. Maybe use the median of area change?
 	if (bIsPlanarProjection)
 	{

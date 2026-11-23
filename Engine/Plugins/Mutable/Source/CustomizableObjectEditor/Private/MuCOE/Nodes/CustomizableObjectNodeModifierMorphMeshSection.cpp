@@ -8,6 +8,7 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CustomizableObjectNodeModifierMorphMeshSection)
 
@@ -100,7 +101,11 @@ void UCustomizableObjectNodeModifierMorphMeshSection::SetPinEditableName(const U
 {
 	if (IsMorphTargetNamePin(Pin))
 	{
+		FScopedTransaction LocalTransaction(LOCTEXT("CustomizableObjectNodeModifierMorphMeshSection_SetMorphTargetNameTransaction", "Change Morph Target Name"));
+		Modify();
+
 		MorphTargetName = Value.ToString();
+		PinEditableNameChangedDelegate.Broadcast(Pin, Value);
 	}
 }
 

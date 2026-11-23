@@ -1,0 +1,36 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "HAL/Platform.h"
+#include "MuR/Operations.h"
+#include "MuR/Ptr.h"
+#include "MuT/AST.h"
+
+
+namespace UE::Mutable::Private
+{
+	struct FProgram;
+
+	/** Get the Post Process Anim Blueprint of a Skeletal Mesh. */
+	class ASTOpAnimClassSkeletalMeshBreak final : public ASTOp
+	{
+	public:
+		/** Skeletal Mesh to get the Post Process Anim Blueprint from. */
+		ASTChild SkeletalMesh;
+
+	public:
+
+		ASTOpAnimClassSkeletalMeshBreak();
+		ASTOpAnimClassSkeletalMeshBreak(const ASTOpAnimClassSkeletalMeshBreak&) = delete;
+		virtual ~ASTOpAnimClassSkeletalMeshBreak() override;
+
+		// ASTOp interface
+		virtual EOpType GetOpType() const override { return EOpType::AC_SKELETALMESH_BREAK; }
+		virtual uint32 Hash() const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual bool IsEqual(const ASTOp& OtherUntyped) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef MapChild) const override;
+		virtual void Link(FProgram& Program, FLinkerOptions* Options) override;
+	};
+}

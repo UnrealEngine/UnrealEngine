@@ -11,14 +11,14 @@
 
 namespace UE::Mutable::Private
 {
-	/** Provided a mesh get the material whose material slot name does match the "SlotName" set. */
+	/** Provided a mesh get the material whose material slot name does match the "SlotName" set. If no SlotName is provided then the Overlay material will be provided instead. */
 	class NodeMaterialSkeletalMeshBreak : public NodeMaterial
 	{
 	public:
-		/** The name of the material slot to get from the given mesh. */
-		FName SlotName;
-
-		/** The mesh to use as source for the material set in the slot with "SlotName" name. */
+		/** The name of the material slot to get from the given mesh. May be empty if a slot is not requested but the Overlay material */
+		FName SlotName = NAME_None;
+		
+		/** The mesh to use as source for the material. */
 		Ptr<NodeSkeletalMesh> SkeletalMesh;
 		
 		// Node Interface

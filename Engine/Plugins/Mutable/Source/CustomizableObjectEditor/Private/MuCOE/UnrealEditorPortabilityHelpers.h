@@ -15,14 +15,14 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/DataTable.h"
 #include "Engine/Texture.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 
 
 //---------------------------------------------------------------
 // Helpers to ease portability across unreal engine versions
 //---------------------------------------------------------------
 
-#if ENGINE_MAJOR_VERSION==5 && ENGINE_MINOR_VERSION>=1
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 1, 0)
 
 #define UE_MUTABLE_GET_BRUSH			FAppStyle::GetBrush
 #define UE_MUTABLE_GET_FLOAT			FAppStyle::GetFloat
@@ -32,7 +32,7 @@
 #define UE_MUTABLE_GET_COLOR			FAppStyle::GetColor
 #define UE_MUTABLE_GET_SLATECOLOR		FAppStyle::GetSlateColor
 
-#elif ENGINE_MAJOR_VERSION==5 && ENGINE_MINOR_VERSION==0
+#elif UE_VERSION_NEWER_THAN_OR_EQUAL(5, 0, 0) && UE_VERSION_OLDER_THAN(5, 1, 0)
 
 #define UE_MUTABLE_GET_BRUSH			FAppStyle::Get().GetBrush
 #define UE_MUTABLE_GET_FLOAT			FAppStyle::Get().GetFloat

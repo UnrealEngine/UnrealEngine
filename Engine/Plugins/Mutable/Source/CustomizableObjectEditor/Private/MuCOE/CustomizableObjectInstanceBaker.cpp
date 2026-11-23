@@ -2,6 +2,7 @@
 
 #include "MuCOE/CustomizableObjectInstanceBaker.h"
 
+#include "Containers/Ticker.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
@@ -136,9 +137,10 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	else
 	{
 		FinishBakingOperation(false, nullptr);
+		GIsRunningUnattendedScript = GIsRunningUnattendedScript_Cached;
 		return;
 	}
-	
+
 	// Generate the array of structs to output based on the packages reported as saved
 	TArray<FBakedResourceData> SavedPackagesData;
 	{
@@ -180,22 +182,28 @@ void UCustomizableObjectInstanceBaker::Bake() const
 
 void UCustomizableObjectInstanceBaker::FinishBakingOperation(const bool bBakeWasSuccessful, TArray<FBakedResourceData>* InSavedPackagesData) const
 {
-	// Report that the baking operation has been completed
-	if (Configuration.OnBakeOperationCompletedCallback.IsBound())
+	FCustomizableObjectInstanceBakeOutput Output;
+	Output.bWasBakeSuccessful = bBakeWasSuccessful;
+	if (InSavedPackagesData && !InSavedPackagesData->IsEmpty())
 	{
-		FCustomizableObjectInstanceBakeOutput Output;
-		Output.bWasBakeSuccessful = bBakeWasSuccessful;
-		if (InSavedPackagesData && !InSavedPackagesData->IsEmpty())
+		Output.SavedPackages = MoveTemp(*InSavedPackagesData);
+	}
+
+	// Notify from the core ticker, after the current callback returns. From the instance update callback the baking utils still
+	// hold the bake guard, so a bake started from OnBakeOperationCompletedCallback would be rejected. Keep the unattended state
+	// the callbacks would have run with.
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnBakeOperationCompletedCallback = Configuration.OnBakeOperationCompletedCallback, OnWorkFinished = OnWorkFinished, Output = MoveTemp(Output), bIsRunningUnattendedScript = GIsRunningUnattendedScript]()
+	{
+		TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, bIsRunningUnattendedScript);
+
+		// Report that the baking operation has been completed
+		OnBakeOperationCompletedCallback.ExecuteIfBound(Output);
+
+		// Notify whatever caller that the baker completed it's work and therefore is safe to destroy/discard
+		if (OnWorkFinished)
 		{
-			Output.SavedPackages = MoveTemp(*InSavedPackagesData);
+			OnWorkFinished->ExecuteIfBound();
 		}
-		Configuration.OnBakeOperationCompletedCallback.Execute(Output);
-	}
-	
-	// Notify whatever caller that the baker completed it's work and therefore is safe to destroy/discard
-	if (OnWorkFinished && OnWorkFinished->IsBound())
-	{
-		OnWorkFinished->Execute();
-	}
+	});
 }
 

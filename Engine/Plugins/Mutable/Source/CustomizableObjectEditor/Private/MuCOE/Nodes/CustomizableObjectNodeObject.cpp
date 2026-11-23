@@ -66,7 +66,8 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 	{
 		// This will regenerate all the Node Object Guids to finally remove the duplicated Guids warning.
 		// It is safe to do this here as Node Object do not use its node guid to link themeselves to other nodes.
-		CreateNewGuid();
+		// The new guid is derived from the asset path and the old guid, so it is unique and the same on every load.
+		UE::Mutable::Private::CreateNewNodeGuid(*this);
 
 		// This change may make cooks to become undeterministic, if the object GUID is finally used (it is a "toggle group" option).
 		UCustomizableObject* CustomizableObject = Cast<UCustomizableObject>(GetCustomizableObjectGraph()->GetOuter());
@@ -216,13 +217,13 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			constexpr int32 NodeDistance = 60;
 			
 			// Duplicate template node to create new node
-			UEdGraphNode* ResultNode = DuplicateObject<UEdGraphNode>(InNodeTemplate, ParentGraph);
+			UEdGraphNode* ResultNode = DuplicateObject<UEdGraphNode>(InNodeTemplate, ParentGraph, UE::Mutable::Private::MakeNewNodeName(*ParentGraph, *InNodeTemplate));
 
 			ResultNode->SetFlags(RF_Transactional);
 
 			ParentGraph->AddNode(ResultNode, true);
 
-			ResultNode->CreateNewGuid();
+			UE::Mutable::Private::CreateNewNodeGuid(*ResultNode);
 			ResultNode->PostPlacedNewNode();
 			if (UCustomizableObjectNode* TypedResultNode = Cast<UCustomizableObjectNode>(ResultNode))
 			{

@@ -6,7 +6,6 @@
 
 #include "MuR/Ptr.h"
 #include "MuT/Node.h"
-#include "MuT/NodeRange.h"
 
 #define UE_API MUTABLETOOLS_API
 
@@ -22,9 +21,6 @@ namespace UE::Mutable::Private
 
 		/** User provided ID to identify the parameter. */
 		FString UID;
-
-		/** Ranges for the parameter in case it is multidimensional. */
-		TArray<Ptr<NodeRange>> Ranges;
 
 		// Node Interface
 		virtual const FNodeType* GetType() const override { return &StaticType; }

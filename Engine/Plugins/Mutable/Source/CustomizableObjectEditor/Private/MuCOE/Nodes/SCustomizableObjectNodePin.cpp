@@ -112,6 +112,12 @@ FSlateColor SCustomizableObjectNodePin::GetPinColor() const
 		{
 			const FLinearColor Color = Node->GetPinColor(*GraphPin);
 			
+			// A pin that takes no connection is shown in a neutral grey instead of the color of its type.
+			if (GraphPin->bNotConnectable)
+			{
+				return FLinearColor(0.15f, 0.15f, 0.15f, 1.0f);
+			}
+
 			if (!Node->IsNodeEnabled() || Node->IsDisplayAsDisabledForced() || !IsEditingEnabled() || Node->IsNodeUnrelated())
 			{
 				return Color * FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
@@ -123,6 +129,7 @@ FSlateColor SCustomizableObjectNodePin::GetPinColor() const
 
 	return FLinearColor::White;
 }
+
 
 
 FText SCustomizableObjectNodePin::GetNodeStringValue() const

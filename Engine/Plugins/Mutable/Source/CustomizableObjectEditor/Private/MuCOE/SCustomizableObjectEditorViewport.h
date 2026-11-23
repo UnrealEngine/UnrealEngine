@@ -126,6 +126,12 @@ public:
 	void HideGizmoClipMesh() const;
 
 	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
+	void ShowGizmoPrimitive(UCustomizableObjectNode& Node, TInstancedStruct<FCustomizableObjectPrimitive>* Primitive, bool bIsParameterDefault) const;
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
+	void HideGizmoPrimitive() const;
+
+	/** Do not call directly. Use ICustomizableObjectEditor functions instead. */
 	void ShowGizmoProjector(
 		const FWidgetLocationDelegate& WidgetLocationDelegate, const FOnWidgetLocationChangedDelegate& OnWidgetLocationChangedDelegate,
 		const FWidgetDirectionDelegate& WidgetDirectionDelegate, const FOnWidgetDirectionChangedDelegate& OnWidgetDirectionChangedDelegate,

@@ -26,7 +26,7 @@ namespace UE::Mutable::Private
 		uint8 ConversionFlags = 0;
 		uint32 MeshID = 0;
 
-		ASTChild SkeletalMeshParameter;
+		ASTChild SkeletalMeshObject;
 
 		int32 LinkedParameterIndex = -1;
 

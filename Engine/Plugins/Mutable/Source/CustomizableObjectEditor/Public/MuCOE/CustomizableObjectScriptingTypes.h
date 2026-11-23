@@ -2,16 +2,21 @@
 
 #pragma once
 
+#include "AsyncFunctionResult/AsyncFunctionResult.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "Math/IntPoint.h"
 #include "Math/Vector2D.h"
 #include "Misc/Guid.h"
+#include "MuCO/CustomizableObjectInstance.h"
 #include "UObject/ObjectPtr.h"
 
 #include "CustomizableObjectScriptingTypes.generated.h"
 
 class UCustomizableObject;
+class UCustomizableObjectInstance;
+class UMaterialInterface;
+class USkeletalMesh;
 
 /** A property of a Customizable Object graph node, or a setting of one of its pins, that can be read and set. */
 USTRUCT(BlueprintType)
@@ -150,10 +155,13 @@ struct FCustomizableObjectScriptingPinInfo
 	GENERATED_BODY()
 
 	/** Pin path, usable in every function that takes a PinPath: "NodeName.PinName", or "NodeName.PinName#N" when the node
-	 * has several pins of this direction named PinName. */
+	 * has several pins of this direction named PinName. Pin names are compared ignoring case, as Mutable does: a path can
+	 * read with another case once an undo gives a pin its name back (e.g. "Object" as "object"), and the functions that
+	 * take a pin path accept a PinName without "#N" in any case. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Path;
 
+	/** Name of the pin, compared ignoring case, as in its Path. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Name;
 
@@ -161,7 +169,9 @@ struct FCustomizableObjectScriptingPinInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Direction;
 
-	/** Pin category, e.g. "Mesh", "Material" or "Float". Only pins of compatible types can be linked. */
+	/** Pin category, e.g. "mesh", "material" or "float". Only pins of compatible types can be linked. Pin types are compared
+	 * ignoring case, as Mutable does: a pin can hold its type with another case (e.g. "Modifier" once an undo gives the name
+	 * back, or in an older graph). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinType;
 
@@ -185,7 +195,7 @@ struct FCustomizableObjectScriptingPinDetails
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString DisplayName;
 
-	/** Pin sub-category, empty if none. */
+	/** Pin sub-category, empty if none. Compared ignoring case, as FCustomizableObjectScriptingPinInfo::PinType. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString PinSubType;
 
@@ -258,6 +268,12 @@ struct FCustomizableObjectScriptingNodeInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Title;
 
+	/**
+	 * Id of the node, which a new or copied node gets anew. Modifiers select the nodes they edit by tag, and a node's own
+	 * tag is "MutableInternalTag_<Guid>" (Guid in digits format): it is the value a modifier's RequiredTags holds for a
+	 * Mesh Section or Extend Mesh Section node picked in its details panel. A graph rebuilt node by node must change those
+	 * values to the new nodes' Guids, or its modifiers edit nothing.
+	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FGuid Guid;
 
@@ -396,13 +412,21 @@ struct FCustomizableObjectScriptingParameterInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Name;
 
-	/** EMutableParameterType name, e.g. "Float", "Int" (an enum parameter) or "Color". */
+	/** EMutableParameterType name, e.g. "Float", "Enum" or "Color". */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	FString Type;
 
-	/** Values of an enum ("Int") parameter. */
+	/** Values of an Enum parameter. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FString> EnumValues;
+
+	/**
+	 * The value of a new instance, to read: an enum option name, an asset path or "None", or a value in Unreal text export
+	 * format, e.g. "0.5", "(R=1.000000,G=0.000000,B=0.000000,A=1.000000)", or a struct type and its fields for an
+	 * InstancedStruct or Primitive parameter.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString DefaultValue;
 };
 
 /** A state of a compiled Customizable Object, as set on its base Object node. */
@@ -454,7 +478,9 @@ struct FCustomizableObjectScriptingObjectInfo
 
 	/**
 	 * Settings of the object itself, as the Customizable Object editor's details panel shows them for it (e.g. compile
-	 * options such as bUseLegacyLayouts, MeshCompileType and WorkingSet). Root-only settings are not listed for a child object.
+	 * options such as bUseLegacyLayouts, MeshCompileType and WorkingSet), and the compile options of its Compile Options menu:
+	 * OptimizationLevel (None, Maximum) and TextureCompression (None, Fast, HighQuality). Root-only settings are not listed for a
+	 * child object.
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingPropertyInfo> Properties;
@@ -472,6 +498,59 @@ struct FCustomizableObjectScriptingObjectInfo
 	/** The states, with the settings the compiled object keeps (not bBuildOnlyFirstLOD or the texture compression strategy). */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FCustomizableObjectScriptingStateInfo> States;
+};
+
+/** An input or output of a macro: a pin of the macro's instance nodes, and of the macro graph's Inputs or Outputs node. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroVariableInfo
+{
+	GENERATED_BODY()
+
+	/** Unique among the macro's inputs, and among its outputs: an input and an output can have the same Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** "Input" or "Output". */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Direction;
+
+	/** Pin type, as AddMacroVariable takes it, e.g. "mesh". Compared ignoring case, as FCustomizableObjectScriptingPinInfo::PinType. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FName PinType;
+};
+
+/** A macro of a Macro Library: a reusable graph, used in Customizable Objects through Macro Instance nodes. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroInfo
+{
+	GENERATED_BODY()
+
+	/** Unique within its library, ignoring case. The macro functions address it by Name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** As the Macro Library editor shows and edits it; set with SetMacroProperties. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Description;
+
+	/** In the order of the instance nodes' input pins. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroVariableInfo> Inputs;
+
+	/** In the order of the instance nodes' output pins. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroVariableInfo> Outputs;
+};
+
+/** A Macro Library and its macros. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingMacroLibraryInfo
+{
+	GENERATED_BODY()
+
+	/** In the order of the Macro Library editor's list. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingMacroInfo> Macros;
 };
 
 /** The outcome of compiling a Customizable Object. */
@@ -492,4 +571,166 @@ struct FCustomizableObjectScriptingCompileResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	TArray<FString> Warnings;
+};
+
+
+/** A parameter of a Customizable Object instance, with its value. Its type, values and default are the object's (GetCustomizableObjectInfo). */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingInstanceParameterInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** The instance's value, to read, in the format of the object parameter's DefaultValue. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Value;
+};
+
+/** A Customizable Object instance: its object, state and parameter values. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingInstanceInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Path;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TObjectPtr<UCustomizableObject> Object;
+
+	/**
+	 * The state set, or the compiled object's first one. Without a compiled object (GetCustomizableObjectInfo's bIsCompiled),
+	 * empty if none is set. The object's states are in its GetCustomizableObjectInfo.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString CurrentState;
+
+	/** Every parameter of the compiled object, with the instance's value. Without a compiled object, only the values the instance set. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingInstanceParameterInfo> Parameters;
+};
+
+/** A component an instance update generated. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingInstanceComponentInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FString Name;
+
+	/** The generated mesh: transient, not saved with the instance. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TObjectPtr<USkeletalMesh> SkeletalMesh;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
+
+	/** The overlay material of the whole component. Null without one. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TObjectPtr<UMaterialInterface> OverlayMaterial;
+
+	/** Overlay materials of the mesh's material slots, by slot index. Null for a slot without one. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<TObjectPtr<UMaterialInterface>> OverlayMaterials;
+};
+
+/** The outcome of an update of an instance, and what it generated. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingInstanceResult
+{
+	GENERATED_BODY()
+
+	/**
+	 * Success or Warning when the update succeeded, or an error such as Error or ErrorDiscarded (the update was discarded, e.g.
+	 * mutable.GenerateInstancesWithinRange is set and no component uses the instance). An update that had nothing to regenerate,
+	 * or that a newer update of the instance replaced, reports what the instance generated last: Success or Error.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	EUpdateResult Result = EUpdateResult::Success;
+
+	/** The components the update generated. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FCustomizableObjectScriptingInstanceComponentInfo> Components;
+
+	/**
+	 * The parameters that had an effect with the instance's values; the others did not, e.g. the options of a hidden part.
+	 * Empty if the update failed or did not compute them. Updates by UpdateCustomizableObjectInstance, a Set...Parameter
+	 * function or the instance editor compute them.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FString> RelevantParameters;
+};
+
+
+/** The outcome of a bake of an instance. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectScriptingInstanceBakeResult
+{
+	GENERATED_BODY()
+
+	/**
+	 * False if the object could not be compiled, the instance could not be updated, an asset could not be saved, or the editor
+	 * was baking another instance: see the log.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bSucceeded = false;
+
+	/** Paths of the assets the bake saved, new or overwritten, e.g. "/Game/Baked/SK_Character_Body". */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	TArray<FString> SavedAssets;
+};
+
+/** Completes with the outcome of an asynchronous compilation (CompileCustomizableObject). */
+UCLASS(BlueprintType, MinimalAPI)
+class UCustomizableObjectScriptingCompileAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** A single struct named Value: UAsyncFunctionResult finds the result by that name to serialize it (GetValueAsJson) and to
+	 * describe it (GetValueJsonSchema) for the toolset and MCP callers, which get null without it. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FCustomizableObjectScriptingCompileResult Value;
+
+	bool SetValue(FCustomizableObjectScriptingCompileResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Completes with the outcome of an update of an instance (UpdateCustomizableObjectInstance). */
+UCLASS(BlueprintType, MinimalAPI)
+class UCustomizableObjectScriptingInstanceUpdateAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** Named Value, as UCustomizableObjectScriptingCompileAsyncResult's: the toolset and MCP callers get the result by that name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FCustomizableObjectScriptingInstanceResult Value;
+
+	bool SetValue(FCustomizableObjectScriptingInstanceResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
+};
+
+/** Completes with the outcome of a bake of an instance (BakeCustomizableObjectInstance). */
+UCLASS(BlueprintType, MinimalAPI)
+class UCustomizableObjectScriptingInstanceBakeAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	/** Named Value, as UCustomizableObjectScriptingCompileAsyncResult's: the toolset and MCP callers get the result by that name. */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	FCustomizableObjectScriptingInstanceBakeResult Value;
+
+	bool SetValue(FCustomizableObjectScriptingInstanceBakeResult InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(MoveTemp(InValue), Value);
+	}
 };
