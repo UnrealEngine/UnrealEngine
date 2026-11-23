@@ -14,7 +14,7 @@ struct FCameraRotatorCurve
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve Curves[3];
 
 	UE_API FRotator GetValue(float InTime) const;

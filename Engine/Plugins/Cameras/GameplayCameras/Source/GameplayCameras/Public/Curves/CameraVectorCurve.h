@@ -14,7 +14,7 @@ struct FCameraVectorCurve
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(meta=(PythonReadWrite))
 	FRichCurve Curves[3];
 
 	UE_API FVector GetValue(float InTime) const;
