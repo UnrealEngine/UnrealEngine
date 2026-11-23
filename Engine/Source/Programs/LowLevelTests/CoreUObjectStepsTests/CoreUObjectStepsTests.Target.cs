@@ -9,5 +9,6 @@ public class CoreUObjectStepsTestsTarget : TestTargetRules
 	{
 		bCompileWithPluginSupport = false;
 		bCompileAgainstCoreUObject = true;
+		bCompileAgainstApplicationCore = true;
 	}
 }

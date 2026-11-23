@@ -27,7 +27,7 @@ public class CoreUObjectStepsTests : TestModuleRules
 				"ApplicationCore",
 				"Core",
 				"CoreUObject",
-				"EngineLoop",
+				"MainLoop",
 			});
 	}
 }
