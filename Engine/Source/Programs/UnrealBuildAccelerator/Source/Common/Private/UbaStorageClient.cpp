@@ -1028,7 +1028,7 @@ namespace uba
 				}
 			}
 			else
-				localFile.hasBeenSent.Create(EventResetType_Manual);
+				localFile.hasBeenSent.Create();
 		}
 		lock.Leave();
 

@@ -200,7 +200,7 @@ namespace uba
 
 	struct WorkManagerImpl::Worker
 	{
-		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(EventResetType_Auto)
+		Worker(WorkManagerImpl& manager, const tchar* workerDesc) : m_workAvailable(EventCreate)
 		{
 			m_thread.Start([&]() { ThreadWorker(manager); return 0; }, workerDesc);
 		}
@@ -258,7 +258,7 @@ namespace uba
 		Worker* m_nextWorker = nullptr;
 		Worker* m_prevWorker = nullptr;
 		Atomic<bool> m_loop = true;
-		EventSlim m_workAvailable;
+		AutoResetEventSlim m_workAvailable;
 		Thread m_thread;
 	};
 

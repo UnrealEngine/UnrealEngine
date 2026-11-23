@@ -311,8 +311,8 @@ namespace uba
 		StringBuffer<256> m_namedTrace;
 		StringBuffer<256> m_fileName;
 		NetworkClient* m_client = nullptr;
-		Event m_clientDisconnect;
-		Event m_listenTimeout;
+		ManualResetEvent m_clientDisconnect;
+		AutoResetEvent m_listenTimeout;
 		StringBuffer<256>m_listenChannel;
 		StringBuffer<256> m_newTraceName;
 		bool m_usingNamed = false;

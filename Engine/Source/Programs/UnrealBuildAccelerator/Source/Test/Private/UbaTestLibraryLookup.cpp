@@ -310,7 +310,7 @@ namespace uba
 				auto& child = *new ProcessImpl(session, 11, &parent, true);
 				ProcessHandle childHandle(&child);
 				child.CallSession(process.m_firstMessageError, false);
-				CHECK_TRUE(child.m_waitForParent.Create(EventResetType_Manual));
+				CHECK_TRUE(child.m_waitForParent.Create());
 				child.m_messageThreadDone.Set();
 				parent.m_childProcesses.push_back(childHandle);
 				parent.WaitForChildrenExit();
@@ -374,7 +374,7 @@ namespace uba
 				{
 					auto& child = *new ProcessImpl(*this, 100, &process, true);
 					ProcessHandle handle(&child);
-					if (!child.m_waitForParent.Create(EventResetType_Manual))
+					if (!child.m_waitForParent.Create())
 						return false;
 					child.CallSession(MessageType_GetFullFileName, !childFailure);
 					child.m_messageThreadDone.Set();

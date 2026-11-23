@@ -624,7 +624,7 @@ namespace uba
 
 		Trace trace(logger.m_writer);
 		Thread traceThread;
-		Event traceLoop;
+		ManualResetEvent traceLoop;
 
 		if (writeTrace)
 		{
@@ -633,7 +633,7 @@ namespace uba
 			trace.SessionAdded(0, 0, TCV("CacheServer"), {});
 			trace.ProcessAdded(0, 0, TCV("Running"), {}, {});
 			networkServer.SetWorkTracker(&trace);
-			traceLoop.Create(EventResetType_Manual);
+			traceLoop.Create();
 			traceThread.Start([&]()
 				{
 					while (!traceLoop.IsSet(500))

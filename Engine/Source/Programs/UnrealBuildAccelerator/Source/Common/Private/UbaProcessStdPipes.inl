@@ -204,7 +204,7 @@ struct ProcessImpl::StdPipes
 	ProcessImpl& process;
 	Pipe pipes[2];
 	Futex lock;
-	EventSlim pauseEvent{ EventResetType_Manual };
+	ManualResetEventSlim pauseEvent{ EventCreate };
 	HANDLE drainEvent = nullptr;
 	bool failed = false; // Read only after Pause/Stop has joined the callbacks.
 	bool running = false;

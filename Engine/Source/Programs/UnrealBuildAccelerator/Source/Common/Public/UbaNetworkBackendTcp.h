@@ -125,7 +125,7 @@ namespace uba
 
 		Atomic<u64> m_totalHandoffBytes = 0; // sum of all connections' handoff queues
 		u64 m_maxTotalHandoffBytes = 0; // 0 = unlimited
-		EventSlim m_totalHandoffDrainEvent;
+		ManualResetEventSlim m_totalHandoffDrainEvent;
 
 		#if UBA_FIND_MEM_LEAK
 		Atomic<u64> m_memoryLeakHandoffCurrentBytes = 0; // includes blocks allocated by workers that are still waiting for queue budget
@@ -159,7 +159,7 @@ namespace uba
 		List<Thread> m_iocpThreads;
 		void* m_iocpHandle = nullptr;
 
-		Event m_tcpStatusLoop;
+		ManualResetEvent m_tcpStatusLoop;
 		Thread m_tcpStatusThread;
 	};
 

@@ -511,7 +511,7 @@ namespace uba
 			constexpr u64 BlockSize = 1024 * 1024;
 			constexpr u64 BlockCount = 32;
 			OVERLAPPED ol[BlockCount];
-			Event ev[BlockCount];
+			ManualResetEvent ev[BlockCount];
 			u64 writeOffset = offset;
 			u64 writeLeft = dataLen;
 			u8* pos = (u8*)data;
@@ -566,7 +566,7 @@ namespace uba
 				u64 index = i % BlockCount;
 
 				if (i < BlockCount)
-					ev[i].Create(EventResetType_Manual);
+					ev[i].Create();
 				else
 				{
 					if (!WaitAndCheckError(index))

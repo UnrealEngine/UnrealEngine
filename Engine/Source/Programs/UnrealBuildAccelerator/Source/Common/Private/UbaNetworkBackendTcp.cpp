@@ -162,7 +162,7 @@ namespace uba
 		u16 port;
 		bool linger = false;
 		ListenConnectedFunc connectedFunc;
-		Event listening;
+		ManualResetEvent listening;
 		Atomic<Socket> socket = InvalidSocket;
 		Atomic<Socket> wakeupSocket = InvalidSocket;
 		sockaddr_in addr;
@@ -176,7 +176,7 @@ namespace uba
 		const u8* data;
 		u32 dataLen;
 		SendBlock* next;
-		EventSlim sent;
+		ManualResetEventSlim sent;
 		u32 ownedLen = 0; // non-zero = handoff block: allocated with its data (caller returned at enqueue), freed by the send thread. Kept as original length since dataLen shrinks during partial sends
 	};
 
@@ -184,20 +184,20 @@ namespace uba
 	{
 		SendBlock* firstBlock = nullptr;
 		SendBlock* lastBlock = nullptr;
-		EventSlim blockQueueEvent;
+		ManualResetEventSlim blockQueueEvent;
 		Futex blockQueueLock;
 		Thread thread;
 		Socket sendWakeupSocket = InvalidSocket;
 		u64 handoffMaxQueuedBytes = 0; // 0 = handoff disabled, callers block until their block is sent
 		Atomic<u64> handoffQueuedBytes;
 		u64 handoffQueuedBytesPeak = 0; // updated under blockQueueLock at enqueue, read lock-free by stats
-		EventSlim handoffDrainEvent;
+		ManualResetEventSlim handoffDrainEvent;
 		~ThreadedSendContext() { if (sendWakeupSocket != InvalidSocket) SocketClose(sendWakeupSocket); }
 	};
 
 	struct NetworkBackendTcp::Connection
 	{
-		Connection(Logger& l, Socket s, bool linger) : logger(l), socket(s), ready(EventResetType_Manual)
+		Connection(Logger& l, Socket s, bool linger) : logger(l), socket(s), ready(EventCreate)
 		{
 			CreateGuid(uid);
 			if (!linger)
@@ -214,7 +214,7 @@ namespace uba
 		Atomic<Socket> socket;
 		Atomic<bool> shutdownCalled = false;
 
-		Event ready;
+		ManualResetEvent ready;
 		Guid uid;
 		u32 headerSize = 0;
 		
@@ -380,11 +380,11 @@ namespace uba
 
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
-		m_totalHandoffDrainEvent.Create(EventResetType_Manual);
+		m_totalHandoffDrainEvent.Create();
 
 		if (info.statusUpdateSeconds)
 		{
-			m_tcpStatusLoop.Create(EventResetType_Manual);
+			m_tcpStatusLoop.Create();
 			m_tcpStatusThread.Start([this, sus = info.statusUpdateSeconds]() { ThreadStatus(sus); return 0; }, TC("UbaTcpStat"));
 		}
 	}
@@ -514,8 +514,8 @@ namespace uba
 		if (conn.threadedSendContext || m_useBlockingSockets)
 			return;
 		auto context = new ThreadedSendContext();
-		context->blockQueueEvent.Create(EventResetType_Manual);
-		context->handoffDrainEvent.Create(EventResetType_Manual);
+		context->blockQueueEvent.Create();
+		context->handoffDrainEvent.Create();
 		context->sendWakeupSocket = SocketCreateWakeupSocket();
 		context->thread.Start([this, connPtr = &conn] { ThreadSend(*connPtr); return 0; }, TC("UbaTcpSnd"));
 		conn.threadedSendContext = context;
@@ -695,7 +695,7 @@ namespace uba
 		{
 			if (skipCount-- > 0)
 				continue;
-			e.listening.Create(EventResetType_Manual);
+			e.listening.Create();
 			e.wakeupSocket = SocketCreateWakeupSocket();
 			e.thread.Start([this, &logger, &e]
 				{
@@ -1685,7 +1685,7 @@ namespace uba
 
 			SendBlock newBlock { (const u8*)b, u32(bufferLen), nullptr };
 
-			newBlock.sent.Create(EventResetType_Manual);
+			newBlock.sent.Create();
 
 			SCOPED_FUTEX(context->blockQueueLock, queueLock);
 			if (context->lastBlock)
@@ -1708,7 +1708,7 @@ namespace uba
 #if UBA_USE_OVERLAPPED_SEND
 		if (m_useOverlappedSend)
 		{
-			Event ev(EventResetType_Manual);
+			ManualResetEvent ev(EventCreate);
 
 			// Serialize WSASend calls, but do not hold the lock while the operation is pending. The result query
 			// below takes a shared lock so receive teardown cannot close and recycle the socket underneath it.

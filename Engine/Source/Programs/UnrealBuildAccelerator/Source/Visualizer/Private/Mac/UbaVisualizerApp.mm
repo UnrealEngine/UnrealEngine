@@ -923,7 +923,7 @@ namespace uba
 			StringBuffer<> title;
 			PostNewTitle(GetTitlePrefix(title).Appendf("Listening for new sessions on channel '%s'", channelName));
 
-			m_listenTimeout.Create(EventResetType_Auto);
+			m_listenTimeout.Create();
 
 			while (!m_listenDone)
 			{
@@ -976,7 +976,7 @@ namespace uba
 		}
 
 		VisualizerCanvasView* m_view;
-		Event m_listenTimeout;
+		AutoResetEvent m_listenTimeout;
 		Atomic<bool> m_listenDone;
 		Atomic<bool> m_traceRefreshPending = false;
 		Thread m_listenThread;

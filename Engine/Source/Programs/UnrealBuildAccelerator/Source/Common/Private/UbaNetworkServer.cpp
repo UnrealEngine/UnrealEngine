@@ -89,7 +89,7 @@ namespace uba
 
 	struct NetworkServer::WorkerContext
 	{
-		WorkerContext(NetworkServer& s) : server(s), workAvailable(EventResetType_Auto)
+		WorkerContext(NetworkServer& s) : server(s), workAvailable(EventCreate)
 		{
 			writeMemSize = server.m_sendSize;
 			writeMem = new u8[writeMemSize];
@@ -101,7 +101,7 @@ namespace uba
 		}
 
 		NetworkServer& server;
-		EventSlim workAvailable;
+		AutoResetEventSlim workAvailable;
 		u8* writeMem = nullptr;
 		u32 writeMemSize = 0;
 
@@ -222,7 +222,7 @@ namespace uba
 		,	m_backend(backend)
 		,	m_remoteSockAddr(remoteSockAddr)
 		,	m_cryptoKey(cryptoKey)
-		,	m_disconnectCallbackCalled(EventResetType_Manual)
+		,	m_disconnectCallbackCalled(EventCreate)
 		,	m_isUbaPeer(!isAccepted)
 		,	m_id(id)
 		,	m_backendConnection(backendConnection)
@@ -823,7 +823,7 @@ namespace uba
 		Guid m_cryptoIV;
 		Guid m_route;
 		u32 m_clientVersion = 0;
-		Event m_disconnectCallbackCalled;
+		ManualResetEvent m_disconnectCallbackCalled;
 		Atomic<bool> m_isUbaPeer; // outbound, or inbound and identified itself through a plausible version or a full crypto handshake
 		u8 m_handshakeFirstByte = 0;
 		Atomic<int> m_refCount = 2; // Starts at 2: Disconnect() drops the connection ref, TestDisconnect() drops the guard ref on its way out.
@@ -1299,7 +1299,7 @@ namespace uba
 				return false;
 		}
 
-		Event done(EventResetType_Manual);
+		ManualResetEvent done(EventCreate);
 		bool success = false;
 
 		m_addConnections.emplace_back([this, &success , &done, &backend, ip2 = TString(ip), port, cryptoKey]()
@@ -1885,7 +1885,7 @@ namespace uba
 				return worker;
 			
 			PopWorkerRequest req;
-			req.ev.Create(EventResetType_Manual);
+			req.ev.Create();
 
 			if (!m_firstRequest)
 				m_firstRequest = &req;

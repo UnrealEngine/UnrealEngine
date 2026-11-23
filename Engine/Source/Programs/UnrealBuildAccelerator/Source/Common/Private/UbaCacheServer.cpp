@@ -3071,8 +3071,8 @@ namespace uba
 
 		bool shouldSave = allowSave && (entriesAdded || deletedCasCount || deleteEntryCount || forceAllSteps);
 
-		Event saveCasEvent(EventResetType_Manual);
-		Event saveDbEvent(EventResetType_Manual);
+		ManualResetEvent saveCasEvent(EventCreate);
+		ManualResetEvent saveDbEvent(EventCreate);
 		if (shouldSave)
 		{
 			m_server.AddWork([&](const WorkContext&) { m_storage.SaveCasTable(false, false); saveCasEvent.Set(); }, 1, TC("SaveCas"));

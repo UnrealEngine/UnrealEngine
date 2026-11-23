@@ -11,7 +11,7 @@ namespace uba
 {
 	struct BottleneckTicket
 	{
-		Event ev;
+		AutoResetEvent ev;
 		BottleneckTicket* next = nullptr;
 	};
 
@@ -35,7 +35,7 @@ namespace uba
 			m_last = &ticket;
 
 			if (!ticket.ev.IsCreated())
-				ticket.ev.Create(EventResetType_Auto);
+				ticket.ev.Create();
 
 			lock.Leave();
 

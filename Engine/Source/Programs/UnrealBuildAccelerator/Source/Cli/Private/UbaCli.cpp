@@ -141,7 +141,7 @@ namespace uba
 
 	StorageServer* g_storageServer;
 	Atomic<bool> g_cacheProxyMode;
-	Event g_cacheProxyExit(EventResetType_Manual);
+	ManualResetEvent g_cacheProxyExit(EventCreate);
 
 	void CtrlBreakPressed()
 	{
@@ -1877,7 +1877,7 @@ namespace uba
 			bool success = true;
 			Atomic<u32> counter = 0;
 			Atomic<u32> queuedFinishedCount = 0;
-			Event finished(EventResetType_Manual);
+			ManualResetEvent finished(EventCreate);
 
 			CacheClient* cacheClients[] = { cacheClient };
 			SchedulerCreateInfo info(sessionServer);

@@ -83,7 +83,7 @@ namespace uba
 		TString m_zone;
 
 		ReaderWriterLock m_localStorageFilesLock;
-		struct LocalFile { CasEntry casEntry; TString fileName; Event hasBeenSent; LocalFile() : casEntry(CasKeyZero) {} };
+		struct LocalFile { CasEntry casEntry; TString fileName; ManualResetEvent hasBeenSent; LocalFile() : casEntry(CasKeyZero) {} };
 		UnorderedMap<CasKey, LocalFile> m_localStorageFiles;
 
 		Futex m_sendOneAtTheTimeLock;

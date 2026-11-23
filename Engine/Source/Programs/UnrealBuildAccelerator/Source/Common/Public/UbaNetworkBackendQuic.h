@@ -77,7 +77,7 @@ namespace uba
 			HQUIC connectionHandle;
 			AtomicU64 refCount;
 			UnorderedMap<HQUIC, Stream> recvStreams;
-			Event ready;
+			ManualResetEvent ready;
 			AtomicU64 streamHandleIt;
 			bool connected = false;
 

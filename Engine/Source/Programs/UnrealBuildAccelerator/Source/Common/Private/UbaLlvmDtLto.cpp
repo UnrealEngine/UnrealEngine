@@ -610,11 +610,11 @@ namespace uba
 		if (producer && !producer->WriteFilesToDisk())
 			return logger.Error(TC("Failed to flush linker outputs before LLVM DTLTO jobs from %s"), jsonFile.data);
 
-		Event done(EventResetType_Manual);
+		ManualResetEvent done(EventCreate);
 		struct Context
 		{
 			Logger& logger;
-			Event& done;
+			ManualResetEvent& done;
 			Atomic<u32> counter;
 			Atomic<bool> success = true;
 		} context { logger, done, u32(commands.size()) }; // Seeded up front: an early exit must not drain the counter while later commands are still being enqueued

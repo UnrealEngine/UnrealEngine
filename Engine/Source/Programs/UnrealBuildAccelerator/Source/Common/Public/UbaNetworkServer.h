@@ -234,7 +234,7 @@ namespace uba
 
 		struct PopWorkerRequest
 		{
-			EventSlim ev;
+			ManualResetEventSlim ev;
 			PopWorkerRequest* next = nullptr;
 			Worker* worker = nullptr;
 		};

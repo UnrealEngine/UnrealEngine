@@ -347,7 +347,7 @@ namespace uba
 		Futex m_fileMappingsThatCanBeFreedLock;
 		UnorderedMap<StringKey, u64> m_fileMappingsThatCanBeFreed;
 		Thread m_fileMappingGcThread;
-		Event m_fileMappingGcDone;
+		ManualResetEvent m_fileMappingGcDone;
 
 		static constexpr u64 NameToHashMemSize = 48*1024*1024;
 		MemoryBlock m_nameToHashTableMem;

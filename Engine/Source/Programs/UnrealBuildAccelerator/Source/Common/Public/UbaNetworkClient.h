@@ -114,7 +114,7 @@ namespace uba
 		Atomic<u64> m_recvBytes = 0;
 		Atomic<u32> m_recvCount = 0;
 		Atomic<bool> m_isDisconnecting = false;
-		Event m_disconnectFinished{EventResetType_Manual};
+		ManualResetEvent m_disconnectFinished{EventCreate};
 		Futex m_listenersLock;
 		struct Listener { NetworkBackend* backend; u16 port; };
 		Vector<Listener> m_listeners;
@@ -127,9 +127,9 @@ namespace uba
 		Futex m_serverUidLock;
 		Guid m_serverUid;
 
-		Event m_isConnected;
-		Event m_isOrWasConnected;
-		Event m_isOrWasConnecting;
+		ManualResetEvent m_isConnected;
+		ManualResetEvent m_isOrWasConnected;
+		ManualResetEvent m_isOrWasConnecting;
 		Atomic<u32> m_connectionCount = 0;
 		bool m_useMessagePriority;
 		bool m_useThreadedSend;

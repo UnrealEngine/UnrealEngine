@@ -42,7 +42,7 @@ namespace uba
 {
 	Atomic<bool> g_shouldExit = false;
 	Atomic<bool> g_ctrlBreakPressed = false;
-	Event g_processStateChanged(EventResetType_Auto);
+	AutoResetEvent g_processStateChanged(EventCreate);
 
 	void CtrlBreakPressed()
 	{
@@ -380,7 +380,7 @@ namespace uba
 		Scheduler* schedulerPtr = nullptr;
 		u32 cacheBucketId = 0;
 		bool forceRemote = UBA_FORCE_REMOTE;
-		Event readyToSchedule(EventResetType_Manual);
+		ManualResetEvent readyToSchedule(EventCreate);
 
 		Atomic<bool> parserSuccess = true;
 

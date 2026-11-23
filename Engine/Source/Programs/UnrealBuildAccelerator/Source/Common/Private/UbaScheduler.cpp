@@ -197,7 +197,7 @@ namespace uba
 	,	m_maxLocalProcessors(info.maxLocalProcessors != ~0u ? info.maxLocalProcessors : GetLogicalProcessorCount())
 	,	m_maxRacingWeight(float(info.maxRacingPercent)*float(m_maxLocalProcessors)/100.0f)
 	,	m_maxParallelCacheQueries(Max(info.maxParallelCacheQueries, 4u))
-	,	m_updateThreadWakeup(EventResetType_Auto)
+	,	m_updateThreadWakeup(EventCreate)
 	,	m_enableProcessReuse(info.enableProcessReuse)
 	,	m_forceRemote(info.forceRemote)
 	,	m_forceNative(info.forceNative)
@@ -282,7 +282,7 @@ namespace uba
 
 		if (m_maxRacingWeight != 0)
 		{
-			m_racingThreadEvent.Create(EventResetType_Manual);
+			m_racingThreadEvent.Create();
 			m_racingThread.Start([this]() { ThreadRacingCheckLoop(); return 0; }, TC("UbaSchedRacing"));
 		}
 
@@ -2161,7 +2161,7 @@ namespace uba
 		return true;
 	}
 
-	u32 Scheduler::TakeAssignedEntry(ExitProcessInfo& info, Event* waitEvent)
+	u32 Scheduler::TakeAssignedEntry(ExitProcessInfo& info, AutoResetEvent* waitEvent)
 	{
 		SCOPED_FUTEX(m_idleReuseLock, lock);
 		u32 assigned = info.assignedIndex;
@@ -2271,9 +2271,9 @@ namespace uba
 		bool firstWait = true;
 
 		// Local work is assigned to this process by the placement that also starts new processes, which signals here
-		Event assignedEvent;
+		AutoResetEvent assignedEvent;
 		if (isLocal)
-			assignedEvent.Create(EventResetType_Auto);
+			assignedEvent.Create();
 		auto clearAssignedEvent = MakeGuard([&]() { if (isLocal) { SCOPED_FUTEX(m_idleReuseLock, lock); ei->assignedEvent = nullptr; } });
 
 		while (true)

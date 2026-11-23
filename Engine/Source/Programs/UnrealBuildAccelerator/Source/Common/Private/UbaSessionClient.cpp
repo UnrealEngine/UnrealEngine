@@ -79,7 +79,7 @@ namespace uba
 		bool& outShouldExit;
 		NextProcessInfo& outNextProcess;
 		GetNextEntry* next;
-		Event done;
+		ManualResetEvent done;
 	};
 
 	SessionClient::SessionClient(const SessionClientCreateInfo& info)
@@ -87,7 +87,7 @@ namespace uba
 	,	m_client(info.client)
 	,	m_name(info.name.data)
 	,	m_terminationTime(~0ull)
-	,	m_waitToSendEvent(EventResetType_Auto)
+	,	m_waitToSendEvent(EventCreate)
 	{
 		m_maxProcessCount = info.maxProcessCount;
 		m_dedicated = info.dedicated;
@@ -179,7 +179,7 @@ namespace uba
 			m_loopThread.Wait();
 	}
 
-	bool SessionClient::Wait(u32 milliseconds, Event* wakeupEvent)
+	bool SessionClient::Wait(u32 milliseconds, AutoResetEvent* wakeupEvent)
 	{
 		return m_loopThread.Wait(milliseconds, wakeupEvent);
 	}
@@ -1402,7 +1402,7 @@ namespace uba
 
 	struct SessionClient::ActiveUpdateDirectoryEntry
 	{
-		Event done;
+		ManualResetEvent done;
 		u32 readPos = 0;
 		ActiveUpdateDirectoryEntry* prev = nullptr;
 		ActiveUpdateDirectoryEntry* next = nullptr;
@@ -1416,7 +1416,7 @@ namespace uba
 				item.next->prev = &item;
 			item.readPos = readPos;
 			first = &item;
-			item.done.Create(EventResetType_Manual);
+			item.done.Create();
 
 			lock.Leave();
 			bool res = item.done.IsSet(5*60*1000);
@@ -2069,9 +2069,9 @@ namespace uba
 
 		struct Response
 		{
-			Event done;
+			ManualResetEvent done;
 			u64 time;
-		} response{EventResetType_Manual, 0};
+		} response{EventCreate, 0};
 
 		auto doneFunc = [](bool error, void* userData)
 			{
@@ -2919,13 +2919,13 @@ namespace uba
 
 		struct Entry
 		{
-			Entry(NetworkClient& c, BinaryWriter& w, u8* d) : msg(c, ServiceId, SessionMessageType_SpeedTest, w), ev(EventResetType_Manual), reader(d) {}
+			Entry(NetworkClient& c, BinaryWriter& w, u8* d) : msg(c, ServiceId, SessionMessageType_SpeedTest, w), ev(EventCreate), reader(d) {}
 			NetworkMessage msg;
-			EventSlim ev;
+			ManualResetEventSlim ev;
 			BinaryReader reader;
 		};
 
-		Event logLoop(EventResetType_Manual);
+		ManualResetEvent logLoop(EventCreate);
 		Thread logThread([&]()
 			{
 				u64 startTime = GetTime();
@@ -2984,7 +2984,7 @@ namespace uba
 			StackBinaryWriter<16> writer;
 			auto& entry = *new (entries[entryIndex].data) Entry(m_client, writer, dest + (SendMaxSize - 10) * entryIndex);
 			writer.WriteByte(0);
-			if (!entry.msg.SendAsync(entry.reader, [](bool err, void* userData) { ((EventSlim*)userData)->Set(); }, & entry.ev))
+			if (!entry.msg.SendAsync(entry.reader, [](bool err, void* userData) { ((ManualResetEventSlim*)userData)->Set(); }, & entry.ev))
 				break;
 
 			++entryCounter;
@@ -3178,7 +3178,7 @@ namespace uba
 		GetNextEntry entry { pi.m_id, outNewProcess, outShouldExit, outNextProcess };
 		entry.next = m_firstGetNextEntry;
 		m_firstGetNextEntry = &entry;
-		entry.done.Create(EventResetType_Manual);
+		entry.done.Create();
 		lock.Leave();
 
 		// Wait for main loop to set event (or timeout)

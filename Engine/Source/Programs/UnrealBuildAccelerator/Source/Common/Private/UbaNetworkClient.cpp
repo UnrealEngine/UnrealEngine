@@ -26,11 +26,11 @@ namespace uba
 
 	struct NetworkClient::Connection
 	{
-		Connection(NetworkClient& o) : owner(o), disconnectedEvent(EventResetType_Manual) {}
+		Connection(NetworkClient& o) : owner(o), disconnectedEvent(EventCreate) {}
 		NetworkClient& owner;
 		void* backendConnection = nullptr;
 		Atomic<u32> connected = 0;
-		Event disconnectedEvent;
+		ManualResetEvent disconnectedEvent;
 		NetworkBackend* backend = nullptr;
 		Guid cryptoIV;
 
@@ -62,16 +62,16 @@ namespace uba
 		bool asynchronous;
 		bool firstConnection = false;
 		Atomic<u8> error = 255;
-		Event done{EventResetType_Manual};
+		ManualResetEvent done{EventCreate};
 	};
 
 	NetworkClient::NetworkClient(bool& outCtorSuccess, const NetworkClientCreateInfo& info, const tchar* name)
 	: WorkManagerImpl(info.workerCount == ~0u ? GetLogicalProcessorCount() : info.workerCount, TC("UbaWrk/NetClnt"))
 	,	m_logWriter(info.logWriter)
 	,	m_logger(info.logWriter, SetGetPrefix(name))
-	,	m_isConnected(EventResetType_Manual)
-	,	m_isOrWasConnected(EventResetType_Manual)
-	,	m_isOrWasConnecting(EventResetType_Manual)
+	,	m_isConnected(EventCreate)
+	,	m_isOrWasConnected(EventCreate)
+	,	m_isOrWasConnecting(EventCreate)
 	{
 		outCtorSuccess = true;
 
@@ -1052,14 +1052,14 @@ namespace uba
 		message.m_cryptoIV = connection.cryptoIV;
 
 		u16 messageId = 0;
-		EventSlim gotResponse;
+		ManualResetEventSlim gotResponse;
 
 
 		if (response)
 		{
 			if (!async)
 			{
-				if (!gotResponse.Create(EventResetType_Manual))
+				if (!gotResponse.Create())
 				{
 					m_logger.Error(TC("Failed to create event, this should not happen?!?"));
 					message.m_error = 13;
@@ -1089,7 +1089,7 @@ namespace uba
 					{
 						UBA_ASSERT(!message.m_doneFunc);
 						message.m_doneUserData = &gotResponse;
-						message.m_doneFunc = [](bool error, void* userData) { ((EventSlim*)userData)->Set(); };
+						message.m_doneFunc = [](bool error, void* userData) { ((ManualResetEventSlim*)userData)->Set(); };
 					}
 					break;
 				}

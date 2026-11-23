@@ -1697,10 +1697,10 @@ namespace uba
 
 		struct Entry
 		{
-			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventResetType_Manual) {}
+			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventCreate) {}
 			NetworkMessage message;
 			BinaryReader reader;
-			EventSlim done;
+			ManualResetEventSlim done;
 		};
 
 		bool success = true;
@@ -1713,7 +1713,7 @@ namespace uba
 			e.message.Init(m_client, CacheServiceId, messageType, writer, HasPriority);
 			writer.Write7BitEncoded(MakeId(bucketId));
 			writer.WriteU32(tableSize + i*messageFetchSize);
-			if (e.message.SendAsync(e.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &e.done))
+			if (e.message.SendAsync(e.reader, [](bool error, void* userData) { ((ManualResetEventSlim*)userData)->Set(); }, &e.done))
 				continue;
 			entries.pop_back();
 			success = false;

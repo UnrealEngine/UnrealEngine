@@ -73,7 +73,7 @@ namespace uba
 			if (!networkClient->Connect(*networkBackend, m_host.c_str(), m_port))
 				return false;
 
-			m_loopDone.Create(EventResetType_Manual);
+			m_loopDone.Create();
 			if (sessionClient)
 			{
 				m_loop.Start([this]()
@@ -158,7 +158,7 @@ namespace uba
 		StorageProxy* proxyStorage = nullptr;
 		TString serverPrefix;
 
-		Event m_loopDone;
+		ManualResetEvent m_loopDone;
 		Thread m_loop;
 	};
 }

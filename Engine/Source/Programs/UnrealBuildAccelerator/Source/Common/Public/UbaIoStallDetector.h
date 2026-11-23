@@ -35,7 +35,7 @@ namespace uba
 		void ThreadWatchdogLoop();
 
 		Thread m_thread;
-		Event m_loopEvent;
+		ManualResetEvent m_loopEvent;
 		Atomic<bool> m_started;
 		Atomic<u64> m_currentStallStart;
 		Atomic<u64> m_lastStallEnd;

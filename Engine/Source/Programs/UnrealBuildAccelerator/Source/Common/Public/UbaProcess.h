@@ -211,7 +211,7 @@ namespace uba
 		const tchar* m_realWorkingDir = nullptr;
 		u64 m_startTime = 0;
 		u64 m_exitTime = 0;
-		Event m_waitForParent;
+		ManualResetEvent m_waitForParent;
 		Futex m_logLinesLock;
 		Vector<ProcessLogLine> m_logLines;
 		Vector<u8> m_trackedInputs;
@@ -230,7 +230,7 @@ namespace uba
 		Futex m_usedFileMappingsLock;
 		UnorderedMap<StringKey, UsedFileMapping> m_usedFileMappings;
 
-		Event m_messageThreadDone;
+		ManualResetEvent m_messageThreadDone;
 		Thread* m_messageThread = nullptr;
 
 		u8 m_extractExportsVersion = 0; // .exi format version requested by /extractexports<N>; 0 = no extraction

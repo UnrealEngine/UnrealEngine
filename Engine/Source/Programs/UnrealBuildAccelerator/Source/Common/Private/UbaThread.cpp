@@ -174,7 +174,7 @@ namespace uba
 #else
 		int err = 0;
 
-		m_finished.Create(EventResetType_Manual);
+		m_finished.Create();
 		static_assert(sizeof(pthread_t) <= sizeof(m_handle), "");
 		auto& pth = *(pthread_t*)&m_handle;
 
@@ -234,7 +234,7 @@ namespace uba
 		#endif
 	}
 
-	bool Thread::Wait(u32 milliseconds, Event* wakeupEvent)
+	bool Thread::Wait(u32 milliseconds, AutoResetEvent* wakeupEvent)
 	{
 		SCOPED_READ_LOCK(m_funcLock, readLock);
 		if (!m_handle)
@@ -385,7 +385,7 @@ namespace uba
 		// TODO: None of these approaches work.
 		// signal path will break if thread is in certain system calls.. and ptrace does not work either :-/
 
-		static Event s_ev(EventResetType_Auto);
+		static AutoResetEvent s_ev(EventCreate);
 		static const TraverseThreadFunc* s_func;
 		s_func = &func;
 

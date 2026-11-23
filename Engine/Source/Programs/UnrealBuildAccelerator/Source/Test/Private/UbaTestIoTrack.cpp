@@ -418,7 +418,7 @@ namespace uba
 		const tchar* m_expectedDesc;
 		Atomic<bool> m_done = false;
 		Atomic<bool> m_seen = false;
-		Event m_started{EventResetType_Manual};
+		ManualResetEvent m_started{EventCreate};
 		Thread m_thread;
 	};
 

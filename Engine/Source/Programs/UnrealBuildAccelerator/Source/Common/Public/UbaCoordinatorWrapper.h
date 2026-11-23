@@ -134,7 +134,7 @@ namespace uba
 				return false;
 			if (m_loopCoordinator.IsCreated())
 				return false;
-			m_loopCoordinator.Create(EventResetType_Manual);
+			m_loopCoordinator.Create();
 			m_coordinatorThread.Start([this, mcc = maxCoreCount]() { ThreadUpdate(mcc); return 0; }, TC("UbaCoordWrap"));
 			return true;
 		}
@@ -185,7 +185,7 @@ namespace uba
 		Scheduler* m_scheduler = nullptr;
 		UbaDestroyCoordinatorFunc* m_destroyCoordinator = nullptr;
 		UbaSetCoordinatorDemandWeightsFunc* m_setDemandWeights = nullptr;
-		Event m_loopCoordinator;
+		ManualResetEvent m_loopCoordinator;
 		Thread m_coordinatorThread;
 		u32 m_traceRow = 0;
 	};

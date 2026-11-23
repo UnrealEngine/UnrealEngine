@@ -21,13 +21,16 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class Event
+	enum EventCreateType : u8
+	{
+		EventCreate,
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	class EventBase
 	{
 	public:
-		Event() = default;
-		Event(EventResetType resetType);
-		~Event();
-		bool Create(EventResetType resetType);
 		void Destroy();
 		void Set();
 		void Reset();
@@ -36,10 +39,34 @@ namespace uba
 		void* GetHandle();
 		static bool IsNative();
 		static void ClearCache();
+	protected:
+		EventBase() = default;
+		~EventBase();
+		bool Create(EventResetType resetType);
 	private:
 		void* m_impl = nullptr;
-		Event(const Event&) = delete;
-		void operator=(const Event&) = delete;
+		EventBase(const EventBase&) = delete;
+		void operator=(const EventBase&) = delete;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	// Stays set until Reset. Set wakes all waiters.
+	class ManualResetEvent : public EventBase
+	{
+	public:
+		ManualResetEvent() = default;
+		ManualResetEvent(EventCreateType) { Create(); }
+		bool Create() { return EventBase::Create(EventResetType_Manual); }
+	};
+
+	// Each Set lets one IsSet through, which resets the event.
+	class AutoResetEvent : public EventBase
+	{
+	public:
+		AutoResetEvent() = default;
+		AutoResetEvent(EventCreateType) { Create(); }
+		bool Create() { return EventBase::Create(EventResetType_Auto); }
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -78,8 +105,10 @@ namespace uba
 namespace uba
 {
 	#if PLATFORM_WINDOWS
-	using EventSlim = EventWaitOnAddress;
+	using ManualResetEventSlim = ManualResetEventWaitOnAddress;
+	using AutoResetEventSlim = AutoResetEventWaitOnAddress;
 	#else
-	using EventSlim = Event;
+	using ManualResetEventSlim = ManualResetEvent;
+	using AutoResetEventSlim = AutoResetEvent;
 	#endif
 }

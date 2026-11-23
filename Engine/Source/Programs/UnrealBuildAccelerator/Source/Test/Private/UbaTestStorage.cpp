@@ -29,8 +29,8 @@ namespace uba
 		CHECK_TRUE(CreateTestFile(sourceFile, logger, rootDir, TCV("source.bin"), contents));
 		StringKey sourceKey = CaseInsensitiveFs ? ToStringKeyLower(sourceFile) : ToStringKey(sourceFile);
 
-		Event deleteStarted(EventResetType_Auto);
-		Event deleteFinished(EventResetType_Auto);
+		AutoResetEvent deleteStarted(EventCreate);
+		AutoResetEvent deleteFinished(EventCreate);
 		Atomic<bool> stop = false;
 		Thread deleteThread([&]() -> u32
 			{

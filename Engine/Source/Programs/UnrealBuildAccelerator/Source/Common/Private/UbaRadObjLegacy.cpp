@@ -1160,14 +1160,14 @@ namespace uba::radobjlegacy
 					explicit SegmentEvents(u32 count) : count(count)
 					{
 						#if PLATFORM_WINDOWS
-						events = new EventSlim[count];
+						events = new ManualResetEventSlim[count];
 						#else
-						events = static_cast<EventSlim*>(aligned_alloc(alignof(EventSlim), sizeof(EventSlim) * count));
+						events = static_cast<ManualResetEventSlim*>(aligned_alloc(alignof(ManualResetEventSlim), sizeof(ManualResetEventSlim) * count));
 						for (u32 i = 0; i != count; ++i)
-							new (events + i) EventSlim();
+							new (events + i) ManualResetEventSlim();
 						#endif
 						for (u32 i = 0; i != count; ++i)
-							events[i].Create(EventResetType_Manual);
+							events[i].Create();
 					}
 
 					~SegmentEvents()
@@ -1176,12 +1176,12 @@ namespace uba::radobjlegacy
 						delete[] events;
 						#else
 						for (u32 i = 0; i != count; ++i)
-							events[i].~EventSlim();
+							events[i].~ManualResetEventSlim();
 						aligned_free(events);
 						#endif
 					}
 
-					EventSlim* events;
+					ManualResetEventSlim* events;
 					u32 count;
 				};
 

@@ -244,7 +244,7 @@ namespace uba
 		ReaderWriterLock m_commonKnownInputEntriesLock;
 		Vector<KnownInput> m_commonKnownInputEntries;
 		Atomic<u32> m_commonKnownInputsLeft = 0;
-		Event m_commonKnownInputsDone;
+		ManualResetEvent m_commonKnownInputsDone;
 		bool m_commonKnownInputsStarted = false;
 
 		struct CustomCasKey

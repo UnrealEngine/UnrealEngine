@@ -33,7 +33,7 @@ namespace uba
 	struct SessionServer::RacingProcessExitInfo
 	{
 		SessionServer* server;
-		EventSlim allowedToExit;
+		ManualResetEventSlim allowedToExit;
 		ProcessHandle remoteProcess;
 		ProcessStartInfo::ExitedCallback* exitedFunc;
 	};
@@ -45,7 +45,7 @@ namespace uba
 		:	m_server(server)
 		,	m_startInfo(si)
 		,	m_processId(processId)
-		,	m_done(EventResetType_Manual)
+		,	m_done(EventCreate)
 		{
 			m_startInfo.weight = weight_;
 			m_radObj = Contains(m_startInfo.arguments, TC("/radobj"), true);
@@ -136,7 +136,7 @@ namespace uba
 		u64 m_processorTime = 0;
 		u64 m_wallTime = 0;
 		u64 m_peakMemory = 0;
-		Event m_done;
+		ManualResetEvent m_done;
 		Vector<ProcessLogLine> m_logLines;
 		Futex m_receivedFilesLock;
 		Vector<ReceivedFile> m_receivedFiles;
@@ -164,7 +164,7 @@ namespace uba
 
 		KnownInput* m_knownInputs = nullptr;
 		u32 m_knownInputsCount = 0;
-		Event m_knownInputsDone;
+		ManualResetEvent m_knownInputsDone;
 
 		ReaderWriterLock m_writtenFilesLock;
 		UnorderedMap<TString, CasKey> m_writtenFiles;
@@ -459,7 +459,7 @@ namespace uba
 		rpi->server = this;
 		rpi->remoteProcess = std::move(remoteHandle);
 		rpi->exitedFunc = psi.exitedFunc;
-		rpi->allowedToExit.Create(EventResetType_Manual);
+		rpi->allowedToExit.Create();
 
 		psi.exitedFunc = [](void* userData, const ProcessHandle& h, ProcessExitedResponse& r)
 			{
@@ -526,7 +526,7 @@ namespace uba
 		if (m_commonKnownInputsStarted || m_commonKnownInputs.empty())
 			return;
 		m_commonKnownInputsStarted = true;
-		m_commonKnownInputsDone.Create(EventResetType_Manual);
+		m_commonKnownInputsDone.Create();
 		u32 inputCount = u32(m_commonKnownInputs.size());
 		m_commonKnownInputEntries.reserve(inputCount);
 		m_commonKnownInputsLeft = inputCount;
@@ -617,7 +617,7 @@ namespace uba
 
 		if (knownInputsCount)
 		{
-			remoteProcess->m_knownInputsDone.Create(EventResetType_Manual);
+			remoteProcess->m_knownInputsDone.Create();
 
 
 			auto kiBegin = (const tchar*)knownInputs;

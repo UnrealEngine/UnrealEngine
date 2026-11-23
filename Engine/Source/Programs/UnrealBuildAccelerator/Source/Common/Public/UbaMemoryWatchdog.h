@@ -223,7 +223,7 @@ namespace uba
 		Atomic<bool> m_enabled = false;
 		bool m_started = false;
 		Atomic<bool> m_delaySpawning = false;
-		Event m_threadEvent;
+		ManualResetEvent m_threadEvent;
 		Thread m_thread;
 		MemoryWatchdogHooks m_hooks;
 		TString m_trackTablePath;

@@ -193,9 +193,24 @@ namespace uba
 
 	UBA_TEST(Basic, Events)
 	{
-		Event ev;
-		CHECK_TRUEF(ev.Create(EventResetType_Manual), TC("Failed to create event"));
+		ManualResetEvent ev;
+		CHECK_TRUEF(ev.Create(), TC("Failed to create event"));
 		CHECK_TRUE(TestEventsImpl(logger, testRootDir, ev, ev));
+		CHECK_TRUEF(ev.IsSet(0), TC("Manual reset event was reset by a wait"));
+
+		ManualResetEventSlim slimEv(EventCreate);
+		slimEv.Set();
+		CHECK_TRUEF(slimEv.IsSet(0) && slimEv.IsSet(0), TC("Manual reset slim event was reset by a wait"));
+
+		AutoResetEvent autoEv(EventCreate);
+		autoEv.Set();
+		CHECK_TRUEF(autoEv.IsSet(0), TC("Auto reset event was not set"));
+		CHECK_TRUEF(!autoEv.IsSet(0), TC("Auto reset event was still set after a wait consumed it"));
+
+		AutoResetEventSlim autoSlimEv(EventCreate);
+		autoSlimEv.Set();
+		CHECK_TRUEF(autoSlimEv.IsSet(0), TC("Auto reset slim event was not set"));
+		CHECK_TRUEF(!autoSlimEv.IsSet(0), TC("Auto reset slim event was still set after a wait consumed it"));
 		return true;
 	}
 
@@ -1312,7 +1327,7 @@ namespace uba
 		return true;
 	}
 
-	UBA_NOINLINE void TestFunctionForThread(Event& ev1, Event& traverseDone)
+	UBA_NOINLINE void TestFunctionForThread(ManualResetEvent& ev1, ManualResetEvent& traverseDone)
 	{
 		ev1.Set();
 		traverseDone.IsSet();
@@ -1320,9 +1335,9 @@ namespace uba
 
 	UBA_TEST(Basic, Threads)
 	{
-		Event traverseDone(EventResetType_Manual);
+		ManualResetEvent traverseDone(EventCreate);
 
-		Event ev1(EventResetType_Manual);
+		ManualResetEvent ev1(EventCreate);
 		Thread t1([&]()
 			{
 				TestFunctionForThread(ev1, traverseDone);
@@ -1330,7 +1345,7 @@ namespace uba
 			});
 		ev1.IsSet();
 
-		Event ev2(EventResetType_Manual);
+		ManualResetEvent ev2(EventCreate);
 		Thread t2([&]()
 			{
 				TestFunctionForThread(ev2, traverseDone);

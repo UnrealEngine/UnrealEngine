@@ -118,7 +118,7 @@ namespace uba
 				u64 fileSize = 0;
 				Atomic<bool> error = false;
 				Vector<CasKey> keys;
-				EventSlim done;
+				ManualResetEventSlim done;
 			};
 
 			u32 workCount = u32((source.size + BufferSlotSize - 1) / BufferSlotSize);
@@ -128,7 +128,7 @@ namespace uba
 			rec->workCount = workCount;
 			rec->fileSize = source.size;
 			rec->keys.resize(workCount);
-			rec->done.Create(EventResetType_Manual);
+			rec->done.Create();
 
 			auto work = [rec](const WorkContext& context)
 			{
@@ -209,10 +209,10 @@ namespace uba
 
 		struct Entry
 		{
-			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventResetType_Manual) {}
+			Entry(u8* slot, u32 i, u32 messageMaxSize) : reader(slot + i * messageMaxSize, 0, SendMaxSize), done(EventCreate) {}
 			NetworkMessage message;
 			BinaryReader reader;
-			EventSlim done;
+			ManualResetEventSlim done;
 		};
 
 		u64 sendCountCapacity = capacity / messageMaxSize;
@@ -250,7 +250,7 @@ namespace uba
 			for (u32 i=0; i!=sendCount; ++i)
 			{
 				auto& entry = *new (entries + i) Entry(slot, i, messageMaxSize);
-				entry.message.InitReceive(client, entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done);
+				entry.message.InitReceive(client, entry.reader, [](bool error, void* userData) { ((ManualResetEventSlim*)userData)->Set(); }, &entry.done);
 			}
 			NetworkMessage* responseMessages[256];
 			u32 batchSize = fetchSegmentsBatchCount; // >1 = hard set batch size
@@ -292,7 +292,7 @@ namespace uba
 				entry.message.Init(client, StorageServiceId, StorageMessageType_FetchSegment, writer);
 				writer.WriteU16(fetchId);
 				writer.WriteU32(readIndex + i + 1);
-				if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((EventSlim*)userData)->Set(); }, &entry.done))
+				if (entry.message.SendAsync(entry.reader, [](bool error, void* userData) { ((ManualResetEventSlim*)userData)->Set(); }, &entry.done))
 					continue;
 				error = entry.message.GetError();
 				entry.~Entry();
@@ -1352,11 +1352,11 @@ namespace uba
 				// For some very unknown reason ASAN on linux triggers on the "new[]" call when doing delete[]
 				// while doing it manually works properly. Will stop investigating this and move on
 				#if PLATFORM_WINDOWS
-				events = new EventSlim[workCount];
+				events = new ManualResetEventSlim[workCount];
 				#else
-				events = (EventSlim*)aligned_alloc(alignof(EventSlim), sizeof(EventSlim)*workCount);
+				events = (ManualResetEventSlim*)aligned_alloc(alignof(ManualResetEventSlim), sizeof(ManualResetEventSlim)*workCount);
 				for (auto i=0;i!=workCount; ++i)
-					new (events + i) EventSlim();
+					new (events + i) ManualResetEventSlim();
 				#endif
 			}
 			~WorkRec()
@@ -1365,7 +1365,7 @@ namespace uba
 				delete[] events;
 				#else
 				for (auto i=0;i!=workCount; ++i)
-					events[i].~EventSlim();
+					events[i].~ManualResetEventSlim();
 				aligned_free(events);
 				#endif
 			}
@@ -1374,7 +1374,7 @@ namespace uba
 			BufferCache* bufferSlots;
 			Atomic<u64> refCount;
 			Atomic<u64> compressCounter = 0;
-			EventSlim* events;
+			ManualResetEventSlim* events;
 			const u8* uncompressedData = nullptr;
 			const SharedMemoryBuffer* readBuffer = nullptr;
 			const tchar* fileBackedHint = nullptr;
@@ -1401,7 +1401,7 @@ namespace uba
 		rec.casCompressionLevel = m_casCompressionLevel;
 
 		for (u32 i=0; i!=workCount; ++i)
-			rec.events[i].Create(EventResetType_Manual);
+			rec.events[i].Create();
 
 		TimerScope cts(m_stats.compressWrite);
 
@@ -1727,7 +1727,7 @@ namespace uba
 				u64 decompressedSize = 0;
 				u64 decompressedLeft = 0;
 				u64 written = 0;
-				EventSlim done;
+				ManualResetEventSlim done;
 				Atomic<bool> error = false;
 			};
 
@@ -1739,7 +1739,7 @@ namespace uba
 			rec->writePos = writeData;
 			rec->decompressedSize = decompressedSize;
 			rec->decompressedLeft = decompressedSize;
-			rec->done.Create(EventResetType_Manual);
+			rec->done.Create();
 
 			auto work = [rec](const WorkContext&)
 				{

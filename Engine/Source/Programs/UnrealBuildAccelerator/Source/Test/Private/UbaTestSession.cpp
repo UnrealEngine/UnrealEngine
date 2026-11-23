@@ -1350,7 +1350,7 @@ namespace uba
 				info.maxLocalProcessors = 0;
 				Scheduler scheduler(info);
 
-				Event done(EventResetType_Manual);
+				ManualResetEvent done(EventCreate);
 				Atomic<u32> finished = 0;
 				Atomic<bool> failed = false;
 				scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)

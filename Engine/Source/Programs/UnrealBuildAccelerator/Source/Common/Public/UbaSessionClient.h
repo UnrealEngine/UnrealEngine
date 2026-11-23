@@ -46,7 +46,7 @@ namespace uba
 
 		bool Start();
 		void Stop(bool wait = true);
-		bool Wait(u32 milliseconds = 0xFFFFFFFF, Event* wakeupEvent = nullptr);
+		bool Wait(u32 milliseconds = 0xFFFFFFFF, AutoResetEvent* wakeupEvent = nullptr);
 		bool IsLoopActive() { return m_loop; } // False once session decided to shut down; Wait() may still block on teardown
 		void SendSummary(const Function<void(Logger&)>& extraInfo);
 		void SetIsTerminating(const tchar* reason = TC("Terminating"), u64 delayMs = 0); // Session stores pointer directly. Can't be temporary
@@ -186,7 +186,7 @@ namespace uba
 		ActiveUpdateDirectoryEntry* m_firstEmptyWait = nullptr;
 		ActiveUpdateDirectoryEntry* m_firstReadWait = nullptr;
 
-		Event m_waitToSendEvent;
+		AutoResetEvent m_waitToSendEvent;
 		Thread m_loopThread;
 		Atomic<bool> m_loop = true;
 		Atomic<bool> m_sendPing = false;

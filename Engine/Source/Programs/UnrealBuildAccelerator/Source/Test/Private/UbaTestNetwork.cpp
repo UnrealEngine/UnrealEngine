@@ -18,8 +18,8 @@ namespace uba
 	{
 		NetworkBackendTcp listener(logger.m_writer);
 		NetworkBackendTcp peer(logger.m_writer);
-		Event entered(EventResetType_Manual);
-		Event release(EventResetType_Manual);
+		ManualResetEvent entered(EventCreate);
+		ManualResetEvent release(EventCreate);
 		constexpr u16 port = 1243;
 		auto cleanup = MakeGuard([&]() { release.Set(); listener.StopListen(); });
 		CHECK_TRUE(listener.StartListen(logger, port, TC("127.0.0.1"), [&](void*, const sockaddr&)
@@ -227,8 +227,8 @@ namespace uba
 
 	UBA_TEST(Network, ClientServerPendingHandshake)
 	{
-		Event versionReceived(EventResetType_Manual);
-		Event disconnected(EventResetType_Manual);
+		ManualResetEvent versionReceived(EventCreate);
+		ManualResetEvent disconnected(EventCreate);
 		Atomic<bool> callbackSucceeded = false;
 		Atomic<u32> callbackCount = 0;
 		NetworkBackendTcp networkBackend(logger.m_writer);
@@ -264,7 +264,7 @@ namespace uba
 				stalledPeer.SetRecvCallbacks(connection, &versionReceived, sizeof(u32) + sizeof(Guid),
 					[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
 					{
-						((Event*)context)->Set(); // Deliberately withhold the server's handshake reply.
+						((ManualResetEvent*)context)->Set(); // Deliberately withhold the server's handshake reply.
 						return true;
 					}, nullptr, TC("TestReceiveVersion"));
 				return true;
@@ -293,7 +293,7 @@ namespace uba
 
 	UBA_TEST(Network, ClientServerPendingHandshakeShutdown)
 	{
-		Event versionReceived(EventResetType_Manual);
+		ManualResetEvent versionReceived(EventCreate);
 		NetworkBackendTcp networkBackend(logger.m_writer);
 		NetworkBackendTcp stalledPeers(logger.m_writer);
 		bool ctorSuccess = true;
@@ -312,7 +312,7 @@ namespace uba
 					stalledPeers.SetRecvCallbacks(connection, &versionReceived, sizeof(u32) + sizeof(Guid),
 						[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
 						{
-							((Event*)context)->Set();
+							((ManualResetEvent*)context)->Set();
 							return true;
 						}, nullptr, TC("TestReceiveVersion"));
 					return true;
@@ -330,7 +330,7 @@ namespace uba
 
 	UBA_TEST(Network, ClientServerFailedHandshakeThenCrypto)
 	{
-		Event handshakeReceived(EventResetType_Manual);
+		ManualResetEvent handshakeReceived(EventCreate);
 		NetworkBackendTcp networkBackend(logger.m_writer);
 		NetworkBackendTcp failedPeer(logger.m_writer);
 		constexpr u8 crypto[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
@@ -353,7 +353,7 @@ namespace uba
 				failedPeer.SetRecvCallbacks(connection, &handshakeReceived, 1,
 					[](void* context, const Guid&, u8*, void*&, u8*&, u32&)
 					{
-						((Event*)context)->Set();
+						((ManualResetEvent*)context)->Set();
 						return true;
 					}, nullptr, TC("TestHandshake"));
 				return true;
@@ -466,8 +466,8 @@ namespace uba
 			NetworkMessage msg(client, 1, SessionMessageType_Ping, writer);
 			writer.WriteU32(32);
 			StackBinaryReader<32> reader;
-			Event ev(EventResetType_Manual);
-			if (!msg.SendAsync(reader, [](bool error, void* userData) { ((Event*)userData)->Set(); }, &ev))
+			ManualResetEvent ev(EventCreate);
+			if (!msg.SendAsync(reader, [](bool error, void* userData) { ((ManualResetEvent*)userData)->Set(); }, &ev))
 				return logger.Error(TC("Failed to get message"));
 			ev.IsSet();
 			CHECK_TRUE(msg.ProcessAsyncResults(reader));
@@ -526,12 +526,12 @@ namespace uba
 
 	// Raw tcp peer that sends data, optionally closes, and keeps reading until the server closes so disconnected fires after the server's disconnect callback.
 	// disconnected must outlive probes, whose destructor can still run the disconnect callback.
-	static bool SendProbe(LoggerWithWriter& logger, NetworkBackendTcp& probes, u16 port, const void* data, u32 dataSize, bool close, Event* disconnected = nullptr)
+	static bool SendProbe(LoggerWithWriter& logger, NetworkBackendTcp& probes, u16 port, const void* data, u32 dataSize, bool close, ManualResetEvent* disconnected = nullptr)
 	{
 		void* probeConnection = nullptr;
 		if (!probes.Connect(logger, TC("127.0.0.1"), [&](void* connection, const sockaddr&, bool*)
 			{
-				probes.SetDisconnectCallback(connection, disconnected, [](void* context, const Guid&, void*) { if (context) ((Event*)context)->Set(); });
+				probes.SetDisconnectCallback(connection, disconnected, [](void* context, const Guid&, void*) { if (context) ((ManualResetEvent*)context)->Set(); });
 				probes.SetRecvCallbacks(connection, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return true; }, nullptr, TC("Probe"));
 				probeConnection = connection;
 				return true;
@@ -656,7 +656,7 @@ namespace uba
 	UBA_TEST(Network, UbaPeerVersionMismatchWarns)
 	{
 		WarningCountingLogWriter countingWriter(logger.m_writer);
-		Event disconnected(EventResetType_Manual);
+		ManualResetEvent disconnected(EventCreate);
 		NetworkBackendTcp serverBackend(countingWriter);
 		NetworkBackendTcp probes(logger.m_writer);
 		bool ctorSuccess = true;
@@ -678,9 +678,9 @@ namespace uba
 	UBA_TEST(Network, NonUbaPeersOnCryptoListener)
 	{
 		WarningCountingLogWriter countingWriter(logger.m_writer);
-		Event plainDisconnected(EventResetType_Manual);
-		Event wrongKeyDisconnected(EventResetType_Manual);
-		Event plainVersionDisconnected(EventResetType_Manual);
+		ManualResetEvent plainDisconnected(EventCreate);
+		ManualResetEvent wrongKeyDisconnected(EventCreate);
+		ManualResetEvent plainVersionDisconnected(EventCreate);
 		NetworkBackendTcp serverBackend(countingWriter);
 		NetworkBackendTcp probes(logger.m_writer);
 		NetworkBackendTcp gracefulProbes(GracefulProbeInfo(logger.m_writer));
@@ -851,14 +851,14 @@ namespace uba
 		info.forceBlockingSockets = true;
 		info.useOverlappedSend = false;
 		info.statusUpdateSeconds = 1;
-		Event disconnected(EventResetType_Manual); // Outlives client, whose destructor can still run the disconnect callback
+		ManualResetEvent disconnected(EventCreate); // Outlives client, whose destructor can still run the disconnect callback
 		void* connection = nullptr;
 		NetworkBackendTcp client(info);
 		u64 clientCreateTime = GetTime();
 
 		CHECK_TRUE(client.Connect(logger, TC("127.0.0.1"), [&](void* c, const sockaddr&, bool*)
 			{
-				client.SetDisconnectCallback(c, &disconnected, [](void* context, const Guid&, void*) { ((Event*)context)->Set(); });
+				client.SetDisconnectCallback(c, &disconnected, [](void* context, const Guid&, void*) { ((ManualResetEvent*)context)->Set(); });
 				client.SetRecvCallbacks(c, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return true; }, nullptr, TC("BlockedSend"));
 				connection = c;
 				return true;
@@ -870,7 +870,7 @@ namespace uba
 		int recvBufferSize = 64 * 1024;
 		setsockopt(peer, SOL_SOCKET, SO_RCVBUF, (const char*)&recvBufferSize, sizeof(recvBufferSize));
 
-		Event sendReturned(EventResetType_Manual);
+		ManualResetEvent sendReturned(EventCreate);
 		Atomic<u64> sendCount = 0;
 		Thread sender([&]()
 			{
@@ -934,13 +934,13 @@ namespace uba
 		NetworkBackendTcpCreateInfo info(logger.m_writer);
 		info.forceBlockingSockets = blockingSockets;
 		info.useOverlappedSend = false;
-		Event disconnected(EventResetType_Manual); // Outlives client, whose destructor can still run the disconnect callback
+		ManualResetEvent disconnected(EventCreate); // Outlives client, whose destructor can still run the disconnect callback
 		void* connection = nullptr;
 		NetworkBackendTcp client(info);
 
 		CHECK_TRUE(client.Connect(logger, TC("127.0.0.1"), [&](void* c, const sockaddr&, bool*)
 			{
-				client.SetDisconnectCallback(c, &disconnected, [](void* context, const Guid&, void*) { ((Event*)context)->Set(); });
+				client.SetDisconnectCallback(c, &disconnected, [](void* context, const Guid&, void*) { ((ManualResetEvent*)context)->Set(); });
 				client.SetRecvCallbacks(c, nullptr, 1, [](void*, const Guid&, u8*, void*&, u8*&, u32&) { return true; }, nullptr, TC("NoWaitSend"));
 				if (threadedSend)
 					client.SetThreadedSend(c);
@@ -954,7 +954,7 @@ namespace uba
 		int recvBufferSize = 64 * 1024;
 		setsockopt(peer, SOL_SOCKET, SO_RCVBUF, (const char*)&recvBufferSize, sizeof(recvBufferSize));
 
-		Event sendReturned(EventResetType_Manual);
+		ManualResetEvent sendReturned(EventCreate);
 		Atomic<u64> sendCount = 0;
 		Thread sender([&]()
 			{
@@ -981,7 +981,7 @@ namespace uba
 		}
 		bool sendBlocked = unchangedMs >= 300 && !sendReturned.IsSet(0);
 
-		Event noWaitReturned(EventResetType_Manual);
+		ManualResetEvent noWaitReturned(EventCreate);
 		Atomic<bool> noWaitResult = false;
 		Thread noWaitSender([&]()
 			{

@@ -80,8 +80,8 @@ namespace uba
 		QUIC_BUFFER temp;
 		QUIC_BUFFER* buffer = nullptr;
 
-		Event* completeEvent = nullptr;
-		auto eg = MakeGuard([&]() { if (completeEvent) completeEvent->~Event(); });
+		ManualResetEvent* completeEvent = nullptr;
+		auto eg = MakeGuard([&]() { if (completeEvent) completeEvent->~ManualResetEvent(); });
 
 		if (sendContext.flags & SendFlags_Async)
 		{
@@ -100,8 +100,8 @@ namespace uba
 		else
 		{
 			buffer = &temp;
-			completeEvent = (Event*)sc->data;
-			completeEvent->Create(true);
+			completeEvent = (ManualResetEvent*)sc->data;
+			completeEvent->Create();
 		}
 
 		sc->size = dataSize;
@@ -197,7 +197,7 @@ namespace uba
 			else if (context.flags & SendFlags_ExternalWait)
 				;
 			else
-				((Event*)context.data)->Set();
+				((ManualResetEvent*)context.data)->Set();
 			break;
 		}
 		case QUIC_STREAM_EVENT_RECEIVE:
@@ -569,7 +569,7 @@ namespace uba
 					conn.Release();
 			});
 
-		conn.ready.Create(true);
+		conn.ready.Create();
 
 		static auto StaticStreamCallback = [](HQUIC Stream, void* Context, QUIC_STREAM_EVENT* Event) { return ((NetworkBackendQuic&)((Connection*)Context)->backend).StreamCallback(*(Connection*)Context, Stream, Event); };
 

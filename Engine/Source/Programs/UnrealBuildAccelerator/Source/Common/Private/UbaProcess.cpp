@@ -313,7 +313,7 @@ namespace uba
 		#endif
 	,	m_detourEnabled(detourEnabled)
 	,	m_shared(parent ? parent->m_shared : *new Shared)
-	,	m_messageThreadDone(EventResetType_Manual)
+	,	m_messageThreadDone(EventCreate)
 	{
 		#if PLATFORM_WINDOWS
 		// Native processes also wait on cancellation, without polling.
@@ -426,7 +426,7 @@ namespace uba
 			m_realWorkingDir = m_startInfo.workingDir;
 
 		if (m_parentProcess)
-			m_waitForParent.Create(EventResetType_Manual);
+			m_waitForParent.Create();
 		else if (!m_shared.overlay.handle.IsValid())
 			m_session.CreateOverlay(m_shared.overlay);
 

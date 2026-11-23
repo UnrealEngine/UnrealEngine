@@ -96,17 +96,12 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	Event::Event(EventResetType resetType)
-	{
-		Create(resetType);
-	}
-
-	Event::~Event()
+	EventBase::~EventBase()
 	{
 		Destroy();
 	}
 
-	bool Event::Create(EventResetType resetType)
+	bool EventBase::Create(EventResetType resetType)
 	{
 		EventHeader* impl = nullptr;
 		SCOPED_FUTEX(g_firstEventLock[resetType], lock);
@@ -139,7 +134,7 @@ namespace uba
 		return true;
 	}
 
-	void Event::Destroy()
+	void EventBase::Destroy()
 	{
 		if (!m_impl)
 			return;
@@ -152,7 +147,7 @@ namespace uba
 		first = impl;
 	}
 
-	void Event::Set()
+	void EventBase::Set()
 	{
 		if (!m_impl)
 			return;
@@ -162,7 +157,7 @@ namespace uba
 			((LocalEventDefaultImpl*)m_impl)->Set();
 	}
 
-	void Event::Reset()
+	void EventBase::Reset()
 	{
 		if (!m_impl)
 			return;
@@ -172,12 +167,12 @@ namespace uba
 			((LocalEventDefaultImpl*)m_impl)->Reset();
 	}
 
-	bool Event::IsCreated()
+	bool EventBase::IsCreated()
 	{
 		return m_impl != nullptr;
 	}
 
-	bool Event::IsSet(u32 timeOutMs)
+	bool EventBase::IsSet(u32 timeOutMs)
 	{
 		if (!m_impl)
 			return false;
@@ -187,19 +182,19 @@ namespace uba
 			return ((LocalEventDefaultImpl*)m_impl)->IsSet(timeOutMs);
 	}
 
-	void* Event::GetHandle()
+	void* EventBase::GetHandle()
 	{
 		#if PLATFORM_WINDOWS
 		if (!m_impl || g_useUseSemaphore)
 			return nullptr;
 		return ((LocalEventDefaultImpl*)m_impl)->GetHandle();
 		#else
-		UBA_ASSERTF(false, "Event::GetHandle not available");
+		UBA_ASSERTF(false, "EventBase::GetHandle not available");
 		return nullptr;
 		#endif
 	}
 
-	void Event::ClearCache()
+	void EventBase::ClearCache()
 	{
 		for (u32 i = 0; i != 2; ++i)
 		{

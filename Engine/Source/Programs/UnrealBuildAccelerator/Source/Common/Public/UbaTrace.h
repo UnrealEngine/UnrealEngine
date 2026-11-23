@@ -194,7 +194,7 @@ namespace uba
 		Futex m_threadCallbackLock;
 		Function<void()> m_threadCallback;
 		u32 m_threadIntervalMs = 500;
-		Event m_threadEvent;
+		ManualResetEvent m_threadEvent;
 		Thread m_thread;
 
 		u64 m_previousTotalCpuTime = 0;

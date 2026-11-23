@@ -140,7 +140,7 @@ namespace uba
 		schedulerInfo.enableProcessReuse = true;
 		schedulerInfo.maxLocalProcessors = remote ? 0 : 1;
 		Scheduler scheduler(schedulerInfo);
-		Event done(EventResetType_Manual);
+		ManualResetEvent done(EventCreate);
 		Atomic<u32> finished = 0;
 		Atomic<bool> failed = false;
 		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
@@ -215,7 +215,7 @@ namespace uba
 		schedulerInfo.enableProcessReuse = keyless; // A keyless process is refused even with reuse enabled
 		schedulerInfo.maxLocalProcessors = remote ? 0 : 1;
 		Scheduler scheduler(schedulerInfo);
-		Event done(EventResetType_Manual);
+		ManualResetEvent done(EventCreate);
 		Atomic<bool> ok = false;
 		scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle& process)
 		{

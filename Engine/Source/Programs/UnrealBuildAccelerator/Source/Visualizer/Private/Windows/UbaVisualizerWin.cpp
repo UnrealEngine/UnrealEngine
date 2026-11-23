@@ -151,7 +151,7 @@ namespace uba
 
 		channel.StartListening();
 
-		m_listenTimeout.Create(EventResetType_Auto);
+		m_listenTimeout.Create();
 
 		m_listenChannel.Append(channelName);
 		m_looping = true;
@@ -217,7 +217,7 @@ namespace uba
 		if (!StartHwndThread())
 			return true;
 
-		m_clientDisconnect.Create(EventResetType_Manual);
+		m_clientDisconnect.Create();
 
 		wchar_t dots[] = TC("....");
 		u32 dotsCounter = 0;

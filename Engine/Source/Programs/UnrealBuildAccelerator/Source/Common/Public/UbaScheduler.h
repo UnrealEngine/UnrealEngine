@@ -215,7 +215,7 @@ namespace uba
 			Category runningCategory = Category_Local;
 			u64 idleReuseKey = 0; // Non-zero while registered as an idle reusable process with this key
 			u32 assignedIndex = ~0u; // Entry assigned to the idle process, until it takes it. Under m_idleReuseLock
-			Event* assignedEvent = nullptr; // Set on assignment while the idle process waits. Under m_idleReuseLock
+			AutoResetEvent* assignedEvent = nullptr; // Set on assignment while the idle process waits. Under m_idleReuseLock
 		};
 
 		friend struct SchedulerTestAccess;
@@ -259,7 +259,7 @@ namespace uba
 		void RegisterIdleReuseProcess(ExitProcessInfo& info, u64 reuseKey);
 		u32 UnregisterIdleReuseProcess(ExitProcessInfo& info); // Returns an entry assigned in the meantime, or ~0u
 		bool AssignToIdleProcess(u32 entryIndex, u64 reuseKey, ExitProcessInfo* preferred);
-		u32 TakeAssignedEntry(ExitProcessInfo& info, Event* waitEvent); // Registers waitEvent for a later assignment when there is none
+		u32 TakeAssignedEntry(ExitProcessInfo& info, AutoResetEvent* waitEvent); // Registers waitEvent for a later assignment when there is none
 		void RequeueAssignedEntry(u32 entryIndex);
 		void WakeIdleReuseProcesses();
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache);
@@ -335,7 +335,7 @@ namespace uba
 		Function<void(u32 processIndex, const ProcessHandle&)> m_processFinished;
 		Function<u64(void* userData)> m_predictedMemoryFunc;
 
-		Event m_updateThreadWakeup;
+		AutoResetEvent m_updateThreadWakeup;
 		Thread m_updateThread;
 
 		Atomic<bool> m_loop = false;
@@ -380,7 +380,7 @@ namespace uba
 		MemoryWatchdog m_memoryWatchdog;
 		MemoryWatchdogCreateInfo m_memoryWatchdogInfo;
 		bool m_useMemoryWatchdog = false;
-		Event m_racingThreadEvent;
+		ManualResetEvent m_racingThreadEvent;
 		Thread m_racingThread;
 		u32 m_memQueueScanDepth = 1;
 		u32 m_memQueueMaxSkips = 8;

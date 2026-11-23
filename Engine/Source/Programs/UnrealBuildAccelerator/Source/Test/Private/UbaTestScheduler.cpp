@@ -43,7 +43,7 @@ namespace uba
 		class ReturningProcess final : public Process
 		{
 		public:
-			ReturningProcess(Scheduler& scheduler, const ProcessStartInfo& info, bool remote, Event* atTransfer = nullptr, Event* allowTransfer = nullptr)
+			ReturningProcess(Scheduler& scheduler, const ProcessStartInfo& info, bool remote, ManualResetEvent* atTransfer = nullptr, ManualResetEvent* allowTransfer = nullptr)
 			: m_scheduler(scheduler), m_info(info), m_remote(remote), m_atTransfer(atTransfer), m_allowTransfer(allowTransfer) {}
 
 			const ProcessStartInfo& GetStartInfo() const override { return m_info; }
@@ -90,8 +90,8 @@ namespace uba
 			bool m_remote;
 			bool m_exited = false;
 			mutable u32 m_remoteQueries = 0;
-			Event* m_atTransfer;
-			Event* m_allowTransfer;
+			ManualResetEvent* m_atTransfer;
+			ManualResetEvent* m_allowTransfer;
 			Vector<ProcessLogLine> m_logLines;
 			Vector<u8> m_files;
 		};
@@ -129,8 +129,8 @@ namespace uba
 
 			// Make a RED failure report normally instead of asserting during Stop.
 			auto cleanup = MakeGuard([&]() { entry.runStatus = Scheduler::RunStatus_Skipped; });
-			Event atTransfer(EventResetType_Manual);
-			Event allowTransfer(EventResetType_Manual);
+			ManualResetEvent atTransfer(EventCreate);
+			ManualResetEvent allowTransfer(EventCreate);
 			auto localProcess = new ReturningProcess(scheduler, processInfo, false);
 			auto remoteProcess = new ReturningProcess(scheduler, processInfo, true,
 				order == Overlapping ? &atTransfer : nullptr, &allowTransfer);
@@ -180,7 +180,7 @@ namespace uba
 			// Finally run the returned entry for real and require exactly one
 			// completion, rather than merely checking an internal queue flag.
 			cleanup.Cancel();
-			Event finished(EventResetType_Manual);
+			ManualResetEvent finished(EventCreate);
 			Atomic<u32> completionCount = 0;
 			scheduler.SetProcessFinishedCallback([&](u32, const ProcessHandle&) { ++completionCount; finished.Set(); });
 			scheduler.Start();
@@ -198,7 +198,7 @@ namespace uba
 			info.memWatchdog = false;
 			// Declared first: the scheduler's destructor can still call the finished callback
 			constexpr u32 ProcessCount = 3;
-			Event done(EventResetType_Manual);
+			ManualResetEvent done(EventCreate);
 			Atomic<u32> finished = 0;
 			Scheduler scheduler(info);
 
@@ -871,8 +871,8 @@ namespace uba
 		info.maxLocalProcessors = 2;
 		Scheduler scheduler(info);
 
-		Event otherFinished(EventResetType_Manual);
-		Event allFinished(EventResetType_Manual);
+		ManualResetEvent otherFinished(EventCreate);
+		ManualResetEvent allFinished(EventCreate);
 		Atomic<u32> finishedCount = 0;
 		Atomic<bool> failed = false;
 		u32 first = ~0u;
@@ -962,8 +962,8 @@ namespace uba
 		unkeyedInfo.arguments = unkeyedArguments.data;
 		unkeyedInfo.processReuseKey = 0;
 
-		Event allFinished(EventResetType_Manual);
-		Event unkeyedFinished(EventResetType_Manual);
+		ManualResetEvent allFinished(EventCreate);
+		ManualResetEvent unkeyedFinished(EventCreate);
 		Atomic<u32> finishedCount = 0;
 		Atomic<bool> failed = false;
 		u32 first = ~0u;
@@ -1048,9 +1048,9 @@ namespace uba
 		ProcessStartInfo key2Info(key1Info);
 		key2Info.processReuseKey = 2;
 
-		Event queued(EventResetType_Manual);
-		Event key1WorkFinished(EventResetType_Manual);
-		Event allFinished(EventResetType_Manual);
+		ManualResetEvent queued(EventCreate);
+		ManualResetEvent key1WorkFinished(EventCreate);
+		ManualResetEvent allFinished(EventCreate);
 		Atomic<u32> registeredCount = 0;
 		Atomic<u32> finishedCount = 0;
 		Atomic<bool> failed = false;
@@ -1201,7 +1201,7 @@ namespace uba
 	// A keyless process is refused reuse and completes when it exits, so the next-process requests it sends while waiting must keep its outputs
 	static bool RunSchedulerKeylessIdleOutputs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, bool remote)
 	{
-		Event done(EventResetType_Manual); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
+		ManualResetEvent done(EventCreate); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
 		Atomic<bool> ok = false;
 		SchedulerCreateInfo info(session);
 		info.enableProcessReuse = true;
@@ -1265,7 +1265,7 @@ namespace uba
 	// A reused remote process reports the outputs and tracked outputs of its current action only
 	static bool RunSchedulerRemoteReuseTrackedOutputs(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir)
 	{
-		Event allFinished(EventResetType_Manual); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
+		ManualResetEvent allFinished(EventCreate); // Declared before the scheduler, which can still run the callback when it is destroyed after a cancel
 		Atomic<u32> finishedCount = 0;
 		Atomic<bool> failed = false;
 		u32 second = ~0u;

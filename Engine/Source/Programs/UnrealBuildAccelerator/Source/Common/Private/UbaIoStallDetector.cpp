@@ -19,7 +19,7 @@ namespace uba
 		bool expected = false;
 		if (!m_started.compare_exchange_strong(expected, true))
 			return;
-		m_loopEvent.Create(EventResetType_Manual);
+		m_loopEvent.Create();
 		m_thread.Start([this]() { ThreadWatchdogLoop(); return 0; }, TC("UbaIoWatch"));
 	}
 

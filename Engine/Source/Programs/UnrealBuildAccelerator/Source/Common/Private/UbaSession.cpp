@@ -55,9 +55,9 @@ namespace uba
 			Type_ConvertRadObj,
 		};
 
-		WrittenFilePrework() : done(EventResetType_Manual) {}
+		WrittenFilePrework() : done(EventCreate) {}
 
-		EventSlim done;
+		ManualResetEventSlim done;
 		CasKey casKey = CasKeyZero;
 		Type type = Type_None;
 		bool success = false;
@@ -1913,7 +1913,7 @@ namespace uba
 		#endif
 
 
-		m_fileMappingGcDone.Create(EventResetType_Manual);
+		m_fileMappingGcDone.Create();
 		m_fileMappingGcThread.Start([this]() { ThreadGcFileMappings();  return 0; }, TC("UbaMemGc"));
 
 		return true;

@@ -179,7 +179,7 @@ namespace uba
 
 		workCount = Min(workCount, u32(size - 1)/BatchSize);
 
-		EventSlim doneEvent(EventResetType_Manual);
+		ManualResetEventSlim doneEvent(EventCreate);
 
 		struct Context
 		{
@@ -188,7 +188,7 @@ namespace uba
 			u32 activeCount;
 			bool isDone;
 			Futex lock;
-			EventSlim* doneEvent;
+			ManualResetEventSlim* doneEvent;
 		};
 
 		// shared_ptr lifetime is what makes this race-safe: ReaderWriterLock::Leave()

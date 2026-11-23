@@ -11,7 +11,7 @@
 
 namespace uba
 {
-	bool RunCacheProxy(LogWriter& logWriter, NetworkBackend& backend, Event& exitEvent, StringView cacheHost, u16 cachePort, u16 httpPort, const u8* cryptoKey128)
+	bool RunCacheProxy(LogWriter& logWriter, NetworkBackend& backend, ManualResetEvent& exitEvent, StringView cacheHost, u16 cachePort, u16 httpPort, const u8* cryptoKey128)
 	{
 		LoggerWithWriter logger(logWriter, TC("UbaCacheProxy"));
 
