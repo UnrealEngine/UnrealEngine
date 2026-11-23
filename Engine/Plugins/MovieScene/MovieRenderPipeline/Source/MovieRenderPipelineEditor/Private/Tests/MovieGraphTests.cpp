@@ -1451,6 +1451,12 @@ namespace UE::MovieGraph::Private::Tests
 		SelectNode->SetSelectedOption(TEXT("True"));
 		TestTrue(TEXT("Bool options and selected option are normalized"),
 			SelectNode->GetOptions() == FOptions{ TEXT("true"), TEXT("false") } && SelectNode->GetSelectedOption() == TEXT("true"));
+		SelectNode->SetOptions({ TEXT(" 08 "), TEXT("0") });
+		SelectNode->SetSelectedOption(TEXT("010"));
+		TestTrue(TEXT("Numeric Bool options are decimal whole numbers, so 08 and 010 are true"),
+			SelectNode->GetOptions() == FOptions{ TEXT("true"), TEXT("false") } && SelectNode->GetSelectedOption() == TEXT("true"));
+		SelectNode->SetSelectedOption(TEXT("0x0"));
+		TestEqual(TEXT("A hexadecimal number isn't a Bool"), SelectNode->GetSelectedOption(), FString(TEXT("true")));
 
 		SelectNode->SetDataType(EMovieGraphValueType::String);
 		SelectNode->SetOptions({ TEXT("Beauty"), TEXT("Clay, matte") });
@@ -1520,6 +1526,7 @@ namespace UE::MovieGraph::Private::Tests
 				{ TypeCase.Maximum, TypeCase.Maximum },
 				{ TEXT("0007"), TEXT("7") },
 				{ TEXT("-0"), TEXT("0") },
+				{ TEXT("+1"), TEXT("1") },
 				{ FString::ChrN(128, TEXT('0')) + TEXT("7"), TEXT("7") }
 			};
 			if (TypeCase.ValueType != EMovieGraphValueType::Byte)
@@ -1538,7 +1545,7 @@ namespace UE::MovieGraph::Private::Tests
 			SelectNode->SetSelectedOption(TEXT("2"));
 			const TArray<UMovieGraphPin*> OriginalPins = SelectNode->GetInputPins();
 			const TArray<FString> InvalidValues = {
-				TEXT(""), TEXT("-"), TEXT("+1"), TEXT(" 1"), TEXT("\t1"), TEXT("1 "), TEXT("1.0"), TEXT("1e2"),
+				TEXT(""), TEXT("-"), TEXT("+"), TEXT(" 1"), TEXT("\t1"), TEXT("1 "), TEXT("1.0"), TEXT("1e2"),
 				TEXT("0x10"), TEXT("12abc"), TEXT("--1"), TEXT("-+1"), TEXT("- 1"), EmbeddedNull, TypeCase.Underflow, TypeCase.Overflow,
 				TEXT("18446744073709551615"), TEXT("18446744073709551616"), TEXT("-18446744073709551615"), TEXT("-18446744073709551616"),
 				TEXT("9999999999999999999999999999999999999999"), TEXT("-9999999999999999999999999999999999999999")
@@ -1804,6 +1811,37 @@ namespace UE::MovieGraph::Private::Tests
 			SelectNode->SetOptions({ TEXT("Zero"), ReservedValue });
 			TestTrue(TEXT("Reserved enum display names leave all values unchanged"), SelectNode->GetOptions() == OriginalOptions);
 			TestTrue(TEXT("Reserved enum display names leave all pins unchanged"), SelectNode->GetInputPins() == OriginalPins);
+		}
+
+		// Options are pin labels and are returned as enumerator names, so a combination of flags (which has no name) isn't a valid option
+		UEnum* FlagsEnum = NewObject<UEnum>();
+		const FString FlagsPrefix = FlagsEnum->GetName() + TEXT("::");
+		TArray<TPair<FName, int64>> FlagValues = {
+			{ FName(FlagsPrefix + TEXT("FlagA")), 1 },
+			{ FName(FlagsPrefix + TEXT("FlagB")), 2 },
+			{ FName(FlagsPrefix + TEXT("FlagC")), 4 }
+		};
+		if (!TestTrue(TEXT("Test flags enum is initialized"), FlagsEnum->SetEnums(
+			FlagValues, UEnum::ECppForm::EnumClass, UEnum::EUnderlyingType::uint8, EEnumFlags::Flags, UEnum::EAddMaxKeyIfMissing::No)))
+		{
+			return false;
+		}
+
+		const FOptions OriginalFlagOptions = { TEXT("FlagA"), TEXT("FlagB") };
+		SelectNode->SetDataType(EMovieGraphValueType::Enum, FlagsEnum);
+		SelectNode->SetOptions({ TEXT("FlagA"), TEXT("2") });
+		TestTrue(TEXT("A single flag is a valid option, by name or by value"), SelectNode->GetOptions() == OriginalFlagOptions);
+		SelectNode->SetSelectedOption(TEXT("FlagB"));
+		TestEqual(TEXT("A single flag can be selected"), SelectNode->GetSelectedOption(), FString(TEXT("FlagB")));
+		const TArray<UMovieGraphPin*> OriginalFlagPins = SelectNode->GetInputPins();
+
+		for (const FString& InvalidValue : { FString(TEXT("FlagA | FlagB")), FString(TEXT("3")), FString(), FString(TEXT("|")), FString(TEXT("FlagA |")) })
+		{
+			SelectNode->SetOptions({ TEXT("FlagA"), InvalidValue });
+			TestTrue(TEXT("Combinations of flags leave all values unchanged"), SelectNode->GetOptions() == OriginalFlagOptions);
+			TestTrue(TEXT("Combinations of flags leave all pins unchanged"), SelectNode->GetInputPins() == OriginalFlagPins);
+			SelectNode->SetSelectedOption(InvalidValue);
+			TestEqual(TEXT("Combinations of flags leave the selected value unchanged"), SelectNode->GetSelectedOption(), FString(TEXT("FlagB")));
 		}
 
 		return true;

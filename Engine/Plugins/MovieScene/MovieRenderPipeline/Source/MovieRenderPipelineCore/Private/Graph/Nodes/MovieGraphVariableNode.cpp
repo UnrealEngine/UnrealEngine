@@ -81,6 +81,29 @@ bool UMovieGraphVariableNode::GetResolvedValueForOutputPin(const FName& InPinNam
 	return false;
 }
 
+bool UMovieGraphVariableNode::ResolveValueForOutputPin(const FName& InPinName, const FMovieGraphEvaluationContext& InContext, FString& OutResolvedValue) const
+{
+	if (!GraphVariable || (GraphVariable->GetMemberName() != InPinName))
+	{
+		return false;
+	}
+
+	// Job assignments already provide serialized values; the container overload would allocate a temporary UObject.
+	TObjectPtr<UMovieJobVariableAssignmentContainer> VariableAssignment;
+	// An assignment saved before the variable's type changed holds a value of the old type. Like an assignment for a variable that's no
+	// longer exposed, it's ignored in favor of the graph's value (assignments are only updated in the editor).
+	if (ContextHasEnabledAssignmentForVariable(GraphVariable, &InContext.UserContext, VariableAssignment)
+		&& (VariableAssignment->GetValueType(GraphVariable) == GraphVariable->GetValueType())
+		&& (VariableAssignment->GetValueTypeObject(GraphVariable) == GraphVariable->GetValueTypeObject()))
+	{
+		OutResolvedValue = VariableAssignment->GetValueSerializedString(GraphVariable);
+		return true;
+	}
+
+	OutResolvedValue = GraphVariable->GetValueSerializedString();
+	return true;
+}
+
 UMovieGraphVariable* UMovieGraphVariableNode::GetVariable() const
 {
 	return GraphVariable;

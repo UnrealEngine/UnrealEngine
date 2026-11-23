@@ -2,9 +2,11 @@
 
 #include "Graph/MovieEdGraphNode.h"
 
+#include "Graph/MovieGraphEdge.h"
 #include "Graph/MovieGraphPin.h"
 #include "Graph/MovieGraphNode.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Graph/Nodes/MovieGraphOperatorNode.h"
 #include "Graph/Nodes/MovieGraphVariableNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Interfaces/IPluginManager.h"
@@ -25,6 +27,66 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieEdGraphNode)
 
 #define LOCTEXT_NAMESPACE "MoviePipelineEdGraphNodeBase"
+
+namespace UE::MovieRenderPipelineEditor::Private
+{
+	/** Adds the Add Input and Remove Input actions for operator nodes that take a variable number of inputs. */
+	void AddOperatorInputContextMenuActions(UToolMenu* InMenu, const UGraphNodeContextMenuContext* InContext, UMovieGraphOperatorNode* InOperatorNode)
+	{
+		const TWeakObjectPtr<UMovieGraphOperatorNode> WeakNode(InOperatorNode);
+		FToolMenuSection& Section = InMenu->AddSection("MoviePipelineGraphOperatorInputs", LOCTEXT("OperatorInputsSection", "Inputs"));
+
+		Section.AddMenuEntry(
+			"AddOperatorInput",
+			LOCTEXT("AddOperatorInput_Label", "Add Input"),
+			LOCTEXT("AddOperatorInput_Tooltip", "Add an input to this node."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([WeakNode]()
+				{
+					if (UMovieGraphOperatorNode* Node = WeakNode.Get())
+					{
+						const FScopedTransaction Transaction(LOCTEXT("AddOperatorInput_Transaction", "Add Input"));
+						Node->AddOperand();
+					}
+				}),
+				FCanExecuteAction::CreateLambda([WeakNode]()
+				{
+					const UMovieGraphOperatorNode* Node = WeakNode.Get();
+					return Node && (Node->GetNumOperands() < Node->GetMaxNumOperands());
+				}))
+		);
+
+		// Remove the input that was right-clicked, or the last input if the node itself was right-clicked
+		const int32 RightClickedOperandIndex = (InContext->Pin && (InContext->Pin->Direction == EGPD_Input))
+			? InOperatorNode->GetOperandIndexForPinName(InContext->Pin->PinName)
+			: INDEX_NONE;
+		const bool bRemoveRightClickedInput = RightClickedOperandIndex != INDEX_NONE;
+
+		Section.AddMenuEntry(
+			"RemoveOperatorInput",
+			bRemoveRightClickedInput
+				? FText::Format(LOCTEXT("RemoveOperatorInputPin_Label", "Remove Input {0}"), FText::FromName(InContext->Pin->PinName))
+				: LOCTEXT("RemoveLastOperatorInput_Label", "Remove Last Input"),
+			LOCTEXT("RemoveOperatorInput_Tooltip", "Remove an input from this node, along with its connection. The inputs after it move up one place."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([WeakNode, RightClickedOperandIndex]()
+				{
+					if (UMovieGraphOperatorNode* Node = WeakNode.Get())
+					{
+						const FScopedTransaction Transaction(LOCTEXT("RemoveOperatorInput_Transaction", "Remove Input"));
+						Node->RemoveOperand((RightClickedOperandIndex != INDEX_NONE) ? RightClickedOperandIndex : Node->GetNumOperands() - 1);
+					}
+				}),
+				FCanExecuteAction::CreateLambda([WeakNode]()
+				{
+					const UMovieGraphOperatorNode* Node = WeakNode.Get();
+					return Node && (Node->GetNumOperands() > Node->GetMinNumOperands());
+				}))
+		);
+	}
+}
 
 void UMoviePipelineEdGraphNodeBase::Construct(UMovieGraphNode* InRuntimeNode)
 {
@@ -347,6 +409,11 @@ void UMoviePipelineEdGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGrap
 	}
 
 	GetPropertyPromotionContextMenuActions(Menu, Context);
+
+	if (UMovieGraphOperatorNode* OperatorNode = Cast<UMovieGraphOperatorNode>(RuntimeNode); OperatorNode && OperatorNode->HasVariableNumOperands())
+	{
+		UE::MovieRenderPipelineEditor::Private::AddOperatorInputContextMenuActions(Menu, Context, OperatorNode);
+	}
 }
 
 void UMoviePipelineEdGraphNode::GetPropertyPromotionContextMenuActions(UToolMenu* Menu, const UGraphNodeContextMenuContext* Context) const
@@ -804,6 +871,25 @@ void UMoviePipelineEdGraphNodeBase::ReconstructPins()
 	// Transfer persistent data from old to new pins
 	for (UEdGraphPin* OldPin : OldPins)
 	{
+		// Runtime pins are authoritative; a reused label can now refer to a different operand after an input is removed. Links to nodes with
+		// a runtime node are rebuilt from the runtime edges by CreateLinks(). Links to nodes without one (eg, from a plugin that isn't loaded)
+		// can't be rebuilt, so they're kept, but only if the runtime pin with this label still has such a connection.
+		const UMovieGraphPin* RuntimePin = (OldPin->Direction == EGPD_Input) ? RuntimeNode->GetInputPin(OldPin->PinName) : RuntimeNode->GetOutputPin(OldPin->PinName);
+		const bool bRuntimePinHasUnavailableConnection = RuntimePin && RuntimePin->Edges.ContainsByPredicate([](const TObjectPtr<UMovieGraphEdge>& InEdge)
+		{
+			return !IsValid(InEdge) || !InEdge->IsValid();
+		});
+
+		const TArray<UEdGraphPin*> LinkedPins = OldPin->LinkedTo;
+		for (UEdGraphPin* LinkedPin : LinkedPins)
+		{
+			const UMoviePipelineEdGraphNodeBase* LinkedNode = LinkedPin ? Cast<UMoviePipelineEdGraphNodeBase>(LinkedPin->GetOwningNodeUnchecked()) : nullptr;
+			if (LinkedNode && (IsValid(LinkedNode->GetRuntimeNode()) || !bRuntimePinHasUnavailableConnection))
+			{
+				OldPin->BreakLinkTo(LinkedPin);
+			}
+		}
+
 		for (UEdGraphPin* NewPin : Pins)
 		{
 			if ((OldPin->PinName == NewPin->PinName) && (OldPin->Direction == NewPin->Direction))
