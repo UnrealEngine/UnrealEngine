@@ -527,6 +527,11 @@ FVector2f SNodePanel::ComputeEdgePanAmount(const FGeometry& MyGeometry, const FV
 	return EdgePanThisTick;
 }
 
+FVector2f SNodePanel::AdjustDraggedNodePosition(const TSharedRef<SNode>& InNodeBeingDragged, const FVector2f& InUnsnappedPosition, const FVector2f& InSnappedPosition) const
+{
+	return InSnappedPosition;
+}
+
 void SNodePanel::UpdateViewOffset(const FGeometry& MyGeometry, const FVector2f& TargetPosition)
 {
 	if (!bAllowPanning)
@@ -988,7 +993,8 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 					if ( !bCursorInDeadZone )
 					{
 						// Note, NodeGrabOffset() comes from the node itself, so it's already scaled correctly.
-						FVector2f AnchorNodeNewPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
+						const FVector2f AnchorNodeUnsnappedPos = PanelCoordToGraphCoord( MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ) ) - NodeGrabOffset;
+						FVector2f AnchorNodeNewPos = AnchorNodeUnsnappedPos;
 
 						// Snap to grid
 						const float SnapSize = static_cast<float>(GetSnapGridSize());
@@ -997,6 +1003,8 @@ FReply SNodePanel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent&
 
 						// Dragging an unselected node automatically selects it.
 						SelectionManager.StartDraggingNode(NodeBeingDragged->GetObjectBeingDisplayed(), MouseEvent);
+
+						AnchorNodeNewPos = AdjustDraggedNodePosition(NodeBeingDragged.ToSharedRef(), AnchorNodeUnsnappedPos, AnchorNodeNewPos);
 
 						// Move all the selected nodes.
 						{

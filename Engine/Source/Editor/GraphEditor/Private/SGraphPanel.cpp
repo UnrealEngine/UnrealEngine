@@ -59,6 +59,7 @@
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateLayoutTransform.h"
 #include "SGraphNode.h"
+#include "SGraphPin.h"
 #include "ScopedTransaction.h"
 #include "Settings/EditorExperimentalSettings.h"
 #include "Settings/EditorStyleSettings.h"
@@ -2304,6 +2305,75 @@ void SGraphPanel::StraightenConnections(UEdGraphPin* SourcePin, UEdGraphPin* Pin
 	}
 	
 	Aligner.Process();
+}
+
+FVector2f SGraphPanel::AdjustDraggedNodePosition(const TSharedRef<SNode>& InNodeBeingDragged, const FVector2f& InUnsnappedPosition, const FVector2f& InSnappedPosition) const
+{
+	for (const TObjectPtr<UObject>& SelectedObject : SelectionManager.SelectedNodes)
+	{
+		// A moving comment drags the nodes inside it, which aren't selected and so would be mistaken for stationary targets.
+		if (Cast<UEdGraphNode_Comment>(SelectedObject))
+		{
+			return InSnappedPosition;
+		}
+	}
+
+	// Half a grid cell matches the reach of the grid snap, so a pin pulls the node no further than a grid line does.
+	float ClosestDistance = 0.5f * static_cast<float>(GetSnapGridSize());
+	FVector2f AdjustedPosition = InSnappedPosition;
+
+	// Only the dragged node's pins are candidates.
+	// With every selected node's links in play, a large selection would almost always snap to some far-off wire instead of the grid.
+	const TSharedRef<SGraphNode> DraggedGraphNode = StaticCastSharedRef<SGraphNode>(InNodeBeingDragged);
+	TArray<TSharedRef<SWidget>> PinWidgets;
+	DraggedGraphNode->GetPins(PinWidgets);
+	for (const TSharedRef<SWidget>& Widget : PinWidgets)
+	{
+		const TSharedRef<SGraphPin> PinWidget = StaticCastSharedRef<SGraphPin>(Widget);
+		UEdGraphPin* Pin = PinWidget->GetPinObj();
+		if (!Pin || Pin->bHidden || !PinWidget->GetVisibility().IsVisible())
+		{
+			continue;
+		}
+
+		const float PinOffsetY = PinWidget->GetNodeOffset().Y;
+		for (UEdGraphPin* LinkedPin : Pin->LinkedTo)
+		{
+			UEdGraphNode* LinkedNode = LinkedPin ? LinkedPin->GetOwningNodeUnchecked() : nullptr;
+
+			// Links within the selection keep their shape whatever the selection does.
+			if (!LinkedNode || SelectionManager.SelectedNodes.Contains(LinkedNode))
+			{
+				continue;
+			}
+
+			// A culled node's pins don't tick, so their cached offsets are zero or stale.
+			const TSharedRef<SNode>* LinkedWidget = NodeToWidgetLookup.Find(LinkedNode);
+			if (!LinkedWidget || VisibleChildren.Find(*LinkedWidget) == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const TSharedPtr<SGraphPin> LinkedPinWidget = StaticCastSharedRef<SGraphNode>(*LinkedWidget)->FindWidgetForPin(LinkedPin);
+			if (!LinkedPinWidget.IsValid() || !LinkedPinWidget->GetVisibility().IsVisible())
+			{
+				continue;
+			}
+
+			// Node positions are whole graph units.
+			// A fractional target would be truncated differently for each selected node, so the selection would creep apart.
+			const float LinkedPinY = (*LinkedWidget)->GetPosition2f().Y + LinkedPinWidget->GetNodeOffset().Y;
+			const float AlignedY = FMath::RoundToFloat(LinkedPinY - PinOffsetY);
+			const float Distance = FMath::Abs(AlignedY - InUnsnappedPosition.Y);
+			if (Distance < ClosestDistance)
+			{
+				ClosestDistance = Distance;
+				AdjustedPosition.Y = AlignedY;
+			}
+		}
+	}
+
+	return AdjustedPosition;
 }
 
 void SGraphPanel::RefreshNode(UEdGraphNode& Node)

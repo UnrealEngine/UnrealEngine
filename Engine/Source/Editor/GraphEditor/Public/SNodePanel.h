@@ -873,6 +873,21 @@ protected:
 	/** Compute much panel needs to change to pan to location  */
 	static UE_API FVector2f ComputeEdgePanAmount(const FGeometry& MyGeometry, const FVector2f& MouseEvent);
 
+	/**
+	 * Returns where to move the dragged node.
+	 * OnMouseMove calls this on every mouse-drag step, after it selects the dragged node and snaps the new position to the grid.
+	 * The rest of the selection moves by the same delta.
+	 * Keyboard nudges, alignment commands and programmatic moves don't call it.
+	 * Keep it cheap, and don't move nodes or change the selection in it.
+	 * The default implementation returns InSnappedPosition.
+	 *
+	 * @param InNodeBeingDragged   The node under the mouse, still at its position from before this drag step.
+	 * @param InUnsnappedPosition  The graph-space top-left position the mouse gives the node before any snapping.
+	 * @param InSnappedPosition    InUnsnappedPosition snapped to the grid.
+	 * @return The graph-space position to move the dragged node to.
+	 */
+	UE_API virtual FVector2f AdjustDraggedNodePosition(const TSharedRef<SNode>& InNodeBeingDragged, const FVector2f& InUnsnappedPosition, const FVector2f& InSnappedPosition) const;
+
 	/** Given a coordinate in graph space (e.g. a node's position), return the same coordinate in widget space while taking zoom and panning into account */
 	UE_API FVector2f GraphCoordToPanelCoord(const FVector2f& GraphSpaceCoordinate) const;
 

@@ -316,6 +316,9 @@ public:
 
 	static bool IsSnappingEnabled();
 protected:
+	// SNodePanel interface
+	UE_API virtual FVector2f AdjustDraggedNodePosition(const TSharedRef<SNode>& InNodeBeingDragged, const FVector2f& InUnsnappedPosition, const FVector2f& InSnappedPosition) const override;
+	// End of SNodePanel interface
 
 	UE_API void NotifyGraphChanged ( const struct FEdGraphEditAction& InAction);
 
