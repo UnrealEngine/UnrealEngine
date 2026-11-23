@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CString.h"
@@ -8,16 +7,28 @@
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 
-#include "LogsToolset.h"
-#include "ToolsetRegistry/ToolCallExceptionHandler.h"
+#include "Console/LogSubsystem.h"
+#include "Engine/Engine.h"
+#include "Blueprint/ScriptExceptionCapture.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_DEV_AUTOMATION_TESTS && UE_ENABLE_ICU // ULogSubsystem is not created without ICU (see ULogSubsystem::ShouldCreateSubsystem)
 
-DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetTest, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogLogSubsystemTest, Log, All);
 // Compile-time maximum is Log, so Verbose and VeryVerbose cannot be set on it.
-DEFINE_LOG_CATEGORY_STATIC(LogLogsToolsetCappedTest, Log, Log);
+DEFINE_LOG_CATEGORY_STATIC(LogLogSubsystemCappedTest, Log, Log);
 
-BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToolset",
+namespace
+{
+	// The tools dispatch on the live engine subsystem, which exists in every non-Shipping editor.
+	ULogSubsystem& Logs()
+	{
+		ULogSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<ULogSubsystem>() : nullptr;
+		check(Subsystem);
+		return *Subsystem;
+	}
+}
+
+BEGIN_DEFINE_SPEC(FLogSubsystemSpec, "AIAssistant.Toolsets.LogSubsystem",
 	EAutomationTestFlags::EditorContext
 	| EAutomationTestFlags::ProductFilter
 	| EAutomationTestFlags::CriticalPriority)
@@ -42,11 +53,11 @@ BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToo
 	FString LogMarkedLine(const TCHAR* Tag, const FString& Suffix = FString())
 	{
 		const FString Marker = FString::Printf(
-			TEXT("LogsToolset%sMarker_%s"), Tag, *FGuid::NewGuid().ToString());
-		UE_LOGF(LogLogsToolsetTest, Log, "%ls%ls", *Marker, *Suffix);
+			TEXT("LogSubsystem%sMarker_%s"), Tag, *FGuid::NewGuid().ToString());
+		UE_LOGF(LogLogSubsystemTest, Log, "%ls%ls", *Marker, *Suffix);
 		GLog->Flush();
 
-		const FString LogFilePath = ULogsToolset::GetLogFilePathRaw();
+		const FString LogFilePath = ULogSubsystem::GetLogFilePathRaw();
 		const double GiveUpAt = FPlatformTime::Seconds() + 5.0;
 		while (FPlatformTime::Seconds() < GiveUpAt)
 		{
@@ -65,22 +76,21 @@ BEGIN_DEFINE_SPEC(FLogsToolsetSpec, "AIAssistant.Toolsets.ConsoleToolset.LogsToo
 			TEXT("Marked line never became readable from %s: %s"), *LogFilePath, *Marker));
 		return Marker;
 	}
-END_DEFINE_SPEC(FLogsToolsetSpec)
+END_DEFINE_SPEC(FLogSubsystemSpec)
 
-#define TestLogCategory LogLogsToolsetTest
+#define TestLogCategory LogLogSubsystemTest
 
-void FLogsToolsetSpec::Define()
+void FLogSubsystemSpec::Define()
 {
-	using namespace UE::ToolsetRegistry;
 
 	Describe(TEXT("GetLogCategories"), [this]()
 	{
 		It(TEXT("Returns a non-empty sorted list"), [this]()
 		{
-			UE_LOGF(LogLogsToolsetTest, Log, "GetLogCategories probe");
+			UE_LOGF(LogLogSubsystemTest, Log, "GetLogCategories probe");
 			GLog->Flush();
 
-			TArray<FString> Categories = ULogsToolset::GetLogCategories();
+			TArray<FString> Categories = Logs().GetLogCategories();
 			TestGreaterThan(TEXT("Categories is non-empty"), Categories.Num(), 0);
 
 			TArray<FString> Sorted = Categories;
@@ -90,46 +100,46 @@ void FLogsToolsetSpec::Define()
 
 		It(TEXT("Includes the test log category"), [this]()
 		{
-			UE_LOGF(LogLogsToolsetTest, Log, "Category presence probe");
+			UE_LOGF(LogLogSubsystemTest, Log, "Category presence probe");
 			GLog->Flush();
 
-			TArray<FString> Categories = ULogsToolset::GetLogCategories();
+			TArray<FString> Categories = Logs().GetLogCategories();
 			TestTrue(
 				FString::Printf(
-					TEXT("LogLogsToolsetTest is present in [%s]"),
+					TEXT("LogLogSubsystemTest is present in [%s]"),
 					*FString::Join(Categories, TEXT(", "))),
-				Categories.Contains(TEXT("LogLogsToolsetTest")));
+				Categories.Contains(TEXT("LogLogSubsystemTest")));
 		});
 
 		It(TEXT("Filter narrows results to matching categories"), [this]()
 		{
-			UE_LOGF(LogLogsToolsetTest, Log, "Filter probe");
+			UE_LOGF(LogLogSubsystemTest, Log, "Filter probe");
 			GLog->Flush();
 
-			TArray<FString> Filtered = ULogsToolset::GetLogCategories(TEXT("LogLogsToolsetTest"));
+			TArray<FString> Filtered = Logs().GetLogCategories(TEXT("LogLogSubsystemTest"));
 			TestGreaterThan(TEXT("At least one result"), Filtered.Num(), 0);
 			for (const FString& Category : Filtered)
 			{
 				TestContains(
 					TEXT("Category contains filter string"),
-					Category, TEXT("LogLogsToolsetTest"), ESearchCase::IgnoreCase);
+					Category, TEXT("LogLogSubsystemTest"), ESearchCase::IgnoreCase);
 			}
 		});
 
 		It(TEXT("GetLogCategories rejects a path outside the Saved folder"), [this]()
 		{
 			AddExpectedError(TEXT("location or format is not allowed"));
-			FToolCallExceptionHandler ExceptionHandler;
+			FScopedScriptExceptionCapture ExceptionHandler;
 			TArray<FString> Categories;
-			ExceptionHandler.CaptureErrorsIn([&Categories]() -> void
+			ExceptionHandler.CallWithinScriptContext([&Categories]() -> void
 				{
-					Categories = ULogsToolset::GetLogCategories(
+					Categories = Logs().GetLogCategories(
 						TEXT(""), FPaths::Combine(FPaths::EngineDir(), TEXT("OutsideSaved.log")));
 				});
 			TestEqual(TEXT("No categories for a path outside Saved"), Categories.Num(), 0);
 			TestContains(
 				TEXT("GetLogCategories rejects a path outside Saved"),
-				ExceptionHandler.GetException(), TEXT("location or format"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("location or format"));
 		});
 	});
 
@@ -137,22 +147,22 @@ void FLogsToolsetSpec::Define()
 	{
 		It(TEXT("Returns a non-empty list with no filters"), [this]()
 		{
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(TEXT(""), TEXT(""), 0);
+			TArray<FString> Entries = Logs().GetLogEntries(TEXT(""), TEXT(""), 0);
 			TestGreaterThan(TEXT("Entries is non-empty"), Entries.Num(), 0);
 		});
 
 		It(TEXT("Filters by category"), [this]()
 		{
-			UE_LOGF(LogLogsToolsetTest, Log, "Category filter probe");
+			UE_LOGF(LogLogSubsystemTest, Log, "Category filter probe");
 			GLog->Flush();
 
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(
-				TEXT("LogLogsToolsetTest"), TEXT(""), 0);
+			TArray<FString> Entries = Logs().GetLogEntries(
+				TEXT("LogLogSubsystemTest"), TEXT(""), 0);
 			TestGreaterThan(TEXT("At least one entry"), Entries.Num(), 0);
 			for (const FString& Entry : Entries)
 			{
 				TestContains(
-					TEXT("Entry contains category prefix"), Entry, TEXT("]LogLogsToolsetTest:"));
+					TEXT("Entry contains category prefix"), Entry, TEXT("]LogLogSubsystemTest:"));
 			}
 		});
 
@@ -160,7 +170,7 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = LogMarkedLine(TEXT("Pattern"));
 
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(TEXT(""), *Marker, 0);
+			TArray<FString> Entries = Logs().GetLogEntries(TEXT(""), *Marker, 0);
 			if (TestEqual(TEXT("Exactly one entry matches"), Entries.Num(), 1))
 			{
 				TestContains(TEXT("Entry contains marker"), Entries[0], Marker);
@@ -171,24 +181,24 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = LogMarkedLine(TEXT("Case"));
 
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(
+			TArray<FString> Entries = Logs().GetLogEntries(
 				TEXT(""), *Marker.ToLower(), 0);
 			TestEqual(TEXT("Case-insensitive match finds entry"), Entries.Num(), 1);
 		});
 
 		It(TEXT("Raises an error for an unknown category"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::GetLogEntries(
+					Logs().GetLogEntries(
 						TEXT("LogThisCategoryDoesNotExist_XYZ123"),
 						TEXT(""),
 						0);
 				});
 			TestContains(
 				TEXT("GetLogEntries with invalid category raises error"),
-				*ExceptionHandler.GetException(), TEXT("not found"));
+				*ExceptionHandler.GetCapturedMessage(), TEXT("not found"));
 		});
 
 		It(TEXT("Respects MaxEntries limit"), [this]()
@@ -199,8 +209,8 @@ void FLogsToolsetSpec::Define()
 				UE_LOGF(TestLogCategory, Verbose, "Log testing %d", i);
 			}
 			FString LogCategory = TestLogCategory.GetCategoryName().ToString();
-			TArray<FString> All = ULogsToolset::GetLogEntries(LogCategory, TEXT(""), 0);
-			TArray<FString> Limited = ULogsToolset::GetLogEntries(LogCategory, TEXT(""), Limit);
+			TArray<FString> All = Logs().GetLogEntries(LogCategory, TEXT(""), 0);
+			TArray<FString> Limited = Logs().GetLogEntries(LogCategory, TEXT(""), Limit);
 			TestLessEqual(TEXT("At most MaxEntries returned"), Limited.Num(), Limit);
 			if (All.Num() >= Limit)
 			{
@@ -214,8 +224,8 @@ void FLogsToolsetSpec::Define()
 			constexpr int32 CharLimit = 64;
 			const FString Marker = LogMarkedLine(TEXT("Long"), FString::ChrN(500, TEXT('x')));
 
-			TArray<FString> Whole = ULogsToolset::GetLogEntries(TEXT(""), *Marker, 0, TEXT(""), 0);
-			TArray<FString> Truncated = ULogsToolset::GetLogEntries(
+			TArray<FString> Whole = Logs().GetLogEntries(TEXT(""), *Marker, 0, TEXT(""), 0);
+			TArray<FString> Truncated = Logs().GetLogEntries(
 				TEXT(""), *Marker, 0, TEXT(""), CharLimit);
 			if (TestEqual(TEXT("Exactly one whole entry matches"), Whole.Num(), 1) &&
 				TestEqual(TEXT("Exactly one truncated entry matches"), Truncated.Num(), 1))
@@ -231,7 +241,7 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = LogMarkedLine(TEXT("Uncapped"), FString::ChrN(500, TEXT('x')));
 
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(
+			TArray<FString> Entries = Logs().GetLogEntries(
 				TEXT(""), *Marker, 0, TEXT(""), 0);
 			if (TestEqual(TEXT("Exactly one entry matches"), Entries.Num(), 1))
 			{
@@ -243,41 +253,41 @@ void FLogsToolsetSpec::Define()
 		{
 			const FString Marker = LogMarkedLine(TEXT("Combined"));
 
-			TArray<FString> Entries = ULogsToolset::GetLogEntries(
-				TEXT("LogLogsToolsetTest"), *Marker, 0);
+			TArray<FString> Entries = Logs().GetLogEntries(
+				TEXT("LogLogSubsystemTest"), *Marker, 0);
 			TestEqual(TEXT("Exactly one combined match"), Entries.Num(), 1);
 		});
 
 		It(TEXT("GetLogEntries rejects a path outside the Saved folder"), [this]()
 		{
 			AddExpectedError(TEXT("location or format is not allowed"));
-			FToolCallExceptionHandler ExceptionHandler;
+			FScopedScriptExceptionCapture ExceptionHandler;
 			TArray<FString> Entries;
-			ExceptionHandler.CaptureErrorsIn([&Entries]() -> void
+			ExceptionHandler.CallWithinScriptContext([&Entries]() -> void
 				{
-					Entries = ULogsToolset::GetLogEntries(
+					Entries = Logs().GetLogEntries(
 						TEXT(""), TEXT(""), 0, FPaths::Combine(FPaths::EngineDir(), TEXT("OutsideSaved.log")));
 				});
 			TestEqual(TEXT("No entries for a path outside Saved"), Entries.Num(), 0);
 			TestContains(
 				TEXT("GetLogEntries rejects a path outside Saved"),
-				ExceptionHandler.GetException(), TEXT("location or format"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("location or format"));
 		});
 
 		It(TEXT("GetLogEntries rejects a non-log file under the Saved folder"), [this]()
 		{
 			AddExpectedError(TEXT("location or format is not allowed"));
 			const FString NonLogPath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Logs/NotALog.txt"));
-			FToolCallExceptionHandler ExceptionHandler;
+			FScopedScriptExceptionCapture ExceptionHandler;
 			TArray<FString> Entries;
-			ExceptionHandler.CaptureErrorsIn([&Entries, &NonLogPath]() -> void
+			ExceptionHandler.CallWithinScriptContext([&Entries, &NonLogPath]() -> void
 				{
-					Entries = ULogsToolset::GetLogEntries(TEXT(""), TEXT(""), 0, NonLogPath);
+					Entries = Logs().GetLogEntries(TEXT(""), TEXT(""), 0, NonLogPath);
 				});
 			TestEqual(TEXT("No entries for a non-.log file"), Entries.Num(), 0);
 			TestContains(
 				TEXT("GetLogEntries rejects a non-.log path"),
-				ExceptionHandler.GetException(), TEXT("location or format"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("location or format"));
 		});
 	});
 
@@ -285,40 +295,40 @@ void FLogsToolsetSpec::Define()
 	{
 		It(TEXT("Returns a verbosity string for a known category"), [this]()
 		{
-			UE_LOGF(LogLogsToolsetTest, Log, "GetVerbosity probe");
-			const FString Verbosity = ULogsToolset::GetVerbosity(TEXT("LogLogsToolsetTest"));
+			UE_LOGF(LogLogSubsystemTest, Log, "GetVerbosity probe");
+			const FString Verbosity = Logs().GetVerbosity(TEXT("LogLogSubsystemTest"));
 			TestNotEqual(TEXT("Verbosity is non-empty"), *Verbosity, TEXT(""));
 		});
 
 		It(TEXT("Returns empty string for an unknown category"), [this]()
 		{
 			const FString Verbosity =
-				ULogsToolset::GetVerbosity(TEXT("LogThisCategoryDoesNotExist_XYZ123"));
+				Logs().GetVerbosity(TEXT("LogThisCategoryDoesNotExist_XYZ123"));
 			TestEqual(TEXT("Returns empty string for unknown category"), Verbosity, TEXT(""));
 		});
 
 		It(TEXT("Raises an error for an unknown category"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::GetVerbosity(TEXT("LogThisCategoryDoesNotExist_XYZ123"));
+					Logs().GetVerbosity(TEXT("LogThisCategoryDoesNotExist_XYZ123"));
 				});
 			TestContains(
 				TEXT("GetVerbosity raises error with an unknown category"),
-				ExceptionHandler.GetException(), TEXT("not found"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("not found"));
 		});
 
 		It(TEXT("Raises an error for an empty category"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::GetVerbosity(TEXT(""));
+					Logs().GetVerbosity(TEXT(""));
 				});
 			TestContains(
 				TEXT("GetVerbosity raises error with an empty category"),
-				ExceptionHandler.GetException(), TEXT("Category cannot be empty"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("Category cannot be empty"));
 		});
 	});
 
@@ -326,79 +336,79 @@ void FLogsToolsetSpec::Define()
 	{
 		It(TEXT("Can round-trip a verbosity change"), [this]()
 		{
-			const FString Category = TEXT("LogLogsToolsetTest");
-			const FString Original = ULogsToolset::GetVerbosity(Category);
+			const FString Category = TEXT("LogLogSubsystemTest");
+			const FString Original = Logs().GetVerbosity(Category);
 			if (!TestNotEqual(TEXT("Category verbosity is readable"), *Original, TEXT("")))
 			{
 				return;
 			}
 
-			ULogsToolset::SetVerbosity(Category, TEXT("Warning"));
+			Logs().SetVerbosity(Category, TEXT("Warning"));
 			TestEqual(TEXT("Verbosity set to Warning"),
-				ULogsToolset::GetVerbosity(Category), FString(TEXT("Warning")));
+				Logs().GetVerbosity(Category), FString(TEXT("Warning")));
 
-			ULogsToolset::SetVerbosity(Category, Original);
+			Logs().SetVerbosity(Category, Original);
 			TestEqual(TEXT("Verbosity restored"),
-				ULogsToolset::GetVerbosity(Category), Original);
+				Logs().GetVerbosity(Category), Original);
 		});
 
 		It(TEXT("Raises an error for an empty category"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::SetVerbosity(TEXT(""), TEXT("Display"));
+					Logs().SetVerbosity(TEXT(""), TEXT("Display"));
 				});
 			TestContains(
 				TEXT("SetVerbosity raises error with an empty category"),
-				ExceptionHandler.GetException(), TEXT("Category cannot be empty"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("Category cannot be empty"));
 		});
 
 		It(TEXT("Raises an error for an invalid verbosity"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::SetVerbosity(
+					Logs().SetVerbosity(
 						TestLogCategory.GetCategoryName().ToString(),
 						TEXT("NotAVerbosity"));
 				});
 			TestContains(
 				TEXT("SetVerbosity raises error with an invalid category"),
-				ExceptionHandler.GetException(), TEXT("is not a valid verbosity level"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("is not a valid verbosity level"));
 		});
 
 		It(TEXT("Raises an error for a category that does not exist"), [this]()
 		{
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([this]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([this]() -> void
 				{
-					ULogsToolset::SetVerbosity(
+					Logs().SetVerbosity(
 						TEXT("LogThisCategoryDoesNotExist_XYZ123"), TEXT("Display"));
 				});
 			TestContains(
 				TEXT("SetVerbosity raises error with an unknown category"),
-				ExceptionHandler.GetException(), TEXT("not found"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("not found"));
 		});
 
 		It(TEXT("Raises an error for a verbosity above the compile-time maximum"), [this]()
 		{
-			const FString Category = LogLogsToolsetCappedTest.GetCategoryName().ToString();
-			const FString Original = ULogsToolset::GetVerbosity(Category);
+			const FString Category = LogLogSubsystemCappedTest.GetCategoryName().ToString();
+			const FString Original = Logs().GetVerbosity(Category);
 
 			// Without validation this would trip an ensure in FLogCategoryBase::SetVerbosity.
-			FToolCallExceptionHandler ExceptionHandler;
-			ExceptionHandler.CaptureErrorsIn([&Category]() -> void
+			FScopedScriptExceptionCapture ExceptionHandler;
+			ExceptionHandler.CallWithinScriptContext([&Category]() -> void
 				{
-					ULogsToolset::SetVerbosity(Category, TEXT("VeryVerbose"));
+					Logs().SetVerbosity(Category, TEXT("VeryVerbose"));
 				});
 			TestContains(
 				TEXT("SetVerbosity raises error above the compile-time maximum"),
-				ExceptionHandler.GetException(), TEXT("exceeds the compile-time maximum"));
+				ExceptionHandler.GetCapturedMessage(), TEXT("exceeds the compile-time maximum"));
 			TestEqual(TEXT("Verbosity unchanged"),
-				ULogsToolset::GetVerbosity(Category), Original);
+				Logs().GetVerbosity(Category), Original);
 		});
 	});
 }
 
-#endif  // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_DEV_AUTOMATION_TESTS && UE_ENABLE_ICU
