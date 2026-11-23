@@ -7,6 +7,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/PanelSlot.h"
 #include "Components/Widget.h"
+#include "Editor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetNameValidators.h"
@@ -14,8 +15,10 @@
 #include "MovieScene.h"
 #include "MovieScenePossessable.h"
 #include "ScopedTransaction.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "ToolsetRegistry/ToolsetLibrary.h"
 #include "WidgetBlueprint.h"
+#include "WidgetBlueprintEditor.h"
 #include "WidgetBlueprintEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "WidgetAnimationToolset"
@@ -400,6 +403,15 @@ bool UWidgetAnimationToolset::RemoveWidgetAnimation(
 	WidgetBlueprint->Animations.Remove(Animation);
 	WidgetBlueprint->OnVariableRemoved(AnimFName);
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+
+	// An open editor's Animations list caches its rows and only rebuilds when notified, as the Designer delete does.
+	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		if (IAssetEditorInstance* Editor = AssetEditorSubsystem->FindEditorForAsset(WidgetBlueprint, /*bFocusIfOpen=*/false))
+		{
+			static_cast<FWidgetBlueprintEditor*>(Editor)->NotifyWidgetAnimListChanged();
+		}
+	}
 	return true;
 }
 
