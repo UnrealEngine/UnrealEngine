@@ -42,6 +42,8 @@ namespace UE::MLDeformer
  * Every function returns compact JSON text (or a bool/object) and raises a script error prefixed "[Code:Argument]" on invalid
  * input, so Python gets an exception and AI tools get an error result. Operations that need the asset editor (training,
  * validation, rebuilds, profiling, evaluation) open it internally when it is not open yet; no UI interaction is required.
+ * Any function that needs the asset editor raises a NotSupported error in a commandlet or other headless run. Asset
+ * creation, model access, configuration and deformer graph functions work without the editor UI.
  * Training is synchronous on the game thread; StartTraining defers it to the next tick and reports through GetJobStatus.
  *
  * Every function is both PythonCallable and an MCP tool (AICallable), registered with the toolset registry when it is loaded.

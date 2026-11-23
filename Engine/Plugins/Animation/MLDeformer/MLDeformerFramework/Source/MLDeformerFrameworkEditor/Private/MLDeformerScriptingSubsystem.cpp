@@ -34,6 +34,7 @@
 #include "GeometryCacheTrack.h"
 #include "Containers/BitArray.h"
 #include "FileHelpers.h"
+#include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "HAL/PlatformTime.h"
 #include "HAL/IConsoleManager.h"
@@ -467,7 +468,7 @@ namespace UE::MLDeformer::Scripting
 			FString Path;
 			if (Value->TryGetString(Path) && !Path.IsEmpty() && !Path.Contains(TEXT(".")) && !Path.Equals(TEXT("None"), ESearchCase::IgnoreCase))
 			{
-				const UObject* Object = LoadObject<UObject>(nullptr, *Path);
+				const UObject* Object = LoadObject<UObject>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 				if (Object)
 				{
 					return MakeShared<FJsonValueString>(Object->GetPathName());
@@ -519,9 +520,79 @@ namespace UE::MLDeformer::Scripting
 		return Value;
 	}
 
+	/**
+	 * Checks that every non-empty object or soft object path in an already normalized Value loads an object of the property's class, since
+	 * FJsonObjectConverter imports an unresolvable or wrongly typed path as null without reporting it. Null, empty and None clear a reference on purpose.
+	 */
+	static bool ResolveObjectReferences(const FProperty* Property, const TSharedPtr<FJsonValue>& Value, FString& OutError)
+	{
+		if (!Value.IsValid() || !Property)
+		{
+			return true;
+		}
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			FString Path;
+			if (!Value->TryGetString(Path) || Path.IsEmpty() || Path.Equals(TEXT("None"), ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+			const UClass* ExpectedClass = ObjectProperty->PropertyClass ? ObjectProperty->PropertyClass.Get() : UObject::StaticClass();
+			const UObject* Object = LoadObject<UObject>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Object)
+			{
+				OutError = FString::Printf(TEXT("no %s could be loaded from '%s'."), *ExpectedClass->GetName(), *Path);
+				return false;
+			}
+			if (!Object->IsA(ExpectedClass))
+			{
+				OutError = FString::Printf(TEXT("'%s' is a %s, but a %s is required."), *Path, *Object->GetClass()->GetName(), *ExpectedClass->GetName());
+				return false;
+			}
+			return true;
+		}
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
+		{
+			const TArray<TSharedPtr<FJsonValue>>* Elements = nullptr;
+			if (Value->TryGetArray(Elements))
+			{
+				for (const TSharedPtr<FJsonValue>& Element : *Elements)
+				{
+					if (!ResolveObjectReferences(ArrayProperty->Inner, Element, OutError))
+					{
+						return false;
+					}
+				}
+			}
+			return true;
+		}
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+		{
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!Value->TryGetObject(Object) || !Object || !*Object)
+			{
+				return true;
+			}
+			for (const TPair<FJsonObject::FStringType, TSharedPtr<FJsonValue>>& Pair : (*Object)->Values)
+			{
+				const FProperty* Field = FindPropertyCaseInsensitive(StructProperty->Struct, MakeStringView(Pair.Key));
+				if (Field && !ResolveObjectReferences(Field, Pair.Value, OutError))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+		return true;
+	}
+
 	static bool ImportProperty(UObject* Target, UMLDeformerModel* NotifyModel, FProperty* Property, const TSharedPtr<FJsonValue>& InValue, FString& OutError)
 	{
 		const TSharedPtr<FJsonValue> Value = NormalizeObjectPaths(Property, InValue);
+		if (!ResolveObjectReferences(Property, Value, OutError))
+		{
+			return false;
+		}
 		void* ValuePtr = Property->ContainerPtrToValuePtr<void>(Target);
 		Target->PreEditChange(Property);
 		FText FailReason;
@@ -911,7 +982,20 @@ UMLDeformerAsset* UMLDeformerScriptingSubsystem::CreateAsset(const FString& Pack
 	}
 	if (ModelClass && (!Asset->GetModel() || Asset->GetModel()->GetClass() != ModelClass))
 	{
-		SetModelType(Asset, ModelTypeName);
+		// A brand new asset has no settings to carry over and no open editor to keep in sync, so build the requested model the way
+		// the factory does. Going through the asset editor here would assert inside Slate when a commandlet runs this.
+		UMLDeformerModel* RequestedModel = NewObject<UMLDeformerModel>(Asset, ModelClass, NAME_None, RF_Transactional);
+		check(RequestedModel);
+		RequestedModel->Init(Asset);
+
+		// Move the factory's default model out of the package, otherwise saving the asset right away would write it as an orphaned export.
+		if (UMLDeformerModel* DefaultModel = Asset->GetModel())
+		{
+			UPackage* TransientPackage = GetTransientPackage();
+			DefaultModel->Rename(*MakeUniqueObjectName(TransientPackage, DefaultModel->GetClass()).ToString(), TransientPackage, REN_DontCreateRedirectors | REN_NonTransactional);
+			DefaultModel->MarkAsGarbage();
+		}
+		Asset->SetModel(RequestedModel);
 	}
 	UMLDeformerModel* Model = Asset->GetModel();
 	if (Model && Model->GetVizSettings() && !Model->GetVizSettings()->GetDeformerGraph())
@@ -1167,8 +1251,15 @@ FString UMLDeformerScriptingSubsystem::ApplyConfiguration(UMLDeformerAsset* Asse
 		}
 		Item.Value = Property->AllocateAndInitializeValue();
 		Property->CopyCompleteValue(Item.Value, Property->ContainerPtrToValuePtr<void>(Target));
+		const TSharedPtr<FJsonValue> Normalized = NormalizeObjectPaths(Property, Value);
+		FString ReferenceError;
+		if (!ResolveObjectReferences(Property, Normalized, ReferenceError))
+		{
+			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), Item.Name + TEXT(": ") + ReferenceError)));
+			return;
+		}
 		FText Failure;
-		if (!FJsonObjectConverter::JsonValueToUProperty(NormalizeObjectPaths(Property, Value), Property, Item.Value, 0, 0, false, &Failure))
+		if (!FJsonObjectConverter::JsonValueToUProperty(Normalized, Property, Item.Value, 0, 0, false, &Failure))
 		{
 			Errors.Add(MakeShared<FJsonValueObject>(MakeErrorObject(TEXT("InvalidValue"), Item.Name + TEXT(": ") + Failure.ToString())));
 			return;
@@ -1311,6 +1402,12 @@ FMLDeformerEditorModel* UMLDeformerScriptingSubsystem::GetOrOpenEditorModel(UMLD
 	FMLDeformerEditorToolkit* Toolkit = static_cast<FMLDeformerEditorToolkit*>(AssetEditorSubsystem->FindEditorForAsset(Asset, false));
 	if (!Toolkit)
 	{
+		// Opening the asset editor asserts inside Slate when no UI exists, as in a -run=pythonscript commandlet, so refuse with a clear error.
+		if (!FSlateApplication::IsInitialized())
+		{
+			RaiseError(ErrorCode::NotSupported, TEXT("Asset"), FString::Printf(TEXT("This operation needs the ML Deformer asset editor for '%s', which requires the editor UI and is unavailable in a commandlet or other headless run."), *Asset->GetPathName()));
+			return nullptr;
+		}
 		Toolkit = FMLDeformerTestHelpers::OpenAssetEditor(Asset);
 	}
 	if (!Toolkit)
