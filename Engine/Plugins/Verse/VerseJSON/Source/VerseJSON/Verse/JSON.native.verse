@@ -18,8 +18,9 @@ value<public><native> := class:
     @doc("Retrieve an object value or fail if value is not a string")
     AsString<public><native>()<decides><transacts>:string
 
-    #@doc("Retrieve an object value or fail if value is not a true or false value")
-    #AsBool<public><native>()<decides><transacts>:logic
+    @doc("Retrieve a logic value or fail if value is not a json true or false")
+    @available{MinUploadedAtFNVersion := 4500}
+    AsBool<public><native>()<decides><transacts>:logic
 
     @doc("Retrieve an object value or fail if value is not null")
     AsNull<public><native>()<decides><transacts>:void

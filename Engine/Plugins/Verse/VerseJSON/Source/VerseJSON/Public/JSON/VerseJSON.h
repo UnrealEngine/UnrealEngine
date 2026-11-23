@@ -38,7 +38,7 @@ public:
 	UFUNCTION(Verse = (verse_callable, decides))
 	TOptional<verse::string> AsString() const;
 
-	//UFUNCTION(Verse = (verse_callable, decides)) - not currently exposed in verse
+	UFUNCTION(Verse = (verse_callable, decides))
 	TOptional<bool> AsBool() const;
 
 	UFUNCTION(Verse = (verse_callable, decides))

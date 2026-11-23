@@ -78,6 +78,15 @@ TOptional<string> value::AsString() const
 	return NullOpt;
 }
 
+TOptional<bool> value::AsBool() const
+{
+	if (Value.IsType<bool>())
+	{
+		return Value.Get<bool>();
+	}
+	return NullOpt;
+}
+
 TOptional<EVerseTrue> value::AsNull() const
 {
 	if (Value.IsType<FNullTag>())
