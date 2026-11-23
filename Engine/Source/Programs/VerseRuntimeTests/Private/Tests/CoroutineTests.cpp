@@ -3,6 +3,7 @@
 #include "Misc/AutomationTest.h"
 
 #if WITH_VERSE_VM
+#include "HAL/Event.h"
 #include "HAL/Thread.h"
 #include "TestUtils/TickQueue.h"
 #include "VerseContentScope.h"
@@ -125,11 +126,14 @@ void FVerseVMCoroutineTestFixture::Define()
 
 	// Regression guard for concurrent registry Add (TVerseCall construction) and Find (Return) across a collection.
 	// It does not detect lazy creation of the registry: VerseVM::Startup creates it.
+	// Waiting threads block rather than spin: CI runs several test processes at once, and spinning workers starve them.
 	It("Concurrent: TVerseCalls from several workers register and are found after a collection", [this] {
-		constexpr int32 NumWorkers = 16;
-		constexpr int32 NumCallsPerWorker = 32;
+		constexpr int32 NumWorkers = 4;
+		constexpr int32 NumCallsPerWorker = 128;
+		constexpr double WaitTimeoutSeconds = 30.0;
 		std::atomic<int32> Parked = 0;
-		std::atomic<bool> bCollected = false;
+		FEventRef AllParked(EEventMode::ManualReset);
+		FEventRef Collected(EEventMode::ManualReset);
 		std::atomic<int32> NumReturned = 0;
 		// Each worker writes only its own slot; resumption runs in a transaction, which cannot do atomic writes.
 		TArray<int32> NumResumed;
@@ -157,18 +161,21 @@ void FVerseVMCoroutineTestFixture::Define()
 					}
 					// This call is registered across the collection.
 					TVerseCall<void> Held = MakeSuspendedCall(Context);
-					++Parked;
+					if (++Parked == NumWorkers)
+					{
+						AllParked->Trigger();
+					}
 					Context.RelinquishAccess([&](FIOContext) {
-						VerseRuntimeTestsCpp::SpinUntil([&] { return bCollected.load(); }, TEXT("the game thread to collect garbage"));
+						checkf(Collected->Wait(FTimespan::FromSeconds(WaitTimeoutSeconds)), TEXT("Timed out waiting for the game thread to collect garbage"));
 					});
 					ReturnCall(Held);
 				});
 			}));
 		}
-		VerseRuntimeTestsCpp::SpinUntil([&] { return Parked.load() == NumWorkers; }, TEXT("the workers to park their native stacks"));
+		checkf(AllParked->Wait(FTimespan::FromSeconds(WaitTimeoutSeconds)), TEXT("Timed out waiting for the workers to park their native stacks"));
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, true);
 		VerseRuntimeTestsCpp::ExitVMContext();
-		bCollected = true;
+		Collected->Trigger();
 		for (const auto& Worker : Workers)
 		{
 			Worker->Join();
