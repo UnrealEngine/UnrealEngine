@@ -7,6 +7,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
+#include "Materials/MaterialExpressionCustom.h"
 #include "SceneTypes.h"
 
 #include "MaterialEditingLibrary.generated.h"
@@ -940,6 +941,38 @@ public:
 	 */
 	UFUNCTION(meta = (PythonCallable))
 	static UE_API TArray<UMaterialExpressionNamedRerouteUsage*> GetNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration);
+
+	/**
+	 * Adds an input pin to a Custom node, after its existing inputs.
+	 * Spaces are removed from InputName, since the name is used in the node's code.
+	 * Wire the new pin with ConnectMaterialExpressions, by its name. A new Custom node already has one unnamed
+	 * input, which its code can't read and which can't be removed.
+	 * As with creating and connecting nodes, the material isn't recompiled (call RecompileMaterial, or
+	 * UpdateMaterialFunction, once done), and an open Material Editor shows the new pin only after RefreshMaterialEditor
+	 * or RefreshMaterialFunctionEditor, which drops edits made in the editor and not yet applied.
+	 *
+	 * @param	Custom		Custom node to add the input to
+	 * @param	InputName	Name of the pin, and of the variable the node's code reads it as
+	 * @return	Index of the new input in the node's Inputs
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API int32 AddCustomInput(UMaterialExpressionCustom* Custom, FName InputName);
+
+	/**
+	 * Adds an output pin to a Custom node, after its existing additional outputs.
+	 * The node's code writes the output by assigning to a variable of
+	 * that name. A node with additional outputs names its main output "return".
+	 * As with AddCustomInput, the material isn't recompiled, and an open Material Editor shows the new pin only after
+	 * RefreshMaterialEditor or RefreshMaterialFunctionEditor.
+	 *
+	 * @param	Custom		Custom node to add the output to
+	 * @param	OutputName	Name of the pin, and of the variable the node's code assigns it to
+	 * @param	OutputType	Type of the value the output carries
+	 * @return	Index of the new output in the node's AdditionalOutputs. This is not its pin index: pin 0 is the main
+	 *			output, and an additional output with no name, which the details panel can leave, has no pin.
+	 */
+	UFUNCTION(meta = (PythonCallable))
+	static UE_API int32 AddCustomOutput(UMaterialExpressionCustom* Custom, FName OutputName, ECustomMaterialOutputType OutputType);
 
 private:
 	static void RecompileMaterialInternal(const TArray<UMaterial*>& Material, const FOnItemComplete* OnItemComplete);
