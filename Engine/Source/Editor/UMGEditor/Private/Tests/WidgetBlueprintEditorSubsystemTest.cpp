@@ -3,8 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "UMGEditorTestFlags.h"
+#include "UMGEditorTestScriptCall.h"
 #include "UMGEditorTestWidgets.h"
 
+#include "Animation/WidgetAnimation.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -15,6 +17,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/NamedSlot.h"
 #include "Components/NamedSlotInterface.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -29,6 +32,7 @@
 #include "Engine/Blueprint.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "MovieScene.h"
 #include "ScopedTransaction.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
@@ -1233,6 +1237,229 @@ void FWidgetBlueprintEditorSubsystemSpec_ToggleWidgetAsVariable::Define()
 		TestTrue(TEXT("undo"), GEditor->UndoTransaction());
 		// Pinned as-is: only the blueprint is Modify()'d, not the widget, so undo does not restore the flag.
 		TestTrue(TEXT("flag survives the undo"), Text->bIsVariable);
+	});
+}
+
+// ============================================================================
+// GetBindWidgetRequirements
+// ============================================================================
+
+namespace UE::UMGEditor::Tests::BindWidgetPrivate
+{
+	inline const FUMGBindWidgetRequirement* FindRequirement(const TArray<FUMGBindWidgetRequirement>& Requirements, const TCHAR* PropertyName)
+	{
+		return Requirements.FindByPredicate([PropertyName](const FUMGBindWidgetRequirement& Requirement) { return Requirement.PropertyName == FName(PropertyName); });
+	}
+}
+
+namespace BindWidgetTest = UE::UMGEditor::Tests::BindWidgetPrivate;
+
+BEGIN_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_BindWidgetRequirements,
+	"Editor.UMG.WidgetBlueprint.EditorSubsystem.BindWidgetRequirements", UE::UMGEditor::Tests::Flags)
+END_DEFINE_SPEC(FWidgetBlueprintEditorSubsystemSpec_BindWidgetRequirements)
+
+void FWidgetBlueprintEditorSubsystemSpec_BindWidgetRequirements::Define()
+{
+	BeforeAll([this]()
+	{
+		UE::UMGEditor::Tests::RegisterTestMountPoint();
+	});
+
+	AfterAll([this]()
+	{
+		UE::UMGEditor::Tests::UnregisterTestMountPoint();
+	});
+
+	BeforeEach([this]()
+	{
+		// Fixtures with widgets compile before their required bindings exist.
+		AddExpectedErrorPlain(TEXT("A required widget binding"), EAutomationExpectedErrorFlags::Contains, -1);
+	});
+
+	It("Lists every BindWidget property of the parent class as unbound on an empty tree", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(
+			TEXT("BindEmpty"), UVerticalBox::StaticClass(), UUMGEditorTestWidgetWithBindings::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		const TArray<FUMGBindWidgetRequirement> Requirements = UWidgetBlueprintEditorSubsystem::Get()->GetBindWidgetRequirements(Blueprint);
+		TestEqual(TEXT("Requirement count"), Requirements.Num(), 3);
+		TestNull(TEXT("Plain property is not a requirement"), BindWidgetTest::FindRequirement(Requirements, TEXT("InternalRef")));
+
+		struct FExpected
+		{
+			const TCHAR* Name;
+			UClass* RequiredClass;
+			bool bIsOptional;
+		};
+		const FExpected ExpectedRequirements[] =
+		{
+			{ TEXT("RequiredText"), UTextBlock::StaticClass(), false },
+			{ TEXT("RequiredImage"), UImage::StaticClass(), false },
+			{ TEXT("OptionalIcon"), UImage::StaticClass(), true },
+		};
+		for (const FExpected& Expected : ExpectedRequirements)
+		{
+			const FUMGBindWidgetRequirement* Requirement = BindWidgetTest::FindRequirement(Requirements, Expected.Name);
+			if (!TestNotNull(Expected.Name, Requirement))
+			{
+				continue;
+			}
+			const FString Name = Expected.Name;
+			TestTrue(Name + TEXT(" required class"), Requirement->RequiredClass == Expected.RequiredClass);
+			TestTrue(Name + TEXT(" declaring class"), Requirement->DeclaringClass == UUMGEditorTestWidgetWithBindings::StaticClass());
+			TestEqual(Name + TEXT(" optional"), Requirement->bIsOptional, Expected.bIsOptional);
+			TestFalse(Name + TEXT(" is a widget binding"), Requirement->bIsAnimation);
+			TestFalse(Name + TEXT(" unbound"), Requirement->bIsBound);
+			TestFalse(Name + TEXT(" correct class without a binding"), Requirement->bIsCorrectClass);
+		}
+	});
+
+	It("Reports a widget with the property name as bound, and checks its class", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(
+			TEXT("BindPartial"), UVerticalBox::StaticClass(), UUMGEditorTestWidgetWithBindings::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		// RequiredText gets the right class, RequiredImage the wrong one, OptionalIcon nothing.
+		const bool bBuilt = OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("RequiredText"), Blueprint->WidgetTree->RootWidget)
+			&& OpTest::AddNamed(Blueprint, UTextBlock::StaticClass(), TEXT("RequiredImage"), Blueprint->WidgetTree->RootWidget);
+		if (!TestTrue(TEXT("Tree built"), bBuilt))
+		{
+			return;
+		}
+
+		const TArray<FUMGBindWidgetRequirement> Requirements = UWidgetBlueprintEditorSubsystem::Get()->GetBindWidgetRequirements(Blueprint);
+		const FUMGBindWidgetRequirement* RequiredText = BindWidgetTest::FindRequirement(Requirements, TEXT("RequiredText"));
+		const FUMGBindWidgetRequirement* RequiredImage = BindWidgetTest::FindRequirement(Requirements, TEXT("RequiredImage"));
+		const FUMGBindWidgetRequirement* OptionalIcon = BindWidgetTest::FindRequirement(Requirements, TEXT("OptionalIcon"));
+		if (!TestNotNull(TEXT("RequiredText"), RequiredText) || !TestNotNull(TEXT("RequiredImage"), RequiredImage) || !TestNotNull(TEXT("OptionalIcon"), OptionalIcon))
+		{
+			return;
+		}
+
+		TestTrue(TEXT("RequiredText bound"), RequiredText->bIsBound);
+		TestTrue(TEXT("RequiredText correct class"), RequiredText->bIsCorrectClass);
+		TestTrue(TEXT("RequiredImage bound"), RequiredImage->bIsBound);
+		TestFalse(TEXT("RequiredImage wrong class"), RequiredImage->bIsCorrectClass);
+		TestFalse(TEXT("OptionalIcon unbound"), OptionalIcon->bIsBound);
+	});
+
+	It("Reports a widget of the parent blueprint as bound when the child fills a named slot", [this]()
+	{
+		UWidgetBlueprint* ParentBlueprint = OpTest::CreateBlueprint(
+			TEXT("BindParent"), UVerticalBox::StaticClass(), UUMGEditorTestWidgetWithBindings::StaticClass());
+		if (!TestNotNull(TEXT("Parent blueprint"), ParentBlueprint))
+		{
+			return;
+		}
+
+		const bool bBuilt = OpTest::AddNamed(ParentBlueprint, UTextBlock::StaticClass(), TEXT("RequiredText"), ParentBlueprint->WidgetTree->RootWidget)
+			&& OpTest::AddNamed(ParentBlueprint, UNamedSlot::StaticClass(), TEXT("ChildSlot"), ParentBlueprint->WidgetTree->RootWidget);
+		if (!TestTrue(TEXT("Parent tree built"), bBuilt))
+		{
+			return;
+		}
+
+		UWidgetBlueprint* ChildBlueprint = OpTest::CreateBlueprint(TEXT("BindChild"), nullptr, ParentBlueprint->GeneratedClass.Get());
+		if (!TestNotNull(TEXT("Child blueprint"), ChildBlueprint))
+		{
+			return;
+		}
+
+		UTextBlock* SlotContent = ChildBlueprint->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), FName("SlotContent"));
+		UWidgetBlueprintEditorSubsystem::AddNewContentToNamedSlot(ChildBlueprint, ChildBlueprint->WidgetTree.Get(), FName("ChildSlot"), SlotContent);
+		if (!TestEqual(TEXT("Child source widgets"), ChildBlueprint->GetAllSourceWidgets().Num(), 1))
+		{
+			return;
+		}
+
+		const TArray<FUMGBindWidgetRequirement> Requirements = UWidgetBlueprintEditorSubsystem::Get()->GetBindWidgetRequirements(ChildBlueprint);
+		const FUMGBindWidgetRequirement* RequiredText = BindWidgetTest::FindRequirement(Requirements, TEXT("RequiredText"));
+		const FUMGBindWidgetRequirement* RequiredImage = BindWidgetTest::FindRequirement(Requirements, TEXT("RequiredImage"));
+		if (!TestNotNull(TEXT("RequiredText"), RequiredText) || !TestNotNull(TEXT("RequiredImage"), RequiredImage))
+		{
+			return;
+		}
+
+		TestTrue(TEXT("RequiredText bound by the parent's widget"), RequiredText->bIsBound);
+		TestTrue(TEXT("RequiredText correct class"), RequiredText->bIsCorrectClass);
+		TestFalse(TEXT("RequiredImage unbound"), RequiredImage->bIsBound);
+	});
+
+	It("Lists BindWidgetAnim properties and binds them to animations of the same name", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(
+			TEXT("BindAnim"), UVerticalBox::StaticClass(), UUMGEditorTestWidgetWithAnimBinding::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UWidgetBlueprintEditorSubsystem* Subsystem = UWidgetBlueprintEditorSubsystem::Get();
+		const TArray<FUMGBindWidgetRequirement> Before = Subsystem->GetBindWidgetRequirements(Blueprint);
+		const FUMGBindWidgetRequirement* Unbound = BindWidgetTest::FindRequirement(Before, TEXT("IntroAnim"));
+		if (!TestNotNull(TEXT("IntroAnim before"), Unbound))
+		{
+			return;
+		}
+		TestTrue(TEXT("Is an animation binding"), Unbound->bIsAnimation);
+		TestTrue(TEXT("Optional"), Unbound->bIsOptional);
+		TestTrue(TEXT("Required class"), Unbound->RequiredClass == UWidgetAnimation::StaticClass());
+		TestFalse(TEXT("Unbound"), Unbound->bIsBound);
+
+		UWidgetAnimation* Animation = NewObject<UWidgetAnimation>(Blueprint, FName(TEXT("IntroAnim")), RF_Transactional);
+		Animation->MovieScene = NewObject<UMovieScene>(Animation, FName(TEXT("IntroAnim")), RF_Transactional);
+		Blueprint->Animations.Add(Animation);
+
+		const TArray<FUMGBindWidgetRequirement> After = Subsystem->GetBindWidgetRequirements(Blueprint);
+		const FUMGBindWidgetRequirement* Bound = BindWidgetTest::FindRequirement(After, TEXT("IntroAnim"));
+		if (!TestNotNull(TEXT("IntroAnim after"), Bound))
+		{
+			return;
+		}
+		TestTrue(TEXT("Bound"), Bound->bIsBound);
+		TestTrue(TEXT("Correct class"), Bound->bIsCorrectClass);
+	});
+
+	It("Returns no requirements for a parent class without BindWidget properties", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(TEXT("BindNone"), UVerticalBox::StaticClass(), UUserWidget::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		TestEqual(TEXT("Requirement count"), UWidgetBlueprintEditorSubsystem::Get()->GetBindWidgetRequirements(Blueprint).Num(), 0);
+	});
+
+	It("Raises no script error on a valid call", [this]()
+	{
+		UWidgetBlueprint* Blueprint = OpTest::CreateBlueprint(
+			TEXT("BindScriptOk"), UVerticalBox::StaticClass(), UUMGEditorTestWidgetWithBindings::StaticClass());
+		if (!TestNotNull(TEXT("Blueprint"), Blueprint))
+		{
+			return;
+		}
+
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("GetBindWidgetRequirements"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = Blueprint;
+		TestEqual(TEXT("Errors"), Call.CallAndCaptureErrors(), FString());
+		TestEqual(TEXT("Result count"), Call.Param<TArray<FUMGBindWidgetRequirement>>(TEXT("ReturnValue")).Num(), 3);
+	});
+
+	It("Raises a script error for a null blueprint", [this]()
+	{
+		UE::UMGEditor::Tests::FScriptCall Call(UWidgetBlueprintEditorSubsystem::Get(), TEXT("GetBindWidgetRequirements"));
+		Call.Param<UWidgetBlueprint*>(TEXT("WidgetBlueprint")) = nullptr;
+		TestEqual(TEXT("Error"), Call.CallAndCaptureErrors(), FString(TEXT("GetBindWidgetRequirements: WidgetBlueprint is required.")));
+		TestEqual(TEXT("Result count"), Call.Param<TArray<FUMGBindWidgetRequirement>>(TEXT("ReturnValue")).Num(), 0);
 	});
 }
 
