@@ -23,7 +23,9 @@ UUnrealCanvasBridgeSettings::UUnrealCanvasBridgeSettings()
 	DeveloperModeURL = TEXT("http://localhost:1420");
 	// SelectedVersionFolder is empty by default and only used when VersionSelectionMode == Pinned.
 	UnrealCanvasServerURL = TEXT("http://localhost:7777");
-	BuildSource = GetDefaultBuildSource(UE::UnrealCanvasBridge::ListsAllBuildSettings());
+	// Not this engine's default: the value is saved to the project's user settings, and an internal engine opening the
+	// project later reads it back. A public engine uses the release store whatever this holds (GetEffectiveBuildSource).
+	BuildSource = EUnrealCanvasBuildSource::LocalPaths;
 }
 
 void UUnrealCanvasBridgeSettings::PostInitProperties()
