@@ -460,6 +460,12 @@ UDynamicMesh* UGeometryScriptLibrary_MeshNormalsFunctions::ComputeTangents(
 		return TargetMesh;
 	}
 
+	if (Options.UVLayer < 0)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeTangents_InvalidUVLayer", "ComputeTangents: UV Layer cannot be negative"));
+		return TargetMesh;
+	}
+
 	// todo: publish correct change types
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
