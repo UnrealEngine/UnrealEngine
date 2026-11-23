@@ -137,7 +137,10 @@ public:
 	static UE_API UIKRigController* GetController(const UIKRigDefinition* InIKRigDefinition);
 	
 	// Sets the preview mesh to use. Loads the hierarchy into the asset's IKRigSkeleton.
-	// Returns true if the mesh was able to be set. False if it was incompatible for any reason. 
+	// Returns true if the mesh was able to be set. False if it was incompatible for any reason.
+	// Raises a script error, and changes nothing, if the editor's asset reference filter does not let this IK Rig reference the mesh
+	// (the asset pickers in the editor would not offer it), or, while a filter is bound, if called on another thread than the game thread.
+	// Passing None, or the IK Rig's own preview mesh (to rebuild its hierarchy from the mesh), is always allowed.
 	UFUNCTION(BlueprintCallable, BlueprintPure=false, Category="IK Rig", meta = (DisplayName = "Set IK Rig Skeletal Mesh"))
 	UE_API bool SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const;
 

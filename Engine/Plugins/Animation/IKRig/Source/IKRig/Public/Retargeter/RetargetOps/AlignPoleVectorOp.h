@@ -185,6 +185,8 @@ public:
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
 	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * In the editor, it raises a script error, and changes nothing, if the settings change the op's IK Rig to one the editor's asset reference filter
+	 * does not let the retargeter reference (settings that keep the op's IK Rig are not checked).
 	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetAlignPoleVectorOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)

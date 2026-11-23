@@ -2,6 +2,7 @@
 
 #include "RigEditor/IKRigController.h"
 
+#include "IKRigAssetReferenceFilter.h"
 #include "IKRigEditor.h"
 #include "Rig/IKRigDefinition.h"
 #include "Rig/IKRigProcessor.h"
@@ -991,6 +992,19 @@ FName UIKRigController::GetRetargetChainFromGoal(const FName GoalName) const
 
 bool UIKRigController::SetSkeletalMesh(USkeletalMesh* SkeletalMesh) const
 {
+	// a mesh the editor's asset pickers would not offer for this IK Rig is refused before anything changes; the IK Rig's own preview mesh is not
+	// checked again, so setting it to rebuild the hierarchy from it (the hierarchy view's Refresh Hierarchy) always works
+	const FProperty* PreviewMeshProperty = UIKRigDefinition::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UIKRigDefinition, PreviewSkeletalMesh));
+	FString Refusal;
+	if (SkeletalMesh != Asset->PreviewSkeletalMesh.Get()
+		&& !UE::IKRigEditor::Private::PassesAssetReferenceFilter(Asset, SkeletalMesh,
+			UE::IKRigEditor::Private::GetAssetReferenceFilterProperties(MakeArrayView(&PreviewMeshProperty, PreviewMeshProperty ? 1 : 0)), Refusal))
+	{
+		UE_LOGF(LogIKRigEditor, Warning, "SetSkeletalMesh: %ls", *Refusal);
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("SetSkeletalMesh: %s"), *Refusal));
+		return false;
+	}
+
 	// first determine runtime compatibility between the IK Rig asset and the skeleton we're trying to run it on
 	if (!IsSkeletalMeshCompatible(SkeletalMesh))
 	{
