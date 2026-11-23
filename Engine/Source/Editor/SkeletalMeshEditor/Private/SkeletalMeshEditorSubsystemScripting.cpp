@@ -485,6 +485,10 @@ namespace UE::SkeletalMeshEditorScripting::Private
 	FSkeletalMeshEditorMeshInfo MakeMeshInfo(USkeletalMesh* SkeletalMesh)
 	{
 		FSkeletalMeshEditorMeshInfo Info;
+		if (!SkeletalMesh)
+		{
+			return Info;
+		}
 		Info.Skeleton = GetObjectPath(SkeletalMesh->GetSkeleton());
 		Info.PhysicsAsset = GetObjectPath(SkeletalMesh->GetPhysicsAsset());
 		Info.ShadowPhysicsAsset = GetObjectPath(SkeletalMesh->GetShadowPhysicsAsset());
