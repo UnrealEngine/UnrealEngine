@@ -30,6 +30,8 @@ namespace UnrealBuildTool.Rules
 
 			// the EQS copy-paste test drives FEnvironmentQueryEditor, which its module keeps private
 			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("EnvironmentQueryEditor"), "Private"));
+			// the blackboard scripting test listens to the module-private OnBlackboardKeyChanged that refreshes open Blackboard views
+			PrivateIncludePaths.Add(System.IO.Path.Combine(GetModuleDirectory("BehaviorTreeEditor"), "Private"));
 		}
 	}
 }

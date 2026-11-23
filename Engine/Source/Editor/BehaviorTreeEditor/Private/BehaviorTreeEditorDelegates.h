@@ -11,5 +11,5 @@ namespace UE::BehaviorTreeEditor::Delegates
 {
 /** Delegate for when a blackboard key changes (added, removed, renamed) */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnBlackboardKeyChanged, const UBlackboardData& /*InBlackboardData*/, FBlackboardEntry* const /*InKey*/);
-extern FOnBlackboardKeyChanged OnBlackboardKeyChanged;
+extern BEHAVIORTREEEDITOR_API FOnBlackboardKeyChanged OnBlackboardKeyChanged;
 } // UE::BehaviorTreeEditor::Delegates
