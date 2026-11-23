@@ -2936,12 +2936,12 @@ TSharedPtr<FMaterialCachedTexturesSamplingInfo> UMaterialInterface::ComputeCache
 			}
 			else
 			{
-				// If the texture is referenced but not sampled it will not have an entry
+				// A texture without texture streaming data (data never built, or sampled in a way the build cannot
+				// measure, such as texture collection entries or Custom HLSL) keeps its default sampling scales.
+				// Its density then evaluates to zero and GetStreamingRenderAssetPrimitiveInfo falls back to the
+				// UV channel 0 density, so the texture is still registered for streaming.
 				FTextureSamplingInfo Info{Texture};
-				if (!CalculateTexturesSamplingInfo(Texture, Info))
-				{
-					continue;
-				}
+				CalculateTexturesSamplingInfo(Texture, Info);
 				Index = Cache->TextureSamplingInfos.Add(MoveTemp(Info));
 				check(Index < TNumericLimits<uint16>::Max());
 				TextureToInfoIndex.Add(Texture, Index);
@@ -3020,12 +3020,17 @@ TSharedPtr<const FMaterialCachedTexturesSamplingInfo> UMaterialInterface::GetCac
 bool UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
 {
 	OutTextureSamplingInfo = FTextureSamplingInfo(Texture);
+	return AccumulateTextureSamplingScales(Texture->GetFName(), OutTextureSamplingInfo);
+}
+
+bool UMaterialInterface::AccumulateTextureSamplingScales(FName TextureName, FTextureSamplingInfo& InOutTextureSamplingInfo) const
+{
 	int32 LowerIndex = INDEX_NONE;
 	int32 UpperIndex = INDEX_NONE;
 
 	bool bIsSampled = false;
 
-	if (FindTextureStreamingDataIndexRange(Texture->GetFName(), LowerIndex, UpperIndex))
+	if (FindTextureStreamingDataIndexRange(TextureName, LowerIndex, UpperIndex))
 	{
 		for (int32 Index = LowerIndex; Index <= UpperIndex; ++Index)
 		{
@@ -3037,13 +3042,15 @@ bool UMaterialInterface::CalculateTexturesSamplingInfo(UTexture* Texture, FTextu
 			// IsFinite but produce divide-by-zero (LocalUVDensities[i] / 0.0f -> +Inf) inside
 			// FTextureSamplingInfo::GetTextureDensity, tainting Info.TexelFactor with Inf and
 			// failing the checkSlow in FMaterialCachedTexturesSamplingInfo::GetStreamingRenderAssetPrimitiveInfo.
-			// Predicate matches FMaterialTextureInfo::IsValid()'s SamplingScale > UE_SMALL_NUMBER.
-			if (!FMath::IsFinite(Info.SamplingScale) || Info.SamplingScale <= UE_SMALL_NUMBER)
+			// FMaterialTextureInfo::IsValid() covers SamplingScale > UE_SMALL_NUMBER and also rejects a
+			// UV channel index that would land outside ChannelMinSamplingScale.
+			if (!Info.IsValid() || !FMath::IsFinite(Info.SamplingScale))
 			{
 				continue;
 			}
 
-			OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex] = FMath::Min<float>(Info.SamplingScale, OutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex]);
+			float& ChannelMinSamplingScale = InOutTextureSamplingInfo.ChannelMinSamplingScale[Info.UVChannelIndex];
+			ChannelMinSamplingScale = FMath::Min<float>(Info.SamplingScale, ChannelMinSamplingScale);
 			bIsSampled = true;
 		}
 	}

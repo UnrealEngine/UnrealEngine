@@ -763,3 +763,40 @@ float UMaterialInstanceDynamic::GetTextureDensity(FName TextureName, const struc
 	return Density;
 }
 
+namespace UE::MaterialInstance::Private
+{
+	/**
+	 * Folds the sampling scales recorded for TextureName into InOutTextureSamplingInfo, reading them from the closest
+	 * material of the parent chain that has usable texture streaming data for it. Returns false when none does.
+	 */
+	static bool FindTextureSamplingScalesInParentChain(const UMaterialInterface* Material, FName TextureName, FTextureSamplingInfo& InOutTextureSamplingInfo)
+	{
+		while (Material)
+		{
+			if (Material->AccumulateTextureSamplingScales(TextureName, InOutTextureSamplingInfo))
+			{
+				return true;
+			}
+
+			const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+			Material = Instance ? Instance->Parent : nullptr;
+		}
+		return false;
+	}
+}
+
+bool UMaterialInstanceDynamic::CalculateTexturesSamplingInfo(UTexture* Texture, FTextureSamplingInfo& OutTextureSamplingInfo) const
+{
+	bool bIsSampled = Super::CalculateTexturesSamplingInfo(Texture, OutTextureSamplingInfo);
+
+	// Also try any renames. Note that even though it could be renamed, the texture could still be used by the parent.
+	if (const TArray<FName>* Renames = RenamedTextures.Find(Texture->GetFName()))
+	{
+		for (FName Rename : *Renames)
+		{
+			bIsSampled |= UE::MaterialInstance::Private::FindTextureSamplingScalesInParentChain(this, Rename, OutTextureSamplingInfo);
+		}
+	}
+	return bIsSampled;
+}
+

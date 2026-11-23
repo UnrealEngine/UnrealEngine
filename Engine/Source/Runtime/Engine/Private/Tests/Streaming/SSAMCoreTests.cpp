@@ -72,6 +72,10 @@
 // │ 8      │ Refresh.ForcedStreamedLOD                           │ Negative texel forced LOD -> MaxNumForcedLODs toggles  │ Fallback (component)     │
 // │ 8      │ Refresh.PrimaryPathUpdatesGatheredAssets            │ Primary refresh re-gathers via the PROXY -> 2x texel   │ Primary (proxy)          │
 // │ 8      │ Refresh.PreservesRegistrationState                  │ No-change refresh -> identical MaxSize / VisibleOnly   │ Primary (proxy)          │
+// ├────────┼─────────────────────────────────────────────────────┼────────────────────────────────────────────────────────┼──────────────────────────┤
+// │ 9      │ MaterialCache.KeepsTexturesWithoutStreamingData     │ No TextureStreamingData -> texture kept, UV0 fallback  │ Material cache (no proxy)│
+// │ 9      │ MaterialCache.MIDSwapKeepsSamplingScale             │ MID texture swap -> scale of the replaced texture      │ Material cache (no proxy)│
+// │ 9      │ MaterialCache.MIDSetTextureParameterKeepsScale      │ SetTextureParameterValue -> published cache has scale  │ Material cache (no proxy)│
 // └────────┴─────────────────────────────────────────────────────┴────────────────────────────────────────────────────────┴──────────────────────────┘
 //
 // Threading model:
@@ -112,6 +116,18 @@
 #include "Tasks/Task.h"
 #include "AutoRTFM.h"
 #include "UObject/UObjectGlobals.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MaterialShared.h"
+#include "RenderingThread.h"
+#include "MeshUVChannelInfo.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/SoftObjectPath.h"
+#include "UnrealEngine.h"
 
 #define SSAM_TEST_NAME "System.Engine.Streaming.SSAM"
 
@@ -3162,6 +3178,282 @@ namespace SSAMTests
 		TArray<FBox> Boxes;
 		FSimpleStreamableAssetManager::GetAssetReferenceBounds(Asset, Boxes);
 		TestEqual(TEXT("Asset still has exactly 1 reference bound"), Boxes.Num(), 1);
+
+		return true;
+	}
+
+	// Replaces the texture streaming data of a material for the lifetime of the scope. Render thread
+	// readers (debug view modes) assume this data only changes while the render thread is idle, so
+	// rendering commands are flushed before each write.
+	struct FScopedTextureStreamingDataOverride
+	{
+		FScopedTextureStreamingDataOverride(UMaterialInterface* InMaterial, const TArray<FMaterialTextureInfo>& NewStreamingData)
+			: Material(InMaterial)
+			, SavedStreamingData(InMaterial->GetTextureStreamingData())
+		{
+			FlushRenderingCommands();
+			Material->SetTextureStreamingData(NewStreamingData);
+		}
+
+		~FScopedTextureStreamingDataOverride()
+		{
+			FlushRenderingCommands();
+			Material->SetTextureStreamingData(SavedStreamingData);
+		}
+
+		UMaterialInterface* Material;
+		TArray<FMaterialTextureInfo> SavedStreamingData;
+	};
+
+	// ===================================================================
+	// GROUP 9: Material Sampling Cache
+	//
+	// SSAM proxies gather their textures exclusively from the material's
+	// cached texture sampling info, so a texture missing from that cache
+	// is never registered for streaming.
+	// ===================================================================
+
+	// -----------------------------------------------------------------------
+	// A material without TextureStreamingData (never built, or textures
+	// that the build cannot measure such as texture collection entries or
+	// Custom HLSL samples) must still report its streamable textures,
+	// using the mesh UV channel 0 density as texel factor.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMaterialCacheKeepsTexturesWithoutStreamingData, SSAM_TEST_NAME ".MaterialCache.KeepsTexturesWithoutStreamingData", TestFlags)
+
+	bool FSSAMMaterialCacheKeepsTexturesWithoutStreamingData::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		UMaterialInterface* Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		if (!TestNotNull(TEXT("Default surface material"), Material))
+		{
+			return false;
+		}
+
+		const FScopedTextureStreamingDataOverride StreamingDataOverride(Material, TArray<FMaterialTextureInfo>());
+
+		const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+
+		TArray<UTexture*> UsedTextures;
+		Material->GetUsedTextures(UsedTextures, QualityLevel, GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel]);
+
+		TArray<UTexture*> StreamableTextures;
+		for (UTexture* Texture : UsedTextures)
+		{
+			if (Texture && Texture->RenderResourceSupportsStreaming())
+			{
+				StreamableTextures.Add(Texture);
+			}
+		}
+
+		if (!TestTrue(TEXT("Default surface material uses at least one streamable texture"), StreamableTextures.Num() > 0))
+		{
+			return false;
+		}
+
+		// Build a fresh cache instead of reading the published one, which was computed before the streaming data was cleared.
+		struct FCacheAccess : public UMaterialInterface
+		{
+			using UMaterialInterface::ComputeCachedTexturesSamplingInfo;
+		};
+		const TSharedPtr<FMaterialCachedTexturesSamplingInfo> Cache = (Material->*(&FCacheAccess::ComputeCachedTexturesSamplingInfo))();
+		if (!TestTrue(TEXT("Sampling cache computed"), Cache.IsValid()))
+		{
+			return false;
+		}
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float UVDensity = 64.f;
+
+		TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
+		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
+
+		for (UTexture* Texture : StreamableTextures)
+		{
+			const FStreamingRenderAssetPrimitiveInfo* Info = StreamingInfos.FindByPredicate([Texture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == Texture; });
+			if (TestNotNull(*FString::Printf(TEXT("%s is reported without streaming data"), *Texture->GetName()), Info))
+			{
+				TestEqual(*FString::Printf(TEXT("%s texel factor falls back to the UV channel 0 density"), *Texture->GetName()), Info->TexelFactor, UVDensity);
+			}
+		}
+
+		// Without any usable density the texture is still reported, with a zero texel factor. SSAM drops
+		// such an entry at registration unless the primitive forces mip streaming, which needs the entry.
+		TArray<FStreamingRenderAssetPrimitiveInfo> ZeroDensityInfos;
+		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(0.f), QualityLevel, ZeroDensityInfos);
+		for (UTexture* Texture : StreamableTextures)
+		{
+			const FStreamingRenderAssetPrimitiveInfo* Info = ZeroDensityInfos.FindByPredicate([Texture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == Texture; });
+			if (TestNotNull(*FString::Printf(TEXT("%s is reported when the mesh has no UV density"), *Texture->GetName()), Info))
+			{
+				TestEqual(*FString::Printf(TEXT("%s texel factor is zero when the mesh has no UV density"), *Texture->GetName()), Info->TexelFactor, 0.f);
+			}
+		}
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// A texture swapped onto a dynamic instance has no texture streaming
+	// data under its own name. The sampling scale built for the texture it
+	// replaced must carry over, otherwise the swapped texture is streamed
+	// as if it were sampled once per UV unit.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMaterialCacheMIDSwapKeepsSamplingScale, SSAM_TEST_NAME ".MaterialCache.MIDSwapKeepsSamplingScale", TestFlags)
+
+	bool FSSAMMaterialCacheMIDSwapKeepsSamplingScale::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		UMaterialInterface* Parent = UMaterial::GetDefaultMaterial(MD_Surface);
+		if (!TestNotNull(TEXT("Default surface material"), Parent))
+		{
+			return false;
+		}
+
+		// Created while the parent still has its own streaming data, so the sampling cache the
+		// instance inherits (and the one the parent may lazily publish) is not built from the test data.
+		UMaterialInstanceDynamic* DynamicInstance = UMaterialInstanceDynamic::Create(Parent, nullptr);
+		if (!TestNotNull(TEXT("Dynamic instance of the default surface material"), DynamicInstance))
+		{
+			return false;
+		}
+
+		// Stand-ins for the texture the parent was built with and the one swapped in at runtime.
+		UTexture2D* ReplacedTexture = NewObject<UTexture2D>();
+		UTexture2D* SwappedTexture = NewObject<UTexture2D>();
+
+		const float SamplingScale = 0.25f;
+
+		FMaterialTextureInfo ReplacedTextureInfo;
+		ReplacedTextureInfo.SamplingScale = SamplingScale;
+		ReplacedTextureInfo.UVChannelIndex = 0;
+		ReplacedTextureInfo.TextureName = ReplacedTexture->GetFName();
+#if WITH_EDITORONLY_DATA
+		// The editor refreshes TextureName from this reference and clears the name when it does not resolve.
+		ReplacedTextureInfo.TextureReference = FSoftObjectPath(ReplacedTexture);
+#endif
+
+		// The streaming data lives on the parent, as it does for a dynamic instance of a built material.
+		const FScopedTextureStreamingDataOverride StreamingDataOverride(Parent, { ReplacedTextureInfo });
+
+		DynamicInstance->RenamedTextures.FindOrAdd(SwappedTexture->GetFName()).AddUnique(ReplacedTexture->GetFName());
+
+		FTextureSamplingInfo SamplingInfo;
+		const bool bIsSampled = DynamicInstance->CalculateTexturesSamplingInfo(SwappedTexture, SamplingInfo);
+		TestTrue(TEXT("Swapped texture resolves to the streaming data of the texture it replaced"), bIsSampled);
+
+		const float UVDensity = 64.f;
+		TestEqual(TEXT("Swapped texture density uses the sampling scale of the texture it replaced"), SamplingInfo.GetTextureDensity(FMeshUVChannelInfo(UVDensity)), UVDensity / SamplingScale);
+
+		return true;
+	}
+
+	// -----------------------------------------------------------------------
+	// Same carry-over through the public path: setting a texture parameter
+	// on a dynamic instance must leave the published sampling cache of the
+	// instance reporting the new texture with the sampling scale built for
+	// the previous texture of that parameter.
+	// -----------------------------------------------------------------------
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSSAMMaterialCacheMIDSetTextureParameterKeepsScale, SSAM_TEST_NAME ".MaterialCache.MIDSetTextureParameterKeepsScale", TestFlags)
+
+	bool FSSAMMaterialCacheMIDSetTextureParameterKeepsScale::RunTest(const FString& Parameters)
+	{
+		FSSAMTestEnvironment Env;
+
+		const EMaterialQualityLevel::Type QualityLevel = GetCachedScalabilityCVars().MaterialQualityLevel;
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
+
+		UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial"));
+		if (!TestNotNull(TEXT("Engine material with a texture parameter"), Parent))
+		{
+			return false;
+		}
+
+#if WITH_EDITOR
+		// The used textures come from the compiled uniform expressions, which may still be compiling right after the load.
+		if (FMaterialResource* Resource = Parent->GetMaterialResource(ShaderPlatform, QualityLevel))
+		{
+			Resource->FinishCompilation();
+		}
+#endif
+
+		TArray<FMaterialParameterInfo> TextureParameterInfos;
+		TArray<FGuid> TextureParameterIds;
+		Parent->GetAllTextureParameterInfo(TextureParameterInfos, TextureParameterIds);
+		if (!TestTrue(TEXT("Parent material exposes a texture parameter"), TextureParameterInfos.Num() > 0))
+		{
+			return false;
+		}
+		const FMaterialParameterInfo ParameterInfo = TextureParameterInfos[0];
+
+		UTexture* ReplacedTexture = nullptr;
+		Parent->GetTextureParameterValue(ParameterInfo, ReplacedTexture);
+		if (!TestNotNull(TEXT("Texture parameter has a default texture"), ReplacedTexture))
+		{
+			return false;
+		}
+
+		// Any streamable texture other than the default of the parameter works as the texture set at runtime.
+		UTexture* SwappedTexture = nullptr;
+		{
+			TArray<UTexture*> DefaultMaterialTextures;
+			UMaterial::GetDefaultMaterial(MD_Surface)->GetUsedTextures(DefaultMaterialTextures, QualityLevel, ShaderPlatform);
+			for (UTexture* Texture : DefaultMaterialTextures)
+			{
+				if (Texture && Texture != ReplacedTexture && Texture->RenderResourceSupportsStreaming())
+				{
+					SwappedTexture = Texture;
+					break;
+				}
+			}
+		}
+		if (!TestNotNull(TEXT("Streamable texture to set on the instance"), SwappedTexture))
+		{
+			return false;
+		}
+
+		const float SamplingScale = 0.25f;
+
+		FMaterialTextureInfo ReplacedTextureInfo;
+		ReplacedTextureInfo.SamplingScale = SamplingScale;
+		ReplacedTextureInfo.UVChannelIndex = 0;
+		ReplacedTextureInfo.TextureName = ReplacedTexture->GetFName();
+#if WITH_EDITORONLY_DATA
+		// The editor refreshes TextureName from this reference and clears the name when it does not resolve.
+		ReplacedTextureInfo.TextureReference = FSoftObjectPath(ReplacedTexture);
+#endif
+
+		// Created while the parent still has its own streaming data: creating the instance can make the
+		// parent lazily publish its sampling cache, which must not be built from the test data.
+		UMaterialInstanceDynamic* DynamicInstance = UMaterialInstanceDynamic::Create(Parent, nullptr);
+		if (!TestNotNull(TEXT("Dynamic instance"), DynamicInstance))
+		{
+			return false;
+		}
+
+		const FScopedTextureStreamingDataOverride StreamingDataOverride(Parent, { ReplacedTextureInfo });
+
+		DynamicInstance->SetTextureParameterValueByInfo(ParameterInfo, SwappedTexture);
+
+		const TSharedPtr<const FMaterialCachedTexturesSamplingInfo> Cache = DynamicInstance->GetCachedTexturesSamplingInfo();
+		if (!TestTrue(TEXT("Dynamic instance publishes a sampling cache"), Cache.IsValid()))
+		{
+			return false;
+		}
+
+		const FBoxSphereBounds Bounds(FVector::ZeroVector, FVector(100.f), 100.f);
+		const float UVDensity = 64.f;
+
+		TArray<FStreamingRenderAssetPrimitiveInfo> StreamingInfos;
+		Cache->GetStreamingRenderAssetPrimitiveInfo(Bounds, 1.f, FMeshUVChannelInfo(UVDensity), QualityLevel, StreamingInfos);
+
+		const FStreamingRenderAssetPrimitiveInfo* Info = StreamingInfos.FindByPredicate([SwappedTexture](const FStreamingRenderAssetPrimitiveInfo& Candidate) { return Candidate.RenderAsset == SwappedTexture; });
+		if (TestNotNull(TEXT("Texture set on the instance is reported by its published cache"), Info))
+		{
+			TestEqual(TEXT("Texture set on the instance uses the sampling scale of the texture it replaced"), Info->TexelFactor, UVDensity / SamplingScale);
+		}
 
 		return true;
 	}
