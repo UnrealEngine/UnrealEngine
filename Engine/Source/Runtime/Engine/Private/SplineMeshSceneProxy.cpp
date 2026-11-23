@@ -17,8 +17,6 @@
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSplineMeshVFPrimitiveShaderParameters, "SplineMeshVFPrimitiveShaderParameters");
-
 static TAutoConsoleVariable<int32> CVarRayTracingSplineMeshes(
 	TEXT("r.RayTracing.Geometry.SplineMeshes"),
 	1,
@@ -99,13 +97,6 @@ void FSplineMeshSceneProxyCommon::RepackSplineMeshParamsInternal()
 		SceneProxy.GetScene().RequestGPUSceneUpdate(*SceneProxy.GetPrimitiveSceneInfo(), EPrimitiveDirtyState::ChangedOther);
 	}
 
-	if (SplineMeshVFPrimitiveShaderParametersUB)
-	{
-		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
-		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
-		SplineMeshVFPrimitiveShaderParametersUB.UpdateUniformBufferImmediate(FRHICommandListImmediate::Get(), SplineMeshVFPrimitiveShaderParameters);
-	}
-
 	bUpdateRayTracingGeometry = true;
 }
 	
@@ -114,7 +105,6 @@ void FSplineMeshSceneProxyCommon::SetupMeshBatchForSplineWithFactories(const FSt
 	check(OutMeshBatch.Elements.Num() == 1);
 	OutMeshBatch.VertexFactory = OutMeshBatch.Elements[0].bUserDataIsColorVertexBuffer ? VFs.SplineVertexFactoryOverrideColorVertexBuffer : VFs.SplineVertexFactory;
 	check(OutMeshBatch.VertexFactory);
-	OutMeshBatch.Elements[0].LooseParametersUniformBuffer = SplineMeshVFPrimitiveShaderParametersUB;
 	OutMeshBatch.ReverseCulling ^= (SplineParams.StartScale.X < 0) ^ (SplineParams.StartScale.Y < 0);
 }
 
@@ -158,18 +148,10 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	// Copy spline params from component
 	SplineParams = InSplineDesc.CalculateShaderParams();
 
-	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
-	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
+	// Spline mesh parameters go in the instance payload extension, so spline meshes can batch
 	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
-	if (FeatureLevel > ERHIFeatureLevel::ES3_1)
-	{
-		SplineMeshInstanceData.Setup(SplineParams);
-		SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
-	}
-	else
-	{
-		bCreateSplineMeshVFPrimitiveShaderParametersUB = true;
-	}
+	SplineMeshInstanceData.Setup(SplineParams);
+	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
 	{
@@ -453,18 +435,6 @@ void FSplineMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 }
 #endif // RHI_RAYTRACING
 
-
-void FSplineMeshSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
-{
-	FStaticMeshSceneProxy::CreateRenderThreadResources(RHICmdList);
-
-	if (bCreateSplineMeshVFPrimitiveShaderParametersUB)
-	{
-		FSplineMeshVFPrimitiveShaderParameters SplineMeshVFPrimitiveShaderParameters;
-		PackSplineMeshParams(SplineParams, SplineMeshVFPrimitiveShaderParameters.SplineParams);
-		SplineMeshVFPrimitiveShaderParametersUB = CreateUniformBufferImmediate(SplineMeshVFPrimitiveShaderParameters, EUniformBufferUsage::UniformBuffer_MultiFrame);
-	}
-}
 
 void FSplineMeshSceneProxy::OnTransformChanged(FRHICommandListBase& RHICmdList)
 {

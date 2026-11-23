@@ -80,8 +80,12 @@ FInstanceSceneData LoadInstanceDataUBO(uint DrawInstanceId)
 	}
 
 #if ALLOW_STATIC_LIGHTING
-	InstanceData.LightMapAndShadowMapUVBias = LoadInstanceDataElementUBO(DrawInstanceId, DataIdx+0);
-	DataIdx += 1u;
+	BRANCH
+	if ((InstanceData.Flags & INSTANCE_SCENE_DATA_FLAG_HAS_LIGHTSHADOW_UV_BIAS) != 0u)
+	{
+		InstanceData.LightMapAndShadowMapUVBias = LoadInstanceDataElementUBO(DrawInstanceId, DataIdx+0);
+		DataIdx += 1u;
+	}
 #endif
 
 	// CustomDataCount | PayloadExtensionSize << 16 + PrimitiveSlotIndex + PrimitiveData.Flags + SkinningData
@@ -248,7 +252,8 @@ float LoadInstanceCustomDataElementUBO(uint DrawInstanceId, uint CustomDataIdx, 
 {
 	uint CustomDataFloat4Offset = 8u; // CustomDataCount slot
 	#if ALLOW_STATIC_LIGHTING
-		CustomDataFloat4Offset += 1u;
+		const uint InstanceFlags = asuint(LoadInstanceDataElementUBO(DrawInstanceId, 0u).w);
+		CustomDataFloat4Offset += (InstanceFlags & INSTANCE_SCENE_DATA_FLAG_HAS_LIGHTSHADOW_UV_BIAS) != 0u ? 1u : 0u;
 	#endif
 	const uint PackedCounts = asuint(LoadInstanceDataElementUBO(DrawInstanceId, CustomDataFloat4Offset).x);
 	const uint CustomDataCount = PackedCounts & 0xFFFFu;

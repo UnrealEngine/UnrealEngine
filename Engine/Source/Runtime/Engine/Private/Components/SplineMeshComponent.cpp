@@ -150,11 +150,6 @@ void FSplineMeshVertexFactoryShaderParameters::GetElementShaderBindings(
 	FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
 	ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer != nullptr ? VertexFactoryUniformBuffer : LocalVertexFactory->GetUniformBuffer());
 
-	if (BatchElement.LooseParametersUniformBuffer)
-	{
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSplineMeshVFPrimitiveShaderParameters>(), BatchElement.LooseParametersUniformBuffer);
-	}
-
 }
 
 //////////////////////////////////////////////////////////////////////////

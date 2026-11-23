@@ -18,10 +18,6 @@
 
 struct FSplineMeshSceneProxyDesc;
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSplineMeshVFPrimitiveShaderParameters, ENGINE_API)
-	SHADER_PARAMETER_ARRAY(FVector4f, SplineParams, [SPLINE_MESH_PARAMS_FLOAT4_SIZE])
-END_GLOBAL_SHADER_PARAMETER_STRUCT()
-
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
 
@@ -133,7 +129,6 @@ protected:
 	bool bUpdateRayTracingGeometry = true;
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
-	TUniformBufferRef<FSplineMeshVFPrimitiveShaderParameters> SplineMeshVFPrimitiveShaderParametersUB;
 private:
 	/** implemented by derived to provide access to proxy */
 	virtual FPrimitiveSceneProxy& GetProxy() = 0;
@@ -158,7 +153,6 @@ public:
 #if RHI_RAYTRACING
 	virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 #endif // RHI_RAYTRACING
-	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override;
 
 private:
@@ -178,9 +172,6 @@ private:
 
 private:
 	TArray<FLODResources> LODResources;
-
-	/** Set when the spline params must be fed to the VF through a uniform buffer rather than GPU Scene instance data */
-	bool bCreateSplineMeshVFPrimitiveShaderParametersUB = false;
 };
 
 /** Scene proxy for SplineMesh instance for Nanite */

@@ -310,22 +310,10 @@ FInstanceSceneData GetInstanceData(FVertexFactoryIntermediates Intermediates)
 
 #if USE_SPLINEDEFORM
 
-#if VF_USE_PRIMITIVE_SCENE_DATA && FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
-
 FSplineMeshShaderParams GetSplineMeshParams(FInstanceSceneData InstanceData)
 {
 	return SplineMeshLoadParamsFromInstancePayload(InstanceData);
 }
-
-#else
-
-// These currently still need to be bound loosely when not using GPUScene
-FSplineMeshShaderParams GetSplineMeshParams(FInstanceSceneData InstanceData)
-{
-	return UnpackSplineMeshParams(SplineMeshVFPrimitiveShaderParameters.SplineParams);
-}
-
-#endif // VF_USE_PRIMITIVE_SCENE_DATA && FEATURE_LEVEL > FEATURE_LEVEL_ES3_1
 
 #endif // USE_SPLINEDEFORM
 

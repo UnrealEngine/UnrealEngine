@@ -2463,14 +2463,16 @@ FGPUSceneResourceParametersRHI FGPUScene::GetShaderParametersRHI() const
 }
 
 /** Warns once when a payload extension is larger than the room the uniform buffer path record has after its header. */
-static void CheckPayloadExtensionFitsUniformBufferPath(const FScene& InScene, SceneData::FPrimitiveId InPrimitiveId, const uint32 InNumPayloadExtensionFloat4s)
+static void CheckPayloadExtensionFitsUniformBufferPath(const FScene& InScene, SceneData::FPrimitiveId InPrimitiveId, const FInstanceDataBufferHeader& InInstanceDataHeader)
 {
+	const uint32 InNumPayloadExtensionFloat4s = InInstanceDataHeader.NumPayloadExtensionFloat4s;
 	if (InNumPayloadExtensionFloat4s == 0 || !PlatformGPUSceneUsesUniformBufferView(InScene.GetShaderPlatform()))
 	{
 		return;
 	}
 
-	const uint32 MaxPayloadExtensionFloat4s = FBatchedInstanceShaderData::DataStrideInFloat4s - FBatchedInstanceShaderData::GetNumHeaderFloat4s(IsStaticLightingAllowed());
+	const bool bHasLightShadowUVBias = IsStaticLightingAllowed() && InInstanceDataHeader.Flags.bHasPerInstanceLMSMUVBias;
+	const uint32 MaxPayloadExtensionFloat4s = FBatchedInstanceShaderData::DataStrideInFloat4s - FBatchedInstanceShaderData::GetNumHeaderFloat4s(bHasLightShadowUVBias);
 	static bool bLogged = false;
 	if (InNumPayloadExtensionFloat4s > MaxPayloadExtensionFloat4s && !bLogged)
 	{
@@ -2517,7 +2519,7 @@ void FGPUScene::AllocateGPUSceneInstances()
 				InstanceDataAllocation.InstanceSceneDataOffset = AllocateInstanceSceneDataSlots(Id, InstanceDataAllocation.NumInstanceSceneDataEntries);
 				InstanceDataAllocation.InstancePayloadDataStride = InstanceDataHeader.PayloadDataStride;
 				InstanceDataAllocation.InstancePayloadExtensionSize = InstanceDataHeader.NumPayloadExtensionFloat4s;
-				CheckPayloadExtensionFitsUniformBufferPath(Scene, Id, InstanceDataHeader.NumPayloadExtensionFloat4s);
+				CheckPayloadExtensionFitsUniformBufferPath(Scene, Id, InstanceDataHeader);
 				if (InstanceDataAllocation.InstancePayloadDataStride > 0)
 				{
 					const uint32 TotalFloat4Count = InstanceDataAllocation.NumInstanceSceneDataEntries * InstanceDataAllocation.InstancePayloadDataStride;
@@ -2803,6 +2805,23 @@ FBatchedInstanceShaderData::FBatchedInstanceShaderData(const FPrimitiveSceneProx
 	FPrimitiveUniformShaderParametersBuilder Builder = FPrimitiveUniformShaderParametersBuilder{};
 	Proxy->BuildUniformShaderParameters(Builder);
 	Setup(Builder.Build(), PrimitiveSlotIndex);
+
+	// Same payload extension placement as WriteInstanceDataUBO, from the first instance.
+	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = Proxy->GetInstanceSceneDataBuffers();
+	if (InstanceSceneDataBuffers && !InstanceSceneDataBuffers->IsInstanceDataGPUOnly())
+	{
+		const uint32 CountsIndex = GetNumHeaderFloat4s(false) - 1u;
+		const uint32 NumPayloadExtensionFloat4s = uint32(InstanceSceneDataBuffers->GetNumPayloadExtensionFloat4s());
+		if (NumPayloadExtensionFloat4s > 0 && NumPayloadExtensionFloat4s <= DataStrideInFloat4s - CountsIndex - 1u)
+		{
+			const TArray<FVector4f>& InstancePayloadExtension = InstanceSceneDataBuffers->GetReadView().InstancePayloadExtension;
+			Data[CountsIndex].X = FMath::AsFloat(NumPayloadExtensionFloat4s << 16u);
+			for (uint32 Index = 0; Index < NumPayloadExtensionFloat4s; ++Index)
+			{
+				Data[CountsIndex + 1u + Index] = InstancePayloadExtension[Index];
+			}
+		}
+	}
 }
 
 void FBatchedInstanceShaderData::Emplace(FBatchedInstanceShaderData* Dest, const FPrimitiveUniformShaderParameters& ShaderParams, uint32 PrimitiveSlotIndex)
@@ -2849,14 +2868,7 @@ void FBatchedInstanceShaderData::Setup(const FPrimitiveUniformShaderParameters& 
 		i+=3;
 	}
 
-	// LightMapAndShadowMapUVBias
-	const bool bAllowStaticLighting = IsStaticLightingAllowed();
-	if (bAllowStaticLighting)
-	{
-		// No per-instance lightmap UV bias for canonical single-instance draws; default to zero.
-		Data[i+0] = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
-		i+=1;
-	}
+	// No LightMapAndShadowMapUVBias, it is only stored with INSTANCE_SCENE_DATA_FLAG_HAS_LIGHTSHADOW_UV_BIAS.
 
 	// CustomDataCount + PrimitiveIndex + Primitive.Flags, SkinningData
 	Data[i+0] = FVector4f(0.0f, FMath::AsFloat(PrimitiveSlotIndex), FMath::AsFloat(PrimitiveUniformShaderParameters.Flags), 0.0f);
