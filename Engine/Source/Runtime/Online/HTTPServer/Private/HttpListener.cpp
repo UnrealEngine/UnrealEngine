@@ -129,10 +129,8 @@ bool FHttpListener::StartListening()
 	return true;
 }
 
-void FHttpListener::StopListening()
+void FHttpListener::StopListening(bool bDeferActiveConnectionClose)
 {
-	check(bIsListening);
-
 	// Tear down our top-level listener first
 	if (ListenSocket)
 	{
@@ -143,10 +141,13 @@ void FHttpListener::StopListening()
 	}
 	bIsListening = false;
 
-	const bool bRequestGracefulExit = true;
 	for (const auto& Connection : Connections)
 	{
-		Connection->RequestDestroy(bRequestGracefulExit);
+		Connection->RequestDestroy(bDeferActiveConnectionClose);
+	}
+	if (!bDeferActiveConnectionClose && TickDepth == 0)
+	{
+		Connections.Empty();
 	}
 }
 

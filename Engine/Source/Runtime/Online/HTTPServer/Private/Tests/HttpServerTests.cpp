@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "Math/NumericLimits.h"
 #include "HttpServerModule.h"
 #include "IHttpRouter.h"
@@ -23,23 +24,27 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FHttpServerIntegrationTest, "System.Online.HttpServer.Integration", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FHttpServerIntegrationTest::RunTest(const FString& Parameters)
 {
+	FHttpServerModule& ExistingModule = FHttpServerModule::Get();
+	FHttpServerModule Module;
+	Module.StartupModule();
+	ON_SCOPE_EXIT { Module.ShutdownModule(); ExistingModule.StartupModule(); };
 	const uint32 HttpRouterPort = 8888;
 	const uint32 InvalidHttpRouterPort = TNumericLimits<uint16>::Max() + 1; // 65536
 	const FHttpPath HttpPath(TEXT("/TestHttpServer"));
 
 	// The invalid-port checks below assume router creation precedes listener startup.
-	FHttpServerModule::Get().StopAllListeners();
+	Module.StopAllListeners();
 
 	// Ensure router creation
-	TSharedPtr<IHttpRouter> HttpRouter = FHttpServerModule::Get().GetHttpRouter(HttpRouterPort);
+	TSharedPtr<IHttpRouter> HttpRouter = Module.GetHttpRouter(HttpRouterPort);
 	TestTrue(TEXT("HttpRouter.IsValid()"), HttpRouter.IsValid());
 
 	// Ensure unique routers per-port
-	TSharedPtr<IHttpRouter> DuplicateHttpRouter = FHttpServerModule::Get().GetHttpRouter(HttpRouterPort);
+	TSharedPtr<IHttpRouter> DuplicateHttpRouter = Module.GetHttpRouter(HttpRouterPort);
 	TestEqual(TEXT("HttpRouter Duplicates"), HttpRouter, DuplicateHttpRouter);
 
 	// Ensure failed port binds still return a valid router if not explicitly requested to fail (and by default)
-	TSharedPtr<IHttpRouter> ValidHttpRouterOnFail = FHttpServerModule::Get().GetHttpRouter(InvalidHttpRouterPort /*, bFailOnBindFailure = false */);
+	TSharedPtr<IHttpRouter> ValidHttpRouterOnFail = Module.GetHttpRouter(InvalidHttpRouterPort /*, bFailOnBindFailure = false */);
 	TestTrue(TEXT("HttpRouter is NOT null on bind failure by default"), ValidHttpRouterOnFail.IsValid());
 
 	// Ensure we can create route bindings
@@ -54,15 +59,13 @@ bool FHttpServerIntegrationTest::RunTest(const FString& Parameters)
 	FHttpRouteHandle DuplicateHandle = HttpRouter->BindRoute(HttpPath, EHttpServerRequestVerbs::VERB_GET, RequestHandler);
 	TestFalse(TEXT("HttpRouteHandle Duplicated"), DuplicateHandle.IsValid());
 
-	// Because of the ValidHttpRouterOnFail was created by FHttpServerModule::Get().GetHttpRouter(InvalidHttpRouterPort...), it will fail to listen in StartAllListeners
+	// Because of the ValidHttpRouterOnFail was created by Module.GetHttpRouter(InvalidHttpRouterPort...), it will fail to listen in StartAllListeners
 	// Also after bHttpListenersEnabled got set to true by StartAllListeners, when call GetHttpRouter(InvalidHttpRouterPort...) again, it will call StartListening again in there and fail
 	AddExpectedError(TEXT("HttpListener detected invalid port"), EAutomationExpectedErrorFlags::Contains, 2);
-	FHttpServerModule::Get().StartAllListeners();
+	Module.StartAllListeners();
 
-	// Because of the ValidHttpRouterOnFail was created by FHttpServerModule::Get().GetHttpRouter(InvalidHttpRouterPort...)
-	AddExpectedError(TEXT("is not listening/bound and listeners are still enabled"), EAutomationExpectedErrorFlags::Contains, 1);
 	// Ensure failed port binds result in a null router instance if requested (and listeners are enabled)
-	TSharedPtr<IHttpRouter> InvalidHttpRouterOnFail = FHttpServerModule::Get().GetHttpRouter(InvalidHttpRouterPort, /* bFailOnBindFailure = */ true);
+	TSharedPtr<IHttpRouter> InvalidHttpRouterOnFail = Module.GetHttpRouter(InvalidHttpRouterPort, /* bFailOnBindFailure = */ true);
 	TestFalse(TEXT("HttpRouter is null on bind failure if requested"), InvalidHttpRouterOnFail.IsValid());
 
 	// Make a request
@@ -70,7 +73,7 @@ bool FHttpServerIntegrationTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FExecStringLatentCommand(TEXT("HTTP TEST 1 http://localhost:8888/TestHttpServer")));
 	*/
 
-	FHttpServerModule::Get().StopAllListeners();
+	Module.StopAllListeners();
 
 	HttpRouter->UnbindRoute(HttpRouteHandle);
 	return true;
