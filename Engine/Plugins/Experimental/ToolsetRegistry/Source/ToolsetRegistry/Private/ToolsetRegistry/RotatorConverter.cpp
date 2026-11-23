@@ -5,6 +5,7 @@
 #include "Dom/JsonValue.h"
 #include "JsonObjectConverter.h"
 #include "Math/Rotator.h"
+#include "Misc/DefaultValueHelper.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "UObject/UnrealType.h"
 
@@ -32,7 +33,8 @@ namespace UE::ToolsetRegistry
 		TNotNull<const FProperty*> Property, const FString& DefaultString)
 	{
 		FRotator DefaultRotator = FRotator::ZeroRotator;
-		if (!DefaultString.IsEmpty())
+		// UHT records a C++ default as "Pitch,Yaw,Roll", which ImportText rejects
+		if (!DefaultString.IsEmpty() && !FDefaultValueHelper::ParseRotator(DefaultString, DefaultRotator))
 		{
 			Property->ImportText_Direct(*DefaultString, &DefaultRotator, nullptr, PPF_None);
 		}
