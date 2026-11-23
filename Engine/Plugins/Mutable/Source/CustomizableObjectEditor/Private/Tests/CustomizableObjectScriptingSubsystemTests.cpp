@@ -1996,6 +1996,83 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->RemoveLink(Object, Output->Path, Components->Path);
 		});
 
+		It(TEXT("lists a pin its node rebuilt away while linked as orphaned, as the graph editor does, and only removes its links"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_OrphanedPin"));
+			const FCustomizableObjectScriptingNodeInfo Interpolate = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTextureInterpolate"),
+				{ { TEXT("NumTargets"), TEXT("2") } }, FVector2D::ZeroVector);
+			const FCustomizableObjectScriptingNodeInfo Texture = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTexture"), {}, FVector2D(-400, 0));
+			const FString Output = Texture.Name + TEXT(".Texture");
+			Scripting->AddLink(Object, Output, Interpolate.Name + TEXT(".Target 1"));
+			Scripting->SetNodeProperties(Object, Interpolate.Name, { { TEXT("NumTargets"), TEXT("1") } });
+
+			const FString Orphaned = Interpolate.Name + TEXT(".Target 1 (orphaned)");
+			const FCustomizableObjectScriptingNodeInfo Rebuilt = Scripting->GetNodeInfo(Object, Interpolate.Name);
+			const int32 Index = Rebuilt.Pins.IndexOfByPredicate([&Orphaned](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Path == Orphaned; });
+			if (!TestTrue(TEXT("Orphaned pin listed"), Rebuilt.PinDetails.IsValidIndex(Index)))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Flagged, and still linked"), Rebuilt.PinDetails[Index].bIsOrphaned && Rebuilt.Pins[Index].LinkedPinPaths == TArray<FString>{ Output });
+			TestTrue(TEXT("Link listed with the orphaned pin's path"), Scripting->GetGraphInfo(Object).Links.ContainsByPredicate([&](const FCustomizableObjectScriptingLinkInfo& Link)
+			{
+				return Link.OutputPinPath == Output && Link.InputPinPath == Orphaned;
+			}));
+
+			AddExpectedErrorPlain(FString::Printf(TEXT("[InvalidArgument:InputPinPath] '%s' is an orphaned pin"), *Orphaned));
+			Scripting->AddLink(Object, Output, Orphaned);
+
+			Scripting->RemoveLink(Object, Output, Orphaned);
+			TestTrue(TEXT("Link removed"), Scripting->GetGraphInfo(Object).Links.IsEmpty());
+		});
+
+		It(TEXT("numbers an orphaned pin whose path live pins' names already have, e.g. enum options, so that all can be addressed"), [this]()
+		{
+			// A switch over an enum with the options "Hat", "Hat (orphaned)" and "Hat (orphaned)#0", whose "Hat" pin is linked
+			UCustomizableObject* Object = CreateObject(TEXT("CO_OrphanedPinPath"));
+			const FCustomizableObjectScriptingNodeInfo Enum = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeEnumParameter"),
+				{ { TEXT("ParameterName"), TEXT("Pick") }, { TEXT("Values"), TEXT("((Name=\"Hat\"),(Name=\"Hat (orphaned)\"),(Name=\"Hat (orphaned)#0\"))") } }, FVector2D(-800, 0));
+			const FCustomizableObjectScriptingNodeInfo Switch = Scripting->AddNode(Object, TEXT("UCONodeSwitch"), { { TEXT("PinType"), TEXT("float") } }, FVector2D(-400, 0));
+			const FCustomizableObjectScriptingNodeInfo Constant = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatConstant"), {}, FVector2D(-800, 300));
+			const FString Output = Constant.Name + TEXT(".Float");
+			Scripting->AddLink(Object, Enum.Name + TEXT(".Enum"), Switch.Name + TEXT(".Switch Parameter"));
+			Scripting->AddLink(Object, Output, Switch.Name + TEXT(".Hat"));
+
+			// Without the "Hat" option, the switch's rebuild orphans its linked "Hat" pin
+			Scripting->SetNodeProperties(Object, Enum.Name, { { TEXT("Values"), TEXT("((Name=\"Hat (orphaned)\"),(Name=\"Hat (orphaned)#0\"),(Name=\"Cape\"))") } });
+			Scripting->SetNodeProperties(Object, Switch.Name, { { TEXT("PinType"), TEXT("float") } });
+
+			const FCustomizableObjectScriptingNodeInfo Rebuilt = Scripting->GetNodeInfo(Object, Switch.Name);
+			const FString Live = Switch.Name + TEXT(".Hat (orphaned)");
+			const FString NumberedLive = Switch.Name + TEXT(".Hat (orphaned)#0");
+			const FString Orphaned = Switch.Name + TEXT(".Hat (orphaned)#1");
+			auto FindPin = [&Rebuilt](const FString& Path) { return Rebuilt.Pins.FindByPredicate([&Path](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Path == Path; }); };
+			const FCustomizableObjectScriptingPinInfo* LivePin = FindPin(Live);
+			const FCustomizableObjectScriptingPinInfo* NumberedLivePin = FindPin(NumberedLive);
+			const FCustomizableObjectScriptingPinInfo* OrphanedPin = FindPin(Orphaned);
+			if (!TestNotNull(TEXT("Live pin"), LivePin) || !TestNotNull(TEXT("Live pin named as a numbered path"), NumberedLivePin)
+				|| !TestNotNull(TEXT("Orphaned pin, numbered past both"), OrphanedPin))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Only the orphaned pin linked"), LivePin->LinkedPinPaths.IsEmpty() && NumberedLivePin->LinkedPinPaths.IsEmpty()
+				&& OrphanedPin->LinkedPinPaths == TArray<FString>{ Output });
+
+			// Each path addresses its own pin
+			Scripting->AddLink(Object, Output, Live);
+			Scripting->RemoveLink(Object, Output, Orphaned);
+			const FCustomizableObjectScriptingGraphInfo Graph = Scripting->GetGraphInfo(Object);
+			TestTrue(TEXT("Linked to the live pin, unlinked from the orphaned one"), Graph.Links.ContainsByPredicate([&](const FCustomizableObjectScriptingLinkInfo& Link)
+			{
+				return Link.OutputPinPath == Output && Link.InputPinPath == Live;
+			}) && !Graph.Links.ContainsByPredicate([&](const FCustomizableObjectScriptingLinkInfo& Link)
+			{
+				return Link.InputPinPath == Orphaned;
+			}));
+		});
+
 		It(TEXT("removes every link of a pin and counts them, as one undo step"), [this]()
 		{
 			// Components is an array input: both component nodes link to it

@@ -228,6 +228,16 @@ struct FCustomizableObjectScriptingPinDetails
 	/** True if RemovePin can remove the pin, e.g. a pin added with AddPin. */
 	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
 	bool bCanRemove = false;
+
+	/**
+	 * True if the node no longer has the pin, which it keeps for its links, as the graph editor shows it in red: a pin its
+	 * node rebuilt away while it was linked (e.g. a Texture Interpolate's "Target 1" once its NumTargets is 1). Its path has
+	 * its name followed by " (orphaned)", and "#N" when another pin of its direction has that path. Only its links can be
+	 * removed, with RemoveLink or RemoveAllLinks. The node's next rebuild gives its links to a new pin of the same name, or
+	 * removes it if it has none.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Mutable")
+	bool bIsOrphaned = false;
 };
 
 /** A node of a Customizable Object graph, or a comment. */

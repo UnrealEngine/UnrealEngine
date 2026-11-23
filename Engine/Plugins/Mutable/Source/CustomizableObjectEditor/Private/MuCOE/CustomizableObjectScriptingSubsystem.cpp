@@ -411,6 +411,14 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
+	/** Whether ResolvePin finds orphaned pins, whose links are the only part of them that can be edited. */
+	enum class EOrphanedPins : uint8
+	{
+		Refuse,
+		Accept,
+	};
+
+
 	/** A pin that pin paths can address: not orphaned, in the given direction. */
 	bool IsAddressablePin(const UEdGraphPin* Pin, EEdGraphPinDirection Direction)
 	{
@@ -434,18 +442,93 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** The pin part of a pin path: the pin's name, followed by "#N" when the node has several pins of its direction with
-	 * that name, N being its 0-based position among them. */
-	FString GetPinPathName(const UEdGraphPin* Pin)
+	/** Ends the pin part of the path of an orphaned pin: one the node rebuilt away while it was linked, kept for its links. */
+	const TCHAR* const OrphanedPinSuffix = TEXT(" (orphaned)");
+
+
+	/** The orphaned pins of a node with this name and direction, in the node's pin order. */
+	TArray<UEdGraphPin*, TInlineAllocator<2>> FindOrphanedPinsNamed(const UEdGraphNode* Node, const FString& PinName, EEdGraphPinDirection Direction)
 	{
-		const FString Name = Pin->PinName.ToString();
-		if (Pin->bOrphanedPin)
+		TArray<UEdGraphPin*, TInlineAllocator<2>> Pins;
+		for (UEdGraphPin* Pin : Node->Pins)
 		{
-			return Name;
+			if (Pin && Pin->bOrphanedPin && Pin->Direction == Direction && Pin->PinName.ToString() == PinName)
+			{
+				Pins.Add(Pin);
+			}
 		}
 
+		return Pins;
+	}
+
+
+	/** The pin part of the path of a pin that is not orphaned: see GetPinPathName. */
+	FString GetLivePinPathName(const UEdGraphPin* Pin)
+	{
+		const FString Name = Pin->PinName.ToString();
 		const TArray<UEdGraphPin*, TInlineAllocator<2>> SameName = FindPinsNamed(Pin->GetOwningNode(), Name, Pin->Direction);
 		return SameName.Num() < 2 ? Name : FString::Printf(TEXT("%s#%d"), *Name, SameName.IndexOfByKey(Pin));
+	}
+
+
+	/** The pin path names of the pins of a node that are not orphaned, in a direction. */
+	TSet<FString> GetLivePinPathNames(const UEdGraphNode* Node, EEdGraphPinDirection Direction)
+	{
+		TSet<FString> PathNames;
+		for (const UEdGraphPin* Pin : Node->Pins)
+		{
+			if (IsAddressablePin(Pin, Direction))
+			{
+				PathNames.Add(GetLivePinPathName(Pin));
+			}
+		}
+
+		return PathNames;
+	}
+
+
+	/**
+	 * The pin part of the path of an orphaned pin: its name and OrphanedPinSuffix, followed by "#N" when the node has
+	 * several orphaned pins of its direction with that name, or a pin of its direction has that path (e.g. an enum option
+	 * named so). N is the first number after those of the earlier ones that no pin of its direction has as path, so that
+	 * the path is never another pin's.
+	 */
+	FString GetOrphanedPinPathName(const UEdGraphPin* Pin)
+	{
+		const UEdGraphNode* Node = Pin->GetOwningNode();
+		const FString OrphanedName = Pin->PinName.ToString() + OrphanedPinSuffix;
+		const TSet<FString> LivePathNames = GetLivePinPathNames(Node, Pin->Direction);
+		const TArray<UEdGraphPin*, TInlineAllocator<2>> SameName = FindOrphanedPinsNamed(Node, Pin->PinName.ToString(), Pin->Direction);
+		if (SameName.Num() < 2 && !LivePathNames.Contains(OrphanedName))
+		{
+			return OrphanedName;
+		}
+
+		int32 Number = -1;
+		FString PathName;
+		for (const UEdGraphPin* Orphaned : SameName)
+		{
+			do
+			{
+				PathName = FString::Printf(TEXT("%s#%d"), *OrphanedName, ++Number);
+			}
+			while (LivePathNames.Contains(PathName));
+
+			if (Orphaned == Pin)
+			{
+				break;
+			}
+		}
+
+		return PathName;
+	}
+
+
+	/** The pin part of a pin path: the pin's name, followed by "#N" when the node has several pins of its direction with
+	 * that name, N being its 0-based position among them. For an orphaned pin, see GetOrphanedPinPathName. */
+	FString GetPinPathName(const UEdGraphPin* Pin)
+	{
+		return Pin->bOrphanedPin ? GetOrphanedPinPathName(Pin) : GetLivePinPathName(Pin);
 	}
 
 
@@ -560,7 +643,8 @@ namespace UE::CustomizableObjectScripting::Private
 
 	/** Finds a pin from its path, "NodeName.PinName". Node names cannot contain a '.', pin names can.
 	 * @param Direction Unset to look among the pins of both directions, raising if an input and an output pin match. */
-	UEdGraphPin* ResolvePin(const UEdGraph* Graph, const FString& PinPath, TOptional<EEdGraphPinDirection> Direction, const TCHAR* ArgumentName)
+	UEdGraphPin* ResolvePin(const UEdGraph* Graph, const FString& PinPath, TOptional<EEdGraphPinDirection> Direction, const TCHAR* ArgumentName,
+		EOrphanedPins OrphanedPins = EOrphanedPins::Refuse)
 	{
 		FString NodeName;
 		FString PinName;
@@ -574,6 +658,42 @@ namespace UE::CustomizableObjectScripting::Private
 		if (!Node)
 		{
 			return nullptr;
+		}
+
+		auto IsLivePinPath = [Node, &PinName, &Direction](EEdGraphPinDirection Candidate)
+		{
+			return (!Direction.IsSet() || Direction.GetValue() == Candidate) && GetLivePinPathNames(Node, Candidate).Contains(PinName);
+		};
+
+		if (PinName.Contains(OrphanedPinSuffix) && !IsLivePinPath(EGPD_Input) && !IsLivePinPath(EGPD_Output))
+		{
+			TArray<UEdGraphPin*, TInlineAllocator<2>> Orphaned;
+			for (UEdGraphPin* Pin : Node->Pins)
+			{
+				if (Pin && Pin->bOrphanedPin && (!Direction.IsSet() || Pin->Direction == Direction.GetValue()) && GetPinPathName(Pin) == PinName)
+				{
+					Orphaned.Add(Pin);
+				}
+			}
+
+			if (Orphaned.Num() == 1)
+			{
+				if (OrphanedPins == EOrphanedPins::Refuse)
+				{
+					RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("'%s' is an orphaned pin: its node no longer has it, and only its links can be removed, with RemoveLink or RemoveAllLinks."),
+						*PinPath));
+					return nullptr;
+				}
+
+				return Orphaned[0];
+			}
+
+			if (Orphaned.Num() > 1)
+			{
+				RaiseError(ErrorCode::InvalidArgument, ArgumentName, FString::Printf(TEXT("Node '%s' has an input and an output pin '%s'. Set Direction to \"Input\" or \"Output\" to choose one."),
+					*Node->GetName(), *PinName));
+				return nullptr;
+			}
 		}
 
 		if (Direction.IsSet())
@@ -1192,14 +1312,14 @@ namespace UE::CustomizableObjectScripting::Private
 	}
 
 
-	/** The pins the scripting functions list for a node, in its pin order: all but orphaned ones. */
+	/** The pins the scripting functions list for a node, in its pin order, orphaned ones included, as the graph editor shows them. */
 	TArray<const UEdGraphPin*> GetListedPins(const UEdGraphNode* Node)
 	{
 		TArray<const UEdGraphPin*> Pins;
 		Pins.Reserve(Node->Pins.Num());
 		for (const UEdGraphPin* Pin : Node->Pins)
 		{
-			if (Pin && !Pin->bOrphanedPin)
+			if (Pin)
 			{
 				Pins.Add(Pin);
 			}
@@ -1255,7 +1375,8 @@ namespace UE::CustomizableObjectScripting::Private
 
 			Details.bIsArray = Pin->PinType.IsArray();
 			Details.bIsHidden = Pin->bHidden;
-			if (TypedNode)
+			Details.bIsOrphaned = Pin->bOrphanedPin;
+			if (TypedNode && !Pin->bOrphanedPin)
 			{
 				// Only asked for renamable pins: nodes may ensure otherwise (e.g. UCustomizableObjectNodeMeshMorphStackDefinition)
 				Details.bCanRename = TypedNode->CanRenamePin(*Pin);
@@ -4112,8 +4233,8 @@ void UCustomizableObjectScriptingSubsystem::RemoveLink(UCustomizableObject* Obje
 		return;
 	}
 
-	UEdGraphPin* OutputPin = ResolvePin(Graph, OutputPinPath, EGPD_Output, TEXT("OutputPinPath"));
-	UEdGraphPin* InputPin = OutputPin ? ResolvePin(Graph, InputPinPath, EGPD_Input, TEXT("InputPinPath")) : nullptr;
+	UEdGraphPin* OutputPin = ResolvePin(Graph, OutputPinPath, EGPD_Output, TEXT("OutputPinPath"), EOrphanedPins::Accept);
+	UEdGraphPin* InputPin = OutputPin ? ResolvePin(Graph, InputPinPath, EGPD_Input, TEXT("InputPinPath"), EOrphanedPins::Accept) : nullptr;
 	if (!InputPin)
 	{
 		return;
@@ -4147,7 +4268,7 @@ int32 UCustomizableObjectScriptingSubsystem::RemoveAllLinks(UCustomizableObject*
 		return 0;
 	}
 
-	UEdGraphPin* Pin = ResolvePin(Graph, PinPath, PinDirection, TEXT("PinPath"));
+	UEdGraphPin* Pin = ResolvePin(Graph, PinPath, PinDirection, TEXT("PinPath"), EOrphanedPins::Accept);
 	if (!Pin)
 	{
 		return 0;
