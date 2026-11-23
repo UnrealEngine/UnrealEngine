@@ -8,6 +8,7 @@
 #include "ChooserFindProperties.h"
 #include "ChooserTableEditing.h"
 #include "ChooserTableEditorCommands.h"
+#include "Templates/Greater.h"
 #include "ClassViewerFilter.h"
 #include "DetailCategoryBuilder.h"
 #include "Factories.h"
@@ -103,6 +104,9 @@ void FChooserTableViewModel::RegisterMenus(TSharedPtr<FUICommandList> CommandLis
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.MoveLeft));
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.MoveRight));
 		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.AutoPopulateSelection));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.AddGroup));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(FGenericCommands::Get().Rename));
+		Section.AddEntry(FToolMenuEntry::InitMenuEntry(Commands.SelectGroupRows));
 	}
 }
 
@@ -497,7 +501,29 @@ int32 FChooserTableViewModel::DeleteRowsInternal(TConstArrayView<int32> InRowsTo
 
 	return RowIndexToRemember;
 }
-	
+
+void FChooserTableViewModel::DeleteGroupsInternal(TConstArrayView<int32> GroupIndices)
+{
+	UChooserTable* Chooser = GetChooser();
+	if (!Chooser || GroupIndices.IsEmpty())
+	{
+		return;
+	}
+
+	Chooser->Modify();
+
+	// Delete from the back, so each index stays valid.
+	TArray<int32> GroupsToDelete(GroupIndices);
+	GroupsToDelete.Sort(TGreater<>());
+	for (int32 GroupIndex : GroupsToDelete)
+	{
+		TableEditing::DeleteGroup(Chooser, GroupIndex);
+	}
+
+	Chooser->PostEditChange();
+	UpdateTableRows();
+}
+
 void FChooserTableViewModel::MoveRows(TConstArrayView<int32> RowIndices, int32 TargetIndex)
 {
 	const FScopedTransaction Transaction(LOCTEXT("Move Row(s)", "Move Row(s)"));
@@ -743,7 +769,7 @@ void FChooserTableViewModel::DuplicateRows(TConstArrayView<int32> RowIndices)
 	if (MaxSelectedRow>=0)
 	{
 		UChooserTable* RowCopy = CopyRowsInternal(RowIndices);
-		PasteInternal(RowCopy, MaxSelectedRow + 1);
+		PasteInternal(RowCopy, MaxSelectedRow + 1, true);
 	}
 }
 
@@ -762,18 +788,7 @@ bool FChooserTableViewModel::HasFallbackSelected()
 
 bool FChooserTableViewModel::CanMoveRowsUp(TConstArrayView<int32> RowIndices)
 {
-	UChooserTable* Chooser = GetChooser();
-
-	int32 MinSelectedRow = Chooser->ResultsStructs.Num();
-	for(int32 RowIndex : RowIndices)
-	{
-		if (RowIndex != ColumnWidget_SpecialIndex_Fallback)
-		{
-			MinSelectedRow = FMath::Min(RowIndex, MinSelectedRow);
-		}
-	}
-
-	return MinSelectedRow > 0;
+	return TableEditing::CanMoveRowsUp(GetChooser(), RowIndices);
 }
 
 int32 FChooserTableViewModel::GetNumRows() const
@@ -787,15 +802,7 @@ int32 FChooserTableViewModel::GetNumRows() const
 
 bool FChooserTableViewModel::CanMoveRowsDown(TConstArrayView<int32> RowIndices)
 {
-	UChooserTable* Chooser = GetChooser();
-	
-	int32 MaxSelectedRow = -1;
-	for(int32 RowIndex : RowIndices)
-	{
-		MaxSelectedRow = FMath::Max(RowIndex, MaxSelectedRow);
-	}
-
-	return MaxSelectedRow < Chooser->ResultsStructs.Num() - 1;
+	return TableEditing::CanMoveRowsDown(GetChooser(), RowIndices);
 }
 
 bool FChooserTableViewModel::IsRandomizeColumn(int32 ColumnIndex)
@@ -855,9 +862,9 @@ void FChooserTableViewModel::MoveColumnRight(int32 ColumnIndex)
 	}
 }
 
-UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> RowIndices)
+UChooserTable* FChooserTableViewModel::CopyRowsInternal(TConstArrayView<int32> RowIndices, TConstArrayView<int32> GroupIndices)
 {
-	return TableEditing::CopyRowsToClipboard(GetChooser(), RowIndices);
+	return TableEditing::CopyRowsToClipboard(GetChooser(), RowIndices, GroupIndices);
 }
 
 void FChooserTableViewModel::SetChooser(UChooserTable* Chooser)
@@ -886,9 +893,9 @@ void FChooserTableViewModel::CopyColumn(int32 ColumnIndex)
 	FPlatformApplicationMisc::ClipboardCopy(*Archive);
 }
 
-void FChooserTableViewModel::CopyRows(TConstArrayView<int32> RowsToCopy)
+void FChooserTableViewModel::CopyRows(TConstArrayView<int32> RowsToCopy, TConstArrayView<int32> GroupsToCopy)
 {
-	UChooserTable* CopyData = CopyRowsInternal(RowsToCopy);
+	UChooserTable* CopyData = CopyRowsInternal(RowsToCopy, GroupsToCopy);
 
 	// Clear the mark state for saving.
 	UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
@@ -940,12 +947,12 @@ protected:
 	}
 };
 
-void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 PasteRowIndex)
+void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 PasteRowIndex, bool bJoinPreviousGroup, int32 TargetGroupIndex)
 {
 	UChooserTable* Chooser = GetChooser();
 	Chooser->Modify();
 
-	if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid())
+	if (PastedContent->ResultsStructs.IsEmpty() && !PastedContent->FallbackResult.IsValid() && PastedContent->Groups.IsEmpty())
 	{
 		// pasting a column, after the selected column if there is one
 		int32 InsertColumnIndex = Chooser->ColumnsStructs.Num();
@@ -988,13 +995,14 @@ void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 P
 				else
 				{
 					InsertIndex++;
+					bJoinPreviousGroup = true;
 				}
 			}
 		}
 
-		// reuse nested choosers by name: moving rows (by drag and drop, or move up/down) deletes the rows and then pastes a copy of them,
+		// reuse nested choosers by name: moving rows by drag and drop deletes the rows and then pastes a copy of them,
 		// which must refer to the original nested choosers
-		const TableEditing::FPasteResult PasteResult = TableEditing::Paste(Chooser, PastedContent, InsertIndex, 0, true);
+		const TableEditing::FPasteResult PasteResult = TableEditing::Paste(Chooser, PastedContent, InsertIndex, 0, true, bJoinPreviousGroup, TargetGroupIndex);
 
 		ClearSelectedRows();
 		RefreshAll();
@@ -1018,7 +1026,7 @@ void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 P
 	Chooser->PostEditChange();
 }
 
-void FChooserTableViewModel::Paste()
+void FChooserTableViewModel::Paste(int32 TargetGroupIndex)
 {
 	// Get the text from the clipboard.
 	FString ClipboardText;
@@ -1033,7 +1041,16 @@ void FChooserTableViewModel::Paste()
 		if (UChooserTable* PastedContent = Factory.ClipboardContent)
 		{
 			FScopedTransaction Transaction(LOCTEXT("Paste Chooser Data", "Paste Chooser Data"));
-			PasteInternal(PastedContent);
+			if (Chooser->Groups.IsValidIndex(TargetGroupIndex))
+			{
+				int32 FirstRow, EndRow;
+				TableEditing::GetGroupRowRange(Chooser, TargetGroupIndex, FirstRow, EndRow);
+				PasteInternal(PastedContent, EndRow, false, TargetGroupIndex);
+			}
+			else
+			{
+				PasteInternal(PastedContent);
+			}
 			RefreshAll();
 		}
 	}
