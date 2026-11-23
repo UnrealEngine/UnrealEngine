@@ -813,7 +813,8 @@ FPropertyDef::FPropertyDef(const FProperty* InProperty)
 {
 	if (const FObjectPropertyBase* ObjectProp = CastField<FObjectPropertyBase>(InProperty))
 	{
-		PropertySubType = ObjectProp->PropertyClass;
+		// The class is null when its asset was force-deleted or failed to load
+		PropertySubType = ObjectProp->PropertyClass ? ObjectProp->PropertyClass.Get() : UObject::StaticClass();
 	}
 
 	if (const FClassProperty* ClassProp = CastField<FClassProperty>(InProperty))

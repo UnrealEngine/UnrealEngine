@@ -1402,6 +1402,12 @@ FPyConversionResult PythonizeProperty_Direct(const FProperty* Prop, const void* 
 		UObject* Value = CastProp->GetPropertyValue(ValueAddr).GetObject();
 		if (Value)
 		{
+			// The interface class is null when its asset was force-deleted or failed to load
+			if (!CastProp->InterfaceClass)
+			{
+				return PythonizeObject(Value, OutPyObj, SetErrorState);
+			}
+
 			// Wrap the interface before creating an instance of it
 			FPyWrapperTypeRegistry::Get().GetOrGenerateWrappedClassType(CastProp->InterfaceClass);
 
