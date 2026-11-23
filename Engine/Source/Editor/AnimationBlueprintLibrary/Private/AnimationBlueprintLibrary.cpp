@@ -824,6 +824,7 @@ UAnimNotifyState* UAnimationBlueprintLibrary::AddAnimationNotifyStateEvent(UAnim
 					NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
 					NewEvent.SetDuration(Duration);
 					NewEvent.EndLink.Link(AnimationSequenceBase, NewEvent.EndLink.GetTime());
+					NewEvent.NotifyStateClass->OnAnimNotifyCreatedInEditor(NewEvent);
 				}
 			}
 			else
