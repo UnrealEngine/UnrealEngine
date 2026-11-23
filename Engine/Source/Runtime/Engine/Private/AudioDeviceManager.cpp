@@ -84,6 +84,14 @@ FAutoConsoleVariableRef CVarDeterministicExemptFromDeviceSwitchMuting(
 	TEXT("When false, they are muted like any other inactive device. Read on every active or solo device change."),
 	ECVF_Default);
 
+static bool bAllowDevicesNotUpdatedByManagerCVar = true;
+FAutoConsoleVariableRef CVarAllowDevicesNotUpdatedByManager(
+	TEXT("au.AllowDevicesNotUpdatedByManager"),
+	bAllowDevicesNotUpdatedByManagerCVar,
+	TEXT("When true, the engine's per-tick update of audio devices skips devices left out with FAudioDeviceManager::SetDeviceUpdatedByManager, such as private offline render devices.\n")
+	TEXT("When false, the engine updates every device each tick. Read on every engine tick."),
+	ECVF_Default);
+
 #if WITH_EDITOR
 	static int32 GCVarForcePieClientsToShareAudio = 0;
 	FAutoConsoleVariableRef CVarForcePieClientsToShareAudio(
@@ -318,6 +326,7 @@ FAudioDeviceManager::~FAudioDeviceManager()
 	{
 		FScopeLock ScopeLock(&DeviceMapCriticalSection);
 		DevicesToShutdown = MoveTemp(Devices);
+		DevicesToUpdate.Reset();
 	}
 
 	// Can only be destroyed outside of critical section to avoid a deadlock,
@@ -646,6 +655,7 @@ FAudioDeviceHandle FAudioDeviceManager::CreateNewDevice(const FAudioDeviceParams
 	}
 	else
 	{
+		DevicesToUpdate.Add(DeviceID);
 		RegisterWorld(InParams.AssociatedWorld, DeviceID);
 
 		FAudioDeviceHandle Handle = BuildNewHandle(*ContainerPtr, DeviceID, InParams);
@@ -719,6 +729,7 @@ void FAudioDeviceManager::DecrementDevice(Audio::FDeviceId DeviceID, UWorld* InW
 			{
 				Swap(DeviceToTearDown, Container.Device);
 				Devices.Remove(DeviceID);
+				DevicesToUpdate.Remove(DeviceID);
 			}
 		}
 	}
@@ -925,17 +936,56 @@ void FAudioDeviceManager::UpdateActiveAudioDevices(bool bGameTicking)
 		SyncFence.Wait();
 	}
 
-	IterateOverAllDevices(
-		[&bGameTicking](Audio::FDeviceId, FAudioDevice* InDevice)
+	TArray<Audio::FDeviceId> DeviceIDs;
+	{
+		FScopeLock ScopeLock(&DeviceMapCriticalSection);
+		if (bAllowDevicesNotUpdatedByManagerCVar)
 		{
-			InDevice->Update(bGameTicking);
+			DeviceIDs = DevicesToUpdate;
 		}
-	);
+		else
+		{
+			Devices.GetKeys(DeviceIDs);
+		}
+	}
+
+	for (const Audio::FDeviceId DeviceID : DeviceIDs)
+	{
+		FAudioDeviceHandle DeviceHandle = GetAudioDevice(DeviceID);
+		if (DeviceHandle.IsValid())
+		{
+			DeviceHandle.GetAudioDevice()->Update(bGameTicking);
+		}
+	}
 
 	if (GCVarEnableAudioThreadWait)
 	{
 		SyncFence.BeginFence();
 	}
+}
+
+void FAudioDeviceManager::SetDeviceUpdatedByManager(Audio::FDeviceId InDeviceID, bool bInUpdatedByManager)
+{
+	FScopeLock ScopeLock(&DeviceMapCriticalSection);
+	if (!Devices.Contains(InDeviceID))
+	{
+		return;
+	}
+
+	if (bInUpdatedByManager)
+	{
+		DevicesToUpdate.AddUnique(InDeviceID);
+	}
+	else
+	{
+		DevicesToUpdate.Remove(InDeviceID);
+	}
+}
+
+bool FAudioDeviceManager::IsDeviceUpdatedByManager(Audio::FDeviceId InDeviceID) const
+{
+	FScopeLock ScopeLock(&DeviceMapCriticalSection);
+	return Devices.Contains(InDeviceID) && (!bAllowDevicesNotUpdatedByManagerCVar || DevicesToUpdate.Contains(InDeviceID));
 }
 
 void FAudioDeviceManager::IterateOverAllDevices(TUniqueFunction<void(Audio::FDeviceId, FAudioDevice*)> ForEachDevice)

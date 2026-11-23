@@ -5,19 +5,31 @@
 #include <atomic>
 
 #include "Algo/Transform.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "AudioAnalysisMeasurements.h"
+#include "AudioDeviceManager.h"
 #include "AudioEditorScriptingUtils.h"
+#include "AudioSoundRenderer.h"
+#include "AudioThread.h"
+#include "CoreGlobals.h"
 #include "DSP/AudioChannelUtils.h"
 #include "DSP/FloatArrayMath.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "IAssetTools.h"
 #include "IWaveformTransformation.h"
 #include "LKFSNRTFactory.h"
+#include "Misc/PackageName.h"
 #include "OnsetNRT.h"
 #include "OnsetNRTFactory.h"
+#include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Tasks/Task.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAnalysisSubsystem)
@@ -540,6 +552,273 @@ namespace Audio::AnalysisSubsystem
 		FString ReferenceProblem;
 		UE::Tasks::FTask Task;
 	};
+
+	namespace Private
+	{
+		const TCHAR* const RenderSoundsName = TEXT("RenderSounds");
+
+		static float RenderBudgetMs = 8.f;
+		static FAutoConsoleVariableRef CVarRenderBudgetMs(
+			TEXT("au.AudioAnalysis.RenderBudgetMs"),
+			RenderBudgetMs,
+			TEXT("Game-thread time, in milliseconds, that UAudioAnalysisSubsystem's offline renders may take per editor tick, shared by all of them. Each render still runs at least one block per tick."),
+			ECVF_Default);
+
+		// Device behaviours a render relies on, each behind a killswitch.
+		const TCHAR* const RenderKillswitches[] = {
+			TEXT("au.nrt.AllowRenderOnRequestOnly"),
+			TEXT("au.Deterministic.DeltaFromRenderedTime"),
+			TEXT("au.AllowDevicesNotUpdatedByManager"),
+			TEXT("au.Deterministic.SyncDecode"),
+			TEXT("au.Deterministic.BlockForChunkLoads"),
+			TEXT("au.Deterministic.SyncMetaSoundBuild"),
+			TEXT("au.Deterministic.ExemptFromDeviceSwitchMuting"),
+			TEXT("au.NonRealtime.IgnoreAppVolume"),
+		};
+
+		static bool IsKillswitchOff(const TCHAR* Killswitch)
+		{
+			const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(Killswitch);
+			return CVar && !CVar->GetBool();
+		}
+
+		// When this editor tick's renders have to stop, shared by every render job.
+		static double GetRenderDeadline()
+		{
+			static uint64 DeadlineFrame = MAX_uint64;
+			static double Deadline = 0.0;
+			if (DeadlineFrame != GFrameCounter)
+			{
+				DeadlineFrame = GFrameCounter;
+				Deadline = FPlatformTime::Seconds() + FMath::Max(0.f, RenderBudgetMs) / 1000.0;
+			}
+			return Deadline;
+		}
+	}
+
+	// True if Sound can be played but not edited under the current folder permissions.
+	static bool IsReadOnly(const USoundBase& Sound)
+	{
+		if (Sound.GetOutermost() == GetTransientPackage() || Sound.HasAnyFlags(RF_Transient))
+		{
+			return false;
+		}
+		return FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get().IsAssetReadOnly(FAssetData(&Sound));
+	}
+
+	static void AddParameterProblems(const USoundBase& Sound, const FAudioRenderSettings& Settings, TArray<FString>& OutProblems)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		auto AddIfInvalid = [&Sound, &OutProblems](const FAudioParameter& Parameter, const FString& Label)
+		{
+			if (!Sound.IsParameterValid(Parameter))
+			{
+				OutProblems.Add(FString::Printf(TEXT("%s ('%s') isn't a valid parameter for '%s': it needs a name and a type, and a MetaSound must declare it as an input of that type"), *Label, *Parameter.ParamName.ToString(), *ToDisplayPath(&Sound)));
+			}
+		};
+
+		for (int32 Index = 0; Index < Settings.Parameters.Num(); ++Index)
+		{
+			AddIfInvalid(Settings.Parameters[Index], FString::Printf(TEXT("Parameters[%d]"), Index));
+		}
+		for (int32 Index = 0; Index < Settings.ParameterEvents.Num(); ++Index)
+		{
+			AddIfInvalid(Settings.ParameterEvents[Index].Parameter, FString::Printf(TEXT("ParameterEvents[%d].Parameter"), Index));
+		}
+	}
+
+	class FRenderSoundsJob : public FAnalysisJob
+	{
+	public:
+		FRenderSoundsJob(UAudioRenderResult* InResult, const TArray<USoundBase*>& InSounds, const FAudioRenderSettings& InSettings, const FString& InPackagePath)
+			: Result(InResult)
+			, Settings(InSettings)
+			, PackagePath(InPackagePath)
+		{
+			Algo::Transform(InSounds, Sounds, [](USoundBase* Sound)
+			{
+				return TStrongObjectPtr<USoundBase>(Sound);
+			});
+			Waves.SetNum(Sounds.Num());
+			AddParameterObjects(Settings, ParameterObjects);
+		}
+
+		virtual bool Tick() override
+		{
+			if (!bCanceled && (Result->bIsComplete || Result->IsCanceled()))
+			{
+				Cancel(FString::Printf(TEXT("%s: canceled"), GetFunctionName()));
+			}
+			// RenderSounds checks these before it starts, but a hotfix can switch one off while the render runs.
+			for (const TCHAR* Killswitch : Private::RenderKillswitches)
+			{
+				if (!bCanceled && Private::IsKillswitchOff(Killswitch))
+				{
+					Cancel(FString::Printf(TEXT("%s: %s was set to 0 during the render, and offline renders need it at 1"), GetFunctionName(), Killswitch));
+				}
+			}
+			if (bCanceled)
+			{
+				return false;
+			}
+
+			const double Deadline = Private::GetRenderDeadline();
+			do
+			{
+				if (!Current.IsValid())
+				{
+					if (NextSound == Sounds.Num())
+					{
+						Complete();
+						return false;
+					}
+					Current = MakeUnique<FSoundRender>(*Sounds[NextSound], Settings);
+				}
+
+				if (Current->Render(Deadline) == FSoundRender::EState::Rendering)
+				{
+					return true;
+				}
+				FinishCurrent();
+			}
+			while (FPlatformTime::Seconds() < Deadline);
+			return true;
+		}
+
+		virtual void Cancel(const FString& Reason) override
+		{
+			bCanceled = true;
+			Current.Reset();
+			if (!Result->bIsComplete)
+			{
+				Result->SetError(Reason + DescribeKeptWaves());
+			}
+		}
+
+		virtual void WaitForTasks() override
+		{
+			// Renders run on the game thread, in Tick.
+		}
+
+		virtual const TCHAR* GetFunctionName() const override
+		{
+			return Private::RenderSoundsName;
+		}
+
+	private:
+		struct FFailure
+		{
+			int32 Index = INDEX_NONE;
+			FString Problem;
+		};
+
+		void FinishCurrent()
+		{
+			const int32 Index = NextSound++;
+			TUniquePtr<FSoundRender> Render = MoveTemp(Current);
+			if (Render->GetState() == FSoundRender::EState::Failed)
+			{
+				Failures.Add({ Index, Render->GetProblem() });
+				return;
+			}
+
+			const Audio::FAlignedFloatBuffer Samples = Render->TakeSamples();
+			FString Problem;
+			USoundWave* Wave = CreateWave(*Sounds[Index], Samples, Render->GetNumChannels(), Render->GetSampleRate(), Problem);
+			if (!Wave)
+			{
+				Failures.Add({ Index, MoveTemp(Problem) });
+				return;
+			}
+			Waves[Index].Reset(Wave);
+		}
+
+		USoundWave* CreateWave(const USoundBase& Sound, TConstArrayView<float> Samples, int32 NumChannels, int32 SampleRate, FString& OutProblem)
+		{
+			const FString Name = MakeRenderName(Sound);
+			if (PackagePath.IsEmpty())
+			{
+				// Numbered as an asset would be; MakeUniqueObjectName would renumber a name that already ends in one.
+				UPackage* Transient = GetTransientPackage();
+				FString ObjectName = Name;
+				for (int32 Suffix = 2; StaticFindObjectFast(nullptr, Transient, FName(*ObjectName)); ++Suffix)
+				{
+					ObjectName = FString::Printf(TEXT("%s_%d"), *Name, Suffix);
+				}
+				return CreateSoundWave(*Transient, FName(*ObjectName), RF_Transient, Samples, NumChannels, SampleRate, OutProblem);
+			}
+
+			const FString BasePackageName = PackagePath / Name;
+			FString PackageName = BasePackageName;
+			for (int32 Suffix = 2; FindPackage(nullptr, *PackageName) || FPackageName::DoesPackageExist(PackageName); ++Suffix)
+			{
+				PackageName = FString::Printf(TEXT("%s_%d"), *BasePackageName, Suffix);
+			}
+
+			UPackage* Package = CreatePackage(*PackageName);
+			USoundWave* Wave = CreateSoundWave(*Package, FName(*FPackageName::GetLongPackageAssetName(PackageName)), RF_Public | RF_Standalone | RF_Transactional, Samples, NumChannels, SampleRate, OutProblem);
+			if (Wave)
+			{
+				FAssetRegistryModule::AssetCreated(Wave);
+				Wave->MarkPackageDirty();
+			}
+			return Wave;
+		}
+
+		void Complete()
+		{
+			using namespace UE::Audio::EditorScripting;
+
+			if (Failures.IsEmpty())
+			{
+				TArray<TObjectPtr<USoundWave>> Value;
+				Algo::Transform(Waves, Value, [](const TStrongObjectPtr<USoundWave>& Wave) { return TObjectPtr<USoundWave>(Wave.Get()); });
+				Result->SetValue(MoveTemp(Value));
+				return;
+			}
+
+			// Renders run in order, so the failures are already sorted.
+			FString Message = FString::JoinBy(Failures, TEXT("; "), [this](const FFailure& Failure)
+			{
+				return FString::Printf(TEXT("'%s' %s"), *ToDisplayPath(Sounds[Failure.Index].Get()), *Failure.Problem);
+			});
+
+			Result->SetError(FString::Printf(TEXT("%s: %s%s"), GetFunctionName(), *Message, *DescribeKeptWaves()));
+		}
+
+		// Names the assets already created, which stay when the call fails; empty for transient waves.
+		FString DescribeKeptWaves() const
+		{
+			using namespace UE::Audio::EditorScripting;
+
+			TArray<FString> Kept;
+			if (!PackagePath.IsEmpty())
+			{
+				for (const TStrongObjectPtr<USoundWave>& Wave : Waves)
+				{
+					if (Wave.IsValid())
+					{
+						Kept.Add(FString::Printf(TEXT("'%s'"), *ToDisplayPath(Wave.Get())));
+					}
+				}
+			}
+			return Kept.IsEmpty() ? FString() : FString::Printf(TEXT("; the waves already rendered were kept: %s"), *FString::Join(Kept, TEXT(", ")));
+		}
+
+		TStrongObjectPtr<UAudioRenderResult> Result;
+		TArray<TStrongObjectPtr<USoundBase>> Sounds;
+		FAudioRenderSettings Settings;
+		// The objects Settings' parameters refer to, which nothing the collector sees would otherwise keep.
+		TArray<TStrongObjectPtr<UObject>> ParameterObjects;
+		// Internal package path for new assets, or empty for transient waves.
+		FString PackagePath;
+		TArray<TStrongObjectPtr<USoundWave>> Waves;
+		TUniquePtr<FSoundRender> Current;
+		int32 NextSound = 0;
+		TArray<FFailure> Failures;
+		bool bCanceled = false;
+	};
 }
 
 UAudioAnalysisReportsResult* UAudioAnalysisSubsystem::AnalyzeSoundWaves(const TArray<USoundWave*>& Waves, const FAudioAnalysisSettings& Settings)
@@ -688,4 +967,143 @@ bool UAudioAnalysisSubsystem::Tick(float DeltaTime)
 		return false;
 	}
 	return true;
+}
+
+UAudioRenderResult* UAudioAnalysisSubsystem::RenderSounds(const TArray<USoundBase*>& Sounds, const FAudioRenderSettings& Settings, const FString& DestinationFolder)
+{
+	using namespace Audio::AnalysisSubsystem;
+	using namespace UE::Audio::EditorScripting;
+
+	if (bIsShuttingDown)
+	{
+		RaiseError(Private::RenderSoundsName, TEXT("the editor is shutting down"));
+		return nullptr;
+	}
+
+	TArray<FString> Problems;
+
+	if (!FAudioDeviceManager::Get())
+	{
+		Problems.Add(TEXT("audio is disabled in this process (-nosound)"));
+	}
+	else if (FAudioThread::IsUsingThreadedAudio())
+	{
+		// The render pumps its device on the game thread, which only works when no audio thread owns the device's state.
+		Problems.Add(TEXT("this process runs an audio thread, and offline renders need audio to run on the game thread, as the editor runs it"));
+	}
+
+	for (const TCHAR* Killswitch : Private::RenderKillswitches)
+	{
+		if (Private::IsKillswitchOff(Killswitch))
+		{
+			Problems.Add(FString::Printf(TEXT("offline renders need %s=1"), Killswitch));
+		}
+	}
+
+	constexpr float MaxSeconds = FAudioRenderSettings::MaxRenderSeconds;
+	const bool bDurationIsValid = FMath::IsFinite(Settings.DurationSeconds) && Settings.DurationSeconds >= 0.f && Settings.DurationSeconds <= MaxSeconds;
+	if (!bDurationIsValid)
+	{
+		Problems.Add(FString::Printf(TEXT("DurationSeconds must be finite, at least 0 and at most %g, not %g"), MaxSeconds, Settings.DurationSeconds));
+	}
+	const bool bTailIsValid = FMath::IsFinite(Settings.TailSeconds) && Settings.TailSeconds >= 0.f && Settings.TailSeconds <= MaxSeconds;
+	if (!bTailIsValid)
+	{
+		Problems.Add(FString::Printf(TEXT("TailSeconds must be finite, at least 0 and at most %g, not %g"), MaxSeconds, Settings.TailSeconds));
+	}
+	if (bDurationIsValid && bTailIsValid && Settings.DurationSeconds + Settings.TailSeconds > MaxSeconds)
+	{
+		Problems.Add(FString::Printf(TEXT("DurationSeconds plus TailSeconds must be at most %g, not %g"), MaxSeconds, Settings.DurationSeconds + Settings.TailSeconds));
+	}
+
+	if (Settings.bSpatialize && !Settings.SourceTransform.IsValid())
+	{
+		Problems.Add(TEXT("SourceTransform must be finite, with a normalized rotation"));
+	}
+
+	for (int32 Index = 0; Index < Settings.ParameterEvents.Num(); ++Index)
+	{
+		const float Time = Settings.ParameterEvents[Index].TimeSeconds;
+		if (!(FMath::IsFinite(Time) && Time >= 0.f))
+		{
+			Problems.Add(FString::Printf(TEXT("ParameterEvents[%d].TimeSeconds must be finite and at least 0, not %g"), Index, Time));
+		}
+		else if (bDurationIsValid && Settings.DurationSeconds > 0.f && Time >= Settings.DurationSeconds)
+		{
+			Problems.Add(FString::Printf(TEXT("ParameterEvents[%d].TimeSeconds must be less than DurationSeconds (%g), not %g"), Index, Settings.DurationSeconds, Time));
+		}
+		else if (Time >= MaxSeconds)
+		{
+			Problems.Add(FString::Printf(TEXT("ParameterEvents[%d].TimeSeconds must be less than MaxRenderSeconds (%g), not %g"), Index, MaxSeconds, Time));
+		}
+	}
+
+	const bool bCreateAssets = !DestinationFolder.IsEmpty();
+	FString PackagePath;
+	if (bCreateAssets)
+	{
+		PackagePath = ToInternalPath(DestinationFolder);
+		FText Reason;
+		if (!FPackageName::IsValidLongPackageName(PackagePath / TEXT("R"), false, &Reason))
+		{
+			Problems.Add(FString::Printf(TEXT("DestinationFolder '%s' is not a valid folder: %s"), *DestinationFolder, *Reason.ToString()));
+		}
+	}
+
+	for (int32 Index = 0; Index < Sounds.Num(); ++Index)
+	{
+		const USoundBase* Sound = Sounds[Index];
+		if (!Sound)
+		{
+			Problems.Add(FString::Printf(TEXT("Sounds[%d] must not be None"), Index));
+			continue;
+		}
+		if (!CanReadAsset(Sound))
+		{
+			Problems.Add(FString::Printf(TEXT("'%s' is not accessible"), *ToDisplayPath(Sound)));
+			continue;
+		}
+
+		if (bDurationIsValid && bTailIsValid && Settings.DurationSeconds == 0.f)
+		{
+			// A one-shot MetaSound reports a length just under the looping one, since it isn't known until it plays.
+			const float SoundSeconds = Sound->GetDuration();
+			if (Sound->IsLooping())
+			{
+				Problems.Add(FString::Printf(TEXT("'%s' loops, so DurationSeconds must be more than 0"), *ToDisplayPath(Sound)));
+			}
+			else if (SoundSeconds < INDEFINITELY_LOOPING_DURATION - 1.f && SoundSeconds + Settings.TailSeconds > MaxSeconds)
+			{
+				Problems.Add(FString::Printf(TEXT("'%s' plays for %g s, so with TailSeconds it would render more than %g s; set DurationSeconds to render part of it"), *ToDisplayPath(Sound), SoundSeconds, MaxSeconds));
+			}
+		}
+
+		AddParameterProblems(*Sound, Settings, Problems);
+
+		if (bCreateAssets && IsReadOnly(*Sound))
+		{
+			Problems.Add(FString::Printf(TEXT("'%s' is read-only, so it can be rendered only without a DestinationFolder"), *ToDisplayPath(Sound)));
+		}
+	}
+
+	if (!Problems.IsEmpty())
+	{
+		RaiseError(Private::RenderSoundsName, FString::Join(Problems, TEXT("; ")));
+		return nullptr;
+	}
+
+	if (bCreateAssets && !(CheckCanCreateAssetClass(Private::RenderSoundsName, USoundWave::StaticClass()) && CheckCanWriteFolder(Private::RenderSoundsName, PackagePath)))
+	{
+		return nullptr;
+	}
+
+	UAudioRenderResult* Result = NewObject<UAudioRenderResult>();
+	if (Sounds.IsEmpty())
+	{
+		Result->SetValue({});
+		return Result;
+	}
+
+	AddJob(MakeShared<FRenderSoundsJob>(Result, Sounds, Settings, PackagePath));
+	return Result;
 }

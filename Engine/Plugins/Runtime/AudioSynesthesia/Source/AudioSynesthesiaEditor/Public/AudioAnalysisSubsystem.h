@@ -11,10 +11,11 @@
 
 #define UE_API AUDIOSYNESTHESIAEDITOR_API
 
+class USoundBase;
 class USoundWave;
 namespace Audio::AnalysisSubsystem { class FAnalysisJob; }
 
-/** Scriptable loudness, peak and defect analysis of sounds. */
+/** Scriptable loudness, peak and defect analysis of sounds, and offline renders of them. */
 UCLASS(MinimalAPI)
 class UAudioAnalysisSubsystem : public UEditorSubsystem
 {
@@ -42,6 +43,34 @@ public:
 	 */
 	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
 	UE_API UAudioDifferenceResult* AnalyzeSoundWaveDifference(USoundWave* Reference, USoundWave* Other, const FAudioDifferenceSettings& Settings);
+
+	/**
+	 * Renders each sound offline, faster than realtime, to a new Sound Wave: what the mixer outputs for it, including its
+	 * volume, pitch, sound class, submix effects and MetaSound graph, captured from the main submix after its effects. Each
+	 * sound plays from its start on its own private audio device, with no other sounds, sound mixes or modulation, so a
+	 * render is the same every time, apart from random choices (Sound Cue random nodes are repeatable only with -FixedSeed).
+	 * The waves hold 16-bit PCM at the mixer's sample rate and channel count, so anything
+	 * over full scale clips. The render's length is DurationSeconds (or until the sound finishes, rounded up to the next
+	 * render block of 256 frames) plus TailSeconds.
+	 *
+	 * An empty DestinationFolder gives transient waves, which go away when nothing references them. Otherwise each wave is
+	 * a new unsaved asset in DestinationFolder (internal or virtual path), named R_<sound name> with a number appended if
+	 * that name is taken. Waves come back in the order of Sounds.
+	 *
+	 * Raises before doing any work if an entry is None or can't be read, a setting is out of range, a parameter has no name
+	 * or type or isn't an input a MetaSound declares, DurationSeconds is 0 for a looping sound, audio is disabled
+	 * (-nosound), the process runs an audio thread, a device behaviour the render needs is switched off by its
+	 * killswitch, or, with a DestinationFolder, the folder can't take new Sound Waves or a sound is read-only (render it
+	 * without a DestinationFolder instead). The result fails, naming each sound, if a render can't start, a sound doesn't
+	 * play, a sound with DurationSeconds 0 doesn't finish within MaxRenderSeconds, or it finishes before a parameter
+	 * event, and fails if one of those killswitches is switched off during the render; waves already created are kept and
+	 * named in the message.
+	 *
+	 * Don't change, reimport or delete a sound while it renders: the editor stops a sound's playback on every device when
+	 * it does, so the render goes on as though the sound had finished.
+	 */
+	UFUNCTION(Category = "Audio|Analysis", meta = (PythonCallable))
+	UE_API UAudioRenderResult* RenderSounds(const TArray<USoundBase*>& Sounds, const FAudioRenderSettings& Settings, const FString& DestinationFolder);
 
 	UE_API virtual void Deinitialize() override;
 

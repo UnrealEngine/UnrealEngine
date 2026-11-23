@@ -159,16 +159,24 @@ namespace AudioDeterministicRenderTest
 		return INDEX_NONE;
 	}
 
-	void RenderBlocks(FAudioDevice& InDevice, Audio::FMixerPlatformNonRealtime& InPlatform, int32 InNumBlocks, double InBlockSeconds)
+	// With bInEngineTicks, the engine's per-tick update of every device also runs after each block, as it does between
+	// the editor ticks a long render spans.
+	void RenderBlocks(FAudioDevice& InDevice, Audio::FMixerPlatformNonRealtime& InPlatform, int32 InNumBlocks, double InBlockSeconds, bool bInEngineTicks = false)
 	{
 		for (int32 BlockIndex = 0; BlockIndex < InNumBlocks; ++BlockIndex)
 		{
 			InDevice.Update(true);
 			InPlatform.RenderAudio(InBlockSeconds);
+			if (bInEngineTicks)
+			{
+				FAudioDeviceManager::Get()->UpdateActiveAudioDevices(true);
+			}
 		}
 	}
 
-	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender)
+	// With bInEngineTicks, the device is left out of the device manager's update, and the engine's per-tick device update
+	// runs between blocks (see RenderBlocks).
+	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender, bool bInEngineTicks = false)
 	{
 		FDeterministicDevice DeterministicDevice;
 		if (!RequestDeterministicDevice(Test, InName, DeterministicDevice))
@@ -201,8 +209,10 @@ namespace AudioDeterministicRenderTest
 			return false;
 		}
 
+		FAudioDeviceManager::Get()->SetDeviceUpdatedByManager(Device.GetDeviceID(), !bInEngineTicks);
+
 		MainSubmix->OnStartRecordingOutput(static_cast<float>((BlocksBeforePlay + BlocksAfterPlay) * BlockSeconds));
-		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksBeforePlay, BlockSeconds);
+		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksBeforePlay, BlockSeconds, bInEngineTicks);
 
 		TStrongObjectPtr<UAudioComponent> Component(NewObject<UAudioComponent>());
 		Component->bAutoActivate = false;
@@ -211,7 +221,7 @@ namespace AudioDeterministicRenderTest
 		Component->SetSound(&InSound);
 		Component->Play(InStartSeconds);
 
-		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksAfterPlay, BlockSeconds);
+		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksAfterPlay, BlockSeconds, bInEngineTicks);
 
 		float RecordedNumChannels = 0.0f;
 		float RecordedSampleRate = 0.0f;
@@ -516,6 +526,114 @@ bool FAudioDeterministicRenderSoundWaveTest::RunTest(const FString& Parameters)
 
 	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
 	TestRendersRepeatably(*this, *Wave);
+	return true;
+}
+
+namespace AudioDeterministicRenderTest
+{
+	// Renders the tone once as one tick would, and once with the engine's per-tick device update after every block, as a
+	// render spread over many editor ticks gets. Returns false if either render failed.
+	bool RenderWithAndWithoutEngineTicks(FAutomationTestBase& Test, FRender& OutPlain, FRender& OutWithEngineTicks)
+	{
+		TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
+		constexpr bool bEngineTicks = true;
+		return RenderOnFreshDevice(Test, TEXT("Without engine ticks"), *Wave, 0.0f, OutPlain)
+			&& Test.TestTrue(TEXT("The render without engine ticks has the tone"), FindFirstNonZeroFrame(OutPlain) != INDEX_NONE)
+			&& RenderOnFreshDevice(Test, TEXT("With engine ticks"), *Wave, 0.0f, OutWithEngineTicks, bEngineTicks)
+			&& Test.TestEqual(TEXT("Both renders have the same length"), OutWithEngineTicks.Samples.Num(), OutPlain.Samples.Num());
+	}
+}
+
+// A device the device manager doesn't update renders the same whether or not engine ticks fall between its holder's
+// renders.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderNotUpdatedByManagerTest,
+	"Audio.Mixer.DeterministicRender.NotUpdatedByManager",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderNotUpdatedByManagerTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), true);
+	FRender Plain;
+	FRender WithEngineTicks;
+	if (RenderWithAndWithoutEngineTicks(*this, Plain, WithEngineTicks))
+	{
+		TestTrue(TEXT("Engine ticks between the holder's renders don't change the render"), Plain.Samples == WithEngineTicks.Samples);
+	}
+	return true;
+}
+
+// The killswitch's case: with the engine updating the device between its holder's renders as well, a batch of source
+// commands is held back, so the render changes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderEngineTicksChangeRenderWhenManagerUpdatesAllTest,
+	"Audio.Mixer.DeterministicRender.EngineTicksChangeRenderWhenManagerUpdatesAll",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderEngineTicksChangeRenderWhenManagerUpdatesAllTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), false);
+	FRender Plain;
+	FRender WithEngineTicks;
+	if (RenderWithAndWithoutEngineTicks(*this, Plain, WithEngineTicks))
+	{
+		TestTrue(TEXT("Engine ticks between the holder's renders change the render"), Plain.Samples != WithEngineTicks.Samples);
+	}
+	return true;
+}
+
+// The manager's list of devices its per-tick update covers: a new device is on it, it can be taken off and put back, the
+// killswitch puts every device back, and a released device is gone from the manager.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderUpdatedByManagerListTest,
+	"Audio.Mixer.DeterministicRender.UpdatedByManagerList",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderUpdatedByManagerListTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	FDeterministicDevice DeterministicDevice;
+	if (!RequestDeterministicDevice(*this, TEXT("Updated-by-manager list"), DeterministicDevice))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), true, TEXT("UpdatedByManagerList"));
+	FAudioDeviceManager& DeviceManager = *FAudioDeviceManager::Get();
+	const Audio::FDeviceId DeviceID = DeterministicDevice.Handle.GetDeviceID();
+	TestTrue(TEXT("A new device is updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, false);
+	TestFalse(TEXT("Left out, the device isn't updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	{
+		const FScopedCVar<bool> Killswitch(TEXT("au.AllowDevicesNotUpdatedByManager"), false, TEXT("UpdatedByManagerListKillswitch"));
+		TestTrue(TEXT("With the killswitch at 0, the manager updates every device"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+	}
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, true);
+	TestTrue(TEXT("Put back, the device is updated by the manager again"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, false);
+	DeterministicDevice.Handle.Reset();
+	TestFalse(TEXT("A released device isn't updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
 	return true;
 }
 
