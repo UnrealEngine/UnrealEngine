@@ -4,6 +4,7 @@
 
 #include "DisplayClusterConfiguratorAssetTypeActions.h"
 #include "DisplayClusterConfiguratorCommands.h"
+#include "DisplayClusterConfiguratorFactory.h"
 #include "DisplayClusterConfiguratorLog.h"
 #include "DisplayClusterConfiguratorStyle.h"
 #include "DisplayClusterConfiguratorVersionUtils.h"
@@ -55,6 +56,7 @@
 #include "DisplayClusterConfiguratorBlueprintEditor.h"
 #include "DisplayClusterConfiguratorToolbarExtensions.h"
 #include "HAL/IConsoleManager.h"
+#include "Kismet2/KismetEditorUtilities.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "SEditorViewportToolBarButton.h"
@@ -124,10 +126,12 @@ void FDisplayClusterConfiguratorModule::StartupModule()
 	// This is needed for actually pressing compile on the BP.
 	FKismetCompilerContext::RegisterCompilerForBP(UDisplayClusterBlueprint::StaticClass(), &FDisplayClusterConfiguratorModule::GetCompilerForDisplayClusterBP);
 
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	InMemoryAssetCreatedHandle = AssetRegistryModule.Get().OnInMemoryAssetCreated().AddStatic(&FDisplayClusterConfiguratorModule::HandleInMemoryAssetCreated);
+
 	const UDisplayClusterConfiguratorEditorSettings* Settings = GetDefault<UDisplayClusterConfiguratorEditorSettings>();
 	if (Settings->bUpdateAssetsOnStartup)
 	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 		FilesLoadedHandle = AssetRegistryModule.Get().OnFilesLoaded().AddStatic(&FDisplayClusterConfiguratorVersionUtils::UpdateBlueprintsToNewVersion);
 	}
 }
@@ -162,10 +166,15 @@ void FDisplayClusterConfiguratorModule::ShutdownModule()
 	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::GetModuleChecked<IKismetCompilerInterface>("KismetCompiler");
 	KismetCompilerModule.GetCompilers().Remove(&BlueprintCompiler);
 
-	if (FilesLoadedHandle.IsValid() && FModuleManager::Get().IsModuleLoaded("AssetRegistry"))
+	if (FModuleManager::Get().IsModuleLoaded("AssetRegistry"))
 	{
 		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-		AssetRegistryModule.Get().OnFilesLoaded().Remove(FilesLoadedHandle);
+		AssetRegistryModule.Get().OnInMemoryAssetCreated().Remove(InMemoryAssetCreatedHandle);
+
+		if (FilesLoadedHandle.IsValid())
+		{
+			AssetRegistryModule.Get().OnFilesLoaded().Remove(FilesLoadedHandle);
+		}
 	}
 }
 
@@ -463,6 +472,18 @@ TSharedPtr<FKismetCompilerContext> FDisplayClusterConfiguratorModule::GetCompile
                                                                                                      FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)
 {
 	return TSharedPtr<FKismetCompilerContext>(new FDisplayClusterConfiguratorKismetCompilerContext(CastChecked<UDisplayClusterBlueprint>(BP), InMessageLog, InCompileOptions));
+}
+
+void FDisplayClusterConfiguratorModule::HandleInMemoryAssetCreated(UObject* Asset)
+{
+	// The factory, an import and a duplicate announce the asset with its config already set, and a child of an nDisplay
+	// Blueprint inherits its parent's config, so this only sets up a Blueprint created some other way.
+	UDisplayClusterBlueprint* Blueprint = Cast<UDisplayClusterBlueprint>(Asset);
+	if (Blueprint && Blueprint->GeneratedClass && Blueprint->GetOrLoadConfig() == nullptr)
+	{
+		UDisplayClusterConfiguratorFactory::SetupNewBlueprint(Blueprint);
+		FKismetEditorUtilities::CompileBlueprint(Blueprint);
+	}
 }
 
 IMPLEMENT_MODULE(FDisplayClusterConfiguratorModule, DisplayClusterConfigurator);
