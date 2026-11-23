@@ -885,6 +885,11 @@ float FLinuxPlatformApplicationMisc::GetDPIScaleFactorAtPoint(float X, float Y)
 
 void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 	if (SDL_WasInit(SDL_INIT_VIDEO) && !SDL_SetClipboardText(TCHAR_TO_UTF8(Str)))
 	{
 		UE_LOGF(LogInit, Warning, "Error copying clipboard contents: %ls\n", UTF8_TO_TCHAR(SDL_GetError()));
@@ -893,6 +898,11 @@ void FLinuxPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 
 void FLinuxPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 	char* ClipContent;
 	ClipContent = SDL_GetClipboardText();
 

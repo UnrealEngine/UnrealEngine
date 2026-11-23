@@ -118,6 +118,11 @@ FString FAndroidApplicationMisc::GetGamepadControllerName(int32 ControllerId)
 extern void AndroidThunkCpp_ClipboardCopy(const FString& Str);
 void FAndroidApplicationMisc::ClipboardCopy(const TCHAR* Str)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardCopy(Str);
+		return;
+	}
 #if USE_ANDROID_JNI
 	AndroidThunkCpp_ClipboardCopy(Str);
 #endif
@@ -126,6 +131,11 @@ void FAndroidApplicationMisc::ClipboardCopy(const TCHAR* Str)
 extern FString AndroidThunkCpp_ClipboardPaste();
 void FAndroidApplicationMisc::ClipboardPaste(class FString& Result)
 {
+	if (FGenericPlatformApplicationMisc::IsUsingInProcessClipboard())
+	{
+		FGenericPlatformApplicationMisc::InProcessClipboardPaste(Result);
+		return;
+	}
 #if USE_ANDROID_JNI
 	Result = AndroidThunkCpp_ClipboardPaste();
 #endif
