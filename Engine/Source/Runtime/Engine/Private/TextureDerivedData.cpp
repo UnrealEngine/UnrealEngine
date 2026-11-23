@@ -24,14 +24,17 @@
 #include "RenderingThread.h"
 #include "Interfaces/ITextureFormat.h"
 
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #if WITH_EDITOR
 
 #include "ChildTextureFormat.h"
 #include "ColorManagement/ColorSpace.h"
 #include "Compression/OodleDataCompressionUtil.h"
-#include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataRequestOwner.h"
 #include "Hash/xxhash.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
@@ -564,10 +567,10 @@ const FGuid& GetTextureDerivedDataVersion()
 void GetTextureDerivedDataKeyFromSuffix(const FString& KeySuffix, FString& OutKey)
 {
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyTEXTURE"), TEXTVIEW("Texture"));
-	OutKey = FDerivedDataCacheInterface::BuildCacheKey(
+	OutKey = UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("TEXTURE"),
 		TEXTURE_DERIVEDDATA_VER,
-		*KeySuffix
+		KeySuffix
 		);
 }
 
@@ -584,10 +587,10 @@ void GetTextureDerivedMipKey(
 	FString& OutKey
 	)
 {
-	OutKey = FDerivedDataCacheInterface::BuildCacheKey(
+	OutKey = UE::DerivedData::BuildLegacyCacheKeyString(
 		TEXT("TEXTURE"),
 		TEXTURE_DERIVEDDATA_VER,
-		*FString::Printf(TEXT("%s_MIP%u_%dx%d"), *KeySuffix, MipIndex, Mip.SizeX, Mip.SizeY)
+		FString::Printf(TEXT("%s_MIP%u_%dx%d"), *KeySuffix, MipIndex, Mip.SizeX, Mip.SizeY)
 		);
 }
 
@@ -1697,9 +1700,9 @@ int64 PutDerivedDataInCache(FTexturePlatformData* DerivedData, const FString& De
 		{
 			FVirtualTextureDataChunk& Chunk = DerivedData->VTData->Chunks[ChunkIndex];
 
-			const FString ChunkDerivedDataKey = FDerivedDataCacheInterface::BuildCacheKey(
+			const FString ChunkDerivedDataKey = UE::DerivedData::BuildLegacyCacheKeyString(
 				TEXT("TEXTURE"), TEXTURE_VT_DERIVEDDATA_VER,
-				*FString::Printf(TEXT("VTCHUNK%s"), *Chunk.BulkDataHash.ToString()));
+				FString::Printf(TEXT("VTCHUNK%s"), *Chunk.BulkDataHash.ToString()));
 
 			TotalBytesPut += Chunk.StoreInDerivedDataCache(ChunkDerivedDataKey, TextureName, bReplaceExistingDDC);
 		}

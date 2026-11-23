@@ -28,7 +28,6 @@
 
 
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "Interfaces/ITargetPlatform.h"

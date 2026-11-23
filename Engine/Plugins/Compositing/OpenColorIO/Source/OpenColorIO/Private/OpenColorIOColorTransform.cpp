@@ -20,8 +20,11 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OpenColorIOColorTransform)
 
 
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCacheKey.h"
+#endif //WITH_EDITORONLY_DATA
+
 #if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
 #include "Editor.h"
 #endif //WITH_EDITOR
 
@@ -125,7 +128,7 @@ void UOpenColorIOColorTransform::ProcessSerializedShaderMaps(UOpenColorIOColorTr
 void UOpenColorIOColorTransform::GetOpenColorIOLUTKeyGuid(const FString& InProcessorIdentifier, const FName& InName, FGuid& OutLutGuid)
 {
 #if WITH_EDITOR
-	FString DDCKey = FDerivedDataCacheInterface::BuildCacheKey(TEXT("OCIOLUT"), OPENCOLORIO_DERIVEDDATA_VER, *InProcessorIdentifier);
+	FString DDCKey = UE::DerivedData::BuildLegacyCacheKeyString(TEXT("OCIOLUT"), OPENCOLORIO_DERIVEDDATA_VER, InProcessorIdentifier);
 
 	//Keep library version in the DDC key to invalidate it once we move to a new library
 	DDCKey += TEXT("OCIOVersion");

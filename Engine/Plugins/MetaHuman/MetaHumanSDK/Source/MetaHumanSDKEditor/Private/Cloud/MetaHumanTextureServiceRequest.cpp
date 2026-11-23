@@ -12,7 +12,6 @@
 #include "Async/Async.h"
 #include "Misc/EngineVersion.h"
 
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataCacheModule.h"
 #include "DerivedDataCacheKey.h"

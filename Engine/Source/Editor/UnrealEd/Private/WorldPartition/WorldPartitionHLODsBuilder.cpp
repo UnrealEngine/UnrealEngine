@@ -30,7 +30,6 @@
 #include "ISourceControlModule.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "DerivedDataCacheInterface.h"
 #include "DirectoryWatcherModule.h"
 #include "IDirectoryWatcher.h"
 #include "ProfilingDebugging/ScopedTimers.h"

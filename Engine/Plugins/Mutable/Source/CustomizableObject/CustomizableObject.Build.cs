@@ -29,6 +29,8 @@ public class CustomizableObject : ModuleRules
 			"MeshDescription"
 		]);
 
+		PrivateIncludePathModuleNames.Add("DerivedDataCache");
+
         PublicDependencyModuleNames.AddRange([
 	        "Slate",
 			"Core",

@@ -13,7 +13,6 @@
 #include "Misc/LocalTimestampDirectoryVisitor.h"
 #include "Misc/App.h"
 #include "Modules/ModuleManager.h"
-#include "DerivedDataCacheInterface.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "SocketSubsystem.h"

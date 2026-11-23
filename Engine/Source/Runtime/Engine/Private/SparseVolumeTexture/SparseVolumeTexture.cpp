@@ -23,8 +23,8 @@
 
 #if WITH_EDITORONLY_DATA
 #include "Misc/ScopedSlowTask.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #endif
 #include "EditorFramework/AssetImportData.h"
@@ -473,7 +473,7 @@ void FResources::Cache(USparseVolumeTextureFrame* Owner, UE::Serialization::FEdi
 	static const FValueId SVTDataId = FValueId::FromName("SparseVolumeTextureData");
 	const int32 DDCChunkSizeInMiB = FMath::Max(GSVTStreamingDDCChunkSize, 1);
 	const FString KeySuffix = SourceData.GetIdentifier().ToString() + FString::Format(TEXT("{0}_{1}_{2}_{3}_{4}"), { Owner->GetNumMipLevels(), Owner->GetTextureAddressX(), Owner->GetTextureAddressY(), Owner->GetTextureAddressZ(), DDCChunkSizeInMiB });
-	FString DerivedDataKey = FDerivedDataCacheInterface::BuildCacheKey(TEXT("SPARSEVOLUMETEXTURE"), *GetDerivedDataVersion(), *KeySuffix);
+	FString DerivedDataKey = BuildLegacyCacheKeyString(TEXT("SPARSEVOLUMETEXTURE"), GetDerivedDataVersion(), KeySuffix);
 
 	FCacheKey CacheKey;
 	CacheKey.Bucket = FCacheBucket(TEXT("SparseVolumeTexture"));

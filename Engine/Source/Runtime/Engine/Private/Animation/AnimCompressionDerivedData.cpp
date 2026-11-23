@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Animation/AnimCompressionDerivedData.h"
-#include "DerivedDataCacheInterface.h"
 #include "Misc/ScopeExit.h"
 #include "Stats/Stats.h"
 #include "Animation/AnimSequence.h"

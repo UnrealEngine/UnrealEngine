@@ -13,9 +13,8 @@
 #include "HAL/PlatformFileManager.h"
 #include "Serialization/BulkData.h"
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #endif

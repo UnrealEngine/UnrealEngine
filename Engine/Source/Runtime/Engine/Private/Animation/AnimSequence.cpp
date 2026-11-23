@@ -34,7 +34,6 @@
 #include "Animation/VariableFrameStrippingSettings.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Logging/MessageLog.h"
-#include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "UObject/UObjectIterator.h"

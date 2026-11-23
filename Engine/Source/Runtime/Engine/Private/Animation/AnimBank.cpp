@@ -8,7 +8,6 @@
 #include "AnimationUtils.h"
 #include "AnimEncoding.h"
 #include "Async/ParallelFor.h"
-#include "DerivedDataCacheInterface.h"
 #include "EngineUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"

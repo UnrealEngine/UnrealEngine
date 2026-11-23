@@ -103,7 +103,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "ShaderCompiler.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateSoundDevice.h"
-#include "DerivedDataCacheInterface.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "EngineAnalytics.h"

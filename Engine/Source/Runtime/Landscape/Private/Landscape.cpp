@@ -45,7 +45,6 @@ Landscape.cpp: Terrain rendering
 #include "Misc/UObjectToken.h"
 #include "Misc/MapErrors.h"
 #include "Misc/PackageSegment.h"
-#include "DerivedDataCacheInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RenderUtils.h"
 #include "LandscapeMeshCollisionComponent.h"

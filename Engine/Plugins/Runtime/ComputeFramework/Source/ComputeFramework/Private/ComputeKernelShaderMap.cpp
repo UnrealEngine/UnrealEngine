@@ -7,7 +7,6 @@
 #include "ComputeFramework/ComputeKernelShaderCompilationManager.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataRequestOwner.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/StringBuilder.h"

@@ -23,7 +23,6 @@
 #include "UObject/ICookInfo.h"
 #include "Engine/SkeletalMesh.h"
 
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 
