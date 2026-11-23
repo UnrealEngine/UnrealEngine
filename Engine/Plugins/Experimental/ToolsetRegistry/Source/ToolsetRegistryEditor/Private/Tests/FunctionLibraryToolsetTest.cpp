@@ -275,203 +275,6 @@ void UToolsetRegistryExecuteTool(
 				MoveTemp(OnResult)));
 }
 
-// Test that registering with null toolset class input fails properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestRegisterNullClass,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.RegisterNullClass",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestRegisterNullClass::RunTest(const FString& UnusedParameters)
-{
-	AddExpectedError(
-		TEXT("Cannot register null toolset class"), EAutomationExpectedErrorFlags::Contains);
-	ToolsetRegistryContainer Container(nullptr);
-	TestTrue("Null toolset class", Container.ToolsetClass == nullptr);
-
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
-		Container.ToolsetHandler();
-	TestTrue("Null toolset wrapper", Toolset == nullptr);
-
-	return true;
-}
-
-// Test that toolset can unregister and re-register itself properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestRegisterUnregisterToolset,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.RegisterUnregisterToolset",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestRegisterUnregisterToolset::RunTest(const FString& UnusedParameters)
-{
-	UClass* ToolsetClass = UFakeToolset::StaticClass();
-
-	TestFalse("Toolset unregistered before registering itself.",
-			  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
-
-	// Scope for registration of ToolsetClass.
-	{
-		ToolsetRegistryContainer Container(ToolsetClass);
-		TestTrue("Toolset registered after registering itself.",
-				 UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
-
-		UToolsetRegistry::UnregisterToolsetClass(ToolsetClass);
-		TestFalse("Toolset unregistered after unregistering itself.",
-				  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
-
-		UToolsetRegistry::RegisterToolsetClass(ToolsetClass);
-		TestTrue("Toolset registered after re-registering itself.",
-				 UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
-	}
-	return true;
-}
-
-// Test that toolset with no tools fails to register.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestNoToolsRegistrationRejected,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.NoToolsRegistrationRejected",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestNoToolsRegistrationRejected::RunTest(
-	const FString& UnusedParameters)
-{
-	UClass* ToolsetClass = UFakeToolsetWithNoTools::StaticClass();
-	AddExpectedError(TEXT("invalid tool list"));
-	ToolsetRegistryContainer Container(ToolsetClass);
-	TestFalse("Toolset with no tools is not registered.",
-			  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
-	return true;
-}
-
-// Test that toolset can return its name, version, and description.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestCanGetValues,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.CanGetValues",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestCanGetValues::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TestEqual("Toolset returns its own name",
-			  Toolset->GetToolsetName(), FakeToolsetName);
-	TestEqual("Toolset returns default non-overridden version",
-			  Toolset->GetToolsetVersion(), FString(TEXT("1.0")));
-	TestEqual("Toolset returns description from class definition",
-			  Toolset->GetToolsetDescription(), FString(TEXT("Fake Toolset that does nothing.")));
-	return true;
-}
-
-// Test that toolset can return a basic schema properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestGetSchema,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchema",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestGetSchema::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetExpectedSchema();
-
-	FString ExpectedSchemaJson =
-		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
-	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
-	return true;
-}
-
-// Test that toolset with method with default values can return a schema properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestGetSchemaWithDefaultParams,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithDefaultParams",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestGetSchemaWithDefaultParams::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithDefaultParamsExpectedSchema();
-
-	FString ExpectedSchemaJson =
-		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
-	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
-	return true;
-}
-
-// Test that toolset with method with array params can return a schema properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestGetSchemaWithArrayParams,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithArrayParams",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestGetSchemaWithArrayParams::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithArrayParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithArrayParamsExpectedSchema();
-
-	FString ExpectedSchemaJson =
-		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
-	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
-	return true;
-}
-
-// Test that toolset with method with map params can return a schema properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestGetSchemaWithMapParams,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithMapParams",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestGetSchemaWithMapParams::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithMapParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithMapParamsExpectedSchema();
-
-	FString ExpectedSchemaJson =
-		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
-	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
-	return true;
-}
-
-// Test that toolset with method with set params can return a schema properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestGetSchemaWithSetParams,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.GetSchemaWithSetParams",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestGetSchemaWithSetParams::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithSetParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
-
-	TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithSetParamsExpectedSchema();
-
-	FString ExpectedSchemaJson =
-		UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
-	FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
-	TestEqual("Toolset schema matches expected", OutputSchemaJson, ExpectedSchemaJson);
-	return true;
-}
-
-// Tools a definition withholds are absent from the schema *and* uncallable. Hiding is resolved
-// inside FFunctionLibraryToolset, upstream of the registry's block/allow patterns, so these cover
-// both halves rather than assuming the schema alone gates execution.
 namespace
 {
 	const FString HidingToolsetName(TEXT("ToolsetRegistryEditor.FakeToolsetWithHiddenTools"));
@@ -512,580 +315,715 @@ namespace
 	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingSchemaOmitsHiddenTool,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.SchemaOmitsHiddenTool",
+BEGIN_DEFINE_SPEC(
+	FFunctionLibraryToolsetSpec,
+	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset",
 	ToolsetRegistryTest::Flags)
+END_DEFINE_SPEC(FFunctionLibraryToolsetSpec)
 
-	bool FFunctionLibraryToolsetTestHidingSchemaOmitsHiddenTool::RunTest(const FString& UnusedParameters)
+void FFunctionLibraryToolsetSpec::Define()
 {
-	FScopedFakePermissionProvider ProviderGuard;
-	UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
-	ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+	Describe(TEXT("Registration"), [this]
+	{
+		It(TEXT("rejects a null toolset class"), [this]
+		{
+			AddExpectedError(
+				TEXT("Cannot register null toolset class"),
+				EAutomationExpectedErrorFlags::Contains);
+			ToolsetRegistryContainer Container(nullptr);
+			TestTrue(TEXT("Null toolset class"), Container.ToolsetClass == nullptr);
 
-	ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			TestTrue(TEXT("Null toolset wrapper"), Toolset == nullptr);
+		});
 
-	const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
-	TestFalse(TEXT("Schema omits the withheld tool"), ToolNames.Contains(QualifiedToolName(HiddenToolName)));
-	TestTrue(TEXT("Schema keeps the sibling tool"), ToolNames.Contains(QualifiedToolName(VisibleToolName)));
-	return true;
-}
+		It(TEXT("unregisters and re-registers a toolset class"), [this]
+		{
+			UClass* ToolsetClass = UFakeToolset::StaticClass();
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingExecuteRejectsHiddenTool,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.ExecuteRejectsHiddenTool",
-	ToolsetRegistryTest::Flags)
+			TestFalse(TEXT("Toolset unregistered before registering itself."),
+					  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
 
-	bool FFunctionLibraryToolsetTestHidingExecuteRejectsHiddenTool::RunTest(const FString& UnusedParameters)
-{
-	FScopedFakePermissionProvider ProviderGuard;
-	UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
-	ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
-
-	ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
-
-	// Absent from the schema is not enough - dispatch is a separate map, so a withheld tool would
-	// still run unless execution is gated too.
-	AddCommand(
-		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<TValueOrError<FString, FString>>(
-			Toolset->ExecuteTool(HiddenToolName, FakeToolsetInput),
-			[this](TValueOrError<FString, FString>&& Result) -> void
+			// Scope for registration of ToolsetClass.
 			{
-				TestTrue(TEXT("Withheld tool is not executable"), Result.HasError());
-			}));
-	return true;
-}
+				ToolsetRegistryContainer Container(ToolsetClass);
+				TestTrue(TEXT("Toolset registered after registering itself."),
+						 UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingSiblingStillExecutes,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.SiblingStillExecutes",
-	ToolsetRegistryTest::Flags)
+				UToolsetRegistry::UnregisterToolsetClass(ToolsetClass);
+				TestFalse(TEXT("Toolset unregistered after unregistering itself."),
+						  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
 
-	bool FFunctionLibraryToolsetTestHidingSiblingStillExecutes::RunTest(const FString& UnusedParameters)
-{
-	FScopedFakePermissionProvider ProviderGuard;
-	UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
-	ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+				UToolsetRegistry::RegisterToolsetClass(ToolsetClass);
+				TestTrue(TEXT("Toolset registered after re-registering itself."),
+						 UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
+			}
+		});
 
-	ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
+		It(TEXT("rejects a toolset class with no tools"), [this]
+		{
+			UClass* ToolsetClass = UFakeToolsetWithNoTools::StaticClass();
+			AddExpectedError(TEXT("invalid tool list"));
+			ToolsetRegistryContainer Container(ToolsetClass);
+			TestFalse(TEXT("Toolset with no tools is not registered."),
+					  UToolsetRegistry::IsToolsetClassRegistered(ToolsetClass));
+		});
+	});
 
-	AddCommand(
-		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<TValueOrError<FString, FString>>(
-			Toolset->ExecuteTool(VisibleToolName, FakeToolsetInput),
-			[this](TValueOrError<FString, FString>&& Result) -> void
+	Describe(TEXT("Metadata"), [this]
+	{
+		It(TEXT("returns the toolset's name, version, and description"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
-				if (TestTrue(TEXT("Sibling tool still runs"), Result.HasValue()))
+				return;
+			}
+
+			TestEqual(TEXT("Toolset returns its own name"),
+					  Toolset->GetToolsetName(), FakeToolsetName);
+			TestEqual(TEXT("Toolset returns default non-overridden version"),
+					  Toolset->GetToolsetVersion(), FString(TEXT("1.0")));
+			TestEqual(TEXT("Toolset returns description from class definition"),
+					  Toolset->GetToolsetDescription(),
+					  FString(TEXT("Fake Toolset that does nothing.")));
+		});
+
+		It(TEXT("returns an overridden version"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolsetWithVersionOverride::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Toolset returns overridden version"),
+				Toolset->GetToolsetVersion(), FString(TEXT("1.5")));
+		});
+	});
+
+	Describe(TEXT("GetSchema"), [this]
+	{
+		It(TEXT("returns the expected schema for a basic toolset"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetExpectedSchema();
+
+			FString ExpectedSchemaJson =
+				UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
+			FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
+			TestEqual(TEXT("Toolset schema matches expected"),
+				OutputSchemaJson, ExpectedSchemaJson);
+		});
+
+		It(TEXT("includes default parameter values"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> ExpectedSchema =
+				GetFakeToolsetWithDefaultParamsExpectedSchema();
+
+			FString ExpectedSchemaJson =
+				UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
+			FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
+			TestEqual(TEXT("Toolset schema matches expected"),
+				OutputSchemaJson, ExpectedSchemaJson);
+		});
+
+		It(TEXT("describes TArray parameters"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolsetWithArrayParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithArrayParamsExpectedSchema();
+
+			FString ExpectedSchemaJson =
+				UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
+			FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
+			TestEqual(TEXT("Toolset schema matches expected"),
+				OutputSchemaJson, ExpectedSchemaJson);
+		});
+
+		It(TEXT("describes TMap parameters"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolsetWithMapParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithMapParamsExpectedSchema();
+
+			FString ExpectedSchemaJson =
+				UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
+			FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
+			TestEqual(TEXT("Toolset schema matches expected"),
+				OutputSchemaJson, ExpectedSchemaJson);
+		});
+
+		It(TEXT("describes TSet parameters"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolsetWithSetParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> ExpectedSchema = GetFakeToolsetWithSetParamsExpectedSchema();
+
+			FString ExpectedSchemaJson =
+				UE::ToolsetRegistry::Internal::JsonToString(ExpectedSchema.ToSharedRef());
+			FString OutputSchemaJson = Toolset->GetJsonSchema().ToJsonString();
+			TestEqual(TEXT("Toolset schema matches expected"),
+				OutputSchemaJson, ExpectedSchemaJson);
+		});
+	});
+
+	Describe(TEXT("Hiding"), [this]
+	{
+		// Tools a definition withholds are absent from the schema *and* uncallable. Hiding is
+		// resolved inside FFunctionLibraryToolset, upstream of the registry's block/allow patterns,
+		// so these tests cover both halves rather than assuming the schema alone gates execution.
+
+		It(TEXT("omits a withheld tool from the schema"), [this]
+		{
+			FScopedFakePermissionProvider ProviderGuard;
+			UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
+			ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+
+			ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
+			TestFalse(TEXT("Schema omits the withheld tool"),
+				ToolNames.Contains(QualifiedToolName(HiddenToolName)));
+			TestTrue(TEXT("Schema keeps the sibling tool"),
+				ToolNames.Contains(QualifiedToolName(VisibleToolName)));
+		});
+
+		It(TEXT("refuses to execute a withheld tool"), [this]
+		{
+			FScopedFakePermissionProvider ProviderGuard;
+			UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
+			ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+
+			ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			// Absent from the schema is not enough - dispatch is a separate map, so a withheld tool
+			// would still run unless execution is gated too.
+			AddCommand(
+				UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
+						TValueOrError<FString, FString>>(
+					Toolset->ExecuteTool(HiddenToolName, FakeToolsetInput),
+					[this](TValueOrError<FString, FString>&& Result) -> void
+					{
+						TestTrue(TEXT("Withheld tool is not executable"), Result.HasError());
+					}));
+		});
+
+		It(TEXT("still executes a tool that is not withheld"), [this]
+		{
+			FScopedFakePermissionProvider ProviderGuard;
+			UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
+			ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+
+			ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			AddCommand(
+				UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
+						TValueOrError<FString, FString>>(
+					Toolset->ExecuteTool(VisibleToolName, FakeToolsetInput),
+					[this](TValueOrError<FString, FString>&& Result) -> void
+					{
+						if (TestTrue(TEXT("Sibling tool still runs"), Result.HasValue()))
+						{
+							TestEqual(TEXT("Sibling returns its output"),
+								Result.GetValue(), TEXT(R"({"returnValue":"hello"})"));
+						}
+					}));
+		});
+
+		It(TEXT("reflects a change to the withheld set without re-registering"), [this]
+		{
+			// The withheld set is read from the definition on demand, so a change must be reflected
+			// without re-registering - there's no cache to go stale.
+			FScopedFakePermissionProvider ProviderGuard;
+			UFakeToolsetWithHiddenTools::ToolsToHide.Reset();
+			ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
+
+			ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Nothing withheld: tool is listed"),
+				Toolset->GetJsonSchema().ListToolNames().Contains(
+					QualifiedToolName(HiddenToolName)));
+
+			UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
+			TestFalse(TEXT("After withholding: tool is gone"),
+				Toolset->GetJsonSchema().ListToolNames().Contains(
+					QualifiedToolName(HiddenToolName)));
+
+			UFakeToolsetWithHiddenTools::ToolsToHide.Reset();
+			TestTrue(TEXT("After releasing: tool is listed again"),
+				Toolset->GetJsonSchema().ListToolNames().Contains(
+					QualifiedToolName(HiddenToolName)));
+		});
+
+		It(TEXT("withholds the union of every provider's tools"), [this]
+		{
+			// Two providers registered at once, each hiding a different tool plus one they both
+			// hide. Covers FFunctionLibraryToolset asking every registered provider and unioning
+			// the answers (with the overlap deduplicated), rather than assuming a single provider.
+			FScopedFakePermissionProvider ProviderA({TEXT("HidesToolA")});
+			FScopedFakePermissionProvider ProviderB({TEXT("HidesToolB")});
+
+			const FString ToolsetName(
+				TEXT("ToolsetRegistryEditor.FakeToolsetWithProviderAwareHiddenTools"));
+			auto Qualified = [&ToolsetName](const TCHAR* ToolName)
+			{
+				return ToolsetName + TEXT(".") + ToolName;
+			};
+
+			ToolsetRegistryContainer Container(
+				UFakeToolsetWithProviderAwareHiddenTools::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
+			TestFalse(TEXT("ToolA withheld by ProviderA"),
+				ToolNames.Contains(Qualified(TEXT("ToolA"))));
+			TestFalse(TEXT("ToolB withheld by ProviderB"),
+				ToolNames.Contains(Qualified(TEXT("ToolB"))));
+			TestFalse(TEXT("SharedTool withheld by both"),
+				ToolNames.Contains(Qualified(TEXT("SharedTool"))));
+			TestTrue(TEXT("AlwaysVisibleTool withheld by neither"),
+				ToolNames.Contains(Qualified(TEXT("AlwaysVisibleTool"))));
+		});
+
+		It(TEXT("disables a toolset that withholds itself until it stops withholding"), [this]
+		{
+			// A definition that withholds itself is treated as withholding every tool it has: the
+			// schema lists none and none can be executed. The toolset stays registered, and the
+			// registry disables it on its next filter pass and re-enables it once the definition
+			// stops withholding.
+			FScopedFakePermissionProvider ProviderGuard;
+			UFakeToolsetThatHidesItself::bHidden = false;
+			ON_SCOPE_EXIT { UFakeToolsetThatHidesItself::bHidden = false; };
+
+			const FString OnlyToolName(TEXT("OnlyTool"));
+			const FString QualifiedOnlyToolName(
+				TEXT("ToolsetRegistryEditor.FakeToolsetThatHidesItself.OnlyTool"));
+
+			ToolsetRegistryContainer Container(UFakeToolsetThatHidesItself::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Nothing withheld: tool is listed"),
+				Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
+
+			UFakeToolsetThatHidesItself::bHidden = true;
+			TestTrue(TEXT("Withheld, registry not yet told: toolset is still enabled"),
+				Toolset->IsEnabled());
+			TestTrue(TEXT("Withheld: schema lists no tools"),
+				Toolset->GetJsonSchema().ListToolNames().IsEmpty());
+			ProviderGuard.BroadcastPermissionsChanged();
+			TestFalse(TEXT("Withheld, registry told: toolset is disabled"), Toolset->IsEnabled());
+			TestTrue(TEXT("Withheld, registry told: schema is empty"),
+				Toolset->GetJsonSchema().IsEmpty());
+			AddCommand(
+				UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
+						TValueOrError<FString, FString>>(
+					Toolset->ExecuteTool(OnlyToolName, FakeToolsetInput),
+					[this](TValueOrError<FString, FString>&& Result) -> void
+					{
+						TestTrue(TEXT("Withheld: tool is not executable"), Result.HasError());
+					}));
+
+			UFakeToolsetThatHidesItself::bHidden = false;
+			ProviderGuard.BroadcastPermissionsChanged();
+			TestTrue(TEXT("After releasing: toolset is enabled again"), Toolset->IsEnabled());
+			TestTrue(TEXT("After releasing: tool is listed again"),
+				Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
+		});
+	});
+
+	Describe(TEXT("ExecuteTool"), [this]
+	{
+		It(TEXT("calls the tool's function and returns its output"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
+
+			AddCommand(
+				UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
+						TValueOrError<FString, FString>>(
+					Toolset->ExecuteTool(FakeToolName, FakeToolsetInput),
+					[this](TValueOrError<FString, FString>&& Result) -> void
+					{
+						if (TestTrue(TEXT("Tool has value"), Result.HasValue()))
+						{
+							TestEqual(TEXT("Tool execution returns expected output"),
+								Result.GetValue(),
+								TEXT(R"({"returnValue":"hello"})"));
+						}
+					}));
+		});
+
+		It(TEXT("returns an error for an unknown toolset name"), [this]
+		{
+			AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
+			UToolsetRegistryExecuteTool(
+				*this, TEXT("ToolsetRegistryEditor.FakeToolsetInvalid"),
+				FakeToolName, FakeToolsetInput,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
 				{
-					TestEqual(TEXT("Sibling returns its output"),
-						Result.GetValue(), TEXT(R"({"returnValue":"hello"})"));
-				}
-			}));
-	return true;
-}
+					TestTrue(
+						TEXT("Tool execution with invalid toolset name returns error"),
+						Result.HasError());
+				});
+		});
 
-// The withheld set is read from the definition on demand, so a change must be reflected without
-// re-registering - there's no cache to go stale.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingSchemaFollowsDefinition,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.SchemaFollowsDefinition",
-	ToolsetRegistryTest::Flags)
-
-	bool FFunctionLibraryToolsetTestHidingSchemaFollowsDefinition::RunTest(const FString& UnusedParameters)
-{
-	FScopedFakePermissionProvider ProviderGuard;
-	UFakeToolsetWithHiddenTools::ToolsToHide.Reset();
-	ON_SCOPE_EXIT { UFakeToolsetWithHiddenTools::ToolsToHide.Reset(); };
-
-	ToolsetRegistryContainer Container(UFakeToolsetWithHiddenTools::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
-
-	TestTrue(TEXT("Nothing withheld: tool is listed"),
-		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
-
-	UFakeToolsetWithHiddenTools::ToolsToHide = {FName(*HiddenToolName)};
-	TestFalse(TEXT("After withholding: tool is gone"),
-		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
-
-	UFakeToolsetWithHiddenTools::ToolsToHide.Reset();
-	TestTrue(TEXT("After releasing: tool is listed again"),
-		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedToolName(HiddenToolName)));
-	return true;
-}
-
-// Two providers registered at once, each hiding a different tool plus one they both hide.
-// Covers FFunctionLibraryToolset asking every registered provider and unioning the answers
-// (with the overlap deduplicated), rather than assuming a single provider.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingUnionsMultipleProviders,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.UnionsMultipleProviders",
-	ToolsetRegistryTest::Flags)
-
-	bool FFunctionLibraryToolsetTestHidingUnionsMultipleProviders::RunTest(const FString& UnusedParameters)
-{
-	FScopedFakePermissionProvider ProviderA({TEXT("HidesToolA")});
-	FScopedFakePermissionProvider ProviderB({TEXT("HidesToolB")});
-
-	const FString ToolsetName(TEXT("ToolsetRegistryEditor.FakeToolsetWithProviderAwareHiddenTools"));
-	auto Qualified = [&ToolsetName](const TCHAR* ToolName) { return ToolsetName + TEXT(".") + ToolName; };
-
-	ToolsetRegistryContainer Container(UFakeToolsetWithProviderAwareHiddenTools::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
-
-	const TArray<FString> ToolNames = Toolset->GetJsonSchema().ListToolNames();
-	TestFalse(TEXT("ToolA withheld by ProviderA"), ToolNames.Contains(Qualified(TEXT("ToolA"))));
-	TestFalse(TEXT("ToolB withheld by ProviderB"), ToolNames.Contains(Qualified(TEXT("ToolB"))));
-	TestFalse(TEXT("SharedTool withheld by both"), ToolNames.Contains(Qualified(TEXT("SharedTool"))));
-	TestTrue(TEXT("AlwaysVisibleTool withheld by neither"), ToolNames.Contains(Qualified(TEXT("AlwaysVisibleTool"))));
-	return true;
-}
-
-// A definition that withholds itself is treated as withholding every tool it has: the schema lists
-// none and none can be executed. The toolset stays registered, and the registry disables it on its
-// next filter pass and re-enables it once the definition stops withholding.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestHidingWholeToolset,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.Hiding.WholeToolset",
-	ToolsetRegistryTest::Flags)
-
-	bool FFunctionLibraryToolsetTestHidingWholeToolset::RunTest(const FString& UnusedParameters)
-{
-	FScopedFakePermissionProvider ProviderGuard;
-	UFakeToolsetThatHidesItself::bHidden = false;
-	ON_SCOPE_EXIT { UFakeToolsetThatHidesItself::bHidden = false; };
-
-	const FString OnlyToolName(TEXT("OnlyTool"));
-	const FString QualifiedOnlyToolName(TEXT("ToolsetRegistryEditor.FakeToolsetThatHidesItself.OnlyTool"));
-
-	ToolsetRegistryContainer Container(UFakeToolsetThatHidesItself::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
-
-	TestTrue(TEXT("Nothing withheld: tool is listed"),
-		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
-
-	UFakeToolsetThatHidesItself::bHidden = true;
-	TestTrue(TEXT("Withheld, registry not yet told: toolset is still enabled"), Toolset->IsEnabled());
-	TestTrue(TEXT("Withheld: schema lists no tools"), Toolset->GetJsonSchema().ListToolNames().IsEmpty());
-	ProviderGuard.BroadcastPermissionsChanged();
-	TestFalse(TEXT("Withheld, registry told: toolset is disabled"), Toolset->IsEnabled());
-	TestTrue(TEXT("Withheld, registry told: schema is empty"), Toolset->GetJsonSchema().IsEmpty());
-	AddCommand(
-		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<TValueOrError<FString, FString>>(
-			Toolset->ExecuteTool(OnlyToolName, FakeToolsetInput),
-			[this](TValueOrError<FString, FString>&& Result) -> void
+		It(TEXT("returns an error for an unknown tool name"), [this]
+		{
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
-				TestTrue(TEXT("Withheld: tool is not executable"), Result.HasError());
-			}));
+				return;
+			}
 
-	UFakeToolsetThatHidesItself::bHidden = false;
-	ProviderGuard.BroadcastPermissionsChanged();
-	TestTrue(TEXT("After releasing: toolset is enabled again"), Toolset->IsEnabled());
-	TestTrue(TEXT("After releasing: tool is listed again"),
-		Toolset->GetJsonSchema().ListToolNames().Contains(QualifiedOnlyToolName));
-	return true;
-}
-
-// Test that invoking a tool from a toolset calls the right method and returns the expected result.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteTool,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteTool",
-	ToolsetRegistryTest::Flags)
-
-	bool FFunctionLibraryToolsetTestExecuteTool::RunTest(const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) return false;
-
-	AddCommand(
-		UE::ToolsetRegistry::Internal::FUntilFutureCommand::Create<
-				TValueOrError<FString, FString>>(
-			Toolset->ExecuteTool(FakeToolName, FakeToolsetInput),
-			[this](TValueOrError<FString, FString>&& Result) -> void
-			{
-				if (TestTrue(TEXT("Tool has value"), Result.HasValue()))
+			UToolsetRegistryExecuteTool(
+				*this, FakeToolsetName, TEXT("SimpleToolInvalid"), FakeToolsetInput,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
 				{
-					TestEqual(TEXT("Tool execution returns expected output"),
-						Result.GetValue(),
-						TEXT(R"({"returnValue":"hello"})"));
-				}
-			}));
-	return true;
-}
-
-// Test that invoking a tool from an invalid named toolset errors out properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolsetName",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolInvalidToolsetName::RunTest(
-	const FString& UnusedParameters)
-{
-	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
-	UToolsetRegistryExecuteTool(
-		*this, TEXT("ToolsetRegistryEditor.FakeToolsetInvalid"), FakeToolName, FakeToolsetInput,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
-		{
-			TestTrue(
-				TEXT("Tool execution with invalid toolset name returns error"),
-				Result.HasError());
+					TestTrue(
+						TEXT("Tool execution with invalid tool name returns error"),
+						Result.HasError());
+				});
 		});
-	return true;
-}
 
-// Test that invoking a tool with an invalid tool name errors out properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolInvalidToolname,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolInvalidToolname",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolInvalidToolname::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
-
-	UToolsetRegistryExecuteTool(
-		*this, FakeToolsetName, TEXT("SimpleToolInvalid"), FakeToolsetInput,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("returns an error for an unregistered toolset"), [this]
 		{
-			TestTrue(
-				TEXT("Tool execution with invalid tool name returns error"),
-				Result.HasError());
+			// Ensure it is unregistered
+			UToolsetRegistry::UnregisterToolsetClass(UFakeToolset::StaticClass());
+
+			AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
+			UToolsetRegistryExecuteTool(
+				*this, FakeToolsetName, FakeToolName, FakeToolsetInput,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					TestTrue(
+						TEXT("Tool execution with unregistered toolset returns error"),
+						Result.HasError());
+				});
 		});
-	return true;
-}
 
-// Test that invoking a tool with a valid but unregistered toolset errors out properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolUnregisteredToolset",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolUnregisteredToolset::RunTest(
-	const FString& UnusedParameters)
-{
-	// Ensure it is unregistered
-	UToolsetRegistry::UnregisterToolsetClass(UFakeToolset::StaticClass());
-
-	AddExpectedError(TEXT("not found"), EAutomationExpectedErrorFlags::Contains);
-	UToolsetRegistryExecuteTool(
-		*this, FakeToolsetName, FakeToolName, FakeToolsetInput,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("returns a null return value for a tool that returns nothing"), [this]
 		{
-			TestTrue(
-				TEXT("Tool execution with unregistered toolset returns error"),
-				Result.HasError());
-		});
-	return true;
-}
-
-// Test that invoking a tool that doesn't return anything doesn't raise errors.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolWithNoReturn,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithNoReturn",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolWithNoReturn::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
-
-	UToolsetRegistryExecuteTool(
-		*this, FakeToolsetName, TEXT("SimpleNoReturnTool"), FakeToolsetInput,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
-		{
-			if (!TestFalse(
-				TEXT("Tool execution with no return value runs without error"),
-				Result.HasError()))
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
 				return;
 			}
-			TestEqual(
-				TEXT("Tool execution returns expected output"),
-				Result.GetValue()->AsString(),
-				TEXT(R"({"returnValue":null})"));
+
+			UToolsetRegistryExecuteTool(
+				*this, FakeToolsetName, TEXT("SimpleNoReturnTool"), FakeToolsetInput,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					if (!TestFalse(
+						TEXT("Tool execution with no return value runs without error"),
+						Result.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Tool execution returns expected output"),
+						Result.GetValue()->AsString(),
+						TEXT(R"({"returnValue":null})"));
+				});
 		});
-	return true;
-}
 
-// Test that invoking a tool with default values for params provides the proper default value.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolWithDefaultParam,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithDefaultParam",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolWithDefaultParam::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) { return false; }
-
-	UToolsetRegistryExecuteTool(
-		*this,
-		TEXT("ToolsetRegistryEditor.FakeToolsetWithDefaultParams"),
-		TEXT("ToolWithDefaults"),
-		FakeToolsetInput,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("fills in a parameter's default value"), [this]
 		{
-			if (!TestFalse(
-					TEXT("Tool execution with default param returns without error"),
-					Result.HasError()))
+			ToolsetRegistryContainer Container(UFakeToolsetWithDefaultParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
 				return;
 			}
-			TestEqual(
-				TEXT("Tool execution returns expected output"),
-				Result.GetValue()->AsString(),
-				TEXT(R"({"returnValue":"hello: 42"})"));
+
+			UToolsetRegistryExecuteTool(
+				*this,
+				TEXT("ToolsetRegistryEditor.FakeToolsetWithDefaultParams"),
+				TEXT("ToolWithDefaults"),
+				FakeToolsetInput,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					if (!TestFalse(
+							TEXT("Tool execution with default param returns without error"),
+							Result.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Tool execution returns expected output"),
+						Result.GetValue()->AsString(),
+						TEXT(R"({"returnValue":"hello: 42"})"));
+				});
 		});
-	return true;
-}
 
-// Test that invoking a tool with params that don't match input schema errors out properly.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteToolWithBadInput,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteToolWithBadInput",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteToolWithBadInput::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid())) { return false; }
-
-	FString Input = TEXT(R"({"not_expected":"bad_value"})");
-
-	UToolsetRegistryExecuteTool(
-		*this,
-		FakeToolsetName, FakeToolName, Input,
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("returns an error for input that does not match the schema"), [this]
 		{
-			TestTrue(
-				TEXT("Tool execution with invalid param returns with error"),
-				Result.HasError());
-		});
-	return true;
-}
-
-// Untagged functions are ignored; explicitly marked but invalid tools report errors.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestValidateToolMethods,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ValidateToolMethods",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestValidateToolMethods::RunTest(
-	const FString& UnusedParameters)
-{
-	AddExpectedError(TEXT("is not static on a class that does not opt into instance dispatch"),
-		EAutomationExpectedMessageFlags::Contains);
-	ToolsetRegistryContainer Container(UFakeToolsetWithInvalidUFunctions::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
-	{
-		return false;
-	}
-
-	TArray<FString> ToolNames = Toolset->GetToolNames();
-
-	if (!TestEqual("Only one valid tool should be included", ToolNames.Num(), 1))
-	{
-		return false;
-	}
-	TestEqual("Only \"SimplePrivateTool\" should be valid tool", ToolNames[0], FString("SimplePrivateTool"));
-
-	return true;
-}
-
-// Invoke a C++ tool that produces errors, not from bad input.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteCppToolWithError,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithError",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteCppToolWithError::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
-	{
-		return false;
-	}
-
-	UToolsetRegistryExecuteTool(
-		*this,
-		Toolset->GetToolsetName(), TEXT("BuggyTool"), TEXT(""),
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
-		{
-			if (!TestTrue(
-					TEXT("Tool execution with invalid param returns with error"),
-					Result.HasError()))
+			ToolsetRegistryContainer Container(UFakeToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
 				return;
 			}
-			TestEqual(
-				TEXT("Tool execution with buggy tool returns correct raised exception"),
-				Result.GetError(), UFakeErrorProneToolset::ErrorMessage);
+
+			FString Input = TEXT(R"({"not_expected":"bad_value"})");
+
+			UToolsetRegistryExecuteTool(
+				*this,
+				FakeToolsetName, FakeToolName, Input,
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					TestTrue(
+						TEXT("Tool execution with invalid param returns with error"),
+						Result.HasError());
+				});
 		});
-	return true;
-}
 
-// Invoke a C++ tool that produces errors from invalid object param checks.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecuteCppToolWithBadParam,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecuteCppToolWithBadParam",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithObjectParams::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
-	{
-		return false;
-	}
-
-	UToolsetRegistryExecuteTool(
-		*this,
-		Toolset->GetToolsetName(),
-		TEXT("TestObjectParam"),
-		TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"),
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("returns the error a C++ tool raises"), [this]
 		{
-			if (!TestTrue(
-					TEXT("Tool call with invalid object param has error"),
-					Result.HasError()))
+			ToolsetRegistryContainer Container(UFakeErrorProneToolset::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
 				return;
 			}
-			TestTrue(
-				TEXT("Tool call with invalid object param error"),
-				Result.GetError().Contains(TEXT("is not a valid")));
+
+			UToolsetRegistryExecuteTool(
+				*this,
+				Toolset->GetToolsetName(), TEXT("BuggyTool"), TEXT(""),
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					if (!TestTrue(
+							TEXT("Tool execution with invalid param returns with error"),
+							Result.HasError()))
+					{
+						return;
+					}
+					TestEqual(
+						TEXT("Tool execution with buggy tool returns correct raised exception"),
+						Result.GetError(), UFakeErrorProneToolset::ErrorMessage);
+				});
 		});
-	return true;
-}
 
-// Invoke python tool that produces errors.
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestExecutePythonToolWithError,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ExecutePythonToolWithError",
-	ToolsetRegistryTest::Flags)
-
-bool FFunctionLibraryToolsetTestExecutePythonToolWithError::RunTest(
-	const FString& UnusedParameters)
-{
-	if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
-	{
-		return true;
-	}
-
-	FPythonCommandEx PythonCommand = FPythonCommandEx();
-	PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
-	PythonCommand.Command = TEXT(
-		"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
-		"import unreal; unreal.ToolsetRegistry.register_toolset_class(ErrorProneToolset)");
-	if (!TestTrue(TEXT("Register ErrorProneToolset"),
-			IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand)))
-	{
-		return false;
-	}
-
-	UToolsetRegistryExecuteTool(
-		*this,
-		TEXT("toolset_registry.tests.demo_toolset.ErrorProneToolset"), TEXT("bad_tool"),
-		TEXT(R"({"msg":"Hi"})"),
-		[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+		It(TEXT("returns an error for an invalid object parameter"), [this]
 		{
-			if (TestTrue(TEXT("Tool error was returned"), Result.HasError()))
+			ToolsetRegistryContainer Container(UFakeToolsetWithObjectParams::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
 			{
-				TestEqual(
-					TEXT("Error is expected exception message"), Result.GetError(),
-					TEXT("Bad tool bad"));
+				return;
 			}
+
+			UToolsetRegistryExecuteTool(
+				*this,
+				Toolset->GetToolsetName(),
+				TEXT("TestObjectParam"),
+				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"),
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					if (!TestTrue(
+							TEXT("Tool call with invalid object param has error"),
+							Result.HasError()))
+					{
+						return;
+					}
+					TestTrue(
+						TEXT("Tool call with invalid object param error"),
+						Result.GetError().Contains(TEXT("is not a valid")));
+				});
+		});
+
+		It(TEXT("returns the exception a Python tool raises"), [this]
+		{
+			if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
+			{
+				AddInfo(TEXT("Skipping because Python is unavailable"));
+				return;
+			}
+
 			FPythonCommandEx PythonCommand = FPythonCommandEx();
 			PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
 			PythonCommand.Command = TEXT(
 				"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
-				"import unreal; unreal.ToolsetRegistry.unregister_toolset_class(ErrorProneToolset)");
-			TestTrue(
-				"Unregister ErrorProneToolset",
-				IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
+				"import unreal; unreal.ToolsetRegistry.register_toolset_class(ErrorProneToolset)");
+			if (!TestTrue(TEXT("Register ErrorProneToolset"),
+					IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand)))
+			{
+				return;
+			}
+
+			UToolsetRegistryExecuteTool(
+				*this,
+				TEXT("toolset_registry.tests.demo_toolset.ErrorProneToolset"), TEXT("bad_tool"),
+				TEXT(R"({"msg":"Hi"})"),
+				[this](UE::ToolsetRegistry::FJsonValueOrError&& Result) -> void
+				{
+					if (TestTrue(TEXT("Tool error was returned"), Result.HasError()))
+					{
+						TestEqual(
+							TEXT("Error is expected exception message"), Result.GetError(),
+							TEXT("Bad tool bad"));
+					}
+					FPythonCommandEx PythonCommand = FPythonCommandEx();
+					PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteStatement;
+					PythonCommand.Command = TEXT(
+						"from toolset_registry.tests.demo_toolset import ErrorProneToolset; "
+						"import unreal; "
+						"unreal.ToolsetRegistry.unregister_toolset_class(ErrorProneToolset)");
+					TestTrue(
+						"Unregister ErrorProneToolset",
+						IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand));
+				});
 		});
-	return true;
-}
+	});
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestToolsetNaming,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetNaming",
-	ToolsetRegistryTest::Flags)
+	Describe(TEXT("GetToolNames"), [this]
+	{
+		It(TEXT("ignores untagged functions and rejects invalid tagged ones"), [this]
+		{
+			AddExpectedError(
+				TEXT("is not static on a class that does not opt into instance dispatch"),
+				EAutomationExpectedMessageFlags::Contains);
+			ToolsetRegistryContainer Container(UFakeToolsetWithInvalidUFunctions::StaticClass());
+			TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset =
+				Container.ToolsetHandler();
+			if (!TestTrue(TEXT("Valid toolset handler returned"), Toolset.IsValid()))
+			{
+				return;
+			}
 
-bool FFunctionLibraryToolsetTestToolsetNaming::RunTest(
-	const FString& UnusedParameters)
-{
-	UClass* ToolsetClass = UFakeToolset::StaticClass();
-	FString ToolsetName = UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
-	FString PackageName = ToolsetClass->GetOuter()->GetName();
-	FString PathName = ToolsetClass->GetPathName();
-	FString ClassName = ToolsetClass->GetName();
-	TestNotEqual("Toolset name should not be Class name", ToolsetName, ClassName);
-	TestNotEqual("Toolset name should not be same as Path name", ToolsetName, PathName);
-	TestTrue("Toolset name should include Class name", ToolsetName.Contains(ClassName));
-	int32 DotIndex;
-	TestTrue("Toolset name should include a namespace qualifier", ToolsetName.FindLastChar('.', DotIndex));
-	FString ToolsetNamespace = ToolsetName.Left(DotIndex);
-	FString ToolsetNameClass = ToolsetName.RightChop(DotIndex + 1);
-	TestEqual("Toolset name should have class name last", ToolsetNameClass, ClassName);
-	int32 SlashIndex;
-	TestTrue("Toolset package should be slash-separated", PackageName.FindLastChar('/', SlashIndex));
-	FString PackageLast = PackageName.RightChop(SlashIndex + 1);
-	TestEqual("Toolset name namespace should be rightmost package part", ToolsetNamespace, PackageLast);
-	return true;
-}
+			TArray<FString> ToolNames = Toolset->GetToolNames();
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestToolsetVersionOverride,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetVersionOverride",
-	ToolsetRegistryTest::Flags)
+			if (!TestEqual(TEXT("Only one valid tool should be included"), ToolNames.Num(), 1))
+			{
+				return;
+			}
+			TestEqual(TEXT("Only \"SimplePrivateTool\" should be valid tool"),
+				ToolNames[0], FString("SimplePrivateTool"));
+		});
+	});
 
-bool FFunctionLibraryToolsetTestToolsetVersionOverride::RunTest(
-	const FString& UnusedParameters)
-{
-	ToolsetRegistryContainer Container(UFakeToolsetWithVersionOverride::StaticClass());
-	TSharedPtr<UE::ToolsetRegistry::FFunctionLibraryToolset> Toolset = Container.ToolsetHandler();
-	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid())) return false;
+	Describe(TEXT("GetToolsetClassName"), [this]
+	{
+		It(TEXT("qualifies the class name with the rightmost package name"), [this]
+		{
+			UClass* ToolsetClass = UFakeToolset::StaticClass();
+			FString ToolsetName =
+				UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(ToolsetClass);
+			FString PackageName = ToolsetClass->GetOuter()->GetName();
+			FString PathName = ToolsetClass->GetPathName();
+			FString ClassName = ToolsetClass->GetName();
+			TestNotEqual(TEXT("Toolset name should not be Class name"), ToolsetName, ClassName);
+			TestNotEqual(TEXT("Toolset name should not be same as Path name"),
+				ToolsetName, PathName);
+			TestTrue(TEXT("Toolset name should include Class name"),
+				ToolsetName.Contains(ClassName));
+			int32 DotIndex;
+			TestTrue(TEXT("Toolset name should include a namespace qualifier"),
+				ToolsetName.FindLastChar('.', DotIndex));
+			FString ToolsetNamespace = ToolsetName.Left(DotIndex);
+			FString ToolsetNameClass = ToolsetName.RightChop(DotIndex + 1);
+			TestEqual(TEXT("Toolset name should have class name last"),
+				ToolsetNameClass, ClassName);
+			int32 SlashIndex;
+			TestTrue(TEXT("Toolset package should be slash-separated"),
+				PackageName.FindLastChar('/', SlashIndex));
+			FString PackageLast = PackageName.RightChop(SlashIndex + 1);
+			TestEqual(TEXT("Toolset name namespace should be rightmost package part"),
+				ToolsetNamespace, PackageLast);
+		});
 
-	TestEqual("Toolset returns overridden version",
-		Toolset->GetToolsetVersion(), FString(TEXT("1.5")));
-
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FFunctionLibraryToolsetTestToolsetNamingNull,
-	"AIAssistant.ToolsetRegistry.FunctionLibraryToolset.ToolsetNamingNull",
-	ToolsetRegistryTest::Flags)
-
-	bool FFunctionLibraryToolsetTestToolsetNamingNull::RunTest(
-		const FString& UnusedParameters)
-{
-	FString ToolsetName = UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(nullptr);
-	return TestTrue("Toolset name for null UClass should be empty", ToolsetName.IsEmpty());
+		It(TEXT("returns an empty name for a null class"), [this]
+		{
+			FString ToolsetName =
+				UE::ToolsetRegistry::FFunctionLibraryToolset::GetToolsetClassName(nullptr);
+			TestTrue(TEXT("Toolset name for null UClass should be empty"), ToolsetName.IsEmpty());
+		});
+	});
 }
 
 DEFINE_SPEC(FToolsetRegistryToolsetTestGetAllSchemas,
