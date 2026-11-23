@@ -256,6 +256,14 @@ struct FWorldConditionQueryDefinition
 	{
 		EditableConditions.Add(NewCondition);
 	}
+
+	/**
+	 * Reports editable conditions that Initialize() would drop or fail to link, as the editor's pickers prevent them: a missing schema,
+	 * empty rows, expression depths deeper than the evaluator supports, more conditions than the runtime state counts, condition types
+	 * the schema does not allow, and set, editable context data references (direct members of a condition) that name data the schema
+	 * does not define. A reference to defined data of the wrong type is not reported.
+	 */
+	UE_API void GetValidationIssues(TArray<FText>& OutIssues) const;
 #endif
 
 	/** @returns description of the query expression. */
