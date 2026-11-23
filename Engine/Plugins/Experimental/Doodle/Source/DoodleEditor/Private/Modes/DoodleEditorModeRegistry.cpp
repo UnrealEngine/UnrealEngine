@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Modes/DoodleEditorModeRegistry.h"
+#include "Algo/Count.h"
 #include "Algo/Find.h"
 #include "Algo/IndexOf.h"
+#include "Algo/StableSort.h"
 #include "Misc/LazySingleton.h"
+#include "Templates/Greater.h"
 
 namespace UE::Doodle
 {
@@ -30,18 +33,53 @@ TMulticastDelegate<void(FName)>::RegistrationType& FModeRegistry::OnModeUnregist
 
 TArray<FName> FModeRegistry::GetSupportedModeNames(const IEditorContext& InContext) const
 {
-	TArray<FName> ModeNames;
-	ModeNames.Reserve(ModeEntries.Num());
+	struct FSupportedMode
+	{
+		FName ModeName;
+		int32 DisplayPriority = 0;
+	};
+
+	TArray<FSupportedMode> SupportedModes;
+	SupportedModes.Reserve(ModeEntries.Num());
 
 	for (const FModeEntry& ModeEntry : ModeEntries)
 	{
 		if (ModeEntry.Supports(InContext))
 		{
-			ModeNames.Add(ModeEntry.ModeName);
+			SupportedModes.Add(
+				{
+					.ModeName = ModeEntry.ModeName,
+					.DisplayPriority = ModeEntry.GetMetadata().DisplayPriority,
+				});
 		}
 	}
 
+	Algo::StableSortBy(SupportedModes, &FSupportedMode::DisplayPriority, TGreater<int32>());
+
+	TArray<FName> ModeNames;
+	ModeNames.Reserve(SupportedModes.Num());
+
+	for (const FSupportedMode& SupportedMode : SupportedModes)
+	{
+		ModeNames.Add(SupportedMode.ModeName);
+	}
+
 	return ModeNames;
+}
+
+int32 FModeRegistry::NumSupportedModes(const IEditorContext& InContext) const
+{
+	return static_cast<int32>(Algo::CountIf(ModeEntries,
+		[&InContext](const FModeEntry& InModeEntry)
+		{
+			return InModeEntry.Supports(InContext);
+		}));
+}
+
+bool FModeRegistry::IsModeSupported(FName InModeName, const IEditorContext& InContext) const
+{
+	const FModeEntry* const ModeEntry = Algo::FindBy(ModeEntries, InModeName, &FModeEntry::ModeName);
+	return ModeEntry && ModeEntry->Supports(InContext);
 }
 
 TOptional<FModeMetadata> FModeRegistry::GetModeMetadata(FName InModeName) const

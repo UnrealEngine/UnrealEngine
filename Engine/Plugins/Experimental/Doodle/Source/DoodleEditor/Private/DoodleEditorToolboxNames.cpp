@@ -6,7 +6,6 @@ namespace UE::Doodle
 {
 
 const FLazyName ToolboxName("DoodleToolbox");
-const FLazyName ModeSectionName("Mode");
 const FLazyName ToolsSectionName("Tools");
 const FLazyName StyleSectionName("Style");
 const FLazyName MiscSectionName("Misc");

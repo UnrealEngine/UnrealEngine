@@ -2,6 +2,7 @@
 
 #include "Tools/DoodleSlateStrokeCapture.h"
 #include "Math/UnrealMathUtility.h"
+#include "Tools/DoodleSlatePressureCurve.h"
 #include "Tools/DoodleSlateToolContext.h"
 
 namespace UE::Doodle
@@ -14,8 +15,8 @@ bool FSlateStrokeCapture::Start(const FSlateToolContext& InContext, const FSlate
 		return false;
 	}
 
-	PressureCurve = InParams.PressureCurve;
-	StrokePressureCurve = InContext.Pressure.IsSet() ? TOptional<ESlatePressureCurve>(InParams.PressureCurve) : TOptional<ESlatePressureCurve>();
+	SizeCurve = InParams.SizeCurve ? *InParams.SizeCurve : FRichCurve();
+	bHasPressure = InContext.Pressure.IsSet();
 	BrushSize = InParams.BrushSize;
 
 	Points.Reset();
@@ -39,9 +40,9 @@ int32 FSlateStrokeCapture::AddContextPoints(const FSlateToolContext& InContext)
 	const bool bHasIntermediatePressures = InContext.Pressure.IsSet() && InContext.IntermediatePressures.Num() == InContext.IntermediatePoints.Num();
 
 	// Points drawn before the stroke's first reported pressure take that pressure
-	if (!StrokePressureCurve.IsSet() && InContext.Pressure.IsSet())
+	if (!bHasPressure && InContext.Pressure.IsSet())
 	{
-		StrokePressureCurve = PressureCurve;
+		bHasPressure = true;
 
 		const float FirstPressure = bHasIntermediatePressures && !InContext.IntermediatePressures.IsEmpty()
 			? InContext.IntermediatePressures[0]
@@ -73,14 +74,14 @@ int32 FSlateStrokeCapture::AddContextPoints(const FSlateToolContext& InContext)
 
 void FSlateStrokeCapture::Reset()
 {
-	StrokePressureCurve.Reset();
+	bHasPressure = false;
 	Points.Empty();
 	Pressures.Empty();
 }
 
 float FSlateStrokeCapture::GetStrokeScale(float InPressure) const
 {
-	return EvaluatePressureCurve(StrokePressureCurve.Get(ESlatePressureCurve::None), InPressure);
+	return bHasPressure ? EvaluatePressureStrokeScale(SizeCurve, InPressure) : 1.f;
 }
 
 int32 FSlateStrokeCapture::AddPoint(const FVector2f& InPoint, float InPressure)
@@ -95,10 +96,16 @@ int32 FSlateStrokeCapture::AddPoint(const FVector2f& InPoint, float InPressure)
 		const float StrokeWidth = BrushSize * FMath::Max(GetStrokeScale(Pressures.Last()), GetStrokeScale(InPressure));
 		const float MinPointDistance = FMath::Max(StrokeWidth * MinPointDistanceWidthFraction, MinPointDistanceFloor);
 
-		// Skip points too close to the last. Only consider pressures greater than the existing
+		// Skip points too close to the last. Keep the pressure that draws wider, or the newer one when both draw the same width,
+		// because smoothing reads the raw pressures
 		if (FVector2f::DistSquared(Points.Last(), InPoint) < FMath::Square(MinPointDistance))
 		{
-			if (!HasPressure() || InPressure <= Pressures.Last())
+			if (!HasPressure() || InPressure == Pressures.Last())
+			{
+				return INDEX_NONE;
+			}
+
+			if (GetStrokeScale(InPressure) < GetStrokeScale(Pressures.Last()))
 			{
 				return INDEX_NONE;
 			}

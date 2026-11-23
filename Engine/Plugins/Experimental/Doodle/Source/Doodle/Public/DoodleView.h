@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Math/Vector2D.h"
 
 #define UE_API DOODLE_API
@@ -99,6 +100,12 @@ struct FViewTransform
 	/** Transforms a point in view box space to viewport space */
 	UE_API FVector2f TransformPoint(FVector2f InPoint) const;
 
+	/**
+	 * Transforms points in view box space to viewport space, as TransformPoint does. Both views must have the same number of points, and can be the same points.
+	 * In parallel, large arrays are split over several threads.
+	 */
+	UE_API void TransformPoints(TArrayView<FVector2f> OutPoints, TConstArrayView<FVector2f> InPoints, bool bInParallel = true) const;
+
 	/** Transforms a vector in view box space to viewport space */
 	UE_API FVector2f TransformVector(FVector2f InVector) const;
 
@@ -107,6 +114,9 @@ struct FViewTransform
 
 	/** Inverse of TransformPoint. Transforms a point in viewport space to view box space */
 	UE_API FVector2f InverseTransformPoint(FVector2f InPoint) const;
+
+	/** Inverse of TransformPoints. Both views must have the same number of points, and can be the same points. In parallel, large arrays are split over several threads. */
+	UE_API void InverseTransformPoints(TArrayView<FVector2f> OutPoints, TConstArrayView<FVector2f> InPoints, bool bInParallel = true) const;
 
 	/** Inverse of TransformVector. Transforms a vector in viewport space to view box space */
 	UE_API FVector2f InverseTransformVector(FVector2f InVector) const;

@@ -3,6 +3,7 @@
 #include "DoodleSlateCanvasDrawerFunctions.h"
 #include "Algo/AnyOf.h"
 #include "Algo/IsSorted.h"
+#include "Async/ParallelFor.h"
 #include "BatchedElements.h"
 #include "CanvasTypes.h"
 #include "CommonRenderResources.h"
@@ -13,6 +14,7 @@
 #include "Geometry/DoodleGeoScene.h"
 #include "GlobalShader.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/UnrealMemory.h"
 #include "Math/IntVector.h"
 #include "Math/Vector2D.h"
 #include "Math/Vector4.h"
@@ -21,12 +23,16 @@
 #include "PipelineStateCache.h"
 #include "Primitives/DoodleEraser.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "RHIBufferInitializer.h"
+#include "RHICommandList.h"
 #include "RHIResourceUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "ShaderParameterStruct.h"
+#include "Templates/Tuple.h"
+#include "Templates/UniquePtr.h"
 
 DEFINE_GPU_STAT(DoodleCanvas);
 
@@ -168,6 +174,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDoodleGeometryParameters,)
 	SHADER_PARAMETER_SRV(Buffer<float2>, PrimitiveTransforms)
 	SHADER_PARAMETER(float, DisplayGamma)
 	SHADER_PARAMETER(float, PrimitiveDepthStep)
+	SHADER_PARAMETER(uint32, PrimitiveIndexOffset)
 	SHADER_PARAMETER(uint32, EraseSampleCount)
 	SHADER_PARAMETER(uint32, ErasePrimitiveCount)
 	SHADER_PARAMETER(uint32, EraseSoftEnabled)
@@ -293,49 +300,84 @@ FVector4f MakeVertexPosition(FVector2f InVertex, const FSlateSceneDrawParams& In
 	return FVector4f(Position.X, Position.Y, 0.f, 1.f);
 }
 
-int32 GetPrimitiveTriangleEnd(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
+/** Makes the description of a static vertex buffer holding the given number of elements, filled through an initializer */
+template<typename InElementType>
+FRHIBufferCreateDesc MakeVertexBufferDesc(const TCHAR* InName, int32 InCount)
 {
-	const TConstArrayView<int32> TriangleStarts = InGeometryScene.PrimitiveTriangleStarts;
-	return TriangleStarts.IsValidIndex(InPrimitiveIndex + 1)
-		? TriangleStarts[InPrimitiveIndex + 1]
-		: InGeometryScene.Triangles.Num();
+	return FRHIBufferCreateDesc::CreateVertex<InElementType>(InName, static_cast<uint32>(InCount))
+		.AddUsage(EBufferUsageFlags::Static)
+		.DetermineInitialState()
+		.SetInitActionInitializer();
 }
 
-TConstArrayView<int32> ViewTrianglesAsIndices(TConstArrayView<FGeometryScene::FTriangle> InTriangles)
+/** Writable buffers of one chunk of a geometry scene, before they are finalized */
+struct FChunkBufferInitializers
 {
-	static_assert(std::is_standard_layout_v<FGeometryScene::FTriangle>, "FGeometryScene::FTriangle has to be standard layout.");
-	static_assert(sizeof(FGeometryScene::FTriangle) == 3 * sizeof(int32), "FGeometryScene::FTriangle has to be exactly three int32 indices");
-	static_assert(alignof(FGeometryScene::FTriangle) == alignof(int32), "FGeometryScene::FTriangle cannot be over-aligned against its indices");
-	return TConstArrayView<int32>(reinterpret_cast<const int32*>(InTriangles.GetData()), InTriangles.Num() * 3);
+	TRHIBufferInitializer<FVector2f> Positions;
+	TRHIBufferInitializer<FLinearColor> Colors;
+	TRHIBufferInitializer<uint32> PrimitiveIndices;
+	TRHIBufferInitializer<int32> Indices;
+};
+
+/** Makes the writable buffers of the given chunk */
+TUniquePtr<FChunkBufferInitializers> MakeChunkBufferInitializers(FRHICommandListBase& InRHICmdList, const FGeometrySceneChunk& InChunk)
+{
+	const FRHIBufferCreateDesc IndicesDesc = FRHIBufferCreateDesc::CreateIndex<int32>(TEXT("DoodleGeometryIndices"), static_cast<uint32>(InChunk.Triangles.Num() * 3))
+		.AddUsage(EBufferUsageFlags::Static)
+		.DetermineInitialState()
+		.SetInitActionInitializer();
+
+	const int32 VertexCount = InChunk.Vertices.Num();
+	return MakeUnique<FChunkBufferInitializers>(FChunkBufferInitializers
+		{
+			.Positions = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<FVector2f>(TEXT("DoodleGeometryPositions"), VertexCount)),
+			.Colors = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<FLinearColor>(TEXT("DoodleGeometryColors"), VertexCount)),
+			.PrimitiveIndices = InRHICmdList.CreateBufferInitializer(MakeVertexBufferDesc<uint32>(TEXT("DoodleGeometryPrimitiveIndices"), VertexCount)),
+			.Indices = InRHICmdList.CreateBufferInitializer(IndicesDesc),
+		});
 }
 
-bool IsValidPrimitiveIndex(const FGeometryScene& InGeometryScene, int32 InPrimitiveIndex)
+/** Writes the given chunk into its writable buffers */
+void FillChunkBuffers(FChunkBufferInitializers& InOutInitializers, const FGeometrySceneChunk& InChunk)
 {
-	return InGeometryScene.PrimitiveVertexStarts.IsValidIndex(InPrimitiveIndex)
-		&& InGeometryScene.PrimitiveTriangleStarts.IsValidIndex(InPrimitiveIndex);
-}
+	const TArrayView<FVector2f> Positions = InOutInitializers.Positions.GetWriteView();
+	const TArrayView<FLinearColor> Colors = InOutInitializers.Colors.GetWriteView();
+	const TArrayView<uint32> PrimitiveIndices = InOutInitializers.PrimitiveIndices.GetWriteView();
+	const TArrayView<int32> Indices = InOutInitializers.Indices.GetWriteView();
 
-/** Gets the primitive of each vertex of the scene */
-TArray<uint32> MakeVertexPrimitiveIndices(const FGeometryScene& InGeometryScene)
-{
-	const TConstArrayView<int32> VertexStarts = InGeometryScene.PrimitiveVertexStarts;
-	const int32 VertexCount = InGeometryScene.Vertices.Num();
-
-	TArray<uint32> PrimitiveIndices;
-	PrimitiveIndices.SetNumZeroed(VertexCount);
-
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < VertexStarts.Num(); ++PrimitiveIndex)
+	const int32 VertexCount = InChunk.Vertices.Num();
+	if (!ensure(Positions.Num() == VertexCount && Colors.Num() == VertexCount && PrimitiveIndices.Num() == VertexCount))
 	{
-		const int32 VertexStart = FMath::Clamp(VertexStarts[PrimitiveIndex], 0, VertexCount);
-		const int32 VertexEnd = VertexStarts.IsValidIndex(PrimitiveIndex + 1) ? FMath::Clamp(VertexStarts[PrimitiveIndex + 1], VertexStart, VertexCount) : VertexCount;
+		return;
+	}
+
+	FMemory::Memcpy(Positions.GetData(), InChunk.Vertices.GetData(), VertexCount * sizeof(FVector2f));
+
+	for (int32 PrimitiveIndex = 0; PrimitiveIndex < InChunk.Num(); ++PrimitiveIndex)
+	{
+		const FVertexColors& VertexColors = InChunk.PrimitiveColors[PrimitiveIndex];
+
+		// Clamped, so that bad vertex starts can't write outside the buffers
+		const int32 VertexStart = FMath::Clamp(InChunk.PrimitiveVertexStarts[PrimitiveIndex], 0, VertexCount);
+		const int32 VertexEnd = InChunk.PrimitiveVertexStarts.IsValidIndex(PrimitiveIndex + 1)
+			? FMath::Clamp(InChunk.PrimitiveVertexStarts[PrimitiveIndex + 1], VertexStart, VertexCount)
+			: VertexCount;
+		const int32 FillVertexStart = InChunk.PrimitiveFillVertexStarts[PrimitiveIndex];
 
 		for (int32 VertexIndex = VertexStart; VertexIndex < VertexEnd; ++VertexIndex)
 		{
+			Colors[VertexIndex] = VertexIndex < FillVertexStart ? VertexColors.Stroke : VertexColors.Fill;
 			PrimitiveIndices[VertexIndex] = static_cast<uint32>(PrimitiveIndex);
 		}
 	}
 
-	return PrimitiveIndices;
+	for (int32 TriangleIndex = 0; TriangleIndex < InChunk.Triangles.Num(); ++TriangleIndex)
+	{
+		const FGeometryPrimitiveMesh::FTriangle& Triangle = InChunk.Triangles[TriangleIndex];
+		Indices[TriangleIndex * 3 + 0] = Triangle.A;
+		Indices[TriangleIndex * 3 + 1] = Triangle.B;
+		Indices[TriangleIndex * 3 + 2] = Triangle.C;
+	}
 }
 
 /** Creates a depth stencil the size of the target */
@@ -605,55 +647,81 @@ void AddEraseMaskPass_RenderThread(FRDGBuilder& InGraphBuilder, FRDGTexture* InM
 
 void AddPrimitivesWireframe_RenderThread(FBatchedElements* InBatchedElements, const FGeometryScene& InGeometryScene, TConstArrayView<FTransform2f> InPrimitiveTransforms, const FSlateSceneDrawParams& InDrawParams)
 {
-	InBatchedElements->AddReserveLines(InGeometryScene.Triangles.Num() * 3); // 3 lines per triangle
+	InBatchedElements->AddReserveLines(InGeometryScene.TriangleCount * 3); // 3 lines per triangle
 
 	constexpr FLinearColor WireframeColor(0.5f, 0.5f, 0.5f, 1.f);
 
-	for (int32 PrimitiveIndex = 0; PrimitiveIndex < InPrimitiveTransforms.Num() && Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex); ++PrimitiveIndex)
+	for (int32 ChunkIndex = 0; ChunkIndex < InGeometryScene.Chunks.Num(); ++ChunkIndex)
 	{
-		const FTransform2f& Transform = InPrimitiveTransforms[PrimitiveIndex];
+		const FGeometrySceneChunk& Chunk = *InGeometryScene.Chunks[ChunkIndex];
+		const int32 PrimitiveStart = InGeometryScene.ChunkPrimitiveStarts[ChunkIndex];
 
-		auto GetPoint = [&InDrawParams, &InGeometryScene, &Transform](int32 InIndex)
-			{
-				const FVector4f Position = Private::MakeVertexPosition(Transform.TransformPoint(InGeometryScene.Vertices[InIndex]), InDrawParams);
-				return FVector(Position.X, Position.Y, 0.f);
-			};
-
-		const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[PrimitiveIndex];
-		const int32 TriangleEnd = Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex);
-
-		for (const FGeometryScene::FTriangle& Triangle : TConstArrayView<FGeometryScene::FTriangle>(InGeometryScene.Triangles).Slice(TriangleStart, TriangleEnd - TriangleStart))
+		for (int32 ChunkPrimitiveIndex = 0; ChunkPrimitiveIndex < Chunk.Num(); ++ChunkPrimitiveIndex)
 		{
-			InBatchedElements->AddLine(GetPoint(Triangle.A), GetPoint(Triangle.B), WireframeColor, FHitProxyId());
-			InBatchedElements->AddLine(GetPoint(Triangle.B), GetPoint(Triangle.C), WireframeColor, FHitProxyId());
-			InBatchedElements->AddLine(GetPoint(Triangle.C), GetPoint(Triangle.A), WireframeColor, FHitProxyId());
+			if (!InPrimitiveTransforms.IsValidIndex(PrimitiveStart + ChunkPrimitiveIndex))
+			{
+				return;
+			}
+
+			const FTransform2f& Transform = InPrimitiveTransforms[PrimitiveStart + ChunkPrimitiveIndex];
+
+			auto GetPoint = [&InDrawParams, &Chunk, &Transform](int32 InIndex)
+				{
+					const FVector4f Position = Private::MakeVertexPosition(Transform.TransformPoint(Chunk.Vertices[InIndex]), InDrawParams);
+					return FVector(Position.X, Position.Y, 0.f);
+				};
+
+			for (const FGeometryPrimitiveMesh::FTriangle& Triangle : Chunk.GetPrimitiveTriangles(ChunkPrimitiveIndex))
+			{
+				InBatchedElements->AddLine(GetPoint(Triangle.A), GetPoint(Triangle.B), WireframeColor, FHitProxyId());
+				InBatchedElements->AddLine(GetPoint(Triangle.B), GetPoint(Triangle.C), WireframeColor, FHitProxyId());
+				InBatchedElements->AddLine(GetPoint(Triangle.C), GetPoint(Triangle.A), WireframeColor, FHitProxyId());
+			}
 		}
 	}
 }
 
-FGeometrySceneBuffers CreateGeometrySceneBuffers(FRHICommandListBase& InRHICmdList, const FGeometryScene& InGeometryScene)
+TArray<FGeometryChunkBuffers> CreateGeometryChunkBuffers(FRHICommandListBase& InRHICmdList, TConstArrayView<const FGeometrySceneChunk*> InChunks)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreateGeometrySceneBuffers);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Doodle::CreateGeometryChunkBuffers);
 
-	if (InGeometryScene.Vertices.IsEmpty() || InGeometryScene.Triangles.IsEmpty())
+	// The command list makes and finalizes the buffers on this thread. Only writing into them runs on other threads.
+	TArray<TUniquePtr<Private::FChunkBufferInitializers>> Initializers;
+	Initializers.Reserve(InChunks.Num());
+	for (const FGeometrySceneChunk* Chunk : InChunks)
 	{
-		return {};
+		TUniquePtr<Private::FChunkBufferInitializers>& ChunkInitializers = Initializers.AddDefaulted_GetRef();
+		if (Chunk && !Chunk->Triangles.IsEmpty())
+		{
+			ChunkInitializers = Private::MakeChunkBufferInitializers(InRHICmdList, *Chunk);
+		}
 	}
 
-	if (!ensureMsgf(InGeometryScene.VertexColors.Num() >= InGeometryScene.Vertices.Num()
-		, TEXT("Tried to upload %d Doodle vertices against only %d vertex colors")
-		, InGeometryScene.Vertices.Num()
-		, InGeometryScene.VertexColors.Num()))
-	{
-		return {};
-	}
+	// Chunks differ a lot in size, so the work is unbalanced
+	ParallelFor(TEXT("UE::Doodle::CreateGeometryChunkBuffers"), InChunks.Num(), /*MinBatchSize*/1,
+		[&Initializers, &InChunks](int32 InChunkIndex)
+		{
+			if (Initializers[InChunkIndex])
+			{
+				Private::FillChunkBuffers(*Initializers[InChunkIndex], *InChunks[InChunkIndex]);
+			}
+		}
+		, EParallelForFlags::Unbalanced);
 
-	FGeometrySceneBuffers Buffers;
-	Buffers.Positions = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryPositions"), EBufferUsageFlags::Static, MakeConstArrayView(InGeometryScene.Vertices));
-	Buffers.Colors = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryColors"), EBufferUsageFlags::Static, MakeConstArrayView(InGeometryScene.VertexColors));
-	Buffers.PrimitiveIndices = RHIResourceUtils::CreateVertexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryPrimitiveIndices"), EBufferUsageFlags::Static, MakeConstArrayView(Private::MakeVertexPrimitiveIndices(InGeometryScene)));
-	Buffers.Indices = RHIResourceUtils::CreateIndexBufferFromArray(InRHICmdList, TEXT("DoodleGeometryIndices"), EBufferUsageFlags::Static, Private::ViewTrianglesAsIndices(InGeometryScene.Triangles));
-	Buffers.NumVertices = static_cast<uint32>(InGeometryScene.Vertices.Num());
+	TArray<FGeometryChunkBuffers> Buffers;
+	Buffers.SetNum(InChunks.Num());
+	for (int32 ChunkIndex = 0; ChunkIndex < InChunks.Num(); ++ChunkIndex)
+	{
+		if (Private::FChunkBufferInitializers* const ChunkInitializers = Initializers[ChunkIndex].Get())
+		{
+			FGeometryChunkBuffers& ChunkBuffers = Buffers[ChunkIndex];
+			ChunkBuffers.Positions = ChunkInitializers->Positions.Finalize();
+			ChunkBuffers.Colors = ChunkInitializers->Colors.Finalize();
+			ChunkBuffers.PrimitiveIndices = ChunkInitializers->PrimitiveIndices.Finalize();
+			ChunkBuffers.Indices = ChunkInitializers->Indices.Finalize();
+			ChunkBuffers.NumVertices = static_cast<uint32>(InChunks[ChunkIndex]->Vertices.Num());
+		}
+	}
 	return Buffers;
 }
 
@@ -864,15 +932,30 @@ FShaderResourceViewRHIRef CreatePrimitiveTransformsBuffer(FRHICommandListBase& I
 
 TConstArrayView<FGeometryIndexRange> MakeSceneIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene)
 {
-	if (InGeometryScene.Triangles.IsEmpty())
+	if (InGeometryScene.TriangleCount <= 0)
 	{
 		return {};
 	}
 
-	FGeometryIndexRange* const Range = InGraphBuilder.AllocPOD<FGeometryIndexRange>();
-	Range->StartIndex = 0;
-	Range->NumPrimitives = static_cast<uint32>(InGeometryScene.Triangles.Num());
-	return TConstArrayView<FGeometryIndexRange>(Range, 1);
+	FGeometryIndexRange* const Ranges = InGraphBuilder.AllocPODArray<FGeometryIndexRange>(InGeometryScene.Chunks.Num());
+	int32 RangeCount = 0;
+
+	for (int32 ChunkIndex = 0; ChunkIndex < InGeometryScene.Chunks.Num(); ++ChunkIndex)
+	{
+		const int32 TriangleCount = InGeometryScene.Chunks[ChunkIndex]->Triangles.Num();
+		if (TriangleCount > 0)
+		{
+			Ranges[RangeCount++] = FGeometryIndexRange
+				{
+					.Chunk = ChunkIndex,
+					.PrimitiveIndexOffset = static_cast<uint32>(InGeometryScene.ChunkPrimitiveStarts[ChunkIndex]),
+					.StartIndex = 0,
+					.NumPrimitives = static_cast<uint32>(TriangleCount),
+				};
+		}
+	}
+
+	return TConstArrayView<FGeometryIndexRange>(Ranges, RangeCount);
 }
 
 TConstArrayView<FGeometryIndexRange> MakePrimitiveIndexRanges(FRDGBuilder& InGraphBuilder, const FGeometryScene& InGeometryScene, TConstArrayView<int32> InPrimitiveIndices)
@@ -891,25 +974,27 @@ TConstArrayView<FGeometryIndexRange> MakePrimitiveIndexRanges(FRDGBuilder& InGra
 
 	for (const int32 PrimitiveIndex : SortedIndices)
 	{
-		if (!Private::IsValidPrimitiveIndex(InGeometryScene, PrimitiveIndex))
+		const int32 ChunkIndex = InGeometryScene.FindChunk(PrimitiveIndex);
+		if (ChunkIndex == INDEX_NONE)
 		{
 			continue;
 		}
 
-		const int32 TriangleStart = InGeometryScene.PrimitiveTriangleStarts[PrimitiveIndex];
-		const int32 TriangleCount = Private::GetPrimitiveTriangleEnd(InGeometryScene, PrimitiveIndex) - TriangleStart;
+		const FGeometrySceneChunk& Chunk = *InGeometryScene.Chunks[ChunkIndex];
+		const int32 ChunkPrimitiveIndex = PrimitiveIndex - InGeometryScene.ChunkPrimitiveStarts[ChunkIndex];
+		const int32 TriangleCount = Chunk.GetPrimitiveTriangles(ChunkPrimitiveIndex).Num();
 		if (TriangleCount <= 0)
 		{
 			continue;
 		}
 
-		const uint32 StartIndex = static_cast<uint32>(TriangleStart) * 3;
+		const uint32 StartIndex = static_cast<uint32>(Chunk.PrimitiveTriangleStarts[ChunkPrimitiveIndex]) * 3;
 
-		// Primitives next to each other in the scene have their triangles next to each other, so they draw as one range
+		// Primitives next to each other in a chunk have their triangles next to each other, so they draw as one range
 		if (RangeCount > 0)
 		{
 			FGeometryIndexRange& LastRange = Ranges[RangeCount - 1];
-			if (LastRange.StartIndex + LastRange.NumPrimitives * 3 == StartIndex)
+			if (LastRange.Chunk == ChunkIndex && LastRange.StartIndex + LastRange.NumPrimitives * 3 == StartIndex)
 			{
 				LastRange.NumPrimitives += static_cast<uint32>(TriangleCount);
 				continue;
@@ -918,6 +1003,8 @@ TConstArrayView<FGeometryIndexRange> MakePrimitiveIndexRanges(FRDGBuilder& InGra
 
 		Ranges[RangeCount++] = FGeometryIndexRange
 			{
+				.Chunk = ChunkIndex,
+				.PrimitiveIndexOffset = static_cast<uint32>(InGeometryScene.ChunkPrimitiveStarts[ChunkIndex]),
 				.StartIndex = StartIndex,
 				.NumPrimitives = static_cast<uint32>(TriangleCount),
 			};
@@ -935,14 +1022,20 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 	, const FSlateSceneDrawParams& InDrawParams
 	, float InDisplayGamma)
 {
-	if (!InDraw.Buffers.IsValid() || !InDraw.PrimitiveTransforms.IsValid() || InDraw.Ranges.IsEmpty())
+	if (!InDraw.ChunkBuffers.IsValid() || InDraw.ChunkBuffers->IsEmpty() || !InDraw.PrimitiveTransforms.IsValid() || InDraw.Ranges.IsEmpty())
 	{
 		return;
 	}
 
 	const bool bWritesPrimitiveDepth = InRenderState.DepthPrimitiveCount > 0;
 	ensureMsgf(!bWritesPrimitiveDepth || InDepthStencilTexture, TEXT("Doodle geometry pass ordering primitives by depth has no depth target bound"));
-	ensureMsgf(!bWritesPrimitiveDepth || Algo::IsSortedBy(InDraw.Ranges, &FGeometryIndexRange::StartIndex), TEXT("Doodle geometry pass ordering primitives by depth has to draw its ranges in order"));
+
+	const bool bRangesInOrder = Algo::IsSortedBy(InDraw.Ranges,
+		[](const FGeometryIndexRange& InRange)
+		{
+			return MakeTuple(InRange.Chunk, InRange.StartIndex);
+		});
+	ensureMsgf(!bWritesPrimitiveDepth || bRangesInOrder, TEXT("Doodle geometry pass ordering primitives by depth has to draw its ranges in order"));
 
 	constexpr int32 MaxDepthPrimitiveCount = 1 << 22;
 	ensureMsgf(InRenderState.DepthPrimitiveCount < MaxDepthPrimitiveCount, TEXT("Doodle geometry pass orders by depth. There are %d, more than the %d a float can tell apart"), InRenderState.DepthPrimitiveCount, MaxDepthPrimitiveCount);
@@ -1008,19 +1101,36 @@ void AddGeometryPass_RenderThread(FRDGBuilder& InGraphBuilder
 
 			SetGraphicsPipelineState(RHICmdList, PSOInit, /*StencilRef*/0);
 
-			SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), *PassParams);
 			SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), *PassParams);
 
-			RHICmdList.SetStreamSource(/*StreamIndex*/0, InDraw.Buffers.Positions, /*Offset*/0);
-			RHICmdList.SetStreamSource(/*StreamIndex*/1, InDraw.Buffers.Colors, /*Offset*/0);
-			RHICmdList.SetStreamSource(/*StreamIndex*/2, InDraw.Buffers.PrimitiveIndices, /*Offset*/0);
+			// Each chunk has buffers of its own, and its vertices hold the index of their primitive in the chunk
+			Private::FDoodleGeometryParameters ChunkParams = *PassParams;
+			int32 CurrentChunk = INDEX_NONE;
 
+			const TArray<FGeometryChunkBuffers>& ChunkBuffers = *InDraw.ChunkBuffers;
 			for (const FGeometryIndexRange& Range : InDraw.Ranges)
 			{
-				RHICmdList.DrawIndexedPrimitive(InDraw.Buffers.Indices
+				if (!ChunkBuffers.IsValidIndex(Range.Chunk) || !ChunkBuffers[Range.Chunk].IsValid())
+				{
+					continue;
+				}
+
+				const FGeometryChunkBuffers& Buffers = ChunkBuffers[Range.Chunk];
+				if (Range.Chunk != CurrentChunk)
+				{
+					CurrentChunk = Range.Chunk;
+					ChunkParams.PrimitiveIndexOffset = Range.PrimitiveIndexOffset;
+					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), ChunkParams);
+
+					RHICmdList.SetStreamSource(/*StreamIndex*/0, Buffers.Positions, /*Offset*/0);
+					RHICmdList.SetStreamSource(/*StreamIndex*/1, Buffers.Colors, /*Offset*/0);
+					RHICmdList.SetStreamSource(/*StreamIndex*/2, Buffers.PrimitiveIndices, /*Offset*/0);
+				}
+
+				RHICmdList.DrawIndexedPrimitive(Buffers.Indices
 					, /*BaseVertexIndex*/0
 					, /*FirstInstance*/0
-					, InDraw.Buffers.NumVertices
+					, Buffers.NumVertices
 					, Range.StartIndex
 					, Range.NumPrimitives
 					, /*NumInstances*/1);

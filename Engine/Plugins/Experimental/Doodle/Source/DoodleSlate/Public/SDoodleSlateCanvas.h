@@ -30,7 +30,10 @@ class SSlateCanvas : public SUserWidget
 public:
 	using Super = SUserWidget;
 
-	SLATE_BEGIN_ARGS(SSlateCanvas) {}
+	SLATE_BEGIN_ARGS(SSlateCanvas)
+		: _CacheScene(true)
+	{
+	}
 		SLATE_EVENT(TDelegate<void(TFunctionRef<void(const FSlateCanvasScene&)>)>, VisitScenes)
 		SLATE_EVENT(TDelegate<void(FText, TFunctionRef<bool(FDoodleScene&)>)>, OnModifyScenes)
 		SLATE_EVENT(FSimpleDelegate, OnBeginMoveSelection)
@@ -40,6 +43,7 @@ public:
 		SLATE_ATTRIBUTE(FVector2f, DesiredSize);
 		SLATE_ATTRIBUTE(ESizeMode, SizeMode);
 		SLATE_ATTRIBUTE(FLinearColor, SelectionColor)
+		SLATE_ARGUMENT(bool, CacheScene);
 	SLATE_END_ARGS()
 
 	[[nodiscard]] static UE_API TSharedRef<SSlateCanvas> New();

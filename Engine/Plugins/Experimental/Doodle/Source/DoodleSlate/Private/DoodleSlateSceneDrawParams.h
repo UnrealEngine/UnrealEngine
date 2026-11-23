@@ -46,6 +46,9 @@ struct FSlateSceneDrawParams
 	/** Determines whether selection should be drawn */
 	bool bDrawSelectionOutline = true;
 
+	/** True if the drawer keeps a cached copy of the drawn scene between draws */
+	bool bCacheScene = true;
+
 	/** How the scene's view box should be sized into the viewport. */
 	ESizeMode SizeMode = ESizeMode::Stretch;
 };

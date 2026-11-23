@@ -51,6 +51,9 @@ public:
 	/** Adds the mode's sections to the toolbox */
 	void PopulateToolbox(UToolMenu* InToolMenu) const;
 
+	/** Gets the row the toolbox shows above its buttons, inside its border, or null if the mode has none */
+	TSharedPtr<SWidget> GetToolboxHeader() const;
+
 	/** Default reply to use for input the content did not handle */
 	FReply GetDefaultReply() const;
 
@@ -80,6 +83,11 @@ protected:
 
 	virtual void OnPopulateToolbox(UToolMenu* InToolMenu) const
 	{
+	}
+
+	virtual TSharedPtr<SWidget> OnGetToolboxHeader() const
+	{
+		return nullptr;
 	}
 
 	virtual TOptional<FReply> OnGetDefaultReply() const

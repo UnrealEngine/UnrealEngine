@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Curves/RichCurve.h"
 #include "GenericPlatform/ICursor.h"
 #include "HAL/Platform.h"
 #include "Misc/Guid.h"
@@ -19,8 +20,11 @@ struct FSlateToolPaintArgs;
 
 struct FSlateEraseToolOptions
 {
-	/** Width of the eraser at full pressure, in view box space */
+	/** Width of the eraser, in view box space */
 	float Size = 0.f;
+
+	/** Multiple of the size at each stylus pressure, for pressures from 0 to 1. A curve without keys or a default value keeps the size. */
+	FRichCurve PressureSizeCurve;
 
 	/** How much one stroke erases at most, from 0 to 1 */
 	float Opacity = 1.f;

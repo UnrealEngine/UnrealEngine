@@ -2,6 +2,7 @@
 
 #include "Primitives/DoodleRectangle.h"
 #include "Algo/IsSorted.h"
+#include "DoodleUtils.h"
 
 namespace UE::Doodle
 {
@@ -68,22 +69,12 @@ void FDoodleRectangles::Remove(TConstArrayView<int32> InIndices)
 	EnsureValidNum();
 	checkSlow(Algo::IsSorted(InIndices));
 
-	constexpr EAllowShrinking AllowShrinking = EAllowShrinking::No;
-
-	for (int32 Index : ReverseIterate(InIndices))
-	{
-		if (!Points.IsValidIndex(Index))
-		{
-			continue;
-		}
-
-		Points.RemoveAtSwap(Index, AllowShrinking);
-		Sizes.RemoveAtSwap(Index, AllowShrinking);
-		FillOpacities.RemoveAtSwap(Index, AllowShrinking);
-		RemoveStyleSwap(Index, AllowShrinking);
-		RemoveDescSwap(Index, AllowShrinking);
-		RemoveSceneTransformSwap(Index, AllowShrinking);
-	}
+	RemoveGroupsSafe(Points, 1, InIndices);
+	RemoveGroupsSafe(Sizes, 1, InIndices);
+	RemoveGroupsSafe(FillOpacities, 1, InIndices);
+	RemoveStyles(InIndices);
+	RemoveDescs(InIndices);
+	RemoveSceneTransforms(InIndices);
 
 	Points.Shrink();
 	Sizes.Shrink();

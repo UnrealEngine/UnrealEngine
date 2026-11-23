@@ -219,6 +219,9 @@ private:
 	FDelegateHandle OnProvidersChangedHandle;
 	FDelegateHandle OnSelectionChangedHandle;
 
+	/** Editor settings subscription held while the mode is active */
+	FDelegateHandle OnPressureCurvesChangedHandle;
+
 	/** Type of the currently active tool, or unset before the first tool is activated */
 	TOptional<EDoodleSlateToolType> ActiveToolType;
 

@@ -54,9 +54,9 @@ bool FDoodleTrianglesRemoveTest::RunTest(const FString& InParameters)
 
 	Triangles.Remove(GetIndicesToRemove());
 
-	bResult &= TestArrayCounts(this, Triangles, GetRemoveSwapRemainingIndices().Num());
+	bResult &= TestArrayCounts(this, Triangles, GetRemoveSurvivingIndices().Num());
 	bResult &= TestCompareWithKey(this, Triangles, OriginalIds,
-		[RemainingIndices=GetRemoveSwapRemainingIndices()](int32 Index)
+		[RemainingIndices=GetRemoveSurvivingIndices()](int32 Index)
 		{
 			return RemainingIndices[Index];
 		});

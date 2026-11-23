@@ -4,10 +4,9 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Curves/RichCurve.h"
 #include "HAL/Platform.h"
 #include "Math/Vector2D.h"
-#include "Misc/Optional.h"
-#include "Tools/DoodleSlatePressureCurve.h"
 
 #define UE_API DOODLESLATE_API
 
@@ -22,8 +21,8 @@ struct FSlateStrokeStartParams
 	/** Brush size of the stroke, in view box space */
 	float BrushSize = 0.f;
 
-	/** Curve the stroke maps pressures through once it gets pressure */
-	ESlatePressureCurve PressureCurve = ESlatePressureCurve::None;
+	/** Multiple of the brush size at each pressure, once the stroke gets pressure. Null keeps the brush size. */
+	const FRichCurve* SizeCurve = nullptr;
 };
 
 /** Gathers the points and pressures of a stroke as a tool is dragged */
@@ -44,10 +43,10 @@ struct FSlateStrokeCapture
 	/** Returns the stroke scale for the given pressure, or 1 for a stroke without pressure */
 	UE_API float GetStrokeScale(float InPressure) const;
 
-	/** Whether the width of the stroke follows its pressures */
+	/** Returns true once the stroke got pressure */
 	bool HasPressure() const
 	{
-		return StrokePressureCurve.Get(ESlatePressureCurve::None) != ESlatePressureCurve::None;
+		return bHasPressure;
 	}
 
 	float GetBrushSize() const
@@ -70,11 +69,11 @@ private:
 	/** Appends a point and its pressure. Returns the index of the point that changed, or INDEX_NONE if none did. */
 	int32 AddPoint(const FVector2f& InPoint, float InPressure);
 
-	/** Curve the stroke uses once it gets pressure */
-	ESlatePressureCurve PressureCurve = ESlatePressureCurve::None;
+	/** Multiple of the brush size at each pressure */
+	FRichCurve SizeCurve;
 
-	/** Curve of the stroke, unset until it gets pressure */
-	TOptional<ESlatePressureCurve> StrokePressureCurve;
+	/** True once the stroke got pressure */
+	bool bHasPressure = false;
 
 	/** Brush size of the stroke, in view box space */
 	float BrushSize = 0.f;
