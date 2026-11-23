@@ -1184,7 +1184,8 @@ namespace EpicGames.MsBuild
 			// so make sure to print our own diagnostic info if something goes wrong
 			try
 			{
-				Project project = new(projectPath, globalProperties, toolsVersion: null, projectCollection: projectCollection);
+				// Disable evaluating elements with false conditions, as it's significantly expensive (up to 35 seconds of wall-time).
+				Project project = new(projectPath, globalProperties, toolsVersion: null, projectCollection, ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition);
 
 				HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
 					.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
@@ -1207,7 +1208,7 @@ namespace EpicGames.MsBuild
 					{
 						innerProps["TargetFramework"] = targetFrameworks.Order().Last();
 					}
-					project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection);
+					project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition);
 				}
 				return project;
 			}
