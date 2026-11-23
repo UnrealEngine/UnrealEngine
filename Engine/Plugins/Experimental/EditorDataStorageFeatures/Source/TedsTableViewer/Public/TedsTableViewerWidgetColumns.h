@@ -155,6 +155,16 @@ struct FTedsTableViewerInactiveRowTag : public FEditorDataStorageTag
 };
 
 /**
+ * Tag on a table viewer row's UI row: the row can't be selected or navigated to with the keyboard, its cells are dimmed and disabled, and it
+ * shows no hover highlight. Hierarchy rows can still be expanded and collapsed.
+ */
+USTRUCT(meta = (DisplayName = "Unselectable table viewer row"))
+struct FTedsTableViewerUnselectableRowTag : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
+
+/**
  * Tag on a cell widget row indicating that an ancestor shows a tooltip.
  * Cell widget should skip installing their own custom tooltip when this tag is present.
  */

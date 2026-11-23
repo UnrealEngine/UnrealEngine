@@ -7,6 +7,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageFactory.h"
 #include "Misc/NotNull.h"
 #include "TedsTableViewerModel.h"
+#include "Templates/Function.h"
 #include "UObject/Class.h"
 
 #include "TedsTableViewerUtils.generated.h"
@@ -16,6 +17,42 @@ namespace UE::Editor::DataStorage
 	class FMetaDataView;
 	class ICoreProvider;
 	class IUiProvider;
+
+	/**
+	 * Tags a table or hierarchy viewer keeps on its row UI rows while a condition holds for the row's item. 
+	 * Each entry is a condition and the tags it controls.
+	 * Row UI rows reference their item through  FTypedElementRowReferenceColumn, which is what the conditions are evaluated against.
+	 * The viewer applies them when a row UI row is created or reused, whenever its rows change, and on RefreshConditionalUIRowTags, so
+	 * callers never add or remove the tags themselves.
+	 */
+	class FTedsConditionalUIRowTags
+	{
+	public:
+		// Called with the row's item (the data row it shows). True means the row UI row should have the entry's tags.
+		using FCondition = TFunction<bool(const ICoreProvider& Storage, RowHandle Item)>;
+
+		// Add an entry: Tags are kept on a row UI row while Condition is true for its item
+		TEDSTABLEVIEWER_API FTedsConditionalUIRowTags& Add(TArray<const UScriptStruct*> Tags, FCondition Condition);
+
+		bool IsEmpty() const { return Entries.IsEmpty(); }
+
+		// Whether any entry controls the given tag
+		TEDSTABLEVIEWER_API bool HasTag(const UScriptStruct* Tag) const;
+
+		// Set or clear each entry's tags on the given row UI rows. Rows already in the right state are left alone.
+		TEDSTABLEVIEWER_API void Apply(ICoreProvider& Storage, TConstArrayView<RowHandle> UIRows) const;
+
+		// Clear every entry's tags from the given row UI rows, e.g. before they're kept around past the viewer's lifetime
+		TEDSTABLEVIEWER_API void Remove(ICoreProvider& Storage, TConstArrayView<RowHandle> UIRows) const;
+
+	private:
+		struct FEntry
+		{
+			TArray<const UScriptStruct*> Tags;
+			FCondition Condition;
+		};
+		TArray<FEntry> Entries;
+	};
 }
 
 struct FTypedElementWidgetConstructor;
@@ -65,12 +102,26 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 	TEDSTABLEVIEWER_API void RemoveAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle);
 
 	// Finds all the UI Rows for the provided TableViewer and deactivates them (adds the FTedsTableViewerInactiveRowTag)
-	TEDSTABLEVIEWER_API void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle);
+	// ConditionalUIRowTagsToRemove, if given, are cleared from the rows first, since a later viewer reusing them may declare different ones.
+	TEDSTABLEVIEWER_API void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle,
+		const FTedsConditionalUIRowTags* ConditionalUIRowTagsToRemove = nullptr);
 
-	// Initializes all rows on a TableViewer for a QueryStack
+	// Find the row UI row a table viewer keeps for an item, using the viewer's custom row mapping if it has one. Invalid if there's none yet.
+	TEDSTABLEVIEWER_API RowHandle FindTableViewerUIRow(const ICoreProvider& DataStorage, const FName& TableViewerIdentifier, RowHandle Item,
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping);
+
+	// Whether the row a table viewer row UI row represents can be selected: true unless the UI row has FTedsTableViewerUnselectableRowTag
+	TEDSTABLEVIEWER_API bool IsTableViewerUIRowSelectable(const ICoreProvider& DataStorage, RowHandle UIRow);
+
+	// Initializes all rows on a TableViewer for a QueryStack, creating or reactivating a row UI row for each item and then applying ConditionalUIRowTags
 	TEDSTABLEVIEWER_API void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
 		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier,
-		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false);
+		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags = false,
+		const FTedsConditionalUIRowTags* ConditionalUIRowTags = nullptr);
+
+	// Points a reused row UI row's FTypedElementRowReferenceColumn at its current item, since UI rows can outlive the item's row handle
+	// (e.g. with a custom row mapping). New row UI rows get the reference when they're created.
+	TEDSTABLEVIEWER_API void UpdateTableViewerUIRowReference(ICoreProvider& DataStorage, RowHandle UIRow, RowHandle Item);
 
 	// Set the text that row widgets in the given table viewer should highlight, e.g. the active search text.
 	TEDSTABLEVIEWER_API void SetHighlightText(ICoreProvider* DataStorage, RowHandle TableViewerRow, const FText& InHighlightText);

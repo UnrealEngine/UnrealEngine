@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Widgets/Views/STreeView.h"
+#include "Widgets/TedsTableViewBase.h"
 #include "TedsTableViewerModel.h"
 
 namespace UE::Editor::DataStorage
@@ -21,7 +22,7 @@ namespace UE::Editor::DataStorage
 	/**
 	 * A tree view widget specialized for TableViewerItemPtr to support constructing the widget using a bottom up hierarchy (FOnGetParent)
 	 */
-	class STedsTreeView : public STreeView<TableViewerItemPtr>
+	class STedsTreeView : public TTedsTableViewBase<STreeView<TableViewerItemPtr>>
 	{
 	public:
 
@@ -47,6 +48,9 @@ namespace UE::Editor::DataStorage
 
 			/** Delegate fired on a request to change expansion on an item and it's children */
 			SLATE_EVENT( FOnSetExpansionRecursive, OnSetExpansionRecursive )
+
+			/** Delegate that decides whether an item can be selected or navigated to (forwarded to the STreeView). Unbound means every item can. */
+			SLATE_EVENT( FIsSelectableOrNavigable, OnIsSelectableOrNavigable )
 
 			/** Delegate that determines the selection mode */
 			SLATE_ATTRIBUTE( ESelectionMode::Type, SelectionMode )

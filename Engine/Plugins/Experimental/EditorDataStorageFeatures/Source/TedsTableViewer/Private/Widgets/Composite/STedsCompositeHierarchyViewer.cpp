@@ -247,6 +247,8 @@ namespace UE::Editor::DataStorage
 			.ExpanderForegroundColor(HierarchyViewerArgs._ExpanderForegroundColor)
 			.ExternalScrollbar(HierarchyViewerArgs._ExternalScrollbar)
 			.BackgroundBrush(HierarchyViewerArgs._BackgroundBrush)
+			.ConditionalUIRowTags(HierarchyViewerArgs._ConditionalUIRowTags)
+			.OnSetupCellWidgetRow(HierarchyViewerArgs._OnSetupCellWidgetRow)
 			.OnModelChanged(InArgs._OnModelChanged);
 
 		AddDebugRowHandleColumnIfEnabled();

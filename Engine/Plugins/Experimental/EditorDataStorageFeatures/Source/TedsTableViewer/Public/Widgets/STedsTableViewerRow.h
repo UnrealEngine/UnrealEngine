@@ -53,6 +53,12 @@ namespace UE::Editor::DataStorage
 {
 	class STedsTableViewer;
 	
+	/**
+	 * Called before each cell widget is built, after the viewer has set up the cell's widget row, so a viewer's owner can add columns
+	 * to the cells it cares about.
+	 */
+	DECLARE_DELEGATE_TwoParams(FOnSetupTableViewerCellWidgetRow, ICoreProvider& /*Storage*/, RowHandle /*CellWidgetRow*/);
+
 	/** Widget that represents a row in the table viewer. Generates widgets for each column on demand. */
 	class STedsTableViewerRow
 		: public SMultiColumnTableRow< TableViewerItemPtr >
@@ -122,6 +128,9 @@ namespace UE::Editor::DataStorage
 		/** Hierarchy rows only: foreground for the expander arrow. Unset inherits the row's foreground. */
 		SLATE_ATTRIBUTE( FSlateColor, ExpanderForegroundColor )
 
+		/** Called before each cell is built. */
+		SLATE_EVENT( FOnSetupTableViewerCellWidgetRow, OnSetupCellWidgetRow )
+
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
@@ -134,6 +143,9 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
 
+		/** Whether this row can be selected: false while its UI row has FTedsTableViewerUnselectableRowTag */
+		TEDSTABLEVIEWER_API bool IsSelectable() const;
+
 	protected:
 
 		/** Overridden from SMultiColumnTableRow. Applies OnWrapRowContent to the row's content, then puts MakeLeadingRowContent ahead of it. */
@@ -143,11 +155,24 @@ namespace UE::Editor::DataStorage
 		/** Widget placed ahead of the row's content, outside any OnWrapRowContent wrapper. None by default. */
 		TEDSTABLEVIEWER_API virtual TSharedPtr<SWidget> MakeLeadingRowContent();
 
-		/** Add some common columns to the widget row for each cell widget created */
+		/** Overridden from STableRow. None while the row is unselectable. */
+		TEDSTABLEVIEWER_API virtual ESelectionMode::Type GetSelectionMode() const override;
+
+		/**
+		 * Overridden from STableRow. An unselectable row handles its own left and right clicks, so they don't reach the list as clicks on empty
+		 * space, which would clear the selection. The expander arrow handles its own clicks first, so the row still expands and collapses.
+		 */
+		TEDSTABLEVIEWER_API virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+		TEDSTABLEVIEWER_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+		/** Add some common columns to the widget row for each cell widget created, then call OnSetupCellWidgetRow */
 		TEDSTABLEVIEWER_API void SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle);
 
 		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride. */
 		TEDSTABLEVIEWER_API FOptionalSize GetCurrentItemHeight() const;
+
+		/** Whether a cell's content is enabled: false when read-only gating disabled it, or while the row is unselectable */
+		TEDSTABLEVIEWER_API bool IsCellEnabled(bool bReadOnlyCellEnabled) const;
 
 	private:
 		/** Drag & Drop handlers */
@@ -168,6 +193,7 @@ namespace UE::Editor::DataStorage
 		float ExpanderIndentAmount = 12.0f;
 		FMargin ExpanderPadding = FMargin(6.0f, 0.0f, 0.0f, 0.0f);
 		TAttribute<FSlateColor> ExpanderForegroundColor;
+		FOnSetupTableViewerCellWidgetRow OnSetupCellWidgetRow;
 		bool bShowWires = false;
 		bool bShowDropIndicator = false;
 		bool bHasRowToolTip = false;

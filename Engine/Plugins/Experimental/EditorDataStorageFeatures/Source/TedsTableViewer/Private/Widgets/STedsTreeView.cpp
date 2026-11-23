@@ -26,6 +26,7 @@ namespace UE::Editor::DataStorage
 			.OnExpansionChanged(InArgs._OnExpansionChanged)
 			.OnSetExpansionRecursive(InArgs._OnSetExpansionRecursive)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
+			.OnIsSelectableOrNavigable(InArgs._OnIsSelectableOrNavigable)
 			.SelectionMode(InArgs._SelectionMode)
 			.OnContextMenuOpening(Binder.BindEvent(&FWidgetContextMenuColumn::OnContextMenuOpening))
 			.OnItemScrolledIntoView(Binder.BindEvent(&FWidgetRowScrolledIntoView::OnItemScrolledIntoView))

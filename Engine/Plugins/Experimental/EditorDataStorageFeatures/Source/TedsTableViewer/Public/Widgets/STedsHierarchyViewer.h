@@ -201,6 +201,13 @@ namespace UE::Editor::DataStorage
 		// leaves it clear so whatever is behind the viewer shows through.
 		SLATE_ATTRIBUTE(const FSlateBrush*, BackgroundBrush)
 
+		// Tags kept on each row's UI row while their condition holds for the row's item
+		// Re-evaluated when a UI row is created or reused, on every model change, and on RefreshConditionalUIRowTags()
+		SLATE_ARGUMENT(FTedsConditionalUIRowTags, ConditionalUIRowTags)
+
+		// Called before each cell is built, to add columns to the cells the owner cares about.
+		SLATE_EVENT(FOnSetupTableViewerCellWidgetRow, OnSetupCellWidgetRow)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -292,6 +299,11 @@ namespace UE::Editor::DataStorage
 		// Discard and regenerate every row widget, e.g. after a change to an argument that is read when a row is generated
 		TEDSTABLEVIEWER_API void RegenerateRows();
 
+		// Re-evaluate ConditionalUIRowTags for every row, for conditions that depend on state other than this viewer's rows.
+		// Model changes already re-evaluate them, so most callers never need this.
+		// Rows that become unselectable are also removed from the selection.
+		TEDSTABLEVIEWER_API void RefreshConditionalUIRowTags();
+
 	protected:
 		
 		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
@@ -321,6 +333,9 @@ namespace UE::Editor::DataStorage
 		void OnModelChanged();
 
 		void SetExpansionState_Internal(FRowHandleArrayView Rows, bool bExpanded) const;
+
+		// Whether the tree lets the item be selected or navigated to
+		bool IsItemSelectableOrNavigable(TableViewerItemPtr InItem) const;
 
 		// Drag and Drop handlers
 		TEDSTABLEVIEWER_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
@@ -413,5 +428,11 @@ namespace UE::Editor::DataStorage
 		float ExpanderIndentAmount = 12.0f;
 		FMargin ExpanderPadding = FMargin(6.0f, 0.0f, 0.0f, 0.0f);
 		TAttribute<FSlateColor> ExpanderForegroundColor;
+
+		// See FArguments::ConditionalUIRowTags
+		FTedsConditionalUIRowTags ConditionalUIRowTags;
+
+		// Forwarded to each SHierarchyViewerRow, see FArguments::OnSetupCellWidgetRow
+		FOnSetupTableViewerCellWidgetRow OnSetupCellWidgetRow;
 	};
 }

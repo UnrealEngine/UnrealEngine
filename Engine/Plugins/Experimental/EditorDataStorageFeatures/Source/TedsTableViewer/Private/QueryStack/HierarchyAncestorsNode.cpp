@@ -10,10 +10,11 @@
 namespace UE::Editor::DataStorage::QueryStack
 {
 	FHierarchyAncestorsNode::FHierarchyAncestorsNode(const ICoreProvider& InStorage, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyData,
-		TSharedPtr<IRowNode> InParentRowNode)
+		TSharedPtr<IRowNode> InParentRowNode, FShouldStopAt InShouldStopAt)
 			: Storage(InStorage)
 			, HierarchyData(MoveTemp(InHierarchyData))
 			, ParentRowNode(MoveTemp(InParentRowNode))
+			, ShouldStopAt(MoveTemp(InShouldStopAt))
 	{
 		checkf(HierarchyData, TEXT("This node requires a valid hierarchy to view"));
 		UpdateRows();
@@ -69,9 +70,9 @@ namespace UE::Editor::DataStorage::QueryStack
 			Rows.Add(Row);
 
 			// IsRowAvailable ends the walk at the hierarchy root (invalid handle) and on stale/removed parents;
-			// the Seen check ends it where chains rejoin already-emitted rows.
+			// the Seen check ends it where chains rejoin already-emitted rows, and ShouldStopAt wherever the caller asks.
 			RowHandle ParentRow = HierarchyData->GetParent(Storage, Row);
-			while (Storage.IsRowAvailable(ParentRow) && !Seen.Contains(ParentRow))
+			while (Storage.IsRowAvailable(ParentRow) && !Seen.Contains(ParentRow) && !(ShouldStopAt && ShouldStopAt(Storage, ParentRow)))
 			{
 				Seen.Add(ParentRow);
 				Rows.Add(ParentRow);

@@ -5,6 +5,7 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
@@ -33,7 +34,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (bPersistUIRowsOnClose)
 			{
-				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle(), &ConditionalUIRowTags);
 			}
 			else
 			{
@@ -54,6 +55,8 @@ namespace UE::Editor::DataStorage
 		bIsReadOnly = InArgs._IsReadOnly;
 		bAllowHorizontalScrolling = InArgs._AllowHorizontalScrolling;
 		MinColumnWidth = InArgs._MinColumnWidth;
+		ConditionalUIRowTags = InArgs._ConditionalUIRowTags;
+		OnSetupCellWidgetRow = InArgs._OnSetupCellWidgetRow;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -119,11 +122,19 @@ namespace UE::Editor::DataStorage
 				.Style(&FAppStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar"));
 		}
 
-		ListView = SNew(SListView<TableViewerItemPtr>)
+		// Only checked when some rows can be unselectable, so other viewers don't pay for the lookup
+		STedsListView::FIsSelectableOrNavigable IsSelectableOrNavigable;
+		if (ConditionalUIRowTags.HasTag(FTedsTableViewerUnselectableRowTag::StaticStruct()))
+		{
+			IsSelectableOrNavigable = STedsListView::FIsSelectableOrNavigable::CreateSP(this, &STedsTableViewer::IsItemSelectableOrNavigable);
+		}
+
+		ListView = SNew(STedsListView)
 			.HeaderRow(HeaderRowWidget)
 			.ListItemsSource(&Model->GetItems())
 			.OnGenerateRow(this, &STedsTableViewer::MakeTableRowWidget)
 			.OnSelectionChanged(this, &STedsTableViewer::OnListSelectionChanged)
+			.OnIsSelectableOrNavigable(IsSelectableOrNavigable)
 			.OnKeyDownHandler(this, &STedsTableViewer::OnKeyDownHandler)
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowDragToScroll(InArgs._AllowDragToScroll)
@@ -162,8 +173,17 @@ namespace UE::Editor::DataStorage
 				{
 					InitializeAllTableViewerUIRows();
 					bModelInitialized = true;
+
+					// Items selected before the first model update may turn out to be unselectable
+					ListView->DeselectUnselectableItems();
 				}
 			}
+		}
+		else
+		{
+			// Rows (or what the conditions depend on) may have changed. Covers every item rather than only the generated rows, since the list
+			// asks about items that have no row widget yet, e.g. when navigating with the keyboard.
+			RefreshConditionalUIRowTags();
 		}
 		
 		ListView->RequestListRefresh();
@@ -444,6 +464,12 @@ namespace UE::Editor::DataStorage
 
 	void STedsTableViewer::SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const
 	{
+		// The list would refuse the item but still signal a selection change
+		if (bSelected && !IsItemSelectableOrNavigable(Row))
+		{
+			return;
+		}
+
 		FTedsRowHandle TedsRowHandle = Row;
 		ListView->SetItemSelection(TedsRowHandle, bSelected, SelectInfo);
 	}
@@ -508,20 +534,50 @@ namespace UE::Editor::DataStorage
 			if (const RowHandle ExistingRow = Storage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); Storage->IsRowAvailable(ExistingRow))
 			{
 				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
+				TableViewerUtils::UpdateTableViewerUIRowReference(*Storage, ExistingRow, InItem);
+				// A persisted UI row is still parented to the viewer that created it. Move it under this one so this viewer's cleanup finds it.
+				const FHierarchyHandle WidgetHierarchyHandle = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
+				if (Storage->GetParentRow(WidgetHierarchyHandle, ExistingRow) != GetWidgetRowHandle())
+				{
+					Storage->SetParentRow(WidgetHierarchyHandle, ExistingRow, GetWidgetRowHandle());
+				}
 				return ExistingRow;
 			}
 			else
 			{
 				const RowHandle AddedRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
+				Storage->AddColumn(AddedRow, FTypedElementRowReferenceColumn{ .Row = InItem });
 				
 				Storage->SetParentRow(Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName()), AddedRow, GetWidgetRowHandle());
 				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+				// Reused UI rows are kept up to date by model changes and RefreshConditionalUIRowTags, which also deselect
+				ConditionalUIRowTags.Apply(*Storage, MakeArrayView(&AddedRow, 1));
 				
 				return AddedRow;
 			}
 		}
 
 		return InvalidRowHandle;
+	}
+
+	void STedsTableViewer::RefreshConditionalUIRowTags()
+	{
+		// Before the model is initialized there are no UI rows yet, and initializing it applies the tags
+		if (bModelInitialized && !ConditionalUIRowTags.IsEmpty())
+		{
+			// Creates or reactivates a UI row for every item, then applies the tags
+			InitializeAllTableViewerUIRows();
+
+			// Rows that just became unselectable can't stay selected
+			ListView->DeselectUnselectableItems();
+		}
+	}
+
+	bool STedsTableViewer::IsItemSelectableOrNavigable(TableViewerItemPtr InItem) const
+	{
+		const ICoreProvider* Storage = Model->GetDataStorageInterface();
+		return !Storage || TableViewerUtils::IsTableViewerUIRowSelectable(*Storage,
+			TableViewerUtils::FindTableViewerUIRow(*Storage, TableViewerIdentifier, InItem, GetCustomTableViewerRowMapping));
 	}
 
 	void STedsTableViewer::InitializeAllTableViewerUIRows() const
@@ -531,7 +587,9 @@ namespace UE::Editor::DataStorage
 			Model->GetItems(), 
 			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &STedsTableViewer::GetTableViewerRowMapping), 
 			TableViewerIdentifier, 
-			GetWidgetRowHandle());
+			GetWidgetRowHandle(),
+			/*bAddHierarchyTags=*/false,
+			&ConditionalUIRowTags);
 	}
 
 	FReply STedsTableViewer::OnKeyDownHandler(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
@@ -550,7 +608,8 @@ namespace UE::Editor::DataStorage
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem)
 				.GenerateToolTip(bGenerateRowToolTip)
-				.IsReadOnly(IsReadOnly());
+				.IsReadOnly(IsReadOnly())
+				.OnSetupCellWidgetRow(OnSetupCellWidgetRow);
 	}
 } // namespace UE::Editor::DataStorage
 

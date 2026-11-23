@@ -3,6 +3,7 @@
 #pragma once
 
 #include "TedsQueryStackInterfaces.h"
+#include "Templates/Function.h"
 
 #define UE_API TEDSTABLEVIEWER_API
 
@@ -24,8 +25,12 @@ namespace UE::Editor::DataStorage::QueryStack
 	class FHierarchyAncestorsNode final : public IRowNode
 	{
 	public:
+		// Called with each ancestor before it's added. Returning true ends that walk: the ancestor and everything above it are left out.
+		// Only re-run when the parent node's rows change, so it should depend on nothing that can change without them.
+		using FShouldStopAt = TFunction<bool(const ICoreProvider& Storage, RowHandle Ancestor)>;
+
 		UE_API FHierarchyAncestorsNode(const ICoreProvider& InStorage, TSharedPtr<IHierarchyViewerDataInterface> InHierarchyData,
-			TSharedPtr<IRowNode> InParentRowNode);
+			TSharedPtr<IRowNode> InParentRowNode, FShouldStopAt InShouldStopAt = nullptr);
 		virtual ~FHierarchyAncestorsNode() override = default;
 
 		/** Retrieve access to the rows used by this node. */
@@ -44,6 +49,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		const ICoreProvider& Storage;
 		TSharedPtr<IHierarchyViewerDataInterface> HierarchyData;
 		TSharedPtr<IRowNode> ParentRowNode;
+		FShouldStopAt ShouldStopAt;
 		FRowHandleArray Rows;
 		RevisionId CachedParentRevision = UninitializedRevisionId;
 	};

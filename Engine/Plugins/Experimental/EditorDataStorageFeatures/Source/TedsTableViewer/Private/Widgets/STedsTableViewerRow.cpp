@@ -37,6 +37,7 @@ namespace UE::Editor::DataStorage
 		ExpanderIndentAmount = InArgs._ExpanderIndentAmount;
 		ExpanderPadding = InArgs._ExpanderPadding;
 		ExpanderForegroundColor = InArgs._ExpanderForegroundColor;
+		OnSetupCellWidgetRow = InArgs._OnSetupCellWidgetRow;
 
 		const auto Args = FSuperRowType::FArguments()
 		.Padding(InArgs._Padding)
@@ -80,11 +81,13 @@ namespace UE::Editor::DataStorage
 					}
 				}
 
+				// Bound rather than fixed so the cell follows FTedsTableViewerUnselectableRowTag being added to or removed from the row's UI row.
+				// The expander arrow (SHierarchyViewerRow) sits outside this box, so unselectable rows can still be expanded and collapsed.
 				return SNew(SBox)
 						.HeightOverride(this, &STedsTableViewerRow::GetCurrentItemHeight)
 						.MinDesiredHeight(20.f)
 						.VAlign(VAlign_Center)
-						.IsEnabled(bCellEnabled)
+						.IsEnabled(TAttribute<bool>::CreateSP(this, &STedsTableViewerRow::IsCellEnabled, bCellEnabled))
 						[
 							RowWidget.ToSharedRef()
 						];
@@ -133,6 +136,40 @@ namespace UE::Editor::DataStorage
 		return nullptr;
 	}
 
+	ESelectionMode::Type STedsTableViewerRow::GetSelectionMode() const
+	{
+		return IsSelectable() ? SMultiColumnTableRow<TableViewerItemPtr>::GetSelectionMode() : ESelectionMode::None;
+	}
+
+	FReply STedsTableViewerRow::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (!IsSelectable() && (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton || MouseEvent.GetEffectingButton() == EKeys::RightMouseButton))
+		{
+			return FReply::Handled();
+		}
+		return SMultiColumnTableRow<TableViewerItemPtr>::OnMouseButtonDown(MyGeometry, MouseEvent);
+	}
+
+	FReply STedsTableViewerRow::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+	{
+		if (!IsSelectable() && (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton || MouseEvent.GetEffectingButton() == EKeys::RightMouseButton))
+		{
+			return FReply::Handled();
+		}
+		return SMultiColumnTableRow<TableViewerItemPtr>::OnMouseButtonUp(MyGeometry, MouseEvent);
+	}
+
+	bool STedsTableViewerRow::IsSelectable() const
+	{
+		const ICoreProvider* Storage = TableViewerModel ? TableViewerModel->GetDataStorageInterface() : nullptr;
+		return !Storage || TableViewerUtils::IsTableViewerUIRowSelectable(*Storage, WidgetRowHandle);
+	}
+
+	bool STedsTableViewerRow::IsCellEnabled(bool bReadOnlyCellEnabled) const
+	{
+		return bReadOnlyCellEnabled && IsSelectable();
+	}
+
 	void STedsTableViewerRow::SetupWidgetColumns(ICoreProvider& InStorage, const RowHandle& InUIRowHandle)
 	{
 		const FHierarchyHandle WidgetHierarchy = InStorage.FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
@@ -156,6 +193,8 @@ namespace UE::Editor::DataStorage
 				InStorage.AddColumn(InUIRowHandle, CellWidgetTag);
 			}
 		}
+
+		OnSetupCellWidgetRow.ExecuteIfBound(InStorage, InUIRowHandle);
 	}
 
 	FOptionalSize STedsTableViewerRow::GetCurrentItemHeight() const

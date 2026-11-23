@@ -266,15 +266,40 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 		}
 	}
 
-	void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle)
+	void DeactivateAllTableViewerUIRows(ICoreProvider* DataStorage, const RowHandle TableViewerRowHandle,
+		const FTedsConditionalUIRowTags* ConditionalUIRowTagsToRemove)
 	{
 		// Deactivate any rows attached to this table and the dynamic table
 		if (DataStorage)
 		{
 			TArray<RowHandle> ChildUIRows;
 			GetAllTableViewerUIRows(DataStorage, TableViewerRowHandle, ChildUIRows);
+			if (ConditionalUIRowTagsToRemove)
+			{
+				ConditionalUIRowTagsToRemove->Remove(*DataStorage, ChildUIRows);
+			}
 			DataStorage->BatchAddRemoveColumns(ChildUIRows, { FTedsTableViewerInactiveRowTag::StaticStruct() }, {});
 		}
+	}
+
+	RowHandle FindTableViewerUIRow(const ICoreProvider& DataStorage, const FName& TableViewerIdentifier, RowHandle Item,
+		const FGetTableViewerRowMapping& GetTableViewerRowMapping)
+	{
+		FMapKey MappingKey;
+		if (GetTableViewerRowMapping.IsBound())
+		{
+			GetTableViewerRowMapping.Execute(TableViewerIdentifier, Item, MappingKey);
+		}
+		if (!MappingKey.IsSet())
+		{
+			CreateRowMappingKey(TableViewerIdentifier, Item, MappingKey);
+		}
+		return DataStorage.LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey);
+	}
+
+	bool IsTableViewerUIRowSelectable(const ICoreProvider& DataStorage, RowHandle UIRow)
+	{
+		return !DataStorage.IsRowAvailable(UIRow) || !DataStorage.HasColumns<FTedsTableViewerUnselectableRowTag>(UIRow);
 	}
 	
 	void SetHighlightText(ICoreProvider* DataStorage, RowHandle TableViewerRow, const FText& InHighlightText)
@@ -324,7 +349,7 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 	void InitializeAllTableViewerUIRows(ICoreProvider* DataStorage, const TArray<TableViewerItemPtr>& Items,
 		const FGetTableViewerRowMapping& GetTableViewerRowMapping, const FName& TableViewerIdentifier,
-		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags)
+		const RowHandle TableViewerRowHandle, const bool bAddHierarchyTags, const FTedsConditionalUIRowTags* ConditionalUIRowTags)
 	{
 		// Have all rows initialize their UI Row counterparts
 		if (DataStorage)
@@ -334,6 +359,14 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 
 			if (RowWidgetTableHandle != InvalidTableHandle && DataStorage->IsValidHierarchyHandle(WidgetHierarchyHandle))
 			{
+				// Collected so the conditional tags can be applied in one batch once every item has its UI row
+				const bool bApplyConditionalUIRowTags = ConditionalUIRowTags && !ConditionalUIRowTags->IsEmpty();
+				TArray<RowHandle> UIRows;
+				if (bApplyConditionalUIRowTags)
+				{
+					UIRows.Reserve(Items.Num());
+				}
+
 				for (const TableViewerItemPtr& Item : Items)
 				{
 					FMapKey MappingKey;
@@ -347,24 +380,153 @@ namespace UE::Editor::DataStorage::TableViewerUtils
 					}
 					// If the row already existed we will use that, but if not, we want to create a row for each entry so
 					// changing the default expansion state doesn't affect rows that come into view but aren't new
-					if (const RowHandle ExistingRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); DataStorage->IsRowAvailable(ExistingRow))
+					RowHandle UIRow = InvalidRowHandle;
+					if (UIRow = DataStorage->LookupMappedRow(TableViewerUIRowMappingDomain, MappingKey); DataStorage->IsRowAvailable(UIRow))
 					{
-						DataStorage->RemoveColumns<FTedsTableViewerInactiveRowTag>(ExistingRow);
+						DataStorage->RemoveColumns<FTedsTableViewerInactiveRowTag>(UIRow);
+						UpdateTableViewerUIRowReference(*DataStorage, UIRow, Item);
+						// A persisted UI row is still parented to the viewer that created it. Move it under this one so this viewer's
+						// cleanup finds it.
+						if (DataStorage->GetParentRow(WidgetHierarchyHandle, UIRow) != TableViewerRowHandle)
+						{
+							DataStorage->SetParentRow(WidgetHierarchyHandle, UIRow, TableViewerRowHandle);
+						}
 					}
 					else
 					{
-						const RowHandle AddedRow = DataStorage->AddRow(RowWidgetTableHandle);
+						UIRow = DataStorage->AddRow(RowWidgetTableHandle);
+						DataStorage->AddColumn(UIRow, FTypedElementRowReferenceColumn{ .Row = Item });
 			
-						DataStorage->SetParentRow(WidgetHierarchyHandle, AddedRow, TableViewerRowHandle);
-						DataStorage->MapRow(TableViewerUIRowMappingDomain, MappingKey, AddedRow);
+						DataStorage->SetParentRow(WidgetHierarchyHandle, UIRow, TableViewerRowHandle);
+						DataStorage->MapRow(TableViewerUIRowMappingDomain, MappingKey, UIRow);
 						if (bAddHierarchyTags)
 						{
-							DataStorage->AddColumns<FExpandedInUITag>(AddedRow);
+							DataStorage->AddColumns<FExpandedInUITag>(UIRow);
 						}
 					}
+
+					if (bApplyConditionalUIRowTags)
+					{
+						UIRows.Add(UIRow);
+					}
+				}
+
+				if (bApplyConditionalUIRowTags)
+				{
+					ConditionalUIRowTags->Apply(*DataStorage, UIRows);
 				}
 			}
 		}
+	}
+
+	void UpdateTableViewerUIRowReference(ICoreProvider& DataStorage, RowHandle UIRow, RowHandle Item)
+	{
+		// UI rows can be reused for an item whose row handle changed (e.g. with a custom row mapping), so keep the reference on the current item
+		if (FTypedElementRowReferenceColumn* RowReference = DataStorage.GetColumn<FTypedElementRowReferenceColumn>(UIRow))
+		{
+			RowReference->Row = Item;
+		}
+		else
+		{
+			DataStorage.AddColumn(UIRow, FTypedElementRowReferenceColumn{ .Row = Item });
+		}
+	}
+}
+
+namespace UE::Editor::DataStorage
+{
+	FTedsConditionalUIRowTags& FTedsConditionalUIRowTags::Add(TArray<const UScriptStruct*> Tags, FCondition Condition)
+	{
+		Tags.Remove(nullptr);
+		if (!ensureMsgf(!Tags.IsEmpty() && Condition, TEXT("A conditional UI row tag entry needs at least one tag and a condition")))
+		{
+			return *this;
+		}
+
+		// Entries set and clear their tags independently, so two entries controlling the same tag would undo each other
+		const UScriptStruct* const* ControlledTag = Tags.FindByPredicate([this](const UScriptStruct* Tag)
+			{
+				return HasTag(Tag);
+			});
+		if (ensureMsgf(!ControlledTag, TEXT("'%s' is already controlled by another conditional UI row tag entry"), *GetNameSafe(ControlledTag ? *ControlledTag : nullptr)))
+		{
+			Entries.Add(FEntry{ .Tags = MoveTemp(Tags), .Condition = MoveTemp(Condition) });
+		}
+		return *this;
+	}
+
+	bool FTedsConditionalUIRowTags::HasTag(const UScriptStruct* Tag) const
+	{
+		return Entries.ContainsByPredicate([Tag](const FEntry& Entry)
+			{
+				return Entry.Tags.Contains(Tag);
+			});
+	}
+
+	void FTedsConditionalUIRowTags::Apply(ICoreProvider& Storage, TConstArrayView<RowHandle> UIRows) const
+	{
+		TArray<RowHandle> RowsToAdd;
+		TArray<RowHandle> RowsToRemove;
+		for (const FEntry& Entry : Entries)
+		{
+			RowsToAdd.Reset();
+			RowsToRemove.Reset();
+
+			for (const RowHandle UIRow : UIRows)
+			{
+				// The condition is about the row's item, which the UI row references
+				const FTypedElementRowReferenceColumn* RowReference = Storage.IsRowAvailable(UIRow)
+					? Storage.GetColumn<FTypedElementRowReferenceColumn>(UIRow)
+					: nullptr;
+				if (!RowReference)
+				{
+					continue;
+				}
+
+				if (Entry.Condition(Storage, RowReference->Row))
+				{
+					if (!Storage.HasColumns(UIRow, Entry.Tags))
+					{
+						RowsToAdd.Add(UIRow);
+					}
+				}
+				else if (Entry.Tags.ContainsByPredicate([&Storage, UIRow](const UScriptStruct* Tag)
+					{
+						return Storage.HasColumns(UIRow, TConstArrayView<const UScriptStruct*>(&Tag, 1));
+					}))
+				{
+					RowsToRemove.Add(UIRow);
+				}
+			}
+
+			if (!RowsToAdd.IsEmpty())
+			{
+				Storage.BatchAddRemoveColumns(RowsToAdd, Entry.Tags, {});
+			}
+			if (!RowsToRemove.IsEmpty())
+			{
+				Storage.BatchAddRemoveColumns(RowsToRemove, {}, Entry.Tags);
+			}
+		}
+	}
+
+	void FTedsConditionalUIRowTags::Remove(ICoreProvider& Storage, TConstArrayView<RowHandle> UIRows) const
+	{
+		if (Entries.IsEmpty() || UIRows.IsEmpty())
+		{
+			return;
+		}
+
+		TArray<const UScriptStruct*> Tags;
+		for (const FEntry& Entry : Entries)
+		{
+			for (const UScriptStruct* Tag : Entry.Tags)
+			{
+				Tags.AddUnique(Tag);
+			}
+		}
+
+		Storage.BatchAddRemoveColumns(UIRows, {}, Tags);
 	}
 }
 
@@ -422,7 +584,7 @@ void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 			FTableRegistrationOptions{ .SourceTable = BaseWidgetTable });
 	}
 	
-	DataStorage.RegisterTable< FTableViewerRowTag>(TableViewerUtils::TableViewerRowWidgetTableName);
+	DataStorage.RegisterTable<FTableViewerRowTag, FTypedElementRowReferenceColumn, FHideRowFromUITag>(TableViewerUtils::TableViewerRowWidgetTableName);
 }
 
 void UTedsTableViewerFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)

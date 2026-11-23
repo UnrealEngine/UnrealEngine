@@ -6,6 +6,7 @@
 #include "DataStorage/Features.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "QueryStack/TopLevelRowsNode.h"
@@ -31,7 +32,7 @@ namespace UE::Editor::DataStorage
 		{
 			if (bPersistUIRowsOnClose)
 			{
-				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle());
+				TableViewerUtils::DeactivateAllTableViewerUIRows(Model->GetDataStorageInterface(), TedsWidget->GetRowHandle(), &ConditionalUIRowTags);
 			}
 			else
 			{
@@ -62,6 +63,8 @@ namespace UE::Editor::DataStorage
 		ExpanderIndentAmount = InArgs._ExpanderIndentAmount;
 		ExpanderPadding = InArgs._ExpanderPadding;
 		ExpanderForegroundColor = InArgs._ExpanderForegroundColor;
+		ConditionalUIRowTags = InArgs._ConditionalUIRowTags;
+		OnSetupCellWidgetRow = InArgs._OnSetupCellWidgetRow;
 
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -118,6 +121,13 @@ namespace UE::Editor::DataStorage
 		
 		AddWidgetColumns();
 
+		// Only checked when some rows can be unselectable, so other viewers don't pay for the lookup
+		STedsTreeView::FIsSelectableOrNavigable IsSelectableOrNavigable;
+		if (ConditionalUIRowTags.HasTag(FTedsTableViewerUnselectableRowTag::StaticStruct()))
+		{
+			IsSelectableOrNavigable = STedsTreeView::FIsSelectableOrNavigable::CreateSP(this, &SHierarchyViewer::IsItemSelectableOrNavigable);
+		}
+
 		TreeView = SNew(STedsTreeView, STedsTreeView::FOnGetParent::CreateSP(this, &SHierarchyViewer::GetParentRow), GetWidgetRowHandle())
 			.HeaderRow(HeaderRowWidget)
 			.TopLevelRowsSource(&TopLevelRows)
@@ -126,6 +136,7 @@ namespace UE::Editor::DataStorage
 			.OnExpansionChanged(this, &SHierarchyViewer::OnExpansionChanged)
 			.OnSetExpansionRecursive(this, &SHierarchyViewer::OnSetExpansionRecursive)
 			.OnSelectionChanged(this, &SHierarchyViewer::OnListSelectionChanged)
+			.OnIsSelectableOrNavigable(IsSelectableOrNavigable)
 			.SelectionMode(InArgs._ListSelectionMode)
 			.AllowInvisibleItemSelection(InArgs._AllowInvisibleItemSelection)
 			.AllowDragToScroll(InArgs._AllowDragToScroll)
@@ -198,6 +209,9 @@ namespace UE::Editor::DataStorage
 				{
 					InitializeAllTableViewerUIRows();
 					bModelInitialized = true;
+
+					// Items selected before the first model update may turn out to be unselectable
+					TreeView->DeselectUnselectableItems();
 				}
 
 				if (bExpansionStateChangeRequested.IsSet())
@@ -210,6 +224,12 @@ namespace UE::Editor::DataStorage
 					}
 				}
 			}
+		}
+		else
+		{
+			// Rows (or what the conditions depend on) may have changed. Covers every item rather than only the generated rows, since the tree
+			// asks about items that have no row widget yet, e.g. when navigating with the keyboard.
+			RefreshConditionalUIRowTags();
 		}
 		
 		TreeView->RequestListRefresh();
@@ -506,6 +526,12 @@ namespace UE::Editor::DataStorage
 
 	void SHierarchyViewer::SetSelection(RowHandle Row, bool bSelected, const ESelectInfo::Type SelectInfo) const
 	{
+		// The tree would refuse the item but still signal a selection change
+		if (bSelected && !IsItemSelectableOrNavigable(Row))
+		{
+			return;
+		}
+
 		FTedsRowHandle TedsRowHandle = Row;
 		TreeView->SetItemSelection(TedsRowHandle, bSelected, SelectInfo);
 	}
@@ -586,6 +612,26 @@ namespace UE::Editor::DataStorage
 		DropHandler = MoveTemp(InDropHandler);
 	}
 
+	void SHierarchyViewer::RefreshConditionalUIRowTags()
+	{
+		// Before the model is initialized there are no UI rows yet, and initializing it applies the tags
+		if (bModelInitialized && !ConditionalUIRowTags.IsEmpty())
+		{
+			// Creates or reactivates a UI row for every item, then applies the tags
+			InitializeAllTableViewerUIRows();
+
+			// Rows that just became unselectable can't stay selected
+			TreeView->DeselectUnselectableItems();
+		}
+	}
+
+	bool SHierarchyViewer::IsItemSelectableOrNavigable(TableViewerItemPtr InItem) const
+	{
+		const ICoreProvider* Storage = Model->GetDataStorageInterface();
+		return !Storage || TableViewerUtils::IsTableViewerUIRowSelectable(*Storage,
+			TableViewerUtils::FindTableViewerUIRow(*Storage, TableViewerIdentifier, InItem, GetCustomTableViewerRowMapping));
+	}
+
 	bool SHierarchyViewer::IsItemVisible(TableViewerItemPtr InItem) const
 	{
 		return TreeView->IsItemVisible(InItem);
@@ -620,10 +666,12 @@ namespace UE::Editor::DataStorage
 					TreeView->SetItemExpansion(InItem, true);
 				}
 				Storage->RemoveColumns<FTedsTableViewerInactiveRowTag>(UiRow);
+				TableViewerUtils::UpdateTableViewerUIRowReference(*Storage, UiRow, InItem);
 			}
 			else
 			{
 				UiRow = Storage->AddRow(Storage->FindTable(TableViewerUtils::GetRowWidgetTableName()));
+				Storage->AddColumn(UiRow, FTypedElementRowReferenceColumn{ .Row = InItem });
 				Storage->MapRow(TableViewerUIRowMappingDomain, MappingKey, UiRow);
 
 				const bool bIsItemExpandedInTree = TreeView->IsItemExpanded(InItem);
@@ -636,6 +684,9 @@ namespace UE::Editor::DataStorage
 				{
 					Storage->AddColumns<FExpandedInUITag>(UiRow);
 				}
+
+				// Reused UI rows are kept up to date by model changes and RefreshConditionalUIRowTags, which also deselect
+				ConditionalUIRowTags.Apply(*Storage, MakeArrayView(&UiRow, 1));
 			}
 			
 			FHierarchyHandle WidgetHierarchyHandle = Storage->FindHierarchyByName(TableViewerUtils::GetWidgetHierarchyName());
@@ -664,7 +715,8 @@ namespace UE::Editor::DataStorage
 			TableViewerUtils::FGetTableViewerRowMapping::CreateSP(this, &SHierarchyViewer::GetTableViewerRowMapping), 
 			TableViewerIdentifier, 
 			GetWidgetRowHandle(),
-			bExpandNewRows);
+			bExpandNewRows,
+			&ConditionalUIRowTags);
 	}
 
 	TSharedRef<ITableRow> SHierarchyViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
@@ -686,7 +738,8 @@ namespace UE::Editor::DataStorage
 				.ExpanderPlacement(ExpanderPlacement.Get(EHierarchyViewerExpanderPlacement::InPrimaryColumn))
 				.ExpanderIndentAmount(ExpanderIndentAmount)
 				.ExpanderPadding(ExpanderPadding)
-				.ExpanderForegroundColor(ExpanderForegroundColor);
+				.ExpanderForegroundColor(ExpanderForegroundColor)
+				.OnSetupCellWidgetRow(OnSetupCellWidgetRow);
 	}
 
 	void SHierarchyViewer::ForEachDisplayedRow(TFunctionRef<void(RowHandle Row, int32 Depth)> InCallback) const

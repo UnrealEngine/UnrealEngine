@@ -8,6 +8,8 @@
 #include "TedsTableViewerUtils.h"
 #include "Types/SlateStructs.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/STedsTableViewerRow.h"
+#include "Widgets/TedsTableViewBase.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
 
@@ -137,6 +139,13 @@ namespace UE::Editor::DataStorage
 		// Only used when AllowHorizontalScrolling is true, the width below which columns are no longer shrunk to fit
 		SLATE_ARGUMENT(float, MinColumnWidth)
 
+		// Tags kept on each row's UI row while their condition holds for the row's item.
+		// Re-evaluated when a UI row is created or reused, on every model change, and on RefreshConditionalUIRowTags().
+		SLATE_ARGUMENT(FTedsConditionalUIRowTags, ConditionalUIRowTags)
+
+		// Called before each cell is built, to add columns to the cells the owner cares about.
+		SLATE_EVENT(FOnSetupTableViewerCellWidgetRow, OnSetupCellWidgetRow)
+
 		SLATE_END_ARGS()
 
 	public:
@@ -206,6 +215,11 @@ namespace UE::Editor::DataStorage
 		// Regenerate the visible item widgets.                                                                                                                                                     
 		TEDSTABLEVIEWER_API void RequestListRefresh();
 
+		// Re-evaluate ConditionalUIRowTags for every row, for conditions that depend on state other than this viewer's rows.
+		// Model changes already re-evaluate them, so most callers never need this.
+		// Rows that become unselectable are also removed from the selection.
+		TEDSTABLEVIEWER_API void RefreshConditionalUIRowTags();
+
 	protected:
 	
 		void GetTableViewerRowMapping(const FName& InTableViewerIdentifier, const RowHandle InRow, FMapKey& OutMapKey) const;
@@ -236,8 +250,11 @@ namespace UE::Editor::DataStorage
 
 		void OnModelChanged();
 
+		// Whether the list lets the item be selected or navigated to
+		bool IsItemSelectableOrNavigable(TableViewerItemPtr InItem) const;
+
 		// The actual ListView widget that displays the rows
-		TSharedPtr<SListView<TableViewerItemPtr>> ListView;
+		TSharedPtr<STedsListView> ListView;
 
 		// Our model class
 		TSharedPtr<FTedsTableViewerModel> Model;
@@ -253,6 +270,10 @@ namespace UE::Editor::DataStorage
 
 		// When true, MakeTableRowWidget forwards GenerateToolTip to each STedsTableViewerRow.
 		bool bGenerateRowToolTip = false;
+
+		FTedsConditionalUIRowTags ConditionalUIRowTags;
+
+		FOnSetupTableViewerCellWidgetRow OnSetupCellWidgetRow;
 
 	private:
 		// Unique identifier for this TableViewer
