@@ -3607,6 +3607,12 @@ namespace UnrealBuildTool
 					rulesType.Name, Path.GetFileNameWithoutExtension(rulesType.Assembly?.Location) ?? "Unknown Assembly", ex.ToString());
 			}
 
+			// Sanitizers requested on the command line take precedence over the target rules
+			if (targetInfo.Arguments != null)
+			{
+				rules.LinuxPlatform.EnableSanitizersFromCommandLine(targetInfo.Arguments);
+			}
+
 			return rules;
 		}
 

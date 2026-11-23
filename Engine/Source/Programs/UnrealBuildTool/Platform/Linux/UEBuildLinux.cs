@@ -162,6 +162,68 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings", "RayTracingMode")]
 		public LinuxRayTracingRuntimeMode RayTracingMode { get; set; } = LinuxRayTracingRuntimeMode.Disabled;
+
+		/// <summary>
+		/// Enables the sanitizers requested on the command line (e.g. -EnableASan). Command line arguments are applied before the
+		/// target rules constructor runs, so call this afterwards to let them take precedence over the target rules.
+		/// </summary>
+		/// <param name="arguments">Command line arguments for the target</param>
+		public void EnableSanitizersFromCommandLine(CommandLineArguments arguments)
+		{
+			LinuxTargetRules commandLineRules = new()
+			{
+				bEnableAddressSanitizer = false,
+				bEnableThreadSanitizer = false,
+				bEnableUndefinedBehaviorSanitizer = false,
+				bEnableMemorySanitizer = false,
+				bEnableAutoRTFMSanitizer = false,
+				bEnableLibFuzzer = false,
+			};
+			arguments.ApplyTo(commandLineRules);
+
+			bEnableAddressSanitizer |= commandLineRules.bEnableAddressSanitizer;
+			bEnableThreadSanitizer |= commandLineRules.bEnableThreadSanitizer;
+			bEnableUndefinedBehaviorSanitizer |= commandLineRules.bEnableUndefinedBehaviorSanitizer;
+			bEnableMemorySanitizer |= commandLineRules.bEnableMemorySanitizer;
+			bEnableAutoRTFMSanitizer |= commandLineRules.bEnableAutoRTFMSanitizer;
+			bEnableLibFuzzer |= commandLineRules.bEnableLibFuzzer;
+		}
+
+		/// <summary>
+		/// Returns the suffix appended to the target name when sanitizers are enabled (e.g. "ASan" gives "MyGame-ASan"), or null if none.
+		/// Tools that locate build products by target name (e.g. staging in UAT) must apply the same suffix.
+		/// </summary>
+		public string? GetSanitizerTargetNameSuffix()
+		{
+			string? sanitizerSuffix = null;
+
+			if (bEnableAddressSanitizer)
+			{
+				sanitizerSuffix = "ASan";
+			}
+			else if (bEnableThreadSanitizer)
+			{
+				sanitizerSuffix = "TSan";
+			}
+			else if (bEnableUndefinedBehaviorSanitizer)
+			{
+				sanitizerSuffix = "UBSan";
+			}
+			else if (bEnableMemorySanitizer)
+			{
+				sanitizerSuffix = "MSan";
+			}
+			if (bEnableAutoRTFMSanitizer)
+			{
+				sanitizerSuffix += "AutoRTFMSan";
+			}
+			if (bEnableLibFuzzer)
+			{
+				sanitizerSuffix += "LibFuzzer";
+			}
+
+			return sanitizerSuffix;
+		}
 	}
 #pragma warning restore IDE1006, SA1305
 
@@ -326,33 +388,7 @@ namespace UnrealBuildTool
 			// These need to be promoted to higher level concepts vs this hacky solution
 			if (!target.IsNameOverriden() && !String.IsNullOrEmpty(target.BuildVersion) && target.Type != TargetType.Editor)
 			{
-				string? sanitizerSuffix = null;
-
-				if (target.LinuxPlatform.bEnableAddressSanitizer)
-				{
-					sanitizerSuffix = "ASan";
-				}
-				else if (target.LinuxPlatform.bEnableThreadSanitizer)
-				{
-					sanitizerSuffix = "TSan";
-				}
-				else if (target.LinuxPlatform.bEnableUndefinedBehaviorSanitizer)
-				{
-					sanitizerSuffix = "UBSan";
-				}
-				else if (target.LinuxPlatform.bEnableMemorySanitizer)
-				{
-					sanitizerSuffix = "MSan";
-				}
-				if (target.LinuxPlatform.bEnableAutoRTFMSanitizer)
-				{
-					sanitizerSuffix += "AutoRTFMSan";
-				}
-				if (target.LinuxPlatform.bEnableLibFuzzer)
-				{
-					sanitizerSuffix += "LibFuzzer";
-				}
-
+				string? sanitizerSuffix = target.LinuxPlatform.GetSanitizerTargetNameSuffix();
 				if (!String.IsNullOrEmpty(sanitizerSuffix))
 				{
 					target.Name = target.Name + "-" + sanitizerSuffix;

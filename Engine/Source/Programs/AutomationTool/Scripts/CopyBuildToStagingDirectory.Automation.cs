@@ -7383,6 +7383,55 @@ namespace AutomationScripts
 			FileReference.WriteAllLines(ManifestFile, DeltaFiles);
 		}
 
+		/// <summary>
+		/// Returns the receipt UBT wrote for a target. On Linux, UBT appends a sanitizer suffix to the target name (e.g. "MyGame-ASan")
+		/// when a sanitizer is enabled by the target rules or by the UBT command line (e.g. -ubtargs=-EnableASan), see
+		/// LinuxPlatform.ValidateTarget. The unsuffixed receipt is used when the suffixed one doesn't exist, e.g. because
+		/// -TargetNameOverride suppressed the suffix.
+		/// </summary>
+		private static FileReference GetReceiptFileName(ProjectParams Params, DirectoryReference BaseDir, string TargetName, UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, UnrealArchitectures Architecture)
+		{
+			FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(BaseDir, TargetName, Platform, Configuration, Architecture);
+			if (Platform != UnrealTargetPlatform.Linux && Platform != UnrealTargetPlatform.LinuxArm64)
+			{
+				return ReceiptFileName;
+			}
+
+			TargetRules Rules = Params.ProjectTargets.FirstOrDefault(T => T.TargetName == TargetName)?.Rules;
+			if (Rules?.Type == TargetType.Editor)
+			{
+				return ReceiptFileName;
+			}
+
+			// UBT applies its command line on top of the target rules. BuildProjectCommand passes UbtArgs to game targets but not to programs.
+			LinuxTargetRules LinuxRules = new LinuxTargetRules();
+			if (Rules != null)
+			{
+				LinuxRules.bEnableAddressSanitizer = Rules.LinuxPlatform.bEnableAddressSanitizer;
+				LinuxRules.bEnableThreadSanitizer = Rules.LinuxPlatform.bEnableThreadSanitizer;
+				LinuxRules.bEnableUndefinedBehaviorSanitizer = Rules.LinuxPlatform.bEnableUndefinedBehaviorSanitizer;
+				LinuxRules.bEnableMemorySanitizer = Rules.LinuxPlatform.bEnableMemorySanitizer;
+				LinuxRules.bEnableAutoRTFMSanitizer = Rules.LinuxPlatform.bEnableAutoRTFMSanitizer;
+				LinuxRules.bEnableLibFuzzer = Rules.LinuxPlatform.bEnableLibFuzzer;
+			}
+			if (!String.IsNullOrEmpty(Params.UbtArgs) && !Params.ProgramTargets.Contains(TargetName))
+			{
+				new CommandLineArguments(CommandLineArguments.Split(Params.UbtArgs.Trim('"'))).ApplyTo(LinuxRules);
+			}
+
+			string SanitizerSuffix = LinuxRules.GetSanitizerTargetNameSuffix();
+			if (!String.IsNullOrEmpty(SanitizerSuffix))
+			{
+				FileReference SuffixedReceiptFileName = TargetReceipt.GetDefaultPath(BaseDir, TargetName + "-" + SanitizerSuffix, Platform, Configuration, Architecture);
+				if (FileReference.Exists(SuffixedReceiptFileName))
+				{
+					return SuffixedReceiptFileName;
+				}
+				Logger.LogWarning("Sanitizer receipt {SuffixedReceipt} not found, staging {Receipt} instead", SuffixedReceiptFileName, ReceiptFileName);
+			}
+			return ReceiptFileName;
+		}
+
 		//@todo move this
 		public static List<DeploymentContext> CreateDeploymentContext(ProjectParams Params, bool InDedicatedServer, bool DoCleanStage = false)
 		{
@@ -7592,7 +7641,7 @@ namespace AutomationScripts
 							continue;
 						}
 
-						FileReference ReceiptFileName = TargetReceipt.GetDefaultPath(ReceiptBaseDir, Target, ReceiptPlatform, Config, Architecture);
+						FileReference ReceiptFileName = GetReceiptFileName(Params, ReceiptBaseDir, Target, ReceiptPlatform, Config, Architecture);
 						if (!FileReference.Exists(ReceiptFileName))
 						{
 							if (bRequireStagedFilesToExist)
