@@ -1378,6 +1378,12 @@ public:
 	/** Override the near clipping plane. Set to a negative value to disable the override. */
 	UNREALED_API void OverrideNearClipPlane(float InNearPlane);
 
+	/** Set the field of view chosen by the user, once the edit is done. */
+	UNREALED_API virtual void SetFOVAngle(float InFOVAngle);
+
+	/** Set the near clipping plane chosen by the user, once the edit is done. Set to a negative value to disable the override. */
+	UNREALED_API virtual void SetNearClipPlane(float InNearPlane);
+
 	/** Get the far clipping plane override for this viewport. */
 	UNREALED_API float GetFarClipPlaneOverride() const;
 	

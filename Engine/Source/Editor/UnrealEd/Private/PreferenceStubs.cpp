@@ -111,6 +111,7 @@ void FViewportConfigOptions::SetToDefault()
 {
 	ViewModeIndex = VMI_Lit;
 	ViewFOV = 53.43f;
+	NearClipPlane = 0.0f;
 	CameraSpeedSettings = FEditorViewportCameraSpeedSettings();
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CameraSpeedSetting_DEPRECATED = 4;
@@ -227,6 +228,15 @@ void UPersonaOptions::SetViewFOV( FName InContext, float InViewFOV, int32 InView
 
 	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
 	Options.ViewportConfigs[InViewportIndex].ViewFOV = InViewFOV;
+	SaveConfig();
+}
+
+void UPersonaOptions::SetNearClipPlane( FName InContext, float InNearClipPlane, int32 InViewportIndex )
+{
+	check(InViewportIndex >= 0 && InViewportIndex < 4);
+
+	FAssetEditorOptions& Options = GetAssetEditorOptions(InContext);
+	Options.ViewportConfigs[InViewportIndex].NearClipPlane = InNearClipPlane;
 	SaveConfig();
 }
 

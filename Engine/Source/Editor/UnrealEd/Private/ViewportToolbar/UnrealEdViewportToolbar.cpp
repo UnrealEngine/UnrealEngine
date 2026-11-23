@@ -3001,6 +3001,14 @@ TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InVie
 							ViewportClient->Invalidate();
 						}
 					})
+					.OnValueCommitted_Lambda([ViewportClientWeak](float InNewValue, ETextCommit::Type)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->SetFOVAngle(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
 				]
 			]
 		];
@@ -3044,6 +3052,14 @@ TSharedRef<SWidget> CreateNearViewPlaneMenuWidget(const TSharedRef<SEditorViewpo
 						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
 						{
 							ViewportClient->OverrideNearClipPlane(InNewValue);
+							ViewportClient->Invalidate();
+						}
+					})
+					.OnValueCommitted_Lambda([ViewportClientWeak](float InNewValue, ETextCommit::Type)
+					{
+						if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportClientWeak.Pin())
+						{
+							ViewportClient->SetNearClipPlane(InNewValue);
 							ViewportClient->Invalidate();
 						}
 					})

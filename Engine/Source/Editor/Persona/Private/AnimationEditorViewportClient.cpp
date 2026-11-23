@@ -246,8 +246,19 @@ FAnimationViewportClient::FAnimationViewportClient(const TSharedRef<IPersonaPrev
 	const float FOVMin = 5.f;
 	const float FOVMax = 170.f;
 
-	ViewFOV = FMath::Clamp<float>(ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].ViewFOV, FOVMin, FOVMax);
-	CameraSpeedSettings = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName()).ViewportConfigs[ViewportIndex].CameraSpeedSettings;
+	const FAssetEditorOptions& AssetEditorOptions = ConfigOption->GetAssetEditorOptions(InAssetEditorToolkit->GetEditorName());
+	check(ViewportIndex >= 0 && ViewportIndex < static_cast<int32>(UE_ARRAY_COUNT(AssetEditorOptions.ViewportConfigs)));
+	const FViewportConfigOptions& ViewportConfig = AssetEditorOptions.ViewportConfigs[ViewportIndex];
+
+	// Set FOVAngle too, as it is the value saved and restored (not through the virtual setters, which would save the config back)
+	FOVAngle = FMath::Clamp<float>(ViewportConfig.ViewFOV, FOVMin, FOVMax);
+	ViewFOV = FOVAngle;
+	CameraSpeedSettings = ViewportConfig.CameraSpeedSettings;
+
+	if (ViewportConfig.NearClipPlane > 0.0f)
+	{
+		OverrideNearClipPlane(ViewportConfig.NearClipPlane);
+	}
 
 	EngineShowFlags.SetSeparateTranslucency(true);
 	EngineShowFlags.SetCompositeEditorPrimitives(true);
@@ -1881,6 +1892,21 @@ void FAnimationViewportClient::SetCameraSpeedSettings(const FEditorViewportCamer
 {
 	FEditorViewportClient::SetCameraSpeedSettings(InCameraSpeedSettings);
 	ConfigOption->SetCameraSpeedSettings(GetAssetEditorToolkit()->GetEditorName(), GetCameraSpeedSettings(), ViewportIndex);
+}
+
+void FAnimationViewportClient::SetFOVAngle(float InFOVAngle)
+{
+	FEditorViewportClient::SetFOVAngle(InFOVAngle);
+	ConfigOption->SetViewFOV(GetAssetEditorToolkit()->GetEditorName(), FOVAngle, ViewportIndex);
+}
+
+void FAnimationViewportClient::SetNearClipPlane(float InNearPlane)
+{
+	FEditorViewportClient::SetNearClipPlane(InNearPlane);
+
+	// Store the global near plane as 0 (no override) so it keeps following the global value
+	const float NearClipPlaneToSave = FMath::IsNearlyEqual(GetNearClipPlane(), GNearClippingPlane) ? 0.0f : GetNearClipPlane();
+	ConfigOption->SetNearClipPlane(GetAssetEditorToolkit()->GetEditorName(), NearClipPlaneToSave, ViewportIndex);
 }
 
 void FAnimationViewportClient::SetBoneDrawSize(const float InBoneDrawSize)

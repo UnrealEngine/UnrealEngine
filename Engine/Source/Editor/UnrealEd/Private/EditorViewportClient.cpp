@@ -6026,6 +6026,17 @@ void FEditorViewportClient::OverrideNearClipPlane(float InNearPlane)
 	NearPlane = InNearPlane;
 }
 
+void FEditorViewportClient::SetFOVAngle(float InFOVAngle)
+{
+	FOVAngle = InFOVAngle;
+	ViewFOV = InFOVAngle;
+}
+
+void FEditorViewportClient::SetNearClipPlane(float InNearPlane)
+{
+	OverrideNearClipPlane(InNearPlane);
+}
+
 float FEditorViewportClient::GetFarClipPlaneOverride() const
 {
 	return FarPlane;
