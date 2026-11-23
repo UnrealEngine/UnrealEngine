@@ -133,10 +133,12 @@ void FNiagaraExternalEditSetParametersSpec::Define()
 		}
 		const FNiagaraExt_StackInputValue* Value = FindInputValue(ReadBack, Values.Variable.Name);
 		const FNiagaraExt_StackInputData_DataInterface* Stored = Value != nullptr ? Value->GetPtr<FNiagaraExt_StackInputData_DataInterface>() : nullptr;
-		if (TestNotNull(TEXT("The input holds a data interface"), Stored))
+		if (!TestNotNull(TEXT("The input holds a data interface"), Stored))
 		{
-			TestTrue(FString::Printf(TEXT("With the supplied values (%s)"), *Stored->PropertyValues), Stored->PropertyValues.Contains(TEXT("4.5")) && Stored->PropertyValues.Contains(TEXT("6.25")));
+			return;
 		}
+		check(Stored);
+		TestTrue(FString::Printf(TEXT("With the supplied values (%s)"), *Stored->PropertyValues), Stored->PropertyValues.Contains(TEXT("4.5")) && Stored->PropertyValues.Contains(TEXT("6.25")));
 	});
 }
 
