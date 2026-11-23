@@ -26,8 +26,8 @@ FInstanceBounds GetTranslatedWorldAABBForInstance(uint GPUSceneInstanceId)
 {
 	FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
-	const FDFVector3 PreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
-	const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, PreViewTranslation);	
+	const FDFVector3 PreViewTranslation = MakeDFVector3(View.PreViewTranslationHigh, View.PreViewTranslationLow);
+	const float4x4 LocalToTranslatedWorld = DFFastToTranslatedWorld(InstanceSceneData.LocalToWorld, PreViewTranslation);
 
 	const float3 BoundingBoxCenter = InstanceSceneData.LocalBoundsCenter.xyz;
 	const float3 BoundingBoxExtent = InstanceSceneData.LocalBoundsExtent.xyz;

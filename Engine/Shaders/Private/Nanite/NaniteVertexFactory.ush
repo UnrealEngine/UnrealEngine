@@ -1399,10 +1399,9 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 		// The TLAS instance of a part is placed with PartToLocal * LocalToTLASWorld, so PartToLocal is recovered from the TLAS transform.
 		// This applies to the base instance too, where it yields identity (within float precision).
 		// CLAS geometry is not skinned, so skinning is disabled to keep the shaded surface on the intersected one.
-		const FDFVector3 TLASPreViewTranslation = MakeDFVector3(View.TLASPreViewTranslationHigh, View.TLASPreViewTranslationLow);
-		const float4x4 TLASWorldToLocal = DFFastToTranslatedWorld(InstanceData.WorldToLocal, TLASPreViewTranslation);
-		const float4x4 PartToTLASWorld = Make4x4Matrix(ObjectToWorld4x3());
-		const float4x4 PartToLocal = mul(PartToTLASWorld, TLASWorldToLocal);
+		float4x3 PartToInstanceOrigin = ObjectToWorld4x3();
+		PartToInstanceOrigin[3] -= Transforms.LocalToTranslatedWorld[3].xyz + View.TranslatedWorldToTLASWorldOffset;
+		const float4x4 PartToLocal = Make4x4Matrix(mul(PartToInstanceOrigin, (float3x3)InstanceData.WorldToLocal.M));
 
 		VoxelData.LocalPosition = mul(float4(VoxelData.LocalPosition, 1.0f), PartToLocal).xyz;
 
