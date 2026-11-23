@@ -521,15 +521,21 @@ public:
 	UE_API FName GetCurrentRetargetPoseName(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get access to array of retarget poses.
+	 * In Python (and Blueprint) this returns a copy: changing it does not change the retargeter. Read a pose with
+	 * GetRetargetPoseBoneRotationOffsets() and GetRetargetPoseRootOffset(), and change it with SetRetargetPoseBoneRotationOffset() and
+	 * SetRetargetPoseRootOffset().
 	 * @param SourceOrTarget Specifies whether to retrieve poses from the source or target skeleton
-	 * @return A reference to the map of retarget pose names to their pose data */
+	 * @return The map of retarget pose names to their pose data (a reference in C++) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	UE_API TMap<FName, FIKRetargetPose>& GetRetargetPoses(const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Get the current retarget pose.
 	 * Raises a script error if the asset's current pose name no longer matches a pose. The asset is repaired to use the default pose first.
+	 * In Python (and Blueprint) this returns a copy: changing it does not change the retargeter. Change the current pose with
+	 * SetRotationOffsetForRetargetPoseBone() and SetRootOffsetInRetargetPose(), or any pose with SetRetargetPoseBoneRotationOffset() and
+	 * SetRetargetPoseRootOffset().
 	 * @param SourceOrTarget Specifies whether to retrieve the pose from the source or target skeleton
-	 * @return A reference to the current retarget pose data */
+	 * @return The current retarget pose data (a reference in C++) */
 	UFUNCTION(BlueprintCallable, Category="IK Retarget", meta =(BlueprintThreadSafe))
 	UE_API FIKRetargetPose& GetCurrentRetargetPose(const ERetargetSourceOrTarget SourceOrTarget) const;
 
@@ -603,6 +609,27 @@ public:
 	 * @return The global-space translation offset of the pelvis bone */
 	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
 	UE_API FVector GetRetargetPoseRootOffset(const FName PoseName, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Set the rotation offset of a bone in a retarget pose. This changes any pose by name, not only the current one, and can be undone.
+	 * Raises a script error, and changes nothing, if there is no pose with that name on that side, BoneName is None, or the side's preview mesh
+	 * has no bone with that name.
+	 * @param PoseName The name of the retarget pose to change
+	 * @param BoneName The name of the bone
+	 * @param RotationOffset The local-space rotation offset of the bone (identity for no offset)
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return True if the offset was set */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetRetargetPoseBoneRotationOffset(const FName PoseName, const FName BoneName, const FQuat& RotationOffset, const ERetargetSourceOrTarget SourceOrTarget) const;
+
+	/** Set the translation offset on the retarget pelvis bone in a retarget pose. This changes any pose by name, not only the current one, and
+	 * can be undone.
+	 * Raises a script error, and changes nothing, if there is no pose with that name on that side.
+	 * @param PoseName The name of the retarget pose to change
+	 * @param TranslationOffset The global-space translation offset of the pelvis bone
+	 * @param SourceOrTarget Specifies whether the pose belongs to the source or target skeleton
+	 * @return True if the offset was set */
+	UFUNCTION(meta = (PythonCallable), Category="IK Retarget")
+	UE_API bool SetRetargetPoseRootOffset(const FName PoseName, const FVector& TranslationOffset, const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	/** Create a retarget pose from a pose in a Pose Asset, the same way the retarget editor's Import Retarget Pose does, and make it the current pose.
 	 * Each bone whose rotation differs from the preview mesh's reference pose gets a rotation offset, and the pelvis gets the translation offset.

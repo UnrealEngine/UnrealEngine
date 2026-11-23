@@ -4,6 +4,7 @@
 
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
+#include "IKRigAssetVisibility.h"
 #include "IKRigEditor.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "RetargetEditor/IKRetargeterController.h"
@@ -37,6 +38,27 @@ namespace IKRetargetEvaluationPrivate
 	{
 		UE_LOGF(LogIKRigEditor, Warning, "%ls: %ls", InFunctionName, *InReason);
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *InReason));
+	}
+
+	// False, after refusing the call, if any of InHiddenAssets is given: assets in a folder the project's folder permissions do not let anyone
+	// see (which UEFN restricts), which a script cannot read, as the Content Browser does not show them
+	static bool CheckNoHiddenAssets(const TCHAR* InFunctionName, TConstArrayView<FString> InHiddenAssets)
+	{
+		if (InHiddenAssets.IsEmpty())
+		{
+			return true;
+		}
+		RefuseScriptCall(InFunctionName, UE::IKRigEditor::Private::GetHiddenAssetsReason(InHiddenAssets));
+		return false;
+	}
+
+	static bool CheckAssetIsVisible(const TCHAR* InFunctionName, const UObject* InAsset)
+	{
+		if (!InAsset || UE::IKRigEditor::Private::IsAssetVisible(InAsset))
+		{
+			return true;
+		}
+		return CheckNoHiddenAssets(InFunctionName, TArray<FString>{ InAsset->GetPathName() });
 	}
 
 	// Reads the component-space transform of each of the given bones from a pose. Refuses the call if the pose lacks one of them.
@@ -236,6 +258,12 @@ namespace IKRetargetEvaluationPrivate
 			return false;
 		}
 
+		// the retargeter, its IK Rigs and the meshes must be visible, which is checked before they are loaded
+		if (!CheckNoHiddenAssets(InFunctionName, UE::IKRigEditor::Private::GetHiddenRetargetAssets(InRetargeter, InSourceMesh, InTargetMesh)))
+		{
+			return false;
+		}
+
 		const UIKRigDefinition* SourceIKRig = InRetargeter->GetIKRig(ERetargetSourceOrTarget::Source);
 		const UIKRigDefinition* TargetIKRig = InRetargeter->GetIKRig(ERetargetSourceOrTarget::Target);
 		OutSourceMesh = InSourceMesh ? InSourceMesh : (SourceIKRig ? SourceIKRig->GetPreviewMesh() : nullptr);
@@ -425,6 +453,10 @@ FAnimPose UIKRetargetEvaluationSubsystem::RetargetFrame(
 		RefuseScriptCall(FunctionName, TEXT("No animation was given."));
 		return FAnimPose();
 	}
+	if (!CheckAssetIsVisible(FunctionName, InSequence))
+	{
+		return FAnimPose();
+	}
 
 	// an animation with no skeleton cannot be sampled, and the batch retarget refuses it too
 	if (!InSequence->GetSkeleton())
@@ -461,6 +493,10 @@ TArray<FAnimPose> UIKRetargetEvaluationSubsystem::RetargetFrames(
 		RefuseScriptCall(FunctionName, TEXT("No animation was given."));
 		return {};
 	}
+	if (!CheckAssetIsVisible(FunctionName, InSequence))
+	{
+		return {};
+	}
 
 	// an animation with no skeleton cannot be sampled, and the batch retarget refuses it too
 	if (!InSequence->GetSkeleton())
@@ -495,6 +531,24 @@ FAnimPose UIKRetargetEvaluationSubsystem::SolveIKRig(
 	{
 		RefuseScriptCall(FunctionName, TEXT("No IK Rig was given."));
 		return FAnimPose();
+	}
+
+	// the IK Rig and the mesh must be visible; the IK Rig's own mesh is judged by its soft reference, before it is loaded
+	{
+		TArray<FString> HiddenAssets;
+		if (!UE::IKRigEditor::Private::IsAssetVisible(InIKRig))
+		{
+			HiddenAssets.Add(InIKRig->GetPathName());
+		}
+		const FSoftObjectPath MeshPath = InSkeletalMesh ? FSoftObjectPath(InSkeletalMesh) : InIKRig->PreviewSkeletalMesh.ToSoftObjectPath();
+		if (HiddenAssets.IsEmpty() && !UE::IKRigEditor::Private::IsAssetVisible(MeshPath))
+		{
+			HiddenAssets.Add(MeshPath.ToString());
+		}
+		if (!CheckNoHiddenAssets(FunctionName, HiddenAssets))
+		{
+			return FAnimPose();
+		}
 	}
 
 	USkeletalMesh* Mesh = InSkeletalMesh ? InSkeletalMesh : InIKRig->GetPreviewMesh();

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/IKRetargeter.h"
+#include "IKRigLogger.h"
 
 #include "IKRigObjectVersion.h"
 #include "Retargeter/IKRetargetOps.h"
@@ -282,7 +283,7 @@ void UIKRetargeter::PostLoadOldOpsToNewStructOps()
 		}
 		else
 		{
-			UE_LOGF(LogTemp, Warning, "IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %ls", *DeprecatedOp->GetName());
+			UE_LOGF(LogIKRig, Warning, "IK Retargeter: unable to load old UObject-based op type. Conversion failed for type:  %ls", *DeprecatedOp->GetName());
 		}
 	}
 	
@@ -810,7 +811,7 @@ void UIKRetargeter::PostLoadSplitOps()
 					// Add the new ops
 					OpsToAdd.Append(MoveTemp(NewOps));
 
-					UE_LOGF(LogTemp, Log, "IK Retargeter: Op %ls split into %d new ops during PostLoad", *Op->GetName().ToString(), NewOps.Num());
+					UE_LOGF(LogIKRig, Log, "IK Retargeter: Op %ls split into %d new ops during PostLoad", *Op->GetName().ToString(), NewOps.Num());
 				}
 			}
 		}

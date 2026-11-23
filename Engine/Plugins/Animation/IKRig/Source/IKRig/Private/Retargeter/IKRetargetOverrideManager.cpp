@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Retargeter/IKRetargetOverrideManager.h"
+#include "IKRigLogger.h"
 
 #include "StructUtils/PropertyBag.h"
 #include "Retargeter/IKRetargetProcessor.h"
@@ -345,7 +346,7 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 		return;
 	}
 
-	UE_LOGF(LogTemp, Warning, "=== Dumping FInstancedPropertyBag ===");
+	UE_LOGF(LogIKRig, Warning, "=== Dumping FInstancedPropertyBag ===");
 	for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
 	{
 		if (FProperty* Prop = BagStruct->FindPropertyByName(Desc.Name))
@@ -353,10 +354,10 @@ void FIKRetargetRuntimeOverrideManager::DebugPrintVariables(FInstancedPropertyBa
 			const void* ValuePtr = Prop->ContainerPtrToValuePtr<void>(ContainerMemory);
 			FString ExportedValueStr;
 			Prop->ExportTextItem_Direct(ExportedValueStr, ValuePtr, nullptr, nullptr, PPF_None);
-			UE_LOGF(LogTemp, Warning, "  [%ls] %ls : %ls", *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
+			UE_LOGF(LogIKRig, Warning, "  [%ls] %ls : %ls", *Prop->GetCPPType(), *Desc.Name.ToString(), *ExportedValueStr);
 		}
 	}
-	UE_LOGF(LogTemp, Warning, "=====================================");
+	UE_LOGF(LogIKRig, Warning, "=====================================");
 }
 
 void FIKRetargetRuntimeOverrideManager::UpdateCachedValues(FIKRetargetProcessor& Processor)

@@ -46,7 +46,7 @@ namespace UE::IKRigEditor::Tests
 			TEXT("BindPropertyOverrideToVariable: "), TEXT("ClearPropertyOverrideBinding: "), TEXT("GetCurveBoundToPropertyOverride: "),
 			TEXT("GetVariableBoundToPropertyOverride: "), TEXT("DeleteVariable: "), TEXT("RenameVariable: "), TEXT("GetVariableValueType: "),
 			TEXT("GetVariableValueTypeObject: "), TEXT("SetVariableValueType: "), TEXT("GetVariableDefaultValue: "), TEXT("SetVariableDefaultValue: "),
-			TEXT("MoveRetargetOpInStack: "), TEXT("AutoMapChains: "),
+			TEXT("MoveRetargetOpInStack: "), TEXT("AutoMapChains: "), TEXT("SetRetargetPoseBoneRotationOffset: "), TEXT("SetRetargetPoseRootOffset: "),
 		};
 		for (const TCHAR* Warning : Warnings)
 		{
@@ -1623,6 +1623,139 @@ bool FIKRetargeterVariableContainerTypeTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("Undo makes the variable a single name again"), CastField<FNameProperty>(Controller->GetVariableProperty(Names)) != nullptr);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterNewOverrideSetOrderTest, "Animation.IKRig.Scripting.Retargeter.NewOverrideSetsTakeTheNextPlace", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterNewOverrideSetOrderTest, "Animation.IKRig.Scripting.Retargeter.NewOverrideSetsTakeTheNextPlace", TEXT("[Retargeting]"))
+
+bool FIKRetargeterNewOverrideSetOrderTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	const UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+	const auto GetOrder = [Retargeter](const FName InSetName)
+	{
+		const FRetargetOverrideSet* Set = Retargeter->GetOverrideSets().Find(InSetName);
+		return Set ? Set->DisplayOrder : INDEX_NONE;
+	};
+
+	// a new set comes after the sets at the root, and the first one is at 0, as the sets the controller renumbers are
+	const FName First = Controller->AddNewRetargetOverrideSet(TEXT("First"));
+	TestEqual(TEXT("The first set is at 0"), GetOrder(First), 0);
+	const FName Second = Controller->AddNewRetargetOverrideSet(TEXT("Second"));
+	TestEqual(TEXT("The second set is at 1"), GetOrder(Second), 1);
+
+	// a duplicate comes after its siblings: the only child's duplicate is at 1, the child at 0
+	const FName Child = Controller->AddNewRetargetOverrideSet(TEXT("Child"));
+	TestTrue(TEXT("The child gets its parent"), Controller->SetParentOverrideSet(Child, First));
+	const FName ChildCopy = Controller->DuplicateRetargetOverrideSet(Child);
+	TestEqual(TEXT("The child's duplicate is under the same parent"), Controller->GetParentOverrideSet(ChildCopy), First);
+	TestEqual(TEXT("The child's duplicate comes after it"), GetOrder(ChildCopy), GetOrder(Child) + 1);
+
+	// a set given a parent keeps the order it was added with (after First and Second at the root: 2), and its duplicate comes right after it
+	const FName Only = Controller->AddNewRetargetOverrideSet(TEXT("Only"));
+	TestTrue(TEXT("The set gets its parent"), Controller->SetParentOverrideSet(Only, Second));
+	TestEqual(TEXT("A set alone under its parent keeps the place it was given"), GetOrder(Only), 2);
+	const FName OnlyCopy = Controller->DuplicateRetargetOverrideSet(Only);
+	TestEqual(TEXT("Its duplicate comes right after it"), GetOrder(OnlyCopy), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterSetPoseByNameTest, "Animation.IKRig.Scripting.Retargeter.RetargetPoseSettersChangeTheNamedPose", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterSetPoseByNameTest, "Animation.IKRig.Scripting.Retargeter.RetargetPoseSettersChangeTheNamedPose", TEXT("[Retargeting]"))
+
+bool FIKRetargeterSetPoseByNameTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller)
+	{
+		return false;
+	}
+
+	// a pose that is not the current one: the setters change it, and an edit made through them persists (GetRetargetPoses gives Python a copy)
+	const FName Pose = Controller->CreateRetargetPose(TEXT("Authored"), ERetargetSourceOrTarget::Target);
+	Controller->SetCurrentRetargetPose(UIKRetargeter::GetDefaultPoseName(), ERetargetSourceOrTarget::Target);
+	const FQuat SpineOffset(FVector::XAxisVector, UE_DOUBLE_HALF_PI);
+	const FVector RootOffset(0.0, 0.0, 12.5);
+	FString Raised = CaptureScriptErrors([&]()
+	{
+		TestTrue(TEXT("The spine offset is set in the named pose"), Controller->SetRetargetPoseBoneRotationOffset(Pose, TEXT("Spine"), SpineOffset, ERetargetSourceOrTarget::Target));
+		TestTrue(TEXT("The root offset is set in the named pose"), Controller->SetRetargetPoseRootOffset(Pose, RootOffset, ERetargetSourceOrTarget::Target));
+	});
+	TestRaisedNothing(*this, TEXT("Setting a pose that exists raises nothing"), Raised);
+	TestTrue(TEXT("The spine offset persists"), Controller->GetRetargetPoseBoneRotationOffsets(Pose, ERetargetSourceOrTarget::Target).FindRef(TEXT("Spine")).Equals(SpineOffset, UE_KINDA_SMALL_NUMBER));
+	TestTrue(TEXT("The root offset persists"), Controller->GetRetargetPoseRootOffset(Pose, ERetargetSourceOrTarget::Target).Equals(RootOffset));
+	TestEqual(TEXT("The current pose is still the default pose"), Controller->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target), UIKRetargeter::GetDefaultPoseName());
+	const TMap<FName, FQuat> DefaultOffsets = Controller->GetRetargetPoseBoneRotationOffsets(UIKRetargeter::GetDefaultPoseName(), ERetargetSourceOrTarget::Target);
+	const FQuat* DefaultSpine = DefaultOffsets.Find(TEXT("Spine"));
+	TestTrue(TEXT("The default pose is unchanged"), !DefaultSpine || DefaultSpine->Equals(FQuat::Identity));
+
+	// refusals change nothing
+	bool bSet = true;
+	Raised = CaptureScriptErrors([&]() { bSet = Controller->SetRetargetPoseBoneRotationOffset(TEXT("NoSuchPose"), TEXT("Spine"), FQuat::Identity, ERetargetSourceOrTarget::Target); });
+	TestFalse(TEXT("An unknown pose is refused"), bSet);
+	TestTrue(TEXT("The refusal names the function"), Raised.Contains(TEXT("SetRetargetPoseBoneRotationOffset")) && Raised.Contains(TEXT("does not exist")));
+	bSet = true;
+	Raised = CaptureScriptErrors([&]() { bSet = Controller->SetRetargetPoseBoneRotationOffset(Pose, TEXT("NoSuchBone"), FQuat::Identity, ERetargetSourceOrTarget::Target); });
+	TestFalse(TEXT("A bone the preview mesh does not have is refused"), bSet);
+	TestTrue(TEXT("The refusal names the bone"), Raised.Contains(TEXT("NoSuchBone")));
+	bSet = true;
+	Raised = CaptureScriptErrors([&]() { bSet = Controller->SetRetargetPoseBoneRotationOffset(Pose, NAME_None, FQuat::Identity, ERetargetSourceOrTarget::Target); });
+	TestFalse(TEXT("No bone is refused"), bSet);
+	bSet = true;
+	Raised = CaptureScriptErrors([&]() { bSet = Controller->SetRetargetPoseRootOffset(Pose, FVector::ZeroVector, ERetargetSourceOrTarget::Source); });
+	TestFalse(TEXT("A pose on the other side is refused"), bSet);
+	TestTrue(TEXT("The refusal names the function"), Raised.Contains(TEXT("SetRetargetPoseRootOffset")));
+	TestTrue(TEXT("The refused calls left the spine offset"), Controller->GetRetargetPoseBoneRotationOffsets(Pose, ERetargetSourceOrTarget::Target).FindRef(TEXT("Spine")).Equals(SpineOffset, UE_KINDA_SMALL_NUMBER));
+	TestTrue(TEXT("The refused calls left the root offset"), Controller->GetRetargetPoseRootOffset(Pose, ERetargetSourceOrTarget::Target).Equals(RootOffset));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIKRetargeterOpEntryWithoutTypeTest, "Animation.IKRig.Scripting.Retargeter.FindsOpsPastAnEntryWithoutAType", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FIKRetargeterOpEntryWithoutTypeTest, "Animation.IKRig.Scripting.Retargeter.FindsOpsPastAnEntryWithoutAType", TEXT("[Retargeting]"))
+
+bool FIKRetargeterOpEntryWithoutTypeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::IKRigEditor::Tests;
+	ExpectRefusalWarnings(*this);
+	ExpectRetargeterControllerWarnings(*this);
+
+	FRetargeterWithChains Fixture;
+	UIKRetargeterController* Controller = Fixture.Controller;
+	UIKRetargeter* Retargeter = Fixture.Retargeter.Get();
+	if (!TestNotNull(TEXT("Retargeter controller"), Controller) || !Controller || !TestNotNull(TEXT("Retargeter"), Retargeter) || !Retargeter)
+	{
+		return false;
+	}
+
+	// an entry whose op type is no longer available (its plugin was turned off, say) loads as an empty instanced struct, ahead of a real op
+	const FArrayProperty* OpsProperty = FindFProperty<FArrayProperty>(UIKRetargeter::StaticClass(), TEXT("RetargetOps"));
+	if (!TestNotNull(TEXT("The retargeter's op stack property"), OpsProperty) || !OpsProperty)
+	{
+		return false;
+	}
+	const int32 PelvisIndex = Controller->AddRetargetOp(FIKRetargetPelvisMotionOp::StaticStruct());
+	const FName PelvisName = Controller->GetOpName(PelvisIndex);
+	TArray<FInstancedStruct>& Ops = *OpsProperty->ContainerPtrToValuePtr<TArray<FInstancedStruct>>(Retargeter);
+	Ops.Insert(FInstancedStruct(), 0);
+
+	TestEqual(TEXT("An op past the empty entry is found by name"), Controller->GetIndexOfOpByName(PelvisName), PelvisIndex + 1);
+	TestEqual(TEXT("A name no op has is not found, and the empty entry is skipped"), Controller->GetIndexOfOpByName(TEXT("NoSuchOp")), INDEX_NONE);
+	Ops.RemoveAt(0);
 	return true;
 }
 
