@@ -572,6 +572,27 @@ bool URigVMPin::IsDefinedAsConstant() const
 	return bIsConstant;
 }
 
+bool URigVMPin::IsWritableReference() const
+{
+	if (IsDefinedAsConstant())
+	{
+		return false;
+	}
+
+	if (GetDirection() == ERigVMPinDirection::IO)
+	{
+		return true;
+	}
+	if (!IsDefinedAsInputVariable())
+	{
+		return false;
+	}
+
+	// Only a call to a pure function can't write its input variables.
+	const URigVMFunctionReferenceNode* FunctionReferenceNode = Cast<URigVMFunctionReferenceNode>(GetNode());
+	return FunctionReferenceNode == nullptr || FunctionReferenceNode->GetReferencedFunctionHeader().IsMutable();
+}
+
 bool URigVMPin::IsDefinedAsInputVariable() const
 {
 	if (!IsRootPin())
@@ -2977,19 +2998,10 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 			{
 				TargetNode = TargetPin->GetNode();
 
-				// If the target pin is const, the connection is fine.
-				// However, whether this target is an IO pin or an input variable pin — both represent
-				// mutable references that a pure function must not be allowed to write through.
-				const bool bIsIOPin = (TargetPin->GetDirection() == ERigVMPinDirection::IO);
+				// Only a writable reference lets the target write through to the source. Const pins and the input
+				// variable pins of a call to a pure function only read it, so any source may connect.
 				const bool bIsInputVariablePin = TargetPin->IsDefinedAsInputVariable();
-				const bool bIsConstPin = TargetPin->IsDefinedAsConstant();
-				
-				if (bIsConstPin)
-				{
-					continue;
-				}
-
-				if (bIsIOPin || bIsInputVariablePin)
+				if (TargetPin->IsWritableReference())
 				{
 					// Build a human-readable label for the target pin kind used in failure messages
 					const TCHAR* TargetPinKind = bIsInputVariablePin ? TEXT("input variable") : TEXT("IO");
