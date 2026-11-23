@@ -392,7 +392,7 @@ void FOverridableManager::NotifyPropertyChange(const EPropertyNotificationType N
 #endif // WITH_EDITORONLY_DATA
 }
 
-EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(TNotNull<UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode)
+EOverriddenPropertyOperation FOverridableManager::GetOverriddenPropertyOperation(TNotNull<const UObject*> Object, FPropertyVisitorPath::Iterator PropertyIterator, bool* bOutInheritedOperation, const FOverriddenPropertyNode** OutEndNode)
 {
 	if (bOutInheritedOperation)
 	{
