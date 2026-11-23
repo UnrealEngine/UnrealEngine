@@ -38,7 +38,15 @@ struct FFindSessionsHelper : public FAsyncTestStep
 				{
 					if (!HelperParams.ExpectedError.IsSet())
 					{
-						REQUIRE_OP(Result);
+						// CHECK, not REQUIRE: this runs inside the sessions implementation's TFuture continuations, and a failed REQUIRE would
+						// throw through them and abort the process. A failed search still fails the test; no later step reads its result,
+						// so the step completes and the test runs its remaining steps (LeaveSession, logout).
+						CHECK_OP(Result);
+						if (!Result.IsOk())
+						{
+							Promise->SetValue(true);
+							return;
+						}
 
 						if (ExpecetedSessionsFound.IsSet())
 						{

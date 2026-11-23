@@ -13,6 +13,8 @@
 #define SESSIONS_TAG "[suite_sessions]"
 #define EG_SESSIONS_FINDSESSIONS_TAG SESSIONS_TAG "[findsessions]"
 #define EG_SESSIONS_FINDSESSIONSEOS_TAG SESSIONS_TAG "[findsessions][.EOS]"
+// Cases that need a FindSessions search to succeed (with Null: a LAN broadcast), so platforms without one can disable just these
+#define EG_SESSIONS_FINDSESSIONS_SEARCH_TAG EG_SESSIONS_FINDSESSIONS_TAG "[findsessions_search]"
 #define SESSIONS_TEST_CASE(x, ...) ONLINE_TEST_CASE(x, SESSIONS_TAG __VA_ARGS__)
 
 SESSIONS_TEST_CASE("If I call FindSessions with an invalid account id, I get an error", EG_SESSIONS_FINDSESSIONS_TAG)
@@ -133,7 +135,7 @@ SESSIONS_TEST_CASE("If I call FindSessions with an empty search filter key, I ge
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for that user, I get an error", EG_SESSIONS_FINDSESSIONS_TAG)
+SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for that user, I get an error", EG_SESSIONS_FINDSESSIONS_SEARCH_TAG)
 {
 #if ONLINETESTS_USEEXTERNAUTH
 	ReturnAccounts();
@@ -193,6 +195,8 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 			{
 				ISessionsPtr SessionsInterface = OnlineServices->GetSessionsInterface();
 
+				// Both callbacks CHECK, not REQUIRE: they run inside the sessions implementation's TFuture continuations, and a failed
+				// REQUIRE would throw through them and abort the process. A failed check still fails the test, which then runs LeaveSession.
 				SessionsInterface->FindSessions(MoveTemp(*FindFirstSessionsHelperParams.OpParams))
 					.OnComplete([Promise = MoveTemp(Promise)](const TOnlineResult<FFindSessions>& Result)
 						{
@@ -204,7 +208,10 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 					.OnComplete([&FindSecondSessionsHelperParams](const TOnlineResult<FFindSessions>& Result)
 						{
 							CHECK(Result.IsError());
-							REQUIRE(Result.GetErrorValue() == FindSecondSessionsHelperParams.ExpectedError->GetErrorValue());
+							if (Result.IsError())
+							{
+								CHECK(Result.GetErrorValue() == FindSecondSessionsHelperParams.ExpectedError->GetErrorValue());
+							}
 						});
 			})
 		.EmplaceStep<FLeaveSessionHelper>(MoveTemp(LeaveSessionHelperParams));
@@ -212,7 +219,7 @@ SESSIONS_TEST_CASE("If I call FindSessions while a search is already running for
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an empty list if no sessions are found", EG_SESSIONS_FINDSESSIONS_TAG)
+SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an empty list if no sessions are found", EG_SESSIONS_FINDSESSIONS_SEARCH_TAG)
 {
 	FAccountId AccountId;
 
@@ -232,7 +239,7 @@ SESSIONS_TEST_CASE("If I call FindSessions with valid information, I can get an 
 	RunToCompletion();
 }
 
-SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will still not find sessions which JoinPolicy is not public", EG_SESSIONS_FINDSESSIONS_TAG)
+SESSIONS_TEST_CASE("If I call FindSessions with valid information, I will still not find sessions which JoinPolicy is not public", EG_SESSIONS_FINDSESSIONS_SEARCH_TAG)
 {
 #if ONLINETESTS_USEEXTERNAUTH
 	ReturnAccounts();
