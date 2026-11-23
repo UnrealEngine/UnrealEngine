@@ -508,7 +508,7 @@ namespace uba
 					{
 						const auto& path = logIndex.GetDep(de.depOffset + k);
 						const u64* t = getInputMtime(path.key);
-						if (inputIsClean(path.key, t))
+						if (t && inputIsClean(path.key, t))
 							continue;
 						++dbgReason[5];
 						if (explain || dbgReason[5] <= 3)

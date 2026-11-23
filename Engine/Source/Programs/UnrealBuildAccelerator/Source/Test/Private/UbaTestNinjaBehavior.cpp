@@ -422,6 +422,21 @@ namespace uba
 		return f.Write(".ninja_deps", StringView((const char*)data, u32(writer.GetPosition())));
 	}
 
+	UBA_TEST(NinjaBehavior, RemovedDiscoveredInput)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			CHECK_TRUE(f.Write("header", TCV("present")));
+			CHECK_TRUE(f.Write("render.sh", TCV("if test -f header; then cat header; else printf removed; fi > result\n")));
+			CHECK_TRUE(f.Write("build.ninja", TCV("rule render\n  command = sh render.sh\nbuild result: render render.sh\nbuild all: phony result\n")));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "result", "present") && CheckNinjaNoop(f));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV("header")).data));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "result", "removed") && CheckNinjaNoop(f));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, EpochFreshness)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
