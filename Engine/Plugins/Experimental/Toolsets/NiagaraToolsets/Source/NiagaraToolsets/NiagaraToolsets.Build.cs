@@ -41,6 +41,7 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new[]
 					{
+						"AsyncFunctionResultEditor",
 						"UnrealEd",
 						"StructUtilsEditor",
 					}

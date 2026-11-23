@@ -21,6 +21,7 @@ public class EditorToolset : ModuleRules
 				"AssetRegistry",
 				"AssetTools",
 				"AsyncFunctionResult",
+				"AsyncFunctionResultEditor",
 				"AudioEditor",
 				"BlueprintEditorLibrary",
 				"BlueprintGraph",
