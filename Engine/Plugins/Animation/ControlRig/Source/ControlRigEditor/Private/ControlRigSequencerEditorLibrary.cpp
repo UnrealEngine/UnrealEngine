@@ -9056,6 +9056,44 @@ void UControlRigSequencerEditorLibrary::SelectControlRigPoseClipboardControls(bo
 	EditMode->SelectPose(bMirror, 0);
 }
 
+bool UControlRigSequencerEditorLibrary::HasControlRigWorldPoseInClipboard()
+{
+	const FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("HasControlRigWorldPoseInClipboard"));
+	return EditMode && EditMode->HasStoredWorldPose(0);
+}
+
+void UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard(bool bRelative)
+{
+	using namespace UE::ControlRigEditor::SequencerLibraryScripting;
+	static const TCHAR* FunctionName = TEXT("PasteControlRigWorldPoseFromClipboard");
+	FControlRigEditMode* EditMode = RequireAnimationMode(FunctionName);
+	if (!EditMode)
+	{
+		return;
+	}
+	if (!EditMode->HasStoredWorldPose(0))
+	{
+		RaiseError(FString::Printf(TEXT("%s: The world pose clipboard is empty; save a pose first"), FunctionName));
+		return;
+	}
+	if (bRelative)
+	{
+		if (!EditMode->CanPasteWorldPoseRelative(0))
+		{
+			RaiseError(FString::Printf(TEXT("%s: No control is selected to paste relative to"), FunctionName));
+			return;
+		}
+		EditMode->PasteSelectedWorldPoseRelative(0);
+		return;
+	}
+	if (!EditMode->HasPoseTarget())
+	{
+		RaiseError(FString::Printf(TEXT("%s: No control or Control Rig actor is selected"), FunctionName));
+		return;
+	}
+	EditMode->PasteSelectedWorldPose(0);
+}
+
 void UControlRigSequencerEditorLibrary::SelectAllControlRigControls(bool bAlreadySelected)
 {
 	FControlRigEditMode* EditMode = UE::ControlRigEditor::SequencerLibraryScripting::RequireAnimationMode(TEXT("SelectAllControlRigControls"));

@@ -23,6 +23,7 @@
 #include "ControlRigEditModeUtil.h"
 #include "Sequencer/EditModeAnimationUtil.h"
 #include "Tools/ControlRigPoseController.h"
+#include "Tools/ControlRigWorldPose.h"
 
 #include "ControlRigEditMode.generated.h"
 
@@ -386,23 +387,45 @@ public:
 
 	//for the following pose functions we only support one pose(PoseNum = 0)
 	//but may support more later
-	/** Save a pose of selected controls*/
+	/** Save a pose of selected controls, or with keys selected, one pose of the keyed controls per selected key frame; also saves the world pose*/
 	UE_API void SavePose(int32 PoseNum = 0);
 
-	/** Save a pose of every control on the rig indicated by the current selection*/
+	/** Save the whole pose, both local and world, of the rigs indicated by the current selection, or with keys selected, one per selected key frame*/
 	UE_API void SaveWholePose(int32 PoseNum = 0);
 
 	/** True when a pose has been saved (index 0 for now) and is available to paste. */
 	UE_API bool HasStoredPose(int32 PoseNum = 0) const;
 
+	/** Paste the saved world-space pose onto the selected controls (the whole pose with the bound actor selected): keyed from the current time when saved from keys, else onto selected keys or the current time. */
+	UE_API void PasteSelectedWorldPose(int32 PoseNum = 0);
+
+	/** Paste Selected World Pose, keeping the selected controls' saved offset from the last selected control (not pasted) at every pasted frame. */
+	UE_API void PasteSelectedWorldPoseRelative(int32 PoseNum = 0);
+
+	/** True when a world-space pose has been saved (index 0 for now) and is available to paste. */
+	UE_API bool HasStoredWorldPose(int32 PoseNum = 0) const;
+
+	/** True when a world-space pose has been saved and a selected control can anchor a relative paste. */
+	UE_API bool CanPasteWorldPoseRelative(int32 PoseNum = 0);
+
+	/** True when the pose operations have a target: selected controls, or else a selected actor or component bound to a Control Rig. */
+	UE_API bool HasPoseTarget();
+
 	/** Select controls in saved pose*/
 	UE_API void SelectPose(bool bDoMirror, int32 PoseNum = 0 );
 
-	/** Paste saved pose */
+	/** Paste saved pose; a pose saved from keys is keyed from the current time, keeping the saved key spacing */
 	UE_API void PastePose(bool bDoMirror, int32 PoseNum = 0);
 
 	/** Opens up the space picker widget */
 	UE_API void OpenSpacePickerWidget();
+
+	/**
+	 * True when the Tab menu has something to show: selected controls or a selected bound actor or component (which
+	 * Blueprint utility actions also need), or entries added through OnExtendTabMenu. Otherwise Tab opens nothing.
+	 * It runs every OnExtendTabMenu extension, so call it once rather than every frame.
+	 */
+	UE_API bool CanOpenTabMenu();
 
 	/** Reset Transforms to Default(which may not be zero if initial values are present*/
 	UE_API void ZeroTransforms(bool bSelectionOnly, bool bIncludeChannels = true, UControlRig* InControlRig = nullptr);
@@ -818,6 +841,9 @@ private:
 
 	//poses used by the hotkeys (an array internally, so multiple stored poses can be supported)
 	FControlRigPoseController StoredPose;
+
+	//world-space pose buffer for the Save/Paste Selected World Pose actions
+	FControlRigWorldPoseController StoredWorldPose;
 	
 	TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 	UE_API FRotationContext& GetRotationContext() const;

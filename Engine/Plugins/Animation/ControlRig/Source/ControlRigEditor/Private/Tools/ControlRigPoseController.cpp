@@ -40,7 +40,7 @@ void FControlRigPoseController::SavePose(UControlRig* InControlRig, bool bUseAll
 
 void FControlRigPoseController::PastePose(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, const TSet<FName>* InSelectedControls)
 {
-	PasteAllEntries(InControlRig, bDoKey, bDoMirror, bDoAdditive, FFrameRate(), InSelectedControls);
+	PasteAllEntries(InControlRig, bDoKey, bDoMirror, bDoAdditive, FFrameRate(), InSelectedControls, /*bSetupUndo*/true);
 }
 
 void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool bDoMirror, bool bClearSelection)
@@ -58,7 +58,14 @@ void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool b
 		InControlRig->ClearControlSelection(bUndo);
 	}
 
-	const TArray<FName> Controls = Entries[0].Pose.GetControlNames();
+	TArray<FName> Controls;
+	for (const FControlRigPoseAtFrame& Entry : Entries)
+	{
+		for (const FName& Name : Entry.Pose.GetControlNames())
+		{
+			Controls.AddUnique(Name);
+		}
+	}
 	FControlRigControlPose TempPose;
 	if (bDoMirror)
 	{
@@ -84,6 +91,143 @@ void FControlRigPoseController::SelectControls(UControlRig* InControlRig, bool b
 			InControlRig->SelectControl(Name, bSelect, bUndo);
 		}
 	}
+}
+
+void FControlRigPoseController::SavePoseOnKeys(UControlRig* InControlRig, const TSharedPtr<ISequencer>& InSequencer, const FControlRigSelectedKeysResult& InKeys, bool bUseAll)
+{
+	const TMap<FFrameNumber, TMap<FName, EControlRigContextChannelToKey>>* Frames = InKeys.RigToFrameToControlMask.Find(InControlRig);
+	if (!InControlRig || !InSequencer.IsValid() || !Frames || Frames->Num() == 0)
+	{
+		return;
+	}
+	Reset();
+
+	TArray<FFrameNumber> SortedFrames;
+	Frames->GenerateKeyArray(SortedFrames);
+	SortedFrames.Sort();
+
+	{
+		//suppress per-frame broadcasts, gizmo/pose refresh and spawnable churn while sampling, as MirrorControlsOnKeys does
+		FControlRigEditMode::FTurnOffPosePoseUpdate TurnOffPoseUpdate;
+		FAllSpawnableRestoreState SpawnableRestoreState(InSequencer->GetSharedPlaybackState());
+		TSharedPtr<ISequencer> SequencerForBaking = InSequencer;
+		UE::Sequencer::FSequencerBakingSetupRestore BakingSetupRestore(SequencerForBaking);
+		InSequencer->EnterSilentMode();
+		ON_SCOPE_EXIT{ InSequencer->ExitSilentMode(); };
+
+		bool bFirstFrame = true;
+		for (const FFrameNumber& Frame : SortedFrames)
+		{
+			const TMap<FName, EControlRigContextChannelToKey>& ControlMasks = Frames->FindChecked(Frame);
+			UE::AIE::FEvalHelpers::EvaluateControlRigAtFrame(InSequencer.Get(), InControlRig, Frame, /*bDoubleEvaluate*/bFirstFrame);
+			bFirstFrame = false;
+
+			const int32 EntryIndex = AddEntry(Frame);
+			if (bUseAll)
+			{
+				SaveEntryPose(EntryIndex, InControlRig, /*bUseAll*/true);
+			}
+			else
+			{
+				TSet<FName> KeyedControls;
+				ControlMasks.GetKeys(KeyedControls);
+				SaveEntryPose(EntryIndex, InControlRig, KeyedControls);
+			}
+			if (Entries[EntryIndex].Pose.CopyOfControls.Num() == 0)
+			{
+				Entries.RemoveAt(EntryIndex);
+				continue;
+			}
+
+			//keyed controls keep their selected channels; the other controls of a whole save key every channel
+			for (const FName& ControlName : Entries[EntryIndex].Pose.GetControlNames())
+			{
+				const EControlRigContextChannelToKey* KeyedMask = ControlMasks.Find(ControlName);
+				SetEntryChannelMask(EntryIndex, ControlName, KeyedMask ? *KeyedMask : EControlRigContextChannelToKey::AllTransform);
+			}
+		}
+	}
+
+	//sampling never moved the playhead; refresh the rig at the current time
+	InSequencer->ForceEvaluate();
+}
+
+void FControlRigPoseController::PasteEntriesFromCurrentTime(UControlRig* InControlRig, const TSharedPtr<ISequencer>& InSequencer, bool bDoMirror, const TSet<FName>* InSelectedControls)
+{
+	if (!InControlRig || !InSequencer.IsValid() || !HasFramedEntries())
+	{
+		return;
+	}
+
+	const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+	const FFrameNumber CurrentFrame = InSequencer->GetLocalTime().Time.FrameNumber;
+	FFrameNumber EarliestFrame = Entries[0].Frame.GetValue();
+	TArray<FName> SavedControls;
+	for (const FControlRigPoseAtFrame& Entry : Entries)
+	{
+		if (Entry.Frame.IsSet() && Entry.Frame.GetValue() < EarliestFrame)
+		{
+			EarliestFrame = Entry.Frame.GetValue();
+		}
+		for (const FName& Name : Entry.Pose.GetControlNames())
+		{
+			SavedControls.AddUnique(Name);
+		}
+	}
+
+	//saved control -> the control it pastes onto (its mirror counterpart when mirroring)
+	TMap<FName, FName> TargetNames;
+	if (bDoMirror)
+	{
+		BuildMirrorNameMap(InControlRig, SavedControls, TargetNames);
+	}
+
+	{
+		//suppress per-frame broadcasts, gizmo/pose refresh and spawnable churn while writing many frames, as MirrorControlsOnKeys does
+		FControlRigEditMode::FTurnOffPosePoseUpdate TurnOffPoseUpdate;
+		FAllSpawnableRestoreState SpawnableRestoreState(InSequencer->GetSharedPlaybackState());
+		TSharedPtr<ISequencer> SequencerForBaking = InSequencer;
+		UE::Sequencer::FSequencerBakingSetupRestore BakingSetupRestore(SequencerForBaking);
+		InSequencer->EnterSilentMode();
+		ON_SCOPE_EXIT{ InSequencer->ExitSilentMode(); };
+
+		bool bFirstFrame = true;
+		for (const FControlRigPoseAtFrame& Entry : Entries)
+		{
+			if (!Entry.Frame.IsSet())
+			{
+				continue;
+			}
+
+			//the entry retargeted to its offset frame, keying only the recorded channels of the controls the paste targets
+			FControlRigPoseAtFrame DestEntry;
+			DestEntry.Frame = CurrentFrame + (Entry.Frame.GetValue() - EarliestFrame);
+			for (const TPair<FName, EControlRigContextChannelToKey>& ControlMask : Entry.ChannelMask)
+			{
+				const FName TargetName = bDoMirror ? TargetNames.FindRef(ControlMask.Key) : ControlMask.Key;
+				const bool bIsTarget = InSelectedControls
+					? (InSelectedControls->IsEmpty() || InSelectedControls->Contains(TargetName))
+					: InControlRig->IsControlSelected(TargetName);
+				if (TargetName != NAME_None && bIsTarget)
+				{
+					DestEntry.ChannelMask.FindOrAdd(TargetName, EControlRigContextChannelToKey::None) |= ControlMask.Value;
+				}
+			}
+			if (DestEntry.ChannelMask.IsEmpty())
+			{
+				continue;
+			}
+			DestEntry.Pose = Entry.Pose;
+
+			//evaluate the rig at the destination frame, then paste and key the entry there
+			UE::AIE::FEvalHelpers::EvaluateControlRigAtFrame(InSequencer.Get(), InControlRig, DestEntry.Frame.GetValue(), /*bDoubleEvaluate*/bFirstFrame);
+			bFirstFrame = false;
+			PasteEntry(DestEntry, InControlRig, /*bDoKey*/true, bDoMirror, TickResolution, nullptr, /*bSetupUndo*/true);
+		}
+	}
+
+	//sampling never moved the playhead; refresh the rig at the current time
+	InSequencer->ForceEvaluate();
 }
 
 int32 FControlRigPoseController::AddEntry(const TOptional<FFrameNumber>& InFrame)
@@ -121,7 +265,8 @@ void FControlRigPoseController::SetEntryChannelMask(int32 EntryIndex, const FNam
 	Existing |= Mask;
 }
 
-void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls)
+void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool bDoKey, bool bDoMirror, bool bDoAdditive, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls,
+	bool bSetupUndo)
 {
 	if (!InControlRig)
 	{
@@ -132,7 +277,7 @@ void FControlRigPoseController::PasteAllEntries(UControlRig* InControlRig, bool 
 	{
 		if (bDoAdditive == false)
 		{
-			PasteEntry(Entry, InControlRig, bDoKey, bDoMirror, InTickResolution, InSelectedControls);
+			PasteEntry(Entry, InControlRig, bDoKey, bDoMirror, InTickResolution, InSelectedControls, bSetupUndo);
 		}
 		else
 		{
@@ -162,18 +307,20 @@ void FControlRigPoseController::BuildMirrorNameMap(UControlRig* InControlRig, co
 	}
 }
 
-void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls)
+void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoKey, bool bDoMirror, FFrameRate InTickResolution, const TSet<FName>* InSelectedControls,
+	bool bSetupUndo)
 {
 	//fast path for mirror-on-keys entries (a channel mask + a real key time + a live track editor): apply the pose
 	//with keying suppressed, then key the whole frame in one batched pass instead of per-control - see PasteEntryBatched
 	if (bDoKey && Entry.ChannelMask.Num() > 0 && Entry.Frame.IsSet() && FControlRigParameterTrackEditor::CurrentEditor != nullptr)
 	{
-		PasteEntryBatched(Entry, InControlRig, bDoMirror, InTickResolution);
+		PasteEntryBatched(Entry, InControlRig, bDoMirror, InTickResolution, bSetupUndo);
 		return;
 	}
 
 	FControlRigPastePoseContext PasteContext;
 	PasteContext.SharedMirrorTable = &MirrorTable;
+	PasteContext.bSetupUndo = bSetupUndo;
 	if (Entry.ChannelMask.Num() > 0)
 	{
 		PasteContext.ChannelMask = &Entry.ChannelMask;
@@ -194,7 +341,7 @@ void FControlRigPoseController::PasteEntry(FControlRigPoseAtFrame& Entry, UContr
 	Entry.Pose.PastePoseInternal(InControlRig, bDoKey, bDoMirror, Entry.Pose.CopyOfControls, PasteContext);
 }
 
-void FControlRigPoseController::PasteEntryBatched(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoMirror, FFrameRate InTickResolution)
+void FControlRigPoseController::PasteEntryBatched(FControlRigPoseAtFrame& Entry, UControlRig* InControlRig, bool bDoMirror, FFrameRate InTickResolution, bool bSetupUndo)
 {
 	URigHierarchy* Hierarchy = InControlRig->GetHierarchy();
 	if (!Hierarchy)
@@ -202,8 +349,7 @@ void FControlRigPoseController::PasteEntryBatched(FControlRigPoseAtFrame& Entry,
 		return;
 	}
 
-	//the double paste (with an intervening solve) is only needed to resolve parent-dependent values; mirroring only
-	//ever sets the local transform, so a single paste suffices unless a target control is in a non-default space
+	//a non-mirror paste, or a mirror paste onto a control in a non-default space, pastes twice with a solve in between
 	bool bHasSpaceSwitchedTarget = false;
 	for (const TPair<FName, EControlRigContextChannelToKey>& ControlPair : Entry.ChannelMask)
 	{
@@ -220,13 +366,14 @@ void FControlRigPoseController::PasteEntryBatched(FControlRigPoseAtFrame& Entry,
 	PasteContext.SharedMirrorTable = &MirrorTable;
 	PasteContext.ChannelMask = &Entry.ChannelMask;
 	PasteContext.bSuppressAutoKey = true;
+	PasteContext.bSetupUndo = bSetupUndo;
 	if (Entry.Frame.IsSet())
 	{
 		PasteContext.LocalTimeSeconds = (float)InTickResolution.AsSeconds(FFrameTime(Entry.Frame.GetValue()));
 	}
 
 	Entry.Pose.PastePoseInternal(InControlRig, /*bDoKey*/false, bDoMirror, Entry.Pose.CopyOfControls, PasteContext);
-	if (bHasSpaceSwitchedTarget)
+	if (bHasSpaceSwitchedTarget || !bDoMirror)
 	{
 		InControlRig->Evaluate_AnyThread();
 		Entry.Pose.PastePoseInternal(InControlRig, /*bDoKey*/false, bDoMirror, Entry.Pose.CopyOfControls, PasteContext);
@@ -299,7 +446,6 @@ void FControlRigPoseController::MirrorControls(const TArray<UControlRig*>& InAll
 		{
 			return;
 		}
-		ControlRig->Modify();
 		FControlRigPoseController Controller;
 		if (!bMirrorUnselected)
 		{
@@ -392,7 +538,6 @@ void FControlRigPoseController::MirrorControlsOnKeys(const TArray<UControlRig*>&
 			{
 				continue;
 			}
-			ControlRig->Modify();
 
 			//gather all of the rig's parameter sections so tangent copying searches them (a selected key, and the
 			//key the paste writes, can live in any section when layered/additive sections are used)

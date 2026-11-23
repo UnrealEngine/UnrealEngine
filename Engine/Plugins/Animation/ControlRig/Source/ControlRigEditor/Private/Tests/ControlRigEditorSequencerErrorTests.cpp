@@ -103,6 +103,8 @@ bool FControlRigEditorSequencerNoSequencerTest::RunTest(const FString& Parameter
 	ExpectNoAnimationMode(TEXT("HasControlRigPoseInClipboard"), []() { UControlRigSequencerEditorLibrary::HasControlRigPoseInClipboard(); });
 	ExpectNoAnimationMode(TEXT("PasteControlRigPoseFromClipboard"), []() { UControlRigSequencerEditorLibrary::PasteControlRigPoseFromClipboard(false); });
 	ExpectNoAnimationMode(TEXT("SelectControlRigPoseClipboardControls"), []() { UControlRigSequencerEditorLibrary::SelectControlRigPoseClipboardControls(false); });
+	ExpectNoAnimationMode(TEXT("HasControlRigWorldPoseInClipboard"), []() { UControlRigSequencerEditorLibrary::HasControlRigWorldPoseInClipboard(); });
+	ExpectNoAnimationMode(TEXT("PasteControlRigWorldPoseFromClipboard"), []() { UControlRigSequencerEditorLibrary::PasteControlRigWorldPoseFromClipboard(false); });
 	ExpectNoAnimationMode(TEXT("SelectAllControlRigControls"), []() { UControlRigSequencerEditorLibrary::SelectAllControlRigControls(); });
 	ExpectNoAnimationMode(TEXT("SetAnimationModeToolOpen"), []()
 	{

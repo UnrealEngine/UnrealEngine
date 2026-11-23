@@ -2866,8 +2866,10 @@ public:
 	static UE_API void ShowAllSelectionSetActorControls(AActor* Actor);
 
 	/**
-	* Save the pose of the selected controls to Animation Mode's pose clipboard, as Save Pose does; with bWholePose, every control
-	* of the rig with a selected control, or else of the selected bound actor's rig, as Save Whole Pose does.
+	* Save the pose of the selected controls to Animation Mode's pose clipboard, as Save Current Pose does, and the world-space pose of every
+	* control on their rigs to the world pose clipboard. With bWholePose, save every control of the rig with a selected control, or else of the
+	* selected bound actor's rig, to both clipboards, as Save Pose does. With keys selected (Curve Editor first, else Sequencer), save one pose
+	* per selected key frame.
 	* Raises a script error if Animation Mode is not active, or without bWholePose if no control is selected.
 	* @param bWholePose Save every control of the selected controls' rig, or the selected actor's rig, instead of only the selected controls
 	*/
@@ -2882,7 +2884,8 @@ public:
 	static UE_API bool HasControlRigPoseInClipboard();
 
 	/**
-	* Paste the pose in Animation Mode's pose clipboard onto the selected controls, as Paste Pose and Paste Mirror Pose do.
+	* Paste the pose in Animation Mode's pose clipboard onto the selected controls, as Paste Pose and Paste Mirror Pose do. A pose saved
+	* from selected keys is keyed starting at the current time, keeping its key spacing.
 	* Raises a script error if Animation Mode is not active or the clipboard is empty.
 	* @param bMirror Paste each control's mirrored counterpart
 	*/
@@ -2896,6 +2899,27 @@ public:
 	*/
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	static UE_API void SelectControlRigPoseClipboardControls(bool bMirror = false);
+
+	/**
+	* Whether Animation Mode's world pose clipboard holds a saved pose. SaveControlRigPoseToClipboard fills it.
+	* Raises a script error if Animation Mode is not active.
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	static UE_API bool HasControlRigWorldPoseInClipboard();
+
+	/**
+	* Paste the world-space pose in Animation Mode's world pose clipboard, as Paste Selected World Pose does: onto the selected controls, or
+	* with no control selected, onto every saved control of the selected bound actor's rig. Each control goes back to its saved world
+	* transform, making up for any move of the actor since the save. A pose saved from selected keys is keyed starting at the current time,
+	* keeping its key spacing; otherwise the pose is keyed onto the selected keys (Curve Editor first, else Sequencer), or else set at the
+	* current time, keyed when auto-key is on.
+	* With bRelative, as Paste Selected World Pose Relative: each pasted control keeps its saved world offset from the last selected control,
+	* which is not pasted, so select at least one other control first.
+	* Raises a script error if Animation Mode is not active, the clipboard is empty, nothing is selected, or with bRelative, no control is selected.
+	* @param bRelative Paste relative to the last selected control instead of at the saved world transforms
+	*/
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	static UE_API void PasteControlRigWorldPoseFromClipboard(bool bRelative = false);
 
 	/**
 	* Select every control on the Control Rigs in Animation Mode.
