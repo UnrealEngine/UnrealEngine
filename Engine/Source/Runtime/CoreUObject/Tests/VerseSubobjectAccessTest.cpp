@@ -10,6 +10,7 @@
 
 #include "TestHarness.h"
 
+#include "AutoRTFM.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/ScopeExit.h"
 #include "UObject/UObjectGlobals.h"
@@ -406,6 +407,28 @@ TEST_CASE("UE::CoreUObject::VerseSubobjectAccess::ResolveImpliedAccessScope", "[
 		RuntimeAccess.Rebuild(FHelper::Resolve(EVerseAccessLevel::Internal, FHelper::NestedClassPath));
 		CHECK(RuntimeAccess.IsAccessibleBy(FStrongVersePath(FHelper::ClassPath).ToWeak()));
 		CHECK_FALSE(RuntimeAccess.IsAccessibleBy(FStrongVersePath(FHelper::OutsideModulePath).ToWeak()));
+	}
+
+	SECTION("Resolving and rebuilding inside a transaction commits without touching the path table while closed")
+	{
+		if (!AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled())
+		{
+			SUCCEED("The AutoRTFM runtime is disabled in this build, so the transactional path is not exercised.");
+			return;
+		}
+
+		// Native default objects run this path inside a transaction; a path table lock taken while closed is reported as a fatal hazard.
+		// The strong paths are created here in the open, so the only path table calls inside the transaction are the ones under test.
+		const FStrongVersePath DeclaringClassPath(FHelper::NestedClassPath);
+		const FStrongVersePath CallerPath(FHelper::ClassPath);
+		FRuntimeVerseAccessSpecifier RuntimeAccess;
+		bool bGranted = false;
+		const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&] {
+			RuntimeAccess.Rebuild(ResolveImpliedAccessScope(FVerseAccessSpecifier(EVerseAccessLevel::Internal), DeclaringClassPath.ToWeak()));
+			bGranted = RuntimeAccess.IsAccessibleBy(CallerPath.ToWeak());
+		});
+		CHECK(Result == AutoRTFM::ETransactionResult::Committed);
+		CHECK(bGranted);
 	}
 }
 

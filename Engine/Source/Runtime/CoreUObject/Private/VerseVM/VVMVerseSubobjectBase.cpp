@@ -36,28 +36,39 @@ FVerseAccessSpecifier ResolveImpliedAccessScope(const FVerseAccessSpecifier& InS
 		return InSpec;
 	}
 
-	UE::Core::FWeakVersePath ScopePath = DeclaringClassPath;
-	if (bImpliesModuleScope)
+	// Native default objects are built inside a transaction, and the path table guards itself with a plain FRWLock that AutoRTFM cannot run closed.
+	// These are reads with nothing to roll back, so they run in the open.
+	FString ScopeString;
+	UE_AUTORTFM_OPEN
 	{
-		// Nested classes sit below their outer class, so walk up until a path the registry knows as a module.
-		// A parent without registry data ends the walk there, since an unregistered top-level class still has its module as its lexical parent.
-		// On a first compile the package is registered only after its CDOs are built, so a nested class would stop at its outer class here.
-		// Field attributes are limited to native classes, which are declared at module scope, so that case has no producer today.
-		const UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
-		UE::VersePathRegistry::FPathData PathData;
-		ScopePath = ScopePath.GetParent();
-		while (ScopePath.IsValidHandle() && Registry.TryGetPathData(ScopePath, PathData) && PathData.Kind != UE::VersePathRegistry::EPathKind::Module)
+		UE::Core::FWeakVersePath ScopePath = DeclaringClassPath;
+		if (bImpliesModuleScope)
 		{
+			// Nested classes sit below their outer class, so walk up until a path the registry knows as a module.
+			// A parent without registry data ends the walk there, since an unregistered top-level class still has its module as its lexical parent.
+			// On a first compile the package is registered only after its CDOs are built, so a nested class would stop at its outer class here.
+			// Field attributes are limited to native classes, which are declared at module scope, so that case has no producer today.
+			const UE::VersePathRegistry::FVersePathRegistry& Registry = UE::VersePathRegistry::FVersePathRegistry::Get();
+			UE::VersePathRegistry::FPathData PathData;
 			ScopePath = ScopePath.GetParent();
+			while (ScopePath.IsValidHandle() && Registry.TryGetPathData(ScopePath, PathData) && PathData.Kind != UE::VersePathRegistry::EPathKind::Module)
+			{
+				ScopePath = ScopePath.GetParent();
+			}
 		}
-	}
 
-	if (!ScopePath.IsValidHandle())
+		if (ScopePath.IsValidHandle())
+		{
+			ScopeString = FString(*ScopePath.ToString());
+		}
+	};
+
+	if (ScopeString.IsEmpty())
 	{
 		return InSpec;
 	}
 
-	return FVerseAccessSpecifier(AccessLevel, {FString(*ScopePath.ToString())});
+	return FVerseAccessSpecifier(AccessLevel, {MoveTemp(ScopeString)});
 }
 
 UE::Core::FWeakVersePath GetCallerVersePath()
@@ -123,19 +134,24 @@ bool FRuntimeVerseAccessSpecifier::IsAccessibleBy(const UE::Core::FWeakVersePath
 
 void FRuntimeVerseAccessSpecifier::Rebuild(const FVerseAccessSpecifier& Specifier)
 {
-	ScopePaths.Reset();
-	for (const FString& ScopePath : Specifier.GetAccessScopes())
+	// Creating and releasing strong paths takes the path table's plain FRWLock, which AutoRTFM cannot run closed, so the cache is rebuilt in the open.
+	// TODO(SOL-10656): An aborted transaction rolls back VerseAccessibility but not this cache; restore it with AutoRTFM::OnAbort or move FVersePathTable in Verse_Path.cpp to a transactionally safe lock.
+	UE_AUTORTFM_OPEN
 	{
-		UE::Core::FStrongVersePath StrongPath{FWideStringView(*ScopePath)};
-		if (StrongPath.IsValidHandle())
+		ScopePaths.Reset();
+		for (const FString& ScopePath : Specifier.GetAccessScopes())
 		{
-			ScopePaths.Emplace(MoveTemp(StrongPath));
+			UE::Core::FStrongVersePath StrongPath{FWideStringView(*ScopePath)};
+			if (StrongPath.IsValidHandle())
+			{
+				ScopePaths.Emplace(MoveTemp(StrongPath));
+			}
+			else
+			{
+				UE_LOGF(LogVerseSubobjectAccess, Error, "Access scope '%ls' is not a valid Verse path and will be ignored.", *ScopePath);
+			}
 		}
-		else
-		{
-			UE_LOGF(LogVerseSubobjectAccess, Error, "Access scope '%ls' is not a valid Verse path and will be ignored.", *ScopePath);
-		}
-	}
+	};
 
 	// Internal, Private, Protected and Scoped all convey access through their scope paths, so an empty cache denies every caller.
 	const EVerseAccessLevel AccessLevel = Specifier.GetAccess().Get(EVerseAccessLevel::Public);

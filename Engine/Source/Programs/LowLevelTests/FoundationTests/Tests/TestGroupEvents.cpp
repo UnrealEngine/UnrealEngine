@@ -10,7 +10,9 @@
 #endif
 
 #if WITH_VERSE_VM
+#include "AutoRTFM/AutoRTFMUE.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMWriteBarrier.h"
 #endif
 
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +29,12 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 	InitAll(true, true);
 
 #if WITH_VERSE_VM
+	// Tests that run VM code paths inside AutoRTFM::Transact need the runtime set up the same way LaunchEngineLoop does it.
+	UE_AUTORTFM_OPEN
+	{
+		AutoRTFM::InitializeForUE(Verse::RollbackAutoRTFMWrite);
+	};
+
 	// Unlike the real engine (LaunchEngineLoop.cpp's PreInit), this generic LLT bootstrap never
 	// claims/releases a paired Verse context for the game thread, which otherwise leaves the
 	// thread-local context LiveAndInUse and crashes at TLS-destructor time on process exit.
@@ -38,6 +46,11 @@ GROUP_AFTER_GLOBAL(Catch::DefaultGroup)
 {
 #if WITH_VERSE_VM
 	Verse::VerseVM::Shutdown();
+
+	UE_AUTORTFM_OPEN
+	{
+		AutoRTFM::Shutdown();
+	};
 #endif
 
 	CleanupAll();
