@@ -1,0 +1,177 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Shared/RayTracingTypes.h"
+#include "../Common.ush"
+#include "../RayTracing/RayTracingCommon.ush"
+#include "LumenHardwareRayTracingPayloadCommon.ush"
+#include "LumenHardwareRayTracingCommon.ush"
+#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
+#include "../RayTracing/RayTracingLightingCommon.ush"
+#include "../ComputeShaderUtils.ush"
+#include "LumenWorldCacheRayTracing.ush"
+
+#ifndef SORTED_VERTEX_LIST
+	#define SORTED_VERTEX_LIST 0
+#endif
+
+Texture2D<uint> PathVertexSortKey;
+Texture2D<float> PathVertexHitT;
+Texture2D<uint4> PathVertexHitRay;
+Texture2D<uint> PathVertexEntry;
+Texture2D<float3> PathVertexAlbedo;
+Texture2D<uint> PathVertexShadingNormal;
+Texture2D<float3> PathVertexEmissive;
+Buffer<uint> VertexListAllocator;
+Buffer<uint> VertexList;
+RWTexture2D<float4> RWPathVertexDirectLighting;
+
+float3 EvaluateLightIrradiance(FDeferredLightData LightData, float3 WorldNormal, float3 TranslatedWorldPosition)
+{
+	float3 Irradiance = GetIrradianceForLight(LightData, WorldNormal, TranslatedWorldPosition, /*bSupportRectLight*/ true);
+
+	#if USE_LIGHT_FUNCTION_ATLAS
+	{
+		Irradiance *= GetLocalLightFunctionCommon(TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
+	}
+	#endif
+
+	if (LightData.IESAtlasIndex >= 0)
+	{
+		Irradiance *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
+	}
+
+	return Irradiance;
+}
+
+float3 SampleDirectIrradiance(float3 TranslatedWorldPosition, float3 WorldNormal, uint2 VertexCoord, uint PathIndex, FDebugContext DebugContext)
+{
+	const FCulledWorldLightList CullData = GetCulledWorldLightList(TranslatedWorldPosition);
+
+	const float3 LightSamplingRandom = GetPathRandom32(VertexCoord, /*VertexIndex*/ 0, PATH_RANDOM_LIGHT_SAMPLING);
+
+	FLightSampler LightSampler = InitLightSampler(LightSamplingRandom.x);
+
+	FLocalLightIterator LocalLightIterator = InitLocalLightIterator(CullData.NumLights, LightSamplingRandom.y);
+	while (LocalLightIterator.HasNext())
+	{
+		const uint LightIndex = CullData.GetForwardLightIndex(LocalLightIterator.GetIndex());
+		const FDeferredLightData LightData = GetRayTracedLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		if (PassesLightGridEnergyCull(LightData, TranslatedWorldPosition, ForwardLightStruct.LightCullingMinSampleWeightEstimate))
+		{
+			const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+			AddLightSample(LightSampler, LightIndex, LocalLightIterator.GetInvProbability(), float4(Irradiance, 0.0), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
+		}
+
+		LocalLightIterator.Next();
+	}
+
+	for (uint DirectionalLightIndex = 0; DirectionalLightIndex < ForwardLightStruct.NumDirectionalLights; ++DirectionalLightIndex)
+	{
+		const uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
+		const FDeferredLightData LightData = GetRayTracedDirectionalLightData(LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		const float3 Irradiance = EvaluateLightIrradiance(LightData, WorldNormal, TranslatedWorldPosition) * View.PreExposure;
+		AddLightSample(LightSampler, LightIndex, /*InvCandidateProbability*/ 1.0, float4(Irradiance, 0.0), ForwardLightStruct.LightCullingMinSampleWeightIrradiance);
+	}
+
+	float3 DirectIrradiance = 0.0;
+
+	const FLightCandidateSample CandidateSample = LightSampler.GetCandidateSample();
+
+	if (CandidateSample.IsValid())
+	{
+		const FDeferredLightData LightData = GetRayTracedLightData(CandidateSample.LightIndex, /*bApplyIndirectLightScale*/ true);
+
+		const FShadowRay ShadowRay = SampleAreaLightDirection(LightData, TranslatedWorldPosition, GetPathRandom16(VertexCoord, /*VertexIndex*/ 0, PATH_RANDOM_AREA_LIGHT).xy);
+
+		FRayDesc Ray = (FRayDesc)0;
+		Ray.Origin = TranslatedWorldPosition;
+		Ray.Direction = ShadowRay.Direction;
+		Ray.TMin = 0.0;
+		Ray.TMax = max(ShadowRay.Distance - UnpackLightRayEndBias(GetForwardLightData(CandidateSample.LightIndex, /*EyeIndex*/ 0)), 0.0);
+
+		ApplyRayBias(Ray, WorldNormal, RayHitRayBias);
+
+		bool bShadowRayHit = false;
+		float ShadowRayHitT = Ray.TMax;
+
+		if (LightData.bCastShadows)
+		{
+			FRayTracedLightingContext Context = CreateRayContext(VertexCoord, PathIndex);
+			Context.bAcceptFirstHitAndEndSearch = true;
+			Context.InstanceMask = RAY_TRACING_MASK_OPAQUE_SHADOW;
+			Context.bIsShadowRay = true;
+
+			const FLumenMinimalRayResult ShadowRayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
+			bShadowRayHit = ShadowRayResult.bHit || !ShadowRayResult.bCompleted;
+
+			#if DEBUG_MODE
+			if (ShadowRayResult.bHit)
+			{
+				ShadowRayHitT = ShadowRayResult.HitT;
+			}
+			#endif
+		}
+
+		if (!bShadowRayHit)
+		{
+			DirectIrradiance = CandidateSample.Lighting.xyz * (LightSampler.WeightSum / CandidateSample.Weight);
+		}
+
+		#if DEBUG_MODE
+		if (DebugContext.bIsActive)
+		{
+			const float MaxIrradiance = max3(DirectIrradiance.x, DirectIrradiance.y, DirectIrradiance.z);
+			const float3 RayColor = MaxIrradiance > 0.0 ? DirectIrradiance / MaxIrradiance : 0.0;
+			AddLineTWS(DebugContext, Ray.Origin, Ray.Origin + Ray.Direction * ShadowRayHitT, float4(RayColor, 1.0));
+		}
+		#endif
+	}
+
+	return DirectIrradiance;
+}
+
+/**
+ * Runs one thread per shaded path vertex, samples direct lighting with an inline shadow ray and stores the emissive plus direct lighting of the vertex for LumenWorldCacheBackpropCS
+ */
+LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheDirectLighting)
+{
+#if SORTED_VERTEX_LIST
+	const uint VertexListIndex = GetUnWrappedDispatchThreadId(DispatchGroupId, DispatchGroupIndex, INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X * INLINE_RAY_TRACING_THREAD_GROUP_SIZE_Y);
+	if (VertexListIndex >= VertexListAllocator[0])
+	{
+		return;
+	}
+
+	const uint2 VertexCoord = UnpackWorldCacheVertexCoord(VertexList[VertexListIndex]);
+#else
+	const uint2 VertexCoord = DispatchThreadIndex.xy;
+	if (any(VertexCoord >= uint2(NumPaths2D.x, NumPaths2D.y * MaxPathVertices)) || !IsValidPathVertex(PathVertexSortKey[VertexCoord]))
+	{
+		return;
+	}
+#endif
+
+	const uint EntryIndex = PathVertexEntry[VertexCoord];
+	if (EntryIndex == LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+	{
+		return;
+	}
+
+	const uint2 PathCoord = GetWorldCachePathCoord(VertexCoord);
+	const uint PathIndex = PathCoord.y * NumPaths2D.x + PathCoord.x;
+	const FDebugContext DebugContext = InitWorldCacheDebugContext(PathCoord);
+
+	const uint4 RayData = PathVertexHitRay[VertexCoord];
+	const float3 RayOrigin = asfloat(RayData.xyz);
+	const float3 RayDirection = OctahedronToUnitVector(UnpackSnorm2x16(RayData.w));
+	const float3 HitTranslatedWorldPosition = RayOrigin + RayDirection * PathVertexHitT[VertexCoord];
+	const float3 ShadingNormal = OctahedronToUnitVector(UnpackSnorm2x16(PathVertexShadingNormal[VertexCoord]));
+	const float3 Emissive = PathVertexEmissive[VertexCoord];
+	const float3 Albedo = PathVertexAlbedo[VertexCoord];
+
+	const float3 DirectLighting = Emissive + Albedo * (1.0f / PI) * SampleDirectIrradiance(HitTranslatedWorldPosition, ShadingNormal, VertexCoord, PathIndex, DebugContext);
+
+	RWPathVertexDirectLighting[VertexCoord] = float4(DirectLighting, 0.0f);
+}

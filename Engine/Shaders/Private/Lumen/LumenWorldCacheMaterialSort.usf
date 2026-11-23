@@ -1,0 +1,111 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "../MortonCode.ush"
+#include "LumenWorldCachePathVertex.ush"
+
+uint2 NumPathVertices2D;
+Texture2D<uint> PathVertexSortKey;
+RWBuffer<uint> RWVertexListAllocator;
+RWBuffer<uint> RWVertexList;
+
+// Sized for the smallest possible wave
+groupshared uint SharedWaveSums[THREADGROUP_SIZE / 4];
+groupshared uint SharedGroupOffset;
+
+#ifdef LumenWorldCacheSortVerticesCS
+
+// One bin per thread
+#define NUM_BINS THREADGROUP_SIZE
+groupshared uint SharedBins[NUM_BINS];
+
+#define INVALID_RANK 0xFFFFFFFF
+
+// Try to retain spatial ordering of input 2d path vertices
+uint2 GetSortVertexCoord(uint2 TileOrigin, uint ThreadIndex, uint ElementIndex)
+{
+	return TileOrigin + MortonDecode(ElementIndex * THREADGROUP_SIZE + ThreadIndex);
+}
+
+/**
+ * Sorts and compacts 2d path vertices into a 1d list of valid path vertices sorted by material
+ */
+[numthreads(THREADGROUP_SIZE, 1, 1)]
+void LumenWorldCacheSortVerticesCS(
+	uint3 GroupId : SV_GroupID,
+	uint GroupThreadIndex : SV_GroupIndex)
+{
+	const uint2 TileOrigin = GroupId.xy * SORT_TILE_SIZE;
+
+	SharedBins[GroupThreadIndex] = 0;
+
+	GroupMemoryBarrierWithGroupSync();
+
+	uint ElementBins[ELEMENTS_PER_THREAD];
+	uint ElementRanks[ELEMENTS_PER_THREAD];
+
+	for (uint ElementIndex = 0; ElementIndex < ELEMENTS_PER_THREAD; ++ElementIndex)
+	{
+		const uint2 VertexCoord = GetSortVertexCoord(TileOrigin, GroupThreadIndex, ElementIndex);
+		ElementRanks[ElementIndex] = INVALID_RANK;
+		ElementBins[ElementIndex] = 0;
+
+		if (all(VertexCoord < NumPathVertices2D))
+		{
+			const uint SortKey = PathVertexSortKey[VertexCoord];
+			if (IsValidPathVertex(SortKey))
+			{
+				ElementBins[ElementIndex] = SortKey % NUM_BINS;
+				InterlockedAdd(SharedBins[ElementBins[ElementIndex]], 1, ElementRanks[ElementIndex]);
+			}
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+	const uint BinNumVertices = SharedBins[GroupThreadIndex];
+
+	// Exclusive prefix sum over bins, one bin per thread
+	const uint WaveIndex = GroupThreadIndex / WaveGetLaneCount();
+	uint BinOffset = WavePrefixSum(BinNumVertices);
+
+	if (WaveGetLaneIndex() == WaveGetLaneCount() - 1)
+	{
+		SharedWaveSums[WaveIndex] = BinOffset + BinNumVertices;
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint PreviousWaveIndex = 0; PreviousWaveIndex < WaveIndex; ++PreviousWaveIndex)
+	{
+		BinOffset += SharedWaveSums[PreviousWaveIndex];
+	}
+
+	if (GroupThreadIndex == THREADGROUP_SIZE - 1)
+	{
+		const uint GroupNumVertices = BinOffset + BinNumVertices;
+
+		uint GroupOffset = 0;
+		if (GroupNumVertices > 0)
+		{
+			InterlockedAdd(RWVertexListAllocator[0], GroupNumVertices, GroupOffset);
+		}
+		SharedGroupOffset = GroupOffset;
+	}
+
+	// Bin counts were read before the previous barrier, so the same storage can hold bin offsets
+	SharedBins[GroupThreadIndex] = BinOffset;
+
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint OutputElementIndex = 0; OutputElementIndex < ELEMENTS_PER_THREAD; ++OutputElementIndex)
+	{
+		if (ElementRanks[OutputElementIndex] != INVALID_RANK)
+		{
+			const uint VertexListIndex = SharedGroupOffset + SharedBins[ElementBins[OutputElementIndex]] + ElementRanks[OutputElementIndex];
+
+			RWVertexList[VertexListIndex] = PackWorldCacheVertexCoord(GetSortVertexCoord(TileOrigin, GroupThreadIndex, OutputElementIndex));
+		}
+	}
+}
+
+#endif

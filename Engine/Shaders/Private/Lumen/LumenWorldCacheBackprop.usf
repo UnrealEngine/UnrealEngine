@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#define LUMEN_WORLD_CACHE_RW 1
+#include "LumenWorldCache.ush"
+#include "LumenWorldCachePathVertex.ush"
+
+#ifndef THREADGROUP_SIZE
+	#define THREADGROUP_SIZE 1
+#endif
+
+float LumenWorldCacheMaxRayIntensity;
+Texture2D<uint> PathVertexSortKey;
+Texture2D<float3> PathVertexContinuationRadiance;
+Texture2D<uint> PathVertexEntry;
+Texture2D<float3> PathVertexAlbedo;
+Texture2D<float3> PathVertexDirectLighting;
+
+float3 ClampWorldCacheMaxRayIntensity(float3 PreExposedLighting)
+{
+	const float MaxLighting = max3(PreExposedLighting.x, PreExposedLighting.y, PreExposedLighting.z);
+	return MaxLighting > LumenWorldCacheMaxRayIntensity ? PreExposedLighting * (LumenWorldCacheMaxRayIntensity / MaxLighting) : PreExposedLighting;
+}
+
+/**
+ * Runs one thread per path and accumulates every shaded path vertex into its entry along the continuation ray.
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LumenWorldCacheBackpropCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PathCoord = DispatchThreadId.xy;
+	if (any(PathCoord >= NumPaths2D))
+	{
+		return;
+	}
+
+	for (uint VertexIndex = 0; VertexIndex < MaxPathVertices; ++VertexIndex)
+	{
+		const uint2 VertexCoord = GetWorldCachePathVertexCoord(PathCoord, VertexIndex);
+
+		if (!IsValidPathVertex(PathVertexSortKey[VertexCoord]))
+		{
+			break;
+		}
+
+		const uint EntryIndex = PathVertexEntry[VertexCoord];
+
+		if (EntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+		{
+			float3 Radiance = PathVertexContinuationRadiance[VertexCoord];
+
+			if (VertexIndex + 1 < MaxPathVertices)
+			{
+				const uint2 NextVertexCoord = GetWorldCachePathVertexCoord(PathCoord, VertexIndex + 1);
+
+				if (IsValidPathVertex(PathVertexSortKey[NextVertexCoord]))
+				{
+					// Without the next entry its radiance is unknown, so only emissive and direct lighting of this vertex are accumulated
+					const uint NextEntryIndex = PathVertexEntry[NextVertexCoord];
+					Radiance = 0.0f;
+
+					if (NextEntryIndex != LUMEN_WORLD_CACHE_INVALID_ENTRY_INDEX)
+					{
+						Radiance = LoadWorldCacheLighting(NextEntryIndex) * View.PreExposure;
+
+						if (!any(Radiance > 0.0f))
+						{
+							// If entry doesn't have anything in cache at least use its current direct lighting
+							Radiance = PathVertexDirectLighting[NextVertexCoord];
+						}
+					}
+				}
+			}
+
+			Radiance = ClampWorldCacheMaxRayIntensity(Radiance);
+			const float3 DirectLighting = ClampWorldCacheMaxRayIntensity(PathVertexDirectLighting[VertexCoord]);
+
+			AccumulateWorldCacheLighting(EntryIndex, DirectLighting + PathVertexAlbedo[VertexCoord] * Radiance, /*Weight*/ 1);
+			AccumulateWorldCacheIndirectLighting(EntryIndex, Radiance);
+		}
+	}
+}

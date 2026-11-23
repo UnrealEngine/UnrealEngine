@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#define LUMEN_WORLD_CACHE_SORT_KEY_MASK		0x7FFF
+#define LUMEN_WORLD_CACHE_INVALID_SORT_KEY	0xFFFF
+
+uint2 NumPaths2D;
+uint MaxPathVertices;
+
+uint GetWorldCacheSortKey(uint MaterialShaderIndex)
+{
+	// Make sure it doesn't alias with LUMEN_WORLD_CACHE_INVALID_SORT_KEY
+	return MaterialShaderIndex & LUMEN_WORLD_CACHE_SORT_KEY_MASK;
+}
+
+bool IsValidPathVertex(uint SortKey)
+{
+	return SortKey != LUMEN_WORLD_CACHE_INVALID_SORT_KEY;
+}
+
+uint PackWorldCacheVertexCoord(uint2 VertexCoord)
+{
+	return VertexCoord.x | (VertexCoord.y << 16);
+}
+
+uint2 UnpackWorldCacheVertexCoord(uint PackedVertexCoord)
+{
+	return uint2(PackedVertexCoord & 0xFFFF, PackedVertexCoord >> 16);
+}
+
+uint2 GetWorldCachePathVertexCoord(uint2 PathCoord, uint VertexIndex)
+{
+	return uint2(PathCoord.x, PathCoord.y + VertexIndex * NumPaths2D.y);
+}
+
+uint2 GetWorldCachePathCoord(uint2 VertexCoord)
+{
+	return uint2(VertexCoord.x, VertexCoord.y % NumPaths2D.y);
+}

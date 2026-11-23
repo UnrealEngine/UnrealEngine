@@ -13,11 +13,9 @@
 #include "LumenTracingUtils.h"
 #include "LumenViewState.h"
 #include "Nanite/NaniteRayTracing.h"
-#include "Quantization.h"
 #include "RenderGraphUtils.h"
 #include "RenderUtils.h"
 #include "ScenePrivate.h"
-#include "SceneRenderTargetParameters.h"
 #include "SceneRendering.h"
 #include "SceneTextures.h"
 #include "SceneViewState.h"
@@ -79,13 +77,6 @@ static TAutoConsoleVariable<int32> CVarLumenWorldCacheMaxBounces(
 	TEXT("r.Lumen.WorldCache.MaxBounces"),
 	3,
 	TEXT("Max number of bounces for the paths which fill the world cache. Higher values add more bounce lighting, but also make cache more expensive."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<bool> CVarLumenWorldCacheRussianRoulette(
-	TEXT("r.Lumen.WorldCache.RussianRoulette"),
-	true,
-	TEXT("Whether to stochastically terminate paths based on their throughput."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -159,6 +150,20 @@ static TAutoConsoleVariable<bool> CVarLumenWorldCacheAsyncCompute(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarLumenWorldCacheMaterialSort(
+	TEXT("r.Lumen.WorldCache.MaterialSort"),
+	false,
+	TEXT("Whether to trace path bounces with inline ray tracing, sort the path vertices by material and evaluate materials in a resolve RGS, in order to improve material coherence."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenWorldCacheContinueProbability(
+	TEXT("r.Lumen.WorldCache.ContinueProbability"),
+	0.5f,
+	TEXT("Probability of a path continuing to the next material bounce."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<bool> CVarLumenWorldCacheFreeze(
 	TEXT("r.Lumen.WorldCache.Freeze"),
 	false,
@@ -215,6 +220,7 @@ namespace LumenWorldCache
 	{
 		return ShouldCompileShaders(ViewFamily.GetShaderPlatform())
 			&& CVarLumenWorldCacheAllowed.GetValueOnRenderThread()
+			&& GRHISupportsWaveOperations
 			&& Lumen::UseHardwareRayTracing(ViewFamily)
 			&& LumenHardwareRayTracing::IsRayGenSupported(ViewFamily.GetShaderPlatform(), /*bSupportsSimplifiedMaterialMode*/ true)
 			&& LumenHardwareRayTracing::IsInlineSupported(ViewFamily.GetShaderPlatform());
@@ -223,6 +229,21 @@ namespace LumenWorldCache
 	static bool IsDebugEnabled()
 	{
 		return CVarLumenWorldCacheDebug.GetValueOnRenderThread();
+	}
+
+	// Must match TRACE_PATHS_PASS_* in LumenWorldCacheTracePaths.usf
+	enum class ETracePathsPass : uint8
+	{
+		BookmarkTrace,
+		BookmarkResolve,
+		MaterialTrace,
+		LastBounce,
+		MAX
+	};
+
+	static bool UseMaterialSort()
+	{
+		return CVarLumenWorldCacheMaterialSort.GetValueOnRenderThread();
 	}
 
 	static bool UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
@@ -344,13 +365,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint4>, RWLumenWorldCacheAccumulation)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float4>, RWLumenWorldCacheIndirectLighting)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint3>, RWLumenWorldCacheIndirectAccumulation)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathStateRay)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathStateVertex)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathStateThroughput)
 	SHADER_PARAMETER(uint32, LumenWorldCacheFrameIndex)
 	SHADER_PARAMETER(float, LumenWorldCacheMaxRayIntensity)
 	SHADER_PARAMETER(uint32, PathDownsampleFactor)
-	SHADER_PARAMETER(FIntPoint, NumPathTiles)
+	SHADER_PARAMETER(FIntPoint, NumPaths2D)
 	SHADER_PARAMETER(float, MaxTraceDistance)
 	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
@@ -425,8 +443,10 @@ class FLumenWorldCacheDebugStatsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, DebugStats)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, MaterialSortStats)
 		SHADER_PARAMETER(uint32, NumPaths)
 		SHADER_PARAMETER(uint32, MaxBounces)
+		SHADER_PARAMETER(uint32, MaterialSort)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -448,6 +468,144 @@ class FLumenWorldCacheDebugStatsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheDebugStatsCS, "/Engine/Private/Lumen/LumenWorldCacheDebug.usf", "LumenWorldCacheDebugStatsCS", SF_Compute);
 
+class FLumenWorldCacheMaterialSortStatsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenWorldCacheMaterialSortStatsCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenWorldCacheMaterialSortStatsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FIntPoint, NumPathVertices2D)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexSortKey)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexListAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexList)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWMaterialSortStats)
+	END_SHADER_PARAMETER_STRUCT()
+
+	// Every group reads ThreadGroupSize consecutive path list entries and a TileSize x TileSize tile of path state
+	static constexpr int32 ThreadGroupSize = 64;
+	static constexpr int32 TileSize = 8;
+	static_assert(TileSize * TileSize == ThreadGroupSize, "Every thread reads one path");
+
+	static FIntVector GetGroupCount(FIntPoint NumPathVertices2D)
+	{
+		const FIntPoint NumStatsTiles = FIntPoint::DivideAndRoundUp(NumPathVertices2D, TileSize);
+		return FComputeShaderUtils::GetGroupCountWrapped(NumStatsTiles.X * NumStatsTiles.Y);
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("STATS_TILE_SIZE"), TileSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheMaterialSortStatsCS, "/Engine/Private/Lumen/LumenWorldCacheDebug.usf", "LumenWorldCacheMaterialSortStatsCS", SF_Compute);
+
+class FLumenWorldCacheSortVerticesCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenWorldCacheSortVerticesCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenWorldCacheSortVerticesCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FIntPoint, NumPathVertices2D)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexSortKey)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWVertexListAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWVertexList)
+	END_SHADER_PARAMETER_STRUCT()
+
+	// Square tile of paths sorted by one thread group
+	static constexpr int32 TileSize = 64;
+	static_assert(FMath::IsPowerOfTwo(TileSize), "Morton order covers a power of two square tile");
+
+	static constexpr int32 ThreadGroupSize = 1024;
+	static constexpr int32 ElementsPerThread = TileSize * TileSize / ThreadGroupSize;
+	static_assert(ElementsPerThread * ThreadGroupSize == TileSize * TileSize, "Every thread sorts the same number of paths");
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+		OutEnvironment.SetDefine(TEXT("ELEMENTS_PER_THREAD"), ElementsPerThread);
+		OutEnvironment.SetDefine(TEXT("SORT_TILE_SIZE"), TileSize);
+		OutEnvironment.CompilerFlags.Add(CFLAG_WaveOperations);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheSortVerticesCS, "/Engine/Private/Lumen/LumenWorldCacheMaterialSort.usf", "LumenWorldCacheSortVerticesCS", SF_Compute);
+
+class FLumenWorldCacheBackpropCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenWorldCacheBackpropCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenWorldCacheBackpropCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheCommonParameters, CommonParameters)
+		SHADER_PARAMETER(uint32, MaxPathVertices)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexSortKey)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathVertexContinuationRadiance)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexEntry)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathVertexAlbedo)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathVertexDirectLighting)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FStoreIndirectLighting : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING");
+	using FPermutationDomain = TShaderPermutationDomain<FStoreIndirectLighting>;
+
+	static constexpr int32 ThreadGroupSize = 8;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldCompileIndirectLightingShaders(Parameters.Platform))
+		{
+			return false;
+		}
+
+		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldPrecacheIndirectLightingShaders(Parameters.Platform))
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+
+		return FGlobalShader::ShouldPrecachePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheBackpropCS, "/Engine/Private/Lumen/LumenWorldCacheBackprop.usf", "LumenWorldCacheBackpropCS", SF_Compute);
+
 #if RHI_RAYTRACING
 
 class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
@@ -461,27 +619,56 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
 		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
-		SHADER_PARAMETER(uint32, BounceIndex)
 		SHADER_PARAMETER(uint32, MaxBounces)
-		SHADER_PARAMETER(uint32, RussianRoulette)
 		SHADER_PARAMETER(uint32, TraceReflectionRays)
-		SHADER_PARAMETER(uint32, MaxLocalLightCandidateSamples)
+		SHADER_PARAMETER(uint32, MaxPathVertices)
+		SHADER_PARAMETER(float, ContinueProbability)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint2>, RWPathVertexBookmark)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWPathVertexHitT)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathVertexSortKey)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathVertexHitRay)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathVertexContinuationRadiance)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathVertexEntry)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathVertexAlbedo)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathVertexShadingNormal)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathVertexEmissive)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWLastBounceRay)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWLastBounceVertex)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint2>, PathVertexBookmark)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PathVertexHitT)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint4>, PathVertexHitRay)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexListAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexList)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	class FStoreIndirectLighting : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FStoreIndirectLighting>;
+	class FTracePathsPass : SHADER_PERMUTATION_ENUM_CLASS("TRACE_PATHS_PASS", LumenWorldCache::ETracePathsPass);
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FTracePathsPass>;
 
 	static Lumen::EThreadGroupShape GetThreadGroupShape()
 	{
 		return Lumen::EThreadGroupShape::Tile2D;
 	}
 
+	static constexpr int32 BookmarkResolveDispatchStride = 1024;
+
+	static FIntPoint GetBookmarkResolveDispatchResolution(int32 NumPathVertices)
+	{
+		return FIntPoint(BookmarkResolveDispatchStride, FMath::DivideAndRoundUp(NumPathVertices, BookmarkResolveDispatchStride));
+	}
+
+	// Passes which evaluate materials are RayGen, all others are inline
+	static bool IsRayGenPass(LumenWorldCache::ETracePathsPass TracePathsPass)
+	{
+		return TracePathsPass == LumenWorldCache::ETracePathsPass::BookmarkResolve
+			|| TracePathsPass == LumenWorldCache::ETracePathsPass::MaterialTrace;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldCompileIndirectLightingShaders(Parameters.Platform))
+		if ((ShaderDispatchType == Lumen::ERayTracingShaderDispatchType::RayGen) != IsRayGenPass(PermutationVector.Get<FTracePathsPass>()))
 		{
 			return false;
 		}
@@ -499,11 +686,6 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldPrecacheIndirectLightingShaders(Parameters.Platform))
-		{
-			return EShaderPermutationPrecacheRequest::NotPrecached;
-		}
-
 		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
 	}
 
@@ -515,6 +697,15 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_MISS_SHADER"), 0);
 
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (PermutationVector.Get<FTracePathsPass>() == LumenWorldCache::ETracePathsPass::BookmarkResolve)
+		{
+			OutEnvironment.SetDefine(TEXT("BOOKMARK_RESOLVE_DISPATCH_STRIDE"), BookmarkResolveDispatchStride);
+
+			// BookmarkResolve runs over a linear list of material sorted path vertices
+			OutEnvironment.SetDefine(TEXT("RAY_TRACING_RAYGEN_THREAD_GROUP_TILE_2D"), 0);
+		}
+
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -531,19 +722,37 @@ IMPLEMENT_LUMEN_RAYGEN_RAYTRACING_SHADER(FLumenWorldCacheTracePaths)
 
 IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheTracePathsRGS, "/Engine/Private/Lumen/LumenWorldCacheTracePaths.usf", "LumenWorldCacheTracePathsRGS", SF_RayGen);
 
-class FLumenWorldCacheTraceLastBounce : public FLumenHardwareRayTracingShaderBase
+IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(FLumenWorldCacheTracePaths)
+
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheTracePathsCS, "/Engine/Private/Lumen/LumenWorldCacheTracePaths.usf", "LumenWorldCacheTracePathsCS", SF_Compute);
+
+class FLumenWorldCacheDirectLighting : public FLumenHardwareRayTracingShaderBase
 {
-	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenWorldCacheTraceLastBounce)
+	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenWorldCacheDirectLighting)
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
+		SHADER_PARAMETER(uint32, MaxBounces)
+		SHADER_PARAMETER(uint32, MaxLocalLightCandidateSamples)
+		SHADER_PARAMETER(uint32, MaxPathVertices)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexSortKey)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float>, PathVertexHitT)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint4>, PathVertexHitRay)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexEntry)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathVertexAlbedo)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PathVertexShadingNormal)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float3>, PathVertexEmissive)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexListAllocator)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, VertexList)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWPathVertexDirectLighting)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	class FStoreIndirectLighting : SHADER_PERMUTATION_BOOL("LUMEN_WORLD_CACHE_STORE_INDIRECT_LIGHTING");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FStoreIndirectLighting>;
+	class FSortedVertexList : SHADER_PERMUTATION_BOOL("SORTED_VERTEX_LIST");
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FDebugMode, FSortedVertexList>;
 
+	// Without the sorted path list a thread group covers a 2d tile of path vertices
 	static Lumen::EThreadGroupShape GetThreadGroupShape()
 	{
 		return Lumen::EThreadGroupShape::Tile2D;
@@ -551,15 +760,8 @@ class FLumenWorldCacheTraceLastBounce : public FLumenHardwareRayTracingShaderBas
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters, Lumen::ERayTracingShaderDispatchType ShaderDispatchType)
 	{
-		FPermutationDomain PermutationVector(Parameters.PermutationId);
-
-		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldCompileIndirectLightingShaders(Parameters.Platform))
-		{
-			return false;
-		}
-
 		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform)
-			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType);
+			&& FLumenHardwareRayTracingShaderBase::ShouldCompilePermutation(Parameters, ShaderDispatchType, /*bSupportsSimplifiedMaterialMode*/ true);
 	}
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -571,11 +773,6 @@ class FLumenWorldCacheTraceLastBounce : public FLumenHardwareRayTracingShaderBas
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		if (PermutationVector.Get<FStoreIndirectLighting>() && !LumenWorldCache::ShouldPrecacheIndirectLightingShaders(Parameters.Platform))
-		{
-			return EShaderPermutationPrecacheRequest::NotPrecached;
-		}
-
 		return FLumenHardwareRayTracingShaderBase::ShouldPrecachePermutation(Parameters);
 	}
 
@@ -583,7 +780,11 @@ class FLumenWorldCacheTraceLastBounce : public FLumenHardwareRayTracingShaderBas
 	{
 		FLumenHardwareRayTracingShaderBase::ModifyCompilationEnvironment(Parameters, ShaderDispatchType, Lumen::ESurfaceCacheSampling::AlwaysResidentPagesWithoutFeedback, OutEnvironment);
 
+		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_ANY_HIT_SHADER"), 0);
+		OutEnvironment.SetDefine(TEXT("UE_RAY_TRACING_DYNAMIC_MISS_SHADER"), 0);
+
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
+
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
@@ -591,17 +792,20 @@ class FLumenWorldCacheTraceLastBounce : public FLumenHardwareRayTracingShaderBas
 	}
 };
 
-IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(FLumenWorldCacheTraceLastBounce)
+IMPLEMENT_LUMEN_COMPUTE_RAYTRACING_SHADER(FLumenWorldCacheDirectLighting)
 
-IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheTraceLastBounceCS, "/Engine/Private/Lumen/LumenWorldCacheTracePaths.usf", "LumenWorldCacheTraceLastBounceCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheDirectLightingCS, "/Engine/Private/Lumen/LumenWorldCacheDirectLighting.usf", "LumenWorldCacheDirectLightingCS", SF_Compute);
 
 void LumenWorldCache::PrepareHardwareRayTracing(const FViewInfo& View, EDiffuseIndirectMethod DiffuseIndirectMethod, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
 	if (LumenWorldCache::IsEnabled(*View.Family))
 	{
+		const bool bDebug = LumenWorldCache::IsDebugEnabled();
+
 		FLumenWorldCacheTracePathsRGS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FDebugMode>(LumenWorldCache::IsDebugEnabled());
-		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FStoreIndirectLighting>(LumenWorldCache::ShouldStoreIndirectLighting(View, DiffuseIndirectMethod));
+		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FDebugMode>(bDebug);
+		PermutationVector.Set<FLumenWorldCacheTracePathsRGS::FTracePathsPass>(LumenWorldCache::UseMaterialSort() ? LumenWorldCache::ETracePathsPass::BookmarkResolve : LumenWorldCache::ETracePathsPass::MaterialTrace);
+
 		TShaderRef<FLumenWorldCacheTracePathsRGS> RayGenerationShader = View.ShaderMap->GetShader<FLumenWorldCacheTracePathsRGS>(PermutationVector);
 		OutRayGenShaders.Add(RayGenerationShader.GetRayTracingShader());
 	}
@@ -799,15 +1003,22 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		TracingParameters.WorldCache.LumenWorldCacheLighting = nullptr;
 		TracingParameters.WorldCache.LumenWorldCacheIndirectLighting = nullptr;
 
-		const int32 PathDownsampleFactor = FMath::Clamp(CVarLumenWorldCachePathDownsampleFactor.GetValueOnRenderThread(), 1, 1024);
-		const FIntPoint NumPathTiles = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PathDownsampleFactor);
-		const int32 MaxBounces = FMath::Clamp(CVarLumenWorldCacheMaxBounces.GetValueOnRenderThread(), 1, 32);
+		const int32 MaxBounces = FMath::Clamp(CVarLumenWorldCacheMaxBounces.GetValueOnRenderThread(), 1, LUMEN_WORLD_CACHE_MAX_BOUNCES);
+		const int32 MaxPathVertices = FMath::Max(MaxBounces - 1, 1);
+		const bool bTraceLastBounceRay = MaxBounces > MaxPathVertices;
 
-		// Path state between per bounce dispatches
-		const FIntPoint PathStateBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, PathDownsampleFactor);
-		FRDGTextureRef PathStateRay = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateRay"));
-		FRDGTextureRef PathStateVertex = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateVertex"));
-		FRDGTextureRef PathStateThroughput = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathStateBufferSize, PF_FloatRGBA, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathStateThroughput"));
+		const FIntPoint Extent = SceneTextures.Config.Extent;
+		const int32 MaxTextureDimension = GetMax2DTextureDimension();
+		const int32 MaxPathsPerAxis = FMath::Min(1 << LUMEN_WORLD_CACHE_PATH_COORD_BITS, MaxTextureDimension);
+		const int32 MinPathDownsampleFactor = FMath::Max3(
+			FMath::DivideAndRoundUp(FMath::Max(Extent.X, Extent.Y), MaxPathsPerAxis),
+			FMath::DivideAndRoundUp(Extent.Y, MaxTextureDimension / MaxPathVertices),
+			1);
+		const int32 PathDownsampleFactor = FMath::Clamp(CVarLumenWorldCachePathDownsampleFactor.GetValueOnRenderThread(), MinPathDownsampleFactor, 1024);
+		const FIntPoint NumPaths2D = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), PathDownsampleFactor);
+		const bool bMaterialSort = LumenWorldCache::UseMaterialSort();
+
+		const FIntPoint PathTextureSize = FIntPoint::DivideAndRoundUp(Extent, PathDownsampleFactor);
 
 		const bool bStoreIndirectLighting = ViewContext.IndirectLighting != nullptr;
 
@@ -818,18 +1029,15 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		UpdateParameters.RWLumenWorldCacheAccumulation = GraphBuilder.CreateUAV(ViewContext.Accumulation);
 		UpdateParameters.RWLumenWorldCacheIndirectLighting = bStoreIndirectLighting ? GraphBuilder.CreateUAV(ViewContext.IndirectLighting, Lumen::GetLightingDataFormat()) : nullptr;
 		UpdateParameters.RWLumenWorldCacheIndirectAccumulation = bStoreIndirectLighting ? GraphBuilder.CreateUAV(ViewContext.IndirectAccumulation) : nullptr;
-		UpdateParameters.RWPathStateRay = GraphBuilder.CreateUAV(PathStateRay);
-		UpdateParameters.RWPathStateVertex = GraphBuilder.CreateUAV(PathStateVertex);
-		UpdateParameters.RWPathStateThroughput = GraphBuilder.CreateUAV(PathStateThroughput);
 		UpdateParameters.LumenWorldCacheFrameIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
 		UpdateParameters.LumenWorldCacheMaxRayIntensity = FMath::Max(CVarLumenWorldCacheMaxRayIntensity.GetValueOnRenderThread(), 0.0f);
 		UpdateParameters.PathDownsampleFactor = PathDownsampleFactor;
-		UpdateParameters.NumPathTiles = NumPathTiles;
+		UpdateParameters.NumPaths2D = NumPaths2D;
 		UpdateParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
-		UpdateParameters.GBufferRayBias.X = CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread();
-		UpdateParameters.GBufferRayBias.Y = CVarLumenWorldCacheGBufferRayNormalBias.GetValueOnRenderThread();
-		UpdateParameters.RayHitRayBias.X = CVarLumenWorldCacheRayHitRayBias.GetValueOnRenderThread();
-		UpdateParameters.RayHitRayBias.Y = CVarLumenWorldCacheRayHitRayNormalBias.GetValueOnRenderThread();
+		UpdateParameters.GBufferRayBias.X = FMath::Max(CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread(), 0.0f);
+		UpdateParameters.GBufferRayBias.Y = FMath::Max(CVarLumenWorldCacheGBufferRayNormalBias.GetValueOnRenderThread(), 0.0f);
+		UpdateParameters.RayHitRayBias.X = FMath::Max(CVarLumenWorldCacheRayHitRayBias.GetValueOnRenderThread(), 0.0f);
+		UpdateParameters.RayHitRayBias.Y = FMath::Max(CVarLumenWorldCacheRayHitRayNormalBias.GetValueOnRenderThread(), 0.0f);
 
 		if (bDebug)
 		{
@@ -843,98 +1051,310 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 
 		TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(GetBlueNoiseGlobalParameters(), EUniformBufferUsage::UniformBuffer_SingleFrame);
 
-		const int32 NumMaterialBounces = FMath::Max(MaxBounces - 1, 1);
-		for (int32 BounceIndex = 0; BounceIndex < NumMaterialBounces; ++BounceIndex)
+		FRDGBufferRef MaterialSortStats = nullptr;
+
+		if (bDebug)
 		{
-			FLumenWorldCacheTracePaths::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>();
-			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
-			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			PassParameters->UpdateParameters = UpdateParameters;
-			PassParameters->BounceIndex = BounceIndex;
-			PassParameters->MaxBounces = MaxBounces;
-			PassParameters->ReflectionsCompositeParameters = ReflectionsCompositeParameters;
-			PassParameters->BlueNoise = BlueNoiseUniformBuffer;
-			PassParameters->RussianRoulette = CVarLumenWorldCacheRussianRoulette.GetValueOnRenderThread() ? 1 : 0;
-			PassParameters->TraceReflectionRays = ReflectionsMethod == EReflectionsMethod::Lumen ? 1 : 0;
-			PassParameters->MaxLocalLightCandidateSamples = FMath::Max(CVarLumenWorldCacheMaxLocalLightCandidateSamples.GetValueOnRenderThread(), 0);
+			MaterialSortStats = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 64), TEXT("Lumen.WorldCache.MaterialSortStats"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(MaterialSortStats), 0, ComputePassFlags);
+		}
 
-			FLumenWorldCacheTracePaths::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenWorldCacheTracePaths::FDebugMode>(bDebug);
-			PermutationVector.Set<FLumenWorldCacheTracePaths::FStoreIndirectLighting>(bStoreIndirectLighting);
+		const FIntPoint PathVertexTextureSize(PathTextureSize.X, PathTextureSize.Y * MaxPathVertices);
+		const FIntPoint NumPathVertices2D(NumPaths2D.X, NumPaths2D.Y * MaxPathVertices);
+		const int32 NumPathVertices = NumPathVertices2D.X * NumPathVertices2D.Y;
 
-			FLumenWorldCacheTracePathsRGS::AddLumenRayTracingDispatch(
+		FRDGTextureRef PathVertexHitT = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R32_FLOAT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexHitT"));
+		FRDGTextureRef PathVertexSortKey = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R16_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexSortKey"));
+		FRDGTextureRef PathVertexHitRay = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexHitRay"));
+		FRDGTextureRef PathVertexContinuationRadiance = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_FloatR11G11B10, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexContinuationRadiance"));
+		FRDGTextureRef PathVertexEntry = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexEntry"));
+		FRDGTextureRef PathVertexAlbedo = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_FloatR11G11B10, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexAlbedo"));
+		FRDGTextureRef PathVertexShadingNormal = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexShadingNormal"));
+		FRDGTextureRef PathVertexEmissive = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_FloatR11G11B10, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexEmissive"));
+		FRDGTextureRef PathVertexDirectLighting = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_FloatR11G11B10, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexDirectLighting"));
+
+		FRDGBufferRef SortedVertexListAllocator = nullptr;
+		FRDGBufferRef SortedVertexList = nullptr;
+
+		const FIntPoint InlineThreadGroupSize = FLumenWorldCacheTracePathsCS::GetThreadGroupSize(View.GetShaderPlatform());
+
+		FLumenWorldCacheTracePaths::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>();
+		SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
+		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->UpdateParameters = UpdateParameters;
+		PassParameters->MaxBounces = MaxBounces;
+		PassParameters->ReflectionsCompositeParameters = ReflectionsCompositeParameters;
+		PassParameters->BlueNoise = BlueNoiseUniformBuffer;
+		PassParameters->TraceReflectionRays = ReflectionsMethod == EReflectionsMethod::Lumen ? 1 : 0;
+		PassParameters->MaxPathVertices = MaxPathVertices;
+
+		PassParameters->ContinueProbability = FMath::Clamp(CVarLumenWorldCacheContinueProbability.GetValueOnRenderThread(), 0.0f, 1.0f);
+
+		FLumenWorldCacheTracePaths::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FLumenWorldCacheTracePaths::FDebugMode>(bDebug);
+
+		if (bMaterialSort)
+		{
+			FRDGTextureRef PathVertexBookmark = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathVertexTextureSize, PF_R32G32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV), TEXT("Lumen.WorldCache.PathVertexBookmark"));
+			SortedVertexListAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), 1), TEXT("Lumen.WorldCache.SortedVertexListAllocator"));
+			SortedVertexList = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(uint32), PathVertexTextureSize.X * PathVertexTextureSize.Y), TEXT("Lumen.WorldCache.SortedVertexList"));
+
+			// Inline trace of all bounces into path vertices
+			{
+				FLumenWorldCacheTracePaths::FParameters* TraceParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>(PassParameters);
+				TraceParameters->RWPathVertexBookmark = GraphBuilder.CreateUAV(PathVertexBookmark);
+				TraceParameters->RWPathVertexHitT = GraphBuilder.CreateUAV(PathVertexHitT);
+				TraceParameters->RWPathVertexSortKey = GraphBuilder.CreateUAV(PathVertexSortKey);
+				TraceParameters->RWPathVertexHitRay = GraphBuilder.CreateUAV(PathVertexHitRay);
+				TraceParameters->RWPathVertexContinuationRadiance = GraphBuilder.CreateUAV(PathVertexContinuationRadiance);
+
+				FLumenWorldCacheTracePaths::FPermutationDomain TracePermutationVector = PermutationVector;
+				TracePermutationVector.Set<FLumenWorldCacheTracePaths::FTracePathsPass>(LumenWorldCache::ETracePathsPass::BookmarkTrace);
+
+				FLumenWorldCacheTracePathsCS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("TracePaths BookmarkTrace %dx%d", NumPaths2D.X, NumPaths2D.Y),
+					View,
+					TracePermutationVector,
+					TraceParameters,
+					FComputeShaderUtils::GetGroupCount(NumPaths2D, InlineThreadGroupSize),
+					ComputePassFlags);
+			}
+
+			// Sort the path vertices of all bounces by material
+			{
+				AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(SortedVertexListAllocator, PF_R32_UINT), 0, ComputePassFlags);
+
+				FLumenWorldCacheSortVerticesCS::FParameters* SortParameters = GraphBuilder.AllocParameters<FLumenWorldCacheSortVerticesCS::FParameters>();
+				SortParameters->NumPathVertices2D = NumPathVertices2D;
+				SortParameters->PathVertexSortKey = PathVertexSortKey;
+				SortParameters->RWVertexListAllocator = GraphBuilder.CreateUAV(SortedVertexListAllocator, PF_R32_UINT);
+				SortParameters->RWVertexList = GraphBuilder.CreateUAV(SortedVertexList, PF_R32_UINT);
+
+				TShaderMapRef<FLumenWorldCacheSortVerticesCS> ComputeShader(View.ShaderMap);
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("SortVertices"),
+					ComputePassFlags,
+					ComputeShader,
+					SortParameters,
+					FComputeShaderUtils::GetGroupCount(NumPathVertices2D, FLumenWorldCacheSortVerticesCS::TileSize));
+			}
+
+			// Debug sort stats
+			if (bDebug)
+			{
+				FLumenWorldCacheMaterialSortStatsCS::FParameters* StatsParameters = GraphBuilder.AllocParameters<FLumenWorldCacheMaterialSortStatsCS::FParameters>();
+				StatsParameters->NumPathVertices2D = NumPathVertices2D;
+				StatsParameters->PathVertexSortKey = PathVertexSortKey;
+				StatsParameters->VertexListAllocator = GraphBuilder.CreateSRV(SortedVertexListAllocator, PF_R32_UINT);
+				StatsParameters->VertexList = GraphBuilder.CreateSRV(SortedVertexList, PF_R32_UINT);
+				StatsParameters->RWMaterialSortStats = GraphBuilder.CreateUAV(MaterialSortStats);
+
+				TShaderMapRef<FLumenWorldCacheMaterialSortStatsCS> ComputeShader(View.ShaderMap);
+
+				FComputeShaderUtils::AddPass(
+					GraphBuilder,
+					RDG_EVENT_NAME("MaterialSortStats"),
+					ComputePassFlags,
+					ComputeShader,
+					StatsParameters,
+					FLumenWorldCacheMaterialSortStatsCS::GetGroupCount(NumPathVertices2D));
+			}
+
+			// Retrace bookmarks of all path vertices in order to evaluate materials
+			{
+				FLumenWorldCacheTracePaths::FParameters* BookmarkResolveParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>(PassParameters);
+				BookmarkResolveParameters->PathVertexBookmark = PathVertexBookmark;
+				BookmarkResolveParameters->PathVertexHitT = PathVertexHitT;
+				BookmarkResolveParameters->PathVertexHitRay = PathVertexHitRay;
+				BookmarkResolveParameters->VertexListAllocator = GraphBuilder.CreateSRV(SortedVertexListAllocator, PF_R32_UINT);
+				BookmarkResolveParameters->VertexList = GraphBuilder.CreateSRV(SortedVertexList, PF_R32_UINT);
+				BookmarkResolveParameters->RWPathVertexEntry = GraphBuilder.CreateUAV(PathVertexEntry);
+				BookmarkResolveParameters->RWPathVertexAlbedo = GraphBuilder.CreateUAV(PathVertexAlbedo);
+				BookmarkResolveParameters->RWPathVertexShadingNormal = GraphBuilder.CreateUAV(PathVertexShadingNormal);
+				BookmarkResolveParameters->RWPathVertexEmissive = GraphBuilder.CreateUAV(PathVertexEmissive);
+
+				FLumenWorldCacheTracePaths::FPermutationDomain BookmarkResolvePermutationVector = PermutationVector;
+				BookmarkResolvePermutationVector.Set<FLumenWorldCacheTracePaths::FTracePathsPass>(LumenWorldCache::ETracePathsPass::BookmarkResolve);
+
+				FLumenWorldCacheTracePathsRGS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("TracePaths BookmarkResolve %d", NumPathVertices),
+					View,
+					BookmarkResolvePermutationVector,
+					BookmarkResolveParameters,
+					FLumenWorldCacheTracePaths::GetBookmarkResolveDispatchResolution(NumPathVertices),
+					ComputePassFlags);
+			}
+		}
+		else
+		{
+			FRDGTextureRef LastBounceRay = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathTextureSize, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("Lumen.WorldCache.LastBounceRay"));
+			FRDGTextureRef LastBounceVertex = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(PathTextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("Lumen.WorldCache.LastBounceVertex"));
+			FRDGTextureUAVRef LastBounceRayUAV = GraphBuilder.CreateUAV(LastBounceRay);
+			FRDGTextureUAVRef LastBounceVertexUAV = GraphBuilder.CreateUAV(LastBounceVertex);
+
+			// RGS traces with material evaluation for all dispatches
+			{
+				FLumenWorldCacheTracePaths::FParameters* TraceParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>(PassParameters);
+				TraceParameters->RWLastBounceRay = LastBounceRayUAV;
+				TraceParameters->RWLastBounceVertex = LastBounceVertexUAV;
+				TraceParameters->RWPathVertexHitT = GraphBuilder.CreateUAV(PathVertexHitT);
+				TraceParameters->RWPathVertexSortKey = GraphBuilder.CreateUAV(PathVertexSortKey);
+				TraceParameters->RWPathVertexHitRay = GraphBuilder.CreateUAV(PathVertexHitRay);
+				TraceParameters->RWPathVertexContinuationRadiance = GraphBuilder.CreateUAV(PathVertexContinuationRadiance);
+				TraceParameters->RWPathVertexEntry = GraphBuilder.CreateUAV(PathVertexEntry);
+				TraceParameters->RWPathVertexAlbedo = GraphBuilder.CreateUAV(PathVertexAlbedo);
+				TraceParameters->RWPathVertexShadingNormal = GraphBuilder.CreateUAV(PathVertexShadingNormal);
+				TraceParameters->RWPathVertexEmissive = GraphBuilder.CreateUAV(PathVertexEmissive);
+
+				FLumenWorldCacheTracePaths::FPermutationDomain TracePermutationVector = PermutationVector;
+				TracePermutationVector.Set<FLumenWorldCacheTracePaths::FTracePathsPass>(LumenWorldCache::ETracePathsPass::MaterialTrace);
+
+				FLumenWorldCacheTracePathsRGS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("TracePaths MaterialTrace %dx%d", NumPaths2D.X, NumPaths2D.Y),
+					View,
+					TracePermutationVector,
+					TraceParameters,
+					NumPaths2D,
+					ComputePassFlags);
+			}
+
+			// Last bounce rays left in the path state
+			if (bTraceLastBounceRay)
+			{
+				FLumenWorldCacheTracePaths::FParameters* LastBounceParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>(PassParameters);
+				LastBounceParameters->RWPathVertexContinuationRadiance = GraphBuilder.CreateUAV(PathVertexContinuationRadiance);
+				LastBounceParameters->RWLastBounceRay = LastBounceRayUAV;
+				LastBounceParameters->RWLastBounceVertex = LastBounceVertexUAV;
+
+				FLumenWorldCacheTracePaths::FPermutationDomain LastBouncePermutationVector = PermutationVector;
+				LastBouncePermutationVector.Set<FLumenWorldCacheTracePaths::FTracePathsPass>(LumenWorldCache::ETracePathsPass::LastBounce);
+
+				FLumenWorldCacheTracePathsCS::AddLumenRayTracingDispatch(
+					GraphBuilder,
+					RDG_EVENT_NAME("TracePaths LastBounce %dx%d", NumPaths2D.X, NumPaths2D.Y),
+					View,
+					LastBouncePermutationVector,
+					LastBounceParameters,
+					FComputeShaderUtils::GetGroupCount(NumPaths2D, InlineThreadGroupSize),
+					ComputePassFlags);
+			}
+		}
+
+		// Sample direct lighting at shaded path vertices with inline shadow rays, over the material sorted list with material sort, otherwise over 2d tiles of all path vertices
+		{
+			const bool bSortedVertexList = SortedVertexList != nullptr;
+
+			FLumenWorldCacheDirectLighting::FParameters* DirectLightingParameters = GraphBuilder.AllocParameters<FLumenWorldCacheDirectLighting::FParameters>();
+			DirectLightingParameters->SharedParameters = PassParameters->SharedParameters;
+			DirectLightingParameters->UpdateParameters = UpdateParameters;
+			DirectLightingParameters->MaxBounces = MaxBounces;
+			DirectLightingParameters->MaxLocalLightCandidateSamples = FMath::Max(CVarLumenWorldCacheMaxLocalLightCandidateSamples.GetValueOnRenderThread(), 0);
+			DirectLightingParameters->MaxPathVertices = MaxPathVertices;
+			DirectLightingParameters->PathVertexSortKey = PathVertexSortKey;
+			DirectLightingParameters->PathVertexHitT = PathVertexHitT;
+			DirectLightingParameters->PathVertexHitRay = PathVertexHitRay;
+			DirectLightingParameters->PathVertexEntry = PathVertexEntry;
+			DirectLightingParameters->PathVertexAlbedo = PathVertexAlbedo;
+			DirectLightingParameters->PathVertexShadingNormal = PathVertexShadingNormal;
+			DirectLightingParameters->PathVertexEmissive = PathVertexEmissive;
+			DirectLightingParameters->VertexListAllocator = bSortedVertexList ? GraphBuilder.CreateSRV(SortedVertexListAllocator, PF_R32_UINT) : nullptr;
+			DirectLightingParameters->VertexList = bSortedVertexList ? GraphBuilder.CreateSRV(SortedVertexList, PF_R32_UINT) : nullptr;
+			DirectLightingParameters->RWPathVertexDirectLighting = GraphBuilder.CreateUAV(PathVertexDirectLighting);
+
+			FLumenWorldCacheDirectLighting::FPermutationDomain DirectLightingPermutationVector;
+			DirectLightingPermutationVector.Set<FLumenWorldCacheDirectLighting::FDebugMode>(bDebug);
+			DirectLightingPermutationVector.Set<FLumenWorldCacheDirectLighting::FSortedVertexList>(bSortedVertexList);
+
+			const FIntPoint DirectLightingThreadGroupSize = FLumenWorldCacheDirectLightingCS::GetThreadGroupSize(View.GetShaderPlatform());
+			const int32 DirectLightingGroupSize = DirectLightingThreadGroupSize.X * DirectLightingThreadGroupSize.Y;
+
+			FLumenWorldCacheDirectLightingCS::AddLumenRayTracingDispatch(
 				GraphBuilder,
-				RDG_EVENT_NAME("TracePaths Bounce%d %dx%d", BounceIndex, NumPathTiles.X, NumPathTiles.Y),
+				RDG_EVENT_NAME("DirectLighting %d", NumPathVertices),
 				View,
-				PermutationVector,
-				PassParameters,
-				NumPathTiles,
+				DirectLightingPermutationVector,
+				DirectLightingParameters,
+				bSortedVertexList
+					? FComputeShaderUtils::GetGroupCountWrapped(NumPathVertices, DirectLightingGroupSize)
+					: FComputeShaderUtils::GetGroupCount(NumPathVertices2D, DirectLightingThreadGroupSize),
 				ComputePassFlags);
 		}
 
-		// Last bounce only traces indirect ray and samples last frame's World Cache at the hit point
-		if (MaxBounces > 1)
+		// Accumulates every shaded path vertex into its entry as one sample, its lighting plus the radiance arriving along its continuation ray
 		{
-			FLumenWorldCacheTraceLastBounce::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTraceLastBounce::FParameters>();
-			SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
-			PassParameters->UpdateParameters = UpdateParameters;
+			FLumenWorldCacheBackpropCS::FParameters* BackpropParameters = GraphBuilder.AllocParameters<FLumenWorldCacheBackpropCS::FParameters>();
+			BackpropParameters->View = View.ViewUniformBuffer;
+			BackpropParameters->UpdateParameters = UpdateParameters;
+			LumenWorldCache::SetCommonParameters(&ViewContext, BackpropParameters->CommonParameters);
+			BackpropParameters->MaxPathVertices = MaxPathVertices;
+			BackpropParameters->PathVertexSortKey = PathVertexSortKey;
+			BackpropParameters->PathVertexContinuationRadiance = PathVertexContinuationRadiance;
+			BackpropParameters->PathVertexEntry = PathVertexEntry;
+			BackpropParameters->PathVertexAlbedo = PathVertexAlbedo;
+			BackpropParameters->PathVertexDirectLighting = PathVertexDirectLighting;
 
-			FLumenWorldCacheTraceLastBounce::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenWorldCacheTraceLastBounce::FDebugMode>(bDebug);
-			PermutationVector.Set<FLumenWorldCacheTraceLastBounce::FStoreIndirectLighting>(bStoreIndirectLighting);
+			FLumenWorldCacheBackpropCS::FPermutationDomain BackpropPermutationVector;
+			BackpropPermutationVector.Set<FLumenWorldCacheBackpropCS::FStoreIndirectLighting>(bStoreIndirectLighting);
+			TShaderMapRef<FLumenWorldCacheBackpropCS> ComputeShader(View.ShaderMap, BackpropPermutationVector);
 
-			FLumenWorldCacheTraceLastBounceCS::AddLumenRayTracingDispatch(
+			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("TracePaths LastBounce %dx%d", NumPathTiles.X, NumPathTiles.Y),
-				View,
-				PermutationVector,
-				PassParameters,
-				FComputeShaderUtils::GetGroupCount(NumPathTiles, FLumenWorldCacheTraceLastBounceCS::GetThreadGroupSize(View.GetShaderPlatform())),
-				ComputePassFlags);
+				RDG_EVENT_NAME("Backprop %dx%d", NumPaths2D.X, NumPaths2D.Y),
+				ComputePassFlags,
+				ComputeShader,
+				BackpropParameters,
+				FComputeShaderUtils::GetGroupCount(NumPaths2D, FLumenWorldCacheBackpropCS::ThreadGroupSize));
 		}
 
 		FRDGBufferRef DebugStats = nullptr;
 
 		if (bDebug)
 		{
-			DebugStats = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 16), TEXT("Lumen.WorldCache.DebugStats"));
+			DebugStats = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), 64), TEXT("Lumen.WorldCache.DebugStats"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DebugStats), 0, ComputePassFlags);
 		}
 
 		// Evicts old entries and updates new lighting based on the accumulated data
 		{
-			FLumenWorldCacheUpdateCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheUpdateCS::FParameters>();
-			PassParameters->View = View.ViewUniformBuffer;
-			PassParameters->UpdateParameters = UpdateParameters;
-			LumenWorldCache::SetCommonParameters(&ViewContext, PassParameters->CommonParameters);
-			PassParameters->NumFramesToKeepUnusedEntries = FMath::Clamp(CVarLumenWorldCacheNumFramesToKeepUnusedEntries.GetValueOnRenderThread(), 1, 255);
-			PassParameters->MaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
-			PassParameters->MaxEntryCellOffset = LumenWorldCache::GetMaxEntryCellOffset(ViewContext.ClipmapResolution);
-			PassParameters->RWDebugStats = DebugStats ? GraphBuilder.CreateUAV(DebugStats) : nullptr;
+			FLumenWorldCacheUpdateCS::FParameters* UpdatePassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheUpdateCS::FParameters>();
+			UpdatePassParameters->View = View.ViewUniformBuffer;
+			UpdatePassParameters->UpdateParameters = UpdateParameters;
+			LumenWorldCache::SetCommonParameters(&ViewContext, UpdatePassParameters->CommonParameters);
+			UpdatePassParameters->NumFramesToKeepUnusedEntries = FMath::Clamp(CVarLumenWorldCacheNumFramesToKeepUnusedEntries.GetValueOnRenderThread(), 1, 255);
+			UpdatePassParameters->MaxFramesAccumulated = FMath::Clamp(CVarLumenWorldCacheMaxFramesAccumulated.GetValueOnRenderThread(), 1.0f, 255.0f);
+			UpdatePassParameters->MaxEntryCellOffset = LumenWorldCache::GetMaxEntryCellOffset(ViewContext.ClipmapResolution);
+			UpdatePassParameters->RWDebugStats = DebugStats ? GraphBuilder.CreateUAV(DebugStats) : nullptr;
 
-			FLumenWorldCacheUpdateCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FLumenWorldCacheUpdateCS::FDebugMode>(bDebug);
-			PermutationVector.Set<FLumenWorldCacheUpdateCS::FStoreIndirectLighting>(bStoreIndirectLighting);
-			TShaderMapRef<FLumenWorldCacheUpdateCS> ComputeShader(View.ShaderMap, PermutationVector);
+			FLumenWorldCacheUpdateCS::FPermutationDomain UpdatePermutationVector;
+			UpdatePermutationVector.Set<FLumenWorldCacheUpdateCS::FDebugMode>(bDebug);
+			UpdatePermutationVector.Set<FLumenWorldCacheUpdateCS::FStoreIndirectLighting>(bStoreIndirectLighting);
+			TShaderMapRef<FLumenWorldCacheUpdateCS> ComputeShader(View.ShaderMap, UpdatePermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
 				RDG_EVENT_NAME("Update"),
 				ComputePassFlags,
 				ComputeShader,
-				PassParameters,
+				UpdatePassParameters,
 				FComputeShaderUtils::GetGroupCountWrapped(ViewContext.MaxEntries, FLumenWorldCacheUpdateCS::ThreadGroupSize));
 		}
 
 		if (bDebug)
 		{
-			FLumenWorldCacheDebugStatsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheDebugStatsCS::FParameters>();
-			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
-			LumenWorldCache::SetCommonParameters(&ViewContext, PassParameters->CommonParameters);
-			PassParameters->DebugStats = GraphBuilder.CreateSRV(DebugStats);
-			PassParameters->NumPaths = NumPathTiles.X * NumPathTiles.Y;
-			PassParameters->MaxBounces = MaxBounces;
+			FLumenWorldCacheDebugStatsCS::FParameters* DebugStatsParameters = GraphBuilder.AllocParameters<FLumenWorldCacheDebugStatsCS::FParameters>();
+			ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, DebugStatsParameters->ShaderPrintUniformBuffer);
+			LumenWorldCache::SetCommonParameters(&ViewContext, DebugStatsParameters->CommonParameters);
+			DebugStatsParameters->DebugStats = GraphBuilder.CreateSRV(DebugStats);
+			DebugStatsParameters->MaterialSortStats = GraphBuilder.CreateSRV(MaterialSortStats);
+			DebugStatsParameters->NumPaths = NumPaths2D.X * NumPaths2D.Y;
+			DebugStatsParameters->MaxBounces = MaxBounces;
+			DebugStatsParameters->MaterialSort = bMaterialSort ? 1 : 0;
 
 			TShaderMapRef<FLumenWorldCacheDebugStatsCS> ComputeShader(View.ShaderMap);
 
@@ -943,7 +1363,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 				RDG_EVENT_NAME("DebugStats"),
 				ComputePassFlags,
 				ComputeShader,
-				PassParameters,
+				DebugStatsParameters,
 				FIntVector(1, 1, 1));
 		}
 	}
