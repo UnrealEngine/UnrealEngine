@@ -101,3 +101,13 @@ namespace UE::ToolsetRegistry
 	/// match. ToolsetName is the qualified "QualifierName.ClassName" the catalog uses.
 	TOOLSETREGISTRY_API void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName);
 }
+
+#if WITH_EDITOR
+namespace UE::ToolsetRegistry::Private
+{
+	/// Cooked builds carry a manifest for every plugin that registers a toolset with runtime-callable
+	/// tools. Call on every registration of ToolsetClass, including re-registration after its class
+	/// is reinstanced, since the reinstanced class may have gained runtime-callable tools.
+	void ReportIfRuntimeToolset(TNotNull<const UClass*> ToolsetClass);
+}
+#endif

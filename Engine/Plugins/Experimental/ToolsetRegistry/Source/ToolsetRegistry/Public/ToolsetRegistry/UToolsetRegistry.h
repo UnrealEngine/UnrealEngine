@@ -34,10 +34,10 @@ public:
 		UPARAM(meta=(MustImplement="/Script/ToolsetCore.ToolsetProvider"))
 		TSubclassOf<UObject> InToolsetClass);
 
-	// Opts a plugin into cooked-runtime toolset support. Call this once at the end of the
-	// plugin's StartupModule if the plugin ships toolsets that need to work at cooked
-	// game runtime.
-	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry")
+	// Does nothing. A plugin gets cooked-runtime toolset support when it registers a toolset that
+	// has AIRuntimeCallable tools.
+	UE_DEPRECATED(6.0, "Cooked-runtime support is inferred from registered toolsets with AIRuntimeCallable tools; remove this call.")
+	UFUNCTION(BlueprintCallable, Category="ToolsetRegistry", meta=(DeprecatedFunction, DeprecationMessage="Cooked-runtime support is inferred from registered toolsets with AIRuntimeCallable tools; remove this call."))
 	static UE_API void EnableCookedRuntimeSupport(FName PluginName);
 
 	// Unregister a class implementing IToolsetProvider as a toolset.
@@ -81,8 +81,10 @@ public:
 
 namespace UE::ToolsetRegistry
 {
-	// Callback slot installed by ToolsetRegistryEditor's StartupModule
-	TOOLSETREGISTRY_API void SetEnableCookedRuntimeSupportCallback(TFunction<void(FName)> Callback);
+	// Callback slot installed by ToolsetRegistryEditor's StartupModule. Called with the owning plugin
+	// each time a toolset with AIRuntimeCallable tools registers, including registrations that
+	// happened before the slot was installed.
+	TOOLSETREGISTRY_API void SetRuntimeToolsetPluginCallback(TFunction<void(FName)> Callback);
 }
 
 #undef UE_API
