@@ -452,7 +452,7 @@ namespace UE::MaterialBakeTool::Private
 				const int32 LastTexel = static_cast<int32>((High - 1) / DestinationSize);
 				for (int32 Texel = FirstTexel; Texel <= LastTexel; ++Texel)
 				{
-					const int64 Covered = FMath::Min(High, static_cast<int64>(Texel + 1) * DestinationSize) - FMath::Max(Low, static_cast<int64>(Texel) * DestinationSize);
+					const int64 Covered = FMath::Min(High, (static_cast<int64>(Texel) + 1) * DestinationSize) - FMath::Max(Low, static_cast<int64>(Texel) * DestinationSize);
 					Texels.Add(Texel);
 					Weights.Add(static_cast<float>(static_cast<double>(Covered) / static_cast<double>(Footprint)));
 				}
@@ -629,7 +629,7 @@ namespace UE::MaterialBakeTool::Private
 		{
 			// Always a new object with a unique name. Reusing one by name would let repeated or overlapping
 			// bakes overwrite textures that an earlier caller still holds.
-			Outer = (Options.Outer != nullptr && !Output.bTransient) ? Options.Outer : GetTransientPackage();
+			Outer = (Options.Outer != nullptr && !Output.bTransient) ? Options.Outer.Get() : GetTransientPackage();
 			ObjectName = MakeUniqueObjectName(Outer, UTexture2D::StaticClass(), Output.Name);
 			Flags = RF_Transient;
 		}
