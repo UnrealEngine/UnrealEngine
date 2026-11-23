@@ -109,6 +109,15 @@ public:
 	UFUNCTION(meta = (PythonCallable), Category = "CharacterEdit|Wardrobe")
 	UE_API void TakeOffItem(FName SlotName, const FString& ItemId);
 
+	/**
+	 * For scripts: removes an item in the slot (GetItemIds) from the Collection as one undoable edit, as the wardrobe
+	 * panel does, and takes it off if it is worn. Returns the IDs of the items it took off: the item's own if it was
+	 * worn, otherwise none. Raises a script error when the slot is unknown or the item isn't in the Collection for the
+	 * slot.
+	 */
+	UFUNCTION(meta = (PythonCallable, ScriptName = "RemoveItem"), Category = "CharacterEdit|Wardrobe")
+	UE_API TArray<FString> ScriptRemoveItem(FName SlotName, const FString& ItemId);
+
 	/** True if the slot allows more than one item to be worn at once. */
 	UE_API bool DoesSlotAllowMultipleSelection(FName SlotName) const;
 
@@ -136,11 +145,16 @@ public:
 	/** Whether an asset of the given class can be added to the slot (drives the add-asset picker filter). */
 	UE_API bool IsPrincipalAssetCompatibleWithSlot(FName SlotName, const UClass* AssetClass) const;
 
-	/** Remove an item from the Collection. */
+	/**
+	 * Remove an item from the Collection. If the item is worn, it is taken off as part of the removal: its slot
+	 * selections in the default Instance are removed with it.
+	 */
 	UE_API bool RemoveItem(const FMetaHumanPaletteItemKey& Key);
 
 	/**
 	 * Remove several items from the Collection in a single transaction, broadcasting one change when done.
+	 * Each removed item that is worn is taken off as part of the removal: its slot selections in the default
+	 * Instance are removed with it.
 	 * Returns the number of items actually removed. Prefer this over looping RemoveItem so a multi-item
 	 * removal is one undo step and triggers a single view rebuild.
 	 */

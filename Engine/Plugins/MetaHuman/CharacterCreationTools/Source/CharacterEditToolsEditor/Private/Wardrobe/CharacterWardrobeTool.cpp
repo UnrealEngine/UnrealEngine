@@ -1069,4 +1069,52 @@ void UCharacterWardrobeTool::TakeOffItem(const FName SlotName, const FString& It
 	SetWorn(SlotName, Existing->GetItemKey(), false);
 }
 
+TArray<FString> UCharacterWardrobeTool::ScriptRemoveItem(const FName SlotName, const FString& ItemId)
+{
+	using namespace UE::CharacterEditTools::WardrobeTool::Private;
+
+	TArray<FString> TakenOffIds;
+	const FCharacterEditOperation Operation = BeginScriptOperation(TEXT("RemoveItem"));
+	if (!Operation.IsAcquired())
+	{
+		return TakenOffIds;
+	}
+
+	const TArray<FName> Slots = GetVisibleSlots();
+	if (!Slots.Contains(SlotName))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveItem: no wardrobe slot named '%s'; valid slots: %s."),
+			*SlotName.ToString(), *FString::JoinBy(Slots, TEXT(", "), [](const FName Name) { return Name.ToString(); })));
+		return TakenOffIds;
+	}
+
+	const TArray<FMetaHumanCharacterPaletteItem> SlotItems = GetSlotItems(SlotName);
+	const FMetaHumanCharacterPaletteItem* Existing = FindItemById(SlotItems, ItemId);
+	if (!Existing)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveItem: '%s' is not in the Collection for slot '%s'; use one from get_item_ids."),
+			*ItemId, *SlotName.ToString()));
+		return TakenOffIds;
+	}
+	const TArray<FString> WornBefore = GetWornItemIds(SlotName);
+
+	FScopedTransaction Transaction(LOCTEXT("RemoveItem", "Remove Wardrobe Item"));
+	const bool bIsRemoved = RemoveItem(Existing->GetItemKey());
+	if (!bIsRemoved)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("RemoveItem: '%s' could not be removed from slot '%s'."), *ItemId, *SlotName.ToString()));
+		return TakenOffIds;
+	}
+
+	const TArray<FString> WornAfter = GetWornItemIds(SlotName);
+	for (const FString& Id : WornBefore)
+	{
+		if (!WornAfter.Contains(Id))
+		{
+			TakenOffIds.Add(Id);
+		}
+	}
+	return TakenOffIds;
+}
+
 #undef LOCTEXT_NAMESPACE
