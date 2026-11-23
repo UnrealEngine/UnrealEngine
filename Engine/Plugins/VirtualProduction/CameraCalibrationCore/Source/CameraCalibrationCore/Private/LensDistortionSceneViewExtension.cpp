@@ -9,6 +9,10 @@
 #include "Containers/DynamicRHIResourceArray.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialRenderProxy.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "RHIResourceUtils.h"
@@ -713,9 +717,23 @@ void FLensDistortionSceneViewExtension::SubscribeToPostProcessingPass(EPostProce
 	}
 }
 
+namespace UE::CameraCalibration::Private
+{
+	/**
+	 * True if the material resolves to a post-process material on the rendering thread, which AddPostProcessMaterialPass requires.
+	 * A material instance created on the game thread this frame has no parent on the rendering thread until its render command runs,
+	 * and one whose parent failed to load has none at all. Both fall back to the default surface material.
+	 */
+	static bool IsPostProcessMaterial_RenderThread(const UMaterialInterface* Material, ERHIFeatureLevel::Type FeatureLevel)
+	{
+		const FMaterialRenderProxy* MaterialProxy = Material->GetRenderProxy();
+		return MaterialProxy && MaterialProxy->GetIncompleteMaterialWithFallback(FeatureLevel).GetMaterialDomain() == MD_PostProcess;
+	}
+}
+
 FScreenPassTexture FLensDistortionSceneViewExtension::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& InOutInputs, UMaterialInterface* LensDistortionMaterial)
 {
-	if (IsValid(LensDistortionMaterial))
+	if (IsValid(LensDistortionMaterial) && UE::CameraCalibration::Private::IsPostProcessMaterial_RenderThread(LensDistortionMaterial, InView.GetFeatureLevel()))
 	{
 		// Note: Plugin material could be entirely replaced by shaders should we deprecate the blendable EDistortionRenderingMode::PostProcessMaterial path.
 		return AddPostProcessMaterialPass(GraphBuilder, InView, InOutInputs, LensDistortionMaterial);
