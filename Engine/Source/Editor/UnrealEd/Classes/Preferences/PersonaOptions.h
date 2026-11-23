@@ -51,6 +51,10 @@ struct FViewportConfigOptions
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	float ViewFOV;
 
+	/** Persisted near clipping plane for a viewport, <= 0 to use the global near clipping plane */
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
+	float NearClipPlane;
+
 	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	FEditorViewportCameraSpeedSettings CameraSpeedSettings;
 
@@ -70,6 +74,7 @@ struct FViewportConfigOptions
 	FViewportConfigOptions()
 		: ViewModeIndex(EViewModeIndex::VMI_Lit)
 		, ViewFOV(53.43f)
+		, NearClipPlane(0.0f)
 		, CameraSpeedSetting_DEPRECATED(4)
 		, CameraSpeedScalar_DEPRECATED(1.0f)
 		, CameraFollowMode(EAnimationViewportCameraFollowMode::None)
@@ -280,6 +285,7 @@ public:
 	UNREALED_API void SetUseAudioAttenuation( bool bInUseAudioAttenuation );
 	UNREALED_API void SetViewModeIndex( FName InContext, EViewModeIndex InViewModeIndex, int32 InViewportIndex );
 	UNREALED_API void SetViewFOV( FName InContext, float InViewFOV, int32 InViewportIndex );
+	UNREALED_API void SetNearClipPlane( FName InContext, float InNearClipPlane, int32 InViewportIndex );
 	UNREALED_API void SetCameraSpeedSettings(FName InContext, const FEditorViewportCameraSpeedSettings& SpeedSettings, int32 InViewportIndex);
 	UE_DEPRECATED(5.7, "Use SetCameraSpeedSettings instead")
 	UNREALED_API void SetCameraSpeed(FName InContext, int32 InCameraSpeed, int32 InViewportIndex);

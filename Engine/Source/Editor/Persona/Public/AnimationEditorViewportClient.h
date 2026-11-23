@@ -59,6 +59,8 @@ public:
 	UE_API virtual void ReceivedFocus(FViewport* InViewport) override;
 	UE_API virtual void LostFocus(FViewport* InViewport) override;
 	UE_API virtual void SetCameraSpeedSettings(const FEditorViewportCameraSpeedSettings& InCameraSpeedSettings) override;
+	UE_API virtual void SetFOVAngle(float InFOVAngle) override;
+	UE_API virtual void SetNearClipPlane(float InNearPlane) override;
 
 	// Sets what bones are drawn by DrawMeshBones and ShowBoneNames
 	UE_API virtual void UpdateBonesToDraw();
