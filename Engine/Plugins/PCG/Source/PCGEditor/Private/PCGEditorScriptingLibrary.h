@@ -50,8 +50,8 @@ namespace PCGEditorScripting
 		// Returns the editable, LLM-visible FPropertys defined on InSettingsClass (stops at UPCGSettings).
 		TArray<FProperty*> GetNodePropertiesFromSettings(TSubclassOf<UPCGSettings> InSettingsClass);
 
-		// Returns the cached "display title -> default settings" lookup for every exposed PCG settings subclass.
-		const TMap<FName, UPCGSettings*>& GetNodeNameToSettingsMap();
+		// Builds the "display title -> default settings" lookup for exposed native PCG settings classes currently loaded.
+		TMap<FName, UPCGSettings*> GetNodeNameToSettingsMap();
 
 		// Returns the display-ready info (name, position, type, overrides) for a single node.
 		FPCGNodeInfo GetNodeInfo(const UPCGNode* Node);
