@@ -1128,12 +1128,20 @@ void FIKRetargetLimbTwistOp::ApplyIKRigs(
 
 FIKRetargetLimbTwistOpSettings UIKRetargetLimbTwistController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetLimbTwistOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetLimbTwistController::SetSettings(FIKRetargetLimbTwistOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetLimbTwistOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

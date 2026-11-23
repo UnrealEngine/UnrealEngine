@@ -1040,12 +1040,20 @@ void FIKRetargetBodyIntersectIKOp::ResetDebugInfo()
 
 FIKRetargetBodyIntersectIKOpSettings UIKRetargetBodyIntersectController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetBodyIntersectIKOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetBodyIntersectController::SetSettings(FIKRetargetBodyIntersectIKOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetBodyIntersectIKOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -576,12 +576,20 @@ void FIKRetargetPreviewPropOp::GetRefToAnimPoseMatrices(UAnimSequence* InAnimati
 
 FIKRetargetPreviewPropOpSettings UIKRetargetPreviewPropController::GetSettings()
 {
+	if (!HasOpSettings(TEXT("GetSettings")))
+	{
+		return {};
+	}
 	return *reinterpret_cast<FIKRetargetPreviewPropOpSettings*>(OpSettingsToControl);
 }
 
 void UIKRetargetPreviewPropController::SetSettings(FIKRetargetPreviewPropOpSettings InSettings)
 {
-	OpSettingsToControl->CopySettingsAtRuntime(&InSettings);
+	if (!HasOpSettings(TEXT("SetSettings")))
+	{
+		return;
+	}
+	ApplySettings(TEXT("SetSettings"), FIKRetargetPreviewPropOpSettings::StaticStruct(), InSettings);
 }
 
 #undef LOCTEXT_NAMESPACE
