@@ -364,6 +364,7 @@ bool FParameterizeMeshOp::ComputeUVs_XAtlas(FDynamicMesh3& Mesh, TFunction<bool(
 
 	XAtlasWrapper::XAtlasChartOptions ChartOptions;
 	ChartOptions.MaxIterations = XAtlasMaxIterations;
+	ChartOptions.bFixWinding = bXAtlasFixWinding;
 	XAtlasWrapper::XAtlasPackOptions PackOptions;
 	bool bSuccess = XAtlasWrapper::ComputeUVs(LinearMesh.IndexBuffer,
 		LinearMesh.VertexBuffer,
@@ -524,6 +525,7 @@ TUniquePtr<FDynamicMeshOperator> UParameterizeMeshOperatorFactory::MakeNewOperat
 	case EParameterizeMeshUVMethod::XAtlas:
 		Op->Method = EParamOpBackend::XAtlas;
 		Op->XAtlasMaxIterations = XAtlasProperties->MaxIterations;
+		Op->bXAtlasFixWinding = XAtlasProperties->bFixWinding;
 		break;
 	}
 
