@@ -7,15 +7,22 @@ public class MoverExamples : ModuleRules
 	public MoverExamples(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
-			new string[] 
-			{ 
-				"Core", 
-				"CoreUObject", 
-				"Engine", 
-				"InputCore", 
+			new string[]
+			{
+				"Core",
+				"CoreUObject",
+				"Engine",
+				"InputCore",
 				"Mover",
 				"EnhancedInput",
-				"CableComponent"
+				"CableComponent",
+				"GameplayTags"
+			});
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Projects"
 			});
 	}
 }

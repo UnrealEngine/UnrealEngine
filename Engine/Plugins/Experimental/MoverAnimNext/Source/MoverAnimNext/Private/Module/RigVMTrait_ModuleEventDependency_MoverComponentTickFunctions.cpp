@@ -1,8 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigVMTrait_ModuleEventDependency_MoverComponentTickFunctions.h"
-#include "Backends/MoverStandaloneLiaison.h"
-
+#include "MoverComponent.h"
 
 #if WITH_EDITOR
 FString FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::GetDisplayName() const
@@ -25,22 +24,23 @@ void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnAddDepende
 		return;
 	}
 
-	UMoverStandaloneLiaisonComponent* MoverStandaloneComponent = Actor->FindComponentByClass<UMoverStandaloneLiaisonComponent>();
-	if (MoverStandaloneComponent == nullptr)
+	UMoverComponent* MoverComponent = Actor->FindComponentByClass<UMoverComponent>();
+	if (MoverComponent == nullptr)
 	{
 		return;
 	}
 
-	if (FTickFunction* MoverDependentTickFunction = MoverStandaloneComponent->FindTickFunction(DependentMoverTickPhase))
+	const FMoverTickFunctionRef MoverPhaseRef = MoverComponent->FindTickFunction(DependentMoverTickPhase);
+	if (MoverPhaseRef.IsValid())
 	{
 		// How should Mover tick be ordered, relative to the module function?
 		if (Ordering == EAnimNextModuleEventDependencyOrdering::Before)
 		{
-			InContext.TickFunction.AddPrerequisite(MoverStandaloneComponent, *MoverDependentTickFunction);
+			MoverPhaseRef.AddLaterTickFunction(InContext.TickFunction); // Mover tick goes first
 		}
 		else
 		{
-			MoverDependentTickFunction->AddPrerequisite(AnimNextComponent, InContext.TickFunction);
+			MoverPhaseRef.AddEarlierTickFunction(AnimNextComponent, InContext.TickFunction); // InContext.TickFunction goes first
 		}
 	}
 }
@@ -60,22 +60,23 @@ void FRigVMTrait_ModuleEventDependency_MoverComponentTickFunctions::OnRemoveDepe
 		return;
 	}
 
-	UMoverStandaloneLiaisonComponent* MoverStandaloneComponent = Actor->FindComponentByClass<UMoverStandaloneLiaisonComponent>();
-	if (MoverStandaloneComponent == nullptr)
+	UMoverComponent* MoverComponent = Actor->FindComponentByClass<UMoverComponent>();
+	if (MoverComponent == nullptr)
 	{
 		return;
 	}
 
-	if (FTickFunction* MoverDependentTickFunction = MoverStandaloneComponent->FindTickFunction(DependentMoverTickPhase))
+	const FMoverTickFunctionRef MoverPhaseRef = MoverComponent->FindTickFunction(DependentMoverTickPhase);
+	if (MoverPhaseRef.IsValid())
 	{
 		// How should Mover tick be ordered, relative to the module function?
 		if (Ordering == EAnimNextModuleEventDependencyOrdering::Before)
 		{
-			InContext.TickFunction.RemovePrerequisite(MoverStandaloneComponent, *MoverDependentTickFunction);
+			MoverPhaseRef.RemoveLaterTickFunction(InContext.TickFunction);
 		}
 		else
 		{
-			MoverDependentTickFunction->RemovePrerequisite(AnimNextComponent, InContext.TickFunction);
+			MoverPhaseRef.RemoveEarlierTickFunction(AnimNextComponent, InContext.TickFunction);
 		}
 	}
 }

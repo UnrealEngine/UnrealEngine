@@ -25,7 +25,7 @@ FRigUnit_MoverToggleRootMotion_Execute()
 		{
 			if (bRootMotionEnabled)
 			{
-				MoverComponent->QueueLayeredMove(MakeShared<FLayeredMove_RootMotionAttribute>());
+				MoverComponent->QueueLayeredMove(FQueueLayeredMoveParams(MakeShared<FLayeredMove_RootMotionAttribute>()));
 			}
 			else
 			{

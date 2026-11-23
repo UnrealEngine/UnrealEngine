@@ -17,7 +17,7 @@ struct FRigUnit_GetTrajectorySampleAtTime : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The resulting trajectory sample
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Output))
@@ -45,7 +45,7 @@ struct FRigUnit_GetTrajectoryVelocity : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The input trajectory to analyze
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
@@ -77,7 +77,7 @@ struct FRigUnit_GetTrajectoryAngularVelocity : public FRigUnit_AnimNextBase
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	void Execute() override;
 
 	// The input trajectory to analyze
 	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))

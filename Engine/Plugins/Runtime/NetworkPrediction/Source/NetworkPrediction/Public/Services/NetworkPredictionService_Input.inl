@@ -134,7 +134,7 @@ public:
 			// Check overflow
 			if (NumBufferedInputCmds >= ServerRecvData.InputBuffer.Capacity())
 			{
-				UE_NP_TRACE_SYSTEM_FAULT("[Remote.Input] overflow %d %d -> %d", ServerRecvData.LastRecvFrame, ServerRecvData.LastConsumedFrame, ServerRecvData.LastRecvFrame - ServerRecvData.LastConsumedFrame);
+				UE_NP_TRACE_SYSTEM_FAULTF("[Remote.Input] overflow %d %d -> %d", ServerRecvData.LastRecvFrame, ServerRecvData.LastConsumedFrame, ServerRecvData.LastRecvFrame - ServerRecvData.LastConsumedFrame);
 				ServerRecvData.LastConsumedFrame = ServerRecvData.LastRecvFrame - ServerRecvData.InputBuffer.Capacity() + 1;
 			}
 
@@ -144,12 +144,12 @@ public:
 				if (NumBufferedInputCmds < Remote.FaultLimit)
 				{
 					// Skip this instance because it is in fault. We will use the prev input for this frame.
-					//UE_NP_TRACE_SYSTEM_FAULT("[Remote.Input]   Input in Fault. Total buffered cmds: %d/%d", NumBufferedInputCmds, Remote.FaultLimit);
+					//UE_NP_TRACE_SYSTEM_FAULTF("[Remote.Input]   Input in Fault. Total buffered cmds: %d/%d", NumBufferedInputCmds, Remote.FaultLimit);
 					UE_NP_TRACE_BUFFERED_INPUT(NumBufferedInputCmds, true);
 					continue;
 				}
 
-				UE_NP_TRACE_SYSTEM_FAULT("[Remote.Input] Recovered from Fault. FaultLimit now: %d", Remote.FaultLimit);
+				UE_NP_TRACE_SYSTEM_FAULTF("[Remote.Input] Recovered from Fault. FaultLimit now: %d", Remote.FaultLimit);
 				Remote.bFault = false;
 			}
 			else if (NumBufferedInputCmds == 0)
@@ -159,7 +159,7 @@ public:
 				Remote.bFault = true;
 				Remote.FaultLimit = FMath::Min(Remote.FaultLimit + 1, FMath::Min(MaxFaultLimit, ServerRecvData.InputBuffer.Capacity()));
 				
-				UE_NP_TRACE_SYSTEM_FAULT("[Remote.Input] New Fault. No cmds to process. New FaultLimit=%d", Remote.FaultLimit);
+				UE_NP_TRACE_SYSTEM_FAULTF("[Remote.Input] New Fault. No cmds to process. New FaultLimit=%d", Remote.FaultLimit);
 				UE_NP_TRACE_BUFFERED_INPUT(0, true);
 				continue;
 			}

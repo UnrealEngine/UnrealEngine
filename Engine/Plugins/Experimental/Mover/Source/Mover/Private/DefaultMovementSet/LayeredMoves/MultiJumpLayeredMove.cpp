@@ -28,8 +28,20 @@ bool FLayeredMove_MultiJump::WantsToJump(const FMoverInputCmdContext& InputCmd)
 	return false;
 }
 
-bool FLayeredMove_MultiJump::GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_MultiJump::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& StartState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	UMoverBlackboard* SimBlackboard = Params.SimBlackboard;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// PerformJump needs the component for its up direction and shared settings, so without one this move
+		// can never jump. End it rather than leaving an infinite-duration move active for the rest of the sim.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
 	const FMoverDefaultSyncState* SyncState = StartState.SyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	check(SyncState);

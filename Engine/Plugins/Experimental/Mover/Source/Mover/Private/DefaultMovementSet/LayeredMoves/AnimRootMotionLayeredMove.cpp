@@ -37,8 +37,19 @@ FLayeredMove_AnimRootMotion::FLayeredMove_AnimRootMotion()
 	MixMode = EMoveMixMode::OverrideAll;
 }
 
-bool FLayeredMove_AnimRootMotion::GenerateMove(const FMoverTickStartData& SimState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove)
+bool FLayeredMove_AnimRootMotion::GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove)
 {
+	const FMoverTickStartData& SimState = Params.StartState;
+	const FMoverTimeStep& TimeStep = Params.TimeStep;
+	const UMoverComponent* MoverComp = Cast<UMoverComponent>(Params.SimContext.SimulationOwner);
+	if (!MoverComp)
+	{
+		// Root motion is sampled through the component, so without one this move can never contribute. End it
+		// rather than leaving it active for the remainder of its duration.
+		DurationMs = 0.f;
+		return false;
+	}
+
 	float MeshMontagePos = -1.f;
 	// Stop this move if the montage is no longer playing on the mesh
 	if (!TimeStep.bIsResimulating)
@@ -412,7 +423,7 @@ bool FLayeredMove_AnimRootMotion_SimDriven::GenerateMove_Async(const FMoverTickS
 	}
 
 #if !UE_BUILD_SHIPPING
-	UE_CLOG(CVarLogAnimRootMotionSteps->GetBool(), LogMover, Log, TEXT("AnimRootMotion_SimDriven. SimF %i (dt %.3f) Range [%.3f, %.3f] => LocalT: %s (WST: %s)  Vel: %.3f"),
+	UE_CLOGF(CVarLogAnimRootMotionSteps->GetBool(), LogMover, Log, "AnimRootMotion_SimDriven. SimF %i (dt %.3f) Range [%.3f, %.3f] => LocalT: %ls (WST: %ls)  Vel: %.3f",
 		TimeStep.ServerFrame, DeltaSeconds, ExtractionStartPosition, ExtractionEndPosition,
 		*LocalRootMotion.GetTranslation().ToString(), *WorldSpaceRootMotion.GetTranslation().ToString(), OutProposedMove.LinearVelocity.Length());
 #endif // !UE_BUILD_SHIPPING

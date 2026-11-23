@@ -19,6 +19,11 @@ void FMovingComponentSet::SetFrom(USceneComponent* InUpdatedComponent)
 
 		checkf(!MoverComponent.IsValid() || UpdatedComponent == MoverComponent->GetUpdatedComponent(), TEXT("Expected MoverComponent to have the same UpdatedComponent"));
 	}
+	else
+	{
+		UpdatedPrimitive = nullptr;
+		MoverComponent = nullptr;
+	}
 }
 
 void FMovingComponentSet::SetFrom(UMoverComponent* InMoverComponent)
@@ -29,6 +34,11 @@ void FMovingComponentSet::SetFrom(UMoverComponent* InMoverComponent)
 	{
 		UpdatedComponent = MoverComponent->GetUpdatedComponent();
 		UpdatedPrimitive = Cast<UPrimitiveComponent>(UpdatedComponent);
+	}
+	else
+	{
+		UpdatedComponent = nullptr;
+		UpdatedPrimitive = nullptr;
 	}
 }
 

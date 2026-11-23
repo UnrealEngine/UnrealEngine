@@ -33,7 +33,7 @@ struct FLayeredMove_MultiJump : public FLayeredMoveBase
 	UE_API virtual bool WantsToJump(const FMoverInputCmdContext& InputCmd);
 	
 	// Generate a movement 
-	UE_API virtual bool GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, FProposedMove& OutProposedMove) override;
+	UE_API virtual bool GenerateMove(const FLayeredMoveGenerateMoveParams& Params, FProposedMove& OutProposedMove) override;
 
 	UE_API virtual FLayeredMoveBase* Clone() const override;
 
