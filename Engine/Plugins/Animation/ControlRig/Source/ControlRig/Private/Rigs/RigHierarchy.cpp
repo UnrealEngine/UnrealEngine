@@ -11970,14 +11970,17 @@ void URigHierarchy::IntegrateParentConstraintQuat(
 #if WITH_EDITOR
 TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControlSettings& Settings, const FString& NameSettings)
 {
-	FRigControlSettings WrittenSettings = Settings;
+	const UEnum* ControlTypeEnum = StaticEnum<ERigControlType>();
+	const int32 ControlTypeIndex = ControlTypeEnum->GetIndexByValue(static_cast<int64>(Settings.ControlType));
 
-	// Write a Transform or TransformNoScale control as EulerTransform
-	const bool bIsWrittenAsEulerTransform = Settings.ControlType == ERigControlType::Transform ||
-		Settings.ControlType == ERigControlType::TransformNoScale;
-	if (bIsWrittenAsEulerTransform)
+	// Python doesn't export a Hidden enum entry, so the struct call leaves a Hidden control type out and the script imports it as text
+	const bool bIsControlTypeHiddenFromPython = ControlTypeIndex != INDEX_NONE &&
+		ControlTypeEnum->HasMetaData(TEXT("Hidden"), ControlTypeIndex);
+
+	FRigControlSettings WrittenSettings = Settings;
+	if (bIsControlTypeHiddenFromPython)
 	{
-		WrittenSettings.ControlType = ERigControlType::EulerTransform;
+		WrittenSettings.ControlType = FRigControlSettings().ControlType;
 	}
 
 	const ERigControlType SourceControlType = Settings.ControlType;
@@ -11999,7 +12002,20 @@ TArray<FString> URigHierarchy::ControlSettingsToPythonCommands(const FRigControl
 		&WrittenSettings,
 		WriteControlValue);
 
-	return {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
+	TArray<FString> Commands = {FString::Printf(TEXT("%s = %s"), *NameSettings, *SettingsString)};
+
+	if (bIsControlTypeHiddenFromPython)
+	{
+		const FString ControlTypeText = FString::Printf(TEXT("(%s=%s)"),
+			GET_MEMBER_NAME_STRING_CHECKED(FRigControlSettings, ControlType),
+			*ControlTypeEnum->GetNameStringByIndex(ControlTypeIndex));
+
+		Commands.Add(FString::Printf(TEXT("%s.import_text(%s)"),
+			*NameSettings,
+			*RigVMPythonUtils::StringToPythonString(ControlTypeText)));
+	}
+
+	return Commands;
 }
 
 TArray<FString> URigHierarchy::ControlDataToPythonCommands(const FControlSettingsData& InData, const FString& InNameData)
