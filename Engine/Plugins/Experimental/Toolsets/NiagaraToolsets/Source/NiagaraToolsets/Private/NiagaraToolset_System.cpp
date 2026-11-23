@@ -7,6 +7,7 @@
 #include "NiagaraSystem.h"
 
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
+#include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -662,6 +663,7 @@ UNiagaraToolset_AsyncApplyStackIssueFixResult* UNiagaraToolset_System::ApplyStac
 			FNiagaraExt_ApplyStackIssueFixResult ApplyResult;
 			FString ApplyErrorText;
 			{
+				FScopedCaptureStep CaptureStep(StrongResult.Get());
 				FNiagaraExternalEditContext Context(LiveSystem);
 				UNiagaraExternalEditUtilities::ApplyStackIssueFix(LiveSystem, IssueId, FixId, ApplyResult, Context);
 				ApplyErrorText = FormatContextErrors(Context.Errors);
