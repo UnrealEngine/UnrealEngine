@@ -1460,10 +1460,13 @@ void FModelContextProtocolRequestTests::Define()
 				{
 					TestEqual("The message keeps its existing status", Response->Code, EHttpServerResponseCodes::BadRequest);
 					const TSharedPtr<FJsonObject> Envelope = ParseResponse(*Response);
-					const TSharedPtr<FJsonObject>* Error = nullptr;
-					if (TestTrue("The message keeps its existing JSON-RPC error", Envelope.IsValid() && Envelope->TryGetObjectField(TEXT("error"), Error)))
+					if (TestTrue("The rejection has a JSON body", Envelope.IsValid()))
 					{
-						TestEqual("The message keeps its existing error code", (*Error)->GetNumberField(TEXT("code")), static_cast<double>(Case.ExpectedErrorCode));
+						const TSharedPtr<FJsonObject>* Error = nullptr;
+						if (TestTrue("The message keeps its existing JSON-RPC error", Envelope->TryGetObjectField(TEXT("error"), Error)))
+						{
+							TestEqual("The message keeps its existing error code", (*Error)->GetNumberField(TEXT("code")), static_cast<double>(Case.ExpectedErrorCode));
+						}
 					}
 				}
 				TestEqual("The notification creates no session", FServerAccessor::GetSessionCount(Server), 0);
