@@ -32,39 +32,43 @@ int32 FCaptureAsyncCallTracker::Num() const
 	return Calls.Num();
 }
 
+bool FCaptureAsyncCallTracker::Contains(const void* InKey) const
+{
+	FScopeLock ScopeLock(&Lock);
+	return Calls.Contains(InKey);
+}
+
 void FCaptureAsyncCallTracker::CancelAllAndWait(FTimespan InLogInterval)
 {
-	TArray<TFunction<void()>> Cancels;
 	{
 		FScopeLock ScopeLock(&Lock);
 		bClosed = true;
-		for (const TPair<const void*, FCall>& Call : Calls)
-		{
-			Cancels.Add(Call.Value.Cancel);
-		}
-	}
-
-	// Outside the lock: a call may finish, and remove itself, while it is being canceled.
-	for (const TFunction<void()>& Cancel : Cancels)
-	{
-		Cancel();
 	}
 
 	FDateTime NextLog = FDateTime::UtcNow();
 	while (true)
 	{
 		TArray<FString> Running;
+		TArray<TFunction<void()>> Cancels;
 		{
 			FScopeLock ScopeLock(&Lock);
 			for (const TPair<const void*, FCall>& Call : Calls)
 			{
 				Running.Add(Call.Value.Name);
+				Cancels.Add(Call.Value.Cancel);
 			}
 		}
 
 		if (Running.IsEmpty())
 		{
 			return;
+		}
+
+		// Outside the lock: a call may finish, and remove itself, while it is being canceled. Asked again on every
+		// pass, as nothing ticks during the exit to retry a request that came before the call could act on it.
+		for (const TFunction<void()>& Cancel : Cancels)
+		{
+			Cancel();
 		}
 
 		if (FDateTime::UtcNow() >= NextLog)

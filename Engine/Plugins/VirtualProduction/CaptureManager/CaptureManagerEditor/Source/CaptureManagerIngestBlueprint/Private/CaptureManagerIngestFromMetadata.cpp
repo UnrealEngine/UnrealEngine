@@ -49,7 +49,8 @@ static FStringView ToFormatExtension(ECaptureManagerAudioFormat InFormat)
 // Resolves an encoder command pattern: falls back to InDefaultArgs when custom args are empty,
 // then evaluates naming tokens in InTokenNamespace. Placeholders like {input}, {output}, {params}
 // are left unresolved here - the encoder command objects substitute those at execution time.
-static FString ResolveEncoderCommandPattern(
+// Unset when the editor began exiting before the game thread could evaluate the tokens.
+static TOptional<FString> ResolveEncoderCommandPattern(
 	const FString& InCustomArgs,
 	FStringView InDefaultArgs,
 	FStringView InTokenNamespace)
@@ -64,7 +65,7 @@ static FString ResolveEncoderCommandPattern(
 
 	// Naming tokens subsystem is game-thread only - marshal the call when invoked
 	// from a background task (async ingest path).
-	UE::CaptureManager::CallOnGameThread(
+	const bool bEvaluated = UE::CaptureManager::TryCallOnGameThread(
 		[&CommandPattern, &FilterArgs]()
 		{
 			if (GEngine)
@@ -76,6 +77,11 @@ static FString ResolveEncoderCommandPattern(
 			}
 		}
 	);
+
+	if (!bEvaluated)
+	{
+		return {};
+	}
 
 	return CommandPattern;
 }
@@ -146,17 +152,23 @@ UFootageCaptureData* IngestFromMetadata(
 			return FootageCaptureData;
 		}
 
-		FString AudioEncoderCommandPattern = ResolveEncoderCommandPattern(
+		TOptional<FString> AudioEncoderCommandPattern = ResolveEncoderCommandPattern(
 			InOptions.CustomAudioCommandArguments,
 			UE::CaptureManager::EncoderDefaults::AudioCommandArgs,
 			UE::CaptureManager::AudioEncoderTokens::Namespace);
-		ConverterParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(AudioEncoderCommandPattern) };
-
-		FString VideoEncoderCommandPattern = ResolveEncoderCommandPattern(
+		TOptional<FString> VideoEncoderCommandPattern = ResolveEncoderCommandPattern(
 			InOptions.CustomVideoCommandArguments,
 			UE::CaptureManager::EncoderDefaults::VideoCommandArgs,
 			UE::CaptureManager::VideoEncoderTokens::Namespace);
-		ConverterParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(VideoEncoderCommandPattern) };
+
+		if (!AudioEncoderCommandPattern.IsSet() || !VideoEncoderCommandPattern.IsSet())
+		{
+			OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+			return FootageCaptureData;
+		}
+
+		ConverterParams.AudioEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(AudioEncoderCommandPattern.GetValue()) };
+		ConverterParams.VideoEncoderConfig = FCaptureManagerEncoderConfig{ EncoderPath, MoveTemp(VideoEncoderCommandPattern.GetValue()) };
 	}
 
 	EMediaOrientation Rotation = EMediaOrientation::Original;
@@ -226,7 +238,7 @@ UFootageCaptureData* IngestFromMetadata(
 	{
 		const bool bAutoSaveAssets = InOptions.bAutoSaveAssets;
 		const EIngestAssetCreationProgress AssetCreationProgress = InOptions.AssetCreationProgress;
-		CallOnGameThread(
+		const bool bCreated = TryCallOnGameThread(
 			[&FootageCaptureData, &IngestCaptureDataParseResult, &ConverterParams, bAutoSaveAssets, AssetCreationProgress, &OutErrorMessage]()
 			{
 				check(IsInGameThread());
@@ -288,6 +300,11 @@ UFootageCaptureData* IngestFromMetadata(
 				}
 			}
 		);
+
+		if (!bCreated)
+		{
+			OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+		}
 	}
 	else
 	{
