@@ -541,6 +541,40 @@ bool ULevelEditorSubsystem::IsInPlayInEditor() const
 	return GUnrealEd && GUnrealEd->IsPlayingSessionInEditor();
 }
 
+bool ULevelEditorSubsystem::IsDedicatedServerProcessReady() const
+{
+	if (!GUnrealEd->HasDedicatedServerProcess())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("IsDedicatedServerProcessReady: No dedicated server process was launched."));
+		return false;
+	}
+
+	const bool bIsReady = GUnrealEd->IsDedicatedServerProcessReady();
+	if (GUnrealEd->IsDedicatedServerProcessRunning())
+	{
+		return bIsReady;
+	}
+
+	FString Error(TEXT("IsDedicatedServerProcessReady: The dedicated server process has exited."));
+	const FString LogFilename = GUnrealEd->GetDedicatedServerProcessLogFilename();
+	if (!LogFilename.IsEmpty())
+	{
+		Error += FString::Printf(TEXT(" Its log file is %s"), *LogFilename);
+	}
+	UKismetSystemLibrary::RaiseScriptError(Error);
+	return false;
+}
+
+FString ULevelEditorSubsystem::GetDedicatedServerProcessLogFilename() const
+{
+	if (!GUnrealEd->HasDedicatedServerProcess())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetDedicatedServerProcessLogFilename: No dedicated server process was launched."));
+		return FString();
+	}
+	return GUnrealEd->GetDedicatedServerProcessLogFilename();
+}
+
 TArray<FName> ULevelEditorSubsystem::GetViewportConfigKeys()
 {
 	TArray<FName> ViewportConfigKeys;

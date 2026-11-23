@@ -3043,7 +3043,18 @@ public:
 	 * Are we playing on a local PC session?
 	 */
 	bool IsPlayingOnLocalPCSession() const { return PlayOnLocalPCSessions.Num() > 0; }
-	
+
+	/** Whether the current Play In New Process session launched a dedicated server process. */
+	UNREALED_API bool HasDedicatedServerProcess() const;
+
+	UNREALED_API bool IsDedicatedServerProcessRunning() const;
+
+	/** Whether the dedicated server process is listening for client connections. */
+	UNREALED_API bool IsDedicatedServerProcessReady();
+
+	/** The log file of the dedicated server process, or an empty string if the server's command line names its own. */
+	UNREALED_API FString GetDedicatedServerProcessLogFilename() const;
+
 	/** 
 	 * Launch a new process with settings pulled from the specified parameters.
 	 * @param InParams 				Shared parameters to launch with.
@@ -3056,13 +3067,36 @@ public:
 
 	// This chunk is used for Play In New Process
 protected:
+	enum class EDedicatedServerState : uint8
+	{
+		/** The process is not a dedicated server. */
+		None,
+		Starting,
+		Listening,
+		ExitedBeforeListening,
+	};
+
 	struct FPlayOnPCInfo
 	{
 		FProcHandle ProcessHandle;
+
+		/** For a dedicated server process, the file it writes its port to once it is listening. */
+		FString ServerReadyFilename;
+
+		/** Empty when the server's command line names its own log file. */
+		FString ServerLogFilename;
+
+		EDedicatedServerState ServerState = EDedicatedServerState::None;
 	};
 
 	/** List of New Process sessions that are currently active, started by this Editor instance. */
 	TArray<FPlayOnPCInfo> PlayOnLocalPCSessions;
+
+	FPlayOnPCInfo* FindDedicatedServerSession();
+	const FPlayOnPCInfo* FindDedicatedServerSession() const;
+
+	/** Checks for the ready file of the dedicated server process. Returns false once there is nothing left to wait for. */
+	bool PollDedicatedServerProcess(FPlayOnPCInfo& Session);
 
 	/** Start a Play in New Process session with the given parameters. Called by StartQueuedPlaySessionRequestImpl based on request settings. */
 	UNREALED_API virtual void StartPlayInNewProcessSession(FRequestPlaySessionParams& InRequestParams);

@@ -123,6 +123,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API bool IsInPlayInEditor() const;
 
+	/**
+	 * Whether the dedicated server process of the current play session is listening for client connections.
+	 * Raises a script error if no dedicated server process was launched, or if it has exited.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API bool IsDedicatedServerProcessReady() const;
+
+	/**
+	 * Gets the log file of the dedicated server process of the current play session, or an empty string if the server's
+	 * command line names its own log file. Raises a script error if no dedicated server process was launched.
+	 */
+	UFUNCTION(meta = (PythonCallable, DevelopmentOnly), Category = "Editor Scripting | Level Utility")
+	UE_API FString GetDedicatedServerProcessLogFilename() const;
+
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility", meta = (DevelopmentOnly))
 	UE_API TArray<FName> GetViewportConfigKeys();
 
