@@ -37,7 +37,8 @@ namespace UE::CaptureManager::Ingest::Private
 // Mirrors FLiveLinkHubImportWorker::EvaluateSettings: pre-substitutes general named args
 // (id, device, slate, take) then evaluates remaining naming tokens via the subsystem.
 // Safe to call from any thread - marshals the subsystem call to the game thread internally.
-static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCaptureManagerEditorSettings* Settings)
+// Unset when the editor began exiting before the game thread could evaluate it.
+static TOptional<FString> EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCaptureManagerEditorSettings* Settings)
 {
 	FStringFormatNamedArguments GeneralNamedArgs;
 	if (const TObjectPtr<const UCaptureManagerIngestNamingTokens> Tokens = Settings->GetGeneralNamingTokens())
@@ -52,7 +53,7 @@ static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCa
 
 	FString Result;
 	// Naming tokens subsystem consults asset registry - must run on game thread.
-	CallOnGameThread(
+	const bool bEvaluated = TryCallOnGameThread(
 		[&Result, &MediaDir, Settings]()
 		{
 			UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine ? GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>() : nullptr;
@@ -70,6 +71,11 @@ static FString EvaluateMediaDirectory(const FTakeMetadata& InMetadata, const UCa
 			Result = NamingTokensSubsystem->EvaluateTokenString(MediaDir, NamingTokenArgs).EvaluatedText.ToString();
 		}
 	);
+
+	if (!bEvaluated)
+	{
+		return {};
+	}
 
 	return Result;
 }
@@ -108,7 +114,14 @@ static bool BuildPipelineOptions(
 	FText& OutErrorMessage
 )
 {
-	const FString WorkingDirectory = EvaluateMediaDirectory(InMetadata, Settings);
+	const TOptional<FString> EvaluatedDirectory = EvaluateMediaDirectory(InMetadata, Settings);
+	if (!EvaluatedDirectory.IsSet())
+	{
+		OutErrorMessage = LOCTEXT("IngestInterruptedByExit", "Ingest was interrupted because the editor is shutting down");
+		return false;
+	}
+
+	const FString& WorkingDirectory = EvaluatedDirectory.GetValue();
 	if (WorkingDirectory.IsEmpty())
 	{
 		OutErrorMessage = LOCTEXT("MediaDirectoryEvaluatedEmpty", "Media directory evaluated to an empty path");

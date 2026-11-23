@@ -94,6 +94,18 @@ bool FCaptureManagerIngestAsyncResultFailureSettlesOnceTest::RunTest(const FStri
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultNotTrackedForExitTest,
+	"CaptureManager.Scripting.Ingest.AsyncResult.NotTrackedForExit", IngestAsyncResultTestFlags)
+bool FCaptureManagerIngestAsyncResultNotTrackedForExitTest::RunTest(const FString& Parameters)
+{
+	FStartedResult Started;
+
+	// The dispatcher waits for the ingest at exit; the result settles through the ticker the exit resets.
+	TestTrue(TEXT("Rooted while pending"), Started.Result->IsRooted());
+	TestFalse(TEXT("Not waited for by the exit"), Started.Result->IsTrackedForExit());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCaptureManagerIngestAsyncResultSuccessSettlesOnceTest,
 	"CaptureManager.Scripting.Ingest.AsyncResult.SuccessSettlesOnce", IngestAsyncResultTestFlags)
 bool FCaptureManagerIngestAsyncResultSuccessSettlesOnceTest::RunTest(const FString& Parameters)
