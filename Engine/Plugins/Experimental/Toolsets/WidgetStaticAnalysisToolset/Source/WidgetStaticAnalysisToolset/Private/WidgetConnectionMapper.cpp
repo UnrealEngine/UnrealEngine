@@ -8,6 +8,7 @@
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewEvent.h"
 #include "MVVMBlueprintViewConversionFunction.h"
+#include "MVVMPropertyPath.h"
 #include "MVVMViewModelBase.h"
 #include "MVVMSubsystem.h"
 #include "MVVMEditorSubsystem.h"
@@ -69,17 +70,30 @@ namespace
 
 	// Escalates Entry.Status to Misconfigured on a type mismatch. Disabled bindings are the caller's job.
 	void ApplyVmBindingMisconfiguration(FMappedWidgetConnection& Entry, const FMVVMBlueprintViewBinding& Binding,
-		TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths, const UClass* ViewModelClass,
+		const FMVVMBlueprintPropertyPath& SourcePath, const UClass* ViewModelClass,
 		const FResolvedMVVMDestination& Resolved, const UWidgetBlueprint* WidgetBlueprint)
 	{
 		Entry.Status = EMappedConnectionStatus::Connected;
 
-		if (!ViewModelClass)
+		const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
+		const UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/true);
+		// A conversion whose arguments are all literals or widget reads has no ViewModel to resolve.
+		const bool bHasViewModelSource = !ConversionFunction || SourcePath.GetViewModelId().IsValid();
+
+		if (!ViewModelClass && bHasViewModelSource)
 		{
 			// Unresolved ViewModel class (dirty, uncompiled Blueprint): nothing to type-check against.
 			Entry.Status = EMappedConnectionStatus::Misconfigured;
 			Entry.Fixability = EMappedConnectionFixability::Unknown;
 			Entry.Fix = TEXT("This binding's ViewModel class reference is missing or unresolved. Fix the ViewModel context in the MVVM View before this binding can be evaluated.");
+			return;
+		}
+
+		if (ConversionFunction && (!ConversionFunction->IsValid(WidgetBlueprint) || ConversionFunction->HasOrphanedPin()))
+		{
+			Entry.Status = EMappedConnectionStatus::Misconfigured;
+			Entry.Fixability = EMappedConnectionFixability::Unknown;
+			Entry.Fix = TEXT("This binding's conversion function is missing, no longer allowed, or has arguments that no longer match its signature. Reassign the conversion function in the MVVM View.");
 			return;
 		}
 
@@ -95,19 +109,38 @@ namespace
 			return;
 		}
 
-		const FProperty* SourceProperty = ResolveLeafProperty(ViewModelClass, SourceFieldPaths);
+		// A conversion argument can be the ViewModel object itself, with no field to resolve.
+		const bool bHasSourceField = !ConversionFunction || SourceFieldPaths.Num() > 0;
+		const FProperty* SourceProperty = bHasSourceField ? ResolveLeafProperty(ViewModelClass, SourceFieldPaths) : nullptr;
 		const FProperty* DestinationProperty = ResolveLeafProperty(DestinationWidget->GetClass(), Binding.DestinationPath.GetFieldPaths());
-		if (!SourceProperty || !DestinationProperty)
+		const bool bSourceMissing = bHasSourceField && !SourceProperty;
+		if (bSourceMissing || !DestinationProperty)
 		{
 			// Field no longer exists on its class (renamed or removed).
 			Entry.Status = EMappedConnectionStatus::Misconfigured;
 			Entry.Fixability = EMappedConnectionFixability::Unbridgeable;
-			const bool bSourceMissing = !SourceProperty;
 			const FString MissingFieldName = bSourceMissing
 				? (SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString())
 				: Resolved.FieldName.ToString();
 			Entry.Fix = FString::Printf(TEXT("Binding's %s field '%s' does not resolve to a live property on the %s. Re-point this binding at a property that still exists."),
 				bSourceMissing ? TEXT("source") : TEXT("destination"), *MissingFieldName, bSourceMissing ? TEXT("ViewModel") : TEXT("widget"));
+			return;
+		}
+
+		// A multi-argument conversion has no single source type to compare with the destination, so
+		// check its result instead; the destination can change after the conversion was assigned.
+		if (ConversionFunction)
+		{
+			const UFunction* Function = ConversionFunction->GetConversionFunction().GetFunction(WidgetBlueprint);
+			const FProperty* ReturnProperty = Function ? UE::MVVM::BindingHelper::GetReturnProperty(Function) : nullptr;
+			const bool bReturnFits = !ReturnProperty || UE::MVVM::BindingHelper::ArePropertiesCompatible(ReturnProperty, DestinationProperty);
+			if (!bReturnFits || !UE::MVVM::BindingHelper::IsValidForDestinationBinding(DestinationProperty))
+			{
+				Entry.Status = EMappedConnectionStatus::Misconfigured;
+				Entry.Fixability = EMappedConnectionFixability::Unknown;
+				Entry.Fix = FString::Printf(TEXT("This binding's conversion function result can't be written to '%s' (type mismatch or read-only destination). Reassign the conversion function or the destination in the MVVM View."),
+					*DestinationProperty->GetName());
+			}
 			return;
 		}
 
@@ -117,16 +150,9 @@ namespace
 			return;
 		}
 
-		// Honor an assigned conversion function so bridged bindings aren't flagged.
-		const UMVVMBlueprintViewConversionFunction* ConversionFunctionObj = Binding.Conversion.GetConversionFunction(/*bSourceToDestination=*/true);
-		const UFunction* ConversionFunction = ConversionFunctionObj && WidgetBlueprint->GeneratedClass
-			? ConversionFunctionObj->GetCompiledFunction(WidgetBlueprint->GeneratedClass)
-			: nullptr;
-
 		UMVVMSubsystem::FConstDirectionalBindingArgs Args;
 		Args.SourceBinding = UE::MVVM::FMVVMConstFieldVariant(SourceProperty);
 		Args.DestinationBinding = UE::MVVM::FMVVMConstFieldVariant(DestinationProperty);
-		Args.ConversionFunction = ConversionFunction;
 
 		const TValueOrError<bool, FText> ValidResult = MVVMSubsystem->IsBindingValid(Args);
 		const bool bValid = ValidResult.HasValue() && ValidResult.GetValue();
@@ -139,9 +165,9 @@ namespace
 
 		if (UE::MVVM::BindingHelper::ArePropertiesCompatible(SourceProperty, DestinationProperty))
 		{
-			// Rejected for a reason other than type mismatch (binding mode or broken conversion).
+			// Rejected for a reason other than type mismatch (e.g. binding mode or a read-only destination).
 			Entry.Fixability = EMappedConnectionFixability::Unknown;
-			Entry.Fix = FString::Printf(TEXT("Binding from '%s' to '%s' is reported invalid for a reason other than a type mismatch (e.g. binding mode or an existing conversion function); inspect the binding's setup in the MVVM View."),
+			Entry.Fix = FString::Printf(TEXT("Binding from '%s' to '%s' is reported invalid for a reason other than a type mismatch (e.g. binding mode or a read-only destination); inspect the binding's setup in the MVVM View."),
 				*SourceProperty->GetName(), *DestinationProperty->GetName());
 			return;
 		}
@@ -178,28 +204,38 @@ namespace
 
 		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
 		{
-			const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = Binding.SourcePath.GetFieldPaths();
-			const FString SourceProperty = SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString();
-			const FViewModelIdentity* FoundViewModelIdentity = ViewModelIdentitiesById.Find(Binding.SourcePath.GetViewModelId());
-
 			const FResolvedMVVMDestination Resolved = FWidgetMVVMBindingUtils::ResolveDestination(Binding.DestinationPath, WidgetBlueprint);
 
-			FMappedWidgetConnection& Entry = OutConnections.AddDefaulted_GetRef();
-			Entry.Kind = EMappedConnectionKind::VMFieldBinding;
-			Entry.ConnectionName = SourceProperty;
-			Entry.ViewModel = FoundViewModelIdentity ? FoundViewModelIdentity->Name : FString();
-			Entry.Widget = Resolved.bIsWidget ? Resolved.WidgetName.ToString() : FString();
-			Entry.TargetVariable = Resolved.bIsWidget ? FString() : Resolved.HandlerName.ToString();
-			Entry.DeclaredIn = TEXT("MVVM View");
-
-			if (!Binding.bEnabled)
+			// One row per ViewModel field the binding reads; a conversion can read several, or none.
+			TArray<FMVVMBlueprintPropertyPath> SourcePaths = FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, WidgetBlueprint);
+			if (SourcePaths.IsEmpty())
 			{
-				// Disabled takes priority over misconfiguration.
-				Entry.Status = EMappedConnectionStatus::Unconnected;
+				SourcePaths.AddDefaulted();
 			}
-			else
+
+			for (const FMVVMBlueprintPropertyPath& SourcePath : SourcePaths)
 			{
-				ApplyVmBindingMisconfiguration(Entry, Binding, SourceFieldPaths, FoundViewModelIdentity ? FoundViewModelIdentity->Class : nullptr, Resolved, WidgetBlueprint);
+				const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
+				const FString SourceProperty = SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString();
+				const FViewModelIdentity* FoundViewModelIdentity = ViewModelIdentitiesById.Find(SourcePath.GetViewModelId());
+
+				FMappedWidgetConnection& Entry = OutConnections.AddDefaulted_GetRef();
+				Entry.Kind = EMappedConnectionKind::VMFieldBinding;
+				Entry.ConnectionName = SourceProperty;
+				Entry.ViewModel = FoundViewModelIdentity ? FoundViewModelIdentity->Name : FString();
+				Entry.Widget = Resolved.bIsWidget ? Resolved.WidgetName.ToString() : FString();
+				Entry.TargetVariable = Resolved.bIsWidget ? FString() : Resolved.HandlerName.ToString();
+				Entry.DeclaredIn = TEXT("MVVM View");
+
+				if (!Binding.bEnabled)
+				{
+					// Disabled takes priority over misconfiguration.
+					Entry.Status = EMappedConnectionStatus::Unconnected;
+				}
+				else
+				{
+					ApplyVmBindingMisconfiguration(Entry, Binding, SourcePath, FoundViewModelIdentity ? FoundViewModelIdentity->Class : nullptr, Resolved, WidgetBlueprint);
+				}
 			}
 		}
 	}
@@ -333,11 +369,14 @@ namespace
 		TSet<TPair<FGuid, FName>> BoundFields;
 		for (const FMVVMBlueprintViewBinding& Binding : View->GetBindings())
 		{
-			// The ViewModel field is the first hop of a multi-hop path ("Inventory" in "Inventory.Count").
-			const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = Binding.SourcePath.GetFieldPaths();
-			if (SourceFieldPaths.Num() > 0)
+			for (const FMVVMBlueprintPropertyPath& SourcePath : FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, WidgetBlueprint))
 			{
-				BoundFields.Add(TPair<FGuid, FName>(Binding.SourcePath.GetViewModelId(), SourceFieldPaths[0].GetRawFieldName()));
+				// The ViewModel field is the first hop of a multi-hop path ("Inventory" in "Inventory.Count").
+				const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
+				if (SourceFieldPaths.Num() > 0)
+				{
+					BoundFields.Add(TPair<FGuid, FName>(SourcePath.GetViewModelId(), SourceFieldPaths[0].GetRawFieldName()));
+				}
 			}
 		}
 

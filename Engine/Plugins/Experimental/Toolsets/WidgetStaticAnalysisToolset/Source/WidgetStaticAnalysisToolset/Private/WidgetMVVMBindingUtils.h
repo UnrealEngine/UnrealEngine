@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "CoreTypes.h"
 #include "Misc/Guid.h"
@@ -11,6 +12,7 @@ class UClass;
 class UMVVMBlueprintView;
 class UWidgetBlueprint;
 struct FMVVMBlueprintPropertyPath;
+struct FMVVMBlueprintViewBinding;
 
 /** A ViewModel context's name and class, keyed by GetViewModelId(). */
 struct FViewModelIdentity
@@ -42,4 +44,10 @@ public:
 
 	/** Every declared ViewModel context on View, keyed by GetViewModelId(). Empty for a null View. */
 	[[nodiscard]] static TMap<FGuid, FViewModelIdentity> BuildViewModelIdentitiesById(const UMVVMBlueprintView* View);
+
+	/**
+	 * The ViewModel paths Binding reads: Binding.SourcePath, or for a converted binding (whose SourcePath
+	 * is empty) the conversion's ViewModel-rooted argument paths. Empty if no argument reads a ViewModel.
+	 */
+	[[nodiscard]] static TArray<FMVVMBlueprintPropertyPath> CollectSourcePaths(const FMVVMBlueprintViewBinding& Binding, const UWidgetBlueprint* WidgetBlueprint);
 };

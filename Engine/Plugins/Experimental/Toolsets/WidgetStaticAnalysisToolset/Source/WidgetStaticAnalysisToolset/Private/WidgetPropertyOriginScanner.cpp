@@ -207,9 +207,15 @@ namespace
 				continue;
 			}
 
-			const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = Binding.SourcePath.GetFieldPaths();
-			const FString SourceFieldName = SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString();
-			const FViewModelIdentity* ViewModelIdentity = ViewModelIdentitiesById.Find(Binding.SourcePath.GetViewModelId());
+			// A conversion function can read several ViewModel fields; list each as ViewModel.Field.
+			TArray<FString> SourceNames;
+			for (const FMVVMBlueprintPropertyPath& SourcePath : FWidgetMVVMBindingUtils::CollectSourcePaths(Binding, WidgetBlueprint))
+			{
+				const TArrayView<const FMVVMBlueprintFieldPath> SourceFieldPaths = SourcePath.GetFieldPaths();
+				const FString SourceFieldName = SourceFieldPaths.Num() > 0 ? SourceFieldPaths.Last().GetRawFieldName().ToString() : FString();
+				const FViewModelIdentity* ViewModelIdentity = ViewModelIdentitiesById.Find(SourcePath.GetViewModelId());
+				SourceNames.Add(FString::Printf(TEXT("%s.%s"), ViewModelIdentity ? *ViewModelIdentity->Name : TEXT(""), *SourceFieldName));
+			}
 
 			FTracedPropertyOrigin& Origin = OutOrigins.AddDefaulted_GetRef();
 			Origin.WidgetName = Resolved.WidgetName;
@@ -217,8 +223,8 @@ namespace
 			Origin.Kind = EOriginSourceKind::MVVMBinding;
 			// Disabled never pushes a value; enabled can't be confirmed statically.
 			Origin.ApplicationStatus = Binding.bEnabled ? EOriginApplicationStatus::DeclaredButUnconfirmed : EOriginApplicationStatus::KnownNotApplied;
-			Origin.SourceDetail = FString::Printf(TEXT("Widget=%s; MVVM binding from ViewModel=%s.%s"),
-				*Resolved.WidgetName.ToString(), ViewModelIdentity ? *ViewModelIdentity->Name : TEXT(""), *SourceFieldName);
+			Origin.SourceDetail = FString::Printf(TEXT("Widget=%s; MVVM binding from ViewModel=%s"),
+				*Resolved.WidgetName.ToString(), *FString::Join(SourceNames, TEXT(", ")));
 		}
 	}
 }
