@@ -2,7 +2,6 @@
 
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 
-#include "Interfaces/IPluginManager.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
@@ -58,7 +57,7 @@ namespace UE::ToolsetRegistry
 		return Tool->NullableParams.Contains(ParamName);
 	}
 
-	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass)
+	FName GetManifestModuleForClass(TNotNull<const UClass*> ToolsetClass)
 	{
 		const FString PackageName = ToolsetClass->GetPackage()->GetName();
 		static const FString ScriptPrefix(TEXT("/Script/"));
@@ -66,17 +65,7 @@ namespace UE::ToolsetRegistry
 		{
 			return NAME_None;
 		}
-
-		const FName ModuleName(*PackageName.RightChop(ScriptPrefix.Len()));
-		for (const TSharedRef<IPlugin>& Candidate : IPluginManager::Get().GetEnabledPlugins())
-		{
-			if (Candidate->GetDescriptor().Modules.ContainsByPredicate(
-				[ModuleName](const FModuleDescriptor& Module) { return Module.Name == ModuleName; }))
-			{
-				return FName(*Candidate->GetName());
-			}
-		}
-		return NAME_None;
+		return FName(*PackageName.RightChop(ScriptPrefix.Len()));
 	}
 
 	void FilterEntryToRuntimeCallable(FToolsetManifestEntry& Entry, const FString& ToolsetName)
@@ -145,7 +134,7 @@ namespace UE::ToolsetRegistry::CookDependenciesPrivate
 		InOutContext.Update(InValue.GetData(), Len * sizeof(TCHAR));
 	}
 
-	// Hashes what BakeManifestForPlugin bakes from the toolset classes, their reflection metadata and the schema generator.
+	// Hashes what BakeManifestForModule bakes from the toolset classes, their reflection metadata and the schema generator.
 	void HashManifestForCook(FCbFieldViewIterator InArgs, UE::Cook::FCookDependencyContext& InOutContext)
 	{
 		FCbFieldViewIterator ArgField(InArgs);
@@ -155,9 +144,9 @@ namespace UE::ToolsetRegistry::CookDependenciesPrivate
 			InOutContext.LogError(FString::Printf(TEXT("Unsupported arguments version %d."), Version));
 			return;
 		}
-		const FName PluginName(FString((ArgField++).AsString()));
+		const FName ModuleName(FString((ArgField++).AsString()));
 
-		const TArray<UClass*> ToolsetClasses = CollectToolsetClassesForPlugin(PluginName);
+		const TArray<UClass*> ToolsetClasses = CollectToolsetClassesForModule(ModuleName);
 		const int32 NumClasses = ToolsetClasses.Num();
 		InOutContext.Update(&NumClasses, sizeof(NumClasses));
 		for (UClass* ToolsetClass : ToolsetClasses)
@@ -182,7 +171,7 @@ void UToolsetRegistryManifest::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::C
 
 		FCbWriter Writer;
 		Writer << ManifestArgsVersion;
-		Writer.AddString(PluginName.ToString());
+		Writer.AddString(ModuleName.ToString());
 		CookContext.AddLoadBuildDependency(UE::Cook::FCookDependency::Function(UE_COOK_DEPENDENCY_FUNCTION_CALL(ToolsetRegistryManifest), Writer.Save()));
 	}
 }

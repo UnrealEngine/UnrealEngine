@@ -74,8 +74,9 @@ class UToolsetRegistryManifest : public UObject
 	GENERATED_BODY()
 
 public:
+	// The module whose /Script/ package holds every toolset in Toolsets.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
-	FName PluginName;
+	FName ModuleName;
 
 	// Keyed by FToolset::GetToolsetName.
 	UPROPERTY(VisibleAnywhere, Category = "Toolset Registry Manifest")
@@ -93,9 +94,10 @@ namespace UE::ToolsetRegistry
 	/// Returns whether ParamName on OwningFunction is allowed to receive null at dispatch.
 	bool IsBakedParamNullable(const UFunction* OwningFunction, FName ParamName);
 
-	/// Returns the enabled-plugin name that owns ToolsetClass's /Script/ module, or NAME_None
-	/// if the class is not in a /Script/ package or no enabled plugin owns the module.
-	FName GetOwningPluginNameForClass(TNotNull<const UClass*> ToolsetClass);
+	/// Returns the module that keys ToolsetClass's cooked manifest: Module for a class in
+	/// /Script/Module, whether the module belongs to a plugin or to the engine. NAME_None for a
+	/// class outside /Script/ (Blueprint or Python), which cannot register in a cooked build.
+	TOOLSETREGISTRY_API FName GetManifestModuleForClass(TNotNull<const UClass*> ToolsetClass);
 
 	/// Removes tools without bRuntimeCallable from Entry and rewrites its catalog JSON to
 	/// match. ToolsetName is the qualified "QualifierName.ClassName" the catalog uses.
@@ -105,7 +107,7 @@ namespace UE::ToolsetRegistry
 #if WITH_EDITOR
 namespace UE::ToolsetRegistry::Private
 {
-	/// Cooked builds carry a manifest for every plugin that registers a toolset with runtime-callable
+	/// Cooked builds carry a manifest for every module that registers a toolset with runtime-callable
 	/// tools. Call on every registration of ToolsetClass, including re-registration after its class
 	/// is reinstanced, since the reinstanced class may have gained runtime-callable tools.
 	void ReportIfRuntimeToolset(TNotNull<const UClass*> ToolsetClass);
