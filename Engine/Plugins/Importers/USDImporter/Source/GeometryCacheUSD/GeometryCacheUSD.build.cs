@@ -27,5 +27,10 @@ public class GeometryCacheUSD : ModuleRules
         );
 
 		PrivateIncludePathModuleNames.Add("DerivedDataCache");
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
 	}
 }

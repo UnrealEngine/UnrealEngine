@@ -4,7 +4,8 @@
 
 #include "USDGeomMeshConversion.h"
 
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
 #include "GeometryCacheMeshData.h"
 #include "GeometryCacheTrackUSD.h"
 #include "HAL/IConsoleManager.h"
@@ -26,25 +27,24 @@ static int32 kUsdReadConcurrency = 10;
 // differences, etc.) replace the version GUID below with a new one.
 // In case of merge conflicts with DDC versions, you MUST generate a new GUID
 // and set this new GUID as the version.
-#define USDSTREAM_DERIVED_DATA_VERSION TEXT("7F54F423DF3247B7B77B9E2B356FBE83")
+#define USDSTREAM_DERIVED_DATA_VERSION TEXTVIEW("7F54F423DF3247B7B77B9E2B356FBE83")
 
+#if USE_USD_SDK && WITH_EDITOR
 class FUsdStreamDDCUtils
 {
 private:
-	static const FString& GetUsdStreamDerivedDataVersion()
+	static FStringView GetUsdStreamDerivedDataVersion()
 	{
-		static FString CachedVersionString(USDSTREAM_DERIVED_DATA_VERSION);
-		return CachedVersionString;
+		return USDSTREAM_DERIVED_DATA_VERSION;
 	}
 
-	static FString BuildDerivedDataKey(const FString& KeySuffix)
+	static UE::DerivedData::FCacheKey BuildDerivedDataKey(FStringView KeySuffix)
 	{
-		return FDerivedDataCacheInterface::BuildCacheKey(TEXT("USDSTREAM_"), *GetUsdStreamDerivedDataVersion(), *KeySuffix);
+		return UE::DerivedData::BuildLegacyCacheKey(TEXTVIEW("USDSTREAM_"), GetUsdStreamDerivedDataVersion(), KeySuffix);
 	}
 
 public:
-#if USE_USD_SDK
-	static FString GetUsdStreamDDCKey(
+	static UE::DerivedData::FCacheKey GetUsdStreamDDCKey(
 		const UE::FUsdStage& Stage,
 		const FString& PrimPath,
 		int32 FrameIndex,
@@ -78,8 +78,8 @@ public:
 
 		return BuildDerivedDataKey(Hash);
 	}
-#endif
 };
+#endif // USE_USD_SDK && WITH_EDITOR
 
 FGeometryCacheUsdStream::FGeometryCacheUsdStream(UGeometryCacheTrackUsd* InUsdTrack, FReadUsdMeshFunction InReadFunc)
 	: FGeometryCacheStreamBase(
@@ -152,39 +152,55 @@ void FGeometryCacheUsdStream::GetMeshData(int32 FrameIndex, int32 ConcurrencyInd
 		return;
 	}
 
-#if USE_USD_SDK
+#if USE_USD_SDK && WITH_EDITOR
 	// Get the mesh data straight from the Alembic file or from the DDC if it's already cached
 	if (GUsdStreamCacheInDDC)
 	{
+		using namespace UE;
+		using namespace UE::DerivedData;
+
 		const FString& UsdPrimPath = UsdTrack->PrimPath;
-		const FString DerivedDataKey = FUsdStreamDDCUtils::GetUsdStreamDDCKey(
+		const FCacheKey DerivedDataKey = FUsdStreamDDCUtils::GetUsdStreamDDCKey(
 			UsdTrack->CurrentStagePinned,
 			UsdPrimPath,
 			FrameIndex,
 			UsdTrack->MeshConversionOptions
 		);
+		const FSharedString Name(UsdPrimPath);
 
-		if (!DerivedDataKey.IsEmpty())
+		FSharedBuffer DerivedData;
 		{
-			TArray<uint8> DerivedData;
-			if (GetDerivedDataCacheRef().GetSynchronous(*DerivedDataKey, DerivedData, UsdPrimPath))
+			FRequestOwner BlockingOwner(EPriority::Blocking);
+			GetCache().GetValue({{Name, DerivedDataKey}}, BlockingOwner, [&DerivedData](FCacheGetValueResponse&& Response)
 			{
-				FMemoryReader Ar(DerivedData, /*bIsPersistent=*/true);
-				Ar << OutMeshData;
-			}
-			else
-			{
-				// Don't cache the data if it failed to read it
-				if (ReadFunc(UsdTrack, FrameIndex, OutMeshData))
+				if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
 				{
-					FMemoryWriter Ar(DerivedData, true);
-					Ar << OutMeshData;
-
-					GetDerivedDataCacheRef().Put(*DerivedDataKey, DerivedData, UsdPrimPath);
+					DerivedData = Response.Value.GetData().Decompress();
 				}
-			}
+			});
+			BlockingOwner.Wait();
 		}
-		// If the key is empty, it means the prim was invalid or not a mesh, so don't do anything
+
+		if (DerivedData)
+		{
+			FMemoryReaderView Ar(DerivedData, /*bIsPersistent=*/ true);
+			Ar << OutMeshData;
+		}
+		// Don't cache the data if it failed to read it
+		else if (ReadFunc(UsdTrack, FrameIndex, OutMeshData))
+		{
+			FValue Value;
+			{
+				TArray<uint8> WriteData;
+				FMemoryWriter Ar(WriteData, true);
+				Ar << OutMeshData;
+				Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(WriteData)));
+			}
+
+			FRequestOwner AsyncOwner(EPriority::Normal);
+			GetCache().PutValue({{Name, DerivedDataKey, Value, ECachePolicy::Default}}, AsyncOwner);
+			AsyncOwner.KeepAlive();
+		}
 	}
 	else
 #endif
