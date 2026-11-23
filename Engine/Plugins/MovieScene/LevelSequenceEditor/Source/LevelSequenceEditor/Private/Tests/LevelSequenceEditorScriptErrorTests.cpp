@@ -338,6 +338,8 @@ bool FLevelSequenceEditorNoSequencerErrorTests::RunTest(const FString& Parameter
 		CallWithoutArguments(Subsystem, TEXT("GetOutlinerNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
 	TestTrue(TEXT("SortAllNodes rejects a closed Sequencer"),
 		CallWithoutArguments(Subsystem, TEXT("SortAllNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
+	TestTrue(TEXT("RefreshThumbnails rejects a closed Sequencer"),
+		CallWithoutArguments(Subsystem, TEXT("RefreshThumbnails")).Contains(TEXT("No level sequence is open in Sequencer")));
 
 	auto TestFailsWithoutSequencer = [this](const TCHAR* Name, UAsyncFunctionResultVoid* InResult)
 	{
@@ -705,6 +707,11 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	Discard.Param<TArray<FMovieSceneBindingProxy>>(TEXT("Bindings")) = { FMovieSceneBindingProxy(FGuid::NewGuid(), Fixture.Child.Get()) };
 	TestTrue(TEXT("DiscardPreAnimatedState names the binding whose sequence is hidden by index"),
 		Discard.CallAndCaptureErrors().Contains(TEXT("The level sequence of the binding at index 0 is hidden or read-only")));
+
+	FScriptCall RefreshSections(Subsystem, TEXT("RefreshThumbnails"));
+	RefreshSections.Param<TArray<UMovieSceneSection*>>(TEXT("Sections")) = { Fixture.SubSection };
+	TestTrue(TEXT("RefreshThumbnails refuses a hidden root sequence"),
+		RefreshSections.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
 
 	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
 	const FFrameTime TimeBefore = Sequencer->GetGlobalTime().Time;

@@ -925,6 +925,14 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API void SetLetterboxAspectRatio(const float Width, const float Height);
 
+	/**
+	 * Redraw the thumbnails of sections that draw them, such as shot and camera cut sections, as a section's Refresh
+	 * thumbnails action does. Raises, redrawing nothing, when no Level Sequence is open, for a null section, for a
+	 * section the active Sequencer does not show and for a section without thumbnails.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	UE_API void RefreshThumbnails(const TArray<UMovieSceneSection*>& Sections);
+
 private:
 
 	// Used by binding properties menu
