@@ -134,6 +134,13 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 	TMap<FName, TSet<FName>> GroupToSlotNames;
 	TMap<FName, TArray<const UBlendProfile*>> UniqueBlendProfiles;
 
+	// Bone name to translation retargeting mode. Last skeleton wins, matching the reference pose rule.
+	TMap<FName, EBoneTranslationRetargetingMode::Type> BoneNamesToRetargetingMode;
+	if (Params.bMergeTranslationRetargetingModes)
+	{
+		BoneNamesToRetargetingMode.Reserve(TotalPossibleBones);
+	}
+
 	bool bMergeSkeletonsFailed = false;
 
 	for (int32 SkeletonIndex = 0; SkeletonIndex < NumberOfSkeletons; ++SkeletonIndex)
@@ -193,7 +200,12 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 
 			// Add bone to hierarchy
 			MergedBoneHierarchy.AddBone(Bone.Name, BonePoses[BoneIndex], BonePathHash);
-			
+
+			if (Params.bMergeTranslationRetargetingModes)
+			{
+				// Bone tree indices match raw reference skeleton indices
+				BoneNamesToRetargetingMode.Add(Bone.Name, Skeleton->GetBoneTranslationRetargetingMode(BoneIndex));
+			}
 		}
 
 		if (Params.bCheckSkeletonsCompatibility && bMergeSkeletonsFailed)
@@ -259,7 +271,25 @@ USkeleton* USkeletalMergingLibrary::MergeSkeletons(const FSkeletonMergeParams& P
 		FReferenceSkeletonModifier Modifier(GeneratedSkeleton);
 		MergedBoneHierarchy.PopulateSkeleton(Modifier);
 	}
-	
+
+	// The modifier only builds the reference skeleton. Give the skeleton a bone tree entry per bone so per-bone
+	// settings (retargeting modes) can be stored.
+	GeneratedSkeleton->EnsureBoneTreeMatchesReferenceSkeleton();
+
+	// Merge translation retargeting modes
+	if (Params.bMergeTranslationRetargetingModes)
+	{
+		const FReferenceSkeleton& GeneratedReferenceSkeleton = GeneratedSkeleton->GetReferenceSkeleton();
+		for (const TPair<FName, EBoneTranslationRetargetingMode::Type>& Pair : BoneNamesToRetargetingMode)
+		{
+			const int32 BoneIndex = GeneratedReferenceSkeleton.FindRawBoneIndex(Pair.Key);
+			if (BoneIndex != INDEX_NONE)
+			{
+				GeneratedSkeleton->SetBoneTranslationRetargetingMode(BoneIndex, Pair.Value);
+			}
+		}
+	}
+
 	// Merge sockets
 	if (Params.bMergeSockets)
 	{

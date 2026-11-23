@@ -80,6 +80,16 @@ public:
 	 */
 	ENGINE_API void GetMaterialSlotsOverlayMaterial(TArray<TObjectPtr<class UMaterialInterface>>& OutMaterialSlotOverlayMaterials) const;
 
+	/**
+	 * Apply the given overlay materials to the first Min(Num, GetNumMaterials()) material slots, precaching PSOs and updating the render state once.
+	 * Never shrinks the array - use EmptyMaterialSlotsOverlayMaterial() to clear.
+	 */
+	ENGINE_API void ApplyMaterialSlotsOverlayMaterial(const TArray<TObjectPtr<class UMaterialInterface>>& NewMaterialSlotsOverlayMaterial);
+
+	/** Empty the material slots overlay materials used by this instance. */
+	UFUNCTION(BlueprintCallable, Category="Rendering|Material")
+	ENGINE_API void EmptyMaterialSlotsOverlayMaterial();
+
 #if WITH_EDITOR
 	/*
 	 * Make sure the Override array is using only the space it should use.
