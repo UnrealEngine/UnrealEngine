@@ -283,6 +283,49 @@ void FObjectFunctionToolCallTest::Define()
 					}));
 		});
 
+		for (const TCHAR* MalformedJson : { TEXT("not json"), TEXT("{\"x\":"), TEXT("[1,2]") })
+		{
+			It(FString::Printf(
+				TEXT("should reject malformed input '%s' instead of running with defaults"),
+				MalformedJson),
+			[this, MalformedJson]()
+			{
+				auto ToolCallRef =
+					TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithOptionalParam"));
+				if (!ToolCallRef.IsSet()) return;
+
+				AddCommand(
+					FUntilFutureCommand::Create<FJsonValueOrError>(
+						ToolCallRef->ToolCall->Execute(
+							FObjectFunctionToolCall::FFunctionInputParamsJson(
+								TInPlaceType<FString>(), FString(MalformedJson))),
+						[this](FJsonValueOrError&& ToolCallResult) -> void
+						{
+							if (!TestTrue(TEXT("Has Error"), ToolCallResult.HasError())) return;
+							TestTrue(
+								TEXT("Says the input isn't a valid JSON object"),
+								ToolCallResult.GetError().Contains(TEXT("not a valid JSON object")));
+						}));
+			});
+		}
+
+		It(TEXT("should treat empty or whitespace-only input as an empty object"), [this]()
+		{
+			auto ToolCallRef =
+				TestCreateToolCall<UToolCallFakeClass>(*this, TEXT("TestFuncWithOptionalParam"));
+			if (!ToolCallRef.IsSet()) return;
+
+			AddCommand(
+				FUntilFutureCommand::Create<FJsonValueOrError>(
+					ToolCallRef->ToolCall->Execute(
+						FObjectFunctionToolCall::FFunctionInputParamsJson(
+							TInPlaceType<FString>(), TEXT("  "))),
+					[this](FJsonValueOrError&& ToolCallResult) -> void
+					{
+						TestHasReturnValueField(*this, ToolCallResult, EJson::Number);
+					}));
+		});
+
 		It(TEXT("should report a misspelled required parameter as unrecognized"), [this]()
 		{
 			auto ToolCallRef =
