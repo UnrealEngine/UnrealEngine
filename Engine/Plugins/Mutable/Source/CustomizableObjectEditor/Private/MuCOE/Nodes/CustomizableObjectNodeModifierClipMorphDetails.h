@@ -43,8 +43,8 @@ private:
 	 */
 	void OnBoneComboBoxSelectionChanged(TSharedPtr<FString> InSelectedBoneName, ESelectInfo::Type InSelectInfo, TSharedRef<IPropertyHandle> BoneProperty);
 
-	/** Method invoked each time the component name property gets its value updated */
-	void OnReferenceSkeletonComponentChanged();
+	/** Method invoked each time the reference skeletal mesh property gets its value updated */
+	void OnReferenceSkeletalMeshChanged();
 
 	/**
 	 * Determines if the bone dropdown should be visible or not
@@ -66,6 +66,6 @@ private:
 	/** The name of all bones we could select for the skeletal mesh skeleton of the current component */
 	TArray<TSharedPtr<FString>> BoneComboOptions;
 
-	/** The skeletal mesh of the component the node is modifying. It will be used to get an array of bones. */
+	/** The reference skeletal mesh set on the node. It will be used to get an array of bones. */
 	TStrongObjectPtr<USkeletalMesh> SkeletalMesh = nullptr;
 };

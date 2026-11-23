@@ -8,6 +8,7 @@
 namespace UE::Mutable::Private
 {
 	ASTOpImageFromMaterialParameter::ASTOpImageFromMaterialParameter()
+		: MaterialObject(this)
 	{
 	}
 
@@ -20,6 +21,7 @@ namespace UE::Mutable::Private
 
 	void ASTOpImageFromMaterialParameter::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
+		f(MaterialObject);
 	}
 
 
@@ -28,7 +30,7 @@ namespace UE::Mutable::Private
 		if (OtherUntyped.GetOpType() == GetOpType())
 		{
 			const ASTOpImageFromMaterialParameter* Other = static_cast<const ASTOpImageFromMaterialParameter*>(&OtherUntyped);
-			return MaterialParameter == Other->MaterialParameter &&
+			return MaterialObject == Other->MaterialObject &&
 				ParameterKey == Other->ParameterKey;
 		}
 		return false;
@@ -39,7 +41,7 @@ namespace UE::Mutable::Private
 	{
 		Ptr<ASTOpImageFromMaterialParameter> Result = new ASTOpImageFromMaterialParameter();
 		Result->ParameterKey = ParameterKey;
-		Result->MaterialParameter = MaterialParameter;
+		Result->MaterialObject = MapChild(MaterialObject.child());
 
 		return Result;
 	}
@@ -54,10 +56,10 @@ namespace UE::Mutable::Private
 	uint32 ASTOpImageFromMaterialParameter::Hash() const
 	{
 		uint32 Result = GetTypeHash(GetOpType());
-		
+
 		Result = HashCombineFast(Result, GetTypeHash(ParameterKey));
-		Result = HashCombineFast(Result, GetTypeHash(MaterialParameter.Name));
-		
+		Result = HashCombineFast(Result, GetTypeHash(MaterialObject));
+
 		return Result;
 	}
 
@@ -73,13 +75,14 @@ namespace UE::Mutable::Private
 		// Already linked?
 		if (!LinkedAddress)
 		{
-			int32 LinkedParameterIndex = Program.Parameters.Find(MaterialParameter);
-			check(LinkedParameterIndex != INDEX_NONE); // check ASTOpParameter.cpp if this happens
-
 			FOperation::MaterialBreakImageParameterArgs Args;
 			FMemory::Memzero(Args);
 
-			Args.MaterialParameter = FOperation::ADDRESS(LinkedParameterIndex);
+			if (MaterialObject)
+			{
+				Args.MaterialObject = MaterialObject->LinkedAddress;
+			}
+			
 			Args.ParameterName = Program.AddConstant(ParameterKey.ParameterName);
 			Args.LayerIndex = ParameterKey.LayerIndex;
 

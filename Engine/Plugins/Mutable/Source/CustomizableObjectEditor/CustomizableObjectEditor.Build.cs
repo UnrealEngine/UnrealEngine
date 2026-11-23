@@ -42,8 +42,10 @@ public class CustomizableObjectEditor : ModuleRules
 				"LevelEditor",
 				"AssetTools",
 				"GraphEditor",
+				"MaterialEditor",
 				"InputCore",
 				"Kismet",
+				"BlueprintGraph",
 				"AdvancedPreviewScene",
 				"AppFramework",
 				"Projects",
@@ -53,6 +55,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"ToolMenus",
 				"ToolWidgets",
 				"EditorFramework",
+				"EditorViewport",
 				"UMG",
 				"Persona",
 				"CurveEditor",
@@ -73,6 +76,11 @@ public class CustomizableObjectEditor : ModuleRules
 				"KismetWidgets",
 				"MeshDescription",
 				"StructUtilsEditor",
+
+				"GeometryFramework",
+				"GeometryCore",
+
+				"EditorStyle",
 			}
 		);
 
@@ -95,6 +103,7 @@ public class CustomizableObjectEditor : ModuleRules
 				"MutableTools",
 				"EditorSubsystem", // UCustomizableObjectScriptingSubsystem
 				"ToolsetCore",     // UCustomizableObjectScriptingSubsystem is also an AI agent toolset (IToolsetProvider)
+				"AsyncFunctionResult", // UCustomizableObjectScriptingCompileAsyncResult
 			}
 		);
 	}

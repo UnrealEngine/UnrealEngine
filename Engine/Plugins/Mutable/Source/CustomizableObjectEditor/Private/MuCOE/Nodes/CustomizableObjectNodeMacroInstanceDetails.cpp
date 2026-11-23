@@ -119,7 +119,8 @@ FText FCustomizableObjectNodeMacroInstanceDetails::GetSelectedMacroName() const
 {
 	FText Text = FText::FromString("- Nothing Selected -");
 
-	if (Node->ParentMacro)
+	// A macro removed from its library is not offered either
+	if (Node->ParentMacro && !Node->IsParentMacroRemoved())
 	{
 		Text = FText::FromName(Node->ParentMacro->Name);
 	}

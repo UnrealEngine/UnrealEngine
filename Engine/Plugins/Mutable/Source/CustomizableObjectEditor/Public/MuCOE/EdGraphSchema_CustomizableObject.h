@@ -35,8 +35,9 @@ public:
 	static UE_API const FName PC_SkeletalMesh;
 	static UE_API const FName PC_SkeletalMesh_Passthrough;
 	static UE_API const FName PC_SkeletalMesh_Object;
+	static UE_API const FName PC_AnimClass_Passthrough;
+	static UE_API const FName PC_AnimClass;
 	static UE_API const FName PC_Texture;
-	static UE_API const FName PC_Texture_Passthrough;
 	static UE_API const FName PC_Texture_Object;
 	static UE_API const FName PC_Projector;
 	static UE_API const FName PC_GroupProjector;
@@ -46,11 +47,13 @@ public:
 	static UE_API const FName PC_Enum;
 	static UE_API const FName PC_Stack;
 	static UE_API const FName PC_Material;
+	static UE_API const FName PC_Material_Object;
 	static UE_API const FName PC_Wildcard;
 	static UE_API const FName PC_PoseAsset;
 	static UE_API const FName PC_Transform;
 	static UE_API const FName PC_String;
 	static UE_API const FName PC_StaticMesh;
+	static UE_API const FName PC_Primitive;
 
 	static UE_API const FName PSC_Material_Override;
 	static UE_API const FName PSC_Material_Overlay;

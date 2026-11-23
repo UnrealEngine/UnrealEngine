@@ -12,15 +12,14 @@ namespace UE::Mutable::Private
 {
 	struct FProgram;
 
-	/** Parameter operation. */
+
 	class ASTOpImageFromMaterialParameter final : public ASTOp
 	{
 	public:
+		/** Loaded engine material to read the texture parameter from. */
+		ASTChild MaterialObject;
 
-		FParameterDesc MaterialParameter;
 		FParameterKey ParameterKey;
-
-	public:
 
 		ASTOpImageFromMaterialParameter();
 		ASTOpImageFromMaterialParameter(const ASTOpImageFromMaterialParameter&) = delete;

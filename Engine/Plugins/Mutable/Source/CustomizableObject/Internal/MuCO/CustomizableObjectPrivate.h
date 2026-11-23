@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectCompilerTypes.h"
 #include "MuCO/StateMachine.h"
 #include "MuCO/CustomizableObjectUIData.h"
 #include "MuCO/CustomizableObjectIdentifier.h"
+#include "MuR/ModelStreamableData.h"
 #include "MuR/ResourceID.h"
 #include "Serialization/BulkData.h"
 #include "Templates/SharedPointer.h"
@@ -47,15 +49,18 @@ class USkeleton;
 class UPhysicsAsset;
 class UMaterialInterface;
 class UTexture;
+class UTexture2D;
 class UAnimInstance;
 class UAssetUserData;
-class USkeletalMeshLODSettings;
 class UModelResources;
 class ITargetPlatform;
 struct FModelStreamableBulkData;
 struct FObjectAndNameAsStringProxyArchive;
 struct FCustomizableObjectInstanceDescriptor;
 
+
+/** Logs a warning telling that a public function that only made sense with ranges was called. Ranges are no longer supported. */
+void CUSTOMIZABLEOBJECT_API LogDeprecatedRangeFunction(const TCHAR* FunctionName);
 
 FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& CustomizableObject);
 
@@ -101,100 +106,6 @@ struct FMutableRemappedBone
 	{
 		return Name == InName;
 	}
-};
-
-
-USTRUCT()
-struct FMutableModelParameterValue
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableModelParameterValue() = default;
-
-	UPROPERTY()
-	FString Name;
-
-	UPROPERTY()
-	int Value = 0;
-};
-
-
-USTRUCT()
-struct FMutableModelParameterProperties
-{
-	GENERATED_USTRUCT_BODY()
-
-	FMutableModelParameterProperties() = default;
-	FString Name;
-
-	UPROPERTY()
-	EMutableParameterType Type = EMutableParameterType::None;
-
-	UPROPERTY()
-	TArray<FMutableModelParameterValue> PossibleValues;
-};
-
-
-class FSkeletalMeshCache
-{
-public:
-	TStrongObjectPtr<UCustomizableObjectSkeletalMesh> Get(const UE::Mutable::Private::FSkeletalMeshId& Key);
-
-	void Add(const UE::Mutable::Private::FSkeletalMeshId& Key, UCustomizableObjectSkeletalMesh* Value);
-
-	void Clear();
-
-private:
-	TMap<UE::Mutable::Private::FSkeletalMeshId, TWeakObjectPtr<UCustomizableObjectSkeletalMesh>> GeneratedSkeletalMeshes;
-
-	
-	UE::FMutex Lock;
-};
-
-
-
-class FTextureCache
-{
-public:
-	struct FId
-	{
-		UE::Mutable::Private::FImageId Resource;
-
-		int32 SkippedMips = 0;
-
-		bool bIsBake = false;
-		
-		bool operator==(const FId&) const = default;
-
-		friend uint32 GetTypeHash(const FId& Key);
-	};
-	
-	TStrongObjectPtr<UTexture2D> Get(const FId& Key);
-
-	void Add(const FId& Key, UTexture2D* Value);
-
-	void Remove(const UTexture2D& Value);
-
-	void Clear();
-
-private:
-	TMap<FId, TWeakObjectPtr<UTexture2D>> GeneratedTextures;
-	
-	UE::FMutex Lock;
-};
-
-
-class FSkeletonCache
-{
-public:
-	USkeleton* Get(const TArray<FName>& Key);
-
-	void Add(const TArray<FName>& Key, USkeleton* Value);
-
-	void Clear();
-
-private:
-	TMap<TArray<FName>, TWeakObjectPtr<USkeleton>> MergedSkeletons;
 };
 
 
@@ -292,121 +203,6 @@ struct FMutableModelImageProperties
 };
 
 
-USTRUCT()
-struct FMutableRefSocket
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FName SocketName;
-	UPROPERTY()
-	FName BoneName;
-
-	UPROPERTY()
-	FVector RelativeLocation = FVector::ZeroVector;
-	UPROPERTY()
-	FRotator RelativeRotation = FRotator::ZeroRotator;
-	UPROPERTY()
-	FVector RelativeScale = FVector::ZeroVector;
-
-	UPROPERTY()
-	bool bForceAlwaysAnimated = false;
-
-	CUSTOMIZABLEOBJECT_API bool operator ==(const FMutableRefSocket& Other) const;
-
-#if WITH_EDITORONLY_DATA
-	CUSTOMIZABLEOBJECT_API friend FArchive& operator<<(FArchive& Ar, FMutableRefSocket& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefSkeletalMeshSettings
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	bool bEnablePerPolyCollision = false;
-
-	UPROPERTY()
-	float DefaultUVChannelDensity = 0.f;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshSettings& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FMutableRefSkeletalMeshData
-{
-	GENERATED_BODY()
-
-	// Reference Skeletal Mesh
-	UPROPERTY()
-	TObjectPtr<USkeletalMesh> SkeletalMesh;
-
-	// Path to load the ReferenceSkeletalMesh
-	UPROPERTY()
-	TSoftObjectPtr<USkeletalMesh> SoftSkeletalMesh;
-
-	// Optional USkeletalMeshLODSettings
-	UPROPERTY()
-	TObjectPtr<USkeletalMeshLODSettings> SkeletalMeshLODSettings;
-	
-	// Sockets
-	UPROPERTY()
-	TArray<FMutableRefSocket> Sockets;
-
-	// Bounding Box
-	UPROPERTY()
-	FBoxSphereBounds Bounds = FBoxSphereBounds(ForceInitToZero);
-
-	// Settings
-	UPROPERTY()
-	FMutableRefSkeletalMeshSettings Settings;
-
-	// Skeleton
-	UPROPERTY()
-	TObjectPtr<USkeleton> Skeleton;
-
-	// PhysicsAsset
-	UPROPERTY()
-	TObjectPtr<UPhysicsAsset> PhysicsAsset;
-
-	// Post Processing AnimBP
-	UPROPERTY()
-	TSoftClassPtr<UAnimInstance> PostProcessAnimInst;
-
-	// Shadow PhysicsAsset
-	UPROPERTY()
-	TObjectPtr<UPhysicsAsset> ShadowPhysicsAsset;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FMutableRefSkeletalMeshData& Data);
-#endif
-};
-
-
-USTRUCT()
-struct FAnimBpOverridePhysicsAssetsInfo
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TSoftClassPtr<UAnimInstance> AnimInstanceClass;
-
-	UPROPERTY()
-	int32 PropertyIndex = -1;
-
-	CUSTOMIZABLEOBJECT_API bool operator==(const FAnimBpOverridePhysicsAssetsInfo& Rhs) const;
-
-#if WITH_EDITORONLY_DATA
-	friend FArchive& operator<<(FArchive& Ar, FAnimBpOverridePhysicsAssetsInfo& Info);
-#endif
-};
-
-
 // TODO: Optimize this struct
 USTRUCT()
 struct FMutableStreamableBlock
@@ -419,8 +215,6 @@ struct FMutableStreamableBlock
 	/** Used to store properties of the data, necessary for its recovery. For instance if it is high-res. */
 	UPROPERTY()
 	uint16 Flags = 0;
-	
-	uint16 IsPrefetched = 0;
 
 	UPROPERTY()
 	uint64 Offset = 0;
@@ -435,19 +229,6 @@ struct FMutableStreamableBlock
 };
 static_assert(sizeof(FMutableStreamableBlock) == 8 * 2);
 
-
-struct FMutableParameterIndex
-{
-
-	FMutableParameterIndex(int32 InIndex, int32 InTypedIndex)
-	{
-		Index = InIndex;
-		TypedIndex = InTypedIndex;
-	}
-
-	int32 Index = INDEX_NONE;
-	int32 TypedIndex = INDEX_NONE;
-};
 
 
 USTRUCT()
@@ -501,14 +282,10 @@ struct FMutableParameterData
 
 	FMutableParameterData() = default;
 	
-	CUSTOMIZABLEOBJECT_API FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata, EMutableParameterType InType);
+	CUSTOMIZABLEOBJECT_API explicit FMutableParameterData(const FMutableParamUIMetadata& InParamUIMetadata);
 
 	UPROPERTY()
 	FMutableParamUIMetadata ParamUIMetadata;
-
-	/** Parameter type */
-	UPROPERTY()
-	EMutableParameterType Type = EMutableParameterType::None;
 
 	/** In the case of an integer parameter, store here all options */
 	UPROPERTY()
@@ -786,7 +563,8 @@ namespace UE::Mutable::Private
 #endif
 }
 
-struct FModelStreamableBulkData
+/** Data required to stream the external files of a compiled model. */
+struct FModelStreamableBulkData : public UE::Mutable::Private::FModelStreamableDataBase
 {
 	/** Map of Hash to Streaming blocks, used to stream a block of data representing a resource from the BulkData */
 	TMap<uint32, FMutableStreamableBlock> ModelStreamables;
@@ -806,6 +584,8 @@ struct FModelStreamableBulkData
 
 	// File path to stream resources from when not using FByteBulkData or DDC.
 	FString FullFilePath;
+
+	CUSTOMIZABLEOBJECT_API virtual bool DoesBlockExist(uint32 BlockKey) override;
 
 	CUSTOMIZABLEOBJECT_API void Serialize(FArchive& Ar, UObject* Owner, bool bCooked);
 
@@ -857,13 +637,8 @@ class UModelResources : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Key is FComponentId.
-	 * All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
-	 * properties for everything that Mutable doesn't create or modify. This struct stores the information used from
-	 * the Reference Skeletal Meshes to avoid having them loaded at all times. This includes data like LOD distances,
-	 * LOD render data settings, Mesh sockets, Bounding volumes, etc. */
 	UPROPERTY()
-	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;	
+	TMap<FName, TObjectPtr<USkeletalMesh>> ReferenceSkeletalMeshes;	
 	
 	UPROPERTY()
 	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
@@ -880,10 +655,6 @@ public:
 	/** UAnimBlueprint assets gathered from the SkeletalMesh, to be used in mesh generation in-game */
 	UPROPERTY()
 	TArray<TSoftClassPtr<UAnimInstance>> AnimBPs;
-
-	/** */
-	UPROPERTY()
-	TArray<FAnimBpOverridePhysicsAssetsInfo> AnimBpOverridePhysiscAssetsInfo;
 
 	UPROPERTY()
 	TArray<FMutableModelImageProperties> ImageProperties;
@@ -959,11 +730,17 @@ public:
 	TMap<FString, TObjectPtr<USkeletalMesh>> SkeletalMeshParameterDefaultValues;
 
 	UPROPERTY()
+	TMap<FString, TSubclassOf<UAnimInstance>> AnimClassParameterDefaultValues;
+
+	UPROPERTY()
 	TMap<FString, TObjectPtr<UMaterialInterface>> MaterialParameterDefaultValues;
 
 	UPROPERTY()
 	TMap<FString, FInstancedStruct> ExternalTypeParameterDefaultValues;
-	
+
+	UPROPERTY()
+	TMap<FString, TInstancedStruct<FCustomizableObjectPrimitive>> PrimitiveParameterDefaultValues;
+
 	UPROPERTY()
 	TMap<FString, TObjectPtr<const UScriptStruct>> ExternalTypeParameterTypes;
 	
@@ -992,11 +769,7 @@ struct FMutableMeshComponentData
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	FName Name;
 
-	/** All the SkeletalMeshes generated for this CustomizableObject instances will use the Reference Skeletal Mesh
-	* properties for everything that Mutable doesn't create or modify. This includes data like LOD distances, Physics
-	* properties, Bounding Volumes, Skeleton, etc.
-	*
-	* While a CustomizableObject instance is being created for the first time, and in some situation with lots of
+	/** While a CustomizableObject instance is being created for the first time, and in some situation with lots of
 	* objects this may require some seconds, the Reference Skeletal Mesh is used for the actor. This works as a better
 	* solution than the alternative of not showing anything, although this can be disabled with the function
 	* "SetReplaceDiscardedWithReferenceMeshEnabled" (See the c++ section). */
@@ -1364,6 +1137,80 @@ enum class ECustomizableObjectVersions : int32
 	FixAddedSKMMakeNodesInReshapeOps,
 
 	IM_CONFORM,
+
+	AnimClass,
+
+	OBJ_LOAD,
+
+	ModifyMaterialByIndex,
+	
+	AC_CONSTANT,
+
+	AddedConditionalOPTypes,
+
+	RemoveMeshAnimationSlotsAndGameplayTags,
+
+	SkeletalMeshObjectMakeAddPostProcessAnimBPPin,
+	
+	DDCBump,
+	
+	SO_PARAMETER,
+
+	IsParameerNullNode,
+
+	PartialRelevantParameterList,
+	
+	ReferenceSkeletalMeshPhysicsAssetsMoved,
+
+	MoveSkeletalMeshLODSettingsCore,
+
+	AddedPrimitiveCulling,
+
+	RemoveSkeletalMeshDependencies,
+
+	MeshWideSamplingFlags,
+
+	SK_CLAMPLODS,
+
+	SK_TRANSFORMWITHBONE_V2,
+
+	MeshSectionUVChannelDensities,
+
+	MA_SWITCH,
+	
+	LazyTypesAsFCacheAddress,
+
+	PR_SWITCH,
+
+	AddedRelevantParametersTo_SKMMaterialModify,
+
+	AddedPrimitiveTransform,
+
+	SkeletalMeshMakeOverlayMaterial,
+
+	RemovedCodeRunnerRanges,
+
+	ScalarSkeletalMeshAndSkeletalMeshObjectBreak,
+
+	SK_COLLAPSEMESHSECTIONS,
+
+	MeshSurfaceRecomputeTangentsVertexMaskChannel,
+
+	SK_REMAPUVS,
+
+	// Post Process Anim Blueprint moved from SKO_CONVERT to the skeletal mesh ops.
+	SkeletalMeshPostProcessAnimClass,
+
+	RemovedMutableParameterDataType,
+
+	PassthroughTexturesAsImageObjects,
+
+	SkeletalMeshModifyOverlayMaterial,
+
+	SkeletalMeshMergeBakeAddedOverlayMaterial,
+
+	SK_BAKESKINWEIGHTPROFILE,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
@@ -1432,11 +1279,11 @@ public:
 	CUSTOMIZABLEOBJECT_API void ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor);
 
 	CUSTOMIZABLEOBJECT_API int32 FindParameter(const FString& Name) const;
-	CUSTOMIZABLEOBJECT_API int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;
 
 	CUSTOMIZABLEOBJECT_API EMutableParameterType GetParameterType(int32 ParamIndex) const;
 
-	CUSTOMIZABLEOBJECT_API int32 FindIntParameterValue(int32 ParamIndex, const FString& Value) const;
+	/** Return true if the given option exists in an Int parameter, including the "None" option of one-or-none groups. */
+	CUSTOMIZABLEOBJECT_API bool ContainsIntParameterValue(int32 ParamIndex, const FString& Value) const;
 
 	CUSTOMIZABLEOBJECT_API FString GetStateName(int32 StateIndex) const;
 
@@ -1459,9 +1306,6 @@ public:
 	CUSTOMIZABLEOBJECT_API void LogMemory();
 #endif
 	
-	/** Rebuild ParameterProperties from the current compiled model. */
-	CUSTOMIZABLEOBJECT_API void UpdateParameterPropertiesFromModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model);
-
 	CUSTOMIZABLEOBJECT_API void AddUncompiledCOWarning(const FString& AdditionalLoggingInfo);
 
 #if WITH_EDITOR
@@ -1534,11 +1378,9 @@ public:
 	CUSTOMIZABLEOBJECT_API bool IsPhysicsAssetMergeEnabled() const;
 	
 	CUSTOMIZABLEOBJECT_API bool ShouldUseLegacyLayouts() const;
-	
-	CUSTOMIZABLEOBJECT_API bool IsEnabledAnimBpPhysicsAssetsManipulation() const;
 #endif
 	
-	CUSTOMIZABLEOBJECT_API const FString& GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
+	CUSTOMIZABLEOBJECT_API FString GetIntParameterAvailableOption(int32 ParamIndex, int32 K) const;
 
 	CUSTOMIZABLEOBJECT_API int32 GetEnumParameterNumValues(int32 ParamIndex) const;
 
@@ -1546,24 +1388,8 @@ public:
 
 	CUSTOMIZABLEOBJECT_API int32 FindState(const FString& Name) const;
 
-	CUSTOMIZABLEOBJECT_API int32 GetStateParameterIndex(int32 StateIndex, int32 ParameterIndex) const;
-
-	CUSTOMIZABLEOBJECT_API bool IsParameterMultidimensional(const int32& InParamIndex) const;
-
-	/** Cache of generated Skeletal Meshes. Only takes into account geometry. Materials may be different. Passthrough Skeletal Meshes are not contemplated. */
-	FSkeletalMeshCache SkeletalMeshCache;
-
-	/** Cache of generated Textures. Passthrough Textures are not contemplated. */
-	FTextureCache TextureCache;
-	
-	/** Cache of merged Skeletons */
-	FSkeletonCache SkeletonCache;
-	
-	TSharedRef<UE::Mutable::Private::FImageIdRegistry> ImageIdRegistry = MakeShared<UE::Mutable::Private::FImageIdRegistry>();
-
-	TSharedRef<UE::Mutable::Private::FMaterialIdRegistry> MaterialIdRegistry = MakeShared<UE::Mutable::Private::FMaterialIdRegistry>();
-
-	TSharedRef<UE::Mutable::Private::FSkeletalMeshIdRegistry> SkeletalMeshIdRegistry = MakeShared<UE::Mutable::Private::FSkeletalMeshIdRegistry>();
+	/** Return the index of the state an update uses for the given descriptor state name. Unknown states use the first state. */
+	CUSTOMIZABLEOBJECT_API int32 FindUpdateState(const FString& Name) const;
 
 	TSharedPtr<UE::Mutable::Private::FModel> SerializedModel;
 	
@@ -1591,18 +1417,10 @@ public:
 
 	FCustomizableObjectStatus Status;
 
-	// This is information about the parameters in the model that is generated at model compile time.
-	UPROPERTY(Transient)
-	TArray<FMutableModelParameterProperties> ParameterProperties;
-
 	/** Reference to all UObject used in game. Only updated during the compilation if the user explicitly wants to save all references. */
 	UPROPERTY()
 	TObjectPtr<UModelResources> ReferencedObjects;
 	
-	// Map of name to index of ParameterProperties.
-	// use this to lookup fast by Name
-	TMap<FString, FMutableParameterIndex> ParameterPropertiesLookupTable;
-
 #if WITH_EDITORONLY_DATA
 	UPROPERTY()
 	ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast;
@@ -1628,7 +1446,7 @@ public:
 	/** Editor Log list to print all the messages related to this CO. */
 	TSharedPtr<class IMutableEditorLogger> CompilationLogger;
 	
-	static constexpr int32 DerivedDataVersion = 0x2850e5a1;
+	static constexpr int32 DerivedDataVersion = 0x490cac05;
 };
 
 #if WITH_EDITOR

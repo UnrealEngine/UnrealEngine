@@ -72,7 +72,6 @@ public:
 	CUSTOMIZABLEOBJECT_API void EndStreaming();
 
 	// UE::Mutable::Private::ModelReader interface
-	CUSTOMIZABLEOBJECT_API bool DoesBlockExist(const UE::Mutable::Private::FModel*, uint32 BlockKey) override;
 	CUSTOMIZABLEOBJECT_API FOperationID BeginReadBlock(const UE::Mutable::Private::FModel*, uint32 BlockKey, void* pBuffer, uint64 size, UE::Mutable::Private::EDataType ResourceType, TFunction<void(bool bSuccess)>* CompletionCallback) override;
 	CUSTOMIZABLEOBJECT_API bool IsReadCompleted(FOperationID) override;
 	CUSTOMIZABLEOBJECT_API bool EndRead(FOperationID) override;
@@ -100,7 +99,9 @@ private:
 		FString BulkFilePrefix;
 		TMap<FOperationID, FReadRequest> CurrentReadRequests;
 
-		TWeakPtr<FModelStreamableBulkData> ModelStreamableBulkData;
+		/** Streamable data of the model above, which owns it. Returns null once the model is destroyed.
+		  * The returned reference keeps the data alive for as long as the caller holds it. */
+		TSharedPtr<FModelStreamableBulkData> PinModelStreamableBulkData() const;
 	};
 
 	TArray<FObjectData> Objects;

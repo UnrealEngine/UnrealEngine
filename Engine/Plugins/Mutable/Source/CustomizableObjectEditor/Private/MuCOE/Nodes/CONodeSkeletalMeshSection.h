@@ -6,6 +6,7 @@
 #include "MuCOE/Nodes/CustomizableObjectNode.h"
 
 #include "EdGraph/EdGraphPin.h"
+#include "MeshUVChannelInfo.h"
 #include "MuCOE/CustomizableObjectLayout.h"
 #include "MuCOE/RemapPins/CustomizableObjectNodeRemapPinsByName.h"
 #include "Containers/StaticArray.h"
@@ -155,7 +156,7 @@ public:
 	UE_API virtual TSharedPtr<SGraphNode> CreateVisualWidget() override;
 	UE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	UE_API virtual void PostPasteNode() override;
-	UE_API virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
+	UE_API virtual bool CanConnect(const UEdGraphPin* InInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted, bool& bOutArePinsCompatible) const override;
 
 	// UCustomizableObjectNode interface
 	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
@@ -204,7 +205,12 @@ public:
 	/* Max LOD to propagate this section to, when using automatic LODs. */
 	UPROPERTY(EditAnywhere, Category = AdvancedSettings)
 	int32 MaxLOD = INDEX_NONE;
-	
+
+	/* UV densities the texture streamer uses to pick the mips of this section's textures. Defaults to the value Mutable
+	 * applied to every generated section before densities became per-section data, so an unauthored section streams as before. */
+	UPROPERTY(EditAnywhere, Category = AdvancedSettings, DisplayName = "UV Channel Densities")
+	FMeshUVChannelInfo UVChannelData = FMeshUVChannelInfo(150.f);
+
 	UPROPERTY(EditAnywhere, Category = Tags)
 	TArray<FString> Tags;
 

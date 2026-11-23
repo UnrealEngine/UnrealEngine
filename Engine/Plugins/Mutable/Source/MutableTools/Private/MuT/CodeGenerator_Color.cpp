@@ -34,6 +34,7 @@
 #include "MuT/NodeColorParameter.h"
 #include "MuT/NodeColorSampleImage.h"
 #include "MuT/NodeColorSwitch.h"
+#include "MuT/NodeColorConditional.h"
 #include "MuT/NodeColorTable.h"
 #include "MuT/NodeColorVariation.h"
 #include "MuT/NodeColorToSRGB.h"
@@ -41,7 +42,6 @@
 #include "MuT/NodeImage.h"
 #include "MuT/NodeImageProject.h"
 #include "MuT/NodeMeshTable.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarConstant.h"
 #include "MuT/Table.h"
@@ -65,14 +65,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FColorGenerationResult> Found = GeneratedColors.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedColors.Mutex);
-			FGeneratedColorsMap::ValueType* Found = GeneratedColors.Map.Find(Key);
-			if (Found)
-			{
-				Result = *Found;
-				return;
-			}
+			Result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -90,6 +86,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeColorSwitch* Switch = static_cast<const NodeColorSwitch*>(Untyped.get());
 			GenerateColor_Switch(Result, Options, Switch);
+		}
+		else if (Untyped->GetType() == NodeColorConditional::GetStaticType())
+		{
+			const NodeColorConditional* Conditional = static_cast<const NodeColorConditional*>(Untyped.get());
+			GenerateColor_Conditional(Result, Options, Conditional);
 		}
 		else if (Untyped->GetType() == NodeColorSampleImage::GetStaticType())
 		{
@@ -137,10 +138,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedColors.Mutex);
-			GeneratedColors.Map.Add(Key, Result);
-		}
+		Result = GeneratedColors.FindOrAdd(Key, Result);
 	}
 
 
@@ -196,17 +194,6 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < node.Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, node.Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
-			}
-		}
-
 		result.op = op;
 	}
 
@@ -258,6 +245,50 @@ namespace UE::Mutable::Private
 				branch = GenerateMissingColorCode(TEXT("Switch option"), Typed->GetMessageContext());
 			}
 			op->Cases.Emplace((int16)OptionIndex, op, branch);
+		}
+
+		result.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateColor_Conditional(FColorGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeColorConditional>& Typed)
+	{
+		const NodeColorConditional& node = *Typed;
+
+		MUTABLE_CPUPROFILER_SCOPE(NodeColorConditional);
+
+		Ptr<ASTOpConditional> op = new ASTOpConditional();
+		op->type = EOpType::CO_CONDITIONAL;
+
+		// Condition
+		if (node.Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, node.Condition);
+			op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Typed->GetMessageContext());
+		}
+
+		check(op->condition);
+
+		// Options
+		if (node.True)
+		{
+			FColorGenerationResult OptionResult;
+			GenerateColor(OptionResult, Options, node.True.get());
+			op->yes = OptionResult.op;
+		}
+
+		if (node.False)
+		{
+			FColorGenerationResult OptionResult;
+			GenerateColor(OptionResult, Options, node.False.get());
+			op->no = OptionResult.op;
 		}
 
 		result.op = op;

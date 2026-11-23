@@ -7,6 +7,7 @@
 
 // Forward declarations
 class USkeletalMeshComponent;
+class UStreamableRenderAsset;
 
 /**
  * Helping class that handles the async update of the provided instance. It will also wait for the mips of it so they get streamed.
@@ -31,11 +32,23 @@ private:
 	 */
 	void OnInstanceUpdateResult(const FUpdateContext& Result);
 
+	/**
+	 * Releases the forced mip residency of the render assets of the instance, and empties AssetsForcedResident.
+	 * You can call this function when no asset has forced residency.
+	 */
+	void ReleaseForcedResidency();
+
 	/** The instance that is currently being handled by this class. */
 	TStrongObjectPtr<UCustomizableObjectInstance> Instance = nullptr;
 
 	/** The components of the Instance that we are currently waiting for their mips to be streamed in */
 	TArray<TStrongObjectPtr<USkeletalMeshComponent>> ComponentsBeingUpdated;
+
+	/**
+	 * The render assets that we force to be fully resident during the wait for their mips. We keep this list so that we
+	 * can release the residency after the wait. If we do not release it, the residency stays for the full run.
+	 */
+	TArray<TStrongObjectPtr<UStreamableRenderAsset>> AssetsForcedResident;
 
 	/** Flag used to control if we are updating and instance or not. Once it gets set to false then the update gets halted and the program continues */
 	bool bIsInstanceBeingUpdated = false;

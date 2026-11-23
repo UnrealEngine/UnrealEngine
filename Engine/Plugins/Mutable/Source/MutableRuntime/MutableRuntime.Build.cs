@@ -23,13 +23,16 @@ namespace UnrealBuildTool.Rules
 				"Engine",
 				"ImageCore",
 				"ClothingSystemRuntimeCommon",
+				"ClothingSystemRuntimeInterface",
 				}
 			);
 
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 				"GeometryCore",
-				"TraceLog", 
+				"TraceLog",
+				"RenderCore",
+				"RHI",
 				}
 			);
 		}

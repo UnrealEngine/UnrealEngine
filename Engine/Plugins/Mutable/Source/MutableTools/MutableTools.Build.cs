@@ -13,6 +13,12 @@ namespace UnrealBuildTool.Rules
 			DefaultBuildSettings = BuildSettingsVersion.Latest;
 			IWYUSupport = IWYUSupport.KeepAsIsForNow;
 
+			PrivateIncludePathModuleNames.AddRange(
+                new string[] {
+					"Landscape",
+				}
+			);
+
 			PublicDependencyModuleNames.AddRange(
                 new string[] {
 					"MutableRuntime",

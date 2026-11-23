@@ -3,22 +3,39 @@
 #include "MuCOE/CustomizableObjectScriptingSubsystem.h"
 
 #include "MuCO/CustomizableObject.h"
+#include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
+#include "MuCO/CustomizableObjectSystem.h"
+#include "MuR/Model.h"
 #include "MuCO/CustomizableObjectPrivate.h"
+#include "MuCOE/CompilationOptions.h"
+#include "MuCOE/CustomizableObjectMacroLibrary/CustomizableObjectMacroLibrary.h"
 #include "MuCOE/GraphTraversal.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeObject.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeMacroInstance.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTunnel.h"
 
 #include "Algo/AllOf.h"
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Containers/ArrayView.h"
+#include "Containers/Ticker.h"
 #include "Editor.h"
+#include "HAL/FileManager.h"
 #include "Editor/AssetReferenceFilter.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshLODSettings.h"
+#include "HAL/IConsoleManager.h"
 #include "IAssetTools.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/NamePermissionList.h"
+#include "Misc/PackageName.h"
 #include "ObjectTools.h"
+#include "StructUtils/InstancedStruct.h"
 #include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -115,6 +132,9 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	FString Folder;
 	TArray<TWeakObjectPtr<UObject>> ObjectsToDelete;
 
+	/** Tickers of latent tests, removed after each test, also when it times out. */
+	TArray<FTSTicker::FDelegateHandle> Tickers;
+
 	/** Creates a root Customizable Object in the test folder. */
 	UCustomizableObject* CreateObject(const FString& Name, bool bMakeUniqueName = false)
 	{
@@ -127,6 +147,46 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	FString GetPackageName(const UObject* Object) const
 	{
 		return Object ? Object->GetPackage()->GetName() : FString();
+	}
+
+
+	/** Creates a Macro Library in the test folder, holding one macro. */
+	UCustomizableObjectMacroLibrary* CreateLibrary(const FString& Name, const FString& MacroName)
+	{
+		UCustomizableObjectMacroLibrary* Library = Scripting->CreateMacroLibrary(Folder / Name, MacroName);
+		ObjectsToDelete.Add(Library);
+		return Library;
+	}
+
+
+	/** The names of the pins of a macro graph's Inputs or Outputs node, in order. */
+	TArray<FString> GetIONodePinNames(const UCustomizableObjectMacroLibrary* Library, const FString& MacroName, ECOMacroIOType Type) const
+	{
+		TArray<FString> Names;
+		if (!Library)
+		{
+			return Names;
+		}
+
+		const UCustomizableObjectMacro* Macro = Library->FindMacro(FName(MacroName));
+		if (!Macro)
+		{
+			return Names;
+		}
+
+		const UCustomizableObjectNodeTunnel* IONode = Macro->GetIONode(Type);
+		if (!IONode)
+		{
+			return Names;
+		}
+
+		for (const UEdGraphPin* Pin : IONode->Pins)
+		{
+			FString PinName = Pin->PinName.ToString();
+			Names.Add(MoveTemp(PinName));
+		}
+
+		return Names;
 	}
 
 
@@ -218,6 +278,36 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 	}
 
 
+	/** Compiles the object asynchronously and, once the result completes, checks the editor ticked meanwhile and calls Then. */
+	void CompileAsync(UCustomizableObject* Object, const FDoneDelegate& Done, TFunction<void(const UCustomizableObjectScriptingCompileAsyncResult&)> Then)
+	{
+		UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(Object, false);
+		if (!TestNotNull(TEXT("Async result"), AsyncResult))
+		{
+			Done.Execute();
+			return;
+		}
+
+		TestFalse(TEXT("Returns before the compilation ends"), AsyncResult->bIsComplete);
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[this, Done, Then = MoveTemp(Then), StrongResult = TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult>(AsyncResult), Ticks = 0](float) mutable
+		{
+			++Ticks;
+			if (!StrongResult->bIsComplete)
+			{
+				return true;
+			}
+
+			// Ticks is kept between calls: the ticker calls the same mutable lambda every tick
+			TestTrue(TEXT("The editor ticked while compiling"), Ticks > 1); //-V547
+			TestTrue(TEXT("No error"), StrongResult->Error.IsEmpty());
+			Then(*StrongResult);
+			Done.Execute();
+			return false;
+		}));
+	}
+
+
 	/** The base Object node of a graph: the node that cannot be removed. */
 	FCustomizableObjectScriptingNodeInfo GetBaseNode(UCustomizableObject* Object)
 	{
@@ -233,6 +323,146 @@ BEGIN_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec, "System.Plugins.Mut
 		return Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatParameter"),
 			{ { TEXT("ParameterName"), TEXT("Height") }, { TEXT("DefaultValue"), TEXT("0.25") } }, FVector2D(-400, 0));
 	}
+
+	/**
+	 * Compiles an object before returning, through the runtime: the instance tests need a compiled object to start from.
+	 * CompileCustomizableObject compiles in the background, and its own tests wait for it.
+	 */
+	bool CompileNow(UCustomizableObject* Object)
+	{
+		bool bErrors = true;
+		FCompileParams Params;
+		Params.bAsync = false;
+		Params.bSkipIfNotOutOfDate = false;
+		Params.CallbackNative.BindLambda([&bErrors](const FCompileCallbackParams& CallbackParams)
+		{
+			bErrors = CallbackParams.bRequestFailed || CallbackParams.bErrors;
+		});
+
+		Object->Compile(Params);
+		return TestFalse(TEXT("Compile errors"), bErrors) && TestTrue(TEXT("Compiled"), Object->IsCompiled());
+	}
+
+
+	/** Waits until an async result completes, then calls Then. Fails the test if the result never completes. */
+	template<typename ResultType>
+	void WaitForResult(ResultType* AsyncResult, const FDoneDelegate& Done, TFunction<void(const ResultType&)> Then)
+	{
+		if (!TestNotNull(TEXT("Async result"), AsyncResult))
+		{
+			Done.Execute();
+			return;
+		}
+
+		Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+			[Done, Then = MoveTemp(Then), StrongResult = TStrongObjectPtr<ResultType>(AsyncResult)](float)
+		{
+			if (!StrongResult->bIsComplete)
+			{
+				return true;
+			}
+
+			Then(*StrongResult);
+			Done.Execute();
+			return false;
+		})));
+	}
+
+
+	/** Creates an instance of Object in the test folder. */
+	UCustomizableObjectInstance* CreateInstance(UCustomizableObject* Object, const FString& Name)
+	{
+		UCustomizableObjectInstance* Instance = Scripting->CreateCustomizableObjectInstance(Folder / Name, Object);
+		ObjectsToDelete.Add(Instance);
+		return Instance;
+	}
+
+
+	/**
+	 * Creates and compiles an object with a component whose mesh is a Skeletal Mesh Parameter, "Body Mesh", defaulting to
+	 * SkeletalCubeMesh, and two states, "Default" and "Mesh Selection". Null if it does not compile.
+	 */
+	UCustomizableObject* CreateCompiledObject(const FString& Name)
+	{
+		UCustomizableObject* Object = CreateUncompiledObject(Name);
+		return CompileNow(Object) ? Object : nullptr;
+	}
+
+
+	/** Creates the object CreateCompiledObject compiles, without compiling it. */
+	UCustomizableObject* CreateUncompiledObject(const FString& Name)
+	{
+		UCustomizableObject* Object = CreateObject(Name);
+		const FCustomizableObjectScriptingNodeInfo Parameter = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMeshParameter"),
+			{ { TEXT("ParameterName"), TEXT("Body Mesh") }, { TEXT("DefaultValue"), SkeletalCubeMesh }, { TEXT("ReferenceValue"), SkeletalCubeMesh } }, FVector2D(-900, 0));
+		const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"),
+			{ { TEXT("ReferenceSkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-450, 0));
+		const FCustomizableObjectScriptingNodeInfo BaseNode = GetBaseNode(Object);
+		Scripting->AddLink(Object, Parameter.Name + TEXT(".Passthrough Skeletal Mesh"), Component.Name + TEXT(".Passthrough Skeletal Mesh"));
+		Scripting->AddLink(Object, Component.Name + TEXT(".Component"), BaseNode.Name + TEXT(".Components"));
+		Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
+			TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\")))") } });
+
+		return Object;
+	}
+
+
+	/**
+	 * Creates and compiles an object like CreateCompiledObject's, with its states, whose mesh goes through a switch driven by
+	 * an enum parameter, EnumName, of values "Hat", "Cape" and "Boots". Null if it does not compile.
+	 */
+	UCustomizableObject* CreateCompiledObjectWithEnum(const FString& Name, const FString& EnumName = TEXT("Outfit"))
+	{
+		UCustomizableObject* Object = CreateObject(Name);
+		const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMeshParameter"),
+			{ { TEXT("ParameterName"), TEXT("Body Mesh") }, { TEXT("DefaultValue"), SkeletalCubeMesh }, { TEXT("ReferenceValue"), SkeletalCubeMesh } }, FVector2D(-1300, 0));
+		const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"),
+			{ { TEXT("ReferenceSkeletalMesh"), SkeletalCubeMesh } }, FVector2D(-450, 0));
+		const FCustomizableObjectScriptingPinInfo* MeshInput = FindPin(Component, TEXT("Passthrough Skeletal Mesh"), TEXT("Input"));
+		if (!TestNotNull(TEXT("Component mesh pin"), MeshInput))
+		{
+			return nullptr;
+		}
+
+		const FCustomizableObjectScriptingNodeInfo Enum = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeEnumParameter"),
+			{ { TEXT("ParameterName"), EnumName }, { TEXT("Values"), TEXT("((Name=\"Hat\"),(Name=\"Cape\"),(Name=\"Boots\"))") } }, FVector2D(-1300, 300));
+		const FCustomizableObjectScriptingNodeInfo Switch = Scripting->AddNode(Object, TEXT("UCONodeSwitch"), { { TEXT("PinType"), MeshInput->PinType } }, FVector2D(-850, 0));
+		const FCustomizableObjectScriptingPinInfo* SwitchOutput = Switch.Pins.FindByPredicate(
+			[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Output"); });
+		if (!TestNotNull(TEXT("Switch output pin"), SwitchOutput))
+		{
+			return nullptr;
+		}
+
+		Scripting->AddLink(Object, Enum.Name + TEXT(".Enum"), Switch.Name + TEXT(".Switch Parameter"));
+		for (const TCHAR* Option : { TEXT("Hat"), TEXT("Cape"), TEXT("Boots") })
+		{
+			Scripting->AddLink(Object, Mesh.Name + TEXT(".Passthrough Skeletal Mesh"), Switch.Name + TEXT(".") + Option);
+		}
+
+		Scripting->AddLink(Object, SwitchOutput->Path, MeshInput->Path);
+		const FCustomizableObjectScriptingNodeInfo BaseNode = GetBaseNode(Object);
+		Scripting->AddLink(Object, Component.Name + TEXT(".Component"), BaseNode.Name + TEXT(".Components"));
+		Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
+			TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\")))") } });
+
+		return CompileNow(Object) ? Object : nullptr;
+	}
+
+
+	const FCustomizableObjectScriptingInstanceParameterInfo* FindInstanceParameter(const FCustomizableObjectScriptingInstanceInfo& Info, const FString& Name) const
+	{
+		return Info.Parameters.FindByPredicate([&](const FCustomizableObjectScriptingInstanceParameterInfo& Parameter) { return Parameter.Name == Name; });
+	}
+
+
+	USkeletalMesh* LoadSkeletalCube() const
+	{
+		return LoadObject<USkeletalMesh>(nullptr, SkeletalCubeMesh);
+	}
+
+
+	const TCHAR* SkeletalCubeMesh = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
 
 END_DEFINE_SPEC(FCustomizableObjectScriptingSubsystemSpec)
 
@@ -275,6 +505,17 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 		}
 
 		ObjectsToDelete.Reset();
+
+		for (const FTSTicker::FDelegateHandle& Ticker : Tickers)
+		{
+			FTSTicker::RemoveTicker(Ticker);
+		}
+
+		Tickers.Reset();
+
+		// Deleting saved assets (e.g. baked ones) leaves their folders on disk
+		IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(Folder + TEXT("/")), /*RequireExists*/ false, /*Tree*/ true);
+		IFileManager::Get().DeleteDirectory(*FPackageName::LongPackageNameToFilename(FPackageName::GetLongPackagePath(Folder) + TEXT("/")), /*RequireExists*/ false, /*Tree*/ false);
 	});
 
 	Describe(TEXT("Toolset"), [this]()
@@ -429,7 +670,12 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Parent->GetPrivate()->SetIsChildObject(true);
 
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object] Customizable Object '"));
-			TestTrue(TEXT("Not compiled"), Scripting->CompileCustomizableObject(Parent, /*bGatherReferences*/ false).Result.IsEmpty());
+			const UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(Parent, /*bGatherReferences*/ false);
+			TestTrue(TEXT("Not compiled: the result has the error"), AsyncResult && AsyncResult->Error.StartsWith(TEXT("[InvalidArgument:Object]")));
+
+			// Every compilation, e.g. the editor's or an instance update's automatic one, builds its options without a root
+			const FCompilationOptions Options = GetCompilationOptions(*Parent);
+			TestNull(TEXT("No root: the default options"), Options.TargetPlatform);
 
 			ParentBase->ParentObject = nullptr;
 			Parent->GetPrivate()->SetIsChildObject(false);
@@ -470,6 +716,45 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				FString(TEXT("False")));
 		});
 
+		It(TEXT("reads and sets the compile options of a root object, as its Compile Options menu does, in one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_CompileOptions"));
+			FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
+			TestEqual(TEXT("Default optimization"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("Maximum")));
+			TestEqual(TEXT("Default texture compression"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("Fast")));
+
+			Info = Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("None") }, { TEXT("TextureCompression"), TEXT("HighQuality") },
+				{ TEXT("bUseLegacyLayouts"), TEXT("True") } });
+			TestEqual(TEXT("Optimization set"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("None")));
+			TestEqual(TEXT("Texture compression set"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("HighQuality")));
+			TestEqual(TEXT("Other setting set in the same call"), GetObjectPropertyValue(Info, TEXT("bUseLegacyLayouts")), FString(TEXT("True")));
+			const FCustomizableObjectScriptingPropertyInfo* Optimization = FindProperty(Info.Properties, TEXT("OptimizationLevel"));
+			TestTrue(TEXT("Optimization modified"), Optimization && Optimization->bIsModified);
+
+			// What the compilation reads (GetCompilationOptions)
+			TestEqual(TEXT("Stored optimization"), Object->GetPrivate()->OptimizationLevel, 0);
+			TestTrue(TEXT("Stored texture compression"), Object->GetPrivate()->TextureCompression == ECustomizableObjectTextureCompression::HighQuality);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			Info = Scripting->GetCustomizableObjectInfo(Object);
+			TestEqual(TEXT("Optimization undone"), GetObjectPropertyValue(Info, TEXT("OptimizationLevel")), FString(TEXT("Maximum")));
+			TestEqual(TEXT("Texture compression undone"), GetObjectPropertyValue(Info, TEXT("TextureCompression")), FString(TEXT("Fast")));
+			TestEqual(TEXT("Other setting undone"), GetObjectPropertyValue(Info, TEXT("bUseLegacyLayouts")), FString(TEXT("False")));
+
+			// Minimal is deprecated: only the menu's values are accepted
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] 'Minimal' is not a valid value for property 'OptimizationLevel'. Values: None, Maximum."));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("Minimal") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] 'Best' is not a valid value for property 'TextureCompression'. Values: None, Fast, HighQuality."));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("OptimizationLevel"), TEXT("None") }, { TEXT("TextureCompression"), TEXT("Best") } });
+			TestEqual(TEXT("Nothing set when one value is invalid"), GetObjectPropertyValue(Scripting->GetCustomizableObjectInfo(Object), TEXT("OptimizationLevel")),
+				FString(TEXT("Maximum")));
+
+			// The error lists the compile options with the other settings
+			AddExpectedErrorPlain(TEXT("OptimizationLevel, TextureCompression"));
+			Scripting->SetCustomizableObjectProperties(Object, { { TEXT("NoSuchSetting"), TEXT("1") } });
+		});
+
 		It(TEXT("lists and sets only a child object's own settings, and refuses the root-only ones"), [this]()
 		{
 			UCustomizableObject* Parent = CreateObject(TEXT("CO_Parent"));
@@ -491,6 +776,10 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Child object 'CO_Child' has no settable property 'bUseLegacyLayouts'"));
 			Scripting->SetCustomizableObjectProperties(Child, { { TEXT("bUseLegacyLayouts"), TEXT("True") } });
+
+			TestFalse(TEXT("Compile options not listed"), HasObjectProperty(Info, TEXT("OptimizationLevel")) || HasObjectProperty(Info, TEXT("TextureCompression")));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Child object 'CO_Child' has no settable property 'OptimizationLevel'"));
+			Scripting->SetCustomizableObjectProperties(Child, { { TEXT("OptimizationLevel"), TEXT("None") } });
 		});
 	});
 
@@ -571,7 +860,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			{
 				FScopedHiddenFolder Hidden(Folder);
 
-				AddExpectedErrorPlain(TEXT("[NotFound:Object]"));
+				AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro]"));
 				TestEqual(TEXT("Graph not read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 0);
 
 				AddExpectedErrorPlain(TEXT("[NotFound:AssetPath]"));
@@ -590,7 +879,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				FScopedReadOnlyFolder ReadOnly(Folder);
 				TestEqual(TEXT("Graph read"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
 
-				AddExpectedErrorPlain(TEXT("[ReadOnly:Object] Asset '"));
+				AddExpectedErrorPlain(TEXT("[ReadOnly:ObjectOrMacro] Asset '"));
 				TestTrue(TEXT("Node not added"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeFloatParameter"), {}, FVector2D::ZeroVector).Name.IsEmpty());
 
 				AddExpectedErrorPlain(TEXT("[ReadOnly:AssetPath] Folder '"));
@@ -656,7 +945,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 	Describe(TEXT("CompileCustomizableObject"), [this]()
 	{
-		It(TEXT("returns the compiler's result, and the compiled object's components and states"), [this]()
+		LatentIt(TEXT("compiles in the background, and completes with the compiler's result and the compiled object's components and states"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
 		{
 			UCustomizableObject* Object = CreateObject(TEXT("CO_Compile"));
 			const FCustomizableObjectScriptingNodeInfo Component = Scripting->AddNode(Object, TEXT("UCONodeComponentSkeletalMesh"), {}, FVector2D(-400, -300));
@@ -666,22 +955,26 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				[&](const FCustomizableObjectScriptingPinInfo& Pin) { return Components && Pin.Direction == TEXT("Output") && Pin.PinType == Components->PinType; });
 			if (!TestNotNull(TEXT("Component output pin"), Output))
 			{
+				Done.Execute();
 				return;
 			}
 
 			Scripting->AddLink(Object, Output->Path, Components->Path);
 
-			const FCustomizableObjectScriptingCompileResult CompileResult = Scripting->CompileCustomizableObject(Object, false);
-			TestEqual(TEXT("Compile result"), CompileResult.Result, FString(TEXT("Success")));
-			TestTrue(TEXT("No errors"), CompileResult.Errors.IsEmpty());
+			CompileAsync(Object, Done, [this, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingCompileAsyncResult& AsyncResult)
+			{
+				TestEqual(TEXT("Result"), AsyncResult.Value.Result, FString(TEXT("Success")));
+				TestTrue(TEXT("No errors"), AsyncResult.Value.Errors.IsEmpty());
+				TestTrue(TEXT("Compiled"), AsyncResult.Value.bIsCompiled);
 
-			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
-			TestTrue(TEXT("Compiled"), Info.bIsCompiled);
-			TestEqual(TEXT("Components"), Info.Components.Num(), 1);
-			TestTrue(TEXT("States"), !Info.States.IsEmpty());
+				const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(WeakObject.Get());
+				TestTrue(TEXT("Object compiled"), Info.bIsCompiled);
+				TestEqual(TEXT("Components"), Info.Components.Num(), 1);
+				TestTrue(TEXT("States"), !Info.States.IsEmpty());
+			});
 		});
 
-		It(TEXT("returns the compiled states with their runtime parameters and settings"), [this]()
+		LatentIt(TEXT("completes with the compiled states, their runtime parameters and settings"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
 		{
 			// A component whose mesh is a Skeletal Mesh Parameter, and a state holding that parameter without mesh streaming
 			const FString Mesh = TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube");
@@ -696,29 +989,77 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			Scripting->SetNodeProperties(Object, BaseNode.Name, { { TEXT("States"),
 				TEXT("((Name=\"Default\"),(Name=\"Mesh Selection\",RuntimeParameters=(\"Body Mesh\"),bDisableMeshStreaming=True))") } });
 
-			const FCustomizableObjectScriptingCompileResult CompileResult = Scripting->CompileCustomizableObject(Object, false);
-			if (!TestEqual(TEXT("Compile result"), CompileResult.Result, FString(TEXT("Success"))))
+			CompileAsync(Object, Done, [this, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingCompileAsyncResult& AsyncResult)
+			{
+				if (!TestEqual(TEXT("Result"), AsyncResult.Value.Result, FString(TEXT("Success"))))
+				{
+					return;
+				}
+
+				const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(WeakObject.Get());
+				TestTrue(TEXT("Body Mesh parameter"), Info.Parameters.ContainsByPredicate(
+					[](const FCustomizableObjectScriptingParameterInfo& ParameterInfo) { return ParameterInfo.Name == TEXT("Body Mesh"); }));
+				const FCustomizableObjectScriptingStateInfo* Default = Info.States.FindByPredicate(
+					[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Default"); });
+				const FCustomizableObjectScriptingStateInfo* Selection = Info.States.FindByPredicate(
+					[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Mesh Selection"); });
+				TestEqual(TEXT("State count"), Info.States.Num(), 2);
+				TestTrue(TEXT("Default state keeps mesh streaming, without runtime parameters"), Default && !Default->bDisableMeshStreaming && Default->RuntimeParameters.IsEmpty());
+				TestTrue(TEXT("Mesh Selection state disables mesh streaming"), Selection && Selection->bDisableMeshStreaming && !Selection->bDisableTextureStreaming);
+				TestTrue(TEXT("Mesh Selection state holds the parameter"), Selection && Selection->RuntimeParameters == TArray<FString>{ TEXT("Body Mesh") });
+			});
+		});
+
+		It(TEXT("fails at once while Mutable is disabled, as its requests would not be compiled until it is enabled again"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_MutableDisabled"));
+			IConsoleVariable* Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("Mutable.Enabled"));
+			if (!TestNotNull(TEXT("Mutable.Enabled"), Enabled))
 			{
 				return;
 			}
 
-			const FCustomizableObjectScriptingObjectInfo Info = Scripting->GetCustomizableObjectInfo(Object);
-			TestTrue(TEXT("Body Mesh parameter"), Info.Parameters.ContainsByPredicate(
-				[](const FCustomizableObjectScriptingParameterInfo& ParameterInfo) { return ParameterInfo.Name == TEXT("Body Mesh"); }));
-			const FCustomizableObjectScriptingStateInfo* Default = Info.States.FindByPredicate(
-				[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Default"); });
-			const FCustomizableObjectScriptingStateInfo* Selection = Info.States.FindByPredicate(
-				[](const FCustomizableObjectScriptingStateInfo& State) { return State.Name == TEXT("Mesh Selection"); });
-			TestEqual(TEXT("State count"), Info.States.Num(), 2);
-			TestTrue(TEXT("Default state keeps mesh streaming, without runtime parameters"), Default && !Default->bDisableMeshStreaming && Default->RuntimeParameters.IsEmpty());
-			TestTrue(TEXT("Mesh Selection state disables mesh streaming"), Selection && Selection->bDisableMeshStreaming && !Selection->bDisableTextureStreaming);
-			TestTrue(TEXT("Mesh Selection state holds the parameter"), Selection && Selection->RuntimeParameters == TArray<FString>{ TEXT("Body Mesh") });
+			const bool bWasEnabled = Enabled->GetBool();
+			Enabled->Set(false, ECVF_SetByConsole);
+			AddExpectedErrorPlain(TEXT("[OperationFailed:Object] Mutable is disabled (Mutable.Enabled): Customizable Objects cannot be compiled."));
+			const TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult> AsyncResult(Scripting->CompileCustomizableObject(Object));
+			Enabled->Set(bWasEnabled, ECVF_SetByConsole);
+
+			TestTrue(TEXT("The result has the error"), AsyncResult.IsValid() && AsyncResult->Error.StartsWith(TEXT("[OperationFailed:Object] Mutable is disabled")));
 		});
 
-		It(TEXT("raises without an object"), [this]()
+		LatentIt(TEXT("completes with an error if the object is deleted before it compiles"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_DeletedBeforeCompiling"));
+			const FString PackageName = GetPackageName(Object);
+			// Held before deleting the object: the deletion collects garbage, and the request may end during it, releasing the result
+			const TStrongObjectPtr<UCustomizableObjectScriptingCompileAsyncResult> AsyncResult(Scripting->CompileCustomizableObject(Object));
+			if (!TestTrue(TEXT("Async result"), AsyncResult.IsValid()) || !TestFalse(TEXT("Queued"), AsyncResult->bIsComplete))
+			{
+				Done.Execute();
+				return;
+			}
+
+			Scripting->DeleteCustomizableObject(PackageName);
+
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, StrongResult = AsyncResult](float)
+			{
+				if (!StrongResult->bIsComplete)
+				{
+					return true;
+				}
+
+				TestTrue(TEXT("Completed with the error"), StrongResult->Error.StartsWith(TEXT("[OperationFailed:Object]")) && StrongResult->Error.Contains(TEXT("deleted or unloaded")));
+				Done.Execute();
+				return false;
+			}));
+		});
+
+		It(TEXT("raises without an object, and returns the error as the result"), [this]()
 		{
 			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object]"));
-			TestTrue(TEXT("Empty result"), Scripting->CompileCustomizableObject(nullptr, false).Result.IsEmpty());
+			const UCustomizableObjectScriptingCompileAsyncResult* AsyncResult = Scripting->CompileCustomizableObject(nullptr, false);
+			TestTrue(TEXT("The result has the error"), AsyncResult && AsyncResult->Error.StartsWith(TEXT("[InvalidArgument:Object]")));
 		});
 	});
 
@@ -811,6 +1152,31 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 			Scripting->RemoveNodes(Object, { Node.Name });
 			TestEqual(TEXT("Node count after removal"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
+		});
+
+		It(TEXT("refuses a second base Object node, as the graph editor's context menu does, but adds Child Object nodes"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_SecondBaseNode"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] The graph already has a base Object node"));
+			const FCustomizableObjectScriptingNodeInfo SecondBaseNode = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeObject"), {}, FVector2D::ZeroVector);
+			TestTrue(TEXT("Second base Object node refused"), SecondBaseNode.Name.IsEmpty());
+			const FCustomizableObjectScriptingGraphInfo GraphInfo = Scripting->GetGraphInfo(Object);
+			TestEqual(TEXT("Only the base node"), GraphInfo.Nodes.Num(), 1);
+
+			const FCustomizableObjectScriptingNodeInfo ChildNode = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeObjectChild"), {}, FVector2D::ZeroVector);
+			TestFalse(TEXT("Child Object node added"), ChildNode.Name.IsEmpty());
+		});
+
+		It(TEXT("refuses an external node without the operation or type it stands for, which the context menu always sets"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ExternalNode"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] A 'UCONodeExternalOperation' node needs the operation or type it stands for"));
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCONodeExternalOperation"), {}, FVector2D::ZeroVector);
+			TestTrue(TEXT("External Operation node refused"), Node.Name.IsEmpty());
+			const FCustomizableObjectScriptingGraphInfo GraphInfo = Scripting->GetGraphInfo(Object);
+			TestEqual(TEXT("Only the base node"), GraphInfo.Nodes.Num(), 1);
 		});
 
 		It(TEXT("removes several nodes and their links as one undo step, as the graph editor's Delete command does"), [this]()
@@ -912,8 +1278,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestEqual(TEXT("Only the base node"), Scripting->GetGraphInfo(Object).Nodes.Num(), 1);
 		});
 
-		// Disabled: fails on 5.9 because the node classes differ (UCONodeSkeletalMeshObjectMake has no LODSettings_V2).
-		xIt(TEXT("rejects a reference to an object private to another object's package, which could not be saved"), [this]()
+		It(TEXT("rejects a reference to an object private to another object's package, which could not be saved"), [this]()
 		{
 			// Private as the LOD settings the Skeletal Mesh Object Make fixup creates in the root object (LODSettings_V2)
 			UCustomizableObject* Source = CreateObject(TEXT("CO_PrivateSource"));
@@ -1316,8 +1681,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestTrue(TEXT("Link removed with the pin"), FactorPin && FactorPin->LinkedPinPaths.IsEmpty());
 		});
 
-		// Disabled: fails on 5.9 because the node classes differ (the slot pin does not behave as the test expects).
-		xIt(TEXT("raises when a node refuses a pin name, e.g. a material slot index that is not a number, and keeps the old one"), [this]()
+		It(TEXT("raises when a node refuses a pin name, e.g. a material slot index that is not a number, and keeps the old one"), [this]()
 		{
 			// A Skeletal Mesh Modify's "Add Material Slot" button adds a material pin and a slot pin, whose name box takes the
 			// slot's name, or its index once the slot pin's Search By setting is Index
@@ -1448,7 +1812,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* Image = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage"); });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage"); });
 			if (!TestNotNull(TEXT("Passthrough image input of the section"), Image))
 			{
 				return;
@@ -1481,7 +1845,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingPinInfo* UndonePin = FindPin(Undone, ImageName, TEXT("Input"));
 			const FString UndoneMode = GetSetting(Undone, UndonePin, TEXT("PinMode"));
 			TestEqual(TEXT("PinMode undone"), UndoneMode, FString(TEXT("Default")));
-			TestEqual(TEXT("Pin type undone"), UndonePin ? UndonePin->PinType : FString(), FString(TEXT("passThroughImage")));
+			TestEqual(TEXT("Pin type undone"), UndonePin ? UndonePin->PinType : FString(), FString(TEXT("passThroughParameterImage")));
 
 			AddExpectedErrorPlain(TEXT("[NotFound:Properties] Pin '") + ImagePath + TEXT("' has no settable property 'NoSuchSetting'"));
 			Scripting->SetPinProperties(Object, ImagePath, { { TEXT("NoSuchSetting"), TEXT("1") } });
@@ -1501,7 +1865,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 				{ { TEXT("Material"), TEXT("/Engine/EngineMaterials/EmissiveTexturedMaterial.EmissiveTexturedMaterial") }, { TEXT("TextureParametersMode"), TEXT("Passthrough") } },
 				FVector2D(-500, 0));
 			const FCustomizableObjectScriptingPinInfo* Image = Section.Pins.FindByPredicate(
-				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage"); });
+				[](const FCustomizableObjectScriptingPinInfo& Pin) { return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage"); });
 			const FCustomizableObjectScriptingNodeInfo Texture = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeTexture"),
 				{ { TEXT("Texture"), TEXT("/Engine/EngineResources/DefaultTexture.DefaultTexture") } }, FVector2D(-900, 0));
 			const FCustomizableObjectScriptingPinInfo* TextureOutput = Texture.Pins.FindByPredicate(
@@ -1580,7 +1944,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestEqual(TEXT("New parameter pin type"), Parameter->PinType, FString(TEXT("float")));
 			const TConstArrayView<FName> AllowedTypes = ParameterDetails->AllowedPinTypes;
 			const bool bHasAllowedTypes = AllowedTypes.Contains(FName(TEXT("float"))) && AllowedTypes.Contains(FName(TEXT("color")))
-				&& AllowedTypes.Contains(FName(TEXT("image"))) && AllowedTypes.Contains(FName(TEXT("passThroughImage")));
+				&& AllowedTypes.Contains(FName(TEXT("image"))) && AllowedTypes.Contains(FName(TEXT("passThroughParameterImage")));
 			TestTrue(TEXT("Allowed types"), bHasAllowedTypes);
 			TestTrue(TEXT("No allowed subtypes"), ParameterDetails->AllowedPinSubTypes.IsEmpty());
 			const FCustomizableObjectScriptingPinInfo* MaterialInput = FindPin(WithParameter, TEXT("Material"), TEXT("Input"));
@@ -1692,8 +2056,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 
 	Describe(TEXT("Layouts"), [this]()
 	{
-		// Disabled: fails on 5.9 because the node classes differ (UCONodeModifierEditSkeletalMeshSection is not found through AddNode).
-		xIt(TEXT("selects the blocks an Edit Mesh Section patches, as its layout editor does"), [this]()
+		It(TEXT("selects the blocks an Edit Mesh Section patches, as its layout editor does"), [this]()
 		{
 			// A new Edit Mesh Section selects no block, so it patches nothing: a recreated graph lost the blocks of its source,
 			// and the compiler dropped the patched images and their parameters
@@ -1793,8 +2156,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			TestEqual(TEXT("Only the valid block added"), Scripting->GetLayoutInfo(Object, PinPath, 0, TEXT("Output")).Blocks.Num(), 3);
 		});
 
-		// Disabled: fails on 5.9 because the node classes differ (UCustomizableObjectNodeSkeletalMesh is not found through AddNode).
-		xIt(TEXT("previews, consolidates, adds, edits and removes the blocks of a mesh pin's layout, as its layout editor does"), [this]()
+		It(TEXT("previews, consolidates, adds, edits and removes the blocks of a mesh pin's layout, as its layout editor does"), [this]()
 		{
 			UCustomizableObject* Object = CreateObject(TEXT("CO_LayoutBlocks"));
 			const FCustomizableObjectScriptingNodeInfo Mesh = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeSkeletalMesh"),
@@ -2152,7 +2514,7 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			const FCustomizableObjectScriptingPinInfo* HiddenImage = FindPinByDetails(Section,
 				[](const FCustomizableObjectScriptingPinInfo& Pin, const FCustomizableObjectScriptingPinDetails& Details)
 				{
-					return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughImage") && Details.bIsHidden;
+					return Pin.Direction == TEXT("Input") && Pin.PinType == TEXT("passThroughParameterImage") && Details.bIsHidden;
 				});
 			if (!TestNotNull(TEXT("Hidden passthrough image input of the section"), HiddenImage))
 			{
@@ -2248,6 +2610,1261 @@ void FCustomizableObjectScriptingSubsystemSpec::Define()
 			}
 
 			TestTrue(TEXT("No links"), Scripting->GetGraphInfo(Object).Links.IsEmpty());
+		});
+	});
+
+	Describe(TEXT("MacroLibraries"), [this]() -> void
+	{
+		It(TEXT("creates a library holding one macro with the given name"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Create"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("One macro"), Info.Macros.Num(), 1))
+			{
+				TestEqual(TEXT("Its name"), Info.Macros[0].Name, FString(TEXT("Arm")));
+				TestTrue(TEXT("No variables"), Info.Macros[0].Inputs.IsEmpty() && Info.Macros[0].Outputs.IsEmpty());
+			}
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] An asset already exists"));
+			TestNull(TEXT("Second library at a taken path"), Scripting->CreateMacroLibrary(Folder / TEXT("ML_Create"), TEXT("Arm")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName]"));
+			TestNull(TEXT("No macro name"), Scripting->CreateMacroLibrary(Folder / TEXT("ML_NoName"), TEXT("")));
+		});
+
+		It(TEXT("adds, renames and removes macros, keeping their names unique"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Macros"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Added"), Scripting->AddMacro(Library, TEXT("Leg")).Name, FString(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] Another macro of this library is named"));
+			TestTrue(TEXT("Taken name refused, ignoring case"), Scripting->AddMacro(Library, TEXT("leg")).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] A name can have at most"));
+			TestTrue(TEXT("Too long name refused"), Scripting->AddMacro(Library, FString::ChrN(NAME_SIZE + 10, TEXT('a'))).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Another macro of this library is named"));
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Name"), TEXT("Arm") } });
+
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Name"), TEXT("Legs") }, { TEXT("Description"), TEXT("Both legs") } });
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("Two macros"), Info.Macros.Num(), 2))
+			{
+				TestEqual(TEXT("Renamed"), Info.Macros[1].Name, FString(TEXT("Legs")));
+				TestEqual(TEXT("Description set"), Info.Macros[1].Description, FString(TEXT("Both legs")));
+			}
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestNotNull(TEXT("Rename undone"), Library->FindMacro(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macros have no setting"));
+			Scripting->SetMacroProperties(Library, TEXT("Leg"), { { TEXT("Color"), TEXT("Red") } });
+
+			Scripting->RemoveMacro(Library, TEXT("Leg"));
+			TestNull(TEXT("Removed"), Library->FindMacro(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:MacroName] No macro 'Leg'"));
+			Scripting->RemoveMacro(Library, TEXT("Leg"));
+		});
+
+		It(TEXT("puts back a refused name set directly on the macro's property"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_SafetyNet"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			Scripting->AddMacro(Library, TEXT("Leg"));
+			UCustomizableObjectMacro* Macro = Library->FindMacro(TEXT("Leg"));
+			FProperty* NameProperty = UCustomizableObjectMacro::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UCustomizableObjectMacro, Name));
+			if (!TestNotNull(TEXT("Macro"), Macro) || !TestNotNull(TEXT("Name property"), NameProperty))
+			{
+				return;
+			}
+
+			AddExpectedMessagePlain(TEXT("keeps its name"), ELogVerbosity::Warning);
+			Macro->PreEditChange(NameProperty);
+			Macro->Name = TEXT("Arm");
+			FPropertyChangedEvent Event(NameProperty);
+			Macro->PostEditChangeProperty(Event);
+			TestEqual(TEXT("Name put back"), Macro->Name.ToString(), FString(TEXT("Leg")));
+
+			// The library's first macro, which FindMacro finds before the other macro with its new Name
+			UCustomizableObjectMacro* FirstMacro = Library->FindMacro(TEXT("Arm"));
+			if (!TestNotNull(TEXT("First macro"), FirstMacro))
+			{
+				return;
+			}
+
+			AddExpectedMessagePlain(TEXT("keeps its name"), ELogVerbosity::Warning);
+			FirstMacro->PreEditChange(NameProperty);
+			FirstMacro->Name = TEXT("Leg");
+			FirstMacro->PostEditChangeProperty(Event);
+			TestEqual(TEXT("First macro's name put back"), FirstMacro->Name.ToString(), FString(TEXT("Arm")));
+		});
+
+		It(TEXT("trims names, as the property editor does"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Trim"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Added trimmed"), Scripting->AddMacro(Library, TEXT(" Leg ")).Name, FString(TEXT("Leg")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:MacroName] Another macro of this library is named Arm."));
+			TestTrue(TEXT("Padded duplicate refused"), Scripting->AddMacro(Library, TEXT(" Arm ")).Name.IsEmpty());
+		});
+
+		It(TEXT("adds, edits and removes variables, unique per direction"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Variables"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingMacroVariableInfo Input = Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"), TEXT("Input"), TEXT("Mesh"));
+			TestEqual(TEXT("Input added"), Input.Name, FString(TEXT("Mesh")));
+			TestEqual(TEXT("Pin type in the editor's case"), Input.PinType.ToString(), FString(TEXT("mesh")));
+			TestEqual(TEXT("Output with the same name added"), Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"), TEXT("Output"), TEXT("mesh")).Direction, FString(TEXT("Output")));
+			TestEqual(TEXT("Inputs node pin"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Input), TArray<FString>({ TEXT("Mesh") }));
+			TestEqual(TEXT("Outputs node pin"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output), TArray<FString>({ TEXT("Mesh") }));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:VariableName] Another input of this macro is named"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("mesh"), TEXT("Input"), TEXT("mesh"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:PinType] A macro variable cannot have the pin type"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Other"), TEXT("Input"), TEXT("NoSuchType"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Direction] A new variable needs a Direction"));
+			Scripting->AddMacroVariable(Library, TEXT("Arm"), TEXT("Other"), TEXT(""), TEXT("mesh"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Direction] Macro 'Arm' has an input and an output named 'Mesh'"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"));
+
+			Scripting->SetMacroVariableProperties(Library, TEXT("Arm"), TEXT("Mesh"), { { TEXT("Name"), TEXT("Body") }, { TEXT("PinType"), TEXT("float") } }, TEXT("Input"));
+			const FCustomizableObjectScriptingMacroLibraryInfo Info = Scripting->GetMacroLibraryInfo(Library);
+			if (TestEqual(TEXT("One macro"), Info.Macros.Num(), 1) && TestEqual(TEXT("One input"), Info.Macros[0].Inputs.Num(), 1))
+			{
+				TestEqual(TEXT("Input renamed"), Info.Macros[0].Inputs[0].Name, FString(TEXT("Body")));
+				TestEqual(TEXT("Input retyped"), Info.Macros[0].Inputs[0].PinType.ToString(), FString(TEXT("float")));
+			}
+
+			TestEqual(TEXT("Inputs node pin renamed"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Input), TArray<FString>({ TEXT("Body") }));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro variables have no setting"));
+			Scripting->SetMacroVariableProperties(Library, TEXT("Arm"), TEXT("Body"), { { TEXT("Color"), TEXT("Red") } });
+
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Mesh"));
+			TestTrue(TEXT("Output removed"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output).IsEmpty());
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("Output back"), GetIONodePinNames(Library, TEXT("Arm"), ECOMacroIOType::COMVT_Output), TArray<FString>({ TEXT("Mesh") }));
+
+			AddExpectedErrorPlain(TEXT("[NotFound:VariableName] No variable 'Leg'"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Arm"), TEXT("Leg"));
+		});
+
+		It(TEXT("places a Macro Instance in an object by the macro's Name, and links its pins"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Instance"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_MacroInstance"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Result"), TEXT("Output"), TEXT("color"));
+
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), Library->GetPathName() }, { TEXT("ParentMacro"), TEXT("tint") } }, FVector2D::ZeroVector);
+			const FCustomizableObjectScriptingPropertyInfo* ParentMacro = FindProperty(Node.Properties, TEXT("ParentMacro"));
+			TestTrue(TEXT("ParentMacro read back as its Name"), ParentMacro && ParentMacro->Value == TEXT("Tint"));
+
+			const FCustomizableObjectScriptingPinInfo* ColorPin = FindPin(Node, TEXT("Color"), TEXT("Input"));
+			TestNotNull(TEXT("Output pin"), FindPin(Node, TEXT("Result"), TEXT("Output")));
+			if (TestNotNull(TEXT("Input pin"), ColorPin))
+			{
+				const FCustomizableObjectScriptingNodeInfo Color = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D(-300.0, 0.0));
+				const FCustomizableObjectScriptingPinInfo* ColorOutput = Color.Pins.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) -> bool
+				{
+					return Pin.Direction == TEXT("Output");
+				});
+				if (TestNotNull(TEXT("Color output"), ColorOutput))
+				{
+					Scripting->AddLink(Object, ColorOutput->Path, ColorPin->Path);
+					TestEqual(TEXT("Linked"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+				}
+			}
+
+			TestEqual(TEXT("Its info's value set back"), Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), TEXT("Tint") } }).Name, Node.Name);
+
+			// The instance is out of date once its macro's variables change, until it is refreshed
+			UEdGraph* Source = Object->GetPrivate()->GetSource();
+			UCustomizableObjectNodeMacroInstance* Instance = FindObject<UCustomizableObjectNodeMacroInstance>(Source, Node.Name);
+			if (!TestNotNull(TEXT("Instance node"), Instance))
+			{
+				return;
+			}
+
+			auto HasInstanceInput = [this, Object, &Node](const FString& PinName) -> bool
+			{
+				const FCustomizableObjectScriptingNodeInfo NodeInfo = Scripting->GetNodeInfo(Object, Node.Name);
+				return FindPin(NodeInfo, PinName, TEXT("Input")) != nullptr;
+			};
+
+			TestFalse(TEXT("Up to date"), Instance->IsNodeOutDatedAndNeedsRefresh());
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Strength"), TEXT("Input"), TEXT("float"));
+			TestTrue(TEXT("Out of date after a new variable"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			Instance->ReconstructNode();
+			TestTrue(TEXT("New variable's pin once refreshed"), HasInstanceInput(TEXT("Strength")));
+			TestFalse(TEXT("Up to date once refreshed"), Instance->IsNodeOutDatedAndNeedsRefresh());
+
+			Scripting->SetMacroVariableProperties(Library, TEXT("Tint"), TEXT("Color"), { { TEXT("Name"), TEXT("Base") } });
+			TestTrue(TEXT("Out of date after a rename"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			Instance->ReconstructNode();
+			TestTrue(TEXT("Renamed variable's pin once refreshed"), HasInstanceInput(TEXT("Base")));
+			TestEqual(TEXT("Its link kept, matched by variable"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+
+			Scripting->RemoveMacroVariable(Library, TEXT("Tint"), TEXT("Base"));
+			TestEqual(TEXT("A removed variable's links removed from the instance"), Scripting->GetGraphInfo(Object).Links.Num(), 0);
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] No macro 'NoSuchMacro'"));
+			Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), TEXT("NoSuchMacro") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] ParentMacro takes the Name of a macro of the node's Macro Library, not a path"));
+			Scripting->SetNodeProperties(Object, Node.Name, { { TEXT("ParentMacro"), Library->GetPathName() + TEXT(":NewMacro_0") } });
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] ParentMacro 'Tint' is the Name of a macro of a Macro Library"));
+			Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"), { { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+
+			// The instance is out of date once its macro is removed, also when a reload leaves it without the macro. A warning it
+			// already has for changed variables is replaced.
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Extra"), TEXT("Input"), TEXT("float"));
+			Instance->SetRefreshNodeWarning();
+			Scripting->RemoveMacro(Library, TEXT("Tint"));
+			TestTrue(TEXT("Out of date once its macro is removed"), Instance->IsNodeOutDatedAndNeedsRefresh());
+			TestTrue(TEXT("Its message says the macro was removed"), Instance->GetRefreshMessage().Contains(TEXT("was removed")));
+			TestTrue(TEXT("Its warning replaced"), Instance->ErrorMsg.Contains(TEXT("was removed")));
+			Instance->ParentMacro = nullptr;
+			TestTrue(TEXT("Still out of date without the macro, with its variables' pins"), Instance->IsNodeOutDatedAndNeedsRefresh());
+		});
+
+		It(TEXT("edits a macro's graph with the graph functions"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Graph"), TEXT("Tint"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Result"), TEXT("Output"), TEXT("color"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+
+			// The Inputs and Outputs nodes, whose pins are the variables
+			const FCustomizableObjectScriptingGraphInfo Graph = Scripting->GetGraphInfo(Macro);
+			TestEqual(TEXT("Inputs and Outputs nodes"), Graph.Nodes.Num(), 2);
+			FString ColorPath;
+			FString ResultPath;
+			for (const FCustomizableObjectScriptingNodeInfo& Node : Graph.Nodes)
+			{
+				TestFalse(TEXT("Inputs and Outputs nodes cannot be removed"), Node.bCanDelete);
+				for (const FCustomizableObjectScriptingPinInfo& Pin : Node.Pins)
+				{
+					if (Pin.Path.EndsWith(TEXT(".Color")) && Pin.Direction == TEXT("Output"))
+					{
+						ColorPath = Pin.Path;
+					}
+					else if (Pin.Path.EndsWith(TEXT(".Result")) && Pin.Direction == TEXT("Input"))
+					{
+						ResultPath = Pin.Path;
+					}
+				}
+			}
+
+			if (TestFalse(TEXT("Color pin of the Inputs node"), ColorPath.IsEmpty()) && TestFalse(TEXT("Result pin of the Outputs node"), ResultPath.IsEmpty()))
+			{
+				Scripting->AddLink(Macro, ColorPath, ResultPath);
+				TestEqual(TEXT("Linked"), Scripting->GetGraphInfo(Macro).Links.Num(), 1);
+
+				TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+				TestEqual(TEXT("Link undone"), Scripting->GetGraphInfo(Macro).Links.Num(), 0);
+			}
+
+			TestFalse(TEXT("Node added"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:NodeType] A 'UCustomizableObjectNodeObject' node cannot be added to this graph."));
+			TestTrue(TEXT("Object node refused in a macro"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeObject"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:MacroName] No macro 'NoSuchMacro'"));
+			TestNull(TEXT("Unknown macro"), Scripting->GetMacro(Library, TEXT("NoSuchMacro")));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:ObjectOrMacro] No Customizable Object or macro provided."));
+			Scripting->GetGraphInfo(nullptr);
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:ObjectOrMacro] Asset '"));
+				TestTrue(TEXT("Not added in a read-only library"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D::ZeroVector).Name.IsEmpty());
+			}
+
+			Scripting->RemoveMacro(Library, TEXT("Tint"));
+			AddExpectedErrorPlain(TEXT("[NotFound:ObjectOrMacro] Macro 'Tint' is not in its Macro Library: it was removed."));
+			TestTrue(TEXT("Removed macro's graph not read"), Scripting->GetGraphInfo(Macro).Nodes.IsEmpty());
+		});
+
+		It(TEXT("does not let scripts turn a macro's Inputs node into an Outputs node"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Tunnel"), TEXT("Tint"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+			const UCustomizableObjectNodeTunnel* InputNode = Macro->GetIONode(ECOMacroIOType::COMVT_Input);
+			if (!TestNotNull(TEXT("Inputs node"), InputNode))
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties]"));
+			Scripting->SetNodeProperties(Macro, InputNode->GetName(), { { TEXT("bIsInputNode"), TEXT("False") } });
+			TestTrue(TEXT("Still the Inputs node"), InputNode->bIsInputNode);
+		});
+
+		It(TEXT("does not let a macro use itself"), [this]() -> void
+		{
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Recursion"), TEXT("Tint"));
+			Scripting->AddMacro(Library, TEXT("Other"));
+			UCustomizableObjectMacro* Macro = Scripting->GetMacro(Library, TEXT("Tint"));
+			if (!TestNotNull(TEXT("Macro"), Macro))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Properties] Macro 'Tint' cannot use itself"));
+			TestTrue(TEXT("Itself refused"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector).Name.IsEmpty());
+			TestFalse(TEXT("Another macro of the library used"), Scripting->AddNode(Macro, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("Other") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not list the macros of a hidden library when a ParentMacro is not found"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("Hidden/ML_Hidden"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("CO_HiddenMacro"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			const FString LibraryPath = Library->GetPathName();
+			FScopedHiddenFolder Hidden(Folder / TEXT("Hidden"));
+			AddExpectedErrorPlain(TEXT("[NotFound:Properties] No asset at '"));
+			TestTrue(TEXT("Not added"), Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), LibraryPath }, { TEXT("ParentMacro"), TEXT("NoSuchMacro") } }, FVector2D::ZeroVector).Name.IsEmpty());
+		});
+
+		It(TEXT("does not remove a variable linked in an object the user cannot write to"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_ReadOnlyInstance"), TEXT("Tint"));
+			UCustomizableObject* Object = CreateObject(TEXT("ReadOnly/CO_ReadOnlyInstance"));
+			if (!TestNotNull(TEXT("Library"), Library) || !TestNotNull(TEXT("Object"), Object))
+			{
+				return;
+			}
+
+			Scripting->AddMacroVariable(Library, TEXT("Tint"), TEXT("Color"), TEXT("Input"), TEXT("color"));
+			const FCustomizableObjectScriptingNodeInfo Node = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeMacroInstance"),
+				{ { TEXT("ParentMacroLibrary"), Library->GetPathName() }, { TEXT("ParentMacro"), TEXT("Tint") } }, FVector2D::ZeroVector);
+			const FCustomizableObjectScriptingNodeInfo Color = Scripting->AddNode(Object, TEXT("UCustomizableObjectNodeColorConstant"), {}, FVector2D(-300.0, 0.0));
+			const FCustomizableObjectScriptingPinInfo* ColorPin = FindPin(Node, TEXT("Color"), TEXT("Input"));
+			const FCustomizableObjectScriptingPinInfo* ColorOutput = Color.Pins.FindByPredicate([](const FCustomizableObjectScriptingPinInfo& Pin) -> bool
+			{
+				return Pin.Direction == TEXT("Output");
+			});
+			if (!TestNotNull(TEXT("Instance pin"), ColorPin) || !TestNotNull(TEXT("Color output"), ColorOutput))
+			{
+				return;
+			}
+
+			Scripting->AddLink(Object, ColorOutput->Path, ColorPin->Path);
+
+			FScopedReadOnlyFolder ReadOnly(Folder / TEXT("ReadOnly"));
+			AddExpectedErrorPlain(TEXT("[ReadOnly:VariableName] Asset '"));
+			Scripting->RemoveMacroVariable(Library, TEXT("Tint"), TEXT("Color"));
+			TestEqual(TEXT("Variable kept"), Scripting->GetMacroLibraryInfo(Library).Macros[0].Inputs.Num(), 1);
+			TestEqual(TEXT("Link kept"), Scripting->GetGraphInfo(Object).Links.Num(), 1);
+		});
+
+		It(TEXT("reads but does not edit libraries in folders the user cannot write to, and does not find hidden ones"), [this]() -> void
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectMacroLibrary* Library = CreateLibrary(TEXT("ML_Permissions"), TEXT("Arm"));
+			if (!TestNotNull(TEXT("Library"), Library))
+			{
+				return;
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				TestEqual(TEXT("Read"), Scripting->GetMacroLibraryInfo(Library).Macros.Num(), 1);
+
+				AddExpectedErrorPlain(TEXT("[ReadOnly:MacroLibrary] Asset '"));
+				TestTrue(TEXT("Macro not added"), Scripting->AddMacro(Library, TEXT("Leg")).Name.IsEmpty());
+			}
+
+			{
+				FScopedHiddenFolder Hidden(Folder);
+				AddExpectedErrorPlain(TEXT("[NotFound:MacroLibrary]"));
+				TestTrue(TEXT("Not read"), Scripting->GetMacroLibraryInfo(Library).Macros.IsEmpty());
+			}
+		});
+	});
+
+	Describe(TEXT("Instances"), [this]()
+	{
+		It(TEXT("creates an instance asset of an object, which need not be compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_Instanced"));
+			const UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_Plain"));
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Package"), GetPackageName(Instance), Folder / TEXT("COI_Plain"));
+			TestTrue(TEXT("Asset"), Instance->IsAsset());
+			TestTrue(TEXT("Object"), Instance->GetCustomizableObject() == Object);
+
+			const FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(const_cast<UCustomizableObjectInstance*>(Instance));
+			TestTrue(TEXT("Info object"), Info.Object == Object);
+			TestTrue(TEXT("No parameters before compiling"), Info.Parameters.IsEmpty());
+		});
+
+		It(TEXT("makes a unique name only when asked"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_UniqueInstance"));
+			const UCustomizableObjectInstance* First = CreateInstance(Object, TEXT("COI_Unique"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:AssetPath] An asset already exists"));
+			TestNull(TEXT("Taken name refused"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Unique"), Object));
+
+			UCustomizableObjectInstance* Second = Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Unique"), Object, /*bMakeUniqueName*/ true);
+			ObjectsToDelete.Add(Second);
+			TestTrue(TEXT("Second instance next to the first"), First && Second && GetPackageName(First) != GetPackageName(Second));
+		});
+
+		It(TEXT("raises without an object, in a read-only folder, or for an object the reference policy refuses"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateObject(TEXT("CO_PolicyTarget"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object] No Customizable Object provided."));
+			TestNull(TEXT("No object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_NoObject"), nullptr));
+
+			// The instance asset could not be saved referencing it
+			UCustomizableObject* Transient = NewObject<UCustomizableObject>(GetTransientPackage());
+			ObjectsToDelete.Add(Transient);
+			AddExpectedErrorPlain(TEXT("is transient: instance '"));
+			TestNull(TEXT("Transient object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_TransientObject"), Transient));
+
+			{
+				FScopedRefusingReferencePolicy Policy(TEXT("CO_PolicyTarget"));
+				AddExpectedErrorPlain(TEXT("refused by the project's asset reference policy"));
+				TestNull(TEXT("Refused object"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_Refused"), Object));
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:AssetPath]"));
+				TestNull(TEXT("Read-only folder"), Scripting->CreateCustomizableObjectInstance(Folder / TEXT("COI_ReadOnly"), Object));
+			}
+		});
+
+		It(TEXT("deletes an instance, and refuses to delete its object while the instance references it"), [this]()
+		{
+			UCustomizableObject* Object = CreateObject(TEXT("CO_ReferencedByInstance"));
+			const UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_Delete"));
+			const FString ObjectPath = Object->GetPathName();
+			const FString InstancePath = Instance->GetPathName();
+
+			AddExpectedErrorPlain(TEXT("' is still referenced by: ") + GetPackageName(Instance));
+			Scripting->DeleteCustomizableObject(GetPackageName(Object));
+			TestNotNull(TEXT("Object kept"), FindObject<UCustomizableObject>(nullptr, *ObjectPath));
+
+			AddExpectedErrorPlain(TEXT("not a Customizable Object instance"));
+			Scripting->DeleteCustomizableObjectInstance(GetPackageName(Object));
+
+			Scripting->DeleteCustomizableObjectInstance(GetPackageName(Instance));
+			TestNull(TEXT("Instance deleted"), FindObject<UCustomizableObjectInstance>(nullptr, *InstancePath));
+		});
+
+		It(TEXT("makes an instance an instance of another object, as one undo step"), [this]()
+		{
+			// Compiled: undo updates the instance, which would otherwise start compiling its object after the test
+			UCustomizableObject* First = CreateCompiledObject(TEXT("CO_First"));
+			UCustomizableObject* Second = CreateCompiledObject(TEXT("CO_Second"));
+			UCustomizableObjectInstance* Instance = First && Second ? CreateInstance(First, TEXT("COI_Retarget")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetInstanceCustomizableObject(Instance, Second);
+			TestTrue(TEXT("Second object"), Instance->GetCustomizableObject() == Second);
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("First object after undo"), Instance->GetCustomizableObject() == First);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Object]"));
+			Scripting->SetInstanceCustomizableObject(Instance, nullptr);
+			TestTrue(TEXT("Object kept"), Instance->GetCustomizableObject() == First);
+		});
+	});
+
+	Describe(TEXT("InstanceParameters"), [this]()
+	{
+		It(TEXT("lists the parameters of an instance with their values, and sets them as one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceParameters"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Parameters")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			TestEqual(TEXT("Current state"), Info.CurrentState, FString(TEXT("Default")));
+			const FCustomizableObjectScriptingInstanceParameterInfo* Parameter = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			if (!TestNotNull(TEXT("Body Mesh parameter"), Parameter))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Value"), Parameter->Value, FString(SkeletalCubeMesh));
+			const FCustomizableObjectScriptingObjectInfo ObjectInfo = Scripting->GetCustomizableObjectInfo(Object);
+			const FCustomizableObjectScriptingParameterInfo* ObjectParameter = ObjectInfo.Parameters.FindByPredicate(
+				[](const FCustomizableObjectScriptingParameterInfo& Candidate) { return Candidate.Name == TEXT("Body Mesh"); });
+			TestTrue(TEXT("Object parameter type and default value"), ObjectParameter && ObjectParameter->Type == TEXT("SkeletalMesh")
+				&& ObjectParameter->DefaultValue == SkeletalCubeMesh);
+			TestTrue(TEXT("Getter"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			// Null clears the value
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			TestTrue(TEXT("Cleared: a null value"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			Parameter = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			TestTrue(TEXT("Cleared value"), Parameter && Parameter->Value == TEXT("None"));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Value after undo"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("resets parameters to their defaults"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceReset"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Reset")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Body Mesh") });
+			TestTrue(TEXT("One reset"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			// A parameter without a value is ignored, as by the instance
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Body Mesh"), TEXT("Missing") });
+			TestTrue(TEXT("Reset with a missing parameter"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			Scripting->ResetInstanceParameters(Instance, {});
+			TestTrue(TEXT("All reset"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("randomizes the parameters of an instance by seed, and resets an enum parameter to its object's default"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObjectWithEnum(TEXT("CO_InstanceRandom"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Random")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			const FCustomizableObjectScriptingObjectInfo ObjectInfo = Scripting->GetCustomizableObjectInfo(Object);
+			const FCustomizableObjectScriptingParameterInfo* Outfit = ObjectInfo.Parameters.FindByPredicate(
+				[](const FCustomizableObjectScriptingParameterInfo& Parameter) { return Parameter.Name == TEXT("Outfit"); });
+			if (!Outfit)
+			{
+				AddError(TEXT("Outfit enum parameter not found"));
+				return;
+			}
+
+			if (!TestTrue(TEXT("Outfit enum parameter"), Outfit->Type == TEXT("Enum") && Outfit->EnumValues == TArray<FString>{ TEXT("Hat"), TEXT("Cape"), TEXT("Boots") }))
+			{
+				return;
+			}
+
+			// The node's default is its first value
+			TestEqual(TEXT("Default"), Outfit->DefaultValue, FString(TEXT("Hat")));
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Boots"));
+			TestEqual(TEXT("Set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Outfit") });
+			TestEqual(TEXT("Reset to the default"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+
+			// The option is kept as given, as by the instance: an update uses the default for an unknown one
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Bogus"));
+			TestEqual(TEXT("Unknown option kept"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Bogus")));
+
+			// The same seed gives the same value; seeds give several values
+			TSet<FString> Values;
+			for (int32 Seed = 1; Seed <= 10; ++Seed)
+			{
+				Scripting->RandomizeInstanceParameters(Instance, Seed);
+				const FString Value = Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString());
+				Scripting->RandomizeInstanceParameters(Instance, Seed);
+				TestEqual(FString::Printf(TEXT("Seed %d gives the same value"), Seed), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), Value);
+				Values.Add(Value);
+			}
+
+			TestTrue(TEXT("Seeds give several values"), Values.Num() > 1);
+		});
+
+		It(TEXT("sets the state of an instance"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceState"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_State")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			TestEqual(TEXT("State"), Scripting->GetCustomizableObjectInstanceInfo(Instance).CurrentState, FString(TEXT("Mesh Selection")));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestEqual(TEXT("State after undo"), Instance->GetCurrentState(), FString(TEXT("Default")));
+		});
+
+		It(TEXT("sets a parameter the object does not have as given, and raises without an instance"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstanceErrors"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Errors")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// As by the instance: an update ignores it
+			Scripting->SetFloatParameter(Instance, TEXT("Missing"), 1.0f);
+			TestEqual(TEXT("Missing parameter set"), Scripting->GetFloatParameter(Instance, TEXT("Missing")).Get(0.0f), 1.0f);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			Scripting->SetColorParameter(nullptr, TEXT("Body Mesh"), FLinearColor::Red);
+
+			TestTrue(TEXT("Value unchanged"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("raises reading a parameter the instance has no value of, or of another type, rather than return an empty value"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_UnknownParameter"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_UnknownParameter")) : nullptr;
+			UCustomizableObjectInstance* UncompiledInstance = CreateInstance(CreateUncompiledObject(TEXT("CO_UnknownParameterUncompiled")), TEXT("COI_UnknownParameterUncompiled"));
+			if (!Instance || !UncompiledInstance)
+			{
+				return;
+			}
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] The instance has no Float parameter 'Typo'. Float parameters: (none)"));
+			TestFalse(TEXT("Unknown parameter"), Scripting->GetFloatParameter(Instance, TEXT("Typo")).IsSet());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] 'Body Mesh' is a SkeletalMesh parameter, not a Float one."));
+			TestFalse(TEXT("Parameter of another type"), Scripting->GetFloatParameter(Instance, TEXT("Body Mesh")).IsSet());
+
+			AddExpectedErrorPlain(TEXT("[NotFound:ParameterName] The instance has no SkeletalMesh parameter 'Body Mesh': its object is not compiled, and the instance did not set it."));
+			TestFalse(TEXT("Parameter not set before compiling"), Scripting->GetSkeletalMeshParameter(UncompiledInstance, TEXT("Body Mesh")).IsSet());
+
+			// A value set for a parameter the object does not have is read back
+			Scripting->SetFloatParameter(Instance, TEXT("Typo"), 0.5f);
+			TestEqual(TEXT("Parameter set"), Scripting->GetFloatParameter(Instance, TEXT("Typo")).Get(0.0f), 0.5f);
+		});
+
+		It(TEXT("sets and reads the values of an instance before its object is compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_UncompiledValues"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_UncompiledValues"));
+			if (!TestNotNull(TEXT("Instance"), Instance) || !TestFalse(TEXT("Not compiled"), Object->IsCompiled()))
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			Scripting->SetFloatParameter(Instance, TEXT("Height"), 0.75f);
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Bogus"));
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			TestTrue(TEXT("Mesh read"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			TestEqual(TEXT("Float read"), Scripting->GetFloatParameter(Instance, TEXT("Height")).Get(0.0f), 0.75f);
+
+			// The info lists the values set
+			FCustomizableObjectScriptingInstanceInfo Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			TestEqual(TEXT("State set"), Info.CurrentState, FString(TEXT("Mesh Selection")));
+			TArray<FString> Names;
+			Algo::Transform(Info.Parameters, Names, [](const FCustomizableObjectScriptingInstanceParameterInfo& Parameter) { return Parameter.Name; });
+			TestEqual(TEXT("Values set, by name"), Names, TArray<FString>{ TEXT("Body Mesh"), TEXT("Height"), TEXT("Outfit") });
+			const FCustomizableObjectScriptingInstanceParameterInfo* Height = FindInstanceParameter(Info, TEXT("Height"));
+			TestTrue(TEXT("Height value"), Height && Height->Value == TEXT("0.75"));
+
+			// Random values need the compiled parameters
+			Scripting->ResetInstanceParameters(Instance, { TEXT("Outfit") });
+			AddExpectedErrorPlain(TEXT("is not compiled: its parameters, which random values are drawn for, are unknown."));
+			Scripting->RandomizeInstanceParameters(Instance, 1);
+
+			// Once compiled, the editor drops the values of parameters the object does not have
+			if (!CompileNow(Object))
+			{
+				return;
+			}
+
+			TestTrue(TEXT("Value kept after compiling"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			Info = Scripting->GetCustomizableObjectInstanceInfo(Instance);
+			const FCustomizableObjectScriptingInstanceParameterInfo* BodyMesh = FindInstanceParameter(Info, TEXT("Body Mesh"));
+			TestTrue(TEXT("Compiled parameters listed"), Info.Parameters.Num() == 1 && BodyMesh && BodyMesh->Value == TEXT("None"));
+		});
+
+		It(TEXT("refuses to edit a read-only instance, or to reference a value the reference policy refuses"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_InstancePermissions"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Permissions")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:Instance]"));
+				Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+				TestTrue(TEXT("Read-only instance can be read"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+			}
+
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			{
+				FScopedRefusingReferencePolicy Policy(TEXT("SkeletalCube"));
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Value]"));
+				Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), LoadSkeletalCube());
+				TestTrue(TEXT("Refused value not set"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+			}
+		});
+	});
+
+	Describe(TEXT("InstanceUpdate"), [this]()
+	{
+		It(TEXT("raises without an instance, and completes the result with the error"), [this]()
+		{
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			const UCustomizableObjectScriptingInstanceUpdateAsyncResult* Result = Scripting->UpdateCustomizableObjectInstance(nullptr);
+			TestTrue(TEXT("Completed with the error, without an instance"), Result && Result->bIsComplete && !Result->Error.IsEmpty());
+		});
+
+		LatentIt(TEXT("compiles the object of an instance before updating it"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_UpdateUncompiled"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_UpdateUncompiled"));
+			const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+			if (!TestNotNull(TEXT("Instance"), Instance) || !TestNotNull(TEXT("System"), System))
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The automatic compilation of updates is an editor setting: disabled, the update fails
+			const bool bAutoCompile = System->IsAutoCompileEnabled();
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(Scripting->UpdateCustomizableObjectInstance(Instance), Done,
+				[this, bAutoCompile, WeakObject = TWeakObjectPtr<UCustomizableObject>(Object)](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Result"), Result.Value.Result == (bAutoCompile ? EUpdateResult::Success : EUpdateResult::Error));
+				TestEqual(TEXT("Compiled"), WeakObject.IsValid() && WeakObject->IsCompiled(), bAutoCompile);
+			});
+		});
+
+		LatentIt(TEXT("updates an instance again after a queued update of it failed, its object being no longer compiled"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Compiled = CreateCompiledObject(TEXT("CO_QueuedCompiled"));
+			UCustomizableObject* Uncompiled = CreateObject(TEXT("CO_QueuedUncompiled"));
+			UCustomizableObjectInstance* Instance = Compiled ? CreateInstance(Compiled, TEXT("COI_Queued")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// Queued, then failing when it starts: the instance's object is no longer compiled by then. The update left the instance
+			// flagged as pending, which dropped its later updates
+			Scripting->UpdateCustomizableObjectInstance(Instance);
+
+			// As the instance's SetObject, changing the object does not cancel the queued update
+			Scripting->SetInstanceCustomizableObject(Instance, Uncompiled);
+			TestTrue(TEXT("Object changed while updating"), Instance->GetCustomizableObject() == Uncompiled);
+
+			Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), WeakCompiled = TWeakObjectPtr<UCustomizableObject>(Compiled), Ticks = 0,
+				Update = TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(), Done](float) mutable
+			{
+				if (!WeakInstance.IsValid() || !WeakCompiled.IsValid())
+				{
+					AddError(TEXT("Instance or object destroyed while updating"));
+					Done.Execute();
+					return false;
+				}
+
+				// Back to the compiled object once the queued update ran, failing: that starts another update. Before that, a new
+				// update would replace the queued one instead. If the failed update left the instance flagged as pending, this
+				// waits until the test times out
+				if (Ticks == 0) //-V547
+				{
+					const UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+					if (WeakInstance->GetPrivate()->HasCOInstanceFlags(HasPendingHighPriorityUpdate | HasPendingLowPriorityUpdate)
+						|| (System && System->IsUpdating(WeakInstance.Get())))
+					{
+						return true;
+					}
+
+					Ticks = 1;
+					Scripting->SetInstanceCustomizableObject(WeakInstance.Get(), WeakCompiled.Get());
+					Update.Reset(Scripting->UpdateCustomizableObjectInstance(WeakInstance.Get()));
+					return true;
+				}
+
+				if (!Update || !Update->bIsComplete)
+				{
+					return Update.IsValid();
+				}
+
+				TestTrue(TEXT("No error"), Update->Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Update->Value.Result == EUpdateResult::Success);
+				Done.Execute();
+				return false;
+			})));
+		});
+
+		LatentIt(TEXT("updates an instance in the background, completing with its result, the components it generated and the relevant parameters"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Update"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Update")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			UCustomizableObjectScriptingInstanceUpdateAsyncResult* AsyncResult = Scripting->UpdateCustomizableObjectInstance(Instance);
+			TestTrue(TEXT("Returns before the update ends"), AsyncResult && !AsyncResult->bIsComplete);
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(AsyncResult, Done, [this](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Result.Value.Result == EUpdateResult::Success);
+				if (TestEqual(TEXT("Generated components"), Result.Value.Components.Num(), 1))
+				{
+					TestNotNull(TEXT("Generated mesh"), Result.Value.Components[0].SkeletalMesh.Get());
+				}
+
+				TestEqual(TEXT("Relevant parameters"), Result.Value.RelevantParameters, TArray<FString>{ TEXT("Body Mesh") });
+			});
+		});
+
+		LatentIt(TEXT("completes an update with nothing to regenerate with what the instance generated"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_UpdateAgain"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_UpdateAgain")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The second update has the same parameters as the first: Mutable does not run it (ErrorOptimized)
+			Scripting->UpdateCustomizableObjectInstance(Instance);
+			Tickers.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), Second = TStrongObjectPtr<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(), Done](float) mutable
+			{
+				if (!WeakInstance.IsValid())
+				{
+					AddError(TEXT("Instance destroyed while updating"));
+					Done.Execute();
+					return false;
+				}
+
+				if (!Second)
+				{
+					if (WeakInstance->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::NotGenerated)
+					{
+						return true;
+					}
+
+					Second.Reset(Scripting->UpdateCustomizableObjectInstance(WeakInstance.Get()));
+					return Second.IsValid();
+				}
+
+				if (!Second->bIsComplete)
+				{
+					return true;
+				}
+
+				TestTrue(TEXT("No error"), Second->Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Second->Value.Result == EUpdateResult::Success);
+				TestEqual(TEXT("Generated components"), Second->Value.Components.Num(), 1);
+				Done.Execute();
+				return false;
+			})));
+		});
+
+		LatentIt(TEXT("applies what an updated instance generated to a skeletal mesh component"), FTimespan::FromSeconds(120), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Apply"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Apply")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			// Before an update the instance generated no component: refused, rather than clearing the component
+			USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(GetTransientPackage());
+			AddExpectedErrorPlain(TEXT("[NotFound:ComponentName]"));
+			TestFalse(TEXT("Not updated yet"), Scripting->ApplyInstanceToSkeletalMeshComponent(Instance, TEXT("Body"), Component));
+
+			WaitForResult<UCustomizableObjectScriptingInstanceUpdateAsyncResult>(Scripting->UpdateCustomizableObjectInstance(Instance), Done,
+				[this, WeakInstance = TWeakObjectPtr<UCustomizableObjectInstance>(Instance), StrongComponent = TStrongObjectPtr<USkeletalMeshComponent>(Component)](const UCustomizableObjectScriptingInstanceUpdateAsyncResult& Result)
+			{
+				if (!TestEqual(TEXT("Generated components"), Result.Value.Components.Num(), 1) || !TestTrue(TEXT("Instance"), WeakInstance.IsValid()))
+				{
+					return;
+				}
+
+				const FCustomizableObjectScriptingInstanceComponentInfo& Generated = Result.Value.Components[0];
+				TestTrue(TEXT("Applied"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, StrongComponent.Get()));
+				TestTrue(TEXT("Generated mesh set"), StrongComponent->GetSkeletalMeshAsset() == Generated.SkeletalMesh.Get());
+				TestFalse(TEXT("Applying again changes nothing"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, StrongComponent.Get()));
+
+				AddExpectedErrorPlain(TEXT("[NotFound:ComponentName]"));
+				TestFalse(TEXT("Unknown component"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), TEXT("Missing"), StrongComponent.Get()));
+				TestTrue(TEXT("Unknown component leaves the mesh"), StrongComponent->GetSkeletalMeshAsset() == Generated.SkeletalMesh.Get());
+
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Component]"));
+				TestFalse(TEXT("No component"), Scripting->ApplyInstanceToSkeletalMeshComponent(WeakInstance.Get(), Generated.Name, nullptr));
+			});
+		});
+	});
+	Describe(TEXT("InstanceParameterText"), [this]()
+	{
+		It(TEXT("exports and imports all the parameters of an instance, as one undo step"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_ParameterText"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_ParameterText")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// An export holds the values the instance set, without its object: none on a new instance, whose parameters are at their defaults
+			const TOptional<FString> DefaultText = Scripting->ExportInstanceParameters(Instance);
+			Scripting->SetSkeletalMeshParameter(Instance, TEXT("Body Mesh"), nullptr);
+			const TOptional<FString> Text = Scripting->ExportInstanceParameters(Instance);
+			if (!TestTrue(TEXT("Exported"), DefaultText.IsSet() && Text.IsSet() && Text->Contains(TEXT("Body Mesh"))))
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Nothing set on a new instance"), *DefaultText, FString(TEXT("()")));
+			TestFalse(TEXT("Object not exported"), Text->Contains(TEXT("CustomizableObject")));
+
+			// The parameters the export does not list are reset to their defaults, and the state if it names none
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+			Scripting->ImportInstanceParameters(Instance, *DefaultText);
+			TestTrue(TEXT("Reset to the default"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+			TestEqual(TEXT("First state, which the text leaves out"), Instance->GetCurrentState(), FString(TEXT("Default")));
+
+			Scripting->ImportInstanceParameters(Instance, *Text);
+			TestTrue(TEXT("Imported"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+
+			// The import gives the values their parameter Ids, which the export leaves out: the same values give the same text
+			const FString TextAgain = Scripting->ExportInstanceParameters(Instance).Get(FString());
+			TestEqual(TEXT("Import then export gives the same text"), TextAgain, *Text);
+			TestFalse(TEXT("No parameter Ids exported"), TextAgain.Contains(TEXT("Id=")));
+
+			TestTrue(TEXT("Undo"), GEditor->UndoTransaction());
+			TestTrue(TEXT("Value before the import"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+		});
+
+		It(TEXT("exports the same values set in another order as the same text, in parameter name order"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_ParameterTextOrder"));
+			UCustomizableObjectInstance* First = Object ? CreateInstance(Object, TEXT("COI_ParameterTextOrderA")) : nullptr;
+			UCustomizableObjectInstance* Second = Object ? CreateInstance(Object, TEXT("COI_ParameterTextOrderB")) : nullptr;
+			if (!First || !Second)
+			{
+				return;
+			}
+
+			Scripting->SetFloatParameter(First, TEXT("Width"), 0.5f);
+			Scripting->SetFloatParameter(First, TEXT("Age"), 0.25f);
+			Scripting->SetFloatParameter(Second, TEXT("Age"), 0.25f);
+			Scripting->SetFloatParameter(Second, TEXT("Width"), 0.5f);
+			const FString FirstText = Scripting->ExportInstanceParameters(First).Get(FString());
+			const FString SecondText = Scripting->ExportInstanceParameters(Second).Get(FString());
+			TestEqual(TEXT("Same values in another order, same text"), SecondText, FirstText);
+			const int32 AgePosition = FirstText.Find(TEXT("\"Age\""));
+			const int32 WidthPosition = FirstText.Find(TEXT("\"Width\""));
+			TestTrue(TEXT("In parameter name order"), AgePosition != INDEX_NONE && AgePosition < WidthPosition);
+		});
+
+		It(TEXT("imports the parameters of an instance of another object by name, keeping the instance's object"), [this]()
+		{
+			// Both objects have Body Mesh, an enum parameter and the same two states; the target's enum, Outfit, is not the source's
+			UCustomizableObject* SourceObject = CreateCompiledObjectWithEnum(TEXT("CO_TextSource"), TEXT("Hairstyle"));
+			UCustomizableObject* TargetObject = CreateCompiledObjectWithEnum(TEXT("CO_TextTarget"));
+			UCustomizableObjectInstance* Source = SourceObject ? CreateInstance(SourceObject, TEXT("COI_TextSource")) : nullptr;
+			UCustomizableObjectInstance* Target = TargetObject ? CreateInstance(TargetObject, TEXT("COI_TextTarget")) : nullptr;
+			if (!Source || !Target)
+			{
+				return;
+			}
+
+			Scripting->SetSkeletalMeshParameter(Source, TEXT("Body Mesh"), nullptr);
+			Scripting->SetEnumParameter(Source, TEXT("Hairstyle"), TEXT("Boots"));
+			Scripting->SetInstanceState(Source, TEXT("Mesh Selection"));
+
+			// As the instance editor's "Copy All Parameters" copies them, naming the source's object, and as exported, without it
+			const FString EditorText = Source->GetPrivate()->GetDescriptor().ToString();
+			for (const FString& Text : { EditorText, Scripting->ExportInstanceParameters(Source).Get(FString()) })
+			{
+				Scripting->SetEnumParameter(Target, TEXT("Outfit"), TEXT("Cape"));
+				Scripting->ImportInstanceParameters(Target, Text);
+				TestTrue(TEXT("Object kept"), Target->GetCustomizableObject() == TargetObject);
+				TestTrue(TEXT("Shared parameter set"), Scripting->GetSkeletalMeshParameter(Target, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(nullptr));
+				TestEqual(TEXT("Own parameter the text does not list reset"), Scripting->GetEnumParameter(Target, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+				TestEqual(TEXT("State set"), Target->GetCurrentState(), FString(TEXT("Mesh Selection")));
+				TestFalse(TEXT("Source's parameter dropped"), Scripting->ExportInstanceParameters(Target).Get(FString()).Contains(TEXT("Hairstyle")));
+			}
+		});
+
+		It(TEXT("imports an unknown option as the default and a state as given, and resets what the text does not list"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObjectWithEnum(TEXT("CO_TextOptions"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_TextOptions")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			Scripting->SetEnumParameter(Instance, TEXT("Outfit"), TEXT("Cape"));
+			Scripting->SetInstanceState(Instance, TEXT("Mesh Selection"));
+
+			// The reload replaces an option the object does not have with its default, as when the editor loads the instance
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))))"));
+			TestEqual(TEXT("Unknown option as the default"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Hat")));
+
+			// Also for an entry the reload matches by Id: copied before the parameter was renamed, with the parameter's Id
+			FGuid OutfitId;
+			if (const TSharedPtr<const UE::Mutable::Private::FModel> Model = Object->GetPrivate()->GetModel())
+			{
+				for (const UE::Mutable::Private::FParameterDesc& ParameterDesc : Model->GetProgram().Parameters)
+				{
+					OutfitId = ParameterDesc.Name == TEXT("Outfit") ? ParameterDesc.UID : OutfitId;
+				}
+			}
+
+			if (TestTrue(TEXT("Outfit has an Id"), OutfitId.IsValid()))
+			{
+				Scripting->ImportInstanceParameters(Instance, FString::Printf(TEXT("(IntParameterValues=((\"OldOutfit\",(Value=\"Boots\",Id=%s))))"), *OutfitId.ToString()));
+				TestEqual(TEXT("Renamed entry set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			}
+
+			// As SetInstanceState: an update only logs an unknown state
+			Scripting->ImportInstanceParameters(Instance, TEXT("(State=(\"Flying\"))"));
+			TestEqual(TEXT("State as given"), Instance->GetCurrentState(), FString(TEXT("Flying")));
+
+			// The text is all the values: the state it leaves out is the first one
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Boots\"))))"));
+			TestEqual(TEXT("Option set"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Boots")));
+			TestEqual(TEXT("State reset"), Instance->GetCurrentState(), FString(TEXT("Default")));
+		});
+
+		It(TEXT("imports the values as given before the object is compiled"), [this]()
+		{
+			UCustomizableObject* Object = CreateUncompiledObject(TEXT("CO_TextUncompiled"));
+			UCustomizableObjectInstance* Instance = CreateInstance(Object, TEXT("COI_TextUncompiled"));
+			if (!TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			// The options and states are unknown, and so are the other objects' parameters: all kept
+			Scripting->ImportInstanceParameters(Instance, TEXT("(IntParameterValues=((\"Outfit\",(Value=\"Scarf\"))),State=(\"Flying\"))"));
+			TestEqual(TEXT("Option kept"), Scripting->GetEnumParameter(Instance, TEXT("Outfit")).Get(FString()), FString(TEXT("Scarf")));
+			TestEqual(TEXT("State kept"), Scripting->GetCustomizableObjectInstanceInfo(Instance).CurrentState, FString(TEXT("Flying")));
+			TestTrue(TEXT("Object kept"), Instance->GetCustomizableObject() == Object);
+		});
+
+		It(TEXT("raises for text that is not instance parameters, and keeps the values"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_TextErrors"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_TextErrors")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// Unreadable, not struct text, or members the descriptor does not have, which importing would skip
+			for (const TCHAR* Text : { TEXT("(NotAParameter"), TEXT(""), TEXT("(R=1,G=0,B=0,A=1)"), TEXT("(IntParameters=())") })
+			{
+				AddExpectedErrorPlain(TEXT("[InvalidArgument:Parameters]"));
+				Scripting->ImportInstanceParameters(Instance, Text);
+			}
+			TestTrue(TEXT("Value kept"), Scripting->GetSkeletalMeshParameter(Instance, TEXT("Body Mesh")) == TOptional<USkeletalMesh*>(LoadSkeletalCube()));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			TestFalse(TEXT("No export without an instance"), Scripting->ExportInstanceParameters(nullptr).IsSet());
+		});
+
+		It(TEXT("sets InstancedStruct and Primitive values as given, and raises for an empty one"), [this]()
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_StructParameters"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_StructParameters")) : nullptr;
+			if (!Instance)
+			{
+				return;
+			}
+
+			// As by the instance: an update ignores a value of another type, or of no parameter
+			Scripting->SetInstancedStructParameter(Instance, TEXT("Clip"), FInstancedStruct::Make(FVector::OneVector));
+			const TOptional<FInstancedStruct> Clip = Scripting->GetInstancedStructParameter(Instance, TEXT("Clip"));
+			TestTrue(TEXT("Struct set"), Clip.IsSet() && Clip->GetPtr<FVector>() && *Clip->GetPtr<FVector>() == FVector::OneVector);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Value] No struct provided for parameter 'Clip'."));
+			Scripting->SetInstancedStructParameter(Instance, TEXT("Clip"), FInstancedStruct());
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Value] No primitive provided for parameter 'Plane'."));
+			Scripting->SetPrimitiveParameter(Instance, TEXT("Plane"), TInstancedStruct<FCustomizableObjectPrimitive>());
+		});
+	});
+
+	Describe(TEXT("InstanceBake"), [this]()
+	{
+		It(TEXT("raises for an invalid or read-only folder, or an invalid base name, and completes the result with the error"), [this]()
+		{
+			using namespace UE::CustomizableObjectScripting::Tests;
+
+			UCustomizableObjectInstance* Instance = CreateInstance(CreateObject(TEXT("CO_BakeErrors")), TEXT("COI_BakeErrors"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:OutputPath] Invalid folder 'NotAFolder'"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Result = Scripting->BakeCustomizableObjectInstance(Instance, TEXT("NotAFolder"));
+			TestTrue(TEXT("Completed with the error"), Result && Result->bIsComplete && Result->Error.Contains(TEXT("Invalid folder 'NotAFolder'")));
+
+			{
+				FScopedReadOnlyFolder ReadOnly(Folder);
+				AddExpectedErrorPlain(TEXT("[ReadOnly:OutputPath]"));
+				Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"));
+			}
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:BaseName] 'Hero:Body' has a character file names cannot have: ':'."));
+			Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"), TEXT("Hero:Body"));
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] No Customizable Object instance provided."));
+			Scripting->BakeCustomizableObjectInstance(nullptr, Folder / TEXT("Baked"));
+		});
+
+		It(TEXT("raises for an instance of an object whose chain of parents loops, instead of crashing"), [this]()
+		{
+			// As the compile test: the base node's parent picker can make the loop, and compiling it for the bake crashed
+			UCustomizableObject* Parent = CreateObject(TEXT("CO_BakeLoopParent"));
+			Scripting->AddNode(Parent, TEXT("UCustomizableObjectNodeObjectGroup"), { { TEXT("GroupName"), TEXT("Body") } }, FVector2D::ZeroVector);
+			UCustomizableObject* Child = Scripting->CreateCustomizableObject(Folder / TEXT("CO_BakeLoopChild"), Parent, TEXT("Body"), false);
+			ObjectsToDelete.Add(Child);
+			UCustomizableObjectNodeObject* ParentBase = GetRootNode(Parent);
+			UCustomizableObjectInstance* Instance = CreateInstance(Parent, TEXT("COI_BakeLoop"));
+			if (!TestNotNull(TEXT("Parent base node"), ParentBase) || !TestNotNull(TEXT("Child"), Child) || !TestNotNull(TEXT("Instance"), Instance))
+			{
+				return;
+			}
+
+			ParentBase->ParentObject = Child;
+			Parent->GetPrivate()->SetIsChildObject(true);
+
+			AddExpectedErrorPlain(TEXT("[InvalidArgument:Instance] Customizable Object '"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Result = Scripting->BakeCustomizableObjectInstance(Instance, Folder / TEXT("Baked"));
+			TestTrue(TEXT("Completed with the error"), Result && Result->bIsComplete && !Result->Error.IsEmpty());
+
+			ParentBase->ParentObject = nullptr;
+			Parent->GetPrivate()->SetIsChildObject(false);
+		});
+
+		LatentIt(TEXT("bakes an instance in the background into saved assets, one instance at a time"), FTimespan::FromSeconds(300), [this](const FDoneDelegate& Done)
+		{
+			UCustomizableObject* Object = CreateCompiledObject(TEXT("CO_Bake"));
+			UCustomizableObjectInstance* Instance = Object ? CreateInstance(Object, TEXT("COI_Bake")) : nullptr;
+			if (!Instance)
+			{
+				Done.Execute();
+				return;
+			}
+
+			const FString BakeFolder = Folder / TEXT("Baked");
+			UCustomizableObjectScriptingInstanceBakeAsyncResult* AsyncResult = Scripting->BakeCustomizableObjectInstance(Instance, BakeFolder, TEXT("Test"));
+			TestTrue(TEXT("Returns before the bake ends"), AsyncResult && !AsyncResult->bIsComplete);
+
+			AddExpectedErrorPlain(TEXT("[OperationFailed:Instance] Instance '"));
+			const UCustomizableObjectScriptingInstanceBakeAsyncResult* Second = Scripting->BakeCustomizableObjectInstance(Instance, BakeFolder, TEXT("Test"));
+			TestTrue(TEXT("A second bake completes with the error"), Second && Second->bIsComplete && !Second->Error.IsEmpty());
+
+			WaitForResult<UCustomizableObjectScriptingInstanceBakeAsyncResult>(AsyncResult, Done, [this, BakeFolder](const UCustomizableObjectScriptingInstanceBakeAsyncResult& Result)
+			{
+				TestTrue(TEXT("No error"), Result.Error.IsEmpty());
+				TestTrue(TEXT("Succeeded"), Result.Value.bSucceeded);
+				TestFalse(TEXT("Saved assets"), Result.Value.SavedAssets.IsEmpty());
+				for (const FString& AssetPath : Result.Value.SavedAssets)
+				{
+					TestTrue(FString::Printf(TEXT("'%s' in the output folder"), *AssetPath), AssetPath.StartsWith(BakeFolder));
+
+					// Deleted with the test's objects, from disk too
+					ObjectsToDelete.Add(LoadObject<UObject>(nullptr, *(AssetPath + TEXT(".") + FPackageName::GetShortName(AssetPath))));
+				}
+			});
 		});
 	});
 }

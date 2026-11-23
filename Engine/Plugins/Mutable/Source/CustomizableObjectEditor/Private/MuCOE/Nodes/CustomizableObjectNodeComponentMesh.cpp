@@ -107,7 +107,7 @@ void UCustomizableObjectNodeComponentMesh::BackwardsCompatibleFixup(int32 Custom
 		UCONodeSkeletalMeshObjectMake* MakeMeshNode = nullptr;
 		{
 			MakeMeshNode = Cast<UCONodeSkeletalMeshObjectMake>(FCustomizableObjectSchemaAction_NewNode::CreateNode(Graph, nullptr, DefaultSpawnPosition, Cast<UEdGraphNode>(NewObject<UCONodeSkeletalMeshObjectMake>())));
-			MakeMeshNode->LODSettings = LODSettings_DEPRECATED;
+			MakeMeshNode->LODSettings_DEPRECATED = LODSettings_DEPRECATED;
 			MakeMeshNode->NumLODs = NumLODs_DEPRECATED;
 			MakeMeshNode->PassthroughSkeletalMeshPin.Get()->MakeLinkTo(SkeletalMeshPin.Get(), false);
 		}

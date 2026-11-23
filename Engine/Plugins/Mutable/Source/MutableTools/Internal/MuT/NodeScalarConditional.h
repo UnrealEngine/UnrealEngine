@@ -1,0 +1,46 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MuR/Ptr.h"
+#include "MuR/RefCounted.h"
+#include "MuT/Node.h"
+#include "MuT/NodeScalar.h"
+#include "MuT/NodeBool.h"
+
+#define UE_API MUTABLETOOLS_API
+
+namespace UE::Mutable::Private
+{
+
+	/** This node selects an output Scalar between two options based on a boolean condition. */
+	class NodeScalarConditional : public NodeScalar
+	{
+	public:
+
+		Ptr<NodeBool> Condition;
+
+		Ptr<NodeScalar> True;
+
+		Ptr<NodeScalar> False;
+
+	public:
+
+		// Node Interface
+		virtual const FNodeType* GetType() const override { return &StaticType; }
+		static const FNodeType* GetStaticType() { return &StaticType; }
+
+	protected:
+
+		/** Forbidden. Manage with the Ptr<> template. */
+		~NodeScalarConditional() = default;
+
+	private:
+
+		static UE_API FNodeType StaticType;
+
+	};
+
+}
+
+#undef UE_API

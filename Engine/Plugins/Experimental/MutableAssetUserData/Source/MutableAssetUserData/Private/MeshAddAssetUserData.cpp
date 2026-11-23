@@ -40,7 +40,7 @@ void FMeshAddAssetUserData::Evaluate(UE::Mutable::FContext& Context) const
 	UE::Mutable::FValueConst InputAssetUserData = Context.GetInput(TextInputAssetUserData);
 	const FMutableAssetUserData& AssetUserData = InputAssetUserData.Get<FMutableAssetUserData>();
 	
-	MeshAdapter.GetPrivate()->AssetUserData.Add(UE::Mutable::Private::TPassthroughObjectPtr<UAssetUserData>(AssetUserData.AssetUserData));
+	MeshAdapter.GetPrivate()->AssetUserData.Add(UE::Tasks::MakeCompletedTask<TStrongObjectPtr<UAssetUserData>>(TStrongObjectPtr<UAssetUserData>(AssetUserData.AssetUserData.Get())));
 	
 	// Output the modified Mesh Adapter.
 	Context.SetOutput(MoveTemp(InputMesh));

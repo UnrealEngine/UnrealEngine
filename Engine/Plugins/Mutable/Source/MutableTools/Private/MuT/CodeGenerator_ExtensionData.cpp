@@ -21,6 +21,7 @@
 #include "MuT/NodeExtensionData.h"
 #include "MuT/NodeExtensionDataConstant.h"
 #include "MuT/NodeExtensionDataSwitch.h"
+#include "MuT/NodeExtensionDataConditional.h"
 #include "MuT/NodeExtensionDataVariation.h"
 
 
@@ -53,6 +54,7 @@ class Node;
 		{
 			case Node::EType::ExtensionDataConstant:  GenerateExtensionData_Constant(OutResult, Options, static_cast<const NodeExtensionDataConstant*>(Node)); break;
 			case Node::EType::ExtensionDataSwitch:    GenerateExtensionData_Switch(OutResult, Options, static_cast<const NodeExtensionDataSwitch*>(Node)); break;
+			case Node::EType::ExtensionDataConditional: GenerateExtensionData_Conditional(OutResult, Options, static_cast<const NodeExtensionDataConditional*>(Node)); break;
 			case Node::EType::ExtensionDataVariation: GenerateExtensionData_Variation(OutResult, Options, static_cast<const NodeExtensionDataVariation*>(Node)); break;
 			default: check(false);
 		}
@@ -117,6 +119,47 @@ class Node;
 				Branch = GenerateMissingExtensionDataCode(TEXT("Switch option"), Switch->GetMessageContext());
 			}
 			Op->Cases.Emplace(static_cast<int16_t>(OptionIndex), Op, Branch);
+		}
+
+		OutResult.Op = Op;
+	}
+
+	//---------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateExtensionData_Conditional(FExtensionDataGenerationResult& OutResult, const FGenericGenerationOptions& Options, const class NodeExtensionDataConditional* Conditional)
+	{
+		MUTABLE_CPUPROFILER_SCOPE(NodeExtensionDataConditional);
+
+		Ptr<ASTOpConditional> Op = new ASTOpConditional();
+		Op->type = EOpType::ED_CONDITIONAL;
+
+		// Condition
+		if (Conditional->Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, Conditional->Condition);
+			Op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			Op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Conditional->GetMessageContext());
+		}
+
+		check(Op->condition);
+
+		// Options
+		if (Conditional->True)
+		{
+			FExtensionDataGenerationResult OptionResult;
+			GenerateExtensionData(OptionResult, Options, Conditional->True);
+			Op->yes = OptionResult.Op;
+		}
+
+		if (Conditional->False)
+		{
+			FExtensionDataGenerationResult OptionResult;
+			GenerateExtensionData(OptionResult, Options, Conditional->False);
+			Op->no = OptionResult.Op;
 		}
 
 		OutResult.Op = Op;

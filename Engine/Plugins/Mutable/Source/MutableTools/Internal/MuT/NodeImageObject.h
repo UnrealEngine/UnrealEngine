@@ -2,14 +2,15 @@
 
 #pragma once
 
-#include "MuT/NodeImage.h"
+#include "MuT/Node.h"
 
 #define UE_API MUTABLETOOLS_API
 
 
 namespace UE::Mutable::Private
 {
-	class NodeImageObject : public NodeImage // TODO GMT It should inherit from Node
+	/** Engine texture. Not an image: use it where an image is expected through NodeImageToMutable or NodeImageConvert. */
+	class NodeImageObject : public Node
 	{
 	public:
 		// Node interface

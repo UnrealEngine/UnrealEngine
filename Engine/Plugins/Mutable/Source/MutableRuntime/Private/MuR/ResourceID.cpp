@@ -59,3 +59,37 @@ uint32 UE::Mutable::Private::GetTypeHashPersistent(const FSkeletalMeshId& Id)
 		return 0;
 	}
 }
+
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedSkeletalMeshGeometryKey& Key)
+{
+	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
+}
+
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FSkeletalMeshGeometryId& Id)
+{
+	if (const FGeneratedSkeletalMeshGeometryKey* Key = Id.GetKey())
+	{
+		return HashCombine(Key->Address, static_cast<uint32>(FXxHash64::HashBuffer(Key->ParameterValuesBlob.GetData(), Key->ParameterValuesBlob.Num()).Hash));
+	}
+	else
+	{
+		return 0;
+	}
+}
+
+uint32 UE::Mutable::Private::GetTypeHash(const FGeneratedAnimClassKey& Key)
+{
+	return HashCombineFast(Key.Address, static_cast<uint32>(FXxHash64::HashBuffer(Key.ParameterValuesBlob.GetData(), Key.ParameterValuesBlob.Num()).Hash));
+}
+
+uint32 UE::Mutable::Private::GetTypeHashPersistent(const FAnimClassId& Id)
+{
+	if (const FGeneratedAnimClassKey* Key = Id.GetKey())
+	{
+		return HashCombine(Key->Address, static_cast<uint32>(FXxHash64::HashBuffer(Key->ParameterValuesBlob.GetData(), Key->ParameterValuesBlob.Num()).Hash));
+	}
+	else
+	{
+		return 0;
+	}
+}

@@ -182,6 +182,18 @@ EAddPinNodeButtonLocation UCustomizableObjectNodeMeshMorphStackDefinition::GetAd
 }
 
 
+FText UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonText() const
+{
+	return LOCTEXT("MorphStackDefinitionNode_AddPinButton", "Add Morph Target pin");
+}
+
+
+FText UCustomizableObjectNodeMeshMorphStackDefinition::GetAddPinButtonTooltipText() const
+{
+	return LOCTEXT("MorphStackDefinitionNode_AddPinButton_Tooltip", "Add a String Pin to set the name of the target mesh morph.");
+}
+
+
 void UCustomizableObjectNodeMeshMorphStackDefinition::AddPinFromUI()
 {
 	Super::AddPinFromUI();

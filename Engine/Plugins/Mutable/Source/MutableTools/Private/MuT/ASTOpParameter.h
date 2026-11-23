@@ -26,13 +26,8 @@ namespace UE::Mutable::Private
 		//!
 		FParameterDesc Parameter;
 
-		//** Ranges adding dimensions to this parameter. */
-		TArray<FRangeData> Ranges;
 
-		/** Image Parameters which are evaluated at runtime. */
-		TMap<FParameterKey, ASTChild> ImageOperations;
-
-		/** Index of the parameter in the final program parameter list. 
+		/** Index of the parameter in the final program parameter list.
 		* This is generated at link time, because the parameters may be reordered. 
 		*/
 		int32 LinkedParameterIndex = -1;
@@ -49,7 +44,6 @@ namespace UE::Mutable::Private
 		virtual void Link(FProgram&, FLinkerOptions*) override;
 		virtual int EvaluateInt(ASTOpList& Facts, bool& bOutUnknown) const override;
 		virtual FBoolEvalResult EvaluateBool(ASTOpList& Facts, FEvaluateBoolCache* = nullptr) const override;
-		virtual FImageDesc GetImageDesc(bool, FGetImageDescContext*) const override;
 		virtual bool IsColorConstant(FVector4f& OutColor) const override;
 	};
 }

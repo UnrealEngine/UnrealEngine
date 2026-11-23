@@ -159,9 +159,6 @@ namespace UE::Mutable::Private
 
         //bool operator==( const PhysicsBody& Other ) const;
 
-		UE_API void SetCustomId(int32 Id);
-		UE_API int32 GetCustomId() const;
-
 		UE_API void SetBodyCount(int32 B);
 		UE_API int32 GetBodyCount() const;
 	
@@ -264,9 +261,7 @@ namespace UE::Mutable::Private
 		UE_API void ConvertBoneIdsToNames(const TMap<uint32, FName>& ConstantNames);
 
 	public:
-		int32 CustomId = -1;
-
-		// Bone name the physics volume aggregate is bound to. 
+		// Bone name the physics volume aggregate is bound to.
 		TArray<FName> BodiesBoneNames; // Runtime
 		TArray<uint32> BoneIds; // Serialized
 		TArray<FPhysicsBodyAggregate> Bodies;
@@ -279,8 +274,7 @@ namespace UE::Mutable::Private
 		//!
 		inline bool operator==(const FPhysicsBody& Other) const
         {
-        	return CustomId        == Other.CustomId        &&
-				   BoneIds		   == Other.BoneIds			&&
+        	return BoneIds		   == Other.BoneIds			&&
         		   Bodies          == Other.Bodies          &&
 				   bBodiesModified == Other.bBodiesModified;
         }

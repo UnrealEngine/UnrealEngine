@@ -21,10 +21,13 @@ public:
 	
 	// UCustomizableObjectNode
 	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual FText GetAddPinButtonText() const override;
+	virtual FText GetAddPinButtonTooltipText() const override;
 	virtual void AddPinFromUI() override;
 	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
 	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
-	
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+
 protected:
 	
 	// UCustomizableObjectNode
@@ -45,4 +48,13 @@ public:
 	
 	UPROPERTY()
 	FEdGraphPinReference SkeletalMeshPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialPin;
+	
+	UPROPERTY()
+	FEdGraphPinReference OverlayMaterialMaxDrawDistancePin;
+
+	UPROPERTY()
+	FEdGraphPinReference PostProcessAnimBPPin;
 };

@@ -1,16 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ASTOpScalarSkeletalMeshBreak.h"
+#include "ASTOpScalarSkeletalMeshObjectBreak.h"
 #include "HAL/PlatformMath.h"
 #include "Misc/AssertionMacros.h"
-#include "MuR/Image.h"
-#include "MuR/MutableMath.h"
 #include "MuR/Operations.h"
 #include "MuR/Parameters.h"
-#include "MuR/Parameters.h"
-#include "MuR/Platform.h"
 #include "MuR/Ptr.h"
-#include "MuR/RefCounted.h"
-#include "MuR/Types.h"
 #include "MuT/AST.h"
 #include "MuT/ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
@@ -24,7 +20,6 @@
 #include "MuT/ErrorLog.h"
 #include "MuT/NodeImage.h"
 #include "MuT/NodeMeshTable.h"
-#include "MuT/NodeRange.h"
 #include "MuT/NodeScalar.h"
 #include "MuT/NodeScalarArithmeticOperation.h"
 #include "MuT/NodeScalarConstant.h"
@@ -34,6 +29,9 @@
 #include "MuT/NodeScalarMaterialBreak.h"
 #include "MuT/NodeScalarParameter.h"
 #include "MuT/NodeScalarSwitch.h"
+#include "MuT/NodeScalarConditional.h"
+#include "MuT/NodeScalarSkeletalMeshBreak.h"
+#include "MuT/NodeScalarSkeletalMeshObjectBreak.h"
 #include "MuT/NodeScalarTable.h"
 #include "MuT/NodeScalarVariation.h"
 #include "MuT/Table.h"
@@ -55,14 +53,10 @@ namespace UE::Mutable::Private
 		FGeneratedCacheKey Key;
 		Key.Node = Untyped;
 		Key.Options = Options;
+		if (TOptional<FScalarGenerationResult> Found = GeneratedScalars.Find(Key))
 		{
-			UE::TUniqueLock Lock(GeneratedScalars.Mutex);
-			FGeneratedScalarsMap::ValueType* Found = GeneratedScalars.Map.Find(Key);
-			if (Found)
-			{
-				result = *Found;
-				return;
-			}
+			result = *Found;
+			return;
 		}
 
 		// Generate for each different type of node
@@ -80,6 +74,11 @@ namespace UE::Mutable::Private
 		{
 			const NodeScalarSwitch* Switch = static_cast<const NodeScalarSwitch*>(Untyped.get());
 			GenerateScalar_Switch(result, Options, Switch);
+		}
+		else if (Untyped->GetType() == NodeScalarConditional::GetStaticType())
+		{
+			const NodeScalarConditional* Conditional = static_cast<const NodeScalarConditional*>(Untyped.get());
+			GenerateScalar_Conditional(result, Options, Conditional);
 		}
 		else if (Untyped->GetType() == NodeScalarEnumParameter::GetStaticType())
 		{
@@ -111,6 +110,16 @@ namespace UE::Mutable::Private
 			const NodeScalarMaterialBreak* Table = static_cast<const NodeScalarMaterialBreak*>(Untyped.get());
 			GenerateScalar_MaterialBreak(result, Options, Table);
 		}
+		else if (Untyped->GetType() == NodeScalarSkeletalMeshBreak::GetStaticType())
+		{
+			const NodeScalarSkeletalMeshBreak* Node = static_cast<const NodeScalarSkeletalMeshBreak*>(Untyped.get());
+			GenerateScalar_BreakSkeletalMesh(result, Options, Node);
+		}
+		else if (Untyped->GetType() == NodeScalarSkeletalMeshObjectBreak::GetStaticType())
+		{
+			const NodeScalarSkeletalMeshObjectBreak* Node = static_cast<const NodeScalarSkeletalMeshObjectBreak*>(Untyped.get());
+			GenerateScalar_BreakSkeletalMeshObject(result, Options, Node);
+		}
 		else if (Untyped->GetType() == NodeScalarExternal::GetStaticType())
 		{
 			const NodeScalarExternal* Node = static_cast<const NodeScalarExternal*>(Untyped.get());
@@ -123,10 +132,7 @@ namespace UE::Mutable::Private
 		}
 
 		// Cache the result
-		{
-			UE::TUniqueLock Lock(GeneratedScalars.Mutex);
-			GeneratedScalars.Map.Add(Key, result);
-		}
+		result = GeneratedScalars.FindOrAdd(Key, result);
 	}
 
 
@@ -164,17 +170,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 a = 0; a < Node->Ranges.Num(); ++a)
-			{
-				FRangeGenerationResult rangeResult;
-				GenerateRange(rangeResult, Options, Node->Ranges[a]);
-				op->Ranges.Emplace(op.get(), rangeResult.sizeOp, rangeResult.rangeName, rangeResult.rangeUID);
 			}
 		}
 
@@ -218,17 +213,6 @@ namespace UE::Mutable::Private
 			else
 			{
 				op = *Found;
-			}
-		}
-
-		if (!Found)
-		{
-			// Generate the code for the ranges
-			for (int32 RangeIndex = 0; RangeIndex < Node->Ranges.Num(); ++RangeIndex)
-			{
-				FRangeGenerationResult RangeResult;
-				GenerateRange(RangeResult, Options, Node->Ranges[RangeIndex]);
-				op->Ranges.Emplace(op.get(), RangeResult.sizeOp, RangeResult.rangeName, RangeResult.rangeUID);
 			}
 		}
 
@@ -282,6 +266,48 @@ namespace UE::Mutable::Private
 				branch = GenerateMissingScalarCode(TEXT("Switch option"), 1.0f, Typed->GetMessageContext());
 			}
 			op->Cases.Emplace((int16_t)t, op, branch);
+		}
+
+		result.op = op;
+	}
+
+
+	//-------------------------------------------------------------------------------------------------
+	void CodeGenerator::GenerateScalar_Conditional(FScalarGenerationResult& result, const FGenericGenerationOptions& Options, const Ptr<const NodeScalarConditional>& Typed)
+	{
+		const NodeScalarConditional& node = *Typed;
+
+		Ptr<ASTOpConditional> op = new ASTOpConditional();
+		op->type = EOpType::SC_CONDITIONAL;
+
+		// Condition
+		if (node.Condition)
+		{
+			FBoolGenerationResult ConditionResult;
+			GenerateBool(ConditionResult, Options, node.Condition);
+			op->condition = ConditionResult.op;
+		}
+		else
+		{
+			// This argument is required
+			op->condition = GenerateMissingBoolCode(TEXT("Conditional Condition"), true, Typed->GetMessageContext());
+		}
+
+		check(op->condition);
+
+		// Options
+		if (node.True)
+		{
+			FScalarGenerationResult OptionResult;
+			GenerateScalar(OptionResult, Options, node.True.get());
+			op->yes = OptionResult.op;
+		}
+
+		if (node.False)
+		{
+			FScalarGenerationResult OptionResult;
+			GenerateScalar(OptionResult, Options, node.False.get());
+			op->no = OptionResult.op;
 		}
 
 		result.op = op;
@@ -471,6 +497,51 @@ namespace UE::Mutable::Private
 		WaitTask(ExtensionResult);
 
 		Result.op = ExtensionResult.GetResult().Op;
+	}
+
+
+	void CodeGenerator::GenerateScalar_BreakSkeletalMesh(FScalarGenerationResult& OutResult, const FGenericGenerationOptions& InOptions,
+		const NodeScalarSkeletalMeshBreak* InNode)
+	{
+		if (!InNode)
+		{
+			OutResult = FScalarGenerationResult();
+			return;
+		}
+		
+		Ptr<ASTOpScalarSkeletalMeshBreak> MaterialOp = new ASTOpScalarSkeletalMeshBreak();
+		
+		// The max draw distance is mesh-level data, no LODs are required.
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		SkeletalMeshOptions.NumLODs = 0;		// No LOD data is required
+		
+		FSkeletalMeshGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMesh(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMesh);
+		MaterialOp->SkeletalMesh = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		OutResult.op = MaterialOp;
+	}
+
+
+	void CodeGenerator::GenerateScalar_BreakSkeletalMeshObject(FScalarGenerationResult& OutResult, const FGenericGenerationOptions& InOptions,
+		const NodeScalarSkeletalMeshObjectBreak* InNode)
+	{
+		if (!InNode)
+		{
+			OutResult = FScalarGenerationResult();
+			return;
+		}
+
+		Ptr<ASTOpScalarSkeletalMeshObjectBreak> ScalarOp = new ASTOpScalarSkeletalMeshObjectBreak();
+
+		FSkeletalMeshGenerationOptions SkeletalMeshOptions{InOptions, nullptr};
+		SkeletalMeshOptions.NumLODs = 0;		// No LOD data is required
+		
+		FSkeletalMeshObjectGenerationResult SkeletalMeshGenerationResult;
+		GenerateSkeletalMeshObject(SkeletalMeshGenerationResult, SkeletalMeshOptions, InNode->SkeletalMeshObject);
+		ScalarOp->SkeletalMeshObject = SkeletalMeshGenerationResult.SkeletalMeshOp;
+
+		OutResult.op = ScalarOp;
 	}
 
 
