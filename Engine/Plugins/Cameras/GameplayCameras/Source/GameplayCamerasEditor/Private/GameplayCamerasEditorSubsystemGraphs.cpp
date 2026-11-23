@@ -15,13 +15,16 @@
 #include "Build/CameraRigAssetBuilder.h"
 #include "Build/CameraShakeAssetBuilder.h"
 #include "Compat/EditorCompat.h"
+#include "Core/BaseCameraObject.h"
 #include "Core/CameraAsset.h"
 #include "Core/CameraRigAsset.h"
 #include "Core/CameraShakeAsset.h"
 #include "Core/CameraVariableCollection.h"
 #include "Core/ObjectTreeGraphComment.h"
 #include "Core/ObjectTreeGraphObject.h"
+#include "Core/CameraObjectInterface.h"
 #include "Editor.h"
+#include "Editors/CameraObjectGraphSchemaBase.h"
 #include "Editors/CameraRigCameraNodeGraphSchema.h"
 #include "Editors/CameraRigTransitionGraphSchema.h"
 #include "Editors/CameraShakeCameraNodeGraphSchema.h"
@@ -30,6 +33,7 @@
 #include "Editors/ObjectTreeGraphCommentNode.h"
 #include "Editors/ObjectTreeGraphNode.h"
 #include "Editors/ObjectTreeGraphSchema.h"
+#include "GameplayCamerasEditorSubsystemScripting.h"
 #include "IGameplayCamerasLiveEditManager.h"
 #include "IGameplayCamerasModule.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -44,18 +48,9 @@
 
 namespace UE::Cameras::Private::Graphs
 {
-	// Callers must return immediately afterwards: this reports the error but does not unwind.
-	void RaiseScriptingError(const FString& Message)
-	{
-		if (FFrame::GetThreadLocalTopStackFrame())
-		{
-			UKismetSystemLibrary::RaiseScriptError(Message);
-		}
-		else
-		{
-			FFrame::KismetExecutionMessage(*Message, ELogVerbosity::Error);
-		}
-	}
+	using UE::Cameras::Private::CheckScriptAccess;
+	using UE::Cameras::Private::FindInterfaceParameter;
+	using UE::Cameras::Private::RaiseScriptingError;
 
 	struct FGraphKind
 	{
@@ -88,13 +83,7 @@ namespace UE::Cameras::Private::Graphs
 			RaiseScriptingError(TEXT("Pass a camera asset, camera rig or camera shake; got None"));
 			return false;
 		}
-		if (Asset->GetOutermost() != GetTransientPackage()
-			&& AssetScriptingUtils::GetAssetAccess(*Asset->GetOutermostObject(), bForWriting) != AssetScriptingUtils::EAssetAccess::Allowed)
-		{
-			RaiseScriptingError(FString::Printf(TEXT("'%s' is hidden or read-only in this editor"), *Asset->GetName()));
-			return false;
-		}
-		return true;
+		return CheckScriptAccess(*Asset, bForWriting);
 	}
 
 	FString GetPinName(const UEdGraphPin& Pin)
@@ -881,6 +870,96 @@ void UGameplayCamerasEditorSubsystem::SetCameraGraphCommentBox(UObject* Asset, F
 	Comment->Modify();
 	Comment->GraphNodeSize = FIntVector2(FMath::RoundToInt(Size.X), FMath::RoundToInt(Size.Y));
 	Comment->CommentColor = Color;
+}
+
+UObject* UGameplayCamerasEditorSubsystem::ExposeCameraNodeParameter(UObject* Asset, FName Graph, UObject* Node, const FString& Pin, FVector2D Position)
+{
+	using namespace UE::Cameras::Private::Graphs;
+
+	FScriptCameraGraph CameraGraph;
+	UEdGraphPin* GraphPin = CameraGraph.Open(Asset, Graph, true) ? CameraGraph.FindPin(Node, Pin) : nullptr;
+	if (!GraphPin)
+	{
+		return nullptr;
+	}
+	UBaseCameraObject* CameraObject = Cast<UBaseCameraObject>(Asset);
+	if (!CameraObject)
+	{
+		RaiseScriptingError(TEXT("Only camera rig and camera shake pins can be exposed as interface parameters"));
+		return nullptr;
+	}
+	if (GraphPin->Direction != EGPD_Input
+		|| (GraphPin->PinType.PinCategory != UCameraObjectGraphSchemaBase::PC_CameraParameter
+			&& GraphPin->PinType.PinCategory != UCameraObjectGraphSchemaBase::PC_CameraVariableReference
+			&& GraphPin->PinType.PinCategory != UCameraObjectGraphSchemaBase::PC_CameraContextData))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' is not a camera parameter pin of a camera node; see GetCameraGraphPins"), *Pin));
+		return nullptr;
+	}
+	if (!GraphPin->LinkedTo.IsEmpty())
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' is already driven; disconnect it first"), *Pin));
+		return nullptr;
+	}
+	if (FindInterfaceParameter(*CameraObject, Pin))
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' already has an interface parameter '%s'; rename it first"), *Asset->GetName(), *Pin));
+		return nullptr;
+	}
+
+	// The action the graph offers when a wire is dragged off the pin, which works out the parameter's type from it.
+	FGraphContextMenuBuilder MenuBuilder(CameraGraph.Get());
+	MenuBuilder.FromPin = GraphPin;
+	static_cast<const UEdGraphSchema*>(CameraGraph.GetSchema())->GetGraphContextActions(MenuBuilder);
+	TSharedPtr<FEdGraphSchemaAction> ExposeAction;
+	for (int32 ActionIndex = 0; ActionIndex < MenuBuilder.GetNumActions(); ++ActionIndex)
+	{
+		TSharedPtr<FEdGraphSchemaAction> Action = MenuBuilder.GetSchemaAction(ActionIndex);
+		if (Action && Action->GetTypeId() == FCameraObjectGraphSchemaAction_NewInterfaceParameterNode::StaticGetTypeId())
+		{
+			ExposeAction = Action;
+			break;
+		}
+	}
+	if (!ExposeAction)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' cannot be exposed as a parameter"), *Pin));
+		return nullptr;
+	}
+
+	const FScopedGraphEdit Edit(CameraGraph, LOCTEXT("ExposeParameter", "Expose Parameter"));
+	const UEdGraphNode* GetterNode = ExposeAction->PerformAction(CameraGraph.Get(), GraphPin, FSlateCompatVector2f(Position.X, Position.Y), false);
+	const UCameraObjectInterfaceParameterGetter* Getter = Cast<UCameraObjectInterfaceParameterGetter>(GetNodeObject(GetterNode));
+	if (!Getter)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("The graph did not expose '%s'"), *Pin));
+		return nullptr;
+	}
+	// The exposed parameter, found by the getter's ID; entries whose class failed to load are skipped.
+	return Getter->GetInterfaceParameter();
+}
+
+UObject* UGameplayCamerasEditorSubsystem::AddCameraParameterGetter(UObject* Asset, FName Graph, const FString& Name, FVector2D Position)
+{
+	using namespace UE::Cameras::Private::Graphs;
+
+	FScriptCameraGraph CameraGraph;
+	if (!CameraGraph.Open(Asset, Graph, true))
+	{
+		return nullptr;
+	}
+	const UBaseCameraObject* CameraObject = Cast<UBaseCameraObject>(Asset);
+	UCameraObjectInterfaceParameterBase* Parameter = CameraObject ? FindInterfaceParameter(*CameraObject, Name) : nullptr;
+	if (!Parameter)
+	{
+		RaiseScriptingError(FString::Printf(TEXT("'%s' has no interface parameter '%s'; see GetCameraParameters"), *Asset->GetName(), *Name));
+		return nullptr;
+	}
+
+	FCameraObjectGraphSchemaAction_AddInterfaceParameterGetterNode Action;
+	Action.InterfaceParameter = Parameter;
+	const FScopedGraphEdit Edit(CameraGraph, LOCTEXT("AddParameterGetter", "Add Parameter Getter"));
+	return GetNodeObject(Action.PerformAction(CameraGraph.Get(), nullptr, FSlateCompatVector2f(Position.X, Position.Y), false));
 }
 
 FGameplayCameraBuildResult UGameplayCamerasEditorSubsystem::BuildCameraAsset(UObject* Asset)
