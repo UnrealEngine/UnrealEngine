@@ -7,7 +7,6 @@
 #include "CoreGlobals.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/FileManager.h"
-#include "Interfaces/IPluginManager.h"
 #include "JsonObjectConverter.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreMiscDefines.h"
@@ -19,7 +18,7 @@
 #include "UObject/UObjectGlobals.h"
 
 #include "ToolsetRegistry/Module.h"
-#include "ToolsetRegistry/PluginManifestBaker.h"
+#include "ToolsetRegistry/ModuleManifestBaker.h"
 #include "ToolsetRegistry/ToolsetManifestPaths.h"
 #include "ToolsetRegistry/ToolsetRegistryManifest.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
@@ -30,15 +29,15 @@ namespace UE::ToolsetRegistry::Private
 {
 	static FDelegateHandle GModifyCookHandle;
 	static FDelegateHandle GCookFinishedHandle;
-	static TSet<FName> GRuntimeEnabledPlugins;
-	static bool bRuntimeEnabledPluginsSnapshotTaken = false;
+	static TSet<FName> GRuntimeToolsetModules;
+	static bool bRuntimeToolsetModulesSnapshotTaken = false;
 
-	TArray<FName> SnapshotRuntimeEnabledPluginsForCook()
+	TArray<FName> SnapshotRuntimeToolsetModulesForCook()
 	{
-		bRuntimeEnabledPluginsSnapshotTaken = true;
-		TArray<FName> PluginNames = GRuntimeEnabledPlugins.Array();
-		PluginNames.Sort(FNameLexicalLess());
-		return PluginNames;
+		bRuntimeToolsetModulesSnapshotTaken = true;
+		TArray<FName> ModuleNames = GRuntimeToolsetModules.Array();
+		ModuleNames.Sort(FNameLexicalLess());
+		return ModuleNames;
 	}
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
@@ -49,8 +48,8 @@ namespace UE::ToolsetRegistry::Private
 		return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ToolsetDevManifests")));
 	}
 
-	// Writes PluginName's baked manifest to the dev manifest dir for -ToolsetDevManifestDir.
-	static void ExportDevManifestForPlugin(FName PluginName)
+	// Writes ModuleName's baked manifest to the dev manifest dir for -ToolsetDevManifestDir.
+	static void ExportDevManifestForModule(FName ModuleName)
 	{
 		// Skip during cook and other headless runs: the dev manifest is an iteration aid for
 		// an interactive developer, and writing during a cook would race the cooker's file I/O.
@@ -60,13 +59,13 @@ namespace UE::ToolsetRegistry::Private
 		}
 
 		UToolsetRegistryManifest* Manifest =
-			UE::ToolsetRegistry::BakeManifestForPlugin(PluginName, GetTransientPackage());
+			UE::ToolsetRegistry::BakeManifestForModule(ModuleName, GetTransientPackage());
 		if (!Manifest)
 		{
 			return;
 		}
 
-		const FString FilePath = FPaths::Combine(GetDevManifestDir(), PluginName.ToString() + TEXT(".json"));
+		const FString FilePath = FPaths::Combine(GetDevManifestDir(), ModuleName.ToString() + TEXT(".json"));
 		FString JsonText;
 		FJsonObjectConverter::UStructToJsonObjectString(UToolsetRegistryManifest::StaticClass(), Manifest, JsonText);
 		const int32 ToolsetCount = Manifest->Toolsets.Num();
@@ -75,28 +74,28 @@ namespace UE::ToolsetRegistry::Private
 		if (!FFileHelper::SaveStringToFile(JsonText, *FilePath))
 		{
 			UE_LOGF(LogToolsetRegistry, Warning,
-				"Failed to write dev manifest for '%ls' to '%ls'", *PluginName.ToString(), *FilePath);
+				"Failed to write dev manifest for '%ls' to '%ls'", *ModuleName.ToString(), *FilePath);
 			return;
 		}
 
 		UE_LOGF(LogToolsetRegistry, Display,
 			"Wrote dev manifest for '%ls' to '%ls' (%d toolsets)",
-			*PluginName.ToString(), *FilePath, ToolsetCount);
+			*ModuleName.ToString(), *FilePath, ToolsetCount);
 	}
 
-	static TSet<FName> GPendingDevManifestPlugins;
+	static TSet<FName> GPendingDevManifestModules;
 	static FTSTicker::FDelegateHandle GDevManifestExportHandle;
 
-	// A plugin registers its toolsets one at a time, usually from one StartupModule, so the export
-	// waits a tick to bake each plugin once with all of its toolsets.
-	static void QueueDevManifestExport(FName PluginName)
+	// A module registers its toolsets one at a time, usually from one StartupModule, so the export
+	// waits a tick to bake each module once with all of its toolsets.
+	static void QueueDevManifestExport(FName ModuleName)
 	{
 		if (IsRunningCommandlet() || !GIsEditor)
 		{
 			return;
 		}
 
-		GPendingDevManifestPlugins.Add(PluginName);
+		GPendingDevManifestModules.Add(ModuleName);
 		if (GDevManifestExportHandle.IsValid())
 		{
 			return;
@@ -106,11 +105,11 @@ namespace UE::ToolsetRegistry::Private
 			[](float)
 			{
 				GDevManifestExportHandle.Reset();
-				TSet<FName> PluginNames;
-				Swap(PluginNames, GPendingDevManifestPlugins);
-				for (const FName PendingPluginName : PluginNames)
+				TSet<FName> ModuleNames;
+				Swap(ModuleNames, GPendingDevManifestModules);
+				for (const FName PendingModuleName : ModuleNames)
 				{
-					ExportDevManifestForPlugin(PendingPluginName);
+					ExportDevManifestForModule(PendingModuleName);
 				}
 				return false;
 			});
@@ -123,10 +122,10 @@ namespace UE::ToolsetRegistry::Private
 			FTSTicker::RemoveTicker(GDevManifestExportHandle);
 			GDevManifestExportHandle.Reset();
 		}
-		GPendingDevManifestPlugins.Reset();
+		GPendingDevManifestModules.Reset();
 	}
 
-	// Files from an earlier session may describe stale code, so each plugin rewrites its own
+	// Files from an earlier session may describe stale code, so each module rewrites its own
 	// when it registers a runtime toolset this session.
 	static void DeleteDevManifests()
 	{
@@ -138,19 +137,19 @@ namespace UE::ToolsetRegistry::Private
 	}
 #endif
 
-	void OnRuntimeToolsetPluginRegistered(FName PluginName)
+	void OnRuntimeToolsetModuleRegistered(FName ModuleName)
 	{
-		if (bRuntimeEnabledPluginsSnapshotTaken && !GRuntimeEnabledPlugins.Contains(PluginName))
+		if (bRuntimeToolsetModulesSnapshotTaken && !GRuntimeToolsetModules.Contains(ModuleName))
 		{
 			UE_LOGF(LogToolsetRegistry, Error,
-				"Plugin '%ls' registered a toolset with AIRuntimeCallable tools after this cook generated its toolset "
-				"manifests, so its toolsets will not register at cooked runtime. Load the plugin before the cook starts.",
-				*PluginName.ToString());
+				"Module '%ls' registered a toolset with AIRuntimeCallable tools after this cook generated its toolset "
+				"manifests, so its toolsets will not register at cooked runtime. Load the module before the cook starts.",
+				*ModuleName.ToString());
 		}
-		GRuntimeEnabledPlugins.Add(PluginName);
+		GRuntimeToolsetModules.Add(ModuleName);
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		QueueDevManifestExport(PluginName);
+		QueueDevManifestExport(ModuleName);
 #endif
 	}
 }
@@ -187,14 +186,14 @@ namespace UE::ToolsetRegistry::Private
 	UE::ToolsetRegistry::Private::WarnOnStaleUserSettingsSection();
 
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-	// Runs before SetRuntimeToolsetPluginCallback, which replays plugins that registered runtime
+	// Runs before SetRuntimeToolsetModuleCallback, which replays modules that registered runtime
 	// toolsets earlier and so writes their dev manifests.
 	UE::ToolsetRegistry::Private::DeleteDevManifests();
 #endif
 
-	UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback(&UE::ToolsetRegistry::Private::OnRuntimeToolsetPluginRegistered);
+	UE::ToolsetRegistry::SetRuntimeToolsetModuleCallback(&UE::ToolsetRegistry::Private::OnRuntimeToolsetModuleRegistered);
 
-	// The shared seed's splitter emits a manifest for every runtime-enabled plugin.
+	// The shared seed's splitter emits a manifest for every module that registered a runtime toolset.
 	UE::ToolsetRegistry::Private::GModifyCookHandle = UE::Cook::FDelegates::ModifyCook.AddLambda(
 		[](UE::Cook::ICookInfo& CookInfo, TArray<UE::Cook::FPackageCookRule>& InOutRules)
 		{
@@ -205,11 +204,11 @@ namespace UE::ToolsetRegistry::Private
 			InOutRules.Add(MoveTemp(Rule));
 		});
 
-	// Cooks can run inside an editor session, which keeps loading plugins afterwards.
+	// Cooks can run inside an editor session, which keeps loading modules afterwards.
 	UE::ToolsetRegistry::Private::GCookFinishedHandle = UE::Cook::FDelegates::CookFinished.AddLambda(
 		[](UE::Cook::ICookInfo& CookInfo)
 		{
-			UE::ToolsetRegistry::Private::bRuntimeEnabledPluginsSnapshotTaken = false;
+			UE::ToolsetRegistry::Private::bRuntimeToolsetModulesSnapshotTaken = false;
 		});
 }
 
@@ -221,7 +220,7 @@ namespace UE::ToolsetRegistry::Private
 	UE::Cook::FDelegates::CookFinished.Remove(UE::ToolsetRegistry::Private::GCookFinishedHandle);
 	UE::ToolsetRegistry::Private::GCookFinishedHandle.Reset();
 
-	UE::ToolsetRegistry::SetRuntimeToolsetPluginCallback({});
+	UE::ToolsetRegistry::SetRuntimeToolsetModuleCallback({});
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
 	UE::ToolsetRegistry::Private::CancelDevManifestExports();
 #endif

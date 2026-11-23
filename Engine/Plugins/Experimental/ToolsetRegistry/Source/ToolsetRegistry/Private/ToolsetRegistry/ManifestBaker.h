@@ -26,9 +26,9 @@ namespace UE::ToolsetRegistry
 	/// AICallable functions.
 	TOOLSETREGISTRY_API FToolsetManifestEntry BakeEntryForToolsetClass(UClass* Class);
 
-	/// The classes the manifest for PluginName bakes: registered, non-abstract IToolsetProvider
-	/// classes from the plugin's script modules or under its content mount, ordered by toolset
-	/// name. Empty when the plugin is unknown or the registry is not available.
-	TOOLSETREGISTRY_API TArray<UClass*> CollectToolsetClassesForPlugin(FName PluginName);
+	/// The classes the manifest for ModuleName bakes: registered, non-abstract IToolsetProvider
+	/// classes in /Script/<ModuleName>, ordered by toolset name. Empty when none are registered or
+	/// the registry is not available.
+	TOOLSETREGISTRY_API TArray<UClass*> CollectToolsetClassesForModule(FName ModuleName);
 }
 #endif

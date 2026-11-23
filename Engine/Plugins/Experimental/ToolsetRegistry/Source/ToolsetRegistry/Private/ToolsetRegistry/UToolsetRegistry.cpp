@@ -38,16 +38,16 @@ namespace UE::ToolsetRegistry
 {
 	namespace
 	{
-		TFunction<void(FName)>& GetRuntimeToolsetPluginCallback()
+		TFunction<void(FName)>& GetRuntimeToolsetModuleCallback()
 		{
 			static TFunction<void(FName)> Callback;
 			return Callback;
 		}
 
 #if WITH_EDITOR
-		// Plugins that registered a runtime toolset before the editor module installed its callback.
+		// Modules that registered a runtime toolset before the editor module installed its callback.
 		// Drained on callback install.
-		TSet<FName>& GetPendingRuntimeToolsetPlugins()
+		TSet<FName>& GetPendingRuntimeToolsetModules()
 		{
 			static TSet<FName> Pending;
 			return Pending;
@@ -55,9 +55,9 @@ namespace UE::ToolsetRegistry
 #endif
 	}
 
-	void SetRuntimeToolsetPluginCallback(TFunction<void(FName)> Callback)
+	void SetRuntimeToolsetModuleCallback(TFunction<void(FName)> Callback)
 	{
-		TFunction<void(FName)>& Slot = GetRuntimeToolsetPluginCallback();
+		TFunction<void(FName)>& Slot = GetRuntimeToolsetModuleCallback();
 		Slot = MoveTemp(Callback);
 #if WITH_EDITOR
 		if (!Slot)
@@ -66,11 +66,11 @@ namespace UE::ToolsetRegistry
 		}
 		// Drain to locals: the callback can load modules that register toolsets re-entrantly, so we
 		// can't iterate the static set nor rely on Slot staying alive.
-		TSet<FName> ToReplay = MoveTemp(GetPendingRuntimeToolsetPlugins());
+		TSet<FName> ToReplay = MoveTemp(GetPendingRuntimeToolsetModules());
 		TFunction<void(FName)> LocalCallback = Slot;
-		for (const FName& PluginName : ToReplay)
+		for (const FName& ModuleName : ToReplay)
 		{
-			LocalCallback(PluginName);
+			LocalCallback(ModuleName);
 		}
 #endif
 	}
@@ -95,22 +95,25 @@ namespace UE::ToolsetRegistry::Private
 			return;
 		}
 
-		const FName PluginName = GetOwningPluginNameForClass(ToolsetClass);
-		if (PluginName.IsNone())
+		const FName ModuleName = GetManifestModuleForClass(ToolsetClass);
+		if (ModuleName.IsNone())
 		{
+			UE_LOGF(LogToolsetRegistry, Verbose,
+				"Toolset %ls has AIRuntimeCallable tools but is not in a /Script/ module, so it gets no cooked manifest",
+				*ToolsetClass->GetPathName());
 			return;
 		}
 
 		// Copy the slot before invoking: the callback can load modules whose StartupModules
 		// reassign the slot, which would destroy the TFunction we're mid-invocation of.
-		TFunction<void(FName)> LocalCallback = GetRuntimeToolsetPluginCallback();
+		TFunction<void(FName)> LocalCallback = GetRuntimeToolsetModuleCallback();
 		if (LocalCallback)
 		{
-			LocalCallback(PluginName);
+			LocalCallback(ModuleName);
 		}
 		else
 		{
-			GetPendingRuntimeToolsetPlugins().Add(PluginName);
+			GetPendingRuntimeToolsetModules().Add(ModuleName);
 		}
 	}
 }
