@@ -81,6 +81,14 @@ public:
 	 */
 	UE_API FFrame3d GetPositiveSideFrame(FFrame3d FromFrame) const;
 
+	/**
+	 * @return the Symmetry plane/frame; its Z axis is the plane normal and points to the "positive" side
+	 */
+	const FFrame3d& GetSymmetryFrame() const
+	{
+		return SymmetryFrame;
+	}
+
 
 	/**
 	 * Update all the symmetry vertex positions based on their Positive-side pair vertex.
