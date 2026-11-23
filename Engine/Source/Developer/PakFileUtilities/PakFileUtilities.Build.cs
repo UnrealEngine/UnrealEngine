@@ -14,16 +14,12 @@ public class PakFileUtilities : ModuleRules
 			"Projects",
 			"RSA",
 			"IoStoreUtilities",
-		});
-
-		PrivateIncludePathModuleNames.AddRange(new string[] {
 			"DerivedDataCache",
 		});
 
 		if (Target.bBuildWithEditorOnlyData)
 		{
 			DynamicallyLoadedModuleNames.AddRange(new string[] {
-				"DerivedDataCache",
 				"NetworkCacheStores",
 				"Virtualization",
 			});

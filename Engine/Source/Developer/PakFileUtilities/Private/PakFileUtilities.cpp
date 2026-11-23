@@ -25,7 +25,9 @@
 #include "Async/ParallelFor.h"
 #include "Async/AsyncWork.h"
 #include "Modules/ModuleManager.h"
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/FileRegions.h"
@@ -712,7 +714,7 @@ struct FCompressedFileBuffer
 		return Size;
 	}
 
-	FString GetDDCKeyString(const uint8* UncompressedFile, const int64& UncompressedFileSize, FName CompressionFormat, const int64& BlockSize);
+	UE::DerivedData::FCacheKey GetDDCKey(const uint8* UncompressedFile, const int64& UncompressedFileSize, FName CompressionFormat, const int64& BlockSize);
 
 	/** Returns the size of the file, excluding any padding that might have been applied */
 	int64 GetFileSize() const
@@ -818,7 +820,7 @@ FString GetCommonRootPath(const TArray<FPakInputPair>& FilesToAdd)
 }
 
 
-FString FCompressedFileBuffer::GetDDCKeyString(const uint8* UncompressedFile, const int64& UncompressedFileSize, FName CompressionFormat, const int64& BlockSize)
+UE::DerivedData::FCacheKey FCompressedFileBuffer::GetDDCKey(const uint8* UncompressedFile, const int64& UncompressedFileSize, FName CompressionFormat, const int64& BlockSize)
 {
 	FString KeyString;
 
@@ -831,7 +833,7 @@ FString FCompressedFileBuffer::GetDDCKeyString(const uint8* UncompressedFile, co
 	HashState.GetHash(FinalHash.Hash);
 	KeyString += FinalHash.ToString();;
 
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("PAKCOMPRESS_"), PAKCOMPRESS_DERIVEDDATA_VER, *KeyString);
+	return UE::DerivedData::BuildLegacyCacheKey(TEXT("PAKCOMPRESS_"), PAKCOMPRESS_DERIVEDDATA_VER, KeyString);
 }
 
 void FCompressedFileBuffer::ResetSource()
@@ -947,30 +949,36 @@ TUniquePtr<FMemoryCompressor> FCompressedFileBuffer::BeginCompressFileToWorkingB
 
 #if USE_DDC_FOR_COMPRESSED_FILES
 	const bool bShouldUseDDC = true; // && (FileSize > 20 * 1024 ? true : false);
-	FString DDCKey;
-	TArray<uint8, TInlineAllocator<4096>> GetData;
+	UE::DerivedData::FCacheKey DDCKey;
 	if (bShouldUseDDC)
 	{
 #if DETAILED_UNREALPAK_TIMING
 		FUnrealPakScopeCycleCounter Scope(GDDCSyncReadTime);
 #endif
-		DDCKey = GetDDCKeyString(UncompressedBuffer.GetData(), FileSize, CompressionMethod, CompressionBlockSize);
+		DDCKey = GetDDCKey(UncompressedBuffer.GetData(), FileSize, CompressionMethod, CompressionBlockSize);
 
-		if (GetDerivedDataCacheRef().CachedDataProbablyExists(*DDCKey))
+		FSharedBuffer CachedData;
 		{
-			int32 AsyncHandle = GetDerivedDataCacheRef().GetAsynchronous(*DDCKey, InFile.Dest);
-			GetDerivedDataCacheRef().WaitAsynchronousCompletion(AsyncHandle);
-			GetData.Empty(GetData.Max());
-			bool Result = false;
-			GetDerivedDataCacheRef().GetAsynchronousResults(AsyncHandle, GetData, &Result);
-			if (Result)
-			{
-				FMemoryReader Ar(GetData, true);
-				SerializeDDCData(Ar);
-				UncompressedBuffer.Empty();
-				EndCompressionBarrier->DispatchSubsequents();
-				return nullptr;
-			}
+			using namespace UE::DerivedData;
+			FRequestOwner BlockingOwner(EPriority::Blocking);
+			GetCache().GetValue({{{InFile.Dest}, DDCKey}}, BlockingOwner,
+				[&CachedData](FCacheGetValueResponse&& Response)
+				{
+					if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+					{
+						CachedData = Response.Value.GetData().Decompress();
+					}
+				});
+			BlockingOwner.Wait();
+		}
+
+		if (CachedData)
+		{
+			FMemoryReaderView Ar(CachedData.GetView(), true);
+			SerializeDDCData(Ar);
+			UncompressedBuffer.Empty();
+			EndCompressionBarrier->DispatchSubsequents();
+			return nullptr;
 		}
 	}
 #endif
@@ -1034,10 +1042,13 @@ bool FCompressedFileBuffer::EndCompressFileToWorkingBuffer(const FPakInputPair& 
 		FUnrealPakScopeCycleCounter Scope(GDDCSyncWriteTime);
 		++GDDCMisses;
 #endif
-		GetData.Empty(GetData.Max());
-		FMemoryWriter Ar(GetData, true);
+		TArray<uint8> DerivedData;
+		FMemoryWriter Ar(DerivedData, true);
 		SerializeDDCData(Ar);
-		GetDerivedDataCacheRef().Put(*DDCKey, GetData, InFile.Dest);
+		using namespace UE::DerivedData;
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue({{{InFile.Dest}, DDCKey, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(DerivedData))), ECachePolicy::Default}}, AsyncOwner);
+		AsyncOwner.KeepAlive();
 	}
 #endif
 
@@ -1601,7 +1612,7 @@ bool InitializeVirtualizationSystem()
 
 		// We might need to make sure that the DDC is initialized too
 #if !USE_DDC_FOR_COMPRESSED_FILES
-	GetDerivedDataCacheRef();
+	UE::DerivedData::GetCache();
 #endif //!USE_DDC_FOR_COMPRESSED_FILES
 
 	UE::Virtualization::FInitParams InitParams(FApp::GetProjectName(), Config);
@@ -2291,7 +2302,7 @@ private:
 bool FPakWriterContext::Initialize(const FPakCommandLineParameters& InCmdLineParameters)
 {
 #if USE_DDC_FOR_COMPRESSED_FILES
-	GetDerivedDataCacheRef();
+	UE::DerivedData::GetCache();
 #endif
 
 	CmdLineParameters = InCmdLineParameters;
@@ -6835,7 +6846,8 @@ bool ExecuteUnrealPak(const TCHAR* CmdLine)
 		}
 
 #if USE_DDC_FOR_COMPRESSED_FILES
-		GetDerivedDataCacheRef().WaitForQuiescence(true);
+		UE::DerivedData::GetCache().SetShuttingDown();
+		UE::DerivedData::GetCache().WaitForIdle();
 #endif
 
 		return bResult;
