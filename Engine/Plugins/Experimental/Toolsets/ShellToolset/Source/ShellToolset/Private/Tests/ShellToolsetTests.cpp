@@ -2,17 +2,22 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Async/Async.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "HAL/Event.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "ShellToolset.h"
 #include "ShellToolsetProcess.h"
 #include "ShellToolsetTestPermissionProvider.h"
 #include "Tasks/Task.h"
 #include "Templates/Function.h"
+#include "Templates/UniquePtr.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Windows/WindowsHWrapper.h"
@@ -377,6 +382,58 @@ bool FShellToolsetShutdownTest::RunTest(const FString& Parameters)
 		UE::ShellToolset::ShutdownAsyncExecution();
 		TestTrue(TEXT("Repeated shutdown leaves the result complete"), Result->bIsComplete);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShellToolsetBusyThreadPoolTest, "AIAssistant.Toolsets.ShellToolset.RunsAndShutsDownWithBusyThreadPool", UE::ShellToolset::Tests::TestFlags)
+
+bool FShellToolsetBusyThreadPoolTest::RunTest(const FString& Parameters)
+{
+	TUniquePtr<FQueuedThreadPool> ThreadPool(FQueuedThreadPool::Allocate());
+	if (!TestTrue(TEXT("Created test thread pool"), ThreadPool->Create(1)))
+	{
+		return false;
+	}
+	FEventRef WorkerStarted;
+	FEventRef ReleaseWorker;
+	TFuture<void> BlockingWork = AsyncPool(*ThreadPool, [&WorkerStarted, &ReleaseWorker]() { WorkerStarted->Trigger(); ReleaseWorker->Wait(); });
+	FQueuedThreadPool* const OriginalThreadPool = GThreadPool;
+	ON_SCOPE_EXIT
+	{
+		GThreadPool = OriginalThreadPool;
+		ReleaseWorker->Trigger();
+		BlockingWork.Wait();
+		ThreadPool->Destroy();
+		UE::ShellToolset::ShutdownAsyncExecution();
+		UE::ShellToolset::InitializeAsyncExecution();
+	};
+	if (!TestTrue(TEXT("Test thread pool worker is busy"), WorkerStarted->Wait(5000)))
+	{
+		return false;
+	}
+	GThreadPool = ThreadPool.Get();
+	TStrongObjectPtr<UToolCallAsyncResultShellExecution> ProcessResult(UE::ShellToolset::Tests::RunProcessForTest(TEXT("cmd.exe"), {TEXT("/c"), TEXT("exit 0")}));
+	TStrongObjectPtr<UToolCallAsyncResultShellExecution> ShellResult(UE::ShellToolset::Tests::RunShellCommandForTest(TEXT("Write-Output 'ready'")));
+	const double Deadline = FPlatformTime::Seconds() + 10.0;
+	while ((!ProcessResult->bIsComplete || !ShellResult->bIsComplete) && FPlatformTime::Seconds() < Deadline)
+	{
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+		FPlatformProcess::SleepNoStats(0.001f);
+	}
+	if (!TestTrue(TEXT("Process completes while shared pool is busy"), ProcessResult->bIsComplete) || !TestTrue(TEXT("Shell command completes while shared pool is busy"), ShellResult->bIsComplete))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Process succeeds"), ProcessResult->Error.IsEmpty());
+	TestTrue(TEXT("Shell command succeeds"), ShellResult->Error.IsEmpty());
+	ProcessResult.Reset(UE::ShellToolset::Tests::RunProcessForTest(TEXT("powershell.exe"), {TEXT("-NoProfile"), TEXT("-NonInteractive"), TEXT("-Command"), TEXT("Start-Sleep -Seconds 30")}));
+	ShellResult.Reset(UE::ShellToolset::Tests::RunShellCommandForTest(TEXT("Start-Sleep -Seconds 30")));
+	UE::ShellToolset::ShutdownAsyncExecution();
+	TestTrue(TEXT("Shutdown completes the process result while shared pool is busy"), ProcessResult->bIsComplete);
+	TestTrue(TEXT("Shutdown completes the shell result while shared pool is busy"), ShellResult->bIsComplete);
+	TestEqual(TEXT("Shutdown cancels the process"), ProcessResult->Error, FString(TEXT("Process was canceled.")));
+	TestEqual(TEXT("Shutdown cancels the shell command"), ShellResult->Error, FString(TEXT("Process was canceled.")));
+	TestFalse(TEXT("Shared pool worker stays busy through shutdown"), BlockingWork.IsReady());
 	return true;
 }
 

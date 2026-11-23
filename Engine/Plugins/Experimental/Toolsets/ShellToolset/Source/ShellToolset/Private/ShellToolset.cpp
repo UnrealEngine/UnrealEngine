@@ -549,7 +549,7 @@ UToolCallAsyncResultShellExecution* UShellToolset::RunProcess(const FString& Exe
 	}
 	UToolCallAsyncResultShellExecution* Result = NewObject<UToolCallAsyncResultShellExecution>();
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultShellExecution>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultShellExecution>, ESPMode::ThreadSafe>(Result);
-	Async(EAsyncExecution::ThreadPool, [StrongResult, TrackedExecution = MoveTemp(TrackedExecution), Executable, Arguments, FullWorkingDirectory, TimeoutMilliseconds]()
+	Async(EAsyncExecution::Thread, [StrongResult, TrackedExecution = MoveTemp(TrackedExecution), Executable, Arguments, FullWorkingDirectory, TimeoutMilliseconds]()
 	{
 		auto SetError = [StrongResult, TrackedExecution](FString Error) { AsyncTask(ENamedThreads::GameThread, [StrongResult, TrackedExecution, Error = MoveTemp(Error)]() { (*StrongResult)->SetError(Error); }); };
 		const FString ProcessArguments = UE::ShellToolset::Private::BuildProcessArguments(Arguments);
@@ -591,7 +591,7 @@ UToolCallAsyncResultShellExecution* UShellToolset::RunShellCommand(const FString
 	}
 	UToolCallAsyncResultShellExecution* Result = NewObject<UToolCallAsyncResultShellExecution>();
 	TSharedRef<TStrongObjectPtr<UToolCallAsyncResultShellExecution>, ESPMode::ThreadSafe> StrongResult = MakeShared<TStrongObjectPtr<UToolCallAsyncResultShellExecution>, ESPMode::ThreadSafe>(Result);
-	Async(EAsyncExecution::ThreadPool, [StrongResult, TrackedExecution = MoveTemp(TrackedExecution), Command, FullWorkingDirectory, TimeoutMilliseconds]()
+	Async(EAsyncExecution::Thread, [StrongResult, TrackedExecution = MoveTemp(TrackedExecution), Command, FullWorkingDirectory, TimeoutMilliseconds]()
 	{
 		TValueOrError<FShellExecutionResult, FString> ProcessResult = UE::ShellToolset::Private::ExecuteShellCommand(Command, FullWorkingDirectory, TimeoutMilliseconds, [StrongResult, TrackedExecution]() { return (*StrongResult)->IsCanceled() || TrackedExecution->IsCancellationRequested(); });
 		if (ProcessResult.HasError())
