@@ -141,10 +141,12 @@ bool FTranslucencyCachedMeshDrawCommandsTest::RunTest(const FString& Parameters)
 
 	SetCVar(2);
 	TestEqual(TEXT("Mode 2 caches every translucency pass"), CountCachedTranslucencyMeshPasses(), NumTranslucencyPasses);
+	TestTrue(TEXT("Mode 2 caches the mobile translucency pass"), EnumHasAnyFlags(FPassProcessorManager::GetPassFlags(EShadingPath::Mobile, EMeshPass::TranslucencyStandard), EMeshPassFlags::CachedMeshCommands));
 	TestTrue(TEXT("Mode 2 merges translucency draws"), IsTranslucencyMeshDrawCommandMergingAllowedOnRenderThread());
 
 	SetCVar(0);
 	TestEqual(TEXT("Mode 0 caches no translucency pass"), CountCachedTranslucencyMeshPasses(), 0);
+	TestFalse(TEXT("Mode 0 caches no mobile translucency pass"), EnumHasAnyFlags(FPassProcessorManager::GetPassFlags(EShadingPath::Mobile, EMeshPass::TranslucencyStandard), EMeshPassFlags::CachedMeshCommands));
 	TestTrue(TEXT("Mode 0 keeps the default merging"), IsTranslucencyMeshDrawCommandMergingAllowedOnRenderThread());
 
 	RestoreCVar();

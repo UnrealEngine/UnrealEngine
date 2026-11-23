@@ -157,6 +157,8 @@ struct FInstanceWorkSetup
 	int LocalItemIndex;
 	uint WorkItemIndex;
 	uint GroupIndexPerBatch;		// 0..NumGroupsPerBatch if multiple groups per batch are requested
+	// Index of the item in ItemBuffer, including ItemDataOffset. Only set in LOAD_BALANCER_SINGLE_INSTANCE_MODE.
+	uint BufferItemIndex;
 };
 
 
@@ -185,7 +187,8 @@ FInstanceWorkSetup InstanceCullingLoadBalancer_Setup(uint3 GroupId, uint GroupTh
 	// Special case where all items are expected to have a single instance
 	if (GroupBatch.NumItems > GroupThreadIndex)
 	{
-		Setup.Item = UnpackItem(ItemBuffer[GroupBatch.FirstItem + GroupThreadIndex]);
+		Setup.BufferItemIndex = GroupBatch.FirstItem + GroupThreadIndex;
+		Setup.Item = UnpackItem(ItemBuffer[Setup.BufferItemIndex]);
 		Setup.bValid = true;
 	}
 #else

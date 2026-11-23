@@ -81,6 +81,15 @@ enum class EBatchProcessingMode : uint32
 	Num,
 };
 
+// Which adjacent draws with the same state bucket SetupDrawCommands merges into one instanced draw
+enum class ECompactIdenticalCommands : uint8
+{
+	None,
+	// Indirect draws get instance slots from an atomic, so only merged direct draws keep their sorted order
+	DirectOnly,
+	All,
+};
+
 class FInstanceProcessingGPULoadBalancer;
 
 /**
@@ -221,7 +230,7 @@ public:
 
 	void SetupDrawCommands(
 		FMeshCommandOneFrameArray& VisibleMeshDrawCommandsInOut,
-		bool bCompactIdenticalCommands,
+		ECompactIdenticalCommands CompactIdenticalCommands,
 		const FScene *Scene,
 		// Stats
 		int32& MaxInstancesOut,
@@ -343,6 +352,8 @@ public:
 	TArray<FPayloadData, SceneRenderingAllocator> PayloadData;
 	TArray<FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
 	TArray<FUintVector2, SceneRenderingAllocator> InstanceIdOffsets;
+	// 1:1 with IndirectArgs: index of the draw's first item in the UnCulled load balancer, which gives each single-instance item its slot in the draw.
+	TArray<uint32, SceneRenderingAllocator> FirstSingleInstanceItems;
 
 	TArray<FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;
 	TArray<uint32, SceneRenderingAllocator> CompactionBlockDataIndices;

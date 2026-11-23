@@ -47,6 +47,7 @@ void FInstanceCullingMergedContext::MergeBatches()
 	IndirectArgs.Empty(TotalIndirectArgs);
 	DrawCommandDescs.Empty(TotalIndirectArgs);
 	InstanceIdOffsets.Empty(TotalIndirectArgs);
+	FirstSingleInstanceItems.Empty(TotalIndirectArgs);
 	UniquePrimitives.Empty(TotalUniquePrimitives);
 	PayloadData.Empty(TotalPayloads);
 	ViewIds.Empty(TotalViewIds);
@@ -94,6 +95,8 @@ void FInstanceCullingMergedContext::MergeBatches()
 				SrcEntry.X + InstanceIdBufferOffset,
 				SrcEntry.Y + BatchInfo.IndirectArgsOffset);
 		}
+		check(InstanceCullingContext.FirstSingleInstanceItems.Num() == InstanceCullingContext.IndirectArgs.Num());
+		FirstSingleInstanceItems.Append(InstanceCullingContext.FirstSingleInstanceItems);
 
 		UniquePrimitives.Append(InstanceCullingContext.UniquePrimitives);
 

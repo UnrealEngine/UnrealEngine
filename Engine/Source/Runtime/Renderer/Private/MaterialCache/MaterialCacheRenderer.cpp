@@ -1167,7 +1167,7 @@ static void MaterialCacheRenderHardwarePages(FSceneRendererBase* Renderer, FRDGB
 
 		InstanceCullingContext->SetupDrawCommands(
 			LayerRenderData.Hardware.VisibleMeshCommands,
-			false,
+			ECompactIdenticalCommands::None,
 			Renderer->Scene,
 			MaxInstances,
 			VisibleMeshDrawCommandsNum,

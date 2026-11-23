@@ -308,6 +308,7 @@ void FInstanceCullingContext::ResetCommands(int32 MaxNumCommands)
 	MeshDrawCommandInfos.Empty(MaxNumCommands);
 	DrawCommandDescs.Empty(MaxNumCommands);
 	InstanceIdOffsets.Empty(MaxNumCommands);
+	FirstSingleInstanceItems.Empty(MaxNumCommands);
 	PayloadData.Empty(MaxNumCommands);
 	UniquePrimitives.Empty(bUsesUniformBufferView ? MaxNumCommands : 0);
 	TotalInstances = 0U;
@@ -453,6 +454,7 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 		FMeshDrawCommandInfo& RESTRICT DrawCmd = MeshDrawCommandInfos.Last();
 		FRHIDrawIndexedIndirectParameters LastIndirectArgs = IndirectArgs.Last();
 		FUintVector2 LastCommandDesc = DrawCommandDescs.Last();
+		const uint32 LastFirstSingleInstanceItem = FirstSingleInstanceItems.Last();
 		uint32 NumViews = ViewIds.Num();
 
 		for (uint32 BatchIdx = 0; BatchIdx < NumBatches; BatchIdx++)
@@ -464,6 +466,7 @@ void FInstanceCullingContext::AddInstancesToDrawCommand(uint32 IndirectArgsOffse
 				DrawCommandDescs.Add(LastCommandDesc);
 				IndirectArgsOffset = IndirectArgs.Add(LastIndirectArgs);
 				InstanceIdOffsets.Add(FUintVector2(GetInstanceIdNumElements(), uint32(InstanceIdOffsets.Num())));
+				FirstSingleInstanceItems.Add(LastFirstSingleInstanceItem);
 				DrawCmd.NumBatches++;
 			}
 
@@ -655,6 +658,7 @@ public:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer< uint32 >, BatchInds)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint2>, InstanceIdOffsetBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint32>, FirstSingleInstanceItems)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, InstanceOcclusionQueryBuffer)
 
@@ -977,6 +981,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	PassParametersTmp.DrawIndirectArgsBufferOut = GraphBuilder.CreateUAV(DrawIndirectArgsRDG, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBufferRDG, PF_R32G32_UINT);
+	PassParametersTmp.FirstSingleInstanceItems = GraphBuilder.CreateSRV(CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.FirstSingleInstanceItems"), FirstSingleInstanceItems));
 
 	const bool bOcclusionCullInstances = PrevHZB.IsValid() && IsOcclusionCullingEnabled();
 	if (bOcclusionCullInstances)
@@ -1274,6 +1279,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	FBuildInstanceIdBufferAndCommandsFromPrimitiveIdsCs::FParameters PassParametersTmp = {};
 
 	FRDGBufferRef DrawCommandDescsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(DrawCommandDescs));
+	FRDGBufferRef FirstSingleInstanceItemsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(FirstSingleInstanceItems));
 	FRDGBufferRef InstanceCullingPayloadsRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(PayloadData));
 	FRDGBufferRef UniquePrimitivesRDG = CreateStructuredBuffer(INST_CULL_CREATE_STRUCT_BUFF_ARGS(UniquePrimitives));
 	FRDGBufferRef ViewIdsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(DeferredContext->ViewIds.GetTypeSize(), 1), TEXT("InstanceCulling.ViewIds"), INST_CULL_CALLBACK(DeferredContext->ViewIds.Num()));
@@ -1344,6 +1350,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 
 	PassParametersTmp.DrawIndirectArgsBufferOut = GraphBuilder.CreateUAV(DeferredContext->DrawIndirectArgsBuffer, PF_R32_UINT, ERDGUnorderedAccessViewFlags::SkipBarrier);
 	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBuffer, PF_R32G32_UINT);
+	PassParametersTmp.FirstSingleInstanceItems = GraphBuilder.CreateSRV(FirstSingleInstanceItemsRDG);
 	if (bCullInstances || bAllowWPODisable)
 	{
 		PassParametersTmp.ViewDataCullingParameters = InstanceCullingManager.ViewDataManager.GetCullingParameters(GraphBuilder);
@@ -1650,7 +1657,7 @@ static float UnpackScreenSizeHelper(uint32 PackedScreenSize, EMeshDrawCommandCul
  */
 void FInstanceCullingContext::SetupDrawCommands(
 	FMeshCommandOneFrameArray& VisibleMeshDrawCommandsInOut,
-	bool bInCompactIdenticalCommands,
+	ECompactIdenticalCommands CompactIdenticalCommands,
 	const FScene* Scene,
 	// Stats
 	int32& MaxInstances,
@@ -1739,7 +1746,8 @@ void FInstanceCullingContext::SetupDrawCommands(
 		// fixed order, so this holds also where order preservation is disabled. A command alone in its draw keeps its order
 		// through instance compaction where that is enabled.
 		const bool bRequestsInstanceOrder = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder);
-		const bool bCompactIdenticalCommands = bInCompactIdenticalCommands && !bRequestsInstanceOrder
+		const bool bCompactIdenticalCommands = (CompactIdenticalCommands == ECompactIdenticalCommands::All || (CompactIdenticalCommands == ECompactIdenticalCommands::DirectOnly && !bUseIndirectDraw))
+			&& !bRequestsInstanceOrder
 			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxCompactedDrawCommands && !bUseIndirectDraw) : true);
 
 		const bool bChangedDrawMode = bPrevUseIndirectDraw != bUseIndirectDraw;
@@ -1811,6 +1819,8 @@ void FInstanceCullingContext::SetupDrawCommands(
 				DrawCmd.InstanceDataByteOffset = StepInstanceDataOffsetBytes(CurrentNumDraws);
 				DrawCmd.PrimitiveDataByteOffset = TotalUniquePrimitives * BATCHED_PRIMITIVE_DATA_STRIDE;
 				InstanceIdOffsets.Emplace(GetInstanceIdNumElements(), uint32(InstanceIdOffsets.Num()));
+				// The UnCulled balancer holds one instance per item, so its instance count is its item count
+				FirstSingleInstanceItems.Add(LoadBalancers[uint32(EBatchProcessingMode::UnCulled)]->GetTotalNumInstances());
 			}
 			
 			// Record the last bucket ID (may be -1)
@@ -1833,7 +1843,8 @@ void FInstanceCullingContext::SetupDrawCommands(
 			{
 				EnumAddFlags(InstanceFlags, EInstanceFlags::DynamicInstanceDataOffset);
 			}
-			if (bForceInstanceCulling)
+			// Single-instance items are written to a fixed slot without updating the indirect args, so they must come from direct draws only
+			if (bForceInstanceCulling || bUseIndirectDraw)
 			{
 				EnumAddFlags(InstanceFlags, EInstanceFlags::ForceInstanceCulling);
 			}
@@ -1941,7 +1952,7 @@ void FInstanceCullingContext::SetupDrawCommands(
 			}
 		}
 	}
-	check(bInCompactIdenticalCommands || NumDrawCommandsIn == NumDrawCommandsOut);
+	check(CompactIdenticalCommands != ECompactIdenticalCommands::None || NumDrawCommandsIn == NumDrawCommandsOut);
 	checkf(NumDrawCommandsOut == MeshDrawCommandInfos.Num(), TEXT("There must be a 1:1 mapping between MeshDrawCommandInfos and mesh draw commands, as this assumption is made in SubmitDrawCommands."));
 
 	// Setup instancing stats for logging.

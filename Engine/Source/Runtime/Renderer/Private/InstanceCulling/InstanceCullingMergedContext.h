@@ -52,6 +52,8 @@ public:
 	TArray<FUintVector2, SceneRenderingAllocator> DrawCommandDescs;
 	TArray<FInstanceCullingContext::FPayloadData, SceneRenderingAllocator> PayloadData;
 	TArray<FUintVector2, SceneRenderingAllocator> InstanceIdOffsets;
+	// Context-local item indices, the shader rebases them with ItemDataOffset
+	TArray<uint32, SceneRenderingAllocator> FirstSingleInstanceItems;
 	// Mobile UBO path: one entry per unique primitive
 	TArray<FInstanceCullingContext::FUniquePrimitiveInfo, SceneRenderingAllocator> UniquePrimitives;
 	TArray<FInstanceCullingContext::FCompactionData, SceneRenderingAllocator> DrawCommandCompactionData;

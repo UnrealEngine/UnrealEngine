@@ -61,7 +61,7 @@ public:
 	EShaderPlatform ShaderPlatform;
 	EMeshPass::Type PassType;
 	bool bDynamicInstancing;
-	bool bCompactIdenticalCommands;
+	ECompactIdenticalCommands CompactIdenticalCommands;
 	bool bReverseCulling;
 	bool bRenderSceneTwoSided;
 	FExclusiveDepthStencil::Type BasePassDepthStencilAccess;

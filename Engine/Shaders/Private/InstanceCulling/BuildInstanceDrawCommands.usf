@@ -61,6 +61,9 @@ RWBuffer<uint> InstancesInView;
 
 StructuredBuffer<uint2> DrawCommandDescs;
 Buffer<uint2> InstanceIdOffsetBuffer;
+// Single-instance items come only from direct draws, which take their instance count from the CPU. Each item writes to a fixed
+// slot (its item index relative to the draw's first item), so merged draws keep the CPU sort order that translucency needs.
+StructuredBuffer<uint> FirstSingleInstanceItems;
 Buffer<uint> ViewIds;
 
 uint NumViewIds;
@@ -373,6 +376,9 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	// TODO: This must be read-modify-written when batching such that the final offset that is fed to the VS is correct.
 	//       Then we don't need to add the batch offset (BatchInfo.InstanceDataWriteOffset)
 	const uint InstanceDataOutputOffset = InstanceIdOffsetBuffer[Payload.IndirectArgIndex].x;
+#if SINGLE_INSTANCE_MODE
+	const uint SingleInstanceSlot = WorkSetup.BufferItemIndex - GetItemDataOffset(BatchInfo, CurrentBatchProcessingMode) - FirstSingleInstanceItems[Payload.IndirectArgIndex];
+#endif
 
 	FInstanceSceneData InstanceData = GetInstanceSceneData(InstanceId);
 	const FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceData.PrimitiveId);
@@ -417,8 +423,12 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 	}
 	else if (bVisible)
 	{
+#if SINGLE_INSTANCE_MODE
+		const uint OutputOffset = SingleInstanceSlot * 2U;
+#else
 		uint OutputOffset;
 		InterlockedAdd(DrawIndirectArgsBufferOut[Payload.IndirectArgIndex * INDIRECT_ARGS_NUM_WORDS + 1], 2U, OutputOffset);
+#endif
 		const uint InstanceOffset0 = InstanceDataOutputOffset + (OutputOffset + 0U) * INSTANCE_DATA_STRIDE_ELEMENTS;
 		const uint InstanceOffset1 = InstanceDataOutputOffset + (OutputOffset + 1U) * INSTANCE_DATA_STRIDE_ELEMENTS;
 		WriteInstance(InstanceOffset0, InstanceId, InstanceData, 0U, CullingFlags);
@@ -449,8 +459,12 @@ void InstanceCullBuildInstanceIdBufferCS(uint3 GroupId : SV_GroupID, int GroupTh
 			// TODO: if all items in the group-batch target the same draw args the more efficient warp-collective functions can be used
 			//       detected as FInstanceBatch.NumItems == 1. Can switch dynamically or bin the items that fill a group and dispatch separately with permutation.
 			// TODO: if the arg only has a single item, and culling is not enabled, then we can skip the atomics. Again do dynamically or separate permutation.
+#if SINGLE_INSTANCE_MODE
+			const uint OutputOffset = SingleInstanceSlot * BatchInfo.NumViewIds + ViewIdIndex;
+#else
 			uint OutputOffset;
 			InterlockedAdd(DrawIndirectArgsBufferOut[Payload.IndirectArgIndex * INDIRECT_ARGS_NUM_WORDS + 1], 1U, OutputOffset);
+#endif
 			const uint InstanceOffset = InstanceDataOutputOffset + OutputOffset * INSTANCE_DATA_STRIDE_ELEMENTS;
 			WriteInstance(InstanceOffset, InstanceId, InstanceData, ViewIdIndex, CullingFlags);
 		}
