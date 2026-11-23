@@ -7,6 +7,7 @@
 #include "PropertyEditorModule.h"
 #include "PropertyEditorDelegates.h"
 #include "EditorModeRegistry.h"
+#include "IKRigAssetReferenceFilter.h"
 #include "Rig/IKRigDefinition.h"
 #include "RigEditor/AssetTypeActions_IKRigDefinition.h"
 #include "RetargetEditor/AssetTypeActions_IKRetargeter.h"
@@ -140,10 +141,15 @@ void FIKRigEditor::StartupModule()
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRetargeter::StaticClass(), UIKRetargeterThumbnailRenderer::StaticClass());
+
+	// the op controllers (in the runtime module) ask the editor's asset reference filter before they assign an asset reference
+	UIKRetargetOpControllerBase::OnCheckAssetReference().BindStatic(&UE::IKRigEditor::Private::PassesOpAssetReferenceCheck);
 }
 
 void FIKRigEditor::ShutdownModule()
 {
+	UIKRetargetOpControllerBase::OnCheckAssetReference().Unbind();
+
 	FIKRigCommands::Unregister();
 	FIKRigSkeletonCommands::Unregister();
 	FIKRetargetCommands::Unregister();

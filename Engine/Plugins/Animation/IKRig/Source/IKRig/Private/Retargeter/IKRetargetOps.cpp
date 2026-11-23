@@ -55,8 +55,217 @@ bool UIKRetargetOpControllerBase::HasOpSettings(const TCHAR* InFunctionName) con
 	return false;
 }
 
+#if WITH_EDITOR
+FIKRetargetCheckAssetReference& UIKRetargetOpControllerBase::OnCheckAssetReference()
+{
+	static FIKRetargetCheckAssetReference CheckAssetReference;
+	return CheckAssetReference;
+}
+
+namespace UE::IKRig::Private
+{
+	using FVisitObjectReference = TFunctionRef<bool(const FSoftObjectPath&, TConstArrayView<const FProperty*>)>;
+
+	static bool VisitChangedObjectReferences(const FProperty& InProperty, const void* InRequested, const void* InCurrent, TArray<const FProperty*>& InOutChain, FVisitObjectReference InVisit);
+
+	// one value of InProperty (one element of a fixed-size array); InOutChain ends with InProperty
+	static bool VisitChangedObjectReferencesInValue(const FProperty& InProperty, const void* InRequested, const void* InCurrent, TArray<const FProperty*>& InOutChain, FVisitObjectReference InVisit)
+	{
+		if (InCurrent && InProperty.Identical(InRequested, InCurrent, PPF_None))
+		{
+			return true;
+		}
+
+		if (const FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(&InProperty))
+		{
+			const FSoftObjectPath Path = SoftObjectProperty->GetPropertyValue(InRequested).ToSoftObjectPath();
+			return Path.IsNull() || InVisit(Path, InOutChain);
+		}
+
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(&InProperty))
+		{
+			const UObject* Object = ObjectProperty->GetObjectPropertyValue(InRequested);
+			return !Object || InVisit(FSoftObjectPath(Object), InOutChain);
+		}
+
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(&InProperty))
+		{
+			for (TFieldIterator<FProperty> FieldIt(StructProperty->Struct); FieldIt; ++FieldIt)
+			{
+				const FProperty* Field = *FieldIt;
+				const void* RequestedField = Field->ContainerPtrToValuePtr<void>(InRequested);
+				const void* CurrentField = InCurrent ? Field->ContainerPtrToValuePtr<void>(InCurrent) : nullptr;
+				if (!VisitChangedObjectReferences(*Field, RequestedField, CurrentField, InOutChain, InVisit))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&InProperty))
+		{
+			FScriptArrayHelper RequestedArray(ArrayProperty, InRequested);
+			for (int32 Index = 0; Index < RequestedArray.Num(); ++Index)
+			{
+				const void* CurrentElement = nullptr;
+				if (InCurrent)
+				{
+					FScriptArrayHelper CurrentArray(ArrayProperty, InCurrent);
+					CurrentElement = CurrentArray.IsValidIndex(Index) ? CurrentArray.GetRawPtr(Index) : nullptr;
+				}
+				if (!VisitChangedObjectReferences(*ArrayProperty->Inner, RequestedArray.GetRawPtr(Index), CurrentElement, InOutChain, InVisit))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		if (const FSetProperty* SetProperty = CastField<FSetProperty>(&InProperty))
+		{
+			FScriptSetHelper RequestedSet(SetProperty, InRequested);
+			for (int32 Index = 0; Index < RequestedSet.GetMaxIndex(); ++Index)
+			{
+				if (!RequestedSet.IsValidIndex(Index))
+				{
+					continue;
+				}
+				const void* RequestedElement = RequestedSet.GetElementPtr(Index);
+				bool bInCurrent = false;
+				if (InCurrent)
+				{
+					FScriptSetHelper CurrentSet(SetProperty, InCurrent);
+					for (int32 CurrentIndex = 0; CurrentIndex < CurrentSet.GetMaxIndex() && !bInCurrent; ++CurrentIndex)
+					{
+						bInCurrent = CurrentSet.IsValidIndex(CurrentIndex) && SetProperty->ElementProp->Identical(RequestedElement, CurrentSet.GetElementPtr(CurrentIndex), PPF_None);
+					}
+				}
+				if (!bInCurrent && !VisitChangedObjectReferences(*SetProperty->ElementProp, RequestedElement, nullptr, InOutChain, InVisit))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		if (const FMapProperty* MapProperty = CastField<FMapProperty>(&InProperty))
+		{
+			FScriptMapHelper RequestedMap(MapProperty, InRequested);
+			for (int32 Index = 0; Index < RequestedMap.GetMaxIndex(); ++Index)
+			{
+				if (!RequestedMap.IsValidIndex(Index))
+				{
+					continue;
+				}
+				const void* RequestedKey = RequestedMap.GetKeyPtr(Index);
+				const void* CurrentKey = nullptr;
+				const void* CurrentValue = nullptr;
+				if (InCurrent)
+				{
+					FScriptMapHelper CurrentMap(MapProperty, InCurrent);
+					for (int32 CurrentIndex = 0; CurrentIndex < CurrentMap.GetMaxIndex() && !CurrentKey; ++CurrentIndex)
+					{
+						if (CurrentMap.IsValidIndex(CurrentIndex) && MapProperty->KeyProp->Identical(RequestedKey, CurrentMap.GetKeyPtr(CurrentIndex), PPF_None))
+						{
+							CurrentKey = CurrentMap.GetKeyPtr(CurrentIndex);
+							CurrentValue = CurrentMap.GetValuePtr(CurrentIndex);
+						}
+					}
+				}
+				if (!VisitChangedObjectReferences(*MapProperty->KeyProp, RequestedKey, CurrentKey, InOutChain, InVisit)
+					|| !VisitChangedObjectReferences(*MapProperty->ValueProp, RequestedMap.GetValuePtr(Index), CurrentValue, InOutChain, InVisit))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
+		return true;
+	}
+
+	// every value of InProperty (all its fixed-size array elements), with InProperty added to the chain
+	static bool VisitChangedObjectReferences(const FProperty& InProperty, const void* InRequested, const void* InCurrent, TArray<const FProperty*>& InOutChain, FVisitObjectReference InVisit)
+	{
+		InOutChain.Push(&InProperty);
+		bool bContinue = true;
+		for (int32 ArrayIndex = 0; ArrayIndex < InProperty.ArrayDim && bContinue; ++ArrayIndex)
+		{
+			const size_t Offset = static_cast<size_t>(InProperty.GetElementSize()) * ArrayIndex;
+			const void* RequestedValue = static_cast<const uint8*>(InRequested) + Offset;
+			const void* CurrentValue = InCurrent ? static_cast<const uint8*>(InCurrent) + Offset : nullptr;
+			bContinue = VisitChangedObjectReferencesInValue(InProperty, RequestedValue, CurrentValue, InOutChain, InVisit);
+		}
+		InOutChain.Pop();
+		return bContinue;
+	}
+}
+
+bool UE::IKRig::ForEachChangedObjectReference(
+	const FProperty& InProperty,
+	const void* InRequested,
+	const void* InCurrent,
+	TFunctionRef<bool(const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain)> InVisit)
+{
+	if (!InRequested)
+	{
+		return true;
+	}
+	TArray<const FProperty*> Chain;
+	return Private::VisitChangedObjectReferences(InProperty, InRequested, InCurrent, Chain, InVisit);
+}
+#endif
+
+bool UIKRetargetOpControllerBase::PassesAssetReferenceCheck(const TCHAR* InFunctionName, const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain) const
+{
+#if WITH_EDITOR
+	const UIKRetargeter* Retargeter = OwningRetargeter.Get();
+	const FIKRetargetCheckAssetReference& CheckAssetReference = OnCheckAssetReference();
+	if (InReferencedAsset.IsNull() || !Retargeter || !CheckAssetReference.IsBound())
+	{
+		return true;
+	}
+
+	FString Refusal;
+	if (CheckAssetReference.Execute(Retargeter, InReferencedAsset, InPropertyChain, Refusal))
+	{
+		return true;
+	}
+
+	UE_LOGF(LogIKRig, Warning, "%ls: %ls", InFunctionName, *Refusal);
+	UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: %s"), InFunctionName, *Refusal));
+	return false;
+#else
+	return true;
+#endif
+}
+
 void UIKRetargetOpControllerBase::ApplySettings(const TCHAR* InFunctionName, const UScriptStruct* InSettingsType, const FIKRetargetOpSettingsBase& InSettings) const
 {
+#if WITH_EDITOR
+	// an asset reference the requested settings change (an op's IK Rig, or one nested deeper such as the FK Chains op's chain mapping) must pass
+	// the asset reference check before anything changes
+	if (OwningRetargeter.IsValid() && OnCheckAssetReference().IsBound())
+	{
+		for (TFieldIterator<FProperty> PropertyIt(InSettingsType); PropertyIt; ++PropertyIt)
+		{
+			const FProperty* Property = *PropertyIt;
+			const void* Requested = Property->ContainerPtrToValuePtr<void>(&InSettings);
+			const void* Current = Property->ContainerPtrToValuePtr<void>(OpSettingsToControl);
+			const bool bPasses = UE::IKRig::ForEachChangedObjectReference(*Property, Requested, Current,
+				[this, InFunctionName](const FSoftObjectPath& InReferencedAsset, TConstArrayView<const FProperty*> InPropertyChain)
+				{
+					return PassesAssetReferenceCheck(InFunctionName, InReferencedAsset, InPropertyChain);
+				});
+			if (!bPasses)
+			{
+				return;
+			}
+		}
+	}
+#endif
+
 	ModifyOwningRetargeter();
 #if WITH_EDITORONLY_DATA
 	// the op's own name is not a setting: a struct built from scratch would set it to None and the op's details panel would lose the op
@@ -217,6 +426,22 @@ bool UIKRetargetOpControllerBase::AssignTargetIKRigToOp(const TCHAR* InFunctionN
 		UE_LOGF(LogIKRig, Warning, "%ls: This controller edits no op in a retargeter, so there is no op to assign the IK Rig to.", InFunctionName);
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: This controller edits no op in a retargeter, so there is no op to assign the IK Rig to. Use a controller from the retargeter controller's GetOpController()."), InFunctionName));
 		return false;
+	}
+
+	// the op's own target IK Rig is in its settings; the IK Rig the op already has is not checked again
+	if (InIKRig != Op->GetCustomTargetIKRig())
+	{
+		const UScriptStruct* SettingsType = Op->GetSettingsType();
+		const FProperty* IKRigProperty = SettingsType ? SettingsType->FindPropertyByName(TEXT("IKRigAsset")) : nullptr;
+		TArray<const FProperty*, TInlineAllocator<1>> PropertyChain;
+		if (IKRigProperty)
+		{
+			PropertyChain.Add(IKRigProperty);
+		}
+		if (!PassesAssetReferenceCheck(InFunctionName, FSoftObjectPath(InIKRig), PropertyChain))
+		{
+			return false;
+		}
 	}
 
 	ModifyOwningRetargeter();

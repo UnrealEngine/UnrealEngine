@@ -380,6 +380,8 @@ public:
 	/* Set the op settings. Input is a custom struct type for this op.
 	 * Applies every setting the op takes while it runs, and raises a script error naming any requested setting it could not apply (a chain entry
 	 * for a chain the op does not have, or a field that has its own function on this controller); the other settings are still applied.
+	 * In the editor, it raises a script error, and changes nothing, if the settings change the op's IK Rig, or an IK Rig of its ChainMapping, to one
+	 * the editor's asset reference filter does not let the retargeter reference (references the settings keep are not checked).
 	 * On a controller from a retarget profile it applies the same settings and reports nothing.
 	 * @param InSettings a FIKRetargetFKChainsOpSettings struct containing all the settings to apply to this op */
 	UFUNCTION(BlueprintCallable, Category = Settings)
