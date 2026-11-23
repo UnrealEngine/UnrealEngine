@@ -6,12 +6,11 @@ public class SymsLibDump : ModuleRules
 {
 	public SymsLibDump(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicIncludePathModuleNames.Add("Launch");
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"ApplicationCore",
 				"Core",
+				"MainLoop",
 				"Projects",
 				"SymsLib",
 			}

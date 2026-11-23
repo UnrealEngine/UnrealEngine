@@ -2,19 +2,23 @@
 
 
 #include "BenchmarkTool.h"
+#include "Async/Async.h"
 #include "Memory/MemoryArena.h"
 
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
+#include "Misc/CommandLine.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include <locale.h>
 #include <iterator>
 #include <atomic>
+#include "MainLoopSteps.inl"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBenchmarkTool, Log, All);
 
-IMPLEMENT_APPLICATION(BenchmarkTool, "BenchTool");
+IMPLEMENT_PROGRAM_MODULE(BenchmarkTool, "BenchTool");
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -230,7 +234,7 @@ public:
 		for (BenchmarkReporter::Run& Line : RunResults)
 		{
 			UE_LOGF(LogBenchmarkTool, Display, 
-				"%-30ls %10ld iterations took %5ld ms (%f us/iteration)",
+				"%-30ls %10lld iterations took %5llu ms (%f us/iteration)",
 				*Line.Name,
 				Line.IterationCount,
 				(uint64)Line.DurationMs,
@@ -742,10 +746,16 @@ UE_BENCHMARK(BM_Scheduling_ThreadPoolLowLevelWrapperOverhead)->Iterations(100000
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	GEngineLoop.PreInit(ArgC, ArgV);
-	BenchmarkRegistry::Get().RunBenchmarks();
+	using namespace UE::MainLoop;
 
-	FEngineLoop::AppPreExit();
-	FEngineLoop::AppExit();
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr));
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
+	{
+		return Context.GetExitCode();
+	}
+
+	BenchmarkRegistry::Get().RunBenchmarks();
 	return 0;
 }

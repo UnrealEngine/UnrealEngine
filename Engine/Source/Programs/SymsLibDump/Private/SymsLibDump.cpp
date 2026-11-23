@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "SymsLibDumpLog.h"
-#include "LaunchEngineLoop.h"   // GEngineLoop
 
 #include "Algo/ForEach.h"
 #include "Async/MappedFileHandle.h"
@@ -10,10 +9,13 @@
 #include "HAL/PlatformCrashContext.h"
 #include "HAL/PlatformFileManager.h"
 #include "Hash/CityHash.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/Archive.h"
 #include "Templates/UniquePtr.h"
-
-#include "RequiredProgramMainCPPInclude.h" // required for ue programs
 
 #include <atomic>
 
@@ -25,10 +27,11 @@
 #if SUPPORTS_CXXABI_DEMANGLE
 #include <cxxabi.h> // for demangling
 #endif
+#include "MainLoopSteps.inl"
 
 DEFINE_LOG_CATEGORY(LogSymsLibDump);
 
-IMPLEMENT_APPLICATION(SymsLibDump, "SymsLibDump");
+IMPLEMENT_PROGRAM_MODULE(SymsLibDump, "SymsLibDump");
 
 namespace
 {
@@ -686,13 +689,15 @@ namespace
 		FPlatformCrashContext::SetHandler(nullptr);
 		FPlatformMisc::SetGracefulTerminationHandler();
 
-		GEngineLoop.PreInit(*CommandLine);
+		using namespace UE::MainLoop;
 
-		ON_SCOPE_EXIT
+		FContext Context(CommandLine);
+		FLoop Loop(Context);
+		AddProgramSteps(Loop);
+		if (!Loop.Init())
 		{
-			FEngineLoop::AppPreExit();
-			FEngineLoop::AppExit();
-		};
+			return Context.GetExitCode();
+		}
 
 		FString BinaryFile;
 		FString OutputFile;

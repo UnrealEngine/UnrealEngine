@@ -8,9 +8,9 @@
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
 #include "Misc/FileHelper.h"
+#include "Modules/ModuleManager.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "RequiredProgramMainCPPInclude.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
@@ -71,7 +71,7 @@ namespace
 	}
 }
 
-IMPLEMENT_APPLICATION(TraceQuery, "TraceQuery");
+IMPLEMENT_PROGRAM_MODULE(TraceQuery, "TraceQuery");
 
 #include "RegionAnalyzer.h"
 

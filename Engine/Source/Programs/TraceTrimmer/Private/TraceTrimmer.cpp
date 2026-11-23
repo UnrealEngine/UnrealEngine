@@ -7,7 +7,8 @@
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/CommandLine.h"
-#include "RequiredProgramMainCPPInclude.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
 
 #include "Io.h"
@@ -25,7 +26,7 @@
 
 DEFINE_LOG_CATEGORY(LogTraceTrimmer);
 
-IMPLEMENT_APPLICATION(TraceTrimmer, "TraceTrimmer");
+IMPLEMENT_PROGRAM_MODULE(TraceTrimmer, "TraceTrimmer");
 
 #ifndef TRACE_TRIMMER_HAS_TRACE_WRITER_TESTS
 #define TRACE_TRIMMER_HAS_TRACE_WRITER_TESTS 1

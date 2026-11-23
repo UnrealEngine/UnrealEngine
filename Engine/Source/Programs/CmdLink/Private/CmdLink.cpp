@@ -3,11 +3,10 @@
 #include <iostream>
 
 #include "Core.h"
+#include "Modules/ModuleManager.h"
 #include "Windows/WindowsPlatformNamedPipe.h"
 
-#include "RequiredProgramMainCPPInclude.h"
-
-IMPLEMENT_APPLICATION(CmdLink, "CmdLink")
+IMPLEMENT_PROGRAM_MODULE(CmdLink, "CmdLink")
 
 enum EErrorMessage
 {

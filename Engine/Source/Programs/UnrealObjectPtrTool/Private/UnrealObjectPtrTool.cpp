@@ -2,19 +2,23 @@
 
 
 #include "CoreMinimal.h"
-#include "RequiredProgramMainCPPInclude.h"
 #include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Logging/LogMacros.h"
+#include "Misc/CommandLine.h"
 #include "Misc/CString.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/StringBuilder.h"
+#include "Modules/ModuleManager.h"
 #include "String/LexFromString.h"
+#include "MainLoopSteps.inl"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUnrealObjectPtrTool, Log, All);
 
-IMPLEMENT_APPLICATION(UnrealObjectPtrTool, "UnrealObjectPtrTool");
+IMPLEMENT_PROGRAM_MODULE(UnrealObjectPtrTool, "UnrealObjectPtrTool");
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -597,16 +601,16 @@ FString FPointerUpgrader::PerformReverseTypenameUpgrade(const FString& TypeName)
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
-	FTaskTagScope Scope(ETaskTag::EGameThread);
-	FString CmdLine = FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr);
-	GEngineLoop.PreInit(*CmdLine);
+	using namespace UE::MainLoop;
 
-	// Make sure the engine is properly cleaned up whenever we exit this function
-	ON_SCOPE_EXIT
+	FContext Context(FCommandLine::BuildFromArgV(nullptr, ArgC, ArgV, nullptr));
+	const FString& CmdLine = Context.CommandLine;
+	FLoop Loop(Context);
+	AddProgramSteps(Loop);
+	if (!Loop.Init())
 	{
-		FEngineLoop::AppPreExit();
-		FEngineLoop::AppExit();
-	};
+		return Context.GetExitCode();
+	}
 
 	FString UHTLogFilename;
 	if (CmdLine.Len() && **CmdLine != TEXT('-'))
