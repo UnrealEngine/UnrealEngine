@@ -106,6 +106,10 @@ struct FPluginToolsetInfo
 
 	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
 	FString MountedAssetPath;
+
+	/** Whether the plugin only groups other plugins: it has no code and no game feature content of its own. */
+	UPROPERTY(BlueprintReadOnly, Category = "PluginToolset")
+	bool bIsRootPlugin = false;
 };
 
 /// A single dependency entry from a plugin's Plugins array.
@@ -198,7 +202,7 @@ public:
 
 	/**
 	 * Gets metadata for a discovered plugin, including description, version, base directory,
-	 * content directory, descriptor path, and mounted asset path.
+	 * content directory, descriptor path, mounted asset path, and whether it is a root plugin.
 	 * @param PluginName The name of the plugin.
 	 * @return Metadata for the plugin.
 	 */
@@ -216,10 +220,12 @@ public:
 	/**
 	 * Returns the dependency entries from a plugin's Plugins array in its .uplugin file.
 	 * @param PluginName The name of the plugin.
+	 * @param bEffectiveOnly Whether to return only the entries in effect in this editor: enabled, applying to its
+	 *        platform, configuration and target, and naming an enabled plugin.
 	 * @return Array of dependency entries declared in the plugin's .uplugin file.
 	 */
 	UFUNCTION(meta=(AICallable, AIAccessMode = "Read"), Category = "PluginToolset")
-	static TArray<FPluginDependencyToolsetInfo> GetPluginDependencies(const FString& PluginName);
+	static TArray<FPluginDependencyToolsetInfo> GetPluginDependencies(const FString& PluginName, bool bEffectiveOnly = false);
 
 	/**
 	 * Returns the names of all discovered plugins that declare a dependency on the given plugin.
