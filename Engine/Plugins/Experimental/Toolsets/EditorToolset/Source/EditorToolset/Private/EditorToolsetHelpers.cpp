@@ -5,6 +5,7 @@
 #include "AsyncFunctionResult/AsyncFunctionResultUtils.h"
 #include "BlueprintEditorLibrary.h"
 #include "Components/ActorComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Dom/JsonObject.h"
 #include "Engine/Blueprint.h"
@@ -129,6 +130,91 @@ namespace UE::EditorToolset
 		return false;
 	}
 
+	namespace
+	{
+		bool IsRegisteredActor(const AActor* Actor)
+		{
+			const USceneComponent* Root = Actor->GetRootComponent();
+			return !Root || Root->IsRegistered();
+		}
+
+		// Recomputes Component's world transform from its stored relative transform, after those of its
+		// unregistered attach ancestors, skipping any already in Updated. Within one call it is always
+		// recomputed rather than conditionally: an unregistered parent has no AttachChildren to push its
+		// own changes down to this one, so a flag set by an earlier call may be stale.
+		void UpdateUnregisteredWorldTransform(USceneComponent* Component, TSet<USceneComponent*>& Updated)
+		{
+			TArray<USceneComponent*, TInlineAllocator<8>> Chain;
+			for (USceneComponent* Current = Component;
+				Current && !Current->IsRegistered() && !Updated.Contains(Current);
+				Current = Current->GetAttachParent())
+			{
+				Chain.Add(Current);
+			}
+			for (int32 Index = Chain.Num() - 1; Index >= 0; --Index)
+			{
+				Chain[Index]->UpdateComponentToWorld();
+				Updated.Add(Chain[Index]);
+			}
+		}
+	}
+
+	// The engine only computes a component's world transform and bounds when it registers, so until then
+	// they read as identity and world-space writes are computed against identity. That is the state of an
+	// actor loaded without its level being opened. UpdateComponentToWorld computes them from the stored
+	// relative transforms; on an unregistered component it creates or updates no render, physics or
+	// navigation state, and only the editor's component-transform-changed event fires. A socket on an
+	// unregistered skinned mesh resolves relative to the world origin, because bone poses only exist once
+	// the mesh registers.
+	void ReconcileWorldTransform(UObject* Object)
+	{
+		UActorComponent* Component = Cast<UActorComponent>(Object);
+		AActor* Actor = Component ? Component->GetOwner() : Cast<AActor>(Object);
+		if (!Actor || Actor->IsTemplate())
+		{
+			return;
+		}
+		TSet<USceneComponent*> Updated;
+		if (!IsRegisteredActor(Actor))
+		{
+			Actor->ForEachComponent<USceneComponent>(false, [&Updated](USceneComponent* SceneComponent)
+			{
+				UpdateUnregisteredWorldTransform(SceneComponent, Updated);
+			});
+		}
+		else if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
+		{
+			UpdateUnregisteredWorldTransform(SceneComponent, Updated);
+		}
+	}
+
+	FBox GetActorBounds(AActor* Actor)
+	{
+		FVector Origin;
+		FVector Extent;
+		if (IsRegisteredActor(Actor))
+		{
+			// Virtual: some actors (e.g. groups) report bounds that are not their components'.
+			Actor->GetActorBounds(false, Origin, Extent);
+			return FBox(Origin - Extent, Origin + Extent);
+		}
+		ReconcileWorldTransform(Actor);
+		// AActor::GetComponentsBoundingBox counts registered components only; count the ones that opening
+		// the level would register. Components that registration itself creates (e.g. an empty actor's
+		// editor sprite) and GetActorBounds overrides are not seen.
+		FBox Box(ForceInit);
+		Actor->ForEachComponent<UPrimitiveComponent>(false, [&Box](const UPrimitiveComponent* Primitive)
+		{
+			if (Primitive->bAutoRegister)
+			{
+				Box += Primitive->Bounds.GetBox();
+			}
+		});
+		// The same shape as AActor::GetActorBounds, which reports no components as a point at the origin.
+		Box.GetCenterAndExtents(Origin, Extent);
+		return FBox(Origin - Extent, Origin + Extent);
+	}
+
 	void SetActorTransform(AActor* Actor, const FTransform& Xform, bool bWorldSpace)
 	{
 		if (!Actor)
@@ -139,6 +225,10 @@ namespace UE::EditorToolset
 		if (!RequireEditable(Actor))
 		{
 			return;
+		}
+		if (bWorldSpace)
+		{
+			ReconcileWorldTransform(Actor);
 		}
 		UBlueprint* Blueprint = UBlueprintEditorLibrary::GetBlueprintAsset(Actor->GetOuter());
 		if (Blueprint)
