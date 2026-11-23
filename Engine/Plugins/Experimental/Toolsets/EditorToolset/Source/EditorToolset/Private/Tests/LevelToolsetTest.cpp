@@ -792,6 +792,312 @@ void FLevelToolsetSpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetLevelInstanceLevel"), [this]()
+	{
+		It(TEXT("returns the level a loaded level instance places"), [this]()
+		{
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("LevelSub"));
+			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("LevelWorking"));
+			Les()->NewLevel(SubLevelPath);
+			Les()->NewLevel(WorkingLevelPath);
+			ALevelInstance* LevelInstance = CreateLoadedLevelInstance(SubLevelPath, TEXT("LevelLI"), FTransform());
+			if (!TestNotNull(TEXT("Level instance created"), LevelInstance))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(LevelInstance));
+
+			FActorSearchFilter Filter;
+			Filter.Name = TEXT("LevelLI");
+			const TArray<FActorDesc> Descs = ULevelToolset::FindActors(Filter);
+			const FActorDesc* Desc = Descs.FindByPredicate([LevelInstance](const FActorDesc& Candidate)
+			{
+				return Candidate.InstanceGuid == LevelInstance->GetActorInstanceGuid();
+			});
+			if (TestNotNull(TEXT("Level instance found"), Desc))
+			{
+				TestEqual(TEXT("The level instance's level"), ULevelToolset::GetLevelInstanceLevel(*Desc), SubLevelPath);
+			}
+		});
+
+		It(TEXT("returns the level a level instance saved in another level places"), [this]()
+		{
+			const FString SourcePath = Sandbox->Folder() + TEXT("/LevelOfSavedSource");
+			const FString WorkingPath = Sandbox->Folder() + TEXT("/LevelOfSavedWorking");
+			if (!TestTrue(TEXT("Source level saved"), CreateSavedWPLevelWithActor(SourcePath, TEXT("SavedInner")))
+				|| !TestTrue(TEXT("Level instance placed"), PlaceLevelInstances(SourcePath, WorkingPath, 1)))
+			{
+				return;
+			}
+			// Another level is open, so the level instance is neither loaded nor in the editor world. The spec's
+			// references to the level instance would keep the closed world alive.
+			SpawnedActors.Reset();
+			Les()->NewLevel(Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("LevelOfSavedOther")));
+
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = WorkingPath;
+			const TArray<FActorDesc> Descs = ULevelToolset::FindActors(Filter);
+			const FActorDesc* Placed = Descs.FindByPredicate(
+				[](const FActorDesc& Desc) { return Desc.Label == FName(TEXT("PlacedLI0")); });
+			if (TestNotNull(TEXT("Level instance found"), Placed))
+			{
+				TestEqual(TEXT("Places the source level"), ULevelToolset::GetLevelInstanceLevel(*Placed), SourcePath);
+			}
+		});
+
+		It(TEXT("returns the level an unloaded level instance in the open level places"), [this]()
+		{
+			// Loading or unloading actors through a loader adapter can log this environment-specific, non-fatal error
+			AddExpectedErrorPlain(TEXT("Failed to open database"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("UnloadedLevelSub"));
+			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("UnloadedLevelWorking"));
+			const FString Label = FTestAssetSandbox::UniqueName(TEXT("UnloadedLevelLI"));
+			if (!TestTrue(TEXT("Sub-level saved"), CreateSavedWPLevelWithActor(SubLevelPath, TEXT("UnloadedLevelInner"))))
+			{
+				return;
+			}
+			Les()->NewLevel(WorkingLevelPath, /*bWorldPartition=*/true);
+			// Far from the origin, so editor streaming doesn't keep the level instance actor loaded
+			ALevelInstance* LevelInstance = CreateLoadedLevelInstance(SubLevelPath, Label, FTransform(FVector(5000000, 5000000, 0)));
+			if (!TestNotNull(TEXT("Level instance created"), LevelInstance))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(LevelInstance));
+			Les()->SaveCurrentLevel();
+
+			// Reopening a World Partition world leaves an actor this far from the origin unloaded. The spec's reference
+			// would keep the level instance actor alive.
+			const FGuid InstanceGuid = LevelInstance->GetActorInstanceGuid();
+			SpawnedActors.Reset();
+			Les()->LoadLevel(SubLevelPath);
+			Les()->LoadLevel(WorkingLevelPath);
+			WaitForAllThen({}, [this, Label, SubLevelPath, InstanceGuid]()
+			{
+				if (IsActorLoaded(InstanceGuid))
+				{
+					AddWarning(TEXT("Skipped: WP editor streaming kept the level instance actor loaded; cannot exercise the unloaded path."));
+					return;
+				}
+				FActorSearchFilter Filter;
+				Filter.Name = Label;
+
+				// Only the editor world's descriptor describes the level instance now, since its actor is unloaded
+				const TArray<FActorDesc> Unloaded = ULevelToolset::FindActors(Filter);
+				if (TestEqual(TEXT("Unloaded level instance found through its descriptor"), Unloaded.Num(), 1))
+				{
+					TestEqual(TEXT("Places the sub-level"), ULevelToolset::GetLevelInstanceLevel(Unloaded[0]), SubLevelPath);
+				}
+			});
+		});
+
+		It(TEXT("returns the level an unloaded level instance that streams its level places"), [this]()
+		{
+			// Loading or unloading actors through a loader adapter can log this environment-specific, non-fatal error
+			AddExpectedErrorPlain(TEXT("Failed to open database"), EAutomationExpectedErrorFlags::Contains, -1);
+			const FString SubLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("StreamedLevelSub"));
+			const FString WorkingLevelPath = Sandbox->Folder() + TEXT("/") + FTestAssetSandbox::UniqueName(TEXT("StreamedLevelWorking"));
+			const FString Label = FTestAssetSandbox::UniqueName(TEXT("StreamedLevelLI"));
+			if (!TestTrue(TEXT("Sub-level saved"), CreateSavedWPLevelWithActor(SubLevelPath, TEXT("StreamedLevelInner"))))
+			{
+				return;
+			}
+			Les()->NewLevel(WorkingLevelPath, /*bWorldPartition=*/true);
+			// Far from the origin, so editor streaming doesn't keep the level instance actor loaded. Streaming its level
+			// leaves it without a child container, so only its own descriptor in the editor world names its level.
+			ALevelInstance* LevelInstance = CreateLoadedLevelInstance(SubLevelPath, Label, FTransform(FVector(5000000, 5000000, 0)),
+				ELevelInstanceRuntimeBehavior::LevelStreaming);
+			if (!TestNotNull(TEXT("Level instance created"), LevelInstance))
+			{
+				return;
+			}
+			SpawnedActors.Add(TStrongObjectPtr<AActor>(LevelInstance));
+			Les()->SaveCurrentLevel();
+
+			// Reopening a World Partition world leaves an actor this far from the origin unloaded. The spec's reference
+			// would keep the level instance actor alive.
+			const FGuid InstanceGuid = LevelInstance->GetActorInstanceGuid();
+			SpawnedActors.Reset();
+			Les()->LoadLevel(SubLevelPath);
+			Les()->LoadLevel(WorkingLevelPath);
+			WaitForAllThen({}, [this, Label, SubLevelPath, InstanceGuid]()
+			{
+				if (IsActorLoaded(InstanceGuid))
+				{
+					AddWarning(TEXT("Skipped: WP editor streaming kept the level instance actor loaded; cannot exercise the unloaded path."));
+					return;
+				}
+				FActorSearchFilter Filter;
+				Filter.Name = Label;
+
+				const TArray<FActorDesc> Unloaded = ULevelToolset::FindActors(Filter);
+				if (!TestEqual(TEXT("Unloaded level instance found through its descriptor"), Unloaded.Num(), 1))
+				{
+					return;
+				}
+				TestEqual(TEXT("Places the sub-level"), ULevelToolset::GetLevelInstanceLevel(Unloaded[0]), SubLevelPath);
+				// Without a package, the asset registry can't find the saved descriptor, so the editor world's must answer.
+				FActorDesc WithoutPackage = Unloaded[0];
+				WithoutPackage.ActorPackage = NAME_None;
+				TestEqual(TEXT("Places the sub-level without a package"), ULevelToolset::GetLevelInstanceLevel(WithoutPackage), SubLevelPath);
+			});
+		});
+
+		It(TEXT("raises for an actor that isn't a level instance"), [this]()
+		{
+			FActorDesc Plain;
+			Plain.NativeClass = AActor::StaticClass();
+			Plain.Label = FName(TEXT("Plain"));
+			const FString Error = CaptureError([&Plain]() { ULevelToolset::GetLevelInstanceLevel(Plain); });
+			TestTrue(TEXT("Raised"), Error.Contains(TEXT("not a level instance")));
+		});
+	});
+
+	Describe(TEXT("FindActors in a saved level"), [this]()
+	{
+		It(TEXT("lists the level's own saved actors, not those of the levels it places"), [this]()
+		{
+			const FString SourcePath = Sandbox->Folder() + TEXT("/SavedActorsSource");
+			const FString WorkingPath = Sandbox->Folder() + TEXT("/SavedActorsWorking");
+			if (!TestTrue(TEXT("Source level saved"), CreateSavedWPLevelWithActor(SourcePath, TEXT("SavedInner")))
+				|| !TestTrue(TEXT("Level instance placed"), PlaceLevelInstances(SourcePath, WorkingPath, 1)))
+			{
+				return;
+			}
+
+			FActorSearchFilter SourceFilter;
+			SourceFilter.LevelPackage = SourcePath;
+			const TArray<FActorDesc> SourceActors = ULevelToolset::FindActors(SourceFilter);
+			const FActorDesc* Inner = SourceActors.FindByPredicate(
+				[](const FActorDesc& Desc) { return Desc.Label == FName(TEXT("SavedInner")); });
+			if (TestNotNull(TEXT("Source actor listed"), Inner))
+			{
+				TestTrue(TEXT("Has a guid"), Inner->Guid.IsValid());
+				TestFalse(TEXT("Not editor-only"), Inner->bActorIsEditorOnly);
+				TestTrue(TEXT("Saved in an actor package"), Inner->ActorPackage.ToString().Contains(TEXT("__ExternalActors__")));
+				TestTrue(TEXT("Not inside a level instance"),
+					Inner->ParentInstanceGuid.IsSet() && !Inner->ParentInstanceGuid.GetValue().IsValid());
+			}
+
+			FActorSearchFilter WorkingFilter;
+			WorkingFilter.LevelPackage = WorkingPath;
+			const TArray<FActorDesc> WorkingActors = ULevelToolset::FindActors(WorkingFilter);
+			TestTrue(TEXT("Lists the level instance"), WorkingActors.ContainsByPredicate(
+				[](const FActorDesc& Desc) { return Desc.Label == FName(TEXT("PlacedLI0")); }));
+			TestFalse(TEXT("Leaves out the level instance's own actors"), WorkingActors.ContainsByPredicate(
+				[](const FActorDesc& Desc) { return Desc.Label == FName(TEXT("SavedInner")); }));
+
+			FActorSearchFilter NamedFilter = SourceFilter;
+			NamedFilter.Name = TEXT("NoActorHasThisName");
+			TestTrue(TEXT("Applies the other descriptor filters"), ULevelToolset::FindActors(NamedFilter).IsEmpty());
+		});
+
+		It(TEXT("lists the same actors for the level's object path as for its package path"), [this]()
+		{
+			const FString LevelPath = Sandbox->Folder() + TEXT("/SavedActorsObjectPath");
+			if (!TestTrue(TEXT("Level saved"), CreateSavedWPLevelWithActor(LevelPath, TEXT("SavedByObjectPath"))))
+			{
+				return;
+			}
+
+			FActorSearchFilter PackageFilter;
+			PackageFilter.LevelPackage = LevelPath;
+			FActorSearchFilter ObjectFilter;
+			ObjectFilter.LevelPackage = LevelPath + TEXT(".") + FPackageName::GetShortName(LevelPath);
+			TSet<FGuid> PackageGuids;
+			for (const FActorDesc& Desc : ULevelToolset::FindActors(PackageFilter))
+			{
+				PackageGuids.Add(Desc.Guid);
+			}
+			TSet<FGuid> ObjectGuids;
+			for (const FActorDesc& Desc : ULevelToolset::FindActors(ObjectFilter))
+			{
+				ObjectGuids.Add(Desc.Guid);
+			}
+			TestFalse(TEXT("The package path lists actors"), PackageGuids.IsEmpty());
+			TestTrue(TEXT("Same actors"),
+				PackageGuids.Num() == ObjectGuids.Num() && PackageGuids.Includes(ObjectGuids));
+		});
+
+		It(TEXT("raises as not a saved level when the level sits in a hidden folder"), [this]()
+		{
+			const FString Folder = Sandbox->UniqueSubfolder(TEXT("HiddenSavedLevel"));
+			const FString LevelPath = Folder / TEXT("HiddenSavedLevel");
+			if (!TestTrue(TEXT("Level saved"), CreateSavedWPLevelWithActor(LevelPath, TEXT("SavedInHiddenFolder"))))
+			{
+				return;
+			}
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = LevelPath;
+			TestFalse(TEXT("Visible before hiding"), ULevelToolset::FindActors(Filter).IsEmpty());
+			FScopedHiddenFolder HiddenFolder(Folder);
+			const FString Error = CaptureError([&Filter]() { ULevelToolset::FindActors(Filter); });
+			TestTrue(TEXT("Raises as not a saved level"), Error.Contains(TEXT("isn't a saved level")));
+		});
+
+		It(TEXT("raises for a level that isn't saved"), [this]()
+		{
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = TEXT("/Game/LevelToolsetSpecNoSuchLevel");
+			const FString Error = CaptureError([&Filter]() { ULevelToolset::FindActors(Filter); });
+			TestTrue(TEXT("Raised"), Error.Contains(TEXT("isn't a saved level")));
+		});
+
+		It(TEXT("raises for a saved package that isn't a level using external actors"), [this]()
+		{
+			const FString CubePackage = TEXT("/Engine/BasicShapes/Cube");
+			if (!FPackageName::DoesPackageExist(CubePackage))
+			{
+				AddInfo(TEXT("Skipped: /Engine/BasicShapes/Cube not found."));
+				return;
+			}
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = CubePackage;
+			const FString Error = CaptureError([&Filter]() { ULevelToolset::FindActors(Filter); });
+			TestTrue(TEXT("Raised"), Error.Contains(TEXT("isn't a saved level that uses external actors")));
+		});
+
+		It(TEXT("raises when combined with a filter that needs loaded actors"), [this]()
+		{
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = TEXT("/Game/LevelToolsetSpecNoSuchLevel");
+			Filter.Tag = TEXT("SomeTag");
+			const FString Error = CaptureError([&Filter]() { ULevelToolset::FindActors(Filter); });
+			TestTrue(TEXT("Raised"), Error.Contains(TEXT("can't be combined")));
+
+			FActorSearchFilter LoadedOnlyFilter;
+			LoadedOnlyFilter.LevelPackage = TEXT("/Game/LevelToolsetSpecNoSuchLevel");
+			LoadedOnlyFilter.bLoadedOnly = true;
+			const FString LoadedOnlyError = CaptureError([&LoadedOnlyFilter]() { ULevelToolset::FindActors(LoadedOnlyFilter); });
+			TestTrue(TEXT("Raised with bLoadedOnly"), LoadedOnlyError.Contains(TEXT("can't be combined")));
+
+			FActorSearchFilter CollisionFilter;
+			CollisionFilter.LevelPackage = TEXT("/Game/LevelToolsetSpecNoSuchLevel");
+			CollisionFilter.CollisionChannels = ULevelToolset::GetCollisionChannels();
+			const FString CollisionError = CaptureError([&CollisionFilter]() { ULevelToolset::FindActors(CollisionFilter); });
+			TestTrue(TEXT("Raised with CollisionChannels"), CollisionError.Contains(TEXT("can't be combined")));
+
+			AActor* Root = SpawnTestActor();
+			if (!TestNotNull(TEXT("Root spawned"), Root))
+			{
+				return;
+			}
+			FActorSearchFilter RootFilter;
+			RootFilter.LevelPackage = TEXT("/Game/LevelToolsetSpecNoSuchLevel");
+			RootFilter.Root = Root;
+			const FString RootError = CaptureError([&RootFilter]() { ULevelToolset::FindActors(RootFilter); });
+			TestTrue(TEXT("Raised with Root"), RootError.Contains(TEXT("can't be combined")));
+		});
+
+		It(TEXT("raises as not a saved level for a path of NAME_SIZE characters or more"), [this]()
+		{
+			FActorSearchFilter Filter;
+			Filter.LevelPackage = TEXT("/Game/") + FString::ChrN(NAME_SIZE, TEXT('a'));
+			const FString Error = CaptureError([&Filter]() { ULevelToolset::FindActors(Filter); });
+			TestTrue(TEXT("Raised"), Error.Contains(TEXT("isn't a saved level")));
+		});
+	});
+
 	Describe(TEXT("Diff"), [this]()
 	{
 		It(TEXT("diffing a scene against itself is empty"), [this]()
@@ -3479,6 +3785,11 @@ void FLevelToolsetSpec::Define()
 			TestEqual(TEXT("CollisionChannels filter restricts to loaded actors, excluding it"),
 				ULevelToolset::FindActors(ChannelFilter).Num(), 0);
 
+			FActorSearchFilter LoadedOnlyFilter;
+			LoadedOnlyFilter.Name = TEXT("UnloadedTestActor");
+			LoadedOnlyFilter.bLoadedOnly = true;
+			TestEqual(TEXT("bLoadedOnly excludes it"), ULevelToolset::FindActors(LoadedOnlyFilter).Num(), 0);
+
 			TestTrue(TEXT("Its folder is discoverable"), FindFolder(TEXT("Unloaded/Folder")).IsSet());
 			TSet<FString> FolderPaths;
 			for (const FActorDesc& Desc : ULevelToolset::GetActorsInFolder(TEXT("Unloaded/Folder"))) { FolderPaths.Add(Desc.ActorPath.ToString()); }
@@ -3490,6 +3801,7 @@ void FLevelToolsetSpec::Define()
 				TestEqual(TEXT("Label matches"), Loaded[0]->GetActorLabel(), FString(TEXT("UnloadedTestActor")));
 			}
 			TestNotNull(TEXT("Resolvable after load"), FindObject<AActor>(nullptr, *Path));
+			TestEqual(TEXT("bLoadedOnly finds it once loaded"), ULevelToolset::FindActors(LoadedOnlyFilter).Num(), 1);
 			UnloadActors(Found);
 			TestNull(TEXT("Gone again after unload"), FindObject<AActor>(nullptr, *Path));
 		});
@@ -3591,6 +3903,7 @@ void FLevelToolsetSpec::Define()
 				GET_FUNCTION_NAME_CHECKED(ULevelToolset, UnloadLevelInstance),
 				GET_FUNCTION_NAME_CHECKED(ULevelToolset, IsLevelInstanceLoaded),
 				GET_FUNCTION_NAME_CHECKED(ULevelToolset, GetParentLevelInstance),
+				GET_FUNCTION_NAME_CHECKED(ULevelToolset, GetLevelInstanceLevel),
 			};
 			TestEqual(TEXT("Restricted provider hides exactly the expected set"), Hidden.Num(), Expected.Num());
 			for (const FName& Name : Expected)
