@@ -134,7 +134,7 @@ namespace UE::Navigation::Rewind
 		{
 			if (Event.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
-				DownPosition = Event.GetScreenSpacePosition();
+				DownPosition = FVector2D(Event.GetScreenSpacePosition());
 				AccumulatedPosition = DownPosition;
 				bTracking = true;
 				bDragged = false;
@@ -148,9 +148,9 @@ namespace UE::Navigation::Rewind
 			if (bTracking)
 			{
 				// Raw input keeps the screen position parked while the camera moves.
-				AccumulatedPosition += Event.GetCursorDelta();
+				AccumulatedPosition += FVector2D(Event.GetCursorDelta());
 				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, AccumulatedPosition)
-					|| !SNavigationViewportOverlay::IsPinClick(DownPosition, Event.GetScreenSpacePosition());
+					|| !SNavigationViewportOverlay::IsPinClick(DownPosition, FVector2D(Event.GetScreenSpacePosition()));
 			}
 
 			return false;
@@ -160,7 +160,7 @@ namespace UE::Navigation::Rewind
 			if (Event.GetEffectingButton() == EKeys::LeftMouseButton && bTracking)
 			{
 				bTracking = false;
-				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, Event.GetScreenSpacePosition());
+				bDragged |= !SNavigationViewportOverlay::IsPinClick(DownPosition, FVector2D(Event.GetScreenSpacePosition()));
 				OnMouseUp(Event, bDragged);
 			}
 
@@ -883,7 +883,7 @@ void SNavigationViewportOverlay::Construct(const FArguments& Arguments)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f)[Tabs]
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
-						SAssignNew(CardScroll, SScrollBox).ScrollBarThickness(FVector2D(9.f, 9.f))
+						SAssignNew(CardScroll, SScrollBox).ScrollBarThickness(FVector2f(9.f, 9.f))
 						+ SScrollBox::Slot().Padding(0.f, 2.f).HAlign(HAlign_Left)
 						[
 							SNew(SBox).WidthOverride_Lambda([this]()
@@ -1154,9 +1154,9 @@ void SNavigationViewportOverlay::BeginCardInput(const FPointerEvent& Event)
 		bHoverMouseCaptured = ActiveViewport->HasMouseCapture();
 		bHoverCursorVisible = Controller ? Controller->ShouldShowMouseCursor() : ActiveViewport->IsCursorVisible();
 		const FGeometry& Geometry = Widget->GetCachedGeometry();
-		const FVector2D LocalSize = Geometry.GetLocalSize();
+		const FVector2D LocalSize(Geometry.GetLocalSize());
 		const FIntPoint Size = ActiveViewport->GetSizeXY();
-		const FVector2D Local = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
+		const FVector2D Local(Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition()));
 		if (LocalSize.X > 0. && LocalSize.Y > 0.
 			&& IsPinInputOverViewport(Event, bHoverMouseCaptured && !bHoverCursorVisible))
 		{
@@ -1186,7 +1186,7 @@ void SNavigationViewportOverlay::BeginCardInput(const FPointerEvent& Event)
 		PinMouseDown.RayOrigin = HoverRayOrigin;
 		PinMouseDown.RayDirection = HoverRayDirection;
 		PinMouseDown.ViewportSize = HoverViewportSize;
-		PinMouseDown.ScreenPosition = Event.GetScreenSpacePosition();
+		PinMouseDown.ScreenPosition = FVector2D(Event.GetScreenSpacePosition());
 		PinMouseDown.Geometry = GetTickSpaceGeometry();
 		PinMouseDown.bCrosshair = bHoverCrosshair;
 		PinMouseDown.bPlayerView = bHoverPlayerView;
@@ -1365,8 +1365,8 @@ void SNavigationViewportOverlay::LogPin() const
 
 	const FPinInputSnapshot& Snapshot = PinMouseDown;
 	const FGeometry& Geometry = Snapshot.Geometry;
-	const FVector2D Local = Geometry.AbsoluteToLocal(Snapshot.ScreenPosition);
-	const FVector2D GeometrySize = Geometry.GetLocalSize();
+	const FVector2D Local(Geometry.AbsoluteToLocal(FVector2f(Snapshot.ScreenPosition)));
+	const FVector2D GeometrySize(Geometry.GetLocalSize());
 	const FVector2D ClickPixel = GeometrySize.X > 0. && GeometrySize.Y > 0. ?
 		Local * FVector2D(Snapshot.ViewportSize) / GeometrySize : Local;
 	const FNavigationHoverHit& Hit = Snapshot.Hit;

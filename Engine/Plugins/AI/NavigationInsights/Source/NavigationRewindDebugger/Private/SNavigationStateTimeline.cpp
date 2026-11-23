@@ -214,7 +214,7 @@ int32 SNavigationStateTimeline::OnPaint(const FPaintArgs& Args, const FGeometry&
 	const FSlateRect& CullingRect, FSlateWindowElementList& DrawElements, int32 LayerId,
 	const FWidgetStyle& Style, bool bParentEnabled) const
 {
-	const FVector2D Size = Geometry.GetLocalSize();
+	const FVector2f Size = Geometry.GetLocalSize();
 	const double Duration = FMath::Max(0.000001, RangeEnd - RangeStart);
 	const FSlateBrush* const Brush = FAppStyle::GetBrush("WhiteBrush");
 	const auto PaintBox = [&Geometry, &DrawElements, LayerId, Brush, this](double X, double Y, double Width, double Height, FColor Color)
@@ -222,7 +222,7 @@ int32 SNavigationStateTimeline::OnPaint(const FPaintArgs& Args, const FGeometry&
 		FLinearColor Linear(Color);
 		Linear.A *= bRemoved ? 0.35f : 0.9f;
 		FSlateDrawElement::MakeBox(DrawElements, LayerId,
-			Geometry.ToPaintGeometry(FVector2D(FMath::Max(1., Width), Height), FSlateLayoutTransform(FVector2D(X, Y))),
+			Geometry.ToPaintGeometry(FVector2f(FVector2D(FMath::Max(1., Width), Height)), FSlateLayoutTransform(FVector2f(FVector2D(X, Y)))),
 			Brush, ESlateDrawEffect::None, Linear);
 	};
 	for (const FSpan& Span : Spans)
@@ -255,13 +255,13 @@ int32 SNavigationStateTimeline::OnPaint(const FPaintArgs& Args, const FGeometry&
 		else if (Point.bWarning)
 		{
 			FSlateDrawElement::MakeText(DrawElements, LayerId + 1,
-				Geometry.ToPaintGeometry(FVector2D(10., 18.), FSlateLayoutTransform(FVector2D(X - 4., 0.))),
+				Geometry.ToPaintGeometry(FVector2f(10.f, 18.f), FSlateLayoutTransform(FVector2f(FVector2D(X - 4., 0.)))),
 				TEXT("!"), FAppStyle::GetFontStyle("BoldFont"), ESlateDrawEffect::None, FLinearColor(Point.Color));
 		}
 		else
 		{
-			TArray<FVector2D> Diamond = {FVector2D(X, 4.), FVector2D(X + 4., Size.Y / 2.),
-				FVector2D(X, Size.Y - 4.), FVector2D(X - 4., Size.Y / 2.), FVector2D(X, 4.)};
+			TArray<FVector2f> Diamond = {FVector2f(FVector2D(X, 4.)), FVector2f(FVector2D(X + 4., Size.Y / 2.)),
+				FVector2f(FVector2D(X, Size.Y - 4.)), FVector2f(FVector2D(X - 4., Size.Y / 2.)), FVector2f(FVector2D(X, 4.))};
 			FSlateDrawElement::MakeLines(DrawElements, LayerId, Geometry.ToPaintGeometry(), Diamond,
 				ESlateDrawEffect::None, FLinearColor(Point.Color), true, 2.f);
 		}

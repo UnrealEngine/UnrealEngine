@@ -94,7 +94,7 @@ bool FNavigationPathfindingTimelineRoutingTest::RunTest(const FString& Parameter
 	Slate.RegisterVirtualWindow(Window);
 	const auto Click = [&Slate, &Path](double X)
 	{
-		const FVector2D Position(X, 12.);
+		const FVector2f Position(FVector2D(X, 12.));
 		const FPointerEvent Down(0, Position, Position, {EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
 		const FReply Reply = Slate.RoutePointerDownEvent(Path, Down);
 		const FPointerEvent Up(0, Position, Position, {}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
@@ -115,7 +115,7 @@ bool FNavigationPathfindingTimelineRoutingTest::RunTest(const FString& Parameter
 		TestTrue(TEXT("Marker opens Pathfind details"), View.bQueryDetails);
 		TestEqual(TEXT("Marker bypasses timeline scrubbing"), ScrubCount, 0);
 		View.SelectQuery(PreviousKey, false);
-		const FVector2D DoubleClickPosition(100., 12.);
+		const FVector2f DoubleClickPosition(100.f, 12.f);
 		const FPointerEvent DoubleClick(0, DoubleClickPosition, DoubleClickPosition,
 			{EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
 		TestTrue(TEXT("The real timeline handles double-click before its table row"),
@@ -129,9 +129,9 @@ bool FNavigationPathfindingTimelineRoutingTest::RunTest(const FString& Parameter
 	TestTrue(TEXT("Empty space scrubs at the clicked time"), FMath::IsNearlyEqual(ScrubTime, 0.8, 0.000001));
 	TestTrue(TEXT("Empty space preserves the pinned pathfind"), View.SelectedQuery == MarkerKey);
 
-	const FVector2D DragStart(140., 12.);
-	const FVector2D DragMiddle(150., 12.);
-	const FVector2D DragEnd(180., 12.);
+	const FVector2f DragStart(140.f, 12.f);
+	const FVector2f DragMiddle(150.f, 12.f);
+	const FVector2f DragEnd(180.f, 12.f);
 	Slate.RoutePointerDownEvent(Path, FPointerEvent(0, DragStart, DragStart, {EKeys::LeftMouseButton}, EKeys::LeftMouseButton, 0.f, FModifierKeysState()));
 	const double DragPressTime = ScrubTime;
 	TestTrue(TEXT("Empty space captures the mouse for scrubbing"), Slider->HasMouseCapture());
@@ -184,8 +184,8 @@ bool FNavigationPathfindingTimelinePreviewTest::RunTest(const FString& Parameter
 	FNavigationPathfindingTrack::BuildBars(*Model, 0, 0, 0., 1., Timeline->Bars);
 	Timeline->RangeBegin = 0.;
 	Timeline->RangeEnd = 1.;
-	const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(200., 24.), FSlateLayoutTransform());
-	const FVector2D Position(100., 12.);
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(200.f, 24.f), FSlateLayoutTransform());
+	const FVector2f Position(100.f, 12.f);
 	Timeline->OnMouseMove(Geometry, FPointerEvent(0, Position, Position, {}, FKey(), 0.f, FModifierKeysState()));
 	TestEqual(TEXT("Timeline hover previews its event"), View.HoveredItem.Query.QueryId, uint64(2));
 	Timeline->OnMouseLeave(FPointerEvent());

@@ -77,7 +77,7 @@ bool FNavigationPathfindingLayoutTest::RunTest(const FString& Parameters)
 	{
 		const TSharedRef<SNavigationPathfindingAction> Action = SNew(SNavigationPathfindingAction).Text(FText::FromString(Label));
 		Action->SlatePrepass(1.f);
-		const FVector2D DesiredSize = Action->GetDesiredSize();
+		const FVector2D DesiredSize(Action->GetDesiredSize());
 		AddInfo(FString::Printf(TEXT("PathfindingAction label=%s width=%.2f height=%.2f"),
 			Label, DesiredSize.X, DesiredSize.Y));
 		TestEqual(TEXT("Every short pathfind action has the shared size"), DesiredSize, FVector2D(64., 24.));
@@ -132,7 +132,7 @@ bool FNavigationPathfindingLayoutTest::RunTest(const FString& Parameters)
 	{
 		for (const float Scale : {1.f, 1.5f})
 		{
-			const FGeometry Root = FGeometry::MakeRoot(Size, FSlateLayoutTransform(Scale));
+			const FGeometry Root = FGeometry::MakeRoot(FVector2f(Size), FSlateLayoutTransform(Scale));
 			TMap<SWidget*, FGeometry> Geometry;
 			FVector2D PreviousCardSize = FVector2D::ZeroVector;
 			for (int32 Pass = 0; Pass < 30; ++Pass)
@@ -150,7 +150,7 @@ bool FNavigationPathfindingLayoutTest::RunTest(const FString& Parameters)
 						Child.Key->Tick(Child.Value, Pass / 60., 1.f / 60.f);
 					}
 				}
-				const FVector2D CardSize = Overlay->Inspector->GetDesiredSize();
+				const FVector2D CardSize(Overlay->Inspector->GetDesiredSize());
 				if (Pass >= 5)
 				{
 					TestEqual(TEXT("Card size remains stable across thirty scrollbar layout frames"),
@@ -253,7 +253,7 @@ bool FNavigationPathfindingItemTabsTest::RunTest(const FString& Parameters)
 	}
 	if (TestTrue(TEXT("Segment exposes the Open pathfind action"), WholePath.IsValid()))
 	{
-		const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(200., 24.), FSlateLayoutTransform());
+		const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(200.f, 24.f), FSlateLayoutTransform());
 		const FKeyEvent Key(EKeys::SpaceBar, FModifierKeysState(), 0, false, 0, 0);
 		WholePath->OnKeyDown(Geometry, Key);
 		WholePath->OnKeyUp(Geometry, Key);
@@ -496,7 +496,7 @@ bool FNavigationPathfindingPreviewRowTest::RunTest(const FString& Parameters)
 	const FNavigationPathfindingTarget Target{View.MakeKey(2)};
 	const uint64 Revision = View.SelectionRevision;
 	TSharedRef<SNavigationPathfindingPreviewRow> Row = SNew(SNavigationPathfindingPreviewRow).Model(Model).Target(Target);
-	const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(200., 24.), FSlateLayoutTransform());
+	const FGeometry Geometry = FGeometry::MakeRoot(FVector2f(200.f, 24.f), FSlateLayoutTransform());
 	TestFalse(TEXT("A different selected pathfind leaves this row unselected"), Row->IsQuerySelected());
 	Row->OnMouseEnter(Geometry, FPointerEvent());
 	TestFalse(TEXT("Hover alone leaves the row unselected"), Row->IsQuerySelected());
@@ -557,14 +557,14 @@ bool FNavigationPathfindingDetailRowRegressionTest::RunTest(const FString& Param
 	Row->SlatePrepass(1.f);
 	const FVector2D RowSize(460., Row->GetDesiredSize().Y);
 	TMap<SWidget*, FGeometry> Geometry;
-	LayoutTests::Arrange(*Row, FGeometry::MakeRoot(RowSize, FSlateLayoutTransform()), Geometry);
+	LayoutTests::Arrange(*Row, FGeometry::MakeRoot(FVector2f(RowSize), FSlateLayoutTransform()), Geometry);
 	const FGeometry* const InspectGeometry = Geometry.Find(&Inspect.Get());
 	const FGeometry* const FocusGeometry = Geometry.Find(&Focus.Get());
 	if (TestNotNull(TEXT("The arranged row retains its Inspect action"), InspectGeometry) &&
 		TestNotNull(TEXT("The arranged row retains its Focus action"), FocusGeometry))
 	{
-		const FVector2D InspectSize = InspectGeometry->GetLocalSize();
-		const FVector2D FocusSize = FocusGeometry->GetLocalSize();
+		const FVector2D InspectSize(InspectGeometry->GetLocalSize());
+		const FVector2D FocusSize(FocusGeometry->GetLocalSize());
 		TestEqual(TEXT("Inspect keeps the shared action size"), InspectSize, FVector2D(64., 24.));
 		TestEqual(TEXT("Focus keeps the shared action size"), FocusSize, FVector2D(64., 24.));
 		TestTrue(TEXT("Actions remain horizontally aligned at the row's right edge"),
@@ -689,7 +689,7 @@ bool FNavigationPathfindingBrowserFitTest::RunTest(const FString& Parameters)
 		Browser->RangeEnd = 10.;
 		Browser->RefreshRows();
 		Browser->OwnerSelector->SetSelectedItem(Browser->Owners.Num() > 1 ? Browser->Owners[1] : Browser->Owners[0]);
-		const FGeometry Root = FGeometry::MakeRoot(FVector2D(Width, 600.), FSlateLayoutTransform(1.f));
+		const FGeometry Root = FGeometry::MakeRoot(FVector2f(FVector2D(Width, 600.)), FSlateLayoutTransform(1.f));
 		TMap<SWidget*, FGeometry> Geometry;
 		for (int32 Pass = 0; Pass < 4; ++Pass)
 		{
@@ -717,8 +717,8 @@ bool FNavigationPathfindingBrowserFitTest::RunTest(const FString& Parameters)
 			}
 
 			++ButtonCount;
-			const FVector2D Minimum = Root.AbsoluteToLocal(Entry.Value.GetAbsolutePosition());
-			const FVector2D Maximum = Root.AbsoluteToLocal(Entry.Value.LocalToAbsolute(Entry.Value.GetLocalSize()));
+			const FVector2D Minimum(Root.AbsoluteToLocal(Entry.Value.GetAbsolutePosition()));
+			const FVector2D Maximum(Root.AbsoluteToLocal(Entry.Value.LocalToAbsolute(Entry.Value.GetLocalSize())));
 			TestTrue(FString::Printf(TEXT("%s fits the %.0f px browser width (x %.1f to %.1f)"), *Type, Width, Minimum.X, Maximum.X),
 				Minimum.X >= -0.5 && Maximum.X <= Width + 0.5);
 			bOpenFound |= Type == TEXT("SNavigationPathfindingAction")

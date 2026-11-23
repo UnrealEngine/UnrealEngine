@@ -151,14 +151,14 @@ public:
 			if (!Bar.bNoSolve)
 			{
 				FSlateDrawElement::MakeBox(DrawElements, LayerId, Geometry.ToPaintGeometry(
-					FVector2D(FMath::Max(2., Right - X), 8.), FSlateLayoutTransform(FVector2D(X, 8.))), Brush,
+					FVector2f(FVector2D(FMath::Max(2., Right - X), 8.)), FSlateLayoutTransform(FVector2f(FVector2D(X, 8.)))), Brush,
 					ESlateDrawEffect::None, Color);
 			}
 
 			if (Bar.Begin >= RangeBegin && Bar.Begin <= RangeEnd)
 			{
 				FSlateDrawElement::MakeBox(DrawElements, LayerId + 1, Geometry.ToPaintGeometry(
-					FVector2D(3., 18.), FSlateLayoutTransform(FVector2D(X - 1., 3.))), Brush,
+					FVector2f(3.f, 18.f), FSlateLayoutTransform(FVector2f(FVector2D(X - 1., 3.)))), Brush,
 					ESlateDrawEffect::None, Color);
 			}
 		}
