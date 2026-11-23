@@ -53,6 +53,9 @@ struct FNavigationElementHandle
 	/** @return true if the handle has been properly assigned. */
 	inline bool IsValid() const;
 
+	/** Returns the identity supplied by an owner that manages multiple navigation elements. */
+	inline uint64 GetSubElementId() const;
+
 	/** Invalidates the current handle so further calls to IsValid will return false. */
 	inline void Invalidate();
 
@@ -376,6 +379,11 @@ FNavigationElementHandle::operator bool() const
 bool FNavigationElementHandle::IsValid() const
 {
 	return *this != Invalid;
+}
+
+uint64 FNavigationElementHandle::GetSubElementId() const
+{
+	return SubElementId;
 }
 
 void FNavigationElementHandle::Invalidate()

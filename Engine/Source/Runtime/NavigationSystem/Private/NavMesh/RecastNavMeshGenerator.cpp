@@ -19,6 +19,7 @@
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "NavigationBuildProgress.h"
 #include "NavigationSystem.h"
+#include "NavigationDebugObserver.h"
 #include "FramePro/FrameProProfiler.h"
 #include "NavMesh/RecastVersion.h"
 #include "NavMesh/NavMeshTileDebugOverview.h"
@@ -7214,6 +7215,17 @@ ENavMeshCoverageTickResult FRecastNavMeshGenerator::RunCoverageScan(TArray<FNavT
 	return MaxInject <= 0 ? ENavMeshCoverageTickResult::NoInjectionBudget : ENavMeshCoverageTickResult::NothingToInject;
 }
 
+void FRecastNavMeshGenerator::ReportNavMeshReset() const
+{
+	if (DestNavMesh && DestNavMesh->GetRecastMesh())
+	{
+		if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+		{
+			Observer->OnBeforeNavMeshReset(DestNavMesh);
+		}
+	}
+}
+
 bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 {
 	bool bSuccess = false;
@@ -7273,6 +7285,7 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 
 				if (bSuccess)
 				{
+					ReportNavMeshReset();
 					DestNavMesh->GetRecastNavMeshImpl()->SetRecastMesh(DetourMesh);
 
 					UE::NavMesh::Private::CheckTileIndicesInValidRange(InclusionBounds, *DestNavMesh);
@@ -7424,6 +7437,8 @@ bool FRecastNavMeshGenerator::RebuildAll()
 		{
 			return false;
 		}
+
+		ReportNavMeshReset();
 
 		// Recreate recast navmesh
 		RecastNavMeshImpl->ReleaseDetourNavMesh();
@@ -7710,6 +7725,8 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 				{
 					UE_LOGF(LogNavigation, Log, "%ls> Navigation bounds changed, rebuilding navmesh", *DestNavMesh->GetName());
 
+					ReportNavMeshReset();
+
 					// Destroy and recreate the navmesh with the new tile count.
 					DestNavMesh->GetRecastNavMeshImpl()->SetRecastMesh(nullptr);
 
@@ -7933,6 +7950,14 @@ void FRecastNavMeshGenerator::RefreshBakingVolumeTileSet()
 
 void FRecastNavMeshGenerator::ResetTimeSlicedTileGeneratorSync()
 {
+	if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+	{
+		if (const FRecastTileGenerator* const TileGenerator = SyncTimeSlicedData.TileGeneratorSync.Get())
+		{
+			Observer->OnTileBuildCancelled(DestNavMesh, FIntPoint(TileGenerator->GetTileX(), TileGenerator->GetTileY()), ENavigationDebugTileState::Running);
+		}
+	}
+
 	SyncTimeSlicedData.TileGeneratorSync.Reset();
 
 	//reset variables used for timeslicing TileGenratorSync
@@ -8017,6 +8042,13 @@ void FRecastNavMeshGenerator::RemoveTiles(const TArray<FIntPoint>& Tiles)
 		{
 			FPendingTileElement DirtyTile;
 			DirtyTile.Coord = TileXY;
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				if (PendingDirtyTiles.Contains(DirtyTile))
+				{
+					Observer->OnTileBuildCancelled(DestNavMesh, TileXY, ENavigationDebugTileState::Queued);
+				}
+			}
 			PendingDirtyTiles.RemoveSwap(DirtyTile);
 		}
 
@@ -8097,12 +8129,25 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 
 	const int32 NumTilesMarked = DirtyTiles.Num();
 
+	INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh);
+	// Tiles that were already pending were reported when they were first queued, so only new ones are reported below.
+	TSet<FIntPoint> NewlyQueuedTiles;
+	if (Observer)
+	{
+		NewlyQueuedTiles.Reserve(NumTilesMarked);
+		for (const FPendingTileElement& Element : DirtyTiles)
+		{
+			NewlyQueuedTiles.Add(Element.Coord);
+		}
+	}
+
 	// Merge all pending tiles into one container
 	for (const FPendingTileElement& Element : PendingDirtyTiles)
 	{
 		FPendingTileElement* ExistingElement = DirtyTiles.Find(Element);
 		if (ExistingElement)
 		{
+			NewlyQueuedTiles.Remove(Element.Coord);
 #if !UE_BUILD_SHIPPING			
 			ExistingElement->DebugInvokerDistanceSquared = FMath::Min(ExistingElement->DebugInvokerDistanceSquared, Element.DebugInvokerDistanceSquared);
 			ExistingElement->DebugInvokerPriority = FMath::Max(ExistingElement->DebugInvokerPriority, Element.DebugInvokerPriority);
@@ -8131,6 +8176,14 @@ void FRecastNavMeshGenerator::ReAddTiles(const TArray<FNavMeshDirtyTileElement>&
 	for (const FPendingTileElement& Element : DirtyTiles)
 	{
 		PendingDirtyTiles.Add(Element);
+	}
+
+	if (Observer)
+	{
+		for (const FIntPoint& Tile : NewlyQueuedTiles)
+		{
+			Observer->OnTileQueued(DestNavMesh, Tile);
+		}
 	}
 
 	if (NumTilesMarked > 0)
@@ -8178,6 +8231,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 				dtPolyRef TileRef = DetourMesh->getTileRef(Tiles[i]);
 
 				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
+
+				if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+				{
+					Observer->OnTileRemoved(DestNavMesh, FNavTileRef(TileRef));
+				}
 
 				DetourMesh->removeTile(TileRef, nullptr, nullptr);
 
@@ -8236,6 +8294,11 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 				const int32 LayerIndex = Tiles[i]->header->layer;
 				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
 			});
+
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				Observer->OnTileRemoved(DestNavMesh, FNavTileRef(TileRef));
+			}
 
 			DetourMesh->removeTile(TileRef, nullptr, nullptr);
 		}
@@ -8355,6 +8418,11 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 		{
 			DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, OldTileRef);
 
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				Observer->OnTileRemoved(DestNavMesh, FNavTileRef(OldTileRef));
+			}
+
 			DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
 
 			OutResultTileRefs.AddUnique(FNavTileRef(OldTileRef));
@@ -8408,6 +8476,11 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 					RegisterExistingTile(FIntPoint(TileX, TileY));
 				}
 
+				if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+				{
+					Observer->OnTileAdded(DestNavMesh, FNavTileRef(ResultTileRef));
+				}
+
 				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("added generated"), *DetourMesh, TileX, TileY, LayerIndex, ResultTileRef);
 
 				{
@@ -8420,6 +8493,14 @@ bool FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 	else
 	{
 		// The layer ended up empty: remove the one it replaces.
+		if (OldTileRef)
+		{
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				Observer->OnTileRemoved(DestNavMesh, FNavTileRef(OldTileRef));
+			}
+		}
+
 		DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
 
 		OutResultTileRefs.AddUnique(FNavTileRef(OldTileRef));
@@ -8689,6 +8770,13 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::AddGeneratedTilesAndGetUpdatedTiles
 void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 {
 	check(IsInGameThread());
+	if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+	{
+		for (const FPendingTileElement& Element : PendingDirtyTiles)
+		{
+			Observer->OnTileBuildCancelled(DestNavMesh, Element.Coord, ENavigationDebugTileState::Queued);
+		}
+	}
 
 	PendingDirtyTiles.Empty();
 	
@@ -8697,6 +8785,10 @@ void FRecastNavMeshGenerator::DiscardCurrentBuildingTasks()
 		if (Element.AsyncTask)
 		{
 			Element.AsyncTask->EnsureCompletion();
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				Observer->OnTileBuildCancelled(DestNavMesh, Element.Coord, ENavigationDebugTileState::Running);
+			}
 			delete Element.AsyncTask;
 			Element.AsyncTask = nullptr;
 		}
@@ -8872,6 +8964,8 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
 	check(TileSizeInWorldUnits > 0);
 
+	INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh);
+
 	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -8908,8 +9002,10 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 
 	if (bHasBuildableTiles)
 	{
+		TArray<FIntPoint> ObservedTiles;
 		for (const FNavigationDirtyArea& DirtyArea : DirtyAreas)
 		{
+			ObservedTiles.Reset();
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_DirtyArea);
 
 			if (!ensureMsgf(DirtyArea.Bounds.IsValid && !DirtyArea.Bounds.ContainsNaN(), TEXT("%hs Attempting to use DirtyArea.Bounds which are not valid%s. Bounds: %s, Source: %s"),
@@ -9046,6 +9142,10 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 						}
 			
 						FPendingTileElement* ExistingElement = DirtyTiles.Find(Element);
+						if (Observer)
+						{
+							ObservedTiles.Add(TileCoord);
+						}
 						if (ExistingElement)
 						{
 							ExistingElement->bRebuildGeometry |= Element.bRebuildGeometry;
@@ -9127,6 +9227,11 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 #endif // !UE_BUILD_SHIPPING
 
 			} // QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_DirtyArea);
+
+			if (!ObservedTiles.IsEmpty())
+			{
+				Observer->OnDirtyAreaMarked(DestNavMesh, DirtyArea, ObservedTiles);
+			}
 		}
 	}
 
@@ -9185,6 +9290,10 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	for(const FPendingTileElement& Element : DirtyTiles)
 	{
 		PendingDirtyTiles.Add(Element);
+		if (Observer)
+		{
+			Observer->OnTileQueued(DestNavMesh, Element.Coord);
+		}
 	}
 
 	// Sort tiles by proximity to players 
@@ -9439,6 +9548,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 		// Make sure that we are not submitting generator for grid cell that is currently being regenerated
 		if (!RunningDirtyTiles.Contains(RunningElement))
 		{
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				Observer->OnTileBuildStarted(DestNavMesh, PendingElement.Coord);
+			}
+
 			// Spawn async task
 			TUniquePtr<FAsyncTask<FRecastTileGeneratorWrapper>> TileTask = MakeUnique<FAsyncTask<FRecastTileGeneratorWrapper>>(CreateTileGenerator(PendingElement.Coord, PendingElement.DirtyAreas, PendingElement.CreationTime));
 
@@ -9472,6 +9586,14 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 			{
 				// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
 				MarkTileProcessed(PendingElement.Coord);
+			}
+
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				if (RunningElement.AsyncTask == nullptr)
+				{
+					Observer->OnTileBuildFinished(DestNavMesh, PendingElement.Coord, -1.);
+				}
 			}
 
 			// Remove submitted element from pending list
@@ -9511,6 +9633,19 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 #endif
 			}
 
+			if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+			{
+				if (Element.bShouldDiscard)
+				{
+					Observer->OnTileBuildCancelled(DestNavMesh, Element.Coord, ENavigationDebugTileState::Running);
+				}
+				else
+				{
+					// Rebuilt means the attempt finished; the async wrapper discards GenerateTile's success result.
+					Observer->OnTileBuildFinished(DestNavMesh, Element.Coord, -1.);
+				}
+			}
+
 			TileGenerator.DumpSyncData();
 
 			{
@@ -9540,6 +9675,11 @@ TSharedRef<FRecastTileGenerator> FRecastNavMeshGenerator::CreateTileGeneratorFro
 
 	OutTileLocation.X = PendingElement.Coord.X;
 	OutTileLocation.Y = PendingElement.Coord.Y;
+
+	if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+	{
+		Observer->OnTileBuildStarted(DestNavMesh, PendingElement.Coord);
+	}
 
 	TSharedRef<FRecastTileGenerator> TileGenerator = CreateTileGenerator(PendingElement.Coord, PendingElement.DirtyAreas, PendingElement.CreationTime);
 
@@ -9751,6 +9891,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 				SyncTimeSlicedData.ProcessTileTasksSyncState = EProcessTileTasksSyncTimeSlicedState::Init;
 
 				SyncTimeSlicedData.CurrentTileRegenDuration += (FPlatformTime::Seconds() - TimeStartProcessingTileThisFrame);
+				const double ActiveTileRegenDuration = SyncTimeSlicedData.CurrentTileRegenDuration;
 #if !UE_BUILD_SHIPPING					
 				const double TempRegenDuration = SyncTimeSlicedData.CurrentTileRegenDuration;
 #endif					
@@ -9788,6 +9929,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 
 				//test time slice 
 				const bool bTimeSliceFinished = SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer().TestTimeSliceFinished();
+
+				if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+				{
+					Observer->OnTileBuildFinished(DestNavMesh, TileLocation, ActiveTileRegenDuration);
+				}
 
 				//reset TileGeneratorSync after the last call to TestTimeSliceFinished for this tile, otherwise we may end up
 				//trying to access TileGeneratorSync from DebugLongTileRegenFunction()
@@ -9858,6 +10004,11 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 		{
 			// Geometry rebuild disabled: RemoveLayers is skipped, but the tile was still processed.
 			MarkTileProcessed(TileLocation);
+		}
+
+		if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(DestNavMesh))
+		{
+			Observer->OnTileBuildFinished(DestNavMesh, TileLocation, -1.);
 		}
 
 		NumProcessedTasks++;
@@ -10095,6 +10246,26 @@ bool FRecastNavMeshGenerator::GatherGeometryOnGameThread() const
 bool FRecastNavMeshGenerator::IsTimeSliceRegenActive() const
 {
 	return SyncTimeSlicedData.bTimeSliceRegenActive;
+}
+
+void FRecastNavMeshGenerator::ForEachQueuedOrRunningTile(TFunctionRef<void(const FIntPoint& Tile, ENavigationDebugTileState State)> Visitor) const
+{
+	check(IsInGameThread());
+
+	for (const FPendingTileElement& Element : PendingDirtyTiles)
+	{
+		Visitor(Element.Coord, ENavigationDebugTileState::Queued);
+	}
+
+	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
+	{
+		Visitor(Element.Coord, ENavigationDebugTileState::Running);
+	}
+
+	if (const FRecastTileGenerator* const TileGenerator = SyncTimeSlicedData.TileGeneratorSync.Get())
+	{
+		Visitor(FIntPoint(TileGenerator->GetTileX(), TileGenerator->GetTileY()), ENavigationDebugTileState::Running);
+	}
 }
 
 bool FRecastNavMeshGenerator::IsTileChanged(const FNavTileRef InTileRef) const

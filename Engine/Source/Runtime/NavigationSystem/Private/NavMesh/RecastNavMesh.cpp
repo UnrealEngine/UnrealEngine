@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "AI/NavigationSystemConfig.h"
+#include "NavigationDebugObserver.h"
 #include "NavigationSystem.h"
 #include "Engine/Engine.h"
 #include "Distance/DistSegment2AxisAlignedBox2.h"
@@ -3190,7 +3191,29 @@ ENavigationQueryResult::Type ARecastNavMesh::CalcPathLengthAndCost(const FVector
 			constexpr FVector::FReal CostLimit = TNumericLimits<FVector::FReal>::Max();
 			constexpr bool bRequireNavigableEndLocation = true;
 			constexpr FVector::FReal StringPullHeightTolerance = -1;
-			Result = RecastNavMeshImpl->FindPath(PathStart, PathEnd, CostLimit, bRequireNavigableEndLocation, StringPullHeightTolerance, Path.Get(), GetRightFilterRef(QueryFilter), QueryOwner);
+			const auto FindBackendPath = [this, &PathStart, &PathEnd, &Path, &QueryFilter, QueryOwner]()
+			{
+				FPathFindingResult PathResult;
+				PathResult.Path = Path;
+				PathResult.Result = RecastNavMeshImpl->FindPath(PathStart, PathEnd, CostLimit,
+					bRequireNavigableEndLocation, StringPullHeightTolerance, Path.Get(), GetRightFilterRef(QueryFilter), QueryOwner);
+
+				return PathResult;
+			};
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				FPathFindingQuery Query(QueryOwner, *this, PathStart, PathEnd, QueryFilter, Path);
+				// Observers read the solve options from the query, so it mirrors what Path was configured with above
+				Query.NavDataFlags = ERecastPathFlags::SkipStringPulling | ERecastPathFlags::GenerateCorridor;
+				Query.SetNavAgentProperties(GetConfig());
+				Query.SetDefaultQueryFilterIfUnset();
+				Result = UE::Navigation::ObservePathfindingCallback(
+					Query.NavAgentProperties, Query, FindBackendPath).Result;
+			}
+			else
+			{
+				Result = FindBackendPath().Result;
+			}
 
 			if (Result == ENavigationQueryResult::Success || (Result == ENavigationQueryResult::Fail && Path->IsPartial()))
 			{
@@ -3742,6 +3765,11 @@ void ARecastNavMesh::InvalidateAffectedPaths(const TArray<FNavTileRef>& ChangedT
 					const FNavTileRef NavTileRef = UE::NavMesh::Private::GetTileRefFromPolyRef(*DetourMesh, *PathPoly);
 					if (ChangedTiles.Contains(NavTileRef))
 					{
+						if (UE::Navigation::IsPathfindingObserved())
+						{
+							UE::Navigation::ObservePathInvalidation(*this, *NavPath, ChangedTiles);
+						}
+
 						SharedPath->Invalidate();
 						ActivePaths.RemoveAtSwap(PathIndex, EAllowShrinking::No);
 						break;
@@ -5494,6 +5522,13 @@ void ARecastNavMesh::UpdateActiveTiles(const TArray<FNavigationInvokerRaw>& Invo
 	});
 
 	RemoveTiles(TilesToRemove);
+	if (!TilesToUpdate.IsEmpty())
+	{
+		if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver(this))
+		{
+			Observer->OnInvokerTilesRequested(this, TilesToUpdate);
+		}
+	}
 	RebuildTile(TilesToUpdate);
 
 	if (TilesToRemove.Num() > 0 || TilesToUpdate.Num() > 0 || NumPassiveTiles > 0)

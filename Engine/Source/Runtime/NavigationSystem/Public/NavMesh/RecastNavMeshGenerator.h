@@ -15,6 +15,7 @@
 #include "NavMesh/NavMeshTileSignificance.h"
 #include "NavMesh/RecastHelpers.h"
 #include "NavMesh/RecastNavMesh.h"
+#include "Templates/Function.h"
 #include "UObject/GCObject.h"
 
 #if WITH_RECAST
@@ -46,6 +47,7 @@ class dtNavMesh;
 class FNavRegenTimeSliceManager;
 struct FNavMeshTileDebugOverview;
 class UNavigationSystemV1;
+enum class ENavigationDebugTileState : uint8;
 struct FNavigationInvokerRaw;
 
 #define MAX_VERTS_PER_POLY	6
@@ -842,6 +844,9 @@ public:
 	NAVIGATIONSYSTEM_API virtual ~FRecastNavMeshGenerator();
 
 private:
+	/** Reports the reset while the generator's current mesh still exists. */
+	void ReportNavMeshReset() const;
+
 	/** Prevent copying. */
 	FRecastNavMeshGenerator(FRecastNavMeshGenerator const& NoCopy) { check(0); };
 	FRecastNavMeshGenerator& operator=(FRecastNavMeshGenerator const& NoCopy) { check(0); return *this; }
@@ -867,6 +872,9 @@ public:
 	int32 GetNumRemaningBuildTasksHelper() const { return RunningDirtyTiles.Num() + PendingDirtyTiles.Num() + static_cast<int32>(SyncTimeSlicedData.TileGeneratorSync.IsValid()); }
 	NAVIGATIONSYSTEM_API virtual int32 GetNumRemaningBuildTasks() const override;
 	NAVIGATIONSYSTEM_API virtual int32 GetNumRunningBuildTasks() const override;
+
+	/** Calls Visitor for each tile queued or being built. Game thread only. */
+	NAVIGATIONSYSTEM_API void ForEachQueuedOrRunningTile(TFunctionRef<void(const FIntPoint& Tile, ENavigationDebugTileState State)> Visitor) const;
 
 	/** Checks if a given tile is being build or has just finished building */
 	NAVIGATIONSYSTEM_API bool IsTileChanged(const FNavTileRef InTileRef) const;

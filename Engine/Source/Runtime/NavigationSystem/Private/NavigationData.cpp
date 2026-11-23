@@ -389,7 +389,11 @@ void ANavigationData::TickActor(float DeltaTime, enum ELevelTick TickType, FActo
 			}
 
 			FPathFindingQuery Query(PinnedPath.ToSharedRef());
-			const FPathFindingResult Result = FindPath(Query.NavAgentProperties, Query.SetPathInstanceToUpdate(PinnedPath));
+			const FPathFindingResult Result = [this, &Query, &RecalcRequest, &PinnedPath]()
+			{
+				UE::Navigation::FPathfindingRequestScope RequestScope(0, RecalcRequest.Reason);
+				return FindPath(Query.NavAgentProperties, Query.SetPathInstanceToUpdate(PinnedPath));
+			}();
 
 			// update time stamp to give observers any means of telling if it has changed
 			PinnedPath->SetTimeStamp(TimeStamp);
@@ -545,7 +549,6 @@ void ANavigationData::UnregisterAndCleanUp()
 {
 	if (bRegistered)
 	{
-		bRegistered = false;
 		UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 		if (NavSys)
 		{

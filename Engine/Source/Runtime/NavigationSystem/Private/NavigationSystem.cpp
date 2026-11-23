@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationSystem.h"
+#include "NavigationDebugObserver.h"
 #include "AbstractNavData.h"
 #include "AI/NavDataGenerator.h"
 #include "AI/Navigation/NavAgentInterface.h"
@@ -2096,6 +2097,11 @@ FPathFindingResult UNavigationSystemV1::FindPathSync(const FNavAgentProperties& 
 			Result = Query.NavData->FindPath(AgentProperties, Query);
 		}
 	}
+	else if (UE::Navigation::IsPathfindingObserved())
+	{
+		UE::Navigation::ObservePathfindingRejection(AgentProperties, Query, this,
+			Mode == EPathFindingMode::Hierarchical ? ENavigationPathfindingPurpose::HierarchicalPath : ENavigationPathfindingPurpose::Path);
+	}
 
 	return Result;
 }
@@ -2123,6 +2129,11 @@ FPathFindingResult UNavigationSystemV1::FindPathSync(FPathFindingQuery Query, EP
 		{
 			Result = Query.NavData->FindHierarchicalPath(Query.NavAgentProperties, Query);
 		}
+	}
+	else if (UE::Navigation::IsPathfindingObserved())
+	{
+		UE::Navigation::ObservePathfindingRejection(Query.NavAgentProperties, Query, this,
+			Mode == EPathFindingMode::Hierarchical ? ENavigationPathfindingPurpose::HierarchicalPath : ENavigationPathfindingPurpose::Path);
 	}
 
 	return Result;
@@ -2179,10 +2190,20 @@ uint32 UNavigationSystemV1::FindPathAsync(const FNavAgentProperties& AgentProper
 
 		if (AsyncQuery.QueryID != INVALID_NAVQUERYID)
 		{
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				UE::Navigation::ObserveAsyncPathfinding(AsyncQuery, ENavigationPathfindingAsyncStage::Queued);
+			}
+
 			AddAsyncQuery(AsyncQuery);
 		}
 
 		return AsyncQuery.QueryID;
+	}
+	else if (UE::Navigation::IsPathfindingObserved())
+	{
+		UE::Navigation::ObservePathfindingRejection(AgentProperties, Query, this,
+			Mode == EPathFindingMode::Hierarchical ? ENavigationPathfindingPurpose::HierarchicalPath : ENavigationPathfindingPurpose::Path);
 	}
 
 	return INVALID_NAVQUERYID;
@@ -2196,6 +2217,11 @@ void UNavigationSystemV1::AbortAsyncFindPathRequest(uint32 AsynPathQueryID)
 	{
 		if (Query->QueryID == AsynPathQueryID)
 		{
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				UE::Navigation::ObserveAsyncPathfinding(*Query, ENavigationPathfindingAsyncStage::Cancelled);
+			}
+
 			AsyncPathFindingQueries.RemoveAtSwap(Index);
 			break;
 		}
@@ -2241,6 +2267,11 @@ void UNavigationSystemV1::DispatchAsyncQueriesResults(const TArray<FAsyncPathFin
 
 		for (const FAsyncPathFindingQuery& Query : PathFindingQueries)
 		{
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				UE::Navigation::ObserveAsyncPathfinding(Query, ENavigationPathfindingAsyncStage::Delivery);
+			}
+
 			Query.OnDoneDelegate.ExecuteIfBound(Query.QueryID, Query.Result.Result, Query.Result.Path);
 		}
 	}
@@ -2262,6 +2293,12 @@ void UNavigationSystemV1::PerformAsyncQueries(TArray<FAsyncPathFindingQuery> Pat
 		// perform query
 		if (const TStrongObjectPtr<const ANavigationData> NavData = Query.NavData.Pin())
 		{
+			UE::Navigation::FPathfindingRequestScope RequestScope(Query.QueryID);
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				UE::Navigation::ObserveAsyncPathfinding(Query, ENavigationPathfindingAsyncStage::Solve);
+			}
+
 			if (Query.Mode == EPathFindingMode::Hierarchical)
 			{
 				Query.Result = NavData->FindHierarchicalPath(Query.NavAgentProperties, Query);
@@ -2274,6 +2311,14 @@ void UNavigationSystemV1::PerformAsyncQueries(TArray<FAsyncPathFindingQuery> Pat
 		else
 		{
 			Query.Result = ENavigationQueryResult::Error;
+			if (UE::Navigation::IsPathfindingObserved())
+			{
+				UE::Navigation::FPathfindingRequestScope Scope(Query.QueryID);
+				FPathFindingQuery RejectedQuery(Query);
+				RejectedQuery.NavData.Reset();
+				UE::Navigation::ObservePathfindingRejection(Query.NavAgentProperties, RejectedQuery, this,
+					Query.Mode == EPathFindingMode::Hierarchical ? ENavigationPathfindingPurpose::HierarchicalPath : ENavigationPathfindingPurpose::Path);
+			}
 		}
 		++NumProcessed;
 
@@ -3124,6 +3169,10 @@ UNavigationSystemV1::ERegistrationResult UNavigationSystemV1::RegisterNavData(AN
 						OnNavDataRegisteredEvent.Broadcast(NavData);
 
 						NavDataSet.AddUnique(NavData);
+						if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver())
+						{
+							Observer->OnNavDataRegistered(NavData);
+						}
 						NavData->OnRegistered();
 
 						break;
@@ -3176,6 +3225,14 @@ void UNavigationSystemV1::UnregisterNavData(ANavigationData* NavData)
 	if (NavData == nullptr)
 	{
 		return;
+	}
+
+	if (NavData->IsRegistered() && !NavData->IsA(AAbstractNavData::StaticClass()))
+	{
+		if (INavigationDebugObserver* const Observer = UE::Navigation::GetNavigationDebugObserver())
+		{
+			Observer->OnNavDataRemoved(NavData);
+		}
 	}
 
 	AgentToNavDataMap.Remove(NavData->GetNavAgentProperties());

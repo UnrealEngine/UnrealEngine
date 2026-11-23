@@ -10,6 +10,7 @@
 #include "GameFramework/Actor.h"
 #include "AI/Navigation/NavigationTypes.h"
 #include "NavigationSystemTypes.h"
+#include "NavigationPathfindingObserver.h"
 #include "EngineDefines.h"
 #include "AI/Navigation/NavigationDataInterface.h"
 
@@ -867,6 +868,12 @@ public:
 	inline FPathFindingResult FindPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
 	{
 		check(FindPathImplementation);
+		if (UE::Navigation::IsPathfindingObserved())
+		{
+			return UE::Navigation::ObservePathfinding(AgentProperties, Query,
+				ENavigationPathfindingPurpose::Path, FindPathImplementation);
+		}
+
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
 		return (*FindPathImplementation)(AgentProperties, Query);
 	}
@@ -882,6 +889,12 @@ public:
 	inline FPathFindingResult FindHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query) const
 	{
 		check(FindHierarchicalPathImplementation);
+		if (UE::Navigation::IsPathfindingObserved())
+		{
+			return UE::Navigation::ObservePathfinding(AgentProperties, Query,
+				ENavigationPathfindingPurpose::HierarchicalPath, FindHierarchicalPathImplementation);
+		}
+
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
 		return (*FindHierarchicalPathImplementation)(AgentProperties, Query);
 	}
@@ -896,6 +909,12 @@ public:
 	inline bool TestPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
 	{
 		check(TestPathImplementation);
+		if (UE::Navigation::IsPathfindingObserved())
+		{
+			return UE::Navigation::ObservePathfindingTest(AgentProperties, Query,
+				ENavigationPathfindingPurpose::Test, NumVisitedNodes, TestPathImplementation);
+		}
+
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
 		return (*TestPathImplementation)(AgentProperties, Query, NumVisitedNodes);
 	}
@@ -910,6 +929,12 @@ public:
 	inline bool TestHierarchicalPath(const FNavAgentProperties& AgentProperties, const FPathFindingQuery& Query, int32* NumVisitedNodes) const
 	{
 		check(TestHierarchicalPathImplementation);
+		if (UE::Navigation::IsPathfindingObserved())
+		{
+			return UE::Navigation::ObservePathfindingTest(AgentProperties, Query,
+				ENavigationPathfindingPurpose::HierarchicalTest, NumVisitedNodes, TestHierarchicalPathImplementation);
+		}
+
 		// this awkward implementation avoids virtual call overhead - it's possible this function will be called a lot
 		return (*TestHierarchicalPathImplementation)(AgentProperties, Query, NumVisitedNodes);
 	}

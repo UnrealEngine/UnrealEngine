@@ -1178,17 +1178,6 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 		const bool bDisplayOnScreenInformation = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::OnScreenInformation);
 
 #if RECAST_INTERNAL_DEBUG_DATA
-		// Colors for tile build times heat map
-		auto LerpColor = [](FColor A, FColor B, float T) -> FColor
-		{
-			return FColor(
-				static_cast<uint8>(FMath::RoundToInt(float(A.R) * (1.f - T) + float(B.R) * T)),
-				static_cast<uint8>(FMath::RoundToInt(float(A.G) * (1.f - T) + float(B.G) * T)),
-				static_cast<uint8>(FMath::RoundToInt(float(A.B) * (1.f - T) + float(B.B) * T)),
-				static_cast<uint8>(FMath::RoundToInt(float(A.A) * (1.f - T) + float(B.A) * T)));
-		};
-
-		TArray<FColor> TileBuildTimeColors;
 		const TMap<FIntPoint, FRecastInternalDebugData>* DebugDataMap = NavMesh->GetDebugDataMap();
 
 		double TotalTileBuildTime = 0.;
@@ -1226,16 +1215,6 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 				AverageCompLayersBuildTime /= DebugDataMap->Num();
 				AverageNavLayersBuildTime /= DebugDataMap->Num();
 				AverageLinkBuildTime /= DebugDataMap->Num();
-			}
-		}
-
-		if(NavMeshGeometry.bGatherTileBuildTimesHeatMap)
-		{
-			TileBuildTimeColors.AddDefaulted(FRecastDebugGeometry::BuildTimeBucketsCount);
-			for (int32 Index = 0; Index < FRecastDebugGeometry::BuildTimeBucketsCount; Index++)
-			{
-				const float LerpValue = (float)Index / (FRecastDebugGeometry::BuildTimeBucketsCount-1);
-				TileBuildTimeColors[Index] = LerpColor(FColor::Blue.WithAlpha(140), FColor::Red.WithAlpha(140), LerpValue);
 			}
 		}
 #endif // RECAST_INTERNAL_DEBUG_DATA
@@ -1385,127 +1364,6 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 		else
 		{
 			NavMesh->GetDebugGeometryForTile(NavMeshGeometry, FNavTileRef());
-		}
-
-		const TArray<FVector>& MeshVerts = NavMeshGeometry.MeshVerts;
-
-		// @fixme, this is going to double up on lots of interior lines
-		const bool bGatherTriEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TriangleEdges);
-		if (bGatherTriEdges)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherTriEdges);
-			
-			for (int32 AreaIdx = 0; AreaIdx < RECAST_MAX_AREAS; ++AreaIdx)
-			{
-				const TArray<int32>& MeshIndices = NavMeshGeometry.AreaIndices[AreaIdx];
-				for (int32 Idx = 0; Idx < MeshIndices.Num(); Idx += 3)
-				{
-					ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 0]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 1]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
-					ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 1]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 2]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
-					ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 2]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 0]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
-				}
-			}
-		}
-
-		// make lines for tile edges
-		const bool bGatherPolyEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::PolyEdges);
-		if (bGatherPolyEdges)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherPolyEdges);
-			
-			const TArray<FVector>& TileEdgeVerts = NavMeshGeometry.PolyEdges;
-			for (int32 Idx = 0; Idx < TileEdgeVerts.Num(); Idx += 2)
-			{
-				TileEdgeLines.Add(FDebugRenderSceneProxy::FDebugLine(TileEdgeVerts[Idx] + NavMeshDrawOffset, TileEdgeVerts[Idx + 1] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TileEdges));
-			}
-		}
-
-		// make lines for navmesh edges
-		const bool bGatherBoundaryEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::BoundaryEdges);
-		if (bGatherBoundaryEdges)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherBoundaryEdges);
-			
-			const FColor EdgesColor = FNavMeshRenderingHelpers::DarkenColor(NavMeshColors[RECAST_DEFAULT_AREA]);
-			const TArray<FVector>& NavMeshEdgeVerts = NavMeshGeometry.NavMeshEdges;
-			for (int32 Idx = 0; Idx < NavMeshEdgeVerts.Num(); Idx += 2)
-			{
-				NavMeshEdgeLines.Add(FDebugRenderSceneProxy::FDebugLine(NavMeshEdgeVerts[Idx] + NavMeshDrawOffset, NavMeshEdgeVerts[Idx + 1] + NavMeshDrawOffset, EdgesColor));
-			}
-		}
-
-		// offset all navigation-link positions
-		const bool bGatherNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavLinks);
-		const bool bGatherFailedNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FailedNavLinks);
-		const bool bGatherHoverLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::HoverLinks);
-
-#if WITH_NAVMESH_CLUSTER_LINKS
-		const bool bGatherClusters = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::Clusters);
-		if (bGatherClusters == false)
-#endif // WITH_NAVMESH_CLUSTER_LINKS
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_OffMeshLinks);
-			
-			for (int32 OffMeshLineIndex = 0; OffMeshLineIndex < NavMeshGeometry.OffMeshLinks.Num(); ++OffMeshLineIndex)
-			{
-				FRecastDebugGeometry::FOffMeshLink& Link = NavMeshGeometry.OffMeshLinks[OffMeshLineIndex];
-				const bool bLinkValid = (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left) && (Link.ValidEnds & FRecastDebugGeometry::OMLE_Right);
-
-				if (bGatherFailedNavLinks || (bGatherNavLinks && bLinkValid))
-				{
-					const FVector V0 = Link.Left + NavMeshDrawOffset;
-					const FVector V1 = Link.Right + NavMeshDrawOffset;
-					const FColor LinkColor = ((Link.Direction && Link.ValidEnds) || (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left)) ? FNavMeshRenderingHelpers::SemiDarkenColor(NavMeshColors[Link.AreaID]) : NavMeshRenderColor_OffMeshConnectionInvalid;
-
-					const int32 FirstLinkLine = NavLinkLines.Num();
-					FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);
-
-					// Keep the lines CacheLink just added for this link, so hovering matches the drawn shape
-					if (bGatherHoverLinks)
-					{
-						FHoverLink& HoverLink = HoverLinks.AddDefaulted_GetRef();
-						HoverLink.Left = Link.Left;
-						HoverLink.Right = Link.Right;
-						HoverLink.Lines.Append(NavLinkLines.GetData() + FirstLinkLine, NavLinkLines.Num() - FirstLinkLine);
-						HoverLink.NavLinkId = Link.NavLinkId;
-						HoverLink.Radius = Link.Radius;
-						HoverLink.Height = Link.Height;
-						HoverLink.bSnapToCheapestArea = Link.bSnapToCheapestArea;
-						HoverLink.AreaID = Link.AreaID;
-						HoverLink.bIsGenerated = Link.bIsGenerated;
-					}
-
-					// if the connection as a whole is valid check if there are any of ends is invalid
-					if (LinkColor != NavMeshRenderColor_OffMeshConnectionInvalid)
-					{
-						if (Link.Direction && (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left) == 0)
-						{
-							// left end invalid - mark it
-							FNavMeshRenderingHelpers::DrawWireCylinder(NavLinkLines, V0, FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1), NavMeshRenderColor_OffMeshConnectionInvalid, Link.Radius, NavMesh->GetAgentMaxStepHeight(ENavigationDataResolution::Default), 16, 0, DefaultEdges_LineThickness);
-						}
-						if ((Link.ValidEnds & FRecastDebugGeometry::OMLE_Right) == 0)
-						{
-							FNavMeshRenderingHelpers::DrawWireCylinder(NavLinkLines, V1, FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1), NavMeshRenderColor_OffMeshConnectionInvalid, Link.Radius, NavMesh->GetAgentMaxStepHeight(ENavigationDataResolution::Default), 16, 0, DefaultEdges_LineThickness);
-						}
-					}
-				}
-			}
-			
-			if (NavMeshGeometry.bMarkForbiddenPolys)
-			{
-				QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_MarkForbiddenPolys);
-				
-				for (int32 OffMeshLineIndex = 0; OffMeshLineIndex < NavMeshGeometry.ForbiddenLinks.Num(); ++OffMeshLineIndex)
-				{
-					FRecastDebugGeometry::FOffMeshLink& Link = NavMeshGeometry.ForbiddenLinks[OffMeshLineIndex];
-					
-					const FVector V0 = Link.Left + NavMeshDrawOffset;
-					const FVector V1 = Link.Right + NavMeshDrawOffset;
-					const FColor LinkColor = NavMeshRenderColor_PolyForbidden;
-
-					FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);
-				}
-			}
 		}
 
 		const bool bGatherTileLabels = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TileLabels);
@@ -1783,59 +1641,7 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 
 		NavMesh->FinishBatchQuery();
 
-		// Draw Mesh
-		const bool bGatherFilledPolys = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FilledPolys);
-		if (bGatherFilledPolys)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherFilledPolys);
-			
-#if WITH_NAVMESH_CLUSTER_LINKS
-			if (bGatherClusters)
-			{
-				for (int32 Idx = 0; Idx < NavMeshGeometry.Clusters.Num(); ++Idx)
-				{
-					const TArray<int32>& MeshIndices = NavMeshGeometry.Clusters[Idx].MeshIndices;
-					if (MeshIndices.Num() == 0)
-					{
-						continue;
-					}
-
-					FDebugMeshData DebugMeshData;
-					DebugMeshData.ClusterColor = FNavMeshRenderingHelpers::GetClusterColor(Idx);
-					for (int32 VertIdx = 0; VertIdx < MeshVerts.Num(); ++VertIdx)
-					{
-						FNavMeshRenderingHelpers::AddVertex(DebugMeshData, MeshVerts[VertIdx] + NavMeshDrawOffset, DebugMeshData.ClusterColor);
-					}
-					for (int32 TriIdx = 0; TriIdx < MeshIndices.Num(); TriIdx += 3)
-					{
-						FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, MeshIndices[TriIdx], MeshIndices[TriIdx + 1], MeshIndices[TriIdx + 2]);
-					}
-
-					MeshBuilders.Add(DebugMeshData);
-				}
-			}
-			else
-#endif // WITH_NAVMESH_CLUSTER_LINKS
-			{
-				for (int32 AreaType = 0; AreaType < RECAST_MAX_AREAS; ++AreaType)
-				{
-					FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.AreaIndices[AreaType], NavMeshGeometry.MeshVerts, NavMeshColors[AreaType], NavMeshDrawOffset);
-				}
-				FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.ForbiddenIndices, NavMeshGeometry.MeshVerts, NavMeshRenderColor_PolyForbidden, NavMeshDrawOffset);
-			}
-		}
-
-#if RECAST_INTERNAL_DEBUG_DATA		
-		if (NavMeshGeometry.bGatherTileBuildTimesHeatMap)
-		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherTileBuildHeatMap);
-			
-			for (int32 Index = 0; Index < FRecastDebugGeometry::BuildTimeBucketsCount; ++Index)
-			{
-				FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.TileBuildTimesIndices[Index], NavMeshGeometry.MeshVerts, TileBuildTimeColors[Index], NavMeshDrawOffset);
-			}
-		}
-#endif // RECAST_INTERNAL_DEBUG_DATA
+		GatherFromGeometry(NavMeshGeometry, NavMeshColors, NavDetailFlags, NavMesh->GetAgentMaxStepHeight(ENavigationDataResolution::Default));
 
 		const bool bGatherOctree = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavOctree);
 		const bool bGatherOctreeDetails = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavOctreeDetails);
@@ -1921,115 +1727,317 @@ void FNavMeshSceneProxyData::GatherData(const ARecastNavMesh* NavMesh, int32 InN
 				}
 			}
 		}
+	}
+}
 
-		if (NavMeshGeometry.BuiltMeshIndices.Num() > 0)
+void FNavMeshSceneProxyData::GatherFromGeometry(const FRecastDebugGeometry& NavMeshGeometry, TConstArrayView<FColor> NavMeshColors, int32 InNavDetailFlags, FVector::FReal AgentMaxStepHeight)
+{
+	NavDetailFlags = InNavDetailFlags;
+	check(NavMeshColors.Num() >= RECAST_MAX_AREAS);
+
+	const TArray<FVector>& MeshVerts = NavMeshGeometry.MeshVerts;
+
+	// @fixme, this is going to double up on lots of interior lines
+	const bool bGatherTriEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::TriangleEdges);
+	if (bGatherTriEdges)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherTriEdges);
+
+		for (int32 AreaIdx = 0; AreaIdx < RECAST_MAX_AREAS; ++AreaIdx)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_BuiltMeshIndices);
-			
-			FDebugMeshData DebugMeshData;
-			for (int32 VertIdx = 0; VertIdx < MeshVerts.Num(); ++VertIdx)
+			const TArray<int32>& MeshIndices = NavMeshGeometry.AreaIndices[AreaIdx];
+			for (int32 Idx = 0; Idx < MeshIndices.Num(); Idx += 3)
 			{
-				FNavMeshRenderingHelpers::AddVertex(DebugMeshData, MeshVerts[VertIdx] + NavMeshDrawOffset, NavMeshRenderColor_RecastTileBeingRebuilt);
+				ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 0]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 1]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
+				ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 1]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 2]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
+				ThickLineItems.Add(FDebugRenderSceneProxy::FDebugLine(MeshVerts[MeshIndices[Idx + 2]] + NavMeshDrawOffset, MeshVerts[MeshIndices[Idx + 0]] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TriangleEdges, DefaultEdges_LineThickness));
 			}
-			DebugMeshData.Indices.Append(NavMeshGeometry.BuiltMeshIndices);
-			DebugMeshData.ClusterColor = NavMeshRenderColor_RecastTileBeingRebuilt;
-			MeshBuilders.Add(DebugMeshData);
 		}
+	}
+
+	// make lines for tile edges
+	const bool bGatherPolyEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::PolyEdges);
+	if (bGatherPolyEdges)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherPolyEdges);
+
+		const TArray<FVector>& TileEdgeVerts = NavMeshGeometry.PolyEdges;
+		for (int32 Idx = 0; Idx < TileEdgeVerts.Num(); Idx += 2)
+		{
+			TileEdgeLines.Add(FDebugRenderSceneProxy::FDebugLine(TileEdgeVerts[Idx] + NavMeshDrawOffset, TileEdgeVerts[Idx + 1] + NavMeshDrawOffset, NavMeshRenderColor_Recast_TileEdges));
+		}
+	}
+
+	// make lines for navmesh edges
+	const bool bGatherBoundaryEdges = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::BoundaryEdges);
+	if (bGatherBoundaryEdges)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherBoundaryEdges);
+
+		const FColor EdgesColor = FNavMeshRenderingHelpers::DarkenColor(NavMeshColors[RECAST_DEFAULT_AREA]);
+		const TArray<FVector>& NavMeshEdgeVerts = NavMeshGeometry.NavMeshEdges;
+		for (int32 Idx = 0; Idx < NavMeshEdgeVerts.Num(); Idx += 2)
+		{
+			NavMeshEdgeLines.Add(FDebugRenderSceneProxy::FDebugLine(NavMeshEdgeVerts[Idx] + NavMeshDrawOffset, NavMeshEdgeVerts[Idx + 1] + NavMeshDrawOffset, EdgesColor));
+		}
+	}
+
+	// offset all navigation-link positions
+	const bool bGatherNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::NavLinks);
+	const bool bGatherFailedNavLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FailedNavLinks);
+	const bool bGatherHoverLinks = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::HoverLinks);
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+	const bool bGatherClusters = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::Clusters);
+	if (bGatherClusters == false)
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_OffMeshLinks);
+
+		for (int32 OffMeshLineIndex = 0; OffMeshLineIndex < NavMeshGeometry.OffMeshLinks.Num(); ++OffMeshLineIndex)
+		{
+			const FRecastDebugGeometry::FOffMeshLink& Link = NavMeshGeometry.OffMeshLinks[OffMeshLineIndex];
+			const bool bLinkValid = (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left) && (Link.ValidEnds & FRecastDebugGeometry::OMLE_Right);
+
+			if (bGatherFailedNavLinks || (bGatherNavLinks && bLinkValid))
+			{
+				const FVector V0 = Link.Left + NavMeshDrawOffset;
+				const FVector V1 = Link.Right + NavMeshDrawOffset;
+				const FColor LinkColor = ((Link.Direction && Link.ValidEnds) || (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left)) ? FNavMeshRenderingHelpers::SemiDarkenColor(NavMeshColors[Link.AreaID]) : NavMeshRenderColor_OffMeshConnectionInvalid;
+
+				const int32 FirstLinkLine = NavLinkLines.Num();
+				FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);
+
+				// Keep the lines CacheLink just added for this link, so hovering matches the drawn shape
+				if (bGatherHoverLinks)
+				{
+					FHoverLink& HoverLink = HoverLinks.AddDefaulted_GetRef();
+					HoverLink.Left = Link.Left;
+					HoverLink.Right = Link.Right;
+					HoverLink.Lines.Append(NavLinkLines.GetData() + FirstLinkLine, NavLinkLines.Num() - FirstLinkLine);
+					HoverLink.NavLinkId = Link.NavLinkId;
+					HoverLink.Radius = Link.Radius;
+					HoverLink.Height = Link.Height;
+					HoverLink.bSnapToCheapestArea = Link.bSnapToCheapestArea;
+					HoverLink.AreaID = Link.AreaID;
+					HoverLink.bIsGenerated = Link.bIsGenerated;
+				}
+
+				// if the connection as a whole is valid check if there are any of ends is invalid
+				if (LinkColor != NavMeshRenderColor_OffMeshConnectionInvalid)
+				{
+					if (Link.Direction && (Link.ValidEnds & FRecastDebugGeometry::OMLE_Left) == 0)
+					{
+						// left end invalid - mark it
+						FNavMeshRenderingHelpers::DrawWireCylinder(NavLinkLines, V0, FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1), NavMeshRenderColor_OffMeshConnectionInvalid, Link.Radius, AgentMaxStepHeight, 16, 0, DefaultEdges_LineThickness);
+					}
+					if ((Link.ValidEnds & FRecastDebugGeometry::OMLE_Right) == 0)
+					{
+						FNavMeshRenderingHelpers::DrawWireCylinder(NavLinkLines, V1, FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1), NavMeshRenderColor_OffMeshConnectionInvalid, Link.Radius, AgentMaxStepHeight, 16, 0, DefaultEdges_LineThickness);
+					}
+				}
+			}
+		}
+
+		if (NavMeshGeometry.bMarkForbiddenPolys)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_MarkForbiddenPolys);
+
+			for (int32 OffMeshLineIndex = 0; OffMeshLineIndex < NavMeshGeometry.ForbiddenLinks.Num(); ++OffMeshLineIndex)
+			{
+				const FRecastDebugGeometry::FOffMeshLink& Link = NavMeshGeometry.ForbiddenLinks[OffMeshLineIndex];
+
+				const FVector V0 = Link.Left + NavMeshDrawOffset;
+				const FVector V1 = Link.Right + NavMeshDrawOffset;
+				const FColor LinkColor = NavMeshRenderColor_PolyForbidden;
+
+				FNavMeshRenderingHelpers::CacheLink(NavLinkLines, V0, V1, LinkColor, Link.Direction, Link.bIsGenerated);
+			}
+		}
+	}
+
+	// Draw Mesh
+	const bool bGatherFilledPolys = FNavMeshRenderingHelpers::HasFlag(NavDetailFlags, ENavMeshDetailFlags::FilledPolys);
+	if (bGatherFilledPolys)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherFilledPolys);
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		if (bGatherClusters)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherClusters);
-			
-			for (int32 Idx = 0; Idx < NavMeshGeometry.ClusterLinks.Num(); Idx++)
+			for (int32 Idx = 0; Idx < NavMeshGeometry.Clusters.Num(); ++Idx)
 			{
-				const FRecastDebugGeometry::FClusterLink& CLink = NavMeshGeometry.ClusterLinks[Idx];
-				const FVector V0 = CLink.FromCluster + NavMeshDrawOffset;
-				const FVector V1 = CLink.ToCluster + NavMeshDrawOffset + FVector(0, 0, 20.0f);
+				const TArray<int32>& MeshIndices = NavMeshGeometry.Clusters[Idx].MeshIndices;
+				if (MeshIndices.Num() == 0)
+				{
+					continue;
+				}
 
-				FNavMeshRenderingHelpers::CacheArc(ClusterLinkLines, V0, V1, 0.4f, 4, FColor::Black, ClusterLinkLines_LineThickness);
-				const FVector VOffset(0, 0, FVector::Dist(V0, V1) * 1.333f);
-				FNavMeshRenderingHelpers::CacheArrowHead(ClusterLinkLines, V1, V0 + VOffset, 30.f, FColor::Black, ClusterLinkLines_LineThickness);
+				FDebugMeshData DebugMeshData;
+				DebugMeshData.ClusterColor = FNavMeshRenderingHelpers::GetClusterColor(Idx);
+				for (int32 VertIdx = 0; VertIdx < MeshVerts.Num(); ++VertIdx)
+				{
+					FNavMeshRenderingHelpers::AddVertex(DebugMeshData, MeshVerts[VertIdx] + NavMeshDrawOffset, DebugMeshData.ClusterColor);
+				}
+				for (int32 TriIdx = 0; TriIdx < MeshIndices.Num(); TriIdx += 3)
+				{
+					FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, MeshIndices[TriIdx], MeshIndices[TriIdx + 1], MeshIndices[TriIdx + 2]);
+				}
+
+				MeshBuilders.Add(DebugMeshData);
 			}
 		}
+		else
+#endif // WITH_NAVMESH_CLUSTER_LINKS
+		{
+			for (int32 AreaType = 0; AreaType < RECAST_MAX_AREAS; ++AreaType)
+			{
+				FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.AreaIndices[AreaType], NavMeshGeometry.MeshVerts, NavMeshColors[AreaType], NavMeshDrawOffset);
+			}
+			FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.ForbiddenIndices, NavMeshGeometry.MeshVerts, NavMeshRenderColor_PolyForbidden, NavMeshDrawOffset);
+		}
+	}
+
+#if RECAST_INTERNAL_DEBUG_DATA
+	// Colors for tile build times heat map
+	auto LerpColor = [](FColor A, FColor B, float T) -> FColor
+	{
+		return FColor(
+			static_cast<uint8>(FMath::RoundToInt(float(A.R) * (1.f - T) + float(B.R) * T)),
+			static_cast<uint8>(FMath::RoundToInt(float(A.G) * (1.f - T) + float(B.G) * T)),
+			static_cast<uint8>(FMath::RoundToInt(float(A.B) * (1.f - T) + float(B.B) * T)),
+			static_cast<uint8>(FMath::RoundToInt(float(A.A) * (1.f - T) + float(B.A) * T)));
+	};
+
+	TArray<FColor> TileBuildTimeColors;
+	if (NavMeshGeometry.bGatherTileBuildTimesHeatMap)
+	{
+		TileBuildTimeColors.AddDefaulted(FRecastDebugGeometry::BuildTimeBucketsCount);
+		for (int32 Index = 0; Index < FRecastDebugGeometry::BuildTimeBucketsCount; Index++)
+		{
+			const float LerpValue = (float)Index / (FRecastDebugGeometry::BuildTimeBucketsCount-1);
+			TileBuildTimeColors[Index] = LerpColor(FColor::Blue.WithAlpha(140), FColor::Red.WithAlpha(140), LerpValue);
+		}
+	}
+
+	if (NavMeshGeometry.bGatherTileBuildTimesHeatMap)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherTileBuildHeatMap);
+
+		for (int32 Index = 0; Index < FRecastDebugGeometry::BuildTimeBucketsCount; ++Index)
+		{
+			FNavMeshRenderingHelpers::AddCluster(MeshBuilders, NavMeshGeometry.TileBuildTimesIndices[Index], NavMeshGeometry.MeshVerts, TileBuildTimeColors[Index], NavMeshDrawOffset);
+		}
+	}
+#endif // RECAST_INTERNAL_DEBUG_DATA
+
+	if (NavMeshGeometry.BuiltMeshIndices.Num() > 0)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_BuiltMeshIndices);
+
+		FDebugMeshData DebugMeshData;
+		for (int32 VertIdx = 0; VertIdx < MeshVerts.Num(); ++VertIdx)
+		{
+			FNavMeshRenderingHelpers::AddVertex(DebugMeshData, MeshVerts[VertIdx] + NavMeshDrawOffset, NavMeshRenderColor_RecastTileBeingRebuilt);
+		}
+		DebugMeshData.Indices.Append(NavMeshGeometry.BuiltMeshIndices);
+		DebugMeshData.ClusterColor = NavMeshRenderColor_RecastTileBeingRebuilt;
+		MeshBuilders.Add(DebugMeshData);
+	}
+
+#if WITH_NAVMESH_CLUSTER_LINKS
+	if (bGatherClusters)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_GatherClusters);
+
+		for (int32 Idx = 0; Idx < NavMeshGeometry.ClusterLinks.Num(); Idx++)
+		{
+			const FRecastDebugGeometry::FClusterLink& CLink = NavMeshGeometry.ClusterLinks[Idx];
+			const FVector V0 = CLink.FromCluster + NavMeshDrawOffset;
+			const FVector V1 = CLink.ToCluster + NavMeshDrawOffset + FVector(0, 0, 20.0f);
+
+			FNavMeshRenderingHelpers::CacheArc(ClusterLinkLines, V0, V1, 0.4f, 4, FColor::Black, ClusterLinkLines_LineThickness);
+			const FVector VOffset(0, 0, FVector::Dist(V0, V1) * 1.333f);
+			FNavMeshRenderingHelpers::CacheArrowHead(ClusterLinkLines, V1, V0 + VOffset, 30.f, FColor::Black, ClusterLinkLines_LineThickness);
+		}
+	}
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 #if WITH_NAVMESH_SEGMENT_LINKS
-		// cache segment links
-		if (bGatherNavLinks)
+	// cache segment links
+	if (bGatherNavLinks)
+	{
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_NavLinks);
+
+		for (int32 AreaIdx = 0; AreaIdx < RECAST_MAX_AREAS; AreaIdx++)
 		{
-			QUICK_SCOPE_CYCLE_COUNTER(STAT_NavMesh_GatherDebugDrawing_NavLinks);
-			
-			for (int32 AreaIdx = 0; AreaIdx < RECAST_MAX_AREAS; AreaIdx++)
+			const TArray<int32>& Indices = NavMeshGeometry.OffMeshSegmentAreas[AreaIdx];
+			FNavMeshSceneProxyData::FDebugMeshData DebugMeshData;
+			int32 VertBase = 0;
+
+			for (int32 Idx = 0; Idx < Indices.Num(); Idx++)
 			{
-				const TArray<int32>& Indices = NavMeshGeometry.OffMeshSegmentAreas[AreaIdx];
-				FNavMeshSceneProxyData::FDebugMeshData DebugMeshData;
-				int32 VertBase = 0;
+				const FRecastDebugGeometry::FOffMeshSegment& SegInfo = NavMeshGeometry.OffMeshSegments[Indices[Idx]];
+				const FVector A0 = SegInfo.LeftStart + NavMeshDrawOffset;
+				const FVector A1 = SegInfo.LeftEnd + NavMeshDrawOffset;
+				const FVector B0 = SegInfo.RightStart + NavMeshDrawOffset;
+				const FVector B1 = SegInfo.RightEnd + NavMeshDrawOffset;
+				const FVector Edge0 = B0 - A0;
+				const FVector Edge1 = B1 - A1;
+				const FVector::FReal Len0 = Edge0.Size();
+				const FVector::FReal Len1 = Edge1.Size();
+				const FColor SegColor = FNavMeshRenderingHelpers::DarkenColor(NavMeshColors[SegInfo.AreaID]);
+				const FColor ColA = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Left) ? FColor::White : FColor::Black;
+				const FColor ColB = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Right) ? FColor::White : FColor::Black;
 
-				for (int32 Idx = 0; Idx < Indices.Num(); Idx++)
+				// one-way segment links always go from the left (A) side to the right (B) side
+				const FVector VOffset0(0, 0, Len0 * 1.333f);
+				const FVector VOffset1(0, 0, Len1 * 1.333f);
+				FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B0, A0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
+				FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B1, A1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
+				if (SegInfo.Direction)
 				{
-					FRecastDebugGeometry::FOffMeshSegment& SegInfo = NavMeshGeometry.OffMeshSegments[Indices[Idx]];
-					const FVector A0 = SegInfo.LeftStart + NavMeshDrawOffset;
-					const FVector A1 = SegInfo.LeftEnd + NavMeshDrawOffset;
-					const FVector B0 = SegInfo.RightStart + NavMeshDrawOffset;
-					const FVector B1 = SegInfo.RightEnd + NavMeshDrawOffset;
-					const FVector Edge0 = B0 - A0;
-					const FVector Edge1 = B1 - A1;
-					const FVector::FReal Len0 = Edge0.Size();
-					const FVector::FReal Len1 = Edge1.Size();
-					const FColor SegColor = FNavMeshRenderingHelpers::DarkenColor(NavMeshColors[SegInfo.AreaID]);
-					const FColor ColA = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Left) ? FColor::White : FColor::Black;
-					const FColor ColB = (SegInfo.ValidEnds & FRecastDebugGeometry::OMLE_Right) ? FColor::White : FColor::Black;
+					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A0, B0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
+					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A1, B1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
+				}
 
-					// one-way segment links always go from the left (A) side to the right (B) side
-					const FVector VOffset0(0, 0, Len0 * 1.333f);
-					const FVector VOffset1(0, 0, Len1 * 1.333f);
-					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B0, A0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
-					FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, B1, A1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
-					if (SegInfo.Direction)
-					{
-						FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A0, B0 + VOffset0, 30.f, SegColor, LinkLines_LineThickness);
-						FNavMeshRenderingHelpers::CacheArrowHead(NavLinkLines, A1, B1 + VOffset1, 30.f, SegColor, LinkLines_LineThickness);
-					}
+				constexpr int32 NumArcPoints = 8;
+				constexpr FVector::FReal ArcPtsScale = 1. / NumArcPoints;
 
-					constexpr int32 NumArcPoints = 8;
-					constexpr FVector::FReal ArcPtsScale = 1. / NumArcPoints;
+				FVector Prev0 = FNavMeshRenderingHelpers::EvalArc(A0, Edge0, Len0*0.25f, 0);
+				FVector Prev1 = FNavMeshRenderingHelpers::EvalArc(A1, Edge1, Len1*0.25f, 0);
+				FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Prev0, ColA);
+				FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Prev1, ColA);
+				for (int32 ArcIdx = 1; ArcIdx <= NumArcPoints; ArcIdx++)
+				{
+					const FVector::FReal u = ArcIdx * ArcPtsScale;
+					FVector Pt0 = FNavMeshRenderingHelpers::EvalArc(A0, Edge0, Len0*0.25f, u);
+					FVector Pt1 = FNavMeshRenderingHelpers::EvalArc(A1, Edge1, Len1*0.25f, u);
 
-					FVector Prev0 = FNavMeshRenderingHelpers::EvalArc(A0, Edge0, Len0*0.25f, 0);
-					FVector Prev1 = FNavMeshRenderingHelpers::EvalArc(A1, Edge1, Len1*0.25f, 0);
-					FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Prev0, ColA);
-					FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Prev1, ColA);
-					for (int32 ArcIdx = 1; ArcIdx <= NumArcPoints; ArcIdx++)
-					{
-						const FVector::FReal u = ArcIdx * ArcPtsScale;
-						FVector Pt0 = FNavMeshRenderingHelpers::EvalArc(A0, Edge0, Len0*0.25f, u);
-						FVector Pt1 = FNavMeshRenderingHelpers::EvalArc(A1, Edge1, Len1*0.25f, u);
+					FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Pt0, (ArcIdx == NumArcPoints) ? ColB : FColor::White);
+					FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Pt1, (ArcIdx == NumArcPoints) ? ColB : FColor::White);
 
-						FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Pt0, (ArcIdx == NumArcPoints) ? ColB : FColor::White);
-						FNavMeshRenderingHelpers::AddVertex(DebugMeshData, Pt1, (ArcIdx == NumArcPoints) ? ColB : FColor::White);
+					FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 0, VertBase + 2, VertBase + 1);
+					FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 2, VertBase + 3, VertBase + 1);
+					FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 0, VertBase + 1, VertBase + 2);
+					FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 2, VertBase + 1, VertBase + 3);
 
-						FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 0, VertBase + 2, VertBase + 1);
-						FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 2, VertBase + 3, VertBase + 1);
-						FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 0, VertBase + 1, VertBase + 2);
-						FNavMeshRenderingHelpers::AddTriangleIndices(DebugMeshData, VertBase + 2, VertBase + 1, VertBase + 3);
-
-						VertBase += 2;
-						Prev0 = Pt0;
-						Prev1 = Pt1;
-					}
 					VertBase += 2;
-
-					DebugMeshData.ClusterColor = SegColor;
+					Prev0 = Pt0;
+					Prev1 = Pt1;
 				}
+				VertBase += 2;
 
-				if (DebugMeshData.Indices.Num())
-				{
-					MeshBuilders.Add(DebugMeshData);
-				}
+				DebugMeshData.ClusterColor = SegColor;
+			}
+
+			if (DebugMeshData.Indices.Num())
+			{
+				MeshBuilders.Add(DebugMeshData);
 			}
 		}
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 	}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 }
 
 

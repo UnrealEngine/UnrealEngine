@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveViewRelevance.h"
 #include "MaterialShared.h"
@@ -24,6 +25,7 @@ class FNavMeshHoverInspector;
 class FPrimitiveDrawInterface;
 class UCanvas;
 class UNavMeshRenderingComponent;
+struct FRecastDebugGeometry;
 
 enum class ENavMeshDetailFlags : uint8
 {
@@ -131,6 +133,11 @@ struct FNavMeshSceneProxyData : public TSharedFromThis<FNavMeshSceneProxyData, E
 	UE_DEPRECATED(5.5, "Use the version of this function that takes an array of FNavTileRefs instead")
 	NAVIGATIONSYSTEM_API void GatherData(const ARecastNavMesh* NavMesh, int32 InNavDetailFlags, const TArray<int32>& TileSet);
 	NAVIGATIONSYSTEM_API void GatherData(const ARecastNavMesh* NavMesh, int32 InNavDetailFlags, const TArray<struct FNavTileRef>& TileSet);
+
+	/**
+	 * Appends captured geometry using NavMeshDrawOffset. Requires RECAST_MAX_AREAS colors.
+	 */
+	NAVIGATIONSYSTEM_API void GatherFromGeometry(const FRecastDebugGeometry& NavMeshGeometry, TConstArrayView<FColor> NavMeshColors, int32 InNavDetailFlags, FVector::FReal AgentMaxStepHeight);
 
 #if RECAST_INTERNAL_DEBUG_DATA
 	NAVIGATIONSYSTEM_API void AddMeshForInternalData(const struct FRecastInternalDebugData& InInternalData);

@@ -2,6 +2,7 @@
 
 #include "NavMesh/PImplRecastNavMesh.h"
 #include "NavigationSystem.h"
+#include "NavigationPathfindingObserver.h"
 #include "Misc/TransactionCommon.h"
 
 #if WITH_RECAST
@@ -1348,6 +1349,14 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 // @TODONAV
 ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartLoc, const FVector& EndLoc, const FVector::FReal CostLimit, const bool bRequireNavigableEndLocation, const FVector::FReal StringPullingHeightTolerance, FNavMeshPath& Path, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner) const
 {
+	FNavigationPathfindingDiagnostics* const Diagnostics = UE::Navigation::IsPathfindingObserved() ?
+		UE::Navigation::GetPathfindingDiagnostics() : nullptr;
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Backend;
+		Diagnostics->CostLimit = CostLimit;
+	}
+
 	// temporarily disabling this check due to it causing too much "crashes"
 	// @todo but it needs to be back at some point since it realy checks for a buggy setup
 	//ensure(DetourNavMesh != NULL || NavMeshOwner->bRebuildAtRuntime == false);
@@ -1355,6 +1364,12 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 	if (DetourNavMesh == NULL || NavMeshOwner == NULL)
 	{
 		return ENavigationQueryResult::Error;
+	}
+
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Filter;
+		UE::Navigation::CapturePathfindingFilter(*Diagnostics, InQueryFilter);
 	}
 
 	const FRecastQueryFilter* FilterImplementation = (const FRecastQueryFilter*)(InQueryFilter.GetImplementation());
@@ -1369,6 +1384,11 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 	{
 		UE_VLOG(NavMeshOwner, LogNavigation, Warning, TEXT("FPImplRecastNavMesh::FindPath failing due to QueryFilter == NULL"));
 		return ENavigationQueryResult::Error;
+	}
+	if (Diagnostics)
+	{
+		Diagnostics->bHasRecastFilter = true;
+		Diagnostics->bIsVirtualFilter = QueryFilter->getIsVirtual();
 	}
 
 	if (AutoRTFM::IsClosed() && UE::NavMesh::Private::CanSolveNonTransactionally(InQueryFilter, *FilterImplementation))
@@ -1400,6 +1420,16 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPath(const FVector& StartL
 	dtQueryResult PathResult;
 	const dtStatus FindPathStatus = NavQuery.findPath(StartPolyID, EndPolyID, &RecastStartPos.X, &RecastEndPos.X, CostLimit, QueryFilter, PathResult, 0);
 
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Complete;
+		Diagnostics->Status = FindPathStatus;
+		const dtNodePool* const NodePool = NavQuery.getNodePool();
+		Diagnostics->NodePoolCount = StartPolyID != EndPolyID && NodePool ? NodePool->getNodeCount() : 0;
+		Diagnostics->QueryNodes = NavQuery.getQueryNodes();
+		Diagnostics->bOutOfNodes = dtStatusDetail(FindPathStatus, DT_OUT_OF_NODES);
+	}
+
 	return PostProcessPathInternal(FindPathStatus, Path, NavQuery, QueryFilter, StartPolyID, EndPolyID, RecastStartPos, RecastEndPos, StringPullingHeightTolerance, PathResult);
 }
 
@@ -1429,6 +1459,32 @@ bool FPImplRecastNavMesh::FindPathNonTransactionally(const FNonTransactionalSolv
 	const bool bUseNonTransactionalResult = LeasedQuery->bProjectedStartAndEnd && !LeasedQuery->NavLinkTripwire.bReachedNavLink;
 	if (bUseNonTransactionalResult)
 	{
+		// Same diagnostics as InitPathfinding and FindPath fill on the normal solve.
+		FNavigationPathfindingDiagnostics* const Diagnostics = UE::Navigation::IsPathfindingObserved() ?
+			UE::Navigation::GetPathfindingDiagnostics() : nullptr;
+		if (Diagnostics)
+		{
+			Diagnostics->Extent = NavMeshOwner->GetModifiedQueryExtent(NavMeshOwner->GetDefaultQueryExtent());
+			Diagnostics->StartPoly = LeasedQuery->StartPoly;
+			Diagnostics->bHasStartProjection = LeasedQuery->StartPoly != INVALID_NAVNODEREF;
+			if (Diagnostics->bHasStartProjection)
+			{
+				Diagnostics->ProjectedStart = Recast2UnrVector(&LeasedQuery->RecastStart.X);
+			}
+			Diagnostics->EndPoly = LeasedQuery->EndPoly;
+			Diagnostics->bHasEndProjection = LeasedQuery->EndPoly != INVALID_NAVNODEREF;
+			if (Diagnostics->bHasEndProjection)
+			{
+				Diagnostics->ProjectedEnd = Recast2UnrVector(&LeasedQuery->RecastEnd.X);
+			}
+			Diagnostics->Stage = ENavigationPathfindingStage::Complete;
+			Diagnostics->Status = LeasedQuery->FindPathStatus;
+			const dtNodePool* const NodePool = LeasedQuery->Query.getNodePool();
+			Diagnostics->NodePoolCount = LeasedQuery->StartPoly != LeasedQuery->EndPoly && NodePool ? NodePool->getNodeCount() : 0;
+			Diagnostics->QueryNodes = LeasedQuery->Query.getQueryNodes();
+			Diagnostics->bOutOfNodes = dtStatusDetail(LeasedQuery->FindPathStatus, DT_OUT_OF_NODES);
+		}
+
 		OutResult = PostProcessPathInternal(LeasedQuery->FindPathStatus, Path, LeasedQuery->Query, QueryFilter,
 			LeasedQuery->StartPoly, LeasedQuery->EndPoly, LeasedQuery->RecastStart, LeasedQuery->RecastEnd,
 			StringPullingHeightTolerance, LeasedQuery->PathResult);
@@ -1495,6 +1551,14 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStat
 
 ENavigationQueryResult::Type FPImplRecastNavMesh::TestPath(const FVector& StartLoc, const FVector& EndLoc, const bool bRequireNavigableEndLocation, const FNavigationQueryFilter& InQueryFilter, const UObject* Owner, int32* NumVisitedNodes) const
 {
+	FNavigationPathfindingDiagnostics* const Diagnostics = UE::Navigation::IsPathfindingObserved() ?
+		UE::Navigation::GetPathfindingDiagnostics() : nullptr;
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Backend;
+		UE::Navigation::CapturePathfindingFilter(*Diagnostics, InQueryFilter);
+	}
+
 	// Same check as in FPImplRecastNavMesh::FindPath (ex: this can occur when tileWidth of loading navmesh mismatch).
 	if (DetourNavMesh == NULL || NavMeshOwner == NULL)
 	{
@@ -1506,6 +1570,11 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::TestPath(const FVector& StartL
 	{
 		UE_VLOG(NavMeshOwner, LogNavigation, Warning, TEXT("FPImplRecastNavMesh::FindPath failing due to QueryFilter == NULL"));
 		return ENavigationQueryResult::Error;
+	}
+	if (Diagnostics)
+	{
+		Diagnostics->bHasRecastFilter = true;
+		Diagnostics->bIsVirtualFilter = QueryFilter->getIsVirtual();
 	}
 
 	FRecastSpeciaLinkFilter LinkFilter(FNavigationSystem::GetCurrent<UNavigationSystemV1>(NavMeshOwner->GetWorld()), Owner);
@@ -1523,12 +1592,26 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::TestPath(const FVector& StartL
 	// get path corridor
 	dtQueryResult PathResult;
 	const FVector::FReal CostLimit = TNumericLimits<FVector::FReal>::Max();
+	if (Diagnostics)
+	{
+		Diagnostics->CostLimit = CostLimit;
+	}
+
 	const dtStatus FindPathStatus = NavQuery.findPath(StartPolyID, EndPolyID,
 		&RecastStartPos.X, &RecastEndPos.X, CostLimit, QueryFilter, PathResult, 0);
 
 	if (NumVisitedNodes)
 	{
 		*NumVisitedNodes = NavQuery.getQueryNodes();
+	}
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Complete;
+		Diagnostics->Status = FindPathStatus;
+		const dtNodePool* const NodePool = NavQuery.getNodePool();
+		Diagnostics->NodePoolCount = StartPolyID != EndPolyID && NodePool ? NodePool->getNodeCount() : 0;
+		Diagnostics->QueryNodes = NavQuery.getQueryNodes();
+		Diagnostics->bOutOfNodes = dtStatusDetail(FindPathStatus, DT_OUT_OF_NODES);
 	}
 
 	return DTStatusToNavQueryResult(FindPathStatus);
@@ -1552,9 +1635,22 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::TestClusterPath(const FVector&
 	}
 
 	const dtStatus status = ClusterQuery.testClusterPath(StartPolyID, EndPolyID);
+	const int32 QueryNodes = ClusterQuery.getQueryNodes();
+	FNavigationPathfindingDiagnostics* const Diagnostics = UE::Navigation::IsPathfindingObserved() ?
+		UE::Navigation::GetPathfindingDiagnostics() : nullptr;
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::Complete;
+		Diagnostics->Status = status;
+		Diagnostics->MaxSearchNodes = static_cast<uint32>(NavMeshOwner->DefaultMaxHierarchicalSearchNodes);
+		Diagnostics->NodePoolCount = QueryNodes;
+		Diagnostics->QueryNodes = QueryNodes;
+		Diagnostics->bOutOfNodes = dtStatusDetail(status, DT_OUT_OF_NODES);
+	}
+
 	if (NumVisitedNodes)
 	{
-		*NumVisitedNodes = ClusterQuery.getQueryNodes();
+		*NumVisitedNodes = QueryNodes;
 	}
 
 	return DTStatusToNavQueryResult(status);
@@ -1568,12 +1664,28 @@ bool FPImplRecastNavMesh::InitPathfinding(const FVector& UnrealStart, const FVec
 {
 	const FVector NavExtent = NavMeshOwner->GetModifiedQueryExtent(NavMeshOwner->GetDefaultQueryExtent());
 	const FVector::FReal Extent[3] = { NavExtent.X, NavExtent.Z, NavExtent.Y };
+	FNavigationPathfindingDiagnostics* const Diagnostics = UE::Navigation::IsPathfindingObserved() ?
+		UE::Navigation::GetPathfindingDiagnostics() : nullptr;
+	if (Diagnostics)
+	{
+		Diagnostics->Extent = NavExtent;
+		Diagnostics->Stage = ENavigationPathfindingStage::StartProjection;
+	}
 
 	const FVector RecastStartToProject = Unreal2RecastPoint(UnrealStart);
 	const FVector RecastEndToProject = Unreal2RecastPoint(UnrealEnd);
 
 	StartPoly = INVALID_NAVNODEREF;
 	Query.findNearestPoly(&RecastStartToProject.X, Extent, Filter, &StartPoly, &RecastStart.X);
+	if (Diagnostics)
+	{
+		Diagnostics->StartPoly = StartPoly;
+		Diagnostics->bHasStartProjection = StartPoly != INVALID_NAVNODEREF;
+		if (Diagnostics->bHasStartProjection)
+		{
+			Diagnostics->ProjectedStart = Recast2UnrVector(&RecastStart.X);
+		}
+	}
 	if (StartPoly == INVALID_NAVNODEREF)
 	{
 		UE_VLOG_UELOGF(NavMeshOwner, LogNavigation, Log, "FPImplRecastNavMesh::InitPathfinding start point not on navmesh (%ls)", *UnrealStart.ToString());
@@ -1590,6 +1702,16 @@ bool FPImplRecastNavMesh::InitPathfinding(const FVector& UnrealStart, const FVec
 
 	EndPoly = INVALID_NAVNODEREF;
 	Query.findNearestPoly(&RecastEndToProject.X, Extent, Filter, &EndPoly, &RecastEnd.X);
+	if (Diagnostics)
+	{
+		Diagnostics->Stage = ENavigationPathfindingStage::EndProjection;
+		Diagnostics->EndPoly = EndPoly;
+		Diagnostics->bHasEndProjection = EndPoly != INVALID_NAVNODEREF;
+		if (Diagnostics->bHasEndProjection)
+		{
+			Diagnostics->ProjectedEnd = Recast2UnrVector(&RecastEnd.X);
+		}
+	}
 	if (EndPoly == INVALID_NAVNODEREF)
 	{
 		if (Query.isRequiringNavigableEndLocation())
