@@ -17,6 +17,7 @@
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "HAL/IConsoleManager.h"
 #include "InputAction.h"
+#include "InputActionValue.h"
 #include "InputCoreTypes.h"
 #include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
@@ -608,6 +609,295 @@ void FInputToolsetSpec::Define()
 					{
 						TestEqual(TEXT("The handler ran once, on release"), *HandlerCalls, 1);
 						TestEqual(TEXT("Counted once"), Value->Entries[0].HandledTicks, 1);
+					}
+					return true;
+				};
+			});
+		});
+
+		It(TEXT("counts a press handler and a release handler of one action"), [this]()
+		{
+			if (!CanRunLivePIE())
+			{
+				return;
+			}
+
+			// Without triggers, Started runs on the press tick and Completed on the tick after the release.
+			TStrongObjectPtr<UInputAction> PlainAction(NewObject<UInputAction>(GetTransientPackage()));
+
+			AddLivePIECommands(1, [this, PlainAction](const TArray<UWorld*>& Worlds) -> TFunction<bool()>
+			{
+				using namespace UE::InputToolset::Test;
+
+				UInputToolset* Toolset = GetToolset(Worlds[0]);
+				if (!TestNotNull(TEXT("InputToolset subsystem"), Toolset))
+				{
+					return nullptr;
+				}
+
+				const TSharedRef<int32> StartedCalls = BindCountingHandler(Worlds[0], PlainAction.Get(), ETriggerEvent::Started);
+				const TSharedRef<int32> CompletedCalls = BindCountingHandler(Worlds[0], PlainAction.Get(), ETriggerEvent::Completed);
+				TStrongObjectPtr<UInputToolsetApplyInputResult> Result(
+					Toolset->ApplyInput(MakeApplyRequest({ MakeActionEntry(PlainAction.Get()) }, 0.1f)));
+				return [this, Result, StartedCalls, CompletedCalls]() -> bool
+				{
+					if (!Result->bIsComplete)
+					{
+						return false;
+					}
+					const FInputToolsetApplyResult* Value = GetCompletedValue(Result.Get());
+					if (Value && TestEqual(TEXT("One result per entry"), Value->Entries.Num(), 1))
+					{
+						TestEqual(TEXT("The press handler ran once"), *StartedCalls, 1);
+						TestEqual(TEXT("The release handler ran once"), *CompletedCalls, 1);
+						TestEqual(TEXT("Counted on both ticks"), Value->Entries[0].HandledTicks, 2);
+					}
+					return true;
+				};
+			});
+		});
+
+		It(TEXT("counts the Completed handler of an action whose trigger fires on release"), [this]()
+		{
+			if (!CanRunLivePIE())
+			{
+				return;
+			}
+
+			/**
+			 * Released starts on the press, triggers on the tick after the release and completes one tick later, so the
+			 * Completed handler runs two ticks after the release.
+			 */
+			TStrongObjectPtr<UInputAction> ReleasedAction(NewObject<UInputAction>(GetTransientPackage()));
+			ReleasedAction->Triggers.Add(NewObject<UInputTriggerReleased>(ReleasedAction.Get()));
+
+			AddLivePIECommands(1, [this, ReleasedAction](const TArray<UWorld*>& Worlds) -> TFunction<bool()>
+			{
+				using namespace UE::InputToolset::Test;
+
+				UInputToolset* Toolset = GetToolset(Worlds[0]);
+				if (!TestNotNull(TEXT("InputToolset subsystem"), Toolset))
+				{
+					return nullptr;
+				}
+
+				const TSharedRef<int32> StartedCalls = BindCountingHandler(Worlds[0], ReleasedAction.Get(), ETriggerEvent::Started);
+				const TSharedRef<int32> CompletedCalls = BindCountingHandler(Worlds[0], ReleasedAction.Get(), ETriggerEvent::Completed);
+				TStrongObjectPtr<UInputToolsetApplyInputResult> Result(
+					Toolset->ApplyInput(MakeApplyRequest({ MakeActionEntry(ReleasedAction.Get()) }, 0.1f)));
+				return [this, Result, StartedCalls, CompletedCalls]() -> bool
+				{
+					if (!Result->bIsComplete)
+					{
+						return false;
+					}
+					const FInputToolsetApplyResult* Value = GetCompletedValue(Result.Get());
+					if (Value && TestEqual(TEXT("One result per entry"), Value->Entries.Num(), 1))
+					{
+						TestEqual(TEXT("The press handler ran once"), *StartedCalls, 1);
+						TestEqual(TEXT("The Completed handler ran before the hold completed"), *CompletedCalls, 1);
+						TestEqual(TEXT("Counted on both ticks"), Value->Entries[0].HandledTicks, 2);
+					}
+					return true;
+				};
+			});
+		});
+
+		It(TEXT("counts the Completed handler of a key's action whose trigger fires on release"), [this]()
+		{
+			if (!CanRunLivePIE())
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UInputAction> ReleasedAction(NewObject<UInputAction>(GetTransientPackage()));
+			ReleasedAction->Triggers.Add(NewObject<UInputTriggerReleased>(ReleasedAction.Get()));
+			TStrongObjectPtr<UInputMappingContext> MappingContext(NewObject<UInputMappingContext>(GetTransientPackage()));
+			MappingContext->MapKey(ReleasedAction.Get(), EKeys::NumPadTwo);
+
+			AddLivePIECommands(1, [this, ReleasedAction, MappingContext](const TArray<UWorld*>& Worlds) -> TFunction<bool()>
+			{
+				using namespace UE::InputToolset::Test;
+
+				ULocalPlayer* LocalPlayer = Worlds[0]->GetFirstLocalPlayerFromController();
+				UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+				UInputToolset* Toolset = GetToolset(Worlds[0]);
+				if (!TestNotNull(TEXT("Enhanced Input subsystem"), Subsystem) || !TestNotNull(TEXT("InputToolset subsystem"), Toolset))
+				{
+					return nullptr;
+				}
+
+				FModifyContextOptions Options;
+				Options.bForceImmediately = true;
+				Subsystem->AddMappingContext(MappingContext.Get(), 0, Options);
+
+				const TSharedRef<int32> StartedCalls = BindCountingHandler(Worlds[0], ReleasedAction.Get(), ETriggerEvent::Started);
+				const TSharedRef<int32> CompletedCalls = BindCountingHandler(Worlds[0], ReleasedAction.Get(), ETriggerEvent::Completed);
+				TStrongObjectPtr<UInputToolsetApplyInputResult> Result(
+					Toolset->ApplyInput(MakeApplyRequest({ MakeKeyEntry(EKeys::NumPadTwo) }, 0.1f)));
+				return [this, Result, StartedCalls, CompletedCalls, MappingContext,
+					WeakSubsystem = TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem>(Subsystem)]() -> bool
+				{
+					if (!Result->bIsComplete)
+					{
+						return false;
+					}
+					if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = WeakSubsystem.Get())
+					{
+						EnhancedInputSubsystem->RemoveMappingContext(MappingContext.Get());
+					}
+					const FInputToolsetApplyResult* Value = GetCompletedValue(Result.Get());
+					if (Value && TestEqual(TEXT("One result per entry"), Value->Entries.Num(), 1))
+					{
+						TestEqual(TEXT("The press handler ran once"), *StartedCalls, 1);
+						TestEqual(TEXT("The Completed handler ran before the hold completed"), *CompletedCalls, 1);
+						TestEqual(TEXT("Counted on both ticks"), Value->Entries[0].HandledTicks, 2);
+					}
+					return true;
+				};
+			});
+		});
+
+		It(TEXT("does not count the end of a key's other action that another input drives after the release"), [this]()
+		{
+			if (!CanRunLivePIE())
+			{
+				return;
+			}
+
+			// The key maps to both. The Released trigger keeps the tap's hold sampling for two ticks after its release.
+			TStrongObjectPtr<UInputAction> ReleasedAction(NewObject<UInputAction>(GetTransientPackage()));
+			ReleasedAction->Triggers.Add(NewObject<UInputTriggerReleased>(ReleasedAction.Get()));
+			TStrongObjectPtr<UInputAction> OtherAction(NewObject<UInputAction>(GetTransientPackage()));
+			TStrongObjectPtr<UInputMappingContext> MappingContext(NewObject<UInputMappingContext>(GetTransientPackage()));
+			MappingContext->MapKey(ReleasedAction.Get(), EKeys::NumPadTwo);
+			MappingContext->MapKey(OtherAction.Get(), EKeys::NumPadTwo);
+
+			AddLivePIECommands(1, [this, ReleasedAction, OtherAction, MappingContext](const TArray<UWorld*>& Worlds) -> TFunction<bool()>
+			{
+				using namespace UE::InputToolset::Test;
+
+				ULocalPlayer* LocalPlayer = Worlds[0]->GetFirstLocalPlayerFromController();
+				UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+				UInputToolset* Toolset = GetToolset(Worlds[0]);
+				if (!TestNotNull(TEXT("Enhanced Input subsystem"), Subsystem) || !TestNotNull(TEXT("InputToolset subsystem"), Toolset))
+				{
+					return nullptr;
+				}
+
+				FModifyContextOptions Options;
+				Options.bForceImmediately = true;
+				Subsystem->AddMappingContext(MappingContext.Get(), 0, Options);
+
+				const TSharedRef<int32> CompletedCalls = BindCountingHandler(Worlds[0], OtherAction.Get(), ETriggerEvent::Completed);
+				TStrongObjectPtr<UInputToolsetApplyInputResult> Result(
+					Toolset->ApplyInput(MakeApplyRequest({ MakeKeyEntry(EKeys::NumPadTwo) }, 0.0f)));
+
+				/**
+				 * The tap holds the key on the first tick and the key goes up on the second, where the other action
+				 * completes for the key. Another input then triggers that action on the third tick, with the key up, so
+				 * its second Completed, on the fourth tick, is not the key's.
+				 */
+				TSharedRef<int32> Ticks = MakeShared<int32>(0);
+				const FDelegateHandle TickHandle = FWorldDelegates::OnWorldPreActorTick.AddLambda(
+					[Ticks, OtherAction, WeakWorld = TWeakObjectPtr<UWorld>(Worlds[0]),
+						WeakSubsystem = TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem>(Subsystem)](UWorld* TickedWorld, ELevelTick, float)
+					{
+						UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = WeakSubsystem.Get();
+						if (TickedWorld == WeakWorld.Get() && ++*Ticks == 3 && EnhancedInputSubsystem)
+						{
+							EnhancedInputSubsystem->InjectInputForAction(OtherAction.Get(), FInputActionValue(true), {}, {});
+						}
+					});
+				TSharedRef<FDeferredCleanup> RemoveTickHandle =
+					MakeShared<FDeferredCleanup>([TickHandle]() { FWorldDelegates::OnWorldPreActorTick.Remove(TickHandle); });
+
+				return [this, Result, CompletedCalls, MappingContext, RemoveTickHandle,
+					WeakSubsystem = TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem>(Subsystem)]() -> bool
+				{
+					if (!Result->bIsComplete)
+					{
+						return false;
+					}
+					if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = WeakSubsystem.Get())
+					{
+						EnhancedInputSubsystem->RemoveMappingContext(MappingContext.Get());
+					}
+					const FInputToolsetApplyResult* Value = GetCompletedValue(Result.Get());
+					if (Value && TestEqual(TEXT("One result per entry"), Value->Entries.Num(), 1))
+					{
+						TestEqual(TEXT("The other action completed twice before the hold completed"), *CompletedCalls, 2);
+						TestEqual(TEXT("Only its end on the key's release counts"), Value->Entries[0].HandledTicks, 1);
+					}
+					return true;
+				};
+			});
+		});
+
+		It(TEXT("completes a few ticks after the release when something else keeps the key's action triggered"), [this]()
+		{
+			if (!CanRunLivePIE())
+			{
+				return;
+			}
+
+			TStrongObjectPtr<UInputAction> SharedAction(NewObject<UInputAction>(GetTransientPackage()));
+			TStrongObjectPtr<UInputMappingContext> MappingContext(NewObject<UInputMappingContext>(GetTransientPackage()));
+			MappingContext->MapKey(SharedAction.Get(), EKeys::NumPadTwo);
+
+			AddLivePIECommands(1, [this, SharedAction, MappingContext](const TArray<UWorld*>& Worlds) -> TFunction<bool()>
+			{
+				using namespace UE::InputToolset::Test;
+
+				ULocalPlayer* LocalPlayer = Worlds[0]->GetFirstLocalPlayerFromController();
+				UEnhancedInputLocalPlayerSubsystem* Subsystem = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+				UInputToolset* Toolset = GetToolset(Worlds[0]);
+				if (!TestNotNull(TEXT("Enhanced Input subsystem"), Subsystem) || !TestNotNull(TEXT("InputToolset subsystem"), Toolset))
+				{
+					return nullptr;
+				}
+
+				FModifyContextOptions Options;
+				Options.bForceImmediately = true;
+				Subsystem->AddMappingContext(MappingContext.Get(), 0, Options);
+
+				// Another input source, as a player holding a second key of the action would be: it outlasts the tap.
+				Subsystem->StartContinuousInputInjectionForAction(SharedAction.Get(), FInputActionValue(true), {}, {});
+
+				// The hold starts between two ticks, so every tick the target world starts until it completes is one of its own.
+				TSharedRef<int32> HoldTicks = MakeShared<int32>(0);
+				TStrongObjectPtr<UInputToolsetApplyInputResult> Result(
+					Toolset->ApplyInput(MakeApplyRequest({ MakeKeyEntry(EKeys::NumPadTwo) }, 0.0f)));
+				const FDelegateHandle TickHandle = FWorldDelegates::OnWorldTickStart.AddLambda(
+					[HoldTicks, Result, WeakWorld = TWeakObjectPtr<UWorld>(Worlds[0])](UWorld* TickedWorld, ELevelTick, float)
+					{
+						if (TickedWorld == WeakWorld.Get() && !Result->bIsComplete)
+						{
+							++*HoldTicks;
+						}
+					});
+				TSharedRef<FDeferredCleanup> RemoveTickHandle =
+					MakeShared<FDeferredCleanup>([TickHandle]() { FWorldDelegates::OnWorldTickStart.Remove(TickHandle); });
+
+				return [this, Result, SharedAction, MappingContext, HoldTicks, RemoveTickHandle,
+					WeakSubsystem = TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem>(Subsystem)]() -> bool
+				{
+					if (!Result->bIsComplete)
+					{
+						return false;
+					}
+					if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputSubsystem = WeakSubsystem.Get())
+					{
+						EnhancedInputSubsystem->StopContinuousInputInjectionForAction(SharedAction.Get());
+						EnhancedInputSubsystem->RemoveMappingContext(MappingContext.Get());
+					}
+					const FInputToolsetApplyResult* Value = GetCompletedValue(Result.Get());
+					if (Value && TestEqual(TEXT("One result per entry"), Value->Entries.Num(), 1))
+					{
+						TestEqual(TEXT("Held for the tap's single tick"), Value->Entries[0].HeldTicks, 1);
+						const int32 TicksAfterRelease = *HoldTicks - Value->Entries[0].HeldTicks;
+						TestTrue(TEXT("Sampled more than one tick after the release"), TicksAfterRelease > 1);
+						TestTrue(TEXT("Completed within the limit of ticks after the release"), TicksAfterRelease <= 4);
 					}
 					return true;
 				};

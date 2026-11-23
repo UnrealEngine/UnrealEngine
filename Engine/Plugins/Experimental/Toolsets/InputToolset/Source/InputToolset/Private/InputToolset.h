@@ -135,9 +135,12 @@ struct FInputToolsetEntryResult
 	int32 HeldTicks = 0;
 
 	/**
-	 * Ticks, from the press to the tick after the release, on which the game ran an input handler for the entry: an
-	 * Enhanced Input event binding of the action, on any trigger event, or for a Key a binding of an Enhanced Input
-	 * action, legacy action or axis it mapped to when that tick started, or a raw binding of the key. Counted the same
+	 * Ticks, from the press to the last tick sampled after the release, on which the game ran an input handler for the
+	 * entry: an Enhanced Input event binding of the action, on any trigger event, or for a Key a binding of an Enhanced
+	 * Input action, legacy action or axis it mapped to when that tick started, or a raw binding of the key. One tick is
+	 * sampled after the release, and up to four while an Enhanced Input action of an entry still runs its triggers, so
+	 * the Completed handler of an action whose trigger fires on release (e.g. Released or Tap) counts. For a Key, once
+	 * the key is up, only the end (Completed or Canceled) of an action it drove still counts. Counted the same
 	 * way for Enhanced Input and legacy input, from what the engine reports for every handler it runs. 0 means no handler
 	 * ran: bHasHandler and MappedTo tell why, and while the game is paused only bindings that execute when paused run.
 	 * Legacy axis handlers count on ticks where they receive a nonzero value, so opposing keys that cancel out do not
@@ -148,7 +151,8 @@ struct FInputToolsetEntryResult
 	 * code that polls key or action state. Counted though its
 	 * callback is skipped: an Enhanced Input event binding whose target object was destroyed without unbinding, and a
 	 * legacy binding whose target an earlier handler destroyed on the same tick, both of which the engine still reports.
-	 * -1 in builds without UE_PLAYER_INPUT_INCLUDE_DEBUG, which Shipping leaves out by default.
+	 * -1 in builds without UE_PLAYER_INPUT_INCLUDE_DEBUG, which Shipping leaves out by default: those sample one tick
+	 * after the release only.
 	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	int32 HandledTicks = 0;
@@ -247,7 +251,7 @@ public:
 
 	/**
 	 * Presses one or more actions/keys together, holds them for DurationSeconds, then releases them,
-	 * completing one tick after the release.
+	 * completing one tick after the release, or up to four while an Enhanced Input action still runs its triggers.
 	 * Input goes straight into the player's input: no window focus is needed, the UI input mode does not block it,
 	 * and UI bindings routed by the game viewport (e.g. CommonUI actions) never see it.
 	 * PIE clients running in another process cannot be reached.
