@@ -7,7 +7,9 @@
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Editor.h"
 #include "Engine/World.h"
+#include "GameplayTagContainer.h"
 #include "Misc/DataValidation.h"
+#include "StructUtils/PropertyBag.h"
 #include "SmartObjectDefinition.h"
 #include "SmartObjectPersistentCollection.h"
 #include "SmartObjectsEditorSubsystem.h"
@@ -16,6 +18,7 @@
 #include "UObject/Package.h"
 #include "UObject/PropertyAccessUtil.h"
 #include "WorldConditions/SmartObjectWorldConditionObjectTagQuery.h"
+#include "WorldConditions/SmartObjectWorldConditionSlotTagQuery.h"
 #include "WorldConditions/SmartObjectWorldConditionSchema.h"
 
 namespace UE::SmartObject::Tests::ScriptEditing
@@ -58,6 +61,17 @@ namespace UE::SmartObject::Tests::ScriptEditing
 		Query.SetSchemaClass(USmartObjectWorldConditionSchema::StaticClass());
 		Query.AddCondition(Row);
 		return Query;
+	}
+
+	/** The definition's parameters, which a script edits in place through the property bag's own functions. */
+	FInstancedPropertyBag& GetMutableParameters(USmartObjectDefinition& Definition)
+	{
+		return *USmartObjectDefinition::StaticClass()->FindPropertyByName(TEXT("Parameters"))->ContainerPtrToValuePtr<FInstancedPropertyBag>(&Definition);
+	}
+
+	bool HasTarget(TConstArrayView<FSmartObjectBindingEndpoint> Targets, const FGuid OwnerID, const TCHAR* Path)
+	{
+		return Targets.ContainsByPredicate([OwnerID, Path](const FSmartObjectBindingEndpoint& Endpoint) { return Endpoint.OwnerID == OwnerID && Endpoint.Path == Path; });
 	}
 }
 
@@ -239,6 +253,174 @@ bool FSmartObjectsScriptEditingEntryPointsTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("Building a play-session world raises"), CaptureScriptErrors([Subsystem, GameWorld]() { Subsystem->BuildWorldPartitionCollections(GameWorld); }),
 		FString(TEXT("Smart Object collections are built for the editor world, not for a play session.")));
 	GameWorld->DestroyWorld(/*bInformEngineOfWorld*/false);
+	return true;
+}
+
+// Bindings authored from script: what the binding menu offers, its type checks, the value applied at once, removal and Promote to Parameter.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSmartObjectsScriptEditingBindingsTest, "System.AI.SmartObjects.ScriptEditing.Bindings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSmartObjectsScriptEditingBindingsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::SmartObject::Tests::ScriptEditing;
+
+	for (const TCHAR* Name : { TEXT("GetBindableTargets"), TEXT("GetBindingSources"), TEXT("GetParametersBindingID"), TEXT("ResolveBindingPath"),
+		TEXT("GetBindings"), TEXT("SetBinding"), TEXT("ClearBinding"), TEXT("PromoteToParameter") })
+	{
+		const UFunction* Function = USmartObjectsEditorSubsystem::StaticClass()->FindFunctionByName(Name);
+		if (TestNotNull(Name, Function))
+		{
+			TestTrue(FString::Printf(TEXT("%s is exposed to Python, not Blueprint"), Name),
+				Function->HasMetaData(TEXT("PythonCallable")) && !Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
+		}
+	}
+
+	USmartObjectsEditorSubsystem* Subsystem = GEditor != nullptr ? GEditor->GetEditorSubsystem<USmartObjectsEditorSubsystem>() : nullptr;
+	if (Subsystem == nullptr)
+	{
+		AddError(TEXT("The Smart Objects editor subsystem exists"));
+		return false;
+	}
+
+	const FScopedDefinitionAsset Asset;
+	USmartObjectDefinition* Definition = Asset.Definition;
+	TArray<FSmartObjectSlotDefinition> NewSlots;
+	NewSlots.AddDefaulted();
+	NewSlots[0].Offset = FVector3f(1.f, 7.f, 3.f);
+	// Row 1 is empty, so compiling packs row 2 into compiled condition 1: only row 0 can be bound.
+	NewSlots[0].SelectionPreconditions = MakeQuery(
+		FWorldConditionEditable(0, EWorldConditionOperator::Copy, FConstStructView::Make(FSmartObjectWorldConditionObjectTagQuery())));
+	NewSlots[0].SelectionPreconditions.AddCondition(FWorldConditionEditable());
+	NewSlots[0].SelectionPreconditions.AddCondition(
+		FWorldConditionEditable(0, EWorldConditionOperator::And, FConstStructView::Make(FSmartObjectWorldConditionObjectTagQuery())));
+	if (!TestTrue(TEXT("The slots are set as a script sets them"), SetAsScript(*Definition, TEXT("Slots"), NewSlots)))
+	{
+		return false;
+	}
+	const FGuid SlotID = Definition->GetSlots()[0].ID;
+	FInstancedPropertyBag& Bag = GetMutableParameters(*Definition);
+	Bag.AddProperty(TEXT("Radius"), EPropertyBagPropertyType::Float);
+	Bag.SetValueFloat(TEXT("Radius"), 250.f);
+	Bag.AddProperty(TEXT("Tags"), EPropertyBagPropertyType::Struct, TBaseStructure<FGameplayTagQuery>::Get());
+	const FGuid ParametersID = Subsystem->GetParametersBindingID(Definition);
+
+	const TArray<FSmartObjectBindingEndpoint> Targets = Subsystem->GetBindableTargets(Definition);
+	TestTrue(TEXT("A slot's vector members are offered"), HasTarget(Targets, SlotID, TEXT("Offset.X")));
+	TestTrue(TEXT("A precondition's properties are offered"), HasTarget(Targets, SlotID, TEXT("SelectionPreconditions.EditableConditions[0].Condition.TagQuery")));
+	TestFalse(TEXT("Hidden properties are not offered"), HasTarget(Targets, SlotID, TEXT("ID.A")));
+	TestFalse(TEXT("A tag query is offered as one value"), HasTarget(Targets, SlotID, TEXT("UserTagFilter.TokenStreamVersion")));
+	TestFalse(TEXT("A condition row is not a target itself"), HasTarget(Targets, SlotID, TEXT("SelectionPreconditions.EditableConditions[0]")));
+	TestFalse(TEXT("Slots are addressed by their own ID"), Targets.ContainsByPredicate([](const FSmartObjectBindingEndpoint& Endpoint) { return Endpoint.Path.StartsWith(TEXT("Slots")); }));
+	TestFalse(TEXT("A condition after an empty one is not offered"), HasTarget(Targets, SlotID, TEXT("SelectionPreconditions.EditableConditions[2].Condition.TagQuery")));
+	TestFalse(TEXT("Editor-only properties are not offered"), Targets.ContainsByPredicate([](const FSmartObjectBindingEndpoint& Endpoint)
+		{
+			return Endpoint.Path.StartsWith(TEXT("PreviewData")) || Endpoint.Path.StartsWith(TEXT("DEBUG_"));
+		}));
+
+	const FPropertyBindingPath OffsetX = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("Offset.X"));
+	const FPropertyBindingPath Radius = Subsystem->ResolveBindingPath(Definition, ParametersID, TEXT("Radius"));
+	const TArray<FSmartObjectBindingEndpoint> Sources = Subsystem->GetBindingSources(Definition, OffsetX);
+	TestTrue(TEXT("The float parameter is a source for a float"), Sources.ContainsByPredicate([](const FSmartObjectBindingEndpoint& Endpoint) { return Endpoint.Path == TEXT("Radius"); }));
+	TestFalse(TEXT("The tag query parameter is not"), Sources.ContainsByPredicate([](const FSmartObjectBindingEndpoint& Endpoint) { return Endpoint.Path == TEXT("Tags"); }));
+
+	TestEqual(TEXT("Binding does not raise"), CaptureScriptErrors([Subsystem, Definition, &OffsetX, &Radius]() { Subsystem->SetBinding(Definition, OffsetX, Radius); }), FString());
+	TestEqual(TEXT("The parameter's value is applied at once"), Definition->GetSlots()[0].Offset.X, 250.f);
+	TArray<FSmartObjectBindingInfo> Bindings = Subsystem->GetBindings(Definition);
+	TestTrue(TEXT("The binding is listed"), Bindings.Num() == 1 && Bindings[0].Source.Path == TEXT("Radius") && Bindings[0].Target.Path == TEXT("Offset.X"));
+
+	const FPropertyBindingPath TagQuery = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("SelectionPreconditions.EditableConditions[0].Condition.TagQuery"));
+	const FPropertyBindingPath Tags = Subsystem->ResolveBindingPath(Definition, ParametersID, TEXT("Tags"));
+	TestEqual(TEXT("Binding into a precondition does not raise"), CaptureScriptErrors([Subsystem, Definition, &TagQuery, &Tags]() { Subsystem->SetBinding(Definition, TagQuery, Tags); }), FString());
+	TestEqual(TEXT("Each binding is listed once"), Subsystem->GetBindings(Definition).Num(), 2);
+
+	const FPropertyBindingPath Enabled = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("bEnabled"));
+	TestEqual(TEXT("An incompatible type is refused"), CaptureScriptErrors([Subsystem, Definition, &Enabled, &Radius]() { Subsystem->SetBinding(Definition, Enabled, Radius); }),
+		FString(TEXT("'Radius' cannot be copied into 'bEnabled' (bool).")));
+	TestEqual(TEXT("A parameter is not a target"), CaptureScriptErrors([Subsystem, Definition, &Radius]() { Subsystem->SetBinding(Definition, Radius, Radius); }),
+		FString(TEXT("Parameters are binding sources; bind a property of the definition, a slot or slot data to them.")));
+	const FPropertyBindingPath ShiftedCondition = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("SelectionPreconditions.EditableConditions[2].Condition.TagQuery"));
+	TestEqual(TEXT("A condition compiled at another index is refused"), CaptureScriptErrors([Subsystem, Definition, &ShiftedCondition, &Tags]() { Subsystem->SetBinding(Definition, ShiftedCondition, Tags); }),
+		FString(TEXT("Condition 2 cannot be bound: it or an earlier condition is empty or not allowed by the schema, so it is not compiled at that index.")));
+	const FPropertyBindingPath IndexedScalar = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("Offset[0].Z"));
+	TestEqual(TEXT("An index on a property that is not an array is refused"), CaptureScriptErrors([Subsystem, Definition, &IndexedScalar, &Radius]() { Subsystem->SetBinding(Definition, IndexedScalar, Radius); }),
+		FString(TEXT("'Offset' is not an array; address it without an index.")));
+	TestEqual(TEXT("A refused binding changes nothing"), Subsystem->GetBindings(Definition).Num(), 2);
+	TestEqual(TEXT("A query's compiled half cannot be addressed"),
+		CaptureScriptErrors([Subsystem, Definition, SlotID]() { Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("SelectionPreconditions.SharedDefinition.Conditions[999].TagQuery")); }),
+		FString(TEXT("'SharedDefinition' holds internal compiled data; address a condition through SelectionPreconditions.EditableConditions[i].Condition.")));
+	TestEqual(TEXT("An index past the end of an array is refused before the path is resolved"),
+		CaptureScriptErrors([Subsystem, Definition, SlotID]() { Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("SelectionPreconditions.EditableConditions[9].Condition.TagQuery")); }),
+		FString(TEXT("'EditableConditions[9]' is out of range; the array has 3 elements.")));
+
+	{
+		// A C++ caller (or an in-place container edit) can change condition rows without recompiling the query. Binding compiles the
+		// target's query first, so the binding lands on the row's own condition.
+		const FScopedDefinitionAsset StaleAsset;
+		USmartObjectDefinition* StaleDefinition = StaleAsset.Definition;
+		TArray<FSmartObjectSlotDefinition> StaleSlots;
+		StaleSlots.AddDefaulted();
+		StaleSlots[0].SelectionPreconditions = MakeQuery(
+			FWorldConditionEditable(0, EWorldConditionOperator::Copy, FConstStructView::Make(FSmartObjectWorldConditionObjectTagQuery())));
+		StaleSlots[0].SelectionPreconditions.AddCondition(
+			FWorldConditionEditable(0, EWorldConditionOperator::And, FConstStructView::Make(FSmartObjectWorldConditionSlotTagQuery())));
+		SetAsScript(*StaleDefinition, TEXT("Slots"), StaleSlots);
+		FWorldConditionQueryDefinition& StaleQuery = const_cast<FSmartObjectSlotDefinition&>(StaleDefinition->GetSlots()[0]).SelectionPreconditions;
+		const FArrayProperty* RowsProperty = CastField<FArrayProperty>(FWorldConditionQueryDefinition::StaticStruct()->FindPropertyByName(TEXT("EditableConditions")));
+		if (RowsProperty == nullptr)
+		{
+			AddError(TEXT("FWorldConditionQueryDefinition::EditableConditions is reflected"));
+			return false;
+		}
+		FScriptArrayHelper(RowsProperty, RowsProperty->ContainerPtrToValuePtr<void>(&StaleQuery)).SwapValues(0, 1);
+		StaleQuery.AddCondition(FWorldConditionEditable(0, EWorldConditionOperator::And, FConstStructView::Make(FSmartObjectWorldConditionObjectTagQuery())));
+		GetMutableParameters(*StaleDefinition).AddProperty(TEXT("Tags"), EPropertyBagPropertyType::Struct, TBaseStructure<FGameplayTagQuery>::Get());
+		const FGuid StaleSlotID = StaleDefinition->GetSlots()[0].ID;
+		const FPropertyBindingPath StaleSource = Subsystem->ResolveBindingPath(StaleDefinition, Subsystem->GetParametersBindingID(StaleDefinition), TEXT("Tags"));
+
+		const FPropertyBindingPath SwappedRow = Subsystem->ResolveBindingPath(StaleDefinition, StaleSlotID, TEXT("SelectionPreconditions.EditableConditions[0].Condition.TagQuery"));
+		TestEqual(TEXT("A row swapped without recompiling can be bound"),
+			CaptureScriptErrors([Subsystem, StaleDefinition, &SwappedRow, &StaleSource]() { Subsystem->SetBinding(StaleDefinition, SwappedRow, StaleSource); }), FString());
+		const FWorldConditionQuerySharedDefinition* Compiled = StaleQuery.GetSharedDefinition();
+		TestTrue(TEXT("The query was compiled from the current rows, so the binding is retargeted to the row's own condition"),
+			Compiled != nullptr && Compiled->GetConditions().Num() == 3
+			&& Compiled->GetConditions()[0].GetScriptStruct() == FSmartObjectWorldConditionSlotTagQuery::StaticStruct());
+
+		const FPropertyBindingPath AddedRow = Subsystem->ResolveBindingPath(StaleDefinition, StaleSlotID, TEXT("SelectionPreconditions.EditableConditions[2].Condition.TagQuery"));
+		TestEqual(TEXT("A row added without recompiling can be bound"),
+			CaptureScriptErrors([Subsystem, StaleDefinition, &AddedRow, &StaleSource]() { Subsystem->SetBinding(StaleDefinition, AddedRow, StaleSource); }), FString());
+		TestEqual(TEXT("Both condition bindings are listed"), Subsystem->GetBindings(StaleDefinition).Num(), 2);
+
+		// The path resolver follows object references; a path through one must be refused before it can reach a struct container.
+		const TArray<TObjectPtr<USmartObjectBehaviorDefinition>> Behaviors = { NewObject<USmartObjectTestBehaviorDefinition>(StaleDefinition) };
+		SetAsScript(*StaleDefinition, TEXT("DefaultBehaviorDefinitions"), Behaviors);
+		const TArray<FSmartObjectBindingEndpoint> StaleTargets = Subsystem->GetBindableTargets(StaleDefinition);
+		const FSmartObjectBindingEndpoint* RootTarget = StaleTargets.FindByPredicate([](const FSmartObjectBindingEndpoint& Endpoint) { return Endpoint.OwnerName == TEXT("Root"); });
+		if (RootTarget == nullptr)
+		{
+			AddError(TEXT("The definition itself has bindable targets"));
+			return false;
+		}
+		const FGuid RootID = RootTarget->OwnerID;
+		TestEqual(TEXT("A path through an object reference is refused before it is resolved"),
+			CaptureScriptErrors([Subsystem, StaleDefinition, RootID]() { Subsystem->ResolveBindingPath(StaleDefinition, RootID, TEXT("DefaultBehaviorDefinitions[0].Nodes[999].Value")); }),
+			FString(TEXT("'DefaultBehaviorDefinitions' references an object; properties inside objects cannot be bound from a definition.")));
+	}
+
+	TestEqual(TEXT("Clearing does not raise"), CaptureScriptErrors([Subsystem, Definition, &OffsetX]() { Subsystem->ClearBinding(Definition, OffsetX); }), FString());
+	TestEqual(TEXT("The cleared binding is gone"), Subsystem->GetBindings(Definition).Num(), 1);
+	TestEqual(TEXT("Clearing again raises"), CaptureScriptErrors([Subsystem, Definition, &OffsetX]() { Subsystem->ClearBinding(Definition, OffsetX); }),
+		FString(TEXT("The target has no binding to remove.")));
+
+	const FPropertyBindingPath OffsetY = Subsystem->ResolveBindingPath(Definition, SlotID, TEXT("Offset.Y"));
+	FPropertyBindingPath Promoted;
+	TestEqual(TEXT("Promoting does not raise"), CaptureScriptErrors([Subsystem, Definition, &OffsetY, &Promoted]() { Promoted = Subsystem->PromoteToParameter(Definition, OffsetY, NAME_None); }), FString());
+	TestNotNull(TEXT("The parameter is created with the property's name"), Definition->GetDefaultParameters().FindPropertyDescByName(TEXT("Y")));
+	const TValueOrError<float, EPropertyBagResult> PromotedValue = Definition->GetDefaultParameters().GetValueFloat(TEXT("Y"));
+	TestTrue(TEXT("The parameter takes the property's current value"), PromotedValue.HasValue() && PromotedValue.GetValue() == 7.f);
+	TestTrue(TEXT("The target is bound to the returned parameter"), Subsystem->GetBindings(Definition).ContainsByPredicate([&Promoted](const FSmartObjectBindingInfo& Info)
+		{
+			return Info.Target.Path == TEXT("Offset.Y") && Info.Source.Path == TEXT("Y") && Info.Source.OwnerID == Promoted.GetStructID();
+		}));
+	TestEqual(TEXT("None raises"), CaptureScriptErrors([Subsystem]() { Subsystem->GetBindings(nullptr); }), FString(TEXT("Pass the Smart Object definition; got None.")));
 	return true;
 }
 
