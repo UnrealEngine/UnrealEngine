@@ -14,7 +14,23 @@ namespace UE
 	/// <summary>
 	/// Test that waits for the client and server to get to the front-end then quits
 	/// </summary>
-	public class BootTest : UnrealTestNode<UnrealTestConfiguration>
+	public class BootTest : BootTest<UnrealTestConfiguration>
+	{
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		/// <param name="InContext"></param>
+		public BootTest(Gauntlet.UnrealTestContext InContext)
+			: base(InContext)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Boot test with its own configuration class, for boot tests that take [AutoParam] parameters
+	/// </summary>
+	public abstract class BootTest<TConfigClass> : UnrealTestNode<TConfigClass>
+		where TConfigClass : UnrealTestConfiguration, new()
 	{
 		/// <summary>
 		/// Used to track progress via logging
@@ -37,6 +53,13 @@ namespace UE
 		private float kTimeOutDuration = 10 * 60;
 
 		/// <summary>
+		/// Set when ValidateParams fails, so the test does not start
+		/// </summary>
+		private bool bInvalidParams = false;
+
+		private const string VerifyBootLogPhase = "Verify boot log";
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		/// <param name="InContext"></param>
@@ -52,14 +75,19 @@ namespace UE
 		/// Returns the configuration description for this test
 		/// </summary>
 		/// <returns></returns>
-		public override UnrealTestConfiguration GetConfiguration()
+		public override TConfigClass GetConfiguration()
 		{
-			UnrealTestConfiguration Config = base.GetConfiguration();
+			TConfigClass Config = base.GetConfiguration();
 
 			UnrealTestRole Client = Config.RequireRole(UnrealTargetRole.Client);
 			if (string.IsNullOrEmpty(GetCompletionString()))
 			{
 				Client.CommandLineParams.Add("ExecCmds", "Automation SoftQuit");
+			}
+
+			foreach (string Command in GetVerificationCommands())
+			{
+				Client.CommandLineParams.Add("ExecCmds", Command);
 			}
 
 			float logIdleTimeout = Globals.Params.ParseValue("LogIdleTimeout", kTimeOutDuration);
@@ -71,6 +99,22 @@ namespace UE
 		}
 
 		/// <summary>
+		/// Checks the test parameters before the test starts
+		/// </summary>
+		/// <returns></returns>
+		public override bool IsReadyToStart()
+		{
+			if (!base.IsReadyToStart())
+			{
+				return false;
+			}
+
+			// Ready either way: an invalid test then fails in StartTest instead of waiting for devices
+			bInvalidParams = !ValidateParams();
+			return true;
+		}
+
+		/// <summary>
 		/// Called to begin the test.
 		/// </summary>
 		/// <param name="Pass"></param>
@@ -78,6 +122,11 @@ namespace UE
 		/// <returns></returns>
 		public override bool StartTest(int Pass, int InNumPasses)
 		{
+			if (bInvalidParams)
+			{
+				return false;
+			}
+
 			// Call the base class to actually start the test running
 			if (!base.StartTest(Pass, InNumPasses))
 			{
@@ -100,6 +149,32 @@ namespace UE
 		{
 			// Intentionally setup with no completion string as UnrealTestNode verified initialization string already
 			return null;
+		}
+
+		/// <summary>
+		/// Reports an error and returns false when the test parameters are invalid. The test then fails to start.
+		/// </summary>
+		/// <returns></returns>
+		protected virtual bool ValidateParams()
+		{
+			return true;
+		}
+
+		/// <summary>
+		/// Console commands the client runs at startup, for VerifyBootLog to check their output. None by default.
+		/// </summary>
+		/// <returns></returns>
+		protected virtual IEnumerable<string> GetVerificationCommands()
+		{
+			return Enumerable.Empty<string>();
+		}
+
+		/// <summary>
+		/// Called after a passing run with the log parser of each client. Report an error to fail the test. Does nothing by default.
+		/// </summary>
+		/// <param name="Parser"></param>
+		protected virtual void VerifyBootLog(UnrealLogParser Parser)
+		{
 		}
 
 		/// <summary>
@@ -185,6 +260,15 @@ namespace UE
 					if (!MissingLogs)
 					{
 						Log.Info("Found valid log artifacts for test");
+						if (GetVerificationCommands().Any())
+						{
+							Phases.Start(VerifyBootLogPhase);
+							foreach (UnrealRoleResult RoleResult in InResults.Where(RoleResult => RoleResult.Artifacts.SessionRole.RoleType.IsClient()))
+							{
+								VerifyBootLog(RoleResult.LogSummary.GetParser());
+							}
+							Phases.Get(VerifyBootLogPhase)?.End();
+						}
 					}
 				}
 			}
