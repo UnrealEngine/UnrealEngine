@@ -97,6 +97,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<ULandscapeComponent> RenderComponentRef;
 
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, NonTransactional)
+	TArray<FBox> DeferredSnapFoliageInstanceBoxes;
+
 public:
 	/** Returns associated landscape component */
 	UFUNCTION(BlueprintCallable, Category = "Landscape")
@@ -255,6 +258,8 @@ public:
 
 	/** Computes a hash of all the data that will impact final collision */
 	virtual uint32 ComputeCollisionHash() const;
+
+	LANDSCAPE_API void MarkAreaForSnapFoliageInstances(const FBox& InBox);
 #endif
 
 	struct FCollisionSampleInfo
@@ -328,10 +333,25 @@ private:
 public:
 
 #if WITH_EDITORONLY_DATA
-	// Called from editor code to manage foliage instances on landscape.
+	// Foliage snapping functions : called from editor code to manage foliage instances on landscape.
+	UE_DEPRECATED(5.8, "Use the method taking a ESnapFoliageInstancesFlags parameter")
+	LANDSCAPE_API void SnapFoliageInstances();
+
+	enum class ESnapFoliageInstancesFlags
+	{
+		None = 0,
+
+		// The following flags are mutually-exclusive :
+		ForceAll = 1 << 0, // Force-snap foliage instances across the entire component
+		MarkedAreasOnly = 1 << 1, // Only update the areas that have already been marked for snapping via MarkAreaForSnapFoliageInstances
+		ClearPendingBoxesOnly = 1 << 2, // Don't snap anything and clear DeferredSnapFoliageInstanceBoxes
+	};
+	FRIEND_ENUM_CLASS_FLAGS(ESnapFoliageInstancesFlags);
+	/** (Potentially) snap foliage instances overlapping with the component according to the specified flags */
+	LANDSCAPE_API void SnapFoliageInstances(ESnapFoliageInstancesFlags InFlags);
+	/** Snap foliage instances overlapping with the specified area only */
 	LANDSCAPE_API void SnapFoliageInstances(const FBox& InInstanceBox);
 
-	LANDSCAPE_API void SnapFoliageInstances();
 #endif
 
 	void SetRenderComponent(ULandscapeComponent* InRenderComponent) { RenderComponentRef = InRenderComponent; }
