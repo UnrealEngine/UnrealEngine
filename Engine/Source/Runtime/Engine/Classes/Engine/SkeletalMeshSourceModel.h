@@ -21,6 +21,10 @@ public:
 	ENGINE_API USkeletalMeshDescriptionBulkData();
 
 	void Initialize();
+
+	//~ Begin UObject Interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End UObject Interface
 };
 
 
