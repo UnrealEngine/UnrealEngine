@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(
 				new[] {
+					"AIModule",
 					"AITestSuite",
 					"GameplayTags",
 					"WorldConditions",
