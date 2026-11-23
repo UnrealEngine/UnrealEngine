@@ -2,6 +2,8 @@
 
 #include "WidgetAnimationToolset.h"
 #include "Animation/WidgetAnimation.h"
+#include "Animation/MovieScene2DTransformSection.h"
+#include "Animation/MovieSceneWidgetMaterialTrack.h"
 #include "Animation/WidgetAnimationBinding.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
@@ -575,6 +577,160 @@ bool UWidgetAnimationToolset::RemoveWidgetBinding(UWidgetAnimation* Animation, F
 	Animation->UnbindPossessableObjects(BindingGuid);
 	MovieScene->RemovePossessable(BindingGuid);
 	return true;
+}
+
+TArray<FWidgetAnimationBindingInfo> UWidgetAnimationToolset::GetWidgetAnimationBindingInfos(UWidgetBlueprint* WidgetBlueprint, UWidgetAnimation* Animation)
+{
+	TArray<FWidgetAnimationBindingInfo> Result;
+	if (!WidgetBlueprint)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetAnimationBindingInfos: WidgetBlueprint is null."));
+		return Result;
+	}
+	if (!Animation)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetAnimationBindingInfos: Animation is null."));
+		return Result;
+	}
+	UMovieScene* MovieScene = Animation->GetMovieScene();
+	if (!MovieScene)
+	{
+		return Result;
+	}
+
+	// A child Widget Blueprint with no root widget of its own uses its parent's widget tree.
+	const UWidgetTree* WidgetTree = WidgetBlueprint->WidgetTree;
+	const UWidgetBlueprint* Ancestor = WidgetBlueprint;
+	while ((!WidgetTree || !WidgetTree->RootWidget) && Ancestor)
+	{
+		Ancestor = Cast<UWidgetBlueprint>(UBlueprint::GetBlueprintFromClass(Ancestor->ParentClass));
+		if (Ancestor)
+		{
+			WidgetTree = Ancestor->WidgetTree;
+		}
+	}
+
+	for (int32 Index = 0; Index < MovieScene->GetPossessableCount(); ++Index)
+	{
+		const FMovieScenePossessable& Possessable = MovieScene->GetPossessable(Index);
+		FWidgetAnimationBindingInfo& Info = Result.Emplace_GetRef();
+		Info.Binding = FMovieSceneBindingProxy(Possessable.GetGuid(), Animation);
+
+		// One possessable can be bound to several widgets, so every entry for its GUID counts.
+		bool bHasBindingEntry = false;
+		for (const FWidgetAnimationBinding& Binding : Animation->GetBindings())
+		{
+			if (Binding.AnimationGuid != Possessable.GetGuid())
+			{
+				continue;
+			}
+
+			if (!bHasBindingEntry)
+			{
+				Info.WidgetName = Binding.WidgetName;
+				Info.SlotWidgetName = Binding.SlotWidgetName;
+				Info.bIsRootWidget = Binding.bIsRootWidget;
+				bHasBindingEntry = true;
+			}
+
+			// The root binding animates the user widget itself, which always exists.
+			if (Binding.bIsRootWidget || (WidgetTree && WidgetTree->FindWidget(Binding.WidgetName)))
+			{
+				Info.bWidgetExists = true;
+			}
+		}
+
+		if (!bHasBindingEntry)
+		{
+			// No UMG binding entry means the possessable resolves no widget, even if a widget has its name.
+			Info.WidgetName = FName(*Possessable.GetName());
+		}
+	}
+	return Result;
+}
+
+FWidgetAnimation2DTransformChannels UWidgetAnimationToolset::GetTransformMask2D(UMovieScene2DTransformSection* Section)
+{
+	FWidgetAnimation2DTransformChannels Result;
+	if (!Section)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetTransformMask2D: Section is null."));
+		return Result;
+	}
+
+	const EMovieScene2DTransformChannel Channels = Section->GetMask().GetChannels();
+	Result.bTranslationX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::TranslationX);
+	Result.bTranslationY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::TranslationY);
+	Result.bRotation = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::Rotation);
+	Result.bScaleX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ScaleX);
+	Result.bScaleY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ScaleY);
+	Result.bShearX = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ShearX);
+	Result.bShearY = EnumHasAllFlags(Channels, EMovieScene2DTransformChannel::ShearY);
+	return Result;
+}
+
+bool UWidgetAnimationToolset::SetTransformMask2D(UMovieScene2DTransformSection* Section, const FWidgetAnimation2DTransformChannels& Channels)
+{
+	if (!Section)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetTransformMask2D: Section is null."));
+		return false;
+	}
+
+	const TPair<bool, EMovieScene2DTransformChannel> ChannelStates[] =
+	{
+		{ Channels.bTranslationX, EMovieScene2DTransformChannel::TranslationX },
+		{ Channels.bTranslationY, EMovieScene2DTransformChannel::TranslationY },
+		{ Channels.bRotation, EMovieScene2DTransformChannel::Rotation },
+		{ Channels.bScaleX, EMovieScene2DTransformChannel::ScaleX },
+		{ Channels.bScaleY, EMovieScene2DTransformChannel::ScaleY },
+		{ Channels.bShearX, EMovieScene2DTransformChannel::ShearX },
+		{ Channels.bShearY, EMovieScene2DTransformChannel::ShearY },
+	};
+
+	EMovieScene2DTransformChannel Mask = EMovieScene2DTransformChannel::None;
+	for (const TPair<bool, EMovieScene2DTransformChannel>& ChannelState : ChannelStates)
+	{
+		if (ChannelState.Key)
+		{
+			Mask |= ChannelState.Value;
+		}
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetTransformMask2D", "Set 2D Transform Active Channels"));
+	Section->Modify();
+	// SetMask also drops the channel proxy, so the section's channel list rebuilds with the new mask.
+	Section->SetMask(FMovieScene2DTransformMask(Mask));
+	return true;
+}
+
+bool UWidgetAnimationToolset::SetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track, const TArray<FName>& BrushPropertyPath)
+{
+	if (!Track)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetMaterialTrackBrushPropertyPath: Track is null."));
+		return false;
+	}
+	if (BrushPropertyPath.IsEmpty())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetWidgetMaterialTrackBrushPropertyPath: BrushPropertyPath is empty."));
+		return false;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SetWidgetMaterialTrackBrushPropertyPath", "Set Widget Material Track Brush Property Path"));
+	Track->Modify();
+	Track->SetBrushPropertyNamePath(BrushPropertyPath);
+	return true;
+}
+
+TArray<FName> UWidgetAnimationToolset::GetWidgetMaterialTrackBrushPropertyPath(UMovieSceneWidgetMaterialTrack* Track)
+{
+	if (!Track)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("GetWidgetMaterialTrackBrushPropertyPath: Track is null."));
+		return TArray<FName>();
+	}
+	return Track->GetBrushPropertyNamePath();
 }
 
 #undef LOCTEXT_NAMESPACE
