@@ -1240,7 +1240,9 @@ struct FTransitionDependenciesGameFeaturePluginState : public FGameFeaturePlugin
 					ShortUrl.Len(), ShortUrl.GetData(),
 					DepShortUrl.Len(), DepShortUrl.GetData(),
 					*Pair.Value.GetError());
-				StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition")));
+				// Keep the dependency's code and text so requesters can tell why the dependency failed
+				// TODO UE-402194: pass the dependency's typed error on instead of its code string
+				StateStatus.SetTransitionError(TransitionPolicy::GetErrorState(), GetErrorResult(TEXT("Failed_Dependency_Transition."), Pair.Value.GetError(), Pair.Value.OptionalErrorText));
 				if (GameFeaturesSubsystem.IsErrorStateUnrecoverable(RemainingDependency))
 				{
 					if (UGameFeaturePluginStateMachine* CurrentMachine = GameFeaturesSubsystem.FindGameFeaturePluginStateMachine(StateProperties.PluginIdentifier))
@@ -3366,6 +3368,34 @@ struct FGameFeaturePluginState_AssetDependencyStreaming : public FGameFeaturePlu
 		}
 
 		const FInstallBundlePluginProtocolMetaData& MetaData = StateProperties.ProtocolMetadata.GetSubtype<FInstallBundlePluginProtocolMetaData>();
+
+		// Validated before the empty-list early out: a plugin with nothing to install can still be missing required content.
+		// Whether a bundle mounted install-on-demand TOCs is runtime mount state: the protocol metadata only lists the plugin's bundles.
+		TOptional<TArray<FName>> BundlesWithMountedInstallOnDemand;
+		if (TSharedPtr<IInstallBundleManager> BundleManager = IInstallBundleManager::GetPlatformInstallBundleManager())
+		{
+			TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> MaybeInstallState = BundleManager->GetInstallStateSynchronous(MetaData.InstallBundles, /*bAddDependencies*/ false);
+			if (MaybeInstallState.HasValue())
+			{
+				BundlesWithMountedInstallOnDemand = MaybeInstallState.GetValue().BundlesWithMountedInstallOnDemand.Array();
+			}
+		}
+
+		// An unknown install state can't show the plugin is missing content, so it isn't validated.
+		if (!BundlesWithMountedInstallOnDemand.IsSet())
+		{
+			UE_LOGF(LogGameFeatures, Verbose, "Install state for (%ls) is unavailable; skipping streaming asset dependency validation", *StateProperties.PluginName);
+		}
+		else
+		{
+			TValueOrError<void, FString> Validation = UGameFeaturesSubsystem::Get().GetPolicy().ValidateStreamingAssetDependencies(
+				StateProperties.PluginIdentifier.GetFullPluginURL(), BundlesWithMountedInstallOnDemand.GetValue());
+			if (Validation.HasError())
+			{
+				Result = GetErrorResult(TEXT("IoStoreOnDemand.Validate."), Validation.GetError(), FText::FromString(StateProperties.PluginName));
+				return;
+			}
+		}
 
 		if (MetaData.InstallBundlesWithAssetDependencies.IsEmpty())
 		{

@@ -165,6 +165,15 @@ struct FOnDemandMountArgs
 	int32 Order = INDEX_NONE;
 };
 
+/** The kinds of container an on-demand TOC holds. */
+enum class EOnDemandTocContainerTypes : uint8
+{
+	None			= 0,
+	InstallOnDemand	= 1 << 0,
+	StreamOnDemand	= 1 << 1,
+};
+ENUM_CLASS_FLAGS(EOnDemandTocContainerTypes);
+
 /** Holds information about a mount request. */
 struct FOnDemandMountResult
 {
@@ -174,6 +183,8 @@ struct FOnDemandMountResult
 	FIoStatus Status;
 	/** Duration in seconds. */
 	double DurationInSeconds = 0.0;
+	/** The kinds of container in the mounted TOC; None if the TOC wasn't read or holds no install-on-demand or stream-on-demand containers. */
+	EOnDemandTocContainerTypes ContainerTypes = EOnDemandTocContainerTypes::None;
 
 	/** 
 	 * Prints the result to the log.
@@ -186,15 +197,6 @@ struct FOnDemandMountResult
 
 /** Mount completion callback. */
 using FOnDemandMountCompleted = TUniqueFunction<void(FOnDemandMountResult)>;
-
-/** The kinds of container an on-demand TOC holds. */
-enum class EOnDemandTocContainerTypes : uint8
-{
-	None			= 0,
-	InstallOnDemand	= 1 << 0,
-	StreamOnDemand	= 1 << 1,
-};
-ENUM_CLASS_FLAGS(EOnDemandTocContainerTypes);
 
 #define ON_DEMAND_INSTALL_CAS_TYPE_LIST(XCASTYPE) \
 	XCASTYPE(General) \

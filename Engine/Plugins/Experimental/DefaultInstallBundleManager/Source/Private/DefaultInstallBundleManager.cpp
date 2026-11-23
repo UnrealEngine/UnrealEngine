@@ -730,9 +730,14 @@ FInstallBundleCombinedInstallState FDefaultInstallBundleManager::GetInstallState
 			RetVal.BundlesWithIoStoreOnDemand.Add(BundleName);
 		}
 
-		if (BundleInfo.bMountedOnDemandTocs)
+		if (BundleInfo.bMountedInstallOnDemandTocs)
 		{
-			RetVal.BundlesWithMountedIoStoreOnDemand.Add(BundleName);
+			RetVal.BundlesWithMountedInstallOnDemand.Add(BundleName);
+		}
+
+		if (BundleInfo.bMountedStreamOnDemandTocs)
+		{
+			RetVal.BundlesWithMountedStreamOnDemand.Add(BundleName);
 		}
 	}
 
@@ -1547,7 +1552,7 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 	FBundleInfo& BundleInfo = BundleInfoMap.FindChecked(Request->BundleName);
 
 	// Only unmount on demand tocs if this is a full release
-	if (BundleInfo.bMountedOnDemandTocs)
+	if (BundleInfo.HasMountedOnDemandTocs())
 	{
 		check(OnDemandIoStore);
 		const FIoStatus UnmountStatus = OnDemandIoStore->Unmount(Request->BundleName.ToString());
@@ -1561,7 +1566,8 @@ void FDefaultInstallBundleManager::UpdateBundleSources(FContentReleaseRequestRef
 			return;
 		}
 
-		BundleInfo.bMountedOnDemandTocs = false;
+		BundleInfo.bMountedInstallOnDemandTocs = false;
+		BundleInfo.bMountedStreamOnDemandTocs = false;
 	}
 
 	// Release from any caches that were reserved
@@ -1842,7 +1848,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	* 2 - Mount paks, respect EInstallBundleRequestFlags::AsyncMount
 	*/
 
-	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.bMountedOnDemandTocs || !AllowIoStoreOnDemandMount(Request, BundleInfo))
+	if (Request->OnDemandMountArgs.IsEmpty() || BundleInfo.HasMountedOnDemandTocs() || !AllowIoStoreOnDemandMount(Request, BundleInfo))
 	{
 		if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 		{
@@ -1878,6 +1884,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 	{
 		FContentRequestPtr Request;
 		TArray<UE::IoStore::FOnDemandMountResult> Results;
+		UE::IoStore::EOnDemandTocContainerTypes MountedContainerTypes = UE::IoStore::EOnDemandTocContainerTypes::None;
 		TUniqueFunction<void()> StartMountPaksFunc;
 		TWeakPtr<FDefaultInstallBundleManager> WeakThis;
 
@@ -1887,7 +1894,8 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 			[Request = Request
 			, StartMountPaksFunc = MoveTemp(StartMountPaksFunc)
 			, Results = MoveTemp(Results)
-			, WeakThis = MoveTemp(WeakThis)]
+			, WeakThis = MoveTemp(WeakThis)
+			, MountedContainerTypes = MountedContainerTypes]
 			{
 				TSharedPtr<FDefaultInstallBundleManager> PinnedThis = WeakThis.Pin();
 				if (!PinnedThis)
@@ -1918,7 +1926,8 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 				}
 
 				FBundleInfo& BundleInfo = PinnedThis->BundleInfoMap.FindChecked(Request->BundleName);
-				BundleInfo.bMountedOnDemandTocs = true;
+				BundleInfo.bMountedInstallOnDemandTocs = EnumHasAnyFlags(MountedContainerTypes, UE::IoStore::EOnDemandTocContainerTypes::InstallOnDemand);
+				BundleInfo.bMountedStreamOnDemandTocs = EnumHasAnyFlags(MountedContainerTypes, UE::IoStore::EOnDemandTocContainerTypes::StreamOnDemand);
 
 				if (EnumHasAnyFlags(Request->Flags, EInstallBundleRequestFlags::SkipMount))
 				{
@@ -1955,6 +1964,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 		UE::IoStore::GetOnDemandIoStore().Mount(MoveTemp(*BundleMountArgs), [OnDemandMountContext](UE::IoStore::FOnDemandMountResult OnDemandMountResult)
 		{
+			OnDemandMountContext->MountedContainerTypes |= OnDemandMountResult.ContainerTypes;
 			OnDemandMountContext->Results.Add(MoveTemp(OnDemandMountResult));
 		});
 	}
@@ -2030,9 +2040,10 @@ void FDefaultInstallBundleManager::UnmountPaks(FContentReleaseRequestRef Request
 		}
 	}
 
-	if (BundleInfo.bMountedOnDemandTocs)
+	if (BundleInfo.HasMountedOnDemandTocs())
 	{
-		BundleInfo.bMountedOnDemandTocs = false;
+		BundleInfo.bMountedInstallOnDemandTocs = false;
+		BundleInfo.bMountedStreamOnDemandTocs = false;
 		if (UE::IoStore::IOnDemandIoStore* IoStore = UE::IoStore::TryGetOnDemandIoStore())
 		{
 			if (FIoStatus Status = IoStore->Unmount(Request->BundleName.ToString()); !Status.IsOk())
@@ -2141,7 +2152,7 @@ void FDefaultInstallBundleManager::FinishRequest(FContentRequestRef Request)
 		ResultInfo.bIsStartup = BundleInfo.bIsStartup;
 		ResultInfo.bContentWasInstalled = Request->bContentWasInstalled;
 		ResultInfo.bContainsChunks = BundleInfo.ContentPaths.bContainsChunks;
-		ResultInfo.bContainsIoStoreOnDemand = BundleInfo.bMountedOnDemandTocs;
+		ResultInfo.bContainsIoStoreOnDemand = BundleInfo.HasMountedOnDemandTocs();
 		ResultInfo.OptionalErrorText = Request->OptionalErrorText;
 		ResultInfo.OptionalErrorCode = Request->OptionalErrorCode;
 

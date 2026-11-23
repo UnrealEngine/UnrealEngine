@@ -796,6 +796,7 @@ class FOnDemandIoStore
 		FOnDemandMountArgs		Args;
 		FOnDemandMountCompleted	OnCompleted;
 		double					DurationInSeconds = 0.0;
+		EOnDemandTocContainerTypes	ContainerTypes = EOnDemandTocContainerTypes::None;
 	};
 
 	using FSharedMountRequest	= TSharedRef<FMountRequest>;
@@ -936,8 +937,9 @@ private:
 	void								OnHostGroupRegistered(const FName& HostGroup);
 	static FIoStatus					CreateContainersFromToc(
 											FOnDemandMountArgs& MountArgs,
-											TConstArrayView<FIoContainerId> Existing,
-											TArray<FSharedOnDemandContainer>& Out);
+											const TMap<FIoContainerId, EOnDemandContainerFlags>& Existing,
+											TArray<FSharedOnDemandContainer>& Out,
+											EOnDemandTocContainerTypes& OutContainerTypes);
 	static FIoStatus					SetupHostGroup(const FSharedOnDemandContainer& Container, const FOnDemandMountArgs& MountArgs);
 	EOnDemandInstallCasType				GetMountCasType(EOnDemandMountOptions Options) const;
 	void								ForEachInstalledChunkEntry(

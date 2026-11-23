@@ -158,6 +158,11 @@ public:
 	// Return a streaming asset install mode for each install bundle
 	UE_API virtual TValueOrError<TArray<EStreamingAssetInstallMode>, FString> GetStreamingAssetInstallModes(FStringView PluginURL, TConstArrayView<FName> InstallBundleNames) const;
 
+	// Called before streaming asset dependencies are installed, including for a plugin with none to install.
+	// BundlesWithMountedInstallOnDemand: the plugin install bundles whose mounted on-demand TOCs hold install-on-demand containers.
+	// Return an error to fail the plugin instead of continuing without its asset dependencies.
+	virtual TValueOrError<void, FString> ValidateStreamingAssetDependencies(FStringView PluginURL, TConstArrayView<FName> BundlesWithMountedInstallOnDemand) const { return MakeValue(); }
+
 	// Called by code that explicitly wants to load a specific plugin
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)
 	UE_API virtual void ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures);

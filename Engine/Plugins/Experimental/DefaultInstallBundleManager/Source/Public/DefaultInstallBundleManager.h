@@ -213,7 +213,13 @@ protected:
 		bool bReleaseRequired = false; // A bundle source may have done install work so expects a release call
 		bool bIsStartup = false;
 		bool bContainsIoStoreOnDemandTocs = false;
-		bool bMountedOnDemandTocs = false;
+		bool bMountedInstallOnDemandTocs = false;
+		bool bMountedStreamOnDemandTocs = false;
+
+		bool HasMountedOnDemandTocs() const
+		{
+			return bMountedInstallOnDemandTocs || bMountedStreamOnDemandTocs;
+		}
 	};
 
 	// GetBundleStatus protects erroneous accesses of the bundle status before initialization is complete by throwing an assert 

@@ -1935,7 +1935,8 @@ bool FOnDemandIoStore::Tick()
 			{
 				.MountId = MoveTemp(Request->Args.MountId),
 				.Status = MoveTemp(MountStatus),
-				.DurationInSeconds = Request->DurationInSeconds
+				.DurationInSeconds = Request->DurationInSeconds,
+				.ContainerTypes = Request->ContainerTypes
 			});
 	}
 
@@ -2008,7 +2009,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 	}
 
 	EIoErrorCode MountResult = EIoErrorCode::Ok;
-	TArray<FIoContainerId> ExistingContainers;
+	TMap<FIoContainerId, EOnDemandContainerFlags> ExistingContainers;
 
 	// Find containers matching the mount ID
 	{
@@ -2020,7 +2021,7 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 				continue;
 			}
 			
-			ExistingContainers.Add(Container->ContainerId());
+			ExistingContainers.Add(Container->ContainerId(), Container->Flags);
 			
 			if (EnumHasAnyFlags(Container->Flags, EOnDemandContainerFlags::PendingEncryptionKey))
 			{
@@ -2035,9 +2036,14 @@ FIoStatus FOnDemandIoStore::ProcessMountRequest(FMountRequest& MountRequest)
 	}
 
 	TArray<FSharedOnDemandContainer> RequestedContainers;
-	if (FIoStatus Status = CreateContainersFromToc(Args, ExistingContainers, RequestedContainers); !Status.IsOk())
+	if (FIoStatus Status = CreateContainersFromToc(Args, ExistingContainers, RequestedContainers, MountRequest.ContainerTypes); !Status.IsOk())
 	{
 		return Status;
+	}
+
+	if (MountRequest.ContainerTypes == EOnDemandTocContainerTypes::None)
+	{
+		UE_LOGF(LogIoStoreOnDemand, Log, "TOC '%ls' has no install-on-demand or stream-on-demand containers, MountId='%ls'", *Args.FilePath, *Args.MountId);
 	}
 
 	for (FSharedOnDemandContainer& Container : RequestedContainers)
@@ -2299,8 +2305,9 @@ void FOnDemandIoStore::OnHostGroupRegistered(const FName& HostGroup)
 
 FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 	FOnDemandMountArgs& MountArgs,
-	TConstArrayView<FIoContainerId> Existing,
-	TArray<FSharedOnDemandContainer>& Out)
+	const TMap<FIoContainerId, EOnDemandContainerFlags>& Existing,
+	TArray<FSharedOnDemandContainer>& Out,
+	EOnDemandTocContainerTypes& OutContainerTypes)
 {
 	using namespace UE::IoStore::Serialization;
 	using namespace UE::IoStore::Serialization::V2;
@@ -2353,9 +2360,28 @@ FIoStatus FOnDemandIoStore::CreateContainersFromToc(
 
 	for (const FOnDemandContainerEntry& ContainerEntry : Reader.Containers())
 	{
-		if (Existing.Contains(ContainerEntry.ContainerId))
+		// Already mounted under this mount ID, so it still belongs to this mount: report the type it was mounted with, not this entry's.
+		if (const EOnDemandContainerFlags* MountedFlags = Existing.Find(ContainerEntry.ContainerId))
 		{
+			if (EnumHasAnyFlags(*MountedFlags, EOnDemandContainerFlags::InstallOnDemand))
+			{
+				OutContainerTypes |= EOnDemandTocContainerTypes::InstallOnDemand;
+			}
+			else if (EnumHasAnyFlags(*MountedFlags, EOnDemandContainerFlags::StreamOnDemand))
+			{
+				OutContainerTypes |= EOnDemandTocContainerTypes::StreamOnDemand;
+			}
 			continue;
+		}
+
+		const EOnDemandContainerEntryFlags EntryFlags = static_cast<EOnDemandContainerEntryFlags>(ContainerEntry.ContainerFlags);
+		if (EnumHasAnyFlags(EntryFlags, EOnDemandContainerEntryFlags::InstallOnDemand))
+		{
+			OutContainerTypes |= EOnDemandTocContainerTypes::InstallOnDemand;
+		}
+		else if (EnumHasAnyFlags(EntryFlags, EOnDemandContainerEntryFlags::StreamOnDemand))
+		{
+			OutContainerTypes |= EOnDemandTocContainerTypes::StreamOnDemand;
 		}
 
 		FSharedOnDemandContainer				Container = MakeShared<FOnDemandContainer>();
