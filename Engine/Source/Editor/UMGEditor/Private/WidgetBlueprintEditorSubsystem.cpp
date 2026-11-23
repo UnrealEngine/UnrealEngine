@@ -3691,6 +3691,57 @@ bool UWidgetBlueprintEditorSubsystem::MoveUIComponent(UWidgetBlueprint* WidgetBl
 }
 
 // ============================================================================
+// Palette
+// ============================================================================
+
+namespace UE::UMGEditor::Private
+{
+	UUserWidget* GetPaletteDefaultWidget(UWidgetBlueprint* WidgetBlueprint, const TCHAR* FunctionName)
+	{
+		if (!WidgetBlueprint)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: WidgetBlueprint is required."), FunctionName));
+			return nullptr;
+		}
+
+		UUserWidget* DefaultWidget = WidgetBlueprint->GeneratedClass ? WidgetBlueprint->GeneratedClass->GetDefaultObject<UUserWidget>() : nullptr;
+		if (!DefaultWidget)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s: '%s' has no generated class. Compile it first."), FunctionName, *WidgetBlueprint->GetName()));
+		}
+		return DefaultWidget;
+	}
+} // namespace UE::UMGEditor::Private
+
+FText UWidgetBlueprintEditorSubsystem::GetPaletteCategory(UWidgetBlueprint* WidgetBlueprint)
+{
+	const UUserWidget* DefaultWidget = UE::UMGEditor::Private::GetPaletteDefaultWidget(WidgetBlueprint, TEXT("GetPaletteCategory"));
+	return DefaultWidget ? DefaultWidget->PaletteCategory : FText::GetEmpty();
+}
+
+void UWidgetBlueprintEditorSubsystem::SetPaletteCategory(UWidgetBlueprint* WidgetBlueprint, const FText& Category)
+{
+	UUserWidget* DefaultWidget = UE::UMGEditor::Private::GetPaletteDefaultWidget(WidgetBlueprint, TEXT("SetPaletteCategory"));
+	if (!DefaultWidget)
+	{
+		return;
+	}
+
+	if (Category.IsEmptyOrWhitespace())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("SetPaletteCategory: Category cannot be empty."));
+		return;
+	}
+
+	DefaultWidget->PaletteCategory = Category;
+	// The palette reads this asset registry tag for blueprints that are not loaded.
+	WidgetBlueprint->PaletteCategory = Category.ToString();
+
+	// A structural change makes open palettes rebuild under the new category.
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
+}
+
+// ============================================================================
 // Lifecycle
 // ============================================================================
 
