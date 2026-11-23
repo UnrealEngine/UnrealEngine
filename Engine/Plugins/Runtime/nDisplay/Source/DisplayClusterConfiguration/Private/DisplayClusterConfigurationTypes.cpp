@@ -114,6 +114,9 @@ bool UDisplayClusterConfigurationData::AssignPostprocess(const FString& NodeId, 
 			PostprocessData.Parameters.Append(Parameters);
 			PostprocessData.Order = Order;
 
+#if WITH_EDITOR
+			ClusterNode->Modify();
+#endif
 			ClusterNode->Postprocess.Emplace(PostprocessId, PostprocessData);
 
 			return true;
@@ -130,6 +133,9 @@ bool UDisplayClusterConfigurationData::RemovePostprocess(const FString& NodeId, 
 		UDisplayClusterConfigurationClusterNode* ClusterNode = Cluster->Nodes[NodeId];
 		if (ClusterNode && ClusterNode->Postprocess.Contains(PostprocessId))
 		{
+#if WITH_EDITOR
+			ClusterNode->Modify();
+#endif
 			ClusterNode->Postprocess.Remove(PostprocessId);
 
 			return true;

@@ -1118,6 +1118,9 @@ bool ADisplayClusterRootActor::MakeStageActorFlushToWall(const TScriptInterface<
 			const FRotator Rotation = FRotationMatrix::MakeFromX(-LocalNormal).Rotator();
 			const float Distance = FMath::Max(FMath::Min(LocalPosition.Length(), StageGeometryComponent->GetStageBoundingRadius()) + DesiredOffsetFromFlush, 0);
 
+#if WITH_EDITOR
+			StageActor.GetObject()->Modify();
+#endif
 			StageActor->SetDistanceFromCenter(Distance);
 			StageActor->SetPitch(Rotation.Pitch);
 			StageActor->SetYaw(Rotation.Yaw);
@@ -1656,8 +1659,11 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportItem : Node->Viewports)
 		{
-			if (IsValid(ViewportItem.Value))
+			if (IsValid(ViewportItem.Value) && ViewportItem.Value->RenderSettings.Replace.bAllowReplace != bReplace)
 			{
+#if WITH_EDITOR
+				ViewportItem.Value->Modify();
+#endif
 				ViewportItem.Value->RenderSettings.Replace.bAllowReplace = bReplace;
 			}
 		}
