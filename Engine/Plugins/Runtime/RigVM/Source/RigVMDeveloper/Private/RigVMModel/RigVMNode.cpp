@@ -8,6 +8,7 @@
 #include "RigVMModel/RigVMFunctionLibrary.h"
 #include "RigVMModel/RigVMTraitDefaultValueStruct.h"
 #include "RigVMCore/RigVMExecuteContext.h"
+#include "RigVMCore/RigVMScriptErrors.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "RigVMUserWorkflowRegistry.h"
 #include "Logging/LogScopedVerbosityOverride.h"
@@ -40,6 +41,43 @@ URigVMNode::URigVMNode()
 
 URigVMNode::~URigVMNode()
 {
+}
+
+bool URigVMNode::Rename(const TCHAR* InNewName, UObject* InNewOuter, ERenameFlags InFlags)
+{
+	const URigVMGraph* ListingGraph = GetTypedOuter<URigVMGraph>();
+	const bool bIsListedByGraph = ListingGraph && ListingGraph->GetNodes().Contains(this);
+
+	// A rename that keeps the current outer doesn't move this node, so it stays in the listing graph
+	const URigVMGraph* NewGraph = ListingGraph;
+	const bool bKeepsOuter = !InNewOuter || InNewOuter == GetOuter();
+	if (!bKeepsOuter)
+	{
+		// Accept only a graph, or an injection info on a pin, as the new outer, so a new outer of another type inside the listing graph is refused too.
+		// An injection info without a pin gives this node no graph through URigVMNode::GetGraph.
+		const URigVMGraph* NewOuterAsGraph = Cast<URigVMGraph>(InNewOuter);
+		const URigVMInjectionInfo* NewOuterAsInjectionInfo = Cast<URigVMInjectionInfo>(InNewOuter);
+		const bool bIsInjectionInfoOnPin = NewOuterAsInjectionInfo && NewOuterAsInjectionInfo->GetPin();
+		NewGraph = NewOuterAsGraph ? NewOuterAsGraph : (bIsInjectionInfoOnPin ? NewOuterAsInjectionInfo->GetTypedOuter<URigVMGraph>() : nullptr);
+	}
+
+	// Refuse a move out of the graph that lists this node, so a graph never lists a node outside of it
+	const bool bLeavesListingGraph = bIsListedByGraph && NewGraph != ListingGraph;
+	if (bLeavesListingGraph)
+	{
+		const bool bIsTestOnly = (InFlags & REN_Test) != 0;
+		if (!bIsTestOnly)
+		{
+			UE::RigVM::RaiseScriptErrorOrLog(FString::Printf(
+				TEXT("%hs: %s is listed in graph %s. Remove it through the controller before moving it."),
+				__FUNCTION__,
+				*GetPathName(),
+				*ListingGraph->GetPathName()), LogRigVMDeveloper);
+		}
+		return false;
+	}
+
+	return Super::Rename(InNewName, InNewOuter, InFlags);
 }
 
 void URigVMNode::Serialize(FArchive& Ar)
