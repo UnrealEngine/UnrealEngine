@@ -324,12 +324,19 @@ void FEditorActorToolsetSpec::Define()
 			TestNotEqual(TEXT("And differ by instance GUID"), Descriptors[1].InstanceGuid, Descriptors[0].InstanceGuid);
 
 			TArray<AActor*> Actors = Resolve(Descriptors);
-			if (TestEqual(TEXT("Both placements resolve"), Actors.Num(), 2) &&
-				TestNotNull(TEXT("First"), Actors[0]) && TestNotNull(TEXT("Second"), Actors[1]))
+			if (TestEqual(TEXT("Both placements resolve"), Actors.Num(), 2))
 			{
-				TestNotEqual(TEXT("To distinct actors"), Actors[0], Actors[1]);
-				TestEqual(TEXT("Each to its own placement"), Actors[0]->GetActorInstanceGuid(), Descriptors[0].InstanceGuid);
-				TestEqual(TEXT("Each to its own placement (second)"), Actors[1]->GetActorInstanceGuid(), Descriptors[1].InstanceGuid);
+				// Not TestNotNull: static analysis can't see that it guards the dereferences below.
+				if (Actors[0] == nullptr || Actors[1] == nullptr)
+				{
+					AddError(TEXT("A placement resolved to null"));
+				}
+				else
+				{
+					TestNotEqual(TEXT("To distinct actors"), Actors[0], Actors[1]);
+					TestEqual(TEXT("Each to its own placement"), Actors[0]->GetActorInstanceGuid(), Descriptors[0].InstanceGuid);
+					TestEqual(TEXT("Each to its own placement (second)"), Actors[1]->GetActorInstanceGuid(), Descriptors[1].InstanceGuid);
+				}
 			}
 
 			// The descriptors come in container order, so the one in the first placement's level is looked up, not assumed.
