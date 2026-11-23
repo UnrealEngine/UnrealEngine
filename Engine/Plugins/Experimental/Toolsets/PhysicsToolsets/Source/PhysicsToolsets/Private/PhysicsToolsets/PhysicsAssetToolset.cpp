@@ -210,7 +210,7 @@ TArray<FPhysicsShapeInfo> UPhysicsAssetToolset::GetBodyShapes(
 			FPhysicsShapeInfo& Info = Shapes.AddDefaulted_GetRef();
 			Info.ShapeType = FromAggShapeType(ShapeType);
 
-			if (!HasShapeElement(ShapeType))
+			if (!HasShapeElement(ShapeType)) //-V1051
 			{
 				// a level set or one of its skinned variants. We cannot say anything about it
 				// beyond the fact that it is there, which is still worth reporting so that the
