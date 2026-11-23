@@ -3,6 +3,10 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "BindableValue/UAFPropertyBinding.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "UAFAssetInstance.h"
+#include "UAFCallFunctionNodeTestTypes.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
@@ -37,6 +41,76 @@ namespace UE::UAF::TransitionDescTests
 		REQUIRE(Property != nullptr);
 		return Property->HasAnyPropertyFlags(CPF_NoClear);
 	}
+
+	// Gives a function reference that is not None, without a real RigVM asset.
+	static FAnimNextFunctionReference MakeBoolFunctionReference()
+	{
+		FRigVMGraphFunctionHeader Header;
+		Header.Name = TEXT("GetBool");
+		Header.LibraryPointer = FRigVMGraphFunctionIdentifier(FSoftObjectPath(), FString(), FGuid::NewGuid());
+		return FAnimNextFunctionReference::FromHeader(Header, nullptr);
+	}
+
+	// Runs a Blend By Bool node whose BoolValue is bound to a function.
+	// The test script component on Instance answers the function with Trace.ReturnedBool.
+	struct FBlendByBoolHarness
+	{
+		static constexpr float DeltaTime = 1.0f / 30.0f;
+
+		CallFunctionNodeTests::FCallTrace Trace;
+		FUAFAssetInstance Instance;
+		FUAFAnimNodeReferenceCollector GCReferences;
+		FUAFBlendByBoolNodeDesc Desc;
+		FUAFAnimNodePtr Root;
+
+		FBlendByBoolHarness()
+		{
+			Instance.GetOrAddComponent<FUAFCallFunctionTestScriptComponent>().Trace = &Trace;
+
+			FUAFPropertyBinding Binding;
+			Binding.SourceType = EUAFBindingSourceType::Function;
+			Binding.FunctionCall = FUAFFunctionCall(MakeBoolFunctionReference(), {});
+			Desc.BoolValue.SetBinding(MoveTemp(Binding));
+
+			FUAFCallFunctionTestLeafDesc LeafDesc;
+			LeafDesc.Trace = &Trace;
+			Desc.TrueNode.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFCallFunctionTestLeafDesc>(LeafDesc), {});
+			Desc.FalseNode.Build(TInstancedStruct<FUAFAnimNodeDesc>::Make<FUAFCallFunctionTestLeafDesc>(LeafDesc), {});
+		}
+
+		~FBlendByBoolHarness()
+		{
+			// Releasing the last reference to a node asserts without an update context.
+			FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, 0.0f);
+			Root = nullptr;
+		}
+
+		// Makes the node while BoolValue is true and does its first update.
+		void Build()
+		{
+			Trace.ReturnedBool = true;
+			FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, DeltaTime);
+			Root = Desc.CreateInstance(Context);
+			REQUIRE(Root->GetTypeId() == FUAFBlendByBoolNode::AnimNodeTypeId);
+			UpdateGraph(Context, *Root);
+
+			// Without a call the node reads the constant value, and the test proves nothing.
+			REQUIRE_FALSE(Trace.DispatchedFunctions.IsEmpty());
+		}
+
+		// Updates the node while BoolValue is bValue.
+		void Tick(bool bValue)
+		{
+			Trace.ReturnedBool = bValue;
+			FUAFAnimGraphUpdateContext Context(nullptr, &Instance, GCReferences, DeltaTime);
+			UpdateGraph(Context, *Root);
+		}
+
+		[[nodiscard]] bool HasTransitionChild() const
+		{
+			return Cast<IUAFTransitionNode>(Root->GetChildAt(0).GetReference()) != nullptr;
+		}
+	};
 }
 
 // ---------------------------------------------------------------------------
@@ -110,9 +184,86 @@ TEST_CASE("FUAFTransitionDesc.OverrideTransitionsAllowNone", "[UAF][UAFAnimNode]
 	CHECK_FALSE(IsNoClear(FUAFOverrideAssetRequest::StaticStruct(), GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetRequest, BlendInOverride)));
 	CHECK_FALSE(IsNoClear(FUAFOverrideAssetRequest::StaticStruct(), GET_MEMBER_NAME_CHECKED(FUAFOverrideAssetRequest, BlendOutOverride)));
 
+	CHECK_FALSE(IsNoClear(FUAFBlendByBoolNodeDesc::StaticStruct(), GET_MEMBER_NAME_CHECKED(FUAFBlendByBoolNodeDesc, TransitionToFalseOverride)));
+
 	const FUAFOverrideAssetRequest Request;
 	CHECK_FALSE(Request.BlendInOverride.IsValid());
 	CHECK_FALSE(Request.BlendOutOverride.IsValid());
+
+	const FUAFBlendByBoolNodeDesc BlendByBoolDesc;
+	CHECK_FALSE(BlendByBoolDesc.TransitionToFalseOverride.IsValid());
+}
+
+// ---------------------------------------------------------------------------
+// Blend By Bool transitions
+// ---------------------------------------------------------------------------
+
+TEST_CASE("FUAFBlendByBoolNodeDesc.FalseUsesTransitionWithoutOverride", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	const FUAFBlendByBoolNodeDesc Desc;
+	CHECK(Desc.GetTransitionTo(true) == Desc.Transition.GetPtr());
+	CHECK(Desc.GetTransitionTo(false) == Desc.Transition.GetPtr());
+}
+
+TEST_CASE("FUAFBlendByBoolNodeDesc.FalseUsesOverride", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	// The override changes only the blend to FalseNode.
+	FUAFBlendByBoolNodeDesc Desc;
+	Desc.TransitionToFalseOverride.InitializeAs<FUAFInstantTransitionDesc>();
+	CHECK(Desc.GetTransitionTo(true) == Desc.Transition.GetPtr());
+	CHECK(Desc.GetTransitionTo(false) == Desc.TransitionToFalseOverride.GetPtr());
+}
+
+TEST_CASE("FUAFBlendByBoolNodeDesc.EmptyTransitionKeepsFalseOverride", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+
+	// Data saved before transitions became required can hold no Transition.
+	// The blend to TrueNode then gives nullptr, and the blend stack uses its default transition.
+	FUAFBlendByBoolNodeDesc Desc;
+	Desc.Transition.Reset();
+	CHECK(Desc.GetTransitionTo(true) == nullptr);
+	CHECK(Desc.GetTransitionTo(false) == nullptr);
+
+	Desc.TransitionToFalseOverride.InitializeAs<FUAFInstantTransitionDesc>();
+	CHECK(Desc.GetTransitionTo(true) == nullptr);
+	CHECK(Desc.GetTransitionTo(false) == Desc.TransitionToFalseOverride.GetPtr());
+}
+
+TEST_CASE("FUAFBlendByBoolNode.SwitchToFalseUsesOverride", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::TransitionDescTests;
+
+	// The instant transition puts FalseNode in the child slot directly, so no transition node shows that the node used the override.
+	FBlendByBoolHarness Harness;
+	Harness.Desc.TransitionToFalseOverride.InitializeAs<FUAFInstantTransitionDesc>();
+	Harness.Build();
+	CHECK_FALSE(Harness.HasTransitionChild());
+
+	Harness.Tick(false);
+	CHECK_FALSE(Harness.HasTransitionChild());
+
+	// The blend back to TrueNode still uses Transition.
+	Harness.Tick(true);
+	CHECK(Harness.HasTransitionChild());
+}
+
+TEST_CASE("FUAFBlendByBoolNode.SwitchToFalseWithoutOverrideUsesTransition", "[UAF][UAFAnimNode][unit][MustPass]")
+{
+	using namespace UE::UAF;
+	using namespace UE::UAF::TransitionDescTests;
+
+	FBlendByBoolHarness Harness;
+	Harness.Build();
+	CHECK_FALSE(Harness.HasTransitionChild());
+
+	Harness.Tick(false);
+	CHECK(Harness.HasTransitionChild());
 }
 
 // ---------------------------------------------------------------------------
