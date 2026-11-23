@@ -31,490 +31,447 @@
 
 namespace UE::ToolsetRegistry
 {
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolsetDescriptorTestFromStringValidName,
-		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.ValidName",
-		ToolsetRegistryTest::Flags);
+	BEGIN_DEFINE_SPEC(
+		FToolsetDescriptorSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetDescriptor",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetDescriptorSpec)
 
-	bool FToolsetRegistryToolsetDescriptorTestFromStringValidName::RunTest(
-		const FString& UnusedParameters)
+	void FToolsetDescriptorSpec::Define()
 	{
-		// Test valid toolset and tool name.
-		TValueOrError<FToolDescriptor, FString> Descriptor =
-			FToolDescriptor::FromString(TEXT("ToolsetName.ToolName"));
-		(void)TestTrue(TEXT("FromString_Valid"), Descriptor.HasValue());
-		FToolDescriptor* Value = Descriptor.TryGetValue();
-		if (TestNotNull(TEXT("FromString_Valid_FoundValue"), Value))
+		Describe(TEXT("FromString"), [this]
 		{
-			(void)TestEqual(TEXT("FromString_Valid_ToolsetName"),
-				Value->ToolsetName, TEXT("ToolsetName"));
-			(void)TestEqual(TEXT("FromString_Valid_ToolName"), Value->ToolName, TEXT("ToolName"));
-		}
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolsetDescriptorTestFromStringInvalidToolsetName,
-		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.InvalidToolsetName",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryToolsetDescriptorTestFromStringInvalidToolsetName::RunTest(
-		const FString& UnusedParameters)
-	{
-		// Test invalid toolset and tool name (missing dot).
-		TValueOrError<FToolDescriptor, FString> Descriptor =
-			FToolDescriptor::FromString(TEXT("InvalidToolNameWithoutDot"));
-		(void)TestTrue(TEXT("FromString_Invalid_MissingDot"), Descriptor.HasError());
-		(void)TestEqual(
-			TEXT("FromString_Invalid_MissingDot_String"),
-			Descriptor.GetError(),
-			TEXT("Invalid tool name format. Expected format: ")
-			TEXT("ToolsetName.ToolName, got InvalidToolNameWithoutDot"));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolsetDescriptorTestFromStringMissingToolsetName,
-		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolsetName",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryToolsetDescriptorTestFromStringMissingToolsetName::RunTest(
-		const FString& UnusedParameters)
-	{
-		// Test missing toolset name.
-		TValueOrError<FToolDescriptor, FString> Descriptor =
-			FToolDescriptor::FromString(TEXT(".ToolNameWithoutToolset"));
-		(void)TestTrue(TEXT("FromString_Invalid_MissingToolsetName"), Descriptor.HasError());
-		(void)TestEqual(
-			TEXT("FromString_Invalid_MissingToolsetName_String"),
-			Descriptor.GetError(),
-			TEXT("Invalid tool name format. Expected format: ")
-			TEXT("ToolsetName.ToolName, got .ToolNameWithoutToolset"));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolsetDescriptorTestFromStringMissingToolName,
-		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MissingToolName",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryToolsetDescriptorTestFromStringMissingToolName::RunTest(
-		const FString& UnusedParameters)
-	{
-		// Test missing tool name.
-		TValueOrError<FToolDescriptor, FString> Descriptor =
-			FToolDescriptor::FromString(TEXT("ToolsetWithoutToolname."));
-		(void)TestTrue(TEXT("FromString_Invalid_MissingToolName"), Descriptor.HasError());
-		(void)TestEqual(
-			TEXT("FromString_Invalid_MissingToolName_String"),
-			Descriptor.GetError(),
-			TEXT("Invalid tool name format. Expected format: ")
-			TEXT("ToolsetName.ToolName, got ToolsetWithoutToolname."));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryToolsetDescriptorTestFromStringMultipleDots,
-		"AIAssistant.ToolsetRegistry.ToolsetDescriptor.FromString.MultipleDots",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryToolsetDescriptorTestFromStringMultipleDots::RunTest(
-		const FString& UnusedParameters)
-	{
-		// Test valid toolset and tool name with multiple dots.
-		TValueOrError<FToolDescriptor, FString> Descriptor =
-			FToolDescriptor::FromString(TEXT("Complex.Toolset.Name.ToolName"));
-		(void)TestTrue(TEXT("FromString_Valid_MultipleDots"), Descriptor.HasValue());
-		FToolDescriptor* Value = Descriptor.TryGetValue();
-		if (!Value)
-		{
-			return false;
-		}
-		(void)TestEqual(
-			TEXT("FromString_Valid_MultipleDots_ToolsetName"),
-			Descriptor.TryGetValue()->ToolsetName,
-			TEXT("Complex.Toolset.Name"));
-		(void)TestEqual(
-			TEXT("FromString_Valid_MultipleDots_ToolName"),
-			Descriptor.TryGetValue()->ToolName,
-			TEXT("ToolName"));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestRegistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Registration.Success",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestRegistrationSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-
-		// Test whether a valid toolset handler is accepted.
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ValidToolsetHandler));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FToolsetRegistryIndependentMembershipTest, "AIAssistant.ToolsetRegistry.ToolsetRegistry.IndependentMembership", ToolsetRegistryTest::Flags)
-
-	bool FToolsetRegistryIndependentMembershipTest::RunTest(const FString& UnusedParameters)
-	{
-		TSharedRef<FToolsetRegistry> FirstRegistry = FToolsetRegistry::Create();
-		TSharedRef<FToolsetRegistry> SecondRegistry = FToolsetRegistry::Create();
-		TSharedPtr<FToolset> SharedToolset = MakeShared<FFakeToolset>(TEXT("Shared"));
-		TSharedPtr<FToolset> FirstToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
-		TSharedPtr<FToolset> SecondToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
-		TestTrue(TEXT("First shared registration"), FirstRegistry->RegisterToolset(SharedToolset));
-		TestTrue(TEXT("Second shared registration"), SecondRegistry->RegisterToolset(SharedToolset));
-		TestTrue(TEXT("First host-specific registration"), FirstRegistry->RegisterToolset(FirstToolset));
-		TestTrue(TEXT("Second host-specific registration"), SecondRegistry->RegisterToolset(SecondToolset));
-		TestEqual(TEXT("First shared toolset"), FirstRegistry->Find(TEXT("Shared")), SharedToolset);
-		TestEqual(TEXT("Second shared toolset"), SecondRegistry->Find(TEXT("Shared")), SharedToolset);
-		TestEqual(TEXT("First host-specific toolset"), FirstRegistry->Find(TEXT("HostSpecific")), FirstToolset);
-		TestEqual(TEXT("Second host-specific toolset"), SecondRegistry->Find(TEXT("HostSpecific")), SecondToolset);
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestRegistrationDoubleRegistration,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Registration.DoubleRegistration",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestRegistrationDoubleRegistration::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		Registry->RegisterToolset(ValidToolsetHandler);
-
-		// Test whether duplicate registration is rejected.
-		AddExpectedError(TEXT("Toolset 'Fake' already registered.*"),
-			EAutomationExpectedMessageFlags::Contains, 1, true);
-		(void)TestFalse(
-			TEXT("RegisterToolsetHandler_Duplicate"),
-			Registry->RegisterToolset(ValidToolsetHandler));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestUnregistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.Success",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestUnregistrationSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		Registry->RegisterToolset(ValidToolsetHandler);
-
-		// Test whether unregistration of a registered toolset handler is accepted.
-		(void)TestTrue(
-			TEXT("UnregisterToolsetHandler_Valid"),
-			Registry->UnregisterToolset(ValidToolsetHandler));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestUnregistrationUnregisteredToolset,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.UnregisteredToolset",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestUnregistrationUnregisteredToolset::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
-
-		// Test whether unregistration of an non-registered toolset handler is rejected.
-		TSharedPtr<FToolset> UnregisteredToolsetHandler =
-			MakeShared<FFakeToolset>(TEXT("AnotherFake"));
-		AddExpectedError(TEXT("Toolset 'AnotherFake' not registered"));
-		(void)TestFalse(
-			TEXT("UnregisterToolsetHandler_NotRegistered"),
-			Registry->UnregisterToolset(UnregisteredToolsetHandler));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestUnregistrationDoubleUnregistration,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Unregistration.DoubleUnregistration",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestUnregistrationDoubleUnregistration::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		Registry->RegisterToolset(ValidToolsetHandler);
-		Registry->UnregisterToolset(ValidToolsetHandler);
-
-		// Test whether unregistration of an already unregistered toolset handler is rejected.
-		AddExpectedError(TEXT("Toolset 'Fake' not registered"));
-		(void)TestFalse(
-			TEXT("UnregisterToolsetHandler_AlreadyUnregistered"),
-			Registry->UnregisterToolset(ValidToolsetHandler));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestFindSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.Success",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestFindSuccess::RunTest(const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
-		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
-		Registry->RegisterToolset(Fake);
-		Registry->RegisterToolset(AnotherFake);
-
-		// Test finding registered toolset handlers.
-		TSharedPtr<FToolset> FoundToolsetHandler = Registry->Find(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("FindToolsetHandler_Registered_NotNull"), FoundToolsetHandler.IsValid());
-		if (!FoundToolsetHandler)
-		{
-			return false;
-		}
-		(void)TestEqual(TEXT("FindToolsetHandler_Registered_Correct"), FoundToolsetHandler, Fake);
-
-		FoundToolsetHandler = Registry->Find(TEXT("AnotherFake"));
-		(void)TestTrue(TEXT("FindToolsetHandler_AnotherRegistered_NotNull"),
-			FoundToolsetHandler.IsValid());
-		if (!FoundToolsetHandler)
-		{
-			return false;
-		}
-		(void)TestEqual(
-			TEXT("FindToolsetHandler_AnotherRegistered_Correct"),
-			FoundToolsetHandler, AnotherFake);
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestFindNonexistentToolsetLogError,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.LogError",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestFindNonexistentToolsetLogError::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
-		Registry->RegisterToolset(Fake);
-
-		// Test finding an unregistered toolset handler.
-		AddExpectedError(TEXT("Toolset 'NonExistentToolset' not found"));
-		TSharedPtr<FToolset> FoundToolsetHandler =
-			Registry->Find(TEXT("NonExistentToolset"), true);
-		(void)TestFalse(TEXT("FindToolsetHandler_Unregistered"), FoundToolsetHandler.IsValid());
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestFindNonexistentToolsetReturnErrorMessage,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.Find.NonexistentToolset.ReturnErrorMessage",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestFindNonexistentToolsetReturnErrorMessage::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
-		Registry->RegisterToolset(Fake);
-
-		// Test finding an unregistered toolset handler with error message.
-		FString ErrorMessage;
-		TSharedPtr<FToolset> FoundToolsetHandler =
-			Registry->Find(TEXT("NonExistentToolset"), false, &ErrorMessage);
-		(void)TestFalse(
-			TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_Found"),
-			FoundToolsetHandler.IsValid());
-		(void)TestEqual(
-			TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_ErrorMessage"),
-			ErrorMessage,
-			TEXT("Toolset 'NonExistentToolset' not found. Closest registered toolsets: Fake"));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestForEachToolsetSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ForEachToolset.Success",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestForEachToolsetSuccess::RunTest(const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
-		TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
-		Registry->RegisterToolset(Fake);
-		Registry->RegisterToolset(AnotherFake);
-
-		TArray<FString> VisitedNames;
-		Registry->ForEachToolset([&VisitedNames](const FString& Name, const FToolset&)
+			It(TEXT("splits a valid name into its toolset and tool names"), [this]
 			{
-				VisitedNames.Add(Name);
+				TValueOrError<FToolDescriptor, FString> Descriptor =
+					FToolDescriptor::FromString(TEXT("ToolsetName.ToolName"));
+				TestTrue(TEXT("FromString_Valid"), Descriptor.HasValue());
+				FToolDescriptor* Value = Descriptor.TryGetValue();
+				if (TestNotNull(TEXT("FromString_Valid_FoundValue"), Value))
+				{
+					TestEqual(TEXT("FromString_Valid_ToolsetName"),
+						Value->ToolsetName, TEXT("ToolsetName"));
+					TestEqual(TEXT("FromString_Valid_ToolName"), Value->ToolName, TEXT("ToolName"));
+				}
 			});
 
-		FString VisitedNamesString = FString::Join(VisitedNames, TEXT(", "));
-		for (const auto& Toolset : TArray<TSharedPtr<FToolset>>({ Fake, AnotherFake }))
+			It(TEXT("rejects a name without a dot"), [this]
+			{
+				TValueOrError<FToolDescriptor, FString> Descriptor =
+					FToolDescriptor::FromString(TEXT("InvalidToolNameWithoutDot"));
+				TestTrue(TEXT("FromString_Invalid_MissingDot"), Descriptor.HasError());
+				TestEqual(
+					TEXT("FromString_Invalid_MissingDot_String"),
+					Descriptor.GetError(),
+					TEXT("Invalid tool name format. Expected format: ")
+					TEXT("ToolsetName.ToolName, got InvalidToolNameWithoutDot"));
+			});
+
+			It(TEXT("rejects a name with an empty toolset name"), [this]
+			{
+				TValueOrError<FToolDescriptor, FString> Descriptor =
+					FToolDescriptor::FromString(TEXT(".ToolNameWithoutToolset"));
+				TestTrue(TEXT("FromString_Invalid_MissingToolsetName"), Descriptor.HasError());
+				TestEqual(
+					TEXT("FromString_Invalid_MissingToolsetName_String"),
+					Descriptor.GetError(),
+					TEXT("Invalid tool name format. Expected format: ")
+					TEXT("ToolsetName.ToolName, got .ToolNameWithoutToolset"));
+			});
+
+			It(TEXT("rejects a name with an empty tool name"), [this]
+			{
+				TValueOrError<FToolDescriptor, FString> Descriptor =
+					FToolDescriptor::FromString(TEXT("ToolsetWithoutToolname."));
+				TestTrue(TEXT("FromString_Invalid_MissingToolName"), Descriptor.HasError());
+				TestEqual(
+					TEXT("FromString_Invalid_MissingToolName_String"),
+					Descriptor.GetError(),
+					TEXT("Invalid tool name format. Expected format: ")
+					TEXT("ToolsetName.ToolName, got ToolsetWithoutToolname."));
+			});
+
+			It(TEXT("splits a name with several dots at the last one"), [this]
+			{
+				TValueOrError<FToolDescriptor, FString> Descriptor =
+					FToolDescriptor::FromString(TEXT("Complex.Toolset.Name.ToolName"));
+				TestTrue(TEXT("FromString_Valid_MultipleDots"), Descriptor.HasValue());
+				FToolDescriptor* Value = Descriptor.TryGetValue();
+				if (!Value)
+				{
+					return;
+				}
+				TestEqual(
+					TEXT("FromString_Valid_MultipleDots_ToolsetName"),
+					Descriptor.TryGetValue()->ToolsetName,
+					TEXT("Complex.Toolset.Name"));
+				TestEqual(
+					TEXT("FromString_Valid_MultipleDots_ToolName"),
+					Descriptor.TryGetValue()->ToolName,
+					TEXT("ToolName"));
+			});
+		});
+	}
+
+	BEGIN_DEFINE_SPEC(
+		FToolsetRegistrySpec,
+		"AIAssistant.ToolsetRegistry.ToolsetRegistry",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetRegistrySpec)
+
+	void FToolsetRegistrySpec::Define()
+	{
+		It(TEXT("keeps each registry's membership independent of other registries"), [this]
 		{
-			(void)TestTrue(
-				FString::Printf(
-					TEXT("VisitedNames (%s) contains %s"), *VisitedNamesString, *Toolset->GetToolsetName()),
-				VisitedNames.Contains(Toolset->GetToolsetName()));
-		}
+			TSharedRef<FToolsetRegistry> FirstRegistry = FToolsetRegistry::Create();
+			TSharedRef<FToolsetRegistry> SecondRegistry = FToolsetRegistry::Create();
+			TSharedPtr<FToolset> SharedToolset = MakeShared<FFakeToolset>(TEXT("Shared"));
+			TSharedPtr<FToolset> FirstToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
+			TSharedPtr<FToolset> SecondToolset = MakeShared<FFakeToolset>(TEXT("HostSpecific"));
+			TestTrue(TEXT("First shared registration"),
+				FirstRegistry->RegisterToolset(SharedToolset));
+			TestTrue(TEXT("Second shared registration"),
+				SecondRegistry->RegisterToolset(SharedToolset));
+			TestTrue(TEXT("First host-specific registration"),
+				FirstRegistry->RegisterToolset(FirstToolset));
+			TestTrue(TEXT("Second host-specific registration"),
+				SecondRegistry->RegisterToolset(SecondToolset));
+			TestEqual(TEXT("First shared toolset"),
+				FirstRegistry->Find(TEXT("Shared")), SharedToolset);
+			TestEqual(TEXT("Second shared toolset"),
+				SecondRegistry->Find(TEXT("Shared")), SharedToolset);
+			TestEqual(TEXT("First host-specific toolset"),
+				FirstRegistry->Find(TEXT("HostSpecific")), FirstToolset);
+			TestEqual(TEXT("Second host-specific toolset"),
+				SecondRegistry->Find(TEXT("HostSpecific")), SecondToolset);
+		});
 
-		return true;
-	}
+		Describe(TEXT("Registration"), [this]
+		{
+			It(TEXT("accepts a valid toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestExecuteToolSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.Success",
-		ToolsetRegistryTest::Flags);
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ValidToolsetHandler));
+			});
 
-	bool FToolsetRegistryTestExecuteToolSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+			It(TEXT("rejects a toolset that is already registered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(ValidToolsetHandler);
 
-		// Register a valid toolset handler.
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ValidToolsetHandler));
+				AddExpectedError(TEXT("Toolset 'Fake' already registered.*"),
+					EAutomationExpectedMessageFlags::Contains, 1, true);
+				TestFalse(
+					TEXT("RegisterToolsetHandler_Duplicate"),
+					Registry->RegisterToolset(ValidToolsetHandler));
+			});
+		});
 
-		FString InputArguments(TEXT(R"({\"input\": \"value\"})"));
+		Describe(TEXT("Unregistration"), [this]
+		{
+			It(TEXT("accepts a registered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(ValidToolsetHandler);
 
-		// Test execution of a tool from the registered toolset handler.
-		Registry->ExecuteTool(TEXT("Fake.SomeTool"), InputArguments)
-			.Next([this](TValueOrError<FString, FString> Result)
+				TestTrue(
+					TEXT("UnregisterToolsetHandler_Valid"),
+					Registry->UnregisterToolset(ValidToolsetHandler));
+			});
+
+			It(TEXT("rejects a toolset that was never registered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				Registry->RegisterToolset(MakeShared<FFakeToolset>(TEXT("Fake")));
+
+				TSharedPtr<FToolset> UnregisteredToolsetHandler =
+					MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+				AddExpectedError(TEXT("Toolset 'AnotherFake' not registered"));
+				TestFalse(
+					TEXT("UnregisterToolsetHandler_NotRegistered"),
+					Registry->UnregisterToolset(UnregisteredToolsetHandler));
+			});
+
+			It(TEXT("rejects a toolset that was already unregistered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(ValidToolsetHandler);
+				Registry->UnregisterToolset(ValidToolsetHandler);
+
+				AddExpectedError(TEXT("Toolset 'Fake' not registered"));
+				TestFalse(
+					TEXT("UnregisterToolsetHandler_AlreadyUnregistered"),
+					Registry->UnregisterToolset(ValidToolsetHandler));
+			});
+		});
+
+		Describe(TEXT("Find"), [this]
+		{
+			It(TEXT("returns each registered toolset by name"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+				Registry->RegisterToolset(Fake);
+				Registry->RegisterToolset(AnotherFake);
+
+				TSharedPtr<FToolset> FoundToolsetHandler = Registry->Find(TEXT("Fake"));
+				TestTrue(
+					TEXT("FindToolsetHandler_Registered_NotNull"), FoundToolsetHandler.IsValid());
+				if (!FoundToolsetHandler)
 				{
-					(void)TestTrue(TEXT("ExecuteTool_SuccessValue"), Result.HasValue());
-					(void)TestEqual(
-						TEXT("ExecuteTool_ResultJson"),
-						Result.StealValue(),
-						FFakeToolset::SUCCESSFUL_RESULT);
-				})
-			.Wait();
+					return;
+				}
+				TestEqual(TEXT("FindToolsetHandler_Registered_Correct"), FoundToolsetHandler, Fake);
 
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestExecuteToolNonexistantTool,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantTool",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestExecuteToolNonexistantTool::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-
-		// Register a valid toolset handler.
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ValidToolsetHandler));
-
-		// Test execution of an invalid tool from the registered toolset handler.
-		Registry->ExecuteTool(TEXT("Fake.SomeNonexistantTool"), FString())
-			.Next([this](TValueOrError<FString, FString> Result)
+				FoundToolsetHandler = Registry->Find(TEXT("AnotherFake"));
+				TestTrue(TEXT("FindToolsetHandler_AnotherRegistered_NotNull"),
+					FoundToolsetHandler.IsValid());
+				if (!FoundToolsetHandler)
 				{
-					(void)TestTrue(TEXT("NonexistantToolset_HasError"), Result.HasError());
-					(void)TestEqual(
-						TEXT("ExecuteTool_InvalidTool_Message"),
-						*Result.GetError(),
-						TEXT("Tool not found"));
-				})
-			.Wait();
+					return;
+				}
+				TestEqual(
+					TEXT("FindToolsetHandler_AnotherRegistered_Correct"),
+					FoundToolsetHandler, AnotherFake);
+			});
 
-		return true;
-	}
+			It(TEXT("logs an error for an unregistered toolset when asked to"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(Fake);
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestExecuteToolNonexistantToolset,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.NonexistantToolset",
-		ToolsetRegistryTest::Flags);
+				AddExpectedError(TEXT("Toolset 'NonExistentToolset' not found"));
+				TSharedPtr<FToolset> FoundToolsetHandler =
+					Registry->Find(TEXT("NonExistentToolset"), true);
+				TestFalse(TEXT("FindToolsetHandler_Unregistered"), FoundToolsetHandler.IsValid());
+			});
 
-	bool FToolsetRegistryTestExecuteToolNonexistantToolset::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+			It(TEXT("reports the closest registered toolsets for an unregistered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				Registry->RegisterToolset(Fake);
 
-		// Register a valid toolset handler.
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ValidToolsetHandler));
+				FString ErrorMessage;
+				TSharedPtr<FToolset> FoundToolsetHandler =
+					Registry->Find(TEXT("NonExistentToolset"), false, &ErrorMessage);
+				TestFalse(
+					TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_Found"),
+					FoundToolsetHandler.IsValid());
+				TestEqual(
+					TEXT("FindToolsetHandler_UnregisteredWithErrorMessage_ErrorMessage"),
+					ErrorMessage,
+					TEXT("Toolset 'NonExistentToolset' not found. ")
+					TEXT("Closest registered toolsets: Fake"));
+			});
+		});
 
-		// Test execution of an invalid toolset.
-		AddExpectedError(TEXT("Toolset 'InvalidTool' not found"));
-		Registry->ExecuteTool(TEXT("InvalidTool.SolveHaltingProblem"), FString())
-			.Next([this](TValueOrError<FString, FString> Result)
+		Describe(TEXT("ForEachToolset"), [this]
+		{
+			It(TEXT("visits every registered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> Fake = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TSharedPtr<FToolset> AnotherFake = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+				Registry->RegisterToolset(Fake);
+				Registry->RegisterToolset(AnotherFake);
+
+				TArray<FString> VisitedNames;
+				Registry->ForEachToolset([&VisitedNames](const FString& Name, const FToolset&)
+					{
+						VisitedNames.Add(Name);
+					});
+
+				FString VisitedNamesString = FString::Join(VisitedNames, TEXT(", "));
+				for (const auto& Toolset : TArray<TSharedPtr<FToolset>>({ Fake, AnotherFake }))
 				{
-					(void)TestTrue(TEXT("ExecuteTool_InvalidToolset_HasError"), Result.HasError());
-					(void)TestEqual(
-						TEXT("ExecuteTool_InvalidToolset_Message"),
-						*Result.GetError(),
-						TEXT("Toolset 'InvalidTool' not found. Closest registered toolsets: Fake"));
-				})
-			.Wait();
+					TestTrue(
+						FString::Printf(
+							TEXT("VisitedNames (%s) contains %s"), *VisitedNamesString,
+							*Toolset->GetToolsetName()),
+						VisitedNames.Contains(Toolset->GetToolsetName()));
+				}
+			});
+		});
 
-		return true;
-	}
+		Describe(TEXT("ExecuteTool"), [this]
+		{
+			It(TEXT("returns the tool's result"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestExecuteToolBadToolnameFormat,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.ExecuteTool.BadToolnameFormat",
-		ToolsetRegistryTest::Flags);
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ValidToolsetHandler));
 
-	bool FToolsetRegistryTestExecuteToolBadToolnameFormat::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				FString InputArguments(TEXT(R"({\"input\": \"value\"})"));
 
-		// Register a valid toolset handler.
-		TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		(void)TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ValidToolsetHandler));
+				Registry->ExecuteTool(TEXT("Fake.SomeTool"), InputArguments)
+					.Next([this](TValueOrError<FString, FString> Result)
+						{
+							TestTrue(TEXT("ExecuteTool_SuccessValue"), Result.HasValue());
+							TestEqual(
+								TEXT("ExecuteTool_ResultJson"),
+								Result.StealValue(),
+								FFakeToolset::SUCCESSFUL_RESULT);
+						})
+					.Wait();
+			});
 
-		// Test execution of an incorrectly formatted tool name.
-		AddExpectedError(TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName.*"),
-			EAutomationExpectedMessageFlags::Contains, 1, true);
-		Registry->ExecuteTool(TEXT("ToolCallThatDoesNotHaveADot"), FString())
-			.Next([this](TValueOrError<FString, FString> Result)
+			It(TEXT("reports an unknown tool in a registered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ValidToolsetHandler));
+
+				Registry->ExecuteTool(TEXT("Fake.SomeNonexistantTool"), FString())
+					.Next([this](TValueOrError<FString, FString> Result)
+						{
+							TestTrue(TEXT("NonexistantToolset_HasError"), Result.HasError());
+							TestEqual(
+								TEXT("ExecuteTool_InvalidTool_Message"),
+								*Result.GetError(),
+								TEXT("Tool not found"));
+						})
+					.Wait();
+			});
+
+			It(TEXT("reports an unregistered toolset and the closest matches"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ValidToolsetHandler));
+
+				AddExpectedError(TEXT("Toolset 'InvalidTool' not found"));
+				Registry->ExecuteTool(TEXT("InvalidTool.SolveHaltingProblem"), FString())
+					.Next([this](TValueOrError<FString, FString> Result)
+						{
+							TestTrue(TEXT("ExecuteTool_InvalidToolset_HasError"),
+								Result.HasError());
+							TestEqual(
+								TEXT("ExecuteTool_InvalidToolset_Message"),
+								*Result.GetError(),
+								TEXT("Toolset 'InvalidTool' not found. ")
+								TEXT("Closest registered toolsets: Fake"));
+						})
+					.Wait();
+			});
+
+			It(TEXT("rejects a tool name without a toolset qualifier"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+				TSharedPtr<FToolset> ValidToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ValidToolsetHandler));
+
+				AddExpectedError(
+					TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName.*"),
+					EAutomationExpectedMessageFlags::Contains, 1, true);
+				Registry->ExecuteTool(TEXT("ToolCallThatDoesNotHaveADot"), FString())
+					.Next([this](TValueOrError<FString, FString> Result)
+						{
+							TestTrue(
+								TEXT("ExecuteTool_InvalidToolName_HasError"), Result.HasError());
+							TestEqual(
+								TEXT("ExecuteTool_InvalidToolName_ResultJson"),
+								*Result.GetError(),
+								TEXT("Invalid tool name format. ")
+								TEXT("Expected format: ToolsetName.ToolName"));
+						})
+					.Wait();
+			});
+		});
+
+		Describe(TEXT("GetToolsetJsonSchemas"), [this]
+		{
+			It(TEXT("returns no schemas when no toolset is registered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TestEqual(TEXT("SchemaCount"), Registry->GetToolsetJsonSchemas().Num(), 0);
+				TestEqual(
+					TEXT("AsJsonArray"),
+					ToJsonArrayString(Registry->GetToolsetJsonSchemas()),
+					TEXT("[]"));
+			});
+
+			It(TEXT("returns the schema of a single registered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FToolset> ToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler_Valid"),
+					Registry->RegisterToolset(ToolsetHandler));
+
+				const TArray<FToolsetJsonSchema> Schemas = Registry->GetToolsetJsonSchemas();
+				if (!TestEqual(TEXT("SchemaCount"), Schemas.Num(), 1))
 				{
-					(void)TestTrue(
-						TEXT("ExecuteTool_InvalidToolName_HasError"), Result.HasError());
-					(void)TestEqual(
-						TEXT("ExecuteTool_InvalidToolName_ResultJson"),
-						*Result.GetError(),
-						TEXT("Invalid tool name format. Expected format: ToolsetName.ToolName"));
-				})
-			.Wait();
+					return;
+				}
+				TestEqual(TEXT("ToolNames"), Schemas[0].ListToolNames(), {TEXT("Fake.SomeTool")});
+				TestEqual(
+					TEXT("AsJsonArray"),
+					ToJsonArrayString(Schemas),
+					FString(TEXT(R"json([{"name":"Fake","tools":)json")
+						TEXT(R"json([{"name":"Fake.SomeTool"}]}])json")));
+			});
 
+			It(TEXT("declares every tool of every registered toolset"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FFakeToolset> ToolsetHandler1 = MakeShared<FFakeToolset>(TEXT("Fake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler1_Valid"),
+					Registry->RegisterToolset(ToolsetHandler1));
+				ToolsetHandler1->AddFakeToolCall(
+					TEXT("AnotherTool"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(
+						MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				TSharedPtr<FFakeToolset> ToolsetHandler2 =
+					MakeShared<FFakeToolset>(TEXT("AnotherFake"));
+				TestTrue(
+					TEXT("RegisterToolsetHandler2_Valid"),
+					Registry->RegisterToolset(ToolsetHandler2));
+				ToolsetHandler2->AddFakeToolCall(
+					TEXT("AnotherTool"),
+					MakeFulfilledPromise<TValueOrError<FString, FString>>(
+						MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
 
-		return true;
+				const TArray<FToolsetJsonSchema> Schemas = Registry->GetToolsetJsonSchemas();
+				TestEqual(TEXT("SchemaCount"), Schemas.Num(), 2);
+
+				TArray<FString> ToolNames;
+				for (const FToolsetJsonSchema& Schema : Schemas)
+				{
+					ToolNames.Append(Schema.ListToolNames());
+				}
+				for (const FString& Expected : {
+						TEXT("Fake.SomeTool"), TEXT("Fake.AnotherTool"),
+						TEXT("AnotherFake.SomeTool"), TEXT("AnotherFake.AnotherTool")})
+				{
+					TestTrue(
+						FString::Printf(TEXT("Declares %s"), *Expected),
+						ToolNames.Contains(Expected));
+				}
+			});
+		});
 	}
 
 	// Whether background CPU throttling is currently suppressed, i.e. whether any
@@ -967,380 +924,247 @@ namespace UE::ToolsetRegistry
 		});
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestGetToolsetJsonSchemasEmpty,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.Empty",
-		ToolsetRegistryTest::Flags);
-	bool FToolsetRegistryTestGetToolsetJsonSchemasEmpty::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		// Test getting toolset JSON schemas when no toolsets are registered.
-		TestEqual(TEXT("SchemaCount"), Registry->GetToolsetJsonSchemas().Num(), 0);
-		TestEqual(
-			TEXT("AsJsonArray"), ToJsonArrayString(Registry->GetToolsetJsonSchemas()), TEXT("[]"));
-		return true;
-	}
+	BEGIN_DEFINE_SPEC(
+		FToolsetConverterSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetConverter",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetConverterSpec)
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestGetToolsetJsonSchemasSingleTool,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.SingleTool",
-		ToolsetRegistryTest::Flags);
-	bool FToolsetRegistryTestGetToolsetJsonSchemasSingleTool::RunTest(
-		const FString& UnusedParameters)
+	void FToolsetConverterSpec::Define()
 	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FToolset> ToolsetHandler = MakeShared<FFakeToolset>(TEXT("Fake"));
-		TestTrue(
-			TEXT("RegisterToolsetHandler_Valid"),
-			Registry->RegisterToolset(ToolsetHandler));
-
-		const TArray<FToolsetJsonSchema> Schemas = Registry->GetToolsetJsonSchemas();
-		if (!TestEqual(TEXT("SchemaCount"), Schemas.Num(), 1))
+		Describe(TEXT("Registration"), [this]
 		{
-			return false;
-		}
-		TestEqual(TEXT("ToolNames"), Schemas[0].ListToolNames(), {TEXT("Fake.SomeTool")});
-		TestEqual(
-			TEXT("AsJsonArray"),
-			ToJsonArrayString(Schemas),
-			FString(TEXT(R"json([{"name":"Fake","tools":[{"name":"Fake.SomeTool"}]}])json")));
-		return true;
-	}
+			It(TEXT("accepts a valid converter"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestGetToolsetJsonSchemasMultipleTools,
-		"AIAssistant.ToolsetRegistry.ToolsetRegistry.GetToolsetJsonSchemas.MultipleTools",
-		ToolsetRegistryTest::Flags);
-	bool FToolsetRegistryTestGetToolsetJsonSchemasMultipleTools::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		// Register multiple valid toolset handlers.
-		TSharedPtr<FFakeToolset> ToolsetHandler1 = MakeShared<FFakeToolset>(TEXT("Fake"));
-		TestTrue(
-			TEXT("RegisterToolsetHandler1_Valid"),
-			Registry->RegisterToolset(ToolsetHandler1));
-		ToolsetHandler1->AddFakeToolCall(
-			TEXT("AnotherTool"),
-			MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
-		TSharedPtr<FFakeToolset> ToolsetHandler2 = MakeShared<FFakeToolset>(TEXT("AnotherFake"));
-		TestTrue(
-			TEXT("RegisterToolsetHandler2_Valid"),
-			Registry->RegisterToolset(ToolsetHandler2));
-		ToolsetHandler2->AddFakeToolCall(
-			TEXT("AnotherTool"),
-			MakeFulfilledPromise<TValueOrError<FString, FString>>(
-				MakeValue(FFakeToolset::SUCCESSFUL_RESULT)));
+				TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
+				TestTrue(
+					TEXT("RegisterConverter_Valid"),
+					Registry->RegisterConverter(ValidConverter));
+			});
+		});
 
-		const TArray<FToolsetJsonSchema> Schemas = Registry->GetToolsetJsonSchemas();
-		TestEqual(TEXT("SchemaCount"), Schemas.Num(), 2);
-
-		TArray<FString> ToolNames;
-		for (const FToolsetJsonSchema& Schema : Schemas)
+		Describe(TEXT("Unregistration"), [this]
 		{
-			ToolNames.Append(Schema.ListToolNames());
-		}
-		for (const FString& Expected : {
-				TEXT("Fake.SomeTool"), TEXT("Fake.AnotherTool"),
-				TEXT("AnotherFake.SomeTool"), TEXT("AnotherFake.AnotherTool")})
+			It(TEXT("accepts a registered converter"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
+				Registry->RegisterConverter(ValidConverter);
+
+				TestTrue(
+					TEXT("UnregisterConverter_Valid"),
+					Registry->UnregisterConverter(ValidConverter));
+			});
+		});
+
+		Describe(TEXT("GetConverter"), [this]
 		{
-			TestTrue(
-				FString::Printf(TEXT("Declares %s"), *Expected), ToolNames.Contains(Expected));
-		}
-		return true;
+			It(TEXT("returns the converter that handles a property"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+				TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
+				Registry->RegisterConverter(ValidConverter);
+
+				UStruct* Struct = FFakeConverterTest::StaticStruct();
+				FProperty* Prop = Struct->FindPropertyByName("TestFloat");
+
+				TestEqual(
+					TEXT("GetConverter_Success"),
+					Registry->GetConverterForProperty(Prop), ValidConverter);
+			});
+
+			It(TEXT("returns null for a property no converter handles"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+
+				TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
+				Registry->RegisterConverter(ValidConverter);
+
+				UStruct* Struct = FFakeConverterTest::StaticStruct();
+				FProperty* Prop = Struct->FindPropertyByName("TestString");
+
+				TestEqual(
+					TEXT("GetConverter_Failed"),
+					Registry->GetConverterForProperty(Prop), TSharedPtr<FToolsetJsonConverter>());
+			});
+		});
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestConverterRegistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetConverter.Registration.Success",
-		ToolsetRegistryTest::Flags);
+	BEGIN_DEFINE_SPEC(
+		FToolsetPermissionProviderSpec,
+		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider",
+		ToolsetRegistryTest::Flags)
+	END_DEFINE_SPEC(FToolsetPermissionProviderSpec)
 
-	bool FToolsetRegistryTestConverterRegistrationSuccess::RunTest(
-		const FString& UnusedParameters)
+	void FToolsetPermissionProviderSpec::Define()
 	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		Describe(TEXT("Registration"), [this]
+		{
+			It(TEXT("accepts a provider"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
 
-		// Test whether a valid toolset converter is accepted.
-		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
-		(void)TestTrue(
-			TEXT("RegisterConverter_Valid"),
-			Registry->RegisterConverter(ValidConverter));
+				TestTrue(
+					TEXT("RegisterToolsetPermissionProvider_Valid"),
+					Registry->RegisterToolsetPermissionProvider(Provider.Get()));
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_Count"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
+			});
 
-		return true;
-	}
+			It(TEXT("ignores a provider that is already registered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				Registry->RegisterToolsetPermissionProvider(Provider.Get());
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestConverterUnregistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetConverter.Unregistration.Success",
-		ToolsetRegistryTest::Flags);
+				// Registering the same instance a second time is a no-op: no duplicate entry, and
+				// the caller is told nothing changed.
+				TestFalse(
+					TEXT("RegisterToolsetPermissionProvider_Duplicate"),
+					Registry->RegisterToolsetPermissionProvider(Provider.Get()));
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_Count"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
+			});
 
-	bool FToolsetRegistryTestConverterUnregistrationSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TSharedPtr<FFakeConverter> ValidConverter = MakeShared<FFakeConverter>();
-		Registry->RegisterConverter(ValidConverter);
+			It(TEXT("keeps every registered provider"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> First(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Second(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
 
-		// Test whether unregistration of a registered toolset handler is accepted.
-		(void)TestTrue(
-			TEXT("UnregisterConverter_Valid"),
-			Registry->UnregisterConverter(ValidConverter));
+				Registry->RegisterToolsetPermissionProvider(First.Get());
+				Registry->RegisterToolsetPermissionProvider(Second.Get());
 
-		return true;
-	}
+				const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers =
+					Registry->GetToolsetPermissionProviders();
+				TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 2);
+				TestTrue(TEXT("GetToolsetPermissionProviders_HasFirst"),
+					Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(First.Get())));
+				TestTrue(TEXT("GetToolsetPermissionProviders_HasSecond"),
+					Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(Second.Get())));
+			});
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestConverterGetConverterSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetConverter.GetConverter.Success",
-		ToolsetRegistryTest::Flags);
+			It(TEXT("accepts a provider again after it is unregistered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				Registry->RegisterToolsetPermissionProvider(Provider.Get());
+				Registry->UnregisterToolsetPermissionProvider(Provider.Get());
 
-	bool FToolsetRegistryTestConverterGetConverterSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				// Unregistering doesn't poison the instance: it can be registered again.
+				TestTrue(
+					TEXT("RegisterToolsetPermissionProvider_AfterUnregister"),
+					Registry->RegisterToolsetPermissionProvider(Provider.Get()));
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_Count"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
+			});
 
-		// Test whether converter lookup succeeds.
-		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
-		Registry->RegisterConverter(ValidConverter);
+			It(TEXT("drops a garbage-collected provider and accepts its replacement"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
 
-		UStruct* Struct = FFakeConverterTest::StaticStruct();
-		FProperty* Prop = Struct->FindPropertyByName("TestFloat");
+				// Deliberately unrooted: nothing holds this past the collection below.
+				Registry->RegisterToolsetPermissionProvider(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_CountBeforeCollection"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
 
-		(void)TestEqual(
-			TEXT("GetConverter_Success"),
-			Registry->GetConverterForProperty(Prop), ValidConverter);
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
-		return true;
-	}
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_CountAfterCollection"),
+					Registry->GetToolsetPermissionProviders().Num(), 0);
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestConverterGetConverterFailure,
-		"AIAssistant.ToolsetRegistry.ToolsetConverter.GetConverter.Failure",
-		ToolsetRegistryTest::Flags);
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Replacement(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				TestTrue(
+					TEXT("RegisterToolsetPermissionProvider_AfterCollection"),
+					Registry->RegisterToolsetPermissionProvider(Replacement.Get()));
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_CountAfterReplacement"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
+			});
+		});
 
-	bool FToolsetRegistryTestConverterGetConverterFailure::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+		Describe(TEXT("Unregistration"), [this]
+		{
+			It(TEXT("removes only the given provider"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> First(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Second(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				Registry->RegisterToolsetPermissionProvider(First.Get());
+				Registry->RegisterToolsetPermissionProvider(Second.Get());
 
-		// Test whether converter lookup fails.
-		TSharedPtr<FToolsetJsonConverter> ValidConverter = MakeShared<FFakeConverter>();
-		Registry->RegisterConverter(ValidConverter);
+				TestTrue(
+					TEXT("UnregisterToolsetPermissionProvider_Valid"),
+					Registry->UnregisterToolsetPermissionProvider(First.Get()));
 
-		UStruct* Struct = FFakeConverterTest::StaticStruct();
-		FProperty* Prop = Struct->FindPropertyByName("TestString");
+				const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers =
+					Registry->GetToolsetPermissionProviders();
+				TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1);
+				TestTrue(TEXT("GetToolsetPermissionProviders_StillHasSecond"),
+					Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(Second.Get())));
+			});
 
-		(void)TestEqual(
-			TEXT("GetConverter_Failed"),
-			Registry->GetConverterForProperty(Prop), TSharedPtr<FToolsetJsonConverter>());
+			It(TEXT("rejects a provider that was never registered"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Registered(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> NeverRegistered(
+					NewObject<UToolsetRegistryTestPermissionProvider>());
+				Registry->RegisterToolsetPermissionProvider(Registered.Get());
 
-		return true;
-	}
+				TestFalse(
+					TEXT("UnregisterToolsetPermissionProvider_Unknown"),
+					Registry->UnregisterToolsetPermissionProvider(NeverRegistered.Get()));
+				TestEqual(
+					TEXT("GetToolsetPermissionProviders_Count"),
+					Registry->GetToolsetPermissionProviders().Num(), 1);
+			});
+		});
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderRegistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Success",
-		ToolsetRegistryTest::Flags);
+		Describe(TEXT("Values"), [this]
+		{
+			It(TEXT("returns the registered provider's roles and restriction"), [this]
+			{
+				TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
+				TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				Provider->Roles = { TEXT("Foo"), TEXT("Bar") };
+				Provider->bRestricted = true;
+				Registry->RegisterToolsetPermissionProvider(Provider.Get());
 
-	bool FToolsetRegistryTestPermissionProviderRegistrationSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
+				const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers =
+					Registry->GetToolsetPermissionProviders();
+				if (!TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1))
+				{
+					return;
+				}
 
-		(void)TestTrue(
-			TEXT("RegisterToolsetPermissionProvider_Valid"),
-			Registry->RegisterToolsetPermissionProvider(Provider.Get()));
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_Count"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
+				const TScriptInterface<IToolsetPermissionProvider>& FetchedInterface = Providers[0];
+				const TArray<FString> FetchedRoles = FetchedInterface->GetGrantedRoles();
 
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderRegistrationDuplicate,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Duplicate",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderRegistrationDuplicate::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
-		Registry->RegisterToolsetPermissionProvider(Provider.Get());
-
-		// Registering the same instance a second time is a no-op: no duplicate entry, and the
-		// caller is told nothing changed.
-		(void)TestFalse(
-			TEXT("RegisterToolsetPermissionProvider_Duplicate"),
-			Registry->RegisterToolsetPermissionProvider(Provider.Get()));
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_Count"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderRegistrationMultiple,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.Multiple",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderRegistrationMultiple::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> First(NewObject<UToolsetRegistryTestPermissionProvider>());
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Second(NewObject<UToolsetRegistryTestPermissionProvider>());
-
-		Registry->RegisterToolsetPermissionProvider(First.Get());
-		Registry->RegisterToolsetPermissionProvider(Second.Get());
-
-		const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers = Registry->GetToolsetPermissionProviders();
-		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 2);
-		(void)TestTrue(TEXT("GetToolsetPermissionProviders_HasFirst"), Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(First.Get())));
-		(void)TestTrue(TEXT("GetToolsetPermissionProviders_HasSecond"), Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(Second.Get())));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderUnregistrationSuccess,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Unregistration.Success",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderUnregistrationSuccess::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> First(NewObject<UToolsetRegistryTestPermissionProvider>());
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Second(NewObject<UToolsetRegistryTestPermissionProvider>());
-		Registry->RegisterToolsetPermissionProvider(First.Get());
-		Registry->RegisterToolsetPermissionProvider(Second.Get());
-
-		(void)TestTrue(
-			TEXT("UnregisterToolsetPermissionProvider_Valid"),
-			Registry->UnregisterToolsetPermissionProvider(First.Get()));
-
-		const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers = Registry->GetToolsetPermissionProviders();
-		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1);
-		(void)TestTrue(TEXT("GetToolsetPermissionProviders_StillHasSecond"), Providers.Contains(TScriptInterface<IToolsetPermissionProvider>(Second.Get())));
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderUnregistrationUnknown,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Unregistration.Unknown",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderUnregistrationUnknown::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Registered(NewObject<UToolsetRegistryTestPermissionProvider>());
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> NeverRegistered(NewObject<UToolsetRegistryTestPermissionProvider>());
-		Registry->RegisterToolsetPermissionProvider(Registered.Get());
-
-		(void)TestFalse(
-			TEXT("UnregisterToolsetPermissionProvider_Unknown"),
-			Registry->UnregisterToolsetPermissionProvider(NeverRegistered.Get()));
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_Count"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderReregistration,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.AfterUnregister",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderReregistration::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
-		Registry->RegisterToolsetPermissionProvider(Provider.Get());
-		Registry->UnregisterToolsetPermissionProvider(Provider.Get());
-
-		// Unregistering doesn't poison the instance: it can be registered again.
-		(void)TestTrue(
-			TEXT("RegisterToolsetPermissionProvider_AfterUnregister"),
-			Registry->RegisterToolsetPermissionProvider(Provider.Get()));
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_Count"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
-
-		return true;
-	}
-
-	// A collected provider stops being reported and does not block a replacement.
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderReplacesCollected,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Registration.ReplacesCollected",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderReplacesCollected::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-
-		// Deliberately unrooted: nothing holds this past the collection below.
-		Registry->RegisterToolsetPermissionProvider(NewObject<UToolsetRegistryTestPermissionProvider>());
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_CountBeforeCollection"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
-
-		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
-
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_CountAfterCollection"),
-			Registry->GetToolsetPermissionProviders().Num(), 0);
-
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Replacement(NewObject<UToolsetRegistryTestPermissionProvider>());
-		(void)TestTrue(
-			TEXT("RegisterToolsetPermissionProvider_AfterCollection"),
-			Registry->RegisterToolsetPermissionProvider(Replacement.Get()));
-		(void)TestEqual(
-			TEXT("GetToolsetPermissionProviders_CountAfterReplacement"),
-			Registry->GetToolsetPermissionProviders().Num(), 1);
-
-		return true;
-	}
-
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FToolsetRegistryTestPermissionProviderValuesRoundTrip,
-		"AIAssistant.ToolsetRegistry.ToolsetPermissionProvider.Values.RoundTrip",
-		ToolsetRegistryTest::Flags);
-
-	bool FToolsetRegistryTestPermissionProviderValuesRoundTrip::RunTest(
-		const FString& UnusedParameters)
-	{
-		TSharedPtr<FToolsetRegistry> Registry = FToolsetRegistryTestFactory::CreateForTesting();
-		TStrongObjectPtr<UToolsetRegistryTestPermissionProvider> Provider(NewObject<UToolsetRegistryTestPermissionProvider>());
-		Provider->Roles = { TEXT("Foo"), TEXT("Bar") };
-		Provider->bRestricted = true;
-		Registry->RegisterToolsetPermissionProvider(Provider.Get());
-
-		// Fetch it back out of the registry and confirm the reference is live, not a copy or a
-		// stale snapshot taken at registration time.
-		const TArray<TScriptInterface<IToolsetPermissionProvider>> Providers = Registry->GetToolsetPermissionProviders();
-		(void)TestEqual(TEXT("GetToolsetPermissionProviders_Count"), Providers.Num(), 1);
-
-		const TScriptInterface<IToolsetPermissionProvider>& FetchedInterface = Providers[0];
-		const TArray<FString> FetchedRoles = FetchedInterface->GetGrantedRoles();
-
-		(void)TestTrue(TEXT("IsRestricted_RoundTrip"), FetchedInterface->IsRestricted());
-		(void)TestEqual(TEXT("GetGrantedRoles_RoundTrip_Count"), FetchedRoles.Num(), 2);
-		(void)TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasFoo"), FetchedRoles.Contains(TEXT("Foo")));
-		(void)TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasBar"), FetchedRoles.Contains(TEXT("Bar")));
-
-		return true;
+				TestTrue(TEXT("IsRestricted_RoundTrip"), FetchedInterface->IsRestricted());
+				TestEqual(TEXT("GetGrantedRoles_RoundTrip_Count"), FetchedRoles.Num(), 2);
+				TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasFoo"),
+					FetchedRoles.Contains(TEXT("Foo")));
+				TestTrue(TEXT("GetGrantedRoles_RoundTrip_HasBar"),
+					FetchedRoles.Contains(TEXT("Bar")));
+			});
+		});
 	}
 
 	// A fake whose schema can vanish entirely, so the registry sees a toolset with no tool to advertise.
