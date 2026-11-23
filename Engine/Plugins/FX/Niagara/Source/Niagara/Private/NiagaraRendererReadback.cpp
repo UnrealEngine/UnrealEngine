@@ -232,8 +232,7 @@ namespace NiagaraRendererReadback
 
 			if (bIsMeshFactory)
 			{
-				// The mesh factory reads instance transforms out of GPU Scene rather than from a primitive uniform buffer
-				SingleShaderBindings.Add(Shader->GetUniformBufferParameter<FSceneUniformParameters>(), PassParameters.Scene->GetRHI());
+				// The mesh factory reads instance transforms out of GPU Scene, which the pass binds through the scene uniform buffer's static slot
 				SingleShaderBindings.Add(ExportParameter, ExportUniformBuffer.GetReference());
 			}
 
