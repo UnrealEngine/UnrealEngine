@@ -1034,16 +1034,6 @@ void FLiveCodingModule::StartupModule()
 	bShuttingDown = false;
 	GLiveCodingModule = this;
 
-	// The hot key needs the listener running from startup.
-	// Commandlets opt in with -LiveCoding, since they often run without an interactive window station and cannot create its window.
-	// Without the hot key, Activate() starts the listener on first use, so processes that never use Live Coding pay nothing for it.
-	// A failure here is retried by the next Activate().
-	bListenForHotKey = !IsRunningCommandlet() || FParse::Param(FCommandLine::Get(), TEXT("LiveCoding"));
-	if (bListenForHotKey)
-	{
-		StartListenerThread();
-	}
-
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsSection = SettingsModule->RegisterSettings("Editor", "General", "Live Coding",
@@ -1053,28 +1043,30 @@ void FLiveCodingModule::StartupModule()
 		);
 	}
 
-	// Startup follows Live Coding 1: automatic startup only applies to interactive sessions with Live Coding enabled.
-	// -LiveCoding=false disables it, and -LiveCoding or -LiveCoding=true starts Live Coding regardless of the settings.
-	bool bAllowAutoStart = bListenForHotKey && !FApp::IsUnattended();
-	bool bForceStart = false;
-	if (bool bCommandLineEnable; FParse::Bool(FCommandLine::Get(), TEXT("-LiveCoding="), bCommandLineEnable))
-	{
-		bAllowAutoStart &= bCommandLineEnable;
-		bForceStart = bCommandLineEnable;
-	}
-	else if (FParse::Param(FCommandLine::Get(), TEXT("LiveCoding")))
-	{
-		bForceStart = true;
-	}
+	// Like Live Coding 1: -LiveCoding or -LiveCoding=true starts Live Coding regardless of the settings, and -LiveCoding=false disables automatic startup.
+	bool bCommandLineEnable = true;
+	const bool bHasCommandLineValue = FParse::Bool(FCommandLine::Get(), TEXT("-LiveCoding="), bCommandLineEnable);
+	const bool bForceStart = bHasCommandLineValue ? bCommandLineEnable : FParse::Param(FCommandLine::Get(), TEXT("LiveCoding"));
 
-	const ULiveCodingSettings* Settings = GetDefault<ULiveCodingSettings>();
-	if (bAllowAutoStart && Settings->bEnabled && Settings->Startup != ELiveCodingStartupMode::Manual)
+	// The hot key needs the listener running from startup.
+	// Commandlets opt in with -LiveCoding, since they often run without an interactive window station and cannot create its window.
+	// Without the hot key, Activate() starts the listener on first use, so processes that never use Live Coding pay nothing for it.
+	// A failure here is retried by the next Activate().
+	bListenForHotKey = !IsRunningCommandlet() || bForceStart;
+	if (bListenForHotKey)
 	{
-		Activate(false, Settings->Startup == ELiveCodingStartupMode::Automatic);
-	}
-	else if (bForceStart)
-	{
-		Activate(false, false);
+		StartListenerThread();
+
+		// Automatic startup only applies to interactive sessions with Live Coding enabled, like Live Coding 1.
+		const ULiveCodingSettings* Settings = GetDefault<ULiveCodingSettings>();
+		if (bCommandLineEnable && !FApp::IsUnattended() && Settings->bEnabled && Settings->Startup != ELiveCodingStartupMode::Manual)
+		{
+			Activate(false, Settings->Startup == ELiveCodingStartupMode::Automatic);
+		}
+		else if (bForceStart)
+		{
+			Activate(false, false);
+		}
 	}
 }
 
