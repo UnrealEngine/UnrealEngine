@@ -593,6 +593,20 @@ public:
 	UE_API FUMGWidgetClassEntry GetWidgetClassInfo(TSubclassOf<UWidget> WidgetClass);
 
 	/**
+	 * Renders the designer preview and saves it as a PNG file (File > Export as PNG in the widget editor, without the save dialog).
+	 * The image size follows the blueprint's design size settings. Uses the open editor's preview, or a temporary design time
+	 * instance when the blueprint is not open.
+	 * @param WidgetBlueprint The widget blueprint to render. Must be compiled.
+	 * @param Filename Absolute or project-relative path of the PNG file to write. Missing folders are created and an existing file is replaced.
+	 * @return true if the file was written.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "UMG|Preview")
+	UE_API bool ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename);
+
+	/** Same as above, but reports a failure through OutErrorMessage instead of a script error. */
+	static UE_API bool ExportWidgetPreviewToPNG(UWidgetBlueprint* WidgetBlueprint, const FString& Filename, FText& OutErrorMessage);
+
+	/**
 	 * Returns navigation/focus documentation for a container widget class - both layout panels
 	 * (UScrollBox, UVerticalBox, ...) and list views (UListView, UTileView, ...). Reads from the class's
 	 * Navigation* UCLASS meta and its ancestors', so it needs only a class, not a widget instance.
