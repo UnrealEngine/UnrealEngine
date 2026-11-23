@@ -514,4 +514,17 @@ namespace AJA
 		}
 		return AJAAutoDetectChannel::AutoDetectChannelData();
 	}
+
+	bool IsRGB444VideoFormatSupported(FAJAVideoFormat InVideoFormat, ETransportType InTransportType)
+	{
+		return Private::Helpers::IsRGB444VideoFormatSupported(NTV2VideoFormat(InVideoFormat), InTransportType);
+	}
+
+	bool ConvertDetectedFormatForTransport(ETransportType InTransportType, bool bIsRGB444Signal, FAJAVideoFormat& InOutVideoFormat)
+	{
+		NTV2VideoFormat VideoFormat = NTV2VideoFormat(InOutVideoFormat);
+		const bool bConverted = Private::Helpers::ConvertDetectedFormatForTransport(InTransportType, bIsRGB444Signal, VideoFormat);
+		InOutVideoFormat = FAJAVideoFormat(VideoFormat);
+		return bConverted;
+	}
 }

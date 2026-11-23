@@ -17,6 +17,7 @@ enum class EAjaMediaSourceColorFormat : uint8
 {
 	YUV2_8bit UMETA(DisplayName = "8bit YUV"),
 	YUV_10bit UMETA(DisplayName = "10bit YUV"),
+	RGB_10bit_444 UMETA(DisplayName = "10bit RGB 4:4:4"),
 };
 
 /**

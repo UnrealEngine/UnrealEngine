@@ -62,6 +62,9 @@ namespace AjaMediaCaptureDevice
 					Initialize(InWidth * 16, InWidth * 6, EMediaIOCoreEncodePixelFormat::YUVv210, TEXT("Aja_Input_10_YUV"));
 					break;
 				}
+			case EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444:
+				Initialize(InWidth * 4, InWidth, EMediaIOCoreEncodePixelFormat::RGB10_LE,TEXT("Aja_Input_10_RGB"));
+				break;
 			default:
 				checkNoEntry();
 			}
@@ -132,6 +135,8 @@ namespace AjaMediaCaptureUtils
 			return bUseKey ? AJA::EPixelFormat::PF_8BIT_ARGB : AJA::EPixelFormat::PF_8BIT_YCBCR;
 		case EAjaMediaOutputPixelFormat::PF_10BIT_YUV:
 			return bUseKey ? AJA::EPixelFormat::PF_10BIT_RGB : AJA::EPixelFormat::PF_10BIT_YCBCR;
+		case EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444:
+			return AJA::EPixelFormat::PF_10BIT_RGB;
 		default:
 			return AJA::EPixelFormat::PF_8BIT_YCBCR;
 		}
@@ -530,6 +535,12 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	ChannelOptions.VideoFormatIndex = InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaMode.DeviceModeIdentifier;
 	ChannelOptions.bUseAutoCirculating = InAjaMediaOutput->bOutputWithAutoCirculating;
 	ChannelOptions.bUseKey = InAjaMediaOutput->OutputConfiguration.OutputType == EMediaIOOutputType::FillAndKey;  // must be RGBA to support Fill+Key
+	if (ChannelOptions.bUseKey && InAjaMediaOutput->PixelFormat == EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444)
+	{
+		// The output asset rejects this pair, but it can be edited after the capture was created.
+		UE_LOGF(LogAjaMediaOutput, Error, "Can not start the capture. RGB 4:4:4 can't be used with Fill and Key.");
+		return false;
+	}
 	ChannelOptions.bUseAncillary = false;
 	ChannelOptions.bUseAudio = InAjaMediaOutput->bOutputAudio;
 	ChannelOptions.bUseVideo = true;
@@ -537,9 +548,11 @@ bool UAjaMediaCapture::InitAJA(UAjaMediaOutput* InAjaMediaOutput)
 	ChannelOptions.bOutputInterlaceAsProgressive = InAjaMediaOutput->bOutputInterlaceAsProgressive;
 	ChannelOptions.bOutputInterlaceOnEvenFrames = InAjaMediaOutput->bOutputInterlaceOnEvenFrames;
 	ChannelOptions.bDisplayWarningIfDropFrames = bLogDropFrame;
-	ChannelOptions.bConvertOutputLevelAToB = InAjaMediaOutput->bOutputIn3GLevelB && Descriptor.bIsVideoFormatA;
+	ChannelOptions.bConvertOutputLevelAToB = InAjaMediaOutput->bOutputIn3GLevelB
+		&& (Descriptor.bIsVideoFormatA || InAjaMediaOutput->PixelFormat == EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444);
 	ChannelOptions.TransportType = AjaMediaCaptureUtils::ConvertTransportType(InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.TransportType, InAjaMediaOutput->OutputConfiguration.MediaConfiguration.MediaConnection.QuadTransportType);
 	ChannelOptions.PixelFormat = AjaMediaCaptureUtils::ConvertPixelFormat(InAjaMediaOutput->PixelFormat, ChannelOptions.bUseKey);
+	ChannelOptions.bRGB444Signal = InAjaMediaOutput->PixelFormat == EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444;
 	ChannelOptions.TimecodeFormat =  AjaMediaCaptureUtils::ConvertTimecode(InAjaMediaOutput->TimecodeFormat);
 	ChannelOptions.OutputReferenceType = AjaMediaCaptureUtils::Convert(InAjaMediaOutput->OutputConfiguration.OutputReference);
 	ChannelOptions.bUseGPUDMA = ShouldCaptureRHIResource();
@@ -662,6 +675,11 @@ void UAjaMediaCapture::LockDMATexture_RenderThread(FTextureRHIRef InTexture)
 			{
 				// RGB 10 bit can be considered as 8 PF_8 bits by GPUDirect.
 				Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_8Bit;
+				Args.Stride = Args.Width * 4;
+			}
+			else if (Args.RHITexture->GetFormat() == EPixelFormat::PF_R32_UINT)
+			{
+				Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_R32_UINT;
 				Args.Stride = Args.Width * 4;
 			}
 			else
@@ -848,9 +866,26 @@ void UAjaMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBaseData&
 		const AJA::FTimecode Timecode = AjaMediaCaptureDevice::ConvertToAJATimecode(InBaseData.SourceFrameTimecode, InBaseData.SourceFrameTimecodeFramerate.AsDecimal(), FrameRate.AsDecimal());
 		const AjaMediaCaptureDevice::FAjaMediaEncodeOptions EncodeOptions(InResourceData.Width, InResourceData.Height, PixelFormat, UseKey);
 
+		void* VideoBuffer = InResourceData.Buffer;
+		// Padded readback rows need repacking, and the timecode is burned into a writable copy; otherwise the readback goes
+		// straight to the output channel, which copies it only when it has a frame to fill.
+		if (PixelFormat == EAjaMediaOutputPixelFormat::PF_10BIT_RGB_444
+			&& (bEncodeTimecodeInTexel || InResourceData.BytesPerRow != InResourceData.Width * int32(sizeof(uint32))))
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UAjaMediaCapture::OnFrameCaptured::CopyRGB444);
+			const int32 Width = InResourceData.Width;
+			RGB444FrameBuffer.SetNumUninitialized(Width * InResourceData.Height, EAllowShrinking::No);
+			const uint8* SourceRow = reinterpret_cast<const uint8*>(InResourceData.Buffer);
+			for (int32 RowIndex = 0; RowIndex < InResourceData.Height; ++RowIndex, SourceRow += InResourceData.BytesPerRow)
+			{
+				FMemory::Memcpy(RGB444FrameBuffer.GetData() + RowIndex * Width, SourceRow, Width * sizeof(uint32));
+			}
+			VideoBuffer = RGB444FrameBuffer.GetData();
+		}
+
 		if (bEncodeTimecodeInTexel)
 		{
-			const FMediaIOCoreEncodeTime EncodeTime(EncodeOptions.EncodePixelFormat, InResourceData.Buffer, EncodeOptions.Stride, EncodeOptions.TimeEncodeWidth, InResourceData.Height);
+			const FMediaIOCoreEncodeTime EncodeTime(EncodeOptions.EncodePixelFormat, VideoBuffer, EncodeOptions.Stride, EncodeOptions.TimeEncodeWidth, InResourceData.Height);
 			EncodeTime.Render(Timecode.Hours, Timecode.Minutes, Timecode.Seconds, Timecode.Frames);
 		}
 
@@ -880,7 +915,7 @@ void UAjaMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBaseData&
 		bool bSetVideoResult = false;
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(UAjaMediaCapture::OnFrameCaptured::SetVideo);
-			bSetVideoResult = OutputChannel->SetVideoFrameData(FrameBuffer, reinterpret_cast<uint8_t*>(InResourceData.Buffer), EncodeOptions.Stride * InResourceData.Height);
+			bSetVideoResult = OutputChannel->SetVideoFrameData(FrameBuffer, reinterpret_cast<uint8_t*>(VideoBuffer), EncodeOptions.Stride * InResourceData.Height);
 		}
 
 		// If the set video call fails, that means we probably didn't find an available frame to write to,
@@ -892,7 +927,7 @@ void UAjaMediaCapture::OnFrameCapturedInternal_AnyThread(const FCaptureBaseData&
 
 		if (bAjaWriteInputRawDataCmdEnable)
 		{
-			MediaIOCoreFileWriter::WriteRawFile(EncodeOptions.OutputFilename, reinterpret_cast<uint8*>(InResourceData.Buffer), EncodeOptions.Stride * InResourceData.Height);
+			MediaIOCoreFileWriter::WriteRawFile(EncodeOptions.OutputFilename, reinterpret_cast<uint8*>(VideoBuffer), EncodeOptions.Stride * InResourceData.Height);
 			bAjaWriteInputRawDataCmdEnable = false;
 		}
 
@@ -922,6 +957,10 @@ void UAjaMediaCapture::PostCaptureCleanupImpl()
 {
 	OutputChannel.Reset();
 	OutputCallback.Reset();
+	{
+		FScopeLock ScopeLock(&CopyingCriticalSection);
+		RGB444FrameBuffer.Empty();
+	}
 
 	if (WakeUpEvent)
 	{

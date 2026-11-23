@@ -75,9 +75,10 @@ void BMPConvertPS(
 #define ToneMapMethod_Hable          1u
 #define ToneMapMethod_SimpleReinhard 2u
 
-// SMPTE video levels (64-960), shared by r210 RGB 4:4:4 pack and unpack.
+// SMPTE video levels of 10-bit RGB 4:4:4: 64-940, except r210, which the DeckLink SDK defines as 64-960.
 #define R210_LEGAL_BLACK 64.0f
 #define R210_LEGAL_WHITE 960.0f
+#define RGB10_LEGAL_WHITE 940.0f
 
 uint SwapBytes32(uint Value)
 {
@@ -457,28 +458,42 @@ void ARGB16BigConvertPS(
 }
 
 
+uint LoadRGB10Word(float2 InUV)
+{
+	return RGB10ConvertUB.Texture.Load(uint3(RGB10ConvertUB.OutputWidth * InUV.x, RGB10ConvertUB.OutputHeight * InUV.y, 0));
+}
+
+float4 ConvertLegalRGB10(uint3 Codes, float LegalWhite)
+{
+	float3 Color = RGB10ConvertUB.FullRange != 0 ? float3(Codes) / 1023.0f : (float3(Codes) - R210_LEGAL_BLACK) / (LegalWhite - R210_LEGAL_BLACK);
+
+	// PQ requires non-negative encoded values.
+	if (RGB10ConvertUB.EOTF == UE_Color_EEncoding_ST2084)
+	{
+	    Color = max(Color, 0.0f);
+	}
+
+	return float4(ApplyColorProcessingRGB(Color, RGB10ConvertUB.CSTransform, RGB10ConvertUB.EOTF, RGB10ConvertUB.ToneMapMethod), 1.0f);
+}
+
 // shader to convert r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10) to RGB
 void RGB10BigConvertPS(
 	float4 InPosition : SV_POSITION,
 	float2 InUV : TEXCOORD0,
 	out float4 OutColor : SV_Target0)
 {
-	uint InRaw = RGB10BigConvertUB.Texture.Load(uint3(RGB10BigConvertUB.OutputWidth * InUV.x, RGB10BigConvertUB.OutputHeight * InUV.y, 0));
-	uint Swapped = SwapBytes32(InRaw);
+	uint Swapped = SwapBytes32(LoadRGB10Word(InUV));
+	OutColor = ConvertLegalRGB10(uint3((Swapped >> 20u) & 0x3ffu, (Swapped >> 10u) & 0x3ffu, Swapped & 0x3ffu), R210_LEGAL_WHITE);
+}
 
-	float3 Color;
-	Color.x = float((Swapped >> 20u) & 0x3ffu);
-	Color.y = float((Swapped >> 10u) & 0x3ffu);
-	Color.z = float(Swapped & 0x3ffu);
-	Color = (Color - R210_LEGAL_BLACK) / (R210_LEGAL_WHITE - R210_LEGAL_BLACK);
-	
-	// PQ requires non-negative encoded values.
-	if (RGB10BigConvertUB.EOTF == UE_Color_EEncoding_ST2084)
-	{
-	    Color = max(Color, 0.0f);
-	}
-
-	OutColor = float4(ApplyColorProcessingRGB(Color, RGB10BigConvertUB.CSTransform, RGB10BigConvertUB.EOTF, RGB10BigConvertUB.ToneMapMethod), 1.0f);
+// shader to convert 10-bit RGB 4:4:4, little-endian 2:10:10:10 with red in the low bits, SMPTE video levels, to RGB
+void RGB10LittleConvertPS(
+	float4 InPosition : SV_POSITION,
+	float2 InUV : TEXCOORD0,
+	out float4 OutColor : SV_Target0)
+{
+	uint Word = LoadRGB10Word(InUV);
+	OutColor = ConvertLegalRGB10(uint3(Word & 0x3ffu, (Word >> 10u) & 0x3ffu, (Word >> 20u) & 0x3ffu), RGB10_LEGAL_WHITE);
 }
 
 
@@ -706,6 +721,7 @@ Texture2D InputTexture;
 SamplerState InputSampler;
 float4x4 ColorTransform;
 uint DoLinearToSrgb;
+uint FullRange;
 float OnePixelDeltaX;
 float PaddingScale;
 float InputPixelOffsetX;
@@ -758,22 +774,35 @@ void RGB10toYUVv210ConvertPS(
 }
 
 
-// shader to convert from RGB to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
-void RGB10toR210ConvertPS(
-	noperspective float4 UVAndScreenPos : TEXCOORD0,
-	out uint OutColor : SV_Target0)
+uint3 SampleLegalRGB10(float2 InUV, float LegalWhite)
 {
-	float3 RGB = InputTexture.Sample(InputSampler, UVAndScreenPos.xy).rgb;
+	float3 RGB = InputTexture.Sample(InputSampler, InUV).rgb;
 
 	if (DoLinearToSrgb == 1)
 	{
 		RGB = LinearToSrgb(RGB);
 	}
 
-	uint3 Legal = uint3(round(saturate(RGB) * (R210_LEGAL_WHITE - R210_LEGAL_BLACK) + R210_LEGAL_BLACK));
-	uint Packed = (Legal.x << 20u) | (Legal.y << 10u) | Legal.z;
+	// SDI reserves codes 0-3 and 1020-1023 for timing references, so full range is clipped to 4-1019.
+	return FullRange != 0 ? uint3(clamp(round(saturate(RGB) * 1023.0f), 4.0f, 1019.0f)) : uint3(round(saturate(RGB) * (LegalWhite - R210_LEGAL_BLACK) + R210_LEGAL_BLACK));
+}
 
-	OutColor = SwapBytes32(Packed);
+// shader to convert from RGB to r210 (10-bit RGB 4:4:4, big-endian 2:10:10:10)
+void RGB10toR210ConvertPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out uint OutColor : SV_Target0)
+{
+	uint3 Legal = SampleLegalRGB10(UVAndScreenPos.xy, R210_LEGAL_WHITE);
+	OutColor = SwapBytes32((Legal.x << 20u) | (Legal.y << 10u) | Legal.z);
+}
+
+// shader to convert from RGB to 10-bit RGB 4:4:4, little-endian 2:10:10:10 with red in the low bits, SMPTE video levels
+void RGB10toRGB10LEConvertPS(
+	noperspective float4 UVAndScreenPos : TEXCOORD0,
+	out uint OutColor : SV_Target0)
+{
+	uint3 Legal = SampleLegalRGB10(UVAndScreenPos.xy, RGB10_LEGAL_WHITE);
+	OutColor = Legal.x | (Legal.y << 10u) | (Legal.z << 20u) | (3u << 30u);
 }
 
 // Shader to convert from Android's VYU to RGBA

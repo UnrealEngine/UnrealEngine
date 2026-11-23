@@ -526,6 +526,18 @@ namespace UE::MediaCapture
 					AddDrawScreenPass(Args.GraphBuilder, RDG_EVENT_NAME("RGBToR210"), FScreenPassViewInfo(), OutputViewport, InputViewport, VertexShader, PixelShader, Parameters);
 				}
 				break;
+			case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_444:
+			case EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444:
+				{
+					//Configure source/output viewport to get the right UV scaling from source texture to output texture
+					FScreenPassTextureViewport InputViewport(ConversionPassArgs.SourceRGBTexture, ViewRect);
+					FScreenPassTextureViewport OutputViewport(OutputTexture);
+					TShaderMapRef<FRGB10toRGB10LEConvertPS> PixelShader(GlobalShaderMap);
+					const bool bFullRange = Args.MediaCapture->GetConversionOperation() == EMediaCaptureConversionOperation::RGB10_TO_RGB10_LE_FULL_444;
+					FRGB10toRGB10LEConvertPS::FParameters* Parameters = PixelShader->AllocateAndSetParameters(Args.GraphBuilder, ConversionPassArgs.SourceRGBTexture, bDoLinearToSRGB, OutputTexture, bFullRange);
+					AddDrawScreenPass(Args.GraphBuilder, RDG_EVENT_NAME("RGBToRGB10LE"), FScreenPassViewInfo(), OutputViewport, InputViewport, VertexShader, PixelShader, Parameters);
+				}
+				break;
 			case EMediaCaptureConversionOperation::INVERT_ALPHA:
 				// fall through
 			case EMediaCaptureConversionOperation::SET_ALPHA_ONE:

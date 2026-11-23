@@ -802,7 +802,12 @@ namespace AJA
 					Args.Stride = Stride;
 					Args.Buffer = IttFrame->VideoBuffer;
 
-					if (GetOptions().PixelFormat == EPixelFormat::PF_8BIT_YCBCR || GetOptions().PixelFormat == EPixelFormat::PF_8BIT_ARGB
+					if (GetOptions().bRGB444Signal)
+					{
+						// Matches the one-uint-per-pixel texture the RGB 4:4:4 capture registers.
+						Args.PixelFormat = UE::GPUTextureTransfer::EPixelFormat::PF_R32_UINT;
+					}
+					else if (GetOptions().PixelFormat == EPixelFormat::PF_8BIT_YCBCR || GetOptions().PixelFormat == EPixelFormat::PF_8BIT_ARGB
 						|| GetOptions().PixelFormat == EPixelFormat::PF_10BIT_RGB) // 10 Bit RGB should be considered as 8 bit as far as GPUDirect is concerned.
 					{
 

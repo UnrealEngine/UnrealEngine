@@ -43,6 +43,16 @@ FMediaIOCoreEncodeTime::FMediaIOCoreEncodeTime(EMediaIOCoreEncodePixelFormat InF
 		ColorBlack = static_cast<TColor>(PackR210(64));
 		ColorWhite = static_cast<TColor>(PackR210(960));
 	}
+	else if (Format == EMediaIOCoreEncodePixelFormat::RGB10_LE || Format == EMediaIOCoreEncodePixelFormat::RGB10_LE_FULL)
+	{
+		auto PackRGB10LE = [](uint32 InLevel)
+		{
+			return (3u << 30) | (InLevel << 20) | (InLevel << 10) | InLevel;
+		};
+		const bool bFullRange = Format == EMediaIOCoreEncodePixelFormat::RGB10_LE_FULL;
+		ColorBlack = static_cast<TColor>(PackRGB10LE(bFullRange ? 4 : 64));
+		ColorWhite = static_cast<TColor>(PackRGB10LE(bFullRange ? 1019 : 940));
+	}
 	else if (Format == EMediaIOCoreEncodePixelFormat::YUVP216)
 	{
 		// Handled directly in SetPixel()

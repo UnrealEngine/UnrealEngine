@@ -37,13 +37,14 @@ namespace UE::MediaIOCore
 		 * offsets 0, 10 and 20. Averaging these per byte is wrong because a byte straddles two components,
 		 * so carries leak across component boundaries; AverageScanlines averages each lane independently.
 		 *
-		 * Both are reachable from an interlaced capture: AJA maps PF_10BIT_YCBCR to YUVv210 and PF_10BIT_RGB
-		 * to CharBGR10A2 (see AjaMediaPlayer.cpp), Blackmagic maps its 10-bit YUV to YUVv210.
+		 * All are reachable from an interlaced capture: AJA maps PF_10BIT_YCBCR to YUVv210 and PF_10BIT_RGB
+		 * to CharBGR10A2, or to RGB10_LE for RGB 4:4:4 (see AjaMediaPlayer.cpp), Blackmagic maps its 10-bit YUV to YUVv210.
 		 */
 		static constexpr bool IsPacked10BitFormat(EMediaTextureSampleFormat SampleFormat)
 		{
 			return SampleFormat == EMediaTextureSampleFormat::YUVv210
-				|| SampleFormat == EMediaTextureSampleFormat::CharBGR10A2;
+				|| SampleFormat == EMediaTextureSampleFormat::CharBGR10A2
+				|| SampleFormat == EMediaTextureSampleFormat::RGB10_LE;
 		}
 
 		/**
