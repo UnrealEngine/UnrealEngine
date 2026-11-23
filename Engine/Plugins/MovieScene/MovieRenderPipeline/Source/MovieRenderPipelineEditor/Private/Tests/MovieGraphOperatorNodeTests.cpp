@@ -302,6 +302,7 @@ bool FMovieGraphOperatorBooleanTruthTableTest::RunTest(const FString& Parameters
 	{
 		return false;
 	}
+	check(AndResultPin && AndFirstInputPin);
 	TestEqual(TEXT("The Result pin is a Bool"), AndResultPin->Properties.Type, EMovieGraphValueType::Bool);
 	TestEqual(TEXT("The inputs are Bools"), AndFirstInputPin->Properties.Type, EMovieGraphValueType::Bool);
 	TestEqual(TEXT("New inputs are false"), AndNode->GetOperandValue(0), FString(TEXT("false")));
@@ -447,12 +448,14 @@ bool FMovieGraphOperatorVariadicInputsTest::RunTest(const FString& Parameters)
 		{
 			return;
 		}
+		check(EditorNode);
 
 		for (int32 Index = 0; Index < InSourceIndices.Num(); ++Index)
 		{
 			const UEdGraphPin* Pin = EditorNode->FindPin(AndNode->GetOperandPinName(Index), EGPD_Input);
 			if (TestNotNull(TEXT("The operand has an editor pin"), Pin))
 			{
+				check(Pin);
 				TestEqual(TEXT("Each editor input has exactly one connection"), Pin->LinkedTo.Num(), 1);
 				if (Pin->LinkedTo.Num() == 1)
 				{
@@ -903,6 +906,7 @@ bool FMovieGraphOperatorVariableResolutionTest::RunTest(const FString& Parameter
 	{
 		return false;
 	}
+	check(Assignments);
 
 	TestTrue(TEXT("An empty override is enabled"), Assignments->SetValueString(Variable, FString()) && Assignments->SetVariableAssignmentEnableState(Variable, true));
 	FMovieGraphEvaluationContext Context;
@@ -1012,6 +1016,7 @@ bool FMovieGraphOperatorStringNodesTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(ShotNameVariable);
 
 	// The global variable sets its type in a game thread task after construction, which hasn't run yet for a graph created in the test
 	ShotNameVariable->SetValueType(EMovieGraphValueType::String);
@@ -1113,6 +1118,7 @@ bool FMovieGraphOperatorChainTest::RunTest(const FString& Parameters)
 			EvaluatedConfig->GetSettingForBranch(UMovieGraphGlobalOutputSettingNode::StaticClass(), UMovieGraphNode::GlobalsPinName, bIncludeCDOs, bExactMatch));
 		if (TestNotNull(FString::Printf(TEXT("%s: the output settings are evaluated"), *What), EvaluatedOutputSetting))
 		{
+			check(EvaluatedOutputSetting);
 			TestTrue(FString::Printf(TEXT("%s: the exposed property is overridden"), *What), EvaluatedOutputSetting->bOverride_bOverwriteExistingOutput != 0);
 			TestEqual(FString::Printf(TEXT("%s: the exposed property"), *What), EvaluatedOutputSetting->bOverwriteExistingOutput, Case.bExpected);
 		}
@@ -1402,6 +1408,7 @@ bool FMovieGraphOperatorUnresolvedTest::RunTest(const FString& Parameters)
 	const FArrayProperty* OperandsProperty = FindFProperty<FArrayProperty>(UMovieGraphOperatorNode::StaticClass(), UMovieGraphOperatorNode::GetOperandsPropertyName());
 	if (TestNotNull(TEXT("Operator nodes have an Operands property"), OperandsProperty))
 	{
+		check(OperandsProperty);
 		FScriptArrayHelper OperandsHelper(OperandsProperty, OperandsProperty->ContainerPtrToValuePtr<void>(NoInputsNode));
 		OperandsHelper.EmptyValues();
 		AddExpectedMessage(TEXT("has 0 inputs, but needs between 1 and 1"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
@@ -1488,6 +1495,7 @@ bool FMovieGraphOperatorMenuConnectionsTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
+		check(SourcePin);
 
 		FGraphContextMenuBuilder Menu(EditorGraph);
 		Menu.FromPin = SourcePin;
@@ -1762,6 +1770,7 @@ bool FMovieGraphOperatorSaveLoadTest::RunTest(const FString& Parameters)
 	UMovieGraphAndNode* DuplicateAndNode = Duplicates.IsEmpty() ? nullptr : Cast<UMovieGraphAndNode>(Duplicates[0]);
 	if (TestNotNull(TEXT("The AND node is duplicated"), DuplicateAndNode))
 	{
+		check(DuplicateAndNode);
 		TestEqual(TEXT("The duplicate has the added input"), DuplicateAndNode->GetNumOperands(), 3);
 		TestTrue(TEXT("The duplicate's inputs are its own"), (DuplicateAndNode->GetOperandContainers()[2] != AndNode->GetOperandContainers()[2])
 			&& (DuplicateAndNode->GetOperandContainers()[2]->GetOuter() == DuplicateAndNode));
@@ -1789,6 +1798,7 @@ bool FMovieGraphOperatorSaveLoadTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(LoadedGraph);
 
 	UMovieGraphAndNode* LoadedAndNode = nullptr;
 	UMovieGraphComparisonNode* LoadedEqualNode = nullptr;
@@ -1801,6 +1811,7 @@ bool FMovieGraphOperatorSaveLoadTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	check(LoadedAndNode && LoadedEqualNode);
 
 	TestEqual(TEXT("The added input is loaded"), LoadedAndNode->GetNumOperands(), 3);
 	TestTrue(TEXT("The AND pins are loaded"), GetInputPinLabels(LoadedAndNode) == TArray<FString>{ TEXT("A"), TEXT("B"), TEXT("C") });
