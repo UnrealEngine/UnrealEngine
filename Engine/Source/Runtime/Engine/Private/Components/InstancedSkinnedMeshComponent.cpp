@@ -1489,11 +1489,17 @@ bool UInstancedSkinnedMeshComponent::SetCustomDataValue(FPrimitiveInstanceId Ins
 		return false;
 	}
 
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 ValueIndex = InstanceIndex * NumCustomDataFloats + CustomDataIndex;
+	if (FMemory::Memcmp(&InstanceCustomData[ValueIndex], &CustomDataValue, sizeof(float)) == 0)
+	{
+		return true;
+	}
+
 	Modify();
 
 	InstanceDataManager.CustomDataChanged(InstanceIndex);
-	InstanceCustomData[InstanceIndex * NumCustomDataFloats + CustomDataIndex] = CustomDataValue;
+	InstanceCustomData[ValueIndex] = CustomDataValue;
 
 	return true;
 }
@@ -1505,12 +1511,18 @@ bool UInstancedSkinnedMeshComponent::SetCustomData(FPrimitiveInstanceId Instance
 		return false;
 	}
 
-	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	const int32 FirstFloatIndex = InstanceIndex * NumCustomDataFloats;
+	const SIZE_T NumBytesToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats) * CustomDataFloats.GetTypeSize();
+	if (FMemory::Memcmp(&InstanceCustomData[FirstFloatIndex], CustomDataFloats.GetData(), NumBytesToCopy) == 0)
+	{
+		return true;
+	}
+
 	Modify();
 
-	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
 	InstanceDataManager.CustomDataChanged(InstanceIndex);
-	FMemory::Memcpy(&InstanceCustomData[InstanceIndex * NumCustomDataFloats], CustomDataFloats.GetData(), NumToCopy * CustomDataFloats.GetTypeSize());
+	FMemory::Memcpy(&InstanceCustomData[FirstFloatIndex], CustomDataFloats.GetData(), NumBytesToCopy);
 	return true;
 }
 
@@ -1707,6 +1719,11 @@ bool UInstancedSkinnedMeshComponent::RemoveInstance(FPrimitiveInstanceId Instanc
 
 void UInstancedSkinnedMeshComponent::RemoveInstances(const TArray<FPrimitiveInstanceId>& InstancesToRemove)
 {
+	if (InstancesToRemove.IsEmpty())
+	{
+		return;
+	}
+
 	Modify();
 
 	for (FPrimitiveInstanceId InstanceId : InstancesToRemove)
