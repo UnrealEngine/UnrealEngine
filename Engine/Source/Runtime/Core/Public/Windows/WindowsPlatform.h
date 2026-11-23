@@ -155,6 +155,10 @@ typedef FWindowsPlatformTypes FPlatformTypes;
 #define FUNCTION_NON_NULL_RETURN_START _Ret_notnull_				/* Indicate that the function never returns nullptr. */
 #endif
 
+#ifndef UE_RETURN_TRUE_IMPLIES_NON_NULL
+#define UE_RETURN_TRUE_IMPLIES_NON_NULL(Arg) _When_(return, _Post_satisfies_((Arg) != nullptr))	/* Indicate that a true return guarantees the argument is non-null */
+#endif
+
 #define DECLARE_UINT64(x)	x
 
 // Optimization macros (uses __pragma to enable inside a #define).

@@ -878,6 +878,11 @@
 	#define FUNCTION_NON_NULL_RETURN_END
 #endif
 
+/* Indicate that a true return guarantees the argument is non-null */
+#ifndef UE_RETURN_TRUE_IMPLIES_NON_NULL
+	#define UE_RETURN_TRUE_IMPLIES_NON_NULL(Arg)
+#endif
+
 /* Wrap lifetimebound annotations to indicate that a function argument must outlive a return value or constructed object */
 #ifndef UE_LIFETIMEBOUND
 	#define UE_LIFETIMEBOUND
