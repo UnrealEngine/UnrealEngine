@@ -874,7 +874,6 @@ public:
 		GatherUsageStats()->GatherLegacyUsageStats(UsageStats, TEXT(" 0"));
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TSharedRef<FDerivedDataCacheStatsNode> GatherUsageStats() const override
 	{
 		TSharedRef<FDerivedDataCacheStatsNode> Node = MakeShared<FDerivedDataCacheStatsNode>();
@@ -901,7 +900,6 @@ public:
 
 		return Node;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	virtual void GatherResourceStats(TArray<FDerivedDataCacheResourceStat>& DDCResourceStats) const override
 	{
