@@ -10,7 +10,6 @@
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
 #include "MaterialExpressionIO.h"
-#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
@@ -54,7 +53,6 @@ struct FTranslation
 	// State shared by the build and the analysis: the build populates it, the analysis reads it back.
 	FMemStackBase SharedAllocator;
 	MIR::FUserData BuildUserData;
-	Substrate::FSubstrateTranslatorData SubstrateTranslatorData;
 
 	// The frontend values and errors are attributed through, also recording editor-facing metadata. Its sources live in
 	// the module, which the errors attributed to them outlive.
@@ -72,9 +70,6 @@ struct FTranslation
 
 	// Preview expression input for the material editor preview.
 	FColorMaterialInput PreviewInput;
-
-	// Substrate previews compile the selected tree, but display its preview color through emissive.
-	bool bPreviewRootsSubstrateTree = false;
 
 	// True when the material's EMaterialFloatPrecisionMode is MFPM_Half_WithShaderParameters, which makes leaf
 	// parameter values default to half precision unless overridden by explicit user markup.

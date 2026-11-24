@@ -22,7 +22,6 @@ class USparseVolumeTexture;
 class UTexture;
 class UTextureCollection;
 
-namespace Substrate { struct FSubstrateTranslatorData; };
 namespace UE::Shader { struct FValue; }
 
 namespace MIR

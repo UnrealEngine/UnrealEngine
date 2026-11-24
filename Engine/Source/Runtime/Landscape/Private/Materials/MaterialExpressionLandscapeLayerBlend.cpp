@@ -10,6 +10,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/SubstrateTranslation.h"
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "MIR/MIRTypes.h"
 #include "UObject/ObjectSaveContext.h"
@@ -723,10 +724,10 @@ MIR::FValueRef BlendMany(
 
 		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 	}
-	else if (InCommonType.IsSubstrateData())
+	else if (IsSubstrateData(InCommonType))
 	{
 		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-		return Em.SubstrateDefaultSlab();
+		return EmitSubstrateDefaultSlab(Em);
 	}
 	else
 	{
@@ -922,10 +923,10 @@ void UMaterialExpressionLandscapeLayerBlend::Build(FMaterialEmitter& Em)
 				}
 			}
 		}
-		else if (CommonType.IsSubstrateData())
+		else if (IsSubstrateData(CommonType))
 		{
 			// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-			DefaultValueRef = Em.SubstrateDefaultSlab();
+			DefaultValueRef = EmitSubstrateDefaultSlab(Em);
 		}
 		else
 		{

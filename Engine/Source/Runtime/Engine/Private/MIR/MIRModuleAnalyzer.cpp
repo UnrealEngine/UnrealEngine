@@ -6,20 +6,12 @@
 
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
-#include "Engine/Texture.h"
-#include "Engine/Texture2D.h"
-#include "Engine/TextureCollection.h"
-#include "MaterialShared.h"
 #include "Materials/MaterialSharedPrivate.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRDebug.h"
 #include "MIR/MIRValues.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRPreshader.h"
-#include "RenderUtils.h"
-#include "ShaderCompiler.h"
-#include "Shader/Preshader2.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
 
 static TAutoConsoleVariable<int32> CVarMaterialPrecisionBackwardProp(
 	TEXT("r.Material.Translator.PrecisionBackwardProp"),

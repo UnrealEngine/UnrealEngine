@@ -8,7 +8,6 @@
 #include "Containers/Set.h"
 #include "Materials/MaterialInsights.h"
 #include "Materials/MaterialParameters.h"
-#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "MIR/MIRModule.h"
 #include "MIR/MIRUtils.h"
@@ -62,42 +61,18 @@ struct FMaterialSubgraphContext
 FString FormatSubgraphCallChain(const FMaterialSubgraphContext* Subgraph);
 
 // The state of a material expression graph build: the values bound to expression outputs, the subgraph instances, the
-// build stack, and the scope (expression, subgraph instance, Substrate position, variant and requested output) the
+// build stack, and the scope (expression, subgraph instance, variant and requested output) the
 // current expression is built in. It resolves the inputs an expression reads, pushing the producers not built yet,
 // but never builds an expression itself: the translator (MaterialTranslator_MIR.cpp) drives the traversal and calls Build().
 struct FMaterialGraph
 {
-	// Substrate operator position an expression is built for. The Substrate topology pass registers one FSubstrateOperator
-	// per position in the tree, so a node whose SubstrateData output fans out to several operator inputs occupies several
-	// positions, each with its own operator and closure indices, thickness and layer flags. Such a node is built once per
-	// position, and only outputs carrying SubstrateData are keyed by position, everything else is built once and shared
-	// across positions.
-	struct FSubstratePosition
-	{
-		int32 OperatorIndex = INDEX_NONE;
-		Substrate::ESubstrateCompilationContext CompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
-
-		bool IsSet() const { return OperatorIndex != INDEX_NONE; }
-
-		bool operator==(const FSubstratePosition& Other) const
-		{
-			return OperatorIndex == Other.OperatorIndex && CompilationContext == Other.CompilationContext;
-		}
-
-		friend uint32 GetTypeHash(const FSubstratePosition& Position)
-		{
-			return MIR::HashCombineAll(Position.OperatorIndex, static_cast<uint8>(Position.CompilationContext));
-		}
-	};
-
 	// Identifies one build of an expression. The same expression builds separately per subgraph instantiation, per
-	// Substrate operator position, per variant its consumers request (see FMaterialEmitter::TryInput) and, when breaking a
-	// loop, per requested output (see PerOutputExpressions).
+	// variant its consumers request (see FMaterialEmitter::TryInput) and, when breaking a loop, per requested output (see
+	// PerOutputExpressions).
 	struct FExpressionKey
 	{
 		UMaterialExpression* Expression{};
 		FMaterialSubgraphContext* Context{};
-		FSubstratePosition Position; // MIR_TODO: the Substrate operator position is also chosen by the consumer (see TrySubstrateInput); consider folding it into Variant.
 		uint64 Variant = 0;
 		int32 RequestedOutput = INDEX_NONE;
 
@@ -105,22 +80,17 @@ struct FMaterialGraph
 
 		friend uint32 GetTypeHash(const FExpressionKey& Key)
 		{
-			return MIR::HashCombineAll(Key.Expression, Key.Context, Key.Position, Key.Variant, Key.RequestedOutput);
+			return MIR::HashCombineAll(Key.Expression, Key.Context, Key.Variant, Key.RequestedOutput);
 		}
 	};
 
 	// InRootFunction is the material function whose expressions build in the root scope, null when the root scope holds
 	// the expressions of a material. Its function inputs read their preview or default value.
-	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction = nullptr);
+	FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction = nullptr);
 
-	// Returns to the root material scope: no current expression, root subgraph context, no variant and no Substrate
-	// position. Requests made from here resolve SubstrateData producers to the root operator of the active compilation
-	// context, and new values are attributed to the material itself.
+	// Returns to the root material scope: no current expression, root subgraph context and no variant. New values are
+	// attributed to the material itself.
 	void ResetToRootScope();
-
-	// Makes the root of the Substrate tree in CompilationContext the active Substrate position, if the topology pass
-	// registered one. FMaterialEmitter::GetSubstrateOperator() resolves against it.
-	void EnterSubstrateRoot(Substrate::ESubstrateCompilationContext CompilationContext);
 
 	// Queues Expression for building in the current scope, as a root of the traversal.
 	void QueueExpression(UMaterialExpression* Expression);
@@ -140,9 +110,7 @@ struct FMaterialGraph
 	// defer). Returns TOptional with the value (possibly nullptr for disconnected inputs) when
 	// available.
 	// Variant selects the build of the producer to read, see FMaterialEmitter::TryInput.
-	// A producer whose connected output carries SubstrateData is built at a Substrate operator position.
-	// SubstrateChildOperatorIndex names it explicitly, INDEX_NONE inherits.
-	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0, int32 SubstrateChildOperatorIndex = INDEX_NONE);
+	TOptional<MIR::FValue*> RequestInputValue(const FExpressionInput* Input, uint64 Variant = 0);
 
 	// Fetches the value from the subgraph expression's input pin at the given index, resolving in the parent scope.
 	TOptional<MIR::FValue*> RequestSubgraphInputValue(int32 InputIndex, uint64 Variant = 0);
@@ -174,7 +142,6 @@ struct FMaterialGraph
 	{
 		const FExpressionOutput* Output{};
 		FMaterialSubgraphContext* Context{};
-		FSubstratePosition Position;
 		uint64 Variant = 0;
 		int32 RequestedOutput = INDEX_NONE;
 
@@ -182,7 +149,7 @@ struct FMaterialGraph
 
 		friend uint32 GetTypeHash(const FOutputKey& Key)
 		{
-			return MIR::HashCombineAll(Key.Output, Key.Context, Key.Position, Key.Variant, Key.RequestedOutput);
+			return MIR::HashCombineAll(Key.Output, Key.Context, Key.Variant, Key.RequestedOutput);
 		}
 	};
 
@@ -202,7 +169,6 @@ struct FMaterialGraph
 	// The module's own allocator, as its errors keep pointing at the subgraph contexts and value sources allocated here.
 	FMemStackBase& ContextAllocator;
 	FMaterialFrontend* Frontend;
-	Substrate::FSubstrateTranslatorData& SubstrateTranslatorData;
 
 	// Whether loops are broken by building on-demand expressions per requested output, see PerOutputExpressions.
 	bool bBreakLoopsPerOutput = false;
@@ -210,8 +176,8 @@ struct FMaterialGraph
 	// Root context (no subgraph, no parent), used for top-level expressions.
 	FMaterialSubgraphContext* RootContext{};
 
-	// The expression build in progress: its expression (null at root scope), subgraph instance, Substrate position (unset
-	// outside the Substrate tree), and the variant and single requested output it is built for, see
+	// The expression build in progress: its expression (null at root scope), subgraph instance, and the variant and
+	// single requested output it is built for, see
 	// FMaterialEmitter::GetVariant() and FMaterialEmitter::GetRequestedOutput().
 	FExpressionKey Current;
 

@@ -332,10 +332,6 @@ FSubstrateOperator* UMaterialExpressionMeshPartitionChannelSwitch::SubstrateGene
 	{
 		bIsChannelUsed = ResolveIsChannelUsed(Compiler);
 	}
-	else if (const FMaterialEmitter* Emitter = SubstrateTranslatorData.GetCompilerNew())
-	{
-		bIsChannelUsed = ResolveIsChannelUsed(*Emitter);
-	}
 
 	if (!bIsChannelUsed.IsSet())
 	{

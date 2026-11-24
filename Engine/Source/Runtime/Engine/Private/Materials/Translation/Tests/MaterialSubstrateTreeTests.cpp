@@ -1,0 +1,313 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Materials/Translation/Tests/MaterialTranslationTestHarness.h"
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionQualitySwitch.h"
+#include "Materials/MaterialExpressionSetMaterialAttributes.h"
+#include "Materials/MaterialExpressionStaticSwitch.h"
+#include "Materials/MaterialExpressionSubstrate.h"
+#include "RenderUtils.h"
+
+// Tests of the Substrate tree the translator builds from the Substrate nodes the expressions emit: each builds a front
+// material by hand and checks the Substrate calls the tree of each compilation context translates to.
+namespace UE::MaterialSubstrateTreeTests
+{
+	using namespace UE::MaterialTranslationTests;
+
+	static const EMaterialTranslatorProfile GProfiles[] = { EMaterialTranslatorProfile::Standard, EMaterialTranslatorProfile::Compatibility };
+
+	static int32 CountOccurrences(const FString& Text, const TCHAR* SubString)
+	{
+		int32 Count = 0;
+		for (int32 Position = Text.Find(SubString, ESearchCase::CaseSensitive); Position != INDEX_NONE; Position = Text.Find(SubString, ESearchCase::CaseSensitive, ESearchDir::FromStart, Position + 1))
+		{
+			++Count;
+		}
+		return Count;
+	}
+
+	// Adds a slab whose diffuse albedo is the given constant color, which tells slabs apart.
+	static UMaterialExpressionSubstrateSlabBSDF* AddSlab(UMaterial& Material, const FLinearColor& DiffuseAlbedo)
+	{
+		UMaterialExpressionConstant3Vector* Color = AddExpression<UMaterialExpressionConstant3Vector>(Material);
+		Color->Constant = DiffuseAlbedo;
+
+		UMaterialExpressionSubstrateSlabBSDF* Slab = AddExpression<UMaterialExpressionSubstrateSlabBSDF>(Material);
+		Slab->DiffuseAlbedo.Connect(0, Color);
+		return Slab;
+	}
+
+	struct FFrontMaterialTranslation
+	{
+		// The HLSL evaluating the material in the pixel stage, empty when the translation failed.
+		FString HLSL;
+
+		// Number of closures of the default tree. The translator blends the parameters of the operators of a tree whose
+		// closures don't fit the budget of the platform, down to a single closure.
+		int32 NumClosures = 0;
+	};
+
+	// Connects the front material and translates the material.
+	static FFrontMaterialTranslation TranslateFrontMaterial(FAutomationTestBase& Test, UMaterial& Material, UMaterialExpression* FrontMaterial)
+	{
+		Material.GetEditorOnlyData()->FrontMaterial.Connect(0, FrontMaterial);
+		Material.UpdateCachedExpressionData();
+		Material.RebuildShadingModelField();
+
+		FFrontMaterialTranslation Result;
+		FTranslation Translation;
+		if (Translation.TranslateOrError(Test, Material))
+		{
+			// The pixel stage is enough: the compute stage evaluates the same tree.
+			Translation.TranslateToHLSL();
+			Result.HLSL = Translation.ShaderParameters.FindRef(TEXT("calc_pixel_material_inputs_other_inputs"));
+			Result.NumClosures = Translation.CompilationOutput.SubstrateMaterialCompilationOutput.SubstrateClosureCount;
+		}
+		return Result;
+	}
+}
+
+// Front material = slab. Each compilation context promotes its own slab to a closure of its tree.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeSingleSlabTest,
+	"System.Engine.Materials.Substrate.Tree.SingleSlab",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeSingleSlabTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+		const FString HLSL = TranslateFrontMaterial(*this, *Material, AddSlab(*Material, FLinearColor::Red)).HLSL;
+
+		UTEST_EQUAL(TEXT("The default tree promotes one closure"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), 1);
+		UTEST_EQUAL(TEXT("The fully simplified tree promotes one closure"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTreeFullySimplified.PromoteParameterBlendedBSDFToOperator(")), 1);
+		UTEST_EQUAL(TEXT("Each compilation context has its slab"), CountOccurrences(HLSL, TEXT("GetSubstrateSlabBSDF(")), 2);
+		UTEST_TRUE(TEXT("The slab of the default context registers in its shared local bases"), HLSL.Contains(TEXT("Parameters.SharedLocalBases.Types)"), ESearchCase::CaseSensitive));
+		UTEST_TRUE(TEXT("The slab of the fully simplified context registers in its shared local bases"), HLSL.Contains(TEXT("Parameters.SharedLocalBasesFullySimplified.Types)"), ESearchCase::CaseSensitive));
+	}
+	return true;
+}
+
+// Front material = horizontal mix of two slabs. The default tree keeps the operator and its two closures when they fit
+// the budget of the platform and the node does not ask to blend them. Otherwise, like the fully simplified tree, it
+// blends their parameters into a single closure.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeHorizontalMixTest,
+	"System.Engine.Materials.Substrate.Tree.HorizontalMix",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeHorizontalMixTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		for (const bool bUseParameterBlending : { false, true })
+		{
+			const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+			UMaterialExpressionSubstrateHorizontalMixing* Mix = AddExpression<UMaterialExpressionSubstrateHorizontalMixing>(*Material);
+			Mix->Background.Connect(0, AddSlab(*Material, FLinearColor::Red));
+			Mix->Foreground.Connect(0, AddSlab(*Material, FLinearColor::Green));
+			Mix->bUseParameterBlending = bUseParameterBlending;
+
+			const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, Mix);
+			const FString& HLSL = Translation.HLSL;
+			const bool bDefaultTreeIsBlended = Translation.NumClosures == 1;
+
+			UTEST_TRUE(TEXT("The default tree has the closures of both slabs or of their blend"), Translation.NumClosures == 1 || (Translation.NumClosures == 2 && !bUseParameterBlending));
+			UTEST_EQUAL(TEXT("Closures of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), Translation.NumClosures);
+			UTEST_EQUAL(TEXT("Operators of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateHorizontalMixing(")), bDefaultTreeIsBlended ? 0 : 1);
+			UTEST_EQUAL(TEXT("Closures of the fully simplified tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTreeFullySimplified.PromoteParameterBlendedBSDFToOperator(")), 1);
+			UTEST_EQUAL(TEXT("Operators of the fully simplified tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTreeFullySimplified.SubstrateHorizontalMixing(")), 0);
+			UTEST_EQUAL(TEXT("Parameter blended mixes"), CountOccurrences(HLSL, TEXT("SubstrateHorizontalMixingParameterBlending(")), bDefaultTreeIsBlended ? 2 : 1);
+		}
+	}
+	return true;
+}
+
+// Front material = the same slab added to itself. A node used at several positions of the tree is emitted once per
+// compilation context, and is a closure at each position unless the tree blends them.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeSharedNodeTest,
+	"System.Engine.Materials.Substrate.Tree.SharedNode",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeSharedNodeTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+		UMaterialExpressionSubstrateSlabBSDF* Slab = AddSlab(*Material, FLinearColor::Red);
+		UMaterialExpressionSubstrateAdd* Add = AddExpression<UMaterialExpressionSubstrateAdd>(*Material);
+		Add->A.Connect(0, Slab);
+		Add->B.Connect(0, Slab);
+
+		const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, Add);
+		const FString& HLSL = Translation.HLSL;
+
+		UTEST_EQUAL(TEXT("Slabs, one per compilation context"), CountOccurrences(HLSL, TEXT("GetSubstrateSlabBSDF(")), 2);
+		UTEST_EQUAL(TEXT("Closures of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), Translation.NumClosures);
+		UTEST_EQUAL(TEXT("Operators of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateAdd(")), Translation.NumClosures == 2 ? 1 : 0);
+	}
+	return true;
+}
+
+// Front material = vertical layering of two slabs. The top slab takes the thickness of the operator, the base slab the
+// default one.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeVerticalThicknessTest,
+	"System.Engine.Materials.Substrate.Tree.VerticalThickness",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeVerticalThicknessTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	if (!Substrate::IsSubstrateEnabled())
+	{
+		AddInfo(TEXT("Skipped: Substrate is disabled (r.Substrate=0)."));
+		return true;
+	}
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+
+		UMaterialExpressionConstant* Thickness = AddExpression<UMaterialExpressionConstant>(*Material);
+		Thickness->R = 0.375f;
+
+		UMaterialExpressionSubstrateVerticalLayering* Layering = AddExpression<UMaterialExpressionSubstrateVerticalLayering>(*Material);
+		Layering->Top.Connect(0, AddSlab(*Material, FLinearColor::Red));
+		Layering->Base.Connect(0, AddSlab(*Material, FLinearColor::Green));
+		Layering->Thickness.Connect(0, Thickness);
+
+		const FFrontMaterialTranslation Translation = TranslateFrontMaterial(*this, *Material, Layering);
+		const FString& HLSL = Translation.HLSL;
+		const bool bDefaultTreeIsBlended = Translation.NumClosures == 1;
+
+		UTEST_EQUAL(TEXT("Operators of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.SubstrateVerticalLayering(")), bDefaultTreeIsBlended ? 0 : 1);
+		UTEST_EQUAL(TEXT("Closures of the default tree"), CountOccurrences(HLSL, TEXT("Parameters.SubstrateTree.PromoteParameterBlendedBSDFToOperator(")), Translation.NumClosures);
+		// The top and base slabs of each compilation context.
+		UTEST_EQUAL(TEXT("Slabs with the thickness of the operator"), CountOccurrences(HLSL, TEXT("/*Thickness*/ 0.37500000f")), 2);
+		UTEST_EQUAL(TEXT("Slabs with the default thickness"), CountOccurrences(HLSL, TEXT("/*Thickness*/ 0.0099999998f")), 2);
+		// The slabs of a blended tree all are the bottom layer the blend makes, otherwise only the base slab is.
+		UTEST_EQUAL(TEXT("Slabs at the bottom"), CountOccurrences(HLSL, TEXT("/*IsAtBottom*/ true")), bDefaultTreeIsBlended ? 4 : 3);
+	}
+	return true;
+}
+
+// Material translated to preview a node outputting a slab. The tree is rooted at the node and the emissive output reads
+// its preview color, even when the expression of the node does not tell it outputs a Substrate material, like a switch
+// with an input left unconnected (see IsResultSubstrateMaterial). Such a node translates without Substrate on the
+// blendable GBuffer, where its preview is an error, as the preview of any Substrate node is when Substrate is disabled.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMaterialSubstrateTreeNodePreviewTest,
+	"System.Engine.Materials.Substrate.Tree.NodePreview",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FMaterialSubstrateTreeNodePreviewTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::MaterialSubstrateTreeTests;
+
+	enum class EPreviewedNode
+	{
+		Slab,
+		StaticSwitch,
+		StaticSwitchWithOneInput,
+		QualitySwitchWithDefaultOnly,
+	};
+	static const EPreviewedNode PreviewedNodes[] = { EPreviewedNode::Slab, EPreviewedNode::StaticSwitch, EPreviewedNode::StaticSwitchWithOneInput, EPreviewedNode::QualitySwitchWithDefaultOnly };
+
+	for (EMaterialTranslatorProfile Profile : GProfiles)
+	{
+		for (EPreviewedNode PreviewedNode : PreviewedNodes)
+		{
+			const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(Profile);
+			UMaterialExpression* Previewed = AddSlab(*Material, FLinearColor::Red);
+			if (PreviewedNode == EPreviewedNode::StaticSwitch || PreviewedNode == EPreviewedNode::StaticSwitchWithOneInput)
+			{
+				UMaterialExpressionStaticSwitch* Switch = AddExpression<UMaterialExpressionStaticSwitch>(*Material);
+				Switch->DefaultValue = true;
+				Switch->A.Connect(0, Previewed);
+				if (PreviewedNode == EPreviewedNode::StaticSwitch)
+				{
+					Switch->B.Connect(0, AddSlab(*Material, FLinearColor::Green));
+				}
+				Previewed = Switch;
+			}
+			else if (PreviewedNode == EPreviewedNode::QualitySwitchWithDefaultOnly)
+			{
+				UMaterialExpressionQualitySwitch* Switch = AddExpression<UMaterialExpressionQualitySwitch>(*Material);
+				Switch->Default.Connect(0, Previewed);
+				Previewed = Switch;
+			}
+			Material->UpdateCachedExpressionData();
+			Material->RebuildShadingModelField();
+
+			FTranslation Translation;
+			Translation.PreviewExpression = Previewed;
+			const bool bTranslated = Translation.Translate(*Material);
+			const FString Case = FString::Printf(TEXT("[node %d, profile %d]"), (int32)PreviewedNode, (int32)Profile);
+
+			// The material is set to translate with Substrate before its expressions are built, from what they tell.
+			const bool bTranslatesWithSubstrate = Substrate::IsSubstrateEnabled()
+				&& (Previewed->IsResultSubstrateMaterial(0, {}) || !Substrate::IsSubstrateBlendableGBufferEnabled(Translation.ShaderPlatform));
+			if (!bTranslatesWithSubstrate)
+			{
+				UTEST_TRUE(Case + TEXT(" The preview is an error"), !bTranslated && Translation.HasError(TEXT("cannot be previewed")));
+				continue;
+			}
+
+			if (!bTranslated)
+			{
+				AddError(FString::Printf(TEXT("%s MIR translation failed: %s"), *Case, *FString::Join(Translation.Errors, TEXT(" | "))));
+				return false;
+			}
+			const FString HLSL = Translation.TranslateToHLSL();
+			UTEST_TRUE(Case + TEXT(" The emissive output reads a preview color"), HLSL.Contains(TEXT(".PreviewColor"), ESearchCase::CaseSensitive));
+			UTEST_TRUE(Case + TEXT(" The tree has the slab"), HLSL.Contains(TEXT("GetSubstrateSlabBSDF("), ESearchCase::CaseSensitive));
+			UTEST_FALSE(Case + TEXT(" The tree is a default slab"), HLSL.Contains(TEXT("GetInitialisedSubstrateData()"), ESearchCase::CaseSensitive));
+		}
+	}
+
+	// A node setting the front material of material attributes tells it outputs a Substrate material while it outputs
+	// material attributes: the tree is a default slab. Only the compatibility profile previews material attributes.
+	if (Substrate::IsSubstrateEnabled())
+	{
+		const TStrongObjectPtr<UMaterial> Material = NewTestMaterial(EMaterialTranslatorProfile::Compatibility);
+		UMaterialExpressionSetMaterialAttributes* SetAttributes = AddExpression<UMaterialExpressionSetMaterialAttributes>(*Material);
+		SetAttributes->AttributeSetTypes.Add(FMaterialAttributeDefinitionMap::GetID(MP_FrontMaterial));
+		SetAttributes->Inputs.AddDefaulted_GetRef().Connect(0, AddSlab(*Material, FLinearColor::Red));
+		Material->UpdateCachedExpressionData();
+		Material->RebuildShadingModelField();
+
+		FTranslation Translation;
+		Translation.PreviewExpression = SetAttributes;
+		UTEST_TRUE(TEXT("The expression tells the node outputs a Substrate material"), SetAttributes->IsResultSubstrateMaterial(0, {}));
+		UTEST_TRUE(TEXT("The preview of material attributes translates"), Translation.TranslateOrError(*this, *Material));
+		UTEST_TRUE(TEXT("The tree is a default slab"), Translation.TranslateToHLSL().Contains(TEXT("GetInitialisedSubstrateData()"), ESearchCase::CaseSensitive));
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

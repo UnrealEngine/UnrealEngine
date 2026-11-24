@@ -60,18 +60,7 @@ FString FormatSubgraphCallChain(const FMaterialSubgraphContext* Subgraph)
 // Identifies the value Output produces in the expression build Build.
 static FMaterialGraph::FOutputKey MakeOutputKey(const FExpressionOutput* Output, const FMaterialGraph::FExpressionKey& Build)
 {
-	return { Output, Build.Context, Build.Position, Build.Variant, Build.RequestedOutput };
-}
-
-// Makes Position the active Substrate position. FMaterialEmitter::GetSubstrateOperator() resolves against it, and the
-// translator data switches to its compilation context, which every Substrate emit function and lookup reads.
-static void SetCurrentPosition(FMaterialGraph& Graph, FMaterialGraph::FSubstratePosition Position)
-{
-	Graph.Current.Position = Position;
-	if (Position.IsSet())
-	{
-		Graph.SubstrateTranslatorData.CurrentSubstrateCompilationContext = Position.CompilationContext;
-	}
+	return { Output, Build.Context, Build.Variant, Build.RequestedOutput };
 }
 
 // Makes Build the expression build in progress: errors and new values are attributed to its expression.
@@ -79,40 +68,6 @@ static void EnterExpression(FMaterialGraph& Graph, const FMaterialGraph::FExpres
 {
 	Graph.Current = Build;
 	Graph.Emitter.SetCurrentSource(Graph.Frontend->FindOrAddSource(Build.Expression, Build.Context));
-	SetCurrentPosition(Graph, Build.Position);
-}
-
-// Root position of the Substrate tree in the given compilation context, unset when the topology pass registered no root.
-static FMaterialGraph::FSubstratePosition RootSubstratePosition(const FMaterialGraph& Graph, Substrate::ESubstrateCompilationContext CompilationContext)
-{
-	FMaterialGraph::FSubstratePosition Position;
-	Position.CompilationContext = CompilationContext;
-	if (const FSubstrateOperator* RootOperator = Graph.SubstrateTranslatorData.SubstrateCompilationContext[CompilationContext].SubstrateMaterialRootOperator)
-	{
-		Position.OperatorIndex = RootOperator->Index;
-	}
-	return Position;
-}
-
-// Position a SubstrateData producer is built at when requested from the current expression. Operator nodes name the
-// child position explicitly (their operator's LeftIndex or RightIndex), pass-through nodes such as reroutes, switches
-// and function calls inherit the requester's position, and a request from outside the Substrate tree (the FrontMaterial
-// pin, a MaterialAttributes node) resolves to the root of the active compilation context.
-static FMaterialGraph::FSubstratePosition ResolveChildSubstratePosition(const FMaterialGraph& Graph, int32 ChildOperatorIndex)
-{
-	const FMaterialGraph::FSubstratePosition& CurrentPosition = Graph.Current.Position;
-	if (ChildOperatorIndex != INDEX_NONE)
-	{
-		FMaterialGraph::FSubstratePosition Position;
-		Position.OperatorIndex = ChildOperatorIndex;
-		Position.CompilationContext = CurrentPosition.IsSet() ? CurrentPosition.CompilationContext : Graph.SubstrateTranslatorData.CurrentSubstrateCompilationContext;
-		return Position;
-	}
-	if (CurrentPosition.IsSet())
-	{
-		return CurrentPosition;
-	}
-	return RootSubstratePosition(Graph, Graph.SubstrateTranslatorData.CurrentSubstrateCompilationContext);
 }
 
 // Compatibility mode only: honor the legacy connection-mask form.
@@ -178,7 +133,7 @@ enum class EPushResult : uint8
 	Built,   // Done: the value is ready to read from OutputValues.
 };
 
-// Enqueues the (Expression, Context, Position) key for building if it isn't already known, and classifies the
+// Enqueues the (Expression, Context) key for building if it isn't already known, and classifies the
 // result for the caller, distinguishing already-built deps, ancestors (cycles), and fresh
 // pushes. A Queued entry deep in the stack is re-pushed so it surfaces before the caller
 // resumes; only Building entries represent true ancestors.
@@ -396,30 +351,9 @@ static void PushInputConnectionInsight(FMaterialGraph& Graph, const UObject* Inp
 		Context = SubgraphCtx;
 	}
 
-	// A SubstrateData producer was built at an operator position. A pass-through consumer shares the producer's position,
-	// while an operator node's children sit at its own operator's child positions. Any position's value serves the insight.
-	TArray<FMaterialGraph::FSubstratePosition, TInlineAllocator<3>> CandidatePositions;
-	CandidatePositions.Add(FMaterialGraph::FSubstratePosition{});
-	if (Input->Expression->IsResultSubstrateMaterial(OutputIndex, {}))
+	if (MIR::FValue** ValuePtr = Graph.OutputValues.Find({ Output, Context }))
 	{
-		CandidatePositions[0] = ResolveChildSubstratePosition(Graph, INDEX_NONE);
-		if (Graph.Current.Position.IsSet())
-		{
-			if (const FSubstrateOperator* Operator = Graph.SubstrateTranslatorData.SubstrateCompilationGetOperatorFromIndex(Graph.Current.Position.OperatorIndex))
-			{
-				CandidatePositions.Add(ResolveChildSubstratePosition(Graph, Operator->LeftIndex));
-				CandidatePositions.Add(ResolveChildSubstratePosition(Graph, Operator->RightIndex));
-			}
-		}
-	}
-
-	for (const FMaterialGraph::FSubstratePosition& Position : CandidatePositions)
-	{
-		if (MIR::FValue** ValuePtr = Graph.OutputValues.Find({ Output, Context, Position }))
-		{
-			Graph.Frontend->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
-			return;
-		}
+		Graph.Frontend->OnConnection(InputObject, InputIndex, Input->Expression, OutputIndex, *ValuePtr, ConsumerValue);
 	}
 }
 
@@ -466,12 +400,11 @@ static void PushExpressionConnectionInsights(FMaterialGraph& Graph, UMaterialExp
 	}
 }
 
-FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction)
+FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFrontend, bool bInBreakLoopsPerOutput, UMaterialFunctionInterface* InRootFunction)
 	: Emitter(InEmitter)
 	, Module(&InEmitter.GetModule())
 	, ContextAllocator(InEmitter.GetModule().GetAllocator())
 	, Frontend(&InFrontend)
-	, SubstrateTranslatorData(InSubstrateTranslatorData)
 	, bBreakLoopsPerOutput(bInBreakLoopsPerOutput)
 {
 	// Root scope for values emitted at the material level.
@@ -484,11 +417,6 @@ FMaterialGraph::FMaterialGraph(MIR::FEmitter& InEmitter, FMaterialFrontend& InFr
 void FMaterialGraph::ResetToRootScope()
 {
 	EnterExpression(*this, FExpressionKey{ nullptr, RootContext });
-}
-
-void FMaterialGraph::EnterSubstrateRoot(Substrate::ESubstrateCompilationContext CompilationContext)
-{
-	SetCurrentPosition(*this, RootSubstratePosition(*this, CompilationContext));
 }
 
 void FMaterialGraph::BindOutput(const FExpressionOutput* Output, MIR::FValue* Value)
@@ -518,7 +446,7 @@ void FMaterialGraph::BindPreMaskOutputs(MIR::FValue* Value)
 	}
 }
 
-TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput* Input, uint64 Variant, int32 SubstrateChildOperatorIndex)
+TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput* Input, uint64 Variant)
 {
 	if (bRestartTraversal)
 	{
@@ -542,12 +470,6 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 		AppendMissingPackageDependencies(Expression, Message);
 		MIR::FValue* Error = Emitter.Error(Message);
 		return Error;
-	}
-
-	FSubstratePosition Position;
-	if (Expression->IsResultSubstrateMaterial(CurrentOutputIndex, {}))
-	{
-		Position = ResolveChildSubstratePosition(*this, SubstrateChildOperatorIndex);
 	}
 
 	// Resolve through possible chain of registered subgraph scopes. A single expression may be the entry point of a nested subgraph.
@@ -587,7 +509,7 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 		}
 	}
 
-	const FExpressionKey Key{ Expression, Context, Position, ProducerVariant, ProducerRequestedOutput };
+	const FExpressionKey Key{ Expression, Context, ProducerVariant, ProducerRequestedOutput };
 	switch (PushDependencyOnStack(*this, Key))
 	{
 		case EPushResult::Cycle:
@@ -624,9 +546,9 @@ TOptional<MIR::FValue*> FMaterialGraph::RequestInputValue(const FExpressionInput
 
 void FMaterialGraph::DeclareSubgraph(FName Name, int32 NumInputs, TConstArrayView<FMaterialSubgraphOutputMapping> Outputs, FMaterialParameterInfo const& ParameterOwner, UMaterialFunctionInterface* Function)
 {
-	// A subgraph is instantiated once per (expression, parent context) whatever Substrate positions request it. Once
+	// A subgraph is instantiated once per (expression, parent context) whatever builds of the expression request it. Once
 	// declared, RequestInputValue resolves through the scope to the inner expressions and never pushes the declaring
-	// expression again, but two positions can queue it before either has built. Keep the first scope so that values
+	// expression again, but two builds can queue it before either has built. Keep the first scope so that values
 	// bound under it stay reachable.
 	if (SubgraphContexts.Contains({ Current.Expression, Current.Context }))
 	{

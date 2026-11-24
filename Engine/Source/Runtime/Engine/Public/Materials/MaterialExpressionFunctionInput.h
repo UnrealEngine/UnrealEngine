@@ -113,12 +113,6 @@ class UMaterialExpressionFunctionInput : public UMaterialExpression
 	*/
 	FExpressionInput* AddNewEffectivePreviewDuringCompile(FExpressionInput& InEffectivePreview);
 	void RemoveLastEffectivePreviewDuringCompile();
-
-	/**
-	* Read-only peek at the effective preview currently in effect.
-	* Unlike the pop and push pair this does not mutate the stack, so it is safe to call from traversals that do not own it.
-	*/
-	FExpressionInput const* GetCurrentEffectivePreviewDuringCompile() const;
 #endif
 
 	//~ Begin UObject Interface.

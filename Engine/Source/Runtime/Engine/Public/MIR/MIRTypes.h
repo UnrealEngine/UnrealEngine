@@ -33,8 +33,6 @@ enum class ETypeKind : uint8
 	TextureExternal,				// An external texture
 	SparseVolumeTexture,			// A sparse volume texture object (USparseVolumeTexture).
 	TextureCollection,				// A texture collection object (UTextureCollection).
-	ToonProfileId,					// A toon profile ID. Used for uniform parameter binding Toon profile index as float.
-	SubstrateData,					// Substrate-specific data structure.
 };
 
 // Returns the string representation of a ETypeKind.
@@ -276,17 +274,11 @@ struct FType
 	// Returns the TextureCollection object type.
 	UE_API static FType MakeTextureCollection();
 
-	// Returns the SubstrateData object type.
-	UE_API static FType MakeSubstrateData();
-
-	// Returns the Substrate Toon Profile ID type.
-	UE_API static FType MakeSubstrateToonProfileId();
-	
 	// Returns the this type name spelling (e.g. float4x4).
 	UE_API FString GetSpelling() const;
 	
-	// Checks if this type is of the specified kind. ToonProfileId is also a float scalar primitive type.
-	bool Is(ETypeKind InKind) const { return Kind == InKind || (InKind == ETypeKind::Primitive && Kind == ETypeKind::ToonProfileId); }
+	// Checks if this type is of the specified kind.
+	bool Is(ETypeKind InKind) const { return Kind == InKind; }
 
 	// Returns the high-level kind of this type.
 	ETypeKind GetKind() const { return Kind; }
@@ -364,9 +356,6 @@ struct FType
 
 	// Returns whether this type is a TextureCollection object.
 	bool IsTextureCollection() const { return Kind == ETypeKind::TextureCollection; }
-
-	// Returns whether this type is a SubstrateData object.
-	bool IsSubstrateData() const { return Kind == ETypeKind::SubstrateData; }
 
 	// Returns the primitive type information. It asserts that this type is primitive.
 	FPrimitive GetPrimitive() const { check(Is(ETypeKind::Primitive)); return Primitive; }
@@ -511,8 +500,8 @@ struct FAggregateAttribute
 };
 
 // Emits the value of the non-optional attribute at AttributeIndex when an aggregate is constructed without assigning it.
-// Returning null gives the attribute its default: its DefaultValue for primitives, a default constructed value for
-// nested aggregates and a default slab for SubstrateData.
+// Returning null gives the attribute its default: its DefaultValue for primitives and a default constructed value for
+// nested aggregates. Attributes of a user type have no default, so the constructor must give them a value.
 using FAggregateConstructor = FValueRef (*)(FEmitter& Emitter, const FAggregate& Aggregate, int32 AttributeIndex);
 
 // An aggregate (a struct of named attributes). Its address identifies the type. The user owns it and must keep it, and
@@ -549,7 +538,7 @@ struct FAggregate
 	// for any other attribute, which is tracked whole.
 	UE_API int32 GetAttributeNumLeafComponents(int32 AttributeIndex) const;
 
-	// Asserts that the aggregate is well formed: attribute types are primitive, SubstrateData or aggregate, and no
+	// Asserts that the aggregate is well formed: attribute types are primitive, user types or aggregate, and no
 	// attribute is both half and full precision. Attribute names are not checked, as they come from user content.
 	UE_API void Validate() const;
 

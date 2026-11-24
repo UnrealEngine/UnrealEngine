@@ -214,82 +214,6 @@ struct FTextureSampleAttributes
 	bool bPointSample : 1 { false };
 };
 
-// MIR_TODO: Substrate emission is to move out of core.
-struct FSubstrateShadingModelsDesc
-{
-	FValueRef BaseColor;
-	FValueRef Specular;
-	FValueRef Metallic;
-	FValueRef Roughness;
-	FValueRef Anisotropy;
-	FValueRef SubSurfaceColor;
-	FValueRef SubSurfaceProfileId;
-	FValueRef ClearCoat;
-	FValueRef ClearCoatRoughness;
-	FValueRef EmissiveColor;
-	FValueRef Opacity;
-	FValueRef ThinTranslucentTransmittanceColor;
-	FValueRef ThinTranslucentSurfaceCoverage;
-	FValueRef WaterScatteringCoefficients;
-	FValueRef WaterAbsorptionCoefficients;
-	FValueRef WaterPhaseG;
-	FValueRef ColorScaleBehindWater;
-	FValueRef ShadingModel;
-	FValueRef Normal;
-	FValueRef Tangent;
-	FValueRef ClearCoatNormal;
-	FValueRef CustomTangent;
-	FValueRef BasisIndexMacro;
-	FValueRef ClearCoat_BasisIndexMacro;
-	bool bHasDynamicShadingModels;
-};
-
-struct FSubstrateSlabDesc
-{
-	FValueRef Normal;
-	FValueRef DiffuseAlbedo;
-	FValueRef F0;
-	FValueRef F90;
-	FValueRef Roughness;
-	FValueRef Anisotropy;
-	FValueRef SSSProfileId;
-	FValueRef SSSMFP;
-	FValueRef SSSMFPScale;
-	FValueRef SSSPhaseAniso;
-	FValueRef SSSType;
-	FValueRef EmissiveColor;
-	FValueRef SecondRoughness;
-	FValueRef SecondRoughnessWeight;
-	FValueRef SecondRoughnessAsSimpleClearCoat;
-	FValueRef ClearCoatUseSecondNormal;
-	FValueRef ClearCoatBottomNormal;
-	FValueRef FuzzAmount;
-	FValueRef FuzzColor;
-	FValueRef FuzzRoughness;
-	FValueRef GlintValue;
-	FValueRef GlintUV;
-	FValueRef SpecularProfileId;
-	FValueRef Thickness;
-	FValueRef IsThin;
-	FValueRef IsAtBottom;
-	FValueRef LocalBasisIndex;
-};
-
-struct FSubstrateToonDesc
-{
-	FValueRef Normal;
-	FValueRef ToonProfileId;
-	FValueRef BaseColor;
-	FValueRef Metallic;
-	FValueRef Specular;
-	FValueRef Roughness;
-	FValueRef EmissiveColor;
-	FValueRef PatternUVs;
-	FValueRef Anisotropy;
-	FValueRef IsAtBottom;
-	FValueRef LocalBasisIndex;
-};
-
 // The FEmitter is a helper object responsible for emitting MIR values and instructions.
 // Frontends use it to lower the high-level semantics of their source graph into lower-level MIR nodes,
 // typically deriving from it to add the concepts specific to their graph (inputs, outputs, scopes, etc).
@@ -910,56 +834,6 @@ public:
 	[[nodiscard]] FValueRef Select(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Select, A, B, C); }
 	[[nodiscard]] FValueRef Smoothstep(FValueRef A, FValueRef B, FValueRef C) { return Operator(TO_Smoothstep, A, B, C); }
 
-	/*----------------------------- Substrate instructions -----------------------------*/
-
-	// Emits an instruction that promotes a SubstrateData representing a default slab, encoded as MCT_Substrate.
-	[[nodiscard]] UE_API FValueRef SubstrateDefaultSlab();
-
-	// Promote a SubstrateData BSDF to an operator so that is becomes a node of the SubstrateTree and can be combined with other operators.
-	[[nodiscard]] UE_API FValueRef SubstratePromoteToOperator(FValueRef SubstrateData, FValueRef OperatorIndex, FValueRef BSDFIndex, FValueRef LayerDepth, FValueRef bIsBottom);
-
-	// Create a SubstrateData representing a legacy BSDF.
-	[[nodiscard]] UE_API FValueRef SubstrateShadingModels(const FSubstrateShadingModelsDesc Desc);
-
-	// Create a SubstrateData representing a Slab BSDF.
-	[[nodiscard]] UE_API FValueRef SubstrateSlab(const FSubstrateSlabDesc& Desc);
-
-	// Create a SubstrateData representing a Toon BSDF.
-	[[nodiscard]] UE_API FValueRef SubstrateToon(const FSubstrateToonDesc& Desc);
-
-	// Get the SubstrateData resulting from the horizontal mixing of the Background and Foreground SubstrateData.
-	[[nodiscard]] UE_API FValueRef SubstrateHorizontalMixing(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateHorizontalMixing.
-	[[nodiscard]] UE_API FValueRef SubstrateHorizontalMixingParameterBlending(FValueRef Background, FValueRef Foreground, FValueRef Mix, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef BackgroundNoV, FValueRef ForegroundNoV);
-
-	// Get the SubstrateData resulting from the vertical layering of the Top over the Base SubstrateData.
-	[[nodiscard]] UE_API FValueRef SubstrateVerticalLayering(FValueRef Top, FValueRef Base, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateVerticalLayering.
-	[[nodiscard]] UE_API FValueRef SubstrateVerticalLayeringParameterBlending(FValueRef Top, FValueRef Base, FValueRef SharedLocalBasisIndexMacro, FValueRef TopNoV, FValueRef BaseNoV);
-
-	// Get the SubstrateData resulting from the coverage weight of the A by Weight.
-	[[nodiscard]] UE_API FValueRef SubstrateCoverageWeight(FValueRef A, FValueRef Weight, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateCoverageWeight.
-	[[nodiscard]] UE_API FValueRef SubstrateCoverageWeightParameterBlending(FValueRef A, FValueRef Weight);
-
-	// Get the SubstrateData resulting from the addition of the A abd B slabs.
-	[[nodiscard]] UE_API FValueRef SubstrateAdd(FValueRef A, FValueRef B, FValueRef OperatorIndex, FValueRef MaxDistanceFromLeaves);
-
-	// Parameter blended version of SubstrateAdd.
-	[[nodiscard]] UE_API FValueRef SubstrateAddParameterBlending(FValueRef A, FValueRef B, FValueRef NormalMix, FValueRef SharedLocalBasisIndexMacro, FValueRef ANoV, FValueRef BNoV);
-
-	// Parameter blended version of SubstrateSelect, selecting and thus enforcing a single BSDF per pixel: A and B.
-	[[nodiscard]] UE_API FValueRef SubstrateSelectParameterBlending(FValueRef A, FValueRef B, FValueRef SelectValueArg, FValueRef SharedLocalBasisIndexMacro);
-
-	// Emits an instruction that provides the default toon profile ID.
-	[[nodiscard]] UE_API FValueRef SubstrateDefaultToonProfileId();
-
-	// Returns the Substrate translator data in use.
-	Substrate::FSubstrateTranslatorData* GetSubstrateTranslatorData() const { return SubstrateTranslatorData; }
-
 	/*---------------------- User Data & Pass through accessors  -----------------------*/
 	
 	// Returns the builder's user-data (same lifetime).
@@ -1010,9 +884,6 @@ protected:
 
 	// The vertex stage entry point evaluating the vertex interpolator writes, see VertexInterpolator().
 	int32 VertexInterpolatorsEntryPointIndex = INDEX_NONE;
-
-	// The substrate translator common data representing the material topology.
-	Substrate::FSubstrateTranslatorData* SubstrateTranslatorData{};
 
 	// The IR module being built.
 	MIR::FModule* Module{};

@@ -8,7 +8,6 @@
 #include "SubstrateMaterial.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
-#include "MIR/MIREmitter.h"
 #include "Containers/Array.h"
 
 
@@ -16,12 +15,9 @@ struct FEnvironmentDefines;
 class FMaterialCompiler;
 class UMaterialExpression;
 
-class FMaterialEmitter;
-
 namespace MIR
 {
 	class FModule;
-	struct FValueRef;
 };
 
 // This limitation is required so that the operator array is never reallocated, invalidating references to it while parsing the Substrate tree within SubstrateGenerateMaterialTopologyTree for instance.
@@ -90,8 +86,6 @@ struct FSubstrateSharedLocalBasesInfo
 	FSubstrateRegisteredSharedLocalBasis SharedData;
 	FString NormalCode;
 	FString TangentCode;
-	MIR::FValueRef NormalArg;
-	MIR::FValueRef TangentArg;
 };
 
 
@@ -154,7 +148,7 @@ struct FSubstrateCompilationContext
 
 	bool SubstrateGenerateDerivedMaterialOperatorData(FSubstrateTranslatorData& TranslatorData);
 
-	void SubstrateEvaluateSharedLocalBases(uint8& RequestedSharedLocalBasesCount, FSubstrateDefines* OutSubstrateDefines, FMaterialEmitter* Em = nullptr);
+	void SubstrateEvaluateSharedLocalBases(uint8& RequestedSharedLocalBasesCount, FSubstrateDefines* OutSubstrateDefines);
 
 	FSubstrateSharedLocalBasesInfo SubstrateCompilationInfoGetMatchingSharedLocalBasisInfo(const FSubstrateRegisteredSharedLocalBasis& SearchedSharedLocalBasis);
 
@@ -164,33 +158,14 @@ private:
 
 /**
 * This data is used to share common data and code between the legacy and new translator.
-* 
-* When it comes to the new profiler, Substrate process is as follows:
-* 1- First initialize() the data from InitializeSubstrate (MaterialTranslator_MIR.cpp)
-* 2- From BuildMaterialModule (MaterialTranslator_MIR.cpp)
-*		a- Generate the Substrate tree representing the topology ProcessSubstrateTreeAndTopology.
-*		  This functions also calls SubstrateGenerateDerivedMaterialOperatorData which verifies the validitiy of the tree, 
-*		  simplifies it if needed and generate the fully simplified Substrate tree.
-*		b- The generated FrontMaterial pixel input is stored in a custom output called SubstrateFrontMaterial.
-*		c- The FrontMaterial is then requested again at the root operator of the SCC_FullySimplified context, which builds every
-*		  Substrate node a second time for the fully simplified material (nodes are keyed by operator position, see below).
-*		  The generated FrontMaterial pixel input is stored in a custom output called SubstrateFrontMaterialFullySimplified.
-* 3- From EmitSetMaterialPropertyInstructions, this is where we assigne the FrontMaterial IR using BuildCommon function when hidden conversion is enabled.
-*	The result is then assigned to SubstrateFrontMaterial and SubstrateFrontMaterialFullySimplified custom output, similarly to Step2 above.
-*	This is alsowhere we generate the HLSL backend code we need for several substrate element such as front material & local shared bases assignement, 
-*	substrate tree functions, same defines as for the legacy translator, etc.
-* 4- BuildMaterialModule clears the temporary emitter pointer once the graph is built. Later analysis uses the module pointer.
-* 
-* Notes:
-*	- Substrate in the new translator heavily relied on named customOutput as temporary storage for intermediate data such as
-*	  FSubstrateData for front material, the fully simplified version as well as all the shared local bases.
-*	- We do not call SubstrateTreeStackPush and Pop since the way the Build() function on the nodes is not done using depth first but using a stack per context.
-*	  So it is not possible to build a valid SubstrateTree stack unique GUID using those functions, and SubstrateCompilationGetOperator's path based key
-*	  cannot be used here. Instead the builder keys every SubstrateData producing expression by the operator position it is built for, and
-*	  operator nodes request their children at their own LeftIndex/RightIndex positions (FMaterialEmitter::TrySubstrateInput). A node is thus
-*	  built once per position it occupies, exactly like the legacy translator recompiles it per path, and reads its operator through
-*	  FMaterialEmitter::GetSubstrateOperator.
-* 
+*
+* The legacy translator builds the Substrate tree of each compilation context by crawling the material expressions
+* (ProcessSubstrateTreeAndTopology), then compiles the expressions of the tree once per path leading to them.
+*
+* The new translator (SubstrateTranslation.cpp) only initializes the material settings (InitializeMaterial). It fills the
+* operators of the tree from the Substrate instructions the expressions emitted, and shares with the legacy translator what
+* works on those operators: the tree simplification (SubstrateGenerateDerivedMaterialOperatorData), the Substrate tree
+* HLSL, the shared local bases, the compilation output and the defines.
 **/
 struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 {
@@ -255,21 +230,27 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	FSubstrateTranslatorData();
 	virtual ~FSubstrateTranslatorData();
 
+	/** The legacy translator gives its compiler. The new translator gives its module instead, and the quality level it targets. */
 	void Initialize(
 		UMaterialInterface* MaterialInterface,
 		FMaterialCompilationOutput& MaterialCompilationOutput,
 		FMaterialCompiler* CompilerLegacy,
-		FMaterialEmitter* CompilerNew,
-		MIR::FModule* CompilerNewModule);
-
-	/** Invalidates the temporary MIR emitter when module emission ends. */
-	void ClearMIREmitter();
+		MIR::FModule* CompilerNewModule = nullptr,
+		EMaterialQualityLevel::Type CompilerNewQualityLevel = EMaterialQualityLevel::Num);
 
 	EShaderPlatform GetShaderPlatform();
 
 	UMaterialInterface* GetMaterialInterface() { return MaterialInterface; }
 	FMaterialCompilationOutput& GetMaterialCompilationOutput() { return *MaterialCompilationOutput; }
 
+	/**
+	 * Decides how the material translates with Substrate, from its settings and those of the project: whether Substrate is
+	 * enabled, the expression its front material is read from, and whether it is converted from its root node. Returns the
+	 * index of the output of FrontMaterialExpr the front material is read from.
+	 */
+	int32 InitializeMaterial(const FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, int32 ExpressionPreviewOutputIndex = 0);
+
+	/** Initializes the material (see InitializeMaterial), then builds the Substrate tree of every compilation context from its expressions. */
 	void ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& MaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex = 0);
 
 	bool GenerateSubstrateTreeHLSLCode(bool bSubstrateFrontMaterialProvided);
@@ -295,8 +276,6 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 	FExpressionInput* GetColorScaleBehindWater()				{ return ColorScaleBehindWater; }
 	FExpressionInput* GetClearCoatNormal()						{ return ClearCoatNormal; }
 	FExpressionInput* GetCustomTangent()						{ return CustomTangent; }
-
-	uint32 GetFreeSharedLocalBasesIndex()						{ return SharedLocalBasesFreeIndex++; }
 
 	virtual FMaterialShadingModelField GetMaterialShadingModels() override;
 
@@ -329,9 +308,6 @@ struct FSubstrateTranslatorData : public FSubstrateTranslatorDataInterface
 
 	virtual class FMaterialCompiler* GetCompilerLegacy() override;
 
-	/** Returns the temporary MIR emitter during FModuleBuilder::Run, or nullptr after it returns. */
-	virtual class FMaterialEmitter* GetCompilerNew() override;
-
 	virtual void PushFunction(class FMaterialFunctionCompileState* FunctionState) override;
 	virtual void PopFunction() override;
 
@@ -345,7 +321,6 @@ private:
 	UMaterialInterface*				MaterialInterface;
 	FMaterialCompilationOutput*		MaterialCompilationOutput;
 	FMaterialCompiler*				CompilerLegacy;
-	FMaterialEmitter*					CompilerNew;
 	MIR::FModule*					CompilerNewModule;
 
 	EMaterialQualityLevel::Type		CookTargetedMaterialQualityLevel; // the cook targeted material quality level
@@ -364,8 +339,6 @@ private:
 	FExpressionInput*				ColorScaleBehindWater = &NullInput;
 	FExpressionInput*				ClearCoatNormal = &NullInput;
 	FExpressionInput*				CustomTangent = &NullInput;
-
-	uint32							SharedLocalBasesFreeIndex = 0;
 };
 
 

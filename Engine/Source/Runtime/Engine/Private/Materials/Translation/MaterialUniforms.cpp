@@ -22,6 +22,7 @@ uint32 GetTypeHash(const FMaterialUniformSource& Source)
 {
 	uint32 Hash = HashCombineFast(GetTypeHash(Source.Type), GetTypeHash(Source.ParameterInfo));
 	Hash = HashCombineFast(Hash, PointerHash(Source.DefaultValue));
+	Hash = HashCombineFast(Hash, GetTypeHash((uint8)Source.ParameterType));
 	Hash = HashCombineFast(Hash, PointerHash(Source.DefaultObject));
 	Hash = HashCombineFast(Hash, GetTypeHash((uint8)Source.TextureOp));
 	Hash = HashCombineFast(Hash, PointerHash(Source.TextureUniform));
@@ -88,17 +89,34 @@ EShaderFrequencyMask GetShaderFrequencyMask(const MIR::FValue* Value)
 	return Mask;
 }
 
+// Returns the kind of numeric material parameter holding a value of the given type, None if no kind does.
+EMaterialParameterType GetNumericParameterType(MIR::FType Type)
+{
+	if (Type == MIR::FType::MakeFloatScalar())
+	{
+		return EMaterialParameterType::Scalar;
+	}
+	if (Type == MIR::FType::MakeFloatVector(4))
+	{
+		return EMaterialParameterType::Vector;
+	}
+	if (Type == MIR::FType::MakeDoubleVector(4))
+	{
+		return EMaterialParameterType::DoubleVector;
+	}
+	if (Type == MIR::FType::MakeBoolScalar())
+	{
+		return EMaterialParameterType::StaticSwitch;
+	}
+	return EMaterialParameterType::None;
+}
+
 const MIR::FConstant* GetConstantComponent(const MIR::FValue* Constant, int32 Index)
 {
 	if (const MIR::FConstant* Scalar = MIR::As<MIR::FConstant>(Constant))
 	{
 		check(Index == 0);
 		return Scalar;
-	}
-	else if (const MIR::FSubstrateDefaultToonProfileId* ToonScalar = MIR::As<MIR::FSubstrateDefaultToonProfileId>(Constant))
-	{
-		check(Index == 0);
-		return MIR::As<MIR::FConstant>(ToonScalar->DefaultToonProfileId);
 	}
 	else
 	{
@@ -174,30 +192,11 @@ struct FMaterialUniformRegistrar
 		// TODO: By the way material parameters work we are confined to only a very limited set of types that we could potentially support.
 		//       We should rework the parameter system to accept any primitive type: for example, we should split parameters into "primitive" parameters
 		//       and all other "object" (e.g. texture) parameters. Then make primitive parameter be of any primitive type.
-		EMaterialParameterType ParameterType;
-		if (Uniform->Type == MIR::FType::MakeFloatScalar())
+		// The source names the kind of parameter when it is not the one matching the type, like a toon profile, a float.
+		const EMaterialParameterType ParameterType = Source.ParameterType != EMaterialParameterType::None ? Source.ParameterType : GetNumericParameterType(Uniform->Type);
+		if (ParameterType == EMaterialParameterType::None)
 		{
-			ParameterType = EMaterialParameterType::Scalar;
-		}
-		else if (Uniform->Type == MIR::FType::MakeFloatVector(4))
-		{
-			ParameterType = EMaterialParameterType::Vector;
-		}
-		else if (Uniform->Type == MIR::FType::MakeDoubleVector(4))
-		{
-			ParameterType = EMaterialParameterType::DoubleVector;
-		}
-		else if (Uniform->Type == MIR::FType::MakeBoolScalar())
-		{
-			ParameterType = EMaterialParameterType::StaticSwitch;
-		}
-		else if (Uniform->Type == MIR::FType::MakeSubstrateToonProfileId())
-		{
-			ParameterType = EMaterialParameterType::ToonProfile;
-		}
-		else
-		{
-			ReportError(Uniform, FString::Printf(TEXT("Material parameters can currently only be of these types: float, float4, double4, bool or ToonProfile. Specified type is '%s'."), *Uniform->Type.GetSpelling()));
+			ReportError(Uniform, FString::Printf(TEXT("Material parameters can currently only be of these types: float, float4, double4 or bool. Specified type is '%s'."), *Uniform->Type.GetSpelling()));
 			return;
 		}
 

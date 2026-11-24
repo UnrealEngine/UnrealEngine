@@ -17,6 +17,7 @@
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "Materials/Translation/MaterialTranslator_MIR.h"
 #include "Materials/Translation/MaterialUniforms.h"
+#include "Materials/Translation/SubstrateTranslation.h"
 #include "Materials/Translation/Utility.h"
 #include "MIR/MIRTypes.h"
 #include "MIR/MIRValues.h"
@@ -55,20 +56,19 @@ static FMaterialModuleParams MakeLayerModuleParams(FTranslateMaterialLayerParams
 static bool BuildLayerModule(FTranslation& T, UMaterialFunctionInterface& InLayerRoot, FExpressionInput& OutLayerRootInput)
 {
 	T.Emitter.Frontend = &T.Frontend;
-	T.Emitter.Initialize(T.Params, T.SubstrateTranslatorData, T.BuildUserData);
+	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
-	T.Graph.Emplace(T.Emitter, T.Frontend, T.SubstrateTranslatorData, T.Params.bBreakLoopsPerOutput, &InLayerRoot);
+	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput, &InLayerRoot);
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{
 		T.Emitter.SetCurrentSource(nullptr);
 		T.Emitter.SetGraph(nullptr);
-		T.SubstrateTranslatorData.ClearMIREmitter();
 	};
 
 	InitializeBuild(T);
-	T.SubstrateTranslatorData.Initialize(T.Params.MaterialInterface, T.ModuleData.CompilationOutput, nullptr, &T.Emitter, T.Module);
+	InitializeSubstrateTranslation(T.Emitter, T.Params);
 
 	TArray<FFunctionExpressionInput> FunctionInputs;
 	TArray<FFunctionExpressionOutput> FunctionOutputs;

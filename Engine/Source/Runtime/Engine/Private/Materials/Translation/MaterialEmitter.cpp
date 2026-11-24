@@ -14,7 +14,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunctionInterface.h"
-#include "Materials/SubstrateTranslatorCommon.h"
+#include "Materials/Translation/SubstrateTranslation.h"
 #include "MaterialExpressionIO.h"
 #include "Materials/MaterialToMIRVirtualTexture.h"
 #include "MIR/MIRModule.h"
@@ -267,7 +267,7 @@ TConstArrayView<FMaterialEmitter::FCustomOutput> FMaterialEmitter::GetCustomOutp
 	return OutputsData ? TConstArrayView<FCustomOutput>(OutputsData->CustomOutputs) : TConstArrayView<FCustomOutput>();
 }
 
-void FMaterialEmitter::Initialize(const FMaterialModuleParams& Params, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, MIR::FUserData& UserData)
+void FMaterialEmitter::Initialize(const FMaterialModuleParams& Params, MIR::FUserData& UserData)
 {
 	check(Params.MaterialInterface);
 	ModuleParams = &Params;
@@ -297,7 +297,6 @@ void FMaterialEmitter::Initialize(const FMaterialModuleParams& Params, Substrate
 	MaterialInterface = Params.MaterialInterface;
 	BaseMaterial = Params.MaterialInterface->GetBaseMaterial();
 	BuildUserDataPtr = &UserData;
-	SubstrateTranslatorData = &InSubstrateTranslatorData;
 }
 
 void FMaterialEmitter::SetGraph(FMaterialGraph* InGraph)
@@ -306,6 +305,11 @@ void FMaterialEmitter::SetGraph(FMaterialGraph* InGraph)
 }
 
 /*-------------------------------- Input management --------------------------------*/
+
+const UMaterialExpression* FMaterialEmitter::GetCurrentExpression() const
+{
+	return Graph->Current.Expression;
+}
 
 uint64 FMaterialEmitter::GetVariant() const
 {
@@ -855,7 +859,7 @@ static MIR::FValueRef FindOrDeclareUniform(FMaterialEmitter& Em, const FMaterial
 	return Uniform;
 }
 
-MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant)
+MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant, EMaterialParameterType ParameterType)
 {
 	if (DefaultConstant.IsNullOrPoison())
 	{
@@ -872,7 +876,7 @@ MIR::FValueRef FMaterialEmitter::NamedPrimitiveUniform(FName Name, MIR::FValueRe
 		return Error(TEXT("Default value is expected to be constant."));
 	}
 
-	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value }, [this, &DefaultConstant]()
+	return FindOrDeclareUniform(*this, { .Type = DefaultConstant->Type, .ParameterInfo = GetUniformParameterInfo(Name), .DefaultValue = DefaultConstant.Value, .ParameterType = ParameterType }, [this, &DefaultConstant]()
 	{
 		return PrimitiveUniform(DefaultConstant->Type);
 	});
@@ -1194,6 +1198,344 @@ MIR::FValueRef FMaterialEmitter::ParticleSubUVLerp()
 	return ExternFromMaterialDecl(Name);
 }
 
+static bool IsConstFloatOfPow2Expression(MIR::FValueRef TileScaleIndexValue)
+{
+	using namespace UE::MaterialTranslatorUtils;
+	if (MIR::FConstant* ConstIndex = TileScaleIndexValue->As<MIR::FConstant>())
+	{
+		return IsFloatPowerOfTwo(ConstIndex->Float);
+	}
+	else if (MIR::FComposite* Composite = TileScaleIndexValue->As<MIR::FComposite>())
+	{
+		for (MIR::FValue* Component : Composite->GetComponents())
+		{
+			MIR::FConstant* ConstComponent = Component->As<MIR::FConstant>();
+			if (!ConstComponent || !IsFloatPowerOfTwo(ConstComponent->Float))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+static MIR::FValueRef EmitPeriodicWorldPositionOrigin(FMaterialEmitter& Em, MIR::FValueRef TileScaleIndexValue)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, IsConstFloatOfPow2Expression(TileScaleIndexValue) ? TEXT("GetPeriodicWorldOrigin_Pow2($0)") : TEXT("GetPeriodicWorldOrigin($0)") }, TileScaleIndexValue);
+}
+
+static MIR::FValueRef EmitMatrixCastTo3x3(FMaterialEmitter& Em, MIR::FValueRef MatrixValue)
+{
+	return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3x3, MatrixValue->Type.IsDouble() ? TEXT("DFToFloat3x3($0)") : TEXT("(float3x3)$0") }, MatrixValue);
+}
+
+static MIR::FValueRef EmitMatrixMultiply(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixValue, bool bHasWComponent)
+{
+	if (bHasWComponent)
+	{
+		// mul(Float4(V, 1.0), M).xyz
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixValue), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixValue)); // mul(V, (Float3x3)M)
+}
+
+static MIR::FValueRef EmitMultiplyTransposeMatrix(FMaterialEmitter& Em, MIR::FValueRef MatrixValue, MIR::FValueRef VectorValue, bool bHasWComponent)
+{
+	// TODO: this should be removed when the Transpose operator is added to the translator.
+	if (bHasWComponent)
+	{
+		// mul(M, Float4(V, 1.0)).xyz
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(MatrixValue, Vector4Value), MIR::FSwizzleMask::XYZ());
+	}
+	return Em.MatrixMultiply(EmitMatrixCastTo3x3(Em, MatrixValue), VectorValue); // mul((Float3x3)M, V)
+}
+
+static MIR::FValueRef EmitMultiplyTranslatedMatrix(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixPreTranslation, bool bHasWComponent)
+{
+	if (bHasWComponent)
+	{
+		// mul(Float4(V, 1.0), DFFastToTranslatedWorld(M, ResolvedView.PreViewTranslation)).xyz
+		MatrixPreTranslation = Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float4x4, TEXT("DFFastToTranslatedWorld($0, ResolvedView.<PREV>PreViewTranslation)") }, MatrixPreTranslation);
+		MIR::FValueRef const Vector4Value = Em.Vector4(VectorValue, Em.ConstantOne(MIR::EScalarKind::Float));
+		return Em.Swizzle(Em.MatrixMultiply(Vector4Value, MatrixPreTranslation), MIR::FSwizzleMask::XYZ());
+	}
+	else
+	{
+		// mul(V, DFToFloat3x3(M))
+		return Em.MatrixMultiply(VectorValue, EmitMatrixCastTo3x3(Em, MatrixPreTranslation));
+	}
+}
+
+static MIR::FValueRef EmitMultiplyLWCMatrix(FMaterialEmitter& Em, MIR::FValueRef VectorValue, MIR::FValueRef MatrixValue, bool bHasWComponent, bool bDemote)
+{
+	static const FMaterialEmitter::FExternInlineDeclaration DeclA{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyDemote($0, $1)") };
+	static const FMaterialEmitter::FExternInlineDeclaration DeclB{ .Type = MIR::FType::MakeDoubleVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiply($0, $1)") };
+	static const FMaterialEmitter::FExternInlineDeclaration DeclC{ .Type = MIR::FType::MakeFloatVector(3), .Flags = MIR::EExternFlags::Inline | MIR::EExternFlags::ZeroDifferentials | MIR::EExternFlags::Pure, .CodeHLSL = TEXT("WSMultiplyVector($0, $1)") };
+
+	const FMaterialEmitter::FExternInlineDeclaration& Decl = bHasWComponent ? ( bDemote ? DeclA : DeclB ) : DeclC;
+	const bool bRequiresVectorDouble = (bHasWComponent && bDemote);
+
+	if (VectorValue->Type.IsDouble() != bRequiresVectorDouble)
+	{
+		VectorValue = Em.CastToScalarKind(VectorValue, bRequiresVectorDouble ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	}
+
+	return Em.Extern<FMaterialEmitter::FExternFromInlineDecl>(&Decl, VectorValue, MatrixValue);
+}
+
+MIR::FValueRef FMaterialEmitter::TransformVector(MIR::FValueRef InputValue, EMaterialCommonBasis TransformSourceBasis, EMaterialCommonBasis TransformDestBasis,
+	bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSizeValue, MIR::FValueRef FirstPersonInterpolationAlphaValue)
+{
+	FMaterialEmitter& Em = *this;
+
+	// Lightmass has no transforms and passes the input through untouched, like the legacy translator.
+	if (Em.IsLightmassExport())
+	{
+		return InputValue;
+	}
+
+	// Construct float3(0,0,x) out of the input if it is a scalar
+	// This way artists can plug in a scalar and it will be treated as height, or a vector displacement
+	if (TransformSourceBasis == MCB_Tangent && InputValue->Type.IsScalar())
+	{
+		MIR::FValueRef Zero = Em.ConstantZero(MIR::EScalarKind::Float);
+		InputValue = Em.Vector3(Zero, Zero, InputValue);
+	}
+	
+	// Cast the input value to a 3 component vector then make sure it's valid.
+	InputValue = Em.CastToVector(InputValue, 3);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToInvalid();
+	}
+
+	// Only world space position transforms keep LWC precision. 
+	// Every other basis is single-precision, so demote LWC inputs to float before the transform.
+	const bool bKeepLWC = (TransformSourceBasis == MCB_World && bIsPositionTransform);
+	InputValue = Em.CastToScalarKind(InputValue, bKeepLWC ? MIR::EScalarKind::Double : MIR::EScalarKind::Float);
+	if (!InputValue.IsValid())
+	{
+		return InputValue.ToInvalid();
+	}
+
+	MIR::FType ResultType = (TransformDestBasis == MCB_World && bIsPositionTransform) ? MIR::FType::MakeDoubleVector(3) : MIR::FType::MakeFloatVector(3);
+
+	EMaterialCommonBasis IntermediaryBasis = MCB_World;
+
+	switch (TransformSourceBasis)
+	{
+		case MCB_Tangent:
+			check(!bIsPositionTransform);
+			if (TransformDestBasis == MCB_World)
+			{
+				return Em.MatrixMultiply(InputValue, Em.TangentToWorld());
+			}
+			// else use MCB_World as intermediary basis
+			break;
+
+		case MCB_Local:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+				{
+					return Em.Extern<MIR::FExternSimpleHLSL>(
+						{
+							bIsPositionTransform ? MIR::EExternSimpleType::Double3 : MIR::EExternSimpleType::Float3,
+							bIsPositionTransform ? TEXT("TransformLocalPositionTo<PREV>World(Parameters, $0)") : TEXT("TransformLocalVectorTo<PREV>World(Parameters, $0)")
+						}, InputValue);
+				}
+
+				case MCB_TranslatedWorld:
+					if (bIsPositionTransform)
+					{
+						return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetLocalToWorldDF(), bIsPositionTransform);
+					}
+					break;
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					// else use MCB_World as intermediary basis
+					break;
+			}
+			break;
+
+		case MCB_TranslatedWorld:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+					// Use Negate then Add to avoid Subtract behavior which assumes we want a relative offset demotes to float.
+					return bIsPositionTransform
+						? Em.Add(Em.Negate(Em.GetPreViewTranslation()), InputValue)
+						: InputValue;
+
+				case MCB_Camera:
+					return EmitMatrixMultiply(Em, InputValue, Em.TranslatedWorldToCameraView(), bIsPositionTransform);
+
+				case MCB_View:
+					return EmitMatrixMultiply(Em, InputValue, Em.TranslatedWorldToView(), bIsPositionTransform);
+
+				case MCB_Tangent:
+					return EmitMultiplyTransposeMatrix(Em, Em.TangentToWorld(), InputValue, bIsPositionTransform);
+
+				case MCB_Local:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetWorldToLocalDF(), bIsPositionTransform);
+
+				case MCB_MeshParticle:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.WorldToParticle(), bIsPositionTransform);
+
+				case MCB_Instance:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetWorldToInstanceDF(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+					if (!PeriodicWorldTileSizeValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing periodic world tile size"));
+					}
+					return Em.Subtract(InputValue, EmitPeriodicWorldPositionOrigin(Em, PeriodicWorldTileSizeValue));
+
+				case MCB_FirstPerson:
+				{
+					if (!FirstPersonInterpolationAlphaValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing first person interpolation alpha"));
+					}
+					// The first person transform is actually a 3x3 matrix and can therefore be used for derivatives as well.
+					MIR::FValueRef LerpAlphaClampedIndexValue = Em.Saturate(Em.CastToFloat(FirstPersonInterpolationAlphaValue, 1));
+					return Em.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("TransformTo<PREVIOUS>FirstPerson($0, $1)") }, InputValue, LerpAlphaClampedIndexValue);
+				}
+
+				default:
+					break; // else use MCB_World as intermediary basis
+			}
+			break;
+
+		case MCB_World:
+			switch (TransformDestBasis)
+			{
+				case MCB_Tangent:
+					return EmitMultiplyTransposeMatrix(Em, Em.TangentToWorld(), InputValue, bIsPositionTransform);
+
+				case MCB_Local:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToLocal(), bIsPositionTransform, true);
+
+				case MCB_TranslatedWorld:
+					return bIsPositionTransform
+						? Em.Add(InputValue, Em.GetPreViewTranslation())
+						: InputValue;
+
+				case MCB_MeshParticle:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToParticle(), bIsPositionTransform, true);
+
+				case MCB_Instance:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetWorldToInstance(), bIsPositionTransform, true);
+
+				default:
+					// else use MCB_TranslatedWorld as intermediary basis
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+			}
+			break;
+
+		case MCB_Camera:
+			if (TransformDestBasis == MCB_TranslatedWorld)
+			{
+				return EmitMatrixMultiply(Em, InputValue, Em.CameraViewToTranslatedWorld(), bIsPositionTransform);
+			}
+			
+			// else use MCB_TranslatedWorld as intermediary basis
+			IntermediaryBasis = MCB_TranslatedWorld;
+			break;
+
+		case MCB_View:
+			if (TransformDestBasis == MCB_TranslatedWorld)
+			{
+				return EmitMatrixMultiply(Em, InputValue, Em.ViewToTranslatedWorld(), bIsPositionTransform);
+			}
+
+			// else use MCB_TranslatedWorld as intermediary basis
+			IntermediaryBasis = MCB_TranslatedWorld;
+			break;
+
+		case MCB_MeshParticle:
+			switch (TransformDestBasis)
+			{
+				case MCB_World:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetParticleToWorld(), bIsPositionTransform, false);
+
+				case MCB_TranslatedWorld:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.ParticleToWorld(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					break; // use World as an intermediary base
+			}
+			break;
+
+		case MCB_Instance:
+			switch(TransformDestBasis)
+			{
+				case MCB_World:
+					return EmitMultiplyLWCMatrix(Em, InputValue, Em.GetInstanceToWorld(), bIsPositionTransform, false);
+
+				case MCB_TranslatedWorld:
+					return EmitMultiplyTranslatedMatrix(Em, InputValue, Em.GetInstanceToWorldDF(), bIsPositionTransform);
+
+				case MCB_PeriodicWorld:
+				case MCB_FirstPerson:
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+
+				default:
+					break; // use World as an intermediary base
+			}
+			break;
+
+		case MCB_PeriodicWorld:
+			switch (TransformDestBasis)
+			{
+				case MCB_TranslatedWorld:
+					if (!PeriodicWorldTileSizeValue.IsValid())
+					{
+						return Em.Error(TEXT("Missing periodic world tile size"));
+					}
+					return Em.Add(InputValue, EmitPeriodicWorldPositionOrigin(Em, PeriodicWorldTileSizeValue));
+
+				default:
+					// else use MCB_TranslatedWorld as intermediary basis
+					IntermediaryBasis = MCB_TranslatedWorld;
+					break;
+			}
+			break;
+
+		case MCB_FirstPerson:
+			UE_MIR_UNREACHABLE(); // MCB_FirstPerson is not supported as a source basis. This should've been caught earlier in validation.
+
+		default:
+			UE_MIR_UNREACHABLE();
+	}
+
+	// Check intermediary basis so we don't have infinite recursion
+	check(IntermediaryBasis != TransformSourceBasis);
+	check(IntermediaryBasis != TransformDestBasis);
+
+	// Use intermediary basis
+	MIR::FValueRef IntermediaryBasisA = TransformVector(InputValue, TransformSourceBasis, IntermediaryBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+	MIR::FValueRef IntermediaryBasisB = TransformVector(IntermediaryBasisA, IntermediaryBasis, TransformDestBasis, bIsPositionTransform, PeriodicWorldTileSizeValue, FirstPersonInterpolationAlphaValue);
+
+	return IntermediaryBasisB;
+}
+
 MIR::FValueRef FMaterialEmitter::TangentToWorld()
 {
 	static const FName Name(TEXT("TangentToWorld"));
@@ -1318,7 +1660,8 @@ MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 		case MCT_TextureExternal: return MIR::FType::MakeTextureExternal();
 		case MCT_SparseVolumeTexture: return MIR::FType::MakeSparseVolumeTexture();
 		case MCT_TextureCollection: return MIR::FType::MakeTextureCollection();
-		case MCT_ToonProfileId: return MIR::FType::MakeSubstrateToonProfileId();
+		// A toon profile id is a float. Only the parameter it is read from knows it is one.
+		case MCT_ToonProfileId: return MIR::FType::MakeFloatScalar();
 		case MCT_ShadingModel: return MIR::FType::MakeIntScalar();
 		case MCT_StaticBool: return MIR::FType::MakeBoolScalar();
 		case MCT_UInt1: return MIR::FType::MakeIntScalar();
@@ -1333,7 +1676,7 @@ MIR::FType FMaterialEmitter::TypeFromMaterialValue(EMaterialValueType Type)
 		case MCT_Float3x3: return MIR::FType::MakeFloat(3, 3);
 		case MCT_Float4x4: return MIR::FType::MakeFloat(4, 4);
 		case MCT_LWCMatrix: return MIR::FType::MakeDouble(4, 4);
-		case MCT_Substrate: return MIR::FType::MakeSubstrateData();
+		case MCT_Substrate: return GetSubstrateDataType();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -1406,7 +1749,7 @@ static MIR::FType GetAggregateAttributeType(FMaterialEmitter& Em, const UMateria
 		case EMaterialAggregateAttributeType::Float3: return MIR::FType::MakeFloatVector(3);
 		case EMaterialAggregateAttributeType::Float4: return MIR::FType::MakeFloatVector(4);
 		case EMaterialAggregateAttributeType::MaterialAttributes: return Em.GetMaterialAttributesType();
-		case EMaterialAggregateAttributeType::SubstrateData: return MIR::FType::MakeSubstrateData();
+		case EMaterialAggregateAttributeType::SubstrateData: return GetSubstrateDataType();
 		case EMaterialAggregateAttributeType::Aggregate:
 		{
 			if (!Attribute.Aggregate)
@@ -1482,7 +1825,7 @@ const MIR::FAggregate* FMaterialEmitter::DeclareMaterialAggregate(const UMateria
 		return nullptr;
 	}
 
-	const MIR::FAggregate* Declared = CreateMaterialAggregateDeclaration(*this, Aggregate, Constructor, OutError);
+	const MIR::FAggregate* Declared = CreateMaterialAggregateDeclaration(*this, Aggregate, Constructor ? Constructor : &ConstructSubstrateAggregateAttribute, OutError);
 	ModuleUserData().GetOrSetNew<FMaterialAggregateDeclarations>().InProgress.Remove(Aggregate);
 	return Declared ? RecordMaterialAggregate(*this, Aggregate, *Declared) : nullptr;
 }
@@ -1530,7 +1873,7 @@ static MIR::FValueRef ConstructMaterialAttribute(MIR::FEmitter& InEm, const MIR:
 			return Em.SubsurfaceColorDefault();
 
 		default:
-			return {};
+			return ConstructSubstrateAggregateAttribute(Em, Aggregate, AttributeIndex);
 	}
 }
 
@@ -1879,6 +2222,10 @@ static MIR::FValueRef MaterialBakingWorldPosition(FMaterialEmitter& Em)
 EMaterialValueType FMaterialEmitter::MaterialValueTypeFromMIRType(MIR::FType Type)
 {
 	using namespace MIR;
+	if (IsSubstrateData(Type))
+	{
+		return MCT_Substrate;
+	}
 	if (Type.IsUserType())
 	{
 		return MaterialToMIR::VirtualTexture::GetMaterialValueType(Type);
@@ -1895,7 +2242,6 @@ EMaterialValueType FMaterialEmitter::MaterialValueTypeFromMIRType(MIR::FType Typ
 		case ETypeKind::TextureExternal:		return MCT_TextureExternal;
 		case ETypeKind::SparseVolumeTexture:	return MCT_SparseVolumeTexture;
 		case ETypeKind::TextureCollection:		return MCT_TextureCollection;
-		case ETypeKind::SubstrateData:			return MCT_Substrate;
 		case ETypeKind::Aggregate:				return MCT_MaterialAttributes;
 		case ETypeKind::Primitive:
 		{

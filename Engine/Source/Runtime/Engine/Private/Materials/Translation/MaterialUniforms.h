@@ -32,6 +32,9 @@ struct FMaterialUniformSource
 	// Numeric parameter: its default value, a constant.
 	const MIR::FValue* DefaultValue = nullptr;
 
+	// Numeric parameter: the kind of material parameter it is, None for the kind matching Type.
+	EMaterialParameterType ParameterType = EMaterialParameterType::None;
+
 	// Texture or texture collection: the object bound by default.
 	UObject* DefaultObject = nullptr;
 

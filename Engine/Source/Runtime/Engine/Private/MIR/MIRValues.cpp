@@ -2,12 +2,10 @@
 
 #include "MIR/MIRValues.h"
 
-#include "Engine/Texture.h"
 #include "MIR/MIRExtern.h"
 #include "MIR/MIRTypes.h"
 #include "Misc/MemStack.h"
 #include "Misc/LargeWorldRenderPosition.h"
-#include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
@@ -42,17 +40,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureFromCollection: return TEXT("TextureFromCollection");
 		case VK_TextureCollectionCount: return TEXT("TextureCollectionCount");
 		case VK_Extern: return TEXT("Extern");
-		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
-		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
-		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
-		case VK_SubstrateToon: return TEXT("SubstrateToon");
-		case VK_SubstrateHorizontalMixing: return TEXT("SubstrateHorizontalMixing");
-		case VK_SubstrateVerticalLayering: return TEXT("SubstrateVerticalLayering");
-		case VK_SubstrateCoverageWeight: return TEXT("SubstrateCoverageWeight");
-		case VK_SubstrateAdd: return TEXT("SubstrateAdd");
-		case VK_SubstrateSelect: return TEXT("SubstrateSelect");
-		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
-		case VK_SubstrateDefaultToonProfileId: return TEXT("SubstrateDefaultToonProfileId");
 		case VK_StageSwitch: return TEXT("StageSwitch");
 		case VK_PartialDerivative: return TEXT("HardwarePartialDerivative");
 		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
@@ -144,17 +131,6 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_TextureRead: return sizeof(FTextureRead);
 		case VK_TextureFromCollection: return sizeof(FTextureFromCollection);
 		case VK_TextureCollectionCount: return sizeof(FTextureCollectionCount);
-		case VK_SubstrateDefaultSlab: return sizeof(FSubstrateDefaultSlab);
-		case VK_SubstrateSlab: return sizeof(FSubstrateSlab);
-		case VK_SubstrateShadingModels: return sizeof(FSubstrateShadingModels);
-		case VK_SubstrateToon: return sizeof(FSubstrateToon);
-		case VK_SubstrateDefaultToonProfileId: return sizeof(FSubstrateDefaultToonProfileId);
-		case VK_SubstrateHorizontalMixing: return sizeof(FSubstrateHorizontalMixing);
-		case VK_SubstrateVerticalLayering: return sizeof(FSubstrateVerticalLayering);
-		case VK_SubstrateCoverageWeight: return sizeof(FSubstrateCoverageWeight);
-		case VK_SubstrateAdd: return sizeof(FSubstrateAdd);
-		case VK_SubstrateSelect: return sizeof(FSubstrateSelect);
-		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
 		case VK_PartialDerivative: return sizeof(FPartialDerivative);
 		case VK_SetVertexInterpolator: return sizeof(FSetVertexInterpolator);
@@ -265,72 +241,6 @@ TConstArrayView<FValue*> FValue::GetUses() const
 		{
 			auto This = static_cast<const FExtern*>(this);
 			return This->GetArguments();
-		}
-
-		case VK_SubstrateDefaultSlab:
-		{
-			auto This = static_cast<const FSubstrateDefaultSlab*>(this);
-			return { &This->Dummy, FSubstrateDefaultSlab::NumStaticUses };
-		}
-
-		case VK_SubstrateSlab:
-		{
-			auto This = static_cast<const FSubstrateSlab*>(this);
-			return { &This->Normal, FSubstrateSlab::NumStaticUses };
-		}
-
-		case VK_SubstrateShadingModels:
-		{
-			auto This = static_cast<const FSubstrateShadingModels*>(this);
-			return { &This->BaseColor, FSubstrateShadingModels::NumStaticUses };
-		}
-
-		case VK_SubstrateToon:
-		{
-			auto This = static_cast<const FSubstrateToon*>(this);
-			return { &This->Normal, FSubstrateToon::NumStaticUses };
-		}
-
-		case VK_SubstrateHorizontalMixing:
-		{
-			auto This = static_cast<const FSubstrateHorizontalMixing*>(this);
-			return { &This->Background, FSubstrateHorizontalMixing::NumStaticUses };
-		}
-
-		case VK_SubstrateVerticalLayering:
-		{
-			auto This = static_cast<const FSubstrateVerticalLayering*>(this);
-			return { &This->Top, FSubstrateVerticalLayering::NumStaticUses };
-		}
-
-		case VK_SubstrateCoverageWeight:
-		{
-			auto This = static_cast<const FSubstrateCoverageWeight*>(this);
-			return { &This->A, FSubstrateCoverageWeight::NumStaticUses };
-		}
-
-		case VK_SubstrateAdd:
-		{
-			auto This = static_cast<const FSubstrateAdd*>(this);
-			return { &This->A, FSubstrateAdd::NumStaticUses };
-		}
-
-		case VK_SubstrateSelect:
-		{
-			auto This = static_cast<const FSubstrateSelect*>(this);
-			return { &This->A, FSubstrateSelect::NumStaticUses };
-		}
-
-		case VK_SubstratePromoteToOperator:
-		{
-			auto This = static_cast<const FSubstratePromoteToOperator*>(this);
-			return { &This->SubstrateDataInput, FSubstratePromoteToOperator::NumStaticUses };
-		}
-
-		case VK_SubstrateDefaultToonProfileId:
-		{
-			auto This = static_cast<const FSubstrateDefaultToonProfileId*>(this);
-			return { &This->DefaultToonProfileId, FSubstrateDefaultToonProfileId::NumStaticUses };
 		}
 
 		case VK_StageSwitch:
@@ -800,10 +710,6 @@ bool FValue::IsConstant() const
 	if (const FComposite* AsComposite = As<FComposite>())
 	{
 		return AsComposite->AreComponentsConstant();
-	}
-	if (const FSubstrateDefaultToonProfileId* AsToonProfileId = As<FSubstrateDefaultToonProfileId>())
-	{
-		return AsToonProfileId->DefaultToonProfileId->IsConstant();
 	}
 	return false;
 }

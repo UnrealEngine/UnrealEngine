@@ -4,7 +4,6 @@
 
 #include "SubstrateTranslatorCommon.h"
 #include "HLSLMaterialTranslator.h"
-#include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialModuleData.h"
 #include "MIR/MIRModule.h"
 #include "MaterialShared.h"
@@ -96,13 +95,9 @@ const TCHAR* GetSubstrateOperatorStr(int32 OperatorType)
 
 
 
-/**
- * This function is temporary. It's only been duplicated for validation purposes and it will be removed in a few days when the latest changes settle without problems.
- */
 void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 	uint8& OutRequestedSharedLocalBasesCount,
-	FSubstrateDefines* OutSubstrateDefines,
-	FMaterialEmitter* Em)
+	FSubstrateDefines* OutSubstrateDefines)
 {
 	/*
 	* The final output code/workflow for shared tangent basis should look like
@@ -172,41 +167,16 @@ void FSubstrateCompilationContext::SubstrateEvaluateSharedLocalBases(
 		const uint8 FinalSharedLocalBasisIndex = FinalUsedSharedLocalBasesCount++;
 		UsedSharedLocalBasesInfo[FinalSharedLocalBasisIndex] = SubstrateSharedLocalBasesInfo.SharedData;
 
-		FString SubstrateSharedNormalParamName;
-		FString SubstrateSharedTangentParamName;
-		FString SubstrateSharedNormalParamCode;
-		FString SubstrateSharedTangentParamCode;
-		if (Em)
-		{
-			SubstrateSharedNormalParamName = FString(TEXT("SubstrateNormal"));
-
-			SubstrateSharedNormalParamName += ParameterSharedLocalBasesName;
-			SubstrateSharedNormalParamName.AppendInt(FinalSharedLocalBasisIndex);
-			Em->SetCustomOutputs(SubstrateSharedNormalParamName, { &SubstrateSharedLocalBasesInfo.NormalArg, 1 }, EMaterialOutputFrequency::PerPixel);
-			SubstrateSharedNormalParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedNormalParamName);
-
-			if (SubstrateSharedLocalBasesInfo.TangentArg.IsValid())
-			{
-				SubstrateSharedTangentParamName = FString(TEXT("SubstrateTangent"));
-
-				SubstrateSharedTangentParamName += ParameterSharedLocalBasesName;
-				SubstrateSharedTangentParamName.AppendInt(FinalSharedLocalBasisIndex);
-				Em->SetCustomOutputs(SubstrateSharedTangentParamName, { &SubstrateSharedLocalBasesInfo.TangentArg, 1 }, EMaterialOutputFrequency::PerPixel);
-				SubstrateSharedTangentParamCode = FString::Printf(TEXT("Parameters.%s0"), *SubstrateSharedTangentParamName);
-			}
-
-		}
-
 		// Write out normals
-		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Normals[%u] = %s;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex, Em ? *SubstrateSharedNormalParamCode : *SubstrateSharedLocalBasesInfo.NormalCode);
+		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Normals[%u] = %s;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex, *SubstrateSharedLocalBasesInfo.NormalCode);
 		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\t#if MATERIAL_TANGENTSPACENORMAL\n"));
 		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Normals[%u] *= Parameters.TwoSidedSign;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex);
 		SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\t#endif\n"));
 
 		// Write out tangents
-		if ((!Em && SubstrateSharedLocalBasesInfo.SharedData.TangentCodeChunk != INDEX_NONE) || (Em && SubstrateSharedLocalBasesInfo.TangentArg.IsValid()))
+		if (SubstrateSharedLocalBasesInfo.SharedData.TangentCodeChunk != INDEX_NONE)
 		{
-			SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Tangents[%u] = %s;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex, Em ? *SubstrateSharedTangentParamCode : *SubstrateSharedLocalBasesInfo.TangentCode);
+			SubstratePixelNormalInitializerValues += FString::Printf(TEXT("\tParameters.%s.Tangents[%u] = %s;\n"), *ParameterSharedLocalBasesName, FinalSharedLocalBasisIndex, *SubstrateSharedLocalBasesInfo.TangentCode);
 		}
 		else
 		{
@@ -1527,7 +1497,6 @@ FSubstrateTranslatorData::FSubstrateTranslatorData()
 , SubstrateCompilationConfig()
 , MaterialCompilationOutput(nullptr)
 , CompilerLegacy(nullptr)
-, CompilerNew(nullptr)
 , CompilerNewModule(nullptr)
 {
 }
@@ -1542,31 +1511,17 @@ void FSubstrateTranslatorData::Initialize(
 	UMaterialInterface* InMaterialInterface,
 	FMaterialCompilationOutput& InMaterialCompilationOutput,
 	FMaterialCompiler* InCompilerLegacy,
-	FMaterialEmitter* InCompilerNew,
-	MIR::FModule* InCompilerNewModule)
+	MIR::FModule* InCompilerNewModule,
+	EMaterialQualityLevel::Type InCompilerNewQualityLevel)
 {
-	check(!!InCompilerLegacy != !!InCompilerNew); // XOR
-	check(!!InCompilerNew == !!InCompilerNewModule);
+	check(!!InCompilerLegacy != !!InCompilerNewModule); // XOR
 
 	FrontMaterialExpr = nullptr;
 
 	MaterialCompilationOutput = &InMaterialCompilationOutput;
 	CompilerLegacy = InCompilerLegacy;
-	CompilerNew = InCompilerNew;
 	CompilerNewModule = InCompilerNewModule;
-
-	if (CompilerLegacy)
-	{
-		CookTargetedMaterialQualityLevel = CompilerLegacy->GetQualityLevel();
-	}
-	else if (CompilerNew)
-	{
-		CookTargetedMaterialQualityLevel = CompilerNew->GetQualityLevel();
-	}
-	else
-	{
-		check(false);
-	}
+	CookTargetedMaterialQualityLevel = CompilerLegacy ? CompilerLegacy->GetQualityLevel() : InCompilerNewQualityLevel;
 
 	MaterialInterface = InMaterialInterface;
 
@@ -1585,9 +1540,8 @@ void FSubstrateTranslatorData::Errorf(const FString& Format)
 	}
 	else if (CompilerNewModule)
 	{
-		// Substrate topology runs outside expression builds, so there is no value slot to flow a
-		// deferred emitter error through: report unconditionally at the module level. These errors
-		// are material-fatal (broken/partial Substrate topology) and must never be dropped.
+		// These errors are material-fatal (broken/partial Substrate topology) and must never be dropped, so they are
+		// reported at the module level.
 		CompilerNewModule->AddError(nullptr, Format);
 	}
 }
@@ -1602,17 +1556,12 @@ EShaderPlatform FSubstrateTranslatorData::GetShaderPlatform()
 	return FMaterialModuleData::Get(*CompilerNewModule).ShaderPlatform;
 }
 
-void FSubstrateTranslatorData::ClearMIREmitter()
-{
-	CompilerNew = nullptr;
-}
-
 FMaterialShadingModelField FSubstrateTranslatorData::GetMaterialShadingModels()
 {
 	return MaterialShadingModels;
 }
 
-void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex)
+int32 FSubstrateTranslatorData::InitializeMaterial(const FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, int32 ExpressionPreviewOutputIndex)
 {
 	EShaderPlatform Platform = GetShaderPlatform();
 	bSubstrateEnabled = Substrate::IsSubstrateEnabled();
@@ -1696,7 +1645,6 @@ void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialS
 	if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
 	{
 		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
-		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
 		{
 			// Gather input for custom output
@@ -1756,6 +1704,19 @@ void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialS
 				}
 			}
 		}
+	}
+
+	return FrontMaterialOutputIndex;
+}
+
+void FSubstrateTranslatorData::ProcessSubstrateTreeAndTopology(struct FMaterialShadingModelField& InMaterialShadingModels, UMaterialExpression* ExpressionToPreview, bool& bDoClearFunctionStack, int32 ExpressionPreviewOutputIndex)
+{
+	const int32 FrontMaterialOutputIndex = InitializeMaterial(InMaterialShadingModels, ExpressionToPreview, ExpressionPreviewOutputIndex);
+
+	if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
+	{
+		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
+		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
 
 		for (uint32 SubstrateCompilationContextIndex = 0; SubstrateCompilationContextIndex < ESubstrateCompilationContext::SCC_MAX; ++SubstrateCompilationContextIndex)
 		{
@@ -2145,7 +2106,7 @@ bool FSubstrateTranslatorData::GenerateSubstrateTreeHLSLCode(bool bSubstrateFron
 				{
 					SubstrateCtx.FinalUsedSharedLocalBasesCount = 0;
 					uint8 RequestedSharedLocalBasesCount = 0;
-					SubstrateCtx.SubstrateEvaluateSharedLocalBases(RequestedSharedLocalBasesCount, nullptr, nullptr);// CompilerNew);
+					SubstrateCtx.SubstrateEvaluateSharedLocalBases(RequestedSharedLocalBasesCount, nullptr);
 					if (RequestedSharedLocalBasesCount > SUBSTRATE_MAX_SHAREDLOCALBASES_REGISTERS)
 					{
 						Errorf(FString::Printf(TEXT(" %s [%s]: Substrate - Material has more unique normal/tangent basis than the allowed limit %d/%d."), *GetAssetName(), *GetAssetPath(), RequestedSharedLocalBasesCount, SUBSTRATE_MAX_SHAREDLOCALBASES_REGISTERS));
@@ -2205,25 +2166,13 @@ void FSubstrateTranslatorData::GeneratePixelMemberDeclarationHLSLCode(FString& O
 
 void FSubstrateTranslatorData::GeneratePixelInputInitializerHLSLCode(FString& OutHLSLCode)
 {
-	if (CompilerNewModule)
+	// The new translator initializes the front materials from its custom outputs, see SubstrateTranslation.cpp.
+	check(CompilerLegacy);
+	if (!FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks.IsEmpty())
 	{
-		OutHLSLCode += FString::Printf(TEXT("\tPixelMaterialInputs.FrontMaterial = Parameters.SubstrateFrontMaterial0;\n"));
 		OutHLSLCode += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
-		OutHLSLCode += FString::Printf(TEXT("\tPixelMaterialInputs.FullySimplifiedFrontMaterial = Parameters.SubstrateFrontMaterialFullySimplified0;\n"));
+		OutHLSLCode += FString::Printf(TEXT("\tPixelMaterialInputs.FullySimplifiedFrontMaterial = %s;\n"), *FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks);
 		OutHLSLCode += FString::Printf(TEXT("\t#endif\n"));
-	}
-	else if (CompilerLegacy)
-	{
-		if (!FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks.IsEmpty())
-		{
-			OutHLSLCode += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
-			OutHLSLCode += FString::Printf(TEXT("\tPixelMaterialInputs.FullySimplifiedFrontMaterial = %s;\n"), *FullySimplifiedSubstrateFrontMaterialTranslatedCodeChunks);
-			OutHLSLCode += FString::Printf(TEXT("\t#endif\n"));
-		}
-	}
-	else
-	{
-		check(false);
 	}
 }
 
@@ -2235,17 +2184,6 @@ void FSubstrateTranslatorData::GeneratePixelNormalInitializerHLSLCode(FString& O
 		if (SubstrateCtx.CodeChunkToSubstrateSharedLocalBasis.Num() > 0)
 		{
 			OutHLSLCode += SubstrateCtx.SubstratePixelNormalInitializerValues;
-		}
-	}
-	if (CompilerNewModule)
-	{
-		if (bMaterialUsesRootNodeToSubstrateHiddenConversion)
-		{
-			// See bMaterialUsesRootNodeToSubstrateHiddenConversion from MaterialTranslator_MIR.cpp as to why we do that.
-			OutHLSLCode += FString::Printf(TEXT("\t#if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL == 1\n"));
-			OutHLSLCode += FString::Printf(TEXT("\tParameters.SharedLocalBasesFullySimplified = Parameters.SharedLocalBases;\n"));
-			OutHLSLCode += FString::Printf(TEXT("\tParameters.SubstrateTreeFullySimplified = Parameters.SubstrateTree;\n"));
-			OutHLSLCode += FString::Printf(TEXT("\t#endif\n"));
 		}
 	}
 }
@@ -2301,7 +2239,7 @@ void FSubstrateTranslatorData::GenerateMaterialCompilationOutputAndDefines(
 			SubstrateCtx.SubstratePixelNormalInitializerValues = FString::Printf(TEXT("\n\n\n\t// Substrate normal and tangent\n"));
 			SubstrateCtx.FinalUsedSharedLocalBasesCount = 0;
 			uint8 RequestedSharedLocalBasesCount = 0;
-			SubstrateCtx.SubstrateEvaluateSharedLocalBases(RequestedSharedLocalBasesCount, OutSubstrateDefines, nullptr);
+			SubstrateCtx.SubstrateEvaluateSharedLocalBases(RequestedSharedLocalBasesCount, OutSubstrateDefines);
 
 #if WITH_EDITOR
 			// Now write some feedback to the user, but only produce debug string if in editor
@@ -2539,19 +2477,11 @@ FSubstrateOperator& FSubstrateTranslatorData::SubstrateCompilationRegisterOperat
 
 FSubstrateOperator& FSubstrateTranslatorData::SubstrateGetDefaultBSDFOperator(FGuid MaterialExpressionGuid, UMaterialExpression* Parent)
 {
-	FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis;
-	if (CompilerLegacy)
-	{
-		int32 NormalCodeChunk = CompilerLegacy->VertexNormal();
-		const int32 NullTangentCodeChunk = INDEX_NONE;
-		NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(CompilerLegacy, NormalCodeChunk, NullTangentCodeChunk);
-	}
-	else
-	{
-		check(CompilerNew);
-		MIR::FValueRef NormalArg = CompilerNew->VertexNormal();
-		NewRegisteredSharedLocalBasis = CompilerNew->RegisterSubstrateSharedLocalBasis(&NormalArg, nullptr);
-	}
+	// Only the legacy translator builds the Substrate tree from the material expressions.
+	check(CompilerLegacy);
+	int32 NormalCodeChunk = CompilerLegacy->VertexNormal();
+	const int32 NullTangentCodeChunk = INDEX_NONE;
+	FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(CompilerLegacy, NormalCodeChunk, NullTangentCodeChunk);
 
 	FSubstrateOperator& SlabOperator = SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, SubstrateTreeStackGetPathUniqueId(), MaterialExpressionGuid, Parent, SubstrateTreeStackGetParentPathUniqueId());
 	SlabOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
@@ -2679,11 +2609,6 @@ void FSubstrateTranslatorData::SubstrateTreeStackPop()
 class FMaterialCompiler* FSubstrateTranslatorData::GetCompilerLegacy()
 {
 	return CompilerLegacy;
-}
-
-class FMaterialEmitter* FSubstrateTranslatorData::GetCompilerNew()
-{
-	return CompilerNew;
 }
 
 void FSubstrateTranslatorData::PushFunction(class FMaterialFunctionCompileState* FunctionState)

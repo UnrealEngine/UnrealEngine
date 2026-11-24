@@ -359,8 +359,6 @@ enum class EExternSimpleType : uint8
 	Double4,
 	Double3x3,
 	Double4x4,
-
-	SubstrateData,
 };
 
 // This simple extern definition covers the vast majority of use cases when you would like to implement

@@ -16,10 +16,6 @@
 struct FMaterialGraph;
 struct FMaterialModuleParams;
 struct FMaterialSubgraphContext;
-struct FSubstrateOperator;
-struct FSubstrateRegisteredSharedLocalBasis;
-namespace Substrate { struct FSubstrateTranslatorData; }
-namespace Substrate { enum ESubstrateCompilationContext : uint8; }
 class UMaterialAggregate;
 class UMaterialExpressionStaticBoolParameter;
 class UMaterialFunctionInterface;
@@ -97,7 +93,7 @@ struct FMaterialSubgraphOutputMapping
 // UMaterialExpression::Build() implementations receive it to lower their expression into MIR.
 //
 // Inputs, outputs and subgraph scopes resolve against the expression graph being built (see SetGraph()), which also
-// tells which expression, variant and Substrate position the current build is for.
+// tells which expression and variant the current build is for.
 class FMaterialEmitter : public MIR::FEmitter
 {
 public:
@@ -227,12 +223,6 @@ public:
 	// per variant, any other producer serves every variant with its default build.
 	[[nodiscard]] UE_API MIR::FValueRef TryInput(const FExpressionInput* Input, uint64 InVariant);
 
-	// TryInput for a SubstrateData input of a Substrate operator node. Substrate nodes are built once per operator
-	// position, so the operator names the position its child occupies (its FSubstrateOperator LeftIndex or RightIndex)
-	// and the producer is built for exactly that operator. Requires on-demand input resolution, the builder cannot know
-	// the child position when it pre-builds inputs.
-	UE_API MIR::FValueRef TrySubstrateInput(const FExpressionInput* Input, int32 ChildOperatorIndex);
-
 	// Retrieves the value flowing into given input, in the current variant like TryInput.
 	// If the value is missing, it returns the error value (see Error). In the compatibility mode only a disconnected
 	// input is an error: a connected input with no value gives null, like the legacy translator propagating INDEX_NONE.
@@ -243,6 +233,9 @@ public:
 
 	// Returns whether the input leads to an expression, tracing through reroutes.
 	[[nodiscard]] UE_API bool IsInputConnected(const FExpressionInput* Input) const;
+
+	// Returns the expression being built, null at the material root scope.
+	UE_API const UMaterialExpression* GetCurrentExpression() const;
 
 	// Returns the variant the current expression is being built for, as chosen by the consumer that requested it (see
 	// TryInput). Zero is the default build. The meaning of other values is up to the expressions producing and consuming
@@ -359,7 +352,7 @@ public:
 
 	// State an expression keeps across builds, shared with the expressions referencing it (e.g. a loop and its loop
 	// iterations). It is per subgraph context, as an expression is built once per context it is instantiated in, but shared
-	// by the builds of an expression for different variants, requested outputs or Substrate positions.
+	// by the builds of an expression for different variants or requested outputs.
 	template <typename T>
 	using TExpressionStates = TMap<TPair<const UMaterialExpression*, const FMaterialSubgraphContext*>, T>;
 
@@ -401,8 +394,10 @@ public:
 
 	// Parameters belong to the parameter owner (e.g. a material layer) of the current subgraph.
 
-	// Emits a uniform reading the numeric parameter with the given name, DefaultConstant being its default value.
-	[[nodiscard]] UE_API MIR::FValueRef NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant);
+	// Emits a uniform reading the numeric parameter with the given name, DefaultConstant being its default value. The
+	// parameter is of the kind matching the type of the value (scalar, vector, double vector or static switch), unless
+	// ParameterType names another kind holding a value of that type.
+	[[nodiscard]] UE_API MIR::FValueRef NamedPrimitiveUniform(FName Name, MIR::FValueRef DefaultConstant, EMaterialParameterType ParameterType = EMaterialParameterType::None);
 
 	// Emits a texture uniform of the given texture type, which binds Texture unless the texture parameter with the
 	// given name is set. NAME_None when no parameter can override the texture.
@@ -627,6 +622,13 @@ public:
 	// Emits the tangent-to-world rotation matrix for the current pixel (float3x3).
 	UE_API MIR::FValueRef TangentToWorld();
 
+	// Transforms a vector, or a position when bIsPositionTransform is set, from one basis to another, like the Transform
+	// expressions do. A scalar in tangent space is taken as a height along the normal. Positions transformed to world space
+	// are double precision, everything else is float. PeriodicWorldTileSize and FirstPersonInterpolationAlpha are the
+	// optional inputs of the bases named after them.
+	UE_API MIR::FValueRef TransformVector(MIR::FValueRef Value, EMaterialCommonBasis SourceBasis, EMaterialCommonBasis DestBasis,
+		bool bIsPositionTransform, MIR::FValueRef PeriodicWorldTileSize = {}, MIR::FValueRef FirstPersonInterpolationAlpha = {});
+
 	// Emits the pre-view translation that converts absolute to camera-relative (translated) world space (float3).
 	UE_API MIR::FValueRef GetPreViewTranslation();
 
@@ -833,22 +835,12 @@ public:
 	// Returns the custom outputs emitted into Module, see FCustomOutputGroup::CustomOutputInstructionsBegin.
 	static UE_API TConstArrayView<FCustomOutput> GetCustomOutputs(const MIR::FModule& Module);
 
-	/*----------------------------------- Substrate ------------------------------------*/
-	
-	// Returns the Substrate operator the current expression is being built for, in the active compilation context.
-	// When the expression is not at a valid Substrate operator position, this reports a module level error and returns a scratch operator which the caller may safely read.
-	UE_API FSubstrateOperator& GetSubstrateOperator();
-
-	// Registers a Substrate shared local basis for the given normal and optional tangent, emitting them as custom
-	// outputs. The new translator has no generated code to deduplicate bases with, so each call allocates a new slot.
-	UE_API FSubstrateRegisteredSharedLocalBasis RegisterSubstrateSharedLocalBasis(MIR::FValueRef* NormalArg, MIR::FValueRef* TangentArg);
-
 	/*---------------------------------- Initialization --------------------------------*/
 
 	// Sets what the emitter emits for and declares the material entry points and the MaterialAttributes aggregate in the
 	// module, before any expression is built. Params must outlive the emitter. UserData is the sidecar data written by
 	// expression Build() implementations, read back by the module analysis.
-	UE_API void Initialize(const FMaterialModuleParams& Params, Substrate::FSubstrateTranslatorData& InSubstrateTranslatorData, MIR::FUserData& UserData);
+	UE_API void Initialize(const FMaterialModuleParams& Params, MIR::FUserData& UserData);
 
 	// Sets the expression graph inputs, outputs and subgraph scopes resolve against, null when none is being built.
 	UE_API void SetGraph(FMaterialGraph* InGraph);

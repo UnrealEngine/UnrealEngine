@@ -50,6 +50,5 @@ public:
 protected:
 	ERHIShadingPath::Type GetShadingPathToCompile(EShaderPlatform ShaderPlatform, ERHIFeatureLevel::Type FeatureLevel, EMaterialQualityLevel::Type MaterialQualityLevel);
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
-	FExpressionInput* GetEffectiveInputMIR(FMaterialEmitter& Emitter);
 #endif
 };

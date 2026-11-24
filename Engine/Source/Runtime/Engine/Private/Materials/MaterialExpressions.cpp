@@ -9400,36 +9400,15 @@ void UMaterialExpressionStaticSwitchParameter::GatherSubstrateMaterialInfo(FSubs
 	}
 }
 
-/**
- * Helper function for substrate topology traversal for expressions that need translator specific logic.
- * Dispatches to the caller-supplied member functions depending on whether we are using the legacy or new translator.
- */
-template<typename T>
-static FExpressionInput* GetEffectiveInputForSubstrateTopology(T& InExpression,	FSubstrateTranslatorDataInterface& InSubstrateTranslatorData, FExpressionInput* (T::*InLegacyFn)(FMaterialCompiler*), FExpressionInput* (T::*InNewFn)(FMaterialEmitter&))
-{
-	if (FMaterialCompiler* Compiler = InSubstrateTranslatorData.GetCompilerLegacy())
-	{
-		return (InExpression.*InLegacyFn)(Compiler);
-	}
-	else if (FMaterialEmitter* Emitter = InSubstrateTranslatorData.GetCompilerNew())
-	{
-		return (InExpression.*InNewFn)(*Emitter);
-	}
-	return nullptr;
-}
-
 FSubstrateOperator* UMaterialExpressionStaticSwitchParameter::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	const bool bEffectiveDynamicBranch = SubstrateTranslatorData.GetCompilerNew()
-		? SubstrateTranslatorData.GetCompilerNew()->IsStaticSwitchBranchDynamic(this)
-		: DynamicBranch != 0;
-	if (bEffectiveDynamicBranch)
+	if (DynamicBranch != 0)
 	{
 		SubstrateTranslatorData.Errorf(TEXT("Static Switch nodes processing Substrate data do not support dynamic branching. The compiler must know the topology when translating HLSL (different branches could have different topologies)."));
 		return nullptr;
 	}
 
-	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	FExpressionInput* EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
 	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
 		return nullptr;
@@ -9674,7 +9653,7 @@ void UMaterialExpressionStaticSwitch::GatherSubstrateMaterialInfo(FSubstrateMate
 
 FSubstrateOperator* UMaterialExpressionStaticSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	FExpressionInput* EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
 	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
 		return nullptr;
@@ -9868,7 +9847,7 @@ void UMaterialExpressionQualitySwitch::GatherSubstrateMaterialInfo(FSubstrateMat
 
 FSubstrateOperator* UMaterialExpressionQualitySwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	FExpressionInput* EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
 	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
 		return nullptr;
@@ -10666,7 +10645,7 @@ void UMaterialExpressionShadingPathSwitch::GatherSubstrateMaterialInfo(FSubstrat
 
 FSubstrateOperator* UMaterialExpressionShadingPathSwitch::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput* EffectiveInput = GetEffectiveInputForSubstrateTopology(*this, SubstrateTranslatorData, &ThisClass::GetEffectiveInput, &ThisClass::GetEffectiveInputMIR);
+	FExpressionInput* EffectiveInput = GetEffectiveInput(SubstrateTranslatorData.GetCompilerLegacy());
 	if (!EffectiveInput || !EffectiveInput->Expression)
 	{
 		return nullptr;
@@ -17739,11 +17718,6 @@ FExpressionInput* UMaterialExpressionFunctionInput::AddNewEffectivePreviewDuring
 {
 	PushEffectivePreviewDuringCompile(new FExpressionInput(InEffectivePreview));
 	return EffectivePreviewDuringCompile.Last();
-}
-
-FExpressionInput const* UMaterialExpressionFunctionInput::GetCurrentEffectivePreviewDuringCompile() const
-{
-	return EffectivePreviewDuringCompile.IsEmpty() ? nullptr : EffectivePreviewDuringCompile.Last();
 }
 
 void UMaterialExpressionFunctionInput::PushEffectivePreviewDuringCompile(FExpressionInput* InEffectivePreview)

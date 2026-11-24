@@ -1301,9 +1301,9 @@ namespace UE::MIRLoopTests
 			return Em.Select(Condition, Result, Float(Em, 0.0f));
 		}, {}, TEXT("used outside of the block defining it") });
 
-		Cases.Add({ TEXT("SubstrateIterationValue"), [](FTestEmitter& Em)
+		Cases.Add({ TEXT("TextureIterationValue"), [](FTestEmitter& Em)
 		{
-			const FValueRef Loop = Em.LoopIterationValue(MIR::FType::MakeSubstrateData());
+			const FValueRef Loop = Em.LoopIterationValue(MIR::FType::MakeTexture2D());
 			return Em.Loop(Loop, Float(Em, 0.0f), Int(Em, 2), Loop);
 		}, {}, TEXT("Expected a primitive, an aggregate or a tuple") });
 

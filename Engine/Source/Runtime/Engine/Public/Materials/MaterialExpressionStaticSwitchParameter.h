@@ -44,6 +44,5 @@ public:
 #if WITH_EDITOR
 protected:
 	FExpressionInput* GetEffectiveInput(class FMaterialCompiler* Compiler);
-	FExpressionInput* GetEffectiveInputMIR(FMaterialEmitter& Emitter);
 #endif
 };

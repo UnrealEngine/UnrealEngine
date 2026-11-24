@@ -28,7 +28,6 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionNamedReroute.h"
 #include "Materials/MaterialExpressionSingleLayerWaterMaterialOutput.h"
-#include "Materials/MaterialExpressionSubstrate.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialInsights.h"
@@ -36,7 +35,6 @@
 #include "Materials/MaterialSharedPrivate.h"
 #include "Materials/MaterialSourceTemplate.h"
 #include "Materials/MaterialToMIRVirtualTexture.h"
-#include "Materials/SubstrateTranslatorCommon.h"
 #include "Materials/Translation/MaterialEmitter.h"
 #include "Materials/Translation/MaterialFrontend.h"
 #include "Materials/Translation/MaterialGraph.h"
@@ -119,27 +117,6 @@ void InitializeBuild(FTranslation& T)
 	}
 }
 
-// Initializes the Substrate translator data and processes the Substrate tree topology of the material.
-static void InitializeSubstrate(FTranslation& T)
-{
-
-	// Setup Substrate translator data to process the Substrate tree and simplification.
-	// SUBSTRATE_TODO: forward the FSubstrateCompilationConfig of the compilation step to make the Substrate tab simplification preview work.
-	T.SubstrateTranslatorData.Initialize(T.Params.MaterialInterface, T.ModuleData.CompilationOutput, nullptr, &T.Emitter, T.Module);
-
-	// A material getting its shading models from its expressions uses all the declared ones, unfiltered: the material
-	// rebuilds its ShadingModels field from the shading models of its graphs.
-	// SUBSTRATE_TODO It would be better to use FMaterialModuleData::ShadingModelsFromCompilation gathered from the graph using static evaluation/switches but it is evaluated later.
-	FMaterialShadingModelField MaterialShadingModels = !T.Params.PreviewExpression && T.Params.bIsShadingModelFromMaterialExpression
-		? T.Params.ShadingModels
-		: T.Params.GetPlatformShadingModels();
-
-	bool bDoClearFunctionStack = false;
-	T.SubstrateTranslatorData.ProcessSubstrateTreeAndTopology(MaterialShadingModels, T.Params.PreviewExpression, bDoClearFunctionStack, T.Params.PreviewOutputIndex);
-
-	T.bPreviewRootsSubstrateTree = T.PreviewInput.IsConnected() && T.SubstrateTranslatorData.FrontMaterialExpr == T.PreviewInput.Expression;
-}
-
 // Maps a material property to its source expression input, honoring preview expression overrides.
 static bool GetExpressionInputDescription(FTranslation& T, EMaterialProperty Property, FMaterialInputDescription& Input)
 {
@@ -147,14 +124,6 @@ static bool GetExpressionInputDescription(FTranslation& T, EMaterialProperty Pro
 	{
 		Input.Type = UE::Shader::EValueType::Float3;
 		Input.Input = &T.PreviewInput;
-		return true;
-	}
-	else if (Property == MP_FrontMaterial && T.bPreviewRootsSubstrateTree)
-	{
-		// The previewed SubstrateData-typed node is the root of the Substrate tree.
-		Input.Type = UE::Shader::EValueType::Struct;
-		Input.Input = &T.PreviewInput;
-		Input.bUseConstant = false;
 		return true;
 	}
 	else
@@ -303,74 +272,34 @@ static bool BuildMaterialExpressionsToIRGraph(FTranslation& T)
 	return T.Module->IsValid();
 }
 
-// Names of the custom outputs the Substrate front material is evaluated through.
-constexpr FStringView SubstrateFrontMaterialName = TEXTVIEW("SubstrateFrontMaterial");
-constexpr FStringView SubstrateFrontMaterialFullySimplifiedName = TEXTVIEW("SubstrateFrontMaterialFullySimplified");
-
-// Now that we have generated the IR for the front material output, we store it on a custom output used explicitly later in materials.
-// We also generate the IR for the fully simplified version of the front material output by building the Substrate tree again at
-// the root position of the SCC_FullySimplified context, which keys every Substrate node separately from its SCC_Default build.
-// Then a material shader can decide to use the normal of fully simplified materials based on SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL from this single translated shader file.
-static bool BuildSubstrateFrontMaterialOutput(FTranslation& T)
+// Builds the expressions the given inputs, read from the material root scope, depend on.
+static void BuildRootInputs(FTranslation& T, TConstArrayView<const FExpressionInput*> Inputs)
 {
-
-	// Emissions in this step are synthesized by the translator; attribute them at root.
-	T.Graph->ResetToRootScope();
-
-	// Helper to retrieve the resolved FrontMaterial IR value via RequestInputValue, which can resolve through subgraph expressions.
-	// Requested from the root scope, a SubstrateData producer resolves to the root operator of the given compilation context.
-	//
-	// Use the same two-pass treatment as the main build loop in BuildMaterialExpressionsToIRGraph, because subgraph
-	// declarations can register subgraph contexts that change how the input resolves. Drain and re-request until it settles.
-	auto GetFrontMaterialValue = [&T](Substrate::ESubstrateCompilationContext CompilationContext) -> MIR::FValue*
+	// Requesting an input queues the expressions it depends on. Building them can declare subgraphs or break loops (see
+	// TryBreakLoop), which changes how the inputs resolve, so request them again until every one has its value.
+	bool bPending;
+	do
 	{
-		FMaterialInputDescription FrontMaterialInputDesc;
-		GetExpressionInputDescription(T, MP_FrontMaterial, FrontMaterialInputDesc);
+		const int32 NumPerOutputExpressions = T.Graph->PerOutputExpressions.Num();
 
-		T.SubstrateTranslatorData.CurrentSubstrateCompilationContext = CompilationContext;
 		T.Graph->ResetToRootScope();
-		TOptional<MIR::FValue*> ValueOpt = T.Graph->RequestInputValue(FrontMaterialInputDesc.Input);
-
-		while (!ValueOpt.IsSet() && T.Module->IsValid() && !T.Graph->ExpressionStack.IsEmpty())
+		bPending = false;
+		for (const FExpressionInput* Input : Inputs)
 		{
-			// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
-			// FMaterialEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
-			BuildExpressionStack(T);
-
-			T.SubstrateTranslatorData.CurrentSubstrateCompilationContext = CompilationContext;
-			T.Graph->ResetToRootScope();
-			ValueOpt = T.Graph->RequestInputValue(FrontMaterialInputDesc.Input);
+			bPending |= !T.Graph->RequestInputValue(Input).IsSet();
 		}
+		const bool bQueued = !T.Graph->ExpressionStack.IsEmpty();
 
-		return ValueOpt.IsSet() ? ValueOpt.GetValue() : nullptr;
-	};
+		// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
+		// FMaterialEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
+		BuildExpressionStack(T);
 
-	if (T.SubstrateTranslatorData.FrontMaterialExpr)
-	{
-		MIR::FValueRef SubstrateFrontMaterial = MIR::FValueRef(GetFrontMaterialValue(Substrate::ESubstrateCompilationContext::SCC_Default));
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &SubstrateFrontMaterial, 1 }, EMaterialOutputFrequency::PerPixel);
-
-		MIR::FValueRef SubstrateFullySimplified = MIR::FValueRef(GetFrontMaterialValue(Substrate::ESubstrateCompilationContext::SCC_FullySimplified));
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &SubstrateFullySimplified, 1 }, EMaterialOutputFrequency::PerPixel);
-
-		T.SubstrateTranslatorData.CurrentSubstrateCompilationContext = Substrate::ESubstrateCompilationContext::SCC_Default;
-		T.Graph->ResetToRootScope();
+		bPending &= bQueued || NumPerOutputExpressions != T.Graph->PerOutputExpressions.Num();
 	}
+	while (bPending && T.Module->IsValid());
 
-	// SubstrateFrontMaterial must always be registered when Substrate is enabled.
-	// Because GeneratePixelInputInitializerHLSLCode() unconditionally references it.
-	// Fall back to a default slab when no FrontMaterial or hidden conversion provided one.
-	// Numeric previews bypass hidden conversion and need the same fallback.
-	if (T.SubstrateTranslatorData.bSubstrateEnabled
-		&& !T.SubstrateTranslatorData.FrontMaterialExpr
-		&& (!T.SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion || T.PreviewInput.IsConnected()))
-	{
-		MIR::FValueRef DefaultSlab = T.Emitter.SubstrateDefaultSlab();
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &DefaultSlab, 1 }, EMaterialOutputFrequency::PerPixel);
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &DefaultSlab, 1 }, EMaterialOutputFrequency::PerPixel);
-	}
-
-	return T.Module->IsValid();
+	// Building leaves the emitter in the scope of the last-built expression.
+	T.Graph->ResetToRootScope();
 }
 
 // Emits the deferred MaterialCache outputs at root scope.
@@ -627,159 +556,6 @@ static MIR::FValue* BuildBakedPropertyValue(FTranslation& T, EMaterialProperty P
 	}
 }
 
-// Synthesizes a Substrate slab for non-Substrate materials by converting legacy root properties.
-// MaterialAttributesValue is the built MP_MaterialAttributes aggregate when the material has
-// bUseMaterialAttributes set, taking precedence over the root property pins in that case.
-static MIR::FValue* BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(FTranslation& T, MIR::FValue* MaterialAttributesValue)
-{
-
-	MIR::FValue* FrontMaterialPropertyValue = T.Emitter.SubstrateDefaultSlab();
-
-	{
-		UMaterialInterface* MaterialInterface = T.SubstrateTranslatorData.GetMaterialInterface();
-		UMaterial* BaseMaterial = MaterialInterface ? MaterialInterface->GetMaterial() : nullptr;
-		UMaterialEditorOnlyData* EditorOnlyData = BaseMaterial ? BaseMaterial->GetEditorOnlyData() : nullptr;
-		const EMaterialDomain Domain = T.Params.MaterialDomain;
-
-		// Queue connected root-node inputs and drive the build loop to completion before the BuildCommon calls below read them.
-		// PushRootExpressionDependencies() treats a hidden converted material as Substrate (FrontMaterial is the only "active" property).
-		// Breaking a loop (see TryBreakLoop) restarts the traversal and drops the queued inputs, so queue them again.
-		auto BuildInputDependencies = [&T](TConstArrayView<FExpressionInput*> Inputs)
-		{
-			int32 NumPerOutputExpressions;
-			do
-			{
-				NumPerOutputExpressions = T.Graph->PerOutputExpressions.Num();
-				for (FExpressionInput* Input : Inputs)
-				{
-					if (Input && Input->GetTracedInput().Expression)
-					{
-						T.Graph->RequestInputValue(Input);
-					}
-				}
-
-				// Drain fully.  Exiting early on error can trigger the check(bExpressionRequestsInputsOnDemand) assert in
-				// FMaterialEmitter::TryInput, producing a fatal crash instead of reporting encountered errors normally.
-				BuildExpressionStack(T);
-
-				// Building leaves the emitter in the scope of the last-built expression, which can be part of a subgraph
-				// context.  The BuildCommon calls below assume root material scope, so restore it before those run.
-				// They also resolve their operator through the emitter, so the synthesised root operator becomes the active position.
-				T.Graph->ResetToRootScope();
-				T.Graph->EnterSubstrateRoot(Substrate::ESubstrateCompilationContext::SCC_Default);
-			}
-			while (NumPerOutputExpressions != T.Graph->PerOutputExpressions.Num());
-		};
-
-		T.Graph->EnterSubstrateRoot(Substrate::ESubstrateCompilationContext::SCC_Default);
-
-		if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
-		{
-			// Legacy material authored via a MaterialAttributes graph (Make/Set Material Attributes).  Convert the
-			// aggregate's legacy attributes into a Substrate slab.
-			USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
-			const bool bHasSSS = SSSProfile != nullptr;
-
-			// Water inputs are Substrate-only pins (unconnected on a legacy material); pre-build them in case they
-			// are wired, mirroring the MD_Surface path below.  The MaterialAttributes aggregate itself was already
-			// built in BuildMaterialExpressionsToIRGraph.
-			BuildInputDependencies({
-				T.SubstrateTranslatorData.GetWaterScatteringCoefficients(),
-				T.SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
-				T.SubstrateTranslatorData.GetWaterPhaseG(),
-				T.SubstrateTranslatorData.GetColorScaleBehindWater(),
-			});
-
-			if (MaterialAttributesValue)
-			{
-				FrontMaterialPropertyValue = UMaterialExpressionSubstrateConvertMaterialAttributes::BuildCommon(
-					T.Emitter, BaseMaterial, MIR::FValueRef(MaterialAttributesValue),
-					MaterialInterface->GetShadingModels().GetFirstShadingModel(),
-					*T.SubstrateTranslatorData.GetWaterScatteringCoefficients(),
-					*T.SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
-					*T.SubstrateTranslatorData.GetWaterPhaseG(),
-					*T.SubstrateTranslatorData.GetColorScaleBehindWater(),
-					bHasSSS, SSSProfile);
-			}
-		}
-		else if (BaseMaterial && (Domain == MD_Surface || Domain == MD_RuntimeVirtualTexture || Domain == MD_DeferredDecal) && EditorOnlyData)
-		{
-			USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
-			const bool bHasSSS = SSSProfile != nullptr;
-			const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
-
-			BuildInputDependencies({
-				&EditorOnlyData->BaseColor, &EditorOnlyData->Specular, &EditorOnlyData->Metallic, &EditorOnlyData->Roughness,
-				&EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity, &EditorOnlyData->SubsurfaceColor,
-				&EditorOnlyData->ClearCoat, &EditorOnlyData->ClearCoatRoughness,
-				&EditorOnlyData->ShadingModelFromMaterialExpression,
-				&EditorOnlyData->Anisotropy, &EditorOnlyData->Normal, &EditorOnlyData->Tangent,
-				T.SubstrateTranslatorData.GetThinTranslucentTransmittanceColor(),
-				T.SubstrateTranslatorData.GetThinTranslucentSurfaceCoverage(),
-				T.SubstrateTranslatorData.GetWaterScatteringCoefficients(),
-				T.SubstrateTranslatorData.GetWaterAbsorptionCoefficients(),
-				T.SubstrateTranslatorData.GetWaterPhaseG(),
-				T.SubstrateTranslatorData.GetColorScaleBehindWater(),
-				T.SubstrateTranslatorData.GetClearCoatNormal(),
-				T.SubstrateTranslatorData.GetCustomTangent(),
-			});
-
-			FrontMaterialPropertyValue = UMaterialExpressionSubstrateShadingModels::BuildCommon(T.Emitter, BaseMaterial,
-				EditorOnlyData->BaseColor, EditorOnlyData->Specular, EditorOnlyData->Metallic, EditorOnlyData->Roughness, EditorOnlyData->EmissiveColor,
-				EditorOnlyData->Opacity, EditorOnlyData->SubsurfaceColor, EditorOnlyData->ClearCoat, EditorOnlyData->ClearCoatRoughness,
-				EditorOnlyData->ShadingModelFromMaterialExpression, MaterialInterface->GetShadingModels().GetFirstShadingModel(),
-				*T.SubstrateTranslatorData.GetThinTranslucentTransmittanceColor(), *T.SubstrateTranslatorData.GetThinTranslucentSurfaceCoverage(),
-				*T.SubstrateTranslatorData.GetWaterScatteringCoefficients(), *T.SubstrateTranslatorData.GetWaterAbsorptionCoefficients(), *T.SubstrateTranslatorData.GetWaterPhaseG(), *T.SubstrateTranslatorData.GetColorScaleBehindWater(),
-				bHasAnisotropy, EditorOnlyData->Anisotropy,
-				EditorOnlyData->Normal, EditorOnlyData->Tangent,
-				*T.SubstrateTranslatorData.GetClearCoatNormal(), *T.SubstrateTranslatorData.GetCustomTangent(),
-				bHasSSS, SSSProfile,
-				EditorOnlyData);
-		}
-		else if (BaseMaterial && Domain == MD_Volume && EditorOnlyData)
-		{
-			BuildInputDependencies({ &EditorOnlyData->BaseColor, &EditorOnlyData->SubsurfaceColor, &EditorOnlyData->EmissiveColor, &EditorOnlyData->AmbientOcclusion });
-			FrontMaterialPropertyValue = UMaterialExpressionSubstrateVolumetricFogCloudBSDF::BuildCommon(T.Emitter,
-				EditorOnlyData->BaseColor,
-				EditorOnlyData->SubsurfaceColor,
-				EditorOnlyData->EmissiveColor,
-				EditorOnlyData->AmbientOcclusion,
-				MaterialInterface->GetShadingModels().HasOnlyShadingModel(MSM_Unlit),
-				EditorOnlyData);
-		}
-		else if (BaseMaterial && Domain == MD_LightFunction && EditorOnlyData)
-		{
-			BuildInputDependencies({ &EditorOnlyData->EmissiveColor });
-			FrontMaterialPropertyValue = UMaterialExpressionSubstrateLightFunction::BuildCommon(T.Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData);
-		}
-		else if (BaseMaterial && Domain == MD_PostProcess && EditorOnlyData)
-		{
-			BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
-			FrontMaterialPropertyValue = UMaterialExpressionSubstratePostProcess::BuildCommon(T.Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
-		}
-		else if (BaseMaterial && Domain == MD_UI && EditorOnlyData)
-		{
-			BuildInputDependencies({ &EditorOnlyData->EmissiveColor, &EditorOnlyData->Opacity });
-			FrontMaterialPropertyValue = UMaterialExpressionSubstrateUI::BuildCommon(T.Emitter, EditorOnlyData->EmissiveColor, EditorOnlyData->Opacity, EditorOnlyData);
-		}
-		else if (BaseMaterial)
-		{
-			return T.Emitter.Error(TEXT("Substrate could not compile the material."));
-		}
-		// else: MaterialInterface is null (e.g. a material function preview). Fall through to the default slab below.
-
-
-		// When we are running hidden conversion (bMaterialUsesRootNodeToSubstrateHiddenConversion),
-		// We know that we will only ever have a single BSDF and shared local bases. So simply use the same non-fully-simplified as the fully-simplified version of the material too.
-		MIR::FValueRef PropertyValueRef = MIR::FValueRef(FrontMaterialPropertyValue);
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialFullySimplifiedName, { &PropertyValueRef, 1 }, EMaterialOutputFrequency::PerPixel);
-		T.Emitter.SetCustomOutputs(SubstrateFrontMaterialName, { &PropertyValueRef, 1 }, EMaterialOutputFrequency::PerPixel);
-		// We also copy the copy the shared local bases structure from within GeneratePixelInputInitializerHLSLCode.
-	}
-
-	return FrontMaterialPropertyValue;
-}
-
 // Emit SetCustomOutputs for custom attributes set on the root MaterialAttributes value.
 // Groups already registered by dedicated UMaterialExpression*CustomOutput nodes take precedence.
 // Sibling slots in a touched group are guaranteed non-null by UMaterialExpressionSetMaterialAttributes::Build,
@@ -930,6 +706,23 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 	// The declared models narrowed to what this platform actually compiles.
 	const FMaterialShadingModelField PlatformShadingModels = T.Params.GetPlatformShadingModels();
 
+	// The front material of a material translating with Substrate is its Substrate tree, which reads its own inputs.
+	TArray<const FExpressionInput*> SubstrateInputs;
+	GetSubstrateFrontMaterialInputs(T.Emitter, SubstrateInputs);
+	BuildRootInputs(T, SubstrateInputs);
+	if (!T.Module->IsValid())
+	{
+		return false;
+	}
+
+	// Emitted once no expression is left to build, as building one can register MaterialCache data.
+	if (!EmitMaterialCacheOutputs(T))
+	{
+		return false;
+	}
+
+	MIR::FValue* const SubstrateFrontMaterial = EmitSubstrateFrontMaterial(T.Emitter, MaterialAttributesValue);
+
 	for (EMaterialProperty Property : MaterialAttributesAggregate::GetMaterialProperties())
 	{
 		// Skip CustomizedUV slots that aren't enabled as there is no output to emit for these.
@@ -963,12 +756,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			// The node preview value supersedes the aggregate's emissive slot when a preview is active.
 			if (MaterialAttributesValue && !(Property == MP_EmissiveColor && T.PreviewInput.IsConnected()))
 			{
-				// For Substrate hidden conversion (legacy materials), the aggregate's FrontMaterial slot is an empty default.
-				// Leave PropertyValue null so BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion fills it in below.
-				if (!(Property == MP_FrontMaterial && T.SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion))
-				{
-					PropertyValue = T.Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
-				}
+				PropertyValue = T.Emitter.Subscript(MaterialAttributesValue, MaterialAttributesAggregate::MaterialPropertyToAttributeIndex(Property));
 			}
 			else
 			{
@@ -988,6 +776,10 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 		{
 			PropertyValue = BakedPropertyValue;
 		}
+		else if (Property == MP_FrontMaterial && SubstrateFrontMaterial)
+		{
+			PropertyValue = SubstrateFrontMaterial;
+		}
 		else if (Property == MP_ShadingModel && (!T.Params.bIsShadingModelFromMaterialExpression || T.PreviewInput.IsConnected()))
 		{
 			// Don't use shading model coming from expressions if the material states a shading model explicitly, intead of setting it "FromMaterialExpression".
@@ -1001,9 +793,9 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			// If this property is the emissive color and we're previewing the material, apply gamma correction to the previewed value.
 			if (Property == MP_EmissiveColor && T.PreviewInput.IsConnected())
 			{
-				if (PropertyValue->Type.IsSubstrateData())
+				if (IsSubstrateData(PropertyValue->Type))
 				{
-					PropertyValue = T.Emitter.Extern<MIR::FExternSimpleHLSL>({ MIR::EExternSimpleType::Float3, TEXT("$0.PreviewColor") }, MIR::FValueRef(PropertyValue));
+					PropertyValue = EmitSubstratePreviewColor(T.Emitter);
 				}
 
 				MIR::FValue* Zero = T.Emitter.ConstantZero(MIR::EScalarKind::Float);
@@ -1036,7 +828,7 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			else if (Property == MP_FrontMaterial)
 			{
 				// FrontMaterial must receive a SubstrateData value.
-				if (!PropertyValue->Type.IsSubstrateData())
+				if (!IsSubstrateData(PropertyValue->Type))
 				{
 					PropertyValue = T.Emitter.Error(PropertyValue, TEXT("FrontMaterial must receive a SubstrateData value. Connect a Substrate BSDF node to this input."));
 				}
@@ -1054,20 +846,6 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 			// does not default to (0,0) (as it should) but to the uncustomized texture coordinate. If we find a customized UV
 			// attribute with no value, simply don't emit it entirely. This will default to the default texture coordinates.
 			continue;
-		}
-		else if (Property == MP_FrontMaterial && T.PreviewInput.IsConnected())
-		{
-			// Node previews display through the Substrate material-preview export, which overrides the
-			// output with the emissive channel, so the front material is a null Substrate material like
-			// in the legacy translator's preview resource.
-			PropertyValue = T.Emitter.SubstrateDefaultSlab();
-		}
-		else if (Property == MP_FrontMaterial && PropertyValue == nullptr && T.SubstrateTranslatorData.bMaterialUsesRootNodeToSubstrateHiddenConversion)
-		{
-			// Under Substrate hidden conversion, the material is legacy, so the aggregate's FrontMaterial slot is an empty
-			// default, and the front material should be constructed from the root material outputs (or material attributes
-			// will have been provided if bUseMaterialAttributes is set on the material).
-			PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion(T, MaterialAttributesValue);
 		}
 		else if (bIsPropertyActive && (Property != MP_Normal || T.Emitter.GetBaseMaterial()->bTangentSpaceNormal) && InputDesc.bUseConstant && UE::MaterialTranslatorUtils::IsValidPropertyForInlineConst(Property))
 		{
@@ -1167,32 +945,21 @@ static bool EmitSetMaterialPropertyInstructions(FTranslation& T)
 static bool BuildMaterialModule(FTranslation& T)
 {
 	T.Emitter.Frontend = &T.Frontend;
-	T.Emitter.Initialize(T.Params, T.SubstrateTranslatorData, T.BuildUserData);
+	T.Emitter.Initialize(T.Params, T.BuildUserData);
 
 	FMemMark MemMark { FMemStack::Get() };
-	T.Graph.Emplace(T.Emitter, T.Frontend, T.SubstrateTranslatorData, T.Params.bBreakLoopsPerOutput);
+	T.Graph.Emplace(T.Emitter, T.Frontend, T.Params.bBreakLoopsPerOutput);
 	T.Emitter.SetGraph(&T.Graph.GetValue());
 	ON_SCOPE_EXIT
 	{
 		T.Emitter.SetCurrentSource(nullptr);
 		T.Emitter.SetGraph(nullptr);
-		T.SubstrateTranslatorData.ClearMIREmitter();
 	};
 
 	InitializeBuild(T);
-	InitializeSubstrate(T);
+	InitializeSubstrateTranslation(T.Emitter, T.Params);
 
 	if (!BuildMaterialExpressionsToIRGraph(T))
-	{
-		return false;
-	}
-
-	if (!BuildSubstrateFrontMaterialOutput(T))
-	{
-		return false;
-	}
-
-	if (!EmitMaterialCacheOutputs(T))
 	{
 		return false;
 	}
@@ -1347,7 +1114,7 @@ static void FinishSetupMaterialCompilationOutput(FTranslation& T, const MIR::FMo
 	const bool bPixelDepthOffsetAllowed = AllowPixelDepthOffset(T.Params.ShaderPlatform) && T.Params.bAllowPixelDepthOffset;
 	CompilationOutput.bUsesPixelDepthOffset = bPixelDepthOffsetAllowed && MaterialPropertyHasNonZeroValue(T, MP_PixelDepthOffset);
 
-	T.SubstrateTranslatorData.EnableAnisotropy(CompilationOutput.bUsesAnisotropy);
+	UpdateSubstrateAnisotropy(T.BuildUserData, CompilationOutput.bUsesAnisotropy);
 
 	// Check if displacement is actually used (disable if it was left at the default, out-of-range negative sentinel).
 	// An unconnected pin resolves to the negative sentinel emitted by EmitMaterialAttributeDefaultValue, while any
@@ -1406,7 +1173,7 @@ static bool CompleteMaterialData(FTranslation& T, const MIR::FModuleAnalysisResu
 	}
 
 	// Generate specific code and define.
-	GenerateSubstrateMaterialCompilationOutputAndDefines(*T.Module, T.SubstrateTranslatorData, T.Params);
+	GenerateSubstrateMaterialCompilationOutputAndDefines(*T.Module, T.BuildUserData, T.Params);
 
 	// Validate environment defines
 	ValidateEnvironmentDefines(T);

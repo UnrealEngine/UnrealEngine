@@ -9,7 +9,6 @@
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
-#include "Engine/Texture.h"
 #include "Materials/StringTemplate.h" // @todo: StringTemplate.h is a generic utility and should be moved out of Materials
 #include "Shader/Preshader2.h"
 

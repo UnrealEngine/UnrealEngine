@@ -8,6 +8,7 @@
 #include "MaterialCompiler.h"
 #include "Materials/Material.h"
 #include "Materials/Translation/MaterialEmitter.h"
+#include "Materials/Translation/SubstrateTranslation.h"
 #include "MIR/MIRTypes.h"
 #include "LandscapeUtilsPrivate.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
@@ -147,10 +148,10 @@ MIR::FValueRef MulAdd(FMaterialEmitter& Em, const MIR::FType& InCommonType, cons
 
 		return Em.Aggregate(MaterialAggregate, {}, AttributeValues);
 	}
-	else if (InCommonType.IsSubstrateData())
+	else if (IsSubstrateData(InCommonType))
 	{
 		// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
-		return Em.SubstrateDefaultSlab();
+		return EmitSubstrateDefaultSlab(Em);
 	}	
 	else
 	{

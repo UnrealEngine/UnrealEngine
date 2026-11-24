@@ -77,7 +77,6 @@ static MIR::FType ToType(EExternSimpleType Id)
 		case EExternSimpleType::Double4:		return MIR::FType::MakePrimitive(EScalarKind::Double, 1, 4);
 		case EExternSimpleType::Double3x3:		return MIR::FType::MakePrimitive(EScalarKind::Double, 3, 3);
 		case EExternSimpleType::Double4x4:		return MIR::FType::MakePrimitive(EScalarKind::Double, 4, 4);
-		case EExternSimpleType::SubstrateData:	return MIR::FType::MakeSubstrateData();
 		default: UE_MIR_UNREACHABLE();
 	}
 }
