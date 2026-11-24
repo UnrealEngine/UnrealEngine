@@ -6,6 +6,7 @@ using System.Text;
 using EpicGames.Core;
 using EpicGames.UHT.Types;
 using EpicGames.UHT.Utils;
+using EpicGames.UHT.Verse.Utils;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -51,9 +52,43 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 	}
 
 	/// <inheritdoc/>
+	/// <remarks>Like VNI (FNativeInterfaceWriter::WriteCppTupleTypeStr), the C++ type is verse::tuple&lt;T0, T1, ...&gt;
+	/// where the elements use their C++ type as structure members (no TVal or TPtr wrapper and not passed by reference).</remarks>
 	public override bool TryFormatText(UhtVersePropertyTextType textType, Span<char> destination, out int charsWritten)
 	{
-		throw new NotImplementedException("tuple TryFormatText not implemented yet");
+		switch (textType)
+		{
+			case UhtVersePropertyTextType.CppType:
+				{
+					charsWritten = 0;
+					if (!destination.TryWrite($"verse::tuple<", out int scratchCharsWritten))
+					{
+						return false;
+					}
+					destination = destination[scratchCharsWritten..];
+					charsWritten += scratchCharsWritten;
+
+					for (int index = 0; index < _types.Count; index++)
+					{
+						if (!destination.TryWrite($"{(index != 0 ? ", " : "")}{_types[index].CppType}", out scratchCharsWritten))
+						{
+							return false;
+						}
+						destination = destination[scratchCharsWritten..];
+						charsWritten += scratchCharsWritten;
+					}
+
+					if (!destination.TryWrite($">", out scratchCharsWritten))
+					{
+						return false;
+					}
+					charsWritten += scratchCharsWritten;
+					return true;
+				}
+
+			default:
+				throw new NotImplementedException("Unexpected property text type");
+		}
 	}
 
 	/// <inheritdoc/>
