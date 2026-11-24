@@ -27,7 +27,6 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Modules/ModuleManager.h"
 #include "Framework/Application/SlateApplication.h"
-#include "StructUtils/InstancedStruct.h"
 #include "StructViewerModule.h"
 
 #define LOCTEXT_NAMESPACE "FUAFLayerStackWidget"
@@ -41,30 +40,7 @@ void SLayerStack::PrivateRegisterAttributes(FSlateAttributeInitializer&)
 
 bool FLayerProviderStructFilter::IsStructAllowed(const FStructViewerInitializationOptions&, const UScriptStruct* InStruct, TSharedRef<FStructViewerFilterFuncs>)
 {
-	if (InStruct == nullptr || BaseStruct == nullptr || InStruct == BaseStruct
-		|| !InStruct->IsChildOf(BaseStruct)
-		|| InStruct->HasMetaData(TEXT("Hidden")))
-	{
-		return false;
-	}
-	
-	if (InStruct->IsChildOf(FUAFLayerContentProviderBase::StaticStruct()))
-	{
-		TInstancedStruct<FUAFLayerContentProviderBase> ContentProvider;
-		ContentProvider.InitializeAsScriptStruct(InStruct);
-
-		return LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(ContentProvider.Get().GetSupportedLayers(), bIsBaseLayer);
-	}
-
-	if (InStruct->IsChildOf(FUAFLayerBlendProviderBase::StaticStruct()))
-	{
-		TInstancedStruct<FUAFLayerBlendProviderBase> BlendProvider;
-		BlendProvider.InitializeAsScriptStruct(InStruct);
-
-		return LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(BlendProvider.Get().GetSupportedLayers(), bIsBaseLayer);
-	}
-
-	return true;
+	return BaseStruct != nullptr && LayeringEditor::FUAFLayeringEditorUtils::IsProviderTypeOfferedOnLayer(InStruct, BaseStruct, bIsBaseLayer);
 }
 
 void SLayerStack::Construct(const FArguments& InArgs)

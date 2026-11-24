@@ -612,12 +612,6 @@ void UUAFLayerStack_EditorData::SetLayerContentProviderType(const TNonNullPtr<UU
 
 	TInstancedStruct<FUAFLayerContentProviderBase> ContentProvider;
 	ContentProvider.InitializeAsScriptStruct(NewType);
-
-	// The asset provider keeps a weak back-pointer to its owning layer; other providers don't need one.
-	if (FUAFLayerAssetProvider* AssetProvider = ContentProvider.GetMutablePtr<FUAFLayerAssetProvider>())
-	{
-		AssetProvider->SetOwningLayer(Layer);
-	}
 	Layer->SetLayerContentProvider(ContentProvider);
 
 	BroadcastLayerStackChanged(EAnimNextEditorDataNotifType::PropertyChanged);

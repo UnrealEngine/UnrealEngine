@@ -172,6 +172,7 @@ private:
 	
 	friend class UUAFLayerStackFactory;
 	friend class UUAFLayer;
+	friend class UUAFLayerStackEditingSubsystem;
 };
 
 #undef UE_API

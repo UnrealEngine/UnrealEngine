@@ -40,6 +40,7 @@ public class UAFLayeringUncookedOnly : ModuleRules
 				"RigVMDeveloper",
 				"UAFAnimGraph",
 				"UnrealEd",
+				"EditorSubsystem",
 				"EditorWidgets",
 				"EditorInteractiveToolsFramework",
 				"InteractiveToolsFramework", 
