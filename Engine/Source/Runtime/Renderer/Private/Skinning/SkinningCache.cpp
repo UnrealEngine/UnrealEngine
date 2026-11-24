@@ -235,6 +235,10 @@ void FSkinningCache::UpdatePrimitive(int32 PrimitiveIndex, const FPrimitiveDesc&
 		for (FPrimitiveLOD& LOD : EnumerateLODs(*AdoptedPrimitive))
 		{
 			LOD.bIsPoseReplaced = true;
+#if RHI_RAYTRACING
+			// The ray tracing uniform buffer holds the replaced vertex factory's buffers (e.g. a vertex color override).
+			LOD.bIsRayTracingSetupPending |= LOD.RayTracing.IsValid();
+#endif
 		}
 #if RHI_RAYTRACING
 		// The render data may have been re-initialized, so a failed reference pose gets another attempt.

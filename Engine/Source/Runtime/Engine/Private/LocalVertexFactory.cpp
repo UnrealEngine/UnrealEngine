@@ -229,21 +229,25 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 ) const
 {
 	FLocalVertexFactory const* LocalVertexFactory = static_cast<FLocalVertexFactory const*>(VertexFactory);
+
+	FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
+
 	if (LocalVertexFactory->IsGPUSkinPassThrough())
 	{
 		const FSkinnedGeometryVertexFactory* SkinnedGeometryVF = static_cast<const FSkinnedGeometryVertexFactory*>(LocalVertexFactory);
 		// Bind vertex streams.
 		SkinnedGeometryVF->GetOverrideVertexStreams(VertexStreams);
 
-		// Bind the vertex factory uniform buffer.
-		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
+		if (!VertexFactoryUniformBuffer)
+		{
+			VertexFactoryUniformBuffer = LocalVertexFactory->GetUniformBuffer();
+		}
+
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), VertexFactoryUniformBuffer);
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FSkinnedGeometryVertexFactoryLooseParameters>(), SkinnedGeometryVF->LooseParametersUniformBuffer);
 	}
 	else
 	{
-		// Decode VertexFactoryUserData as VertexFactoryUniformBuffer
-		FRHIUniformBuffer* VertexFactoryUniformBuffer = static_cast<FRHIUniformBuffer*>(BatchElement.VertexFactoryUserData);
-
 		FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
 			Scene,
 			View,
