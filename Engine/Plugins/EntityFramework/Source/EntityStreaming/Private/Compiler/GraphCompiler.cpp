@@ -16,6 +16,15 @@
 #include "TreeParser.h"
 #include "UObject/UObjectIterator.h"
 
+namespace UE::EntityStreaming::Private
+{
+	// Uses the full subpath: prefab children keep their archetype leaf names, so the leaf name alone repeats across instances.
+	static FGuid MakeEntityNodeGuid(const FSoftObjectPath& EntityPath)
+	{
+		return FGuid::NewDeterministicGuid(EntityPath.GetSubPathString());
+	}
+}
+
 FGraphCompiler::FGraphCompiler(FTopLevelAssetPath InWorld, const FParams& InParams)
 	: Timestamp(FDateTime::Now())
 	, World(InWorld)
@@ -334,7 +343,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodes(UWorld* InWorld)
 		const int32 EntityContainerNodeIndex = 
 			CellNodes.AddElement(
 			{
-				.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(EntityContainerDesc.EntityPath.GetSubPathString())),
+				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(EntityContainerDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = StreamingDistance,
 				.Entities = { { EntityContainerDesc.EntityPackage, EntityContainerDesc.EntityPath, EntityContainerDesc.Assets, StreamingDistance } },
@@ -383,7 +392,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 		{
 			const int32 SubNodeIndex = CellNodes.AddElement(
 			{
-				.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+				.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 				.bIsSpatial = false,
 				.StreamingDistance = ChildEntityStreamingDistance,
 				.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
@@ -413,7 +422,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 			{
 				const int32 SubNodeIndex = CellNodes.AddElement(
 				{
-					.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = false,
 					.StreamingDistance = ChildEntityStreamingDistance,
 					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
@@ -461,7 +470,7 @@ void FGraphCompiler::FFrontEnd::GenerateNodesInternal(const FNodeState& InParent
 			{
 				const int32 SubNodeIndex = CellNodes.AddElement(
 				{
-					.Guid = FGuid::NewDeterministicGuid(FPaths::GetExtension(ChildEntityDesc.EntityPath.GetSubPathString())),
+					.Guid = UE::EntityStreaming::Private::MakeEntityNodeGuid(ChildEntityDesc.EntityPath),
 					.bIsSpatial = true,
 					.StreamingDistance = ChildEntityStreamingDistance,
 					.Entities = { { ChildEntityDesc.EntityPackage, ChildEntityDesc.EntityPath, ChildEntityDesc.Assets, ChildEntityStreamingDistance } },
