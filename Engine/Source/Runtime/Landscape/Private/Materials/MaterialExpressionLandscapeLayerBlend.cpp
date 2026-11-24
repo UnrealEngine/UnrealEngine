@@ -12,6 +12,7 @@
 #include "Materials/MaterialExpressionShadingModel.h"
 #include "Materials/MIR/MIREmitter.h"
 #include "Materials/MIR/MIRTypes.h"
+#include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -23,16 +24,42 @@
 
 namespace UE::Landscape::Private
 {
-static TAutoConsoleVariable<bool> CVarUseLegacyLayerBlendMaterialExpressionBehavior(
+static TAutoConsoleVariable<int32> CVarUseLegacyLayerBlendMaterialExpressionBehavior(
 	TEXT("landscape.UseLegacyLayerBlendMaterialExpressionBehavior"),
-	false,
+	1,
 	TEXT("Enable in order to revert to the legacy behavior for the Landscape Layer Blend node, where the WeightBlended layers would not get normalized (only added), \n"
 		"assuming that they were normalized at the source data level, which is not always true (e.g. non-weight-blended layers). Also, in the new behavior, normalization \n"
 		"only occurs when the weight sum is above 1, allowing layer weights to be slowly increased when growing from 0 to 1 (instead of the final value going straight to 1). \n"
 		"Finally, in legacy mode, if the shading model is blended, it picks the last shading model for a layer whose weight is >= 0.5, while in non-legacy mode, the shading model \n"
-		"whose layer weight is >= 0.5 and superior to all other layers' weights is picked."),
+		"whose layer weight is >= 0.5 and superior to all other layers' weights is picked. \n"
+		"In legacy mode, Material Attributes are also blended against a zero base instead of against each attribute's default value, so that when all layer weights are 0, the output \n"
+		"is 0 (e.g. for specular, whose default value is 0.5), like in the non-Material Attributes path.\n"
+		" 0 - Force use the new behavior everywhere.\n"
+		" 1 - Let the user decide whether to use the new behavior (existing materials will keep on using the legacy behavior by default, new materials will use the new behavior by default).\n"
+		" >= 2 - Force use the legacy behavior everywhere.\n"),
 	ECVF_ReadOnly | ECVF_GeneralShaderChange);
+
+// Compiles a zero value of the material attribute's own value type. Returns INDEX_NONE for the value types that have no meaningful zero (shading model, substrate, material attributes).
+static int32 CompileZeroValue(FMaterialCompiler* InCompiler, const FGuid& InAttributeID)
+{
+	switch (FMaterialAttributeDefinitionMap::GetValueType(InAttributeID))
+	{
+	case MCT_Float:
+	case MCT_Float1: return InCompiler->Constant(0.0f);
+	case MCT_Float2: return InCompiler->Constant2(0.0f, 0.0f);
+	case MCT_Float3: return InCompiler->Constant3(0.0f, 0.0f, 0.0f);
+	case MCT_Float4: return InCompiler->Constant4(0.0f, 0.0f, 0.0f, 0.0f);
+	default: return INDEX_NONE;
 }
+}
+
+// Attributes blended against their default even in the legacy behavior : texture coordinates default to the vertex UVs, so zeroing them would invalidate all UVs
+static bool ShouldUseDefaultValueInLegacyBehavior(EMaterialProperty InProperty)
+{
+	return (InProperty >= MP_CustomizedUVs0) && (InProperty <= MP_CustomizedUVs7);
+}
+
+} // namespace UE::Landscape::Private
 
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -75,12 +102,38 @@ void UMaterialExpressionLandscapeLayerBlend::Serialize(FStructuredArchive::FReco
 	}
 }
 
+void UMaterialExpressionLandscapeLayerBlend::PostLoad()
+{
+	Super::PostLoad();
+
+	// If this is unset at load-time, that's because we're loading data that predates when LegacyBlendBehavior was introduced, so that means the material expression used the legaxy behavior then :
+	if (LegacyBlendBehavior == ELandscapeLayerBlendLegacyBehavior::Unset)
+	{
+		LegacyBlendBehavior = ELandscapeLayerBlendLegacyBehavior::UseLegacy;
+	}
+}
+
+void UMaterialExpressionLandscapeLayerBlend::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// If this is unset at save-time, that's because it's a material expression that is new (hasn't been loaded or copied from another landscape expression that did), so we want to default to the new behavior then :
+	//  This has to happen before the properties are serialized, hence PreSave and not Serialize :
+	if (LegacyBlendBehavior == ELandscapeLayerBlendLegacyBehavior::Unset)
+	{
+		LegacyBlendBehavior = ELandscapeLayerBlendLegacyBehavior::UseNew;
+	}
+}
+
 #if WITH_EDITOR
 
 TArrayView<FExpressionInput*> UMaterialExpressionLandscapeLayerBlend::GetInputsView()
 {
 	CachedInputs.Empty();
-	CachedInputs.Reserve(Layers.Num() * 2);
+	CachedInputs.Reserve(Layers.Num() * 2 + 1);
+
+	// The first input is reserved for DefaultInput
+	CachedInputs.Add(&DefaultInput);
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		CachedInputs.Add(&Layers[LayerIdx].LayerInput);
@@ -95,7 +148,13 @@ TArrayView<FExpressionInput*> UMaterialExpressionLandscapeLayerBlend::GetInputsV
 
 FExpressionInput* UMaterialExpressionLandscapeLayerBlend::GetInput(int32 InputIndex)
 {
-	int32 Idx = 0;
+	// The first input is reserved for DefaultInput
+	if (InputIndex == 0)
+	{
+		return &DefaultInput;
+	}
+
+	int32 Idx = 1;
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		if (InputIndex == Idx++)
@@ -116,7 +175,13 @@ FExpressionInput* UMaterialExpressionLandscapeLayerBlend::GetInput(int32 InputIn
 
 FName UMaterialExpressionLandscapeLayerBlend::GetInputName(int32 InputIndex) const
 {
-	int32 Idx = 0;
+	// The first input is reserved for DefaultInput
+	if (InputIndex == 0)
+	{
+		return TEXT("Default");
+	}
+
+	int32 Idx = 1;
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		if (InputIndex == Idx++)
@@ -136,12 +201,18 @@ FName UMaterialExpressionLandscapeLayerBlend::GetInputName(int32 InputIndex) con
 
 EMaterialValueType UMaterialExpressionLandscapeLayerBlend::GetInputValueType(int32 InputIndex)
 {
-	int32 Idx = 0;
+	// The first input is reserved for DefaultInput
+	if (InputIndex == 0)
+	{
+		return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes | MCT_ShadingModel); // can accept pretty much anything including MaterialAttributes
+	}
+
+	int32 Idx = 1;
 	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
 	{
 		if (InputIndex == Idx++)
 		{
-			return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes); // can accept pretty much anything including MaterialAttributes
+			return static_cast<EMaterialValueType>(MCT_Float | MCT_MaterialAttributes | MCT_ShadingModel); // can accept pretty much anything including MaterialAttributes
 		}
 		if (Layers[LayerIdx].BlendType == LB_HeightBlend)
 		{
@@ -164,13 +235,19 @@ bool UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes(int32 Ou
 			return true;
 		}
 	}
+
+	if (DefaultInput.Expression && DefaultInput.Expression->IsResultMaterialAttributes(DefaultInput.OutputIndex))
+	{
+		return true;
+	}
+
 	return false;
 }
 
 int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	// Support for the legacy behavior :
-	const bool bUseLegacyBehavior = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
+	const bool bUseLegacyBehavior = UseLegacyBlendBehavior();
 	bool bNeedsRenormalizeInLegacyBehavior = false;
 
 	int32 WeightSumCode = Compiler->Constant(0);
@@ -180,8 +257,8 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 
 	int32 MaxWeightCode = INDEX_NONE;
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Compiler->GetShaderPlatform());
-	
-	for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
+
+	for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
 	{
 		WeightCodes.Add(INDEX_NONE);
 
@@ -209,8 +286,8 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			break;
 			case LB_HeightBlend:
 			{
-				int32 HeightCode = INDEX_NONE; 
-				if (Layer.HeightInput.Expression != nullptr) 
+				int32 HeightCode = INDEX_NONE;
+				if (Layer.HeightInput.Expression != nullptr)
 				{
 					HeightCode = Layer.HeightInput.Compile(Compiler);
 				}
@@ -253,45 +330,100 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 		? Compiler->Constant(1.0f)
 		: Compiler->Div(Compiler->Constant(1.f), DividerCode);
 
+	auto TryCompileDefaultInputExpression = [Compiler](FExpressionInput& InDefaultInput) -> int32
+		{
+			// If the default is connected, use this as the default value :
+			if (InDefaultInput.Expression != nullptr)
+			{
+				// Reserve the weightmap texture coordinate, which StaticTerrainLayerWeight would have allocated if any layer had a weightmap : the number of texture coordinates the material uses must not depend on
+				//  which layers are currently painted, otherwise the material ends up with no texture coordinate at all (NUM_MATERIAL_TEXCOORDS_VERTEX == 0) and the customized UVs feeding DefaultInput don't get compiled
+				Compiler->TextureCoordinate(/*CoordinateIndex = */3, /*UnMirrorU = */false, /*UnMirrorV = */false);
+
+				return InDefaultInput.Compile(Compiler);
+			}
+			return INDEX_NONE;
+		};
+
 	// If the output has a ShadingModel type, regular arithmetic nodes (weight/blend) needs to be handled differently
 	int32 OutputCode = INDEX_NONE;
+	int32 DefaultCode = INDEX_NONE;
+	EMaterialValueType LayerInputCastType = MCT_Unknown;
 	bool bIsShadingModel = false;
+	bool bIsLegacyDisplacementZeroBase = false;
+	bool bAnyLayerProvidesDisplacement = false;
 	const EMaterialProperty Property = FMaterialAttributeDefinitionMap::GetProperty(Compiler->GetMaterialAttribute());
 	if (Property == MP_ShadingModel)
 	{
-		OutputCode = Compiler->ShadingModel(EMaterialShadingModel::MSM_DefaultLit);
+		// If the default is connected, use this as the default value :
+		OutputCode = TryCompileDefaultInputExpression(DefaultInput);
+		// If no user-provided default, initialize it to the most likely default value : 
+		if (OutputCode == INDEX_NONE)
+		{
+			OutputCode = Compiler->ShadingModel(EMaterialShadingModel::MSM_DefaultLit);
+		}
 		bIsShadingModel = true;
 	}
 	else
 	{
+		// If the default is connected, use this as the default value :
+		OutputCode = TryCompileDefaultInputExpression(DefaultInput);
+		if (OutputCode != INDEX_NONE)
+		{
+			// If the default input is valid then set DefaultCode to it so as to accumulate deltas from the default (LayerCode - DefaultCode), this way the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
+			DefaultCode = OutputCode;
+		}
+
 		// Ensure all MA properties have proper default values compiled
 		if (IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX)
 		{
-			OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+			// The value we blend against has the material attribute's own value type, while the layer inputs may have a different number of components so they need to be cast to it :
+			const EMaterialValueType AttributeValueType = FMaterialAttributeDefinitionMap::GetValueType(Compiler->GetMaterialAttribute());
+			if ((AttributeValueType & MCT_Float) != 0)
+			{
+				LayerInputCastType = AttributeValueType;
+			}
+
+			// If we haven't set a valid default value yet, find one now, in the context of material attributes :
+
+			// Legacy behavior, use a zero value for every material attribute :
+			//  Texture coordinates are excluded (see ShouldUseDefaultValueInLegacyBehavior)
+			if ((OutputCode == INDEX_NONE) && bUseLegacyBehavior && !UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(Property))
+			{
+				// In the legacy behavior, material attributes were blended against a zero base, like the non-MA path. The attribute's value type is still honored, so that the blend
+				//  operates on the proper number of components.
+				OutputCode = UE::Landscape::Private::CompileZeroValue(Compiler, Compiler->GetMaterialAttribute());
+				bIsLegacyDisplacementZeroBase = (Property == MP_Displacement);
+				// Leave DefaultCode to INDEX_NONE : no need for the extra (LayerCode - DefaultCode) operation since we know DefaultCode is the 0 value
+			}
+
+			// Still no valid input, let's pick the material attribute's default value (new behavior)
+			if (OutputCode == INDEX_NONE)
+			{
+				OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+				// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
+				DefaultCode = OutputCode;
+			}
 		}
 		else
 		{
-			OutputCode = Compiler->Constant(0);
+			// If DefaultInput's compilation failed, fallback to 0
+			if (OutputCode == INDEX_NONE)
+			{
+				OutputCode = Compiler->Constant(0);
+				// Leave DefaultCode to INDEX_NONE : no need for the extra (LayerCode - DefaultCode) operation since we know DefaultCode is the 0 value
+			}
 		}
 	}
+	check(OutputCode != INDEX_NONE);
 
-	// Early-out if there isn't even 1 valid weight connected
-	if (MaxWeightCode == INDEX_NONE)
-	{
-		return OutputCode;
-	}
-
-	// When blending MA, accumulate deltas from the default (LayerCode - DefaultCode) so that the formula Default + Sum(delta * W * InvSum) gives the correct weighted average.
-	const int32 DefaultCode = (!bIsShadingModel && IsResultMaterialAttributes(OutputIndex) && Property != MP_MAX) ? OutputCode : INDEX_NONE;
-
-	auto GetLayerCode = [Compiler](FLayerBlendInput& InLayer)
+	auto GetLayerCode = [Compiler, LayerInputCastType](FLayerBlendInput& InLayer)
 		{
 			const int32 LayerCode = InLayer.LayerInput.Expression
 				? InLayer.LayerInput.Compile(Compiler)
 				: Compiler->Constant3(static_cast<float>(InLayer.ConstLayerInput.X),
 					static_cast<float>(InLayer.ConstLayerInput.Y),
 					static_cast<float>(InLayer.ConstLayerInput.Z));
-			return LayerCode;
+			return (LayerInputCastType != MCT_Unknown) ? Compiler->ValidCast(LayerCode, LayerInputCastType) : LayerCode;
 		};
 
 	// Shading model blending happens in a single loop so that all layers have an equal chance in case of a tie-break (and the last one takes priority)
@@ -336,7 +468,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 	else
 	{
 		// Blend weight and height blended layers first :
-		for (int32 LayerIdx = 0; LayerIdx<Layers.Num(); LayerIdx++)
+		for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
 		{
 			FLayerBlendInput& Layer = Layers[LayerIdx];
 			const int32 WeightCode = WeightCodes[LayerIdx];
@@ -344,6 +476,7 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			{
 				// Layer input
 				const int32 LayerCode = GetLayerCode(Layer);
+				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
 				const int32 ContributionCode = (DefaultCode != INDEX_NONE) ? Compiler->Sub(LayerCode, DefaultCode) : LayerCode;
 				OutputCode = Compiler->Add(OutputCode, Compiler->Mul(ContributionCode, Compiler->Mul(InvWeightSumCode, WeightCode)));
 			}
@@ -358,15 +491,23 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 			{
 				// Layer input
 				const int32 LayerCode = GetLayerCode(Layer);
+				bAnyLayerProvidesDisplacement |= bIsLegacyDisplacementZeroBase && Compiler->IsMaterialPropertyUsed(MP_Displacement, LayerCode);
 				// Blend in the layer using the alpha value
 				OutputCode = Compiler->Lerp(OutputCode, LayerCode, WeightCode);
 			}
 		}
 	}
 
+	// The zero base makes displacement look connected even when no layer provides one : fall back to its default (-1, "not connected") so that it matches the cached expression data
+	if (bIsLegacyDisplacementZeroBase && !bAnyLayerProvidesDisplacement)
+	{
+		OutputCode = FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Compiler->GetMaterialAttribute());
+	}
+
 	if (OutputCode != INDEX_NONE)
 	{
 		// We've definitely passed the reentrant check here so we're good to call IsResultMaterialAttributes().
+		const bool bBlendsMaterialAttributes = IsResultMaterialAttributes(OutputIndex);
 		bool bFoundExpression = false;
 		bool bIsResultMaterialAttributes = false;
 		for (int32 LayerIdx = 0; LayerIdx < Layers.Num(); LayerIdx++)
@@ -393,6 +534,21 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 					break;
 				}
 			}
+			else if (bBlendsMaterialAttributes)
+			{
+				// ConstLayerInput is a single constant color, which cannot describe a whole set of material attributes, so it cannot take part in a MaterialAttributes blend :
+				Compiler->Errorf(TEXT("Incompatible input types for layer [%i] (%s) : ConstLayerInput cannot be used when blending MaterialAttributes"), LayerIdx, *(Layers[LayerIdx].LayerName.ToString()));
+			}
+		}
+
+		// Validate DefaultInput too :
+		if (bFoundExpression && DefaultInput.Expression)
+		{
+			bool bDefaultIsMaterialAttributes = DefaultInput.Expression->IsResultMaterialAttributes(DefaultInput.OutputIndex);
+			if (bIsResultMaterialAttributes != bDefaultIsMaterialAttributes)
+			{
+				Compiler->Error(TEXT("Cannot mix MaterialAttributes and non MaterialAttributes nodes"));
+			}
 		}
 	}
 
@@ -402,11 +558,43 @@ int32 UMaterialExpressionLandscapeLayerBlend::Compile(class FMaterialCompiler* C
 namespace UE::Landscape::Private
 {
 
+// Returns the common type between the two types, allowing only what the legacy material translator allows : identical types, or scalar promotion (the scalar is replicated to the other type's number of
+//  components). A narrower vector is never widened to a larger one, because FEmitter::Cast would silently zero the extra components, which would then be blended in as if they had been authored :
+MIR::FType TryGetPromotedCommonType(MIR::FEmitter& Em, const MIR::FType& InTypeA, const MIR::FType& InTypeB)
+{
+	if (InTypeA == InTypeB)
+	{
+		return InTypeA;
+	}
+
+	if (InTypeA.IsScalar() || InTypeB.IsScalar())
+	{
+		return Em.TryGetCommonType(InTypeA, InTypeB);
+	}
+
+	return MIR::FType::MakePoison();
+}
+
+// Returns whether any layer provides a displacement, i.e. a value that isn't the constant negative "not connected" sentinel (see MIR::FModuleAnalyzer's displacement usage detection)
+bool AnyLayerProvidesDisplacement(MIR::FEmitter& Em, const TArrayView<MIR::FValueRef>& InLayerInputRefs, int32 InAttributeIndex)
+{
+	for (const MIR::FValueRef& LayerInputRef : InLayerInputRefs)
+	{
+		const MIR::FConstant* Constant = MIR::As<MIR::FConstant>(Em.Subscript(LayerInputRef, InAttributeIndex));
+		if ((Constant == nullptr) || (Constant->Get<MIR::TFloat>() >= 0.0f))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 MIR::FValueRef BlendMany(
-	MIR::FEmitter& Em, 
+	MIR::FEmitter& Em,
+	const bool bInUseLegacyBehavior,
 	const MIR::FType& InCommonType,
-	const TArrayView<MIR::FValueRef>& InLayerWeightRefs, 
-	const TArrayView<MIR::FValueRef>& InLayerInputRefs, 
+	const TArrayView<MIR::FValueRef>& InLayerWeightRefs,
+	const TArrayView<MIR::FValueRef>& InLayerInputRefs,
 	const TBitArray<>& InIsWeightBlendedLayer,
 	const MIR::FValueRef& InInvWeightBlendedSumRef,
 	const MIR::FValueRef& InMaxWeightRef,
@@ -416,12 +604,10 @@ MIR::FValueRef BlendMany(
 	check(InLayerWeightRefs.Num() == InLayerInputRefs.Num());
 	check(InLayerWeightRefs.Num() == InIsWeightBlendedLayer.Num());
 
-	const bool bUseLegacyBehavior = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
-
 	auto GetLayerInputRef = [&InOptionalGetLayerInputRef](const MIR::FValueRef& InLayerInputRef) -> MIR::FValueRef
-	{
-		return InOptionalGetLayerInputRef.IsSet() ? (*InOptionalGetLayerInputRef)(InLayerInputRef) : InLayerInputRef;
-	};
+		{
+			return InOptionalGetLayerInputRef.IsSet() ? (*InOptionalGetLayerInputRef)(InLayerInputRef) : InLayerInputRef;
+		};
 
 	if (InCommonType.IsAnyFloat())
 	{
@@ -454,10 +640,9 @@ MIR::FValueRef BlendMany(
 	else if (InCommonType.IsInteger())
 	{
 		// For now we will assume Integer => ShadingModel.
-		// For ShadingModel, the default value is non-zero: EMaterialShadingModel::MSM_DefaultLit=1.
+		// For ShadingModel, the fallback default value is non-zero: EMaterialShadingModel::MSM_DefaultLit=1.
 		// TODO [jonathan.bard]: remove once massimo.tristano has implemented a proper ShadingModel type with default value.
-		MIR::FValueRef OutputRef = Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
-		//MIR::FValueRef OutputRef = InOptionalDefaultValue.IsValid() ? InOptionalDefaultValue : Em.Cast(Em.ConstantZero(MIR::EScalarKind::Integer), InCommonType);
+		MIR::FValueRef OutputRef = InOptionalDefaultValue.IsValid() ? InOptionalDefaultValue : Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
 
 		// If the max weight code is underneath the 0.5 threshold, it means that all layers will fail being considered "dominant". Therefore, we artificially increase the max weight 
 		//  in order to make sure all layers fail the (weight > max weight) test
@@ -468,8 +653,8 @@ MIR::FValueRef BlendMany(
 		for (int32 LayerIndex = 0; LayerIndex < InLayerWeightRefs.Num(); ++LayerIndex)
 		{
 			const MIR::FValueRef FinalLayerInputRef = GetLayerInputRef(InLayerInputRefs[LayerIndex]);
-				
-			if (bUseLegacyBehavior)
+
+			if (bInUseLegacyBehavior)
 			{
 				// In the legacy behavior, select the last layer that has a weight >= 0.5 (that's what CompileShadingModelBlendFunction is doing), which isn't ideal since 
 				//  if a layer at the beginning of the list has a weight of 1.0 and a later one, 0.6, then the latter will get selected as the dominant layer
@@ -488,24 +673,41 @@ MIR::FValueRef BlendMany(
 
 		return OutputRef;
 	}
-	else if (InCommonType.AsAggregate())
+	else if (const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate())
 	{
-		const MIR::FValueRef DefaultAggregate = Em.Aggregate(MaterialAttributesAggregate::Get());
+		// In the legacy behavior, material attributes were blended against a zero base instead of against each attribute's default value
+		const bool bIsMaterialAttributes = (MaterialAggregate == MaterialAttributesAggregate::Get());
+		const MIR::FValueRef DefaultAggregate = Em.Aggregate(MaterialAggregate);
 
 		// Arguments are aggregates, so recursively blend each attribute pair.
-		const UMaterialAggregate* MaterialAggregate = InCommonType.AsAggregate();
 		MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
 
 		for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
 		{
-			// Pass the per-attribute default so the float accumulator can use delta blending.
-			const MIR::FValueRef DefaultValue = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+			// Some attributes are blended against their default value even in the legacy behavior (see ShouldUseDefaultValueInLegacyBehavior)
+			const EMaterialProperty AttributeProperty = bIsMaterialAttributes ? MaterialAttributesAggregate::AttributeIndexToMaterialProperty(MaterialAggregateIndex) : MP_MAX;
+
+			// Pass the per-attribute default so the float accumulator can use delta blending. An invalid default makes the accumulator start from a typed zero and skip the delta blending behavior
+			//  The provided default value (i.e. the node's default input) takes precedence over the attribute's own default value :
+			MIR::FValueRef DefaultValue = InOptionalDefaultValue.IsValid() ? Em.Subscript(InOptionalDefaultValue, MaterialAggregateIndex) : MIR::FValueRef{};
+			if (!DefaultValue.IsValid() && (!bInUseLegacyBehavior || UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(AttributeProperty)))
+			{
+				DefaultValue = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+			}
+
+			// The legacy zero base makes displacement look connected even when no layer provides one : keep its default (-1, "not connected") so that it matches the cached expression data
+			if (!DefaultValue.IsValid() && (AttributeProperty == MP_Displacement) && !UE::Landscape::Private::AnyLayerProvidesDisplacement(Em, InLayerInputRefs, MaterialAggregateIndex))
+			{
+				AttributeValues[MaterialAggregateIndex] = Em.Subscript(DefaultAggregate, MaterialAggregateIndex);
+				continue;
+			}
 
 			AttributeValues[MaterialAggregateIndex] = BlendMany(
-				Em, 
+				Em,
+				bInUseLegacyBehavior,
 				MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType()),
-				InLayerWeightRefs, 
-				InLayerInputRefs, 
+				InLayerWeightRefs,
+				InLayerInputRefs,
 				InIsWeightBlendedLayer,
 				InInvWeightBlendedSumRef,
 				InMaxWeightRef,
@@ -531,7 +733,7 @@ MIR::FValueRef BlendMany(
 
 void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 {
-	const bool bUseLegacyBehavior = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
+	const bool bUseLegacyBehavior = UseLegacyBlendBehavior();
 	bool bNeedsRenormalizeInLegacyBehavior = false;
 
 	const bool bTextureArrayEnabled = UE::Landscape::Private::UseWeightmapTextureArray(Em.GetShaderPlatform());
@@ -540,6 +742,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 	MIR::FValueRef WeightBlendedSumRef = Em.ConstantZero(MIR::EScalarKind::Float);
 	// For integer blending, keep track of the max weight
 	MIR::FValueRef MaxWeightRef = Em.ConstantZero(MIR::EScalarKind::Float);
+	MIR::FValueRef DefaultInputRef = Em.TryInput(&DefaultInput);
 
 	// Temporary store for each layer's weight and input
 	TArray<MIR::FValueRef, TInlineAllocator<16>> ValidLayerWeightRefs, ValidLayerInputRefs;
@@ -565,7 +768,7 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		// Try to find the common type between the blended inputs.
 		else
 		{
-			if (MIR::FType LocalCommonType = Em.TryGetCommonType(LayerInputRef->Type, CommonType); !LocalCommonType.IsPoison())
+			if (MIR::FType LocalCommonType = UE::Landscape::Private::TryGetPromotedCommonType(Em, LayerInputRef->Type, CommonType); !LocalCommonType.IsPoison())
 			{
 				CommonType = LocalCommonType;
 			}
@@ -622,38 +825,87 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 
 	check((ValidLayerWeightRefs.Num() == ValidLayerInputRefs.Num()) && (ValidLayerWeightRefs.Num() == IsWeightBlendedLayer.Num()));
 
-	// Return if there was any error prior to this (e.g. wrong types being blended).
+	// The default input takes part in the type inference, like the layers do, so that it can be promoted to their common type (and vice-versa) :
+	if (DefaultInputRef.IsValid())
+	{
+		if (CommonType.IsVoid())
+		{
+			CommonType = DefaultInputRef->Type;
+		}
+		else if (MIR::FType LocalCommonType = UE::Landscape::Private::TryGetPromotedCommonType(Em, DefaultInputRef->Type, CommonType); !LocalCommonType.IsPoison())
+		{
+			CommonType = LocalCommonType;
+		}
+		else
+		{
+			Em.Errorf(TEXT("Incompatible input types between layers and default input : %s vs. %s"), *CommonType.GetSpelling(), *DefaultInputRef->Type.GetSpelling());
+		}
+	}
+
+	// Defer if any static terrain layer weight is still building; type errors above flow as poison values.
 	UE_MIR_CHECKPOINT(Em);
+
+	// Cast the default input to the common type if necessary (the layer inputs are cast further below) :
+	if (DefaultInputRef.IsValid() && (DefaultInputRef->Type != CommonType))
+	{
+		DefaultInputRef = Em.Cast(DefaultInputRef, CommonType);
+	}
 
 	// Early-out when nothing to blend : return the best "default value" possible 
 	if (ValidLayerWeightRefs.IsEmpty())
 	{
 		MIR::FValueRef DefaultValueRef;
-		// for backwards-compatibily, return a valid default even when there's no input, even if it doesn't make much sense
+		// for backwards-compatibility, return a valid default even when there's no input, even if it doesn't make much sense
 		if (CommonType.IsVoid())
 		{
 			DefaultValueRef = Em.ConstantZero(MIR::EScalarKind::Float);
 		}
 		else if (CommonType.IsAnyFloat())
 		{
-			DefaultValueRef = Em.ConstantDefault(CommonType);
+			DefaultValueRef = DefaultInputRef.IsValid() ? DefaultInputRef : Em.ConstantDefault(CommonType);
 		}
 		else if (CommonType.IsInteger())
 		{
 			// For now we will assume Integer => ShadingModel.
 			// For ShadingModel, the default value is non-zero: EMaterialShadingModel::MSM_DefaultLit=1.
 			// TODO [jonathan.bard]: remove once massimo.tristano has implemented a proper ShadingModel type with default value.
-			DefaultValueRef = Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
+			DefaultValueRef = DefaultInputRef.IsValid() ? DefaultInputRef : Em.ConstantInt(static_cast<int32>(EMaterialShadingModel::MSM_DefaultLit));
 		}
-		else if (CommonType.AsAggregate())
+		else if (const UMaterialAggregate* MaterialAggregate = CommonType.AsAggregate())
 		{
-			DefaultValueRef = Em.Aggregate(MaterialAttributesAggregate::Get());
+			if (DefaultInputRef.IsValid())
+			{
+				DefaultValueRef = DefaultInputRef;
+			}
+			else
+			{
+				// In the legacy behavior, zero out the attributes that have a meaningful zero, leaving the others (shading model, substrate) to their default value.
+				if (bUseLegacyBehavior)
+				{
+					const bool bIsMaterialAttributes = (MaterialAggregate == MaterialAttributesAggregate::Get());
+					MIR::TTemporaryArray<MIR::FValueRef> AttributeValues{ MaterialAggregate->Attributes.Num() };
+					for (int32 MaterialAggregateIndex = 0; MaterialAggregateIndex < MaterialAggregate->Attributes.Num(); ++MaterialAggregateIndex)
+					{
+						const MIR::FType AttributeType = MIR::FType::FromMaterialValueType(MaterialAggregate->Attributes[MaterialAggregateIndex].ToMaterialValueType());
+						const EMaterialProperty AttributeProperty = bIsMaterialAttributes ? MaterialAttributesAggregate::AttributeIndexToMaterialProperty(MaterialAggregateIndex) : MP_MAX;
+						// Leave the custom outputs unassigned : giving them a value would mark them as being authored. Attributes that keep their default in the legacy behavior are left unassigned
+						//  as well, so that they resolve to their default value (see ShouldUseDefaultValueInLegacyBehavior). So is displacement, since no layer provides one here : its default (-1) means "not connected"
+						const bool bLeaveUnassigned = (AttributeProperty == MP_CustomOutput) || (AttributeProperty == MP_Displacement) || UE::Landscape::Private::ShouldUseDefaultValueInLegacyBehavior(AttributeProperty);
+						AttributeValues[MaterialAggregateIndex] = (!bLeaveUnassigned && AttributeType.IsAnyFloat()) ? Em.ConstantZero(AttributeType) : MIR::FValueRef{};
+					}
+					DefaultValueRef = Em.Aggregate(MaterialAggregate, DefaultValueRef, AttributeValues);
+				}
+				else
+				{
+					DefaultValueRef = Em.Aggregate(MaterialAggregate);
+				}
+			}
 		}
 		else if (CommonType.IsSubstrateData())
 		{
 			// Ignore this attribute for now. FrontMaterial should be removed from MaterialAttributes. @massimo.tristano, @charles.derousiers, @sebastien.hillaire
 			DefaultValueRef = Em.SubstrateDefaultSlab();
-		}	
+		}
 		else
 		{
 			Em.Errorf(TEXT("Unhandled type '%s'."), *CommonType.GetSpelling());
@@ -687,10 +939,12 @@ void UMaterialExpressionLandscapeLayerBlend::Build(MIR::FEmitter& Em)
 		: Em.Divide(Em.ConstantOne(MIR::EScalarKind::Float), DividerRef);
 
 	const MIR::FValueRef OutputRef = UE::Landscape::Private::BlendMany(
-		Em, 
+		Em,
+		bUseLegacyBehavior,
 		CommonType,
-		ValidLayerWeightRefs, ValidLayerInputRefs, IsWeightBlendedLayer, 
-		InvWeightBlendedSumRef, MaxWeightRef);
+		ValidLayerWeightRefs, ValidLayerInputRefs, IsWeightBlendedLayer,
+		InvWeightBlendedSumRef, MaxWeightRef,
+		/*InOptionalDefaultValue = */DefaultInputRef);
 
 	Em.Output(0, OutputRef);
 }
@@ -705,6 +959,29 @@ UObject* UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture() const
 UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerBlend::GetReferencedTextures() const
 {
 	return { GEngine->WeightMapPlaceholderTexture, GEngine->WeightMapArrayPlaceholderTexture };
+}
+
+bool UMaterialExpressionLandscapeLayerBlend::IsLegacyBlendBehaviorUserOverridable()
+{
+	return UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread() == 1;
+}
+
+bool UMaterialExpressionLandscapeLayerBlend::UseLegacyBlendBehavior() const
+{
+	const int32 UseLegacyBehaviorCVarValue = UE::Landscape::Private::CVarUseLegacyLayerBlendMaterialExpressionBehavior.GetValueOnGameThread();
+	if (UseLegacyBehaviorCVarValue == 0)
+	{
+		// Force the new behavior
+		return false;
+	}
+	else if (UseLegacyBehaviorCVarValue == 1)
+	{
+		// Let the user decide whether the new behavior is desired
+		return (LegacyBlendBehavior == ELandscapeLayerBlendLegacyBehavior::UseLegacy);
+	}
+	
+	// Force the old behavior
+	return true;
 }
 
 #if WITH_EDITOR
