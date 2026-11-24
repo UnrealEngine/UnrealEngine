@@ -36,6 +36,9 @@ public:
 	UE_API AController* GetController() const;
 	UE_API void SetController(AController* InController);
 
+	/** Marks an engine-created agent so its entity restrictions do not depend on controller lifetime. */
+	UE_API void MarkAsEngineManaged();
+
 	UE_API virtual void RemoveFromParent() override;
 	UE_API virtual void AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities) override;
 	UE_API virtual void AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntities, Einternal_access_specifier Specifier) override;
@@ -61,6 +64,8 @@ private:
 
 	UPROPERTY()
 	TWeakObjectPtr<AController> Controller;
+
+	bool bIsEngineManaged = false;
 
 	/** The unique User that governs this agent. Should be assigned at creation of agent. */
 	TVal<TOptional<TNonNullPtr<verse::user>>> User{ NullOpt };
