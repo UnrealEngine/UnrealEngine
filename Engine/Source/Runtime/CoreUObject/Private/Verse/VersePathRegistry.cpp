@@ -20,7 +20,6 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/StrongObjectPtr.h"
-#include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtr.h"
 
 DEFINE_LOG_CATEGORY(LogVersePathRegistry);
@@ -211,15 +210,6 @@ FVersePathRegistry& FVersePathRegistry::Get()
 		(void)UE::Core::FVisualizerDebuggingState::Assign(FGuid(0x2C7F91A4, 0x5E3D4B82, 0x9A61C0F7, 0x4D28E6B3), &Singleton);
 		return true;
 	}();
-
-	// Garbage collection destroys payloads in no particular order, possibly over several frames, so a package can go before
-	// the packages that depend on it. Flushing after the purge unregisters everything it collected together, so no
-	// remaining path references a freed one.
-	[[maybe_unused]] static const FDelegateHandle FlushUnregistersAfterPurge = FCoreUObjectDelegates::GetPostPurgeGarbageDelegate().AddLambda(
-		[]()
-		{
-			Get().FlushPendingUnregisters();
-		});
 
 	return Singleton;
 }
@@ -552,21 +542,12 @@ uint32 FVersePathRegistry::GetModuleRawNoLock(const uint32 Index) const
 {
 	const FPathData* PathData = &PathDatas[Index];
 	uint32 ModuleIndex = Index;
-	// An acyclic parent chain visits each slot at most once, so more than PathDatas.Num() steps means a parent cycle (input
-	// corruption). Bail instead of spinning under the registry lock, because this bake-time walk runs before
-	// RebuildIntervalLabelsNoLock gets a chance to assert on the cycle.
-	int32 StepsRemaining = PathDatas.Num();
 	while (PathData->Kind != EPathKind::Module)
 	{
 		ModuleIndex = PathData->Parent.Index;
 		if (ModuleIndex == FPathHandle::Null.Index)
 		{
 			break;
-		}
-		if (--StepsRemaining < 0)
-		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected resolving module -- input corruption"));
-			return FPathHandle::Null.Index;
 		}
 		PathData = &PathDatas[ModuleIndex];
 	}
@@ -584,19 +565,12 @@ uint32 FVersePathRegistry::GetScopeClassOrInterfaceRawNoLock(const uint32 Index)
 {
 	const FPathData* PathData = &PathDatas[Index];
 	uint32 ModuleIndex = Index;
-	// Depth cap against a parent cycle, see GetModuleRawNoLock.
-	int32 StepsRemaining = PathDatas.Num();
 	while (PathData->Kind != EPathKind::Class && PathData->Kind != EPathKind::Interface)
 	{
 		ModuleIndex = PathData->Parent.Index;
 		if (ModuleIndex == FPathHandle::Null.Index)
 		{
 			break;
-		}
-		if (--StepsRemaining < 0)
-		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected resolving scope class/interface -- input corruption"));
-			return FPathHandle::Null.Index;
 		}
 		PathData = &PathDatas[ModuleIndex];
 	}
@@ -616,8 +590,6 @@ bool FVersePathRegistry::HasScopedAncestorRawNoLock(const uint32 Index) const
 	// own-scope check in CanAccessNoLock handles that -- so the flag is purely about ancestors. The walk is bounded by
 	// IsValidHandleNoLock exactly like the ancestor loop in CanAccessNoLock, so a freed ancestor (orphaned survivor)
 	// terminates it identically.
-	// Depth cap against a parent cycle, see GetModuleRawNoLock.
-	int32 StepsRemaining = PathDatas.Num();
 	FPathHandle ParentHandle = PathDatas[Index].Parent;
 	while (IsValidHandleNoLock(ParentHandle))
 	{
@@ -628,17 +600,12 @@ bool FVersePathRegistry::HasScopedAncestorRawNoLock(const uint32 Index) const
 		{
 			return true;
 		}
-		if (--StepsRemaining < 0)
-		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected walking scoped ancestors -- input corruption"));
-			return false;
-		}
 		ParentHandle = ParentData.Parent;
 	}
 	return false;
 }
 
-void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInternalFlipped)
+void FVersePathRegistry::BakeDerivedDataNoLock()
 {
 	const int32 Num = PathDatas.Num();
 
@@ -649,11 +616,6 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 	// Free/invalid slots default to false (no scoped ancestor) to ensure unset slot terminate walks in raw calls.
 	BakedHasScopedAncestor.Init(false, Num);
 
-	// A cull can null a survivor's freed parent (NullCulledReferencesNoLock), making it a root that the incremental Roots
-	// maintenance never adds, and Dump walks from Roots. Every cull path runs this full bake, so rebuild Roots here. The
-	// no-cull incremental path creates no such roots.
-	Roots.Reset();
-
 	// Only live indices (values of PathToPathDataIndex) have valid Kind/Parent to walk.
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
 	{
@@ -661,113 +623,12 @@ void FVersePathRegistry::BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInter
 		BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
 		BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
 		BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
-		if (PathDatas[Index].Parent.IsNull())
-		{
-			Roots.Add(Index);
-		}
 	}
 
-	// EpicInternalScope is inherited, so a cull or reparent that moved a capable-root boundary can change it on descendants
-	// in other packages.
-	BakeEpicInternalScopeNoLock(OutEpicInternalFlipped);
-
-	// The full bake is O(live). Rebuild the interval labels here so unregister/cull/large-batch/Empty/construction
-	// all leave the labels valid. The incremental path (BakeDerivedDataForAffectedNoLock) instead just invalidates
+	// The full bake is O(live). Rebuild the interval labels here so unregister/cull/large-batch/Empty/construction 
+	// all leave the labels valid. The incremental path (BakeDerivedDataForAffectedNoLock) instead just invalidates 
 	// them to be lazily rebuilt on the next read.
 	RebuildIntervalLabelsNoLock();
-}
-
-void FVersePathRegistry::BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathHandle> AddedHandles,
-	TConstArrayView<FPathHandle> UpdatedHandles, TArray<FPathHandle>* OutEpicInternalFlipped)
-{
-	// A no-op mutation (e.g. an identical re-registration) leaves every baked value and the interval labels valid. Return
-	// before invalidating the labels, which would force an O(live) rebuild for nothing.
-	if (AddedHandles.IsEmpty() && UpdatedHandles.IsEmpty())
-	{
-		return;
-	}
-
-	// Only valid when nothing was culled. The caller routes culls to the full bake, since a survivor can outlive a freed
-	// ancestor outside the added/updated subtrees. Untouched live slots keep their previous baked values (see the
-	// completeness argument at the end).
-	//
-	// When a large fraction of the registry is affected (e.g. initial registration), overlapping subtree re-bakes cost
-	// O(affected * depth), so a flat O(live) full bake with the same result is cheaper.
-	const int32 NumLive = PathToPathDataIndex.Num();
-	if (AddedHandles.Num() + UpdatedHandles.Num() >= NumLive / 2)
-	{
-		BakeDerivedDataNoLock(OutEpicInternalFlipped);
-		return;
-	}
-
-	// PathDatas only grows across mutations, so this only appends the slots allocated this mutation. New slots default to
-	// 0 (FPathHandle::Null.Index) and false (no scoped ancestor), matching what a full bake stores for free slots.
-	const int32 Num = PathDatas.Num();
-	BakedModuleIndex.SetNum(Num);
-	BakedScopeClassOrInterface.SetNum(Num);
-	BakedHasScopedAncestor.SetNum(Num);
-	// The interval labels are left invalid here, but their arrays must stay co-sized with PathDatas.
-	BakedEnter.SetNum(Num);
-	BakedExit.SetNum(Num);
-	BakedClassEnter.SetNum(Num);
-	BakedClassExit.SetNum(Num);
-
-	// Every baked value (including the inherited flags) depends on the data of all ancestors, so a changed node re-bakes its
-	// whole subtree, even unchanged descendants. ParentToChildren and Parent are already reconciled, so both walk directions
-	// see the final hierarchy.
-	// Each node is baked at most once per mutation. The result depends only on the final hierarchy, so this skips overlapping
-	// subtrees, and it bounds the walk if a malformed batch left a ParentToChildren cycle (which would otherwise spin forever
-	// under the unique lock).
-	TSet<uint32> RebakedIndices;
-	auto RebakeSubtree = [this, OutEpicInternalFlipped, &RebakedIndices](const uint32 RootIndex)
-	{
-		TArray<uint32, TInlineAllocator<64>> Stack;
-		Stack.Push(RootIndex);
-		while (!Stack.IsEmpty())
-		{
-			const uint32 Index = Stack.Pop();
-			bool bAlreadyRebaked = false;
-			RebakedIndices.Add(Index, &bAlreadyRebaked);
-			if (bAlreadyRebaked)
-			{
-				continue;
-			}
-			BakedModuleIndex[Index] = GetModuleRawNoLock(Index);
-			BakedScopeClassOrInterface[Index] = GetScopeClassOrInterfaceRawNoLock(Index);
-			BakedHasScopedAncestor[Index] = HasScopedAncestorRawNoLock(Index);
-			// This also reaches descendants from other packages, which the per-builder reconcile never revisits. A flip has no
-			// own-data change, so collect it for the caller to report as updated (e.g. for TEDS access tags).
-			if (ApplyEpicInternalScopeNoLock(Index) && OutEpicInternalFlipped)
-			{
-				OutEpicInternalFlipped->Add(FPathHandle{ Index, PathDatas[Index].Generation });
-			}
-			if (const TSet<uint32>* Children = ParentToChildren.Find(Index))
-			{
-				for (const uint32 Child : *Children)
-				{
-					Stack.Push(Child);
-				}
-			}
-		}
-	};
-
-	for (const FPathHandle Handle : AddedHandles)
-	{
-		RebakeSubtree(Handle.Index);
-	}
-	for (const FPathHandle Handle : UpdatedHandles)
-	{
-		RebakeSubtree(Handle.Index);
-	}
-
-	// Rebuilding the interval labels is O(live), so only mark them dirty to keep registration O(delta). The next access query
-	// rebuilds them lazily, and until then the ancestry checks fall back to the raw walk.
-	bIntervalLabelsValid = false;
-
-	// Why this is complete. A live path P that was neither added nor updated was not re-baked. Its baked value depends only on
-	// its own data (unchanged) and its ancestors'. An ancestor whose data changed fails PathDataMatchesDescNoLock and is marked
-	// updated (or is new), so P was re-baked as part of that subtree. Inserting a node into P's chain re-parents P, which marks
-	// P updated. With no culls, P's ancestor handles still resolve to the same live paths, so P's previous value is correct.
 }
 
 void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
@@ -777,16 +638,20 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 	// -----------------------------------------------------------------------------------------------------------------
 	// Module interval labels. Built from Parent.Index -- the exact data IsModuleSameOrChildOfRawNoLock walks -- rather
 	// than the registry's Roots/ParentToChildren, so the O(1) interval test is consistent with the raw walk for every
-	// live node (Roots/ParentToChildren can diverge from Parent.Index, e.g. a stale or cyclic ParentToChildren). Both
-	// non-clean-forest cases are input corruption and assert.
-	//   - A Parent.Index cycle (Verse types cannot have a parent cycle).
-	//   - A live node whose non-null parent is not live. Register and unregister both null every culled handle's inbound
-	//     references (NullCulledReferencesNoLock), so a survivor is re-rooted instead of keeping a freed parent. A
-	//     commented-out self-heal below can be enabled if missing packages in the wild make this state legitimate.
+	// live node. (Roots/ParentToChildren can diverge from Parent.Index e.g. A stale or cyclic ParentToChildren, or an orphan
+	// survivor whose freed parent chain still reaches a live ancestor.) Two non-clean-forest cases are handled differently:
+	//   - A Parent.Index cycle is input corruption (Verse types cannot have a parent cycle) and asserts.
+	//   - A live node whose non-null parent is not live (an orphan survivor whose parent was culled) is a legitimate
+	//     post-cull state the interval root cannot reproduce, so it clears bModuleIntervalReliable and
+	//     IsModuleSameOrChildOfNoLock falls back to the raw walk for that registry state. This case is pedantic --
+	//     we shouldn't orphan paths in practice since all modules to the path /domain/ should be provided by a package
+	//     however we have seen missing packages in the wild and until we stabilize path registration, we keep this handling.
 	BakedEnter.Init(0, Num);
 	BakedExit.Init(0, Num);
+	bModuleIntervalReliable = true;
 
-	// A live node whose parent is not live roots its own tree. A non-null parent that is not live asserts (see above).
+	// Invert Parent.Index over live nodes. A live node whose parent is not itself a live node roots its own tree; a
+	// non-null-but-non-live parent (orphan survivor whose parent was culled) additionally makes the labels unreliable.
 	TMap<uint32, TArray<uint32>> ParentToLiveChildren;
 	TArray<uint32, TInlineAllocator<64>> ModuleRoots;
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
@@ -801,13 +666,8 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 		{
 			if (!ParentHandle.IsNull())
 			{
-				// The cull fixup nulls freed parents, so this is corruption. The node is still rooted below so a
-				// checks-off build stays well-formed.
-				checkf(false, TEXT("VersePathRegistry: a live path has a freed parent building module interval labels -- input corruption"));
-
-				// Self-heal, intentionally disabled. If missing packages in the wild make a dangling parent a legitimate
-				// state, null the stale parent here and treat the node as a root instead of asserting.
-				// const_cast<FPathData&>(PathDatas[Index]).Parent = FPathHandle::Null;
+				bModuleIntervalReliable = false;
+				UE_LOGF(LogVersePathRegistry, Verbose, "Path %s has an orphaned Parent! Path ancestor checks will be slower.", *PathDatas[Index].Path.ToString());
 			}
 			ModuleRoots.Add(Index);
 		}
@@ -870,14 +730,17 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 
 	// -----------------------------------------------------------------------------------------------------------------
 	// Class (ClassSuper) interval labels. Built from ClassSuper -- the data IsClassRawNoLock walks. ClassSuper is
-	// single-parent so the super graph is a forest unless it has a cycle, which is input corruption (Verse classes cannot
-	// have a cyclic hierarchy) and asserts. These labels are compared only against each other, never against the module
-	// labels, so they use a fresh counter.
+	// single-parent so the super graph is a forest unless malformed. A ClassSuper cycle is input corruption (Verse
+	// classes cannot have a cyclic hierarchy) and asserts; a freed/stale super (the class analogue of the module orphan)
+	// clears bClassIntervalReliable and IsClassNoLock falls back to the raw walk. These labels are compared only against
+	// each other (never against the module labels), so they use a fresh counter.
 	BakedClassEnter.Init(0, Num);
 	BakedClassExit.Init(0, Num);
+	bClassIntervalReliable = true;
 
 	// Transient super -> subclasses adjacency, bucketing each live class under its ClassSuper. A class whose ClassSuper is
-	// Null or not a live class is a class-forest root. Only live classes are considered, so only live indices get labeled.
+	// Null or does not resolve to a live class (e.g. a culled super that was nulled, or a stale handle) is a class-forest
+	// root. Only live classes are considered, so only live indices ever get labeled.
 	TMap<uint32, TArray<uint32>> SuperToSubclasses;
 	TArray<uint32, TInlineAllocator<64>> ClassRoots;
 	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
@@ -896,10 +759,14 @@ void FVersePathRegistry::RebuildIntervalLabelsNoLock() const
 		}
 		else
 		{
-			// A null super, or one that no longer resolves to a live class, is not an inheritance edge, so this class is a
-			// root. The latter is legitimate, not corruption, because the super can be freed by a cull or change kind in another
-			// package's reconcile that does not revisit this subclass. IsClassRawNoLock stops at the same point, so the
-			// labels stay consistent with the raw walk.
+			// A null super is a legitimate class-forest root. A non-null super that is not a live class is a freed/stale
+			// super (the class-level analogue of the module orphan). The interval root cannot reproduce the raw walk's
+			// stale chain, so mark the class labels unreliable and let IsClassNoLock fall back to the raw walk.
+			if (!SuperHandle.IsNull())
+			{
+				bClassIntervalReliable = false;
+				UE_LOGF(LogVersePathRegistry, Verbose, "Path '%s' has an orphaned SuperClass! Class ancestor checks will be slower.", *Data.Path.ToString());
+			}
 			ClassRoots.Add(Index);
 		}
 	}
@@ -990,14 +857,7 @@ bool FVersePathRegistry::IsClassRawNoLock(uint32 ContextIndex, uint32 TargetInde
 
 		const FPathData& RelatedClassData = PathDatas[RelatedClass];
 		check(RelatedClassData.Kind == EPathKind::Class);
-		// A super that was freed, or changed to a non-class by another package's reconcile (which does not revisit this
-		// subclass), ends the chain instead of walking onto a non-class.
-		const FPathHandle SuperHandle = RelatedClassData.ClassSuper;
-		if (!IsValidHandleNoLock(SuperHandle) || PathDatas[SuperHandle.Index].Kind != EPathKind::Class)
-		{
-			return false;
-		}
-		RelatedClass = SuperHandle.Index;
+		RelatedClass = RelatedClassData.ClassSuper.Index;
 	} while (RelatedClass);
 
 	return false;
@@ -1011,9 +871,9 @@ bool FVersePathRegistry::IsClassNoLock(uint32 ContextIndex, uint32 TargetIndex) 
 	// -- mirroring IsModuleSameOrChildOfNoLock over the parent tree. Falls back to the raw walk whenever the labels are
 	// dirty (invalidated by an incremental registration and not yet lazily rebuilt), so a writer invalidating between a
 	// rebuild and a reader's shared lock can never produce a wrong answer. Only ever called with two class indices.
-	// (A ClassSuper cycle asserts during the rebuild, and a super that is not a live class roots the subclass there just as it
-	// ends the raw walk, so valid labels always match the raw walk.)
-	if (bIntervalLabelsValid)
+	// bClassIntervalReliable is cleared by the rebuild on a freed/stale super (a class orphan the labels cannot reproduce),
+	// in which case we fall back to the raw walk. (A ClassSuper cycle is input corruption and asserts during the rebuild.)
+	if (bIntervalLabelsValid && bClassIntervalReliable)
 	{
 		return  BakedClassEnter[TargetIndex] <= BakedClassEnter[ContextIndex]
 			&& BakedClassExit[ContextIndex] <= BakedClassExit[TargetIndex];
@@ -1030,10 +890,7 @@ bool FVersePathRegistry::IsInterfaceNoLock(uint32 ContextIndex, uint32 TargetInd
 	const FPathData& ContextData = PathDatas[ContextIndex];
 	for (const FPathHandle SuperInterface : ContextData.Interfaces)
 	{
-		// A stable handle can point at a path whose kind changed (e.g. an interface re-registered as a non-interface), so
-		// only follow edges that still resolve to a live Interface, as IsClassRawNoLock does for classes.
-		if (IsValidHandleNoLock(SuperInterface) && PathDatas[SuperInterface.Index].Kind == EPathKind::Interface
-			&& IsInterfaceNoLock(SuperInterface.Index, TargetIndex))
+		if (IsInterfaceNoLock(SuperInterface.Index, TargetIndex))
 		{
 			return true;
 		}
@@ -1046,20 +903,14 @@ bool FVersePathRegistry::IsInterfaceImplementorNoLock(uint32 ContextIndex, uint3
 	const FPathData& ContextData = PathDatas[ContextIndex];
 	for (const FPathHandle SuperInterface : ContextData.Interfaces)
 	{
-		// Only follow a live Interface edge (see IsInterfaceNoLock).
-		if (IsValidHandleNoLock(SuperInterface) && PathDatas[SuperInterface.Index].Kind == EPathKind::Interface
-			&& IsInterfaceNoLock(SuperInterface.Index, TargetIndex))
+		if (IsInterfaceNoLock(SuperInterface.Index, TargetIndex))
 		{
 			return true;
 		}
 	}
-	// ClassSuper shares storage with TypeAliasTarget, so if a super is re-registered as an Alias, a surviving subclass's
-	// ClassSuper points at an Alias holding the alias target. Following it would report a bogus implements relation and
-	// grant protected access through an unrelated class.
-	const FPathHandle Super = ContextData.ClassSuper;
-	if (!Super.IsNull() && IsValidHandleNoLock(Super) && PathDatas[Super.Index].Kind == EPathKind::Class)
+	if (!ContextData.ClassSuper.IsNull())
 	{
-		return IsInterfaceImplementorNoLock(Super.Index, TargetIndex);
+		return IsInterfaceImplementorNoLock(ContextData.ClassSuper.Index, TargetIndex);
 	}
 	return false;
 }
@@ -1067,9 +918,6 @@ bool FVersePathRegistry::IsInterfaceImplementorNoLock(uint32 ContextIndex, uint3
 bool FVersePathRegistry::IsModuleSameOrChildOfRawNoLock(const uint32 ContextIndex, const uint32 TargetIndex) const
 {
 	uint32 ContextParentIndex = ContextIndex;
-	// Depth cap against a parent cycle, see GetModuleRawNoLock. This is the dirty-label fallback, so it can run before the
-	// rebuild has asserted on the cycle.
-	int32 StepsRemaining = PathDatas.Num();
 	do
 	{
 		if (TargetIndex == ContextParentIndex)
@@ -1079,11 +927,6 @@ bool FVersePathRegistry::IsModuleSameOrChildOfRawNoLock(const uint32 ContextInde
 		check(ContextParentIndex < (uint32)PathDatas.Num());
 		const FPathData& ContextParentData = PathDatas[ContextParentIndex];
 		ContextParentIndex = ContextParentData.Parent.Index;
-		if (--StepsRemaining < 0)
-		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected in module ancestor walk -- input corruption"));
-			return false;
-		}
 	} while (ContextParentIndex);
 	return false;
 }
@@ -1094,9 +937,10 @@ bool FVersePathRegistry::IsModuleSameOrChildOfNoLock(const uint32 ContextIndex, 
 	// interval contains Context's. Equivalent to the raw upward walk (see IsModuleSameOrChildOfRawNoLock) because
 	// the raw walk returns true exactly when Target is encountered walking up from Context. Falls back to the walk
 	// whenever the labels are dirty (invalidated by an incremental registration and not yet lazily rebuilt), so a
-	// writer invalidating between a rebuild and a reader's shared lock can never produce a wrong answer. (A freed parent or
-	// a parent cycle asserts during the rebuild, so valid labels always match the raw walk.)
-	if (bIntervalLabelsValid)
+	// writer invalidating between a rebuild and a reader's shared lock can never produce a wrong answer. bModuleIntervalReliable
+	// is cleared by the rebuild when a live node has a freed/stale parent (an orphan survivor the labels cannot reproduce), in
+	// which case we fall back to the raw walk. (A parent cycle is input corruption and asserts during the rebuild.)
+	if (bIntervalLabelsValid && bModuleIntervalReliable)
 	{
 		return  BakedEnter[TargetIndex] <= BakedEnter[ContextIndex]
 			&& BakedExit[ContextIndex] <= BakedExit[TargetIndex];
@@ -1204,26 +1048,17 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<
 
 	FPathData& PathDataToFixup = PathDatas[AddedHandle.Index];
 
-	// The handle may have come from any builder in the batch. AddSubtreeNoLock lets the last builder describing a shared path
-	// win, so resolve references from that same descriptor. Mixing builders could pair one builder's access level with
-	// another's scope list (e.g. a Scoped level with no scope paths).
+	// The handle may have come from any builder in the batch. Resolve references using whichever builder defines it.
 	const FRegistryBuilder::FPathDesc* PathDescPtr = nullptr;
-	for (int32 BuilderIndex = Builders.Num() - 1; BuilderIndex >= 0; --BuilderIndex)
+	for (const FRegistryBuilder* Builder : Builders)
 	{
-		const FRegistryBuilder* Builder = Builders[BuilderIndex];
 		if (Builder->Contains(PathDataToFixup.Path))
 		{
 			PathDescPtr = &Builder->FindChecked(PathDataToFixup.Path);
 			break;
 		}
 	}
-	// A handle can be in UpdatedHandles only to request downstream re-evaluation (the Function case in AddSubtreeNoLock).
-	// Such a path may belong to another package with no descriptor in this batch, and its own data did not change, so there
-	// is nothing to resolve.
-	if (!PathDescPtr)
-	{
-		return;
-	}
+	check(PathDescPtr);
 	const FRegistryBuilder::FPathDesc& PathDesc = *PathDescPtr;
 
 	if (PathDesc.Parent.IsValidHandle())
@@ -1231,31 +1066,22 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<
 		PathDataToFixup.Parent = FindPathNoLock(PathDesc.Parent);
 		if (PathDataToFixup.Parent.IsNull())
 		{
-			// An unregistered parent is bad input, since builders declare their ancestors and a package's dependencies register
-			// first. The warning reports it, so the path is not added to Roots.
 			UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has Parent path '%s' that is not registered. Nulling out.",
 				*PathDesc.Path.ToString(), *PathDesc.Parent.ToString());
 		}
 		else
 		{
-			// The builder may have added a subtree that is rooted under a path already in the registry.
+			// The builder may have added a subtree that is rooted under a path already in the registry. 
 			// If so we haven't fixed up the hierarchy for this subtree's root yet so ensure that happens now.
 			ParentToChildren.FindOrAdd(PathDataToFixup.Parent.Index).Add(AddedHandle.Index);
 		}
 	}
 
-	// ClassSuper and TypeAliasTarget share storage in FPathData, so resolve the one relevant to Kind, matching
-	// PathDataMatchesDescNoLock. Otherwise an Alias would store no target, so each re-registration would compare as changed
-	// and Export would lose the target.
-	const FStrongVersePath& SuperOrAliasPath =
-		(PathDesc.Kind == EPathKind::Alias) ? PathDesc.TypeAliasTarget : PathDesc.ClassSuper;
-	PathDataToFixup.ClassSuper = FindPathNoLock(SuperOrAliasPath);
-	if (PathDataToFixup.ClassSuper.IsNull() && SuperOrAliasPath)
+	PathDataToFixup.ClassSuper = FindPathNoLock(PathDesc.ClassSuper);
+	if (PathDataToFixup.ClassSuper.IsNull() && PathDesc.ClassSuper)
 	{
-		UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has %ls path '%s' that is not registered. Nulling out.",
-			*PathDesc.Path.ToString(),
-			(PathDesc.Kind == EPathKind::Alias) ? TEXT("TypeAliasTarget") : TEXT("ClassSuper"),
-			*SuperOrAliasPath.ToString());
+		UE_LOGF(LogVersePathRegistry, Warning, "Verse path '%s' has ClassSuper path '%s' that is not registered. Nulling out.",
+			*PathDesc.Path.ToString(), *PathDesc.ClassSuper.ToString());
 	}
 
 	PathDataToFixup.Interfaces.Reset();
@@ -1323,114 +1149,39 @@ void FVersePathRegistry::FixupAddedPathInternalReferencesNoLock(TConstArrayView<
 	PathDataToFixup.ConstructorScopeAccessPaths.Shrink();
 }
 
-bool FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup,
-	const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles)
+void FVersePathRegistry::FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, FPathHandle>& UpdatedHandles)
 {
-	// The access path dereferences by raw index, so no reference to a freed or reused slot may remain.
 	FPathData& PathDataToFixup = PathDatas[IndexToFixup];
-	bool bChanged = false;
+	PathDataToFixup.Parent = UpdatedHandles.FindRef(PathDataToFixup.Parent, PathDataToFixup.Parent);
+	PathDataToFixup.ClassSuper = UpdatedHandles.FindRef(PathDataToFixup.ClassSuper, PathDataToFixup.ClassSuper);
 
-	if (CulledHandles.Contains(PathDataToFixup.Parent))
+	for (FPathHandle& Handle : PathDataToFixup.Interfaces)
 	{
-		PathDataToFixup.Parent = FPathHandle::Null;
-		bChanged = true;
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
 	}
-
-	if (CulledHandles.Contains(PathDataToFixup.ClassSuper))
+	for (FPathHandle& Handle : PathDataToFixup.ReadScopeAccessPaths)
 	{
-		PathDataToFixup.ClassSuper = FPathHandle::Null;
-		bChanged = true;
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
 	}
-
-	auto FixupList = [&CulledHandles, &bChanged](TArray<FPathHandle>& List)
+	for (FPathHandle& Handle : PathDataToFixup.WriteScopeAccessPaths)
 	{
-		for (int32 ListIndex = List.Num() - 1; ListIndex >= 0; --ListIndex)
-		{
-			if (CulledHandles.Contains(List[ListIndex]))
-			{
-				// Preserve order (these lists are logically sets, but RemoveAt keeps behavior simple and stable).
-				List.RemoveAt(ListIndex);
-				bChanged = true;
-			}
-		}
-	};
-	FixupList(PathDataToFixup.Interfaces);
-	FixupList(PathDataToFixup.ReadScopeAccessPaths);
-	FixupList(PathDataToFixup.WriteScopeAccessPaths);
-	FixupList(PathDataToFixup.ConstructorScopeAccessPaths);
-	return bChanged;
-}
-
-void FVersePathRegistry::AddModuleReferenceNoLock(const UE::Core::FWeakVersePath ModulePath, const FName PackageName)
-{
-	ModuleToReferencingPackages.FindOrAdd(ModulePath).Add(PackageName);
-}
-
-bool FVersePathRegistry::RemoveModuleReferenceNoLock(const UE::Core::FWeakVersePath ModulePath, const FName PackageName)
-{
-	if (TSet<FName>* ReferencingPackages = ModuleToReferencingPackages.Find(ModulePath))
-	{
-		ReferencingPackages->Remove(PackageName);
-		if (ReferencingPackages->IsEmpty())
-		{
-			ModuleToReferencingPackages.Remove(ModulePath);
-			return false;
-		}
-		// Other packages still reference this module.
-		return true;
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
 	}
-	return false;
-}
-
-void FVersePathRegistry::RemoveNodeNoLock(const uint32 Index, const UE::Core::FWeakVersePath Path,
-	TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
-{
-	// Record the path before PathToPathDataIndex drops it, since that may be the last strong reference keeping
-	// FWeakVersePaths to this node valid. Capture the generation before FreeHandleNoLock bumps it so the key matches what
-	// surviving references hold.
-	const FPathHandle Handle = { Index, PathDatas[Index].Generation };
-	if (!RemovedHandlesToPath.Contains(Handle))
+	for (FPathHandle& Handle : PathDataToFixup.ConstructorScopeAccessPaths)
 	{
-		RemovedHandlesToPath.Add(Handle, UE::Core::FStrongVersePath(Path));
+		Handle = UpdatedHandles.FindRef(Handle, Handle);
 	}
-
-	// Otherwise the freed index lingers in the parent's child set, and a later cull of the parent would remove whatever
-	// unrelated path reuses the slot. This matters when the parent survives (e.g. a module culled from under a surviving
-	// non-module).
-	const FPathHandle ParentHandle = PathDatas[Index].Parent;
-	if (!ParentHandle.IsNull())
-	{
-		if (TSet<uint32>* ParentChildren = ParentToChildren.Find(ParentHandle.Index))
-		{
-			ParentChildren->Remove(Index);
-		}
-	}
-
-	PathToPathDataIndex.RemoveByHash(GetTypeHashHelper(Path), Path);
-	FreeHandleNoLock(Index);
-}
-
-static bool IsDescribedByAnyBuilder(TConstArrayView<FRegistryBuilder*> Builders, const UE::Core::FWeakVersePath Path)
-{
-	for (const FRegistryBuilder* Builder : Builders)
-	{
-		if (Builder->Contains(Path))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, const FRegistryBuilder& Builder,
-	TConstArrayView<FRegistryBuilder*> Builders, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
+	const FPathToUpdatedHandlesMap& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
 {
 	const FName PackageName = Builder.GetPackageName();
 	FPathData& ParentData = PathDatas[Parent];
 	UE::Core::FWeakVersePath ParentPath = ParentData.Path;
 
-	// This node may already have been removed earlier in this Append. e.g. an ancestor module defined in
-	// two builders was removed already and now we are seeing it again. Removing it again would
+	// This node may already have been removed earlier in this Append. e.g. an ancestor module defined in 
+	// two builders was removed already and now we are seeing it again. Removing it again would 
 	// double-free its handle, so bail if this index is no longer the registered entry for its path.
 	const uint32* CurrentIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(ParentPath), ParentPath);
 	if (CurrentIndex == nullptr || *CurrentIndex != Parent)
@@ -1438,24 +1189,35 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, const FRegistr
 		return false;
 	}
 
-	// Keep any path the new builder still describes, even if its kind changed (e.g. module to class). The add phase
-	// reconciles it in place so its handle stays stable, and adjusts the module reference count there. A module absent from
-	// the builder is removed only once its last referencing package drops it.
+	const bool bPathIsBeingUpdated = PathToUpdatedHandles.ContainsByHash(GetTypeHashHelper(ParentPath), ParentPath);
+
+	// Modules can be defined by more than one package, so a module is only removed once its last
+	// referencing package stops referencing it. If the package being (re)registered still defines this path as a module
+	// it is kept in place (preserving its handle and avoiding churn of its subtree). Otherwise if the package removed
+	// the module, or redefined a pre-existing path as a non-module we remove the module from the referer set.
 	bool bRemovePath = true;
-	if (Builder.Contains(ParentData.Path))
+	if (ParentData.Kind == EPathKind::Module)
 	{
-		bRemovePath = false;
-	}
-	else if (ParentData.Kind == EPathKind::Module && RemoveModuleReferenceNoLock(ParentData.Path, PackageName))
-	{
-		// Other packages still reference this module, so it keeps its subtree too.
-		bRemovePath = false;
-	}
-	else if (IsDescribedByAnyBuilder(Builders, ParentData.Path))
-	{
-		// The path moved to another package in this batch. It keeps its handle, and the add phase records the new package's
-		// module reference.
-		bRemovePath = false;
+		const bool bStillDefinedAsModule = Builder.Contains(ParentData.Path) 
+			&& Builder.FindChecked(ParentData.Path).Kind == EPathKind::Module;
+		if (bStillDefinedAsModule)
+		{
+			bRemovePath = false;
+		}
+		else if (TSet<FName>* ReferencingPackages = ModuleToReferencingPackages.Find(ParentData.Path))
+		{
+			ReferencingPackages->Remove(PackageName);
+			if (ReferencingPackages->IsEmpty())
+			{
+				// Last referencing package removed; remove the module and recurse into its children below
+				ModuleToReferencingPackages.Remove(ParentData.Path);
+			}
+			else
+			{
+				// Other packages still reference this module
+				bRemovePath = false;
+			}
+		}
 	}
 
 	if (!bRemovePath)
@@ -1463,7 +1225,18 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, const FRegistr
 		return false;
 	}
 
-	RemoveNodeNoLock(Parent, ParentPath, RemovedHandlesToPath);
+	// Add the ParentPath to RemovedHandlesToPath before removing from PathToPathDataIndex so any FWeakVersePath's
+	// to the parent can remain valid if PathToPathDataIndex holds the last strong reference
+	if (!bPathIsBeingUpdated)
+	{
+		const FPathHandle ParentHandle = { Parent, PathDatas[Parent].Generation };
+		if (!RemovedHandlesToPath.Contains(ParentHandle))
+		{
+			RemovedHandlesToPath.Add(ParentHandle, UE::Core::FStrongVersePath(ParentPath));
+		}
+	}
+	PathToPathDataIndex.RemoveByHash(GetTypeHashHelper(ParentPath), ParentPath);
+	FreeHandleNoLock(Parent);
 
 	// Take a copy as we will be mutating ParentToChildren as we recurse
 	TSet<uint32> ChildrenToRemove;
@@ -1475,295 +1248,81 @@ bool FVersePathRegistry::RemoveSubtreeNoLock(const uint32 Parent, const FRegistr
 	RemovedHandlesToPath.Reserve(RemovedHandlesToPath.Num() + ChildrenToRemove.Num());
 	for (const uint32 Child : ChildrenToRemove)
 	{
-		// Module children are reference counted and may survive. A non-module child the new builder still contains (e.g.
-		// reparented under a surviving ancestor) must keep its handle, so it is culled selectively rather than wholesale.
-		if (PathDatas[Child].Kind == EPathKind::Module)
-		{
-			RemoveSubtreeNoLock(Child, Builder, Builders, RemovedHandlesToPath);
-		}
-		else
-		{
-			CullNonModuleSubtreeNoLock(Child, Builder, Builders, RemovedHandlesToPath);
-		}
+		RemoveSubtreeNoLock(Child, Builder, PathToUpdatedHandles, RemovedHandlesToPath);
 	}
 
 	return bRemovePath;
 }
 
-bool FVersePathRegistry::CullNonModuleSubtreeNoLock(const uint32 Index, const FRegistryBuilder& Builder,
-	TConstArrayView<FRegistryBuilder*> Builders, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
-{
-	const UE::Core::FWeakVersePath Path = PathDatas[Index].Path;
-
-	// Bail if this index is no longer the registered entry for its path (already removed earlier this Append).
-	const uint32* CurrentIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(Path), Path);
-	if (CurrentIndex == nullptr || *CurrentIndex != Index)
-	{
-		return false;
-	}
-
-	// Modules are only removed through RemoveSubtreeNoLock, because freeing one here would bypass its
-	// ModuleToReferencingPackages count.
-	checkf(PathDatas[Index].Kind != EPathKind::Module,
-		TEXT("VersePathRegistry: a module was reached while culling a non-module subtree -- module reference counting would be bypassed"));
-
-	// Children are culled even if this path survives. The compiler does not nest modules under non-modules, but the registry
-	// accepts arbitrary parent/kind, so a module child still goes through the reference-counted removal.
-	if (const TSet<uint32>* Children = ParentToChildren.Find(Index))
-	{
-		// Copied because each removed child detaches itself from ParentToChildren[Index].
-		TSet<uint32> ChildrenCopy = *Children;
-		for (const uint32 Child : ChildrenCopy)
-		{
-			if (PathDatas[Child].Kind == EPathKind::Module)
-			{
-				RemoveSubtreeNoLock(Child, Builder, Builders, RemovedHandlesToPath);
-			}
-			else
-			{
-				CullNonModuleSubtreeNoLock(Child, Builder, Builders, RemovedHandlesToPath);
-			}
-		}
-	}
-
-	// Paths still described in this batch keep their handle, including one that moved to another package.
-	// AddBuilderPathsNoLock reconciles their own data.
-	if (IsDescribedByAnyBuilder(Builders, Path))
-	{
-		return false;
-	}
-
-	const FPathHandle ParentHandle = PathDatas[Index].Parent;
-	RemoveNodeNoLock(Index, Path, RemovedHandlesToPath);
-	Roots.Remove(Index);
-	if (!ParentHandle.IsNull())
-	{
-		if (TSet<uint32>* ParentChildren = ParentToChildren.Find(ParentHandle.Index))
-		{
-			ParentChildren->Remove(Index);
-		}
-	}
-	ParentToChildren.Remove(Index);
-	return true;
-}
-
-bool FVersePathRegistry::PathDataMatchesDescNoLock(const FPathData& Existing, const FRegistryBuilder::FPathDesc& Desc,
-	TConstArrayView<FRegistryBuilder*> Builders) const
-{
-	if (Existing.Kind != Desc.Kind
-		|| Existing.ReadAccess != Desc.ReadAccess
-		|| Existing.WriteAccess != Desc.WriteAccess
-		|| Existing.ConstructorAccess != Desc.ConstructorAccess
-		|| (Existing.Flags & ~EFlags::EpicInternalScope) != (Desc.Flags & ~EFlags::EpicInternalScope))
-	{
-		return false;
-	}
-
-	// A stale handle whose slot was reused this mutation must not resolve to the new occupant's path, or a changed reference
-	// would look unchanged and then be dropped by the cull fixup. IsValidHandleNoLock rejects it by generation, so it
-	// compares as the invalid path and the descriptor is re-resolved.
-	auto HandlePath = [this](const FPathHandle Handle) -> UE::Core::FWeakVersePath
-	{
-		return IsValidHandleNoLock(Handle) ? PathDatas[Handle.Index].Path : UE::Core::InvalidVersePathHandle;
-	};
-
-	// Map a descriptor reference to what FixupAddedPathInternalReferencesNoLock will store, which is the path if it will be
-	// registered after the add phase and otherwise the invalid path (the fixup nulls or drops unregistered references). Comparing raw
-	// descriptor paths would make every identical re-registration naming an unregistered path mismatch, causing spurious
-	// updates and an O(live) label rebuild. Culls have already run, so "registered after the add phase" means registered now
-	// or described by some builder in this batch, including later builders whose paths are not registered yet.
-	auto ResolvedDescPath = [this, Builders](const UE::Core::FWeakVersePath DescPath) -> UE::Core::FWeakVersePath
-	{
-		if (DescPath == UE::Core::InvalidVersePathHandle || !FindPathNoLock(DescPath).IsNull())
-		{
-			return DescPath;
-		}
-		for (const FRegistryBuilder* Builder : Builders)
-		{
-			if (Builder->Contains(DescPath))
-			{
-				return DescPath;
-			}
-		}
-		return UE::Core::InvalidVersePathHandle;
-	};
-
-	// A parent still holding the transient {0,1} sentinel (set by an earlier builder in this batch, not yet fixed up) would
-	// resolve like a null root parent, so a later builder describing this path as a root would match and the sentinel would
-	// never be replaced, tripping the RebuildIntervalLabelsNoLock assert. Never match an unsettled parent.
-	if (!Existing.Parent.IsNull() && !IsValidHandleNoLock(Existing.Parent))
-	{
-		return false;
-	}
-
-	if (HandlePath(Existing.Parent) != ResolvedDescPath(Desc.Parent.ToWeak()))
-	{
-		return false;
-	}
-
-	// ClassSuper and TypeAliasTarget share storage in FPathData. Compare the one relevant to Kind.
-	const UE::Core::FWeakVersePath ExistingSuperOrAlias = HandlePath(Existing.ClassSuper);
-	const UE::Core::FWeakVersePath DescSuperOrAlias = (Desc.Kind == EPathKind::Class)
-		? Desc.ClassSuper.ToWeak() : (Desc.Kind == EPathKind::Alias)
-			? Desc.TypeAliasTarget.ToWeak() : UE::Core::InvalidVersePathHandle;
-	if (ExistingSuperOrAlias != ResolvedDescPath(DescSuperOrAlias))
-	{
-		return false;
-	}
-
-	// Order-independent multiset compare, so an existing [A, A] does not match a descriptor [A, B] and skip installing the B
-	// grant. Descriptor entries that will not resolve are excluded, since the fixup dropped them from the stored list.
-	auto ListMatches = [&HandlePath, &ResolvedDescPath](const TArray<FPathHandle>& Handles, const TArray<UE::Core::FStrongVersePath>& Paths) -> bool
-	{
-		if (Paths.IsEmpty())
-		{
-			return Handles.IsEmpty();
-		}
-		TMap<UE::Core::FWeakVersePath, int32, TInlineSetAllocator<16>> RemainingCounts;
-		int32 NumResolvable = 0;
-		for (const UE::Core::FStrongVersePath& Path : Paths)
-		{
-			const UE::Core::FWeakVersePath Resolved = ResolvedDescPath(Path.ToWeak());
-			if (Resolved != UE::Core::InvalidVersePathHandle)
-			{
-				++RemainingCounts.FindOrAdd(Resolved, 0);
-				++NumResolvable;
-			}
-		}
-		if (Handles.Num() != NumResolvable)
-		{
-			return false;
-		}
-		for (const FPathHandle Handle : Handles)
-		{
-			// A stale handle resolves to the invalid path, which is never a key, so it reports a mismatch.
-			int32* Count = RemainingCounts.Find(HandlePath(Handle));
-			if (!Count || *Count == 0)
-			{
-				return false;
-			}
-			--*Count;
-		}
-		return true;
-	};
-
-	return ListMatches(Existing.Interfaces, Desc.Interfaces)
-		&& ListMatches(Existing.ReadScopeAccessPaths, Desc.ReadScopeAccessPaths)
-		&& ListMatches(Existing.WriteScopeAccessPaths, Desc.WriteScopeAccessPaths)
-		&& ListMatches(Existing.ConstructorScopeAccessPaths, Desc.ConstructorScopeAccessPaths);
-}
-
-bool FVersePathRegistry::ComputeEpicInternalScopeNoLock(const uint32 Index) const
-{
-	// True if this path or any ancestor is a declared Epic-internal capable root. Deriving it from the settled parent chain,
-	// rather than per descriptor during reconcile, keeps it correct for descendants in other packages that the per-builder
-	// reconcile never revisits, and for orphans whose capable-root ancestor was culled.
-
-	// Capable-root membership is append-only, so an empty set means no path can be Epic-internal and the walk is skipped.
-	if (EpicInternalCapableRoots.IsEmpty())
-	{
-		return false;
-	}
-
-	// Depth cap against a parent cycle, see GetModuleRawNoLock. A reparent can form a cycle from individually valid
-	// descriptors.
-	int32 StepsRemaining = PathDatas.Num();
-	for (FPathHandle Cur = { Index, PathDatas[Index].Generation }; IsValidHandleNoLock(Cur); Cur = PathDatas[Cur.Index].Parent)
-	{
-		if (EpicInternalCapableRoots.Contains(UE::Core::FStrongVersePath(PathDatas[Cur.Index].Path)))
-		{
-			return true;
-		}
-		if (--StepsRemaining < 0)
-		{
-			checkf(false, TEXT("VersePathRegistry: parent cycle detected computing EpicInternalScope -- input corruption"));
-			return false;
-		}
-	}
-	return false;
-}
-
-bool FVersePathRegistry::ApplyEpicInternalScopeNoLock(const uint32 Index)
-{
-	const bool bOld = EnumHasAnyFlags(PathDatas[Index].Flags, EFlags::EpicInternalScope);
-	const bool bNew = ComputeEpicInternalScopeNoLock(Index);
-	if (bNew == bOld)
-	{
-		return false;
-	}
-	if (bNew)
-	{
-		PathDatas[Index].Flags |= EFlags::EpicInternalScope;
-	}
-	else
-	{
-		PathDatas[Index].Flags &= ~EFlags::EpicInternalScope;
-	}
-	return true;
-}
-
-void FVersePathRegistry::BakeEpicInternalScopeNoLock(TArray<FPathHandle>* OutFlipped)
-{
-	// O(live * depth). A flip has no own-data change, so the path is not otherwise reported as updated. Collect the flips so
-	// the caller can report them to downstream consumers (e.g. TEDS access tags).
-	for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
-	{
-		if (ApplyEpicInternalScopeNoLock(Pair.Value) && OutFlipped)
-		{
-			OutFlipped->Add(FPathHandle{ Pair.Value, PathDatas[Pair.Value].Generation });
-		}
-	}
-}
-
-void FVersePathRegistry::AssignOwnFieldsNoLock(FPathData& Dest, const FRegistryBuilder::FPathDesc& Src)
-{
-	Dest.Kind = Src.Kind;
-	Dest.ReadAccess = Src.ReadAccess;
-	Dest.WriteAccess = Src.WriteAccess;
-	Dest.ConstructorAccess = Src.ConstructorAccess;
-	// EpicInternalScope is derived from the parent chain by the bake, not carried per descriptor.
-	Dest.Flags = Src.Flags & ~EFlags::EpicInternalScope;
-}
-
 uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-	TConstArrayView<FRegistryBuilder*> Builders, TArray<FPathHandle>& AddedHandles, TArray<FPathHandle>& UpdatedHandles)
+	FPathToUpdatedHandlesMap& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles)
 {
 	const FRegistryBuilder::FPathDesc& SrcParentData = Builder.PathDescs.Get(BuilderParentId);
 
-	FPathHandle DestParentHandle;
-	const bool bNewPath = (PathToPathDataIndex.Find(SrcParentData.Path) == nullptr);
-	if (!bNewPath)
+	// Special handling for modules. Modules are shared across packages, so we need to track them so we don't 
+	// remove them and their children unless there are no packages referring to them. Otherwise, removing a module might remove all valid 
+	// paths under it incorrectly. Even if we don't add a new Module path handle here, we still want to add all children the builder
+	// has specified as we are appending nodes for this package even if the module is shared amongst other packages.
+	if (SrcParentData.Kind == EPathKind::Module)
 	{
-		const uint32 ExistingIndex = PathToPathDataIndex.FindChecked(SrcParentData.Path);
-		DestParentHandle = { ExistingIndex, PathDatas[ExistingIndex].Generation };
+		ModuleToReferencingPackages.FindOrAdd(SrcParentData.Path).Add(Builder.GetPackageName());
+	}
+
+	FPathHandle DestParentHandle;
+	bool bAddPath;
+	if (const uint32* ExistingIndex = PathToPathDataIndex.Find(SrcParentData.Path))
+	{
+		bAddPath = false;
+		DestParentHandle = { *ExistingIndex, PathDatas[*ExistingIndex].Generation };
+
+		// This path already lives in the registry, so from this builder's view its handle is unchanged.
+		// Normally that means it is not an update and we drop its pending entry but a path shared across builders 
+		// in this same batch may have also been removed and then re-added by an earlier builder. Dropping that entry here would 
+		// exclude the path from UpdatedHandles, skip its reference fixup, and leave the transient {0,1} parent sentinel unresolved.
+		// So only drop the entry when it has not already been re-handled this batch (its Value is still unset).
+		FSetElementId SrcParentDataId = PathToUpdatedHandles.FindId(SrcParentData.Path);
+		if (SrcParentDataId.IsValidId() && PathToUpdatedHandles.Get(SrcParentDataId).Value.Value.IsNull())
+		{
+			PathToUpdatedHandles.Remove(SrcParentDataId);
+		}
+	}
+	else if (TPair<FPathHandle, FPathHandle>* UpdatePair = PathToUpdatedHandles.Find(SrcParentData.Path))
+	{
+		// The path existed before this Append but was removed during the removal phase (e.g. its kind changed).
+		bAddPath = true;
+		DestParentHandle = AllocateHandleNoLock();
+		UpdatePair->Value = DestParentHandle;
 	}
 	else
 	{
+		bAddPath = true;
 		DestParentHandle = AllocateHandleNoLock();
 		AddedHandles.Add(DestParentHandle);
 	}
+
 	const uint32 DestParentIndex = DestParentHandle.Index;
-
-	// Modules are shared across packages, so they are reference counted per package.
-	const EPathKind OldKind = bNewPath ? EPathKind::Unknown : PathDatas[DestParentIndex].Kind;
-	if (SrcParentData.Kind == EPathKind::Module)
-	{
-		AddModuleReferenceNoLock(SrcParentData.Path, Builder.GetPackageName());
-	}
-	else if (!bNewPath && OldKind == EPathKind::Module)
-	{
-		// If another package still references this path as a module, its Kind is overwritten below anyway. Verse disallows
-		// a path being a module in one package and a non-module in another, so this conflict is not expected.
-		RemoveModuleReferenceNoLock(SrcParentData.Path, Builder.GetPackageName());
-	}
-
-	if (bNewPath)
+	if (bAddPath)
 	{
 		// We can't assign all fields since we don't know the path handle for all paths yet
 		// but we can fill in all non-pathhandle fields and fixup the rest later
 		FPathData& DestParentData = PathDatas[DestParentIndex];
 		DestParentData.Path = SrcParentData.Path;
-		AssignOwnFieldsNoLock(DestParentData, SrcParentData);
+		DestParentData.Kind = SrcParentData.Kind;
+		DestParentData.ReadAccess = SrcParentData.ReadAccess;
+		DestParentData.WriteAccess = SrcParentData.WriteAccess;
+		DestParentData.ConstructorAccess = SrcParentData.ConstructorAccess;
+		// Parents are added before children, so checking the parent row covers the whole subtree
+		DestParentData.Flags = SrcParentData.Flags & ~EFlags::EpicInternalScope;
+		bool bEpicInternalScope = EpicInternalCapableRoots.Contains(SrcParentData.Path);
+		if (!bEpicInternalScope && SrcParentData.Parent)
+		{
+			const FPathHandle ParentHandle = FindPathNoLock(SrcParentData.Parent);
+			bEpicInternalScope = !ParentHandle.IsNull() && EnumHasAnyFlags(PathDatas[ParentHandle.Index].Flags, EFlags::EpicInternalScope);
+		}
+		if (bEpicInternalScope)
+		{
+			DestParentData.Flags |= EFlags::EpicInternalScope;
+		}
 
 		// We don't know the parent handle yet but we don't want to signal this is a root path either
 		// if the current Parent is Null, so set Parent to an invalid handle (0 index but > 0 generation).
@@ -1771,59 +1330,6 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 		DestParentData.Parent = !SrcParentData.Parent ? FPathHandle::Null : FPathHandle{0, 1};
 
 		PathToPathDataIndex.Add(SrcParentData.Path, DestParentIndex);
-	}
-	else
-	{
-		// Keep the existing handle stable and only overwrite and report its data when something changed. This entry is still
-		// the previous registration's settled data, which PathDataMatchesDescNoLock requires.
-		FPathData& DestParentData = PathDatas[DestParentIndex];
-		if (!PathDataMatchesDescNoLock(DestParentData, SrcParentData, Builders))
-		{
-			const bool bWasRoot = DestParentData.Parent.IsNull();
-
-			// FixupAddedPathInternalReferencesNoLock re-attaches to the (possibly new) parent once its handle is resolved.
-			if (!bWasRoot)
-			{
-				if (TSet<uint32>* OldParentChildren = ParentToChildren.Find(DestParentData.Parent.Index))
-				{
-					OldParentChildren->Remove(DestParentIndex);
-				}
-			}
-
-			// Reference fields are resolved later by the fixup pass.
-			AssignOwnFieldsNoLock(DestParentData, SrcParentData);
-			// A root (no parent) won't be touched by the fixup pass, so clear the parent handle explicitly here.
-			if (!SrcParentData.Parent)
-			{
-				DestParentData.Parent = FPathHandle::Null;
-			}
-			else if (bWasRoot)
-			{
-				// The path gained a parent. Hold the non-null sentinel until the fixup resolves it, so AddBuilderPathsNoLock's
-				// pre-fixup Parent.IsNull() check does not re-add it to Roots. The no-cull incremental bake does not rebuild
-				// Roots, so Dump would otherwise list the path twice.
-				Roots.Remove(DestParentIndex);
-				DestParentData.Parent = FPathHandle{ 0, 1 };
-			}
-
-			UpdatedHandles.Add(DestParentHandle);
-
-			// TEDS skips children of a Function parent, so when this path stops being a Function its existing children can
-			// become eligible for a row even though their own data is unchanged, so report them as updated. The reverse
-			// direction would need a row removal that TEDS does not perform.
-			if (OldKind == EPathKind::Function && SrcParentData.Kind != EPathKind::Function)
-			{
-				if (const TSet<uint32>* ExistingChildren = ParentToChildren.Find(DestParentIndex))
-				{
-					for (const uint32 ChildIndex : *ExistingChildren)
-					{
-						UpdatedHandles.Add(FPathHandle{ ChildIndex, PathDatas[ChildIndex].Generation });
-					}
-				}
-			}
-		}
-		// EpicInternalScope needs no handling here because the bake re-derives it for every affected path, including
-		// descendants this per-builder reconcile never revisits.
 	}
 
 	const TSet<FSetElementId, FRegistryBuilder::FSetElementIdFuncs>* ChildrenToAdd = Builder.ParentToChildren.Find(BuilderParentId);
@@ -1835,12 +1341,7 @@ uint32 FVersePathRegistry::AddSubtreeNoLock(const FRegistryBuilder& Builder, con
 
 		for (const FSetElementId SrcChildId : *ChildrenToAdd)
 		{
-			const uint32 DestChildIndex = AddSubtreeNoLock(Builder, SrcChildId, Builders, AddedHandles, UpdatedHandles);
-			// Set the parent now rather than leaving the {0,1} sentinel for the fixup (which would resolve the same handle).
-			// Otherwise Parent (index 0) disagrees with the ParentToChildren edge added below, and a later builder in this batch
-			// that reparents the child would detach from index 0, leaving a stale edge that a cull could follow onto whatever
-			// path reuses the slot.
-			PathDatas[DestChildIndex].Parent = DestParentHandle;
+			const uint32 DestChildIndex = AddSubtreeNoLock(Builder, SrcChildId, PathToUpdatedHandles, AddedHandles);
 			DestChildren.Add(DestChildIndex);
 		}
 		TSet<uint32>& ExistingDestChildren = ParentToChildren.FindOrAdd(DestParentIndex);
@@ -1905,47 +1406,25 @@ void FVersePathRegistry::DeclareEpicInternalCapableRoot(UE::Core::FStrongVersePa
 	EpicInternalCapableRoots.Emplace(MoveTemp(RootPath));
 }
 
-void FVersePathRegistry::CullBuilderPathsNoLock(FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
+void FVersePathRegistry::RemoveBuilderPathsNoLock(FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles,
 	TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath)
 {
-	// Only paths this package contributed last time can be culled. Paths still in the new builder keep their handle and are
-	// reconciled by AddBuilderPathsNoLock. The previous registration's roots are the entry points into those paths.
-	if (Builder.GetPackageName().IsNone())
+	// If we are registering the builder for a package already registered, remove the roots added last time before proceeding.
+	if (!Builder.GetPackageName().IsNone())
 	{
-		return;
-	}
-
-	TSet<uint32>* PackageRoots = PackageToRoots.Find(Builder.GetPackageName());
-	if (!PackageRoots)
-	{
-		return; // Package was never registered before, nothing to cull.
-	}
-
-	// Copied because the removal helpers mutate registry state.
-	const TSet<uint32> PackageRootsCopy = *PackageRoots;
-	for (const uint32 RootIndex : PackageRootsCopy)
-	{
-		const FPathData& Data = PathDatas[RootIndex];
-		const UE::Core::FWeakVersePath RootPath = Data.Path;
-
-		// Skip entries that are no longer the live registration for their path (already removed this Append).
-		const uint32* CurrentIndex = PathToPathDataIndex.FindByHash(GetTypeHashHelper(RootPath), RootPath);
-		if (CurrentIndex == nullptr || *CurrentIndex != RootIndex)
+		if (TSet<uint32>* PackageRoots = PackageToRoots.Find(Builder.GetPackageName()))
 		{
-			continue;
-		}
-
-		if (Data.Kind == EPathKind::Module)
-		{
-			// A module the new builder still contains stays in place (its children are tracked as their own package roots).
-			// An absent one goes through reference counting, so another package can keep it alive.
-			if (!Builder.Contains(RootPath))
+			for (const uint32 RootIndex : *PackageRoots)
 			{
+				// Found a matching root. Remove the entire sub-tree from the registry
+				const FPathData& Data = PathDatas[RootIndex];
 				const uint32 ParentIndex = Data.Parent.Index;
-				if (RemoveSubtreeNoLock(RootIndex, Builder, Builders, RemovedHandlesToPath))
+				if (RemoveSubtreeNoLock(RootIndex, Builder, PathToUpdatedHandles, RemovedHandlesToPath))
 				{
 					Roots.Remove(RootIndex);
-					// We aren't guaranteed to have removed the root's parent, so detach ourselves from it.
+
+					// Since we aren't guaranteed to have removed the package root's parent
+					// we need to ensure we remove ourselves from the parent to children list
 					if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
 					{
 						Children->Remove(RootIndex);
@@ -1953,20 +1432,35 @@ void FVersePathRegistry::CullBuilderPathsNoLock(FRegistryBuilder& Builder, TCons
 				}
 			}
 		}
-		else
+	}
+
+	// We may have removed the package roots from the last time we registered the package above but the builder may have new paths
+	// that overlap something in the registry, so remove all paths under the builder roots we are about to add
+	for (const FSetElementId BuilderRootId : Builder.Roots)
+	{
+		const FRegistryBuilder::FPathDesc& BuilderRoot = Builder.PathDescs.Get(BuilderRootId);
+		if (const uint32* pIndex = PathToPathDataIndex.Find(BuilderRoot.Path))
 		{
-			// A non-module subtree is owned entirely by this package, so it is safe to recurse through it.
-			CullNonModuleSubtreeNoLock(RootIndex, Builder, Builders, RemovedHandlesToPath);
+			// Make a copy RemoveSubtreeNoLock will mutate PathToPathDataIndex
+			const uint32 RootIndexToRemove = *pIndex;
+
+			// Found a matching root. Remove the entire sub-tree from the registry
+			if (RemoveSubtreeNoLock(RootIndexToRemove, Builder, PathToUpdatedHandles, RemovedHandlesToPath))
+			{
+				Roots.Remove(RootIndexToRemove);
+			}
 		}
 	}
 }
 
-void FVersePathRegistry::AddBuilderPathsNoLock(FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
-	TArray<FPathHandle>& AddedHandles, TArray<FPathHandle>& UpdatedHandles)
+void FVersePathRegistry::AddBuilderPathsNoLock(FRegistryBuilder& Builder, FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+	TArray<FPathHandle>& AddedHandles)
 {
+	// Add all subtrees under the new roots
 	for (const FSetElementId BuilderRootId : Builder.Roots)
 	{
-		const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, Builders, AddedHandles, UpdatedHandles);
+		// Add new root
+		const uint32 NewRootIndex = AddSubtreeNoLock(Builder, BuilderRootId, PathToUpdatedHandles, AddedHandles);
 
 		// If a "root" was added in the builder, it might actually be appending to an existing subtree in
 		// the global registry instead so only add it to the Roots list if it has no parent.
@@ -2002,110 +1496,51 @@ void FVersePathRegistry::RegisterPackagePaths(TSet<FRegistryBuilder>& Builders, 
 
 void FVersePathRegistry::UnregisterPackagePaths(const FName PackageName, FRegistryEvents* OutEvents)
 {
-	UnregisterPackagesInternal(MakeArrayView(&PackageName, 1), /*bFlushPending*/ false, OutEvents);
-}
-
-void FVersePathRegistry::UnregisterPackagePaths(TConstArrayView<FName> PackageNames, FRegistryEvents* OutEvents)
-{
-	UnregisterPackagesInternal(PackageNames, /*bFlushPending*/ false, OutEvents);
-}
-
-void FVersePathRegistry::QueueUnregisterPackagePaths(const FName PackageName)
-{
 	if (PackageName.IsNone())
 	{
 		return;
 	}
-	TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
-	PendingUnregisterPackages.Add(PackageName);
-}
 
-void FVersePathRegistry::FlushPendingUnregisters(FRegistryEvents* OutEvents)
-{
-	UnregisterPackagesInternal({}, /*bFlushPending*/ true, OutEvents);
-}
-
-void FVersePathRegistry::UnregisterPackagesInternal(TConstArrayView<FName> PackageNames, const bool bFlushPending, FRegistryEvents* OutEvents)
-{
 	FRegistryEvents LocalEvents;
 	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
 
 	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
-	TArray<FPathHandle> CullAffectedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths);
 		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
 
-		// The packages are chosen under the same lock that removes them, so a registration on the loading thread cannot
-		// land in between and be unregistered with them.
-		TArray<FName> PackageNamesToRemove(PackageNames);
-		for (const FName Name : PackageNames)
+		TSet<uint32> PackageRoots;
+		if (!PackageToRoots.RemoveAndCopyValue(PackageName, PackageRoots))
 		{
-			PendingUnregisterPackages.Remove(Name);
-		}
-		if (bFlushPending)
-		{
-			PackageNamesToRemove.Append(PendingUnregisterPackages.Array());
-			PendingUnregisterPackages.Reset();
+			return; // Package was never registered.
 		}
 
-		bool bAnyRegistered = false;
-		for (const FName Name : PackageNamesToRemove)
+		// An empty builder with package name drives module reference removal
+		FRegistryBuilder RemovalBuilder(PackageName);
+		const FPathToUpdatedHandlesMap EmptyUpdatedHandles;
+
+		for (const uint32 RootIndex : PackageRoots)
 		{
-			TSet<uint32> PackageRoots;
-			if (Name.IsNone() || !PackageToRoots.RemoveAndCopyValue(Name, PackageRoots))
+			const uint32 ParentIndex = PathDatas[RootIndex].Parent.Index;
+			if (RemoveSubtreeNoLock(RootIndex, RemovalBuilder, EmptyUpdatedHandles, RemovedHandlesToPath))
 			{
-				continue; // Package was never registered.
-			}
-			bAnyRegistered = true;
+				Roots.Remove(RootIndex);
 
-			// An empty builder with package name drives module reference removal
-			FRegistryBuilder RemovalBuilder(Name);
-			FRegistryBuilder* RemovalBuilderPtr = &RemovalBuilder;
-			const TConstArrayView<FRegistryBuilder*> RemovalBatch = MakeArrayView(&RemovalBuilderPtr, 1);
-
-			for (const uint32 RootIndex : PackageRoots)
-			{
-				const uint32 ParentIndex = PathDatas[RootIndex].Parent.Index;
-				if (RemoveSubtreeNoLock(RootIndex, RemovalBuilder, RemovalBatch, RemovedHandlesToPath))
+				// We are not guaranteed to have removed the root's parent, so detach ourselves from it
+				if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
 				{
-					Roots.Remove(RootIndex);
-
-					// We are not guaranteed to have removed the root's parent, so detach ourselves from it
-					if (TSet<uint32>* Children = ParentToChildren.Find(ParentIndex))
-					{
-						Children->Remove(RootIndex);
-					}
+					Children->Remove(RootIndex);
 				}
 			}
 		}
 
-		if (!bAnyRegistered)
-		{
-			return;
-		}
-
-		// As in AppendBuilders, no live node may keep a freed parent or super (the interval-label rebuild asserts on a
-		// dangling parent). Unregister is infrequent, so the full walk is acceptable.
-		NullCulledReferencesNoLock(RemovedHandlesToPath, &CullAffectedHandles);
-
 		ShrinkNoLock();
-
-		// Culling a capable-root ancestor can flip the inherited EpicInternalScope of a survivor kept alive by another
-		// package. Report those as updated too so TEDS refreshes their access tag.
-		TArray<FPathHandle> EpicInternalFlipped;
-		BakeDerivedDataNoLock(&EpicInternalFlipped);
-		for (const FPathHandle Flipped : EpicInternalFlipped)
-		{
-			CullAffectedHandles.AddUnique(Flipped);
-		}
+		BakeDerivedDataNoLock();
 	}
 
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
 	Events->AddedPaths.Reset();
-	// Survivors whose references this unregister cleared (e.g. a subclass in another package whose culled ClassSuper was
-	// nulled) are reported as updated so consumers (e.g. TEDS) rebuild the affected relations.
-	Events->UpdatedPaths = MoveTemp(CullAffectedHandles);
+	Events->UpdatedPaths.Reset();
 
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::UnregisterPackagePaths_Broadcast);
@@ -2128,54 +1563,6 @@ void FVersePathRegistry::UnregisterPackagesInternal(TConstArrayView<FName> Packa
 #endif // WITH_EDITOR
 }
 
-void FVersePathRegistry::NullCulledReferencesNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath,
-	TArray<FPathHandle>* OutAffectedHandles)
-{
-	// A live path the reconcile left untouched can still reference a culled path, and FixupAddedPathInternalReferencesNoLock
-	// only re-resolves added and updated paths. Once the freed slot is reused, that reference would alias a different path,
-	// because the access path dereferences by raw index. Culled keys keep their pre-free generation, so a reused slot never
-	// matches. A culled path is never re-added in the same batch, since the cull keeps every path some builder describes.
-	if (RemovedHandlesToPath.IsEmpty())
-	{
-		return;
-	}
-
-	// Each live slot is written by exactly one ParallelFor task, so the per-index writes to Affected need no locking.
-	TArray<uint8> Affected;
-	Affected.SetNumZeroed(PathDatas.Num());
-
-	const int32 MaxSizeForSingleThreadedFixup = 1024;
-	EParallelForFlags PFFlags = PathToPathDataIndex.GetMaxIndex() < MaxSizeForSingleThreadedFixup
-		? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
-	ParallelFor(TEXT("FVersePathRegistry_FixupInternalReferences_PF"), PathToPathDataIndex.GetMaxIndex(), 1,
-		[this, &RemovedHandlesToPath, &Affected](int32 Index)
-		{
-			FSetElementId Id = FSetElementId::FromInteger(Index);
-			if (!PathToPathDataIndex.IsValidId(Id))
-			{
-				return;
-			}
-
-			TPair<UE::Core::FStrongVersePath, uint32>& Pair = PathToPathDataIndex.Get(Id);
-			const uint32 PathDataIndex = Pair.Value;
-			if (FixupInternalReferencesNoLock(PathDataIndex, RemovedHandlesToPath))
-			{
-				Affected[PathDataIndex] = 1;
-			}
-		}, PFFlags);
-
-	if (OutAffectedHandles)
-	{
-		for (const TPair<UE::Core::FStrongVersePath, uint32>& Pair : PathToPathDataIndex)
-		{
-			if (Affected[Pair.Value])
-			{
-				OutAffectedHandles->Add(FPathHandle{ Pair.Value, PathDatas[Pair.Value].Generation });
-			}
-		}
-	}
-}
-
 void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents)
 {
 	if (Builders.IsEmpty())
@@ -2188,143 +1575,94 @@ void FVersePathRegistry::AppendBuilders(TConstArrayView<FRegistryBuilder*> Build
 	FRegistryEvents* Events = OutEvents ? OutEvents : &LocalEvents;
 
 	TArray<FPathHandle> AddedHandles;
-	TArray<FPathHandle> UpdatedHandles;
 	TMap<FPathHandle, UE::Core::FStrongVersePath> RemovedHandlesToPath;
+	TMap<FPathHandle, FPathHandle> UpdatedHandles;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FVersePathRegistry::Append);
 		TUniqueLock<FTransactionallySafeSharedMutex> _(Lock);
+		FPathToUpdatedHandlesMap PathToUpdatedHandles;
 
-		// NumNewPaths is only a reserve hint.
+		// For each builder, determine which paths are being updated (i.e. exist in the builder and the registry)
 		int32 NumNewPaths = 0;
 		for (FRegistryBuilder* Builder : Builders)
 		{
 			Builder->BuildHierarchy();
 			for (const FRegistryBuilder::FPathDesc& PathDesc : Builder->PathDescs)
 			{
-				if (PathToPathDataIndex.Find(PathDesc.Path) == nullptr)
+				const uint32* Index = PathToPathDataIndex.Find(PathDesc.Path);
+				if (Index == nullptr)
 				{
 					++NumNewPaths;
+				}
+				else if (!PathToUpdatedHandles.Contains(PathDesc.Path))
+				{
+					// Only store key as we don't know the updated handle value yet.
+					// The updated handle value will be assigned during the calls to AddSubtreeNoLock.
+					TPair<FPathHandle, FPathHandle> UpdatePair;
+					UpdatePair.Key = { *Index, PathDatas[*Index].Generation };
+					PathToUpdatedHandles.Add(PathDesc.Path, MoveTemp(UpdatePair));
 				}
 			}
 		}
 
-		// A package registered again before its queued unregister is flushed is reconciled in place instead.
-		for (const FRegistryBuilder* Builder : Builders)
-		{
-			PendingUnregisterPackages.Remove(Builder->GetPackageName());
-		}
-
-		// Cull before adding, so paths that survive keep their handle and are reconciled in place below.
+		// For each builder, remove builder root subtrees
 		for (FRegistryBuilder* Builder : Builders)
 		{
-			CullBuilderPathsNoLock(*Builder, Builders, RemovedHandlesToPath);
+			RemoveBuilderPathsNoLock(*Builder, PathToUpdatedHandles, RemovedHandlesToPath);
 		}
 
+		// For each builder, add builder subtrees
 		PathToPathDataIndex.Reserve(PathToPathDataIndex.Num() + NumNewPaths);
 		PathDatas.Reserve(PathDatas.Num() + NumNewPaths);
 		for (FRegistryBuilder* Builder : Builders)
 		{
 			if (Builder->Num())
 			{
-				AddBuilderPathsNoLock(*Builder, Builders, AddedHandles, UpdatedHandles);
-			}
-			else if (!Builder->GetPackageName().IsNone())
-			{
-				// AddBuilderPathsNoLock, which rebuilds PackageToRoots, is skipped for an empty builder. Drop the stale root set so
-				// a later package reusing one of the freed slots is not culled as ours.
-				PackageToRoots.Remove(Builder->GetPackageName());
+				AddBuilderPathsNoLock(*Builder, PathToUpdatedHandles, AddedHandles);
 			}
 		}
 
-		// References can only be resolved to handles once every builder path is registered.
+		// Any entries still in PathToUpdatedHandles were removed and re-added under a new handle (e.g. a kind change)
+		UpdatedHandles.Reserve(PathToUpdatedHandles.Num());
+		for (const TPair<UE::Core::FStrongVersePath, TPair<FPathHandle, FPathHandle>>& Pair : PathToUpdatedHandles)
+		{
+			const TPair<FPathHandle, FPathHandle>& OldToNewHandles = Pair.Value;
+			UpdatedHandles.Add(OldToNewHandles.Key, OldToNewHandles.Value);
+		}
+
+		// Correct all added/updated handles -- they were left partially initialized
 		for (FPathHandle AddedHandle : AddedHandles)
 		{
 			FixupAddedPathInternalReferencesNoLock(Builders, AddedHandle);
 		}
-		for (FPathHandle UpdatedHandle : UpdatedHandles)
+		for (const TPair<FPathHandle, FPathHandle>& Pair : UpdatedHandles)
 		{
-			FixupAddedPathInternalReferencesNoLock(Builders, UpdatedHandle);
+			FixupAddedPathInternalReferencesNoLock(Builders, Pair.Value);
 		}
 
-		// Survivors whose references NullCulledReferencesNoLock changed are reported as updated so consumers (e.g. TEDS)
-		// re-read them, even though their own descriptor is unchanged.
-		// Dedupe through an index set rather than AddUnique, which would be quadratic under the exclusive lock. Every merged
-		// handle is live, and a live slot has exactly one generation, so its index identifies it.
-		TSet<uint32> UpdatedIndices;
-		bool bUpdatedIndicesBuilt = false;
-		auto MergeIntoUpdatedHandles = [&UpdatedHandles, &UpdatedIndices, &bUpdatedIndicesBuilt](
-			TConstArrayView<FPathHandle> Src, const TSet<uint32>* ExcludeIndices)
-		{
-			if (Src.IsEmpty())
+		// Now that we have fixed all added/updated paths we must walk all paths (the added ones can be 
+		// skipped but we don't currently) in the registry to fix up any internal references that may have been 
+		// invalidated. We can't walk only the added or updated paths since it's possible, for example, for a 
+		// class path to refer to a ClassSuper path that was updated but the class path itself was not updated.
+		const int32 MaxSizeForSingleThreadedFixup = 1024;
+		EParallelForFlags PFFlags = PathToPathDataIndex.GetMaxIndex() < MaxSizeForSingleThreadedFixup
+			? EParallelForFlags::ForceSingleThread : EParallelForFlags::None;
+		ParallelFor(TEXT("FVersePathRegistry_FixupInternalReferences_PF"), PathToPathDataIndex.GetMaxIndex(), 1,
+			[this, &UpdatedHandles](int32 Index)
 			{
-				return;
-			}
-			if (!bUpdatedIndicesBuilt)
-			{
-				UpdatedIndices.Reserve(UpdatedHandles.Num() + Src.Num());
-				for (const FPathHandle Handle : UpdatedHandles)
+				FSetElementId Id = FSetElementId::FromInteger(Index);
+				if (!PathToPathDataIndex.IsValidId(Id))
 				{
-					UpdatedIndices.Add(Handle.Index);
+					return;
 				}
-				bUpdatedIndicesBuilt = true;
-			}
-			for (const FPathHandle Handle : Src)
-			{
-				if (ExcludeIndices && ExcludeIndices->Contains(Handle.Index))
-				{
-					continue;
-				}
-				bool bAlreadyPresent = false;
-				UpdatedIndices.Add(Handle.Index, &bAlreadyPresent);
-				if (!bAlreadyPresent)
-				{
-					UpdatedHandles.Add(Handle);
-				}
-			}
-		};
 
-		TArray<FPathHandle> CullAffectedHandles;
-		NullCulledReferencesNoLock(RemovedHandlesToPath, &CullAffectedHandles);
-		MergeIntoUpdatedHandles(CullAffectedHandles, nullptr);
+				TPair<UE::Core::FStrongVersePath, uint32>& Pair = PathToPathDataIndex.Get(Id);
+				const uint32 PathDataIndex = Pair.Value;
+				FixupInternalReferencesNoLock(PathDataIndex, UpdatedHandles);
+			}, PFFlags);
 
 		ShrinkNoLock();
-		// With culls, a path can be left with a freed ancestor, so the affected paths are not bounded by the added and updated
-		// subtrees. Compiler output never does this, but the registry accepts arbitrary builders. The cull case already pays
-		// an O(N) fixup walk, so a full bake adds nothing asymptotically. Without culls (the hot path), re-bake only the
-		// affected subtrees to stay O(delta).
-		TArray<FPathHandle> EpicInternalFlipped;
-		if (!RemovedHandlesToPath.IsEmpty())
-		{
-			BakeDerivedDataNoLock(&EpicInternalFlipped);
-		}
-		else
-		{
-			BakeDerivedDataForAffectedNoLock(AddedHandles, UpdatedHandles, &EpicInternalFlipped);
-		}
-
-		// A survivor whose inherited EpicInternalScope flipped has no own-data change, so report it as updated for consumers
-		// (e.g. TEDS) to refresh the access tag. Added paths already carry the final flag, and skipping them keeps the event small
-		// on initial registration.
-		if (!EpicInternalFlipped.IsEmpty())
-		{
-			TSet<uint32> AddedIndices;
-			AddedIndices.Reserve(AddedHandles.Num());
-			for (const FPathHandle Added : AddedHandles)
-			{
-				AddedIndices.Add(Added.Index);
-			}
-			MergeIntoUpdatedHandles(EpicInternalFlipped, &AddedIndices);
-		}
-
-#if WITH_EDITOR
-		// The OnRegistryUpdated broadcast below holds a shared lock, and a listener may issue an access query. With dirty
-		// labels, CanAccessLazy would take an exclusive lock on this same thread to rebuild them and deadlock, so rebuild
-		// them now under the unique lock. Runtime has no broadcast, so it keeps the O(delta) incremental path.
-		if (!bIntervalLabelsValid)
-		{
-			RebuildIntervalLabelsNoLock();
-		}
-#endif
+		BakeDerivedDataNoLock();
 	}
 
 	Events->RemovedPaths = MoveTemp(RemovedHandlesToPath);
@@ -2686,7 +2024,6 @@ void FVersePathRegistry::Empty()
 	ParentToChildren.Empty();
 	ModuleToReferencingPackages.Empty();
 	PackageToRoots.Empty();
-	PendingUnregisterPackages.Empty();
 	EpicInternalCapableRoots.Empty();
 
 	// Reserve 0 as invalid
@@ -3520,7 +2857,7 @@ void UVersePathRegistryPayload::BeginDestroy()
 	// package loaded later can refer to them and loading the builtins again would register the same paths.
 	if (HasAnyFlags(RF_WasLoaded) && !IsBuiltinsPayload())
 	{
-		FVersePathRegistry::Get().QueueUnregisterPackagePaths(Builder.GetPackageName());
+		FVersePathRegistry::Get().UnregisterPackagePaths(Builder.GetPackageName());
 	}
 	Super::BeginDestroy();
 }

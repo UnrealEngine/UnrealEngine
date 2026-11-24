@@ -29,7 +29,6 @@ DECLARE_LOG_CATEGORY_EXTERN(LogVersePathRegistry, Log, All);
 struct FCompiledPackageRegistry;
 struct FVersePathVisitor;
 class FSolarisIde;
-class FSolarisRuntime;
 class FVersePathRegistryTestsBase;
 class FVersePathRegistryBenchmarksBase;
 class FVerseSubobjectAccessTestRegistryHelper;
@@ -149,8 +148,12 @@ struct FRegistryEvents
 	// Holds all new handles added to the registry. The added path strings can be looked up in the registry using these handles.
 	TArray<FPathHandle> AddedPaths;
 
-	// Handles whose path data (kind, flags, access, or own reference lists) changed during (re)registration and should be re-read.
-	TArray<FPathHandle> UpdatedPaths;
+	// Maps the old handles removed from the registry that have been replaced by a new handle. 
+	// The path strings for the updated paths can be looked up in the registry using the new handles (i.e. Pair.Value).
+	// This map contains the parent chain of paths to the path that was updated. 
+	// e.g. When updating /Module/Class/Data: /Module, /Module/Class and /Module/Class/Data will be marked as updated.
+	// This map does not include paths whose FPathData FPathHandle members have changed.
+	TMap<FPathHandle, FPathHandle> UpdatedPaths;
 
 	[[nodiscard]] COREUOBJECT_API int32 Num() const;
 	COREUOBJECT_API void Reset();
@@ -491,7 +494,6 @@ private:
 	friend struct ::FCompiledPackageRegistry;
 	friend struct ::FVersePathVisitor;
 	friend class ::FSolarisIde;
-	friend class ::FSolarisRuntime;
 	friend class ::FVersePathRegistryTestsBase;
 	friend class ::FVersePathRegistryBenchmarksBase;
 	friend class ::FVerseSubobjectAccessTestRegistryHelper;
@@ -499,26 +501,28 @@ private:
 	friend class ::FVerseSubobjectPrefabAccessTests::FVerseSubobjectPrefabAccessTestFixture;
 	friend class FRegistryBuilder;
 	friend class UVersePathRegistryPayload;
-
+	
 	// The registry is meant to be a reflection of what is compiled and should only be populated from certain sources.
 	// Start registry writing methods
 	/////////////////////////////////
 
-	/**
-	* Appends the paths from the provided builder into the registry. Paths already in the registry are reconciled in
-	* place and keep their handles. New paths are reported in AddedPaths. Paths the package registered before but the
-	* builder no longer describes are removed and reported in RemovedPaths. Surviving paths whose own data or derived
-	* state changed (e.g. an inherited EpicInternalScope flip or a nulled reference to a removed path) are reported in
-	* UpdatedPaths, and unchanged paths are not reported. The builder can append to existing nodes in the registry by
-	* referring to those paths directly.
+	/**	
+	* Appends the paths from the provided builder into the registry. Paths in the builder that are in the
+	* registry already are overwritten, causing all paths under the overwritten path to be removed. The builder can 
+	* append to existing nodes in the registry by referring to those paths via path directly. Overwritten paths are 
+	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
+	* in the FRegistryEvents as well.
 	*/
 	COREUOBJECT_API void RegisterPackagePaths(FRegistryBuilder& Builder, FRegistryEvents* OutEvents = nullptr);
 
 	/**
-	* Appends a set of package builders as a single batch. The builders are keyed by package name, so a batch
-	* can never contain two builders for the same package. Prefer this over multiple single builder Append calls
-	* when registering many package builders at once. Paths are reconciled and reported as for a single builder. A path
-	* that moves from one package to another within the batch keeps its handle and is only reported if its data changed.
+	* Appends a set of package builders as a single batch. The builders are keyed by package name, so a batch 
+	* can never contain two builders for the same package. Prefer this over multiple single builder Append calls 
+	* when registering many package builders at once.
+	* Paths in the builder that are in the registry already are overwritten, causing all paths under the overwritten path to be removed.
+	* The builder can append to existing nodes in the registry by referring to those paths via path directly. Overwritten paths are 
+	* marked as UpdatedPaths in the FRegistryEvents if provided. Similarly, any removed paths or newly added paths are recorded 
+	* in the FRegistryEvents as well.
 	*/
 	COREUOBJECT_API void RegisterPackagePaths(TSet<FRegistryBuilder>& Builders, FRegistryEvents* OutEvents = nullptr);
 
@@ -527,27 +531,6 @@ private:
 	* referenced by other packages are preserved. Removed paths are recorded in the FRegistryEvents if provided.
 	*/
 	COREUOBJECT_API void UnregisterPackagePaths(const FName PackageName, FRegistryEvents* OutEvents = nullptr);
-
-	/**
-	* Removes all paths that were registered for the provided package names as one mutation with a single broadcast, so
-	* packages that refer to each other can leave together, in any order, without any remaining path referencing a freed
-	* one. Paths to modules referenced by packages outside the batch are preserved. Removed paths are recorded in the
-	* FRegistryEvents if provided.
-	*/
-	COREUOBJECT_API void UnregisterPackagePaths(TConstArrayView<FName> PackageNames, FRegistryEvents* OutEvents = nullptr);
-
-	/**
-	* Queues PackageName to be unregistered by the next FlushPendingUnregisters. The global registry flushes once garbage
-	* collection has purged everything it collected, so packages collected together are unregistered in one batch and none
-	* is left referencing another's freed paths in between. Registering the package again before the flush cancels it.
-	*/
-	COREUOBJECT_API void QueueUnregisterPackagePaths(const FName PackageName);
-
-	/**
-	* Unregisters every queued package as one mutation with a single broadcast. Removed paths are recorded in the
-	* FRegistryEvents if provided.
-	*/
-	COREUOBJECT_API void FlushPendingUnregisters(FRegistryEvents* OutEvents = nullptr);
 
 	// End registry writing methods
 	/////////////////////////////////
@@ -640,24 +623,8 @@ private:
 	/** Shrinks the registry's internal storage to the smallest storage required for the elements being stored. */
 	void ShrinkNoLock();
 
-	/**
-	* Recomputes all derived navigation arrays from PathDatas. Used by Empty()/the constructor and as a full-rebuild fallback.
-	* Roots is rebuilt from every live parentless node so a survivor orphaned by a cull is still enumerated by Dump.
-	* If OutEpicInternalFlipped is non-null, live paths whose inherited EpicInternalScope flag changed are appended to it
-	* so the caller can report them as updated.
-	*/
-	void BakeDerivedDataNoLock(TArray<FPathHandle>* OutEpicInternalFlipped = nullptr);
-
-	/**
-	* Incrementally updates the derived navigation arrays (BakedModuleIndex / BakedScopeClassOrInterface / BakedHasScopedAncestor)
-	* after an append that culls no paths. Each added and updated path is re-baked with its whole subtree, since baked values
-	* depend on a node's Kind and ancestor chain. Interval labels are invalidated for lazy rebuild. Produces the same result as
-	* BakeDerivedDataNoLock in O(affected) instead of O(live paths). Mutations that cull any path use BakeDerivedDataNoLock,
-	* because a path left with a freed ancestor (possible for arbitrary builders, though not for compiler output) puts stale
-	* state outside the added and updated subtrees.
-	*/
-	void BakeDerivedDataForAffectedNoLock(TConstArrayView<FPathHandle> AddedHandles, TConstArrayView<FPathHandle> UpdatedHandles,
-		TArray<FPathHandle>* OutEpicInternalFlipped = nullptr);
+	/** Recomputes all derived navigation arrays from PathDatas. Used by Empty()/the constructor and as a full-rebuild fallback. */
+	void BakeDerivedDataNoLock();
 
 	/**
 	* Rebuilds the Euler-tour interval labels (BakedEnter/BakedExit) that make IsModuleSameOrChildOfNoLock O(1). Performs an
@@ -684,123 +651,44 @@ private:
 	*/
 	void FixupAddedPathInternalReferencesNoLock(TConstArrayView<FRegistryBuilder*> Builders, FPathHandle AddedHandle);
 
-	/**
-	* Unregisters PackageNames, and every queued package when bFlushPending, as one mutation with a single broadcast.
-	*/
-	void UnregisterPackagesInternal(TConstArrayView<FName> PackageNames, bool bFlushPending, FRegistryEvents* OutEvents);
-
 	/** Appends an array of builders to the registry. The caller must not pass two builders with the same package name. */ 
 	void AppendBuilders(TConstArrayView<FRegistryBuilder*> Builders, FRegistryEvents* OutEvents);
 
+	/** After manipulating the registry, call this method to correct internal FPathHandle references that may have become stale. */
+	void FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, FPathHandle>& UpdatedHandles);
+
 	/**
-	* Nulls the path's scalar references to culled handles and drops culled handles from its reference lists. Returns true if
-	* anything changed, so callers can report the path as updated.
+	* Maps a path being updated to a pair of {old handle, new handle}. The strong path key keeps the path record alive
+	* while its registry entry is transiently removed and re-added during Append.
 	*/
-	bool FixupInternalReferencesNoLock(const uint32 IndexToFixup, const TMap<FPathHandle, UE::Core::FStrongVersePath>& CulledHandles);
-
-	/** 
-	 * Returns true iff Existing already matches Desc in the path's data (i.e. Kind, access levels, Flags excluding
-	 * the derived EpicInternalScope, and its own references compared by path identity). 
-	 * Children and the handles of referenced paths are not compared.
-	 * Only call on settled PathData, which must not contain the transient {0,1} parent sentinel written in AddSubtreeNoLock.
-	 * Desc references are compared as FixupAddedPathInternalReferencesNoLock will resolve them, so a reference to a path
-	 * that will not be registered after the batch's add phase (not registered now and absent from every builder in Builders)
-	 * compares as null (single references) or omitted (lists).
-	 */
-	[[nodiscard]] bool PathDataMatchesDescNoLock(const FPathData& Existing, const FRegistryBuilder::FPathDesc& Desc,
-		TConstArrayView<FRegistryBuilder*> Builders) const;
+	using FPathToUpdatedHandlesMap = TMap<UE::Core::FStrongVersePath, TPair<FPathHandle, FPathHandle>>;
 
 	/**
-	* Copies the path's own data fields from Src into Dest (Kind, the three access levels, and Flags with EpicInternalScope
-	* stripped), then recomputes the derived EpicInternalScope flag. Does not touch Dest.Path or any reference field
-	* (Parent/ClassSuper/Interfaces/ScopeAccessPaths).
-	*/
-	void AssignOwnFieldsNoLock(FPathData& Dest, const FRegistryBuilder::FPathDesc& Src);
-
-	/**
-	* Returns the inherited EpicInternalScope value for a live path, which is true if the path or any ancestor on its settled parent
-	* chain is a declared Epic-internal capable root. Walks up by handle, so the result does not depend on reconcile visit
-	* order and covers descendants contributed by other packages or orphaned by a cull. O(depth).
-	*/
-	[[nodiscard]] bool ComputeEpicInternalScopeNoLock(const uint32 Index) const;
-
-	/** Sets or clears a path's EpicInternalScope flag from ComputeEpicInternalScopeNoLock(Index). Returns true iff the flag bit changed. */
-	bool ApplyEpicInternalScopeNoLock(const uint32 Index);
-
-	/**
-	* Re-derives EpicInternalScope for every live path. O(live * depth). If OutFlipped is non-null, paths whose flag
-	* changed are appended to it.
-	*/
-	void BakeEpicInternalScopeNoLock(TArray<FPathHandle>* OutFlipped = nullptr);
-
-	/** Records PackageName as a referencer of the module at ModulePath (module reference counting). */
-	void AddModuleReferenceNoLock(const UE::Core::FWeakVersePath ModulePath, const FName PackageName);
-
-	/**
-	* Drops PackageName from the referencer set of the module at ModulePath, removing the map entry when the set becomes empty.
-	* Returns true iff other packages still reference the module, i.e. it must be kept alive.
-	*/
-	bool RemoveModuleReferenceNoLock(const UE::Core::FWeakVersePath ModulePath, const FName PackageName);
-
-	/**
-	* Removes a single node from the registry and records its handle in RemovedHandlesToPath (if absent). The handle is
-	* captured before FreeHandleNoLock so the recorded {Index, Generation} matches what surviving references still hold.
-	*/
-	void RemoveNodeNoLock(const uint32 Index, const UE::Core::FWeakVersePath Path,
-		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
-
-	/**
-	* Reconciles the builder subtree rooted at BuilderParentId against the registry. A path already in the registry keeps
-	* its index and handle. If its own data differs from the descriptor (PathDataMatchesDescNoLock) its own fields are
-	* overwritten in place and the handle is appended to UpdatedHandles. New paths are allocated and appended to
-	* AddedHandles. Children are always reconciled. Reference fields of added/updated paths are left for
-	* FixupAddedPathInternalReferencesNoLock. Returns the index of the reconciled subtree root (which is not necessarily a
-	* registry root). Builders is the whole batch being appended, used to tell which referenced paths will be registered.
+	* Adds the path in the builder at the BuilderRootIndex and all paths in the builder that have a parent chain that leads back to BuilderRootIndex
+	* to the registry. If provided, all new paths are added to the OutEvents.AddedPaths list, and paths that were removed knowing they will later be 
+	* added are added as the pair key in the PathToUpdateHandles map. Returns the index of the newly added root of the subtree (which is not necessarily a registry root)
 	*/
 	uint32 AddSubtreeNoLock(const FRegistryBuilder& Builder, const FSetElementId BuilderParentId,
-		TConstArrayView<FRegistryBuilder*> Builders, TArray<FPathHandle>& AddedHandles, TArray<FPathHandle>& UpdatedHandles);
+		FPathToUpdatedHandlesMap& PathToUpdatedHandles, TArray<FPathHandle>& AddedHandles);
 
-	/**
-	* Culls registry paths previously contributed by the builder's package that no builder in Builders describes, preserving
-	* shared-module reference counting. Paths still described keep their handle (reconciled by AddBuilderPathsNoLock), so a path
-	* that moves to another package in the same batch is not removed and re-added.
-	*/
-	void CullBuilderPathsNoLock(FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
+	/** Removes all paths under the root paths for a previously appended builder and updates RemovedHandlesToPath. */
+	void RemoveBuilderPathsNoLock(FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles,
 		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
 
 	/**
-	* Nulls every live path's references (Parent/ClassSuper/scope lists) to handles culled during (un)registration. A surviving
-	* path judged unchanged may still hold a culled handle (it was matched by path identity), and once the freed slot is reused
-	* the raw-index dereference would silently alias a different path. Walks all live paths, and is a no-op when nothing was culled.
-	* Both registration and unregistration call this so neither can leave a live node with a freed parent/super.
-	* If OutAffectedHandles is non-null, surviving paths whose data changed are appended to it so the caller can report them
-	* as updated.
+	* Adds all of a single builder's paths to the registry without fixing up internal references. 
+	* FixupInternalReferencesNoLock should be called on the added paths to ensure all path handles are properly initialized.
 	*/
-	void NullCulledReferencesNoLock(const TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath,
-		TArray<FPathHandle>* OutAffectedHandles = nullptr);
+	void AddBuilderPathsNoLock(FRegistryBuilder& Builder, FPathToUpdatedHandlesMap& PathToUpdatedHandles,
+		TArray<FPathHandle>& AddedHandles);
 
 	/**
-	* Adds/updates all of a builder's paths without fixing up internal references, so call
-	* FixupAddedPathInternalReferencesNoLock on the added and updated handles afterwards. Builders is the whole batch being
-	* appended (Builder is one of them).
+	* Removes the path at index Parent and all paths that have a FPathData.Parent chain that leads back to Parent from the registry. 
+	* If provided, removed nodes will be appended to the OutEvents.RemovedPaths list, and the old handle for nodes that 
+	* we know will be removed and later replaced will be added as the pair key in the PathToUpdateHandles map.
+	* Returns true when the Parent was removed.
 	*/
-	void AddBuilderPathsNoLock(FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
-		TArray<FPathHandle>& AddedHandles, TArray<FPathHandle>& UpdatedHandles);
-
-	/**
-	* Removes the path at index Parent and all paths that have a FPathData.Parent chain that leads back to Parent from the registry.
-	* Modules are reference counted and only removed once their last referencing package drops them. A path described by any
-	* builder in Builders is kept. Removed nodes are appended to RemovedHandlesToPath. Returns true when the Parent was removed.
-	*/
-	bool RemoveSubtreeNoLock(const uint32 Parent, const FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
-		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
-
-	/**
-	* Recursively removes paths under a non-module subtree root that no builder in Builders describes. Described nodes keep their
-	* handle and only their undescribed descendants are removed. Returns true if Index itself was removed.
-	*/
-	bool CullNonModuleSubtreeNoLock(const uint32 Index, const FRegistryBuilder& Builder, TConstArrayView<FRegistryBuilder*> Builders,
-		TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
+	bool RemoveSubtreeNoLock(const uint32 Parent, const FRegistryBuilder& Builder, const FPathToUpdatedHandlesMap& PathToUpdatedHandles, TMap<FPathHandle, UE::Core::FStrongVersePath>& RemovedHandlesToPath);
 
 	/**
 	* Collects all modules and all roots of non-module sub-trees (e.g. a class but not its data members).
@@ -846,6 +734,15 @@ private:
 	// Signals Euler-tour intervals can be trusted/don't need a rebuild.
 	mutable bool bIntervalLabelsValid = false;
 
+	// Pedantic orphan handling. We should be able to remove this codepath once we are more confident in
+	// verse path registration providing complete path hierarchies upon registration.
+	// 
+	// These bools are set by RebuildIntervalLabelsNoLock.  When a live node has a freed/stale parent (modules) or a freed/stale super
+	// (classes) these toggle to false as Euler-tour intervals will not provide the correct answer. Thus when false,
+	// IsModuleSameOrChildOfNoLock / IsClassNoLock fallback to raw walks instead of interval checks.
+	mutable bool bModuleIntervalReliable = false;
+	mutable bool bClassIntervalReliable = false;
+
 	TArray<uint32> FreeList;
 
 	// Hierarchy maintenance
@@ -858,9 +755,6 @@ private:
 	// Any path here will be in PathToPathDataIndex, so a weak key is safe.
 	TMap<UE::Core::FWeakVersePath, TSet<FName>> ModuleToReferencingPackages;
 	TMap<FName, TSet<uint32>> PackageToRoots;
-
-	// Packages queued by QueueUnregisterPackagePaths and not yet flushed.
-	TSet<FName> PendingUnregisterPackages;
 	
 	// These paths may be unique to what's in PathToPathDataIndex so we keep a strong reference
 	TSet<UE::Core::FStrongVersePath> EpicInternalCapableRoots;
