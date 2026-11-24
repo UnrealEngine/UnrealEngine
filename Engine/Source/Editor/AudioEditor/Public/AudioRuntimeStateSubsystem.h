@@ -19,9 +19,11 @@ class AAudioVolume;
 class UAudioBus;
 class UAudioComponent;
 class USoundEffectSubmixPreset;
+class USoundCue;
 class USoundMix;
 class USoundSubmix;
 class USoundSubmixBase;
+class USoundWave;
 
 // A Reverb Effect activated through GameplayStatics.activate_reverb_effect.
 USTRUCT(meta = (PythonType))
@@ -264,6 +266,45 @@ public:
 	// True only for a submix muted directly, not one silent because another submix is soloed. Raises like SetSubmixMute.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
 	UE_API bool IsSubmixMuted(USoundSubmixBase* Submix) const;
+
+	// Solos SoundWave like the content browser's Solo entry: while any Sound Wave is soloed, other waves are muted. Waves are
+	// matched by name, so waves whose names contain SoundWave's name are affected too. Applies to every audio device until
+	// cleared or until PIE starts or stops. Raises if SoundWave is None or not accessible, or if audio is disabled.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API void SetSoundWaveSolo(USoundWave* SoundWave, bool bSolo);
+
+	// Mutes SoundWave like the content browser's Mute entry, matched by name as SetSoundWaveSolo is. Raises like
+	// SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API void SetSoundWaveMute(USoundWave* SoundWave, bool bMute);
+
+	// True only if SoundWave itself was soloed, not if another solo's name matched it. Raises like SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API bool IsSoundWaveSoloed(USoundWave* SoundWave) const;
+
+	// True only if SoundWave itself was muted, not if it's silent because of a solo or a name match. Raises like
+	// SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Wave")
+	UE_API bool IsSoundWaveMuted(USoundWave* SoundWave) const;
+
+	// Solos SoundCue as SetSoundWaveSolo does a wave. Playback matches the root sound of whatever is playing, so while any
+	// Sound Cue is soloed, every sound not started from a matching cue is muted, including waves and MetaSounds played
+	// directly. Raises like SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Cue")
+	UE_API void SetSoundCueSolo(USoundCue* SoundCue, bool bSolo);
+
+	// Mutes the sounds SoundCue plays, matched by name as SetSoundWaveSolo is. Raises like SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Cue")
+	UE_API void SetSoundCueMute(USoundCue* SoundCue, bool bMute);
+
+	// True only if SoundCue itself was soloed, not if another solo's name matched it. Raises like SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Cue")
+	UE_API bool IsSoundCueSoloed(USoundCue* SoundCue) const;
+
+	// True only if SoundCue itself was muted, not if it's silent because of a solo or a name match. Raises like
+	// SetSoundWaveSolo.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Sound Cue")
+	UE_API bool IsSoundCueMuted(USoundCue* SoundCue) const;
 
 	// Clears every solo and mute, including Sound Wave and Sound Cue ones, like the Clear All Mutes/Solos menu entry. Raises
 	// if audio is disabled.
