@@ -85,6 +85,7 @@ public:
 	/** 
 	 * Set the Schema for this Assembly and initialize the MovieScene from the Schema's template sequence.
 	 * bDuplicateMovieScene determines whether the MovieScene of this Assembly is replaced with a duplicate of the MovieScene from the Schema's TemplateSequence
+	 * If InSchema is null, the schema is cleared and a blank MovieScene is created if this Assembly does not have one yet.
 	 */
 	CINEASSEMBLYTOOLS_API void InitializeFromSchema(UCineAssemblySchema* InSchema, bool bDuplicateMovieScene = true);
 
