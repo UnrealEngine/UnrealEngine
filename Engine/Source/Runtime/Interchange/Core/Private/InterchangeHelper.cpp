@@ -153,15 +153,15 @@ namespace UE::Interchange
 			);
 			return DesiredAssetName;
 		}
+		
+		// e.g. DesiredAssetName="ABCDEFGHIJKLMNOP" (16 characters), CharBudget=10, CharReplacement '_'
+		int32 Remaining = CharBudget - 1; // 9: The replacement character uses 1 of the 10 characters
+		int32 LeftCount = Remaining / 2; // 4
+		int32 RightCount = Remaining - LeftCount; // 5: If Remaining is an odd number, the ending gets the extra character
 
-		// Space for beginning, replacement and ending
-		int32 Remaining = CharBudget - 2;
-		int32 LeftCount = Remaining / 2;
-		int32 RightCount = Remaining - LeftCount;
+		FString Left = DesiredAssetName.Left(LeftCount); // "ABCD"
+		FString Right = DesiredAssetName.Right(RightCount); // "LMNOP"
 
-		FString Left = DesiredAssetName.Mid(0, LeftCount + 1);
-		FString Right = DesiredAssetName.Mid(DesiredAssetName.Len() - (RightCount + 1));
-
-		return Left + CharReplacement + Right;
+		return Left + CharReplacement + Right; // "ABCD_LMNOP" (10 characters)
 	}
 };

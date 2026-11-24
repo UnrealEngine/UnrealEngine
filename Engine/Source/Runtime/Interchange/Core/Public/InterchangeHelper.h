@@ -38,7 +38,7 @@ namespace UE::Interchange
 	 * @param CharReplacement - the character replacement of the trimmed substring
 	 * @return The new generated name if out of budget, or just the string if it's in the budget limitation
 	 */
-	INTERCHANGECORE_API FString GetAssetNameWBudget(const FString& ParentPackage, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
+	INTERCHANGECORE_API FString GetAssetNameWBudget(const FString& DesiredAssetName, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
 
 	class FScopedLambda
 	{
