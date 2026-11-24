@@ -172,10 +172,12 @@ TUniquePtr<IBufferedCurveModel> FDoubleChannelCurveModel::CreateBufferedCurveCop
 		TRange<FFrameNumber> TotalRange = ChannelData.GetTotalRange();
 		ChannelData.GetKeys(TotalRange, nullptr, &TargetKeyHandles);
 
+		const int32 NumKeys = GetNumKeys();
 		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(GetNumKeys());
+		KeyPositions.SetNumUninitialized(NumKeys);
 		TArray<FKeyAttributes> KeyAttributes;
-		KeyAttributes.SetNumUninitialized(GetNumKeys());
+		// Initialized, since the getter sets only the attributes a key has and a curve the copy is applied onto tests each flag
+		KeyAttributes.SetNum(NumKeys);
 		GetKeyPositions(TargetKeyHandles, KeyPositions);
 		GetKeyAttributes(TargetKeyHandles, KeyAttributes);
 

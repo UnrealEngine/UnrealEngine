@@ -35,7 +35,40 @@
 #include "Styling/ISlateStyle.h"
 #include "Templates/UnrealTemplate.h"
 
+#include <type_traits>
+
 class UObject;
+
+/**
+ * Clamp a curve value to the range a channel's key type can hold, so that converting it to that type is defined.
+ * A value that is not a number becomes zero for an integer type. A curve of another type can supply such a value,
+ * as a buffered float curve applied or blended onto a byte curve does.
+ */
+template <typename KeyType>
+static double ClampToKeyRange(const double InValue)
+{
+	if constexpr (std::is_integral_v<KeyType> && !std::is_same_v<KeyType, bool>)
+	{
+		if (FMath::IsNaN(InValue))
+		{
+			return 0.0;
+		}
+
+		constexpr double MinValue = static_cast<double>(TNumericLimits<KeyType>::Lowest());
+		constexpr double MaxValue = static_cast<double>(TNumericLimits<KeyType>::Max());
+		return FMath::Clamp(InValue, MinValue, MaxValue);
+	}
+	else if constexpr (std::is_same_v<KeyType, float>)
+	{
+		// Infinity and a value that is not a number convert to a float as they are. A finite value past its range does not.
+		constexpr double MaxValue = static_cast<double>(TNumericLimits<float>::Max());
+		return FMath::IsFinite(InValue) ? FMath::Clamp(InValue, -MaxValue, MaxValue) : InValue;
+	}
+	else
+	{
+		return InValue;
+	}
+}
 
 template <class ChannelType, class ChannelValue, class KeyType>
 FChannelCurveModel<ChannelType, ChannelValue, KeyType>::FChannelCurveModel(TMovieSceneChannelHandle<ChannelType> InChannel, UMovieSceneSection* OwningSection, TWeakPtr<ISequencer> InWeakSequencer)
@@ -403,7 +436,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 				};
 				
 				KeyIndex = ChannelData.MoveKey(KeyIndex, NewTime, bRemoveDuplicates, CanRemoveDuplicateHandle);
-				SetKeyValue(KeyIndex, InKeyPositions[Index].OutputValue);
+				SetKeyValue(KeyIndex, ClampToKeyRange<KeyType>(InKeyPositions[Index].OutputValue));
 			}
 		}
 		
@@ -669,7 +702,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 			MinFrame = FMath::Min(MinFrame, Time);
 			MaxFrame = FMath::Max(MaxFrame, Time);
 
-			ChannelValue Value = (ChannelValue)(Position.OutputValue);
+			const ChannelValue Value = static_cast<ChannelValue>(ClampToKeyRange<KeyType>(Position.OutputValue));
 			const FKeyHandle NewHandle = [&]
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(FChannelCurveModel::SetKeyAttributes);
