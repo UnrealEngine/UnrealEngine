@@ -569,7 +569,8 @@ namespace UE::Chaos::ClothAsset::Private
 		const UE::Geometry::FDynamicMesh3& SourceDynamicMesh,
 		const TSharedRef<FManagedArrayCollection>& ClothCollection,
 		const TransferBoneWeightsSettings& TransferSettings,
-		UE::Geometry::FDynamicMesh3& WeldedSimMesh)
+		UE::Geometry::FDynamicMesh3& WeldedSimMesh,
+		int32& OutNumClosestPointVertices)
 	{
 		using namespace UE::Geometry;
 
@@ -606,7 +607,28 @@ namespace UE::Chaos::ClothAsset::Private
 			return false;
 		}
 
-		
+		// Fall back to the closest point method for the vertices that inpainting left without weights
+		const FDynamicMeshVertexSkinWeightsAttribute* const SimSkinWeights = WeldedSimMesh.Attributes()->GetSkinWeightsAttribute(FSkeletalMeshAttributes::DefaultSkinWeightProfileName);
+		for (const int32 VertexID : WeldedSimMesh.VertexIndicesItr())
+		{
+			UE::AnimationCore::FBoneWeights Weights;
+			SimSkinWeights->GetValue(VertexID, Weights);
+			if (!Weights.Num())
+			{
+				TransferBoneWeights.TargetVerticesSubset.Add(VertexID);
+			}
+		}
+		OutNumClosestPointVertices = TransferBoneWeights.TargetVerticesSubset.Num();
+		if (OutNumClosestPointVertices)
+		{
+			TArray<bool> InpaintMatchedVertices = MoveTemp(TransferBoneWeights.MatchedVertices);  // The closest point transfer resets the matches used by the inpaint mask
+			TransferBoneWeights.TransferMethod = FTransferBoneWeights::ETransferBoneWeightsMethod::ClosestPointOnSurface;
+			TransferBoneWeights.SearchRadius = -1;
+			TransferBoneWeights.NormalThreshold = -1;
+			ensure(TransferBoneWeights.TransferWeightsToMesh(WeldedSimMesh, FSkeletalMeshAttributes::DefaultSkinWeightProfileName));
+			TransferBoneWeights.MatchedVertices = MoveTemp(InpaintMatchedVertices);
+		}
+
 		ClothFacade.AddWeightMap(InpaintWeightMaskName);
 
 		// Copy the new bone weight data and inpaint mask from the welded sim mesh back to the sim cloth patterns.
@@ -672,7 +694,8 @@ namespace UE::Chaos::ClothAsset::Private
 		const UE::Geometry::FDynamicMesh3& SourceDynamicMesh,
 		const TSharedRef<FManagedArrayCollection>& ClothCollection,
 		const TransferBoneWeightsSettings& TransferSettings,
-		const TSharedPtr<const FManagedArrayCollection>& SimClothCollection)
+		const TSharedPtr<const FManagedArrayCollection>& SimClothCollection,
+		int32& OutNumSimClosestPointVertices)
 	{
 		using namespace UE::Geometry;
 
@@ -683,7 +706,7 @@ namespace UE::Chaos::ClothAsset::Private
 			//
 			// Convert cloth sim mesh LOD to the welded dynamic sim mesh and transfer weights.
 			//
-			if (!TransferInpaintWeightsToSim(TargetRefSkeleton, SourceDynamicMesh, ClothCollection, TransferSettings, WeldedSimMesh))
+			if (!TransferInpaintWeightsToSim(TargetRefSkeleton, SourceDynamicMesh, ClothCollection, TransferSettings, WeldedSimMesh, OutNumSimClosestPointVertices))
 			{
 				return false;
 			}
@@ -986,10 +1009,11 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 			TransferSettings.InpaintMaskWeightMapName = GetValue<FString>(Context, &InpaintMask.WeightMap);
 			
 			bool bTransferResult = false;
+			int32 NumSimClosestPointVertices = 0;
 			switch (TransferMethod)
 			{
 			case EChaosClothAssetTransferSkinWeightsMethod::InpaintWeights:
-				bTransferResult = TransferInpaintWeights(*TargetRefSkeleton, SourceDynamicMesh, ClothCollection, TransferSettings, SimClothCollection);
+				bTransferResult = TransferInpaintWeights(*TargetRefSkeleton, SourceDynamicMesh, ClothCollection, TransferSettings, SimClothCollection, NumSimClosestPointVertices);
 				break;
 			
 			case EChaosClothAssetTransferSkinWeightsMethod::ClosestPointOnSurface:
@@ -1006,6 +1030,16 @@ void FChaosClothAssetTransferSkinWeightsNode::Evaluate(UE::Dataflow::FContext& C
 				Context.Warning(LOCTEXT("TransferWeightsDetails", "Failed to transfer skinning weights from the source."), this, Out);
 				SetValue(Context, MoveTemp(*ClothCollection), &Collection);
 				return;
+			}
+
+			if (NumSimClosestPointVertices)
+			{
+				Context.Warning(
+					FText::Format(
+						LOCTEXT("SimInpaintFallbackDetails", "The InpaintWeights method left {0} simulation mesh vertices without skin weights. The ClosestPointOnSurface method was used for these vertices."),
+						NumSimClosestPointVertices)
+					, this, Out
+				);
 			}
 
 			// Optional check to make sure all vertices adhere to the bone influence limit
