@@ -48,12 +48,12 @@ struct FShaderPlatformCachedIniValue
 		// so instead of hitting an asser below, we detect that the request SP is the current SP, and use the CVar value that is set currently
 		if (bIsCurrentShaderPlatform || IniPlatformName == FPlatformProperties::IniPlatformName())
 		{
-			// We don't want to link the Renderer on dedicated server, so its cvars may never be registered; tolerate that and fall back to the default which should be safe as these CVars are shader-related and we never care about shaders there.
-			if (FPlatformProperties::IsServerOnly() && CVar == nullptr)
+			// The Renderer is not linked on a dedicated server or in a target without Engine, so its cvars may never be registered; fall back to the default, which is safe as these cvars are shader-related.
+			if (CVar == nullptr)
 			{
+				checkf(!WITH_ENGINE || FPlatformProperties::IsServerOnly(), TEXT("Failed to find CVar %s when getting current value for FShaderPlatformCachedIniValue"), *CVarName);
 				return Value;
 			}
-			checkf(CVar != nullptr, TEXT("Failed to find CVar %s when getting current value for FShaderPlatformCachedIniValue"), *CVarName);
 
 			CVar->GetValue(Value);
 			return Value;

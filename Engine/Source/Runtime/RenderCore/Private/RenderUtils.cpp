@@ -887,7 +887,7 @@ RENDERCORE_API bool ShouldForceFullDepthPass(const FStaticShaderPlatform Platfor
 		const bool bStencilLODDither = IsStencilForLODDitherEnabled(Platform);
 
 		static const auto AOComputeCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.AmbientOcclusion.Compute"));
-		const bool bAOCompute = AOComputeCVar->GetValueOnAnyThread() > 0;
+		const bool bAOCompute = AOComputeCVar && AOComputeCVar->GetValueOnAnyThread() > 0;
 
 		const bool bEarlyZMaterialMasking = MaskedInEarlyPass(Platform);
 
@@ -1249,7 +1249,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			// It can be dynamically enabled only when its shaders have been compiled.
 			IConsoleVariable* SkinCacheCompileShadersCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.CompileShaders"));
 			const bool bUseRayTracing = (int32)GRayTracingMode >= (int32)ERayTracingMode::Enabled;
-			const bool bHasSkinCacheShaders = SkinCacheCompileShadersCVar->GetInt() > 0;
+			const bool bHasSkinCacheShaders = !SkinCacheCompileShadersCVar || SkinCacheCompileShadersCVar->GetInt() > 0;
 			if (bUseRayTracing && !bHasSkinCacheShaders)
 			{
 				GRayTracingMode = ERayTracingMode::Disabled;
@@ -2091,7 +2091,7 @@ RENDERCORE_API bool DoesRuntimeSupportOnePassPointLightShadows(EShaderPlatform P
 	static const auto CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Shadow.DetectVertexShaderLayerAtRuntime"));
 
 	return (RHISupportsVertexShaderLayer(Platform)
-		|| (CVar->GetValueOnAnyThread() != 0 && GRHISupportsArrayIndexFromAnyShader != 0));
+		|| (CVar && CVar->GetValueOnAnyThread() != 0 && GRHISupportsArrayIndexFromAnyShader != 0));
 }
 
 bool IsForwardShadingEnabled(const FStaticShaderPlatform Platform)
