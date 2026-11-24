@@ -96,7 +96,7 @@ protected:
 	UE_API void PostImportTextureAssetImport(UObject* CreatedAsset, bool bIsAReimport, bool bIsLookupTable = false);
 
 private:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer;
 
 	TArray<const UInterchangeSourceData*> SourceDatas;

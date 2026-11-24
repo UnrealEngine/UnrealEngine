@@ -16,6 +16,11 @@
 
 class UInterchangePipelineBase;
 
+namespace UE::Interchange::Private
+{
+	class FScopedAssetImportDataCache;
+}
+
 UCLASS(BlueprintType, MinimalAPI)
 class UInterchangeAssetImportData : public UAssetImportData
 {
@@ -177,8 +182,23 @@ private:
 	void ProcessPipelinesCache() const;
 	void ProcessDeprecatedData() const;
 	void ProcessTranslatorCache() const;
+
+	// Lets an import share the serialized pipelines between all of its assets (see SetSerializedPipelines)
+	friend UE::Interchange::Private::FScopedAssetImportDataCache;
+
+	// Pairs of pipeline class full name and pipeline properties serialized as JSON, which is how the pipelines are stored
+	using FSerializedPipelines = TArray<TPair<FString, FString>>;
+
+	// Serializes the given pipelines the same way SetPipelines stores them
+	static TSharedRef<const FSerializedPipelines> SerializePipelines(const TArray<UObject*>& InPipelines);
+
+	// Stores pipelines that were serialized with SerializePipelines, which may be shared with other asset import data objects.
+	// The pipeline objects are only created from that data when they're needed (e.g. by GetPipelines), like after loading the asset
+	void SetSerializedPipelines(const TSharedRef<const FSerializedPipelines>& InSerializedPipelines);
+
 	mutable TArray64<uint8> CachedNodeContainer;
-	mutable TArray<TPair<FString, FString>> CachedPipelines; //Class, Data(serialized JSON) pair
+	// This may be shared with other asset import data objects, so it must never be modified in place, only replaced
+	mutable TSharedPtr<const FSerializedPipelines> CachedPipelines;
 	mutable FCustomVersionContainer CachedCustomVersions; // Custom versions of the archive we deserialized from, to help us deserialize our cached data
 	mutable TPair<FString, FString> CachedTranslatorSettings;
 

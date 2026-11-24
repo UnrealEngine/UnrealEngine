@@ -175,6 +175,41 @@ namespace UE::Interchange
 		 */
 		static UE_API UObject* AsyncFindObject(UInterchangeFactoryBaseNode* FactoryNode, const UClass* FactoryClass, UObject* Parent, const FString& AssetName);
 	};
+
+	namespace Private
+	{
+		/**
+		 * While this exists, setting up the AssetImportData of the assets imported with the given node container (e.g. with FFactoryCommon::UpdateImportAssetData)
+		 * reuses the data that is the same for all of those assets, like their serialized pipelines, instead of producing it again for each asset.
+		 * The assets then also share that data in memory.
+		 * The pipelines are serialized when this is created, so the assets all store them as they were at that point, even if the pipelines
+		 * change their own properties while the assets are set up (e.g. in ExecutePostFactoryPipeline).
+		 */
+		class FScopedAssetImportDataCache
+		{
+		public:
+			FScopedAssetImportDataCache(const UInterchangeBaseNodeContainer* InNodeContainer, const TArray<UObject*>& InPipelines);
+			~FScopedAssetImportDataCache();
+
+			FScopedAssetImportDataCache(const FScopedAssetImportDataCache&) = delete;
+			FScopedAssetImportDataCache& operator=(const FScopedAssetImportDataCache&) = delete;
+
+			/**
+			 * Stores the given pipelines on the AssetImportData as serialized data, that it creates the pipeline objects from when they're needed.
+			 * If a cache was created for InNodeContainer with the same pipelines, the AssetImportData gets the data it serialized instead, shared by all the assets.
+			 */
+			static void SetPipelines(UInterchangeAssetImportData& AssetImportData, const UInterchangeBaseNodeContainer* InNodeContainer, const TArray<UObject*>& Pipelines);
+
+		private:
+			static TSharedRef<const TArray<TPair<FString, FString>>> SerializeReimportPipelines(const TArray<UObject*>& Pipelines);
+
+			const UInterchangeBaseNodeContainer* NodeContainer = nullptr;
+			bool bRegistered = false;
+
+			TArray<UObject*> SerializedPipelinesSource;
+			TSharedPtr<const TArray<TPair<FString, FString>>> SerializedPipelines;
+		};
+	}
 } //ns UE::Interchange
 
 #undef UE_API

@@ -211,7 +211,20 @@ void UInterchangeAssetImportData::Serialize(FArchive& Ar)
 		}
 
 		Ar << CachedNodeContainer;
-		Ar << CachedPipelines;
+
+		// This is the same TArray<TPair<FString, FString>> serialization as always, but we never load into the existing array, as it may
+		// be shared with other asset import data objects. Archives that aren't loading only read from the array, despite taking it by reference
+		if (Ar.IsLoading())
+		{
+			FSerializedPipelines LoadedPipelines;
+			Ar << LoadedPipelines;
+			CachedPipelines = MakeShared<const FSerializedPipelines>(MoveTemp(LoadedPipelines));
+		}
+		else
+		{
+			FSerializedPipelines NoPipelines;
+			Ar << (CachedPipelines ? const_cast<FSerializedPipelines&>(*CachedPipelines) : NoPipelines);
+		}
 	}
 }
 
@@ -356,18 +369,33 @@ void UInterchangeAssetImportData::SetPipelines(const TArray<UObject*>& InPipelin
 	}
 
 	//Serialize cache
-	CachedPipelines.Reset(TransientPipelines.Num());
-	for (TObjectPtr<UObject>& PipelineObjectPtr : TransientPipelines)
+	CachedPipelines = SerializePipelines(InPipelines);
+}
+
+TSharedRef<const UInterchangeAssetImportData::FSerializedPipelines> UInterchangeAssetImportData::SerializePipelines(const TArray<UObject*>& InPipelines)
+{
+	TSharedRef<FSerializedPipelines> SerializedPipelines = MakeShared<FSerializedPipelines>();
+	SerializedPipelines->Reserve(InPipelines.Num());
+
+	for (UObject* PipelineObject : InPipelines)
 	{
-		UObject* PipelineObject = PipelineObjectPtr.Get();
 		if (PipelineObject)
 		{
 			FString PipelineJSON = SerializePipeline(PipelineObject);
 
 			FString PipelineFullName = PipelineObject->GetClass()->GetFullName();
-			CachedPipelines.Emplace(PipelineFullName, PipelineJSON);
+			SerializedPipelines->Emplace(PipelineFullName, PipelineJSON);
 		}
 	}
+
+	return SerializedPipelines;
+}
+
+void UInterchangeAssetImportData::SetSerializedPipelines(const TSharedRef<const FSerializedPipelines>& InSerializedPipelines)
+{
+	// ProcessPipelinesCache creates the pipeline objects from the serialized data when they're needed
+	TransientPipelines.Reset();
+	CachedPipelines = InSerializedPipelines;
 }
 
 TArray<UObject*> UInterchangeAssetImportData::GetPipelines() const
@@ -478,13 +506,13 @@ void UInterchangeAssetImportData::ProcessTranslatorCache() const
 
 void UInterchangeAssetImportData::ProcessPipelinesCache() const
 {
-	if ((TransientPipelines.Num() == 0) && (CachedPipelines.Num() > 0))
+	if ((TransientPipelines.Num() == 0) && CachedPipelines.IsValid() && (CachedPipelines->Num() > 0))
 	{
-		TransientPipelines.Reset(CachedPipelines.Num());
+		TransientPipelines.Reset(CachedPipelines->Num());
 
 		TMap<FString, UClass*> ClassPerName = GetPipelineClassPerName();
 
-		for (const TPair<FString, FString>& CachedPipeline : CachedPipelines)
+		for (const TPair<FString, FString>& CachedPipeline : *CachedPipelines)
 		{
 			FString ClassFullName = CachedPipeline.Key;
 			FCoreRedirectObjectName RedirectedObjectName = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, FCoreRedirectObjectName(ClassFullName));

@@ -762,7 +762,7 @@ protected:
 	UPROPERTY()
 	bool bFromReimportOrOverride = false;
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UInterchangeResultsContainer> Results;
 
 	/**

@@ -47,6 +47,23 @@ namespace UE::Interchange
 			return AssetImportData;
 		}
 
+		// The asset import data caches that currently exist, by the node container of their import. Only used on the game thread
+		TMap<const UInterchangeBaseNodeContainer*, FScopedAssetImportDataCache*> AssetImportDataCaches;
+
+		bool SupportsReimport(const UObject* Pipeline)
+		{
+			if (const UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(Pipeline))
+			{
+				return PythonPipelineAsset->GeneratedPipeline && PythonPipelineAsset->GeneratedPipeline->SupportReimport();
+			}
+			else if (const UInterchangePipelineBase* PipelineBase = Cast<UInterchangePipelineBase>(Pipeline))
+			{
+				return PipelineBase->SupportReimport();
+			}
+
+			return false;
+		}
+
 		void RecursivelyDuplicateFactoryNodeDependencies(UInterchangeBaseNodeContainer* SourceContainer, UInterchangeBaseNodeContainer* DestinationContainer, TSet<FString>& FactoryDependencies)
 		{
 			if (!DestinationContainer)
@@ -93,39 +110,70 @@ namespace UE::Interchange
 				AssetImportData->SetTranslatorSettings(InterchangeTranslatorSettings);
 			}
 
-			TArray<UObject*> NewPipelines;
-			for (const UObject* Pipeline : Parameters.Pipelines)
-			{
-				//Do not copy pipeline that cannot be use at reimport
-				bool bPipelineSupportReimport = false;
-				if (const UInterchangePythonPipelineAsset* PythonPipelineAsset = Cast<UInterchangePythonPipelineAsset>(Pipeline))
-				{
-					if (PythonPipelineAsset->GeneratedPipeline)
-					{
-						bPipelineSupportReimport = PythonPipelineAsset->GeneratedPipeline->SupportReimport();
-					}
-				}
-				else if (const UInterchangePipelineBase* PipelineBase = Cast<UInterchangePipelineBase>(Pipeline))
-				{
-					bPipelineSupportReimport = PipelineBase->SupportReimport();
-				}
-
-				if(bPipelineSupportReimport)
-				{
-					UObject* DupPipeline = Cast<UObject>(StaticDuplicateObject(Pipeline, AssetImportData));
-					if (DupPipeline)
-					{
-						// CAUTION: Python Pipeline adds this flag to the Package in PostLoad, 
-						// and StaticDuplicateObject calls PostLoad on the duplicated asset. But here as the Outer is AssetImportData
-						// The package is the imported asset. This will only show references in the reference viewer when the mode is set to
-						// Editor Only References. Hence removing that particular flag from the package.
-						DupPipeline->GetPackage()->ClearPackageFlags(PKG_EditorOnly);
-						NewPipelines.Add(DupPipeline);
-					}
-				}
-			}
-			AssetImportData->SetPipelines(NewPipelines);
+			// We only store the serialized pipelines, and the asset import data creates new pipeline objects from them if they're needed.
+			// Copying the pipeline objects themselves for every asset would also copy their references to the import's transient data
+			// (like its node container), keeping it alive for as long as the assets are loaded
+			FScopedAssetImportDataCache::SetPipelines(*AssetImportData, Parameters.NodeContainer, Parameters.Pipelines);
 		}
+	}
+
+	Private::FScopedAssetImportDataCache::FScopedAssetImportDataCache(const UInterchangeBaseNodeContainer* InNodeContainer, const TArray<UObject*>& InPipelines)
+		: NodeContainer(InNodeContainer)
+	{
+		check(IsInGameThread());
+
+		// If a cache already exists for this node container we just let that one be used
+		if (NodeContainer && !ImportCommon::AssetImportDataCaches.Contains(NodeContainer))
+		{
+			ImportCommon::AssetImportDataCaches.Add(NodeContainer, this);
+			bRegistered = true;
+
+			// We serialize the pipelines right away, as pipelines may change their own properties for each asset 
+			// (e.g. in ExecutePostFactoryPipeline), and the assets would store different data depending on their order
+			SerializedPipelinesSource = InPipelines;
+			SerializedPipelines = SerializeReimportPipelines(InPipelines);
+		}
+	}
+
+	Private::FScopedAssetImportDataCache::~FScopedAssetImportDataCache()
+	{
+		check(IsInGameThread());
+
+		if (bRegistered)
+		{
+			ImportCommon::AssetImportDataCaches.Remove(NodeContainer);
+		}
+	}
+
+	void Private::FScopedAssetImportDataCache::SetPipelines(UInterchangeAssetImportData& AssetImportData, const UInterchangeBaseNodeContainer* InNodeContainer, const TArray<UObject*>& Pipelines)
+	{
+		check(IsInGameThread());
+
+		// The assets of an import are all imported with the same pipelines, but we can't share the data if that's somehow not the case
+		FScopedAssetImportDataCache* Cache = ImportCommon::AssetImportDataCaches.FindRef(InNodeContainer);
+		if (!Cache || Cache->SerializedPipelinesSource != Pipelines)
+		{
+			AssetImportData.SetSerializedPipelines(SerializeReimportPipelines(Pipelines));
+			return;
+		}
+
+		AssetImportData.SetSerializedPipelines(Cache->SerializedPipelines.ToSharedRef());
+	}
+
+	TSharedRef<const TArray<TPair<FString, FString>>> Private::FScopedAssetImportDataCache::SerializeReimportPipelines(const TArray<UObject*>& Pipelines)
+	{
+		//Do not store pipelines that cannot be used at reimport
+		TArray<UObject*> ReimportPipelines;
+		ReimportPipelines.Reserve(Pipelines.Num());
+		for (UObject* Pipeline : Pipelines)
+		{
+			if (ImportCommon::SupportsReimport(Pipeline))
+			{
+				ReimportPipelines.Add(Pipeline);
+			}
+		}
+
+		return UInterchangeAssetImportData::SerializePipelines(ReimportPipelines);
 	}
 
 	FFactoryCommon::FUpdateImportAssetDataParameters::FUpdateImportAssetDataParameters(UObject* InAssetImportDataOuter

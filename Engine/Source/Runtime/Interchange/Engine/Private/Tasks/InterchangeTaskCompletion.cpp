@@ -9,6 +9,7 @@
 #include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
+#include "InterchangeImportCommon.h"
 #include "InterchangeManager.h"
 #include "InterchangePipelineBase.h"
 #include "InterchangeResultsContainer.h"
@@ -80,6 +81,11 @@ void UE::Interchange::FTaskPreCompletion_GameThread::Execute()
 		Arguments.Pipelines = AsyncHelper->Pipelines;
 		Arguments.OriginalPipelines = AsyncHelper->OriginalPipelines;
 		Arguments.Translator = AsyncHelper->Translators[SourceIndex];
+
+#if WITH_EDITORONLY_DATA
+		// Lets the assets share the parts of their asset import data that are the same for all of them, instead of producing those for each asset
+		Private::FScopedAssetImportDataCache AssetImportDataCache(Arguments.NodeContainer, Arguments.OriginalPipelines);
+#endif //WITH_EDITORONLY_DATA
 
 		//First iteration to call SetupObject_GameThread and pipeline ExecutePostFactoryPipeline
 		for (const FImportAsyncHelper::FImportedObjectInfo& ObjectInfo : ImportedObjects)

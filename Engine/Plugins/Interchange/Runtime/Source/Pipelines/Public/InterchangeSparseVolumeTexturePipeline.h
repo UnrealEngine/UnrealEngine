@@ -60,7 +60,7 @@ public:
 #endif	  // WITH_EDITOR
 
 private:
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer;
 };
 

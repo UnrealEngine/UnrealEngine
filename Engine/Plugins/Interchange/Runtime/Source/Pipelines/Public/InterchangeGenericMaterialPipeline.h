@@ -157,7 +157,7 @@ protected:
 	UE_API virtual void SetReimportSourceIndex(UClass* ReimportObjectClass, const int32 SourceFileIndex) override;
 	/** END UInterchangePipelineBase overrides */
 
-	UPROPERTY()
+	UPROPERTY(Transient)
 	TObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer;
 
 	TArray<const UInterchangeSourceData*> SourceDatas;
