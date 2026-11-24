@@ -90,11 +90,11 @@ Emscripten abort) and `WasmCrashInfo.json`, posted as `application/octet-stream`
 one JSON POST of `WasmCrashInfo.json`'s fields and `context`. `credentials: 'omit'` and no Referer either way.
 `ue-crash-detail` (setting `CrashReportDetail`) says what a report holds, with CrashReportClient's meaning: `minimal` (the
 setting's and the template's default, and a page without the meta) is the allowlisted report below; `standard` is what
-CrashReportClient sends from a desktop game: the engine's whole context with its IDs (`LoginId`, `MachineId`; `EpicAccountId`
-only when the player ticked "Allow us to contact you" in the send dialog, so never under consent `always` or for an ensure),
+CrashReportClient sends from a desktop game: the engine's whole context, with its IDs (`LoginId`, `MachineId`, `EpicAccountId`)
+only when the player ticked "Allow us to contact you" in the send dialog, so never under consent `always` or for an ensure,
 the user name only for an internal build (else empty), the command line as the page's own options (as a minimal report; `CommandLineRemoved` when there are none outside an internal build), the game's log of this page
 load as `<Project>.log` (`crc`) or `log_text` (`json`), masked by the page's line mask, as the project's `[CrashReportClient]`
-`bSendLogFile` says (UAT writes it as `ue-crash-send-log`, default `1`), and `UserID=<LoginId>|<EpicAccountId>|`
+`bSendLogFile` says (UAT writes it as `ue-crash-send-log`, default `1`), and `UserID=<LoginId>|<EpicAccountId>|` (`||` without the tick)
 ([CrashReporting.md](CrashReporting.md#what-leaves-standard)). Under either, `UserDescription` and `bAllowToBeContacted` are
 the send dialog's, once each. What leaves under `minimal` is
 a list of fields ([CrashReporting.md](CrashReporting.md#what-leaves)): the context is rebuilt from the report's IDs and
