@@ -49,12 +49,14 @@ PAGE = ('index.html', 'sw.js', 'wasm-loader.js', 'wasm-play.js', 'wasm-compat.js
 
 
 # The stage's bookkeeping that the lists leave out on purpose: the layout record where staging writes it (WasmPlatform.Automation.cs
-# LayoutRecord). Never served (deploy.py leaves it out). A .tmp is a write that never finished, not bookkeeping: it is unlisted
-BOOKKEEPING = re.compile(r'^[^/]+/Content/Paks/WasmPakLayout\.json$', re.I)
+# LayoutRecord), and its .br (the stage compresses it with the rest). Never served (deploy.py leaves both out). A .tmp is a write
+# that never finished, not bookkeeping: it is unlisted
+BOOKKEEPING = re.compile(r'^[^/]+/Content/Paks/WasmPakLayout\.json(?:\.br)?$', re.I)
 # The page's fixed files at the root, which the lists do not name: the page, the worker, the host configuration, the install
-# manifest, the lists, the staged command line, and a third-party notice (release_scan.py looks for one). The page's scripts
-# and icons count only when the page names them (page_named): a script of an earlier template left at the root blocks
-ROOT_OK = re.compile(r'^(?:index\.html|sw\.js|_headers|manifest\.webmanifest|wasm-manifest\.json|wasm-cache\.json'
+# manifest, the lists, the stage's renderer tiers (wasm-tiers.json: UAT writes it, wasm-compat.js fetches it), the staged
+# command line, and a third-party notice (release_scan.py looks for one). The page's scripts and icons count only when the page
+# names them (page_named): a script of an earlier template left at the root blocks
+ROOT_OK = re.compile(r'^(?:index\.html|sw\.js|_headers|manifest\.webmanifest|wasm-manifest\.json|wasm-cache\.json|wasm-tiers\.json'
                      r'|UECommandLine\.txt|(?:NOTICES|THIRD[-_]PARTY[^/]*|LICENSES?)(?:\.txt|\.md)?)(?:\.br)?$', re.I)
 
 
