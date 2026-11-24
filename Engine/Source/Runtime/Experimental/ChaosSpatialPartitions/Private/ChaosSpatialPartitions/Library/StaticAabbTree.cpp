@@ -68,11 +68,14 @@ namespace Chaos::SpatialPartition
 
 		if (Leaves.IsValidIndex(Entry.LeafIndex))
 		{
-			const FAabbTreeLeaf& Leaf = Leaves[Entry.LeafIndex];
+			FAabbTreeLeaf& Leaf = Leaves[Entry.LeafIndex];
 			if (Leaf.Aabb.Contains(Aabb))
 			{
 				Entry.Aabb = Aabb;
 				Entry.UserData = UserData;
+				// Make sure to update the leaf's aabb too.
+				const bool bUpdatedElement = Leaf.UpdateElementAabb(EntryIndex, Aabb);
+				checkSlow(bUpdatedElement);
 				return true;
 			}
 		}

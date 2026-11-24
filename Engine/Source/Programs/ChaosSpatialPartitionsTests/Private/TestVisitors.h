@@ -106,6 +106,16 @@ namespace Chaos::SpatialPartition
 	using FTestRaycastCollectorVisitor = TTestVisitorWithAdapter<TTestCollectorVisitor<FRaycastQueryRuntimeData>, TRaycastVisitorAdapter>;
 	using FTestSweepCollectorVisitor = TTestVisitorWithAdapter<TTestCollectorVisitor<FSweepQueryRuntimeData>, TSweepVisitorAdapter>;
 
+	template <typename SpatialPartitionType>
+	TArray<FUserDataType> CollectOverlaps(const SpatialPartitionType& SpatialPartition, const FAABB3& Aabb)
+	{
+		// Runs an overlap query against Aabb and returns the user data of every object visited, in visit order.
+		FOverlapQueryRuntimeData QueryData(Aabb);
+		FTestOverlapCollectorVisitor Visitor;
+		SpatialPartition.Overlap(QueryData, Visitor);
+		return MoveTemp(Visitor.Results);
+	}
+
 	// Visitor that collects all results from visit calls. This is used to check all expected results are returned. 
 	// As traversal order is not guaranteed, this sorts the results to ensure consistent and stable tests.
 	// Note: The results are sorted by UserData0 then UserData1.

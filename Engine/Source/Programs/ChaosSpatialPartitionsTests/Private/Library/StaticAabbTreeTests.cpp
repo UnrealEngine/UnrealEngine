@@ -467,7 +467,7 @@ namespace Chaos::SpatialPartition
 		}
 	}
 
-	TEST_CASE("StaticAabbTree - UpdateIfWithinLeaf", "[Chaos][StaticAabbTree][spatial-partition]")
+	TEST_CASE("StaticAabbTree - UpdateIfWithinLeaf - One Element Per Leaf", "[Chaos][StaticAabbTree][spatial-partition]")
 	{
 		const FVec3 AabbSize(1);
 		TArray<FObjectData> Objects
@@ -475,7 +475,6 @@ namespace Chaos::SpatialPartition
 			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(0), AabbSize), .UserData = 0},
 			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(4), AabbSize), .UserData = 1},
 		};
-		const FAABB3 RootAabb = Union(Objects[0].Aabb, Objects[1].Aabb);
 
 		FObjectData& TestObject = Objects[0];
 		FTestStaticAabbTree SpatialPartition(FTestStaticAabbTree::FConfig{ .MaxElementsPerLeaf = 1 });
@@ -498,6 +497,48 @@ namespace Chaos::SpatialPartition
 			FObjectData Object2{ .Aabb = BuildAabbCenterExtents(FVec3(10), AabbSize), .UserData = 2 };
 			SpatialPartition.InsertDeferred(Object2);
 			CHECK(!SpatialPartition.UpdateIfWithinLeaf(Object2.UserData, Object2.Aabb, Object2.Handle));
+		}
+	}
+
+	TEST_CASE("StaticAabbTree - UpdateIfWithinLeaf - Multiple Elements Per Leaf", "[Chaos][StaticAabbTree][spatial-partition]")
+	{
+		// Updates one of two objects that share a leaf: expects queries to see the new aabb only when it fits the leaf, and the other object to be unchanged.
+		const FVec3 AabbSize(1);
+		TArray<FObjectData> Objects
+		{
+			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(0), AabbSize), .UserData = 0},
+			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(4), AabbSize), .UserData = 1},
+		};
+
+		FTestStaticAabbTree SpatialPartition(FTestStaticAabbTree::FConfig{ .MaxElementsPerLeaf = 2 });
+		BuildFromObjects(SpatialPartition, Objects);
+
+		FObjectData& TestObject = Objects[0];
+		const FAABB3 OldAabb = TestObject.Aabb;
+
+		SECTION("New Aabb Within Leaf")
+		{
+			const FAABB3 NewAabb = BuildAabbCenterExtents(FVec3(2), AabbSize);
+
+			const bool bUpdated = SpatialPartition.UpdateIfWithinLeaf(TestObject.UserData, NewAabb, TestObject.Handle);
+
+			REQUIRE(bUpdated);
+			// The object is found at its new aabb.
+			CHECK(CollectOverlaps(SpatialPartition, NewAabb) == TArray<FUserDataType>{ TestObject.UserData });
+			// The object is no longer found at its old aabb.
+			CHECK(CollectOverlaps(SpatialPartition, OldAabb).IsEmpty());
+			// The other object in the leaf is unchanged.
+			CHECK(CollectOverlaps(SpatialPartition, Objects[1].Aabb) == TArray<FUserDataType>{ Objects[1].UserData });
+		}
+		SECTION("New Aabb Outside Leaf")
+		{
+			const FAABB3 NewAabb = BuildAabbCenterExtents(FVec3(10), AabbSize);
+
+			const bool bUpdated = SpatialPartition.UpdateIfWithinLeaf(TestObject.UserData, NewAabb, TestObject.Handle);
+
+			CHECK_FALSE(bUpdated);
+			// The rejected update leaves the object at its old aabb.
+			CHECK(CollectOverlaps(SpatialPartition, OldAabb) == TArray<FUserDataType>{ TestObject.UserData });
 		}
 	}
 

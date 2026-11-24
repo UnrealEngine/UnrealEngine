@@ -20,6 +20,8 @@ namespace Chaos::SpatialPartition
 	{
 		CHAOSSPATIALPARTITIONS_API void Build(const TArrayView<const FAabbTreeLeafElement>& InElements, const int32 InNodeIndex);
 		CHAOSSPATIALPARTITIONS_API void RecomputeAabb();
+		// Updates the given element's aabb, returning false if the element doesn't exist. Doesn't recompute the leaf's aabb.
+		CHAOSSPATIALPARTITIONS_API bool UpdateElementAabb(const int32 ElementIndex, const FAABB3& InAabb);
 
 		FAABB3 Aabb = FAABB3::EmptyAABB();
 		TArray<FAabbTreeLeafElement> Elements;

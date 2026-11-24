@@ -29,4 +29,17 @@ namespace Chaos::SpatialPartition
 			Aabb.GrowToInclude(Element.Aabb);
 		}
 	}
+
+	bool FAabbTreeLeaf::UpdateElementAabb(const int32 ElementIndex, const FAABB3& InAabb)
+	{
+		for (FAabbTreeLeafElement& Element : Elements)
+		{
+			if (Element.Index == ElementIndex)
+			{
+				Element.Aabb = InAabb;
+				return true;
+			}
+		}
+		return false;
+	}
 } // namespace Chaos::SpatialPartition
