@@ -12,9 +12,9 @@
 #include "PCGElement.h"
 #include "PCGManagedResource.h"
 #include "Data/PCGBasePointData.h"
-#include "Helpers/PCGHelpers.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
+#include "Assets/AssetTypes.h"
 #include "TransformEntityComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -33,7 +33,6 @@
 
 namespace PCGAddVerseStaticMeshComponent
 {
-#if WITH_EDITOR
 	// Lifted off somewhere else
 	TSubclassOf<verse::mesh_component> FindMeshComponentClassForMesh(const UStaticMesh* InMesh)
 	{
@@ -42,6 +41,7 @@ namespace PCGAddVerseStaticMeshComponent
 			return nullptr;
 		}
 
+#if WITH_EDITOR
 		const FAssetData MeshAssetData{ InMesh };
 		TSubclassOf<verse::component> MeshComponentClass = FAssetComponentHelpers::FindAssetComponentChildClassForAssetData(MeshAssetData);
 
@@ -55,10 +55,23 @@ namespace PCGAddVerseStaticMeshComponent
 		{
 			return MeshComponentClass.Get();
 		}
+#else
+		// The asset component helpers are editor-only: match the mesh of the loaded generated classes' defaults, as they do.
+		TArray<UClass*> MeshComponentClasses;
+		GetDerivedClasses(verse::mesh_component::StaticClass(), MeshComponentClasses);
+		const FSoftObjectPath MeshPath(InMesh);
+		for (UClass* MeshComponentClass : MeshComponentClasses)
+		{
+			verse::mesh_component* MeshComponent = CastChecked<verse::mesh_component>(MeshComponentClass->GetDefaultObject());
+			if (MeshComponent->Mesh.Get().IsInitialized() && MeshComponent->Mesh->GetSoftObjectPtr().ToSoftObjectPath() == MeshPath)
+			{
+				return MeshComponentClass;
+			}
+		}
+#endif // WITH_EDITOR
 
 		return nullptr;
 	}
-#endif // WITH_EDITOR
 }
 
 FPCGElementPtr UPCGAddVerseStaticMeshComponent::CreateElement() const
@@ -73,15 +86,8 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 	check(Context);
 	check(IsInGameThread());
 
-#if WITH_EDITOR
 	const UPCGAddVerseStaticMeshComponent* Settings = Context->GetInputSettings<UPCGAddVerseStaticMeshComponent>();
 	check(Settings);
-
-	if (PCGHelpers::IsRuntimeOrPIE())
-	{
-		PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGAddVerseStaticMeshComponent", "CannotSpawnStaticMeshAtRuntime", "It is not currently supported to add static meshes at runtime."), Context);
-		return true;
-	}
 
 	if (!Context->ExecutionSource.IsValid())
 	{
@@ -91,7 +97,9 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 	UWorld* World = Context->ExecutionSource->GetExecutionState().GetWorld();
 	UObject* ExecutionSourceObject = Context->ExecutionSource.GetWeakObjectPtr().Get();
 	
+#if WITH_EDITOR
 	FPCGEntityChangeOriginScope ChangeOrigin(ExecutionSourceObject);
+#endif
 
 	if (!World || !ExecutionSourceObject)
 	{
@@ -256,11 +264,6 @@ bool FPCGAddVerseStaticMeshComponentElement::ExecuteInternal(FPCGContext* Contex
 	}
 
 	// @todo_pcg: Write to output data
-
-#else // !WITH_EDITOR
-	PCGLog::LogErrorOnGraph(NSLOCTEXT("PCGAddVerseStaticMeshComponent", "AddVerseStaticMeshComponentInNonEditorBuilds", "It is currently not possible to create mesh component classes at runtime"), Context);
-	Context->OutputData = Context->InputData;
-#endif // WITH_EDITOR
 
 	return true;
 }
