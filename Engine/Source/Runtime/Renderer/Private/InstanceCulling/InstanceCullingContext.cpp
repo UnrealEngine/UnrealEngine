@@ -1742,12 +1742,13 @@ void FInstanceCullingContext::SetupDrawCommands(
 		const bool bForceInstanceCulling = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::ForceInstanceCulling) || (GOcclusionForceInstanceCulling != 0);
 		const bool bPreserveInstanceOrder = bOrderPreservationEnabled && EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder);
 		const bool bUseIndirectDraw = bFetchInstanceCountFromScene || bAlwaysUseIndirectDraws || bForceInstanceCulling || (VisibleMeshDrawCommand.NumRuns > 0 || MeshDrawCommand->NumInstances > 1);
-		// Commands that ask for a fixed instance order never share a draw. Merged draws place their instances with atomics, in no
-		// fixed order, so this holds also where order preservation is disabled. A command alone in its draw keeps its order
-		// through instance compaction where that is enabled.
+		// Commands that ask for a fixed instance order share only direct draws. Single-instance items of a direct draw write to a
+		// fixed slot, so a merged direct draw keeps the sorted order. Indirect draws place their instances with atomics, in no fixed
+		// order, so an indirect command that asks for order never shares a draw, also where order preservation is disabled. A command
+		// alone in its draw keeps its order through instance compaction where that is enabled.
 		const bool bRequestsInstanceOrder = EnumHasAnyFlags(VisibleMeshDrawCommand.Flags, EFVisibleMeshDrawCommandFlags::PreserveInstanceOrder);
 		const bool bCompactIdenticalCommands = (CompactIdenticalCommands == ECompactIdenticalCommands::All || (CompactIdenticalCommands == ECompactIdenticalCommands::DirectOnly && !bUseIndirectDraw))
-			&& !bRequestsInstanceOrder
+			&& !(bUseIndirectDraw && bRequestsInstanceOrder)
 			&& (bUsesUniformBufferView ? (CurrentAutoInstanceCount < MaxCompactedDrawCommands && !bUseIndirectDraw) : true);
 
 		const bool bChangedDrawMode = bPrevUseIndirectDraw != bUseIndirectDraw;
