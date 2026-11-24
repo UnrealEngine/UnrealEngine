@@ -299,7 +299,7 @@ UMassEntityTraitBase* UMassEntityConfigTools::AddTrait(UObject* Config, TSubclas
 	using namespace UE::Mass::Toolset::Private;
 
 	FMassEntityConfig* EntityConfig = GetEntityConfigOrRaise(Config, TEXT("AddTrait"));
-	if (EntityConfig == nullptr || !ValidateTraitClassOrRaise(TraitClass, TEXT("AddTrait")) || !ValidateNoPieSessionOrRaise(TEXT("AddTrait")))
+	if (EntityConfig == nullptr || Config == nullptr || !ValidateTraitClassOrRaise(TraitClass, TEXT("AddTrait")) || !ValidateNoPieSessionOrRaise(TEXT("AddTrait")))
 	{
 		return nullptr;
 	}
@@ -325,7 +325,7 @@ bool UMassEntityConfigTools::RemoveTrait(UObject* Config, TSubclassOf<UMassEntit
 	using namespace UE::Mass::Toolset::Private;
 
 	FMassEntityConfig* EntityConfig = GetEntityConfigOrRaise(Config, TEXT("RemoveTrait"));
-	if (EntityConfig == nullptr || !ValidateTraitClassOrRaise(TraitClass, TEXT("RemoveTrait")) || !ValidateNoPieSessionOrRaise(TEXT("RemoveTrait")))
+	if (EntityConfig == nullptr || Config == nullptr || !ValidateTraitClassOrRaise(TraitClass, TEXT("RemoveTrait")) || !ValidateNoPieSessionOrRaise(TEXT("RemoveTrait")))
 	{
 		return false;
 	}

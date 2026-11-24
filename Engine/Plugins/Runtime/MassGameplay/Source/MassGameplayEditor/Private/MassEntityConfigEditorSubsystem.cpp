@@ -247,7 +247,7 @@ void UMassEntityConfigEditorSubsystem::AddAssortedFragment(UMassEntityTraitBase*
 
 	FArrayProperty* Property = nullptr;
 	TArray<FInstancedStruct>* Fragments = GetAssortedElements(Trait, /*bTags=*/false, TEXT("AddAssortedFragment"), &Property);
-	if (Fragments == nullptr)
+	if (Fragments == nullptr || Trait == nullptr)
 	{
 		return;
 	}
