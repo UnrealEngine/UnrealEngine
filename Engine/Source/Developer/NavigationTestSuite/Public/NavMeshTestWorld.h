@@ -46,6 +46,10 @@ struct FNavMeshTestEnvironment
 	/** Ticks NavSys once after moving world time past ActiveTilesUpdateInterval, so UpdateInvokers passes its interval gate. */
 	NAVIGATIONTESTSUITE_API void TickPastActiveTilesUpdateInterval();
 
+	/** Reads the current value of each config key this environment set, in the order they were set.
+	 *  A key with several values reads as its values joined by newlines. */
+	NAVIGATIONTESTSUITE_API TArray<FString> ReadSetConfigValues() const;
+
 protected:
 	NAVIGATIONTESTSUITE_API void SaveAndSetConfig(const FString& Section, const FString& Key, const FString& NewValue);
 

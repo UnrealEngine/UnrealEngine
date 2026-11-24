@@ -51,6 +51,20 @@ void FNavMeshTestEnvironment::SaveAndSetConfig(const FString& Section, const FSt
 	GConfig->SetString(*Section, *Key, *NewValue, GEngineIni);
 }
 
+TArray<FString> FNavMeshTestEnvironment::ReadSetConfigValues() const
+{
+	TArray<FString> CurrentValues;
+	CurrentValues.Reserve(SavedConfigValues.Num());
+	for (const FSavedConfigEntry& Entry : SavedConfigValues)
+	{
+		// GetArray also reads keys with several values, such as SupportedAgents.
+		TArray<FString> Values;
+		GConfig->GetArray(*Entry.Section, *Entry.Key, Values, GEngineIni);
+		CurrentValues.Add(FString::Join(Values, TEXT("\n")));
+	}
+	return CurrentValues;
+}
+
 bool FNavMeshTestEnvironment::SpawnTestGeometry(FAutomationTestBase& Test)
 {
 	return SpawnNavMeshBounds(Test) && SpawnFloor(Test) && SpawnObstacles(Test);
@@ -394,14 +408,7 @@ namespace Private
 		Snapshot.DirtyAreas = Environment.NavSys->GetDefaultDirtyAreasController().DirtyAreas;
 		Snapshot.bIsBuildInProgress = Environment.NavSys->IsNavigationBuildInProgress();
 
-		Snapshot.ConfigValues.Reserve(Environment.SavedConfigValues.Num());
-		for (const FNavMeshTestEnvironment::FSavedConfigEntry& Entry : Environment.SavedConfigValues)
-		{
-			// GetArray also reads keys with several values, such as SupportedAgents.
-			TArray<FString> Values;
-			GConfig->GetArray(*Entry.Section, *Entry.Key, Values, GEngineIni);
-			Snapshot.ConfigValues.Add(FString::Join(Values, TEXT("\n")));
-		}
+		Snapshot.ConfigValues = Environment.ReadSetConfigValues();
 
 		return Snapshot;
 	}
