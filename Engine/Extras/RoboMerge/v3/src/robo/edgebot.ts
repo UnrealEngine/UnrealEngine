@@ -317,6 +317,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 			else if (file.resolveType.toLowerCase() === "content") {
 				results.push({name: file.fromFile, kind: "merge"})
+			}
+			else if (file.resolveType.toLowerCase() === "move") {
+				results.push({name: file.fromFile, kind: "move"})
 			} else {
 				// We really shouldn't get this kind, but it's better to display unknown than skip displaying the file
 				results.push({name: file.fromFile, kind: "unknown"})
@@ -1733,7 +1736,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 			const clobbered = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl, 'clobber', edgeServerAddress)
 			result = typeof clobbered === 'string' ? null : clobbered
-			resolveRefusal = typeof clobbered === 'string' ? clobbered : null
+			resolveRefusal = typeof clobbered === 'string' ? clobbered
+				// not a conflict to stomp again: accepting theirs is what p4 refused
+				: clobbered.hasConflict() && clobbered.getRefusals() ? `Perforce refused to stomp the merge in RoboMerge's workspace:\n${clobbered.getRefusals()}`
+				: null
 		}
 
 		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
@@ -1766,6 +1772,14 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				failure.details = conflicts
 					.map(({name, kind}) => `${name} (${kind} conflict)`)
 					.join('\n')
+				// why p4 refused some of them (e.g. move/delete clashes), by path rather than RoboMerge's workspace
+				if (result.getRefusals()) {
+					failure.details += `\n\n${result.getRefusals().replace(/^\/\/[^/\s]+\//gm, '')}`
+				}
+			}
+			else {
+				// p4's output couldn't be read as a list of conflicts: show it as it is
+				failure.details = failure.description
 			}
 
 			// A 'Merge conflict' here can be a backout of a previously-stomped file:

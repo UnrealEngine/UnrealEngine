@@ -137,10 +137,6 @@ export async function runTests(parentLogger: ContextualLogger) {
 			expect('any other p4 error is returned without deleting anything', result === LOG_ONLY && calls.resolve === 1 && calls.fstat === 0, {result, calls})
 		}
 		{
-			const { p4 } = fakeP4([new Error('Cannot continue with clobber request -- merge attempt before clobber returned "x"')])
-			expect('a clobber p4 refused is returned', await resolveOwnCl(p4, logger, workspace, 5, 'clobber') === LOG_ONLY, null)
-		}
-		{
 			const { p4 } = fakeP4([new TypeError('a bug')])
 			const thrown = await resolveOwnCl(p4, logger, workspace, 5, 'normal').then(() => null, err => err)
 			expect('an error of RoboMerge\'s own is still thrown', thrown instanceof TypeError, `${thrown}`)

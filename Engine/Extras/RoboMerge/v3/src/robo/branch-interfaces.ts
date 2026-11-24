@@ -302,7 +302,7 @@ export interface ConflictingFile {
 	name: string
 	kind: ConflictKind
 }
-export type ConflictKind = 'merge' | 'branch' | 'delete' | 'unknown'
+export type ConflictKind = 'merge' | 'branch' | 'delete' | 'move' | 'unknown'
 
 export interface AlreadyIntegrated {
 	change: ChangeInfo
@@ -350,10 +350,9 @@ export interface MergeConflictAdditionalInformation {
 // resolveResult carries two unbounded fields, each of which can push a persisted
 // node past Mongo's 16MB document limit on a huge integrate:
 //   - remainingConflicts: one entry per file 'resolve -N' reports.
-//   - conflictsText: the joined resolve output. When '-am' aborts on move/add or
-//     delete pairs, resolveHelper returns the RAW p4 output as conflictsText and
-//     never runs '-N' -- so remainingConflicts is empty but conflictsText alone is
-//     the whole 10MB+ dump. Must cap on EITHER field independently.
+//   - conflictsText: the joined resolve output, led by p4's errors for any files
+//     '-am' refused (e.g. move/delete pairs), which on their own can be a 10MB+
+//     dump. Must cap on EITHER field independently.
 // Once a conflict is this large the stomp UI is degraded to limited mode anyway,
 // so the detailed data is dead weight -- drop it. Returns true if anything trimmed.
 export const MAX_PERSISTED_CONFLICT_FILES = 5000

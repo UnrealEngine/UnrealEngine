@@ -2,7 +2,7 @@
 
 import { ContextualLogger } from './logger'
 import { chunkByArgLength, cleanWorkspace, clearCleanedWorkspaces, decodeP4Path, getWorkspaceByName, isPerforceUser } from './p4util'
-import { checkTaggedResult, isExecP4Error, P4PathError, PerforceContext } from './perforce'
+import { checkTaggedResult, isExecP4Error, P4PathError, parseZTag, PerforceContext, ResolveResult } from './perforce'
 import { currentCoreOp, p4ProgramArgs, runAsCoreOp, runAsRoboMerge } from './caller'
 import { CallerStats } from './caller-stats'
 
@@ -295,6 +295,66 @@ export async function runTests(parentLogger: ContextualLogger) {
 		expect('getWorkspaceByName finds the exact name whatever its case, with its owner',
 			found !== null && found.client === 'Some_WS' && found.Owner === 'some.user' && asked[0].includes('-a'), found)
 		expect('getWorkspaceByName is null when only longer names match', await getWorkspaceByName(p4, 'some') === null, null)
+	}
+
+	// resolve -N output for a move into a file the target deleted, then a content conflict. The
+	// 'Filename resolve:' lines run straight into the next file's fields
+	{
+		const dashN = [
+			'... clientFile /ws/Rel/a.txt', '... fromFile //D/Main/a2.txt', '... startFromRev none', '... endFromRev 1',
+			'... resolveType branch', '... resolveFlag b', '', 'Branch resolve:', 'at: branch', 'ay: ignore',
+			'... clientFile /ws/Rel/a.txt', '... fromFile //D/Rel/a2.txt', '... startFromRev none', '... endFromRev 1',
+			'... contentTheirs //D/Main/a2.txt', '... resolveType move', '... resolveFlag m', '', 'Filename resolve:',
+			'at: //D/Rel/a2.txt', 'ay: //D/Rel/a.txt',
+			'... clientFile /ws/Rel/d.txt', '... fromFile //D/Main/d.txt', '... startFromRev 1', '... endFromRev 2',
+			'... resolveType delete', '... resolveFlag d', '', 'Delete resolve:', 'at: delete', 'ay: ignore',
+			'... clientFile /ws/Rel/c.txt', '... fromFile //D/Main/c.txt', '... startFromRev 1', '... endFromRev 2',
+			'... resolveType content', '... resolveFlag c', '... contentResolveType 3waytext', '', ''
+		].join('\n')
+		const refusal = "//ws/Rel/a.txt - can't move (open for delete); must accept other resolve(s) or ignore"
+		const result = new ResolveResult(null, parseZTag(dashN, {resolve: true}), logger, refusal)
+		const conflicts = result.getConflicts()
+		expect('resolve -N lists each file, whatever resolve block follows it',
+			result.successfullyParsedConflicts() && conflicts.map(c => `${c.resolveType}:${c.fromFile}`).join(' ')
+				=== 'branch://D/Main/a2.txt move://D/Rel/a2.txt delete://D/Main/d.txt content://D/Main/c.txt', conflicts)
+		expect('the refusal leads the conflicts text', result.hasConflict() && !result.getHasUnknownConflicts()
+			&& result.getConflictsText().startsWith(refusal + '\n') && result.getRefusals() === refusal, result.getConflictsText())
+
+		const nothingLeft = new ResolveResult(null, ['success'], logger, refusal)
+		expect('a refused resolve with nothing left to list is still a conflict, with p4\'s reason',
+			nothingLeft.hasConflict() && nothingLeft.getConflictsText() === refusal && nothingLeft.getParsingError() === refusal, nothingLeft.getConflictsText())
+
+		// options of any kind of resolve between files
+		const otherOptions = dashN.replace('Filename resolve:\nat: //D/Rel/a2.txt', 'Filetype resolve:\nam: merge\nat: //D/Rel/a2.txt')
+		expect('resolve -N options of any kind are left out', new ResolveResult(null, parseZTag(otherOptions, {resolve: true}), logger)
+			.getConflicts().map(c => c.resolveType).join(' ') === 'branch move delete content', otherOptions)
+
+		// resolve(): a refused merge still lists what is left; a clobber goes on to accept theirs
+		const p4: any = Object.create(PerforceContext.prototype)
+		p4.logger = logger
+		let asked: string[] = []
+		let helperReplies: any[] = []
+		p4.resolveHelper = async (_ws: any, flag: string) => { asked.push(flag); return helperReplies.shift() }
+		p4._execP4Ztag = async (_ws: any, args: string[]) => { asked.push(args.join(' ')); return parseZTag(dashN, {resolve: true}) }
+		const ws = {name: 'ws', directory: '/ws'}
+
+		// as p4 prints it: one line per file, ending in a newline
+		helperReplies = [`${refusal}\n${refusal}\n`]
+		const normal: ResolveResult = await p4.resolve(ws, 5, 'normal')
+		expect('a refused merge runs resolve -N and keeps the refusal', asked.join(',') === '-am,resolve -N -c5'
+			&& normal.getConflicts().length === 4 && normal.getRefusals() === `${refusal}\n${refusal}`, asked)
+		expect('the conflicts text is one paragraph', !normal.getConflictsText().includes('\n\n'), normal.getConflictsText())
+
+		asked = []
+		helperReplies = [refusal, 'No file(s) to resolve.']
+		const clobber: ResolveResult = await p4.resolve(ws, 5, 'clobber')
+		expect('a clobber accepts theirs after a refused merge', asked.join(',') === '-am,-at' && !clobber.hasConflict(), asked)
+
+		asked = []
+		helperReplies = [refusal, refusal]
+		const refusedClobber: ResolveResult = await p4.resolve(ws, 5, 'clobber')
+		expect('a clobber p4 refused lists what is left', asked.join(',') === '-am,-at,resolve -N -c5'
+			&& refusedClobber.hasConflict() && refusedClobber.getRefusals() === refusal, asked)
 	}
 
 	if (fails === 0) {

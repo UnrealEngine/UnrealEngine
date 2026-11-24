@@ -7,11 +7,8 @@ import { coercePerforceWorkspace, PerforceContext, ResolveResult, RoboWorkspace,
 
 const STRAY_FILE = /^(.+?) - can't overwrite existing file\.\r?$/gm
 
-// Errors from p4 itself, or its output refusing the clobber; anything else is RoboMerge's own and still thrown
-const PERFORCE_REFUSAL = /^(P4 Error:|Cannot continue with clobber request)/
-
-// As much of p4's error as goes in the blockage
-const MAX_REFUSAL_TEXT = 4096
+// Errors from p4 itself; anything else is RoboMerge's own and still thrown
+const PERFORCE_REFUSAL = /^P4 Error:/
 
 // The files a resolve error says p4 won't write over, or none unless all are under the workspace root
 export function strayFilesInResolveError(error: string, root: string): string[] {
@@ -49,7 +46,7 @@ export async function resolveOwnCl(p4: PerforceContext, logger: ContextualLogger
 	// not the CL's number: it's a new one each retry, and the blockage would look changed every time
 	const stderr = error.match(/STDERR:([^]*?)STDOUT:/)
 	return "Perforce could not resolve the merge in RoboMerge's workspace"
-		+ (stderr ? `:\n${stderr[1].trim().slice(0, MAX_REFUSAL_TEXT)}` : ' (see the RoboMerge log)')
+		+ (stderr ? `:\n${stderr[1].trim()}` : ' (see the RoboMerge log)')
 }
 
 // Whether every file the error names was deleted. One Perforce has in the workspace, synced or open, is not,

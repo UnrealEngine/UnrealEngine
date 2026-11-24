@@ -53,7 +53,6 @@ const ztag_group_rex = /\n\n\.\.\.\s/;
 const ztag_field_rex = /(?:\n|^)\.\.\.\s/;
 const newline_rex = /\r\n|\n|\r/g;
 const integer_rex = /^[1-9][0-9]*\s*$/;
-const resolveGarbage_rex = /^(Branch resolve:|at: branch|ay: ignore)$/gm;
 
 export interface BranchSpec {
 	name: string;
@@ -154,10 +153,10 @@ export function parseZTag(buffer: string, opts?: ExecZtagOpts) {
 		buffer = "";
 	}
 
-	// resolve ztag can have some garbage that causes issues with
-	// parsing the groups, so we're just going to strip them out
+	// resolve -N prints each file's options ('Branch resolve:', 'at: ...') between the files' fields, and they would
+	// run into the next file's: only the fields matter
 	if (opts && opts.resolve) {
-		buffer = buffer.replaceAll(resolveGarbage_rex,"")
+		buffer = buffer.split('\n').map(line => line.startsWith('... ') ? line : '').join('\n')
 	}
 
 	// split into groups
@@ -445,7 +444,8 @@ export class ResolveResult {
 	private parsingError: string = ""
 	private successfullyParsedRemainingConflicts = false
 
-	constructor(_resolveOutput: any[] | null, resolveDashNOutput: string | any[], parentLogger: ContextualLogger) {
+	// refusals: p4's errors for the files the resolve refused, when it went on to list what is left with -N
+	constructor(_resolveOutput: any[] | null, resolveDashNOutput: string | any[], parentLogger: ContextualLogger, private refusals = '') {
 		this.rResultLogger = parentLogger.createChild('ResolveResult')
 		this.resolveOutput = _resolveOutput
 
@@ -462,6 +462,11 @@ export class ResolveResult {
 			if (this.dashNOutput.length > 0 && this.dashNOutput[0] !== 'success') {
 				this.parseConflictsFromDashNOutput()
 			}
+			// a refused resolve is never a clean merge, even if -N lists nothing
+			if (refusals && this.remainingConflicts.length === 0) {
+				this.hasUnknownConflicts = true
+				this.parsingError = this.parsingError || refusals
+			}
 		}
 	}
 
@@ -474,24 +479,13 @@ export class ResolveResult {
 		... resolveFlag
 		... contentResolveType
 
-		Sometimes it will NOT have contentResolveType, but will have "Branch Resolve" information in the form of something similar to this:
-			Branch resolve:
-			at: branch
-			ay: ignore
-		
-		We will allow these to be stomped
+		Branch, delete and move resolves have no contentResolveType; their options ('Branch resolve:', 'at: ...') are
+		stripped out by parseZTag.
 	*/
 	private parseConflictsFromDashNOutput() {
 		this.successfullyParsedRemainingConflicts = true
 		try {
 			for (let ztagGroup of this.dashNOutput) {
-				if (ztagGroup[0] === "Branch resolve:" || ztagGroup[0] === "Delete resolve:") {
-					if (!this.remainingConflicts[this.remainingConflicts.length - 1]) {
-						throw new Error(`Encountered branch/delete resolve information, but could not find applicable conflict file: ${ztagGroup.toString()}`)
-					}
-					continue
-				}
-
 				["clientFile", "fromFile", "startFromRev", "endFromRev", "resolveType", "resolveFlag"].forEach(function (keyValue) {
 					if (!ztagGroup[keyValue]) {
 						throw new Error(`Resolve output missing ${keyValue} in ztag: ${JSON.stringify(ztagGroup)}`)
@@ -538,7 +532,14 @@ export class ResolveResult {
 
 	getConflictsText(): string {
 		const lines: string[] = this.dashNOutput.map(entry => typeof entry === 'string' ? entry : JSON.stringify(entry))
-		return lines.join('\n')
+		if (!this.refusals) {
+			return lines.join('\n')
+		}
+		return [this.refusals, ...lines.filter(line => line !== 'success')].join('\n')
+	}
+
+	getRefusals() {
+		return this.refusals
 	}
 
 	successfullyParsedConflicts() {
@@ -1777,34 +1778,36 @@ export class PerforceContext {
 				throw new Error(`Invalid resultion type ${resolution}`)
 		}
 
+		// resolveHelper() returns a string when there was nothing to resolve, or p4's errors for the files it
+		// refused (e.g. move/delete clashes) after resolving the rest
+		// (as one paragraph: viewers who aren't admins are shown all but a blockage message's last paragraph)
+		const refusalsIn = (info: any) => typeof info === 'string' && !info.startsWith('No file(s) to resolve.')
+			? info.split('\n').filter(line => line.trim()).join('\n') : ''
+
 		// Perform merge
 		let fileInfo = await this.resolveHelper(workspace, flag, changelist, edgeServerAddress)
+		let refusals = refusalsIn(fileInfo)
 
 		// Clobber remaining files after first merge, if requested
 		if (resolution === 'clobber') {
-			// resolveHelper() returns a string when there was nothing to resolve or p4 errored.
-			// Nothing left to resolve means there is nothing to clobber, which is success; anything else is an error.
-			if (typeof fileInfo === 'string') {
-				if (fileInfo.startsWith('No file(s) to resolve.')) {
-					return new ResolveResult(null, 'success', this.logger)
-				}
-				throw new Error(`Cannot continue with clobber request -- merge attempt before clobber returned "${fileInfo}"`)
-			}
-
-			// Otherwise, fileInfo should be updated with the clobber result
-			fileInfo = await this.resolveHelper(workspace, '-at', changelist, edgeServerAddress)
-		}
-
-		// If resolveHelper() returned a string, we do not need to return a dashNResult
-		if (typeof fileInfo === 'string') {
-			// If our error is just there are no files to resolve, that is a success
-			if (fileInfo.startsWith('No file(s) to resolve.')) {
+			// Nothing left to resolve means there is nothing to clobber, which is success
+			if (typeof fileInfo === 'string' && !refusals) {
 				return new ResolveResult(null, 'success', this.logger)
 			}
-			return new ResolveResult(null, fileInfo, this.logger)
+
+			// accepting theirs also settles the resolves the merge refused
+			fileInfo = await this.resolveHelper(workspace, '-at', changelist, edgeServerAddress)
+			refusals = refusalsIn(fileInfo)
+		}
+
+		if (typeof fileInfo === 'string' && !refusals) {
+			return new ResolveResult(null, 'success', this.logger)
 		}
 
 		if (disallowDashN) {
+			if (refusals) {
+				return new ResolveResult(null, refusals, this.logger)
+			}
 			this.logger.warn('Skipping resolve -N')
 			return new ResolveResult(null, 'skipped resolve -N', this.logger)
 		}
@@ -1829,7 +1832,7 @@ export class PerforceContext {
 
 		}
 
-		return new ResolveResult(fileInfo, dashNresult, this.logger)
+		return new ResolveResult(refusals ? null : fileInfo, dashNresult, this.logger, refusals)
 	}
 
 	// submit a CL

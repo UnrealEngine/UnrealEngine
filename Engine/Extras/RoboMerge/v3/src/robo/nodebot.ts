@@ -1312,8 +1312,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				}
 
 				if (!resolved) {
-					if (file.depotFile.startsWith('//Tasks/')) {
-						// Source file lives in a task stream — no integration history to walk
+					// No integration history to walk: the source file lives in a task stream, or the file is being moved
+					if (file.depotFile.startsWith('//Tasks/')
+						|| remainingFiles.some(f => f.targetDepotFile === file.depotFile && f.resolveType.toLowerCase() === 'move')) {
 						stompVerificationFile.stompedRevisionsSkipped = true
 						stompVerificationFile.stompedRevisions = null
 					}
@@ -1406,13 +1407,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const batchSize = RoboArgs.stompVerifyBatchSize
 			for (let i = 0; i < remainingFiles.length && remainingAllBinary; i += batchSize) {
 				const batch = remainingFiles.slice(i, i + batchSize)
-				const clientFilePaths = batch.map(f => f.clientFile)
+				// a file can have several resolves left (e.g. branch and move)
+				const clientFilePaths = [...new Set(batch.map(f => f.clientFile))]
 				const whereResults = await this.p4.where(mergeConflictInfo.client!, clientFilePaths)
 				const depotPaths = whereResults.map(r => r.depotFile).filter(f => f) as string[]
 				const fstatResults = await this.p4.fstat(mergeConflictInfo.client!, depotPaths, {quiet: true})
 				// a file that can't be checked must not pass as binary
 				if (depotPaths.length === 0 || fstatResults.length < depotPaths.length) {
-					throw new Error(`could only check ${fstatResults.length} of ${batch.length} files`)
+					throw new Error(`could only check ${fstatResults.length} of ${clientFilePaths.length} files`)
 				}
 
 				// Check each result directly
