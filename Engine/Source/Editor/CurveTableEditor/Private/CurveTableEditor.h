@@ -31,12 +31,15 @@
 #include "Widgets/Views/SListView.h"
 
 class FCurveEditor;
+class FDragDropEvent;
 class FExtender;
 class SCurveEditorPanel;
 class SDockTab;
 class SWidget;
 class UCurveTable;
 class UObject;
+struct FGeometry;
+struct FPointerEvent;
 
 
 /** The manner in which curve tables are displayed */
@@ -47,6 +50,22 @@ enum class ECurveTableViewMode : int32
 
 	/** Displays values as curves */
 	CurveTable,
+};
+
+/** Where the selected curves are moved to in the row order */
+enum class ECurveTableMoveDestination : uint8
+{
+	/** One row up, stepping over the previous row passing the filter */
+	Up,
+
+	/** One row down, stepping over the next row passing the filter */
+	Down,
+
+	/** First rows of the table */
+	Top,
+
+	/** Last rows of the table */
+	Bottom,
 };
 
 struct FCurveTableEditorColumnHeaderData;
@@ -117,6 +136,12 @@ public:
 	/** Callback for R-Click Menu Rename Selected Curve */
 	void OnRenameCurve();
 
+	/** Callback for R-Click Menu reorder entries, moves the selected curves as a block */
+	void MoveSelectedCurves(ECurveTableMoveDestination Destination);
+
+	/** Whether the selected curves have somewhere to go when moved to Destination */
+	bool CanMoveSelectedCurves(ECurveTableMoveDestination Destination) const;
+
 	/** Callback for R-Click Menu Delete Key Column */
 	void OnDeleteKeyColumn(float KeyTime);
 
@@ -181,6 +206,38 @@ protected:
 
 	/** Invoke UI for Renaming a Curve */
 	void OnRequestCurveRename(FCurveEditorTreeItemID TreeItemId);
+
+	/** Get the names of the curves selected in the CurveEditorTree */
+	TArray<FName> GetSelectedCurveNames() const;
+
+	/**
+	 * Work out how to move the selected curves to Destination
+	 *
+	 * @param Destination			Where the selected curves are moved to
+	 * @param OutRowNames			The selected curves to move, a move by one row leaves out the curves hidden by the filter
+	 * @param OutAnchorRowName		The row the moved curves must be placed next to
+	 * @param OutInsertPosition		Whether the moved curves go before or after the anchor row
+	 * @return false if there is nothing to move: no editable table, no selected curve, or the selected curves are already at Destination
+	 */
+	bool FindMoveTarget(ECurveTableMoveDestination Destination, TArray<FName>& OutRowNames, FName& OutAnchorRowName, FCurveTableEditorUtils::ERowInsertPosition& OutInsertPosition) const;
+
+	/** Whether the curve table and its views are there and the table is not read-only */
+	bool CanEditRowOrder() const;
+
+	/** Get the rows, in table order, that the selected curves are moved among for Destination. Only valid when CanEditRowOrder is true. */
+	const TArray<FCurveEditorTreeItemID>& GetMoveCandidateTreeItemIDs(ECurveTableMoveDestination Destination) const;
+
+	/** Get the row a drag and drop places the dragged curves next to, or NAME_None if the drop is not allowed on that row */
+	FName GetDropAnchorRowName(const FDragDropEvent& DragDropEvent, FCurveEditorTreeItemID TargetTreeItemID) const;
+
+	/** Called when the selected curve rows start being dragged, from the CurveEditorTree or the TableView */
+	FReply OnCurveRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/** Called while curve rows are dragged over a row to tell where they would be dropped */
+	TOptional<EItemDropZone> OnCurveRowCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FCurveEditorTreeItemID TargetTreeItemID);
+
+	/** Called when curve rows are dropped on a row, moves them next to it */
+	FReply OnCurveRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FCurveEditorTreeItemID TargetTreeItemID);
 
 	virtual bool ShouldCreateDefaultStandaloneMenu() const { return true; }
 	virtual bool ShouldCreateDefaultToolbar() const { return true ; }

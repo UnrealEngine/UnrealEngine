@@ -61,8 +61,15 @@ class UCurveTable
 	ENGINE_API FRichCurve& AddRichCurve(FName RowName);
 	ENGINE_API FSimpleCurve& AddSimpleCurve(FName RowName);
 
-	/** Move the curve to another FName in the table */
+	/** Move the curve to another FName in the table. The curve keeps its position in the row order. */
 	ENGINE_API void RenameRow(const FName& CurveName, const FName& NewCurveName);
+
+	/**
+	 * Reorder the rows of the table. The row order drives iteration, serialization and export.
+	 *
+	 * @param OrderedRowNames	The row names in their desired order. Rows of the table missing from this list keep their relative order and are placed after the listed rows. Names that are not rows of the table, and repeated names, are ignored.
+	 */
+	ENGINE_API void SetRowOrder(TConstArrayView<FName> OrderedRowNames);
 
 	/** Remove a curve row from the table.  Note the associated curve will be deleted. */
 	ENGINE_API void DeleteRow(const FName& CurveName);

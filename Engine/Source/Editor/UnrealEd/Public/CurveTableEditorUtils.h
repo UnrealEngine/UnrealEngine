@@ -24,6 +24,14 @@ struct FCurveTableEditorUtils
 		Down,
 	};
 
+	enum class ERowInsertPosition
+	{
+		/** Insert the moved rows just before the anchor row */
+		Before,
+		/** Insert the moved rows just after the anchor row */
+		After,
+	};
+
 	class FCurveTableEditorManager : public FListenerManager < UCurveTable, ECurveTableChangeInfo >
 	{
 		FCurveTableEditorManager() {}
@@ -41,4 +49,16 @@ struct FCurveTableEditorUtils
 
 	static UNREALED_API void BroadcastPreChange(UCurveTable* DataTable, ECurveTableChangeInfo Info);
 	static UNREALED_API void BroadcastPostChange(UCurveTable* DataTable, ECurveTableChangeInfo Info);
+
+	/**
+	 * Move rows as a block next to an anchor row, as a single undoable transaction.
+	 * The moved rows keep the relative order they have in the table, whatever their order in RowNames.
+	 *
+	 * @param CurveTable		The table to reorder
+	 * @param RowNames			The rows to move
+	 * @param AnchorRowName		The row the moved rows are placed next to. It cannot be one of the moved rows.
+	 * @param InsertPosition	Whether the moved rows go before or after the anchor row
+	 * @return true if the rows are at the requested position, including when they were already there
+	 */
+	static UNREALED_API bool MoveRows(UCurveTable* CurveTable, TConstArrayView<FName> RowNames, FName AnchorRowName, ERowInsertPosition InsertPosition);
 };

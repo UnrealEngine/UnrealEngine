@@ -609,14 +609,51 @@ FSimpleCurve& UCurveTable::AddSimpleCurve(FName RowName)
 
 void UCurveTable::RenameRow(const FName& CurveName, const FName& NewCurveName)
 {
-	if (CurveName != NewCurveName && !RowMap.Contains(NewCurveName))
+	if (CurveName != NewCurveName && RowMap.Contains(CurveName) && !RowMap.Contains(NewCurveName))
 	{
-		if (FRealCurve** Curve = RowMap.Find(CurveName))
+		// Adding and removing a key would move the row, so the map is rebuilt with the new name where the renamed curve was
+		TMap<FName, FRealCurve*> RenamedRowMap;
+		RenamedRowMap.Reserve(RowMap.Num());
+		for (const TPair<FName, FRealCurve*>& CurveRow : RowMap)
 		{
-			RowMap.Add(NewCurveName, *Curve);
-			RowMap.Remove(CurveName);
+			RenamedRowMap.Add(CurveRow.Key == CurveName ? NewCurveName : CurveRow.Key, CurveRow.Value);
+		}
+
+		// Composite curve tables hold this lock while they read the rows of their parent tables
+		UE::TScopeLock ScopeLock(GetCurveTableChangeCriticalSection());
+
+		RowMap = MoveTemp(RenamedRowMap);
+	}
+}
+
+void UCurveTable::SetRowOrder(TConstArrayView<FName> OrderedRowNames)
+{
+	TMap<FName, int32> RowNameToIndex;
+	RowNameToIndex.Reserve(RowMap.Num());
+
+	for (const FName& RowName : OrderedRowNames)
+	{
+		if (RowMap.Contains(RowName) && !RowNameToIndex.Contains(RowName))
+		{
+			RowNameToIndex.Add(RowName, RowNameToIndex.Num());
 		}
 	}
+
+	for (const TPair<FName, FRealCurve*>& CurveRow : RowMap)
+	{
+		if (!RowNameToIndex.Contains(CurveRow.Key))
+		{
+			RowNameToIndex.Add(CurveRow.Key, RowNameToIndex.Num());
+		}
+	}
+
+	// Composite curve tables hold this lock while they read the rows of their parent tables
+	UE::TScopeLock ScopeLock(GetCurveTableChangeCriticalSection());
+
+	RowMap.KeySort([&RowNameToIndex](const FName& FirstRowName, const FName& SecondRowName)
+	{
+		return RowNameToIndex.FindChecked(FirstRowName) < RowNameToIndex.FindChecked(SecondRowName);
+	});
 }
 
 void UCurveTable::DeleteRow(const FName& CurveName)

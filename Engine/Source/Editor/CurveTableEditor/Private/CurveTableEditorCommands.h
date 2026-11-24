@@ -29,4 +29,8 @@ public:
 	TSharedPtr<FUICommandInfo> AppendKeyColumn;
 	TSharedPtr<FUICommandInfo> RenameSelectedCurve;
 	TSharedPtr<FUICommandInfo> DeleteSelectedCurves;
+	TSharedPtr<FUICommandInfo> MoveSelectedCurvesUp;
+	TSharedPtr<FUICommandInfo> MoveSelectedCurvesDown;
+	TSharedPtr<FUICommandInfo> MoveSelectedCurvesToTop;
+	TSharedPtr<FUICommandInfo> MoveSelectedCurvesToBottom;
 };

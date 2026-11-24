@@ -2,6 +2,7 @@
 
 #include "CurveTableEditor.h"
 
+#include "Algo/Reverse.h"
 #include "Containers/ArrayView.h"
 #include "CurveEditor.h"
 #include "CurveModel.h"
@@ -10,6 +11,7 @@
 #include "CurveTableEditorModule.h"
 #include "Curves/KeyHandle.h"
 #include "Curves/SimpleCurve.h"
+#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "EditorReimportHandler.h"
@@ -26,6 +28,8 @@
 #include "Framework/Text/TextLayout.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "ICurveEditorModule.h"
+#include "Input/DragAndDrop.h"
+#include "InputCoreTypes.h"
 #include "Internationalization/Internationalization.h"
 #include "Layout/BasicLayoutWidgetSlot.h"
 #include "Layout/Margin.h"
@@ -77,6 +81,7 @@
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SListView.h"
+#include "Widgets/Views/STableRow.h"
 
 class ITableRow;
 class SWidget;
@@ -102,6 +107,45 @@ struct FCurveTableEditorColumnHeaderData
 	/** The evaluated key time **/
 	float KeyTime;
 };
+
+namespace UE::CurveTableEditor::Private
+{
+	/** Carries the curve rows dragged to a new position in the row order of their curve table */
+	class FCurveTableRowDragDropOp : public FDecoratedDragDropOp
+	{
+	public:
+		DRAG_DROP_OPERATOR_TYPE(FCurveTableRowDragDropOp, FDecoratedDragDropOp)
+
+		static TSharedRef<FCurveTableRowDragDropOp> New(const UCurveTable* InCurveTable, TArray<FName> InRowNames)
+		{
+			TSharedRef<FCurveTableRowDragDropOp> Operation = MakeShared<FCurveTableRowDragDropOp>();
+			Operation->CurveTable = InCurveTable;
+			Operation->RowNames = MoveTemp(InRowNames);
+			Operation->CurrentHoverText = Operation->RowNames.Num() == 1
+				? FText::FromName(Operation->RowNames[0])
+				: FText::Format(LOCTEXT("DragCurveRowsHoverText", "{0} Curves"), FText::AsNumber(Operation->RowNames.Num()));
+			Operation->SetupDefaults();
+			Operation->Construct();
+			return Operation;
+		}
+
+		/** The table the rows are dragged from, rows cannot be dropped in the editor of another table */
+		TWeakObjectPtr<const UCurveTable> CurveTable;
+
+		/** The rows being dragged */
+		TArray<FName> RowNames;
+	};
+
+	bool IsMoveToExtent(ECurveTableMoveDestination Destination)
+	{
+		return Destination == ECurveTableMoveDestination::Top || Destination == ECurveTableMoveDestination::Bottom;
+	}
+
+	bool IsMoveTowardsStart(ECurveTableMoveDestination Destination)
+	{
+		return Destination == ECurveTableMoveDestination::Up || Destination == ECurveTableMoveDestination::Top;
+	}
+}
 
 namespace {
 
@@ -462,6 +506,22 @@ void FCurveTableEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FCurveTableEditor::OnDeleteCurves)
 	);
 
+	const TPair<TSharedPtr<FUICommandInfo>, ECurveTableMoveDestination> MoveCommands[] =
+	{
+		{ FCurveTableEditorCommands::Get().MoveSelectedCurvesUp, ECurveTableMoveDestination::Up },
+		{ FCurveTableEditorCommands::Get().MoveSelectedCurvesDown, ECurveTableMoveDestination::Down },
+		{ FCurveTableEditorCommands::Get().MoveSelectedCurvesToTop, ECurveTableMoveDestination::Top },
+		{ FCurveTableEditorCommands::Get().MoveSelectedCurvesToBottom, ECurveTableMoveDestination::Bottom },
+	};
+
+	for (const TPair<TSharedPtr<FUICommandInfo>, ECurveTableMoveDestination>& MoveCommand : MoveCommands)
+	{
+		ToolkitCommands->MapAction(
+			MoveCommand.Key,
+			FExecuteAction::CreateSP(this, &FCurveTableEditor::MoveSelectedCurves, MoveCommand.Value),
+			FCanExecuteAction::CreateSP(this, &FCurveTableEditor::CanMoveSelectedCurves, MoveCommand.Value)
+		);
+	}
 }
 
 bool FCurveTableEditor::IsReadOnly() const
@@ -631,7 +691,10 @@ TSharedRef<SDockTab> FCurveTableEditor::SpawnTab_CurveTable( const FSpawnTabArgs
 	CurveEditorTree = SNew(SCurveEditorTree, CurveEditor.ToSharedRef())
 		.OnTreeViewScrolled(this, &FCurveTableEditor::OnCurveTreeViewScrolled)
 		.OnMouseButtonDoubleClick(this, &FCurveTableEditor::OnRequestCurveRename)
-		.OnContextMenuOpening(this, &FCurveTableEditor::OnOpenCurveMenu);
+		.OnContextMenuOpening(this, &FCurveTableEditor::OnOpenCurveMenu)
+		.OnRowDragDetected(this, &FCurveTableEditor::OnCurveRowDragDetected)
+		.OnRowCanAcceptDrop(this, &FCurveTableEditor::OnCurveRowCanAcceptDrop)
+		.OnRowAcceptDrop(this, &FCurveTableEditor::OnCurveRowAcceptDrop);
 
 	TSharedRef<SCurveEditorPanel> CurveEditorPanel = SNew(SCurveEditorPanel, CurveEditor.ToSharedRef());
 
@@ -640,6 +703,7 @@ TSharedRef<SDockTab> FCurveTableEditor::SpawnTab_CurveTable( const FSpawnTabArgs
 		.IsEnabled(!bTableIsReadOnly)
 		.ListItemsSource(&EmptyItems)
 		.OnListViewScrolled(this, &FCurveTableEditor::OnTableViewScrolled)
+		.OnContextMenuOpening(this, &FCurveTableEditor::OnOpenCurveMenu)
 		.HeaderRow(ColumnNamesHeaderRow)
 		.OnGenerateRow(CurveEditorTree.Get(), &SCurveEditorTree::GenerateRow)
 		.ExternalScrollbar(VerticalScrollBar)
@@ -810,18 +874,7 @@ void FCurveTableEditor::RefreshCachedCurveTable()
 		}
 	}
 
-	TSet<FName> SelectedCurves;
-	const TMap<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& Selected = CurveEditor->GetTreeSelection();
-	for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& SelectionEntry: Selected)
-	{
-		if (SelectionEntry.Value != ECurveEditorTreeSelectionState::None)
-		{
-			if (RowIDMap.Contains(SelectionEntry.Key))
-			{
-				SelectedCurves.Add(RowIDMap[SelectionEntry.Key]);
-			}
-		}
-	}
+	const TSet<FName> SelectedCurves(GetSelectedCurveNames());
 
 	// New Selection 
 	TArray<FCurveEditorTreeItemID> NewSelectedItems;
@@ -830,7 +883,12 @@ void FCurveTableEditor::RefreshCachedCurveTable()
 	{
 		TableView->SetItemsSource(&EmptyItems);
 	}
-	
+
+	// The tree runs its filters each time an item is added, before the item gets the row it filters on.
+	// Holding the tree events until every item is set up filters them all once, with their rows.
+	TOptional<FScopedCurveEditorTreeEventGuard> TreeEventGuard;
+	TreeEventGuard.Emplace(CurveEditor->GetTree());
+
 	CurveEditor->RemoveAllTreeItems();
 
 	ColumnNamesHeaderRow->ClearColumns();
@@ -865,7 +923,7 @@ void FCurveTableEditor::RefreshCachedCurveTable()
 
 			if (PinnedCurves.Contains(CurveName))
 			{
-				for (auto ModelID : TreeItem->GetCurves())
+				for (auto ModelID : TreeItem->GetOrCreateCurves(CurveEditor.Get()))
 				{
 					CurveEditor->PinCurve(ModelID);
 				}
@@ -933,14 +991,20 @@ void FCurveTableEditor::RefreshCachedCurveTable()
 		}
 	}
 
+	TreeEventGuard.Reset();
+
 	if (TableView)
 	{
 		TableView->SetItemsSource(&CurveEditorTree->GetSourceItems());
 	}
 
-	TGuardValue<bool> SelectionGuard(bUpdatingTableViewSelection, true);
-	CurveEditor->SetTreeSelection(MoveTemp(NewSelectedItems));
+	{
+		TGuardValue<bool> SelectionGuard(bUpdatingTableViewSelection, true);
+		CurveEditor->SetTreeSelection(MoveTemp(NewSelectedItems));
+	}
 
+	// The TableView lost its selection with its items, so it takes the selection restored on the tree
+	RefreshTableRowsSelection();
 }
 
 void FCurveTableEditor::OnCurveTreeViewScrolled(double InScrollOffset)
@@ -1176,6 +1240,9 @@ void FCurveTableEditor::OnDeleteCurves()
 		Table->SetFlags(RF_Transactional);
 		Table->Modify();
 
+		TArray<FName> OrderedRowNames;
+		Table->GetRowMap().GenerateKeyArray(OrderedRowNames);
+
 		for (auto Item : SelectedRows)
 		{
 			CurveEditor->RemoveTreeItem(Item.Key);
@@ -1186,6 +1253,9 @@ void FCurveTableEditor::OnDeleteCurves()
 
 			RowIDMap.Remove(Item.Key);
 		}
+
+		// Deleting a row moves the last row of the table into its place, so put the remaining rows back in order
+		Table->SetRowOrder(OrderedRowNames);
 
 		FPropertyChangedEvent PropertyChangeStruct(nullptr, EPropertyChangeType::ValueSet);
 		Table->PostEditChangeProperty(PropertyChangeStruct);
@@ -1218,10 +1288,236 @@ TSharedPtr<SWidget> FCurveTableEditor::OnOpenCurveMenu()
 		);
 		MenuBuilder.EndSection();
 
+		const TPair<TSharedPtr<FUICommandInfo>, FName> MoveMenuEntries[] =
+		{
+			{ FCurveTableEditorCommands::Get().MoveSelectedCurvesToTop, "Symbols.DoubleUpArrow" },
+			{ FCurveTableEditorCommands::Get().MoveSelectedCurvesUp, "Symbols.UpArrow" },
+			{ FCurveTableEditorCommands::Get().MoveSelectedCurvesDown, "Symbols.DownArrow" },
+			{ FCurveTableEditorCommands::Get().MoveSelectedCurvesToBottom, "Symbols.DoubleDownArrow" },
+		};
+
+		MenuBuilder.BeginSection("Reorder", LOCTEXT("ReorderSection", "Reorder"));
+		for (const TPair<TSharedPtr<FUICommandInfo>, FName>& MoveMenuEntry : MoveMenuEntries)
+		{
+			MenuBuilder.AddMenuEntry(
+				MoveMenuEntry.Key,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), MoveMenuEntry.Value)
+			);
+		}
+		MenuBuilder.EndSection();
+
 		return MenuBuilder.MakeWidget();
 	}
 
 	return SNullWidget::NullWidget;
+}
+
+TArray<FName> FCurveTableEditor::GetSelectedCurveNames() const
+{
+	TArray<FName> SelectedCurveNames;
+
+	if (CurveEditor)
+	{
+		for (const TPair<FCurveEditorTreeItemID, ECurveEditorTreeSelectionState>& SelectionEntry : CurveEditor->GetTreeSelection())
+		{
+			const FName* CurveName = RowIDMap.Find(SelectionEntry.Key);
+			if (CurveName && SelectionEntry.Value != ECurveEditorTreeSelectionState::None)
+			{
+				SelectedCurveNames.Add(*CurveName);
+			}
+		}
+	}
+
+	return SelectedCurveNames;
+}
+
+bool FCurveTableEditor::FindMoveTarget(ECurveTableMoveDestination Destination, TArray<FName>& OutRowNames, FName& OutAnchorRowName, FCurveTableEditorUtils::ERowInsertPosition& OutInsertPosition) const
+{
+	using namespace UE::CurveTableEditor::Private;
+
+	if (!CanEditRowOrder())
+	{
+		return false;
+	}
+
+	const bool bMoveToExtent = IsMoveToExtent(Destination);
+	const bool bMoveTowardsStart = IsMoveTowardsStart(Destination);
+
+	const TArray<FCurveEditorTreeItemID>& CandidateTreeItemIDs = GetMoveCandidateTreeItemIDs(Destination);
+
+	TArray<FName> CandidateRowNames;
+	CandidateRowNames.Reserve(CandidateTreeItemIDs.Num());
+	for (const FCurveEditorTreeItemID& TreeItemID : CandidateTreeItemIDs)
+	{
+		if (const FName* RowName = RowIDMap.Find(TreeItemID))
+		{
+			CandidateRowNames.Add(*RowName);
+		}
+	}
+
+	// Moving towards the end is moving towards the start of the reversed rows
+	if (!bMoveTowardsStart)
+	{
+		Algo::Reverse(CandidateRowNames);
+	}
+
+	const TSet<FName> SelectedRowNames(GetSelectedCurveNames());
+	const auto IsRowSelected = [&SelectedRowNames](const FName& RowName)
+	{
+		return SelectedRowNames.Contains(RowName);
+	};
+
+	OutRowNames = CandidateRowNames.FilterByPredicate(IsRowSelected);
+
+	int32 NumLeadingSelectedRows = 0;
+	while (NumLeadingSelectedRows < CandidateRowNames.Num() && IsRowSelected(CandidateRowNames[NumLeadingSelectedRows]))
+	{
+		++NumLeadingSelectedRows;
+	}
+
+	// Selected rows already packed against the edge they are moving towards have nowhere to go
+	if (OutRowNames.IsEmpty() || NumLeadingSelectedRows == OutRowNames.Num())
+	{
+		return false;
+	}
+
+	// A move to an extent, or a selection already touching the edge, gathers the selection after its leading rows.
+	// Otherwise the selection steps over the row before its first row.
+	const int32 AnchorIndex = (bMoveToExtent || NumLeadingSelectedRows > 0)
+		? NumLeadingSelectedRows
+		: CandidateRowNames.IndexOfByPredicate(IsRowSelected) - 1;
+
+	OutAnchorRowName = CandidateRowNames[AnchorIndex];
+	OutInsertPosition = bMoveTowardsStart ? FCurveTableEditorUtils::ERowInsertPosition::Before : FCurveTableEditorUtils::ERowInsertPosition::After;
+
+	return true;
+}
+
+void FCurveTableEditor::MoveSelectedCurves(ECurveTableMoveDestination Destination)
+{
+	TArray<FName> RowNames;
+	FName AnchorRowName;
+	FCurveTableEditorUtils::ERowInsertPosition InsertPosition = FCurveTableEditorUtils::ERowInsertPosition::Before;
+
+	if (FindMoveTarget(Destination, RowNames, AnchorRowName, InsertPosition))
+	{
+		FCurveTableEditorUtils::MoveRows(GetCurveTable(), RowNames, AnchorRowName, InsertPosition);
+	}
+}
+
+bool FCurveTableEditor::CanMoveSelectedCurves(ECurveTableMoveDestination Destination) const
+{
+	using namespace UE::CurveTableEditor::Private;
+
+	if (!CanEditRowOrder())
+	{
+		return false;
+	}
+
+	// The menu asks this every frame while it is open, so it only walks the rows instead of working out the move.
+	// The selection can move when a row that is not selected sits between a selected row and the edge it moves towards.
+	const bool bMoveTowardsStart = IsMoveTowardsStart(Destination);
+	bool bFoundRowBeforeSelection = false;
+	bool bFoundSelectedRow = false;
+
+	for (const FCurveEditorTreeItemID& TreeItemID : GetMoveCandidateTreeItemIDs(Destination))
+	{
+		const bool bIsSelected = CurveEditor->GetTreeSelectionState(TreeItemID) != ECurveEditorTreeSelectionState::None;
+
+		if (bMoveTowardsStart)
+		{
+			if (bIsSelected && bFoundRowBeforeSelection)
+			{
+				return true;
+			}
+			bFoundRowBeforeSelection |= !bIsSelected;
+		}
+		else
+		{
+			if (!bIsSelected && bFoundSelectedRow)
+			{
+				return true;
+			}
+			bFoundSelectedRow |= bIsSelected;
+		}
+	}
+
+	return false;
+}
+
+bool FCurveTableEditor::CanEditRowOrder() const
+{
+	return GetCurveTable() && CurveEditor && CurveEditorTree && !IsReadOnly();
+}
+
+const TArray<FCurveEditorTreeItemID>& FCurveTableEditor::GetMoveCandidateTreeItemIDs(ECurveTableMoveDestination Destination) const
+{
+	// A move by one row steps over the neighbor the user sees, so it only looks at the rows passing the filter.
+	// A move to an extent of the table looks at every row.
+	return UE::CurveTableEditor::Private::IsMoveToExtent(Destination) ? CurveEditor->GetRootTreeItems() : CurveEditorTree->GetSourceItems();
+}
+
+FName FCurveTableEditor::GetDropAnchorRowName(const FDragDropEvent& DragDropEvent, FCurveEditorTreeItemID TargetTreeItemID) const
+{
+	using namespace UE::CurveTableEditor::Private;
+
+	const TSharedPtr<FCurveTableRowDragDropOp> DragDropOperation = DragDropEvent.GetOperationAs<FCurveTableRowDragDropOp>();
+	const FName* TargetRowName = RowIDMap.Find(TargetTreeItemID);
+
+	const bool bCanDrop = DragDropOperation.IsValid()
+		&& TargetRowName != nullptr
+		&& !IsReadOnly()
+		&& DragDropOperation->CurveTable.Get() == GetCurveTable()
+		&& !DragDropOperation->RowNames.Contains(*TargetRowName);
+
+	return bCanDrop ? *TargetRowName : FName();
+}
+
+FReply FCurveTableEditor::OnCurveRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	using namespace UE::CurveTableEditor::Private;
+
+	TArray<FName> SelectedCurveNames = GetSelectedCurveNames();
+	if (IsReadOnly() || SelectedCurveNames.IsEmpty() || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return FReply::Unhandled();
+	}
+
+	return FReply::Handled().BeginDragDrop(FCurveTableRowDragDropOp::New(GetCurveTable(), MoveTemp(SelectedCurveNames)));
+}
+
+TOptional<EItemDropZone> FCurveTableEditor::OnCurveRowCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FCurveEditorTreeItemID TargetTreeItemID)
+{
+	if (GetDropAnchorRowName(DragDropEvent, TargetTreeItemID).IsNone())
+	{
+		return TOptional<EItemDropZone>();
+	}
+
+	// Curve rows are flat, so a drop onto a row lands below it
+	return DropZone == EItemDropZone::AboveItem ? EItemDropZone::AboveItem : EItemDropZone::BelowItem;
+}
+
+FReply FCurveTableEditor::OnCurveRowAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FCurveEditorTreeItemID TargetTreeItemID)
+{
+	using namespace UE::CurveTableEditor::Private;
+
+	const FName AnchorRowName = GetDropAnchorRowName(DragDropEvent, TargetTreeItemID);
+	if (AnchorRowName.IsNone())
+	{
+		return FReply::Unhandled();
+	}
+
+	const TSharedPtr<FCurveTableRowDragDropOp> DragDropOperation = DragDropEvent.GetOperationAs<FCurveTableRowDragDropOp>();
+	const FCurveTableEditorUtils::ERowInsertPosition InsertPosition = DropZone == EItemDropZone::AboveItem
+		? FCurveTableEditorUtils::ERowInsertPosition::Before
+		: FCurveTableEditorUtils::ERowInsertPosition::After;
+
+	FCurveTableEditorUtils::MoveRows(GetCurveTable(), DragDropOperation->RowNames, AnchorRowName, InsertPosition);
+
+	return FReply::Handled();
 }
 
 void FCurveTableEditor::OnDeleteKeyColumn(float KeyTime)

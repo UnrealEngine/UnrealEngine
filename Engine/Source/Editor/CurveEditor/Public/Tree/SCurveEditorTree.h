@@ -33,6 +33,9 @@ class SCurveEditorTree : public STreeView<FCurveEditorTreeItemID>
 
 public:
 
+	using FOnRowCanAcceptDrop = STableRow<FCurveEditorTreeItemID>::FOnCanAcceptDrop;
+	using FOnRowAcceptDrop = STableRow<FCurveEditorTreeItemID>::FOnAcceptDrop;
+
 	SLATE_BEGIN_ARGS(SCurveEditorTree)
 		: _SelectColumnWidth(24.f)
 		{}
@@ -40,6 +43,11 @@ public:
 		SLATE_EVENT(FOnMouseButtonDoubleClick, OnMouseButtonDoubleClick)
 		SLATE_EVENT(FOnTableViewScrolled, OnTreeViewScrolled)
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
+
+		/** Optional drag and drop handlers given to every row created by GenerateRow. Rows cannot be dragged or dropped on when left unbound. */
+		SLATE_EVENT(FOnDragDetected, OnRowDragDetected)
+		SLATE_EVENT(FOnRowCanAcceptDrop, OnRowCanAcceptDrop)
+		SLATE_EVENT(FOnRowAcceptDrop, OnRowAcceptDrop)
 	SLATE_END_ARGS()
 
 	UE_API void Construct(const FArguments& InArgs, TSharedPtr<FCurveEditor> InCurveEditor);
@@ -85,6 +93,10 @@ private:
 	TSharedPtr<FCurveEditor> CurveEditor;
 
 	TSharedPtr<SHeaderRow> HeaderRow;
+
+	FOnDragDetected OnRowDragDetected;
+	FOnRowCanAcceptDrop OnRowCanAcceptDrop;
+	FOnRowAcceptDrop OnRowAcceptDrop;
 
 	bool bUpdatingTreeWidgetSelection;
 	bool bUpdatingCurveEditorTreeSelection;

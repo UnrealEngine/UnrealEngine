@@ -13,6 +13,10 @@ void FCurveTableEditorCommands::RegisterCommands()
 	UI_COMMAND(AppendKeyColumn, "Append Key Column", "Append a new column to the curve table.\nEvery Curve or Table Row will have a new key appended.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(DeleteSelectedCurves, "Delete Curves", "Deleted the selected curve rows.", EUserInterfaceActionType::None, FInputChord());
 	UI_COMMAND(RenameSelectedCurve, "Rename Curve", "Rename the selected curve row.", EUserInterfaceActionType::None, FInputChord());
+	UI_COMMAND(MoveSelectedCurvesUp, "Move Up", "Move the selected curve rows up by one row.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(MoveSelectedCurvesDown, "Move Down", "Move the selected curve rows down by one row.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(MoveSelectedCurvesToTop, "Move to Top", "Move the selected curve rows to the top of the table.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(MoveSelectedCurvesToBottom, "Move to Bottom", "Move the selected curve rows to the bottom of the table.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

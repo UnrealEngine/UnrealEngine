@@ -55,7 +55,9 @@ struct SCurveEditorTableRow : SMultiColumnTableRow<FCurveEditorTreeItemID>
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
 		TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-		TSharedPtr<ICurveEditorTreeItem> TreeItem = CurveEditor ? CurveEditor->GetTreeItem(TreeItemID).GetItem() : nullptr;
+		// The row can outlive its tree item when the tree is rebuilt while the row is still in use, such as from a drop on this row
+		const FCurveEditorTreeItem* CurveEditorTreeItem = CurveEditor ? CurveEditor->FindTreeItem(TreeItemID) : nullptr;
+		TSharedPtr<ICurveEditorTreeItem> TreeItem = CurveEditorTreeItem ? CurveEditorTreeItem->GetItem() : nullptr;
 
 		TSharedRef<ITableRow> TableRow = SharedThis(this);
 
@@ -109,6 +111,10 @@ void SCurveEditorTree::Construct(const FArguments& InArgs, TSharedPtr<FCurveEdit
 		.FixedWidth(24.f);
 
 	CurveEditor = InCurveEditor;
+
+	OnRowDragDetected = InArgs._OnRowDragDetected;
+	OnRowCanAcceptDrop = InArgs._OnRowCanAcceptDrop;
+	OnRowAcceptDrop = InArgs._OnRowAcceptDrop;
 
 	STreeView<FCurveEditorTreeItemID>::Construct(
 		STreeView<FCurveEditorTreeItemID>::FArguments()
@@ -329,7 +335,10 @@ FReply SCurveEditorTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent&
 
 TSharedRef<ITableRow> SCurveEditorTree::GenerateRow(FCurveEditorTreeItemID ItemID, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SCurveEditorTableRow, OwnerTable, CurveEditor, ItemID);
+	return SNew(SCurveEditorTableRow, OwnerTable, CurveEditor, ItemID)
+		.OnDragDetected(OnRowDragDetected)
+		.OnCanAcceptDrop(OnRowCanAcceptDrop)
+		.OnAcceptDrop(OnRowAcceptDrop);
 }
 
 void SCurveEditorTree::GetTreeItemChildren(FCurveEditorTreeItemID Parent, TArray<FCurveEditorTreeItemID>& OutChildren)
