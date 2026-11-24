@@ -3,6 +3,7 @@
 #include "SlateInspectorToolsetInputScope.h"
 
 #include "Editor.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Layout/WidgetPath.h"
@@ -219,3 +220,139 @@ void MovePlatformCursorForPointerInput(const FVector2D& ScreenPosition)
 }
 
 } // namespace UE::SlateInspectorToolset::Private
+
+namespace UE::SlateInspectorToolset::Private
+{
+
+/** How many FScopedInputWhileApplicationInactive are alive. Game thread only. */
+static int32 GInputWhileInactiveScopeCount = 0;
+
+/**
+ * Input preprocessor that keeps input allowed while the application is inactive, for the life of the outermost scope.
+ * It is registered last, so it runs once every other preprocessor has seen the event and before Slate routes it.
+ */
+class FInactiveInputHolder : public IInputProcessor
+{
+public:
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+	{
+	}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleKeyUpEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleAnalogInputEvent(FSlateApplication& SlateApp, const FAnalogInputEvent& InAnalogInputEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMouseMoveEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMouseButtonDownEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMouseButtonUpEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMouseButtonDoubleClickEvent(FSlateApplication& SlateApp, const FPointerEvent& MouseEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMouseWheelOrGestureEvent(FSlateApplication& SlateApp, const FPointerEvent& InWheelEvent,
+		const FPointerEvent* InGestureEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual bool HandleMotionDetectedEvent(FSlateApplication& SlateApp, const FMotionEvent& MotionEvent) override
+	{
+		return Hold(SlateApp);
+	}
+
+	virtual const TCHAR* GetDebugName() const override
+	{
+		return TEXT("SlateInspectorToolsetInactiveInput");
+	}
+
+	/** True once another preprocessor turned the setting off during the scope. */
+	bool bTurnedOff = false;
+
+private:
+
+	/** Turns the setting back on when another preprocessor turned it off. Never consumes the event. */
+	bool Hold(FSlateApplication& SlateApp)
+	{
+		if (!SlateApp.GetHandleDeviceInputWhenApplicationNotActive())
+		{
+			bTurnedOff = true;
+			SlateApp.SetHandleDeviceInputWhenApplicationNotActive(true);
+		}
+		return false;
+	}
+};
+
+} // namespace UE::SlateInspectorToolset::Private
+
+FScopedInputWhileApplicationInactive::FScopedInputWhileApplicationInactive()
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	// An outer scope already holds the setting.
+	bCounted = true;
+	if (GInputWhileInactiveScopeCount++ > 0)
+	{
+		return;
+	}
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	bSavedSetting = SlateApplication.GetHandleDeviceInputWhenApplicationNotActive();
+	SlateApplication.SetHandleDeviceInputWhenApplicationNotActive(true);
+
+	// The Game bucket runs last and this goes at its end, so after CommonInput's preprocessor.
+	Holder = MakeShared<FInactiveInputHolder>();
+	SlateApplication.RegisterInputPreProcessor(Holder, EInputPreProcessorType::Game);
+}
+
+FScopedInputWhileApplicationInactive::~FScopedInputWhileApplicationInactive()
+{
+	using namespace UE::SlateInspectorToolset::Private;
+
+	if (!bCounted)
+	{
+		return;
+	}
+
+	--GInputWhileInactiveScopeCount;
+	if (!Holder.IsValid() || !FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	SlateApplication.UnregisterInputPreProcessor(Holder);
+
+	// Off, now or at any event, means a handler changed the setting during the scope, so off is the value to leave.
+	const bool bTurnedOff = Holder->bTurnedOff || !SlateApplication.GetHandleDeviceInputWhenApplicationNotActive();
+	SlateApplication.SetHandleDeviceInputWhenApplicationNotActive(bTurnedOff ? false : bSavedSetting);
+}
