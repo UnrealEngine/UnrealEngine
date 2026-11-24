@@ -97,6 +97,48 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AIAssistant.ModelContextPro
 		});
 	}
 
+	using FSeenResourceUris = TMap<FString, bool, FDefaultSetAllocator, UE::ModelContextProtocol::Private::TResourceUriKeyFuncs<bool>>;
+
+	void ReadResourcePage(const FDoneDelegate& Done, int32 SavedPageSize, const TSharedRef<FSeenResourceUris>& ResourceUris, const TSharedRef<TSet<FString>>& Cursors, const FString& Cursor = FString())
+	{
+		auto Params = MakeShared<FJsonObject>();
+		if (!Cursor.IsEmpty()) { Params->SetStringField(TEXT("cursor"), Cursor); }
+		auto Request = UE::ModelContextProtocol::Tests::MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(23 + ResourceUris->Num()), Params);
+		SendJsonRpcRequest(Request, [this, Done, SavedPageSize, ResourceUris, Cursors](FHttpResponsePtr Response, bool bConnected)
+		{
+			auto Finish = [this, Done, SavedPageSize]()
+			{
+				UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
+				CleanupSession(Done);
+			};
+			if (!TestTrue("Should connect for resource page", bConnected) || !TestTrue("Should have resource page response", Response.IsValid())) { Finish(); return; }
+			const auto Message = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
+			if (!TestTrue("Should parse resource page", Message.IsValid())) { Finish(); return; }
+			const TSharedPtr<FJsonObject>* Result = nullptr;
+			if (!TestTrue("Should have resource page result", Message->TryGetObjectField(TEXT("result"), Result))) { Finish(); return; }
+			const TArray<TSharedPtr<FJsonValue>>* Resources = nullptr;
+			if (!TestTrue("Should have resources array", (*Result)->TryGetArrayField(TEXT("resources"), Resources))) { Finish(); return; }
+			if (!TestEqual("Each resource page has one item", Resources->Num(), 1)) { Finish(); return; }
+			const TSharedPtr<FJsonObject>* Resource = nullptr;
+			FString Uri;
+			if (!TestTrue("The resource has a URI", (*Resources)[0].IsValid() && (*Resources)[0]->TryGetObject(Resource) && (*Resource)->TryGetStringField(TEXT("uri"), Uri))) { Finish(); return; }
+			if (!TestFalse("Resource pages do not repeat a URI", ResourceUris->Contains(Uri))) { Finish(); return; }
+			ResourceUris->Add(Uri, true);
+			FString NextCursor;
+			if ((*Result)->TryGetStringField(TEXT("nextCursor"), NextCursor))
+			{
+				if (!TestFalse("Resource pages do not repeat a cursor", Cursors->Contains(NextCursor))) { Finish(); return; }
+				Cursors->Add(NextCursor);
+				ReadResourcePage(Done, SavedPageSize, ResourceUris, Cursors, NextCursor);
+				return;
+			}
+			TestFalse("The terminal resource page has no cursor", (*Result)->HasField(TEXT("nextCursor")));
+			TestTrue("Pagination includes the first mock resource", ResourceUris->Contains(TEXT("file:///test_page_resource_a.txt")));
+			TestTrue("Pagination includes the second mock resource", ResourceUris->Contains(TEXT("file:///test_page_resource_b.txt")));
+			Finish();
+		}, SessionId);
+	}
+
 	void CleanupSession(const FDoneDelegate& Done)
 	{
 		if (SessionId.IsEmpty())
@@ -1635,74 +1677,7 @@ void FModelContextProtocolServerTests::Define()
 					Module->AddResourceProvider(MockResourceProvider.ToSharedRef());
 				}
 
-				TSharedRef<FJsonObject> ListRequest = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(23));
-				SendJsonRpcRequest(ListRequest, [this, Done, SavedPageSize](FHttpResponsePtr Response, bool bConnected)
-				{
-					if (!TestTrue("Should connect", bConnected) || !TestTrue("Should have response", Response.IsValid()))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					TSharedPtr<FJsonObject> JsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(Response);
-					if (!TestTrue("Should parse response", JsonResponse.IsValid()))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					const TSharedPtr<FJsonObject>* ResultObject;
-					if (!TestTrue("Should have result", JsonResponse->TryGetObjectField(TEXT("result"), ResultObject)))
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-						return;
-					}
-
-					const TArray<TSharedPtr<FJsonValue>>* ResourcesArray;
-					if (TestTrue("Should have resources array", (*ResultObject)->TryGetArrayField(TEXT("resources"), ResourcesArray)))
-					{
-						TestEqual("First page should have 1 resource", ResourcesArray->Num(), 1);
-					}
-
-					FString NextCursor;
-					if (TestTrue("Should have nextCursor for resources", (*ResultObject)->TryGetStringField(TEXT("nextCursor"), NextCursor)))
-					{
-						// Follow the cursor
-						TSharedRef<FJsonObject> NextPageParams = MakeShared<FJsonObject>();
-						NextPageParams->SetStringField(TEXT("cursor"), NextCursor);
-						TSharedRef<FJsonObject> NextPageRequest = MakeJsonRpcRequest(TEXT("resources/list"), MakeShared<FJsonValueNumber>(24), NextPageParams);
-						SendJsonRpcRequest(NextPageRequest, [this, Done, SavedPageSize](FHttpResponsePtr NextResponse, bool bNextConnected)
-						{
-							if (TestTrue("Should connect for next page", bNextConnected) && TestTrue("Should have next page response", NextResponse.IsValid()))
-							{
-								TSharedPtr<FJsonObject> NextJsonResponse = UE::ModelContextProtocol::Tests::ParseJsonRpcResponse(NextResponse);
-								if (TestTrue("Should parse next page response", NextJsonResponse.IsValid()))
-								{
-									const TSharedPtr<FJsonObject>* NextResultObject;
-									if (TestTrue("Should have next page result", NextJsonResponse->TryGetObjectField(TEXT("result"), NextResultObject)))
-									{
-										const TArray<TSharedPtr<FJsonValue>>* NextResourcesArray;
-										if (TestTrue("Should have resources in next page", (*NextResultObject)->TryGetArrayField(TEXT("resources"), NextResourcesArray)))
-										{
-											TestEqual("Last page should have 1 resource", NextResourcesArray->Num(), 1);
-										}
-										TestFalse("Last page should not have nextCursor", (*NextResultObject)->HasField(TEXT("nextCursor")));
-									}
-								}
-							}
-							UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-							CleanupSession(Done);
-						}, SessionId);
-					}
-					else
-					{
-						UE::ModelContextProtocol::PaginationPageSize = SavedPageSize;
-						CleanupSession(Done);
-					}
-				}, SessionId);
+				ReadResourcePage(Done, SavedPageSize, MakeShared<FSeenResourceUris>(), MakeShared<TSet<FString>>());
 			}));
 		});
 

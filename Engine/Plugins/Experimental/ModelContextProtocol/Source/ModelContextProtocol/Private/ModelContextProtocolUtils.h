@@ -30,6 +30,9 @@ namespace UE::ModelContextProtocol
 		{
 			static constexpr const TCHAR* ServerDiscover = TEXT("server/discover");
 			static constexpr const TCHAR* SubscriptionsListen = TEXT("subscriptions/listen");
+			static constexpr const TCHAR* TasksGet = TEXT("tasks/get");
+			static constexpr const TCHAR* TasksUpdate = TEXT("tasks/update");
+			static constexpr const TCHAR* TasksCancel = TEXT("tasks/cancel");
 			static constexpr const TCHAR* Ping = TEXT("ping");
 			static constexpr const TCHAR* Initialize = TEXT("initialize");
 			static constexpr const TCHAR* NotificationsInitialized = TEXT("notifications/initialized");
@@ -102,6 +105,30 @@ namespace UE::ModelContextProtocol
 			TOptional<FString> NextCursor;
 		};
 
+		struct FJsonStringBudget
+		{
+			uint64 MaximumAllocationBytes;
+			uint64 RemainingCharacters;
+			bool bExceeded = false;
+
+			bool CheckAllocation(uint64 AllocationBytes)
+			{
+				if (AllocationBytes > MaximumAllocationBytes) { bExceeded = true; }
+				return !bExceeded;
+			}
+
+			bool Charge(int32 Characters)
+			{
+				if (static_cast<uint64>(Characters) > RemainingCharacters)
+				{
+					bExceeded = true;
+					return false;
+				}
+				RemainingCharacters -= Characters;
+				return true;
+			}
+		};
+
 		bool GetProtocolVersionFromRequestHeaders(const FHttpServerRequest& Request, FString& OutProtocolVersion);
 		void AddVaryOriginHeader(FHttpServerResponse& Response);
 		void AddCorsHeaders(FHttpServerResponse& Response, const FString& AllowedOrigin);
@@ -109,7 +136,10 @@ namespace UE::ModelContextProtocol
 		TUniquePtr<FHttpServerResponse> CreateOptionsProbeResponse();
 		EJsonValidationResult ParseJsonRequestBody(const TArray<uint8>& InRequestBody, TSharedPtr<FJsonObject>& OutBodyObject);
 		TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorResponse(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage, EHttpServerResponseCodes ResponseCode = EHttpServerResponseCodes::BadRequest, const TSharedPtr<FJsonObject>& ErrorData = nullptr);
-		TSharedPtr<FJsonValue> AddProtocolFieldsToResult(const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method);
+		TSharedPtr<FJsonValue> AddProtocolFieldsToResult(const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method, FJsonStringBudget* TaskStringBudget = nullptr);
+		bool HasClientTaskCapability(const TSharedPtr<FJsonObject>& Params);
+		TUniquePtr<FHttpServerResponse> CreateMissingTaskCapabilityResponse(const TSharedPtr<FJsonValue>& RequestId);
+		TUniquePtr<FHttpServerResponse> CreateJsonRpcTaskResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedRef<FJsonObject>& Task);
 		TUniquePtr<FHttpServerResponse> CreateJsonRpcResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method, const FString* SessionId);
 		bool UsesRequestMetadata(const FHttpServerRequest& Request, const FString& Method, const TSharedPtr<FJsonObject>& Metadata);
 		TSharedPtr<FJsonValue> GetUnknownRequestIdForError(const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& RequestBodyObject);
@@ -230,6 +260,7 @@ namespace UE::ModelContextProtocol
 
 	// Recursive child destruction needs stack reserve for the two response envelopes above structured results.
 	inline constexpr int32 MaximumJsonContainerDepth = 128;
+	inline constexpr int32 MaximumJsonValueCount = 1048576;
 
 	enum class EJsonValidationResult : uint8
 	{
@@ -928,13 +959,13 @@ namespace UE::ModelContextProtocol
 			return true;
 		}
 
-		inline bool IsJsonObjectSerializable(const TSharedPtr<FJsonObject>& Object, int32 MaximumContainerDepth = MaximumJsonContainerDepth)
+		inline bool IsJsonObjectSerializable(const TSharedPtr<FJsonObject>& Object, int32 MaximumContainerDepth = MaximumJsonContainerDepth, FJsonStringBudget* StringBudget = nullptr, int32 MaximumValues = MaximumJsonValueCount)
 		{
 			TArray<TPair<TSharedPtr<FJsonValue>, bool>> Pending;
 			Pending.Emplace(MakeShared<FJsonValueObject>(Object), false);
 			TSet<const FJsonValue*> ActiveValues;
 			// Charge scheduled values before expansion so wide containers cannot allocate an unbounded traversal queue.
-			int32 RemainingValues = 1048576 - 1;
+			int32 RemainingValues = MaximumValues - 1;
 			int32 ContainerDepth = 0;
 			while (!Pending.IsEmpty())
 			{
@@ -953,17 +984,25 @@ namespace UE::ModelContextProtocol
 				{
 					return false;
 				}
-				if (Value->Type == EJson::String && !IsValidJsonEncoding(FStringView(Value->AsString()))) { return false; }
-				if (Value->Type == EJson::Number)
+				if (Value->Type == EJson::String || (Value->Type == EJson::Number && Value->PreferStringRepresentation()))
 				{
-					if (Value->PreferStringRepresentation())
+					if (StringBudget && !StringBudget->CheckAllocation(Value->GetMemoryFootprint(nullptr))) { return false; }
+					FString Text = Value->AsString();
+					if (StringBudget && !StringBudget->Charge(Text.Len())) { return false; }
+					if (Value->Type == EJson::String)
 					{
-						FString Number = Value->AsString();
-						if (!IsValidJsonSyntax(FStringView(Number))) { return false; }
-						Number.TrimStartAndEndInline();
-						if (Number.IsEmpty() || (Number[0] != TEXT('-') && (Number[0] < TEXT('0') || Number[0] > TEXT('9')))) { return false; }
+						if (!IsValidJsonEncoding(FStringView(Text))) { return false; }
 					}
-					else if (!FMath::IsFinite(Value->AsNumber())) { return false; }
+					else
+					{
+						if (!IsValidJsonSyntax(FStringView(Text))) { return false; }
+						Text.TrimStartAndEndInline();
+						if (Text.IsEmpty() || (Text[0] != TEXT('-') && (Text[0] < TEXT('0') || Text[0] > TEXT('9')))) { return false; }
+					}
+				}
+				else if (Value->Type == EJson::Number && !FMath::IsFinite(Value->AsNumber()))
+				{
+					return false;
 				}
 				ActiveValues.Add(Value.Get());
 				Pending.Emplace(Value, true);
@@ -975,6 +1014,7 @@ namespace UE::ModelContextProtocol
 					RemainingValues -= NestedObject->Values.Num();
 					for (const auto& Field : NestedObject->Values)
 					{
+						if (StringBudget && (!StringBudget->CheckAllocation(Field.Key.GetAllocatedSize()) || !StringBudget->Charge(Field.Key.Len()))) { return false; }
 						if (!IsValidJsonEncoding(FStringView(Field.Key))) { return false; }
 						Pending.Emplace(Field.Value, false);
 					}

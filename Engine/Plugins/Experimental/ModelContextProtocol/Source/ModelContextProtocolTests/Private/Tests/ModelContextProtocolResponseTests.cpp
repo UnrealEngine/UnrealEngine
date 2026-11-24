@@ -2450,6 +2450,29 @@ void FModelContextProtocolResponseTests::Define()
 					});
 				}
 
+				It("discards resource listing when a provider stops the server", [this, PrepareRequest, Dispatch]()
+				{
+					FModelContextProtocolServer Server;
+					const TSharedRef<FObservedResourceProvider> Provider = MakeShared<FObservedResourceProvider>();
+					const FString Uri = TEXT("test://stop-during-list");
+					Provider->AddTextResource(Uri, TEXT("resource-value"), FString(TEXT("resource")));
+					Provider->OnListResources = [&Server]() { Server.Stop(); };
+					IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+					Module.AddResourceProvider(Provider);
+					ON_SCOPE_EXIT { Module.RemoveResourceProvider(Provider); };
+					FHttpServerRequest ListRequest;
+					PrepareRequest(Server, ListRequest);
+					Dispatch(Server, ListRequest, TEXT("resources/list"), MakeShared<FJsonObject>(), EHttpServerResponseCodes::ServiceUnavail, -32603);
+					TestEqual("The stopped list calls the provider once", Provider->ListCount, 1);
+					Provider->OnListResources = nullptr;
+					FHttpServerRequest ReadRequest;
+					PrepareRequest(Server, ReadRequest);
+					const TSharedRef<FJsonObject> Params = MakeShared<FJsonObject>();
+					Params->SetStringField(TEXT("uri"), Uri);
+					Dispatch(Server, ReadRequest, TEXT("resources/read"), Params, EHttpServerResponseCodes::Ok, 0);
+					TestEqual("The next read resolves the provider again", Provider->ListCount, 2);
+				});
+
 				It("checks provider permission on every read", [this, PrepareRequest, Dispatch]()
 				{
 					const TSharedRef<FObservedResourceProvider> Provider = MakeShared<FObservedResourceProvider>();
@@ -3458,6 +3481,40 @@ void FModelContextProtocolResponseTests::Define()
 			{
 				TestEqual("The command line takes precedence over the environment", (*Instance)->GetStringField(TEXT("perforceClient")), ExpectedClient);
 			}
+		}
+	});
+
+	It("preserves ordinary tool structured content beyond the task depth limit", [this]()
+	{
+		const TSharedRef<FJsonObject> StructuredContent = MakeShared<FJsonObject>();
+		TSharedRef<FJsonObject> Leaf = StructuredContent;
+		for (int32 Depth = 1; Depth <= MaximumJsonContainerDepth; ++Depth)
+		{
+			const TSharedRef<FJsonObject> Child = MakeShared<FJsonObject>();
+			Leaf->SetObjectField(TEXT("child"), Child);
+			Leaf = Child;
+		}
+		Leaf->SetBoolField(TEXT("reachedLimit"), true);
+		const auto Result = MakeShared<FJsonObject>();
+		Result->SetArrayField(TEXT("content"), {});
+		Result->SetObjectField(TEXT("structuredContent"), StructuredContent);
+		for (const EProtocolVersion Version : { EProtocolVersion::Version2025_11_25, EProtocolVersion::Version2026_07_28 })
+		{
+			const auto Response = FServerAccessor::CreateResultResponse(MakeShared<FJsonValueNumber>(1), MakeShared<FJsonValueObject>(Result), Version, TEXT("tools/call"));
+			const auto Envelope = ParseResponse(*Response);
+			if (!Envelope.IsValid())
+			{
+				AddError(TEXT("The tool reply must parse"));
+				return;
+			}
+			const TSharedPtr<FJsonObject>* WireResult = nullptr;
+			if (!Envelope->TryGetObjectField(TEXT("result"), WireResult) || !WireResult || !WireResult->IsValid())
+			{
+				AddError(TEXT("The tool reply must contain a result"));
+				return;
+			}
+			const auto WireContent = (*WireResult)->TryGetField(TEXT("structuredContent"));
+			TestTrue("The result preserves the entire nested value", WireContent && FJsonValue::CompareEqual(FJsonValueObject(StructuredContent), *WireContent));
 		}
 	});
 

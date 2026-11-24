@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IModelContextProtocolModule.h"
+#include "IModelContextProtocolResourceProvider.h"
 #include "ModelContextProtocolToolsetRegistryAdapter.h"
 
 #include "HAL/CriticalSection.h"
@@ -11,6 +12,11 @@
 class FModelContextProtocolServer;
 struct IModelContextProtocolResourceProvider;
 struct IModelContextProtocolTool;
+
+namespace UE::ModelContextProtocol
+{
+	class FServerAccessor;
+}
 
 class FModelContextProtocolModule : public IModelContextProtocolModule, FGCObject
 {
@@ -54,15 +60,23 @@ public:
 	/** See FToolsetRegistryToolAdapterManager::IsToolsetRegistrySubscriptionBound. */
 	bool IsToolsetRegistrySubscriptionBound() const { return ToolsetRegistryAdapterManager.IsToolsetRegistrySubscriptionBound(); }
 
+	friend class FModelContextProtocolServer;
+	friend class UE::ModelContextProtocol::FServerAccessor;
+
 protected:
+
+	DECLARE_MULTICAST_DELEGATE(FOnToolsListChanged);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnResourceChanged, const FString&);
 
 	FDelegateHandle PostEngineInitHandle;
 	FOnRefreshTools OnRefreshToolsDelegate;
+	FOnToolsListChanged OnToolsListChangedDelegate;
 	FOnGatherInstructions OnGatherInstructionsDelegate;
 	TArray<TSharedRef<IModelContextProtocolTool>> Tools;
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
+	TMap<IModelContextProtocolResourceProvider*, FDelegateHandle> ResourceProviderChangedHandles;
+	FOnResourceChanged OnResourceChangedDelegate;
 	TUniquePtr<FModelContextProtocolServer> Server;
-	FDelegateHandle OnRefreshToolsDelegateHandle;
 
 	/** Guards AnalyticsProvider and AnalyticsEventNamespace. Reads (RecordAnalyticsEvent)
 	 *  may occur from any thread via tool-completion callbacks; writes come from setter

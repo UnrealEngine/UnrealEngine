@@ -43,7 +43,9 @@ public class ModelContextProtocolEditor : ModuleRules
 				"SlateCore",
 				"DeveloperSettings",
 				"SourceControl",
-				"PropertyEditor"
+				"PropertyEditor",
+				"TypedElementFramework",
+				"TypedElementRuntime"
 			});
 	}
 }

@@ -4,8 +4,10 @@
 
 #include "Modules/ModuleManager.h"
 #include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
 
 class FModelContextProtocolModalDialogPump;
+struct IModelContextProtocolResourceProvider;
 
 class FModelContextProtocolEditorModule : public IModuleInterface
 {
@@ -25,4 +27,5 @@ private:
 
 	/** Keeps the MCP server responsive while a Slate modal or a native OS dialog is open. */
 	TUniquePtr<FModelContextProtocolModalDialogPump> ModalDialogPump;
+	TSharedPtr<IModelContextProtocolResourceProvider> SelectionResourceProvider;
 };

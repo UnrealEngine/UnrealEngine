@@ -59,6 +59,25 @@ namespace UE::ModelContextProtocol::Private
 		}),
 		ECVF_Default);
 
+	FAutoConsoleCommand CommandDumpState = FAutoConsoleCommand(
+		TEXT("ModelContextProtocol.DumpState"),
+		TEXT("Prints subscription and task counts without resource or tool contents"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+			{
+				if (const FModelContextProtocolServer* Server = Module->GetServer())
+				{
+					Server->DumpState();
+				}
+				else
+				{
+					UE_LOGF(LogModelContextProtocol, Log, "MCP server has no active instance");
+				}
+			}
+		}),
+		ECVF_Default);
+
 	FAutoConsoleCommand CommandStopServer = FAutoConsoleCommand(
 		TEXT("ModelContextProtocol.StopServer"),
 		TEXT("Explicitly stops the MCP HTTP server"),
@@ -136,19 +155,26 @@ bool FModelContextProtocolModule::AddTool(const TSharedRef<IModelContextProtocol
 	}
 
 	Tools.Add(Tool);
+	OnToolsListChangedDelegate.Broadcast();
 
 	return true;
 }
 
 bool FModelContextProtocolModule::RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool)
 {
-	return Tools.RemoveSingleSwap(Tool) > 0;
+	const bool bRemoved = Tools.RemoveSingleSwap(Tool) > 0;
+	if (bRemoved)
+	{
+		OnToolsListChangedDelegate.Broadcast();
+	}
+	return bRemoved;
 }
 
 void FModelContextProtocolModule::RefreshTools()
 {
 	Tools.Reset();
 	OnRefreshToolsDelegate.Broadcast();
+	OnToolsListChangedDelegate.Broadcast();
 }
 
 TArray<FString> FModelContextProtocolModule::GatherInstructions() const
@@ -173,11 +199,27 @@ const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& FModelContextPr
 
 void FModelContextProtocolModule::AddResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider)
 {
-	ResourceProviders.AddUnique(ResourceProvider);
+	check(IsInGameThread());
+	if (ResourceProviders.Contains(ResourceProvider))
+	{
+		return;
+	}
+	ResourceProviders.Add(ResourceProvider);
+	ResourceProviderChangedHandles.Add(&ResourceProvider.Get(), ResourceProvider->OnResourceChanged().AddLambda([this](const FString& Uri)
+	{
+		check(IsInGameThread());
+		OnResourceChangedDelegate.Broadcast(Uri);
+	}));
 }
 
 bool FModelContextProtocolModule::RemoveResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider)
 {
+	check(IsInGameThread());
+	if (const FDelegateHandle* Handle = ResourceProviderChangedHandles.Find(&ResourceProvider.Get()))
+	{
+		ResourceProvider->OnResourceChanged().Remove(*Handle);
+		ResourceProviderChangedHandles.Remove(&ResourceProvider.Get());
+	}
 	return ResourceProviders.RemoveSingleSwap(ResourceProvider) > 0;
 }
 
@@ -237,7 +279,6 @@ void FModelContextProtocolModule::StartServer(uint32 Port, const FString& UrlPat
 	if (!Server)
 	{
 		Server = MakeUnique<FModelContextProtocolServer>();
-		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::ScheduleToolsListChangedBroadcast);
 	}
 	Server->Start(Port, UrlPath);
 }
@@ -246,8 +287,6 @@ void FModelContextProtocolModule::StopServer()
 {
 	if (Server)
 	{
-		OnRefreshToolsDelegate.Remove(OnRefreshToolsDelegateHandle);
-		OnRefreshToolsDelegateHandle.Reset();
 		Server->Stop();
 		Server.Reset();
 	}
@@ -300,6 +339,16 @@ void FModelContextProtocolModule::ShutdownModule()
 	ToolsetRegistryAdapterManager.Shutdown();
 
 	Tools.Reset();
+	for (const TSharedRef<IModelContextProtocolResourceProvider>& Provider : ResourceProviders)
+	{
+		if (const FDelegateHandle* Handle = ResourceProviderChangedHandles.Find(&Provider.Get()))
+		{
+			Provider->OnResourceChanged().Remove(*Handle);
+		}
+	}
+	ResourceProviderChangedHandles.Empty();
+	OnResourceChangedDelegate.Clear();
+	OnToolsListChangedDelegate.Clear();
 	ResourceProviders.Reset();
 	{
 		FScopeLock Lock(&AnalyticsMutex);

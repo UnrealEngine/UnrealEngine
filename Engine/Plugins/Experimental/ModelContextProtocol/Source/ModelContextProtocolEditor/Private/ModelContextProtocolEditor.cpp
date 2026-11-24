@@ -3,6 +3,7 @@
 #include "ModelContextProtocolEditor.h"
 #include "ModelContextProtocolModalDialogPump.h"
 #include "ModelContextProtocolSettingsCustomization.h"
+#include "ModelContextProtocolSelectionResourceProvider.h"
 
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocolServer.h"
@@ -26,6 +27,8 @@ void FModelContextProtocolEditorModule::StartupModule()
 	PropertyEditorModule.NotifyCustomizationModuleChanged();
 
 	ModalDialogPump = MakeUnique<FModelContextProtocolModalDialogPump>(&FModelContextProtocolEditorModule::TickServerDuringModalLoop);
+	SelectionResourceProvider = MakeShared<FModelContextProtocolSelectionResourceProvider>();
+	IModelContextProtocolModule::GetChecked().AddResourceProvider(SelectionResourceProvider.ToSharedRef());
 }
 
 void FModelContextProtocolEditorModule::TickServerDuringModalLoop(float DeltaTime)
@@ -43,6 +46,14 @@ void FModelContextProtocolEditorModule::TickServerDuringModalLoop(float DeltaTim
 void FModelContextProtocolEditorModule::ShutdownModule()
 {
 	ModalDialogPump.Reset();
+	if (SelectionResourceProvider.IsValid())
+	{
+		if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+		{
+			Module->RemoveResourceProvider(SelectionResourceProvider.ToSharedRef());
+		}
+		SelectionResourceProvider.Reset();
+	}
 
 	if (UObjectInitialized() && !IsEngineExitRequested() && FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
