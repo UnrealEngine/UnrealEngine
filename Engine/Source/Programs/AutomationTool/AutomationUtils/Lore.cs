@@ -53,6 +53,13 @@ namespace AutomationTool
 		/// <summary>Local paths of the files changed by the job's preflight revision (deletes included). Throws if no preflight is declared.</summary>
 		IReadOnlyList<string> GetPreflightFiles();
 
+		/// <summary>
+		/// Local paths of the files changed by commit id BaseRevision (a revision signature) and each revision after it
+		/// up to the revision of change number Change, as P4's @Min,Max (deletes included). When BaseRevision is not a
+		/// first-parent ancestor of Change, its own changes and the files that differ between the two.
+		/// </summary>
+		IReadOnlyList<string> GetFilesChangedSince(string BaseRevision, int Change);
+
 		/// <summary>Writes the SRCSRV stream for pdbstr, indexing the SourceFiles that Lore tracks at the workspace revision, virtualized with VFSMapping.</summary>
 		void WriteSourceIndex(FileReference IniFile, IEnumerable<FileReference> SourceFiles, List<(DirectoryReference Local, DirectoryReference Virtualized)> VFSMapping);
 

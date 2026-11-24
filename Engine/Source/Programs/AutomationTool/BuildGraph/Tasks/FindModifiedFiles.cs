@@ -32,10 +32,10 @@ namespace AutomationTool.Tasks
 		public string Change { get; set; } = "";
 
 		/// <summary>
-		/// The configuration to compile.
+		/// The first change of a range: a change number, or in Lore mode also a commit id (Horde's last-pass commit).
 		/// </summary>
 		[TaskParameter(Optional = true)]
-		public int MinChange { get; set; }
+		public string MinChange { get; set; } = "";
 
 		/// <summary>
 		/// The configuration to compile.
@@ -89,6 +89,11 @@ namespace AutomationTool.Tasks
 			{
 				throw new AutomationException($"Change '{_parameters.Change}' is not a Perforce changelist number");
 			}
+			int minChange = 0;
+			if (!String.IsNullOrEmpty(_parameters.MinChange) && !Int32.TryParse(_parameters.MinChange, NumberStyles.Integer, CultureInfo.InvariantCulture, out minChange))
+			{
+				throw new AutomationException($"MinChange '{_parameters.MinChange}' is not a changelist number");
+			}
 
 			using IPerforceConnection connection = await PerforceConnection.CreateAsync(CommandUtils.P4Settings, Log.Logger);
 
@@ -100,15 +105,15 @@ namespace AutomationTool.Tasks
 				{
 					filter.Append($"@={perforceChange}");
 				}
-				else if (_parameters.MinChange > 0)
+				else if (minChange > 0)
 				{
 					if (_parameters.MaxChange > 0)
 					{
-						filter.Append($"@{_parameters.MinChange},{_parameters.MaxChange}");
+						filter.Append($"@{minChange},{_parameters.MaxChange}");
 					}
 					else
 					{
-						filter.Append($"@>={_parameters.MinChange}");
+						filter.Append($"@>={minChange}");
 					}
 				}
 				else
@@ -154,6 +159,7 @@ namespace AutomationTool.Tasks
 		{
 			List<string> changedFiles = new List<string>();
 			bool isChangeNumber = Int32.TryParse(_parameters.Change, NumberStyles.Integer, CultureInfo.InvariantCulture, out int change);
+			bool isMinChangeNumber = Int32.TryParse(_parameters.MinChange, NumberStyles.Integer, CultureInfo.InvariantCulture, out int minChange);
 			if (isChangeNumber && change > 0)
 			{
 				changedFiles.AddRange(GetRevisionFiles(change));
@@ -163,17 +169,27 @@ namespace AutomationTool.Tasks
 				// Not a change number: the preflight commit id (a revision signature), which names the job's preflight
 				changedFiles.AddRange(Lore.Features.GetPreflightFiles().Select(file => new FileReference(file).MakeRelativeTo(UnrealBuildBase.Unreal.RootDirectory).Replace('\\', '/')));
 			}
-			else if (_parameters.MinChange > 0)
+			else if (isMinChangeNumber && minChange > 0)
 			{
 				// Each change up to the synced one with its own delta (a move also lists its source as a delete); MinChange and MaxChange are change numbers, like CurrentChangelist
 				int syncedChange = CommandUtils.CurrentChangelist;
 				int maxChange = (_parameters.MaxChange > 0) ? Math.Min(_parameters.MaxChange, syncedChange) : syncedChange;
-				if (maxChange >= _parameters.MinChange)
+				if (maxChange >= minChange)
 				{
-					foreach (ChangeInfo info in CommandUtils.SourceControl.GetChanges(CommandUtils.CurrentDepotBranch + "/...", FirstChange: _parameters.MinChange, LastChange: maxChange))
+					foreach (ChangeInfo info in CommandUtils.SourceControl.GetChanges(CommandUtils.CurrentDepotBranch + "/...", FirstChange: minChange, LastChange: maxChange))
 					{
 						changedFiles.AddRange(GetRevisionFiles(Int32.Parse(info.Id, CultureInfo.InvariantCulture)));
 					}
+				}
+			}
+			else if (!isMinChangeNumber && !String.IsNullOrEmpty(_parameters.MinChange))
+			{
+				// A commit id, which may be on another branch: revision numbers are per branch, so the range is walked by signature
+				int syncedChange = CommandUtils.CurrentChangelist;
+				int maxChange = (_parameters.MaxChange > 0) ? Math.Min(_parameters.MaxChange, syncedChange) : syncedChange;
+				foreach (string file in Lore.Features.GetFilesChangedSince(_parameters.MinChange, maxChange))
+				{
+					changedFiles.Add(new FileReference(file).MakeRelativeTo(UnrealBuildBase.Unreal.RootDirectory).Replace('\\', '/'));
 				}
 			}
 			else
