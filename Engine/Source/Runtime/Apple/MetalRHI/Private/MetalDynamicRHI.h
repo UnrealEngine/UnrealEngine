@@ -90,6 +90,9 @@ public:
 	/** Initialization constructor. */
 	FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel);
 
+	/** Whether the device and OS can run SM6. Callable before the RHI exists, so RHI selection can fall back before creating it. */
+	static bool SupportsSM6(MTL::Device* MTLDevice);
+
 	/** Destructor */
 	~FMetalDynamicRHI();
 	

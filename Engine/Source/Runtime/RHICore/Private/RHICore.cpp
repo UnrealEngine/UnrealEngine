@@ -78,14 +78,34 @@ bool AllowVendorDevice()
 
 bool IsAtomic64RequiredForSM6()
 {
-	bool bRequired = CVarSM6RequireAtomic64.GetValueOnAnyThread();
-
-	// RHI selection may precede project cvar initialization; preserve higher-priority overrides.
-	if ((CVarSM6RequireAtomic64->GetFlags() & ECVF_SetByMask) < ECVF_SetByProjectSetting)
+	auto ReadRequired = []()
 	{
-		GConfig->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.SM6.RequireAtomic64"), bRequired, GEngineIni);
+		bool bRequired = CVarSM6RequireAtomic64.GetValueOnAnyThread();
+
+		// RHI selection may precede project cvar initialization; preserve higher-priority overrides.
+		const uint32 SetBy = CVarSM6RequireAtomic64->GetFlags() & ECVF_SetByMask;
+		if (SetBy < ECVF_SetByProjectSetting)
+		{
+			GConfig->GetBool(TEXT("/Script/Engine.RendererSettings"), TEXT("r.SM6.RequireAtomic64"), bRequired, GEngineIni);
+		}
+		// Device profile selection asks before Engine.ini [ConsoleVariables] are applied.
+		if (SetBy <= ECVF_SetBySystemSettingsIni)
+		{
+			GConfig->GetBool(TEXT("ConsoleVariables"), TEXT("r.SM6.RequireAtomic64"), bRequired, GEngineIni);
+		}
+		return bRequired;
+	};
+
+	// Device profile selection and RHI creation both ask, with the device profile applied in between; they must agree.
+	static const bool bRequiredAtBoot = ReadRequired();
+	static bool bWarnedChange = false;
+	if (!bWarnedChange && ReadRequired() != bRequiredAtBoot)
+	{
+		bWarnedChange = true;
+		UE_LOGF(LogRHICore, Warning, "r.SM6.RequireAtomic64 changed to %d after RHI selection latched %d - ignored this boot; set it in [/Script/Engine.RendererSettings] or [ConsoleVariables], not a device profile",
+			bRequiredAtBoot ? 0 : 1, bRequiredAtBoot ? 1 : 0);
 	}
-	return bRequired;
+	return bRequiredAtBoot;
 }
 
 bool AreRayTracingShadersEnabled()

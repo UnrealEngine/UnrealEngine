@@ -1245,6 +1245,13 @@ bool RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot()
 	{
 		UE_LOGF(LogRHI, Warning, "r.AllowRuntimeFeatureLevelSwitch changed to %d after RHI selection latched %d - ignored this boot; set it via ConfigRules or [ConsoleVariables] so it applies before RHI selection",
 			bAllowRuntimeSwitch ? 0 : 1, bAllowRuntimeSwitch ? 1 : 0);
+
+		// Restore the latched value so readers of the cvar agree with a boot already promoted or not promoted to SM6.
+		// Console priority, so no startup override outranks it; the cvar is read-only to interactive console input.
+		if (IConsoleVariable* AllowRuntimeSwitchCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AllowRuntimeFeatureLevelSwitch")))
+		{
+			AllowRuntimeSwitchCVar->Set(bAllowRuntimeSwitch ? 1 : 0, ECVF_SetByConsole);
+		}
 	}
 	return bAllowRuntimeSwitch;
 }

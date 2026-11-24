@@ -20,6 +20,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "MaterialShared.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "PipelineStateCache.h"
 #include "PSOPrecacheMaterial.h"
@@ -132,13 +133,23 @@ static bool SyncDeviceProfileToPlatform(EShaderPlatform TargetPlatform)
 	int32 LastUnderscore = INDEX_NONE;
 	const bool bEndsInRHISuffix = Active.FindLastChar(TEXT('_'), LastUnderscore)
 		&& Active.EndsWith(TEXT("RHI"), ESearchCase::CaseSensitive);
-	const FString TargetName = bEndsInRHISuffix
+	FString TargetName = bEndsInRHISuffix
 		? Active.Left(LastUnderscore) + TEXT("_ES31") + Active.RightChop(LastUnderscore)
 		: Active + TEXT("_ES31");
 
-	// FindProfile with bCreateProfileOnFail=false is inadequate because the target config may not be loaded.
-	// Calling GatherDeviceProfileCVars first resolves this. The presence of CVars ensures that the profile exists.
-	if (UDeviceProfileManager::GatherDeviceProfileCVars(UDeviceProfileManager::FGatherCVarsContext(&TargetName, UDeviceProfileManager::EDeviceProfileMode::DPM_CacheValues)).IsEmpty())
+	// A profile can exist without cvars (for example only texture LOD groups), so check for its config section.
+	auto HasProfileConfig = [](const FString& ProfileName)
+	{
+		return GConfig->DoesSectionExist(*FString::Printf(TEXT("%s DeviceProfile"), *ProfileName), GDeviceProfilesIni);
+	};
+
+	// Like the platform selectors, fall back from the RHI-specific ES3.1 profile to the general one.
+	if (bEndsInRHISuffix && !HasProfileConfig(TargetName))
+	{
+		TargetName = Active.Left(LastUnderscore) + TEXT("_ES31");
+	}
+
+	if (!HasProfileConfig(TargetName))
 	{
 		UE_LOGF(LogFeatureLevelSwitch, Warning, "  device profile: ES3.1 sibling '%ls' has no config (not found?); mobile scalability NOT applied", *TargetName);
 		return false;

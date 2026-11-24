@@ -18,5 +18,7 @@ class FMetalDynamicRHIModule : public IDynamicRHIModule
 public:
 	virtual bool IsSupported() override final;
 
+	virtual bool IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel) override final;
+
 	virtual FDynamicRHI* CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel = ERHIFeatureLevel::Num) override final;
 };

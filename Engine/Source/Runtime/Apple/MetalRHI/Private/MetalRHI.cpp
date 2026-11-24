@@ -237,6 +237,21 @@ static void VerifyMetalCompiler()
 }
 #endif
 
+bool FMetalDynamicRHI::SupportsSM6(MTL::Device* MTLDevice)
+{
+	// Only MacOS 15.0+ can use SM6 with MSC
+	if (@available(macOS 15.0, iOS 18.0, *))
+	{
+		// 64-bit atomics require Apple8+ on Mac or Apple9+ on iOS.
+#if PLATFORM_MAC
+		return MTLDevice->supportsFamily(MTL::GPUFamilyApple8) || !UE::RHICore::IsAtomic64RequiredForSM6();
+#else
+		return MTLDevice->supportsFamily(MTL::GPUFamilyApple9);
+#endif
+	}
+	return false;
+}
+
 FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	: Device(FMetalDevice::CreateDevice())
 {
@@ -276,24 +291,20 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	// Render passes resolve MSAA depth / stencil straight into the RHI resolve target; stencil resolve needs Apple5.
 	GRHISupportsDepthStencilResolve = MTLDevice->supportsFamily(MTL::GPUFamilyApple5);
 		
-	bool bSupportsSM6 = false;
+	const bool bSupportsSM6 = SupportsSM6(MTLDevice);
 	bool bSupportsAtomic64 = false;
 	bool bSupportsBindless = false;
-	
-	// Only MacOS 15.0+ can use SM6 with MSC
+
 	if (@available(macOS 15.0, iOS 18.0, *))
 	{
-		// 64-bit atomics require Apple8+ on Mac or Apple9+ on iOS.
 #if PLATFORM_MAC
 		bSupportsAtomic64 = MTLDevice->supportsFamily(MTL::GPUFamilyApple8);
-		bSupportsSM6 = bSupportsAtomic64 || !UE::RHICore::IsAtomic64RequiredForSM6();
 #else
 		bSupportsAtomic64 = MTLDevice->supportsFamily(MTL::GPUFamilyApple9);
-		bSupportsSM6 = bSupportsAtomic64;
 #endif
-		bSupportsBindless = MTLDevice->supportsFamily(MTL::GPUFamilyApple7); 
+		bSupportsBindless = MTLDevice->supportsFamily(MTL::GPUFamilyApple7);
 	}
-	
+
 	const bool bForceES3_1 = FParse::Param(FCommandLine::Get(), TEXT("es31"));
 	
 #if PLATFORM_IOS
@@ -460,7 +471,6 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	TArray<FString> TargetedShaderFormats;
 	GConfig->GetArray(TEXT("/Script/MacTargetPlatform.MacTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
 
-	bool bSM6TargetAvailable = false;
 	bool bSM5TargetAvailable = false;
 	bool bES31TargetAvailable = false;
 
@@ -469,11 +479,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 	{
 		FName ShaderFormatName(*ShaderFormat);
 		EShaderPlatform Platform = ShaderFormatToLegacyShaderPlatform(ShaderFormatName);
-		if (Platform == SP_METAL_SM6)
-		{
-			bSM6TargetAvailable = true;
-		}
-		else if (Platform == SP_METAL_SM5)
+		if (Platform == SP_METAL_SM5)
 		{
 			bSM5TargetAvailable = true;
 		}
@@ -483,21 +489,12 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		}
 	}
 #else
-	bSM6TargetAvailable = true;
 	bSM5TargetAvailable = true;
 	bES31TargetAvailable = true;
 #endif
 
-	bool bNativeES31 = bForceES3_1;
-#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
-	// A forced ES3.1 boot selects the rendered level: boot the deferred platform and let RFLS apply ES3.1 after startup.
-	if (bForceES3_1 && bES31TargetAvailable && bSM6TargetAvailable && bSupportsSM6 && bRequestedSM6 && RHIIsRuntimeFeatureLevelSwitchAllowedAtBoot())
-	{
-		UE_LOGF(LogMetal, Log, "Forced ES3.1 selects the rendered level: booting SM6, runtime feature-level switching applies ES3.1 after startup. Add -NoRFLS for a native ES3.1 boot");
-		GRuntimeFeatureLevelOverride = ERHIFeatureLevel::ES3_1;
-		bNativeES31 = false;
-	}
-#endif
+	// Honor the feature level used to select the startup device profile.
+	const bool bNativeES31 = RequestedFeatureLevel == ERHIFeatureLevel::ES3_1 || (!bRequestedFeatureLevel && bForceES3_1);
 
 	if (bSupportsSM6 && bRequestedSM6 && !bNativeES31)
 	{

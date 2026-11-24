@@ -25,7 +25,9 @@ union FAppleDynamicRHIOptions
 		uint16 ForceSM6                 : 1;
 		uint16 PreferES31               : 1;
 		uint16 ForceMTL                 : 1;
-		uint16 UnusedReservedBits       : 12;
+		uint16 ForceES31                : 1;
+		uint16 PreviewES31              : 1;
+		uint16 UnusedReservedBits       : 10;
 	};
 
 	uint16 All;
@@ -68,19 +70,53 @@ static inline bool ValidateAppleDynamicRHIOptions(FAppleDynamicRHIOptions* Optio
 	return true;
 }
 
+#if PLATFORM_MAC
+static bool IsShaderPlatformTargeted(EShaderPlatform ShaderPlatform)
+{
+#if WITH_EDITOR
+	return true;
+#else
+	TArray<FString> TargetedShaderFormats;
+	FPlatformDynamicRHI::AddTargetedShaderFormats(TargetedShaderFormats);
+
+	for (const FString& Format : TargetedShaderFormats)
+	{
+		if (ShaderFormatToLegacyShaderPlatform(FName(*Format)) == ShaderPlatform)
+		{
+			return true;
+		}
+	}
+	return false;
+#endif
+}
+#endif // PLATFORM_MAC
+
 static bool InitAppleDynamicRHIOptions(FAppleDynamicRHIOptions* Options)
 {
 	Options->ForceSM5                 = FParse::Param(FCommandLine::Get(), TEXT("sm5"));
 	Options->ForceSM6                 = FParse::Param(FCommandLine::Get(), TEXT("sm6"));
 	Options->PreferES31               = FPlatformDynamicRHI::ShouldPreferFeatureLevelES31() && !(Options->ForceSM5 || Options->ForceSM6);
 	Options->ForceMTL                 = FParse::Param(FCommandLine::Get(), TEXT("mtl"));
+#if PLATFORM_MAC
+	Options->ForceES31                = FParse::Param(FCommandLine::Get(), TEXT("es31"));
+	// Requested here so the device profile sees it; Metal would otherwise apply this preview level after the profile is chosen.
+	Options->PreviewES31              = !GIsEditor && (FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES31")) || FParse::Param(FCommandLine::Get(), TEXT("FeatureLevelES3_1")));
+
+	if ((Options->ForceES31 || Options->PreviewES31 || Options->PreferES31) && !IsShaderPlatformTargeted(SP_METAL_ES3_1))
+	{
+		UE_LOGF(LogRHI, Log, "ES3.1 was requested but is not targeted by this build, using the default feature level");
+		Options->ForceES31   = 0;
+		Options->PreviewES31 = 0;
+		Options->PreferES31  = 0;
+	}
+#endif
 
 	return ValidateAppleDynamicRHIOptions(Options);
 }
 
 static inline bool ShouldUseShaderModelPreference(const FAppleDynamicRHIOptions& Options)
 {
-	return (0 != (Options.ForceSM5 | Options.ForceSM6 | Options.PreferES31));
+	return (0 != (Options.ForceSM5 | Options.ForceSM6 | Options.PreferES31 | Options.ForceES31 | Options.PreviewES31));
 }
 
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
@@ -102,9 +138,12 @@ static bool CanBootSM6ForPreferredES31()
 		return false;
 	}
 
-#if WITH_EDITOR
-	return true;
-#else
+	// Engine startup disables runtime feature-level switching without cooked shader libraries, which would strand the boot at SM6.
+	if (!FPlatformProperties::RequiresCookedData())
+	{
+		return false;
+	}
+
 	TArray<FString> TargetedShaderFormats;
 	FPlatformDynamicRHI::AddTargetedShaderFormats(TargetedShaderFormats);
 
@@ -117,7 +156,6 @@ static bool CanBootSM6ForPreferredES31()
 		bES31Targeted |= (TargetedPlatform == SP_METAL_ES3_1);
 	}
 	return bSM6Targeted && bES31Targeted;
-#endif
 }
 #endif // WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
 
@@ -152,37 +190,56 @@ static void ComputeRequestedFeatureLevel(const FAppleDynamicRHIOptions& Options,
 	}
 	else
 	{
-		if (Options.ForceSM6)
+		// A forced ES3.1 wins over -sm5/-sm6, matching the Metal RHI's own priority.
+		if (Options.ForceES31 || Options.PreviewES31 || (Options.PreferES31 && !Options.ForceSM5 && !Options.ForceSM6))
 		{
-			RequestedFeatureLevel = ERHIFeatureLevel::SM6;
-		}
-		else if (Options.ForceSM5)
-		{
-			RequestedFeatureLevel = ERHIFeatureLevel::SM5;
-		}
-		else
-		{
-			check(Options.PreferES31 != 0);
 			RequestedFeatureLevel = ERHIFeatureLevel::ES3_1;
 
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH && PLATFORM_MAC
-			if (CanBootSM6ForPreferredES31())
+			if (!Options.ForceSM5 && !Options.PreviewES31 && CanBootSM6ForPreferredES31())
 			{
-				UE_LOGF(LogRHI, Log, "PreferredFeatureLevel es31 kept for the title, but booting at SM6: runtime feature-level switching is enabled and applies ES3.1 after startup");
+				if (Options.ForceES31)
+				{
+					UE_LOGF(LogRHI, Log, "Forced ES3.1 selects the rendered level: booting SM6, runtime feature-level switching applies ES3.1 after startup. Add -NoRFLS for a native ES3.1 boot");
+				}
+				else
+				{
+					UE_LOGF(LogRHI, Log, "PreferredFeatureLevel es31 kept for the title, but booting at SM6: runtime feature-level switching is enabled and applies ES3.1 after startup");
+				}
 				RequestedFeatureLevel = ERHIFeatureLevel::SM6;
 				GRuntimeFeatureLevelOverride = ERHIFeatureLevel::ES3_1;
 			}
 #endif
+		}
+		else if (Options.ForceSM6)
+		{
+			RequestedFeatureLevel = ERHIFeatureLevel::SM6;
+		}
+		else
+		{
+			check(Options.ForceSM5 != 0);
+			RequestedFeatureLevel = ERHIFeatureLevel::SM5;
 		}
 	}
 
 	check(RequestedFeatureLevel != ERHIFeatureLevel::Num);
 }
 
+#if PLATFORM_MAC
+/** The level the Metal RHI creates when SM6 is unavailable: SM5 when targeted, otherwise ES3.1. */
+static ERHIFeatureLevel::Type GetSM6FallbackFeatureLevel()
+{
+	return IsShaderPlatformTargeted(SP_METAL_SM5) ? ERHIFeatureLevel::SM5 : ERHIFeatureLevel::ES3_1;
+}
+#endif // PLATFORM_MAC
+
 static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& RequestedFeatureLevel)
 {
 	IDynamicRHIModule*      DynamicRHIModule = nullptr;
 	FAppleDynamicRHIOptions Options          = { .All = 0 };
+
+	// Make sure the DDSPI is initialized before we try and read from it
+	FGenericDataDrivenShaderPlatformInfo::Initialize();
 
 	if (!InitAppleDynamicRHIOptions(&Options))
 	{
@@ -190,8 +247,26 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& Requested
 	}
 
 	ComputeRequestedFeatureLevel(Options, RequestedFeatureLevel);
-	
+
 	DynamicRHIModule = &FModuleManager::LoadModuleChecked<IDynamicRHIModule>(TEXT("MetalRHI"));
+
+#if PLATFORM_MAC
+	if (RequestedFeatureLevel == ERHIFeatureLevel::SM6 && !DynamicRHIModule->IsSupported(ERHIFeatureLevel::SM6))
+	{
+		RequestedFeatureLevel = GetSM6FallbackFeatureLevel();
+
+#if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
+		if (GRuntimeFeatureLevelOverride == ERHIFeatureLevel::ES3_1)
+		{
+			UE_LOGF(LogRHI, Log, "SM6 is not supported on this device: boot promotion for runtime feature-level switching voided, booting at the requested ES3.1");
+			GRuntimeFeatureLevelOverride = ERHIFeatureLevel::Num;
+			RequestedFeatureLevel = ERHIFeatureLevel::ES3_1;
+		}
+#endif
+
+		UE_LOGF(LogRHI, Log, "SM6 is not supported on this device, falling back to %ls", *LexToString(RequestedFeatureLevel));
+	}
+#endif
 
 	return DynamicRHIModule;
 }
@@ -222,6 +297,25 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 	}
 
 	return DynamicRHI;
+}
+
+const TCHAR* GetSelectedDynamicRHIModuleName(bool bCleanup)
+{
+	check(FApp::CanEverRender());
+
+	ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
+	if (!GDynamicRHI)
+	{
+		FeatureLevel = ERHIFeatureLevel::Num;
+		IDynamicRHIModule* DynamicRHIModule = LoadDynamicRHIModule(FeatureLevel);
+		check(DynamicRHIModule);
+		if (bCleanup)
+		{
+			FModuleManager::Get().UnloadModule(TEXT("MetalRHI"));
+		}
+	}
+
+	return FeatureLevel == ERHIFeatureLevel::ES3_1 ? TEXT("ES31_MetalRHI") : TEXT("MetalRHI");
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -32,6 +32,25 @@ bool FMetalDynamicRHIModule::IsSupported()
 	return true;
 }
 
+bool FMetalDynamicRHIModule::IsSupported(ERHIFeatureLevel::Type RequestedFeatureLevel)
+{
+#if PLATFORM_MAC
+	if (RequestedFeatureLevel == ERHIFeatureLevel::SM6)
+	{
+		MTL_SCOPED_AUTORELEASE_POOL;
+
+		MTL::Device* MTLDevice = MTL::CreateSystemDefaultDevice();
+		const bool bSupportsSM6 = MTLDevice && FMetalDynamicRHI::SupportsSM6(MTLDevice);
+		if (MTLDevice)
+		{
+			MTLDevice->release();
+		}
+		return bSupportsSM6;
+	}
+#endif
+	return IsSupported();
+}
+
 FDynamicRHI* FMetalDynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 {
 	if (FMetalUnloadingIoStoreShaderCodeArchive::ShouldUse())

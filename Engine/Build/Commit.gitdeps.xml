@@ -103903,6 +103903,7 @@
     <File Name="Engine/Plugins/Runtime/InstancedActors/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Runtime/LinuxDeviceProfileSelector/Resources/Icon128.png" Hash="5eabad0bc0d30b109881d64117c20a8d473841d3" />
     <File Name="Engine/Plugins/Runtime/MIDIDevice/Resources/Icon128.png" Hash="45006fbf67606db31442ee53f09bb7de1a21bc6d" />
+    <File Name="Engine/Plugins/Runtime/MacDeviceProfileSelector/Resources/Icon128.png" Hash="5eabad0bc0d30b109881d64117c20a8d473841d3" />
     <File Name="Engine/Plugins/Runtime/MassGameplay/Content/S_MassCrowd.uasset" Hash="bb51d79feeb32d9c4a071bcd5ab6bc520dd7acdf" />
     <File Name="Engine/Plugins/Runtime/MassGameplay/Resources/Icon128.png" Hash="999db2543e227fcfa6ece50ec9b4a96f54476b95" />
     <File Name="Engine/Plugins/Runtime/MeshModelingToolset/Content/Materials/M_DynamicMeshComponentVtxColor.uasset" Hash="95d4156477e89390d56040f46d5c047a338e506e" />
