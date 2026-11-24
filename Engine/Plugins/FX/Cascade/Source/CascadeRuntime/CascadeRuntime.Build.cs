@@ -50,8 +50,8 @@ public class CascadeRuntime : ModuleRules
 
 		// DerivedDataCache usage in ParticleModulesBase.cpp and SubUVAnimation.cpp is wrapped in
 		// WITH_EDITORONLY_DATA, and DerivedDataCache isn't supported on console platforms (PS4 etc.) —
-		// keep this dep editor-only so the consoles don't try to compile DDC into their UnrealGame builds.
-		if (Target.bBuildEditor)
+		// keep this dep limited to targets with editor-only data so the consoles don't try to compile DDC into their UnrealGame builds.
+		if (Target.bBuildWithEditorOnlyData)
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
 		}

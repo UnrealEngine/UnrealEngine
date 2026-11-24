@@ -50,7 +50,9 @@ class FSubUVDerivedData
 public:
 	TArray<FVector2f> BoundingGeometry;
 
+#if WITH_EDITORONLY_DATA
 	static ENGINE_API FString GetDDCKeyString(const FGuid& StateId, int32 SizeX, int32 SizeY, int32 Mode, float AlphaThreshold, int32 OpacitySourceMode);
+#endif
 	static ENGINE_API void GetFeedback(UTexture2D* SubUVTexture, int32 SubImages_Horizontal, int32 SubImages_Vertical, ESubUVBoundingVertexCount BoundingMode, float AlphaThreshold, EOpacitySourceMode OpacitySourceMode,
 		TArray<FText>& OutErrors, TArray<FText>& OutWarnings, TArray<FText>& OutInfo);
 	ENGINE_API void Serialize(FStructuredArchive::FSlot Slot);

@@ -21,7 +21,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraSpriteRendererProperties)
 
 #if WITH_EDITORONLY_DATA
-#include "DerivedDataCacheInterface.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "NiagaraModule.h"
@@ -798,25 +800,44 @@ void UNiagaraSpriteRendererProperties::CacheDerivedData()
 			const FIntVector2 DerivedSubImageSize = bCutoutIgnoreSubUV ? FIntVector2(1, 1) : FIntVector2((int32)SubImageSize.X, (int32)SubImageSize.Y);
 
 			const FString KeyString = FSubUVDerivedData::GetDDCKeyString(CutoutTexture->Source.GetId(), DerivedSubImageSize.X, DerivedSubImageSize.Y, (int32)BoundingMode, AlphaThreshold, (int32)OpacitySourceMode);
-			TArray<uint8> Data;
+			const UE::FSharedString Name(GetPathName());
+			bool bHit = false;
 
 			COOK_STAT(auto Timer = NiagaraCutoutCookStats::UsageStats.TimeSyncWork());
-			if (GetDerivedDataCacheRef().GetSynchronous(*KeyString, Data, GetPathName()))
 			{
-				COOK_STAT(Timer.AddHit(Data.Num()));
-				DerivedData.BoundingGeometry.Empty(Data.Num() / sizeof(FVector2f));
-				DerivedData.BoundingGeometry.AddUninitialized(Data.Num() / sizeof(FVector2f));
-				FPlatformMemory::Memcpy(DerivedData.BoundingGeometry.GetData(), Data.GetData(), Data.Num() * Data.GetTypeSize());
+				using namespace UE::DerivedData;
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{Name, ConvertLegacyCacheKey(KeyString)}}, BlockingOwner,
+					[&BoundingGeometry = DerivedData.BoundingGeometry, &bHit](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							const FCompressedBuffer& Data = Response.Value.GetData();
+							BoundingGeometry.SetNumUninitialized(IntCastChecked<int32>(Data.GetRawSize() / sizeof(FVector2f)));
+							bHit = Data.TryDecompressTo(MakeMemoryView(BoundingGeometry));
+							if (!bHit)
+							{
+								BoundingGeometry.Reset();
+							}
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			if (bHit)
+			{
+				COOK_STAT(Timer.AddHit(int64(DerivedData.BoundingGeometry.NumBytes())));
 			}
 			else
 			{
 				DerivedData.Build(CutoutTexture, DerivedSubImageSize.X, DerivedSubImageSize.Y, BoundingMode, AlphaThreshold, OpacitySourceMode);
 
-				Data.Empty(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
-				Data.AddUninitialized(DerivedData.BoundingGeometry.Num() * sizeof(FVector2f));
-				FPlatformMemory::Memcpy(Data.GetData(), DerivedData.BoundingGeometry.GetData(), DerivedData.BoundingGeometry.Num() * DerivedData.BoundingGeometry.GetTypeSize());
-				GetDerivedDataCacheRef().Put(*KeyString, Data, GetPathName());
-				COOK_STAT(Timer.AddMiss(Data.Num()));
+				const FSharedBuffer BuiltData = FSharedBuffer::Clone(MakeMemoryView(DerivedData.BoundingGeometry));
+				using namespace UE::DerivedData;
+				FRequestOwner AsyncOwner(EPriority::Normal);
+				GetCache().PutValue({{Name, ConvertLegacyCacheKey(KeyString), FValue::Compress(BuiltData), ECachePolicy::Default}}, AsyncOwner);
+				AsyncOwner.KeepAlive();
+				COOK_STAT(Timer.AddMiss(int64(BuiltData.GetSize())));
 			}
 
 			if (bCutoutIgnoreSubUV)

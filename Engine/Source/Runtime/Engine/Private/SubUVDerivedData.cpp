@@ -4,10 +4,12 @@
 #include "Engine/Texture2D.h"
 #include "Math/RandomStream.h"
 #include "Math/ConvexHull2d.h"
-#include "DerivedDataCacheInterface.h"
-#include "DerivedDataCacheKey.h"
 #include "RHI.h"
 #include "RHIResourceUtils.h"
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCacheKey.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "FSubUVDerivedData"
 
@@ -19,6 +21,7 @@ FCookStatsManager::FAutoRegisterCallback SubUVAnimationCookStats::RegisterCookSt
 });
 #endif
 
+#if WITH_EDITORONLY_DATA
 FString FSubUVDerivedData::GetDDCKeyString(const FGuid& StateId, int32 SizeX, int32 SizeY, int32 Mode, float AlphaThreshold, int32 OpacitySourceMode)
 {
 	FString KeyString = FString::Printf(TEXT("%s_%u_%u_%u_%f"), *StateId.ToString(), SizeX, SizeY, Mode, AlphaThreshold);
@@ -37,8 +40,9 @@ FString FSubUVDerivedData::GetDDCKeyString(const FGuid& StateId, int32 SizeX, in
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacySUBUV"), TEXTVIEW("SubUV"));
 #endif
 
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("SUBUV_"), SUBUV_DERIVEDDATA_VER, *KeyString);
+	return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("SUBUV_"), SUBUV_DERIVEDDATA_VER, KeyString);
 }
+#endif // WITH_EDITORONLY_DATA
 
 void FSubUVDerivedData::Serialize(FStructuredArchive::FSlot Slot)
 {

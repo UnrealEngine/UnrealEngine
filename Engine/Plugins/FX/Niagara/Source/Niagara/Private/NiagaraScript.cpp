@@ -55,8 +55,6 @@
 	#include "Misc/PackageAccessTracking.h"
 	#include "NiagaraParameterCollection.h"
 	#include "NiagaraParameterDefinitionsSubscriber.h"
-	#include "DerivedDataCacheInterface.h"
-	#include "DerivedDataCacheKey.h"
 	#include "INiagaraEditorOnlyDataUtlities.h"
 	#include "Interfaces/ITargetPlatform.h"
 	#include "Internationalization/Regex.h"
@@ -66,6 +64,12 @@
 	// you MUST generate a new GUID and set this new version. If you want to bump this version, generate a new guid
 	// using VS->Tools->Create GUID
 	#define NIAGARASCRIPT_DERIVEDDATA_VER		TEXT("AB7397ACFEFD46158A87743735E3C773")
+#endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraScript)
@@ -1023,7 +1027,7 @@ FString UNiagaraScript::BuildNiagaraDDCKeyString(const FNiagaraVMExecutableDataI
 	CompileId.AppendKeyString(KeyString);
 
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNiagaraScriptDerivedData"), TEXTVIEW("NiagaraScript"));
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NiagaraScriptDerivedData"), NIAGARASCRIPT_DERIVEDDATA_VER, *KeyString);
+	return UE::DerivedData::BuildLegacyCacheKeyString(TEXT("NiagaraScriptDerivedData"), NIAGARASCRIPT_DERIVEDDATA_VER, KeyString);
 }
 
 FString UNiagaraScript::GetNiagaraDDCKeyString(const FGuid& ScriptVersion, const FString& ScriptPath)
@@ -3145,7 +3149,29 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 		const FString ScriptPathName = GetPathName();
 
 		// check the ddc first
-		if (!bForceCompile && GetDerivedDataCacheRef().GetSynchronous(*GetNiagaraDDCKeyString(ScriptVersion, ScriptPathName), OutData, ScriptPathName))
+		bool bHit = false;
+		if (!bForceCompile)
+		{
+			using namespace UE::DerivedData;
+			FRequestOwner BlockingOwner(EPriority::Blocking);
+			GetCache().GetValue({{{ScriptPathName}, ConvertLegacyCacheKey(GetNiagaraDDCKeyString(ScriptVersion, ScriptPathName))}}, BlockingOwner,
+				[&OutData, &bHit](FCacheGetValueResponse&& Response)
+				{
+					if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+					{
+						const FCompressedBuffer& Data = Response.Value.GetData();
+						OutData.SetNumUninitialized(IntCastChecked<int32>(Data.GetRawSize()));
+						bHit = Data.TryDecompressTo(MakeMemoryView(OutData));
+						if (!bHit)
+						{
+							OutData.Reset();
+						}
+					}
+				});
+			BlockingOwner.Wait();
+		}
+
+		if (bHit)
 		{
 			FNiagaraVMExecutableData ExeData;
 			if (BinaryToExecData(this, OutData, ExeData))
@@ -3170,7 +3196,10 @@ void UNiagaraScript::RequestCompile(const FGuid& ScriptVersion, bool bForceCompi
 			if (ExecToBinaryData(this, OutData, *ExeData))
 			{
 				COOK_STAT(Timer.AddMiss(OutData.Num()));
-				GetDerivedDataCacheRef().Put(*GetNiagaraDDCKeyString(ScriptVersion, ScriptPathName), OutData, ScriptPathName);
+				using namespace UE::DerivedData;
+				FRequestOwner AsyncOwner(EPriority::Normal);
+				GetCache().PutValue({{{ScriptPathName}, ConvertLegacyCacheKey(GetNiagaraDDCKeyString(ScriptVersion, ScriptPathName)), FValue::Compress(MakeSharedBufferFromArray(MoveTemp(OutData))), ECachePolicy::Default}}, AsyncOwner);
+				AsyncOwner.KeepAlive();
 			}
 		}
 		ActiveCompileRoots.Empty();

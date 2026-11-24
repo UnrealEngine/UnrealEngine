@@ -16,10 +16,15 @@
 #include "NiagaraShaderCompilationManager.h"
 #if WITH_EDITOR
 	#include "Interfaces/ITargetPlatformManagerModule.h"
-	#include "DerivedDataCacheInterface.h"
-	#include "DerivedDataCacheKey.h"
 	#include "Interfaces/ITargetPlatformManagerModule.h"
 #endif
+
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
+#endif
+
 #include "ProfilingDebugging/CookStats.h"
 
 #include "NiagaraDataInterfaceBase.h"
@@ -519,8 +524,8 @@ void NiagaraShaderMapAppendKeyString(EShaderPlatform Platform, FUtf8StringBuilde
 	// for example static switches will need to go here
 }
 
-/** Creates a string key for the derived data cache given a shader map id. */
-static FString GetNiagaraShaderMapKeyString(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform Platform)
+/** Creates a cache key for the derived data cache given a shader map id. */
+static UE::DerivedData::FCacheKey GetNiagaraShaderMapCacheKey(const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform Platform)
 {
 	static const FString NIAGARASHADERMAP_DERIVEDDATA_VER = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NIAGARASHADERMAP_DERIVEDDATA_VER).ToString(EGuidFormats::DigitsWithHyphens);
 
@@ -534,7 +539,7 @@ static FString GetNiagaraShaderMapKeyString(const FNiagaraShaderMapId& ShaderMap
 	ShaderMapAppendKeyString(Platform, ShaderMapKeyString);
 	ShaderMapId.AppendKeyString(Platform, ShaderMapKeyString);
 	static UE::DerivedData::FCacheBucket LegacyBucket(TEXTVIEW("LegacyNIAGARASM"), TEXTVIEW("NiagaraShader"));
-	return FDerivedDataCacheInterface::BuildCacheKey(TEXT("NIAGARASM"), *NIAGARASHADERMAP_DERIVEDDATA_VER, *FString(ShaderMapKeyString));
+	return UE::DerivedData::BuildLegacyCacheKey(TEXT("NIAGARASM"), NIAGARASHADERMAP_DERIVEDDATA_VER, FString(ShaderMapKeyString));
 }
 
 void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Script, const FNiagaraShaderMapId& ShaderMapId, EShaderPlatform Platform, FNiagaraShaderMapRef& InOutShaderMap)
@@ -551,14 +556,26 @@ void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Scr
 			SCOPE_SECONDS_COUNTER(NiagaraShaderDDCTime);
 			COOK_STAT(auto Timer = NiagaraShaderCookStats::UsageStats.TimeSyncWork());
 
-			TArray<uint8> CachedData;
-			const FString DataKey = GetNiagaraShaderMapKeyString(ShaderMapId, Platform);
-
-			if (GetDerivedDataCacheRef().GetSynchronous(*DataKey, CachedData, Script->GetFriendlyName()))
+			FSharedBuffer CachedData;
 			{
-				COOK_STAT(Timer.AddHit(CachedData.Num()));
+				using namespace UE::DerivedData;
+				FRequestOwner BlockingOwner(EPriority::Blocking);
+				GetCache().GetValue({{{Script->GetFriendlyName()}, GetNiagaraShaderMapCacheKey(ShaderMapId, Platform)}}, BlockingOwner,
+					[&CachedData](FCacheGetValueResponse&& Response)
+					{
+						if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+						{
+							CachedData = Response.Value.GetData().Decompress();
+						}
+					});
+				BlockingOwner.Wait();
+			}
+
+			if (CachedData)
+			{
+				COOK_STAT(Timer.AddHit(int64(CachedData.GetSize())));
 				InOutShaderMap = new FNiagaraShaderMap();
-				FMemoryReader Ar(CachedData, true);
+				FMemoryReaderView Ar(CachedData.GetView(), true);
 				FShaderSerializeContext Ctx(Ar);
 				// Deserialize from the cached data
 				if (InOutShaderMap->Serialize(Ctx))
@@ -594,8 +611,13 @@ void FNiagaraShaderMap::SaveToDerivedDataCache(const FNiagaraShaderScript* Scrip
 	FShaderSerializeContext Ctx(Ar);
 	Serialize(Ctx);
 
-	GetDerivedDataCacheRef().Put(*GetNiagaraShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform()), SaveData, Script ? Script->GetFriendlyName() : TEXT(""));
-	COOK_STAT(Timer.AddMiss(SaveData.Num()));
+	const int64 SaveDataSize = SaveData.Num();
+	using namespace UE::DerivedData;
+	FRequestOwner AsyncOwner(EPriority::Normal);
+	GetCache().PutValue({{{Script ? Script->GetFriendlyName() : FString()}, GetNiagaraShaderMapCacheKey(GetContent()->ShaderMapId, GetShaderPlatform()),
+		FValue::Compress(MakeSharedBufferFromArray(MoveTemp(SaveData))), ECachePolicy::Default}}, AsyncOwner);
+	AsyncOwner.KeepAlive();
+	COOK_STAT(Timer.AddMiss(SaveDataSize));
 }
 
 /**

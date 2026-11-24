@@ -23,8 +23,10 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraAsyncCompile"
 
-#if WITH_EDITOR
-#include "DerivedDataCacheInterface.h"
+#if WITH_EDITORONLY_DATA
+#include "DerivedDataCache.h"
+#include "DerivedDataCacheKey.h"
+#include "DerivedDataRequestOwner.h"
 #endif
 
 DECLARE_CYCLE_STAT(TEXT("Niagara - System - Precompile"), STAT_Niagara_System_Precompile, STATGROUP_Niagara);
@@ -41,6 +43,13 @@ static FAutoConsoleVariableRef CVarNiagaraCompileDDCWaitTimeout(
 //////////////////////////////////////////////////////////////////////////
 
 #if WITH_EDITORONLY_DATA
+struct FNiagaraPendingCacheGet
+{
+	/** Empty on a miss or until the request completes. Declared before Owner so that it outlives the request. */
+	TArray<uint8> Data;
+	UE::DerivedData::FRequestOwner Owner{UE::DerivedData::EPriority::Normal};
+};
+
 FNiagaraLazyPrecompileReference::FNiagaraLazyPrecompileReference(UNiagaraSystem* InSystem, TConstArrayView<UNiagaraScript*> InScripts)
 	: System(InSystem)
 	, Scripts(InScripts)
@@ -496,15 +505,18 @@ void FNiagaraAsyncCompileTask::AbortTask()
 
 void FNiagaraAsyncCompileTask::CheckDDCResult()
 {
-	FDerivedDataCacheInterface* DDC = GetDerivedDataCache();
-	if (bWaitForCompileJob)
+	if (PendingCacheGet && bWaitForCompileJob)
 	{
-		DDC->WaitAsynchronousCompletion(TaskHandle);
+		PendingCacheGet->Owner.Wait();
 	}
-	if (DDC->PollAsynchronousCompletion(TaskHandle))
+	if (!PendingCacheGet || PendingCacheGet->Owner.Poll())
 	{
-		bool bHasResults = DDC->GetAsynchronousResults(TaskHandle, DDCOutData);
-		if (bHasResults && DDCOutData.Num() > 0)
+		if (PendingCacheGet && !PendingCacheGet->Data.IsEmpty())
+		{
+			DDCOutData = MoveTemp(PendingCacheGet->Data);
+		}
+		PendingCacheGet.Reset();
+		if (DDCOutData.Num() > 0)
 		{
 			ExeData = MakeShared<FNiagaraVMExecutableData>();
 			if (ScriptPair.CompiledScript->BinaryToExecData(ScriptPair.CompiledScript, DDCOutData, *ExeData))
@@ -532,6 +544,8 @@ void FNiagaraAsyncCompileTask::CheckDDCResult()
 	}
 	else if ((FPlatformTime::Seconds() - StartTaskTime) > GNiagaraCompileDDCWaitTimeout)
 	{
+		// Cancel the request because the script will be compiled and its result put to the cache.
+		PendingCacheGet.Reset();
 		MoveToState(ENiagaraCompilationState::Precompile);
 		UE_LOGF(LogNiagara, Log, "DDC timed out after %i seconds, starting compilation for %ls.", (int)GNiagaraCompileDDCWaitTimeout, *AssetPath);
 	}
@@ -542,12 +556,18 @@ void FNiagaraAsyncCompileTask::PutToDDC()
 	if (DDCOutData.Num() > 0)
 	{
 		UE_LOGF(LogNiagara, Verbose, "Writing data for %ls to the ddc", *AssetPath);
-		GetDerivedDataCache()->Put(*DDCKey, DDCOutData, *AssetPath, true);
-
+		using namespace UE::DerivedData;
+		const UE::FSharedString Name(AssetPath);
+		const FValue Value = FValue::Compress(FSharedBuffer::Clone(MakeMemoryView(DDCOutData)));
+		TArray<FCachePutValueRequest, TInlineAllocator<2>> Requests;
+		Requests.Add({Name, ConvertLegacyCacheKey(DDCKey), Value, ECachePolicy::Store});
 		if (AlternateDDCKey.IsSet())
 		{
-			GetDerivedDataCache()->Put(*(*AlternateDDCKey), DDCOutData, *AssetPath, true);
+			Requests.Add({Name, ConvertLegacyCacheKey(*AlternateDDCKey), Value, ECachePolicy::Store});
 		}
+		FRequestOwner AsyncOwner(EPriority::Normal);
+		GetCache().PutValue(Requests, AsyncOwner);
+		AsyncOwner.KeepAlive();
 	}
 }
 
@@ -1121,7 +1141,21 @@ bool FNiagaraActiveCompilationDefault::Launch(const FNiagaraCompilationOptions& 
 
 					// fire off all the ddc tasks, which will trigger the compilation if the data is not in the ddc
 					UE_LOGF(LogNiagara, Verbose, "Scheduling async get task for %ls", *CompileTask.AssetPath);
-					CompileTask.TaskHandle = GetDerivedDataCacheRef().GetAsynchronous(*CompileTask.DDCKey, CompileTask.AssetPath);
+					using namespace UE::DerivedData;
+					CompileTask.PendingCacheGet = MakeShared<FNiagaraPendingCacheGet>();
+					GetCache().GetValue({{{CompileTask.AssetPath}, ConvertLegacyCacheKey(CompileTask.DDCKey)}}, CompileTask.PendingCacheGet->Owner,
+						[Pending = CompileTask.PendingCacheGet.Get()](FCacheGetValueResponse&& Response)
+						{
+							if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+							{
+								const FCompressedBuffer& Data = Response.Value.GetData();
+								Pending->Data.SetNumUninitialized(IntCastChecked<int32>(Data.GetRawSize()));
+								if (!Data.TryDecompressTo(MakeMemoryView(Pending->Data)))
+								{
+									Pending->Data.Reset();
+								}
+							}
+						});
 				}
 			}
 		}

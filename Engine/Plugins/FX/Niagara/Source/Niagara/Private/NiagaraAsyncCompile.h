@@ -9,6 +9,7 @@
 
 class UNiagaraEmitter;
 class UNiagaraSystem;
+struct FNiagaraPendingCacheGet;
 
 USTRUCT()
 struct FEmitterCompiledScriptPair
@@ -71,7 +72,8 @@ public:
 	TOptional<FString> AlternateDDCKey;
 	FString AssetPath;
 	FString UniqueEmitterName;
-	uint32 TaskHandle = 0;
+	/** Pending cache get for DDCKey. Resetting it cancels the request and waits for it. */
+	TSharedPtr<FNiagaraPendingCacheGet> PendingCacheGet;
 
 	double StartTaskTime = 0;
 	double StartCompileTime = 0;

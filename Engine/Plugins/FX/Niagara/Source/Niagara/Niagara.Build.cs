@@ -53,12 +53,16 @@ public class Niagara : ModuleRules
 				"Shaders"
 			});
 
+        if (Target.bBuildWithEditorOnlyData)
+        {
+            PrivateDependencyModuleNames.Add("DerivedDataCache");
+        }
+
         if (Target.bBuildEditor == true)
         {
             PrivateDependencyModuleNames.AddRange(
                 new string[] {
                 "TargetPlatform",
-                "DerivedDataCache",
 				"EditorFramework",
                 "UnrealEd",
 				"SlateCore",
