@@ -25,7 +25,6 @@ void SVerseScopeGrantsList::Construct(const FArguments& InArgs)
 	using namespace UE::Editor::DataStorage;
 
 	Storage = InArgs._Storage;
-	check(Storage != nullptr);
 	VerseRow = InArgs._VerseRow;
 	Verb = InArgs._Verb;
 	WeakPrefab = InArgs._Prefab;
@@ -101,7 +100,7 @@ void SVerseScopeGrantsList::ReconcileEntriesWithStorage()
 {
 	using namespace UE::Editor::DataStorage;
 
-	if (!Storage->IsRowAvailable(VerseRow))
+	if (Storage == nullptr || !Storage->IsRowAvailable(VerseRow))
 	{
 		return;
 	}

@@ -2348,7 +2348,7 @@ void FEntityPrefabToolkit::PostInitAssetEditor()
 	}
 
 	// The Hierarchy Viewer was constructed in CreateWidgets() before the editing object is setup so resync its read-only state now that it's reliable
-	if (ensure(HierarchyViewer))
+	if (DataStorage && ensure(HierarchyViewer))
 	{
 		HierarchyViewer->SetReadOnly(!IsEditingEnabled());
 	}
@@ -2592,7 +2592,10 @@ void FEntityPrefabToolkit::CreateWidgets()
 		LevelEditor.OnComponentsEdited().AddRaw(this, &FEntityPrefabToolkit::OnComponentsEdited);
 	}
 	
-	CreateHierarchyViewer();
+	if (DataStorage)
+	{
+		CreateHierarchyViewer();
+	}
 }
 
 void FEntityPrefabToolkit::CreateEditorModeManager()
@@ -2886,7 +2889,7 @@ TSharedRef<SDockTab> FEntityPrefabToolkit::SpawnTab_Outliner(const FSpawnTabArgs
 			.UseDynamicInvalidation(true)
 			[
 #endif
-				HierarchyViewer->AsShared()
+				HierarchyViewer ? HierarchyViewer->AsShared() : SNullWidget::NullWidget
 #if UE_SLATE_WITH_DYNAMIC_INVALIDATION
 			]
 #endif
@@ -3471,7 +3474,10 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 	if (bSelectionDirty)
 	{
-		HierarchyViewer->ClearSelection();
+		if (HierarchyViewer)
+		{
+			HierarchyViewer->ClearSelection();
+		}
 
 		TArray<TWeakObjectPtr<verse::entity>> NewSelection = QuerySelectedEntities();
 
@@ -3491,23 +3497,26 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 
 		const ICompatibilityProvider* Compat = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
 
-		for (const TWeakObjectPtr<verse::entity>& Entity : NewSelection)
+		if (Compat && DataStorage && HierarchyViewer)
 		{
-			RowHandle Row = Compat->FindRowWithCompatibleObject(Entity.Get());
-
-			if (DataStorage->IsRowAvailable(Row))
+			for (const TWeakObjectPtr<verse::entity>& Entity : NewSelection)
 			{
-				HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
-				HierarchyViewer->ScrollIntoView(Row);
+				RowHandle Row = Compat->FindRowWithCompatibleObject(Entity.Get());
+
+				if (DataStorage->IsRowAvailable(Row))
+				{
+					HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
+					HierarchyViewer->ScrollIntoView(Row);
+				}
 			}
-		}
 
-		for (const TWeakObjectPtr<verse::component>& Component : NewComponentSelection)
-		{
-			const RowHandle Row = Compat->FindRowWithCompatibleObject(Component.Get());
-			if (DataStorage->IsRowAvailable(Row))
+			for (const TWeakObjectPtr<verse::component>& Component : NewComponentSelection)
 			{
-				HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
+				const RowHandle Row = Compat->FindRowWithCompatibleObject(Component.Get());
+				if (DataStorage->IsRowAvailable(Row))
+				{
+					HierarchyViewer->SetSelection(Row, true, ESelectInfo::Direct);
+				}
 			}
 		}
 
@@ -3519,6 +3528,10 @@ void FEntityPrefabToolkit::Tick(float DeltaTime)
 			}
 
 			const ICompatibilityProvider* const Compatibility = GetDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName);
+			if (!Compatibility || !DataStorage)
+			{
+				return false;
+			}
 			const RowHandle Row = Compatibility->FindRowWithCompatibleObjectExplicit(Component);
 			return DataStorage->HasColumns<FTypedElementSelectionColumn>(Row);
 		};

@@ -269,7 +269,7 @@ UE::EntityEditor::FClassAccessValidator UE::EntityEditor::FClassAccessValidator:
 
 	FClassAccessValidator Validator;
 	Validator.Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-	if (!ensureMsgf(InEditingScopeRow != FTedsRowHandle{}, TEXT("A class access check needs an editing scope to check Verse access from.")) || Validator.Storage == nullptr)
+	if (Validator.Storage == nullptr || !ensureMsgf(InEditingScopeRow != FTedsRowHandle{}, TEXT("A class access check needs an editing scope to check Verse access from.")))
 	{
 		return Validator;
 	}
