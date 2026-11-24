@@ -166,8 +166,8 @@ bool FTerminalTextInputMethodContext::GetTextBounds(const uint32 /*InBegin*/, co
 	// Cursor.Row is viewport-local at ScrollOffset 0; add ScrollOffset to match the paint transform.
 	const int32 CursorScreenRow = Owner->Buffer.Cursor.Row + Owner->ScrollOffset;
 	const int32 AnchorColumn = Owner->GetCompositionStartColumn();
-	const FVector2D AnchorLocal(AnchorColumn * Owner->CellWidth, CursorScreenRow * Owner->CellHeight);
-	OutPosition = CachedGeometry.LocalToAbsolute(AnchorLocal);
+	const FVector2f AnchorLocal(AnchorColumn * Owner->CellWidth, CursorScreenRow * Owner->CellHeight);
+	OutPosition = FVector2D(CachedGeometry.LocalToAbsolute(AnchorLocal));
 	// Cover the visible inline pre-edit so the candidate window does not overlap it; same fit as PaintComposition,
 	// which clips at the row edge and drops a wide codepoint that would straddle it.
 	const int32 AvailableCells = Owner->Buffer.GetColumns() - AnchorColumn;
@@ -184,7 +184,7 @@ bool FTerminalTextInputMethodContext::GetTextBounds(const uint32 /*InBegin*/, co
 void FTerminalTextInputMethodContext::GetScreenBounds(FVector2D& OutPosition, FVector2D& OutSize)
 {
 	OutPosition = FVector2D(CachedGeometry.GetAbsolutePosition());
-	OutSize = CachedGeometry.GetDrawSize();
+	OutSize = FVector2D(CachedGeometry.GetDrawSize());
 }
 
 TSharedPtr<FGenericWindow> FTerminalTextInputMethodContext::GetWindow()

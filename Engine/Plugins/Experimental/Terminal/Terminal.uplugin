@@ -5,7 +5,6 @@
 	"FriendlyName": "Terminal",
 	"Description": "Native Slate terminal emulator.",
 	"NoRedist": true,
-	"EditorOnly": true,
 	"CreatedBy": "",
 	"CreatedByURL": "",
 	"DocsURL": "",

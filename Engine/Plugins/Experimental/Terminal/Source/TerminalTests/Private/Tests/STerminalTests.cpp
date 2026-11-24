@@ -129,8 +129,9 @@ public:
 static const TSet<FKey> EmptyPressedButtons;
 
 /** Synthesize a mouse button event at a local pixel position. */
-static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPosition, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
+static FPointerEvent MakeMouseEvent(const FVector2D& ScreenPositionD, FKey Button = EKeys::LeftMouseButton, bool bShift = false, bool bAlt = false)
 {
+	const FVector2f ScreenPosition(ScreenPositionD);
 	FModifierKeysState Modifiers(bShift, bShift, false, false, bAlt, false, false, false, false);
 	return FPointerEvent(
 		0,
@@ -148,8 +149,8 @@ static FPointerEvent MakeWheelEvent(float WheelDelta, bool bCtrl = false)
 	FModifierKeysState Modifiers(false, false, bCtrl, bCtrl, false, false, false, false, false);
 	return FPointerEvent(
 		0,
-		FVector2D::ZeroVector,
-		FVector2D::ZeroVector,
+		FVector2f::ZeroVector,
+		FVector2f::ZeroVector,
 		EmptyPressedButtons,
 		EKeys::Invalid,
 		WheelDelta,
@@ -212,7 +213,7 @@ BEGIN_DEFINE_SPEC(FSTerminalSpec, "Terminal.STerminal",
 	{
 		const float Width = Terminal->ViewportColumns * Terminal->CellWidth;
 		const float Height = Terminal->ViewportRows * Terminal->CellHeight;
-		return FGeometry::MakeRoot(FVector2D(Width, Height), FSlateLayoutTransform(FVector2D::ZeroVector));
+		return FGeometry::MakeRoot(FVector2f(Width, Height), FSlateLayoutTransform(FVector2f::ZeroVector));
 	}
 
 	struct FCompositionPaint
@@ -225,14 +226,14 @@ BEGIN_DEFINE_SPEC(FSTerminalSpec, "Terminal.STerminal",
 	FCompositionPaint PaintCompositionForTest(bool bShowCursor = false)
 	{
 		const FGeometry Geometry = MakeGeometry();
-		Terminal->LastAllocatedSize = Geometry.GetLocalSize();
+		Terminal->LastAllocatedSize = FVector2D(Geometry.GetLocalSize());
 		Terminal->Parser.bCursorVisible = bShowCursor;
 		Terminal->Buffer.Cursor.bBlinkOn = true;
 		const TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(Geometry.GetLocalSize());
 		FSlateWindowElementList Elements(Window);
 		FHittestGrid HittestGrid;
-		const FPaintArgs PaintArgs(Terminal.Get(), HittestGrid, FVector2D::ZeroVector, FApp::GetCurrentTime(), FApp::GetDeltaTime());
-		const int32 ForegroundLayer = Terminal->OnPaint(PaintArgs, Geometry, FSlateRect(FVector2D::ZeroVector, Geometry.GetLocalSize()), Elements, 0, FWidgetStyle(), true);
+		const FPaintArgs PaintArgs(Terminal.Get(), HittestGrid, FVector2f::ZeroVector, FApp::GetCurrentTime(), FApp::GetDeltaTime());
+		const int32 ForegroundLayer = Terminal->OnPaint(PaintArgs, Geometry, FSlateRect(FVector2f::ZeroVector, Geometry.GetLocalSize()), Elements, 0, FWidgetStyle(), true);
 		const FSlateDrawElementMap& DrawElements = Elements.GetUncachedDrawElements();
 		FCompositionPaint Result;
 		for (const FSlateBoxElement& Element : DrawElements.Get<(uint8)EElementType::ET_Box>())
@@ -1059,8 +1060,8 @@ void FSTerminalSpec::Define()
 			Terminal->Buffer.Cursor.Column = 0;
 
 			const FGeometry Geometry = FGeometry::MakeRoot(
-				FVector2D(Terminal->ViewportColumns * Terminal->CellWidth, Terminal->ViewportRows * Terminal->CellHeight),
-				FSlateLayoutTransform(FVector2D::ZeroVector));
+				FVector2f(Terminal->ViewportColumns * Terminal->CellWidth, Terminal->ViewportRows * Terminal->CellHeight),
+				FSlateLayoutTransform(FVector2f::ZeroVector));
 
 			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Up, true));
 			Terminal->OnKeyDown(Geometry, MakeKeyEvent(EKeys::Up, true));
