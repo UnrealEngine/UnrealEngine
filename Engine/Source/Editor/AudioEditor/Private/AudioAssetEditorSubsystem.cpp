@@ -4,24 +4,138 @@
 
 #include "AssetImportTask.h"
 #include "AssetToolsModule.h"
+#include "AudioDevice.h"
 #include "AudioEditorScriptingUtils.h"
+#include "Editor.h"
 #include "EditorReimportHandler.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Factories/SoundFactory.h"
 #include "HAL/FileManager.h"
 #include "IAudioEndpoint.h"
+#include "Misc/Optional.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Sound/AudioSettings.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNode.h"
+#include "Sound/SoundNodeAttenuation.h"
+#include "Sound/SoundNodeWaveParam.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
+#include "SoundSubmixEditor.h"
+#include "SoundSubmixGraph/SoundSubmixGraph.h"
+#include "SoundSubmixGraph/SoundSubmixGraphNode.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioAssetEditorSubsystem)
 
 #define LOCTEXT_NAMESPACE "AudioAssetEditorSubsystem"
+
+namespace AudioAssetEditorSubsystemPrivate
+{
+	// The attenuation evaluation asserts on these instead of failing. The details panel can't produce them, but a script can.
+	static bool CheckCanEvaluateAttenuation(const TCHAR* FunctionName, const FSoundAttenuationSettings& Settings)
+	{
+		using namespace UE::Audio::EditorScripting;
+
+		if (Settings.AttenuationShape >= EAttenuationShape::Count)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("AttenuationShape %d is not an attenuation shape"), static_cast<int32>(Settings.AttenuationShape)));
+			return false;
+		}
+
+		if (Settings.DistanceAlgorithm >= EAttenuationDistanceModel::Count)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("DistanceAlgorithm %d is not an attenuation function"), static_cast<int32>(Settings.DistanceAlgorithm)));
+			return false;
+		}
+
+		// Written as the engine's own assert is, so NaN fails here too.
+		if (Settings.DistanceAlgorithm == EAttenuationDistanceModel::NaturalSound && !(Settings.dBAttenuationAtMax <= 0.0f))
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("dBAttenuationAtMax is %g; the Natural Sound attenuation function needs 0 or less"), Settings.dBAttenuationAtMax));
+			return false;
+		}
+
+		return true;
+	}
+
+	// Evaluate itself ignores bAttenuate, which playback honors.
+	static float GetGainAtLocation(const FSoundAttenuationSettings& Settings, const FTransform& SourceTransform, const FVector& ListenerLocation)
+	{
+		return Settings.bAttenuate ? Settings.Evaluate(SourceTransform, ListenerLocation) : 1.0f;
+	}
+
+	// Playback and USoundBase::GetMaxDistance read a cue's own settings as well as every Attenuation node's.
+	static bool CheckCanEvaluateSoundAttenuation(const TCHAR* FunctionName, const USoundBase& Sound)
+	{
+		TArray<const FSoundAttenuationSettings*> AllSettings = { Sound.GetAttenuationSettingsToApply() };
+		if (const USoundCue* SoundCue = Cast<USoundCue>(&Sound))
+		{
+			TArray<const USoundNodeAttenuation*> AttenuationNodes;
+			SoundCue->RecursiveFindAttenuation(SoundCue->FirstNode, AttenuationNodes);
+			for (const USoundNodeAttenuation* AttenuationNode : AttenuationNodes)
+			{
+				if (AttenuationNode)
+				{
+					AllSettings.Add(AttenuationNode->GetAttenuationSettingsToApply());
+				}
+			}
+		}
+
+		for (const FSoundAttenuationSettings* Settings : AllSettings)
+		{
+			if (Settings && !CheckCanEvaluateAttenuation(FunctionName, *Settings))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// The loudest gain of any path from Node down to a source, starting from GainAbove, or unset when no source is below
+	// Node. A source is a node that takes no inputs, such as a Wave Player, or a Wave Param, which plays a wave a parameter
+	// supplies at runtime and only falls back to its inputs without one. As in playback, each Attenuation node on a path
+	// multiplies in its own gain, and one with no settings passes the gain through.
+	static TOptional<float> GetLoudestPathGain(const USoundNode& Node, float GainAbove, const FTransform& SourceTransform, const FVector& ListenerLocation)
+	{
+		float Gain = GainAbove;
+		if (const USoundNodeAttenuation* AttenuationNode = Cast<USoundNodeAttenuation>(&Node))
+		{
+			if (const FSoundAttenuationSettings* Settings = AttenuationNode->GetAttenuationSettingsToApply())
+			{
+				Gain *= GetGainAtLocation(*Settings, SourceTransform, ListenerLocation);
+			}
+		}
+
+		TOptional<float> LoudestGain;
+		if (Node.GetMaxChildNodes() == 0 || Node.IsA<USoundNodeWaveParam>())
+		{
+			LoudestGain = Gain;
+		}
+
+		for (const USoundNode* ChildNode : Node.ChildNodes)
+		{
+			if (!ChildNode)
+			{
+				continue;
+			}
+
+			const TOptional<float> ChildGain = GetLoudestPathGain(*ChildNode, Gain, SourceTransform, ListenerLocation);
+			if (ChildGain.IsSet() && (!LoudestGain.IsSet() || ChildGain.GetValue() > LoudestGain.GetValue()))
+			{
+				LoudestGain = ChildGain;
+			}
+		}
+
+		return LoudestGain;
+	}
+}
 
 void UAudioAssetEditorSubsystem::SetSubmixParent(USoundSubmixBase* Submix, USoundSubmixBase* NewParent)
 {
@@ -150,6 +264,114 @@ void UAudioAssetEditorSubsystem::SetSubmixEndpointType(UEndpointSubmix* Submix, 
 	Submix->PostEditChangeProperty(ChangedEvent);
 }
 
+namespace UE::Audio::AudioAssetEditorSubsystem::Private
+{
+	// Ask the open editors for their graphs: a submix's SoundSubmixGraph can belong to a closed editor, or be replaced
+	// by another editor after a reparent. A graph can also show a submix from another tree, such as a dropped-in root.
+	TArray<USoundSubmixGraphNode*> FindOpenGraphNodes(USoundSubmixBase* Submix)
+	{
+		TArray<USoundSubmixGraphNode*> GraphNodes;
+		UAssetEditorSubsystem* AssetEditors = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+		if (!AssetEditors)
+		{
+			return GraphNodes;
+		}
+
+		const FName SubmixEditorName(TEXT("SoundSubmixEditor"));
+		for (UObject* EditedAsset : AssetEditors->GetAllEditedAssets())
+		{
+			if (!Cast<USoundSubmixBase>(EditedAsset))
+			{
+				continue;
+			}
+
+			for (IAssetEditorInstance* Editor : AssetEditors->FindEditorsForAsset(EditedAsset))
+			{
+				if (!Editor || Editor->GetEditorName() != SubmixEditorName)
+				{
+					continue;
+				}
+
+				const USoundSubmixGraph* Graph = Cast<USoundSubmixGraph>(static_cast<FSoundSubmixEditor*>(Editor)->GetGraph());
+				if (USoundSubmixGraphNode* GraphNode = Graph ? Graph->FindExistingNode(Submix) : nullptr)
+				{
+					GraphNodes.AddUnique(GraphNode);
+				}
+			}
+		}
+		return GraphNodes;
+	}
+}
+
+FAudioSubmixComment UAudioAssetEditorSubsystem::GetSubmixComment(USoundSubmixBase* Submix) const
+{
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixComment Comment;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixComment");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return Comment;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return Comment;
+	}
+
+	Comment.Text = Submix->Comment;
+	Comment.bVisible = Submix->bCommentBubbleVisible;
+	return Comment;
+}
+
+void UAudioAssetEditorSubsystem::SetSubmixComment(USoundSubmixBase* Submix, const FString& Text, bool bVisible)
+{
+	using namespace UE::Audio::AudioAssetEditorSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	const TCHAR* FunctionName = TEXT("SetSubmixComment");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return;
+	}
+
+	if (!CheckCanWriteAsset(FunctionName, Submix))
+	{
+		return;
+	}
+
+	const bool bShowBubble = bVisible && !Text.IsEmpty();
+	if (Submix->Comment.Equals(Text, ESearchCase::CaseSensitive) && Submix->bCommentBubbleVisible == bShowBubble)
+	{
+		return;
+	}
+
+	// Graph-only: the comment doesn't reach audio, so there's no change notification to send.
+	const FScopedTransaction Transaction(LOCTEXT("SetSubmixComment", "Comment Submix"));
+	Submix->Modify();
+	Submix->Comment = Text;
+	Submix->bCommentBubbleVisible = bShowBubble;
+
+	// A graph copies the comment only when it builds a node, so update open editors' nodes as well. A graph lives in its
+	// root's package, and the editor doesn't count graph edits as changes to save, so neither does this.
+	for (USoundSubmixGraphNode* GraphNode : FindOpenGraphNodes(Submix))
+	{
+		UPackage* GraphPackage = GraphNode->GetPackage();
+		const bool bWasDirty = GraphPackage->IsDirty();
+		GraphNode->Modify();
+		GraphNode->NodeComment = Text;
+		GraphNode->bCommentBubbleVisible = bShowBubble;
+		GraphNode->GetGraph()->NotifyGraphChanged();
+		if (!bWasDirty)
+		{
+			GraphPackage->SetDirtyFlag(false);
+		}
+	}
+}
+
 void UAudioAssetEditorSubsystem::SaveAudioSettings()
 {
 	UAudioSettings* Settings = GetMutableDefault<UAudioSettings>();
@@ -264,6 +486,79 @@ USoundWave* UAudioAssetEditorSubsystem::ImportSoundWave(
 	}
 	RaiseError(FunctionName, FString::Printf(TEXT("failed to import '%s'; the output log has details"), *Filename));
 	return nullptr;
+}
+
+float UAudioAssetEditorSubsystem::GetAttenuationGainAtLocation(const FSoundAttenuationSettings& Settings, const FTransform& SourceTransform, const FVector& ListenerLocation) const
+{
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	if (!CheckCanEvaluateAttenuation(TEXT("GetAttenuationGainAtLocation"), Settings))
+	{
+		return 0.0f;
+	}
+
+	return GetGainAtLocation(Settings, SourceTransform, ListenerLocation);
+}
+
+float UAudioAssetEditorSubsystem::GetAttenuationMaxDistance(const FSoundAttenuationSettings& Settings) const
+{
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	if (!CheckCanEvaluateAttenuation(TEXT("GetAttenuationMaxDistance"), Settings))
+	{
+		return 0.0f;
+	}
+
+	return Settings.bAttenuate ? Settings.GetMaxDimension() : static_cast<float>(FAudioDevice::GetMaxWorldDistance());
+}
+
+float UAudioAssetEditorSubsystem::GetSoundAttenuationGainAtLocation(const USoundBase* Sound, const FTransform& SourceTransform, const FVector& ListenerLocation) const
+{
+	using namespace UE::Audio::EditorScripting;
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	const TCHAR* FunctionName = TEXT("GetSoundAttenuationGainAtLocation");
+	if (!Sound)
+	{
+		RaiseError(FunctionName, TEXT("Sound must not be None"));
+		return 0.0f;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Sound) || !CheckCanEvaluateSoundAttenuation(FunctionName, *Sound))
+	{
+		return 0.0f;
+	}
+
+	const FSoundAttenuationSettings* SoundSettings = Sound->GetAttenuationSettingsToApply();
+	const float SoundGain = SoundSettings ? GetGainAtLocation(*SoundSettings, SourceTransform, ListenerLocation) : 1.0f;
+
+	const USoundCue* SoundCue = Cast<USoundCue>(Sound);
+	if (!SoundCue || !SoundCue->FirstNode)
+	{
+		return SoundGain;
+	}
+
+	return GetLoudestPathGain(*SoundCue->FirstNode, SoundGain, SourceTransform, ListenerLocation).Get(SoundGain);
+}
+
+float UAudioAssetEditorSubsystem::GetSoundMaxDistance(const USoundBase* Sound) const
+{
+	using namespace UE::Audio::EditorScripting;
+	using namespace AudioAssetEditorSubsystemPrivate;
+
+	const TCHAR* FunctionName = TEXT("GetSoundMaxDistance");
+	if (!Sound)
+	{
+		RaiseError(FunctionName, TEXT("Sound must not be None"));
+		return 0.0f;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Sound) || !CheckCanEvaluateSoundAttenuation(FunctionName, *Sound))
+	{
+		return 0.0f;
+	}
+
+	return Sound->GetMaxDistance();
 }
 
 #undef LOCTEXT_NAMESPACE

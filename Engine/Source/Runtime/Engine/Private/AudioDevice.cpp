@@ -2539,6 +2539,9 @@ void FAudioDevice::RemoveSoundMix(USoundMix* SoundMix)
 
 		ClearSoundMix(SoundMix);
 
+		// Overrides are keyed by raw pointer, so they must go before the address can be reused.
+		SoundMixClassEffectOverrides.Remove(SoundMix);
+
 		// Try setting to global default if base SoundMix has been cleared
 		if (BaseSoundMix == nullptr)
 		{
@@ -7332,6 +7335,16 @@ void FAudioDevice::UnregisterSoundClass(USoundClass* InSoundClass)
 
 		SoundClasses.Remove(InSoundClass);
 		DynamicSoundClassProperties.Remove(InSoundClass);
+
+		// Overrides are keyed by raw pointer, so they must go before the address can be reused.
+		for (auto It = SoundMixClassEffectOverrides.CreateIterator(); It; ++It)
+		{
+			It.Value().Remove(InSoundClass);
+			if (It.Value().IsEmpty())
+			{
+				It.RemoveCurrent();
+			}
+		}
 	}
 }
 

@@ -76,7 +76,8 @@ namespace Metasound
 			const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
 			UObject& GetMetaSoundChecked() const;
 			bool IsBuilderValid() const;
-			void RebuildImplemented();
+			// RemovingPageID: page mid-removal, still in the document but not listed.
+			void RebuildImplemented(const FGuid* RemovingPageID = nullptr);
 			void RefreshView();
 			void UpdateItemNames();
 

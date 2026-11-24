@@ -215,6 +215,20 @@ public:
 	/** Updates all active audio devices */
 	ENGINE_API void UpdateActiveAudioDevices(bool bGameTicking);
 
+	/**
+	 * Sets whether UpdateActiveAudioDevices, which the engine runs every tick, updates the device. Every device starts
+	 * out updated. A device left out isn't updated by the manager at all, so whoever holds it decides when it updates.
+	 * Ignored while au.AllowDevicesNotUpdatedByManager is 0. Game thread only.
+	 */
+	ENGINE_API void SetDeviceUpdatedByManager(Audio::FDeviceId InDeviceID, bool bInUpdatedByManager);
+
+	/**
+	 * Returns whether UpdateActiveAudioDevices updates the device: true unless it was left out with
+	 * SetDeviceUpdatedByManager, and true for every device while au.AllowDevicesNotUpdatedByManager is 0. False for an
+	 * unknown device.
+	 */
+	ENGINE_API bool IsDeviceUpdatedByManager(Audio::FDeviceId InDeviceID) const;
+
 	/** Iterates over all managed audio devices */
 	ENGINE_API void IterateOverAllDevices(TUniqueFunction<void(Audio::FDeviceId, FAudioDevice*)> ForEachDevice);
 	ENGINE_API void IterateOverAllDevices(TUniqueFunction<void(Audio::FDeviceId, const FAudioDevice*)> ForEachDevice) const;
@@ -381,7 +395,7 @@ private:
 	ENGINE_API void RegisterAudioInfoFactories();
 
 	/**
-	 * Queries if the device manager is initalized.
+	 * Queries if the device manager is initialized.
 	 * @return true if initialized, false otherwise.
 	 */
 	bool IsInitialized() const { return InitPhase == EInitPhase::Initialized; }	
@@ -396,7 +410,7 @@ private:
 	ENGINE_API bool PreInitializeManager();
 
 	/**
-	 * Initalizes the Manager.
+	 * Initializes the Manager.
 	 * NOTE: If PreInitializeManager has not been called already, a PreInitializeManager call is made first.
 	 * @return True if success, false otherwise
 	 */
@@ -471,6 +485,13 @@ private:
 	*/
 	TMap<Audio::FDeviceId, FAudioDeviceContainer> Devices;
 	mutable FCriticalSection DeviceMapCriticalSection;
+
+	/**
+	 * The devices UpdateActiveAudioDevices updates: every device in Devices except the ones left out with
+	 * SetDeviceUpdatedByManager. Kept in step with Devices wherever a device is added or removed, under
+	 * DeviceMapCriticalSection. The order isn't meaningful.
+	 */
+	TArray<Audio::FDeviceId> DevicesToUpdate;
 
 	/* Counter used by GetNewDeviceID() to generate a unique ID for a given audio device. */
 	uint32 DeviceIDCounter;

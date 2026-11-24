@@ -924,8 +924,11 @@ namespace Metasound::Engine
 	{
 		checkf(Args.Builder, TEXT("Builder must be supplied via document configurator arguments"));
 
+		// Transient builders are registered too, but FindOrBeginBuilding only accepts assets.
 		UObject& MetaSoundObject = Args.Builder->CastDocumentObjectChecked<UObject>();
-		Builder.Reset(&FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject));
+		const FDocumentBuilderRegistry& Registry = FDocumentBuilderRegistry::GetChecked();
+		UMetaSoundBuilderBase* ExistingBuilder = Registry.FindBuilderObject(&MetaSoundObject);
+		Builder.Reset(ExistingBuilder ? ExistingBuilder : &Registry.FindOrBeginBuilding(MetaSoundObject));
 
 		checkf(Args.Builder == &Builder->GetConstBuilder(), TEXT("Builder provided in arguments differs from that registered with the DocumentBuilderRegistry."));
 

@@ -15,11 +15,14 @@ FWaveformEditorSequenceDataProvider::FWaveformEditorSequenceDataProvider(TObject
 {
 	GenerateLayersChain();	
 
-	if (!SoundWaveToRender->GetImportedSoundWaveData(ImportedRawPCMData, ImportedSampleRate, ImportedNumChannels))
+	if (!SoundWaveToRender->GetImportedSoundWaveData(ImportedRawPCMData, ImportedSampleRate, ImportedChannelOrder))
 	{
+		ImportedChannelOrder.Reset();
+		ImportedNumChannels = 0;
 		UE_LOGF(LogAudio, Warning, "Failed to get transformations render data for: %ls", *SoundWaveToRender->GetPathName());
 		return;
 	}
+	ImportedNumChannels = static_cast<uint16>(ImportedChannelOrder.Num());
 }
 
 FFixedSampledSequenceView FWaveformEditorSequenceDataProvider::RequestSequenceView(const TRange<double> DataRatioRange)

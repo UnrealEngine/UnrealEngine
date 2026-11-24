@@ -79,6 +79,13 @@ struct FAudioActiveSoundMix
 	// How much of the mix is applied: 0 during its initial delay, rising to 1 over its fade-in and falling back over its fade-out.
 	UPROPERTY(meta = (PythonReadOnly))
 	float FadeAmount = 0.0f;
+
+	// Whether this is the device's current EQ mix, of which there is at most one. A newly pushed mix takes over if its EQ
+	// Priority is higher, and a mix gives it up once it starts fading out. One with Apply EQ off can still be it, and applies flat
+	// EQ. The EQ is only heard through the legacy EQ submix, which au.DisableSubmixEffectEQ 1 (the default) turns off, and only
+	// on Sound Classes with Apply Effects.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsCurrentEQMix = false;
 };
 
 // A Sound Class override set with GameplayStatics.set_sound_mix_class_override. Read it to inspect or migrate a legacy
@@ -181,6 +188,82 @@ struct FAudioListenerFocusScales
 
 	UPROPERTY(meta = (PythonReadOnly))
 	float NonFocusPriorityScale = 1.0f;
+};
+
+// An Audio Component's bus sends and output-to-bus-only override, as GetAudioComponentBusRouting reports them.
+USTRUCT(meta = (PythonType))
+struct FAudioComponentBusRouting
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PreEffectBusSends;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PostEffectBusSends;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	TArray<FSoundSourceBusSendInfo> PostAttenuationBusSends;
+
+	// Whether AudioComponent.set_output_to_bus_only overrides the sound's own routing.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bOutputToBusOnlyOverridden = false;
+
+	// The override's value, false when not overridden. True turns off the sound's base submix output and Submix Sends; false
+	// forces them on. Attenuation submix sends and reverb or spatialization plugin sends still play either way, HRTF with an
+	// external send never uses the base submix, and editor preview sounds ignore the override.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bOutputToBusOnly = false;
+
+	// Whether a set_output_to_bus_only(True) has forced the bus sends on whatever the sound's Enable Bus Sends says. A later
+	// False doesn't undo it.
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bBusSendsForcedOn = false;
+};
+
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixAnalysisState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsEnvelopeFollowing = false;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	bool bIsSpectrumAnalyzing = false;
+
+	// The rest are the settings the analysis is running with, and are left at their defaults while it isn't.
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTSize FFTSize = EFFTSize::DefaultSize;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTPeakInterpolationMethod InterpolationMethod = EFFTPeakInterpolationMethod::Linear;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EFFTWindowType WindowType = EFFTWindowType::Hann;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float HopSize = 0.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	EAudioSpectrumType SpectrumType = EAudioSpectrumType::MagnitudeSpectrum;
+};
+
+// The linear gains SoundSubmix.set_submix_output_volume, set_submix_wet_level and set_submix_dry_level apply. They multiply
+// with the submix's own Output, Wet and Dry Levels and any modulation, so they aren't its overall levels.
+USTRUCT(meta = (PythonType))
+struct FAudioSubmixLevels
+{
+	GENERATED_BODY()
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float OutputVolume = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float WetLevel = 1.0f;
+
+	UPROPERTY(meta = (PythonReadOnly))
+	float DryLevel = 1.0f;
 };
 
 // Read-back of what the running audio engine is doing, for scripts to verify their own changes, plus the editor's own
@@ -372,6 +455,29 @@ public:
 	// ignore it. Raises outside 0 to 1.
 	UFUNCTION(meta = (PythonCallable), Category = "Audio|Editor")
 	UE_API void SetRealTimeAudioVolume(float Volume);
+
+	// The bus sends set up for AudioComponent: its sound's own, with the AudioComponent.set_source_bus_send_* and
+	// set_audio_bus_send_* levels replacing a send to the same bus or added after them, plus any set_output_to_bus_only
+	// override. While it isn't playing, what its next play would start with, not counting sends added as the sound starts
+	// (Audio Mutators, say). Whether the sends apply is up to the sound's Enable Bus Sends setting or bBusSendsForcedOn.
+	// Sends to buses the user can't open are left out, and with several sounds playing at once it reports one of them.
+	// Raises like GetActiveSoundMixes, off the game thread, and if it's playing but its sound hasn't reached the audio device.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Bus")
+	UE_API FAudioComponentBusRouting GetAudioComponentBusRouting(const UAudioComponent* AudioComponent) const;
+
+	// Whether Submix is envelope following and spectrum analysing on the audio device of WorldContextObject's world, and the
+	// spectrum analysis settings. Envelope following counts every start until it's stopped as often, and Audio Insights starts
+	// it on every submix to meter them. Spectrum analysis isn't counted: a second start replaces the settings, and any stop
+	// ends it for every caller. Envelope attack and release times aren't included. Raises like GetSubmixEffectChain.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Analysis")
+	UE_API FAudioSubmixAnalysisState GetSubmixAnalysisState(const UObject* WorldContextObject, USoundSubmix* Submix) const;
+
+	// The gains last set on Submix through set_submix_output_volume, set_submix_wet_level and set_submix_dry_level for the
+	// audio device of WorldContextObject's world, clamped to 0..1 as playback applies them; 1 for any not set since Submix was
+	// last registered there. These are the requested gains: the device applies them a few milliseconds later. Gains set from
+	// C++ straight through the audio device aren't seen. Raises like GetSubmixEffectChain.
+	UFUNCTION(meta = (PythonCallable), Category = "Audio|Submix")
+	UE_API FAudioSubmixLevels GetSubmixLevels(const UObject* WorldContextObject, USoundSubmix* Submix) const;
 };
 
 #undef UE_API

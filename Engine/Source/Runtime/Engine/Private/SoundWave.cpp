@@ -2854,6 +2854,15 @@ void USoundWave::BeginDestroy()
 			ResolveTask.Wait();
 		}
 	}
+
+	// The streamed audio cache (CachePlatformData's async task) also reads this wave's bulkdata, through a
+	// compressed audio DDC request that only its Finalize waits for, so the request can outlive the task. The
+	// cache lives in the shared FSoundWaveData, which can outlive this wave, so finish it here, before the
+	// bulkdata and its critical section are destroyed (by GC, or by an import that recreates the wave in place).
+	if (GetWorkingSoundWaveData()->RunningPlatformData.IsCompiling())
+	{
+		GetWorkingSoundWaveData()->RunningPlatformData.FinishCache();
+	}
 #endif
 
 	{
@@ -2961,12 +2970,22 @@ bool USoundWave::InitAudioResource(FName Format)
 
 #else
 			InitAudioResource(*Bulk);
-			check(GetWorkingSoundWaveData()->ResourceSize > 0);
+			// A zero resource size is valid if the load failed (flagged via SetError above); the assert only
+			// catches an unexpected no-data bug, and is compiled out in Test/Shipping.
+			check(GetWorkingSoundWaveData()->ResourceSize > 0 || HasError());
 #endif
 		}
 		else
 		{
 			UE_LOGF(LogAudio, Warning, "Soundwave: %ls doesn't have compressed data! Format = %ls", *GetName(), *WriteToString<64>(Format));
+#if !WITH_EDITOR
+			// A wave whose source didn't parse cooks with no audio. Flag it so playback rejects it, rather than the proxy's assert
+			// treating it as a no-data bug. Servers and templates never hold compressed data, so they're left alone.
+			if (!IsTemplate() && !IsRunningDedicatedServer())
+			{
+				SetError(TEXT("No compressed data for this format"));
+			}
+#endif
 		}
 	}
 
@@ -5551,11 +5570,11 @@ void FSoundWaveProxy::InitializeFromWave(USoundWave& InWave)
 		UE_LOG(LogAudio, Warning, TEXT("FSoundWaveProxy failed to InitAudioResource: %s, format %s"), *InWave.GetName(), *WriteToString<64>(InWave.GetRuntimeFormat()));
 	}
 
-	// We must either be able to stream data, or have the data already.
-	
 	bool bHasResourceData = InWave.GetResourceSize() > 0;
 
-	check(bIsStreaming || bHasResourceData);
+	// No resource data on a non-streaming wave means the load failed (flagged via SetError) or an
+	// unexpected no-data bug; the assert catches the latter and is compiled out in Test/Shipping.
+	check(bIsStreaming || bHasResourceData || InWave.HasError());
 	if (!bIsStreaming && !bHasResourceData)
 	{
 		UE_LOGF(LogAudio, Warning, "FSoundWaveProxy doesn't have audio data! bIsStreaming = %d, bHasResourceData = %d, Sound = %ls", bIsStreaming, bHasResourceData, *InWave.GetName());
@@ -5953,7 +5972,8 @@ TFuture<FSharedBuffer> USoundWave::FEditorAudioBulkData::GetPayload(const EPaylo
 	{
 		if (!WaveInfo.ReadWaveInfo((const uint8*)MutablePayload.GetData(), MutablePayload.GetSize())) 
 		{
-			UE_LOGF(LogAudio, Error, "Sound wave payload in asset %ls failed to parse as a wave!", *SoundWave->GetName());
+			// The cook falls back to no audio for this wave.
+			UE_LOGF(LogAudio, Warning, "Sound wave payload in asset %ls failed to parse as a wave! The sound will be silent.", *SoundWave->GetName());
 		}
 		else if (*WaveInfo.pFormatTag == FWaveModInfo::WAVE_INFO_FORMAT_OODLE_WAVE)
 		{
