@@ -1895,21 +1895,40 @@ protected:
 	UE_API void UpdateTagMapSingle_Internal(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 	UE_API void UpdateTagMap_Internal(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
 
-	/** Re-entrancy depth counter for UpdateTagMap_Internal. When > 0, nested calls are deferred. */
+private:
+	/** Implementations behind UpdateTagMap(Single)_Internal: _Deferred is the re-entrancy-safe path; _Legacy is the pre-CL 53060761 inline path (AbilitySystem.TagMap.UseLegacyInlineCallbacks). */
+	void UpdateTagMapSingle_Internal_Deferred(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMapSingle_Internal_Legacy(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMap_Internal_Deferred(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void UpdateTagMap_Internal_Legacy(const FGameplayTagContainer& Container, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+
+	/** Iris-fallback replicated-tag-map helpers shared by the deferred and legacy paths. */
+	bool ShouldMirrorTagsToReplicatedMaps() const;
+	void ApplyReplicatedTagMapDelta(const FGameplayTag& Tag, int32 CountDelta, EGameplayTagReplicationState TagRepState);
+	void RemoveTagFromReplicatedMaps(const FGameplayTag& Tag);
+	void ClearTagFromReplicatedMaps(const FGameplayTag& Tag);
+	void MarkReplicatedTagCountContainerDirtyForIris();
+
+	/** Latches the legacy-vs-deferred mode at the outermost call so a mid-operation cvar flip can't mix paths. */
+	bool LatchTagMapLegacyMode();
+
+	/** Tag-map update scope depth. Tag data is mutated immediately at any depth; gathered callbacks fire when this returns to 0. */
 	int32 TagMapUpdateDepth = 0;
 
-	struct FDeferredTagMapUpdate
-	{
-		/** Copy of the input tag container — must be copied because the const reference
-		 *  passed to UpdateTagMap_Internal may point to data on an object that is modified
-		 *  or destroyed before the deferred call is drained. This is the INPUT (tags to
-		 *  apply), not the tag map being mutated. */
-		FGameplayTagContainer Container;
-		int32 CountDelta;
-		EGameplayTagReplicationState TagRepState;
-	};
+	/** Captured value of AbilitySystem.TagMap.UseLegacyInlineCallbacks for the current outermost operation. */
+	bool bTagMapUseLegacyInline = false;
 
-	TArray<FDeferredTagMapUpdate> DeferredTagMapUpdates;
+	/** True while draining PendingTagCallbacks, so re-entrant updates queue instead of starting a nested flush. */
+	bool bFlushingTagCallbacks = false;
+
+	/** Tag change delegates + OnTagUpdated notifications gathered during mutation; fired after the outermost scope. */
+	TArray<FDeferredTagChangeDelegate> PendingTagCallbacks;
+
+	/** Drains PendingTagCallbacks. Called by FScopedTagMapUpdateLock when the outermost scope exits. */
+	void FlushPendingTagCallbacks();
+
+	/** Queues OnTagUpdated for deferred dispatch (weak, so it is skipped if this component is torn down mid-flush). */
+	void QueueDeferredOnTagUpdated(const FGameplayTag& Tag, bool bTagExists);
 
 	friend struct FScopedTagMapUpdateLock;
 	friend struct FActiveGameplayEffect;
@@ -2016,10 +2035,10 @@ protected:
 
 /**
  *	FScopedTagMapUpdateLock
- *	Provides a mechanism for locking the tag map update while invoking callbacks into gamecode.
- *	Tag change delegates can trigger nested UpdateTagMap_Internal calls that reallocate the
- *	tag map while the outer call still iterates the old buffer. This scope lock defers nested
- *	calls until after the outermost scope exits.
+ *	Tag data is mutated immediately even when nested, but tag change delegates (which can re-enter
+ *	UpdateTagMap) are gathered and only fired once the outermost scope exits. This keeps observers
+ *	from seeing stale tag state mid-update while still preventing a delegate from reallocating a tag
+ *	map an outer scope is iterating.
  */
 struct FScopedTagMapUpdateLock
 {
