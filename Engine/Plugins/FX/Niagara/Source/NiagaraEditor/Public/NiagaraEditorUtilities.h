@@ -483,9 +483,9 @@ namespace FNiagaraEditorUtilities
 	{
 		NIAGARAEDITOR_API void AddUserParameterToSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter);
 
-		NIAGARAEDITOR_API void RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter);
+		NIAGARAEDITOR_API bool RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact = true);
 
-		NIAGARAEDITOR_API void RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter);
+		NIAGARAEDITOR_API bool RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, bool bShouldTransact = true);
 
 		NIAGARAEDITOR_API void GetUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableWithOffset& UserParameterWithOffset, FNiagaraVariant& OutDefault);
 
@@ -513,8 +513,8 @@ namespace FNiagaraEditorUtilities
 		NIAGARAEDITOR_API const UNiagaraScriptVariable* FindScriptVariableForUserParameter(const FGuid& UserParameterGuid, const UNiagaraSystem& System);
 		NIAGARAEDITOR_API const UNiagaraScriptVariable* FindScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, const UNiagaraSystem& System);
 		
-		void ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config);
-		void DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config);
+		void ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config, bool bShouldTransact = true);
+		void DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config, bool bShouldTransact = true);
 	}
 
 	namespace Preview

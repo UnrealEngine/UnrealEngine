@@ -2876,7 +2876,7 @@ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScrip
 	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameter, System);
  }
 
-void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config)
+void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config, bool bShouldTransact)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
 	using namespace NiagaraEditorUtilitiesPrivate;
@@ -2922,11 +2922,11 @@ void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSh
 
 	for (UNiagaraGraph* Graph : GraphsToRename)
 	{
-		Graph->RenameParameter(OldUserParameter, NewUserParameter.GetName());
+		Graph->RenameParameter(OldUserParameter, NewUserParameter.GetName(), false, nullptr, false, bShouldTransact);
 	}
 }
 
-void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config)
+void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable UserParameterToDelete, const FNiagaraActionScopeConfig& Config, bool bShouldTransact)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
 	using namespace NiagaraEditorUtilitiesPrivate;
@@ -2972,14 +2972,14 @@ void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSha
 	{
 		if(LinkedStackFunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Linked && LinkedStackFunctionInput->GetLinkedParameterValue() == UserParameterToDelete)
 		{
-			LinkedStackFunctionInput->Reset();
+			LinkedStackFunctionInput->Reset(bShouldTransact);
 				
 			if(LinkedStackFunctionInput->GetInputType().IsDataInterface())
 			{
 				UNiagaraDataInterface* CurrentUserDataInterface = SystemViewModel->GetSystem().GetExposedParameters().GetDataInterface(UserParameterToDelete);
 				if(CurrentUserDataInterface->GetClass() == LinkedStackFunctionInput->GetInputType().GetClass())
 				{
-					LinkedStackFunctionInput->SetDataInterfaceValue(CurrentUserDataInterface->GetClass());
+					LinkedStackFunctionInput->SetDataInterfaceValue(CurrentUserDataInterface->GetClass(), bShouldTransact);
 				}
 			}
 			else if (LinkedStackFunctionInput->GetInputType().IsUObject() == false)
@@ -2993,7 +2993,7 @@ void FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(TSha
 					if(Memory)
 					{
 						FMemory::Memcpy(LocalValue.GetMutableMemory(), Memory, LocalValueStruct->GetStructureSize());
-						LinkedStackFunctionInput->SetLocalValue(LocalValue);
+						LinkedStackFunctionInput->SetLocalValue(LocalValue, bShouldTransact);
 					}
 				}
 			}
@@ -5396,24 +5396,24 @@ void FNiagaraEditorUtilities::UserParameters::AddUserParameterToSystem(UNiagaraS
 	SystemViewModel->AddParameter(UserParameter);
 }
 
-void FNiagaraEditorUtilities::UserParameters::RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+bool FNiagaraEditorUtilities::UserParameters::RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact)
 {
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
 	if (SystemViewModel.IsValid() == false)
 	{
 		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
 	}
-	SystemViewModel->DeleteParameter(UserParameter);
+	return SystemViewModel->DeleteParameter(UserParameter, bShouldTransact);
 }
 
-void FNiagaraEditorUtilities::UserParameters::RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter)
+bool FNiagaraEditorUtilities::UserParameters::RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter, bool bShouldTransact)
 {
 	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
 	if (SystemViewModel.IsValid() == false)
 	{
 		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
 	}
-	SystemViewModel->RenameParameter(OldParameter, NewParameter.GetName(), ENiagaraGetGraphParameterReferencesMode::AllGraphs);
+	return SystemViewModel->RenameParameter(OldParameter, NewParameter.GetName(), ENiagaraGetGraphParameterReferencesMode::AllGraphs, bShouldTransact);
 }
 
 void FNiagaraEditorUtilities::UserParameters::GetUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableWithOffset& UserParameterWithOffset, FNiagaraVariant& OutDefault)

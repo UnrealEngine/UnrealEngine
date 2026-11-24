@@ -1534,14 +1534,14 @@ void FNiagaraSystemViewModel::AddParameter(const FNiagaraVariableBase& InUserPar
 	UE::Niagara::AssetOperations::AddUserParameter(*System, InUserParameter);
 }
 
-bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode)
+bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode, bool bShouldTransact)
 {
 	if (bIsReadOnly)
 	{
 		return false;
 	}
 
-	FScopedTransaction RenameParameterTransaction(LOCTEXT("RenameParameter", "Rename parameter"));
+	FScopedTransaction RenameParameterTransaction(LOCTEXT("RenameParameter", "Rename parameter"), bShouldTransact);
 
 	System->Modify();
 
@@ -1573,7 +1573,7 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 		FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config;
 		Config.bIncludeSystem = true;
 		Config.bIncludeEmitters = true;
-		FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), TargetParameter, NewVariable, Config);
+		FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(AsShared(), TargetParameter, NewVariable, Config, false);
 		
 		bExposedParametersRename = true;
 	}
@@ -1598,7 +1598,7 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 				{
 					if (ReferenceGetNode->Pins.ContainsByPredicate([&ParameterReference](UEdGraphPin* Pin) { return Pin->PersistentGuid == ParameterReference.Key; }))
 					{
-						ReferenceGetNode->GetNiagaraGraph()->RenameParameter(TargetParameter, NewName, true);
+						ReferenceGetNode->GetNiagaraGraph()->RenameParameter(TargetParameter, NewName, true, nullptr, false, false);
 					}
 				}
 			}
@@ -1648,14 +1648,14 @@ bool FNiagaraSystemViewModel::RenameParameter(const FNiagaraVariable TargetParam
 	return false;
 }
 
-bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Parameter)
+bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Parameter, bool bShouldTransact)
 {
 	if (bIsReadOnly)
 	{
 		return false;
 	}
 
-	FScopedTransaction RenameParameterTransaction(LOCTEXT("DeleteParameter", "Delete parameter"));
+	FScopedTransaction RenameParameterTransaction(LOCTEXT("DeleteParameter", "Delete parameter"), bShouldTransact);
 
 	System->Modify();
 
@@ -1665,7 +1665,7 @@ bool FNiagaraSystemViewModel::DeleteParameter(const FNiagaraVariableBase Paramet
 		FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config;
 		Config.bIncludeSystem = true;
 		Config.bIncludeEmitters = true;
-		FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(AsShared(), Parameter, Config);
+		FNiagaraEditorUtilities::UserParameters::DeleteUserParameterReferences(AsShared(), Parameter, Config, false);
 		
 		System->GetExposedParameters().RemoveParameter(Parameter);
 	}

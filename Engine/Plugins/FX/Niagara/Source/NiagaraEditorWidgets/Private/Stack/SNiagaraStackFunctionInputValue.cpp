@@ -1105,7 +1105,7 @@ TSharedRef<SWidget> SNiagaraStackFunctionInputValue::OnGetCompactActionMenu()
 			LOCTEXT("ResetToDefaultMenuEntryToolTip", "Reset this input to the value defined in the script."),
 			FSlateIcon(),
 			FUIAction(
-				FExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::Reset),
+				FExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::Reset, true),
 				FCanExecuteAction::CreateUObject(FunctionInput, &UNiagaraStackFunctionInput::CanReset)));
 		if (FunctionInput->HasBaseEmitter())
 		{

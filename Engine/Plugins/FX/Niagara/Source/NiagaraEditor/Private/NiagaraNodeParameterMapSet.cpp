@@ -159,7 +159,7 @@ bool UNiagaraNodeParameterMapSet::CancelEditablePinName(const FText& InName, UEd
 	return true;
 }
 
-bool UNiagaraNodeParameterMapSet::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents)
+bool UNiagaraNodeParameterMapSet::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents, bool bShouldTransact)
 {
 	if (InGraphPinObj == PinPendingRename)
 	{
@@ -178,7 +178,7 @@ bool UNiagaraNodeParameterMapSet::CommitEditablePinName(const FText& InName, UEd
 			return true;
 		}
 
-		FScopedTransaction AddNewPinTransaction(LOCTEXT("Rename Pin", "Renamed pin"));
+		FScopedTransaction RenamePinTransaction(LOCTEXT("Rename Pin", "Renamed pin"), bShouldTransact);
 		Modify();
 		InGraphPinObj->Modify();
 

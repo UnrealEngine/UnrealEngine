@@ -525,9 +525,9 @@ public:
 	void AddParameter(const FNiagaraVariableBase& InUserParameter);
 
 	/** Rename a parameter within the RenameScope and update associated tracking metadata such as Parameter Definition synchronization. */
-	bool RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode);
+	bool RenameParameter(const FNiagaraVariable TargetParameter, const FName NewName, ENiagaraGetGraphParameterReferencesMode RenameScopeMode, bool bShouldTransact = true);
 
-	bool DeleteParameter(const FNiagaraVariableBase Parameter);
+	bool DeleteParameter(const FNiagaraVariableBase Parameter, bool bShouldTransact = true);
 
 	bool SetParameterDefaultValue(const FNiagaraVariableBase& InUserParameter, const FNiagaraVariant& InDefaultValue);
 

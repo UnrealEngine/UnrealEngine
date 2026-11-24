@@ -1716,7 +1716,7 @@ const FNiagaraVariableBase& UNiagaraStackFunctionInput::GetLinkedParameterValue(
 	return InputValues.LinkedParameter;
 }
 
-void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableBase& InParameter)
+void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableBase& InParameter, bool bShouldTransact)
 {
 	if (InParameter == InputValues.LinkedParameter)
 	{
@@ -1724,7 +1724,7 @@ void UNiagaraStackFunctionInput::SetLinkedParameterValue(const FNiagaraVariableB
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateLinkedInputValue", "Update linked input value")));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateLinkedInputValue", "Update linked input value")), bShouldTransact);
 	RemoveOverridePin();
 
 	if (IsRapidIterationCandidate())
@@ -2332,7 +2332,7 @@ bool UNiagaraStackFunctionInput::IsRapidIterationCandidate() const
 	return !IsStaticParameter() && FNiagaraStackGraphUtilities::IsRapidIterationType(InputType) && DefaultInputValues.Mode == EValueMode::Local;
 }
 
-void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue)
+void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue, bool bShouldTransact)
 {
 	checkf(InLocalValue.GetScriptStruct() == InputType.GetStruct(), TEXT("Can not set an input to an unrelated type."));
 
@@ -2343,7 +2343,7 @@ void UNiagaraStackFunctionInput::SetLocalValue(FConstStructView InLocalValue)
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalValue", "Update input local value")));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalValue", "Update input local value")), bShouldTransact);
 	bool bGraphWillNeedRelayout = false;
 	UEdGraphPin* OverridePin = GetOverridePin();
 
@@ -2471,7 +2471,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValueExternal(TSubclassOf<UNiag
 	}
 }
 
-void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType)
+void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, bool bShouldTransact)
 {
 	checkf(InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type."));
 
@@ -2482,7 +2482,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataI
 	}
 
 	TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
-	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value")));
+	FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value")), bShouldTransact);
 	bool bGraphWillNeedRelayout = false;
 	UEdGraphPin* OverridePin = GetOverridePin();
 
@@ -2592,7 +2592,7 @@ bool UNiagaraStackFunctionInput::RemoveRapidIterationParametersForAffectedScript
 	return true;
 }
 
-void UNiagaraStackFunctionInput::Reset()
+void UNiagaraStackFunctionInput::Reset(bool bShouldTransact)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL(UNiagaraStackFunctionInput::Reset, NiagaraChannel);
 
@@ -2602,32 +2602,32 @@ void UNiagaraStackFunctionInput::Reset()
 		bool bBroadcastUObjectChanged = false;
 		if (DefaultInputValues.Mode == EValueMode::Data)
 		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectTransaction", "Reset the inputs data interface object to default")));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectTransaction", "Reset the inputs data interface object to default")), bShouldTransact);
 			RemoveOverridePin();
 			PlaceholderDataInterfaceHandle.Reset();
 			bBroadcastDataObjectChanged = true;
 		}
 		else if (DefaultInputValues.Mode == EValueMode::ObjectAsset)
 		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectAssetTransaction", "Reset the inputs object to default")));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputObjectAssetTransaction", "Reset the inputs object to default")), bShouldTransact);
 			RemoveOverridePin();
 			bBroadcastUObjectChanged = true;
 		}
 		else if (DefaultInputValues.Mode == EValueMode::Linked)
 		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLinkedValueTransaction", "Reset the input to its default linked value")));
-			SetLinkedParameterValue(DefaultInputValues.LinkedParameter);
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLinkedValueTransaction", "Reset the input to its default linked value")), bShouldTransact);
+			SetLinkedParameterValue(DefaultInputValues.LinkedParameter, false);
 		}
 		else if (DefaultInputValues.Mode == EValueMode::Local)
 		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value")));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputLocalValueTransaction", "Reset the input to its default local value")), bShouldTransact);
 			const FConstSharedStruct DefaultValue = DefaultInputValues.LocalStruct;
-			SetLocalValue(FConstStructView(DefaultValue));
+			SetLocalValue(FConstStructView(DefaultValue), false);
 		}
 		else if (DefaultInputValues.Mode == EValueMode::DefaultFunction ||
 			DefaultInputValues.Mode == EValueMode::UnsupportedDefault)
 		{
-			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputValueTransaction", "Reset the input to its default value")));
+			FScopedTransaction ScopedTransaction(MakeTransactionText(LOCTEXT("ResetInputValueTransaction", "Reset the input to its default value")), bShouldTransact);
 			RemoveOverridePin();
 		}
 		else

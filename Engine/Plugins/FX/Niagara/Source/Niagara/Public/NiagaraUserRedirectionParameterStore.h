@@ -92,7 +92,7 @@ public:
 
 	/** Turn the input NiagaraVariable into the User namespaced version if needed, independent of whether or not it is in a redirection table.*/
 	NIAGARA_API static void MakeUserVariable(FNiagaraVariableBase& InVar);
-	static bool IsUserParameter(const FNiagaraVariableBase& InVar);
+	NIAGARA_API static bool IsUserParameter(const FNiagaraVariableBase& InVar);
 private:
 
 	/** Map from the variables with shortened display names to the original variables with the full namespace */

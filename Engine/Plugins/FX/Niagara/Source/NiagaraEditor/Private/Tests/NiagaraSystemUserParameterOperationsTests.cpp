@@ -21,6 +21,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 #include "NiagaraUserRedirectionParameterStore.h"
+#include "Tests/NiagaraUserParameterTestDataInterface.h"
 #include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
@@ -140,6 +141,53 @@ void FNiagaraSystemUserParameterOperationsSpec::Define()
 		TestEqual(TEXT("Rejected default preserves the value"), System->GetExposedParameters().GetParameterValue<float>(Parameter), 0.0f);
 		TestEqual(TEXT("Rejected edits create no undo entries"), Transactions->GetQueueLength(), 0);
 		TestEqual(TEXT("Rejected default does not notify"), StoreChanges, 0);
+	});
+
+	It("Create validates the initial payload before adding or transacting", [this]()
+	{
+		const double WrongSize = 2.0;
+		TestFalse(TEXT("Wrong initial size is rejected"), CreateUserParameter(*System, Parameter, FNiagaraVariant(&WrongSize, sizeof(WrongSize))));
+		TestEqual(TEXT("Rejected create leaves no parameter"), System->GetExposedParameters().IndexOf(Parameter), INDEX_NONE);
+		TestEqual(TEXT("Rejected create leaves no transaction"), Transactions->GetQueueLength(), 0);
+		const float Initial = 4.0f;
+		StoreChangedHandle = System->GetExposedParameters().AddOnChangedHandler(
+			FNiagaraParameterStore::FOnChanged::FDelegate::CreateLambda([this, Initial]()
+			{
+				++StoreChanges;
+				TestEqual(TEXT("Observer sees the authored initial value"), System->GetExposedParameters().GetParameterValue<float>(Parameter), Initial);
+			}));
+		TestTrue(TEXT("Create with initial default"), CreateUserParameter(*System, Parameter, FNiagaraVariant(&Initial, sizeof(Initial))));
+		TestEqual(TEXT("One undo entry for the complete create"), Transactions->GetQueueLength(), 1);
+		TestFalse(TEXT("Collision is rejected"), CreateUserParameter(*System, Parameter, FNiagaraVariant(&Initial, sizeof(Initial))));
+		TestEqual(TEXT("Only the successful create notifies"), StoreChanges, 1);
+		System->GetExposedParameters().RemoveOnChangedHandler(StoreChangedHandle);
+		StoreChangedHandle.Reset();
+		TestTrue(TEXT("Undo complete create"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo removes membership"), System->GetExposedParameters().IndexOf(Parameter), INDEX_NONE);
+		TestTrue(TEXT("Redo complete create"), GEditor->RedoTransaction());
+		TestEqual(TEXT("Redo restores initial default"), System->GetExposedParameters().GetParameterValue<float>(Parameter), Initial);
+	});
+
+	It("Failed data interface creation preserves the enclosing undo transaction", [this]()
+	{
+		TStrongObjectPtr<UNiagaraUserParameterTestDataInterface> Source(NewObject<UNiagaraUserParameterTestDataInterface>());
+		const FNiagaraVariable Rejected(FNiagaraTypeDefinition(Source->GetClass()), FName("User.Rejected"));
+		FNiagaraUserRedirectionParameterStore& Store = System->GetExposedParameters();
+		{
+			const FScopedTransaction Outer(NSLOCTEXT("NiagaraSystemUserParameterOperationsTests", "CreateParameters", "Create parameters"));
+			AddUserParameter(*System, Parameter, false);
+			TestFalse(TEXT("Create reports the failed copy"), CreateUserParameter(*System, Rejected, FNiagaraVariant(Source.Get())));
+			TestTrue(TEXT("The compatible data interface was asked to copy"), Source->bCopyAttempted);
+			TestTrue(TEXT("Caller's transaction remains active"), GEditor->IsTransactionActive());
+		}
+		TestEqual(TEXT("Failed create removes its parameter"), Store.IndexOf(Rejected), INDEX_NONE);
+		TestTrue(TEXT("Earlier edit survives the failed create"), Store.IndexOf(Parameter) != INDEX_NONE);
+		TestEqual(TEXT("Caller has one undo entry"), Transactions->GetQueueLength(), 1);
+		TestTrue(TEXT("Undo caller's edit"), GEditor->UndoTransaction());
+		TestEqual(TEXT("Undo removes the earlier parameter"), Store.IndexOf(Parameter), INDEX_NONE);
+		TestTrue(TEXT("Redo caller's edit"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo restores the earlier parameter"), Store.IndexOf(Parameter) != INDEX_NONE);
+		TestEqual(TEXT("Redo preserves the failed create rollback"), Store.IndexOf(Rejected), INDEX_NONE);
 	});
 
 	It("Position defaults retain authored precision through native edits and undo", [this]()

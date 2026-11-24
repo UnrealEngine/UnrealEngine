@@ -664,11 +664,11 @@ bool UNiagaraNodeCustomCode::VerifyEditablePinName(const FText& InName, FText& O
 	return true;
 }
 
-bool UNiagaraNodeCustomCode::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents)
+bool UNiagaraNodeCustomCode::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents, bool bShouldTransact)
 {
 	if (Pins.Contains(InGraphPinObj))
 	{
-		FScopedTransaction AddNewPinTransaction(LOCTEXT("Rename Pin", "Renamed pin"));
+		FScopedTransaction RenamePinTransaction(LOCTEXT("Rename Pin", "Renamed pin"), bShouldTransact);
 		Modify();
 		InGraphPinObj->Modify();
 

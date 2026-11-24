@@ -5,7 +5,6 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "EdGraph/EdGraphPin.h"
-#include "Editor.h"
 #include "Misc/ScopeExit.h"
 #include "NiagaraEditorTestUtilities.h"
 #include "NiagaraEditorUtilities.h"
@@ -18,6 +17,7 @@
 #include "NiagaraScript.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraSystem.h"
+#include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ViewModels/NiagaraParameterPanelViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
@@ -28,7 +28,7 @@ IMPLEMENT_COMPLEX_AUTOMATION_TEST(FNiagaraUserParameterRenameTest, "Niagara.Edit
 
 void FNiagaraUserParameterRenameTest::GetTests(TArray<FString>& OutNames, TArray<FString>& OutCommands) const
 {
-	for (const TCHAR* Case : { TEXT("Editor"), TEXT("Scoped"), TEXT("Merge") })
+	for (const TCHAR* Case : { TEXT("Editor"), TEXT("Scoped"), TEXT("Merge"), TEXT("Native"), TEXT("NativeNoTransaction"), TEXT("NativeComposed"), TEXT("NativeRemove"), TEXT("NativeRemoveComposed") })
 	{
 		OutNames.Add(Case);
 		OutCommands.Add(Case);
@@ -37,6 +37,11 @@ void FNiagaraUserParameterRenameTest::GetTests(TArray<FString>& OutNames, TArray
 
 bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 {
+	FNiagaraEditorTestUtilities::FScopedTestTransactionBuffer Transactions;
+	const bool bStartRenameTransaction = Parameters == TEXT("Native");
+	const bool bComposeRename = Parameters == TEXT("NativeComposed");
+	const bool bNativeRename = bStartRenameTransaction || bComposeRename || Parameters == TEXT("NativeNoTransaction");
+	const bool bRenameAll = Parameters == TEXT("Editor") || bNativeRename;
 	const FNiagaraVariable Original(FNiagaraTypeDefinition::GetFloatDef(), FName("User.RenameSource"));
 	const FNiagaraVariable Renamed(Original.GetType(), FName("User.RenameDestination"));
 	const FNiagaraVariable Unrelated(Original.GetType(), FName("User.Unrelated"));
@@ -125,8 +130,41 @@ bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 		ChangeIds.Add(Graph->GetChangeID());
 	}
 
+	if (Parameters == TEXT("NativeRemove") || Parameters == TEXT("NativeRemoveComposed"))
+	{
+		const bool bCompose = Parameters == TEXT("NativeRemoveComposed");
+		const int32 TransactionCount = Transactions.GetQueueLength();
+		{
+			const FScopedTransaction Outer(NSLOCTEXT("NiagaraUserParameterRenameTests", "RemoveUser", "Remove user parameter"), bCompose);
+			TestTrue(TEXT("Native removal succeeds"), FNiagaraEditorUtilities::UserParameters::RemoveUserParameterFromSystem(*System, Original, false));
+		}
+		TestEqual(TEXT("Only the requested outer transaction is created"), Transactions.GetQueueLength(), TransactionCount + (bCompose ? 1 : 0));
+		TestEqual(TEXT("Parameter removed"), System->GetExposedParameters().IndexOf(Original), INDEX_NONE);
+		FNiagaraEditorUtilities::FNiagaraActionScopeConfig Config;
+		Config.bIncludeSystem = true;
+		Config.bIncludeEmitters = true;
+		TestTrue(TEXT("Linked graph reads were repaired"), FNiagaraEditorUtilities::UserParameters::GetParameterMapGetNodesWithUserParameter(Model.ToSharedRef(), Original, Config).IsEmpty());
+		if (bCompose)
+		{
+			TestTrue(TEXT("Undo composed removal"), Transactions.Undo());
+			TestTrue(TEXT("Undo restores parameter"), System->GetExposedParameters().IndexOf(Original) != INDEX_NONE);
+			TestEqual(TEXT("Undo restores all graph reads"), FNiagaraEditorUtilities::UserParameters::GetParameterMapGetNodesWithUserParameter(Model.ToSharedRef(), Original, Config).Num(), Graphs.Num());
+		}
+		return !HasAnyErrors();
+	}
+
 	const TOptional<FNiagaraVariableMetaData> DestinationMetadata = Graphs[1]->GetMetaData(Renamed);
-	if (Parameters == TEXT("Editor"))
+	if (bNativeRename)
+	{
+		const int32 TransactionCount = Transactions.GetQueueLength();
+		{
+			const FScopedTransaction Outer(NSLOCTEXT("NiagaraUserParameterRenameTests", "RenameUser", "Rename user parameter"), bComposeRename);
+			TestTrue(TEXT("Native rename succeeds"), FNiagaraEditorUtilities::UserParameters::RenameUserParameterForSystem(*System, Original, Renamed, bStartRenameTransaction));
+		}
+		const int32 ExpectedEntries = bStartRenameTransaction || bComposeRename ? 1 : 0;
+		TestEqual(TEXT("Linked graph rename honors the requested undo policy"), Transactions.GetQueueLength(), TransactionCount + ExpectedEntries);
+	}
+	else if (Parameters == TEXT("Editor"))
 	{
 		Panel = MakeShared<FNiagaraSystemToolkitParameterPanelViewModel>(Model.ToSharedRef());
 		Panel->Init({});
@@ -136,7 +174,6 @@ bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-
 		Panel->RenameParameter(Item, Renamed.GetName());
 	}
 	else
@@ -148,7 +185,7 @@ bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 
 	for (int32 Index = 0; Index < Graphs.Num(); ++Index)
 	{
-		const bool bChanged = Parameters == TEXT("Editor") || Index == 1;
+		const bool bChanged = bRenameAll || Index == 1;
 		TestEqual(TEXT("Read pin respects the requested rename scope"), Reads[Index]->PinName, bChanged ? Renamed.GetName() : Original.GetName());
 		TestEqual(TEXT("Original graph metadata respects the requested rename scope"), Graphs[Index]->HasVariable(Original), !bChanged);
 		TestEqual(TEXT("Destination graph metadata respects the requested rename scope"), Graphs[Index]->HasVariable(Renamed), bChanged);
@@ -165,13 +202,19 @@ bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	if (Parameters == TEXT("Editor"))
+	if (bRenameAll)
 	{
 		System->WaitForCompilationComplete(false, false);
 		TestTrue(TEXT("Compilation does not restore the original user parameter"), System->GetExposedParameters().IndexOf(Original) == INDEX_NONE);
 		TestTrue(TEXT("Renamed user parameter remains exposed"), System->GetExposedParameters().IndexOf(Renamed) != INDEX_NONE);
 		TestTrue(TEXT("Unrelated user parameter remains exposed"), System->GetExposedParameters().IndexOf(Unrelated) != INDEX_NONE);
-		TestTrue(TEXT("Undo editor rename succeeds"), GEditor->UndoTransaction());
+		if (Parameters == TEXT("NativeNoTransaction"))
+		{
+			return !HasAnyErrors();
+		}
+		TestTrue(TEXT("Undo editor rename succeeds"), Transactions.Undo());
+		TestTrue(TEXT("Undo restores the expected exposed name"), System->GetExposedParameters().IndexOf(Original) != INDEX_NONE);
+		TestEqual(TEXT("Undo clears the replaced exposed name"), System->GetExposedParameters().IndexOf(Renamed), INDEX_NONE);
 		for (int32 Index = 0; Index < Graphs.Num(); ++Index)
 		{
 			TestEqual(TEXT("Undo restores each read pin"), Reads[Index]->PinName, Original.GetName());
@@ -179,7 +222,9 @@ bool FNiagaraUserParameterRenameTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("Undo removes renamed graph metadata"), Graphs[Index]->HasVariable(Renamed));
 		}
 
-		TestTrue(TEXT("Redo editor rename succeeds"), GEditor->RedoTransaction());
+		TestTrue(TEXT("Redo editor rename succeeds"), Transactions.Redo());
+		TestTrue(TEXT("Redo restores the expected exposed name"), System->GetExposedParameters().IndexOf(Renamed) != INDEX_NONE);
+		TestEqual(TEXT("Redo clears the replaced exposed name"), System->GetExposedParameters().IndexOf(Original), INDEX_NONE);
 		for (int32 Index = 0; Index < Graphs.Num(); ++Index)
 		{
 			TestEqual(TEXT("Redo restores each renamed read pin"), Reads[Index]->PinName, Renamed.GetName());

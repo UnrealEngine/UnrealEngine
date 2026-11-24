@@ -2801,7 +2801,7 @@ bool UNiagaraGraph::RenameParameterFromPin(const FNiagaraVariable& Parameter, FN
 	return false;
 }
 
-void UNiagaraGraph::FixupReferenceCollectionsPostRename(const FNiagaraVariable& OrigVariable, const FNiagaraVariable& DestVariable, bool bParameterMerged, bool bSuppressEvents)
+void UNiagaraGraph::FixupReferenceCollectionsPostRename(const FNiagaraVariable& OrigVariable, const FNiagaraVariable& DestVariable, bool bParameterMerged, bool bSuppressEvents, bool bShouldTransact)
 {
 	// Fixup reference collection and pin names
 	FNiagaraGraphParameterReferenceCollection NewReferences;
@@ -2819,7 +2819,7 @@ void UNiagaraGraph::FixupReferenceCollectionsPostRename(const FNiagaraVariable& 
 					if (UEdGraphPin* Pin = Node->GetPinByPersistentGuid(Reference.Key))
 					{
 						Pin->Modify();
-						Node->CommitEditablePinName(NewNameText, Pin, bSuppressEvents);
+						Node->CommitEditablePinName(NewNameText, Pin, bSuppressEvents, bShouldTransact);
 					}
 				}
 			}
@@ -2836,7 +2836,7 @@ void UNiagaraGraph::FixupReferenceCollectionsPostRename(const FNiagaraVariable& 
 	}
 }
 
-bool UNiagaraGraph::RenameParameter(const FNiagaraVariable& Parameter, FName NewName, bool bRenameRequestedFromStaticSwitch, bool* bOutMerged, bool bSuppressEvents)
+bool UNiagaraGraph::RenameParameter(const FNiagaraVariable& Parameter, FName NewName, bool bRenameRequestedFromStaticSwitch, bool* bOutMerged, bool bSuppressEvents, bool bShouldTransact)
 {
 	check(!bIsForCompilationOnly);
 
@@ -2932,7 +2932,7 @@ bool UNiagaraGraph::RenameParameter(const FNiagaraVariable& Parameter, FName New
 	// make sure that we have collected parameter references already
 	ConditionalRefreshParameterReferences();
 
-	FixupReferenceCollectionsPostRename(Parameter, NewParameter, bParameterMerged, bSuppressEvents);
+	FixupReferenceCollectionsPostRename(Parameter, NewParameter, bParameterMerged, bSuppressEvents, bShouldTransact);
 
 	bIsRenamingParameter = false;
 
@@ -3019,7 +3019,7 @@ bool UNiagaraGraph::RenameStaticSwitch(UNiagaraNodeStaticSwitch* SwitchNode, FNa
 	}
 
 	// Fixup reference collection and pin names
-	FixupReferenceCollectionsPostRename(OrigVariable, DestVariable, DestScriptVariable != nullptr /* bIsMerging */, false /* bSuppressEvents */);
+	FixupReferenceCollectionsPostRename(OrigVariable, DestVariable, DestScriptVariable != nullptr /* bIsMerging */, false /* bSuppressEvents */, true /* bShouldTransact */);
 	
 	NotifyGraphChanged();
 

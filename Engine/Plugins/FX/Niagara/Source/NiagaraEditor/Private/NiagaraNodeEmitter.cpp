@@ -78,7 +78,7 @@ bool UNiagaraNodeEmitter::VerifyEditablePinName(const FText& InName, FText& OutE
 	return true;
 }
 
-bool UNiagaraNodeEmitter::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents)
+bool UNiagaraNodeEmitter::CommitEditablePinName(const FText& InName, UEdGraphPin* InGraphPinObj, bool bSuppressEvents, bool bShouldTransact)
 {
 	return false;
 }

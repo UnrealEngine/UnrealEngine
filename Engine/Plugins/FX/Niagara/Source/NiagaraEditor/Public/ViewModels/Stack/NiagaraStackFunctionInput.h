@@ -193,7 +193,7 @@ public:
 	NIAGARAEDITOR_API const FNiagaraVariableBase& GetLinkedParameterValue() const;
 
 	/** Sets the value of this input to a linked parameter handle. */
-	NIAGARAEDITOR_API void SetLinkedParameterValue(const FNiagaraVariableBase& InParameter);
+	NIAGARAEDITOR_API void SetLinkedParameterValue(const FNiagaraVariableBase& InParameter, bool bShouldTransact = true);
 
 	/** Sets the value of this input to a linked parameter handle using a conversion script. */
 	NIAGARAEDITOR_API void SetLinkedParameterValueViaConversionScript(const FNiagaraVariableBase& InParameter, UNiagaraScript& ConversionScript);
@@ -251,20 +251,20 @@ public:
 	NIAGARAEDITOR_API bool IsEnabled() const;
 
 	/** Sets this input's local value without retaining the view. Its backing storage must remain valid throughout the call. */
-	NIAGARAEDITOR_API void SetLocalValue(FConstStructView InLocalValue);
+	NIAGARAEDITOR_API void SetLocalValue(FConstStructView InLocalValue, bool bShouldTransact = true);
 	
 	/** Sets this input's data interface value via a caller-supplied function. The function receives
 	 *  the placeholder DI; the graph-side override is synced via the manager's OnChanged handler. */
 	NIAGARAEDITOR_API void SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSetFunction);
 
 	/** Sets this input's data interface value by creating a new default Data Interface. */
-	NIAGARAEDITOR_API void SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType);
+	NIAGARAEDITOR_API void SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, bool bShouldTransact = true);
 	
 	/** Returns whether or not the value or handle of this input has been overridden and can be reset. */
 	NIAGARAEDITOR_API bool CanReset() const;
 
 	/** Resets the value and handle of this input to the value and handle defined in the module. */
-	NIAGARAEDITOR_API void Reset();
+	NIAGARAEDITOR_API void Reset(bool bShouldTransact = true);
 
 	/** Determine if this field is editable */
 	NIAGARAEDITOR_API bool IsEditable() const;

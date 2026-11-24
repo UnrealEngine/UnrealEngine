@@ -2,6 +2,7 @@
 
 #include "AssetOperations/NiagaraSystemAssetOperations.h"
 
+#include "Editor.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/Vector.h"
 #include "NiagaraCommon.h"
@@ -23,6 +24,7 @@
 #include "NiagaraUserRedirectionParameterStore.h"
 #include "NiagaraVariant.h"
 #include "ScopedTransaction.h"
+#include "String/ParseTokens.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 #include "Stateless/NiagaraStatelessEmitterTemplate.h"
 
@@ -406,6 +408,78 @@ void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserPa
 	const FScopedTransaction Transaction(LOCTEXT("AddUserParameter", "Add user parameter"), bShouldTransact);
 	System.Modify();
 	System.GetExposedParameters().AddParameter(UserParameter);
+}
+
+bool IsValidUserParameterName(FName Name)
+{
+	const FNameBuilder NameBuilder(Name);
+	const FStringView Text = NameBuilder.ToView();
+	if (!Text.StartsWith(TEXT("User.")) || Text.TrimEnd().Len() != Text.Len())
+	{
+		return false;
+	}
+
+	bool bHasEmptySegment = false;
+	UE::String::ParseTokens(Text, TEXT('.'), [&bHasEmptySegment](FStringView Segment) { bHasEmptySegment |= Segment.IsEmpty(); }, UE::String::EParseTokensOptions::Trim);
+	return !bHasEmptySegment;
+}
+
+bool IsUserParameterNameAvailable(const UNiagaraSystem& System, const FNiagaraVariableBase& Parameter)
+{
+	const FNiagaraUserRedirectionParameterStore& Store = System.GetExposedParameters();
+	if (Store.FindParameterOffset(Parameter, /*IgnoreType=*/true))
+	{
+		return false;
+	}
+
+	// Adding User.User.X would install a redirect under the existing stored name User.X.
+	const FNameBuilder Name(Parameter.GetName());
+	const FNiagaraVariableBase ShortParameter(Parameter.GetType(), FName(Name.ToView().RightChop(5)));
+	return Store.FNiagaraParameterStore::FindParameterOffset(ShortParameter, /*IgnoreType=*/true) == nullptr;
+}
+
+bool CreateUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& InitialValue, bool bShouldTransact)
+{
+	if (!IsValidUserParameterName(UserParameter.GetName()) || !InitialValue.IsValidParameterValue(UserParameter.GetType()))
+	{
+		return false;
+	}
+	if (!IsUserParameterNameAvailable(System, UserParameter))
+	{
+		return false;
+	}
+	if (UserParameter.IsDataInterface() && UserParameter.GetType().GetClass()->HasAnyClassFlags(CLASS_Abstract))
+	{
+		return false;
+	}
+
+	// Cancelling a nested transaction would also discard the caller's undo record.
+	const bool bOwnsTransaction = bShouldTransact && GEditor && !GEditor->IsTransactionActive();
+	FScopedTransaction Transaction(LOCTEXT("CreateUserParameter", "Create user parameter"), bOwnsTransaction);
+	System.Modify();
+	FNiagaraUserRedirectionParameterStore& Store = System.GetExposedParameters();
+	{
+		// Publish the new layout only after bound stores and listeners can read the authored value.
+		FNiagaraParameterStore::FScopedSuppressOnChanged SuppressNotifications(Store);
+		if (!Store.AddParameter(UserParameter, /*bInitialize=*/true, /*bTriggerRebind=*/false))
+		{
+			Transaction.Cancel();
+			return false;
+		}
+		if (!SetUserParameterDefaultValue(System, UserParameter, InitialValue, false))
+		{
+			Store.RemoveParameter(UserParameter);
+			Transaction.Cancel();
+			return false;
+		}
+	}
+	Store.TriggerOnLayoutChanged();
+	return true;
+}
+
+bool GetUserParameterDefaultValue(const UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, FNiagaraVariant& OutValue)
+{
+	return System.GetExposedParameters().GetParameterValue(UserParameter, OutValue);
 }
 
 bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& DefaultValue, bool bShouldTransact)

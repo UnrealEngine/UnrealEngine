@@ -89,6 +89,16 @@ namespace UE::Niagara::AssetOperations
 
 	void AddUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, bool bShouldTransact = true);
 
+	bool IsValidUserParameterName(FName Name);
+	/** Rejects stored names and collisions between a qualified name and a short User redirect in either direction. */
+	bool IsUserParameterNameAvailable(const UNiagaraSystem& System, const FNiagaraVariableBase& Parameter);
+
+	/** Creates a qualified User parameter with its initial value in one transaction. Rejects any existing name. */
+	bool CreateUserParameter(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& InitialValue, bool bShouldTransact = true);
+
+	/** Reads authored defaults, with positions returned as FVector bytes. DI results borrow the system-owned instance; callers needing detached edits must duplicate it. */
+	bool GetUserParameterDefaultValue(const UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, FNiagaraVariant& OutValue);
+
 	/** Rejects missing parameters and incompatible payloads before mutation. Positions accept FVector or FNiagaraPosition bytes without coordinate rebasing. */
 	bool SetUserParameterDefaultValue(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& DefaultValue, bool bShouldTransact = true);
 }
