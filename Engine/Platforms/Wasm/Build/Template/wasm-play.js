@@ -132,6 +132,9 @@ function showUnsupported(stop) {
   const seen = kind === 'gpu' && window.ueCompat && window.ueCompat.noAdapter ? window.ueCompat.noAdapter() : null;
   $('error-title').textContent = T((seen && seen.lost ? blockedTitle : seen && accelerationTitles[seen.rendering]) || unsupportedTitles[kind]).replace('%s', game);
   console.log('PAGE UNSUPPORTED ' + kind + ' ' + (who.name || '?') + ' ' + (who.version || '') + ' ' + (who.os || ''));
+  // every card that says the game cannot run in this browser, on this GPU or on this device offers the project's native build
+  // (UE-416441); the site's and the file's stops are the host's to fix, not the player's
+  if (kind === 'browser' || kind === 'gpu' || kind === 'device') nativeBuildLink();
   const policy = (window.ueCompat && window.ueCompat.policy) || {};
   if (who.name === 'Chrome' || who.os === 'iOS' || policy.browserAdvice || stop === 'site' || stop === 'file') return;
   const copy = $('error-copy');
@@ -140,6 +143,43 @@ function showUnsupported(stop) {
     try { await navigator.clipboard.writeText(link); copy.textContent = T('Copied: paste it into Chrome'); } catch (e) { copy.textContent = link; }
   });
   $('error-fix').hidden = false;
+}
+// The native build's link on a can't-run card (setting NativeBuildUrl, <meta name="ue-native-build" content="<url>">,
+// UE-416441): a real link under the card's text, only for an absolute http or https URL (anything else, javascript: or a
+// relative path included, adds nothing, as an empty setting does: the card's text stays as it is). It opens in a new tab
+// (rel noopener, as the card's Get Chrome link, and noreferrer): a page inside a portal's frame would otherwise load the store or download page
+// in that frame, which such pages refuse to be shown in, and the card keeps its reason and its log download. Built here rather
+// than in index.html, so a project's own template without it gets it too; its text goes through the page strings (T)
+function nativeBuildUrl() {
+  const value = String(pageMeta('ue-native-build') || '').trim();
+  // (an unfilled template placeholder, %NAME%, is no URL; a percent-escape such as %20 is part of a valid one)
+  if (!value || /%(?![0-9A-Fa-f]{2})/.test(value)) return '';
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : '';
+  } catch (e) { return ''; }
+}
+function nativeBuildLink() {
+  const href = nativeBuildUrl();
+  const text = $('error-text');
+  if (!href || !text || $('error-native')) return;
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.id = 'error-native';
+  const a = document.createElement('a');
+  a.id = 'error-native-link';
+  a.className = 'button primary';
+  a.href = href;
+  a.target = '_blank';
+  // noreferrer: the game page's address (and any query it carries) is not sent to the download or store page
+  a.rel = 'noopener noreferrer';
+  a.referrerPolicy = 'no-referrer';
+  a.textContent = T('Get the downloadable version');
+  row.appendChild(a);
+  text.after(row);
+  let origin = '';
+  try { origin = new URL(href).origin; } catch (e) { /* checked above */ }
+  console.log('PAGE NATIVE_BUILD link ' + origin);
 }
 function fail(message, stop) {
   if (failed || recovering) return;
@@ -170,8 +210,13 @@ function fail(message, stop) {
   failQuiet(lead ? lead.text + '\n\n' + message : message);
   cardLead = lead && lead.file ? lead.text : '';
   gameStopped = !unsupportedTitles[stop];
-  // a page opened from disk is no crash to report
-  if (stop === 'file') return;
+  // a page opened from disk is no crash to report, and neither is a compatibility refusal (this browser, GPU, device or site:
+  // UE-416442): the page found the game cannot run here, nothing of the game failed, so no report is built or sent and the
+  // card offers none (the report button stays hidden). Real crashes, page script errors, ensures and out-of-memory stops report
+  if (unsupportedTitles[stop]) {
+    if (stop !== 'file') console.log('PAGE CRASH_REPORT not sent: compatibility stop (' + stop + ')');
+    return;
+  }
   // wasm traps, Emscripten aborts and script errors are the commonest crash: they reach the report too
   crashReport(/\b(Aborted|abort|RuntimeError|unreachable|trap)\b/i.test(String(message)) ? 'abort' : 'page', String(message));
 }

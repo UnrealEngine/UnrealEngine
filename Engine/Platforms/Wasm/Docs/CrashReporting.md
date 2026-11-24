@@ -241,6 +241,14 @@ address', 'Enter your email address, or untick "Allow us to contact you about th
 | a crash before the engine's pre-init, a page script error | a minimal context the page builds (`<Wasm.ContextSource>page</Wasm.ContextSource>`) | the exception's stack, if any |
 | an ensure (`bCrashReportEnsures`) | the engine's (`Ensure`), non-fatal; the game goes on | `emscripten_get_callstack` |
 
+What is not reported: a compatibility refusal, the page's card that says the game can't run in this browser, on this GPU, on
+this device or on this site (`wasm-play.js` `unsupportedTitles`: an old browser or one without WebGPU, a GPU without the
+texture features or limits the game needs, or one that cannot build a shader the frame needs, a phone or tablet under
+`MobileDevices=Block`, a page that is not cross-origin isolated), and a page opened from disk. Nothing of the game failed
+there: the page builds no report, sends none under either consent, and the card shows no "Send a report" button
+(`PAGE CRASH_REPORT not sent: compatibility stop (<stop>)` in the console; the page's `UE_RUN ERROR` line and its `ue-error`
+event are unchanged). Such a card offers the project's `NativeBuildUrl` instead ([PageContract.md](PageContract.md)).
+
 There is no signal handler and no crash reporter process: a fatal error writes its context (UTF-8 XML) into a static block of
 the module's memory before it aborts (`WasmPlatformCrashContext.cpp`), and the page reads that block after the module has
 stopped (the shared memory outlives the module; `Module.ueCrash`). A trap unwinds out of the module and no C++ runs, so the
