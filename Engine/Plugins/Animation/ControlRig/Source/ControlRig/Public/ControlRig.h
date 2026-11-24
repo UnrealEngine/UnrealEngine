@@ -98,7 +98,7 @@ public:
 	 * A reference to a class matches every rig deriving from it; for a native class that includes Blueprint Independent rigs.
 	 * A reference to a Blueprint Independent rig asset matches the rigs created from it. An empty reference matches every rig.
 	 */
-	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	UFUNCTION(BlueprintCallable, Category = ControlRig, meta = (AutoCreateRefTerm = "OptionalReference"))
 	static CONTROLRIG_API TArray<UControlRig*> FindControlRigsFromReference(UObject* Outer, const FControlRigAssetStrongReference& OptionalReference);
 
 public:
