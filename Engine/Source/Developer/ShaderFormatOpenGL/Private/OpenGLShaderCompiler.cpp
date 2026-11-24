@@ -1385,7 +1385,7 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 	// Exceeding the SRV limit of 32 samplers should not be handled by this function, so use 64 bit.
 	uint64 TextureIndices = 0xffffffffffffffffllu;
 	uint32 UBOIndices = 0xffffffff;
-	uint32 SamplerIndices = 0xffffffff;
+	uint32 NextSamplerIndex = 0;
 
 	for (auto const& Binding : ReflectionBindings.TBufferUAVs)
 	{
@@ -1611,9 +1611,8 @@ void ParseReflectionData(const FShaderCompilerInput& ShaderInput, CrossCompiler:
 
 	for (auto const& Binding : ReflectionBindings.Samplers)
 	{
-		check(SamplerIndices);
-		uint32 Index = FPlatformMath::CountTrailingZeros(SamplerIndices);
-		SamplerIndices &= ~(1u << Index);
+		// The GL sampler limit applies to combined texture/sampler pairs and is checked after cross-compilation.
+		const uint32 Index = NextSamplerIndex++;
 
 		ReflectionOut.Samplers.Add(UTF8_TO_TCHAR(Binding->name));
 
