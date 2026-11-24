@@ -1995,7 +1995,6 @@ export class PerforceContext {
 		}
 	}
 
-	// revert a CL deleting any files marked for add
 	// output format is just error or not
 	private async _revert(roboWorkspace: RoboWorkspace, revertArgs: string[], edgeServerAddress?: string) {
 		const workspace = coercePerforceWorkspace(roboWorkspace);
@@ -2020,7 +2019,7 @@ export class PerforceContext {
 		return this._revert(roboWorkspace, ['revert', ...(opts || []), file], edgeServerAddress)
 	}
 
-	// revert a CL deleting any files marked for add
+	// revert a CL; files opened for add stay on disk unless opts has '-w'
 	// output format is just error or not
 	revert(roboWorkspace: RoboWorkspace, changelist: number, opts?: string[], edgeServerAddress?: string) {
 		const workspace = coercePerforceWorkspace(roboWorkspace);

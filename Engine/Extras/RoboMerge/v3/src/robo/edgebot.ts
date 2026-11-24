@@ -28,6 +28,7 @@ import { getIntegrationOwner, changelistFilters, ChangelistFilterResult } from "
 import { checkShelfDescription, checkShelfPending, checkUnshelvedShelf, listPaths, perforceRefusal, refusedFiles, resolvedByName, shelfSubmitUnavailable } from "./shelf-submit";
 import { rememberOwnWorkspace } from "./own-workspaces";
 import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelves, scheduledShelfLines } from "./scheduled-shelves";
+import { resolveOwnCl } from "./resolve-own-cl";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -817,7 +818,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				else {
 					// e.g. skip-if-unchanged, a filter skip or a redundant backout restore: files are open, and
 					// change -d refuses a CL with open files
-					await p4.revert(pending.change.targetWorkspace, pending.newCl, [], edgeServerAddress)
+					// -w: as in cleanupIntegrationCl
+					await p4.revert(pending.change.targetWorkspace, pending.newCl, ['-w'], edgeServerAddress)
 					await p4.deleteCl(pending.change.targetWorkspace, pending.newCl, edgeServerAddress)
 				}
 			}
@@ -834,7 +836,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			return
 		}
 		try {
-			await (p4 || this.p4).revertAndDelete(workspace, cl, edgeServerAddress)
+			// -w: a file opened for add (say, from a shelf) is deleted, so it can't get in a later merge's way
+			await (p4 || this.p4).revert(workspace, cl, ['-w'], edgeServerAddress)
+			await (p4 || this.p4).deleteCl(workspace, cl, edgeServerAddress)
 		}
 		catch (err) {
 			this.edgeBotLogger.printException(err, `Failed to clean up integration CL ${cl} after an error`)
@@ -895,7 +899,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			let outcome: 'reclaimed-retry-pending' | 'reclaim-failed' = 'reclaimed-retry-pending'
 			try {
-				await this.p4.revertAndDelete(workspace, cl.change, edgeServerAddress)
+				// -w: as in cleanupIntegrationCl
+				await this.p4.revert(workspace, cl.change, ['-w'], edgeServerAddress)
+				await this.p4.deleteCl(workspace, cl.change, edgeServerAddress)
 				this.edgeBotLogger.warn(sanitizeError(`Reclaimed stranded CL ${cl.change} (${fileCount} open file(s)) that was wedging ${this.sourceBranch.name} -> ${this.targetBranch.name}; merge of CL ${pending.change.cl} will retry`))
 			}
 			catch (revertErr) {
@@ -1497,8 +1503,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	// A scheduled shelf is made against the target as it was before the batch's earlier changes landed, though
 	// it holds their edits too. Its files an earlier change also touched are merged up to head as RoboMerge
 	// merges any change (resolve -am), which leaves only its own edits. Also run again after a submit
-	// Perforce refused because the target moved on, which has already scheduled the resolves. A sync Perforce
-	// refuses (say, a file the workspace no longer maps) returns why, so the edge blocks rather than the bot stopping.
+	// Perforce refused because the target moved on, which has already scheduled the resolves. A sync or resolve
+	// Perforce refuses (say, a file the workspace no longer maps) returns why, so the edge blocks rather than the bot stopping.
 	private async mergeScheduledShelfToHead(pending: PendingChange): Promise<ResolveResult | string> {
 		const workspace = pending.change.targetWorkspace!
 		const opened = await this.p4.fstat(workspace, ['-Ro', '-e', pending.newCl.toString(), this.targetBranch.rootPath]) as any[]
@@ -1516,7 +1522,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			this.edgeBotLogger.warn(sanitizeError(`Could not sync the files of shelf ${pending.change.resolverShelf!.cl} to head in CL ${pending.newCl}: ${err}`))
 			return `Could not merge shelf CL ${pending.change.resolverShelf!.cl} to head (see the RoboMerge log)`
 		}
-		return await this.p4.resolve(workspace, pending.newCl, 'normal')
+		return await resolveOwnCl(this.p4, this.edgeBotLogger, workspace, pending.newCl, 'normal')
 	}
 
 	// Why a scheduled shelf was refused goes on its entry for the caller, and the blockage says it was the shelf
@@ -1610,28 +1616,20 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 
 		// A resolver's shelf is the resolution, submitted as handed over: no resolve of RoboMerge's own.
-		// A scheduled one is merged up to head first.
+		// A scheduled one is merged up to head first. A resolve Perforce refuses is an integration error, unless
+		// the merge is shelved for someone to do by hand anyway.
 		const scheduled = !!(pending.change.resolverShelf && pending.change.resolverShelf.scheduled)
-		let result: ResolveResult | null = null
-		let scheduledRefusal: string | null = null
+		let resolution: ResolveResult | string | null = null
 		if (scheduled) {
-			const merged = await this.mergeScheduledShelfToHead(pending)
-			if (typeof merged === 'string') {
-				scheduledRefusal = merged
-			}
-			else {
-				result = merged
-			}
+			resolution = await this.mergeScheduledShelfToHead(pending)
 		}
 		else if (!pending.change.resolverShelf) {
-			result = await this.p4.resolve(
-				pending.change.targetWorkspace,
-				pending.newCl,
+			resolution = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl,
 				(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
-				false, // detail === 'quick',
-				edgeServerAddress
-			)
+				edgeServerAddress)
 		}
+		let result = typeof resolution === 'string' ? null : resolution
+		let resolveRefusal = typeof resolution === 'string' ? resolution : null
 
 		if (result && pending.change.forceStompChanges && result.hasConflict()) {
 			const additionalInfo: MergeConflictAdditionalInformation = {
@@ -1650,13 +1648,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				await this.sourceNode.handleMergeFailure(failure, pending)
 				return new EdgeIntegrationDetails('error', `${failure.kind}: ${failure.description}`)
 			}
-			result = await this.p4.resolve(
-				pending.change.targetWorkspace,
-				pending.newCl,
-				'clobber',
-				false, // detail === 'quick',
-				edgeServerAddress
-			)
+			const clobbered = await resolveOwnCl(this.p4, this.edgeBotLogger, pending.change.targetWorkspace, pending.newCl, 'clobber', edgeServerAddress)
+			result = typeof clobbered === 'string' ? null : clobbered
+			resolveRefusal = typeof clobbered === 'string' ? clobbered : null
 		}
 
 		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
@@ -1667,8 +1661,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		let failure: Failure | null = null
-		if (scheduledRefusal) {
-			failure = { kind: 'Integration error', description: scheduledRefusal }
+		if (resolveRefusal) {
+			failure = { kind: 'Integration error', description: resolveRefusal }
 		}
 		else if (result && result.hasConflict()) {
 			failure = {
@@ -1703,7 +1697,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			}
 			if (restorePass.outcome === 'restored') {
 				const submitResult = await this.submitChangelist(pending, submitRetries)
-				if (submitResult.result !== 'error') {
+				if (submitResult.result !== 'error' || submitResult.failureHandled) {
 					return submitResult
 				}
 				let details: string | undefined
@@ -1976,7 +1970,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			if (resolveRetries >= 1) {
 				// we need to resolve again
 				this.edgeBotLogger.info(`Detected concurrent changes. Re-resolving CL ${changenum}`)
-				return await this._resolveChangelist(pending, --resolveRetries)
+				// a failure there was already handled
+				const retried = await this._resolveChangelist(pending, --resolveRetries)
+				retried.failureHandled = retried.result === 'error'
+				return retried
 			}
 			else {
 				const msg = `Hit maximum number of retries when trying to submit changelists for pending change ${pending.change.cl}`

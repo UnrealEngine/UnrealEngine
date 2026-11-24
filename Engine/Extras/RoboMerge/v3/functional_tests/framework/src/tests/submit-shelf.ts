@@ -967,3 +967,54 @@ export class ScheduledShelfGone extends ScheduledShelvesTestBase {
 		}
 	}
 }
+
+// M edits m.txt and moves it to n.txt. ART's shelf has the move as a plain delete and add, so the edge
+// refuses it, after unshelving wrote n.txt to RoboMerge's workspace. Unscheduled and retried, M merges
+// as usual: the refusal's revert removed n.txt, which the resolve of the move writes.
+export class ScheduledShelfSplitMove extends ScheduledShelvesTestBase {
+	protected readonly files = ['m.txt']
+	private cl = 0
+
+	async run() {
+		await this.startBatch()
+		const release = this.getClient('Release')
+		await release.edit('m.txt')
+		await System.writeFile(Path.join(release.root, 'm.txt'), lines({1: 'M'}))
+		await release.move('m.txt', 'n.txt')
+		this.cl = await P4Util.submit(release, 'Change M')
+
+		const art = this.getClient('Main', 'testuser2')
+		await art.sync()
+		await art.delete('m.txt')
+		await System.writeFile(Path.join(art.root, 'n.txt'), lines({1: 'M'}))
+		await art.add('n.txt')
+		const shelfCl = await art.newChange(`ART's merge of CL ${this.cl}`)
+		await art.shelve(shelfCl)
+		await art.revert(shelfCl)
+
+		await this.expectScheduled([{cl: this.cl, shelfCl, fixed: true}])
+		await this.unpauseEdge('Release', 'Main')
+	}
+
+	async verify() {
+		await this.waitForRobomergeIdle()
+		await this.ensureBlocked('Release', 'Main')
+		const edge = await this.getEdgeState('Release', 'Main')
+		if (!edge.conflict || edge.conflict.change !== this.cl || edge.getBlockageKind() !== 'Integration error') {
+			throw new Error(`The edge should be blocked on CL ${this.cl} by its refused shelf: ${JSON.stringify(edge.conflict)} ${edge.getBlockageMessage()}`)
+		}
+		await this.checkScheduled(`${this.cl}:refused`)
+
+		await this.performUnscheduleShelvesRequest('Release', 'Main', [this.cl])
+		await this.edgeOp('Release', 'Main', 'retry')
+		await this.waitForRobomergeIdle()
+		await this.ensureNotBlocked('Release', 'Main')
+		await this.checkContent([['n.txt', lines({1: 'M'})]])
+		await this.checkHeadRevision('Main', 'm.txt', 2)
+		await this.checkScheduled('')
+		const merge = (await this.p4.latestChange(this.getStreamPath('Main'))).description
+		if (merge.indexOf(`#ROBOMERGE-SOURCE: CL ${this.cl} in`) < 0 || merge.indexOf('#ROBOMERGE-FIXED') >= 0) {
+			throw new Error(`CL ${this.cl} should have merged as usual, without its shelf:\n${merge}`)
+		}
+	}
+}
