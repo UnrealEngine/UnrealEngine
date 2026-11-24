@@ -15,6 +15,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+extern int32 CVar_RepGraph_TrackClassReplication;
+
 BEGIN_DEFINE_SPEC(FReplicationGraphClassSettingsSpec, "System.Networking.ReplicationGraph.ClassSettings", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	TStrongObjectPtr<UReplicationGraph> Graph;
 	TUniquePtr<FScopedScriptExceptionCapture> ExceptionCapture;
@@ -245,6 +247,42 @@ void FReplicationGraphClassSettingsSpec::Define()
 				Graph->SetClassReplicationPeriodFrame(nullptr, 2);
 			});
 			TestExceptionContains(TEXT("ActorClass must not be null"));
+		});
+	});
+
+	Describe(TEXT("Class replication counts"), [this]()
+	{
+		It(TEXT("reads back a connection's counts per class while tracking is on, and reset clears them"), [this]()
+		{
+			const int32 SavedTrackClassReplication = CVar_RepGraph_TrackClassReplication;
+			CVar_RepGraph_TrackClassReplication = 1;
+			UNetReplicationGraphConnection* Connection = NewObject<UNetReplicationGraphConnection>(Graph.Get());
+			FRepGraphConnectionClassAccumulators& Accumulators = Connection->ClassAccumulators;
+			Accumulators.Changed.Increment(ADefaultPawn::StaticClass());
+			Accumulators.Changed.Increment(ADefaultPawn::StaticClass());
+			Accumulators.Changed.Increment(APawn::StaticClass());
+			Accumulators.Unchanged.Increment(APawn::StaticClass());
+			Accumulators.DormancyCulled.Increment(ASpectatorPawn::StaticClass());
+			Accumulators.DistanceCulled.Increment(ADefaultPawn::StaticClass());
+
+			FReplicationGraphClassCounts Counts;
+			FReplicationGraphClassCounts CountsAfterReset;
+			FScopedScriptExceptionCapture::CallWithinScriptContext([Connection, &Counts, &CountsAfterReset]()
+			{
+				Counts = UReplicationGraph::GetConnectionClassReplicationCounts(Connection);
+				UReplicationGraph::ResetClassReplicationCounts();
+				CountsAfterReset = UReplicationGraph::GetConnectionClassReplicationCounts(Connection);
+			});
+			CVar_RepGraph_TrackClassReplication = SavedTrackClassReplication;
+
+			TestNoException();
+			TestEqual(TEXT("Changed class count"), Counts.Changed.Num(), 2);
+			TestEqual(TEXT("Changed DefaultPawn"), Counts.Changed.FindRef(ADefaultPawn::StaticClass()), 2);
+			TestEqual(TEXT("Changed Pawn"), Counts.Changed.FindRef(APawn::StaticClass()), 1);
+			TestEqual(TEXT("Unchanged Pawn"), Counts.Unchanged.FindRef(APawn::StaticClass()), 1);
+			TestEqual(TEXT("Dormancy culled SpectatorPawn"), Counts.DormancyCulled.FindRef(ASpectatorPawn::StaticClass()), 1);
+			TestEqual(TEXT("Distance culled DefaultPawn"), Counts.DistanceCulled.FindRef(ADefaultPawn::StaticClass()), 1);
+			TestEqual(TEXT("Class count after reset"), CountsAfterReset.Changed.Num() + CountsAfterReset.Unchanged.Num() + CountsAfterReset.DormancyCulled.Num() + CountsAfterReset.DistanceCulled.Num(), 0);
 		});
 	});
 
