@@ -12,6 +12,11 @@ class FString;
 #	define PLATFORM_SUPPORTS_PLATFORM_EVENTS 0
 #endif
 
+// Platforms that derive context switches from each thread's CPU time at CPU-profiler scope events.
+#if !defined(PLATFORM_SUPPORTS_INFERRED_CONTEXT_SWITCHES)
+#	define PLATFORM_SUPPORTS_INFERRED_CONTEXT_SWITCHES 0
+#endif
+
 /////////////////////////////////////////////////////////////////////
 
 UE_TRACE_CHANNEL_CUSTOM_EXTERN(ContextSwitchChannel, FCSChannel)
@@ -46,6 +51,13 @@ public:
 	CORE_API static void OutputContextSwitch(uint64 StartTime, uint64 EndTime, uint32 ThreadId, uint8 CoreNumber);
 	CORE_API static void OutputStackSample(uint64 Time, uint32 ThreadId, const uint64* Addresses, uint32 AddressCount);
 	CORE_API static void OutputThreadName(uint32 ThreadId, uint32 ProcessId, const TCHAR* Name, uint32 NameLen);
+
+#if PLATFORM_SUPPORTS_INFERRED_CONTEXT_SWITCHES
+	/** Called by the CPU profiler on every scope begin and end of the calling thread, with the event's timestamp. */
+	CORE_API static void OnCpuScopeEvent(uint64 Cycle);
+	/** Called by the CPU profiler when the calling thread exits. */
+	CORE_API static void OnCpuThreadEnd();
+#endif
 
 #else // PLATFORM_SUPPORTS_PLATFORM_EVENTS
 

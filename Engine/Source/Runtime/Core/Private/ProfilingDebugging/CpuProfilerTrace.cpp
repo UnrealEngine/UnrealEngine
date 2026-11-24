@@ -14,6 +14,7 @@
 #include "Misc/MemStack.h"
 #include "Misc/Parse.h"
 #include "ProfilingDebugging/MiscTrace.h"
+#include "ProfilingDebugging/PlatformEvents.h"
 #include "Trace/Trace.inl"
 #include "UObject/NameTypes.h"
 
@@ -114,6 +115,9 @@ struct FCpuProfilerTraceInternal
 			{
 				FCpuProfilerTraceInternal::FlushThreadBuffer(this);
 			}
+#if PLATFORM_SUPPORTS_INFERRED_CONTEXT_SWITCHES
+			FPlatformEventsTrace::OnCpuThreadEnd();
+#endif
 			UE_TRACE_LOG(CpuProfiler, EndThread, CpuChannel)
 				<< EndThread.Cycle(FPlatformTime::Cycles64());
 			// Clear the thread buffer pointer. In the rare event of there being scopes in the destructors of other
@@ -184,6 +188,13 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 		} \
 	}
 
+// After the event is encoded: scopes the hook opens on a thread's first call (its setup allocates) must follow it in the buffer.
+#if PLATFORM_SUPPORTS_INFERRED_CONTEXT_SWITCHES
+	#define CPUPROFILERTRACE_ON_SCOPE_EVENT(InCycle) FPlatformEventsTrace::OnCpuScopeEvent(InCycle);
+#else
+	#define CPUPROFILERTRACE_ON_SCOPE_EVENT(InCycle)
+#endif
+
 #define CPUPROFILERTRACE_OUTPUTBEGINEVENT_EPILOGUE(InSpecId) \
 	uint64 Cycle = FPlatformTime::Cycles64(); \
 	uint64 CycleDiff = Cycle - ThreadBuffer->LastCycle; \
@@ -192,6 +203,7 @@ void FCpuProfilerTraceInternal::FlushThreadBuffer(FThreadBuffer* InThreadBuffer)
 	FTraceUtils::Encode7bit((CycleDiff << 2) | 1ull, BufferPtr); \
 	FTraceUtils::Encode7bit(InSpecId, BufferPtr); \
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer); \
+	CPUPROFILERTRACE_ON_SCOPE_EVENT(Cycle) \
 	if (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold) \
 	{ \
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer); \
@@ -400,6 +412,7 @@ void FCpuProfilerTrace::OutputResumeEvent(uint64 SpecId, uint32& TimerScopeDepth
 	FTraceUtils::Encode7bit(SpecId, BufferPtr);
 	FTraceUtils::Encode7bit(TimerScopeDepth, BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
+	CPUPROFILERTRACE_ON_SCOPE_EVENT(Cycle)
 
 	if (ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold)
 	{
@@ -432,6 +445,7 @@ void FCpuProfilerTrace::OutputSuspendEvent()
 	FTraceUtils::Encode7bit(CycleDiff << 2 | 2ull, BufferPtr);
 	FTraceUtils::Encode7bit(uint64(*TimerScopeDepth), BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
+	CPUPROFILERTRACE_ON_SCOPE_EVENT(Cycle)
 
 	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) ||
 		(ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
@@ -502,6 +516,7 @@ void FCpuProfilerTrace::OutputEndEvent()
 	uint8* BufferPtr = ThreadBuffer->Buffer + ThreadBuffer->BufferSize;
 	FTraceUtils::Encode7bit(CycleDiff << 2, BufferPtr);
 	ThreadBuffer->BufferSize = (uint16)(BufferPtr - ThreadBuffer->Buffer);
+	CPUPROFILERTRACE_ON_SCOPE_EVENT(Cycle)
 
 	if ((FCpuProfilerTraceInternal::ThreadDepth == 0) ||
 		(ThreadBuffer->BufferSize >= FCpuProfilerTraceInternal::FullBufferThreshold))
@@ -509,6 +524,8 @@ void FCpuProfilerTrace::OutputEndEvent()
 		FCpuProfilerTraceInternal::FlushThreadBuffer(ThreadBuffer);
 	}
 }
+
+#undef CPUPROFILERTRACE_ON_SCOPE_EVENT
 
 uint32 FCpuProfilerTraceInternal::GetNextSpecId()
 {
