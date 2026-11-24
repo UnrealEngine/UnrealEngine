@@ -6,6 +6,7 @@
 #include "Containers/SortedMap.h"
 #include "MetasoundDynamicGraphAlgo.h"
 #include "MetasoundExecutableOperator.h"
+#include "MetasoundGraphAlgoPrivate.h"
 #include "MetasoundOperatorInterface.h"
 #include "MetasoundVertex.h"
 #include "MetasoundVertexData.h"
@@ -26,6 +27,7 @@ namespace Metasound
 		using namespace DynamicGraph;
 
 		RebindGraphInputs(InOutVertexData, GraphOperatorData);
+		GraphOperatorData.bAudioTableHoldersDirty = true;
 	}
 
 	void FRebindableGraphOperator::BindOutputs(FOutputVertexInterfaceData& InOutVertexData)
@@ -33,6 +35,7 @@ namespace Metasound
 		using namespace DynamicGraph;
 
 		RebindGraphOutputs(InOutVertexData, GraphOperatorData);
+		GraphOperatorData.bAudioTableHoldersDirty = true;
 	}
 
 	void FRebindableGraphOperator::Execute()
@@ -60,6 +63,15 @@ namespace Metasound
 	void FRebindableGraphOperator::Reset(const IOperator::FResetParams& InParams)
 	{
 		using namespace DynamicGraph;
+
+		// The parent's gather stops at this graph's interface, so nothing else reaches the vertices inside.
+		if (GraphOperatorData.bAudioTableHoldersDirty)
+		{
+			DirectedGraphAlgo::GatherAudioTableHolders(GraphOperatorData);
+			GraphOperatorData.bAudioTableHoldersDirty = false;
+		}
+
+		DirectedGraphAlgo::DeliverAudioBufferTable(GraphOperatorData, InParams.OperatorSettings.GetAudioBufferTable());
 
 		for (FResetEntry& Entry : GraphOperatorData.ResetTable)
 		{

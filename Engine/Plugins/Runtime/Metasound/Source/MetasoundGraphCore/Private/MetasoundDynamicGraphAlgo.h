@@ -90,7 +90,7 @@ namespace Metasound
 			TArray<FPostExecuteEntry> PostExecuteTable;
 			TArray<FResetEntry> ResetTable;
 
-			// FDynamicOperator sets this on every transform and rebind so its next Reset regathers AudioTableHolders.
+			// Set on every transform and rebind so the next Reset regathers AudioTableHolders.
 			bool bAudioTableHoldersDirty = true;
 		};
 

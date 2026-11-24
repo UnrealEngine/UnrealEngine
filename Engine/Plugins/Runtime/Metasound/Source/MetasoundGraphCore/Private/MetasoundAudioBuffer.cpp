@@ -48,6 +48,14 @@ namespace Metasound
 		checkf(InAudioBufferTable == nullptr || InAudioBufferTable->IsActive(),
 			TEXT("Delivering an audio buffer table that is not active."));
 
+		// A nested graph's boundary buffers get the same table from the parent and again from the subgraph.
+		// Releasing on the repeat would drop a row an upstream node wrote during the same Reset.
+		Audio::FAudioBufferTable* const NewTable = ShouldAudioBuffersUseTable() ? InAudioBufferTable : nullptr;
+		if (NewTable == DeliveredTable)
+		{
+			return;
+		}
+
 		// Give the row back while we still hold the table that owns it. Once DeliveredTable has moved on
 		// the ids can never match again, so nothing downstream can release it.
 		if (DeliveredTable != nullptr && DeliveredTable->GetTableId() == Handle.GetTableId())
@@ -55,7 +63,7 @@ namespace Metasound
 			DeliveredTable->Release(Handle);
 		}
 
-		DeliveredTable = ShouldAudioBuffersUseTable() ? InAudioBufferTable : nullptr;
+		DeliveredTable = NewTable;
 	}
 
 	bool FAudioBuffer::IsTableBacked() const
