@@ -74,7 +74,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_sdf.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_sdf.dylib",
             "Name": "sdf",
             "ResourcePath": "resources",
             "Root": "..",

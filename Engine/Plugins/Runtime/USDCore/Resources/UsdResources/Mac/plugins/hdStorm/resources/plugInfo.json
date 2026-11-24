@@ -12,7 +12,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/hdStorm.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/hdStorm.dylib",
             "Name": "hdStorm",
             "ResourcePath": "resources",
             "Root": "..",

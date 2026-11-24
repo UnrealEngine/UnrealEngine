@@ -62,6 +62,15 @@
  */
 namespace PythonContentModuleLifecycleTests
 {
+	/**
+	 * Python 3.13+ tracebacks can add a marker line (e.g. "    ~~~~^^^^") under a frame's source line; older versions never print it.
+	 * Tests that expect a traceback ignore these lines, so the same expectations hold on every supported Python version.
+	 */
+	static void IgnoreTracebackMarkerLines(FAutomationTestBase& Test)
+	{
+		Test.AddExpectedMessage(TEXT("\\s*[~^]+\\s*"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Exact, -1, true);
+	}
+
 	struct FNativeContentModuleTestCallback
 	{
 		TFunction<void()> Callback;
@@ -1878,6 +1887,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleStartupNamespace(con
 	}
 	AddExpectedError(TEXT("Cannot remove mount-managed Python path"), EAutomationExpectedErrorFlags::Contains, 1);
 	AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+	IgnoreTracebackMarkerLines(*this);
 	AddExpectedMessage(FString::Printf(TEXT("File \"%s\""), *(Older.GetPythonDir() / TEXT("init_unreal.py"))), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
 	AddExpectedMessage(FString::Printf(TEXT("unreal.PythonScriptLibrary.remove_additional_paths('%s')"), *Older.GetTag()), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
 	if (!WriteStartup(Older, 11, true) || !TestTrue(TEXT("Older mounted"), Older.Mount())
@@ -2154,6 +2164,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleDualCallback(const F
 	}
 	AddExpectedError(TEXT("RuntimeError: dual callback fixture failure"), EAutomationExpectedErrorFlags::Contains, 2);
 	AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2, false);
+	IgnoreTracebackMarkerLines(*this);
 	AddExpectedMessage(TEXT("raise RuntimeError('dual callback fixture failure')"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 2, false);
 	for (FContentModuleFixture* Fixture : Fixtures)
 	{
@@ -2563,6 +2574,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleResources(const FStr
 		}
 		AddExpectedError(TEXT("Injected content lifecycle failure"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+		IgnoreTracebackMarkerLines(*this);
 		AddExpectedError(TEXT("File \"<string>\", line 2, in fail"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedError(TEXT("failed to block imports from closing roots"), EAutomationExpectedErrorFlags::Contains, 1);
 		TestFalse(TEXT("Failed teardown is not reported as an unload"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
@@ -2590,6 +2602,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleResources(const FStr
 		}
 		AddExpectedError(TEXT("Injected content lifecycle failure"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+		IgnoreTracebackMarkerLines(*this);
 		AddExpectedError(TEXT("File \"<string>\", line 2, in fail"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedError(TEXT("Cannot finish purging Python content modules"), EAutomationExpectedErrorFlags::Contains, 1);
 		TestFalse(TEXT("Failed module purge is not reported as an unload"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
@@ -3791,6 +3804,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleRemovedProducerResto
 		}
 		AddExpectedError(TEXT("Injected content lifecycle failure"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+		IgnoreTracebackMarkerLines(*this);
 		AddExpectedError(TEXT("File \"<string>\", line 2, in fail"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedError(TEXT("failed to block imports from closing roots"), EAutomationExpectedErrorFlags::Contains, 1);
 		PythonImplementation->UnloadPythonContentModulesToPending(ContentModuleNames);
@@ -3811,6 +3825,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleRemovedProducerResto
 		}
 		AddExpectedError(TEXT("Injected content lifecycle failure"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+		IgnoreTracebackMarkerLines(*this);
 		AddExpectedError(TEXT("File \"<string>\", line 2, in fail"), EAutomationExpectedErrorFlags::Contains, 1);
 		AddExpectedError(TEXT("Cannot finish purging Python content modules"), EAutomationExpectedErrorFlags::Contains, 1);
 		PythonImplementation->NextDeferredContentModuleCheckTime = 0.0;
@@ -4224,6 +4239,7 @@ bool FPythonContentModuleLifecycleTestBase::RunEditorCancellationCase(
 	}
 	FPythonScriptPlugin* Implementation = FPythonScriptPlugin::Get();
 	AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+	IgnoreTracebackMarkerLines(*this);
 
 	const bool bDuringStartup = Parameters == TEXT("DuringStartup");
 	const bool bReloadBeforeFlush = Parameters == TEXT("ReloadBeforeFlush");
@@ -4447,6 +4463,7 @@ bool FPythonContentModuleLifecycleTestBase::RunContentModuleLateCallback(const F
 
 	AddExpectedError(FString::Printf(TEXT("Cannot register a teardown callback for Python Content Module '%s' because it is unloading."), *First.GetContentModuleName()), EAutomationExpectedErrorFlags::Contains, 1);
 	AddExpectedMessage(TEXT("Traceback (most recent call last):"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
+	IgnoreTracebackMarkerLines(*this);
 	AddExpectedMessage(FString::Printf(TEXT("%s.py\", line"), *First.GetModuleName()), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
 	AddExpectedMessage(TEXT("unreal.register_python_shutdown_callback(_uncaught_late_callback)"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains, 1, false);
 	for (const FContentModuleFixture* Fixture : Fixtures)

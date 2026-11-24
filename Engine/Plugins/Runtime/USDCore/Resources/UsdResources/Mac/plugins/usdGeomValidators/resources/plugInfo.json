@@ -35,7 +35,7 @@
                     ]
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdGeomValidators.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdGeomValidators.dylib", 
             "Name": "usdGeomValidators", 
             "ResourcePath": "resources", 
             "Root": "..", 

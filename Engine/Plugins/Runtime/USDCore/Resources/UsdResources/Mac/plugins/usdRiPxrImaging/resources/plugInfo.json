@@ -58,7 +58,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdRiPxrImaging.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdRiPxrImaging.dylib",
             "Name": "usdRiPxrImaging",
             "ResourcePath": "resources",
             "Root": "..",

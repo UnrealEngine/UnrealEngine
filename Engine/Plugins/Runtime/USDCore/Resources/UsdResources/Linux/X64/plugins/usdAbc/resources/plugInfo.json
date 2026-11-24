@@ -18,7 +18,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../../Source/ThirdParty/USD/Unix/x86_64-unknown-linux-gnu/lib/usdAbc.so",
+            "LibraryPath": "../../../../../../Source/ThirdParty/USD/3.13/Unix/x86_64-unknown-linux-gnu/lib/usdAbc.so",
             "Name": "usdAbc",
             "ResourcePath": "resources",
             "Root": "..",
