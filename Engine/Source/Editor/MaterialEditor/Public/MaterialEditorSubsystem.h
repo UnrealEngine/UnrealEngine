@@ -45,6 +45,13 @@ enum class EMaterialEditingQualityLevel : uint8
 	Epic
 };
 
+UENUM(meta = (PythonType))
+enum class EMaterialEvaluationView : uint8
+{
+	Flat,
+	Thumbnail
+};
+
 /** One shader a material's shader map holds: what UMaterialEditorSubsystem::ListShaders returns. */
 USTRUCT(meta = (PythonType))
 struct FMaterialShaderId
@@ -331,23 +338,28 @@ public:
 	UE_API UMaterialShaderMapResult* CompileShaderMapAsync(UMaterialInterface* Material, FName Platform = NAME_None, EMaterialEditingQualityLevel QualityLevel = EMaterialEditingQualityLevel::Default);
 
 	/**
-	 * Evaluates output OutputIndex of Expression in UV space on the running platform, like the node preview, with the
-	 * material's own translator, and writes OutPath (RGBA float32 EXR, uncompressed, linear, unclamped) and a .png beside
-	 * it (8-bit sRGB, clamped). A scalar is written to R, with G = B = 0; RGB only, A = 1: to see a node's alpha, evaluate
-	 * its A output. To see a material output, evaluate the node wired into it. Completes with OutPath.
-	 * Fixed inputs: the quad spans UV 0-1 in every UV channel, time is frozen at Time, vertex color is white, textures are
-	 * fully streamed. The node is drawn on an unlit surface, so a value that depends on the scene is out of scope; a light
-	 * function is drawn opaque. Expression must be in the graph of Material's base material; for a node inside a material
-	 * function, pass the function call. Static switches upstream of it take Material's values, parameters Material's
-	 * values and then Parameters, for this evaluation only.
+	 * Evaluates Material on the running platform and writes OutPath (RGBA float32 EXR, uncompressed, linear, unclamped) and
+	 * a .png beside it (8-bit sRGB, clamped). RGB only, A = 1. Completes with OutPath. View picks what is drawn:
+	 * Flat evaluates output OutputIndex of Expression in UV space, like the node preview, with the material's own
+	 * translator. A scalar is written to R, with G = B = 0; to see a node's alpha, evaluate its A output. To see a material
+	 * output, evaluate the node wired into it. The quad spans UV 0-1 in every UV channel, vertex color is white, and the
+	 * node is drawn on an unlit surface, so a value that depends on the scene is out of scope; a light function is drawn
+	 * opaque. Expression must be in the graph of Material's base material; for a node inside a material function, pass the
+	 * function call.
+	 * Thumbnail renders the whole material, lit, on the Content Browser thumbnail scene's default sphere, camera and
+	 * lights, ignoring the material's own thumbnail settings, with fixed exposure (EV100 0) and no temporal or post
+	 * effects, so the same arguments give the same pixels. Expression and OutputIndex are ignored. Only Surface materials
+	 * can be rendered. The material is rendered with static mesh usage without setting it on the asset.
+	 * In both views time is frozen at Time, textures are fully streamed, static switches take Material's values, and
+	 * parameters Material's values and then Parameters, for this evaluation only. Nothing is saved or dirtied.
 	 * Raises, and returns None, if Material is null, OutPath does not end in .exr, Size is outside 1-4096, the material's
-	 * domain is not Surface, DeferredDecal, LightFunction or UI, a parameter name is unknown or static, Expression is
-	 * outside the base material's graph or OutputIndex is not one of its outputs. Completes with an error if the material
-	 * fails to translate, a shader fails to compile, the material changes during the compile or its textures do not finish
-	 * streaming.
+	 * domain is not Surface, DeferredDecal, LightFunction or UI (Flat) or not Surface (Thumbnail), a parameter name is
+	 * unknown or static, or, for Flat, Expression is outside the base material's graph or OutputIndex is not one of its
+	 * outputs. Completes with an error if the material fails to translate, a shader fails to compile, the material changes
+	 * during the compile or its textures do not finish streaming.
 	 */
-	UFUNCTION(Category = "MaterialEditing|ShaderQuery", meta = (PythonCallable, OutputIndex = "0", Size = "256", Time = "0.0", Parameters = "()"))
-	UE_API UAsyncFunctionResultString* EvaluateExpressionAsync(UMaterialInterface* Material, UMaterialExpression* Expression, const FString& OutPath, int32 OutputIndex, int32 Size, float Time, const FMaterialParameterOverrides& Parameters);
+	UFUNCTION(Category = "MaterialEditing|ShaderQuery", meta = (PythonCallable, OutputIndex = "0", Size = "256", Time = "0.0", Parameters = "()", View = "Flat"))
+	UE_API UAsyncFunctionResultString* EvaluateExpressionAsync(UMaterialInterface* Material, UMaterialExpression* Expression, const FString& OutPath, int32 OutputIndex, int32 Size, float Time, const FMaterialParameterOverrides& Parameters, EMaterialEvaluationView View = EMaterialEvaluationView::Flat);
 
 private:
 	TUniquePtr<UE::MaterialEditor::ShaderQuery::FCompiles> Compiles;

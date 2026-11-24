@@ -9,6 +9,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
@@ -39,7 +40,7 @@ namespace UE::MaterialEditor::SubsystemImpl
 
 	// Raises, and returns false, unless the evaluation arguments every evaluate call takes are usable: an .exr path, an
 	// evaluable domain, a size in range, and override names that are non-static parameters of Material.
-	bool CheckEvaluationArguments(UMaterialInterface* Material, const FString& OutPath, int32 Size, const FMaterialParameterOverrides& Parameters)
+	bool CheckEvaluationArguments(UMaterialInterface* Material, const FString& OutPath, int32 Size, const FMaterialParameterOverrides& Parameters, EMaterialEvaluationView View)
 	{
 		// The image format follows the extension, and the PNG is written beside OutPath with its extension changed.
 		if (!FPaths::GetExtension(OutPath).Equals(TEXT("exr"), ESearchCase::IgnoreCase))
@@ -55,6 +56,11 @@ namespace UE::MaterialEditor::SubsystemImpl
 
 		const UMaterial* BaseMaterial = Material->GetMaterial();
 		const EMaterialDomain Domain = BaseMaterial->MaterialDomain;
+		if (View == EMaterialEvaluationView::Thumbnail && Domain != MD_Surface)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Material '%s': domain %s can't be rendered in the Thumbnail view; only Surface can."), *Material->GetPathName(), *StaticEnum<EMaterialDomain>()->GetNameStringByValue((int64)Domain)));
+			return false;
+		}
 		if (Domain != MD_Surface && Domain != MD_DeferredDecal && Domain != MD_LightFunction && Domain != MD_UI)
 		{
 			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Material '%s': domain %s can't be evaluated; only Surface, DeferredDecal, LightFunction and UI can."),
@@ -129,6 +135,33 @@ namespace UE::MaterialEditor::SubsystemImpl
 
 		FString Error;
 		Resource.RenderToFiles(Size, Time, ExrPath, Error);
+		return Error;
+	}
+
+	FString RenderThumbnailEvaluation(const UE::MaterialEditor::ShaderQuery::FCompileRecord& Record, UE::MaterialEditor::Evaluation::FMaterialThumbnailEvaluation& ThumbnailEvaluation, int32 Size, float Time, const FString& ExrPath)
+	{
+		using namespace UE::MaterialEditor;
+
+		UMaterialInterface* Material = ThumbnailEvaluation.GetMaterial();
+		UMaterialInstanceDynamic* RenderMaterial = ThumbnailEvaluation.GetRenderMaterial();
+		if (Material == nullptr || RenderMaterial == nullptr || !Record.Material.IsValid() || Record.Resource == nullptr)
+		{
+			return ShaderQuery::MaterialChangedError;
+		}
+		const TArray<FString>& Errors = Record.Resource->GetCompileErrors();
+		if (!Errors.IsEmpty() && Record.bTranslationFailed)
+		{
+			return FString::Printf(TEXT("Material '%s' failed to translate for %s %s: %s"), *Material->GetPathName(), *ShaderQuery::GetPlatformName(Record.Platform).ToString(), *ShaderQuery::DescribeQualityLevel(Record.QualityLevel), *Errors[0]);
+		}
+		if (!Errors.IsEmpty())
+		{
+			return Errors[0];
+		}
+
+		RenderMaterial->EnsureIsComplete();
+
+		FString Error;
+		ThumbnailEvaluation.RenderToFiles(Size, Time, ExrPath, Error);
 		return Error;
 	}
 
@@ -262,7 +295,7 @@ FMaterialTranslation UMaterialEditorSubsystem::GetMaterialTranslation(UMaterialI
 	return Translation;
 }
 
-UAsyncFunctionResultString* UMaterialEditorSubsystem::EvaluateExpressionAsync(UMaterialInterface* Material, UMaterialExpression* Expression, const FString& OutPath, int32 OutputIndex, int32 Size, float Time, const FMaterialParameterOverrides& Parameters)
+UAsyncFunctionResultString* UMaterialEditorSubsystem::EvaluateExpressionAsync(UMaterialInterface* Material, UMaterialExpression* Expression, const FString& OutPath, int32 OutputIndex, int32 Size, float Time, const FMaterialParameterOverrides& Parameters, EMaterialEvaluationView View)
 {
 	using namespace UE::MaterialEditor;
 
@@ -272,6 +305,41 @@ UAsyncFunctionResultString* UMaterialEditorSubsystem::EvaluateExpressionAsync(UM
 	if (!SubsystemImpl::ResolveArguments(Material, NAME_None, EMaterialEditingQualityLevel::Default, Owner, ShaderPlatform, QualityLevel))
 	{
 		return nullptr;
+	}
+
+	if (View == EMaterialEvaluationView::Thumbnail)
+	{
+		if (!SubsystemImpl::CheckEvaluationArguments(Material, OutPath, Size, Parameters, View))
+		{
+			return nullptr;
+		}
+
+		TSharedRef<Evaluation::FMaterialThumbnailEvaluation> Thumbnail = MakeShared<Evaluation::FMaterialThumbnailEvaluation>(Material, Parameters);
+		UMaterialInterface* RenderMaterial = Thumbnail->GetRenderMaterial();
+		UMaterialInterface* RenderOwner = ShaderQuery::GetShaderMapOwner(RenderMaterial);
+		EMaterialQualityLevel::Type RenderQualityLevel = EMaterialQualityLevel::Num;
+		if (!ShaderQuery::ResolveQualityLevel(RenderOwner, ShaderPlatform, EMaterialEditingQualityLevel::Default, RenderQualityLevel))
+		{
+			return nullptr;
+		}
+
+		const FString ThumbnailExrPath = FPaths::ConvertRelativePathToFull(OutPath);
+		UAsyncFunctionResultString* ThumbnailResult = NewObject<UAsyncFunctionResultString>();
+		FMaterialResource* ThumbnailResource = new FMaterialResource();
+		ThumbnailResource->SetMaterial(RenderOwner->GetMaterial(), Cast<UMaterialInstance>(RenderOwner), ShaderPlatform, RenderQualityLevel);
+		Compiles->CompileResource(ThumbnailResource, RenderMaterial, RenderOwner, ShaderPlatform, RenderQualityLevel, ThumbnailResult, [Thumbnail, ThumbnailExrPath, Size, Time](ShaderQuery::FCompileRecord& Record)
+		{
+			const FString Error = SubsystemImpl::RenderThumbnailEvaluation(Record, *Thumbnail, Size, Time, ThumbnailExrPath);
+			if (Error.IsEmpty())
+			{
+				CastChecked<UAsyncFunctionResultString>(Record.Result)->SetValue(ThumbnailExrPath);
+			}
+			else
+			{
+				Record.Result->SetError(Error);
+			}
+		});
+		return ThumbnailResult;
 	}
 
 	UMaterial* BaseMaterial = Material->GetMaterial();
@@ -286,7 +354,7 @@ UAsyncFunctionResultString* UMaterialEditorSubsystem::EvaluateExpressionAsync(UM
 		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("expression %s has no output %d (it has %d)."), *Expression->GetName(), OutputIndex, Expression->GetOutputs().Num()));
 		return nullptr;
 	}
-	if (!SubsystemImpl::CheckEvaluationArguments(Material, OutPath, Size, Parameters))
+	if (!SubsystemImpl::CheckEvaluationArguments(Material, OutPath, Size, Parameters, View))
 	{
 		return nullptr;
 	}

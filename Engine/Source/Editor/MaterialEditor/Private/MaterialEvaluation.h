@@ -5,12 +5,17 @@
 #include "Containers/UnrealString.h"
 #include "MaterialEditor.h"
 #include "MaterialEditorSubsystem.h"
+#include "Templates/UniquePtr.h"
+#include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
 
+class FMaterialThumbnailScene;
 class UMaterialExpression;
+class UMaterialInstanceConstant;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 
-/** Evaluation of one expression in UV space, behind UMaterialEditorSubsystem::EvaluateExpressionAsync. */
+/** The Flat and Thumbnail views behind UMaterialEditorSubsystem::EvaluateExpressionAsync. */
 namespace UE::MaterialEditor::Evaluation
 {
 	/**
@@ -45,5 +50,27 @@ namespace UE::MaterialEditor::Evaluation
 		/** Material's own render proxy, made for it if it had none; read on the rendering thread while the preview draws. */
 		const FMaterialRenderProxy* MaterialProxy = nullptr;
 		FMaterialParameterOverrides Overrides;
+	};
+
+	class FMaterialThumbnailEvaluation : public FGCObject
+	{
+	public:
+		FMaterialThumbnailEvaluation(UMaterialInterface* InMaterial, const FMaterialParameterOverrides& InOverrides);
+		virtual ~FMaterialThumbnailEvaluation() override;
+
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+		virtual FString GetReferencerName() const override;
+
+		UMaterialInterface* GetMaterial() const;
+		UMaterialInstanceDynamic* GetRenderMaterial() const;
+
+		bool RenderToFiles(int32 Size, float Time, const FString& ExrPath, FString& OutError);
+
+	private:
+		TObjectPtr<UMaterialInterface> Material;
+		TObjectPtr<UMaterialInstanceConstant> UsageInstance;
+		TObjectPtr<UMaterialInstanceDynamic> RenderMaterial;
+		FMaterialParameterOverrides Overrides;
+		TUniquePtr<FMaterialThumbnailScene> Scene;
 	};
 }

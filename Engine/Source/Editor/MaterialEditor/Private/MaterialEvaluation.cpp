@@ -2,10 +2,19 @@
 
 #include "MaterialEvaluation.h"
 
+#include "AssetCompilingManager.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Containers/Set.h"
+#include "Editor/UnrealEdEngine.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/Texture.h"
+#include "Engine/TextureCube.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "EngineModule.h"
 #include "GameTime.h"
@@ -15,8 +24,12 @@
 #include "IImageWrapper.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "Materials/MaterialInstance.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialRenderProxyDependencies.h"
 #include "Misc/Paths.h"
@@ -25,10 +38,16 @@
 #include "RHITypes.h"
 #include "RenderingThread.h"
 #include "RenderUtils.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+#include "ShowFlags.h"
 #include "Streaming/StreamableRenderResourceState.h"
 #include "TextureCompiler.h"
 #include "TextureResource.h"
+#include "ThumbnailHelpers.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
 #include "UnrealClient.h"
+#include "UnrealEdGlobals.h"
 #include "UObject/Package.h"
 
 namespace UE::MaterialEditor::Evaluation
@@ -44,27 +63,8 @@ namespace UE::MaterialEditor::Evaluation
 		// Matches UStreamableRenderAsset::WaitForPendingInitOrStreaming.
 		constexpr float StreamingSleepSeconds = 0.010f;
 
-		// Streams every mip of the textures the draw may sample, as the material baking module does before it draws. Any
-		// node of the graph may be evaluated, so this is every texture the graph references, not only those the material's
-		// outputs use. Returns false, with the reason in OutError, if they do not finish streaming in time.
-		bool StreamTextures(UMaterialInterface* Material, const FMaterialParameterOverrides& Overrides, FString& OutError)
+		bool StreamTextureList(TArray<UTexture*> Textures, FString& OutError)
 		{
-			TArray<UTexture*> Textures;
-			Material->GetUsedTextures(Textures);
-			TSet<const UTexture*> ReferencedTextures;
-			Material->GetReferencedTexturesAndOverrides(ReferencedTextures);
-			for (const UTexture* Texture : ReferencedTextures)
-			{
-				// Only the streaming state changes, which a const query result does not forbid.
-				Textures.AddUnique(const_cast<UTexture*>(Texture));
-			}
-			for (const TPair<FName, TObjectPtr<UTexture>>& Override : Overrides.Textures)
-			{
-				if (Override.Value)
-				{
-					Textures.AddUnique(Override.Value);
-				}
-			}
 			Textures.Remove(nullptr);
 
 			FTextureCompilingManager::Get().FinishCompilation(Textures);
@@ -107,10 +107,126 @@ namespace UE::MaterialEditor::Evaluation
 					OutError = FString::Printf(TEXT("%s and %d other texture(s) did not finish streaming in %.0f seconds"), *Streaming[0]->GetPathName(), Streaming.Num() - 1, StreamingTimeLimitSeconds);
 					return false;
 				}
+				FAssetCompilingManager::Get().ProcessAsyncTasks(true);
+				FTextureCompilingManager::Get().FinishCompilation(Streaming);
 				FlushRenderingCommands();
 				FPlatformProcess::Sleep(StreamingSleepSeconds);
 			}
 		}
+
+		// Streams every mip of the textures the draw may sample, as the material baking module does before it draws. Any
+		// node of the graph may be evaluated, so this is every texture the graph references, not only those the material's
+		// outputs use. Returns false, with the reason in OutError, if they do not finish streaming in time.
+		bool StreamTextures(UMaterialInterface* Material, const FMaterialParameterOverrides& Overrides, FString& OutError)
+		{
+			TArray<UTexture*> Textures;
+			Material->GetUsedTextures(Textures);
+			TSet<const UTexture*> ReferencedTextures;
+			Material->GetReferencedTexturesAndOverrides(ReferencedTextures);
+			for (const UTexture* Texture : ReferencedTextures)
+			{
+				// Only the streaming state changes, which a const query result does not forbid.
+				Textures.AddUnique(const_cast<UTexture*>(Texture));
+			}
+			for (const TPair<FName, TObjectPtr<UTexture>>& Override : Overrides.Textures)
+			{
+				if (Override.Value)
+				{
+					Textures.AddUnique(Override.Value);
+				}
+			}
+			return StreamTextureList(MoveTemp(Textures), OutError);
+		}
+
+		bool PrepareThumbnailScene(FMaterialThumbnailScene& Scene, FString& OutError)
+		{
+			UThumbnailManager& ThumbnailManager = UThumbnailManager::Get();
+			TArray<UMaterialInterface*> Materials;
+			if (ThumbnailManager.EditorSkySphere)
+			{
+				for (const FStaticMaterial& StaticMaterial : ThumbnailManager.EditorSkySphere->GetStaticMaterials())
+				{
+					Materials.AddUnique(StaticMaterial.MaterialInterface);
+				}
+			}
+			Materials.AddUnique(ThumbnailManager.FloorPlaneMaterial);
+			Materials.Remove(nullptr);
+
+			TArray<UTexture*> Textures;
+			Textures.Add(ThumbnailManager.AmbientCubemap);
+			for (UMaterialInterface* SceneMaterial : Materials)
+			{
+				SceneMaterial->EnsureIsComplete();
+				TArray<UTexture*> MaterialTextures;
+				SceneMaterial->GetUsedTextures(MaterialTextures);
+				for (UTexture* Texture : MaterialTextures)
+				{
+					Textures.AddUnique(Texture);
+				}
+			}
+			if (!StreamTextureList(MoveTemp(Textures), OutError))
+			{
+				return false;
+			}
+
+			if (Scene.SkyLight)
+			{
+				Scene.SkyLight->SetCaptureIsDirty();
+			}
+			Scene.UpdateCaptureContents();
+			FlushRenderingCommands();
+			return true;
+		}
+
+		bool WriteFiles(TArray<FLinearColor>& Pixels, int32 Size, const FString& ExrPath, FString& OutError)
+		{
+			for (FLinearColor& Pixel : Pixels)
+			{
+				Pixel.A = 1.0f;
+			}
+
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(ExrPath), true);
+			const FImageView Image(Pixels.GetData(), Size, Size);
+			if (!FImageUtils::SaveImageByExtension(*ExrPath, Image, (int32)EImageCompressionQuality::Uncompressed))
+			{
+				OutError = FString::Printf(TEXT("could not write '%s'"), *ExrPath);
+				return false;
+			}
+
+			FImage Png;
+			Image.CopyTo(Png, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+			const FString PngPath = FPaths::ChangeExtension(ExrPath, TEXT("png"));
+			if (!FImageUtils::SaveImageByExtension(*PngPath, Png))
+			{
+				OutError = FString::Printf(TEXT("could not write '%s'"), *PngPath);
+				return false;
+			}
+			return true;
+		}
+
+		class FSphereMaterialThumbnailScene : public FMaterialThumbnailScene
+		{
+		public:
+			void SetMaterialInterface(UMaterialInterface* Material)
+			{
+				FMaterialThumbnailScene::SetMaterialInterface(Material);
+				if (!bForcePlaneThumbnail)
+				{
+					return;
+				}
+
+				UStaticMeshComponent* Component = PreviewActor->GetStaticMeshComponent();
+				FTransform Transform = FTransform::Identity;
+				Transform.SetScale3D(FVector(0.8f));
+				Component->SetStaticMesh(GUnrealEd->GetThumbnailManager()->EditorSphere);
+				Component->SetRelativeTransform(Transform);
+				Component->UpdateBounds();
+				Transform.SetLocation(-Component->Bounds.Origin + FVector(0, 0, GetBoundsZOffset(Component->Bounds)));
+				Component->SetRelativeTransform(Transform);
+				Component->RecreateRenderState_Concurrent();
+				bForcePlaneThumbnail = false;
+			}
+		};
 	}
 
 	FMaterialEvaluationResource::FMaterialEvaluationResource(UMaterialInterface* InMaterial, UMaterialInterface* InShaderMapOwner, EMaterialQualityLevel::Type InQualityLevel, UMaterialExpression* InExpression, int32 InOutputIndex, const FMaterialParameterOverrides& InOverrides)
@@ -258,27 +374,141 @@ namespace UE::MaterialEditor::Evaluation
 			OutError = FString::Printf(TEXT("could not read back the %d x %d evaluation"), Size, Size);
 			return false;
 		}
-		for (FLinearColor& Pixel : Pixels)
+		return Private::WriteFiles(Pixels, Size, ExrPath, OutError);
+	}
+
+	FMaterialThumbnailEvaluation::FMaterialThumbnailEvaluation(UMaterialInterface* InMaterial, const FMaterialParameterOverrides& InOverrides)
+		: Material(InMaterial)
+		, Overrides(InOverrides)
+	{
+		UMaterialInterface* Base = InMaterial;
+		UMaterial* BaseMaterial = InMaterial->GetMaterial();
+		const bool bBaseCoversStaticMesh = BaseMaterial && BaseMaterial->bUsedAsSpecialEngineMaterial && BaseMaterial->GetUsageByFlag(MATUSAGE_StaticMesh);
+		if (!bBaseCoversStaticMesh && !InMaterial->GetUsageByFlag(MATUSAGE_StaticMesh))
 		{
-			Pixel.A = 1.0f;
+			UsageInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
+			UsageInstance->bIsStaticMeshUsagePreview = true;
+			UsageInstance->SetParentEditorOnly(InMaterial);
+			UsageInstance->BasePropertyOverrides.bOverride_UsageFlags = true;
+			UsageInstance->BasePropertyOverrides.UsageFlags = 1 << MATUSAGE_StaticMesh;
+			UsageInstance->UpdateStaticPermutation();
+			Base = UsageInstance;
 		}
 
-		IFileManager::Get().MakeDirectory(*FPaths::GetPath(ExrPath), true);
-		const FImageView Image(Pixels.GetData(), Size, Size);
-		if (!FImageUtils::SaveImageByExtension(*ExrPath, Image, (int32)EImageCompressionQuality::Uncompressed))
+		RenderMaterial = UMaterialInstanceDynamic::Create(Base, GetTransientPackage());
+		for (const TPair<FName, float>& Scalar : Overrides.Scalars)
 		{
-			OutError = FString::Printf(TEXT("could not write '%s'"), *ExrPath);
+			RenderMaterial->SetScalarParameterValue(Scalar.Key, Scalar.Value);
+		}
+		for (const TPair<FName, FLinearColor>& Vector : Overrides.Vectors)
+		{
+			RenderMaterial->SetVectorParameterValue(Vector.Key, Vector.Value);
+		}
+		for (const TPair<FName, TObjectPtr<UTexture>>& Texture : Overrides.Textures)
+		{
+			RenderMaterial->SetTextureParameterValue(Texture.Key, Texture.Value);
+		}
+
+		TUniquePtr<Private::FSphereMaterialThumbnailScene> SphereScene = MakeUnique<Private::FSphereMaterialThumbnailScene>();
+		SphereScene->SetMaterialInterface(RenderMaterial);
+		Scene = MoveTemp(SphereScene);
+	}
+
+	FMaterialThumbnailEvaluation::~FMaterialThumbnailEvaluation()
+	{
+		FlushRenderingCommands();
+		Scene.Reset();
+	}
+
+	void FMaterialThumbnailEvaluation::AddReferencedObjects(FReferenceCollector& Collector)
+	{
+		Collector.AddReferencedObject(Material);
+		Collector.AddReferencedObject(UsageInstance);
+		Collector.AddReferencedObject(RenderMaterial);
+		Collector.AddReferencedObjects(Overrides.Textures);
+	}
+
+	FString FMaterialThumbnailEvaluation::GetReferencerName() const
+	{
+		return TEXT("UE::MaterialEditor::Evaluation::FMaterialThumbnailEvaluation");
+	}
+
+	UMaterialInterface* FMaterialThumbnailEvaluation::GetMaterial() const
+	{
+		return Material;
+	}
+
+	UMaterialInstanceDynamic* FMaterialThumbnailEvaluation::GetRenderMaterial() const
+	{
+		return RenderMaterial;
+	}
+
+	bool FMaterialThumbnailEvaluation::RenderToFiles(int32 Size, float Time, const FString& ExrPath, FString& OutError)
+	{
+		if (!Private::StreamTextures(RenderMaterial, Overrides, OutError) || !Private::PrepareThumbnailScene(*Scene, OutError))
+		{
 			return false;
 		}
 
-		FImage Png;
-		Image.CopyTo(Png, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
-		const FString PngPath = FPaths::ChangeExtension(ExrPath, TEXT("png"));
-		if (!FImageUtils::SaveImageByExtension(*PngPath, Png))
+		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage());
+		RenderTarget->ClearColor = FLinearColor::Black;
+		RenderTarget->InitCustomFormat(Size, Size, PF_A32B32G32R32F, true);
+		RenderTarget->UpdateResourceImmediate(true);
+		FTextureRenderTargetResource* RenderTargetResource = RenderTarget->GameThread_GetRenderTargetResource();
+
+		FlushRenderingCommands();
+
 		{
-			OutError = FString::Printf(TEXT("could not write '%s'"), *PngPath);
+			const FGameTime GameTime = FGameTime::CreateUndilated(Time, 0.0f);
+			FCanvas Canvas(RenderTargetResource, nullptr, GameTime, GMaxRHIShaderPlatform);
+			Canvas.Clear(FLinearColor::Black);
+
+			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(RenderTargetResource, Scene->GetScene(), FEngineShowFlags(ESFIM_Game)).SetTime(GameTime).SetRealtimeUpdate(false));
+			ViewFamily.SceneCaptureSource = SCS_FinalColorHDR;
+			ViewFamily.ExposureSettings.bFixed = true;
+			ViewFamily.ExposureSettings.FixedEV100 = 0.0f;
+			ViewFamily.EngineShowFlags.DisableAdvancedFeatures();
+			ViewFamily.EngineShowFlags.SetMotionBlur(false);
+			ViewFamily.EngineShowFlags.SetAntiAliasing(false);
+			ViewFamily.EngineShowFlags.SetTemporalAA(false);
+			ViewFamily.EngineShowFlags.SetBloom(false);
+			ViewFamily.EngineShowFlags.SetLensFlares(false);
+			ViewFamily.EngineShowFlags.SetVignette(false);
+			ViewFamily.EngineShowFlags.SetGrain(false);
+			ViewFamily.EngineShowFlags.SetDepthOfField(false);
+			ViewFamily.EngineShowFlags.SetColorGrading(false);
+			ViewFamily.EngineShowFlags.SetToneCurve(false);
+			ViewFamily.EngineShowFlags.SetScreenPercentage(false);
+			ViewFamily.EngineShowFlags.SetAmbientOcclusion(false);
+			ViewFamily.EngineShowFlags.SetDistanceFieldAO(false);
+			ViewFamily.EngineShowFlags.SetSeparateTranslucency(Scene->ShouldSetSeparateTranslucency(RenderMaterial));
+
+			FSceneView* View = Scene->CreateView(&ViewFamily, 0, 0, Size, Size);
+			check(View);
+			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
+			ViewFamily.ViewExtensions = GEngine->ViewExtensions->GatherActiveExtensions(FSceneViewExtensionContext(ViewFamily.Scene));
+			for (const FSceneViewExtensionRef& Extension : ViewFamily.ViewExtensions)
+			{
+				Extension->SetupViewFamily(ViewFamily);
+				Extension->SetupView(ViewFamily, *View);
+			}
+			GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+			Canvas.Flush_GameThread();
+		}
+		FlushRenderingCommands();
+
+		TArray<FLinearColor> Pixels;
+		FReadSurfaceDataFlags ReadFlags(RCM_MinMax);
+		ReadFlags.SetLinearToGamma(false);
+		const bool bRead = RenderTargetResource->ReadLinearColorPixels(Pixels, ReadFlags, FIntRect(0, 0, Size, Size));
+		RenderTarget->ReleaseResource();
+		RenderTarget->MarkAsGarbage();
+
+		if (!bRead || Pixels.Num() != Size * Size)
+		{
+			OutError = FString::Printf(TEXT("could not read back the %d x %d thumbnail"), Size, Size);
 			return false;
 		}
-		return true;
+		return Private::WriteFiles(Pixels, Size, ExrPath, OutError);
 	}
 }
