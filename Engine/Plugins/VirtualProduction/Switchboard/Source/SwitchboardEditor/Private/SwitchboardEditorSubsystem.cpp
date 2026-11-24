@@ -92,7 +92,12 @@ namespace UE::Switchboard::Private
 					return Candidate.ProcessId == ProcessId || (bMatchChildren && Candidate.ProcessId == ParentId);
 				});
 
-			const FString ProcessPath = Launch ? ProcessInfo.GetFullPath() : FString();
+			if (Launch == nullptr)
+			{
+				continue;
+			}
+
+			const FString ProcessPath = ProcessInfo.GetFullPath();
 			if (!ProcessPath.IsEmpty() && GetComparableExecutablePath(ProcessPath).Equals(GetComparableExecutablePath(Launch->ExecutablePath), ESearchCase::IgnoreCase))
 			{
 				ProcessIds.Add(ProcessId);
