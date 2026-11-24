@@ -33,6 +33,7 @@ public:
 	{
 		RunTestParseExtension();
 		RunTestIsPackageExtension();
+		RunTestTryLookupHeaderExtension();
 		return !HasAnyErrors();
 	}
 
@@ -125,6 +126,29 @@ public:
 		TestFalse(TEXT("IsTextPackageExtension returns false for ubulk"), FPackageName::IsTextPackageExtension(TEXT("ubulk")));
 		TestFalse(TEXT("IsTextPackageExtension returns false for empty string"), FPackageName::IsTextPackageExtension(TEXT("")));
 		TestFalse(TEXT("IsTextPackageExtension returns false for \".\""), FPackageName::IsTextPackageExtension(TEXT(".")));
+	}
+
+	void RunTestTryLookupHeaderExtension()
+	{
+		FPackagePath MissingPath = FPackagePath::FromPackageNameChecked(TEXTVIEW("/Engine/PackagePathTest_DoesNotExist"));
+		TestFalse(TEXT("TryLookupHeaderExtension returns false for a missing package"), MissingPath.TryLookupHeaderExtension());
+		TestEqual(TEXT("TryLookupHeaderExtension leaves the HeaderExtension unspecified for a missing package"), MissingPath.GetHeaderExtension(), EPackageExtension::Unspecified);
+
+		FPackagePath EmptyPath;
+		TestFalse(TEXT("TryLookupHeaderExtension returns false for an empty path"), EmptyPath.TryLookupHeaderExtension());
+		TestEqual(TEXT("TryLookupHeaderExtension leaves the HeaderExtension unspecified for an empty path"), EmptyPath.GetHeaderExtension(), EPackageExtension::Unspecified);
+
+		FPackagePath SpecifiedPath = FPackagePath::FromPackageNameChecked(TEXTVIEW("/Engine/PackagePathTest_DoesNotExist"));
+		SpecifiedPath.SetHeaderExtension(EPackageExtension::Map);
+		TestTrue(TEXT("TryLookupHeaderExtension returns true for a missing package when the HeaderExtension is specified"), SpecifiedPath.TryLookupHeaderExtension());
+		TestEqual(TEXT("TryLookupHeaderExtension keeps a specified HeaderExtension"), SpecifiedPath.GetHeaderExtension(), EPackageExtension::Map);
+
+#if WITH_EDITOR && !UE_IS_COOKED_EDITOR
+		// Engine content is only guaranteed as loose package files in uncooked editor builds
+		FPackagePath ExistingPath = FPackagePath::FromPackageNameChecked(TEXTVIEW("/Engine/EngineMaterials/DefaultMaterial"));
+		TestTrue(TEXT("TryLookupHeaderExtension returns true for an existing package"), ExistingPath.TryLookupHeaderExtension());
+		TestEqual(TEXT("TryLookupHeaderExtension sets the HeaderExtension for an existing package"), ExistingPath.GetHeaderExtension(), EPackageExtension::Asset);
+#endif
 	}
 };
 

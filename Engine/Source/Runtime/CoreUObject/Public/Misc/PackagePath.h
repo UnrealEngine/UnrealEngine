@@ -332,6 +332,14 @@ public:
 	 */
 	COREUOBJECT_API EPackageExtension GetHeaderExtension() const;
 
+	/**
+	 * If the HeaderExtension is unspecified, search for this PackagePath with DoesPackageExist and set the HeaderExtension from the result, as AppendLocalFullPath does
+	 *
+	 * Return false if the package is not found, without the warning AppendLocalFullPath logs (e.g. for cook-generated packages)
+	 * Return true without a lookup if the HeaderExtension is already specified
+	 */
+	COREUOBJECT_API bool TryLookupHeaderExtension() const;
+
 	/** Returns a descriptor of this PackagePath, usable for an identifier in warning and log messages. Extension is not indicated. */
 	COREUOBJECT_API FString GetDebugName() const;
 

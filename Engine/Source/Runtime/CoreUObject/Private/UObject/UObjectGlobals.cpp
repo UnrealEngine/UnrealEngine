@@ -6138,6 +6138,16 @@ COREUOBJECT_API UFunction* FindDelegateSignature(FName DelegateSignatureName)
 	return nullptr;
 }
 
+static FString GetAssetLogLocalPath(const FPackagePath& PackagePath)
+{
+	// Packages without a file would make GetLocalFullPath warn and assume .uasset
+	if (!PackagePath.TryLookupHeaderExtension())
+	{
+		return FString();
+	}
+	return PackagePath.GetLocalFullPath();
+}
+
 void UE::FAssetLog::SerializeForLog(FCbWriter& Writer) const
 {
 	const FAssetLog& AssetLog = *this;
@@ -6176,14 +6186,14 @@ void UE::FAssetLog::SerializeForLog(FCbWriter& Writer) const
 	else if (AssetLog.PackagePath)
 	{
 		ObjectPath = AssetLog.PackagePath->GetPackageName();
-		LocalPath = AssetLog.PackagePath->GetLocalFullPath();
+		LocalPath = GetAssetLogLocalPath(*AssetLog.PackagePath);
 	}
 	else if (AssetLog.Object)
 	{
 		ObjectPath = AssetLog.Object->GetPathName();
 		if (const UPackage* Package = AssetLog.Object->GetPackage())
 		{
-			LocalPath = Package->GetLoadedPath().GetLocalFullPath();
+			LocalPath = GetAssetLogLocalPath(Package->GetLoadedPath());
 		}
 	}
 

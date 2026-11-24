@@ -268,6 +268,24 @@ EPackageExtension FPackagePath::GetHeaderExtension() const
 	return HeaderExtension;
 }
 
+bool FPackagePath::TryLookupHeaderExtension() const
+{
+	if (HeaderExtension != EPackageExtension::Unspecified)
+	{
+		return true;
+	}
+	FPackagePath FoundPackage;
+	if (IsEmpty() || !FPackageName::DoesPackageExist(*this, &FoundPackage))
+	{
+		return false;
+	}
+	EPackageExtension Extension = FoundPackage.GetHeaderExtension();
+	// DoesPackageExist should not search for files with non-standard extensions, so we don't handle CustomExtensions here
+	check(Extension != EPackageExtension::Custom);
+	SetHeaderExtension(Extension);
+	return true;
+}
+
 EPackageExtension FPackagePath::GetExtension(EPackageSegment PackageSegment, FStringView& OutCustomExtension) const
 {
 	switch (PackageSegment)
@@ -796,15 +814,9 @@ void FPackagePath::AppendLocalFullPath(FStringBuilderBase& Builder, EPackageSegm
 		if (Extension == EPackageExtension::Unspecified)
 		{
 			check(PackageSegment == EPackageSegment::Header);
-			FPackagePath FoundPackage;
-			if (FPackageName::DoesPackageExist(*this, &FoundPackage))
+			if (TryLookupHeaderExtension())
 			{
-				Extension = FoundPackage.GetHeaderExtension();
-				// DoesPackageExist should not search for files with non-standard extensions, so we don't handle CustomExtensions here
-				check(Extension != EPackageExtension::Custom);
-
-				// Specify this path's Extension now that we know it
-				SetHeaderExtension(Extension);
+				Extension = GetHeaderExtension();
 			}
 			else
 			{
