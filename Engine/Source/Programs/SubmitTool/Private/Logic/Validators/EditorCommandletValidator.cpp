@@ -56,6 +56,23 @@ bool FEditorCommandletValidator::Validate(const FString& InCLDescription, const 
 	TMap<FString, FEditorParameters> EditorParameters;
 	GetEditorsForPaths(InFilteredFilesInCL, EditorParameters);
 
+	// A file the commandlet is not given would go unvalidated, so the change fails instead.
+	bool bAllFilesPassed = true;
+	for (const TPair<FString, FEditorParameters>& EditorParametersSet : EditorParameters)
+	{
+		for (const FString& File : EditorParametersSet.Value.FilesNotPassed)
+		{
+			LogFailure(FString::Printf(TEXT("[%s] %s cannot be passed to the commandlet, which only takes added or edited packages in a project or ")
+				TEXT("plugin Content folder and .ini files, so this change cannot be validated."), *GetValidatorName(), *File));
+			bAllFilesPassed = false;
+		}
+	}
+
+	if (!bAllFilesPassed)
+	{
+		return false;
+	}
+
 	// Only create a temporary user directory if the validator is set up that way
 	const FString TempUserDir = GetTypedDefinition<FEditorCommandletValidatorDefinition>()->bIgnoreUserEditorPrefs ? MakeTemporaryUserDirectory() : FString();
 
@@ -137,6 +154,7 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& In
 	{
 		FEditorParameters EditorParams;
 		EditorParams.EditorArguments = FConfiguration::Substitute(TypedDefinition->ExecutableArguments).Replace(TEXT("$(ProjectName)"), *FPaths::GetBaseFilename(UProjectFiles.Key));
+		AppendChangedFileArguments(UProjectFiles.Key, UProjectFiles.Value, EditorParams);
 
 		if (Projects && Projects->HasTypedField(UProjectFiles.Key, EJson::Object))
 		{
@@ -178,6 +196,9 @@ void FEditorCommandletValidator::GetEditorsForPaths(const TArray<FSCFileRef>& In
 	{
 		FEditorParameters EditorParams;
 		EditorParams.EditorArguments = FConfiguration::Substitute(TypedDefinition->ExecutableArguments).Replace(TEXT("$(ProjectName)"), *TypedDefinition->MainProject);
+
+		// A UEFN project's content does not mount under /Game, so only its plugins' packages resolve.
+		AppendChangedFileArguments(FString(), SubProjectFiles.Value, EditorParams);
 
 		if (SubProjects && SubProjects->HasTypedField(SubProjectFiles.Key, EJson::Object))
 		{
@@ -319,6 +340,96 @@ TMap<FString, TSet<FString>> FEditorCommandletValidator::GetEnableDisablePluginA
 	}
 
 	return CommandlineExtraArgs;
+}
+
+void FEditorCommandletValidator::AppendChangedFileArguments(const FString& InProjectFile, const TArray<FSCFileRef>& InFiles, FEditorParameters& InOutEditorParams) const
+{
+	const FEditorCommandletValidatorDefinition* TypedDefinition = GetTypedDefinition<FEditorCommandletValidatorDefinition>();
+	if (TypedDefinition->PackagesArgument.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<FString> Packages;
+	TArray<FString> ConfigFiles;
+	for (const FSCFileRef& File : InFiles)
+	{
+		const FString& Filename = File->GetFilename();
+		FString PackageName;
+
+		// The commandlet has no input for a deleted file, and splits each argument at '+': what counts is the value passed,
+		// the whole filename for an ini file and the package name for a package.
+		if (File->IsDeleted())
+		{
+			InOutEditorParams.FilesNotPassed.Add(Filename);
+		}
+		else if (Filename.EndsWith(TEXT(".ini")) && !TypedDefinition->ConfigFilesArgument.IsEmpty() && !Filename.Contains(TEXT("+")))
+		{
+			ConfigFiles.Add(Filename);
+		}
+		else if (!Filename.EndsWith(TEXT(".ini")) && TryGetPackageName(InProjectFile, Filename, PackageName) && !PackageName.Contains(TEXT("+")))
+		{
+			Packages.Add(PackageName);
+		}
+		else
+		{
+			InOutEditorParams.FilesNotPassed.Add(Filename);
+		}
+	}
+
+	if (!Packages.IsEmpty())
+	{
+		InOutEditorParams.EditorArguments += FString::Printf(TEXT(" %s\"%s\""),
+			*TypedDefinition->PackagesArgument, *FString::Join(Packages, TEXT("+")));
+	}
+
+	if (!ConfigFiles.IsEmpty())
+	{
+		InOutEditorParams.EditorArguments += FString::Printf(TEXT(" %s\"%s\""),
+			*TypedDefinition->ConfigFilesArgument, *FString::Join(ConfigFiles, TEXT("+")));
+	}
+}
+
+bool FEditorCommandletValidator::TryGetPackageName(const FString& InProjectFile, const FString& InFilename, FString& OutPackageName)
+{
+	if (!InFilename.EndsWith(TEXT(".uasset")) && !InFilename.EndsWith(TEXT(".umap")))
+	{
+		return false;
+	}
+
+	// SubmitTool loads no project, so FPackageName has no mount points to convert with. A package mounts at its nearest
+	// Content folder: /Game for the project's, /<Plugin> for a plugin's.
+	for (FString ContentDir = FPaths::GetPath(InFilename); !ContentDir.IsEmpty(); ContentDir = FPaths::GetPath(ContentDir))
+	{
+		if (!FPaths::GetCleanFilename(ContentDir).Equals(TEXT("Content"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+
+		const FString OwnerDir = FPaths::GetPath(ContentDir);
+		FString MountName;
+		if (!InProjectFile.IsEmpty() && FPaths::IsSamePath(OwnerDir, FPaths::GetPath(InProjectFile)))
+		{
+			MountName = TEXT("Game");
+		}
+		else
+		{
+			TArray<FString> PluginFiles;
+			IFileManager::Get().FindFiles(PluginFiles, *(OwnerDir / TEXT("*.uplugin")), true, false);
+			if (PluginFiles.Num() != 1)
+			{
+				// A folder named Content inside a mount: the mount root is further up.
+				continue;
+			}
+
+			MountName = FPaths::GetBaseFilename(PluginFiles[0]);
+		}
+
+		OutPackageName = FString::Printf(TEXT("/%s/%s"), *MountName, *FPaths::GetBaseFilename(InFilename.RightChop(ContentDir.Len() + 1), false));
+		return true;
+	}
+
+	return false;
 }
 
 void FEditorCommandletValidator::ExtractArgumentValues(FString& InArguments, const FString& InKey, TSet<FString>& InOutValues, const TCHAR InDelimiter) const

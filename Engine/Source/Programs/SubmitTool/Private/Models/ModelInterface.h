@@ -11,14 +11,16 @@
 #include "Logic/Services/Interfaces/ICredentialsService.h"
 #include "Logic/JiraService.h"
 #include "Logic/IntegrationService.h"
-#include "Logic/SwarmService.h"
+#include "Logic/Services/Interfaces/IReviewService.h"
 #include "Logic/PreflightService.h"
 #include "Logic/UpdateService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
+#include "Lore/LoreOfficialBranch.h"
 #include "Models/Tag.h"
 #include "Models/PreflightData.h"
 
 #include "Parameters/SubmitToolParameters.h"
+#include "Lore/LoreReviewChoice.h"
 
 #include "ModelInterface.generated.h"
 class SDockTab;
@@ -166,6 +168,7 @@ public:
 	void GetUsers(const FOnUsersGet::FDelegate& Callback) const						{ return SourceControlService->GetUsers(Callback); }
 	const TArray<TSharedPtr<FUserData>>& GetRecentUsers() const						{ return SourceControlService->GetRecentUsers(); }
 	void AddRecentUser(TSharedPtr<FUserData>& User)									{ SourceControlService->AddRecentUser(User); }
+	void FindUserByLogin(const FString& InLogin, TFunction<void(TSharedPtr<FUserData>)> InOnComplete) const { SourceControlService->FindUserByLogin(InLogin, MoveTemp(InOnComplete)); }
 
 	void GetGroups(const FOnGroupsGet::FDelegate& Callback) const					{ return SourceControlService->GetGroups(Callback); }
 	const TArray<TSharedPtr<FString>>& GetRecentGroups() const						{ return SourceControlService->GetRecentGroups(); }
@@ -179,6 +182,8 @@ public:
 	static bool GetInputEnabled();
 	static void SetErrorState()														{ ChangeState(ESubmitToolAppState::Errored);}
 	static const ESubmitToolAppState GetState()										{ return SubmitToolState; }
+	// The app state is process-wide and outlives a model; this puts it back to Initializing for the next one.
+	static void ResetState()														{ ChangeState(ESubmitToolAppState::Initializing, true); }
 
 
 	void RequestPreflight(bool bForceStart = false);
@@ -204,7 +209,7 @@ public:
 	TWeakPtr<FTasksService> GetValidationService() const { return ValidationService; }
 	TWeakPtr<FTasksService> GetPreSubmitOperationsService() const { return PresubmitOperationsService; }
 	TWeakPtr<FJiraService> GetJiraService() const { return JiraService; }
-	TWeakPtr<FSwarmService> GetSwarmService() const { return SwarmService; }
+	TWeakPtr<IReviewService> GetSwarmService() const { return SwarmService; }
 	TWeakPtr<FPreflightService> GetPreflightService() const { return PreflightService; }
 
 	FSubmitToolLockdownData LockdownStatus;
@@ -215,6 +220,45 @@ public:
 	bool EvaluateControlledLockdownAllowed();
 
 	const FSubmitToolParameters& GetParameters() const { return Parameters; }
+
+	// Decided once, from the source control service the app selected for the -root-dir workspace.
+	bool IsLoreMode() const { return bIsLoreMode; }
+	// Lore only: the revision the last submit committed, set even when its push failed. Empty otherwise.
+	FString GetLoreCommittedRevision() const;
+	// The revision the last Lore submit committed but did not push; empty otherwise.
+	FString GetLoreUnpushedRevision() const;
+	// True while a Lore commit and push (or its change request step) has not completed.
+	bool IsLoreSubmitInFlight() const;
+	// Lore: a status refresh runs; a submit started now would be refused.
+	bool IsLoreRefreshInFlight() const;
+	// Lore only: keeps the commit message in a draft between runs and puts back the last session's one
+	// when the description is still empty.
+	void RestoreLoreDraftDescription();
+	// Lore only: whether the next submit creates or updates the change request after its push, and
+	// where that came from. Read once when a submit starts.
+	const FLoreReviewChoice& GetLoreReviewChoice() const { return LoreReviewChoice; }
+	// The Lore GUI checkbox: applies to the next submit and is remembered in the user prefs.
+	void SetLoreCreateReview(bool bInCreateReview);
+	// Lore only: what the next submit does (commit, push, change request). Remembered in the user prefs.
+	ELoreSubmitMode GetLoreSubmitMode() const;
+	void SetLoreSubmitMode(ELoreSubmitMode InMode);
+	bool GetLorePushOnSubmit() const { return bLorePushOnSubmit; }
+	// Lore only: the next submit commits nothing and pushes local revisions (-revision, or the GUI Push).
+	bool IsLorePushOnly() const;
+	// Lore GUI only: no pending files and unpushed local revisions, which StartLorePush pushes.
+	bool IsLorePushWithoutChanges() const;
+	// Pushes the branch's unpushed local revisions without validating or committing; the GUI Push.
+	void StartLorePush();
+	// Why the last Lore submit was refused before it started; empty when it was not.
+	const FString& GetLastLoreSubmitRefusal() const { return LastLoreSubmitRefusal; }
+	// Lore only: the official branch of the last applied changelist query; Source None otherwise.
+	FLoreOfficialBranch GetLoreOfficialBranch() const;
+	// Lore only: waits up to InTimeoutSeconds for the first official branch resolution and returns it;
+	// Source None when there is none (P4, a failed start, a timeout).
+	FLoreOfficialBranch WaitForLoreOfficialBranch(double InTimeoutSeconds) const;
+	// $(StreamRoot): on Lore the depot root files are reported under, without trailing "/"; the
+	// current stream otherwise, and on Lore when no depot root is known.
+	FString GetStreamRoot() const;
 
 	const FString& GetTitleMessage() const;
 	bool IsIntegrationRequired() const { return LockdownStatus.LockdownType == ELockdownType::Hardcore; };
@@ -277,8 +321,19 @@ public:
 
 private:
 	const FSubmitToolParameters Parameters;
+	const bool bIsLoreMode;
+	FLoreReviewChoice LoreReviewChoice;
+	bool bLorePushOnSubmit = true;
+	FString LastLoreSubmitRefusal;
+	// Lore: runs the submit gate; false, after logging and a dialog, when it refuses.
+	bool CheckLoreSubmitAllowed();
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle ValidateTickHandle;
+	// Builds the changelist service for the provider this workspace is on. Cannot be constructed
+	// outside this class and passed in the way the source control service is: it binds CLReadyCallback
+	// and CLRefreshCallback, which are members this constructor creates.
+	TSharedRef<IChangelistService> CreateChangelistService();
+	TSharedRef<IReviewService> CreateReviewService();
 	void OnChangelistRefresh(ETaskArea InChangeType);
 	void PreValidate(const TArray<const TWeakPtr<const FValidatorBase>>& InValidators) const;
 	void RefreshStateBasedOnFiles();
@@ -312,7 +367,7 @@ private:
 	TWeakPtr<SWidget> DescriptionBox;
 	TSharedPtr<FTasksService> PresubmitOperationsService;
 	TSharedPtr<FIntegrationService> IntegrationService;
-	TSharedPtr<FSwarmService> SwarmService;
+	TSharedPtr<IReviewService> SwarmService;
 	TSharedPtr<ICredentialsService> CredentialsService;
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;

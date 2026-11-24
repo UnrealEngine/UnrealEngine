@@ -11,7 +11,7 @@
 #include "Logic/TasksService.h"
 #include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/JiraService.h"
-#include "Logic/SwarmService.h"
+#include "Logic/Services/Interfaces/IReviewService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Logic/Services/Interfaces/IDialogService.h"
@@ -80,7 +80,7 @@ FIntegrationService::FIntegrationService
 
 void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComplete) const
 {
-	TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
+	TSharedPtr<IReviewService> SwarmService = ServiceProvider.Pin()->GetService<IReviewService>();
 	SwarmService->FetchReview(OnGetReviewComplete::CreateLambda(
 	[this, SwarmService, OnComplete](const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage)
 	{
@@ -111,7 +111,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 		if(!ChangelistService->GetFilesInCL().IsEmpty())
 		{
 			TFunction<void()> CreateSwarm = [this, JiraTagValue, OnComplete]() {
-				TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
+				TSharedPtr<IReviewService> SwarmService = ServiceProvider.Pin()->GetService<IReviewService>();
 				TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 				TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 				TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();

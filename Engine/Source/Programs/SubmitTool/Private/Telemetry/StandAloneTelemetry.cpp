@@ -7,7 +7,8 @@
 #include "AnalyticsEventAttribute.h"
 #include "CommandLine/CmdLineParameters.h"
 
-FStandAloneTelemetry::FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID)
+FStandAloneTelemetry::FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID, TArray<FAnalyticsEventAttribute> InSessionAttributes)
+	: SessionAttributes(MoveTemp(InSessionAttributes))
 {
 	FAnalyticsET::Config Config;
 
@@ -40,16 +41,22 @@ FStandAloneTelemetry::~FStandAloneTelemetry()
 
 }
 
+TArray<FAnalyticsEventAttribute> FStandAloneTelemetry::WithSessionAttributes(TArray<FAnalyticsEventAttribute> InAttribs) const
+{
+	InAttribs.Append(SessionAttributes);
+	return InAttribs;
+}
+
 void FStandAloneTelemetry::Start(const FString& InCurrentStream) const
 {
 	Provider->RecordEvent(
 		TEXT("SubmitTool.StandAlone.Start"),
-		MakeAnalyticsEventAttributeArray(
+		WithSessionAttributes(MakeAnalyticsEventAttributeArray(
 			TEXT("Version"), FAppVersion::GetVersion(),
 			TEXT("Stream"), InCurrentStream,
 			TEXT("Headless"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate),
 			TEXT("AutoSubmit"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AutoSubmit)
-		)
+		))
 	);
 }
 
@@ -65,7 +72,7 @@ void FStandAloneTelemetry::CustomEvent(const FString& InEventId, const TArray<FA
 		return;
 	}
 
-	Provider->RecordEvent(InEventId, InAttribs);
+	Provider->RecordEvent(InEventId, WithSessionAttributes(InAttribs));
 }
 
 void FStandAloneTelemetry::Exit()
@@ -74,9 +81,9 @@ void FStandAloneTelemetry::Exit()
 
 	Provider->RecordEvent(
 		TEXT("SubmitTool.StandAlone.Exit"),
-		MakeAnalyticsEventAttributeArray(
+		WithSessionAttributes(MakeAnalyticsEventAttributeArray(
 			TEXT("Version"), FAppVersion::GetVersion()
-		)
+		))
 	);
 }
 
@@ -89,9 +96,9 @@ void FStandAloneTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute>&& In
 
 	Provider->RecordEvent(
 		TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
-		AppendAnalyticsEventAttributeArray(
+		WithSessionAttributes(AppendAnalyticsEventAttributeArray(
 			InAttribs,
 			TEXT("Version"), FAppVersion::GetVersion()
-		)
+		))
 	);
 }

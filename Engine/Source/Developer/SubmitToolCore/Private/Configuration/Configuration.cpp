@@ -61,7 +61,16 @@ void FConfiguration::Init()
 	Configuration.Values.Add(TEXT("$(UBTPlatform)"), FGenericPlatformMisc::GetUBTPlatform());
 	
 	FString Changelist;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, Changelist);
+	if (!FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, Changelist))
+	{
+		// Lore names an existing commit with -revision instead.
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::LoreRevision, Changelist);
+	}
+	// A value holding its own key would be substituted again on every pass.
+	if (Changelist.Contains(TEXT("$(CL)")))
+	{
+		Changelist.Reset();
+	}
 	Configuration.Values.Add(TEXT("$(CL)"), Changelist);
 
 	FString PerforceServerAndPort;

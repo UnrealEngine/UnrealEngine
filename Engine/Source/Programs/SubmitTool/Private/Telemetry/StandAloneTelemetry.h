@@ -11,7 +11,8 @@
 class FStandAloneTelemetry : public ITelemetryService
 {
 public:
-	FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID);
+	// InSessionAttributes are added to every event of the session.
+	FStandAloneTelemetry(const FString& InUrl, const FGuid& InSessionID, TArray<FAnalyticsEventAttribute> InSessionAttributes = {});
 	virtual ~FStandAloneTelemetry();
 	virtual void Start(const FString& InCurrentStream) const override;
 	virtual void BlockFlush(float InTimeout) const override;
@@ -20,6 +21,9 @@ public:
 	virtual void Exit() override;
 
 private:
+	TArray<FAnalyticsEventAttribute> WithSessionAttributes(TArray<FAnalyticsEventAttribute> InAttribs) const;
+
 	TSharedPtr<IAnalyticsProviderET> Provider;
+	TArray<FAnalyticsEventAttribute> SessionAttributes;
 	bool bExiting = false;
 };

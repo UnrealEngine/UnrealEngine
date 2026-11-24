@@ -495,6 +495,17 @@ void FSubmitToolPerforce::InitializeParameters(const FSubmitToolParameters& InPa
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(Connections, &FConnectionPool::OnIdleCheckTick), IdleConnectionCheckIntervalSeconds);
 
+	StartInitialStreamQuery();
+}
+
+void FSubmitToolPerforce::StartInitialStreamQuery()
+{
+	if (bInitialStreamQueryStarted)
+	{
+		return;
+	}
+	bInitialStreamQueryStarted = true;
+
 	// Not the constructor: AsShared() is only available once MakeShared has returned, and this command needs the
 	// keep-alive the others get.
 	TSharedRef<FSCCommand> StreamCommand = MakeShared<FSCCommand>(TEXT("stream"), TArray<FString>{ TEXT("-o") });
@@ -555,6 +566,11 @@ void FSubmitToolPerforce::ParseStreamCommand(const FSCCommand& InCompletedComman
 		{
 			ParseStreamCommand(RunSyncCommand(TEXT("stream"), { TEXT("-o"), Parent }), Parent, bParseHierarchy);
 		}
+	}
+	else if (!InCompletedCommand.bSuccess && (InCompletedCommand.bDroppedConnection || !InCompletedCommand.Results.HasErrors()))
+	{
+		// No connection in time or a dropped one is not the server's answer: nothing is recorded, so the next lookup asks again.
+		UE_LOGF(LogSubmitToolP4Debug, Log, "The stream query for '%ls' got no answer from the server.", InRequestedStream.IsEmpty() ? TEXT("the current client") : *InRequestedStream);
 	}
 	else
 	{
@@ -1168,6 +1184,22 @@ const FString FSubmitToolPerforce::GetRootStreamName()
 		}
 	}
 	return FString();
+}
+
+UE::Tasks::TTask<FString> FSubmitToolPerforce::GetStartupStreamKey()
+{
+	StartInitialStreamQuery();
+	if (!InitialStreamTask.IsValid())
+	{
+		return UE::Tasks::MakeCompletedTask<FString>();
+	}
+	// Reads the result without parsing it: StreamHierarchy belongs to the thread that calls GetCurrentStreamName.
+	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [Query = InitialStreamTask]() mutable
+	{
+		const FSCCommand& Command = *Query.GetResult();
+		const FString* Stream = (Command.bSuccess && Command.Values.Num() > 0) ? Command.Values[0].Find(TEXT("Stream")) : nullptr;
+		return Stream != nullptr ? *Stream : FString();
+	}, UE::Tasks::Prerequisites(InitialStreamTask));
 }
 
 const FString FSubmitToolPerforce::GetCurrentStreamName()

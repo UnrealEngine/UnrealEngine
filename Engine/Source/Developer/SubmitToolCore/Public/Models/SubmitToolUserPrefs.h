@@ -8,6 +8,15 @@
 #include "Models/SubmitToolUserPrefsRegistry.h"
 #include "SubmitToolUserPrefs.generated.h"
 
+/** A remembered yes/no choice; Unset until the user makes one, so the config default still applies. */
+UENUM()
+enum class ESubmitToolPrefChoice : uint8
+{
+	Unset,
+	Off,
+	On
+};
+
 /** Every UPROPERTY is listed in the Settings window; SUBMITTOOL_USERPREF_INFO sets its category and description, AdvancedDisplay hides it. */
 USTRUCT()
 struct FSubmitToolUserPrefs
@@ -95,6 +104,14 @@ struct FSubmitToolUserPrefs
 	bool bAutoSortValidatorsByStatus = true;
 	SUBMITTOOL_USERPREF_INFO(bAutoSortValidatorsByStatus, "Validators", "Sort validators by their current status.");
 
+	UPROPERTY(AdvancedDisplay)
+	ESubmitToolPrefChoice LoreCreateReviewOnSubmit = ESubmitToolPrefChoice::Unset;
+	SUBMITTOOL_USERPREF_INFO(LoreCreateReviewOnSubmit, "Submit", "Lore: whether the last chosen commit option created the change request. Unset follows the configuration.");
+
+	UPROPERTY(AdvancedDisplay)
+	ESubmitToolPrefChoice LorePushOnSubmit = ESubmitToolPrefChoice::Unset;
+	SUBMITTOOL_USERPREF_INFO(LorePushOnSubmit, "Submit", "Lore: whether the last chosen commit option pushed. Unset pushes.");
+
 	virtual ~FSubmitToolUserPrefs();
 
 	static FSubmitToolUserPrefs* Get()
@@ -106,6 +123,9 @@ struct FSubmitToolUserPrefs
 
 		return Instance;
 	}
+
+	/** Get() without the error log, for code that also runs before the prefs are loaded. */
+	static FSubmitToolUserPrefs* GetIfInitialized() { return Instance; }
 
 	static TUniquePtr<FSubmitToolUserPrefs> Initialize(const FString& InFilePath);
 

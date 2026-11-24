@@ -86,7 +86,7 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 	TSharedPtr<SEditableTextBox> FilterTextBox;
 
 	DialogWindow = SNew(SWindow)
-		.Title_Lambda([this] { return FText::FromString(TargetTag ? FString::Format(TEXT("Select p4 users for Tag '{0}'"), { TargetTag->Definition.TagLabel }) : FString::Format(TEXT("Select User for {0}"), { TargetName })); })
+		.Title_Lambda([this] { return FText::FromString(TargetTag ? FString::Format(ModelInterface->IsLoreMode() ? TEXT("Select users for Tag '{0}'") : TEXT("Select p4 users for Tag '{0}'"), { TargetTag->Definition.TagLabel }) : FString::Format(TEXT("Select User for {0}"), { TargetName })); })
 		.SizingRule(ESizingRule::UserSized)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
@@ -281,6 +281,15 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(5)
+		[
+			SNew(STextBlock)
+			.Text_Lambda([this]() { return FText::FromString(LookupMessage); })
+			.Visibility_Lambda([this]() { return LookupMessage.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
+		]
+		+SHorizontalBox::Slot()
+		.AutoWidth()
 		.HAlign(HAlign_Right)
 		.Padding(5)
 		[
@@ -289,6 +298,10 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 			.Text_Lambda([this]() -> FText {
 				if (SelectedUser == nullptr)
 				{
+					if (IsLoginLookupOffered())
+					{
+						return FText::FromString(bLookupRunning ? TEXT("Looking up...") : FString::Printf(TEXT("Look up '%s'"), *FilterText.TrimStartAndEnd()));
+					}
 					return FText::FromString("Select user");
 				}
 
@@ -307,7 +320,7 @@ FReply SSelectSourceControlUserWidget::OpenDialog()
 				return bExists ? FText::FromString("Remove user") : FText::FromString("Add user");
 			})
 			.OnClicked(this, &SSelectSourceControlUserWidget::OnSelectUserClicked)
-			.IsEnabled_Lambda([&selectedUser = SelectedUser]() -> bool {return selectedUser != nullptr; })
+			.IsEnabled_Lambda([this]() -> bool { return SelectedUser != nullptr || (IsLoginLookupOffered() && !bLookupRunning); })
 			.ButtonStyle(FSubmitToolStyle::Get(), "PrimaryButton")
 		]
 		+SHorizontalBox::Slot()
@@ -361,6 +374,7 @@ void SSelectSourceControlUserWidget::OnFilterTextChanged(const FString& InText)
 	}
 
 	FilterText = InText;
+	LookupMessage.Reset();
 	if(!FilterText.IsEmpty())
 	{
 		FilteredUsers = FilteredUsers.FilterByPredicate([&](const TSharedPtr<FUserData>& User) -> bool
@@ -403,8 +417,42 @@ FReply SSelectSourceControlUserWidget::OnSelectUserClicked()
 	{
 		ProcessUserSelected(SelectedUser);
 	}
+	else if (IsLoginLookupOffered() && !bLookupRunning)
+	{
+		LookUpLogin();
+	}
 
 	return FReply::Handled();
+}
+
+bool SSelectSourceControlUserWidget::IsLoginLookupOffered() const
+{
+	// Lore pickers list only the people known so far; anyone else is found by login.
+	return TargetTag != nullptr && ModelInterface->IsLoreMode() && FilteredUsers.IsEmpty() && !FilterText.TrimStartAndEnd().IsEmpty();
+}
+
+void SSelectSourceControlUserWidget::LookUpLogin()
+{
+	const FString Login = FilterText.TrimStartAndEnd();
+	bLookupRunning = true;
+	LookupMessage.Reset();
+	const TWeakPtr<SSelectSourceControlUserWidget> WeakThis = StaticCastSharedRef<SSelectSourceControlUserWidget>(AsShared());
+	ModelInterface->FindUserByLogin(Login, [WeakThis, Login](TSharedPtr<FUserData> InUser)
+	{
+		const TSharedPtr<SSelectSourceControlUserWidget> This = WeakThis.Pin();
+		if (!This.IsValid())
+		{
+			return;
+		}
+		This->bLookupRunning = false;
+		if (!InUser.IsValid())
+		{
+			This->LookupMessage = FString::Printf(TEXT("No user with login '%s' was found: the login has no access to this repository, or the lookup failed."), *Login);
+			return;
+		}
+		This->AllUsers.AddUnique(InUser);
+		This->ProcessUserSelected(InUser);
+	});
 }
 
 void SSelectSourceControlUserWidget::OnSelectUserDoubleClicked(TSharedPtr<FUserData> InUser)

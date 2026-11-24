@@ -4,7 +4,11 @@
 #include "CoreMinimal.h"
 #include "SubmitToolCoreUtils.h"
 #include "Models/SubmitToolUserPrefs.h"
+#include "Logic/ConfigServiceClient.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "Lore/LoreRuntime.h"
+#include "Lore/LoreWorkspace.h"
+#include "Lore/SubmitToolLore.h"
 #include "Logging/SubmitToolOutputLogHistory.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
@@ -88,8 +92,9 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutp
 
 	// Build the slate UI for the program window
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(MainDockTab);
-	// set the application name
-	FGlobalTabmanager::Get()->SetApplicationTitle(LOCTEXT("AppTitle", "SubmitTool"));
+	// set the application name; the provider is part of it, so a launch on the wrong source control is visible at once
+	FGlobalTabmanager::Get()->SetApplicationTitle(FText::Format(LOCTEXT("AppTitleWithProvider", "SubmitTool - {0}"),
+		FText::FromString(FSubmitToolProviderSelector::Describe(FCmdLineParameters::Get().GetProviderSelection()))));
 	TabManager->SetCanDoDragOperation(false);
 
 	// set the main menu commands and interface
@@ -151,7 +156,7 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutp
 #endif
 }
 
-static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryParameters& InParams, const FString& InStreamName)
+static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryParameters& InParams, const FString& InStreamName, const FString& InProviderName)
 {
 	if (!InParams.RegexStreamAllowlist.IsEmpty())
 	{
@@ -159,21 +164,62 @@ static TSharedRef<ITelemetryService> CreateTelemetryService(const FTelemetryPara
 		FRegexMatcher Matcher(Pattern, InStreamName);
 		if (!Matcher.FindNext())
 		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Telemetry is off: stream '%ls' is not in the allowlist.", *InStreamName);
 			return MakeShared<FNullTelemetry>();
 		}
 	}
 
+	TArray<FAnalyticsEventAttribute> SessionAttributes = MakeAnalyticsEventAttributeArray(TEXT("SourceControlProvider"), InProviderName);
+
 	if (InParams.Instance.Equals(TEXT("StandAlone"), ESearchCase::IgnoreCase) && !InParams.Url.IsEmpty())
 	{
-		return MakeShared<FStandAloneTelemetry>(InParams.Url, FGuid::NewGuid());
+		return MakeShared<FStandAloneTelemetry>(InParams.Url, FGuid::NewGuid(), MoveTemp(SessionAttributes));
 	}
 
 	if (InParams.Instance.Equals(TEXT("StudioTelemetry"), ESearchCase::IgnoreCase))
 	{
-		return MakeShared<FSubmitToolStudioTelemetry>();
+		return MakeShared<FSubmitToolStudioTelemetry>(MoveTemp(SessionAttributes));
 	}
 
 	return MakeShared<FNullTelemetry>();
+}
+
+// Sent in every mode, so the startup time with the service off is the baseline.
+static void SendConfigServiceTelemetry(const ITelemetryService& InTelemetryService, const FConfigServiceOutcome& InOutcome)
+{
+	InTelemetryService.CustomEvent(TEXT("SubmitTool.StandAlone.ConfigService"), MakeAnalyticsEventAttributeArray(
+		TEXT("Version"), FAppVersion::GetVersion(),
+		TEXT("Channel"), InOutcome.Channel,
+		TEXT("Provider"), InOutcome.Provider,
+		TEXT("Platform"), InOutcome.Platform,
+		TEXT("Rollout"), FConfigServiceClient::RolloutToString(InOutcome.Rollout),
+		TEXT("StreamRollout"), FConfigServiceClient::RolloutToString(InOutcome.StreamRollout),
+		TEXT("Source"), FConfigServiceClient::SourceToString(InOutcome.Source),
+		TEXT("Status"), InOutcome.Status,
+		TEXT("ETag8"), InOutcome.ETag8,
+		TEXT("Generation"), InOutcome.Generation,
+		TEXT("StreamReason"), InOutcome.StreamReason,
+		TEXT("StreamHint"), InOutcome.StreamHintSource,
+		TEXT("StreamVerified"), InOutcome.bStreamVerified,
+		TEXT("LastGoodAgeHours"), InOutcome.LastGoodAgeHours,
+		TEXT("RequestCount"), InOutcome.RequestCount,
+		TEXT("MismatchCount"), InOutcome.MismatchCount,
+		TEXT("ConfigPhaseMs"), InOutcome.PhaseMs));
+}
+
+static FConfigServiceEnvironment MakeConfigServiceEnvironment(ESubmitToolProvider InProvider, const FString& InRootDir)
+{
+	FConfigServiceEnvironment Environment;
+	Environment.RootDir = InRootDir;
+	Environment.CacheDir = FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("ConfigService"));
+	// The file FUpdateService reads the DeployId from.
+	Environment.DeployIdFile = FConfiguration::Substitute(TEXT("$(SubmitToolConfigDir)DeployId.ini"));
+	Environment.Version = FAppVersion::GetVersion();
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4Client, Environment.ClientName);
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::ConfigStream, Environment.StreamOverride);
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::ConfigChannel, Environment.ChannelOverride);
+	Environment.Provider = InProvider;
+	return Environment;
 }
 
 static int32 EngineLoop(FModelInterface* ModelInterface)
@@ -238,6 +284,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
 
 	// setup command line
+	FSubmitToolProviderSelector::SetLoreSupportedInBuild(FLoreRuntime::IsCompiledIn());
 	const FCmdLineParameters& CmdLineParameters = FCmdLineParameters::Get();
 	CommandLine = CmdLineParameters.InitializeParameters();
 
@@ -368,9 +415,18 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		// record that the application has started
 		// do this after initializing UI to give ISTSourceControlService time to populate GetCurrentStreamName
 
-		const FString StreamName = ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>()->GetCurrentStreamName();
-		TelemetryService = CreateTelemetryService(ModelInterface->GetParameters().Telemetry, StreamName);
+		const TSharedPtr<ISTSourceControlService> TelemetrySourceControl = ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>();
+		FString StreamName = TelemetrySourceControl->GetCurrentStreamName();
+		// A Lore branch name says nothing to a stream allowlist: use the stream its official branch mirrors.
+		constexpr double TelemetryOfficialBranchWaitSeconds = 10.0;
+		const FLoreOfficialBranch TelemetryOfficial = ModelInterface->WaitForLoreOfficialBranch(TelemetryOfficialBranchWaitSeconds);
+		if (!TelemetryOfficial.Stream.IsEmpty())
+		{
+			StreamName = TelemetryOfficial.Stream;
+		}
+		TelemetryService = CreateTelemetryService(ModelInterface->GetParameters().Telemetry, StreamName, TelemetrySourceControl->GetProviderName());
 		TelemetryService->Start(StreamName);
+		SendConfigServiceTelemetry(*TelemetryService, ModelInterface->GetParameters().ConfigServiceOutcome);
 		ModelInterface->GetServiceProvider()->RegisterService<ITelemetryService>(TelemetryService.ToSharedRef());
 
 		// Tick the application until shutdown; both loops return the process exit code.
@@ -396,6 +452,9 @@ int RunSubmitTool(const TCHAR* CommandLine)
 		FSlateApplication::Shutdown();
 	}
 
+	// The model and its Lore tasks are gone by now.
+	FLoreRuntime::Shutdown();
+
 	FEngineLoop::AppPreExit();
 	FModuleManager::Get().UnloadModulesAtShutdown();
 	FEngineLoop::AppExit();
@@ -411,14 +470,57 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 	FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
 
 	return UE::Tasks::Launch(UE_SOURCE_LOCATION, [] {
+		const double ConfigPhaseStart = FPlatformTime::Seconds();
 
-		TSharedPtr<ISTSourceControlService> SourceControlService = MakeShared<FSubmitToolPerforce>();
+		// The provider is chosen at runtime by the provider selector (-provider, Perforce arguments, the
+		// -root-dir Lore marker); the config layers and the command line rules ask the same selector.
+		FString RootDir;
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+		TSharedPtr<ISTSourceControlService> SourceControlService;
+		const FSubmitToolProviderSelection ProviderSelection = FCmdLineParameters::Get().GetProviderSelection();
+		UE_LOGF(LogSubmitToolDebug, Log, "Source control provider: %ls (reason: %ls).",
+			FSubmitToolProviderSelector::GetProviderName(ProviderSelection.Provider), FSubmitToolProviderSelector::GetReasonName(ProviderSelection.Reason));
+		if (!ProviderSelection.SessionError.IsEmpty())
+		{
+			UE_LOGF(LogSubmitTool, Error, "%ls", *ProviderSelection.SessionError);
+			FModelInterface::SetErrorState();
+		}
+		const bool bIsLoreWorkspace = ProviderSelection.IsLore();
+		if (bIsLoreWorkspace)
+		{
+			// Only the Lore provider loads the Lore library; a failure is a session error that names it.
+			FString LoreError;
+			if (ProviderSelection.SessionError.IsEmpty() && !FLoreRuntime::Initialize(LoreError))
+			{
+				UE_LOGF(LogSubmitTool, Error, "Lore cannot run: %ls", *LoreError);
+				FModelInterface::SetErrorState();
+			}
+			SourceControlService = MakeShared<FSubmitToolLore>(RootDir);
+		}
+		else
+		{
+			SourceControlService = MakeShared<FSubmitToolPerforce>();
+		}
 		FSubmitToolParametersBuilder ParametersBuilder;
 		FGeneralParameters GeneralParameters = ParametersBuilder.ReadGeneralParametersFromLocalConfig();
+		FConfigServiceClient ConfigService(ParametersBuilder.ReadConfigServiceParametersFromLocalConfig(), MakeConfigServiceEnvironment(ProviderSelection.Provider, RootDir));
+		// Before any source control call, so the request runs alongside the print and the sync.
+		ConfigService.Start();
+		if (ConfigService.GetStreamRollout() != EConfigServiceRollout::Off)
+		{
+			// Started here rather than with the model, so the stream is known while the service can still be asked again.
+			ConfigService.SetVerifiedStream(SourceControlService->GetStartupStreamKey());
+		}
 
 		TSharedPtr<TMap<FString, FSharedBuffer>> PrintedFiles = MakeShared<TMap<FString, FSharedBuffer>>();
 		UE::Tasks::TTask<bool> PrintTask;
-		if (GeneralParameters.PrintOnStartupPaths.Num() > 0)
+		// The startup config overlay is a //depot file; Lore gets it from the config service once that is wired in.
+		// Syncing a Lore workspace stays the user's.
+		if (bIsLoreWorkspace)
+		{
+			UE_LOGF(LogSubmitToolDebug, Log, "Lore: skipping %d startup print path(s) and %d startup sync path(s).", GeneralParameters.PrintOnStartupPaths.Num(), GeneralParameters.SyncOnStartupPaths.Num());
+		}
+		else if (GeneralParameters.PrintOnStartupPaths.Num() > 0)
 		{
 			TArray<FString> DepotPaths;
 			GeneralParameters.PrintOnStartupPaths.GetKeys(DepotPaths);
@@ -426,7 +528,7 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 			PrintTask = SourceControlService->DownloadFiles(MoveTemp(DepotPaths), PrintedFiles, true);
 		}
 
-		if(GeneralParameters.SyncOnStartupPaths.Num() > 0)
+		if(!bIsLoreWorkspace && GeneralParameters.SyncOnStartupPaths.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::SyncOnStartupFiles);
 			TArray<FString> Files;
@@ -444,25 +546,49 @@ UE::Tasks::TTask<TUniquePtr<FModelInterface>> SyncConfigAndInitializeModelInterf
 		if (PrintTask.IsValid())
 		{
 			PrintTask.Wait(FTimespan::FromSeconds(5));
-			if (PrintTask.IsCompleted())
+		}
+
+		// One deadline from the start of this task, so the service only adds time when it outlasts the print and the sync.
+		ConfigService.WaitForResult(ConfigService.GetStartupWait(ConfigPhaseStart, FPlatformTime::Seconds()));
+		const bool bPrinted = PrintTask.IsValid() && PrintTask.IsCompleted();
+		FConfigFile PrintedOverlay;
+		if (bPrinted && ConfigService.IsEnabled())
+		{
+			TMap<FString, FString> PrintTargets;
+			for (const TPair<FString, FString>& PrintPath : GeneralParameters.PrintOnStartupPaths)
 			{
-				for (const TPair<FString, FSharedBuffer>& PrintedFile : *PrintedFiles)
+				PrintTargets.Add(PrintPath.Key, FConfiguration::Substitute(PrintPath.Value));
+			}
+			PrintedOverlay = ConfigService.ParsePrintedOverlay(*PrintedFiles, PrintTargets, ParametersBuilder.GetPrintOverlayFiles());
+			// The printed overlay can lower this run's rollout, so a bad service generation is rolled back by a //depot edit.
+			ConfigService.ApplyPrintKillSwitch(PrintedOverlay);
+		}
+
+		if (bPrinted && ConfigService.ShouldWritePrint())
+		{
+			for (const TPair<FString, FSharedBuffer>& PrintedFile : *PrintedFiles)
+			{
+				if (GeneralParameters.PrintOnStartupPaths.Contains(PrintedFile.Key))
 				{
-					if (GeneralParameters.PrintOnStartupPaths.Contains(PrintedFile.Key))
+					FString LocalPath = FConfiguration::Substitute(GeneralParameters.PrintOnStartupPaths[PrintedFile.Key]);
+					if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*LocalPath, FILEWRITE_EvenIfReadOnly) })
 					{
-						FString LocalPath = FConfiguration::Substitute(GeneralParameters.PrintOnStartupPaths[PrintedFile.Key]);
-						if (TUniquePtr<FArchive> File{ IFileManager::Get().CreateFileWriter(*LocalPath, FILEWRITE_EvenIfReadOnly) })
-						{
-							File->Serialize(const_cast<void*>(PrintedFile.Value.GetData()), PrintedFile.Value.GetSize());
-						}
+						File->Serialize(const_cast<void*>(PrintedFile.Value.GetData()), PrintedFile.Value.GetSize());
 					}
 				}
 			}
 		}
+		ParametersBuilder.AddConfigServiceLayers(ConfigService);
+
+		FSubmitToolParameters Parameters = ParametersBuilder.LoadConfigFromFiles();
+		ConfigService.CompareShadow(bPrinted ? &PrintedOverlay : nullptr, ParametersBuilder.FindLoadedConfig());
+		ConfigService.SetPhaseMs(FMath::RoundToInt32((FPlatformTime::Seconds() - ConfigPhaseStart) * 1000.0));
+		ConfigService.LogOutcome();
+		Parameters.ConfigServiceOutcome = ConfigService.GetOutcome();
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSubmitToolApp::InitializeModelInterface);
 		// Create a new instance of model Interface so that UI can communicate
-		return MakeUnique<FModelInterface>(ParametersBuilder.LoadConfigFromFiles(), SourceControlService);
+		return MakeUnique<FModelInterface>(MoveTemp(Parameters), SourceControlService);
 	});
 }
 

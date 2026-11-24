@@ -5,35 +5,32 @@
 #include "CoreMinimal.h"
 
 #include "Models/SwarmReview.h"
-#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/IReviewService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
 #include "HttpModule.h"
 
 class FSubmitToolServiceProvider;
 
-DECLARE_DELEGATE_TwoParams(OnGetReviewComplete, const TUniquePtr<FSwarmReview>&, const FString&)
-DECLARE_DELEGATE_TwoParams(OnCreateReviewComplete, bool, const FString&)
-
-class FSwarmService : public ISubmitToolService
+class FSwarmService final : public IReviewService
 {
 public:
 	FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
-	void FetchReview(const OnGetReviewComplete& OnComplete);
+	virtual void FetchReview(const OnGetReviewComplete& OnComplete) override;
 
-	void CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete);
+	virtual void CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete) override;
 
-	void UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription);
+	virtual void UpdateReviewDescription(const TDelegate<void(bool)>& OnComplete, const FString& InDescription) override;
 
 
-	const TUniquePtr<FSwarmReview>& GetReview() const { return Review; }
+	virtual const TUniquePtr<FSwarmReview>& GetReview() const override { return Review; }
 
 	// True once we've heard back from Swarm and nothing is in flight, so callers can tell "this CL has no review" apart from "we haven't looked yet".
-	bool IsReviewStateKnown() const { return bReviewFetchCompleted && !IsReviewFetchInFlight(); }
+	virtual bool IsReviewStateKnown() const override { return bReviewFetchCompleted && !IsReviewFetchInFlight(); }
 
-	bool IsReviewFetchInFlight() const { return FetchSwarmRequest.IsValid() && FetchSwarmRequest->GetStatus() == EHttpRequestStatus::Processing; }
+	virtual bool IsReviewFetchInFlight() const override { return FetchSwarmRequest.IsValid() && FetchSwarmRequest->GetStatus() == EHttpRequestStatus::Processing; }
 
-	bool GetCurrentReviewUrl(FString& OutUrl) const
+	virtual bool GetCurrentReviewUrl(FString& OutUrl) const override
 	{
 		if(Review.IsValid())
 		{
@@ -43,12 +40,12 @@ public:
 		return Review.IsValid();
 	}
 
-	FString BuildReviewURL(const FString& InReviewId) const
+	virtual FString BuildReviewURL(const FString& InReviewId) const override
 	{
 		return FString::Printf(TEXT("%s/reviews/%s"), *SwarmURL, *InReviewId);
 	}
 
-	void CancelOperations()
+	virtual void CancelOperations() override
 	{
 		if(FetchSwarmRequest.IsValid())
 		{
@@ -66,13 +63,13 @@ public:
 		}
 	}
 
-	bool IsRequestRunning() const
+	virtual bool IsRequestRunning() const override
 	{
 		return (CreateSwarmRequest.IsValid() && CreateSwarmRequest->GetStatus() == EHttpRequestStatus::Processing)
 			|| (UpdateSwarmRequest.IsValid() && UpdateSwarmRequest->GetStatus() == EHttpRequestStatus::Processing);
 	}
 
-	const TArray<FString> GetUsersInSwarmTag() const;
+	virtual const TArray<FString> GetUsersInSwarmTag() const override;
 
 private:
 	FString ReviewsURL();
@@ -92,4 +89,4 @@ private:
 	TArray<TSharedPtr<FString>>* Groups = nullptr;
 };
 
-Expose_TNameOf(FSwarmService);
+// No Expose_TNameOf: the service is registered and looked up as IReviewService only.

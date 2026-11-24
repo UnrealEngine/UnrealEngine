@@ -36,7 +36,9 @@ FPreflightService::FPreflightService(
 {
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FPreflightService::Tick));
 
-	PreflightTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTagOfSubtype(TEXT("preflight"));
+	const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	const TSharedPtr<ITagService> TagService = Provider.IsValid() ? Provider->GetService<ITagService>() : nullptr;
+	PreflightTag = TagService.IsValid() ? TagService->GetTagOfSubtype(TEXT("preflight")) : nullptr;
 }
 
 FPreflightService::~FPreflightService()

@@ -213,13 +213,13 @@ void FCredentialsService::GetOIDCToken()
 					{
 						UE_LOGF(LogSubmitTool, Error, "%ls", *OutputLine);
 					}
+					else if (OutputType == EProcessOutputType::STDOutput)
+					{
+						// The token tool prints the token itself on stdout.
+						FullOutput += OutputLine;
+					}
 					else
 					{
-						if (OutputType == EProcessOutputType::STDOutput)
-						{
-							FullOutput += OutputLine;
-						}
-
 						UE_LOGF(LogSubmitToolDebug, Log, "%ls", *OutputLine);
 					}
 					});
@@ -264,7 +264,7 @@ bool FCredentialsService::ParseOIDCTokenData(const FString& InToken)
 		return true;
 	}
 
-	UE_LOGF(LogSubmitTool, Error, "Couldn't parse OIDC Token from string: '%ls'", *InToken);
+	UE_LOGF(LogSubmitTool, Error, "Couldn't parse OIDC Token from the token tool output (%d characters)", InToken.Len());
 
 	return false;
 }

@@ -19,6 +19,12 @@ public:
 	static bool IsFileInHierarchy(const FString& InWildcard, const FString& InPath);
 
 	/**
+	 * Whether a directory is the root of a Lore instance. Lives here rather than with the Lore services so
+	 * the command line rules, which are evaluated before any service exists, can use the same check.
+	 */
+	static bool IsLoreWorkspace(const FString& InRootDir);
+
+	/**
 	 * Substitutes $(StreamRoot) in InRegexPath with InStreamRoot, then tests the pattern against each file's depot path.
 	 * Takes the whole array so the pattern is compiled once rather than per file.
 	 */

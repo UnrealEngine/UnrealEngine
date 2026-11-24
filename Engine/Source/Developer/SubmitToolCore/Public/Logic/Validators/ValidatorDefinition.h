@@ -714,6 +714,22 @@ struct FEditorCommandletValidatorDefinition : public FValidatorRunExecutableDefi
 
 	UPROPERTY()
 	bool bIgnoreUserEditorPrefs = false;
+
+	///
+	///	If specified, the change's files are passed to the commandlet on the command line instead of the commandlet looking them up:
+	/// the long package names of its .uasset/.umap files are joined with '+' and appended to this, i.e: a value of "-Packages=" will be
+	/// processed to be -Packages="/Game/Maps/MyMap+/MyPlugin/MyAsset". Any other file that cannot be passed (deleted, an asset outside
+	/// a project or plugin Content folder, or a file type with no argument) fails the validator.
+	///
+	UPROPERTY()
+	FString PackagesArgument;
+
+	///
+	///	Ignored unless PackagesArgument is set. The paths of the change's .ini files are joined with '+' and appended to this,
+	/// i.e: "-Inis=". When empty, .ini files fail the validator like any other file that cannot be passed.
+	///
+	UPROPERTY()
+	FString ConfigFilesArgument;
 };
 
 ///

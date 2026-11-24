@@ -9,6 +9,8 @@
 #include "Models/ModelInterface.h"
 #include "HAL/FileManager.h"
 #include "Logging/SubmitToolLog.h"
+#include "Lore/LoreWorkspace.h"
+#include "Logic/ConfigServiceClient.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Misc/ConfigContext.h"
 #include "Misc/StringOutputDevice.h"
@@ -70,6 +72,11 @@ FSubmitToolParametersBuilder::FSubmitToolParametersBuilder()
 			});
 	}
 		
+	// Only on a Lore instance, so the Perforce path loads exactly the layers it loaded before. Sits
+	// above the project layers and below User, so a user override still wins. Disables or retargets
+	// the validators that need Perforce without editing the base config.
+	FLoreWorkspace::AppendConfigLayers(RootDir, ConfigHierarchy);
+
 	// allocate a string since the FConfigLayer expects static TCHAR*, so we can't let the string go away
 	FString* UserIni = new FString(FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), "SubmitTool", "SubmitTool.ini"));
 	ConfigHierarchy.Add( { TEXT("User"), **UserIni, EConfigLayerFlags::NoExpand } );
@@ -93,6 +100,7 @@ FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 	FString IniFilename;
 	Context.Load(TEXT("SubmitTool"), IniFilename);
 	FConfigFile* SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
+	LoadedIniFilename = IniFilename;
 
 	UE_LOGF(LogSubmitTool, Verbose, "Loading config from the following files:");
 	for(const TPair<int32, FUtf8String>& OverrideLayer : Context.Branch->Hierarchy)
@@ -125,6 +133,8 @@ FSubmitToolParameters FSubmitToolParametersBuilder::LoadConfigFromFiles()
 	Parameters.IncompatibleFilesParams = BuildIncompatibleFilesParameters(*SubmitToolConfig);
 	Parameters.HordeParameters = BuildHordeParameters(*SubmitToolConfig);
 	Parameters.AutoUpdateParameters = BuildAutoUpdateParameters(*SubmitToolConfig);
+	Parameters.LoreParameters = BuildLoreParameters(*SubmitToolConfig);
+	Parameters.ConfigServiceParameters = BuildConfigServiceParameters(*SubmitToolConfig);
 	return Parameters;
 }
 
@@ -137,6 +147,38 @@ FGeneralParameters FSubmitToolParametersBuilder::ReadGeneralParametersFromLocalC
 	Context.Load(TEXT("SubmitTool"), IniFilename);
 
 	return BuildGeneralParameters(LocalConfigFile);
+}
+
+FConfigServiceParameters FSubmitToolParametersBuilder::ReadConfigServiceParametersFromLocalConfig()
+{
+	FConfigFile LocalConfigFile;
+	FConfigContext Context = FConfigContext::ReadSingleIntoLocalFile(LocalConfigFile);
+
+	FString IniFilename;
+	Context.Load(TEXT("SubmitTool"), IniFilename);
+
+	FString IniFile;
+	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::IniFile, IniFile);
+	const FString UserIni = FPaths::Combine(FSubmitToolCoreUtils::GetLocalAppDataPath(), TEXT("SubmitTool"), TEXT("SubmitTool.ini"));
+	return FConfigServiceClient::ReadStartupParameters(LocalConfigFile, TArray<FString>{ UserIni, IniFile });
+}
+
+TArray<FString> FSubmitToolParametersBuilder::GetPrintOverlayFiles() const
+{
+	const FString DynamicDir = FConfiguration::SubstituteAndNormalizeDirectory(TEXT("$(SubmitToolConfigDir)/Dynamic"));
+	const FString Platform = FPlatformProperties::IniPlatformName();
+	return { FPaths::Combine(DynamicDir, TEXT("SubmitTool.ini")), FPaths::Combine(DynamicDir, Platform + TEXT("SubmitTool.ini")) };
+}
+
+const FConfigFile* FSubmitToolParametersBuilder::FindLoadedConfig() const
+{
+	return LoadedIniFilename.IsEmpty() ? nullptr : GConfig->FindConfigFile(LoadedIniFilename);
+}
+
+void FSubmitToolParametersBuilder::AddConfigServiceLayers(const FConfigServiceClient& InClient)
+{
+	InClient.InsertLayers(ConfigHierarchy);
+	InClient.ApplyProjectLayerExcludes(ConfigHierarchy);
 }
 
 FGeneralParameters FSubmitToolParametersBuilder::BuildGeneralParameters(const FConfigFile& InConfigFile)
@@ -334,6 +376,46 @@ FCopyLogParameters FSubmitToolParametersBuilder::BuildCopyLogParameters(const FC
 
 	return Output;
 }
+FLoreParameters FSubmitToolParametersBuilder::BuildLoreParameters(const FConfigFile& InConfigFile)
+{
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.Lore"));
+	FLoreParameters Output;
+
+	if(Section != nullptr)
+	{
+		FStringOutputDevice Errors;
+		FLoreParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FLoreParameters::StaticStruct()->GetName());
+
+		if(!Errors.IsEmpty())
+		{
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
+			FModelInterface::SetErrorState();
+		}
+	}
+
+	return Output;
+}
+
+FConfigServiceParameters FSubmitToolParametersBuilder::BuildConfigServiceParameters(const FConfigFile& InConfigFile)
+{
+	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.ConfigService"));
+	FConfigServiceParameters Output;
+
+	if(Section != nullptr)
+	{
+		FStringOutputDevice Errors;
+		FConfigServiceParameters::StaticStruct()->ImportText(*FSubmitToolCoreUtils::SectionToText(*Section), &Output, nullptr, 0, &Errors, FConfigServiceParameters::StaticStruct()->GetName());
+
+		if(!Errors.IsEmpty())
+		{
+			UE_LOGF(LogSubmitTool, Error, "Error loading parameter file %ls", *Errors);
+			FModelInterface::SetErrorState();
+		}
+	}
+
+	return Output;
+}
+
 FP4LockdownParameters FSubmitToolParametersBuilder::BuildP4LockdownParameters(const FConfigFile& InConfigFile)
 {
 	const FConfigSection* Section = InConfigFile.FindSection(TEXT("SubmitTool.P4Lockdown"));

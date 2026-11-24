@@ -23,6 +23,8 @@
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SEditableText.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SMenuAnchor.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Docking/SDockTab.h"
 
@@ -89,6 +91,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 	OnValidationQueueFinishedHandle = ModelInterface->AddValidationFinishedCallback(FOnTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationQueueFinished));
 	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskRunStateChanged::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
 	OnCLDescriptionUpdatedHandle = ModelInterface->GetCLDescriptionUpdatedDelegate().Add(FOnCLDescriptionUpdated::FDelegate::CreateRaw(this, &SubmitToolWidget::OnCLDescriptionUpdated));
+	ModelInterface->RestoreLoreDraftDescription();
 
 	TSharedPtr<SVerticalBox> Contents;
 	ChildSlot
@@ -156,10 +159,21 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 		SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
 		.HAlign(HAlign_Left)
+		.AutoWidth()
 		[
 			SNew(SEditableText)
 			.IsReadOnly(true)
 			.Text(FText::FromString(FAppVersion::GetVersion()))
+		]
+		// The provider, so a launch on the wrong source control is visible.
+		+SHorizontalBox::Slot()
+		.HAlign(HAlign_Left)
+		.AutoWidth()
+		.Padding(8.f, 0.f)
+		[
+			SNew(SEditableText)
+			.IsReadOnly(true)
+			.Text(FText::FromString(FString::Printf(TEXT("Source control: %s"), *FSubmitToolProviderSelector::Describe(FCmdLineParameters::Get().GetProviderSelection()))))
 		];
 
 	for(size_t i = 0; i < ModelInterface->GetParameters().GeneralParameters.HelpLinks.Num(); ++i)
@@ -258,6 +272,11 @@ void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToo
 						.Font(FAppStyle::Get().GetFontStyle("SmallFontBold"))
 						.Text_Lambda([&ModelInterface = ModelInterface]()
 						{
+							if (ModelInterface->IsLoreMode())
+							{
+								return NSLOCTEXT("SourceControl.SubmitPanel", "LoreDescriptionHeader", "Commit Message");
+							}
+
 							return FText::Format(
 								NSLOCTEXT("SourceControl.SubmitPanel", "DescriptionHeader", "{0} Description"),
 								ModelInterface->GetUserFacingIdLabel());
@@ -491,7 +510,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 			.Text_Raw(this, &SubmitToolWidget::GetValidateButtonText)
 		];
 
-	return SNew(SHorizontalBox)
+	TSharedRef<SHorizontalBox> ButtonRow = SNew(SHorizontalBox)
 #if PLATFORM_WINDOWS
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -554,7 +573,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.Justification(ETextJustify::Left)
 					.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
 					.MinDesiredWidth(60)
-					.Text(FText::FromString(TEXT("Auto-Submit")))
+					.Text(ModelInterface->IsLoreMode() ? LOCTEXT("AutoCommitAndPush", "Auto-Commit and Push") : FText::FromString(TEXT("Auto-Submit")))
 				]
 			]
 		]
@@ -602,59 +621,183 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 					.DesiredSizeOverride(FVector2D(14.0f, 14.0f))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
+			];
+
+	const TSharedRef<SWidget> SubmitButton = SNew(SButton)
+		.IsEnabled_Lambda([&ModelInterface = ModelInterface]
+		{
+			if (ModelInterface->IsPreflightRequestInProgress() || ModelInterface->IsSubmissionBlocked() || ModelInterface->IsLoreRefreshInFlight())
+			{
+				return false;
+			}
+
+			if (ModelInterface->GetState() == ESubmitToolAppState::Finished)
+			{
+				return true;
+			}
+
+			// Allowlisted submitters on a locked-down stream still submit directly, so they must wait for optional validators (IsCLValid is strict).
+			if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
+			{
+				// With no pending files there is nothing to validate before the Lore Push.
+				return ModelInterface->IsCLValid() || (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput && ModelInterface->IsLorePushWithoutChanges());
+			}
+
+			// Non-allowlisted on a locked-down stream: this button opens an integration request, which may proceed without waiting on in-flight optional validators.
+			if(ModelInterface->IsIntegrationRequired())
+			{
+				return ModelInterface->IsCLValidForIntegration() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
+			}
+
+			return false;
+		})
+		.OnClicked(this, &SubmitToolWidget::SubmitClicked)
+		.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
+		[
+			SNew(STextBlock)
+			.MinDesiredWidth(130)
+			.Justification(ETextJustify::Center)
+			.Text_Raw(this, &SubmitToolWidget::GetMainButtonText)
+		];
+
+	const FMargin ButtonPadding = FAppStyle::GetMargin("StandardDialog.SlotPadding");
+	TSharedPtr<SWidget> ButtonGroup;
+	if (ModelInterface->IsLoreMode())
+	{
+		// Auto-sized cells: the commit button carries its arrow, so equal-width cells would widen Validate or leave a gap.
+		ButtonGroup = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(ButtonPadding)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SubmitButton
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					BuildLoreSubmitModeButton(SubmitButton)
+				]
 			]
-		+ SHorizontalBox::Slot()
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(ButtonPadding)
+			[
+				ValidateBtn.ToSharedRef()
+			];
+	}
+	else
+	{
+		ButtonGroup = SNew(SUniformGridPanel)
+			.SlotPadding(ButtonPadding)
+			.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
+			+ SUniformGridPanel::Slot(0, 0)
+			[
+				SubmitButton
+			]
+			+ SUniformGridPanel::Slot(1, 0)
+			[
+				ValidateBtn.ToSharedRef()
+			];
+	}
+
+	ButtonRow->AddSlot()
 			.FillWidth(1.f)
 			.HAlign(HAlign_Right)
 			.MaxWidth(700)
 			.AutoWidth()
 			[
-				SNew(SUniformGridPanel)
-				.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-				.MinDesiredSlotWidth(FAppStyle::GetFloat("StandardDialog.MinDesiredSlotWidth"))
-				+ SUniformGridPanel::Slot(0, 0)
-				[
-					SNew(SButton)
-					.IsEnabled_Lambda([&ModelInterface = ModelInterface] 
-					{
-						if (ModelInterface->IsPreflightRequestInProgress() || ModelInterface->IsSubmissionBlocked())
-						{
-							return false;
-						}
+				ButtonGroup.ToSharedRef()
+			];
 
-						if (ModelInterface->GetState() == ESubmitToolAppState::Finished)
-						{
-							return true;
-						}
-					
-						// Allowlisted submitters on a locked-down stream still submit directly, so they must wait for optional validators (IsCLValid is strict).
-						if (ModelInterface->GetState() == ESubmitToolAppState::WaitingUserInput || (ModelInterface->IsIntegrationRequired() && ModelInterface->LockdownStatus.bIsAllowlisted))
-						{
-							return ModelInterface->IsCLValid();
-						}
+	return ButtonRow;
+}
 
-						// Non-allowlisted on a locked-down stream: this button opens an integration request, which may proceed without waiting on in-flight optional validators.
-						if(ModelInterface->IsIntegrationRequired())
-						{
-							return ModelInterface->IsCLValidForIntegration() || (ModelInterface->GetFilesInCL().IsEmpty() && ModelInterface->HasShelvedFiles() && ModelInterface->HasSubmitToolTag());
-						}
+TSharedRef<SWidget> SubmitToolWidget::BuildLoreSubmitModeButton(const TSharedRef<SWidget>& InMainButton)
+{
+	if (!ModelInterface->IsLoreMode())
+	{
+		return SNullWidget::NullWidget;
+	}
 
-						return false;
-					})
-					.OnClicked(this, &SubmitToolWidget::SubmitClicked)
-					.ButtonStyle(FAppStyle::Get(), "PrimaryButton")
-					[
-						SNew(STextBlock)
-						.MinDesiredWidth(130)
-						.Justification(ETextJustify::Center)
-						.Text_Raw(this, &SubmitToolWidget::GetMainButtonText)
-					]
-				]
-			+SUniformGridPanel::Slot(1, 0)
+	struct FModeEntry
+	{
+		ELoreSubmitMode Mode;
+		FText Label;
+		FText Tooltip;
+	};
+
+	const TArray<FModeEntry> Entries =
+	{
+		{ ELoreSubmitMode::Commit, LOCTEXT("LoreCommitEntry", "Commit"),
+			LOCTEXT("LoreCommitEntryTooltip", "Commit the pending changes to this branch without pushing. Push later from SubmitTool: with no pending files the button pushes the branch.") },
+		{ ELoreSubmitMode::CommitAndPush, LOCTEXT("LoreCommitAndPushEntry", "Commit and Push"),
+			LOCTEXT("LoreCommitAndPushEntryTooltip", "Commit the pending changes and push the branch.") },
+		{ ELoreSubmitMode::CommitPushAndReview, LOCTEXT("LoreCommitPushAndReviewEntry", "Commit, Push and Create CR"),
+			LOCTEXT("LoreCommitPushAndReviewEntryTooltip", "Commit the pending changes, push the branch, then create the change request for it or update the one that is already open.") },
+	};
+
+	// A plain button over a menu anchor: SComboButton keeps a wider minimum than a lone chevron needs, and
+	// the primary style's own padding adds to the content padding, so the arrow takes a copy without it.
+	static const FButtonStyle ArrowButtonStyle = FButtonStyle(FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+		.SetNormalPadding(FMargin(0.f))
+		.SetPressedPadding(FMargin(0.f));
+	const TSharedRef<SMenuAnchor> Anchor = SNew(SMenuAnchor)
+		.Placement(MenuPlacement_BelowAnchor)
+		.OnGetMenuContent_Lambda([this, Entries]()
+		{
+			FMenuBuilder MenuBuilder(true, nullptr, nullptr, false, &FCoreStyle::Get(), false);
+			for (const FModeEntry& Entry : Entries)
+			{
+				MenuBuilder.AddMenuEntry(Entry.Label, Entry.Tooltip, FSlateIcon(),
+					FUIAction(
+						FExecuteAction::CreateLambda([this, Mode = Entry.Mode]() { ModelInterface->SetLoreSubmitMode(Mode); }),
+						FCanExecuteAction(),
+						FIsActionChecked::CreateLambda([this, Mode = Entry.Mode]() { return ModelInterface->GetLoreSubmitMode() == Mode; })),
+					NAME_None, EUserInterfaceActionType::RadioButton);
+			}
+			return MenuBuilder.MakeWidget();
+		});
+
+	// Content is set after construction: inside SNew's brackets the click lambda would capture the anchor before it is assigned.
+	const TWeakPtr<SWidget> WeakMainButton = InMainButton;
+	const auto MainButtonHeight = [WeakMainButton]()
+	{
+		const TSharedPtr<SWidget> MainButton = WeakMainButton.Pin();
+		return MainButton.IsValid() ? FOptionalSize(MainButton->GetDesiredSize().Y) : FOptionalSize();
+	};
+	Anchor->SetContent(
+		SNew(SBox)
+		.WidthOverride_Lambda(MainButtonHeight)
+		.HeightOverride_Lambda(MainButtonHeight)
+		[
+			SNew(SButton)
+			.ButtonStyle(&ArrowButtonStyle)
+			.ContentPadding(FMargin(0.f))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.ToolTipText(LOCTEXT("LoreSubmitModeTooltip", "Choose what the main button does. The choice applies to the next submit and is remembered."))
+			.IsEnabled_Lambda([this]() { return !ModelInterface->IsLoreSubmitInFlight() && ModelInterface->GetState() != ESubmitToolAppState::Finished; })
+			.OnClicked_Lambda([WeakAnchor = TWeakPtr<SMenuAnchor>(Anchor)]()
+			{
+				if (const TSharedPtr<SMenuAnchor> Pinned = WeakAnchor.Pin())
+				{
+					Pinned->SetIsOpen(!Pinned->IsOpen());
+				}
+				return FReply::Handled();
+			})
 			[
-				ValidateBtn.ToSharedRef()
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Icons.ChevronDown"))
+				.DesiredSizeOverride(FVector2D(12.f, 12.f))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
-		];
+		]);
+
+	return Anchor;
 }
 
 TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory)
@@ -879,7 +1022,7 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 		.HeaderContent()
 		[
 			SNew(STextBlock)
-			.Text(NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListFiles", "Files in Changelist"))
+			.Text(ModelInterface->IsLoreMode() ? NSLOCTEXT("SourceControl.SubmitPanel", "LorePendingChanges", "Pending Changes") : NSLOCTEXT("SourceControl.SubmitPanel", "ChangeListFiles", "Files in Changelist"))
 		]
 		.BodyContent()
 		[
@@ -905,7 +1048,11 @@ FReply SubmitToolWidget::SubmitClicked()
 			return FReply::Handled();
 		}
 
-		if(ModelInterface->IsCLValid())
+		if (ModelInterface->IsLorePushWithoutChanges())
+		{
+			ModelInterface->StartLorePush();
+		}
+		else if(ModelInterface->IsCLValid())
 		{
 			ModelInterface->StartSubmitProcess();
 		}
@@ -947,7 +1094,27 @@ FText SubmitToolWidget::GetMainButtonText() const
 	}
 	else
 	{
-		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
+		FText SubmitText = NSLOCTEXT("SourceControl.SubmitPanel", "SubmitButton", "Submit");
+		if (ModelInterface->IsLorePushOnly())
+		{
+			SubmitText = ModelInterface->GetLoreReviewChoice().bCreateReview ? LOCTEXT("LorePushAndReviewButton", "Push and CR") : LOCTEXT("LorePushButton", "Push");
+		}
+		else if (ModelInterface->IsLoreMode())
+		{
+			switch (ModelInterface->GetLoreSubmitMode())
+			{
+			case ELoreSubmitMode::Commit:
+				SubmitText = LOCTEXT("LoreCommitButton", "Commit");
+				break;
+			case ELoreSubmitMode::CommitAndPush:
+				SubmitText = LOCTEXT("LoreCommitAndPushButton", "Commit and Push");
+				break;
+			case ELoreSubmitMode::CommitPushAndReview:
+				SubmitText = LOCTEXT("LoreCommitPushAndReviewButton", "Commit, Push and CR");
+				break;
+			}
+		}
+		FinalText = ModelInterface->IsIntegrationRequired() && !ModelInterface->LockdownStatus.bIsAllowlisted ? NSLOCTEXT("SourceControl.SubmitPanel", "IntegrationButton", "Open Integration Window") : SubmitText;
 	}
 
 	return FinalText;
@@ -970,7 +1137,7 @@ FText SubmitToolWidget::GetValidateButtonTooltip() const
 		}
 		else
 		{
-			FinalText = NSLOCTEXT("SourceControl.SubmitPanel", "ValidateButtonTooltip", "Run all the validators for this changelist.");
+			FinalText = ModelInterface->IsLoreMode() ? NSLOCTEXT("SourceControl.SubmitPanel", "LoreValidateButtonTooltip", "Run all the validators for the pending changes.") : NSLOCTEXT("SourceControl.SubmitPanel", "ValidateButtonTooltip", "Run all the validators for this changelist.");
 		}
 	}
 	return FinalText;

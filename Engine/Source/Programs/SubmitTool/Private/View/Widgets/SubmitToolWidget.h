@@ -43,6 +43,8 @@ private:
 	TSharedPtr<FTabManager> LogTabManager;
 	TSharedPtr<SButton> ValidateBtn;
 	TSharedRef<SHorizontalBox> BuildButtonRow();
+	// The arrow beside the main button that picks what a Lore submit does; collapsed for Perforce.
+	TSharedRef<SWidget> BuildLoreSubmitModeButton(const TSharedRef<SWidget>& InMainButton);
 	TSharedRef<SWidget> BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory);
 	TSharedRef<SExpandableArea> BuildFilesInCLWidget();
 

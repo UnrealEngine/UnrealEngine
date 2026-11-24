@@ -15,8 +15,16 @@
 FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	ServiceProvider(InServiceProvider)
 {
-	GetSwarmURLTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" });
-	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this](TArray<TSharedPtr<FUserData>>& InUsers, TArray<TSharedPtr<FString>>& InGroups) {
+	const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+	const TSharedPtr<ISTSourceControlService> SourceControlService = Provider.IsValid() ? Provider->GetService<ISTSourceControlService>() : nullptr;
+	if (!SourceControlService.IsValid())
+	{
+		UE_LOGF(LogSubmitTool, Error, "Swarm: no source control service registered, the Swarm URL cannot be resolved.");
+		return;
+	}
+
+	GetSwarmURLTask = SourceControlService->RunCommand(TEXT("property"), { "-l", "-n", "P4.Swarm.URL" });
+	SourceControlService->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this](TArray<TSharedPtr<FUserData>>& InUsers, TArray<TSharedPtr<FString>>& InGroups) {
 		Users = &InUsers;
 		Groups = &InGroups;
 	}));

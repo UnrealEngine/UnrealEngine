@@ -212,6 +212,8 @@ void STagWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SBox)
 					.MinDesiredWidth(60)
+					// Lore creates the change request from the Commit button's menu, which pushes first.
+					.Visibility(ModelInterface->IsLoreMode() ? EVisibility::Collapsed : EVisibility::Visible)
 					[
 						SNew(SButton)
 						.HAlign(HAlign_Center)
@@ -312,20 +314,24 @@ void STagWidget::Construct(const FArguments& InArgs)
 			]
 		];
 
-		HorizontalBox->AddSlot()
-		.Padding(3, 0, 0, 0)
-		.AutoWidth()
-		[
-			SNew(SBox)
-			.MinDesiredWidth(60)
+		// Lore has no user groups.
+		if (!ModelInterface->IsLoreMode())
+		{
+			HorizontalBox->AddSlot()
+			.Padding(3, 0, 0, 0)
+			.AutoWidth()
 			[
-				SNew(SSelectSourceControlGroupWidget)
-				.ButtonText(FText::FromString("Group"))
-				.ModelInterface(ModelInterface)
-				.Tag(this->Tag)
-				.IsEnabled_Lambda([this]() { return FModelInterface::GetInputEnabled();})
-			]
-		];
+				SNew(SBox)
+				.MinDesiredWidth(60)
+				[
+					SNew(SSelectSourceControlGroupWidget)
+					.ButtonText(FText::FromString("Group"))
+					.ModelInterface(ModelInterface)
+					.Tag(this->Tag)
+					.IsEnabled_Lambda([this]() { return FModelInterface::GetInputEnabled();})
+				]
+			];
+		}
 	}
 
 	// optionally add the multi select input
@@ -644,7 +650,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 								}
 								else if (ModelInterface->IsPreflightQueued())
 								{
-									return FText::FromString(TEXT("Preflight will start once the CL has run local validations"));
+									return FText::FromString(ModelInterface->IsLoreMode() ? TEXT("Preflight will start once the pending changes have run local validations") : TEXT("Preflight will start once the CL has run local validations"));
 								}
 								else
 								{

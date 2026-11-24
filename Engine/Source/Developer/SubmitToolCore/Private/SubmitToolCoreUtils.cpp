@@ -180,6 +180,19 @@ bool FSubmitToolCoreUtils::TryHashShelfDigests(TConstArrayView<FSCFileRef> InShe
 	return true;
 }
 
+bool FSubmitToolCoreUtils::IsLoreWorkspace(const FString& InRootDir)
+{
+	if (InRootDir.IsEmpty())
+	{
+		return false;
+	}
+
+	// Same marker the editor's Lore source control provider reads (LoreSourceControlAPI.cpp): .lore is
+	// the current directory, .urc the one older instances were created with.
+	return FPaths::FileExists(FPaths::Combine(InRootDir, TEXT(".lore"), TEXT("config.toml")))
+		|| FPaths::FileExists(FPaths::Combine(InRootDir, TEXT(".urc"), TEXT("config.toml")));
+}
+
 bool FSubmitToolCoreUtils::IsFileInHierarchy(const FString& InWildcard, const FString& InPath)
 {
 	HierarchyWildcardsCache.FindOrAdd(InWildcard);	

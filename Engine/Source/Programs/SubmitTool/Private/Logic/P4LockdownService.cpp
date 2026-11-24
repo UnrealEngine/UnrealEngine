@@ -39,8 +39,16 @@ void FP4LockdownService::DownloadAllowListData()
 			DepotPaths.Add(Pair.Value);
 		}
 
+		const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+		const TSharedPtr<ISTSourceControlService> SourceControlService = Provider.IsValid() ? Provider->GetService<ISTSourceControlService>() : nullptr;
+		if (!SourceControlService.IsValid())
+		{
+			UE_LOGF(LogSubmitToolP4, Error, "Lockdown: no source control service registered, the lockdown configuration cannot be downloaded.");
+			return;
+		}
+
 		DownloadedFiles = MakeShared<TMap<FString, FSharedBuffer>>();
-		DownloadTask = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles, true);
+		DownloadTask = SourceControlService->DownloadFiles(MoveTemp(DepotPaths), DownloadedFiles, true);
 	}
 }
 

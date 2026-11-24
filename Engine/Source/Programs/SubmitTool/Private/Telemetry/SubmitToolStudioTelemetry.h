@@ -7,7 +7,8 @@
 class FSubmitToolStudioTelemetry : public ITelemetryService
 {
 public:
-	FSubmitToolStudioTelemetry();
+	// InSessionAttributes are added to every event of the session.
+	explicit FSubmitToolStudioTelemetry(TArray<FAnalyticsEventAttribute> InSessionAttributes = {});
 	virtual ~FSubmitToolStudioTelemetry();
 	virtual void Start(const FString& InCurrentStream) const override;
 	virtual void BlockFlush(float InTimeout) const override;
@@ -16,5 +17,8 @@ public:
 	virtual void Exit() override;
 
 private:
+	TArray<FAnalyticsEventAttribute> WithSessionAttributes(TArray<FAnalyticsEventAttribute> InAttribs) const;
+
+	TArray<FAnalyticsEventAttribute> SessionAttributes;
 	bool bExiting = false;
 };

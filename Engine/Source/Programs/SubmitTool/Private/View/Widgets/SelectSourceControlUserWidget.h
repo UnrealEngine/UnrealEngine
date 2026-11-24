@@ -58,6 +58,11 @@ private:
 
 	void ProcessUserSelected(TSharedPtr<FUserData> InUser);
 
+	bool IsLoginLookupOffered() const;
+	void LookUpLogin();
+	bool bLookupRunning = false;
+	FString LookupMessage;
+
 	FName SortByColumn;
 	EColumnSortMode::Type SortMode;
 	void OnColumnSort(EColumnSortPriority::Type InSortPriority, const FName& InColumnId, EColumnSortMode::Type InSortDirection);

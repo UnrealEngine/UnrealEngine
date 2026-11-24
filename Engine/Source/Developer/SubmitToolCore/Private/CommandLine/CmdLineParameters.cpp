@@ -2,6 +2,7 @@
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
+#include "SubmitToolCoreUtils.h"
 #include "HAL/FileManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
@@ -19,9 +20,20 @@ FCmdLineParameters::FCmdLineParameters()
 const TCHAR* FCmdLineParameters::InitializeParameters() const
 {
 	UE_LOGF(LogSubmitTool, Log, "Original command line: %ls", FCommandLine::Get());
-	ConfigurePerforce();
+	// Decided before ConfigurePerforce: the Perforce settings it fills in are not the caller's arguments.
+	FSubmitToolProviderSelection Selection = GetProviderSelection();
+	UE_LOGF(LogSubmitToolDebug, Log, "Source control provider selected: %ls (reason: %ls).",
+		FSubmitToolProviderSelector::GetProviderName(Selection.Provider), FSubmitToolProviderSelector::GetReasonName(Selection.Reason));
+	if (Selection.Reason == ESubmitToolProviderReason::Disabled)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "%ls is set: Lore support is switched off for this run and Perforce is used.", FSubmitToolProviderSelector::DisableLoreEnvVar);
+	}
+	ConfigurePerforce(Selection.IsLore());
 	ConfigureCoreLimit();
 	ConfigureTrace();
+	InitialSelection = MoveTemp(Selection);
+	InitialSelectionVersion = FCommandLine::GetCommandLineVersion();
+	InitialSelectionCommandLine = FCommandLine::Get();
 	UE_LOGF(LogSubmitTool, Log, "Modified command line: %ls", FCommandLine::Get());
 	return FCommandLine::Get();
 }
@@ -36,8 +48,14 @@ void FCmdLineParameters::ConfigureCoreLimit() const
 	}
 }
 
-void FCmdLineParameters::ConfigurePerforce() const
+void FCmdLineParameters::ConfigurePerforce(bool bInLoreProvider) const
 {
+	if (bInLoreProvider)
+	{
+		// The Lore provider runs no Perforce command, so no Perforce settings are looked up.
+		return;
+	}
+
 	const TCHAR* CommandLine = FCommandLine::Get();
 
 	FString ServerAndPort;
@@ -67,9 +85,24 @@ void FCmdLineParameters::ConfigurePerforce() const
 	{
 		ConfigFilenames.Append({"p4config.txt", ".p4config.txt", ".p4config"});
 	}
-	for (const FString& P4ConfigFilename : ConfigFilenames)
+	// The workspace given with -root-dir first: provider selection reads its config file, and an installed
+	// SubmitTool has another root.
+	TArray<FString, TInlineAllocator<6>> ConfigFilePaths;
+	FString WorkspaceRootDir;
+	GetValue(*FSubmitToolCmdLine::RootDir, WorkspaceRootDir);
+	for (const FString& ConfigDir : { WorkspaceRootDir, FString(FPaths::RootDir()) })
 	{
-		FString P4ConfigFilePath = FPaths::RootDir() / P4ConfigFilename;
+		if (ConfigDir.IsEmpty())
+		{
+			continue;
+		}
+		for (const FString& P4ConfigFilename : ConfigFilenames)
+		{
+			ConfigFilePaths.AddUnique(FPaths::ConvertRelativePathToFull(ConfigDir / P4ConfigFilename));
+		}
+	}
+	for (const FString& P4ConfigFilePath : ConfigFilePaths)
+	{
 		if (IFileManager::Get().FileExists(*P4ConfigFilePath))
 		{
 			FFileHelper::LoadFileToStringWithLineVisitor(
@@ -121,20 +154,31 @@ void FCmdLineParameters::ConfigurePerforce() const
 	}
 
 	// 3. Fill missing perforce parameters from P4 environment variables.
+	// An empty value is not appended: "-server " followed by the next switch reads as a missing value
+	// either way, and a Lore workspace has no Perforce settings to fill in.
 	if (ServerAndPort.IsEmpty())
 	{
 		ServerAndPort = FPlatformMisc::GetEnvironmentVariable(TEXT("P4PORT"));
-		FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4Server, " ", ServerAndPort));
+		if (!ServerAndPort.IsEmpty())
+		{
+			FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4Server, " ", ServerAndPort));
+		}
 	}
 	if (UserName.IsEmpty())
 	{
 		UserName = FPlatformMisc::GetEnvironmentVariable(TEXT("P4USER"));
-		FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4User, " ", UserName));
+		if (!UserName.IsEmpty())
+		{
+			FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4User, " ", UserName));
+		}
 	}
 	if (ClientName.IsEmpty())
 	{
-		ClientName = FPlatformMisc::GetEnvironmentVariable(TEXT("P4CLIENT"));;
-		FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4Client, " ", ClientName));
+		ClientName = FPlatformMisc::GetEnvironmentVariable(TEXT("P4CLIENT"));
+		if (!ClientName.IsEmpty())
+		{
+			FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4Client, " ", ClientName));
+		}
 	}
 	UE_LOGF(LogSubmitTool, Log, "Perforce parameters after reading environment variables: Server: '%ls' | User: '%ls' | Workspace: '%ls'",
 		*ServerAndPort, *UserName, *ClientName);
@@ -160,14 +204,74 @@ void FCmdLineParameters::ConfigureTrace() const
 bool FCmdLineParameters::ValidateParameters() const
 {
 	const bool bHasJiraLogin = Contains(FSubmitToolCmdLine::JiraLogin);
+	const FSubmitToolProviderSelection Selection = GetProviderSelection();
+	const bool bLoreMode = Selection.IsLore();
 
 	bool bIsValid = true;
+	if (!Selection.ParameterError.IsEmpty())
+	{
+		UE_LOGF(LogSubmitTool, Error, "%ls", *Selection.ParameterError);
+		bIsValid = false;
+	}
+
 	for (const TSharedPtr<FCmdLineParameter>& Parameter : Parameters)
 	{
-		// ConfigurePerforce may have appended these empty.
-		if (bHasJiraLogin
+		// Neither -jira-login nor a Lore workspace talks to Perforce.
+		if ((bHasJiraLogin || bLoreMode)
 			&& (Parameter->Key == FSubmitToolCmdLine::P4Server || Parameter->Key == FSubmitToolCmdLine::P4Client || Parameter->Key == FSubmitToolCmdLine::P4User))
 		{
+			continue;
+		}
+
+		// -cl is a Perforce changelist; it only reaches a Lore session through an explicit -provider lore.
+		if (bLoreMode && Parameter->Key == FSubmitToolCmdLine::P4ChangeList && Contains(Parameter->Key))
+		{
+			UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' is a Perforce changelist and is not supported with the Lore provider; use '-%ls <hash|number>' to validate an existing Lore revision.",
+				*Parameter->Key, *FSubmitToolCmdLine::LoreRevision);
+			bIsValid = false;
+			continue;
+		}
+
+		// The parameter's own validator knows nothing of Lore revisions: a hash or a revision number.
+		if (Parameter->Key == FSubmitToolCmdLine::LoreRevision && Contains(Parameter->Key))
+		{
+			FString Val;
+			if (!bLoreMode)
+			{
+				UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' is only supported with the Lore provider (selected: perforce, reason: %ls).",
+					*Parameter->Key, FSubmitToolProviderSelector::GetReasonName(Selection.Reason));
+				bIsValid = false;
+			}
+			else if (!GetValue(Parameter->Key, Val) || Val.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
+				bIsValid = false;
+			}
+			else if (!Val.IsNumeric() && !IsLoreRevisionId(Val))
+			{
+				UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' value '%ls' is not a Lore revision.", *Parameter->Key, *Val);
+				bIsValid = false;
+			}
+			continue;
+		}
+
+		// Checked through the selection above.
+		if (Parameter->Key == FSubmitToolCmdLine::Provider)
+		{
+			continue;
+		}
+
+		// The description file and the change request switches feed the Lore submit only; Perforce reads the
+		// description from the changelist and has no change request step.
+		const bool bLoreOnlyKey = Parameter->Key == FSubmitToolCmdLine::DescriptionFile
+			|| Parameter->Key == FSubmitToolCmdLine::CreateReview
+			|| Parameter->Key == FSubmitToolCmdLine::NoCreateReview
+			|| Parameter->Key == FSubmitToolCmdLine::CommitOnly;
+		if (!bLoreMode && bLoreOnlyKey && Contains(Parameter->Key))
+		{
+			UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' is only supported with the Lore provider (selected: perforce, reason: %ls).",
+				*Parameter->Key, FSubmitToolProviderSelector::GetReasonName(Selection.Reason));
+			bIsValid = false;
 			continue;
 		}
 
@@ -264,6 +368,30 @@ bool FCmdLineParameters::ValidateParameters() const
 		bIsValid = false;
 	}
 
+	if (Contains(FSubmitToolCmdLine::CreateReview) && Contains(FSubmitToolCmdLine::NoCreateReview))
+	{
+		UE_LOGF(LogSubmitTool, Error, "'-%ls' cannot be combined with '-%ls'.", *FSubmitToolCmdLine::CreateReview, *FSubmitToolCmdLine::NoCreateReview);
+		bIsValid = false;
+	}
+
+	if (Contains(FSubmitToolCmdLine::CommitOnly))
+	{
+		if (!bHasValidate || !Contains(FSubmitToolCmdLine::AutoSubmit))
+		{
+			UE_LOGF(LogSubmitTool, Error, "'-%ls' requires '-%ls -%ls'.", *FSubmitToolCmdLine::CommitOnly, *FSubmitToolCmdLine::Validate, *FSubmitToolCmdLine::AutoSubmit);
+			bIsValid = false;
+		}
+		// A change request needs the pushed branch, and an existing revision is never committed again.
+		for (const FString& Conflicting : { FSubmitToolCmdLine::CreateReview, FSubmitToolCmdLine::LoreRevision })
+		{
+			if (Contains(Conflicting))
+			{
+				UE_LOGF(LogSubmitTool, Error, "'-%ls' cannot be combined with '-%ls'.", *FSubmitToolCmdLine::CommitOnly, *Conflicting);
+				bIsValid = false;
+			}
+		}
+	}
+
 	// -update triggers a binary update and runs nothing else, so it cannot be combined with a validation
 	// run or its options. -events-file is shared: all headless modes report through it.
 	if (bHasUpdate
@@ -286,6 +414,41 @@ void FCmdLineParameters::LogParameters() const
 	{
 		UE_LOGF(LogSubmitTool, Warning, "-%ls\t%ls", *Parameter->Key, *Parameter->Description);
 	}
+}
+
+FSubmitToolProviderSelection FCmdLineParameters::GetProviderSelection() const
+{
+	if (InitialSelection.IsSet() && (InitialSelectionVersion == FCommandLine::GetCommandLineVersion() || InitialSelectionCommandLine.Equals(FCommandLine::Get(), ESearchCase::CaseSensitive)))
+	{
+		return InitialSelection.GetValue();
+	}
+
+	FString RootDir;
+	GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+	return FSubmitToolProviderSelector::Select(*this, RootDir);
+}
+
+bool FCmdLineParameters::IsLoreMode() const
+{
+	return GetProviderSelection().IsLore();
+}
+
+bool FCmdLineParameters::IsLoreRevisionId(const FString& InValue)
+{
+	if (InValue.Len() < 8 || InValue.Len() > 64)
+	{
+		return false;
+	}
+
+	for (const TCHAR Char : InValue)
+	{
+		if (!FChar::IsHexDigit(Char))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 
 const FCmdLineParameters& FCmdLineParameters::Get()

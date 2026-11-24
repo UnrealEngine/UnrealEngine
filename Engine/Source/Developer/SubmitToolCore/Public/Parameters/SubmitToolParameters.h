@@ -303,6 +303,162 @@ struct FP4LockdownParameters
 	TMap<FString, FString> DynamicConfigPaths;	
 };
 
+// One [SubmitTool.Lore] OfficialBranchDepotRoots entry: the depot root files of an official branch
+// matching Pattern are reported under.
+USTRUCT()
+struct FLoreDepotRootMapping
+{
+	GENERATED_BODY()
+
+	// Wildcard (FString::MatchesWildcard) over the official branch name.
+	UPROPERTY()
+	FString Pattern;
+
+	// Depot root, e.g. "//Depot/{Branch}/"; {Branch} is replaced with the official branch name.
+	UPROPERTY()
+	FString DepotRoot;
+};
+
+// [SubmitTool.Lore]: read only when -root-dir is a Lore workspace. Host, organization and repository
+// values come from config so no deployment's names are compiled in.
+USTRUCT()
+struct FLoreParameters
+{
+	GENERATED_BODY()
+
+	// Branch a change request targets. Empty targets the current branch's immediate parent, the branch
+	// a PR merges into.
+	UPROPERTY()
+	FString ReviewBaseBranch;
+
+	// Wildcard patterns naming official branches, used when no branch of the parent chain carries the
+	// p4-stream branch metadata. Only ancestors of the current branch are matched.
+	UPROPERTY()
+	TArray<FString> OfficialBranchPatterns;
+
+	// Depot roots of official branches found without p4-stream metadata; the first matching pattern wins.
+	UPROPERTY()
+	TArray<FLoreDepotRootMapping> OfficialBranchDepotRoots;
+
+	// Base URL of the Lore Web API RPC endpoint (methods are appended as <package>.<Service>/<Method>).
+	// Empty disables change requests.
+	UPROPERTY()
+	FString WebApiUrl;
+
+	// A web API request with no answer after this many seconds counts as failed. 0 or less uses the
+	// HTTP module's default.
+	UPROPERTY()
+	float RequestTimeoutSeconds = 30.f;
+
+	// Change request web page. Placeholders: {Host} {Organization} {Repository} {Id}.
+	UPROPERTY()
+	FString ReviewUrlTemplate;
+
+	// Page where a person can open the change request by hand when creating it failed.
+	// Placeholders: {Host} {Organization} {Repository} {Base} {Compare}.
+	UPROPERTY()
+	FString ReviewCreateUrlTemplate;
+
+	UPROPERTY()
+	FString WebHost;
+
+	UPROPERTY()
+	FString Organization;
+
+	UPROPERTY()
+	FString Repository;
+
+	// Repository id, which web API requests take; names change on rename, the id does not.
+	UPROPERTY()
+	FString RepositoryId;
+
+	// Login of a user picker roster entry, made from its display name: {first} and {last} are its first
+	// and last words, lower case. Kept only when FindUser answers the same user. Empty: no roster logins,
+	// so users are added by typing their login.
+	UPROPERTY()
+	FString UserLoginPattern;
+
+	// Pages of the 100 most recently updated change requests whose authors and reviewers make the user
+	// picker roster. 0 reads none.
+	UPROPERTY()
+	int32 UserRosterPages = 5;
+
+	// Walk the working tree for the changelist instead of reading the dirty flags only. A full walk of
+	// a large workspace is slow, so StatusPaths can restrict it.
+	UPROPERTY()
+	bool bScanWorkingTree = false;
+
+	// Walk the working tree and take the untracked files it finds as adds, staged by the commit. Off, a
+	// new file joins the change only once the user stages it. Whatever the ignore files miss (build
+	// outputs) becomes an add, so this needs complete ignore files.
+	UPROPERTY()
+	bool bStageUntrackedFiles = false;
+
+	// Repository-relative paths the scan and the status are limited to. Empty means the whole workspace.
+	UPROPERTY()
+	TArray<FString> StatusPaths;
+
+	// More changed or untracked files than this fail the status: build outputs a missing ignore file let
+	// through would otherwise all become adds. 0 means no limit.
+	UPROPERTY()
+	int32 MaxPendingFiles = 5000;
+
+	// Prepended to each repository-relative path (forward slashes) to form the depot path files are
+	// reported with, so depot-anchored validator patterns keep matching. When set it replaces the depot
+	// root derived from the official branch; empty uses that root, or the local path when there is none.
+	UPROPERTY()
+	FString DepotPathPrefix;
+
+	// Create or update the change request of the branch after a successful push. Only the starting
+	// value: -create-review / -no-create-review and the user's last GUI choice take precedence.
+	UPROPERTY()
+	bool bCreateReviewOnSubmit = false;
+
+	// Refuse submit, and end a headless -validate with a session error, when no depot root is known for
+	// the current branch and DepotPathPrefix is empty: depot-anchored validator patterns would not match.
+	UPROPERTY()
+	bool bRequireOfficialDepotRoot = false;
+
+	// When the branch already has an active change request, overwrite its title and description with
+	// the submitted ones. Off: the change request is reused as it is.
+	UPROPERTY()
+	bool bUpdateReviewOnResubmit = false;
+
+	// Branch Lore DownloadFiles reads depot paths from instead of their OfficialBranchDepotRoots branch.
+	// Read from the Lore layers and -ini-file only.
+	UPROPERTY()
+	FString StartupConfigBranchOverride;
+
+	// Value of $(LoreChangeArgs) in validator arguments when the working changes are validated.
+	UPROPERTY()
+	FString PendingChangeArguments;
+
+	// Value of $(LoreChangeArgs) when an existing revision is validated; {Revision} is replaced by its hash.
+	UPROPERTY()
+	FString RevisionChangeArguments;
+
+	// After a commit (pushed or not), record every tag of the commit message as a Lore Web API attribute
+	// on the revision SubmitTool committed or validated. The tags stay in the message. Needs WebApiUrl and RepositoryId.
+	UPROPERTY()
+	bool bWriteTagAttributes = false;
+
+	// Also record them on the change request the submit created or reused.
+	UPROPERTY()
+	bool bWriteTagAttributesOnChangeRequest = false;
+
+	// Tags not recorded as attributes, by tag id ("#tests") or attribute name ("tests"). Empty records every tag.
+	UPROPERTY()
+	TArray<FString> ExcludedAttributeTags;
+
+	// Prepended to every attribute name.
+	UPROPERTY()
+	FString AttributeNamePrefix;
+
+	// Requests per attribute subject, retries of a busy or briefly unavailable server included.
+	UPROPERTY()
+	int32 AttributeMaxAttempts = 3;
+};
+
 USTRUCT()
 struct FOAuthTokenParams
 {
@@ -398,6 +554,100 @@ struct FAutoUpdateParameters
 	bool bIsAutoUpdateOn = false;
 };
 
+// Per stage: G = global + provider layers, S = stream + platform layers.
+UENUM()
+enum class EConfigServiceRollout : uint8
+{
+	Off,
+	// Fetched for comparison, not loaded.
+	Shadow,
+	Primary
+};
+
+// [SubmitTool.ConfigService]. The defaults keep the client off; hosts come only from config.
+USTRUCT()
+struct FConfigServiceParameters
+{
+	GENERATED_BODY()
+
+	// Read endpoint including the tool, the client appends /{channel}?... Empty disables the client.
+	UPROPERTY()
+	FString Url;
+
+	// Response shape. Only Resolved is implemented.
+	UPROPERTY()
+	FString Mode = TEXT("Resolved");
+
+	UPROPERTY()
+	EConfigServiceRollout Rollout = EConfigServiceRollout::Off;
+
+	// Capped at Rollout.
+	UPROPERTY()
+	EConfigServiceRollout StreamRollout = EConfigServiceRollout::Off;
+
+	// One deadline for all service traffic, from the start of the init task.
+	UPROPERTY()
+	float TimeoutSeconds = 5.0f;
+
+	UPROPERTY()
+	int32 LastGoodMaxAgeDays = 14;
+
+	UPROPERTY()
+	int32 StreamHintMaxAgeDays = 30;
+
+	UPROPERTY()
+	int32 MaxResponseBytes = 262144;
+
+	// Primary only: write the print result when neither the service nor a last-good entry gave anything.
+	UPROPERTY()
+	bool bFallbackToPrint = true;
+
+	// devqa, preview or live; empty derives it from the DeployId.
+	UPROPERTY()
+	FString ChannelOverride;
+
+	// Project config layers to drop, each with its <Name>Platform sibling.
+	UPROPERTY()
+	TArray<FString> ProjectConfigLayerExcludes;
+};
+
+enum class EConfigServiceSource : uint8
+{
+	None,
+	Network,
+	NotModified,
+	LastGood,
+	Print
+};
+
+struct FConfigServiceOutcome
+{
+	// This run's modes, after the print kill switch.
+	EConfigServiceRollout Rollout = EConfigServiceRollout::Off;
+	EConfigServiceRollout StreamRollout = EConfigServiceRollout::Off;
+	EConfigServiceSource Source = EConfigServiceSource::None;
+	// HTTP code, or the failure class (disabled, timeout, connect, invalid, ...).
+	FString Status;
+	FString Reason;
+	FString Channel;
+	FString Provider;
+	FString Platform;
+	// Stream sent in the request that was applied; empty when none was sent.
+	FString Stream;
+	// override, hint, ugs or none.
+	FString StreamHintSource;
+	bool bStreamVerified = false;
+	FString ResolvedStream;
+	FString StreamReason;
+	FString Generation;
+	FString ETag8;
+	FString Layers;
+	double LastGoodAgeHours = -1.0;
+	int32 PhaseMs = -1;
+	int32 MismatchCount = -1;
+	int32 RequestCount = 0;
+};
+
 struct FSubmitToolParameters
 {
 	FGeneralParameters GeneralParameters;
@@ -413,4 +663,7 @@ struct FSubmitToolParameters
 	FIncompatibleFilesParams IncompatibleFilesParams;
 	FHordeParameters HordeParameters;
 	FAutoUpdateParameters AutoUpdateParameters;
+	FLoreParameters LoreParameters;
+	FConfigServiceParameters ConfigServiceParameters;
+	FConfigServiceOutcome ConfigServiceOutcome;
 };

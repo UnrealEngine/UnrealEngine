@@ -108,7 +108,7 @@ void FCacheDataService::LoadFromFile(const FString& InFilePath)
 		}
 		else
 		{
-			UE_LOGF(LogSubmitToolDebug, Verbose, "Loaded Cache Data from %ls:\n%ls", *InFilePath, *InText);
+			UE_LOGF(LogSubmitToolDebug, Verbose, "Loaded Cache Data from %ls: %d changelist(s), %d characters", *InFilePath, CacheData->CLCacheData.Num(), InText.Len());
 		}
 	}
 	else

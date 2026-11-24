@@ -9,28 +9,35 @@
 
 const FName SpanId = TEXT("SubmitTool.Session");
 
-FSubmitToolStudioTelemetry::FSubmitToolStudioTelemetry()
+FSubmitToolStudioTelemetry::FSubmitToolStudioTelemetry(TArray<FAnalyticsEventAttribute> InSessionAttributes)
+	: SessionAttributes(MoveTemp(InSessionAttributes))
 {
 	FStudioTelemetry::Get().StartSession();	
-	FStudioTelemetry::Get().StartSpan(SpanId);
+	FStudioTelemetry::Get().StartSpan(SpanId, SessionAttributes);
 }
 
 FSubmitToolStudioTelemetry::~FSubmitToolStudioTelemetry()
 {
-	FStudioTelemetry::Get().EndSpan(SpanId);
+	FStudioTelemetry::Get().EndSpan(SpanId, SessionAttributes);
 	FStudioTelemetry::Get().EndSession();
+}
+
+TArray<FAnalyticsEventAttribute> FSubmitToolStudioTelemetry::WithSessionAttributes(TArray<FAnalyticsEventAttribute> InAttribs) const
+{
+	InAttribs.Append(SessionAttributes);
+	return InAttribs;
 }
 
 void FSubmitToolStudioTelemetry::Start(const FString& InCurrentStream) const
 {
 	FStudioTelemetry::Get().RecordEvent(
 		TEXT("SubmitTool.StandAlone.Start"),
-		MakeAnalyticsEventAttributeArray(
+		WithSessionAttributes(MakeAnalyticsEventAttributeArray(
 			TEXT("Version"), FAppVersion::GetVersion(),
 			TEXT("Stream"), InCurrentStream,
 			TEXT("Headless"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate),
 			TEXT("AutoSubmit"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AutoSubmit)
-		)
+		))
 	);
 }
 
@@ -42,7 +49,7 @@ void FSubmitToolStudioTelemetry::CustomEvent(const FString& InEventId, const TAr
 {
 	if (!bExiting)
 	{
-		FStudioTelemetry::Get().RecordEvent(InEventId, InAttribs);
+		FStudioTelemetry::Get().RecordEvent(InEventId, WithSessionAttributes(InAttribs));
 	}
 }
 
@@ -51,9 +58,9 @@ void FSubmitToolStudioTelemetry::Exit()
 	bExiting = true;
 	FStudioTelemetry::Get().RecordEvent(
 		TEXT("SubmitTool.StandAlone.Exit"),
-		MakeAnalyticsEventAttributeArray(
+		WithSessionAttributes(MakeAnalyticsEventAttributeArray(
 			TEXT("Version"), FAppVersion::GetVersion()
-		)
+		))
 	);
 }
 
@@ -63,10 +70,10 @@ void FSubmitToolStudioTelemetry::SubmitSucceeded(TArray<FAnalyticsEventAttribute
 	{ 
 		FStudioTelemetry::Get().RecordEvent(
 			TEXT("SubmitTool.StandAlone.Submit.Succeeded"),
-			AppendAnalyticsEventAttributeArray(
+			WithSessionAttributes(AppendAnalyticsEventAttributeArray(
 				InAttribs,
 				TEXT("Version"), FAppVersion::GetVersion()
-			)
+			))
 		);
 	}
 }

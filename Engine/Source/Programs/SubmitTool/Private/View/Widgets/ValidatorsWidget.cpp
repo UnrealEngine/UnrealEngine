@@ -288,7 +288,8 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 	
 	TArray<TWeakPtr<const FValidatorBase>> ValidatorsArray = bListPreSubmitOperations ? ModelInterface->GetPreSubmitOperations() : ModelInterface->GetValidators();
 	ActiveSection = bListPreSubmitOperations ? FName(TEXT("Pre-Submit Operations")) : FName(TEXT("Active Validations"));
-	InactiveSection = bListPreSubmitOperations ? FName(TEXT("Inactive Pre-Submit Operations (Not Applicable to your CL)")) : FName(TEXT("Inactive Validators (Not Applicable to your CL)"));
+	const TCHAR* InactiveScope = ModelInterface->IsLoreMode() ? TEXT("your pending changes") : TEXT("your CL");
+	InactiveSection = FName(*FString::Printf(TEXT("Inactive %s (Not Applicable to %s)"), bListPreSubmitOperations ? TEXT("Pre-Submit Operations") : TEXT("Validators"), InactiveScope));
 
 	TSharedRef<SVerticalBox> VBox = SNew(SVerticalBox);
 	

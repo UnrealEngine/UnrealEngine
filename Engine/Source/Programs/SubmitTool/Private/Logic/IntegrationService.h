@@ -13,7 +13,6 @@ class FChangelistService;
 class FIntegrationOptionBase;
 class FTagService;
 class FJiraService;
-class FSwarmService;
 class FSubmitToolServiceProvider;
 
 class FIntegrationService final : public ISubmitToolService

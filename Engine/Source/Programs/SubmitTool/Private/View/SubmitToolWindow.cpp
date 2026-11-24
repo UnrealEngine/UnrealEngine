@@ -5,6 +5,7 @@
 #include "Widgets/AutoUpdateWidget.h"
 #include "Widgets/SubmitToolWidget.h"
 #include "Widgets/SWindow.h"
+#include "Lore/LoreChangelistService.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Widgets/Text/STextBlock.h"
@@ -102,7 +103,12 @@ bool SubmitToolWindow::OnCanCloseTab()
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString("The window will close automatically once the current p4 operation is finished."))
+					.Text_Lambda([this]()
+					{
+						return FText::FromString(ModelInterface->IsLoreMode()
+							? FLoreChangelistService::GetCloseWaitText(ModelInterface->IsLoreSubmitInFlight())
+							: FString(TEXT("The window will close automatically once the current p4 operation is finished.")));
+					})
 				]
 				+SVerticalBox::Slot()
 				.HAlign(HAlign_Center)
@@ -110,6 +116,8 @@ bool SubmitToolWindow::OnCanCloseTab()
 				[
 					SNew(SButton)
 					.Text(FText::FromString(TEXT("Cancel Operations")))
+					// A Lore commit and push cannot be cancelled, and stopping it halfway is what to avoid.
+					.IsEnabled_Lambda([this]() { return !ModelInterface->IsLoreSubmitInFlight(); })
 					.OnClicked_Lambda([this]() { ModelInterface->CancelP4Operations(); return FReply::Handled(); })
 				]
 			]

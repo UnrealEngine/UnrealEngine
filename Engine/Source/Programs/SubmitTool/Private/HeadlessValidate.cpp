@@ -16,9 +16,17 @@
 #include "HttpModule.h"
 #include "Internationalization/Regex.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Services/Interfaces/IReviewService.h"
 #include "Logic/Services/Interfaces/ITelemetryService.h"
 #include "Logic/Validators/ValidatorBase.h"
 #include "Logic/Validators/ValidatorDefinition.h"
+#include "Lore/CrowdReviewService.h"
+#include "Lore/HeadlessSubmitOutcome.h"
+#include "Lore/LoreAttributes.h"
+#include "Lore/LoreChangelistService.h"
+#include "Lore/LoreReviewChoice.h"
+#include "Lore/LoreOfficialBranch.h"
+#include "Lore/LoreRuntime.h"
 #include "Misc/CoreDelegates.h"
 #include "Models/ModelInterface.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -132,14 +140,20 @@ static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValida
 // mechanics. The stream opens with "session_start" and ends with "result".
 //
 // Schema (schema_version 1). Envelope on every event: {event, seq, utc(ISO-8601 Z)}.
-//   session_start      + {schema_version, tool, mode, cl, state}
+//   session_start      + {schema_version, tool, mode, provider, provider_reason, cl, state, create_review?, create_review_source?,
+//                         official_branch?, official_stream?, official_depot_root?,
+//                         official_depot_root_source?, official_branch_source?, official_chain?}
 //   session_state      + {from, to}                    app-state transition
 //   validation_start   + {}
 //   validator_finished + {id, name, state, required, duration_s, errors[], warnings[]}
 //   submit_start       + {}                            only with -auto-submit
-//   result             + {schema_version, cl, stream, verdict, exit_code, submittable,
+//   result             + {schema_version, cl, provider, stream, verdict, exit_code, submittable,
 //                         summary, required_failed, optional_failed, skipped,
-//                         submitted_cl?, validators[]}
+//                         submitted_cl?, committed_revision?, pushed_revision?, earlier_revisions_pushed?,
+//                         remote_head_before_push?, failure_reason?, submit_warnings[]?, validators[], files[],
+//                         files_truncated?, files_total?, review?, attributes?,
+//                         official_branch?, official_stream?, official_depot_root?,
+//                         official_depot_root_source?, official_branch_source?, official_chain?}
 //
 // `state` on validator_finished and result.validators[] is the validator status; session_start's
 // `state` and session_state's `from`/`to` are app states, drawn from a different set of values.
@@ -147,8 +161,57 @@ static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValida
 // an optional validator marked bRequireCompleteWhenOptional also blocks it. Read `submittable`
 // (result) for that. `verdict`
 // is one of GREEN | GREEN_WITH_WARNINGS | VALIDATION_FAILED | SESSION_ERRORED | TIMEOUT |
-// SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED. `exit_code` is 0-6; more than one
-// verdict can map to the same code, so read `verdict` when the distinction matters.
+// SUBMITTED | SUBMITTED_REVIEW_FAILED | SUBMIT_FAILED | SUBMIT_TIMEOUT | NOT_SUBMITTED | COMMITTED. `exit_code`
+// is 0-6, or 8 (SUBMITTED_REVIEW_FAILED: Lore only, with change request creation on: committed and
+// pushed but the change request was not created; `review` carries the error and create_url); more
+// than one verdict can map to the same code, so read `verdict` when the distinction matters.
+// COMMITTED (Lore, -commit-only, exit 0): committed locally as `committed_revision`, not pushed. On Lore
+// SUBMITTED needs a push: then `submitted_cl` == `pushed_revision`.
+// The official_* fields are emitted on Lore only: the official (non-user) branch the current branch
+// descends from, its Perforce stream (the p4-stream branch metadata, or the depot root derived from
+// config) and the rule that picked it: metadata | pattern | first_parent | none, or pending on
+// session_start when the bounded wait ended first. `official_chain` is how the branches were read:
+// parents | stack (a parent was unreadable, the branch's stack was used) | partial (only the branches
+// read before the unreadable one). With [SubmitTool.Lore] bRequireOfficialDepotRoot and no depot root,
+// the session errors (SESSION_ERRORED) right after session_start. `official_depot_root`
+// is the root depot paths are built under (trailing "/"; empty when none is known), and
+// `official_depot_root_source` its origin: p4-depot-path | p4-stream (metadata) | config. `stream` stays the
+// current Lore branch. session_start waits a bounded time for the first resolution.
+// `provider_reason` is the rule that chose the provider: explicit (-provider) | p4-args (-cl, -server,
+// -client or -user given; Perforce also on a root holding a Lore marker) | p4-config (a P4CONFIG file in
+// the root) | lore-marker | disabled (SUBMITTOOL_DISABLE_LORE=1) | default. `cl` is
+// the -cl value on Perforce and the -revision value on Lore.
+// On Lore, `submitted_cl` is the pushed revision hash, and `committed_revision?` names a revision
+// that was committed locally but not pushed (SUBMIT_FAILED, COMMITTED); that commit is kept, never
+// undone, and `-revision <it> -auto-submit` validates and pushes it. With -revision a submit pushes
+// that revision when it is the branch's unpushed local head, and never commits.
+// A Lore push publishes every local revision of the branch the remote lacks: `remote_head_before_push`
+// is the remote head when the submit started (empty for a branch the push created) and
+// `earlier_revisions_pushed` is true when the push may have published revisions besides `submitted_cl`'s.
+// `failure_reason?` (Lore, NOT_SUBMITTED | SUBMIT_FAILED | SUBMIT_TIMEOUT): not_accepted |
+// integration_required | not_ready | submit_refused | declined | presubmit_failed |
+// precommit_check_failed | commit_failed | push_failed | aborted | submit_timeout.
+// `submit_warnings[]?` (Lore) are texts the submit reported without stopping, e.g. committed files
+// that differ from the validated ones.
+// `create_review?` (Lore only) says whether a submit creates or updates the change request after a
+// successful push, and `create_review_source?` where that came from: command_line (-create-review /
+// -no-create-review / -commit-only) or config ([SubmitTool.Lore] bCreateReviewOnSubmit); a headless
+// run does not read the GUI choices.
+// With it false nothing is sent to the change request service, `review` is absent and a pushed submit is SUBMITTED.
+// `submit_in_flight?` (Lore, SUBMIT_TIMEOUT) is true when a commit or push was still running when the
+// wait ended; its outcome is then not reported.
+// `pushed_revision?` (Lore) is the revision the last submit pushed, emitted whenever a push succeeded,
+// whatever the verdict. Under -auto-submit a Lore submit completes at the push; creating the change
+// request is a separate phase with its own deadline (the request timeout times the requests one creation
+// can make), and `review.timed_out` is true when that phase was stopped at its deadline.
+// `attributes?` (Lore, [SubmitTool.Lore] bWriteTagAttributes): the commit message's tags recorded as Lore Web
+// API attributes after the commit (pushed or not) and after the change request, as a last phase with its own
+// deadline: {succeeded, count, alterations, timed_out?, revision?: {id, written, error?}, change_request?: {id,
+// written, error?}}. Absent when nothing was sent. A failure never changes `verdict` or `exit_code`.
+// result.files[] lists {path, action} for at most 1000 files; for a larger change `files_truncated` is
+// true and `files_total` the full count.
+// Fields added within schema_version 1 are additive: a consumer ignores fields it does not know, and
+// existing fields keep their names and values (`provider` stays "Perforce" or "Lore").
 // result.validators[] lists {id, name, state, required}; not-applicable and disabled validators are
 // omitted from it and counted in `skipped` instead. The actionable findings live
 // on each validator's validator_finished event. Each finding in errors[]/warnings[] is
@@ -161,6 +224,19 @@ static TSharedRef<FJsonObject> MakeValidatorEvent(const FValidatorBase& InValida
 // Drives the model with no Slate application. Validators, their incremental caching, and their
 // LogValidators output are identical to a GUI session - only the driver differs - so existing
 // log tooling works unchanged on a headless run's -abslog. Returns an EValidateExitCode.
+namespace HeadlessValidatePrivate
+{
+	void SetOfficialBranchFields(const TSharedRef<FJsonObject>& InEvent, const FLoreOfficialBranch& InOfficial)
+	{
+		InEvent->SetStringField(TEXT("official_branch"), InOfficial.Branch);
+		InEvent->SetStringField(TEXT("official_stream"), InOfficial.Stream);
+		InEvent->SetStringField(TEXT("official_depot_root"), InOfficial.DepotRoot);
+		InEvent->SetStringField(TEXT("official_depot_root_source"), InOfficial.DepotRootSource);
+		InEvent->SetStringField(TEXT("official_branch_source"), InOfficial.bPending ? TEXT("pending") : LexToString(InOfficial.Source));
+		InEvent->SetStringField(TEXT("official_chain"), LexToString(InOfficial.ChainSource));
+	}
+}
+
 int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(HeadlessValidateLoop);
@@ -170,15 +246,40 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	FHeadlessEventStream EventStream(EventsFilePath);
 
 	FString CLId;
-	FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::P4ChangeList, CLId);
+	FCmdLineParameters::Get().GetValue(ModelInterface->IsLoreMode() ? FSubmitToolCmdLine::LoreRevision : FSubmitToolCmdLine::P4ChangeList, CLId);
+	const FSubmitToolProviderSelection ProviderSelection = FCmdLineParameters::Get().GetProviderSelection();
+
+	const TSharedPtr<ISTSourceControlService> SourceControlService = ModelInterface->GetServiceProvider()->GetService<ISTSourceControlService>();
+	// The resolution session_start reported; result falls back to it when the session ended before the changelist state applied it.
+	FLoreOfficialBranch SessionOfficial;
+	const FString ProviderName = SourceControlService.IsValid() ? SourceControlService->GetProviderName() : FString();
 
 	{
 		TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("session_start"));
 		Event->SetNumberField(TEXT("schema_version"), 1);
 		Event->SetStringField(TEXT("tool"), TEXT("SubmitTool"));
 		Event->SetStringField(TEXT("mode"), TEXT("validate"));
+		Event->SetStringField(TEXT("provider"), ProviderName);
+		Event->SetStringField(TEXT("provider_reason"), FSubmitToolProviderSelector::GetReasonName(ProviderSelection.Reason));
 		Event->SetStringField(TEXT("cl"), CLId);
 		Event->SetStringField(TEXT("state"), LexAppState(FModelInterface::GetState()));
+		if (ModelInterface->IsLoreMode())
+		{
+			const FLoreReviewChoice& ReviewChoice = ModelInterface->GetLoreReviewChoice();
+			Event->SetBoolField(TEXT("create_review"), ReviewChoice.bCreateReview);
+			Event->SetStringField(TEXT("create_review_source"), FLoreReviewChoiceResolver::GetSourceName(ReviewChoice.Source));
+			constexpr double OfficialBranchWaitSeconds = 60.0;
+			SessionOfficial = ModelInterface->WaitForLoreOfficialBranch(OfficialBranchWaitSeconds);
+			const FLoreOfficialBranch& Official = SessionOfficial;
+			HeadlessValidatePrivate::SetOfficialBranchFields(Event, Official);
+			// A resolution still running is left to the submit gate, which refuses until it is known.
+			const FString NoDepotRoot = Official.bAttempted ? FLoreChangelistService::EvaluateOfficialDepotRoot(ModelInterface->GetParameters().LoreParameters, Official) : FString();
+			if (!NoDepotRoot.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Error, "Lore: %ls.", *NoDepotRoot);
+				FModelInterface::SetErrorState();
+			}
+		}
 		EventStream.Emit(Event);
 	}
 
@@ -213,6 +314,15 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	constexpr double TimeoutSeconds = 7200.0;
 	constexpr double SettleTimeoutSeconds = 120.0;
 	constexpr double SubmitTimeoutSeconds = 600.0;
+	// Files listed in result.files[]; a larger change sets files_truncated.
+	constexpr int32 MaxResultFiles = 1000;
+
+	// The Lore changelist service; null for Perforce.
+	const TSharedPtr<FLoreChangelistService> LoreChangelist = ModelInterface->IsLoreMode()
+		? StaticCastSharedPtr<FLoreChangelistService>(ModelInterface->GetServiceProvider()->GetService<IChangelistService>())
+		: nullptr;
+	bool bReviewPhaseTimedOut = false;
+	bool bAttributePhaseTimedOut = false;
 
 	// Shared by the tick loops below so they cannot drift apart.
 	const auto EndFrame = [&DeltaTime, &LastTime, FrameTime]()
@@ -391,6 +501,14 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	// (the auditable equivalent of the GUI's confirm-failed-validations checkbox). Streams in
 	// hardcore lockdown need the integration flow, which stays GUI-only.
 	FString SubmittedCL;
+	// result.failure_reason (Lore): why -auto-submit did not submit.
+	FString FailureReason;
+	bool bLoreSubmitInFlight = false;
+	if (LoreChangelist.IsValid())
+	{
+		// The push is the submit; the change request gets its own phase and deadline below.
+		LoreChangelist->SetCompleteSubmitAtPush(true);
+	}
 	if (FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::AutoSubmit) && (ExitCode == EValidateExitCode::Passed || ExitCode == EValidateExitCode::OptionalFailed))
 	{
 		TArray<FString> AcceptedFailures;
@@ -405,6 +523,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 					"Headless -auto-submit: '%ls' requires operator confirmation and is not in -accept-failed; not submitting.",
 					*Blocker.Key);
 				bEligible = false;
+				FailureReason = TEXT("not_accepted");
 			}
 		}
 		// Allowlisted submitters on a hardcore-locked stream still submit directly, same as the GUI.
@@ -412,6 +531,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		{
 			UE_LOGF(LogSubmitTool, Error, "Headless -auto-submit: stream lockdown requires the integration flow; not submitting.");
 			bEligible = false;
+			FailureReason = TEXT("integration_required");
 		}
 
 		// Only submit from a genuinely idle/ready state. A swarm or jira request loaded with the CL
@@ -437,6 +557,7 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 					"Headless -auto-submit: app not in a submittable state ('%ls'); not submitting.",
 					LexAppState(FModelInterface::GetState()));
 				bEligible = false;
+				FailureReason = TEXT("not_ready");
 			}
 		}
 
@@ -467,8 +588,26 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 
 			const double SubmitStart = FPlatformTime::Seconds();
 			LastTime = FPlatformTime::Seconds();
-			while (!bSubmitDone && !bPresubmitFailed && FPlatformTime::Seconds() - SubmitStart < SubmitTimeoutSeconds)
+			bool bWriteWaitLogged = false;
+			while (!bSubmitDone && !bPresubmitFailed)
 			{
+				const double Elapsed = FPlatformTime::Seconds() - SubmitStart;
+				if (Elapsed >= SubmitTimeoutSeconds)
+				{
+					// A LoreCore commit or push cannot be cancelled; exiting under it could cut it halfway,
+					// so it gets a bounded extra wait and its outcome is still reported.
+					const bool bLoreWrite = ModelInterface->IsLoreSubmitInFlight();
+					if (!bLoreWrite || Elapsed >= SubmitTimeoutSeconds + FLoreChangelistService::ShutdownWriteWaitSeconds)
+					{
+						break;
+					}
+					if (!bWriteWaitLogged)
+					{
+						bWriteWaitLogged = true;
+						UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: the submit did not finish within %.0fs; a Lore commit or push is still running, waiting up to %.0fs more for it.",
+							SubmitTimeoutSeconds, FLoreChangelistService::ShutdownWriteWaitSeconds);
+					}
+				}
 				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 				FTSTicker::GetCoreTicker().Tick(DeltaTime);
 
@@ -497,7 +636,71 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				PresubmitOps->OnTasksQueueFinished.Remove(PresubmitHandle);
 			}
 
-			if (bSubmitDone && bSubmitSuccess)
+			FHeadlessSubmitObservation Observation;
+			Observation.bEnteredSubmitting = bEnteredSubmitting;
+			Observation.bSubmitDone = bSubmitDone;
+			Observation.bSubmitSuccess = bSubmitSuccess;
+			Observation.bSubmitAborted = bSubmitAborted;
+			Observation.bPresubmitFailed = bPresubmitFailed;
+			Observation.bLoreSubmitInFlight = ModelInterface->IsLoreSubmitInFlight();
+			Observation.bLorePushed = LoreChangelist.IsValid() && LoreChangelist->GetLastSubmitResult().bPushed;
+			Observation.bLoreMode = LoreChangelist.IsValid();
+			Observation.bLoreCommitOnly = LoreChangelist.IsValid() && !ModelInterface->GetLorePushOnSubmit();
+			Observation.LoreFailure = LoreChangelist.IsValid() ? LoreChangelist->GetLastSubmitResult().Failure : ELoreSubmitFailure::None;
+			bLoreSubmitInFlight = Observation.bLoreSubmitInFlight;
+			FReviewOutcome SubmitReviewOutcome;
+			if (LoreChangelist.IsValid() && Observation.bLorePushed && LoreChangelist->IsReviewPhaseInFlight())
+			{
+				const TSharedPtr<IReviewService> PhaseReviewer = ModelInterface->GetServiceProvider()->GetService<IReviewService>();
+				const double ReviewDeadlineSeconds = FHeadlessSubmitOutcomeMapper::GetReviewPhaseDeadlineSeconds(
+					ModelInterface->GetParameters().LoreParameters.RequestTimeoutSeconds,
+					FCrowdReviewService::GetMaxRequestsPerCreate(ModelInterface->GetParameters().LoreParameters.bUpdateReviewOnResubmit, PhaseReviewer.IsValid() ? PhaseReviewer->GetUsersInSwarmTag().Num() : 0));
+				UE_LOGF(LogSubmitTool, Display, "Headless -auto-submit: revision %ls is pushed; creating its change request (up to %.0fs).",
+					*LoreChangelist->GetLastSubmitResult().Revision, ReviewDeadlineSeconds);
+				const double ReviewStart = FPlatformTime::Seconds();
+				LastTime = FPlatformTime::Seconds();
+				while (LoreChangelist->IsReviewPhaseInFlight() && FPlatformTime::Seconds() - ReviewStart < ReviewDeadlineSeconds)
+				{
+					FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+					FTSTicker::GetCoreTicker().Tick(DeltaTime);
+					EndFrame();
+				}
+				if (LoreChangelist->IsReviewPhaseInFlight())
+				{
+					bReviewPhaseTimedOut = true;
+					UE_LOGF(LogSubmitTool, Error, "Headless -auto-submit: the change request was not created within %.0fs; cancelling its requests.", ReviewDeadlineSeconds);
+					if (const TSharedPtr<IReviewService> PhaseReviewService = ModelInterface->GetServiceProvider()->GetService<IReviewService>())
+					{
+						PhaseReviewService->CancelOperations();
+					}
+				}
+			}
+			// After the change request: its id is one of the subjects. Also after a -commit-only commit.
+			if (LoreChangelist.IsValid() && LoreChangelist->IsAttributePhaseInFlight())
+			{
+				const FLoreParameters& LoreParameters = ModelInterface->GetParameters().LoreParameters;
+				const double AttributeDeadlineSeconds = FLoreAttributeService::GetMaxDurationSeconds(LoreParameters.RequestTimeoutSeconds, LoreParameters.AttributeMaxAttempts,
+					LoreParameters.bWriteTagAttributesOnChangeRequest ? 2 : 1);
+				UE_LOGF(LogSubmitTool, Display, "Headless -auto-submit: recording the tags as attributes (up to %.0fs).", AttributeDeadlineSeconds);
+				const double AttributeStart = FPlatformTime::Seconds();
+				LastTime = FPlatformTime::Seconds();
+				while (LoreChangelist->IsAttributePhaseInFlight() && FPlatformTime::Seconds() - AttributeStart < AttributeDeadlineSeconds)
+				{
+					FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+					FTSTicker::GetCoreTicker().Tick(DeltaTime);
+					EndFrame();
+				}
+				if (LoreChangelist->IsAttributePhaseInFlight())
+				{
+					bAttributePhaseTimedOut = true;
+					UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: the tag attributes were not recorded within %.0fs; cancelling their requests.", AttributeDeadlineSeconds);
+					if (const TSharedPtr<FLoreAttributeService> PhaseAttributeService = ModelInterface->GetServiceProvider()->GetService<FLoreAttributeService>())
+					{
+						PhaseAttributeService->CancelOperations();
+					}
+				}
+			}
+			if (Observation.IsSubmitted())
 			{
 				// The submitted CL number is the RENUMBERED post-submit change, published as
 				// $(SubmittedCL). GetCLID() would report the stale pending number, so if the
@@ -505,32 +708,56 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 				// OnSubmitOperationComplete publishes "0" when p4 reported no submittedChange, so a
 				// resolved substitution is not by itself a usable CL number.
 				SubmittedCL = FConfiguration::Substitute(TEXT("$(SubmittedCL)"));
-				if (!SubmittedCL.IsNumeric() || SubmittedCL == TEXT("0"))
+				if (Observation.bLorePushed)
+				{
+					// The pushed revision itself, also when the submit callback did not publish it.
+					SubmittedCL = LoreChangelist->GetLastSubmitResult().Revision;
+				}
+				const bool bIsLoreRevision = ModelInterface->IsLoreMode() && FCmdLineParameters::IsLoreRevisionId(SubmittedCL);
+				if (!bIsLoreRevision && (!SubmittedCL.IsNumeric() || SubmittedCL == TEXT("0")))
 				{
 					UE_LOGF(LogSubmitTool, Warning, "Headless -auto-submit: submitted, but the renumbered CL could not be resolved; omitting submitted_cl.");
 					SubmittedCL.Reset();
 				}
-				ExitCode = EValidateExitCode::Passed;
-				Verdict = TEXT("SUBMITTED");
+				const TSharedPtr<IReviewService> SubmitReviewService = ModelInterface->IsLoreMode() ? ModelInterface->GetServiceProvider()->GetService<IReviewService>() : nullptr;
+				SubmitReviewOutcome = SubmitReviewService.IsValid() ? SubmitReviewService->GetLastOutcome() : FReviewOutcome();
+				Observation.bReviewAttempted = SubmitReviewOutcome.bAttempted;
+				Observation.bReviewSucceeded = SubmitReviewOutcome.bSucceeded;
+			}
+
+			const FHeadlessSubmitOutcome Outcome = FHeadlessSubmitOutcomeMapper::Map(Observation);
+			ExitCode = Outcome.ExitCode;
+			Verdict = Outcome.Verdict;
+			FailureReason = FHeadlessSubmitOutcomeMapper::GetSubmitFailureReason(Observation);
+			switch (ExitCode)
+			{
+			case EValidateExitCode::ReviewFailed:
+				UE_LOGF(LogSubmitTool, Error, "VALIDATE_RESULT: SUBMITTED_REVIEW_FAILED revision %ls; create the change request by hand: %ls. Exit 8.",
+					*SubmittedCL, *SubmitReviewOutcome.FallbackCreateUrl);
+				break;
+			case EValidateExitCode::Passed:
+				if (!Observation.IsSubmitted())
+				{
+					UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: COMMITTED revision %ls locally, not pushed (-%ls). Exit 0.",
+						*ModelInterface->GetLoreUnpushedRevision(), *FSubmitToolCmdLine::CommitOnly);
+					break;
+				}
 				UE_LOGF(LogSubmitTool, Display, "VALIDATE_RESULT: SUBMITTED%ls. Exit 0.",
 					SubmittedCL.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" CL %ls"), *SubmittedCL));
-			}
-			else if (!bEnteredSubmitting)
-			{
+				break;
+			case EValidateExitCode::NotSubmitted:
 				// StartSubmitProcess declined before ever entering Submitting (a submit-time gate such
-				// as incompatible files or an unaccepted confirm). Nothing was submitted, so report a
-				// deliberate decline, not a failure.
-				ExitCode = EValidateExitCode::NotSubmitted;
-				Verdict = TEXT("NOT_SUBMITTED");
+				// as incompatible files or an unaccepted confirm). Nothing was submitted.
+				FailureReason = ModelInterface->GetLastLoreSubmitRefusal().IsEmpty() ? TEXT("declined") : TEXT("submit_refused");
 				UE_LOGF(LogSubmitTool, Warning, "VALIDATE_RESULT: NOT_SUBMITTED - submission declined before it started (see reasons above). Exit 6.");
-			}
-			else
-			{
-				ExitCode = EValidateExitCode::SubmitFailed;
-				// Only a genuinely unfinished wait is SUBMIT_TIMEOUT; a presubmit failure or an
-				// idle/errored fallback after Submitting began is a failure.
-				Verdict = (bSubmitDone || bSubmitAborted || bPresubmitFailed) ? TEXT("SUBMIT_FAILED") : TEXT("SUBMIT_TIMEOUT");
+				break;
+			default:
+				if (bLoreSubmitInFlight)
+				{
+					UE_LOGF(LogSubmitTool, Error, "Headless -auto-submit: a Lore commit or push is still running; its outcome is not reported here. Check 'lore status' and the branch on the remote.");
+				}
 				UE_LOGF(LogSubmitTool, Error, "VALIDATE_RESULT: %ls - see errors above. Exit 5.", Verdict);
+				break;
 			}
 		}
 		else if (FModelInterface::GetState() == ESubmitToolAppState::Errored)
@@ -566,10 +793,30 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		{
 			Summary += FString::Printf(TEXT("; submitted as CL %ls"), *SubmittedCL);
 		}
+		else if (!ModelInterface->GetLoreUnpushedRevision().IsEmpty())
+		{
+			Summary += FString::Printf(TEXT("; revision %ls is committed locally, not pushed"), *ModelInterface->GetLoreUnpushedRevision());
+		}
+		const bool bLorePushed = LoreChangelist.IsValid() && LoreChangelist->GetLastSubmitResult().bPushed;
+		if (bLorePushed && LoreChangelist->GetLastSubmitPushesEarlierRevisions())
+		{
+			Summary += TEXT("; the push also published earlier local revisions");
+		}
+		if (LoreChangelist.IsValid() && !LoreChangelist->GetLastSubmitResult().Warnings.IsEmpty())
+		{
+			Summary += FString::Printf(TEXT("; %d submit warning(s)"), LoreChangelist->GetLastSubmitResult().Warnings.Num());
+		}
+		const TSharedPtr<FLoreAttributeService> AttributeService = LoreChangelist.IsValid() ? ModelInterface->GetServiceProvider()->GetService<FLoreAttributeService>() : nullptr;
+		const FLoreAttributeOutcome AttributeOutcome = AttributeService.IsValid() ? AttributeService->GetLastOutcome() : FLoreAttributeOutcome();
+		if (AttributeOutcome.bAttempted && !AttributeOutcome.IsSuccess())
+		{
+			Summary += TEXT("; the tags were not recorded as attributes");
+		}
 
 		TSharedRef<FJsonObject> Event = FHeadlessEventStream::MakeEvent(TEXT("result"));
 		Event->SetNumberField(TEXT("schema_version"), 1);
 		Event->SetStringField(TEXT("cl"), CLId);
+		Event->SetStringField(TEXT("provider"), ProviderName);
 		Event->SetStringField(TEXT("stream"), ModelInterface->GetCurrentStream());
 		Event->SetStringField(TEXT("verdict"), Verdict);
 		Event->SetNumberField(TEXT("exit_code"), static_cast<int32>(ExitCode));
@@ -584,7 +831,79 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 		{
 			Event->SetStringField(TEXT("submitted_cl"), SubmittedCL);
 		}
+		{
+			// Only a revision that did not reach the remote: a pushed one is on the branch already.
+			const FString CommittedRevision = ModelInterface->GetLoreUnpushedRevision();
+			if (SubmittedCL.IsEmpty() && !CommittedRevision.IsEmpty())
+			{
+				Event->SetStringField(TEXT("committed_revision"), CommittedRevision);
+			}
+			if (bLoreSubmitInFlight)
+			{
+				Event->SetBoolField(TEXT("submit_in_flight"), true);
+			}
+		}
+		if (ModelInterface->IsLoreMode())
+		{
+			const FLoreOfficialBranch Applied = ModelInterface->GetLoreOfficialBranch();
+			HeadlessValidatePrivate::SetOfficialBranchFields(Event, Applied.bAttempted || !SessionOfficial.bAttempted ? Applied : SessionOfficial);
+		}
+		if (bLorePushed)
+		{
+			Event->SetStringField(TEXT("pushed_revision"), LoreChangelist->GetLastSubmitResult().Revision);
+			Event->SetBoolField(TEXT("earlier_revisions_pushed"), LoreChangelist->GetLastSubmitPushesEarlierRevisions());
+			Event->SetStringField(TEXT("remote_head_before_push"), LoreChangelist->GetLastSubmitRemoteHead());
+		}
+		if (LoreChangelist.IsValid())
+		{
+			if (!FailureReason.IsEmpty() && (ExitCode == EValidateExitCode::NotSubmitted || ExitCode == EValidateExitCode::SubmitFailed))
+			{
+				Event->SetStringField(TEXT("failure_reason"), FailureReason);
+			}
+			if (!LoreChangelist->GetLastSubmitResult().Warnings.IsEmpty())
+			{
+				TArray<TSharedPtr<FJsonValue>> Warnings;
+				for (const FString& Warning : LoreChangelist->GetLastSubmitResult().Warnings)
+				{
+					Warnings.Add(MakeShared<FJsonValueString>(Warning));
+				}
+				Event->SetArrayField(TEXT("submit_warnings"), Warnings);
+			}
+		}
 		Event->SetArrayField(TEXT("validators"), ValidatorSummaries);
+
+		{
+			TArray<TSharedPtr<FJsonValue>> Files;
+			const TArray<FSCFileRef>& FilesInCL = ModelInterface->GetFilesInCL();
+			if (FHeadlessSubmitOutcomeMapper::BuildResultFiles(FilesInCL, MaxResultFiles, Files))
+			{
+				Event->SetBoolField(TEXT("files_truncated"), true);
+				Event->SetNumberField(TEXT("files_total"), FilesInCL.Num());
+			}
+			Event->SetArrayField(TEXT("files"), Files);
+		}
+
+		const TSharedPtr<IReviewService> ReviewService = ModelInterface->GetServiceProvider()->GetService<IReviewService>();
+		const FReviewOutcome ReviewOutcome = ReviewService.IsValid() ? ReviewService->GetLastOutcome() : FReviewOutcome();
+		if (ReviewOutcome.bAttempted)
+		{
+			TSharedRef<FJsonObject> ReviewObject = MakeShared<FJsonObject>();
+			ReviewObject->SetBoolField(TEXT("succeeded"), ReviewOutcome.bSucceeded);
+			ReviewObject->SetBoolField(TEXT("reused"), ReviewOutcome.bReused);
+			ReviewObject->SetStringField(TEXT("id"), ReviewOutcome.Id);
+			ReviewObject->SetStringField(TEXT("url"), ReviewOutcome.Url);
+			ReviewObject->SetStringField(TEXT("create_url"), ReviewOutcome.FallbackCreateUrl);
+			ReviewObject->SetStringField(TEXT("error"), ReviewOutcome.ErrorMessage);
+			if (bReviewPhaseTimedOut)
+			{
+				ReviewObject->SetBoolField(TEXT("timed_out"), true);
+			}
+			Event->SetObjectField(TEXT("review"), ReviewObject);
+		}
+		if (AttributeOutcome.bAttempted)
+		{
+			Event->SetObjectField(TEXT("attributes"), FHeadlessSubmitOutcomeMapper::BuildResultAttributes(AttributeOutcome, bAttributePhaseTimedOut));
+		}
 		EventStream.Emit(Event);
 	}
 
@@ -602,6 +921,38 @@ int32 HeadlessValidateLoop(FModelInterface* ModelInterface)
 	}
 	ModelInterface->Dispose();
 	ModelInterface->WaitForSCCDrain();
+	if (LoreChangelist.IsValid())
+	{
+		// The forced exit below skips every destructor: cancel change request requests and let a running
+		// LoreCore write finish (bounded) before the SDK is shut down.
+		if (const TSharedPtr<IReviewService> ExitReviewService = ModelInterface->GetServiceProvider()->GetService<IReviewService>())
+		{
+			ExitReviewService->CancelOperations();
+		}
+		const double WriteWaitStart = FPlatformTime::Seconds();
+		if (ModelInterface->IsLoreSubmitInFlight())
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Headless: a Lore commit or push is still running; waiting up to %.0fs before exiting.", FLoreChangelistService::ShutdownWriteWaitSeconds);
+		}
+		while ((ModelInterface->IsLoreSubmitInFlight() || LoreChangelist->HasP4OperationsRunning())
+			&& FPlatformTime::Seconds() - WriteWaitStart < FLoreChangelistService::ShutdownWriteWaitSeconds)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
+			EndFrame();
+		}
+		if (LoreChangelist->HasP4OperationsRunning())
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Headless: a Lore operation is still running after %.0fs; exiting without it.", FLoreChangelistService::ShutdownWriteWaitSeconds);
+			FLoreRuntime::NoteAbandonedOperation();
+		}
+		// After the wait: a push that lands during it starts an attribute write too.
+		if (const TSharedPtr<FLoreAttributeService> ExitAttributeService = ModelInterface->GetServiceProvider()->GetService<FLoreAttributeService>())
+		{
+			ExitAttributeService->CancelOperations();
+		}
+		FLoreRuntime::Shutdown();
+	}
 	if (TelemetryService.IsValid())
 	{
 		TelemetryService->BlockFlush(5.f);

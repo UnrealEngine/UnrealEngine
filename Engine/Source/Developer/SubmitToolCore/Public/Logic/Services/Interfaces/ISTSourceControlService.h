@@ -138,6 +138,9 @@ class ISTSourceControlService : public ISubmitToolService, public TSharedFromThi
 {
 public:
 	virtual void InitializeParameters(const FSubmitToolParameters& InParameters) = 0;
+
+	// Which revision control system this service fronts, as reported to logs and the headless events.
+	virtual FString GetProviderName() const { return TEXT("Perforce"); }
 	virtual void GetUsers(const FOnUsersGet::FDelegate& Callback) = 0;
 	virtual void GetGroups(const FOnGroupsGet::FDelegate& Callback) = 0;
 	virtual void GetUsersAndGroups(const FOnUsersAndGroupsGet::FDelegate& Callback) = 0;
@@ -150,6 +153,10 @@ public:
 
 	virtual TSharedPtr<FUserData> GetUserDataFromCache(const FString& Username) const = 0;
 
+	// For a provider whose GetUsers is not the full directory: checks a typed login with the server.
+	// Answers null when nobody has it.
+	virtual void FindUserByLogin(const FString& InLogin, TFunction<void(TSharedPtr<FUserData>)> InOnComplete) { InOnComplete(GetUserDataFromCache(InLogin)); }
+
 	virtual const TArray<FSCCStream*>& GetClientStreams() const = 0;
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) = 0;
 	virtual const FString GetRootStreamName() = 0;
@@ -158,7 +165,10 @@ public:
 	// The P4 stream the active client maps to, regardless of any working-tree
 	// abstraction the provider exposes via GetCurrentStreamName().
 	virtual const FString GetP4StreamName() { return GetCurrentStreamName(); }
-	
+
+	// Stream key for the config service, available before the stream hierarchy is parsed. Empty when unknown.
+	virtual UE::Tasks::TTask<FString> GetStartupStreamKey() { return UE::Tasks::MakeCompletedTask<FString>(); }
+
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) = 0;
 	// By value: implementations cache this from a task thread, so a reference into their member would race the caller.
 	virtual FAuthTicket GetAuthTicket() = 0;

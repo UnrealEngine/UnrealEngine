@@ -17,6 +17,8 @@ enum class EValidateExitCode : int32
 	SubmitFailed   = 5,
 	NotSubmitted   = 6,
 	UpdateStaged   = 7,
+	// Lore only: the change was committed and pushed, but the change request could not be created.
+	ReviewFailed   = 8,
 };
 
 // Runs the headless -validate (optionally -auto-submit) flow: drives validation with no Slate UI,

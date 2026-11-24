@@ -46,9 +46,33 @@ public class SubmitTool : ModuleRules
 				"Analytics",
 				"AnalyticsET",
 				"PakFile",
-				"Virtualization"
+				"Virtualization",
 			}
 		);
+
+		// There is no Perforce-only build. Lore.Build.cs takes the header from the tree SDK, or from LORE_SDK_PATH on platforms it supports.
+		string LoreHeader = Path.Combine(EngineDirectory, "Source", "ThirdParty", "Lore", "SDK", "Include", "lore.h");
+		if (File.Exists(LoreHeader))
+		{
+			// The header going away makes UBT run these rules again instead of reusing its cached makefile.
+			ExternalDependencies.Add(LoreHeader);
+		}
+		else if (System.Environment.GetEnvironmentVariable("LORE_SDK_PATH") == null)
+		{
+			throw new BuildException("SubmitTool needs the Lore SDK, but {0} is missing. Sync Engine/Source/ThirdParty/Lore, or set LORE_SDK_PATH.", LoreHeader);
+		}
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"LoreCore",
+				"Lore" // lore.h, included by the LoreCore public headers
+			}
+		);
+
+		// Perforce sessions never load the Lore library; the Lore provider loads it explicitly first.
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicDelayLoadDLLs.Add("lore.dll");
+		}
 
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
@@ -137,6 +161,7 @@ public class SubmitTool : ModuleRules
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Logging"));
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "View"));
 		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Utils"));
+		TestModule.ImplicitAdditionalDirectories.Add(DirectoryReference.Combine(Directory, "Private", "Lore")); // ModelInterface selects the Lore services
 		TestModule.PrivateDependencyModuleNames.Add("Sockets"); // HttpServerListenerTest holds a port with a raw socket
 	}
 }

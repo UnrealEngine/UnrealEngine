@@ -30,7 +30,9 @@ FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 In
 	if(!Definition.ServerAddress.IsEmpty())
 	{
 		LoadJiraIssues();
-		if (ServiceProvider.Pin()->GetService<ICredentialsService>()->HasJiraCredentials())
+		const TSharedPtr<FSubmitToolServiceProvider> Provider = ServiceProvider.Pin();
+		const TSharedPtr<ICredentialsService> CredentialsService = Provider.IsValid() ? Provider->GetService<ICredentialsService>() : nullptr;
+		if (CredentialsService.IsValid() && CredentialsService->HasJiraCredentials())
 		{
 			FetchJiraTickets(true, true);
 		}

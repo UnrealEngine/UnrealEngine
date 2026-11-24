@@ -181,6 +181,8 @@ public:
 	virtual const FSCCStream* GetSCCStream(const FString& InStreamName) override;
 	virtual const FString GetRootStreamName() override;
 	virtual const FString GetCurrentStreamName() override;
+	// The Stream field of the initial 'p4 stream -o', which this starts early when nothing has yet.
+	virtual UE::Tasks::TTask<FString> GetStartupStreamKey() override;
 	virtual int32 GetDepotStreamDepth(const FString& InDepotName) override;
 	virtual FAuthTicket GetAuthTicket() override;
 	virtual void RequestCancel() override;
@@ -196,6 +198,7 @@ private:
 
 	void ParseStreamCommand(const FSCCommand& InCompletedCommand, const FString& InRequestedStream = FString(), bool bParseHierarchy = true);
 	void WaitForInitialStreamTask();
+	void StartInitialStreamQuery();
 	void CacheAuthTicket(ClientApi& InClient);
 
 	TArray<FString> GroupsToExclude;
@@ -203,6 +206,8 @@ private:
 	TArray<TSharedPtr<FUserData>> CachedUsersArray;
 	TArray<TSharedPtr<FString>> CachedGroupsArray;
 	UE::Tasks::TTask<TSharedRef<FSCCommand>> InitialStreamTask;
+	// InitialStreamTask is reset once parsed, so it cannot tell whether the query ran.
+	bool bInitialStreamQueryStarted = false;
 	bool bUserTaskIsRunning = false;
 	std::atomic<bool> bGroupTaskIsRunning = false;
 	bool bIsUnicodeServer = false;

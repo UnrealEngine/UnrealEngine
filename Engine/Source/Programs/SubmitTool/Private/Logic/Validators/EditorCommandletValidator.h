@@ -8,6 +8,9 @@ struct FEditorParameters
 {
 	FString EditorExePath;
 	FString EditorArguments;
+
+	// Files of the change that neither PackagesArgument nor ConfigFilesArgument can carry, so the commandlet would not see them.
+	TArray<FString> FilesNotPassed;
 };
 
 namespace SubmitToolParseConstants
@@ -30,6 +33,8 @@ protected:
 	void GetEditorsForPaths(const TArray<FSCFileRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
 	void SortFilesByProjects(const TArray<FSCFileRef>& InFiles, TMap<FString, TArray<FSCFileRef>>& OutProjects, TMap<FString, TArray<FSCFileRef>>& OutSubProjects) const;
 	TMap<FString, TSet<FString>> GetEnableDisablePluginArguments(const TArray<FSCFileRef>& InFilesInCL) const;
+	void AppendChangedFileArguments(const FString& InProjectFile, const TArray<FSCFileRef>& InFiles, FEditorParameters& InOutEditorParams) const;
+	static bool TryGetPackageName(const FString& InProjectFile, const FString& InFilename, FString& OutPackageName);
 
 	void ExtractArgumentValues(FString& InArguments, const FString& InKey, TSet<FString>& InOutValues, const TCHAR InDelimiter = TCHAR(',')) const;
 

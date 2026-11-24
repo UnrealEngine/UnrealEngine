@@ -2,6 +2,11 @@
 
 #include "ModelInterface.h"
 #include "Logic/ChangelistService.h"
+#include "Logic/SwarmService.h"
+#include "Lore/CrowdReviewService.h"
+#include "Lore/LoreAttributes.h"
+#include "Lore/LoreChangelistService.h"
+#include "Lore/SubmitToolLore.h"
 #include "Logic/TagService.h"
 #include "Logic/P4LockdownService.h"
 #include "Logic/CredentialsService.h"
@@ -41,7 +46,9 @@ ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Init
 FOnStateChanged FModelInterface::OnStateChanged;
 
 FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService) :
-	Parameters(MoveTemp(InParameters)), SourceControlService(InSourceControlService)
+	Parameters(MoveTemp(InParameters)),
+	bIsLoreMode(InSourceControlService.IsValid() && InSourceControlService->GetProviderName() == FSubmitToolLore::ProviderName),
+	SourceControlService(InSourceControlService)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::FModelInterface);
 
@@ -64,6 +71,19 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	FCmdLineParameters::Get().GetValueArray(FSubmitToolCmdLine::EnableLocks, DynamicLockdown);
 	FixedLockdownIds.Append(MoveTemp(DynamicLockdown));
 
+	if (bIsLoreMode)
+	{
+		// A headless run must not depend on the last GUI click, so it reads the command line and config only.
+		const bool bHeadless = FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate);
+		const bool bCommitOnly = bHeadless && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::CommitOnly);
+		const FSubmitToolUserPrefs* UserPrefs = bHeadless ? nullptr : FSubmitToolUserPrefs::GetIfInitialized();
+		LoreReviewChoice = FLoreReviewChoiceResolver::Resolve(bCommitOnly ? TOptional<bool>(false) : FLoreReviewChoiceResolver::ReadCommandLine(FCmdLineParameters::Get()),
+			UserPrefs != nullptr ? UserPrefs->LoreCreateReviewOnSubmit : ESubmitToolPrefChoice::Unset,
+			Parameters.LoreParameters.bCreateReviewOnSubmit);
+		UE_LOGF(LogSubmitToolDebug, Log, "Lore: change request after push: %ls (from %ls).", LoreReviewChoice.bCreateReview ? TEXT("on") : TEXT("off"), FLoreReviewChoiceResolver::GetSourceName(LoreReviewChoice.Source));
+		bLorePushOnSubmit = bHeadless ? !bCommitOnly : (LoreReviewChoice.bCreateReview || UserPrefs == nullptr || UserPrefs->LorePushOnSubmit != ESubmitToolPrefChoice::Off);
+	}
+
 	// Auto-submit-on-validation is a GUI affordance. In headless -validate the submit path is
 	// driven explicitly by HeadlessValidateLoop (with its -accept-failed gate), so the GUI
 	// checkbox path is disabled whenever -validate is present.
@@ -78,14 +98,20 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(Parameters);
 	ServiceProvider->RegisterService<ICredentialsService>(CredentialsService.ToSharedRef());
-	ChangelistService = MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
+	ChangelistService = CreateChangelistService();
 	ServiceProvider->RegisterService<IChangelistService>(ChangelistService.ToSharedRef());
 	P4LockdownService = MakeShared<FP4LockdownService>(Parameters.P4LockdownParameters, ServiceProvider);
 	ServiceProvider->RegisterService<ILockdownService>(P4LockdownService.ToSharedRef());
 	TagService = MakeShared<FTagService>(Parameters, ChangelistService);
 	ServiceProvider->RegisterService<ITagService>(TagService.ToSharedRef());
-	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
-	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
+	SwarmService = CreateReviewService();
+	ServiceProvider->RegisterService<IReviewService>(SwarmService.ToSharedRef());
+	if (bIsLoreMode)
+	{
+		FString RootDir;
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+		ServiceProvider->RegisterService<FLoreAttributeService>(MakeShared<FLoreAttributeService>(Parameters, RootDir));
+	}
 	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);
 	ServiceProvider->RegisterService<IPreflightService>(PreflightService.ToSharedRef());
 	JiraService = MakeShared<FJiraService>(Parameters.JiraParameters, 512, ServiceProvider);
@@ -192,6 +218,210 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FModelInterface::Tick));
 	OnAppStateChangedHandle = OnStateChanged.AddRaw(this, &FModelInterface::OnAppStateChanged);
+}
+
+TSharedRef<IChangelistService> FModelInterface::CreateChangelistService()
+{
+	// A function rather than a MakeShared in the constructor: the choice depends on the workspace, and
+	// the callbacks it binds are members of this class.
+	if (bIsLoreMode)
+	{
+		// The root comes from -root-dir, as for the Lore source control service, so no cast of the registered
+		// ISTSourceControlService is needed.
+		FString RootDir;
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+		TSharedRef<FLoreChangelistService> LoreChangelistService = MakeShared<FLoreChangelistService>(Parameters, RootDir, ServiceProvider, CLReadyCallback, CLRefreshCallback);
+		// Headless pushes an existing revision only when it was validated with -revision.
+		LoreChangelistService->SetAllowPushWithoutChanges(!FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate));
+		return LoreChangelistService;
+	}
+
+	return MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
+}
+
+FString FModelInterface::GetLoreCommittedRevision() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() ? StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetCommittedRevision() : FString();
+}
+
+FString FModelInterface::GetLoreUnpushedRevision() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() ? StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetUnpushedRevision() : FString();
+}
+
+bool FModelInterface::IsLorePushOnly() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsPushOnly();
+}
+
+bool FModelInterface::IsLorePushWithoutChanges() const
+{
+	return IsLorePushOnly() && !StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsValidatingRevision();
+}
+
+void FModelInterface::StartLorePush()
+{
+	if (!IsLorePushWithoutChanges() || SubmitToolState != ESubmitToolAppState::WaitingUserInput || bStartingSubmit)
+	{
+		UE_LOGF(LogSubmitTool, Warning, "Lore: there is nothing to push from the current state; ignoring the push request.");
+		return;
+	}
+
+	const TSharedPtr<FLoreChangelistService> LoreChangelistService = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService);
+	LoreChangelistService->SetCreateReviewOnSubmit(LoreReviewChoice.bCreateReview);
+	LoreChangelistService->SetPushOnSubmit(true);
+	if (!CheckLoreSubmitAllowed())
+	{
+		return;
+	}
+
+	// Nothing is pending, so there is nothing for validators, presubmit operations or tags to act on.
+	ChangeState(ESubmitToolAppState::Submitting);
+	if (SubmitToolState != ESubmitToolAppState::Submitting)
+	{
+		return;
+	}
+	ChangelistService->Submit(FString(), [this](const FSCCommand& InCmd) { OnSubmitOperationComplete(InCmd); });
+}
+
+bool FModelInterface::CheckLoreSubmitAllowed()
+{
+	const TSharedPtr<FLoreChangelistService> LoreChangelistService = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService);
+	LastLoreSubmitRefusal = LoreChangelistService->GetSubmitRefusalReason();
+	if (LastLoreSubmitRefusal.IsEmpty())
+	{
+		return true;
+	}
+
+	const bool bPushOnly = LoreChangelistService->IsPushOnly();
+	const TCHAR* Action = bPushOnly ? TEXT("push") : bLorePushOnSubmit ? TEXT("commit and push") : TEXT("commit");
+	UE_LOGF(LogSubmitTool, Error, "Lore: refusing to %ls: %ls.", Action, *LastLoreSubmitRefusal);
+	const TCHAR* Title = bPushOnly ? TEXT("Push Refused") : bLorePushOnSubmit ? TEXT("Commit and Push Refused") : TEXT("Commit Refused");
+	ServiceProvider->GetService<IDialogService>()->ShowInformationDialog(FText::FromString(Title),
+		FText::FromString(FString::Printf(TEXT("SubmitTool will not %s %s: %s."), Action, bPushOnly ? TEXT("this branch") : TEXT("these changes"), *LastLoreSubmitRefusal)));
+	return false;
+}
+
+FString FModelInterface::GetStreamRoot() const
+{
+	// Lore depot paths start with the official branch's depot root (or DepotPathPrefix), not with the branch name.
+	if (bIsLoreMode && ChangelistService.IsValid())
+	{
+		const FString Prefix = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetDepotPathPrefix();
+		if (!Prefix.IsEmpty())
+		{
+			return FLoreOfficialBranchResolver::ToStreamRoot(Prefix);
+		}
+	}
+	return GetCurrentStream();
+}
+
+bool FModelInterface::IsLoreSubmitInFlight() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsSubmitInFlight();
+}
+
+bool FModelInterface::IsLoreRefreshInFlight() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() && StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->IsStatusInFlight();
+}
+
+void FModelInterface::RestoreLoreDraftDescription()
+{
+	if (!bIsLoreMode || !ChangelistService.IsValid())
+	{
+		return;
+	}
+	const FString Draft = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->RestoreDraftDescription();
+	// A -description-file wins over the draft.
+	if (!Draft.IsEmpty() && ChangelistService->GetCLDescription().IsEmpty())
+	{
+		SetCLDescription(FText::FromString(Draft));
+	}
+}
+
+void FModelInterface::SetLoreCreateReview(bool bInCreateReview)
+{
+	if (!bIsLoreMode)
+	{
+		return;
+	}
+
+	LoreReviewChoice.bCreateReview = bInCreateReview;
+	LoreReviewChoice.Source = ELoreReviewChoiceSource::UserPrefs;
+	if (FSubmitToolUserPrefs* UserPrefs = FSubmitToolUserPrefs::GetIfInitialized())
+	{
+		UserPrefs->LoreCreateReviewOnSubmit = FLoreReviewChoiceResolver::ToUserPref(bInCreateReview);
+	}
+	UE_LOGF(LogSubmitToolDebug, Log, "Lore: change request after push: %ls for the next submit.", bInCreateReview ? TEXT("on") : TEXT("off"));
+
+	// The startup lookup is skipped while creation is off; the review tag needs it once creation is on.
+	if (bInCreateReview && IsSwarmReviewPending() && !SwarmService->IsReviewFetchInFlight() && !IsLoreSubmitInFlight())
+	{
+		RefreshSwarmReview();
+	}
+}
+
+ELoreSubmitMode FModelInterface::GetLoreSubmitMode() const
+{
+	if (!bLorePushOnSubmit)
+	{
+		return ELoreSubmitMode::Commit;
+	}
+	return LoreReviewChoice.bCreateReview ? ELoreSubmitMode::CommitPushAndReview : ELoreSubmitMode::CommitAndPush;
+}
+
+void FModelInterface::SetLoreSubmitMode(ELoreSubmitMode InMode)
+{
+	if (!bIsLoreMode)
+	{
+		return;
+	}
+
+	bLorePushOnSubmit = InMode != ELoreSubmitMode::Commit;
+	if (FSubmitToolUserPrefs* UserPrefs = FSubmitToolUserPrefs::GetIfInitialized())
+	{
+		UserPrefs->LorePushOnSubmit = FLoreReviewChoiceResolver::ToUserPref(bLorePushOnSubmit);
+	}
+	UE_LOGF(LogSubmitToolDebug, Log, "Lore: the next submit %ls.", InMode == ELoreSubmitMode::Commit ? TEXT("commits only") : TEXT("commits and pushes"));
+	SetLoreCreateReview(InMode == ELoreSubmitMode::CommitPushAndReview);
+}
+
+FLoreOfficialBranch FModelInterface::GetLoreOfficialBranch() const
+{
+	return bIsLoreMode && ChangelistService.IsValid() ? StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetOfficialBranch() : FLoreOfficialBranch();
+}
+
+FLoreOfficialBranch FModelInterface::WaitForLoreOfficialBranch(double InTimeoutSeconds) const
+{
+	FLoreOfficialBranch Official;
+	if (bIsLoreMode && ChangelistService.IsValid())
+	{
+		StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->WaitForOfficialBranch(InTimeoutSeconds, Official);
+	}
+	return Official;
+}
+
+TSharedRef<IReviewService> FModelInterface::CreateReviewService()
+{
+	if (bIsLoreMode)
+	{
+		TSharedRef<FCrowdReviewService> CrowdReviewService = MakeShared<FCrowdReviewService>(Parameters.LoreParameters, ServiceProvider);
+		// Read lazily: the changelist service reads the branch chain after this service exists. Weak, so
+		// a review service that outlives the model reads no parent instead of a destroyed model.
+		CrowdReviewService->SetParentBranchSource([WeakProvider = TWeakPtr<FSubmitToolServiceProvider>(ServiceProvider)]()
+		{
+			const TSharedPtr<FSubmitToolServiceProvider> Provider = WeakProvider.Pin();
+			const TSharedPtr<IChangelistService> Changelist = Provider.IsValid() ? Provider->GetService<IChangelistService>() : nullptr;
+			return Changelist.IsValid() ? StaticCastSharedPtr<FLoreChangelistService>(Changelist)->GetOfficialBranch().ParentBranch : FString();
+		});
+		FString RootDir;
+		FCmdLineParameters::Get().GetValue(FSubmitToolCmdLine::RootDir, RootDir);
+		CrowdReviewService->SetUserDirectory(FSubmitToolLore::FindUserDirectory(RootDir));
+		return CrowdReviewService;
+	}
+
+	return MakeShared<FSwarmService>(ServiceProvider);
 }
 
 FModelInterface::~FModelInterface()
@@ -705,6 +935,13 @@ void FModelInterface::RequestSwarmReview(const TArray<FString>& InReviewers)
 
 	if (!HasSwarmReview() && SwarmService.IsValid())
 	{
+		// A Lore change request compares pushed branches, so it comes from Commit, Push and Create CR, which pushes first.
+		if (bIsLoreMode)
+		{
+			UE_LOGF(LogSubmitTool, Warning, "Lore: the review button does not create change requests; use Commit, Push and Create CR from the Commit button's menu.");
+			return;
+		}
+
 		if (!HasShelvedFiles())
 		{
 			ChangelistService->CreateShelvedFiles([this, InReviewers](const FSCCommand& InCmd)
@@ -760,6 +997,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 	{
 		bStartingSubmit = false;
 	};
+	LastLoreSubmitRefusal.Reset();
 
 	PresubmitOperationsService->ResetStates();
 
@@ -767,6 +1005,19 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 	CheckForFileEdits();
 	if (IsCLValid())
 	{
+		// Refused before the Submitting state so a headless run reports NOT_SUBMITTED, not a failed submit.
+		if (bIsLoreMode)
+		{
+			const TSharedPtr<FLoreChangelistService> LoreChangelistService = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService);
+			// Taken now, before the refusal check reads them: the menu can change while presubmit operations run, and that must not change this submit.
+			LoreChangelistService->SetCreateReviewOnSubmit(LoreReviewChoice.bCreateReview);
+			LoreChangelistService->SetPushOnSubmit(bLorePushOnSubmit);
+			if (!CheckLoreSubmitAllowed())
+			{
+				return;
+			}
+		}
+
 		if (PrepareSubmitCallBack.IsBound())
 		{
 			PrepareSubmitCallBack.Broadcast();
@@ -876,12 +1127,13 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 			for (const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
 				TArray<size_t, TInlineAllocator<8>> Indexes;
+				const FString StreamRoot = GetStreamRoot();
 
 				for (const FSCFileRef& File : FilesInCL)
 				{
 					for (size_t i = 0; i < FileGroup.FileGroups.Num(); ++i)
 					{
-						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *GetCurrentStream());
+						const FString ReplacedPath = FileGroup.FileGroups[i].Replace(TEXT("$(StreamRoot)"), *StreamRoot);
 						if (ReplacedPath.Equals(TEXT("*")) || File->GetDepotPath().Contains(ReplacedPath, ESearchCase::IgnoreCase))
 						{
 							if (!Indexes.Contains(i))
@@ -896,7 +1148,7 @@ void FModelInterface::StartSubmitProcess(bool bSkipShelfDialog)
 				if (Indexes.Num() > 1)
 				{
 					const FText TextTitle = FText::FromString(FileGroup.Title);
-					const FText TextDescription = FText::FromString(FileGroup.GetMessage().Replace(TEXT("$(StreamRoot)"), *GetCurrentStream()));
+					const FText TextDescription = FText::FromString(FileGroup.GetMessage().Replace(TEXT("$(StreamRoot)"), *StreamRoot));
 
 					if (FileGroup.bIsError)
 					{
@@ -1089,9 +1341,23 @@ void FModelInterface::RefreshStateBasedOnFiles()
 	if (LocalFiles.IsEmpty())
 	{
 		const TArray<FSCFileRef>& ShelvedFiles = ChangelistService->GetShelvedFilesInCL();
-		if (ShelvedFiles.IsEmpty())
+		if (ShelvedFiles.IsEmpty() && IsLorePushWithoutChanges())
 		{
-			UE_LOGF(LogSubmitTool, Error, "There are no files in CL %ls, SUBMIT IS DISABLED", *ChangelistService->GetCLID());
+			UE_LOGF(LogSubmitTool, Display, "Lore: there are no pending files, and the remote does not hold the local head of branch '%ls'; Push publishes the branch.",
+				*StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetBranchName());
+			ChangeState(ESubmitToolAppState::WaitingUserInput);
+		}
+		else if (ShelvedFiles.IsEmpty())
+		{
+			const FString LoreReason = bIsLoreMode ? StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetSubmitRefusalReason() : FString();
+			if (LoreReason.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Error, "There are no files in CL %ls, SUBMIT IS DISABLED", *ChangelistService->GetCLID());
+			}
+			else
+			{
+				UE_LOGF(LogSubmitTool, Error, "Lore: %ls. SUBMIT IS DISABLED", *LoreReason);
+			}
 			ChangeState(ESubmitToolAppState::Errored);
 		}
 		else
@@ -1180,10 +1446,18 @@ void FModelInterface::OnChangelistReady(bool bIsValid)
 		if (bIsValid)
 		{
 			UE_LOGF(LogSubmitTool, Log, "Retrieved information for CL %ls", *ChangelistService->GetCLID());
-			PreflightService->FetchPreflightInfo(true);
+			// Preflight info is keyed by a Perforce changelist; a Lore change has none to look up.
+			if (!bIsLoreMode)
+			{
+				PreflightService->FetchPreflightInfo(true);
+			}
 
 			TagService->ParseCLDescription();
-			SwarmService->FetchReview(OnGetReviewComplete::CreateRaw(this, &FModelInterface::OnGetUsersFromSwarmCompleted));
+			// No change request service traffic at all while change request creation is off.
+			if (!bIsLoreMode || LoreReviewChoice.bCreateReview)
+			{
+				SwarmService->FetchReview(OnGetReviewComplete::CreateRaw(this, &FModelInterface::OnGetUsersFromSwarmCompleted));
+			}
 
 			RefreshStateBasedOnFiles();
 			if (!ChangelistService->GetFilesInCL().IsEmpty())
@@ -1344,7 +1618,13 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 
 		FString SubmittedCL;
 		int64 CLNumber;
-		if (SubmittedCLString == nullptr || !LexTryParseString(CLNumber, **SubmittedCLString))
+		if (bIsLoreMode && SubmittedCLString != nullptr && !SubmittedCLString->IsEmpty())
+		{
+			// A Lore submit is identified by its revision hash, which is not a number.
+			CLNumber = 0;
+			SubmittedCL = *SubmittedCLString;
+		}
+		else if (SubmittedCLString == nullptr || !LexTryParseString(CLNumber, **SubmittedCLString))
 		{
 			CLNumber = 0;
 			SubmittedCL = TEXT("0");
@@ -1356,8 +1636,10 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 
 		FConfiguration::AddOrUpdateEntry(TEXT("$(SubmittedCL)"), SubmittedCL);
 
+		// Same value as the Start event: on Lore the stream the official branch mirrors, when known.
+		const FString LoreOfficialStream = GetLoreOfficialBranch().Stream;
 		TArray<FAnalyticsEventAttribute> SubmitSuccessAttribs = MakeAnalyticsEventAttributeArray(
-			TEXT("Stream"), SourceControlService->GetCurrentStreamName(),
+			TEXT("Stream"), LoreOfficialStream.IsEmpty() ? SourceControlService->GetCurrentStreamName() : LoreOfficialStream,
 			TEXT("SubmittedCL"), MoveTemp(SubmittedCL),
 			TEXT("SubmittedCLNumber"), MoveTemp(CLNumber),
 			TEXT("Headless"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::Validate));
@@ -1407,6 +1689,17 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 		if (FSlateApplication::IsInitialized() && FSubmitToolUserPrefs::Get()->bOpenRobomergeTrackCL && !Parameters.GeneralParameters.RobomergeTrackUrl.IsEmpty() && SubmittedCLString != nullptr && SubmittedCLString->IsNumeric())
 		{
 			FPlatformProcess::LaunchURL(*FConfiguration::Substitute(Parameters.GeneralParameters.RobomergeTrackUrl), nullptr, nullptr);
+		}
+
+		// A reused change request is not reopened on every push.
+		if (bIsLoreMode && FSlateApplication::IsInitialized())
+		{
+			const FString& CreatedReviewUrl = StaticCastSharedPtr<FLoreChangelistService>(ChangelistService)->GetCreatedReviewUrl();
+			if (!CreatedReviewUrl.IsEmpty())
+			{
+				UE_LOGF(LogSubmitTool, Log, "Lore: opening the new change request: %ls", *CreatedReviewUrl);
+				FPlatformProcess::LaunchURL(*CreatedReviewUrl, nullptr, nullptr);
+			}
 		}
 
 		SubmitFinishedCallback.Broadcast(true);
