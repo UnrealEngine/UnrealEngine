@@ -3,6 +3,7 @@
 #include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Algo/AllOf.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackageName.h"
 #include "Async/ManualResetEvent.h"
@@ -62,6 +63,102 @@ bool FLoadingTests_Flush_ValidFromCallback::RunTest(const FString& Parameters)
 
 	LoadPackageAsync(FLoadingTestsScope::PackagePath1,
 		FLoadPackageAsyncDelegate::CreateLambda([](const FName&, UPackage*, EAsyncLoadingResult::Type) { FlushAsyncLoading(); }));
+
+	return true;
+}
+
+/**
+ * This test validates that flushing all packages from inside a sync load also finishes the packages that are not part of that sync load.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_Flush_FullFlushFromSyncLoad,
+	FLoadingTests_Flush_Base,
+	TEXT("System.Engine.Loading.Flush.FullFlushFromSyncLoad"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_Flush_FullFlushFromSyncLoad::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("FlushAsyncLoading was called for all packages from inside a sync load"), EAutomationExpectedErrorFlags::Contains);
+	AddExpectedErrorPlain(TEXT("[Callstack]"), EAutomationExpectedErrorFlags::Contains, 0 /* At least 1 occurrence */);
+
+	// Declared before the scope as its destructor flushes, which can still call the completion callback.
+	bool bPackage2Loaded = false;
+
+	// Keep the packages independent so that the sync load of package 1 doesn't pull package 2 in.
+	FLoadingTestsScope LoadingTestScope(this, [](FLoadingTestsScope& Scope) {});
+
+	LoadPackageAsync(FLoadingTestsScope::PackagePath2,
+		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded](const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
+
+	bool bFlushedFromSyncLoad = false;
+	bool bPackage2LoadedBeforeFlush = false;
+	bool bPackage2LoadedByFlush = false;
+	FDelegateHandle FlushUpdateHandle = FCoreDelegates::OnAsyncLoadingFlushUpdate.AddLambda(
+		[&bFlushedFromSyncLoad, &bPackage2Loaded, &bPackage2LoadedBeforeFlush, &bPackage2LoadedByFlush]()
+		{
+			if (!bFlushedFromSyncLoad)
+			{
+				bFlushedFromSyncLoad = true;
+				bPackage2LoadedBeforeFlush = bPackage2Loaded;
+				FlushAsyncLoading();
+				bPackage2LoadedByFlush = bPackage2Loaded;
+			}
+		});
+
+	UPackage* Package1 = LoadPackage(nullptr, FLoadingTestsScope::PackagePath1, LOAD_None);
+
+	FCoreDelegates::OnAsyncLoadingFlushUpdate.Remove(FlushUpdateHandle);
+
+	TestNotNull(TEXT("Package 1 should have been loaded by the sync load"), Package1);
+	TestTrue(TEXT("The sync load should have given us a chance to flush"), bFlushedFromSyncLoad);
+	TestFalse(TEXT("Package 2 should not be loaded by the sync load of package 1"), bPackage2LoadedBeforeFlush);
+	TestTrue(TEXT("Package 2 should have been loaded by the flush"), bPackage2LoadedByFlush);
+	return true;
+}
+
+/**
+ * This test validates that waiting on a predicate from inside a sync load also processes the packages that are not part of that sync load.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_Flush_PredicateFlushFromSyncLoad,
+	FLoadingTests_Flush_Base,
+	TEXT("System.Engine.Loading.Flush.PredicateFlushFromSyncLoad"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_Flush_PredicateFlushFromSyncLoad::RunTest(const FString& Parameters)
+{
+	// Declared before the scope as its destructor flushes, which can still call the completion callback.
+	bool bPackage2Loaded = false;
+
+	// Keep the packages independent so that the sync load of package 1 doesn't pull package 2 in.
+	FLoadingTestsScope LoadingTestScope(this, [](FLoadingTestsScope& Scope) {});
+
+	LoadPackageAsync(FLoadingTestsScope::PackagePath2,
+		FLoadPackageAsyncDelegate::CreateLambda([&bPackage2Loaded](const FName&, UPackage*, EAsyncLoadingResult::Type Result) { bPackage2Loaded = Result == EAsyncLoadingResult::Succeeded; }));
+
+	bool bFlushedFromSyncLoad = false;
+	bool bPackage2LoadedBeforeFlush = false;
+	EAsyncPackageState::Type FlushState = EAsyncPackageState::TimeOut;
+	FDelegateHandle FlushUpdateHandle = FCoreDelegates::OnAsyncLoadingFlushUpdate.AddLambda(
+		[&bFlushedFromSyncLoad, &bPackage2Loaded, &bPackage2LoadedBeforeFlush, &FlushState]()
+		{
+			if (!bFlushedFromSyncLoad)
+			{
+				bFlushedFromSyncLoad = true;
+				bPackage2LoadedBeforeFlush = bPackage2Loaded;
+				FlushState = ProcessAsyncLoadingUntilComplete([&bPackage2Loaded]() { return bPackage2Loaded; }, 10.0);
+			}
+		});
+
+	UPackage* Package1 = LoadPackage(nullptr, FLoadingTestsScope::PackagePath1, LOAD_None);
+
+	FCoreDelegates::OnAsyncLoadingFlushUpdate.Remove(FlushUpdateHandle);
+
+	TestNotNull(TEXT("Package 1 should have been loaded by the sync load"), Package1);
+	TestTrue(TEXT("The sync load should have given us a chance to flush"), bFlushedFromSyncLoad);
+	TestFalse(TEXT("Package 2 should not be loaded by the sync load of package 1"), bPackage2LoadedBeforeFlush);
+	TestEqual(TEXT("Waiting for package 2 should not time out"), FlushState, EAsyncPackageState::Complete);
+	TestTrue(TEXT("Package 2 should have been loaded by the flush"), bPackage2Loaded);
 
 	return true;
 }

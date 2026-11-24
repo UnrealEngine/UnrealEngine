@@ -86,6 +86,27 @@ public:
 	}
 };
 
+/**
+ * PostLoadInstance is called on the class of a loaded object rather than on the object itself,
+ * so tests that need it have to give their objects a class of this type.
+ */
+UCLASS()
+class UAsyncLoadingTests_SharedClass : public UClass
+{
+	GENERATED_BODY()
+
+public:
+	using FOnPostLoadInstanceDelegate = TDelegate<void(UObject*), FNotThreadSafeNotCheckedDelegateUserPolicy>;
+	ENGINE_API static FOnPostLoadInstanceDelegate OnPostLoadInstance;
+
+	virtual void PostLoadInstance(UObject* InObj) override
+	{
+		Super::PostLoadInstance(InObj);
+
+		OnPostLoadInstance.ExecuteIfBound(InObj);
+	}
+};
+
 #if WITH_DEV_AUTOMATION_TESTS
 
 class FLoadingTestsScope

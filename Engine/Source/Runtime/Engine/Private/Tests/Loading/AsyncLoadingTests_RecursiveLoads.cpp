@@ -4,7 +4,9 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/Package.h"
 #include "UObject/SavePackage.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -648,6 +650,127 @@ bool FLoadingTests_RecursiveLoads_FromCreateExport_SelfCycle::RunTest(const FStr
 	}
 
 	return true;
+}
+
+namespace UE::LoadingTests::Private
+{
+	/** Provides a class that calls UAsyncLoadingTests_SharedClass::OnPostLoadInstance for its objects, for the duration of a test. */
+	class FPostLoadInstanceClassScope
+	{
+	public:
+		FPostLoadInstanceClassScope()
+		{
+			// The class lives in a script package so that the packages saved by the test can import it without it being on disk.
+			UPackage* ClassPackage = CreatePackage(TEXT("/Script/AsyncLoadingTests_PostLoadInstance"));
+			ClassPackage->SetPackageFlags(PKG_CompiledIn | PKG_InMemoryOnly);
+			UClass* SuperClass = UAsyncLoadingTests_Shared::StaticClass();
+			Class.Reset(NewObject<UAsyncLoadingTests_SharedClass>(ClassPackage, TEXT("AsyncLoadingTests_PostLoadInstance"), RF_Public));
+			Class->ClassFlags |= SuperClass->ClassFlags & CLASS_Inherit;
+			Class->SetSuperStruct(SuperClass);
+			Class->Bind();
+			Class->StaticLink(/*bRelinkExistingProperties*/ true);
+			Class->AssembleReferenceTokenStream();
+			Class->GetDefaultObject();
+		}
+
+		~FPostLoadInstanceClassScope()
+		{
+			Class.Reset();
+
+			// Make sure the GIsInitialLoad flag is false. Otherwise GC does nothing
+			TGuardValue<bool> GuardIsInitialLoad(GIsInitialLoad, false);
+			CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		}
+
+		TStrongObjectPtr<UAsyncLoadingTests_SharedClass> Class;
+	};
+}
+
+/**
+ * This test validates loading a package synchronously from PostLoadInstance when that package depends on the one that is being loaded.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_RecursiveLoads_FromPostLoadInstance,
+	FLoadingTests_RecursiveLoads_Base,
+	TEXT("System.Engine.Loading.RecursiveLoads.FromPostLoadInstance"),
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_RecursiveLoads_FromPostLoadInstance::RunTest(const FString& Parameters)
+{
+	// Declared before the loading scope so that the class outlives the objects that use it.
+	UE::LoadingTests::Private::FPostLoadInstanceClassScope ClassScope;
+
+	FLoadingTestsScope LoadingTestScope(this,
+		[&ClassScope](FLoadingTestsScope& TestScope)
+		{
+			// Only what the asset of the package references gets saved.
+			TestScope.Object1->HardReference = NewObject<UAsyncLoadingTests_Shared>(TestScope.Package1, ClassScope.Class.Get(), TEXT("PostLoadInstanceObject"), RF_Public | RF_Standalone);
+			TestScope.Object2->HardReference = TestScope.Object1;
+		}
+	);
+
+	int32 PostLoadInstanceCount = 0;
+	UAsyncLoadingTests_SharedClass::OnPostLoadInstance.BindLambda(
+		[this, &PostLoadInstanceCount](UObject* Object)
+		{
+			++PostLoadInstanceCount;
+
+			// Package 2 imports package 1, which is still running this function.
+			UObject* Object2 = LoadObject<UObject>(nullptr, FLoadingTestsScope::ObjectPath2);
+			TestNotNull(TEXT("Recursive loads in PostLoadInstance should succeed"), Object2);
+			if (Object2)
+			{
+				TestFalse(TEXT("Recursive loads in PostLoadInstance should be fully loaded"), Object2->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad));
+			}
+		}
+	);
+
+	LoadingTestScope.LoadObjects();
+
+	TestEqual(TEXT("PostLoadInstance should have been called once"), PostLoadInstanceCount, 1);
+
+	return true;
+}
+
+/**
+ * Manually-triggered repro for flushing all packages from PostLoadInstance, which is not permitted as the flush
+ * could never finish the package that is calling it.
+ *
+ * Disabled by default because it crashes the process by design.
+ *
+ * To run: Automation RunTests System.Engine.Loading.RecursiveLoads.FullFlushFrom.PostLoadInstance
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FLoadingTests_RecursiveLoads_FullFlushFrom_PostLoadInstance,
+	FLoadingTests_RecursiveLoads_Base,
+	TEXT("System.Engine.Loading.RecursiveLoads.FullFlushFrom.PostLoadInstance"),
+	EAutomationTestFlags::Disabled | EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter
+)
+bool FLoadingTests_RecursiveLoads_FullFlushFrom_PostLoadInstance::RunTest(const FString& Parameters)
+{
+	// Declared before the loading scope so that the class outlives the objects that use it.
+	UE::LoadingTests::Private::FPostLoadInstanceClassScope ClassScope;
+
+	FLoadingTestsScope LoadingTestScope(this,
+		[&ClassScope](FLoadingTestsScope& TestScope)
+		{
+			// Only what the asset of the package references gets saved.
+			TestScope.Object1->HardReference = NewObject<UAsyncLoadingTests_Shared>(TestScope.Package1, ClassScope.Class.Get(), TEXT("PostLoadInstanceObject"), RF_Public | RF_Standalone);
+		}
+	);
+
+	UAsyncLoadingTests_SharedClass::OnPostLoadInstance.BindLambda(
+		[](UObject* Object)
+		{
+			FlushAsyncLoading();
+		}
+	);
+
+	LoadingTestScope.LoadObjects();
+
+	// Unreachable: the flush aborts the process.
+	AddError(TEXT("Expected flushing all packages from PostLoadInstance to abort the process, but the load returned normally."));
+	return false;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

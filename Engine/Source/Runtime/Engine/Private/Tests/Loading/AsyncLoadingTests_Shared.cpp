@@ -17,6 +17,7 @@ UAsyncLoadingTests_Shared::FOnPostLoadDelegate UAsyncLoadingTests_Shared::OnPost
 UAsyncLoadingTests_Shared::FOnSerializeDelegate UAsyncLoadingTests_Shared::OnSerialize;
 UAsyncLoadingTests_Shared::FOnIsReadyForAsyncPostLoadDelegate UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad;
 UAsyncLoadingTests_Shared::FOnIsPostLoadThreadSafeDelegate UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe;
+UAsyncLoadingTests_SharedClass::FOnPostLoadInstanceDelegate UAsyncLoadingTests_SharedClass::OnPostLoadInstance;
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -149,6 +150,7 @@ void FLoadingTestsScope::CleanupObjects()
 	UAsyncLoadingTests_Shared::OnSerialize.Unbind();
 	UAsyncLoadingTests_Shared::OnIsPostLoadThreadSafe.Unbind();
 	UAsyncLoadingTests_Shared::OnIsReadyForAsyncPostLoad.Unbind();
+	UAsyncLoadingTests_SharedClass::OnPostLoadInstance.Unbind();
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

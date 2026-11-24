@@ -3846,6 +3846,15 @@ struct FAsyncLoadingThreadState2
 		return bIsActive.load(std::memory_order_relaxed);
 	}
 
+	/** Returns the sync load context that restricts what this thread is allowed to process, if any. */
+	FAsyncLoadingSyncLoadContext* GetActiveSyncLoadContext() const
+	{
+		return (bIgnoreSyncLoadContext || SyncLoadContextStack.IsEmpty()) ? nullptr : SyncLoadContextStack.Top();
+	}
+
+	/** Returns the id of the active sync load context, or 0 when there is none. */
+	uint64 GetActiveSyncLoadContextId() const;
+
 	TArray<FEventLoadNode2*> NodesToFire;
 	TArray<FEventLoadNode2*> CurrentlyExecutingEventNodeStack;
 	TArray<FAsyncLoadingSyncLoadContext*> SyncLoadContextStack;
@@ -3855,6 +3864,9 @@ struct FAsyncLoadingThreadState2
 	FAsyncLoadingThreadState2* ParentState = nullptr;
 	bool bIsAsyncLoadingThread = false;
 	bool bCanAccessAsyncLoadingThreadData = false;
+	// set while a flush that isn't limited to the requests of a sync load is running from inside a sync load,
+	// as we have to process everything until that flush is done.
+	bool bIgnoreSyncLoadContext = false;
 	// used to probe activity for stall detection by the game thread
 	// we use relaxed memory ordering with a simple store to avoid any form of costly interlocked operations.
 	TAsyncAtomic<bool> bIsActive = false;
@@ -4733,7 +4745,8 @@ class FAsyncLoadingSyncLoadContext
 {
 public:
 	FAsyncLoadingSyncLoadContext(TConstArrayView<int32> InRequestIDs, FAsyncPackage2* CurrentlyExecutingPackage)
-		: RequestIDs(InRequestIDs)
+		: ContextId(NextContextId++)
+		, RequestIDs(InRequestIDs)
 	{
 		// We need to be careful that we aren't taking reference to something that has been marked for deferred delete already
 		if (CurrentlyExecutingPackage && CurrentlyExecutingPackage->TryAddRef())
@@ -4742,7 +4755,6 @@ public:
 		}
 
 		RequestedPackages.AddZeroed(RequestIDs.Num());
-		ContextId = NextContextId++;
 		if (NextContextId == 0)
 		{
 			NextContextId = 1;
@@ -4816,7 +4828,7 @@ public:
 		return RequestedPackages.Find(Package);
 	}
 
-	uint64 ContextId;
+	const uint64 ContextId;
 	TArray<int32, TInlineAllocator<4>> RequestIDs;
 	TAsyncAtomic<bool> bHasFoundRequestedPackages{ false };
 	UE::FManualResetEvent DoneEvent;
@@ -4829,6 +4841,12 @@ private:
 };
 
 TAsyncAtomic<uint64> FAsyncLoadingSyncLoadContext::NextContextId{ 1 };
+
+uint64 FAsyncLoadingThreadState2::GetActiveSyncLoadContextId() const
+{
+	const FAsyncLoadingSyncLoadContext* SyncLoadContext = GetActiveSyncLoadContext();
+	return SyncLoadContext ? SyncLoadContext->ContextId : 0;
+}
 
 /**
  * Keeps alive the objects that linker load imports were resolved to by finding them in memory. Unlike objects coming from the
@@ -5749,7 +5767,7 @@ private:
 
 		bool bDidSomething = false;
 		UClass* Class = nullptr;
-		const uint64 SyncLoadContextId = ThreadState.SyncLoadContextStack.Num() > 0 ? ThreadState.SyncLoadContextStack.Top()->ContextId : 0;
+		const uint64 SyncLoadContextId = ThreadState.GetActiveSyncLoadContextId();
 		for (TMap<UClass*, TArray<FEventLoadNode2*>>::TIterator It = PendingCDOs.CreateIterator(); It; ++It)
 		{
 			UClass* CurrentClass = It.Key();
@@ -7127,8 +7145,8 @@ bool FAsyncLoadEventQueue2::ExecuteSyncLoadEvents(FAsyncLoadingThreadState2& Thr
 	// By default, nodes are all executed without visibility filter
 	TGuardValue GuardVisibilityFilter(FUObjectThreadContext::Get().AsyncVisibilityFilter, EInternalObjectFlags::None);
 
-	check(!ThreadState.SyncLoadContextStack.IsEmpty());
-	FAsyncLoadingSyncLoadContext& SyncLoadContext = *ThreadState.SyncLoadContextStack.Top();
+	check(ThreadState.GetActiveSyncLoadContext());
+	FAsyncLoadingSyncLoadContext& SyncLoadContext = *ThreadState.GetActiveSyncLoadContext();
 
 	int32 ThisCallCounter = ++ExecuteSyncLoadEventsCallCounter;
 
@@ -11207,7 +11225,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessAsyncLoadingFromGameThread
 				}
 			}
 
-			if (!ThreadState.SyncLoadContextStack.IsEmpty() && ThreadState.SyncLoadContextStack.Top()->ContextId)
+			if (ThreadState.GetActiveSyncLoadContext())
 			{
 				if (EventQueue.ExecuteSyncLoadEvents(ThreadState))
 				{
@@ -11303,7 +11321,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			MainThreadEventQueue.UpdatePackagePriority(PackageToRepriortize);
 			PackageToRepriortize->Release();
 		}
-		uint64 SyncLoadContextId = !ThreadState.SyncLoadContextStack.IsEmpty() ? ThreadState.SyncLoadContextStack.Top()->ContextId : 0;
+		uint64 SyncLoadContextId = ThreadState.GetActiveSyncLoadContextId();
 		if (SyncLoadContextId)
 		{
 			bLocalDidSomething |= MainThreadEventQueue.ExecuteSyncLoadEvents(ThreadState);
@@ -11319,6 +11337,11 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			FAsyncPackage2* Package = LoadedPackagesToProcess[PackageIndex];
 			if (Package->SyncLoadContextId < SyncLoadContextId)
 			{
+				continue;
+			}
+			if (ThreadState.PackagesOnStack.Contains(Package))
+			{
+				// We're being called from the PostLoadInstances of that package, which will finish it once we return.
 				continue;
 			}
 			bLocalDidSomething = true;
@@ -11363,7 +11386,20 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			if (Package->AsyncPackageLoadingState == EAsyncPackageLoadingState2::PostLoadInstances)
 			{
 				SCOPE_CYCLE_COUNTER(STAT_FAsyncPackage_PostLoadInstancesGameThread);
-				if (Package->PostLoadInstances(ThreadState) == EAsyncPackageState::Complete)
+
+				// PostLoadInstances can sync load or flush, which calls us again from inside this loop.
+				ThreadState.PackagesOnStack.Push(Package);
+				const EAsyncPackageState::Type PostLoadInstancesResult = Package->PostLoadInstances(ThreadState);
+				ThreadState.PackagesOnStack.Pop();
+
+				// Such a call can have removed packages that were before this one in the list.
+				if (!LoadedPackagesToProcess.IsValidIndex(PackageIndex) || LoadedPackagesToProcess[PackageIndex] != Package)
+				{
+					PackageIndex = LoadedPackagesToProcess.Find(Package);
+					check(PackageIndex != INDEX_NONE);
+				}
+
+				if (PostLoadInstancesResult == EAsyncPackageState::Complete)
 				{
 					Package->AsyncPackageLoadingState = EAsyncPackageLoadingState2::CreateClusters;
 				}
@@ -12112,7 +12148,7 @@ uint32 FAsyncLoadingThread2::Run()
 						{
 							bPopped = false;
 							UpdateSyncLoadContext(ThreadState);
-							if (!ThreadState.SyncLoadContextStack.IsEmpty() && ThreadState.SyncLoadContextStack.Top()->ContextId)
+							if (ThreadState.GetActiveSyncLoadContext())
 							{
 								if (EventQueue.ExecuteSyncLoadEvents(ThreadState))
 								{
@@ -13737,12 +13773,16 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 		double StartTime = FPlatformTime::Seconds();
 		double LogFlushTime = StartTime;
 
+		// The packages on the stack can't be finished before we return to them, so flushing everything from there would never end.
+		// This includes the packages that are running PostLoadInstances, which isn't an event node.
+		UE_CLOGF(bIsFullFlush && (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0 || GameThreadState->PackagesOnStack.Num() > 0),
+			LogStreaming, Fatal, "Full flush of async loading while creating, serializing or postloading an object is not permitted");
+
 		FAsyncPackage2* CurrentlyExecutingPackage = nullptr;
 		if (GameThreadState->CurrentlyExecutingEventNodeStack.Num() > 0)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(HandleCurrentlyExecutingEventNode);
 
-			UE_CLOGF(RequestIDs.Num() == 0, LogStreaming, Fatal, "Flushing async loading while creating, serializing or postloading an object is not permitted");
 			CurrentlyExecutingPackage = GameThreadState->CurrentlyExecutingEventNodeStack.Top()->GetPackage();
 			GameThreadState->PackagesOnStack.Push(CurrentlyExecutingPackage);
 			// Update the state of any package that is waiting for the currently executing one
@@ -13768,6 +13808,19 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 				AltZenaphore.NotifyOne();
 			}
 		}
+
+		// A full flush has to process every package, but an active sync load context restricts the game thread to the packages of that sync load.
+		// We need to ignore it for the duration of the flush, otherwise we would wait forever on packages we're not allowed to process.
+		// A sync load has just pushed its own context, so it goes back to only processing what it needs even if it comes from inside such a flush.
+		const bool bIgnoreSyncLoadContext = bIsFullFlush && !GameThreadState->SyncLoadContextStack.IsEmpty();
+#if !UE_BUILD_SHIPPING
+		if (bIgnoreSyncLoadContext && !GameThreadState->bIgnoreSyncLoadContext)
+		{
+			// Everything that is currently loading ends up being processed inside the sync load, so use custom stacktrace logging to find these callers and fix them.
+			FDebug::DumpStackTraceToLog(TEXT("FlushAsyncLoading was called for all packages from inside a sync load. The sync load will have to wait for every package that is currently loading."), ELogVerbosity::Warning);
+		}
+#endif
+		TGuardValue<bool> GuardIgnoreSyncLoadContext(GameThreadState->bIgnoreSyncLoadContext, bIgnoreSyncLoadContext);
 
 		// Flush async loaders by not using a time limit. Needed for e.g. garbage collection.
 		{
@@ -13912,9 +13965,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadingUntilCompleteFromGa
 	double TimeLoadingPackage = 0.0f;
 
 	// If there's an active sync load context we need to suppress is for the duration of this call since we've no idea what the CompletionPredicate is waiting for
-	uint64 NoSyncLoadContextId = 0;
-	uint64& SyncLoadContextId = ThreadState.SyncLoadContextStack.IsEmpty() ? NoSyncLoadContextId : ThreadState.SyncLoadContextStack.Top()->ContextId;
-	TGuardValue<uint64> GuardSyncLoadContextId(SyncLoadContextId, 0);
+	TGuardValue<bool> GuardIgnoreSyncLoadContext(ThreadState.bIgnoreSyncLoadContext, true);
 
 	bool bLoadingComplete = !IsAsyncLoadingPackages() || CompletionPredicate();
 	while (!bLoadingComplete && (!bUseTimeLimit || TimeLimit > 0.0f))
