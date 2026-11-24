@@ -389,7 +389,7 @@ namespace UE::MaterialEditor::Evaluation
 			UsageInstance = NewObject<UMaterialInstanceConstant>(GetTransientPackage());
 			UsageInstance->bIsStaticMeshUsagePreview = true;
 			UsageInstance->SetParentEditorOnly(InMaterial);
-			UsageInstance->BasePropertyOverrides.bOverride_UsageFlags = true;
+			UsageInstance->BasePropertyOverrides.bOverride_UsageFlags = 1 << MATUSAGE_StaticMesh;
 			UsageInstance->BasePropertyOverrides.UsageFlags = 1 << MATUSAGE_StaticMesh;
 			UsageInstance->UpdateStaticPermutation();
 			Base = UsageInstance;
