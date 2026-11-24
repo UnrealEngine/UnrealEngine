@@ -53,6 +53,20 @@ namespace PV::Facades
 		static FRemoveEntriesResult RemoveEntriesAndReIndexAttributes(FManagedArrayCollection& OutCollection, TArray<bool>& PointsToRemove,
 		                                                              TArray<bool>& BranchesToRemove, TArray<bool>& FoliageInstancesToRemove);
 
+		/**
+		 * Removes branches that cannot be grown or meshed, with their subtrees: branches with fewer than 2 points, and child branches whose
+		 * first point is not a point of their parent or whose parent is missing. A trunk with fewer than 2 points removes its plant.
+		 * Child and parent numbers of branches that no longer exist are dropped. RemoveEntriesAndReIndexAttributes applies the same rules
+		 * to the branches its removal would break, and always keeps seeds.
+		 * @param InOutCollection  Collection to repair.
+		 * @param bKeepSeeds       Keeps seeds: trunks that have exactly 1 point and no child branches, which the Grower grows a plant from.
+		 * @return Number of branches removed.
+		 */
+		static int32 RemoveDegenerateBranches(FManagedArrayCollection& InOutCollection, const bool bKeepSeeds);
+
+		// True when RemoveDegenerateBranches would change Collection.
+		static bool HasDegenerateBranches(const FManagedArrayCollection& Collection, const bool bKeepSeeds);
+
 		static void RemoveBranches(const FBranchFacade& InBranchFacade, TArray<int>& InBranchesToRemove, FManagedArrayCollection& OutCollection);
 		
 		static int32 GetBranchGenerationNumber(const FManagedArrayCollection& Collection, int32 BranchIndex);

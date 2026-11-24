@@ -16,6 +16,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
 #include "Helpers/PVAnalyticsHelper.h"
+#include "Helpers/PVUtilities.h"
 #include "Implementations/PVMeshBuilder.h"
 #include "Implementations/PVTrunkTextureSetup.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -267,7 +268,9 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (const UPVGrowthData* InputData = Cast<UPVGrowthData>(Inputs[0].Data))
 		{
-			const FManagedArrayCollection& SkeletonCollection = InputData->GetCollection();
+			FManagedArrayCollection RepairedCollection;
+			const FManagedArrayCollection& SkeletonCollection = PV::Utilities::RepairBranchStructure(InputData->GetCollection(),
+				/*bKeepSeeds=*/false, RepairedCollection, InContext);
 
 			// Build a local copy of the mesh params so we can patch per-entry
 			// bDeriveFromTrunkTextureSetup overrides without mutating the settings asset.
