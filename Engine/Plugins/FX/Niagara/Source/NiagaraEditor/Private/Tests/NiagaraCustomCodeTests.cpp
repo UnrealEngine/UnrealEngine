@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
 #include "AssetOperations/NiagaraCodeModuleAssetOperations.h"
 #include "CustomCode/NiagaraCustomCodeCompiler.h"
 #include "NiagaraActions.h"
@@ -88,7 +89,7 @@ static const FCompileCase AcceptedCases[] =
 	{ TEXT("vector ternary uses select"), TEXT("OutPos = Pos > 0.0 ? Pos : -Pos; OutValue = 0.0;"), TEXT("select(") },
 	{ TEXT("builtins"), TEXT("OutPos = normalize(cross(Pos, float3(0, 0, 1))); OutValue = saturate(length(Pos)) + dot(Pos, Pos) + lerp(0.0, 1.0, Scale) + clamp(Count, 0, 4);"), TEXT("normalize(cross(Pos,") },
 	{ TEXT("sign returns float"), TEXT("OutPos = sign(Pos); OutValue = abs(Scale);"), TEXT("((float3)sign(Pos))") },
-	{ TEXT("vector bool reduce"), TEXT("OutPos = Pos; OutValue = any(Pos > 1.0) && all(isfinite(Pos)) ? 1.0 : 0.0;"), TEXT("any((Pos > ((float3)(1.0))))") },
+	{ TEXT("vector bool reduce"), TEXT("OutPos = Pos; OutValue = any(Pos > 1.0) && all(isfinite(Pos)) ? 1.0 : 0.0;"), TEXT(".x || CCT_") },
 	{ TEXT("compound assignment on an output"), TEXT("OutPos = Pos; OutPos *= 2.0; OutValue = 0.0;"), TEXT("OutPos = (OutPos * ((float3)(2.0)));") },
 	{ TEXT("smallest int literal"), TEXT("OutPos = Pos; OutValue = -2147483648;"), TEXT("(-2147483647 - 1)") },
 	{ TEXT("int bit math"), TEXT("int Bits = (Count << 2) | 1; Bits ^= 3; OutValue = Bits % 5; OutPos = Pos;"), TEXT("((Count << (2 & 31)) | 1)") },
@@ -258,7 +259,7 @@ static FModuleDefinition MakeCoverageDefinition()
 		"	n = picked.zyx;\n"
 		"}\n"
 		"OutVel = n * (s > 0.5 ? 1.0 : 0.5);\n"
-		"OutMass = a + i;\n"
+		"OutMass = a + i + ExecIndex();\n"
 		"OutFlag = b;\n");
 	return Definition;
 }
@@ -446,6 +447,33 @@ void FNiagaraCustomCodeSpec::Define()
 				TestTrue(FString::Printf(TEXT("error '%s' contains '%s'"), *Error, Case.Expected), Error.Contains(Case.Expected, ESearchCase::CaseSensitive));
 			});
 		}
+
+		It("reads the execution index", [this]()
+		{
+			FCompileResult Result;
+			TestTrue(TEXT("ExecIndex compiles"), CompileUsl(MakeSignature(), TEXT("OutPos = Pos; OutValue = ExecIndex();"), Result) && Result.Hlsl.Contains(TEXT("ExecIndex()")));
+
+			auto Rejects = [this](const TCHAR* What, const TCHAR* Code, const TCHAR* Expected)
+			{
+				FCompileResult Rejected;
+				const bool bCompiled = CompileUsl(MakeSignature(), Code, Rejected);
+				const FString Error = Rejected.Errors.Num() > 0 ? Rejected.Errors[0].ToString() : FString();
+				TestTrue(FString::Printf(TEXT("%s is rejected: %s"), What, *Error), !bCompiled && Error.Contains(Expected));
+			};
+			Rejects(TEXT("ExecIndex with an argument"), TEXT("OutPos = Pos; OutValue = ExecIndex(1);"), TEXT("takes no arguments"));
+			Rejects(TEXT("a local named ExecIndex"), TEXT("int ExecIndex = 1; OutPos = Pos; OutValue = Scale;"), TEXT("ExecIndex"));
+
+			Result = FCompileResult();
+			TestTrue(TEXT("any and all read every component"), CompileUsl(MakeSignature(), TEXT("OutPos = Pos; OutValue = any(Pos > 1.0) && all(Pos < 2.0) ? 1.0 : 0.0;"), Result) && Result.Hlsl.Contains(TEXT(".z")) && Result.Hlsl.Contains(TEXT(" && ")));
+		});
+
+		It("lists every global function with a signature and a description", [this]()
+		{
+			const TArray<FFunctionInfo> Functions = GetGlobalFunctions();
+			TestTrue(TEXT("lists functions"), Functions.Num() > 30);
+			TestTrue(TEXT("each has a signature naming it and a description"), Algo::AllOf(Functions, [](const FFunctionInfo& Function) { return Function.Signature.Contains(TEXT("(")) && !Function.Description.IsEmpty(); }));
+			TestTrue(TEXT("none changes data"), Algo::AllOf(Functions, [](const FFunctionInfo& Function) { return !Function.bChangesData; }));
+		});
 
 		It("initializes outputs before the body runs", [this]()
 		{

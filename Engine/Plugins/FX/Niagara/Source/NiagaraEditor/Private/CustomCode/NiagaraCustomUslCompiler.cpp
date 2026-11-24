@@ -158,12 +158,17 @@ enum class EBuiltin : uint8
 	Lerp,
 	Clamp,
 	Smoothstep,
+	// Reads the instance the script runs for rather than computing a value from the arguments.
+	ExecIndex,
 };
 
 struct FBuiltinDesc
 {
 	EBuiltin Kind = EBuiltin::FloatMath;
 	int32 NumArgs = 1;
+	// As get_global_functions lists it; floatN is float to float4, and T any of the float and int types.
+	FString Signature;
+	FString Description;
 };
 
 template <typename TValue>
@@ -195,38 +200,41 @@ static const TStringViewMap<FBuiltinDesc>& GetBuiltins()
 	static const TStringViewMap<FBuiltinDesc> Map = []()
 	{
 		TStringViewMap<FBuiltinDesc> Builtins;
+		auto Add = [&Builtins](const TCHAR* Name, EBuiltin Kind, int32 NumArgs, const TCHAR* Signature, const TCHAR* Description)
+		{
+			Builtins.Add(Name, { Kind, NumArgs, FString(Signature).Replace(TEXT("%s"), Name, ESearchCase::CaseSensitive), Description });
+		};
 		for (const TCHAR* Name : { TEXT("sin"), TEXT("cos"), TEXT("tan"), TEXT("asin"), TEXT("acos"), TEXT("atan"), TEXT("sinh"), TEXT("cosh"), TEXT("tanh"),
 			TEXT("exp"), TEXT("exp2"), TEXT("log"), TEXT("log2"), TEXT("log10"), TEXT("sqrt"), TEXT("rsqrt"), TEXT("rcp"), TEXT("ceil"), TEXT("floor"),
 			TEXT("frac"), TEXT("round"), TEXT("trunc"), TEXT("saturate"), TEXT("degrees"), TEXT("radians") })
 		{
-			Builtins.Add(Name, { EBuiltin::FloatMath, 1 });
+			Add(Name, EBuiltin::FloatMath, 1, TEXT("floatN %s(floatN X)"), TEXT("Per component, as in HLSL; an int argument is converted to float."));
 		}
 		for (const TCHAR* Name : { TEXT("isnan"), TEXT("isinf"), TEXT("isfinite") })
 		{
-			Builtins.Add(Name, { EBuiltin::FloatTest, 1 });
+			Add(Name, EBuiltin::FloatTest, 1, TEXT("boolN %s(floatN X)"), TEXT("Per component, as in HLSL."));
 		}
-		for (const TCHAR* Name : { TEXT("any"), TEXT("all") })
-		{
-			Builtins.Add(Name, { EBuiltin::BoolReduce, 1 });
-		}
+		Add(TEXT("any"), EBuiltin::BoolReduce, 1, TEXT("bool %s(boolN X)"), TEXT("Whether any component is true; use it to test a vector in an if."));
+		Add(TEXT("all"), EBuiltin::BoolReduce, 1, TEXT("bool %s(boolN X)"), TEXT("Whether every component is true; use it to test a vector in an if."));
 		for (const TCHAR* Name : { TEXT("pow"), TEXT("fmod"), TEXT("atan2"), TEXT("step") })
 		{
-			Builtins.Add(Name, { EBuiltin::FloatBinary, 2 });
+			Add(Name, EBuiltin::FloatBinary, 2, TEXT("floatN %s(floatN A, floatN B)"), TEXT("Per component, as in HLSL; a scalar argument is applied to every component."));
 		}
 		for (const TCHAR* Name : { TEXT("min"), TEXT("max") })
 		{
-			Builtins.Add(Name, { EBuiltin::MinMax, 2 });
+			Add(Name, EBuiltin::MinMax, 2, TEXT("T %s(T A, T B)"), TEXT("Per component, on floats or ints; a scalar argument is applied to every component."));
 		}
-		Builtins.Add(TEXT("abs"), { EBuiltin::Abs, 1 });
-		Builtins.Add(TEXT("sign"), { EBuiltin::Sign, 1 });
-		Builtins.Add(TEXT("length"), { EBuiltin::Length, 1 });
-		Builtins.Add(TEXT("normalize"), { EBuiltin::Normalize, 1 });
-		Builtins.Add(TEXT("dot"), { EBuiltin::Dot, 2 });
-		Builtins.Add(TEXT("distance"), { EBuiltin::Distance, 2 });
-		Builtins.Add(TEXT("cross"), { EBuiltin::Cross, 2 });
-		Builtins.Add(TEXT("lerp"), { EBuiltin::Lerp, 3 });
-		Builtins.Add(TEXT("clamp"), { EBuiltin::Clamp, 3 });
-		Builtins.Add(TEXT("smoothstep"), { EBuiltin::Smoothstep, 3 });
+		Add(TEXT("abs"), EBuiltin::Abs, 1, TEXT("T %s(T X)"), TEXT("Per component, on floats or ints."));
+		Add(TEXT("sign"), EBuiltin::Sign, 1, TEXT("floatN %s(floatN X)"), TEXT("-1, 0 or 1 per component, as a float."));
+		Add(TEXT("length"), EBuiltin::Length, 1, TEXT("float %s(floatN V)"), TEXT("The length of a vector of two to four components."));
+		Add(TEXT("normalize"), EBuiltin::Normalize, 1, TEXT("floatN %s(floatN V)"), TEXT("The vector, of two to four components, scaled to length 1."));
+		Add(TEXT("dot"), EBuiltin::Dot, 2, TEXT("float %s(floatN A, floatN B)"), TEXT("The dot product of vectors of two to four components."));
+		Add(TEXT("distance"), EBuiltin::Distance, 2, TEXT("float %s(floatN A, floatN B)"), TEXT("The distance between points of two to four components."));
+		Add(TEXT("cross"), EBuiltin::Cross, 2, TEXT("float3 %s(float3 A, float3 B)"), TEXT("The cross product."));
+		Add(TEXT("lerp"), EBuiltin::Lerp, 3, TEXT("floatN %s(floatN A, floatN B, floatN Alpha)"), TEXT("A + (B - A) * Alpha, per component."));
+		Add(TEXT("clamp"), EBuiltin::Clamp, 3, TEXT("T %s(T X, T Min, T Max)"), TEXT("Per component, on floats or ints."));
+		Add(TEXT("smoothstep"), EBuiltin::Smoothstep, 3, TEXT("floatN %s(floatN Min, floatN Max, floatN X)"), TEXT("A smooth 0 to 1 ramp of X between Min and Max, per component."));
+		Add(TEXT("ExecIndex"), EBuiltin::ExecIndex, 0, TEXT("int %s()"), TEXT("The index of the instance being run within this execution, such as the particle's index among those spawned this frame in a spawn script, or the cell's index in a simulation stage iterating a grid. It is not stable across frames; use Particles.UniqueID for that."));
 		return Builtins;
 	}();
 	return Map;
@@ -457,6 +465,7 @@ struct FDataInterfaceFunction
 	FString UnsupportedReason;
 	// As custom code calls it, such as "Load(int X, out float4 Value)".
 	FString Signature;
+	FString Description;
 };
 
 static void CollectDataInterfaceFunctions(const UClass* DataInterfaceClass, TArray<FDataInterfaceFunction>& OutFunctions)
@@ -479,6 +488,9 @@ static void CollectDataInterfaceFunctions(const UClass* DataInterfaceClass, TArr
 
 		FDataInterfaceFunction& Function = OutFunctions.AddDefaulted_GetRef();
 		Function.Name = FNiagaraHlslTranslator::GetSanitizedDIFunctionName(FunctionSignature.GetNameString());
+#if WITH_EDITORONLY_DATA
+		Function.Description = FunctionSignature.Description.ToString();
+#endif
 		Function.bImpure = IsImpureDataInterfaceFunction(DataInterfaceClass, FunctionSignature);
 		// Soft deprecated functions can mutate without saying so, and USL has no syntax for specifiers.
 		const bool bIsIdentifier = !Function.Name.IsEmpty() && !FChar::IsDigit(Function.Name[0]) && Algo::AllOf(Function.Name, [](TCHAR Char) { return FChar::IsAlnum(Char) || Char == TEXT('_'); });
@@ -1880,6 +1892,10 @@ private:
 			Errorf(TEXT("Unknown function '%s'."), *Name);
 			return {};
 		}
+		if (Builtin->Kind == EBuiltin::ExecIndex)
+		{
+			return ParseExecIndexCall(Name);
+		}
 
 		TArray<FValue> Arguments;
 		if (!ParseArguments(Arguments))
@@ -1948,6 +1964,7 @@ private:
 			Converted.Add(CastTo(Argument, ArgumentType));
 		}
 		FString Call = FString::Printf(TEXT("%s(%s)"), *Name, *FString::Join(Converted, TEXT(", ")));
+		Call = LowerForVectorVM(Name, Converted, ArgumentType, Call);
 
 		// hlsl's sign() returns int, which reads surprisingly next to the float math it is used in.
 		if (Builtin->Kind == EBuiltin::Sign)
@@ -1955,6 +1972,88 @@ private:
 			Call = FString::Printf(TEXT("((%s)%s)"), *GetTypeName(ResultType), *Call);
 		}
 		return FValue::MakeRValue(MoveTemp(Call), ResultType);
+	}
+
+	// A temporary holding the value, run before the statement, so a lowering can repeat it without repeating its code. Values are pure, as data
+	// interface calls already sit in temporaries, so running it unconditionally is safe.
+	FString Hoist(const FString& Hlsl, FValueType Type)
+	{
+		const FString Name = MakeTempName();
+		PendingStatements.Add(FString::Printf(TEXT("%s %s = %s;"), *GetTypeName(Type), *Name, *Hlsl));
+		return Name;
+	}
+
+	// The Vector VM backend has no operation for these intrinsics, so they are written in operations it has; the gpu gets the same code.
+	FString LowerForVectorVM(const FString& Name, TConstArrayView<FString> Arguments, FValueType Type, const FString& Call)
+	{
+		// The largest finite float. The tests are written so that negating one, which the optimizer may push into a comparison, still treats NaN right.
+		const TCHAR* MaxFloat = TEXT("3.402823466e+38");
+		auto IsNanOf = [MaxFloat](const FString& X) { return FString::Printf(TEXT("((abs(%s) <= %s) == (abs(%s) > %s))"), *X, MaxFloat, *X, MaxFloat); };
+		if (Name == TEXT("sinh") || Name == TEXT("cosh"))
+		{
+			// The halving goes inside the exponentials, as exp(x - ln 2), so a result near the float limit does not overflow on the way.
+			const FString X = Hoist(Arguments[0], Type);
+			return FString::Printf(TEXT("(exp(%s - 0.69314718) %s exp(-%s - 0.69314718))"), *X, Name == TEXT("sinh") ? TEXT("-") : TEXT("+"), *X);
+		}
+		if (Name == TEXT("tanh"))
+		{
+			return FString::Printf(TEXT("(1.0 - 2.0 / (exp(2.0 * (%s)) + 1.0))"), *Arguments[0]);
+		}
+		if (Name == TEXT("smoothstep"))
+		{
+			const FString Min = Hoist(Arguments[0], Type);
+			const FString T = Hoist(FString::Printf(TEXT("saturate(((%s) - %s) / ((%s) - %s))"), *Arguments[2], *Min, *Arguments[1], *Min), Type);
+			return FString::Printf(TEXT("(%s * %s * (3.0 - 2.0 * %s))"), *T, *T, *T);
+		}
+		if (Name == TEXT("isnan"))
+		{
+			return IsNanOf(Hoist(Arguments[0], Type));
+		}
+		if (Name == TEXT("isinf"))
+		{
+			const FString X = Hoist(Arguments[0], Type);
+			return FString::Printf(TEXT("(!((abs(%s) <= %s) || %s))"), *X, MaxFloat, *IsNanOf(X));
+		}
+		if (Name == TEXT("isfinite"))
+		{
+			const FString X = Hoist(Arguments[0], Type);
+			return FString::Printf(TEXT("(!((abs(%s) > %s) || %s))"), *X, MaxFloat, *IsNanOf(X));
+		}
+		if (Name == TEXT("distance"))
+		{
+			return FString::Printf(TEXT("length((%s) - (%s))"), *Arguments[0], *Arguments[1]);
+		}
+		if ((Name == TEXT("any") || Name == TEXT("all")) && Type.NumComponents > 0)
+		{
+			if (Type.NumComponents == 1)
+			{
+				return FString::Printf(TEXT("(%s)"), *Arguments[0]);
+			}
+			static const TCHAR* Components[] = { TEXT("x"), TEXT("y"), TEXT("z"), TEXT("w") };
+			const FString X = Hoist(Arguments[0], Type);
+			TArray<FString> Parts;
+			for (int32 Index = 0; Index < Type.NumComponents; ++Index)
+			{
+				Parts.Add(FString::Printf(TEXT("%s.%s"), *X, Components[Index]));
+			}
+			return FString::Printf(TEXT("(%s)"), *FString::Join(Parts, Name == TEXT("any") ? TEXT(" || ") : TEXT(" && ")));
+		}
+		return Call;
+	}
+
+	FValue ParseExecIndexCall(const FString& Name)
+	{
+		TArray<FValue> Arguments;
+		if (!ParseArguments(Arguments))
+		{
+			return {};
+		}
+		if (Arguments.Num() != 0)
+		{
+			Errorf(TEXT("%s() takes no arguments."), *Name);
+			return {};
+		}
+		return FValue::MakeRValue(TEXT("ExecIndex()"), FValueType::Make(EBaseType::Int, 1));
 	}
 
 	FValue ParseDataInterfaceCall(const FValue& Owner, const FString& FunctionName)
@@ -2479,14 +2578,24 @@ bool IsSupportedPinType(const FNiagaraTypeDefinition& Type)
 	return Type.IsDataInterface() || Private::GetValueTypeForPinType(Type).IsSet();
 }
 
-TArray<FDataInterfaceFunctionInfo> GetDataInterfaceFunctions(const UClass* DataInterfaceClass)
+TArray<FFunctionInfo> GetDataInterfaceFunctions(const UClass* DataInterfaceClass)
 {
 	TArray<Private::FDataInterfaceFunction> Functions;
 	Private::CollectDataInterfaceFunctions(DataInterfaceClass, Functions);
-	TArray<FDataInterfaceFunctionInfo> Infos;
+	TArray<FFunctionInfo> Infos;
 	for (const Private::FDataInterfaceFunction& Function : Functions)
 	{
-		Infos.Add({ Function.Signature, Function.bImpure, Function.UnsupportedReason });
+		Infos.Add({ Function.Signature, Function.bImpure, Function.UnsupportedReason, Function.Description });
+	}
+	return Infos;
+}
+
+TArray<FFunctionInfo> GetGlobalFunctions()
+{
+	TArray<FFunctionInfo> Infos;
+	for (const TPair<FStringView, Private::FBuiltinDesc>& Builtin : Private::GetBuiltins())
+	{
+		Infos.Add({ Builtin.Value.Signature, false, FString(), Builtin.Value.Description });
 	}
 	return Infos;
 }

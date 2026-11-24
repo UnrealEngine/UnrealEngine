@@ -35,15 +35,19 @@ namespace UE::Niagara::CustomCode
 	// Whether calling this data interface function changes data, so the call can neither be skipped nor made conditional.
 	bool IsImpureDataInterfaceFunction(const UClass* DataInterfaceClass, const FNiagaraFunctionSignature& FunctionSignature);
 
-	struct FDataInterfaceFunctionInfo
+	struct FFunctionInfo
 	{
-		// As custom code calls it: the inputs, then an out variable for each output, such as "Load(int X, out float4 Value)".
+		// As custom code calls it, such as "Load(int X, out float4 Value)" or "floatN lerp(floatN A, floatN B, floatN Alpha)".
 		FString Signature;
 		bool bChangesData = false;
 		// Why custom code cannot call it, or empty.
 		FString UnsupportedReason;
+		FString Description;
 	};
 
 	// The functions of a data interface class as custom code sees them, including those it cannot call.
-	TArray<FDataInterfaceFunctionInfo> GetDataInterfaceFunctions(const UClass* DataInterfaceClass);
+	TArray<FFunctionInfo> GetDataInterfaceFunctions(const UClass* DataInterfaceClass);
+
+	// The functions USL code can call without a data interface, such as lerp and ExecIndex.
+	TArray<FFunctionInfo> GetGlobalFunctions();
 }

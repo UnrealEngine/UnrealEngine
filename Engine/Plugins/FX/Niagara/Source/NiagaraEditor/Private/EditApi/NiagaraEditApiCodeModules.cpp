@@ -30,6 +30,20 @@ namespace NiagaraEditApiCodeModulesPrivate
 	using UE::Niagara::AssetOperations::FCodeModuleParameter;
 	using UE::Niagara::EditApi::RaiseError;
 
+	TArray<FNiagaraApiCodeFunction> ToApiFunctions(TConstArrayView<UE::Niagara::CustomCode::FFunctionInfo> Infos)
+	{
+		TArray<FNiagaraApiCodeFunction> Functions;
+		for (const UE::Niagara::CustomCode::FFunctionInfo& Info : Infos)
+		{
+			FNiagaraApiCodeFunction& Function = Functions.AddDefaulted_GetRef();
+			Function.Signature = Info.Signature;
+			Function.bChangesData = Info.bChangesData;
+			Function.UnsupportedReason = Info.UnsupportedReason;
+			Function.Description = Info.Description;
+		}
+		return Functions;
+	}
+
 	FString JoinErrors(TConstArrayView<FText> Errors)
 	{
 		return FString::JoinBy(Errors, TEXT("\n"), [](const FText& Error) { return Error.ToString(); });
@@ -276,27 +290,24 @@ TArray<FString> UNiagaraEditApiCodeModules::ValidateCodeModule(const FNiagaraApi
 	return Problems;
 }
 
-TArray<FNiagaraApiDataInterfaceFunction> UNiagaraEditApiCodeModules::GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const
+TArray<FNiagaraApiCodeFunction> UNiagaraEditApiCodeModules::GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const
 {
 	using namespace NiagaraEditApiCodeModulesPrivate;
 	const UClass* Class = Cast<UClass>(Type.ClassStructOrEnum);
 	if (Class == nullptr || !Class->IsChildOf<UNiagaraDataInterface>())
 	{
-		return RaiseError<TArray<FNiagaraApiDataInterfaceFunction>>(FString::Printf(TEXT("%s is not a data interface type."), *Type.ToDisplayString()));
+		return RaiseError<TArray<FNiagaraApiCodeFunction>>(FString::Printf(TEXT("%s is not a data interface type."), *Type.ToDisplayString()));
 	}
 	if (Class->HasAnyClassFlags(CLASS_Abstract))
 	{
-		return RaiseError<TArray<FNiagaraApiDataInterfaceFunction>>(FString::Printf(TEXT("%s is abstract; pass the type of a data interface an input can hold."), *Type.ToDisplayString()));
+		return RaiseError<TArray<FNiagaraApiCodeFunction>>(FString::Printf(TEXT("%s is abstract; pass the type of a data interface an input can hold."), *Type.ToDisplayString()));
 	}
-	TArray<FNiagaraApiDataInterfaceFunction> Functions;
-	for (const UE::Niagara::CustomCode::FDataInterfaceFunctionInfo& Info : UE::Niagara::CustomCode::GetDataInterfaceFunctions(Class))
-	{
-		FNiagaraApiDataInterfaceFunction& Function = Functions.AddDefaulted_GetRef();
-		Function.Signature = Info.Signature;
-		Function.bChangesData = Info.bChangesData;
-		Function.UnsupportedReason = Info.UnsupportedReason;
-	}
-	return Functions;
+	return NiagaraEditApiCodeModulesPrivate::ToApiFunctions(UE::Niagara::CustomCode::GetDataInterfaceFunctions(Class));
+}
+
+TArray<FNiagaraApiCodeFunction> UNiagaraEditApiCodeModules::GetGlobalFunctions() const
+{
+	return NiagaraEditApiCodeModulesPrivate::ToApiFunctions(UE::Niagara::CustomCode::GetGlobalFunctions());
 }
 
 FNiagaraApiCodeModuleDefinition UNiagaraEditApiCodeModules::GetCodeModule(UNiagaraScript* Module) const

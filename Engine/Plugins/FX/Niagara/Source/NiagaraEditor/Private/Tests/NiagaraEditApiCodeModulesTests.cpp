@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Algo/AllOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "EditApi/NiagaraEditApiCodeModules.h"
 #include "EditApi/NiagaraEditApiCompilation.h"
@@ -353,6 +354,11 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		EngineManaged.Code = TEXT("SpriteSize = float2(Size, Size); OutId = 1;");
 		TestRaised(TEXT("An attribute the engine manages"), Set(EngineManaged), TEXT("the engine manages"));
 
+		FNiagaraApiCodeModuleDefinition AliveOutput = MakeSizeDefinition(1.0f);
+		AliveOutput.Outputs.Add(Parameter(FNiagaraTypeDefinition::GetBoolDef(), TEXT("DataInstance.Alive"), TEXT("OutAlive")));
+		AliveOutput.Code = TEXT("SpriteSize = float2(Size, Size); OutAlive = false;");
+		TestRaised(TEXT("The alive flag"), Set(AliveOutput), TEXT("namespace a module cannot write"));
+
 		FNiagaraApiCodeModuleDefinition WrongStack = MakeSizeDefinition(1.0f);
 		WrongStack.Usages = { ENiagaraEditApiScriptUsage::ParticleUpdate, ENiagaraEditApiScriptUsage::SystemUpdate };
 		TestRaised(TEXT("A particle output from a module listing a system stack"), Set(WrongStack), TEXT("cannot be written in a"));
@@ -518,10 +524,20 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 		Asset->MarkAsGarbage();
 	});
 
+	It("Lists the global functions code can call, with what they do", [this]()
+	{
+		const TArray<FNiagaraApiCodeFunction> Functions = Api()->CodeModules->GetGlobalFunctions();
+		const FNiagaraApiCodeFunction* Lerp = Functions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature == TEXT("floatN lerp(floatN A, floatN B, floatN Alpha)"); });
+		const FNiagaraApiCodeFunction* ExecIndex = Functions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature == TEXT("int ExecIndex()"); });
+		TestTrue(TEXT("lerp is listed and reads data"), Lerp != nullptr && !Lerp->bChangesData);
+		TestTrue(TEXT("ExecIndex is listed with what it returns"), ExecIndex != nullptr && ExecIndex->Description.Contains(TEXT("index")));
+		TestTrue(TEXT("Every global function has a description and can be called"), Algo::AllOf(Functions, [](const FNiagaraApiCodeFunction& Function) { return !Function.Description.IsEmpty() && Function.UnsupportedReason.IsEmpty(); }));
+	});
+
 	It("Lists the functions code can call on a data interface input, and why it cannot call the others", [this]()
 	{
-		const TArray<FNiagaraApiDataInterfaceFunction> CurveFunctions = Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass())));
-		const FNiagaraApiDataInterfaceFunction* Sample = CurveFunctions.FindByPredicate([](const FNiagaraApiDataInterfaceFunction& Function) { return Function.Signature == TEXT("SampleCurve(float X, out float Value)"); });
+		const TArray<FNiagaraApiCodeFunction> CurveFunctions = Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(UNiagaraDataInterfaceCurve::StaticClass())));
+		const FNiagaraApiCodeFunction* Sample = CurveFunctions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature == TEXT("SampleCurve(float X, out float Value)"); });
 		if (TestNotNull(TEXT("The curve lists SampleCurve as code calls it"), Sample))
 		{
 			TestTrue(TEXT("Code can call it"), Sample->UnsupportedReason.IsEmpty());
@@ -530,8 +546,8 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 
 		// Grid functions naming an attribute take a specifier, which code has no syntax for.
 		const UClass* GridClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceGrid2DCollection"));
-		const TArray<FNiagaraApiDataInterfaceFunction> GridFunctions = GridClass != nullptr ? Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(const_cast<UClass*>(GridClass)))) : TArray<FNiagaraApiDataInterfaceFunction>();
-		const FNiagaraApiDataInterfaceFunction* SetFloat = GridFunctions.FindByPredicate([](const FNiagaraApiDataInterfaceFunction& Function) { return Function.Signature.StartsWith(TEXT("SetFloatValue(")); });
+		const TArray<FNiagaraApiCodeFunction> GridFunctions = GridClass != nullptr ? Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(const_cast<UClass*>(GridClass)))) : TArray<FNiagaraApiCodeFunction>();
+		const FNiagaraApiCodeFunction* SetFloat = GridFunctions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature.StartsWith(TEXT("SetFloatValue(")); });
 		if (TestNotNull(TEXT("The grid lists SetFloatValue"), SetFloat))
 		{
 			TestTrue(TEXT("Saying why code cannot call it"), SetFloat->UnsupportedReason.Contains(TEXT("Attribute specifier")));
@@ -540,8 +556,8 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 
 		// The camera names a function CPU/GPU, which is no identifier code could write.
 		const UClass* CameraClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceCamera"));
-		const TArray<FNiagaraApiDataInterfaceFunction> CameraFunctions = CameraClass != nullptr ? Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(const_cast<UClass*>(CameraClass)))) : TArray<FNiagaraApiDataInterfaceFunction>();
-		const FNiagaraApiDataInterfaceFunction* CpuGpu = CameraFunctions.FindByPredicate([](const FNiagaraApiDataInterfaceFunction& Function) { return Function.Signature.Contains(TEXT("/")); });
+		const TArray<FNiagaraApiCodeFunction> CameraFunctions = CameraClass != nullptr ? Api()->CodeModules->GetDataInterfaceFunctions(FNiagaraApiTypeDescriptor::FromTypeDefinition(FNiagaraTypeDefinition(const_cast<UClass*>(CameraClass)))) : TArray<FNiagaraApiCodeFunction>();
+		const FNiagaraApiCodeFunction* CpuGpu = CameraFunctions.FindByPredicate([](const FNiagaraApiCodeFunction& Function) { return Function.Signature.Contains(TEXT("/")); });
 		TestTrue(TEXT("A function whose name is no identifier is listed as one code cannot call"), CpuGpu != nullptr && CpuGpu->UnsupportedReason.Contains(TEXT("not an identifier")));
 
 		const UClass* ArrayBaseClass = FindObject<UClass>(nullptr, TEXT("/Script/Niagara.NiagaraDataInterfaceArray"));
@@ -572,9 +588,9 @@ void FNiagaraEditApiCodeModulesSpec::Define()
 			}
 			TestEqual(FString::Printf(TEXT("%s's calls"), *Area->GetName()), NumFunctions, ExpectedFunctions);
 		};
-		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 8);
+		CheckArea(UNiagaraEditApiCodeModules::StaticClass(), 9);
 #if WITH_METADATA
-		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiDataInterfaceFunction::StaticStruct() })
+		for (const UScriptStruct* Struct : { FNiagaraApiCodeModuleParameter::StaticStruct(), FNiagaraApiCodeModuleDefinition::StaticStruct(), FNiagaraApiCodeFunction::StaticStruct() })
 		{
 			TestTrue(FString::Printf(TEXT("%s is a Python type"), *Struct->GetName()), Struct->HasMetaData(TEXT("PythonType")));
 		}

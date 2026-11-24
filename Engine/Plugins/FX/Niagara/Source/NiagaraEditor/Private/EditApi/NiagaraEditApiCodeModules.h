@@ -60,23 +60,31 @@ struct FNiagaraApiCodeModuleDefinition
 	TArray<ENiagaraEditApiScriptUsage> Usages;
 };
 
-/** A data interface function as custom code calls it. */
-USTRUCT(meta = (PythonType, ScriptName = "NiagaraDataInterfaceFunction"))
-struct FNiagaraApiDataInterfaceFunction
+/** A function as custom code calls it: one of a data interface's, or a global one such as lerp. */
+USTRUCT(meta = (PythonType, ScriptName = "NiagaraCodeFunction"))
+struct FNiagaraApiCodeFunction
 {
 	GENERATED_BODY()
 
-	/** The inputs, then an out variable for each output, such as "LoadRenderTargetValue(int IndexX, int IndexY, int MipLevel, out float4 Value)". With one output, the call can also return it. */
+	/**
+	 * A data interface function's inputs, then an out variable for each output, such as "LoadRenderTargetValue(int IndexX, int IndexY, int MipLevel, out float4 Value)";
+	 * with one output, the call can also return it. A global function's types, such as "floatN lerp(floatN A, floatN B, floatN Alpha)", where floatN is float to
+	 * float4 and T any float or int type.
+	 */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString Signature;
 
-	/** Writes data, so it cannot be called inside an if, a ternary or on the right of && or ||. */
+	/** Changes data. A data interface function that does cannot be called inside an if, a ternary or on the right of && or ||. */
 	UPROPERTY(meta = (PythonReadOnly))
 	bool bChangesData = false;
 
 	/** Why custom code cannot call it, or empty when it can. */
 	UPROPERTY(meta = (PythonReadOnly))
 	FString UnsupportedReason;
+
+	/** What it does, which can be empty for a data interface function. */
+	UPROPERTY(meta = (PythonReadOnly))
+	FString Description;
 };
 
 /**
@@ -112,7 +120,11 @@ public:
 
 	/** The functions code can call on an input of a data interface type, such as a parameter's variable.type, and those it cannot, with why. */
 	UFUNCTION(meta = (PythonCallable))
-	TArray<FNiagaraApiDataInterfaceFunction> GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const;
+	TArray<FNiagaraApiCodeFunction> GetDataInterfaceFunctions(const FNiagaraApiTypeDescriptor& Type) const;
+
+	/** The functions code can call without a data interface, such as lerp and ExecIndex. */
+	UFUNCTION(meta = (PythonCallable))
+	TArray<FNiagaraApiCodeFunction> GetGlobalFunctions() const;
 
 	/** The definition a code module was generated from, with each Module input's default. Raises for a module this area did not generate. */
 	UFUNCTION(meta = (PythonCallable))
