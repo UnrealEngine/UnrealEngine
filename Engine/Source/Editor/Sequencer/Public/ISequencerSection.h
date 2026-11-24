@@ -360,6 +360,16 @@ public:
 	 * @param InParams Information about the current operation
 	 */
 	virtual void CustomizePropertiesDetailsView(TSharedRef<IDetailsView> DetailsView, const FSequencerSectionPropertyDetailsViewCustomizationParams& InParams) const {}
+
+	/**
+	 * @return Whether this section draws thumbnails that RefreshThumbnails redraws.
+	 */
+	virtual bool HasThumbnails() const { return false; }
+
+	/**
+	 * Redraws this section's thumbnails, as the Refresh action of a thumbnail section's menu does.
+	 */
+	virtual void RefreshThumbnails() {}
 };
 
 class FSequencerSection : public ISequencerSection

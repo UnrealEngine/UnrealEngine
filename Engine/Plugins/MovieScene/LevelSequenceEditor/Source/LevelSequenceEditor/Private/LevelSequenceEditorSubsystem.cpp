@@ -14,7 +14,11 @@
 #include "ExtensionLibraries/MovieSceneSequenceExtensions.h"
 #include "Compilation/MovieSceneCompiledDataManager.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "ISequencerSection.h"
+#include "MVVM/SectionModelStorageExtension.h"
+#include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "Scripting/SequencerModuleScriptingLayer.h"
 #include "SequencerCurveEditorObject.h"
 #include "Filters/CurveEditorBakeFilter.h"
@@ -5051,6 +5055,83 @@ void ULevelSequenceEditorSubsystem::ChangeBindingTypes(const TSharedRef<ISequenc
 	if (InOnBindingChanged != nullptr)
 	{
 		InOnBindingChanged();
+	}
+}
+
+void ULevelSequenceEditorSubsystem::RefreshThumbnails(const TArray<UMovieSceneSection*>& Sections)
+{
+	using namespace UE::MovieScene;
+	using namespace UE::Sequencer;
+
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return;
+	}
+
+	const FMovieSceneRootEvaluationTemplateInstance& Template = Sequencer->GetEvaluationTemplate();
+	if (!GetScriptableMovieScene(Template.GetRootSequence(), false, TEXT("root level sequence"))
+		|| !GetScriptableMovieScene(Sequencer->GetFocusedMovieSceneSequence(), false, TEXT("focused level sequence")))
+	{
+		return;
+	}
+
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel();
+	if (!ViewModel.IsValid())
+	{
+		RaiseScriptingError(TEXT("RefreshThumbnails failed: the active Sequencer's sections are unavailable"));
+		return;
+	}
+
+	const FViewModelPtr RootModel = ViewModel->GetRootModel();
+	const FSectionModelStorageExtension* const SectionModels = RootModel->CastDynamic<FSectionModelStorageExtension>();
+	if (!SectionModels)
+	{
+		RaiseScriptingError(TEXT("RefreshThumbnails failed: the active Sequencer's sections are unavailable"));
+		return;
+	}
+
+	{
+		// A section the script added this frame has no section model until its deferred change flushes, which the Sequencer's
+		// tick does for an implicit scope and a transaction does when it ends, so force the flush now
+		const FViewModelHierarchyOperation HierarchyOperation(RootModel->GetSharedData());
+		const FScopedSignedObjectModifyDefer ForcedFlush(true);
+	}
+
+	TArray<TSharedPtr<ISequencerSection>> SectionInterfaces;
+	SectionInterfaces.Reserve(Sections.Num());
+	for (int32 Index = 0; Index < Sections.Num(); ++Index)
+	{
+		const UMovieSceneSection* const Section = Sections[Index];
+		if (!Section)
+		{
+			RaiseScriptingError(FString::Printf(TEXT("RefreshThumbnails failed: section %d is null"), Index));
+			return;
+		}
+
+		const TSharedPtr<FSectionModel> SectionModel = SectionModels->FindModelForSection(Section);
+		// A model outside this Sequencer's tree is one a holder kept alive after its section or track was removed, so its section is not shown
+		const TSharedPtr<ISequencerSection> SectionInterface = (SectionModel.IsValid() && SectionModel->GetRoot() == RootModel)
+			? SectionModel->GetSectionInterface() : nullptr;
+		if (!SectionInterface.IsValid())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("RefreshThumbnails failed: the active Sequencer does not show '%s'"), *Section->GetPathName()));
+			return;
+		}
+
+		if (!SectionInterface->HasThumbnails())
+		{
+			RaiseScriptingError(FString::Printf(TEXT("RefreshThumbnails failed: '%s' has no thumbnails"), *Section->GetPathName()));
+			return;
+		}
+
+		SectionInterfaces.Add(SectionInterface);
+	}
+
+	for (const TSharedPtr<ISequencerSection>& SectionInterface : SectionInterfaces)
+	{
+		SectionInterface->RefreshThumbnails();
 	}
 }
 
