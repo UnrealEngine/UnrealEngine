@@ -38,6 +38,7 @@
 #include "K2Node_Timeline.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Internationalization/Internationalization.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
@@ -51,6 +52,22 @@ namespace BlueprintDslTest
 {
 	constexpr EAutomationTestFlags SpecFlags =
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::CriticalPriority;
+
+	/** Runs one case in English and restores the editor's culture after. For cases that check the
+	 *  text of an engine message (compiler, schema), which the engine translates and the tools pass
+	 *  through as it is, so the suites still run in other languages. */
+	struct FScopedEnglishMessages
+	{
+		FInternationalization::FCultureStateSnapshot Saved;
+		FScopedEnglishMessages()
+		{
+			FInternationalization::Get().BackupCultureState(Saved);
+			FInternationalization::Get().SetCurrentCulture(TEXT("en"));
+		}
+		~FScopedEnglishMessages() { FInternationalization::Get().RestoreCultureState(Saved); }
+		FScopedEnglishMessages(const FScopedEnglishMessages&) = delete;
+		FScopedEnglishMessages& operator=(const FScopedEnglishMessages&) = delete;
+	};
 
 	using FRoundTrip = UE::GraphDsl::TestKit::TDialectConformance<UBlueprint>;
 	using FCaseResult = UE::GraphDsl::TestKit::TCaseResult<UBlueprint>;
@@ -120,6 +137,13 @@ namespace BlueprintDslTest
 			}
 		}
 		return FString::Join(Names, TEXT(", "));
+	}
+
+	// The engine's name for a dynamic cast's result pin, which follows the class's display name in
+	// the current language (the dialect reads it as As plus the English name).
+	inline FString CastResultPinName(const UClass* TargetClass)
+	{
+		return UEdGraphSchema_K2::PN_CastedValuePrefix + TargetClass->GetDisplayNameText().ToString();
 	}
 
 	// Nodes calling the named function, which is how a created MakeLiteral node is identified.

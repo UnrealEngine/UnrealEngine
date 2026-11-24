@@ -222,6 +222,8 @@ void FBlueprintDslReadFixesSpec::Define()
 	// D-14: a getter whose variable was deleted reads as written and writes back unchanged.
 	It(TEXT("DanglingGetterWritesBack"), [this]()
 	{
+		// The checked messages are the compiler's English text.
+		BlueprintDslTest::FScopedEnglishMessages English;
 		UBlueprint& Blueprint = Make(TEXT("Dangling"));
 		AddVariable(Blueprint, TEXT("DslDoomed"), IntType());
 		const FString Scope = EntryScope(TEXT("DslDangle"));

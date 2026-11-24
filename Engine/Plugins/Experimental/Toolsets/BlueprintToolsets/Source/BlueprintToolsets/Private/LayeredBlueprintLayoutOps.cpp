@@ -86,7 +86,10 @@ namespace
 
 	FString PinTypeDisplay(const UEdGraphPin* Pin)
 	{
-		return GetDefault<UEdGraphSchema_K2>()->TypeToText(Pin->PinType).ToString();
+		// BEGIN DIV-source-pin-type - IsExecPin compares this with "Exec", so it must not be the translated text
+		// (in a Korean editor exec edges got data weight and the chain was stacked in one column) (UE-414865).
+		return GetDefault<UEdGraphSchema_K2>()->TypeToText(Pin->PinType).BuildSourceString();
+		// END DIV-source-pin-type
 	}
 }
 

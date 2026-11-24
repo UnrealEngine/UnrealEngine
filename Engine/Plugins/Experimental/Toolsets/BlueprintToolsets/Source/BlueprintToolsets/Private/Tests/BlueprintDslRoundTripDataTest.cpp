@@ -842,7 +842,8 @@ void FBlueprintDslRoundTripDataSpec::Define()
 						return;
 					}
 					Test.TestTrue(TEXT("the cast is pure"), CastNode->IsNodePure());
-					Test.TestEqual(TEXT("visible cast outputs"), VisiblePinNames(*CastNode, EGPD_Output), TEXT("AsPawn, bSuccess"));
+					// The engine names the result pin from the class's display name in the current language.
+					Test.TestEqual(TEXT("visible cast outputs"), VisiblePinNames(*CastNode, EGPD_Output), CastResultPinName(APawn::StaticClass()) + TEXT(", bSuccess"));
 					Test.TestEqual(TEXT("visible cast inputs"), VisiblePinNames(*CastNode, EGPD_Input), TEXT("Object"));
 				},
 				EntryScope(TEXT("DslPureCast")), TEXT(
@@ -1648,6 +1649,8 @@ void FBlueprintDslRoundTripDataSpec::Define()
 		// Unwired operands read as _, which give == no type, so a Text comparison with none wired reads as its call.
 		It(TEXT("reads a text comparison with no wired operand as its call"), [this]()
 		{
+			// The expected log message is the compiler's English text.
+			FScopedEnglishMessages English;
 			FTempBlueprints Temps;
 			ON_SCOPE_EXIT { Temps.Release(); };
 			UBlueprint* Blueprint = Temps.Make(TEXT("DslData"), TEXT("UnwiredTextEq"));
@@ -1889,12 +1892,14 @@ void FBlueprintDslRoundTripDataSpec::Define()
 				"(fn `DslGreetRef`\n"
 				"  (params (Greeting :type \"Text (by ref)\" :default \"hi\"))\n"
 				"  (`KismetSystemLibrary.PrintText` Greeting))\n"),
-				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("must have an input wired"), WithByRefTextParam, TEXT("DslGreetRef") },
+				// The dialect's own wording; the compiler's reason after it is translated.
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("on pin Greeting:"), WithByRefTextParam, TEXT("DslGreetRef") },
 			{ TEXT("a string-table default on a by-ref text parameter"), TEXT(
 				"(fn `DslGreetRef`\n"
 				"  (params (Greeting :type \"Text (by ref)\" :default (loctable \"DslTestTable\" \"Greeting\")))\n"
 				"  (`KismetSystemLibrary.PrintText` Greeting))\n"),
-				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("must have an input wired"), WithByRefTextParam, TEXT("DslGreetRef") },
+				// The dialect's own wording; the compiler's reason after it is translated.
+				BlueprintDsl::ErrorCodes::PinValueRejected, TEXT("on pin Greeting:"), WithByRefTextParam, TEXT("DslGreetRef") },
 			{ TEXT("a string-table form without a key"), TEXT(
 				"(event `DslBad`\n"
 				"  (`KismetSystemLibrary.PrintText` (loctable \"DslTestTable\")))\n"),

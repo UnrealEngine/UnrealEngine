@@ -396,8 +396,9 @@ void FBlueprintDslRoundTripControlFlowSpec::Define()
 					}
 					Test.TestTrue(TEXT("the cast targets Pawn"), CastNode->TargetType == APawn::StaticClass());
 					Test.TestFalse(TEXT("the cast stays impure"), CastNode->IsNodePure());
+					// The engine names the result pin from the class's display name in the current language.
 					Test.TestEqual(TEXT("visible cast outputs"),
-						VisiblePinNames(*CastNode, EGPD_Output), TEXT("then, CastFailed, AsPawn"));
+						VisiblePinNames(*CastNode, EGPD_Output), TEXT("then, CastFailed, ") + CastResultPinName(APawn::StaticClass()));
 					const UEdGraphPin* Success = CastNode->FindPin(FName(TEXT("bSuccess")), EGPD_Output);
 					if (Test.TestNotNull(TEXT("the success pin exists"), Success))
 					{

@@ -410,11 +410,11 @@ FBlueprintActionUiSpec UBlueprintFunctionNodeSpawner::GetUiSpec(FBlueprintAction
 			if(Bindings.Num() == 0)
 			{
 				MenuSignature.Category = FEditorCategoryUtils::BuildCategoryString( FCommonEditorCategory::Class, 
-					FText::FromString(FunctionClass->GetDisplayNameText().ToString()) );
+					FunctionClass->GetDisplayNameText() );
 			}
 			else
 			{
-				MenuSignature.Category = FText::FromString(FunctionClass->GetDisplayNameText().ToString());
+				MenuSignature.Category = FunctionClass->GetDisplayNameText();
 			}
 		}
 	}

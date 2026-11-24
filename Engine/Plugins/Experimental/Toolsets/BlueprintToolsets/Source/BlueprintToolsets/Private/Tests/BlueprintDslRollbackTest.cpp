@@ -108,6 +108,8 @@ void FBlueprintDslRollbackSpec::Define()
 
 	It(TEXT("FailedCompile"), [this]()
 	{
+		// The checked messages are the compiler's English text.
+		BlueprintDslTest::FScopedEnglishMessages English;
 		UWidgetBlueprint* Blueprint = MakeWidget(TEXT("FailedCompile"));
 		BlueprintDslTest::AddWidgetAnimation(*Blueprint, TEXT("FadeIn"));
 		// The animation event cannot be bound to a delegate, which only the compile reports, and logs as an error.

@@ -602,6 +602,8 @@ void FBlueprintDslConformanceSpec::Define()
 	// Gap 15: an output removed by hand and declared again through the text leaves another Blueprint's caller compiling.
 	It(TEXT("397188"), [this]()
 	{
+		// The checked messages are the compiler's English text.
+		BlueprintDslTest::FScopedEnglishMessages English;
 		UBlueprint& Callee = *Make(TEXT("Callee"));
 		AddOwnFunction(Callee, TEXT("DslPick"), TEXT("Test"), {}, { { TEXT("Out"), IntType() } });
 		FString Dsl;
@@ -680,6 +682,8 @@ void FBlueprintDslConformanceSpec::Define()
 	 *  the variable rather than failing somewhere else. */
 	It(TEXT("397190"), [this]()
 	{
+		// The checked messages are the compiler's English text.
+		BlueprintDslTest::FScopedEnglishMessages English;
 		UBlueprint& Blueprint = *Make(TEXT("Dangling"));
 		AddVariable(Blueprint, TEXT("DslScore"), IntType());
 		FKismetEditorUtilities::CompileBlueprint(&Blueprint);

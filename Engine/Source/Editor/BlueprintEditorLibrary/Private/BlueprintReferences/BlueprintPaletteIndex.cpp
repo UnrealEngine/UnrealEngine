@@ -925,9 +925,15 @@ namespace UE::BlueprintReferences
 		}
 		for (const Private::FPaletteEntry& Entry : Private::PaletteEntriesFor(Graph, *Blueprint))
 		{
-			const FString MenuName = Entry.MenuName.ToString();
-			if (Private::PaletteSearchKey(MenuName) == Wanted
-				|| Private::PaletteSearchKey(Entry.Category.ToString() + TEXT("|") + MenuName) == Wanted)
+			// Match the text as the palette shows it in the current language, and its source (English)
+			// text, so a caller naming an entry in English finds it in a localized editor too.
+			const auto MatchesText = [&Wanted](const FString& MenuName, const FString& Category)
+			{
+				return Private::PaletteSearchKey(MenuName) == Wanted
+					|| Private::PaletteSearchKey(Category + TEXT("|") + MenuName) == Wanted;
+			};
+			if (MatchesText(Entry.MenuName.ToString(), Entry.Category.ToString())
+				|| MatchesText(Entry.MenuName.BuildSourceString(), Entry.Category.BuildSourceString()))
 			{
 				Matches.Add(Private::ToMatch(Entry));
 			}

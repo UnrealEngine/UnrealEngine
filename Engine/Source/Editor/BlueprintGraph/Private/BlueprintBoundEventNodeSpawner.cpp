@@ -56,7 +56,7 @@ static FText BlueprintBoundEventNodeSpawnerImpl::GetDefaultMenuName(FMulticastDe
 //------------------------------------------------------------------------------
 static FText BlueprintBoundEventNodeSpawnerImpl::GetDefaultMenuCategory(FMulticastDelegateProperty const* Delegate)
 {
-	FText DelegateCategory = FText::FromString(FObjectEditorUtils::GetCategory(Delegate));
+	FText DelegateCategory = FObjectEditorUtils::GetCategoryText(Delegate);
 	if (DelegateCategory.IsEmpty())
 	{
 		DelegateCategory = FEditorCategoryUtils::GetCommonCategory(FCommonEditorCategory::Delegates);

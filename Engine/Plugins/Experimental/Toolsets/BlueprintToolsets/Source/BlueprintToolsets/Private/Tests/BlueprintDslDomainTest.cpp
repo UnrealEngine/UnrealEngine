@@ -664,6 +664,8 @@ void FBlueprintDslDomainSpec::Define()
 		It(TEXT("keys the compile diff on messages, so a graph retitle is not a new error"), [this]()
 		{
 			if (!Ready()) { return; }
+			// The expected log messages are the compiler's English text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			AddExpectedMessagePlain(TEXT("name conflicts with a native"), ELogVerbosity::Error,
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			// The conflict event copies GetOwner's return-param signature, a compiler warning.
@@ -697,6 +699,8 @@ void FBlueprintDslDomainSpec::Define()
 		It(TEXT("counts error instances, so duplicating a pre-existing error still refuses"), [this]()
 		{
 			if (!Ready()) { return; }
+			// The checks read the compiler's English message text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			AddExpectedMessagePlain(TEXT("Could not find a function named"), ELogVerbosity::Error,
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			UEdGraph* Helper = FBlueprintEditorUtils::CreateNewGraph(
