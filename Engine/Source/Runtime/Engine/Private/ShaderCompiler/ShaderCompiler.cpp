@@ -5200,6 +5200,12 @@ void VerifyGlobalShaders(EShaderPlatform Platform, const ITargetPlatform* Target
 		bErrorOnMissing = true;
 	}
 
+	if (bErrorOnMissing && !OutdatedShaderTypes && !OutdatedShaderPipelineTypes)
+	{
+		VerifyCookedGlobalShaders(Platform, PermutationFlags);
+		return;
+	}
+
 #if WITH_EDITOR
 	// All jobs, single & pipeline
 	TArray<FShaderCommonCompileJobPtr> GlobalShaderJobs;
@@ -5562,30 +5568,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 	RequestPrecachePSOs(EPSOPrecacheType::Global, GlobalPSOInitializers);
 }
 
-#include "Misc/PreLoadFile.h"
-#include "Serialization/LargeMemoryReader.h"
-static FPreLoadFile GGlobalShaderPreLoadFile(*(FString("../../../Engine") / TEXT("GlobalShaderCache-SP_") + FPlatformProperties::IniPlatformName() + TEXT(".bin")));
-
 const ITargetPlatform* GGlobalShaderTargetPlatform[SP_NumPlatforms] = { nullptr };
-
-static FString GGlobalShaderCacheOverrideDirectory;
-
-static FString GetGlobalShaderCacheOverrideFilename(EShaderPlatform Platform)
-{
-	FString DirectoryPrefix = FPaths::EngineDir() / TEXT("OverrideGlobalShaderCache-");
-
-	if (!GGlobalShaderCacheOverrideDirectory.IsEmpty())
-	{
-		DirectoryPrefix = GGlobalShaderCacheOverrideDirectory / TEXT("GlobalShaderCache-");
-	}
-
-	return DirectoryPrefix + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
-}
-
-static FString GetGlobalShaderCacheFilename(EShaderPlatform Platform)
-{
-	return FString("Engine") / TEXT("GlobalShaderCache-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
-}
 
 /** Saves the global shader map as a file for the target platform. */
 FString SaveGlobalShaderFile(EShaderPlatform Platform, FString SavePath, class ITargetPlatform* TargetPlatform)
@@ -5735,74 +5718,6 @@ bool IsGlobalShaderMapComplete(const TCHAR* TypeNameSubstring)
 	return true;
 }
 
-static bool TryLoadCookedGlobalShaderMap(EShaderPlatform Platform, FScopedSlowTask& SlowTask)
-{
-	SlowTask.EnterProgressFrame(50);
-
-	bool bLoadedFromCacheFile = false;
-
-	// Load from the override global shaders first, this allows us to hot reload in cooked / pak builds
-	TArray<uint8> GlobalShaderData;
-	const bool bAllowOverrideGlobalShaders = !WITH_EDITOR && !UE_BUILD_SHIPPING;
-	if (bAllowOverrideGlobalShaders)
-	{
-		FString OverrideGlobalShaderCacheFilename = GetGlobalShaderCacheOverrideFilename(Platform);
-		FPaths::MakeStandardFilename(OverrideGlobalShaderCacheFilename);
-
-		bool bFileExist = IFileManager::Get().FileExists(*OverrideGlobalShaderCacheFilename);
-
-		if (!bFileExist)
-		{
-			UE_LOGF(LogShaders, Display, "%ls doesn't exists", *OverrideGlobalShaderCacheFilename);
-		}
-		else
-		{
-			bLoadedFromCacheFile = FFileHelper::LoadFileToArray(GlobalShaderData, *OverrideGlobalShaderCacheFilename, FILEREAD_Silent);
-
-			if (bLoadedFromCacheFile)
-			{
-				UE_LOGF(LogShaders, Display, "%ls has been loaded successfully", *OverrideGlobalShaderCacheFilename);
-			}
-			else
-			{
-				UE_LOGF(LogShaders, Error, "%ls failed to load", *OverrideGlobalShaderCacheFilename);
-			}
-		}
-	}
-
-	// is the data already loaded?
-	int64 PreloadedSize = 0;
-	void* PreloadedData = nullptr;
-	if (!bLoadedFromCacheFile)
-	{
-		PreloadedData = GGlobalShaderPreLoadFile.TakeOwnershipOfLoadedData(&PreloadedSize);
-	}
-
-	if (PreloadedData != nullptr)
-	{
-		FLargeMemoryReader MemoryReader((uint8*)PreloadedData, PreloadedSize, ELargeMemoryReaderFlags::TakeOwnership);
-		GGlobalShaderMap[Platform]->LoadFromGlobalArchive(MemoryReader);
-		bLoadedFromCacheFile = true;
-	}
-	else
-	{
-		FString GlobalShaderCacheFilename = FPaths::GetRelativePathToRoot() / GetGlobalShaderCacheFilename(Platform);
-		FPaths::MakeStandardFilename(GlobalShaderCacheFilename);
-		if (!bLoadedFromCacheFile)
-		{
-			bLoadedFromCacheFile = FFileHelper::LoadFileToArray(GlobalShaderData, *GlobalShaderCacheFilename, FILEREAD_Silent);
-		}
-
-		if (bLoadedFromCacheFile)
-		{
-			FMemoryReader MemoryReader(GlobalShaderData);
-			GGlobalShaderMap[Platform]->LoadFromGlobalArchive(MemoryReader);
-		}
-	}
-
-	return bLoadedFromCacheFile;
-}
-
 void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bRefreshShaderMap)
 {
 	LLM_SCOPE_RENDER_RESOURCE(TEXT("GlobalShaderMap"));
@@ -5860,7 +5775,8 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 		// Try to load the global shaders from a local cache file if it exists
 		// We always try this first, even when running in the editor or if shader compiler is enabled
 		// It's always possible we'll find a cooked local cache
-		const bool bLoadedFromCacheFile = TryLoadCookedGlobalShaderMap(Platform, SlowTask);
+		SlowTask.EnterProgressFrame(50);
+		const bool bLoadedFromCacheFile = TryLoadCookedGlobalShaderMap(Platform);
 #if WITH_EDITOR
 		const bool bAllowShaderCompiling = !FPlatformProperties::RequiresCookedData() && AllowShaderCompiling();
 #else
@@ -6060,26 +5976,6 @@ void CompileGlobalShaderMap(bool bRefreshShaderMap)
 	CompileGlobalShaderMap(GMaxRHIFeatureLevel, bRefreshShaderMap);
 }
 
-void ShutdownGlobalShaderMap()
-{
-	// handle edge case where we get a shutdown before fully initialized (the globals used below are not in a valid state)
-	if (!GIsRHIInitialized)
-	{
-		return;
-	}
-
-	// at the point this function is called (during the shutdown process) we do not expect any outstanding work that could potentially be still referencing
-	// global shaders, so we are not deferring the deletion (via GGlobalShaderMap_DeferredDeleteCopy) like we do during the shader recompilation.
-	EShaderPlatform Platform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
-	if (GGlobalShaderMap[Platform] != nullptr)
-	{
-		GGlobalShaderMap[Platform]->ReleaseAllSections();
-
-		delete GGlobalShaderMap[Platform];
-		GGlobalShaderMap[Platform] = nullptr;
-	}
-}
-
 void ReloadGlobalShaders()
 {
 	UE_LOGF(LogShaders, Display, "Reloading global shaders...");
@@ -6111,23 +6007,6 @@ static FAutoConsoleCommand CCmdReloadGlobalShaders = FAutoConsoleCommand(
 	TEXT("Reloads the global shaders file"),
 	FConsoleCommandDelegate::CreateStatic(ReloadGlobalShaders)
 );
-
-void SetGlobalShaderCacheOverrideDirectory(const TArray<FString>& Args)
-{
-	if (Args.Num() == 0)
-	{
-		UE_LOGF(LogShaders, Error, "Failed to set GGlobalShaderCacheOverrideDirectory without any arguments");
-		return; 
-	}
-	
-	GGlobalShaderCacheOverrideDirectory = Args[0];
-	UE_LOGF(LogShaders, Log, "GGlobalShaderCacheOverrideDirectory = %ls", *GGlobalShaderCacheOverrideDirectory);
-}
-
-static FAutoConsoleCommand CCmdSetGlobalShaderCacheOverrideDirectory = FAutoConsoleCommand(
-	TEXT("SetGlobalShaderCacheOverrideDirectory"),
-	TEXT("Set the directory to read the override global shader map file from."),
-	FConsoleCommandWithArgsDelegate::CreateStatic(SetGlobalShaderCacheOverrideDirectory));
 
 bool RecompileChangedShadersForPlatform(const FString& PlatformName)
 {

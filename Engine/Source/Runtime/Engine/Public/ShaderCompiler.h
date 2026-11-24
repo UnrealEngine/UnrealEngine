@@ -21,6 +21,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "RHIDefinitions.h"
 #include "GBufferInfo.h"
+#include "GlobalShaderCache.h"
 #include "ShaderMaterial.h"
 #include "Math/Interval.h"
 #include "Misc/ScopeRWLock.h"
@@ -1802,7 +1803,6 @@ extern ENGINE_API void CompileGlobalShaderMap(bool bRefreshShaderMap=false);
 extern ENGINE_API void CompileGlobalShaderMap(ERHIFeatureLevel::Type InFeatureLevel, bool bRefreshShaderMap=false);
 extern ENGINE_API void CompileGlobalShaderMap(EShaderPlatform Platform, bool bRefreshShaderMap = false);
 extern ENGINE_API void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, bool bRefreshShaderMap);
-extern ENGINE_API void ShutdownGlobalShaderMap();
 
 extern ENGINE_API const FGuid& GetGlobalShaderMapDDCGuid();
 extern ENGINE_API const FGuid& GetMaterialShaderMapDDCGuid();
