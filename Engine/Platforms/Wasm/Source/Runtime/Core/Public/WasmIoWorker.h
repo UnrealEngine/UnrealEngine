@@ -12,14 +12,24 @@ namespace UE::WasmIoWorker
 	CORE_API bool Start();
 
 	/**
-	 * Starts NumRanges HTTP range fetches on the IO worker and returns. Ranges and Dests are GenericPlatformIoDispatcher.cpp's
-	 * FRange and FDest arrays; each range's result (1 read, -1 failed) goes to Results, and the last to settle sets *State to 1
-	 * and wakes its waiter. 20 s after this call the worker fails the ranges still open and sets *State to 2 instead.
-	 * Before each access to the batch's memory (Ranges, Dests, the URLs, Results, State or the destinations) the worker checks that
-	 * *Generation is still Expected, and stops once it moved on. The check is not a lock: a caller that moves the generation on and
-	 * frees the batch must do so only well after the worker's own 20 s deadline. False if the worker is not running
+	 * Starts NumRanges HTTP range fetches on the IO worker and returns. Ranges and Dests are WasmPlatformIoDispatcher.cpp's
+	 * FRange and FDest arrays; each range's result (1 read, -1 failed: read it from the file) goes to Results, and the last to
+	 * settle sets *State to 1 and wakes its waiter. Every range settles: when none of the batch's open ranges has received a byte
+	 * for StallMs, or the batch has been open for MaxBatchMs, its open ranges settle as failed at once and their fetches are
+	 * aborted; the batch's other ranges keep their result. The arrays, the URL texts, Results, State and the destinations are lent
+	 * to the worker until *State is 1, and only then may the caller free or reuse them; the worker touches none of them after that
+	 * (an answer for a range that already settled writes nothing). False if the batch was not posted (NumRanges is not positive,
+	 * the worker did not start, or the post failed): nothing is then written
 	 */
-	CORE_API bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, const int32* Generation, int32 Expected);
+	CORE_API bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, double StallMs, double MaxBatchMs);
+
+	/**
+	 * For a thread that waits on the IO worker, about once a second: false once the worker's heartbeat has not moved for 10 s while
+	 * the page was visible and this thread kept looking (a worker the browser killed, or one stuck in a loop). The first thread to
+	 * find that logs an error and shows the page's stop card ('ue-error' kind abort); every file read waits on the worker, so
+	 * there is nothing to fall back to. True while it beats, and before the worker started
+	 */
+	CORE_API bool CheckWorkerAlive();
 
 	/**
 	 * Reads [Offset, Offset + Length) of the file at Url into Dest through the worker's chunk cache, blocking; bytes read or -errno.

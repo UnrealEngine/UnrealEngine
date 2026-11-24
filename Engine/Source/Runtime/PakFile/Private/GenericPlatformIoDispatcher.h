@@ -52,7 +52,19 @@ public:
 	{
 		EventQueue.ServiceWait();
 	}
-private:
+protected:
+	/**
+	 * Lets a derived implementation read NextRequest its own way (with the requests it pops from RequestQueue). Returns true when it
+	 * took NextRequest: it then completes NextRequest and every request it popped. AcquiredBuffer is NextRequest's buffer. False
+	 * (the default): StartRequests reads NextRequest from its file.
+	 */
+	virtual bool StartCustomReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* NextRequest)
+	{
+		return false;
+	}
+	/** Reads Request (its Buffer set) from its container file, retrying a failed seek or read, and stores it in the block cache. The caller reports its start to Stats */
+	void ReadFromFile(FFileIoStoreReadRequest* Request);
+
 	const FWakeUpIoDispatcherThreadDelegate* WakeUpDispatcherThreadDelegate = nullptr;
 	FGenericFileIoStoreEventQueue EventQueue;
 	FFileIoStoreBufferAllocator* BufferAllocator = nullptr;
@@ -62,13 +74,6 @@ private:
 
 	FCriticalSection CompletedRequestsCritical;
 	FFileIoStoreReadRequestList CompletedRequests;
-#if PLATFORM_WASM
-	// Container reads as concurrent HTTP range fetches (GenericPlatformIoDispatcher.cpp)
-	bool StartRangeReads(FFileIoStoreRequestQueue& RequestQueue, FFileIoStoreReadRequest* FirstRequest);
-	void ReadFromFile(FFileIoStoreReadRequest* Request);
-	FCriticalSection RangeUrlsCritical;
-	TMap<uint64, FString> RangeUrls;    // container file handle -> its absolute URL, for the handles read by range fetches
-#endif
 #if COUNTERSTRACE_ENABLED
 	uint64 PreviousFileHandle = 0;
 #endif
