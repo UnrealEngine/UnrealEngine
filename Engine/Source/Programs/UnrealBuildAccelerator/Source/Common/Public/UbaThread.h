@@ -32,6 +32,7 @@ namespace uba
 
 		#if !PLATFORM_WINDOWS
 		ManualResetEvent m_finished;
+		Atomic<AutoResetEvent*> m_wakeupEvent = nullptr; // Set by the thread when it finishes. Must outlive the thread.
 		#endif
 
 		#if UBA_TRACK_THREADS

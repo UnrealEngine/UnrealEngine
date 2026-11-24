@@ -722,9 +722,13 @@ namespace uba
 			auto& conn = *(Connection*)context;
 			auto worker = (Worker*)bodyContext;
 
+			// A popped worker is always signaled, also when there is no message to dispatch,
+			// since DoAdditionalWork waits for the signal once it sees its worker popped.
+			// Without a connection the worker just makes itself available again.
 			if (recvError)
 			{
-				conn.m_server.PushWorker(worker);
+				worker->m_context->connection = nullptr;
+				worker->m_context->workAvailable.Set();
 				return false;
 			}
 
@@ -736,7 +740,8 @@ namespace uba
 			// we just cancelled.
 			if (conn.m_shouldDisconnect)
 			{
-				conn.m_server.PushWorker(worker);
+				worker->m_context->connection = nullptr;
+				worker->m_context->workAvailable.Set();
 				return true;
 			}
 

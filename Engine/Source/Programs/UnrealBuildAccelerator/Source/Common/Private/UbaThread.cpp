@@ -204,7 +204,9 @@ namespace uba
 				auto& t = *(Thread*)p;
 				int res = t.m_func();
 				t.m_finished.Set();
-				
+				if (AutoResetEvent* wakeupEvent = t.m_wakeupEvent.exchange(nullptr))
+					wakeupEvent->Set();
+
 				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
 				pthread_setcancelstate(old, NULL);
 				#endif
@@ -273,6 +275,15 @@ namespace uba
 		}
 		removeThread();
 #else
+		if (wakeupEvent)
+		{
+			// Both sides exchange. Either the thread sees the event and sets it or the finished check below sees the thread done.
+			m_wakeupEvent.exchange(wakeupEvent);
+			if (!m_finished.IsSet(0))
+				wakeupEvent->IsSet(milliseconds);
+			m_wakeupEvent = nullptr;
+			milliseconds = 0;
+		}
 		if (!m_finished.IsSet(milliseconds))
 			return false;
 		removeThread();

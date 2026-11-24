@@ -1315,8 +1315,8 @@ namespace uba
 					activeProxyPort = proxyPort;
 					storageProxy = newProxy;
 					proxyNetworkServer = proxyServer;
-					wakeupSessionWait.Set();
 					targetConnectionCount = maxConnectionCount;
+					wakeupSessionWait.Set();
 					return true;
 				};
 
