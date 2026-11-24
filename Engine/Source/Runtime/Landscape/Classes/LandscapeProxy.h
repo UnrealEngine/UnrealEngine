@@ -1058,7 +1058,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	virtual bool IsLevelBoundsRelevant() const override { return true; }
 
-	virtual void PostInitProperties() override;
 	virtual void FinishDestroy() override;
 
 #if WITH_EDITOR
@@ -1219,6 +1218,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void OnFeatureLevelChanged(ERHIFeatureLevel::Type NewFeatureLevel);
 
 	/** Handle so we can unregister the delegate */
+	UE_DEPRECATED(6.0, "Moved to ULandscapeSubsystem")
 	FDelegateHandle FeatureLevelChangedDelegateHandle;
 
 	FGuid GetNaniteContentId() const;

@@ -616,7 +616,7 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 			TArray<FVector> CameraLocations;
 			GetCameraLocationsForFrame(CameraLocations, CurrentShot, CameraSettingNode->bRenderAllCameras);
 
-			LandscapeSubsystem->RegenerateGrass(bFlushGrass, bInForceSync, MakeArrayView(CameraLocations));
+			LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = bFlushGrass, .bForceSync = bInForceSync, .OptionalCameraLocations = MoveTemp(CameraLocations) });
 		}
 	}
 }
