@@ -39,13 +39,6 @@ enum class EEaseCurveToolMode : uint8
 	SingleKeyEdit
 };
 
-enum class EEaseCurveToolOperation : uint8
-{
-	InOut,
-	In,
-	Out
-};
-
 /** The places a tool can be shown. Each one is handed its own widget, because a widget can sit under
  * only one parent. */
 enum class EEaseCurveToolHost : uint8
@@ -149,6 +142,15 @@ public:
 	bool CanApplyQuickEaseToSequencerKeySelections() const;
 	void ApplyQuickEaseToSequencerKeySelections(const EEaseCurveToolOperation InOperation = EEaseCurveToolOperation::InOut);
 
+	/** The keys selected right now, read from the Sequencer rather than from the cache a tick fills */
+	FEaseCurveKeySelection ReadKeySelection() const;
+
+	/** Eases the keys of InSelection, which the caller read and checked, with InTangents, then shows the eased
+	 * keys on the graph and widgets
+	 * @return False when no float or double key in InSelection has a key after it to ease to, in which case nothing changes */
+	bool ApplyTangentsToKeySelection(const FEaseCurveKeySelection& InSelection
+		, const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation);
+
 	/** Updates the ease curve graph view based on the active sequencer or curve editor key selection. */
 	void UpdateEaseCurveFromKeySelections();
 
@@ -220,7 +222,19 @@ protected:
 	 */
 	void SetEaseCurveTangents_Internal(const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation, const bool bInBroadcastUpdate) const;
 
+	/** The transacted body of SetEaseCurveTangents, run whether or not the graph already shows InTangents. The caller has
+	 * checked that the ease curve object is live. */
+	void SetEaseCurveTangentsTransacted(const FEaseCurveTangents& InTangents
+		, const EEaseCurveToolOperation InOperation
+		, const bool bInBroadcastUpdate
+		, const bool bInSetSequencerTangents
+		, const FText& InTransactionText);
+
 	void UpdateEaseCurveFromKeyCache();
+
+	/** Draws the interpolation the cached keys play, a step for constant keys and a line for linear ones, with InTangents as
+	 * the ease when they play cubic */
+	void ShowPlayedInterpMode(const FEaseCurveTangents& InTangents);
 
 	TWeakPtr<ISequencer> SequencerWeak;
 
