@@ -27,15 +27,15 @@ struct FMobileHZBDepthDecision
 	bool RequiresStoredDepth() const { return ShouldRenderHZB(); }
 };
 
-/** How passes after the mobile base pass may read the GBuffer. */
-enum class EMobileGBufferAccess : uint8
+/** How the frame stores the mobile GBuffer, which decides what passes after the base pass can read. */
+enum class EMobileGBufferStorage : uint8
 {
 	/** No GBuffer (mobile forward). */
 	None,
 	/** Memoryless GBuffer, only readable inside the single pass (framebuffer fetch or subpass input). */
 	TileLocal,
 	/** Stored GBuffer, sampleable by later passes. */
-	Sampled,
+	Stored,
 };
 
 /** The mobile GBuffer is stored instead of memoryless (FSceneTexturesConfig::SetupMobileGBufferFlags). Deferred only. */
@@ -44,9 +44,9 @@ inline bool ShouldStoreMobileGBuffer(bool bDeferredShading, bool bRequiresMultiP
 	return bDeferredShading && (bRequiresMultiPass || bIsDumpingFrame || bRequireSeparateViewPass);
 }
 
-inline EMobileGBufferAccess GetMobileGBufferAccess(bool bDeferredShading, bool bStoreGBuffer)
+inline EMobileGBufferStorage GetMobileGBufferStorage(bool bDeferredShading, bool bStoreGBuffer)
 {
-	return !bDeferredShading ? EMobileGBufferAccess::None : (bStoreGBuffer ? EMobileGBufferAccess::Sampled : EMobileGBufferAccess::TileLocal);
+	return !bDeferredShading ? EMobileGBufferStorage::None : (bStoreGBuffer ? EMobileGBufferStorage::Stored : EMobileGBufferStorage::TileLocal);
 }
 
 /**
@@ -86,8 +86,8 @@ struct FMobileFrameConfiguration
 	bool bEnableDistanceFieldAO;
 	/** The GBuffer is stored instead of memoryless (ShouldStoreMobileGBuffer). */
 	bool bStoreGBuffer;
-	/** GBuffer access after the base pass, from bDeferredShading and bStoreGBuffer. */
-	EMobileGBufferAccess GBufferAccess;
+	/** GBuffer storage, from bDeferredShading and bStoreGBuffer. */
+	EMobileGBufferStorage GBufferStorage;
 	/** Mobile AO runs before the main color pass (ShouldRenderMobileAmbientOcclusionBeforeMainPass). */
 	bool bAmbientOcclusionBeforeMainPass;
 };

@@ -890,7 +890,7 @@ void FMobileSceneRenderer::InitViews(
 	FrameConfiguration.Set(&FMobileFrameConfiguration::bKeepDepthContent, bKeepDepthContent);
 	FrameConfiguration.Set(&FMobileFrameConfiguration::bEnableDistanceFieldAO, bEnableDistanceFieldAO);
 	FrameConfiguration.Set(&FMobileFrameConfiguration::bStoreGBuffer, bStoreGBuffer);
-	FrameConfiguration.Set(&FMobileFrameConfiguration::GBufferAccess, GetMobileGBufferAccess(bDeferredShading, bStoreGBuffer));
+	FrameConfiguration.Set(&FMobileFrameConfiguration::GBufferStorage, GetMobileGBufferStorage(bDeferredShading, bStoreGBuffer));
 	FrameConfiguration.Set(&FMobileFrameConfiguration::bAmbientOcclusionBeforeMainPass, ShouldRenderMobileAmbientOcclusionBeforeMainPass(bIsFullDepthPrepassEnabled, bDeferredShading, bRequiresMultiPass, MobileSSAOUsesCompute()));
 	FrameConfiguration.Commit();
 	
