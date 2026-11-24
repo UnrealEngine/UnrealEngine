@@ -21,18 +21,9 @@
 		{ \
 			alignas(FTypeLayoutDesc) static uint8 TypeBuffer[sizeof(FTypeLayoutDesc)] = { 0 }; \
 			FTypeLayoutDesc& TypeDesc = *(FTypeLayoutDesc*)TypeBuffer; \
-			TypeDesc.Name = TEXT(#T); \
-			TypeDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImage; \
-			TypeDesc.UnfrozenCopyFunc = &Freeze::DefaultUnfrozenCopy; \
-			TypeDesc.AppendHashFunc = &Freeze::DefaultAppendHash; \
-			TypeDesc.GetTargetAlignmentFunc = &Freeze::DefaultGetTargetAlignment; \
-			TypeDesc.ToStringFunc = &Freeze::DefaultToString; \
-			TypeDesc.DestroyFunc = &InternalDestroy; \
-			TypeDesc.Size = sizeof(UE_REMOVE_OPTIONAL_PARENS(T)); \
-			TypeDesc.Alignment = alignof(UE_REMOVE_OPTIONAL_PARENS(T)); \
-			TypeDesc.Interface = InterfaceType; \
-			TypeDesc.SizeFromFields = ~0u; \
-			TypeDesc.GetDefaultObjectFunc = &TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), InterfaceType>::Do; \
+			Freeze::InitializeTypeLayout(TypeDesc, TEXT(#T), &Freeze::DefaultWriteMemoryImage, &InternalDestroy, \
+				&TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), InterfaceType>::Do, \
+				sizeof(UE_REMOVE_OPTIONAL_PARENS(T)), alignof(UE_REMOVE_OPTIONAL_PARENS(T)), InterfaceType); \
 			InternalLinkType<1>::Initialize(TypeDesc); \
 			InternalInitializeBases<UE_REMOVE_OPTIONAL_PARENS(T)>(TypeDesc); \
 			FTypeLayoutDesc::Initialize(TypeDesc); \

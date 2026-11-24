@@ -2229,6 +2229,57 @@ const FTypeLayoutDesc* FMemoryUnfreezeContent::GetDerivedTypeDesc(const FTypeLay
 	return nullptr;
 }
 
+FORCENOINLINE void Freeze::InitializeTypeLayout(FTypeLayoutDesc& TypeDesc, const TCHAR* Name, FTypeLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc,
+	FTypeLayoutDesc::FDestroyFunc* DestroyFunc, FTypeLayoutDesc::FGetDefaultFunc* GetDefaultObjectFunc, uint32 Size, uint32 Alignment, ETypeLayoutInterface::Type Interface)
+{
+	TypeDesc.Name = Name;
+	TypeDesc.WriteFrozenMemoryImageFunc = WriteFrozenMemoryImageFunc;
+	TypeDesc.UnfrozenCopyFunc = &DefaultUnfrozenCopy;
+	TypeDesc.AppendHashFunc = &DefaultAppendHash;
+	TypeDesc.GetTargetAlignmentFunc = &DefaultGetTargetAlignment;
+	TypeDesc.ToStringFunc = &DefaultToString;
+	TypeDesc.DestroyFunc = DestroyFunc;
+	TypeDesc.Size = Size;
+	TypeDesc.Alignment = Alignment;
+	TypeDesc.Interface = Interface;
+	TypeDesc.SizeFromFields = ~0u;
+	TypeDesc.GetDefaultObjectFunc = GetDefaultObjectFunc;
+}
+
+FORCENOINLINE void Freeze::InitializeBaseLayout(FTypeLayoutDesc& TypeDesc, FFieldLayoutDesc& FieldDesc, const FTypeLayoutDesc& BaseTypeDesc,
+	FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc, uint32 Offset)
+{
+	FieldDesc.Name = TEXT("BASE");
+	FieldDesc.UFieldNameLength = 4;
+	FieldDesc.Type = &BaseTypeDesc;
+	FieldDesc.WriteFrozenMemoryImageFunc = WriteFrozenMemoryImageFunc;
+	FieldDesc.Offset = Offset;
+	FieldDesc.NumArray = 1u;
+	FieldDesc.Next = TypeDesc.Fields;
+	TypeDesc.Fields = &FieldDesc;
+	++TypeDesc.NumBases;
+
+	if (ETypeLayoutInterface::HasVTable(BaseTypeDesc.Interface))
+	{
+		++TypeDesc.NumVirtualBases;
+	}
+}
+
+FORCENOINLINE void Freeze::InitializeFieldLayout(FTypeLayoutDesc& TypeDesc, FFieldLayoutDesc& FieldDesc, const TCHAR* Name, const FTypeLayoutDesc& FieldTypeDesc,
+	FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc, uint32 Offset, uint32 NumArray, EFieldLayoutFlags::Type Flags, uint8 BitFieldSize)
+{
+	FieldDesc.Name = Name;
+	FieldDesc.UFieldNameLength = FindFieldNameLength(Name);
+	FieldDesc.Type = &FieldTypeDesc;
+	FieldDesc.WriteFrozenMemoryImageFunc = WriteFrozenMemoryImageFunc;
+	FieldDesc.Offset = Offset;
+	FieldDesc.NumArray = NumArray;
+	FieldDesc.Flags = Flags;
+	FieldDesc.BitFieldSize = BitFieldSize;
+	FieldDesc.Next = TypeDesc.Fields;
+	TypeDesc.Fields = &FieldDesc;
+}
+
 // Finds the length of the field name, omitting any _DEPRECATED suffix
 uint8 Freeze::FindFieldNameLength(const TCHAR* Name)
 {

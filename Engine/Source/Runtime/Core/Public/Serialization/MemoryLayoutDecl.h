@@ -252,6 +252,14 @@ namespace Freeze
 	CORE_API void IntrinsicWriteMemoryImage(FMemoryImageWriter& Writer, const void* Object, uint32 Size);
 	CORE_API void IntrinsicWriteMemoryImage(FMemoryImageWriter& Writer, void*, const FTypeLayoutDesc&);
 
+	// Shared bodies of the layout macros, which expand once per type, base and field.
+	CORE_API void InitializeTypeLayout(FTypeLayoutDesc& TypeDesc, const TCHAR* Name, FTypeLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc,
+		FTypeLayoutDesc::FDestroyFunc* DestroyFunc, FTypeLayoutDesc::FGetDefaultFunc* GetDefaultObjectFunc, uint32 Size, uint32 Alignment, ETypeLayoutInterface::Type Interface);
+	CORE_API void InitializeBaseLayout(FTypeLayoutDesc& TypeDesc, FFieldLayoutDesc& FieldDesc, const FTypeLayoutDesc& BaseTypeDesc,
+		FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc, uint32 Offset);
+	CORE_API void InitializeFieldLayout(FTypeLayoutDesc& TypeDesc, FFieldLayoutDesc& FieldDesc, const TCHAR* Name, const FTypeLayoutDesc& FieldTypeDesc,
+		FFieldLayoutDesc::FWriteFrozenMemoryImageFunc* WriteFrozenMemoryImageFunc, uint32 Offset, uint32 NumArray, EFieldLayoutFlags::Type Flags, uint8 BitFieldSize);
+
 	// Override for types that need access to a PointerTable in order to destroy frozen data
 	// WARNING! Frozen data may have deduplicated portions, so it's possible that a given object may have multiple references
 	// Any attempt to cleanup/destroy frozen data must take care to safely allow DestroyObject to be called multiple times on the same frozen object
@@ -335,17 +343,8 @@ template<typename T, typename BaseType>
 static void InternalInitializeBaseHelper(FTypeLayoutDesc& TypeDesc)
 {
 	alignas(FFieldLayoutDesc) static uint8 FieldBuffer[sizeof(FFieldLayoutDesc)] = { 0 };
-	FFieldLayoutDesc& FieldDesc = *(FFieldLayoutDesc*)FieldBuffer;
-	FieldDesc.Name = TEXT("BASE");
-	FieldDesc.UFieldNameLength = 4;
-	FieldDesc.Type = &StaticGetTypeLayoutDesc<BaseType>();
-	FieldDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImageField;
-	FieldDesc.Offset = GetBaseOffset<T, BaseType>();
-	FieldDesc.NumArray = 1u;
-	FieldDesc.Next = TypeDesc.Fields;
-	TypeDesc.Fields = &FieldDesc;
-	++TypeDesc.NumBases;
-	if (ETypeLayoutInterface::HasVTable(FieldDesc.Type->Interface)) ++TypeDesc.NumVirtualBases;
+	Freeze::InitializeBaseLayout(TypeDesc, *(FFieldLayoutDesc*)FieldBuffer, StaticGetTypeLayoutDesc<BaseType>(),
+		&Freeze::DefaultWriteMemoryImageField, GetBaseOffset<T, BaseType>());
 }
 
 template<typename T>
@@ -395,17 +394,8 @@ namespace Freeze
 		static void Initialize(FTypeLayoutDesc& TypeDesc) { \
 			InternalLinkType<Counter - CounterBase + 1>::Initialize(TypeDesc); \
 			alignas(FFieldLayoutDesc) static uint8 FieldBuffer[sizeof(FFieldLayoutDesc)] = { 0 }; \
-			FFieldLayoutDesc& FieldDesc = *(FFieldLayoutDesc*)FieldBuffer; \
-			FieldDesc.Name = TEXT(#InName); \
-			FieldDesc.UFieldNameLength = Freeze::FindFieldNameLength(FieldDesc.Name); \
-			FieldDesc.Type = &StaticGetTypeLayoutDesc<UE_REMOVE_OPTIONAL_PARENS(T)>(); \
-			FieldDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImageField; \
-			FieldDesc.Offset = InOffset; \
-			FieldDesc.NumArray = InNumArray; \
-			FieldDesc.Flags = InFlags; \
-			FieldDesc.BitFieldSize = InBitFieldSize; \
-			FieldDesc.Next = TypeDesc.Fields; \
-			TypeDesc.Fields = &FieldDesc; \
+			Freeze::InitializeFieldLayout(TypeDesc, *(FFieldLayoutDesc*)FieldBuffer, TEXT(#InName), StaticGetTypeLayoutDesc<UE_REMOVE_OPTIONAL_PARENS(T)>(), \
+				&Freeze::DefaultWriteMemoryImageField, InOffset, InNumArray, InFlags, InBitFieldSize); \
 		} \
 	}; \
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -420,16 +410,8 @@ namespace Freeze
 		static void Initialize(FTypeLayoutDesc& TypeDesc) { \
 			InternalLinkType<Counter - CounterBase + 1>::Initialize(TypeDesc); \
 			alignas(FFieldLayoutDesc) static uint8 FieldBuffer[sizeof(FFieldLayoutDesc)] = { 0 }; \
-			FFieldLayoutDesc& FieldDesc = *(FFieldLayoutDesc*)FieldBuffer; \
-			FieldDesc.Name = TEXT(#InName); \
-			FieldDesc.UFieldNameLength = Freeze::FindFieldNameLength(FieldDesc.Name); \
-			FieldDesc.Type = &StaticGetTypeLayoutDesc<UE_REMOVE_OPTIONAL_PARENS(T)>(); \
-			FieldDesc.WriteFrozenMemoryImageFunc = &CallWriteFrozenField; \
-			FieldDesc.Offset = STRUCT_OFFSET(DerivedType, InName); \
-			FieldDesc.NumArray = 1u; \
-			FieldDesc.Flags = EFieldLayoutFlags::None; \
-			FieldDesc.Next = TypeDesc.Fields; \
-			TypeDesc.Fields = &FieldDesc; \
+			Freeze::InitializeFieldLayout(TypeDesc, *(FFieldLayoutDesc*)FieldBuffer, TEXT(#InName), StaticGetTypeLayoutDesc<UE_REMOVE_OPTIONAL_PARENS(T)>(), \
+				&CallWriteFrozenField, STRUCT_OFFSET(DerivedType, InName), 1u, EFieldLayoutFlags::None, 0); \
 		} \
 	}; \
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -523,18 +505,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{ \
 			alignas(FTypeLayoutDesc) static uint8 TypeBuffer[sizeof(FTypeLayoutDesc)] = { 0 }; \
 			FTypeLayoutDesc& TypeDesc = *(FTypeLayoutDesc*)TypeBuffer; \
-			TypeDesc.Name = TEXT(#T); \
-			TypeDesc.WriteFrozenMemoryImageFunc = &Freeze::DefaultWriteMemoryImage; \
-			TypeDesc.UnfrozenCopyFunc = &Freeze::DefaultUnfrozenCopy; \
-			TypeDesc.AppendHashFunc = &Freeze::DefaultAppendHash; \
-			TypeDesc.GetTargetAlignmentFunc = &Freeze::DefaultGetTargetAlignment; \
-			TypeDesc.ToStringFunc = &Freeze::DefaultToString; \
-			TypeDesc.DestroyFunc = &InternalDestroy; \
-			TypeDesc.Size = sizeof(UE_REMOVE_OPTIONAL_PARENS(T)); \
-			TypeDesc.Alignment = alignof(UE_REMOVE_OPTIONAL_PARENS(T)); \
-			TypeDesc.Interface = INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface); \
-			TypeDesc.SizeFromFields = ~0u; \
-			TypeDesc.GetDefaultObjectFunc = &TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface)>::Do; \
+			Freeze::InitializeTypeLayout(TypeDesc, TEXT(#T), &Freeze::DefaultWriteMemoryImage, &InternalDestroy, \
+				&TGetDefaultObjectHelper<UE_REMOVE_OPTIONAL_PARENS(T), INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface)>::Do, \
+				sizeof(UE_REMOVE_OPTIONAL_PARENS(T)), alignof(UE_REMOVE_OPTIONAL_PARENS(T)), INTERNAL_LAYOUT_INTERFACE_TYPE(InInterface)); \
 			InternalLinkType<1>::Initialize(TypeDesc); \
 			InternalInitializeBases<UE_REMOVE_OPTIONAL_PARENS(T)>(TypeDesc); \
 			FTypeLayoutDesc::Initialize(TypeDesc); \
