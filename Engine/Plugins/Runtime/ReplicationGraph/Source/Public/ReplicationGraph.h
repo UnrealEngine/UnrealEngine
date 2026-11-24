@@ -642,8 +642,20 @@ public:
 
 	void ForceRebuild() { bNeedsRebuild = true; }
 
-	// Marks a class as preventing spatial rebuilds when an instance leaves the grid
-	void AddToClassRebuildDenyList(UClass* Class) { ClassRebuildDenyList.Set(Class, true); }
+	/** Marks a class as preventing spatial rebuilds when an instance leaves the grid */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API void AddToClassRebuildDenyList(UClass* Class);
+
+	/** Static actors of Class that were clamped to the grid edge stay in their cells until the grid next rebuilds. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API void RemoveFromClassRebuildDenyList(UClass* Class);
+
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UClass*> GetClassRebuildDenyList() const;
+
+	/** True if Class or one of its super classes is in the deny list. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API bool IsClassInRebuildDenyList(UClass* Class) const;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TArray<FString> DebugActorNames;
@@ -677,8 +689,9 @@ private:
 	UPROPERTY(meta = (PythonReadOnly))
 	FBox GridBounds;
 
-	// Classmap of actor classes which CANNOT force a rebuild of the spatialization tree. They will be clamped instead. E.g, projectiles.
-	TClassMap<bool> ClassRebuildDenyList;
+	// Actor classes which CANNOT force a rebuild of the spatialization tree. They will be clamped instead. E.g, projectiles.
+	// Weak so that listed Blueprint classes can still be unloaded.
+	TArray<TWeakObjectPtr<UClass>> ClassRebuildDenyList;
 	
 	struct FActorCellInfo
 	{
@@ -801,15 +814,23 @@ public:
 	UE_API virtual void PrepareForReplication() override;
 	UE_API virtual void GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params) override;
 
+	/** Takes effect from the next PrepareForReplication. Class cull distances still apply. */
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
 	UE_API void AddAlwaysRelevantClass(UClass* Class);
+
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API void RemoveAlwaysRelevantClass(UClass* Class);
+
+	UFUNCTION(meta = (PythonCallable), Category = "Replication Graph")
+	UE_API TArray<UClass*> GetAlwaysRelevantClasses() const;
 
 protected:
 
 	UPROPERTY()
 	TObjectPtr<UReplicationGraphNode> ChildNode = nullptr;
 
-	// Explicit list of classes that are always relevant. This 
-	TArray<UClass*>	AlwaysRelevantClasses;
+	// Explicit list of classes that are always relevant. Weak so that listed Blueprint classes can still be unloaded.
+	TArray<TWeakObjectPtr<UClass>> AlwaysRelevantClasses;
 };
 
 // -----------------------------------

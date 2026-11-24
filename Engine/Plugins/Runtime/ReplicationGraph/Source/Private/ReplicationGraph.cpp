@@ -6174,7 +6174,7 @@ bool UReplicationGraphNode_GridSpatialization2D::WillActorLocationGrowSpatialBou
 void UReplicationGraphNode_GridSpatialization2D::HandleActorOutOfSpatialBounds(AActor* Actor, const FVector& Location3D, const bool bStaticActor)
 {
 	// Don't rebuild spatialization for denied actors. They will just get clamped to the grid.
-	if (ClassRebuildDenyList.Get(Actor->GetClass()) != nullptr)
+	if (IsClassInRebuildDenyList(Actor->GetClass()))
 	{
 		return;
 	}
@@ -6195,6 +6195,72 @@ void UReplicationGraphNode_GridSpatialization2D::HandleActorOutOfSpatialBounds(A
 	{
 		UE_LOGF(LogReplicationGraph, Warning, "Spatialization Rebuild caused by: %ls at %ls. New Bias: %ls. IsStatic: %d", *Actor->GetPathName(), *Location3D.ToString(), *SpatialBias.ToString(), (int32)bStaticActor);
 	}
+}
+
+namespace UE::ReplicationGraph::Private
+{
+
+TArray<UClass*> GetLiveClasses(const TArray<TWeakObjectPtr<UClass>>& Classes)
+{
+	TArray<UClass*> LiveClasses;
+	LiveClasses.Reserve(Classes.Num());
+	for (const TWeakObjectPtr<UClass>& WeakClass : Classes)
+	{
+		if (UClass* Class = WeakClass.Get())
+		{
+			LiveClasses.Add(Class);
+		}
+	}
+	return LiveClasses;
+}
+
+/** Removes Class and any entries whose class is gone. Returns true if Class was in the list. */
+bool RemoveClassAndStaleEntries(TArray<TWeakObjectPtr<UClass>>& Classes, const UClass* Class)
+{
+	bool bFound = false;
+	Classes.RemoveAll([Class, &bFound](const TWeakObjectPtr<UClass>& WeakClass)
+	{
+		const UClass* ListedClass = WeakClass.Get();
+		const bool bMatches = Class && ListedClass == Class;
+		bFound |= bMatches;
+		return bMatches || !ListedClass;
+	});
+	return bFound;
+}
+
+} // end namespace UE::ReplicationGraph::Private
+
+void UReplicationGraphNode_GridSpatialization2D::AddToClassRebuildDenyList(UClass* Class)
+{
+	if (!Class || !Class->IsChildOf<AActor>())
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Class must be an actor class."));
+		return;
+	}
+
+	ClassRebuildDenyList.AddUnique(Class);
+}
+
+void UReplicationGraphNode_GridSpatialization2D::RemoveFromClassRebuildDenyList(UClass* Class)
+{
+	if (!UE::ReplicationGraph::Private::RemoveClassAndStaleEntries(ClassRebuildDenyList, Class))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in the class rebuild deny list."), *GetNameSafe(Class)));
+	}
+}
+
+TArray<UClass*> UReplicationGraphNode_GridSpatialization2D::GetClassRebuildDenyList() const
+{
+	return UE::ReplicationGraph::Private::GetLiveClasses(ClassRebuildDenyList);
+}
+
+bool UReplicationGraphNode_GridSpatialization2D::IsClassInRebuildDenyList(UClass* Class) const
+{
+	return Class && ClassRebuildDenyList.ContainsByPredicate([Class](const TWeakObjectPtr<UClass>& WeakDeniedClass)
+	{
+		const UClass* DeniedClass = WeakDeniedClass.Get();
+		return DeniedClass && Class->IsChildOf(DeniedClass);
+	});
 }
 
 int32 CVar_RepGraph_Spatial_PauseDynamic = 0;
@@ -6927,8 +6993,15 @@ void UReplicationGraphNode_AlwaysRelevant::PrepareForReplication()
 	}
 
 	ChildNode->NotifyResetAllNetworkActors();
-	for (UClass* ActorClass : AlwaysRelevantClasses)
+	for (const TWeakObjectPtr<UClass>& WeakActorClass : AlwaysRelevantClasses)
 	{
+		// The entry is null if its Blueprint class was deleted or unloaded.
+		UClass* ActorClass = WeakActorClass.Get();
+		if (!ActorClass)
+		{
+			continue;
+		}
+
 		for (TActorIterator<AActor> It(GetWorld(), ActorClass); It; ++It)
 		{
 			AActor* Actor = *It;
@@ -6942,10 +7015,17 @@ void UReplicationGraphNode_AlwaysRelevant::PrepareForReplication()
 
 void UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass(UClass* Class)
 {
-	// Check that we aren't adding sub classes
-	for (UClass* ExistingClass : AlwaysRelevantClasses)
+	if (!Class || !Class->IsChildOf<AActor>())
 	{
-		if (ExistingClass->IsChildOf(Class) || Class->IsChildOf(ExistingClass))
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Class must be an actor class."));
+		return;
+	}
+
+	// Check that we aren't adding sub classes
+	for (const TWeakObjectPtr<UClass>& WeakExistingClass : AlwaysRelevantClasses)
+	{
+		const UClass* ExistingClass = WeakExistingClass.Get();
+		if (ExistingClass && (ExistingClass->IsChildOf(Class) || Class->IsChildOf(ExistingClass)))
 		{
 			UE_LOGF(LogReplicationGraph, Warning, "UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass Adding class %ls when %ls is already in the list.", *Class->GetName(), *ExistingClass->GetName());
 		}
@@ -6953,6 +7033,19 @@ void UReplicationGraphNode_AlwaysRelevant::AddAlwaysRelevantClass(UClass* Class)
 
 
 	AlwaysRelevantClasses.AddUnique(Class);
+}
+
+void UReplicationGraphNode_AlwaysRelevant::RemoveAlwaysRelevantClass(UClass* Class)
+{
+	if (!UE::ReplicationGraph::Private::RemoveClassAndStaleEntries(AlwaysRelevantClasses, Class))
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("%s is not in the always-relevant class list."), *GetNameSafe(Class)));
+	}
+}
+
+TArray<UClass*> UReplicationGraphNode_AlwaysRelevant::GetAlwaysRelevantClasses() const
+{
+	return UE::ReplicationGraph::Private::GetLiveClasses(AlwaysRelevantClasses);
 }
 
 void UReplicationGraphNode_AlwaysRelevant::GatherActorListsForConnection(const FConnectionGatherActorListParameters& Params)

@@ -27,6 +27,14 @@ BEGIN_DEFINE_SPEC(FReplicationGraphClassSettingsSpec, "System.Networking.Replica
 
 	int32 CountCellsHolding(const UReplicationGraphNode_GridSpatialization2D& GridNode) const;
 
+	/** Stands in for a Blueprint class that a test can unload by marking it as garbage. */
+	static UClass* NewTransientActorClass()
+	{
+		UClass* Class = NewObject<UClass>(GetTransientPackage(), MakeUniqueObjectName(GetTransientPackage(), UClass::StaticClass(), TEXT("ReplicationGraphTestActorClass")), RF_Transient);
+		Class->SetSuperStruct(APawn::StaticClass());
+		return Class;
+	}
+
 	void TestNoException()
 	{
 		TestTrue(FString::Printf(TEXT("No script error (got '%s')"), *ExceptionCapture->GetCapturedMessage()), ExceptionCapture->GetCapturedMessage().IsEmpty());
@@ -283,6 +291,68 @@ void FReplicationGraphClassSettingsSpec::Define()
 			TestEqual(TEXT("Dormancy culled SpectatorPawn"), Counts.DormancyCulled.FindRef(ASpectatorPawn::StaticClass()), 1);
 			TestEqual(TEXT("Distance culled DefaultPawn"), Counts.DistanceCulled.FindRef(ADefaultPawn::StaticClass()), 1);
 			TestEqual(TEXT("Class count after reset"), CountsAfterReset.Changed.Num() + CountsAfterReset.Unchanged.Num() + CountsAfterReset.DormancyCulled.Num() + CountsAfterReset.DistanceCulled.Num(), 0);
+		});
+	});
+
+	Describe(TEXT("Class rebuild deny list"), [this]()
+	{
+		It(TEXT("stops covering a subclass that was queried before its parent was removed"), [this]()
+		{
+			UReplicationGraphNode_GridSpatialization2D* GridNode = Graph->CreateNewNode<UReplicationGraphNode_GridSpatialization2D>();
+			bool bCoveredBeforeRemove = false;
+			bool bCoveredAfterRemove = true;
+			FScopedScriptExceptionCapture::CallWithinScriptContext([GridNode, &bCoveredBeforeRemove, &bCoveredAfterRemove]()
+			{
+				GridNode->AddToClassRebuildDenyList(APawn::StaticClass());
+				bCoveredBeforeRemove = GridNode->IsClassInRebuildDenyList(ADefaultPawn::StaticClass());
+				GridNode->RemoveFromClassRebuildDenyList(APawn::StaticClass());
+				bCoveredAfterRemove = GridNode->IsClassInRebuildDenyList(ADefaultPawn::StaticClass());
+			});
+			TestNoException();
+			TestTrue(TEXT("DefaultPawn is covered while Pawn is in the list"), bCoveredBeforeRemove);
+			TestFalse(TEXT("DefaultPawn is not covered after Pawn is removed"), bCoveredAfterRemove);
+		});
+
+		It(TEXT("stops listing a class once it is marked as garbage"), [this]()
+		{
+			UReplicationGraphNode_GridSpatialization2D* GridNode = Graph->CreateNewNode<UReplicationGraphNode_GridSpatialization2D>();
+			UClass* TransientClass = NewTransientActorClass();
+			int32 NumListedBeforeUnload = 0;
+			TArray<UClass*> ListedAfterUnload;
+			FScopedScriptExceptionCapture::CallWithinScriptContext([GridNode, TransientClass, &NumListedBeforeUnload, &ListedAfterUnload]()
+			{
+				GridNode->AddToClassRebuildDenyList(APawn::StaticClass());
+				GridNode->AddToClassRebuildDenyList(TransientClass);
+				NumListedBeforeUnload = GridNode->GetClassRebuildDenyList().Num();
+				TransientClass->MarkAsGarbage();
+				ListedAfterUnload = GridNode->GetClassRebuildDenyList();
+			});
+			TestNoException();
+			TestEqual(TEXT("Classes listed before the transient class is gone"), NumListedBeforeUnload, 2);
+			TestTrue(TEXT("Only Pawn is listed after the transient class is gone"), ListedAfterUnload == TArray<UClass*>({ APawn::StaticClass() }));
+			TestTrue(TEXT("DefaultPawn is still covered through Pawn"), GridNode->IsClassInRebuildDenyList(ADefaultPawn::StaticClass()));
+		});
+	});
+
+	Describe(TEXT("Always relevant classes"), [this]()
+	{
+		It(TEXT("stops listing a class once it is marked as garbage"), [this]()
+		{
+			UReplicationGraphNode_AlwaysRelevant* Node = Graph->CreateNewNode<UReplicationGraphNode_AlwaysRelevant>();
+			UClass* TransientClass = NewTransientActorClass();
+			int32 NumListedBeforeUnload = 0;
+			TArray<UClass*> ListedAfterUnload;
+			FScopedScriptExceptionCapture::CallWithinScriptContext([Node, TransientClass, &NumListedBeforeUnload, &ListedAfterUnload]()
+			{
+				Node->AddAlwaysRelevantClass(ASpectatorPawn::StaticClass());
+				Node->AddAlwaysRelevantClass(TransientClass);
+				NumListedBeforeUnload = Node->GetAlwaysRelevantClasses().Num();
+				TransientClass->MarkAsGarbage();
+				ListedAfterUnload = Node->GetAlwaysRelevantClasses();
+			});
+			TestNoException();
+			TestEqual(TEXT("Classes listed before the transient class is gone"), NumListedBeforeUnload, 2);
+			TestTrue(TEXT("Only SpectatorPawn is listed after the transient class is gone"), ListedAfterUnload == TArray<UClass*>({ ASpectatorPawn::StaticClass() }));
 		});
 	});
 
