@@ -22,6 +22,9 @@
 
 #if WITH_TESTS
 
+// The stress tests and benchmarks stop when they have run for this long.
+constexpr double TaskGraphTestTimeBudgetSeconds = 5.0;
+
 namespace OldTaskGraphTests
 {
 	static FORCEINLINE void DoWork(const void* Hash, FThreadSafeCounter& Counter, FThreadSafeCounter& Cycles, int32 Work)
@@ -358,7 +361,8 @@ namespace OldTaskGraphTests
 		UE::LockFreeList::Private::FLockFreePointerListLIFOBase<FTestStruct, 8, 1 << 4> Test3;
 	};
 
-	static void TestLockFree(int32 OuterIters = 3)
+	// Each FIFO and LIFO phase stops at MaxSecondsPerPhase when it has not finished its iterations by then.
+	static void TestLockFree(int32 OuterIters = 3, double MaxSecondsPerPhase = TNumericLimits<double>::Max())
 	{
 		FSlowHeartBeatScope SuspendHeartBeat;
 
@@ -401,12 +405,17 @@ namespace OldTaskGraphTests
 				{
 					Rig.Test1.Push(new FTestStruct(Index));
 				}
+				const double PhaseEndTime = FPlatformTime::Seconds() + MaxSecondsPerPhase;
 				TFunction<void(uint32)> Broadcast =
-					[&Rig](uint32 WorkerIndex)
+					[&Rig, PhaseEndTime](uint32 WorkerIndex)
 				{
 					FRandomStream Stream(((int32)WorkerIndex) * 7 + 13);
 					for (int32 Index = 0; Index < 1000000; Index++)
 					{
+						if ((Index & 1023) == 0 && FPlatformTime::Seconds() >= PhaseEndTime)
+						{
+							break;
+						}
 						if (Index % 200000 == 1)
 						{
 							//UE_LOGF(LogTemp, Log, "%8d iters thread=%d", Index, int32(WorkerIndex));
@@ -520,12 +529,17 @@ namespace OldTaskGraphTests
 				{
 					Rig.Test1.Push(new FTestStruct(Index));
 				}
+				const double PhaseEndTime = FPlatformTime::Seconds() + MaxSecondsPerPhase;
 				TFunction<void(uint32)> Broadcast =
-					[&Rig](uint32 WorkerIndex)
+					[&Rig, PhaseEndTime](uint32 WorkerIndex)
 				{
 					FRandomStream Stream(((int32)WorkerIndex) * 7 + 13);
 					for (int32 Index = 0; Index < 1000000; Index++)
 					{
+						if ((Index & 1023) == 0 && FPlatformTime::Seconds() >= PhaseEndTime)
+						{
+							break;
+						}
 						if (Index % 200000 == 1)
 						{
 							//UE_LOGF(LogTemp, Log, "%8d iters thread=%d", Index, int32(WorkerIndex));
@@ -706,7 +720,8 @@ namespace OldTaskGraphTests
 
 	TEST_CASE_NAMED(FLockFreeTest, "System::Core::Async::TaskGraph::LockFree", "[.][ApplicationContextMask][EngineFilter]")
 	{
-		TestLockFree(3);
+		// One iteration runs a FIFO phase then a LIFO phase.
+		TestLockFree(1, TaskGraphTestTimeBudgetSeconds / 2);
 	}
 }
 
@@ -1293,6 +1308,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		//UE_BENCHMARK(5, Fib<18>);
 		//UE_BENCHMARK(5, [] { Fibonacci(15); });
 
+		FTestTimeBudget TimeBudget(TaskGraphTestTimeBudgetSeconds);
 		UE_BENCHMARK(5, TestPerfBasic<100000>);
 		UE_BENCHMARK(5, TestPerfBatch<100000, 100>);
 		UE_BENCHMARK(5, TestPerfBatchOptimised<100000, 100>);

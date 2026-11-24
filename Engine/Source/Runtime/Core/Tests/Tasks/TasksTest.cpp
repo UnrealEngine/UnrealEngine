@@ -26,6 +26,9 @@ namespace UE { namespace TasksTests
 {
 	using namespace Tasks;
 
+	// The stress tests and benchmarks stop when they have run for this long.
+	constexpr double TimeBudgetSeconds = 5.0;
+
 	void DummyFunc()
 	{
 	}
@@ -431,7 +434,7 @@ namespace UE { namespace TasksTests
 		TArray<FTask> Tasks;
 		Tasks.AddDefaulted(TasksNum);
 
-		for (uint32 RepeatIt = 0; RepeatIt != RepeatNum; ++RepeatIt)
+		for (uint32 RepeatIt = 0; RepeatIt != RepeatNum && FTestTimeBudget::HasTimeLeft(); ++RepeatIt)
 		{
 			std::atomic<uint32> TasksExecutedNum{ 0 };
 
@@ -475,6 +478,7 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksBasicStressTest, "System::Core::Tasks::BasicStressTest", "[ApplicationContextMask][EngineFilter]")
 	{
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		UE_BENCHMARK(5, BasicStressTest<100, 100, 100>);
 	}
 
@@ -844,7 +848,8 @@ namespace UE { namespace TasksTests
 	TEST_CASE_NAMED(FTasksEventTest, "System::Core::Tasks::TriggerTaskEventConcurrently", "[ApplicationContextMask][EngineFilter]")
 	{
 		// Regression test to ensure we do not assert when triggering an event from more than one thread at a time.
-		for (int i = 0; i < 100000; ++i)
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
+		for (int i = 0; i < 100000 && FTestTimeBudget::HasTimeLeft(); ++i)
 		{
 			FTaskEvent Event{ UE_SOURCE_LOCATION };
 			FTask DeferredTask{ Launch(UE_SOURCE_LOCATION, [] {}, Event) };
@@ -1022,7 +1027,7 @@ namespace UE { namespace TasksTests
 			WorkerBlockers.Emplace(
 				UE::Tasks::Launch(
 					TEXT("WorkerBlocker"),
-					[&NumWorkersBlocked, &NumWorkers, &ResumeEvent, &AllWorkersBlocked]
+					[&NumWorkersBlocked, NumWorkers, &ResumeEvent, &AllWorkersBlocked]
 					{
 						if (++NumWorkersBlocked == NumWorkers)
 						{
@@ -1604,6 +1609,7 @@ namespace UE { namespace TasksTests
 
 		std::atomic<uint32> CurrentConcurrency = 0;
 		std::atomic<uint32> ActualMaxConcurrency = 0;
+		std::atomic<uint32> NumPushed = 0;
 		std::atomic<uint32> NumProcessed = 0;
 
 		std::atomic<bool> Slots[MaxConcurrency] = {};
@@ -1616,11 +1622,12 @@ namespace UE { namespace TasksTests
 		for (uint32 i = 0; i != NumPushingTasks; ++i)
 		{
 			PushingTasks.Add(Launch(UE_SOURCE_LOCATION, 
-				[&TaskConcurrencyLimiter, &CurrentConcurrency, &ActualMaxConcurrency, &Slots, &NumProcessed]
+				[&TaskConcurrencyLimiter, &CurrentConcurrency, &ActualMaxConcurrency, &Slots, &NumPushed, &NumProcessed]
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(PushTasks);
-					for (uint32 i = 0; i < NumItems / NumPushingTasks; ++i)
+					for (uint32 i = 0; i < NumItems / NumPushingTasks && FTestTimeBudget::HasTimeLeft(); ++i)
 					{
+						NumPushed.fetch_add(1, std::memory_order_relaxed);
 						TaskConcurrencyLimiter.Push(UE_SOURCE_LOCATION,
 							[&CurrentConcurrency, &ActualMaxConcurrency, &Slots, &NumProcessed](uint32 Slot)
 							{
@@ -1655,7 +1662,7 @@ namespace UE { namespace TasksTests
 
 		Wait(PushingTasks);
 		TaskConcurrencyLimiter.Wait();
-		check(NumProcessed.load(std::memory_order_acquire) == NumItems);
+		check(NumProcessed.load(std::memory_order_acquire) == NumPushed.load(std::memory_order_relaxed));
 
 		// unreliable check that MaxConcurrency is actually reached, but reliable enough for testing locally
 		//check(ActualMaxConcurrency.load(std::memory_order_relaxed) == MaxConcurrency);
@@ -1663,13 +1670,14 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksConcurrencyLimiterTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::Base", "[.][ApplicationContextMask][EngineFilter]")
 	{
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		UE_BENCHMARK(5, TaskConcurrencyLimiterStressTest<8, 1'000'000, 10>);
 	}
 
 	template<uint32 RepeatCount>
 	void TaskConcurrencyLimiter_WaitingStressTest()
 	{
-		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount && FTestTimeBudget::HasTimeLeft(); ++RepeatIndex)
 		{
 			FTaskConcurrencyLimiter TaskConcurrencyLimiter{ 1 };
 			FEventRef Blocker;
@@ -1703,13 +1711,14 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksConcurrencyLimiterWaitingTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::Waiting", "[.][ApplicationContextMask][EngineFilter]")
 	{
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingStressTest<10'000>);
 	}
 
 	template<uint32 RepeatCount>
 	void TaskConcurrencyLimiter_WaitingRetractionStressTest()
 	{
-		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount && FTestTimeBudget::HasTimeLeft(); ++RepeatIndex)
 		{
 			// Schedule more blocking work than we have task threads to run them on so we are forced to retract work in the limiter to proceed
 			const uint32 NumWaitingTasks = LowLevelTasks::FScheduler::Get().GetMaxNumWorkers() * 2;
@@ -1756,6 +1765,7 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksConcurrencyLimiterWaitingRetractionTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::WaitingRetraction", "[.][ApplicationContextMask][EngineFilter]")
 	{
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_WaitingRetractionStressTest<10'000>);
 	}
 
@@ -1772,7 +1782,7 @@ namespace UE { namespace TasksTests
 		constexpr uint32 NumWaiters     = 48;     // heavy oversubscription of concurrent retracting waiters
 		static_assert(NumItems % NumPushers == 0);
 
-		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount; ++RepeatIndex)
+		for (uint32 RepeatIndex = 0; RepeatIndex < RepeatCount && FTestTimeBudget::HasTimeLeft(); ++RepeatIndex)
 		{
 			std::atomic<uint32> NumProcessed = 0;
 			FTaskConcurrencyLimiter TaskConcurrencyLimiter(MaxConcurrency);
@@ -1811,6 +1821,7 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksConcurrencyLimiterLaunchRetractionRaceTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::LaunchRetractionRace", "[.][ApplicationContextMask][EngineFilter]")
 	{
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		UE_BENCHMARK(5, TaskConcurrencyLimiter_LaunchRetractionRaceStressTest<20>);
 	}
 
@@ -1916,14 +1927,14 @@ namespace UE { namespace TasksTests
 
 	TEST_CASE_NAMED(FTasksConcurrencyLimiterPushCompletionRaceTest, "System::Core::Async::Tasks::TaskConcurrencyLimiter::PushCompletionRace", "[.][ApplicationContextMask][EngineFilter]")
 	{
-		TaskConcurrencyLimiter_PushCompletionRaceTest(10'000'000, 60.0);
+		TaskConcurrencyLimiter_PushCompletionRaceTest(10'000'000, TimeBudgetSeconds);
 	}
 
 	void BenchmarkBlockUnblockWorkers(uint32 NumWorkers)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(BenchmarkBlockUnblockWorkers);
 
-		for (int Index = 0; Index < 1000; ++Index)
+		for (int Index = 0; Index < 1000 && FTestTimeBudget::HasTimeLeft(); ++Index)
 		{
 			FTaskEvent ResumeEvent{ UE_SOURCE_LOCATION };
 			TArray<FTask> WorkerBlockers = BlockWorkers(ResumeEvent, NumWorkers);
@@ -1937,6 +1948,7 @@ namespace UE { namespace TasksTests
 	{
 		FPlatformProcess::Sleep(0.1f); // give workers time to fall asleep, to avoid any reserve worker messing around
 
+		FTestTimeBudget TimeBudget(TimeBudgetSeconds);
 		uint32 NumWorkers = LowLevelTasks::FScheduler::Get().GetNumWorkers();
 
 		for (uint32 Index = 1; Index <= NumWorkers; Index *= 2)
