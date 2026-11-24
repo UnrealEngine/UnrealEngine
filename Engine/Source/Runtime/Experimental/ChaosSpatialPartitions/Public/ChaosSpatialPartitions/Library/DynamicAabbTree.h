@@ -45,6 +45,7 @@ namespace Chaos::SpatialPartition
 		// Otherwise rebalancing will happen using the expanded aabb.
 		CHAOSSPATIALPARTITIONS_API void Update(const FUserDataType& UserData, const FAABB3& Aabb, const FAABB3& ExpandedAabb, FSpatialHandle& InOutHandle);
 		CHAOSSPATIALPARTITIONS_API void Remove(FSpatialHandle& InOutHandle);
+		CHAOSSPATIALPARTITIONS_API void Reset();
 
 		// Checks if an update is needed. An update is needed if the handle's node does not fully contains the given aabb. 
 		CHAOSSPATIALPARTITIONS_API bool CheckNeedsUpdate(const FAABB3& Aabb, const FSpatialHandle& InHandle);

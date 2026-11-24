@@ -467,6 +467,53 @@ namespace Chaos::SpatialPartition
 		}
 	}
 
+	TEST_CASE("StaticAabbTree - Reset", "[Chaos][StaticAabbTree][spatial-partition]")
+	{
+		// Resets a built tree: expects it to be empty, and to keep its config when it's rebuilt with new objects.
+		TArray<FObjectData> Objects;
+		BuildObjectList(Objects, 4);
+		FTestStaticAabbTree SpatialPartition(FTestStaticAabbTree::FConfig{ .MaxElementsPerLeaf = 1 });
+		BuildFromObjects(SpatialPartition, Objects);
+
+		SpatialPartition.Reset();
+
+		int32 ActualRootIndex;
+		TArray<FAabbTreeNode> ActualNodes;
+		TArray<FAabbTreeLeaf> ActualLeaves;
+		TArray<const FAabbTreeNode*> Nodes;
+		TArray<const FAabbTreeLeaf*> Leaves;
+
+		SECTION("Empty")
+		{
+			SpatialPartition.Dump(ActualNodes, ActualRootIndex, ActualLeaves);
+
+			// The tree has no root.
+			CHECK(ActualRootIndex == INDEX_NONE);
+		}
+		SECTION("Rebuild After Reset")
+		{
+			SpatialPartition.InsertDeferred(Objects[0]);
+			SpatialPartition.InsertDeferred(Objects[1]);
+
+			SpatialPartition.Rebuild();
+
+			SpatialPartition.Dump(ActualNodes, ActualRootIndex, ActualLeaves);
+			FindLeafAndNodePointers(ActualLeaves, ActualNodes, Objects.Num(), Leaves, Nodes);
+			// The config is kept (one element per leaf), so each new object has its own leaf and node with its aabb.
+			for (int32 I = 0; I < 2; ++I)
+			{
+				REQUIRE(Leaves[I] != nullptr);
+				REQUIRE(Nodes[I] != nullptr);
+				CHECK(Leaves[I]->Elements.Num() == 1);
+				CHECK_THAT(Leaves[I]->Aabb, Catch::Equal(Objects[I].Aabb));
+				CHECK_THAT(Nodes[I]->Aabb, Catch::Equal(Objects[I].Aabb));
+			}
+			// The objects from before the reset are gone.
+			CHECK(Leaves[2] == nullptr);
+			CHECK(Leaves[3] == nullptr);
+		}
+	}
+
 	TEST_CASE("StaticAabbTree - UpdateIfWithinLeaf - One Element Per Leaf", "[Chaos][StaticAabbTree][spatial-partition]")
 	{
 		const FVec3 AabbSize(1);

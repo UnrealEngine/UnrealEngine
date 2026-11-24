@@ -233,6 +233,42 @@ namespace Chaos::SpatialPartition
 		}
 	}
 
+	TEST_CASE("DynamicAabbTree - Reset", "[Chaos][DynamicAabbTree][spatial-partition]")
+	{
+		// Resets a tree with objects in it: expects it to be empty, and to keep its config when objects are inserted again.
+		TArray<FAabbTreeNode> SourceNodes;
+		BuildNodeList(SourceNodes, 3);
+		constexpr FReal PaddingFactor = 0.5;
+		FDynamicAabbTree Tree(FDynamicAabbTree::FConfig{ .PaddingFactor = PaddingFactor });
+		for (const FAabbTreeNode& Node : SourceNodes)
+		{
+			FSpatialHandle Handle;
+			Tree.Insert(Node.UserData, Node.Aabb, Handle);
+		}
+
+		Tree.Reset();
+
+		SECTION("Empty")
+		{
+			const TArray<FAabbTreeNode> ExpectedNodes;
+			const int32 ExpectedRoot = INDEX_NONE;
+
+			DumpAndCompare(Tree, ExpectedNodes, ExpectedRoot);
+		}
+		SECTION("Insert After Reset")
+		{
+			// The config is kept, so the leaf is padded.
+			TArray<FAabbTreeNode> ExpectedNodes{ SourceNodes[0] };
+			ExpectedNodes[0].Aabb.Thicken(PaddingFactor);
+			const int32 ExpectedRoot = 0;
+
+			FSpatialHandle Handle;
+			Tree.Insert(SourceNodes[0].UserData, SourceNodes[0].Aabb, Handle);
+
+			DumpAndCompare(Tree, ExpectedNodes, ExpectedRoot);
+		}
+	}
+
 	TEST_CASE("DynamicAabbTree - Insert 2 Nodes", "[Chaos][DynamicAabbTree][spatial-partition]")
 	{
 		const FVec3 AabbSize = FVec3(1, 1, 1);

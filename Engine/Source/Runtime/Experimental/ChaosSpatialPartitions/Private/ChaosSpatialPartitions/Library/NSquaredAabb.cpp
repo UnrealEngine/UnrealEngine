@@ -40,6 +40,12 @@ namespace Chaos::SpatialPartition
 		DeallocateEntry(Index);
 	}
 
+	void FNSquaredAabb::Reset()
+	{
+		FreeIndices.Reset();
+		Entries.Reset();
+	}
+
 	EVisitResult FNSquaredAabb::Overlap(FOverlapQueryRuntimeData& QueryData, FOverlapVisitor& Visitor) const
 	{
 		return QueryImpl(QueryData, Visitor);
@@ -84,6 +90,20 @@ namespace Chaos::SpatialPartition
 				}
 
 				Visitor.Visit(Entry0.UserData, Entry1.UserData);
+			}
+		}
+	}
+
+	void FNSquaredAabb::Dump(TArray<FUserDataType>& OutUserData, TArray<FAABB3>& OutAabbs) const
+	{
+		OutUserData.Reset();
+		OutAabbs.Reset();
+		for (const FEntry& Entry : Entries)
+		{
+			if (Entry.bIsUsed)
+			{
+				OutUserData.Add(Entry.UserData);
+				OutAabbs.Add(Entry.Aabb);
 			}
 		}
 	}

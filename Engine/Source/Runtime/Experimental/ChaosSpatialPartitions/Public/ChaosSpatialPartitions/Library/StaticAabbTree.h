@@ -71,6 +71,8 @@ namespace Chaos::SpatialPartition
 		// This will not shrink any aabbs or remove empty nodes. 
 		// The quality of the tree will deteriorate over time if it is not periodically rebuilt.
 		CHAOSSPATIALPARTITIONS_API void RemoveMinimal(FSpatialHandle& InOutHandle);
+		// Must not be called during a rebuild.
+		CHAOSSPATIALPARTITIONS_API void Reset();
 
 		CHAOSSPATIALPARTITIONS_API void BeginRebuild(FRebuildContext& Context) const;
 		// Commits the result of a tree rebuild. The context must be from this same tree. 

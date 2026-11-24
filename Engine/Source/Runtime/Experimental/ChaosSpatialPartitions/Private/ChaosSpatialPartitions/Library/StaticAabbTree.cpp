@@ -108,6 +108,18 @@ namespace Chaos::SpatialPartition
 		FreeEntry(EntryIndex);
 	}
 
+	void FStaticAabbTree::Reset()
+	{
+		EntriesFreeListHead = INDEX_NONE;
+		Entries.Reset();
+		UsedEntries.Reset();
+		RootIndex = INDEX_NONE;
+		NodesFreeListHead = INDEX_NONE;
+		Nodes.Reset();
+		LeavesFreeListHead = INDEX_NONE;
+		Leaves.Reset();
+	}
+
 	void FStaticAabbTree::BeginRebuild(FRebuildContext& Context) const
 	{
 		TArray<FAabbTreeLeafElement> Elements;

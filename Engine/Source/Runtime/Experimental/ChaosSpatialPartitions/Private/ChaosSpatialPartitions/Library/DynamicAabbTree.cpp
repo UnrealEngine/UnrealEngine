@@ -74,6 +74,14 @@ namespace Chaos::SpatialPartition
 		AabbTreeAlgorithm::DeallocateNode(Nodes, FreeListHeadIndex, NodeIndex);
 	}
 
+	void FDynamicAabbTree::Reset()
+	{
+		RootIndex = INDEX_NONE;
+		FreeListHeadIndex = INDEX_NONE;
+		Nodes.Reset();
+		PriorityQueue.Reset();
+	}
+
 	bool FDynamicAabbTree::CheckNeedsUpdate(const FAABB3& Aabb, const FSpatialHandle& InHandle)
 	{
 		const int32 NodeIndex = (int32)InHandle.GetValue();

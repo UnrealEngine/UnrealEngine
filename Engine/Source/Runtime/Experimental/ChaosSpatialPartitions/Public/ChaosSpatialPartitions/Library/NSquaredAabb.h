@@ -18,11 +18,14 @@ namespace Chaos::SpatialPartition
 		CHAOSSPATIALPARTITIONS_API void Insert(const FUserDataType& UserData, const FAABB3& Aabb, FSpatialHandle& OutHandle);
 		CHAOSSPATIALPARTITIONS_API void Update(const FUserDataType& UserData, const FAABB3& Aabb, FSpatialHandle& InOutHandle);
 		CHAOSSPATIALPARTITIONS_API void Remove(FSpatialHandle& InOutHandle);
+		CHAOSSPATIALPARTITIONS_API void Reset();
 
 		CHAOSSPATIALPARTITIONS_API EVisitResult Overlap(FOverlapQueryRuntimeData& QueryData, FOverlapVisitor& Visitor) const;
 		CHAOSSPATIALPARTITIONS_API EVisitResult Raycast(FRaycastQueryRuntimeData& QueryData, FRaycastVisitor& Visitor) const;
 		CHAOSSPATIALPARTITIONS_API EVisitResult Sweep(FSweepQueryRuntimeData& QueryData, FSweepVisitor& Visitor) const;
 		CHAOSSPATIALPARTITIONS_API void SelfQuery(FSelfQueryVisitor& Visitor) const;
+
+		UE_INTERNAL CHAOSSPATIALPARTITIONS_API void Dump(TArray<FUserDataType>& OutUserData, TArray<FAABB3>& OutAabbs) const;
 
 	private:
 		struct FEntry

@@ -198,6 +198,38 @@ namespace Chaos::SpatialPartition
 		}
 	}
 
+	TEST_CASE("NSquaredAabb - Reset", "[Chaos][NSquaredAabb][spatial-partition]")
+	{
+		// Resets a spatial partition with objects in it: expects it to be empty, and to be usable again.
+		TArray<FObjectData> Objects;
+		BuildObjectList(Objects, 3);
+		FNSquaredAabb SpatialPartition;
+		BuildFromObjects(SpatialPartition, Objects);
+
+		SpatialPartition.Reset();
+
+		TArray<FUserDataType> ActualUserData;
+		TArray<FAABB3> ActualAabbs;
+
+		SECTION("Empty")
+		{
+			SpatialPartition.Dump(ActualUserData, ActualAabbs);
+
+			CHECK(ActualUserData.IsEmpty());
+			CHECK(ActualAabbs.IsEmpty());
+		}
+		SECTION("Insert After Reset")
+		{
+			InsertObject(SpatialPartition, Objects[0]);
+
+			SpatialPartition.Dump(ActualUserData, ActualAabbs);
+			REQUIRE(ActualUserData.Num() == 1);
+			CHECK(ActualUserData[0] == Objects[0].UserData);
+			REQUIRE(ActualAabbs.Num() == 1);
+			CHECK_THAT(ActualAabbs[0], Catch::Equal(Objects[0].Aabb));
+		}
+	}
+
 	TEST_CASE("NSquaredAabb - Stale and invalid handles", "[Chaos][NSquaredAabb][spatial-partition]")
 	{
 		FNSquaredAabb SpatialPartition;
