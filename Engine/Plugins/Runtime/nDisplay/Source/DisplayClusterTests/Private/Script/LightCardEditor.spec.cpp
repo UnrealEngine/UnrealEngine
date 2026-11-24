@@ -988,7 +988,7 @@ void FLightCardEditorScriptSpec::Define()
 				return;
 			}
 
-			if (!CreateStage(/*bInEditorWorld*/ true))
+			if (!CreateStage(/*bInEditorWorld*/ true) || Stage == nullptr)
 			{
 				Done.Execute();
 				return;
@@ -1010,16 +1010,18 @@ void FLightCardEditorScriptSpec::Define()
 			}
 
 			// Wait for the screens' scene proxies, then draw the map and flush cards in four directions at once
-			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, NumTicks = MakeShared<int32>(0)](float)
+			const TWeakObjectPtr<ADisplayClusterRootActor> WeakStage = Stage;
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, WeakStage, NumTicks = MakeShared<int32>(0)](float)
 			{
 				if (++(*NumTicks) < 3)
 				{
 					return true;
 				}
 
-				UDisplayClusterStageGeometryComponent* GeometryComponent = Stage ? Stage->GetStageGeometryComponent() : nullptr;
-				UWorld* StageWorld = Stage ? Stage->GetWorld() : nullptr;
-				if (GeometryComponent == nullptr || StageWorld == nullptr || StageWorld->Scene == nullptr)
+				ADisplayClusterRootActor* LiveStage = WeakStage.Get();
+				UDisplayClusterStageGeometryComponent* GeometryComponent = LiveStage ? LiveStage->GetStageGeometryComponent() : nullptr;
+				UWorld* StageWorld = LiveStage ? LiveStage->GetWorld() : nullptr;
+				if (LiveStage == nullptr || GeometryComponent == nullptr || StageWorld == nullptr || StageWorld->Scene == nullptr)
 				{
 					AddError(TEXT("The test stage is gone"));
 				}
@@ -1035,7 +1037,7 @@ void FLightCardEditorScriptSpec::Define()
 					ScreenMaterial->PostEditChange();
 
 					TArray<UDisplayClusterScreenComponent*> StageScreens;
-					Stage->GetComponents(StageScreens);
+					LiveStage->GetComponents(StageScreens);
 					for (UDisplayClusterScreenComponent* Screen : StageScreens)
 					{
 						Screen->SetMaterial(0, ScreenMaterial);
@@ -1059,7 +1061,7 @@ void FLightCardEditorScriptSpec::Define()
 						Position.Longitude = Longitude;
 						Position.Scale = FVector2D(0.5, 0.5);
 
-						ADisplayClusterLightCardActor* Card = Subsystem->SpawnLightCard(Stage, Position);
+						ADisplayClusterLightCardActor* Card = Subsystem->SpawnLightCard(LiveStage, Position);
 						if (Card == nullptr)
 						{
 							AddError(TEXT("SpawnLightCard returned no card"));
