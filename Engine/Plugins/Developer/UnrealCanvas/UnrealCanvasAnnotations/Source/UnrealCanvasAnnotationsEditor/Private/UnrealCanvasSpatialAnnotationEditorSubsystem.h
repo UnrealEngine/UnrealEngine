@@ -16,6 +16,8 @@
 #include "UnrealCanvasSpatialAnnotationEditorSubsystem.generated.h"
 
 class AActor;
+class UPrimitiveComponent;
+class UStaticMesh;
 class UUnrealCanvasSpatialAnnotationComponent;
 
 /** A 3D spatial annotation in the editor level. */
@@ -43,9 +45,25 @@ struct FUnrealCanvasSpatialAnnotationInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
 	int32 Group = 1;
 
-	/** The placed proxy actor, or the scene actor the annotation marks. */
+	/** The annotation's own actor. It is never listed in the Scene Outliner. */
 	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
-	TObjectPtr<AActor> Owner;
+	TObjectPtr<AActor> AnnotationActor;
+
+	/** The scene actor the annotation marks; null for a placed proxy region, or while the target is not loaded. */
+	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
+	TObjectPtr<AActor> Target;
+
+	/** The one primitive component of Target the annotation marks; null when it marks all of Target. */
+	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
+	TObjectPtr<UPrimitiveComponent> TargetComponent;
+
+	/** The saved reference to the target, as Universal Object Locator text. Empty for a placed proxy region. */
+	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
+	FString TargetLocator;
+
+	/** True when the target is loaded and found, and always for a proxy region. False while TargetLocator names an actor that is not loaded or no longer exists. */
+	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
+	bool bTargetResolved = true;
 
 	/** True for a placed proxy region, false for an annotation on a scene actor. */
 	UPROPERTY(BlueprintReadOnly, Category = "Unreal Canvas|Annotations")
@@ -61,11 +79,18 @@ struct FUnrealCanvasSpatialAnnotationInfo
  *
  * An annotation is either a placed proxy region (a shape that only draws into the annotation passes) or an
  * annotation on a scene actor, whose meshes are marked in the matte. Each carries a prompt and a colour group.
+ * Every annotation is its own actor, which the Scene Outliner does not list. An annotation on a scene actor
+ * lives in that actor's level and references it, so the scene actor itself is never changed on disk.
+ * Duplicating, copying, renaming or moving a scene actor to another level carries its annotations along.
+ * Deleting or cutting a scene actor removes its annotations in the same undo step.
  * Creating and editing follow the "Persist New Annotations To Level" setting: scratch annotations never
  * dirty or reach the level.
  *
  * Functions that take a group number accept 1-8 (1 red, 2 blue, 3 green, 4 orange, 5 pink, 6 purple, 7 cyan,
  * 8 lime). The level editor must be up: an app without a level has nothing to annotate.
+ * Errors raise a message that starts with [Code:Argument], where Code is InvalidArgument, NotFound, ReadOnly
+ * or OperationFailed and Argument names the parameter to fix. Every write to an annotation is one undo step.
+ * Group visibility, display and setting changes are not undoable.
  */
 UCLASS()
 class UUnrealCanvasSpatialAnnotationEditorSubsystem : public UEditorSubsystem, public IToolsetProvider
@@ -98,8 +123,10 @@ public:
 
 	/**
 	 * Annotate a scene actor, so its meshes are marked in the matte. Annotating it again replaces the prompt.
+	 * The annotation is a hidden actor in the scene actor's level, so the scene actor stays unchanged and selectable.
 	 *
-	 * @param Actor An actor with at least one primitive component, in the editor level. Not a proxy region.
+	 * @param Actor An actor with at least one primitive component, in the editor level. Not an annotation, and not
+	 *              inside a level instance that is not being edited.
 	 * @param Prompt The edit instruction; empty tags the actor without one.
 	 * @param Group Colour group 1-8, or 0 for the active group.
 	 * @param bShowLabel Whether the viewport shows the prompt label.
@@ -108,13 +135,24 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	FUnrealCanvasSpatialAnnotationInfo AnnotateActor(AActor* Actor, const FString& Prompt, int32 Group = 0, bool bShowLabel = true);
 
-	/** List every annotation in the editor level, proxies and annotated actors alike. */
+	/** List every annotation in the editor level, proxies and annotated actors alike, unresolved targets included. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Unreal Canvas|Annotations")
 	TArray<FUnrealCanvasSpatialAnnotationInfo> GetAnnotations() const;
 
 	/** Find an annotation by the id an MCP tool or GetAnnotations reported. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Unreal Canvas|Annotations")
 	FUnrealCanvasSpatialAnnotationInfo FindAnnotation(const FGuid& Id) const;
+
+	/**
+	 * Return the annotations of the selected actors, in selection order. A selected annotation actor gives its own
+	 * annotation, and a selected scene actor gives the annotations that mark it.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Unreal Canvas|Annotations")
+	TArray<FUnrealCanvasSpatialAnnotationInfo> GetSelectedAnnotations() const;
+
+	/** Replace the editor selection with these annotations' own actors. An empty array clears the selection. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SelectAnnotations(const TArray<UUnrealCanvasSpatialAnnotationComponent*>& Annotations);
 
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	void SetAnnotationPrompt(UUnrealCanvasSpatialAnnotationComponent* Annotation, const FString& Prompt);
@@ -123,16 +161,55 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	void SetAnnotationGroup(UUnrealCanvasSpatialAnnotationComponent* Annotation, int32 Group);
 
+	/**
+	 * Set how opaque the annotation's overlay fill is, from 0 (outline only) to 1. Annotated scene actors share
+	 * one opacity per group: the first one in GetAnnotations order wins.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationFillOpacity(UUnrealCanvasSpatialAnnotationComponent* Annotation, float FillOpacity);
+
+	/** Show or hide this annotation's prompt label in the viewport. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationLabelVisible(UUnrealCanvasSpatialAnnotationComponent* Annotation, bool bVisible);
+
+	/**
+	 * Draw a proxy region behind occluders or through them. Annotated scene actors are refused: they follow
+	 * SetAnnotatedActorsAlwaysOnTop instead.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationDepthMode(UUnrealCanvasSpatialAnnotationComponent* Annotation, EUnrealCanvasAnnotationDepthMode DepthMode);
+
 	/** Change a proxy region's shape. An annotation on a scene actor takes the actor's own shape and is refused. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	void SetAnnotationShape(UUnrealCanvasSpatialAnnotationComponent* Annotation, EUnrealCanvasAnnotationShape Shape);
 
-	/** Remove an annotation. A proxy region is deleted; a scene actor stays and loses its matte marking. */
+	/** Give a proxy region any static mesh as its shape. Annotations on scene actors are refused. */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationMesh(UUnrealCanvasSpatialAnnotationComponent* Annotation, UStaticMesh* Mesh);
+
+	/**
+	 * Move a proxy region. Annotations on scene actors are refused: they follow their target.
+	 *
+	 * @param Transform World transform. Scale 1 is a 100 cm shape.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationTransform(UUnrealCanvasSpatialAnnotationComponent* Annotation, const FTransform& Transform);
+
+	/**
+	 * Point an annotation on a scene actor at another target. Proxy regions are refused.
+	 *
+	 * @param Actor The new target, in the same level as the annotation's current target.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
+	void SetAnnotationTarget(UUnrealCanvasSpatialAnnotationComponent* Annotation, AActor* Actor);
+
+	/** Remove an annotation with its own actor. A scene actor it marked stays, and loses its matte marking. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	void RemoveAnnotation(UUnrealCanvasSpatialAnnotationComponent* Annotation);
 
 	/**
-	 * Remove every annotation the actors carry: the inverse of annotating them.
+	 * Remove the annotations of these annotation actors and the annotations that mark these scene actors:
+	 * the inverse of annotating them. Scene actors are never deleted.
 	 *
 	 * @return How many annotations were removed.
 	 */
@@ -181,7 +258,7 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"), Category = "Unreal Canvas|Annotations")
 	bool IsOverlayVisible() const;
 
-	/** Show or hide the viewport overlay. It turns on again when a level that had no annotations gets one. */
+	/** Show or hide the viewport overlay. The editor turns it on by itself only once, the first time there is something to show. */
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	void SetOverlayVisible(bool bVisible);
 

@@ -7,9 +7,19 @@
 
 class FRenderTarget;
 class UUnrealCanvasSpatialAnnotationComponent;
+struct FSlateFontInfo;
 
 namespace UnrealCanvasSpatialAnnotation
 {
+	/** Returns the width a prompt line wraps at, in Slate units, in the prompt box and in the viewport labels. */
+	float GetPromptWrapWidth();
+
+	/** Sets the prompt wrap width. The prompt box sets it from its own width. */
+	void SetPromptWrapWidth(float InWidth);
+
+	/** Returns the font of a prompt, in the prompt box and in the viewport labels. */
+	FSlateFontInfo GetPromptFont();
+
 	void RegisterLabelDrawing();
 
 	/** Also removes the click handler below. */
