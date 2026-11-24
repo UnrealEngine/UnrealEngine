@@ -52,7 +52,7 @@ namespace UE::ControlRig::Promises
 		UE_API FRigPromiseResolution(const UControlRig& InConstructedRig, const FRigPromiseStore& InPromiseStore);
 
 		/** Returns the promise that promised the element, or nullptr if no promise promised the element. */
-		UE_API const FRigPromiseKey* FindPromise(const FRigElementKey& Element) const;
+		[[nodiscard]] UE_API const FRigPromiseKey* FindPromise(const FRigElementKey& Element) const;
 
 		/** Returns the promise's resolution, or nullptr where the store held no promise under its key. */
 		[[nodiscard]] UE_API const FRigResolvedPromise* FindResolvedPromise(const FRigPromise& InPromise) const;

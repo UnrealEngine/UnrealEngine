@@ -8,6 +8,7 @@
 #include "Promises/RigPromiseResolution.h"
 #include "Promises/RigPromiseStore.h"
 #include "Rigs/RigHierarchyDefines.h"
+#include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 
 namespace UE::ControlRig::Promises::Private
@@ -142,19 +143,22 @@ namespace UE::ControlRig::Promises::Private
 		return Address;
 	}
 
-	/** Returns the promise that matches the address, or nullptr when no promise or more than one matches. */
-	[[nodiscard]] static const FRigPromise* FindAddressedPromise(
+	/** Returns the one promise whose name, as InGetName reads it, matches the address; nullptr for none or several. */
+	[[nodiscard]] static const FRigPromise* FindPromiseNamed(
 		const FRigPromiseStore& InPromiseStore,
-		const FRigPromiseAddress& InAddress)
+		const FRigPromiseAddress& InAddress,
+		TFunctionRef<FName(const FRigPromise&)> InGetName,
+		bool& bOutAmbiguous)
 	{
 		const FRigPromise* FoundPromise = nullptr;
+		bOutAmbiguous = false;
 
 		for (const TArray<FRigPromise>* const FiledPromises :
 			{ &InPromiseStore.GetTenablePromises(), &InPromiseStore.GetUntenablePromises() })
 		{
 			for (const FRigPromise& Promise : *FiledPromises)
 			{
-				const bool bMatchesAddress = Promise.Label == InAddress.Label &&
+				const bool bMatchesAddress = InGetName(Promise) == InAddress.Label &&
 					Promise.Key.ModuleName == InAddress.ModuleInstance;
 
 				if (!bMatchesAddress)
@@ -164,6 +168,7 @@ namespace UE::ControlRig::Promises::Private
 
 				if (FoundPromise)
 				{
+					bOutAmbiguous = true;
 					return nullptr;
 				}
 
@@ -172,6 +177,30 @@ namespace UE::ControlRig::Promises::Private
 		}
 
 		return FoundPromise;
+	}
+
+	/**
+	 * Returns the promise that matches the address, or nullptr when no promise or more than one matches.
+	 *
+	 * By label first, then by the name the derivation gave it before its label was shortened, so an address written
+	 * against the long name still resolves where that name picks out one promise.
+	 */
+	[[nodiscard]] static const FRigPromise* FindAddressedPromise(
+		const FRigPromiseStore& InPromiseStore,
+		const FRigPromiseAddress& InAddress)
+	{
+		bool bAmbiguous = false;
+		if (const FRigPromise* const ByLabel = FindPromiseNamed(InPromiseStore, InAddress,
+			[](const FRigPromise& InPromise) { return InPromise.Label; }, bAmbiguous))
+		{
+			return ByLabel;
+		}
+		if (bAmbiguous)
+		{
+			return nullptr;
+		}
+		return FindPromiseNamed(InPromiseStore, InAddress,
+			[](const FRigPromise& InPromise) { return InPromise.DerivedName; }, bAmbiguous);
 	}
 }
 
@@ -237,7 +266,7 @@ namespace UE::ControlRig::Promises
 		return Element.IsSet() ? TArray<FRigElementKey>({ *Element }) : TArray<FRigElementKey>();
 	}
 
-	const TOptional<FString> FRigPromiseSemanticResolution::FindPromisedElementLabel(
+	TOptional<FString> FRigPromiseSemanticResolution::FindPromisedElementLabel(
 		const FRigElementKey& Element,
 		const bool bConsiderUntenablePromises) const
 	{
