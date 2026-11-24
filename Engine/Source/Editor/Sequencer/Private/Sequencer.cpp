@@ -773,11 +773,14 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 	{
 		FCurveEditorExtension* CurveEditorExtension = ViewModel->CastDynamic<FCurveEditorExtension>();
 		check(CurveEditorExtension);
-		TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor();
 
-		CurveEditor->OnCurveArrayChanged.AddRaw(this, &FSequencer::OnCurveModelDisplayChanged);
+		// The extension has no curve editor when the host gave no toolkit host or tab manager to spawn its tab into
+		if (const TSharedPtr<FCurveEditor> CurveEditor = CurveEditorExtension->GetCurveEditor())
+		{
+			CurveEditor->OnCurveArrayChanged.AddRaw(this, &FSequencer::OnCurveModelDisplayChanged);
 
-		SetShowCurveEditor(GetSequencerSettings()->GetCurveEditorVisible());
+			SetShowCurveEditor(GetSequencerSettings()->GetCurveEditorVisible());
+		}
 	}
 
 	// When undo occurs, get a notification so we can make sure our view is up to date

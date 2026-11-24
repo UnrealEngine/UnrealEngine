@@ -117,7 +117,6 @@ static FSequencerInitParams MakeTestSequencerInitParams(ULevelSequence* const In
 	InitParams.RootSequence = InSequence;
 	InitParams.ViewParams.UniqueName = TEXT("EaseCurveToolTestSequencer");
 	InitParams.ViewParams.bReadOnly = bInReadOnly;
-	InitParams.HostCapabilities.bSupportsCurveEditor = true;
 	InitParams.PlaybackContext = TAttribute<UObject*>(GEditor->GetEditorWorldContext().World());
 	return InitParams;
 }
