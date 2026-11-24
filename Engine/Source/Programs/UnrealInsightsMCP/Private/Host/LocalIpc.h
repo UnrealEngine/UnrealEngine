@@ -142,6 +142,12 @@ namespace McpHost
 		 */
 		bool ReadLine(std::string& OutLine, double TimeoutSeconds = 0.0, int64 MaxLineBytes = 0);
 
+		/** Whether the last ReadLine returned false because the line was longer than its MaxLineBytes. */
+		bool WasLineTooLong() const
+		{
+			return bLineTooLong;
+		}
+
 		/**
 		 * Writes the line and a newline; waits while the peer is not reading. Returns false on an error or
 		 * after Shutdown. Thread-safe: concurrent lines are never interleaved.
@@ -164,6 +170,7 @@ namespace McpHost
 		// Bytes received after the last line returned, and how far they were already searched for a newline.
 		std::string ReadBuffer;
 		size_t SearchedLength = 0;
+		bool bLineTooLong = false;
 	};
 
 	/** A socket listening on 127.0.0.1, on a port the system picks. */

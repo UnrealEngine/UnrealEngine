@@ -46,6 +46,11 @@ public:
 
 	// Guarded by FMcpServer::InputLock.
 	bool bInputClosed = false;
+	// Its messages in FMcpServer::PendingMessages, and their lines' UTF-8 bytes; guarded by FMcpServer::InputLock.
+	int32 NumQueued = 0;
+	int64 QueuedBytes = 0;
+	// Whether a refused request was logged since the client's queue was last within its limits.
+	bool bRefusalLogged = false;
 };
 
 namespace
@@ -234,11 +239,56 @@ void FMcpServer::ReceiveLine(const TSharedRef<FMcpClient>& Client, const FString
 		Message.Request.Reset();
 	}
 
+	// In UTF-8 bytes, as the client sent the line.
+	const int64 LineBytes = FPlatformString::ConvertedLength<UTF8CHAR>(*Line, Line.Len());
+	int32 NumQueued = 0;
+	int64 QueuedBytes = 0;
+	bool bLogRefusal = false;
 	{
 		FScopeLock Lock(&InputLock);
-		PendingMessages.Add(MoveTemp(Message));
+		// The daemon's clients share it, so each one's queue is bounded. The single-process server's one client is the
+		// host that started it, and a refusal written to stdout from this thread would stop it reading stdin for as long
+		// as the host does not read stdout.
+		if (Mode == EMcpServerMode::SingleProcess ||
+			(Client->NumQueued < MaxQueuedRequestsPerClient && Client->QueuedBytes + LineBytes <= MaxQueuedRequestBytesPerClient))
+		{
+			Message.LineBytes = LineBytes;
+			++Client->NumQueued;
+			Client->QueuedBytes += LineBytes;
+			Client->bRefusalLogged = false;
+			PendingMessages.Add(MoveTemp(Message));
+			InputEvent->Trigger();
+			return;
+		}
+		NumQueued = Client->NumQueued;
+		QueuedBytes = Client->QueuedBytes;
+		bLogRefusal = !Client->bRefusalLogged;
+		Client->bRefusalLogged = true;
 	}
-	InputEvent->Trigger();
+
+	// Refused: the main thread is still busy with this client's earlier requests.
+	if (bLogRefusal)
+	{
+		McpLog(FString::Printf(TEXT("[%s] %d requests (%lld KB) queued, the most a client may queue; refusing its requests until some are answered"),
+			*Client->Info.Name, NumQueued, QueuedBytes / 1024));
+	}
+	if (Message.Id.IsValid())
+	{
+		Client->Connection->WriteLine(SerializeMessage(MakeErrorResponse(Message.Id, -32000, FString::Printf(
+			TEXT("Server busy: %d earlier requests of this client are queued (at most %d, and %lld MB); send this one again once some are answered"),
+			NumQueued, MaxQueuedRequestsPerClient, MaxQueuedRequestBytesPerClient / (1024 * 1024)))));
+	}
+	else if (!Message.Request.IsValid())
+	{
+		// As HandleMessage answers an unparsable line it dequeues.
+		Client->Connection->WriteLine(SerializeMessage(MakeErrorResponse(nullptr, -32700, TEXT("Parse error"))));
+	}
+}
+
+void FMcpServer::ForgetQueued(const FInputMessage& Message)
+{
+	--Message.Client->NumQueued;
+	Message.Client->QueuedBytes -= Message.LineBytes;
 }
 
 void FMcpServer::CloseClientInput(const TSharedRef<FMcpClient>& Client)
@@ -278,7 +328,15 @@ void FMcpServer::CancelRequest(const TSharedRef<FMcpClient>& Client, const FJson
 			RunningRequestToken->Cancel();
 			Outcome = TEXT("cancelled the running request");
 		}
-		else if (PendingMessages.RemoveAll([&IsCancelledRequest](const FInputMessage& Pending) { return IsCancelledRequest(Pending.Client, Pending.Id); }) > 0)
+		else if (PendingMessages.RemoveAll([&IsCancelledRequest](const FInputMessage& Pending)
+			{
+				if (!IsCancelledRequest(Pending.Client, Pending.Id))
+				{
+					return false;
+				}
+				ForgetQueued(Pending);
+				return true;
+			}) > 0)
 		{
 			Outcome = TEXT("dropped the queued request");
 		}
@@ -331,6 +389,7 @@ void FMcpServer::Pump(uint32 WaitMs)
 		{
 			Message = MoveTemp(PendingMessages[0]);
 			PendingMessages.RemoveAt(0);
+			ForgetQueued(Message);
 			bHasMessage = true;
 			// Under the same lock as the dequeue, so a cancel finds the request either queued or running.
 			RunningClient = Message.Client;
