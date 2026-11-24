@@ -5,6 +5,7 @@
 #include "Containers/Set.h"
 #include "IAudioMixerGeneratorSource.h"
 #include "Math/UnrealMathUtility.h"
+#include "MetasoundGlobals.h"
 #include "MetasoundSource.h"
 #include "Misc/Optional.h"
 #include "Misc/StringBuilder.h"
@@ -414,6 +415,13 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_GeneratorSourcePlay::OnPostLoad()
 	{
+		// Processes that can never execute MetaSound graphs (the cooker) can't initialize a MetaSound's resources, and
+		// without them a preset may not yet list the inputs it inherits, so the parameters stay as saved.
+		if (!Metasound::CanEverExecuteGraph())
+		{
+			return;
+		}
+
 		// Have to initialize parameters to ensure subsequent call to rebuild is acting with up-to-date sound instance.
 		if (USoundWave* Sound = Context.GetSound())
 		{

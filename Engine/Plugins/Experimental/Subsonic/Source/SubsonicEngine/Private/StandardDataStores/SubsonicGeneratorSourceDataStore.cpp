@@ -418,16 +418,28 @@ namespace UE::Subsonic
 	{
 		Super::Initialize(Collection);
 		SetTickableTickType(ETickableTickType::Always);
+		PreDeviceDestroyedHandle = FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.AddUObject(this, &USubsonicGeneratorSourceDataStore::OnPreAudioDeviceDestroyed);
 	}
 
 	void USubsonicGeneratorSourceDataStore::Deinitialize()
 	{
 		SetTickableTickType(ETickableTickType::Never);
 
+		FAudioDeviceManagerDelegates::OnPreAudioDeviceDestroyed.Remove(PreDeviceDestroyedHandle);
+		PreDeviceDestroyedHandle.Reset();
+
 		StopAllSounds();
 		WaveShuffles.Empty();
 
 		Super::Deinitialize();
+	}
+
+	void USubsonicGeneratorSourceDataStore::OnPreAudioDeviceDestroyed(Audio::FDeviceId InDeviceId)
+	{
+		if (InDeviceId == GetAudioDeviceId())
+		{
+			StopAllSounds();
+		}
 	}
 
 	void USubsonicGeneratorSourceDataStore::StopAllSounds()

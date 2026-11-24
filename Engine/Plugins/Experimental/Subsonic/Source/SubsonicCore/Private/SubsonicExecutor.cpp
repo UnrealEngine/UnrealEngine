@@ -141,9 +141,11 @@ namespace UE::Subsonic::Core
 
 	void FSubsonicExecutor::Unregister()
 	{
-		if (IsValid())
+		// An executor that is still referenced at engine exit outlives the registry, and then there is nothing to unregister from.
+		ISubsonicEventRegistry* Registry = ISubsonicEventRegistry::Get();
+		if (IsValid() && Registry)
 		{
-			ISubsonicEventRegistry::GetChecked().OnExecutorUnregistered(*this);
+			Registry->OnExecutorUnregistered(*this);
 		}
 
 		CollectionAccessor.Reset();

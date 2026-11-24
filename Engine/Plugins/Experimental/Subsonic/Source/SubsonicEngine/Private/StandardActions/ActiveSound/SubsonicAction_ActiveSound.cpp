@@ -3,6 +3,7 @@
 #include "SubsonicAction_ActiveSound.h"
 
 #include "Internationalization/Internationalization.h"
+#include "MetasoundGlobals.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
 #include "StandardActions/ActiveSound/SubsonicActiveSoundParameterUtils.h"
@@ -111,6 +112,13 @@ namespace UE::Subsonic
 
 	void FSubsonicEventAction_ActiveSoundPlay::OnPostLoad()
 	{
+		// Processes that can never execute MetaSound graphs (the cooker) can't initialize a MetaSound's resources, and
+		// without them a preset may not yet list the inputs it inherits, so the parameters stay as saved.
+		if (!Metasound::CanEverExecuteGraph())
+		{
+			return;
+		}
+
 		if (Context.Sound)
 		{
 			Context.Sound->InitResources();
