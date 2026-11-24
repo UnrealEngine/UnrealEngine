@@ -14,6 +14,7 @@ class UNiagaraEditApiLiterals;
 class UNiagaraEditApiParameterBindings;
 class UNiagaraEditApiRenderers;
 class UNiagaraEditApiSimulationStages;
+class UNiagaraEditApiUserParameters;
 
 /**
  * Entry point for scripting Niagara assets. Each area of the API is a property of its own, such as parameter_bindings.
@@ -49,4 +50,8 @@ public:
 
 	UPROPERTY(meta = (PythonReadOnly))
 	TObjectPtr<UNiagaraEditApiSimulationStages> SimulationStages;
+
+	/** Inspects and edits User parameter definitions and defaults on system assets. */
+	UPROPERTY(meta = (PythonReadOnly))
+	TObjectPtr<UNiagaraEditApiUserParameters> UserParameters;
 };

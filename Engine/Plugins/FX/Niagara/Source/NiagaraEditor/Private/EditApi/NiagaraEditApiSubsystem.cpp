@@ -9,6 +9,7 @@
 #include "EditApi/NiagaraEditApiParameterBindings.h"
 #include "EditApi/NiagaraEditApiRenderers.h"
 #include "EditApi/NiagaraEditApiSimulationStages.h"
+#include "EditApi/NiagaraEditApiUserParameters.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditApiSubsystem)
 
@@ -22,4 +23,5 @@ void UNiagaraEditApiSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	ParameterBindings = NewObject<UNiagaraEditApiParameterBindings>(this);
 	Renderers = NewObject<UNiagaraEditApiRenderers>(this);
 	SimulationStages = NewObject<UNiagaraEditApiSimulationStages>(this);
+	UserParameters = NewObject<UNiagaraEditApiUserParameters>(this);
 }
