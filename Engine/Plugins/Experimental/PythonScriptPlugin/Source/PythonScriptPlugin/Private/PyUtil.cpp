@@ -2122,6 +2122,18 @@ void GetArchetypeInstancesInheritingOwnerPropertyValue(const FPyWrapperOwnerCont
 	}
 }
 
+/** True if the type's own dict has the given key */
+static bool TypeDictHasKey(PyTypeObject* InType, const char* InKey)
+{
+#if PY_VERSION_HEX >= 0x030C0000
+	// Since Python 3.12, static builtin types (list, dict, ...) have no tp_dict; their dict is only reachable through PyType_GetDict
+	FPyObjectPtr TypeDict = FPyObjectPtr::StealReference(PyType_GetDict(InType));
+	return TypeDict && PyDict_GetItemString(TypeDict, InKey);
+#else
+	return InType->tp_dict && PyDict_GetItemString(InType->tp_dict, InKey);
+#endif
+}
+
 bool HasLength(PyObject* InObj)
 {
 	return HasLength(Py_TYPE(InObj));
@@ -2129,7 +2141,7 @@ bool HasLength(PyObject* InObj)
 
 bool HasLength(PyTypeObject* InType)
 {
-	return InType->tp_dict && PyDict_GetItemString(InType->tp_dict, "__len__");
+	return TypeDictHasKey(InType, "__len__");
 }
 
 bool IsMappingType(PyObject* InObj)
@@ -2143,7 +2155,7 @@ bool IsMappingType(PyTypeObject* InType)
 	//   1) PyMapping_Check isn't accurate as sequence types use some mapping functions to enable slicing.
 	//   2) PySequence_Check excludes sets as they don't provide random element access.
 	// This will detect 'dict' and 'TMap' (FPyWrapperMap) as they both implement a "keys" function, which no sequence type does.
-	return InType->tp_dict && PyDict_GetItemString(InType->tp_dict, "keys");
+	return TypeDictHasKey(InType, "keys");
 }
 
 void FOnDiskModules::AddModules(const TCHAR* InPath)
@@ -2343,7 +2355,13 @@ FString GetArchString()
 
 const TArray<FString>& GetSitePackageSubdirs()
 {
+	// Compiled modules are built for one Python version, so a plugin can ship them per version under Lib/<major.minor>/
+	// (e.g. Lib/3.13/Win64/X64/site-packages). The versioned folders come first so they win on sys.path; the unversioned
+	// folders after them are the fallback for everything that isn't version-specific.
+	const static FString PythonVersionDir = FString::Printf(TEXT("%d.%d"), PY_MAJOR_VERSION, PY_MINOR_VERSION);
 	const static TArray<FString> CheckSitePackageDirs = {
+		FPaths::Combine(TEXT("Lib"), PythonVersionDir, FPlatformMisc::GetUBTPlatform(), PyUtil::GetArchString(), TEXT("site-packages")),
+		FPaths::Combine(TEXT("Lib"), PythonVersionDir, FPlatformMisc::GetUBTPlatform(), TEXT("site-packages")),
 		FPaths::Combine(TEXT("Lib"), FPlatformMisc::GetUBTPlatform(), PyUtil::GetArchString(), TEXT("site-packages")),
 		FPaths::Combine(TEXT("Lib"), FPlatformMisc::GetUBTPlatform(), TEXT("site-packages")),
 		FPaths::Combine(TEXT("Lib"), TEXT("site-packages")),

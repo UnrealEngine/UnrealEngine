@@ -597,8 +597,26 @@ private:
 
 		PyObject* GetValue() const
 		{
+#if PY_VERSION_HEX >= 0x030D0000
+			// PyWeakref_GetObject is deprecated in 3.13. PyWeakref_GetRef returns a strong reference; release it to
+			// keep returning a borrowed one as before (the object stays alive while something else references it).
+			if (!WeakValue)
+			{
+				return Value.GetPtr();
+			}
+			PyObject* Object = nullptr;
+			const int Result = PyWeakref_GetRef(WeakValue, &Object);
+			if (Result < 0)
+			{
+				PyErr_Clear();
+				return nullptr;
+			}
+			Py_XDECREF(Object);
+			return Object;
+#else
 			PyObject* Object = WeakValue ? PyWeakref_GetObject(WeakValue) : Value.GetPtr();
 			return WeakValue && Object == Py_None ? nullptr : Object;
+#endif
 		}
 	};
 

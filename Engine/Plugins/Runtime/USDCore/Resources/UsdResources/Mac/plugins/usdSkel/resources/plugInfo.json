@@ -76,7 +76,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdSkel.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdSkel.dylib", 
             "Name": "usdSkel", 
             "ResourcePath": "resources", 
             "Root": "..", 

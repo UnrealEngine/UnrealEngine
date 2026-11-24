@@ -30,7 +30,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdMedia.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdMedia.dylib", 
             "Name": "usdMedia", 
             "ResourcePath": "resources", 
             "Root": "..", 

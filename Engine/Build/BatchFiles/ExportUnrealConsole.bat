@@ -94,6 +94,9 @@ if defined PROJECT for %%F in ("%PROJECT%") do set "PROJECT=%%~fF"
 for %%F in ("%POS1%") do set "OUTDIR=%%~fF"
 for %%F in ("%SCRIPT_DIR%..\..") do set "ENGINEROOT=%%~fF"
 
+rem The Python runtime's version and location come from Python3\PythonVersions.bat.
+call "%ENGINEROOT%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 || exit /B 1
+
 rem Resolve where UnrealConsole.exe lives (and where -build will output it):
 rem -project= -> <ProjectDir>\Binaries\Win64; otherwise the engine default.
 rem Delayed expansion so the exe path can reference the project dir set on the line above.
@@ -189,14 +192,14 @@ set "_PREFLIGHT_FAIL=0"
 call :RequireFile "%UNREALCONSOLE_EXE%"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\tbbmalloc.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\tbb12.dll"
-call :RequireFile "%ENGINEROOT%\Binaries\Win64\python311.dll"
+call :RequireFile "%ENGINEROOT%\Binaries\Win64\python%PYTHON_TAG%.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\embree4.dll"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\oo2tex_win64_2.9.16.dll"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Ogg\Win64\VS2015"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Vorbis\Win64\VS2015"
 call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\ShaderConductor\Win64"
-call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\DLLs"
-call :RequireDir  "%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\Lib"
+call :RequireDir  "%PYTHON_BIN_DIR%\DLLs"
+call :RequireDir  "%PYTHON_BIN_DIR%\Lib"
 call :RequireDir  "%ENGINEROOT%\Config"
 call :RequireDir  "%ENGINEROOT%\Config\Windows"
 call :RequireFile "%ENGINEROOT%\Binaries\Win64\UnrealPak.exe"
@@ -234,7 +237,7 @@ mkdir "%BINOUT%" 2>nul
 copy /Y "%UNREALCONSOLE_EXE%"                            "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\tbbmalloc.dll"       "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\tbb12.dll"           "%BINOUT%\" || exit /B 1
-copy /Y "%ENGINEROOT%\Binaries\Win64\python311.dll"       "%BINOUT%\" || exit /B 1
+copy /Y "%ENGINEROOT%\Binaries\Win64\python%PYTHON_TAG%.dll"       "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\embree4.dll"         "%BINOUT%\" || exit /B 1
 copy /Y "%ENGINEROOT%\Binaries\Win64\oo2tex_win64_2.9.16.dll" "%BINOUT%\" || exit /B 1
 rem UE 5.9: 5.8's FBX module imports libfbxsdk.dll statically (UBT stages it beside the exe), and the
@@ -251,8 +254,8 @@ if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% 
 robocopy "%ENGINEROOT%\Binaries\ThirdParty\ShaderConductor\Win64"      "%OUTDIR%\Engine\Binaries\ThirdParty\ShaderConductor\Win64"      dxil.dll dxcompiler.dll ShaderConductor.dll /NJH /NJS /NFL /NDL
 if %ERRORLEVEL% GEQ 8 ( echo ERROR: robocopy failed with exit code %ERRORLEVEL% & exit /B 1 )
 
-rem --- Engine/Binaries/ThirdParty/Python3/Win64 (Python runtime) ---
-robocopy "%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\DLLs" "%OUTDIR%\Engine\Binaries\ThirdParty\Python3\Win64\DLLs" /E /NJH /NJS /NFL /NDL
+rem --- Python runtime (Engine\%PYTHON_BIN_REL%) ---
+robocopy "%PYTHON_BIN_DIR%\DLLs" "%OUTDIR%\Engine\%PYTHON_BIN_REL%\DLLs" /E /NJH /NJS /NFL /NDL
 if %ERRORLEVEL% GEQ 8 (
     echo ERROR: robocopy failed with exit code %ERRORLEVEL%
     exit /B 1
@@ -266,8 +269,8 @@ rem Pass paths via environment variables ($env:VAR) rather than splicing them
 rem into a single-quoted PowerShell string. Inline substitution breaks if any
 rem path contains a single quote, apostrophe, or backtick; env-var reads are
 rem raw strings that handle every legal Windows path character.
-set "_PY_LIB_DIR=%ENGINEROOT%\Binaries\ThirdParty\Python3\Win64\Lib"
-set "_PY_ZIP_OUT=%OUTDIR%\Engine\Binaries\Win64\python311.zip"
+set "_PY_LIB_DIR=%PYTHON_BIN_DIR%\Lib"
+set "_PY_ZIP_OUT=%OUTDIR%\Engine\Binaries\Win64\python%PYTHON_TAG%.zip"
 powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { Add-Type -Assembly System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::CreateFromDirectory($env:_PY_LIB_DIR, $env:_PY_ZIP_OUT, [System.IO.Compression.CompressionLevel]::Fastest, $false) } catch { Write-Error $_; exit 1 }"
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: ZipFile.CreateFromDirectory failed with exit code %ERRORLEVEL%

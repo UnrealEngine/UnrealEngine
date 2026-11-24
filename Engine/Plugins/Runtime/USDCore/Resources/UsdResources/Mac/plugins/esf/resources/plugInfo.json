@@ -5,7 +5,7 @@
                 "Types": {
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_esf.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_esf.dylib",
             "Name": "esf",
             "ResourcePath": "resources",
             "Root": "..",
