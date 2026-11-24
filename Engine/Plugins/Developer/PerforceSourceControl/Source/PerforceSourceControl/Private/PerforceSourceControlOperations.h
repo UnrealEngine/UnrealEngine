@@ -525,6 +525,20 @@ public:
 	virtual bool UpdateStates() const override;
 };
 
+class FPerforceCompareRevisionsWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceCompareRevisionsWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceCompareRevisionsWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
 class FPerforceCreateWorkspaceWorker final : public IPerforceSourceControlWorker
 {
 public:

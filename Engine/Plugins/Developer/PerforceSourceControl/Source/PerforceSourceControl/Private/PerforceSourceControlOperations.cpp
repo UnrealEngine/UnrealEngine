@@ -160,6 +160,7 @@ void IPerforceSourceControlWorker::RegisterWorkers()
 	WorkersMap.Add("GetSourceControlRevisionInfo", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceRevisionInfoWorker>));
 	WorkersMap.Add("GetWorkspaceRevision", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetWorkspaceRevisionWorker>));
 	WorkersMap.Add("GetChangedFiles", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceGetChangedFilesWorker>));
+	WorkersMap.Add("CompareRevisions", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceCompareRevisionsWorker>));
 	WorkersMap.Add("Where", FGetPerforceSourceControlWorker::CreateStatic(&InstantiateWorker<FPerforceWhereWorker>));
 }
 
@@ -3610,6 +3611,27 @@ bool FPerforceGetWorkspaceRevisionWorker::UpdateStates() const
 	return false;
 }
 
+// Revisions are submitted changelist numbers; parse one strictly so that it can't inject anything into a revision specifier
+// Note: Limited to 18 digits, which always fit an int64
+static bool TryParseChangelistRevision(const FString& InRevision, int64& OutChangelist)
+{
+	if (InRevision.IsEmpty() || InRevision.Len() > 18)
+	{
+		return false;
+	}
+
+	for (const TCHAR Char : InRevision)
+	{
+		if (!FChar::IsDigit(Char))
+		{
+			return false;
+		}
+	}
+
+	OutChangelist = FCString::Atoi64(*InRevision);
+	return OutChangelist > 0;
+}
+
 FName FPerforceGetChangedFilesWorker::GetName() const
 {
 	return "GetChangedFiles";
@@ -3620,27 +3642,6 @@ bool FPerforceGetChangedFilesWorker::Execute(FPerforceSourceControlCommand& InCo
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceGetChangedFilesWorker::Execute);
 
 	TSharedRef<FGetChangedFiles, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetChangedFiles>(InCommand.Operation);
-
-	// Revisions are submitted changelist numbers; parse one strictly so that it can't inject anything into a revision specifier
-	// Note: Limited to 18 digits, which always fit an int64
-	auto TryParseChangelistRevision = [](const FString& InRevision, int64& OutChangelist) -> bool
-	{
-		if (InRevision.IsEmpty() || InRevision.Len() > 18)
-		{
-			return false;
-		}
-
-		for (const TCHAR Char : InRevision)
-		{
-			if (!FChar::IsDigit(Char))
-			{
-				return false;
-			}
-		}
-
-		OutChangelist = FCString::Atoi64(*InRevision);
-		return OutChangelist > 0;
-	};
 
 	int64 BaseChangelist = 0;
 	int64 TargetChangelist = 0;
@@ -3748,6 +3749,51 @@ bool FPerforceGetChangedFilesWorker::Execute(FPerforceSourceControlCommand& InCo
 }
 
 bool FPerforceGetChangedFilesWorker::UpdateStates() const
+{
+	// This operation will never affect the cached file states
+	return false;
+}
+
+FName FPerforceCompareRevisionsWorker::GetName() const
+{
+	return "CompareRevisions";
+}
+
+bool FPerforceCompareRevisionsWorker::Execute(FPerforceSourceControlCommand& InCommand)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceCompareRevisionsWorker::Execute);
+
+	// Comparing changelist numbers doesn't need the server, but the provider updates its connection state after every command
+	// (a command that didn't connect marks the server as unavailable), so connect anyway
+	FScopedPerforceConnection ScopedConnection(InCommand);
+
+	if (!InCommand.IsCanceled() && ScopedConnection.IsValid())
+	{
+		TSharedRef<FCompareRevisions, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCompareRevisions>(InCommand.Operation);
+
+		int64 Changelist = 0;
+		int64 OtherChangelist = 0;
+		if (!TryParseChangelistRevision(Operation->GetRevision(), Changelist)
+			|| !TryParseChangelistRevision(Operation->GetOtherRevision(), OtherChangelist))
+		{
+			InCommand.ResultInfo.ErrorMessages.Add(FText::Format(
+				LOCTEXT("CompareRevisions_InvalidRevisions", "Invalid revisions '{0}' and '{1}': expected submitted changelist numbers."),
+				FText::FromString(Operation->GetRevision()), FText::FromString(Operation->GetOtherRevision())));
+			InCommand.bCommandSuccessful = false;
+			return InCommand.bCommandSuccessful;
+		}
+
+		// Submitted changelists are numbered in submission order (a changelist is renumbered when it's submitted), so no server query is needed
+		Operation->InternalSetOrder(Changelist < OtherChangelist ? FCompareRevisions::EOrder::Older
+			: Changelist > OtherChangelist ? FCompareRevisions::EOrder::Newer
+			: FCompareRevisions::EOrder::Same);
+		InCommand.bCommandSuccessful = true;
+	}
+
+	return InCommand.bCommandSuccessful;
+}
+
+bool FPerforceCompareRevisionsWorker::UpdateStates() const
 {
 	// This operation will never affect the cached file states
 	return false;
