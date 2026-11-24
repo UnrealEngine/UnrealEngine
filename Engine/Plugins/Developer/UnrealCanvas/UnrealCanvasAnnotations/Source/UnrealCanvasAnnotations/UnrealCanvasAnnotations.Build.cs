@@ -13,11 +13,22 @@ public class UnrealCanvasAnnotations : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"UniversalObjectLocator",
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"LevelSequence",
+			"MovieScene",
 		});
 
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.Add("MaterialEditor");
+			PrivateDependencyModuleNames.AddRange(new string[]
+			{
+				"MaterialEditor",
+				"Sequencer",
+			});
 		}
 	}
 }

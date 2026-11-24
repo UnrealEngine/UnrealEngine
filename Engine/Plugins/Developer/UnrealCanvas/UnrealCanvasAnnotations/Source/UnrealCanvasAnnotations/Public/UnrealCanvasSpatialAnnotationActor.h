@@ -7,10 +7,12 @@
 #include "UnrealCanvasSpatialAnnotationTypes.h"
 #include "UnrealCanvasSpatialAnnotationActor.generated.h"
 
+class UStaticMesh;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UUnrealCanvasSpatialAnnotationComponent;
 
+/** A placed annotation region. Never listed in the Scene Outliner. */
 UCLASS(NotPlaceable, NotBlueprintable)
 class UNREALCANVASANNOTATIONS_API AUnrealCanvasSpatialAnnotationActor : public AActor
 {
@@ -23,7 +25,8 @@ public:
 
 	void SetShapeMesh(EUnrealCanvasAnnotationShape Shape);
 
-	void SetListedInSceneOutliner(bool bInListed) { bListedInSceneOutliner = bInListed; }
+	/** Swaps the proxy's mesh and rebuilds its material instance. Ignores a null mesh. */
+	void SetProxyMesh(UStaticMesh* Mesh);
 
 	UPROPERTY(VisibleAnywhere, Category = "Unreal Canvas Annotation")
 	TObjectPtr<UUnrealCanvasSpatialAnnotationComponent> Annotation;
@@ -35,11 +38,16 @@ public:
 	TObjectPtr<UMaterialInstanceDynamic> ProxyMID;
 
 	virtual void PostLoad() override;
+	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 
 #if WITH_EDITOR
+	virtual void PostEditImport() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 private:
 	void EnsureMID();
+
+	/** Replaces the material instance with a new one from the translucent base, in the annotation's color. */
+	void RebuildMID();
 };
