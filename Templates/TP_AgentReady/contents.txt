@@ -1,9 +1,0 @@
-../../../Templates/TP_AgentReady/manifest.json
-../../../Templates/TP_AgentReady/Config/config.ini
-../../../Templates/TP_AgentReady/Media/TP_AgentReady.png
-../../../Templates/TP_AgentReady/Media/TP_AgentReady_Preview.png
-../../../Templates/TP_AgentReady/AGENTS.md
-../../../Templates/TP_AgentReady/CLAUDE.md
-../../../Templates/TP_AgentReady/.mcp.json
-../../../Templates/TP_AgentReady/Scripts/RunTests.ps1
-../../../Templates/TP_AgentReady/Scripts/RunGame.ps1
