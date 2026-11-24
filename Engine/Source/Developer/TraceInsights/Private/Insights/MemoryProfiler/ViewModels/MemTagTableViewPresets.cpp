@@ -5,12 +5,12 @@
 // TraceInsightsCore
 #include "InsightsCore/Table/ViewModels/TreeNodeGrouping.h"
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
 
 // TraceInsights
 #include "Insights/MemoryProfiler/ViewModels/MemTagTable.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/MemoryProfiler/Widgets/SMemTagTreeView.h"
-#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler::SMemTagTableTreeView"
 

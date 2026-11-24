@@ -12,6 +12,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -21,7 +22,6 @@
 #include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
 #include "Insights/MemoryProfiler/Widgets/SMemAllocTableTreeView.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
-#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 #include "Insights/TimingProfiler/Widgets/STimeMarkerEditBlock.h"
 #include "Insights/Widgets/STimingView.h"
 

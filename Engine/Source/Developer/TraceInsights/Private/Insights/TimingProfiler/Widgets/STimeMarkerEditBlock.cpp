@@ -11,9 +11,9 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Common/TimeUtils.h"
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
 
 // TraceInsights
-#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 #include "Insights/Widgets/STimingView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::STimeMarkerEditBlock"

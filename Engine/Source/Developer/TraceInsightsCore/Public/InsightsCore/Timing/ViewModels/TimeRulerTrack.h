@@ -11,7 +11,7 @@
 #include "InsightsCore/Timing/ViewModels/BaseTimingTrack.h"
 #include "InsightsCore/Timing/ViewModels/ITimingViewSession.h"
 
-#define UE_API TRACEINSIGHTS_API
+#define UE_API TRACEINSIGHTSCORE_API
 
 class FMenuBuilder;
 struct FSlateBrush;

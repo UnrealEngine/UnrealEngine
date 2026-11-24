@@ -10,6 +10,10 @@
 #include "SlateOptMacros.h"
 #include "Widgets/Docking/SDockTab.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
+#include "InsightsCore/Timing/ViewModels/TimeRulerTrack.h"
+
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/MemoryProfiler/MemoryProfilerManager.h"
@@ -19,8 +23,6 @@
 #include "Insights/MemoryProfiler/Widgets/SMemInvestigationView.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerToolbar.h"
 #include "Insights/MemoryProfiler/Widgets/SMemTagTreeView.h"
-#include "Insights/TimingProfiler/Tracks/TimeRulerTrack.h"
-#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 #include "Insights/TimingProfiler/Widgets/SUserAnnotationsPanel.h"
 #include "Insights/Widgets/SModulesView.h"
 #include "Insights/Widgets/STimingView.h"

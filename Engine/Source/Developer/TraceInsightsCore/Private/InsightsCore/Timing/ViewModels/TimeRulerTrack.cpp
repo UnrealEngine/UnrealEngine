@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TimeRulerTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimeRulerTrack.h"
 
 #include "Fonts/FontMeasure.h"
 #include "Fonts/SlateFontInfo.h"
@@ -13,10 +13,8 @@
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
 #include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
+#include "InsightsCore/Timing/ViewModels/TimeMarker.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
-
-// TraceInsights
-#include "Insights/TimingProfiler/ViewModels/TimeMarker.h"
 
 #include <limits>
 
