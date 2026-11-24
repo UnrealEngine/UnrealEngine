@@ -17,6 +17,7 @@
 #include "Math/Color.h"
 #include "Misc/AssertionMacros.h"
 #include "Stats/Stats.h"
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Toolkits/IToolkit.h"
 #include "Types/SlateEnums.h"
@@ -370,6 +371,7 @@ private:
 	bool CanRemovePosePin() const;
 
 	// Node conversion functions
+	void ConvertSelectedNodes(const FText& TransactionText, TFunctionRef<void(UObject*)> ConvertNode);
 	void OnConvertToSequenceEvaluator();
 	void OnConvertToSequencePlayer();
 	void OnConvertToBlendSpaceEvaluator();

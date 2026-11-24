@@ -20,6 +20,7 @@
 #include "AnimGraphNode_RotationOffsetBlendSpaceGraph.h"
 #include "AnimGraphNode_SequenceEvaluator.h"
 #include "AnimGraphNode_SequencePlayer.h"
+#include "AnimGraphNodeConversion.h"
 #include "AnimNodes/AnimNode_AimOffsetLookAt.h"
 #include "AnimNodes/AnimNode_BlendSpaceEvaluator.h"
 #include "AnimNodes/AnimNode_BlendSpacePlayer.h"
@@ -992,53 +993,16 @@ void FAnimationBlueprintEditor::OnHideUnboundPropertyPins()
 	}
 }
 
-// Helper function for node conversions
-static void CopyPinData(UEdGraphNode* InOldNode, UEdGraphNode* InNewNode, const TCHAR* InPinName)
-{
-	UEdGraphPin* OldPin = InOldNode->FindPin(InPinName);
-	UEdGraphPin* NewPin = InNewNode->FindPin(InPinName);
-
-	if (ensure(OldPin && NewPin))
-	{
-		NewPin->MovePersistentDataFromOldPin(*OldPin);
-	}
-};
-
-void FAnimationBlueprintEditor::OnConvertToSequenceEvaluator()
+void FAnimationBlueprintEditor::ConvertSelectedNodes(const FText& TransactionText, TFunctionRef<void(UObject*)> ConvertNode)
 {
 	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-
 	if (SelectedNodes.Num() > 0)
 	{
-		// convert to sequence evaluator
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToSequenceEvaluator", "Convert to Single Frame Animation") );
+		const FScopedTransaction Transaction(TransactionText);
 
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		for (UObject* SelectedNode : SelectedNodes)
 		{
-			UAnimGraphNode_SequencePlayer* OldNode = Cast<UAnimGraphNode_SequencePlayer>(*NodeIter);
-
-			// see if sequence player
-			if ( OldNode && OldNode->Node.GetSequence() )
-			{
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new evaluator
-				FGraphNodeCreator<UAnimGraphNode_SequenceEvaluator> NodeCreator(*TargetGraph);
-				UAnimGraphNode_SequenceEvaluator* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetSequence(OldNode->Node.GetSequence());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			ConvertNode(SelectedNode);
 		}
 
 		// @todo fixme: below code doesn't work
@@ -1053,478 +1017,116 @@ void FAnimationBlueprintEditor::OnConvertToSequenceEvaluator()
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
 	}
+}
+
+void FAnimationBlueprintEditor::OnConvertToSequenceEvaluator()
+{
+	ConvertSelectedNodes(LOCTEXT("ConvertToSequenceEvaluator", "Convert to Single Frame Animation"), [](UObject* SelectedNode)
+	{
+		if (UAnimGraphNode_SequencePlayer* OldNode = Cast<UAnimGraphNode_SequencePlayer>(SelectedNode))
+		{
+			UE::AnimGraph::ConvertToSequenceEvaluator(*OldNode);
+		}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToSequencePlayer()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToSequencePlayer", "Convert to Sequence Player"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToSequencePlayer", "Convert to Sequence Player") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_SequenceEvaluator* OldNode = Cast<UAnimGraphNode_SequenceEvaluator>(SelectedNode))
 		{
-			UAnimGraphNode_SequenceEvaluator* OldNode = Cast<UAnimGraphNode_SequenceEvaluator>(*NodeIter);
-
-			// see if sequence player
-			if ( OldNode && OldNode->Node.GetSequence() )
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_SequencePlayer> NodeCreator(*TargetGraph);
-				UAnimGraphNode_SequencePlayer* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetSequence(OldNode->Node.GetSequence());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToSequencePlayer(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
-void FAnimationBlueprintEditor::OnConvertToBlendSpaceEvaluator() 
+void FAnimationBlueprintEditor::OnConvertToBlendSpaceEvaluator()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToBlendSpaceEvaluator", "Convert to Single Frame Blend Space"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToBlendSpaceEvaluator", "Convert to Single Frame Blend Space") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_BlendSpacePlayer* OldNode = Cast<UAnimGraphNode_BlendSpacePlayer>(SelectedNode))
 		{
-			UAnimGraphNode_BlendSpacePlayer* OldNode = Cast<UAnimGraphNode_BlendSpacePlayer>(*NodeIter);
-
-			// see if sequence player
-			if ( OldNode && OldNode->Node.GetBlendSpace() )
-			{
-				// convert to sequence evaluator
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new evaluator
-				FGraphNodeCreator<UAnimGraphNode_BlendSpaceEvaluator> NodeCreator(*TargetGraph);
-				UAnimGraphNode_BlendSpaceEvaluator* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetBlendSpace(OldNode->Node.GetBlendSpace());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToBlendSpaceEvaluator(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
-void FAnimationBlueprintEditor::OnConvertToBlendSpacePlayer() 
+
+void FAnimationBlueprintEditor::OnConvertToBlendSpacePlayer()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToBlendSpacePlayer", "Convert to Blend Space Player"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToBlendSpacePlayer", "Convert to Blend Space Player") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_BlendSpaceEvaluator* OldNode = Cast<UAnimGraphNode_BlendSpaceEvaluator>(SelectedNode))
 		{
-			UAnimGraphNode_BlendSpaceEvaluator* OldNode = Cast<UAnimGraphNode_BlendSpaceEvaluator>(*NodeIter);
-
-			// see if sequence player
-			if ( OldNode && OldNode->Node.GetBlendSpace() )
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_BlendSpacePlayer> NodeCreator(*TargetGraph);
-				UAnimGraphNode_BlendSpacePlayer* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetBlendSpace(OldNode->Node.GetBlendSpace());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToBlendSpacePlayer(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToBlendSpaceGraph()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToblendSpaceGraph", "Convert to Blend Space Graph"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToblendSpaceGraph", "Convert to Blend Space Graph") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_BlendSpacePlayer* OldNode = Cast<UAnimGraphNode_BlendSpacePlayer>(SelectedNode))
 		{
-			UAnimGraphNode_BlendSpacePlayer* OldNode = Cast<UAnimGraphNode_BlendSpacePlayer>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.GetBlendSpace())
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_BlendSpaceGraph> NodeCreator(*TargetGraph);
-				UAnimGraphNode_BlendSpaceGraph* NewNode = NodeCreator.CreateNode();
-				if(OldNode->Node.GetGroupName() != NAME_None && OldNode->Node.GetGroupMethod() == EAnimSyncMethod::SyncGroup)
-				{
-					NewNode->SetSyncGroupName(OldNode->Node.GetGroupName());
-				}
-				NewNode->SetupFromAsset(OldNode->Node.GetBlendSpace(), false);
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToBlendSpaceGraph(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToPoseBlender()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToPoseBlender", "Convert to Pose Blender"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToPoseBlender", "Convert to Pose Blender") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_PoseByName* OldNode = Cast<UAnimGraphNode_PoseByName>(SelectedNode))
 		{
-			UAnimGraphNode_PoseByName* OldNode = Cast<UAnimGraphNode_PoseByName>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.PoseAsset)
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_PoseBlendNode> NodeCreator(*TargetGraph);
-				UAnimGraphNode_PoseBlendNode* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.PoseAsset = OldNode->Node.PoseAsset;
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToPoseBlender(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToPoseByName()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToPoseByName", "Convert to Pose By Name"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToPoseByName", "Convert to Pose By Name") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_PoseBlendNode* OldNode = Cast<UAnimGraphNode_PoseBlendNode>(SelectedNode))
 		{
-			UAnimGraphNode_PoseBlendNode* OldNode = Cast<UAnimGraphNode_PoseBlendNode>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.PoseAsset)
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_PoseByName> NodeCreator(*TargetGraph);
-				UAnimGraphNode_PoseByName* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.PoseAsset = OldNode->Node.PoseAsset;
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToPoseByName(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToAimOffsetLookAt()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToAimOffsetLookAt", "Convert to Aim Offset LookAt"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToAimOffsetLookAt", "Convert to Aim Offset LookAt") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_RotationOffsetBlendSpace* OldNode = Cast<UAnimGraphNode_RotationOffsetBlendSpace>(SelectedNode))
 		{
-			UAnimGraphNode_RotationOffsetBlendSpace* OldNode = Cast<UAnimGraphNode_RotationOffsetBlendSpace>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.GetBlendSpace())
-			{
-				// convert to sequence evaluator
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new evaluator
-				FGraphNodeCreator<UAnimGraphNode_AimOffsetLookAt> NodeCreator(*TargetGraph);
-				UAnimGraphNode_AimOffsetLookAt* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetBlendSpace(OldNode->Node.GetBlendSpace());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Alpha"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-				CopyPinData(OldNode, NewNode, TEXT("BasePose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToAimOffsetLookAt(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToAimOffsetSimple()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToSimpleAimOffset", "Convert to Simple Aim Offset"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToSimpleAimOffset", "Convert to Simple Aim Offset") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_AimOffsetLookAt* OldNode = Cast<UAnimGraphNode_AimOffsetLookAt>(SelectedNode))
 		{
-			UAnimGraphNode_AimOffsetLookAt* OldNode = Cast<UAnimGraphNode_AimOffsetLookAt>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.GetBlendSpace())
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_RotationOffsetBlendSpace> NodeCreator(*TargetGraph);
-				UAnimGraphNode_RotationOffsetBlendSpace* NewNode = NodeCreator.CreateNode();
-				NewNode->Node.SetBlendSpace(OldNode->Node.GetBlendSpace());
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-				CopyPinData(OldNode, NewNode, TEXT("BasePose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToAimOffsetSimple(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnConvertToAimOffsetGraph()
 {
-	FGraphPanelSelectionSet SelectedNodes = GetSelectedNodes();
-	if (SelectedNodes.Num() > 0)
+	ConvertSelectedNodes(LOCTEXT("ConvertToAimOffsetGraph", "Convert to Aim Offset Graph"), [](UObject* SelectedNode)
 	{
-		const FScopedTransaction Transaction( LOCTEXT("ConvertToAimOffsetGraph", "Convert to Aim Offset Graph") );
-
-		for (auto NodeIter = SelectedNodes.CreateIterator(); NodeIter; ++NodeIter)
+		if (UAnimGraphNode_RotationOffsetBlendSpace* OldNode = Cast<UAnimGraphNode_RotationOffsetBlendSpace>(SelectedNode))
 		{
-			UAnimGraphNode_RotationOffsetBlendSpace* OldNode = Cast<UAnimGraphNode_RotationOffsetBlendSpace>(*NodeIter);
-
-			// see if sequence player
-			if (OldNode && OldNode->Node.GetBlendSpace())
-			{
-				// convert to sequence player
-				UEdGraph* TargetGraph = OldNode->GetGraph();
-				TargetGraph->Modify();
-				OldNode->Modify();
-
-				// create new player
-				FGraphNodeCreator<UAnimGraphNode_RotationOffsetBlendSpaceGraph> NodeCreator(*TargetGraph);
-				UAnimGraphNode_RotationOffsetBlendSpaceGraph* NewNode = NodeCreator.CreateNode();
-				if(OldNode->Node.GetGroupName() != NAME_None && OldNode->Node.GetGroupMethod() == EAnimSyncMethod::SyncGroup)
-				{
-					NewNode->SetSyncGroupName(OldNode->Node.GetGroupName());
-				}
-				NewNode->SetupFromAsset(OldNode->Node.GetBlendSpace(), false);
-				NodeCreator.Finalize();
-
-				// get default data from old node to new node
-				FEdGraphUtilities::CopyCommonState(OldNode, NewNode);
-
-				CopyPinData(OldNode, NewNode, TEXT("X"));
-				CopyPinData(OldNode, NewNode, TEXT("Y"));
-				CopyPinData(OldNode, NewNode, TEXT("Alpha"));
-				CopyPinData(OldNode, NewNode, TEXT("Pose"));
-				CopyPinData(OldNode, NewNode, TEXT("BasePose"));
-
-				// remove from selection and from graph
-				NodeIter.RemoveCurrent();
-				TargetGraph->RemoveNode(OldNode);
-			}
+			UE::AnimGraph::ConvertToAimOffsetGraph(*OldNode);
 		}
-
-		// @todo fixme: below code doesn't work
-		// because of SetAndCenterObject kicks in after new node is added
-		// will need to disable that first
-		TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin();
-		// Update the graph so that the node will be refreshed
-		FocusedGraphEd->NotifyGraphChanged();
-		// It's possible to leave invalid objects in the selection set if they get GC'd, so clear it out
-		FocusedGraphEd->ClearSelectionSet();
-
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(GetAnimBlueprint());
-	}
+	});
 }
 
 void FAnimationBlueprintEditor::OnOpenRelatedAsset()
