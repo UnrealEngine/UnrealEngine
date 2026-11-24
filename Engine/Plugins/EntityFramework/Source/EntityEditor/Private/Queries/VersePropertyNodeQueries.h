@@ -15,9 +15,10 @@ struct FVerseEntityPropertyTag final : public FEditorDataStorageTag
 	GENERATED_BODY()
 };
 
-// Tag on property rows whose verse class is the component base itself.
-USTRUCT(meta = (DisplayName = "Verse Component Base Property"))
-struct FVerseComponentBasePropertyTag final : public FEditorDataStorageTag
+// Tag on property rows whose verse class is a component that is picked by referencing an existing component in the scene: the component base
+// itself, and component subtypes that no Verse asset type derives from. Those that do (e.g. mesh components) keep the Verse asset widgets.
+USTRUCT(meta = (DisplayName = "Verse Component Property"))
+struct FVerseComponentPropertyTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };

@@ -5,7 +5,6 @@
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "DataStorage/Queries/Conditions.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
-#include "Queries/VersePropertyNodeQueries.h"
 #include "TedsQueryStackInterfaces.h"
 #include "VerseObjectPropertyWidgetBase.h"
 #include "VersePickerContextUtil.h"
@@ -78,12 +77,6 @@ void UVerseClassPropertyWidgetFactory::RegisterWidgetConstructors(UE::Editor::Da
 
 	DataStorageUi.RegisterWidgetFactory<FVerseClassPropertyWidgetConstructor>(CellPurpose, TColumn<FPropertyVerseClassColumn>());
 	DataStorageUi.RegisterWidgetFactory<FVerseClassValuePickerConstructor>(ValuePickerPurpose, TColumn<FPropertyVerseClassColumn>());
-
-	// The component base itself would otherwise get the Verse asset widgets, since some of its subtypes are backed by assets
-	DataStorageUi.RegisterWidgetFactory<FVerseClassPropertyWidgetConstructor>(CellPurpose,
-		TColumn<FPropertyNameColumn>() && TColumn<FPropertyVerseClassColumn>() && TColumn<FVerseComponentBasePropertyTag>());
-	DataStorageUi.RegisterWidgetFactory<FVerseClassValuePickerConstructor>(ValuePickerPurpose,
-		TColumn<FPropertyNameColumn>() && TColumn<FPropertyVerseClassColumn>() && TColumn<FVerseComponentBasePropertyTag>());
 }
 
 FVerseClassPropertyWidgetConstructor::FVerseClassPropertyWidgetConstructor()
