@@ -44,6 +44,7 @@ bool FRigPromiseStore::ArePromisesEqual(const FRigPromiseStore& InOther) const
 		ArePromiseArraysIdentical(UntenablePromises, InOther.UntenablePromises);
 }
 
+#if WITH_EDITOR
 void FRigPromiseStore::SetPromises(
 	const TArray<FRigPromise>& InTenablePromises,
 	const TArray<FRigPromise>& InUntenablePromises)
@@ -55,3 +56,4 @@ void FRigPromiseStore::SetPromises(
 	EnumAddFlags(Flags, ERigPromiseStoreFlags::CRP_Initialized);
 #endif
 }
+#endif

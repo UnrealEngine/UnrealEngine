@@ -16,7 +16,7 @@ namespace UE::ControlRig::Promises
 
 	/** 
 	 * Resolves a promise semantically by the promise label only. 
-	 * E.g. "spine<2>" resolves the third element of a promise labled "spine".
+	 * E.g. "spine<2>" resolves the third element of a promise labeled "spine".
 	 */
 	class FRigPromiseSemanticResolution
 	{
@@ -35,9 +35,9 @@ namespace UE::ControlRig::Promises
 		 * Returns the elements the address selects, empty where it selects none.
 		 *
 		 * Examples:
-		 * - 'my_label' returns the promised elements if exactly one element is promissed
+		 * - 'my_label' returns the promised elements if exactly one element is promised
 		 * - 'my_label<>' returns all promised elements
-		 * - 'my_label'<0> returns the first element
+		 * - 'my_label<0>' returns the first element
 		 * - 'my_label<-1>' returns the last element
 		 * - 'my_label<-2>' returns the second last element
 		 * 
@@ -50,9 +50,9 @@ namespace UE::ControlRig::Promises
 		 * Returns the element label of the promise that promised the label, for example "spine<1>",
 		 * or an unset optional if the element couldn't be found.
 		 *
-		 * When a new element is added, it's promised element label will only be available once the rig was compiled.
+		 * When a new element is added, its promised element label will only be available once the rig was compiled.
 		 */
-		UE_API const TOptional<FString> FindPromisedElementLabel(
+		UE_API TOptional<FString> FindPromisedElementLabel(
 			const FRigElementKey& Element,
 			const bool bConsiderUntenablePromises) const;
 

@@ -2,15 +2,21 @@
 
 #include "Editor/Promises/Derivation/RigPromiseUpgradeDerivation.h"
 
+#include "Animation/Skeleton.h"
+#include "AnimationDataSource.h"
 #include "ControlRig.h"
 #include "ControlRigEditorAsset.h"
 #include "Editor/Promises/Derivation/RigPromiseDerivation.h"
+#include "Engine/SkeletalMesh.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/EnumClassFlags.h"
 #include "Promises/RigPromiseStore.h"
 #include "RigVMEditorAsset.h"
 #include "Rigs/RigHierarchy.h"
+#include "Rigs/RigHierarchyController.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/Object.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "Units/RigUnitContext.h"
 
 namespace UE::ControlRigEditor::Promises
@@ -47,7 +53,44 @@ namespace UE::ControlRigEditor::Promises
 			return;
 		}
 
+		USkeletalMesh* PreviewMesh = nullptr;
+		{
+			// Load the preview mesh as editor-only data, so the cooked rig does not reference it.
+			FCookLoadScope EditorOnlyScope(ECookLoadType::EditorOnly);
+			PreviewMesh = Asset.GetPreviewMesh();
+		}
+
+		// Register the preview mesh's skeleton as UControlRig::OwnerComponent, so a construction that imports bones from the skeleton finds them.
+		USkeleton* const PreviewSkeleton = PreviewMesh ? PreviewMesh->GetSkeleton() : nullptr;
+		if (PreviewSkeleton)
+		{
+			ConstructedRig->GetDataSourceRegistry()->RegisterDataSource(UControlRig::OwnerComponent, PreviewSkeleton);
+		}
+
+		// Import the preview mesh before a rig module's construction, then put the module's sockets back under their desired
+		// parents, as the asset editor does. The module's connectors then find its bones and the sockets they target.
+		FDelegateHandle PreviewImportHandle;
+		if (PreviewMesh && Asset.IsControlRigModule())
+		{
+			const TWeakObjectPtr<USkeletalMesh> WeakPreviewMesh(PreviewMesh);
+			TArray<FRigSocketState> SocketStates = AssetHierarchy->GetSocketStates();
+			PreviewImportHandle = ConstructedRig->OnPreConstruction_AnyThread().AddLambda(
+				[WeakPreviewMesh, SocketStates = MoveTemp(SocketStates)](UControlRig* InRig, const FName& InEventName)
+				{
+					USkeletalMesh* const ImportedMesh = WeakPreviewMesh.Get();
+					URigHierarchy* const RigHierarchy = InRig ? InRig->GetHierarchy() : nullptr;
+					URigHierarchyController* const RigController = RigHierarchy ? RigHierarchy->GetController(true) : nullptr;
+					if (ImportedMesh && RigController)
+					{
+						RigController->ImportPreviewSkeletalMesh(ImportedMesh, false, false, false, false);
+						RigHierarchy->RestoreSocketsFromStates(SocketStates);
+					}
+				});
+		}
+
 		ConstructedRig->ExecuteConstructionEvents();
+
+		ConstructedRig->OnPreConstruction_AnyThread().Remove(PreviewImportHandle);
 
 		FRigPromiseDerivation PromiseDerivation(*ConstructedRig, *AssetHierarchy, PromiseStore);
 		PromiseDerivation.ComputeAfterConstruction();
