@@ -792,11 +792,12 @@ void FAudioRenderSoundsSpec::Define()
 
 		// Canceled once the render is under way, as the MCP dispatcher does.
 		UE::AsyncFunctionResult::FCancellationSource Source = MakeShared<UE::Tasks::FCancellationToken>();
+		TSharedRef<int32> NumTicks = MakeShared<int32>(0);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
-			[this, Done, DeviceManager, NumDevicesBefore, StrongResult = TStrongObjectPtr<UAudioRenderResult>(Result), NumTicks = 0, Source](float) mutable
+			[this, Done, DeviceManager, NumDevicesBefore, StrongResult = TStrongObjectPtr<UAudioRenderResult>(Result), NumTicks, Source](float)
 			{
-				++NumTicks;
-				if (NumTicks == 3)
+				++(*NumTicks);
+				if (*NumTicks == 3)
 				{
 					TestEqual(TEXT("The render has its own device"), static_cast<int32>(DeviceManager->GetNumActiveAudioDevices()), NumDevicesBefore + 1);
 					StrongResult->SetToolCallContext(UE::AsyncFunctionResult::FAsyncFunctionResultContext{ .CancellationToken = Source });
