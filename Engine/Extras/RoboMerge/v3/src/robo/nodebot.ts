@@ -26,7 +26,7 @@ import { Context } from './settings';
 import { SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { changelistFilters, combineMacros, computeTargets, descriptionParsers, filterMembership, FilterContext, ignoreUnknownTargetsFor, Membership, parseDescription, processOtherBotTargets, selfTargetErrors, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { checkResolvedBy, checkShelfDescription, checkShelfSubmitBlockage, shelfAsMergeDescription, shelfSubmitUnavailable } from './shelf-submit';
 import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelfRequest, ScheduleShelvesResult } from './scheduled-shelves';
 import { Status } from './status';
@@ -3242,6 +3242,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		const parsedLines = parseDescription(change.desc, {parser: this.branch.changelistParser, ...parseDescCommonParams})
 
+		// commands on a merge RoboMerge made, or copied into a backout, were written for another branch
+		let selfCheckArguments = parsedLines.source || parsedLines.isBackout ? [] : parsedLines.writtenArguments
+
 		const commandOverride = (change.commandOverride || '').trim()
 		if (commandOverride) {
 
@@ -3251,9 +3254,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			const parsedOverride = parseDescription(commandOverride, {lineEnd: '|', ...parseDescCommonParams, isDefaultBot: parseDescCommonParams.isDefaultBot || !!change.isUserRequest})
 			if (change.accumulateCommandOverride) {
 				parsedLines.append(parsedOverride)
+				selfCheckArguments = [...selfCheckArguments, ...parsedOverride.writtenArguments]
 			}
 			else {
 				parsedLines.override(parsedOverride)
+				selfCheckArguments = parsedOverride.writtenArguments
 			}
 		}
 
@@ -3341,8 +3346,9 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 
-		if (parsedLines.errors.length > 0) {
-			info.errors = parsedLines.errors
+		const errors = [...parsedLines.errors, ...selfTargetErrors(this.branch, selfCheckArguments)]
+		if (errors.length > 0) {
+			info.errors = errors
 			return info
 		}
 

@@ -19,7 +19,7 @@ import { BranchGraph } from './branchgraph'
 import { addBranchGraph, Graph, GraphAPI } from './graph'
 import { RoboArgs } from './roboargs'
 import { botMacrosFromBranchmaps, botMacrosOf, combineMacros, computeTargets, DescriptionParser, findCrossBotMacroCycles,
-	parseDescription, processOtherBotTargets } from './targets'
+	parseDescription, processOtherBotTargets, selfTargetErrors } from './targets'
 
 const colors = require('colors')
 colors.enable()
@@ -668,6 +668,29 @@ export async function runTests(parentLogger: ContextualLogger) {
 				assert(false, `threw: ${err}`)
 			}
 		}
+
+		// ---------------- skip, null or manual of the branch the change is in ----------------
+
+		const selfErrors = (node: string, description: string) =>
+			selfTargetErrors(branchOf(world, 'DEV', node), parse(logger, world, 'DEV', description, node).writtenArguments)
+
+		await check('a written skip, null or manual of its own branch is an error', async () => {
+			for (const arg of ['-Feature', '!Feat', '~feature']) {
+				assertEq(selfErrors('Feature', `#robomerge ${arg}`), [`'${arg}' names Feature, the branch this change is in. ` +
+					`To keep a change from merging anywhere, use '#robomerge ignore'`], arg)
+			}
+		})
+
+		await check('a plain name of its own branch, or a skip of another, is not an error', async () => {
+			assertEq(selfErrors('Feature', '#robomerge Feature'), [], 'plain name')
+			assertEq(selfErrors('Feature', '#robomerge -Main'), [], 'another branch')
+		})
+
+		await check('a macro that skips the branch the change is in is not an error', async () => {
+			assertEq(parse(logger, world, 'DEV', '#robomerge -FeatureAll', 'Feature').arguments,
+				['-__FeatureAll__', '-Feature'], 'expands to a skip of Feature')
+			assertEq(selfErrors('Feature', '#robomerge -FeatureAll'), [], 'from a macro')
+		})
 	}
 	catch (err) {
 		assert(false, `suite threw: ${err instanceof Error ? err.stack : err}`)

@@ -108,6 +108,7 @@ import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
 import { CopyBinariesApproval, CopyBinariesConflictShelf, CopyBinariesConflictStomp, CopyBinariesCredit, CopyBinariesLaterSourceRevision, CopyBinariesMixedChange,
 	CopyBinariesOnlyBinaries, CopyBinariesReverseBranchspec } from './tests/copy-binaries'
+import { SyntaxErrorSkipOwnBranch } from './tests/syntax-error-skip-own-branch'
 
 
 const P4_USERS: [string, string][] = [
@@ -431,7 +432,8 @@ async function go() {
 		new CopyBinariesCredit(p4),
 		new CopyBinariesApproval(p4),
 		new CopyBinariesLaterSourceRevision(p4),
-		new CopyBinariesReverseBranchspec(p4)
+		new CopyBinariesReverseBranchspec(p4),
+		new SyntaxErrorSkipOwnBranch(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

@@ -400,6 +400,8 @@ export class SubmitShelfAsRefused extends SubmitShelfAsTestBase {
 	async verify() {
 		await this.expectRefused(await this.createFixShelf('Fix\n#ROBOMERGE-SOURCE: CL 1 in //Other/Main\n'), 'testuser2', 400, /use submit_shelf/)
 		await this.expectRefused(await this.createFixShelf('Fix\n#ROBOMERG-OWNER: someone\n'), 'testuser2', 400, /would block/)
+		await this.expectRefused(await this.createFixShelf(`Fix\n#robomerge -${this.fullBranchName('Main')}\n`), 'testuser2', 400,
+			/would block.*the branch this change is in/)
 
 		const missing = await this.performSubmitShelfAsRequest(999999, 'testuser2')
 		if (missing.statusCode !== 400 || !/does not exist/.test(missing.message)) {

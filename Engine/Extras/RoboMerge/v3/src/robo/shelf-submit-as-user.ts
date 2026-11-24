@@ -7,7 +7,7 @@ import { Branch } from './branch-interfaces'
 import { GraphBot } from './graphbot'
 import { checkShelfOwnerName, checkShelfPending, checkUnshelvedShelf, perforceRefusal, refusedFiles, shelfAsUserDescription } from './shelf-submit'
 import { Status } from './status'
-import { combineMacros, parseDescription } from './targets'
+import { combineMacros, parseDescription, selfTargetErrors } from './targets'
 
 export interface ShelfAsUserResult {
 	success: boolean
@@ -147,7 +147,7 @@ function descriptionErrors(branch: Branch, description: string, logger: Contextu
 		macros: combineMacros(branch.macros, botConfig.macros),
 		logger
 	})
-	return parsed.errors
+	return [...parsed.errors, ...selfTargetErrors(branch, parsed.writtenArguments)]
 }
 
 // A request whose cleanup failed may have left a changelist with files open in the workspace,

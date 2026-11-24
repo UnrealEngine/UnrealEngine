@@ -64,6 +64,8 @@ using the 5.0 alias and allowing RoboMerge to calculate the route from Main to 5
 
 Note that `#robomerge none` is now an error, due to confusion surrounding its usage.
 
+Skip, null and manual commands that name the branch the change is submitted to (e.g. `#robomerge -Main` in Main) are errors too. Use `#robomerge ignore` to keep a change from merging anywhere.
+
 #### Example cases
 Most of the changes are fine but one file should be deadended:
 

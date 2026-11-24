@@ -498,6 +498,9 @@ export class DescriptionParser {
 	arguments: string[] = []
 	otherBotArguments: Token_Command[] = []
 
+	// arguments as written, not from a macro expansion
+	writtenArguments: string[] = []
+
 	expandedMacros: string[] = []
 
 	errors: string[] = []
@@ -521,6 +524,7 @@ export class DescriptionParser {
 	override(other: DescriptionParser) {
 
 		this.arguments = other.arguments
+		this.writtenArguments = other.writtenArguments
 		this.expandedMacros = other.expandedMacros
 		this.otherBotArguments = other.otherBotArguments
 
@@ -530,6 +534,7 @@ export class DescriptionParser {
 
 	append(other: DescriptionParser) {
 		this.arguments = [...this.arguments, ...other.arguments]
+		this.writtenArguments = [...this.writtenArguments, ...other.writtenArguments]
 		this.expandedMacros = [...this.expandedMacros, ...other.expandedMacros]
 		this.otherBotArguments = [...this.otherBotArguments, ...other.otherBotArguments]
 
@@ -600,6 +605,7 @@ export class DescriptionParser {
 
 			const thisBotNames = ['', this.graphBotName, ...this.aliasesUpper, 'ALL']
 			const commands: Token_Command[] = []
+			const written = new Set<Token_Command>()
 			for (const tokenCommand of (result as Token_Command[])) {
 				const expansion = expandMacro(tokenCommand, this.macros, thisBotNames)
 				if (expansion) {
@@ -612,6 +618,7 @@ export class DescriptionParser {
 				}
 				else {
 					commands.push(tokenCommand)
+					written.add(tokenCommand)
 				}
 			}
 
@@ -628,6 +635,9 @@ export class DescriptionParser {
 					continue
 				}
 				this.arguments.push(command.param)
+				if (written.has(command)) {
+					this.writtenArguments.push(command.param)
+				}
 			}
 		}
 
@@ -1252,6 +1262,18 @@ function computeTargetsImpl(
 	return {computeResult: {merges, targets, flags: ri.flags}, errors}
 }
 
+
+/** An error for each written skip, null or manual command that names the source branch. */
+export function selfTargetErrors(sourceBranch: Branch, writtenArguments: Readonly<string[]>): string[] {
+	const errors: string[] = []
+	for (const arg of writtenArguments) {
+		if ('-!~'.indexOf(arg[0]) >= 0 && sourceBranch.parent.getBranch(arg.substring(1)) === sourceBranch) {
+			errors.push(`'${arg}' names ${sourceBranch.displayName}, the branch this change is in. ` +
+				`To keep a change from merging anywhere, use '#robomerge ignore'`)
+		}
+	}
+	return errors
+}
 
 export function computeTargets(
 	sourceBranch: Readonly<Branch>,
