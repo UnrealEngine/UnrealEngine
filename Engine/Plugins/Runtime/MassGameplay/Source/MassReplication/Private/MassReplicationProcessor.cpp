@@ -410,11 +410,11 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 		// note that moving EntitiesHandledThisFrame will effectively reset it, so not point in calling Reset explicitly. 
 		ClientReplicationInfo.HandledEntities = MoveTemp(EntitiesHandledThisFrame);
 
-		// Cleanup any AgentData that isn't relevant anymore (that is EMassLOD::OFF or pending destruction)
+		// Cleanup any AgentData that isn't relevant anymore. Destroyed entities never get here, UMassReplicationEntityDestructionObserver removes them.
 		for (FMassReplicationAgentDataMap::TIterator It = ClientReplicationInfo.AgentsData.CreateIterator(); It; ++It)
 		{
 			FMassReplicatedAgentData& AgentData = It.Value();
-			if (AgentData.bPendingDestruction || AgentData.LOD == EMassLOD::Off)
+			if (AgentData.LOD == EMassLOD::Off)
 			{
 				checkf(!AgentData.Handle.IsValid(), TEXT("This replicated agent should have been removed from this client and was not"));
 				It.RemoveCurrent();
@@ -426,6 +426,7 @@ void UMassReplicationProcessor::Execute(FMassEntityManager& EntityManager, FMass
 
 UMassReplicationEntityDestructionObserver::UMassReplicationEntityDestructionObserver()
 	: EntityQuery(*this)
+	, ObservedEntitiesQuery(*this)
 {
 	ExecutionFlags = static_cast<uint8>(EProcessorExecutionFlags::Server);
 	ObservedTypes.Add(FMassReplicatedAgentFragment::StaticStruct());
@@ -433,23 +434,186 @@ UMassReplicationEntityDestructionObserver::UMassReplicationEntityDestructionObse
 
 	// Make sure we can only run in Game Thread to sync properly with UMassReplicationProcessor
 	bRequiresGameThreadExecution = true;
+
+	for (FMassEntityQuery& Query : PerReplicatorQueries)
+	{
+		Query.RegisterWithProcessor(*this);
+	}
 }
 
 void UMassReplicationEntityDestructionObserver::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	EntityQuery.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);
+	// Mirrors UMassReplicationProcessor::EntityQuery, the requirements CalculateClientReplication relies on
+	EntityQuery.AddRequirement<FMassNetworkIDFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FReplicationTemplateIDFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassReplicationLODFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassReplicatedAgentFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddConstSharedRequirement<FMassReplicationParameters>();
+	EntityQuery.AddSharedRequirement<FMassReplicationSharedFragment>(EMassFragmentAccess::ReadWrite);
+
+	ObservedEntitiesQuery.AddRequirement<FMassReplicatedAgentFragment>(EMassFragmentAccess::ReadOnly);
+	ObservedEntitiesQuery.AddSharedRequirement<FMassReplicationSharedFragment>(EMassFragmentAccess::ReadWrite);
+
+	ProcessorRequirements.AddSubsystemRequirement<UMassLODSubsystem>(EMassFragmentAccess::ReadOnly);
+	ProcessorRequirements.AddSubsystemRequirement<UMassReplicationSubsystem>(EMassFragmentAccess::ReadWrite);
+}
+
+int32 UMassReplicationEntityDestructionObserver::GetOrCreateReplicatorQuerySlot(UMassReplicatorBase& Replicator)
+{
+	UClass* ReplicatorClass = Replicator.GetClass();
+	if (const int32* ExistingSlot = ReplicatorClassToQueryIndex.Find(ReplicatorClass))
+	{
+		return *ExistingSlot;
+	}
+
+	if (!ensureMsgf(NextReplicatorQueryIndex < MAX_REPLICATOR_QUERIES
+		, TEXT("UMassReplicationEntityDestructionObserver: exceeded MAX_REPLICATOR_QUERIES (%d); bump the constant if you need more replicator classes.")
+		, MAX_REPLICATOR_QUERIES))
+	{
+		return INDEX_NONE;
+	}
+
+	const int32 NewIndex = NextReplicatorQueryIndex++;
+	ReplicatorClassToQueryIndex.Add(ReplicatorClass, NewIndex);
+
+	FMassEntityQuery& SlotQuery = PerReplicatorQueries[NewIndex];
+	SlotQuery = EntityQuery;
+	Replicator.AddRequirements(SlotQuery);
+
+	return NewIndex;
 }
 
 void UMassReplicationEntityDestructionObserver::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
 #if UE_REPLICATION_COMPILE_SERVER_CODE
-	EntityQuery.ForEachEntityChunk(Context, [this](FMassExecutionContext& Context)
+	UWorld* World = EntityManager.GetWorld();
+	check(World);
+
+	const UMassLODSubsystem& LODSubsystem = Context.GetSubsystemChecked<UMassLODSubsystem>();
+	UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
+	FMassReplicationContext ReplicationContext(*World, LODSubsystem, ReplicationSubsystem);
+
+	struct FObservedReplicator
 	{
-		UMassReplicationSubsystem& ReplicationSubsystem = Context.GetMutableSubsystemChecked<UMassReplicationSubsystem>();
-		for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+		FMassReplicationSharedFragment* SharedFragment = nullptr;
+		int32 SlotIndex = INDEX_NONE;
+	};
+
+	// All observed entities share one archetype, but its chunks can carry different replication shared fragments. Gathering
+	// those first keeps the per-client work below limited to the replicators the dying entities actually belong to.
+	TArray<FObservedReplicator, TInlineAllocator<4>> ObservedReplicators;
+	ObservedEntitiesQuery.ForEachEntityChunk(Context, [this, &ReplicationSubsystem, &ObservedReplicators](FMassExecutionContext& Context)
+	{
+		FMassReplicationSharedFragment& RepSharedFragment = Context.GetMutableSharedFragment<FMassReplicationSharedFragment>();
+		if (ObservedReplicators.ContainsByPredicate([&RepSharedFragment](const FObservedReplicator& Observed) { return Observed.SharedFragment == &RepSharedFragment; }))
 		{
-			ReplicationSubsystem.NotifyEntityDestroyed(Context.GetEntity(EntityIt));
+			return;
 		}
+
+		// UMassReplicationProcessor never adds such entities to any bubble either
+		if (RepSharedFragment.CachedReplicator == nullptr)
+		{
+			return;
+		}
+
+		const int32 SlotIndex = GetOrCreateReplicatorQuerySlot(*RepSharedFragment.CachedReplicator);
+		if (SlotIndex == INDEX_NONE)
+		{
+			return;
+		}
+
+		if (PerReplicatorQueries[SlotIndex].DoesArchetypeMatchRequirements(Context.GetCurrentArchetypeCompositionBitSet()))
+		{
+			ObservedReplicators.Add({ &RepSharedFragment, SlotIndex });
+			return;
+		}
+
+		// The replicator's RemoveEntity callback cannot run without its requirements, so any agent these entities have is
+		// stranded in its client bubble. Still drop the client agent data, the server must not keep tracking dead entities.
+		bool bStrandedAgents = false;
+		for (const FMassClientHandle ClientHandle : ReplicationSubsystem.GetClientReplicationHandles())
+		{
+			if (ReplicationSubsystem.IsValidClientHandle(ClientHandle) == false)
+			{
+				continue;
+			}
+
+			FMassReplicationAgentDataMap& AgentsData = ReplicationSubsystem.GetMutableClientReplicationInfoChecked(ClientHandle).AgentsData;
+			for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+			{
+				FMassReplicatedAgentData AgentData;
+				if (AgentsData.RemoveAndCopyValue(Context.GetEntity(EntityIt), AgentData))
+				{
+					bStrandedAgents |= AgentData.Handle.IsValid();
+				}
+			}
+		}
+
+		ensureMsgf(bStrandedAgents == false
+			, TEXT("Destroyed entities replicated by %s no longer match its requirements, their agents stay in the client bubbles."
+				" Replicated entities must keep the fragments their replicator requires for as long as they live.")
+			, *RepSharedFragment.CachedReplicator->GetName());
 	});
-#endif
+
+	for (const FObservedReplicator& Observed : ObservedReplicators)
+	{
+		FMassReplicationSharedFragment& RepSharedFragment = *Observed.SharedFragment;
+		const int32 SlotIndex = Observed.SlotIndex;
+
+		for (const FMassClientHandle ClientHandle : ReplicationSubsystem.GetClientReplicationHandles())
+		{
+			if (ReplicationSubsystem.IsValidClientHandle(ClientHandle) == false)
+			{
+				continue;
+			}
+
+			FMassClientReplicationInfo& ClientReplicationInfo = ReplicationSubsystem.GetMutableClientReplicationInfoChecked(ClientHandle);
+			if (ClientReplicationInfo.AgentsData.IsEmpty())
+			{
+				continue;
+			}
+
+			RepSharedFragment.CurrentClientHandle = ClientHandle;
+
+			PerReplicatorQueries[SlotIndex].ForEachEntityChunk(Context, [&ReplicationContext, &ClientReplicationInfo, SharedFragmentPtr = &RepSharedFragment](FMassExecutionContext& Context)
+			{
+				if (&Context.GetSharedFragment<FMassReplicationSharedFragment>() != SharedFragmentPtr)
+				{
+					return;
+				}
+
+				const TArrayView<FMassReplicationLODFragment> ViewerLODList = Context.GetMutableFragmentView<FMassReplicationLODFragment>();
+				const TArrayView<FMassReplicatedAgentFragment> ReplicatedAgentList = Context.GetMutableFragmentView<FMassReplicatedAgentFragment>();
+
+				// Load this client's view of the entities and force them out of range, so that CalculateClientReplication
+				// removes every agent that is in the client's bubble through the replicator's own RemoveEntity callback
+				bool bHasAgentsToRemove = false;
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					FMassReplicatedAgentData& AgentData = ReplicatedAgentList[EntityIt].AgentData;
+					if (const FMassReplicatedAgentData* ClientAgentData = ClientReplicationInfo.AgentsData.Find(Context.GetEntity(EntityIt)))
+					{
+						AgentData = *ClientAgentData;
+						bHasAgentsToRemove |= AgentData.Handle.IsValid();
+					}
+					else
+					{
+						AgentData.Invalidate();
+					}
+					ViewerLODList[EntityIt].LOD = EMassLOD::Off;
+				}
+
+				if (bHasAgentsToRemove)
+				{
+					SharedFragmentPtr->CachedReplicator->ProcessClientReplication(Context, ReplicationContext);
+				}
+
+				for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
+				{
+					ClientReplicationInfo.AgentsData.Remove(Context.GetEntity(EntityIt));
+				}
+			});
+		}
+	}
+#endif //UE_REPLICATION_COMPILE_SERVER_CODE
 }

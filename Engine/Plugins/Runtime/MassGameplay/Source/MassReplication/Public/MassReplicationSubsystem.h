@@ -218,10 +218,6 @@ public:
 	const FReplicationHashGrid2D& GetGrid() const { return ReplicationGrid; }
 	FReplicationHashGrid2D& GetGridMutable() { return ReplicationGrid; }
 
-#if UE_REPLICATION_COMPILE_SERVER_CODE
-	void NotifyEntityDestroyed(FMassEntityHandle EntityHandle);
-#endif
-
 #if UE_REPLICATION_COMPILE_CLIENT_CODE
 
 	/** 

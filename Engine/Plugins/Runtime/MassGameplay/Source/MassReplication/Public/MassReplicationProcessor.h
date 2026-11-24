@@ -64,6 +64,11 @@ protected:
 	int32 NextReplicatorQueryIndex = 0;
 };
 
+/**
+ * Removes replicated entities from every client bubble as they get destroyed. This has to happen while the entities
+ * still exist: the replicators' removal callbacks run in the entities' chunk context, and once all entities of a given
+ * replicator are gone no chunk would be left to run them from.
+ */
 UCLASS(MinimalAPI)
 class UMassReplicationEntityDestructionObserver : public UMassObserverProcessor
 {
@@ -76,7 +81,21 @@ protected:
 	MASSREPLICATION_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	MASSREPLICATION_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
 
+	/** Returns the PerReplicatorQueries slot for the given replicator class, assigning and configuring one if needed. INDEX_NONE if out of slots. */
+	int32 GetOrCreateReplicatorQuerySlot(UMassReplicatorBase& Replicator);
+
+	/** Base requirements shared by all replicators, copied into each PerReplicatorQueries slot. */
 	FMassEntityQuery EntityQuery;
+
+	/** Minimal requirements, matches every observed replicated entity regardless of what its replicator requires. */
+	FMassEntityQuery ObservedEntitiesQuery;
+
+	/** Same layout and reasoning as UMassReplicationProcessor::PerReplicatorQueries; the slot indices are independent of the processor's. */
+	static constexpr int32 MAX_REPLICATOR_QUERIES = 8;
+	FMassEntityQuery PerReplicatorQueries[MAX_REPLICATOR_QUERIES];
+
+	TMap<TSubclassOf<UMassReplicatorBase>, int32> ReplicatorClassToQueryIndex;
+	int32 NextReplicatorQueryIndex = 0;
 };
 
 struct FMassReplicationContext
@@ -101,6 +120,8 @@ public:
 	/**
 	 * Must override to add specific entity query requirements for replication
 	 * Usually we add replication processor handler requirements
+	 * Replicated entities must keep these requirements for as long as they live: entities that stop matching them are
+	 * neither updated nor removed from the client bubbles, not even when destroyed.
 	 */
 	virtual void AddRequirements(FMassEntityQuery& EntityQuery) PURE_VIRTUAL(UMassReplicatorBase::ConfigureQueries, );
 
@@ -182,25 +203,6 @@ void UMassReplicatorBase::CalculateClientReplication(FMassExecutionContext& Cont
 				}
 				AgentData.Invalidate();
 			}
-		}
-	}
-
-	// Handle destroyed entities
-	FMassClientReplicationInfo& ClientReplicationInfo = ReplicationContext.ReplicationSubsystem.GetMutableClientReplicationInfoChecked(ClientHandle);
-	for (FMassReplicationAgentDataMap::TIterator It = ClientReplicationInfo.AgentsData.CreateIterator(); It; ++It)
-	{
-		FMassReplicatedAgentData& AgentData = It.Value();
-		if (AgentData.Handle.IsValid() && AgentData.bPendingDestruction)
-		{
-			if constexpr (std::is_invocable_v<RemoveEntityCallback, FMassExecutionContext&, FMassEntityHandle, FMassReplicatedAgentHandle, FMassClientHandle>)
-			{
-				RemoveEntity(Context, It.Key(), AgentData.Handle, ClientHandle);
-			}
-			else
-			{
-				RemoveEntity(Context, AgentData.Handle, ClientHandle);
-			}
-			AgentData.Invalidate();
 		}
 	}
 #endif //UE_REPLICATION_COMPILE_SERVER_CODE
