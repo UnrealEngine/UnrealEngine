@@ -182,11 +182,12 @@ void FLooseCookedPackageWriter::RegisterDeterminismHelper(UObject* SourceObject,
 void FLooseCookedPackageWriter::Initialize(const FCookInfo& Info)
 {
 	bLegacyIterativeSharedBuild = Info.bLegacyIterativeSharedBuild;
+	checkf(!Info.bReadOnly || !Info.bFullBuild, TEXT("A read-only cook cannot request a full build; it would delete the previous output."));
 	if (Info.bFullBuild && !Info.bWorkerOnSharedSandbox)
 	{
 		DeleteSandboxDirectory();
 	}
-	if (!Info.bWorkerOnSharedSandbox)
+	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SaveScriptObjects);
 		FPackageStoreOptimizer PackageStoreOptimizer;
@@ -307,7 +308,7 @@ void FLooseCookedPackageWriter::BeginCook(const FCookInfo& Info)
 
 void FLooseCookedPackageWriter::EndCook(const FCookInfo& Info)
 {
-	if (!Info.bWorkerOnSharedSandbox)
+	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SavePackageStoreManifest);
 		FScopeLock Lock(&OplogLock);

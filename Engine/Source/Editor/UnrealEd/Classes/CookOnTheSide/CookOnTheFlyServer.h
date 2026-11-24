@@ -16,7 +16,6 @@
 #include "Serialization/PackageWriter.h"
 #include "Templates/Function.h"
 #include "Templates/RefCounting.h"
-#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ICookInfo.h"
@@ -203,8 +202,6 @@ namespace UE::Cook
 	class FSaveCookedPackageContext;
 	class FShaderLibraryCookArtifact;
 	class FShaderLibraryCollector;
-	struct FZenShaderCookState;
-	struct FIncrementalCookAttachments;
 	class FSoftGCHistory;
 	class FStallDetector;
 	class FValidationCookArtifact;
@@ -235,6 +232,7 @@ namespace UE::Cook
 	struct FCookSavePackageContext;
 	struct FDiscoveredPlatformSet;
 	struct FGenerationHelper;
+	struct FIncrementalCookAttachments;
 	struct FInitializeConfigSettings;
 	struct FPackageData;
 	struct FPackageDatas;
@@ -1716,7 +1714,6 @@ private:
 	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
 	UE::Cook::FValidationCookArtifact* ValidationArtifact = nullptr;
 	UE::Cook::FShaderLibraryCookArtifact* ShaderLibraryArtifact = nullptr;
-	TPimplPtr<UE::Cook::FZenShaderCookState> ZenShaderCookState;
 	/** Resolved once per cook after writer selection and before shader library initialization. */
 	bool bZenChunksShaderOutput = false;
 
@@ -1764,6 +1761,7 @@ private:
 	friend UE::Cook::FCookDirector;
 	friend UE::Cook::FCookGCDiagnosticContext;
 	friend UE::Cook::FCookGenerationInfo;
+	friend UE::Cook::FCookSavePackageContext;
 	friend UE::Cook::FCookWorkerClient;
 	friend UE::Cook::FCookWorkerServer;
 	friend UE::Cook::FGenerationHelper;

@@ -676,6 +676,7 @@ void FZenStoreWriter::WriteProjectStoreFile()
 void FZenStoreWriter::Initialize(const FCookInfo& Info)
 {
 	CookMode = Info.CookMode;
+	checkf(!Info.bReadOnly || !Info.bFullBuild, TEXT("A read-only cook cannot request a full build; it would delete the previous output."));
 
 	if (!bInitialized)
 	{
@@ -724,8 +725,10 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 			bool bOplogEstablished = HttpClient->TryCreateOplog(ProjectId, OplogId, GetProjectStorePath());
 			UE_CLOGF(!bOplogEstablished, LogZenStoreWriter, Fatal, "Failed to establish oplog '%ls/%ls' on the ZenServer", *ProjectId, *OplogId);
 			// This cook writes the legacy oplog, so a shard an earlier sharded cook selected as the group base would
-			// otherwise stay what DLC cooks of child projects read. Group state is the director's to change.
-			if (!Info.bWorkerOnSharedSandbox && !HttpClient->TryClearOplogGroupBase(ProjectId, OplogId))
+			// otherwise stay what DLC cooks of child projects read. Group state is the director's to change, and
+			// should also not be modified in read-only cooks.
+			if (!Info.bReadOnly && !Info.bWorkerOnSharedSandbox
+				&& !HttpClient->TryClearOplogGroupBase(ProjectId, OplogId))
 			{
 				UE_LOGF(LogZenStoreWriter, Warning, "Could not make the legacy oplog the base of group '%ls/%ls'; DLC cooks of child projects may read an older shard until a later cook succeeds", *ProjectId, *OplogId);
 			}
@@ -879,7 +882,7 @@ void FZenStoreWriter::Initialize(const FCookInfo& Info)
 	}
 
 	// Every incremental session, not only the first: a post-cook step may have run between two sessions of one writer.
-	if (!Info.bFullBuild && !Info.bWorkerOnSharedSandbox && CookMode == ICookedPackageWriter::FCookInfo::CookByTheBookMode)
+	if (!Info.bFullBuild && !Info.bWorkerOnSharedSandbox && !Info.bReadOnly && CookMode == ICookedPackageWriter::FCookInfo::CookByTheBookMode)
 	{
 		DropInheritedPostCookOps();
 	}
@@ -910,7 +913,7 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 	}
 	AllPackageHashes.Empty();
 
-	if (CookMode == ICookedPackageWriter::FCookInfo::CookOnTheFlyMode)
+	if (CookMode == ICookedPackageWriter::FCookInfo::CookOnTheFlyMode && !Info.bReadOnly)
 	{
 		{
 			UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);
@@ -931,7 +934,7 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 		CommitPendingEvent.Wait(Token);
 	}
 
-	if (!Info.bWorkerOnSharedSandbox)
+	if (!Info.bWorkerOnSharedSandbox && !Info.bReadOnly)
 	{
 		{
 			UE::TUniqueLock LockScope(ZenFileSystemManifestMutex);

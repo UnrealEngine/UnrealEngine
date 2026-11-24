@@ -2,15 +2,17 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "Cooker/CookArtifact.h"
 #include "Cooker/MPCollector.h"
 #include "CoreTypes.h"
-#include "Containers/StringView.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 class ITargetPlatform;
 class ITargetPlatformManagerModule;
 namespace UE::Cook { struct FTickStackData; }
+namespace UE::Cook { struct FZenShaderCookState; }
 
 
 extern bool bDisableShaderCompilationDuringCookOnTheFly;
@@ -47,7 +49,10 @@ class FShaderLibraryCookArtifact : public ICookArtifact
 {
 public:
 	FShaderLibraryCookArtifact(UCookOnTheFlyServer& InCOTFS);
+	virtual ~FShaderLibraryCookArtifact() override;
 	virtual FString GetArtifactName() const override;
+	/** CookWorkers record the shader descriptions of the packages they save in the Zen shader state. */
+	virtual bool RegisterOnCookWorker() const override { return true; }
 	virtual FConfigFile CalculateCurrentSettings(ICookInfo& CookInfo, const ITargetPlatform* TargetPlatform) override;
 	virtual void CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context) override;
 	virtual void OnInvalidate(const ITargetPlatform* TargetPlatform) override;
@@ -56,8 +61,17 @@ public:
 
 	void CleanIntermediateFiles(const ITargetPlatform* TargetPlatform);
 
+	/** The cooker's per-session Zen shader state. Null unless the current cook session selected Zen shader output. */
+	static FZenShaderCookState* GetZenShaderCookState(const UCookOnTheFlyServer& COTFS);
+	/**
+	 * The artifact persists across in-process cook sessions but this state does not. Discards the previous
+	 * session's state, and creates empty state if the new session uses Zen shader output.
+	 */
+	void ResetZenShaderCookState(bool bZenShaderOutput);
+
 private:
 	UCookOnTheFlyServer& COTFS;
+	TUniquePtr<FZenShaderCookState> ZenShaderCookState;
 };
 
 } // namespace UE::Cook

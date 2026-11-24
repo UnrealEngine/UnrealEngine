@@ -15,6 +15,7 @@
 #include "UObject/SavePackage.h"
 
 class ITargetPlatform;
+class UCookOnTheFlyServer;
 namespace UE::Cook { class FDeterminismManager; }
 namespace UE::Cook { class ICookArtifactView; }
 
@@ -31,6 +32,9 @@ struct FCookSavePackageContext
 		ICookedPackageWriter* InPackageWriter, FStringView InWriterDebugName, FSavePackageSettings InSettings,
 		TUniquePtr<FDeterminismManager>&& InDeterminismManager);
 	~FCookSavePackageContext();
+
+	/** Read PackageWriter's capabilities, plus other settings from COTFS, into PackageWriterCapabilities. */
+	void RefreshCapabilities(const UCookOnTheFlyServer& COTFS);
 
 	FSavePackageContext SaveContext;
 	FString WriterDebugName;

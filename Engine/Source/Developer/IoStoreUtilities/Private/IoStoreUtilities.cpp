@@ -9514,7 +9514,6 @@ int32 Staged2Zen(const FString& BuildPath, const FKeyChain& KeyChain, const FStr
 	TUniquePtr<FZenStoreWriter> ZenStoreWriter = MakeUnique<FZenStoreWriter>(CookedOutputPath, MetaDataOutputPath, TargetPlatform, ZenCookArtifactReader);
 	
 	ICookedPackageWriter::FCookInfo CookInfo;
-	CookInfo.bFullBuild = true;
 	ZenStoreWriter->InitializeConnection();
 	// Reader InitializeConnection must come after writer InitializeConnection, it uses data written by that function.
 	ZenCookArtifactReader->InitializeConnection();

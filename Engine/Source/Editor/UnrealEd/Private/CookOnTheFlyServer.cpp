@@ -9204,7 +9204,11 @@ void UCookOnTheFlyServer::CookByTheBookFinished()
 
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
-		ClearCookInProgressFlagFromGlobalCookSettings(TargetPlatform);
+		// Read-only cooks do not modify CookSettings; keep state from the previous cook even if it indicates a crash.
+		if (!FindOrCreateSaveContext(TargetPlatform).PackageWriterCapabilities.bReadOnly)
+		{
+			ClearCookInProgressFlagFromGlobalCookSettings(TargetPlatform);
+		}
 	}
 	ShutdownCookSession();
 	UE_LOGF(LogCook, Display, "---- Finalisation: End ----");
@@ -10630,7 +10634,8 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		check(PackageWriterPtr); // PackageContexts should have been created by SelectSessionPlatforms or by FindOrCreateSaveContexts in AddCookOnTheFlyPlatformFromGameThread
 		const ICookedPackageWriter& PackageWriter(*PackageWriterPtr);
 		bool bLegacyIterativeSharedBuild = false;
-		if (bIncrementalOrLegacyIterative && bIsSharedLegacyIterativeCook && !PlatformData->bIsSandboxInitialized)
+		if (bIncrementalOrLegacyIterative && bIsSharedLegacyIterativeCook && !PlatformData->bIsSandboxInitialized
+			&& !FindSaveContext(TargetPlatform)->PackageWriterCapabilities.bReadOnly)
 		{
 			checkf(!IsCookingDLC(), TEXT("SharedLegacyIterativeCook is not implemented for DLC")); // The paths below look in the ProjectSavedDir, we don't have a save dir per dlc
 
@@ -10665,12 +10670,22 @@ void UCookOnTheFlyServer::LoadBeginCookIncrementalFlagsLocal(FBeginCookContext& 
 		}
 		PlatformContext.bHasMemoryResults = PlatformData->bIsSandboxInitialized;
 
-		if (bIsDiffOnly)
+		if (bIsDiffOnly || CookByTheBookOptions->bCookList)
 		{
-			UE_LOGF(LogCook, Display,
-				"INCREMENTAL COOK: cooking incrementally due to -DiffOnly flag. Keeping previously cooked packages for platform %ls and cooking into memory buffers.",
-				*TargetPlatform->PlatformName());
-			// When looking for deterministic cooking differences in cooked packages, don't delete the packages on disk
+			if (bIsDiffOnly)
+			{
+				UE_LOGF(LogCook, Display,
+					"INCREMENTAL COOK: cooking incrementally due to -DiffOnly flag. Keeping previously cooked packages for platform %ls and cooking into memory buffers.",
+					*TargetPlatform->PlatformName());
+			}
+			else
+			{
+				UE_LOGF(LogCook, Display,
+					"READ-ONLY COOK: -CookList was specified. Keeping previously cooked packages for platform %ls and listing packages without saving them.",
+					*TargetPlatform->PlatformName());
+			}
+			// When looking for deterministic cooking differences in cooked packages, don't delete the packages on disk.
+			// A cooklist likewise must not modify the previous output.
 			PlatformContext.bFullBuild = false;
 			PlatformContext.bAllowIncrementalResults = false;
 			PlatformContext.bClearMemoryResults = true;
@@ -10953,15 +10968,17 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			CookInfo.bFullBuild = PlatformContext.bFullBuild;
 			CookInfo.bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 			CookInfo.bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+			CookInfo.bReadOnly = SavePackageContext.PackageWriterCapabilities.bReadOnly;
 			PackageWriter.Initialize(CookInfo);
 			// Refresh PackageWriterCapabilities because they can change during Initialize
-			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
+			SavePackageContext.RefreshCapabilities(*this);
+			const bool bReadOnly = SavePackageContext.PackageWriterCapabilities.bReadOnly;
 
 			ICookArtifactView& Reader = *SavePackageContext.ArtifactReader;
 			bool bCleanBuild = CookInfo.bFullBuild && !CookInfo.bWorkerOnSharedSandbox;
 			Reader.Initialize(bCleanBuild);
 
-			if (!PlatformContext.bWorkerOnSharedSandbox)
+			if (!PlatformContext.bWorkerOnSharedSandbox && !bReadOnly)
 			{
 				check(!IsCookWorkerMode());
 				checkf(SandboxFile, TEXT("Cannot begin cooking to a sandbox until after CreateSandboxFile has been called from a StartCook function."));
@@ -10980,17 +10997,13 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			}
 			bool bResetResults = PlatformContext.bHasMemoryResults && PlatformContext.bClearMemoryResults;
 			ResetPlatforms.Emplace(TargetPlatform, bResetResults);
-			if (!PlatformContext.bWorkerOnSharedSandbox)
+			// A read-only cook neither cleans artifacts nor records its settings: the next real cook must compare
+			// against the settings of the output that is actually on disk.
+			if (!PlatformContext.bWorkerOnSharedSandbox && !bReadOnly)
 			{
 				check(!IsCookWorkerMode());
 				for (const TRefCountPtr<ICookArtifact>& Artifact: CookArtifacts)
 				{
-					// List-only startup must not retire shader outputs or advance their mode
-					// settings, including an artifact retained from an earlier in-process cook.
-					if (Artifact == ShaderLibraryArtifact && CookByTheBookOptions->bCookList)
-					{
-						continue;
-					}
 					FCookArtifactsCurrentSettings& Current
 						= PlatformContext.CookArtifactsCurrentSettings.FindChecked(Artifact.GetReference());
 					FString ArtifactName = Artifact->GetArtifactName();
@@ -11196,10 +11209,18 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 
 	FCookSavePackageContext* Context = new FCookSavePackageContext(TargetPlatform, CookArtifactReader, PackageWriter, WriterDebugName, MoveTemp(SavePackageSettings),
 		MoveTemp(DeterminismManager));
+	Context->RefreshCapabilities(*this);
 	Context->EnabledPlugins = MoveTemp(EnabledPlugins);
 	Context->EnabledPluginRefPtrs = MoveTemp(EnabledPluginRefPtrs);
 	return Context;
 
+}
+
+void UE::Cook::FCookSavePackageContext::RefreshCapabilities(const UCookOnTheFlyServer& COTFS)
+{
+	PackageWriterCapabilities = PackageWriter->GetCookCapabilities();
+	// -cooklist has no read-only writer of its own; mark the capabilities so every read-only guard applies to it.
+	PackageWriterCapabilities.bReadOnly |= COTFS.CookByTheBookOptions->bCookList;
 }
 
 const TSet<IPlugin*>* UCookOnTheFlyServer::GetEnabledPlugins(const ITargetPlatform* TargetPlatform) const
@@ -11231,20 +11252,21 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	using namespace UE::Cook;
 
 	FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
+	FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+	ICookedPackageWriter& CookWriter = *SaveContext.PackageWriter;
 	ICookedPackageWriter::FCookInfo CookInfo;
 	CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
 	CookInfo.bFullBuild = PlatformData->bFullBuild;
 	CookInfo.bLegacyIterativeSharedBuild = PlatformData->bLegacyIterativeSharedBuild;
 	CookInfo.bWorkerOnSharedSandbox = PlatformData->bWorkerOnSharedSandbox;
+	CookInfo.bReadOnly = SaveContext.PackageWriterCapabilities.bReadOnly;
 
 	if (GetCookingDLC() == ECookingDLC::Yes && !CookInfo.bWorkerOnSharedSandbox)
 	{
 		CalculateReferencedPlugins(TargetPlatform, CookedPackageNames, CookInfo.ReferencedPlugins.Emplace());
 	}
 
-	FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
-	ICookedPackageWriter& CookWriter = *SaveContext.PackageWriter;
-	if (!CookInfo.bWorkerOnSharedSandbox && !SaveContext.PackageWriterCapabilities.bReadOnly)
+	if (!CookInfo.bWorkerOnSharedSandbox && !CookInfo.bReadOnly)
 	{
 		if (EDLCookChecker)
 		{
@@ -11951,6 +11973,10 @@ void UCookOnTheFlyServer::StartCookAsCookWorker()
 	ResolveShaderLibraryOutputMode(BeginContext);
 	UE::Cook::FDelegates::ConfigureCookSession.Broadcast(*this);
 	CalculateGlobalDependenciesHashes();
+	if (IsDirectorCookByTheBook())
+	{
+		RegisterShaderLibraryIncrementalCookArtifact(BeginContext);
+	}
 	LoadBeginCookIncrementalFlags(BeginContext);
 	if (IsDirectorCookOnTheFly())
 	{
@@ -12598,6 +12624,7 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 		CookInfo.bFullBuild = Context.bFullBuild;
 		CookInfo.bLegacyIterativeSharedBuild = Context.bLegacyIterativeSharedBuild;
 		CookInfo.bWorkerOnSharedSandbox = Context.bWorkerOnSharedSandbox;
+		CookInfo.bReadOnly = FindOrCreateSaveContext(Context.TargetPlatform).PackageWriterCapabilities.bReadOnly;
 
 		FindOrCreatePackageWriter(Context.TargetPlatform).BeginCook(CookInfo);
 	}
@@ -13044,7 +13071,10 @@ void UCookOnTheFlyServer::FindOrCreateSaveContexts(TConstArrayView<const ITarget
 {
 	for (const ITargetPlatform* TargetPlatform : TargetPlatforms)
 	{
-		FindOrCreateSaveContext(TargetPlatform);
+		UE::Cook::FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
+		// An existing SaveContext may be from an earlier cook session in this process; capabilities may change
+		// between sessions.
+		SaveContext.RefreshCapabilities(*this);
 	}
 }
 

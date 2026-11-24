@@ -1,26 +1,25 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Cooker/ShaderLibraryCooking.h"
-#include "ZenShaderLibrary.h"
-#include "Algo/Unique.h"
-#include "ZenStoreHttpClient.h"
 
+#include "Algo/AnyOf.h"
+#include "Algo/Unique.h"
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Commandlets/ShaderPipelineCacheToolsCommandlet.h"
+#include "Containers/Utf8String.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookOnTheFlyServerInterface.h"
 #include "Cooker/CookPackageData.h"
-#include "Cooker/CookSavePackageContext.h"
-#include "Cooker/CookSavePackage.h"
-#include "Cooker/CookRuntimeDependencyCache.h"
 #include "Cooker/CookPlatformManager.h"
+#include "Cooker/CookRuntimeDependencyCache.h"
+#include "Cooker/CookSavePackage.h"
+#include "Cooker/CookSavePackageContext.h"
 #include "Cooker/CookTypes.h"
 #include "Cooker/CookWorkerClient.h"
 #include "Cooker/ODSCClientData.h"
 #include "Cooker/PackageTracker.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
-#include "Containers/Utf8String.h"
 #include "CoreGlobals.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalShader.h"
@@ -34,26 +33,28 @@
 #include "LayeredCookArtifactView.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Optional.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "PipelineCacheChunkDataGenerator.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Serialization/CompactBinary.h"
-#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/CompactBinaryPackage.h"
+#include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/PackageStore.h"
 #include "Settings/ProjectPackagingSettings.h"
 #include "ShaderCodeLibrary.h"
-#include "ShaderLibrary/ShaderLibraryCookData.h"
-#include "ZenStoreWriter.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/Optional.h"
 #include "ShaderCompiler.h"
+#include "ShaderLibrary/ShaderLibraryCookData.h"
 #include "ShaderLibraryChunkDataGenerator.h"
 #include "ShaderStats.h"
 #include "ShaderStatsCollector.h"
+#include "ZenShaderLibrary.h"
+#include "ZenStoreHttpClient.h"
+#include "ZenStoreWriter.h"
 
 namespace
 {
@@ -168,6 +169,22 @@ struct FZenShaderCookState
 	TMap<const ITargetPlatform*, FTarget> Targets;
 };
 
+FShaderLibraryCookArtifact::~FShaderLibraryCookArtifact() = default;
+
+void FShaderLibraryCookArtifact::ResetZenShaderCookState(bool bZenShaderOutput)
+{
+	ZenShaderCookState.Reset();
+	if (bZenShaderOutput)
+	{
+		ZenShaderCookState = MakeUnique<FZenShaderCookState>();
+	}
+}
+
+FZenShaderCookState* FShaderLibraryCookArtifact::GetZenShaderCookState(const UCookOnTheFlyServer& COTFS)
+{
+	return COTFS.ShaderLibraryArtifact ? COTFS.ShaderLibraryArtifact->ZenShaderCookState.Get() : nullptr;
+}
+
 static void ApplyShaderLibraryCommitResult(FZenShaderCookState::FTarget& State,
 	FName PackageName, ECookResult Result)
 {
@@ -250,7 +267,7 @@ void FSaveCookedPackageContext::CommitShaderCapture(bool bSuccessful)
 	if (COTFS.IsUsingZenShaderOutput())
 	{
 		UE::Cook::FZenShaderCookState::FTarget& ShaderState =
-			COTFS.ZenShaderCookState->Targets.FindOrAdd(TargetPlatform);
+			FShaderLibraryCookArtifact::GetZenShaderCookState(COTFS)->Targets.FindOrAdd(TargetPlatform);
 		ShaderState.AcceptedPackageDescriptions.Remove(Package->GetFName());
 		if (!bSuccessful)
 		{
@@ -1127,7 +1144,8 @@ void FShaderLibraryCollector::ClientTick(FMPCollectorClientTickContext& Context)
 
 void FShaderLibraryCollector::ClientTickPackage(FMPCollectorClientTickPackageContext& Context)
 {
-	if (!COTFS.bZenChunksShaderOutput || !COTFS.ZenShaderCookState)
+	FZenShaderCookState* ZenShaderCookState = FShaderLibraryCookArtifact::GetZenShaderCookState(COTFS);
+	if (!COTFS.bZenChunksShaderOutput || !ZenShaderCookState)
 	{
 		return;
 	}
@@ -1138,7 +1156,7 @@ void FShaderLibraryCollector::ClientTickPackage(FMPCollectorClientTickPackageCon
 		{
 			continue;
 		}
-		FZenShaderCookState::FTarget& State = COTFS.ZenShaderCookState->Targets.FindOrAdd(PlatformData.TargetPlatform);
+		FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(PlatformData.TargetPlatform);
 		const FIoHash Expected = State.AcceptedPackageDescriptions.FindRef(Context.GetPackageName());
 		FCbWriter Writer;
 		Writer.BeginObject();
@@ -1153,9 +1171,10 @@ void FShaderLibraryCollector::ServerReceiveMessage(FMPCollectorServerMessageCont
 {
 	if (Context.HasPackageName() && Context.HasTargetPlatform())
 	{
-		if (COTFS.bZenChunksShaderOutput && COTFS.ZenShaderCookState)
+		FZenShaderCookState* ZenShaderCookState = FShaderLibraryCookArtifact::GetZenShaderCookState(COTFS);
+		if (COTFS.bZenChunksShaderOutput && ZenShaderCookState)
 		{
-			FZenShaderCookState::FTarget& State = COTFS.ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform());
+			FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform());
 			const FIoHash Expected = Message["expected"].AsHash();
 			if (Expected.IsZero())
 			{
@@ -1211,10 +1230,6 @@ FConfigFile FShaderLibraryCookArtifact::CalculateCurrentSettings(ICookInfo& Cook
 
 void FShaderLibraryCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSettingsContext& Context)
 {
-	if (COTFS.CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const FConfigFile& Previous = Context.GetPrevious();
 	const FConfigFile& Current = Context.GetCurrent();
 	FString CurrentMode = TEXT("Ordinary");
@@ -1276,10 +1291,6 @@ static TIoStatusOr<uint64> RetireCookOp(FZenStoreWriter& Writer, const FString& 
 
 void FShaderLibraryCookArtifact::OnInvalidate(const ITargetPlatform* TargetPlatform)
 {
-	if (COTFS.CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	FCookSavePackageContext& SaveContext = *COTFS.FindSaveContext(TargetPlatform);
 	IPackageStoreWriter* StoreWriter = SaveContext.PackageWriter->AsPackageStoreWriter();
 	FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
@@ -1397,8 +1408,8 @@ void FShaderLibraryCookArtifact::CleanIntermediateFiles(const ITargetPlatform* T
 
 void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdateOplogPackagesContext& Context)
 {
-	if (COTFS.bZenChunksShaderOutput && COTFS.ZenShaderCookState
-		&& COTFS.ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform()).bPopulationFailed)
+	if (COTFS.bZenChunksShaderOutput && ZenShaderCookState
+		&& ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform()).bPopulationFailed)
 	{
 		// Population already reported a cook error. No effective metadata is available
 		// for dependent reference tracking, pruning, or publication on this target.
@@ -1408,9 +1419,9 @@ void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdate
 	{
 		FShaderLibraryCooker::UpdateOplogPackages(Context);
 	}
-	if (COTFS.bZenChunksShaderOutput && COTFS.ZenShaderCookState)
+	if (COTFS.bZenChunksShaderOutput && ZenShaderCookState)
 	{
-		FZenShaderCookState::FTarget& State = COTFS.ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform());
+		FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform());
 		State.PackageReferences.Reset();
 		State.PackageReferences.Reserve(Context.GetOplogPackages().Num());
 		for (const auto& Pair : Context.GetOplogPackages())
@@ -1445,22 +1456,20 @@ void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdate
 void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(RegisterShaderLibraryIncrementalCookArtifact);
-	if (IsCookWorkerMode() || ShaderLibraryArtifact || CookByTheBookOptions->bCookList)
+	if (!ShaderLibraryArtifact)
 	{
-		return;
+		ShaderLibraryArtifact = new UE::Cook::FShaderLibraryCookArtifact(*this);
+		TRefCountPtr<UE::Cook::ICookArtifact> RefCounter(ShaderLibraryArtifact);
+		RegisterArtifact(ShaderLibraryArtifact);
+		// We keep a raw pointer and rely on RegisterArtifact holding the reference.
+		check(RefCounter.GetRefCount() > 1);
 	}
-	ShaderLibraryArtifact = new UE::Cook::FShaderLibraryCookArtifact(*this);
-	RegisterArtifact(ShaderLibraryArtifact);
+	ShaderLibraryArtifact->ResetZenShaderCookState(bZenChunksShaderOutput);
 }
 
 void UCookOnTheFlyServer::ResolveShaderLibraryOutputMode(FBeginCookContext& BeginContext)
 {
 	bZenChunksShaderOutput = false;
-	ZenShaderCookState.Reset();
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const bool bForced = FParse::Param(FCommandLine::Get(), TEXT("ZenShaderLibraries"));
 	TOptional<bool> Requested;
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
@@ -1492,9 +1501,10 @@ void UCookOnTheFlyServer::ResolveShaderLibraryOutputMode(FBeginCookContext& Begi
 	{
 		UE::Cook::FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
 		IPackageStoreWriter* StoreWriter = SaveContext.PackageWriter->AsPackageStoreWriter();
-		if (SaveContext.PackageWriterCapabilities.bReadOnly || !StoreWriter || !StoreWriter->AsZenStoreWriter())
+		// A read-only cook is allowed: it publishes nothing, so it does not need write access.
+		if (!StoreWriter || !StoreWriter->AsZenStoreWriter())
 		{
-			UE_LOGF(LogCook, Fatal, "ZenShaderLibraries requires a writable Zen package writer for target %ls", *TargetPlatform->PlatformName());
+			UE_LOGF(LogCook, Fatal, "ZenShaderLibraries requires a Zen package writer for target %ls", *TargetPlatform->PlatformName());
 		}
 		TArray<FName> Formats;
 		TargetPlatform->GetAllTargetedShaderFormats(Formats);
@@ -1504,16 +1514,11 @@ void UCookOnTheFlyServer::ResolveShaderLibraryOutputMode(FBeginCookContext& Begi
 		}
 	}
 	bZenChunksShaderOutput = true;
-	ZenShaderCookState = MakePimpl<UE::Cook::FZenShaderCookState>();
 }
 
 void UCookOnTheFlyServer::BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext)
 {
 	UE_SCOPED_COOKTIMER(BeginCookStartShaderCodeLibrary);
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 	if (IsUsingShaderCodeLibrary())
 	{
@@ -1603,13 +1608,15 @@ void UCookOnTheFlyServer::BeginCookFinishShaderCodeLibrary(FBeginCookContext& Be
 		GenerateAutogenShaderHeadersForAllShaderFormats(BeginContext.TargetPlatforms);
 	}
 
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
+	// Saving the global shader library writes to the cooked output, which a read-only cook must not modify.
+	const bool bAnyReadOnly = Algo::AnyOf(BeginContext.TargetPlatforms, [this](const ITargetPlatform* TargetPlatform)
+		{
+			return FindOrCreateSaveContext(TargetPlatform).PackageWriterCapabilities.bReadOnly;
+		});
 
 	// don't resave the global shader map files in dlc
-	if (!bIsCookWorker && !IsCookingDLC() && !EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::ForceDisableSaveGlobalShaders))
+	if (!bIsCookWorker && !IsCookingDLC() && !bAnyReadOnly
+		&& !EnumHasAnyFlags(CookByTheBookOptions->StartupOptions, ECookByTheBookOptions::ForceDisableSaveGlobalShaders))
 	{
 		OpenGlobalShaderLibrary();
 
@@ -1673,6 +1680,7 @@ static FString GenerateShaderCodeLibraryName(const FString& Name, bool bIsLegacy
 
 void UCookOnTheFlyServer::PrimeZenShaderIncrementalState(FBeginCookContext& BeginContext)
 {
+	UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 	if (!bZenChunksShaderOutput || IsCookWorkerMode() || !ZenShaderCookState)
 	{
 		return;
@@ -1681,6 +1689,12 @@ void UCookOnTheFlyServer::PrimeZenShaderIncrementalState(FBeginCookContext& Begi
 		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
+		// Primed state serves only incremental reuse decisions, and FinishPopulateShaderLibrary reads the oplog
+		// itself when nothing was primed.
+		if (!PlatformManager->GetPlatformData(TargetPlatform)->bAllowIncrementalResults)
+		{
+			continue;
+		}
 		UE::Cook::FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(TargetPlatform);
 		IPackageStoreWriter* StoreWriter = FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
 		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
@@ -1719,6 +1733,7 @@ bool UCookOnTheFlyServer::IsZenShaderDescriptionReusable(const ITargetPlatform* 
 	{
 		return true;
 	}
+	UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 	UE::Cook::FZenShaderCookState::FTarget* State = ZenShaderCookState
 		? ZenShaderCookState->Targets.Find(TargetPlatform) : nullptr;
 	if (!State || !State->bEarlyInputValid)
@@ -1774,10 +1789,6 @@ bool UCookOnTheFlyServer::IsZenShaderDescriptionReusable(const ITargetPlatform* 
 
 void UCookOnTheFlyServer::OpenGlobalShaderLibrary()
 {
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const bool bCacheShaderLibraries = IsUsingShaderCodeLibrary();
 	if (bCacheShaderLibraries)
 	{
@@ -1791,10 +1802,6 @@ void UCookOnTheFlyServer::OpenGlobalShaderLibrary()
 
 void UCookOnTheFlyServer::OpenShaderLibrary(FString const& Name)
 {
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const bool bCacheShaderLibraries = IsUsingShaderCodeLibrary();
 	if (bCacheShaderLibraries)
 	{
@@ -1946,10 +1953,6 @@ void UCookOnTheFlyServer::CreatePipelineCache(const ITargetPlatform* TargetPlatf
 
 void UCookOnTheFlyServer::SaveAndCloseGlobalShaderLibrary()
 {
-	if (CookByTheBookOptions->bCookList)
-	{
-		return;
-	}
 	const bool bCacheShaderLibraries = IsUsingShaderCodeLibrary();
 	if (bCacheShaderLibraries)
 	{
@@ -1992,6 +1995,7 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
 		FString Error;
 		TArray<FShaderLibraryPublishedInput> Inputs;
+		UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 		if (ZenShaderCookState)
 		{
 			ZenShaderCookState->Targets.FindOrAdd(TargetPlatform).PopulatedLibraries.Remove(ActualName);
@@ -2063,6 +2067,7 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 
 void UCookOnTheFlyServer::PruneShaderLibrary(const ITargetPlatform* TargetPlatform, const FString& Name)
 {
+	UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 	if (bZenChunksShaderOutput && ZenShaderCookState
 		&& ZenShaderCookState->Targets.FindOrAdd(TargetPlatform).bPopulationFailed)
 	{
@@ -2083,6 +2088,7 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Name);
 		IPackageStoreWriter* StoreWriter = FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
 		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
+		UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 		UE::Cook::FZenShaderCookState::FTarget* State = ZenShaderCookState
 			? ZenShaderCookState->Targets.Find(TargetPlatform) : nullptr;
 		const FString ActualName = GenerateShaderCodeLibraryName(Name,
@@ -2273,7 +2279,10 @@ void UCookOnTheFlyServer::ShutdownShaderLibraryCookerAndCompilers(const FString&
 		IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
 	FShaderLibraryCooker::EndCookingLibrary(ActualLibraryName);
 	FShaderLibraryCooker::Shutdown();
-	ZenShaderCookState.Reset();
+	if (ShaderLibraryArtifact)
+	{
+		ShaderLibraryArtifact->ResetZenShaderCookState(false /* bZenShaderOutput */);
+	}
 
 	TConstArrayView<const ITargetPlatform*> SessionPlatforms = PlatformManager->GetSessionPlatforms();
 	const FString MetadataDirectory = GetMetadataDirectory();

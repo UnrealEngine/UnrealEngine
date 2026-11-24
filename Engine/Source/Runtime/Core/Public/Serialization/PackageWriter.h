@@ -453,6 +453,12 @@ public:
 		bool bFullBuild = true;
 		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
+		/**
+		 * The cook must not modify the previous cook's output (e.g. -diffonly, -cooklist). Initialize, BeginCook and
+		 * EndCook must not delete or modify an existing oplog or cooked output directory; they may create them if no
+		 * previous cook exists.
+		 */
+		bool bReadOnly = false;
 	};
 
 	/** Delete outdated cooked data, etc.
