@@ -154,6 +154,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FEntityStreamingCellEntity::GetG
 			// Create a top-level asset for this package
 			UEntityStreamingCellAsset* EntityStreamingCellAsset = NewObject<UEntityStreamingCellAsset>(CookGeneratedPackage, NAME_None, RF_Public);
 			EntityStreamingCellAsset->Entities.Reserve(CellNode.Entities.Num());
+			CookCellAssets.Add(EntityStreamingCellAsset);
 
 			// Set node top-level entities external package
 			for (const FGraphCompiler::FCellNode::FEntity& Entity : CellNode.Entities)
@@ -194,15 +195,9 @@ bool FEntityStreamingCellEntity::PopulateGeneratedPackage(ICookPackageSplitter::
 		return true;
 	}
 
-	// Parse the cell GUID from the relative path
-	FGuid CellGuid;
-	if (!FGuid::ParseExact(GeneratedPackagePath, EGuidFormats::Base36Encoded, CellGuid))
-	{
-		UE_LOGF(LogEntityStreaming, Warning, "PopulateGeneratedPackage: Failed to parse GUID from package path - %ls", *GeneratedPackagePath);
-		return true;
-	}
-
-	return true;
+	// Every cell package is filled in GetGenerateList(). An unknown one was re-created after a garbage collection and would be saved empty.
+	UE_LOGF(LogEntityStreaming, Error, "PopulateGeneratedPackage: cell package %ls (%ls) was not filled by this splitter, its entities would be missing from the build", *GeneratedPackage->GetName(), *GeneratedPackagePath);
+	return false;
 }
 
 bool FEntityStreamingCellEntity::PopulateGeneratorPackage(ICookPackageSplitter::FPopulateContext& PopulateContext)
@@ -233,9 +228,15 @@ bool FEntityStreamingCellEntity::PopulateGeneratorPackage(ICookPackageSplitter::
 void FEntityStreamingCellEntity::Teardown(ICookPackageSplitter::ETeardown Status)
 {
 	CookEntitiesCellsPackages.Empty();
+	CookCellAssets.Empty();
 }
 #endif // WITH_EDITOR
 
 void FEntityStreamingCellEntity::AddReferencedObjects(FReferenceCollector& Collector)
 {
+#if WITH_EDITOR
+	// Nothing else references the cell packages and assets between GetGenerateList() and their save.
+	Collector.AddReferencedObjects(CookEntitiesCellsPackages);
+	Collector.AddReferencedObjects(CookCellAssets);
+#endif // WITH_EDITOR
 }

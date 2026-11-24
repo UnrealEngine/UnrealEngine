@@ -7,6 +7,7 @@
 #include "Streaming/EntityStreamingCellInterface.h"
 
 class ULevel;
+class UEntityStreamingCellAsset;
 
 class FEntityStreamingCellEntity : public IEntityStreamingCellInterface
 {
@@ -42,5 +43,6 @@ private:
 	FGraphCompiler::FIntermediateGraphTree IGT;
 
 	TSet<TObjectPtr<UPackage>> CookEntitiesCellsPackages;
+	TArray<TObjectPtr<UEntityStreamingCellAsset>> CookCellAssets;
 #endif // WITH_EDITOR
 };
