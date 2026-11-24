@@ -25,11 +25,6 @@ namespace UE::PoseSearch
 	struct FSearchContext;
 
 	// Experimental, this feature might be removed without warning, not for production use
-	// Returns Asset if it's a database, or the database of the first UAnimNotifyState_PoseSearchBranchIn with a valid Database if Asset is an animation, otherwise nullptr
-	UE_API const UPoseSearchDatabase* GetDatabaseFromAsset(const UObject* Asset);
-	// Experimental, this feature might be removed without warning, not for production use
-	UE_API FRole GetCommonDefaultRole(const TConstArrayView<TObjectPtr<const UObject>> Assets);
-	// Experimental, this feature might be removed without warning, not for production use
 	UE_API FRole GetCommonDefaultRole(const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases);
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API float CalculateWantedPlayRate(const FSearchResult& SearchResult, const FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch);

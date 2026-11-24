@@ -19,9 +19,8 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
-	// Databases to search. Animations containing a UAnimNotifyState_PoseSearchBranchIn are also accepted and searched through the notify's database.
 	UPROPERTY(EditAnywhere, Category = "Default", meta=(FactorySource))
-	TArray<TObjectPtr<const UObject>> Databases;
+	TArray<TObjectPtr<const UPoseSearchDatabase>> Databases;
 
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FAlphaBlendArgs BlendArguments;
