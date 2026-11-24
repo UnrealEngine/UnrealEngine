@@ -54,6 +54,30 @@ from .redeploy_dialog import RedeployListenerDialog
 from switchboard.sbcache import SBCache, Asset
 
 
+def engine_python_subdir(platform_dir: str) -> list[str]:
+    ''' Folders under the engine's Binaries/ThirdParty/Python3 that hold its
+    Python for platform_dir, at the version PythonVersions.txt selects
+    (DEFAULT_<platform>, else DEFAULT; a DIR_ of "." is the unversioned
+    folder). Read from the engine Switchboard runs from, which the nodes are
+    expected to share; [platform_dir] when the file isn't there. '''
+    engine_dir = pathlib.Path(__file__).resolve().parents[8]
+    versions_file = engine_dir / 'Source' / 'ThirdParty' / 'Python3' / 'PythonVersions.txt'
+    values = {}
+    try:
+        for line in versions_file.read_text(encoding='utf-8').splitlines():
+            line = line.strip()
+            if line and not line.startswith('#') and '=' in line:
+                key, value = line.split('=', 1)
+                values[key.strip()] = value.strip()
+    except OSError:
+        return [platform_dir]
+    version = values.get(f'DEFAULT_{platform_dir}') or values.get('DEFAULT')
+    subdir = values.get(f'DIR_{version}') if version else None
+    if not subdir or subdir == '.':
+        return [platform_dir]
+    return [subdir, platform_dir]
+
+
 class UnrealJobs(Enum):
     ''' Used to specify the type of job sent to the unreal client '''
 
@@ -1788,10 +1812,10 @@ class DeviceUnreal(Device):
         if self._remote_path_uses_windows_separators():
             return os.path.normpath(os.path.join(
                 engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-                self.platform_binary_directory or 'Win64', 'python.exe'))
+                *engine_python_subdir(self.platform_binary_directory or 'Win64'), 'python.exe'))
         return posixpath.join(
             engine_dir, 'Binaries', 'ThirdParty', 'Python3',
-            self.platform_binary_directory, 'bin', 'python3')
+            *engine_python_subdir(self.platform_binary_directory), 'bin', 'python3')
 
     @property
     def sbl_helper_path(self) -> str:

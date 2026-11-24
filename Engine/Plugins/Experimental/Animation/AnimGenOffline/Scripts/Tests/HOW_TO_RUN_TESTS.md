@@ -11,7 +11,7 @@ From any directory, adjust the workspace path and run:
 ```powershell
 $WorkspaceRoot = 'D:/Path/To/Workspace'
 $Tests = "$WorkspaceRoot/Engine/Plugins/Experimental/Animation/AnimGenOffline/Scripts/Tests"
-$Python = "$WorkspaceRoot/Engine/Binaries/ThirdParty/Python3/Win64/python.exe"
+$Python = "$WorkspaceRoot/Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe"
 & $Python -B -m unittest discover -s $Tests -p test_run_automation_tests.py -v
 ```
 

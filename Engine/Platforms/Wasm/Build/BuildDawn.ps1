@@ -207,6 +207,17 @@ function Get-StagedHashes([string[]]$Paths) {
     return $h
 }
 
+# The engine's Python for Win64, at the version Source/ThirdParty/Python3/PythonVersions.txt selects (DEFAULT_Win64, else DEFAULT;
+# a DIR_ of '.' is the unversioned folder). Never build a Python3 path by hand: CheckPythonVersions.py fails a consumer that does.
+function Get-EnginePython([string]$EngineDir) {
+    $values = @{}
+    Get-Content (Join-Path $EngineDir 'Source\ThirdParty\Python3\PythonVersions.txt') | ForEach-Object { if ($_ -match '^\s*([^#=\s][^=]*)=(.*)$') { $values[$Matches[1].Trim()] = $Matches[2].Trim() } }
+    $version = if ($values['DEFAULT_Win64']) { $values['DEFAULT_Win64'] } else { $values['DEFAULT'] }
+    $root = Join-Path $EngineDir 'Binaries\ThirdParty\Python3'
+    if ($values["DIR_$version"] -and $values["DIR_$version"] -ne '.') { $root = Join-Path $root $values["DIR_$version"] }
+    return Join-Path (Join-Path $root 'Win64') 'python.exe'
+}
+
 # UE 5.9: kit-manifest.sha1 and KIT.md are written by Build/CheckKit.py, which applies their line-ending rule (text rows hash
 # the LF form), not by this script (Get-FileHash hashes raw bytes, so a CRLF text file got a wrong '*' row)
 function Write-KitRefresh([hashtable]$Before, [string[]]$Paths) {
@@ -215,7 +226,7 @@ function Write-KitRefresh([hashtable]$Before, [string[]]$Paths) {
     if (-not $changed) { Write-Host 'kit files unchanged: kit-manifest.sha1 and KIT.md need no refresh'; return }
     $listed = @(Get-Content (Join-Path $Wasm 'kit-manifest.sha1') | ForEach-Object { if ($_ -match '^[0-9a-fA-F]{40} [ *](.+)$') { $Matches[1] } })
     $new = @($changed | Where-Object { $_ -notin $listed })
-    $py = Join-Path (Split-Path -Parent (Split-Path -Parent $Wasm)) 'Binaries\ThirdParty\Python3\Win64\python.exe'
+    $py = Get-EnginePython (Split-Path -Parent (Split-Path -Parent $Wasm))
     $check = Join-Path $Wasm 'Build\CheckKit.py'
     $line = "kit files changed: $($changed -join ', '); refresh kit-manifest.sha1 and KIT.md: $py $check --write (Mac/Linux: python3 Engine/Platforms/Wasm/Build/CheckKit.py --write)"
     if ($new) { $line += "; not in the manifest: $($new -join ', ') (to track one, add --add <path> --text for a p4 text file, --binary otherwise, to that command)" }

@@ -111,12 +111,12 @@ stays in the engine for testing:
   `Engine/Platforms/Wasm/Config/Wasm_SDK.json` sets the minimum, the main version and the maximum all to `6.0.10`, so no
   other version is accepted.
 - Python 3 for the tools in `Engine/Platforms/Wasm/Build/Tools`. The engine's own
-  `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works, and the commands in this guide use it, so no Python on
-  `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/Mac/bin/python3` or
-  `Engine/Binaries/ThirdParty/Python3/Linux/bin/python3` in place of that path. The browser harness (`webrun.py`, `run_page.py`) also needs
+  `Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe` works, and the commands in this guide use it, so no Python on
+  `PATH` is needed. On Mac and Linux, use `Engine/Binaries/ThirdParty/Python3/3.13/Mac/bin/python3` or
+  `Engine/Binaries/ThirdParty/Python3/3.13/Linux/bin/python3` in place of that path. The browser harness (`webrun.py`, `run_page.py`) also needs
   Playwright (`Build/Tools/web/requirements.txt`), with which it runs your installed Chrome. Install it once into a virtual
   environment of your own, so the engine's Python stays as installed:
-  `Engine\Binaries\ThirdParty\Python3\Win64\python.exe -m venv %USERPROFILE%\ue-web-venv`, then
+  `Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe -m venv %USERPROFILE%\ue-web-venv`, then
   `%USERPROFILE%\ue-web-venv\Scripts\python.exe -m pip install -r Engine\Platforms\Wasm\Build\Tools\web\requirements.txt`.
   Run the harness with that environment's `python.exe`.
 - Chrome or Edge with WebGPU.
@@ -226,7 +226,7 @@ redirects the template's Blueprints need.
   Project dialog does:
 
   ```bat
-  Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <Folder>\<Name>
+  Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe -I Engine\Platforms\Wasm\Skills\web-deploy\scripts\new_template_project.py --template TP_ThirdPerson --out <Folder>\<Name>
   ```
 
   The last folder of `--out` is the project name: a letter, then letters, digits or `_`, 20 characters at most, and not a
@@ -430,7 +430,7 @@ including the port, so a fixed port means later launches don't download the game
 To serve any staged folder:
 
 ```bat
-Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <OutputFolder>\Wasm --port 8900
+Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\web\serve.py --root <OutputFolder>\Wasm --port 8900
 ```
 
 Then open `http://127.0.0.1:8900/index.html`.
@@ -475,7 +475,7 @@ The fastest loop: build the game for the web, then put only the new module into 
 
 ```bat
 Engine\Build\BatchFiles\Build.bat <Game> Wasm Development -Project=<Path>\<Project>.uproject
-Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\update_stage_binaries.py --project <Path>\<Project>.uproject --stage <StageFolder>\Wasm
+Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\update_stage_binaries.py --project <Path>\<Project>.uproject --stage <StageFolder>\Wasm
 ```
 
 `update_stage_binaries.py` copies the `.wasm` and `.js` files that changed into the stage, removes their stale `.br`
@@ -556,9 +556,9 @@ the first visit. MIME types and range requests must still be right.
 
 ```bat
 :: before upload: manifests, SHA-1s, .br files, no debug files, release scan
-Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <OutputFolder>\Wasm
+Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\check_stage.py <OutputFolder>\Wasm
 :: after upload: headers, types, ranges, .br, isolation (read-only)
-Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<folder>/
+Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\webdoctor.py https://game.example.com/<folder>/
 ```
 
 **Updates:** upload each build to a new folder and switch the site to it in one step (symlink, CDN origin path). Keep the
@@ -587,7 +587,7 @@ so hosting checks return false. TCP stream sockets are not supported either.
 2. On the machine with the browser, start the relay:
 
    ```bat
-   Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\ws_relay.py
+   Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\ws_relay.py
    ```
 
    By default it listens on `127.0.0.1:8889` and relays only to loopback and private addresses (`127.0.0.0/8`,
@@ -639,7 +639,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   3. Merge the logs into the project's lists:
 
      ```bat
-     Engine\Binaries\ThirdParty\Python3\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\pipeline_list.py --out <Project>\Build\Wasm\PipelinePrewarm <console.log> [<more logs>]
+     Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe -I Engine\Platforms\Wasm\Build\Tools\web\pipeline_list.py --out <Project>\Build\Wasm\PipelinePrewarm <console.log> [<more logs>]
      ```
 
      This writes one `PipelinePrewarm-<shader format>.jsonl` per tier. Several runs add up. `--replace` starts fresh.
@@ -750,7 +750,7 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
 | An old build keeps loading after a restage | Load with `?sw=0` or clear site data (section 5). Make sure the stage was packaged (`-package`). |
 | `SW CACHE_PUT_FAILED` / `SW STORE_BROKEN` in the console | The browser's storage quota for the site is full. The game still loads from the network. Free space or allow persistent storage. |
 | Elements missing or flickering the first time they appear | Pipelines compiling on first use. Add a prewarm list (section 8). |
-| Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
+| Call stacks show `wasm-function[123]` | Development: rebuild with `-WasmKeepNames` (section 3). Shipping: symbolize with the map from `Wasm-Debug`: `Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe Engine\Platforms\Wasm\Build\Tools\deploy\symbolize.py --symbols <OutputFolder>\Wasm-Debug\<Project>\Binaries\Wasm\<Game>.js.symbols stack.txt` |
 | Multiplayer: `WEB SOCKETS relay error` / `relay closed` | Make sure the relay is running and reachable at the page's host on port 8889, or set `-WebRelay=`. If the relay logs `refused`, the server address is outside `--allow`. If it logs `refused_origin`, add the page's site with `--origin`. An `https` page needs a `wss` relay (`--tls-cert`/`--tls-key`). |
 | Link fails on undefined `opus_*` | Voice links the libOpus the platform ships (`Engine/Platforms/Wasm/Build/ThirdParty/libOpus`). If your engine lacks it, build it with `Engine/Platforms/Wasm/Build/BuildThirdParty.py libOpus`; the script finds emscripten through `--emsdk`, `WASM_EMSDK_ROOT` or `EMSDK` (section 2). Do not deny `OnlineSubsystemUtils` on Wasm instead: that removes `IpNetDriver`, and the game can no longer join a server (section 7). |
 | The cook fails with "Asset manager settings do not include a rule for assets of type GameFeatureData", or (in earlier builds) crashes in a toolset (`ToolsetRegistry`, `FObjectFunctionToolCall`) | `AllToolsets` or toolset plugins are on. Turn them off in the project (section 9). |

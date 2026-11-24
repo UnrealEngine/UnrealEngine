@@ -6,14 +6,17 @@ rem Example: RunAutomationTests.bat "^Animation.AnimGenOffline.Core.+^MyGenerato
 
 set "SEARCH_DIR=%~dp0"
 :find_engine
-if exist "%SEARCH_DIR%Engine\Binaries\ThirdParty\Python3\Win64\python.exe" goto found_engine
+if exist "%SEARCH_DIR%Engine\Source\ThirdParty\Python3\PythonVersions.bat" goto found_engine
 for %%I in ("%SEARCH_DIR%..") do set "PARENT_DIR=%%~fI\"
 if /I "%PARENT_DIR%"=="%SEARCH_DIR%" goto no_engine
 set "SEARCH_DIR=%PARENT_DIR%"
 goto find_engine
 
 :found_engine
-"%SEARCH_DIR%Engine\Binaries\ThirdParty\Python3\Win64\python.exe" "%~dp0run_automation_tests.py" %*
+rem The engine's Python at the version PythonVersions.txt selects
+call "%SEARCH_DIR%Engine\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >nul
+if errorlevel 1 exit /b 2
+"%PYTHON_EXE%" "%~dp0run_automation_tests.py" %*
 exit /b %ERRORLEVEL%
 
 :no_engine

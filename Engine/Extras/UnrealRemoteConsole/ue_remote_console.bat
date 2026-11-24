@@ -50,13 +50,18 @@ exit /b %errorlevel%
 
 
 :find_python
-rem Prefer UE bundled python (script lives at Engine\Extras\UnrealRemoteConsole).
+rem Prefer UE bundled python (script lives at Engine\Extras\UnrealRemoteConsole), at the version PythonVersions.txt selects.
 set "BOOT_PY="
-set "UE_PY=%SCRIPT_DIR%\..\..\Binaries\ThirdParty\Python3\Win64\python.exe"
-if exist "%UE_PY%" (
+set "UE_PY="
+set "UE_PYV=%SCRIPT_DIR%\..\..\Source\ThirdParty\Python3\PythonVersions.bat"
+if not exist "%UE_PYV%" goto find_python_path
+call "%UE_PYV%" Win64 >nul
+if not errorlevel 1 set "UE_PY=%PYTHON_EXE%"
+if defined UE_PY if exist "%UE_PY%" (
     set BOOT_PY="%UE_PY%"
     goto :eof
 )
+:find_python_path
 where /q py && (
     set BOOT_PY=py -3
     goto :eof
