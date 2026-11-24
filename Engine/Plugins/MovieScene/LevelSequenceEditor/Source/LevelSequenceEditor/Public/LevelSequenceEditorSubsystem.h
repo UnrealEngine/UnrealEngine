@@ -540,6 +540,22 @@ public:
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void FrameCurveEditorSelection();
 
+	/** Buffer a copy of the curves selected in the active Sequencer's open Curve Editor tree or by their keys */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void BufferCurves();
+
+	/** Apply the buffered curves onto the selected curves of the active Sequencer's open Curve Editor */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void ApplyBufferedCurves();
+
+	/** Apply the buffered curves as ApplyBufferedCurves does, and buffer each selected curve's previous keys */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
+	UE_API void SwapBufferedCurves();
+
+	/** Return the number of curves buffered in the active Sequencer's Curve Editor */
+	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Read"))
+	UE_API int32 GetNumBufferedCurves();
+
 	/** Pin or unpin a channel's curve in the active Sequencer's open Curve Editor tree, as the pin button on the channel's row does (for every section on that track row). */
 	UFUNCTION(meta=(PythonCallable, AICallable, AIAccessMode="Write"))
 	UE_API void PinCurve(const FSequencerChannelProxy& Channel, bool bPin);

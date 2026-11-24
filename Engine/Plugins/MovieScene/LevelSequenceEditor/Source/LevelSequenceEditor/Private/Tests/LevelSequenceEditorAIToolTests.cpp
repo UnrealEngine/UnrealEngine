@@ -98,6 +98,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetNodesExpandedByPath", "ExpandAllOutlinerNodes", "SetOutlinerSelection", "SetNodeExpanded", "SetNodeMuted", "SetNodeSolo", "SetNodeDeactivated", "SetNodeLocked", "SetNodePinned",
 		"SetPlaybackContext", "ResetPlaybackContext",
 		"SetCurveEditorViewMode", "FrameAllCurves", "FrameCurveEditorSelection",
+		"BufferCurves", "ApplyBufferedCurves", "SwapBufferedCurves",
 		"PinCurve", "ExpandAllCurveEditorNodes", "CollapseAllCurveEditorNodes", "SortAllCurveEditorNodes",
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
 		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
@@ -114,6 +115,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetOutlinerNodes", "GetOutlinerPaths", "IsNodeExpandedByPath", "GetOutlinerTree", "GetOutlinerChildren", "GetSectionsForNodes", "GetOutlinerSelection", "GetNodeLabel", "IsNodeExpanded", "GetMutedNodes", "GetSoloedNodes", "GetDeactivatedNodes", "GetLockedNodes", "GetPinnedNodes",
 		"GetPlaybackContextOptions", "GetPlaybackContext",
 		"GetCurveEditorViewMode", "IsCurvePinned", "GetCurveEditorPinnedChannels",
+		"GetNumBufferedCurves",
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
 		"GetNodeGroups", "GetNodeGroupName", "GetNodeGroupNodes", "GetNodeGroupPaths", "IsNodeGroupFilterEnabled",
 		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
@@ -180,6 +182,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "GetPlaybackContextOptions" || Name == "GetPlaybackContext"
 			|| Name == "SetPlaybackContext" || Name == "ResetPlaybackContext"
 			|| Name == "SetCurveEditorViewMode" || Name == "GetCurveEditorViewMode" || Name == "FrameAllCurves" || Name == "FrameCurveEditorSelection"
+			|| Name == "BufferCurves" || Name == "ApplyBufferedCurves" || Name == "SwapBufferedCurves" || Name == "GetNumBufferedCurves"
 			|| Name == "PinCurve" || Name == "IsCurvePinned" || Name == "GetCurveEditorPinnedChannels"
 			|| Name == "ExpandAllCurveEditorNodes" || Name == "CollapseAllCurveEditorNodes" || Name == "SortAllCurveEditorNodes"
 			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask"
