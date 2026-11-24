@@ -7,11 +7,16 @@
 #include "HAL/IConsoleManager.h"
 #include "Serialization/ArchiveUObject.h"
 #include "UObject/FastReferenceCollector.h"
+#include "UObject/ObjectHandle.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/ObjectRef.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 
 class FAllReferencesProcessor : public FSimpleReferenceProcessorBase
 {
@@ -171,6 +176,25 @@ private:
 
 		return *this;
 	}
+
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+	virtual FArchive& operator<<(FObjectPtr& Value) override
+	{
+		// Resolving a pointer whose package is not in memory requests a package load. The threads that run this search cannot
+		// wait for one, so the resolve would return null and store it in the pointer. Such a pointer references no target.
+		const FObjectHandle Handle = Value.GetHandle();
+		if (!IsObjectHandleResolved(Handle))
+		{
+			using namespace UE::CoreUObject::Private;
+			const FObjectRef ObjectRef = MakeObjectRef(ReadObjectHandlePackedObjectRefNoCheck(Handle));
+			if (StaticFindObjectFastInternal(UPackage::StaticClass(), nullptr, ObjectRef.PackageName) == nullptr)
+			{
+				return *this;
+			}
+		}
+		return FArchiveUObject::operator<<(Value);
+	}
+#endif
 
 	virtual FArchive& operator<<(FSoftObjectPtr& Value) override
 	{
