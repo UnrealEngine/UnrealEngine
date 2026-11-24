@@ -31,6 +31,7 @@
 #include "Misc/Parse.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedSlowTask.h"
 #include "Misc/StringOutputDevice.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -2269,6 +2270,43 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 				return Tool->bRunAsyncCalled;
 			}));
 	}
+	TSharedPtr<FJsonObject> ExchangeModern(const FString& Method, const TSharedRef<FJsonObject>& Parameters, bool bDuringModalLoop, bool bDeclaresTasks = true)
+	{
+		auto Metadata = MakeShared<FJsonObject>();
+		Metadata->SetStringField(TEXT("io.modelcontextprotocol/protocolVersion"), TEXT("2026-07-28"));
+		auto Extensions = MakeShared<FJsonObject>();
+		if (bDeclaresTasks) { Extensions->SetObjectField(TEXT("io.modelcontextprotocol/tasks"), MakeShared<FJsonObject>()); }
+		auto Capabilities = MakeShared<FJsonObject>();
+		Capabilities->SetObjectField(TEXT("extensions"), Extensions);
+		Metadata->SetObjectField(TEXT("io.modelcontextprotocol/clientCapabilities"), Capabilities);
+		Parameters->SetObjectField(TEXT("_meta"), Metadata);
+		auto Request = MakeShared<FJsonObject>();
+		Request->SetStringField(TEXT("jsonrpc"), TEXT("2.0"));
+		Request->SetNumberField(TEXT("id"), 901);
+		Request->SetStringField(TEXT("method"), Method);
+		Request->SetObjectField(TEXT("params"), Parameters);
+		FString Body;
+		FJsonSerializer::Serialize(Request, TJsonWriterFactory<>::Create(&Body));
+		FString Headers = FString::Printf(TEXT("Mcp-Protocol-Version: 2026-07-28\r\nMcp-Method: %s\r\n"), *Method);
+		if (Method == TEXT("tools/call")) { Headers += FString::Printf(TEXT("Mcp-Name: %s\r\n"), *Tool->Name); }
+		if (Method == TEXT("resources/read")) { Headers += FString::Printf(TEXT("Mcp-Name: %s\r\n"), *Parameters->GetStringField(TEXT("uri"))); }
+		if (Method.StartsWith(TEXT("tasks/"))) { Headers += FString::Printf(TEXT("Mcp-Name: %s\r\n"), *Parameters->GetStringField(TEXT("taskId"))); }
+		FLoopbackHttpClient Client;
+		if (!TestTrue(TEXT("The modern client connects"), Client.Connect(*SocketSubsystem, TestPort)) || !TestTrue(TEXT("The modern request is sent"), Client.Send(TEXT("POST"), TestUrlPath, FString(), Body, Headers)))
+		{
+			return nullptr;
+		}
+		TestTrue(TEXT("The modern response arrives"), PumpUntil([this, bDuringModalLoop]()
+		{
+			if (bDuringModalLoop) { PumpModalLoop(); }
+			else { FHttpServerModule::Get().Tick(0.001f); }
+		}, [&Client]()
+		{
+			Client.Receive();
+			return ParseResponseBody(Client.Received).IsValid();
+		}));
+		return ParseResponseBody(Client.Received);
+	}
 
 	// Sends a tools/call without a session that the server streams: it accepts an event stream and carries a progress token.
 	bool SendSessionlessStreamedToolCall(FLoopbackHttpClient& Client)
@@ -2312,6 +2350,115 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		ResourceProvider.Reset();
 		IModelContextProtocolModule::GetChecked().RemoveTool(Tool.ToSharedRef());
 		Tool.Reset();
+	});
+
+	It("serves Tasks state during modal transport pumping and defers tool callbacks", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning()) { return; }
+		const auto PreviousMaximum = GetDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion;
+		GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = DefaultMaximumProtocolVersion;
+		ON_SCOPE_EXIT { GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion = PreviousMaximum; };
+		Tool->bDeferCompletion = true;
+		Tool->bCompleteOnCancel = false;
+		int32 Cancellations = 0;
+		Tool->CancelFunction = [&Cancellations](const auto&) { ++Cancellations; };
+		auto ToolParams = MakeShared<FJsonObject>();
+		ToolParams->SetStringField(TEXT("name"), Tool->Name);
+		ToolParams->SetObjectField(TEXT("arguments"), MakeShared<FJsonObject>());
+		const auto First = ExchangeModern(TEXT("tools/call"), ToolParams, false);
+		if (!TestTrue(TEXT("The first HTTP call returns a handle"), First.IsValid() && First->HasField(TEXT("result")))) { Tool->CancelFunction = nullptr; return; }
+		const FString StartedId = First->GetObjectField(TEXT("result"))->GetStringField(TEXT("taskId"));
+		TestEqual(TEXT("Transport-only pumping leaves the first task queued"), Tool->DeferredCompletions.Num(), 0);
+		PumpOrdinaryTick();
+		TestEqual(TEXT("An ordinary tick starts the first task"), Tool->DeferredCompletions.Num(), 1);
+		const auto Second = ExchangeModern(TEXT("tools/call"), ToolParams, false);
+		if (!TestTrue(TEXT("The second HTTP call returns a handle"), Second.IsValid() && Second->HasField(TEXT("result")))) { Tool->CancelFunction = nullptr; return; }
+		const FString QueuedId = Second->GetObjectField(TEXT("result"))->GetStringField(TEXT("taskId"));
+		TestEqual(TEXT("The second task stays queued before modal pumping"), Tool->DeferredCompletions.Num(), 1);
+		for (const FString& TaskId : { StartedId, QueuedId })
+		{
+			auto StateParams = MakeShared<FJsonObject>();
+			StateParams->SetStringField(TEXT("taskId"), TaskId);
+			StateParams->SetObjectField(TEXT("inputResponses"), MakeShared<FJsonObject>());
+			for (const TCHAR* Method : { TEXT("tasks/get"), TEXT("tasks/update"), TEXT("tasks/cancel") })
+			{
+				const auto Reply = ExchangeModern(Method, StateParams, true);
+				TestTrue(FString::Printf(TEXT("Modal transport serves %s"), Method), Reply.IsValid() && Reply->HasField(TEXT("result")));
+			}
+		}
+		TestEqual(TEXT("Modal cancellation cannot call tool code"), Cancellations, 0);
+		TestEqual(TEXT("Modal pumping cannot start queued work"), Tool->DeferredCompletions.Num(), 1);
+		TestEqual(TEXT("Queued cancellation releases its execution slot"), FServerAccessor::GetUnfinishedTaskCount(*Server), 1);
+		const int32 PreviousLists = ResourceProvider->ListResourcesCallCount;
+		auto Notifications = MakeShared<FJsonObject>();
+		Notifications->SetArrayField(TEXT("resourceSubscriptions"), { MakeShared<FJsonValueString>(TEXT("test://modal-loop")) });
+		auto ListenParams = MakeShared<FJsonObject>();
+		ListenParams->SetObjectField(TEXT("notifications"), Notifications);
+		const auto ModalListen = ExchangeModern(TEXT("subscriptions/listen"), ListenParams, true);
+		if (TestTrue(TEXT("Modal listen returns an error"), ModalListen.IsValid() && ModalListen->HasField(TEXT("error"))))
+		{
+			TestEqual(TEXT("Modal listen names the modal reason"), ModalListen->GetObjectField(TEXT("error"))->GetObjectField(TEXT("data"))->GetStringField(TEXT("reason")), FString(TEXT("modalDialogOpen")));
+		}
+		Notifications->SetArrayField(TEXT("taskIds"), {});
+		const auto MissingCapability = ExchangeModern(TEXT("subscriptions/listen"), ListenParams, true, false);
+		const TSharedPtr<FJsonObject>* CapabilityError = nullptr;
+		if (MissingCapability.IsValid() && MissingCapability->TryGetObjectField(TEXT("error"), CapabilityError) && CapabilityError && CapabilityError->IsValid())
+		{
+			TestEqual(TEXT("Missing Tasks capability takes precedence during a modal loop"), (*CapabilityError)->GetNumberField(TEXT("code")), -32021.0);
+		}
+		else
+		{
+			AddError(TEXT("Modal listen did not return a capability error"));
+		}
+		Notifications->RemoveField(TEXT("taskIds"));
+		if (GIsEditor && !IsRunningCommandlet())
+		{
+			FScopedSlowTask SlowTask(1.0f);
+			const auto SlowListen = ExchangeModern(TEXT("subscriptions/listen"), ListenParams, true);
+			if (TestTrue(TEXT("Combined slow-task and modal listen returns an error"), SlowListen.IsValid() && SlowListen->HasField(TEXT("error"))))
+			{
+				TestEqual(TEXT("The combined gate names the slow-task reason"), SlowListen->GetObjectField(TEXT("error"))->GetObjectField(TEXT("data"))->GetStringField(TEXT("reason")), FString(TEXT("slowTaskInProgress")));
+			}
+			const auto SlowTool = ExchangeModern(TEXT("tools/call"), ToolParams, true);
+			if (TestTrue(TEXT("A slow task returns an ordinary tool refusal"), SlowTool.IsValid() && SlowTool->HasField(TEXT("result"))))
+			{
+				const auto Result = SlowTool->GetObjectField(TEXT("result"));
+				TestTrue(TEXT("A slow task marks the tool result as an error"), Result->GetBoolField(TEXT("isError")));
+				TestEqual(TEXT("A slow task retains ordinary tool formatting"), Result->GetStringField(TEXT("resultType")), FString(TEXT("complete")));
+			}
+			auto ReadParams = MakeShared<FJsonObject>();
+			ReadParams->SetStringField(TEXT("uri"), TEXT("test://modal-loop"));
+			const auto SlowRead = ExchangeModern(TEXT("resources/read"), ReadParams, true);
+			if (TestTrue(TEXT("A slow task rejects resource reads"), SlowRead.IsValid() && SlowRead->HasField(TEXT("error"))))
+			{
+				TestEqual(TEXT("The resource refusal names the slow-task reason"), SlowRead->GetObjectField(TEXT("error"))->GetObjectField(TEXT("data"))->GetStringField(TEXT("reason")), FString(TEXT("slowTaskInProgress")));
+			}
+			TestEqual(TEXT("A refused slow-task tool call starts no work"), Tool->DeferredCompletions.Num(), 1);
+			TestFalse(TEXT("A refused slow-task resource read invokes no provider"), ResourceProvider->bReadResourceCalled);
+			PumpOrdinaryTick();
+			TestEqual(TEXT("The ordinary slow-task tick still defers cancellation"), Cancellations, 0);
+		}
+		TestEqual(TEXT("Blocked listens never call the resource provider"), ResourceProvider->ListResourcesCallCount, PreviousLists);
+		PumpOrdinaryTick();
+		TestEqual(TEXT("The first unblocked tick issues cancellation once"), Cancellations, 1);
+		PumpOrdinaryTick();
+		TestEqual(TEXT("Later ticks do not repeat cancellation"), Cancellations, 1);
+		TestEqual(TEXT("Cancelled queued work never enters the tool"), Tool->DeferredCompletions.Num(), 1);
+		Tool->CompleteDeferredByOrder(0);
+		auto FinalParams = MakeShared<FJsonObject>();
+		FinalParams->SetStringField(TEXT("taskId"), StartedId);
+		const auto Final = ExchangeModern(TEXT("tasks/get"), FinalParams, false);
+		if (TestTrue(TEXT("The started task stays recoverable"), Final.IsValid() && Final->HasField(TEXT("result"))))
+		{
+			TestEqual(TEXT("Late tool completion supplies the final result"), Final->GetObjectField(TEXT("result"))->GetStringField(TEXT("status")), FString(TEXT("completed")));
+		}
+		FinalParams->SetStringField(TEXT("taskId"), QueuedId);
+		const auto QueuedFinal = ExchangeModern(TEXT("tasks/get"), FinalParams, false);
+		if (TestTrue(TEXT("Queued cancellation stays recoverable"), QueuedFinal.IsValid() && QueuedFinal->HasField(TEXT("result"))))
+		{
+			TestEqual(TEXT("The queued task remains cancelled"), QueuedFinal->GetObjectField(TEXT("result"))->GetStringField(TEXT("status")), FString(TEXT("cancelled")));
+		}
+		Tool->CancelFunction = nullptr;
 	});
 
 	for (const FModalLoopMethodCase& Case : ModalLoopMethodCases)
@@ -2729,6 +2876,50 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		}));
 		TestTrue("ping is answered inside the nested modal loop", bPingAnsweredInsideModal);
 	});
+
+	for (const bool bDuringModalLoop : { false, true })
+	{
+		It(bDuringModalLoop ? TEXT("keeps subscription heartbeats active during modal ticks") : TEXT("keeps subscription heartbeats active during an interactive slow task"), [this, bDuringModalLoop]()
+		{
+			if (!GIsEditor || IsRunningCommandlet()) { AddInfo(TEXT("Subscription heartbeat coverage requires an editor process")); return; }
+			if (!SocketSubsystem || !Server->IsRunning()) { return; }
+			TGuardValue<EProtocolVersion> MaximumProtocolVersion(GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion, EProtocolVersion::Version2026_07_28);
+			FLoopbackHttpClient Client;
+			const FString Body = TEXT("{\"jsonrpc\":\"2.0\",\"id\":71,\"method\":\"subscriptions/listen\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}},\"notifications\":{\"toolsListChanged\":true,\"resourceSubscriptions\":[\"test://modal-loop\"]}}}");
+			const FString Headers = TEXT("Accept: application/json, text/event-stream\r\nMcp-Protocol-Version: 2026-07-28\r\nMcp-Method: subscriptions/listen\r\n");
+			if (!TestTrue(TEXT("The subscription client connects"), Client.Connect(*SocketSubsystem, TestPort)) || !TestTrue(TEXT("The subscription request is sent"), Client.Send(TEXT("POST"), TestUrlPath, FString(), Body, Headers))) { return; }
+			if (!TestTrue(TEXT("The subscription accepts the resource before execution blocks"), PumpUntil([this]() { PumpOrdinaryTick(); }, [&Client]() { Client.Receive(); return Client.Received.Contains(TEXT("notifications/subscriptions/acknowledged")) && Client.Received.Contains(TEXT("test://modal-loop")); }))) { return; }
+			const int32 PreviousLists = ResourceProvider->ListResourcesCallCount;
+			const auto VerifyHeartbeat = [this, &Client, bDuringModalLoop, PreviousLists]()
+			{
+				Server->ScheduleToolsListChangedBroadcast();
+				ResourceProvider->OnResourceChanged().Broadcast(TEXT("test://modal-loop"));
+				FServerAccessor::MakeSubscriptionHeartbeatsDue(*Server);
+				TestTrue(TEXT("The existing stream receives a heartbeat while execution is blocked"), PumpUntil([this, bDuringModalLoop]()
+				{
+					if (bDuringModalLoop) { PumpModalLoop(); }
+					else { PumpOrdinaryTick(); }
+				}, [&Client]() { Client.Receive(); return Client.Received.Contains(TEXT(": keepalive")); }));
+				TestFalse(TEXT("Blocked execution still defers catalog notifications"), Client.Received.Contains(TEXT("notifications/tools/list_changed")));
+				TestFalse(TEXT("Blocked execution still defers resource notifications"), Client.Received.Contains(TEXT("notifications/resources/updated")));
+				TestFalse(TEXT("Heartbeat delivery invokes no tool code"), Tool->bRunAsyncCalled || Tool->bCancelAsyncCalled);
+				TestEqual(TEXT("Heartbeat delivery does not list resources"), ResourceProvider->ListResourcesCallCount, PreviousLists);
+				TestFalse(TEXT("Heartbeat delivery does not read resources"), ResourceProvider->bReadResourceCalled);
+			};
+			if (bDuringModalLoop) { VerifyHeartbeat(); }
+			else
+			{
+				FScopedSlowTask SlowTask(1.0f);
+				VerifyHeartbeat();
+			}
+			Client.Received.Reset();
+			TestTrue(TEXT("The pending catalog notification arrives after execution resumes"), PumpUntil([this]() { PumpOrdinaryTick(); }, [&Client]() { Client.Receive(); return Client.Received.Contains(TEXT("notifications/tools/list_changed")); }));
+			TestTrue(TEXT("The pending resource notification arrives after execution resumes"), PumpUntil([this]() { PumpOrdinaryTick(); }, [&Client]() { Client.Receive(); return Client.Received.Contains(TEXT("notifications/resources/updated")) && Client.Received.Contains(TEXT("test://modal-loop")); }));
+			TestTrue(TEXT("Publishing the resource notification checks the provider"), ResourceProvider->ListResourcesCallCount > PreviousLists);
+			Server->Stop();
+			TestTrue(TEXT("Stopping the server terminates the subscription"), PumpUntil([this]() { FHttpServerModule::Get().TickListener(TestPort, 0.001f); }, [&Client]() { Client.Receive(); return Client.Received.EndsWith(TEXT("0\r\n\r\n")); }));
+		});
+	}
 
 	It("streams progress heartbeats from a modal opened by a tool running inside a route handler", [this]()
 	{

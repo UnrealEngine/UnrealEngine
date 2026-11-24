@@ -28,5 +28,12 @@ public class ModelContextProtocol : ModuleRules
 				"ImageWrapper",
 				"ToolsetRegistry"
 			});
+
+		bool bWithPlatformCrypto = Target.Platform == UnrealTargetPlatform.Android || Target.Platform == UnrealTargetPlatform.IOS || Target.Platform == UnrealTargetPlatform.Mac || Target.Platform == UnrealTargetPlatform.Win64 || Target.Platform == UnrealTargetPlatform.Linux || Target.Platform == UnrealTargetPlatform.LinuxArm64;
+		PrivateDefinitions.Add($"WITH_MCP_PLATFORM_CRYPTO={(bWithPlatformCrypto ? 1 : 0)}");
+		if (bWithPlatformCrypto)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "PlatformCrypto", "PlatformCryptoContext" });
+		}
 	}
 }

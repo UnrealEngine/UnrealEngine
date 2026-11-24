@@ -5,12 +5,16 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolModule.h"
 #include "ModelContextProtocolAnalytics.h"
 #include "ModelContextProtocolResources.h"
 #include "ModelContextProtocolVersion.h"
 #include "ModelContextProtocolSettings.h"
 #include "ModelContextProtocolToolResults.h"
 #include "ModelContextProtocolUtils.h"
+#include "ModelContextProtocolSubscriptions.h"
+#include "ModelContextProtocolTasks.h"
+#include "ModelContextProtocolToolInvocation.h"
 
 #include "Async/Async.h"
 #include "Containers/StringView.h"
@@ -30,7 +34,6 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Templates/UnrealTemplate.h"
-#include "UObject/GCObject.h"
 
 #if WITH_TESTS
 #include "Tests/ModelContextProtocolServerAccessor.h"
@@ -38,7 +41,7 @@
 
 namespace UE::ModelContextProtocol::Private
 {
-	static int32 NumUnfinishedToolInvocations = 0;
+	int32 NumUnfinishedToolInvocations = 0;
 
 	// Slow tasks outside the interactive editor (commandlets, -game) never service the transport, so they need no refusal.
 	static bool IsInInteractiveEditorSlowTask()
@@ -46,42 +49,9 @@ namespace UE::ModelContextProtocol::Private
 		return GIsEditor && !IsRunningCommandlet() && FSlowTask::IsInSlowTask();
 	}
 
-	// Tool registration can change while an invocation still owns UObject references.
-	class FToolInvocation : public FGCObject
-	{
-	public:
-		explicit FToolInvocation(const TSharedPtr<IModelContextProtocolTool>& InTool) : Tool(InTool)
-		{
-			check(IsInGameThread());
-			++NumUnfinishedToolInvocations;
-		}
-
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override
-		{
-			Tool->AddReferencedObjects(Collector);
-		}
-
-		virtual FString GetReferencerName() const override { return TEXT("MCP tool invocation"); }
-
-		void Complete()
-		{
-			if (!Tool.IsValid())
-			{
-				return;
-			}
-			check(IsInGameThread());
-			// Retained callback copies can be destroyed on workers, where unregistering during GC is unsafe.
-			UnregisterGCObject();
-			Tool.Reset();
-			--NumUnfinishedToolInvocations;
-		}
-
-	private:
-		TSharedPtr<IModelContextProtocolTool> Tool;
-	};
-
 	// Slow or absent tool completion can otherwise leave a session with an unbounded number of cancelled request IDs.
 	static constexpr int32 MaxCancelledRequestsPendingCompletionPerSession = 1024;
+	static constexpr int32 MaximumTaskPollRequestBytes = 64 * 1024;
 
 	EProtocolVersion GetConfiguredMaximumProtocolVersion()
 	{
@@ -102,6 +72,11 @@ namespace UE::ModelContextProtocol::Private
 		return MethodNames;
 	}
 
+	bool IsTaskMethod(const FString& Method)
+	{
+		return Method.Equals(Methods::TasksGet, ESearchCase::CaseSensitive) || Method.Equals(Methods::TasksUpdate, ESearchCase::CaseSensitive) || Method.Equals(Methods::TasksCancel, ESearchCase::CaseSensitive);
+	}
+
 	/**
 	 * Post-initialize methods served while a modal dialog or slow task blocks execution. The rest run tool or resource-provider code, so they are refused with a retryable error.
 	 * ping and initialize are routed before this check and always served, so a client with a stale session can reinitialize while execution is blocked.
@@ -110,7 +85,8 @@ namespace UE::ModelContextProtocol::Private
 	{
 		return Method == Methods::NotificationsInitialized
 			|| Method == Methods::ToolsList
-			|| Method == Methods::NotificationsCancelled;
+			|| Method == Methods::NotificationsCancelled
+			|| IsTaskMethod(Method);
 	}
 
 	/**
@@ -302,12 +278,12 @@ namespace UE::ModelContextProtocol::Private
 			CompleteWithClientRejection(OnComplete, RequestId, EJsonRpcErrorCode::HeaderMismatch, TEXT("Missing, malformed, or conflicting MCP-Protocol-Version or Mcp-Method header"));
 			return false;
 		}
-		const TCHAR* NameField = Method.Equals(Methods::ToolsCall, ESearchCase::CaseSensitive) || Method.Equals(TEXT("prompts/get"), ESearchCase::CaseSensitive) ? TEXT("name") : Method.Equals(Methods::ResourcesRead, ESearchCase::CaseSensitive) ? TEXT("uri") : nullptr;
+		const TCHAR* NameField = Method.Equals(Methods::ToolsCall, ESearchCase::CaseSensitive) || Method.Equals(TEXT("prompts/get"), ESearchCase::CaseSensitive) ? TEXT("name") : Method.Equals(Methods::ResourcesRead, ESearchCase::CaseSensitive) ? TEXT("uri") : IsTaskMethod(Method) ? TEXT("taskId") : nullptr;
 		if (NameField)
 		{
 			if (!Params->HasTypedField<EJson::String>(NameField))
 			{
-				CompleteWithClientRejection(OnComplete, RequestId, EJsonRpcErrorCode::InvalidParams, TEXT("Expected a string name or uri parameter"));
+				CompleteWithClientRejection(OnComplete, RequestId, EJsonRpcErrorCode::InvalidParams, FString::Printf(TEXT("Expected a string %s parameter"), NameField));
 				return false;
 			}
 			if (!DoesHeaderMatch(Request, McpNameHeader, Params->GetStringField(NameField)))
@@ -415,6 +391,72 @@ bool FModelContextProtocolServer::bIsTickingDuringModalLoop = false;
 #if WITH_TESTS
 namespace UE::ModelContextProtocol
 {
+	void FServerAccessor::SetTaskClock(FModelContextProtocolServer& Server, TFunction<FDateTime()> Clock)
+	{
+		Server.GetOrCreateTasks()->Clock = MoveTemp(Clock);
+	}
+
+	uint64 FServerAccessor::GetTaskReservedResultBytes(const FModelContextProtocolServer& Server)
+	{
+		return Server.Tasks.IsValid() ? Server.Tasks->ReservedResultBytes : 0;
+	}
+
+	int32 FServerAccessor::GetTaskRecordCount(const FModelContextProtocolServer& Server)
+	{
+		return Server.Tasks.IsValid() ? Server.Tasks->Tasks.Num() : 0;
+	}
+
+	int32 FServerAccessor::GetUnfinishedTaskCount(const FModelContextProtocolServer& Server)
+	{
+		return Server.Tasks.IsValid() ? Server.Tasks->UnfinishedTasks : 0;
+	}
+
+	void FServerAccessor::GetTaskFallbackCounts(const FModelContextProtocolServer& Server, uint64& ExecutionFallbacks, uint64& RecordFallbacks, uint64& PayloadFallbacks)
+	{
+		ExecutionFallbacks = Server.Tasks.IsValid() ? Server.Tasks->ExecutionFallbacks : 0;
+		RecordFallbacks = Server.Tasks.IsValid() ? Server.Tasks->RecordFallbacks : 0;
+		PayloadFallbacks = Server.Tasks.IsValid() ? Server.Tasks->PayloadFallbacks : 0;
+	}
+
+	uint64 FServerAccessor::GetTaskStoredResultBytes(const FModelContextProtocolServer& Server)
+	{
+		return Server.Tasks.IsValid() ? Server.Tasks->GetStoredResultBytes() : 0;
+	}
+
+	int32 FServerAccessor::GetTaskPayloadObserverCount(const FModelContextProtocolServer& Server, const FString& TaskId)
+	{
+		return Server.Tasks.IsValid() && Server.Subscriptions.IsValid() ? Server.Subscriptions->CountPayloadReferences(Server.Tasks->GetPayload(TaskId)) : 0;
+	}
+
+	void FServerAccessor::ScheduleTaskChanged(FModelContextProtocolServer& Server, const FString& TaskId)
+	{
+		Server.Subscriptions->ScheduleTaskChanged(TaskId);
+	}
+
+	void FServerAccessor::ScheduleResourceChanged(FModelContextProtocolServer& Server, const FString& Uri)
+	{
+		Server.ScheduleResourceChangedBroadcast(Uri);
+	}
+
+	int32 FServerAccessor::CountChangeNotificationBindings(const FModelContextProtocolServer& Server)
+	{
+		const auto& Module = static_cast<const FModelContextProtocolModule&>(IModelContextProtocolModule::GetChecked());
+		return static_cast<int32>(Module.OnToolsListChangedDelegate.IsBoundToObject(&Server)) + static_cast<int32>(Module.OnResourceChangedDelegate.IsBoundToObject(&Server));
+	}
+
+	void FServerAccessor::MakeSubscriptionHeartbeatsDue(FModelContextProtocolServer& Server)
+	{
+		if (Server.Subscriptions) { Server.Subscriptions->MakeHeartbeatsDue(); }
+	}
+
+	void FServerAccessor::GetSubscriptionCounts(const FModelContextProtocolServer& Server, int32& ActiveStreams, int32& PendingIdentifiers, int32& QueuedChunks)
+	{
+		ActiveStreams = 0;
+		PendingIdentifiers = 0;
+		QueuedChunks = 0;
+		if (Server.Subscriptions.IsValid()) { Server.Subscriptions->GetCounts(ActiveStreams, PendingIdentifiers, QueuedChunks); }
+	}
+
 	int32 FServerAccessor::GetUnfinishedToolInvocationCount()
 	{
 		check(IsInGameThread());
@@ -533,6 +575,59 @@ void FModelContextProtocolServer::DrainDeferredToolCancellations(TArray<FDeferre
 	}
 }
 
+TSharedRef<UE::ModelContextProtocol::Private::FModelContextProtocolTasks> FModelContextProtocolServer::GetOrCreateTasks()
+{
+	if (!Tasks.IsValid())
+	{
+		Tasks = MakeShared<UE::ModelContextProtocol::Private::FModelContextProtocolTasks>(ServerLifetimeToken, [this]() { return !IsExecutionBlockedByModalOrSlowTask(); });
+	}
+	if (Subscriptions.IsValid())
+	{
+		Subscriptions->SetTasks(Tasks.ToSharedRef());
+		const TWeakPtr<UE::ModelContextProtocol::Private::FModelContextProtocolSubscriptions> WeakSubscriptions = Subscriptions;
+		Tasks->OnTaskChanged = [WeakSubscriptions](const FString& TaskId)
+		{
+			if (const auto ActiveSubscriptions = WeakSubscriptions.Pin())
+			{
+				ActiveSubscriptions->ScheduleTaskChanged(TaskId);
+			}
+		};
+	}
+	return Tasks.ToSharedRef();
+}
+
+void FModelContextProtocolServer::DumpState() const
+{
+	check(IsInGameThread());
+	UE_LOGF(LogModelContextProtocol, Log, "MCP server: running=%d, port=%u", IsRunning(), ActivePort);
+	if (Subscriptions.IsValid())
+	{
+		Subscriptions->DumpState();
+	}
+	else
+	{
+		UE_LOGF(LogModelContextProtocol, Log, "Subscriptions: activeStreams=0, pendingIdentifiers=0, streamsWithQueuedData=0");
+	}
+	if (Tasks.IsValid())
+	{
+		Tasks->DumpState();
+	}
+	else
+	{
+		UE_LOGF(LogModelContextProtocol, Log, "Tasks: inactive");
+	}
+}
+
+void FModelContextProtocolServer::BindChangeNotifications()
+{
+	if (!ToolsListChangedHandle.IsValid())
+	{
+		auto& Module = static_cast<FModelContextProtocolModule&>(IModelContextProtocolModule::GetChecked());
+		ToolsListChangedHandle = Module.OnToolsListChangedDelegate.AddRaw(this, &FModelContextProtocolServer::ScheduleToolsListChangedBroadcast);
+		ResourceChangedHandle = Module.OnResourceChangedDelegate.AddRaw(this, &FModelContextProtocolServer::ScheduleResourceChangedBroadcast);
+	}
+}
+
 void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 {
 	if (bStopping)
@@ -603,6 +698,8 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	UE_LOGF(LogModelContextProtocol, Log, "Starting MCP server on port %u at URL path '%ls' (override with -ModelContextProtocolPort=N).", ActivePort, *ActiveUrlPath);
 	UE_LOGF(LogModelContextProtocol, Warning, "Data transmitted via this plugin to your connected LLM service is Licensed Technology under the UE EULA. You are responsible for ensuring your LLM provider does not use it as training input. See Section 6(e) of the UE EULA for full terms.");
 
+	GetOrCreateTasks();
+	BindChangeNotifications();
 	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModelContextProtocolServer"), 0.0f, [this](float DeltaTime)
 	{
 		Tick(DeltaTime);
@@ -617,11 +714,26 @@ void FModelContextProtocolServer::Stop()
 		return;
 	}
 	bStopping = true;
+	++StopGeneration;
+	if (auto* Module = static_cast<FModelContextProtocolModule*>(IModelContextProtocolModule::Get()))
+	{
+		Module->OnToolsListChangedDelegate.Remove(ToolsListChangedHandle);
+		Module->OnResourceChangedDelegate.Remove(ResourceChangedHandle);
+	}
+	ToolsListChangedHandle.Reset();
+	ResourceChangedHandle.Reset();
 	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 	ON_SCOPE_EXIT { if (WeakServerLifetimeToken.IsValid()) { bStopping = false; } };
 	FModelContextProtocolRequestState RequestsToEnd = MoveTemp(RequestState);
 	RequestState = {};
 	TArray<FDeferredToolCancellation> Cancellations = MoveTemp(DeferredToolCancellations);
+	const auto TasksToEnd = MoveTemp(Tasks);
+	if (Subscriptions.IsValid())
+	{
+		Subscriptions->Stop();
+		Subscriptions.Reset();
+	}
+	bToolsListChangedBroadcastScheduled = false;
 
 	// Remove session routing before cancellation so synchronous completions cannot reply through a stopped session.
 	TArray<TSharedPtr<FModelContextProtocolSession>> SessionsToEnd = MoveTemp(Sessions);
@@ -661,6 +773,12 @@ void FModelContextProtocolServer::Stop()
 	HttpRouter.Reset();
 	ActivePort = 0;
 	ActiveUrlPath.Reset();
+	LastResourceProviders.Reset();
+
+	if (TasksToEnd.IsValid())
+	{
+		TasksToEnd->Stop();
+	}
 
 	for (const TSharedPtr<FModelContextProtocolSession>& Session : SessionsToEnd)
 	{
@@ -722,6 +840,15 @@ void FModelContextProtocolServer::ScheduleToolsListChangedBroadcast()
 	// `AwaitingProcessing == State` assertion in `FHttpConnection::CompleteRead`.
 	// A modal opened by that handler still runs `Tick` on its stack, but `TickDuringModalLoop` ticks the listener first, so writes drain as in an ordinary tick.
 	bToolsListChangedBroadcastScheduled = true;
+}
+
+void FModelContextProtocolServer::ScheduleResourceChangedBroadcast(const FString& Uri)
+{
+	check(IsInGameThread());
+	if (Subscriptions.IsValid())
+	{
+		Subscriptions->ScheduleResourceChanged(Uri);
+	}
 }
 
 bool FModelContextProtocolServer::ValidateRequestHeaders(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) const
@@ -792,6 +919,13 @@ bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& R
 
 	// The wrapped callback is what travels onward, so the SSE stream-opening write that ProcessJsonRpcCall reaches carries the CORS headers too.
 	const FHttpResultCallback CorsOnComplete = UE::ModelContextProtocol::Private::MakeCorsResultCallback(OnComplete, AllowedOrigin);
+
+	// Reject oversized polls before parsing so the response does not retain a large request ID.
+	if (Request.Body.Num() > UE::ModelContextProtocol::Private::MaximumTaskPollRequestBytes && UE::ModelContextProtocol::Private::DoesHeaderMatch(Request, UE::ModelContextProtocol::Private::McpMethodHeader, UE::ModelContextProtocol::Private::Methods::TasksGet))
+	{
+		CorsOnComplete(FHttpServerResponse::Error(EHttpServerResponseCodes::RequestTooLarge, TEXT("request_too_large"), TEXT("Task poll request body exceeds the transport limit")));
+		return true;
+	}
 
 	TSharedPtr<FJsonObject> RequestBodyObject;
 	const UE::ModelContextProtocol::EJsonValidationResult ValidationResult = UE::ModelContextProtocol::Private::ParseJsonRequestBody(Request.Body, RequestBodyObject);
@@ -950,7 +1084,7 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 	}
 	else
 	{
-		if (Version.GetValue() != UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 || !RequestId.IsValid() || (!Method.Equals(UE::ModelContextProtocol::Private::Methods::ServerDiscover, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesRead, ESearchCase::CaseSensitive)))
+		if (Version.GetValue() != UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 || !RequestId.IsValid() || (!Method.Equals(UE::ModelContextProtocol::Private::Methods::ServerDiscover, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesList, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::ResourcesRead, ESearchCase::CaseSensitive) && !Method.Equals(UE::ModelContextProtocol::Private::Methods::SubscriptionsListen, ESearchCase::CaseSensitive) && !UE::ModelContextProtocol::Private::IsTaskMethod(Method)))
 		{
 			OnComplete(UE::ModelContextProtocol::Private::CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound), TEXT("Method is not available for the selected protocol version"), EHttpServerResponseCodes::NotFound));
 			return true;
@@ -963,8 +1097,9 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 				SupportedVersions.Add(SupportedVersion);
 			}
 			FJsonDomBuilder::FObject Capabilities;
-			Capabilities.Set(TEXT("resources"), FJsonDomBuilder::FObject());
-			Capabilities.Set(TEXT("tools"), FJsonDomBuilder::FObject());
+			Capabilities.Set(TEXT("resources"), FJsonDomBuilder::FObject().Set(TEXT("subscribe"), true));
+			Capabilities.Set(TEXT("tools"), FJsonDomBuilder::FObject().Set(TEXT("listChanged"), true));
+			Capabilities.Set(TEXT("extensions"), FJsonDomBuilder::FObject().Set(TEXT("io.modelcontextprotocol/tasks"), FJsonDomBuilder::FObject()));
 			FJsonDomBuilder::FObject Result;
 			Result.Set(TEXT("supportedVersions"), SupportedVersions);
 			Result.Set(TEXT("capabilities"), Capabilities);
@@ -973,12 +1108,45 @@ bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& R
 		}
 	}
 
+	const bool bIsSubscriptionListen = Method.Equals(UE::ModelContextProtocol::Private::Methods::SubscriptionsListen, ESearchCase::CaseSensitive);
+	const TSharedPtr<FJsonObject>* Notifications = nullptr;
+	if (bIsSubscriptionListen && Params.IsValid() && Params->TryGetObjectField(TEXT("notifications"), Notifications) && (*Notifications)->HasField(TEXT("taskIds")) && !UE::ModelContextProtocol::Private::HasClientTaskCapability(Params))
+	{
+		OnComplete(UE::ModelContextProtocol::Private::CreateMissingTaskCapabilityResponse(RequestId));
+		return true;
+	}
+
 	// Run this check after session validation so a stale session gets 404 and can reinitialize during a modal or slow task.
 	// tools/call is refused in ProcessToolCallJsonRpcCall instead, after its params, tool lookup and duplicate-id checks, so those errors still win.
 	if (IsExecutionBlockedByModalOrSlowTask() && !UE::ModelContextProtocol::Private::IsServedDuringModalLoop(Method)
 		&& !Method.Equals(UE::ModelContextProtocol::Private::Methods::ToolsCall, ESearchCase::CaseSensitive))
 	{
 		UE::ModelContextProtocol::Private::CompleteWithExecutionBlockedRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::IsInInteractiveEditorSlowTask());
+		return true;
+	}
+
+	if (UE::ModelContextProtocol::Private::IsTaskMethod(Method))
+	{
+		if (!UE::ModelContextProtocol::Private::HasClientTaskCapability(Params))
+		{
+			OnComplete(UE::ModelContextProtocol::Private::CreateMissingTaskCapabilityResponse(RequestId));
+			return true;
+		}
+		const auto ActiveTasks = GetOrCreateTasks();
+		ActiveTasks->ProcessRequest(Method, Params, RequestId, OnComplete);
+		return true;
+	}
+
+	if (bIsSubscriptionListen)
+	{
+		if (!Subscriptions.IsValid())
+		{
+			Subscriptions = MakeShared<UE::ModelContextProtocol::Private::FModelContextProtocolSubscriptions>();
+		}
+		GetOrCreateTasks();
+		BindChangeNotifications();
+		const TSharedRef<UE::ModelContextProtocol::Private::FModelContextProtocolSubscriptions> ActiveSubscriptions = Subscriptions.ToSharedRef();
+		ActiveSubscriptions->Listen(Request, RequestId, Params, OnComplete);
 		return true;
 	}
 
@@ -1253,7 +1421,22 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	}
 
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
+	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+	const uint64 CallGeneration = StopGeneration;
+	const auto CanContinueCall = [this, &WeakServerLifetimeToken, CallGeneration, &OnComplete, &RequestId]()
+	{
+		if (WeakServerLifetimeToken.IsValid() && CallGeneration == StopGeneration)
+		{
+			return true;
+		}
+		OnComplete(UE::ModelContextProtocol::Private::CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError), TEXT("Server is stopping"), EHttpServerResponseCodes::ServiceUnavail));
+		return false;
+	};
 	TSharedPtr<IModelContextProtocolTool> Tool = ModelContextProtocolModule.FindTool(ToolName);
+	if (!CanContinueCall())
+	{
+		return true;
+	}
 	if (!Tool.IsValid())
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, FString::Printf(TEXT("Unknown tool: %s"), *ToolName));
@@ -1282,10 +1465,27 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		return true;
 	}
 
-	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && !UE::ModelContextProtocol::Private::DoParameterHeadersMatch(Request, Tool->GetInputJsonSchema(), ToolArguments))
+	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28)
 	{
-		UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::HeaderMismatch, TEXT("Missing, malformed, or conflicting tool parameter header"));
-		return true;
+		const auto InputSchema = Tool->GetInputJsonSchema();
+		if (!CanContinueCall())
+		{
+			return true;
+		}
+		if (!UE::ModelContextProtocol::Private::DoParameterHeadersMatch(Request, InputSchema, ToolArguments))
+		{
+			UE::ModelContextProtocol::Private::CompleteWithClientRejection(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::HeaderMismatch, TEXT("Missing, malformed, or conflicting tool parameter header"));
+			return true;
+		}
+	}
+
+	if (Version == UE::ModelContextProtocol::EProtocolVersion::Version2026_07_28 && UE::ModelContextProtocol::Private::HasClientTaskCapability(Params))
+	{
+		const auto ActiveTasks = GetOrCreateTasks();
+		if (ActiveTasks->TryCreate(Tool, ToolName, ToolArguments, RequestId, Request.Body.Num(), OnComplete))
+		{
+			return true;
+		}
 	}
 
 	UE_LOGF(LogModelContextProtocol, Log, "Running tool: '%ls'", *UE::ModelContextProtocol::EscapeControlCharactersForLog(ToolName));
@@ -1330,7 +1530,6 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	const FModelContextProtocolToolRequestId InvocationRequestId = Session.IsValid() ? FModelContextProtocolToolRequestId(RequestId, SessionId, InvocationSerial) : ToolRequestId;
 	const TSharedRef<UE::ModelContextProtocol::Private::FToolInvocation> Invocation = MakeShared<UE::ModelContextProtocol::Private::FToolInvocation>(Tool);
 
-	TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
 	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, EventStreamWrite, bUseStreaming, Invocation, SelectedVersion](const FModelContextProtocolToolResult& Result)
@@ -1485,20 +1684,28 @@ bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpSer
 {
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 
-	LastResourceDescriptorList.Reset();
+	FModelContextProtocolResourceDescriptorList ResourceDescriptors;
+	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+	const uint64 ListGeneration = StopGeneration;
 	const TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders = ModelContextProtocolModule.GetResourceProviders();
 	for (int32 ProviderIndex = 0; ProviderIndex < ResourceProviders.Num(); ++ProviderIndex)
 	{
 		const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider = ResourceProviders[ProviderIndex];
 		const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& RegisteredProviders = ModelContextProtocolModule.GetResourceProviders();
 		if ((!RegisteredProviders.IsValidIndex(ProviderIndex) || RegisteredProviders[ProviderIndex] != ResourceProvider) && !RegisteredProviders.Contains(ResourceProvider)) { continue; }
-		ResourceProvider->ListResources(LastResourceDescriptorList);
+		ResourceProvider->ListResources(ResourceDescriptors);
+		if (!WeakServerLifetimeToken.IsValid() || ListGeneration != StopGeneration)
+		{
+			OnComplete(UE::ModelContextProtocol::Private::CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError), TEXT("Server is stopping"), EHttpServerResponseCodes::ServiceUnavail));
+			return true;
+		}
 	}
-	ON_SCOPE_EXIT { LastResourceDescriptorList.ReleaseJsonArray(); };
+	LastResourceProviders.Reset();
+	for (const auto& Entry : ResourceDescriptors.ResourceUriToProvider) { LastResourceProviders.Add(Entry.Key, Entry.Value); }
 
-	UE_LOGF(LogModelContextProtocol, Log, "Listing resources (%d)", LastResourceDescriptorList.Num());
+	UE_LOGF(LogModelContextProtocol, Log, "Listing resources (%d)", ResourceDescriptors.Num());
 
-	TSharedRef<FJsonValueArray> AllResourcesJsonValue = LastResourceDescriptorList.GetJsonArray();
+	TSharedRef<FJsonValueArray> AllResourcesJsonValue = ResourceDescriptors.GetJsonArray();
 	TArray<TSharedPtr<FJsonValue>> AllResources;
 	for (const TSharedPtr<FJsonValue>& Resource : AllResourcesJsonValue->AsArray())
 	{
@@ -1554,7 +1761,7 @@ bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServ
 	// then fall back to querying all providers directly, since clients may call resources/read without prior resources/list.
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 	const TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders = ModelContextProtocolModule.GetResourceProviders();
-	TSharedPtr<const IModelContextProtocolResourceProvider> ResourceProvider = LastResourceDescriptorList.FindResourceProvider(ResourceUri);
+	TSharedPtr<const IModelContextProtocolResourceProvider> ResourceProvider = LastResourceProviders.FindRef(ResourceUri).Pin();
 	if (ResourceProvider.IsValid() && !ResourceProviders.ContainsByPredicate([&ResourceProvider](const TSharedRef<IModelContextProtocolResourceProvider>& Candidate) { return &Candidate.Get() == ResourceProvider.Get(); }))
 	{
 		ResourceProvider.Reset();
@@ -1669,10 +1876,12 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	if (bToolsListChangedBroadcastScheduled)
 	{
 		bToolsListChangedBroadcastScheduled = false;
+		if (Subscriptions.IsValid())
+		{
+			Subscriptions->ScheduleToolsListChanged();
+		}
 
-		// Delivery is gated on at least one in-flight streamed `tools/call` (see `ProcessToolCallJsonRpcCall`) per session: this server returns
-		// `BadMethod` on GET (see `ProcessGetRequest`), so there is no persistent server-push channel.
-		// Quiet sessions miss this notification until they make the next streamed call.
+		// Legacy sessions need an active streamed tool call because their GET route does not provide a persistent event stream.
 		for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
 		{
 			if (!Session.IsValid() || Session->Status != EModelContextProtocolSessionStatus::Initialized)
@@ -1695,6 +1904,22 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	}
 
 	const TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
+	if (Subscriptions.IsValid())
+	{
+		const auto ActiveSubscriptions = Subscriptions;
+		ActiveSubscriptions->Tick(!IsExecutionBlockedByModalOrSlowTask());
+		if (!WeakServerLifetimeToken.IsValid()) { return; }
+	}
+
+	if (Tasks.IsValid())
+	{
+		const auto ActiveTasks = Tasks;
+		ActiveTasks->Tick();
+		if (!WeakServerLifetimeToken.IsValid())
+		{
+			return;
+		}
+	}
 	// CancelAsync is tool code, which must not run inside a modal loop because tools may assume an ordinary engine tick, so the queue waits for the next ordinary Tick outside a modal or slow task, or Stop.
 	if (!IsExecutionBlockedByModalOrSlowTask())
 	{
