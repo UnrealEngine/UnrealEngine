@@ -21,6 +21,7 @@
 #include "AnimGraphNode_StateResult.h"
 #include "AnimGraphNode_UseCachedPose.h"
 #include "AnimationGraphSchema.h"
+#include "AnimationStateGraph.h"
 #include "AnimationStateMachineGraph.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphPin.h"
@@ -241,6 +242,14 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 			// A layer's input pose belongs to the interface that declares the layer.
 			return Class->IsChildOf(UAnimGraphNode_Root::StaticClass()) || Class->IsChildOf(UAnimGraphNode_StateResult::StaticClass()) || Class->IsChildOf(UAnimGraphNode_LinkedInputPose::StaticClass())
 				|| Class->IsChildOf(UAnimGraphNode_BlendStackInput::StaticClass());
+		}
+
+		// Root and StateResult accept any animation graph schema, so IsCompatibleWithGraph cannot place them. A state graph's only pose output
+		// is its StateResult, and the other singletons, which cast the graph's outer to the Animation Blueprint, cannot be placed in a state graph.
+		bool CanAddSingletonNodeTo(const UClass* NodeClass, const UEdGraph* Graph)
+		{
+			const bool bIsStateResult = NodeClass->IsChildOf(UAnimGraphNode_StateResult::StaticClass());
+			return Graph->IsA<UAnimationStateGraph>() == bIsStateResult;
 		}
 
 		bool MakeNodeStructTarget(UAnimGraphNode_Base* Node, Props::FPropertyTarget& OutTarget)
@@ -765,12 +774,15 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 		// A node the text adds has to be one this graph accepts, as when it is placed in the editor. A node that is already there is kept as it is.
 		for (const FBindSpec& Spec : Specs)
 		{
-			if (Spec.Node != nullptr || IsSingletonNodeClass(Spec.NodeClass))
+			if (Spec.Node != nullptr)
 			{
 				continue;
 			}
 			const UEdGraphNode* Defaults = Spec.NodeClass->GetDefaultObject<UEdGraphNode>();
-			if (!Defaults->IsCompatibleWithGraph(Graph) || !Defaults->CanCreateUnderSpecifiedSchema(Graph->GetSchema()))
+			const bool bCanPlace = IsSingletonNodeClass(Spec.NodeClass)
+				? CanAddSingletonNodeTo(Spec.NodeClass, Graph)
+				: Defaults->IsCompatibleWithGraph(Graph) && Defaults->CanCreateUnderSpecifiedSchema(Graph->GetSchema());
+			if (!bCanPlace)
 			{
 				Diagnostics.Add(ErrorCodes::UnsupportedNode, EGraphDslErrorKind::BadArgs,
 					FString::Printf(TEXT("`%s` cannot be placed in graph '%s': this kind of node is not allowed there."), *NodeTypeNameFor(Spec.NodeClass), *Context),
@@ -1175,6 +1187,8 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 		}
 
 		const UEdGraphSchema* Schema = Graph->GetSchema();
+		// The schema lets a pose output feed one input and drops its earlier link when a second is made, so a second request has to be refused here.
+		TMap<const UEdGraphPin*, FString> InputOfOutput;
 		for (const FPoseLinkRequest& Request : LinkRequests)
 		{
 			const FString SpecContext = FString::Printf(TEXT("%s/%s"), *Context, *Request.Spec->Name);
@@ -1196,6 +1210,15 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 					SpecContext, Request.Pair.Line);
 				continue;
 			}
+			const FString InputText = FString::Printf(TEXT("%s :`%s`"), *Request.Spec->Name, *Request.Pair.Key);
+			if (const FString* FirstInput = InputOfOutput.Find(OutputPin))
+			{
+				Diagnostics.Add(ErrorCodes::ConnectFailed, EGraphDslErrorKind::ApplyFailed,
+					FString::Printf(TEXT("'%s' already feeds %s, and a pose output feeds one pose input. Give :`%s` its own source bind."), *SourceName, **FirstInput, *Request.Pair.Key),
+					SpecContext, Request.Pair.Line);
+				continue;
+			}
+			InputOfOutput.Add(OutputPin, InputText);
 			if (!Schema->TryCreateConnection(OutputPin, Request.InputPin))
 			{
 				Diagnostics.Add(ErrorCodes::ConnectFailed, EGraphDslErrorKind::ApplyFailed,

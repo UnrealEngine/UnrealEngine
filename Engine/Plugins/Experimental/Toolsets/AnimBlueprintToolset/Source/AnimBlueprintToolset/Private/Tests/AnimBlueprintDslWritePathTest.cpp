@@ -34,6 +34,13 @@ namespace AnimBlueprintDslWritePathTestScope
 	{
 		return FString::Printf(TEXT("(animgraph `AnimGraph`\n\t(bind %s (`IdentityPose`))\n\t(bind Root_0 (`Root` :`Result` %s)))\n"), *BindName, *BindName);
 	}
+
+	// Text that makes an AnimGraph of one state machine, whose only state holds StateBinds.
+	FString OneStateDoc(const FString& StateBinds)
+	{
+		return FString(TEXT("(animgraph `AnimGraph`\n\t(bind Locomotion (`StateMachine` :`Machine` `Locomotion`))\n\t(bind Root_0 (`Root` :`Result` Locomotion)))\n"))
+			+ TEXT("(statemachine `Locomotion`\n\t(entry `Idle`)\n\t(state `Idle`\n") + StateBinds + TEXT("))\n");
+	}
 }
 
 // These specs hold the behaviours of the write path that guard against crashes, wrong graphs and lost data. Each is named for the behaviour.
@@ -100,6 +107,32 @@ void FAnimBlueprintDslWritePathSpec::Define()
 			TEXT("\t\t(bind Saved (`SaveCachedPose` :`CacheName` \"Saved\" :`Pose` Pose))\n")
 			TEXT("\t\t(bind StateResult_0 (`StateResult` :`Result` Pose))))\n");
 		ExpectRefusedUnchanged(*this, Fixture->Path, InState, Codes::UnsupportedNode, "a cached pose node in a state");
+	});
+
+	It("refuses a linked input pose in a state graph, where placing it would crash", [this]()
+	{
+		const FString Doc = OneStateDoc(TEXT("\t\t(bind In (`LinkedInputPose`))\n\t\t(bind StateResult_0 (`StateResult` :`Result` In))\n"));
+		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::UnsupportedNode, "a linked input pose in a state");
+	});
+
+	It("refuses a root in a state graph", [this]()
+	{
+		const FString Doc = OneStateDoc(TEXT("\t\t(bind Pose (`IdentityPose`))\n\t\t(bind Root_1 (`Root` :`Result` Pose))\n\t\t(bind StateResult_0 (`StateResult` :`Result` Pose))\n"));
+		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::UnsupportedNode, "a root in a state");
+	});
+
+	It("refuses a state result in the AnimGraph", [this]()
+	{
+		const FString Doc = TEXT("(animgraph `AnimGraph`\n\t(bind Pose (`IdentityPose`))\n\t(bind StateResult_0 (`StateResult` :`Result` Pose))\n\t(bind Root_0 (`Root` :`Result` Pose)))\n");
+		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::UnsupportedNode, "a state result in the AnimGraph");
+	});
+
+	It("still writes a linked input pose into the AnimGraph", [this]()
+	{
+		if (WriteOk(*this, Fixture->Path, TEXT("(animgraph `AnimGraph`\n\t(bind In (`LinkedInputPose`))\n\t(bind Root_0 (`Root` :`Result` In)))\n")))
+		{
+			TestNotNull(TEXT("the linked input pose node"), FindAnimNode(Fixture->Asset, TEXT("In")));
+		}
 	});
 
 	It("gives a pin that stops being fed by an expression the value the text gives it", [this]()

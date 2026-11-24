@@ -463,9 +463,10 @@ void FAnimBlueprintDslSpec::Define()
 			"(animgraph `AnimGraph`\n"
 			"\t(bind A (`IdentityPose`))\n"
 			"\t(bind B (`IdentityPose`))\n"
+			"\t(bind C (`IdentityPose`))\n"
 			"\t(bind Fast (* (`self.Speed`) 0.1))\n"
 			"\t(bind Blend1 (`TwoWayBlend` :`A` A :`B` B :`Alpha` Fast))\n"
-			"\t(bind Blend2 (`TwoWayBlend` :`A` Blend1 :`B` B :`Alpha` Fast))\n"
+			"\t(bind Blend2 (`TwoWayBlend` :`A` Blend1 :`B` C :`Alpha` Fast))\n"
 			"\t(bind Root_0 (`Root` :`Result` Blend2)))\n"));
 		TValueOrError<FGraphDslResult, FGraphDslError> Write = FGraphDslService::Get().Write(Domain(), Fixture->Path, Doc, FString());
 		if (TestFalse(*FString::Printf(TEXT("write succeeds (%s)"), *ErrorText(Write)), Write.HasError()))
@@ -514,8 +515,9 @@ void FAnimBlueprintDslSpec::Define()
 			"(animgraph `AnimGraph`\n"
 			"\t(bind A (`IdentityPose`))\n"
 			"\t(bind B (`IdentityPose`))\n"
+			"\t(bind C (`IdentityPose`))\n"
 			"\t(bind Blend1 (`TwoWayBlend` :`A` A :`B` B :`Alpha` (* (`self.Speed`) 0.1)))\n"
-			"\t(bind Blend2 (`TwoWayBlend` :`A` Blend1 :`B` B :`Alpha` 0.5))\n"
+			"\t(bind Blend2 (`TwoWayBlend` :`A` Blend1 :`B` C :`Alpha` 0.5))\n"
 			"\t(bind Root_0 (`Root` :`Result` Blend2)))\n");
 		if (!TestFalse(TEXT("the base write succeeds"), FGraphDslService::Get().Write(Domain(), Fixture->Path, Doc, FString()).HasError()))
 		{

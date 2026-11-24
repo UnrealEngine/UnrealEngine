@@ -190,6 +190,13 @@ void FAnimBlueprintDslFailureSpec::Define()
 		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::ConnectFailed, "a pose link from a node with no pose output");
 	});
 
+	It("refuses one pose bind that feeds two pose inputs", [this]()
+	{
+		// A pose output feeds one input, so the schema would drop the first link and leave an input empty.
+		const FString Doc = AnimGraphDoc(TEXT("\t(bind Pose (`IdentityPose`))\n\t(bind Out (`TwoWayBlend` :`A` Pose :`B` Pose))\n"));
+		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::ConnectFailed, "a pose bind that feeds two inputs");
+	});
+
 	It("refuses to overwrite a data pin it cannot spell, and a marker that no longer matches", [this]()
 	{
 		if (!WriteOk(*this, Fixture->Path, BlendDoc))
@@ -242,6 +249,16 @@ void FAnimBlueprintDslFailureSpec::Define()
 	{
 		const FString Doc = LocomotionWith(FString(TEXT("\t(entry `Idle`)\n")) + IdleState + TEXT("\t(conduit `Gate`)\n"));
 		ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::MissingRule, "a conduit with no rule");
+	});
+
+	It("refuses a transition rule that is a number or a string", [this]()
+	{
+		const TCHAR* Literals[] = { TEXT("1"), TEXT("3.5"), TEXT("\"yes\"") };
+		for (const TCHAR* Literal : Literals)
+		{
+			const FString Doc = LocomotionWith(FString(TEXT("\t(entry `Idle`)\n")) + IdleState + WalkState + FString::Printf(TEXT("\t(transition `Idle` `Walk` (rule %s))\n"), Literal));
+			ExpectRefusedUnchanged(*this, Fixture->Path, Doc, Codes::MalformedForm, *FString::Printf(TEXT("the rule %s"), Literal));
+		}
 	});
 
 	It("removes the transitions of a state the text drops", [this]()
