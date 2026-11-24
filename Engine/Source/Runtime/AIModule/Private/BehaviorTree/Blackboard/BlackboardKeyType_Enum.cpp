@@ -115,7 +115,13 @@ void UBlackboardKeyType_Enum::PostEditChangeProperty(struct FPropertyChangedEven
 	const FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName))
 	{
+		const UEnum* PreviousEnumType = EnumType.Get();
 		EnumType = UClass::TryFindTypeSlow<UEnum>(EnumName, EFindFirstObjectOptions::ExactClass);
+		// the default holds a value of the previous enum, which may name no entry of the new one
+		if (EnumType != PreviousEnumType)
+		{
+			DefaultValue = 0;
+		}
 		if (ClearEnumOutOfRange())
 		{
 			UE::AI::Private::OpenUnsupportedEnumDialog();
