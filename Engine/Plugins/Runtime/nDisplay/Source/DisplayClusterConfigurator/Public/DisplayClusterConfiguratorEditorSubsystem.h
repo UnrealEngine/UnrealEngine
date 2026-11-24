@@ -4,6 +4,7 @@
 
 #include "DisplayClusterConfiguratorScriptTypes.h"
 #include "EditorSubsystem.h"
+#include "Templates/SubclassOf.h"
 #include "UObject/WeakObjectPtr.h"
 
 #include "DisplayClusterConfiguratorEditorSubsystem.generated.h"
@@ -11,6 +12,8 @@
 #define UE_API DISPLAYCLUSTERCONFIGURATOR_API
 
 class ADisplayClusterRootActor;
+class UMediaOutput;
+class UMediaSource;
 class UDisplayClusterBlueprint;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationData;
@@ -224,11 +227,25 @@ public:
 	UE_API void ConfigureMediaTiles(UDisplayClusterBlueprint* Blueprint, const FDisplayClusterMediaTileSetup& Setup);
 
 	/** Initializes the stream addresses/ports (or shared memory names) of every media object in the asset, as the media
-	 *  details panel does when a media object is assigned. Transacted. Returns the number of media objects initialized:
+	 *  details panel does when a media object is assigned, including the seamless bloom maps' media (Stage Settings >
+	 *  Bloom Settings, and each ICVFX camera's Bloom Map). Transacted. Returns the number of media objects initialized:
 	 *  objects no registered initializer supports are skipped, and nothing is initialized (0) when the console variable
 	 *  nDisplay.Media.MediaAutoInitialization is 0. */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API int32 InitializeMediaObjects(UDisplayClusterBlueprint* Blueprint);
+
+	/** Sets up the media of the seamless bloom map (Stage Settings > Bloom Settings), like the Bloom Media Configuration
+	 *  dialog: map nodes render the map and send it through a new media output of MediaOutputClass, and render nodes
+	 *  receive it through a new media source of MediaSourceClass, both set up for the bloom map. Replaces Map Node Media
+	 *  Outputs and Render Node Media Inputs; doesn't turn seamless bloom on. With both node lists empty, uses the dialog's
+	 *  starting choice: the nodes of the current setup, or headless nodes and nodes without viewports as map nodes and the
+	 *  others as render nodes. Transacted, and applied to placed stages.
+	 *  Raises if Blueprint is null, a node id is unknown, a class is missing or abstract, or the setup is one the dialog
+	 *  refuses: the media can't work together or reach several render nodes, a list is empty, a node is in both lists,
+	 *  network media has more than one map node, or local media leaves a host with render nodes without exactly one map node. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void ConfigureBloomMedia(UDisplayClusterBlueprint* Blueprint, TSubclassOf<UMediaOutput> MediaOutputClass, TSubclassOf<UMediaSource> MediaSourceClass,
+		const TArray<FString>& MapNodeIds, const TArray<FString>& RenderNodeIds);
 };
 
 #undef UE_API

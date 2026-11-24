@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Views/Details/Media/SMediaBloomConfigurationDialog.h"
+#include "Views/Details/Media/DisplayClusterConfiguratorBloomMediaUtils.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaUtils.h"
 
 #include "DisplayClusterConfigurationTypes.h"
@@ -27,12 +28,6 @@
 namespace UE::DisplayClusterConfigurator::MediaBloomConfigurationDialog::Private
 {
 	const FText TextNone = LOCTEXT("None", "None");
-
-	/** Joins node or host names for a message. */
-	static FText JoinNames(const TArray<FString>& InNames)
-	{
-		return FText::FromString(FString::Join(InNames, TEXT(", ")));
-	}
 }
 
 void SMediaBloomConfigurationDialog::Construct(const FArguments& InArgs, UDisplayClusterConfigurationData* InConfigData)
@@ -45,21 +40,18 @@ void SMediaBloomConfigurationDialog::Construct(const FArguments& InArgs, UDispla
 	NodeIds.Sort();
 	for (const FString& NodeId : NodeIds)
 	{
-		const UDisplayClusterConfigurationClusterNode* Node = ConfigData->Cluster->Nodes[NodeId];
-		if (!Node)
+		if (ConfigData->Cluster->Nodes[NodeId])
 		{
-			continue;
+			ClusterNodeIds.Add(NodeId);
 		}
-
-		ClusterNodeIds.Add(NodeId);
-		NodeToHostMap.Add(NodeId, Node->Host);
 	}
 
 	// Start from the current setup, or, without one, make the headless nodes map nodes and the others render nodes.
+	UE::DisplayClusterConfigurator::BloomMedia::GetDefaultNodes(*ConfigData, MapNodeSelection, RenderNodeSelection);
+
 	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
 	for (const FDisplayClusterConfigurationMediaOutputGroup& Group : BloomSettings.MediaOutputGroups)
 	{
-		MapNodeSelection.Append(Group.ClusterNodes.ItemNames);
 		if (!MediaOutput && Group.MediaOutput)
 		{
 			MediaOutput.Reset(NewObject<UMediaOutput>(GetTransientPackage(), Group.MediaOutput->GetClass()));
@@ -67,28 +59,9 @@ void SMediaBloomConfigurationDialog::Construct(const FArguments& InArgs, UDispla
 	}
 	for (const FDisplayClusterConfigurationMediaInputGroup& Group : BloomSettings.MediaInputGroups)
 	{
-		RenderNodeSelection.Append(Group.ClusterNodes.ItemNames);
 		if (!MediaSource && Group.MediaSource)
 		{
 			MediaSource.Reset(NewObject<UMediaSource>(GetTransientPackage(), Group.MediaSource->GetClass()));
-		}
-	}
-	MapNodeSelection = MapNodeSelection.Intersect(ClusterNodeIds);
-	RenderNodeSelection = RenderNodeSelection.Intersect(ClusterNodeIds);
-
-	if (MapNodeSelection.IsEmpty() && RenderNodeSelection.IsEmpty())
-	{
-		for (const FString& NodeId : ClusterNodeIds)
-		{
-			const UDisplayClusterConfigurationClusterNode* Node = ConfigData->Cluster->Nodes[NodeId];
-			if (Node->bRenderHeadless || Node->Viewports.IsEmpty())
-			{
-				MapNodeSelection.Add(NodeId);
-			}
-			else
-			{
-				RenderNodeSelection.Add(NodeId);
-			}
 		}
 	}
 
@@ -359,80 +332,7 @@ FText SMediaBloomConfigurationDialog::GetMediaStatusText() const
 
 TArray<FText> SMediaBloomConfigurationDialog::GetConfigurationErrors() const
 {
-	using namespace UE::DisplayClusterConfigurator::MediaBloomConfigurationDialog::Private;
-
-	TArray<FText> Errors;
-
-	const bool bMulticast = EnumHasAnyFlags(MediaPropagationTypes, EMediaStreamPropagationType::Multicast);
-	const bool bLocalMulticast = EnumHasAnyFlags(MediaPropagationTypes, EMediaStreamPropagationType::LocalMulticast);
-	if (!MediaSource || !MediaOutput || !FDisplayClusterConfiguratorMediaUtils::Get().AreMediaObjectsCompatible(MediaSource.Get(), MediaOutput.Get()) || (!bMulticast && !bLocalMulticast))
-	{
-		Errors.Add(LOCTEXT("ErrorMedia", "Pick a media output and source that work together and can reach several render nodes."));
-	}
-
-	if (MapNodeSelection.IsEmpty())
-	{
-		Errors.Add(LOCTEXT("ErrorNoMapNode", "Pick at least one map node."));
-	}
-
-	if (RenderNodeSelection.IsEmpty())
-	{
-		Errors.Add(LOCTEXT("ErrorNoRenderNode", "Pick at least one render node."));
-	}
-
-	TArray<FString> BothLists = MapNodeSelection.Intersect(RenderNodeSelection).Array();
-	if (!BothLists.IsEmpty())
-	{
-		BothLists.Sort();
-		Errors.Add(FText::Format(LOCTEXT("ErrorBothLists", "A node is either a map node or a render node: {0}."), JoinNames(BothLists)));
-	}
-
-	if (bMulticast && MapNodeSelection.Num() > 1)
-	{
-		Errors.Add(LOCTEXT("ErrorMulticastMapNodes", "Network media needs one map node, which sends the map to every render node."));
-	}
-	else if (!bMulticast && bLocalMulticast)
-	{
-		TMap<FString, int32> MapNodesPerHost;
-		for (const FString& NodeId : MapNodeSelection)
-		{
-			++MapNodesPerHost.FindOrAdd(NodeToHostMap.FindRef(NodeId));
-		}
-
-		TSet<FString> RenderHosts;
-		for (const FString& NodeId : RenderNodeSelection)
-		{
-			RenderHosts.Add(NodeToHostMap.FindRef(NodeId));
-		}
-
-		TArray<FString> HostsWithoutMapNode;
-		TArray<FString> HostsWithSeveralMapNodes;
-		for (const FString& Host : RenderHosts)
-		{
-			const int32 NumMapNodes = MapNodesPerHost.FindRef(Host);
-			if (NumMapNodes == 0)
-			{
-				HostsWithoutMapNode.Add(Host);
-			}
-			else if (NumMapNodes > 1)
-			{
-				HostsWithSeveralMapNodes.Add(Host);
-			}
-		}
-
-		if (!HostsWithoutMapNode.IsEmpty())
-		{
-			HostsWithoutMapNode.Sort();
-			Errors.Add(FText::Format(LOCTEXT("ErrorHostWithoutMapNode", "These hosts have render nodes but no map node: {0}."), JoinNames(HostsWithoutMapNode)));
-		}
-		if (!HostsWithSeveralMapNodes.IsEmpty())
-		{
-			HostsWithSeveralMapNodes.Sort();
-			Errors.Add(FText::Format(LOCTEXT("ErrorHostWithSeveralMapNodes", "These hosts have more than one map node, which would send under the same name: {0}."), JoinNames(HostsWithSeveralMapNodes)));
-		}
-	}
-
-	return Errors;
+	return UE::DisplayClusterConfigurator::BloomMedia::Validate(*ConfigData, MediaSource.Get(), MediaOutput.Get(), MapNodeSelection, RenderNodeSelection);
 }
 
 FText SMediaBloomConfigurationDialog::GetStatusText() const
@@ -451,36 +351,7 @@ void SMediaBloomConfigurationDialog::ApplyConfiguration()
 	const FScopedTransaction Transaction(LOCTEXT("ConfigureBloomMedia", "Configure Bloom Media"));
 	ConfigData->Modify();
 
-	const EObjectFlags MediaObjectFlags = ConfigData->IsInBlueprint() ?
-		RF_Public | RF_Transactional | RF_ArchetypeObject :
-		RF_Public | RF_Transactional;
-
-	const FMediaObjectOwnerInfo OwnerInfo = FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo();
-
-	UMediaOutput* NewMediaOutput = NewObject<UMediaOutput>(ConfigData, MediaOutput->GetClass(), NAME_None, MediaObjectFlags);
-	FDisplayClusterConfiguratorMediaUtils::Get().InitializeMediaObjectForFullFrame(NewMediaOutput, OwnerInfo);
-
-	UMediaSource* NewMediaSource = NewObject<UMediaSource>(ConfigData, MediaSource->GetClass(), NAME_None, MediaObjectFlags);
-	FDisplayClusterConfiguratorMediaUtils::Get().InitializeMediaObjectForFullFrame(NewMediaSource, OwnerInfo);
-
-	TArray<FString> MapNodes = MapNodeSelection.Array();
-	MapNodes.Sort();
-	TArray<FString> RenderNodes = RenderNodeSelection.Array();
-	RenderNodes.Sort();
-
-	// One group each: every map node sends the same output (on its own host for local media), and every render node
-	// receives from the same source.
-	FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
-
-	BloomSettings.MediaOutputGroups.Reset(1);
-	FDisplayClusterConfigurationMediaOutputGroup& OutputGroup = BloomSettings.MediaOutputGroups.AddDefaulted_GetRef();
-	OutputGroup.ClusterNodes.ItemNames = MoveTemp(MapNodes);
-	OutputGroup.MediaOutput = NewMediaOutput;
-
-	BloomSettings.MediaInputGroups.Reset(1);
-	FDisplayClusterConfigurationMediaInputGroup& InputGroup = BloomSettings.MediaInputGroups.AddDefaulted_GetRef();
-	InputGroup.ClusterNodes.ItemNames = MoveTemp(RenderNodes);
-	InputGroup.MediaSource = NewMediaSource;
+	UE::DisplayClusterConfigurator::BloomMedia::Apply(*ConfigData, MediaSource->GetClass(), MediaOutput->GetClass(), MapNodeSelection, RenderNodeSelection);
 }
 
 FReply SMediaBloomConfigurationDialog::OnApplyClicked()

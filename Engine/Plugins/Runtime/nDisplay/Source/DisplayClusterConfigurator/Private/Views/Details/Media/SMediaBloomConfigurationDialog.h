@@ -77,9 +77,6 @@ private:
 	/** Every cluster node, in name order */
 	TSet<FString> ClusterNodeIds;
 
-	/** Host of each cluster node */
-	TMap<FString, FString> NodeToHostMap;
-
 	/** Nodes picked to render and send the map */
 	TSet<FString> MapNodeSelection;
 

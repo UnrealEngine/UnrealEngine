@@ -2,6 +2,8 @@
 
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaTileUtils.h"
 #include "Views/Details/Media/DisplayClusterConfiguratorMediaCustomizationCVars.h"
+#include "Views/Details/Media/DisplayClusterConfiguratorMediaUtils.h"
+#include "DisplayClusterConfigurationTypes_Bloom.h"
 
 #include "Blueprints/DisplayClusterBlueprint.h"
 #include "Components/DisplayClusterICVFXCameraComponent.h"
@@ -246,6 +248,69 @@ namespace UE::DisplayClusterConfigurator::MediaTiles
 			}
 		}
 
+		/**
+		 * Initializes the media of the seamless bloom maps held by OnlyOwner (all of them when null): the stage's map (owner:
+		 * the asset's config) and each ICVFX camera's (its Bloom Map). Returns how many were initialized.
+		 */
+		int32 InitializeBloomMapMedia(UDisplayClusterBlueprint& Blueprint, const UObject* OnlyOwner, const TArray<FString>& CameraNames)
+		{
+			int32 NumInitialized = 0;
+			auto InitializeGroups = [&NumInitialized](TArray<FDisplayClusterConfigurationMediaOutputGroup>& OutputGroups,
+				TArray<FDisplayClusterConfigurationMediaInputGroup>& InputGroups, const FMediaObjectOwnerInfo& OwnerInfo)
+				{
+					TArray<UObject*> MediaObjects;
+					for (FDisplayClusterConfigurationMediaOutputGroup& Group : OutputGroups)
+					{
+						MediaObjects.Add(Group.MediaOutput.Get());
+					}
+					for (FDisplayClusterConfigurationMediaInputGroup& Group : InputGroups)
+					{
+						MediaObjects.Add(Group.MediaSource.Get());
+					}
+
+					for (UObject* MediaObject : MediaObjects)
+					{
+						IDisplayClusterModularFeatureMediaInitializer* Initializer = FindMediaInitializer(MediaObject);
+						if (Initializer)
+						{
+							MediaObject->Modify();
+							if (InitializeMediaObject(MediaObject, OwnerInfo, nullptr, Initializer))
+							{
+								++NumInitialized;
+							}
+						}
+					}
+				};
+
+			UDisplayClusterConfigurationData* ConfigData = Blueprint.GetOrLoadConfig();
+			if (ConfigData && (!OnlyOwner || OnlyOwner == ConfigData))
+			{
+				FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
+				InitializeGroups(BloomSettings.MediaOutputGroups, BloomSettings.MediaInputGroups, FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo());
+			}
+
+			if (!Blueprint.SimpleConstructionScript)
+			{
+				return NumInitialized;
+			}
+
+			for (USCS_Node* SCSNode : Blueprint.SimpleConstructionScript->GetAllNodes())
+			{
+				UDisplayClusterICVFXCameraComponent* Camera = SCSNode ? Cast<UDisplayClusterICVFXCameraComponent>(SCSNode->ComponentTemplate) : nullptr;
+				FMediaObjectOwnerInfo CameraOwnerInfo;
+				if (!Camera || (OnlyOwner && OnlyOwner != Camera) || !GetCameraOwnerInfo(*Camera, CameraNames, CameraOwnerInfo))
+				{
+					continue;
+				}
+
+				FDisplayClusterConfiguration_BloomCameraMap& BloomMap = Camera->CameraSettings.RenderSettings.BloomMap;
+				InitializeGroups(BloomMap.MediaOutputGroups, BloomMap.MediaInputGroups,
+					FDisplayClusterConfiguratorMediaUtils::GetBloomMapOwnerInfo(CameraOwnerInfo.OwnerName, CameraOwnerInfo.OwnerUniqueIdx));
+			}
+
+			return NumInitialized;
+		}
+
 		/** Checks that every id names a node of the cluster, and returns the ids as spelled in the cluster, without duplicates. */
 		bool ValidateNodeIds(const UDisplayClusterConfigurationCluster& Cluster, const TArray<FString>& NodeIds, const TCHAR* ListName, TArray<FString>& OutNodeIds, FString& OutError)
 		{
@@ -471,6 +536,11 @@ namespace UE::DisplayClusterConfigurator::MediaTiles
 					}
 				}
 			});
+
+		if (!bTilesOnly)
+		{
+			NumInitialized += Private::InitializeBloomMapMedia(*Blueprint, OnlyOwner, CameraNames);
+		}
 
 		return NumInitialized;
 	}

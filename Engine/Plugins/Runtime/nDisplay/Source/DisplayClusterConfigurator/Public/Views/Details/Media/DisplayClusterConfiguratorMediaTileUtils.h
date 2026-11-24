@@ -57,8 +57,9 @@ namespace UE::DisplayClusterConfigurator::MediaTiles
 	DISPLAYCLUSTERCONFIGURATOR_API bool InitializeMediaObject(UObject* MediaObject, const FMediaObjectOwnerInfo& OwnerInfo, const FIntPoint* Tile, IDisplayClusterModularFeatureMediaInitializer* Initializer = nullptr);
 
 	/**
-	 * Initializes every media object of the asset (node backbuffer, viewport and ICVFX camera media), or only those held
-	 * by OnlyOwner when set, and only tile media when bTilesOnly, calling Modify() on each one first. Returns how many were initialized: 0 when the
+	 * Initializes every media object of the asset (node backbuffer, viewport and ICVFX camera media, and the seamless bloom
+	 * maps' media, held by the asset's config or by an ICVFX camera), or only those held by OnlyOwner when set, and only
+	 * tile media when bTilesOnly, calling Modify() on each one first. Returns how many were initialized: 0 when the
 	 * nDisplay.Media.MediaAutoInitialization console variable is off, or when no initializer supports them.
 	 */
 	DISPLAYCLUSTERCONFIGURATOR_API int32 InitializeMediaObjects(UDisplayClusterBlueprint* Blueprint, const UObject* OnlyOwner = nullptr, bool bTilesOnly = false);
