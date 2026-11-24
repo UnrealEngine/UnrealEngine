@@ -6,6 +6,11 @@
 
 class SWidget;
 
+namespace UE::SlateInspectorToolset::Private
+{
+	class FInactiveInputHolder;
+}
+
 /**
  * RAII scope that lets synthetic pointer events hit-test normally during PIE.
  *
@@ -95,6 +100,47 @@ private:
 
 	/** True only when this scope detached the cursor and owns re-attaching it. */
 	bool bDetached = false;
+};
+
+/**
+ * RAII scope that makes the toolset's own input count while the editor is not the foreground application,
+ * as when an agent drives it from a terminal, then restores the application's setting.
+ *
+ * CommonInput's preprocessor ignores pointer and key input unless the Slate application is active or
+ * FSlateApplication::GetHandleDeviceInputWhenApplicationNotActive is set. Without it, a synthetic click on a CommonUI
+ * button leaves CommonUI in its previous input mode (eg: gamepad), so the button only takes focus.
+ * Slate reads the same setting when it applies a reply and when it looks up the widgets under a synthesized
+ * mouse move: inside the scope, mouse capture, cursor position and mouse lock requests are honoured, and hover
+ * is updated, as they are with the editor in front.
+ * Wrap every synthetic Process*Event call. The input is deliberate, so it counts whichever app is in front.
+ *
+ * A preprocessor may turn the setting off while it handles the input, eg: a game that follows the input method
+ * CommonInput just changed. Slate would then refuse the capture a button needs to click, so the scope registers
+ * its own preprocessor last, which turns the setting back on before Slate routes each event.
+ * On the way out, a setting that was turned off stays off. One that was turned on cannot be told from the
+ * scope's own, so it is restored to the value from before the scope.
+ * Scopes nest: the outermost one holds the setting and restores it.
+ */
+class FScopedInputWhileApplicationInactive
+{
+public:
+
+	FScopedInputWhileApplicationInactive();
+	~FScopedInputWhileApplicationInactive();
+
+	FScopedInputWhileApplicationInactive(const FScopedInputWhileApplicationInactive&) = delete;
+	FScopedInputWhileApplicationInactive& operator=(const FScopedInputWhileApplicationInactive&) = delete;
+
+private:
+
+	/** Turns the setting back on after the other preprocessors. Only set in the outermost scope. */
+	TSharedPtr<UE::SlateInspectorToolset::Private::FInactiveInputHolder> Holder;
+
+	/** The application's own setting, restored by the outermost scope. */
+	bool bSavedSetting = false;
+
+	/** True when Slate was running at construction, so this scope counts among the live ones. */
+	bool bCounted = false;
 };
 
 namespace UE::SlateInspectorToolset::Private
