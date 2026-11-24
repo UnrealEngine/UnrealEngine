@@ -15,9 +15,10 @@ static VM_FORCEINLINE void VVM_floatToHalf(void* output, float const* input)
 }
 
 
+// Arithmetic, as a shader shifts a signed int, so a negative value keeps its sign.
 VM_FORCEINLINE VectorRegister4i VVMIntRShift(VectorRegister4i v0, VectorRegister4i v1)
 {
-	VectorRegister4i res = vshlq_u32(v0, vmulq_s32(v1, vdupq_n_s32(-1)));
+	VectorRegister4i res = vshlq_s32(v0, vnegq_s32(v1));
 	return res;
 }
 
