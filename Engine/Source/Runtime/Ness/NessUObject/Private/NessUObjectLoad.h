@@ -76,6 +76,7 @@ private:
 	void IdentifyMetaTypes(FMetaSchemasArray& OutEnumSchemas, FMetaSchemasArray& OutStructSchemas, FMetaSchemasArray& OutPropertySchemas);
 	void CacheParametricPropertySchemas(TConstArrayView<FStructSchemaId> PropertySchemas);
 	void LoadAndBindPropertyBags();
+	void UpdatePlans();
 	void LoadMetaEnum(UEnum* Enum, int32 ObjectIndex);
 	void LoadMetaStruct(UStruct* Struct, int32 ObjectIndex);
 	void LoadObject(UObject* Dst, FStructView StructView);

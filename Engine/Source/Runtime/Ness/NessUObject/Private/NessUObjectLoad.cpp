@@ -400,8 +400,7 @@ void FLinkerBatchLoader::LoadAndBindPropertyBags()
 
 	if (bBoundAny)
 	{
-		UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
-		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
+		UpdatePlans();
 	}
 }
 
@@ -435,12 +434,17 @@ void FLinkerBatchLoader::LoadObject(UObject* Dst, FStructView In)
 {
 	if (!HasLoadPlan(In.Schema.Id, *Plans))
 	{
-		UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
-		GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
+		UpdatePlans();
 	}
 
 	LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
 	GetUObjectLoadStats().NumLoadedExports.fetch_add(1, std::memory_order_relaxed);
+}
+
+void FLinkerBatchLoader::UpdatePlans()
+{
+	UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
+	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
 }
 
 bool FLinkerBatchLoader::LoadProperties(UObject* Dst, int32 ObjectIndex)
@@ -532,8 +536,7 @@ void FLinkerBatchLoader::LoadDefaultInstance(UStruct* Struct, int32 ObjectIndex)
 		return;
 	}
 
-	UpdateLoadPlans(*Plans, Bindings, Batch.LoadStructIds);
-	GetUObjectLoadStats().NumUpdatedLoadPlans.fetch_add(1, std::memory_order_relaxed);
+	UpdatePlans();
 
 	LoadStruct(Struct, DefaultInstanceView->Values, DefaultInstanceView->Schema.Id, *Plans);
 }
