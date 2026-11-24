@@ -402,6 +402,47 @@ TEST_CLASS(FUAFFunctionManagementTests, "Animation.UAF.Functional")
 			});
 	}
 
+	// A duplicate must resolve to itself, so renaming it leaves the original's identity untouched.
+	TEST_METHOD(Duplicate_Function_Has_Own_Identity)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create AnimNext System Asset"), [&]()
+			{
+				CreateAnimNextSystem();
+			})
+			.Then(TEXT("Add a Function"), [&]()
+			{
+				LibraryNode = UAFTestsUtilities::AddFunctionNode(AnimNextAsset);
+				ASSERT_THAT(IsNotNull(LibraryNode));
+			})
+			.Then(TEXT("Duplicate and rename the duplicate"), [&]()
+			{
+				URigVMLibraryNode* DuplicateNode = DuplicateFunction(FunctionName);
+				ASSERT_THAT(IsNotNull(DuplicateNode));
+				ASSERT_THAT(AreNotEqual(LibraryNode->GetFunctionIdentifier().GetGuid(), DuplicateNode->GetFunctionIdentifier().GetGuid()));
+				ASSERT_THAT(IsTrue(RenameFunction(DuplicateNode->GetFName().ToString(), MyFunctionName)));
+			})
+			.Then(TEXT("Assert each function resolves to its own store entry"), [&]()
+			{
+				URigVMLibraryNode* OriginalNode = FindFunction(FunctionName);
+				URigVMLibraryNode* RenamedNode = FindFunction(MyFunctionName);
+				ASSERT_THAT(IsNotNull(OriginalNode));
+				ASSERT_THAT(IsNotNull(RenamedNode));
+
+				IRigVMGraphFunctionHost* FunctionHost = UE::UAF::UncookedOnly::FUtils::GetEditorData(AnimNextAsset);
+				ASSERT_THAT(IsNotNull(FunctionHost));
+				const FRigVMGraphFunctionStore* FunctionStore = FunctionHost->GetRigVMGraphFunctionStore();
+				ASSERT_THAT(IsNotNull(FunctionStore));
+
+				const FRigVMGraphFunctionData* OriginalData = FunctionStore->FindFunction(OriginalNode->GetFunctionIdentifier());
+				const FRigVMGraphFunctionData* RenamedData = FunctionStore->FindFunction(RenamedNode->GetFunctionIdentifier());
+				ASSERT_THAT(IsNotNull(OriginalData));
+				ASSERT_THAT(IsNotNull(RenamedData));
+				ASSERT_THAT(AreEqual(OriginalData->Header.Name, FName(FunctionName)));
+				ASSERT_THAT(AreEqual(RenamedData->Header.Name, FName(MyFunctionName)));
+			});
+	}
+
 	// QMetry Test Case:  UE-TC-22440 - Rename Function and Category
 	// Rename a function, assign it a category, then rename the category.
 	TEST_METHOD(Rename_Function_And_Category)
