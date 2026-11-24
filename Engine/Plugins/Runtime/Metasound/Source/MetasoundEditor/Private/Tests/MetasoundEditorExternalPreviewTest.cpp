@@ -7,7 +7,9 @@
 #include "AudioPreviewSubsystem.h"
 #include "Editor.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundEditor.h"
 #include "MetasoundEditorGraph.h"
+#include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundUObjectRegistry.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundWave.h"
@@ -124,6 +126,55 @@ void FMetaSoundEditorExternalPreviewSpec::Define()
 		Preview->PreviewSound(MetaSound);
 		Preview->PreviewSound(MetaSound);
 		TestTrue(TEXT("The open editor follows the new preview"), Graph->IsPreviewing());
+	});
+
+	// A second timer would advance the play time twice per frame.
+	It(TEXT("keeps one playback timer when Play is pressed again"), [this]()
+	{
+		using namespace Metasound::Editor;
+
+		if (!MetaSound || !HasAudio())
+		{
+			return;
+		}
+		TSharedPtr<FEditor> Editor = FGraphBuilder::GetEditorForMetasound(*MetaSound);
+		if (!TestValid(TEXT("Editor"), Editor))
+		{
+			return;
+		}
+
+		Editor->Play();
+		const TSharedPtr<FActiveTimerHandle> Timer = Editor->GetPlaybackTimerForTesting();
+		if (!TestValid(TEXT("Timer after the first Play"), Timer))
+		{
+			return;
+		}
+		Editor->Play();
+		TestTrue(TEXT("Same timer after the second Play"), Editor->GetPlaybackTimerForTesting() == Timer);
+	});
+
+	It(TEXT("keeps one playback timer when a scripted preview restarts it"), [this]()
+	{
+		using namespace Metasound::Editor;
+
+		if (!MetaSound || !HasAudio())
+		{
+			return;
+		}
+		TSharedPtr<FEditor> Editor = FGraphBuilder::GetEditorForMetasound(*MetaSound);
+		if (!TestValid(TEXT("Editor"), Editor))
+		{
+			return;
+		}
+
+		Editor->Play();
+		const TSharedPtr<FActiveTimerHandle> Timer = Editor->GetPlaybackTimerForTesting();
+		if (!TestValid(TEXT("Timer after Play"), Timer))
+		{
+			return;
+		}
+		Preview->PreviewSound(MetaSound);
+		TestTrue(TEXT("Same timer after the scripted preview"), Editor->GetPlaybackTimerForTesting() == Timer);
 	});
 
 	It(TEXT("ignores a preview of another sound"), [this]()

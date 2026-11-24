@@ -399,8 +399,22 @@ namespace Audio
         return FLoudnessAnalyzer::ConvertPerceptualEnergyToLoudness(Energy);
     }
 
+	void FMultichannelLoudnessAnalyzer::SetChannelWeights(TConstArrayView<float> InChannelWeights)
+	{
+		RequestedChannelWeights = InChannelWeights;
+
+		// The next analysis picks its weights again.
+		ChannelWeights.Reset();
+	}
+
 	void FMultichannelLoudnessAnalyzer::InitializeChannelWeights(int32 InNumChannels)
 	{
+		if (RequestedChannelWeights.Num() == InNumChannels)
+		{
+			ChannelWeights = RequestedChannelWeights;
+			return;
+		}
+
 		ChannelWeights.SetNum(InNumChannels);
 		for (int32 ChannelIdx = 0; ChannelIdx < InNumChannels; ChannelIdx++)
 		{

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Audio/AudioSpeakers.h"
 #include "Containers/ArrayView.h"
 #include "IFixedSampledSequenceViewProvider.h"
 #include "IWaveformTransformation.h"
@@ -73,6 +74,9 @@ public:
 
 	const TArray<float>& GetTransformedPCMData() const { return TransformedPCMData; };
 
+	/** The speaker of each channel of the imported audio, in interleaved order. */
+	TConstArrayView<EAudioSpeakers> GetImportedChannelOrder() const { return ImportedChannelOrder; }
+
 	/** Called when a new layer chain of transformations UI is created */
 	FOnLayersChainGenerated OnLayersChainGenerated;
 
@@ -99,6 +103,7 @@ private:
 
 	/** Imported Soundwave Data **/
 	TArray<uint8> ImportedRawPCMData;
+	TArray<EAudioSpeakers> ImportedChannelOrder;
 	uint16 ImportedNumChannels;
 	uint32 ImportedSampleRate;
 

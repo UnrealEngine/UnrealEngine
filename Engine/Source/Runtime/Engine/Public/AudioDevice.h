@@ -977,6 +977,9 @@ public:
 	/** Unregisters the sound submix */
 	virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) {}
 
+	/** Whether the device runs an instance of SoundSubmix. Registration is queued for the audio thread, so a submix registered this frame may not be running yet. */
+	virtual bool IsSubmixRunning(const USoundSubmixBase* SoundSubmix) const { return true; }
+
 	ENGINE_API virtual USoundSubmix& GetMainSubmixObject() const;
 
 	UE_DEPRECATED(5.4, "Use RegisterSubmixBufferListener version that requires a shared reference to a listener and provide explicit reference to a submix: use GetMainSubmixObject to register with the Main Output Submix (rather than nullptr for safety), and instantiate buffer listener via the shared pointer API.")
@@ -1758,7 +1761,10 @@ public:
 		return ObjectPtrDecay(SoundMixModifiers);
 	}
 
-	/** Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class. Kept until cleared, whether or not the mix is applied. */
+	/**
+	 * Overrides from SetSoundMixClassOverride, by Sound Mix and then Sound Class.
+	 * Kept until cleared or the mix or class is destroyed, whether or not the mix is applied.
+	 */
 	const TMap<USoundMix*, FSoundMixClassOverrideMap>& GetSoundMixClassEffectOverrides() const
 	{
 		return SoundMixClassEffectOverrides;

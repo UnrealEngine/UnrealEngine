@@ -343,6 +343,8 @@ USoundSubmixGraphNode* USoundSubmixGraph::CreateNode(USoundSubmixBase* SoundSubm
 		GraphNode->SoundSubmix = SoundSubmix;
 		GraphNode->NodePosX = NodePosX;
 		GraphNode->NodePosY = NodePosY;
+		GraphNode->NodeComment = SoundSubmix->Comment;
+		GraphNode->bCommentBubbleVisible = SoundSubmix->bCommentBubbleVisible;
 		NodeCreator.Finalize();
 	}
 	return GraphNode;

@@ -13,13 +13,20 @@
 #include "AudioMixerDevice.h"
 #include "AudioMixerPlatformNonRealtime.h"
 #include "AudioMixerSubmix.h"
+#include "AudioStreamingCache.h"
 #include "Components/AudioComponent.h"
+#include "ContentStreaming.h"
+#include "HAL/Event.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Memory/SharedBuffer.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundEngineNodesNames.h"
 #include "MetasoundSource.h"
 #include "Misc/App.h"
+#include "Misc/IQueuedWork.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopedCVar.h"
 #include "Sound/SoundBase.h"
@@ -29,6 +36,8 @@
 #include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
 #include "UObject/StrongObjectPtr.h"
+
+#include <atomic>
 
 // A Deterministic device promises the same samples for the same input, with each sound starting on the block it was
 // played in. These tests render a sound twice, each time on a fresh device pumped by hand the way Movie Render Queue
@@ -147,16 +156,24 @@ namespace AudioDeterministicRenderTest
 		return INDEX_NONE;
 	}
 
-	void RenderBlocks(FAudioDevice& InDevice, Audio::FMixerPlatformNonRealtime& InPlatform, int32 InNumBlocks, double InBlockSeconds)
+	// With bInEngineTicks, the engine's per-tick update of every device also runs after each block, as it does between
+	// the editor ticks a long render spans.
+	void RenderBlocks(FAudioDevice& InDevice, Audio::FMixerPlatformNonRealtime& InPlatform, int32 InNumBlocks, double InBlockSeconds, bool bInEngineTicks = false)
 	{
 		for (int32 BlockIndex = 0; BlockIndex < InNumBlocks; ++BlockIndex)
 		{
 			InDevice.Update(true);
 			InPlatform.RenderAudio(InBlockSeconds);
+			if (bInEngineTicks)
+			{
+				FAudioDeviceManager::Get()->UpdateActiveAudioDevices(true);
+			}
 		}
 	}
 
-	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender)
+	// With bInEngineTicks, the device is left out of the device manager's update, and the engine's per-tick device update
+	// runs between blocks (see RenderBlocks).
+	bool RenderOnFreshDevice(FAutomationTestBase& Test, const FString& InName, USoundBase& InSound, float InStartSeconds, FRender& OutRender, bool bInEngineTicks = false)
 	{
 		FDeterministicDevice DeterministicDevice;
 		if (!RequestDeterministicDevice(Test, InName, DeterministicDevice))
@@ -189,8 +206,10 @@ namespace AudioDeterministicRenderTest
 			return false;
 		}
 
+		FAudioDeviceManager::Get()->SetDeviceUpdatedByManager(Device.GetDeviceID(), !bInEngineTicks);
+
 		MainSubmix->OnStartRecordingOutput(static_cast<float>((BlocksBeforePlay + BlocksAfterPlay) * BlockSeconds));
-		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksBeforePlay, BlockSeconds);
+		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksBeforePlay, BlockSeconds, bInEngineTicks);
 
 		TStrongObjectPtr<UAudioComponent> Component(NewObject<UAudioComponent>());
 		Component->bAutoActivate = false;
@@ -199,7 +218,7 @@ namespace AudioDeterministicRenderTest
 		Component->SetSound(&InSound);
 		Component->Play(InStartSeconds);
 
-		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksAfterPlay, BlockSeconds);
+		RenderBlocks(*MixerDevice, NonRealtimePlatform, BlocksAfterPlay, BlockSeconds, bInEngineTicks);
 
 		float RecordedNumChannels = 0.0f;
 		float RecordedSampleRate = 0.0f;
@@ -422,6 +441,48 @@ namespace AudioDeterministicRenderTest
 		}
 		return true;
 	}
+
+	constexpr uint32 BlockerTimeoutMs = 10000;
+	constexpr double BlockerStartTimeoutSeconds = 2.0;
+
+	// Holds a thread pool worker until released. It gives up after BlockerTimeoutMs, so a wait that needs a free
+	// worker fails the test instead of hanging it.
+	class FThreadPoolWorkerBlocker final : public IQueuedWork
+	{
+	public:
+		FThreadPoolWorkerBlocker(FEvent& InRelease, std::atomic<int32>& InNumStarted, std::atomic<int32>& InNumGaveUp)
+			: Release(InRelease)
+			, NumStarted(InNumStarted)
+			, NumGaveUp(InNumGaveUp)
+		{
+		}
+
+		virtual void DoThreadedWork() override
+		{
+			++NumStarted;
+			if (!Release.Wait(BlockerTimeoutMs))
+			{
+				++NumGaveUp;
+			}
+			Finished->Trigger();
+		}
+
+		virtual void Abandon() override
+		{
+			Finished->Trigger();
+		}
+
+		void WaitUntilFinished()
+		{
+			Finished->Wait();
+		}
+
+	private:
+		FEvent& Release;
+		std::atomic<int32>& NumStarted;
+		std::atomic<int32>& NumGaveUp;
+		FEventRef Finished{ EEventMode::ManualReset };
+	};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderMetaSoundSourceTest,
@@ -462,6 +523,114 @@ bool FAudioDeterministicRenderSoundWaveTest::RunTest(const FString& Parameters)
 
 	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
 	TestRendersRepeatably(*this, *Wave);
+	return true;
+}
+
+namespace AudioDeterministicRenderTest
+{
+	// Renders the tone once as one tick would, and once with the engine's per-tick device update after every block, as a
+	// render spread over many editor ticks gets. Returns false if either render failed.
+	bool RenderWithAndWithoutEngineTicks(FAutomationTestBase& Test, FRender& OutPlain, FRender& OutWithEngineTicks)
+	{
+		TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::ForceInline));
+		constexpr bool bEngineTicks = true;
+		return RenderOnFreshDevice(Test, TEXT("Without engine ticks"), *Wave, 0.0f, OutPlain)
+			&& Test.TestTrue(TEXT("The render without engine ticks has the tone"), FindFirstNonZeroFrame(OutPlain) != INDEX_NONE)
+			&& RenderOnFreshDevice(Test, TEXT("With engine ticks"), *Wave, 0.0f, OutWithEngineTicks, bEngineTicks)
+			&& Test.TestEqual(TEXT("Both renders have the same length"), OutWithEngineTicks.Samples.Num(), OutPlain.Samples.Num());
+	}
+}
+
+// A device the device manager doesn't update renders the same whether or not engine ticks fall between its holder's
+// renders.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderNotUpdatedByManagerTest,
+	"Audio.Mixer.DeterministicRender.NotUpdatedByManager",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderNotUpdatedByManagerTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), true);
+	FRender Plain;
+	FRender WithEngineTicks;
+	if (RenderWithAndWithoutEngineTicks(*this, Plain, WithEngineTicks))
+	{
+		TestTrue(TEXT("Engine ticks between the holder's renders don't change the render"), Plain.Samples == WithEngineTicks.Samples);
+	}
+	return true;
+}
+
+// The killswitch's case: with the engine updating the device between its holder's renders as well, a batch of source
+// commands is held back, so the render changes.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderEngineTicksChangeRenderWhenManagerUpdatesAllTest,
+	"Audio.Mixer.DeterministicRender.EngineTicksChangeRenderWhenManagerUpdatesAll",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderEngineTicksChangeRenderWhenManagerUpdatesAllTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), false);
+	FRender Plain;
+	FRender WithEngineTicks;
+	if (RenderWithAndWithoutEngineTicks(*this, Plain, WithEngineTicks))
+	{
+		TestTrue(TEXT("Engine ticks between the holder's renders change the render"), Plain.Samples != WithEngineTicks.Samples);
+	}
+	return true;
+}
+
+// The manager's list of devices its per-tick update covers: a new device is on it, it can be taken off and put back, the
+// killswitch puts every device back, and a released device is gone from the manager.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderUpdatedByManagerListTest,
+	"Audio.Mixer.DeterministicRender.UpdatedByManagerList",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderUpdatedByManagerListTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	FDeterministicDevice DeterministicDevice;
+	if (!RequestDeterministicDevice(*this, TEXT("Updated-by-manager list"), DeterministicDevice))
+	{
+		return true;
+	}
+
+	const FScopedCVar<bool> AllowNotUpdatedByManager(TEXT("au.AllowDevicesNotUpdatedByManager"), true, TEXT("UpdatedByManagerList"));
+	FAudioDeviceManager& DeviceManager = *FAudioDeviceManager::Get();
+	const Audio::FDeviceId DeviceID = DeterministicDevice.Handle.GetDeviceID();
+	TestTrue(TEXT("A new device is updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, false);
+	TestFalse(TEXT("Left out, the device isn't updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	{
+		const FScopedCVar<bool> Killswitch(TEXT("au.AllowDevicesNotUpdatedByManager"), false, TEXT("UpdatedByManagerListKillswitch"));
+		TestTrue(TEXT("With the killswitch at 0, the manager updates every device"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+	}
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, true);
+	TestTrue(TEXT("Put back, the device is updated by the manager again"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
+
+	DeviceManager.SetDeviceUpdatedByManager(DeviceID, false);
+	DeterministicDevice.Handle.Reset();
+	TestFalse(TEXT("A released device isn't updated by the manager"), DeviceManager.IsDeviceUpdatedByManager(DeviceID));
 	return true;
 }
 
@@ -909,6 +1078,82 @@ bool FAudioDeterministicRenderDopplerWithoutRenderTest::RunTest(const FString& P
 	const FScopedCVar<int32> DeltaFromRenderedTime(TEXT("au.Deterministic.DeltaFromRenderedTime"), 1);
 	constexpr int32 BlocksPerFrame[] = { 1, 0, 2, 0, 1 };
 	TestDopplerPerFrame(*this, BlocksPerFrame);
+	return true;
+}
+
+// A Deterministic device's chunk wait holds the stream cache's lock, so it mustn't need a free GThreadPool worker to
+// run the chunk's DDC read: the workers could all be blocked on that same lock.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAudioDeterministicRenderChunkLoadWithBusyThreadPoolTest,
+	"Audio.Mixer.DeterministicRender.ChunkLoadWithBusyThreadPool",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAudioDeterministicRenderChunkLoadWithBusyThreadPoolTest::RunTest(const FString& Parameters)
+{
+	using namespace AudioDeterministicRenderTest;
+
+	if (!IsAudioEnabled(*this))
+	{
+		return true;
+	}
+
+	constexpr bool bUncompressed = true;
+	TStrongObjectPtr<USoundWave> Wave(CreateToneWave(ESoundWaveLoadingBehavior::LoadOnDemand, LongToneSeconds, bUncompressed));
+	if (!TestTrue(TEXT("The wave streams (au.editor.ForceAudioNonStreaming=1 prevents it)"), Wave->IsStreaming()))
+	{
+		return false;
+	}
+	if (!TestTrue(FString::Printf(TEXT("The wave has at least %u chunks (it has %u)"), LongToneMinNumChunks, Wave->GetNumChunks()), Wave->GetNumChunks() >= LongToneMinNumChunks))
+	{
+		return false;
+	}
+
+	// The last chunk, so the request doesn't also queue a look-ahead load of the next one.
+	const uint32 ChunkIndex = Wave->GetNumChunks() - 1;
+	const TSharedRef<const FSoundWaveData> WaveData = Wave->GetSoundWaveProxy()->GetSoundWaveDataRef();
+
+	FEventRef ReleaseBlockers(EEventMode::ManualReset);
+	std::atomic<int32> NumBlockersStarted = 0;
+	std::atomic<int32> NumBlockersGaveUp = 0;
+	const int32 NumWorkers = GThreadPool->GetNumThreads();
+	TArray<TUniquePtr<FThreadPoolWorkerBlocker>> Blockers;
+	for (int32 WorkerIndex = 0; WorkerIndex < NumWorkers; ++WorkerIndex)
+	{
+		Blockers.Add(MakeUnique<FThreadPoolWorkerBlocker>(*ReleaseBlockers.Get(), NumBlockersStarted, NumBlockersGaveUp));
+		GThreadPool->AddQueuedWork(Blockers.Last().Get());
+	}
+	ON_SCOPE_EXIT
+	{
+		ReleaseBlockers->Trigger();
+		for (const TUniquePtr<FThreadPoolWorkerBlocker>& Blocker : Blockers)
+		{
+			if (!GThreadPool->RetractQueuedWork(Blocker.Get()))
+			{
+				Blocker->WaitUntilFinished();
+			}
+		}
+	};
+
+	const double StartDeadline = FPlatformTime::Seconds() + BlockerStartTimeoutSeconds;
+	while (NumBlockersStarted.load() < NumWorkers && FPlatformTime::Seconds() < StartDeadline)
+	{
+		FPlatformProcess::Sleep(0.001f);
+	}
+	if (NumBlockersStarted.load() < NumWorkers)
+	{
+		AddWarning(FString::Printf(TEXT("Only %d of %d GThreadPool workers could be occupied (other work is running); skipping."), NumBlockersStarted.load(), NumWorkers));
+		return true;
+	}
+
+	FAudioChunkHandle Chunk;
+	{
+		Audio::FScopedBlockForChunkLoads BlockForChunkLoads(true);
+		constexpr bool bBlockForLoad = true;
+		constexpr bool bForImmediatePlayback = true;
+		Chunk = IStreamingManager::Get().GetAudioStreamingManager().GetLoadedChunk(WaveData, ChunkIndex, bBlockForLoad, bForImmediatePlayback);
+	}
+
+	TestEqual(TEXT("The chunk loaded before any GThreadPool worker was free (workers that gave up waiting first)"), NumBlockersGaveUp.load(), 0);
+	TestTrue(FString::Printf(TEXT("A scoped request returned chunk %u"), ChunkIndex), Chunk.IsValid() && Chunk.Num() > 0);
 	return true;
 }
 

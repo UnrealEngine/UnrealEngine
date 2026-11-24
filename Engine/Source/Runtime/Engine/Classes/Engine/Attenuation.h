@@ -21,6 +21,8 @@ enum class EAttenuationDistanceModel : uint8
 	LogReverse,
 	NaturalSound,
 	Custom,
+
+	Count UMETA(Hidden)
 };
 
 UENUM(BlueprintType)
@@ -31,7 +33,9 @@ namespace EAttenuationShape
 		Sphere,
 		Capsule,
 		Box,
-		Cone
+		Cone,
+
+		Count UMETA(Hidden)
 	};
 }
 

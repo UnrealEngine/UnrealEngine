@@ -257,7 +257,7 @@ struct FMetaSoundToolsetGraphMember
 	UPROPERTY()
 	FString Default;
 
-	/** Set once at construction, not per-block. Ignored for variables. */
+	/** Set once at construction, not per-block. Not every type supports it (Audio does not). Ignored for variables. */
 	UPROPERTY()
 	bool bIsConstructor = false;
 };

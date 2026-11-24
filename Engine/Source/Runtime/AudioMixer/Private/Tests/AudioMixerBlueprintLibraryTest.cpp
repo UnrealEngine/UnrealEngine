@@ -4,10 +4,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
+#include "AudioThread.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -15,6 +17,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -46,6 +49,11 @@ BEGIN_DEFINE_SPEC(
 	const FString BlockingFile = TEXT("AudioMixerBlueprintLibrarySpecBlocked_") + RunId;
 	const FString BlockedFolder = BlockingFile / TEXT("Takes");
 
+	static FString GetRenderModeName(EAudioDeviceRenderMode RenderMode)
+	{
+		return StaticEnum<EAudioDeviceRenderMode>()->GetNameStringByValue(static_cast<int64>(RenderMode));
+	}
+
 	// A world whose audio device the library resolves, so the calls reach the device as a script's would.
 	static const UObject* FindWorldContext()
 	{
@@ -72,7 +80,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 		const FString Raised = CaptureErrors(MoveTemp(Call));
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	void ExpectNoRaise(const FString& What, TFunction<void()>&& Call)
@@ -109,9 +117,43 @@ BEGIN_DEFINE_SPEC(
 			});
 	}
 
+	// Without a separate audio thread the call checks at once and raises; with one, the device logs once the queued call runs.
+	void ExpectNotRunning(const TCHAR* FunctionName, const TCHAR* DeviceFunctionName, TFunction<void()>&& Call)
+	{
+		const FString NotRunning = Submix->GetPathName() + TEXT("' isn't running on this audio device");
+		if (IsInAudioThread())
+		{
+			ExpectRaise(FString::Printf(TEXT("%s: '"), FunctionName) + NotRunning, MoveTemp(Call));
+			return;
+		}
+		AddExpectedMessagePlain(FString::Printf(TEXT("%s: '"), DeviceFunctionName) + NotRunning, ELogVerbosity::Warning,
+			EAutomationExpectedMessageFlags::Contains, 1);
+		ExpectNoRaise(FString::Printf(TEXT("%s raised"), FunctionName), MoveTemp(Call));
+		FlushAudioThread();
+	}
+
 	bool IsSubmixRunning() const
 	{
 		return MixerDevice && MixerDevice->GetSubmixInstance(Submix.Get()).IsValid();
+	}
+
+	// Starting and stopping analysis are queued for the audio thread when it runs.
+	static void FlushAudioThread()
+	{
+		FAudioCommandFence Fence;
+		Fence.BeginFence();
+		Fence.Wait();
+	}
+
+	// Returns how many magnitudes came back, or INDEX_NONE if the call raised.
+	int32 ReadMagnitudes(USoundSubmix* AnalyzedSubmix)
+	{
+		TArray<float> Magnitudes;
+		const FString Raised = CaptureErrors([this, AnalyzedSubmix, &Magnitudes]()
+		{
+			UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(WorldContext, { 500.0f, 1000.0f }, Magnitudes, AnalyzedSubmix);
+		});
+		return Raised.IsEmpty() ? Magnitudes.Num() : INDEX_NONE;
 	}
 
 	int32 GetNumEffects() const
@@ -154,6 +196,11 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 	AfterEach([this]()
 	{
 		FTSTicker::RemoveTicker(WaitHandle);
+		if (ScratchWorld.IsValid())
+		{
+			ScratchWorld->SetAudioDevice(FAudioDeviceHandle());
+			ScratchWorld.Reset();
+		}
 		if (MixerDevice)
 		{
 			MixerDevice->UnregisterSoundSubmix(Submix.Get(), false /* bReparentChildren */);
@@ -288,6 +335,156 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 			{
 				UAudioMixerBlueprintLibrary::ClearSubmixEffectChainOverride(WorldContext, Submix.Get(), 0.0f);
 			});
+		});
+
+		It(TEXT("raise when analysing a submix that isn't running, but not when stopping"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device, so nothing is running to check against."));
+				return;
+			}
+			const FString NotRunning = TEXT("' isn't running on this audio device");
+			ExpectNotRunning(TEXT("StartAnalyzingOutput"), TEXT("StartSpectrumAnalysis"), [this]()
+			{
+				UAudioMixerBlueprintLibrary::StartAnalyzingOutput(WorldContext, Submix.Get());
+			});
+			ExpectRaise(TEXT("GetMagnitudeForFrequencies: '") + Submix->GetPathName() + NotRunning, [this]()
+			{
+				TArray<float> Magnitudes;
+				UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(WorldContext, { 1000.0f }, Magnitudes, Submix.Get());
+			});
+			ExpectRaise(TEXT("GetPhaseForFrequencies: '") + Submix->GetPathName() + NotRunning, [this]()
+			{
+				TArray<float> Phases;
+				UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(WorldContext, { 1000.0f }, Phases, Submix.Get());
+			});
+			ExpectNoRaise(TEXT("StopAnalyzingOutput raised"), [this]()
+			{
+				UAudioMixerBlueprintLibrary::StopAnalyzingOutput(WorldContext, Submix.Get());
+			});
+		});
+
+		It(TEXT("leave the Main Submix's analysis running when stopping a submix that isn't"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			UAudioMixerBlueprintLibrary::StartAnalyzingOutput(WorldContext, nullptr);
+			ON_SCOPE_EXIT
+			{
+				UAudioMixerBlueprintLibrary::StopAnalyzingOutput(WorldContext, nullptr);
+				FlushAudioThread();
+			};
+			FlushAudioThread();
+			if (!TestEqual(TEXT("Main Submix magnitudes"), ReadMagnitudes(nullptr), 2))
+			{
+				return;
+			}
+
+			UAudioMixerBlueprintLibrary::StopAnalyzingOutput(WorldContext, Submix.Get());
+			FlushAudioThread();
+			TestEqual(TEXT("Main Submix magnitudes after stopping another submix"), ReadMagnitudes(nullptr), 2);
+		});
+
+		It(TEXT("raise from the submix's own analysis functions when it isn't running, but not when stopping or removing"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device, so nothing is running to check against."));
+				return;
+			}
+			ExpectNotRunning(TEXT("StartEnvelopeFollowing"), TEXT("StartEnvelopeFollowing"), [this]()
+			{
+				Submix->StartEnvelopeFollowing(WorldContext);
+			});
+			ExpectNotRunning(TEXT("AddEnvelopeFollowerDelegate"), TEXT("AddEnvelopeFollowerDelegate"), [this]()
+			{
+				Submix->AddEnvelopeFollowerDelegate(WorldContext, FOnSubmixEnvelopeBP());
+			});
+			ExpectNotRunning(TEXT("StartSpectralAnalysis"), TEXT("StartSpectrumAnalysis"), [this]()
+			{
+				Submix->StartSpectralAnalysis(WorldContext);
+			});
+			ExpectNotRunning(TEXT("AddSpectralAnalysisDelegate"), TEXT("AddSpectralAnalysisDelegate"), [this]()
+			{
+				Submix->AddSpectralAnalysisDelegate(WorldContext, {}, FOnSubmixSpectralAnalysisBP());
+			});
+
+			ExpectNoRaise(TEXT("StopEnvelopeFollowing raised"), [this]()
+			{
+				Submix->StopEnvelopeFollowing(WorldContext);
+			});
+			ExpectNoRaise(TEXT("RemoveEnvelopeFollowerDelegate raised"), [this]()
+			{
+				Submix->RemoveEnvelopeFollowerDelegate(WorldContext, FOnSubmixEnvelopeBP());
+			});
+			ExpectNoRaise(TEXT("StopSpectralAnalysis raised"), [this]()
+			{
+				Submix->StopSpectralAnalysis(WorldContext);
+			});
+			ExpectNoRaise(TEXT("RemoveSpectralAnalysisDelegate raised"), [this]()
+			{
+				Submix->RemoveSpectralAnalysisDelegate(WorldContext, FOnSubmixSpectralAnalysisBP());
+			});
+		});
+
+		It(TEXT("leave the Main Submix's analysis running when the submix's own stop runs on one that isn't"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			UAudioMixerBlueprintLibrary::StartAnalyzingOutput(WorldContext, nullptr);
+			ON_SCOPE_EXIT
+			{
+				UAudioMixerBlueprintLibrary::StopAnalyzingOutput(WorldContext, nullptr);
+				FlushAudioThread();
+			};
+			FlushAudioThread();
+			if (!TestEqual(TEXT("Main Submix magnitudes"), ReadMagnitudes(nullptr), 2))
+			{
+				return;
+			}
+
+			Submix->StopSpectralAnalysis(WorldContext);
+			FlushAudioThread();
+			TestEqual(TEXT("Main Submix magnitudes after the submix's own stop"), ReadMagnitudes(nullptr), 2);
+		});
+
+		It(TEXT("warn rather than fall back to the Main Submix when the device starts on a submix that isn't running"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			const Audio::FMixerSubmixPtr MainSubmix = MixerDevice->GetMasterSubmix().Pin();
+			if (!TestTrue(TEXT("Main Submix"), MainSubmix.IsValid()))
+			{
+				return;
+			}
+			const bool bMainWasAnalyzing = MainSubmix->IsSpectrumAnalyzing();
+			const bool bMainWasFollowing = MainSubmix->IsEnvelopeFollowing();
+			const FString NotRunning = Submix->GetPathName() + TEXT("' isn't running on this audio device");
+			for (const TCHAR* FunctionName : { TEXT("StartEnvelopeFollowing"), TEXT("AddEnvelopeFollowerDelegate"), TEXT("StartSpectrumAnalysis"), TEXT("AddSpectralAnalysisDelegate") })
+			{
+				AddExpectedMessagePlain(FString::Printf(TEXT("%s: '"), FunctionName) + NotRunning, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			}
+
+			MixerDevice->StartEnvelopeFollowing(Submix.Get());
+			MixerDevice->AddEnvelopeFollowerDelegate(Submix.Get(), FOnSubmixEnvelopeBP());
+			MixerDevice->StartSpectrumAnalysis(Submix.Get(), FSoundSpectrumAnalyzerSettings());
+			MixerDevice->AddSpectralAnalysisDelegate(Submix.Get(), FSoundSpectrumAnalyzerDelegateSettings(), FOnSubmixSpectralAnalysisBP());
+			MixerDevice->RemoveEnvelopeFollowerDelegate(Submix.Get(), FOnSubmixEnvelopeBP());
+			MixerDevice->RemoveSpectralAnalysisDelegate(Submix.Get(), FOnSubmixSpectralAnalysisBP());
+			FlushAudioThread();
+
+			TestEqual(TEXT("Main Submix analysing"), MainSubmix->IsSpectrumAnalyzing(), bMainWasAnalyzing);
+			TestEqual(TEXT("Main Submix envelope following"), MainSubmix->IsEnvelopeFollowing(), bMainWasFollowing);
 		});
 
 		It(TEXT("stay silent when no audio device can be resolved"), [this]()
@@ -493,6 +690,95 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 		});
 	});
 
+	Describe(TEXT("GetAudioDeviceRenderMode"), [this]()
+	{
+		It(TEXT("reports the render mode of the world's audio device"), [this]()
+		{
+			const FAudioDevice* Device = FAudioDeviceManager::GetAudioDeviceFromWorldContext(WorldContext);
+			if (!Device)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+
+			const EAudioDeviceRenderMode Reported = UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(WorldContext);
+			TestEqual(TEXT("Render mode"), GetRenderModeName(Reported), GetRenderModeName(static_cast<EAudioDeviceRenderMode>(Device->GetRenderMode())));
+
+			// The main device is created from the launch arguments; other devices can be requested in any mode.
+			if (Device == FAudioDeviceManager::Get()->GetMainAudioDeviceRaw())
+			{
+				if (FParse::Param(FCommandLine::Get(), TEXT("DeterministicAudio")))
+				{
+					TestEqual(TEXT("Render mode under -DeterministicAudio"), GetRenderModeName(Reported), GetRenderModeName(EAudioDeviceRenderMode::Deterministic));
+				}
+				else if (FParse::Param(FCommandLine::Get(), TEXT("NonRealtimeAudio")))
+				{
+					TestEqual(TEXT("Render mode under -NonRealtimeAudio"), GetRenderModeName(Reported), GetRenderModeName(EAudioDeviceRenderMode::NonRealtime));
+				}
+			}
+		});
+
+		It(TEXT("reports a non-realtime and a deterministic device through a world bound to each"), [this]()
+		{
+			FAudioDeviceManager* DeviceManager = FAudioDeviceManager::Get();
+			if (!DeviceManager)
+			{
+				AddInfo(TEXT("No audio device manager; skipping."));
+				return;
+			}
+
+			// Creating and tearing down devices touches state that belongs to the audio thread.
+			FAudioThreadSuspendContext AudioThreadSuspend;
+
+			const TPair<Audio::EDeviceRenderMode, EAudioDeviceRenderMode> Modes[] =
+			{
+				{ Audio::EDeviceRenderMode::NonRealtime, EAudioDeviceRenderMode::NonRealtime },
+				{ Audio::EDeviceRenderMode::Deterministic, EAudioDeviceRenderMode::Deterministic },
+			};
+			for (const TPair<Audio::EDeviceRenderMode, EAudioDeviceRenderMode>& Mode : Modes)
+			{
+				const FString ModeName = GetRenderModeName(Mode.Value);
+				ScratchWorld.Reset(NewObject<UWorld>(GetTransientPackage()));
+				// World initialization normally turns this on, and a world without it resolves to no audio device.
+				ScratchWorld->bAllowAudioPlayback = true;
+
+				FAudioDeviceParams Params;
+				Params.AssociatedWorld = ScratchWorld.Get();
+				Params.Scope = EAudioDeviceScope::Unique;
+				Params.RenderMode = Mode.Key;
+				FAudioDeviceHandle Device = DeviceManager->RequestAudioDevice(Params);
+				if (TestTrue(*FString::Printf(TEXT("%s: created a device"), *ModeName), Device.IsValid()))
+				{
+					ScratchWorld->SetAudioDevice(Device);
+					TestEqual(*FString::Printf(TEXT("%s: render mode"), *ModeName),
+						GetRenderModeName(UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(ScratchWorld.Get())), ModeName);
+				}
+
+				ScratchWorld->SetAudioDevice(FAudioDeviceHandle());
+				Device.Reset();
+				ScratchWorld.Reset();
+			}
+		});
+
+		It(TEXT("raise when the world context has no audio device"), [this]()
+		{
+			ScratchWorld.Reset(NewObject<UWorld>(GetTransientPackage()));
+			ScratchWorld->bAllowAudioPlayback = false;
+			ExpectRaise(TEXT("GetAudioDeviceRenderMode: '") + ScratchWorld->GetName() + TEXT("' has no audio device"), [this]()
+			{
+				UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(ScratchWorld.Get());
+			});
+
+			// The engine warns about a null world context before the function raises.
+			AddExpectedMessagePlain(TEXT("A null object was passed as a world context object"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 1);
+			ExpectRaise(TEXT("GetAudioDeviceRenderMode: 'None' has no audio device"), []()
+			{
+				UAudioMixerBlueprintLibrary::GetAudioDeviceRenderMode(nullptr);
+			});
+		});
+	});
+
 	Describe(TEXT("Running submix"), [this]()
 	{
 		LatentBeforeEach([this](const FDoneDelegate& Done)
@@ -568,6 +854,90 @@ void FAudioMixerBlueprintLibrarySpec::Define()
 			{
 				Submix->StopRecordingOutput(WorldContext, EAudioRecordingExportType::WavFile, TEXT("Take"), RecordingFolder);
 			});
+		});
+
+		// Blueprints commonly start analysis on BeginPlay and read it every Tick, and the start is queued for the audio thread.
+		It(TEXT("only warns when reading analysis that hasn't started"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			AddExpectedMessagePlain(TEXT("Call StartSpectrumAnalysis before calling GetMagnitudeForFrequencies"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessagePlain(TEXT("Call StartSpectrumAnalysis before calling GetPhaseForFrequencies"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, 1);
+			TArray<float> Values = { -1.0f };
+			ExpectNoRaise(TEXT("GetMagnitudeForFrequencies raised"), [this, &Values]()
+			{
+				UAudioMixerBlueprintLibrary::GetMagnitudeForFrequencies(WorldContext, { 1000.0f }, Values, Submix.Get());
+			});
+			ExpectNoRaise(TEXT("GetPhaseForFrequencies raised"), [this, &Values]()
+			{
+				UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(WorldContext, { 1000.0f }, Values, Submix.Get());
+			});
+			TestEqual(TEXT("Output left alone"), Values, TArray<float>({ -1.0f }));
+		});
+
+		It(TEXT("lets the submix's own analysis functions start on it"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			ON_SCOPE_EXIT
+			{
+				Submix->StopEnvelopeFollowing(WorldContext);
+				Submix->StopSpectralAnalysis(WorldContext);
+				FlushAudioThread();
+			};
+			ExpectNoRaise(TEXT("StartEnvelopeFollowing raised"), [this]()
+			{
+				Submix->StartEnvelopeFollowing(WorldContext);
+			});
+			ExpectNoRaise(TEXT("AddEnvelopeFollowerDelegate raised"), [this]()
+			{
+				Submix->AddEnvelopeFollowerDelegate(WorldContext, FOnSubmixEnvelopeBP());
+			});
+			ExpectNoRaise(TEXT("StartSpectralAnalysis raised"), [this]()
+			{
+				Submix->StartSpectralAnalysis(WorldContext);
+			});
+			ExpectNoRaise(TEXT("AddSpectralAnalysisDelegate raised"), [this]()
+			{
+				Submix->AddSpectralAnalysisDelegate(WorldContext, {}, FOnSubmixSpectralAnalysisBP());
+			});
+			FlushAudioThread();
+			TestEqual(TEXT("Magnitudes"), ReadMagnitudes(Submix.Get()), 2);
+		});
+
+		It(TEXT("reads the submix's own analysis once started"), [this]()
+		{
+			if (!MixerDevice)
+			{
+				AddInfo(TEXT("No audio device; skipping."));
+				return;
+			}
+			ExpectNoRaise(TEXT("StartAnalyzingOutput raised"), [this]()
+			{
+				UAudioMixerBlueprintLibrary::StartAnalyzingOutput(WorldContext, Submix.Get());
+			});
+			ON_SCOPE_EXIT
+			{
+				UAudioMixerBlueprintLibrary::StopAnalyzingOutput(WorldContext, Submix.Get());
+				FlushAudioThread();
+			};
+			FlushAudioThread();
+
+			TestEqual(TEXT("Magnitudes"), ReadMagnitudes(Submix.Get()), 2);
+			TArray<float> Phases;
+			ExpectNoRaise(TEXT("GetPhaseForFrequencies raised"), [this, &Phases]()
+			{
+				UAudioMixerBlueprintLibrary::GetPhaseForFrequencies(WorldContext, { 500.0f, 1000.0f }, Phases, Submix.Get());
+			});
+			TestEqual(TEXT("Phases"), Phases.Num(), 2);
 		});
 
 		LatentIt(TEXT("removes a replaced effect by its new preset"), [this](const FDoneDelegate& Done)

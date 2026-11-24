@@ -14,6 +14,7 @@
 #include "AudioThread.h"
 #include "Blueprint/ScriptExceptionCapture.h"
 #include "Builders/CubeBuilder.h"
+#include "Components/AudioComponent.h"
 #include "Containers/Ticker.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
@@ -34,11 +35,13 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/ScopeExit.h"
 #include "ObjectTools.h"
+#include "Sound/AudioBus.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -71,6 +74,7 @@ BEGIN_DEFINE_SPEC(
 	// The realtime audio controls save to the user's editor settings, so each case puts them back.
 	bool bSavedRealTimeAudioMuted = true;
 	float SavedRealTimeAudioVolume = 1.0f;
+	TArray<TStrongObjectPtr<UAudioComponent>> BusRoutingComponents;
 
 	// Registers the class with the audio device, as any edit does.
 	USoundClass* NewRegisteredSoundClass(float Volume)
@@ -176,7 +180,7 @@ BEGIN_DEFINE_SPEC(
 	{
 		AddExpectedMessagePlain(Expected, ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 		const FString Raised = CaptureErrors(MoveTemp(Call));
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	void ExpectNoRaise(TFunction<void()>&& Call)
@@ -301,6 +305,17 @@ BEGIN_DEFINE_SPEC(
 			}
 			return true;
 		}));
+	}
+
+	FAudioSubmixAnalysisState GetSubmixAnalysisState(USoundSubmix* Submix)
+	{
+		FAudioSubmixAnalysisState AnalysisState;
+		const FString Raised = CaptureErrors([this, Submix, &AnalysisState]()
+		{
+			AnalysisState = Subsystem->GetSubmixAnalysisState(World, Submix);
+		});
+		TestEqual(TEXT("Raised error"), Raised, FString());
+		return AnalysisState;
 	}
 
 	void DenyAssetFolder(TFunction<void()>&& WhileDenied)
@@ -689,6 +704,75 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 			if (TestNotNull(TEXT("Pushed mix is listed"), ActiveSoundMix))
 			{
 				TestEqual(TEXT("Fade amount"), ActiveSoundMix->FadeAmount, 1.0f);
+			}
+		});
+
+		// Far above any EQ Priority the project's own mixes are likely to use.
+		static constexpr float HighEQPriority = 1000000.0f;
+
+		It(TEXT("makes the highest EQ Priority mix the EQ mix"), [this]()
+		{
+			USoundMix* LowMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			LowMix->EQPriority = HighEQPriority;
+			USoundMix* HighMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			HighMix->EQPriority = HighEQPriority + 1.0f;
+			PushMix(LowMix);
+			PushMix(HighMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveLowMix = FindActiveMix(ActiveSoundMixes, LowMix);
+			const FAudioActiveSoundMix* ActiveHighMix = FindActiveMix(ActiveSoundMixes, HighMix);
+			if (!ActiveLowMix || !ActiveHighMix)
+			{
+				TestNotNull(TEXT("Lower priority mix is listed"), ActiveLowMix);
+				TestNotNull(TEXT("Higher priority mix is listed"), ActiveHighMix);
+				return;
+			}
+			TestFalse(TEXT("Lower priority mix is the EQ mix"), ActiveLowMix->bIsCurrentEQMix);
+			TestTrue(TEXT("Higher priority mix is the EQ mix"), ActiveHighMix->bIsCurrentEQMix);
+			TestEqual(TEXT("EQ mixes"), ActiveSoundMixes.FilterByPredicate([](const FAudioActiveSoundMix& ActiveSoundMix)
+			{
+				return ActiveSoundMix.bIsCurrentEQMix;
+			}).Num(), 1);
+		});
+
+		It(TEXT("keeps the earlier mix as the EQ mix when priorities tie"), [this]()
+		{
+			USoundMix* FirstMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			FirstMix->EQPriority = HighEQPriority;
+			USoundMix* SecondMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			SecondMix->EQPriority = HighEQPriority;
+			PushMix(FirstMix);
+			PushMix(SecondMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveFirstMix = FindActiveMix(ActiveSoundMixes, FirstMix);
+			const FAudioActiveSoundMix* ActiveSecondMix = FindActiveMix(ActiveSoundMixes, SecondMix);
+			if (!ActiveFirstMix || !ActiveSecondMix)
+			{
+				TestNotNull(TEXT("First mix is listed"), ActiveFirstMix);
+				TestNotNull(TEXT("Second mix is listed"), ActiveSecondMix);
+				return;
+			}
+			TestTrue(TEXT("First mix is the EQ mix"), ActiveFirstMix->bIsCurrentEQMix);
+			TestFalse(TEXT("Second mix is the EQ mix"), ActiveSecondMix->bIsCurrentEQMix);
+		});
+
+		It(TEXT("hands the EQ mix on once it is cleared"), [this]()
+		{
+			USoundMix* LowMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			LowMix->EQPriority = HighEQPriority;
+			USoundMix* HighMix = NewDuckingMix(NewRegisteredSoundClass(1.0f), 0.5f);
+			HighMix->EQPriority = HighEQPriority + 1.0f;
+			PushMix(LowMix);
+			PushMix(HighMix);
+			AudioDevice->ClearSoundMixModifier(HighMix);
+
+			const TArray<FAudioActiveSoundMix> ActiveSoundMixes = GetActiveSoundMixes();
+			const FAudioActiveSoundMix* ActiveLowMix = FindActiveMix(ActiveSoundMixes, LowMix);
+			if (TestNotNull(TEXT("Remaining mix is listed"), ActiveLowMix))
+			{
+				TestTrue(TEXT("Remaining mix is the EQ mix"), ActiveLowMix->bIsCurrentEQMix);
 			}
 		});
 
@@ -1814,6 +1898,437 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 				TestTrue(FString::Printf(TEXT("%f raises '%s'"), Volume, *Raised), Raised.Contains(Expected));
 			}
 			TestEqual(TEXT("Volume kept"), GEditor->GetRealTimeAudioVolume(), 0.5f);
+		});
+	});
+
+	Describe(TEXT("GetAudioComponentBusRouting"), [this]()
+	{
+		AfterEach([this]()
+		{
+			for (const TStrongObjectPtr<UAudioComponent>& AudioComponent : BusRoutingComponents)
+			{
+				if (AudioComponent)
+				{
+					AudioComponent->Stop();
+					AudioComponent->DestroyComponent();
+				}
+			}
+			BusRoutingComponents.Reset();
+		});
+
+		// A procedural wave plays silence for as long as a test needs, and its bus sends are the test's to set.
+		const auto NewAudioComponent = [this](const TArray<FSoundSourceBusSendInfo>& PreEffectSends)
+		{
+			USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>();
+			Wave->SetSampleRate(48000);
+			Wave->NumChannels = 1;
+			Wave->Duration = INDEFINITELY_LOOPING_DURATION;
+			Wave->bLooping = true;
+			Wave->bEnableBusSends = true;
+			Wave->PreEffectBusSends = PreEffectSends;
+
+			UAudioComponent* AudioComponent =
+				UGameplayStatics::CreateSound2D(World, Wave, 1.0f, 1.0f, 0.0f, nullptr, false, false /* bAutoDestroy */);
+			if (TestNotNull(TEXT("Audio component"), AudioComponent))
+			{
+				BusRoutingComponents.Emplace(AudioComponent);
+			}
+			return AudioComponent;
+		};
+
+		const auto Send = [](UAudioBus* AudioBus, float SendLevel)
+		{
+			FSoundSourceBusSendInfo SendInfo;
+			SendInfo.AudioBus = AudioBus;
+			SendInfo.SendLevel = SendLevel;
+			return SendInfo;
+		};
+
+		const auto GetBusRouting = [this](const UAudioComponent* AudioComponent)
+		{
+			FAudioComponentBusRouting BusRouting;
+			const FString Raised = CaptureErrors([this, AudioComponent, &BusRouting]()
+			{
+				BusRouting = Subsystem->GetAudioComponentBusRouting(AudioComponent);
+			});
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			return BusRouting;
+		};
+
+		// Matches each send by its bus, source bus or audio bus, and level.
+		const auto AreSendsEqual = [](const TArray<FSoundSourceBusSendInfo>& Sends, const TArray<TPair<UObject*, float>>& Expected)
+		{
+			if (Sends.Num() != Expected.Num())
+			{
+				return false;
+			}
+			for (int32 Index = 0; Index < Expected.Num(); ++Index)
+			{
+				const UObject* Bus = Sends[Index].SoundSourceBus
+					? static_cast<const UObject*>(Sends[Index].SoundSourceBus.Get())
+					: static_cast<const UObject*>(Sends[Index].AudioBus.Get());
+				if (Bus != Expected[Index].Key || Sends[Index].SendLevel != Expected[Index].Value)
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
+		It(TEXT("merges the bus send setters into the sound's sends before it plays"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioBus* AddedBus = NewObject<UAudioBus>();
+			USoundSourceBus* SourceBus = NewObject<USoundSourceBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.25f);
+			AudioComponent->SetAudioBusSendPreEffect(AddedBus, 0.75f);
+			AudioComponent->SetSourceBusSendPostEffect(SourceBus, 0.4f);
+			AudioComponent->SetAudioBusSendPostAttenuation(AddedBus, 0.6f);
+
+			const FAudioComponentBusRouting BusRouting = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(BusRouting.PreEffectBusSends, { { SoundBus, 0.25f }, { AddedBus, 0.75f } }));
+			TestTrue(TEXT("Post-effect sends"), AreSendsEqual(BusRouting.PostEffectBusSends, { { SourceBus, 0.4f } }));
+			TestTrue(TEXT("Post-attenuation sends"), AreSendsEqual(BusRouting.PostAttenuationBusSends, { { AddedBus, 0.6f } }));
+			TestFalse(TEXT("Output to bus only overridden"), BusRouting.bOutputToBusOnlyOverridden);
+		});
+
+		It(TEXT("reads the playing sound's sends, including ones set before and after play"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioBus* AddedBus = NewObject<UAudioBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetAudioBusSendPreEffect(AddedBus, 0.75f);
+			AudioComponent->Play();
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.1f);
+
+			TestTrue(TEXT("Playing"), AudioComponent->IsPlaying());
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(GetBusRouting(AudioComponent).PreEffectBusSends, { { SoundBus, 0.1f }, { AddedBus, 0.75f } }));
+		});
+
+		It(TEXT("keeps set_output_to_bus_only from before play and hands it to the sound"), [this, NewAudioComponent, GetBusRouting]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+
+			const FAudioComponentBusRouting Pending = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pending override"), Pending.bOutputToBusOnlyOverridden);
+			TestTrue(TEXT("Pending output to bus only"), Pending.bOutputToBusOnly);
+
+			AudioComponent->Play();
+			const FAudioComponentBusRouting Playing = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Playing override"), Playing.bOutputToBusOnlyOverridden);
+			TestTrue(TEXT("Playing output to bus only"), Playing.bOutputToBusOnly);
+			TestFalse(TEXT("Nothing left pending"), AudioComponent->GetPendingOutputToBusOnly().IsSet());
+
+			AudioComponent->SetOutputToBusOnly(false);
+			const FAudioComponentBusRouting Cleared = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Still overridden"), Cleared.bOutputToBusOnlyOverridden);
+			TestFalse(TEXT("Output to bus only after clearing"), Cleared.bOutputToBusOnly);
+			TestTrue(TEXT("Bus sends still forced on"), Cleared.bBusSendsForcedOn);
+		});
+
+		It(TEXT("keeps a true then false from before play the way playing would"), [this, NewAudioComponent, GetBusRouting]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+			AudioComponent->SetOutputToBusOnly(false);
+
+			const FAudioComponentBusRouting Pending = GetBusRouting(AudioComponent);
+			TestFalse(TEXT("Pending output to bus only"), Pending.bOutputToBusOnly);
+			TestTrue(TEXT("Pending bus sends forced on"), Pending.bBusSendsForcedOn);
+
+			AudioComponent->Play();
+			const FAudioComponentBusRouting Playing = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Playing override"), Playing.bOutputToBusOnlyOverridden);
+			TestFalse(TEXT("Playing output to bus only"), Playing.bOutputToBusOnly);
+			TestTrue(TEXT("Playing bus sends forced on"), Playing.bBusSendsForcedOn);
+		});
+
+		It(TEXT("falls back to the sound's own sends once stopped"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* SoundBus = NewObject<UAudioBus>();
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(SoundBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+			AudioComponent->SetOutputToBusOnly(true);
+			AudioComponent->Play();
+			AudioComponent->SetAudioBusSendPreEffect(SoundBus, 0.1f);
+			AudioComponent->Stop();
+
+			const FAudioComponentBusRouting BusRouting = GetBusRouting(AudioComponent);
+			TestTrue(TEXT("Pre-effect sends"), AreSendsEqual(BusRouting.PreEffectBusSends, { { SoundBus, 0.5f } }));
+			TestFalse(TEXT("Output to bus only overridden"), BusRouting.bOutputToBusOnlyOverridden);
+		});
+
+		It(TEXT("leaves out buses the user cannot see"), [this, NewAudioComponent, Send, GetBusRouting, AreSendsEqual]()
+		{
+			UAudioBus* VisibleBus = NewObject<UAudioBus>();
+			UAudioBus* HiddenBus = NewAsset<UAudioBus, UAudioBusFactory>(TEXT("Bus"));
+			UAudioComponent* AudioComponent = NewAudioComponent({ Send(VisibleBus, 0.5f), Send(HiddenBus, 0.5f) });
+			if (!AudioComponent)
+			{
+				return;
+			}
+
+			DenyAssetFolder([this, AudioComponent, VisibleBus, GetBusRouting, AreSendsEqual]()
+			{
+				TestTrue(TEXT("Only the visible bus"), AreSendsEqual(GetBusRouting(AudioComponent).PreEffectBusSends, { { VisibleBus, 0.5f } }));
+			});
+		});
+
+		It(TEXT("rejects a null component"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetAudioComponentBusRouting(nullptr); },
+				TEXT("GetAudioComponentBusRouting: AudioComponent must not be None"));
+		});
+
+		It(TEXT("rejects a component in a world that does not play audio"), [this, NewAudioComponent]()
+		{
+			UAudioComponent* AudioComponent = NewAudioComponent({});
+			if (!AudioComponent)
+			{
+				return;
+			}
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, AudioComponent]() { Subsystem->GetAudioComponentBusRouting(AudioComponent); }, TEXT("does not play audio"));
+		});
+	});
+
+	// Analysis has to stop before AfterEach unregisters the submix, or the device keeps a pointer to it.
+	Describe(TEXT("GetSubmixAnalysisState"), [this]()
+	{
+		It(TEXT("reports nothing running on a submix that hasn't started"), [this]()
+		{
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(NewRegisteredSubmix({}));
+			TestFalse(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestFalse(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+		});
+
+		It(TEXT("reports spectrum analysis and its settings until it stops"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartSpectralAnalysis(AudioDevice, EFFTSize::Large, EFFTPeakInterpolationMethod::Quadratic, EFFTWindowType::Blackman, 0.25f, EAudioSpectrumType::PowerSpectrum);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopSpectralAnalysis(AudioDevice);
+			};
+
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(Submix);
+			TestTrue(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+			TestFalse(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestEqual(TEXT("FFT size"), AnalysisState.FFTSize, EFFTSize::Large);
+			TestEqual(TEXT("Interpolation"), AnalysisState.InterpolationMethod, EFFTPeakInterpolationMethod::Quadratic);
+			TestEqual(TEXT("Window"), AnalysisState.WindowType, EFFTWindowType::Blackman);
+			TestEqual(TEXT("Hop size"), AnalysisState.HopSize, 0.25f);
+			TestEqual(TEXT("Spectrum type"), AnalysisState.SpectrumType, EAudioSpectrumType::PowerSpectrum);
+
+			Submix->StopSpectralAnalysis(AudioDevice);
+			TestFalse(TEXT("Spectrum analysing after stopping"), GetSubmixAnalysisState(Submix).bIsSpectrumAnalyzing);
+		});
+
+		It(TEXT("reports envelope following until it stops"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopEnvelopeFollowing(AudioDevice);
+			};
+
+			const FAudioSubmixAnalysisState AnalysisState = GetSubmixAnalysisState(Submix);
+			TestTrue(TEXT("Envelope following"), AnalysisState.bIsEnvelopeFollowing);
+			TestFalse(TEXT("Spectrum analysing"), AnalysisState.bIsSpectrumAnalyzing);
+
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestFalse(TEXT("Envelope following after stopping"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+		});
+
+		It(TEXT("keeps reporting envelope following until every start is stopped"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			Submix->StartEnvelopeFollowing(AudioDevice);
+			ON_SCOPE_EXIT
+			{
+				Submix->StopEnvelopeFollowing(AudioDevice);
+				Submix->StopEnvelopeFollowing(AudioDevice);
+			};
+
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestTrue(TEXT("Envelope following after one of two stops"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+			Submix->StopEnvelopeFollowing(AudioDevice);
+			TestFalse(TEXT("Envelope following after both stops"), GetSubmixAnalysisState(Submix).bIsEnvelopeFollowing);
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSubmixAnalysisState(World, nullptr); }, TEXT("GetSubmixAnalysisState: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixAnalysisState(World, Submix); }, TEXT("does not play audio"));
+		});
+	});
+
+	Describe(TEXT("GetSubmixLevels"), [this]()
+	{
+		It(TEXT("reports full levels for a submix that was never set"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 1.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 1.0f);
+		});
+
+		It(TEXT("reports the levels the submix's setters requested"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 0.25f);
+			Submix->SetSubmixWetLevel(World, 0.5f);
+			Submix->SetSubmixDryLevel(World, 0.75f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 0.25f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 0.5f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 0.75f);
+		});
+
+		It(TEXT("reports each level clamped between 0 and 1"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 2.0f);
+			Submix->SetSubmixWetLevel(World, -1.0f);
+			Submix->SetSubmixDryLevel(World, 0.5f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 0.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 0.5f);
+		});
+
+		It(TEXT("reports full levels again once the submix is registered again"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			Submix->SetSubmixOutputVolume(World, 0.25f);
+			FAudioDeviceManager* AudioDeviceManager = GEngine->GetAudioDeviceManager();
+			AudioDeviceManager->UnregisterSoundSubmix(Submix);
+			AudioDeviceManager->RegisterSoundSubmix(Submix);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+		});
+
+		It(TEXT("doesn't see levels set straight through the audio device"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			AudioDevice->SetSubmixWetDryLevel(Submix, 0.25f, 0.5f, 0.75f);
+
+			FAudioSubmixLevels SubmixLevels;
+			const FString Raised = CaptureErrors([this, Submix, &SubmixLevels]() { SubmixLevels = Subsystem->GetSubmixLevels(World, Submix); });
+			TestEqual(TEXT("Raised error"), Raised, FString());
+			TestEqual(TEXT("Output volume"), SubmixLevels.OutputVolume, 1.0f);
+			TestEqual(TEXT("Wet level"), SubmixLevels.WetLevel, 1.0f);
+			TestEqual(TEXT("Dry level"), SubmixLevels.DryLevel, 1.0f);
+		});
+
+		It(TEXT("rejects a null submix"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->GetSubmixLevels(World, nullptr); }, TEXT("GetSubmixLevels: Submix must not be None"));
+		});
+
+		It(TEXT("rejects a submix the audio device has not registered"), [this]()
+		{
+			USoundSubmix* Submix = NewObject<USoundSubmix>();
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("the audio device doesn't know"));
+		});
+
+		It(TEXT("rejects a submix the user cannot see"), [this]()
+		{
+			USoundSubmix* Submix = RegisterSubmix(NewAsset<USoundSubmix, USoundSubmixFactory>(TEXT("Submix")));
+
+			DenyAssetFolder([this, Submix]()
+			{
+				ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("is not accessible"));
+			});
+		});
+
+		It(TEXT("rejects a null world context"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(nullptr, Submix); }, TEXT("GetSubmixLevels: WorldContextObject must not be None"));
+		});
+
+		It(TEXT("rejects a world that does not play audio"), [this]()
+		{
+			USoundSubmix* Submix = NewRegisteredSubmix({});
+			const bool bAllowedAudioPlayback = World->bAllowAudioPlayback;
+			World->bAllowAudioPlayback = false;
+			ON_SCOPE_EXIT
+			{
+				World->bAllowAudioPlayback = bAllowedAudioPlayback;
+			};
+
+			ExpectRaise([this, Submix]() { Subsystem->GetSubmixLevels(World, Submix); }, TEXT("does not play audio"));
 		});
 	});
 }

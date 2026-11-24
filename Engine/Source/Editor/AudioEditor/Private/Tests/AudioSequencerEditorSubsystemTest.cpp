@@ -72,7 +72,7 @@ BEGIN_DEFINE_SPEC(
 		{
 			Subsystem->SetAudioSectionAttach(InSection, InBinding, Component, Socket);
 		});
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 	// Reads the attach back and checks it, along with that the read raised nothing.
@@ -222,7 +222,7 @@ void FAudioSequencerEditorSubsystemSpec::Define()
 			{
 				Subsystem->GetAudioSectionAttach(nullptr, ReadBinding, ReadComponent, ReadSocket);
 			});
-			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+			TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 		});
 
 		It(TEXT("raises where the folder can't be seen"), [this]()
@@ -240,7 +240,7 @@ void FAudioSequencerEditorSubsystemSpec::Define()
 			{
 				Subsystem->GetAudioSectionAttach(Section, ReadBinding, ReadComponent, ReadSocket);
 			});
-			TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+			TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 			TestEqual(TEXT("Socket not returned"), ReadSocket, FName(NAME_None));
 		});
 	});

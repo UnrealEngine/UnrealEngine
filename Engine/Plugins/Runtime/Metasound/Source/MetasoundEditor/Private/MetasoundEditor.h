@@ -181,6 +181,10 @@ namespace Metasound::Editor
 
 		bool HasGraphErrors() const { return HighestMessageSeverity == EMessageSeverity::Error; }
 
+#if WITH_DEV_AUTOMATION_TESTS
+		TSharedPtr<FActiveTimerHandle> GetPlaybackTimerForTesting() const { return PlaybackTimer.Pin(); }
+#endif // WITH_DEV_AUTOMATION_TESTS
+
 		/** Returns whether or not template visibility settings should be ignored (for debugging/development) */
 		static bool IgnoreDocTemplateVisibilitySettings();
 

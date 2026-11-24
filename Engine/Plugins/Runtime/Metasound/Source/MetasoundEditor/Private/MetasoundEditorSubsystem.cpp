@@ -251,8 +251,8 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundEditorSubsystem::FindOrCreateGraphIn
 				{
 					NewLiteral->MemberID = GraphInputNodeHandle.NodeID;
 					NewLiteral->Initialize();
-					DocBuilder.SetMemberMetadata(*NewLiteral);
-					
+					InBuilder->SetMemberMetadata(*NewLiteral);
+
 					OutResult = EMetaSoundBuilderResult::Succeeded;
 					return NewLiteral;
 				}

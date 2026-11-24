@@ -313,6 +313,14 @@ namespace Audio
 		// Removes an existing spectral analysis delegate
 		AUDIOMIXER_API void RemoveSpectralAnalysisDelegate(const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP);
 
+		// Analysis state, which only the audio thread changes.
+		bool IsEnvelopeFollowing() const { return bIsEnvelopeFollowing; }
+		bool IsSpectrumAnalyzing() const { return bIsSpectrumAnalyzing; }
+
+		// The settings spectrum analysis is running with. Only meaningful while IsSpectrumAnalyzing, and only safe to read on the
+		// audio thread, which is the only writer.
+		const FSoundSpectrumAnalyzerSettings& GetSpectrumAnalyzerSettings() const { return SpectrumAnalyzerSettings; }
+
 		// Gets the most recent magnitude values for each corresponding value in InFrequencies (in Hz).
 		// This requires StartSpectrumAnalysis to be called first.
 		AUDIOMIXER_API void GetMagnitudeForFrequencies(const TArray<float>& InFrequencies, TArray<float>& OutMagnitudes);

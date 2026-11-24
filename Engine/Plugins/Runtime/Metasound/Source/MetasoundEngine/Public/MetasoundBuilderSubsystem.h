@@ -277,6 +277,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
 	UE_API void RegisterSourceBuilder(FName BuilderName, UMetaSoundSourceBuilder* Builder);
 
+	// Returns the targeted page. A MetaSound not implementing it resolves to a fallback page (see 'SetTargetPage').
+	// In editor, MetaSound editor audition settings override the target.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Pages")
+	UE_API UPARAM(DisplayName = "PageName") FName GetTargetPage() const;
+
 	// Sets the targeted page for all MetaSound graph & input default to resolve against.
 	// If target page is not implemented (or cooked in a runtime build) for the active platform,
 	// uses order of cooked pages(see 'Page Settings' for order) falling back to lower index - ordered page
