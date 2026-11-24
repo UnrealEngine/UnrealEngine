@@ -213,12 +213,9 @@ void FEaseCurveTool::OnCurveEditorSelectionChanged()
 	// changes into one broadcast at the end; FScopedSelectionChange constructs FScopedSelectionChangeEventSuppression. So, at this point, we needn't
 	// worry about OnCurveEditorSelectionChanged being called multiple times in the same frame.
 	if (
-		// As UpdateEaseCurveFromKeySelections may in turn start a FScopedTransaction, we must process the change immediately so our changes become
-		// part of the same transaction. 
+		// Processed at once inside a transaction or an undo so the graph shows the keys that selection leaves before the frame ends. The
+		// refresh itself records nothing, so neither case adds to the undo buffer.
 		GUndo
-		// If selection changes as part of an undo / redo, we must process immediately so any FScopedTransaction we start is not appended to the undo
-		// buffer. If we didn't, then at end of tick we would create a new transaction, which would override all the undo stack past the current
-		// transaction.
 		|| GIsTransacting)
 	{
 		UpdateEaseCurveFromKeySelections();
@@ -393,7 +390,17 @@ void FEaseCurveTool::SetEaseCurveTangents(const FEaseCurveTangents& InTangents
 		return;
 	}
 
+	SetEaseCurveTangentsTransacted(InTangents, InOperation, bInBroadcastUpdate, bInSetSequencerTangents, InTransactionText);
+}
+
+void FEaseCurveTool::SetEaseCurveTangentsTransacted(const FEaseCurveTangents& InTangents
+	, const EEaseCurveToolOperation InOperation
+	, const bool bInBroadcastUpdate
+	, const bool bInSetSequencerTangents
+	, const FText& InTransactionText)
+{
 	const FScopedTransaction Transaction(InTransactionText, !GIsTransacting);
+
 	EaseCurve->Modify();
 
 	SetEaseCurveTangents_Internal(InTangents, InOperation, bInBroadcastUpdate);
@@ -403,7 +410,13 @@ void FEaseCurveTool::SetEaseCurveTangents(const FEaseCurveTangents& InTangents
 		SetSequencerKeySelectionTangents(InTangents, InOperation);
 	}
 
-	KeyCache = FEaseCurveKeySelection(SequencerWeak.Pin());
+	KeyCache = ReadKeySelection();
+
+	// The tool's own writes raise no data change the refresh listens for, so the interpolation the keys now play is drawn here
+	if (bInSetSequencerTangents)
+	{
+		ShowPlayedInterpMode(GetEaseCurveTangents());
+	}
 }
 
 void FEaseCurveTool::ResetEaseCurveTangents(const EEaseCurveToolOperation InOperation)
@@ -536,7 +549,7 @@ void FEaseCurveTool::ApplyQuickEaseToSequencerKeySelections(const EEaseCurveTool
 
 void FEaseCurveTool::SetSequencerKeySelectionTangents(const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation)
 {
-	KeyCache = FEaseCurveKeySelection(SequencerWeak.Pin());
+	KeyCache = ReadKeySelection();
 
 	if (KeyCache.GetTotalSelectedKeys() == 0)
 	{
@@ -544,6 +557,38 @@ void FEaseCurveTool::SetSequencerKeySelectionTangents(const FEaseCurveTangents& 
 	}
 
 	KeyCache.SetTangents(InTangents, InOperation, GetDisplayRate(), GetTickResolution(), GetAutoFlipTangents());
+}
+
+FEaseCurveKeySelection FEaseCurveTool::ReadKeySelection() const
+{
+	return FEaseCurveKeySelection(SequencerWeak.Pin());
+}
+
+bool FEaseCurveTool::ApplyTangentsToKeySelection(const FEaseCurveKeySelection& InSelection
+	, const FEaseCurveTangents& InTangents, const EEaseCurveToolOperation InOperation)
+{
+	// The caller's read rather than a fresh one, so the keys written are the keys it checked
+	KeyCache = InSelection;
+
+	if (!EaseCurve || !KeyCache.CanEase())
+	{
+		return false;
+	}
+
+	// One transaction for the keys and the graph, which the two calls below join instead of opening their own
+	const FText TransactionText = LOCTEXT("ApplyTangentsToKeySelection", "Apply Ease Curve Tangents");
+	const FScopedTransaction Transaction(TransactionText, !GIsTransacting);
+
+	KeyCache.SetTangents(InTangents, InOperation, GetDisplayRate(), GetTickResolution(), GetAutoFlipTangents());
+
+	// Not SetEaseCurveTangents(), which skips tangents the graph already shows
+	SetEaseCurveTangentsTransacted(InTangents, InOperation, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/false, TransactionText);
+
+	// Shown from the keys rather than from InTangents, because an In or Out apply writes only one side of them and the
+	// widgets would otherwise show a value no key carries
+	UpdateEaseCurveFromKeyCache();
+
+	return true;
 }
 
 void FEaseCurveTool::UpdateEaseCurveFromKeySelections()
@@ -570,8 +615,15 @@ void FEaseCurveTool::UpdateEaseCurveFromKeyCache()
 {
 	const FEaseCurveTangents AverageTangents = GetAverageTangentsFromKeyCache();
 
-	SetEaseCurveTangents(AverageTangents, EEaseCurveToolOperation::InOut
-		, /*bInBroadcastUpdate=*/true, /*bInSetSequencerTangents=*/false);
+	// Display state the next refresh recomputes, so it is set without a transaction and selecting keys adds no undo entry. A
+	// user edit records the graph through SetEaseCurveTangents before the keys, and the refresh it ends with lands in that
+	// transaction with it.
+	if (AverageTangents != GetEaseCurveTangents())
+	{
+		SetEaseCurveTangents_Internal(AverageTangents, EEaseCurveToolOperation::InOut, /*bInBroadcastUpdate=*/true);
+	}
+
+	ShowPlayedInterpMode(AverageTangents);
 
 	// Update the preset combo box widget
 	ForEachToolWidget([&AverageTangents](SEaseCurveTool& InToolWidget)
@@ -579,6 +631,30 @@ void FEaseCurveTool::UpdateEaseCurveFromKeyCache()
 			InToolWidget.SetTangents(AverageTangents, EEaseCurveToolOperation::InOut
 				, /*bInSetEaseCurve=*/false, /*bInBroadcastUpdate=*/false, /*bInSetSequencerTangents*/false);
 		});
+}
+
+void FEaseCurveTool::ShowPlayedInterpMode(const FEaseCurveTangents& InTangents)
+{
+	// The graph draws the interpolation the channel plays between each selected key and the next, a step for constant keys
+	// and a line for linear ones, which an ease on those keys would not change. The tangent setters draw the cubic ease by
+	// themselves, apart from a refresh whose tangents already match the graph and skip it and an ease in, which sets the end
+	// key alone, so those cases are drawn here. With no key to read, the graph goes back to the ease it draws by default.
+	const ERichCurveInterpMode InterpMode = KeyCache.GetPlayedInterpMode().Get(RCIM_Cubic);
+	if (EaseCurve->FloatCurve.GetKeyInterpMode(EaseCurve->GetStartKeyHandle()) == InterpMode)
+	{
+		return;
+	}
+
+	if (InterpMode == RCIM_Cubic)
+	{
+		EaseCurve->SetTangents(InTangents);
+	}
+	else
+	{
+		EaseCurve->SetInterpMode(InterpMode, RCTM_Auto);
+	}
+
+	EaseCurve->BroadcastUpdate();
 }
 
 UCurveBase* FEaseCurveTool::CreateCurveAsset() const

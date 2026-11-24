@@ -551,7 +551,6 @@ int32 SEaseCurveEditor::PaintKeys(const FTrackScaleInfo& InScaleInfo
 	const int32 SelectedLayerId = InLayerId + 1;
 
 	// Iterate over each key
-	ERichCurveInterpMode LastInterpMode = RCIM_Linear;
 	for (auto It(EaseCurve->FloatCurve.GetKeyHandleIterator()); It; ++It)
 	{
 		FKeyHandle KeyHandle = *It;
@@ -568,32 +567,20 @@ int32 SEaseCurveEditor::PaintKeys(const FTrackScaleInfo& InScaleInfo
 			KeyBrush, InDrawEffects,
 			KeyBrush->GetTint(InWidgetStyle) * InWidgetStyle.GetColorAndOpacityTint());
 
-		// Draw the tangent handles
+		// Draw the two tangent handles the hit test knows, the start key's leave and the end key's arrive, whatever the
+		// interpolation draws between them
 		const int32 KeyIndex = EaseCurve->FloatCurve.GetIndexSafe(KeyHandle);
 
-		if (EaseCurve->FloatCurve.GetKeyInterpMode(KeyHandle) == RCIM_Cubic || LastInterpMode == RCIM_Cubic)
-		{
-			if (KeyIndex == 0)
-			{
-				PaintTangentHandle(InGeometry, OutDrawElements, LayerToUse, InDrawEffects, InWidgetStyle
-					, KeyLocation, GetLeaveTangentScreenLocation(InScaleInfo, KeyHandle), bIsSelected);
-			}
-			else if (KeyIndex == 1)
-			{
-				PaintTangentHandle(InGeometry, OutDrawElements, LayerToUse, InDrawEffects, InWidgetStyle
-					, KeyLocation, GetArriveTangentScreenLocation(InScaleInfo, KeyHandle), bIsSelected);
-			}
-		}
-		else
+		if (KeyIndex == 0)
 		{
 			PaintTangentHandle(InGeometry, OutDrawElements, LayerToUse, InDrawEffects, InWidgetStyle
 				, KeyLocation, GetLeaveTangentScreenLocation(InScaleInfo, KeyHandle), bIsSelected);
-
+		}
+		else if (KeyIndex == 1)
+		{
 			PaintTangentHandle(InGeometry, OutDrawElements, LayerToUse, InDrawEffects, InWidgetStyle
 				, KeyLocation, GetArriveTangentScreenLocation(InScaleInfo, KeyHandle), bIsSelected);
 		}
-
-		LastInterpMode = EaseCurve->FloatCurve.GetKeyInterpMode(KeyHandle);
 	}
 
 	return SelectedLayerId;
@@ -871,6 +858,9 @@ void SEaseCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const F
 		return;
 	}
 
+	// The preview the curve tooltip shows is a cubic ease, which a graph drawing the step or line its keys play does not
+	const bool bDrawsEase = EaseCurve->FloatCurve.GetKeyInterpMode(EaseCurve->GetStartKeyHandle()) == RCIM_Cubic;
+
 	if (StartTooltipText.IsSet() && HitTestKey(InMyGeometry, InMouseEvent, FVector2D(0.f, 0.f)))
 	{
 		ToolTipIndex = 1;
@@ -879,7 +869,7 @@ void SEaseCurveEditor::UpdateCurveToolTip(const FGeometry& InMyGeometry, const F
 	{
 		ToolTipIndex = 2;
 	}
-	else if (HitTestCurves(InMyGeometry, InMouseEvent))
+	else if (bDrawsEase && HitTestCurves(InMyGeometry, InMouseEvent))
 	{
 		ToolTipIndex = 0;
 	}

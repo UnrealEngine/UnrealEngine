@@ -64,6 +64,16 @@ bool FEaseCurveTangents::IsNearlyEqual(const FEaseCurveTangents& InOther, const 
 		&& FMath::IsNearlyEqual(EndWeight, InOther.EndWeight, InErrorTolerance);
 }
 
+bool FEaseCurveTangents::IsFinite(const double InValue)
+{
+	return FMath::IsFinite(InValue) && FMath::Abs(InValue) <= static_cast<double>(TNumericLimits<float>::Max());
+}
+
+bool FEaseCurveTangents::IsFinite() const
+{
+	return IsFinite(Start) && IsFinite(StartWeight) && IsFinite(End) && IsFinite(EndWeight);
+}
+
 FText FEaseCurveTangents::ToDisplayText() const
 {
 	const FNumberFormattingOptions NumberFormat = DefaultNumberFormattingOptions();

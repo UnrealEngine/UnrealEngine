@@ -5,6 +5,7 @@
 #include "EaseCurveStyle.h"
 #include "EaseCurveToolCommands.h"
 #include "EaseCurveToolExtender.h"
+#include "EaseCurveToolSubsystem.h"
 #include "ICurveEditorModule.h"
 #include "Menus/EaseCurveLibraryMenu.h"
 #include "ToolMenus.h"
@@ -12,6 +13,8 @@
 void FEaseCurveToolModule::StartupModule()
 {
 	using namespace UE::EaseCurveTool;
+
+	SubsystemToolsetRegistration.Emplace(UEaseCurveToolSubsystem::StaticClass());
 
 	FEaseCurveToolCommands::Register();
 
@@ -33,6 +36,8 @@ void FEaseCurveToolModule::ShutdownModule()
 	FEaseCurveToolExtender::Get().Shutdown();
 
 	FEaseCurveToolCommands::Unregister();
+
+	SubsystemToolsetRegistration.Reset();
 }
 
 void FEaseCurveToolModule::RegisterContentBrowserExtender()
