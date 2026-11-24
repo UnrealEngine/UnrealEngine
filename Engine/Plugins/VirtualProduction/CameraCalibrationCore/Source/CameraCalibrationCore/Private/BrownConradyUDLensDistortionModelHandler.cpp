@@ -18,6 +18,7 @@
 BEGIN_SHADER_PARAMETER_STRUCT(FBrownConradyUDDistortionParams, )
 	SHADER_PARAMETER(FVector2f, FocalLength)
 	SHADER_PARAMETER(FVector2f, ImageCenter)
+	SHADER_PARAMETER(FVector2f, DistortionOffset)
 	SHADER_PARAMETER(float, K1)
 	SHADER_PARAMETER(float, K2)
 	SHADER_PARAMETER(float, K3)
@@ -58,16 +59,34 @@ void UBrownConradyUDLensDistortionModelHandler::InitializeHandler()
 
 FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeDistortedUV(const FVector2D& InScreenUV) const
 {
+	// U-D: the polynomial maps undistorted to distorted coordinates.
+	// Undistorted coordinates are centred on 0.5 + DistortionOffset, distorted ones on PrincipalPoint + DistortionOffset.
+	const FVector2D DistortionOffset = CurrentState.ImageCenter.DistortionOffset;
+	const FVector2D UndistortedCenter = FVector2D(0.5f, 0.5f) + DistortionOffset;
+	const FVector2D DistortedCenter = CurrentState.ImageCenter.PrincipalPoint + DistortionOffset;
+
+	return ApplyDistortionPolynomial(InScreenUV, UndistortedCenter, DistortedCenter);
+}
+
+FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& DistortedUV) const
+{
+	const FVector2D DistortionOffset = CurrentState.ImageCenter.DistortionOffset;
+	const FVector2D UndistortedCenter = FVector2D(0.5f, 0.5f) + DistortionOffset;
+	const FVector2D DistortedCenter = CurrentState.ImageCenter.PrincipalPoint + DistortionOffset;
+
+	return InvertDistortionPolynomial(DistortedUV, DistortedCenter, UndistortedCenter);
+}
+
+FVector2D UBrownConradyUDLensDistortionModelHandler::ApplyDistortionPolynomial(const FVector2D& InUV, const FVector2D& InputCenter, const FVector2D& OutputCenter) const
+{
 	const FVector2D FxFy = CurrentState.FocalLengthInfo.FxFy;
-	const FVector2D CxCy = CurrentState.ImageCenter.PrincipalPoint;
 
 	if (FMath::IsNearlyZero(FxFy.X) || FMath::IsNearlyZero(FxFy.Y))
 	{
-		return InScreenUV;
+		return InUV;
 	}
 
-	// @todo distortion offset to replace the 0.5 below
-	FVector2D X = (InScreenUV - FVector2D(0.5f, 0.5f)) / FxFy; // normalized coords (undistorted)
+	FVector2D X = (InUV - InputCenter) / FxFy; // normalized coords
 
 	const float R2 = X.X * X.X + X.Y * X.Y;
 	const float R4 = R2 * R2;
@@ -92,20 +111,19 @@ FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeDistortedUV(const FV
 
 	X = X * Radial + Tangential;
 
-	return X * FxFy + CxCy; // distorted UV
+	return X * FxFy + OutputCenter;
 }
 
-FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeUndistortedUV(const FVector2D& DistortedUV) const
+FVector2D UBrownConradyUDLensDistortionModelHandler::InvertDistortionPolynomial(const FVector2D& InUV, const FVector2D& InputCenter, const FVector2D& OutputCenter) const
 {
 	const FVector2D FxFy = CurrentState.FocalLengthInfo.FxFy;
-	const FVector2D CxCy = CurrentState.ImageCenter.PrincipalPoint;
 
 	if (FMath::IsNearlyZero(FxFy.X) || FMath::IsNearlyZero(FxFy.Y))
 	{
-		return DistortedUV;
+		return InUV;
 	}
 
-	const FVector2D Pd = (DistortedUV - CxCy) / FxFy;
+	const FVector2D Pd = (InUV - InputCenter) / FxFy;
 
 	FVector2D P = Pd; // initial guess
 
@@ -139,8 +157,7 @@ FVector2D UBrownConradyUDLensDistortionModelHandler::ComputeUndistortedUV(const 
 		P = (Pd - Tangential) * InvRadial;
 	}
 
-	// @todo distortion offset to replace the 0.5 below
-	return P * FxFy + FVector2D(0.5f, 0.5f); // undistorted UV
+	return P * FxFy + OutputCenter;
 }
 
 void UBrownConradyUDLensDistortionModelHandler::InitDistortionMaterials()
@@ -186,6 +203,9 @@ void UBrownConradyUDLensDistortionModelHandler::UpdateMaterialParameters()
 		MID->SetScalarParameterValue("cx", CurrentState.ImageCenter.PrincipalPoint.X);
 		MID->SetScalarParameterValue("cy", CurrentState.ImageCenter.PrincipalPoint.Y);
 
+		MID->SetScalarParameterValue("dcx", CurrentState.ImageCenter.DistortionOffset.X);
+		MID->SetScalarParameterValue("dcy", CurrentState.ImageCenter.DistortionOffset.Y);
+
 		MID->SetScalarParameterValue("fx", CurrentState.FocalLengthInfo.FxFy.X);
 		MID->SetScalarParameterValue("fy", CurrentState.FocalLengthInfo.FxFy.Y);
 	};
@@ -228,6 +248,7 @@ void UBrownConradyUDLensDistortionModelHandler::ExecuteDistortionShader(FRDGBuil
 	// Setup Brown-Conrady U-D distortion parameters
 
 	ShaderParams->BrownConradyUDDistortionParams.ImageCenter = FVector2f(InCurrentState.ImageCenter.PrincipalPoint);
+	ShaderParams->BrownConradyUDDistortionParams.DistortionOffset = FVector2f(InCurrentState.ImageCenter.DistortionOffset);
 	ShaderParams->BrownConradyUDDistortionParams.FocalLength = FVector2f(InCurrentState.FocalLengthInfo.FxFy);
 	ShaderParams->bIsUD = (GetClass() == UBrownConradyUDLensDistortionModelHandler::StaticClass());
 	

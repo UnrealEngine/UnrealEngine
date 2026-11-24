@@ -62,7 +62,8 @@ private:
 
 	void InitializePropertyHandlers();
 
-	bool AreChannelKeyCountEqual() const;
+	void CacheChannelKeyTimes();
+	bool AreChannelKeyTimesEqual() const;
 	bool CacheIsSectionUsable() const;
 	void GetFirstTimeArray(TArrayView<const FFrameNumber>& OutKeyTimes) const;
 
@@ -78,6 +79,9 @@ public:
 	TArray<FLiveLinkSubSectionData> SubSectionsData;
 
 	bool bMustDoInterpolation;
+
+	/** Sorted union of retained key times, used when channels cannot share key indices. */
+	TArray<FFrameNumber> InterpolatedKeyTimes;
 
 	bool bIsSectionUsable;
 
