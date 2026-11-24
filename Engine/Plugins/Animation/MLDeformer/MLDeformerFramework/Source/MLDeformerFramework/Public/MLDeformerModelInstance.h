@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "MLDeformerModule.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "RenderCommandFence.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "MLDeformerModelInstance.generated.h"
@@ -13,6 +14,7 @@
 
 class UMLDeformerModel;
 class USkeletalMeshComponent;
+class USkinnedAsset;
 class UMLDeformerComponent;
 
 DECLARE_STATS_GROUP(TEXT("MLDeformer"), STATGROUP_MLDeformer, STATCAT_Advanced);
@@ -240,8 +242,34 @@ protected:
 
 	/**
 	 * Updates the bone transforms array.
+	 * This first rebuilds the bone mapping table when the base (leader) component's skinned asset changed since the table was built.
 	 */
 	UE_API void UpdateBoneTransforms();
+
+	/**
+	 * Build the table that maps each bone of the ML Deformer asset to a bone index inside the base component of GetBoneMappingSourceComponent().
+	 * That is the component bone transforms are read from, which is a debug actor's component while editor debugging.
+	 * The base component is the leader pose component when one is set, otherwise it is that skeletal mesh component itself.
+	 * This also resizes the training bone transforms array and remembers which skinned asset the table was built for.
+	 * Each training bone transform starts at the reference pose of the deformed mesh, so bones that are missing on the base component
+	 * feed a neutral pose instead of uninitialized or stale data. A warning is logged for every missing bone.
+	 */
+	UE_API void UpdateBoneMapping();
+
+	/**
+	 * Rebuild the bone mapping table when the skinned asset of the base component of GetBoneMappingSourceComponent() differs from the one used to build it.
+	 * This handles a leader pose component that gets assigned or changed after Init, such as by a Blueprint construction script
+	 * in editor worlds, which runs after the ML Deformer component got activated.
+	 */
+	UE_API void UpdateBoneMappingIfNeeded();
+
+	/**
+	 * Get the skeletal mesh component that bone transforms are read from, and that the bone mapping table is built against.
+	 * This is GetFinalSkeletalMeshComponent() when this instance belongs to an ML Deformer component, so a debug actor's component is used
+	 * while editor debugging. Instances without an ML Deformer component outer, such as those created by training models, use their own component.
+	 * @return The source skeletal mesh component, or a nullptr when none is set.
+	 */
+	UE_API USkeletalMeshComponent* GetBoneMappingSourceComponent() const;
 
 
 protected:
@@ -264,6 +292,9 @@ protected:
 
 	/** Maps the ML deformer asset bone index to a skeletal mesh component bone index. */
 	TArray<int32> AssetBonesToSkelMeshMappings;
+
+	/** The skinned asset of the base component that AssetBonesToSkelMeshMappings was built for. */
+	TWeakObjectPtr<const USkinnedAsset> MappedBaseSkinnedAsset;
 
 	/** The compatibility error text, in case bIsCompatible is false. */
 	FString ErrorText;
