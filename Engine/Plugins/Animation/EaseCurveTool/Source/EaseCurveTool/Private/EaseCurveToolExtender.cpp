@@ -273,6 +273,29 @@ TSharedPtr<FEaseCurveTool> FEaseCurveToolExtender::FindToolInstanceByCurveEditor
 	return nullptr;
 }
 
+TArray<TSharedPtr<FEaseCurveTool>> FEaseCurveToolExtender::FindToolInstancesBySequence(const UMovieSceneSequence& InSequence)
+{
+	// Only a Sequencer focused on the sequence qualifies. One that has it as its root but is focused on a subsequence would
+	// hand over that subsequence's keys, which a caller naming the root did not ask for.
+	TArray<TSharedPtr<FEaseCurveTool>> FocusedTools;
+
+	for (const TPair<FName, FEaseCurveToolEntry>& EntryPair : Get().ToolEntries)
+	{
+		const TSharedPtr<ISequencer> Sequencer = EntryPair.Value.WeakSequencer.Pin();
+		if (!Sequencer.IsValid())
+		{
+			continue;
+		}
+
+		if (Sequencer->GetFocusedMovieSceneSequence() == &InSequence)
+		{
+			FocusedTools.Add(EntryPair.Value.Tool);
+		}
+	}
+
+	return FocusedTools;
+}
+
 void FEaseCurveToolExtender::AddSidebarExtension(FEaseCurveToolEntry& InEntry)
 {
 	InEntry.SidebarExtender = MakeShared<FExtender>();

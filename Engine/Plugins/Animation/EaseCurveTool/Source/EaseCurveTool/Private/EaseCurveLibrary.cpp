@@ -372,4 +372,14 @@ void UEaseCurveLibrary::Sort()
 		});
 }
 
+#if WITH_EDITOR
+void UEaseCurveLibrary::PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(InPropertyChangedEvent);
+
+	// A write through the details panel or a script property set reaches none of the mutators above, so the widgets are told here
+	PresetChangedDelegate.Broadcast();
+}
+#endif
+
 #undef LOCTEXT_NAMESPACE
