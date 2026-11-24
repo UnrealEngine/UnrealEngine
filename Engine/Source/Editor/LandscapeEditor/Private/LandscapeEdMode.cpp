@@ -374,10 +374,11 @@ void FEdModeLandscape::BindToTargetLandscapeDelegates()
 			Landscape->OnBlueprintBrushChangedDelegate().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
 		}
 
-		// The edit layer rows are generated per layer index, so they have to be regenerated when the edit layer stack changes
+		// The edit layer rows are generated per layer index, so they have to be regenerated when the edit layer stack changes,
+		// and so does the target list, each of whose entries stores the selected edit layer index it was built for
 		if (!Landscape->OnEditLayersChanged().IsBoundToObject(this))
 		{
-			Landscape->OnEditLayersChanged().AddRaw(this, &FEdModeLandscape::RefreshDetailPanel);
+			Landscape->OnEditLayersChanged().AddRaw(this, &FEdModeLandscape::OnEditLayersChanged);
 		}
 
 		// The panel's own handlers call UpdateTargetList after changing the target layers, a script has no other way to
@@ -386,6 +387,13 @@ void FEdModeLandscape::BindToTargetLandscapeDelegates()
 			Landscape->OnTargetLayersChanged().AddRaw(this, &FEdModeLandscape::UpdateTargetList, /*bRegenerateThumbnails = */false);
 		}
 	}
+}
+
+void FEdModeLandscape::OnEditLayersChanged()
+{
+	// Before the panel refresh: the panel reads the target list
+	UpdateTargetList();
+	RefreshDetailPanel();
 }
 
 void FEdModeLandscape::UnbindFromTargetLandscapeDelegates()
@@ -4280,6 +4288,8 @@ void FEdModeLandscape::SetSelectedEditLayer(int32 InLayerIndex)
 		Landscape->SetSelectedEditLayerIndex(InLayerIndex);
 	}
 
+	// The target list entries store the selected edit layer index, so a script selecting an edit layer needs the same rebuild as the panel
+	UpdateTargetList();
 	RefreshDetailPanel();
 	RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_Client_Editing);
 }
