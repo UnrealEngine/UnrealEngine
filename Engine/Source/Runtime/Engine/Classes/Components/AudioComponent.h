@@ -726,9 +726,27 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetHighPassFilterFrequency(float InHighPassFilterFrequency);
 
-	/** Sets whether or not to output the audio to bus only. */
+	/**
+	 * Sets whether or not to output the audio to bus only. False doesn't remove the override: it forces the base submix
+	 * and submix sends on, whatever the sound has. Before Play, it's kept for the next Play, like the sends.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetOutputToBusOnly(bool bInOutputToBusOnly);
+
+	/** The SetOutputToBusOnly value waiting for the next Play, if any. Unset while playing, as Play hands it to the sound. */
+	TOptional<bool> GetPendingOutputToBusOnly() const
+	{
+		return PendingOutputToBusOnly;
+	}
+
+	/** Whether a SetOutputToBusOnly(true) is waiting for the next Play. It forces bus sends on, and a later false doesn't undo that. */
+	bool HasPendingBusSendsForcedOn() const
+	{
+		return bPendingBusSendsForcedOn;
+	}
+
+	/** Replaces OutSends with the bus sends of BusSendType waiting for the next Play, leaving out any whose bus has since been destroyed. */
+	ENGINE_API void GetPendingBusSends(EBusSendType BusSendType, TArray<FSoundSourceBusSendInfo>& OutSends) const;
 
 	/** Queries if the sound wave playing in this audio component has baked FFT data (USoundWave::bEnableBakedFFTAnalysis), returns FALSE if none found. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
@@ -993,9 +1011,16 @@ private:
 	{
 		EBusSendType BusSendType = EBusSendType::PreEffect;
 		FSoundSourceBusSendInfo BusSendInfo;
+
+		/** Weak copies of the buses in BusSendInfo, so a bus destroyed before the next Play can be detected instead of used. */
+		TWeakObjectPtr<USoundSourceBus> WeakSoundSourceBus;
+		TWeakObjectPtr<UAudioBus> WeakAudioBus;
 	};
 
 	TArray<FPendingSourceBusSendInfo> PendingBusSends;
+
+	TOptional<bool> PendingOutputToBusOnly;
+	bool bPendingBusSendsForcedOn = false;
 
 protected:
 

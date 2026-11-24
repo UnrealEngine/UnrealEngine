@@ -2,25 +2,32 @@
 
 #include "AudioRuntimeStateSubsystem.h"
 
+#include "ActiveSound.h"
+#include "Audio.h"
 #include "Audio/AudioDebug.h"
 #include "AudioBusSubsystem.h"
 #include "AudioDevice.h"
 #include "AudioDeviceManager.h"
 #include "AudioEditorScriptingUtils.h"
+#include "AudioEffect.h"
 #include "AudioMixerDevice.h"
 #include "AudioMixerSubmix.h"
+#include "Components/AudioComponent.h"
 #include "CoreGlobals.h"
+#include "Curves/CurveFloat.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Math/UnrealMathUtility.h"
+#include "Sound/AudioBus.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundCue.h"
 #include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundSourceBus.h"
 #include "Sound/SoundSubmix.h"
 #include "Sound/SoundWave.h"
 
@@ -243,6 +250,10 @@ TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(co
 		return ActiveSoundMixes;
 	}
 
+	// The effects manager only picks its EQ mix from these, so it's always one of them.
+	const FAudioEffectsManager* Effects = AudioDevice->GetEffects();
+	const USoundMix* EQSoundMix = Effects ? Effects->GetCurrentEQMix() : nullptr;
+
 	for (const TPair<USoundMix*, FSoundMixState>& Pair : AudioDevice->GetSoundMixModifiers())
 	{
 		FAudioActiveSoundMix& ActiveSoundMix = ActiveSoundMixes.AddDefaulted_GetRef();
@@ -251,6 +262,7 @@ TArray<FAudioActiveSoundMix> UAudioRuntimeStateSubsystem::GetActiveSoundMixes(co
 		ActiveSoundMix.PushCount = static_cast<int32>(Pair.Value.ActiveRefCount);
 		ActiveSoundMix.PassivePushCount = static_cast<int32>(Pair.Value.PassiveRefCount);
 		ActiveSoundMix.FadeAmount = Pair.Value.InterpValue;
+		ActiveSoundMix.bIsCurrentEQMix = (Pair.Key == EQSoundMix);
 	}
 
 	// UEFN hides engine and game content, so don't name mixes the user couldn't open.
@@ -296,7 +308,6 @@ FAudioSoundMixClassOverride UAudioRuntimeStateSubsystem::GetSoundMixClassOverrid
 		return ClassOverride;
 	}
 
-	// Only Find with the caller's pointers: the map's own keys may belong to objects garbage collected since.
 	const FSoundMixClassOverrideMap* OverrideMap = AudioDevice->GetSoundMixClassEffectOverrides().Find(SoundMix);
 	const FSoundMixClassOverride* Override = OverrideMap ? OverrideMap->Find(SoundClass) : nullptr;
 
@@ -862,4 +873,217 @@ void UAudioRuntimeStateSubsystem::SetRealTimeAudioVolume(float Volume)
 	{
 		Editor->SetRealTimeAudioVolume(Volume);
 	}
+}
+
+FAudioComponentBusRouting UAudioRuntimeStateSubsystem::GetAudioComponentBusRouting(const UAudioComponent* AudioComponent) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioComponentBusRouting BusRouting;
+
+	const TCHAR* FunctionName = TEXT("GetAudioComponentBusRouting");
+	if (!AudioComponent)
+	{
+		RaiseError(FunctionName, TEXT("AudioComponent must not be None"));
+		return BusRouting;
+	}
+
+	// Off the game thread the active-sound command below would be deferred past this function's return.
+	if (!IsInGameThread())
+	{
+		RaiseError(FunctionName, TEXT("must be called on the game thread"));
+		return BusRouting;
+	}
+
+	if (!FindAudioDevice(FunctionName, AudioComponent))
+	{
+		return BusRouting;
+	}
+
+	TArray<FSoundSourceBusSendInfo>* const BusSendsByType[] = { &BusRouting.PreEffectBusSends, &BusRouting.PostEffectBusSends, &BusRouting.PostAttenuationBusSends };
+	static_assert(UE_ARRAY_COUNT(BusSendsByType) == static_cast<int32>(EBusSendType::Count));
+
+	if (AudioComponent->IsPlaying())
+	{
+		FAudioDevice* ComponentAudioDevice = AudioComponent->GetAudioDevice();
+		if (!ComponentAudioDevice)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is playing but has no audio device"), *ToDisplayPath(AudioComponent)));
+			return BusRouting;
+		}
+
+		// With no audio thread the command runs here and now. Of several sounds playing at once, report one.
+		bool bFoundActiveSound = false;
+		ComponentAudioDevice->SendCommandToActiveSounds(AudioComponent->GetAudioComponentID(), [&BusRouting, &BusSendsByType, &bFoundActiveSound](FActiveSound& ActiveSound)
+		{
+			if (bFoundActiveSound)
+			{
+				return;
+			}
+			bFoundActiveSound = true;
+
+			for (int32 TypeIndex = 0; TypeIndex < static_cast<int32>(EBusSendType::Count); ++TypeIndex)
+			{
+				ActiveSound.GetBusSends(static_cast<EBusSendType>(TypeIndex), *BusSendsByType[TypeIndex]);
+			}
+
+			// Only set_output_to_bus_only sets these overrides.
+			BusRouting.bOutputToBusOnlyOverridden = ActiveSound.bHasActiveMainSubmixOutputOverride;
+			BusRouting.bOutputToBusOnly = ActiveSound.bHasActiveMainSubmixOutputOverride && !ActiveSound.bEnableMainSubmixOutputOverride;
+			BusRouting.bBusSendsForcedOn = ActiveSound.bHasActiveBusSendRoutingOverride && ActiveSound.bEnableBusSendRoutingOverride;
+		});
+
+		if (!bFoundActiveSound)
+		{
+			RaiseError(FunctionName, FString::Printf(TEXT("'%s' is playing but its sound hasn't reached the audio device"), *ToDisplayPath(AudioComponent)));
+			return FAudioComponentBusRouting();
+		}
+	}
+	else
+	{
+		for (int32 TypeIndex = 0; TypeIndex < static_cast<int32>(EBusSendType::Count); ++TypeIndex)
+		{
+			const EBusSendType BusSendType = static_cast<EBusSendType>(TypeIndex);
+			TArray<FSoundSourceBusSendInfo>& BusSends = *BusSendsByType[TypeIndex];
+			if (AudioComponent->Sound)
+			{
+				AudioComponent->Sound->GetSoundSourceBusSends(BusSendType, BusSends);
+			}
+
+			// Duplicates the merge in FActiveSound::GetBusSends, which runs once Play hands the pending sends over.
+			// If that merge changes, change this to match or the pre-Play read-back will disagree with the live one.
+			TArray<FSoundSourceBusSendInfo> PendingBusSends;
+			AudioComponent->GetPendingBusSends(BusSendType, PendingBusSends);
+			for (const FSoundSourceBusSendInfo& PendingSend : PendingBusSends)
+			{
+				FSoundSourceBusSendInfo* ExistingSend = BusSends.FindByPredicate([&PendingSend](const FSoundSourceBusSendInfo& Send)
+				{
+					return (Send.SoundSourceBus && Send.SoundSourceBus == PendingSend.SoundSourceBus) || (Send.AudioBus && Send.AudioBus == PendingSend.AudioBus);
+				});
+
+				if (ExistingSend)
+				{
+					ExistingSend->SendLevel = PendingSend.SendLevel;
+					ExistingSend->bEnableLPFCutoff = PendingSend.bEnableLPFCutoff;
+					ExistingSend->LPFCutoff = PendingSend.LPFCutoff;
+					ExistingSend->bEnableHPFCutoff = PendingSend.bEnableHPFCutoff;
+					ExistingSend->HPFCutoff = PendingSend.HPFCutoff;
+				}
+				else
+				{
+					BusSends.Add(PendingSend);
+				}
+			}
+		}
+
+		const TOptional<bool> PendingOutputToBusOnly = AudioComponent->GetPendingOutputToBusOnly();
+		BusRouting.bOutputToBusOnlyOverridden = PendingOutputToBusOnly.IsSet();
+		BusRouting.bOutputToBusOnly = PendingOutputToBusOnly.Get(false);
+		BusRouting.bBusSendsForcedOn = AudioComponent->HasPendingBusSendsForcedOn();
+	}
+
+	// UEFN hides engine and game content, so don't name buses or curves the user couldn't open.
+	for (TArray<FSoundSourceBusSendInfo>* BusSends : BusSendsByType)
+	{
+		BusSends->RemoveAll([](const FSoundSourceBusSendInfo& Send)
+		{
+			return (Send.SoundSourceBus && !CanReadAsset(Send.SoundSourceBus)) || (Send.AudioBus && !CanReadAsset(Send.AudioBus));
+		});
+		for (FSoundSourceBusSendInfo& Send : *BusSends)
+		{
+			if (Send.CustomSendLevelCurve.ExternalCurve && !CanReadAsset(Send.CustomSendLevelCurve.ExternalCurve))
+			{
+				Send.CustomSendLevelCurve.ExternalCurve = nullptr;
+			}
+		}
+	}
+
+	return BusRouting;
+}
+
+FAudioSubmixAnalysisState UAudioRuntimeStateSubsystem::GetSubmixAnalysisState(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixAnalysisState AnalysisState;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixAnalysisState");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return AnalysisState;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return AnalysisState;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return AnalysisState;
+	}
+
+	// Starting and stopping run on the audio thread, which FindAudioDevice made sure is this one.
+	Audio::FMixerSubmixPtr MixerSubmix = static_cast<Audio::FMixerDevice*>(AudioDevice)->GetSubmixInstance(Submix).Pin();
+	if (!MixerSubmix.IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return AnalysisState;
+	}
+
+	AnalysisState.bIsEnvelopeFollowing = MixerSubmix->IsEnvelopeFollowing();
+	AnalysisState.bIsSpectrumAnalyzing = MixerSubmix->IsSpectrumAnalyzing();
+	if (AnalysisState.bIsSpectrumAnalyzing)
+	{
+		const FSoundSpectrumAnalyzerSettings& Settings = MixerSubmix->GetSpectrumAnalyzerSettings();
+		AnalysisState.FFTSize = Settings.FFTSize;
+		AnalysisState.InterpolationMethod = Settings.InterpolationMethod;
+		AnalysisState.WindowType = Settings.WindowType;
+		AnalysisState.HopSize = Settings.HopSize;
+		AnalysisState.SpectrumType = Settings.SpectrumType;
+	}
+	return AnalysisState;
+}
+
+FAudioSubmixLevels UAudioRuntimeStateSubsystem::GetSubmixLevels(const UObject* WorldContextObject, USoundSubmix* Submix) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+	using namespace UE::Audio::EditorScripting;
+
+	FAudioSubmixLevels SubmixLevels;
+
+	const TCHAR* FunctionName = TEXT("GetSubmixLevels");
+	if (!Submix)
+	{
+		RaiseError(FunctionName, TEXT("Submix must not be None"));
+		return SubmixLevels;
+	}
+
+	if (!CheckCanReadAsset(FunctionName, Submix))
+	{
+		return SubmixLevels;
+	}
+
+	FAudioDevice* AudioDevice = FindAudioDevice(FunctionName, WorldContextObject);
+	if (!AudioDevice)
+	{
+		return SubmixLevels;
+	}
+
+	Audio::FMixerDevice* MixerDevice = static_cast<Audio::FMixerDevice*>(AudioDevice);
+	if (!MixerDevice->GetSubmixInstance(Submix).IsValid())
+	{
+		RaiseError(FunctionName, FString::Printf(TEXT("the audio device doesn't know '%s' yet; load or edit it first"), *ToDisplayPath(Submix)));
+		return SubmixLevels;
+	}
+
+	const FSoundSubmixRequestedLevels RequestedLevels = Submix->GetRequestedLevels(AudioDevice->DeviceID);
+	SubmixLevels.OutputVolume = RequestedLevels.OutputVolume;
+	SubmixLevels.WetLevel = RequestedLevels.WetLevel;
+	SubmixLevels.DryLevel = RequestedLevels.DryLevel;
+	return SubmixLevels;
 }

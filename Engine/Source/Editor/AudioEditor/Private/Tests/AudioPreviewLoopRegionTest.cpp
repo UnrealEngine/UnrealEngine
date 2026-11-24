@@ -42,7 +42,7 @@ BEGIN_DEFINE_SPEC(
 		FScopedScriptExceptionCapture Capture;
 		FScopedScriptExceptionCapture::CallWithinScriptContext(MoveTemp(Call));
 		const FString Raised = Capture.GetCapturedMessage();
-		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *Expected), Raised.Contains(Expected));
+		TestTrue(FString::Printf(TEXT("Raised the expected script error (got '%s')"), *Raised), Raised.Contains(Expected));
 	}
 
 END_DEFINE_SPEC(FAudioPreviewLoopRegionSpec)

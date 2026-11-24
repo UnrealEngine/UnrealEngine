@@ -18,6 +18,7 @@
 #include "Layout/Margin.h"
 #include "Misc/AssertionMacros.h"
 #include "Misc/Attribute.h"
+#include "ScopedTransaction.h"
 #include "SlotBase.h"
 #include "Sound/SoundSubmix.h"
 #include "SoundSubmixDefaultColorPalette.h"
@@ -231,6 +232,36 @@ FText USoundSubmixGraphNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
 	else
 	{
 		return Super::GetNodeTitle(TitleType);
+	}
+}
+
+void USoundSubmixGraphNode::OnUpdateCommentText(const FString& InNewComment)
+{
+	if (NodeComment.Equals(InNewComment))
+	{
+		return;
+	}
+
+	const FScopedTransaction Transaction(LOCTEXT("SoundSubmixGraphNode_CommentCommitted", "Comment Changed"));
+	Modify();
+	NodeComment = InNewComment;
+	bCommentBubbleVisible = !InNewComment.IsEmpty();
+
+	// Persist the comment on the submix asset; the graph is transient and rebuilt on every editor open
+	if (SoundSubmix)
+	{
+		SoundSubmix->Modify();
+		SoundSubmix->Comment = InNewComment;
+		SoundSubmix->bCommentBubbleVisible = bCommentBubbleVisible;
+	}
+}
+
+void USoundSubmixGraphNode::OnCommentBubbleToggled(bool bInCommentBubbleVisible)
+{
+	if (SoundSubmix)
+	{
+		SoundSubmix->Modify();
+		SoundSubmix->bCommentBubbleVisible = bInCommentBubbleVisible;
 	}
 }
 

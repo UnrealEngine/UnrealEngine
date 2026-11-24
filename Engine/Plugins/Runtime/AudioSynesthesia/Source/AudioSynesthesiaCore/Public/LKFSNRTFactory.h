@@ -114,6 +114,9 @@ namespace Audio
 
 		/** Duration of audio analyzed for short term loudness. */
 		float ShortTermLoudnessDuration = DefaultShortTermLoudnessDuration;
+
+		/** Weight of each channel (see FMultichannelLoudnessAnalyzer::SetChannelWeights). Empty uses the mixer's channel order. */
+		TArray<float> ChannelWeights;
 	};
 
 

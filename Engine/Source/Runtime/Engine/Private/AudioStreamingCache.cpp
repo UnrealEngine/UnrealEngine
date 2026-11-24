@@ -174,6 +174,16 @@ FAutoConsoleVariableRef CVarEnableExhaustiveCacheSearches(
 	TEXT("0: Rely on chunk offset. 1: Search using linear search"),
 	ECVF_Default);
 
+#if WITH_EDITORONLY_DATA
+static bool bDeterministicRunChunkLoadsOnWaitingThreadCVar = true;
+FAutoConsoleVariableRef CVarDeterministicRunChunkLoadsOnWaitingThread(
+	TEXT("au.Deterministic.RunChunkLoadsOnWaitingThread"),
+	bDeterministicRunChunkLoadsOnWaitingThreadCVar,
+	TEXT("When true, a chunk load that a Deterministic device waits for (see au.Deterministic.BlockForChunkLoads) runs its DDC read on the waiting thread if no worker has started it yet, so the wait doesn't depend on a free GThreadPool worker.\n")
+	TEXT("When false, the read stays queued on GThreadPool, as for other blocking requests. Editor only."),
+	ECVF_Default);
+#endif // WITH_EDITORONLY_DATA
+
 static FAutoConsoleCommand GFlushAudioCacheCommand(
 	TEXT("au.streamcaching.FlushAudioCache"),
 	TEXT("This will flush any non retained audio from the cache when Stream Caching is enabled."),
@@ -349,7 +359,10 @@ void FAudioChunkCache::FCacheElement::WaitForAsyncLoadCompletion(bool bCancel)
 			DDCTask->Cancel();
 		}
 
-		DDCTask->EnsureCompletion(false);
+		// A scoped wait holds CacheMutationCriticalSection. If the read is still queued and every GThreadPool
+		// worker is blocked on that lock, no worker would ever start it.
+		const bool bRunOnThisThreadIfNotStarted = bDeterministicRunChunkLoadsOnWaitingThreadCVar && Audio::FScopedBlockForChunkLoads::IsBlockingOnThisThread();
+		DDCTask->EnsureCompletion(bRunOnThisThreadIfNotStarted);
 	}
 #endif
 

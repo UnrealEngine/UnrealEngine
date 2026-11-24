@@ -5,11 +5,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "Audio.h"
+#include "Audio/AudioSpeakers.h"
 #include "AudioEditorModule.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "Containers/ArrayView.h"
 #include "Editor.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/ScopedCVar.h"
 #include "ObjectTools.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -32,8 +35,8 @@ BEGIN_DEFINE_SPEC(
 	USoundWave* Source = nullptr;
 	TArray<TWeakObjectPtr<USoundWave>> Created;
 
-	// One second of mono sine with a trim to the first half.
-	void InitSource()
+	// One second of a 440 Hz sine at half scale.
+	static TArray<int16> MakeSineSamples()
 	{
 		TArray<int16> Samples;
 		Samples.SetNumUninitialized(SampleRate);
@@ -41,6 +44,47 @@ BEGIN_DEFINE_SPEC(
 		{
 			Samples[Index] = static_cast<int16>(16384.f * FMath::Sin(UE_TWO_PI * 440.f * Index / SampleRate));
 		}
+		return Samples;
+	}
+
+	// Quad as the importer stores it: one mono WAV per slot (FL, FR, LS, RS). Only the ToneChannels have the sine.
+	static USoundWave* MakeQuadWave(TConstArrayView<int32> ToneChannels)
+	{
+		static constexpr EAudioSpeakers QuadSpeakers[] = { SPEAKER_FrontLeft, SPEAKER_FrontRight, SPEAKER_LeftSurround, SPEAKER_RightSurround };
+		constexpr int32 NumQuadChannels = UE_ARRAY_COUNT(QuadSpeakers);
+
+		USoundWave* Wave = NewObject<USoundWave>();
+		Wave->ChannelOffsets.SetNumZeroed(SPEAKER_Count);
+		Wave->ChannelSizes.SetNumZeroed(SPEAKER_Count);
+
+		const TArray<int16> Sine = MakeSineSamples();
+		TArray<int16> Silence;
+		Silence.SetNumZeroed(Sine.Num());
+
+		TArray<uint8> StoredFiles;
+		for (int32 Channel = 0; Channel < NumQuadChannels; ++Channel)
+		{
+			const TArray<int16>& Samples = ToneChannels.Contains(Channel) ? Sine : Silence;
+			TArray<uint8> ChannelFile;
+			SerializeWaveFile(ChannelFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
+			Wave->ChannelOffsets[QuadSpeakers[Channel]] = StoredFiles.Num();
+			Wave->ChannelSizes[QuadSpeakers[Channel]] = ChannelFile.Num();
+			StoredFiles.Append(ChannelFile);
+		}
+
+		Wave->RawData.UpdatePayload(FSharedBuffer::Clone(StoredFiles.GetData(), StoredFiles.Num()));
+		Wave->SetImportedSampleRate(SampleRate);
+		Wave->SetSampleRate(SampleRate);
+		Wave->NumChannels = NumQuadChannels;
+		Wave->TotalSamples = Sine.Num() * NumQuadChannels;
+		Wave->Duration = 1.f;
+		return Wave;
+	}
+
+	// One second of mono sine with a trim to the first half.
+	void InitSource()
+	{
+		const TArray<int16> Samples = MakeSineSamples();
 
 		TArray<uint8> WaveFile;
 		SerializeWaveFile(WaveFile, reinterpret_cast<const uint8*>(Samples.GetData()), Samples.Num() * sizeof(int16), 1, SampleRate);
@@ -106,6 +150,22 @@ BEGIN_DEFINE_SPEC(
 	void ExpectRaisesContaining(const FString& Raised, const FString& ExpectedSubstring)
 	{
 		TestTrue(FString::Printf(TEXT("'%s' contains '%s'"), *Raised, *ExpectedSubstring), Raised.Contains(ExpectedSubstring));
+	}
+
+	int32 NumTransformationChanges = 0;
+	int32 NumDirtyingTransformationChanges = 0;
+
+	// Stands in for an open Waveform Editor, which binds each transformation's change delegate.
+	void ListenToTransformation(UWaveformTransformationBase& Transformation)
+	{
+		Transformation.OnTransformationChanged.BindLambda([this](bool bMarkDirty)
+		{
+			++NumTransformationChanges;
+			if (bMarkDirty)
+			{
+				++NumDirtyingTransformationChanges;
+			}
+		});
 	}
 
 END_DEFINE_SPEC(FWaveformEditorSubsystemSpec)
@@ -642,6 +702,83 @@ void FWaveformEditorSubsystemSpec::Define()
 		});
 	});
 
+	Describe(TEXT("Notifications"), [this]()
+	{
+		BeforeEach([this]()
+		{
+			NumTransformationChanges = 0;
+			NumDirtyingTransformationChanges = 0;
+		});
+
+		AfterEach([this]()
+		{
+			for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Source->Transformations)
+			{
+				if (Transformation)
+				{
+					Transformation->OnTransformationChanged.Unbind();
+				}
+			}
+		});
+
+		It(TEXT("tells a listener on an existing transformation about an edit that adds the markers transformation"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+			Subsystem->AddMarker(Source, TEXT("First"), 10);
+			TestEqual(TEXT("Changes"), NumTransformationChanges, 1);
+			TestEqual(TEXT("Changes marking dirty"), NumDirtyingTransformationChanges, 1);
+		});
+
+		It(TEXT("tells the listener about every kind of marker edit"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+
+			const int32 LoopId = Subsystem->AddLoopRegion(Source, TEXT("Loop"), 100, 4800);
+			TestEqual(TEXT("Changes after AddLoopRegion"), NumTransformationChanges, 1);
+
+			const int32 MarkerId = Subsystem->AddMarker(Source, TEXT("Marker"), 10);
+			TestEqual(TEXT("Changes after AddMarker"), NumTransformationChanges, 2);
+
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, MarkerId, TEXT("Moved"), 20));
+			TestEqual(TEXT("Changes after SetMarker"), NumTransformationChanges, 3);
+
+			TestTrue(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, LoopId, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			TestEqual(TEXT("Changes after SnapLoopRegionToZeroCrossing"), NumTransformationChanges, 4);
+
+			TestTrue(TEXT("RemoveMarker"), Subsystem->RemoveMarker(Source, MarkerId));
+			TestEqual(TEXT("Changes after RemoveMarker"), NumTransformationChanges, 5);
+
+			TestEqual(TEXT("Changes marking dirty"), NumDirtyingTransformationChanges, 5);
+		});
+
+		It(TEXT("tells the listener once when every transformation is listened to"), [this]()
+		{
+			const int32 Id = Subsystem->AddMarker(Source, TEXT("Marker"), 10);
+			for (const TObjectPtr<UWaveformTransformationBase>& Transformation : Source->Transformations)
+			{
+				ListenToTransformation(*Transformation);
+			}
+			TestEqual(TEXT("Listened transformations"), Source->Transformations.Num(), 2);
+
+			TestTrue(TEXT("SetMarker"), Subsystem->SetMarker(Source, Id, TEXT("Moved"), 20));
+			TestEqual(TEXT("Changes"), NumTransformationChanges, 1);
+		});
+
+		It(TEXT("doesn't tell the listener about edits that change nothing"), [this]()
+		{
+			ListenToTransformation(*Source->Transformations[0]);
+
+			CaptureRaised([this]() { Subsystem->SetMarker(Source, 42, TEXT("X"), 0); });
+			CaptureRaised([this]() { Subsystem->AddMarker(Source, TEXT("Late"), SampleRate); });
+			TestEqual(TEXT("Changes after failed edits"), NumTransformationChanges, 0);
+
+			const int32 Id = Subsystem->AddLoopRegion(Source, TEXT("Between crossings"), 60, 40);
+			NumTransformationChanges = 0;
+			TestFalse(TEXT("Snapped"), Subsystem->SnapLoopRegionToZeroCrossing(Source, Id, EWaveformLoopRegionEdge::Start, EWaveformZeroCrossingDirection::Later));
+			TestEqual(TEXT("Changes after a snap with no crossing"), NumTransformationChanges, 0);
+		});
+	});
+
 	Describe(TEXT("AnalyzeLoudness"), [this]()
 	{
 		// The source is a 440 Hz sine at half scale, so its peak is -6 dBFS and its loudness about -9.7 LUFS.
@@ -673,6 +810,71 @@ void FWaveformEditorSubsystemSpec::Define()
 			TestEqual(TEXT("Raised error"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
 			TestEqual(TEXT("Sample peak dB"), Source->SamplePeakDB, 0.f, 0.05f);
 			TestEqual(TEXT("LUFS gain over the untransformed wave"), Source->LUFS - UntransformedLUFS, 6.02f, 0.1f);
+		});
+
+		It(TEXT("weighs a quad wave's surround channels as surrounds"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// A surround weighs sqrt(2), +1.51 dB.
+			for (const int32 SurroundChannel : { 2, 3 })
+			{
+				USoundWave* Quad = MakeQuadWave({ SurroundChannel });
+				TestEqual(TEXT("Raised error"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
+				TestEqual(*FString::Printf(TEXT("LUFS of the sine on quad channel %d over the mono sine"), SurroundChannel), Quad->LUFS - MonoLUFS, 1.505f, 0.05f);
+			}
+		});
+
+		It(TEXT("weighs quad channels by the mixer's channel order with the source layout killswitch off"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// The third slot of the mixer's order is the center, which weighs 1.
+			USoundWave* Quad = MakeQuadWave({ 2 });
+			TestEqual(TEXT("Raised error for the quad wave"), CaptureRaised([this, Quad]() { Subsystem->AnalyzeLoudness(Quad); }), FString());
+			TestEqual(TEXT("LUFS of the sine on quad channel 2 over the mono sine"), Quad->LUFS - MonoLUFS, 0.f, 0.05f);
+		});
+
+		It(TEXT("measures an ambisonic wave on W alone, wherever the sound is"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), true);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// AmbiX keeps W, Y, Z, X in the quad slots. A sound straight ahead, to the left or overhead has the same signal
+			// in W and in X, Y or Z.
+			for (const int32 DirectionChannel : { 3, 1, 2 })
+			{
+				USoundWave* Ambisonic = MakeQuadWave({ 0, DirectionChannel });
+				Ambisonic->bIsAmbisonics = true;
+				TestEqual(TEXT("Raised error for the ambisonic wave"), CaptureRaised([this, Ambisonic]() { Subsystem->AnalyzeLoudness(Ambisonic); }), FString());
+				TestEqual(*FString::Printf(TEXT("LUFS of the sine on W and ambisonic channel %d over the mono sine"), DirectionChannel), Ambisonic->LUFS - MonoLUFS, 0.f, 0.05f);
+			}
+		});
+
+		It(TEXT("weighs an ambisonic wave's channels by the mixer's channel order with the source layout killswitch off"), [this]()
+		{
+			const FScopedCVar<bool> WeightBySourceLayout(TEXT("au.Loudness.WeightChannelsBySourceLayout"), false);
+
+			Source->Transformations.Reset();
+			TestEqual(TEXT("Raised error for the mono wave"), CaptureRaised([this]() { Subsystem->AnalyzeLoudness(Source); }), FString());
+			const float MonoLUFS = Source->LUFS;
+
+			// W and Y sit in the front left and front right slots, which weigh 1 each, +3.01 dB.
+			USoundWave* Ambisonic = MakeQuadWave({ 0, 1 });
+			Ambisonic->bIsAmbisonics = true;
+			TestEqual(TEXT("Raised error for the ambisonic wave"), CaptureRaised([this, Ambisonic]() { Subsystem->AnalyzeLoudness(Ambisonic); }), FString());
+			TestEqual(TEXT("LUFS of the sine on W and Y over the mono sine"), Ambisonic->LUFS - MonoLUFS, 3.01f, 0.05f);
 		});
 
 		It(TEXT("can be undone"), [this]()

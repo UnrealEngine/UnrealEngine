@@ -653,8 +653,11 @@ void UMetasoundEditorGraphMemberDefaultFloat::Initialize()
 	using namespace Metasound::Editor;
 	using namespace Metasound::Frontend;
 
+	// Transient builders are registered too, but FindOrBeginBuilding only accepts assets.
 	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
-	const FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound.GetOwningAsset());
+	IDocumentBuilderRegistry& Registry = IDocumentBuilderRegistry::GetChecked();
+	const FMetaSoundFrontendDocumentBuilder* ExistingBuilder = Registry.FindBuilder(MetaSound.GetOwningAsset());
+	const FMetaSoundFrontendDocumentBuilder& Builder = ExistingBuilder ? *ExistingBuilder : Registry.FindOrBeginBuilding(MetaSound.GetOwningAsset());
 	const bool bIsPreset = Builder.IsPreset();
 
 	// Set default input widget type from settings. Widgets do not apply to presets
@@ -824,8 +827,10 @@ void UMetasoundEditorGraphMemberDefaultFloat::PostEditChangeChainProperty(FPrope
 		}
 	}
 
-	// Only update member on non-interactive changes to avoid refreshing the details panel mid-update
-	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
+	// Only update member on non-interactive changes to avoid refreshing the details panel mid-update.
+	// Without an editor graph (asset never opened) there are no node widgets to refresh.
+	const bool bHasEditorGraph = Cast<UMetasoundEditorGraph>(FGraphBuilder::GetOutermostConstMetaSoundChecked(*this).GetGraph()) != nullptr;
+	if (PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive && bHasEditorGraph)
 	{
 		UMetasoundEditorGraphMember* Member = FindMember();
 		if (ensure(Member))

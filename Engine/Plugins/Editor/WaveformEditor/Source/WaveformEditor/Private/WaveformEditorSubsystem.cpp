@@ -143,6 +143,17 @@ namespace UE::WaveformEditorSubsystem::Private
 		FPropertyChangedEvent ChangedEvent(TransformationsProperty, EPropertyChangeType::ValueSet);
 		SoundWave.PostEditChangeProperty(ChangedEvent);
 		SoundWave.MarkPackageDirty();
+
+		// An open Waveform Editor refreshes its view and transport on this, as for its own edits. It binds every
+		// transformation it knows to the same handler, but not one this edit just added, so the first bound one is told.
+		const TObjectPtr<UWaveformTransformationBase>* ListenedTransformation = SoundWave.Transformations.FindByPredicate([](const TObjectPtr<UWaveformTransformationBase>& Transformation)
+		{
+			return Transformation && Transformation->OnTransformationChanged.IsBound();
+		});
+		if (ListenedTransformation)
+		{
+			(*ListenedTransformation)->OnTransformationChanged.Execute(true /* bMarkDirty */);
+		}
 	}
 
 	// Call inside Transaction. Raises and cancels Transaction if there's no such marker.
@@ -229,8 +240,8 @@ namespace UE::WaveformEditorSubsystem::Private
 	{
 		TArray<uint8> RawPCMData;
 		uint32 SampleRate = 0;
-		uint16 NumChannels = 0;
-		if (!SoundWave.GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels) || SampleRate == 0 || NumChannels == 0)
+		TArray<EAudioSpeakers> ChannelOrder;
+		if (!SoundWave.GetImportedSoundWaveData(RawPCMData, SampleRate, ChannelOrder) || SampleRate == 0 || ChannelOrder.IsEmpty())
 		{
 			return false;
 		}
@@ -242,7 +253,7 @@ namespace UE::WaveformEditorSubsystem::Private
 
 		::Audio::FWaveformTransformationWaveInfo TransformationInfo;
 		TransformationInfo.Audio = &Buffer;
-		TransformationInfo.NumChannels = NumChannels;
+		TransformationInfo.NumChannels = ChannelOrder.Num();
 		TransformationInfo.SampleRate = SampleRate;
 		for (const ::Audio::FTransformationPtr& Transformation : SoundWave.CreateTransformations())
 		{
@@ -255,7 +266,7 @@ namespace UE::WaveformEditorSubsystem::Private
 		}
 
 		const float SamplePeakDB = WaveformAudioAnalysis::GetPeakSampleValue(Buffer);
-		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels);
+		const float LUFS = WaveformAudioAnalysis::GetLUFS(Buffer, TransformationInfo.SampleRate, TransformationInfo.NumChannels, WaveformAnalysis::GetLoudnessChannelWeights(SoundWave, ChannelOrder));
 		SoundWave.SetLoudnessValues(LUFS, SamplePeakDB);
 
 		IAssetRegistry::GetChecked().AssetUpdateTags(&SoundWave, EAssetRegistryTagsCaller::FullUpdate);

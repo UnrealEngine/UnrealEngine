@@ -155,6 +155,7 @@ namespace Audio
 		AUDIOMIXER_API virtual FAudioPlatformSettings GetPlatformSettings() const override;
 		AUDIOMIXER_API virtual void RegisterSoundSubmix(USoundSubmixBase* SoundSubmix, bool bInit = true) override;
 		AUDIOMIXER_API virtual void UnregisterSoundSubmix(const USoundSubmixBase* SoundSubmix, const bool bReparentChildren) override;
+		AUDIOMIXER_API virtual bool IsSubmixRunning(const USoundSubmixBase* SoundSubmix) const override;
 
 		AUDIOMIXER_API virtual int32 GetNumActiveSources() const override;
 

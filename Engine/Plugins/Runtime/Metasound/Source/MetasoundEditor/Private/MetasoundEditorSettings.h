@@ -105,7 +105,7 @@ struct FMetasoundAnalyzerAnimationSettings
 	float WireScalarMax = 4.5f;
 };
 
-UCLASS(MinimalAPI, config=EditorPerProjectUserSettings)
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (PythonType))
 class UMetasoundEditorSettings : public UObject
 {
 	GENERATED_UCLASS_BODY()

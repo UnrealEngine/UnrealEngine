@@ -993,6 +993,17 @@ namespace UE::MetaSoundToolset::Private
 			}
 			Seen.Add(Spec.Name);
 
+			if (Spec.bIsConstructor)
+			{
+				const Metasound::Frontend::IDataTypeRegistryEntry* Entry = Metasound::Frontend::IDataTypeRegistry::Get().FindDataTypeRegistryEntry(Spec.DataType);
+				if (Entry && !Entry->GetDataTypeInfo().bIsConstructorType)
+				{
+					Errors.Add(FString::Printf(TEXT("%s: type %s cannot be a constructor %s."),
+						*Spec.Name.ToString(), *Spec.DataType.ToString(), *Kind));
+					continue;
+				}
+			}
+
 			FMetasoundFrontendLiteral Literal;
 			FString Error;
 			if (!Metasound::Editor::TryParseLiteralValue(Spec.Default, Spec.DataType, Literal, Error))
