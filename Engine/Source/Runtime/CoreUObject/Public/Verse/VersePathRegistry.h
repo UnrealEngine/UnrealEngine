@@ -15,6 +15,7 @@
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "Logging/LogMacros.h"
+#include "Misc/UEOps.h"
 #include "Misc/VersePath.h"
 #include "Templates/Function.h"
 #include "UObject/ObjectMacros.h"
@@ -36,6 +37,8 @@ namespace FVerseSubobjectPrefabAccessTests { class FVerseSubobjectPrefabAccessTe
 
 namespace UE::VersePathRegistry
 {
+UE_OPS_NAMESPACE_VISIBLE()
+
 class FRegistryBuilder;
 class UVersePathRegistryEditorOnlyData;
 
