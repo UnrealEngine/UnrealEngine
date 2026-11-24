@@ -135,5 +135,6 @@ struct FWidgetPurposeReferenceColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UE::Editor::DataStorage::RowHandle PurposeRowHandle;
+	UPROPERTY()
+	FTedsRowHandle PurposeRowHandle;
 };

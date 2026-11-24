@@ -14,6 +14,7 @@ struct FEditorDataStorageTableHandleColumn final : public FEditorDataStorageColu
 {
 	GENERATED_BODY()
 
+	UPROPERTY()
 	FTedsTableHandle Table;
 };
 

@@ -12,6 +12,10 @@
 
 #include "RowHandle.generated.h"
 
+class FOutputDevice;
+class FString;
+class UObject;
+
 /*
  * FTedsRowHandle is a strongly typed wrapper around UE::Editor::DataStorage::RowHandle and should only be used in cases where you need the extra info.
  * E.g for reflection/UHT or for template specializing something that needs to know the semantics of the row handle.
@@ -47,6 +51,16 @@ struct FTedsRowHandle
 	{
 		return GetTypeHash(Key.RowHandle);
 	}
+
+	/**
+	 * Writes the handle as its decimal number, so every text and JSON serializer writes a string such as "123" instead of
+	 * "(RowHandle=123)" or a JSON number, which can't hold every uint64.
+	 */
+	TYPEDELEMENTFRAMEWORK_API bool ExportTextItem(
+		FString& ValueStr, const FTedsRowHandle& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+
+	/** Reads a decimal number. Other text, such as "(RowHandle=123)", falls back to the reflected import. */
+	TYPEDELEMENTFRAMEWORK_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 };
 
 static_assert(sizeof(FTedsRowHandle) == sizeof(uint64), "FTedsRowHandle must stay the size of the uint64 it wraps");
@@ -67,6 +81,8 @@ struct TStructOpsTypeTraits<FTedsRowHandle> : public TStructOpsTypeTraitsBase2<F
 	{
 		WithZeroConstructor = true,
 		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
 	};
 };
 

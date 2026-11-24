@@ -14,6 +14,10 @@
 
 #include "Handles.generated.h"
 
+class FOutputDevice;
+class FString;
+class UObject;
+
 namespace UE::Editor::DataStorage
 {
 	using TableHandle = uint64;
@@ -71,6 +75,16 @@ struct FTedsTableHandle
 	{
 		return GetTypeHash(Key.TableHandle);
 	}
+
+	/**
+	 * Writes the handle as its decimal number, so every text and JSON serializer writes a string such as "123" instead of
+	 * "(TableHandle=123)" or a JSON number, which can't hold every uint64, including InvalidTableHandle.
+	 */
+	TYPEDELEMENTFRAMEWORK_API bool ExportTextItem(
+		FString& ValueStr, const FTedsTableHandle& DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const;
+
+	/** Reads a decimal number. Other text, such as "(TableHandle=123)", falls back to the reflected import. */
+	TYPEDELEMENTFRAMEWORK_API bool ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText);
 };
 
 static_assert(sizeof(FTedsTableHandle::TableHandle) == sizeof(UE::Editor::DataStorage::TableHandle), "TableHandle and TableHandle wrapper sizes should match");
@@ -85,5 +99,7 @@ struct TStructOpsTypeTraits<FTedsTableHandle> : public TStructOpsTypeTraitsBase2
 	enum
 	{
 		WithIdenticalViaEquality = true,
+		WithExportTextItem = true,
+		WithImportTextItem = true,
 	};
 };

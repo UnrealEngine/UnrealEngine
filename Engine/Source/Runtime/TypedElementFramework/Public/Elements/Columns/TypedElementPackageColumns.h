@@ -38,8 +38,9 @@ USTRUCT(meta = (DisplayName = "Package path reference"))
 struct FTypedElementPackageReference final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	
-	UE::Editor::DataStorage::RowHandle Row;
+
+	UPROPERTY()
+	FTedsRowHandle Row;
 };
 
 /**

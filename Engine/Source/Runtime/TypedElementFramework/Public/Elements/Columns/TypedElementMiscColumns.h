@@ -53,7 +53,8 @@ struct FTypedElementRowReferenceColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 
-	UE::Editor::DataStorage::RowHandle Row;
+	UPROPERTY()
+	FTedsRowHandle Row;
 };
 
 /**

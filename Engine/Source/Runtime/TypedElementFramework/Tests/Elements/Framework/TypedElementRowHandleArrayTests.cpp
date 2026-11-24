@@ -2,8 +2,15 @@
 
 #if WITH_TESTS
 
+#include "DataStorage/Handles.h"
+#include "DataStorage/RowHandle.h"
+#include "Elements/Columns/TableColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
+#include "Elements/Columns/TypedElementPackageColumns.h"
+#include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementRowHandleArray.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "UObject/Class.h"
 
 namespace UE::Editor::DataStorage::Tests::Private
 {
@@ -834,6 +841,106 @@ TEST_CASE_NAMED(FRowHandleArray_Tests, "Editor::DataStorage::Row Handle Array (F
 		CHECK_MESSAGE(TEXT("Second row doesn't have the expected value."), View[1].AsNumber() == 2);
 		CHECK_MESSAGE(TEXT("Third row doesn't have the expected value."),  View[2].AsNumber() == 3);
 		CHECK_MESSAGE(TEXT("Array still marked as sorted."), !Array.IsSorted()); // Array should still be unsorted.
+	}
+}
+
+TEST_CASE_NAMED(FTedsRowHandle_Text_Tests, "Editor::DataStorage::Row Handle Text (FTedsRowHandle)", "[ApplicationContextMask][EngineFilter]")
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FString StructName = FTedsRowHandle::StaticStruct()->GetName();
+
+	SECTION("Exports as its decimal number")
+	{
+		// Above what a JSON number holds, so a serializer writing a number instead of this text would lose digits.
+		const FTedsRowHandle Row{ 0xFFFFFFFF00000001ull };
+		FString Text;
+		FTedsRowHandle::StaticStruct()->ExportText(Text, &Row, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The row isn't exported as its decimal number."), Text == TEXT("18446744069414584321"));
+	}
+
+	SECTION("Imports its decimal number")
+	{
+		FTedsRowHandle Row;
+		const TCHAR* End = FTedsRowHandle::StaticStruct()->ImportText(TEXT("42"), &Row, nullptr, PPF_None, nullptr, StructName);
+		CHECK_MESSAGE(TEXT("The decimal number isn't imported."), End != nullptr && Row == FTedsRowHandle{ 42 });
+	}
+
+	SECTION("Still imports the reflected form")
+	{
+		FTedsRowHandle Row;
+		const TCHAR* End = FTedsRowHandle::StaticStruct()->ImportText(TEXT("(RowHandle=7)"), &Row, nullptr, PPF_None, nullptr, StructName);
+		CHECK_MESSAGE(TEXT("The reflected form isn't imported."), End != nullptr && Row == FTedsRowHandle{ 7 });
+	}
+}
+
+TEST_CASE_NAMED(FTedsTableHandle_Text_Tests, "Editor::DataStorage::Table Handle Text (FTedsTableHandle)", "[ApplicationContextMask][EngineFilter]")
+{
+	using namespace UE::Editor::DataStorage;
+
+	const FString StructName = FTedsTableHandle::StaticStruct()->GetName();
+
+	SECTION("Exports the invalid handle as its decimal number")
+	{
+		// All ones, so a serializer writing a JSON number instead of this text would lose digits.
+		const FTedsTableHandle Table;
+		FString Text;
+		FTedsTableHandle::StaticStruct()->ExportText(Text, &Table, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The table isn't exported as its decimal number."), Text == TEXT("18446744073709551615"));
+	}
+
+	SECTION("Imports its decimal number")
+	{
+		FTedsTableHandle Table;
+		const TCHAR* End = FTedsTableHandle::StaticStruct()->ImportText(TEXT("42"), &Table, nullptr, PPF_None, nullptr, StructName);
+		CHECK_MESSAGE(TEXT("The decimal number isn't imported."), End != nullptr && Table.TableHandle == 42);
+	}
+
+	SECTION("Still imports the reflected form")
+	{
+		FTedsTableHandle Table;
+		const TCHAR* End =
+			FTedsTableHandle::StaticStruct()->ImportText(TEXT("(TableHandle=7)"), &Table, nullptr, PPF_None, nullptr, StructName);
+		CHECK_MESSAGE(TEXT("The reflected form isn't imported."), End != nullptr && Table.TableHandle == 7);
+	}
+}
+
+TEST_CASE_NAMED(FTedsHandleColumn_Text_Tests, "Editor::DataStorage::Handle Columns Text", "[ApplicationContextMask][EngineFilter]")
+{
+	using namespace UE::Editor::DataStorage;
+
+	// A handle that isn't reflected is left out of the export, so its column serializes empty.
+	SECTION("Row reference column exports its row")
+	{
+		const FTypedElementRowReferenceColumn Column{ .Row = FTedsRowHandle{ 42 } };
+		FString Text;
+		FTypedElementRowReferenceColumn::StaticStruct()->ExportText(Text, &Column, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The row reference column doesn't export its row."), Text == TEXT("(Row=42)"));
+	}
+
+	SECTION("Package reference column exports its row")
+	{
+		const FTypedElementPackageReference Column{ .Row = FTedsRowHandle{ 42 } };
+		FString Text;
+		FTypedElementPackageReference::StaticStruct()->ExportText(Text, &Column, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The package reference column doesn't export its row."), Text == TEXT("(Row=42)"));
+	}
+
+	SECTION("Widget purpose reference column exports its row")
+	{
+		const FWidgetPurposeReferenceColumn Column{ .PurposeRowHandle = FTedsRowHandle{ 42 } };
+		FString Text;
+		FWidgetPurposeReferenceColumn::StaticStruct()->ExportText(Text, &Column, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The widget purpose reference column doesn't export its row."), Text == TEXT("(PurposeRowHandle=42)"));
+	}
+
+	SECTION("Table handle column exports its table")
+	{
+		FEditorDataStorageTableHandleColumn Column;
+		Column.Table = 42;
+		FString Text;
+		FEditorDataStorageTableHandleColumn::StaticStruct()->ExportText(Text, &Column, nullptr, nullptr, PPF_None, nullptr);
+		CHECK_MESSAGE(TEXT("The table handle column doesn't export its table."), Text == TEXT("(Table=42)"));
 	}
 }
 #endif // #if WITH_TESTS
