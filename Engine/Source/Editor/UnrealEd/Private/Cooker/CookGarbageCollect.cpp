@@ -693,6 +693,10 @@ void UCookOnTheFlyServer::PreGarbageCollect()
 	NumObjectsHistory.AddInstance(GUObjectArray.GetObjectArrayNumMinusAvailable());
 	NumPackagesHistory.AddInstance(PackageTracker->NumLoadedPackages());
 	VirtualMemoryHistory.AddInstance(FPlatformMemory::GetStats().UsedVirtual);
+
+	// GCKeepObjects might have stale data due to bSaveGCDataForEvaluation and must be cleared before we collect the current objects below.
+	GCKeepObjects.Reset();
+
 	TArray<UPackage*> GCKeepPackages;
 	TArray<UE::Cook::FPackageData*> GCKeepPackageDatas;
 
