@@ -46,9 +46,9 @@ inline void InitStaticUniformBufferSlots(FRHIShaderData* ShaderData)
 	TArray<FUniformBufferStaticSlot>& StaticSlots = ShaderData->StaticSlots;
 	const FShaderResourceTable& ShaderResourceTable = ShaderData->GetShaderResourceTable();
 
-	StaticSlots.Reserve(ShaderResourceTable.ResourceTableLayoutHashes.Num());
+	StaticSlots.Reserve(ShaderResourceTable.GetResourceTableLayoutHashes().Num());
 
-	for (uint32 LayoutHash : ShaderResourceTable.ResourceTableLayoutHashes)
+	for (uint32 LayoutHash : ShaderResourceTable.GetResourceTableLayoutHashes())
 	{
 		if (const FShaderParametersMetadata* Metadata = FindUniformBufferStructByLayoutHash(LayoutHash))
 		{
@@ -68,7 +68,7 @@ void ApplyStaticUniformBuffers(
 	TApplyFunction&& ApplyFunction
 )
 {
-	const TArray<uint32>& LayoutHashes = Shader->GetShaderResourceTable().ResourceTableLayoutHashes;
+	const TConstArrayView<uint32> LayoutHashes = Shader->GetShaderResourceTable().GetResourceTableLayoutHashes();
 	const TArray<FUniformBufferStaticSlot>& Slots = Shader->GetStaticSlots();
 
 	checkf(LayoutHashes.Num() == Slots.Num(), TEXT("Shader %s, LayoutHashes %d, Slots %d"),

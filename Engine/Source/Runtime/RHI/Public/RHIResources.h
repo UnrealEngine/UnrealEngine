@@ -14,6 +14,7 @@
 #include "HAL/ThreadSafeCounter.h"
 #include "Hash/ShaderHash.h"
 #include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
 #include "PixelFormat.h"
 #include "Async/TaskGraphFwd.h"
 #include "RHIFwd.h"
@@ -709,76 +710,246 @@ public:
 
 struct FShaderResourceTable
 {
+	FShaderResourceTable() = default;
+
+	FShaderResourceTable(FShaderResourceTable&& Other)
+		: PackedTables(MoveTemp(Other.PackedTables))
+		, ResourceTableBits(Other.ResourceTableBits)
+	{
+		Other.ResourceTableBits = 0;
+	}
+
+	FShaderResourceTable& operator=(FShaderResourceTable&& Other)
+	{
+		if (this != &Other)
+		{
+			PackedTables = MoveTemp(Other.PackedTables);
+			ResourceTableBits = Other.ResourceTableBits;
+			Other.ResourceTableBits = 0;
+		}
+		return *this;
+	}
+
+	FShaderResourceTable(const FShaderResourceTable& Other)
+	{
+		*this = Other;
+	}
+
+	FShaderResourceTable& operator=(const FShaderResourceTable& Other)
+	{
+		if (this != &Other)
+		{
+			ResourceTableBits = Other.ResourceTableBits;
+			PackedTables = CopyPackedTables(Other.PackedTables.Get(), Other.GetNumPackedWords());
+		}
+		return *this;
+	}
+
+	/** Source tables for SetTables, named so they can't be passed in the wrong order. */
+	struct FTables
+	{
+		TConstArrayView<uint32> ResourceTableLayoutHashes;
+		TConstArrayView<uint32> TextureMap;
+		TConstArrayView<uint32> ShaderResourceViewMap;
+		TConstArrayView<uint32> ResourceCollectionMap;
+		TConstArrayView<uint32> DescriptorRangeMap;
+		TConstArrayView<uint32> SamplerMap;
+		TConstArrayView<uint32> UnorderedAccessViewMap;
+		TConstArrayView<uint32> UniformBlockMap;
+	};
+
 	/** Bits indicating which resource tables contain resources bound to this shader. */
-	uint32 ResourceTableBits = 0;
+	uint32 GetResourceTableBits() const
+	{
+		return ResourceTableBits;
+	}
 
 	/** Mapping of bound SRVs to their location in resource tables. */
-	TArray<uint32> ShaderResourceViewMap;
+	TConstArrayView<uint32> GetShaderResourceViewMap() const
+	{
+		return GetTable(ETable::ShaderResourceViewMap);
+	}
 
 	/** Mapping of bound sampler states to their location in resource tables. */
-	TArray<uint32> SamplerMap;
+	TConstArrayView<uint32> GetSamplerMap() const
+	{
+		return GetTable(ETable::SamplerMap);
+	}
 
 	/** Mapping of bound UAVs to their location in resource tables. */
-	TArray<uint32> UnorderedAccessViewMap;
+	TConstArrayView<uint32> GetUnorderedAccessViewMap() const
+	{
+		return GetTable(ETable::UnorderedAccessViewMap);
+	}
 
 	/** Hash of the layouts of resource tables at compile time, used for runtime validation. */
-	TArray<uint32> ResourceTableLayoutHashes;
+	TConstArrayView<uint32> GetResourceTableLayoutHashes() const
+	{
+		return GetTable(ETable::ResourceTableLayoutHashes);
+	}
 
 	/** Mapping of bound Textures to their location in resource tables. */
-	TArray<uint32> TextureMap;
+	TConstArrayView<uint32> GetTextureMap() const
+	{
+		return GetTable(ETable::TextureMap);
+	}
 
 	/** Mapping of bound Resource Collections to their location in resource tables. */
-	TArray<uint32> ResourceCollectionMap;
+	TConstArrayView<uint32> GetResourceCollectionMap() const
+	{
+		return GetTable(ETable::ResourceCollectionMap);
+	}
 
 	/** Mapping of bound Descriptor Ranges to their location in resource tables. */
-	TArray<uint32> DescriptorRangeMap;
+	TConstArrayView<uint32> GetDescriptorRangeMap() const
+	{
+		return GetTable(ETable::DescriptorRangeMap);
+	}
 
 	/** Mapping of bound uniform blocks to their location in resource tables. The bind target stored here is the cbuffer's BufferIndex. */
-	TArray<uint32> UniformBlockMap;
+	TConstArrayView<uint32> GetUniformBlockMap() const
+	{
+		return GetTable(ETable::UniformBlockMap);
+	}
+
+	/** All tables at once, for loops that would otherwise decode each table per iteration. */
+	FTables GetTables() const
+	{
+		FTables Result;
+		Result.ResourceTableLayoutHashes = GetTable(ETable::ResourceTableLayoutHashes);
+		Result.TextureMap = GetTable(ETable::TextureMap);
+		Result.ShaderResourceViewMap = GetTable(ETable::ShaderResourceViewMap);
+		Result.ResourceCollectionMap = GetTable(ETable::ResourceCollectionMap);
+		Result.DescriptorRangeMap = GetTable(ETable::DescriptorRangeMap);
+		Result.SamplerMap = GetTable(ETable::SamplerMap);
+		Result.UnorderedAccessViewMap = GetTable(ETable::UnorderedAccessViewMap);
+		Result.UniformBlockMap = GetTable(ETable::UniformBlockMap);
+		return Result;
+	}
+
+	void SetTables(uint32 InResourceTableBits, const FTables& InTables)
+	{
+		TConstArrayView<uint32> Tables[NumTables];
+		Tables[int32(ETable::ResourceTableLayoutHashes)] = InTables.ResourceTableLayoutHashes;
+		Tables[int32(ETable::TextureMap)] = InTables.TextureMap;
+		Tables[int32(ETable::ShaderResourceViewMap)] = InTables.ShaderResourceViewMap;
+		Tables[int32(ETable::ResourceCollectionMap)] = InTables.ResourceCollectionMap;
+		Tables[int32(ETable::DescriptorRangeMap)] = InTables.DescriptorRangeMap;
+		Tables[int32(ETable::SamplerMap)] = InTables.SamplerMap;
+		Tables[int32(ETable::UnorderedAccessViewMap)] = InTables.UnorderedAccessViewMap;
+		Tables[int32(ETable::UniformBlockMap)] = InTables.UniformBlockMap;
+
+		TArray<uint32, TInlineAllocator<256>> Packed;
+		Packed.AddZeroed(NumHeaderWords);
+		for (int32 TableIndex = 0; TableIndex < NumTables; ++TableIndex)
+		{
+			Packed.Append(Tables[TableIndex]);
+
+			const int32 TableEnd = Packed.Num() - NumHeaderWords;
+			checkf(TableEnd <= MAX_uint16, TEXT("Shader resource table has %d entries, more than its uint16 offsets can address."), TableEnd);
+			Packed[TableIndex / 2] |= uint32(TableEnd) << ((TableIndex % 2) * 16);
+		}
+
+		const bool bHasEntries = Packed.Num() > NumHeaderWords;
+
+		ResourceTableBits = InResourceTableBits;
+		PackedTables = CopyPackedTables(Packed.GetData(), bHasEntries ? Packed.Num() : 0);
+	}
 
 	friend bool operator == (const FShaderResourceTable& A, const FShaderResourceTable& B)
 	{
-		bool bEqual = true;
-		bEqual &= (A.ResourceTableBits == B.ResourceTableBits);
-		bEqual &= (A.ShaderResourceViewMap    .Num() == B.ShaderResourceViewMap    .Num());
-		bEqual &= (A.SamplerMap               .Num() == B.SamplerMap               .Num());
-		bEqual &= (A.UnorderedAccessViewMap   .Num() == B.UnorderedAccessViewMap   .Num());
-		bEqual &= (A.ResourceTableLayoutHashes.Num() == B.ResourceTableLayoutHashes.Num());
-		bEqual &= (A.TextureMap               .Num() == B.TextureMap               .Num());
-		bEqual &= (A.ResourceCollectionMap    .Num() == B.ResourceCollectionMap    .Num());
-		bEqual &= (A.DescriptorRangeMap       .Num() == B.DescriptorRangeMap       .Num());
-		bEqual &= (A.UniformBlockMap          .Num() == B.UniformBlockMap          .Num());
-
-		if (!bEqual)
-		{
-			return false;
-		}
-
-		bEqual &= (FMemory::Memcmp(A.ShaderResourceViewMap    .GetData(), B.ShaderResourceViewMap    .GetData(), A.ShaderResourceViewMap    .GetTypeSize() * A.ShaderResourceViewMap    .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.SamplerMap               .GetData(), B.SamplerMap               .GetData(), A.SamplerMap               .GetTypeSize() * A.SamplerMap               .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.UnorderedAccessViewMap   .GetData(), B.UnorderedAccessViewMap   .GetData(), A.UnorderedAccessViewMap   .GetTypeSize() * A.UnorderedAccessViewMap   .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.ResourceTableLayoutHashes.GetData(), B.ResourceTableLayoutHashes.GetData(), A.ResourceTableLayoutHashes.GetTypeSize() * A.ResourceTableLayoutHashes.Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.TextureMap               .GetData(), B.TextureMap               .GetData(), A.TextureMap               .GetTypeSize() * A.TextureMap               .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.ResourceCollectionMap    .GetData(), B.ResourceCollectionMap    .GetData(), A.ResourceCollectionMap    .GetTypeSize() * A.ResourceCollectionMap    .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.DescriptorRangeMap       .GetData(), B.DescriptorRangeMap       .GetData(), A.DescriptorRangeMap       .GetTypeSize() * A.DescriptorRangeMap       .Num()) == 0);
-		bEqual &= (FMemory::Memcmp(A.UniformBlockMap          .GetData(), B.UniformBlockMap          .GetData(), A.UniformBlockMap          .GetTypeSize() * A.UniformBlockMap          .Num()) == 0);
-		return bEqual;
+		const int32 NumWords = A.GetNumPackedWords();
+		return A.ResourceTableBits == B.ResourceTableBits
+			&& NumWords == B.GetNumPackedWords()
+			&& (NumWords == 0 || FMemory::Memcmp(A.PackedTables.Get(), B.PackedTables.Get(), NumWords * sizeof(uint32)) == 0);
 	}
 
 	friend FArchive& operator << (FArchive& Ar, FShaderResourceTable& SRT)
 	{
+		int32 NumWords = SRT.GetNumPackedWords();
 		Ar << SRT.ResourceTableBits;
-		Ar << SRT.ShaderResourceViewMap;
-		Ar << SRT.SamplerMap;
-		Ar << SRT.UnorderedAccessViewMap;
-		Ar << SRT.ResourceTableLayoutHashes;
-		Ar << SRT.TextureMap;
-		Ar << SRT.ResourceCollectionMap;
-		Ar << SRT.DescriptorRangeMap;
-		Ar << SRT.UniformBlockMap;
+		Ar << NumWords;
+
+		if (Ar.IsLoading())
+		{
+			SRT.PackedTables.Reset();
+			if (NumWords > 0)
+			{
+				SRT.PackedTables = MakeUniqueForOverwrite<uint32[]>(NumWords);
+			}
+		}
+
+		if (NumWords > 0)
+		{
+			Ar.Serialize(SRT.PackedTables.Get(), NumWords * sizeof(uint32));
+		}
+
+		Ar.CountBytes(NumWords * sizeof(uint32), NumWords * sizeof(uint32));
 
 		return Ar;
 	}
+
+private:
+	enum class ETable : uint8
+	{
+		ResourceTableLayoutHashes,
+		TextureMap,
+		ShaderResourceViewMap,
+		ResourceCollectionMap,
+		DescriptorRangeMap,
+		SamplerMap,
+		UnorderedAccessViewMap,
+		UniformBlockMap,
+		Num
+	};
+	static constexpr int32 NumTables = int32(ETable::Num);
+	static constexpr int32 NumHeaderWords = NumTables / 2;
+	static_assert(NumTables % 2 == 0, "Table ends are packed two per header word.");
+
+	static TUniquePtr<uint32[]> CopyPackedTables(const uint32* Source, int32 NumWords)
+	{
+		TUniquePtr<uint32[]> Result;
+		if (NumWords > 0)
+		{
+			Result = MakeUniqueForOverwrite<uint32[]>(NumWords);
+			FMemory::Memcpy(Result.Get(), Source, NumWords * sizeof(uint32));
+		}
+		return Result;
+	}
+
+	/** End of a table, in entries from the start of the table data. Requires PackedTables. */
+	int32 GetTableEnd(int32 TableIndex) const
+	{
+		return (PackedTables[TableIndex / 2] >> ((TableIndex % 2) * 16)) & MAX_uint16;
+	}
+
+	TConstArrayView<uint32> GetTable(ETable Table) const
+	{
+		TConstArrayView<uint32> Result;
+		if (PackedTables)
+		{
+			const int32 TableIndex = int32(Table);
+			const int32 Begin = TableIndex > 0 ? GetTableEnd(TableIndex - 1) : 0;
+			const int32 Num = GetTableEnd(TableIndex) - Begin;
+
+			// Empty tables return null like an empty TArray, so a bad index faults instead of reading the next table.
+			if (Num > 0)
+			{
+				Result = TConstArrayView<uint32>(PackedTables.Get() + NumHeaderWords + Begin, Num);
+			}
+		}
+		return Result;
+	}
+
+	int32 GetNumPackedWords() const
+	{
+		return PackedTables ? NumHeaderWords + GetTableEnd(NumTables - 1) : 0;
+	}
+
+	// Header of NumHeaderWords holding each table's uint16 end, two per word, followed by all tables back to back in ETable order.
+	// Null when every table is empty.
+	TUniquePtr<uint32[]> PackedTables;
+	uint32 ResourceTableBits = 0;
 };
 
 namespace UE

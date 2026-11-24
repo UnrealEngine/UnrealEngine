@@ -43,7 +43,7 @@ inline FD3D12ShaderData* GetShaderData(FRHIShader* InShaderRHI)
 inline void ValidateBoundUniformBuffer(FD3D12UniformBuffer* InUniformBuffer, FRHIShader* InShaderRHI, uint32 InBufferIndex)
 {
 #if DO_CHECK
-	auto const& LayoutHashes = InShaderRHI->GetShaderResourceTable().ResourceTableLayoutHashes;
+	const TConstArrayView<uint32> LayoutHashes = InShaderRHI->GetShaderResourceTable().GetResourceTableLayoutHashes();
 
 	if (InBufferIndex < (uint32)LayoutHashes.Num())
 	{

@@ -743,7 +743,7 @@ void FD3D12DescriptorCache::SetRootConstantBuffers(EShaderFrequency ShaderStage,
 				return;
 			}
 
-			const TArray<uint32>& LayoutHashes = Shader->GetShaderResourceTable().ResourceTableLayoutHashes;
+			const TConstArrayView<uint32> LayoutHashes = Shader->GetShaderResourceTable().GetResourceTableLayoutHashes();
 			uint32 ExpectedLayoutHash = LayoutHashes.IsValidIndex(SlotIndex) ? LayoutHashes[SlotIndex] : 0;
 			if (ExpectedLayoutHash != 0)
 			{

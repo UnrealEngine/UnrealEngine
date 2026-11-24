@@ -126,9 +126,11 @@ private:
 static bool HasUniformBlocks(const FRHIShader& Shader)
 {
 	const FShaderResourceTable& SRT = Shader.GetShaderResourceTable();
-	for (int32 BufferIndex = 0; BufferIndex < SRT.ResourceTableLayoutHashes.Num(); ++BufferIndex)
+	const int32 NumBuffers = SRT.GetResourceTableLayoutHashes().Num();
+	const TConstArrayView<uint32> UniformBlockMap = SRT.GetUniformBlockMap();
+	for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
 	{
-		if (SRT.UniformBlockMap.IsValidIndex(BufferIndex) && (SRT.UniformBlockMap[BufferIndex] != 0))
+		if (UniformBlockMap.IsValidIndex(BufferIndex) && (UniformBlockMap[BufferIndex] != 0))
 		{
 			return true;
 		}

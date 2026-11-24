@@ -1657,7 +1657,7 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FRHICommand
 static void ValidateBoundUniformBuffers(FRHIShader* Shader, const RHIValidation::FStaticUniformBuffers& StaticUniformBuffers, const RHIValidation::FStageBoundUniformBuffers& BoundUniformBuffers, FRHICommandListBase* InCmdList)
 {
 	const TCHAR* FreqName = GetShaderFrequencyString(Shader->GetFrequency(), false);
-	const TArray<uint32>& LayoutHashes = Shader->GetShaderResourceTable().ResourceTableLayoutHashes;
+	const TConstArrayView<uint32> LayoutHashes = Shader->GetShaderResourceTable().GetResourceTableLayoutHashes();
 
 	const TArray<FUniformBufferStaticSlot>& StaticSlots = Shader->GetStaticSlots();
 	if (LayoutHashes.Num() != StaticSlots.Num())
@@ -4050,7 +4050,7 @@ namespace RHIValidation
 
 		const FRHIUniformBufferLayout& Layout = UB->GetLayout();
 
-		const TArray<uint32>& LayoutHashes = RHIShaderBase->GetShaderResourceTable().ResourceTableLayoutHashes;
+		const TConstArrayView<uint32> LayoutHashes = RHIShaderBase->GetShaderResourceTable().GetResourceTableLayoutHashes();
 		if (BindIndex >= (uint32)LayoutHashes.Num())
 		{
 			FString ErrorMessage = FString::Printf(TEXT("Shader %s: Invalid bind index %u for uniform buffer \"%s\" (UB table size: %d)"), RHIShaderBase->GetShaderName(), BindIndex, *Layout.GetDebugName(), LayoutHashes.Num());

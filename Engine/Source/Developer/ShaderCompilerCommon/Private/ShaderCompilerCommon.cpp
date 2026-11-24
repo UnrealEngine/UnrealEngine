@@ -246,19 +246,33 @@ void BuildResourceTableTokenStream(const TArray<uint32>& InResourceMap, int32 Ma
 
 void UE::ShaderCompilerCommon::BuildShaderResourceTable(const FShaderCompilerResourceTable& GenericSRT, FShaderResourceTable& OutSRT, bool bGenerateEmptyTokenStreamIfNoResources)
 {
-	// Copy over the bits indicating which resource tables are active.
-	OutSRT.ResourceTableBits = GenericSRT.ResourceTableBits;
-
-	OutSRT.ResourceTableLayoutHashes = GenericSRT.ResourceTableLayoutHashes;
-
 	// Now build our token streams.
-	BuildResourceTableTokenStream(GenericSRT.TextureMap,             GenericSRT.MaxBoundResourceTable, OutSRT.TextureMap,             bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.ShaderResourceViewMap,  GenericSRT.MaxBoundResourceTable, OutSRT.ShaderResourceViewMap,  bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.SamplerMap,             GenericSRT.MaxBoundResourceTable, OutSRT.SamplerMap,             bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.UnorderedAccessViewMap, GenericSRT.MaxBoundResourceTable, OutSRT.UnorderedAccessViewMap, bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.ResourceCollectionMap,  GenericSRT.MaxBoundResourceTable, OutSRT.ResourceCollectionMap,  bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.DescriptorRangeMap,     GenericSRT.MaxBoundResourceTable, OutSRT.DescriptorRangeMap,     bGenerateEmptyTokenStreamIfNoResources);
-	BuildResourceTableTokenStream(GenericSRT.UniformBlockMap,        GenericSRT.MaxBoundResourceTable, OutSRT.UniformBlockMap,        bGenerateEmptyTokenStreamIfNoResources);
+	TArray<uint32> TextureMap;
+	TArray<uint32> ShaderResourceViewMap;
+	TArray<uint32> SamplerMap;
+	TArray<uint32> UnorderedAccessViewMap;
+	TArray<uint32> ResourceCollectionMap;
+	TArray<uint32> DescriptorRangeMap;
+	TArray<uint32> UniformBlockMap;
+	BuildResourceTableTokenStream(GenericSRT.TextureMap,             GenericSRT.MaxBoundResourceTable, TextureMap,             bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.ShaderResourceViewMap,  GenericSRT.MaxBoundResourceTable, ShaderResourceViewMap,  bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.SamplerMap,             GenericSRT.MaxBoundResourceTable, SamplerMap,             bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.UnorderedAccessViewMap, GenericSRT.MaxBoundResourceTable, UnorderedAccessViewMap, bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.ResourceCollectionMap,  GenericSRT.MaxBoundResourceTable, ResourceCollectionMap,  bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.DescriptorRangeMap,     GenericSRT.MaxBoundResourceTable, DescriptorRangeMap,     bGenerateEmptyTokenStreamIfNoResources);
+	BuildResourceTableTokenStream(GenericSRT.UniformBlockMap,        GenericSRT.MaxBoundResourceTable, UniformBlockMap,        bGenerateEmptyTokenStreamIfNoResources);
+
+	FShaderResourceTable::FTables Tables;
+	Tables.ShaderResourceViewMap = ShaderResourceViewMap;
+	Tables.SamplerMap = SamplerMap;
+	Tables.UnorderedAccessViewMap = UnorderedAccessViewMap;
+	Tables.ResourceTableLayoutHashes = GenericSRT.ResourceTableLayoutHashes;
+	Tables.TextureMap = TextureMap;
+	Tables.ResourceCollectionMap = ResourceCollectionMap;
+	Tables.DescriptorRangeMap = DescriptorRangeMap;
+	Tables.UniformBlockMap = UniformBlockMap;
+
+	OutSRT.SetTables(GenericSRT.ResourceTableBits, Tables);
 }
 
 static bool DoesUniformBufferNeedReflectedMembers(const TMap<FString, FUniformBufferEntry>& UniformBufferMap, FStringView UniformBufferName)
