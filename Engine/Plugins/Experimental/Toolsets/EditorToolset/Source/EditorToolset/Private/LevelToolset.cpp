@@ -40,6 +40,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
+#include "ScopedTransaction.h"
 #include "StaticMeshEditorSubsystem.h"
 #include "StaticMeshEditorSubsystemHelpers.h"
 #include "Subsystems/EditorActorSubsystem.h"
@@ -1801,6 +1802,10 @@ AActor* ULevelToolset::AddActor(
 		return nullptr;
 	}
 	UE::EditorToolset::ReconcileWorldTransform(Parent);
+
+	// The spawn opens its own transaction, which closes before the transform below is set; enclosing both keeps the
+	// rotation and scale in the transaction that creates the actor, so undo and live edit see the placed actor whole
+	const FScopedTransaction Transaction(NSLOCTEXT("LevelToolset", "PlaceActor", "Place Object"));
 
 	// Spawn functions take a world-space position. When a parent is provided, Transform is
 	// relative, so convert its translation to world space.
