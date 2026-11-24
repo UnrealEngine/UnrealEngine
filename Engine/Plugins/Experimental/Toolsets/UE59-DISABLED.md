@@ -15,7 +15,6 @@ have yet.
 | FabToolset | the Fab plugin's catalog API (`FabCatalogTypes.h`) |
 | MassGameplayToolset | `Mass/Debugger.h` and the MassEntityConfigAsset editable-trait API |
 | CrashDiagnosticsToolset | the CrashDiagnostics known-issues API (`CrashKnownIssuesProvider.h`, FEditorCrashKnownIssuesColumn) |
-| MutableAgentSkills | UCustomizableObjectScriptingSubsystem (the plugin only holds skills that teach that API) |
 
 MetaHumanGenerator is kept from 5.8 (moved to the UE6 toolset registry) but is not listed in `AllToolsets` until it links
 and passes its tests.
