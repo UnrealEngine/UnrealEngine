@@ -1279,6 +1279,45 @@ void ULevelSequenceEditorSubsystem::FrameCurveEditorSelection()
 	CurveEditor->FrameSelection();
 }
 
+void ULevelSequenceEditorSubsystem::BufferCurves()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("BufferCurves"));
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->BufferCurves();
+}
+
+void ULevelSequenceEditorSubsystem::ApplyBufferedCurves()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("ApplyBufferedCurves"), /*bRequireWritable*/ true);
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->ApplyBufferedCurves();
+}
+
+void ULevelSequenceEditorSubsystem::SwapBufferedCurves()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("SwapBufferedCurves"), /*bRequireWritable*/ true);
+	if (!CurveEditor)
+	{
+		return;
+	}
+
+	CurveEditor->SwapBufferedCurves();
+}
+
+int32 ULevelSequenceEditorSubsystem::GetNumBufferedCurves()
+{
+	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("GetNumBufferedCurves"));
+	return CurveEditor ? CurveEditor->GetNumBufferedCurves() : 0;
+}
+
 void ULevelSequenceEditorSubsystem::PinCurve(const FSequencerChannelProxy& Channel, bool bPin)
 {
 	USequencerCurveEditorObject* const CurveEditor = GetActiveCurveEditorOrReport(TEXT("PinCurve"));
