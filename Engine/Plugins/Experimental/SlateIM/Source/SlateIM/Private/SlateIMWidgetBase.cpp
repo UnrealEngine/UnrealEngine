@@ -91,7 +91,13 @@ FSlateIMNomadTabBase::FSlateIMNomadTabBase(FStringView TabTitle, const TCHAR* Co
 			.TabRole(ETabRole::NomadTab)
 			.Label(TabTitleText)
 			.OnTabClosed_Lambda([this](TSharedRef<SDockTab>)
-				{ FSlateIMWidgetWithCommandBase::DisableWidget(); TabContent.Reset(); });
+				{
+					FSlateIMWidgetWithCommandBase::DisableWidget();
+					// Reset before the hook so that a DisableWidget() call from the hook does not close this tab again.
+					RootTab.Reset();
+					TabContent.Reset();
+					OnTabClosed();
+				});
 	}))
 		.SetIcon(TabIcon);
 }

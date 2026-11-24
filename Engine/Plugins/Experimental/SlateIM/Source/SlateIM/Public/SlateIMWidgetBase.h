@@ -98,6 +98,9 @@ public:
 protected:
 	virtual void DrawContent(float DeltaTime) = 0;
 
+	// Called after the tab closes, by the user or by DisableWidget(). Not called when the widget is destroyed.
+	virtual void OnTabClosed() {}
+
 private:
 	UE_API virtual void DrawWidget(float DeltaTime) final override;
 
