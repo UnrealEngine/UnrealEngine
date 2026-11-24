@@ -13,6 +13,7 @@
 #include "UnrealBakeHelpers.h"
 #include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshLODSettings.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -527,7 +528,23 @@ bool BakeCustomizableObjectInstance(
 	const FString MaterialInstanceAssetPrefix = Configuration.MaterialInstanceAssetPrefix.IsEmpty() ? TEXT("MI_") : Configuration.MaterialInstanceAssetPrefix;
 	const FString MaterialDynamicInstanceAssetPrefix = Configuration.MaterialDynamicInstanceAssetPrefix.IsEmpty() ? TEXT("MID_") : Configuration.MaterialDynamicInstanceAssetPrefix;
 	const FString MaterialConstantInstanceAssetPrefix = Configuration.MaterialConstantInstanceAssetPrefix.IsEmpty() ? TEXT("MIC_") : Configuration.MaterialConstantInstanceAssetPrefix;
+	const FString LODSettingsAssetPrefix = Configuration.LODSettingsAssetPrefix.IsEmpty() ? TEXT("LODS_") : Configuration.LODSettingsAssetPrefix;
 
+	// Assets can share a name, so all prefixes must differ for their paths to differ
+	// Todo: this is not a perfect solution but covers big part of the cases where, if not done, a crash could occur during the bake operation
+	const TArray<FString> AllAssetPrefixes { SkeletalMeshAssetPrefix, SkeletonAssetPrefix, PhysicsAssetPrefix, MaterialAssetPrefix, TextureAssetPrefix,
+		MaterialInstanceAssetPrefix, MaterialDynamicInstanceAssetPrefix, MaterialConstantInstanceAssetPrefix, LODSettingsAssetPrefix };
+	TSet<FString> UsedAssetPrefixes;
+	for (const FString& AssetPrefix : AllAssetPrefixes)
+	{
+		bool bAlreadyUsed = false;
+		UsedAssetPrefixes.Add(ObjectTools::SanitizeObjectName(AssetPrefix), &bAlreadyUsed);
+		if (bAlreadyUsed)
+		{
+			UE_LOGF(LogMutable, Error, "The asset prefix \"%ls\" is used by more than one asset type.", *AssetPrefix);
+			return false;
+		}
+	}
 	
 	// Ensure that the state of the COI provided is valid --------------------------------------------------------------------------------------------
 	UCustomizableObject* InstanceCO = InInstance.GetCustomizableObject();
@@ -1052,6 +1069,22 @@ bool BakeCustomizableObjectInstance(
 			}
 		}
 
+		// Skeletal Mesh's LOD Settings
+		if (USkeletalMeshLODSettings* LODSettings = Mesh->GetLODSettings())
+		{
+			// Duplicate only if export all assets.
+			if (Configuration.bExportAllResourcesOnBake)
+			{
+				FResourceBakingData LODSettingsData {LODSettingsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath, Configuration.bReplaceRestrictedCharacters};
+				LODSettingsData.ComputePackageSaveResolutionType();
+				UObject* DuplicatedLODSettings = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(LODSettings, &ReplacementMap, false, LODSettingsData);
+
+				HandledSourceObjects.Add(LODSettings);
+				DuplicatedObjects.Add(DuplicatedLODSettings);
+				AddUniqueToSavePackage({DuplicatedLODSettings->GetPackage(), LODSettingsData}, OutSavedPackages);
+			}
+		}
+
 		SkeletalMeshData.ComputePackageSaveResolutionType();
 		UObject* DuplicatedMesh = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Mesh, &ReplacementMap, false, SkeletalMeshData);
 		
@@ -1090,7 +1123,16 @@ bool BakeCustomizableObjectInstance(
 
 			// AddLODInfo above rebuilt the LOD infos from scratch, so the settings the update already applied to the
 			// generated mesh have to be applied again here.
-			SkeletalMesh->SetLODSettings(Mesh->GetLODSettings());
+			if (const USkeletalMeshLODSettings* LODSettings = Mesh->GetLODSettings())
+			{
+				LODSettings->SetLODSettingsToMesh(SkeletalMesh);
+			}
+
+			// LOD settings that are not an asset can't be referenced from another package. Keep their values only.
+			if (const USkeletalMeshLODSettings* LODSettings = SkeletalMesh->GetLODSettings(); LODSettings && !LODSettings->IsAsset())
+			{
+				SkeletalMesh->SetLODSettings(nullptr);
+			}
 
 			// Set the physics asset preview mesh if the SkeletalMesh physics assets has been generated as part of the bake.
 			if (SkeletalMesh->GetPhysicsAsset() && bNewPhysicsAssetCreated)

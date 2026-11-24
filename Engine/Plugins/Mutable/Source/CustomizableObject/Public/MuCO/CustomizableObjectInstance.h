@@ -185,6 +185,9 @@ struct FBakingConfiguration
 
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString PhysicsAssetPrefix = TEXT("PHYS_");
+
+	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
+	FString LODSettingsAssetPrefix = TEXT("LODS_");
 	
 	UPROPERTY(BlueprintReadWrite, Blueprintable, Category = "CustomizableObjectInstanceBaker|ResourceNameGeneration")
 	FString TextureAssetPrefix = TEXT("T_");
