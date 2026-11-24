@@ -21,6 +21,7 @@
 #include "EdGraphSchema_K2.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 #include "UObject/UObjectIterator.h"
 
 namespace UE::GraphDsl::AnimBlueprintDsl
@@ -104,6 +105,68 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 	FDslForm MakeOpaque(const FString& Kind, const FString& Reason)
 	{
 		return FDslForm::MakeList({ FDslForm::MakeSymbol(Heads::Opaque), FDslForm::MakeSymbol(Kind), FDslForm::MakeString(Reason) });
+	}
+
+	namespace
+	{
+		const UAnimBlueprint* ParentAnimBlueprintOf(const UAnimBlueprint& Blueprint)
+		{
+			return Blueprint.ParentClass != nullptr ? Cast<UAnimBlueprint>(Blueprint.ParentClass->ClassGeneratedBy) : nullptr;
+		}
+
+		// A state name is unique only inside its machine, so the path runs from the AnimGraph: AnimGraph/Locomotion/Idle/SequencePlayer_0.
+		FString NodePathOf(const UAnimGraphNode_Base& Node)
+		{
+			FString Path = BindNameFor(&Node);
+			for (const UEdGraph* Graph = Node.GetGraph(); Graph != nullptr;)
+			{
+				const UEdGraphNode* Owner = Cast<UEdGraphNode>(Graph->GetOuter());
+				// A blend stack graph has an automatic name, so the node that holds it names it, as the blend stack entries do.
+				const FString GraphName = Cast<UAnimGraphNode_BlendStack_Base>(Owner) != nullptr ? BindNameFor(Owner) : Graph->GetName();
+				Path = GraphName + TEXT("/") + Path;
+				Graph = Owner != nullptr ? Owner->GetGraph() : nullptr;
+			}
+			return Path;
+		}
+	}
+
+	bool TryMakeInheritsForm(const UAnimBlueprint& Blueprint, FDslForm& OutForm)
+	{
+		const UAnimBlueprint* Parent = ParentAnimBlueprintOf(Blueprint);
+		if (Parent == nullptr)
+		{
+			return false;
+		}
+		// An override names a node of the parent or of an ancestor of it.
+		TMap<FGuid, const UAnimGraphNode_Base*> AncestorNodes;
+		if (!Blueprint.ParentAssetOverrides.IsEmpty())
+		{
+			for (const UAnimBlueprint* Ancestor = Parent; Ancestor != nullptr; Ancestor = ParentAnimBlueprintOf(*Ancestor))
+			{
+				TArray<UAnimGraphNode_Base*> Nodes;
+				FBlueprintEditorUtils::GetAllNodesOfClass(Ancestor, Nodes);
+				for (const UAnimGraphNode_Base* AncestorNode : Nodes)
+				{
+					// The nearest ancestor wins when a guid repeats.
+					if (!AncestorNodes.Contains(AncestorNode->NodeGuid))
+					{
+						AncestorNodes.Add(AncestorNode->NodeGuid, AncestorNode);
+					}
+				}
+			}
+		}
+		TArray<FDslForm> Items;
+		Items.Add(FDslForm::MakeSymbol(Heads::Inherits));
+		Items.Add(FDslForm::MakeString(Parent->GetPathName()));
+		for (const FAnimParentNodeAssetOverride& ParentOverride : Blueprint.ParentAssetOverrides)
+		{
+			const UAnimGraphNode_Base* const* Found = AncestorNodes.Find(ParentOverride.ParentNodeGuid);
+			const FString NodeName = Found != nullptr ? NodePathOf(**Found) : ParentOverride.ParentNodeGuid.ToString();
+			Items.Add(FDslForm::MakeList({ FDslForm::MakeSymbol(Heads::Override), FDslForm::MakeString(NodeName),
+				FDslForm::MakeString(ParentOverride.NewAsset != nullptr ? ParentOverride.NewAsset->GetPathName() : FString()) }));
+		}
+		OutForm = FDslForm::MakeList(MoveTemp(Items));
+		return true;
 	}
 
 	bool TryMakeBoundForm(const UAnimGraphNode_Base& Node, FName PinName, FDslForm& OutForm)
@@ -287,26 +350,49 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 	FString NodeTypeNameFor(const UClass* NodeClass)
 	{
 		FString Name = NodeClass->GetName();
-		Name.RemoveFromStart(AnimNodeObjectPrefix);
-		return Name;
+		if (Name.RemoveFromStart(AnimNodeObjectPrefix))
+		{
+			return Name;
+		}
+		// The lookup tries AnimGraphNode_ plus this name first, so a class that has no prefix is reached by its name only when no prefixed class shares it.
+		// Otherwise the path is the only spelling that finds it.
+		return FindAnimNodeClass(Name) == NodeClass ? Name : NodeClass->GetPathName();
 	}
 
 	UClass* FindAnimNodeClass(const FString& TypeName)
 	{
-		const FString FullName = TypeName.StartsWith(AnimNodeObjectPrefix, ESearchCase::CaseSensitive)
+		const auto IsUsableNodeClass = [](const UClass* Class)
+		{
+			return Class->IsChildOf(UAnimGraphNode_Base::StaticClass())
+				&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists);
+		};
+		if (TypeName.Contains(TEXT(".")))
+		{
+			UClass* PathClass = FindObject<UClass>(nullptr, *TypeName);
+			return PathClass != nullptr && IsUsableNodeClass(PathClass) ? PathClass : nullptr;
+		}
+		const FString PrefixedName = TypeName.StartsWith(AnimNodeObjectPrefix, ESearchCase::CaseSensitive)
 			? TypeName
 			: FString(AnimNodeObjectPrefix) + TypeName;
+		UClass* ExactNameClass = nullptr;
 		for (TObjectIterator<UClass> It; It; ++It)
 		{
 			UClass* Class = *It;
-			if (Class->IsChildOf(UAnimGraphNode_Base::StaticClass())
-				&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
-				&& Class->GetName().Equals(FullName, ESearchCase::CaseSensitive))
+			if (!IsUsableNodeClass(Class))
+			{
+				continue;
+			}
+			const FString ClassName = Class->GetName();
+			if (ClassName.Equals(PrefixedName, ESearchCase::CaseSensitive))
 			{
 				return Class;
 			}
+			if (ExactNameClass == nullptr && ClassName.Equals(TypeName, ESearchCase::CaseSensitive))
+			{
+				ExactNameClass = Class;
+			}
 		}
-		return nullptr;
+		return ExactNameClass;
 	}
 
 	TArray<FString> ListAnimNodeTypeNames()

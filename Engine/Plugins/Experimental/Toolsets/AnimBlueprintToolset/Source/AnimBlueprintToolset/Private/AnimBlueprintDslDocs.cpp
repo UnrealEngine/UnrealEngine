@@ -40,7 +40,9 @@ ANIMGRAPH NODES
     (bind Name (`NodeType` :`PoseInput` OtherBind :`Property` value ... :!pos [x y]))
 
 NodeType is the anim graph node class without its AnimGraphNode_ prefix: `Root`, `SequencePlayer`,
-`Slot`, `StateMachine`, `StateResult`, `TwoWayBlend`, `BlendListByBool`... Call Schema with a node type
+`Slot`, `StateMachine`, `StateResult`, `TwoWayBlend`, `BlendListByBool`... A class without that prefix,
+such as one from a game module, is written with its whole name, or with its class path when a
+prefixed class has the same short name. Call Schema with a node type
 to see its pose inputs and properties before using it. A pose link names the bind that feeds the
 input. Most nodes have one Pose output, and the Root and state result nodes have none. Properties are
 those of the node's anim node, written `:`Name` value`. A property you omit returns to its default.
@@ -109,6 +111,18 @@ bind: `AnimGraph/MotionMatching_0`, or `Locomotion/Walk/MotionMatching_0` for a 
 It reads like an AnimGraph: binds, pose links, data pin expressions and comment boxes. Its input node and result node
 are the graph's own and are never deleted. A node written in the AnimGraph creates its graph, so the node and its
 `blendstack` entry can be written in one text.
+
+CHILD ANIMATION BLUEPRINTS
+
+A child of another Animation Blueprint has no AnimGraph of its own. It reads as the parent and the assets it
+swaps in for the parent's nodes. Read the parent to see the graphs.
+
+    (inherits "/Game/Anim/Parent.Parent"
+      (override "AnimGraph/Locomotion/Idle/SequencePlayer_0" "/Game/Anim/Run.Run"))
+
+An override names the parent node by the graphs around it, from the AnimGraph down, and its bind, or by its
+guid when no parent holds it. The form is read and written for the whole asset, never with a scope. It is
+read-only: write it back as it was read, or leave it out. A changed form is refused.
 
 COMMENT BOXES
 
