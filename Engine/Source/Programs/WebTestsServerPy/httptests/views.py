@@ -107,6 +107,10 @@ def mock_latency(request, latency):
 
 @api_view(['POST'])
 def post_echo_body(request):
+    # A body that isn't JSON (e.g. one the client gzipped itself) is echoed byte for byte, as the C++ server does;
+    # reading request.data would refuse its content type with 415
+    if request.content_type.split(';')[0].strip().lower() != 'application/json':
+        return HttpResponse(request.body, content_type=request.content_type or 'application/octet-stream')
     return JsonResponse(request.data)
 
 @api_view(['GET', 'POST', 'DELETE', 'PUT'])

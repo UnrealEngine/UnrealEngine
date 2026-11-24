@@ -1,9 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-// The generic platform HTTP (no request goes through it; HttpModule creates
-// FNullHttpRequest because of [HTTP] bUseNullHttp=true).
 
 #pragma once
 
 #include "GenericPlatform/GenericPlatformHttp.h"
 
-typedef FGenericPlatformHttp FPlatformHttp;
+class FHttpManager;
+class IHttpRequest;
+
+/**
+ * Platform specific Http implementations: requests go through the browser's fetch()
+ */
+class FWasmPlatformHttp : public FGenericPlatformHttp
+{
+public:
+	/**
+	 * Creates a platform-specific HTTP manager, whose HTTP thread runs an event loop that reads the fetch() results
+	 */
+	static HTTP_API FHttpManager* CreatePlatformHttpManager();
+
+	/**
+	 * Creates a new Http request instance for the current platform
+	 *
+	 * @return request object
+	 */
+	static HTTP_API IHttpRequest* ConstructRequest();
+};
+
+typedef FWasmPlatformHttp FPlatformHttp;
