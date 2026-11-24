@@ -45,6 +45,21 @@
 namespace AutoRTFM::Sanitizer
 {
 
+DISABLE_SANITIZER_INSTRUMENTATION UE_AUTORTFM_FORCEINLINE static bool HasThreadLocalStorage()
+{
+#if AUTORTFM_PLATFORM_WINDOWS
+	// LdrShutdownThread clears TEB::ThreadLocalStoragePointer (offset 0x58 on x64 and ARM64) before the NtTerminateThread hook runs.
+	constexpr size_t ThreadLocalStoragePointerOffset = 0x58;
+	if (*reinterpret_cast<void* const*>(reinterpret_cast<const char*>(NtCurrentTeb()) + ThreadLocalStoragePointerOffset) == nullptr)
+	{
+		return false;
+	}
+	// Keep the compiler from hoisting any subsequent thread_local read ahead of the null check.
+	asm volatile("" ::: "memory");
+#endif
+	return true;
+}
+
 // Returns true if Address is stack memory within StackRange. ASan's detect_stack_use_after_return moves locals onto a
 // heap-allocated fake stack, so a fake stack address is mapped back to its real frame first, as FTransaction::IsOnStack does.
 DISABLE_SANITIZER_INSTRUMENTATION static bool IsOnStack(const FStackRange& StackRange, const void* Address)
@@ -321,7 +336,7 @@ struct AUTORTFM_INTERNAL FSanitizer::FLock
 {
 	DISABLE_SANITIZER_INSTRUMENTATION FLock()
 	{
-		if (!bLockedOnThisThread)
+		if (HasThreadLocalStorage() && !bLockedOnThisThread)
 		{
 			Mutex.lock();
 			bLockedOnThisThread = true;
@@ -393,9 +408,12 @@ thread_local bool GInSanitizer = false;
 struct FReentrancyGuard
 {
 	DISABLE_SANITIZER_INSTRUMENTATION FReentrancyGuard()
-		: bEntered(!GInSanitizer)
+		: bEntered(HasThreadLocalStorage() && !GInSanitizer)
 	{
-		GInSanitizer = true;
+		if (bEntered)
+		{
+			GInSanitizer = true;
+		}
 	}
 
 	DISABLE_SANITIZER_INSTRUMENTATION ~FReentrancyGuard()
@@ -406,7 +424,7 @@ struct FReentrancyGuard
 		}
 	}
 
-	// False if this thread was already inside the sanitizer.
+	// Returns false if TLS is unavailable or this thread was already inside the sanitizer.
 	DISABLE_SANITIZER_INSTRUMENTATION explicit operator bool() const
 	{
 		return bEntered;
@@ -446,11 +464,20 @@ void FSanitizer::Shutdown()
 
 FSanitizer::FThreadState* FSanitizer::GetThreadState()
 {
+#if AUTORTFM_PLATFORM_WINDOWS
+	// ARM64 can speculate a non-volatile TLS load past the branch around the compiler barrier.
+	return HasThreadLocalStorage() ? static_cast<FThreadState* volatile&>(GThreadState) : nullptr;
+#else
 	return GThreadState;
+#endif
 }
 
 FSanitizer::FThreadState* FSanitizer::GetOrCreateThreadState()
 {
+	if (!HasThreadLocalStorage())
+	{
+		return nullptr;
+	}
 	if (GThreadState)
 	{
 		return GThreadState;
@@ -469,6 +496,10 @@ FSanitizer::FThreadState* FSanitizer::GetOrCreateThreadState()
 
 void FSanitizer::DestroyThreadState()
 {
+	if (!HasThreadLocalStorage())
+	{
+		return;
+	}
 	if (FThreadState* const State = GThreadState)
 	{
 		GThreadState = nullptr;
@@ -868,8 +899,13 @@ DISABLE_SANITIZER_INSTRUMENTATION FDisableHandle BeginDisable()
 
 DISABLE_SANITIZER_INSTRUMENTATION void EndDisable(FDisableHandle Handle)
 {
+	if (!Handle)
+	{
+		return;
+	}
+
 	FReentrancyGuard Guard;
-	if (Handle && Guard)
+	if (Guard)
 	{
 		if (FSanitizer::FThreadState* const Thread = FSanitizer::GetThreadState())
 		{
