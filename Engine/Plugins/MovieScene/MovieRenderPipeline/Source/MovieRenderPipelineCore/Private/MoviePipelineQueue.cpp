@@ -11,6 +11,7 @@
 #include "MovieRenderPipelineCoreObjectVersion.h"
 
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UObjectHash.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoviePipelineQueue)
 
@@ -294,6 +295,12 @@ void UMoviePipelineExecutorJob::PostLoad()
 {
 	Super::PostLoad();
 
+	// Configs saved before they were created as transactional need the flag for their edits to be undoable
+	if (BasicConfig)
+	{
+		BasicConfig->SetFlags(RF_Transactional);
+	}
+
 #if WITH_EDITOR
 	// Listen for any graph/subgraph saves. It's difficult/error-prone to track which graphs to monitor because the subgraph hierarchy can
 	// constantly change. Instead, just run any logic needed when any graph is saved.
@@ -453,7 +460,40 @@ void UMoviePipelineExecutorJob::SetPresetOrigin(UMoviePipelinePrimaryConfig* InP
 {
 	if (InPreset)
 	{
+#if WITH_EDITOR
+		// Neither the default config subobject nor the settings (and their instanced subobjects) copied into it are necessarily transactional,
+		// which they need to be for edits to them (this one included) to be undoable
+		auto MakeConfigTransactional = [this]() -> TArray<UObject*>
+		{
+			TArray<UObject*> ConfigObjects;
+			GetObjectsWithOuter(Configuration, ConfigObjects, EGetObjectsFlags::IncludeNestedObjects);
+			ConfigObjects.Add(Configuration);
+			for (UObject* ConfigObject : ConfigObjects)
+			{
+				ConfigObject->SetFlags(RF_Transactional);
+			}
+			return ConfigObjects;
+		};
+
+		const TArray<UObject*> PreviousConfigObjects = MakeConfigTransactional();
+
+		// Record the config and everything in it up front, so undo restores the previous preset's settings. CopyFrom() changes the config
+		// before it calls Modify(), and duplicates the preset's settings (with their subobjects) over the existing ones of the same name
+		// without recording them.
+		if (GUndo)
+		{
+			for (UObject* ConfigObject : PreviousConfigObjects)
+			{
+				ConfigObject->Modify();
+			}
+		}
+#endif
+
 		Configuration->CopyFrom(InPreset);
+
+#if WITH_EDITOR
+		MakeConfigTransactional();
+#endif
 		PresetOrigin = TSoftObjectPtr<UMoviePipelinePrimaryConfig>(InPreset);
 		
 		const EMoviePipelineConfigMode PreviousMode = ConfigMode;
@@ -497,10 +537,11 @@ UMoviePipelineBasicConfig* UMoviePipelineExecutorJob::SetupBasicConfiguration()
 		if (const UMoviePipelineBasicConfig* SavedDefault = UMoviePipelineBasicConfig::GetSavedDefault())
 		{
 			BasicConfig = DuplicateObject(SavedDefault, this);
+			BasicConfig->SetFlags(RF_Transactional);
 		}
 		else
 		{
-			BasicConfig = NewObject<UMoviePipelineBasicConfig>(this);
+			BasicConfig = NewObject<UMoviePipelineBasicConfig>(this, NAME_None, RF_Transactional);
 		}
 	}
 
@@ -691,7 +732,7 @@ UMoviePipelineBasicConfig* UMoviePipelineExecutorShot::SetupBasicShotOverrides()
 
 	if (!BasicShotConfig)
 	{
-		BasicShotConfig = NewObject<UMoviePipelineBasicConfig>(this);
+		BasicShotConfig = NewObject<UMoviePipelineBasicConfig>(this, NAME_None, RF_Transactional);
 	}
 	return BasicShotConfig;
 }
@@ -711,6 +752,12 @@ void UMoviePipelineExecutorShot::PreSave(FObjectPreSaveContext ObjectSaveContext
 void UMoviePipelineExecutorShot::PostLoad()
 {
 	Super::PostLoad();
+
+	// Configs saved before they were created as transactional need the flag for their edits to be undoable
+	if (BasicShotConfig)
+	{
+		BasicShotConfig->SetFlags(RF_Transactional);
+	}
 
 #if WITH_EDITOR
 	// Listen for any graph/subgraph saves. It's difficult/error-prone to track which graphs to monitor because the subgraph hierarchy can

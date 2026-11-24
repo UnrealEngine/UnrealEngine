@@ -8,6 +8,7 @@
 // MovieRenderPipeline
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphCustomizationUtils.h"
+#include "MovieJobVariableAssignmentContainer.h"
 #include "MoviePipelineBasicConfig.h"
 #include "MoviePipelineEditorBlueprintLibrary.h"
 #include "MoviePipelinePrimaryConfig.h"
@@ -19,14 +20,19 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
+#include "Editor.h"
 #include "IDetailPropertyRow.h"
 #include "PropertyCustomizationHelpers.h"
 #include "PropertyHandle.h"
 
 // Framework
+#include "Algo/AllOf.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/ITransaction.h"
+#include "Misc/TransactionObjectEvent.h"
 #include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
+#include "Templates/UnrealTemplate.h"
 #include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -40,6 +46,34 @@
 
 #define LOCTEXT_NAMESPACE "MoviePipelineEditor"
 
+namespace UE::MovieRenderPipelineEditor::Private::JobCustomization
+{
+	/** Returns the value that every job in InJobs has, or nothing if the values differ (or there are no jobs). */
+	template <typename ValueType>
+	TOptional<ValueType> GetCommonJobValue(const TArray<TWeakObjectPtr<UMoviePipelineExecutorJob>>& InJobs, TFunctionRef<ValueType(const UMoviePipelineExecutorJob&)> InGetValue)
+	{
+		TOptional<ValueType> CommonValue;
+		for (const TWeakObjectPtr<UMoviePipelineExecutorJob>& WeakJob : InJobs)
+		{
+			if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
+			{
+				ValueType JobValue = InGetValue(*Job);
+				if (CommonValue.IsSet() && (CommonValue.GetValue() != JobValue))
+				{
+					return TOptional<ValueType>();
+				}
+				CommonValue = MoveTemp(JobValue);
+			}
+		}
+		return CommonValue;
+	}
+
+	EMoviePipelineConfigMode GetJobConfigMode(const UMoviePipelineExecutorJob& InJob)
+	{
+		return InJob.GetConfigMode();
+	}
+}
+
 TSharedRef<IDetailCustomization> FJobDetailsCustomization::MakeInstance()
 {
 	return MakeShared<FJobDetailsCustomization>();
@@ -52,46 +86,151 @@ void FJobDetailsCustomization::PendingDelete()
 
 	UPackage::PackageSavedWithContextEvent.RemoveAll(this);
 
-	if (SelectedJob.IsValid())
+	for (const TArray<TWeakObjectPtr<UMoviePipelineExecutorJob>>* Jobs : { &SelectedJobs, &SelectedShotOwnerJobs })
 	{
-		SelectedJob->OnJobGraphPresetChanged.RemoveAll(this);
-		SelectedJob->OnJobConfigModeChanged.RemoveAll(this);
+		for (const TWeakObjectPtr<UMoviePipelineExecutorJob>& WeakJob : *Jobs)
+		{
+			if (UMoviePipelineExecutorJob* Job = WeakJob.Get())
+			{
+				Job->OnJobGraphPresetChanged.RemoveAll(this);
+				Job->OnJobConfigModeChanged.RemoveAll(this);
+			}
+		}
 	}
 
-	if (SelectedShot.IsValid())
+	for (const TWeakObjectPtr<UMoviePipelineExecutorShot>& WeakShot : SelectedShots)
 	{
-		SelectedShot->OnShotGraphPresetChanged.RemoveAll(this);
+		if (UMoviePipelineExecutorShot* Shot = WeakShot.Get())
+		{
+			Shot->OnShotGraphPresetChanged.RemoveAll(this);
+		}
+	}
+
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
 	}
 }
 
 void FJobDetailsCustomization::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& InDetailBuilder)
 {
-	DetailBuilder = InDetailBuilder.Get();
+	WeakDetailBuilder = InDetailBuilder;
 	CustomizeDetails(*InDetailBuilder);
+}
+
+void FJobDetailsCustomization::RequestLayoutRefresh() const
+{
+	if (bIsRefreshSuppressed)
+	{
+		return;
+	}
+
+	// The builder must not be kept alive by this call: refreshing replaces the layout, and requires it to be uniquely owned
+	if (IDetailLayoutBuilder* LiveDetailBuilder = WeakDetailBuilder.Pin().Get())
+	{
+		LiveDetailBuilder->ForceRefreshDetails();
+	}
 }
 
 void FJobDetailsCustomization::RefreshLayout(const FString&, UPackage*, FObjectPostSaveContext) const
 {
-	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
+	RequestLayoutRefresh();
 }
 
 void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorShot*, UMovieGraphConfig*) const
 {
-	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
+	RequestLayoutRefresh();
 }
 
 void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorJob*, UMovieGraphConfig*) const
 {
-	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
+	RequestLayoutRefresh();
 }
 
 void FJobDetailsCustomization::RefreshLayout(UMoviePipelineExecutorJob*, EMoviePipelineConfigMode) const
 {
-	if (DetailBuilder) { DetailBuilder->ForceRefreshDetails(); }
+	RequestLayoutRefresh();
+}
+
+bool FJobDetailsCustomization::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
+{
+	return TransactionObjectContexts.ContainsByPredicate([this](const TPair<UObject*, FTransactionObjectEvent>& TransactionObjectContext)
+	{
+		return IsCustomizedObjectOrSubobject(TransactionObjectContext.Key);
+	});
+}
+
+void FJobDetailsCustomization::PostUndo(bool bSuccess)
+{
+	// Undo can swap in different variable assignments (or a differently laid out assignment bag), which the existing rows can't display
+	RequestLayoutRefresh();
+}
+
+void FJobDetailsCustomization::PostRedo(bool bSuccess)
+{
+	RequestLayoutRefresh();
+}
+
+bool FJobDetailsCustomization::IsCustomizedObjectOrSubobject(const UObject* InObject) const
+{
+	if (!InObject)
+	{
+		return false;
+	}
+
+	auto IsObjectOrSubobjectOf = [InObject](const UObject* InCustomizedObject)
+	{
+		return InCustomizedObject && ((InObject == InCustomizedObject) || InObject->IsIn(InCustomizedObject));
+	};
+
+	for (const TArray<TWeakObjectPtr<UMoviePipelineExecutorJob>>* Jobs : { &SelectedJobs, &SelectedShotOwnerJobs })
+	{
+		for (const TWeakObjectPtr<UMoviePipelineExecutorJob>& WeakJob : *Jobs)
+		{
+			if (IsObjectOrSubobjectOf(WeakJob.Get()))
+			{
+				return true;
+			}
+		}
+	}
+
+	for (const TWeakObjectPtr<UMoviePipelineExecutorShot>& WeakShot : SelectedShots)
+	{
+		if (IsObjectOrSubobjectOf(WeakShot.Get()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FJobDetailsCustomization::ModifySelectedJobs(const FText& InTransactionText, TFunctionRef<void(UMoviePipelineExecutorJob&)> InFunction)
+{
+	{
+		const FScopedTransaction Transaction(InTransactionText);
+
+		// Each job announces its own change (eg, of its graph preset or configuration mode), which would rebuild the layout once per job
+		TGuardValue<bool> SuppressRefreshGuard(bIsRefreshSuppressed, true);
+
+		// Iterate a copy, since the jobs the customization tracks shouldn't be able to change while the function runs
+		const TArray<TWeakObjectPtr<UMoviePipelineExecutorJob>> JobsToModify = SelectedJobs;
+		for (const TWeakObjectPtr<UMoviePipelineExecutorJob>& WeakJob : JobsToModify)
+		{
+			if (UMoviePipelineExecutorJob* Job = WeakJob.Get())
+			{
+				InFunction(*Job);
+			}
+		}
+	}
+
+	RequestLayoutRefresh();
 }
 
 void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder)
 {
+	using namespace UE::MovieRenderPipelineEditor::Private;
+
 	DetailBuilder = &InDetailBuilder;
 
 	// Refresh the customization every time a save happens. Use this opportunity to update the variables in the UI. We could update the UI before
@@ -101,18 +240,18 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 	TArray<TWeakObjectPtr<UObject>> ObjectsBeingCustomized;
 	InDetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
 
-	TArray<UMoviePipelineExecutorJob*> SelectedJobs;
-	TArray<UMoviePipelineExecutorShot*> SelectedShots;
+	TArray<UMoviePipelineExecutorJob*> Jobs;
+	TArray<UMoviePipelineExecutorShot*> Shots;
 
 	for (const TWeakObjectPtr<UObject>& SelectedObject : ObjectsBeingCustomized)
 	{
 		if (UMoviePipelineExecutorJob* SelectedJobTemp = Cast<UMoviePipelineExecutorJob>(SelectedObject.Get()))
 		{
-			SelectedJobs.Add(SelectedJobTemp);
+			Jobs.Add(SelectedJobTemp);
 		}
 		else if (UMoviePipelineExecutorShot* SelectedShotTemp = Cast<UMoviePipelineExecutorShot>(SelectedObject.Get()))
 		{
-			SelectedShots.Add(SelectedShotTemp);
+			Shots.Add(SelectedShotTemp);
 		}
 	}
 
@@ -131,7 +270,7 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 	InDetailBuilder.HideProperty(
 		InDetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UMoviePipelineExecutorJob, Sequence)));
 
-	if (!SelectedJobs.IsEmpty() && SelectedShots.IsEmpty())
+	if (!Jobs.IsEmpty() && Shots.IsEmpty())
 	{
 		const auto GetMapPath = [ObjectsBeingCustomized]()
 		{
@@ -176,53 +315,85 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 						PropertyCustomizationHelpers::MakeEditButton(
 							FSimpleDelegate::CreateLambda([GetMapPath]()
 							{
-								UE::MovieRenderPipelineEditor::Private::OpenMap(GetMapPath());
+								OpenMap(GetMapPath());
 							}),
 							LOCTEXT("EditJobMap", "Edit this map"),
 							TAttribute<bool>::CreateLambda([GetMapPath]()
 							{
-								return UE::MovieRenderPipelineEditor::Private::CanOpenMap(GetMapPath());
+								return CanOpenMap(GetMapPath());
 							}))
 					]
 				];
 		}
 	}
 
-	// Only display the customized variables UI if there is one job or shot selected
-	const bool bIsPrimaryJob = (SelectedJobs.Num() == 1) && SelectedShots.IsEmpty();
-	const bool bIsShot = (SelectedShots.Num() == 1) && SelectedJobs.IsEmpty();
-	if (!bIsPrimaryJob && !bIsShot)
+	// The customized UI below is only displayed if the selection is made up entirely of jobs, or entirely of shots
+	const bool bAreJobsSelected = !Jobs.IsEmpty() && Shots.IsEmpty();
+	const bool bAreShotsSelected = !Shots.IsEmpty() && Jobs.IsEmpty();
+	if (!bAreJobsSelected && !bAreShotsSelected)
 	{
 		return;
 	}
 
-	// Refresh the UI if the graph preset changes (so the new variable assignments are displayed)
-	if (bIsShot)
+	if (GEditor)
 	{
-		SelectedShot = SelectedShots[0];
-		SelectedShot->OnShotGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+		GEditor->RegisterForUndo(this);
+	}
 
-		// Also listen for changes to the primary job. Changes to the primary job can trigger an update to shot variable assignments.
-		if (UMoviePipelineExecutorJob* PrimaryJob = SelectedShot->GetTypedOuter<UMoviePipelineExecutorJob>())
+	// The jobs whose configuration applies to the selection: the selected jobs themselves, or the jobs that own the selected shots
+	TArray<UMoviePipelineExecutorJob*> ConfigJobs;
+	bool bAllShotsHaveJob = true;
+
+	// Refresh the UI if the graph preset changes (so the new variable assignments are displayed)
+	if (bAreShotsSelected)
+	{
+		for (UMoviePipelineExecutorShot* Shot : Shots)
 		{
-			SelectedJob = PrimaryJob;
-			SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
-			SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+			SelectedShots.Add(Shot);
+			Shot->OnShotGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+
+			// Also listen for changes to the primary job. Changes to the primary job can trigger an update to shot variable assignments.
+			if (UMoviePipelineExecutorJob* PrimaryJob = Shot->GetTypedOuter<UMoviePipelineExecutorJob>())
+			{
+				if (!ConfigJobs.Contains(PrimaryJob))
+				{
+					ConfigJobs.Add(PrimaryJob);
+					SelectedShotOwnerJobs.Add(PrimaryJob);
+				}
+			}
+			else
+			{
+				bAllShotsHaveJob = false;
+			}
 		}
 	}
 	else
 	{
-		SelectedJob = SelectedJobs[0];
-		SelectedJob->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
-		SelectedJob->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+		ConfigJobs = Jobs;
+		SelectedJobs.Append(Jobs);
 	}
 
-	// Get the Basic config (if active) so we can surface its properties later.
-	UMoviePipelineBasicConfig* BasicConfig = nullptr;
-	if (SelectedJob.IsValid() && SelectedJob->IsUsingBasicConfiguration())
+	for (UMoviePipelineExecutorJob* Job : ConfigJobs)
 	{
-		BasicConfig = SelectedJob->GetBasicConfig();
+		Job->OnJobGraphPresetChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
+		Job->OnJobConfigModeChanged.AddSP(this, &FJobDetailsCustomization::RefreshLayout);
 	}
+
+	// Settings specific to a configuration mode are only displayed if the whole selection uses that mode
+	const bool bHasConfigJobs = !ConfigJobs.IsEmpty() && bAllShotsHaveJob;
+	const bool bIsGraphMode = bHasConfigJobs && Algo::AllOf(ConfigJobs, [](const UMoviePipelineExecutorJob* Job)
+	{
+		return Job->IsUsingGraphConfiguration();
+	});
+	// Guard on the BasicConfig pointer -- the enum may indicate Basic before the object is ready.
+	const bool bIsBasicMode = bHasConfigJobs && Algo::AllOf(ConfigJobs, [](const UMoviePipelineExecutorJob* Job)
+	{
+		return Job->IsUsingBasicConfiguration() && Job->GetBasicConfig();
+	});
+	const bool bHasMixedConfigModes = !ConfigJobs.IsEmpty() && !Algo::AllOf(ConfigJobs, [FirstConfigMode = ConfigJobs[0]->GetConfigMode()](const UMoviePipelineExecutorJob* Job)
+	{
+		return Job->GetConfigMode() == FirstConfigMode;
+	});
 
 	// Set up the categories for variable assignments.
 	IDetailCategoryBuilder& PrimaryGraphVariablesCategory = InDetailBuilder.EditCategory(
@@ -237,17 +408,34 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 	PrimaryGraphVariablesShotOverridesCategory.SetCategoryVisibility(false);
 	ShotGraphVariablesCategory.SetCategoryVisibility(false);
 
-	const bool bIsGraphMode = SelectedJob.IsValid() && SelectedJob->IsUsingGraphConfiguration();
 	if (bIsGraphMode)
 	{
-		if (bIsShot)
+		using FVariableAssignments = TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>;
+
+		if (bAreShotsSelected)
 		{
-			UE::MovieRenderPipelineEditor::Private::AddVariableAssignments(SelectedShot->GetGraphVariableAssignments(), ShotGraphVariablesCategory, DetailBuilder);
-			UE::MovieRenderPipelineEditor::Private::AddVariableAssignments(SelectedShot->GetPrimaryGraphVariableAssignments(), PrimaryGraphVariablesShotOverridesCategory, DetailBuilder);
+			TArray<const FVariableAssignments*> ShotAssignments;
+			TArray<const FVariableAssignments*> ShotPrimaryGraphAssignments;
+			for (UMoviePipelineExecutorShot* Shot : Shots)
+			{
+				ShotAssignments.Add(&Shot->GetGraphVariableAssignments());
+				ShotPrimaryGraphAssignments.Add(&Shot->GetPrimaryGraphVariableAssignments());
+			}
+
+			const FText ShotGraphsNotSharedText = LOCTEXT("ShotGraphsNotSharedInfo", "Some selected shots use different graphs; only shared graph variables are shown.");
+			AddVariableAssignmentsForMultipleOwners(ShotAssignments, ShotGraphVariablesCategory, DetailBuilder, ShotGraphsNotSharedText);
+			AddVariableAssignmentsForMultipleOwners(ShotPrimaryGraphAssignments, PrimaryGraphVariablesShotOverridesCategory, DetailBuilder, ShotGraphsNotSharedText);
 		}
 		else
 		{
-			UE::MovieRenderPipelineEditor::Private::AddVariableAssignments(SelectedJob->GetGraphVariableAssignments(), PrimaryGraphVariablesCategory, DetailBuilder);
+			TArray<const FVariableAssignments*> JobAssignments;
+			for (UMoviePipelineExecutorJob* Job : Jobs)
+			{
+				JobAssignments.Add(&Job->GetGraphVariableAssignments());
+			}
+
+			const FText JobGraphsNotSharedText = LOCTEXT("JobGraphsNotSharedInfo", "Some selected jobs use different graphs; only shared graph variables are shown.");
+			AddVariableAssignmentsForMultipleOwners(JobAssignments, PrimaryGraphVariablesCategory, DetailBuilder, JobGraphsNotSharedText);
 		}
 	}
 
@@ -258,31 +446,71 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 	ConsoleVariableOverridesCategory.InitiallyCollapsed(true);
 
 	// Add Configuration mode row (only for primary jobs, not shots).
-	if (bIsPrimaryJob)
+	if (bAreJobsSelected)
 	{
 		AddConfigurationModeRow(MovieRenderPipelineCategory);
 	}
 
-	// In Basic mode, surface Basic config properties organized into Output and Rendering categories.
-	// For primary jobs: display the job's BasicConfig (always editable).
-	// For shots: display the shot's BasicShotConfig with per-property override toggles.
-	// Guard on BasicConfig pointer — the enum may indicate Basic before the object is ready.
-	// ActiveConfig lifetime: held as a UPROPERTY on the job/shot, which the details panel references
-	// via TWeakObjectPtr. The panel is rebuilt (ForceRefreshDetails) on any mode/preset change, so
-	// these lambda captures are safe as long as the owning job/shot stays alive.
-	UMoviePipelineBasicConfig* ActiveConfig = nullptr;
-	if (BasicConfig && bIsPrimaryJob)
+	if (bHasMixedConfigModes)
 	{
-		ActiveConfig = BasicConfig;
-	}
-	else if (BasicConfig && bIsShot && SelectedShot.IsValid())
-	{
-		ActiveConfig = SelectedShot->GetBasicShotConfig();
+		AddInfoRow(MovieRenderPipelineCategory, bAreShotsSelected
+			? LOCTEXT("ShotJobsMixedConfigModesInfo", "The jobs of the selected shots use different configuration modes; mode-specific settings are hidden.")
+			: LOCTEXT("JobsMixedConfigModesInfo", "Selected jobs use different configuration modes; mode-specific settings are hidden."));
 	}
 
-	if (ActiveConfig)
+	// In Basic mode, surface Basic config properties organized into Output and Rendering categories.
+	// For primary jobs: display the jobs' BasicConfigs (always editable).
+	// For shots: display the shots' BasicShotConfigs with per-property override toggles.
+	// Config lifetime: each is held as a UPROPERTY on its job/shot, which the details panel references
+	// via TWeakObjectPtr. The panel is rebuilt (ForceRefreshDetails) on any mode/preset change, so
+	// the configs captured by the Basic config rows stay valid as long as the owning jobs/shots stay alive.
+	TArray<UMoviePipelineBasicConfig*> ActiveConfigs;
+	if (bIsBasicMode)
 	{
-		UE::MovieRenderPipelineEditor::Private::AddBasicConfigProperties(InDetailBuilder, ActiveConfig, bIsShot);
+		if (bAreJobsSelected)
+		{
+			for (const UMoviePipelineExecutorJob* Job : Jobs)
+			{
+				ActiveConfigs.Add(Job->GetBasicConfig());
+			}
+		}
+		else
+		{
+			for (UMoviePipelineExecutorShot* Shot : Shots)
+			{
+				ActiveConfigs.Add(Shot->GetBasicShotConfig());
+			}
+		}
+
+		// Shots added after the job switched to Basic mode have no config until one is set up for them. Edits would silently skip those, so
+		// only show the settings if every selected item has a config.
+		if (ActiveConfigs.Contains(nullptr))
+		{
+			const bool bHasAnyConfig = ActiveConfigs.ContainsByPredicate([](const UMoviePipelineBasicConfig* InConfig)
+			{
+				return InConfig != nullptr;
+			});
+
+			if (bHasAnyConfig)
+			{
+				AddInfoRow(MovieRenderPipelineCategory, bAreShotsSelected
+					? LOCTEXT("ShotsMissingBasicConfigInfo", "Some of the selected shots have no Basic settings; Basic settings are hidden.")
+					: LOCTEXT("JobsMissingBasicConfigInfo", "Some of the selected jobs have no Basic settings; Basic settings are hidden."));
+			}
+			else
+			{
+				AddInfoRow(MovieRenderPipelineCategory, bAreShotsSelected
+					? LOCTEXT("ShotsWithoutBasicConfigInfo", "The selected shots have no Basic settings.")
+					: LOCTEXT("JobsWithoutBasicConfigInfo", "The selected jobs have no Basic settings."));
+			}
+
+			ActiveConfigs.Reset();
+		}
+	}
+
+	if (!ActiveConfigs.IsEmpty())
+	{
+		AddBasicConfigProperties(InDetailBuilder, ActiveConfigs, bAreShotsSelected);
 
 		// Re-acquire categories created by the helpers above
 		// (EditCategory returns the existing builder when called with the same ID).
@@ -310,45 +538,50 @@ void FJobDetailsCustomization::CustomizeDetails(IDetailLayoutBuilder& InDetailBu
 
 void FJobDetailsCustomization::AddConfigurationModeRow(IDetailCategoryBuilder& InCategory)
 {
-	IDetailLayoutBuilder* CachedBuilder = DetailBuilder;
-	TWeakObjectPtr<UMoviePipelineExecutorJob> WeakJob = SelectedJob;
+	using namespace UE::MovieRenderPipelineEditor::Private::JobCustomization;
 
-	// Lambda to switch config mode on the selected job.
-	// The OnJobConfigModeChanged delegate triggers a details panel refresh automatically.
-	auto SwitchConfigMode = [WeakJob](const EMoviePipelineConfigMode NewMode)
-	{
-		FScopedTransaction Transaction(LOCTEXT("SetConfigMode_Transaction", "Set Configuration Mode"));
-		if (UMoviePipelineExecutorJob* Job = WeakJob.Get())
-		{
-			if (!Job->SetConfigMode(NewMode))
-			{
-				// SetConfigMode fails for Graph when no graph is assigned; assign the default
-				// from project settings. AssignDefaultGraphPresetToJob calls SetGraphPreset,
-				// which internally switches ConfigMode to Graph.
-				SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(Job);
-			}
-			else if (NewMode == EMoviePipelineConfigMode::Preset)
-			{
-				UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(Job);
-			}
-		}
-	};
+	const TWeakPtr<IDetailLayoutBuilder> CachedBuilder = WeakDetailBuilder;
+	const TArray<TWeakObjectPtr<UMoviePipelineExecutorJob>> WeakJobs = SelectedJobs;
+	const TWeakPtr<FJobDetailsCustomization> WeakThis = StaticCastSharedRef<FJobDetailsCustomization>(AsShared());
 
-	// Configuration mode segmented control.
+	// Configuration mode segmented control. No segment is highlighted if the selected jobs use different modes; clicking a segment switches
+	// every selected job to that mode.
 	const TSharedRef<SWidget> ConfigButtonBox =
 		SNew(SSegmentedControl<EMoviePipelineConfigMode>)
 		.Style(&UE::MovieRenderPipelineEditor::Private::GetConfigModeSegmentedControlStyle())
-		.Value_Lambda([WeakJob]()
+		.Values_Lambda([WeakJobs]()
 		{
-			if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
+			TArray<EMoviePipelineConfigMode> CommonModes;
+			const TOptional<EMoviePipelineConfigMode> CommonMode = GetCommonJobValue<EMoviePipelineConfigMode>(WeakJobs, &GetJobConfigMode);
+			if (CommonMode.IsSet())
 			{
-				return Job->GetConfigMode();
+				CommonModes.Add(CommonMode.GetValue());
 			}
-			return EMoviePipelineConfigMode::Preset;
+			return CommonModes;
 		})
-		.OnValueChanged_Lambda([SwitchConfigMode](const EMoviePipelineConfigMode NewMode)
+		.OnValueChanged_Lambda([WeakThis](const EMoviePipelineConfigMode NewMode)
 		{
-			SwitchConfigMode(NewMode);
+			const TSharedPtr<FJobDetailsCustomization> This = WeakThis.Pin();
+			if (!This)
+			{
+				return;
+			}
+
+			This->ModifySelectedJobs(LOCTEXT("SetConfigMode_Transaction", "Set Configuration Mode"), [NewMode](UMoviePipelineExecutorJob& Job)
+			{
+				Job.Modify();
+				if (!Job.SetConfigMode(NewMode))
+				{
+					// SetConfigMode fails for Graph when no graph is assigned; assign the default
+					// from project settings. AssignDefaultGraphPresetToJob calls SetGraphPreset,
+					// which internally switches ConfigMode to Graph.
+					SMoviePipelineQueueEditor::AssignDefaultGraphPresetToJob(&Job);
+				}
+				else if (NewMode == EMoviePipelineConfigMode::Preset)
+				{
+					UMoviePipelineEditorBlueprintLibrary::EnsureJobHasDefaultSettings(&Job);
+				}
+			});
 		})
 		+ SSegmentedControl<EMoviePipelineConfigMode>::Slot(EMoviePipelineConfigMode::Basic)
 			.Text(LOCTEXT("ConfigMode_Basic", "Basic"))
@@ -357,136 +590,174 @@ void FJobDetailsCustomization::AddConfigurationModeRow(IDetailCategoryBuilder& I
 		+ SSegmentedControl<EMoviePipelineConfigMode>::Slot(EMoviePipelineConfigMode::Preset)
 			.Text(LOCTEXT("ConfigMode_Preset", "Preset"));
 
-	// Build the mode-dependent sub-widget.
-	TSharedRef<SWidget> SubWidget = SNullWidget::NullWidget;
-
-	if (SelectedJob.IsValid() && SelectedJob->GetConfigMode() == EMoviePipelineConfigMode::Basic)
+	// Makes an asset picker that shows the asset common to all selected jobs (InGetAssetPath) and assigns the picked asset to all of them
+	// (InSetAsset). If the jobs have different assets, the picker is empty and a "Multiple Values" label is shown next to it.
+	auto MakeAssetPicker = [WeakJobs, WeakThis](
+		const UClass* InAllowedClass,
+		const TFunction<FString(const UMoviePipelineExecutorJob&)>& InGetAssetPath,
+		const FText& InTransactionText,
+		const TFunction<void(UMoviePipelineExecutorJob&, UObject*)>& InSetAsset) -> TSharedRef<SWidget>
 	{
-		// Save... combo button with menu.
-		SubWidget = SNew(SComboButton)
-			.OnGetMenuContent_Lambda([WeakJob, CachedBuilder]() -> TSharedRef<SWidget>
-			{
-				FMenuBuilder MenuBuilder(true, nullptr);
+		auto GetCommonAssetPath = [WeakJobs, InGetAssetPath]()
+		{
+			return GetCommonJobValue<FString>(WeakJobs, InGetAssetPath);
+		};
 
-				MenuBuilder.BeginSection(NAME_None, LOCTEXT("SaveGraphSection", "Save Movie Render Graph"));
-				{
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("SaveAsGraphConfig", "Save As Movie Render Graph Config..."),
-						FText(),
-						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateLambda([WeakJob, CachedBuilder]()
-						{
-							if (WeakJob.IsValid() && UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfig(WeakJob.Get()))
-							{
-								// SaveBasicConfigAsGraphConfig sets the graph preset on the job,
-								// which switches the config mode to Graph.
-								CachedBuilder->ForceRefreshDetails();
-							}
-						}))
-					);
-				}
-				MenuBuilder.EndSection();
-
-				MenuBuilder.BeginSection(NAME_None, LOCTEXT("SaveBasicSection", "Save Basic Config"));
-				{
-					MenuBuilder.AddMenuEntry(
-						LOCTEXT("SaveBasicAsDefault", "Save Basic Config As Default"),
-						LOCTEXT("SaveBasicAsDefaultTooltip", "Save the current Basic configuration as the default for new jobs."),
-						FSlateIcon(),
-						FUIAction(FExecuteAction::CreateLambda([WeakJob]()
-						{
-							if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
-							{
-								if (const UMoviePipelineBasicConfig* Config = Job->GetBasicConfig())
-								{
-									UMoviePipelineBasicConfig::SaveAsDefault(Config);
-								}
-							}
-						}))
-					);
-				}
-				MenuBuilder.EndSection();
-
-				return MenuBuilder.MakeWidget();
-			})
-			.ButtonContent()
+		return SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0, 0, 4, 0)
-				[
-					SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("AssetEditor.SaveAsset"))
-					.DesiredSizeOverride(FVector2D(16.f, 16.f))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-				]
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.TextStyle(FAppStyle::Get(), "SmallText")
-					.Text(LOCTEXT("SaveBasicButton", "Save..."))
-				]
+				SNew(SObjectPropertyEntryBox)
+				.AllowedClass(InAllowedClass)
+				.ObjectPath_Lambda([GetCommonAssetPath]() -> FString
+				{
+					return GetCommonAssetPath().Get(FString());
+				})
+				.OnObjectChanged_Lambda([WeakThis, InTransactionText, InSetAsset](const FAssetData& AssetData)
+				{
+					if (const TSharedPtr<FJobDetailsCustomization> This = WeakThis.Pin())
+					{
+						UObject* Asset = AssetData.GetAsset();
+						This->ModifySelectedJobs(InTransactionText, [&InSetAsset, Asset](UMoviePipelineExecutorJob& Job)
+						{
+							Job.Modify();
+							InSetAsset(Job, Asset);
+						});
+					}
+				})
+				.AllowClear(true)
+				.DisplayThumbnail(false)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFontItalic())
+				.Text(LOCTEXT("MultipleValues", "Multiple Values"))
+				.Visibility_Lambda([GetCommonAssetPath]()
+				{
+					return GetCommonAssetPath().IsSet() ? EVisibility::Collapsed : EVisibility::Visible;
+				})
 			];
+	};
+
+	// Build the mode-dependent sub-widget. It's only displayed if the selected jobs all use the same mode.
+	TSharedRef<SWidget> SubWidget = SNullWidget::NullWidget;
+	const TOptional<EMoviePipelineConfigMode> CommonConfigMode = GetCommonJobValue<EMoviePipelineConfigMode>(WeakJobs, &GetJobConfigMode);
+
+	if (CommonConfigMode.IsSet() && (CommonConfigMode.GetValue() == EMoviePipelineConfigMode::Basic))
+	{
+		// The Save... menu operates on a single job, so it's only available when one job is selected
+		const TWeakObjectPtr<UMoviePipelineExecutorJob> WeakJob = (WeakJobs.Num() == 1) ? WeakJobs[0] : nullptr;
+		if (WeakJob.IsValid())
+		{
+			// Save... combo button with menu.
+			SubWidget = SNew(SComboButton)
+				.OnGetMenuContent_Lambda([WeakJob, CachedBuilder]() -> TSharedRef<SWidget>
+				{
+					FMenuBuilder MenuBuilder(true, nullptr);
+
+					MenuBuilder.BeginSection(NAME_None, LOCTEXT("SaveGraphSection", "Save Movie Render Graph"));
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("SaveAsGraphConfig", "Save As Movie Render Graph Config..."),
+							FText(),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateLambda([WeakJob, CachedBuilder]()
+							{
+								if (WeakJob.IsValid() && UMoviePipelineEditorBlueprintLibrary::SaveBasicConfigAsGraphConfig(WeakJob.Get()))
+								{
+									// SaveBasicConfigAsGraphConfig sets the graph preset on the job,
+									// which switches the config mode to Graph.
+									if (IDetailLayoutBuilder* LiveBuilder = CachedBuilder.Pin().Get())
+									{
+										LiveBuilder->ForceRefreshDetails();
+									}
+								}
+							}))
+						);
+					}
+					MenuBuilder.EndSection();
+
+					MenuBuilder.BeginSection(NAME_None, LOCTEXT("SaveBasicSection", "Save Basic Config"));
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("SaveBasicAsDefault", "Save Basic Config As Default"),
+							LOCTEXT("SaveBasicAsDefaultTooltip", "Save the current Basic configuration as the default for new jobs."),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateLambda([WeakJob]()
+							{
+								if (const UMoviePipelineExecutorJob* Job = WeakJob.Get())
+								{
+									if (const UMoviePipelineBasicConfig* Config = Job->GetBasicConfig())
+									{
+										UMoviePipelineBasicConfig::SaveAsDefault(Config);
+									}
+								}
+							}))
+						);
+					}
+					MenuBuilder.EndSection();
+
+					return MenuBuilder.MakeWidget();
+				})
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0, 0, 4, 0)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("AssetEditor.SaveAsset"))
+						.DesiredSizeOverride(FVector2D(16.f, 16.f))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.TextStyle(FAppStyle::Get(), "SmallText")
+						.Text(LOCTEXT("SaveBasicButton", "Save..."))
+					]
+				];
+		}
 	}
-	else if (SelectedJob.IsValid() && SelectedJob->GetConfigMode() == EMoviePipelineConfigMode::Graph)
+	else if (CommonConfigMode.IsSet() && (CommonConfigMode.GetValue() == EMoviePipelineConfigMode::Graph))
 	{
 		// Graph asset picker.
-		SubWidget = SNew(SObjectPropertyEntryBox)
-			.AllowedClass(UMovieGraphConfig::StaticClass())
-			.ObjectPath_Lambda([WeakJob]() -> FString
+		SubWidget = MakeAssetPicker(
+			UMovieGraphConfig::StaticClass(),
+			[](const UMoviePipelineExecutorJob& Job) -> FString
 			{
-				if (WeakJob.IsValid())
-				{
-					if (const UMovieGraphConfig* Graph = WeakJob->GetGraphPreset())
-					{
-						return Graph->GetPathName();
-					}
-				}
-				return FString();
-			})
-			.OnObjectChanged_Lambda([WeakJob, CachedBuilder](const FAssetData& AssetData)
+				const UMovieGraphConfig* Graph = Job.GetGraphPreset();
+				return Graph ? Graph->GetPathName() : FString();
+			},
+			LOCTEXT("SetGraphPreset_Transaction", "Set Graph Preset"),
+			[](UMoviePipelineExecutorJob& Job, UObject* Asset)
 			{
-				if (WeakJob.IsValid())
-				{
-					WeakJob->Modify();
-					WeakJob->SetGraphPreset(Cast<UMovieGraphConfig>(AssetData.GetAsset()));
-					CachedBuilder->ForceRefreshDetails();
-				}
-			})
-			.AllowClear(true)
-			.DisplayThumbnail(false);
+				Job.SetGraphPreset(Cast<UMovieGraphConfig>(Asset));
+			});
 	}
-	else // Preset
+	else if (CommonConfigMode.IsSet() && (CommonConfigMode.GetValue() == EMoviePipelineConfigMode::Preset))
 	{
 		// Preset asset picker.
-		SubWidget = SNew(SObjectPropertyEntryBox)
-			.AllowedClass(UMoviePipelinePrimaryConfig::StaticClass())
-			.ObjectPath_Lambda([WeakJob]() -> FString
+		SubWidget = MakeAssetPicker(
+			UMoviePipelinePrimaryConfig::StaticClass(),
+			[](const UMoviePipelineExecutorJob& Job) -> FString
 			{
-				if (WeakJob.IsValid())
-				{
-					if (const UMoviePipelinePrimaryConfig* Preset = WeakJob->GetPresetOrigin())
-					{
-						return Preset->GetPathName();
-					}
-				}
-				return FString();
-			})
-			.OnObjectChanged_Lambda([WeakJob, CachedBuilder](const FAssetData& AssetData)
+				const UMoviePipelinePrimaryConfig* Preset = Job.GetPresetOrigin();
+				return Preset ? Preset->GetPathName() : FString();
+			},
+			LOCTEXT("SetPresetOrigin_Transaction", "Set Preset"),
+			[](UMoviePipelineExecutorJob& Job, UObject* Asset)
 			{
-				if (WeakJob.IsValid())
-				{
-					WeakJob->Modify();
-					WeakJob->SetPresetOrigin(Cast<UMoviePipelinePrimaryConfig>(AssetData.GetAsset()));
-					CachedBuilder->ForceRefreshDetails();
-				}
-			})
-			.AllowClear(true)
-			.DisplayThumbnail(false);
+				Job.SetPresetOrigin(Cast<UMoviePipelinePrimaryConfig>(Asset));
+			});
 	}
 
 	// Single "Configuration" row: buttons on top, sub-widget below.

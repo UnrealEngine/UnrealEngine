@@ -12,8 +12,10 @@
 #include "IDetailGroup.h"
 #include "MoviePipelineBasicConfig.h"
 #include "PropertyHandle.h"
+#include "ScopedTransaction.h"
 #include "Styling/AppStyle.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/WeakObjectPtr.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
@@ -34,12 +36,115 @@ namespace UE::MovieRenderPipelineEditor::Private
 {
 namespace
 {
+/** The configs edited by a set of rows. Several configs are edited at once when several jobs (or shots) are selected. */
+using FBasicConfigs = TArray<TWeakObjectPtr<UMoviePipelineBasicConfig>>;
+
+/** Reads a flag (or any bool state) from a config. */
+using FGetConfigFlag = TFunction<bool(const UMoviePipelineBasicConfig&)>;
+
+/** Writes a flag (or any bool state) to a config. */
+using FSetConfigFlag = TFunction<void(UMoviePipelineBasicConfig&, bool)>;
+
+FBasicConfigs MakeBasicConfigs(const TConstArrayView<UMoviePipelineBasicConfig*> InConfigs)
+{
+	FBasicConfigs Configs;
+	Configs.Reserve(InConfigs.Num());
+	for (UMoviePipelineBasicConfig* Config : InConfigs)
+	{
+		if (Config)
+		{
+			Configs.Add(Config);
+		}
+	}
+	return Configs;
+}
+
 void NotifyBasicConfigModified(UMoviePipelineBasicConfig* InConfig)
 {
 	if (InConfig)
 	{
 		InConfig->PostEditChange();
 	}
+}
+
+/** Returns Checked/Unchecked if InGetFlag returns the same result for every config, else Undetermined. */
+ECheckBoxState GetCommonCheckState(const FBasicConfigs& InConfigs, const FGetConfigFlag& InGetFlag)
+{
+	TOptional<bool> CommonValue;
+	for (const TWeakObjectPtr<UMoviePipelineBasicConfig>& WeakConfig : InConfigs)
+	{
+		if (const UMoviePipelineBasicConfig* Config = WeakConfig.Get())
+		{
+			const bool bValue = InGetFlag(*Config);
+			if (CommonValue.IsSet() && (CommonValue.GetValue() != bValue))
+			{
+				return ECheckBoxState::Undetermined;
+			}
+			CommonValue = bValue;
+		}
+	}
+
+	return CommonValue.Get(false) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+/**
+ * The check state for a section-style toggle button. That style has no distinct look for differing values, so they are shown as unchecked
+ * (with a tooltip); clicking the button then sets it on every config.
+ */
+ECheckBoxState GetSectionButtonCheckState(const FBasicConfigs& InConfigs, const FGetConfigFlag& InGetFlag)
+{
+	const ECheckBoxState CheckState = GetCommonCheckState(InConfigs, InGetFlag);
+	return (CheckState == ECheckBoxState::Undetermined) ? ECheckBoxState::Unchecked : CheckState;
+}
+
+FText GetSectionButtonToolTip(const FBasicConfigs& InConfigs, const FGetConfigFlag& InGetFlag)
+{
+	return (GetCommonCheckState(InConfigs, InGetFlag) == ECheckBoxState::Undetermined)
+		? LOCTEXT("SectionButtonMultipleValuesToolTip", "Multiple Values")
+		: FText::GetEmpty();
+}
+
+/** Returns true if InGetFlag returns true for every config (and there is at least one). */
+bool IsFlagSetOnAllConfigs(const FBasicConfigs& InConfigs, const FGetConfigFlag& InGetFlag)
+{
+	return GetCommonCheckState(InConfigs, InGetFlag) == ECheckBoxState::Checked;
+}
+
+/** Returns true if InGetFlag returns true for any of the configs. */
+bool IsFlagSetOnAnyConfig(const FBasicConfigs& InConfigs, const FGetConfigFlag& InGetFlag)
+{
+	return InConfigs.ContainsByPredicate([&InGetFlag](const TWeakObjectPtr<UMoviePipelineBasicConfig>& WeakConfig)
+	{
+		const UMoviePipelineBasicConfig* Config = WeakConfig.Get();
+		return Config && InGetFlag(*Config);
+	});
+}
+
+/**
+ * Runs InModify on every config, in a single transaction. If InShouldModify is set, configs for which it returns false are left alone.
+ */
+void ModifyConfigs(const FBasicConfigs& InConfigs, TFunctionRef<void(UMoviePipelineBasicConfig&)> InModify, const FGetConfigFlag& InShouldModify = {})
+{
+	const FScopedTransaction Transaction(LOCTEXT("EditBasicConfig_Transaction", "Edit Basic Configuration"));
+	for (const TWeakObjectPtr<UMoviePipelineBasicConfig>& WeakConfig : InConfigs)
+	{
+		UMoviePipelineBasicConfig* Config = WeakConfig.Get();
+		if (Config && (!InShouldModify || InShouldModify(*Config)))
+		{
+			Config->Modify();
+			InModify(*Config);
+			NotifyBasicConfigModified(Config);
+		}
+	}
+}
+
+/** Sets a flag to the same value on every config. */
+void SetFlagOnAllConfigs(const FBasicConfigs& InConfigs, const FSetConfigFlag& InSetFlag, const bool bInValue)
+{
+	ModifyConfigs(InConfigs, [&InSetFlag, bInValue](UMoviePipelineBasicConfig& Config)
+	{
+		InSetFlag(Config, bInValue);
+	});
 }
 
 const TArray<FSoftClassPath>& GetVisibleBasicConfigOutputTypes(const UMovieRenderGraphEditorSettings* InSettings, const EMoviePipelineBasicConfigCustomizationContext InContext)
@@ -74,10 +179,11 @@ void ToggleShowBurnInForBasicConfig(UMovieRenderGraphEditorSettings* InSettings,
 struct FToggleButtonDef
 {
 	FText Label;
-	bool* Value;
-	// Optional: called when the user tries to uncheck this button. Return false to prevent unchecking.
+	FGetConfigFlag GetValue;
+	FSetConfigFlag SetValue;
+	// Optional: returns false if the button cannot be unchecked on the given config; unchecking the button leaves such configs unchanged.
 	// Use this for cross-button constraints (e.g. "at least one renderer must be active").
-	TFunction<bool()> CanUncheck;
+	FGetConfigFlag CanUncheck;
 };
 
 /**
@@ -87,25 +193,23 @@ struct FToggleButtonDef
  */
 void AddToggleButtonRow(
 	IDetailCategoryBuilder& InCategory,
-	UMoviePipelineBasicConfig* InConfig,
+	const FBasicConfigs& InConfigs,
 	const FText& InFilterText,
 	const FText& InRowLabel,
 	TArrayView<const FToggleButtonDef> InButtons,
-	TFunction<bool()> InGetRowOverride = {},
-	TFunction<void(bool)> InSetRowOverride = {})
+	FGetConfigFlag InGetRowOverride = {},
+	FSetConfigFlag InSetRowOverride = {})
 {
 	const bool bHasRowOverride = !!InGetRowOverride;
 
-	// When a row override is present, all buttons and the label are enabled only when the override is active.
+	// When a row override is present, all buttons and the label are enabled only when the override is active (on every config).
 	TAttribute<bool> RowEnabled = bHasRowOverride
-		? TAttribute<bool>::CreateLambda([InGetRowOverride]() { return InGetRowOverride(); })
+		? TAttribute<bool>::CreateLambda([InConfigs, InGetRowOverride]() { return IsFlagSetOnAllConfigs(InConfigs, InGetRowOverride); })
 		: TAttribute<bool>(true);
 
 	TSharedRef<SHorizontalBox> ButtonBox = SNew(SHorizontalBox);
 	for (const FToggleButtonDef& Button : InButtons)
 	{
-		bool* BoolPtr = Button.Value;
-		TFunction<bool()> CanUncheck = Button.CanUncheck;
 		ButtonBox->AddSlot()
 			.AutoWidth()
 			.Padding(0, 0, 5, 0)
@@ -113,19 +217,26 @@ void AddToggleButtonRow(
 				SNew(SCheckBox)
 				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
 				.IsEnabled(RowEnabled)
-				.IsChecked_Lambda([BoolPtr]()
+				.IsChecked_Lambda([InConfigs, GetValue = Button.GetValue]()
 				{
-					return *BoolPtr ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return GetSectionButtonCheckState(InConfigs, GetValue);
 				})
-				.OnCheckStateChanged_Lambda([InConfig, BoolPtr, CanUncheck](ECheckBoxState NewState)
+				.ToolTipText_Lambda([InConfigs, GetValue = Button.GetValue]()
 				{
-					if (NewState == ECheckBoxState::Unchecked && CanUncheck && !CanUncheck())
-					{
-						return;
-					}
-					InConfig->Modify();
-					*BoolPtr = (NewState == ECheckBoxState::Checked);
-					NotifyBasicConfigModified(InConfig);
+					return GetSectionButtonToolTip(InConfigs, GetValue);
+				})
+				.OnCheckStateChanged_Lambda([InConfigs, SetValue = Button.SetValue, CanUncheck = Button.CanUncheck](ECheckBoxState NewState)
+				{
+					const bool bNewValue = (NewState == ECheckBoxState::Checked);
+					ModifyConfigs(InConfigs,
+						[&SetValue, bNewValue](UMoviePipelineBasicConfig& Config)
+						{
+							SetValue(Config, bNewValue);
+						},
+						[&CanUncheck, bNewValue](const UMoviePipelineBasicConfig& Config)
+						{
+							return bNewValue || !CanUncheck || CanUncheck(Config);
+						});
 				})
 				[
 					SNew(STextBlock)
@@ -147,18 +258,15 @@ void AddToggleButtonRow(
 				// Single override toggle for the whole row — visible in shot mode only.
 				SNew(SCheckBox)
 				.Visibility(bHasRowOverride ? EVisibility::Visible : EVisibility::Collapsed)
-				.IsChecked_Lambda([bHasRowOverride, InGetRowOverride]()
+				.IsChecked_Lambda([InConfigs, bHasRowOverride, InGetRowOverride]()
 				{
-					return (bHasRowOverride && InGetRowOverride())
-						? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return bHasRowOverride ? GetCommonCheckState(InConfigs, InGetRowOverride) : ECheckBoxState::Unchecked;
 				})
-				.OnCheckStateChanged_Lambda([InConfig, bHasRowOverride, InSetRowOverride](ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([InConfigs, bHasRowOverride, InSetRowOverride](ECheckBoxState NewState)
 				{
 					if (bHasRowOverride)
 					{
-						InConfig->Modify();
-						InSetRowOverride(NewState == ECheckBoxState::Checked);
-						NotifyBasicConfigModified(InConfig);
+						SetFlagOnAllConfigs(InConfigs, InSetRowOverride, NewState == ECheckBoxState::Checked);
 					}
 				})
 			]
@@ -177,68 +285,99 @@ void AddToggleButtonRow(
 }
 
 /**
- * Wires an inline override toggle to a property row for shots.
- * For primary jobs (bIsShot == false) this is a no-op -- all properties are always editable.
+ * Wires an inline override toggle to a property row if bInAddEditCondition is set. The toggle shows as enabled only if the override is
+ * enabled on every config, and changing it sets the override on all of them.
+ * Shots use this for their per-property overrides. For primary jobs, properties are always editable; their only toggles are the ones
+ * declared on the property itself (EditCondition metadata), which only need to be driven here when several configs are edited, since the
+ * stock toggle does not reliably give every object the same state when their states differ.
  */
-void OptionallyAddShotInlineEditCondition(
+void OptionallyAddInlineEditCondition(
 	IDetailPropertyRow* InRow,
-	UMoviePipelineBasicConfig* InConfig,
-	const bool bIsShot,
-	TFunction<bool()> InGetFlag,
-	TFunction<void(bool)> InSetFlag)
+	const FBasicConfigs& InConfigs,
+	const bool bInAddEditCondition,
+	FGetConfigFlag InGetFlag,
+	FSetConfigFlag InSetFlag)
 {
-	if (!bIsShot || !InRow)
+	if (!bInAddEditCondition || !InRow)
 	{
 		return;
 	}
 
 	InRow->EditCondition(
-		TAttribute<bool>::CreateLambda([InGetFlag]() -> bool
+		TAttribute<bool>::CreateLambda([InConfigs, InGetFlag]() -> bool
 		{
-			return InGetFlag();
+			return IsFlagSetOnAllConfigs(InConfigs, InGetFlag);
 		}),
-		FOnBooleanValueChanged::CreateLambda([InConfig, InSetFlag](const bool bNew)
+		FOnBooleanValueChanged::CreateLambda([InConfigs, InSetFlag](const bool bNew)
 		{
-			InConfig->Modify();
-			InSetFlag(bNew);
-			NotifyBasicConfigModified(InConfig);
+			SetFlagOnAllConfigs(InConfigs, InSetFlag, bNew);
 		})
 	);
+}
+
+TArray<UObject*> MakeConfigObjects(const TConstArrayView<UMoviePipelineBasicConfig*> InConfigs)
+{
+	TArray<UObject*> ConfigObjects;
+	ConfigObjects.Reserve(InConfigs.Num());
+	for (UMoviePipelineBasicConfig* Config : InConfigs)
+	{
+		if (Config)
+		{
+			ConfigObjects.Add(Config);
+		}
+	}
+	return ConfigObjects;
 }
 }
 
 void AddBasicConfigOutputTypeProperties(
 	IDetailLayoutBuilder& InDetailBuilder,
-	UMoviePipelineBasicConfig* InActiveConfig,
+	const TConstArrayView<UMoviePipelineBasicConfig*> InActiveConfigs,
 	const bool bIsShot,
 	const bool bShowFrameRangeProperties,
 	const EMoviePipelineBasicConfigCustomizationContext InContext)
 {
-	const TArray<UObject*> ActiveConfigObjects = { InActiveConfig };
+	const TArray<UObject*> ActiveConfigObjects = MakeConfigObjects(InActiveConfigs);
+	const FBasicConfigs Configs = MakeBasicConfigs(InActiveConfigs);
+	if (Configs.IsEmpty())
+	{
+		return;
+	}
+
+	// Properties with their own override toggle (EditCondition metadata) get a toggle that is driven for all configs
+	const bool bDriveOwnOverrideToggles = bIsShot || (Configs.Num() > 1);
 
 	IDetailCategoryBuilder& OutputCategory = InDetailBuilder.EditCategory(
 		"Output", LOCTEXT("OutputCategory", "Output"));
-	OptionallyAddShotInlineEditCondition(
+	OptionallyAddInlineEditCondition(
 		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, OutputDirectory)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_OutputDirectory; },
-		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_OutputDirectory = bNewValue; });
-	OptionallyAddShotInlineEditCondition(
+		Configs, bIsShot,
+		[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_OutputDirectory; },
+		[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_OutputDirectory = bNewValue; });
+	OptionallyAddInlineEditCondition(
 		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, FileNameFormat)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_FileNameFormat; },
-		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_FileNameFormat = bNewValue; });
-	OptionallyAddShotInlineEditCondition(
+		Configs, bIsShot,
+		[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_FileNameFormat; },
+		[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_FileNameFormat = bNewValue; });
+	OptionallyAddInlineEditCondition(
 		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, OutputResolution)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_OutputResolution; },
-		[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_OutputResolution = bNewValue; });
+		Configs, bIsShot,
+		[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_OutputResolution; },
+		[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_OutputResolution = bNewValue; });
 
 	// Custom Start/End Frame cannot be configured at the shot level
 	if (!bIsShot && bShowFrameRangeProperties)
 	{
-		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomStartFrame));
-		OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomEndFrame));
+		OptionallyAddInlineEditCondition(
+			OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomStartFrame)),
+			Configs, bDriveOwnOverrideToggles,
+			[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_CustomStartFrame; },
+			[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_CustomStartFrame = bNewValue; });
+		OptionallyAddInlineEditCondition(
+			OutputCategory.AddExternalObjectProperty(ActiveConfigObjects, GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, CustomEndFrame)),
+			Configs, bDriveOwnOverrideToggles,
+			[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_CustomEndFrame; },
+			[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_CustomEndFrame = bNewValue; });
 	}
 
 	// Discover ALL output node classes that opt in to Basic config via GetBasicConfigShortDisplayName()
@@ -264,9 +403,11 @@ void AddBasicConfigOutputTypeProperties(
 	AllOutputNodeClasses.RemoveAll([&IsValidBasicConfigOutputType](const UClass* Class) { return !IsValidBasicConfigOutputType(Class); });
 	AllOutputNodeClasses.Sort(SortByDisplayName);
 
+	const FGetConfigFlag GetOutputTypesOverride = [](const UMoviePipelineBasicConfig& Config) { return !!Config.bOverride_EnabledOutputTypes; };
+
 	// For shots: output type buttons are enabled only when the override flag is active.
 	const TAttribute<bool> OutputTypeEnabled = bIsShot
-		? TAttribute<bool>::CreateLambda([InActiveConfig]() { return !!InActiveConfig->bOverride_EnabledOutputTypes; })
+		? TAttribute<bool>::CreateLambda([Configs, GetOutputTypesOverride]() { return IsFlagSetOnAllConfigs(Configs, GetOutputTypesOverride); })
 		: TAttribute<bool>(true);
 
 	// Create buttons for ALL output types; bind visibility to editor settings so
@@ -282,39 +423,54 @@ void AddBasicConfigOutputTypeProperties(
 		const UMovieGraphFileOutputNode* OutputNodeCDO = CastChecked<UMovieGraphFileOutputNode>(OutputClass->GetDefaultObject());
 		FText ButtonLabel = OutputNodeCDO->GetBasicConfigShortDisplayName();
 
+		const FGetConfigFlag IsOutputTypeEnabled = [SoftClassPtr](const UMoviePipelineBasicConfig& Config)
+		{
+			return Config.EnabledOutputTypes.Contains(SoftClassPtr);
+		};
+
 		OutputButtonBox->AddSlot()
 			.Padding(0, 0, 5, 2)
 			[
 				SNew(SCheckBox)
-				.Visibility_Lambda([ClassPath, InContext]()
+				.Visibility_Lambda([ClassPath, InContext, Configs, IsOutputTypeEnabled]()
 				{
+					// An enabled output type is always shown, even if it was hidden: hiding one also disables it, but undo can re-enable
+					// it without restoring its visibility (which is an editor preference, outside of the transaction).
 					const UMovieRenderGraphEditorSettings* Settings = GetDefault<UMovieRenderGraphEditorSettings>();
-					return GetVisibleBasicConfigOutputTypes(Settings, InContext).Contains(ClassPath)
+					return (GetVisibleBasicConfigOutputTypes(Settings, InContext).Contains(ClassPath) || IsFlagSetOnAnyConfig(Configs, IsOutputTypeEnabled))
 						? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
 				.IsEnabled(OutputTypeEnabled)
-				.IsChecked_Lambda([InActiveConfig, SoftClassPtr]()
+				.IsChecked_Lambda([Configs, IsOutputTypeEnabled]()
 				{
-					return InActiveConfig->EnabledOutputTypes.Contains(SoftClassPtr)
-						? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return GetSectionButtonCheckState(Configs, IsOutputTypeEnabled);
 				})
-				.OnCheckStateChanged_Lambda([InActiveConfig, SoftClassPtr](ECheckBoxState NewState)
+				.ToolTipText_Lambda([Configs, IsOutputTypeEnabled]()
 				{
-					if (NewState == ECheckBoxState::Unchecked && InActiveConfig->EnabledOutputTypes.Num() <= 1)
-					{
-						return;
-					}
-					InActiveConfig->Modify();
-					if (NewState == ECheckBoxState::Checked)
-					{
-						InActiveConfig->EnabledOutputTypes.AddUnique(SoftClassPtr);
-					}
-					else
-					{
-						InActiveConfig->EnabledOutputTypes.Remove(SoftClassPtr);
-					}
-					NotifyBasicConfigModified(InActiveConfig);
+					return GetSectionButtonToolTip(Configs, IsOutputTypeEnabled);
+				})
+				.OnCheckStateChanged_Lambda([Configs, SoftClassPtr, IsOutputTypeEnabled](ECheckBoxState NewState)
+				{
+					const bool bEnable = (NewState == ECheckBoxState::Checked);
+					ModifyConfigs(Configs,
+						[SoftClassPtr, bEnable](UMoviePipelineBasicConfig& Config)
+						{
+							if (bEnable)
+							{
+								Config.EnabledOutputTypes.AddUnique(SoftClassPtr);
+							}
+							else
+							{
+								Config.EnabledOutputTypes.Remove(SoftClassPtr);
+							}
+						},
+						[&IsOutputTypeEnabled, bEnable](const UMoviePipelineBasicConfig& Config)
+						{
+							// Only change the configs whose state differs, and never remove a config's last output type
+							const bool bIsEnabled = IsOutputTypeEnabled(Config);
+							return (bIsEnabled != bEnable) && (bEnable || (Config.EnabledOutputTypes.Num() > 1));
+						});
 				})
 				[
 					SNew(STextBlock)
@@ -329,7 +485,7 @@ void AddBasicConfigOutputTypeProperties(
 	const TSharedRef<SComboButton> OutputTypeGearMenu = SNew(SComboButton)
 		.HasDownArrow(false)
 		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.OnGetMenuContent_Lambda([InActiveConfig, AllOutputNodeClasses, InContext]() -> TSharedRef<SWidget>
+		.OnGetMenuContent_Lambda([Configs, AllOutputNodeClasses, InContext]() -> TSharedRef<SWidget>
 		{
 			FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/ false, nullptr);
 			UMovieRenderGraphEditorSettings* MutableSettings = GetMutableDefault<UMovieRenderGraphEditorSettings>();
@@ -346,30 +502,42 @@ void AddBasicConfigOutputTypeProperties(
 					FText::GetEmpty(),
 					FSlateIcon(),
 					FUIAction(
-						FExecuteAction::CreateLambda([MutableSettings, ClassPath, InActiveConfig, InContext]()
+						FExecuteAction::CreateLambda([MutableSettings, ClassPath, Configs, InContext]()
 						{
 							TArray<FSoftClassPath>& MutableVisibleOutputTypes = GetVisibleBasicConfigOutputTypes(MutableSettings, InContext);
 							if (MutableVisibleOutputTypes.Contains(ClassPath))
 							{
-								// Don't allow hiding the last enabled output type
 								const TSoftClassPtr<UMovieGraphFileOutputNode> SoftPtr(ClassPath);
-								if (InActiveConfig->EnabledOutputTypes.Contains(SoftPtr) && InActiveConfig->EnabledOutputTypes.Num() <= 1)
+								const FGetConfigFlag IsOutputTypeEnabled = [&SoftPtr](const UMoviePipelineBasicConfig& Config)
+								{
+									return Config.EnabledOutputTypes.Contains(SoftPtr);
+								};
+
+								// Don't allow hiding the last enabled output type of any config
+								const bool bIsLastEnabledOutputType = IsFlagSetOnAnyConfig(Configs, [&IsOutputTypeEnabled](const UMoviePipelineBasicConfig& Config)
+								{
+									return IsOutputTypeEnabled(Config) && (Config.EnabledOutputTypes.Num() <= 1);
+								});
+								if (bIsLastEnabledOutputType)
 								{
 									return;
 								}
-								
+
 								MutableVisibleOutputTypes.Remove(ClassPath);
-								
+
 								// Remove from EnabledOutputTypes to prevent phantom graph nodes
-								InActiveConfig->Modify();
-								InActiveConfig->EnabledOutputTypes.Remove(SoftPtr);
-								NotifyBasicConfigModified(InActiveConfig);
+								ModifyConfigs(Configs,
+									[&SoftPtr](UMoviePipelineBasicConfig& Config)
+									{
+										Config.EnabledOutputTypes.Remove(SoftPtr);
+									},
+									IsOutputTypeEnabled);
 							}
 							else
 							{
 								MutableVisibleOutputTypes.AddUnique(ClassPath);
 							}
-							
+
 							MutableSettings->SaveConfig();
 						}),
 						FCanExecuteAction(),
@@ -430,16 +598,15 @@ void AddBasicConfigOutputTypeProperties(
 				// Override toggle — visible only in shot mode
 				SNew(SCheckBox)
 				.Visibility(bIsShot ? EVisibility::Visible : EVisibility::Collapsed)
-				.IsChecked_Lambda([InActiveConfig]()
+				.IsChecked_Lambda([Configs, GetOutputTypesOverride]()
 				{
-					return InActiveConfig->bOverride_EnabledOutputTypes
-						? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					return GetCommonCheckState(Configs, GetOutputTypesOverride);
 				})
-				.OnCheckStateChanged_Lambda([InActiveConfig](const ECheckBoxState NewState)
+				.OnCheckStateChanged_Lambda([Configs](const ECheckBoxState NewState)
 				{
-					InActiveConfig->Modify();
-					InActiveConfig->bOverride_EnabledOutputTypes = (NewState == ECheckBoxState::Checked) ? 1 : 0;
-					NotifyBasicConfigModified(InActiveConfig);
+					SetFlagOnAllConfigs(Configs,
+						[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_EnabledOutputTypes = bNewValue; },
+						NewState == ECheckBoxState::Checked);
 				})
 			]
 			+ SHorizontalBox::Slot()
@@ -479,69 +646,95 @@ void AddBasicConfigOutputTypeProperties(
 			const UMovieRenderGraphEditorSettings* Settings = GetDefault<UMovieRenderGraphEditorSettings>();
 			return GetShowBurnInForBasicConfig(Settings, InContext) ? EVisibility::Visible : EVisibility::Collapsed;
 		}));
-		OptionallyAddShotInlineEditCondition(BurnInRow, InActiveConfig, bIsShot,
-			[InActiveConfig]{ return !!InActiveConfig->bOverride_BurnInClass; },
-			[InActiveConfig](const bool bInNewValue){ InActiveConfig->bOverride_BurnInClass = bInNewValue; });
+		OptionallyAddInlineEditCondition(BurnInRow, Configs, bDriveOwnOverrideToggles,
+			[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_BurnInClass; },
+			[](UMoviePipelineBasicConfig& Config, const bool bInNewValue){ Config.bOverride_BurnInClass = bInNewValue; });
 	}
+}
+
+void AddBasicConfigOutputTypeProperties(IDetailLayoutBuilder& InDetailBuilder, UMoviePipelineBasicConfig* InActiveConfig, const bool bIsShot, const bool bShowFrameRangeProperties, const EMoviePipelineBasicConfigCustomizationContext InContext)
+{
+	UMoviePipelineBasicConfig* const ActiveConfigs[] = { InActiveConfig };
+	AddBasicConfigOutputTypeProperties(InDetailBuilder, ActiveConfigs, bIsShot, bShowFrameRangeProperties, InContext);
 }
 
 void AddBasicConfigRenderingProperties(
 	IDetailLayoutBuilder& InDetailBuilder,
-	UMoviePipelineBasicConfig* InActiveConfig,
+	const TConstArrayView<UMoviePipelineBasicConfig*> InActiveConfigs,
 	const bool bIsShot)
 {
-	const TArray<UObject*> ActiveConfigObjects = { InActiveConfig };
+	const TArray<UObject*> ActiveConfigObjects = MakeConfigObjects(InActiveConfigs);
+	const FBasicConfigs Configs = MakeBasicConfigs(InActiveConfigs);
+	if (Configs.IsEmpty())
+	{
+		return;
+	}
+
+	// Properties with their own override toggle (EditCondition metadata) get a toggle that is driven for all configs
+	const bool bDriveOwnOverrideToggles = bIsShot || (Configs.Num() > 1);
 
 	IDetailCategoryBuilder& RenderingCategory = InDetailBuilder.EditCategory(
 		"Rendering", LOCTEXT("RenderingCategory", "Rendering"));
 	RenderingCategory.SetShowAdvanced(false);
 
+	const FGetConfigFlag UsesDeferredRenderer = [](const UMoviePipelineBasicConfig& Config) { return Config.bUseDeferredRenderer; };
+	const FGetConfigFlag UsesPathTracedRenderer = [](const UMoviePipelineBasicConfig& Config) { return Config.bUsePathTracedRenderer; };
+
 	// Renderer toggle row -- for shots, a single row-level override checkbox controls
 	// both renderer flags together (renderer choice is a single setting, not two independent ones).
 	const FToggleButtonDef RendererButtons[] = {
-		{ LOCTEXT("DeferredToggle", "Deferred"), &InActiveConfig->bUseDeferredRenderer,
-			[InActiveConfig]{ return !!InActiveConfig->bUsePathTracedRenderer; } },
-		{ LOCTEXT("PathTracedToggle", "Path Traced"), &InActiveConfig->bUsePathTracedRenderer,
-			[InActiveConfig]{ return !!InActiveConfig->bUseDeferredRenderer; } },
+		{
+			LOCTEXT("DeferredToggle", "Deferred"),
+			UsesDeferredRenderer,
+			[](UMoviePipelineBasicConfig& Config, const bool bNewValue) { Config.bUseDeferredRenderer = bNewValue; },
+			UsesPathTracedRenderer
+		},
+		{
+			LOCTEXT("PathTracedToggle", "Path Traced"),
+			UsesPathTracedRenderer,
+			[](UMoviePipelineBasicConfig& Config, const bool bNewValue) { Config.bUsePathTracedRenderer = bNewValue; },
+			UsesDeferredRenderer
+		},
 	};
-	AddToggleButtonRow(RenderingCategory, InActiveConfig,
+	AddToggleButtonRow(RenderingCategory, Configs,
 		LOCTEXT("RendererFilter", "Renderer"),
 		LOCTEXT("RendererLabel", "Renderer"),
 		RendererButtons,
 		// Row override: enabled in shot mode, controlling both renderer flags together.
 		bIsShot
-			? TFunction<bool()>([InActiveConfig]{ return !!InActiveConfig->bOverride_bUseDeferredRenderer; })
-			: TFunction<bool()>{},
+			? FGetConfigFlag([](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_bUseDeferredRenderer; })
+			: FGetConfigFlag{},
 		bIsShot
-			? TFunction<void(bool)>([InActiveConfig](const bool bNewValue)
+			? FSetConfigFlag([](UMoviePipelineBasicConfig& Config, const bool bNewValue)
 				{
-					InActiveConfig->bOverride_bUseDeferredRenderer = bNewValue;
-					InActiveConfig->bOverride_bUsePathTracedRenderer = bNewValue;
+					Config.bOverride_bUseDeferredRenderer = bNewValue;
+					Config.bOverride_bUsePathTracedRenderer = bNewValue;
 				})
-			: TFunction<void(bool)>{});
+			: FSetConfigFlag{});
 
 	// Properties that apply to all renderers
-	OptionallyAddShotInlineEditCondition(
+	OptionallyAddInlineEditCondition(
 		RenderingCategory.AddExternalObjectProperty(ActiveConfigObjects,
 			GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, NumWarmUpFrames)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_NumWarmUpFrames; },
-		[InActiveConfig](bool v){ InActiveConfig->bOverride_NumWarmUpFrames = v; });
-	OptionallyAddShotInlineEditCondition(
+		Configs, bIsShot,
+		[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_NumWarmUpFrames; },
+		[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_NumWarmUpFrames = bNewValue; });
+	OptionallyAddInlineEditCondition(
 		RenderingCategory.AddExternalObjectProperty(ActiveConfigObjects,
 			GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, TemporalSampleCount)),
-		InActiveConfig, bIsShot,
-		[InActiveConfig]{ return !!InActiveConfig->bOverride_TemporalSampleCount; },
-		[InActiveConfig](bool v){ InActiveConfig->bOverride_TemporalSampleCount = v; });
+		Configs, bIsShot,
+		[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_TemporalSampleCount; },
+		[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_TemporalSampleCount = bNewValue; });
 
-	// Always create both renderer sub-groups; bind visibility so toggling is immediate without a full panel refresh.
-	const TAttribute<EVisibility> DeferredVisibility = TAttribute<EVisibility>::CreateLambda([InActiveConfig]()
+	// Always create both renderer sub-groups; bind visibility so toggling is immediate without a full panel refresh. A group is visible if
+	// any of the configs uses its renderer.
+	const TAttribute<EVisibility> DeferredVisibility = TAttribute<EVisibility>::CreateLambda([Configs, UsesDeferredRenderer]()
 	{
-		return InActiveConfig->bUseDeferredRenderer ? EVisibility::Visible : EVisibility::Collapsed;
+		return IsFlagSetOnAnyConfig(Configs, UsesDeferredRenderer) ? EVisibility::Visible : EVisibility::Collapsed;
 	});
-	const TAttribute<EVisibility> PathTracedVisibility = TAttribute<EVisibility>::CreateLambda([InActiveConfig]()
+	const TAttribute<EVisibility> PathTracedVisibility = TAttribute<EVisibility>::CreateLambda([Configs, UsesPathTracedRenderer]()
 	{
-		return InActiveConfig->bUsePathTracedRenderer ? EVisibility::Visible : EVisibility::Collapsed;
+		return IsFlagSetOnAnyConfig(Configs, UsesPathTracedRenderer) ? EVisibility::Visible : EVisibility::Collapsed;
 	});
 
 	{
@@ -559,17 +752,17 @@ void AddBasicConfigRenderingProperties(
 			IDetailPropertyRow& DeferredSpatialRow = DeferredGroup.AddExternalObjectProperty(ActiveConfigObjects,
 				GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, DeferredSpatialSampleCount), EPropertyLocation::Default, FAddPropertyParams());
 			DeferredSpatialRow.Visibility(DeferredVisibility);
-			OptionallyAddShotInlineEditCondition(&DeferredSpatialRow, InActiveConfig, bIsShot,
-				[InActiveConfig]{ return !!InActiveConfig->bOverride_DeferredSpatialSampleCount; },
-				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_DeferredSpatialSampleCount = bNewValue; });
+			OptionallyAddInlineEditCondition(&DeferredSpatialRow, Configs, bIsShot,
+				[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_DeferredSpatialSampleCount; },
+				[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_DeferredSpatialSampleCount = bNewValue; });
 		}
 		{
 			IDetailPropertyRow& DeferredAntiAliasingRow = DeferredGroup.AddExternalObjectProperty(ActiveConfigObjects,
 				GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, DeferredAntiAliasingMethod), EPropertyLocation::Default, FAddPropertyParams());
 			DeferredAntiAliasingRow.Visibility(DeferredVisibility);
-			OptionallyAddShotInlineEditCondition(&DeferredAntiAliasingRow, InActiveConfig, bIsShot,
-				[InActiveConfig]{ return !!InActiveConfig->bOverride_DeferredAntiAliasingMethod; },
-				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_DeferredAntiAliasingMethod = bNewValue; });
+			OptionallyAddInlineEditCondition(&DeferredAntiAliasingRow, Configs, bDriveOwnOverrideToggles,
+				[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_DeferredAntiAliasingMethod; },
+				[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_DeferredAntiAliasingMethod = bNewValue; });
 		}
 	}
 
@@ -588,25 +781,37 @@ void AddBasicConfigRenderingProperties(
 			IDetailPropertyRow& PathTracerSpatialRow = PathTracedGroup.AddExternalObjectProperty(ActiveConfigObjects,
 				GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, PathTracedSpatialSampleCount), EPropertyLocation::Default, FAddPropertyParams());
 			PathTracerSpatialRow.Visibility(PathTracedVisibility);
-			OptionallyAddShotInlineEditCondition(&PathTracerSpatialRow, InActiveConfig, bIsShot,
-				[InActiveConfig]{ return !!InActiveConfig->bOverride_PathTracedSpatialSampleCount; },
-				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_PathTracedSpatialSampleCount = bNewValue; });
+			OptionallyAddInlineEditCondition(&PathTracerSpatialRow, Configs, bIsShot,
+				[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_PathTracedSpatialSampleCount; },
+				[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_PathTracedSpatialSampleCount = bNewValue; });
 		}
 		{
 			IDetailPropertyRow& PathTracerDenoiserRow = PathTracedGroup.AddExternalObjectProperty(ActiveConfigObjects,
 				GET_MEMBER_NAME_CHECKED(UMoviePipelineBasicConfig, PathTracedDenoiserType), EPropertyLocation::Default, FAddPropertyParams());
 			PathTracerDenoiserRow.Visibility(PathTracedVisibility);
-			OptionallyAddShotInlineEditCondition(&PathTracerDenoiserRow, InActiveConfig, bIsShot,
-				[InActiveConfig]{ return !!InActiveConfig->bOverride_PathTracedDenoiserType; },
-				[InActiveConfig](const bool bNewValue){ InActiveConfig->bOverride_PathTracedDenoiserType = bNewValue; });
+			OptionallyAddInlineEditCondition(&PathTracerDenoiserRow, Configs, bDriveOwnOverrideToggles,
+				[](const UMoviePipelineBasicConfig& Config){ return !!Config.bOverride_PathTracedDenoiserType; },
+				[](UMoviePipelineBasicConfig& Config, const bool bNewValue){ Config.bOverride_PathTracedDenoiserType = bNewValue; });
 		}
 	}
 }
 
+void AddBasicConfigRenderingProperties(IDetailLayoutBuilder& InDetailBuilder, UMoviePipelineBasicConfig* InActiveConfig, const bool bIsShot)
+{
+	UMoviePipelineBasicConfig* const ActiveConfigs[] = { InActiveConfig };
+	AddBasicConfigRenderingProperties(InDetailBuilder, ActiveConfigs, bIsShot);
+}
+
+void AddBasicConfigProperties(IDetailLayoutBuilder& InDetailBuilder, const TConstArrayView<UMoviePipelineBasicConfig*> InActiveConfigs, const bool bIsShot, const bool bShowFrameRangeProperties, const EMoviePipelineBasicConfigCustomizationContext InContext)
+{
+	AddBasicConfigOutputTypeProperties(InDetailBuilder, InActiveConfigs, bIsShot, bShowFrameRangeProperties, InContext);
+	AddBasicConfigRenderingProperties(InDetailBuilder, InActiveConfigs, bIsShot);
+}
+
 void AddBasicConfigProperties(IDetailLayoutBuilder& InDetailBuilder, UMoviePipelineBasicConfig* InActiveConfig, const bool bIsShot, const bool bShowFrameRangeProperties, const EMoviePipelineBasicConfigCustomizationContext InContext)
 {
-	AddBasicConfigOutputTypeProperties(InDetailBuilder, InActiveConfig, bIsShot, bShowFrameRangeProperties, InContext);
-	AddBasicConfigRenderingProperties(InDetailBuilder, InActiveConfig, bIsShot);
+	UMoviePipelineBasicConfig* const ActiveConfigs[] = { InActiveConfig };
+	AddBasicConfigProperties(InDetailBuilder, ActiveConfigs, bIsShot, bShowFrameRangeProperties, InContext);
 }
 }
 

@@ -245,6 +245,23 @@ namespace MoviePipeline
 		return FrameTemplatedFormatString;
 	}
 
+#if WITH_EDITOR
+	namespace
+	{
+		/**
+		 * Records the owner of an assignments array that is about to change, if a transaction is active. Assignments are also refreshed
+		 * outside of transactions (eg, when the job details are displayed), where Modify() would mark the queue as dirty.
+		 */
+		void RecordAssignmentsOwnerForUndo(UObject* InAssignmentsOwner)
+		{
+			if (GUndo && InAssignmentsOwner)
+			{
+				InAssignmentsOwner->Modify();
+			}
+		}
+	}
+#endif
+
 	TObjectPtr<UMovieJobVariableAssignmentContainer> GetOrCreateJobVariableAssignmentsForGraph(const UMovieGraphConfig* InGraph, TArray<TObjectPtr<UMovieJobVariableAssignmentContainer>>& InVariableAssignments, UObject* InAssignmentsOwner, bool bExcludeJobOnlyVariables)
 	{
 		for (TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment : InVariableAssignments)
@@ -260,8 +277,13 @@ namespace MoviePipeline
 			}
 		}
 
+#if WITH_EDITOR
+		// Within a transaction, undo marks the new container as garbage, so the owner's array must be restored along with it
+		RecordAssignmentsOwnerForUndo(InAssignmentsOwner);
+#endif
+
 		// Create the variable assignments container if it wasn't found
-		TObjectPtr<UMovieJobVariableAssignmentContainer> NewVariableAssignments = NewObject<UMovieJobVariableAssignmentContainer>(InAssignmentsOwner);
+		TObjectPtr<UMovieJobVariableAssignmentContainer> NewVariableAssignments = NewObject<UMovieJobVariableAssignmentContainer>(InAssignmentsOwner, NAME_None, RF_Transactional);
 		InVariableAssignments.Add(NewVariableAssignments);
 		NewVariableAssignments->SetGraphConfig(const_cast<UMovieGraphConfig*>(InGraph));
 
@@ -289,10 +311,20 @@ namespace MoviePipeline
 		}
 
 		// Remove any stale variable assignments for graphs/subgraphs which are no longer part of the job
-		InVariableAssignments.RemoveAll([&AllGraphs](const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment)
+		auto IsStale = [&AllGraphs](const TObjectPtr<UMovieJobVariableAssignmentContainer>& VariableAssignment)
 		{
 			return !AllGraphs.Contains(VariableAssignment->GetGraphConfig().LoadSynchronous());
-		});
+		};
+
+		if (InVariableAssignments.ContainsByPredicate(IsStale))
+		{
+#if WITH_EDITOR
+			// Lets undo restore the removed containers (eg, a shot's overrides of its job's previous graph)
+			RecordAssignmentsOwnerForUndo(InAssignmentsOwner);
+#endif
+
+			InVariableAssignments.RemoveAll(IsStale);
+		}
 	}
 
 	UMovieGraphConfig* DuplicateConfigRecursive(UMovieGraphConfig* InGraphToDuplicate, TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>>& OutDuplicatedGraphs)

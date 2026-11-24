@@ -2,15 +2,82 @@
 
 #include "MovieJobVariableAssignmentContainer.h"
 
-#include "Containers/BitArray.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "Graph/MovieGraphCommon.h"
 #include "Graph/MovieGraphConfig.h"
+#include "Hash/xxhash.h"
+#include "Misc/ScopeExit.h"
 
 // The prefix for property descriptions that are in charge of variable assignment EditCondition enable/disable state
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieJobVariableAssignmentContainer)
 static const TCHAR* EditConditionPrefix = TEXT("bOverride_");
+
+namespace UE::MovieGraph::Private::VariableAssignmentContainer
+{
+	// The descs of a variable override get IDs derived from the variable's GUID rather than random ones. That way every container for a
+	// graph builds identical descs and they all share one property bag struct, which is what allows several containers to be edited at once.
+	FGuid MakeValueDescId(const FGuid& InVariableGuid)
+	{
+		return InVariableGuid;
+	}
+
+	FGuid MakeOverrideToggleDescId(const FGuid& InVariableGuid)
+	{
+		static const FGuid OverrideToggleSalt(0x6A1C3E52, 0x9B4D47F0, 0x8E21C7D5, 0x3F90B6A4);
+		return FGuid::Combine(InVariableGuid, OverrideToggleSalt);
+	}
+
+#if WITH_EDITOR
+	bool IsOverrideToggleDesc(const FPropertyBagPropertyDesc& InDesc)
+	{
+		// Identified by the metadata every version has given toggle descs rather than by the name prefix, since graph variables can be
+		// given any name, including one that looks like a toggle's
+		return InDesc.HasMetaData("InlineEditConditionToggle");
+	}
+
+	/**
+	 * Hashes everything about the variables that the generated descs are built from (see GenerateVariableOverride()), in order. Strings are
+	 * hashed case-sensitively, like the bag struct lookup.
+	 */
+	uint64 CalcVariablesHash(const TConstArrayView<UMovieGraphVariable*> InVariables)
+	{
+		FXxHash64Builder HashBuilder;
+		auto AppendString = [&HashBuilder](const FString& InString)
+		{
+			const int32 Length = InString.Len();
+			HashBuilder.Update(&Length, sizeof(Length));
+			HashBuilder.Update(*InString, Length * sizeof(TCHAR));
+		};
+
+		for (const UMovieGraphVariable* Variable : InVariables)
+		{
+			const FGuid& Guid = Variable->GetGuid();
+			const EMovieGraphValueType ValueType = Variable->GetValueType();
+			const UObject* ValueTypeObject = Variable->GetValueTypeObject();
+			const EMovieGraphContainerType ContainerType = Variable->GetValueContainerType();
+			HashBuilder.Update(&Guid, sizeof(Guid));
+			HashBuilder.Update(&ValueType, sizeof(ValueType));
+			HashBuilder.Update(&ValueTypeObject, sizeof(ValueTypeObject));
+			HashBuilder.Update(&ContainerType, sizeof(ContainerType));
+			AppendString(Variable->GetMemberName());
+			AppendString(Variable->Description);
+			AppendString(Variable->GetCategory());
+		}
+
+		return HashBuilder.Finalize().Hash;
+	}
+#endif	// WITH_EDITOR
+}
+
+void UMovieJobVariableAssignmentContainer::PostLoad()
+{
+	Super::PostLoad();
+
+	// Containers saved before they were created as transactional need the flag for their edits to be undoable
+	SetFlags(RF_Transactional);
+}
 
 void UMovieJobVariableAssignmentContainer::SetGraphConfig(const TSoftObjectPtr<UMovieGraphConfig>& InGraphConfig)
 {
@@ -39,6 +106,11 @@ uint32 UMovieJobVariableAssignmentContainer::GetNumAssignments() const
 	}
 
 	return NumAssignments;
+}
+
+const UPropertyBag* UMovieJobVariableAssignmentContainer::GetPropertyBagStruct() const
+{
+	return Value.GetPropertyBagStruct();
 }
 
 bool UMovieJobVariableAssignmentContainer::GetValueBool(const UMovieGraphVariable* InGraphVariable, bool& bOutValue) const
@@ -284,7 +356,7 @@ bool UMovieJobVariableAssignmentContainer::GenerateVariableOverride(const UMovie
 	NewProperty.ValueTypeObject = InGraphVariable->GetValueTypeObject();
 	NewProperty.ContainerTypes = { static_cast<EPropertyBagContainerType>(InGraphVariable->GetValueContainerType()) };
 	NewProperty.Name = FName(InGraphVariable->GetMemberName());
-	NewProperty.ID = FGuid::NewGuid();
+	NewProperty.ID = UE::MovieGraph::Private::VariableAssignmentContainer::MakeValueDescId(InGraphVariable->GetGuid());
 #if WITH_EDITOR
 	NewProperty.MetaData.Add(FPropertyBagPropertyDescMetaData(VariableGuidMetaDataKey, InGraphVariable->GetGuid().ToString()));
 	NewProperty.MetaData.Add(FPropertyBagPropertyDescMetaData(ToolTipMetaDataKey, InGraphVariable->Description));
@@ -297,7 +369,7 @@ bool UMovieJobVariableAssignmentContainer::GenerateVariableOverride(const UMovie
 	// renamed, base this property's name on the guid rather than the desc name.
 	const FString EditCondPropName = FString::Format(TEXT("{0}{1}"), {EditConditionPrefix, NewProperty.ID.ToString()});
 	FPropertyBagPropertyDesc NewPropertyEditCondition = FPropertyBagPropertyDesc(FName(EditCondPropName), EPropertyBagPropertyType::Bool);
-	NewPropertyEditCondition.ID = FGuid::NewGuid();
+	NewPropertyEditCondition.ID = UE::MovieGraph::Private::VariableAssignmentContainer::MakeOverrideToggleDescId(InGraphVariable->GetGuid());
 #if WITH_EDITOR
 	NewPropertyEditCondition.MetaData.Add(FPropertyBagPropertyDescMetaData(VariableGuidMetaDataKey, InGraphVariable->GetGuid().ToString()));
 #endif
@@ -316,13 +388,15 @@ bool UMovieJobVariableAssignmentContainer::GenerateVariableOverride(const UMovie
 #if WITH_EDITOR
 void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bool bExcludeJobOnlyVariables)
 {
+	using namespace UE::MovieGraph::Private::VariableAssignmentContainer;
+
 	auto GetVariableGuidFromDesc = [](const FPropertyBagPropertyDesc& Desc) -> FGuid
 	{
 		const FPropertyBagPropertyDescMetaData* Meta = Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& MetaData)
 		{
 			return MetaData.Key == VariableGuidMetaDataKey;
 		});
-		
+
 		if (Meta)
 		{
 			FGuid VariableGUID;
@@ -331,10 +405,10 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 				return VariableGUID;
 			}
 		}
-		
+
 		return FGuid();
 	};
-	
+
 	UMovieGraphConfig* LoadedPreset = GraphPreset.LoadSynchronous();
 	if (!LoadedPreset)
 	{
@@ -344,299 +418,119 @@ void UMovieJobVariableAssignmentContainer::UpdateGraphVariableOverrides(const bo
 	// The set of graph variables this container should track overrides for. Variables not exposed as overrides are internal
 	// to the graph, so they never get an override in any container. When the container holds a shot's override of a
 	// higher-level (job) graph, variables restricted to the job level are excluded too, so they aren't presented as shot
-	// overrides. Excluding variables here also causes the removal sweep below to drop any override that was previously
-	// stored for them.
+	// overrides. Excluding variables here also drops any override that was previously stored for them.
 	TArray<UMovieGraphVariable*> GraphVariables = LoadedPreset->GetVariables();
 	GraphVariables.RemoveAll([bExcludeJobOnlyVariables](const UMovieGraphVariable* Variable)
 	{
-		return Variable && (!Variable->IsExposedAsOverride() || (bExcludeJobOnlyVariables && Variable->IsRestrictedToJob()));
+		return !Variable || !Variable->IsExposedAsOverride() || (bExcludeJobOnlyVariables && Variable->IsRestrictedToJob());
 	});
 
-	// Get the existing property descs. Modify (update, add, remove) the descs as needed to reflect the variables in the
-	// graph preset. If the descs were changed, flag bNeedsToRegenerate to trigger rebuilding the property bag.
+	// Assignments are fetched far more often than a graph's variables change. If neither the variables nor the bag have changed since the
+	// last update, the bag is still up to date, without building the descs to check.
+	const uint64 VariablesHash = CalcVariablesHash(GraphVariables);
 	const UPropertyBag* PropertyBag = Value.GetPropertyBagStruct();
-
-	// Assignments are fetched far more often than a graph's variables change, so first check whether the bag already matches the
-	// variables. This reaches the same conclusion as the full update below, but without copying or re-sorting the descs, and it
-	// only parses each desc's variable GUID once.
-	auto DoesDescMatchVariable = [](const FPropertyBagPropertyDesc& Desc, const UMovieGraphVariable* Variable) -> bool
-	{
-		if ((Desc.Name != FName(Variable->GetMemberName()))
-			|| (static_cast<uint8>(Desc.ValueType) != static_cast<uint8>(Variable->GetValueType()))
-			|| (Desc.ValueTypeObject != Variable->GetValueTypeObject())
-			|| (static_cast<uint8>(Desc.ContainerTypes.GetFirstContainerType()) != static_cast<uint8>(Variable->GetValueContainerType())))
-		{
-			return false;
-		}
-
-		auto FindMetaData = [&Desc](const FName InKey) -> const FPropertyBagPropertyDescMetaData*
-		{
-			return Desc.MetaData.FindByPredicate([InKey](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
-			{
-				return InMetaDataEntry.Key == InKey;
-			});
-		};
-
-		const FPropertyBagPropertyDescMetaData* ToolTipMetaDataEntry = FindMetaData(ToolTipMetaDataKey);
-		if (ToolTipMetaDataEntry && (ToolTipMetaDataEntry->Value != Variable->Description))
-		{
-			return false;
-		}
-
-		const FPropertyBagPropertyDescMetaData* DisplayNameMetaDataEntry = FindMetaData(DisplayNameMetaDataKey);
-		if (DisplayNameMetaDataEntry && (DisplayNameMetaDataEntry->Value != Variable->GetMemberName()))
-		{
-			return false;
-		}
-
-		const FPropertyBagPropertyDescMetaData* CategoryMetaDataEntry = FindMetaData(CategoryMetaDataKey);
-		if (CategoryMetaDataEntry && (CategoryMetaDataEntry->Value != FName(Variable->GetCategory())))
-		{
-			return false;
-		}
-
-		return true;
-	};
-
-	auto IsPropertyBagUpToDate = [&GetVariableGuidFromDesc, &DoesDescMatchVariable, &GraphVariables, PropertyBag]() -> bool
-	{
-		// Variables which share a GUID with an earlier variable are represented by that earlier variable's descs.
-		TMap<FGuid, int32> VariableIndexByGuid;
-		VariableIndexByGuid.Reserve(GraphVariables.Num());
-		TBitArray<> VariablesWithDesc(false, GraphVariables.Num());
-		for (int32 VariableIndex = 0; VariableIndex < GraphVariables.Num(); ++VariableIndex)
-		{
-			const UMovieGraphVariable* Variable = GraphVariables[VariableIndex];
-			if (!Variable)
-			{
-				return false;
-			}
-
-			if (VariableIndexByGuid.Contains(Variable->GetGuid()))
-			{
-				VariablesWithDesc[VariableIndex] = true;
-			}
-			else
-			{
-				VariableIndexByGuid.Add(Variable->GetGuid(), VariableIndex);
-			}
-		}
-
-		if (!PropertyBag)
-		{
-			return GraphVariables.IsEmpty();
-		}
-
-		int32 PreviousVariableIndex = 0;
-		for (const FPropertyBagPropertyDesc& Desc : PropertyBag->GetPropertyDescs())
-		{
-			// Every desc has to belong to a variable, and the descs have to be in the same order as the variables.
-			const int32* VariableIndex = VariableIndexByGuid.Find(GetVariableGuidFromDesc(Desc));
-			if (!VariableIndex || (*VariableIndex < PreviousVariableIndex))
-			{
-				return false;
-			}
-
-			PreviousVariableIndex = *VariableIndex;
-			VariablesWithDesc[*VariableIndex] = true;
-
-			// The descs responsible for the override checkmark carry nothing else that can go out of date
-			if (!Desc.Name.ToString().StartsWith(EditConditionPrefix) && !DoesDescMatchVariable(Desc, GraphVariables[*VariableIndex]))
-			{
-				return false;
-			}
-		}
-
-		// Every variable needs a desc
-		return !VariablesWithDesc.Contains(false);
-	};
-
-	if (IsPropertyBagUpToDate())
+	if (PropertyBag && (UpToDateBagStruct.Get() == PropertyBag) && (UpToDateVariablesHash == VariablesHash))
 	{
 		return;
 	}
 
-	bool bNeedsToRegenerate = false;
-	TArray<FPropertyBagPropertyDesc> ModifiedDescs;
-	if (PropertyBag)
+	ON_SCOPE_EXIT
 	{
-		ModifiedDescs = PropertyBag->GetPropertyDescs();
-	}
+		UpToDateBagStruct = Value.GetPropertyBagStruct();
+		UpToDateVariablesHash = VariablesHash;
+	};
 
-	// First, do a sweep to remove any variable overrides which no longer correspond to a tracked graph variable. Bag
-	// migration will not remove properties from the bag, so this needs to be done as another step.
-	if (PropertyBag)
-	{
-		const int32 NumDescsRemoved = ModifiedDescs.RemoveAll([&GetVariableGuidFromDesc, &GraphVariables](const FPropertyBagPropertyDesc& Desc)
-		{
-			const FGuid VariableGUID = GetVariableGuidFromDesc(Desc);
-
-			const bool bVariableExists = GraphVariables.ContainsByPredicate([&VariableGUID](const UMovieGraphVariable* Variable)
-				{ return Variable && (Variable->GetGuid() == VariableGUID); });
-
-			return !bVariableExists;
-		});
-
-		if (NumDescsRemoved > 0)
-		{
-			bNeedsToRegenerate = true;
-		}
-	}
-
-	// Second, ensure all variables in the bag match all variables in the graph; if something doesn't match,
-	// update the desc and flag that the bag needs to be regenerated.
-	if (PropertyBag)
-	{		
-		for (FPropertyBagPropertyDesc& Desc : ModifiedDescs)
-		{
-			// Skip descs that are responsible for the override checkmark; nothing about them will need to be updated
-			if (Desc.Name.ToString().StartsWith(EditConditionPrefix))
-			{
-				continue;
-			}
-		
-			const FGuid VariableGUID = GetVariableGuidFromDesc(Desc);
-		
-			UMovieGraphVariable** FoundVariable = GraphVariables.FindByPredicate([&VariableGUID](const UMovieGraphVariable* Variable)
-				{ return Variable && (Variable->GetGuid() == VariableGUID); });
-
-			// This shouldn't happen since descs that don't correspond to a real variable were removed above
-			if (!ensure(FoundVariable != nullptr))
-			{
-				continue;
-			}
-
-			const UMovieGraphVariable* Variable = *FoundVariable;
-
-			if (Desc.Name != FName(Variable->GetMemberName()))
-			{
-				bNeedsToRegenerate = true;
-				Desc.Name = FName(Variable->GetMemberName());
-			}
-
-			if ((uint8)Desc.ValueType != (uint8)(Variable->GetValueType()))
-			{
-				bNeedsToRegenerate = true;
-				Desc.ValueType = static_cast<EPropertyBagPropertyType>(Variable->GetValueType());
-			}
-
-			if (Desc.ValueTypeObject != Variable->GetValueTypeObject())
-			{
-				bNeedsToRegenerate = true;
-				Desc.ValueTypeObject = Variable->GetValueTypeObject();
-			}
-
-			if ((uint8)Desc.ContainerTypes.GetFirstContainerType() != (uint8)(Variable->GetValueContainerType()))
-			{
-				bNeedsToRegenerate = true;
-				Desc.ContainerTypes = { static_cast<EPropertyBagContainerType>(Variable->GetValueContainerType()) };
-			}
-
-			// Check the ToolTip metadata
-			FPropertyBagPropertyDescMetaData* ToolTipMetaDataEntry =
-				Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
-				{
-					return InMetaDataEntry.Key == ToolTipMetaDataKey;
-				});
-			if (ToolTipMetaDataEntry && (ToolTipMetaDataEntry->Value != Variable->Description))
-			{
-				bNeedsToRegenerate = true;
-				ToolTipMetaDataEntry->Value = Variable->Description;
-			}
-
-			// Check the DisplayName metadata
-			FPropertyBagPropertyDescMetaData* DisplayNameMetaDataEntry =
-				Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
-				{
-					return InMetaDataEntry.Key == DisplayNameMetaDataKey;
-				});
-			if (DisplayNameMetaDataEntry && (DisplayNameMetaDataEntry->Value != Variable->GetMemberName()))
-			{
-				bNeedsToRegenerate = true;
-				DisplayNameMetaDataEntry->Value = Variable->GetMemberName();
-			}
-
-			// Check the Category metadata
-			FPropertyBagPropertyDescMetaData* CategoryMetaDataEntry =
-				Desc.MetaData.FindByPredicate([](const FPropertyBagPropertyDescMetaData& InMetaDataEntry)
-				{
-					return InMetaDataEntry.Key == CategoryMetaDataKey;
-				});
-			if (CategoryMetaDataEntry && (CategoryMetaDataEntry->Value != FName(Variable->GetCategory())))
-			{
-				bNeedsToRegenerate = true;
-				CategoryMetaDataEntry->Value = Variable->GetCategory();
-			}
-		}
-	}
-
-	// Third, ensure that each variable has a corresponding property in the bag. If not, generate one and flag that the
-	// bag needs to be regenerated. Any new job variables will get a default value assigned to them that matches the default
-	// for the associated graph variable.
-	TMap<UMovieGraphVariable*, FName> VariablesThatNeedDefaultAssigned;
+	// Build the descs that the bag should have. They depend only on the graph's variables (each variable gets a value desc followed by its
+	// override toggle desc, in the graph's variable order), so every container for this graph builds the same descs and shares one bag
+	// struct. Variables which share a GUID with an earlier variable are represented by that earlier variable's descs.
+	TArray<FPropertyBagPropertyDesc> CanonicalDescs;
+	CanonicalDescs.Reserve(GraphVariables.Num() * 2);
+	TMap<FGuid, UMovieGraphVariable*> TrackedVariablesByGuid;
+	TrackedVariablesByGuid.Reserve(GraphVariables.Num());
 	for (UMovieGraphVariable* Variable : GraphVariables)
 	{
-		bool bFoundMatchingDesc = false;
-		
-		for (const FPropertyBagPropertyDesc& Desc : ModifiedDescs)
+		if (TrackedVariablesByGuid.Contains(Variable->GetGuid()))
 		{
-			if (Variable->GetGuid() == GetVariableGuidFromDesc(Desc))
-			{
-				bFoundMatchingDesc = true;
-				break;
-			}
+			continue;
 		}
 
-		if (!bFoundMatchingDesc)
+		FPropertyBagPropertyDesc ValueDesc;
+		FPropertyBagPropertyDesc OverrideToggleDesc;
+		if (GenerateVariableOverride(Variable, &ValueDesc, &OverrideToggleDesc))
 		{
-			// Generate the desc for both the property and the associated EditCondition
-			FPropertyBagPropertyDesc NewPropertyDesc;
-			FPropertyBagPropertyDesc EditConditionPropertyDesc;
-			if (GenerateVariableOverride(Variable, &NewPropertyDesc, &EditConditionPropertyDesc))
-			{
-				ModifiedDescs.Add(NewPropertyDesc);
-				ModifiedDescs.Add(EditConditionPropertyDesc);
-				bNeedsToRegenerate = true;
-
-				// Mark this variable as needing a default assigned (property descs do not contain the property value)
-				VariablesThatNeedDefaultAssigned.Add({Variable, NewPropertyDesc.Name});
-			}
+			TrackedVariablesByGuid.Add(Variable->GetGuid(), Variable);
+			CanonicalDescs.Add(MoveTemp(ValueDesc));
+			CanonicalDescs.Add(MoveTemp(OverrideToggleDesc));
 		}
 	}
 
-	// Fourth, make sure that the variables are in the correct order. They should reflect the exact order that they're defined within the graph.
-	TArray<FGuid> OriginalOrder;
-	Algo::Transform(ModifiedDescs, OriginalOrder, [&GetVariableGuidFromDesc](const FPropertyBagPropertyDesc& Desc) { return GetVariableGuidFromDesc(Desc); });
-	Algo::SortBy(ModifiedDescs, [&GraphVariables, &GetVariableGuidFromDesc](const FPropertyBagPropertyDesc& Desc)
+	// A container with nothing to track doesn't need a bag
+	if (!PropertyBag && CanonicalDescs.IsEmpty())
 	{
-		// Sort the descs by the order of variable GUIDs within the graph
-		return GraphVariables.IndexOfByPredicate([&Desc, &GetVariableGuidFromDesc](const UMovieGraphVariable* Variable)
-		{
-			return Variable->GetGuid() == GetVariableGuidFromDesc(Desc);
-		});
-	});
-	TArray<FGuid> ChangedOrder;
-	Algo::Transform(ModifiedDescs, ChangedOrder, [&GetVariableGuidFromDesc](const FPropertyBagPropertyDesc& Desc) { return GetVariableGuidFromDesc(Desc); });
-
-	if (OriginalOrder != ChangedOrder)
-	{
-		bNeedsToRegenerate = true;
+		return;
 	}
 
-	if (bNeedsToRegenerate)
+	const UPropertyBag* CanonicalBagStruct = UPropertyBag::GetOrCreateFromDescs(CanonicalDescs);
+	if (PropertyBag == CanonicalBagStruct)
 	{
-		const UPropertyBag* NewBagStruct = UPropertyBag::GetOrCreateFromDescs(ModifiedDescs);
-		Value.MigrateToNewBagStruct(NewBagStruct);
+		return;
+	}
 
-		// Also update the default for newly-added job variables to match the associated graph variables
-		for (const TPair<UMovieGraphVariable*, FName>& VariableNeedingDefault : VariablesThatNeedDefaultAssigned)
+	TSet<FGuid> VariablesWithExistingAssignment;
+	if (PropertyBag)
+	{
+		// The existing values are carried over to the new bag by desc ID. Containers saved before the IDs were derived from the variable
+		// GUIDs have random IDs, so first move the values into a bag whose descs carry the IDs the new bag will use for the same variables.
+		// Matching by ID (rather than by name) keeps values for variables that were renamed or retyped since the container was last updated.
+		TArray<FPropertyBagPropertyDesc> RemappedDescs(PropertyBag->GetPropertyDescs());
+		TSet<FGuid> RemappedIds;
+		RemappedIds.Reserve(RemappedDescs.Num());
+		bool bHasRemappedId = false;
+		for (FPropertyBagPropertyDesc& Desc : RemappedDescs)
 		{
-			UMovieGraphVariable* GraphVariable = VariableNeedingDefault.Key;
-			const FName VariableName = VariableNeedingDefault.Value;
-			
+			const FGuid VariableGuid = GetVariableGuidFromDesc(Desc);
+			if (!TrackedVariablesByGuid.Contains(VariableGuid))
+			{
+				continue;
+			}
+
+			const bool bIsOverrideToggle = IsOverrideToggleDesc(Desc);
+			if (!bIsOverrideToggle)
+			{
+				VariablesWithExistingAssignment.Add(VariableGuid);
+			}
+
+			const FGuid CanonicalId = bIsOverrideToggle ? MakeOverrideToggleDescId(VariableGuid) : MakeValueDescId(VariableGuid);
+			bool bIsAlreadyUsed = false;
+			RemappedIds.Add(CanonicalId, &bIsAlreadyUsed);
+			if ((Desc.ID != CanonicalId) && !bIsAlreadyUsed)
+			{
+				Desc.ID = CanonicalId;
+				bHasRemappedId = true;
+			}
+		}
+
+		if (bHasRemappedId)
+		{
+			FInstancedPropertyBag RemappedValue;
+			RemappedValue.InitializeFromBagStruct(UPropertyBag::GetOrCreateFromDescs(RemappedDescs));
+			RemappedValue.CopyMatchingValuesByName(Value);
+			Value = MoveTemp(RemappedValue);
+		}
+	}
+
+	// Stale overrides (with no corresponding tracked variable) are not part of the new descs, so the migration drops them
+	Value.MigrateToNewBagStruct(CanonicalBagStruct);
+
+	// New assignments start with the value of the associated graph variable
+	for (const TPair<FGuid, UMovieGraphVariable*>& TrackedVariable : TrackedVariablesByGuid)
+	{
+		if (!VariablesWithExistingAssignment.Contains(TrackedVariable.Key))
+		{
 			// Not ideal that this is being set by string, but it's the most universal method of setting all variable types and we don't need
 			// to special-case for each variable type
-			Value.SetValueSerializedString(VariableName, GraphVariable->GetValueSerializedString());
+			UMovieGraphVariable* GraphVariable = TrackedVariable.Value;
+			Value.SetValueSerializedString(FName(GraphVariable->GetMemberName()), GraphVariable->GetValueSerializedString());
 		}
 	}
 }

@@ -32,6 +32,10 @@ class UMovieJobVariableAssignmentContainer : public UObject
 public:
 	UMovieJobVariableAssignmentContainer() = default;
 
+	//~ Begin UObject interface
+	UE_API virtual void PostLoad() override;
+	//~ End UObject interface
+
 	/**
 	 * Sets the graph config associated with the variable assignments.
 	 */
@@ -44,6 +48,12 @@ public:
 
 	/** Gets the number of variable assignments present in this container. Assignments that are disabled are counted. */
 	UE_API uint32 GetNumAssignments() const;
+
+	/**
+	 * Gets the property bag struct that holds the assignments, or nullptr if there are none. After UpdateGraphVariableOverrides(), containers
+	 * for the same graph (updated with the same bExcludeJobOnlyVariables) share the same struct, which lets them be edited together.
+	 */
+	UE_API const UPropertyBag* GetPropertyBagStruct() const;
 
 	/** Gets the bool value of the specified property. Returns true on success, else false. */
 	UFUNCTION(BlueprintCallable, Category="Value")
@@ -241,6 +251,10 @@ public:
 	 * existing overrides. Variables with Expose as Override disabled never get an override, and any existing override for such
 	 * a variable is removed.
 	 *
+	 * The resulting layout depends only on the graph's variables, so containers for the same graph end up with the same property bag
+	 * struct. Containers saved with an older layout are rewritten to it the first time they are updated; their values and enable
+	 * states are kept.
+	 *
 	 * @param bExcludeJobOnlyVariables	If true, variables restricted to the job level are excluded; any existing override
 	 *									for such a variable is removed. Set only when this container holds a shot's
 	 *									override of a higher-level (job) graph -- not for a container that represents a
@@ -295,6 +309,16 @@ private:
 	/** The graph preset associated with the variable overrides. */
 	UPROPERTY()
 	TSoftObjectPtr<UMovieGraphConfig> GraphPreset;
+
+#if WITH_EDITOR
+	/**
+	 * The bag struct that UpdateGraphVariableOverrides() last left the bag with, and a hash of the variable data it was built from. While
+	 * neither changes, updates can skip rebuilding the descs (updates happen far more often than the graph's variables change, eg, on each
+	 * graph evaluation). Not saved, so the first update after a load or duplication always does the full check.
+	 */
+	TWeakObjectPtr<const UPropertyBag> UpToDateBagStruct;
+	uint64 UpToDateVariablesHash = 0;
+#endif
 };
 
 #undef UE_API
