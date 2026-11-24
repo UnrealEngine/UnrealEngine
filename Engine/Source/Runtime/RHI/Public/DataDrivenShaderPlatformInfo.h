@@ -138,6 +138,8 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsAdaptiveGBuffer : 1;
 	uint32 bSupportsSpecializationConstants : 1;
 	uint32 bPreferPaddedUniformBufferLayout : 1;
+	// Tile-local reads of the current pixel's render targets inside a render pass (ERHIFeatureSupport). Previews adjust it in UpdatePreviewPlatforms().
+	uint32 SupportsTileLocalAccess : int32(ERHIFeatureSupport::NumBits);
 
 	// NOTE: When adding fields, you must also add to ParseDataDrivenShaderInfo!
 	uint32 bContainsValidPlatformInfo : 1;
@@ -907,6 +909,13 @@ public:
 		return Infos[Platform].bPreferPaddedUniformBufferLayout;
 	}
 
+	/** Whether pixel shaders can read the current pixel's render targets inside a render pass (subpass input, framebuffer or depth-stencil fetch). */
+	static inline const ERHIFeatureSupport GetSupportsTileLocalAccess(const FStaticShaderPlatform Platform)
+	{
+		check(IsValid(Platform));
+		return ERHIFeatureSupport(Infos[Platform].SupportsTileLocalAccess);
+	}
+
 	static inline const bool IsValid(const FStaticShaderPlatform Platform)
 	{
 		return Infos[Platform].bContainsValidPlatformInfo;
@@ -1300,6 +1309,22 @@ inline bool RHISupportsConservativeRasterization(const FStaticShaderPlatform Pla
 inline ERHIStaticShaderBindingLayoutSupport RHIGetStaticShaderBindingLayoutSupport(const FStaticShaderPlatform Platform)
 {
 	return FDataDrivenShaderPlatformInfo::GetStaticShaderBindingLayoutSupport(Platform);
+}
+
+/** Whether the shader platform can read the current pixel's render targets inside a render pass, on at least some devices. */
+inline bool RHISupportsTileLocalAccess(const FStaticShaderPlatform Platform)
+{
+	return FDataDrivenShaderPlatformInfo::GetSupportsTileLocalAccess(Platform) != ERHIFeatureSupport::Unsupported;
+}
+
+/**
+ * Whether the running device can read the current pixel's render targets inside a render pass. bRHISupportsTileLocalAccess is the
+ * running RHI's support (GSupportsShaderFramebufferFetch || GSupportsShaderDepthStencilFetch), used when the platform declares RuntimeDependent.
+ */
+inline bool RHIIsTileLocalAccessAvailable(const FStaticShaderPlatform Platform, bool bRHISupportsTileLocalAccess)
+{
+	const ERHIFeatureSupport Support = FDataDrivenShaderPlatformInfo::GetSupportsTileLocalAccess(Platform);
+	return Support == ERHIFeatureSupport::RuntimeGuaranteed || (Support == ERHIFeatureSupport::RuntimeDependent && bRHISupportsTileLocalAccess);
 }
 
 inline bool RHISupportsVolumeTextureAtomics(EShaderPlatform Platform)

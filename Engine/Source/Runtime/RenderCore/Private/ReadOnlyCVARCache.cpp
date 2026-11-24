@@ -82,16 +82,14 @@ bool FReadOnlyCVARCache::MobileAllowDitheredLODTransitionValueIniValue(EShaderPl
 
 bool FReadOnlyCVARCache::MobileAllowFramebufferFetchIniValue(EShaderPlatform Platform)
 {
-	if (IsVulkanMobilePlatform(Platform) ||
-		IsMetalMobilePlatform(Platform) ||
-		IsAndroidOpenGLESPlatform(Platform))
+	// Platforms that can read render targets tile-locally (subpass input, framebuffer or depth-stencil fetch)
+	if (RHISupportsTileLocalAccess(Platform))
 	{
 		static FShaderPlatformCachedIniValue<bool> CVar(TEXT("r.Mobile.AllowFramebufferFetch"));
 		// Always allow in Forward, optional in Deferred
 		return !MobileDeferredShading(Platform) || CVar.Get(Platform);
 	}
 
-	// Only GLES, Vulkan and Metal have FBF
 	return false;
 }
 

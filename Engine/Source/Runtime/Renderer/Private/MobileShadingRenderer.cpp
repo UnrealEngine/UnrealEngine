@@ -3553,20 +3553,8 @@ bool FMobileSceneRenderer::RequiresMultiPass(int32 NumMSAASamples, EShaderPlatfo
 		return true;
 	}
 	
-	// Vulkan uses subpasses
-	if (IsVulkanPlatform(ShaderPlatform))
-	{
-		return false;
-	}
-
-	// All iOS support frame_buffer_fetch
-	if (IsMetalMobilePlatform(ShaderPlatform) && GSupportsShaderFramebufferFetch)
-	{
-		return false;
-	}
-
-	// Some Androids support frame_buffer_fetch
-	if (IsAndroidOpenGLESPlatform(ShaderPlatform) && (GSupportsShaderFramebufferFetch || GSupportsShaderDepthStencilFetch))
+	// Single pass when the platform can read the GBuffer tile-locally on the running device (subpass input, framebuffer or depth-stencil fetch)
+	if (RHIIsTileLocalAccessAvailable(ShaderPlatform, GSupportsShaderFramebufferFetch || GSupportsShaderDepthStencilFetch))
 	{
 		return false;
 	}

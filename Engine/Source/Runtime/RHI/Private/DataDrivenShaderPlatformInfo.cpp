@@ -330,6 +330,8 @@ void FGenericDataDrivenShaderPlatformInfo::ParseDataDrivenShaderInfo(const FConf
 	GET_SECTION_BOOL_HELPER(bSupportsAdaptiveGBuffer);
 	GET_SECTION_BOOL_HELPER(bSupportsSpecializationConstants);
 	GET_SECTION_BOOL_HELPER(bPreferPaddedUniformBufferLayout);
+	// Kept out of ShaderPropertiesHash so it doesn't re-key every shader; shaders that depend on it are keyed via MobileAllowFramebufferFetch (NoFBF).
+	Info.SupportsTileLocalAccess = GetSectionFeatureSupport(Section, "SupportsTileLocalAccess", Info.SupportsTileLocalAccess);
 	PARSE_SECTION_PREVIEW_RAY_TRACING_MODE_HELPER();
 #undef GET_SECTION_BOOL_HELPER
 #undef GET_SECTION_INT_HELPER
@@ -623,7 +625,15 @@ void FGenericDataDrivenShaderPlatformInfo::UpdatePreviewPlatforms()
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingClusterOps);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsNaniteRayTracing);
 				PREVIEW_USE_RUNTIME_VALUE(bSupportsRayTracingOpacityMicromaps);
-				
+
+				// Keep the device's tile-local access (MobileAllowFramebufferFetch); the editor's runtime platform decides what a frame can use
+				if (PreviewInfo.SupportsTileLocalAccess != uint32(ERHIFeatureSupport::Unsupported))
+				{
+					PreviewInfo.SupportsTileLocalAccess = RuntimeInfo.SupportsTileLocalAccess == uint32(ERHIFeatureSupport::RuntimeGuaranteed)
+						? uint32(ERHIFeatureSupport::RuntimeGuaranteed)
+						: uint32(ERHIFeatureSupport::RuntimeDependent);
+				}
+
 				// Settings that will never be supported in preview
 				PREVIEW_FORCE_DISABLE(bSupportsShaderRootConstants);
 				PREVIEW_FORCE_DISABLE(bSupportsShaderBundleDispatch);
