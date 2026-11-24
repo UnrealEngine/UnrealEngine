@@ -313,7 +313,8 @@ bool FRigMapperSdkFeature::LoadFromJsonObject(const TSharedPtr<FJsonObject>& Jso
 	{
 		Keys.Add({ InValues[ValueIndex]->AsNumber(), OutValues[ValueIndex]->AsNumber() });
 	}
-	Keys.Sort([](const FRigMapperSdkKey& Key1, const FRigMapperSdkKey Key2) { return Key1.In < Key2.In; });
+	// Stable: keys sharing an In value form a step, and only their file order says which output applies on which side.
+	Keys.StableSort([](const FRigMapperSdkKey& Key1, const FRigMapperSdkKey& Key2) { return Key1.In < Key2.In; });
 	
 	return true;
 }

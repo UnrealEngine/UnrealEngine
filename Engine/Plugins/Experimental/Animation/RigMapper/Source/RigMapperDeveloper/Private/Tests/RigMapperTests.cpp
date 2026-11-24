@@ -2984,4 +2984,90 @@ bool FRigMapperProcessorInterpTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRigMapperSdkTiedKeysTest, "RigMapper.RigMapperSdkTiedKeys",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRigMapperSdkTiedKeysTest::RunTest(const FString& Parameters)
+{
+	// Two keys at input 0 make a step: the curve reaches -1 from below and leaves from 1 above. Their order is the
+	// only thing that says which side is which, so loading, exporting and evaluating must all keep it.
+	const TArray<FRigMapperSdkKey> FileOrder = { { -1.0, 0.0 }, { 0.0, -1.0 }, { 0.0, 1.0 }, { 1.0, 2.0 } };
+	const FString Json = TEXT(R"({
+		"inputs": ["In"],
+		"features": {
+			"Step": { "type": "sdk", "input_features": ["In"], "params": { "in_val": [-1.0, 0.0, 0.0, 1.0], "out_val": [0.0, -1.0, 1.0, 2.0] } }
+		},
+		"outputs": { "Out": "Step" }
+	})");
+	const auto TestKeyOrder = [this, &FileOrder](const TCHAR* InWhat, const URigMapperDefinition* InDefinition)
+	{
+		if (!TestEqual(FString::Printf(TEXT("%s: one SDK"), InWhat), InDefinition->Features.SDKs.Num(), 1))
+		{
+			return;
+		}
+		const TArray<FRigMapperSdkKey>& Keys = InDefinition->Features.SDKs[0].Keys;
+		if (TestEqual(FString::Printf(TEXT("%s: key count"), InWhat), Keys.Num(), FileOrder.Num()))
+		{
+			for (int32 KeyIndex = 0; KeyIndex < Keys.Num(); ++KeyIndex)
+			{
+				TestEqual(FString::Printf(TEXT("%s: key %d input"), InWhat, KeyIndex), Keys[KeyIndex].In, FileOrder[KeyIndex].In);
+				TestEqual(FString::Printf(TEXT("%s: key %d output"), InWhat, KeyIndex), Keys[KeyIndex].Out, FileOrder[KeyIndex].Out);
+			}
+		}
+	};
+
+	URigMapperDefinition* Loaded = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	if (!TestTrue(TEXT("The step definition loads"), Loaded->LoadFromJsonString(Json)))
+	{
+		return false;
+	}
+	TestKeyOrder(TEXT("Loaded"), Loaded);
+	FString Exported;
+	URigMapperDefinition* Reloaded = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	if (TestTrue(TEXT("The step definition exports"), Loaded->ExportAsJsonString(Exported))
+		&& TestTrue(TEXT("The export loads"), Reloaded->LoadFromJsonString(Exported)))
+	{
+		TestKeyOrder(TEXT("Round trip"), Reloaded);
+		FString ReExported;
+		TestTrue(TEXT("The round trip exports"), Reloaded->ExportAsJsonString(ReExported));
+		TestEqual(TEXT("The export and load round trip is lossless"), ReExported, Exported);
+	}
+
+	// Built directly rather than loaded, so the evaluator's own sorting is checked independently of the loader's.
+	URigMapperDefinition* Built = NewObject<URigMapperDefinition>((UObject*)GetTransientPackage(), NAME_None, RF_Transient);
+	Built->Inputs.Add(TEXT("In"));
+	FRigMapperSdkFeature Step(TEXT("Step"));
+	Step.Input = TEXT("In");
+	Step.Keys = FileOrder;
+	Built->Features.SDKs.Add(Step);
+	Built->Outputs.Add(TEXT("Out"), TEXT("Step"));
+	if (!TestTrue(TEXT("The built step definition validates"), Built->Validate()))
+	{
+		return false;
+	}
+	FRigMapperProcessor Processor(Built);
+	if (!TestTrue(TEXT("The processor is valid"), Processor.IsValid()))
+	{
+		return false;
+	}
+	const TArray<FName> InputNames = { TEXT("In") };
+	const auto TestEvaluated = [this, &Processor, &InputNames](float InInput, float InExpected)
+	{
+		FRigMapperProcessor::FPoseValues InputValues;
+		InputValues.Add(InInput);
+		FRigMapperProcessor::FPoseValues OutputValues;
+		const FString What = FString::Printf(TEXT("Step at %.2f"), InInput);
+		if (TestTrue(FString::Printf(TEXT("%s evaluates"), *What), Processor.EvaluateFrame(InputNames, InputValues, OutputValues))
+			&& TestEqual(FString::Printf(TEXT("%s has one output"), *What), OutputValues.Num(), 1)
+			&& TestTrue(FString::Printf(TEXT("%s is set"), *What), OutputValues[0].IsSet()))
+		{
+			TestEqual(*What, OutputValues[0].GetValue(), InExpected, KINDA_SMALL_NUMBER);
+		}
+	};
+	TestEvaluated(-0.5f, -0.5f);
+	TestEvaluated(0.0f, -1.0f);
+	TestEvaluated(0.5f, 1.5f);
+	return true;
+}
+
 #endif
