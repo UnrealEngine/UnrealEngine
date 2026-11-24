@@ -506,6 +506,9 @@ protected:
 	// All of the variables arrays in the other histories converted to sanitized HLSL format. Used in parsing custom hlsl nodes.
 	TArray< TArray<FNiagaraVariable> > OtherOutputParamMapHistoriesSanitizedVariables;
 
+	// As OtherOutputParamMapHistoriesSanitizedVariables, but in the form sanitizing produced before whitespace was escaped, so custom hlsl written against it still resolves.
+	TArray< TArray<FNiagaraVariable> > OtherOutputParamMapHistoriesLegacySanitizedVariables;
+
 	// Synced to the ParamMapHistories.
 	TArray<TArray<int32>> ParamMapSetVariablesToChunks;
 

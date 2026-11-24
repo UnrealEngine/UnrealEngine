@@ -15,6 +15,7 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraGraph.h"
 #include "NiagaraModule.h"
+#include "NiagaraNodeCustomHlsl.h"
 #include "NiagaraNodeOutput.h"
 #include "NiagaraNodeParameterMapGet.h"
 #include "NiagaraNodeParameterMapSet.h"
@@ -99,6 +100,47 @@ UNiagaraScript* FNiagaraCompilationTestUtilities::CreateStaticPassThroughModule(
 	return ModuleScript;
 }
 
+UNiagaraScript* FNiagaraCompilationTestUtilities::CreateCustomHlslModule(const FString& Hlsl)
+{
+	FNiagaraTestScopedUndoBuffer UndoBuffer;
+	UNiagaraScript* ModuleScript = NewObject<UNiagaraScript>(GetTransientPackage(), NAME_None, RF_Transient | RF_Transactional);
+	ModuleScript->Usage = ENiagaraScriptUsage::Module;
+	UNiagaraScriptSource* ScriptSource = NewObject<UNiagaraScriptSource>(ModuleScript, NAME_None, RF_Transient | RF_Transactional);
+	UNiagaraGraph* Graph = NewObject<UNiagaraGraph>(ScriptSource, NAME_None, RF_Transient | RF_Transactional);
+	ScriptSource->NodeGraph = Graph;
+	ModuleScript->SetSource(ScriptSource, FGuid());
+
+	UNiagaraNodeOutput* OutputNode = FNiagaraStackGraphUtilities::ResetGraphForOutput(*Graph, ENiagaraScriptUsage::Module, FGuid());
+	UEdGraphPin* OutputMapPin = OutputNode ? FNiagaraStackGraphUtilities::GetParameterMapInputPin(*OutputNode) : nullptr;
+	UEdGraphPin* InputMapPin = OutputMapPin && OutputMapPin->LinkedTo.Num() == 1 ? OutputMapPin->LinkedTo[0] : nullptr;
+	if (InputMapPin == nullptr)
+	{
+		return nullptr;
+	}
+
+	FGraphNodeCreator<UNiagaraNodeCustomHlsl> NodeCreator(*Graph);
+	UNiagaraNodeCustomHlsl* CustomNode = NodeCreator.CreateNode();
+	CustomNode->ScriptUsage = ENiagaraScriptUsage::Module;
+	NodeCreator.Finalize();
+	const FNiagaraTypeDefinition MapType = FNiagaraTypeDefinition::GetParameterMapDef();
+	// Adding a pin or setting the body can rebuild the node's pins, so find them once the node is complete.
+	CustomNode->RequestNewTypedPin(EGPD_Input, MapType, TEXT("MapIn"));
+	CustomNode->RequestNewTypedPin(EGPD_Output, MapType, TEXT("MapOut"));
+	CustomNode->SetCustomHlsl(Hlsl);
+	UEdGraphPin* CustomMapInPin = CustomNode->FindPin(TEXT("MapIn"), EGPD_Input);
+	UEdGraphPin* CustomMapOutPin = CustomNode->FindPin(TEXT("MapOut"), EGPD_Output);
+	if (!CustomMapInPin || !CustomMapOutPin)
+	{
+		return nullptr;
+	}
+
+	OutputMapPin->BreakAllPinLinks();
+	InputMapPin->MakeLinkTo(CustomMapInPin);
+	CustomMapOutPin->MakeLinkTo(OutputMapPin);
+	Graph->NotifyGraphChanged();
+	return ModuleScript;
+}
+
 FVersionedNiagaraEmitterData* FNiagaraCompilationTestUtilities::GetFirstEmitterData(UNiagaraSystem& System)
 {
 	return System.GetEmitterHandles().Num() > 0 ? System.GetEmitterHandle(0).GetEmitterData() : nullptr;
@@ -111,7 +153,7 @@ UNiagaraGraph* FNiagaraCompilationTestUtilities::GetFirstEmitterGraph(UNiagaraSy
 	return Source ? Source->NodeGraph : nullptr;
 }
 
-bool FNiagaraCompilationTestUtilities::Translate(UNiagaraScript& Script, UNiagaraSystem& OwningSystem, FNiagaraTranslateResults& OutResults, FString& OutFailure, ENiagaraSimTarget SimTarget)
+bool FNiagaraCompilationTestUtilities::Translate(UNiagaraScript& Script, UNiagaraSystem& OwningSystem, FNiagaraTranslateResults& OutResults, FString& OutFailure, ENiagaraSimTarget SimTarget, FString* OutHlsl)
 {
 	if (Script.Usage == ENiagaraScriptUsage::EmitterSpawnScript || Script.Usage == ENiagaraScriptUsage::EmitterUpdateScript)
 	{
@@ -200,6 +242,10 @@ bool FNiagaraCompilationTestUtilities::Translate(UNiagaraScript& Script, UNiagar
 	const FNiagaraCompileRequestData* CompileRequest = static_cast<const FNiagaraCompileRequestData*>(RequestData.Get());
 	TranslateOptions.OverrideModuleConstants = RequestData->GetUseRapidIterationParams() ? TArray<FNiagaraVariable>() : CompileRequest->RapidIterationParams;
 	OutResults = Translator->Translate(CompileOptions, TranslateOptions);
+	if (OutHlsl != nullptr)
+	{
+		*OutHlsl = Translator->GetTranslatedHLSL();
+	}
 	SystemDuplicateData->ReleaseCompilationCopies();
 	return true;
 }

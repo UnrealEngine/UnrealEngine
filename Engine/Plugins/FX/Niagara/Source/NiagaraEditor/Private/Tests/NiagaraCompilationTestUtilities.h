@@ -48,6 +48,9 @@ namespace FNiagaraCompilationTestUtilities
 	 */
 	UNiagaraScript* CreateStaticPassThroughModule(FName InputName, FName OutputName);
 
+	/** Creates a transient module script whose body is one custom hlsl node, with the module's parameter map wired through its MapIn and MapOut pins. */
+	UNiagaraScript* CreateCustomHlslModule(const FString& Hlsl);
+
 	/** The emitter data of the system's first emitter handle, or null. */
 	FVersionedNiagaraEmitterData* GetFirstEmitterData(UNiagaraSystem& System);
 
@@ -57,9 +60,9 @@ namespace FNiagaraCompilationTestUtilities
 	/**
 	 * Translates one script of a system to HLSL on the calling thread, through the same precompile and translator entry points
 	 * the compile uses, without compiling the result. Returns false, with the reason in OutFailure, when no translation request
-	 * could be built for the script.
+	 * could be built for the script. OutHlsl, when given, receives the generated HLSL.
 	 */
-	bool Translate(UNiagaraScript& Script, UNiagaraSystem& OwningSystem, FNiagaraTranslateResults& OutResults, FString& OutFailure, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim);
+	bool Translate(UNiagaraScript& Script, UNiagaraSystem& OwningSystem, FNiagaraTranslateResults& OutResults, FString& OutFailure, ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim, FString* OutHlsl = nullptr);
 
 	/** Compiles every script of the system and waits for the results, GPU shaders excluded. */
 	bool CompileSystem(UNiagaraSystem& System);

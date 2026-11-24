@@ -224,8 +224,8 @@ void AppendConvertedToAscii(FStringView InNameView, FStringBuilderBase& OutBuild
 			// Do nothing.. these are valid chars..
 			OutBuilder << ch;
 		}
-		// skip whitespace characters
-		else if (!FChar::IsWhitespace(ch))
+		// Whitespace is escaped like any other character so names that only differ by it stay distinct
+		else
 		{
 			// Need to replace the bad characters..
 			OutBuilder << TEXT("ASC");
@@ -253,8 +253,6 @@ void AppendSanitizedSymbolString(FStringView SymbolName, bool bCollapseNamespace
 	// Rules for variable namespaces..
 	for (FStringView SplitName : NamePartStrings)
 	{
-		SplitName = SplitName.TrimStartAndEnd();
-
 		if (!bIsFirstSplit)
 		{
 			StringBuilder << (bCollapseNamespaces ? TEXT("_") : TEXT("."));
@@ -1920,12 +1918,24 @@ FNiagaraTranslateResults TNiagaraHlslTranslator<GraphBridge>::Translate(const FN
 
 	// Make the sanitized variable version of this list.
 	OtherOutputParamMapHistoriesSanitizedVariables.AddDefaulted(OtherOutputParamMapHistories.Num());
+	OtherOutputParamMapHistoriesLegacySanitizedVariables.AddDefaulted(OtherOutputParamMapHistories.Num());
 	for (int32 i = 0; i < OtherOutputParamMapHistories.Num(); i++)
 	{
 		OtherOutputParamMapHistoriesSanitizedVariables[i].Reserve(OtherOutputParamMapHistories[i].Variables.Num());
+		OtherOutputParamMapHistoriesLegacySanitizedVariables[i].Reserve(OtherOutputParamMapHistories[i].Variables.Num());
 		for (const FNiagaraVariable& Var : OtherOutputParamMapHistories[i].Variables)
 		{
+			FNameBuilder NameBuilder(Var.GetName());
+			FString NameWithoutWhitespace;
+			for (TCHAR Char : NameBuilder.ToView())
+			{
+				if (!FChar::IsWhitespace(Char))
+				{
+					NameWithoutWhitespace.AppendChar(Char);
+				}
+			}
 			OtherOutputParamMapHistoriesSanitizedVariables[i].Emplace(Var.GetType(), *BuildSanitizedSymbolName(Var.GetName()));
+			OtherOutputParamMapHistoriesLegacySanitizedVariables[i].Emplace(Var.GetType(), *BuildSanitizedSymbolString(NameWithoutWhitespace));
 		}
 	}
 
@@ -5281,14 +5291,12 @@ int32 FNiagaraHlslTranslator::RegisterUniformChunkToPack(const FString& SymbolNa
 
 	if (ParameterIndex == INDEX_NONE)
 	{
-		// add the parameter, but first evaluate whether any of the symbols for existing parameters would conflict
+		// add the parameter, but first evaluate whether any of the symbols for existing parameters would conflict.
+		// Compare the symbol AddChunkToConstantBuffer emits, which sanitizes SymbolName a second time with namespaces collapsed.
+		const FString ChunkSymbolName = BuildSanitizedSymbolString(SymbolName, true);
 		const int32 ConflictIndex = Parameters.Parameters.IndexOfByPredicate([&](const FNiagaraVariable& ExistingParameter)
 		{
-			FNameBuilder ExistingParameterName(ExistingParameter.GetName());
-			FNameBuilder SanitizedParameterName;
-			AppendSanitizedSymbolString(SanitizedParameterName, ExistingParameterName);
-
-			return ExistingParameterName.ToView().Equals(SymbolName);
+			return BuildSanitizedSymbolString(BuildSanitizedSymbolName(ExistingParameter.GetName()), true).Equals(ChunkSymbolName);
 		});
 
 		if (ConflictIndex != INDEX_NONE)
@@ -6429,7 +6437,7 @@ int32 FNiagaraHlslTranslator::GetAttribute(const FNiagaraVariable& Attribute)
 
 FString FNiagaraHlslTranslator::GetDataSetAccessSymbol(FNiagaraDataSetID DataSet, int32 IndexChunk, bool bRead)
 {
-	FString Ret = TEXT("\tContext.") + DataSet.Name.ToString() + (bRead ? TEXT("Read") : TEXT("Write"));
+	FString Ret = TEXT("Context.") + DataSet.Name.ToString() + (bRead ? TEXT("Read") : TEXT("Write"));
 	/*
 	FString Ret = TEXT("Context.") + DataSet.Name.ToString();
 	Ret += bRead ? TEXT("Read") : TEXT("Write");
@@ -8883,17 +8891,36 @@ void TNiagaraHlslTranslator<GraphBridge>::FinalResolveNamespacedTokens(const FSt
 
 				if (Var.IsValid())
 				{
+					FString ResolvedSymbol;
 					if (ParamMapHistoryIdx != INDEX_NONE)
 					{
 						bool bAdded = false;
 						for (int32 j = 0; j < OtherOutputParamMapHistories.Num(); j++)
 						{
 							int32 VarIdx = OtherOutputParamMapHistories[j].FindVariableByName(Var.GetName(), true);
-							if (VarIdx == INDEX_NONE) // Allow for the name to already have been HLSL-ized
-								VarIdx = FNiagaraVariable::SearchArrayForPartialNameMatch(OtherOutputParamMapHistoriesSanitizedVariables[j], Var.GetName());
+							const TArray<FNiagaraVariable>* MatchedSpelling = nullptr;
+							if (VarIdx == INDEX_NONE) // Allow for the name to already have been HLSL-ized, in the current or the pre-whitespace-escaping form
+							{
+								for (const TArray<FNiagaraVariable>* Spelling : { &OtherOutputParamMapHistoriesSanitizedVariables[j], &OtherOutputParamMapHistoriesLegacySanitizedVariables[j] })
+								{
+									VarIdx = FNiagaraVariable::SearchArrayForPartialNameMatch(*Spelling, Var.GetName());
+									if (VarIdx != INDEX_NONE)
+									{
+										MatchedSpelling = Spelling;
+										break;
+									}
+								}
+							}
 
 							if (VarIdx != INDEX_NONE)
 							{
+								if (MatchedSpelling != nullptr)
+								{
+									// Emit the variable's current symbol, keeping any member access after the matched name such as the .x of Particles.Velocity.x
+									FNameBuilder TokenName(Var.GetName());
+									FNameBuilder MatchedName((*MatchedSpelling)[VarIdx].GetName());
+									ResolvedSymbol = OtherOutputParamMapHistoriesSanitizedVariables[j][VarIdx].GetName().ToString() + FString(TokenName.ToView().RightChop(MatchedName.Len()));
+								}
 								if (OtherOutputParamMapHistories[j].VariablesWithOriginalAliasesIntact[VarIdx].IsValid())
 								{
 									UniqueParameterMapEntriesAliasesIntact.AddUnique(OtherOutputParamMapHistories[j].VariablesWithOriginalAliasesIntact[VarIdx]);
@@ -8915,7 +8942,7 @@ void TNiagaraHlslTranslator<GraphBridge>::FinalResolveNamespacedTokens(const FSt
 					}
 
 
-					Tokens[i] = ParameterMapInstanceNamespace + BuildSanitizedSymbolName(Var.GetName());
+					Tokens[i] = ParameterMapInstanceNamespace + (ResolvedSymbol.IsEmpty() ? BuildSanitizedSymbolName(Var.GetName()) : ResolvedSymbol);
 					break;
 				}
 			}

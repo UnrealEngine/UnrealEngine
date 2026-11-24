@@ -33,6 +33,14 @@ namespace NiagaraTranslatorDiagnosticsTests
 	/** A module script from the Niagara plugin; its body is irrelevant, the tests only need a function call that once had a script. */
 	static const TCHAR* ModuleScriptPath = TEXT("/Niagara/Modules/Update/Color/ScaleColor.ScaleColor");
 
+	/** Names that only differ by whitespace, which sanitizing must keep apart. */
+	static const FName SpacedUserName(TEXT("User.A B"));
+	static const FName UnspacedUserName(TEXT("User.AB"));
+
+	/** Distinct names whose uniforms collapse to the same symbol, User_A_B, once namespaces are joined with underscores. */
+	static const FName NestedUserName(TEXT("User.A.B"));
+	static const FName UnderscoredUserName(TEXT("User.A_B"));
+
 	bool ContainsAll(const FString& Text, std::initializer_list<const TCHAR*> Fragments)
 	{
 		for (const TCHAR* Fragment : Fragments)
@@ -57,7 +65,9 @@ BEGIN_DEFINE_SPEC(FNiagaraTranslatorDiagnosticsSpec, "Niagara.Editor.Compilation
 	UNiagaraScript* ParticleUpdateScript() const;
 	UNiagaraNodeOutput* ParticleUpdateOutput() const;
 	bool AddConflictingWrites();
-	bool TranslateParticleUpdate(FNiagaraTranslateResults& OutResults);
+	bool TranslateParticleUpdate(FNiagaraTranslateResults& OutResults, FString* OutHlsl = nullptr);
+	bool AddLinkedUserRead(FName TargetName, FName UserName);
+	void TestUserReadsShareSymbol(FName FirstRead, FName SecondRead);
 END_DEFINE_SPEC(FNiagaraTranslatorDiagnosticsSpec)
 
 UNiagaraGraph* FNiagaraTranslatorDiagnosticsSpec::EmitterGraph() const
@@ -91,7 +101,7 @@ bool FNiagaraTranslatorDiagnosticsSpec::AddConflictingWrites()
 	return TestTrue(TEXT("Two set-parameter modules write the same name as float and as vector"), bFloatAdded && bVectorAdded);
 }
 
-bool FNiagaraTranslatorDiagnosticsSpec::TranslateParticleUpdate(FNiagaraTranslateResults& OutResults)
+bool FNiagaraTranslatorDiagnosticsSpec::TranslateParticleUpdate(FNiagaraTranslateResults& OutResults, FString* OutHlsl)
 {
 	UNiagaraScript* Script = ParticleUpdateScript();
 	if (!TestNotNull(TEXT("The emitter has a particle update script"), Script))
@@ -99,8 +109,48 @@ bool FNiagaraTranslatorDiagnosticsSpec::TranslateParticleUpdate(FNiagaraTranslat
 		return false;
 	}
 	FString Failure;
-	const bool bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, OutResults, Failure);
+	const bool bTranslated = FNiagaraCompilationTestUtilities::Translate(*Script, *System, OutResults, Failure, ENiagaraSimTarget::CPUSim, OutHlsl);
 	return TestTrue(*(TEXT("The precompile step produces a translation request ") + Failure), bTranslated);
+}
+
+bool FNiagaraTranslatorDiagnosticsSpec::AddLinkedUserRead(FName TargetName, FName UserName)
+{
+	UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+	if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output))
+	{
+		return false;
+	}
+	const FNiagaraVariable Write(FNiagaraTypeDefinition::GetFloatDef(), TargetName);
+	const FNiagaraVariable UserRead(FNiagaraTypeDefinition::GetFloatDef(), UserName);
+	System->GetExposedParameters().AddParameter(UserRead, true);
+	UNiagaraNodeAssignment* Assignment = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ Write }, *Output, INDEX_NONE, { FString() });
+	if (!TestNotNull(*FString::Printf(TEXT("A set-parameter module writes %s"), *TargetName.ToString()), Assignment))
+	{
+		return false;
+	}
+	const FNiagaraParameterHandle ModuleInput(FName(*(FString(TEXT("Module.")) + TargetName.ToString())));
+	const FNiagaraParameterHandle AliasedInput = FNiagaraParameterHandle::CreateAliasedModuleParameterHandle(ModuleInput, Assignment);
+	UEdGraphPin& OverridePin = FNiagaraStackGraphUtilities::GetOrCreateStackFunctionInputOverridePin(*Assignment, AliasedInput, Write.GetType(), FGuid(), FGuid());
+	FNiagaraStackGraphUtilities::SetLinkedParameterValueForFunctionInput(OverridePin, UserRead, { UserRead });
+	return TestNotNull(*FString::Printf(TEXT("The input is linked to %s"), *UserName.ToString()), FNiagaraStackGraphUtilities::GetLinkedValueHandleForFunctionInput(OverridePin));
+}
+
+void FNiagaraTranslatorDiagnosticsSpec::TestUserReadsShareSymbol(FName FirstRead, FName SecondRead)
+{
+	FNiagaraTranslateResults Results;
+	if (!AddLinkedUserRead(TEXT("Transient.FirstRead"), FirstRead) || !AddLinkedUserRead(TEXT("Transient.SecondRead"), SecondRead) || !TranslateParticleUpdate(Results))
+	{
+		return;
+	}
+	const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+	// The error names the incoming parameter, then the one already registered.
+	const FString Pair = FString::Printf(TEXT("('%s' and '%s')"), *SecondRead.ToString(), *FirstRead.ToString());
+	const bool bConflictReported = FNiagaraCompilationTestUtilities::GetEvents(Results, ENiagaraCompileEventSeverity::Error).ContainsByPredicate([&Pair](const FNiagaraCompileEvent& Event)
+	{
+		return Event.Message.Contains(TEXT("same HLSL symbol name")) && Event.Message.Contains(Pair);
+	});
+	TestTrue(*(TEXT("An error names both parameters that share a symbol; events:") + Events), bConflictReported);
+	TestEqual(TEXT("The translation does not silently succeed"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
 }
 
 void FNiagaraTranslatorDiagnosticsSpec::Define()
@@ -201,6 +251,80 @@ void FNiagaraTranslatorDiagnosticsSpec::Define()
 			TestEqual(*(TEXT("The conflict is not also reported as a warning; events:") + Events), NumConflictWarnings, 0);
 			TestEqual(TEXT("NumErrors counts the error events"), Results.NumErrors, static_cast<uint32>(Errors.Num()));
 			TestEqual(TEXT("The error gives the script the error status, so it is not compiled"), static_cast<int32>(FNiagaraTranslateResults::TranslateResultsToSummary(&Results)), static_cast<int32>(ENiagaraScriptCompileStatus::NCS_Error));
+		});
+	});
+
+	Describe(TEXT("SymbolConflicts"), [this]()
+	{
+		// Whitespace is escaped rather than dropped, so names that only differ by it get their own uniforms.
+		It(TEXT("WhitespaceKeepsNamesDistinct"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			FNiagaraTranslateResults Results;
+			FString Hlsl;
+			if (!AddLinkedUserRead(TEXT("Transient.FirstRead"), NiagaraTranslatorDiagnosticsTests::SpacedUserName) || !AddLinkedUserRead(TEXT("Transient.SecondRead"), NiagaraTranslatorDiagnosticsTests::UnspacedUserName) || !TranslateParticleUpdate(Results, &Hlsl))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			TestEqual(*(TEXT("Both reads translate without error; events:") + Events), Results.NumErrors, 0u);
+			TestTrue(TEXT("The spaced name has an escaped symbol"), Hlsl.Contains(TEXT("User_AASC32B")));
+			TestTrue(TEXT("The unspaced name keeps its own symbol"), Hlsl.Contains(TEXT("User_AB")));
+		});
+
+		// Distinct names whose final symbols only meet once namespaces are collapsed are reported, whichever is read first.
+		It(TEXT("CollapsedNamespaceCollisionIsAnError"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			TestUserReadsShareSymbol(NiagaraTranslatorDiagnosticsTests::NestedUserName, NiagaraTranslatorDiagnosticsTests::UnderscoredUserName);
+		});
+
+		It(TEXT("CollapsedNamespaceCollisionReversedIsAnError"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			TestUserReadsShareSymbol(NiagaraTranslatorDiagnosticsTests::UnderscoredUserName, NiagaraTranslatorDiagnosticsTests::NestedUserName);
+		});
+
+		// Custom hlsl written when whitespace was dropped names the attribute without it, and must still reach the escaped symbol.
+		It(TEXT("CustomHlslResolvesNameWrittenWithoutWhitespace"), [this]()
+		{
+			if (!bFixtureReady)
+			{
+				return;
+			}
+			UNiagaraNodeOutput* Output = ParticleUpdateOutput();
+			TStrongObjectPtr<UNiagaraScript> CustomModule(FNiagaraCompilationTestUtilities::CreateCustomHlslModule(TEXT("float LegacyRead = MapIn.Particles.MyValue;")));
+			if (!TestNotNull(TEXT("The emitter has a particle update output node"), Output) || !TestNotNull(TEXT("The custom hlsl module is created"), CustomModule.Get()))
+			{
+				return;
+			}
+			const FNiagaraVariable SpacedAttribute(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Particles.My Value"));
+			const bool bWritten = FNiagaraStackGraphUtilities::AddParameterModuleToStack({ SpacedAttribute }, *Output, INDEX_NONE, { FString() }) != nullptr;
+			const bool bRead = FNiagaraStackGraphUtilities::AddScriptModuleToStack(CustomModule.Get(), *Output) != nullptr;
+			if (!TestTrue(TEXT("A module writes the spaced attribute and a custom hlsl module after it reads it"), bWritten && bRead))
+			{
+				return;
+			}
+
+			FNiagaraTranslateResults Results;
+			FString Hlsl;
+			if (!TranslateParticleUpdate(Results, &Hlsl))
+			{
+				return;
+			}
+			const FString Events = FNiagaraCompilationTestUtilities::DescribeEvents(Results);
+			TestEqual(*(TEXT("The legacy spelling resolves without error; events:") + Events), Results.NumErrors, 0u);
+			TestTrue(TEXT("The read uses the escaped symbol"), Hlsl.Contains(TEXT("Particles.MyASC32Value")));
+			TestFalse(TEXT("No reference to the unescaped spelling is left"), Hlsl.Contains(TEXT("Particles.MyValue")));
 		});
 	});
 
