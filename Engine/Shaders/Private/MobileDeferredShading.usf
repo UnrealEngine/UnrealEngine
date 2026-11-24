@@ -218,7 +218,7 @@ void MobileDirectionalLightPS(
 
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
 	float2 ScreenPos = UVAndScreenPos.zw;
-	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 
 	float3 CameraVector = normalize(TranslatedWorldPosition);
 	half3 V = -CameraVector;
@@ -360,7 +360,7 @@ void MobileRadialLightPS(
 	// With a perspective projection, the clip space position is NDC * Clip.w
 	// With an orthographic projection, clip space is the same as NDC
 	float2 ClipPosition = GetScreenPositionForProjectionType(InScreenPosition.xy / InScreenPosition.w, GBuffer.Depth);
-	float3 TranslatedWorldPosition = mul(float4(ClipPosition, GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(ClipPosition, GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 	half3 CameraVector = normalize(TranslatedWorldPosition);
 			
 	FLightAccumulator DirectLighting = (FLightAccumulator)0;
@@ -452,6 +452,9 @@ void MobileRadialLightPS(
 void MobileReflectionEnvironmentSkyLightingPS(
 	noperspective float4 UVAndScreenPos : TEXCOORD0
 	, float4 SvPosition : SV_POSITION
+#if MOBILE_MULTI_VIEW
+	, in nointerpolation uint ViewId : SV_ViewID
+#endif
 #if USE_GLES_FBF_DEFERRED
 	, out HALF4_TYPE OutProxyAdditive : SV_Target0
 	, out HALF4_TYPE OutGBufferA : SV_Target1
@@ -462,16 +465,21 @@ void MobileReflectionEnvironmentSkyLightingPS(
 #endif
 )
 {
+#if MOBILE_MULTI_VIEW
+	ResolvedView = ResolveView(ViewId);
+	const uint EyeIndex = ViewId;
+#else
 	ResolvedView = ResolveView();
+	const uint EyeIndex = 0;
+#endif
 	FGBufferData GBuffer = MobileFetchAndDecodeGBuffer(UVAndScreenPos.xy, UVAndScreenPos.zw);
 	float2 ScreenPos = UVAndScreenPos.zw;
-	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), PrimaryView.ScreenToTranslatedWorld).xyz;
+	float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPos, GBuffer.Depth), GBuffer.Depth, 1), ResolvedView.ScreenToTranslatedWorld).xyz;
 	half3 CameraVector = normalize(TranslatedWorldPosition);
 	half3 V = -CameraVector;
 	half NoV = max(0, dot(GBuffer.WorldNormal, V));
 	half3 ReflectionVector = GBuffer.WorldNormal * (NoV * 2.0) - V;
 
-	const uint EyeIndex = 0;
 	float2 LocalPosition = SvPosition.xy - View.ViewRectMin.xy;
 	uint GridIndex = ComputeLightGridCellIndex(uint2(LocalPosition.x, LocalPosition.y), GBuffer.Depth, EyeIndex);
 
