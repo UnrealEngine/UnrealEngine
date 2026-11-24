@@ -336,8 +336,10 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 		CaptureActor = nullptr;
 	}
 
-	// A new capture or another eye must not be averaged with the captures before it.
-	bool bResetHistory = LastEyeId != InEyeId;
+	// A new capture, another eye, or a capture resuming after more frames than it averages, as when its viewport stopped
+	// rendering, must not be averaged with the captures before it.
+	const int32 NumFrames = FMath::Max(InTemporalFrames, 1);
+	bool bResetHistory = LastEyeId != InEyeId || GFrameCounter > LastFrame.FrameNumber + static_cast<uint64>(NumFrames);
 	LastEyeId = InEyeId;
 
 	if (!CaptureActor)
@@ -364,7 +366,6 @@ bool UE::DisplayCluster::Bloom::FMapRenderer::RenderCaptureAt_GameThread(ADispla
 	// every node renders its views each frame, the turn follows the frame counter, which advances in step on every node
 	// (frame-locked media relies on it), so the nodes that render the same map turn it the same way each frame, whenever
 	// each started. Elsewhere it follows the captures, as an editor preview may render the map only every few frames.
-	const int32 NumFrames = FMath::Max(InTemporalFrames, 1);
 	const uint64 SampleCounter = IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster ? GFrameCounter : RenderedFrames;
 	++RenderedFrames;
 	FQuat Rotation = FQuat::Identity;
@@ -490,6 +491,13 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 	InOutContext.BloomLensProjectionM00 = 0.f;
 	InOutContext.BloomMapName = NAME_None;
 
+	// A viewport that doesn't render this frame needs no map: one fed by media, overridden by another viewport, skipped or
+	// frozen. Its view is still set up and then dropped, which would otherwise render a map for nothing.
+	if (InOutContext.bDisableRender)
+	{
+		return;
+	}
+
 	const FDisplayClusterViewportConfiguration& Configuration = InViewport.Configuration.Get();
 	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration.GetStageSettings();
 	const ADisplayClusterRootActor* RootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
@@ -574,7 +582,7 @@ void FDisplayClusterBloom::UpdateContext(const FDisplayClusterViewport& InViewpo
 void FDisplayClusterBloom::SetupSceneView(const FDisplayClusterViewport& InViewport, const FDisplayClusterViewport_Context& InContext, FSceneView& InOutView)
 {
 	FFinalPostProcessSettings& Settings = InOutView.FinalPostProcessSettings;
-	if (!IsEnabled(InContext))
+	if (!IsEnabled(InContext) || InContext.bDisableRender)
 	{
 		return;
 	}

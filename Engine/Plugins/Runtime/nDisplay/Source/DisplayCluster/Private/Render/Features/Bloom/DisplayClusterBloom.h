@@ -87,7 +87,8 @@ public:
 	 * which map it reads, and the frame its sizes are measured against: the ViewPoint's for its outer viewports, the
 	 * camera's lens for an inner frustum and its tiles, so the viewports reading one map all get the same glow. A
 	 * viewport on a GPU other than the first, or one that renders from away from its map's eye, keeps the engine's
-	 * bloom, logged once.
+	 * bloom, logged once. A context that doesn't render this frame (fed by media, overridden by another viewport,
+	 * skipped or frozen) gets nothing, so no map is rendered for it.
 	 *
 	 * @param InViewport   - Viewport the context belongs to
 	 * @param InOutContext - Context to update
@@ -96,7 +97,7 @@ public:
 
 	/**
 	 * Game thread. Hands a view's bloom over from the engine once its map is there, and renders this node's own map once a
-	 * frame when it needs one. Logs once when a view keeps the engine's bloom because it uses convolution bloom, or
+	 * frame when a view that renders needs one. Logs once when a view keeps the engine's bloom because it uses convolution bloom, or
 	 * because a node set to receive a map has received none for a while. A path-traced view that leaves out a lighting
 	 * component keeps the engine's bloom, as the maps have every component.
 	 */

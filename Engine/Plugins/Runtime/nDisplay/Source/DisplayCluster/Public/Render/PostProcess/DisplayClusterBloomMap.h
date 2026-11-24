@@ -42,7 +42,7 @@ namespace UE::DisplayCluster::Bloom
 		/** GFrameCounter of the frame the capture was rendered in */
 		uint64 FrameNumber = 0;
 
-		/** Whether the history starts over with this capture: a new capture actor or another eye */
+		/** Whether the history starts over with this capture: a new capture actor, another eye, or a pause longer than the history */
 		bool bResetHistory = false;
 	};
 
