@@ -712,7 +712,7 @@ void UMoviePipeline::FlushAsyncEngineSystems()
 		{
 			if (ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>())
 			{
-				LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */false, /*bInForceSync = */true);
+				LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = false, .bForceSync = true });
 			}
 		}
 	}

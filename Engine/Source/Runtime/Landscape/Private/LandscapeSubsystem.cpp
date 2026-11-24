@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LandscapeSubsystem.h"
+#include "ComponentReregisterContext.h"
 #include "Engine/Engine.h"
 #include "UObject/UObjectGlobals.h"
 #include "Engine/EngineBaseTypes.h"
+#include "Engine/Level.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 #include "ContentStreaming.h"
@@ -421,6 +424,9 @@ void ULandscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			OnNaniteWorldSettingsChangedHandle = WorldSettings->OnNaniteSettingsChanged.AddUObject(this, &ULandscapeSubsystem::OnNaniteWorldSettingsChanged);
 		}
+#if WITH_EDITOR
+		OnFeatureLevelChangedHandle = World->AddOnFeatureLevelChangedHandler(FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ULandscapeSubsystem::OnFeatureLevelChanged));
+#endif // WITH_EDITOR
 	}
 
 	FWorldDelegates::LevelRemovedFromWorld.AddUObject(this, &ULandscapeSubsystem::OnLevelRemovedFromWorld);
@@ -461,10 +467,14 @@ void ULandscapeSubsystem::Initialize(FSubsystemCollectionBase& Collection)
     });
     	
 	FCoreUObjectDelegates::GetPostGarbageCollect().AddUObject(this, &ULandscapeSubsystem::HandlePostGarbageCollect);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().AddUObject(this, &ULandscapeSubsystem::OnGlobalComponentReregisterContextCreated);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().AddUObject(this, &ULandscapeSubsystem::OnGlobalComponentReregisterContextDestroyed);
 }
 
 void ULandscapeSubsystem::Deinitialize()
 {
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextDestroyed().RemoveAll(this);
+	FGlobalComponentReregisterContext::OnGlobalComponentReregisterContextCreated().RemoveAll(this);
 	FCoreUObjectDelegates::GetPostGarbageCollect().RemoveAll(this);
 
 	if (OnNaniteWorldSettingsChangedHandle.IsValid())
@@ -521,7 +531,23 @@ void ULandscapeSubsystem::Deinitialize()
 	Proxies.Empty();
 	LandscapeActors.Empty();
 
+#if WITH_EDITOR
+	if (OnFeatureLevelChangedHandle.IsValid())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->RemoveOnFeatureLevelChangedHandler(OnFeatureLevelChangedHandle);
+		}
+		OnFeatureLevelChangedHandle.Reset();
+	}
+#endif // WITH_EDITOR
+
 	Super::Deinitialize();
+}
+
+void ULandscapeSubsystem::OnNaniteWorldSettingsChanged(AWorldSettings* WorldSettings)
+{
+	RegenerateGrass(FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true }); 
 }
 
 void ULandscapeSubsystem::HandlePostGarbageCollect()
@@ -611,7 +637,18 @@ void ULandscapeSubsystem::RemoveGrassInstances(const TSet<ULandscapeComponent*>*
 		}
 	}
 
+// Deprecated
 void ULandscapeSubsystem::RegenerateGrass(bool bInFlushGrass, bool bInForceSync, TOptional<TArrayView<FVector>> InOptionalCameraLocations)
+{
+	TOptional<TArray<FVector>> CameraLocations;
+	if (InOptionalCameraLocations.IsSet())
+	{
+		CameraLocations.Emplace(*InOptionalCameraLocations);
+	}
+	RegenerateGrass(FRegenerateGrassParams{ .bFlushGrass = bInFlushGrass, .bForceSync = bInForceSync, .OptionalCameraLocations = CameraLocations });
+}
+
+void ULandscapeSubsystem::RegenerateGrass(const FRegenerateGrassParams& InParams)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeSubsystem::RegenerateGrass);
 
@@ -620,9 +657,17 @@ void ULandscapeSubsystem::RegenerateGrass(bool bInFlushGrass, bool bInForceSync,
 		return;
 	}
 
+	// Landscape components are unregistered while a global reregister context is active : postpone the regenerate until the context is closed so that 
+	//  we can ensure that a synchronous RegenerateGrass will effectively perform its work and will deal with registered components only
+	if (bReregisteringAllComponents)
+	{
+		DeferredRegenerateGrassParams.Add(InParams);
+		return;
+	}
+
 	UWorld* World = GetWorld();
 
-	if (bInFlushGrass)
+	if (InParams.bFlushGrass)
 	{
 		RemoveGrassInstances();
 	}
@@ -631,9 +676,9 @@ void ULandscapeSubsystem::RegenerateGrass(bool bInFlushGrass, bool bInForceSync,
 		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateGrass);
 
 		TArray<FVector> CameraLocations;
-		if (InOptionalCameraLocations.IsSet())
+		if (InParams.OptionalCameraLocations.IsSet())
 		{
-			CameraLocations = *InOptionalCameraLocations;
+			CameraLocations = *InParams.OptionalCameraLocations;
 		}
 		else
 		{
@@ -667,7 +712,7 @@ void ULandscapeSubsystem::RegenerateGrass(bool bInFlushGrass, bool bInForceSync,
 		for (TObjectPtr<ALandscapeProxy> ProxyPtr : Proxies)
 		{
 			ALandscapeProxy* Proxy = ProxyPtr.Get();
-			Proxy->UpdateGrass(CameraLocations, bInForceSync);
+			Proxy->UpdateGrass(CameraLocations, InParams.bForceSync);
 		}
 	}
 }
@@ -976,11 +1021,58 @@ void ULandscapeSubsystem::OnNaniteEnabledChanged(IConsoleVariable*)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Landscape_OnNaniteEnabledChanged);
 
 	for (TObjectPtr<ALandscapeProxy>& ProxyPtr : Proxies)
-		{
+	{
 		ALandscapeProxy* Proxy = ProxyPtr.Get();
-			Proxy->UpdateRenderingMethod();
+		Proxy->UpdateRenderingMethod();
+	}
+}
+
+void ULandscapeSubsystem::OnGlobalComponentReregisterContextCreated()
+{
+	check(!bReregisteringAllComponents);
+	bReregisteringAllComponents = true;
+}
+
+void ULandscapeSubsystem::OnGlobalComponentReregisterContextDestroyed()
+{
+	bReregisteringAllComponents = false;
+
+	// If we have postponed a RegenerateGrass call until all components were registered again, now is the time to run it
+	for (const FRegenerateGrassParams& Params : DeferredRegenerateGrassParams)
+	{
+		RegenerateGrass(Params);
+	}
+	DeferredRegenerateGrassParams.Empty();
+}
+
+#if WITH_EDITOR
+void ULandscapeSubsystem::OnFeatureLevelChanged(ERHIFeatureLevel::Type NewFeatureLevel)
+{
+	UWorld* World = GetWorld();
+
+	// Make sure that all proxies react to the feature level change, including proxies that are not registered (e.g. loaded but hidden sub-levels), as they need to refresh
+	//  their data before becoming visible again. In game worlds, hidden levels are removed from the world's levels and have their OwningWorld cleared, hence the use of the streaming levels
+	TSet<ULevel*> LoadedLevels(World->GetLevels());
+	for (ULevelStreaming* StreamingLevel : World->GetStreamingLevels())
+	{
+		if (ULevel* LoadedLevel = (StreamingLevel != nullptr) ? StreamingLevel->GetLoadedLevel() : nullptr)
+		{
+			LoadedLevels.Add(LoadedLevel);
 		}
 	}
+
+	for (ULevel* Level : LoadedLevels)
+	{
+		for (AActor* Actor : Level->Actors)
+		{
+			if (ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Actor); IsValid(Proxy))
+			{
+				Proxy->OnFeatureLevelChanged(NewFeatureLevel);
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 void ULandscapeSubsystem::TickEdgeFixup()
 {

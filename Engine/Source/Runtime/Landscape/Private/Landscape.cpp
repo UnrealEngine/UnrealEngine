@@ -1819,23 +1819,6 @@ ALandscapeProxy::ALandscapeProxy(const FObjectInitializer& ObjectInitializer)
 #endif
 }
 
-void ALandscapeProxy::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-#if WITH_EDITOR
-	if (UWorld* World = GetWorld())
-	{
-		if (!IsInAsyncLoadingThread() && !HasAnyFlags(RF_ArchetypeObject | RF_ClassDefaultObject))
-		{
-			FOnFeatureLevelChanged::FDelegate FeatureLevelChangedDelegate = FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ALandscapeProxy::OnFeatureLevelChanged);
-			// This needs to be called on the game thread. In the case of async loading, it will get called in PostLoad()
-			FeatureLevelChangedDelegateHandle = World->AddOnFeatureLevelChangedHandler(FeatureLevelChangedDelegate);
-		}
-	}
-#endif // #if WITH_EDITOR
-}
-
 #if WITH_EDITORONLY_DATA
 ALandscape::FLandscapeEdModeInfo::FLandscapeEdModeInfo()
 	: ViewMode(ELandscapeViewMode::Invalid)
@@ -5036,13 +5019,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			);
 	}
 
-	UWorld* World = GetWorld();
-
-	if (World)
-	{
-		FOnFeatureLevelChanged::FDelegate FeatureLevelChangedDelegate = FOnFeatureLevelChanged::FDelegate::CreateUObject(this, &ALandscapeProxy::OnFeatureLevelChanged);
-		FeatureLevelChangedDelegateHandle = World->AddOnFeatureLevelChangedHandler(FeatureLevelChangedDelegate);
-	}
 	RepairInvalidTextures();
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -5149,13 +5125,6 @@ void ALandscapeProxy::Destroyed()
 
 	// Destroy the Nanite component when we get destroyed so that we don't restore a garbage Nanite component (it's non-transactional and will get regenerated anyway)
 	InvalidateNaniteRepresentation(/* bInCheckContentId = */false);
-
-	// unregister feature level changed handler for grass
-	if (FeatureLevelChangedDelegateHandle.IsValid())
-	{
-		World->RemoveOnFeatureLevelChangedHandler(FeatureLevelChangedDelegateHandle);
-		FeatureLevelChangedDelegateHandle.Reset();
-	}
 }
 
 namespace UE::Landscape::Private
