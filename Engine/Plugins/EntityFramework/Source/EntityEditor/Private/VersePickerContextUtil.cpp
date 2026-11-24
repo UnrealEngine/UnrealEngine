@@ -80,6 +80,8 @@ namespace UE::Editor::DataStorage::Picker
 					.ColumnMetaData(InArgs._ColumnMetaData)
 					.ShowViewportPicker(InArgs._ShowViewportPicker)
 					.PickerModeTools(InArgs._PickerModeTools)
+					.ShowAncestors(InArgs._ShowAncestors)
+					.AncestorsRoot(InArgs._AncestorsRoot)
 			];
 	}
 

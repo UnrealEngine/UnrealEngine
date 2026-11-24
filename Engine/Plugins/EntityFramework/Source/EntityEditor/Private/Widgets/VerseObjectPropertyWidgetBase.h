@@ -158,6 +158,10 @@ protected:
 	// the same context. This may need adjustment in the future.
 	UE::Editor::DataStorage::RowHandle GetScopeQueryRow() const;
 
+	// The root entity of the editing scope the property is edited in: the level's root entity, or a prefab's root entity when editing in place.
+	// Invalid when there's no editing scope.
+	UE::Editor::DataStorage::RowHandle GetScopeRootRow() const;
+
 	// The rows of the entities that (transitively) owns the property being edited.
 	// Needed to resolve the editing scope while editing an entity in place and to prevent self-referencing.
 	UE::Editor::DataStorage::FRowHandleArray GetOwningObjectRows() const;

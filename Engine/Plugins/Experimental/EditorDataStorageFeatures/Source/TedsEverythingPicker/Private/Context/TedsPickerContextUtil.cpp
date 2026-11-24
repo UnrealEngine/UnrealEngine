@@ -10,8 +10,11 @@
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementQueryContext.h"
 
+#include "QueryStack/HierarchyAncestorsNode.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Widgets/STedsHierarchyViewer.h"
 #include "Widgets/STedsTableViewer.h"
 
@@ -105,6 +108,43 @@ namespace UE::Editor::DataStorage::Picker
 
 		TSharedPtr<FHierarchyViewerData> HierarchyData = MakeShared<FHierarchyViewerData>(*Storage, InArgs._HierarchyHandle);
 		
+		FTedsConditionalUIRowTags ConditionalUIRowTags;
+		if (InArgs._ShowAncestors)
+		{
+			// After the search node, so each match keeps its parents rather than the parents being filtered out by the search too.
+			// Stop above the requested root, and at rows the hierarchy viewer hides: their children would show as top-level rows anyway, so
+			// anything above them would only appear as unconnected rows.
+			FinalNode = MakeShared<QueryStack::FHierarchyAncestorsNode>(*Storage, HierarchyData, FinalNode,
+				[AncestorsRoot = InArgs._AncestorsRoot, HierarchyData](const ICoreProvider& InStorage, RowHandle Ancestor)
+				{
+					if (InStorage.HasColumns<FHideRowFromUITag>(Ancestor))
+					{
+						return true;
+					}
+					if (!InStorage.IsRowAvailable(AncestorsRoot))
+					{
+						return false;
+					}
+					// The root itself is still shown; only the rows above it are left out
+					for (RowHandle AboveRoot = HierarchyData->GetParent(InStorage, AncestorsRoot); InStorage.IsRowAvailable(AboveRoot);
+						AboveRoot = HierarchyData->GetParent(InStorage, AboveRoot))
+					{
+						if (AboveRoot == Ancestor)
+						{
+							return true;
+						}
+					}
+					return false;
+				});
+
+			// Only the listed rows can be picked. The parents that were added for context are shown, but can't be selected.
+			ConditionalUIRowTags.Add({ FTedsTableViewerUnselectableRowTag::StaticStruct() },
+				[EyedropperPickableNode](const ICoreProvider&, RowHandle Item)
+				{
+					return !EyedropperPickableNode->GetRows().Contains(Item);
+				});
+		}
+
 		TSharedPtr<SHierarchyViewer> ReferenceView = SNew(SHierarchyViewer, HierarchyData)
 			.AllNodeProvider(FinalNode)
 			.Columns(InArgs._Columns)
@@ -112,7 +152,8 @@ namespace UE::Editor::DataStorage::Picker
 			.CellWidgetPurpose(PurposeId)
 			.ColumnMetaData(InArgs._ColumnMetaData)
 			.OnSelectionChanged(InArgs._OnSelectionChanged)
-			.GenerateRowToolTip(InArgs._GenerateRowToolTips);
+			.GenerateRowToolTip(InArgs._GenerateRowToolTips)
+			.ConditionalUIRowTags(MoveTemp(ConditionalUIRowTags));
 
 		if (SearchBox)
 		{

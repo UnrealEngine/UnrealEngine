@@ -42,6 +42,8 @@ namespace UE::Editor::DataStorage::Picker
 			, _CellWidgetPurpose(IUiProvider::FPurposeInfo("SceneOutliner", "RowLabel", NAME_None).GeneratePurposeID())
 			, _GenerateRowToolTips(false)
 			, _ShowViewportPicker(false)
+			, _ShowAncestors(false)
+			, _AncestorsRoot(InvalidRowHandle)
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
 			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
@@ -56,6 +58,8 @@ namespace UE::Editor::DataStorage::Picker
 			SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData) // Advanced: per-column widget metadata forwarded to constructed cell widgets.
 			SLATE_ARGUMENT(bool, ShowViewportPicker) // If true and PickerModeTools is valid, shows an eyedropper button that picks a row by clicking its object in the viewport.
 			SLATE_ARGUMENT(TWeakPtr<FEditorModeTools>, PickerModeTools) // Mode manager the viewport pick runs in. Required to show viewport picker eyedropper button.
+			SLATE_ARGUMENT(bool, ShowAncestors) // If true, the hierarchy parents of the listed rows are shown above them, added after search so matches stay under their parents. Parents that aren't listed rows themselves are dimmed and can't be selected. Parents stop at rows hidden from UI (FHideRowFromUITag), since nothing above those could connect.
+			SLATE_ARGUMENT(RowHandle, AncestorsRoot) // With ShowAncestors, parents are only added up to this row (e.g. the editing scope's root): the root itself can be shown, everything above it is left out. Invalid means no limit.
 		SLATE_END_ARGS()
 
 		UE_API void Construct(const FArguments& InArgs);

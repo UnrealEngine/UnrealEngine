@@ -553,6 +553,11 @@ UE::Editor::DataStorage::RowHandle SVerseObjectPickerBase::GetScopeQueryRow() co
 	return OwningObjectRows.IsEmpty() ? InvalidRowHandle : OwningObjectRows.GetRows()[0];
 }
 
+UE::Editor::DataStorage::RowHandle SVerseObjectPickerBase::GetScopeRootRow() const
+{
+	return UE::SceneGraphEditorUtil::ResolveEditingScopeRootRow(*DataStorage, GetConstructionScope(), GetScopeQueryRow());
+}
+
 UE::Editor::DataStorage::FRowHandleArray SVerseObjectPickerBase::GetOwningObjectRows() const
 {
 	using namespace UE::Editor::DataStorage;
@@ -598,16 +603,16 @@ UE::Editor::DataStorage::Picker::FOnSelectionChanged SVerseObjectPickerBase::Mak
 		[Storage = DataStorage, WeakPickableClass = TWeakObjectPtr<UClass>(GetPickableClass()), ReferenceFilter = MakeReferenceFilter(),
 			ObjectWriter = MakeObjectWriter(), WeakPicker = TWeakPtr<SWidget>(AsShared())](RowHandle Row, ESelectInfo::Type /*SelectInfo*/)
 		{
-			if (const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row))
+			// The view can show rows that can't be picked. It doesn't let them be selected, but ignore anything incompatible anyway and 
+			// leave the menu open, so the user can still pick something else.
+			const FTypedElementUObjectColumn* ObjectColumn = Storage->GetColumn<FTypedElementUObjectColumn>(Row);
+			UObject* Object = ObjectColumn ? ObjectColumn->Object.Get() : nullptr;
+			if (!IsObjectCompatible(Object, WeakPickableClass.Get(), ReferenceFilter))
 			{
-				// The reference view is already filtered to compatible objects; re-check defensively.
-				UObject* Object = ObjectColumn->Object.Get();
-				if (ensureMsgf(IsObjectCompatible(Object, WeakPickableClass.Get(), ReferenceFilter),
-					TEXT("Expected picked object to be compatible with the property slot")))
-				{
-					ObjectWriter(Object);
-				}
+				return;
 			}
+
+			ObjectWriter(Object);
 
 			// This picker doesn't own the menu it's shown in, so dismiss whichever menu contains it, if it's still open
 			if (TSharedPtr<SWidget> PinnedPicker = WeakPicker.Pin())
