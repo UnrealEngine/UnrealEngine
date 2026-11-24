@@ -440,10 +440,10 @@ void UTypeInfoFactory::AddPropertyInfo(UE::Editor::DataStorage::ICoreProvider& D
 
 	const bool bIsVerseType = Cast<UVerseClass>(InTypeInfo) != nullptr;
 
-	// Use a TFieldIterator with IncludeSuper and IncludeInterface properties default off
+	// The flags are passed explicitly because the default iteration flags include super class properties.
 	// We only want to store the immediate properties per class and will reference interface and super through class hierarchy
 	TArray<const FProperty*, TInlineAllocator<64>> Properties;
-	for (TFieldIterator<FProperty> CurrentPropertyIt(InTypeInfo); CurrentPropertyIt; ++CurrentPropertyIt)
+	for (TFieldIterator<FProperty> CurrentPropertyIt(InTypeInfo, EFieldIterationFlags::IncludeDeprecated); CurrentPropertyIt; ++CurrentPropertyIt)
 	{
 		Properties.Add(*CurrentPropertyIt);
 	}
