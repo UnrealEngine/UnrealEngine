@@ -37,7 +37,7 @@ static bool GetConfigString(const TCHAR* Key, FString& Value, const FString& Fil
 {
 	if (!GConfig->GetString(GetEditorLayoutsSectionName(), Key, Value, Filename))
 	{
-		if (bAllowFallback && GetEditorLayoutsSectionName() != DefaultEditorLayoutsSectionName)
+		if (bAllowFallback && FCString::Strcmp(GetEditorLayoutsSectionName(), DefaultEditorLayoutsSectionName) != 0)
 		{
 			return GConfig->GetString(DefaultEditorLayoutsSectionName, Key, Value, Filename);
 		}
@@ -74,7 +74,7 @@ static bool GetConfigSection(TArray<FString>& Result, const FString& Filename, b
 {
 	if (!GConfig->GetSection(GetEditorLayoutsSectionName(), Result, Filename))
 	{
-		if (bAllowFallback && GetEditorLayoutsSectionName() != DefaultEditorLayoutsSectionName)
+		if (bAllowFallback && FCString::Strcmp(GetEditorLayoutsSectionName(), DefaultEditorLayoutsSectionName) != 0)
 		{
 			return GConfig->GetSection(DefaultEditorLayoutsSectionName, Result, Filename);
 		}
@@ -85,16 +85,17 @@ static bool GetConfigSection(TArray<FString>& Result, const FString& Filename, b
 
 static const TCHAR* GetConfigSectionNamePrivate(const FString& Filename, bool bAllowFallback = true)
 {
-	const TCHAR* FoundSectionName = nullptr;
+	// Prefer the current section; only fall back to the default section when the current one does not exist in the file.
 	if (GConfig->DoesSectionExist(GetEditorLayoutsSectionName(), Filename))
 	{
-		FoundSectionName = GetEditorLayoutsSectionName();
-		if (bAllowFallback && GetEditorLayoutsSectionName() != DefaultEditorLayoutsSectionName)
-		{
-			FoundSectionName = GConfig->DoesSectionExist(DefaultEditorLayoutsSectionName, Filename) ? DefaultEditorLayoutsSectionName : nullptr;
-		}
+		return GetEditorLayoutsSectionName();
 	}
-	return FoundSectionName;
+	if (bAllowFallback && FCString::Strcmp(GetEditorLayoutsSectionName(), DefaultEditorLayoutsSectionName) != 0
+		&& GConfig->DoesSectionExist(DefaultEditorLayoutsSectionName, Filename))
+	{
+		return DefaultEditorLayoutsSectionName;
+	}
+	return nullptr;
 }
 
 static FString PrepareLayoutStringForIni(const FString& LayoutString)

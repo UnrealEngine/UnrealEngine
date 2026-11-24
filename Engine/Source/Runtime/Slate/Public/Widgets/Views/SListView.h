@@ -675,8 +675,9 @@ protected:
 
 				if ( SelectionIndex < ItemsSourceRef.Num() - NumItemsInAPage )
 				{
-					// Select an item on the next page
-					ItemNavigatedTo = ItemsSourceRef[SelectionIndex + NumItemsInAPage];
+					// Select an item on the next page.
+					// SelectionIndex is INDEX_NONE when SelectorItem is no longer in the items source; with no live widgets that would index -1.
+					ItemNavigatedTo = ItemsSourceRef[FMath::Max(SelectionIndex + NumItemsInAPage, 0)];
 				}
 				else
 				{
@@ -1063,8 +1064,6 @@ private:
 		/**
 		 * Called at the beginning of the generation pass.
 		 * Begins tracking of which widgets were in view and which were not (so we can clean them up)
-		 * 
-		 * @param InNumDataItems   The total number of data items being observed
 		 */
 		void OnBeginGenerationPass()
 		{
@@ -2135,9 +2134,9 @@ public:
 	}
 
 	/**
-	 * Returns a list of selected item indices, or an empty array if nothing is selected
+	 * Returns a list of selected items, or an empty array if nothing is selected
 	 *
-	 * @return	List of selected item indices (in no particular order)
+	 * @return	List of selected items (in no particular order)
 	 */
 	virtual TArray< ItemType > GetSelectedItems() const override
 	{
@@ -3199,7 +3198,7 @@ protected:
 	 * is skipped. Falls back to the previously selected item, then to item 0, when no proximate
 	 * candidate is found.
 	 * @param ItemNavigatedTo  In/out - may be pre-set by the caller; only written if still null.
-	 * @param UserIndex        Slate user index used to look up and clear the pending context.
+	 * @param InFocusEvent     Focus event whose user is used to look up and clear the pending context, and whose cause gates the selector fallback.
 	 */
 	void TryResolveProximateFocusEntry(NullableItemType& ItemNavigatedTo, const FFocusEvent& InFocusEvent) const
 	{

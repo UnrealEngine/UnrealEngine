@@ -289,7 +289,7 @@ private:
 	TSharedPtr<STabSidebar> LeftSidebar;
 	TSharedPtr<STabSidebar> RightSidebar;
 
-	/** The window this dock area is embedded within.  If bIsManagingParentWindow is true, the dock area will also
+	/** The window this dock area is embedded within.  If bManageParentWindow is true, the dock area will also
 	    destroy the window when the last tab goes away. */
 	TWeakPtr<SWindow> ParentWindowPtr;
 
@@ -315,7 +315,7 @@ private:
 	bool bCleanUpUponTabRelocation;
 
 	/** True if this area can ever show sidebars (minor tab areas only) */
-	bool bCanHaveSidebar;
+	bool bCanHaveSidebar = false;
 
 	/** Holds the status bar of whichever major/nomad tab is foreground in this area; empty and collapsed when there is none. */
 	TSharedPtr<SBorder> StatusBarContainer;

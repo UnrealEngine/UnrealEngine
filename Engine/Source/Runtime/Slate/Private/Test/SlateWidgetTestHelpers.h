@@ -1,0 +1,62 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Input/Events.h"
+#include "Input/HittestGrid.h"
+#include "InputCoreTypes.h"
+#include "Layout/ArrangedChildren.h"
+#include "Layout/Geometry.h"
+#include "Misc/AutomationTest.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/WidgetStyle.h"
+#include "Types/PaintArgs.h"
+#include "Widgets/SWindow.h"
+
+/** Helpers shared by the Slate widget automation tests (SlateInputWidgetsTest.cpp, SlateLayoutWidgetsTest.cpp, ...). */
+namespace UE::Slate::Test::WidgetHelpers
+{
+	constexpr EAutomationTestFlags WidgetTestFlags = EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProgramContext | EAutomationTestFlags::LowPriority | EAutomationTestFlags::EngineFilter;
+
+	/** Prepass, arrange and paint a widget at the given size, like a window would. */
+	inline void PrepassAndPaint(const TSharedRef<SWidget>& Widget, const FVector2f Size = FVector2f(200.0f, 200.0f))
+	{
+		TSharedRef<SWindow> Window = SNew(SWindow).ClientSize(Size);
+		Window->SetContent(Widget);
+
+		const FGeometry RootGeometry = FGeometry::MakeRoot(Size, FSlateLayoutTransform());
+		FHittestGrid HittestGrid;
+		HittestGrid.SetHittestArea(FVector2f::ZeroVector, Size);
+
+		Widget->SlatePrepass(1.0f);
+
+		FSlateWindowElementList ElementList(Window);
+		FPaintArgs PaintArgs(nullptr, HittestGrid, FVector2f::ZeroVector, 0.0, 1.0f / 60.0f);
+		Widget->Paint(PaintArgs, RootGeometry, RootGeometry.GetLayoutBoundingRect(), ElementList, 0, FWidgetStyle(), true);
+	}
+
+	/** Prepass and arrange the children of a widget at the given size. */
+	inline void PrepassAndArrange(const TSharedRef<SWidget>& Widget, FArrangedChildren& OutArrangedChildren, const FVector2f Size = FVector2f(200.0f, 200.0f))
+	{
+		Widget->SlatePrepass(1.0f);
+		Widget->ArrangeChildren(FGeometry::MakeRoot(Size, FSlateLayoutTransform()), OutArrangedChildren);
+	}
+
+	inline bool IsFiniteVector(const FVector2f& V)
+	{
+		return FMath::IsFinite(V.X) && FMath::IsFinite(V.Y);
+	}
+
+	inline FPointerEvent MakeMouseEvent(const FKey& Button)
+	{
+		TSet<FKey> PressedButtons;
+		PressedButtons.Add(Button);
+		return FPointerEvent(0, FVector2f(10.0f, 10.0f), FVector2f(10.0f, 10.0f), PressedButtons, Button, 0.0f, FModifierKeysState());
+	}
+
+	inline FKeyEvent MakeKeyEvent(const FKey& Key)
+	{
+		return FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0);
+	}
+}

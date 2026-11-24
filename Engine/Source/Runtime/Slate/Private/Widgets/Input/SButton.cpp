@@ -121,9 +121,16 @@ void SButton::Construct( const FArguments& InArgs )
 	TouchMethod = InArgs._TouchMethod;
 	PressMethod = InArgs._PressMethod;
 
-	HoveredSound = InArgs._HoveredSoundOverride.Get(InArgs._ButtonStyle->HoveredSlateSound);
-	PressedSound = InArgs._PressedSoundOverride.Get(InArgs._ButtonStyle->PressedSlateSound);
-	ClickedSound = InArgs._ClickedSoundOverride.Get(InArgs._ButtonStyle->ClickedSlateSound);
+	// SetButtonStyle rejects a null style, so fall back to the default style rather than dereferencing null below and leaving Style unset.
+	const FButtonStyle* ButtonStyle = InArgs._ButtonStyle;
+	if (!ensureMsgf(ButtonStyle != nullptr, TEXT("SButton was constructed with a null ButtonStyle. Falling back to the default button style.")))
+	{
+		ButtonStyle = &FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+	}
+
+	HoveredSound = InArgs._HoveredSoundOverride.Get(ButtonStyle->HoveredSlateSound);
+	PressedSound = InArgs._PressedSoundOverride.Get(ButtonStyle->PressedSlateSound);
+	ClickedSound = InArgs._ClickedSoundOverride.Get(ButtonStyle->ClickedSlateSound);
 
 	// Text overrides button content. If nothing is specified, put an null widget in the button.
 	// Null content makes the button enter a special mode where it will ask to be as big as the image used for its border.
@@ -159,7 +166,7 @@ void SButton::Construct( const FArguments& InArgs )
 	);
 
 	SetContentPadding(InArgs._ContentPadding);
-	SetButtonStyle(InArgs._ButtonStyle);
+	SetButtonStyle(ButtonStyle);
 
 	// Only do this if we're exactly an SButton
 	if (GetType() == SButtonTypeName)

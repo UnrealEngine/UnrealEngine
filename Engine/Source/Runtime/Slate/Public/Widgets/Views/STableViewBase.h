@@ -471,7 +471,7 @@ protected:
 		/** How many lines are fitting on the screen, including fractions */
 		double ExactNumLinesOnScreen = 0.;
 
-		/** True when we have generated  */
+		/** True when we have generated past the last item of the list */
 		bool bGeneratedPastLastItem = false;
 	};
 	/**

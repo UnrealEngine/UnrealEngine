@@ -58,7 +58,8 @@ void SVolumeControl::Construct( const SVolumeControl::FArguments& InDeclaration 
 
 const FSlateBrush* SVolumeControl::GetSpeakerImage() const
 {
-	float Value = Slider->GetValue();
+	// The image binding is created before Slider is assigned in Construct, so fall back to the attribute value until it exists.
+	float Value = Slider.IsValid() ? Slider->GetValue() : GetSliderPosition();
 	ESpeakerIcon Icon;
 
 	if (MutedAttribute.Get())

@@ -82,7 +82,15 @@ void FRichTextLayoutMarshaller::GetText(FString& TargetString, const FTextLayout
 		WriterLines.Add(WriterLine);
 	}
 
-	Writer->Write(WriterLines, TargetString);
+	if (Writer.IsValid())
+	{
+		Writer->Write(WriterLines, TargetString);
+	}
+	else
+	{
+		// No writer was provided (SRichTextBlock creates its marshaller without one), so we cannot recreate any markup: return the plain text
+		SourceTextLayout.GetAsText(TargetString);
+	}
 }
 
 void FRichTextLayoutMarshaller::SetFontSizeMultiplier(const float NewFontSizeMultiplier)
@@ -165,7 +173,8 @@ void FRichTextLayoutMarshaller::AppendRunsForText(
 		const FTextBlockStyle* TextBlockStyle;
 		FTextRange ModelRange;
 		ModelRange.BeginIndex = InOutModelText->Len();
-		if (!(TextRun.Name.IsEmpty()) && DecoratorStyleSet->HasWidgetStyle< FTextBlockStyle >(FName(*TextRun.Name)))
+		// DecoratorStyleSet may legitimately be null (e.g. Create(Parser, nullptr, {}, nullptr)), in which case the default style is used
+		if (!(TextRun.Name.IsEmpty()) && DecoratorStyleSet && DecoratorStyleSet->HasWidgetStyle< FTextBlockStyle >(FName(*TextRun.Name)))
 		{
 			*InOutModelText += ProcessedString.Mid(TextRun.ContentRange.BeginIndex, TextRun.ContentRange.EndIndex - TextRun.ContentRange.BeginIndex);
 			TextBlockStyle = &(DecoratorStyleSet->GetWidgetStyle< FTextBlockStyle >(FName(*TextRun.Name)));

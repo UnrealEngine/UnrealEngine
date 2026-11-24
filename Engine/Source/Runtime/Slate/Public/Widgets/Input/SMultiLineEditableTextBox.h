@@ -102,7 +102,7 @@ public:
 		/** Text to search for (a new search is triggered whenever this text changes) */
 		SLATE_ATTRIBUTE( FText, SearchText )
 
-		/** Font color and opacity (overrides Style) */
+		/** Font to use for the text (overrides Style) */
 		SLATE_ATTRIBUTE( FSlateFontInfo, Font )
 
 		/** Text color and opacity (overrides Style) */
@@ -129,7 +129,7 @@ public:
 		/** Whether to allow multi-line text */
 		SLATE_ATTRIBUTE(bool, AllowMultiLine)
 
-		/** Workaround as we loose focus when the auto completion closes. */
+		/** Workaround as we loose focus when the auto completion closes. Note: currently ignored by SMultiLineEditableTextBox (not forwarded to the inner SMultiLineEditableText). */
 		SLATE_ATTRIBUTE( bool, IsCaretMovedWhenGainFocus )
 
 		/** Whether to select all text when the user clicks to give focus on the widget */
@@ -182,7 +182,7 @@ public:
 		/** Called whenever the text is committed.  This happens when the user presses enter or the text box loses focus. */
 		SLATE_EVENT( FOnTextCommitted, OnTextCommitted )
 
-		/** Called whenever the text is changed programmatically or interactively by the user */
+		/** Called to verify the text when it is changed or committed. Returning false displays the error message, and a rejected commit is not forwarded to OnTextCommitted. */
 		SLATE_EVENT( FOnVerifyTextChanged, OnVerifyTextChanged )
 
 		/** Called whenever the horizontal scrollbar is moved by the user */
@@ -217,7 +217,7 @@ public:
 		/** The wrapping policy to use */
 		SLATE_ATTRIBUTE( ETextWrappingPolicy, WrappingPolicy )
 
-		/** Whether to select all text when pressing enter to commit changes */
+		/** Whether to select all text when pressing enter to commit changes. Note: currently ignored; SMultiLineEditableText never selects all text on commit. */
 		SLATE_ATTRIBUTE( bool, SelectAllTextOnCommit )
 
 		/** Whether to select word on mouse double click on the widget */
@@ -549,7 +549,7 @@ protected:
 	/** Maximum text length that will be accepted by the widget */
 	TAttribute<int32> MaximumLength;
 
-	/** Whether to disable the context menu */
+	/** Whether to allow the context menu */
 	TAttribute<bool> AllowContextMenu;
 
 	/** Whether to select work on mouse double click */
@@ -559,7 +559,7 @@ protected:
 	TSharedPtr<SHorizontalBox> Box;
 
 	/** Whether we have an externally supplied horizontal scrollbar or one created internally */
-	bool bHasExternalHScrollBar;
+	bool bHasExternalHScrollBar = false;
 
 	/** Horiz scrollbar */
 	TSharedPtr<SScrollBar> HScrollBar;
@@ -568,7 +568,7 @@ protected:
 	TSharedPtr<SBox> HScrollBarPaddingBox;
 
 	/** Whether we have an externally supplied vertical scrollbar or one created internally */
-	bool bHasExternalVScrollBar;
+	bool bHasExternalVScrollBar = false;
 
 	/** Vert scrollbar */
 	TSharedPtr<SScrollBar> VScrollBar;

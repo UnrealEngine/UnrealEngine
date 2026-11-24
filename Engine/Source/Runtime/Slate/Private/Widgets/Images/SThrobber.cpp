@@ -200,6 +200,12 @@ void SCircularThrobber::ConstructSequence()
 
 int32 SCircularThrobber::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	if (PieceImage == nullptr)
+	{
+		// Nothing to draw (SetPieceImage/Construct accept a null brush).
+		return LayerId;
+	}
+
 	FLinearColor FinalColorAndOpacity;
 	if (bColorAndOpacitySet)
 	{

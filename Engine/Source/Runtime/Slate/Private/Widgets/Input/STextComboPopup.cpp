@@ -92,6 +92,12 @@ TSharedRef<SWidget> STextComboPopup::MakeItemWidget( TSharedPtr<FString> StringI
 
 FText STextComboPopup::GetSelectedItem() const
 {
+	// SelectedItem is only assigned at the end of Construct, after the text binding has been created.
+	if (!SelectedItem.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+
 	// todo: jdale - should this be using FText natively?
 	return FText::FromString(*SelectedItem);
 }

@@ -457,8 +457,9 @@ void SScaleBox::RefreshSafeZoneScale()
 		}
 	}
 
-	const float SafeZoneScaleX = FMath::Max(SafeMargin.Left, SafeMargin.Right)/ (float)ScaleBy.X;
-	const float SafeZoneScaleY = FMath::Max(SafeMargin.Top, SafeMargin.Bottom) / (float)ScaleBy.Y;
+	// The viewport can report a zero size (e.g. before its first resize), guard against producing an infinite or NaN scale.
+	const float SafeZoneScaleX = ScaleBy.X > 0.0 ? FMath::Max(SafeMargin.Left, SafeMargin.Right) / (float)ScaleBy.X : 0.0f;
+	const float SafeZoneScaleY = ScaleBy.Y > 0.0 ? FMath::Max(SafeMargin.Top, SafeMargin.Bottom) / (float)ScaleBy.Y : 0.0f;
 
 	// In order to deal with non-uniform safe-zones we take the largest scale as the amount to scale down by.
 	ScaleDownBy = FMath::Max(SafeZoneScaleX, SafeZoneScaleY);

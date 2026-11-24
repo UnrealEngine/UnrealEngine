@@ -234,7 +234,9 @@ FReply SSuggestionTextBox::OnKeyDown( const FGeometry& MyGeometry, const FKeyEve
 		}
 		else if (KeyEvent.GetKey() == EKeys::Enter && CommitsOnSuggestionSelected && SuggestionListView->GetNumItemsSelected() > 0)
 		{
-			HandleTextBoxTextCommitted(FText::FromString(*Suggestions[SelectedSuggestion]), ETextCommit::OnEnter);
+			// SelectedSuggestion can be stale while the list still shows a selection (SetSuggestions resets it before the list refreshes).
+			// Close the menu with the typed text then, so the text box's own commit that follows is still delivered.
+			HandleTextBoxTextCommitted(Suggestions.IsValidIndex(SelectedSuggestion) ? FText::FromString(*Suggestions[SelectedSuggestion]) : TextBox->GetText(), ETextCommit::OnEnter);
 		}
 		else if (KeyEvent.GetKey() == EKeys::Tab)
 		{

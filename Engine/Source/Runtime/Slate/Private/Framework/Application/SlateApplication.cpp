@@ -808,7 +808,9 @@ void FPopupSupport::SendNotifications( const FWidgetPath& WidgetsUnderCursor )
 			return WidgetToMatch == Candidate.Widget;
 		}
 
-		const TSharedRef<SWidget>& WidgetToMatch;
+		// Held by value: the matcher is constructed from a temporary (TWeakPtr::Pin().ToSharedRef()),
+		// so a reference member would dangle as soon as the constructor's full-expression ends.
+		const TSharedRef<SWidget> WidgetToMatch;
 	};
 
 	// For each subscription, if the widget in question is not being clicked, send the notification.
@@ -1431,15 +1433,15 @@ static bool DoAnyWindowDescendantsNeedPrepass(TSharedRef<SWindow> WindowToPrepas
 		return false;
 	}
 
-	const TSharedRef<SWindow>& ChildWindow = ChildWindows[0];
-	if (ChildWindow->IsVisible() && !ChildWindow->IsWindowMinimized())
+	for (const TSharedRef<SWindow>& ChildWindow : ChildWindows)
 	{
-		return true;
+		if ((ChildWindow->IsVisible() && !ChildWindow->IsWindowMinimized()) || DoAnyWindowDescendantsNeedPrepass(ChildWindow))
+		{
+			return true;
+		}
 	}
-	else
-	{
-		return DoAnyWindowDescendantsNeedPrepass(ChildWindow);
-	}
+
+	return false;
 }
 
 static void PrepassWindowAndChildren(TSharedRef<SWindow> WindowToPrepass, const TSharedPtr<SWindow>& DebuggingWindow, TWeakPtr<SWidget>& CurrentContext)
@@ -3529,6 +3531,14 @@ void FSlateApplication::CloseAllWindowsImmediately()
 	// should iterate over it backwards to make sure that the WindowIndex is still correct.
 	for (int32 WindowIndex = SlateWindows.Num() -1; WindowIndex >= 0; --WindowIndex)
 	{
+		// Destroying a window runs callbacks that may destroy other top level windows as well,
+		// so the index can end up past the end of the array. Restart from the last window in that case.
+		if (!SlateWindows.IsValidIndex(WindowIndex))
+		{
+			WindowIndex = SlateWindows.Num();
+			continue;
+		}
+
 		// This will also request that all children of each window be destroyed
 		RequestDestroyWindow(SlateWindows[WindowIndex]);
 	}
@@ -3945,7 +3955,12 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		FWidgetPath NavigationSource;
 		if (TheReply.GetNavigationSource() == ENavigationSource::WidgetUnderCursor)
 		{
-			NavigationSource = *WidgetsUnderMouse;
+			// WidgetsUnderMouse is null for replies that do not come from a pointer event (e.g. OnFocusReceived);
+			// leave the source invalid so that no navigation is attempted.
+			if (WidgetsUnderMouse)
+			{
+				NavigationSource = *WidgetsUnderMouse;
+			}
 		}
 		else
 		{
@@ -3990,7 +4005,13 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		}
 	}
 
-	if ( TheReply.GetDetectDragRequest().IsValid() )
+	if ( TheReply.GetDetectDragRequest().IsValid() && (!InMouseEvent || !WidgetsUnderMouse || !WidgetsUnderMouse->IsValid()) )
+	{
+		// Drag detection needs the pointer event and the widgets under it, which are not available for replies
+		// to non-pointer events (e.g. a DetectDrag reply returned from OnKeyDown).
+		UE_LOGF(LogSlate, Warning, "Ignoring DetectDrag request on '%ls': the reply is not for a pointer event over a widget.", *TheReply.GetDetectDragRequest()->ToString());
+	}
+	else if ( TheReply.GetDetectDragRequest().IsValid() )
 	{
 		checkSlow(InMouseEvent);
 
@@ -5716,11 +5737,22 @@ bool FSlateApplication::ProcessMouseButtonDownEvent( const TSharedPtr< FGenericW
 	if (!SlateUser->IsDragDropping())
 	{
 		FReply Reply = FReply::Unhandled();
+
+		// The captor path can come back empty if the captor's window was destroyed while it held capture
+		// (GetCaptorPath releases the capture in that case), so route as an uncaptured event then.
+		FWidgetPath MouseCaptorPath;
 		if (SlateUser->HasCapture(MouseEvent.GetPointerIndex()))
 		{
-			FWidgetPath MouseCaptorPath = SlateUser->GetCaptorPath(MouseEvent.GetPointerIndex(), FWeakWidgetPath::EInterruptedPathHandling::Truncate, &MouseEvent);
-			FArrangedWidget& MouseCaptorWidget = MouseCaptorPath.Widgets.Last();
+			MouseCaptorPath = SlateUser->GetCaptorPath(MouseEvent.GetPointerIndex(), FWeakWidgetPath::EInterruptedPathHandling::Truncate, &MouseEvent);
+			// Releasing the stale capture calls OnMouseCaptureLost, which can capture the mouse again: route to that new captor.
+			if (!MouseCaptorPath.IsValid() && SlateUser->HasCapture(MouseEvent.GetPointerIndex()))
+			{
+				MouseCaptorPath = SlateUser->GetCaptorPath(MouseEvent.GetPointerIndex(), FWeakWidgetPath::EInterruptedPathHandling::Truncate, &MouseEvent);
+			}
+		}
 
+		if (MouseCaptorPath.IsValid())
+		{
 			// Switch worlds widgets in the current path
 			FScopedSwitchWorldHack SwitchWorld(MouseCaptorPath);
 			bInGame = FApp::IsGame();
@@ -6905,14 +6937,17 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 	{
 		FindPathToWidget(InNavigationSource.ToSharedRef(), NavigationSourcePath, EVisibility::All);
 	}
-	else
+	else if (TSharedPtr<FSlateUser> User = GetUser(InUserIndex))
 	{
-		NavigationSourcePath = Users[InUserIndex]->GetFocusPath().Get();
+		NavigationSourcePath = User->GetFocusPath().Get();
 	}
+
+	// InNavigationSource is allowed to be null (the user focus is used instead), so don't dereference it for logging.
+	const FString NavigationSourceName = InNavigationSource.IsValid() ? InNavigationSource->ToString() : FString(TEXT("(user focus)"));
 
 	if (!NavigationSourcePath.IsValid())
 	{
-		UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No widget currently in Focus", *(InNavigationSource->ToString()));
+		UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No widget currently in Focus", *NavigationSourceName);
 		return EUINavigation::Invalid;
 	}
 
@@ -6932,7 +6967,7 @@ EUINavigation FSlateApplication::NavigateFromWidget(const uint32 InUserIndex, TS
 		}
 	}
 
-	UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No neighboring widgets could be reached.", *(InNavigationSource->ToString()));
+	UE_LOGF(LogSlate, Log, "Failed to navigate from widget %ls. No neighboring widgets could be reached.", *NavigationSourceName);
 	return EUINavigation::Invalid;
 }
 

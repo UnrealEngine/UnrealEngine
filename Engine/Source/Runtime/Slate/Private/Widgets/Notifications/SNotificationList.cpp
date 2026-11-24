@@ -181,9 +181,13 @@ public:
 			}
 		}
 
+		// FadeoutComplete can make the owning list drop its last reference to this item, so keep it alive until Update returns.
+		TSharedPtr<SWidget> KeepAlive;
 		const bool bIsCurrentlyPlaying = FadeAnimation.IsPlaying();
 		if (bIsFadingOut && !bIsCurrentlyPlaying)
 		{
+			KeepAlive = AsShared();
+
 			// Reset the Animation
 			FadeoutComplete();
 		}

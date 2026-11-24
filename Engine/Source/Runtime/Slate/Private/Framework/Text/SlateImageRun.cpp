@@ -86,7 +86,9 @@ FSlateImageRun::FSlateImageRun( const FRunInfo& InRunInfo, const TSharedRef< con
 
 FSlateImageRun::~FSlateImageRun()
 {
-	if (DynamicBrush.IsValid())
+	// Clone() shares the dynamic brush with the new run, so only release it when no other run still uses it.
+	// A shared brush releases its resource itself when the last reference goes away.
+	if (DynamicBrush.IsValid() && DynamicBrush.IsUnique())
 	{
 		DynamicBrush->ReleaseResource();
 	}

@@ -27,7 +27,8 @@ protected:
 			{
 				return false;
 			}
-			return ( A->GetDisplayName().CompareTo( B->GetDisplayName() ) == -1 );
+			// CompareTo only guarantees the sign of the result (the non-ICU implementation can return any negative value)
+			return ( A->GetDisplayName().CompareTo( B->GetDisplayName() ) < 0 );
 		}
 	};
 

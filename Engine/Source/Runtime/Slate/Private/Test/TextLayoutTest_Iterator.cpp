@@ -1048,7 +1048,10 @@ void FTextLayoutIterator::Define()
 						FLineViewIterator PreGen = FLineViewIterator::FromFirstViewOfLineModelIndex(TextLayout, 3);
 					}
 					const int32 NumPreExistingViews = LineViews.Num();
-					TestGreaterThan(TEXT("Model 3 should have more than 1 view with wrapping"), NumPreExistingViews, 1);
+					if (!TestGreaterThan(TEXT("Model 3 should have more than 1 view with wrapping"), NumPreExistingViews, 1))
+					{
+						return;
+					}
 
 					// Capture model 3's pre-existing view offsets before the forward sweep alters them.
 					TArray<float> Model3PreGenOffsets;
@@ -1079,6 +1082,11 @@ void FTextLayoutIterator::Define()
 									int32 PreGenIdx = 1;
 									for (int32 i = ViewIndex + 1; i < LineViews.Num() && LineViews[i].ModelIndex == 3; ++i, ++PreGenIdx)
 									{
+										if (!TestTrue(FString::Printf(TEXT("DeferVerticalLineShift: model 3 trailing LineView[%d] is a pre-existing view (%d were captured)"), PreGenIdx, Model3PreGenOffsets.Num()),
+											Model3PreGenOffsets.IsValidIndex(PreGenIdx)))
+										{
+											break;
+										}
 										TestEqual(FString::Printf(TEXT("DeferVerticalLineShift: model 3 trailing LineView[%d] should still have pre-existing offset"), PreGenIdx),
 											LineViews[i].OffsetY, Model3PreGenOffsets[PreGenIdx]);
 									}
@@ -1149,6 +1157,11 @@ void FTextLayoutIterator::Define()
 						while (It)
 						{
 							int32 i = It.GetLineViewIndex();
+							if (!TestTrue(FString::Printf(TEXT("Forward LineView[%d] has a baseline OffsetY (baseline has %d views)"), i, OffsetsNoFlags.Num()),
+								OffsetsNoFlags.IsValidIndex(i) && LineViews.IsValidIndex(i)))
+							{
+								break;
+							}
 							TestEqual(FString::Printf(TEXT("Forward LineView[%d] OffsetY: None vs DeferVerticalLineShift"), i),
 								OffsetsNoFlags[i], LineViews[i].OffsetY);
 							++It;
@@ -1189,6 +1202,11 @@ void FTextLayoutIterator::Define()
 						FLineViewIterator It = FLineViewIterator::FromLastViewOfLineModelIndex(TextLayout, 3, EFlags::DeferVerticalLineShift);
 						while (It)
 						{
+							if (!TestTrue(FString::Printf(TEXT("Backward step[%d] has a baseline OffsetY (baseline has %d steps)"), BackwardIdx, OffsetsNoneBackward.Num()),
+								OffsetsNoneBackward.IsValidIndex(BackwardIdx)))
+							{
+								break;
+							}
 							TestEqual(FString::Printf(TEXT("Backward step[%d] OffsetY: None vs DeferVerticalLineShift"), BackwardIdx),
 								OffsetsNoneBackward[BackwardIdx], It->OffsetY);
 							++BackwardIdx;
@@ -1259,7 +1277,10 @@ void FTextLayoutIterator::Define()
 
 						// Pre-generate model 2 only.
 						{ FLineViewIterator It = FLineViewIterator::FromFirstViewOfLineModelIndex(TextLayout, 2); }
-						TestNotEqual(TEXT("Expected at least one pre-generated view"), LineViews.Num(), 0);
+						if (!TestNotEqual(TEXT("Expected at least one pre-generated view"), LineViews.Num(), 0))
+						{
+							return;
+						}
 						TestEqual(TEXT("Expected model 2 to be the first pre-generated view"), LineViews[0].ModelIndex, 2);
 						TestGreaterThan(TEXT("Model 2 should have more than 1 view with wrapping"), LineViews.Num(), 1);
 
@@ -1332,7 +1353,10 @@ void FTextLayoutIterator::Define()
 
 						// Pre-generate model 2 only.
 						{ FLineViewIterator It = FLineViewIterator::FromFirstViewOfLineModelIndex(TextLayout, 2); }
-						TestNotEqual(TEXT("Expected at least one pre-generated view"), LineViews.Num(), 0);
+						if (!TestNotEqual(TEXT("Expected at least one pre-generated view"), LineViews.Num(), 0))
+						{
+							return;
+						}
 						TestEqual(TEXT("Expected model 2 to be the first pre-generated view"), LineViews[0].ModelIndex, 2);
 
 						const float Model2InitDisplayY = LineViews[0].OffsetY + TextLayout.GetVerticalDisplayOffset();

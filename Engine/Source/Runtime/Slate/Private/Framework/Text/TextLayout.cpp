@@ -1966,13 +1966,15 @@ void FTextLayout::AddRunRenderer( const FTextRunRenderer& Renderer )
 		if ( LineModel.RunRenderers[ Index ].Range.BeginIndex > Renderer.Range.BeginIndex )
 		{
 			checkf(Index == 0 || LineModel.RunRenderers[Index - 1].Range.EndIndex <= Renderer.Range.BeginIndex, TEXT("Renderers cannot overlap!\n\tDebug Source: %s"), *DebugSourceInfo.Get(FString()));
-			LineModel.RunRenderers.Insert( Renderer, FMath::Max(0, Index - 1) );
+			// Insert before the first renderer that sorts after this one, to keep the array ordered by range
+			LineModel.RunRenderers.Insert( Renderer, Index );
 			bWasInserted = true;
 		}
 		else if ( LineModel.RunRenderers[ Index ].Range.EndIndex > Renderer.Range.EndIndex )
 		{
 			checkf(LineModel.RunRenderers[Index].Range.BeginIndex >= Renderer.Range.EndIndex, TEXT("Renderers cannot overlap!\n\tDebug Source: %s"), *DebugSourceInfo.Get(FString()));
-			LineModel.RunRenderers.Insert( Renderer, FMath::Max(0, Index - 1) );
+			// Insert before the first renderer that sorts after this one, to keep the array ordered by range
+			LineModel.RunRenderers.Insert( Renderer, Index );
 			bWasInserted = true;
 		}
 	}
@@ -2043,7 +2045,8 @@ void FTextLayout::AddLineHighlight( const FTextLineHighlight& Highlight )
 	{
 		if ( LineModel.LineHighlights[ Index ].ZOrder > Highlight.ZOrder )
 		{
-			LineModel.LineHighlights.Insert( Highlight, FMath::Max(0, Index - 1) );
+			// Insert before the first highlight with a greater z-order, after any existing highlights with the same z-order
+			LineModel.LineHighlights.Insert( Highlight, Index );
 			bWasInserted = true;
 		}
 	}

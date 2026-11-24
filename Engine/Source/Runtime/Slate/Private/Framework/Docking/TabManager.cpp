@@ -384,8 +384,18 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 				TabAsJson->TryGetBoolField(TEXT("SidebarPinned"), bPinnedInSidebar);
 			}
 
+			ETabState::Type TabState = TabStateFromString(TabAsJson->GetStringField(TEXT("TabState")));
+			const ESidebarLocation TabSidebarLocation = SidebarLocationFromString(SidebarLocation);
+			if (TabState == ETabState::SidebarTab && TabSidebarLocation == ESidebarLocation::None)
+			{
+				// A sidebar tab requires a sidebar location (FStack::AddTab checks it), but the layout data may be corrupted or hand-edited.
+				// Fall back to a regular opened tab instead of failing the check.
+				UE_LOGF(LogTabManager, Warning, "Tab '%ls' is saved as a sidebar tab without a valid sidebar location. It will be restored as an opened tab.", *TabId.ToString());
+				TabState = ETabState::OpenedTab;
+			}
+
 			// For now always have the tab unlocked until the feature is made public, not assigning a value to it will by default keep them unlocked but also allow us internally to have the LevelEditor and HomeScreen tab decide their own state
-			NewStack->AddTab(TabId, TabStateFromString( TabAsJson->GetStringField(TEXT("TabState"))), SidebarLocationFromString(SidebarLocation), SidebarSizeCoefficient, bPinnedInSidebar);
+			NewStack->AddTab(TabId, TabState, TabSidebarLocation, SidebarSizeCoefficient, bPinnedInSidebar);
 		}
 		return NewStack;
 	}
@@ -423,7 +433,15 @@ TSharedPtr<FTabManager::FLayout> FTabManager::FLayout::NewFromJson( const TShare
 	TArray< TSharedPtr<FJsonValue> > Areas = LayoutAsJson->GetArrayField(TEXT("Areas"));
 	for(int32 AreaIndex=0; AreaIndex < Areas.Num(); ++AreaIndex)
 	{
-		TSharedRef<FTabManager::FArea> NewArea = StaticCastSharedRef<FTabManager::FArea>( NewFromString_Helper( Areas[AreaIndex]->AsObject() ) );
+		// The layout data may be corrupted or hand-edited: only accept nodes that really are areas instead of blindly casting them.
+		const TSharedPtr<FTabManager::FArea> NewAreaPtr = NewFromString_Helper( Areas[AreaIndex]->AsObject() )->AsArea();
+		if (!NewAreaPtr.IsValid())
+		{
+			UE_LOGF(LogTabManager, Warning, "Layout '%ls': top-level node %d is not an area and will be ignored.", *LayoutName, AreaIndex);
+			continue;
+		}
+
+		const TSharedRef<FTabManager::FArea> NewArea = NewAreaPtr.ToSharedRef();
 		NewLayout->AddArea( NewArea );
 		if (AreaIndex == PrimaryAreaIndex)
 		{
@@ -2018,10 +2036,12 @@ void FTabManager::InsertDocumentTab(FName PlaceholderId, FName NewTabId, const F
 void FTabManager::OpenUnmanagedTab(FName PlaceholderId, const FSearchPreference& SearchPreference, const TSharedRef<SDockTab>& UnmanagedTab)
 {
 	TSharedPtr<SDockTab> LiveTab = SearchPreference.Search(*this, PlaceholderId, UnmanagedTab);
+	// The live tab may not be in a tab stack (e.g. it is hosted in a panel drawer), in which case fall back to the closed tab search.
+	TSharedPtr<SDockingTabStack> LiveTabStack = LiveTab.IsValid() ? LiveTab->GetParentDockTabStack() : TSharedPtr<SDockingTabStack>();
 		
-	if (LiveTab.IsValid())
+	if (LiveTabStack.IsValid())
 	{
-		LiveTab->GetParent()->GetParentDockTabStack()->OpenTab( UnmanagedTab );
+		LiveTabStack->OpenTab( UnmanagedTab );
 	}
 	else
 	{
@@ -2034,9 +2054,10 @@ void FTabManager::OpenUnmanagedTab(FName PlaceholderId, const FSearchPreference&
 		{
 			UE_LOGF(LogTabManager, Warning, "Unable to insert tab '%ls'.", *(PlaceholderId.ToString()));
 			LiveTab = InvokeTab_Internal( FTabId( PlaceholderId ) );
-			if (LiveTab.IsValid())
+			LiveTabStack = LiveTab.IsValid() ? LiveTab->GetParentDockTabStack() : TSharedPtr<SDockingTabStack>();
+			if (LiveTabStack.IsValid())
 			{
-				LiveTab->GetParent()->GetParentDockTabStack()->OpenTab( UnmanagedTab );
+				LiveTabStack->OpenTab( UnmanagedTab );
 			}
 		}
 	}
@@ -2615,7 +2636,14 @@ void FTabManager::ToggleSidebarOpenTabs(const TSet<FTabId>& InExceptions)
 				const FTabId TabId = Tab->GetLayoutIdentifier();
 				if (!InExceptions.Contains(TabId))
 				{
-					Tab->GetParentDockTabStack()->GetDockArea()->RestoreTabFromSidebar(Tab.ToSharedRef());
+					// The tab may have been closed or moved out of its stack since it was sidebared
+					if (TSharedPtr<SDockingTabStack> ParentStack = Tab->GetParentDockTabStack())
+					{
+						if (TSharedPtr<SDockingArea> ParentDockArea = ParentStack->GetDockArea())
+						{
+							ParentDockArea->RestoreTabFromSidebar(Tab.ToSharedRef());
+						}
+					}
 					It.RemoveCurrent();
 				}
 			}
@@ -2854,7 +2882,8 @@ bool FTabManager::CanInvokeInPanelDrawer(const FTabId& TabId, const TSharedPtr<S
 		// Only support nomad tab for now
 		if (ExistingTab->GetTabRole() == ETabRole::NomadTab)
 		{
-			bool bShouldOpenDrawer = ExistingTab->GetTabManagerPtr()->RemoveFromHiddenPanelDrawerTabs(ExistingTab);
+			// RemoveFromHiddenPanelDrawerTabs resolves the tab's own manager internally, so do not dereference GetTabManagerPtr() here: it may be null.
+			bool bShouldOpenDrawer = RemoveFromHiddenPanelDrawerTabs(ExistingTab);
 
 			if (TSharedPtr<SDockingArea> OtherDockingArea = ExistingTab->GetDockArea())
 			{
@@ -3256,6 +3285,11 @@ TSharedPtr<FTabManager::FStack> FTabManager::FindTabUnderNode( const FTabMatcher
 		for ( const TSharedRef<FTabManager::FLayoutNode>& ChildNode : NodeAsSplitter->GetChildNodes() )
 		{
 			StackWithTab = FindTabUnderNode( Matcher, ChildNode );
+			if (StackWithTab.IsValid())
+			{
+				// Stop at the first match; continuing would overwrite it with the result of the following children.
+				break;
+			}
 		}
 
 			return StackWithTab;
@@ -3946,7 +3980,12 @@ void FGlobalTabmanager::UpdateMainMenu(const TSharedRef<SDockTab>& ForTab, bool 
 			TabManager = SubTabManagers[TabIndex].TabManager.Pin();
 		}
 	}
-	TabManager->UpdateMainMenu(ForTab, bForce);
+
+	// The tab may not be (or no longer be) owned by a live tab manager
+	if (TabManager.IsValid())
+	{
+		TabManager->UpdateMainMenu(ForTab, bForce);
+	}
 }
 
 void FGlobalTabmanager::SaveAllVisualState()
@@ -4042,7 +4081,13 @@ void FGlobalTabmanager::OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab
 			const TArray< TWeakPtr<SDockingArea> >& LiveDockAreas = RelocatedManager->GetPrivateApi().GetLiveDockAreas();
 			for (int32 DockAreaIndex=0; DockAreaIndex < LiveDockAreas.Num(); ++DockAreaIndex)
 			{
-				const TSharedRef<SDockingArea>& ChildDockArea = LiveDockAreas[ DockAreaIndex ].Pin().ToSharedRef();
+				// The live dock areas list is not cleaned up when an area is destroyed, so it can contain stale entries.
+				const TSharedPtr<SDockingArea> ChildDockArea = LiveDockAreas[ DockAreaIndex ].Pin();
+				if (!ChildDockArea.IsValid())
+				{
+					continue;
+				}
+
 				const TSharedPtr<SWindow> OldChildWindow = ChildDockArea->GetParentWindow();
 				if ( OldChildWindow.IsValid() )
 				{
@@ -4060,7 +4105,7 @@ void FGlobalTabmanager::OnTabRelocated( const TSharedRef<SDockTab>& RelocatedTab
 					.CreateTitleBar(false)
 					.AdjustInitialSizeAndPositionForDPIScale(false)
 					[
-						ChildDockArea
+						ChildDockArea.ToSharedRef()
 					];
 
 					ChildDockArea->SetParentWindow(NewChildWindow);

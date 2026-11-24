@@ -393,6 +393,16 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 TSharedRef<SWidget> SToolBarComboButtonBlock::OnGetMenuContent()
 {
 	TSharedRef< const FToolBarComboButtonBlock > ToolBarButtonComboBlock = StaticCastSharedRef< const FToolBarComboButtonBlock >( MultiBlock.ToSharedRef() );
+	if (!ToolBarButtonComboBlock->MenuContentGenerator.IsBound())
+	{
+		// No menu content was provided, show an empty menu rather than executing an unbound delegate.
+		// Not SNullWidget: it is Hidden, and the menu wrapper copies its content's visibility, which would leave an invisible menu open.
+		UE_LOGF(LogSlate, Warning, "Combo button '%ls' (extension hook '%ls') has no menu content generator bound; showing an empty menu.",
+			*ToolBarButtonComboBlock->Label.Get().ToString(), *ToolBarButtonComboBlock->GetExtensionHook().ToString());
+		// The menu border has no padding by default, so give the empty menu a size: a zero-sized popup is open but invisible.
+		return SNew(SBox).MinDesiredWidth(16.f).MinDesiredHeight(16.f);
+	}
+
 	return ToolBarButtonComboBlock->MenuContentGenerator.Execute();
 }
 

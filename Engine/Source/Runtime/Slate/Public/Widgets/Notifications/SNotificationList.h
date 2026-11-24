@@ -26,7 +26,7 @@ struct TWidgetTypeTraits<SNotificationItem>
 
 /**
  * Interface class for an item in the event message list.
- * Real implementation is found in SEventMessageItemImpl
+ * Real implementation is found in SNotificationItemImpl (SNotificationList.cpp)
  */
 class SNotificationItem
 	: public SCompoundWidget
@@ -229,7 +229,10 @@ struct FNotificationInfo
 	/** Controls whether or not to display the success and fail icons */
 	bool bUseSuccessFailIcons;
 
-	/** When true the larger bolder font will be used to display the message */
+	/**
+	 * When true the larger bolder font will be used to display the message.
+	 * Note: currently ignored by the default notification widget, which always uses NotificationList.FontBold.
+	 */
 	bool bUseLargeFont;
 
 	/** Controls whether or not to display the copy to clipboard button */

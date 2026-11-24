@@ -89,3 +89,12 @@ bool SWeakWidget::ChildWidgetIsValid() const
 {
 	return WeakChild.Num() > 0;
 }
+
+TWeakPtr<SWidget> SWeakWidget::GetChildWidget() const
+{
+	if (WeakChild.Num() > 0)
+	{
+		return WeakChild.GetWidget();
+	}
+	return TWeakPtr<SWidget>();
+}

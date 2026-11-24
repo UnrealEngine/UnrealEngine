@@ -238,7 +238,7 @@ public:
 
 		SLATE_ARGUMENT(bool, ScrollBarRightClickDragAllowed);
 
-		/** Called when the button is clicked */
+		/** Called when the user scrolls the scrollbox; receives the new scroll offset in Slate units */
 		SLATE_EVENT(FOnUserScrolled, OnUserScrolled)
 
 		/** Fired when scroll bar visibility changed */
@@ -589,7 +589,7 @@ protected:
 
 	TSharedPtr<FActiveTimerHandle> UpdateInertialScrollHandle;
 
-	double LastScrollTime;
+	double LastScrollTime = 0.0;
 
 	/** Multiplier applied to each click of the scroll wheel (applied alongside the global scroll amount) */
 	float WheelScrollMultiplier = 1.f;
@@ -597,7 +597,7 @@ protected:
 	/** True to allow scrolling by using touch input. */
 	bool bEnableTouchScrolling = true;
 
-	/** If true, touch input events will pass through to widgets under the ScrollBox, while still being handled by the ScrollBox. */
+	/** If false, touch input events will pass through to widgets under the ScrollBox, while still being handled by the ScrollBox. */
 	bool bConsumePointerInput = true;
 
 	/** The speed of interpolation for the scrolling animation */

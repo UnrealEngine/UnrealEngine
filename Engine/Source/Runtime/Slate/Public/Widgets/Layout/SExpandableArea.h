@@ -57,9 +57,14 @@ public:
 		SLATE_ATTRIBUTE( FSlateColor, BorderBackgroundColor )
 		/** Border to use around the area */
 		SLATE_ATTRIBUTE( const FSlateBrush*, BorderImage )
-		/** Background color to apply to the body's border image. Unspecified uses BorderBackgroundColor */
+		/**
+		 * Background color to apply to the body's border image. Defaults to White.
+		 * The body only shares the area's border (BorderImage / BorderBackgroundColor) when this attribute is unset
+		 * (e.g. explicitly passed an empty TAttribute) and BodyBorderImage is null. Since the default is set, by default the
+		 * title uses BorderImage / BorderBackgroundColor and the body is drawn with BodyBorderImage / BodyBorderBackgroundColor.
+		 */
 		SLATE_ATTRIBUTE( FSlateColor, BodyBorderBackgroundColor )
-		/** Border to use around the body. Unspecified uses BorderImage */
+		/** Border to use around the body. Null (the default) draws no body border; see BodyBorderBackgroundColor for when the body shares BorderImage instead */
 		SLATE_ARGUMENT( const FSlateBrush*, BodyBorderImage )
 		/** Content displayed next to the expansion arrow.  This is always visible */
 		SLATE_NAMED_SLOT( FArguments, HeaderContent )
@@ -223,7 +228,7 @@ protected:
 	/** The maximum height of this area */
 	float MaxHeight;
 
-	/** true if the section is visible */
+	/** true if the section is collapsed */
 	bool bAreaCollapsed;
 
 	/** Image to use when the area is collapsed */

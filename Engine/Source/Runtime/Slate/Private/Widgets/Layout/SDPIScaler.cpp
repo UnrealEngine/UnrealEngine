@@ -36,7 +36,9 @@ void SDPIScaler::OnArrangeChildren( const FGeometry& AllottedGeometry, FArranged
 	const EVisibility MyVisibility = this->GetVisibility();
 	if ( ArrangedChildren.Accepts( MyVisibility ) )
 	{
-		const float MyDPIScale = DPIScaleAttribute.Get();
+		// Match ComputeDesiredSize: a non-positive scale would divide the child size by zero (or flip it) and propagate Inf/NaN into the layout.
+		const float DPIScaleValue = DPIScaleAttribute.Get();
+		const float MyDPIScale = DPIScaleValue > 0.f ? DPIScaleValue : 1.f;
 
 		ArrangedChildren.AddWidget( AllottedGeometry.MakeChild(
 			this->ChildSlot.GetWidget(),
@@ -78,5 +80,7 @@ void SDPIScaler::SetDPIScale(TAttribute<float> InDPIScale)
 
 float SDPIScaler::GetRelativeLayoutScale(int32 ChildIndex, float LayoutScaleMultiplier) const
 {
-	return DPIScaleAttribute.Get();
+	// Same fallback as OnArrangeChildren and ComputeDesiredSize, so prepass and arrange agree on the child scale.
+	const float DPIScaleValue = DPIScaleAttribute.Get();
+	return DPIScaleValue > 0.f ? DPIScaleValue : 1.f;
 }

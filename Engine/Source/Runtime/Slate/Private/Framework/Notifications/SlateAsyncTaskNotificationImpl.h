@@ -59,6 +59,9 @@ private:
 	/* Cleanly destroy the current notification, if any */
 	void DestroyNotification();
 
+	/** Resets OwningNotification under OwningNotificationCS */
+	void ReleaseOwningNotification();
+
 	/* Static function to update the notification from the main thread. The notification is held weakly so a stranded ticker element cannot keep the widget alive past ICU teardown. */
 	static bool UpdateNotificationDeferred(float InDeltaTime, TWeakPtr<FSlateAsyncTaskNotificationImpl> WeakThis, TWeakPtr<SNotificationItem> WeakOwningNotification, FText TitleText, FText ProgressText, FText PromptText, FSimpleDelegate Hyperlink, FText HyperlinkText);
 
@@ -99,6 +102,9 @@ private:
 
 	/** Pointer to the notification item that owns this widget (this is a deliberate reference cycle as we need this object alive until we choose to expire it, at which point we release our reference to allow everything to be destroyed) */
 	TSharedPtr<SNotificationItem> OwningNotification;
+
+	/** Critical section guarding writes to OwningNotification (game thread) against reads from UpdateNotification (which may run on any thread) */
+	FCriticalSection OwningNotificationCS;
 
 	/** Critical section preventing concurrent access to the attributes */
 	FCriticalSection AttributesCS;

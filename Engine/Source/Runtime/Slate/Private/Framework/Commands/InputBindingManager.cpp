@@ -79,8 +79,9 @@ FUserDefinedChordKey FUserDefinedChords::LoadKey(const TSharedPtr<FJsonObject>& 
 	const TSharedPtr<FJsonValue> CommandNameObj = ChordInfoObject->Values.FindRef(TEXT("CommandName"));
 	const TSharedPtr<FJsonValue> ChordIndexObj = ChordInfoObject->Values.FindRef(TEXT("ChordIndex"));
 
-	const FName BindingContext = *BindingContextObj->AsString();
-	const FName CommandName = *CommandNameObj->AsString();
+	// The data comes from user editable ini files, so the fields may be missing. Callers skip keys with a NAME_None context or command.
+	const FName BindingContext = BindingContextObj.IsValid() ? FName(*BindingContextObj->AsString()) : FName(NAME_None);
+	const FName CommandName = CommandNameObj.IsValid() ? FName(*CommandNameObj->AsString()) : FName(NAME_None);
 	const EMultipleKeyBindingIndex ChordIndex = ChordIndexObj.IsValid() ? static_cast<EMultipleKeyBindingIndex>(static_cast<uint32>(ChordIndexObj->AsNumber())) : EMultipleKeyBindingIndex::Primary;
 
 	return FUserDefinedChordKey(BindingContext, CommandName, ChordIndex);
@@ -94,24 +95,30 @@ FInputChord FUserDefinedChords::LoadChord(const TSharedPtr<FJsonObject>& ChordIn
 	const TSharedPtr<FJsonValue> CmdObj = ChordInfoObject->Values.FindRef(TEXT("Command"));
 	const TSharedPtr<FJsonValue> KeyObj = ChordInfoObject->Values.FindRef( TEXT("Key") );
 
+	// The data comes from user editable ini / txt files, so any field may be missing.
+	const bool bCtrl = CtrlObj.IsValid() ? CtrlObj->AsBool() : false;
+	const bool bAlt = AltObj.IsValid() ? AltObj->AsBool() : false;
+	const bool bShift = ShiftObj.IsValid() ? ShiftObj->AsBool() : false;
+	const bool bCmd = CmdObj.IsValid() ? CmdObj->AsBool() : false;
+
 #if PLATFORM_MAC
 	// Command is treated like "Control" on Mac and vice-versa, so swap them.
 	EModifierKey::Type Modifiers = EModifierKey::FromBools(
-										CmdObj.IsValid() ? CmdObj->AsBool() : false,
-										AltObj->AsBool(),
-										ShiftObj->AsBool(),
-										CtrlObj->AsBool()
+										bCmd,
+										bAlt,
+										bShift,
+										bCtrl
 									);
 #else
 	EModifierKey::Type Modifiers = EModifierKey::FromBools(
-										CtrlObj->AsBool(),
-										AltObj->AsBool(),
-										ShiftObj->AsBool(),
-										CmdObj.IsValid() ? CmdObj->AsBool() : false
+										bCtrl,
+										bAlt,
+										bShift,
+										bCmd
 									);
 #endif	//#if PLATFORM_MAC
 
-	return FInputChord(*KeyObj->AsString(), Modifiers);
+	return FInputChord(KeyObj.IsValid() ? FKey(*KeyObj->AsString()) : FKey(), Modifiers);
 }
 
 void FUserDefinedChords::LoadFromCurrentJsonConfig(const TArray<FString>& ChordJsonArray, bool bFromProjectSettings)
@@ -126,6 +133,11 @@ void FUserDefinedChords::LoadFromCurrentJsonConfig(const TArray<FString>& ChordJ
 		if (FJsonSerializer::Deserialize(JsonReader, ChordInfoObj))
 		{
 			FUserDefinedChordKey ChordKey = LoadKey(ChordInfoObj);
+			if (ChordKey.BindingContext.IsNone() || ChordKey.CommandName.IsNone())
+			{
+				// Malformed entry (missing BindingContext or CommandName), ignore it.
+				continue;
+			}
 			ChordKey.bIsFromProjectSetting = bFromProjectSettings;
 			Chords->Remove(ChordKey);
 			FInputChord& UserDefinedChord = Chords->FindOrAdd(ChordKey, LoadChord(ChordInfoObj));
@@ -193,11 +205,20 @@ void FUserDefinedChords::LoadChords()
 				for(const auto& BindingContextInfo : ChordsObj->Values)
 				{
 					const FName BindingContext(BindingContextInfo.Key);
-					TSharedPtr<FJsonObject> BindingContextObj = BindingContextInfo.Value->AsObject();
+					TSharedPtr<FJsonObject> BindingContextObj = BindingContextInfo.Value.IsValid() ? BindingContextInfo.Value->AsObject() : TSharedPtr<FJsonObject>();
+					if (!BindingContextObj.IsValid())
+					{
+						// Malformed legacy file, ignore this entry.
+						continue;
+					}
 					for (const auto& CommandInfo : BindingContextObj->Values)
 					{
 						const FName CommandName(CommandInfo.Key);
-						TSharedPtr<FJsonObject> CommandObj = CommandInfo.Value->AsObject();
+						TSharedPtr<FJsonObject> CommandObj = CommandInfo.Value.IsValid() ? CommandInfo.Value->AsObject() : TSharedPtr<FJsonObject>();
+						if (!CommandObj.IsValid())
+						{
+							continue;
+						}
 						for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
 						{
 							FUserDefinedChordKey ChordKey(BindingContext, CommandName, static_cast<EMultipleKeyBindingIndex>(i));
@@ -745,11 +766,12 @@ const TSharedPtr<FUICommandInfo> FInputBindingManager::GetCommandInfoFromInputCh
 	FName CurrentContext = InBindingContext;
 	while( CurrentContext != NAME_None && !FoundCommand.IsValid() )
 	{
-		const FContextEntry& ContextEntry = ContextMap.FindRef( CurrentContext );
+		const FContextEntry* ContextEntry = ContextMap.Find( CurrentContext );
 
 		FoundCommand = FindCommandInContext( CurrentContext, InChord, bCheckDefault );
 
-		CurrentContext = ContextEntry.BindingContext->GetContextParent();
+		// The context (or a parent of it) may be unknown or already removed (e.g. its TCommands was unregistered); stop walking up then.
+		CurrentContext = ( ContextEntry && ContextEntry->BindingContext.IsValid() ) ? ContextEntry->BindingContext->GetContextParent() : FName(NAME_None);
 	}
 	
 	if( !FoundCommand.IsValid() )
@@ -771,7 +793,6 @@ const TSharedPtr<FUICommandInfo> FInputBindingManager::GetCommandInfoFromInputCh
  * Returns a list of all known input contexts
  *
  * @param OutInputContexts	The generated list of contexts
- * @return A list of all known input contexts                   
  */
 void FInputBindingManager::GetKnownInputContexts( TArray< TSharedPtr<FBindingContext> >& OutInputContexts ) const
 {

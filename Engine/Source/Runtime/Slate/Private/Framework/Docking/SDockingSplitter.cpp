@@ -185,14 +185,18 @@ SDockingNode::ECleanupRetVal SDockingSplitter::CleanUpNodes()
 				{
 					if ( ChildAsSplitter->Children.Num() == 1 || (ChildAsSplitter->GetOrientation() == this->GetOrientation()) )
 					{
-						const float GrandchildCoefficientScale = ChildAsSplitter->GetSizeCoefficient() / ChildAsSplitter->ComputeChildCoefficientTotal();
+						// Coefficients come from saved layouts and can all be zero; avoid a 0/0 NaN reaching the splitter layout.
+						// When they are all zero, the grandchildren share the removed splitter's coefficient equally.
+						const float ChildCoefficientTotal = ChildAsSplitter->ComputeChildCoefficientTotal();
+						const float ChildCoefficient = ChildAsSplitter->GetSizeCoefficient();
+						const int32 NumGrandchildren = ChildAsSplitter->Children.Num();
 						// Child node is redundant
 						RemoveChildAt(ChildIndex);
 						// Copy the child nodes up one level
-						for(int32 GrandchildIndex=0; GrandchildIndex < ChildAsSplitter->Children.Num(); ++GrandchildIndex)
+						for(int32 GrandchildIndex=0; GrandchildIndex < NumGrandchildren; ++GrandchildIndex)
 						{
 							const TSharedRef<SDockingNode> GrandchildNode = ChildAsSplitter->Children[GrandchildIndex];
-							GrandchildNode->SetSizeCoefficient( GrandchildNode->GetSizeCoefficient() * GrandchildCoefficientScale );
+							GrandchildNode->SetSizeCoefficient( ChildCoefficientTotal != 0.f ? GrandchildNode->GetSizeCoefficient() * (ChildCoefficient / ChildCoefficientTotal) : ChildCoefficient / NumGrandchildren );
 							AddChildNode(GrandchildNode, ChildIndex);
 							ChildIndex++;
 						}
@@ -222,12 +226,16 @@ SDockingNode::ECleanupRetVal SDockingSplitter::CleanUpNodes()
 		this->RemoveChildAt(0);
 		this->Splitter->SetOrientation( SoleChild->GetOrientation() );
 
-		const float GrandchildCoefficientScale = SoleChild->GetSizeCoefficient() / SoleChild->ComputeChildCoefficientTotal();
+		// Coefficients come from saved layouts and can all be zero; avoid a 0/0 NaN reaching the splitter layout.
+		// When they are all zero, the grandchildren share the sole child's coefficient equally.
+		const float SoleChildCoefficientTotal = SoleChild->ComputeChildCoefficientTotal();
+		const float SoleChildCoefficient = SoleChild->GetSizeCoefficient();
+		const int32 NumGrandchildren = SoleChild->Children.Num();
 
-		for (int32 GrandchildIndex=0; GrandchildIndex < SoleChild->Children.Num(); ++GrandchildIndex)
+		for (int32 GrandchildIndex=0; GrandchildIndex < NumGrandchildren; ++GrandchildIndex)
 		{
 			const TSharedRef<SDockingNode>& Grandchild = SoleChild->Children[GrandchildIndex];
-			Grandchild->SetSizeCoefficient( Grandchild->GetSizeCoefficient() * GrandchildCoefficientScale );
+			Grandchild->SetSizeCoefficient( SoleChildCoefficientTotal != 0.f ? Grandchild->GetSizeCoefficient() * (SoleChildCoefficient / SoleChildCoefficientTotal) : SoleChildCoefficient / NumGrandchildren );
 			this->AddChildNode( Grandchild );
 		}
 	}

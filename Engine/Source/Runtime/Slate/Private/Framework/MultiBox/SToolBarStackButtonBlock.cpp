@@ -47,7 +47,7 @@ protected:
 
 protected:
 
-	/** Ticker to handle hold actions. */
+	/** Duration, in seconds, the button must be held before the menu is spawned. */
 	float HoldPressDuration = 0.25f;
 
 	/** Ticker to handle hold actions. */
@@ -162,7 +162,18 @@ FToolBarStackButtonBlock::FToolBarStackButtonBlock(const TSharedRef< const FUICo
 
 void FToolBarStackButtonBlock::CreateMenuEntry(class FMenuBuilder& MenuBuilder) const
 {
-	MenuBuilder.AddWrapperSubMenu(FText::GetEmpty(), FText::GetEmpty(), GetStackContent()->OnGetContent, FSlateIcon(), GetDirectActions());
+	// The command may not have a content context registered, in which case there is no menu content to wrap:
+	// fall back to a plain command entry, like FToolBarButtonBlock::CreateMenuEntry.
+	if (const TSharedPtr<FUIContentContext> StackContent = GetStackContent())
+	{
+		MenuBuilder.AddWrapperSubMenu(FText::GetEmpty(), FText::GetEmpty(), StackContent->OnGetContent, FSlateIcon(), GetDirectActions());
+	}
+	else if (GetAction().IsValid() && GetActionList().IsValid())
+	{
+		MenuBuilder.PushCommandList(GetActionList().ToSharedRef());
+		MenuBuilder.AddMenuEntry(GetAction());
+		MenuBuilder.PopCommandList();
+	}
 }
 
 TSharedRef< class IMultiBlockBaseWidget > FToolBarStackButtonBlock::ConstructWidget() const
@@ -180,7 +191,8 @@ const TSharedPtr<FUIIdentifierContext> FToolBarStackButtonBlock::GetStackIdentif
 		return CachedStackIdentifier.Pin();
 	}
 
-	if (const FUIActionContext* ActionContext = GetActionList()->GetContextForCommand(GetAction()))
+	const TSharedPtr<const FUICommandList> CommandList = GetActionList();
+	if (const FUIActionContext* ActionContext = CommandList ? CommandList->GetContextForCommand(GetAction()) : nullptr)
 	{
 		if (TSharedPtr<FUIIdentifierContext> IdentifierContext = StaticCastSharedPtr<FUIIdentifierContext>(ActionContext->FindContext(FUIIdentifierContext::ContextName)))
 		{
@@ -199,7 +211,8 @@ const TSharedPtr<FUIContentContext> FToolBarStackButtonBlock::GetStackContent() 
 		return CachedStackContent.Pin();
 	}
 
-	if (const FUIActionContext* ActionContext = GetActionList()->GetContextForCommand(GetAction()))
+	const TSharedPtr<const FUICommandList> CommandList = GetActionList();
+	if (const FUIActionContext* ActionContext = CommandList ? CommandList->GetContextForCommand(GetAction()) : nullptr)
 	{
 		if (TSharedPtr<FUIContentContext> IdentifierContext = StaticCastSharedPtr<FUIContentContext>(ActionContext->FindContext(FUIContentContext::ContextName)))
 		{

@@ -7,6 +7,7 @@
 #include "Internationalization/Text.h"
 #include "Templates/ValueOrError.h"
 #include "Math/UnitConversion.h"
+#include "Widgets/Input/NumericTypeInterface.h"
 
 template<typename NumericType> struct TDefaultNumericTypeInterface;
 template<typename NumericType> struct TNumericUnitTypeInterface;
@@ -90,7 +91,7 @@ TOptional<NumericType> TNumericUnitTypeInterface<NumericType>::FromString(const 
 			}
 		}
 		double ConvertedValue = FUnitConversion::Convert(NewValue.GetValue().Value, SourceUnits, UnderlyingUnits);
-		return FMath::Clamp((NumericType)ConvertedValue, TNumericLimits<NumericType>::Lowest(), TNumericLimits<NumericType>::Max());
+		return UE::Slate::Private::ClampDoubleToNumericType<NumericType>(ConvertedValue);
 	}
 
 	return TOptional<NumericType>();

@@ -45,6 +45,40 @@ struct INumericTypeInterface
 	virtual FOnSettingChanged* GetOnSettingChanged() { return nullptr; }
 };
 
+namespace UE::Slate::Private
+{
+	/**
+	 * Converts a double to NumericType, clamped to the range of NumericType.
+	 * For integral types, the value is clamped in double space before the cast: casting a NaN or out-of-range double to an integral type is undefined behavior,
+	 * and clamping after the cast cannot recover the intended value (e.g. 3e9 into int32 would produce INT_MIN instead of INT_MAX).
+	 * An integral type cannot represent NaN, so NaN returns an unset value.
+	 */
+	template<typename NumericType>
+	TOptional<NumericType> ClampDoubleToNumericType(const double InValue)
+	{
+		if constexpr (std::is_integral_v<NumericType>)
+		{
+			if (FMath::IsNaN(InValue))
+			{
+				return TOptional<NumericType>();
+			}
+			if (InValue >= static_cast<double>(TNumericLimits<NumericType>::Max()))
+			{
+				return TNumericLimits<NumericType>::Max();
+			}
+			if (InValue <= static_cast<double>(TNumericLimits<NumericType>::Lowest()))
+			{
+				return TNumericLimits<NumericType>::Lowest();
+			}
+			return static_cast<NumericType>(InValue);
+		}
+		else
+		{
+			return FMath::Clamp((NumericType)InValue, TNumericLimits<NumericType>::Lowest(), TNumericLimits<NumericType>::Max());
+		}
+	}
+}
+
 /** Default numeric type interface */
 template<typename NumericType>
 struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
@@ -152,7 +186,7 @@ struct TDefaultNumericTypeInterface : INumericTypeInterface<NumericType>
 		TValueOrError<double, FExpressionError> Result = Parser.Evaluate(*InString, static_cast<double>(InExistingValue));
 		if (Result.IsValid())
 		{
-			return FMath::Clamp((NumericType)Result.GetValue(), TNumericLimits<NumericType>::Lowest(), TNumericLimits<NumericType>::Max());
+			return UE::Slate::Private::ClampDoubleToNumericType<NumericType>(Result.GetValue());
 		}
 
 		return TOptional<NumericType>();

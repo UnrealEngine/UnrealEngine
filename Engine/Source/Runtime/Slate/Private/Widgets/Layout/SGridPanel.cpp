@@ -53,14 +53,16 @@ SGridPanel::~SGridPanel() = default;
 
 SGridPanel::FSlot::FSlotArguments SGridPanel::Slot(int32 Column, int32 Row, SGridPanel::Layer InLayer)
 {
-	return FSlot::FSlotArguments(MakeUnique<FSlot>(Column, Row, InLayer.TheLayer));
+	// Clamp like FSlot::SetColumn/SetRow do; a negative cell index would be used to index the column/row arrays during arrange.
+	return FSlot::FSlotArguments(MakeUnique<FSlot>(FMath::Max(0, Column), FMath::Max(0, Row), InLayer.TheLayer));
 }
 
 SGridPanel::FScopedWidgetSlotArguments SGridPanel::AddSlot( int32 Column, int32 Row, SGridPanel::Layer InLayer )
 {
 	TWeakPtr<SGridPanel> WeakPanel = SharedThis(this);
 
-	TUniquePtr<FSlot> NewSlot = MakeUnique<FSlot>(Column, Row, InLayer.TheLayer);
+	// Clamp like FSlot::SetColumn/SetRow do; a negative cell index would be used to index the column/row arrays during arrange.
+	TUniquePtr<FSlot> NewSlot = MakeUnique<FSlot>(FMath::Max(0, Column), FMath::Max(0, Row), InLayer.TheLayer);
 	NewSlot->Panel = WeakPanel;
 
 	int32 InsertLocation = FindInsertSlotLocation(NewSlot.Get());
@@ -320,13 +322,23 @@ FVector2D SGridPanel::GetDesiredRegionSize( const FIntPoint& StartCell, int32 Wi
 {
 	if (Columns.Num() > 0 && Rows.Num() > 0)
 	{
-		const int32 FirstColumn = FMath::Clamp(StartCell.X, 0, Columns.Num()-1);
-		const int32 LastColumn = FMath::Clamp(StartCell.X + Width, 0, Columns.Num()-1);
+		// Columns and Rows hold the desired size of each cell (not offsets), so sum the cells in [Start, Start + Count).
+		const int32 FirstColumn = FMath::Clamp(StartCell.X, 0, Columns.Num());
+		const int32 EndColumn = FMath::Clamp(StartCell.X + Width, FirstColumn, Columns.Num());
 
-		const int32 FirstRow = FMath::Clamp(StartCell.Y, 0, Rows.Num()-1);
-		const int32 LastRow = FMath::Clamp(StartCell.Y + Height, 0,  Rows.Num()-1);
+		const int32 FirstRow = FMath::Clamp(StartCell.Y, 0, Rows.Num());
+		const int32 EndRow = FMath::Clamp(StartCell.Y + Height, FirstRow, Rows.Num());
 
-		return FVector2D( Columns[LastColumn] - Columns[FirstColumn], Rows[LastRow] - Rows[FirstRow] );
+		FVector2D RegionSize = FVector2D::ZeroVector;
+		for (int32 ColumnIndex = FirstColumn; ColumnIndex < EndColumn; ++ColumnIndex)
+		{
+			RegionSize.X += Columns[ColumnIndex];
+		}
+		for (int32 RowIndex = FirstRow; RowIndex < EndRow; ++RowIndex)
+		{
+			RegionSize.Y += Rows[RowIndex];
+		}
+		return RegionSize;
 	}
 	else
 	{

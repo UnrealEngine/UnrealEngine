@@ -22,7 +22,8 @@ FVector2D FSlatePasswordRun::Measure(int32 BeginIndex, int32 EndIndex, float Sca
 
 	if ( EndIndex - BeginIndex == 0 )
 	{
-		return FVector2D( ShadowOffsetToApply.X * Scale, GetMaxHeight( Scale ) );
+		// ShadowOffsetToApply is already scaled
+		return FVector2D( ShadowOffsetToApply.X, GetMaxHeight( Scale ) );
 	}
 
 	// We draw the password text, so that's what we need to measure

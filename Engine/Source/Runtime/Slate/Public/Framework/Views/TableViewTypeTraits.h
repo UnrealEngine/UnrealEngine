@@ -120,7 +120,7 @@ struct TIsValidListItem<FName>
  */
 template <typename T> struct TListTypeTraits
 {
-	static_assert(TIsValidListItem<T>::Value, "Item type T must be a UObjectBase pointer, TFieldPath, TSharedRef, TSharedPtr or FName.");
+	static_assert(TIsValidListItem<T>::Value, "Item type T must be a UObjectBase pointer, TObjectPtr, TWeakObjectPtr, TFieldPath, TSharedRef, TSharedPtr, TWeakPtr or FName.");
 };
 
 
@@ -349,7 +349,7 @@ public:
 
 	static FString DebugDump( TWeakPtr<T> InPtr )
 	{
-		return InPtr.IsValid() ? FString::Printf(TEXT("0x%08" UPTRINT_x_FMT), (UPTRINT)InPtr.Get()) : FString("nullptr");
+		return InPtr.IsValid() ? FString::Printf(TEXT("0x%08" UPTRINT_x_FMT), (UPTRINT)InPtr.Pin().Get()) : FString("nullptr");
 	}
 
 	class SerializerType{};
@@ -402,7 +402,7 @@ public:
 };
 
 /**
- * Pointer-related functionality (e.g. setting to nullptr, testing for nullptr) specialized for SharedPointers.
+ * Pointer-related functionality (e.g. setting to nullptr, testing for nullptr) specialized for TWeakObjectPtrs.
  */
 template <typename T> struct TListTypeTraits< TWeakObjectPtr<T> >
 {

@@ -640,6 +640,14 @@ namespace UE::Slate::PrioritizedWrapBox
 			}
 			else
 			{
+				// Slots were added or removed: the blocks reference slot indices, so they must be rebuilt,
+				// and any new proxies must be populated from their slot below.
+				if (ChildProxies.Num() != NumChildren)
+				{
+					bAnySlotProxyChanged = true;
+					ChildProxies.SetNum(NumChildren, EAllowShrinking::No);
+				}
+
 				for (int32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex)
 				{
 					if (ChildProxies.IsValidIndex(ChildIndex))
@@ -670,6 +678,10 @@ namespace UE::Slate::PrioritizedWrapBox
 		{
 			if (ChildProxies.IsEmpty())
 			{
+				// No slots, so clear any blocks left over from a previous update, which would reference slots that no longer exist
+				Blocks.Reset();
+				SortedBlocks.Reset();
+				WrappableSortedBlockView = TConstArrayView<FBlock>();
 				return;
 			}
 

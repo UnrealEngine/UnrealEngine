@@ -54,7 +54,8 @@ void SUniformGridPanel::OnArrangeChildren( const FGeometry& AllottedGeometry, FA
 {
 	if ( Children.Num() > 0 )
 	{
-		const FVector2D CellSize(AllottedGeometry.GetLocalSize().X / NumColumns, AllottedGeometry.GetLocalSize().Y / NumRows);
+		// NumColumns/NumRows can be 0 when every child is collapsed (or before the first ComputeDesiredSize); avoid dividing by zero.
+		const FVector2D CellSize(AllottedGeometry.GetLocalSize().X / FMath::Max(NumColumns, 1), AllottedGeometry.GetLocalSize().Y / FMath::Max(NumRows, 1));
 		const FMargin& CurrentSlotPadding(SlotPadding.Get());
 		for ( int32 ChildIndex=0; ChildIndex < Children.Num(); ++ChildIndex )
 		{

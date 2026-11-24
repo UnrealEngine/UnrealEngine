@@ -504,7 +504,7 @@ public:
 	 * In most cases, this function does not return until the modal window is closed (the only exception is a modal window for slow tasks)  
 	 *
 	 * @param InSlateWindow		A SlateWindow to which to add a native window.
-	 * @param InParentWindow	The parent of the modal window.  All modal windows must have a parent.
+	 * @param InParentWidget	The parent of the modal window.  All modal windows must have a parent.
 	 * @param bSlowTaskWindow	true if the window is for a slow task and this function should return before the window is closed
 	 */
 	SLATE_API void AddModalWindow( TSharedRef<SWindow> InSlateWindow, const TSharedPtr<const SWidget> InParentWidget, bool bSlowTaskWindow = false );
@@ -583,7 +583,7 @@ public:
 	 * Creates a new hosted Menu and adds it to the menu stack.
 	 * Hosted menus are drawn by an external host widget.
 	 * 
-	 * @param InParentMenu			The parent of the menu. Must be a valid menu in the stack.
+	 * @param InParentWidget		The parent of the menu. If menus are open, the open menu found in the parent's path sets the new menu's stack level.
 	 * @param InOwnerPath			Optional full widget path of the parent if one is available. If an invalid path is given PushMenu will attempt to generate a path to the InParentWidget
 	 * @param InMenuHost			The host widget that draws the menu's content
 	 * @param InContent				The content to be placed inside the new menu
@@ -729,7 +729,7 @@ public:
 	 * Registers a viewport with the Slate application so that specific messages can be routed directly to a viewport
 	 * This is for all viewports, there can be multiple of these as opposed to the singular "Game Viewport"
 	 * 
-	 * @param InViewport	The viewport to register.  Note there is currently only one registered viewport
+	 * @param InViewport	The viewport to register.
 	 */
 	SLATE_API void RegisterViewport(TSharedRef<SViewport> InViewport);
 
@@ -846,7 +846,7 @@ public:
 	{
 		if (const TSharedPtr<ISlateMetaData>* Found = PendingNavigationContexts.Find(UserIndex))
 		{
-			if ((*Found)->IsOfType<T>())
+			if (Found->IsValid() && (*Found)->IsOfType<T>())
 			{
 				return StaticCastSharedPtr<T>(*Found);
 			}
@@ -947,7 +947,7 @@ public:
 	/**
 	 * Assign a delegate to be called when this application is requesting an exit (e.g. when the last window is closed).
 	 *
-	 * @param OnExitRequestHandler  Function to execute when the application wants to quit
+	 * @param OnExitRequestedHandler  Function to execute when the application wants to quit
 	 */
 	SLATE_API void SetExitRequestedHandler( const FSimpleDelegate& OnExitRequestedHandler );
 		
@@ -1136,7 +1136,7 @@ public:
 	 * @param InProposedPlacement	 The location on screen where the popup should go if allowed. If zero this will be determined from Orientation and Anchor
 	 * @param Orientation			 The direction of the popup.
 	 *								 If vertical it will attempt to open below the anchor but will open above if there is no room.
-	 *								 If horizontal it will attempt to open below the anchor but will open above if there is no room.
+	 *								 If horizontal it will attempt to open to the right of the anchor but will open to the left if there is no room.
 	 * @param LayoutMode			 Determines whether the popup is allowed to flip to the other side of the anchor when there is no room on the screen.
 	 * @return The adjusted position
 	 */
@@ -1331,7 +1331,7 @@ public:
 
 	/**
 	 * Sets time step in seconds if a fixed delta time is wanted.
-	 * @param seconds Time step in seconds for fixed delta time.
+	 * @param InSeconds Time step in seconds for fixed delta time.
 	 */
 	static SLATE_API void SetFixedDeltaTime(double InSeconds);
 
@@ -1475,7 +1475,7 @@ public:
 	SLATE_API bool ProcessMouseButtonUpEvent( const FPointerEvent& MouseEvent );
 
 	/**
-	 * Called by the native application in response to a mouse release. Routs the event to Slate Widgets.
+	 * Called by the native application in response to a mouse button double click. Routs the event to Slate Widgets.
 	 *
 	 * @param  InMouseEvent  Mouse event
 	 * @return  Was this event handled by the Slate application?
@@ -1603,9 +1603,7 @@ public:
 	SLATE_API void CloseAllWindowsImmediately();
 
 	/**
-	 * Destroy the native and slate windows in the array provided.
-	 *
-	 * @param WindowsToDestroy   Destroy these windows
+	 * Destroy the native and slate windows that were queued for destruction (see RequestDestroyWindow).
 	 */
 	SLATE_API void DestroyWindowsImmediately();
 
@@ -1694,7 +1692,7 @@ public:
 	/** Sets the handler for otherwise unhandled key down events. This is used by the editor to provide a global action list, if the key was not consumed by any widget. */
 	SLATE_API void SetUnhandledKeyDownEventHandler( const FOnKeyEvent& NewHandler );
 
-	/** Sets the handler for otherwise unhandled key down events. This is used by the editor to provide a global action list, if the key was not consumed by any widget. */
+	/** Sets the handler for otherwise unhandled key up events. This is used by the editor to provide a global action list, if the key was not consumed by any widget. */
 	SLATE_API void SetUnhandledKeyUpEventHandler(const FOnKeyEvent& NewHandler);
 
 	/** @return the last time a user interacted with a keyboard, mouse, touch device, or controller */
@@ -2381,7 +2379,7 @@ private:
 	/** Delegate for when a key down event occurred but was not handled in any other way by ProcessKeyDownMessage */
 	FOnKeyEvent UnhandledKeyDownEventHandler;
 
-	/** Delegate for when a key down event occurred but was not handled in any other way by ProcessKeyDownMessage */
+	/** Delegate for when a key up event occurred but was not handled in any other way by ProcessKeyUpEvent */
 	FOnKeyEvent UnhandledKeyUpEventHandler;
 
 	/** controls whether unhandled touch events fall back to sending mouse events */

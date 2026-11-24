@@ -45,7 +45,8 @@ void SMenuSpacerBlock::Construct(const FArguments& InArgs)
 void SMenuSpacerBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FName& StyleName)
 {
 	// Unlike the separator, a spacer has no visual representation, so we halve the vertical padding to effectively maintain spacing between visual elements
-	static const FMargin BlockPadding = StyleSet->GetMargin(StyleName, ".Separator.Padding") * FMargin(1.0f, 0.5f);
+	// Not cached in a static: the padding depends on the StyleSet and StyleName passed in, which differ between menus.
+	const FMargin BlockPadding = StyleSet->GetMargin(StyleName, ".Separator.Padding") * FMargin(1.0f, 0.5f);
 
 	ChildSlot
 	[

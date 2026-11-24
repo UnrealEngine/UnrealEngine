@@ -223,7 +223,7 @@ namespace ArrowGeometryHelpers
 
 		const FVector2f ViewportTopLeft = ViewportWidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2f(0.0f, 0.0f));
 		const FVector2f ViewportExtents = ViewportWidgetGeometry.GetAbsolutePositionAtCoordinates(FVector2f(1.0f, 1.0f));
-		const FVector2f ClampedWidgetPosition = FVector2f::Clamp(ArrowCenter, FVector2f(0.0f, 0.0f), ViewportExtents);
+		const FVector2f ClampedWidgetPosition = FVector2f::Clamp(ArrowCenter, ViewportTopLeft, ViewportExtents);
 
 		const FVector2f ArrowTextureSize = ArrowGeometryHelpers::ArrowBrushSize;
 		const FVector2f HalfArrowSize = (ArrowTextureSize * 0.5f);
@@ -474,6 +474,9 @@ TMap<EUINavigation, TSharedRef<SWidget>> FSlateNavigationDebugger::SimulateNavig
 							ReturnValue.Emplace(NavigationDirection, NavigationResult.DestinationWidget.ToSharedRef());
 						}
 					}
+
+					// The first widget that handles the navigation stops the bubbling, as in FSlateApplication
+					break;
 				}
 			}
 		}

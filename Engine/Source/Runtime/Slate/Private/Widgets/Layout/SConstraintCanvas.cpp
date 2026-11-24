@@ -115,8 +115,8 @@ void SConstraintCanvas::Construct( const SConstraintCanvas::FArguments& InArgs )
 	TArray<FSlot::FSlotArguments>& Slots = const_cast<TArray<FSlot::FSlotArguments>&>(InArgs._Slots);
 	auto SortOperator = [](const FSlot::FSlotArguments& A, const FSlot::FSlotArguments& B)
 	{
-		int32 AZOrder = A._ZOrder.Get(0);
-		int32 BZOrder = B._ZOrder.Get(0);
+		const float AZOrder = A._ZOrder.Get(0.0f);
+		const float BZOrder = B._ZOrder.Get(0.0f);
 		return AZOrder == BZOrder ? reinterpret_cast<UPTRINT>(&A) < reinterpret_cast<UPTRINT>(&B) : AZOrder < BZOrder;
 	};
 	Slots.StableSort(SortOperator);

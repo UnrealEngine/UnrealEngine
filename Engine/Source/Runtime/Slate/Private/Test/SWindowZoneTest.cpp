@@ -198,7 +198,8 @@ namespace
 				FTestPositions::OutsideBottom(),
 			})
 			{
-				constexpr const ANSICHAR* SizingRuleNames[] = { "UserSized", "FixedSize", "Autosized" };
+				// Indexed by the ESizingRule value, so the names follow the enum declaration order.
+				constexpr const ANSICHAR* SizingRuleNames[] = { "FixedSize", "Autosized", "UserSized" };
 
 				const EWindowZone::Type ActualZone = Window->GetCurrentWindowZone(OutsidePos);
 				TestEqual<int32>(

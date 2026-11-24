@@ -101,7 +101,9 @@ void SSubMenuHandler::RequestSubMenuToggle( bool bOpenMenu, const bool bClobber,
 	{
 		if (bImmediate)
 		{
-			UpdateSubMenuState(0, 0, true);
+			// A delayed request still pending would otherwise undo this one when its timer fires.
+			CancelPendingSubMenu();
+			UpdateSubMenuState(0, 0, bOpenMenu);
 		}
 		else
 		{

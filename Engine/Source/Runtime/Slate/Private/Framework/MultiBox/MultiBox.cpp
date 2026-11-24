@@ -1435,8 +1435,9 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 			AddBlockWidget(*DragPreview.PreviewBlock, HorizontalBox, VerticalBox, Panel, EMultiBlockLocation::None, bSectionContainsIcons, OptionsBlock);
 		}
 		
-		// Do not add a block if it is being dragged
-		if( !IsBlockBeingDragged( Blocks[Index] ) )
+		// Do not add a block if it is being dragged.
+		// Test Block itself: Index may have been advanced past a simple combo box (options block) above.
+		if( !IsBlockBeingDragged( Block.AsShared() ) )
 		{
 			AddBlockWidget(Block, HorizontalBox, VerticalBox, Panel, Location, bSectionContainsIcons, OptionsBlock);
 		}

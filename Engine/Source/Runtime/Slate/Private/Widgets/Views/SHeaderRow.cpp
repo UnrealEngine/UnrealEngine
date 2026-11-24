@@ -663,7 +663,8 @@ void SHeaderRow::InsertColumn( FColumn& NewColumn, int32 InsertIdx )
 	if ( Columns.Num() > 0 && Columns[Columns.Num() - 1].ColumnId == NAME_None )
 	{
 		// Insert before the filler column, or where the filler column used to be if we replaced it.
-		InsertIdx--;
+		// Never go below 0: inserting at index 0 while a filler column exists would otherwise insert at INDEX_NONE.
+		InsertIdx = FMath::Max(0, InsertIdx - 1);
 	}
 
 	Columns.Insert( &NewColumn, InsertIdx );
@@ -748,10 +749,17 @@ void SHeaderRow::SetColumnWidth( const FName& InColumnId, float InWidth )
 
 FVector2D SHeaderRow::GetRowSizeForSlotIndex(int32 SlotIndex) const
 {
-	if (Columns.IsValidIndex(SlotIndex))
+	// SlotIndex is a splitter slot index; splitter slots map 1:1 to HeaderWidgets (generated columns only),
+	// not to Columns, which also contains hidden/non-generated columns.
+	if (HeaderWidgets.IsValidIndex(SlotIndex) && HeaderWidgets[SlotIndex].IsValid())
 	{
 		const TSharedPtr<STableColumnHeader>& HeaderWidget = HeaderWidgets[SlotIndex];
-		const FColumn& Column = Columns[SlotIndex];
+		const int32 ColumnIndex = FindColumnIndex(HeaderWidget->GetColumnId());
+		if (!Columns.IsValidIndex(ColumnIndex))
+		{
+			return FVector2D::ZeroVector;
+		}
+		const FColumn& Column = Columns[ColumnIndex];
 
 		FVector2D HeaderSize = FVector2D(HeaderWidget->GetDesiredSize());
 

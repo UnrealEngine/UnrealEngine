@@ -95,7 +95,8 @@ void SPanelDrawerArea::OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate
 				TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 				TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
 
-				if (GlobalTabManager != LocalTabManager)
+				// The hosted tab's tab manager can already be gone (e.g. its owner was torn down while the tab is closed).
+				if (LocalTabManager && GlobalTabManager != LocalTabManager)
 				{
 					LocalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
 				}
@@ -148,7 +149,8 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfere
 				TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 				TSharedPtr<FTabManager> LocalTabManager = OldTabDisplayed->GetTabManagerPtr();
 
-				if (GlobalTabManager != LocalTabManager)
+				// The hosted tab's tab manager can already be gone (e.g. its owner was torn down while the tab is closed).
+				if (LocalTabManager && GlobalTabManager != LocalTabManager)
 				{
 					LocalTabManager->GetPrivateApi().OnTabForegrounded({}, OldTabDisplayed);
 				}
@@ -240,7 +242,8 @@ void SPanelDrawerArea::SetupClosedLayout()
 			TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 			TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
 
-			if (GlobalTabManager != LocalTabManager)
+			// The hosted tab's tab manager can already be gone (e.g. its owner was torn down while the tab is closed).
+			if (LocalTabManager && GlobalTabManager != LocalTabManager)
 			{
 				LocalTabManager->GetPrivateApi().OnTabForegrounded({}, PanelDrawerData->HostedTab);
 			}
@@ -304,7 +307,8 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
 			TSharedPtr<FTabManager> LocalTabManager = PanelDrawerData->HostedTab->GetTabManagerPtr();
 
-			if (GlobalTabManager != LocalTabManager)
+			// The hosted tab's tab manager can already be gone (e.g. its owner was torn down while the tab is closed).
+			if (LocalTabManager && GlobalTabManager != LocalTabManager)
 			{
 				LocalTabManager->GetPrivateApi().OnTabForegrounded(PanelDrawerData->HostedTab, {});
 			}
@@ -358,6 +362,10 @@ void SPanelDrawerArea::PlayAnimation(bool bIsOpening)
 
 		UpdateAnimatedSlideWidth();
 		SetupAnimationLayout();
+
+		// The previous animation may have finished without UpdateAnimation having run yet (or this runs from within it);
+		// release its throttle request rather than overwriting the handle, otherwise the throttle count never returns to zero.
+		FSlateThrottleManager::Get().LeaveResponsiveMode(AnimationThrottle);
 		AnimationThrottle = FSlateThrottleManager::Get().EnterResponsiveMode();
 		OpenCloseTimer = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SPanelDrawerArea::UpdateAnimation));
 	}
@@ -367,6 +375,11 @@ EActiveTimerReturnType SPanelDrawerArea::UpdateAnimation(const double InCurrentT
 {
 	if (!OpenCloseAnimation.IsPlaying())
 	{
+		// Release the throttle and timer first: setting up the layout can start a new animation (PlayAnimation),
+		// whose throttle handle and timer must not be released here.
+		FSlateThrottleManager::Get().LeaveResponsiveMode(AnimationThrottle);
+		OpenCloseTimer.Reset();
+
 		if (bIsOpen)
 		{
 			SetupOpenedLayout();
@@ -375,9 +388,6 @@ EActiveTimerReturnType SPanelDrawerArea::UpdateAnimation(const double InCurrentT
 		{
 			SetupClosedLayout();
 		}
-
-		FSlateThrottleManager::Get().LeaveResponsiveMode(AnimationThrottle);
-		OpenCloseTimer.Reset();
 
 		return EActiveTimerReturnType::Stop;
 	}

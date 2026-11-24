@@ -261,7 +261,7 @@ void FSlateTextRun::Move(const TSharedRef<FString>& NewText, const FTextRange& N
 	Range = NewRange;
 
 #if TEXT_LAYOUT_DEBUG
-	DebugSlice = FString::ConstructFromPtrSize( (**Text) + InRange.BeginIndex, InRange.EndIndex - InRange.BeginIndex );
+	DebugSlice = FString::ConstructFromPtrSize( (**Text) + NewRange.BeginIndex, NewRange.EndIndex - NewRange.BeginIndex );
 #endif
 }
 

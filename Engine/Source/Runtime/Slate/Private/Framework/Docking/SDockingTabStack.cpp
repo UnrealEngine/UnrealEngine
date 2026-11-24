@@ -1280,7 +1280,14 @@ void SDockingTabStack::SetParentNode( TSharedRef<class SDockingSplitter> InParen
 
 bool SDockingTabStack::IsContentEnabled() const
 {
-	TSharedRef<FTabManager> TabManager = GetDockArea()->GetTabManager();
+	// GetDockArea() can be transiently null while the node is being re-parented or torn down; this is polled as an attribute.
+	const TSharedPtr<const SDockingArea> DockArea = GetDockArea();
+	if (!DockArea.IsValid())
+	{
+		return true;
+	}
+
+	TSharedRef<FTabManager> TabManager = DockArea->GetTabManager();
 
 	if(!TabManager->IsReadOnly())
 	{
@@ -1373,9 +1380,10 @@ void SDockingTabStack::MoveTabToSidebar(TSharedPtr<SDockTab> InTab)
 void SDockingTabStack::MoveTabToSidebar(TSharedRef<SDockTab> Tab)
 {
 	const int32 TabIndex = Tabs.IndexOfByPredicate(FTabMatcher(Tab->GetLayoutIdentifier(), ETabState::OpenedTab));
-	if(TabIndex != INDEX_NONE)
+	TSharedPtr<SDockingArea> DockArea = GetDockArea();
+	if(TabIndex != INDEX_NONE && DockArea.IsValid())
 	{
-		ESidebarLocation SidebarLoc = GetDockArea()->AddTabToSidebar(Tab);
+		ESidebarLocation SidebarLoc = DockArea->AddTabToSidebar(Tab);
 
 		if (SidebarLoc != ESidebarLocation::None)
 		{
@@ -1595,7 +1603,9 @@ bool SDockingTabStack::CanMoveTabToSideBar(TSharedRef<SDockTab> Tab) const
 {
 	const FTabId TabIdBeingClosed = Tab->GetLayoutIdentifier();
 	// Only persistable non-major tabs can be put into a sidebar. There must also be more than one tab or else adding to a sidebar doesnt make si
-	return TabIdBeingClosed.IsTabPersistable() && Tab->GetVisualTabRole() != ETabRole::MajorTab && GetDockArea()->GetNumTabs() > 1;
+	// The stack may have left its dock area while a context menu polling this is still open.
+	const TSharedPtr<const SDockingArea> DockArea = GetDockArea();
+	return DockArea.IsValid() && TabIdBeingClosed.IsTabPersistable() && Tab->GetVisualTabRole() != ETabRole::MajorTab && DockArea->GetNumTabs() > 1;
 }
 
 bool SDockingTabStack::IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const

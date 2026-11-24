@@ -580,7 +580,11 @@ void SDockingArea::CleanUp( ELayoutModification RemovalMethod )
 		{
 			if (RemovalMethod == TabRemoval_Closed)
 			{
-				MyTabManager.Pin()->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				// The tab manager may already be gone when its owner is torn down before this area.
+				if (TSharedPtr<FTabManager> TabManagerPinned = MyTabManager.Pin())
+				{
+					TabManagerPinned->GetPrivateApi().OnDockAreaClosing( SharedThis(this) );
+				}
 				ParentWindow->RequestDestroyWindow();
 			}
 			// An interrupted drag can reach this twice for the same area, once from the tab well and

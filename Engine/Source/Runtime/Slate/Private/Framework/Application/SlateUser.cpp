@@ -554,7 +554,9 @@ void FSlateUser::CancelDragDrop()
 		const FPointerEvent EmptyPointerEvent;
 		const FDragDropEvent DragDropEvent(EmptyPointerEvent, DragDropContent);
 
-		for (const auto& IndexPathPair : WidgetsUnderPointerLastEventByIndex)
+		// Iterate a copy: OnDragLeave can re-enter (e.g. release capture, or cancel or finish the drag drop) and modify the map.
+		const TMap<uint32, FWeakWidgetPath> WidgetsToNotify = WidgetsUnderPointerLastEventByIndex;
+		for (const auto& IndexPathPair : WidgetsToNotify)
 		{
 			FWidgetPath WidgetsToDragLeave = IndexPathPair.Value.ToWidgetPath();
 			if (WidgetsToDragLeave.IsValid())
@@ -566,8 +568,12 @@ void FSlateUser::CancelDragDrop()
 			}
 		}
 
-		// Cancel dragdrop operation correctly firing off callbacks
-		DragDropContent->OnDrop(false, EmptyPointerEvent);
+		// Cancel dragdrop operation correctly firing off callbacks.
+		// A re-entrant OnDragLeave may already have cancelled or finished the operation.
+		if (DragDropContent.IsValid())
+		{
+			DragDropContent->OnDrop(false, EmptyPointerEvent);
+		}
 
 		// We always reset the cache of widgets under our pointers whenever we enter/exit drag-drop mode
 		WidgetsUnderPointerLastEventByIndex.Reset();

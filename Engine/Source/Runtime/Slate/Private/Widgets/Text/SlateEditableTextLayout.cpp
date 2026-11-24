@@ -1155,7 +1155,7 @@ FReply FSlateEditableTextLayout::HandleKeyDown(const FKeyEvent& InKeyEvent)
 	}
 	else if (Key == EKeys::Home)
 	{
-		// Go to the beginning of the document; select text if Shift is down.
+		// Go to the beginning of the line (or of the document if Ctrl is down); select text if Shift is down.
 		JumpTo(
 			(InKeyEvent.IsControlDown()) ? ETextLocation::BeginningOfDocument : ETextLocation::BeginningOfLine,
 			(InKeyEvent.IsShiftDown()) ? ECursorAction::SelectText : ECursorAction::MoveCursor);
@@ -1163,7 +1163,7 @@ FReply FSlateEditableTextLayout::HandleKeyDown(const FKeyEvent& InKeyEvent)
 	}
 	else if (Key == EKeys::End)
 	{
-		// Go to the end of the document; select text if Shift is down.
+		// Go to the end of the line (or of the document if Ctrl is down); select text if Shift is down.
 		JumpTo(
 			(InKeyEvent.IsControlDown()) ? ETextLocation::EndOfDocument : ETextLocation::EndOfLine,
 			(InKeyEvent.IsShiftDown()) ? ECursorAction::SelectText : ECursorAction::MoveCursor);
@@ -1978,12 +1978,30 @@ void FSlateEditableTextLayout::SelectText(const FTextLocation& InSelectionStart,
 		return;
 	}
 
-	const FTextLocation NewCursorPosition = InCursorLocation;
+	// Ignore a selection on a line that does not exist (eg, a stale location from before a text change), as it would later be used to index into the line models;
+	// clamping the line would select unrelated text instead.
+	// Clear the current selection, so that a following DeleteSelectedText does not delete the previous selection instead.
+	const TArray< FTextLayout::FLineModel >& Lines = TextLayout->GetLineModels();
+	if (!Lines.IsValidIndex(InSelectionStart.GetLineIndex()) || !Lines.IsValidIndex(InCursorLocation.GetLineIndex()))
+	{
+		ClearSelection();
+		UpdateCursorHighlight();
+		return;
+	}
+
+	// Clamp the offsets to their line, so that eg, an offset past the end of a line selects up to the end of that line.
+	auto ClampToLine = [&Lines](const FTextLocation& InLocation)
+	{
+		return FTextLocation(InLocation.GetLineIndex(), FMath::Clamp(InLocation.GetOffset(), 0, Lines[InLocation.GetLineIndex()].Text->Len()));
+	};
+	const FTextLocation NewSelectionStart = ClampToLine(InSelectionStart);
+	const FTextLocation NewCursorPosition = ClampToLine(InCursorLocation);
+
 	CursorInfo.SetCursorLocationAndCalculateAlignment(*TextLayout, NewCursorPosition);
 
-	if (InSelectionStart != InCursorLocation)
+	if (NewSelectionStart != NewCursorPosition)
 	{
-		SelectionStart = InSelectionStart;
+		SelectionStart = NewSelectionStart;
 	}
 	else
 	{
@@ -3458,13 +3476,14 @@ void FSlateEditableTextLayout::Undo()
 		int32 UndoStateIndex;
 		if (CurrentUndoLevel == INDEX_NONE)
 		{
-			// We haven't undone anything since the last time a new undo state was added
-			UndoStateIndex = UndoStates.Num() - 1;
-
 			// Store an undo state for the current state (before undo was pressed)
 			SlateEditableTextTypes::FUndoState NewUndoState;
 			MakeUndoState(NewUndoState);
 			PushUndoState(NewUndoState);
+
+			// We haven't undone anything since the last time a new undo state was added, so restore the state before the one we just pushed.
+			// Note: This is computed after PushUndoState, as it may have trimmed the oldest undo state (shifting the indices down by one).
+			UndoStateIndex = UndoStates.Num() - 2;
 		}
 		else
 		{
@@ -3477,7 +3496,8 @@ void FSlateEditableTextLayout::Undo()
 		{
 			{
 				// NOTE: It's important the no code called here creates or destroys undo states!
-				const SlateEditableTextTypes::FUndoState& UndoState = UndoStates[UndoStateIndex];
+				// Take a copy, as the OnTextChanged/OnCursorMoved callbacks below run external code that may still modify UndoStates.
+				const SlateEditableTextTypes::FUndoState UndoState = UndoStates[UndoStateIndex];
 
 				SaveText(UndoState.Text);
 
@@ -3495,7 +3515,8 @@ void FSlateEditableTextLayout::Undo()
 				UpdateCursorHighlight();
 			}
 
-			CurrentUndoLevel = UndoStateIndex;
+			// The undo states may have been cleared by external code called above (eg, a focus change committing the text)
+			CurrentUndoLevel = UndoStates.IsValidIndex(UndoStateIndex) ? UndoStateIndex : INDEX_NONE;
 		}
 	}
 }
@@ -3518,7 +3539,8 @@ void FSlateEditableTextLayout::Redo()
 			// Restore from undo state
 			{
 				// NOTE: It's important the no code called here creates or destroys undo states!
-				const SlateEditableTextTypes::FUndoState& UndoState = UndoStates[NextUndoLevel];
+				// Take a copy, as the OnTextChanged/OnCursorMoved callbacks below run external code that may still modify UndoStates.
+				const SlateEditableTextTypes::FUndoState UndoState = UndoStates[NextUndoLevel];
 
 				SaveText(UndoState.Text);
 
@@ -3543,8 +3565,11 @@ void FSlateEditableTextLayout::Redo()
 				// We've redone all available undo states
 				CurrentUndoLevel = INDEX_NONE;
 
-				// Pop last undo state that we created on initial undo
-				UndoStates.RemoveAt(UndoStates.Num() - 1);
+				// Pop last undo state that we created on initial undo (the undo states may have been cleared by external code called above)
+				if (UndoStates.Num() > 0)
+				{
+					UndoStates.RemoveAt(UndoStates.Num() - 1);
+				}
 			}
 		}
 	}

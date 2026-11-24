@@ -84,7 +84,7 @@ void FSlateAsyncTaskNotificationImpl::DestroyNotification()
 		OwningNotification->ExpireAndFadeout();
 
 		// Release our reference to our owner so that everything can be destroyed
-		OwningNotification.Reset();
+		ReleaseOwningNotification();
 	}
 }
 
@@ -138,8 +138,24 @@ void FSlateAsyncTaskNotificationImpl::CreateNotification()
 		NotificationInfo.ButtonDetails.Add(CloseButtonInfo);
 	}
 
-	OwningNotification = FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-	check(OwningNotification);
+	TSharedPtr<SNotificationItem> NewNotification = FSlateNotificationManager::Get().AddNotification(NotificationInfo);
+	check(NewNotification);
+	{
+		FScopeLock Lock(&OwningNotificationCS);
+		OwningNotification = MoveTemp(NewNotification);
+	}
+}
+
+void FSlateAsyncTaskNotificationImpl::ReleaseOwningNotification()
+{
+	// Move the reference out under the lock (UpdateNotification may be reading OwningNotification from another thread),
+	// but let it be released outside of the lock
+	TSharedPtr<SNotificationItem> ReleasedNotification;
+	{
+		FScopeLock Lock(&OwningNotificationCS);
+		ReleasedNotification = MoveTemp(OwningNotification);
+		OwningNotification.Reset();
+	}
 }
 
 void FSlateAsyncTaskNotificationImpl::SyncAttributes()
@@ -245,7 +261,7 @@ void FSlateAsyncTaskNotificationImpl::OnCloseButtonClicked()
 		OwningNotification->ExpireAndFadeout();
 
 		// Release our reference to our owner so that everything can be destroyed
-		OwningNotification.Reset();
+		ReleaseOwningNotification();
 
 		// Unregister our ticker now that we're closing
 		if (TickerHandle.IsValid())
@@ -266,21 +282,31 @@ void FSlateAsyncTaskNotificationImpl::UpdateNotification()
 	if (!NotificationConfig.bIsHeadless)
 	{
 		// Update the notification UI
-		if (OwningNotification)
+		// OwningNotification is reset on the game thread, but this function may run on any thread, so only access it under the lock.
+		// Take a weak reference so that this thread never holds (and potentially releases) the last strong reference to the widget.
+		TWeakPtr<SNotificationItem> WeakOwningNotification;
+		bool bHasOwningNotification = false;
+		{
+			FScopeLock Lock(&OwningNotificationCS);
+			bHasOwningNotification = OwningNotification.IsValid();
+			WeakOwningNotification = OwningNotification;
+		}
+
+		if (bHasOwningNotification)
 		{
 			if (bInitializedNotification)
 			{
 				// Slate requires the notification to be updated from the game thread, so we add a one frame ticker for it using the values captured from whichever thread is calling UpdateNotification
 				// Note: We also capture OwningNotification as transitioning to a success/fail state can reset this->OwningNotification before UpdateNotificationDeferred runs, which would cause the deferred update to fail if using this->OwningNotification
 				// Note: The capture must be weak. An update issued after FEngineLoop::Exit has run FTSTicker::Reset enqueues an element that is never ticked or drained again, so a strong capture would hold the widget until ~FTSTicker at static destruction, by which point u_cleanup has restored ICU's default allocator and tearing down the widget's text layout frees ICU memory through the wrong one
-				// The conversion is explicit because CreateStatic deduces its payload types from these arguments rather than from the target signature
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), OwningNotification.ToWeakPtr(), TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
+				// The payload must already be a TWeakPtr because CreateStatic deduces its payload types from these arguments rather than from the target signature
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred, AsWeak(), WeakOwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText));
 			}
 			else
 			{
 				// This is the UpdateNotification call made during Initialize
 				// We're on the game thread here so can push the initial state directly into the notification
-				FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(0.0f, AsWeak(), OwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText);
+				FSlateAsyncTaskNotificationImpl::UpdateNotificationDeferred(0.0f, AsWeak(), WeakOwningNotification, TitleText, ProgressText, PromptText, Hyperlink, HyperlinkText);
 			}
 		}
 

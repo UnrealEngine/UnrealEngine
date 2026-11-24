@@ -52,6 +52,12 @@ namespace UE::ToolMenuCustomization::Private
 	
 	static void HandleToolMenuCustomization(FCustomizedToolMenu& Result, const FCustomizedToolMenu* Current)
 	{
+		// Hierarchy entries may be null (see the null checks in FCustomizedToolMenuHierarchy and HandleToolMenuProfile)
+		if (!Current)
+		{
+			return;
+		}
+
 		if (Current->SectionOrder.Num() > 0)
 		{
 			Result.SectionOrder = Current->SectionOrder;

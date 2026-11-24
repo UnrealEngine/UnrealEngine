@@ -398,7 +398,12 @@ void SVirtualJoystick::Tick(const FGeometry& AllottedGeometry, const double InCu
 			Control.bSendOneMoreEvent = false;
 
 			// Get the corrected thumb offset scale (now allows ellipse instead of assuming square)
-			FVector2D ThumbScaledOffset = FVector2D(Control.ThumbPosition.X * 2.0f / Control.CorrectedVisualSize.X, Control.ThumbPosition.Y * 2.0f / Control.CorrectedVisualSize.Y);
+			// A zero visual size (e.g. an invisible control in the touch interface) would otherwise produce NaN input values.
+			// ComputeThumbPosition cannot clamp the thumb to a degenerate ellipse either, so such a control sends no offset at all.
+			const bool bHasVisualSize = Control.CorrectedVisualSize.X != 0.0f && Control.CorrectedVisualSize.Y != 0.0f;
+			FVector2D ThumbScaledOffset = bHasVisualSize
+				? FVector2D(Control.ThumbPosition.X * 2.0f / Control.CorrectedVisualSize.X, Control.ThumbPosition.Y * 2.0f / Control.CorrectedVisualSize.Y)
+				: FVector2D::ZeroVector;
 			float ThumbSquareSum = ThumbScaledOffset.X * ThumbScaledOffset.X + ThumbScaledOffset.Y * ThumbScaledOffset.Y;
 			float ThumbMagnitude = FMath::Sqrt(ThumbSquareSum);
 			FVector2D ThumbNormalized = FVector2D(0.f, 0.f);

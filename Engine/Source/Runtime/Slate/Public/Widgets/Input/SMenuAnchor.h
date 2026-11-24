@@ -258,7 +258,7 @@ protected:
 	 * Screen-space version of LocalPopupPosition, also cached in Tick.
 	 * Used to satisfy calls to GetMenuPosition() for menus that are reusing the current window.
 	 */
-	FVector2D ScreenPopupPosition;
+	FVector2D ScreenPopupPosition = FVector2D::ZeroVector;
 
 	/** The currently arranged children in the menu anchor.  Changes as the opened/closed state of the widget changes. */
 	TPanelChildren<FBasicLayoutWidgetSlot> Children;

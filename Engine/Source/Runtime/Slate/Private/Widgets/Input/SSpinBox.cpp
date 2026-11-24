@@ -952,7 +952,6 @@ FString SSpinBox<NumericType>::GetValueAsString() const
 		return CachedValueString;
 	}
 
-	bCachedValueStringDirty = false;
 	return InterfaceAttr.Get()->ToString(CurrentValue);
 }
 
@@ -1354,6 +1353,7 @@ void SSpinBox<NumericType>::ResetCachedValueString()
 	const NumericType CurrentValue = ValueAttribute.Get();
 	CachedExternalValue = CurrentValue;
 	CachedValueString = InterfaceAttr.Get()->ToString(CachedExternalValue);
+	bCachedValueStringDirty = false;
 }
 
 // Explicit instantiation of the numeric types valid for this template

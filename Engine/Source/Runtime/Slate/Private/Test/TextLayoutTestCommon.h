@@ -178,7 +178,8 @@ namespace UE::SlateCore::Tests::Private
 					FString::Printf(TEXT("LineModel[%d] estimated vertical offset not matching first LineView content-space offset"), View.ModelIndex),
 					Model.EstimatedVerticalOffset, View.OffsetY
 				);
-				if (!bIsFirstLineModel)
+				// A ModelIndex that went backwards was already reported above; do not index LineModels[-1] for it.
+				if (!bIsFirstLineModel && LineModels.IsValidIndex(View.ModelIndex - 1))
 				{
 					const FLineModel& PreviousModel = LineModels[View.ModelIndex-1];
 					Test.TestEqual(

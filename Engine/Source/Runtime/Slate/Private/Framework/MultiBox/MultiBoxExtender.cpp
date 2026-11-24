@@ -144,9 +144,11 @@ void FExtender::RemoveExtension( const TSharedRef< const FExtensionBase >& Exten
 
 void FExtender::Apply( FName ExtensionHook, EExtensionHook::Position HookPosition, FMenuBarBuilder& MenuBarBuilder ) const
 {
-	for( auto ExtensionIt( Extensions.CreateConstIterator() ); ExtensionIt; ++ExtensionIt )
+	// Iterate a copy: the extension delegate may add or remove extensions on this extender,
+	// which would shift the Extensions array (skipping the next extension) and invalidate references into it.
+	const TArray< TSharedPtr< const FExtensionBase > > ExtensionsToApply = Extensions;
+	for( const TSharedPtr< const FExtensionBase >& Extension : ExtensionsToApply )
 	{
-		const auto& Extension = *ExtensionIt;
 		if( Extension->GetType() == EExtensionType::MenuBar && Extension->Hook == ExtensionHook && Extension->HookPosition == HookPosition )
 		{
 			const auto& MenuBarExtension = StaticCastSharedPtr< const FMenuBarExtension >( Extension );
@@ -172,9 +174,11 @@ void FExtender::Apply( FName ExtensionHook, EExtensionHook::Position HookPositio
 
 void FExtender::Apply( FName ExtensionHook, EExtensionHook::Position HookPosition, FMenuBuilder& MenuBuilder ) const
 {
-	for( auto ExtensionIt( Extensions.CreateConstIterator() ); ExtensionIt; ++ExtensionIt )
+	// Iterate a copy: the extension delegate may add or remove extensions on this extender,
+	// which would shift the Extensions array (skipping the next extension) and invalidate references into it.
+	const TArray< TSharedPtr< const FExtensionBase > > ExtensionsToApply = Extensions;
+	for( const TSharedPtr< const FExtensionBase >& Extension : ExtensionsToApply )
 	{
-		const auto& Extension = *ExtensionIt;
 		if( Extension->GetType() == EExtensionType::Menu && Extension->Hook == ExtensionHook && Extension->HookPosition == HookPosition )
 		{
 			const auto& MenuExtension = StaticCastSharedPtr< const FMenuExtension >( Extension );
@@ -200,9 +204,11 @@ void FExtender::Apply( FName ExtensionHook, EExtensionHook::Position HookPositio
 
 void FExtender::Apply( FName ExtensionHook, EExtensionHook::Position HookPosition, FToolBarBuilder& ToolBarBuilder ) const
 {
-	for( auto ExtensionIt( Extensions.CreateConstIterator() ); ExtensionIt; ++ExtensionIt )
+	// Iterate a copy: the extension delegate may add or remove extensions on this extender,
+	// which would shift the Extensions array (skipping the next extension) and invalidate references into it.
+	const TArray< TSharedPtr< const FExtensionBase > > ExtensionsToApply = Extensions;
+	for( const TSharedPtr< const FExtensionBase >& Extension : ExtensionsToApply )
 	{
-		const auto& Extension = *ExtensionIt;
 		if( Extension->GetType() == EExtensionType::ToolBar && Extension->Hook == ExtensionHook && Extension->HookPosition == HookPosition )
 		{
 			const auto& ToolBarExtension = StaticCastSharedPtr< const FToolBarExtension >( Extension );
@@ -231,7 +237,11 @@ TSharedRef<FExtender> FExtender::Combine(const TArray< TSharedPtr<FExtender> >& 
 	TSharedRef<FExtender> OutExtender = MakeShared<FExtender>();
 	for (int32 i = 0; i < Extenders.Num(); ++i)
 	{
-		OutExtender->Extensions.Append(Extenders[i]->Extensions);
+		// Extender providers commonly return a TSharedPtr which may be null, skip those
+		if (Extenders[i].IsValid())
+		{
+			OutExtender->Extensions.Append(Extenders[i]->Extensions);
+		}
 	}
 	return OutExtender;
 }
