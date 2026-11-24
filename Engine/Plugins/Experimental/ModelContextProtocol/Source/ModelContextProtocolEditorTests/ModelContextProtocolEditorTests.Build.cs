@@ -55,6 +55,8 @@ public class ModelContextProtocolEditorTests : ModuleRules
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
+					"TypedElementFramework",
+					"TypedElementRuntime",
 					"ToolsetRegistry",
 					"ToolsetRegistryEditor"
 				});

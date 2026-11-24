@@ -4,12 +4,23 @@
 
 #include "JsonDomBuilder.h"
 #include "Misc/Base64.h"
+#include "Misc/Crc.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
 
 #define UE_API MODELCONTEXTPROTOCOL_API
 
 struct IModelContextProtocolResourceProvider;
+
+namespace UE::ModelContextProtocol::Private
+{
+	template <typename ValueType>
+	struct TResourceUriKeyFuncs : TDefaultMapHashableKeyFuncs<FString, ValueType, false>
+	{
+		static bool Matches(const FString& First, const FString& Second) { return First.Equals(Second, ESearchCase::CaseSensitive); }
+		static uint32 GetKeyHash(const FString& Uri) { return FCrc::StrCrc32(*Uri); }
+	};
+}
 
 /**
  * Identifying meta-data for a potential resource to be provided by an IModelContextProtocolResourceProvider.
@@ -36,6 +47,8 @@ struct FModelContextProtocolResource : public FModelContextProtocolResourceDescr
 /** List of Model Context Protocol resource descriptors that also tracks which IModelContextProtocolResourceProvider listed them */
 struct FModelContextProtocolResourceDescriptorList
 {
+	friend class FModelContextProtocolServer;
+
 	/** Add a descriptor for a resource which ResourceProvider can provide */
 	UE_API void Add(
 		const FModelContextProtocolResourceDescriptor& ResourceDescriptor,
@@ -63,7 +76,7 @@ struct FModelContextProtocolResourceDescriptorList
 	UE_API TSharedPtr<const IModelContextProtocolResourceProvider> FindResourceProvider(const FString& Uri) const;
 
 protected:
-	TMap<FString, TSharedRef<const IModelContextProtocolResourceProvider>> ResourceUriToProvider;
+	TMap<FString, TSharedRef<const IModelContextProtocolResourceProvider>, FDefaultSetAllocator, UE::ModelContextProtocol::Private::TResourceUriKeyFuncs<TSharedRef<const IModelContextProtocolResourceProvider>>> ResourceUriToProvider;
 	FJsonDomBuilder::FArray JsonResourceDescriptorArray;
 };
 
