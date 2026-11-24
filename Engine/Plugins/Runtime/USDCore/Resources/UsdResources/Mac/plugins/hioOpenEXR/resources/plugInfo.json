@@ -10,7 +10,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/hioOpenEXR.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/hioOpenEXR.dylib",
             "Name": "hioOpenEXR",
             "ResourcePath": "resources",
             "Root": "..",

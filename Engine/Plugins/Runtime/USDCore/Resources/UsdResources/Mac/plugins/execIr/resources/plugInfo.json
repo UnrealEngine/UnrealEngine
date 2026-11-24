@@ -44,7 +44,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_execIr.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_execIr.dylib", 
             "Name": "execIr", 
             "ResourcePath": "resources", 
             "Root": "..", 

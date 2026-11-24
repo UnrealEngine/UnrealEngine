@@ -135,7 +135,7 @@
                     }
                 }
             }, 
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_usdShade.dylib", 
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_usdShade.dylib", 
             "Name": "usdShade", 
             "ResourcePath": "resources", 
             "Root": "..", 

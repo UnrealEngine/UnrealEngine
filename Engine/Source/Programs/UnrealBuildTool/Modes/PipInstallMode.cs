@@ -190,7 +190,7 @@ namespace UnrealBuildTool.Modes
 	{
 		// Don't bother to re-install pip install tools if this version is already installed
 		// NOTE: This version must also be changed in PipInstall.cpp in order to support editor startup process
-		private const string PipInstallUtilsVer = "0.1.5";
+		private const string PipInstallUtilsVer = "0.1.6";
 
 		// Generated from enabled plugins list
 		private const string PluginsListingFilename = "pyreqs_plugins.list";
@@ -646,7 +646,7 @@ namespace UnrealBuildTool.Modes
 		public bool CheckPipInstallUtils()
 		{
 			// Verify that correct version of pip install utils is already available
-			string Args = $"-c \"import pkg_resources;dist=pkg_resources.working_set.find(pkg_resources.Requirement.parse('ue-pipinstall-utils'));exit(dist.version!='{PipInstallUtilsVer}' if dist is not None else 1)\"";
+			string Args = $"-c \"import importlib.metadata as m;exit(next((d.version for d in m.distributions(name='ue-pipinstall-utils')),None)!='{PipInstallUtilsVer}')\"";
 			using IBaseCmdProgressLogger CmdLogger = new PythonCmdLogger(Logger);
 			return (RunPythonVenv(Args, CmdLogger) == 0);
 		}

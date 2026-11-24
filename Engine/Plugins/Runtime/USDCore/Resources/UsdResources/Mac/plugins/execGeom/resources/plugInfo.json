@@ -13,7 +13,7 @@
                     }
                 }
             },
-            "LibraryPath": "../../../../../Source/ThirdParty/USD/Mac/lib/libusd_execGeom.dylib",
+            "LibraryPath": "../../../../../Source/ThirdParty/USD/3.13/Mac/lib/libusd_execGeom.dylib",
             "Name": "execGeom",
             "ResourcePath": "resources",
             "Root": "..",
