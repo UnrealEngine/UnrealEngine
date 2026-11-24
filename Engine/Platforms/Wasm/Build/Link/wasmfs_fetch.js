@@ -17,12 +17,12 @@
  * 3. freeFile deletes the entry (it set it to undefined, so `file in` stayed true for a later file at the same address).
  * 4. UE 5.9 change: an IoStore container (.ucas) is never fetched whole for its size. Its first access asks for one byte (the
  *    size comes from Content-Range) and each read then fetches only the chunks it covers. The engine reads containers in
- *    ranges (GenericPlatformIoDispatcher.cpp), but the two-chunk first GET of change 2 downloaded a container of up to two
+ *    ranges (WasmPlatformIoDispatcher.cpp), but the two-chunk first GET of change 2 downloaded a container of up to two
  *    chunks whole when it was mounted, before anything read its data, and the first two chunks of every larger one.
  * 5. UE 5.9 change: a write to a fetch-backed file returns EROFS instead of undefined (the write hook, below), so writing below
  *    a read-only root fails softly instead of aborting the calling thread.
  * 6. UE 5.9 change: a read whose fetch fails for any reason but a 404 is tried again twice (after 0.25 and 0.5 s), and a read
- *    that still fails logs why. The engine's IoStore retries a failed read at once (GenericPlatformIoDispatcher.cpp,
+ *    that still fails logs why. The engine's IoStore retries a failed read at once (WasmPlatformIoDispatcher.cpp,
  *    ReadFromFile: 10 tries), so a passing failure (a dropped connection, the service worker restarting, a fetch the browser
  *    refused under memory pressure) failed all of them within a few ms, and the game stopped with "I/O Error '(Read Error)'"
  *    and no cause in the log. An iPhone going into a match reported that error for a ShaderCode chunk; its cause is unknown.

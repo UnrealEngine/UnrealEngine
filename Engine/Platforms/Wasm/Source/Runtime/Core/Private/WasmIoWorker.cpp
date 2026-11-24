@@ -13,7 +13,7 @@
 // Runs on the browser main thread: makes the IO worker from its own source and hands it the memory and a channel name of this
 // page's (a BroadcastChannel reaches every same-origin page). The worker sets *Ready to 1 once it listens. Returns the
 // channel's number, 0 if the worker could not be made
-EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
+EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost, double Beat), {
 	function IoWorkerMain() {
 		var Memory = null;
 		// A file read's fetch. Network failures are tagged where they happen: the browser's fetch() and body reads fail with a
@@ -24,7 +24,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 		// or held by the data cache worker) while other reads bring bytes is never stalled, and a slow read that keeps bringing
 		// bytes never fails. On a page the data cache worker (sw.js) controls, a fetch counts only once its headers came: sw.js
 		// answers with headers once it has the data, or holds the read for its own whole-file load, so a wait before them is
-		// that load's, not the network's. (60361806's range-read rule, StallMs in FetchRanges, is per batch: check the two together)
+		// that load's, not the network's. (Range reads keep their own per-batch rules, StallMs and MaxBatchMs in FetchRanges; their bytes count here too.)
 		var IoStallMs = 20000;
 		// whether the page's data cache worker answers this worker's fetches: the page says so (a 'controlled' message, at the start
 		// and on each controllerchange: Start()); a dedicated worker in Chromium has no navigator.serviceWorker to ask
@@ -143,60 +143,137 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 		};
 		// A file read whole from a host that refuses ranges is kept whole up to this size, else only the chunks asked for
 		var NoRangesKeepAll = 64 * 1024 * 1024;
-		// The worker's own deadline for a batch, counted from its post: shorter than the dispatcher's 30 s give-up (Run), so the
-		// worker settles every batch while the dispatcher still waits for it. One clock for the page's threads: timeOrigin + now
-		var RangeDeadlineMs = 20000;
-		var SharedNow = function() { return (performance.timeOrigin || 0) + performance.now(); };
-		// GenericPlatformIoDispatcher.cpp's FRange {Url, Offset, Size, FirstDest, NumDests} and FDest {Address, Size}, as doubles.
-		// The batch's memory (these arrays, the URL strings, Results and State) is the dispatcher's batch only while the generation
-		// is the one it was posted with: when the dispatcher gives up on a batch it moves the generation on and frees that memory, so
-		// once the generation moved nothing of the batch is read or written here any more
+		// A batch of range reads (WasmPlatformIoDispatcher.cpp's FRange {Url, Offset, Size, FirstDest, NumDests} and FDest
+		// {Address, Size}, as doubles).
+		// Ownership: the batch's memory (those arrays, the URL texts, Results, State and the read buffers) is the IoStore reader's,
+		// lent to this worker from the post until State is 1; the reader frees or reuses all of it right after. So the arrays and
+		// the URLs are copied here at once; a range writes its read buffers and its Results entry only while it is not settled,
+		// and settles once; State is written once, by the last range to settle; and nothing of the batch is touched after that.
+		// Stall limit (StallMs, the reader's Wasm.IoRangeReadStallSeconds, 20 s): when none of the batch's open ranges has had a
+		// byte (headers or body) for StallMs, those ranges are settled as failed at once (they are read from their files) and their
+		// fetches aborted. Settling does not wait for the abort, so every range settles even when a fetch ignores its signal, and
+		// an answer that comes for a settled range is dropped before it touches anything. The clock is the batch's (monotonic), so a
+		// range waiting for a connection behind the batch's other fetches while they deliver is not counted as stalled; ranges that
+		// delivered keep their bytes; and the next batch has range reads as before (nothing is turned off for the session).
+		// Time cap (MaxBatchMs, the reader's Wasm.IoRangeReadMaxBatchSeconds, 120 s): a batch still open that long after its start,
+		// however its ranges deliver, settles its open ranges the same way. It bounds how long the reader thread (which serves every
+		// container) waits on a slow link that keeps delivering; those blocks are then read from the files, over the same link.
+		var DefaultRangeStallMs = 20000;
+		var DefaultRangeMaxBatchMs = 120000;
 		var FetchRanges = function(Request) {
-			var Live = function() { return Atomics.load(new Int32Array(Memory.buffer, Request.Generation, 1), 0) === Request.Expected; };
-			if (!Live()) return;   // (the dispatcher gave up on this batch before the worker reached it)
-			var Spec = new Float64Array(Memory.buffer, Request.Ranges, Request.NumRanges * 5).slice();
-			// Dests is copied while the batch is live; ranges list their dests in order, so the last range's FirstDest + NumDests is the count
-			var LastRange = (Request.NumRanges - 1) * 5;
-			var Targets = new Float64Array(Memory.buffer, Request.Dests, (Spec[LastRange + 3] + Spec[LastRange + 4]) * 2).slice();
-			var Left = Request.NumRanges, Settled = [], bExpired = false;
-			var PostedAt = typeof Request.PostedAt === "number" ? Request.PostedAt : SharedNow();
-			// A timer can run late, so an answer is also held against the deadline itself
-			var IsPastDeadline = function() { return SharedNow() > PostedAt + RangeDeadlineMs; };
-			var Settle = function(Index, bOk) {
-				// A range the deadline already settled, or a batch the dispatcher gave up on: Results and State are not ours
-				if (Settled[Index] || !Live()) return;
-				if (!bExpired && IsPastDeadline()) { Expire(); return; }
-				Settled[Index] = true;
-				new Int32Array(Memory.buffer, Request.Results, Request.NumRanges)[Index] = bOk ? 1 : -1;
-				if (--Left === 0) {
-					clearTimeout(Deadline);
+			var Count = Request.NumRanges, Left = Count, bDone = false;
+			var StallMs = Request.StallMs > 0 ? Request.StallMs : DefaultRangeStallMs;
+			var MaxBatchMs = Request.MaxBatchMs > 0 ? Request.MaxBatchMs : DefaultRangeMaxBatchMs;
+			var Done = function() {
+				if (bDone) return;
+				bDone = true;
+				try {
 					var Flag = new Int32Array(Memory.buffer, Request.State, 1);
-					// (2: the batch ran out of time, so the dispatcher turns range reads off for the session, as its own give-up does)
-					Atomics.store(Flag, 0, bExpired ? 2 : 1);
+					Atomics.store(Flag, 0, 1);
 					Atomics.notify(Flag, 0);
+				} catch (Failure) {
+					console.error("LogIoDispatcher: Error: a range batch's state could not be written (" + Failure + "): its reader is not woken");
 				}
 			};
-			// The ranges still open at the deadline fail (read from the file); their late answers then find them settled and write nothing
-			var Expire = function() {
-				if (!Live()) return;
-				bExpired = true;
-				for (var Open = 0; Open < Request.NumRanges; ++Open) Settle(Open, false);
+			if (!(Left > 0)) return Done();
+			// The batch's own set-up (copying the ranges and the destinations) settles every range as failed if it throws, so the
+			// reader is woken whatever happens before the per-range handlers exist
+			var Spec, Targets, Settled;
+			try {
+				Spec = new Float64Array(Memory.buffer, Request.Ranges, Count * 5).slice();
+				// ranges list their dests in order, so the last range's FirstDest + NumDests is the count
+				var LastRange = (Count - 1) * 5;
+				Targets = new Float64Array(Memory.buffer, Request.Dests, (Spec[LastRange + 3] + Spec[LastRange + 4]) * 2).slice();
+				Settled = new Uint8Array(Count);
+			} catch (Failure) {
+				console.warn("LogIoDispatcher: a range batch could not start (" + Failure + "); its reads come from the file");
+				// (Results that cannot be written either, a bad address, still end the batch: the reader reads every range whose entry
+				// is not 1 from the file)
+				try { new Int32Array(Memory.buffer, Request.Results, Count).fill(-1); } catch (Ignored) {}
+				return Done();
+			}
+			var BatchStart = performance.now(), LastProgress = BatchStart, Watch = 0;
+			var Aborts = [];   // each open range's AbortController (none without AbortController)
+			var Readers = [];  // each range's body reader once it reads: cancelled with the stall, which needs no AbortController
+			var Settle = function(Index, bOk) {
+				if (Settled[Index]) return;
+				Settled[Index] = 1;
+				// A Results entry that cannot be written (a bad address) still counts the range as settled, so the batch always ends and
+				// its reader is woken; the reader reads a range whose entry is not 1 from the file
+				try {
+					new Int32Array(Memory.buffer, Request.Results, Count)[Index] = bOk ? 1 : -1;
+				} catch (Failure) {
+					console.warn("LogIoDispatcher: range read " + Index + "'s result could not be written (" + Failure + "); its reader reads it from the file");
+				}
+				if (--Left === 0) {
+					clearTimeout(Watch);
+					Done();
+				}
 			};
-			var Deadline = setTimeout(Expire, Math.max(0, PostedAt + RangeDeadlineMs - SharedNow()));
+			// Each range's own last byte (headers or body), from the batch's start. A range quiet on its own for RangeQuietMs settles as
+			// failed even while its siblings deliver, so the reader thread, which waits for the whole batch and serves every container,
+			// is never held longer than that by one stalled range. A range that keeps delivering, however slowly, is never cut.
+			// 3 x StallMs: a range waiting for a connection behind its siblings (a browser's per-host limit, a cache lock on the same
+			// file) is not counted as stalled while the batch moves, up to that bound
+			var RangeQuietMs = StallMs * 3;
+			var LastOwn = new Float64Array(Count).fill(LastProgress);
+			// (a byte that comes before an overdue stall watch runs, when the worker's event loop ran late, counts: the range is
+			// still open, and its bytes are good)
+			var RangeProgress = function(Index) { LastOwn[Index] = LastProgress = performance.now(); Progress(); };
+			var StallOut = function(Index, Why) {
+				console.warn("LogIoDispatcher: range read " + Utf8Copy[Index] + " " + Spec[Index * 5 + 1] + "+" + Spec[Index * 5 + 2] + " ended (" + Why + "); read from the file");
+				Settle(Index, false);
+				// (a fetch that has no headers yet can only be cancelled through its AbortController, which every browser with WebGPU
+				// has; without one the request stays open until the browser ends it, but the range is settled and nothing is written)
+				if (Aborts[Index]) Aborts[Index].abort(new Error(Why));
+				// the pending read ends with the cancel even where the fetch ignores its signal, so its buffer is let go
+				if (Readers[Index]) { try { Readers[Index].cancel(new Error(Why)).catch(function() {}); } catch (Ignored) {} }
+			};
+			// One watch per batch: every open range fails once the batch was quiet for StallMs or open for MaxBatchMs, and one range
+			// fails once it was quiet on its own for RangeQuietMs
+			var WatchStall = function() {
+				Watch = 0;
+				if (Left === 0) return;
+				var Now = performance.now();
+				var Quiet = Now - LastProgress, Took = Now - BatchStart;
+				if (Quiet >= StallMs || Took >= MaxBatchMs) {
+					var Why = Quiet >= StallMs ? "no bytes in this batch for " + (StallMs / 1000) + " s" : "the batch was open for " + (MaxBatchMs / 1000) + " s";
+					for (var Index = 0; Index < Count; ++Index) {
+						if (!Settled[Index]) StallOut(Index, Why);
+					}
+					return;
+				}
+				var Next = Math.min(StallMs - Quiet, MaxBatchMs - Took);
+				for (var Index = 0; Index < Count && Left > 0; ++Index) {
+					if (Settled[Index]) continue;
+					var Own = Now - LastOwn[Index];
+					if (Own >= RangeQuietMs) StallOut(Index, "no bytes of its own for " + (RangeQuietMs / 1000) + " s while the batch's other ranges delivered");
+					else Next = Math.min(Next, RangeQuietMs - Own);
+				}
+				if (Left > 0) Watch = setTimeout(WatchStall, Next);
+			};
+			var Utf8Copy = [];
 			var Start = function(Index) {
-				var Url = Utf8(Spec[Index * 5]);
-				var Offset = Spec[Index * 5 + 1], Size = Spec[Index * 5 + 2], First = Spec[Index * 5 + 3], Count = Spec[Index * 5 + 4];
-				// (an open fetch of the worker's stall clock, as a file read's: its bytes keep the clock from running out for the file
-				// reads that wait behind it; it is not aborted by that clock, the batch keeps its own deadline, RangeDeadlineMs)
+				var Url = Utf8Copy[Index] = Utf8(Spec[Index * 5]);
+				var Offset = Spec[Index * 5 + 1], Size = Spec[Index * 5 + 2], First = Spec[Index * 5 + 3], NumDests = Spec[Index * 5 + 4];
+				var Abort = typeof AbortController !== "undefined" ? new AbortController() : null;
+				Aborts[Index] = Abort;
+				// (an open fetch of the worker's stall clock, as a file read's: its bytes keep that clock from running out for the file
+				// reads that wait behind it; it is not aborted by that clock, the batch's own StallMs bounds it)
 				var Close = function() { var At = OpenFetches.indexOf(Open); if (At >= 0) OpenFetches.splice(At, 1); };
-				// (a range that stalls leaves the clock: the file reads after it get their own 20 s, not a clock already run out)
+				// (a range that the worker's clock finds stalled leaves that clock: the file reads after it get their own 20 s)
 				var Open = { Counting: false, Stall: function() { Close(); } };
 				OpenFetches.push(Open);
 				if (!bControlled) StartCounting(Open);
-				fetch(Url, { headers: { "Range": "bytes=" + Offset + "-" + (Offset + Size - 1) } }).then(async function(Response) {
+				var Init = { headers: { "Range": "bytes=" + Offset + "-" + (Offset + Size - 1) } };
+				if (Abort) Init.signal = Abort.signal;
+				fetch(Url, Init).then(async function(Response) {
 					Progress();
 					StartCounting(Open);
-					if (Response.status !== 206) {
+					// (the stall limit settled this range while its headers came: its answer is not read)
+					if (Settled[Index]) { if (Response.body) Response.body.cancel(); return null; }
+					RangeProgress(Index);
+					if (Response.status !== 206 || !Response.body) {
 						if (Response.body) Response.body.cancel();
 						throw new Error("status " + Response.status);
 					}
@@ -204,41 +281,66 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 					// must be the range asked for. An unreadable one (another origin without Access-Control-Expose-Headers) passes
 					var Answered = Response.headers.get("Content-Range");
 					if (Answered !== null && !RangeMatches(Answered, Url, Offset, Offset + Size - 1)) {
-						if (Response.body) Response.body.cancel();
+						Response.body.cancel();
 						console.error("LogIoDispatcher: Error: range read " + Url + " asked bytes " + Offset + "-" + (Offset + Size - 1) + ", the host answered " + Answered);
 						throw new Error("Content-Range " + Answered);
 					}
-					if (!Response.body) return new ArrayBuffer(0);
-					// read as it arrives: each piece is progress
-					var Reader = Response.body.getReader(), Pieces = [], Received = 0;
+					// Read as it arrives into a buffer of the worker's own, so each chunk counts as progress
+					var Data = new Uint8Array(Size);
+					var Received = 0;
+					var Reader = Readers[Index] = Response.body.getReader();
 					for (;;) {
 						var Part = await Reader.read();
+						if (Settled[Index]) { Reader.cancel(); return null; }
 						if (Part.done) break;
-						if (Part.value.byteLength > 0) Progress();
-						Pieces.push(Part.value);
+						if (Part.value.byteLength > 0) RangeProgress(Index);
+						if (Received + Part.value.byteLength > Size) throw new Error("got more than " + Size + " bytes");
+						Data.set(Part.value, Received);
 						Received += Part.value.byteLength;
 					}
-					var Whole = new Uint8Array(Received), At = 0;
-					for (var Piece = 0; Piece < Pieces.length; ++Piece) { Whole.set(Pieces[Piece], At); At += Pieces[Piece].byteLength; }
-					return Whole.buffer;
+					if (Received !== Size) throw new Error("got " + Received + " of " + Size + " bytes");
+					return Data;
 				}).finally(Close).then(function(Data) {
-					if (Data.byteLength !== Size) throw new Error("got " + Data.byteLength + " of " + Size + " bytes");
-					if (Settled[Index] || !Live()) return;   // (the dispatcher gave up on the batch: its read buffers are not ours)
-					if (IsPastDeadline()) { Expire(); return; }   // (no copy into the read buffers after the deadline)
+					// A range already settled (by the stall limit) is the reader's again, and may be read from the file or freed: its
+					// late answer writes nothing (the check and the copy run in one go, so the stall limit cannot come between them)
+					if (Data === null || Settled[Index]) {
+						console.warn("LogIoDispatcher: range read " + Url + " " + Offset + "+" + Size + " answered after it was read from the file: dropped, nothing written");
+						return;
+					}
+					// the cap holds whichever runs first when the event loop ran late: this answer or the overdue watch
+					if (performance.now() - BatchStart >= MaxBatchMs) {
+						StallOut(Index, "the batch was open for " + (MaxBatchMs / 1000) + " s");
+						return;
+					}
 					var Heap = new Uint8Array(Memory.buffer);
 					var At = 0;
-					for (var Dest = First; Dest < First + Count; ++Dest) {
+					for (var Dest = First; Dest < First + NumDests; ++Dest) {
 						var DestSize = Targets[Dest * 2 + 1];
-						Heap.set(new Uint8Array(Data, At, DestSize), Targets[Dest * 2]);
+						Heap.set(Data.subarray(At, At + DestSize), Targets[Dest * 2]);
 						At += DestSize;
 					}
 					Settle(Index, true);
 				}).catch(function(Failure) {
+					if (Settled[Index]) return;   // (its abort, after the stall limit settled it)
 					console.warn("LogIoDispatcher: range read " + Url + " " + Offset + "+" + Size + " failed (" + Failure + "); read from the file");
 					Settle(Index, false);
+				}).finally(function() {
+					Aborts[Index] = null;
+					if (Abort) Abort.abort();   // releases the connection of a body that failed part way (no-op once it is read)
+					// the body's reader is cancelled too, which needs no AbortController (a body that sent too much, a read that threw)
+					if (Readers[Index]) { try { Readers[Index].cancel().catch(function() {}); } catch (Ignored) {} Readers[Index] = null; }
 				});
 			};
-			for (var Index = 0; Index < Request.NumRanges; ++Index) Start(Index);
+			Watch = setTimeout(WatchStall, Math.min(StallMs, MaxBatchMs));
+			for (var Index = 0; Index < Count; ++Index) {
+				try {
+					Start(Index);
+				} catch (Failure) {
+					console.warn("LogIoDispatcher: range read " + Index + " could not start (" + Failure + "); read from the file");
+					Settle(Index, false);
+					if (Aborts[Index]) Aborts[Index].abort();
+				}
+			}
 		};
 
 		// WasmFetchBackend.cpp's files: each URL's chunks, cached here for the page's life (Build/Link/wasmfs_fetch.js, which
@@ -539,10 +641,16 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 			}
 		};
 
+		// The heartbeat: a counter in the engine's memory (WasmIoWorker.cpp GHeartbeat) that this worker bumps every HeartbeatMs
+		// while its event loop runs. An engine thread that waits on this worker reads it to tell a stopped worker (killed, or stuck
+		// in a loop) from a slow answer (CheckWorkerAlive)
+		var HeartbeatMs = 1000;
 		onmessage = function(Init) {
 			Memory = Init.data.Memory;
 			Sizes = Init.data.Sizes || {};
 			LostFlag = Init.data.Lost || 0;
+			var Beat = Init.data.Beat || 0;
+			if (Beat) setInterval(function() { Atomics.add(new Int32Array(Memory.buffer, Beat, 1), 0, 1); }, HeartbeatMs);
 			// (Controlled: given by a test; else whether this worker's fetches go to the page's data cache worker)
 			bControlled = Init.data.Controlled !== undefined ? !!Init.data.Controlled
 				: !!(typeof navigator !== "undefined" && navigator.serviceWorker && navigator.serviceWorker.controller);
@@ -593,7 +701,7 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 				window.ueFileProblem({ path: Url.indexOf(Base) === 0 ? Url.slice(Base.length) : Url, status: Problem.Status });
 			} catch (Failure) {}
 		};
-		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes, Lost: Lost });
+		IoWorker.postMessage({ Memory: wasmMemory, Channel: "ue-io-" + ChannelNumber, Ready: Ready, Sizes: Sizes, Lost: Lost, Beat: Beat });
 		Module["ueIoWorker"] = IoWorker;
 		return ChannelNumber;
 	} catch (Failure) {
@@ -602,15 +710,40 @@ EM_JS(int, WasmIoWorker_Create, (double Ready, double Lost), {
 	}
 });
 
-// Posts a request to the IO worker from the calling thread, through its own BroadcastChannel to the worker's
-EM_JS(void, WasmIoWorker_PostRanges, (int Channel, double Ranges, int NumRanges, double Dests, double Results, double State, double Generation, int Expected), {
-	var Name = "ue-io-" + Channel;
-	if (!globalThis.ueIoChannel || globalThis.ueIoChannel.name !== Name) {
-		globalThis.ueIoChannel = new BroadcastChannel(Name);
+// Posts a request to the IO worker from the calling thread, through its own BroadcastChannel to the worker's; 0 if it could not
+// be posted (the batch then never reaches the worker, and the reader reads it from the files)
+EM_JS(int, WasmIoWorker_PostRanges, (int Channel, double Ranges, int NumRanges, double Dests, double Results, double State, double StallMs, double MaxBatchMs), {
+	try {
+		var Name = "ue-io-" + Channel;
+		if (!globalThis.ueIoChannel || globalThis.ueIoChannel.name !== Name) {
+			globalThis.ueIoChannel = new BroadcastChannel(Name);
+		}
+		globalThis.ueIoChannel.postMessage({ Kind: "ranges", Ranges: Ranges, NumRanges: NumRanges, Dests: Dests, Results: Results,
+			State: State, StallMs: StallMs, MaxBatchMs: MaxBatchMs });
+		return 1;
+	} catch (Failure) {
+		console.warn("LogIoDispatcher: a range batch could not be posted to the IO worker (" + Failure + "); its reads come from the file");
+		return 0;
 	}
-	// (PostedAt: when the batch was posted, before the dispatcher starts its own 30 s clock; the worker's deadline counts from it)
-	globalThis.ueIoChannel.postMessage({ Kind: "ranges", Ranges: Ranges, NumRanges: NumRanges, Dests: Dests, Results: Results,
-		State: State, Generation: Generation, Expected: Expected, PostedAt: (performance.timeOrigin || 0) + performance.now() });
+});
+
+// A waiting engine thread's look at the IO worker's heartbeat (Beat: the counter the worker bumps every second; Hidden: 1 while the
+// page is hidden, set by the browser main thread): 1 once the counter has not moved for SilentMs, else 0. Each thread keeps its own
+// view (the beat it last saw move, when, and when it last looked). The clock starts again while the page is hidden (a hidden tab's
+// timers can be throttled: WebKit throttles and suspends hidden pages) and after a gap of more than MaxLookGapMs between this
+// thread's looks (it looks every second while it waits, so a longer gap is this thread not running either: a suspended page)
+EM_JS(int, WasmIoWorker_WorkerSilent, (double Beat, double Hidden), {
+	var SilentMs = 10000, MaxLookGapMs = 3000;
+	var Now = performance.now();
+	var Watch = globalThis.ueIoHeartbeatWatch || (globalThis.ueIoHeartbeatWatch = { Beat: NaN, Since: Now, Look: Now });
+	var Count = Atomics.load(new Int32Array(wasmMemory.buffer, Beat, 1), 0);
+	var bHidden = Atomics.load(new Int32Array(wasmMemory.buffer, Hidden, 1), 0) !== 0;
+	if (Count !== Watch.Beat || bHidden || Now - Watch.Look > MaxLookGapMs) {
+		Watch.Beat = Count;
+		Watch.Since = Now;
+	}
+	Watch.Look = Now;
+	return Now - Watch.Since >= SilentMs ? 1 : 0;
 });
 
 // A file request ("read" with Dest and Length, or "size"), answered at Reply. Addresses are doubles, not wasm64 BigInt pointers
@@ -631,10 +764,16 @@ namespace UE::WasmIoWorker
 		int32 GChannel = 0;
 		/** 1 once the IO worker found the connection lost, 2 once the page was told (TellNetworkLost) */
 		std::atomic<int32> GNetworkLost{0};
+		/** The IO worker's heartbeat: it adds 1 every second while its event loop runs */
+		std::atomic<int32> GHeartbeat{0};
+		/** 1 while the page is hidden (the browser main thread's visibilitychange), when the worker's timers may be throttled */
+		std::atomic<int32> GPageHidden{0};
+		/** 1 once a waiting thread found the worker stopped and told the page (CheckWorkerAlive) */
+		std::atomic<int32> GWorkerStopped{0};
 
 		void CreateOnMainThread(void* Arg)
 		{
-			*static_cast<int32*>(Arg) = WasmIoWorker_Create(double(UPTRINT(&GReady)), double(UPTRINT(&GNetworkLost)));
+			*static_cast<int32*>(Arg) = WasmIoWorker_Create(double(UPTRINT(&GReady)), double(UPTRINT(&GNetworkLost)), double(UPTRINT(&GHeartbeat)));
 		}
 
 		/** The page's lost-connection card ('ue-error' kind network, wasm-play.js), once, from the browser main thread */
@@ -695,20 +834,52 @@ namespace UE::WasmIoWorker
 				Tell();
 				if (Container) Container.addEventListener("controllerchange", Tell);
 			}, Channel);
+			// From the page: whether it is hidden, for the heartbeat watch (WasmIoWorker_WorkerSilent)
+			MAIN_THREAD_ASYNC_EM_ASM({
+				if (typeof document === "undefined" || typeof wasmMemory === "undefined") return;
+				var Hidden = $0;
+				var Tell = function() { Atomics.store(new Int32Array(wasmMemory.buffer, Hidden, 1), 0, document.hidden ? 1 : 0); };
+				Tell();
+				document.addEventListener("visibilitychange", Tell);
+			}, double(UPTRINT(&GPageHidden)));
 			return true;
 		}();
 		return bStarted;
 	}
 
-	bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, const int32* Generation, int32 Expected)
+	bool FetchRanges(const void* Ranges, int32 NumRanges, const void* Dests, int32* Results, int32* State, double StallMs, double MaxBatchMs)
 	{
-		if (!Start())
+		if (NumRanges <= 0 || !Start())
 		{
 			return false;
 		}
-		WasmIoWorker_PostRanges(GChannel, double(UPTRINT(Ranges)), NumRanges, double(UPTRINT(Dests)), double(UPTRINT(Results)),
-			double(UPTRINT(State)), double(UPTRINT(Generation)), Expected);
-		return true;
+		return WasmIoWorker_PostRanges(GChannel, double(UPTRINT(Ranges)), NumRanges, double(UPTRINT(Dests)), double(UPTRINT(Results)),
+			double(UPTRINT(State)), StallMs, MaxBatchMs) != 0;
+	}
+
+	bool CheckWorkerAlive()
+	{
+		if (GWorkerStopped.load() != 0)
+		{
+			return false;
+		}
+		if (GChannel == 0 || !WasmIoWorker_WorkerSilent(double(UPTRINT(&GHeartbeat)), double(UPTRINT(&GPageHidden))))
+		{
+			return true;
+		}
+		int32 Running = 0;
+		if (GWorkerStopped.compare_exchange_strong(Running, 1))
+		{
+			// No fallback is possible: every game file read goes through this worker. The page shows its stop card (wasm-play.js
+			// 'ue-error' kind abort) instead of a load that never ends
+			printf("LogWasm: Error: the IO worker stopped (its heartbeat has not moved for 10 s while the page was visible): game file reads cannot complete\n");
+			MAIN_THREAD_ASYNC_EM_ASM({
+				if (typeof window !== "undefined" && window.dispatchEvent) {
+					window.dispatchEvent(new CustomEvent("ue-error", { detail: { kind: "abort", message: "The game's file reader stopped (the IO worker has not answered for 10 s)." } }));
+				}
+			});
+		}
+		return false;
 	}
 
 	namespace
@@ -734,6 +905,11 @@ namespace UE::WasmIoWorker
 					TellNetworkLost();
 				}
 				emscripten_futex_wait(&Reply.Flag, 0, 1000.0);
+				// a worker that stopped answers nothing: the page is told from here too (CheckWorkerAlive)
+				if (Reply.Flag.load() == 0)
+				{
+					CheckWorkerAlive();
+				}
 			}
 			return Reply.Result;
 		}
