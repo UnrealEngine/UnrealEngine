@@ -88,8 +88,6 @@ APPLICATIONCORE_API
 
 #if !PLATFORM_TVOS
 	UIInterfaceOrientationMask SupportedInterfaceOrientations;
-	// the orientation for the current frame we are displaying, or 0 if none is available
-	UIInterfaceOrientationMask LastFrameInterfaceOrientationMask;
 #endif
 }
 

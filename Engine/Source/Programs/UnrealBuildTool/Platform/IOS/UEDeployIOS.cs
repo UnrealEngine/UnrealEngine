@@ -280,6 +280,12 @@ namespace UnrealBuildTool
 			// Add background fetch as background mode
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
 
+			// bEnableSplitView reaches iPadOS 15-26 as UIRequiresFullScreen~ipad, which opts the iPad app out of Split View. The key
+			// is iPad only because iOS 27 ignores it and logs a system warning for it: iPhones, where it never applied, are spared
+			// the warning, and iPads on 27 log it until the minimum iOS version reaches 27. The runtime gets the setting as
+			// UERequiresFullScreen, where it drives UISceneSizeRestrictions and prefersInterfaceOrientationLocked.
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bool bEnableSplitView);
+
 			// Get any Location Services permission descriptions added
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription", out string LocationAlwaysUsageDescription);
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationWhenInUseDescription", out string LocationWhenInUseDescription);
@@ -324,8 +330,21 @@ namespace UnrealBuildTool
 			Text.AppendLine("\t<key>CFBundleDisplayName</key>");
 			Text.AppendLine(String.Format("\t<string>{0}</string>", EncodeBundleName(BundleDisplayName, ProjectName)));
 
-			Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
-			Text.AppendLine("\t<true/>");
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen~ipad</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			}
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
+				Text.AppendLine("\t<true/>");
+
+			}
+			Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
+			Text.AppendLine("\t<string>27.0</string>");
+			Text.AppendLine("\t<key>UERequiresFullScreen</key>");
+			Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
 
 			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
 			Text.AppendLine("\t<false/>");

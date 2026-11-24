@@ -301,8 +301,12 @@ public:
     UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Supports iPhone"))
     bool bSupportsIPhone;
     
-    // Whether or not the iPad app supports Split View (also needed for StageManager support)
-    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable iPad Split View"))
+    // Whether the app can share the display with other apps: iPad Split View (also needed for StageManager support) and iPhone
+    // Duo side by side. When disabled the app asks to stay full screen: UIRequiresFullScreen~ipad covers iPadOS 15-26, and as
+    // iOS 27 ignores that key the runtime also asks for a minimum scene size of the screen's short side and holds a
+    // landscape-only or portrait-only app with the interface orientation lock on screens that rotate resizable scenes outside
+    // the supported set (iPhone Duo inner panel). Reaches the runtime as the UERequiresFullScreen plist key.
+    UPROPERTY(GlobalConfig, EditAnywhere, Category = Build, meta = (DisplayName = "Enable Split View (iPad, iPhone Duo)"))
     bool bEnableSplitView;
     
     // Whether or not to enable iOS 16 dynamic linker bug workaround (bug fixed in iOS 17+, not necesssary if targetting 17.0 or higher Minimum iOS Version)
