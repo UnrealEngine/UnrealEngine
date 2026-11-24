@@ -219,6 +219,8 @@ $ UnusablePGODataWarningLevel : What to do when PGO Optimize is requested but th
 
 $ CircularDependencyWarningLevel : How to treat circular dependencies for modules
 
+$ FirstIncludeWarningLevel : How to treat a source file whose first include is not its matching header. Only checked in modules using PCHUsageMode.UseExplicitOrSharedPCHs with IWYUSupport enabled, in targets with bEnforceIWYU. Under -WarningsAsErrors, Warning is reported as Error. Errors fail the build until the file is fixed; queries, exports, project generation and IWYU mode only log them.
+
 $ DefaultWarningLevel : Default treatment of uncategorized warnings
 
 $ bDebugBuildsActuallyUseDebugCRT : Enables the debug C++ runtime (CRT) for debug builds. By default we always use the release runtime, since the debug version isn't particularly useful when debugging Unreal Engine projects, and linking against the debug CRT libraries forces our third party library dependencies to also be compiled using the debug CRT (and often perform more slowly). Often it can be inconvenient to require a separate copy of the debug versions of third party static libraries simply so that you can debug your program's code.
