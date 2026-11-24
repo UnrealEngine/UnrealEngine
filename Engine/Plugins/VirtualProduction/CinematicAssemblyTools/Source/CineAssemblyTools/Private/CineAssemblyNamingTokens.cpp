@@ -2,6 +2,7 @@
 
 #include "CineAssemblyNamingTokens.h"
 
+#include "Containers/Set.h"
 #include "Misc/PackageName.h"
 #include "MovieSceneMetaData.h"
 #include "NamingTokensEngineSubsystem.h"
@@ -219,10 +220,20 @@ void UCineAssemblyNamingTokens::AddMetadataToken(const FString& InTokenKey)
 
 	auto MetadataTokenFunc = [InTokenKey](TWeakObjectPtr<UCineAssembly> InAssembly) -> FText
 		{
-			if (InAssembly.IsValid())
+			// A SubAssembly that does not define this metadata inherits it from its nearest ancestor that does.
+			// ResolveObject rather than TryLoad: ancestors being configured are transient, and tokens are re-evaluated while the UI is open.
+			TSet<const UCineAssembly*> VisitedAssemblies;
+			for (const UCineAssembly* Assembly = InAssembly.Get(); Assembly; Assembly = Cast<UCineAssembly>(Assembly->ParentAssembly.ResolveObject()))
 			{
+				bool bAlreadyVisited = false;
+				VisitedAssemblies.Add(Assembly, &bAlreadyVisited);
+				if (bAlreadyVisited)
+				{
+					break;
+				}
+
 				FString ValueString;
-				if (InAssembly->GetMetadataAsString(InTokenKey, ValueString))
+				if (Assembly->GetMetadataAsString(InTokenKey, ValueString))
 				{
 					// Test if the value string could be an object path, and if it is, return just the filename instead of the full path
 					FSoftObjectPath ObjectPath = FSoftObjectPath(ValueString);
