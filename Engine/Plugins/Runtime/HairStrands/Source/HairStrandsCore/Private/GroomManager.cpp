@@ -1331,6 +1331,11 @@ static void RunHairStrandsDeformation_Guide(
 			if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides)
 			{
 				FScopeLock Lock(InstanceData.Instance->Debug.GroomCacheBuffers->GetCriticalSection());
+				// The frames were validated without the lock: the game thread can reset them since (UGroomComponent::OnUnregister)
+				if (GetHairInstanceCacheType(InstanceData.Instance) != EGroomCacheType::Guides)
+				{
+					continue;
+				}
 				FGroomCacheGroupData* GroomCacheData0 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				FGroomCacheGroupData* GroomCacheData1 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 	
@@ -1726,7 +1731,12 @@ static void RunHairStrandsInterpolation_Strands(
 			if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Strands)
 			{
 				FScopeLock Lock(InstanceData.Instance->Debug.GroomCacheBuffers->GetCriticalSection());
-				
+				// See the guides cache update
+				if (GetHairInstanceCacheType(InstanceData.Instance) != EGroomCacheType::Strands)
+				{
+					continue;
+				}
+
 				FGroomCacheGroupData* GroomCacheData0 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetCurrentFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				FGroomCacheGroupData* GroomCacheData1 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 				const float InterpolationFactor = InstanceData.Instance->Debug.GroomCacheBuffers->GetInterpolationFactor();
