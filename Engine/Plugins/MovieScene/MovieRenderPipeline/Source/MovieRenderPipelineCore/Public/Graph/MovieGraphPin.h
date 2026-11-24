@@ -175,6 +175,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
 	UE_API bool IsTypeCompatibleWith(const UMovieGraphPin* InOtherPin) const;
 
+	/**
+	 * Returns true if this (non-branch) pin has a connection that can provide its value when the graph is flattened: a connection (followed
+	 * through reroute nodes) to a type-compatible pin on a node that isn't disabled. Without one, the node's own property is used instead.
+	 * This doesn't evaluate the graph, so it doesn't look into subgraphs or at how the connected node resolves its own inputs.
+	 */
+	UE_API bool HasEnabledValueConnection() const;
+
 public:
 	// The node that this pin belongs to.
 	UPROPERTY(BlueprintReadOnly, Category = "Properties")

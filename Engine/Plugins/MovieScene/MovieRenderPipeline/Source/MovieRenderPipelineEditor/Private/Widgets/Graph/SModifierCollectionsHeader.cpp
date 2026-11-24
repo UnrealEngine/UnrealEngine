@@ -13,8 +13,38 @@
 
 void SMovieGraphCollectionsHeaderWidget::Construct(const FArguments& InArgs)
 {
-	WeakModifierInterface = InArgs._WeakModifierInterface.Get();
+	const TWeakInterfacePtr<IMovieGraphModifierNodeInterface> WeakModifierInterface = InArgs._WeakModifierInterface.Get();
+	WeakCollectionsOwner = InArgs._CollectionsOwner.IsValid() ? InArgs._CollectionsOwner : TWeakObjectPtr<const UObject>(WeakModifierInterface.GetObject());
 	OnCollectionPicked = InArgs._OnCollectionPicked;
+
+	OnGetCollections = InArgs._OnGetCollections;
+	if (!OnGetCollections.IsBound() && WeakModifierInterface.IsValid())
+	{
+		OnGetCollections.BindLambda([WeakModifierInterface]()
+		{
+			return WeakModifierInterface.IsValid() ? WeakModifierInterface.Get()->GetAllCollections() : TArray<FName>();
+		});
+	}
+
+	OnAddCollection = InArgs._OnAddCollection;
+	if (!OnAddCollection.IsBound() && WeakModifierInterface.IsValid())
+	{
+		OnAddCollection.BindLambda([WeakModifierInterface](const FName InCollectionName)
+		{
+			if (WeakModifierInterface.IsValid())
+			{
+				WeakModifierInterface.Get()->AddCollection(InCollectionName);
+			}
+		});
+	}
+
+	AddCollectionTransactionText = InArgs._AddCollectionTransactionText.IsEmpty()
+		? LOCTEXT("AddCollectionToModifier", "Add Collection to Modifier")
+		: InArgs._AddCollectionTransactionText;
+
+	const FText AddCollectionToolTipText = InArgs._AddCollectionToolTipText.IsEmpty()
+		? LOCTEXT("AddCollectionToModifierTooltip", "Add a collection that will be affected by the configured modifiers.")
+		: InArgs._AddCollectionToolTipText;
 
 	// Generate a (multi-layered) icon for the "Add" menu
 	const TSharedRef<SLayeredImage> AddIcon =
@@ -42,33 +72,33 @@ void SMovieGraphCollectionsHeaderWidget::Construct(const FArguments& InArgs)
 		.Padding(5.f, 0, 0, 0)
 		[
 			SNew(SComboButton)
-			.ToolTipText(LOCTEXT("AddCollectionToModifierTooltip", "Add a collection that will be affected by the configured modifiers."))
+			.ToolTipText(AddCollectionToolTipText)
 			.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
 			.ContentPadding(0)
 			.HasDownArrow(false)
 			.OnGetMenuContent_Lambda([this]()
 			{
-				const UObject* ModifierNode = WeakModifierInterface.GetObject();
+				const UObject* CollectionsOwner = WeakCollectionsOwner.Get();
 				
 				return
 					SNew(SMovieGraphCollectionPicker)
-					.Graph(IsValid(ModifierNode) ? ModifierNode->GetTypedOuter<UMovieGraphConfig>() : nullptr)
+					.Graph(IsValid(CollectionsOwner) ? CollectionsOwner->GetTypedOuter<UMovieGraphConfig>() : nullptr)
 					.OnFilter_Lambda([this](const FName CollectionName)
 					{
-						if (WeakModifierInterface.IsValid())
+						if (OnGetCollections.IsBound())
 						{
-							return !WeakModifierInterface.Get()->GetAllCollections().Contains(CollectionName);
+							return !OnGetCollections.Execute().Contains(CollectionName);
 						}
 
 						return false;
 					})
 					.OnCollectionPicked_Lambda([this](const FName PickedCollectionName)
 					{
-						if (WeakModifierInterface.IsValid())
+						if (OnAddCollection.IsBound())
 						{
-							const FScopedTransaction Transaction(LOCTEXT("AddCollectionToModifier", "Add Collection to Modifier"));
+							const FScopedTransaction Transaction(AddCollectionTransactionText);
 							
-							WeakModifierInterface.Get()->AddCollection(PickedCollectionName);
+							OnAddCollection.Execute(PickedCollectionName);
 
 							if (OnCollectionPicked.IsBound())
 							{

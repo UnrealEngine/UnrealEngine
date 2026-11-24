@@ -3,6 +3,7 @@
 #include "MovieGraphAssetToolkit.h"
 
 #include "Customizations/Graph/MovieGraphApplyCVarPresetNodeCustomization.h"
+#include "Customizations/Graph/MovieGraphCameraSettingNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphCollectionsCustomization.h"
 #include "Customizations/Graph/MovieGraphExecuteScriptNodeCustomization.h"
 #include "Customizations/Graph/MovieGraphLightModifierCustomization.h"
@@ -27,6 +28,7 @@
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphNamedResolution.h"
 #include "Graph/Nodes/MovieGraphApplyCVarPresetNode.h"
+#include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
 #include "Graph/Nodes/MovieGraphExecuteScriptNode.h"
 #include "Graph/Nodes/MovieGraphLightModifierNode.h"
@@ -558,6 +560,10 @@ TSharedRef<SDockTab> FMovieGraphAssetToolkit::SpawnTab_RenderGraphDetails(const 
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
 		UMovieGraphPathTracerRenderPassNode::StaticClass(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphPathTracedRendererNodeCustomization::MakeInstance));
+
+	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
+		UMovieGraphCameraSettingNode::StaticClass(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FMovieGraphCameraSettingNodeCustomization::MakeInstance));
 
 	SelectedGraphObjectsDetailsWidget->RegisterInstancedCustomPropertyLayout(
 		UMovieGraphExecuteScriptNode::StaticClass(),

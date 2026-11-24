@@ -11,44 +11,79 @@ void SMovieGraphModifierCollectionsList::Construct(const FArguments& InArgs)
 {
 	WeakModifierInterface = InArgs._WeakModifierInterface.Get();
 	
+	OnGetCollections = InArgs._OnGetCollections;
+	if (!OnGetCollections.IsBound())
+	{
+		OnGetCollections.BindLambda([this]()
+		{
+			return WeakModifierInterface.IsValid() ? WeakModifierInterface.Get()->GetAllCollections() : TArray<FName>();
+		});
+	}
+
+	OnRemoveCollection = InArgs._OnRemoveCollection;
+	if (!OnRemoveCollection.IsBound())
+	{
+		OnRemoveCollection.BindLambda([this](const FName InCollectionName)
+		{
+			if (WeakModifierInterface.IsValid())
+			{
+				WeakModifierInterface.Get()->RemoveCollection(InCollectionName);
+			}
+		});
+	}
+
+	OnGetCollectionEnabled = InArgs._OnGetCollectionEnabled;
+	OnSetCollectionEnabled = InArgs._OnSetCollectionEnabled;
+	if (!OnGetCollectionEnabled.IsBound() && WeakModifierInterface.IsValid())
+	{
+		OnGetCollectionEnabled.BindLambda([this](const FName InCollectionName)
+		{
+			return WeakModifierInterface.IsValid() ? WeakModifierInterface.Get()->IsCollectionEnabled(InCollectionName) : true;
+		});
+
+		OnSetCollectionEnabled.BindLambda([this](const FName InCollectionName, const bool bNewEnableState)
+		{
+			if (WeakModifierInterface.IsValid())
+			{
+				WeakModifierInterface.Get()->SetCollectionEnabled(InCollectionName, bNewEnableState);
+			}
+		});
+	}
+
+	const FText RemoveCollectionsTransactionText = InArgs._RemoveCollectionsTransactionText.IsEmpty()
+		? LOCTEXT("RemoveCollectionsFromModifier", "Remove Collections from Modifier")
+		: InArgs._RemoveCollectionsTransactionText;
+
 	ChildSlot
 	[
 		SAssignNew(CollectionsList, SMovieGraphSimpleList<FName>)
         .DataSource(&ListDataSource)
         .DataType(FText::FromString("Collection"))
         .DataTypePlural(FText::FromString("Collections"))
-        .OnDelete_Lambda([this](const TArray<FName> DeletedCollectionNames)
+        .OnDelete_Lambda([this, RemoveCollectionsTransactionText](const TArray<FName> DeletedCollectionNames)
         {
-        	if (WeakModifierInterface.IsValid())
-        	{
-        		const FScopedTransaction Transaction(LOCTEXT("RemoveCollectionsFromModifier", "Remove Collections from Modifier"));
+        	const FScopedTransaction Transaction(RemoveCollectionsTransactionText);
 
-        		for (const FName& DeletedCollectionName : DeletedCollectionNames)
-        		{
-        			WeakModifierInterface.Get()->RemoveCollection(DeletedCollectionName);
-        		}
-        		
-        		Refresh();
+        	for (const FName& DeletedCollectionName : DeletedCollectionNames)
+        	{
+        		OnRemoveCollection.ExecuteIfBound(DeletedCollectionName);
         	}
+
+        	Refresh();
         })
         .OnGetRowText_Static(&GetCollectionRowText)
-        .ShowEnableDisable(true)
+        .ShowEnableDisable(OnGetCollectionEnabled.IsBound())
         .OnGetRowEnableState_Lambda([this](FName InCollectionName)
         {
-        	if (WeakModifierInterface.IsValid())
-        	{
-        		return WeakModifierInterface.Get()->IsCollectionEnabled(InCollectionName);
-        	}
-
-        	return true;
+        	return OnGetCollectionEnabled.IsBound() ? OnGetCollectionEnabled.Execute(InCollectionName) : true;
         })
         .OnSetRowEnableState_Lambda([this](FName InCollectionName, bool bNewEnableState)
         {
-        	if (WeakModifierInterface.IsValid())
+        	if (OnSetCollectionEnabled.IsBound())
         	{
         		const FScopedTransaction Transaction(LOCTEXT("ChangeCollectionEnableState", "Change Collection Enable State"));
-        		
-        		WeakModifierInterface.Get()->SetCollectionEnabled(InCollectionName, bNewEnableState);
+
+        		OnSetCollectionEnabled.Execute(InCollectionName, bNewEnableState);
         	}
         })
         .OnRefreshDataSourceRequested(this, &SMovieGraphModifierCollectionsList::RefreshListDataSource)
@@ -68,6 +103,17 @@ void SMovieGraphModifierCollectionsList::Refresh()
 	}
 }
 
+void SMovieGraphModifierCollectionsList::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	// The collections can also be changed outside of this widget (eg, by a script), so refresh when the list no longer matches them.
+	if (OnGetCollections.IsBound() && (OnGetCollections.Execute() != ListDataSource))
+	{
+		Refresh();
+	}
+}
+
 FText SMovieGraphModifierCollectionsList::GetCollectionRowText(const FName CollectionName)
 {
 	return FText::FromName(CollectionName);
@@ -75,10 +121,7 @@ FText SMovieGraphModifierCollectionsList::GetCollectionRowText(const FName Colle
 
 void SMovieGraphModifierCollectionsList::RefreshListDataSource()
 {
-	if (WeakModifierInterface.IsValid())
-	{
-		ListDataSource = WeakModifierInterface.Get()->GetAllCollections();
-	}
+	ListDataSource = OnGetCollections.IsBound() ? OnGetCollections.Execute() : TArray<FName>();
 }
 
 #undef LOCTEXT_NAMESPACE

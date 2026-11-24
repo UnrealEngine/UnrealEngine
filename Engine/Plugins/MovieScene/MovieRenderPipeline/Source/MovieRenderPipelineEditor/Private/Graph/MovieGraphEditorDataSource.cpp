@@ -28,8 +28,10 @@
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphDataTypes.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphLinearTimeStep.h"
 #include "Graph/MovieGraphPipeline.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "Graph/MovieGraphRenderLayerSubsystem.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphCollectionNode.h"
@@ -802,9 +804,10 @@ bool UMovieGraphEditorDataSource::ValidateEvaluatedConfig(const UMovieGraphEvalu
 	if (Settings.bUseFixedCamera)
 	{
 		const UMovieGraphCameraSettingNode* Camera = InConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName);
-		if (Camera->bRenderAllCameras)
+		if (Camera->RenderCameraMethod != EMovieGraphRenderCameraMethod::Default)
 		{
-			OutError = LOCTEXT("FixedCameraConflict", "Render All Cameras conflicts with Quick Render's fixed viewport/selected camera mode. Disable Render All Cameras or select Current Sequence.");
+			OutError = FText::Format(LOCTEXT("FixedCameraConflict", "A Render Camera Method of {0} conflicts with Quick Render's fixed viewport/selected camera mode. Set Render Camera Method to Default or select Current Sequence."),
+				StaticEnum<EMovieGraphRenderCameraMethod>()->GetDisplayNameTextByValue(static_cast<int64>(Camera->RenderCameraMethod)));
 			return false;
 		}
 	}
@@ -1277,8 +1280,33 @@ void UMovieGraphEditorDataSource::AddStreamingViews(UMoviePipelineExecutorShot* 
 	TArray<UE::MovieGraph::FMinimalCameraInfo> Cameras;
 	int32 MissingCameraIndex = INDEX_NONE;
 
-	// An unresolved camera is reported, and the render stopped, when the renderer asks for it.
-	ResolveCameraInformation(InShot, CameraSetting && CameraSetting->bRenderAllCameras, Cameras, MissingCameraIndex);
+	// A default camera source's cameras are rendered instead of the sequence's cameras.
+	const UMovieGraphDefaultRenderer* Renderer = Cast<UMovieGraphDefaultRenderer>(GetOwningGraph()->GetRendererInstance());
+	if (const TSharedPtr<const FMovieGraphRenderCameraSource> DefaultCameraSource = Renderer ? Renderer->GetDefaultCameraSource() : nullptr)
+	{
+		for (int32 CameraIndex = 0; CameraIndex < DefaultCameraSource->GetNumCameras(); ++CameraIndex)
+		{
+			// A camera component's view is fetched with no elapsed time, so that only the renderer's fetch advances the camera's focus
+			// smoothing.
+			FMinimalViewInfo ViewInfo;
+			UCameraComponent* CameraComponent = nullptr;
+			if (DefaultCameraSource->GetCameraComponent(CameraIndex, CameraComponent))
+			{
+				CameraComponent->GetCameraView(0.f, ViewInfo);
+				Cameras.AddDefaulted_GetRef().ViewInfo = ViewInfo;
+			}
+			else if (DefaultCameraSource->GetCameraViewInfo(CameraIndex, ViewInfo))
+			{
+				Cameras.AddDefaulted_GetRef().ViewInfo = ViewInfo;
+			}
+		}
+	}
+	else
+	{
+		// An unresolved camera is reported, and the render stopped, when the renderer asks for it.
+		ResolveCameraInformation(InShot, CameraSetting && CameraSetting->UsesSidecarCameras(), Cameras, MissingCameraIndex);
+	}
+
 	const float ScreenSize = static_cast<float>(UMovieGraphBlueprintLibrary::GetOverscannedResolution(Config).X);
 	for (const UE::MovieGraph::FMinimalCameraInfo& Camera : Cameras)
 	{

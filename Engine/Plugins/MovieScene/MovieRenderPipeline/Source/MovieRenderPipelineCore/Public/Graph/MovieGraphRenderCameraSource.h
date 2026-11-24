@@ -7,6 +7,7 @@
 
 class FReferenceCollector;
 class AActor;
+class UCameraComponent;
 class UMovieGraphPipeline;
 struct FMovieGraphTimeStepData;
 
@@ -60,6 +61,15 @@ struct FMovieGraphRenderCameraSource
 	 * @return               True if the source handled this query; false to fall back to the player controller's view target.
 	 */
 	virtual bool GetCameraViewActor(const int32 InCameraIndex, AActor*& OutCameraActor) const { return false; }
+
+	/**
+	 * Returns the camera component that provides the view for the specified camera index, for sources whose cameras are camera components.
+	 *
+	 * @param InCameraIndex      (in)  Index in range [0, NumCameras).
+	 * @param OutCameraComponent (out) Receives the camera component. Never null if this returns true.
+	 * @return                   True if resolved; false to fall back to the view actor's camera component.
+	 */
+	virtual bool GetCameraComponent(const int32 InCameraIndex, UCameraComponent*& OutCameraComponent) const { return false; }
 
 	/**
 	 * Gets the overscan value for the specified camera.

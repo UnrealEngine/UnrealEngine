@@ -8,7 +8,6 @@
 #include "MoviePipelineQueue.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "Graph/MovieGraphPipeline.h"
-#include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphImagePassBaseNode.h"
 
 #if WITH_EDITOR
@@ -138,11 +137,7 @@ namespace UE::MovieGraph
 			AccumulatorPin->FetchFinalPixelDataLinearColor(OutputLayers);
 
 			// If there are multiple cameras being rendered, layer names should include the camera name
-			bool bIsMultiCam = false;
-			{
-				const UMovieGraphCameraSettingNode* CameraNode = SampleStatePayload->TraversalContext.Time.EvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName);
-				bIsMultiCam = (CameraNode && CameraNode->bRenderAllCameras) && (SampleStatePayload->TraversalContext.Shot->SidecarCameras.Num() > 1);
-			}
+			const bool bIsMultiCam = ObjectIdArgs->bIsMultiCamera;
 
 			// Add in the object ID metadata. This cannot be done in the node's GetFormatResolveArgs() because the manifest is only known after render-time,
 			// and the manifest data is destroyed during node teardown (and teardown occurs before the metadata is finalized and the file written to disk)
@@ -301,6 +296,7 @@ TSharedRef<MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphObjectIdPas
 	// which is mutated on the game thread.
 	AccumulationArgs->JsonManifestCachedOutput = AccelerationData->JsonManifestCachedOutput;
 	AccumulationArgs->RenderPassNode = LayerData.RenderPassNode;
+	AccumulationArgs->bIsMultiCamera = LayerData.NumCameras > 1;
 
 	return AccumulationArgs;
 }

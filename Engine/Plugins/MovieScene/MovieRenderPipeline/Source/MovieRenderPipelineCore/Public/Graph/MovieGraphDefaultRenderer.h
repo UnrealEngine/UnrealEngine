@@ -55,6 +55,7 @@ namespace UE::MovieGraph::DefaultRenderer
 	{
 		FCameraInfo()
 			: ViewActor(nullptr)
+			, CameraComponent(nullptr)
 			, bAllowCameraAspectRatio(true)
 			, DoFSensorScale(1.0f)
 			, ProjectionMatrixJitterAmount(FVector2D::ZeroVector)
@@ -66,6 +67,9 @@ namespace UE::MovieGraph::DefaultRenderer
 
 		/** The actor that is considered the "owner" of the view. Used by the renderer to respect bOnlyOwnerSee/bOwnerNoSee flags. */
 		class AActor* ViewActor;
+
+		/** The camera component that provides the view, if a camera source provides it (see FMovieGraphRenderCameraSource::GetCameraComponent()), else null. */
+		class UCameraComponent* CameraComponent;
 
 		/** The name to use for the {camera_name} token. Filled out by the renderer where possible. */
 		FString CameraName;
@@ -84,7 +88,7 @@ namespace UE::MovieGraph::DefaultRenderer
 		FVector2D ProjectionMatrixJitterAmount;
 
 		// If true, we use the Post Process data from the Camera Manager, instead of deriving it from the camera location. This should be
-		// false when rendering multiple cameras.
+		// false when rendering multiple cameras (a Render Camera Method of All Cameras or Collection).
 		bool bUseCameraManagerPostProcess;
 
 	};
@@ -324,9 +328,10 @@ public:
 	/**
 	 * Fetches information for the given camera index.
 	 * First, if InCameraSource is provided with a non-negative camera index, its information is used.
-	 * Otherwise, it is resolved against default sequence camera or the shot's sidecar camera data.
+	 * Otherwise, it is resolved against the default camera source (see GetDefaultCameraSource()) if there is one, or else
+	 * against default sequence camera or the shot's sidecar camera data.
 	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
-	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar, default source or custom source).
 	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
 	 *                       resolved, falls back to the default sequence camera.
 	 */
@@ -337,11 +342,18 @@ public:
 	/**
 	 * Gets the overscan value for the specified camera.
 	 * @param InCameraIndex  Pass INDEX_NONE when using default sequence camera.
-	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar or custom source).
+	 *                       Pass [0..N) for multi-camera rendering (shot's sidecar, default source or custom source).
 	 * @param InCameraSource Optional camera source. If provided but the camera index cannot be
 	 *                       resolved, falls back to the default sequence camera.
 	 */
 	UE_API float GetCameraOverscan(int32 InCameraIndex, const FMovieGraphRenderCameraSource* InCameraSource = nullptr);
+
+	/**
+	 * Gets the camera source whose cameras are rendered instead of the sequence's cameras for the current shot (eg, the cameras matched by
+	 * the Camera Settings node's collections), by the render passes whose node doesn't provide a camera source of its own. Camera indices
+	 * [0..N) are then indices into this source, rather than the shot's sidecar cameras. Null if the sequence's cameras are rendered.
+	 */
+	UE_API TSharedPtr<const FMovieGraphRenderCameraSource> GetDefaultCameraSource() const;
 
 	/** Outputs a warning message regarding animated overscan to the MRQ log if one has not already been output  */
 	UE_DEPRECATED(5.6, "WarnAboutAnimatedOverscan is no longer used; animated overscan is supported in 5.6")
@@ -376,7 +388,8 @@ protected:
 	
 	/** 
 	* Gets the camera locations for the current frame to inform the grass system of where streaming is required. If bIncludeSidecar is false, only the primary camera location is considered,
-	* otherwise it'll provide all the camera locations for multi-camera streaming (which can increase resource requirements).
+	* otherwise it'll provide all the camera locations for multi-camera streaming (which can increase resource requirements). The cameras of a default
+	* camera source (see GetDefaultCameraSource()) are used instead of the sequence's cameras.
 	*/
 	UE_API void GetCameraLocationsForFrame(TArray<FVector>& OutLocations, UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar = false) const;
 	UE_API void FlushAsyncEngineSystems(const TObjectPtr<UMovieGraphEvaluatedConfig>& InConfig) const;
@@ -437,6 +450,12 @@ protected:
 
 	/** Indicates if the user has already been warned about animate overscan if it is detected so that logs aren't flooded with warning messages */
 	bool bHasWarnedAboutAnimatedOverscan = false;
+
+	/**
+	 * The camera source whose cameras are rendered instead of the sequence's cameras for the current shot (set up in
+	 * SetupRenderingPipelineForShot). Null if the sequence's cameras are rendered.
+	 */
+	TSharedPtr<FMovieGraphRenderCameraSource> DefaultCameraSource;
 };
 
 #undef UE_API

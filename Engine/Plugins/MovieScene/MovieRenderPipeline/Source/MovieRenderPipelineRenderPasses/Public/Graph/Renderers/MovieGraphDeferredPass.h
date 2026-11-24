@@ -38,6 +38,10 @@ namespace UE::MovieGraph::Rendering
 		{
 			float OverscanFraction = 0.f;
 			float CameraAspectRatio = 0.f;
+			/**
+			 * True when rendering a sidecar camera (a Render Camera Method of All Cameras), a camera from collections (a Render Camera Method
+			 * of Collection), or a camera from a custom camera source.
+			 */
 			bool bRenderAllCameras = false;
 			DefaultRenderer::FCameraInfo CameraInfo;
 			FIntPoint BackbufferResolution;

@@ -452,13 +452,13 @@ void FMovieGraphDeferredPanoramicPass::Render(const FMovieGraphTraversalContext&
 	}
 
 	// The outer rendering system takes care of allocating one of these per camera rendered,
-	// but we need to know if we're rendering all cameras to pick up the correct post-process settings.
+	// but we need to know if we're rendering sidecar cameras to pick up the correct post-process settings.
 	const bool bIncludeCDOs = false;
 	bool bRenderAllCameras = false;
 	const UMovieGraphCameraSettingNode* CameraNode = InTimeData.EvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(LayerData.BranchName, bIncludeCDOs);
 	if (CameraNode)
 	{
-		bRenderAllCameras = CameraNode->bRenderAllCameras;
+		bRenderAllCameras = CameraNode->UsesSidecarCameras();
 	}
 
 	// We can only write rendered frames to disk right now (warm-up/cool-down indexes aren't propagated so files overwrite each other).

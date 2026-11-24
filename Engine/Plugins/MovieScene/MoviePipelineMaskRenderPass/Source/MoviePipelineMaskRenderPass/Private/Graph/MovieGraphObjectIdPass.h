@@ -22,6 +22,9 @@ struct FMovieGraphObjectIdMaskSampleAccumulationArgs : UE::MovieGraph::Rendering
 
 	/** The node that is using this accumulator. */
 	TWeakObjectPtr<UMovieGraphRenderPassNode> RenderPassNode;
+
+	/** True if more than one camera is rendered for this pass, in which case layer names include the camera name (matching the setup). */
+	bool bIsMultiCamera = false;
 };
 
 /** The pass type that is capable of generating Object ID (Cryptomatte) data. */

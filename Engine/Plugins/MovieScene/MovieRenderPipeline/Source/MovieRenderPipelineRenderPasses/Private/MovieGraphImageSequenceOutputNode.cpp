@@ -3,6 +3,7 @@
 #include "MovieGraphImageSequenceOutputNode.h"
 
 #include "Graph/Nodes/MovieGraphBurnInNode.h"
+#include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphRenderLayerNode.h"
 #include "Graph/MovieGraphDataTypes.h"
@@ -954,6 +955,20 @@ void UMovieGraphImageSequenceOutputNode_MultiLayerEXR::OnReceiveImageDataImpl(UM
 				int32 NumCameras = CurrentShot->SidecarCameras.Num();
 
 				UE::MovieGraph::FMovieGraphRenderDataValidationInfo ValidationInfo = InRawFrameData->GetValidationInfo(RenderID, /*bInDiscardCompositedRenders*/ false);
+
+				// With a Render Camera Method of Collection, the cameras that are rendered come from the collections, and the shot's sidecar
+				// cameras aren't rendered, so the cameras that are rendered on this branch are counted instead.
+				const UMovieGraphCameraSettingNode* CameraSettingNode = InRawFrameData->EvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName);
+				if (CameraSettingNode && (CameraSettingNode->RenderCameraMethod == EMovieGraphRenderCameraMethod::Collection))
+				{
+					NumCameras = ValidationInfo.ActiveCameraCount;
+				}
+				else
+				{
+					// More cameras than the shot's sidecar cameras can be rendered (eg, by a camera source).
+					NumCameras = FMath::Max(NumCameras, ValidationInfo.ActiveCameraCount);
+				}
+
 				TArray<FString> Tokens;
 
 				if (ValidationInfo.BranchCount > 1)

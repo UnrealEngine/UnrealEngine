@@ -2,8 +2,10 @@
 
 #include "Graph/MovieGraphBlueprintLibrary.h"
 
+#include "Graph/MovieGraphDefaultRenderer.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphProjectSettings.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "Graph/Nodes/MovieGraphCommandLineEncoderNode.h"
 #include "Graph/Nodes/MovieGraphFileOutputNode.h"
@@ -20,6 +22,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/Paths.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSequence.h"
 #include "NamingTokensEngineSubsystem.h"
 #include "UObject/Stack.h"
@@ -1093,7 +1096,28 @@ float UMovieGraphBlueprintLibrary::GetCurrentAperture(const UMovieGraphPipeline*
 
 UCineCameraComponent* UMovieGraphBlueprintLibrary::GetCurrentCineCamera(const UMovieGraphPipeline* InMovieGraphPipeline, int32 InCameraIndex)
 {
-	if (InCameraIndex == INDEX_NONE)
+	if (!InMovieGraphPipeline)
+	{
+		return nullptr;
+	}
+
+	const UMovieGraphDefaultRenderer* Renderer = Cast<UMovieGraphDefaultRenderer>(InMovieGraphPipeline->GetRendererInstance());
+	if (const TSharedPtr<const FMovieGraphRenderCameraSource> CameraSource = Renderer ? Renderer->GetDefaultCameraSource() : nullptr)
+	{
+		// The camera index is into the renderer's default camera source (not the shot's sidecar cameras). Without an index, the source's
+		// first camera is used, since the Camera Cut camera isn't necessarily one of the cameras that are rendered.
+		const int32 SourceCameraIndex = FMath::Max(InCameraIndex, 0);
+		UCameraComponent* CameraComponent = nullptr;
+		if (!CameraSource->GetCameraComponent(SourceCameraIndex, CameraComponent))
+		{
+			AActor* ViewActor = nullptr;
+			CameraSource->GetCameraViewActor(SourceCameraIndex, ViewActor);
+			CameraComponent = ViewActor ? MovieSceneHelpers::CameraComponentFromActor(ViewActor) : nullptr;
+		}
+
+		return Cast<UCineCameraComponent>(CameraComponent);
+	}
+	else if (InCameraIndex == INDEX_NONE)
 	{
 		if (UCineCameraComponent* CineCameraComponent = UMoviePipelineBlueprintLibrary::Utility_GetCurrentCineCamera(InMovieGraphPipeline->GetWorld()))
 		{

@@ -200,9 +200,9 @@ bool FMovieGraphEditorWorldValidationTest::RunTest(const FString& Parameters)
 	FMovieGraphEditorRenderSettings CaptureSettings;
 	DataSource->Configure(CaptureSettings);
 	UMovieGraphCameraSettingNode* Camera = UE::MovieGraph::Private::Tests::MakeViewportTestGraph<UMovieGraphCameraSettingNode>(Graph);
-	Camera->bOverride_bRenderAllCameras = true;
-	Camera->bRenderAllCameras = true;
-	TestFalse(TEXT("Fixed camera and Render All Cameras conflict"), DataSource->ValidateEvaluatedConfig(UE::MovieGraph::Private::Tests::EvaluateViewportTestGraph(Graph), Error));
+	Camera->bOverride_RenderCameraMethod = true;
+	Camera->RenderCameraMethod = EMovieGraphRenderCameraMethod::AllCameras;
+	TestFalse(TEXT("Fixed camera and a Render Camera Method of All Cameras conflict"), DataSource->ValidateEvaluatedConfig(UE::MovieGraph::Private::Tests::EvaluateViewportTestGraph(Graph), Error));
 	CaptureSettings.bUseFixedCamera = false;
 	DataSource->Configure(CaptureSettings);
 	TestTrue(TEXT("Sequence camera mode supports sidecars"), DataSource->ValidateEvaluatedConfig(UE::MovieGraph::Private::Tests::EvaluateViewportTestGraph(Graph), Error));

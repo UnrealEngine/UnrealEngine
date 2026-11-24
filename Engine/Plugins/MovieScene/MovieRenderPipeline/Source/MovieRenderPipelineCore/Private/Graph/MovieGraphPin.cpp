@@ -191,6 +191,52 @@ bool UMovieGraphPin::IsConnected() const
 	return false;
 }
 
+bool UMovieGraphPin::HasEnabledValueConnection() const
+{
+	if (Properties.bIsBranch)
+	{
+		return false;
+	}
+
+	// Reroute nodes are followed here (and not by the edges), because they can be connected in a cycle.
+	TArray<const UMovieGraphPin*> PinsToFollow = { this };
+	TSet<const UMovieGraphPin*> FollowedPins;
+	while (!PinsToFollow.IsEmpty())
+	{
+		const UMovieGraphPin* Pin = PinsToFollow.Pop(EAllowShrinking::No);
+
+		bool bWasAlreadyFollowed = false;
+		FollowedPins.Add(Pin, &bWasAlreadyFollowed);
+		if (bWasAlreadyFollowed)
+		{
+			continue;
+		}
+
+		for (UMovieGraphEdge* Edge : Pin->Edges)
+		{
+			const UMovieGraphPin* OtherPin = (Edge && Edge->IsValid()) ? Edge->GetOtherPin(Pin) : nullptr;
+			if (!OtherPin || !OtherPin->Node)
+			{
+				continue;
+			}
+
+			if (const UMovieGraphRerouteNode* RerouteNode = Cast<UMovieGraphRerouteNode>(OtherPin->Node))
+			{
+				if (const UMovieGraphPin* PassThroughPin = RerouteNode->GetPassThroughPin(OtherPin))
+				{
+					PinsToFollow.Add(PassThroughPin);
+				}
+			}
+			else if (!OtherPin->Node->IsDisabled() && IsTypeCompatibleWith(OtherPin))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 bool UMovieGraphPin::IsInputPin() const
 {
 	check(Node);

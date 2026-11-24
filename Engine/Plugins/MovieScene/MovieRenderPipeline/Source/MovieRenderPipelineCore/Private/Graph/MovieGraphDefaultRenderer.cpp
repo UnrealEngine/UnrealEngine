@@ -5,6 +5,7 @@
 #include "DumpGPU.h"
 #include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Graph/MovieGraphCollectionCameraSource.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphUtils.h"
@@ -97,7 +98,30 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 	// the appropriate camera later.
 	UMovieGraphCameraSettingNode* CameraNode = EvaluatedConfig->GetSettingForBranch<UMovieGraphCameraSettingNode>(UMovieGraphNode::GlobalsPinName);
 	TArray<int32> CameraIndexes;
-	if (CameraNode->bRenderAllCameras)
+	DefaultCameraSource.Reset();
+	if (CameraNode->RenderCameraMethod == EMovieGraphRenderCameraMethod::Collection)
+	{
+		// The cameras in the world (not only the sequence's cameras) that are in the node's collections are rendered. The collections are checked
+		// here, with the shot's own evaluated graph, and which cameras they match depends on the world, so it's only known now.
+		FText CollectionError;
+		DefaultCameraSource = UE::MovieGraph::Private::FCollectionCameraSource::Create(GetOwningGraph(), InShot, EvaluatedConfig, CollectionError);
+		if (DefaultCameraSource)
+		{
+			for (int32 Index = 0; Index < DefaultCameraSource->GetNumCameras(); ++Index)
+			{
+				CameraIndexes.Add(Index);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogMovieRenderPipeline, Error, "%ls", *CollectionError.ToString());
+			GetOwningGraph()->RequestShutdown(true);
+
+			// Keeps the rendering pipeline consistent (with the Camera Cut camera) until the shutdown takes effect.
+			CameraIndexes.Add(-1);
+		}
+	}
+	else if (CameraNode->UsesSidecarCameras())
 	{
 		// When using sidecar cameras, the primary one is included as one of them.
 		const TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(InShot, true);
@@ -212,7 +236,7 @@ void UMovieGraphDefaultRenderer::SetupRenderingPipelineForShot(UMoviePipelineExe
 					LayerData.RenderPassNode = RenderNode;
 
 					// With a custom camera source the loop index is used directly (provider space, 0..N-1).
-					// Without one, CameraIndexes translates the loop index to -1 (primary) or 0..N-1 (sidecar).
+					// Without one, CameraIndexes translates the loop index to -1 (primary) or 0..N-1 (sidecar, or the default camera source).
 					LayerData.CameraIndex = RenderCameraSource ? CameraIndex : CameraIndexes[CameraIndex];
 					LayerData.NumCameras = NumCameras;
 				
@@ -288,6 +312,8 @@ void UMovieGraphDefaultRenderer::TeardownRenderingPipelineForShot(UMoviePipeline
 		PooledAccumulators.Reset();
 		PooledSurfaceQueues.Reset();
 	}
+
+	DefaultCameraSource.Reset();
 }
 
 void UMovieGraphDefaultRenderer::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
@@ -299,6 +325,11 @@ void UMovieGraphDefaultRenderer::AddReferencedObjects(UObject* InThis, FReferenc
 	for (TPair<UE::MovieGraph::DefaultRenderer::FMovieGraphImagePreviewDataPoolParams, TObjectPtr<UTextureRenderTarget2D>>& KVP : This->PooledViewRenderTargets)
 	{
 		Collector.AddStableReference(&KVP.Value);
+	}
+
+	if (This->DefaultCameraSource)
+	{
+		This->DefaultCameraSource->AddReferencedObjects(Collector);
 	}
 }
 
@@ -464,6 +495,11 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 
 	// Collect all camera sources
 	TArray<TSharedRef<FMovieGraphRenderCameraSource>> AllCameraSources;
+	if (DefaultCameraSource)
+	{
+		AllCameraSources.Add(DefaultCameraSource.ToSharedRef());
+	}
+
 	for (const TObjectPtr<UMovieGraphRenderPassNode>& RenderPass : RenderPassesInUse)
 	{
 		RenderPass->GatherRenderCameraSources(AllCameraSources);
@@ -614,7 +650,7 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 			UMoviePipelineExecutorShot* CurrentShot = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()];
 
 			TArray<FVector> CameraLocations;
-			GetCameraLocationsForFrame(CameraLocations, CurrentShot, CameraSettingNode->bRenderAllCameras);
+			GetCameraLocationsForFrame(CameraLocations, CurrentShot, CameraSettingNode->UsesSidecarCameras());
 
 			LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = bFlushGrass, .bForceSync = bInForceSync, .OptionalCameraLocations = MoveTemp(CameraLocations) });
 		}
@@ -623,8 +659,13 @@ void UMovieGraphDefaultRenderer::FlushAsyncEngineSystems(const TObjectPtr<UMovie
 
 void UMovieGraphDefaultRenderer::GetCameraLocationsForFrame(TArray<FVector>& OutLocations, UMoviePipelineExecutorShot* InShot, bool bIncludeSidecar) const
 {
-	// Collect custom camera sources from all active render pass nodes.
+	// Collect the default camera source and the custom camera sources from all active render pass nodes.
 	TArray<TSharedRef<FMovieGraphRenderCameraSource>> AllCameraSources;
+	if (DefaultCameraSource)
+	{
+		AllCameraSources.Add(DefaultCameraSource.ToSharedRef());
+	}
+
 	for (const TObjectPtr<UMovieGraphRenderPassNode>& NodeIt : RenderPassesInUse)
 	{
 		if (NodeIt)
@@ -647,6 +688,12 @@ void UMovieGraphDefaultRenderer::GetCameraLocationsForFrame(TArray<FVector>& Out
 		}
 	}
 
+	// A default camera source's cameras are rendered instead of the sequence's cameras.
+	if (DefaultCameraSource)
+	{
+		return;
+	}
+
 	// Always include default sequence cameras (active game camera and optionally sidecar cameras).
 	TArray<UE::MovieGraph::FMinimalCameraInfo> MinimalCameraInfos = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(InShot, bIncludeSidecar);
 	for (const UE::MovieGraph::FMinimalCameraInfo& MinimalCameraInfo : MinimalCameraInfos)
@@ -659,6 +706,11 @@ void UMovieGraphDefaultRenderer::GetCameraLocationsForFrame(TArray<FVector>& Out
 
 		OutLocations.Add(MinimalCameraInfo.ViewInfo.Location);
 	}
+}
+
+TSharedPtr<const FMovieGraphRenderCameraSource> UMovieGraphDefaultRenderer::GetDefaultCameraSource() const
+{
+	return DefaultCameraSource;
 }
 
 void UMovieGraphDefaultRenderer::AddOutstandingRenderTask_AnyThread(UE::Tasks::FTask InTask)
@@ -731,18 +783,23 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 {
 	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo;
 
-	// When a custom camera source is active, query it directly instead of the default sequence cameras.
-	if (InRenderCameraSource && InCameraIndex >= 0)
+	// Without a custom camera source, the default camera source (if any) provides the cameras.
+	const bool bIsDefaultCameraSource = !InRenderCameraSource;
+	const FMovieGraphRenderCameraSource* CameraSource = bIsDefaultCameraSource ? DefaultCameraSource.Get() : InRenderCameraSource;
+
+	// When a camera source is active, query it directly instead of the default sequence cameras.
+	if (CameraSource && InCameraIndex >= 0)
 	{
 		FMinimalViewInfo ViewInfo;
-		if (InRenderCameraSource->GetCameraViewInfo(InCameraIndex, ViewInfo))
+		if (CameraSource->GetCameraViewInfo(InCameraIndex, ViewInfo))
 		{
 			CameraInfo.ViewInfo = ViewInfo;
 
 			// GetCameraViewActor() and GetCameraName() are optional — the source may defer
 			// either to the default sequence camera by returning false.
-			const bool bHasCameraViewActor = InRenderCameraSource->GetCameraViewActor(InCameraIndex, CameraInfo.ViewActor);
-			const bool bHasCameraName = InRenderCameraSource->GetCameraName(InCameraIndex, CameraInfo.CameraName);
+			const bool bHasCameraViewActor = CameraSource->GetCameraViewActor(InCameraIndex, CameraInfo.ViewActor);
+			const bool bHasCameraName = CameraSource->GetCameraName(InCameraIndex, CameraInfo.CameraName);
+			CameraSource->GetCameraComponent(InCameraIndex, CameraInfo.CameraComponent);
 			if (!bHasCameraViewActor || !bHasCameraName)
 			{
 				const UE::MovieGraph::DefaultRenderer::FCameraInfo DefaultCameraInfo = GetCameraInfoImpl(INDEX_NONE);
@@ -756,6 +813,17 @@ UE::MovieGraph::DefaultRenderer::FCameraInfo UMovieGraphDefaultRenderer::GetCame
 				}
 			}
 
+			// The player camera manager only tracks the sequence's camera, so a camera source's cameras use their own post-process settings.
+			CameraInfo.bUseCameraManagerPostProcess = false;
+
+			return CameraInfo;
+		}
+
+		// The default source's cameras are rendered instead of the sequence's cameras, so there is no sequence camera to fall back to.
+		if (bIsDefaultCameraSource)
+		{
+			CameraSource->GetCameraName(InCameraIndex, CameraInfo.CameraName);
+			CameraInfo.bUseCameraManagerPostProcess = false;
 			return CameraInfo;
 		}
 

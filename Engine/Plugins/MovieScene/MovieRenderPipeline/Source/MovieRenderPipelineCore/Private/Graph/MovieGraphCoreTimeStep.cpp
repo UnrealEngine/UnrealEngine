@@ -4,6 +4,8 @@
 
 #include "Graph/MovieGraphPipeline.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
+#include "Graph/MovieGraphDefaultRenderer.h"
+#include "Graph/MovieGraphRenderCameraSource.h"
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "MoviePipelineQueue.h"
@@ -817,8 +819,23 @@ float UMovieGraphCoreTimeStep::GetBlendedMotionBlurAmount()
 	TArray<UE::MovieGraph::FMinimalCameraInfo> Cameras;
 	if (!PlayerCameraManager)
 	{
-		Cameras = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(
-			GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], false);
+		const UMovieGraphDefaultRenderer* Renderer = Cast<UMovieGraphDefaultRenderer>(GetOwningGraph()->GetRendererInstance());
+		if (const TSharedPtr<const FMovieGraphRenderCameraSource> DefaultCameraSource = Renderer ? Renderer->GetDefaultCameraSource() : nullptr)
+		{
+			// The renderer's default camera source provides the cameras that are rendered instead of the sequence's cameras (eg, with a Render
+			// Camera Method of Collection), so the data source's primary camera isn't needed, and may not exist. The camera's view is fetched
+			// from its component with no elapsed time, so that only the renderer's fetch advances the camera's focus smoothing.
+			UCameraComponent* CameraComponent = nullptr;
+			if (DefaultCameraSource->GetCameraComponent(0, CameraComponent))
+			{
+				CameraComponent->GetCameraView(0.f, Cameras.AddDefaulted_GetRef().ViewInfo);
+			}
+		}
+		else
+		{
+			Cameras = GetOwningGraph()->GetDataSourceInstance()->GetCameraInformation(
+				GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()], false);
+		}
 	}
 
 	const FMinimalViewInfo* ViewInfo = Cameras.IsEmpty() ? nullptr : &Cameras[0].ViewInfo;

@@ -88,10 +88,15 @@ void FMovieGraphDeferredPass::WritePerViewMetadata(
 		InCameraInfo.ViewInfo.PreviousViewTransform.Get(FTransform::Identity).GetRotation().Rotator(),
 		Prefix, InOutMetadata);
 
+	// A camera source can provide the camera component that is rendered. Otherwise it's looked up on the view actor.
 	// TODO: If an actor had multiple cine camera components this could be wrong, but Sequencer also can't disambiguate between multiple camera components on a single actor.
-	UE::MoviePipeline::GetMetadataFromCineCamera(
-		InCameraInfo.ViewActor ? InCameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>() : nullptr,
-		Prefix, InOutMetadata);
+	UCineCameraComponent* CineCameraComponent = Cast<UCineCameraComponent>(InCameraInfo.CameraComponent);
+	if (!InCameraInfo.CameraComponent && InCameraInfo.ViewActor)
+	{
+		CineCameraComponent = InCameraInfo.ViewActor->GetComponentByClass<UCineCameraComponent>();
+	}
+
+	UE::MoviePipeline::GetMetadataFromCineCamera(CineCameraComponent, Prefix, InOutMetadata);
 
 	// Per-view blended camera metadata (post-process settings reflect the final blended result)
 	InOutMetadata.Add(FString::Printf(TEXT("%s/fstop"), *Prefix),           FString::SanitizeFloat(InView.FinalPostProcessSettings.DepthOfFieldFstop));
@@ -140,7 +145,9 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 
 	Info.CameraInfo = GetRenderCameraInfo();
 
-	// Get the overscan fraction and if all cameras should be rendered
+	// Get the overscan fraction and if sidecar cameras (a Render Camera Method of All Cameras) or the cameras of collections (a Render Camera
+	// Method of Collection) are rendered. Passes use this to turn off the camera manager's post-processing, which is only right for the
+	// Camera Cut camera.
 	bool bOverscanFromMRGOverride = false;
 	{
 		// By default, use the overscan fraction specified directly on the camera actor
@@ -149,7 +156,7 @@ FMovieGraphDeferredPass::FResolutionAndCameraInfo FMovieGraphDeferredPass::GetRe
 		// The Camera Settings node in the graph may specify an overscan override
 		if (CameraNode)
 		{
-			Info.bRenderAllCameras = CameraNode->bRenderAllCameras;
+			Info.bRenderAllCameras = CameraNode->UsesSidecarCameras() || (CameraNode->RenderCameraMethod == EMovieGraphRenderCameraMethod::Collection);
 
 			if (CameraNode->bOverride_OverscanPercentage)
 			{
