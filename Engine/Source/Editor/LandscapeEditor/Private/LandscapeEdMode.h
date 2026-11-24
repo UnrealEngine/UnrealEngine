@@ -693,6 +693,9 @@ private:
 	/** Unbinds the mode from the delegates of the landscape it is bound to */
 	void UnbindFromTargetLandscapeDelegates();
 
+	/** The landscape's edit layers were created, deleted or reordered: rebuilds the target list, which is built for the selected edit layer, then refreshes the panel */
+	void OnEditLayersChanged();
+
 	/**
 	 * The landscape whose delegates the mode is bound to. GetLandscape() can't be used to unbind : it is null while the landscape actor is
 	 *  unregistered (deleted, level hidden), and the actor keeps its bindings when it is registered again (undo, level shown).
