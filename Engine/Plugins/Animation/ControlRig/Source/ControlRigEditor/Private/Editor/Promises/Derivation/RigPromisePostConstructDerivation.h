@@ -5,8 +5,6 @@
 #include "Containers/Array.h"
 #include "Promises/RigPromise.h"
 
-#define UE_API CONTROLRIGEDITOR_API
-
 class UControlRig;
 
 namespace UE::ControlRigEditor::Promises
@@ -37,13 +35,11 @@ namespace UE::ControlRigEditor::Promises
 	public:
 		UE_NONCOPYABLE(FRigPromisePostConstructDerivation)
 
-		UE_API explicit FRigPromisePostConstructDerivation(const UControlRig& InConstructedRig UE_LIFETIMEBOUND);
+		explicit FRigPromisePostConstructDerivation(const UControlRig& InConstructedRig UE_LIFETIMEBOUND);
 
-		[[nodiscard]] UE_API FRigPromisePostConstructDerivationResult Compute() const;
+		[[nodiscard]] FRigPromisePostConstructDerivationResult Compute() const;
 
 	private:
 		const UControlRig& ConstructedRig;
 	};
 }
-
-#undef UE_API

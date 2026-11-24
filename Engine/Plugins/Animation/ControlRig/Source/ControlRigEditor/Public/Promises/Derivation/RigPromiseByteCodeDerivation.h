@@ -59,10 +59,10 @@ namespace UE::ControlRigEditor::Promises
 
 		[[nodiscard]] UE_API FRigPromiseByteCodeDerivationResult Compute() const;
 
+	private:
 		/** The first instruction of each construction event. An element the editor imports for a rig carries one of these. */
 		[[nodiscard]] TArray<int32> CollectConstructionEntryInstructions() const;
 
-	private:
 		const FRigVMByteCode& ByteCode;
 	};
 }
