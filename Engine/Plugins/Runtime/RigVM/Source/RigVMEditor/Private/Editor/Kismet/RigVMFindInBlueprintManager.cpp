@@ -2549,8 +2549,11 @@ void FRigVMFindInBlueprintSearchManager::OnAssetLoaded(UObject* InAsset)
 		// The asset registry might not have informed us of this asset yet.
 		if (SearchData.IsValid())
 		{
-			// That index should never have a Blueprint already, but if it does, it should be the same Blueprint!
-			ensureMsgf(!SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject, TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
+			const UBlueprint* IndexedBlueprint = SearchData.Blueprint.Get();
+			const bool bIndexedBlueprintHasNewerVersion = IndexedBlueprint && IndexedBlueprint->HasAnyFlags(RF_NewerVersionExists);
+
+			// That index should never have a Blueprint already, but if it does, it should be the same Blueprint, or the one a package reload replaces!
+			ensureMsgf(bIndexedBlueprintHasNewerVersion || !SearchData.Blueprint.IsValid() || SearchData.Blueprint == BlueprintObject, TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
 			ensureMsgf(!SearchData.Blueprint.IsValid() || SearchData.AssetPath == AssetPath, TEXT("Blueprint in database has path %s and is being stomped by %s"), *(SearchData.AssetPath.ToString()), *AssetPath.ToString());
 			SearchData.Blueprint = BlueprintObject;
 
