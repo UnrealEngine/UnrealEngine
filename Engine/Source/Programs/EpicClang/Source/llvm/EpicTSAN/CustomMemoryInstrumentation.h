@@ -199,7 +199,7 @@ private:
       InstrumentationIRBuilder &Builder, Instruction *Inst, Value *Ptr,
       Value *Expected, Value *Val, Value *SuccessMemoryOrder,
       Value *FailureMemoryOrder, FunctionCallee &InstrumentFunction,
-      bool ReturnOnlyBool);
+      bool ExpectedIsAddress);
 
   bool instrumentMemTransfer(MemTransferInst *Inst);
   bool instrumentMemSet(MemSetInst *Inst);

@@ -144,7 +144,7 @@ namespace UE::Core::Private::Atomic
 	template <typename T, typename DiffType>
 	FORCEINLINE T SubExchange(volatile T* Element, DiffType Diff)
 	{
-		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T>*)Element, -(TUnderlyingIntegerType_T<T>)Diff);
+		auto Result = FPlatformAtomics::InterlockedAdd((volatile TUnderlyingIntegerType_T<T>*)Element, (TUnderlyingIntegerType_T<T>)-(TUnderlyingIntegerType_T<T>)Diff);
 		return *(const T*)&Result;
 	}
 

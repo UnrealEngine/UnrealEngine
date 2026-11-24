@@ -407,15 +407,9 @@ The build script performs these steps in order:
    Deploy clears both roots and recopies every deployed version, so the
    `deploy` action is an error unless `--version` selects all of them.
 
-For Windows AutoRTFM targets, UnrealBuildTool prefers the in-tree EpicClang
-major named by `EpicClangVersion` in `Engine/Config/Windows/Windows_SDK.json`
-(currently 20). This is a ranking preference, not a requirement: that major is
-ranked first and the others follow in `PreferredClangVersions` order, so another
-deployed version is used if the preferred one is not deployed. On a Windows
-ARM64 host, an x64-hosted compiler of the preferred major is used ahead of a
-native compiler of another major.
-When `EpicClangVersion` is unset, installations are ranked by
-`PreferredClangVersions` alone.
+For Windows AutoRTFM targets, UnrealBuildTool ranks in-tree EpicClang versions
+by `PreferredClangVersions` in `Engine/Config/Windows/Windows_SDK.json`: 23 first,
+with 20 as a fallback.
 
 For Linux AutoRTFM targets, UnrealBuildTool uses the deployed EpicClang whose
 major matches the Linux SDK's clang (currently LLVM 23), with the SDK's sysroot,

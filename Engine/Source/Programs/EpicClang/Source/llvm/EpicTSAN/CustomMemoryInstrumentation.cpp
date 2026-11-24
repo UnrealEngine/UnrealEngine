@@ -1003,7 +1003,7 @@ bool CustomMemoryInstrumentationPass::instrumentMSVCAtomicCallSite(
     assert(!Sret);
     return instrumentAtomicCompareExchangeMemoryInst(
         Builder, Inst, Ptr, Expected, Val, MemoryOrder, FailureMemoryOrder,
-        InstrumentFunction, true /* return a single boolean value */);
+        InstrumentFunction, /*ExpectedIsAddress=*/true);
   }
 
   return instrumentAtomicMemoryInst(Builder, Inst, Ptr, Val, FailureMemoryOrder,
@@ -1135,7 +1135,7 @@ bool CustomMemoryInstrumentationPass::instrumentCompareExchange(
       Builder, Inst, Inst->getPointerOperand(), Inst->getCompareOperand(),
       Inst->getNewValOperand(), SuccessMemoryOrder, FailureMemoryOrder,
       AtomicCompareExchangeInstrumentFunctions[FunctionIndexFromSize(Size)],
-      false /* return both old val and success bool*/);
+      /*ExpectedIsAddress=*/false);
 }
 
 bool CustomMemoryInstrumentationPass::instrumentRMW(AtomicRMWInst *Inst) {
@@ -1208,12 +1208,12 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicCompareExchangeMemoryInst(
     InstrumentationIRBuilder &Builder, Instruction *Inst, Value *Ptr,
     Value *Expected, Value *Val, Value *SuccessMemoryOrder,
     Value *FailureMemoryOrder, FunctionCallee &InstrumentFunction,
-    bool ReturnOnlyBool) {
+    bool ExpectedIsAddress) {
   const DebugLoc &DebugLoc = Inst->getDebugLoc();
 
   Value *ExpectedVal = nullptr;
   Value *ExpectedPtr = nullptr;
-  if (Expected->getType()->isPointerTy()) {
+  if (ExpectedIsAddress) {
     ExpectedPtr = Expected;
     ExpectedVal = Builder.CreateLoad(Val->getType(), Expected);
   } else {
@@ -1245,9 +1245,9 @@ bool CustomMemoryInstrumentationPass::instrumentAtomicCompareExchangeMemoryInst(
   Value *Success = Builder.CreateICmpEQ(
       PrevVal, CreateCast(Builder, ExpectedVal, PrevVal->getType()));
 
-  // Handle return value.
-  if (ReturnOnlyBool) {
-    Ret = Success;
+  // The MSVC call returns only the success flag, while cmpxchg also returns
+  // the observed value.
+  if (ExpectedIsAddress) {
     Ret = CreateCast(Builder, Success, Inst->getType());
   } else {
     AtomicCmpXchgInst *CmpXchg = dyn_cast<AtomicCmpXchgInst>(Inst);
