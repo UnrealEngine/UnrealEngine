@@ -22,8 +22,10 @@
 
 #include "Editor/Persona/Public/IPersonaEditorModeManager.h"
 #include "Editor/Persona/Public/PersonaModule.h"
+#include "Editor/EditorPerProjectUserSettings.h"
 #include "EditorViewportClient.h"
 #include "Preferences/PersonaOptions.h"
+#include "PreviewProfileController.h"
 #include "BaseGizmos/BrushStampIndicator.h"
 #include "BaseGizmos/VolumetricBrushStampIndicator.h"
 // Needed to dereference the protected BrushEditBehavior (B + drag hotkey) in Setup().
@@ -40,6 +42,8 @@
 #include "ContextObjectStore.h"
 #include "Drawing/MeshElementsVisualizer.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
 #include "Components/DynamicMeshComponent.h"
 #include "UDynamicMesh.h"
@@ -304,7 +308,102 @@ static void ShowEditorMessage(ELogVerbosity::Type InMessageType, const FText& In
 
 namespace SkinPaintTool
 {
+
+bool DoesActiveProfileShowMeshEdges()
+{
+	const UAssetViewerSettings* Settings = UAssetViewerSettings::Get();
+	const int32 ProfileIndex = GetDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex;
+	return Settings && Settings->Profiles.IsValidIndex(ProfileIndex) && Settings->Profiles[ProfileIndex].bShowMeshEdges;
+}
+
+// Hides meshes from wireframe views, which include the engine mesh edges pass, while their polygons are drawn instead
+class FPolygonEdgesViewExtension : public FWorldSceneViewExtension
+{
+public:
+	FPolygonEdgesViewExtension(const FAutoRegister& InAutoRegister, UWorld* InWorld)
+		: FWorldSceneViewExtension(InAutoRegister, InWorld)
+	{
+	}
+
+	void SetHiddenMeshes(TArray<TWeakObjectPtr<const UPrimitiveComponent>>&& InHiddenMeshes)
+	{
+		HiddenMeshes = MoveTemp(InHiddenMeshes);
+	}
+
+	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override
+	{
+		if (!InViewFamily.EngineShowFlags.Wireframe)
+		{
+			return;
+		}
+
+		for (const TWeakObjectPtr<const UPrimitiveComponent>& HiddenMesh : HiddenMeshes)
+		{
+			const UPrimitiveComponent* Component = HiddenMesh.Get();
+			const FPrimitiveComponentId ComponentId = Component ? Component->GetPrimitiveSceneId() : FPrimitiveComponentId();
+			if (ComponentId.IsValid())
+			{
+				InView.HiddenPrimitives.Add(ComponentId);
+			}
+		}
+	}
+
+private:
+	// game thread only
+	TArray<TWeakObjectPtr<const UPrimitiveComponent>> HiddenMeshes;
+};
+
+bool HasGroupBoundaryEdges(const FDynamicMesh3& InMesh)
+{
+	if (!InMesh.HasTriangleGroups())
+	{
+		return false;
+	}
 	
+	for (const int32 EdgeID : InMesh.EdgeIndicesItr())
+	{
+		if (InMesh.IsGroupBoundaryEdge(EdgeID))
+		{
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+// Engine mesh edges only draw triangles, so the elements visualizer draws the polygons of a mesh with polygroups, which must then be hidden from them.
+// Returns true if the polygons are drawn.
+bool UpdateEdgeDisplay(
+	const USkinWeightsPaintToolProperties& InProperties,
+	const FDynamicMesh3& InMesh,
+	const bool bInCanDrawPolygons,
+	const bool bInCanHighlightGroupBoundaries,
+	UMeshElementsVisualizer* InElementsVisualizer)
+{
+	UMeshElementsVisualizerProperties* VisualizerSettings = InElementsVisualizer ? InElementsVisualizer->Settings.Get() : nullptr;
+	if (!VisualizerSettings)
+	{
+		return false;
+	}
+
+	const bool bDrawPolygons = bInCanDrawPolygons && HasGroupBoundaryEdges(InMesh);
+
+	const bool bHighlightGroupBoundaries = bInCanHighlightGroupBoundaries && InProperties.bShowGroupBoundaries;
+	VisualizerSettings->bVisible = bHighlightGroupBoundaries || bDrawPolygons;
+	VisualizerSettings->GroupBoundaryColor = bHighlightGroupBoundaries ? InProperties.GroupBoundaryColor : GetDefault<UDynamicMeshComponent>()->WireframeColor.ToFColorSRGB();
+	VisualizerSettings->ThicknessScale = bHighlightGroupBoundaries ? InProperties.GroupBoundaryThickness : 1.0f;
+
+	// open borders are polygon edges too, but not group boundaries
+	VisualizerSettings->bShowBorders = bDrawPolygons;
+	VisualizerSettings->BoundaryEdgeColor = VisualizerSettings->GroupBoundaryColor;
+	if (UMeshWireframeComponent* WireframeComponent = InElementsVisualizer->WireframeComponent)
+	{
+		WireframeComponent->BoundaryEdgeThickness = WireframeComponent->GroupBoundaryThickness;
+	}
+
+	return bDrawPolygons;
+}
+
 EMeshLODIdentifier GetLODId(const FName InLODName)
 {
 	static const TMap<FName, EMeshLODIdentifier> LODs({
@@ -776,6 +875,12 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 			SourcePreviewMesh = nullptr;
 		}
 
+		if (MeshElementsDisplay)
+		{
+			MeshElementsDisplay->Disconnect();
+			MeshElementsDisplay = nullptr;
+		}
+
 		if (SourceTarget)
 		{
 			SourceTarget = nullptr;
@@ -790,6 +895,7 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 	if (!InSkeletalMesh)
 	{
 		WeightTool->UpdateSelectorState();
+		WeightTool->UpdateEdgeDisplay();
 		return;
 	}
 	
@@ -842,7 +948,24 @@ void UWeightToolTransferManager::SetSourceMesh(USkeletalMesh* InSkeletalMesh)
 	SelectionMechanic->Initialize(SourceMeshComponent->GetDynamicMesh(), WeightTool->GetTargetWorld(), ToolProperties->SourcePreviewOffset);
 	SelectionMechanic->SetMeshComponent(SourceMeshComponent);
 
+	// draws the source polygons and group boundaries, same as for the target
+	MeshElementsDisplay = NewObject<UMeshElementsVisualizer>(this);
+	MeshElementsDisplay->CreateInWorld(WeightTool->GetTargetWorld(), ToolProperties->SourcePreviewOffset);
+	if (ensure(MeshElementsDisplay->Settings))
+	{
+		MeshElementsDisplay->Settings->ShowAllElements(false);
+		MeshElementsDisplay->Settings->bShowGroupBoundaries = true;
+	}
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc)
+	{
+		if (SourcePreviewMesh)
+		{
+			SourcePreviewMesh->ProcessMesh(ProcessFunc);
+		}
+	});
+
 	WeightTool->UpdateSelectorState();
+	WeightTool->UpdateEdgeDisplay();
 }
 
 void UWeightToolTransferManager::Shutdown()
@@ -1165,6 +1288,10 @@ void UWeightToolTransferManager::OnPropertyModified(const USkinWeightsPaintToolP
 		{
 			SourcePreviewMesh->SetTransform(WeightToolProperties->SourcePreviewOffset);
 			SelectionMechanic->SetLocalToWorld(WeightToolProperties->SourcePreviewOffset);
+			if (MeshElementsDisplay)
+			{
+				MeshElementsDisplay->SetTransform(WeightToolProperties->SourcePreviewOffset);
+			}
 		}
 	}
 }
@@ -2330,6 +2457,24 @@ void USkinWeightsPaintTool::Setup()
 	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->bShowSelectionAxis, [this](bool) { UpdateSelectionAxis(); });
 	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
 
+	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->bShowGroupBoundaries, [this](bool)
+	{
+		UpdateEdgeDisplay();
+	});
+	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
+	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->GroupBoundaryColor, [this](FColor)
+	{
+		UpdateEdgeDisplay();
+	});
+	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+	
+	WatcherIndex = WeightToolProperties->WatchProperty(WeightToolProperties->GroupBoundaryThickness, [this](float)
+	{
+		UpdateEdgeDisplay();
+	});
+	WeightToolProperties->SilentUpdateWatcherAtIndex(WatcherIndex);
+
 	WeightToolProperties->SourceSkeletalMesh = nullptr;
     WeightToolProperties->SourcePreviewOffset = FTransform::Identity;
 	
@@ -2386,7 +2531,17 @@ void USkinWeightsPaintTool::Setup()
 	SelectionMechanic->OnSelectionChanged.AddWeakLambda(this, [this]()
 	{
 		OnSelectionChanged.Broadcast();
+		bEdgeDisplayDirty = true;
 	});
+
+	// the group boundaries highlight depends on the selection topology
+	if (UDynamicMeshElementSelectionMechanic* SourceSelectionMechanic = TransferManager->GetSelectionMechanic())
+	{
+		SourceSelectionMechanic->OnSelectionChanged.AddWeakLambda(this, [this]()
+		{
+			bEdgeDisplayDirty = true;
+		});
+	}
 
 	OnSelectionChanged.AddUObject(this, &USkinWeightsPaintTool::UpdateSelectionAxis);
 
@@ -2447,6 +2602,23 @@ void USkinWeightsPaintTool::Setup()
 	if (EditorContext.IsValid())
 	{
 		EditorContext->BindTo(this);
+	}
+
+	if (PersonaModeManagerContext.IsValid())
+	{
+		FPreviewProfileController PreviewProfileController;
+		PreviewProfileToRestore = PreviewProfileController.GetActiveProfile();
+		PreviewProfileController.SetActiveProfile(UDefaultEditorProfiles::EditingProfileName.ToString());
+
+		if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
+		{
+			AssetViewerSettingsChangedHandle = AssetViewerSettings->OnAssetViewerSettingsChanged().AddWeakLambda(this, [this](const FName&)
+			{
+				bEdgeDisplayDirty = true;
+			});
+		}
+
+		PolygonEdgesViewExtension = FSceneViewExtensions::NewExtension<SkinPaintTool::FPolygonEdgesViewExtension>(TargetWorld.Get());
 	}
 
 	// trigger last used mode
@@ -2751,7 +2923,19 @@ void USkinWeightsPaintTool::OnTick(float DeltaTime)
 		MeshElementsDisplay->Settings->CheckAndUpdateWatched();
 		MeshElementsDisplay->OnTick(DeltaTime);
 	}
-	
+
+	if (UMeshElementsVisualizer* SourceElementsDisplay = TransferManager ? TransferManager->GetMeshElementsDisplay() : nullptr)
+	{
+		SourceElementsDisplay->Settings->CheckAndUpdateWatched();
+		SourceElementsDisplay->OnTick(DeltaTime);
+	}
+
+	if (bEdgeDisplayDirty)
+	{
+		bEdgeDisplayDirty = false;
+		UpdateEdgeDisplay();
+	}
+
 	if (bStampPending)
 	{
 		ApplyStamp(LastStamp);
@@ -3762,6 +3946,19 @@ void USkinWeightsPaintTool::OnShutdown(EToolShutdownType ShutdownType)
 		MeshElementsDisplay->Disconnect();
 		MeshElementsDisplay = nullptr;
 	}
+
+	if (PersonaModeManagerContext.IsValid())
+	{
+		if (UAssetViewerSettings* AssetViewerSettings = UAssetViewerSettings::Get())
+		{
+			AssetViewerSettings->OnAssetViewerSettingsChanged().Remove(AssetViewerSettingsChangedHandle);
+		}
+
+		FPreviewProfileController PreviewProfileController;
+		PreviewProfileController.SetActiveProfile(PreviewProfileToRestore);
+	}
+
+	PolygonEdgesViewExtension.Reset();
 
 	if (EditorContext.IsValid())
 	{
@@ -5160,6 +5357,44 @@ FName USkinWeightsPaintTool::GetValidNewProfileName(const FName& InProposedName)
 	return ValidName;
 }
 
+void USkinWeightsPaintTool::UpdateEdgeDisplay() const
+{
+	// a mesh being selected only gets its edges from its selection overlay, which already hides it from the mesh edges,
+	// so its group boundaries are only highlighted when the overlay draws triangles
+	const bool bIsMeshEditing = WeightToolProperties->EditingMode == EWeightEditMode::Mesh;
+	const bool bSelectSource = WeightToolProperties->MeshSelectMode == EMeshTransferOption::Source;
+	const bool bCanDrawPolygons = PolygonEdgesViewExtension && SkinPaintTool::DoesActiveProfileShowMeshEdges();
+	auto IsSelectingPolygroups = [](const bool bIsSelecting, const UDynamicMeshElementSelectionMechanic* InSelectionMechanic)
+	{
+		return bIsSelecting && InSelectionMechanic && InSelectionMechanic->GetTopologyType() == UE::Geometry::EGeometryTopologyType::Polygroup;
+	};
+
+	TArray<TWeakObjectPtr<const UPrimitiveComponent>> HiddenMeshes;
+
+	const bool bIsSelectingTarget = bIsMeshEditing && !bSelectSource;
+	const bool bHighlightTargetGroupBoundaries = !IsSelectingPolygroups(bIsSelectingTarget, SelectionMechanic);
+	if (SkinPaintTool::UpdateEdgeDisplay(
+		*WeightToolProperties, EditedMesh, bCanDrawPolygons && !bIsSelectingTarget, bHighlightTargetGroupBoundaries, MeshElementsDisplay))
+	{
+		HiddenMeshes.Add(PreviewMesh->GetRootComponent());
+	}
+
+	UPreviewMesh* SourcePreviewMesh = TransferManager ? TransferManager->GetPreviewMesh() : nullptr;
+	const FDynamicMesh3* SourceMesh = SourcePreviewMesh ? SourcePreviewMesh->GetMesh() : nullptr;
+	const bool bIsSelectingSource = bIsMeshEditing && bSelectSource;
+	const bool bHighlightSourceGroupBoundaries = SourceMesh && !IsSelectingPolygroups(bIsSelectingSource, TransferManager->GetSelectionMechanic());
+	if (SourceMesh && SkinPaintTool::UpdateEdgeDisplay(
+		*WeightToolProperties, *SourceMesh, bCanDrawPolygons && !bIsSelectingSource, bHighlightSourceGroupBoundaries, TransferManager->GetMeshElementsDisplay()))
+	{
+		HiddenMeshes.Add(SourcePreviewMesh->GetRootComponent());
+	}
+
+	if (PolygonEdgesViewExtension)
+	{
+		PolygonEdgesViewExtension->SetHiddenMeshes(MoveTemp(HiddenMeshes));
+	}
+}
+
 void USkinWeightsPaintTool::ToggleEditingMode()
 {
 	Weights.Deformer.SetAllVerticesToBeUpdated();
@@ -5168,6 +5403,8 @@ void USkinWeightsPaintTool::ToggleEditingMode()
 
 	// toggle which mesh we're selecting and what components (vert/edge/face)
 	UpdateSelectorState();
+
+	UpdateEdgeDisplay();
 
 	ToggleBoneManipulation( WeightToolProperties->EditingMode == EWeightEditMode::Bones);
 }

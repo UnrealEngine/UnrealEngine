@@ -24,6 +24,7 @@
 #include "ToolMeshSelector.h"
 #include "ToolTargetManager.h"
 #include "Framework/Commands/Commands.h"
+#include "Delegates/IDelegateInstance.h"
 
 
 #include "SkinWeightsPaintTool.generated.h"
@@ -113,6 +114,7 @@ enum class EMirrorDirection : uint8
 namespace SkinPaintTool
 {
 	struct FSkinToolWeights;
+	class FPolygonEdgesViewExtension;
 
 	struct FVertexBoneWeight
 	{
@@ -675,6 +677,9 @@ public:
 
 	// get the preview mesh for the source mesh
 	UPreviewMesh* GetPreviewMesh() const { return SourcePreviewMesh; };
+
+	// get the visualizer drawing the source mesh polygons
+	UMeshElementsVisualizer* GetMeshElementsDisplay() const { return MeshElementsDisplay; };
 	
 	UE_DEPRECATED(5.9, "The source mesh selection uses UDynamicMeshElementSelectionMechanic, use GetSelectionMechanic instead.")
 	UToolMeshSelector* GetMeshSelector() const { return nullptr; };
@@ -707,6 +712,8 @@ private:
 	TObjectPtr<USkeletalMesh> SourceSkeletalMesh = nullptr;
 	UPROPERTY()
 	TObjectPtr<UToolTarget> SourceTarget = nullptr;
+	UPROPERTY()
+	TObjectPtr<UMeshElementsVisualizer> MeshElementsDisplay = nullptr;
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	UPROPERTY()
 	TObjectPtr<UDynamicMeshElementSelectionMechanic> SelectionMechanic;
@@ -900,6 +907,8 @@ public:
 	UE_API void ToggleEditingMode();
 	// update the state of the mesh selectors
 	UE_API void UpdateSelectorState() const;
+	// update the polygon edges and group boundaries of the target and source meshes
+	void UpdateEdgeDisplay() const;
 	
 	UE_DEPRECATED(5.9, "The main mesh selection uses UDynamicMeshElementSelectionMechanic, use GetMainSelectionMechanic instead.")
 	UE_API UToolMeshSelector* GetMainMeshSelector();
@@ -1196,6 +1205,11 @@ protected:
 
 	// editor state to restore when exiting the paint tool
 	FString PreviewProfileToRestore;
+
+	// polygon edges follow the profile's mesh edges setting, refreshed on the next tick after a settings change
+	FDelegateHandle AssetViewerSettingsChangedHandle;
+	bool bEdgeDisplayDirty = false;
+	TSharedPtr<SkinPaintTool::FPolygonEdgesViewExtension, ESPMode::ThreadSafe> PolygonEdgesViewExtension;
 
 	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 
