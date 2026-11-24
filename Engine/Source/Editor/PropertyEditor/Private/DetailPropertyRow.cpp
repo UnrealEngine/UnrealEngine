@@ -249,7 +249,20 @@ bool FDetailPropertyRow::HasColumns() const
 
 bool FDetailPropertyRow::ShowOnlyChildren() const
 {
-	return bForceShowOnlyChildren || (PropertyTypeLayoutBuilder.IsValid() && CustomPropertyWidget.IsValid() && !CustomPropertyWidget->HasAnyContent());
+	if (bForceShowOnlyChildren || (PropertyTypeLayoutBuilder.IsValid() && CustomPropertyWidget.IsValid() && !CustomPropertyWidget->HasAnyContent()))
+	{
+		return true;
+	}
+	
+	const bool bHasCustomHeaderContent = CustomPropertyWidget.IsValid() && CustomPropertyWidget->HasAnyContent();
+	static const FName Name_ShowOnlyInnerProperties("ShowOnlyInnerProperties");
+	const FProperty* Property = PropertyHandle.IsValid() ? PropertyHandle->GetProperty() : nullptr;
+	return !bHasCustomHeaderContent
+		&& Property && Property->IsA<FStructProperty>()
+		&& Property->ArrayDim == 1
+		&& PropertyNode->GetArrayIndex() == INDEX_NONE
+		&& !PropertyNode->SupportsEditConditionToggle()
+		&& PropertyHandle->HasMetaData(Name_ShowOnlyInnerProperties);
 }
 
 bool FDetailPropertyRow::RequiresTick() const
@@ -919,6 +932,12 @@ void FDetailPropertyRow::MakeChildPropertyRowCustomization(TSharedRef<IPropertyH
 
 		StructPropertyNode->InitNode(ItemNodeInitParams);
 		RootPropertyNode->AddChildNode(StructPropertyNode);
+		
+		static const FName Name_ShowOnlyInnerProperties("ShowOnlyInnerProperties");
+		if (PropertyHandle->HasMetaData(Name_ShowOnlyInnerProperties))
+		{
+			StructPropertyNode->SetInstanceMetaData(Name_ShowOnlyInnerProperties, PropertyHandle->GetMetaData(Name_ShowOnlyInnerProperties));
+		}
 
 		OutCustomization.PropertyRow = MakeShared<FDetailPropertyRow>(StructPropertyNode, ParentCategory);
 		OutCustomization.PropertyRow->SetCustomExpansionId(Parameters.GetUniqueId());
