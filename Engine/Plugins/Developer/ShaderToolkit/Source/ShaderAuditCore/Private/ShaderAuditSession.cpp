@@ -63,6 +63,18 @@ bool FShaderAuditSession::CloseSession(int32 Id)
 	}
 	return false;
 }
+
+void FShaderAuditSession::NotifyBytecodeChanged()
+{
+	check(IsInGameThread());
+	TArray<IShaderAuditExtension*> Extensions = IModularFeatures::Get().GetModularFeatureImplementations<IShaderAuditExtension>(IShaderAuditExtension::FeatureName);
+	for (IShaderAuditExtension* Extension : Extensions)
+	{
+		Extension->OnSessionBytecodeChanged(*this);
+	}
+	OnBytecodeChanged.Broadcast();
+}
+
 // ============================================================================
 // Indexes & Views
 // ============================================================================

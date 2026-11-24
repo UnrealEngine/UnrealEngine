@@ -86,6 +86,13 @@ public:
 	/** Called when a session finishes loading. Use to auto-attach data, kick off background work, etc. */
 	virtual void OnSessionLoaded(TSharedPtr<FShaderAuditSession> Session) {}
 
+	/**
+	 * Called on the game thread after the session's bytecode rows and platform hashes are replaced, before
+	 * FShaderAuditSession::OnBytecodeChanged is broadcast to views. May run before OnSessionLoaded and for a
+	 * session without a bytecode database. Extension data keyed by old row indices is already cleared.
+	 */
+	virtual void OnSessionBytecodeChanged(FShaderAuditSession& Session) {}
+
 	/** Called when a session is about to be closed. Clean up any external state. */
 	virtual void OnSessionClosed(int32 SessionId) {}
 

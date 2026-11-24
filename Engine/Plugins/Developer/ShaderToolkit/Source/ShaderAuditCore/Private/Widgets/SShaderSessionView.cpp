@@ -333,7 +333,7 @@ void SShaderSessionView::LoadProjectStore(const FString& Filename)
 			TargetSession.UniqueShaders[*Index].PlatformHashSecondary = MoveTemp(Hash.PlatformHashSecondary);
 		}
 	}
-	TargetSession.OnBytecodeChanged.Broadcast();
+	TargetSession.NotifyBytecodeChanged();
 }
 
 void SShaderSessionView::AddExtensionContributions(IShaderAuditExtension& Extension)

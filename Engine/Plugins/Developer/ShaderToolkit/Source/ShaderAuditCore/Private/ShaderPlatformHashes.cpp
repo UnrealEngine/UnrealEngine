@@ -306,7 +306,7 @@ namespace UE::ShaderAudit
 					Session.UniqueShaders[*UniqueShaderId].PlatformHashSecondary = MoveTemp(File.SecondaryHashes[Index]);
 				}
 			}
-			Session.OnBytecodeChanged.Broadcast();
+			Session.NotifyBytecodeChanged();
 		};
 		if (!Session.BytecodeDatabase)
 		{
@@ -380,6 +380,8 @@ namespace UE::ShaderAudit
 }
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITORONLY_DATA && !USE_MMAPPED_SHADERARCHIVE
+#include "Features/IModularFeatures.h"
+#include "IShaderAuditExtension.h"
 #include "Misc/AutomationTest.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderLibrary/ShaderLibraryInput.h"
@@ -464,6 +466,52 @@ bool FShaderAuditSessionHashReadsTest::RunTest(const FString& Parameters)
 	ReadSession({3});
 	ReadSession({99});
 	ReadSession({});
+
+	class FOrderRecordingExtension final : public IShaderAuditExtension
+	{
+	public:
+		TArray<FString> Events;
+		bool bIndexMatchedRows = false;
+		FName GetExtensionId() const override { return FName(TEXT("SessionHashReadsOrder")); }
+		FText GetDisplayName() const override { return FText::GetEmpty(); }
+		TArray<FShaderAuditExtensionContribution> GetContributions() const override { return {}; }
+		void OnSessionBytecodeChanged(FShaderAuditSession& Session) override
+		{
+			Events.Add(TEXT("Extension"));
+			bIndexMatchedRows = Session.BytecodeDatabase && Session.UniqueShaders.Num() == Session.BytecodeDatabase->Num()
+				&& Session.ShaderHashToIndex.Num() == Session.UniqueShaders.Num();
+		}
+	};
+	const auto NotifySession = [&](TArray<FString>& Events)
+	{
+		FShaderAuditSession Session;
+		Session.OnBytecodeChanged.AddLambda([&Events]()
+		{
+			Events.Add(TEXT("View"));
+		});
+		Session.NotifyBytecodeChanged();
+	};
+	// The extension registry is global and may hold other extensions; this only asserts the view delegate fires.
+	TArray<FString> ViewOnlyEvents;
+	NotifySession(ViewOnlyEvents);
+	TestEqual(TEXT("Views are notified once per bytecode change"), ViewOnlyEvents.Num(), 1);
+
+	FOrderRecordingExtension Extension;
+	IModularFeatures::Get().RegisterModularFeature(IShaderAuditExtension::FeatureName, &Extension);
+	{
+		FShaderAuditSession Session;
+		Session.BytecodeDatabase = Database;
+		Session.OnBytecodeChanged.AddLambda([&Extension]()
+		{
+			Extension.Events.Add(TEXT("View"));
+		});
+		Extension.Events.Reset();
+		TestTrue(TEXT("Session hash preparation succeeds"), UE::ShaderAudit::LoadOrComputePlatformHashes(Session));
+	}
+	IModularFeatures::Get().UnregisterModularFeature(IShaderAuditExtension::FeatureName, &Extension);
+	TestTrue(TEXT("Extension hook runs before the view delegate"),
+		Extension.Events.Num() == 2 && Extension.Events[0] == TEXT("Extension") && Extension.Events[1] == TEXT("View"));
+	TestTrue(TEXT("Extension sees the refreshed shader index"), Extension.bIndexMatchedRows);
 	return true;
 }
 #endif

@@ -138,7 +138,7 @@ struct FShaderAuditSession
 	SHADERAUDITCORE_API static bool CloseSession(int32 Id);
 
 private:
-	static int32 AllocateSessionId();
+	SHADERAUDITCORE_API static int32 AllocateSessionId();
 
 public:
 	/** The source SHK file path. */
@@ -160,6 +160,9 @@ public:
 
 	/** Broadcast after bytecode rows and platform hashes are refreshed, so existing views can rebuild their indices. */
 	FSimpleMulticastDelegate OnBytecodeChanged;
+
+	/** Game thread only. Calls every registered extension's OnSessionBytecodeChanged, then broadcasts OnBytecodeChanged. */
+	SHADERAUDITCORE_API void NotifyBytecodeChanged();
 
 	/** Returns true if a bytecode database is loaded for this session. */
 	SHADERAUDITCORE_API bool HasBytecodeDatabase() const;
