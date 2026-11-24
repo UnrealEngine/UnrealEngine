@@ -78,7 +78,9 @@ public:
 		return DefaultDomain;
 	}
 	
-	void AddDomain(TSharedPtr<FDomainData> Domain, FStringView RemainingPath)
+	// Assigns Domain to RemainingPath. Returns null if Domain now owns the path. If a different domain already
+	// owned it, that domain is left in place and returned so the caller can report the conflict.
+	TSharedPtr<FDomainData> AddDomain(TSharedPtr<FDomainData> Domain, FStringView RemainingPath)
 	{
 		int32 DirectorySeparatorIndex;
 		if (RemainingPath.FindChar(TEXT('/'), /*out*/ DirectorySeparatorIndex))
@@ -92,18 +94,19 @@ public:
 				ChildFolder = MakeShared<FDomainPathNode>(this->AsWeak(), DirectoryName);
 			}
 
-			ChildFolder->AddDomain(Domain, RemainingPath.Mid(DirectorySeparatorIndex + 1));
+			return ChildFolder->AddDomain(Domain, RemainingPath.Mid(DirectorySeparatorIndex + 1));
 		}
 		else
 		{
-			UE_LOGF(LogAssetReferenceRestrictions, Verbose, "Assigning path %ls to domain %ls", *GetPath(), *Domain->UserFacingDomainName.ToString());
 			check(RemainingPath.Len() == 0);
-			ensureMsgf(!DefaultDomain.IsValid(), TEXT("Registered the path %s for two different domains: %s and %s"), 
-				*GetPath(), 
-				*DefaultDomain->UserFacingDomainName.ToString(),
-				*Domain->UserFacingDomainName.ToString()
-				);
+			if (DefaultDomain.IsValid() && DefaultDomain != Domain)
+			{
+				return DefaultDomain;
+			}
+
+			UE_LOGF(LogAssetReferenceRestrictions, Verbose, "Assigning path %ls to domain %ls", *GetPath(), *Domain->UserFacingDomainName.ToString());
 			DefaultDomain = Domain;
+			return nullptr;
 		}
 	}
 	
@@ -281,25 +284,41 @@ void FDomainDatabase::RebuildFromScratch()
 		NeverCookDomain->DomainRootPaths = DomainRootPaths.Array();
 	}
 
-	// Add the automation domain for tests if the associated mount point is present.
-	// (see UAutomationUtilsBlueprintLibrary::AddAutomationMountPoint() as its usage).
+	// Add the automation domain for tests if the test automation mount point is present: /Automation/ mounted on
+	// the automation transient dir (see FTestAssetSandbox and UAutomationUtilsBlueprintLibrary::AddAutomationMountPoint()).
+	// This looks for that exact mount rather than for any mount at /Automation/. A project can have a content plugin
+	// of the same name, and its content is not test output.
+	TSharedPtr<FDomainData> AutomationDomain;
 	{
 		static const TCHAR AutomationMountPoint[] = TEXT("/Automation/");
-		if (FPackageName::MountPointExists(AutomationMountPoint))
+		const TRefCountPtr<UE::PackageName::IMountPoint> TestMountPoint = FPackageName::FindMountPoint(AutomationMountPoint, FPaths::AutomationTransientDir());
+		if (TestMountPoint.IsValid() && TestMountPoint->IsMounted())
 		{
-			TSharedPtr<FDomainData> Domain = FindOrAddDomainByName(TEXT("AutomationDomain"));
-			Domain->UserFacingDomainName = LOCTEXT("AutomationDomain", "Test Automation Content (typically temporary)");
-			Domain->bCanBeSeenByEverything = true;
-			Domain->bCanSeeEverything = true;
-			Domain->DomainRootPaths.AddUnique(AutomationMountPoint);
+			AutomationDomain = FindOrAddDomainByName(TEXT("AutomationDomain"));
+			AutomationDomain->UserFacingDomainName = LOCTEXT("AutomationDomain", "Test Automation Content (typically temporary)");
+			AutomationDomain->bCanBeSeenByEverything = true;
+			AutomationDomain->bCanSeeEverything = true;
+			AutomationDomain->DomainRootPaths.AddUnique(AutomationMountPoint);
 		}
 	}
 
-	// Rebuild the path map
+	// Rebuild the path map. A path belongs to one domain, so when two domains want the same root the first one
+	// registered keeps it and the other is reported. Registration order is deterministic: domains are visited in
+	// name order, except that the project-level overlay domains (never cooked content, test automation content)
+	// go last so they never take a root away from a plugin or settings-defined domain.
 	PathMap = MakeShared<FDomainPathNode>(nullptr, FString{});
-	for (const auto& KVP : DomainNameMap)
+
+	TArray<FString> DomainNames;
+	DomainNameMap.GetKeys(DomainNames);
+	DomainNames.Sort();
+
+	const auto IsOverlayDomain = [this, &AutomationDomain](const TSharedPtr<FDomainData>& Domain)
 	{
-		TSharedPtr<FDomainData> Domain = KVP.Value;
+		return (Domain == NeverCookDomain) || (Domain == AutomationDomain);
+	};
+
+	const auto AddDomainToPathMap = [this, &IsOverlayDomain](const TSharedPtr<FDomainData>& Domain)
+	{
 		for (const FString& DomainRootPath : Domain->DomainRootPaths)
 		{
 			check(DomainRootPath.StartsWith(TEXT("/"), ESearchCase::CaseSensitive) && DomainRootPath.EndsWith(TEXT("/"), ESearchCase::CaseSensitive));
@@ -307,7 +326,20 @@ void FDomainDatabase::RebuildFromScratch()
 			// Trim the leading /
 			FStringView TrimmedRootPath(FStringView(DomainRootPath).Mid(1));
 
-			PathMap->AddDomain(Domain, TrimmedRootPath);
+			if (const TSharedPtr<FDomainData> OwningDomain = PathMap->AddDomain(Domain, TrimmedRootPath))
+			{
+				if (IsOverlayDomain(Domain))
+				{
+					// Expected, e.g. a project that never cooks a plugin's content: the owning domain's rules still apply there
+					UE_LOGF(LogAssetReferenceRestrictions, Log, "Content root %ls is already owned by '%ls', so it is not also assigned to '%ls'",
+						*DomainRootPath, *OwningDomain->UserFacingDomainName.ToString(), *Domain->UserFacingDomainName.ToString());
+				}
+				else
+				{
+					UE_LOGF(LogAssetReferenceRestrictions, Warning, "Content root %ls is claimed by both '%ls' and '%ls'. Keeping '%ls'.",
+						*DomainRootPath, *OwningDomain->UserFacingDomainName.ToString(), *Domain->UserFacingDomainName.ToString(), *OwningDomain->UserFacingDomainName.ToString());
+				}
+			}
 		}
 
 		for (FName PackageName : Domain->SpecificAssetPackages)
@@ -317,6 +349,23 @@ void FDomainDatabase::RebuildFromScratch()
 				UE_LOGF(LogAssetReferenceRestrictions, Warning, "Overriding existing specific domain '%ls' of package '%ls' with new doman '%ls'", *(*ExistingDomain)->UserFacingDomainName.ToString(), *PackageName.ToString(), *Domain->UserFacingDomainName.ToString());
 			}
 			SpecificAssetPackageDomains.Add(PackageName, Domain);
+		}
+	};
+
+	for (const FString& DomainName : DomainNames)
+	{
+		const TSharedPtr<FDomainData>& Domain = DomainNameMap[DomainName];
+		if (!IsOverlayDomain(Domain))
+		{
+			AddDomainToPathMap(Domain);
+		}
+	}
+	for (const FString& DomainName : DomainNames)
+	{
+		const TSharedPtr<FDomainData>& Domain = DomainNameMap[DomainName];
+		if (IsOverlayDomain(Domain))
+		{
+			AddDomainToPathMap(Domain);
 		}
 	}
 
