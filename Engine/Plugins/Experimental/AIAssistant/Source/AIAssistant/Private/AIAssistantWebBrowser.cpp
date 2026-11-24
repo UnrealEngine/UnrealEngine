@@ -13,6 +13,8 @@
 #include "Async/Async.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Async/UniqueLock.h"
+#include "Input/DragAndDrop.h"
+#include "Misc/Paths.h"
 #include "WebBrowserModule.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AssertionMacros.h"
@@ -33,6 +35,35 @@ using namespace UE::AIAssistant;
 
 
 #define LOCTEXT_NAMESPACE "SAIAssistantWebBrowser"
+
+namespace
+{
+	// Returns whether the file extension matches an image type supported by the page.
+	// Chromium maps these extensions to the PNG, JPEG, and WebP MIME types that the page accepts.
+	bool IsDroppedFileAttachedByPage(const FString& FilePath)
+	{
+		const FString Extension = FPaths::GetExtension(FilePath);
+		for (const TCHAR* ImageExtension : { TEXT("png"), TEXT("jpg"), TEXT("jpeg"), TEXT("jpe"), TEXT("jfif"), TEXT("pjpeg"), TEXT("pjp"), TEXT("webp") })
+		{
+			if (Extension.Equals(ImageExtension, ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// Returns the external drag's file paths that OnDrop sends through the web API.
+	TArray<FString> GetDroppedFilePaths(const FDragDropEvent& DragDropEvent)
+	{
+		const TSharedPtr<FExternalDragOperation> Operation = DragDropEvent.GetOperationAs<FExternalDragOperation>();
+		if (!Operation.IsValid() || !Operation->HasFiles())
+		{
+			return TArray<FString>();
+		}
+		return Operation->GetFiles().FilterByPredicate([](const FString& FilePath) { return !IsDroppedFileAttachedByPage(FilePath); });
+	}
+}
 
 class SAIAssistantWebBrowser::FJavaScriptBridge : public IWebJavaScriptDelegateBinder, public IWebJavaScriptExecutor
 {
@@ -228,16 +259,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		return;
 	}
 
-	// Set on the window: SWebBrowserView applies ShowErrorMessage only to a window that it creates, not to one passed in.
-	// With the default, FCEFWebBrowserWindow::NotifyDocumentError loads its own error HTML after a load error.
-	FCreateBrowserWindowSettings WebBrowserWindowSettings;
-	WebBrowserWindowSettings.bShowErrorMessage = false;
-	// Bind objects, which include the agent process bridge, to the main frame only. A cross-origin frame
-	// inside the page, such as embedded third-party content, then cannot reach them. A same-origin frame
-	// still can, through window.parent, so the assistant's pages must not embed same-origin pages from
-	// outside main_url.
-	WebBrowserWindowSettings.bJSBindingsInMainFrameOnly = true;
-	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(WebBrowserWindowSettings);
+	TSharedPtr<IWebBrowserWindow> WebBrowserWindow = WebBrowserModule.GetSingleton()->CreateBrowserWindow(MakeWebBrowserWindowSettings());
 	if (!WebBrowserWindow.IsValid())
 	{
 		UE_LOGF(
@@ -918,6 +940,22 @@ void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) 
 	}
 }
 
+FCreateBrowserWindowSettings SAIAssistantWebBrowser::MakeWebBrowserWindowSettings()
+{
+	// Set on the window: SWebBrowserView applies ShowErrorMessage only to a window that it creates, not to one passed in.
+	// With the default, FCEFWebBrowserWindow::NotifyDocumentError loads its own error HTML after a load error.
+	FCreateBrowserWindowSettings WebBrowserWindowSettings;
+	WebBrowserWindowSettings.bShowErrorMessage = false;
+	// Bind objects, which include the agent process bridge, to the main frame only. A cross-origin frame
+	// inside the page, such as embedded third-party content, then cannot reach them. A same-origin frame
+	// still can, through window.parent, so the assistant's pages must not embed same-origin pages from
+	// outside main_url.
+	WebBrowserWindowSettings.bJSBindingsInMainFrameOnly = true;
+	// Images use the page's native drop handler. OnDrop sends paths for files excluded from the native drop.
+	WebBrowserWindowSettings.DraggedFileFilter = &IsDroppedFileAttachedByPage;
+	return WebBrowserWindowSettings;
+}
+
 FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
@@ -930,6 +968,10 @@ FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEv
 
 FReply SAIAssistantWebBrowser::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
+	if (!GetDroppedFilePaths(DragDropEvent).IsEmpty())
+	{
+		return FReply::Handled();
+	}
 	if (!HostServices.GetDroppedAssets)
 	{
 		return FReply::Unhandled();
@@ -939,6 +981,18 @@ FReply SAIAssistantWebBrowser::OnDragOver(const FGeometry& MyGeometry, const FDr
 
 FReply SAIAssistantWebBrowser::OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
 {
+	const TArray<FString> FilePaths = GetDroppedFilePaths(DragDropEvent);
+	if (!FilePaths.IsEmpty())
+	{
+		bool bDispatched = false;
+		WithWebApplication([&FilePaths, &bDispatched](TSharedRef<FWebApplication> WebApplication) { bDispatched = WebApplication->DispatchFilesDropped(FilePaths); }, false);
+		if (!bDispatched)
+		{
+			UE_LOGF(LogAIAssistant, Warning, "Discarded %d dropped file(s): the assistant web application is not ready", FilePaths.Num());
+			return FReply::Unhandled();
+		}
+		return FReply::Handled();
+	}
 	if (!HostServices.GetDroppedAssets)
 	{
 		return FReply::Unhandled();

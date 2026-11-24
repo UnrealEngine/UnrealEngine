@@ -26,14 +26,29 @@ namespace UE::AIAssistant
 		END_JSON_SERIALIZER
 	};
 
-	// Set of assets handed to the frontend when the user drops assets onto the chat panel.
+	// A reference to a file on disk, sent from the host to the frontend.
+	struct FAssistantFileRef : public FJsonSerializable
+	{
+		// Absolute path of the file, as the platform reported it.
+		FString FullPath;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("fullPath", FullPath);
+		END_JSON_SERIALIZER
+	};
+
+	// Dropped assets and file references sent to the frontend.
 	struct FDragAndDropPayload : public FJsonSerializable
 	{
 		// The dropped assets, in the order the drag-drop operation supplied them. Dropped items that carry no asset data are omitted.
 		TArray<FAssistantAssetRef> Assets;
+		// File references in drag order. The browser's native File objects do not expose absolute paths.
+		TArray<FAssistantFileRef> Files;
 
+		// The serializer includes an empty assets array for pages that require assets and ignore files.
 		BEGIN_JSON_SERIALIZER
 			JSON_SERIALIZE_ARRAY_SERIALIZABLE("assets", Assets, FAssistantAssetRef);
+			JSON_SERIALIZE_ARRAY_SERIALIZABLE("files", Files, FAssistantFileRef);
 		END_JSON_SERIALIZER
 	};
 

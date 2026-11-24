@@ -12,6 +12,8 @@
 #include "Async/UniqueLock.h"
 #include "Containers/Ticker.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Input/DragAndDrop.h"
+#include "IWebBrowserSingleton.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/EngineBuildSettings.h"
 #include "Misc/EngineVersion.h"
@@ -83,6 +85,8 @@ namespace UE::AIAssistant
 		}
 		static float GetRetryDelay(int32 FailureCount) { return SAIAssistantWebBrowser::GetConversationSelectionRetryDelay(FailureCount); }
 		static FString GetRouteSegment(const FConversationId& ConversationId) { return SAIAssistantWebBrowser::GetConversationRouteSegment(ConversationId); }
+		/** Exposes the assistant's browser settings for assertions about native file filtering. */
+		static FCreateBrowserWindowSettings MakeWebBrowserWindowSettings() { return SAIAssistantWebBrowser::MakeWebBrowserWindowSettings(); }
 		static void SetCurrentConfig(SAIAssistantWebBrowser& Browser, const TSharedPtr<FCurrentConfig>& CurrentConfig) { Browser.CurrentConfig = CurrentConfig; }
 		static void NavigateToSelectedConversation(SAIAssistantWebBrowser& Browser, uint64 Generation, const FConversationId& ConversationId) { Browser.NavigateToSelectedConversation(Generation, ConversationId); }
 		static bool CallsWithWebApplication(const SAIAssistantWebBrowser& Browser)
@@ -1866,6 +1870,135 @@ void FAIAssistantWebBrowserUserAgentSpec::Define()
 		TestEqual(
 			TEXT("application"), FWebBrowserInitSettings().ProductVersion,
 			FString::Printf(TEXT("UnrealEngine/%d.%d.%d"), Engine.GetMajor(), Engine.GetMinor(), Engine.GetPatch()));
+	});
+}
+
+BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserFileDropSpec, "AIAssistant.Assistant.WebBrowser.FileDrop", AIAssistantTest::Flags | EAutomationTestFlags::ProgramContext)
+	FSimpleMulticastDelegate OnPreExit;
+	TSharedPtr<UE::AIAssistant::FCurrentConfig> CurrentConfig;
+	TSharedPtr<SAIAssistantWebBrowser> Browser;
+	TSharedPtr<UE::AIAssistant::FFakeWebApiEnvironment> Environment;
+	TSharedPtr<UE::AIAssistant::FWebApplication> WebApplication;
+
+	/** Completes the page load and handshake so the browser can dispatch file paths. Returns whether setup succeeded. */
+	bool LoadAssistantPage()
+	{
+		if (!TestTrue(TEXT("the browser has a web application"), WebApplication.IsValid()))
+		{
+			return false;
+		}
+		UE::AIAssistant::FWebBrowserSelectionTestAccessor::HandlePageLoadCompleted(*Browser, EWebBrowserDocumentState::Completed);
+		return TestTrue(TEXT("the load completion reached the web API"), Environment->WebApi.IsValid())
+			&& UE::AIAssistant::CompleteAssistantHandshake(*this, *Environment->WebApi)
+			&& TestEqual(TEXT("the web application completed its load"), WebApplication->GetLoadState(), UE::AIAssistant::FWebApplication::ELoadState::Complete);
+	}
+
+	/** Creates an external file drag from the supplied paths. */
+	static FDragDropEvent MakeFileDragEvent(TArray<FString> FilePaths)
+	{
+		return FDragDropEvent(FPointerEvent(), FExternalDragOperation::NewFiles(MoveTemp(FilePaths)));
+	}
+END_DEFINE_SPEC(FAIAssistantWebBrowserFileDropSpec)
+
+/** Checks file path dispatch, the image filter, and drop handling while the page is unavailable. */
+void FAIAssistantWebBrowserFileDropSpec::Define()
+{
+	using namespace UE::AIAssistant;
+
+	BeforeEach([this]()
+	{
+		FCurrentConfig::FConstructorArgs ConstructorArgs;
+		ConstructorArgs.OnPreExit = &OnPreExit;
+		CurrentConfig = MakeShared<FCurrentConfig>(ConstructorArgs);
+		Browser = MakeShared<SAIAssistantWebBrowser>();
+		FWebBrowserSelectionTestAccessor::SetCurrentConfig(*Browser, CurrentConfig);
+		Environment = MakeShared<FFakeWebApiEnvironment>();
+		WebApplication = MakeFakeWebApiApplication(*Browser, Environment.ToSharedRef());
+		FWebBrowserSelectionTestAccessor::InstallWebApplication(*Browser, WebApplication);
+	});
+	AfterEach([this]()
+	{
+		OnPreExit.Broadcast();
+		Browser.Reset();
+		WebApplication.Reset();
+		Environment.Reset();
+		CurrentConfig.Reset();
+		OnPreExit.Clear();
+	});
+
+	Describe(TEXT("A drop of files from outside the application"), [this]()
+	{
+		It(TEXT("sends the page the path of each file that is not an image, in the order dropped"), [this]()
+		{
+			if (!LoadAssistantPage())
+			{
+				return;
+			}
+			const FReply Reply = Browser->OnDrop(FGeometry(), MakeFileDragEvent({ TEXT("C:\\Logs\\build.log"), TEXT("C:\\Art\\Hero.png"), TEXT("/home/user/notes") }));
+			TestTrue(TEXT("the browser handles the drop"), Reply.IsEventHandled());
+			TestTrue(
+				TEXT("the page receives the paths, with the empty asset list that it requires"),
+				Environment->WebApi->TestExpectAsyncFunctionCall(
+					*this, nullptr, TEXT("consumeDragAndDropPayload"),
+					TEXT(R"json({"assets":[],"files":[{"fullPath":"C:\\Logs\\build.log"},{"fullPath":"/home/user/notes"}]})json")).IsValid());
+		});
+
+		It(TEXT("leaves a drop of only images to the page"), [this]()
+		{
+			if (!LoadAssistantPage())
+			{
+				return;
+			}
+			const FReply Reply = Browser->OnDrop(FGeometry(), MakeFileDragEvent({ TEXT("Hero.png"), TEXT("Photo.JPG"), TEXT("Scan.Jpeg"), TEXT("Old.jpe"), TEXT("Saved.jfif"), TEXT("Web.pjpeg"), TEXT("Web.pjp"), TEXT("Icon.webp") }));
+			TestFalse(TEXT("the browser does not handle the drop"), Reply.IsEventHandled());
+			TestEqual(TEXT("payloads sent to the page"), Environment->WebApi->FindExecutedAsyncFunctions(nullptr, TEXT("consumeDragAndDropPayload")).Num(), 0);
+		});
+
+		It(TEXT("does not handle a drop that it cannot send because the page has not loaded"), [this]()
+		{
+			AddExpectedMessagePlain(TEXT("Discarded 1 dropped file(s)"), ELogVerbosity::Warning);
+			const FReply Reply = Browser->OnDrop(FGeometry(), MakeFileDragEvent({ TEXT("C:\\Logs\\build.log") }));
+			TestFalse(TEXT("the browser does not handle the drop"), Reply.IsEventHandled());
+		});
+	});
+
+	Describe(TEXT("A drag of text from outside the application"), [this]()
+	{
+		It(TEXT("is left to the page"), [this]()
+		{
+			const FDragDropEvent TextDrag(FPointerEvent(), FExternalDragOperation::NewText(TEXT("notes")));
+			TestFalse(TEXT("the browser does not handle the drag"), Browser->OnDragOver(FGeometry(), TextDrag).IsEventHandled());
+			TestFalse(TEXT("the browser does not handle the drop"), Browser->OnDrop(FGeometry(), TextDrag).IsEventHandled());
+		});
+	});
+
+	Describe(TEXT("A drag of files from outside the application over the browser"), [this]()
+	{
+		It(TEXT("is accepted when a file is not an image"), [this]()
+		{
+			const FReply Reply = Browser->OnDragOver(FGeometry(), MakeFileDragEvent({ TEXT("C:\\Art\\Hero.png"), TEXT("C:\\Logs\\build.log") }));
+			TestTrue(TEXT("the browser handles the drag"), Reply.IsEventHandled());
+		});
+
+		It(TEXT("is left to the page when every file is an image"), [this]()
+		{
+			const FReply Reply = Browser->OnDragOver(FGeometry(), MakeFileDragEvent({ TEXT("C:\\Art\\Hero.png"), TEXT("C:\\Art\\Icon.WEBP") }));
+			TestFalse(TEXT("the browser does not handle the drag"), Reply.IsEventHandled());
+		});
+	});
+
+	Describe(TEXT("The embedded browser window's settings"), [this]()
+	{
+		It(TEXT("withhold from the page each dragged file that the browser sends by path"), [this]()
+		{
+			const FCreateBrowserWindowSettings Settings = FWebBrowserSelectionTestAccessor::MakeWebBrowserWindowSettings();
+			if (!TestTrue(TEXT("the settings have a dragged file filter"), static_cast<bool>(Settings.DraggedFileFilter)))
+			{
+				return;
+			}
+			TestFalse(TEXT("a log file is withheld from the page"), Settings.DraggedFileFilter(TEXT("C:\\Logs\\build.log")));
+			TestTrue(TEXT("an image reaches the page"), Settings.DraggedFileFilter(TEXT("C:\\Art\\Hero.png")));
+		});
 	});
 }
 

@@ -5480,7 +5480,7 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 				*this, nullptr, TEXT("consumeDragAndDropPayload"),
 				TEXT(R"json({"assets":[{"name":"MyMaterial",)json")
 				TEXT(R"json("path":"/Game/Materials/MyMaterial.MyMaterial",)json")
-				TEXT(R"json("assetType":"Material"}]})json")).IsValid());
+				TEXT(R"json("assetType":"Material"}],"files":[]})json")).IsValid());
 	});
 
 	It(TEXT("sends every dropped asset in the order it was dropped"), [this]
@@ -5512,7 +5512,7 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 				*this, nullptr, TEXT("consumeDragAndDropPayload"),
 				TEXT(R"json({"assets":[)json")
 				TEXT(R"json({"name":"A","path":"/Game/A.A","assetType":"Material"},)json")
-				TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}]})json"))
+				TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}],"files":[]})json"))
 				.IsValid());
 	});
 
@@ -5537,7 +5537,7 @@ void FAIAssistantWebApplicationTestDispatchAssetsDropped::Define()
 			TEXT("Expected consumeDragAndDropPayload call"),
 			WebApi->TestExpectAsyncFunctionCall(
 				*this, nullptr, TEXT("consumeDragAndDropPayload"),
-				TEXT(R"json({"assets":[]})json")).IsValid());
+				TEXT(R"json({"assets":[],"files":[]})json")).IsValid());
 	});
 }
 

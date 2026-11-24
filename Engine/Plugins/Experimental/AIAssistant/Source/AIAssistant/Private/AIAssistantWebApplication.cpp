@@ -2510,4 +2510,15 @@ namespace UE::AIAssistant
 		return WithWebApi([Payload = MoveTemp(Payload)](FWebApi& WebApi) { WebApi.ConsumeDragAndDropPayload(Payload); });
 	}
 
+	bool FWebApplication::DispatchFilesDropped(TArrayView<const FString> FilePaths)
+	{
+		FDragAndDropPayload Payload;
+		Payload.Files.Reserve(FilePaths.Num());
+		for (const FString& FilePath : FilePaths)
+		{
+			Payload.Files.AddDefaulted_GetRef().FullPath = FilePath;
+		}
+		return WithWebApi([Payload = MoveTemp(Payload)](FWebApi& WebApi) { WebApi.ConsumeDragAndDropPayload(Payload); });
+	}
+
 } // namespace UE::AIAssistant

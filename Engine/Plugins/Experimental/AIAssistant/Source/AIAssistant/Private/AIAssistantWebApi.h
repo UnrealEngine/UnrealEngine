@@ -121,7 +121,7 @@ namespace UE::AIAssistant
 		// Called by the C++ backend after each tool call to report which files were modified.
 		AIASSISTANT_API void UpdatePendingFileList(const FUpdatePendingFileListOptions& Options);
 
-		// Send dropped assets to the frontend.
+		// Send dropped assets and files to the frontend.
 		void ConsumeDragAndDropPayload(const FDragAndDropPayload& Payload);
 
 		using FOnPendingFileDecisionCallback = TFunction<void(FOnPendingFileDecisionOptions)>;

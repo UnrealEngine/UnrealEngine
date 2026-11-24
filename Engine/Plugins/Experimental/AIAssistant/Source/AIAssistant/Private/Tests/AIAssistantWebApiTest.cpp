@@ -497,7 +497,7 @@ void FAIAssistantWebApiTest::Define()
 					*this, nullptr, TEXT("consumeDragAndDropPayload"),
 					TEXT(R"json({"assets":[{"name":"MyMaterial",)json")
 					TEXT(R"json("path":"/Game/Materials/MyMaterial.MyMaterial",)json")
-					TEXT(R"json("assetType":"Material"}]})json")).IsValid());
+					TEXT(R"json("assetType":"Material"}],"files":[]})json")).IsValid());
 		});
 
 		It(TEXT("preserves the order of multiple dropped assets"), [this]
@@ -519,7 +519,7 @@ void FAIAssistantWebApiTest::Define()
 					*this, nullptr, TEXT("consumeDragAndDropPayload"),
 					TEXT(R"json({"assets":[)json")
 					TEXT(R"json({"name":"A","path":"/Game/A.A","assetType":"Material"},)json")
-					TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}]})json"))
+					TEXT(R"json({"name":"B","path":"/Game/B.B","assetType":"Texture2D"}],"files":[]})json"))
 					.IsValid());
 		});
 	});

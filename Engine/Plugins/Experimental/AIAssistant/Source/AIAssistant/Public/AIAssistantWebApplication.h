@@ -215,6 +215,14 @@ namespace UE::AIAssistant
 		// Send dropped assets to the frontend. Returns false without dispatching if the application is not loaded.
 		AIASSISTANT_API bool DispatchAssetsDropped(TArrayView<const FAssistantAssetRef> Assets);
 
+		/**
+		 * Sends the paths of dropped files to the frontend, which adds a reference to each file to the prompt.
+		 *
+		 * @param FilePaths Absolute paths of the dropped files.
+		 * @return False, without sending, if the application is not loaded.
+		 */
+		AIASSISTANT_API bool DispatchFilesDropped(TArrayView<const FString> FilePaths);
+
 		// Should be called before navigation to a new webpage occurs.
 		AIASSISTANT_API void OnBeforeNavigation(const FString& Url, const FWebNavigationRequest& Request);
 

@@ -145,10 +145,10 @@ public:
 	AIASSISTANT_API virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	AIASSISTANT_API virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	// Accept asset drops so the user can drag assets into the chat panel. CEF does not
-	// consume Slate-level drag-drop, so this widget sees the operation.
+	// Accepts drags containing files excluded from the native drop, or host-provided assets.
 	AIASSISTANT_API virtual FReply OnDragOver(
 		const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	// Sends dropped file paths or assets to the page. CEF returns unhandled for filtered files so Slate routes the drop here.
 	AIASSISTANT_API virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 
@@ -231,6 +231,8 @@ private:
 	bool IsAgentProcessBridgePage(const FString& Url) const;
 	// Creates a factory for the host of Config's agent on this browser's page.
 	TFunction<TUniquePtr<UE::AIAssistant::FAgentProcessHost>()> MakeAgentProcessHostFactory(const UE::AIAssistant::FConfig& Config);
+	// Creates the browser settings for the assistant page.
+	static FCreateBrowserWindowSettings MakeWebBrowserWindowSettings();
 #if WITH_DEV_AUTOMATION_TESTS
 	// Tests only, defined in AIAssistantWebBrowserTest.cpp: makes a web application as CreateWebApplication does, with
 	// this browser's development options and host services, but on the web API that WebApiFactory makes.
