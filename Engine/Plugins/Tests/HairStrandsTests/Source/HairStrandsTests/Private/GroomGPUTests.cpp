@@ -5,6 +5,7 @@
 #include "Algo/AllOf.h"
 #include "CanvasTypes.h"
 #include "Components/ActorTestSpawner.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "CQTest.h"
 #include "Engine/SkeletalMesh.h"
@@ -300,6 +301,60 @@ namespace UE::Groom::Test
 				ASSERT_THAT(IsTrue(Size[Axis] <= 0.0 || FMath::IsNearlyEqual(StretchedSize[Axis], Size[Axis], Size[Axis] * 1.0e-2), TEXT("Groom stretched to ") + StretchedSize.ToString()));
 			}
 			RenderAndCaptureVoxelization(World, GPUDriven, 50.0, 1, OutNodeDesc, OutIndirectArgs);
+		}
+
+		/**
+		 * Binding built for a one-LOD mesh, attached mesh rendering its LOD 2 (binding validation, which checks LOD counts, is off by default).
+		 * Root allocation skips a mesh LOD without root data silently, so LOD selection accepted it and strands interpolation asserted on the missing deformed roots.
+		 */
+		TEST_METHOD(MeshLODWithoutBindingRootData)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			ASSERT_THAT(IsTrue(IsHairStrandsBindingEnable(), TEXT("Hair binding enabled (r.HairStrands.Binding)")));
+			UGroomBindingAsset* BindingAsset = CreateBinding(Groom.Get(), Mesh.Get());
+			ASSERT_THAT(IsTrue(BuildBinding(BindingAsset) == EBuildOutcome::Succeeded));
+			TStrongObjectPtr<USkeletalMesh> MeshWithLODs(CreateSkeletalMesh(3));
+			ASSERT_THAT(IsNotNull(MeshWithLODs.Get()));
+			FlushRenderingCommands();
+			const FScopedCVar<int32> ValidationCVar(TEXT("r.HairStrands.BindingValidation"), 0, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.HairStrands.BindingValidation"), 0), TEXT("Binding validation off")));
+
+			FActorTestSpawner Spawner;
+			UWorld& World = Spawner.GetWorld();
+			World.BeginPlay();
+			AActor& Actor = Spawner.SpawnActor<AActor>();
+			USkeletalMeshComponent* MeshComponent = NewObject<USkeletalMeshComponent>(&Actor);
+			Actor.SetRootComponent(MeshComponent);
+			MeshComponent->SetSkeletalMesh(MeshWithLODs.Get());
+			MeshComponent->RegisterComponent();
+			UGroomComponent* GroomComponent = NewObject<UGroomComponent>(&Actor);
+			GroomComponent->SetupAttachment(MeshComponent);
+			GroomComponent->SetGroomAsset(Groom.Get());
+			GroomComponent->SetBindingAsset(BindingAsset);
+			GroomComponent->RegisterComponent();
+
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
+			Target->InitCustomFormat(64, 64, PF_FloatRGBA, false);
+			Target->UpdateResourceImmediate(true);
+			// Hair is not processed until the groom material shaders are compiled
+			TickAndRender(World, *Target, 50.0);
+			FlushRenderingCommands();
+			GShaderCompilingManager->FinishAllCompilation();
+			TickAndRender(World, *Target, 50.0);
+
+			MeshComponent->SetForcedLOD(3);
+			// The test world does not tick components
+			MeshComponent->UpdateLODStatus();
+			MeshComponent->MarkRenderDynamicDataDirty();
+			ASSERT_THAT(IsTrue(MeshComponent->GetPredictedLODLevel() == 2, TEXT("Mesh renders LOD 2")));
+			for (int32 Frame = 0; Frame < 3; ++Frame)
+			{
+				TickAndRender(World, *Target, 50.0);
+			}
+			FlushRenderingCommands();
 		}
 
 		struct FVoxelNode
