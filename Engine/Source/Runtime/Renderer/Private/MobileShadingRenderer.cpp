@@ -1193,7 +1193,8 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 	{
 		FColorTargets ColorTargets = GetColorTargets_Deferred(SceneTextures);
 		BasePassRenderTargets = InitRenderTargetBindings_Deferred(SceneTextures, ColorTargets);
-		if (MobileAllowFramebufferFetch(ShaderPlatform))
+		// Match the main pass: MobileAllowFramebufferFetch can be true when the running RHI can't read the GBuffer tile-locally
+		if (!FrameConfiguration->bRequiresMultiPass)
 		{
 			BasePassRenderTargets.SubpassHint = ESubpassHint::DeferredShadingSubpass;
 			NumAdditionalSubpasses = 2;
