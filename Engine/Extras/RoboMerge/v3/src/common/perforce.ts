@@ -2818,9 +2818,6 @@ export class PerforceContext {
 			}
 			else {
 				const response = stdout.toString().replace(newline_rex, '\n')
-				if (response.length > 10 * 1024) {
-					logger.info(`Response size: ${Math.round(response.length / 1024.)}K`)
-				}
 
 				if (opts.trace) {
 					const [traceResult, rest] = parseTrace(response)
