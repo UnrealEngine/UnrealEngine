@@ -3,6 +3,7 @@
 #include "IOS/IOSView.h"
 #include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSApplication.h"
+#include "IOS/IOSWindow.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -30,6 +31,16 @@ static FAutoConsoleVariableRef CVarIOSMetalCacheLayer(
 	TEXT("Whether to cache Metal layer instance. (default = 1)\n"),
 	ECVF_ReadOnly
 );
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+static float GIOSRotationCoverTimeout = 1.0f;
+static FAutoConsoleVariableRef CVarIOSRotationCoverTimeout(
+	TEXT("ios.RotationCoverTimeout"),
+	GIOSRotationCoverTimeout,
+	TEXT("Seconds the picture of the previous frame stays in front of the view after a size or orientation change completes without a frame at the new size having been presented. (default = 1.0)\n"),
+	ECVF_Default
+);
+#endif
 
 namespace MTL
 {
@@ -357,15 +368,8 @@ MTL::Device* GMetalDevice = nullptr;
 - (void)layoutSubviews
 {
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	// IOSApplication::OrientationChange calls into Slate which issues rendering commands
-	if(![IOSAppDelegate GetDelegate].bIsSuspended)
-	{
-		if (!GIOSDelayRotationUntilPresent)
-		{
-			UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
-			FIOSApplication::OrientationChanged(CurrentOrientation);
-		}
-	}
+	// The view follows the window scene, so any layout pass may carry a new size (rotation, fold, Split View)
+	[[IOSAppDelegate GetDelegate] SyncToSceneGeometry];
 #endif
 }
 
@@ -375,16 +379,13 @@ MTL::Device* GMetalDevice = nullptr;
 - (void)forceLayoutSubviews
 {
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	// IOSApplication::OrientationChange calls into Slate which issues rendering commands
 	if(![IOSAppDelegate GetDelegate].bIsSuspended)
 	{
-		if (GIOSDelayRotationUntilPresent)
-		{
-			UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
-			FIOSApplication::OrientationChanged(CurrentOrientation);
-		}
+		UIInterfaceOrientation CurrentOrientation = [self.window.windowScene interfaceOrientation];
+		FIOSApplication::OrientationChanged(CurrentOrientation);
 	}
 #endif
-	[self layoutSubviews];
 }
 
 
@@ -1298,6 +1299,23 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 #pragma mark IOSViewController
 
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+@interface IOSViewController ()
+{
+	// Picture of the last presented frame kept in front of the view while it changes size, until a frame at the new size
+	// has been presented
+	UIView* RotationCover;
+	NSTimer* RotationCoverTimer;
+}
+
+- (void)BeginRotationCover;
+- (void)EndRotationCover;
+- (void)ScheduleRotationCoverTimeout;
+- (bool)IsInteractivelyResizing;
+
+@end
+#endif
+
 @implementation IOSViewController
 
 /**
@@ -1377,44 +1395,23 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	return [AppDelegate application:app supportedInterfaceOrientationsForWindow:[AppDelegate window]];
 }
 
- - (UIInterfaceOrientationMask)supportedInterfaceOrientations
- {
-	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
-	const FIOSView* View = [AppDelegate IOSView];
-	if (GIOSDelayRotationUntilPresent && AppDelegate.bPlatformInit && View != nil && (int)View->LastFrameInterfaceOrientationMask != 0)
-	{
-#if IOS_ROTATION_DEBUG_LOGGING
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: allowing %d\n"), (int)View->LastFrameInterfaceOrientationMask);
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations
+{
+	// UIKit decides when to rotate within this set; the engine follows the scene (see SyncToSceneGeometry) rather than
+	// holding the mask to the last presented frame, which only works when the device sensor predicts the scene correctly
+	return [self supportedInterfaceOrientations_Internal];
+}
+
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+/**
+ * Holds the scene's orientation for landscape-only and portrait-only apps. UIKit only honours the lock for a scene that
+ * fills its screen, which is what the app asks for when bEnableSplitView is clear.
+ */
+- (BOOL)prefersInterfaceOrientationLocked
+{
+	return [[IOSAppDelegate GetDelegate] ShouldLockInterfaceOrientation];
+}
 #endif
-
-		// Only allow rotation to the orientation of the last frame we have rendered, until a new one is available in the new orientation.
-		return View->LastFrameInterfaceOrientationMask;
-	}
-	else
-	{
-#if IOS_ROTATION_DEBUG_LOGGING
-		if (GIOSDelayRotationUntilPresent)
-		{
-			if (!AppDelegate.bPlatformInit)
-			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: bPlatformInit=false\n"));
-			}
-			else
-			if (View == nil)
-			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: view is nil\n"));
-			}
-			else
-			{
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: last %d\n"), (int)View->LastFrameInterfaceOrientationMask);
-			}
-		}
-#endif
-
-		return [self supportedInterfaceOrientations_Internal];
-	}
- }
-
 
 #endif
 
@@ -1487,24 +1484,28 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (void)viewWillTransitionToSize : (CGSize)size withTransitionCoordinator : (id<UIViewControllerTransitionCoordinator>)coordinator
 {
-	const IOSAppDelegate *AppDelegate = [IOSAppDelegate GetDelegate];
-	const FIOSView *View = [AppDelegate IOSView];
-	
 #if IOS_ROTATION_DEBUG_LOGGING
-	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] viewWillTransitionToSize\n"));
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] viewWillTransitionToSize %.0fx%.0f\n"), size.width, size.height);
 #endif
 
 	[super viewWillTransitionToSize : size withTransitionCoordinator : coordinator];
 
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-	if (GIOSDelayRotationUntilPresent)
+	if (!CGSizeEqualToSize(size, self.view.bounds.size))
 	{
-		[coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context)
-		{
-			// rotation has completed, we need to update the actual safe zone
-			FIOSApplication::UpdateSafeZoneAfterRotation();
-		}];
+		[self BeginRotationCover];
 	}
+
+	// The scene already reports the new interface orientation here; the new bounds arrive with the layout pass that
+	// follows, which syncs again
+	[[IOSAppDelegate GetDelegate] SyncToSceneGeometry];
+
+	[coordinator animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context)
+	{
+		// rotation has completed, we need to update the actual safe zone
+		FIOSApplication::UpdateSafeZoneAfterRotation();
+		[self ScheduleRotationCoverTimeout];
+	}];
 #endif
 }
 
@@ -1512,18 +1513,77 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 
 - (void)notifyPresentAfterRotateOrientationMask : (UIInterfaceOrientationMask)NewOrientationMask withSizeX : (unsigned int)SizeX withSizeY : (unsigned int)SizeY
 {
-	const FIOSView* View = [[IOSAppDelegate GetDelegate] IOSView];
-
 #if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] notifyPresentAfterRotate OrientationMask:%d SizeX:%d SizeY:%d\n"), NewOrientationMask, SizeX, SizeY);
 #endif
 
-	View->LastFrameInterfaceOrientationMask = NewOrientationMask;
+	// A frame at the geometry the view has now is on screen, so the previous one no longer needs covering
+	if (RotationCover != nil)
+	{
+		const FPlatformRect ScreenRect = FIOSWindow::GetScreenRect();
+		if ((int32)SizeX == ScreenRect.Right - ScreenRect.Left && (int32)SizeY == ScreenRect.Bottom - ScreenRect.Top)
+		{
+			[self EndRotationCover];
+		}
+	}
+}
 
-	// Attempt to rotate to desired orientation
-	[IOSAppDelegate UpdateSupportedInterfaceOrientations];
- } 
- #endif
+- (void)BeginRotationCover
+{
+	FIOSView* View = [IOSAppDelegate GetDelegate].IOSView;
+	if (!GIOSDelayRotationUntilPresent || View == nil || !View->bIsInitialized || [self IsInteractivelyResizing])
+	{
+		return;
+	}
+	[self EndRotationCover];
+
+	// The Metal layer stretches its last drawable into the new bounds until the engine presents at the new size; keep a
+	// picture of that frame in front instead, centred on black and turning rigidly with the view
+	UIView* Snapshot = [View snapshotViewAfterScreenUpdates:NO];
+	if (Snapshot == nil)
+	{
+		return;
+	}
+	RotationCover = [[UIView alloc] initWithFrame:self.view.bounds];
+	RotationCover.backgroundColor = [UIColor blackColor];
+	RotationCover.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+	RotationCover.userInteractionEnabled = NO;
+	Snapshot.center = CGPointMake(CGRectGetMidX(RotationCover.bounds), CGRectGetMidY(RotationCover.bounds));
+	Snapshot.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+	[RotationCover addSubview:Snapshot];
+	[self.view addSubview:RotationCover];
+}
+
+- (void)EndRotationCover
+{
+	[RotationCoverTimer invalidate];
+	RotationCoverTimer = nil;
+	[RotationCover removeFromSuperview];
+	[RotationCover release];
+	RotationCover = nil;
+}
+
+- (void)ScheduleRotationCoverTimeout
+{
+	// Rendering may be paused (loading screen, backgrounding); never leave a stale picture up
+	if (RotationCover != nil && RotationCoverTimer == nil)
+	{
+		RotationCoverTimer = [NSTimer scheduledTimerWithTimeInterval:GIOSRotationCoverTimeout target:self selector:@selector(EndRotationCover) userInfo:nil repeats:NO];
+	}
+}
+
+- (bool)IsInteractivelyResizing
+{
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+	if (@available(iOS 26.0, *))
+	{
+		return [IOSAppDelegate GetDelegate].Window.windowScene.effectiveGeometry.isInteractivelyResizing;
+	}
+#endif
+	return false;
+}
+
+#endif
 
 - (BOOL)canBecomeFirstResponder
 {

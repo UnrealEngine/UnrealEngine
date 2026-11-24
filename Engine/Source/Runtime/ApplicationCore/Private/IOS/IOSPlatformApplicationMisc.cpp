@@ -310,11 +310,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDensit
 
 	// If it hasn't been set, assume that the density is a multiple of the 
 	// native Content Scaling Factor.  Won't be exact, but should be close enough.
-#if PLATFORM_VISIONOS
-	const double NativeScale = 1.0;
-#else
-	const double NativeScale =[[UIScreen mainScreen] scale];
-#endif
+	const double NativeScale = [IOSAppDelegate GetDelegate].ScreenScale;
 	ScreenDensity = FMath::TruncToInt(163 * NativeScale);
 
 	if (ContentScaleFactor != 0)
@@ -342,7 +338,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 	{
 		UE_LOGF(LogIOS, Warning, "ComputePhysicalScreenDimensions : Approximating ScreenDensity due to CVarPhysicalScreenDensity not set or unknown (%d).", ScreenDensity);
 
-		const double NativeScale = [[UIScreen mainScreen] scale];
+		const double NativeScale = [IOSAppDelegate GetDelegate].ScreenScale;
 		ScreenDensity = FMath::TruncToInt(163 * NativeScale);
 		if (ScreenDensity <= 0)
 		{
@@ -353,8 +349,8 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 		Accuracy = EScreenPhysicalAccuracy::Approximation;
 	}
 
-	CGRect NativeBounds = [[UIScreen mainScreen] nativeBounds];
-	const FVector2f NativeResolution = FVector2f((float)NativeBounds.size.width, (float)NativeBounds.size.height);
+	const CGSize NativeSize = [IOSAppDelegate GetDelegate].ScreenNativeSize;
+	const FVector2f NativeResolution = FVector2f((float)NativeSize.width, (float)NativeSize.height);
 	OutScreenDimensions = NativeResolution / (float)ScreenDensity;
 	OutScreenSize = OutScreenDimensions.Size();
 

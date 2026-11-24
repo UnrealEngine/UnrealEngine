@@ -348,6 +348,8 @@ void FAppEntry::PreInit(IOSAppDelegate* AppDelegate, UIApplication* Application)
 static void MainThreadInit()
 {
 	FTaskTagScope::SetTagNone();
+
+	[[IOSAppDelegate GetDelegate] CacheScreenProperties];
 	
 	// SwiftUI apps handle this differently
 #if !UE_USE_SWIFT_UI_MAIN
@@ -377,12 +379,9 @@ static void MainThreadInit()
 		}
 	}
 	
-	// Seed FIOSApplication::CachedOrientation so the upcoming RebuildDisplayMetrics call
-	// in FAppEntry::PlatformInit (which runs before the post-init didRotate: dispatch on
-	// the main queue) doesn't transpose GetScreenRect into portrait. Without this, the
-	// system resolution change request is fired at portrait dims, the MetalViewport is
-	// created portrait, and the Metal drawable is locked to portrait until the user
-	// triggers an orientation change.
+	// Seed FIOSApplication::CachedOrientation from the scene: the MetalViewport created in
+	// FAppEntry::PlatformInit and the motion input mapping read it before the post-init
+	// SyncToSceneGeometry dispatch on the main queue reaches the first OrientationChanged.
 	if (AppDelegate.InterfaceOrientation != UIInterfaceOrientationUnknown)
 	{
 		FIOSApplication::CachedOrientation = AppDelegate.InterfaceOrientation;
@@ -478,14 +477,9 @@ void FAppEntry::PlatformInit()
 	dispatch_async(dispatch_get_main_queue(), ^{
 		AppDelegate.bPlatformInit = true;
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
-		// Update rotation state now the game thread and taskgraph are ready
-		[AppDelegate didRotate:nil];
-
-		// InterfaceOrientation was seeded from the scene before this runs, so didRotate: finds nothing to rotate at
-		// startup and never reaches CacheDisplayMetrics, leaving the safe area insets at zero until the first real
-		// rotation. Read them from the window now; it is already in its final orientation. If didRotate: did queue a
-		// rotation, OrientationChanged and the viewWillTransitionToSize: completion own the insets as usual.
-		if (GIOSDelayRotationUntilPresent && AppDelegate.InterfaceOrientation == [AppDelegate.Window.windowScene interfaceOrientation])
+		// Adopt whatever geometry the scene reached while the engine started. When nothing changed the safe area insets
+		// still have to be read, as nothing else reaches CacheDisplayMetrics before the first real change.
+		if (![AppDelegate SyncToSceneGeometry])
 		{
 			FIOSApplication::UpdateSafeZoneAfterRotation();
 		}
