@@ -915,6 +915,25 @@ void UAIPerceptionSystem::OnPerceptionStimuliSourceEndPlay(AActor* Actor, EEndPl
 	UnregisterSource(*Actor);
 }
 
+void UAIPerceptionSystem::OnWorldCleanup()
+{
+	// Remove the perception system's bindings from live actors, so that a save does not write them.
+	
+	// Moved out first so a re-entrant UnregisterSource during the loop finds nothing to do.
+	TMap<const AActor*, FPerceptionStimuliSource> Sources = MoveTemp(RegisteredStimuliSources);
+	RegisteredStimuliSources.Reset();
+	SourcesToRegister.Reset();
+
+	for (const TPair<const AActor*, FPerceptionStimuliSource>& Source : Sources)
+	{
+		// The map key can point at a destroyed actor; only the weak pointer is safe to resolve.
+		if (AActor* SourceActor = Source.Value.SourceActor.Get())
+		{
+			SourceActor->OnEndPlay.Remove(StimuliSourceEndPlayDelegate);
+		}
+	}
+}
+
 TSubclassOf<UAISense> UAIPerceptionSystem::GetSenseClassForStimulus(UObject* WorldContextObject, const FAIStimulus& Stimulus)
 {
 	TSubclassOf<UAISense> Result = nullptr;

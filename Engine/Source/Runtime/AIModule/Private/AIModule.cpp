@@ -135,7 +135,11 @@ UAISystemBase* FAIModule::CreateAISystemInstance(UWorld* World)
 	{
 		TSubclassOf<UAISystemBase> AISystemClass = LoadClass<UAISystemBase>(nullptr, *AISystemClassName.ToString(), nullptr, LOAD_None, nullptr);
 
-		AISystemInstance = AISystemClass ? NewObject<UAISystemBase>(World, AISystemClass) : nullptr;
+		// The AI system belongs to the world and is never saved (UWorld::AISystem is a Transient property).
+		// Mark it RF_Transient so that a package that references it or one of its subobjects (e.g. an external
+		// actor with a delegate bound to the perception system) saves a null reference instead of an import of
+		// the world's AI system, which fails to resolve on load.
+		AISystemInstance = AISystemClass ? NewObject<UAISystemBase>(World, AISystemClass, NAME_None, RF_Transient) : nullptr;
 		if (AISystemInstance == nullptr)
 		{
 			UE_LOGF(LogAIModule, Error, "Failed to create AISystem instance of class %ls!", *AISystemClassName.ToString());

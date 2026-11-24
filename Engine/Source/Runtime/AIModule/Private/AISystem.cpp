@@ -167,6 +167,11 @@ void UAISystem::CleanupWorld(bool bSessionEnded, bool bCleanupResources)
 			EnvironmentQueryManager->OnWorldCleanup();
 			EnvironmentQueryManager = nullptr;
 		}
+
+		if (PerceptionSystem)
+		{
+			PerceptionSystem->OnWorldCleanup();
+		}
 	}
 
 	const UWorld* const WorldOuter = GetOuterWorld();

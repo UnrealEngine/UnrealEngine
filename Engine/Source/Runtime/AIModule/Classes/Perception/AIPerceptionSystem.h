@@ -255,6 +255,9 @@ protected:
 	/** Timestamp of the next stimuli aging */
 	double NextStimuliAgingTick;
 private:
+	/** Removes this system's end-play binding from every registered stimuli source and forgets all sources. Called by UAISystem on world cleanup. */
+	void OnWorldCleanup();
+
 	/** cached world's timestamp */
 	double CurrentTime;
 
