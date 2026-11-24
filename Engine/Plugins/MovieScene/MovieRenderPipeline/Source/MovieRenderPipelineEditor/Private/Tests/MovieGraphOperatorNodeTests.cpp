@@ -1872,29 +1872,12 @@ private:
 	FString OutputDirectory;
 	double StartTime;
 };
-}
 
-/**
- * 1) In a render layer, put a Branch between a PNG output and a JPG output, driven by NOT(Contains(Shot, "_fx")), with Shot = "sh010_fx"
- * 2) Render a 64x64 still of the editor world
- * 3) Verify only a JPG was written (the operator's result is false)
- */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieGraphOperatorRenderTest, "VirtualProduction.MovieGraph.Operators.RenderThroughOperator", OperatorTestFlags);
-bool FMovieGraphOperatorRenderTest::RunTest(const FString& Parameters)
+constexpr double PlaySessionEndTimeoutSeconds = 30.0;
+
+/** Builds the operator graph and starts an editor-world render of it, which FWaitForOperatorRender then checks. */
+void StartOperatorRender(FAutomationTestBase& InTest, UWorld& InWorld)
 {
-	UWorld* World = GEditor->GetEditorWorldContext().World();
-	if (!World || GEditor->PlayWorld)
-	{
-		AddError(TEXT("This test requires an idle editor world."));
-		return false;
-	}
-
-	if (!FApp::CanEverRender())
-	{
-		AddInfo(TEXT("Skipped: this test renders frames and requires a renderer."));
-		return true;
-	}
-
 	UMovieGraphConfig* Graph = NewObject<UMovieGraphConfig>();
 	UMovieGraphOutput* LayerOutput = Graph->AddOutput();
 	UMovieGraphRenderLayerNode* LayerNode = Graph->ConstructRuntimeNode<UMovieGraphRenderLayerNode>();
@@ -1911,8 +1894,8 @@ bool FMovieGraphOperatorRenderTest::RunTest(const FString& Parameters)
 	UMovieGraphVariable* ShotVariable = AddVariable(Graph, "Shot", EMovieGraphValueType::String, TEXT("sh010_fx"));
 	if (!LayerOutput || !LayerNode || !BranchNode || !PngRenderer || !PngImages || !JpgRenderer || !JpgImages || !ContainsNode || !NotNode || !OutputSettings || !WarmUp || !Sampling || !ShotVariable)
 	{
-		AddError(TEXT("Unable to create the graph and its nodes."));
-		return false;
+		InTest.AddError(TEXT("Unable to create the graph and its nodes."));
+		return;
 	}
 
 	Graph->AddLabeledEdge(PngRenderer, NAME_None, PngImages, NAME_None);
@@ -1947,7 +1930,7 @@ bool FMovieGraphOperatorRenderTest::RunTest(const FString& Parameters)
 	Job->SetGraphPreset(Graph);
 	Job->Sequence = FSoftObjectPath(Sequence);
 
-	UMovieGraphPipeline* Pipeline = NewObject<UMovieGraphPipeline>(World);
+	UMovieGraphPipeline* Pipeline = NewObject<UMovieGraphPipeline>(&InWorld);
 	UMovieGraphEditorDataSource* DataSource = NewObject<UMovieGraphEditorDataSource>(Pipeline);
 	FMovieGraphEditorRenderSettings Settings;
 	Settings.SourceSequence = Sequence;
@@ -1976,7 +1959,56 @@ bool FMovieGraphOperatorRenderTest::RunTest(const FString& Parameters)
 	InitConfig.DataSourceInstance = DataSource;
 	Pipeline->Initialize(Job, InitConfig);
 
-	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWaitForOperatorRender>(this, Pipeline, Result, OutputSettings->OutputDirectory.Path));
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FWaitForOperatorRender>(&InTest, Pipeline, Result, OutputSettings->OutputDirectory.Path));
+}
+}
+
+/**
+ * 1) In a render layer, put a Branch between a PNG output and a JPG output, driven by NOT(Contains(Shot, "_fx")), with Shot = "sh010_fx"
+ * 2) Render a 64x64 still of the editor world
+ * 3) Verify only a JPG was written (the operator's result is false)
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMovieGraphOperatorRenderTest, "VirtualProduction.MovieGraph.Operators.RenderThroughOperator", OperatorTestFlags);
+bool FMovieGraphOperatorRenderTest::RunTest(const FString& Parameters)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddInfo(TEXT("Skipped: this test renders frames and requires a renderer."));
+		return true;
+	}
+
+	// Functional tests that ran earlier in the pass can leave their PIE session open (the automation controller only ends it when the
+	// pass finishes), and the editor world can't be rendered while it's running.
+	if (GEditor->IsPlaySessionRequestQueued())
+	{
+		GEditor->CancelRequestPlaySession();
+	}
+
+	if (GEditor->PlayWorld || GEditor->IsPlayingSessionInEditor())
+	{
+		GEditor->RequestEndPlayMap();
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+	FAutomationTestFramework::Get().EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>([this, StartTime]()
+	{
+		const bool bIsPlaySessionActive = GEditor->PlayWorld || GEditor->IsPlaySessionInProgress();
+		if (bIsPlaySessionActive && ((FPlatformTime::Seconds() - StartTime) < PlaySessionEndTimeoutSeconds))
+		{
+			return false;
+		}
+
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!World || bIsPlaySessionActive)
+		{
+			AddError(TEXT("This test requires an idle editor world."));
+			return true;
+		}
+
+		StartOperatorRender(*this, *World);
+		return true;
+	}));
+
 	return true;
 }
 }
