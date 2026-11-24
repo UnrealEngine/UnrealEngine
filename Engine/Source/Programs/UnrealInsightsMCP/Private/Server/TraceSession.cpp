@@ -52,6 +52,26 @@ static bool HasAllocationEvents(const TraceServices::IAllocationsProvider& Provi
 
 namespace
 {
+	// Pass-1 analyzer that tells whether the trace holds any event: it leaves the analysis at the first one, so it costs
+	// nothing more. A trace cut short inside its first event has a header and no event. It reads the "$Trace" events
+	// only, as every trace starts with one ($Trace.NewTrace): the engine keeps a retired analyzer's routes, so a route to
+	// every event would make each later event of a kind no other analyzer reads go through them.
+	struct FTraceEventProbe : public UE::Trace::IAnalyzer
+	{
+		bool bHasEvent = false;
+
+		virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override
+		{
+			Context.InterfaceBuilder.RouteLoggerEvents(0, "$Trace");
+		}
+
+		virtual bool OnEvent(uint16 /*RouteId*/, EStyle /*Style*/, const FOnEventContext& /*Context*/) override
+		{
+			bHasEvent = true;
+			return false;
+		}
+	};
+
 	// Pass-1 analyzer that only counts VerseVM sampling events (both logger names the official
 	// FVerseAnalyzer routes), so a trace opened without include_verse can still say it has Verse data.
 	// Decoding is left to the official pass: counting costs one routed callback per sample.
@@ -85,6 +105,7 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 	bObjectsModeEnabled = bIncludeObjects;
 	bVerseModeEnabled = bIncludeVerse;
 	bGpuModeEnabled = bIncludeGpu;
+	AnalysisMessages.Reset();
 
 	// The time of the last timestamped event, from the analysis sessions of both passes.
 	double SessionDurationSeconds = 0.0;
@@ -151,9 +172,48 @@ FString FInsightsTraceSession::LoadTrace(const FString& FilePath, bool bIncludeM
 		FVerseSampleCounter VerseCounter;
 		AnalysisContext.AddAnalyzer(VerseCounter);
 
+		FTraceEventProbe EventProbe;
+		AnalysisContext.AddAnalyzer(EventProbe);
+
+		// The analysis engine reports a corrupt or unsupported stream only through this delegate, on the analysis thread;
+		// the messages are read once Wait has returned. Warnings too, as Insights shows them: the engine stops at some
+		// (an event of an unknown uid), and warns of data it could not read at the end of the analysis.
+		AnalysisContext.SetMessageDelegate(UE::Trace::FMessageDelegate::CreateLambda(
+			[this](UE::Trace::EAnalysisMessageSeverity Severity, FStringView Message)
+			{
+				// The first few, each once: a corrupt trace can report one per damaged event.
+				if (Severity == UE::Trace::EAnalysisMessageSeverity::Info || AnalysisMessages.Num() >= 8)
+				{
+					return;
+				}
+				FString Text(Message);
+				if (!AnalysisMessages.ContainsByPredicate(
+						[&Text](const FAnalysisMessage& Known) { return Known.Text.Equals(Text, ESearchCase::CaseSensitive); }))
+				{
+					AnalysisMessages.Add({ MoveTemp(Text), Severity == UE::Trace::EAnalysisMessageSeverity::Error });
+				}
+			}));
+
 		UE_LOGF(LogInsightsMCP, Log, "Processing trace file (timing/counters/logs/frames): %ls", *FilePath);
 		AnalysisContext.Process(DataStream).Wait();
 		VerseSamplesInTrace = VerseCounter.SampleCount;
+		for (const FAnalysisMessage& AnalysisMessage : AnalysisMessages)
+		{
+			UE_LOGF(LogInsightsMCP, Warning, "Trace analysis %ls in %ls: %ls",
+				AnalysisMessage.bIsError ? TEXT("error") : TEXT("warning"), *FilePath, *AnalysisMessage.Text);
+		}
+		if (!EventProbe.bHasEvent)
+		{
+			// The first error says most; a warning, if there is no error.
+			const FAnalysisMessage* Reason = AnalysisMessages.FindByPredicate(
+				[](const FAnalysisMessage& AnalysisMessage) { return AnalysisMessage.bIsError; });
+			if (!Reason && !AnalysisMessages.IsEmpty())
+			{
+				Reason = &AnalysisMessages[0];
+			}
+			return FString::Printf(TEXT("The trace holds no event (%s): %s"),
+				Reason ? *Reason->Text : TEXT("it ends before its first event is complete"), *FilePath);
+		}
 
 		// Scopes with metadata were retained under their raw ~MetadataId; resolve them now that every
 		// metadata event has been analyzed.
