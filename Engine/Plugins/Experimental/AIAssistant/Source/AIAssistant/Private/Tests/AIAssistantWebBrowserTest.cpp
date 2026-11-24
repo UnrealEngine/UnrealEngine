@@ -14,9 +14,11 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/EngineBuildSettings.h"
+#include "Misc/EngineVersion.h"
 #include "Tests/AIAssistantFakeWebApi.h"
 #include "Tests/AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "Tests/AIAssistantFakeWebJavaScriptExecutor.h"
+#include "WebBrowserModule.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 
@@ -1850,6 +1852,20 @@ void FAIAssistantWebBrowserPageLoadTimerSpec::Define()
 			StartPageLoad();
 			TestEqual(TEXT("the next navigation's timeout"), LoadTimeoutInSeconds, InitialLoadTimeoutInSeconds);
 		});
+	});
+}
+
+BEGIN_DEFINE_SPEC(FAIAssistantWebBrowserUserAgentSpec, "AIAssistant.Assistant.WebBrowser.UserAgent", AIAssistantTest::Flags)
+END_DEFINE_SPEC(FAIAssistantWebBrowserUserAgentSpec)
+
+void FAIAssistantWebBrowserUserAgentSpec::Define()
+{
+	It(TEXT("names only UnrealEngine and the engine version in the editor's browsers, without the project or branch tags"), [this]()
+	{
+		const FEngineVersion& Engine = FEngineVersion::Current();
+		TestEqual(
+			TEXT("application"), FWebBrowserInitSettings().ProductVersion,
+			FString::Printf(TEXT("UnrealEngine/%d.%d.%d"), Engine.GetMajor(), Engine.GetMinor(), Engine.GetPatch()));
 	});
 }
 
