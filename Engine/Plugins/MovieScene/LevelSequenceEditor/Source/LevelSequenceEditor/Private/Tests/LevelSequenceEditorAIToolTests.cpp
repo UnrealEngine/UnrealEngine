@@ -102,7 +102,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"SetNodeHidden", "SetNodeIsolated", "ShowAllNodes",
 		"CreateNodeGroup", "DeleteNodeGroup", "SetNodeGroupName", "AddNodesToNodeGroup", "RemoveNodesFromNodeGroup", "RemoveNodePathsFromNodeGroup", "SetNodeGroupFilterEnabled",
 		"SortAllNodes", "SortNodesByStartTime", "ReorderNodes",
-		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
+		"OpenCinematicViewport", "CloseCinematicViewport", "SetLockCameraBindingToViewport",
+		"SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync",
 		"DiscardPreAnimatedState",
 		"SetViewportSelectionLimited",
@@ -116,7 +117,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"GetCurveEditorViewMode", "IsCurvePinned", "GetCurveEditorPinnedChannels",
 		"GetHiddenNodes", "IsNodeHidden", "GetIsolatedNodes", "IsNodeIsolated",
 		"GetNodeGroups", "GetNodeGroupName", "GetNodeGroupNodes", "GetNodeGroupPaths", "IsNodeGroupFilterEnabled",
-		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
+		"IsCinematicViewportOpen", "GetOpenCinematicViewports", "GetActiveCinematicViewport", "IsCameraBindingLockedToViewport",
+		"GetFilmOverlayNames", "GetFilmOverlay", "GetFilmOverlayFrameNames", "IsFilmOverlayFrameEnabled", "GetEnabledFilmOverlayFrames", "GetFilmOverlayTint", "GetFilmOverlayFrameTint", "GetSafeFrameSize", "GetLetterboxAspectRatio",
 		"GetEmulatedNetworkMask",
 		"IsViewportSelectionLimited"
 	};
@@ -172,7 +174,7 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "EmptyCurveEditorSelection" || Name == "ShowCurve" || Name == "IsCurveShown"
 			|| Name == "SetPreviewLanguage" || Name == "GetPreviewLanguage"
 			|| Name == "ApplyCurveEditorFilter"
-			|| Name == "CreateCameraBinding"
+			|| Name == "CreateCameraBinding" || Name == "SetLockCameraBindingToViewport" || Name == "IsCameraBindingLockedToViewport"
 			|| Name == "CopyBindingsToText" || Name == "CopyTracksToText"
 			|| Name == "CopySectionsToText" || Name == "CopyFoldersToText"
 			|| Name == "PasteBindingsFromText" || Name == "PasteTracksFromText"

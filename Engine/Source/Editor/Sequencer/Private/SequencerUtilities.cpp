@@ -4,6 +4,7 @@
 #include "ActorForWorldTransforms.h"
 #include "AnimatedRange.h"
 #include "BakingAnimationKeySettings.h"
+#include "Camera/CameraComponent.h"
 #include "CineCameraActor.h"
 #include "CameraRig_Rail.h"
 #include "CameraRig_Crane.h"
@@ -18,7 +19,18 @@
 #include "Misc/Attribute.h"
 #include "Misc/Paths.h"
 #include "Layout/Margin.h"
+#include "ILevelEditor.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
+#include "SLevelViewport.h"
+#include "Slate/SceneViewport.h"
+#include "TrackInstances/MovieSceneCameraCutTrackInstance.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "EntitySystem/MovieSceneEntitySystemRunner.h"
+#include "EntitySystem/TrackInstance/MovieSceneTrackInstanceSystem.h"
+#include "Engine/Level.h"
+#include "Editor.h"
+#include "SequencerSettings.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SBoxPanel.h"
@@ -6104,6 +6116,580 @@ void FSequencerUtilities::LockCameraActorToViewport(const TSharedPtr<ISequencer>
 		GCurrentLevelEditingViewportClient->UpdateViewForLockedActor();
 		GCurrentLevelEditingViewportClient->Invalidate();
 	}
+}
+
+// Whether a level viewport shows the actor's world
+static bool ShowsActorWorld(const FLevelEditorViewportClient* const InViewportClient, const AActor* const InActor)
+{
+	return InViewportClient->GetWorld() == InActor->GetWorld();
+}
+
+// Whether the world is a running game, by the same test as FPreAnimatedCameraCutTraits::ShouldHandleWorldCameraCuts
+static bool IsRunningGameWorld(const UWorld* const InWorld)
+{
+	return InWorld && InWorld->GetGameInstance() && InWorld->WorldType != EWorldType::Editor
+		&& InWorld->WorldType != EWorldType::EditorPreview && !GEditor->bIsSimulatingInEditor;
+}
+
+// The actor of the same name in the level of InWorld that comes from the same level package as the actor's level.
+// Levels are matched by package because every level object is named PersistentLevel, which is the name
+// EditorUtilities::GetEditorWorldCounterpartActor and GetSimWorldCounterpartActor match levels by, so those can return
+// a same-named actor of another level and are not used here. Only an actor Play In Editor copied from the editor world
+// counts, so an actor spawned at runtime under the same name, a spawnable included, is not a counterpart. A level whose
+// package differs between worlds, such as a World Partition streaming cell or a level instance, has no match either.
+static AActor* FindCounterpartActor(const AActor* const InActor, const UWorld* const InWorld)
+{
+	const ULevel* const ActorLevel = InActor->GetLevel();
+
+	if (!ActorLevel || InActor->HasAnyFlags(RF_Transient))
+	{
+		return nullptr;
+	}
+
+	const UWorld* const ActorWorld = InActor->GetWorld();
+	const bool bFromPlayWorld = ActorWorld && ActorWorld->WorldType == EWorldType::PIE;
+	const FString LevelPackageName = UWorld::RemovePIEPrefix(ActorLevel->GetOutermost()->GetName());
+
+	for (ULevel* const Level : InWorld->GetLevels())
+	{
+		if (Level && UWorld::RemovePIEPrefix(Level->GetOutermost()->GetName()) == LevelPackageName)
+		{
+			AActor* const Counterpart = FindObject<AActor>(Level, *InActor->GetName());
+			const AActor* const PlayWorldActor = bFromPlayWorld ? InActor : Counterpart;
+			return Counterpart && GEditor->ObjectsThatExistInEditorWorld.Get(PlayWorldActor) ? Counterpart : nullptr;
+		}
+	}
+
+	return nullptr;
+}
+
+// The actor and, while Play In Editor or Simulate runs, its counterpart in the other world, since a pilot made before
+// the playback context changed worlds is on that one. An actor of any play world, the main one or another client's, has
+// its counterpart in the editor world, and an editor actor has it in GEditor->PlayWorld, which between frames is the
+// last Play In Editor world in the editor's world list, so the last client's when Play In Editor runs several worlds.
+static TArray<AActor*, TInlineAllocator<2>> GetActorAndCounterpart(AActor* const InActor)
+{
+	TArray<AActor*, TInlineAllocator<2>> Actors;
+	Actors.Add(InActor);
+
+	if (GEditor->PlayWorld)
+	{
+		const UWorld* const ActorWorld = InActor->GetWorld();
+		const bool bIsPlayWorldActor = ActorWorld && ActorWorld->WorldType == EWorldType::PIE;
+		const UWorld* const ContextWorld = bIsPlayWorldActor ? GEditor->GetEditorWorldContext().World() : GEditor->PlayWorld.Get();
+		if (AActor* const Counterpart = FindCounterpartActor(InActor, ContextWorld))
+		{
+			Actors.Add(Counterpart);
+		}
+	}
+
+	return Actors;
+}
+
+// Whether a section of the Sequencer's Camera Cut track, in its root sequence or any sub-sequence, is being evaluated,
+// since only then does an evaluation reach the Camera Cut track's viewports and its blend between cuts. A track
+// instance lives only while it has inputs.
+static bool HasEvaluatingCameraCut(ISequencer& InSequencer)
+{
+	if (UMovieSceneEntitySystemLinker* const Linker = InSequencer.GetEvaluationTemplate().GetEntitySystemLinker())
+	{
+		if (const UMovieSceneTrackInstanceInstantiator* const TrackInstanceInstantiator = Linker->FindSystem<UMovieSceneTrackInstanceInstantiator>())
+		{
+			for (const FMovieSceneTrackInstanceEntry& Entry : TrackInstanceInstantiator->GetTrackInstances())
+			{
+				if (Entry.TrackInstance && Entry.TrackInstance->IsA<UMovieSceneCameraCutTrackInstance>())
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+// Give each viewport its camera view back where restoring the camera cut lock's saved state turned it off, which leaves
+// the cinematic lock explicitly empty, so a viewport whose saved state was discarded or never saved, and which keeps
+// its cinematic lock, is left alone
+static void RestoreHiddenPilotCameraViews(const TArray<FLevelEditorViewportClient*, TInlineAllocator<2>>& InHiddenPilots)
+{
+	for (FLevelEditorViewportClient* const ViewportClient : InHiddenPilots)
+	{
+		if (!ViewportClient->bLockedCameraView && ViewportClient->GetCinematicActorLock().IsExplicitlyNull())
+		{
+			ViewportClient->bLockedCameraView = true;
+			ViewportClient->UpdateViewForLockedActor();
+			ViewportClient->Invalidate();
+		}
+	}
+}
+
+// Whether the level viewport has its own pilot to show, with its camera view on, under a Camera Cut lock, whichever
+// Sequencer set it, or under a cinematic lock on an actor that no longer exists, in the world. A viewport takes its
+// position from its pilot actor's root component or its view from that actor's view component, which it finds through
+// FindViewComponentForActor, so a pilot actor with neither gives it nothing to show and does not count. Such a viewport
+// is left to the Camera Cut track, whose release, where it comes, also takes the cut camera's roll off the view. A
+// pilot that is not an actor counts too.
+static bool ShowsHiddenPilot(const FLevelEditorViewportClient* const InViewportClient, const UWorld* const InWorld)
+{
+	if (!InViewportClient || InViewportClient->GetWorld() != InWorld || !InViewportClient->bLockedCameraView
+		|| InViewportClient->GetCinematicActorLock().IsExplicitlyNull())
+	{
+		return false;
+	}
+
+	const FLevelViewportActorLock& ActorLock = InViewportClient->GetActorLock();
+	if (!ActorLock.HasValidLockedElement())
+	{
+		return false;
+	}
+
+	const AActor* const Pilot = ActorLock.GetLockedActor();
+	return !Pilot || Pilot->GetRootComponent() || FLevelEditorViewportClient::FindViewComponentForActor(Pilot);
+}
+
+// Release a level viewport that has its own pilot to show under a Camera Cut lock, leaving its camera view on
+static void ReleaseHiddenPilot(FLevelEditorViewportClient* const InViewportClient, const bool bInRestoreViewports)
+{
+	InViewportClient->SetCinematicActorLock(nullptr);
+	// When the user's setting puts views back, this gives the user's field of view back, as releasing a viewport whose
+	// state a Camera Cut track saved does, and only a pilot the viewport takes its view from sets its own
+	if (bInRestoreViewports)
+	{
+		InViewportClient->ViewFOV = InViewportClient->FOVAngle;
+	}
+	InViewportClient->UpdateViewForLockedActor();
+	InViewportClient->Invalidate();
+}
+
+bool FSequencerUtilities::MayCameraCutDriveViewport(ISequencer& InSequencer)
+{
+	// Evaluating helps only while this Sequencer's Camera Cut track is being evaluated, and then only when it may still
+	// hold a viewport or blend into or out of one: the camera cut lock is on, a viewport has a cinematic actor lock, or
+	// a viewport has a view modifier, which is how a blend between cuts runs and which outlives the other two. Another
+	// Sequencer's lock or view modifier counts too, since a cinematic actor lock names no owner, and once this track
+	// sets a cut, that evaluation releases a viewport in this Sequencer's world that the other Sequencer holds.
+	return HasEvaluatingCameraCut(InSequencer)
+		&& (InSequencer.IsPerspectiveViewportCameraCutEnabled()
+			|| GEditor->GetLevelViewportClients().ContainsByPredicate([](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && (LevelVC->GetCinematicActorLock().HasValidLockedElement() || LevelVC->ViewModifiers.IsBound());
+			}));
+}
+
+void FSequencerUtilities::ReleaseCameraCutViewports(const TSharedRef<ISequencer>& InSequencer, const bool bInCameraCutMayDriveViewport)
+{
+	// The Sequencer caches its playback context on its tick and its evaluations, so in the tick Play In Editor starts
+	// the cached one can still be the editor world, which the test below would take for no running game. So the context
+	// is read again first. A change restores the sequence's saved state and rebuilds its playback state, which must not
+	// happen inside an evaluation's phases, so a call nested in one skips this. A callback later in the same evaluation
+	// finds the context as that evaluation read it.
+	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = InSequencer->GetEvaluationTemplate();
+	const TSharedPtr<FMovieSceneEntitySystemRunner> Runner = EvaluationTemplate.GetRunner();
+	if (!Runner.IsValid() || !Runner->IsCurrentlyEvaluating())
+	{
+		StaticCastSharedRef<FSequencer>(InSequencer)->RefreshPlaybackContext();
+	}
+
+	const UObject* const PlaybackContext = InSequencer->GetPlaybackContext();
+	const UWorld* const PlaybackWorld = PlaybackContext ? PlaybackContext->GetWorld() : nullptr;
+
+	// A Sequencer bound to a running game is left alone, since the release would restore that game's view target and
+	// evaluate the sequence in it
+	if (IsRunningGameWorld(PlaybackWorld))
+	{
+		return;
+	}
+
+	// A callback of an evaluation, such as one bound to OnGlobalTimeChanged, can call this again while this Sequencer
+	// evaluates for an earlier call, and that call must not evaluate it in turn. Each Sequencer is guarded on its own,
+	// so a call for another one still evaluates.
+	static TArray<const ISequencer*, TInlineAllocator<2>> EvaluatingSequencers;
+	const ISequencer* const EvaluatingSequencer = &InSequencer.Get();
+	const bool bNestedEvaluation = EvaluatingSequencers.Contains(EvaluatingSequencer);
+
+	// Releasing turns off the camera view of a viewport in this Sequencer's world that has its own pilot to show, with
+	// its camera view on, under a Camera Cut lock, and where the user's setting puts views back even one whose camera
+	// no longer exists, and reaches no viewport in another world. So where an evaluation releases the viewports, this
+	// one or during playback the next frame's, such a viewport is released now with its camera view kept on, rather
+	// than having that view given back after a script the evaluation runs may have changed it. A call nested in this
+	// Sequencer's evaluation for an earlier call evaluates nothing, since the evaluation it is nested in runs with the
+	// camera cut lock already off, so there RestoreHiddenPilotCameraViews gives such a viewport its camera view back
+	// where the camera cut lock's saved state for it is restored. A call nested in an Event Repeater or Trigger that
+	// fires before the Camera Cut track animates in that evaluation leaves such a viewport to that evaluation's
+	// release, which, once it sets a cut, turns its camera view off where no saved state was left for the nested call
+	// to restore.
+	const bool bPlaying = InSequencer->GetPlaybackStatus() == EMovieScenePlayerStatus::Playing;
+	const bool bEvaluationReleases = bInCameraCutMayDriveViewport && (bPlaying || !bNestedEvaluation);
+	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
+	const bool bRestoreViewports = !SequencerSettings || SequencerSettings->GetRestoreOriginalViewportOnCameraCutUnlock();
+
+	TArray<FLevelEditorViewportClient*, TInlineAllocator<2>> HiddenPilots;
+
+	for (FLevelEditorViewportClient* const LevelVC : GEditor->GetLevelViewportClients())
+	{
+		if (ShowsHiddenPilot(LevelVC, PlaybackWorld))
+		{
+			if (bEvaluationReleases)
+			{
+				ReleaseHiddenPilot(LevelVC, bRestoreViewports);
+			}
+			else
+			{
+				HiddenPilots.Add(LevelVC);
+			}
+		}
+	}
+
+	if (UMovieSceneEntitySystemLinker* const Linker = EvaluationTemplate.GetEntitySystemLinker())
+	{
+		UMovieSceneCameraCutTrackInstance::ToggleCameraCutLock(Linker, false, bRestoreViewports);
+	}
+
+	RestoreHiddenPilotCameraViews(HiddenPilots);
+
+	// During playback the next frame evaluates, in the playback direction, so this evaluates only outside playback
+	if (bEvaluationReleases && !bPlaying)
+	{
+		EvaluatingSequencers.Add(EvaluatingSequencer);
+		InSequencer->ForceEvaluate();
+		EvaluatingSequencers.RemoveSingleSwap(EvaluatingSequencer);
+	}
+}
+
+static TSharedPtr<ILevelEditor> GetFirstLevelEditor()
+{
+	FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	return LevelEditorModule ? LevelEditorModule->GetFirstLevelEditor() : nullptr;
+}
+
+// The viewport client of the level viewport Play In Editor covers, if any, whichever level viewport is active. Toggling
+// to Simulate uncovers it and shows it the play world.
+static const FLevelEditorViewportClient* GetPlayInEditorCoveredViewportClient()
+{
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetFirstLevelEditor())
+	{
+		for (const TSharedPtr<SLevelViewport>& LevelViewport : LevelEditor->GetViewports())
+		{
+			if (LevelViewport.IsValid())
+			{
+				// What SLevelViewport::IsPlayInEditorViewportActive tests, which this module cannot link, as it only
+				// loads LevelEditor
+				const TSharedPtr<FSceneViewport> ActiveViewport = LevelViewport->GetSharedActiveViewport();
+				if (ActiveViewport.IsValid() && ActiveViewport->IsPlayInEditorViewport())
+				{
+					return &LevelViewport->GetLevelViewportClient();
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+// The viewport clients of the level editor's own viewports, which leave out actor previews and the level viewport
+// clients other tools build, such as a media capture's
+static TArray<FLevelEditorViewportClient*, TInlineAllocator<4>> GetLevelEditorViewportClients()
+{
+	TArray<FLevelEditorViewportClient*, TInlineAllocator<4>> ViewportClients;
+
+	if (const TSharedPtr<ILevelEditor> LevelEditor = GetFirstLevelEditor())
+	{
+		for (const TSharedPtr<SLevelViewport>& LevelViewport : LevelEditor->GetViewports())
+		{
+			if (LevelViewport.IsValid())
+			{
+				ViewportClients.Add(&LevelViewport->GetLevelViewportClient());
+			}
+		}
+	}
+
+	return ViewportClients;
+}
+
+const UActorComponent* FSequencerUtilities::FindViewportViewComponent(const AActor& InActor)
+{
+	const UActorComponent* PreviewComponent = nullptr;
+	bool bFoundSelectedComponent = false;
+
+	for (UActorComponent* const Component : InActor.GetComponents())
+	{
+		FMinimalViewInfo ViewInfo;
+		if (Component && Component->IsActive() && Component->GetEditorPreviewInfo(0.0f, ViewInfo))
+		{
+			if (Component->IsSelected())
+			{
+				PreviewComponent = Component;
+				bFoundSelectedComponent = true;
+				break;
+			}
+			if (!PreviewComponent || Component->IsA<UCameraComponent>())
+			{
+				PreviewComponent = Component;
+			}
+		}
+	}
+
+	return (InActor.IsDefaultPreviewEnabled() || bFoundSelectedComponent) ? PreviewComponent : nullptr;
+}
+
+// Whether the camera a level viewport views the actor through, by FindViewportViewComponent, is perspective, or when
+// that is no camera component or there is none, the camera the actor resolves to
+static bool IsViewCameraPerspective(const AActor& InCameraActor)
+{
+	const UCameraComponent* const ViewCamera = Cast<UCameraComponent>(FSequencerUtilities::FindViewportViewComponent(InCameraActor));
+	const UCameraComponent* const CameraComponent = ViewCamera ? ViewCamera : MovieSceneHelpers::CameraComponentFromActor(&InCameraActor);
+	return CameraComponent && CameraComponent->ProjectionMode == ECameraProjectionMode::Type::Perspective;
+}
+
+bool FSequencerUtilities::LockCameraBinding(const TSharedRef<ISequencer>& InSequencer
+	, const bool bInLock
+	, const FGuid& InObjectBinding
+	, FLevelEditorViewportClient* const InViewportClient
+	, const bool bInRemoveCinematicLock)
+{
+	// Find the actor bound to the given object binding ID
+	AActor* CameraActor = nullptr;
+	for (const TWeakObjectPtr<> WeakObject : InSequencer->FindObjectsInCurrentSequence(InObjectBinding))
+	{
+		if (AActor* const Actor = Cast<AActor>(WeakObject.Get()))
+		{
+			CameraActor = Actor;
+			break;
+		}
+	}
+
+	// Bail out if we didn't find the actor to lock the viewport to
+	if (!CameraActor)
+	{
+		return false;
+	}
+
+	// Only locking chooses a viewport by projection and can switch it to perspective
+	const bool bPerspectiveCamera = bInLock && IsViewCameraPerspective(*CameraActor);
+
+	// Without a given viewport, locking skips a viewport Play In Editor covers, since the game shows in its place, so
+	// the pilot would not show while it plays. Among the viewports that show the actor's world it prefers the one that
+	// owns the active viewport, then one on screen, then, for a perspective camera, one that already shows a
+	// perspective view, so its type need not switch. Where none shows the actor's world, as while Play In Editor runs
+	// in its own window with the Sequencer bound to the play world, or for an actor of a preview world, the viewport
+	// that owns the active one takes the lock, or the first of them where no viewport is active.
+	const TArray<AActor*, TInlineAllocator<2>> BoundActors = bInLock ? TArray<AActor*, TInlineAllocator<2>>() : GetActorAndCounterpart(CameraActor);
+	TArray<FLevelEditorViewportClient*> ViewportClients;
+	if (InViewportClient)
+	{
+		ViewportClients.Add(InViewportClient);
+	}
+	else if (bInLock)
+	{
+		// Only the level editor's own viewports take the lock, since unlocking and IsCameraBindingLocked reach only
+		// them, and a level viewport client another tool builds, such as a media capture's, can count as on screen
+		// whether or not it is
+		const FLevelEditorViewportClient* const CoveredViewportClient = GetPlayInEditorCoveredViewportClient();
+		const FViewport* const ActiveViewport = GEditor->GetActiveViewport();
+		TArray<FLevelEditorViewportClient*> UsableViewportClients;
+		FLevelEditorViewportClient* OwningViewportClient = nullptr;
+		FLevelEditorViewportClient* FirstViewportClient = nullptr;
+		for (FLevelEditorViewportClient* const LevelVC : GetLevelEditorViewportClients())
+		{
+			if (LevelVC == CoveredViewportClient || LevelVC->GetViewMode() == VMI_Unknown)
+			{
+				continue;
+			}
+
+			if (!FirstViewportClient)
+			{
+				FirstViewportClient = LevelVC;
+			}
+			if (ActiveViewport && LevelVC->Viewport == ActiveViewport)
+			{
+				OwningViewportClient = LevelVC;
+			}
+			if (ShowsActorWorld(LevelVC, CameraActor))
+			{
+				UsableViewportClients.Add(LevelVC);
+			}
+		}
+
+		if (UsableViewportClients.Contains(OwningViewportClient))
+		{
+			ViewportClients.Add(OwningViewportClient);
+		}
+		else if (UsableViewportClients.Num() > 0)
+		{
+			// Being on screen outranks showing a perspective view, which counts only for a perspective camera, and the
+			// first of the best rank wins
+			FLevelEditorViewportClient* PreferredViewportClient = nullptr;
+			int32 PreferredRank = -1;
+			for (FLevelEditorViewportClient* const LevelVC : UsableViewportClients)
+			{
+				const int32 Rank = (LevelVC->IsVisible() ? 2 : 0)
+					+ ((bPerspectiveCamera && LevelVC->GetViewportType() == LVT_Perspective) ? 1 : 0);
+				if (Rank > PreferredRank)
+				{
+					PreferredViewportClient = LevelVC;
+					PreferredRank = Rank;
+				}
+			}
+
+			ViewportClients.Add(PreferredViewportClient);
+		}
+		else if (OwningViewportClient)
+		{
+			// No level editor viewport shows the actor's world, so the one that owns the active viewport takes the lock
+			ViewportClients.Add(OwningViewportClient);
+		}
+		else if (!ActiveViewport && FirstViewportClient)
+		{
+			// No viewport is active and none shows the actor's world, so the first level editor viewport takes the lock
+			ViewportClients.Add(FirstViewportClient);
+		}
+		else
+		{
+			// Bail out if we didn't find any acceptable viewport
+			return false;
+		}
+	}
+	else
+	{
+		for (FLevelEditorViewportClient* const LevelVC : GetLevelEditorViewportClients())
+		{
+			if (BoundActors.Contains(LevelVC->GetActorLock().GetLockedActor()))
+			{
+				ViewportClients.Add(LevelVC);
+			}
+		}
+	}
+
+	// A lock is on one viewport, and where that one shows another world it releases no other viewport and evaluates
+	// nothing. Where the Sequencer is bound to a running game, the release would restore that game's view target and
+	// evaluate the sequence in it, so ReleaseCameraCutViewports does nothing there whichever viewport the lock is on.
+	// Where the lock fell back, this Sequencer's Camera Cut track holds none of the level editor viewports the lock
+	// could use, since it holds viewports only in the actor's world. A viewport it does hold, as a level viewport
+	// client another tool builds that takes cinematic control, or any viewport where the lock was given one of another
+	// world, is left to that track's next evaluation.
+	const bool bReleasesViewports = bInLock && bInRemoveCinematicLock && ShowsActorWorld(ViewportClients[0], CameraActor);
+
+	// Read before the loop turns the camera cut lock off and clears this lock's cinematic actor lock
+	const bool bCameraCutMayDriveViewport = bReleasesViewports && MayCameraCutDriveViewport(*InSequencer);
+
+	for (FLevelEditorViewportClient* const ViewportClient : ViewportClients)
+	{
+		if (bInLock)
+		{
+			// Lock this viewport to the camera
+			if (bPerspectiveCamera && ViewportClient->GetViewportType() != LVT_Perspective)
+			{
+				ViewportClient->SetViewportType(LVT_Perspective);
+			}
+
+			if (bInRemoveCinematicLock)
+			{
+				// The camera cut lock goes off for a Sequencer bound to a running game as well, where the game then
+				// stops following cuts, whichever viewport takes the lock, one that shows another world included. The
+				// Replay Tracks editor moves the game's view target onto the actor a viewport that takes cinematic
+				// control is locked to on each time change, whatever world that viewport shows, so a game still
+				// following cuts would have each cut's camera moved onto the locked one.
+				InSequencer->SetPerspectiveViewportCameraCutEnabled(false);
+				ViewportClient->SetCinematicActorLock(nullptr);
+			}
+
+			ViewportClient->SetActorLock(CameraActor);
+			ViewportClient->bLockedCameraView = true;
+			ViewportClient->UpdateViewForLockedActor();
+			ViewportClient->Invalidate();
+		}
+		// Without a given viewport, unlocking lists only viewports locked to a bound actor
+		else if (!InViewportClient || BoundActors.Contains(ViewportClient->GetActorLock().GetLockedActor()))
+		{
+			if (ViewportClient->GetCinematicActorLock().HasValidLockedElement())
+			{
+				// A Camera Cut lock hides this viewport's lock to the camera and keeps driving its view, so only the
+				// hidden lock goes
+				ViewportClient->SetActorLock(nullptr);
+			}
+			else
+			{
+				// Clear this viewport's lock to the camera, and with bInRemoveCinematicLock a cinematic actor lock that
+				// resolves to no actor, as one left on an actor that no longer exists or set on a camera spawned in
+				// this engine tick
+				if (bInRemoveCinematicLock)
+				{
+					ViewportClient->SetCinematicActorLock(nullptr);
+				}
+
+				ViewportClient->SetActorLock(nullptr);
+				ViewportClient->bLockedCameraView = false;
+				ViewportClient->ViewFOV = ViewportClient->FOVAngle;
+				ViewportClient->RemoveCameraRoll();
+				ViewportClient->UpdateViewForLockedActor();
+				ViewportClient->Invalidate();
+			}
+		}
+	}
+
+	// While this Sequencer's Camera Cut track is being evaluated, release the other level viewports it holds, as the
+	// Camera Cut track's lock button does. That track's saved state puts their views back where the user's setting asks
+	// for it and is otherwise discarded, and its restore leaves this lock's viewports alone, since their cinematic lock
+	// is already cleared. The evaluation with the camera cut lock off, which ReleaseCameraCutViewports runs, or which
+	// this lock is nested in, or which the next frame runs during playback, releases a viewport whose saved state was
+	// discarded and ends a blend between cuts once that track sets a cut. Where the user's setting does not put views
+	// back, that track still holds a viewport while it sets no cut, as while everything it evaluates is pre-roll or its
+	// cut's camera does not resolve. A viewport another Sequencer's Camera Cut track holds in another world stays with it.
+	if (bReleasesViewports)
+	{
+		ReleaseCameraCutViewports(InSequencer, bCameraCutMayDriveViewport);
+	}
+
+	return true;
+}
+
+bool FSequencerUtilities::IsCameraBindingLocked(const TSharedRef<ISequencer>& InSequencer, const FGuid& InObjectBinding)
+{
+	AActor* CameraActor = nullptr;
+	for (const TWeakObjectPtr<> WeakObject : InSequencer->FindObjectsInCurrentSequence(InObjectBinding))
+	{
+		if (AActor* const Actor = Cast<AActor>(WeakObject.Get()))
+		{
+			CameraActor = Actor;
+			break;
+		}
+	}
+
+	if (!CameraActor)
+	{
+		return false;
+	}
+
+	// Only the level editor's own viewports count, as only they are unlocked. The button asks every frame for every
+	// camera binding, so the counterpart, which searches the other world's levels, is looked up only once a viewport's
+	// own lock is on an actor of the same name in another world, as a counterpart is.
+	const FName CameraName = CameraActor->GetFName();
+	const UWorld* const CameraWorld = CameraActor->GetWorld();
+	TArray<const AActor*, TInlineAllocator<2>> CounterpartCandidates;
+	for (const FLevelEditorViewportClient* const LevelVC : GetLevelEditorViewportClients())
+	{
+		const AActor* const LockedActor = LevelVC->GetActorLock().GetLockedActor();
+		if (LockedActor == CameraActor)
+		{
+			return true;
+		}
+		if (LockedActor && LockedActor->GetFName() == CameraName && LockedActor->GetWorld() != CameraWorld)
+		{
+			CounterpartCandidates.Add(LockedActor);
+		}
+	}
+
+	if (CounterpartCandidates.IsEmpty() || !GEditor->PlayWorld)
+	{
+		return false;
+	}
+
+	const TArray<AActor*, TInlineAllocator<2>> BoundActors = GetActorAndCounterpart(CameraActor);
+	return CounterpartCandidates.ContainsByPredicate([&BoundActors](const AActor* const CounterpartCandidate)
+	{
+		return BoundActors.Contains(CounterpartCandidate);
+	});
 }
 
 bool FSequencerUtilities::IsValidAsset(UMovieSceneSequence* Sequence, const FAssetData& InAssetData)

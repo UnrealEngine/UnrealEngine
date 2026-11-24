@@ -144,13 +144,13 @@ private:
 	void OnLockCameraClicked(ECheckBoxState CheckBoxState, FGuid ObjectGuid);
 
 	/** Delegate for camera button lock tooltip */
-	FText GetLockCameraToolTip(FGuid ObjectGuid) const; 
+	FText GetLockCameraToolTip(const FGuid InObjectGuid) const;
 
 	/** Implementation of checking if a camera is locked */
-	bool IsCameraBindingLocked(FGuid ObjectGuid) const; 
+	bool IsCameraBindingLocked(const FGuid InObjectGuid) const;
 
-	/** Toggle whether a camera is locked in the given viewport (or the active viewport if not provided) */
-	void LockCameraBinding(bool bLock, FGuid ObjectGuid, FLevelEditorViewportClient* ViewportClient = nullptr, bool bRemoveCinematicLock = true);
+	/** Lock or unlock a camera binding, as FSequencerUtilities::LockCameraBinding does */
+	void LockCameraBinding(const bool bInLock, const FGuid InObjectGuid, FLevelEditorViewportClient* const InViewportClient = nullptr, const bool bInRemoveCinematicLock = true);
 
 	/** Generates transform keys based on the last transform, the current transform, and other options. 
 		One transform key is generated for each individual key to be added to the section. */

@@ -366,6 +366,23 @@ bool FLevelViewportActorLock::IsExplicitlyNull() const
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+bool FLevelViewportActorLock::IsLockedActorPending() const
+{
+	using namespace UE::Editor::DataStorage;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bLiveActor = LockedActor.IsValid();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (TedsRow == InvalidRowHandle || !bLiveActor || HasValidLockedElement())
+	{
+		return false;
+	}
+
+	// A row the editor removed, as on deleting or unloading the actor, is no longer available, even once undoing the
+	// deletion or loading the actor again gives it a new row
+	const ICoreProvider* const DataStorage = GetDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	return DataStorage && DataStorage->IsRowAvailable(TedsRow);
+}
+
 /** Helper function to compute a new location that is snapped to the origin plane given the users cursor location and camera angle */
 static FVector4 AttemptToSnapLocationToOriginPlane( const FViewportCursorLocation& Cursor, FVector4 Location )
 {
@@ -4973,8 +4990,10 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 	// Capture the current view on the no-lock to lock transition so the eject path can
 	// restore it later. Clear the cache on transition back to no-lock once any restore has had a
 	// chance to consume it.
-	const bool bWasLocked = PreviousElement.IsSet();
-	const bool bWillBeLocked = NewElement.IsSet();
+	// A lock on an actor spawned in this engine tick has no element until the editor next ticks and fills in the
+	// actor's data storage row, so a lock waiting on that row counts as one too.
+	const bool bWasLocked = PreviousElement.IsSet() || ActorLocks.ActorLock.IsLockedActorPending();
+	const bool bWillBeLocked = NewElement.IsSet() || NewLock.IsLockedActorPending();
 	if (!bWasLocked && bWillBeLocked && IsPerspective())
 	{
 		CachedPrePilotCameraTransform = GetViewTransform();
@@ -5011,6 +5030,35 @@ void FLevelEditorViewportClient::SetActorLock(const FLevelViewportActorLock& InA
 		// Piloting for previous element has ended. Next element's transform will be reseeded when it's
 		//  actually moved via piloting.
 		CachedPilotTransform.Reset();
+	}
+
+	// The view component found for the actor since a level viewport last ticked can be out of date, as when a script
+	// has just activated or selected another of its components, so the viewport looks it up again
+	if (const AActor* const NewLockedActor = NewLock.GetLockedActor())
+	{
+		TWeakObjectPtr<UActorComponent> WeakStaleViewComponent;
+		if (ViewComponentForActorCache.RemoveAndCopyValue(NewLockedActor, WeakStaleViewComponent))
+		{
+			// Where a fresh lookup finds another component, a level viewport already piloting the actor, this one
+			// included, still shows the view of the one found earlier, and moving its camera would then move the actor
+			// by the offset between the two, so it updates its view as well. Updating on every lock instead would have
+			// a caller that locks the same actor every tick redraw every such viewport and discard its hit proxies each
+			// frame. The comparison does not cache its lookup, so where no viewport updates, a later lookup still sees
+			// a component activated or selected after the lock.
+			TSet<const AActor*> CheckedActors;
+			if (WeakStaleViewComponent.Get() != FindViewComponentForActor(NewLockedActor, CheckedActors))
+			{
+				for (FLevelEditorViewportClient* const Client : GEditor->GetLevelViewportClients())
+				{
+					// A viewport a cinematic lock holds cannot move the actor and updates its view on its next tick
+					if (Client && Client->IsActorLocked(NewLockedActor))
+					{
+						Client->UpdateViewForLockedActor();
+						Client->Invalidate();
+					}
+				}
+			}
+		}
 	}
 	ActorLocks.ActorLock = MoveTemp(NewLock);
 	LockChangedDelegate.Broadcast();

@@ -145,6 +145,12 @@ struct FLevelViewportActorLock
 	 */
 	UNREALED_API bool IsExplicitlyNull() const;
 
+	/**
+	 * Whether the lock was made from an actor that is still alive and whose data storage row exists but has no element
+	 * yet, as for an actor spawned in this engine tick, whose row the editor fills in when it next ticks
+	 */
+	UE_INTERNAL bool IsLockedActorPending() const;
+
 	/** The actor the viewport should be locked to, if locked element is an actor. */
 	UE_DEPRECATED(5.9, "Do not access this member directly")
 	TWeakObjectPtr<AActor> LockedActor;
@@ -1108,7 +1114,10 @@ private:
 	FActorLockStack ActorLocks;
 	FActorLockStack PreviousActorLocks;
 
-	/** Caching for expensive FindViewComponentForActor. Invalidated once per Tick. */
+	/**
+	 * Caching for expensive FindViewComponentForActor. Invalidated once per Tick, and by SetActorLock for an actor it
+	 * locks whose data storage row is filled in.
+	 */
 	static UNREALED_API TMap<TObjectKey<AActor>, TWeakObjectPtr<UActorComponent>> ViewComponentForActorCache;
 
 	/** If true, we switched between two different cameras. Set by cinematics, used by the motion blur to invalidate this frames motion vectors */

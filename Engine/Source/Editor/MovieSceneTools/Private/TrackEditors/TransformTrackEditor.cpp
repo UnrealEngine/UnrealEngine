@@ -820,48 +820,9 @@ ECheckBoxState F3DTransformTrackEditor::IsCameraLocked(FGuid ObjectGuid) const
 	return IsCameraBindingLocked(ObjectGuid) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-bool F3DTransformTrackEditor::IsCameraBindingLocked(FGuid ObjectGuid) const
+bool F3DTransformTrackEditor::IsCameraBindingLocked(const FGuid InObjectGuid) const
 {
-	TWeakObjectPtr<AActor> CameraActor;
-
-	for (auto Object : GetSequencer()->FindObjectsInCurrentSequence(ObjectGuid))
-	{
-		AActor* Actor = Cast<AActor>(Object.Get());
-		
-		if (Actor != nullptr)
-		{
-			CameraActor = Actor;
-			break;
-		}
-	}
-
-	if (CameraActor.IsValid())
-	{
-		// First, check the active viewport
-		FViewport* ActiveViewport = GEditor->GetActiveViewport();
-
-		for(FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-		{
-			if (LevelVC && LevelVC->GetViewMode() != VMI_Unknown)
-			{
-				if (LevelVC->Viewport == ActiveViewport)
-				{
-					return (CameraActor.IsValid() && LevelVC->IsActorLocked(CameraActor.Get()));
-				}
-			}
-		}
-
-		// Otherwise check all other viewports
-		for(FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-		{
-			if (LevelVC && LevelVC->GetViewMode() != VMI_Unknown && CameraActor.IsValid() && LevelVC->IsActorLocked(CameraActor.Get()))
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
+	return FSequencerUtilities::IsCameraBindingLocked(GetSequencer().ToSharedRef(), InObjectGuid);
 }
 
 void F3DTransformTrackEditor::OnLockCameraClicked(ECheckBoxState CheckBoxState, FGuid ObjectGuid)
@@ -869,118 +830,32 @@ void F3DTransformTrackEditor::OnLockCameraClicked(ECheckBoxState CheckBoxState, 
 	LockCameraBinding((CheckBoxState == ECheckBoxState::Checked), ObjectGuid);
 }
 
-void F3DTransformTrackEditor::LockCameraBinding(bool bLock, FGuid ObjectGuid, FLevelEditorViewportClient* ViewportClient, bool bRemoveCinematicLock)
+void F3DTransformTrackEditor::LockCameraBinding(const bool bInLock, const FGuid InObjectGuid, FLevelEditorViewportClient* const InViewportClient, const bool bInRemoveCinematicLock)
 {
-	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
-
-	// Find the actor bound to the given object binding ID.
-	AActor* CameraActor = nullptr;
-	for (auto Object : SequencerPtr->FindObjectsInCurrentSequence(ObjectGuid))
-	{
-		AActor* Actor = Cast<AActor>(Object.Get());
-
-		if (Actor != nullptr)
-		{
-			CameraActor = Actor;
-			break;
-		}
-	}
-
-	// Bail out if we didn't find the actor to lock the viewport to.
-	if (!CameraActor)
-	{
-		return;
-	}
-
-	// Find the active viewport if no viewport was provided. If no viewport is active, or if the active viewport doesn't
-	// match our requirements, use the first one we find that fits.
-	if (ViewportClient == nullptr)
-	{
-		FViewport* ActiveViewport = GEditor->GetActiveViewport();
-
-		for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-		{		
-			if (LevelVC && 
-					LevelVC->GetViewMode() != VMI_Unknown && 
-					(LevelVC->Viewport == ActiveViewport || ActiveViewport == nullptr))
-			{
-				ViewportClient = LevelVC;
-				break;
-			}
-		}
-	}
-
-	// Bail out if we didn't find any acceptable viewport.
-	if (!ViewportClient)
-	{
-		return;
-	}
-
-	if (bLock)
-	{
-		// Lock the given/active/found viewport to the camera.
-		UCameraComponent* CameraComponent = MovieSceneHelpers::CameraComponentFromActor(CameraActor);
-		if (CameraComponent && CameraComponent->ProjectionMode == ECameraProjectionMode::Type::Perspective)
-		{
-			if (ViewportClient->GetViewportType() != LVT_Perspective)
-			{
-				ViewportClient->SetViewportType(LVT_Perspective);
-			}
-		}
-
-		if (bRemoveCinematicLock)
-		{
-			GetSequencer()->SetPerspectiveViewportCameraCutEnabled(false);
-			ViewportClient->SetCinematicActorLock(nullptr);
-		}
-
-		ViewportClient->SetActorLock(CameraActor);
-		ViewportClient->bLockedCameraView = true;
-		ViewportClient->UpdateViewForLockedActor();
-		ViewportClient->Invalidate();
-	}
-	else
-	{
-		// Clear the lock to this camera on the given/active/found viewport.
-		if (ViewportClient->IsActorLocked(CameraActor))
-		{
-			if (bRemoveCinematicLock)
-			{
-				ViewportClient->SetCinematicActorLock(nullptr);
-			}
-
-			ViewportClient->SetActorLock(nullptr);
-			ViewportClient->bLockedCameraView = false;
-			ViewportClient->ViewFOV = ViewportClient->FOVAngle;
-			ViewportClient->RemoveCameraRoll();
-			ViewportClient->UpdateViewForLockedActor();
-			ViewportClient->Invalidate();
-		}
-	}
+	FSequencerUtilities::LockCameraBinding(GetSequencer().ToSharedRef(), bInLock, InObjectGuid, InViewportClient, bInRemoveCinematicLock);
 }
 
-
-FText F3DTransformTrackEditor::GetLockCameraToolTip(FGuid ObjectGuid) const
+FText F3DTransformTrackEditor::GetLockCameraToolTip(const FGuid InObjectGuid) const
 {
-	TWeakObjectPtr<AActor> CameraActor;
+	AActor* CameraActor = nullptr;
 
-	for (auto Object : GetSequencer()->FindObjectsInCurrentSequence(ObjectGuid))
+	for (const TWeakObjectPtr<> WeakObject : GetSequencer()->FindObjectsInCurrentSequence(InObjectGuid))
 	{
-		AActor* Actor = Cast<AActor>(Object.Get());
-
-		if (Actor != nullptr)
+		if (AActor* const Actor = Cast<AActor>(WeakObject.Get()))
 		{
 			CameraActor = Actor;
 			break;
 		}
 	}
 
-	if (CameraActor.IsValid())
+	if (CameraActor)
 	{
-		return IsCameraLocked(ObjectGuid) == ECheckBoxState::Checked ?
-			FText::Format(LOCTEXT("UnlockCamera", "Unlock {0} from Viewport"), FText::FromString(CameraActor.Get()->GetActorLabel())) :
-			FText::Format(LOCTEXT("LockCamera", "Lock {0} to Selected Viewport"), FText::FromString(CameraActor.Get()->GetActorLabel()));
+		const FText CameraLabel = FText::FromString(CameraActor->GetActorLabel());
+		return IsCameraLocked(InObjectGuid) == ECheckBoxState::Checked
+			? FText::Format(LOCTEXT("UnlockCamera", "Unlock {0} from Viewport"), CameraLabel)
+			: FText::Format(LOCTEXT("LockCamera", "Lock {0} to Viewport"), CameraLabel);
 	}
+
 	return FText();
 }
 

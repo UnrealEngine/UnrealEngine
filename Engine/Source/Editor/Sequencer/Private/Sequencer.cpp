@@ -2839,6 +2839,10 @@ void FSequencer::OnDeleteTransformKeysForSelectedObjects(const EMovieSceneTransf
 
 void FSequencer::OnTogglePilotCamera()
 {
+	const bool bWasCameraCutEnabled = IsPerspectiveViewportCameraCutEnabled();
+	// Read before the loop turns the camera cut lock off and clears cinematic actor locks
+	const bool bCameraCutMayDriveViewport = bWasCameraCutEnabled && FSequencerUtilities::MayCameraCutDriveViewport(*this);
+
 	for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
 	{
 		if (LevelVC != nullptr && LevelVC->AllowsCinematicControl() && LevelVC->GetViewMode() != VMI_Unknown)
@@ -2893,6 +2897,24 @@ void FSequencer::OnTogglePilotCamera()
 				LevelVC->Invalidate();
 			}
 		}
+	}
+
+	// A blend between cuts keeps overriding the viewports until the sequence evaluates with the camera cut lock off and
+	// the cut's camera resolves, or the Camera Cut track stops being evaluated, so turning the lock off here evaluates
+	// as the Camera Cut track's lock button does, though only while this Sequencer's Camera Cut track is being
+	// evaluated, and never where this Sequencer is bound to a running game. During playback the next frame does it in
+	// the playback direction, on this Sequencer's tick, which the editor runs before the level viewports draw again.
+	if (bWasCameraCutEnabled && !IsPerspectiveViewportCameraCutEnabled())
+	{
+		// The Camera Cut track's saved state puts views back where the user's setting asks for it and is otherwise
+		// discarded, and that restore leaves every viewport the loop changed alone, since the loop cleared its
+		// cinematic lock. A viewport the loop leaves alone, such as one that has just stopped allowing cinematic
+		// control, can still have its own pilot to show, with its camera view on, under a Camera Cut lock that has not
+		// let go yet, so it is released first with its camera view kept on, as locking a camera binding does, since
+		// that restore, or else an evaluation with the camera cut lock off that releases it, would turn that view off,
+		// and one that shows its own pilot, with its camera view on, under a cinematic lock on an actor that no longer
+		// exists is released too, which changes at most its field of view.
+		FSequencerUtilities::ReleaseCameraCutViewports(AsShared(), bCameraCutMayDriveViewport);
 	}
 }
 

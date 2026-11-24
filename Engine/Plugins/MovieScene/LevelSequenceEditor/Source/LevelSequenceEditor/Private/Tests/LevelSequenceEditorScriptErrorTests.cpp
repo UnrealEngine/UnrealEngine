@@ -10,17 +10,24 @@
 #include "Bindings/MovieSceneReplaceableActorBinding.h"
 #include "Bindings/MovieSceneSpawnableActorBinding.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
+#include "Components/SceneComponent.h"
 #include "Containers/Array.h"
 #include "Containers/Set.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Editor.h"
+#include "EditorModeManager.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
 #include "IAssetTools.h"
+#include "ILevelEditor.h"
 #include "ISequencer.h"
 #include "Internationalization/Text.h"
+#include "LevelEditor.h"
+#include "LevelEditorViewport.h"
 #include "LevelSequence.h"
 #include "LevelSequenceEditorTestPermissionProvider.h"
 #include "LevelSequenceEditorTestScriptCall.h"
@@ -30,11 +37,16 @@
 #include "Misc/NamePermissionList.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopeExit.h"
+#include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneBindingProxy.h"
 #include "MovieSceneBindingReferences.h"
+#include "MovieSceneSection.h"
+#include "MovieSceneTrack.h"
+#include "SLevelViewport.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "SequencerCommands.h"
 #include "SequencerSettings.h"
 #include "SequencerUtilities.h"
 #include "Tasks/Task.h"
@@ -49,6 +61,7 @@
 #include "UObject/ScriptInterface.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/UnrealType.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
 namespace UE::LevelSequenceEditor::Tests
@@ -326,20 +339,34 @@ bool FLevelSequenceEditorNoSequencerErrorTests::RunTest(const FString& Parameter
 		FScriptCall Call(Target, FunctionName);
 		return Call.CallAndCaptureErrors();
 	};
-	TestTrue(TEXT("CopyBindingsToText rejects a closed Sequencer"),
-		CallWithoutArguments(Subsystem, TEXT("CopyBindingsToText")).Contains(TEXT("No level sequence is open in Sequencer")));
-	TestTrue(TEXT("CopyFoldersToText rejects a closed Sequencer"),
-		CallWithoutArguments(Subsystem, TEXT("CopyFoldersToText")).Contains(TEXT("No level sequence is open in Sequencer")));
-	TestTrue(TEXT("PasteBindingsFromText rejects a closed Sequencer"),
-		CallWithoutArguments(Subsystem, TEXT("PasteBindingsFromText")).Contains(TEXT("No level sequence is open in Sequencer")));
-	TestTrue(TEXT("Curve Editor tools reject a closed Sequencer"),
-		CallWithoutArguments(Subsystem, TEXT("OpenCurveEditor")).Contains(TEXT("requires an active Sequencer")));
+	// Another editor, such as Motion Design, can still have a level sequence open in its own Sequencer, which the calls
+	// that work on the active Sequencer then use. The scripting layer comes from the active Sequencer, so those calls
+	// are checked only where that layer is null.
+	if (Subsystem->GetScriptingLayer())
+	{
+		AddInfo(TEXT("Skipped the calls that work on the active Sequencer, since another editor has a level sequence open in Sequencer"));
+	}
+	else
+	{
+		TestTrue(TEXT("CopyBindingsToText rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("CopyBindingsToText")).Contains(TEXT("No level sequence is open in Sequencer")));
+		TestTrue(TEXT("CopyFoldersToText rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("CopyFoldersToText")).Contains(TEXT("No level sequence is open in Sequencer")));
+		TestTrue(TEXT("PasteBindingsFromText rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("PasteBindingsFromText")).Contains(TEXT("No level sequence is open in Sequencer")));
+		TestTrue(TEXT("SetLockCameraBindingToViewport rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("SetLockCameraBindingToViewport")).Contains(TEXT("No level sequence is open in Sequencer")));
+		TestTrue(TEXT("IsCameraBindingLockedToViewport rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("IsCameraBindingLockedToViewport")).Contains(TEXT("No level sequence is open in Sequencer")));
+		TestTrue(TEXT("Curve Editor tools reject a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("OpenCurveEditor")).Contains(TEXT("requires an active Sequencer")));
+		TestTrue(TEXT("RefreshThumbnails rejects a closed Sequencer"),
+			CallWithoutArguments(Subsystem, TEXT("RefreshThumbnails")).Contains(TEXT("No level sequence is open in Sequencer")));
+	}
 	TestTrue(TEXT("Outliner tools reject a closed Sequencer"),
 		CallWithoutArguments(Subsystem, TEXT("GetOutlinerNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
 	TestTrue(TEXT("SortAllNodes rejects a closed Sequencer"),
 		CallWithoutArguments(Subsystem, TEXT("SortAllNodes")).Contains(TEXT("No Level Sequence is open in Sequencer")));
-	TestTrue(TEXT("RefreshThumbnails rejects a closed Sequencer"),
-		CallWithoutArguments(Subsystem, TEXT("RefreshThumbnails")).Contains(TEXT("No level sequence is open in Sequencer")));
 
 	auto TestFailsWithoutSequencer = [this](const TCHAR* Name, UAsyncFunctionResultVoid* InResult)
 	{
@@ -666,18 +693,20 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	ULevelSequence* const RootSequence = Fixture.Sequence.Get();
+	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
 
 	const FScopedFolderDenial HiddenFolder(IAssetTools::Get().GetFolderPermissionList(), Fixture.FolderPath);
 	const TStrongObjectPtr<UAsyncFunctionResultVoid> Opened(Subsystem->OpenLevelSequenceAsync(Fixture.Child.Get()));
 	TestTrue(TEXT("OpenLevelSequenceAsync refuses a hidden sequence"),
 		Opened->bIsComplete && Opened->Error.Contains(TEXT("hidden or read-only")));
 	TestEqual(TEXT("The refused open leaves the root sequence open"),
-		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), Fixture.Sequence.Get());
+		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), RootSequence);
 	const TStrongObjectPtr<UAsyncFunctionResultVoid> Focused(Subsystem->FocusLevelSequenceAsync(Fixture.SubSection));
 	TestTrue(TEXT("FocusLevelSequenceAsync refuses a hidden sub-sequence"),
 		Focused->bIsComplete && Focused->Error.Contains(TEXT("hidden or read-only")));
 	TestEqual(TEXT("Sequencer stays focused on the root sequence"),
-		Fixture.Sequencer.Pin()->GetFocusedMovieSceneSequence(), static_cast<UMovieSceneSequence*>(Fixture.Sequence.Get()));
+		Sequencer->GetFocusedMovieSceneSequence(), static_cast<UMovieSceneSequence*>(RootSequence));
 
 	FScriptCall Nodes(Subsystem, TEXT("GetOutlinerNodes"));
 	TestTrue(TEXT("The outliner of a hidden root sequence is not listed"),
@@ -713,7 +742,6 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestTrue(TEXT("RefreshThumbnails refuses a hidden root sequence"),
 		RefreshSections.CallAndCaptureErrors().Contains(TEXT("hidden or read-only")));
 
-	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
 	const FFrameTime TimeBefore = Sequencer->GetGlobalTime().Time;
 	const TStrongObjectPtr<UAsyncFunctionResultVoid> Played(Subsystem->PlayAsync());
 	TestTrue(TEXT("PlayAsync refuses to drive a hidden sequence"), Played->bIsComplete && Played->Error.Contains(TEXT("hidden or read-only")));
@@ -725,7 +753,7 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Refused playback tools leave the playhead in place"), Sequencer->GetGlobalTime().Time, TimeBefore);
 
 	// A hidden sequence that is also read-only reports only that it is hidden.
-	UMovieScene* MovieScene = Fixture.Sequence->GetMovieScene();
+	UMovieScene* const MovieScene = RootSequence->GetMovieScene();
 	MovieScene->SetReadOnly(true);
 	FScriptCall AddByName(Subsystem, TEXT("AddActorsByName"));
 	AddByName.Param<TArray<FString>>(TEXT("ActorNames")) = { TEXT("Unused") };
@@ -735,13 +763,13 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A write to a hidden read-only sequence does not reveal its read-only flag"), HiddenWriteError.Contains(TEXT("sequence is read-only")));
 
 	// A sequence embedded in a hidden asset is governed by that asset.
-	TStrongObjectPtr<ULevelSequence> Embedded(NewObject<ULevelSequence>(Fixture.Sequence.Get(), TEXT("Embedded")));
+	const TStrongObjectPtr<ULevelSequence> Embedded(NewObject<ULevelSequence>(RootSequence, TEXT("Embedded")));
 	Embedded->Initialize();
 	const TStrongObjectPtr<UAsyncFunctionResultVoid> OpenedEmbedded(Subsystem->OpenLevelSequenceAsync(Embedded.Get()));
 	TestTrue(TEXT("OpenLevelSequenceAsync refuses a sequence embedded in a hidden asset"),
 		OpenedEmbedded->bIsComplete && OpenedEmbedded->Error.Contains(TEXT("hidden or read-only")));
 	TestEqual(TEXT("The refused embedded open leaves the root sequence open"),
-		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), Fixture.Sequence.Get());
+		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), RootSequence);
 
 	TStrongObjectPtr<ULevelSequence> Unlisted(NewObject<ULevelSequence>(Fixture.Package.Get(), TEXT("Unlisted"), RF_Transactional));
 	Unlisted->Initialize();
@@ -750,7 +778,32 @@ bool FLevelSequenceEditorHiddenSequenceTests::RunTest(const FString& Parameters)
 	TestTrue(TEXT("OpenLevelSequenceAsync refuses a non-asset sequence in a hidden package"),
 		OpenedUnlisted->bIsComplete && OpenedUnlisted->Error.Contains(TEXT("hidden or read-only")));
 	TestEqual(TEXT("The refused unlisted open leaves the root sequence open"),
-		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), Fixture.Sequence.Get());
+		ULevelSequenceEditorBlueprintLibrary::GetCurrentLevelSequence(), RootSequence);
+
+	// The root sequence's access check runs before the binding's own checks, so the hidden folder refuses the lock, the
+	// unlock and the query, the first two before the binding's missing actor could
+	const FMovieSceneBindingProxy HiddenCamera(MovieScene->AddPossessable(TEXT("HiddenCamera"), ACameraActor::StaticClass()), RootSequence);
+
+	FScriptCall LockHiddenCamera(Subsystem, TEXT("SetLockCameraBindingToViewport"));
+	LockHiddenCamera.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = HiddenCamera;
+	LockHiddenCamera.Param<bool>(TEXT("bLock")) = true;
+	TestTrue(TEXT("SetLockCameraBindingToViewport refuses a hidden root sequence"),
+		LockHiddenCamera.CallAndCaptureErrors().Contains(TEXT("root level sequence is hidden or read-only")));
+	TestEqual(TEXT("SetLockCameraBindingToViewport raises only the hidden root sequence's error"), LockHiddenCamera.GetErrorCount(), 1);
+
+	FScriptCall UnlockHiddenCamera(Subsystem, TEXT("SetLockCameraBindingToViewport"));
+	UnlockHiddenCamera.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = HiddenCamera;
+	UnlockHiddenCamera.Param<bool>(TEXT("bLock")) = false;
+	TestTrue(TEXT("SetLockCameraBindingToViewport refuses to unlock in a hidden root sequence"),
+		UnlockHiddenCamera.CallAndCaptureErrors().Contains(TEXT("root level sequence is hidden or read-only")));
+	TestEqual(TEXT("SetLockCameraBindingToViewport raises only the hidden root sequence's error when it unlocks"), UnlockHiddenCamera.GetErrorCount(), 1);
+
+	FScriptCall QueryHiddenCamera(Subsystem, TEXT("IsCameraBindingLockedToViewport"));
+	QueryHiddenCamera.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = HiddenCamera;
+	TestTrue(TEXT("IsCameraBindingLockedToViewport refuses a hidden root sequence"),
+		QueryHiddenCamera.CallAndCaptureErrors().Contains(TEXT("root level sequence is hidden or read-only")));
+	TestEqual(TEXT("IsCameraBindingLockedToViewport raises only the hidden root sequence's error"), QueryHiddenCamera.GetErrorCount(), 1);
+
 	return true;
 }
 
@@ -1433,6 +1486,1025 @@ bool FLevelSequenceEditorBindingEditTests::RunTest(const FString& Parameters)
 	TestTrue(TEXT("RemoveAllBindings unbinds every actor"), GetBoundActors().IsEmpty());
 	TestNotNull(TEXT("RemoveAllBindings keeps the binding"), MovieScene->FindBinding(Binding.BindingID));
 	return true;
+}
+
+namespace UE::LevelSequenceEditor::Tests
+{
+
+/**
+ * The camera binding lock test's actors, which the test's latent commands share. Destroying it destroys the actors, so
+ * a run that stops early still cleans up.
+ */
+struct FCameraBindingLockState
+{
+	// Not copyable, since destroying a copy would destroy the test's actors
+	UE_NONCOPYABLE(FCameraBindingLockState)
+	FCameraBindingLockState() = default;
+
+	~FCameraBindingLockState()
+	{
+		if (UWorld* const World = WeakWorld.Get())
+		{
+			for (AActor* const Actor : { static_cast<AActor*>(WeakCamera.Get()), WeakPlain.Get() })
+			{
+				if (Actor)
+				{
+					World->DestroyActor(Actor);
+				}
+			}
+		}
+	}
+
+	TWeakObjectPtr<UWorld> WeakWorld;
+	TWeakObjectPtr<ACameraActor> WeakCamera;
+	TWeakObjectPtr<AActor> WeakPlain;
+	double Deadline = 0.0;
+};
+
+/**
+ * Whether a viewport lock on the actor finds it, which needs the engine to have filled in the actor's row in the
+ * editor's data storage
+ */
+static bool IsTestActorLockResolved(AActor* const InActor)
+{
+	if (!InActor)
+	{
+		return false;
+	}
+
+	const FLevelViewportActorLock ActorLock(InActor);
+	return ActorLock.HasValidLockedElement() && ActorLock.GetLockedActor() == InActor;
+}
+
+/**
+ * Holds the camera binding lock test's round trip, which a latent command runs once a viewport lock finds the test's
+ * actors or five seconds pass
+ */
+class FCameraBindingLockTestBase : public FAutomationTestBase
+{
+public:
+	FCameraBindingLockTestBase(const FString& InName, const bool bInComplexTask)
+		: FAutomationTestBase(InName, bInComplexTask)
+	{
+	}
+
+protected:
+	void RunLockRoundTrip(const FCameraBindingLockState& InState);
+};
+
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorCameraBindingLockTests, UE::LevelSequenceEditor::Tests::FCameraBindingLockTestBase,
+	"AI.Sequencer.LevelSequenceEditorTools.CameraBindingLock",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FLevelSequenceEditorCameraBindingLockTests::RunTest(const FString& Parameters)
+{
+	using namespace UE::LevelSequenceEditor::Tests;
+	if (!TestNotNull(TEXT("Editor"), GEditor))
+	{
+		return false;
+	}
+	UWorld* const World = GEditor->GetEditorWorldContext().World();
+	if (!TestNotNull(TEXT("Editor world"), World))
+	{
+		return false;
+	}
+
+	// The test's actors live in the editor world, which a Sequencer bound to a Play In Editor or Simulate world does
+	// not resolve
+	if (GEditor->PlayWorld)
+	{
+		AddInfo(TEXT("Skipped, Play In Editor or Simulate is running"));
+		return true;
+	}
+
+	// Spawned transient into the persistent level, so neither a package of their own on a map that keeps actors in
+	// separate packages nor the level's package is dirtied by them. Replacing a viewport's pilot commits a move the
+	// user made while piloting, which is a change to keep, so the test leaves the level package's dirty flag alone.
+	const TSharedRef<FCameraBindingLockState> State = MakeShared<FCameraBindingLockState>();
+	State->WeakWorld = World;
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.OverrideLevel = World->PersistentLevel;
+	SpawnParameters.ObjectFlags |= RF_Transient;
+	ACameraActor* const Camera = World->SpawnActor<ACameraActor>(SpawnParameters);
+	AActor* const Plain = World->SpawnActor<AActor>(SpawnParameters);
+	State->WeakCamera = Camera;
+	State->WeakPlain = Plain;
+	if (!TestNotNull(TEXT("Camera actor"), Camera) || !TestNotNull(TEXT("Plain actor"), Plain))
+	{
+		return false;
+	}
+
+	// A viewport lock reads its actor from the actor's row in the editor's data storage, which the engine fills in only
+	// when it next ticks, so the round trip waits for both actors' rows, for at most five seconds
+	State->Deadline = FPlatformTime::Seconds() + 5.0;
+	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+	Framework.EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>([State]()
+	{
+		return FPlatformTime::Seconds() >= State->Deadline
+			|| (IsTestActorLockResolved(State->WeakCamera.Get()) && IsTestActorLockResolved(State->WeakPlain.Get()));
+	}));
+	Framework.EnqueueLatentCommand(MakeShared<FFunctionLatentCommand>([this, State]()
+	{
+		RunLockRoundTrip(*State);
+		return true;
+	}));
+	return true;
+}
+
+void UE::LevelSequenceEditor::Tests::FCameraBindingLockTestBase::RunLockRoundTrip(const FCameraBindingLockState& InState)
+{
+	// Play In Editor or Simulate can start in a tick the wait lets through
+	if (GEditor->PlayWorld)
+	{
+		AddInfo(TEXT("Skipped, Play In Editor or Simulate started before the round trip"));
+		return;
+	}
+
+	ULevelSequenceEditorSubsystem* const Subsystem = GetSubsystem();
+	UWorld* const World = InState.WeakWorld.Get();
+	ACameraActor* const Camera = InState.WeakCamera.Get();
+	AActor* const Plain = InState.WeakPlain.Get();
+	if (!TestNotNull(TEXT("Level sequence editor subsystem"), Subsystem) || !TestNotNull(TEXT("Editor world"), World)
+		|| !TestNotNull(TEXT("Camera actor"), Camera) || !TestNotNull(TEXT("Plain actor"), Plain))
+	{
+		return;
+	}
+	if (!TestTrue(TEXT("A viewport lock finds the test's actors within five seconds"), IsTestActorLockResolved(Camera) && IsTestActorLockResolved(Plain)))
+	{
+		return;
+	}
+
+	// Adding a camera actor pilots the current editing viewport to it, replacing any actor lock the user had, and
+	// locking moves and can retype a viewport, so each level viewport's own locks, their history where it has one, and
+	// its view are recorded once the fixture's sequence is open and restored on exit
+	struct FSavedViewportLock
+	{
+		FLevelEditorViewportClient* ViewportClient;
+		FLevelViewportActorLock ActorLock;
+		FLevelViewportActorLock PreviousActorLock;
+		FLevelViewportActorLock CinematicActorLock;
+		FLevelViewportActorLock PreviousCinematicActorLock;
+		bool bLockedCameraView;
+		ELevelViewportType ViewportType;
+		FViewportCameraTransform ViewTransformPerspective;
+		FViewportCameraTransform ViewTransformOrthographic;
+		float ViewFOV;
+		float AspectRatio;
+		TOptional<FViewportCameraTransform> PrePilotCameraTransform;
+	};
+	TArray<FSavedViewportLock> SavedViewportLocks;
+	const TArray<FLevelEditorViewportClient*>& LevelViewportClients = GEditor->GetLevelViewportClients();
+	// Every viewport lock on the test's actors is cleared before the round trip and before they are destroyed, so where
+	// the restore relocks a viewport to a saved pilot it locks from no lock. That caches the current view as the one an
+	// eject returns to only where the viewport then reports a perspective view, which its type decides once its view is
+	// updated, as the restore does first, unless a Camera Cut lock still holding it shows it a camera, so such a
+	// viewport gets its saved pre-pilot view cached again where it had one, and otherwise caches the view the test
+	// leaves it with, as where its pilot was set while it showed an orthographic view. An actor preview viewport, which
+	// has no view mode, is left alone, as the lock and unlock leave it.
+	const auto ReleaseTestActorsFromViewports = [&LevelViewportClients, Camera, Plain]()
+	{
+		for (FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+		{
+			if (LevelVC && LevelVC->GetViewMode() != VMI_Unknown)
+			{
+				const AActor* const LockedActor = LevelVC->GetActorLock().GetLockedActor();
+				if (LockedActor == Camera || LockedActor == Plain)
+				{
+					LevelVC->SetActorLock(nullptr);
+				}
+				const AActor* const CinematicActor = LevelVC->GetCinematicActorLock().GetLockedActor();
+				if (CinematicActor == Camera || CinematicActor == Plain)
+				{
+					LevelVC->SetCinematicActorLock(nullptr);
+				}
+			}
+		}
+	};
+	ON_SCOPE_EXIT
+	{
+		ReleaseTestActorsFromViewports();
+		for (const FSavedViewportLock& Saved : SavedViewportLocks)
+		{
+			if (LevelViewportClients.Contains(Saved.ViewportClient))
+			{
+				FLevelEditorViewportClient* const ViewportClient = Saved.ViewportClient;
+				ViewportClient->bLockedCameraView = Saved.bLockedCameraView;
+				// The stored type, since GetViewportType reports a piloted camera's projection instead
+				if (ViewportClient->ViewportType != Saved.ViewportType)
+				{
+					ViewportClient->SetViewportType(Saved.ViewportType);
+				}
+
+				// Only a lock change records the lock it replaces, so locking the saved previous pilot first and then
+				// the saved pilot puts the history back too
+				const FTypedElementHandle SavedActorElement = Saved.ActorLock.GetLockedElement();
+				const FTypedElementHandle SavedPreviousActorElement = Saved.PreviousActorLock.GetLockedElement();
+				const bool bRestorePreviousActorLock = Saved.PreviousActorLock.HasValidLockedElement() && ViewportClient->GetPreviousActorLock().GetLockedElement() != SavedPreviousActorElement;
+				if (bRestorePreviousActorLock || ViewportClient->GetActorLock().GetLockedElement() != SavedActorElement)
+				{
+					// Until its view updates, a viewport goes on reporting the projection of the last camera a pilot
+					// gave it, as after Pilot Camera
+					ViewportClient->UpdateViewForLockedActor();
+
+					// Locking a perspective viewport from no lock caches the current view as the one an eject returns
+					// to, so the camera starts at the saved pre-pilot view
+					if (Saved.ActorLock.HasValidLockedElement() && Saved.PrePilotCameraTransform.IsSet())
+					{
+						ViewportClient->SetViewLocation(Saved.PrePilotCameraTransform->GetLocation());
+						ViewportClient->SetViewRotation(Saved.PrePilotCameraTransform->GetRotation());
+					}
+
+					if (bRestorePreviousActorLock)
+					{
+						ViewportClient->SetActorLock(Saved.PreviousActorLock);
+
+						// Locking the same pilot again records nothing, so unlocking in between makes it the previous
+						// one
+						if (SavedPreviousActorElement == SavedActorElement)
+						{
+							ViewportClient->SetActorLock(nullptr);
+						}
+					}
+					ViewportClient->SetActorLock(Saved.ActorLock);
+				}
+
+				// A Camera Cut lock of a Sequencer still open once the fixture opened, and its history, go back the
+				// same way while their cameras exist, since the test's own evaluations release them
+				const bool bRestorePreviousCinematicActorLock = Saved.PreviousCinematicActorLock.HasValidLockedElement() && ViewportClient->GetPreviousCinematicActorLock().GetLockedElement() != Saved.PreviousCinematicActorLock.GetLockedElement();
+				const bool bRestoreCinematicActorLock = Saved.CinematicActorLock.HasValidLockedElement() && ViewportClient->GetCinematicActorLock().GetLockedElement() != Saved.CinematicActorLock.GetLockedElement();
+				if (bRestorePreviousCinematicActorLock || bRestoreCinematicActorLock)
+				{
+					if (bRestorePreviousCinematicActorLock)
+					{
+						ViewportClient->SetCinematicActorLock(Saved.PreviousCinematicActorLock);
+					}
+					ViewportClient->SetCinematicActorLock(Saved.CinematicActorLock);
+				}
+
+				// The view follows the locks the viewport now has, as its next tick would make it, since a viewport
+				// that is not on screen does not tick
+				ViewportClient->UpdateViewForLockedActor();
+			}
+		}
+
+		// Both views go back, since locking can switch a viewport to perspective and move that view while the
+		// orthographic one waits. They go back once every viewport has its type, since with linked orthographic
+		// viewports on, switching the current editing viewport to orthographic moves the other orthographic viewports
+		// to its view.
+		for (const FSavedViewportLock& Saved : SavedViewportLocks)
+		{
+			if (LevelViewportClients.Contains(Saved.ViewportClient))
+			{
+				FLevelEditorViewportClient* const ViewportClient = Saved.ViewportClient;
+				ViewportClient->ViewTransformPerspective = Saved.ViewTransformPerspective;
+				ViewportClient->ViewTransformOrthographic = Saved.ViewTransformOrthographic;
+				ViewportClient->ViewFOV = Saved.ViewFOV;
+				ViewportClient->AspectRatio = Saved.AspectRatio;
+				ViewportClient->Invalidate();
+			}
+		}
+	};
+
+	const FOpenSequenceFixture Fixture;
+	// Recorded only now, since opening the fixture's sequence closes any other level sequence editor, whose Camera Cut
+	// track then lets go of its viewports and puts their views back when the user's setting asks for it
+	for (FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+	{
+		if (LevelVC)
+		{
+			SavedViewportLocks.Add({ LevelVC, LevelVC->GetActorLock(), LevelVC->GetPreviousActorLock(), LevelVC->GetCinematicActorLock(), LevelVC->GetPreviousCinematicActorLock(), LevelVC->bLockedCameraView,
+				LevelVC->ViewportType, LevelVC->ViewTransformPerspective, LevelVC->ViewTransformOrthographic, LevelVC->ViewFOV, LevelVC->AspectRatio,
+				LevelVC->GetCachedPrePilotCameraTransform() });
+		}
+	}
+	const TSharedPtr<ISequencer> Sequencer = Fixture.Sequencer.Pin();
+	if (!TestTrue(TEXT("The fixture sequence is open in Sequencer"), Fixture.IsOpen()))
+	{
+		return;
+	}
+	ULevelSequence* const RootSequence = Fixture.Sequence.Get();
+	UMovieScene* const RootMovieScene = RootSequence->GetMovieScene();
+	// A Camera Cut lock gives a viewport its camera's field of view, so a field of view unlike the user's shows below
+	// whether a released viewport gets the user's back where the user's setting puts views back. It is set before the
+	// camera is added, since the Level Sequence Editor's default tracks for a camera actor include a field of view
+	// track, keyed when the camera is added and applied by the evaluations that follow.
+	const float CameraFieldOfView = 31.0f;
+	UCameraComponent* const CameraComponent = Camera->GetCameraComponent();
+	if (CameraComponent)
+	{
+		CameraComponent->SetFieldOfView(CameraFieldOfView);
+	}
+	const TArray<FMovieSceneBindingProxy> CameraBindings = Subsystem->AddActors({ Camera });
+	const TArray<FMovieSceneBindingProxy> PlainBindings = Subsystem->AddActors({ Plain });
+	if (!TestEqual(TEXT("One camera binding is added"), CameraBindings.Num(), 1) || !TestEqual(TEXT("One plain binding is added"), PlainBindings.Num(), 1))
+	{
+		return;
+	}
+	const FMovieSceneBindingProxy CameraBinding = CameraBindings[0];
+	Sequencer->ForceEvaluate();
+
+	const auto Lock = [Subsystem](const FMovieSceneBindingProxy& Binding, const bool bLock)
+	{
+		FScriptCall Call(Subsystem, TEXT("SetLockCameraBindingToViewport"));
+		Call.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = Binding;
+		Call.Param<bool>(TEXT("bLock")) = bLock;
+		return Call.CallAndCaptureErrors();
+	};
+	// A level viewport's own lock on the actor, even where a cinematic lock hides it. An actor preview viewport, which
+	// has no view mode, does not count, as the lock and its query leave it alone.
+	const auto IsAnyViewportPilotOn = [&LevelViewportClients](const AActor* const Actor)
+	{
+		return LevelViewportClients.ContainsByPredicate([Actor](const FLevelEditorViewportClient* const LevelVC)
+		{
+			return LevelVC && LevelVC->GetViewMode() != VMI_Unknown && LevelVC->GetActorLock().GetLockedActor() == Actor;
+		});
+	};
+	const auto IsAnyViewportLockedTo = [&LevelViewportClients](const AActor* const Actor)
+	{
+		for (const FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+		{
+			if (LevelVC && LevelVC->GetViewMode() != VMI_Unknown && LevelVC->IsActorLocked(Actor))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	TestTrue(TEXT("A binding without a camera component is refused"), Lock(PlainBindings[0], true).Contains(TEXT("must have a camera component")));
+	TestFalse(TEXT("A refused lock leaves the plain actor free"), IsAnyViewportPilotOn(Plain));
+	TestTrue(TEXT("Unlocking a binding without a camera component raises nothing, since the camera lock button can pilot its first bound actor"), Lock(PlainBindings[0], false).IsEmpty());
+	const FMovieSceneBindingProxy UnboundBinding(RootMovieScene->AddPossessable(TEXT("UnboundCamera"), ACameraActor::StaticClass()), RootSequence);
+	const FString UnboundErrors = Lock(UnboundBinding, true);
+	TestTrue(TEXT("A binding with no bound actor is refused"), UnboundErrors.Contains(TEXT("resolve to an actor")) && !UnboundErrors.Contains(TEXT("camera component")));
+	TestTrue(TEXT("Unlocking a binding with no bound actor is refused"), Lock(UnboundBinding, false).Contains(TEXT("resolve to an actor")));
+	{
+		FScriptCall Query(Subsystem, TEXT("IsCameraBindingLockedToViewport"));
+		Query.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = UnboundBinding;
+		TestTrue(TEXT("The query raises nothing for a binding with no bound actor"), Query.CallAndCaptureErrors().IsEmpty());
+		TestFalse(TEXT("The query reports a binding with no bound actor as unlocked"), Query.Param<bool>(TEXT("ReturnValue")));
+	}
+	ULevelSequence* const Child = Fixture.Child.Get();
+	const FGuid ForeignGuid = Child->GetMovieScene()->AddPossessable(TEXT("ForeignCamera"), ACameraActor::StaticClass());
+	const FMovieSceneBindingProxy ForeignBinding(ForeignGuid, Child);
+	TestTrue(TEXT("A binding of another sequence is refused"), Lock(ForeignBinding, true).Contains(TEXT("must belong to the focused level sequence")));
+	TestTrue(TEXT("Unlocking a binding of another sequence is refused"), Lock(ForeignBinding, false).Contains(TEXT("must belong to the focused level sequence")));
+	{
+		FScriptCall Query(Subsystem, TEXT("IsCameraBindingLockedToViewport"));
+		Query.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = ForeignBinding;
+		TestTrue(TEXT("The query refuses a binding of another sequence"), Query.CallAndCaptureErrors().Contains(TEXT("must belong to the focused level sequence")));
+	}
+	if (TestNotNull(TEXT("The fixture has a sub-section"), Fixture.SubSection))
+	{
+		// With the root sequence visible, a focused sub-sequence hidden by name still refuses the bindings that belong
+		// to it
+		Sequencer->FocusSequenceInstance(*Fixture.SubSection);
+		IAssetTools& AssetTools = IAssetTools::Get();
+		const TSharedRef<FNamePermissionList>& AssetPermissions = AssetTools.GetAssetPermissionList();
+		const FName DenialOwner(*FGuid::NewGuid().ToString());
+		AssetPermissions->AddDenyListItem(DenialOwner, Child->GetPackage()->GetFName());
+		TestFalse(TEXT("The denial hides the sub-sequence"),
+			AssetTools.IsAssetVisible(FAssetData(Child, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering)));
+		TestTrue(TEXT("The denial leaves the root sequence visible"),
+			AssetTools.IsAssetVisible(FAssetData(RootSequence, FAssetData::ECreationFlags::SkipAssetRegistryTagsGathering)));
+		TestTrue(TEXT("SetLockCameraBindingToViewport refuses a binding of a hidden focused sub-sequence"),
+			Lock(ForeignBinding, true).Contains(TEXT("focused level sequence is hidden or read-only")));
+		TestTrue(TEXT("SetLockCameraBindingToViewport refuses to unlock a binding of a hidden focused sub-sequence"),
+			Lock(ForeignBinding, false).Contains(TEXT("focused level sequence is hidden or read-only")));
+		FScriptCall Query(Subsystem, TEXT("IsCameraBindingLockedToViewport"));
+		Query.Param<FMovieSceneBindingProxy>(TEXT("Binding")) = ForeignBinding;
+		TestTrue(TEXT("IsCameraBindingLockedToViewport refuses a binding of a hidden focused sub-sequence"),
+			Query.CallAndCaptureErrors().Contains(TEXT("focused level sequence is hidden or read-only")));
+		AssetPermissions->UnregisterOwner(DenialOwner);
+		Sequencer->PopToSequenceInstance(MovieSceneSequenceID::Root);
+	}
+	if (CameraComponent)
+	{
+		CameraComponent->SetActive(false);
+		TestTrue(TEXT("Locking to an inactive camera component is refused"), Lock(CameraBinding, true).Contains(TEXT("must be active")));
+		CameraComponent->SetActive(true);
+	}
+
+	// Lock and unlock reach only the level editor's own viewports, and the lock goes to one that shows the camera's
+	// world where there is one, so the other-viewport check below locks only those
+	TArray<FLevelEditorViewportClient*> LevelEditorViewportClients;
+	if (FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		if (const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetFirstLevelEditor())
+		{
+			for (const TSharedPtr<SLevelViewport>& LevelViewport : LevelEditor->GetViewports())
+			{
+				if (LevelViewport.IsValid())
+				{
+					LevelEditorViewportClients.Add(&LevelViewport->GetLevelViewportClient());
+				}
+			}
+		}
+	}
+	if (LevelEditorViewportClients.IsEmpty())
+	{
+		TestTrue(TEXT("Locking raises without a level editor viewport"), Lock(CameraBinding, true).Contains(TEXT("No level editor viewport")));
+		TestTrue(TEXT("Unlocking raises nothing without a level editor viewport"), Lock(CameraBinding, false).IsEmpty());
+		AddInfo(TEXT("Skipped the lock round trip, the level editor has no viewport"));
+		return;
+	}
+
+	// Piloting a viewport to an actor spawned in the same engine tick, whose row in the editor's data storage the
+	// engine fills in only when it next ticks, saves the view Eject from Item Pilot goes back to, as piloting any other
+	// actor does. The viewport is picked by its stored type among those no cinematic lock holds, and its pilot is
+	// released and its view updated first, since a viewport reports the projection of the camera a cinematic lock shows
+	// it, and that of a camera it pilots while its camera view is on, as one the added binding piloted to the test
+	// camera does, or last piloted until its view next updates.
+	if (FLevelEditorViewportClient* const* const PerspectiveViewportClient = LevelEditorViewportClients.FindByPredicate([World](const FLevelEditorViewportClient* const LevelVC)
+		{
+			return LevelVC->GetWorld() == World && LevelVC->ViewportType == LVT_Perspective && !LevelVC->GetCinematicActorLock().HasValidLockedElement();
+		}))
+	{
+		FActorSpawnParameters FreshSpawnParameters;
+		FreshSpawnParameters.OverrideLevel = World->PersistentLevel;
+		FreshSpawnParameters.ObjectFlags |= RF_Transient;
+		AActor* const FreshActor = World->SpawnActor<AActor>(FreshSpawnParameters);
+		if (TestNotNull(TEXT("Same-tick pilot actor"), FreshActor))
+		{
+			FLevelEditorViewportClient* const ViewportClient = *PerspectiveViewportClient;
+			ViewportClient->SetActorLock(nullptr);
+			ViewportClient->UpdateViewForLockedActor();
+			if (IsTestActorLockResolved(FreshActor))
+			{
+				AddInfo(TEXT("Skipped the same-tick pilot check, the new actor's row was already filled in"));
+			}
+			else
+			{
+				ViewportClient->SetActorLock(FreshActor);
+				const TOptional<FViewportCameraTransform> PrePilotView = ViewportClient->GetCachedPrePilotCameraTransform();
+				TestTrue(TEXT("Piloting an actor spawned in the same engine tick saves the view Eject from Item Pilot goes back to"), PrePilotView.IsSet());
+				// Piloting it again in the same engine tick, as a script that creates a camera binding and then locks
+				// it does, keeps that view, even after the view moves
+				ViewportClient->SetViewLocation(ViewportClient->GetViewLocation() + FVector(100.0));
+				ViewportClient->SetActorLock(FreshActor);
+				const TOptional<FViewportCameraTransform> RelockedPrePilotView = ViewportClient->GetCachedPrePilotCameraTransform();
+				TestTrue(TEXT("Piloting it again in the same engine tick keeps that view"),
+					PrePilotView.IsSet() && RelockedPrePilotView.IsSet() && RelockedPrePilotView->GetLocation().Equals(PrePilotView->GetLocation()));
+				// Unlocking also clears a cinematic lock that resolves to no actor, as one on an actor spawned in the
+				// same engine tick, which hides no pilot
+				ViewportClient->SetActorLock(Camera);
+				ViewportClient->SetCinematicActorLock(FreshActor);
+				TestTrue(TEXT("Unlocking under a cinematic lock that resolves to no actor raises nothing"), Lock(CameraBinding, false).IsEmpty());
+				TestTrue(TEXT("Unlocking clears a cinematic lock that resolves to no actor"), ViewportClient->GetCinematicActorLock().IsExplicitlyNull());
+				TestFalse(TEXT("Unlocking under a cinematic lock that resolves to no actor releases the pilot"), ViewportClient->GetActorLock().GetLockedActor() == Camera);
+				ViewportClient->SetCinematicActorLock(nullptr);
+				ViewportClient->SetActorLock(nullptr);
+			}
+			World->DestroyActor(FreshActor);
+		}
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped the same-tick pilot check, no perspective level editor viewport without a cinematic lock shows the editor world"));
+	}
+
+	// Turning the camera cut lock off restores its saved state by default, which releases the viewports without an
+	// evaluation and lets a hidden pilot get its camera view back afterwards, so the release checks would pass for a
+	// lock that skips the evaluation or leaves a hidden pilot's release to it, and only the view modifier check, where
+	// it can run, and the evaluation count further down would still catch the skipped evaluation. The round trip
+	// discards that state instead, as turning the lock off does where the user's setting does not put views back, and
+	// writes the setting directly, since its setter saves the user's config.
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	const FBoolProperty* const RestoreViewportProperty = FindFProperty<FBoolProperty>(USequencerSettings::StaticClass(), TEXT("bRestoreOriginalViewportOnCameraCutUnlock"));
+	if (!TestNotNull(TEXT("Sequencer has settings"), SequencerSettings) || !TestNotNull(TEXT("The setting to restore viewports on a camera cut unlock exists"), RestoreViewportProperty))
+	{
+		return;
+	}
+	const bool bRestoreViewport = RestoreViewportProperty->GetPropertyValue_InContainer(SequencerSettings);
+	RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, false);
+	ON_SCOPE_EXIT
+	{
+		RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, bRestoreViewport);
+	};
+
+	// Start released and driven by the Camera Cut track, so only the lock call can lock the camera, clear its cinematic
+	// lock and turn the camera cut lock off
+	ReleaseTestActorsFromViewports();
+	TestFalse(TEXT("The camera binding starts unlocked"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+	TestFalse(TEXT("No level viewport starts locked to the camera"), IsAnyViewportLockedTo(Camera));
+	// While the camera cut lock is on, the Camera Cut track registers its view modifier on every level viewport, and
+	// while its section stays at the playhead only an evaluation with the lock off removes it. Its removal shows the
+	// lock evaluated even on a single-pane layout, where the lock clears its own viewport's cinematic lock itself. A
+	// view modifier names no owner, so a viewport that already had one is left out of the check.
+	TArray<const FLevelEditorViewportClient*> PreModifiedViewportClients;
+	for (const FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+	{
+		if (LevelVC && LevelVC->ViewModifiers.IsBound())
+		{
+			PreModifiedViewportClients.Add(LevelVC);
+		}
+	}
+	const auto HasNewViewModifier = [&PreModifiedViewportClients](const FLevelEditorViewportClient* const LevelVC)
+	{
+		return LevelVC && LevelVC->ViewModifiers.IsBound() && !PreModifiedViewportClients.Contains(LevelVC);
+	};
+	const bool bCanTellViewModifiers = PreModifiedViewportClients.Num() < LevelViewportClients.Num();
+	Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+	Sequencer->ForceEvaluate();
+	if (bCanTellViewModifiers)
+	{
+		TestTrue(TEXT("The camera cut lock registers the Camera Cut track's view modifier"), LevelViewportClients.ContainsByPredicate(HasNewViewModifier));
+	}
+	const bool bHasCinematicViewport = LevelViewportClients.ContainsByPredicate([World](const FLevelEditorViewportClient* const LevelVC)
+	{
+		return LevelVC && LevelVC->GetViewMode() != VMI_Unknown && LevelVC->GetWorld() == World && LevelVC->AllowsCinematicControl();
+	});
+	if (bHasCinematicViewport)
+	{
+		TestTrue(TEXT("The camera's Camera Cut section drives a level viewport"),
+			LevelViewportClients.ContainsByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && LevelVC->GetCinematicActorLock().GetLockedActor() == Camera;
+			}));
+		TestFalse(TEXT("The Camera Cut track showing the camera is not a lock to the binding"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped the Camera Cut, hidden pilot and Pilot Camera checks, no level viewport takes cinematic control"));
+	}
+
+	// A lookup made while the camera component is inactive finds no view component and keeps that answer until a level
+	// viewport next ticks. Locking a viewport to the camera drops that answer, so piloting one to the camera and back
+	// first drops whatever an earlier lookup in this frame kept, and the lookup below leaves an answer the lock has to
+	// drop for the locked viewport to view through the camera component.
+	if (CameraComponent)
+	{
+		CameraComponent->SetActive(false);
+		if (FLevelEditorViewportClient* const* const SeedViewportClient = LevelEditorViewportClients.FindByPredicate([World](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC->GetWorld() == World;
+			}))
+		{
+			FLevelEditorViewportClient* const ViewportClient = *SeedViewportClient;
+			const FLevelViewportActorLock SavedActorLock = ViewportClient->GetActorLock();
+			ViewportClient->SetActorLock(Camera);
+			ViewportClient->SetActorLock(SavedActorLock);
+		}
+		TestNull(TEXT("Piloting a viewport to the camera drops the view component an earlier lookup kept, so a lookup while the camera component is inactive finds none"), FLevelEditorViewportClient::FindViewComponentForActor(Camera));
+		CameraComponent->SetActive(true);
+	}
+	// The lookup's setup pilots a viewport to the camera and back, so the lock call still has to start from no pilot
+	TestFalse(TEXT("No level viewport pilots the camera before the lock call"), IsAnyViewportPilotOn(Camera));
+	// The level viewports the Camera Cut track drives, which the lock releases apart from the one it pilots
+	const TArray<FLevelEditorViewportClient*> DrivenViewportClients = LevelViewportClients.FilterByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+	{
+		return LevelVC && LevelVC->GetCinematicActorLock().GetLockedActor() == Camera;
+	});
+	const FString LockErrors = Lock(CameraBinding, true);
+	TestTrue(TEXT("Locking the camera binding raises nothing"), LockErrors.IsEmpty());
+	TestTrue(TEXT("The camera binding reports locked"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+	TestTrue(TEXT("A level viewport is locked to the camera"), IsAnyViewportLockedTo(Camera));
+	if (CameraComponent)
+	{
+		TestTrue(TEXT("The locked viewport views through the camera component even where a lookup earlier in the frame found none"),
+			LevelViewportClients.ContainsByPredicate([Camera, CameraComponent](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && LevelVC->GetActorLock().GetLockedActor() == Camera && LevelVC->GetCameraComponentForView() == CameraComponent;
+			}));
+	}
+	TestFalse(TEXT("Locking a camera binding turns the camera cut lock off"), Sequencer->IsPerspectiveViewportCameraCutEnabled());
+	if (bHasCinematicViewport)
+	{
+		TestFalse(TEXT("Locking a camera binding releases every Camera Cut lock on the camera"),
+			LevelViewportClients.ContainsByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && LevelVC->GetCinematicActorLock().GetLockedActor() == Camera;
+			}));
+	}
+	// The round trip discards the Camera Cut track's saved state, so the lock's evaluation releases a viewport without
+	// putting its view back, and that viewport keeps the camera's field of view. A user field of view equal to the
+	// camera's would let the check pass without the discard.
+	for (const FLevelEditorViewportClient* const LevelVC : DrivenViewportClients)
+	{
+		if (LevelVC->GetActorLock().GetLockedActor() != Camera && LevelVC->FOVAngle != CameraFieldOfView)
+		{
+			TestEqual(TEXT("A level viewport the lock releases keeps the camera's field of view where the user's setting does not put views back"), LevelVC->ViewFOV, CameraFieldOfView);
+		}
+	}
+	if (bCanTellViewModifiers)
+	{
+		TestFalse(TEXT("Locking a camera binding evaluates with the camera cut lock off, which removes the Camera Cut track's view modifier"), LevelViewportClients.ContainsByPredicate(HasNewViewModifier));
+	}
+	else
+	{
+		AddWarning(TEXT("Skipped the view modifier checks of the camera cut lock and of the lock's evaluation, every level viewport already had a view modifier, so the Camera Cut track's could not be told apart"));
+	}
+
+	// Unlocking gives a viewport it releases the user's field of view back and turns its camera view off, so the
+	// viewports locked to the camera are listed first
+	const TArray<FLevelEditorViewportClient*> LockedViewportClients = LevelViewportClients.FilterByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+	{
+		return LevelVC && LevelVC->GetActorLock().GetLockedActor() == Camera;
+	});
+	TestTrue(TEXT("Unlocking the camera binding raises nothing"), Lock(CameraBinding, false).IsEmpty());
+	TestFalse(TEXT("The camera binding reports unlocked"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+	TestFalse(TEXT("No level viewport is locked to the camera"), IsAnyViewportPilotOn(Camera));
+	for (const FLevelEditorViewportClient* const LevelVC : LockedViewportClients)
+	{
+		TestEqual(TEXT("Unlocking gives the level viewport it releases the user's field of view back"), LevelVC->ViewFOV, LevelVC->FOVAngle);
+		TestFalse(TEXT("Unlocking turns the camera view off in the level viewport it releases"), LevelVC->bLockedCameraView);
+	}
+
+	// A level viewport client another tool builds is in the editor's list of level viewport clients without being one
+	// of the level editor's own viewports, so the query does not count its pilot and unlocking leaves it alone.
+	// Building one sets the level editor's widget mode, which goes back afterwards.
+	FEditorModeTools& LevelEditorModeTools = GLevelEditorModeTools();
+	const UE::Widget::EWidgetMode SavedWidgetMode = LevelEditorModeTools.GetWidgetModeWithoutOverride();
+	{
+		const TSharedRef<FLevelEditorViewportClient> ToolViewportClient = MakeShared<FLevelEditorViewportClient>(nullptr);
+		ToolViewportClient->SetActorLock(Camera);
+		TestTrue(TEXT("A level viewport client another tool builds pilots the camera"), ToolViewportClient->GetActorLock().GetLockedActor() == Camera);
+		TestFalse(TEXT("The camera binding reports unlocked while only another tool's level viewport client pilots the camera"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+		TestTrue(TEXT("Unlocking while only another tool's level viewport client pilots the camera raises nothing"), Lock(CameraBinding, false).IsEmpty());
+		TestTrue(TEXT("Unlocking leaves another tool's level viewport client piloting the camera"), ToolViewportClient->GetActorLock().GetLockedActor() == Camera);
+		ToolViewportClient->SetActorLock(nullptr);
+		LevelEditorModeTools.SetWidgetMode(SavedWidgetMode);
+	}
+
+	// Locking a level viewport to an actor drops the view component kept for that actor, and where a fresh lookup finds
+	// another one, a level viewport already piloting the actor takes it at once, without waiting for its next tick. Two
+	// level viewport clients built here stand in for two viewports, since each joins the editor's list of level
+	// viewport clients as it is built, so the check runs on any layout and moves none of the user's viewports.
+	if (CameraComponent)
+	{
+		const TSharedRef<FLevelEditorViewportClient> PilotingViewportClient = MakeShared<FLevelEditorViewportClient>(nullptr);
+		const TSharedRef<FLevelEditorViewportClient> LockingViewportClient = MakeShared<FLevelEditorViewportClient>(nullptr);
+		// LevelViewportClients is a reference to the editor's list, not a copy
+		TestTrue(TEXT("A level viewport client built here is in the editor's list of level viewport clients"), LevelViewportClients.Contains(&PilotingViewportClient.Get()));
+		CameraComponent->SetActive(false);
+		PilotingViewportClient->SetActorLock(Camera);
+		PilotingViewportClient->UpdateViewForLockedActor();
+		TestTrue(TEXT("A level viewport piloting the camera while its camera component is inactive keeps its own field of view"), PilotingViewportClient->ViewFOV != CameraFieldOfView);
+		CameraComponent->SetActive(true);
+		TestTrue(TEXT("The level viewport client already piloting the camera counts as locked to it"), PilotingViewportClient->IsActorLocked(Camera));
+		LockingViewportClient->SetActorLock(Camera);
+		TestEqual(TEXT("Locking another level viewport to the camera gives the one already piloting it the camera component's field of view"), PilotingViewportClient->ViewFOV, CameraFieldOfView);
+		LockingViewportClient->SetActorLock(nullptr);
+		PilotingViewportClient->SetActorLock(nullptr);
+		LevelEditorModeTools.SetWidgetMode(SavedWidgetMode);
+	}
+
+	// Only the level editor's own viewports that do not own the active viewport are locked, as a lock made during Play
+	// In Editor leaves them, so a query or an unlock that stops at the active viewport misses them
+	const FViewport* const ActiveViewport = GEditor->GetActiveViewport();
+	bool bLockedOtherViewport = false;
+	for (FLevelEditorViewportClient* const LevelVC : LevelEditorViewportClients)
+	{
+		if (LevelVC->GetWorld() == World && LevelVC->Viewport != ActiveViewport)
+		{
+			LevelVC->SetActorLock(Camera);
+			bLockedOtherViewport = true;
+		}
+	}
+	if (bLockedOtherViewport)
+	{
+		TestTrue(TEXT("The camera binding reports locked while a level viewport other than the active one is locked to the camera"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+		TestTrue(TEXT("Unlocking the other level viewports raises nothing"), Lock(CameraBinding, false).IsEmpty());
+		TestFalse(TEXT("Unlocking releases the level viewports other than the active one"), IsAnyViewportPilotOn(Camera));
+	}
+	else
+	{
+		AddInfo(TEXT("Skipped the other-viewport check, only the active level viewport can take a lock"));
+	}
+
+	// A cinematic lock on the plain actor stands in for a Camera Cut lock on another camera, hiding the locked
+	// viewport's lock to this camera whether or not that viewport takes cinematic control
+	TestTrue(TEXT("Locking the camera binding again raises nothing"), Lock(CameraBinding, true).IsEmpty());
+	// The unlocks above turned the camera view off in every level viewport they released, so this lock has to turn it
+	// back on
+	TestTrue(TEXT("Locking again turns the camera view back on in the level viewport it locks"), LevelViewportClients.ContainsByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+	{
+		return LevelVC && LevelVC->GetActorLock().GetLockedActor() == Camera && LevelVC->bLockedCameraView;
+	}));
+	TArray<FLevelEditorViewportClient*> HiddenLockViewportClients;
+	for (FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+	{
+		if (LevelVC && LevelVC->GetViewMode() != VMI_Unknown && LevelVC->IsActorLocked(Camera))
+		{
+			LevelVC->SetCinematicActorLock(Plain);
+			HiddenLockViewportClients.Add(LevelVC);
+		}
+	}
+	if (TestTrue(TEXT("A cinematic lock hides a level viewport's lock to the camera"), HiddenLockViewportClients.Num() > 0 && !IsAnyViewportLockedTo(Camera)))
+	{
+		TestTrue(TEXT("The camera binding reports locked while a cinematic lock hides the lock"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+		TestTrue(TEXT("Unlocking under a cinematic lock raises nothing"), Lock(CameraBinding, false).IsEmpty());
+		TestFalse(TEXT("Unlocking clears an actor lock that a cinematic lock hides"),
+			LevelViewportClients.ContainsByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && LevelVC->GetActorLock().GetLockedActor() == Camera;
+			}));
+		TestFalse(TEXT("Unlocking leaves the cinematic lock driving the viewport"),
+			HiddenLockViewportClients.ContainsByPredicate([Plain](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC->GetCinematicActorLock().GetLockedActor() != Plain;
+			}));
+		TestFalse(TEXT("The camera binding reports unlocked once the hidden lock is cleared"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+	}
+	for (FLevelEditorViewportClient* const LevelVC : HiddenLockViewportClients)
+	{
+		LevelVC->SetCinematicActorLock(nullptr);
+	}
+
+	// A level viewport that has its own pilot to show, with its camera view on, under a Camera Cut lock keeps that
+	// pilot and its camera view when another viewport locks, since locking releases it before the evaluation that would
+	// turn its camera view off. A pilot made under the lock stands in for one, since the Camera Cut track clears a
+	// viewport's pilot each time it drives it. The check needs a level viewport the Camera Cut track drives that the
+	// lock leaves out, so a single-pane layout skips it. The plain actor starts with neither a root component nor a
+	// view component, and a viewport takes nothing from such a pilot, so locking leaves that viewport to the Camera Cut
+	// track's release, which turns its camera view off. The check runs that way first, then again once the plain actor
+	// has a root component.
+	if (bHasCinematicViewport)
+	{
+		for (const bool bPilotHasRoot : { false, true })
+		{
+			if (bPilotHasRoot)
+			{
+				USceneComponent* const PlainRoot = NewObject<USceneComponent>(Plain);
+				Plain->SetRootComponent(PlainRoot);
+				PlainRoot->RegisterComponent();
+			}
+
+			// Once with the camera cut lock's saved state discarded, as the round trip runs, and once with it restored,
+			// the default. Where the plain actor has a root component the early release must also keep that restore
+			// away from the hidden pilot, and where it has none that restore is what releases the viewport.
+			for (const bool bRestoreSavedState : { false, true })
+			{
+				// The assertions below do not say which pass they ran in, so the log names the pass first
+				AddInfo(FString::Printf(TEXT("Hidden pilot pass, the plain actor %s root component and the camera cut lock's saved state is %s"),
+					bPilotHasRoot ? TEXT("has a") : TEXT("has no"), bRestoreSavedState ? TEXT("restored") : TEXT("discarded")));
+				RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, bRestoreSavedState);
+				Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+				Sequencer->ForceEvaluate();
+				TArray<FLevelEditorViewportClient*> HiddenPilotViewportClients;
+				for (FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+				{
+					if (LevelVC && LevelVC->GetCinematicActorLock().GetLockedActor() == Camera)
+					{
+						// A user field of view equal to the camera's would let the precondition pass without the cut
+						if (bRestoreSavedState && LevelVC->FOVAngle != CameraFieldOfView)
+						{
+							TestEqual(TEXT("The Camera Cut track gives a level viewport it drives its camera's field of view"), LevelVC->ViewFOV, CameraFieldOfView);
+						}
+						LevelVC->SetActorLock(Plain);
+						LevelVC->bLockedCameraView = true;
+						HiddenPilotViewportClients.Add(LevelVC);
+					}
+				}
+				TestTrue(TEXT("The Camera Cut track drives a level viewport again once the camera cut lock is back on"), HiddenPilotViewportClients.Num() > 0);
+				TestFalse(TEXT("No level viewport pilots the camera before the lock made while a Camera Cut lock hides a pilot"), IsAnyViewportPilotOn(Camera));
+				TestTrue(TEXT("Locking while a Camera Cut lock hides a pilot raises nothing"), Lock(CameraBinding, true).IsEmpty());
+				// The checks below look only at the viewports the lock leaves out, so they would pass for a lock that
+				// pilots none
+				TestEqual(TEXT("Locking while a Camera Cut lock hides a pilot pilots one level viewport to the camera"),
+					LevelViewportClients.FilterByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+					{
+						return LevelVC && LevelVC->GetViewMode() != VMI_Unknown && LevelVC->GetActorLock().GetLockedActor() == Camera;
+					}).Num(), 1);
+				const TArray<FLevelEditorViewportClient*> OtherViewportClients = HiddenPilotViewportClients.FilterByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+				{
+					return LevelVC->GetActorLock().GetLockedActor() != Camera;
+				});
+				if (HiddenPilotViewportClients.Num() > 1)
+				{
+					TestTrue(TEXT("Locking pilots at most one of the level viewports the Camera Cut track drove to the camera"), OtherViewportClients.Num() >= HiddenPilotViewportClients.Num() - 1);
+				}
+				else if (HiddenPilotViewportClients.Num() == 1 && OtherViewportClients.IsEmpty())
+				{
+					AddInfo(TEXT("Skipped the hidden pilot check, no level viewport the Camera Cut track drove is left out of the lock"));
+				}
+				for (const FLevelEditorViewportClient* const LevelVC : OtherViewportClients)
+				{
+					TestTrue(TEXT("Locking leaves another level viewport's hidden pilot in place"), LevelVC->GetActorLock().GetLockedActor() == Plain);
+					if (bPilotHasRoot)
+					{
+						TestTrue(TEXT("Locking leaves the camera view on in a level viewport whose pilot a Camera Cut lock hid"), LevelVC->bLockedCameraView);
+					}
+					else
+					{
+						TestFalse(TEXT("Locking leaves a level viewport whose pilot has neither a root component nor a view component to the Camera Cut track's release, which turns its camera view off"), LevelVC->bLockedCameraView);
+					}
+					TestTrue(TEXT("Locking releases the Camera Cut lock that hid the pilot"), LevelVC->GetCinematicActorLock().IsExplicitlyNull());
+					// A user field of view equal to the camera's would let the check pass without the reset
+					if (bRestoreSavedState && LevelVC->FOVAngle != CameraFieldOfView)
+					{
+						TestEqual(TEXT("Locking gives a level viewport whose pilot a Camera Cut lock hid the user's field of view back"), LevelVC->ViewFOV, LevelVC->FOVAngle);
+					}
+				}
+				TestTrue(TEXT("Unlocking after the hidden pilot check raises nothing"), Lock(CameraBinding, false).IsEmpty());
+				for (FLevelEditorViewportClient* const LevelVC : HiddenPilotViewportClients)
+				{
+					if (LevelVC->GetActorLock().GetLockedActor() == Plain)
+					{
+						LevelVC->SetActorLock(nullptr);
+						LevelVC->bLockedCameraView = false;
+					}
+					// Back to the user's field of view, so the restored pass's precondition sees the one the Camera Cut
+					// track sets
+					LevelVC->ViewFOV = LevelVC->FOVAngle;
+				}
+			}
+		}
+		RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, false);
+	}
+
+	// Pilot Camera, run as its key binding runs it
+	const auto RunPilotCamera = [Sequencer]()
+	{
+		return Sequencer->GetCommandBindings()->ExecuteAction(FSequencerCommands::Get().TogglePilotCamera.ToSharedRef());
+	};
+
+	// While the camera cut lock is on, the Camera Cut track registers the view modifier a blend between cuts runs
+	// through on every level viewport, and while its section stays at the playhead only an evaluation with the lock off
+	// removes it, so the check is that Pilot Camera's evaluation removes it, which is what leaves no blend behind. A
+	// view modifier names no owner, so a viewport that already had one is left out of the check.
+	if (bHasCinematicViewport)
+	{
+		ReleaseTestActorsFromViewports();
+		TArray<const FLevelEditorViewportClient*> ModifiedViewportClients;
+		for (const FLevelEditorViewportClient* const LevelVC : LevelViewportClients)
+		{
+			if (LevelVC && LevelVC->ViewModifiers.IsBound())
+			{
+				ModifiedViewportClients.Add(LevelVC);
+			}
+		}
+		const auto HasCameraCutViewModifier = [&ModifiedViewportClients](const FLevelEditorViewportClient* const LevelVC)
+		{
+			return LevelVC && LevelVC->ViewModifiers.IsBound() && !ModifiedViewportClients.Contains(LevelVC);
+		};
+
+		Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+		Sequencer->ForceEvaluate();
+		if (ModifiedViewportClients.Num() == LevelViewportClients.Num())
+		{
+			AddWarning(TEXT("Skipped the Pilot Camera checks, every level viewport already had a view modifier, so the Camera Cut track's could not be told apart"));
+		}
+		else if (TestTrue(TEXT("The Camera Cut track registers its view modifier on a level viewport"), LevelViewportClients.ContainsByPredicate(HasCameraCutViewModifier)))
+		{
+			// Pilot Camera turns the camera cut lock off at the first level viewport that takes cinematic control and
+			// pilots the camera the Camera Cut track shows there, so the check looks at that viewport, since another
+			// one can reach the same camera through its lock history
+			const FLevelEditorViewportClient* const* const FirstCinematicViewportClient = LevelViewportClients.FindByPredicate([](const FLevelEditorViewportClient* const LevelVC)
+			{
+				return LevelVC && LevelVC->AllowsCinematicControl() && LevelVC->GetViewMode() != VMI_Unknown;
+			});
+			const FLevelEditorViewportClient* const PilotViewportClient = FirstCinematicViewportClient ? *FirstCinematicViewportClient : nullptr;
+			// Pilot Camera reaches a level viewport whichever world it shows, and only one in the camera's world can
+			// show the camera
+			const bool bPilotViewportShowsCameraWorld = PilotViewportClient && PilotViewportClient->GetWorld() == World;
+			if (bPilotViewportShowsCameraWorld)
+			{
+				TestTrue(TEXT("The Camera Cut track shows the camera in the level viewport Pilot Camera pilots"), PilotViewportClient->GetCinematicActorLock().GetLockedActor() == Camera);
+			}
+			TestTrue(TEXT("Pilot Camera runs"), RunPilotCamera());
+			TestFalse(TEXT("Pilot Camera turns the camera cut lock off"), Sequencer->IsPerspectiveViewportCameraCutEnabled());
+			if (bPilotViewportShowsCameraWorld)
+			{
+				TestTrue(TEXT("Pilot Camera pilots that level viewport to the camera the Camera Cut track showed there"), PilotViewportClient->GetActorLock().GetLockedActor() == Camera);
+			}
+			else
+			{
+				AddInfo(TEXT("Skipped the Pilot Camera pilot check, the first level viewport that takes cinematic control shows another world"));
+			}
+			TestFalse(TEXT("Pilot Camera removes the Camera Cut track's view modifier, so no blend between cuts stays on a level viewport"), LevelViewportClients.ContainsByPredicate(HasCameraCutViewModifier));
+		}
+	}
+
+	// The checks below count the Sequencer's evaluations, each of which ends by announcing a time change
+	ReleaseTestActorsFromViewports();
+	int32 EvaluationCount = 0;
+	ISequencer::FOnGlobalTimeChanged& GlobalTimeChanged = Sequencer->OnGlobalTimeChanged();
+	const FDelegateHandle EvaluationHandle = GlobalTimeChanged.AddLambda([&EvaluationCount]()
+	{
+		++EvaluationCount;
+	});
+	ON_SCOPE_EXIT
+	{
+		GlobalTimeChanged.Remove(EvaluationHandle);
+	};
+
+	// A level viewport client another tool builds is held by the Camera Cut track on any layout once it takes cinematic
+	// control, and with the user's setting putting views back, a lock that releases the viewports that track holds
+	// frees it at once. A lock on a viewport that shows the camera's world evaluates and frees it here, since the
+	// camera cut lock is on and the camera's Camera Cut section is at the playhead, so the checks further down that
+	// count no evaluation, or find that client still held, each pin a rule.
+	{
+		const TSharedRef<FLevelEditorViewportClient> CinematicViewportClient = MakeShared<FLevelEditorViewportClient>(nullptr);
+		CinematicViewportClient->SetAllowCinematicControl(true);
+		RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, true);
+		Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+		Sequencer->ForceEvaluate();
+		TestTrue(TEXT("An evaluation of the test sequence is counted"), EvaluationCount > 0);
+		TestTrue(TEXT("The Camera Cut track holds a level viewport client another tool builds that takes cinematic control"), CinematicViewportClient->GetCinematicActorLock().GetLockedActor() == Camera);
+		EvaluationCount = 0;
+		TestTrue(TEXT("Locking while the camera cut lock is on raises nothing"), Lock(CameraBinding, true).IsEmpty());
+		TestTrue(TEXT("A lock on a level viewport that shows the camera's world evaluates while the camera cut lock is on"), EvaluationCount > 0);
+		TestFalse(TEXT("A lock on a level viewport that shows the camera's world releases a viewport the Camera Cut track holds"), CinematicViewportClient->GetCinematicActorLock().GetLockedActor() == Camera);
+		TestTrue(TEXT("Unlocking after that lock raises nothing"), Lock(CameraBinding, false).IsEmpty());
+
+		// Pilot Camera evaluates here as well, on any layout, since the client built above takes cinematic control, so
+		// the count of none it gets past the Camera Cut sections further down pins a rule too. It leaves level
+		// viewports piloting the test's actors, the camera the Camera Cut track showed or one from a viewport's lock
+		// history, so they are released again.
+		Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+		Sequencer->ForceEvaluate();
+		EvaluationCount = 0;
+		TestTrue(TEXT("Pilot Camera runs while the camera's Camera Cut section is at the playhead"), RunPilotCamera());
+		TestTrue(TEXT("Pilot Camera evaluates while the Camera Cut track is being evaluated"), EvaluationCount > 0);
+		ReleaseTestActorsFromViewports();
+
+		// Where no level editor viewport shows the camera's world, the lock goes to the one that owns the active
+		// viewport, or to the first of them where no viewport is active, and releases no other viewport and evaluates
+		// nothing. A level viewport flagged as the Simulate viewport reports the play world, and no play world exists
+		// here, so flagging every level editor viewport for the length of the lock call leaves none that shows the
+		// camera's world. The client built above is not flagged, so the Camera Cut track holds it throughout.
+		Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+		Sequencer->ForceEvaluate();
+		TestTrue(TEXT("The Camera Cut track holds that level viewport client again once the camera cut lock is back on"), CinematicViewportClient->GetCinematicActorLock().GetLockedActor() == Camera);
+		FString OtherWorldLockErrors;
+		{
+			for (FLevelEditorViewportClient* const LevelVC : LevelEditorViewportClients)
+			{
+				LevelVC->SetIsSimulateInEditorViewport(true);
+			}
+			ON_SCOPE_EXIT
+			{
+				for (FLevelEditorViewportClient* const LevelVC : LevelEditorViewportClients)
+				{
+					LevelVC->SetIsSimulateInEditorViewport(false);
+				}
+			};
+			EvaluationCount = 0;
+			OtherWorldLockErrors = Lock(CameraBinding, true);
+		}
+		const TArray<FLevelEditorViewportClient*> PilotingViewportClients = LevelEditorViewportClients.FilterByPredicate([Camera](const FLevelEditorViewportClient* const LevelVC)
+		{
+			return LevelVC->GetActorLock().GetLockedActor() == Camera;
+		});
+		// The level editor viewport the lock goes to here: the one that owns the active viewport, or the first of them
+		// where no viewport is active. Outside Play In Editor, which the round trip skips, the active viewport is one
+		// of the level editor's own, and only focus or input changes which, so the one read above still holds and its
+		// owner is in this list. The else branch pins what the lock does should none qualify all the same.
+		const auto TakesOtherWorldLock = [ActiveViewport](const FLevelEditorViewportClient* const LevelVC)
+		{
+			return LevelVC->GetViewMode() != VMI_Unknown && (!ActiveViewport || LevelVC->Viewport == ActiveViewport);
+		};
+		if (FLevelEditorViewportClient* const* const OtherWorldViewportClient = LevelEditorViewportClients.FindByPredicate(TakesOtherWorldLock))
+		{
+			TestTrue(TEXT("Locking raises nothing where no level editor viewport shows the camera's world"), OtherWorldLockErrors.IsEmpty());
+			TestTrue(TEXT("Where no level editor viewport shows the camera's world, the lock goes only to the one that owns the active viewport, or to the first where no viewport is active"),
+				PilotingViewportClients.Num() == 1 && PilotingViewportClients[0] == *OtherWorldViewportClient);
+			TestTrue(TEXT("The camera binding reports locked after a lock on a level viewport that shows another world"), Subsystem->IsCameraBindingLockedToViewport(CameraBinding));
+			TestFalse(TEXT("A lock on a level viewport that shows another world turns the camera cut lock off"), Sequencer->IsPerspectiveViewportCameraCutEnabled());
+		}
+		else
+		{
+			TestTrue(TEXT("Locking raises where no level editor viewport shows the camera's world or owns the active viewport"), OtherWorldLockErrors.Contains(TEXT("No level editor viewport")));
+			TestTrue(TEXT("A lock that finds no level editor viewport pilots none"), PilotingViewportClients.IsEmpty());
+			TestTrue(TEXT("A lock that finds no level editor viewport leaves the camera cut lock on"), Sequencer->IsPerspectiveViewportCameraCutEnabled());
+		}
+		TestEqual(TEXT("A lock on a level viewport that shows another world evaluates nothing"), EvaluationCount, 0);
+		TestTrue(TEXT("A lock on a level viewport that shows another world releases no other viewport the Camera Cut track holds"), CinematicViewportClient->GetCinematicActorLock().GetLockedActor() == Camera);
+		TestTrue(TEXT("Unlocking after a lock on a level viewport that shows another world raises nothing"), Lock(CameraBinding, false).IsEmpty());
+		TestFalse(TEXT("Unlocking releases the level viewport that lock piloted"), IsAnyViewportPilotOn(Camera));
+		RestoreViewportProperty->SetPropertyValue_InContainer(SequencerSettings, false);
+		CinematicViewportClient->SetCinematicActorLock(nullptr);
+		LevelEditorModeTools.SetWidgetMode(SavedWidgetMode);
+	}
+
+	// A second past the playback range no Camera Cut section is evaluated while the camera cut lock stays on, so there
+	// only the lock's test for an evaluated Camera Cut section keeps it from evaluating
+	const FFrameNumber PastPlaybackRange = RootMovieScene->GetPlaybackRange().GetUpperBoundValue() + RootMovieScene->GetTickResolution().AsFrameNumber(1.0);
+	const UMovieSceneTrack* const CameraCutTrack = RootMovieScene->GetCameraCutTrack();
+	TestFalse(TEXT("No Camera Cut section reaches a second past the playback range"), CameraCutTrack && CameraCutTrack->GetAllSections().ContainsByPredicate([PastPlaybackRange](const UMovieSceneSection* const Section)
+	{
+		return Section->GetRange().Contains(PastPlaybackRange);
+	}));
+	Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+	Sequencer->SetLocalTimeDirectly(FFrameTime(PastPlaybackRange));
+	EvaluationCount = 0;
+	TestTrue(TEXT("Locking past the Camera Cut sections raises nothing"), Lock(CameraBinding, true).IsEmpty());
+	TestEqual(TEXT("Locking evaluates nothing while no Camera Cut section is being evaluated"), EvaluationCount, 0);
+	TestTrue(TEXT("Unlocking past the Camera Cut sections raises nothing"), Lock(CameraBinding, false).IsEmpty());
+
+	// Pilot Camera turns the camera cut lock off only at a level viewport that takes cinematic control, and there the
+	// same test keeps it from evaluating
+	if (bHasCinematicViewport)
+	{
+		Sequencer->SetPerspectiveViewportCameraCutEnabled(true);
+		EvaluationCount = 0;
+		TestTrue(TEXT("Pilot Camera runs past the Camera Cut sections"), RunPilotCamera());
+		TestFalse(TEXT("Pilot Camera turns the camera cut lock off past the Camera Cut sections"), Sequencer->IsPerspectiveViewportCameraCutEnabled());
+		TestEqual(TEXT("Pilot Camera evaluates nothing while no Camera Cut section is being evaluated"), EvaluationCount, 0);
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLevelSequenceEditorToolsToHideTests,

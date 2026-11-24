@@ -655,6 +655,49 @@ public:
 	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
 	UE_API FMovieSceneBindingProxy CreateCameraBinding(bool bSpawnable);
 
+	/**
+	 * Lock a level viewport to the camera bound to Binding, or unlock it, as the camera lock button on the binding's
+	 * row does. Locking uses one of the level editor's own viewports that Play In Editor does not cover: among those
+	 * that show the camera's world, the one that owns the active viewport, then one on screen, then, for a perspective
+	 * camera, one that already shows a perspective view, and where none shows the camera's world, the one that owns the
+	 * active viewport, or the first of them where no viewport is active. For a perspective camera it switches that
+	 * viewport to perspective where it does not show one. It turns the camera cut lock off and releases the other
+	 * viewports the Sequencer's Camera Cut track holds while that track is being evaluated, as the Camera Cut track's
+	 * lock button does, evaluating the sequence outside playback where that track may still hold or blend a viewport,
+	 * which re-fires Event Repeaters and resets unkeyed changes. A lock on a viewport that shows another world releases
+	 * no other viewport and evaluates nothing. Nor does a lock made while the Sequencer is bound to a running game. A
+	 * Camera Cut track can still hold or take back a viewport afterwards, as another Sequencer's does while its camera
+	 * cut lock is on. Unlocking clears every one of the level editor's own viewports locked to the camera or, while
+	 * Play In Editor or Simulate runs, to its counterpart in the other world, which it cannot find for a spawnable
+	 * camera or for a camera in a World Partition streaming cell or a level instance. A lock on a camera spawned in the
+	 * same engine tick takes effect, and can be unlocked, only once the editor next ticks, so a script that creates a
+	 * camera binding should wait a frame, for example with WaitForEvaluationAsync, before unlocking it. Raises when no
+	 * Sequencer is open, when the root or focused level sequence is hidden in this editor, when Binding is not in the
+	 * focused level sequence or has no bound actor, when locking a binding whose first bound actor has no camera
+	 * component, or whose camera component is inactive or does not give a level viewport its view, as when the actor's
+	 * default preview is off and that component is not selected, and when locking finds no level viewport that can take
+	 * the lock.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Write"))
+	void SetLockCameraBindingToViewport(const FMovieSceneBindingProxy& Binding, const bool bLock);
+
+	/**
+	 * Whether any of the level editor's own viewports is locked to the first actor bound to Binding, or while Play In
+	 * Editor or Simulate runs to its counterpart in the other world where that world keeps the actor's level and the
+	 * actor is not transient, as a spawnable is, whichever world the viewport shows now and even while a Camera Cut
+	 * lock holds that viewport, until a Camera Cut track with its camera cut lock on next sets a cut on it, which
+	 * clears the pilot, or, on a Motion Design viewport where a Camera Cut track shows another actor and the pilot has
+	 * an active camera component, until soon after the viewport next draws, as the camera lock button on the binding's
+	 * row shows. A Camera Cut track showing the camera does not count, since unlocking leaves that track in control.
+	 * While Play In Editor runs several play worlds, an editor world camera's counterpart is looked for only in the
+	 * last of them. A lock on a camera spawned in the same engine tick counts only once the editor next ticks, so a
+	 * script that creates a camera binding should wait a frame, for example with WaitForEvaluationAsync, before asking.
+	 * Raises when no Sequencer is open, when the root or focused level sequence is hidden in this editor, or when
+	 * Binding is not in the focused level sequence.
+	 */
+	UFUNCTION(meta = (PythonCallable, AICallable, AIAccessMode = "Read"))
+	bool IsCameraBindingLockedToViewport(const FMovieSceneBindingProxy& Binding) const;
+
 	/** 
 	* Convert to spawnable. If there are multiple objects assigned to the possessable, multiple spawnables will be created. 
 	* For level sequences, the bindings created will be custom bindings of type UMovieSceneSpawnableActorBinding.

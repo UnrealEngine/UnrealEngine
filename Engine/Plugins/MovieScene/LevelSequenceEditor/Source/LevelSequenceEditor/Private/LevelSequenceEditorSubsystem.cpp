@@ -2606,23 +2606,27 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::CreateCameraBinding(bool 
 	return Possessable;
 }
 
-namespace
+static bool CanAccessBinding(const FMovieSceneBindingProxy& InBinding, UMovieSceneSequence* const InSequence, const bool bInRequireWritable)
 {
-	bool CanAccessCustomBinding(const FMovieSceneBindingProxy& Binding, UMovieSceneSequence* Sequence, bool bRequireWritable)
+	UMovieScene* const MovieScene = GetScriptableMovieScene(InSequence, bInRequireWritable, TEXT("focused level sequence"));
+	if (!MovieScene)
 	{
-		UMovieScene* MovieScene = GetScriptableMovieScene(Sequence, bRequireWritable, TEXT("focused level sequence"));
-		if (!MovieScene)
-		{
-			return false;
-		}
-		if (Binding.Sequence.Get() != Sequence || !Binding.BindingID.IsValid() || !MovieScene->FindBinding(Binding.BindingID))
-		{
-			RaiseScriptingError(TEXT("The binding must belong to the focused level sequence"));
-			return false;
-		}
-		return true;
+		return false;
 	}
 
+	if (InBinding.Sequence.Get() != InSequence
+		|| !InBinding.BindingID.IsValid()
+		|| !MovieScene->FindBinding(InBinding.BindingID))
+	{
+		RaiseScriptingError(TEXT("The binding must belong to the focused level sequence"));
+		return false;
+	}
+
+	return true;
+}
+
+namespace
+{
 	/** Whether InBinding exists in a level sequence scripting may read, raising when it does not. InSubject names the binding in
 	 * the error, such as "The binding at index 2", and InSequenceDescription names its level sequence. */
 	static bool IsReadableBindingOrRaise(const FMovieSceneBindingProxy& InBinding, const TCHAR* const InSubject, const TCHAR* const InSequenceDescription)
@@ -2691,6 +2695,80 @@ TArray<UObject*> ULevelSequenceEditorSubsystem::GetBoundObjectsForBinding(const 
 	return BoundObjects;
 }
 
+void ULevelSequenceEditorSubsystem::SetLockCameraBindingToViewport(const FMovieSceneBindingProxy& Binding, const bool bLock)
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return;
+	}
+
+	// Locking can evaluate the root sequence to release the viewports a Camera Cut track holds, so the root sequence
+	// has to be scriptable as well as the focused one the binding check covers, which is the one evaluated where
+	// sub-sequences are evaluated in isolation, and unlocking keeps the same checks so both refuse the same sequences
+	if (!GetScriptableMovieScene(Sequencer->GetRootMovieSceneSequence(), false, TEXT("root level sequence"))
+		|| !CanAccessBinding(Binding, Sequencer->GetFocusedMovieSceneSequence(), false))
+	{
+		return;
+	}
+
+	// The lock button shows for a binding when any bound actor has a camera component, while the lock lands on the
+	// first bound actor, so locking needs one on that actor, and unlocking releases whatever pilot the button put on it
+	const AActor* CameraActor = nullptr;
+	for (const TWeakObjectPtr<> WeakObject : Sequencer->FindObjectsInCurrentSequence(Binding.BindingID))
+	{
+		if (const AActor* const Actor = Cast<AActor>(WeakObject.Get()))
+		{
+			CameraActor = Actor;
+			break;
+		}
+	}
+	if (!CameraActor)
+	{
+		RaiseScriptingError(TEXT("The binding must resolve to an actor"));
+		return;
+	}
+	if (bLock && !MovieSceneHelpers::CameraComponentFromActor(CameraActor))
+	{
+		RaiseScriptingError(TEXT("The binding's first bound actor must have a camera component"));
+		return;
+	}
+
+	// Locking needs the viewport to take its view from one of the actor's own cameras, which the lock also reads its
+	// projection from, and unlocking stays possible either way
+	const UActorComponent* const ViewComponent = bLock ? FSequencerUtilities::FindViewportViewComponent(*CameraActor) : nullptr;
+	if (bLock && !(ViewComponent && ViewComponent->IsA<UCameraComponent>()))
+	{
+		RaiseScriptingError(TEXT("The binding's camera component must be active and give a level viewport its view, which needs its actor's default preview on or its camera component selected, to lock a viewport to it"));
+		return;
+	}
+
+	if (!FSequencerUtilities::LockCameraBinding(Sequencer.ToSharedRef(), bLock, Binding.BindingID))
+	{
+		RaiseScriptingError(TEXT("No level editor viewport that Play In Editor does not cover shows the camera's world or owns the active viewport"));
+	}
+}
+
+bool ULevelSequenceEditorSubsystem::IsCameraBindingLockedToViewport(const FMovieSceneBindingProxy& Binding) const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
+	if (!Sequencer.IsValid())
+	{
+		RaiseScriptingError(TEXT("No level sequence is open in Sequencer"));
+		return false;
+	}
+
+	// The same checks as the setter, so the query and the setter refuse the same sequences
+	if (!GetScriptableMovieScene(Sequencer->GetRootMovieSceneSequence(), false, TEXT("root level sequence"))
+		|| !CanAccessBinding(Binding, Sequencer->GetFocusedMovieSceneSequence(), false))
+	{
+		return false;
+	}
+
+	return FSequencerUtilities::IsCameraBindingLocked(Sequencer.ToSharedRef(), Binding.BindingID);
+}
+
 TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::AddActorsByName(const TArray<FString>& ActorNames)
 {
 	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
@@ -2742,7 +2820,7 @@ TArray<FMovieSceneBindingProxy> ULevelSequenceEditorSubsystem::ConvertToSpawnabl
 	{
 		return SpawnableProxies;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, true))
+	if (!CanAccessBinding(ObjectBinding, Sequence, true))
 	{
 		return SpawnableProxies;
 	}
@@ -2788,7 +2866,7 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::ConvertToPossessable(cons
 	{
 		return PossessableProxy;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, true))
+	if (!CanAccessBinding(ObjectBinding, Sequence, true))
 	{
 		return PossessableProxy;
 	}
@@ -2828,7 +2906,7 @@ FMovieSceneBindingProxy ULevelSequenceEditorSubsystem::ConvertToCustomBinding(co
 		RaiseScriptingError(TEXT("ConvertToCustomBinding failed: Sequencer has no focused sequence"));
 		return FMovieSceneBindingProxy();
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, true))
+	if (!CanAccessBinding(ObjectBinding, Sequence, true))
 	{
 		return FMovieSceneBindingProxy();
 	}
@@ -2883,7 +2961,7 @@ TArray<UMovieSceneCustomBinding*> ULevelSequenceEditorSubsystem::GetCustomBindin
 	{
 		return CustomBindings;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, false))
+	if (!CanAccessBinding(ObjectBinding, Sequence, false))
 	{
 		return CustomBindings;
 	}
@@ -2954,7 +3032,7 @@ TSubclassOf<UMovieSceneCustomBinding> ULevelSequenceEditorSubsystem::GetCustomBi
 	{
 		return nullptr;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, false))
+	if (!CanAccessBinding(ObjectBinding, Sequence, false))
 	{
 		return nullptr;
 	}
@@ -3075,7 +3153,7 @@ bool ULevelSequenceEditorSubsystem::ChangeActorTemplateClass(const FMovieSceneBi
 	{
 		return false;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, true))
+	if (!CanAccessBinding(ObjectBinding, Sequence, true))
 	{
 		return false;
 	}
@@ -3116,7 +3194,7 @@ void ULevelSequenceEditorSubsystem::SaveDefaultSpawnableState(const FMovieSceneB
 	{
 		return;
 	}
-	if (!CanAccessCustomBinding(ObjectBinding, Sequence, true))
+	if (!CanAccessBinding(ObjectBinding, Sequence, true))
 	{
 		return;
 	}

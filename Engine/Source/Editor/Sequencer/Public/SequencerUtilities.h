@@ -19,6 +19,7 @@ struct FActorForWorldTransforms;
 struct FAssetData;
 template <typename> class TAttribute;
 template <typename> class TSubclassOf;
+class UActorComponent;
 class UActorFactory;
 class UMovieSceneDecorationContainerObject;
 class UMovieSceneFolder;
@@ -27,6 +28,7 @@ class UMovieSceneSection;
 class UMovieSceneSequence;
 class UMovieSceneTimeWarpGetter;
 class ISequencer;
+class FLevelEditorViewportClient;
 class FMenuBuilder;
 struct FBakingAnimationKeySettings;
 struct FMovieSceneBinding;
@@ -427,6 +429,87 @@ struct FSequencerUtilities
 
 	/** Locks the current level editing viewport to the given camera actor */
 	static UE_API void LockCameraActorToViewport(const TSharedPtr<ISequencer>& Sequencer, ACameraActor* CameraActor);
+
+	/**
+	 * Lock a level viewport to the first actor bound to the given binding of the focused sequence, or unlock it, as the
+	 * camera lock button on the binding's row does. Without InViewportClient, locking uses one of the level editor's
+	 * own viewports that Play In Editor does not cover: among those that show the actor's world, the one that owns the
+	 * active viewport, then one on screen, then, for a perspective camera, one that already shows a perspective view,
+	 * and where none shows the actor's world, the one that owns the active viewport, or the first of them where no
+	 * viewport is active. Without InViewportClient, unlocking clears every one of the level editor's own viewports
+	 * locked to the actor or, while Play In Editor or Simulate runs, to its counterpart in the other world, which it
+	 * cannot find for a spawnable or for an actor in a World Partition streaming cell or a level instance. Locking
+	 * switches the viewport it locks to perspective for a perspective camera unless it already shows a perspective
+	 * view. A lock on an actor spawned in this engine tick takes effect only once the editor next ticks, and unlocking
+	 * misses it until then. With bInRemoveCinematicLock, locking turns the camera cut lock off, clears the viewport's
+	 * cinematic actor lock, and releases the other viewports this Sequencer's Camera Cut track holds while that track
+	 * is being evaluated, as the Camera Cut track's lock button does, evaluating the sequence outside playback where
+	 * that track may still hold or blend a viewport, which re-fires Event Repeaters and resets unkeyed changes. A lock
+	 * on a viewport that shows another world releases no other viewport and evaluates nothing. Nor does a lock made
+	 * while the Sequencer is bound to a running game. A Camera Cut track can still hold or take back a viewport
+	 * afterwards, as another Sequencer's does while its camera cut lock is on. Without bInRemoveCinematicLock, a
+	 * viewport a Camera Cut lock holds goes on showing that lock's camera. Unlocking with bInRemoveCinematicLock also
+	 * clears a cinematic actor lock that resolves to no actor.
+	 * @return False when the binding has no bound actor, or when locking without InViewportClient finds no level
+	 * viewport to lock.
+	 */
+	static UE_API bool LockCameraBinding(const TSharedRef<ISequencer>& InSequencer
+		, const bool bInLock
+		, const FGuid& InObjectBinding
+		, FLevelEditorViewportClient* const InViewportClient = nullptr
+		, const bool bInRemoveCinematicLock = true);
+
+	/**
+	 * Whether the Sequencer's Camera Cut track is being evaluated and may still hold a level viewport or blend into or
+	 * out of one: the camera cut lock is on, or a level viewport has a cinematic actor lock or a view modifier, whoever
+	 * set it. A caller reads it before it turns the camera cut lock off or clears a cinematic actor lock, and passes it
+	 * to ReleaseCameraCutViewports.
+	 */
+	static bool MayCameraCutDriveViewport(ISequencer& InSequencer);
+
+	/**
+	 * Release the level viewports the Sequencer's Camera Cut track holds while that track is being evaluated, for a
+	 * caller that has turned the camera cut lock off, as the Camera Cut track's lock button does. That track's saved
+	 * state puts views back where the user's setting asks for it and is otherwise discarded. With
+	 * bInCameraCutMayDriveViewport the sequence is also evaluated, which releases a viewport whose saved state was
+	 * discarded and ends a blend between cuts, unless it is playing or the call is nested in such an evaluation. A
+	 * level viewport in the Sequencer's world that has its own pilot to show, with its camera view on, under a Camera
+	 * Cut lock, whichever Sequencer set that lock, or under a cinematic lock on an actor that no longer exists, keeps
+	 * its camera view on. Where the user's setting puts views back, such a viewport also gets the user's field of view
+	 * back unless its pilot gives it a view, which then sets its own field of view. A viewport whose pilot actor has
+	 * neither a root component nor a view component shows no pilot, so it is released as one without a pilot is.
+	 * Outside an evaluation's phases it first reads the Sequencer's playback context again, which restores the
+	 * sequence's saved state and rebuilds its playback state where the context has changed. A Sequencer bound to a
+	 * running game is left alone, since the release would restore that game's view target.
+	 */
+	static void ReleaseCameraCutViewports(const TSharedRef<ISequencer>& InSequencer, const bool bInCameraCutMayDriveViewport);
+
+	/**
+	 * Whether any of the level editor's own viewports is locked to the first actor bound to the given binding of the
+	 * focused sequence, or while Play In Editor or Simulate runs to its counterpart in the other world where that world
+	 * keeps the actor's level and the actor is not transient, as a spawnable is, whichever world the viewport shows now
+	 * and even where a cinematic actor lock hides that lock, until a Camera Cut track with its camera cut lock on next
+	 * sets a cut on the viewport, which clears the lock, or, on a Motion Design viewport where a cinematic actor lock
+	 * on another actor hides it and the pilot has an active camera component, until soon after the viewport next draws.
+	 * A cinematic actor lock on the actor itself does not count, since unlocking leaves it in place. While Play In
+	 * Editor runs several play worlds, an editor world actor's counterpart is looked for only in the last of them. A
+	 * lock on an actor spawned in this engine tick counts only once the editor next ticks, since a viewport lock reads
+	 * its actor from the actor's row in the editor's data storage, which the editor fills in then.
+	 */
+	static UE_API bool IsCameraBindingLocked(const TSharedRef<ISequencer>& InSequencer, const FGuid& InObjectBinding);
+
+	/**
+	 * The component a level viewport locked to the actor takes its view from, by the rule that
+	 * FLevelEditorViewportClient::FindViewComponentForActor applies to the actor's own components: a selected active
+	 * component that can preview wins, an actor whose default preview is off gives none without one, and otherwise the
+	 * active components that can preview are taken in order, a later camera component replacing the pick. Unlike that
+	 * function it keeps no answer for the frame, so a component a script just activated or selected counts.
+	 * FLevelEditorViewportClient::SetActorLock drops that function's answer for an actor it locks whose data storage
+	 * row the editor has filled in, so a viewport locked to the actor looks the component up again. Components of
+	 * attached actors, which that function searches when the actor's default preview is on and none of its own active
+	 * components can preview, are left out.
+	 */
+	static UE_API const UActorComponent* FindViewportViewComponent(const AActor& InActor);
 
 	/** Returns whether the asset passes the sequence's asset reference filter */
 	static UE_API bool IsValidAsset(UMovieSceneSequence* Sequence, const FAssetData& InAssetData);
