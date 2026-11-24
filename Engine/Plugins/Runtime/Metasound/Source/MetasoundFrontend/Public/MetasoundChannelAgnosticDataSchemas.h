@@ -73,6 +73,13 @@ struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatSound
 	int32 NumOrders = 1;
 };
 
+UENUM()
+enum class UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") ECatSpeakerRole : uint8
+{
+	Main,
+	LFE,
+};
+
 USTRUCT()
 struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDiscreteChannel
 {
@@ -88,7 +95,13 @@ struct UE_EXPERIMENTAL(6.0, "Channel Angostic Types are Experimental") FCatDiscr
 	FName ID;							// ID of the Speaker. This could be unique ID or match the Short form of the Speaker ID.
 
 	UPROPERTY(EditAnywhere, Category = "CAT")
-	bool bIsSpatialized = true;			// If this is off, azimuth+degrees do nothing. (for excluding from panner).
+	bool bIsSpatialized = true;			// Has a direction. If this is off, azimuth+degrees do nothing.
+
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	ECatSpeakerRole Role = ECatSpeakerRole::Main;	// LFE is never panned, encoded or decoded; it reaches only LFE-role speakers.
+
+	UPROPERTY(EditAnywhere, Category = "CAT")
+	bool bIsReserved = false;			// Left out of the panner and decoder, so it takes only same-ID copies (dialogue centre).
 };
 
 UENUM()

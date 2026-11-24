@@ -194,7 +194,22 @@ namespace Audio
 			FName ID;								// ID of speaker.
 			float AzimuthDegrees = 0.f;				// -180 (left), 0 (front), 180 (right).
 			float ElevationDegrees = 0.f;			// -180 (down), 0 (ground), 180 (up). 
-			bool bIsSpatialized = true;				// If false, azimuth+elevation are ignored.
+			bool bIsSpatialized = true;				// Has a direction. If false, azimuth+elevation are ignored.
+
+			enum class ERole : uint8
+			{
+				Main,
+				LFE		// Never panned, encoded or decoded; reaches only LFE-role speakers.
+			};
+			ERole Role = ERole::Main;
+
+			// Takes only same-ID copies, so phantom images don't land in it (the dialogue-centre convention).
+			bool bIsReserved = false;
+
+			bool IsLFE() const { return Role == ERole::LFE; }
+
+			// Whether the panner and the ambisonic decoder may place sound here.
+			bool IsPanTarget() const { return bIsSpatialized && Role == ERole::Main && !bIsReserved; }
 		};
 		
 		static FName GetFamilyTypeName()

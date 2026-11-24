@@ -271,13 +271,12 @@ namespace Metasound
 			using namespace Audio;
 
 			const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Speakers = InLayout.GetSpeakerOrder();
-			const FName LfeName = LexToName(ESpeakerShortNames::LFE);
 
 			TArray<int32, TInlineAllocator<16>> DecodedSpeakers;
 			TArray<FVector2f, TInlineAllocator<16>> Directions;
 			for (int32 i = 0; i < Speakers.Num(); ++i)
 			{
-				if (Speakers[i].ID != LfeName)
+				if (Speakers[i].IsPanTarget())
 				{
 					DecodedSpeakers.Add(i);
 					Directions.Add(CatPointSourcePrivate::ToAmbiXDirection(Speakers[i].AzimuthDegrees, Speakers[i].ElevationDegrees));
@@ -289,7 +288,7 @@ namespace Metasound
 			Solved.SetNumUninitialized(DecodedSpeakers.Num() * NumAmbisonicChannels);
 			ComputeAmbiXModeMatchingDecodeGains(Order, Directions, Solved);
 
-			// One row per output channel, so LFE's row stays zero.
+			// One row per output channel, so a speaker left out of the decode keeps a zero row.
 			DecodeMatrix.SetNumZeroed(Speakers.Num() * NumAmbisonicChannels);
 			for (int32 j = 0; j < DecodedSpeakers.Num(); ++j)
 			{

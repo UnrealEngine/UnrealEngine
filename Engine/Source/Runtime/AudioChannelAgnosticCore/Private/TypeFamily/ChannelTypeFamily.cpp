@@ -279,9 +279,8 @@ namespace Audio
 		{
 			const FSpeaker& Speaker = InOrder[Channel];
 
-			// Add all speakers that are considered 'spatialized'
-			// This excludes channels that not, like LFE and possibly (Centre channel for dialog). 
-			if (Speaker.bIsSpatialized)
+			// Built without excluded speakers rather than zeroing their gains after, which would lose energy around them.
+			if (Speaker.IsPanTarget())
 			{
 				IDiscretePanner::FSpeaker PannerSpeaker
 				{

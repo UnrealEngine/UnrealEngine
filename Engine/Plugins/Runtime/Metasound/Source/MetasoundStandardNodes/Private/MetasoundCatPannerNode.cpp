@@ -308,7 +308,6 @@ namespace Metasound
 		FOperatorSettings Settings;
 		const Audio::IDiscretePanner& Panner;
 		TArray<float> LastUpdateGainsPerChannel;
-		TMap<ESpeakerShortNames, int32> SpeakerMapping;
 	}; 
 		
 	using FCatPannerNode = TNodeFacade<FCatPannerOperator>;

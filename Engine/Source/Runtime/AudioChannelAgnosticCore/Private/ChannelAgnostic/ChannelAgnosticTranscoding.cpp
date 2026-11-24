@@ -3,6 +3,7 @@
 #include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 
 #include "AmbisonicDecodeCache.h"
+#include "Algo/AllOf.h"
 #include "Algo/Transform.h"
 #include "DSP/Ambisonics.h"
 #include "DSP/MultiMono.h"
@@ -143,8 +144,7 @@ namespace Audio
 				TArray<float>& GainArray = AllChannelGainArrays[i];
 				GainArray.SetNumZeroed(InToType.NumChannels());
 
-				// Skip LFE.
-				if (Speakers[i].ID == LexToName(ESpeakerShortNames::LFE))
+				if (Speaker.IsLFE() || !Speaker.bIsSpatialized)
 				{
 					continue;
 				}
@@ -359,84 +359,71 @@ namespace Audio
 	// Static speakers can generate a matrix of speaker gains and cache that to avoid running the panner everytime.
 	bool MakeGainMatrixFrom(const FDiscreteChannelTypeFamily& InSrc, const FDiscreteChannelTypeFamily& InDst, TArray<float>& OutMatrix)
 	{
-		// Example: Stereo -> Mono. 
-		// Receiving VBAP, has only a single speaker FC and thus returns 100% gain.
-		// IN   OUT
-		//      FC 
-		// FL  [ 0 ]
-		// FR  [ 0 ]
-				
-		TSet<FName> MixedChannels;
+		using FSpeaker = FDiscreteChannelTypeFamily::FSpeaker;
+
 		const int32 NumDstChannels = InDst.NumChannels();
 		const int32 NumSrcChannels = InSrc.NumChannels();
-		OutMatrix.SetNumZeroed(NumSrcChannels*NumDstChannels);										
-		const TArray<FDiscreteChannelTypeFamily::FSpeaker>& SrcOrder = InSrc.GetSpeakerOrder();
+		OutMatrix.SetNumZeroed(NumSrcChannels * NumDstChannels);
+		const TArray<FSpeaker>& SrcOrder = InSrc.GetSpeakerOrder();
+		const TArray<FSpeaker>& DstOrder = InDst.GetSpeakerOrder();
+		const IDiscretePanner* Panner = ChannelAgnosticTranscoder::ChoosePanner(InSrc, InDst);
 
-		// See if there's a panner defined, use that.
-		// Sometimes when there's no spatializable channels this will return false.
-		if (const IDiscretePanner* Panner = ChannelAgnosticTranscoder::ChoosePanner(InSrc, InDst))
+		bool bAnyRouted = false;
+		for (int32 SrcIndex = 0; SrcIndex < NumSrcChannels; ++SrcIndex)
 		{
-			// For each src channel, create row vector of gains for each dst channel.
-			for (int32 SrcIndex = 0; SrcIndex < NumSrcChannels; ++SrcIndex)
-			{
-				const FDiscreteChannelTypeFamily::FSpeaker& SrcSpeaker = SrcOrder[SrcIndex];
-				const IDiscretePanner::FInputParams Params { 
-					.AzimuthDegrees = SrcSpeaker.AzimuthDegrees, 
-					.ElevationDegrees = SrcSpeaker.ElevationDegrees,
-					.bAllowAzimuthMirroring = true
-				};
-				IDiscretePanner::FOutputParams Output;
-				if (Panner->ComputeGains(Params,Output) )
-				{
-					const int32 RowOffset = SrcIndex * NumDstChannels;
-					if (Output.Results.Num() > 0)
-					{
-						MixedChannels.Add(SrcSpeaker.ID);
-					}
+			const FSpeaker& SrcSpeaker = SrcOrder[SrcIndex];
+			const int32 RowOffset = SrcIndex * NumDstChannels;
 
-					// Copy results into gain array.
-					for (int32 i = 0; i < Output.Results.Num(); ++i)
+			// Same ID is the same speaker, so it copies even into a reserved destination.
+			if (const int32 DstIndex = InDst.FindSpeakerIndex(SrcSpeaker.ID); DstIndex != INDEX_NONE)
+			{
+				OutMatrix[RowOffset + DstIndex] = 1.0f;
+				bAnyRouted = true;
+				continue;
+			}
+
+			// Panning LFE would fold it into the mains. Dropped when the destination has no LFE. Unity into each LFE-role
+			// speaker until converting between LFE counts gets its own downmix setting.
+			if (SrcSpeaker.IsLFE())
+			{
+				for (int32 DstIndex = 0; DstIndex < NumDstChannels; ++DstIndex)
+				{
+					if (DstOrder[DstIndex].IsLFE())
 					{
-						const IDiscretePanner::FPanResult& Result = Output.Results[i];
-						if (const int32 DstChannelIndex = Result.ChannelIndex; DstChannelIndex != INDEX_NONE)
-						{
-							OutMatrix[RowOffset + DstChannelIndex] = Result.Gain;
-						}
+						OutMatrix[RowOffset + DstIndex] = 1.0f;
+						bAnyRouted = true;
+					}
+				}
+				continue;
+			}
+
+			if (!SrcSpeaker.bIsSpatialized || !Panner)
+			{
+				continue;
+			}
+
+			const IDiscretePanner::FInputParams Params {
+				.AzimuthDegrees = SrcSpeaker.AzimuthDegrees,
+				.ElevationDegrees = SrcSpeaker.ElevationDegrees,
+				.bAllowAzimuthMirroring = true
+			};
+			IDiscretePanner::FOutputParams Output;
+			if (Panner->ComputeGains(Params, Output))
+			{
+				for (const IDiscretePanner::FPanResult& Result : Output.Results)
+				{
+					if (Result.ChannelIndex != INDEX_NONE)
+					{
+						OutMatrix[RowOffset + Result.ChannelIndex] = Result.Gain;
+						bAnyRouted = true;
 					}
 				}
 			}
 		}
-		
-		// Non-spatialized channels will need to be copied over verbatim. (LFE, Centre).
-		if (MixedChannels.Num() != InSrc.NumChannels())
-		{
-			for (int32 SrcIndex = 0; SrcIndex < NumSrcChannels; ++SrcIndex) 
-			{
-				const int32 RowOffset = SrcIndex * NumDstChannels;						
-				const FDiscreteChannelTypeFamily::FSpeaker& SrcSpeaker = SrcOrder[SrcIndex];
-				if (MixedChannels.Contains(SrcSpeaker.ID))
-				{
-					continue;
-				}
-			
-				// Not spatialized at SOURCE and didn't mix it as part of the above panner. 
-				if (!SrcSpeaker.bIsSpatialized)
-				{
-					// Find destination match or alias.
-					if (const int32 IndexOf = InDst.GetSpeakerOrder().IndexOfByPredicate(
-						[&SrcSpeaker](const FDiscreteChannelTypeFamily::FSpeaker& In) -> bool
-							{
-								return In.ID == SrcSpeaker.ID;
-							}); IndexOf != INDEX_NONE)
-					{
-						OutMatrix[RowOffset + IndexOf] = 1.0f;	
-						MixedChannels.Add(SrcSpeaker.ID);
-					}
-				}
-			}
-		}
-		
-		// A non-empty result is usable. 
-		return !MixedChannels.IsEmpty();
+
+		// An all-zero matrix is still usable when every source speaker is one the rules drop on purpose (an LFE with nowhere
+		// to go, a speaker with no direction and no match), so it resolves to silence rather than to no transcoder.
+		auto IsDroppedByRule = [](const FSpeaker& InSpeaker) { return InSpeaker.IsLFE() || !InSpeaker.bIsSpatialized; };
+		return bAnyRouted || (!SrcOrder.IsEmpty() && Algo::AllOf(SrcOrder, IsDroppedByRule));
 	}
 }

@@ -75,6 +75,18 @@ namespace Metasound
 	{
 	public:
 		using Super = FDiscreteChannelTypeFamily;
+		static FSpeaker::ERole ToSpeakerRole(const ECatSpeakerRole InRole)
+		{
+			// No default, so a new role fails to compile here rather than loading as Main and panning.
+			switch (InRole)
+			{
+				case ECatSpeakerRole::Main:	return FSpeaker::ERole::Main;
+				case ECatSpeakerRole::LFE:	return FSpeaker::ERole::LFE;
+			}
+			checkNoEntry();
+			return FSpeaker::ERole::Main;
+		}
+
 		static TArray<FSpeaker> MakeOrderFromSchema(const FCatDiscreteDataSchema& InSchema)
 		{
 			TArray<FSpeaker> Speakers;
@@ -87,6 +99,8 @@ namespace Metasound
 						.AzimuthDegrees = i.AzimuthDegrees,
 						.ElevationDegrees = i.ElevationDegrees,
 						.bIsSpatialized = i.bIsSpatialized,
+						.Role = ToSpeakerRole(i.Role),
+						.bIsReserved = i.bIsReserved,
 					});
 			}
 			

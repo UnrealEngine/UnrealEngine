@@ -17,12 +17,11 @@ namespace Audio::ChannelAgnosticTranscoder
 		return { FMath::DegreesToRadians(-InSpeaker.AzimuthDegrees), FMath::DegreesToRadians(InSpeaker.ElevationDegrees) };
 	}
 
-	// LFE isn't decoded, so its row stays zero.
+	// Speakers the panner leaves out (LFE, reserved) keep a zero row, and the decoder is solved without them.
 	static TArray<TArray<float>> ComputeDecodeGains(const int32 InOrder, const FDiscreteChannelTypeFamily& InLayout)
 	{
 		const int32 NumAmbisonicChannels = FSoundfieldChannelTypeFamily::OrderToNumChannels(InOrder);
 		const TArray<FDiscreteChannelTypeFamily::FSpeaker>& Speakers = InLayout.GetSpeakerOrder();
-		const FName LfeName = LexToName(ESpeakerShortNames::LFE);
 
 		TArray<TArray<float>> Gains;
 		Gains.SetNum(InLayout.NumChannels());
@@ -31,7 +30,7 @@ namespace Audio::ChannelAgnosticTranscoder
 		for (int32 i = 0; i < InLayout.NumChannels(); ++i)
 		{
 			Gains[i].SetNumZeroed(NumAmbisonicChannels);
-			if (Speakers[i].ID != LfeName)
+			if (Speakers[i].IsPanTarget())
 			{
 				DecodedSpeakers.Add(i);
 				Directions.Add(GetAmbiXDirection(Speakers[i]));
@@ -50,7 +49,7 @@ namespace Audio::ChannelAgnosticTranscoder
 		return Gains;
 	}
 
-	// Keyed on speaker directions, not the family: a schema can be reloaded with moved speakers under the same name.
+	// Keyed on speaker directions and which speakers decode, not the family: a schema can be reloaded with moved speakers under the same name.
 	struct FDecodeCacheKey
 	{
 		int32 Order = 0;
@@ -72,7 +71,8 @@ namespace Audio::ChannelAgnosticTranscoder
 			{
 				const FDiscreteChannelTypeFamily::FSpeaker& A = Speakers[i];
 				const FDiscreteChannelTypeFamily::FSpeaker& B = InOther.Speakers[i];
-				if (A.ID != B.ID || !IsBitwiseEqual(A.AzimuthDegrees, B.AzimuthDegrees) || !IsBitwiseEqual(A.ElevationDegrees, B.ElevationDegrees))
+				if (A.ID != B.ID || !IsBitwiseEqual(A.AzimuthDegrees, B.AzimuthDegrees) || !IsBitwiseEqual(A.ElevationDegrees, B.ElevationDegrees)
+					|| A.IsPanTarget() != B.IsPanTarget())
 				{
 					return false;
 				}
@@ -88,6 +88,7 @@ namespace Audio::ChannelAgnosticTranscoder
 				Hash = HashCombineFast(Hash, GetTypeHash(Speaker.ID));
 				Hash = HashCombineFast(Hash, ::GetTypeHash(Speaker.AzimuthDegrees));
 				Hash = HashCombineFast(Hash, ::GetTypeHash(Speaker.ElevationDegrees));
+				Hash = HashCombineFast(Hash, ::GetTypeHash(Speaker.IsPanTarget()));
 			}
 			return Hash;
 		}
