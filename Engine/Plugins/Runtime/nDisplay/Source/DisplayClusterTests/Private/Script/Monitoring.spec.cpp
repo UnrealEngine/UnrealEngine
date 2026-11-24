@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Containers/Ticker.h"
+#include "DisplayClusterEnums.h"
 #include "DisplayClusterMonitorEditorSubsystem.h"
+#include "DisplayClusterRemoteControlInterceptionSubsystem.h"
 #include "DisplayClusterRemoteControlInterceptorSettings.h"
 #include "DisplayClusterScriptTestUtils.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IDisplayCluster.h"
 #include "LevelEditor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -360,6 +363,53 @@ void FMonitoringScriptSpec::Define()
 			CVar->Set(*OriginalCVarValue, ECVF_SetByCommandline);
 			Settings->bInterceptOnPrimaryOnly = bOriginalPrimaryOnly;
 			Settings->bForceApplyResponse = bOriginalForceApply;
+		});
+	});
+
+	Describe("Remote Control interception subsystem", [this]()
+	{
+		It("reports no interception, queue or traffic in the editor", [this]()
+		{
+			UDisplayClusterRemoteControlInterceptionSubsystem* Subsystem = GEngine ? GEngine->GetEngineSubsystem<UDisplayClusterRemoteControlInterceptionSubsystem>() : nullptr;
+			if (Subsystem == nullptr)
+			{
+				AddError(TEXT("The Remote Control interception engine subsystem doesn't exist"));
+				return;
+			}
+
+			if (IDisplayCluster::IsAvailable() && IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster)
+			{
+				AddWarning(TEXT("Running in an nDisplay cluster session; skipped the editor-mode check"));
+				return;
+			}
+
+			TestFalse(TEXT("Interception isn't active in the editor"), Subsystem->IsRemoteControlInterceptionActive());
+			TestEqual(TEXT("No queued commands"), Subsystem->GetQueuedRemoteControlCommandCount(), 0);
+
+			const FDisplayClusterRemoteControlInterceptionCounts Counts = Subsystem->GetRemoteControlInterceptionCounts();
+			TestEqual(TEXT("Nothing intercepted"), Counts.Intercepted, 0);
+			TestEqual(TEXT("Nothing sent"), Counts.Sent, 0);
+			TestEqual(TEXT("Nothing dropped"), Counts.Dropped, 0);
+			TestEqual(TEXT("Nothing applied"), Counts.Applied, 0);
+
+			const FString Expression = TEXT("[n for n in ('DisplayClusterRemoteControlInterceptionSubsystem', 'DisplayClusterRemoteControlInterceptionCounts') ")
+				TEXT("if not hasattr(__import__('unreal'), n)] + [f for f in ('is_remote_control_interception_active', 'get_queued_remote_control_command_count', ")
+				TEXT("'get_remote_control_interception_counts') ")
+				TEXT("if not hasattr(getattr(__import__('unreal'), 'DisplayClusterRemoteControlInterceptionSubsystem', None), f)]");
+
+			FString Result;
+			bool bPythonAvailable = false;
+			const bool bSucceeded = DisplayClusterScriptTestUtils::EvaluatePython(Expression, Result, bPythonAvailable);
+			if (!bPythonAvailable)
+			{
+				AddWarning(TEXT("Python isn't available; skipped the check that the subsystem is exposed"));
+				return;
+			}
+
+			if (TestTrue(TEXT("The Python check ran"), bSucceeded))
+			{
+				TestEqual(TEXT("Nothing is missing in Python"), Result, FString(TEXT("[]")));
+			}
 		});
 	});
 

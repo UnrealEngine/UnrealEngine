@@ -26,6 +26,34 @@ public:
 	virtual ERCIResponse SetPresetController(FRCIControllerMetadata& InController) override;
 	// ~IRemoteControlInterceptionCommands interface
 
+public:
+	/** Commands held back since the last frame end; they are sent to the cluster at the end of every frame. */
+	int32 GetNumQueuedCommands() const;
+
+	/** Commands this node received from Remote Control and held back, since it started. */
+	int32 GetNumInterceptedCommands() const
+	{
+		return NumInterceptedCommands;
+	}
+
+	/** Commands this node sent to the cluster as cluster events, since it started. */
+	int32 GetNumSentCommands() const
+	{
+		return NumSentCommands;
+	}
+
+	/** Commands this node held back and didn't send because only the primary node replicates commands. */
+	int32 GetNumDroppedCommands() const
+	{
+		return NumDroppedCommands;
+	}
+
+	/** Replicated commands this node received from the cluster and passed to at least one Remote Control processor. */
+	int32 GetNumAppliedCommands() const
+	{
+		return NumAppliedCommands;
+	}
+
 private:
 	// Cluster events handler/dispatcher
 	void OnClusterEventBinaryHandler(const FDisplayClusterClusterEventBinary& Event);
@@ -59,4 +87,10 @@ private:
 	 * TArray<uint8> Metadata struct buffer
 	 */
 	TMap<FName, TMap<FName, TArray<uint8>>> InterceptQueueMap;
+
+	// Command counts since this node started, for scripts (game thread only, like the queue)
+	int32 NumInterceptedCommands = 0;
+	int32 NumSentCommands = 0;
+	int32 NumDroppedCommands = 0;
+	int32 NumAppliedCommands = 0;
 };

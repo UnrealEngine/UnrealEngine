@@ -10,18 +10,18 @@ public class DisplayClusterRemoteControlInterceptor : ModuleRules
 	{
 		ShortName = "RCInterceptor";
 
-		// Types used by DisplayClusterRemoteControlInterceptorSettings.h
+		// Types used by DisplayClusterRemoteControlInterceptorSettings.h and DisplayClusterRemoteControlInterceptionSubsystem.h
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
 				"DeveloperSettings",
+				"Engine",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"DisplayCluster",
-				"Engine",
 				"RemoteControlInterception",
 				"Serialization",
 			});
