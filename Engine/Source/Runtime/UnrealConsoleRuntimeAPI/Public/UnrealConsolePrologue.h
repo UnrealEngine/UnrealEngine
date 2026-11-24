@@ -201,6 +201,15 @@ namespace UE::UnrealConsole
 		GThreadPool = new FQueuedThreadPoolWrapper(GLargeThreadPool, NumThreadsInThreadPool);
 		LogPhase(TEXT("taskgraph"));
 
+		// The platform pre-init, as FEngineLoop runs it: before the config system, because it registers handlers for
+		// config becoming ready, such as the one that writes the project's crash report client settings. It initializes
+		// the crash context on every platform. On Unix it also sets up the crash report client slots, without which the
+		// first ensure that launches the client waits forever for a free slot. On Windows it loads the bundled dbghelp
+		// for callstacks and installs the pure virtual call handler; its message boxes are only for a screen below
+		// 640x480 or a CPU without SSE4.2, where this can't run anyway.
+		FPlatformMisc::PlatformPreInit();
+		LogPhase(TEXT("platform pre-init"));
+
 		FConfigCacheIni::InitializeConfigSystem();
 		if (bTraceRequested)
 		{
