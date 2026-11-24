@@ -1,13 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define SUBSTRATE_SSS_MATERIAL_OVERRIDE 0
-#define SUBSTRATE_COMPLEXSPECIALPATH 0
-#define SUBSTRATE_GLINTS_ALLOWED 0
-
-#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT == 0
-	#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
-#endif
-
 // Must match LumenWorldCache::ETracePathsPass
 #define TRACE_PATHS_PASS_BOOKMARK_TRACE		0
 #define TRACE_PATHS_PASS_BOOKMARK_RESOLVE	1
@@ -24,15 +16,9 @@
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "../Common.ush"
 #include "../MonteCarlo.ush"
-#include "../BlueNoise.ush"
-#include "../SceneTextureParameters.ush"
 #include "../RayTracing/RayTracingCommon.ush"
 #if SHADE_MATERIAL_HIT
 	#include "../RayTracing/RayTracingDeferredShadingCommon.ush"
-#endif
-#if STARTS_PATHS
-	#include "LumenMaterial.ush"
-	#include "LumenReflectionsCombine.ush"
 #endif
 #if TRACE_PATHS_PASS == TRACE_PATHS_PASS_BOOKMARK_RESOLVE
 	#include "../RayTracing/RayGenUtils.ush"
@@ -41,11 +27,7 @@
 #include "LumenHardwareRayTracingCommon.ush"
 #include "LumenWorldCacheRayTracing.ush"
 
-#define MIN_ROUGHNESS 0.01f
-
 float MaxTraceDistance;
-uint TraceReflectionRays;
-float2 GBufferRayBias;
 float ContinueProbability;
 
 RWTexture2D<uint4> RWLastBounceRay;
@@ -124,22 +106,21 @@ void AddDebugVertex(FDebugContext DebugContext, float3 TranslatedWorldPosition, 
 FRayDesc CreateDiffusePathRay(float2 E, float3 TranslatedWorldPosition, float3 WorldNormal, float2 RayBias)
 {
 	const float4 HemisphereSample = CosineSampleHemisphereConcentric(E);
+	const float3 Direction = mul(HemisphereSample.xyz, GetTangentBasis(WorldNormal));
 
 	FRayDesc Ray;
-	Ray.Origin = TranslatedWorldPosition;
-	Ray.Direction = mul(HemisphereSample.xyz, GetTangentBasis(WorldNormal));
-	Ray.TMin = 0.0;
+	Ray.Origin = GetBiasedWorldCacheRayOrigin(TranslatedWorldPosition, WorldNormal, Direction, RayBias);
+	Ray.Direction = Direction;
+	Ray.TMin = 0.0f;
 	Ray.TMax = MaxTraceDistance;
-
-	ApplyRayBias(Ray, WorldNormal, RayBias);
 	return Ray;
 }
 
 // Trace the same quantized direction which is stored for the passes reconstructing or retracing the hit
 uint QuantizeRayDirection(inout FRayDesc Ray)
 {
-	const uint PackedRayDirection = PackSnorm2x16(UnitVectorToOctahedron(Ray.Direction));
-	Ray.Direction = OctahedronToUnitVector(UnpackSnorm2x16(PackedRayDirection));
+	const uint PackedRayDirection = PackWorldCacheRayDirection(Ray.Direction);
+	Ray.Direction = UnpackWorldCacheRayDirection(PackedRayDirection);
 	return PackedRayDirection;
 }
 
@@ -160,108 +141,15 @@ bool ShouldTraceLastBounceRay()
 
 #if STARTS_PATHS
 
-float3 GetBackfaceDiffuseColor(FLumenMaterialData Material)
+bool LoadGBufferRay(uint2 PathCoord, out FRayDesc Ray)
 {
-#if SUBSTRATE_GBUFFER_FORMAT == 0 && !FRONT_LAYER_TRANSLUCENCY
-	return ExtractSubsurfaceColor(Material.GBufferData);
-#else
-	return Material.DiffuseColor;
-#endif
-}
+	const uint4 PackedRay = RWPathVertexHitRay[GetWorldCachePathVertexCoord(PathCoord, /*VertexIndex*/ 0)];
 
-// First bounce from the GBuffer, following LumenScreenProbeGather and LumenReflection
-FRayDesc CreateGBufferRay(uint2 PathCoord, FLumenMaterialData Material, float3 TranslatedWorldPosition)
-{
-	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-	const float TopLayerRoughness = max(ApplyLumenReflectionsSmoothBias(Material.TopLayerRoughness), MIN_ROUGHNESS);
-	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
+	UnpackWorldCacheRay(PackedRay, Ray.Origin, Ray.Direction);
+	Ray.TMin = 0.0f;
+	Ray.TMax = MaxTraceDistance;
 
-	const bool bTraceReflections = TraceReflectionRays != 0
-		&& NeedsLumenReflections(TopLayerRoughness, TopLayerRoughness, bHasBackfaceDiffuse, IsClearCoat(Material));
-
-	const float NoV = saturate(dot(Material.WorldNormal, -CameraVector));
-	const FBxDFEnergyTerms SpecEnergyTerms = ComputeGGXSpecEnergyTerms(TopLayerRoughness, NoV, Material.SpecularColor);
-	const float SpecularWeight = Luminance(SpecEnergyTerms.E);
-
-	// Reflections only replace the specular of screen probe gather up to the roughness fade
-	const float ReflectionsAlpha = bTraceReflections ? LumenCombineReflectionsAlpha(TopLayerRoughness, bHasBackfaceDiffuse) : 0.0f;
-
-	const float ReflectionWeight = SpecularWeight * ReflectionsAlpha;
-	const float DiffuseWeight = Luminance(Material.DiffuseColor) * ComputeEnergyPreservation(SpecEnergyTerms) + SpecularWeight * (1.0f - ReflectionsAlpha);
-	const float BackfaceDiffuseWeight = bHasBackfaceDiffuse ? Luminance(GetBackfaceDiffuseColor(Material)) : 0.0f;
-
-	const float WeightSum = ReflectionWeight + DiffuseWeight + BackfaceDiffuseWeight;
-	const float ReflectionProbability = WeightSum > 0.0f ? ReflectionWeight / WeightSum : 0.0f;
-	const float BackfaceDiffuseProbability = WeightSum > 0.0f ? BackfaceDiffuseWeight / WeightSum : 0.0f;
-
-	const float3 GBufferRayRandom = GetPathRandom16(PathCoord, /*VertexIndex*/ 0, PATH_RANDOM_GBUFFER_RAY);
-	const float LobeRand = GBufferRayRandom.z;
-
-	FRayDesc Ray;
-
-	if (LobeRand < ReflectionProbability)
-	{
-		const float2 E = GBufferRayRandom.xy;
-
-		Ray.Origin = TranslatedWorldPosition;
-		Ray.TMin = 0.0;
-		Ray.TMax = MaxTraceDistance;
-
-		const float3x3 TangentBasis = GetTangentBasis(Material);
-		const float3 TangentV = mul(TangentBasis, -CameraVector);
-
-		float2 Alpha = Pow2(TopLayerRoughness).xx;
-
-		if (HasAnisotropy(Material))
-		{
-			GetAnisotropicRoughness(Alpha.x, Material.Anisotropy, Alpha.x, Alpha.y);
-		}
-
-		const float4 GGXSample = ImportanceSampleVisibleGGX(E, Alpha, TangentV);
-		const float3 WorldH = mul(GGXSample.xyz, TangentBasis);
-		Ray.Direction = reflect(CameraVector, WorldH);
-
-		ApplyRayBias(Ray, Material.WorldNormal, GBufferRayBias);
-	}
-	else
-	{
-		// Screen probes of surfaces with backface diffuse trace the whole sphere, so these rays go through the back side
-		const bool bBackfaceDiffuse = LobeRand < ReflectionProbability + BackfaceDiffuseProbability;
-		const float3 WorldNormal = bBackfaceDiffuse ? -Material.WorldNormal : Material.WorldNormal;
-
-		Ray = CreateDiffusePathRay(GBufferRayRandom.xy, TranslatedWorldPosition, WorldNormal, GBufferRayBias);
-	}
-
-	return Ray;
-}
-
-bool StartGBufferPath(uint2 PathCoord, out FRayDesc Ray)
-{
-	Ray = (FRayDesc)0;
-
-	const float2 PixelInTileE = BlueNoiseVec2(PathCoord, LumenWorldCacheFrameIndex);
-	const uint2 PixelInTile = min(uint2(PixelInTileE * PathDownsampleFactor), PathDownsampleFactor - 1);
-	const uint2 ScreenCoord = (uint2)View.ViewRectMinAndSize.xy + min(PathCoord * PathDownsampleFactor + PixelInTile, (uint2)View.ViewRectMinAndSize.zw - 1);
-	const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-
-	const FLumenMaterialData Material = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, /*InClosureIndex*/ 0), MaxRoughnessToTrace);
-
-	if (!IsValid(Material))
-	{
-		return false;
-	}
-
-	const float3 PixelTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
-	Ray = CreateGBufferRay(PathCoord, Material, PixelTranslatedWorldPosition);
-	return true;
-}
-
-void ClearPathVertices(uint2 PathCoord)
-{
-	for (uint VertexIndex = 0; VertexIndex < MaxPathVertices; ++VertexIndex)
-	{
-		RWPathVertexSortKey[GetWorldCachePathVertexCoord(PathCoord, VertexIndex)] = LUMEN_WORLD_CACHE_INVALID_SORT_KEY;
-	}
+	return IsValidWorldCacheGBufferRay(PackedRay);
 }
 
 #endif // STARTS_PATHS
@@ -389,10 +277,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	const uint PathIndex = PathCoord.y * NumPaths2D.x + PathCoord.x;
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(PathCoord);
 
-	ClearPathVertices(PathCoord);
-
-	FRayDesc Ray = (FRayDesc)0;
-	bool bActive = StartGBufferPath(PathCoord, Ray);
+	FRayDesc Ray;
+	bool bActive = LoadGBufferRay(PathCoord, Ray);
 	uint VertexIndex = 0;
 	bool bLastBounceRay = false;
 
@@ -401,7 +287,12 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 		bActive = false;
 
 		const uint2 VertexCoord = GetWorldCachePathVertexCoord(PathCoord, VertexIndex);
-		const uint PackedRayDirection = QuantizeRayDirection(Ray);
+
+		uint PackedRayDirection = 0;
+		if (VertexIndex > 0 && !bLastBounceRay)
+		{
+			PackedRayDirection = QuantizeRayDirection(Ray);
+		}
 
 		FRayTracedLightingContext Context = CreateRayContext(VertexCoord, PathIndex);
 		const FLumenMinimalRayResult RayResult = TraceLumenMinimalRay(TLAS, Ray, Context);
@@ -412,7 +303,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 		if (IsValidHit(RayResult) && !bLastBounceRay)
 		{
-			RWPathVertexHitRay[VertexCoord] = uint4(asuint(Ray.Origin), PackedRayDirection);
+			if (VertexIndex > 0)
+			{
+				RWPathVertexHitRay[VertexCoord] = PackWorldCacheRay(Ray.Origin, PackedRayDirection);
+			}
 			RWPathVertexBookmark[VertexCoord] = RayResult.Bookmark.PackedData;
 			RWPathVertexHitT[VertexCoord] = RayResult.HitT;
 			RWPathVertexSortKey[VertexCoord] = GetWorldCacheSortKey(RayResult.MaterialShaderIndex);
@@ -453,15 +347,13 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	const uint PathIndex = PathCoord.y * NumPaths2D.x + PathCoord.x;
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(PathCoord);
 
-	const uint4 RayData = PathVertexHitRay[VertexCoord];
 	FLumenRayHitBookmark Bookmark;
 	Bookmark.PackedData = PathVertexBookmark[VertexCoord];
 
 	const float HitT = PathVertexHitT[VertexCoord];
 	const float HitTEpsilon = max(0.001f, HitT * 1e-5f);
 	FRayDesc Ray;
-	Ray.Origin = asfloat(RayData.xyz);
-	Ray.Direction = OctahedronToUnitVector(UnpackSnorm2x16(RayData.w));
+	UnpackWorldCacheRay(PathVertexHitRay[VertexCoord], Ray.Origin, Ray.Direction);
 	Ray.TMin = max(HitT - HitTEpsilon, 0.0f);
 	Ray.TMax = min(HitT + HitTEpsilon, MaxTraceDistance);
 
@@ -511,10 +403,8 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(DispatchThreadIndex.xy);
 
-	ClearPathVertices(DispatchThreadIndex.xy);
-
-	FRayDesc Ray = (FRayDesc)0;
-	bool bActive = StartGBufferPath(DispatchThreadIndex.xy, Ray);
+	FRayDesc Ray;
+	bool bActive = LoadGBufferRay(DispatchThreadIndex.xy, Ray);
 
 	FMaterialTraceLoopState LoopState;
 	LoopState.Init(DispatchThreadIndex.xy);
@@ -526,10 +416,14 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 		const uint2 PathCoord = LoopState.GetPathCoord();
 		const uint VertexIndex = LoopState.GetVertexIndex();
 
-		// Biases are uniform, so they aren't carried by the loop either
-		Ray.TMin = VertexIndex > 0 ? RayHitRayBias.x : GBufferRayBias.x;
+		Ray.TMin = 0.0f;
 		Ray.TMax = MaxTraceDistance;
-		const uint PackedRayDirection = QuantizeRayDirection(Ray);
+
+		uint PackedRayDirection = 0;
+		if (VertexIndex > 0)
+		{
+			PackedRayDirection = QuantizeRayDirection(Ray);
+		}
 
 		const FPackedMaterialClosestHitPayload Payload = TraceWorldCacheMaterialRay(Ray);
 
@@ -541,7 +435,10 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 			const uint2 VertexCoord = GetWorldCachePathVertexCoord(PathCoord, VertexIndex);
 			const float3 HitTranslatedWorldPosition = Ray.Origin + Ray.Direction * Payload.HitT;
 
-			RWPathVertexHitRay[VertexCoord] = uint4(asuint(Ray.Origin), PackedRayDirection);
+			if (VertexIndex > 0)
+			{
+				RWPathVertexHitRay[VertexCoord] = PackWorldCacheRay(Ray.Origin, PackedRayDirection);
+			}
 			RWPathVertexHitT[VertexCoord] = Payload.HitT;
 			RWPathVertexSortKey[VertexCoord] = 0;
 
@@ -592,7 +489,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 
 		if (LoopState.IsLastBounceRay())
 		{
-			RWLastBounceRay[PathCoord] = uint4(asuint(Ray.Origin), PackSnorm2x16(UnitVectorToOctahedron(Ray.Direction)));
+			RWLastBounceRay[PathCoord] = PackWorldCacheRay(Ray.Origin, PackWorldCacheRayDirection(Ray.Direction));
 		}
 	}
 }
@@ -620,11 +517,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheTracePaths)
 	const uint PathIndex = PathCoord.y * NumPaths2D.x + PathCoord.x;
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(PathCoord);
 
-	const uint4 RayData = RWLastBounceRay[PathCoord];
 	FRayDesc Ray;
-	Ray.Origin = asfloat(RayData.xyz);
-	Ray.Direction = OctahedronToUnitVector(UnpackSnorm2x16(RayData.w));
-	Ray.TMin = RayHitRayBias.x;
+	UnpackWorldCacheRay(RWLastBounceRay[PathCoord], Ray.Origin, Ray.Direction);
+	Ray.TMin = 0.0f;
 	Ray.TMax = MaxTraceDistance;
 
 	const uint2 VertexCoord = GetWorldCachePathVertexCoord(PathCoord, LastBounceVertex);

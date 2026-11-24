@@ -163,9 +163,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenWorldCacheDirectLighting)
 	const uint PathIndex = PathCoord.y * NumPaths2D.x + PathCoord.x;
 	const FDebugContext DebugContext = InitWorldCacheDebugContext(PathCoord);
 
-	const uint4 RayData = PathVertexHitRay[VertexCoord];
-	const float3 RayOrigin = asfloat(RayData.xyz);
-	const float3 RayDirection = OctahedronToUnitVector(UnpackSnorm2x16(RayData.w));
+	float3 RayOrigin;
+	float3 RayDirection;
+	UnpackWorldCacheRay(PathVertexHitRay[VertexCoord], RayOrigin, RayDirection);
 	const float3 HitTranslatedWorldPosition = RayOrigin + RayDirection * PathVertexHitT[VertexCoord];
 	const float3 ShadingNormal = OctahedronToUnitVector(UnpackSnorm2x16(PathVertexShadingNormal[VertexCoord]));
 	const float3 Emissive = PathVertexEmissive[VertexCoord];
