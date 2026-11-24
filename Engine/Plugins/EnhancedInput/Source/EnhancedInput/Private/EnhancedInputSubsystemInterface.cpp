@@ -566,9 +566,11 @@ EMappingQueryResult IEnhancedInputSubsystemInterface::QueryMapKeyInContextSet(co
 
 bool IEnhancedInputSubsystemInterface::HasTriggerWith(TFunctionRef<bool(const UInputTrigger*)> TestFn, const TArray<UInputTrigger*>& Triggers)
 {
+	// Tolerate null entries: they occur in practice (unset asset rows) and ReorderMappings already
+	// skips them; predicates passed here dereference unconditionally.
 	for (const UInputTrigger* Trigger : Triggers)
 	{
-		if (TestFn(Trigger))
+		if (Trigger && TestFn(Trigger))
 		{
 			return true;
 		}

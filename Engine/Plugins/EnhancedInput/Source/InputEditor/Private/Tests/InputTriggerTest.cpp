@@ -510,6 +510,65 @@ bool FInputTriggerChordsSingleContextTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsNullTriggerOnSharedKeyTest, "Input.Triggers.Chords.NullTriggerOnSharedKey", BasicTriggerTestFlags)
+
+bool FInputTriggerChordsNullTriggerOnSharedKeyTest::RunTest(const FString& Parameters)
+{
+	// An action whose Triggers array holds a null entry (an unset row in the asset) shares a key with a chorded action.
+	// Chord blocker injection inspects the lower priority mapping's triggers and must skip the null entry, not crash.
+	// The null entry is reported by mapping reordering on each rebuild.
+	AddExpectedError(TEXT("Null input trigger detected"), EAutomationExpectedErrorFlags::Contains, 0);
+
+	FKey ChordKey = TestKey2;
+	FName BaseAction = TEXT("BaseAction");				// Action with a null trigger entry
+	FName ChordedAction = TEXT("ChordedAction");			// Chord triggered action
+	FName ChordingAction = TEXT("ChordingAction");		// Chording action
+
+	UWorld* World =
+		GIVEN(AnEmptyWorld());
+
+	UControllablePlayer& Data =
+		AND(AControllablePlayer(World));
+
+	FName SingleContext = TEXT("Context");
+	AND(AnInputContextIsAppliedToAPlayer(Data, SingleContext, 1));
+
+	AND(UInputAction* BaseActionPtr = AnInputAction(Data, BaseAction, EInputActionValueType::Boolean));
+	BaseActionPtr->Triggers.Add(nullptr);
+	AND(AnInputAction(Data, ChordedAction, EInputActionValueType::Boolean));
+	AND(UInputAction* ChordingActionPtr = AnInputAction(Data, ChordingAction, EInputActionValueType::Boolean));
+
+	AND(AnActionIsMappedToAKey(Data, SingleContext, ChordingAction, ChordKey));
+	AND(AnActionIsMappedToAKey(Data, SingleContext, BaseAction, TestKey));
+	AND(AnActionIsMappedToAKey(Data, SingleContext, ChordedAction, TestKey));
+
+	// Applying the chord trigger rebuilds the mappings and injects a chord blocker into the base action's mapping.
+	UInputTriggerChordAction* Trigger = NewObject<UInputTriggerChordAction>();
+	Trigger->ChordAction = ChordingActionPtr;
+	AND(ATriggerIsAppliedToAnActionMapping(Data, Trigger, SingleContext, ChordedAction, TestKey));
+
+	TRIGGER_SUBTEST("Without the chord key the base action triggers and the chorded action does not")
+	{
+		WHEN(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, BaseAction));
+		ANDALSO(PressingKeyDoesNotTrigger(Data, ChordedAction));
+	}
+
+	TRIGGER_SUBTEST("With the chord key held the chorded action triggers and the base action is blocked")
+	{
+		WHEN(AKeyIsReleased(Data, TestKey));
+		AND(InputIsTicked(Data));
+		AND(AKeyIsActuated(Data, ChordKey));
+		AND(AKeyIsActuated(Data, TestKey));
+		AND(InputIsTicked(Data));
+		THEN(PressingKeyTriggersAction(Data, ChordedAction));
+		ANDALSO(PressingKeyDoesNotTrigger(Data, BaseAction));
+	}
+
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FInputTriggerChordsPressedTriggersTest, "Input.Triggers.Chords.WithPressedTriggers", BasicTriggerTestFlags)
 
 bool FInputTriggerChordsPressedTriggersTest::RunTest(const FString& Parameters)
