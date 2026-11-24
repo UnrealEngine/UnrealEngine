@@ -28,6 +28,12 @@
 #define UE_JSON_SCRIPTSTRUCT_TCHAR TEXT("__UScriptStruct")
 #define UE_JSON_PROPERTYBAG_TCHAR TEXT("__UPropertyBag")
 #define UE_JSON_PROPERTYDESCS_TCHAR TEXT("PropertyDescs")
+// Bytes a native serializer wrote that a UE_INTERNAL_UNIVERSAL_PLACEHOLDERS process holds
+// unread, as their size and FIoHash: on an object, for the bytes its export holds around its
+// tagged properties.
+#define UE_JSON_NATIVE_DATA_KEY_TCHAR TEXT("__NativeData")
+#define UE_JSON_NATIVE_DATA_SIZE_KEY "Size"
+#define UE_JSON_NATIVE_DATA_HASH_KEY "Hash"
 
 // Reference encoding related conventions:
 #define UE_JSON_OBJECT_REF_PREFIX "uobject:"

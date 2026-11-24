@@ -13,7 +13,8 @@ public class UnrealAssetStringify : ModuleRules
 				"MainLoop",
 				"CoreUObject",
 				"Projects", // required for project manager..
-				"JsonObjectGraph"
+				"JsonObjectGraph",
+				"EdGraphStandalone"
 			}
 		);
 	}

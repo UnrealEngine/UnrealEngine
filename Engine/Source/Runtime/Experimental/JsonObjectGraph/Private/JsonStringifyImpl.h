@@ -8,10 +8,15 @@
 #include "Serialization/MemoryWriter.h"
 #include "JsonObjectGraph/Stringify.h"
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+#include "JsonObjectGraph/NativeLayout.h"
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 class FArrayProperty;
 class FSetProperty;
 class FMapProperty;
 class FOptionalProperty;
+class FLinkerLoad;
 class UPropertyBag;
 
 namespace UE::Private 
@@ -66,6 +71,17 @@ private:
 	void WriteMapToJson(const void* MapInstance, const FMapProperty* MapProperty);
 	void WriteOptionalToJson(const void* OptionalInstnace, const FOptionalProperty* OptionalProperty);
 	void WritePropertyBagDescToJson(const UPropertyBag* PropertyBag);
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	// Writes "__NativeData" for the bytes the object's export holds around its tagged
+	// properties: the members of the layout that reads those after the properties
+	// (JsonObjectGraph/NativeLayout.h), or {"Size", "Hash"} when no layout reads them.
+	void WriteExportNativeData(const UObject* Object);
+	// The reader of the linker, or one this stringifier makes for it.
+	UE::FNativeLayoutReader& GetNativeLayoutReader(FLinkerLoad* Linker);
+	TUniquePtr<UE::FNativeLayoutReader> NativeLayoutReader;
+	// A layout leaves out what a new value has anyway, in its array elements as in its members.
+	bool bWritingNativeLayout = false;
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	TArray<uint8> SerialDataToJson(const UObject* Object, int32 InitialIndentLevel);
 #if WITH_TEXT_ARCHIVE_SUPPORT

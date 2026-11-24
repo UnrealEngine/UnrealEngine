@@ -5,6 +5,7 @@
 #include "Algo/Copy.h"
 #include "Algo/ForEach.h"
 #include "Algo/RemoveIf.h"
+#include "IO/IoHash.h"
 #include "Misc/App.h"
 #include "Misc/EnumRange.h"
 #include "Misc/StringBuilder.h"
@@ -31,6 +32,7 @@
 
 #if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 #include "UObject/LinkerLoad.h"
+#include "UObject/StructOnScope.h"
 #endif
 
 namespace UE::Private
@@ -304,6 +306,14 @@ FJsonStringifyImpl::FJsonStringifyImpl(TConstArrayView<const UObject*> Roots, co
 	MemoryWriter.SetIsTextFormat(true);
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+// {"Size": <byte count>, "Hash": "<FIoHash of the bytes>"}
+static void WriteRetainedNativeDataDescription(int64 NumBytes, const FIoHash& Hash, FAnsiStringBuilderBase& Out)
+{
+	Out << "{\"" UE_JSON_NATIVE_DATA_SIZE_KEY "\": " << NumBytes << ", \"" UE_JSON_NATIVE_DATA_HASH_KEY "\": \"" << Hash << "\"}";
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 FUtf8String FJsonStringifyImpl::ToJson()
 {
 	ToJsonBytes();
@@ -439,6 +449,10 @@ void FJsonStringifyImpl::WriteNativeObjectData()
 		Writer->WriteValue(UE_JSON_OBJECT_FLAGS_KEY_TCHAR, PersistentObjectFlags);
 	}
 	Writer->WriteObjectEnd();
+
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	WriteExportNativeData(Object);
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 
 	// Native serializers may produce huge amounts of data that add a size and performance overhead.
 	// They can be optionally disabled in scenarios where this data is less important.
@@ -702,6 +716,17 @@ void FJsonStringifyImpl::WriteValueToJson(const void* Value, const void* Default
 		const UObject* Object = ObjectPtr->Get();
 		WriteObjectAsJsonToWriter(CurrentObject, Object, Writer);
 	}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	else if (const FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
+	{
+		// The object a weak reference names, as a reference: never the object itself.
+		if (CurrentScope)
+		{
+			CurrentScope->Apply();
+		}
+		Writer->WriteValueInline(FUtf8StringView(WriteObjectReference(WeakObjectProperty->GetObjectPropertyValue(Value))));
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 	// containers:
 	else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{
@@ -842,6 +867,71 @@ void FJsonStringifyImpl::WriteStructToJsonWithIdentifier(const TCHAR* Identifier
 		DefaultStruct);
 }
 
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+UE::FNativeLayoutReader& FJsonStringifyImpl::GetNativeLayoutReader(FLinkerLoad* Linker)
+{
+	if (UE::FNativeLayoutReader* Reader = UE::FNativeLayoutReader::Find(Linker))
+	{
+		return *Reader;
+	}
+	NativeLayoutReader = MakeUnique<UE::FNativeLayoutReader>(*Linker);
+	return *NativeLayoutReader;
+}
+
+void FJsonStringifyImpl::WriteExportNativeData(const UObject* Object)
+{
+	FLinkerLoad* Linker = Object->GetLinker();
+	if (!Linker)
+	{
+		return;
+	}
+	UE::FNativeLayoutReader& Reader = GetNativeLayoutReader(Linker);
+	TConstArrayView64<uint8> Before;
+	TConstArrayView64<uint8> After;
+	if (!Reader.GetExportBytes(Object, Before, After) || Before.Num() + After.Num() == 0)
+	{
+		return;
+	}
+
+	FStructOnScope Instance;
+	if (Before.IsEmpty() && Reader.ReadExport(After, const_cast<UObject*>(Object), Instance))
+	{
+		const FStructOnScope Default(Instance.GetStruct());
+		if (CastChecked<const UScriptStruct>(Instance.GetStruct())->CompareScriptStruct(Instance.GetStructMemory(), Default.GetStructMemory(), PPF_None))
+		{
+			// The export holds what a new value of its layout holds: there is nothing to show.
+			return;
+		}
+		Writer->WriteIdentifierPrefix(UE_JSON_NATIVE_DATA_KEY_TCHAR);
+		// The members of the layout, those of the layout it derives from first: the order of the bytes.
+		TArray<const UStruct*, TInlineAllocator<4>> Layouts;
+		for (const UStruct* Layout = Instance.GetStruct(); Layout; Layout = Layout->GetSuperStruct())
+		{
+			Layouts.Insert(Layout, 0);
+		}
+		TGuardValue<bool> WritingNativeLayout(bWritingNativeLayout, true);
+		Writer->WriteObjectStartInline();
+		for (const UStruct* Layout : Layouts)
+		{
+			for (TFieldIterator<FProperty> PropertyIt(Layout, EFieldIteratorFlags::ExcludeSuper); PropertyIt; ++PropertyIt)
+			{
+				WriteIdentifierAndValueToJson(Instance.GetStructMemory(), Default.GetStructMemory(), *PropertyIt);
+			}
+		}
+		Writer->WriteObjectEnd();
+		return;
+	}
+
+	Writer->WriteIdentifierPrefix(UE_JSON_NATIVE_DATA_KEY_TCHAR);
+	FIoHashBuilder Hash;
+	Hash.Update(Before.GetData(), Before.Num());
+	Hash.Update(After.GetData(), After.Num());
+	TAnsiStringBuilder<128> Description;
+	WriteRetainedNativeDataDescription(Before.Num() + After.Num(), Hash.Finalize(), Description);
+	Writer->WriteJsonRaw(Description.ToView());
+}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+
 void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const void* DefaultInstance, const UScriptStruct* Struct, const UScriptStruct* DefaultStruct)
 {
 	// FInstancedStruct is a core level construct, and we can usefully decompose it, so try:
@@ -911,6 +1001,14 @@ void FJsonStringifyImpl::WriteStructToJson(const void* StructInstance, const voi
 			Property->IsInContainer(const_cast<UScriptStruct*>(DefaultStruct)) ? DefaultInstance : nullptr,
 			Property);
 	}
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+	if (bWritingNativeLayout)
+	{
+		// In a native layout a struct with nothing to print still prints as {}: as an element it
+		// holds its position in the container, as a member it holds its key.
+		ObjectStartIdentifier.Apply();
+	}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 }
 
 void FJsonStringifyImpl::WriteArrayToJson(const void* ArrayInstance, const FArrayProperty* Array)
@@ -931,6 +1029,14 @@ void FJsonStringifyImpl::WriteArrayToJson(const void* ArrayInstance, const FArra
 	{
 		const void* Element = ArrayHelper.GetRawPtr(Index);
 		const FProperty* Property = Array->Inner;
+#if UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
+		if (const FStructProperty* ElementStruct = bWritingNativeLayout ? CastField<FStructProperty>(Property) : nullptr)
+		{
+			const FStructOnScope DefaultElement(ElementStruct->Struct);
+			WriteValueToJson(Element, DefaultElement.GetStructMemory(), Property);
+			continue;
+		}
+#endif // UE_INTERNAL_UNIVERSAL_PLACEHOLDERS
 		WriteValueToJson(Element, nullptr, Property);
 	}
 

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "JsonObjectGraph/Stringify.h"
+#include "JsonObjectGraph/NativeLayout.h"
 #include "Dom/JsonObject.h"
+#include "EdGraphPinLayouts.h"
 #include "IO/IoDispatcher.h"
 #include "Logging/LogSuppressionInterface.h"
 #include "Logging/StructuredLog.h"
@@ -436,6 +438,7 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 	UPackage* Package = CreatePackage(*PackagePath.GetPackageName());
 	check(Package);
 	OutPackage = Package;
+	TOptional<UE::FNativeLayoutReader> LayoutReader;
 	{
 		if(!IFileManager::Get().FileExists(*FString(Filename)))
 		{
@@ -486,6 +489,8 @@ UE::Private::EReturnCodes UE::Private::LoadAndStringifyAsset(FStringView Filenam
 		}
 		check(Linker);
 		Linker->LoadAllObjects(false);
+		LayoutReader.Emplace(*Linker, UE::EdGraphStandalone::GetExportDataLayouts());
+		LayoutReader->BindImports();
 		EndLoad(LoadContext);
 	}
 
@@ -542,6 +547,13 @@ void UE::Private::IsolateAndCleanupCreatedObjects(const FUASObjectCreationCollec
 			NewTypes.Add(Field);
 		}
 	}
+
+	// Closes the package files: nothing reads them once the package is stringified.
+	for(UPackage* Package : NewPackages)
+	{
+		ResetLoaders(Package);
+	}
+	DeleteLoaders();
 
 	// Move aside the packages first (path-level isolation, as before).
 	for(int32 DiscardIdx = 0; DiscardIdx < NewPackages.Num(); ++DiscardIdx)
@@ -1180,6 +1192,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		UE_LOGFMT(LogUnrealAssetStringify, Error, "Failed to PreInit");
 		return Context.GetExitCode();
 	}
+	UE::EdGraphStandalone::AddRedirectsToEngineTypes();
 
 	if(IniBootStrap.IsEmpty())
 	{
