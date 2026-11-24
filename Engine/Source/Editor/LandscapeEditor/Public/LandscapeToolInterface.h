@@ -204,6 +204,12 @@ struct FLandscapeToolTarget
 		return { LayerInfo.Get() };
 	}
 
+	/** Returns false if this is a weightmap target with no target layer selected (e.g. no target layer exists or the selected one was deleted) */
+	bool HasTargetLayer() const
+	{
+		return (TargetType != ELandscapeToolTargetType::Weightmap) || !LayerName.IsNone();
+	}
+
 	FLandscapeToolTarget()
 		: LandscapeInfo()
 		, TargetType(ELandscapeToolTargetType::Heightmap)
