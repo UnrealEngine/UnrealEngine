@@ -15,6 +15,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/Stack.h"
 #include "RigVMObjectVersion.h"
 #include "BlueprintCompilationManager.h"
 #include "RigVMDeveloperTypeUtils.h"
@@ -1597,7 +1598,7 @@ void IRigVMEditorAssetInterface::PostLoad()
 		}
 
 		// perform backwards compat value upgrades
-		TArray<URigVMGraph*> GraphsToValidate = GetAllModels();
+		TArray<URigVMGraph*> GraphsToValidate = GetModelsOwnedByAsset();
 		for (int32 GraphIndex = 0; GraphIndex < GraphsToValidate.Num(); GraphIndex++)
 		{
 			URigVMGraph* GraphToValidate = GraphsToValidate[GraphIndex];
@@ -2422,6 +2423,17 @@ TArray<URigVMGraph*> IRigVMEditorAssetInterface::GetAllModels() const
 	return GetRigVMClient()->GetAllModels(true, true);
 }
 
+TArray<URigVMGraph*> IRigVMEditorAssetInterface::GetModelsOwnedByAsset() const
+{
+	TArray<URigVMGraph*> Models = GetAllModels();
+	Models.RemoveAll([this](const URigVMGraph* InGraph)
+	{
+		return InGraph && InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() != this;
+	});
+
+	return Models;
+}
+
 URigVMFunctionLibrary* IRigVMEditorAssetInterface::GetLocalFunctionLibrary() const
 {
 	return GetRigVMClient()->GetFunctionLibrary();
@@ -2476,11 +2488,30 @@ URigVMController* IRigVMEditorAssetInterface::GetControllerByName(const FString 
 
 URigVMController* IRigVMEditorAssetInterface::GetOrCreateController(URigVMGraph* InGraph)
 {
-	const bool bIsGraphOfOtherAsset = InGraph && InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() != this;
-	if (bIsGraphOfOtherAsset)
+	IRigVMEditorAssetInterface* OwningAsset = InGraph ? InGraph->GetImplementingOuter<IRigVMEditorAssetInterface>() : nullptr;
+	const bool bIsGraphOfOtherAsset = InGraph && OwningAsset != this;
+
+	// Refuse a graph of another asset only for a script caller. Native callers such as PostLoad use the result without a null check.
+	// A native caller can run inside another script call, such as SuspendNotifications, so a script frame alone doesn't make a script call.
+	// UFunction::Invoke sets CurrentNativeFunction on the top frame while the function runs: the new frame of ProcessEvent for a call from Python,
+	// and the frame of the calling function for a call from Blueprint bytecode.
+	// URigVMBlueprint and URigVMEditorAsset expose GetOrCreateController to script under this one name.
+	static const FName GetOrCreateControllerFunctionName = GET_FUNCTION_NAME_CHECKED_OneParam(URigVMEditorAsset, GetOrCreateController, URigVMGraph*);
+	const FFrame* TopStackFrame = FFrame::GetThreadLocalTopStackFrame();
+	const bool bIsScriptCall = TopStackFrame &&
+		TopStackFrame->CurrentNativeFunction &&
+		TopStackFrame->CurrentNativeFunction->GetFName() == GetOrCreateControllerFunctionName;
+
+	if (bIsGraphOfOtherAsset && bIsScriptCall)
 	{
-		UE_RIGVM_RAISE_SCRIPT_ERROR_OR_ENSURE(TEXT("Cannot create a controller. InGraph belongs to another asset."));
+		UE::RigVM::RaiseScriptErrorOrLog(TEXT("Cannot create a controller. InGraph belongs to another asset."), LogRigVMDeveloper);
 		return nullptr;
+	}
+
+	// When another asset owns InGraph, create the controller through that asset, so the controller takes the action stack and the configuration of the client of that asset.
+	if (bIsGraphOfOtherAsset && OwningAsset)
+	{
+		return OwningAsset->GetOrCreateController(InGraph);
 	}
 
 	return GetRigVMClient()->GetOrCreateController(InGraph);
@@ -3509,7 +3540,7 @@ void IRigVMEditorAssetInterface::RebuildGraphFromModel()
 		GetFunctionLibraryEdGraph()->ModelNodePath = GetRigVMClient()->GetFunctionLibrary()->GetNodePath();
 	}
 
-	TArray<URigVMGraph*> RigGraphs = GetRigVMClient()->GetAllModels(true, true);
+	TArray<URigVMGraph*> RigGraphs = GetModelsOwnedByAsset();
 
 	for (int32 RigGraphIndex = 0; RigGraphIndex < RigGraphs.Num(); RigGraphIndex++)
 	{
@@ -3976,7 +4007,7 @@ void IRigVMEditorAssetInterface::PatchVariableNodesWithIncorrectType()
 		}
 	};
 
-	for (URigVMGraph* Graph : GetAllModels())
+	for (URigVMGraph* Graph : GetModelsOwnedByAsset())
 	{
 		URigVMController* Controller = GetOrCreateController(Graph);
 		TArray<URigVMNode*> Nodes = Graph->GetNodes();
@@ -4059,7 +4090,7 @@ void IRigVMEditorAssetInterface::RepairDuplicateVariableGuidsOnLoad()
 
 	TGuardValue<bool> GuardNotifsSelf(bSuspendModelNotificationsForSelf, true);
 
-	const TArray<URigVMGraph*> AllModels = GetAllModels();
+	const TArray<URigVMGraph*> OwnedModels = GetModelsOwnedByAsset();
 
 	// Pass A: bag-level (asset variables) duplicate detection + repair.
 	if (FRigVMPropertyBag* Bag = GetVariablesPropertyBag())
@@ -4178,7 +4209,7 @@ void IRigVMEditorAssetInterface::RepairDuplicateVariableGuidsOnLoad()
 				// only the ones whose Name pin matches a regenerated variable. The (NodeGuid ==
 				// OldGuid) check is the primary signal; the Name match disambiguates which of
 				// the (formerly identical-Guid) variables this node belonged to.
-				for (URigVMGraph* Graph : AllModels)
+				for (URigVMGraph* Graph : OwnedModels)
 				{
 					if (!Graph)
 					{
@@ -4234,7 +4265,7 @@ void IRigVMEditorAssetInterface::RepairDuplicateVariableGuidsOnLoad()
 	// the bag is absent or healthy. Through the normal URigVMController::AddLocalVariable path
 	// local vars always get a fresh Guid, so this is defense in depth (corrupted assets from
 	// older engine versions, scripting bypassing the controller, etc.).
-	for (URigVMGraph* Graph : AllModels)
+	for (URigVMGraph* Graph : OwnedModels)
 	{
 		if (!Graph)
 		{
@@ -4551,8 +4582,8 @@ void IRigVMEditorAssetInterface::OnVariableAdded(const FName& InVarName)
 
 void IRigVMEditorAssetInterface::OnVariableRemoved(const FGuid& InVarGuid)
 {
-	TArray<URigVMGraph*> AllGraphs = GetAllModels();
-	for (URigVMGraph* Graph : AllGraphs)
+	TArray<URigVMGraph*> OwnedGraphs = GetModelsOwnedByAsset();
+	for (URigVMGraph* Graph : OwnedGraphs)
 	{
 		if (URigVMController* Controller = GetOrCreateController(Graph))
 		{
@@ -4578,8 +4609,8 @@ void IRigVMEditorAssetInterface::OnVariableRemoved(const FGuid& InVarGuid)
 
 void IRigVMEditorAssetInterface::OnVariableRenamed(const FGuid& InVarGuid, const FName& InNewVarName)
 {
-	TArray<URigVMGraph*> AllGraphs = GetAllModels();
-	for (URigVMGraph* Graph : AllGraphs)
+	TArray<URigVMGraph*> OwnedGraphs = GetModelsOwnedByAsset();
+	for (URigVMGraph* Graph : OwnedGraphs)
 	{
 		if (URigVMController* Controller = GetOrCreateController(Graph))
 		{
@@ -4609,8 +4640,8 @@ void IRigVMEditorAssetInterface::OnVariableTypeChanged(const FGuid& InVarGuid, F
 	UObject* CPPTypeObject = nullptr;
 	RigVMTypeUtils::CPPTypeFromPinType(InNewPinType, CPPType, &CPPTypeObject);
 	
-	TArray<URigVMGraph*> AllGraphs = GetAllModels();
-	for (URigVMGraph* Graph : AllGraphs)
+	TArray<URigVMGraph*> OwnedGraphs = GetModelsOwnedByAsset();
+	for (URigVMGraph* Graph : OwnedGraphs)
 	{
 		if (URigVMController* Controller = GetOrCreateController(Graph))
 		{
@@ -4882,6 +4913,17 @@ void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMColl
 {
 	check(InNode);
 
+	// Skip the resend when another asset owns the contained graph, so a rebuild of this asset doesn't dirty and recompile that asset.
+	const auto ResendNotificationsOfContainedGraph = [this](URigVMGraph* InContainedGraph)
+	{
+		const IRigVMEditorAssetInterface* const OwningAsset = InContainedGraph->GetImplementingOuter<IRigVMEditorAssetInterface>();
+		const bool bIsGraphOfOtherAsset = OwningAsset && OwningAsset != this;
+		if (!bIsGraphOfOtherAsset)
+		{
+			GetOrCreateController(InContainedGraph)->ResendAllNotifications();
+		}
+	};
+
 	if (bForce)
 	{
 		RemoveEdGraphForCollapseNode(InNode, false);
@@ -4937,7 +4979,7 @@ void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMColl
 					bFunctionGraphExists = true;
 					GetFunctionGraphs().AddUnique(ReusedGraph);
 					ReusedGraph->InitializeFromAsset(GetObject());
-					GetOrCreateController(ContainedGraph)->ResendAllNotifications();
+					ResendNotificationsOfContainedGraph(ContainedGraph);
 				}
 			}
 
@@ -4956,7 +4998,7 @@ void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMColl
 
 				RigFunctionGraph->InitializeFromAsset(GetObject());
 
-				GetOrCreateController(ContainedGraph)->ResendAllNotifications();
+				ResendNotificationsOfContainedGraph(ContainedGraph);
 			}
 
 		}
@@ -4999,7 +5041,7 @@ void IRigVMEditorAssetInterface::CreateEdGraphForCollapseNodeIfNeeded(URigVMColl
 
 				SubRigGraph->InitializeFromAsset(GetObject());
 
-				GetOrCreateController(ContainedGraph)->ResendAllNotifications();
+				ResendNotificationsOfContainedGraph(ContainedGraph);
 			}
 		}
 	}
