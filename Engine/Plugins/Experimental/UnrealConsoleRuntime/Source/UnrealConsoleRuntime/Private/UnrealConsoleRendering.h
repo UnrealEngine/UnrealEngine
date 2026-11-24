@@ -10,8 +10,8 @@ namespace UE::UnrealConsole
 {
 	/**
 	 * Points the engine's default material config keys at a blank transient material, for the curated boot. Call before
-	 * anything creates a material, which resolves the default materials. EnsureRendering restores the configured ones,
-	 * which rendering needs.
+	 * anything creates a material, which resolves the default materials. EnsureRendering and EnsureShaderEnvironment
+	 * restore the configured ones.
 	 */
 	void InstallMockDefaultMaterial();
 
@@ -31,6 +31,19 @@ namespace UE::UnrealConsole
 	bool EnsureRendering(FString* OutError = nullptr);
 
 	/**
+	 * Brings up, on first call, what building shader map ids and translating materials needs, without an RHI that can
+	 * render: the configured default materials, shader source directories, shader types, the engine's object references
+	 * and the null RHI. That is the state of an editor run with -nullrhi, so a commandlet that translates materials gives
+	 * the editor's results. Much cheaper than EnsureRendering, which compiles global shaders and creates a device.
+	 *
+	 * The engine gets no asset manager, so handlers that wait for one keep waiting, as they do after boot.
+	 * Rendering cannot be brought up afterwards in the same process, because the RHI exists: EnsureRendering fails.
+	 * -ShaderEnvironment calls this at the end of boot. Game thread only. Returns true once the environment is up,
+	 * including on later calls and when rendering is already available; on failure OutError is set.
+	 */
+	bool EnsureShaderEnvironment(FString* OutError = nullptr);
+
+	/**
 	 * Applies the project's rendering console variables (renderer settings, scalability, the device profile), which
 	 * FEngineLoop::PreInit applies at boot. Without them Console renders with engine defaults, and content loaded before
 	 * rendering builds its derived data with them too: a mesh cached with ray tracing off has no ray tracing representation.
@@ -39,10 +52,11 @@ namespace UE::UnrealConsole
 	void ApplyRenderingSettings();
 
 	/**
-	 * Tear down what EnsureRendering created, at the points FEngineLoop::Exit does: ShutdownRenderingBeforeModules once
-	 * the rendering thread has stopped and before modules shut down, ShutdownRHI after they have and before the task
-	 * graph shuts down. Left to static destruction, the pipeline state cache, the shader symbol exports and the shader
-	 * compiling thread outlive the statics they use. Both do nothing if no RHI was created. Called by Console's shutdown.
+	 * Tear down what EnsureRendering or EnsureShaderEnvironment created, at the points FEngineLoop::Exit does:
+	 * ShutdownRenderingBeforeModules once the rendering thread has stopped and before modules shut down, ShutdownRHI
+	 * after they have and before the task graph shuts down. Left to static destruction, the pipeline state cache, the
+	 * shader symbol exports and the shader compiling thread outlive the statics they use. Both do nothing if no RHI was
+	 * created. Called by Console's shutdown.
 	 */
 	void ShutdownRenderingBeforeModules();
 	void ShutdownRHI();

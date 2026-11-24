@@ -10,6 +10,8 @@
 #include "HAL/PlatformTime.h"
 #include "Interfaces/IPluginManager.h"
 #include "IPythonScriptPlugin.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeExit.h"
@@ -18,6 +20,7 @@
 #include "PluginDescriptor.h"
 #include "PluginReferenceDescriptor.h"
 #include "UnrealConsole.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -48,8 +51,8 @@ namespace UE::UnrealConsole::OnDemandModules
 	// Handlers waiting for the engine's object references, by the module they were queued for.
 	static TArray<TPair<FName, FSimpleMulticastDelegate>> GDeferredPostEngineInit;
 
-	// Console creates the engine's object references at rendering bring-up, and handlers such as MetaSound's check for
-	// the asset manager, so until then they wait.
+	// Handlers such as MetaSound's check for the asset manager, which only the rendering bring-up creates, so until then
+	// they wait.
 	static void RunPendingPostEngineInit()
 	{
 		// A handler can start a module, which would add to the array
@@ -167,37 +170,69 @@ namespace UE::UnrealConsole::OnDemandModules
 		return bLoaded;
 	}
 
-	// Start the runtime modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own
-	// modules: code commonly assumes them up (UGameFeaturesSubsystem::Get() dereferences an engine subsystem that only
-	// exists once the GameFeatures module has started). Editor-type modules are left alone: they tend to assume a full
-	// editor (RewindDebugger's startup requires LevelEditor already loaded).
-	static void LoadPluginDependencyModules(const IPlugin& Plugin, TSet<FString>& Visited)
+	// Plugins whose config files are loaded but not yet merged into the config branches (MergeOwnerPluginConfig).
+	static TSet<FName> GPluginsWithUnmergedConfigs;
+
+	void LoadPluginConfigs(const TSet<FName>* MountedPlugins)
 	{
-		for (const FPluginReferenceDescriptor& Dependency : Plugin.GetDescriptor().Plugins)
+		check(IsInGameThread());
+		for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
 		{
-			// A disabled reference mustn't mark the plugin visited: another plugin may depend on it enabled
-			if (!Dependency.bEnabled)
+			const FName PluginName(*Plugin->GetName());
+			if (MountedPlugins && !MountedPlugins->Contains(PluginName))
 			{
 				continue;
 			}
-			bool bAlreadyVisited = false;
-			Visited.Add(Dependency.Name, &bAlreadyVisited);
-			if (bAlreadyVisited)
+			const DynamicLayerPriority Priority = Plugin->GetType() == EPluginType::Engine ? DynamicLayerPriority::EnginePlugin : DynamicLayerPriority::ProjectPlugin;
+			FConfigCacheIni::RegisterPlugin(PluginName, Plugin->GetBaseDir(), Plugin->GetExtensionBaseDirs(), Priority, /*bIncludePluginNameInBranchName*/ false);
+			if (!FConfigCacheIni::DoesRegisteredPluginHaveConfigs(PluginName))
 			{
 				continue;
 			}
-			if (TSharedPtr<IPlugin> DependencyPlugin = IPluginManager::Get().FindPlugin(Dependency.Name))
+			// The boot has loaded some plugin modules by now (Python, Interchange), and no later load merges for them.
+			const bool bHasLoadedModule = Plugin->GetDescriptor().Modules.ContainsByPredicate([](const FModuleDescriptor& Module)
 			{
-				LoadPluginDependencyModules(*DependencyPlugin, Visited);
-				for (const FModuleDescriptor& Module : DependencyPlugin->GetDescriptor().Modules)
-				{
-					const bool bRuntimeModule = Module.Type == EHostType::Runtime || Module.Type == EHostType::RuntimeNoCommandlet || Module.Type == EHostType::RuntimeAndProgram;
-					if (bRuntimeModule && Module.LoadingPhase != ELoadingPhase::None && Module.IsLoadedInCurrentConfiguration())
-					{
-						LoadModuleOnce(Module.Name);
-					}
-				}
+				return FModuleManager::Get().IsModuleLoaded(Module.Name);
+			});
+			if (bHasLoadedModule)
+			{
+				FConfigCacheIni::AddPluginToAllBranches(PluginName);
 			}
+			else
+			{
+				GPluginsWithUnmergedConfigs.Add(PluginName);
+			}
+
+			FConfigContext ConfigContext = FConfigContext::ReadIntoGConfig();
+			ConfigContext.ConfigFileTag = PluginName;
+			FString Filename;
+			if (ConfigContext.Load(*Plugin->GetName(), Filename))
+			{
+				FCoreRedirects::ReadRedirectsFromIni(Filename);
+			}
+		}
+	}
+
+	// Merge the config files of the plugin that owns a module into the config branches, as boot does when it mounts an
+	// enabled plugin (FPluginManager::ProcessEnabledPlugins), which the curated boot skips. The module's classes read
+	// them when their defaults are made (ShellMesh binds its material expressions to shader code in the plugin's
+	// MaterialExpressions.ini), so this precedes the module, whoever loads it.
+	static void MergeOwnerPluginConfig(FName Module)
+	{
+		if (GPluginsWithUnmergedConfigs.IsEmpty())
+		{
+			return;
+		}
+		check(IsInGameThread());
+		const TSharedPtr<IPlugin> OwnerPlugin = IPluginManager::Get().GetModuleOwnerPlugin(Module);
+		if (!OwnerPlugin)
+		{
+			return;
+		}
+		const FName PluginName(*OwnerPlugin->GetName());
+		if (GPluginsWithUnmergedConfigs.Remove(PluginName) > 0)
+		{
+			FConfigCacheIni::AddPluginToAllBranches(PluginName);
 		}
 	}
 
@@ -221,6 +256,33 @@ namespace UE::UnrealConsole::OnDemandModules
 		for (const FModuleDescriptor* Module : Modules)
 		{
 			LoadModuleOnce(Module->Name);
+		}
+	}
+
+	// Start the modules of the plugins Plugin depends on, recursively, as boot would have before Plugin's own modules:
+	// code commonly assumes them up (UGameFeaturesSubsystem::Get() dereferences an engine subsystem that only exists
+	// once the GameFeatures module has started). Editor-type modules are left alone: they tend to assume a full editor
+	// (RewindDebugger's startup requires LevelEditor already loaded).
+	static void LoadPluginDependencyModules(const IPlugin& Plugin, TSet<FString>& Visited)
+	{
+		for (const FPluginReferenceDescriptor& Dependency : Plugin.GetDescriptor().Plugins)
+		{
+			// A disabled reference mustn't mark the plugin visited: another plugin may depend on it enabled
+			if (!Dependency.bEnabled)
+			{
+				continue;
+			}
+			bool bAlreadyVisited = false;
+			Visited.Add(Dependency.Name, &bAlreadyVisited);
+			if (bAlreadyVisited)
+			{
+				continue;
+			}
+			if (TSharedPtr<IPlugin> DependencyPlugin = IPluginManager::Get().FindPlugin(Dependency.Name))
+			{
+				LoadPluginDependencyModules(*DependencyPlugin, Visited);
+				LoadPluginModules(*DependencyPlugin);
+			}
 		}
 	}
 
@@ -404,6 +466,7 @@ namespace UE::UnrealConsole::OnDemandModules
 		// library's load starts before its static initializers run; a statically linked module's, just before its startup.
 		const FDelegateHandle LibraryLoadStartingHandle = FCoreDelegates::GetOnModuleLibraryLoadStarting().AddLambda([](FName Module)
 		{
+			MergeOwnerPluginConfig(Module);
 			if (GBootPostEngineInitDone)
 			{
 				BeginModuleStart(Module, true);
@@ -422,6 +485,8 @@ namespace UE::UnrealConsole::OnDemandModules
 		});
 		const FDelegateHandle ModuleStartingHandle = FModuleManager::Get().OnProcessLoadedObjectsCallback().AddLambda([](FName Module, bool)
 		{
+			// A library that came in as a link dependency sends no library notification when its module starts.
+			MergeOwnerPluginConfig(Module);
 			const bool bLibraryStarted = !GModulesStarting.IsEmpty() && GModulesStarting.Last().Module == Module;
 			if (GBootPostEngineInitDone && !Module.IsNone() && !bLibraryStarted)
 			{
@@ -461,6 +526,7 @@ namespace UE::UnrealConsole::OnDemandModules
 			FCoreUObjectDelegates::OnImportScriptPackage.Remove(ImportHandle);
 			FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 			GCheckedPackages.Empty();
+			GPluginsWithUnmergedConfigs.Empty();
 			GPendingPostEngineInit.Empty();
 			GDeferredPostEngineInit.Empty();
 		});

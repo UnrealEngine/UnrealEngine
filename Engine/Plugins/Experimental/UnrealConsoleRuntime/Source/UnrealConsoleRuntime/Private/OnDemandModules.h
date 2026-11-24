@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "UObject/NameTypes.h"
 
@@ -12,14 +13,25 @@
 namespace UE::UnrealConsole::OnDemandModules
 {
 	/**
-	 * Starts Module, after the runtime modules of the plugins its own plugin depends on, together with its own plugin's
-	 * runtime and uncooked-only modules in loading phase order. The OnPostEngineInit handlers the started modules add run
-	 * once they are all up. Skips a module its plugin says this host shouldn't load (server- or program-only, other
-	 * platforms) and doesn't retry one that failed. Reason says who needed it, for the log. Game thread only.
+	 * Starts Module, after the runtime and uncooked-only modules of the plugins its own plugin depends on and of its own
+	 * plugin, each plugin's in loading phase order. The OnPostEngineInit handlers the started modules add run once they
+	 * are all up. Skips a module its plugin says this host shouldn't load (server- or program-only, other platforms)
+	 * and doesn't retry one that failed. Reason says who needed it, for the log. Game thread only.
 	 *
 	 * @return Whether Module is started.
 	 */
 	bool StartModule(FName Module, FStringView Reason);
+
+	/**
+	 * Loads the config file named after each plugin and reads its core redirects, which the curated boot skips: a full
+	 * boot loads the file in FPluginManager::ProcessEnabledPlugins and reads redirects from every loaded config file in
+	 * InitUObject. A package saved under a name a plugin redirects resolves only with them (a game plugin can redirect
+	 * another plugin's material functions to its own). A plugin's other config files are merged when one of its modules
+	 * loads, or here if one already has. Call once, before StartModulesForPackageLoads. Game thread only.
+	 *
+	 * @param MountedPlugins The plugins to do this for, or null for every discovered plugin.
+	 */
+	void LoadPluginConfigs(const TSet<FName>* MountedPlugins);
 
 	/**
 	 * From now on, before a package loads on the game thread, start the modules that own the classes it and its hard

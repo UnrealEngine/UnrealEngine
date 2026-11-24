@@ -34,6 +34,7 @@
 #include "Misc/ConfigUtilities.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "PipelineStateCache.h"
 #include "PixelFormat.h"
 #include "RHI.h"
@@ -71,10 +72,13 @@ namespace UE::UnrealConsole
 	{
 		bool bRenderingAvailable = false;
 
+		bool bShaderEnvironmentAvailable = false;
+
 		// Set once RHIInit has run, whether or not the bring-up then succeeded: what it created needs tearing down either way.
 		bool bCreatedRHI = false;
 
-		// Set when RHIInit ran but gave no RHI that can render. An RHI cannot be torn down and created again, so this is final.
+		// Set when RHIInit ran and left no RHI that can render (a failed bring-up, or the shader environment's null RHI).
+		// An RHI cannot be torn down and created again, so this is final.
 		const TCHAR* FinalFailureReason = nullptr;
 
 		const TCHAR* const MockDefaultMaterialPath = TEXT("/Engine/Transient.MockDefaultMaterial");
@@ -516,6 +520,7 @@ namespace UE::UnrealConsole
 			RHIExit();
 			Private::bCreatedRHI = false;
 			Private::bRenderingAvailable = false;
+			Private::bShaderEnvironmentAvailable = false;
 		}
 	}
 
@@ -528,6 +533,55 @@ namespace UE::UnrealConsole
 		Scalability::InitScalabilitySystem();
 		UDeviceProfileManager::InitializeCVarsForActiveDeviceProfile();
 		Scalability::LoadState(!GEditorSettingsIni.IsEmpty() ? GEditorSettingsIni : GGameUserSettingsIni);
+	}
+
+	bool EnsureShaderEnvironment(FString* OutError)
+	{
+		using namespace Private;
+		check(IsInGameThread());
+
+		if (bShaderEnvironmentAvailable || bRenderingAvailable)
+		{
+			return true;
+		}
+		if (GDynamicRHI || !Cast<UUnrealConsoleMinimalEngine>(GEngine))
+		{
+			const TCHAR* Reason = GDynamicRHI ? TEXT("an RHI already exists that this bring-up did not create")
+				: TEXT("the shader environment needs the minimal engine (-minimalengine)");
+			UE_LOGF(LogUnrealConsole, Error, "Shader environment bring-up failed: %ls.", Reason);
+			if (OutError)
+			{
+				*OutError = Reason;
+			}
+			return false;
+		}
+		const double StartSeconds = FPlatformTime::Seconds();
+
+		RestoreDefaultMaterials();
+
+		EnableLateShaderRegistration();
+		MapCoreShaderDirectories();
+		CommitShaderRegistrations();
+
+		// Console boots with -nullrhi, so this creates no device.
+		RHIInit(/*bHasEditorToken*/ false);
+		bCreatedRHI = GDynamicRHI != nullptr;
+		InitializeAfterRHI();
+
+		// UMaterial::PostLoad rebuilds the expression list of a material saved without one through the material editor
+		// module, which a full boot loads at start. Without the module such a material loads with no expressions, so
+		// it is loaded before the engine's object references bring materials in.
+		FModuleManager::Get().LoadModule(TEXT("MaterialEditor"));
+
+		// The textures and materials the engine refers to by config, which material expressions use. UEngine::Init loads
+		// them, and the minimal engine's does not.
+		CastChecked<UUnrealConsoleMinimalEngine>(GEngine)->InitializeObjectReferencesWithoutAssetManager();
+
+		bShaderEnvironmentAvailable = true;
+		FinalFailureReason = TEXT("the shader environment created the null RHI, and an RHI cannot be torn down and created again");
+		UE_LOGF(LogUnrealConsole, Display, "Shader environment bring-up: done in %.1f ms (%ls)",
+			(FPlatformTime::Seconds() - StartSeconds) * 1000.0, GDynamicRHI ? GDynamicRHI->GetName() : TEXT("no RHI"));
+		return true;
 	}
 
 	bool EnsureRendering(FString* OutError)

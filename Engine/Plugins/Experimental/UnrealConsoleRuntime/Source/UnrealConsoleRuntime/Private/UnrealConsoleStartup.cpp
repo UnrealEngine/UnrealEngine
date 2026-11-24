@@ -15,6 +15,7 @@
 #include "UnrealConsoleRendering.h"
 
 #include "Animation/MorphTarget.h"
+#include "Containers/Set.h"
 #include "ContentStreaming.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DerivedDataCache.h"
@@ -25,6 +26,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformMisc.h"
 #include "HAL/PlatformOutputDevices.h"
 #include "HAL/PlatformProperties.h"
 #include "Interfaces/IPluginManager.h"
@@ -45,6 +47,7 @@
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -323,6 +326,43 @@ static bool VirtualizationUsesRevisionControl()
 	return bUsesRevisionControl;
 }
 
+// -MountedPluginList=<file> names, one per line, the plugins a full boot of the project mounts; the content, config
+// and redirects of every other plugin stay out. The curated boot runs none of the code that decides that (the plugin
+// manager, or a game over its game feature plugins), so without the list an asset can resolve a reference that a
+// full boot leaves unresolved. A module of a plugin that is left out still starts if a package imports its classes,
+// without the plugin's config. Unset without the option.
+// Ends the process with a failing exit code after an error that boot cannot continue from. A fatal error is not used
+// for this: the process can then end with exit code 0, which the caller takes for success.
+static void ExitOnBootError(const FString& Message)
+{
+	UE_LOGF(LogUnrealConsole, Error, "%ls", *Message);
+	FPlatformMisc::RequestExitWithStatus(/*Force*/ true, 1);
+}
+
+static TOptional<TSet<FName>> ReadMountedPluginList()
+{
+	TOptional<TSet<FName>> MountedPlugins;
+	FString ListPath;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-MountedPluginList="), ListPath))
+	{
+		TArray<FString> PluginNames;
+		if (!FFileHelper::LoadFileToStringArray(PluginNames, *ListPath))
+		{
+			ExitOnBootError(FString::Printf(TEXT("Could not read the mounted plugin list '%s'."), *ListPath));
+		}
+		MountedPlugins.Emplace();
+		for (FString& PluginName : PluginNames)
+		{
+			PluginName.TrimStartAndEndInline();
+			if (!PluginName.IsEmpty())
+			{
+				MountedPlugins->Add(FName(*PluginName));
+			}
+		}
+	}
+	return MountedPlugins;
+}
+
 
 // Phase names are compile-time literals with no characters JSON would escape, so they are written
 // verbatim. The boot mode is recorded because the editor host skips the standalone prologue, leaving the
@@ -495,9 +535,10 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// Standalone branch above refreshed the plugin list; the editor host discovered plugins before handoff
 	// and loaded AssetRegistry, so its OnContentPathMounted listener still catches each new mount. Stays
 	// plugin-side (not in the shared header) because it uses the plugin's ForeignContent marker.
+	const TOptional<TSet<FName>> MountedPlugins = ReadMountedPluginList();
 	for (const TSharedRef<IPlugin>& Plugin : IPluginManager::Get().GetDiscoveredPlugins())
 	{
-		if (!Plugin->CanContainContent())
+		if (!Plugin->CanContainContent() || (MountedPlugins && !MountedPlugins->Contains(FName(*Plugin->GetName()))))
 		{
 			continue;
 		}
@@ -610,6 +651,13 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	// now redundant-but-harmless safety passes.
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 	LOG_TIME("start processing newly-loaded objects");
+
+	// Optional because of its cost: over a second in a project with thousands of plugins.
+	if (FParse::Param(FCommandLine::Get(), TEXT("PluginConfigs")))
+	{
+		UE::UnrealConsole::OnDemandModules::LoadPluginConfigs(MountedPlugins.GetPtrOrNull());
+		LOG_TIME("plugin configs");
+	}
 
 	// Loading a package starts the modules its classes come from, from here on; not before, for the reason above
 	UE::UnrealConsole::OnDemandModules::StartModulesForPackageLoads();
@@ -765,12 +813,25 @@ void FUnrealConsole::Startup(const FString& InCmdLine, UE::UnrealConsole::EUnrea
 	LOG_TIME("minimal engine");
 
 	UE::UnrealConsole::ApplyRenderingSettings();
+	// FEngineLoop::PreInit applies these after the rendering settings, so that they override them: ConsoleVariables.ini,
+	// and the [ConsoleVariables] sections of the engine and editor ini files.
+	FConfigCacheIni::LoadConsoleVariablesFromINI();
 	LOG_TIME("rendering settings");
 
 	MinimalEngine->BeginPostEngineInitBroadcast();
 	FCoreDelegates::BroadcastPostEngineInit();
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PostEngineInit);
 	LOG_TIME("post-init");
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("ShaderEnvironment")))
+	{
+		FString Error;
+		if (!UE::UnrealConsole::EnsureShaderEnvironment(&Error))
+		{
+			ExitOnBootError(FString::Printf(TEXT("-ShaderEnvironment: %s."), *Error));
+		}
+		LOG_TIME("shader environment");
+	}
 
 	double PrevTimeMs = 0.0;
 	for (const FTimingEntry& Entry : StartupTimings)

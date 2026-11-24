@@ -92,6 +92,13 @@ public:
 	 */
 	void InitializeObjectReferencesForRendering();
 
+	/**
+	 * Loads the references InitializeObjectReferencesForRendering does, without an asset manager, for the shader
+	 * environment: nothing there uses one, and the project's would start its game module and scan its primary assets.
+	 * UAssetManager::IsInitialized() stays false, so handlers that wait for one keep waiting.
+	 */
+	void InitializeObjectReferencesWithoutAssetManager();
+
 protected:
 
 	/**

@@ -20,7 +20,9 @@
 #include "PhysicsPublic.h"
 #include "Subsystems/EngineSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "Templates/UnrealTemplate.h"
 #include "UnrealConsole.h"
+#include "UObject/SoftObjectPath.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -231,6 +233,16 @@ void UUnrealConsoleMinimalEngine::InitializeObjectReferencesForRendering()
 	// That loads the default physical material along with the rest unless it can't load here (a bring-up mid-save); the
 	// trigger stays bound until the material is loaded
 	PreloadDefaultPhysMaterial();
+}
+
+void UUnrealConsoleMinimalEngine::InitializeObjectReferencesWithoutAssetManager()
+{
+	check(!AssetManager);
+	// UEngine::InitializeObjectReferences spawns no asset manager when no class is configured. A stand-in will not do,
+	// even for the length of the call: loading the references starts game modules, and game code that finds an asset
+	// manager expects the project's class.
+	TGuardValue<FSoftClassPath> NoAssetManagerClass(AssetManagerClassName, FSoftClassPath());
+	UEngine::InitializeObjectReferences();
 }
 
 void UUnrealConsoleMinimalEngine::PreExit()
