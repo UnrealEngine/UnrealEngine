@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd">
+	<!-- Registration-only bootstrap. No production graph is included or executed.
+	     A later feasibility shelf will supply the workload without changing existing scripts.
+	     Keep this aggregate failing until the complete release-validation gates are implemented. -->
+	<Option Name="CIWithFastCook" DefaultValue="true" Restrict="true|false" Description="Select the reference presubmit Fast Cook mode (not implemented by this bootstrap)."/>
+	<Option Name="CIWithCook" DefaultValue="false" Restrict="true|false" Description="Select the reference presubmit Full Cook mode (not implemented by this bootstrap)."/>
+	<Option Name="Repetitions" DefaultValue="1" Restrict="[1-3]" Description="Validation repetitions; reserved for the future workload."/>
+	<Option Name="IncludeCachedDownload" DefaultValue="false" Restrict="true|false" Description="Include cached-download validation; reserved for the future workload."/>
+
+	<Error Message="Select exactly one cook mode: CIWithFastCook or CIWithCook." If="'$(CIWithFastCook)' == '$(CIWithCook)'"/>
+
+	<!-- Existing first-choice mappings for the reference fast/full cook paths.
+	     No new pools, workspaces, compile/cook work, or consumer placement is introduced here. -->
+	<Property Name="ZenValidationBootstrapAgent" Value="Win64Data"/>
+	<Property Name="ZenValidationBootstrapAgent" Value="AWSCooker" If="$(CIWithCook)"/>
+	<Agent Name="Zen Validation Bootstrap" Type="$(ZenValidationBootstrapAgent)">
+		<Node Name="Zen Validation Not Implemented">
+			<Log Message="Zen release validation is not implemented. This registration-only bootstrap intentionally fails; it does not validate a Zen release."/>
+			<!-- Runtime failure keeps graph setup/export valid and prevents a green placeholder job. -->
+			<Spawn Exe="cmd.exe" Arguments="/D /C exit /B 1"/>
+		</Node>
+	</Agent>
+
+	<Aggregate Name="Zen Validation Fortnite Win64" Requires="Zen Validation Not Implemented"/>
+</BuildGraph>
