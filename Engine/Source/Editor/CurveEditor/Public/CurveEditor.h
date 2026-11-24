@@ -382,8 +382,15 @@ public:
 	TAttribute<FKeyAttributes> GetDefaultKeyAttribute() const { return DefaultKeyAttributes; }
 	/** Create a copy of the specified set of curves. */
 	UE_API void AddBufferedCurves(const TSet<FCurveModelID>& InCurves);
-	/** Attempts to apply the buffered curve to the passed in curve set. Returns true on success. */
-	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves);
+	/**
+	 * Attempts to apply the buffered curve to the passed in curve set. Returns true on success. When OutCurvesApplied
+	 * is given, it receives the curves of InCurvesToApplyTo that had a buffered curve applied. That can be fewer than
+	 * InCurvesToApplyTo even on success. A curve with no matching buffered curve is skipped, a read-only curve is left
+	 * as it is, and a swap leaves a curve that cannot give a copy of its keys as it is and logs a warning. GUI
+	 * notifications count the curves skipped and the curves left as they are. A caller that needs to know which ones
+	 * passes OutCurvesApplied.
+	 */
+	UE_API bool ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bInSwapBufferCurves, TSet<FCurveModelID>* const OutCurvesApplied = nullptr);
 	/**
 	 * Blends the passed in curve set toward their matching buffered curves by InWeight, without starting a transaction
 	 * or showing user notifications. Intended to be driven repeatedly (e.g. from a tween slider): callers are responsible
@@ -775,15 +782,16 @@ protected:
 	*	Shared matching/fallback core used by ApplyBufferedCurves and BlendBufferedCurves. Resolves each target curve to a
 	*	buffered curve using the same logic (by intent name first, then a 1:1 index fallback when the counts match) and
 	*	invokes InApplyToTarget for each matched pair. The actual mutation (wholesale apply, swap, or weighted blend) is
-	*	supplied by the caller through InApplyToTarget, so the matching is written once. Transactions are the caller's
-	*	responsibility; notifications are emitted only when bShowNotifications is true (the tween slider suppresses them).
+	*	supplied by the caller through InApplyToTarget, so the matching is written once. InApplyToTarget returns whether
+	*	it applied to its target, which the notifications count. Transactions are the caller's responsibility.
+	*	Notifications are emitted only when bInShowNotifications is true (the tween slider suppresses them).
 	*
 	*	@return Whether any target curve was matched to a buffered curve.
 	*/
 	UE_API bool ProcessBufferedCurves(
 		const TSet<FCurveModelID>& InCurvesToApplyTo,
-		const TFunctionRef<void(const FCurveModelID& /*CurveId*/, const IBufferedCurveModel* /*BufferedCurve*/, FCurveModel* /*TargetCurve*/, int32 /*MatchedBufferedCurveIndex*/)>& InApplyToTarget,
-		bool bShowNotifications
+		const TFunctionRef<bool(const FCurveModelID& /*CurveId*/, const IBufferedCurveModel* /*BufferedCurve*/, FCurveModel* /*TargetCurve*/, int32 /*MatchedBufferedCurveIndex*/)>& InApplyToTarget,
+		const bool bInShowNotifications
 		);
 
 	UE_API void OnCustomColorsChanged();

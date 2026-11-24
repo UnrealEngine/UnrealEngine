@@ -2541,6 +2541,22 @@ void FCurveEditor::AddBufferedCurves(const TSet<FCurveModelID>& InCurves)
 			UE_LOGF(LogCurveEditor, Warning, "Failed to buffer curve, curve model did not provide a copy.")
 		}
 	}
+
+	// If the user had previously buffered a curve, moved it, and now re-buffers it again, every view showing the
+	// buffered-curve overlay needs to redraw to show the new snapshot
+	if (GetSettings()->GetShowBufferedCurves())
+	{
+		if (const TSharedPtr<SCurveEditorPanel> Panel = WeakPanel.Pin())
+		{
+			for (const TSharedPtr<SCurveEditorView>& View : Panel->GetViews())
+			{
+				if (View.IsValid())
+				{
+					View->RefreshRetainer();
+				}
+			}
+		}
+	}
 }
 
 
@@ -2609,10 +2625,22 @@ void FCurveEditor::BlendBufferedCurveToTarget(
 	TargetCurve->SetKeyPositions(InKeysToBlend, KeyPositions);
 }
 
+/** Tells the user how many target curves were matched to a buffered curve and then left as they are */
+static void NotifyTargetCurvesLeftUnchanged(const int32 InNumCurves)
+{
+	const FText NotificationText = FText::Format(LOCTEXT("TargetCurvesLeftUnchanged"
+		, "Left {0} target curves unchanged, as a buffered curve could not be applied to them."), FText::AsNumber(InNumCurves));
+	FNotificationInfo Info(NotificationText);
+	Info.ExpireDuration = 6.f;
+	Info.bUseLargeFont = false;
+	Info.bUseSuccessFailIcons = true;
+	FSlateNotificationManager::Get().AddNotification(Info);
+}
+
 bool FCurveEditor::ProcessBufferedCurves(
 	const TSet<FCurveModelID>& InCurvesToApplyTo,
-	const TFunctionRef<void(const FCurveModelID&, const IBufferedCurveModel*, FCurveModel*, int32)>& InApplyToTarget,
-	bool bShowNotifications
+	const TFunctionRef<bool(const FCurveModelID&, const IBufferedCurveModel*, FCurveModel*, int32)>& InApplyToTarget,
+	const bool bInShowNotifications
 	)
 {
 	// Each curve can specify an "Intention" name. This gives a little bit of context about how the curve is intended to be used,
@@ -2622,9 +2650,14 @@ bool FCurveEditor::ProcessBufferedCurves(
 	// situations that users may try to use it in (such as buffering two sets of transform curves and applying it to two destination transform curves)
 	// or trying to copy something with a name like "Focal Length" and pasting it onto a different track. We don't handle these cases for now,
 	// but attempt to communicate it to the user via  toast notification when pasting fails for whatever reason.
-	int32 NumCurvesMatchedByIntent = 0;
 	int32 NumCurvesNoMatchedIntent = 0;
 	bool bFoundAnyMatchedIntent = false;
+	const int32 NumCurvesToApplyTo = InCurvesToApplyTo.Num();
+
+	// The notifications count what InApplyToTarget applied, since it can leave a matched target as it is
+	int32 NumCurvesApplied = 0;
+	int32 NumCurvesLeftUnchanged = 0;
+	TSet<int32> BufferedCurvesApplied;
 
 	TMap<FString, int32> IntentMatchIndexes;
 	for (const FCurveModelID& CurveModelID : InCurvesToApplyTo)
@@ -2678,12 +2711,19 @@ bool FCurveEditor::ProcessBufferedCurves(
 		// Finally, we can try to use the matched curve if one was found.
 		if (MatchedBufferedCurveIndex >= 0)
 		{
-			// We successfully matched, so count that one up!
-			NumCurvesMatchedByIntent++;
+			// We successfully matched. InApplyToTarget can still leave its target as it is, so count what it applied.
 			bFoundAnyMatchedIntent = true;
 
 			const IBufferedCurveModel* BufferedCurve = BufferedCurves[MatchedBufferedCurveIndex].Get();
-			InApplyToTarget(CurveModelID, BufferedCurve, TargetCurve, MatchedBufferedCurveIndex);
+			if (InApplyToTarget(CurveModelID, BufferedCurve, TargetCurve, MatchedBufferedCurveIndex))
+			{
+				NumCurvesApplied++;
+				BufferedCurvesApplied.Add(MatchedBufferedCurveIndex);
+			}
+			else
+			{
+				NumCurvesLeftUnchanged++;
+			}
 		}
 		else
 		{
@@ -2695,11 +2735,11 @@ bool FCurveEditor::ProcessBufferedCurves(
 	// If we managed to match any by intent, we're going to early out and assume that's what their intent was.
 	if (bFoundAnyMatchedIntent)
 	{
-		if (bShowNotifications)
+		if (bInShowNotifications)
 		{
 			const FText NotificationText = FText::Format(LOCTEXT("MatchedBufferedCurvesByIntent", "Applied {0}/{1} buffered curves to {2}/{3} target curves."),
-				FText::AsNumber(IntentMatchIndexes.Num()), FText::AsNumber(BufferedCurves.Num()),		// We used X of Y total buffered curves
-				FText::AsNumber(NumCurvesMatchedByIntent), FText::AsNumber(InCurvesToApplyTo.Num()));	// To apply to Z of W target curves,
+				FText::AsNumber(BufferedCurvesApplied.Num()), FText::AsNumber(BufferedCurves.Num()),	// We used X of Y total buffered curves
+				FText::AsNumber(NumCurvesApplied), FText::AsNumber(NumCurvesToApplyTo));				// To apply to Z of W target curves,
 
 			FNotificationInfo Info(NotificationText);
 			Info.ExpireDuration = 6.f;
@@ -2718,6 +2758,11 @@ bool FCurveEditor::ProcessBufferedCurves(
 				FailInfo.bUseSuccessFailIcons = true;
 				FSlateNotificationManager::Get().AddNotification(FailInfo);
 			}
+
+			if (NumCurvesLeftUnchanged > 0)
+			{
+				NotifyTargetCurvesLeftUnchanged(NumCurvesLeftUnchanged);
+			}
 		}
 
 		// Early out
@@ -2728,35 +2773,50 @@ bool FCurveEditor::ProcessBufferedCurves(
 	// If the number of curves match, we'll just do a 1:1 mapping. This works for most cases where you're trying
 	// to paste an unrelated curve onto another as it's likely that there's only one curve. We don't limit it to
 	// one curve though, we'll just warn...
-	if (InCurvesToApplyTo.Num() == BufferedCurves.Num())
+	if (NumCurvesToApplyTo == BufferedCurves.Num())
 	{
 		// This will work great in the case there's only one curve. It'll guess if there's more than one, relying on
 		// sets with no guaranteed order.
 		TArray<FCurveModelID> CurvesToApplyTo = InCurvesToApplyTo.Array();
 
-		for (int32 CurveIndex = 0; CurveIndex < InCurvesToApplyTo.Num(); CurveIndex++)
+		for (int32 CurveIndex = 0; CurveIndex < NumCurvesToApplyTo; CurveIndex++)
 		{
 			FCurveModel* TargetCurve = FindCurve(CurvesToApplyTo[CurveIndex]);
-			InApplyToTarget(CurvesToApplyTo[CurveIndex], BufferedCurves[CurveIndex].Get(), TargetCurve, CurveIndex);
-		}
-
-		if (bShowNotifications)
-		{
-			FText NotificationText;
-			if (InCurvesToApplyTo.Num() == 1)
+			if (InApplyToTarget(CurvesToApplyTo[CurveIndex], BufferedCurves[CurveIndex].Get(), TargetCurve, CurveIndex))
 			{
-				NotificationText = LOCTEXT("MatchedBufferedCurvesBySolo", "Applied buffered curve to target curve with no intention matching.");
+				NumCurvesApplied++;
 			}
 			else
 			{
-				NotificationText = LOCTEXT("MatchedBufferedCurvesByIndex", "Applied buffered curves with no intention matching. Order not guranteed.");
+				NumCurvesLeftUnchanged++;
+			}
+		}
+
+		if (bInShowNotifications)
+		{
+			if (NumCurvesApplied > 0)
+			{
+				FText NotificationText;
+				if (NumCurvesToApplyTo == 1)
+				{
+					NotificationText = LOCTEXT("MatchedBufferedCurvesBySolo", "Applied buffered curve to target curve with no intention matching.");
+				}
+				else
+				{
+					NotificationText = LOCTEXT("MatchedBufferedCurvesByIndex", "Applied buffered curves with no intention matching. Order not guranteed.");
+				}
+
+				FNotificationInfo Info(NotificationText);
+				Info.ExpireDuration = 6.f;
+				Info.bUseLargeFont = false;
+				Info.bUseSuccessFailIcons = false;
+				FSlateNotificationManager::Get().AddNotification(Info);
 			}
 
-			FNotificationInfo Info(NotificationText);
-			Info.ExpireDuration = 6.f;
-			Info.bUseLargeFont = false;
-			Info.bUseSuccessFailIcons = false;
-			FSlateNotificationManager::Get().AddNotification(Info);
+			if (NumCurvesLeftUnchanged > 0)
+			{
+				NotifyTargetCurvesLeftUnchanged(NumCurvesLeftUnchanged);
+			}
 		}
 
 		// Early out
@@ -2765,7 +2825,7 @@ bool FCurveEditor::ProcessBufferedCurves(
 
 	// If we got this far, we have no idea what to do. They're trying to match a bunch of curves with no intention and different amounts.
 	// Warn of failure and give up.
-	if (bShowNotifications)
+	if (bInShowNotifications)
 	{
 		const FText FailedNotificationText = LOCTEXT("NoBufferedCurvesMatched", "Failed to apply buffered curves, apply them one at a time instead.");
 
@@ -2779,33 +2839,79 @@ bool FCurveEditor::ProcessBufferedCurves(
 	return false;
 }
 
-bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bSwapBufferCurves)
+bool FCurveEditor::ApplyBufferedCurves(const TSet<FCurveModelID>& InCurvesToApplyTo, const bool bInSwapBufferCurves, TSet<FCurveModelID>* const OutCurvesApplied)
 {
 	using namespace UE::CurveEditor;
 	// Fyi, FScopedKeyChange won't make any entry in the Undo/Redo buffer if nothing was changed.
 	const FScopedCurveChange KeyChange(
 		FCurvesSnapshotBuilder(SharedThis(this), InCurvesToApplyTo),
-		bSwapBufferCurves ? LOCTEXT("SwapBufferedCurves", "Swap Buffered Curves") : LOCTEXT("ApplyBufferedCurves", "Apply Buffered Curves")
+		bInSwapBufferCurves ? LOCTEXT("SwapBufferedCurves", "Swap Buffered Curves") : LOCTEXT("ApplyBufferedCurves", "Apply Buffered Curves")
 		);
 
-	return ProcessBufferedCurves(InCurvesToApplyTo,
-		[this, bSwapBufferCurves](const FCurveModelID&, const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve, int32 MatchedBufferedCurveIndex)
+	// When several selected curves share one intent but only one buffered curve matches it, ProcessBufferedCurves
+	// falls back to matching all of them to that same slot (its 1-to-many copy support). ProcessBufferedCurves
+	// re-fetches BufferedCurves[MatchedBufferedCurveIndex] fresh for every target, so swapping a slot's content
+	// immediately would make the next same-slot target in this call read back an earlier target's pre-swap value
+	// instead of the original buffer. Deferring every swap-back write until every target has been processed keeps
+	// what gets applied correct. The slot can still only remember one target's pre-swap data afterward, so the
+	// last target processed to match a given slot is the one whose value survives there.
+	TMap<int32, TUniquePtr<IBufferedCurveModel>> DeferredSwapBacks;
+	TSet<FCurveModelID> CurvesApplied;
+	const bool bResult = ProcessBufferedCurves(InCurvesToApplyTo,
+		[this, bInSwapBufferCurves, &DeferredSwapBacks, &CurvesApplied]
+		(const FCurveModelID& InTargetCurveID, const IBufferedCurveModel* const InBufferedCurve, FCurveModel* const InTargetCurve, const int32 InMatchedBufferedCurveIndex)
 		{
+			// A read-only curve is left as it is. A rich curve would take the keys, since it only guards moves and attribute
+			// changes. A channel curve ignores the write, and the copy taken for a swap would then replace the buffered
+			// curve with keys that were never swapped out.
+			if (InTargetCurve->IsReadOnly())
+			{
+				return false;
+			}
+
+			// A swap puts the target's keys in the buffer. A curve that cannot give a copy of them is left as it is, since it
+			// would be overwritten with nothing to swap back. Its keys can also hold what a buffered curve does not, as an
+			// event channel's do.
 			TUniquePtr<IBufferedCurveModel> CurveModelCopy;
-			if (bSwapBufferCurves)
+			if (bInSwapBufferCurves)
 			{
-				CurveModelCopy = TargetCurve->CreateBufferedCurveCopy();
+				CurveModelCopy = InTargetCurve->CreateBufferedCurveCopy();
+				if (!CurveModelCopy)
+				{
+					UE_LOGF(LogCurveEditor, Warning, "Failed to swap buffered curve, curve model did not provide a copy.")
+					return false;
+				}
 			}
 
-			ApplyBufferedCurveToTarget(BufferedCurve, TargetCurve);
+			CurvesApplied.Add(InTargetCurveID);
+			ApplyBufferedCurveToTarget(InBufferedCurve, InTargetCurve);
 
-			if (bSwapBufferCurves)
+			if (CurveModelCopy)
 			{
-				BufferedCurves[MatchedBufferedCurveIndex] = MoveTemp(CurveModelCopy);
+				if (DeferredSwapBacks.Contains(InMatchedBufferedCurveIndex))
+				{
+					UE_LOGF(LogCurveEditor, Warning, "Multiple selected curves matched the same buffered curve. Only the last one's value could be kept in the buffer.")
+				}
+
+				DeferredSwapBacks.Add(InMatchedBufferedCurveIndex, MoveTemp(CurveModelCopy));
 			}
+
+			return true;
 		},
-		/*bShowNotifications*/ true
+		/*bInShowNotifications*/ true
 		);
+
+	for (TPair<int32, TUniquePtr<IBufferedCurveModel>>& SwapBack : DeferredSwapBacks)
+	{
+		BufferedCurves[SwapBack.Key] = MoveTemp(SwapBack.Value);
+	}
+
+	if (OutCurvesApplied)
+	{
+		*OutCurvesApplied = MoveTemp(CurvesApplied);
+	}
+
+	return bResult;
 }
 
 bool FCurveEditor::BlendBufferedCurves(
@@ -2816,13 +2922,14 @@ bool FCurveEditor::BlendBufferedCurves(
 	// No transaction and no notifications here: this is meant to be driven repeatedly (e.g. by a tween slider) and the
 	// caller owns the transaction and the restore-to-original-before-each-call behaviour.
 	return ProcessBufferedCurves(InCurvesToBlend,
-		[this, InWeight, &InKeysToBlend](const FCurveModelID& CurveId, const IBufferedCurveModel* BufferedCurve, FCurveModel* TargetCurve, int32 /*MatchedBufferedCurveIndex*/)
+		[this, InWeight, &InKeysToBlend](const FCurveModelID& InCurveId, const IBufferedCurveModel* const InBufferedCurve, FCurveModel* const InTargetCurve, const int32 /*InMatchedBufferedCurveIndex*/)
 		{
-			const TArray<FKeyHandle>* KeysForCurve = InKeysToBlend.Find(CurveId);
+			const TArray<FKeyHandle>* const KeysForCurve = InKeysToBlend.Find(InCurveId);
 			const TArrayView<const FKeyHandle> KeyView = KeysForCurve ? TArrayView<const FKeyHandle>(*KeysForCurve) : TArrayView<const FKeyHandle>{};
-			BlendBufferedCurveToTarget(BufferedCurve, TargetCurve, InWeight, KeyView);
+			BlendBufferedCurveToTarget(InBufferedCurve, InTargetCurve, InWeight, KeyView);
+			return true;
 		},
-		/*bShowNotifications*/ false
+		/*bInShowNotifications*/ false
 		);
 }
 
