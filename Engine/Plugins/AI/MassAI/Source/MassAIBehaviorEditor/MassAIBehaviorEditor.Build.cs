@@ -27,6 +27,7 @@ namespace UnrealBuildTool.Rules
 				"AIModule",
 				"AppFramework",
 				"Core",
+				"EditorSubsystem",
 				"CoreUObject",
 				"Engine",
 				"InputCore",
@@ -36,6 +37,7 @@ namespace UnrealBuildTool.Rules
 				"MassEntity",
 				"Slate",
 				"SlateCore",
+				"UnrealEd",
 			}
 			);
 		}
