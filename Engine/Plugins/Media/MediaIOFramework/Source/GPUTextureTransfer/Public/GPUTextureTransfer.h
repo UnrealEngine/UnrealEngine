@@ -33,9 +33,9 @@ namespace UE::GPUTextureTransfer
 		switch (InFormat)
 		{
 		case ::PF_B8G8R8A8:
+		case ::PF_A2B10G10R10: // 4-byte texels, transferred like 8-bit BGRA.
 			OutFormat = EPixelFormat::PF_8Bit;
 			return true;
-		case ::PF_A2B10G10R10:
 		case ::PF_R32G32B32A32_UINT:
 			OutFormat = EPixelFormat::PF_10Bit;
 			return true;

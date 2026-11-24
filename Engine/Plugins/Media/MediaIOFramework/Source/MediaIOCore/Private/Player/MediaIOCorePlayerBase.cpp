@@ -852,7 +852,8 @@ void FMediaIOCorePlayerBase::CreateAndRegisterTextures()
 			else if (ColorFormat == EMediaIOCoreColorFormat::YUV10)
 			{
 				InputFormat = EPixelFormat::PF_A2B10G10R10;
-				TextureWidth = 4 * (TextureWidth / 6);
+				// Same layout as the sample's v210 dimensions: 4 texels per 6 pixels, rows padded to 48 pixels.
+				TextureWidth = 4 * ((((TextureWidth + 47) / 48) * 48) / 6);
 				Stride = TextureWidth * 4;
 			}
 			else if (ColorFormat == EMediaIOCoreColorFormat::RGB10_444)
