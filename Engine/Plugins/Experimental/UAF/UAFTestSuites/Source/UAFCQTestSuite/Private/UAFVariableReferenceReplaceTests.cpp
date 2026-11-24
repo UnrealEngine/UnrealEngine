@@ -350,6 +350,76 @@ TEST_CLASS(FVariableReferenceReplaceTests, "Animation.UAF.Functional")
 			});
 	}
 
+	// Moving shared and graph-local variables together into a new shared-variables asset must not crash.
+	TEST_METHOD(MoveMixedSourceVariablesToNewSharedVariables_RepointsReferences)
+	{
+		TestCommandBuilder
+			.Do(TEXT("Create a shared-variables asset with a bool variable"), [&]()
+			{
+				CreateSharedVariables(TEXT("VarRefMoveSourceShared"), TEXT("Mesh"), SharedVariablesAsset);
+			})
+			.Then(TEXT("Create anim graph with a local variable and a shared-variable node referencing Mesh"), [&]()
+			{
+				CreateGraph();
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::AddVariable(AnimGraph, FAnimNextParamType::GetType<bool>(), TEXT("NewVariable"), TEXT("false"))));
+				AddSharedVariableNode(SharedVariablesAsset, TEXT("Mesh"));
+				ASSERT_THAT(IsTrue(HasSharedNodeReferencing(FName(TEXT("Mesh")))));
+			})
+			.Then(TEXT("Move both variables into a new shared-variables asset"), [&]()
+			{
+				SharedVariablesAssetB = CastChecked<UUAFSharedVariables>(UAFTestsUtilities::CreateFactoryObject(NewObject<UUAFSharedVariablesFactory>(), UUAFSharedVariables::StaticClass(), TEXT("VarRefMoveTargetShared")));
+				ASSERT_THAT(IsNotNull(SharedVariablesAssetB));
+
+				// Resolve the source reference while the variable still exists in its original asset
+				const FAnimNextSoftVariableReference Find = FAnimNextSoftVariableReference::FromName(TEXT("Mesh"), FSoftObjectPath(SharedVariablesAsset));
+
+				TArray<UAnimNextVariableEntry*> EntriesToMove;
+				EntriesToMove.Add(CastChecked<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(SharedVariablesAsset, TEXT("Mesh"))));
+				EntriesToMove.Add(CastChecked<UAnimNextVariableEntry>(UAFTestsUtilities::FindEntryByName(AnimGraph, TEXT("NewVariable"))));
+				TArray<UUAFRigVMAssetEditorData*> SourceEditorDatas;
+				for (UAnimNextVariableEntry* Entry : EntriesToMove)
+				{
+					Cast<IUAFRigVMVariableInterface>(Entry)->SetVariableScope(EUAFVariableScope::Internal, false);
+					SourceEditorDatas.AddUnique(Entry->GetTypedOuter<UUAFRigVMAssetEditorData>());
+					ASSERT_THAT(IsNotNull(UE::UAF::UncookedOnly::FUtils::MoveVariableToAsset(Entry, SharedVariablesAssetB, false, false)));
+				}
+
+				// The transient graph is not reachable through the asset registry, so repoint it explicitly
+				const FAnimNextSoftVariableReference Replace = FAnimNextSoftVariableReference::FromName(TEXT("Mesh"), FSoftObjectPath(SharedVariablesAssetB));
+				UE::UAF::UncookedOnly::FUtils::ReplaceVariableReferences(EditorData, Find, Replace, true, false, false);
+
+				// As the Create Shared Variables command does, every source imports the new asset; the repointed graph already does
+				TestRunner->AddExpectedError(TEXT("Shared variables already referenced"), EAutomationExpectedErrorFlags::Contains, 1);
+				for (UUAFRigVMAssetEditorData* SourceEditorData : SourceEditorDatas)
+				{
+					SourceEditorData->AddSharedVariables(SharedVariablesAssetB, false, false);
+				}
+			})
+			.Then(TEXT("The new asset owns both variables and the graph node references it"), [&]()
+			{
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::FindEntryByName(SharedVariablesAssetB, TEXT("Mesh"))));
+				ASSERT_THAT(IsNotNull(UAFTestsUtilities::FindEntryByName(SharedVariablesAssetB, TEXT("NewVariable"))));
+				ASSERT_THAT(IsNull(UAFTestsUtilities::FindEntryByName(SharedVariablesAsset, TEXT("Mesh"))));
+				ASSERT_THAT(IsNull(UAFTestsUtilities::FindEntryByName(AnimGraph, TEXT("NewVariable"))));
+
+				const bool bNodeReferencesNewAsset = [this]()
+				{
+					for (const URigVMNode* Node : ControllerGraph->GetNodes())
+					{
+						// The shared-variable node's subtitle is the name of its source asset
+						if (Cast<UUAFSharedVariableNode>(Node) && CastChecked<URigVMVariableNode>(Node)->GetVariableName() == FName(TEXT("Mesh")) && Node->GetNodeSubTitle() == SharedVariablesAssetB->GetFName().ToString())
+						{
+							return true;
+						}
+					}
+					return false;
+				}();
+				ASSERT_THAT(IsTrue(bNodeReferencesNewAsset));
+				ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::HasSharedVariablesReference(EditorData, SharedVariablesAssetB)));
+				ASSERT_THAT(IsTrue(UE::UAF::UncookedOnly::FUtils::HasSharedVariablesReference(UE::UAF::UncookedOnly::FUtils::GetEditorData(SharedVariablesAsset), SharedVariablesAssetB)));
+			});
+	}
+
 	// Two state-tree conditions of the same struct type, each binding its bindable to a DIFFERENT variable.
 	// Replacing one variable must rewrite only the originating condition's binding and leave the sibling's intact.
 	// State-tree nodes are structs sharing the asset as owner and the same property path, so the pre-fix override
