@@ -130439,8 +130439,6 @@
     <File Name="Templates/TP_AEC_ProdConfigBP/Content/ProductAssets/VariantSet.uasset" Hash="e5ca85e3cf0c8601ffb2c4edba5d3434dc586cc5" />
     <File Name="Templates/TP_AEC_ProdConfigBP/Media/TP_AEC_ProdConfigBP.png" Hash="7b81a79b5af27f4ec68fa40637726e5f236b54cf" />
     <File Name="Templates/TP_AEC_ProdConfigBP/Media/TP_AEC_ProdConfigBP_Preview.png" Hash="b242417c14ac5ecf77eef1274fdaecbf33fcde08" />
-    <File Name="Templates/TP_AgentReady/Media/TP_AgentReady.png" Hash="f0dfbbdd846e45d3f7a31a79795e6af4ff4db0d5" />
-    <File Name="Templates/TP_AgentReady/Media/TP_AgentReady_Preview.png" Hash="364d9b73274ced768dc52492325457c305982a4b" />
     <File Name="Templates/TP_Blank/Media/TP_Blank.png" Hash="f0dfbbdd846e45d3f7a31a79795e6af4ff4db0d5" />
     <File Name="Templates/TP_Blank/Media/TP_Blank_Preview.png" Hash="364d9b73274ced768dc52492325457c305982a4b" />
     <File Name="Templates/TP_BlankBP/Media/TP_BlankBP.png" Hash="f0dfbbdd846e45d3f7a31a79795e6af4ff4db0d5" />
