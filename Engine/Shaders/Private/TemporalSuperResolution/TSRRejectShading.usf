@@ -637,7 +637,8 @@ void RejectShadingCS(
 		}
 	}
 
-	tsr_tensor_halfC OriginalInput = ComposeTranslucencyForRejection(OriginalOpaqueInput, OriginalTranslucencyInput, bHasPixelAnimation);
+	FAlphaClassification AlphaClassification;
+	tsr_tensor_halfC OriginalInput = ComposeTranslucencyForRejection(OriginalOpaqueInput, OriginalTranslucencyInput, bHasPixelAnimation, /* out */ AlphaClassification);
 	
 	// Despill to LDS to make room in VGPRs for the convolutions of MeasureRejection()
 	#if CONFIG_LDS_DESPILL
@@ -720,6 +721,10 @@ void RejectShadingCS(
 		MinMax3x3(ExposedInput, /* out */ ExposedInputMin, /* out */ ExposedInputMax);
 
 		bAliasingIsVisible = IsAliasingVisible(ExposedInputMax - ExposedInputMin);
+		#if CONFIG_PREFILTERED_ALPHA
+			// The spatial anti-aliasing offset follows luminance and would move prefiltered alpha edges.
+			bAliasingIsVisible = and(bAliasingIsVisible, not(AlphaClassification.bIsPrefilteredEdge));
+		#endif
 
 		tsr_tensor_halfC ClampedInput = Clamp3x3(ExposedInput, fastClamp(ExposedHistory, ExposedInputMin, ExposedInputMax));
 		tsr_tensor_halfC ClampedHistory = AnnihilateToGuide3x3(ExposedHistory, /* Guide = */ ExposedInput);
@@ -734,6 +739,9 @@ void RejectShadingCS(
 			bApplyThinGeometryRelaxation,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
+#if CONFIG_PREFILTERED_ALPHA
+			AlphaClassification.bHasFractionalAlpha,
+#endif
 			/* out */ RejectionBlendFinal,
 			/* out */ RejectionClampBlend);
 	}
@@ -797,6 +805,9 @@ void RejectShadingCS(
 			false,
 #endif
 			/* bEnableMoireError = */ CONFIG_MOIRE_DETECTION != 0 && bEnableFlickeringHeuristic != 0,
+#if CONFIG_PREFILTERED_ALPHA
+			AlphaClassification.bHasFractionalAlpha,
+#endif
 			/* out */ ResurrectionRejectionBlendFinal,
 			/* out */ ResurrectionRejectionClampBlend);
 			

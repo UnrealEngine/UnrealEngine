@@ -53,6 +53,15 @@ TAutoConsoleVariable<int32> CVarTSRAlphaChannel(
 
 FAutoConsoleVariableDeprecated ShadowCVarTSRAplhaChannel(TEXT("r.TSR.AplhaChannel"), TEXT("r.TSR.AlphaChannel"), TEXT("5.6"));
 
+TAutoConsoleVariable<int32> CVarTSRPrefilteredAlpha(
+	TEXT("r.TSR.PrefilteredAlpha"), 0,
+	TEXT("Treat fractional scene color alpha as prefiltered for temporal reconstruction, e.g. keyed media and soft mattes.\n")
+	TEXT("Requires TSR alpha channel processing, r.Deferred.SupportPrimitiveAlphaHoldout, and primitive alpha holdout enabled for the view.\n")
+	TEXT("Requires High or above TSR history update quality (r.TSR.History.UpdateQuality >= 2). Lower qualities use default alpha processing.\n")
+	TEXT(" 0: default alpha processing (default);\n")
+	TEXT(" 1: Treat fractional alpha as prefiltered.\n"),
+	ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<float> CVarTSRHistorySampleCount(
 	TEXT("r.TSR.History.SampleCount"), 16.0f,
 	TEXT("Maximum number sample for each output pixel in the history. Higher values means more stability on highlights on static images, ")
@@ -1036,6 +1045,7 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 		SHADER_PARAMETER(int32, TileOverscan)
 		SHADER_PARAMETER(int32, bEnableResurrection)
 		SHADER_PARAMETER(int32, bEnableFlickeringHeuristic)
+		SHADER_PARAMETER(int32, bPrefilteredAlpha)
 		SHADER_PARAMETER(int32, bPassthroughAlpha)
 		SHADER_PARAMETER(float, ExposureOffsetFactor)
 		SHADER_PARAMETER(int32, RejectShadingMode)
@@ -2120,6 +2130,14 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 
 	// Whether alpha channel is supported.
 	const bool bSupportsAlpha = PassConfig.AlphaChannel >= 0 ? (PassConfig.AlphaChannel > 0) : IsPostProcessingWithAlphaChannelSupported();
+	const FTSRUpdateHistoryCS::EQuality UpdateHistoryQuality = FTSRUpdateHistoryCS::EQuality(FMath::Clamp(PassConfig.HistoryUpdateQuality, 0, int32(FTSRUpdateHistoryCS::EQuality::MAX) - 1));
+	// Prefiltered alpha is a runtime branch in RejectShading, only at High or above history quality.
+	// The explicit deferred support check also excludes the path tracer's holdout-support override.
+	const bool bEnablePrefilteredAlpha = bSupportsAlpha
+		&& CVarTSRPrefilteredAlpha.GetValueOnRenderThread() != 0
+		&& IsDeferredPrimitiveAlphaHoldoutSupported()
+		&& IsPrimitiveAlphaHoldoutEnabled(View)
+		&& UpdateHistoryQuality >= FTSRUpdateHistoryCS::EQuality::High;
 
 	const bool bOutline = !bSupportsAlpha && IsTSROutlineEnabled(View) && PassInputs.Outline.IsValid();
 	const bool bOutlineInputHistory = bOutline && GetTSROutlineQuality() == 0;
@@ -2165,8 +2183,6 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		}
 	}
 	FTSRHistoryArrayIndices HistoryArrayIndices = TranslateHistoryFormatBitsToArrayIndices(HistoryFormatBits);
-
-	FTSRUpdateHistoryCS::EQuality UpdateHistoryQuality = FTSRUpdateHistoryCS::EQuality(FMath::Clamp(PassConfig.HistoryUpdateQuality, 0, int32(FTSRUpdateHistoryCS::EQuality::MAX) - 1));
 
 	bool bIsSeparateTranslucyTexturesValid = PassInputs.PostDOFTranslucencyResources.IsValid();
 
@@ -3356,6 +3372,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		PassParameters->TileOverscan = TileOverscan;
 		PassParameters->ExposureOffsetFactor = PassConfig.ShadingRejectionExposureOffsetFactor;
 		PassParameters->bEnableResurrection = bCanResurrectHistory;
+		PassParameters->bPrefilteredAlpha = bEnablePrefilteredAlpha;
 		PassParameters->bEnableFlickeringHeuristic = FlickeringFramePeriod > 0.0f;
 		PassParameters->bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(View);
 		PassParameters->RejectShadingMode = CVarTSRShadingRejectionMode.GetValueOnRenderThread();
@@ -3505,7 +3522,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		TShaderMapRef<FTSRRejectShadingCS> ComputeShader(View.ShaderMap, PermutationVector);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("TSR RejectShading(#%d TileSize=%d PaddingCostMultiplier=%1.1f WaveSize=%d VALU=%s%s FlickeringFramePeriod=%f%s) %dx%d",
+			RDG_EVENT_NAME("TSR RejectShading(#%d TileSize=%d PaddingCostMultiplier=%1.1f WaveSize=%d VALU=%s%s FlickeringFramePeriod=%f%s%s) %dx%d",
 				PermutationVector.ToDimensionValueId(),
 				TileSize,
 				FMath::Pow(float(GroupTileSize) / float(TileSize), 2),
@@ -3514,6 +3531,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>().Get<FTSRShader::FAlphaChannelDim>() ? TEXT(" AlphaChannel") : TEXT(""),
 				PassParameters->FlickeringFramePeriod,
 				PassParameters->bEnableResurrection ? TEXT(" Resurrection") : TEXT(""),
+				bEnablePrefilteredAlpha ? TEXT(" PrefilteredAlpha") : TEXT(""),
 				InputRect.Width(), InputRect.Height()),
 			AsyncComputePasses >= 3 ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
 			ComputeShader,
@@ -3792,11 +3810,12 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		TShaderMapRef<FTSRUpdateHistoryCS> ComputeShader(View.ShaderMap, PermutationVector);
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("TSR UpdateHistory(#%d Quality=%s%s%s%s%s%s%s) %dx%d",
+			RDG_EVENT_NAME("TSR UpdateHistory(#%d Quality=%s%s%s%s%s%s%s%s) %dx%d",
 				PermutationVector.ToDimensionValueId(),
 				kUpdateQualityNames[int32(PermutationVector.Get<FTSRUpdateHistoryCS::FQualityDim>())],
 				PermutationVector.Get<FTSRShader::F16BitVALUDim>() ? TEXT(" 16bit") : TEXT(""),
 				PermutationVector.Get<FTSRShader::FAlphaChannelDim>() ? TEXT(" AlphaChannel") : TEXT(""),
+				bEnablePrefilteredAlpha ? TEXT(" PrefilteredAlpha") : TEXT(""),
 				HistoryColorFormat == PF_FloatR11G11B10 ? TEXT(" R11G11B10") : TEXT(""),
 				bReprojectionField ? TEXT(" ReprojectionField") : TEXT(""),
 				bSupportsLensDistortion ? (bLensDistortion ? TEXT(" ApplyLensDistortion") : TEXT(" SupportLensDistortion")) : TEXT(""),
