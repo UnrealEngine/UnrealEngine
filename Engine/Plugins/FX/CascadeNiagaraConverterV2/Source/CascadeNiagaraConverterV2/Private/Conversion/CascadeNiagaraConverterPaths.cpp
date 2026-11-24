@@ -70,6 +70,9 @@ namespace CascadeConvPaths
 	const TCHAR* const Script_ApplyVectorField = TEXT("/Niagara/VectorFields/ApplyVectorField.ApplyVectorField");
 	const TCHAR* const Script_BeamEmitterSetup = TEXT("/Niagara/Modules/Beams/BeamEmitterSetup.BeamEmitterSetup");
 	const TCHAR* const Script_CameraOffset = TEXT("/Niagara/Modules/Update/Camera/CameraOffset.CameraOffset");
+	const TCHAR* const Script_CascadeEventReceive = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventReceive.CascadeEventReceive");
+	const TCHAR* const Script_CascadeEventWrite = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWrite.CascadeEventWrite");
+	const TCHAR* const Script_CascadeEventWriteSpawn = TEXT("/CascadeNiagaraConverterV2/Modules/CascadeEventWriteSpawn.CascadeEventWriteSpawn");
 	const TCHAR* const Script_Collision = TEXT("/Niagara/Modules/Collision/Collision.Collision");
 	const TCHAR* const Script_Color = TEXT("/Niagara/Modules/Update/Color/Color.Color");
 	const TCHAR* const Script_Drag = TEXT("/Niagara/Modules/Update/Forces/Drag.Drag");

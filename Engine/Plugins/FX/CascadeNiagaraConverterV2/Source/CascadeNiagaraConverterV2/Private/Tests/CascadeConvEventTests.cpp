@@ -10,10 +10,13 @@
 #include "Distributions/DistributionVectorConstant.h"
 #include "Misc/AutomationTest.h"
 #include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceCascadeEvents.h"
 #include "NiagaraEmitter.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraScript.h"
+#include "NiagaraSimCache.h"
+#include "NiagaraSimCacheFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
@@ -25,6 +28,7 @@
 #include "Particles/ParticleSpriteEmitter.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/Spawn/ParticleModuleSpawn.h"
+#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
 #include "Particles/Velocity/ParticleModuleVelocity.h"
 #include "PreviewScene.h"
 #include "UObject/Package.h"
@@ -56,6 +60,104 @@ namespace CascadeConvEventTestsPrivate
 	{
 		return System->GetEmitterHandles().FindByPredicate([Name](const FNiagaraEmitterHandle& Handle) { return Handle.GetName() == FName(Name); });
 	}
+
+	// Streaks move at 100 units/s; each death (after 0.1s) or spawn sends an event that spawns a Sparkle particle inheriting its velocity.
+	UParticleSystem* MakeEventSource(const FString& Folder, EParticleEventType EventType, FName EventName, bool bGpuSparkle)
+	{
+		UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
+
+		UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 30.0f, EventType == EPET_Death ? 0.1f : 2.0f);
+		UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
+		FParticleEvent_GenerateInfo& EventInfo = Generator->Events.AddDefaulted_GetRef();
+		EventInfo.Type = EventType;
+		EventInfo.CustomName = EventName;
+		Streaks->GetLODLevel(0)->Modules.Add(Generator);
+		UParticleModuleVelocity* StreakVelocity = NewObject<UParticleModuleVelocity>(Source);
+		UDistributionVectorConstant* StreakVelocityValue = NewObject<UDistributionVectorConstant>(StreakVelocity);
+		StreakVelocityValue->Constant = FVector(100.0f, 0.0f, 0.0f);
+		StreakVelocity->StartVelocity.Distribution = StreakVelocityValue;
+		StreakVelocity->StartVelocityRadial.Distribution = MakeConstant(StreakVelocity, 0.0f);
+		Streaks->GetLODLevel(0)->Modules.Add(StreakVelocity);
+
+		UParticleSpriteEmitter* Sparkle = AddEmitter(Source, TEXT("Sparkle"), 0.0f, 2.0f);
+		UParticleModuleEventReceiverSpawn* Receiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
+		Receiver->EventName = EventName;
+		Receiver->EventGeneratorType = EventType;
+		Receiver->SpawnCount.Distribution = MakeConstant(Receiver, 1.0f);
+		Receiver->bInheritVelocity = true;
+		Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
+		if (bGpuSparkle)
+		{
+			Sparkle->GetLODLevel(0)->TypeDataModule = NewObject<UParticleModuleTypeDataGpu>(Source);
+		}
+		return Source;
+	}
+
+	const UNiagaraDataInterfaceCascadeEvents* FindCascadeEventsDI(const FVersionedNiagaraEmitterData& Data)
+	{
+		TArray<UNiagaraScript*> Scripts;
+		Data.GetScripts(Scripts, false);
+		for (const UNiagaraScript* Script : Scripts)
+		{
+			for (const FNiagaraScriptDataInterfaceInfo& Info : Script->GetCachedDefaultDataInterfaces())
+			{
+				if (const UNiagaraDataInterfaceCascadeEvents* EventsDI = Cast<UNiagaraDataInterfaceCascadeEvents>(Info.DataInterface))
+				{
+					return EventsDI;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// Runs one component per origin side by side and returns each one's Sparkle positions after a second.
+	TArray<TArray<FVector>> SimulateSparkle(UNiagaraSystem* System, TConstArrayView<FVector> Origins, TArray<TArray<FVector>>* OutStreaks = nullptr)
+	{
+		FPreviewScene PreviewScene(FPreviewScene::ConstructionValues().ForceUseMovementComponentInNonGameWorld(true));
+		TArray<UNiagaraComponent*> Components;
+		for (const FVector& Origin : Origins)
+		{
+			UNiagaraComponent* Component = NewObject<UNiagaraComponent>();
+			Component->SetAllowScalability(false);
+			Component->SetAsset(System);
+			Component->SetForceSolo(true);
+			PreviewScene.AddComponent(Component, FTransform(Origin));
+			Component->Activate(true);
+			Component->SetComponentTickEnabled(false);
+			Components.Add(Component);
+		}
+
+		TArray<TArray<FVector>> Positions;
+		Positions.SetNum(Components.Num());
+		TArray<TArray<FVector>> StreaksPositions;
+		StreaksPositions.SetNum(Components.Num());
+		for (int32 Frame = 0; Frame < 30; ++Frame)
+		{
+			for (int32 ComponentIndex = 0; ComponentIndex < Components.Num(); ++ComponentIndex)
+			{
+				// Reads append, so keep only the last frame; a failed capture leaves nothing to pass on.
+				Positions[ComponentIndex].Reset();
+				StreaksPositions[ComponentIndex].Reset();
+				UNiagaraSimCache* CapturedCache = nullptr;
+				UNiagaraSimCache* SimCache = NewObject<UNiagaraSimCache>(GetTransientPackage());
+				if (UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate(SimCache, FNiagaraSimCacheCreateParameters(), Components[ComponentIndex], CapturedCache, true, 1.0f / 30.0f) && CapturedCache != nullptr)
+				{
+					CapturedCache->ReadPositionAttribute(Positions[ComponentIndex], TEXT("Position"), TEXT("Sparkle"));
+					CapturedCache->ReadPositionAttribute(StreaksPositions[ComponentIndex], TEXT("Position"), TEXT("Streaks"));
+				}
+			}
+		}
+		if (OutStreaks != nullptr)
+		{
+			*OutStreaks = MoveTemp(StreaksPositions);
+		}
+
+		for (UNiagaraComponent* Component : Components)
+		{
+			Component->DestroyComponent();
+		}
+		return Positions;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvDeathEventTest, "CascadeConvV2.Events.DeathEventSpawn",
@@ -66,28 +168,7 @@ bool FCascadeConvDeathEventTest::RunTest(const FString& Parameters)
 	using namespace CascadeConvEventTestsPrivate;
 
 	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	UParticleSystem* Source = NewObject<UParticleSystem>(CreatePackage(*(Folder / TEXT("Source"))), TEXT("Source"), RF_Public | RF_Standalone);
-
-	UParticleSpriteEmitter* Streaks = AddEmitter(Source, TEXT("Streaks"), 30.0f, 0.1f);
-	UParticleModuleEventGenerator* Generator = NewObject<UParticleModuleEventGenerator>(Source);
-	FParticleEvent_GenerateInfo& DeathInfo = Generator->Events.AddDefaulted_GetRef();
-	DeathInfo.Type = EPET_Death;
-	DeathInfo.CustomName = TEXT("SparkDeath");
-	Streaks->GetLODLevel(0)->Modules.Add(Generator);
-	UParticleModuleVelocity* StreakVelocity = NewObject<UParticleModuleVelocity>(Source);
-	UDistributionVectorConstant* StreakVelocityValue = NewObject<UDistributionVectorConstant>(StreakVelocity);
-	StreakVelocityValue->Constant = FVector(100.0f, 0.0f, 0.0f);
-	StreakVelocity->StartVelocity.Distribution = StreakVelocityValue;
-	StreakVelocity->StartVelocityRadial.Distribution = MakeConstant(StreakVelocity, 0.0f);
-	Streaks->GetLODLevel(0)->Modules.Add(StreakVelocity);
-
-	UParticleSpriteEmitter* Sparkle = AddEmitter(Source, TEXT("Sparkle"), 0.0f, 2.0f);
-	UParticleModuleEventReceiverSpawn* Receiver = NewObject<UParticleModuleEventReceiverSpawn>(Source);
-	Receiver->EventName = TEXT("SparkDeath");
-	Receiver->EventGeneratorType = EPET_Death;
-	Receiver->SpawnCount.Distribution = MakeConstant(Receiver, 1.0f);
-	Receiver->bInheritVelocity = true;
-	Sparkle->GetLODLevel(0)->Modules.Add(Receiver);
+	UParticleSystem* Source = MakeEventSource(Folder, EPET_Death, TEXT("SparkDeath"), false);
 
 	FCascadeConvConversionReport Report;
 	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_DeathEvent"), &Report, FCascadeConvOptions());
@@ -167,6 +248,211 @@ bool FCascadeConvDeathEventTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Sparkle spawned from Streaks deaths (%d particles)"), SparkleParticles), SparkleParticles > 0);
 		TestTrue(FString::Printf(TEXT("Sparkle spawns at death positions and inherits velocity (bounds %s)"), *SparkleBounds.ToString()), SparkleBounds.IsValid && SparkleBounds.Min.X > 5.0 && SparkleBounds.Max.X > 50.0);
 		Component->DestroyComponent();
+	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvGpuDeathEventTest, "CascadeConvV2.Events.DeathEventSpawnGpu",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvGpuDeathEventTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = MakeEventSource(Folder, EPET_Death, TEXT("SparkDeath"), true);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_GpuDeathEvent"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+	{
+		for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+		{
+			TestFalse(FString::Printf(TEXT("%s has no event warning: %s"), *EmitterReport.EmitterName, *Message.Message), Message.Message.Contains(TEXT("event"), ESearchCase::IgnoreCase) && Message.MessageSeverity != ENiagaraMessageSeverity::Info);
+		}
+	}
+
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	const FNiagaraEmitterHandle* StreaksHandle = FindHandle(Converted, TEXT("Streaks"));
+	const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+	FVersionedNiagaraEmitterData* StreaksData = StreaksHandle != nullptr ? StreaksHandle->GetEmitterData() : nullptr;
+	FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr;
+	if (!TestNotNull(TEXT("Streaks data"), StreaksData) || !TestNotNull(TEXT("Sparkle data"), SparkleData))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	TestTrue(TEXT("Sparkle stays on the GPU"), SparkleData->SimTarget == ENiagaraSimTarget::GPUComputeSim);
+	TestEqual(TEXT("Sparkle has no Niagara event handler"), SparkleData->GetEventHandlers().Num(), 0);
+	const UNiagaraDataInterfaceCascadeEvents* WriterDI = FindCascadeEventsDI(*StreaksData);
+	const UNiagaraDataInterfaceCascadeEvents* ReceiverDI = FindCascadeEventsDI(*SparkleData);
+	TestTrue(TEXT("Streaks writes SparkDeath"), WriterDI != nullptr && WriterDI->GeneratedEvents.Contains(FName(TEXT("SparkDeath"))));
+	TestTrue(TEXT("Sparkle receives SparkDeath"), ReceiverDI != nullptr && ReceiverDI->ReceivedEvent == FName(TEXT("SparkDeath")));
+
+	// The same system runs with Sparkle on the GPU, then on the CPU; two components apart check that events stay in their own instance.
+	const FVector Origins[] = { FVector::ZeroVector, FVector(10000.0, 0.0, 0.0) };
+	for (const ENiagaraSimTarget SimTarget : { ENiagaraSimTarget::GPUComputeSim, ENiagaraSimTarget::CPUSim })
+	{
+		const TCHAR* TargetName = SimTarget == ENiagaraSimTarget::GPUComputeSim ? TEXT("GPU") : TEXT("CPU");
+		if (SparkleData->SimTarget != SimTarget)
+		{
+			SparkleData->SimTarget = SimTarget;
+			Converted->RequestCompile(true);
+			Converted->WaitForCompilationComplete(true);
+		}
+
+		for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+		{
+			TArray<UNiagaraScript*> Scripts;
+			Handle.GetEmitterData()->GetScripts(Scripts, false);
+			for (const UNiagaraScript* Script : Scripts)
+			{
+				TestTrue(FString::Printf(TEXT("%s: %s script %s compiles"), TargetName, *Handle.GetName().ToString(), *Script->GetName()), Script->GetLastCompileStatus() != ENiagaraScriptCompileStatus::NCS_Error);
+			}
+		}
+
+		const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins);
+		for (int32 OriginIndex = 0; OriginIndex < UE_ARRAY_COUNT(Origins); ++OriginIndex)
+		{
+			const TArray<FVector>& Sparkles = Positions[OriginIndex];
+			const double OriginX = Origins[OriginIndex].X;
+			FBox Bounds(ForceInit);
+			for (const FVector& Position : Sparkles)
+			{
+				Bounds += Position;
+			}
+			AddInfo(FString::Printf(TEXT("%s: component %d has %d Sparkle particles in %s"), TargetName, OriginIndex, Sparkles.Num(), *Bounds.ToString()));
+			// Streaks spawn at 30/s and die after 3 frames, so 25 have died by the last frame, each spawning one Sparkle the frame after.
+			TestTrue(FString::Printf(TEXT("%s: component %d spawned one Sparkle per Streaks death (%d particles)"), TargetName, OriginIndex, Sparkles.Num()), Sparkles.Num() == 25);
+
+			// Each dies 10 units along X and moves on at its 100 units/s; X steps by 100/30 between Sparkles of consecutive deaths.
+			TArray<double> OffsetsX;
+			for (const FVector& Position : Sparkles)
+			{
+				TestTrue(FString::Printf(TEXT("%s: component %d Sparkle stays on the X axis at %s"), TargetName, OriginIndex, *Position.ToString()), FMath::Abs(Position.Y) < 0.01 && FMath::Abs(Position.Z) < 0.01);
+				OffsetsX.Add(Position.X - OriginX);
+			}
+			OffsetsX.Sort();
+			TestTrue(FString::Printf(TEXT("%s: component %d Sparkle spawns at its own death positions and inherits velocity (bounds %s)"), TargetName, OriginIndex, *Bounds.ToString()), OffsetsX.Num() > 0 && FMath::IsNearlyEqual(OffsetsX[0], 10.0 + 100.0 / 30.0, 0.1));
+			for (int32 Index = 1; Index < OffsetsX.Num(); ++Index)
+			{
+				TestTrue(FString::Printf(TEXT("%s: component %d Sparkle %d is one frame of travel past the previous"), TargetName, OriginIndex, Index), FMath::IsNearlyEqual(OffsetsX[Index] - OffsetsX[Index - 1], 100.0 / 30.0, 0.1));
+			}
+		}
+	}
+
+	CascadeConvMaterialTests::CleanupAssets(Folder);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCascadeConvSpawnEventTest, "CascadeConvV2.Events.SpawnEventSpawn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FCascadeConvSpawnEventTest::RunTest(const FString& Parameters)
+{
+	using namespace CascadeConvEventTestsPrivate;
+
+	const FString Folder = TEXT("/Game/__CascadeConvMaterialTests/") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UParticleSystem* Source = MakeEventSource(Folder, EPET_Spawn, TEXT("SparkSpawn"), false);
+
+	FCascadeConvConversionReport Report;
+	UNiagaraSystem* Converted = FCascadeToNiagaraConverterV2::ConvertSystem(Source, TEXT("_SpawnEvent"), &Report, FCascadeConvOptions());
+	if (!TestNotNull(TEXT("System created"), Converted))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	for (const FCascadeConvEmitterReport& EmitterReport : Report.Emitters)
+	{
+		for (const FCascadeConvMessage& Message : EmitterReport.Messages)
+		{
+			TestFalse(FString::Printf(TEXT("%s has no event warning: %s"), *EmitterReport.EmitterName, *Message.Message), Message.Message.Contains(TEXT("event"), ESearchCase::IgnoreCase) && Message.MessageSeverity != ENiagaraMessageSeverity::Info);
+		}
+	}
+
+	Converted->RequestCompile(false);
+	Converted->WaitForCompilationComplete(true);
+
+	const FNiagaraEmitterHandle* StreaksHandle = FindHandle(Converted, TEXT("Streaks"));
+	const FNiagaraEmitterHandle* SparkleHandle = FindHandle(Converted, TEXT("Sparkle"));
+	FVersionedNiagaraEmitterData* StreaksData = StreaksHandle != nullptr ? StreaksHandle->GetEmitterData() : nullptr;
+	FVersionedNiagaraEmitterData* SparkleData = SparkleHandle != nullptr ? SparkleHandle->GetEmitterData() : nullptr;
+	if (!TestNotNull(TEXT("Streaks data"), StreaksData) || !TestNotNull(TEXT("Sparkle data"), SparkleData))
+	{
+		CascadeConvMaterialTests::CleanupAssets(Folder);
+		return false;
+	}
+
+	TestEqual(TEXT("Sparkle has no Niagara event handler"), SparkleData->GetEventHandlers().Num(), 0);
+	const UNiagaraDataInterfaceCascadeEvents* WriterDI = FindCascadeEventsDI(*StreaksData);
+	const UNiagaraDataInterfaceCascadeEvents* ReceiverDI = FindCascadeEventsDI(*SparkleData);
+	TestTrue(TEXT("Streaks writes SparkSpawn"), WriterDI != nullptr && WriterDI->GeneratedEvents.Contains(FName(TEXT("SparkSpawn"))));
+	TestTrue(TEXT("Sparkle receives SparkSpawn"), ReceiverDI != nullptr && ReceiverDI->ReceivedEvent == FName(TEXT("SparkSpawn")));
+
+	// Sparkle runs on the CPU as converted, then on the GPU; two components apart check that events stay in their own instance.
+	const FVector Origins[] = { FVector::ZeroVector, FVector(10000.0, 0.0, 0.0) };
+	for (const ENiagaraSimTarget SimTarget : { ENiagaraSimTarget::CPUSim, ENiagaraSimTarget::GPUComputeSim })
+	{
+		const TCHAR* TargetName = SimTarget == ENiagaraSimTarget::GPUComputeSim ? TEXT("GPU") : TEXT("CPU");
+		if (SparkleData->SimTarget != SimTarget)
+		{
+			SparkleData->SimTarget = SimTarget;
+			Converted->RequestCompile(true);
+			Converted->WaitForCompilationComplete(true);
+		}
+
+		for (const FNiagaraEmitterHandle& Handle : Converted->GetEmitterHandles())
+		{
+			TArray<UNiagaraScript*> Scripts;
+			Handle.GetEmitterData()->GetScripts(Scripts, false);
+			for (const UNiagaraScript* Script : Scripts)
+			{
+				TestTrue(FString::Printf(TEXT("%s: %s script %s compiles"), TargetName, *Handle.GetName().ToString(), *Script->GetName()), Script->GetLastCompileStatus() != ENiagaraScriptCompileStatus::NCS_Error);
+			}
+		}
+
+		TArray<TArray<FVector>> StreaksPositions;
+		const TArray<TArray<FVector>> Positions = SimulateSparkle(Converted, Origins, &StreaksPositions);
+		for (int32 OriginIndex = 0; OriginIndex < UE_ARRAY_COUNT(Origins); ++OriginIndex)
+		{
+			const double OriginX = Origins[OriginIndex].X;
+			TArray<double> SparkleX;
+			for (const FVector& Position : Positions[OriginIndex])
+			{
+				TestTrue(FString::Printf(TEXT("%s: component %d Sparkle stays on the X axis at %s"), TargetName, OriginIndex, *Position.ToString()), FMath::Abs(Position.Y) < 0.01 && FMath::Abs(Position.Z) < 0.01);
+				SparkleX.Add(Position.X - OriginX);
+			}
+			TArray<double> StreaksX;
+			for (const FVector& Position : StreaksPositions[OriginIndex])
+			{
+				StreaksX.Add(Position.X - OriginX);
+			}
+			SparkleX.Sort();
+			StreaksX.Sort();
+			AddInfo(FString::Printf(TEXT("%s: component %d has %d Sparkle and %d Streaks particles"), TargetName, OriginIndex, SparkleX.Num(), StreaksX.Num()));
+
+			// Every Streaks spawn but this frame's has spawned one Sparkle with the Streak's velocity. It arrives a frame late but spawns at
+			// the start of that frame, so it moves with its Streak, as Cascade's same-frame ForceSpawn did.
+			if (TestEqual(FString::Printf(TEXT("%s: component %d spawned one Sparkle per earlier Streaks spawn"), TargetName, OriginIndex), SparkleX.Num(), StreaksX.Num() - 1))
+			{
+				for (int32 Index = 0; Index < SparkleX.Num(); ++Index)
+				{
+					TestTrue(FString::Printf(TEXT("%s: component %d Sparkle %d at %.3f moves with its Streak (%.3f)"), TargetName, OriginIndex, Index, SparkleX[Index], StreaksX[Index + 1]), FMath::IsNearlyEqual(SparkleX[Index], StreaksX[Index + 1], 0.1));
+				}
+			}
+		}
 	}
 
 	CascadeConvMaterialTests::CleanupAssets(Folder);

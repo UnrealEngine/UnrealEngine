@@ -1,0 +1,40 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+uint			{ParameterName}_NumEvents;
+Buffer<float4>	{ParameterName}_EventData;
+Buffer<uint>	{ParameterName}_SpawnEnds;
+
+void GetEventSpawn_{ParameterName}(int SpawnGroup, out bool Out_Valid, out float3 Out_Position, out float3 Out_Velocity)
+{
+	Out_Valid = false;
+	Out_Position = float3(0.0f, 0.0f, 0.0f);
+	Out_Velocity = float3(0.0f, 0.0f, 0.0f);
+	if (SpawnGroup != {SpawnGroup})
+	{
+		return;
+	}
+
+	// SpawnEnds holds the end of each event's range of spawned particles, so the first end past this particle is its event.
+	const uint SpawnIndex = uint(ExecIndex());
+	uint Low = 0;
+	uint High = {ParameterName}_NumEvents;
+	while (Low < High)
+	{
+		const uint Middle = (Low + High) / 2;
+		if ({ParameterName}_SpawnEnds[Middle] <= SpawnIndex)
+		{
+			Low = Middle + 1;
+		}
+		else
+		{
+			High = Middle;
+		}
+	}
+
+	if (Low < {ParameterName}_NumEvents)
+	{
+		Out_Valid = true;
+		Out_Position = {ParameterName}_EventData[Low * 2].xyz;
+		Out_Velocity = {ParameterName}_EventData[Low * 2 + 1].xyz;
+	}
+}

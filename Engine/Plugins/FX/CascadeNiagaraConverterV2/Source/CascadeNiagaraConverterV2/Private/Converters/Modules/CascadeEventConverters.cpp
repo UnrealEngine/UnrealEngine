@@ -8,6 +8,7 @@
 #include "Conversion/CascadeNiagaraUtils.h"
 #include "Core/CascadeNiagaraConversionContexts.h"
 
+#include "NiagaraDataInterfaceCascadeEvents.h"
 #include "Particles/Event/ParticleModuleEventGenerator.h"
 #include "Particles/Event/ParticleModuleEventReceiverBase.h"
 #include "Particles/Event/ParticleModuleEventReceiverSpawn.h"
@@ -33,6 +34,11 @@ namespace CascadeEventConvertersPrivate
 	bool EventTypeMatches(EParticleEventType ReceiverType, EParticleEventType GeneratedType)
 	{
 		return ReceiverType == EPET_Any || ReceiverType == GeneratedType;
+	}
+
+	bool IsConvertedEventType(EParticleEventType Type)
+	{
+		return Type == EPET_Death || Type == EPET_Spawn;
 	}
 
 	bool IsGpuEmitter(UParticleEmitter* Emitter)
@@ -112,6 +118,62 @@ namespace CascadeEventConvertersPrivate
 		}
 		return false;
 	}
+
+	// Carries what Niagara events can't: events reaching GPU emitters, and spawn events. Receivers spawn a frame late, as Cascade's GPU ForceSpawn did.
+	void ConvertCascadeEventsReceiver(const FFXModuleConverterArgs& Args, const UParticleModuleEventReceiverSpawn& Module, FName SourceEmitterName, bool bSpawnEvent, bool bGpuReceiver, float SpawnCountMin, float SpawnCountMax)
+	{
+		using namespace CascadeConv;
+
+		UCascadeConvEmitterContext* Emitter = Args.EmitterContext;
+		UCascadeConvSystemContext* SystemContext = GetActiveConversion();
+		if (SystemContext == nullptr)
+		{
+			Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for \"%ls\" was not converted; it needs the Cascade Events data interface, which is only converted as part of a system."), *Module.EventName.ToString()), ENiagaraMessageSeverity::Warning);
+			return;
+		}
+		SystemContext->AddCascadeEventGenerator(SourceEmitterName, Module.EventName, bSpawnEvent);
+
+		UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
+		EventsDI->bReceiveEvents = true;
+		EventsDI->ReceivedEvent = Module.EventName;
+		EventsDI->SpawnCountMin = SpawnCountMin;
+		EventsDI->SpawnCountMax = SpawnCountMax;
+
+		UCascadeConvScriptContext* ReceiveScript = Emitter->FindOrAddModuleScript(TEXT("CascadeEventReceive"), FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_CascadeEventReceive)), ECascadeConvScriptExecutionCategory::ParticleSpawn);
+		ReceiveScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
+
+		// Cascade's GPU ForceSpawn places local space particles at the emitter origin, ignoring the event position.
+		const bool bLocalSpace = Args.RequiredModule != nullptr && Args.RequiredModule->bUseLocalSpace;
+		ReceiveScript->SetParameter(TEXT("ApplyEventPosition"), CreateScriptInputBool(!Module.bUsePSysLocation && !(bGpuReceiver && bLocalSpace)));
+
+		// The event position replaces the spawn location, EmitterOrigin included.
+		if (Args.RequiredModule != nullptr && Args.RequiredModule->EmitterOrigin != FVector::ZeroVector)
+		{
+			ReceiveScript->SetParameter(TEXT("OriginOffset"), Utils::TransformLocalToSimulation(CreateScriptInputVector(-Args.RequiredModule->EmitterOrigin)));
+		}
+
+		if (!Module.bInheritVelocity)
+		{
+			ReceiveScript->SetParameter(TEXT("VelocityScale"), CreateScriptInputFloat(0.0f));
+		}
+		else
+		{
+			if (!DistributionAlwaysEqualsFloat(Module.InheritVelocityScale.Distribution, 1.0f))
+			{
+				ECascadeConvDistributionType DistributionType;
+				ECascadeConvDistributionValueType DistributionValueType;
+				GetDistributionType(Module.InheritVelocityScale.Distribution, DistributionType, DistributionValueType);
+				if (DistributionType != ECascadeConvDistributionType::Const)
+				{
+					Emitter->Log(TEXT("EventReceiver Spawn Inherit Velocity Scale is not constant; it is evaluated per particle at the receiving emitter's age rather than once per event at the source emitter's time."), ENiagaraMessageSeverity::Warning);
+				}
+				ReceiveScript->SetParameter(TEXT("VelocityScale"), CreateScriptInputForDistribution(Module.InheritVelocityScale.Distribution, CascadeConvPaths::Attr_EmitterLoopedAge));
+			}
+
+			// Cascade always integrates velocity; the receiver may have no velocity module to add the solver.
+			Emitter->FindOrAddModuleScript(TEXT("SolveForcesAndVelocity"), FCascadeConvCreateScriptContextArgs(CreateAssetData(CascadeConvPaths::Script_SolveForcesAndVelocity)), ECascadeConvScriptExecutionCategory::ParticleUpdate);
+		}
+	}
 }
 
 // The receiver drives the conversion (generator + handler); the generator itself only reports what can't carry over.
@@ -142,13 +204,17 @@ public:
 				continue;
 			}
 
-			if (Type == EPET_Death && Info.Frequency > 1)
+			if (!IsConvertedEventType(Type))
 			{
-				Emitter->Log(FString::Printf(TEXT("Death event \"%ls\" Frequency (%d) was not converted; every death generates an event."), *Info.CustomName.ToString(), Info.Frequency), ENiagaraMessageSeverity::Warning);
+				continue;
 			}
-			if (Type == EPET_Death && Info.bUseOrbitOffset)
+			if (Info.Frequency > 1)
 			{
-				Emitter->Log(FString::Printf(TEXT("Death event \"%ls\" Use Orbit Offset was not converted; the event uses the particle position."), *Info.CustomName.ToString()), ENiagaraMessageSeverity::Warning);
+				Emitter->Log(FString::Printf(TEXT("%ls event \"%ls\" Frequency (%d) was not converted; every %ls generates an event."), *EventTypeName(Type), *Info.CustomName.ToString(), Info.Frequency, Type == EPET_Spawn ? TEXT("spawn") : TEXT("death")), ENiagaraMessageSeverity::Warning);
+			}
+			if (Info.bUseOrbitOffset)
+			{
+				Emitter->Log(FString::Printf(TEXT("%ls event \"%ls\" Use Orbit Offset was not converted; the event uses the particle position."), *EventTypeName(Type), *Info.CustomName.ToString()), ENiagaraMessageSeverity::Warning);
 			}
 		}
 	}
@@ -176,47 +242,51 @@ public:
 			return;
 		}
 
-		// Prefer a CPU source, since Niagara events can't cross to or from GPU emitters.
-		const FEventSource* DeathSource = nullptr;
+		// Prefer a CPU source, since Cascade GPU emitters never generate events.
+		const FEventSource* ChosenSource = nullptr;
 		for (const FEventSource& Source : Sources)
 		{
-			if (Source.Info->Type != EPET_Death)
+			if (!IsConvertedEventType(EParticleEventType(Source.Info->Type)))
 			{
-				Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for %ls event \"%ls\" from \"%ls\" was not converted; only Death events are supported."), *EventTypeName(EParticleEventType(Source.Info->Type)), *EventName, *Source.Emitter->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+				Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for %ls event \"%ls\" from \"%ls\" was not converted; only Death and Spawn events are supported."), *EventTypeName(EParticleEventType(Source.Info->Type)), *EventName, *Source.Emitter->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
 			}
-			else if (DeathSource == nullptr || (IsGpuEmitter(DeathSource->Emitter) && !IsGpuEmitter(Source.Emitter)))
+			else if (ChosenSource == nullptr || (IsGpuEmitter(ChosenSource->Emitter) && !IsGpuEmitter(Source.Emitter)))
 			{
-				DeathSource = &Source;
+				ChosenSource = &Source;
 			}
 		}
 
-		if (DeathSource == nullptr)
+		if (ChosenSource == nullptr)
 		{
 			return;
 		}
 
+		const EParticleEventType SourceType = EParticleEventType(ChosenSource->Info->Type);
+		const FString SourceName = ChosenSource->Emitter->EmitterName.ToString();
 		for (const FEventSource& Source : Sources)
 		{
-			if (Source.Info->Type == EPET_Death && Source.Emitter != DeathSource->Emitter)
+			if (IsConvertedEventType(EParticleEventType(Source.Info->Type)) && &Source != ChosenSource)
 			{
-				Emitter->Log(FString::Printf(TEXT("Death event \"%ls\" is also generated by \"%ls\"; only \"%ls\" was converted."), *EventName, *Source.Emitter->EmitterName.ToString(), *DeathSource->Emitter->EmitterName.ToString()), ENiagaraMessageSeverity::Warning);
+				Emitter->Log(FString::Printf(TEXT("Event \"%ls\" is also generated by \"%ls\" (%ls); only \"%ls\" (%ls) was converted."), *EventName, *Source.Emitter->EmitterName.ToString(), *EventTypeName(EParticleEventType(Source.Info->Type)), *SourceName, *EventTypeName(SourceType)), ENiagaraMessageSeverity::Warning);
 			}
 		}
 
-		const FString SourceName = DeathSource->Emitter->EmitterName.ToString();
-		if (IsGpuEmitter(DeathSource->Emitter) || (Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>()))
+		if (IsGpuEmitter(ChosenSource->Emitter))
 		{
-			Emitter->Log(FString::Printf(TEXT("Death event \"%ls\" from \"%ls\" was not converted; Niagara events are CPU only. Put both emitters on the CPU."), *EventName, *SourceName), ENiagaraMessageSeverity::Error);
+			Emitter->Log(FString::Printf(TEXT("%ls event \"%ls\" from GPU emitter \"%ls\" was not converted; Cascade GPU emitters never generate events."), *EventTypeName(SourceType), *EventName, *SourceName), ENiagaraMessageSeverity::Info);
 			return;
 		}
 
-		if (Emitter->FindModuleScript(TEXT("ReceiveDeathEvent")) != nullptr)
+		const bool bSpawnEvent = SourceType == EPET_Spawn;
+		const bool bGpuReceiver = Args.TypeDataModule != nullptr && Args.TypeDataModule->IsA<UParticleModuleTypeDataGpu>();
+		const bool bUseCascadeEvents = bGpuReceiver || bSpawnEvent;
+		if (Emitter->FindModuleScript(bUseCascadeEvents ? TEXT("CascadeEventReceive") : TEXT("ReceiveDeathEvent")) != nullptr)
 		{
-			Emitter->Log(FString::Printf(TEXT("A second EventReceiver Spawn for death event \"%ls\" was not converted; only one death event handler per emitter is supported."), *EventName), ENiagaraMessageSeverity::Warning);
+			Emitter->Log(FString::Printf(TEXT("A second EventReceiver Spawn for %ls event \"%ls\" was not converted; only one such handler per emitter is supported."), *EventTypeName(SourceType), *EventName), ENiagaraMessageSeverity::Warning);
 			return;
 		}
 
-		// Cascade rounds a sampled SpawnCount (end counts half as likely), Niagara picks a uniform integer; curves use their range.
+		// Curves use their range.
 		ECascadeConvDistributionType DistributionType;
 		ECascadeConvDistributionValueType DistributionValueType;
 		GetDistributionType(Module->SpawnCount.Distribution, DistributionType, DistributionValueType);
@@ -235,13 +305,23 @@ public:
 		}
 
 		// Uniform distributions may have reversed endpoints.
-		int32 MinCount = FMath::Max(0, FMath::RoundToInt(FMath::Min(SpawnCountMin.X, SpawnCountMax.X)));
-		const int32 MaxCount = FMath::Max(0, FMath::RoundToInt(FMath::Max(SpawnCountMin.X, SpawnCountMax.X)));
+		const float SpawnCountLow = float(FMath::Min(SpawnCountMin.X, SpawnCountMax.X));
+		const float SpawnCountHigh = float(FMath::Max(SpawnCountMin.X, SpawnCountMax.X));
+		int32 MinCount = FMath::Max(0, FMath::RoundToInt(SpawnCountLow));
+		const int32 MaxCount = FMath::Max(0, FMath::RoundToInt(SpawnCountHigh));
 		if (MaxCount == 0)
 		{
 			Emitter->Log(FString::Printf(TEXT("EventReceiver Spawn for \"%ls\" spawns zero particles; skipped."), *EventName), ENiagaraMessageSeverity::Warning);
 			return;
 		}
+
+		if (bUseCascadeEvents)
+		{
+			ConvertCascadeEventsReceiver(Args, *Module, ChosenSource->Emitter->EmitterName, bSpawnEvent, bGpuReceiver, SpawnCountLow, SpawnCountHigh);
+			return;
+		}
+
+		// Cascade rounds a sampled SpawnCount (end counts half as likely), Niagara picks a uniform integer.
 		if (MinCount == 0)
 		{
 			// Niagara drops zero-count events from the spawn list, which misaligns the event data read by later spawns.
@@ -257,7 +337,7 @@ public:
 		EventProps.SourceEventName = TEXT("DeathEvent");
 		EventProps.bRandomSpawnNumber = MinCount != MaxCount;
 		EventProps.MinSpawnNumber = MinCount;
-		EventProps.AddEventGeneratorOptions.SourceEmitterName = DeathSource->Emitter->EmitterName;
+		EventProps.AddEventGeneratorOptions.SourceEmitterName = ChosenSource->Emitter->EmitterName;
 		EventProps.AddEventGeneratorOptions.EventGeneratorScriptAssetData = CreateAssetData(CascadeConvPaths::Script_GenerateDeathEvent);
 		Emitter->AddEventHandler(EventProps);
 

@@ -258,6 +258,9 @@ public:
 	/** Record a parameter distribution's User.<Name> for the emitter being converted. */
 	void AddRandomParameterUserName(const FString& UserName) { RandomParameterUserNames.AddUnique(UserName); }
 
+	/** Record an event a Cascade emitter generates on particle death or spawn for a Cascade Events receiver; Finalize adds the emitter's write module. */
+	void AddCascadeEventGenerator(FName CascadeEmitterName, FName EventName, bool bOnSpawn) { (bOnSpawn ? CascadeSpawnEventGenerators : CascadeDeathEventGenerators).FindOrAdd(CascadeEmitterName).AddUnique(EventName); }
+
 	/** Explain how the recorded parameter distributions handle Scalar/Vector Rand on the emitter, then clear the record. */
 	void LogRandomParameterUsage(UCascadeConvEmitterContext& EmitterContext);
 
@@ -317,6 +320,10 @@ private:
 	TMap<FName, FCascadeConvUserParam> CollectedUserParams;
 
 	TArray<FString> RandomParameterUserNames;
+
+	// Cascade emitter name to the events it generates through the Cascade Events data interface.
+	TMap<FName, TArray<FName>> CascadeDeathEventGenerators;
+	TMap<FName, TArray<FName>> CascadeSpawnEventGenerators;
 
 	ECascadeConvRandomParameterMode RandomParameterMode = ECascadeConvRandomParameterMode::IgnoreAndWarn;
 

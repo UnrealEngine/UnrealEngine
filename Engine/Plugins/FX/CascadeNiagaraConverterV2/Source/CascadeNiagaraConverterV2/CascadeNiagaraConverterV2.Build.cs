@@ -11,6 +11,7 @@ public class CascadeNiagaraConverterV2 : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CascadeNiagaraConverterV2Runtime",
 				"CascadeRuntime",
 				"InputCore",
 				"MessageLog",

@@ -77,6 +77,9 @@ namespace CascadeConvPaths
 	extern const TCHAR* const Script_ApplyVectorField;
 	extern const TCHAR* const Script_BeamEmitterSetup;
 	extern const TCHAR* const Script_CameraOffset;
+	extern const TCHAR* const Script_CascadeEventReceive;
+	extern const TCHAR* const Script_CascadeEventWrite;
+	extern const TCHAR* const Script_CascadeEventWriteSpawn;
 	extern const TCHAR* const Script_Collision;
 	extern const TCHAR* const Script_Color;
 	extern const TCHAR* const Script_Drag;

@@ -19,6 +19,16 @@
 			"Name": "CascadeNiagaraConverterV2",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CascadeNiagaraConverterV2Runtime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CascadeNiagaraConverterV2Shader",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
 		}
 	],
 

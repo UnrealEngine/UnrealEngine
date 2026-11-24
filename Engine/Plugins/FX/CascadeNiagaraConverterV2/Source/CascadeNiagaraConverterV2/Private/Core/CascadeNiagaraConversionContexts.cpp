@@ -4,10 +4,13 @@
 #include "StructUtils/InstancedStruct.h"
 
 #include "CascadeNiagaraConverterV2Module.h"
+#include "Conversion/CascadeNiagaraConverterPaths.h"
 #include "Conversion/CascadeNiagaraDistributions.h"
+#include "Conversion/CascadeNiagaraScriptInputs.h"
 #include "Conversion/CascadeNiagaraUtils.h"
 
 #include "NiagaraClipboard.h"
+#include "NiagaraDataInterfaceCascadeEvents.h"
 #include "NiagaraEditorUtilities.h"
 #include "NiagaraGraph.h"
 #include "NiagaraMessages.h"
@@ -782,7 +785,8 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 	//   immediately after it; SolveForcesAndVelocity then integrates that into the final velocity/position; SolveOrbit layers a
 	//   render-space orbit offset onto the solved (un-orbited) position; UpdateMeshOrientation orients from the final velocity;
 	//   MeshCameraFacingOptionToNiagara then writes the camera-facing orientation the mesh renderer binds to; SourceMovement is
-	//   Cascade's FinalUpdate and must run last. Names must match the FindOrAddModuleScript names exactly.
+	//   Cascade's FinalUpdate and must run last. CascadeEventWriteSpawn follows CascadeEventReceive so spawn events carry the final
+	//   spawn position. Names must match the FindOrAddModuleScript names exactly.
 	static const TArray<FName> DeferredModuleOrder = {
 		FName(TEXT("Collision")),
 		FName(TEXT("SolveForcesAndVelocity")),
@@ -791,6 +795,9 @@ void UCascadeConvEmitterContext::InternalFinalizeStackEntryAddActions()
 		FName(TEXT("MeshCameraFacingOptionToNiagara")),
 		FName(TEXT("SourceMovement")),
 		FName(TEXT("GenerateDeathEvent")),
+		FName(TEXT("CascadeEventWrite")),
+		FName(TEXT("CascadeEventReceive")),
+		FName(TEXT("CascadeEventWriteSpawn")),
 	};
 
 	TArray<FCascadeConvStackEntryAddAction*> DeferredModuleActions;
@@ -1068,6 +1075,37 @@ void UCascadeConvSystemContext::SetWarmupTickDelta(float InWarmupTickDelta)
 
 void UCascadeConvSystemContext::Finalize()
 {
+	using namespace CascadeConv;
+
+	struct FCascadeEventWriter
+	{
+		const TMap<FName, TArray<FName>>& Generators;
+		const TCHAR* ModuleName;
+		const TCHAR* ScriptPath;
+		ECascadeConvScriptExecutionCategory Category;
+	};
+	const FCascadeEventWriter CascadeEventWriters[] = {
+		{ CascadeDeathEventGenerators, TEXT("CascadeEventWrite"), CascadeConvPaths::Script_CascadeEventWrite, ECascadeConvScriptExecutionCategory::ParticleUpdate },
+		{ CascadeSpawnEventGenerators, TEXT("CascadeEventWriteSpawn"), CascadeConvPaths::Script_CascadeEventWriteSpawn, ECascadeConvScriptExecutionCategory::ParticleSpawn },
+	};
+	for (const FCascadeEventWriter& Writer : CascadeEventWriters)
+	{
+		for (const TPair<FName, TArray<FName>>& Generator : Writer.Generators)
+		{
+			if (UCascadeConvEmitterContext* SourceContext = FindEmitterConversionContextByName(Generator.Key))
+			{
+				UNiagaraDataInterfaceCascadeEvents* EventsDI = NewObject<UNiagaraDataInterfaceCascadeEvents>();
+				EventsDI->GeneratedEvents = Generator.Value;
+				UCascadeConvScriptContext* WriteScript = SourceContext->FindOrAddModuleScript(Writer.ModuleName, FCascadeConvCreateScriptContextArgs(CreateAssetData(Writer.ScriptPath)), Writer.Category);
+				WriteScript->SetParameter(TEXT("Events"), CreateScriptInputDI(EventsDI));
+			}
+			else
+			{
+				UE_LOGF(LogFXConverterV2, Warning, "Emitter \"%ls\" generates Cascade events but was not converted to a stateful emitter; its receivers get none.", *Generator.Key.ToString());
+			}
+		}
+	}
+
 	// Resolve events before stack entries, as events may add stack categories for the stack entries.
 	for (auto EmitterConversionContextIt(EmitterNameToConversionContextMap.CreateIterator()); EmitterConversionContextIt; ++EmitterConversionContextIt)
 	{
