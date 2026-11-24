@@ -357,10 +357,12 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         return true
                     }
 
+                    // An integration into this CL's revisions is recorded in this CL, so
+                    // the file's earlier history can't hold one: read from this CL on.
                     let parentFound = false
                     if (desc.entries.length > 0 && desc.entries[0].action != 'move/delete') {
                         const entry = desc.entries[0]
-                        const records = await p4.integrated(null, entry.depotFile)
+                        const records = await p4.integrated(null, entry.depotFile, {startCL: cl.cl})
                         parentFound = await evaluateEntry(entry, records)
                     }
 
@@ -376,7 +378,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                             .filter(e => e.action != 'move/delete')
 
                         if (remainingEntries.length > 0) {
-                            const allRecords = await p4.integrated(null, remainingEntries.map(e => e.depotFile), {skipMissing: true})
+                            const allRecords = await p4.integrated(null, remainingEntries.map(e => e.depotFile), {startCL: cl.cl, skipMissing: true})
                             const recordsByFile = new Map<string, IntegratedRecord[]>()
                             for (const r of allRecords) {
                                 const bucket = recordsByFile.get(r.toFile)
@@ -567,6 +569,13 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
 
         await batchIntegratedFor(changeToConsider.desc.entries)
 
+        // A merge to another server comes after its source, so search from a day before it:
+        // p4 reads the date in that server's time zone and clocks can differ.
+        const sourceDate = changeToConsider.desc.date
+        const dayBefore = sourceDate && new Date(sourceDate.getTime() - 24 * 60 * 60 * 1000)
+        const externalChangesOpts = dayBefore
+            ? {since: dayBefore.toISOString().slice(0, 10).replace(/-/g, '/')} : undefined
+
         let runIntegrated = true
         for (let i=0; i < changeToConsider.desc.entries.length; i++) {
             if (deadlineReached()) {
@@ -588,7 +597,7 @@ export async function trackChange(robo: RoboMerge, logger: ContextualLogger, ini
                         ? mapPathToRoot(entry.depotFile, srcPrefix, targetRoot) : null
                     if (targetPath) {
                         const externalP4 = PerforceContext.getServerContext(logger, externalTarget.serverID)
-                        externalQueries.push(externalP4.changes(targetPath).then(changes => ({idx: i, ext: externalTarget, changes})))
+                        externalQueries.push(externalP4.changes(targetPath, externalChangesOpts).then(changes => ({idx: i, ext: externalTarget, changes})))
                     }
                 }
                 const externalResults = await Promise.all(externalQueries)
