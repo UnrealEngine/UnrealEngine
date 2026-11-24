@@ -59,7 +59,9 @@ TAutoConsoleVariable<int32> CVarTSRPrefilteredAlpha(
 	TEXT("Requires TSR alpha channel processing, r.Deferred.SupportPrimitiveAlphaHoldout, and primitive alpha holdout enabled for the view.\n")
 	TEXT("Requires High or above TSR history update quality (r.TSR.History.UpdateQuality >= 2). Lower qualities use default alpha processing.\n")
 	TEXT(" 0: default alpha processing (default);\n")
-	TEXT(" 1: Treat fractional alpha as prefiltered.\n"),
+	TEXT(" 1: Treat fractional alpha as prefiltered.\n")
+	TEXT("\n")
+	TEXT("Note that fractional alpha from rendered translucency is also treated as prefiltered, which can add very slight flickering on stationary translucent edges.\n"),
 	ECVF_RenderThreadSafe);
 
 TAutoConsoleVariable<float> CVarTSRHistorySampleCount(
