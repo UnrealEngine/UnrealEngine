@@ -78,12 +78,8 @@ namespace UE::Editor::DataStorage::TypeInfo
 	{
 		using namespace UE::Editor::DataStorage;
 
-		if (!IsTedsTypeInfoIntegrationEnabled())
-		{
-			return;
-		}
-
-		if (!bDataStorageFeaturesEnabled || bTypeInfoFactoryEnabled)
+		// The console variable callback flushes after the integration is disabled, so the flush does not depend on the integration being enabled.
+		if (!bDataStorageFeaturesEnabled || !bTypeInfoFactoryEnabled)
 		{
 			return;
 		}
