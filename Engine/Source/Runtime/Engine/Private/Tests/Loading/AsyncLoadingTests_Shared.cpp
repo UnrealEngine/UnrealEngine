@@ -111,6 +111,16 @@ void FLoadingTestsScope::GarbageCollect(const TArray<FString>& PackageNames, FAu
 	}
 }
 
+void FLoadingTestsScope::DeletePackageFiles(const TArray<FString>& PackageNames)
+{
+	// Delete on-disk package files to avoid stale assets leaking between tests
+	for (const FString& PackageName : PackageNames)
+	{
+		FString FilePath = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
+		IFileManager::Get().Delete(*FilePath);
+	}
+}
+
 void FLoadingTestsScope::LoadObjects()
 {
 	LoadPackage(nullptr, PackagePath1, LOAD_None);
@@ -138,12 +148,7 @@ void FLoadingTestsScope::CleanupObjects()
 
 	GarbageCollect();
 
-	// Delete on-disk package files to avoid stale assets leaking between tests
-	for (const FString& PackageName : PackageNames)
-	{
-		FString FilePath = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
-		IFileManager::Get().Delete(*FilePath);
-	}
+	DeletePackageFiles(PackageNames);
 
 	UAsyncLoadingTests_Shared::OnConstruct.Unbind();
 	UAsyncLoadingTests_Shared::OnPostLoad.Unbind();

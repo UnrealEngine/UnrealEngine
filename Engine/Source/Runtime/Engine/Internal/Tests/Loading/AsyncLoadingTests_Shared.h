@@ -152,6 +152,7 @@ public:
 	ENGINE_API void CleanupObjects();
 	ENGINE_API void GarbageCollect();
 	static void GarbageCollect(const TArray<FString>& PackageNames, FAutomationTestBase& AutomationTest);
+	static void DeletePackageFiles(const TArray<FString>& PackageNames);
 
 	FLoadingTestsScope(FAutomationTestBase* InAutomationTest, TFunction<void (FLoadingTestsScope&)> InMutateObjects = nullptr)
 		: AutomationTest(*InAutomationTest)

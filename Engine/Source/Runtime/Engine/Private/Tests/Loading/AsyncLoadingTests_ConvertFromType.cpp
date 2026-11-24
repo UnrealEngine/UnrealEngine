@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncLoadingTests_ConvertFromType.h"
+#include "Tests/Loading/AsyncLoadingTests_Shared.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/CoreRedirects.h"
@@ -121,6 +122,8 @@ bool FConvertFromType_SoftToHard::RunTest(const FString& Parameters)
 		check(FindObject<UPackage>(nullptr, PackagePath1) == nullptr);
 		check(FindObject<UAsyncLoadingTests_ConvertFromType_V2>(nullptr, ObjectPath2) == nullptr);
 		check(FindObject<UPackage>(nullptr, PackagePath2) == nullptr);
+
+		FLoadingTestsScope::DeletePackageFiles({ PackagePath1, PackagePath2 });
 	}
 
 	return true;
