@@ -8,6 +8,7 @@
 
 #if WITH_EDITOR
 #include "Editor.h"
+#include "Engine/Engine.h"
 #endif	// WITH_EDITOR
 
 #if WITH_PYTHON
@@ -268,9 +269,10 @@ static PyObject* GetEngineSubsystem(FPyScopedEditorTransaction* InSelf, PyObject
 		return nullptr;
 	}
 
-	if (GEditor)
+	// Engine subsystems exist without the editor too (e.g. -game), so ask the engine, which the editor engine also is
+	if (GEngine)
 	{
-		if (USubsystem* Subsystem = GEditor->GetEngineSubsystemBase(Class))
+		if (USubsystem* Subsystem = GEngine->GetEngineSubsystemBase(Class))
 		{
 			return PyConversion::Pythonize(Subsystem);
 		}

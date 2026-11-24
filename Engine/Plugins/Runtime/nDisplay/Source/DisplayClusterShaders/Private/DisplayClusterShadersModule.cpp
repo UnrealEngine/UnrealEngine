@@ -14,6 +14,7 @@
 #include "Shaders/DisplayClusterShadersOverlay.h"
 #include "Shaders/DisplayClusterShadersTransformTexture.h"
 #include "Shaders/DisplayClusterShadersPreprocess_UVLightCards.h"
+#include "Shaders/DisplayClusterShadersPostprocess_Bloom.h"
 #include "Shaders/DisplayClusterShadersPostprocess_Blur.h"
 #include "Shaders/DisplayClusterShadersPostprocess_OutputRemap.h"
 #include "Shaders/DisplayClusterShadersWarpblend_ICVFX.h"
@@ -92,6 +93,31 @@ void FDisplayClusterShadersModule::AddTransformTexturePass(FRDGBuilder& GraphBui
 FScreenPassTexture FDisplayClusterShadersModule::PostProcessPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, uint32 EncodedTimecode) const
 {
 	return FDisplayClusterShadersFrameStats::PostProcessPassAfterTonemap_RenderThread(GraphBuilder, View, Inputs, EncodedTimecode);
+}
+
+FScreenPassTexture FDisplayClusterShadersModule::AddBloomPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const FDisplayClusterShaderParameters_Bloom& InParameters) const
+{
+	return FDisplayClusterShadersPostprocess_Bloom::AddBloomPass_RenderThread(GraphBuilder, View, Inputs, InParameters);
+}
+
+void FDisplayClusterShadersModule::AddBloomMapHistoryPass(FRDGBuilder& GraphBuilder, FRDGTexture* InCaptureCube, const FMatrix44f& InWorldToCapture, FRDGTexture* InOutHistory, int32 InSlot) const
+{
+	FDisplayClusterShadersPostprocess_Bloom::AddMapHistoryPass(GraphBuilder, InCaptureCube, InWorldToCapture, InOutHistory, InSlot);
+}
+
+void FDisplayClusterShadersModule::AddBloomMapPackPass(FRDGBuilder& GraphBuilder, FRDGTexture* InHistory, int32 InNumSlots, float InTransportScale, FRDGTexture* OutPackedImage) const
+{
+	FDisplayClusterShadersPostprocess_Bloom::AddMapPackPass(GraphBuilder, InHistory, InNumSlots, InTransportScale, OutPackedImage);
+}
+
+void FDisplayClusterShadersModule::AddBloomMapAveragePass(FRDGBuilder& GraphBuilder, FRDGTexture* InHistory, int32 InNumSlots, FRDGTexture* OutMapCube) const
+{
+	FDisplayClusterShadersPostprocess_Bloom::AddMapAveragePass(GraphBuilder, InHistory, InNumSlots, OutMapCube);
+}
+
+void FDisplayClusterShadersModule::AddBloomMapUnpackPass(FRDGBuilder& GraphBuilder, FRDGTexture* InPackedImage, float InTransportScale, FRDGTexture* OutMapCube) const
+{
+	FDisplayClusterShadersPostprocess_Bloom::AddMapUnpackPass(GraphBuilder, InPackedImage, InTransportScale, OutMapCube);
 }
 
 TSharedRef<IDisplayClusterShadersTextureUtils> FDisplayClusterShadersModule::CreateTextureUtils_RenderThread(FRHICommandListImmediate& RHICmdList) const

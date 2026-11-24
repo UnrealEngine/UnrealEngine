@@ -12,15 +12,22 @@ public class DisplayClusterOperator : ModuleRules
 			"MainFrame", // IMainFrameModule
 		]);
 
+		// Types used by the public script API (DisplayClusterOperatorEditorSubsystem.h)
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"DisplayCluster",
+				"DisplayClusterConfiguration",
 
-				"Core",
-				"CoreUObject",
 				"EditorFramework",
 				"EditorStyle",
-				"Engine",
 				"InputCore",
 				"Kismet",
 				"Projects",

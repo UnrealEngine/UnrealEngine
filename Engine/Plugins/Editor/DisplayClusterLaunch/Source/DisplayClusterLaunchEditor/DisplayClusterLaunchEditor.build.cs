@@ -20,7 +20,11 @@ public class DisplayClusterLaunchEditor : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AsyncFunctionResult",
 				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine",
 				"OutputLog", 
 				"PlacementMode"
 			}
@@ -34,14 +38,12 @@ public class DisplayClusterLaunchEditor : ModuleRules
 				"Concert",
 				"ConcertClient",
 				"ConcertTransport",
-				"CoreUObject",
 				"ConcertSyncClient",
 				"ConsoleVariablesEditor",
 				"ConsoleVariablesEditorRuntime",
 				"ContentBrowser",
 				"DisplayCluster",
 				"DisplayClusterConfiguration",
-				"Engine",
 				"EditorStyle",
 				"EditorWidgets",
 				"InputCore",

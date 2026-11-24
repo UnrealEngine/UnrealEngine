@@ -270,6 +270,10 @@ void UDisplayClusterStageGeometryComponent::GenerateGeometryMap(bool bIsNorthMap
 		RenderSettings.ProjectionType = EDisplayClusterMeshProjectionType::Azimuthal;
 		RenderSettings.NormalCorrectionMatrix = FMatrix44f(FRotationMatrix::Make(InverseRootRotation));
 
+		// The map is read back at once and kept until the stage changes, so the screens' shaders must be ready: in the
+		// editor they compile on demand, and a screen whose material isn't ready leaves the map empty
+		RenderSettings.bCompileMissingShaders = true;
+
 		GetSceneViewInitOptions(NormalMapDirection, RenderSettings.ViewInitOptions);
 		GeometryMap.ViewMatrices = FViewMatrices(RenderSettings.ViewInitOptions);
 

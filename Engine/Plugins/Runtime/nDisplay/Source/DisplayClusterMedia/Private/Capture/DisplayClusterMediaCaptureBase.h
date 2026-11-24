@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Common/DisplayClusterMediaBase.h"
+#include "DisplayClusterMediaSubsystem.h"
 #include "UObject/GCObject.h"
 
 #include "RenderGraphFwd.h"
@@ -52,6 +53,27 @@ public:
 	/** Stop capturing */
 	virtual void StopCapture();
 
+	/** Stops capturing and suppresses the automatic restart until StartByRequest */
+	void StopByRequest();
+
+	/** Clears the stop request and starts capturing (does nothing if already capturing) */
+	void StartByRequest();
+
+	/** Whether StopByRequest stopped this capture */
+	bool IsStoppedByRequest() const
+	{
+		return bStoppedByRequest;
+	}
+
+	/** Script-facing state of this capture */
+	EDisplayClusterMediaDeviceState GetDeviceState() const;
+
+	/** Returns the media output this capture runs (a copy of the configured one) */
+	UMediaOutput* GetMediaOutput() const
+	{
+		return MediaOutput;
+	}
+
 	/** Returns current media capture device */
 	UMediaCapture* GetMediaCapture() const
 	{
@@ -90,6 +112,12 @@ protected:
 	/** Returns capture size (main thread) */
 	virtual FIntPoint GetCaptureSize() const = 0;
 
+	/** Whether the exported texture is PQ-encoded first (render thread). Late OCIO decides by default. */
+	virtual bool ShouldEncodePQ_RenderThread() const
+	{
+		return IsTransferPQ(true);
+	}
+
 private:
 
 	/** Validate if capture request data is valid */
@@ -126,11 +154,17 @@ private:
 	/** Used to restart media capture in the case it falls in error */
 	bool bWasCaptureStarted = false;
 
+	/** Set by StopByRequest: the capture stays stopped (no automatic restart) */
+	bool bStoppedByRequest = false;
+
 	/** Used to control the rate at which we try to restart the capture */
 	double LastRestartTimestamp = 0;
 
 	/** Last region size of the texture being exported.Used to restart the capture when in error. */
 	std::atomic<FIntSize> LastSrcRegionSize { FIntSize(0,0) };
+
+	/** Render thread only: a failed export was already reported since the last successful one */
+	bool bCaptureFailureLogged_RenderThread = false;
 
 	/** Sync policy handler to deal with synchronization logic */
 	TSharedPtr<IDisplayClusterMediaOutputSynchronizationPolicyHandler> SyncPolicyHandler;

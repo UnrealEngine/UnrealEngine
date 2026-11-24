@@ -8,6 +8,7 @@
 #include "IDisplayClusterShaders.h"
 
 #include "MediaPlayer.h"
+#include "RenderingThread.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "TextureResource.h"
@@ -121,6 +122,73 @@ void FDisplayClusterMediaInputBase::Stop()
 	}
 
 	bRunningRivermaxMedia = false;
+}
+
+void FDisplayClusterMediaInputBase::StopByRequest()
+{
+	if (!bStoppedByRequest)
+	{
+		UE_LOGF(LogDisplayClusterMedia, Log, "MediaInput '%ls' stopped by request.", *GetMediaId());
+	}
+
+	bStoppedByRequest = true;
+
+	// Stop() removes render-thread callbacks; let the render thread finish the commands that broadcast them first
+	FlushRenderingCommands();
+	Stop();
+}
+
+void FDisplayClusterMediaInputBase::StartByRequest()
+{
+	if (bStoppedByRequest)
+	{
+		UE_LOGF(LogDisplayClusterMedia, Log, "MediaInput '%ls' started by request.", *GetMediaId());
+	}
+
+	bStoppedByRequest = false;
+
+	// Restart unless the player is playing or opening. An earlier OpenSource success doesn't mean it still plays: the
+	// open can fail later, and the media can close on its own.
+	if (!IsPlayingOrOpening())
+	{
+		// Stop() unbinds the media event handler that Play() binds, so it isn't bound twice. Both change render-thread
+		// callbacks, so the render thread finishes the commands that broadcast them first.
+		FlushRenderingCommands();
+		Stop();
+		Play();
+	}
+}
+
+EDisplayClusterMediaDeviceState FDisplayClusterMediaInputBase::GetDeviceState() const
+{
+	if (bStoppedByRequest)
+	{
+		return EDisplayClusterMediaDeviceState::StoppedByScript;
+	}
+
+	if (!MediaPlayer)
+	{
+		return EDisplayClusterMediaDeviceState::Stopped;
+	}
+
+	if (MediaPlayer->HasError())
+	{
+		return EDisplayClusterMediaDeviceState::Error;
+	}
+
+	return IsPlayingOrOpening() ? EDisplayClusterMediaDeviceState::Running : EDisplayClusterMediaDeviceState::Stopped;
+}
+
+bool FDisplayClusterMediaInputBase::IsPlayingOrOpening() const
+{
+	if (!bWasPlayerStarted || !MediaPlayer)
+	{
+		return false;
+	}
+
+	// A player can report Connecting before its state leaves Closed. A paused or stopped player isn't running, even
+	// though its source is open.
+	return MediaPlayer->IsConnecting() || (!MediaPlayer->IsClosed() && (MediaPlayer->IsPlaying() || MediaPlayer->IsPreparing()));
 }
 
 void FDisplayClusterMediaInputBase::OverrideTextureRegions_RenderThread(FIntRect& InOutSrcRect, FIntRect& InOutDstRect) const
@@ -314,7 +382,8 @@ bool FDisplayClusterMediaInputBase::StartPlayer()
 
 void FDisplayClusterMediaInputBase::OnPlayerClosed()
 {
-	if (MediaPlayer && bWasPlayerStarted)
+	// An input stopped by request stays stopped until StartByRequest
+	if (MediaPlayer && bWasPlayerStarted && !bStoppedByRequest)
 	{
 		constexpr double Interval = 1.0;
 		const double CurrentTime = FPlatformTime::Seconds();

@@ -17,11 +17,14 @@ struct FMediaObjectOwnerInfo
 	{
 		ICVFXCamera = 0,
 		Viewport,
-		Backbuffer
+		Backbuffer,
+
+		/** The bloom map, sent by map nodes and received by render nodes one frame late (Stage Settings > Bloom Settings) */
+		BloomMap
 	};
 
 
-	/** Owner name (ICVFX camera component name, viewport or node name) */
+	/** Owner name (ICVFX camera component name, viewport or node name, or BloomMap) */
 	FString OwnerName;
 
 	/** Owner type (ICVFX camera component name, viewport or node name) */
@@ -35,6 +38,7 @@ struct FMediaObjectOwnerInfo
 	 *   Camera     - within a config
 	 *   Viewport   - within a cluster node
 	 *   Backbuffer - within a config
+	 *   BloomMap   - always 0, one per config
 	 */
 	uint8 OwnerUniqueIdx = 0;
 };

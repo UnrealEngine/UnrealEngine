@@ -97,6 +97,13 @@ public:
 	virtual TSharedPtr<IDisplayClusterRenderSyncPolicy> GetCurrentSynchronizationPolicy() = 0;
 
 	/**
+	* Returns all registered synchronization policy types
+	*
+	* @param OutSyncPolicyTypes - (out) array to put registered types
+	*/
+	virtual void GetRegisteredSynchronizationPolicyTypes(TArray<FString>& OutSyncPolicyTypes) const = 0;
+
+	/**
 	* Registers projection policy factory
 	*
 	* @param ProjectionType - Type of projection data (MPCDI etc.)

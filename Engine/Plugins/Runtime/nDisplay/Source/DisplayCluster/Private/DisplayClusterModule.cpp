@@ -2,6 +2,7 @@
 
 #include "DisplayClusterModule.h"
 
+#include "Blueprints/DisplayClusterScriptSession.h"
 #include "Cluster/DisplayClusterClusterManager.h"
 #include "Config/DisplayClusterConfigManager.h"
 #include "Game/DisplayClusterGameManager.h"
@@ -47,6 +48,9 @@ void FDisplayClusterModule::StartupModule()
 {
 	UE_LOGF(LogDisplayClusterModule, Log, "DisplayCluster module has been started");
 
+	// Cluster values of the script API follow the session
+	FDisplayClusterScriptSession::Get().Initialize(GetCallbacks());
+
 #if WITH_EDITOR
 	RegisterOutlinerFilters();
 #endif
@@ -54,6 +58,8 @@ void FDisplayClusterModule::StartupModule()
 
 void FDisplayClusterModule::ShutdownModule()
 {
+	FDisplayClusterScriptSession::Get().Shutdown(GetCallbacks());
+
 	// Clean everything before .dtor call
 	Release();
 }

@@ -4,6 +4,7 @@
 
 #include "Graph/DisplayClusterMovieGraphRenderCameraSource.h"
 #include "DisplayClusterMoviePipelineEnums.h"
+#include "DisplayClusterMoviePipelineSettings.h"
 
 #include "MoviePipelineTelemetry.h"
 
@@ -39,6 +40,19 @@ struct FDisplayClusterMovieGraphRenderPassNodeHelper
 			InNode.WarpBlendMode_DEPRECATED = EDisplayClusterMoviePipelineWarpBlendMode::WarpBlend;
 		}
 #endif
+
+		SyncRootActorClass(InNode);
+	}
+
+	/**
+	 * Sets RootActorClassRef to the class of RootActorRef when that actor is loaded and the stored class differs.
+	 * Called on load, on save, on edit and before rendering, so a node configured without change notifications (e.g. from
+	 * a script) still renders the right stage in another map. Returns true if the class changed.
+	 */
+	template<typename TRenderPassNode>
+	static bool SyncRootActorClass(TRenderPassNode& InNode)
+	{
+		return UDisplayClusterMoviePipelineSettings::SyncRootActorClass(InNode.RootActorRef, InNode.RootActorClassRef);
 	}
 
 	/** Implements UMovieGraphRenderPassNode::CreateRenderCameraSourceImpl(). */
@@ -60,6 +74,8 @@ struct FDisplayClusterMovieGraphRenderPassNodeHelper
 		if (!InNode.bRenderCameraSourceInitialized && InMovieGraphPipeline)
 		{
 			InNode.bRenderCameraSourceInitialized = true;
+
+			SyncRootActorClass(InNode);
 
 			TSharedPtr<FDisplayClusterMovieGraphRenderCameraSource> NewRenderCameraSource =
 				MakeShared<FDisplayClusterMovieGraphRenderCameraSource>();
@@ -120,6 +136,11 @@ struct FDisplayClusterMovieGraphRenderPassNodeHelper
 				InNode.RootActorClassRef = InNode.RootActorRef->GetClass();
 			}
 			// else: path is set but asset is not yet loaded; keep the existing RootActorClassRef.
+		}
+		else
+		{
+			// Any other change (e.g. the override toggle, or a change without a property): follow a loaded actor.
+			SyncRootActorClass(InNode);
 		}
 	}
 #endif

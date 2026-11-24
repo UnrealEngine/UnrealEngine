@@ -88,7 +88,10 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForFullFrame(UObject
 		RivermaxMediaSource->EvaluationType              = EMediaIOSampleEvaluationType::Timecode;
 		RivermaxMediaSource->bFramelock                  = true;
 		RivermaxMediaSource->bUseTimeSynchronization     = true;
-		RivermaxMediaSource->FrameDelay                  = 0;
+		// The bloom map is read one frame late, so the render nodes never wait for the map node. A framelocked player
+		// reads clamp(FrameDelay + Rivermax.Player.Latency, 0, 1) frames back, and that CVar defaults to -1: 2 gives one
+		// frame whatever the CVar is.
+		RivermaxMediaSource->FrameDelay                  = OnwerInfo.OwnerType == FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap ? 2 : 0;
 		RivermaxMediaSource->VideoStream.bOverrideResolution = false;
 		RivermaxMediaSource->VideoStream.FrameRate       = { 60, 1 };
 		RivermaxMediaSource->VideoStream.PixelFormat     = ERivermaxPixelFormat::RGB_10bit;
@@ -111,6 +114,7 @@ void FRivermaxMediaInitializerFeature::InitializeMediaObjectForFullFrame(UObject
 		{
 		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::ICVFXCamera:
 		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::Viewport:
+		case FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap:
 			RivermaxMediaOutput->AlignmentMode = ERivermaxMediaAlignmentMode::FrameCreation;
 			RivermaxMediaOutput->bDoContinuousOutput = false;
 			RivermaxMediaOutput->bDoFrameCounterTimestamping = true;

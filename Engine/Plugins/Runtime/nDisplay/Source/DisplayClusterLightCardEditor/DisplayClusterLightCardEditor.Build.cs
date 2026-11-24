@@ -12,24 +12,30 @@ public class DisplayClusterLightCardEditor : ModuleRules
 				"LevelEditor",
 			});
 
+		// Types used by the public script API (DisplayClusterLightCardEditorSubsystem.h, LightCardTemplates/DisplayClusterLightCardTemplate.h)
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"DisplayCluster",
+				"DisplayClusterLightCardExtender",
+				"EditorSubsystem",
+				"Engine",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 
 				"AdvancedPreviewScene",
 				"ApplicationCore",
 				"AppFramework",
-				"Core",
-				"CoreUObject",
-				"DisplayCluster",
 				"DisplayClusterConfiguration",
 				"DisplayClusterOperator",
-				"DisplayClusterLightCardExtender",
 				"DisplayClusterLightCardEditorShaders",
 				"DisplayClusterScenePreview",
 				"EditorFramework",
 				"EditorStyle",
 				"EditorViewport",
-				"Engine",
 				"InputCore",
 				"OpenCV",
 				"OpenCVHelper",

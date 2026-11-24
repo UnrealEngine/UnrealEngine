@@ -136,6 +136,7 @@ void FStageMonitorSessionManager::OnLoadSessionCompletedTask(const TSharedPtr<FS
 	}
 
 	bIsLoading = false;
+	LastLoadSessionError = InError;
 	OnStageMonitorSessionLoadedDelegate.Broadcast();
 }
 
@@ -153,6 +154,7 @@ void FStageMonitorSessionManager::OnSaveSessionCompletedTask(const FString& File
 	}
 
 	bIsSaving = false;
+	LastSaveSessionError = InError;
 	OnStageMonitorSessionSavedDelegate.Broadcast();
 }
 

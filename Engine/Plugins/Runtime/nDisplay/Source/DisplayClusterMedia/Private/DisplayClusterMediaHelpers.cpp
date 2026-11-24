@@ -32,6 +32,12 @@ namespace DisplayClusterMediaHelpers
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_input"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_input"), *NodeId, *DCRAName, *OwnerName);
 
+				// The ViewPoint's map has no owner name; an ICVFX camera's map has the camera's.
+				case EMediaOwnerType::BloomMap:
+					return OwnerName.IsEmpty()
+						? FString::Printf(TEXT("%s_%s_bloommap_input"), *NodeId, *DCRAName)
+						: FString::Printf(TEXT("%s_%s_%s_bloommap_input"), *NodeId, *DCRAName, *OwnerName);
+
 				default:
 					checkNoEntry();
 				}
@@ -54,6 +60,11 @@ namespace DisplayClusterMediaHelpers
 					return InTilePos
 						? FString::Printf(TEXT("%s_%s_%s_icvfx_tile_%d_%d_capture_%u"), *NodeId, *DCRAName, *OwnerName, InTilePos->X, InTilePos->Y, Index)
 						: FString::Printf(TEXT("%s_%s_%s_icvfx_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);;
+
+				case EMediaOwnerType::BloomMap:
+					return OwnerName.IsEmpty()
+						? FString::Printf(TEXT("%s_%s_bloommap_capture_%u"), *NodeId, *DCRAName, Index)
+						: FString::Printf(TEXT("%s_%s_%s_bloommap_capture_%u"), *NodeId, *DCRAName, *OwnerName, Index);
 
 				default:
 					checkNoEntry();

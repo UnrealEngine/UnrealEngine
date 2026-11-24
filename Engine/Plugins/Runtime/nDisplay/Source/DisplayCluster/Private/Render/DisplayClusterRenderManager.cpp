@@ -394,6 +394,12 @@ TSharedPtr<IDisplayClusterRenderSyncPolicy> FDisplayClusterRenderManager::GetCur
 	return SyncPolicy;
 }
 
+void FDisplayClusterRenderManager::GetRegisteredSynchronizationPolicyTypes(TArray<FString>& OutSyncPolicyTypes) const
+{
+	FScopeLock Lock(&CritSecInternals);
+	SyncPolicyFactories.GetKeys(OutSyncPolicyTypes);
+}
+
 //------------------------------------------------------------------------------------------------------------------------------
 // Projection Policy
 //------------------------------------------------------------------------------------------------------------------------------

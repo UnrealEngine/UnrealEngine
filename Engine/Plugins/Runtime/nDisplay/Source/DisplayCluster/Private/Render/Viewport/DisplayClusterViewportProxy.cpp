@@ -16,6 +16,7 @@
 #include "IDisplayClusterShadersTextureUtils.h"
 
 #include "Render/Containers/IDisplayClusterRender_MeshComponentProxy.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/GUILayer/DisplayClusterGuiLayerController.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
@@ -529,6 +530,22 @@ FScreenPassTexture FDisplayClusterViewportProxy::AddOpenColorIOPassAfterTonemap_
 	{
 		// Add OCIO pass
 		return OpenColorIO->PostProcessPassAfterTonemap_RenderThread(GraphBuilder, GetResourceColorEncoding_RenderThread(EDisplayClusterViewportResourceType::InternalRenderTargetResource), View, Inputs);
+	}
+
+	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+}
+
+bool FDisplayClusterViewportProxy::ShouldAddBloomPass_RenderThread(const FSceneView& View, const uint32 InContextNum) const
+{
+	return Contexts.IsValidIndex(InContextNum) && FDisplayClusterBloom::ShouldAddPass(Contexts[InContextNum], View);
+}
+
+FScreenPassTexture FDisplayClusterViewportProxy::AddBloomPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 InContextNum) const
+{
+	const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = ConfigurationProxy->GetViewportManagerProxyImpl();
+	if (ViewportManagerProxy && Contexts.IsValidIndex(InContextNum))
+	{
+		return ViewportManagerProxy->Bloom->AddPass_RenderThread(GraphBuilder, View, Inputs, Contexts[InContextNum]);
 	}
 
 	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);

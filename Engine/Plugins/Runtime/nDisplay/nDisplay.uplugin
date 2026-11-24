@@ -274,6 +274,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "DataValidation",
+			"Enabled": true
+		},
+		{
 			"Name": "EngineAssetDefinitions",
 			"Enabled": true
 		},

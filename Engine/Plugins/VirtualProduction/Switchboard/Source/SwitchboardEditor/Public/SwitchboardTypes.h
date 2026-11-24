@@ -61,8 +61,8 @@ struct FDisplayClusterRootActorReference
 {
 	GENERATED_BODY()
 
-	/** Points to the nDisplay actor */
-	UPROPERTY()
+	/** Points to the nDisplay actor (a DisplayClusterRootActor placed in the level) */
+	UPROPERTY(meta = (PythonReadWrite))
 	TSoftObjectPtr<AActor> DCRA;
 };
 

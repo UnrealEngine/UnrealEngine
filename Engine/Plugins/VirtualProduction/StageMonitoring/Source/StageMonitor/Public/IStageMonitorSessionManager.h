@@ -34,6 +34,12 @@ public:
 	/** Returns the loaded session */
 	virtual TSharedPtr<IStageMonitorSession> GetLoadedSession() = 0;
 
+	/** Error of the last completed LoadSession request; empty if it succeeded. Read it in OnStageMonitorSessionLoaded. */
+	virtual FString GetLastLoadSessionError() const { return FString(); }
+
+	/** Error of the last completed SaveSession request; empty if it succeeded. Read it in OnStageMonitorSessionSaved. */
+	virtual FString GetLastSaveSessionError() const { return FString(); }
+
 	/**
 	 * Callback triggered when a requested session was loaded
 	 */

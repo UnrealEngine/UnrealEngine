@@ -39,4 +39,13 @@ private:
 
 	/** Performs viewport validation */
 	bool Validate_Viewports(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Makes sure the failover lists name existing cluster nodes */
+	bool Validate_Failover(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Makes sure the primary node ports are in 1024-65535 and distinct */
+	bool Validate_PrimaryNodePorts(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
+
+	/** Makes sure the render and input sync policies are known types */
+	bool Validate_SyncPolicies(const UDisplayClusterBlueprint* DCBlueprint, const UDisplayClusterConfigurationData* ConfigData);
 };

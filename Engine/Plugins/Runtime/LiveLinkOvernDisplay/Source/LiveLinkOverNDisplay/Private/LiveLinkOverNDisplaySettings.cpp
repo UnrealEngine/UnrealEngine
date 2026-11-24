@@ -17,3 +17,13 @@ ULiveLinkOverNDisplaySettings::ULiveLinkOverNDisplaySettings()
 		bIsEnabledFromCommandLine = BoolValue.ToBool();
 	}
 }
+
+#if WITH_EDITOR
+void ULiveLinkOverNDisplaySettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
+}
+#endif

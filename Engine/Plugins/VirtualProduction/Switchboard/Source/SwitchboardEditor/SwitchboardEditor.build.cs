@@ -6,14 +6,20 @@ public class SwitchboardEditor : ModuleRules
 {
 	public SwitchboardEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		// Types used by the public script API (SwitchboardEditorSubsystem.h, SwitchboardTypes.h)
+		PublicDependencyModuleNames.AddRange(
+			new string[] {
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine",
+			});
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AssetRegistry",
 				"Blutility",
-				"Core",
-				"CoreUObject",
 				"DesktopPlatform",
-				"Engine",
 				
 				"InputCore",
 				"Json",

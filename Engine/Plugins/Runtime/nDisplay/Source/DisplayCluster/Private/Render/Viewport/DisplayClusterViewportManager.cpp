@@ -30,6 +30,7 @@
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration_Viewport.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "IDisplayClusterWarpBlend.h"
@@ -245,6 +246,8 @@ FDisplayClusterViewportManager::FDisplayClusterViewportManager()
 	, LightCardManager(MakeShared<FDisplayClusterViewportLightCardManager, ESPMode::ThreadSafe>(Configuration))
 	, RenderFrameManager(MakeShared<FDisplayClusterRenderFrameManager>(Configuration))
 	, AutoExposure(MakeShared<FDisplayClusterAutoExposure>(Configuration))
+	, OwnBloom(MakeShared<FDisplayClusterBloom, ESPMode::ThreadSafe>())
+	, Bloom(OwnBloom)
 {
 	// Always reset RTT when root actor re-created
 	ResetSceneRenderTargetSize();
@@ -347,6 +350,9 @@ void FDisplayClusterViewportManager::ReleaseAllResources()
 
 	// Release AutoExposure inner data
 	AutoExposure->Release();
+
+	// A bloom shared by SetBloom() is released by whoever made it.
+	OwnBloom->Release();
 }
 
 IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview()
@@ -357,6 +363,29 @@ IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewpo
 const IDisplayClusterViewportManagerPreview& FDisplayClusterViewportManager::GetViewportManagerPreview() const
 {
 	return ViewportManagerPreview.Get();
+}
+
+void FDisplayClusterViewportManager::SetBloom(const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe>& InBloom)
+{
+	check(IsInGameThread());
+
+	const TSharedRef<FDisplayClusterBloom, ESPMode::ThreadSafe> NewBloom = StaticCastSharedRef<FDisplayClusterBloom>(InBloom);
+	if (NewBloom == Bloom)
+	{
+		return;
+	}
+
+	OwnBloom->Release();
+	Bloom = NewBloom;
+
+	if (ViewportManagerProxy.IsValid())
+	{
+		ENQUEUE_RENDER_COMMAND(DisplayClusterViewportManagerProxy_SetBloom)(
+			[ViewportManagerProxy = ViewportManagerProxy, NewBloom](FRHICommandListImmediate&)
+			{
+				ViewportManagerProxy->Bloom = NewBloom;
+			});
+	}
 }
 
 const IDisplayClusterViewportManagerProxy* FDisplayClusterViewportManager::GetProxy() const
@@ -787,6 +816,8 @@ void FDisplayClusterViewportManager::FinalizeNewFrame()
 
 	// [2] The viewport math has been updated, we need to send it to the proxy again.
 	ViewportManagerProxy->ImplUpdateViewportProxies_GameThread(ImplGetCurrentRenderFrameViewports());
+
+	Bloom->FinalizeNewFrame(*Configuration);
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{

@@ -133,6 +133,12 @@ FDisplayClusterLightCardEditorViewportClient::FDisplayClusterLightCardEditorView
 	SetProjectionMode(static_cast<EDisplayClusterMeshProjectionType>(Settings->ProjectionMode),
 		static_cast<ELevelViewportType>(Settings->RenderViewportType));
 
+	// Open orthographic views facing the side last chosen through the script API (default: the top)
+	if (ProjectionMode == EDisplayClusterMeshProjectionType::Linear && RenderViewportType != LVT_Perspective)
+	{
+		SetViewRotation(Settings->OrthographicViewRotation);
+	}
+
 	SetCameraSpeedSettings(FEditorViewportCameraSpeedSettings(1.0f));
 
 	IDisplayClusterLightCardExtenderModule& LightCardExtenderModule = IDisplayClusterLightCardExtenderModule::Get();

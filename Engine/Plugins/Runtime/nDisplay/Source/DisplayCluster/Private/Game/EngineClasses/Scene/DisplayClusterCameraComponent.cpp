@@ -61,13 +61,9 @@ void UDisplayClusterCameraComponent::ApplyViewPointComponentPostProcessesToViewp
 	const UDisplayClusterCameraComponent& CfgCameraComponent = GetMatchingComponentFromRootActor(InViewport->GetConfiguration(), EDisplayClusterRootActorType::Configuration, *this);
 
 	const bool bICVFXCameraBeingUsed = CfgCameraComponent.IsICVFXCameraBeingUsed();
-	const bool bUseTargetCamera =
-		CfgCameraComponent.IsActiveEngineCameraBeingUsed()
-		|| bICVFXCameraBeingUsed
-		|| CfgCameraComponent.IsExternalCameraBeingUsed();
 
 	// Setup Outer Viewport postprocessing
-	if (bUseTargetCamera)
+	if (CfgCameraComponent.IsTargetCameraBeingUsed())
 	{
 		const EDisplayClusterViewportCameraPostProcessFlags CameraPostProcessingFlags = CfgCameraComponent.GetCameraPostProcessFlags();
 
@@ -347,6 +343,11 @@ bool UDisplayClusterCameraComponent::IsICVFXCameraBeingUsed() const
 bool UDisplayClusterCameraComponent::IsExternalCameraBeingUsed() const
 {
 	return TargetCameraType == EDisplayClusterTargetCameraType::ExternalCineCameraActor && !IsICVFXCameraBeingUsed() && ExternalCineCameraActor.IsLoaded();
+}
+
+bool UDisplayClusterCameraComponent::IsTargetCameraBeingUsed() const
+{
+	return IsActiveEngineCameraBeingUsed() || IsICVFXCameraBeingUsed() || IsExternalCameraBeingUsed();
 }
 
 bool UDisplayClusterCameraComponent::ShouldFollowCameraLocation() const

@@ -2,6 +2,8 @@
 
 #include "DisplayClusterConfiguratorSettings.h"
 
+#include "UObject/UnrealType.h"
+
 UDisplayClusterConfiguratorEditorSettings::UDisplayClusterConfiguratorEditorSettings()
 {
 	EditorDefaultCameraLocation = FVector(0.f, -1000.f, 0.f);
@@ -22,4 +24,22 @@ UDisplayClusterConfiguratorEditorSettings::UDisplayClusterConfiguratorEditorSett
 	bEditorEnableAA = true;
 
 	NewAssetIndex = 0;
+}
+
+#if WITH_EDITOR
+void UDisplayClusterConfiguratorEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
+
+	OnSettingsChanged().Broadcast(PropertyChangedEvent.GetMemberPropertyName());
+}
+#endif
+
+UDisplayClusterConfiguratorEditorSettings::FOnSettingsChanged& UDisplayClusterConfiguratorEditorSettings::OnSettingsChanged()
+{
+	static FOnSettingsChanged Delegate;
+	return Delegate;
 }

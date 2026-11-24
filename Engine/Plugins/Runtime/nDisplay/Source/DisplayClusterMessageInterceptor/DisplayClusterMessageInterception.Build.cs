@@ -12,12 +12,18 @@ public class DisplayClusterMessageInterception : ModuleRules
 				"Settings",
 			});
 
-		PrivateDependencyModuleNames.AddRange(
+		// Types used by the public script API (DisplayClusterMessageInterceptionSubsystem.h)
+		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"DisplayCluster",
 				"Engine",
+			});
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"DisplayCluster",
+				"DisplayClusterConfiguration",
 				"Messaging"
 			});
 		if (Target.Type == TargetType.Editor || Target.Type == TargetType.Program)

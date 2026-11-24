@@ -55,6 +55,9 @@ static constexpr const TCHAR* GetMediaPrefix(const FMediaObjectOwnerInfo::EMedia
 	case FMediaObjectOwnerInfo::EMediaObjectOwnerType::Backbuffer:
 		return TEXT("node");
 
+	case FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap:
+		return TEXT("bloom");
+
 	default:
 		return TEXT("unknown");
 	}
@@ -86,7 +89,8 @@ void FSharedMemoryMediaInitializerFeature::InitializeMediaObjectForFullFrame(UOb
 	if (USharedMemoryMediaSource* SMMediaSource = Cast<USharedMemoryMediaSource>(MediaObject))
 	{
 		SMMediaSource->UniqueName   = UniqueName;
-		SMMediaSource->bZeroLatency = true;
+		// The bloom map is read one frame late, so the render nodes never wait for the map node.
+		SMMediaSource->bZeroLatency = OnwerInfo.OwnerType != FMediaObjectOwnerInfo::EMediaObjectOwnerType::BloomMap;
 		SMMediaSource->Mode         = ESharedMemoryMediaSourceMode::Framelocked;
 	}
 	else if (USharedMemoryMediaOutput* SMMediaOutput = Cast<USharedMemoryMediaOutput>(MediaObject))

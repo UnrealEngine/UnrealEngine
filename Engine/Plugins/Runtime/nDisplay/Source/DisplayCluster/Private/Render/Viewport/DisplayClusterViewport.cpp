@@ -31,6 +31,7 @@
 #include "Render/DisplayDevice/Components/DisplayClusterDisplayDeviceBaseComponent.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 #include "Render/Features/DisplayClusterUpscaler.h"
 
 #include "EngineUtils.h"
@@ -399,6 +400,12 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	check(Contexts.IsValidIndex(ContextNum));
 
 	SetupSceneViewImpl(ContextNum, World, InOutViewFamily, InOutView);
+
+	// nDisplay's bloom also renders in a movie render that adds its pass (FDisplayClusterViewport_RenderFeatures::bEnableSeamlessBloom).
+	if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+	{
+		ViewportManager->Bloom->SetupSceneView(*this, Contexts[ContextNum], InOutView);
+	}
 
 	// Movie Pipeline should skip nDisplay internal features.
 	if(Configuration->IsMoviePipelineRendering())

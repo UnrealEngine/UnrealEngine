@@ -18,6 +18,9 @@ struct FFrameRate;
  *   * Maintains fixed time step simulation across nDisplay nodes and minimizes media playback issues.
  *   * Corrects excessive drift between simulation time and physical time.
  *   * Supports fixed, explicitly specified time steps.
+ *
+ * Script: use_explicit_frame_rate, explicit_frame_rate and max_frame_drift are read/write attributes. The runtime
+ * synchronization state and active frame rate (GetSynchronizationState, GetFixedFrameRate) are C++ only.
  */
 UCLASS(editinlinenew, DisplayName = "nDisplay TimeStep")
 class DISPLAYCLUSTERTIMEMANAGEMENT_API UDisplayClusterCustomTimeStep
@@ -65,11 +68,11 @@ protected:
 public:
 
 	/** Whether an explicit frame rate should be used. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayName = "Use Explicit Frame Rate"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (DisplayName = "Use Explicit Frame Rate"))
 	bool bUseExplicitFrameRate;
 
 	/** Frame rate used when an explicit frame rate is specified. */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayName = "Explicit Frame Rate", EditCondition = "bUseExplicitFrameRate"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (DisplayName = "Explicit Frame Rate", EditCondition = "bUseExplicitFrameRate"))
 	FFrameRate ExplicitFrameRate;
 
 	/** Maximum allowed drift from physical time, expressed in frame periods (frames). */
