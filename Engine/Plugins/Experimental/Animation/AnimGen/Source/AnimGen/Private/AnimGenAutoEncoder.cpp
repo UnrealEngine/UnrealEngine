@@ -1010,6 +1010,16 @@ void UAnimGenAutoEncoderTrainer::StartTraining()
 
 		ErrorMessage = FText();
 
+		// Launching a missing executable doesn't report an error, so check for it up front
+
+		const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(FPaths::ProjectIntermediateDir());
+		if (!FPaths::FileExists(PythonExecutablePath))
+		{
+			ErrorMessage = LOCTEXT("PythonExecutableNotFoundError", "Error: Python not found. Open the asset editor to install the Python dependencies.");
+			UE_LOGF(LogAnimGen, Error, "Cannot train AutoEncoder '%ls': Python executable '%ls' not found. Open the asset editor to install the Python dependencies.", *AutoEncoder->GetName(), *PythonExecutablePath);
+			return;
+		}
+
 		// Find Training Database and validate that it is correct
 
 		const UAnimDatabase* TrainingDatabase = AutoEncoder->TrainingSettings->Database.LoadSynchronous();
@@ -1507,11 +1517,11 @@ void UAnimGenAutoEncoderTrainer::StartTraining()
 		MaxIterations = AutoEncoder->TrainingSettings->NumberOfIterations;
 		Iteration = 0;
 		StartTrainingTimeIteration = -1;
+		bReceivedNetworkUpdate = false;
 
 		// Launch Training Process
 
 		const FString PythonScriptPath = FPaths::EngineDir() / TEXT("Plugins/Experimental/Animation/AnimGen/Content/Python/train_autoencoder.py");
-		const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(FPaths::ProjectIntermediateDir());
 
 		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonScriptPath),
@@ -1666,6 +1676,8 @@ void UAnimGenAutoEncoderTrainer::UpdateNetworks(UAnimGenAutoEncoder* Owner)
 	// Updates are acknowledged even when they cannot be loaded, as the training process waits for this before writing its next snapshot
 	if (TrainProcessControls.View[TrainControlEncoderNetworkUpdate])
 	{
+		bReceivedNetworkUpdate = true;
+
 		if (Owner && Owner->EncoderNetwork && EncoderNetworkData.View.GetData())
 		{
 			Owner->EncoderNetwork->LoadFromSnapshot(EncoderNetworkData.View);
@@ -1677,6 +1689,8 @@ void UAnimGenAutoEncoderTrainer::UpdateNetworks(UAnimGenAutoEncoder* Owner)
 
 	if (TrainProcessControls.View[TrainControlDecoderNetworkUpdate])
 	{
+		bReceivedNetworkUpdate = true;
+
 		if (Owner && Owner->DecoderNetwork && DecoderNetworkData.View.GetData())
 		{
 			Owner->DecoderNetwork->LoadFromSnapshot(DecoderNetworkData.View);
@@ -1727,6 +1741,12 @@ void UAnimGenAutoEncoderTrainer::UpdateTraining()
 
 		if (!bProcessRunning)
 		{
+			if (!bReceivedNetworkUpdate)
+			{
+				ErrorMessage = LOCTEXT("TrainingProcessFailedError", "Error: Training process exited before training started. Turn on Enable Logging in the Training Settings and check the log for details.");
+				UE_LOGF(LogAnimGen, Error, "AutoEncoder '%ls' training process exited before training started. Turn on Enable Logging in the Training Settings and check the log for details.", *AutoEncoder->GetName());
+			}
+
 			DoneTraining();
 		}
 	}

@@ -450,12 +450,16 @@ public:
 	float MinPoseNoiseScale = 0.1f;
 
 	/**
-	 * Rate at which to sample random previous poses during training. Setting this to a value larger than zero can greatly help the character 
+	 * Rate at which to sample random previous poses during the flow-matching phase of training. Setting this to a value larger than zero can greatly help the character 
 	 * transition between motions when the control input changes. However this can also cause the character to randomly transition at undesiable
 	 * times too so you may want to set this to zero this if you prefer more strict pose continuity such for an idle controller.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float RandomPoseSampleRate = 0.01f;
+
+	/** Fraction of distillation rollouts that start from a random pose rather than the pose matching the control input. */
+	UPROPERTY(EditAnywhere, Category = "Training", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	float DistillationRandomPoseSampleRate = 0.25f;
 
 	/**
 	* If to enable logging to the UE log in the training subprocess. Enable this if training is failing for an unknown reason as it will allow you 
@@ -567,6 +571,9 @@ private:
 	int32 StartDistillTimeIteration = -1;
 	FDateTime StartTrainingTime;
 	FDateTime StartDistillTime;
+
+	/** If the training process has written any network snapshot. It always writes one before exiting normally, so exiting without one means it failed. */
+	bool bReceivedNetworkUpdate = false;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 
@@ -735,7 +742,7 @@ public:
 	TObjectPtr<UAnimGenControllerViewportSettings> ViewportSettings;
 
 	/** Editor-only object which owns the training process. Transient as it only holds the state of a running training process. */
-	UPROPERTY(Transient, EditAnywhere, Category = "Trainer")
+	UPROPERTY(Transient, Instanced, EditAnywhere, Category = "Trainer")
 	TObjectPtr<UAnimGenControllerTrainer> Trainer;
 
 #endif

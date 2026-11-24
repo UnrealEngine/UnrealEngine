@@ -872,7 +872,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 				if (PoseBoneIndex != INDEX_NONE)
 				{
-					const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(PoseBoneIndex));
+					const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(PoseBoneIndex));
 
 					if (CompactBoneIndex.IsValid() && CompactBoneIndex >= 0 && CompactBoneIndex < CompactBones.Num())
 					{
@@ -1002,7 +1002,7 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 
 			if (PoseBoneIndex != INDEX_NONE)
 			{
-				const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(PoseBoneIndex));
+				const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(PoseBoneIndex));
 
 				if (CompactBoneIndex.IsValid() && CompactBoneIndex >= 0 && CompactBoneIndex < CompactBones.Num())
 				{

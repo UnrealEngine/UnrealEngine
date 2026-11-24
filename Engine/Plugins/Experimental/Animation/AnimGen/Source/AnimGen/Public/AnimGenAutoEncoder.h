@@ -577,6 +577,9 @@ private:
 	int32 MaxIterations = 0;
 	FText ErrorMessage;
 	FProgressNotificationHandle ProgressNotification;
+
+	/** If the training process has written any network snapshot. It always writes one before exiting normally, so exiting without one means it failed. */
+	bool bReceivedNetworkUpdate = false;
 	int32 StartTrainingTimeIteration = -1;
 	FDateTime StartTrainingTime;
 
@@ -876,7 +879,7 @@ public:
 	TObjectPtr<UAnimGenAutoEncoderTrainingSettings> TrainingSettings;
 
 	/** Editor-only object which owns the training process. Transient as it only holds the state of a running training process. */
-	UPROPERTY(Transient, EditAnywhere, Category = "Trainer")
+	UPROPERTY(Transient, Instanced, EditAnywhere, Category = "Trainer")
 	TObjectPtr<UAnimGenAutoEncoderTrainer> Trainer;
 
 #endif

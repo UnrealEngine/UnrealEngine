@@ -78,16 +78,22 @@ TConstArrayView<FAssetCategoryPath> UAnimGenEditorControllerAssetDefinition::Get
 
 EAssetCommandResult UAnimGenEditorControllerAssetDefinition::OpenAssets(const FAssetOpenArgs& OpenArgs) const
 {
-	FPythonScriptInitHelper::InitPythonAndPipInstall(FSimpleDelegate::CreateLambda([
-		OpenArgs = FAssetOpenArgs(OpenArgs),
-		// Taking a copy of OpenArgs.Assets as it's a TArrayView and this callback outlives the view
-		OpenAssetsData = TArray<FAssetData>(OpenArgs.Assets)]()
+	for (UAnimGenController* Asset : OpenArgs.LoadObjects<UAnimGenController>())
+	{
+		TSharedRef<UE::AnimGen::Editor::FControllerToolkit> NewEditor(new UE::AnimGen::Editor::FControllerToolkit());
+		NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
+	}
+
+	// The editor itself doesn't need Python, only the training subprocess does, so the editor is opened whether or not the install goes ahead
+	FPythonScriptInitHelper::InitPython(FSimpleDelegate::CreateLambda([]()
 		{
-			FAssetArgs WrappedArgs(OpenAssetsData);
-			for (UAnimGenController* Asset : WrappedArgs.LoadObjects<UAnimGenController>())
+			if (FPipInstallHelper::GetNumPackagesToInstall() > 0)
 			{
-				TSharedRef<UE::AnimGen::Editor::FControllerToolkit> NewEditor(new UE::AnimGen::Editor::FControllerToolkit());
-				NewEditor->InitAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, Asset);
+				const EPipInstallDialogResult Result = FPipInstallHelper::ShowPipInstallDialog(true);
+				if (Result == EPipInstallDialogResult::Canceled || Result == EPipInstallDialogResult::Error)
+				{
+					UE_LOGF(LogAnimGen, Warning, "Python dependencies were not installed. AnimGen Controller training will fail until they are installed.");
+				}
 			}
 		}),
 		FSimpleDelegate::CreateLambda([]()

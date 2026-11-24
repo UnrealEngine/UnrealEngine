@@ -440,6 +440,16 @@ void UAnimGenControllerTrainer::StartTraining()
 
 		ErrorMessage = FText();
 
+		// Launching a missing executable doesn't report an error, so check for it up front
+
+		const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(FPaths::ProjectIntermediateDir());
+		if (!FPaths::FileExists(PythonExecutablePath))
+		{
+			ErrorMessage = LOCTEXT("PythonExecutableNotFoundError", "Error: Python not found. Open the asset editor to install the Python dependencies.");
+			UE_LOGF(LogAnimGen, Error, "Cannot train Controller '%ls': Python executable '%ls' not found. Open the asset editor to install the Python dependencies.", *Controller->GetName(), *PythonExecutablePath);
+			return;
+		}
+
 		UAnimDatabase* TrainingDatabase = Controller->TrainingSettings->Database.LoadSynchronous();
 
 		if (!TrainingDatabase)
@@ -1169,6 +1179,7 @@ void UAnimGenControllerTrainer::StartTraining()
 		ConfigObject->SetNumberField(TEXT("MinPoseNoiseScale"), Controller->TrainingSettings->MinPoseNoiseScale);
 		ConfigObject->SetNumberField(TEXT("ControlNoiseScale"), Controller->TrainingSettings->ControlNoiseScale);
 		ConfigObject->SetNumberField(TEXT("RandomPoseSampleRate"), Controller->TrainingSettings->RandomPoseSampleRate);
+		ConfigObject->SetNumberField(TEXT("DistillationRandomPoseSampleRate"), Controller->TrainingSettings->DistillationRandomPoseSampleRate);
 
 		TArray<TSharedPtr<FJsonValue>> JSONRangeSequenceNames;
 		JSONRangeSequenceNames.Reserve(TotalRangeNum);
@@ -1223,11 +1234,11 @@ void UAnimGenControllerTrainer::StartTraining()
 		DistillIteration = 0;
 		StartTrainingTimeIteration = -1;
 		StartDistillTimeIteration = -1;
+		bReceivedNetworkUpdate = false;
 
 		// Launch Training Process
 
 		const FString PythonScriptPath = FPaths::EngineDir() / TEXT("Plugins/Experimental/Animation/AnimGen/Content/Python/train_controller.py");
-		const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(FPaths::ProjectIntermediateDir());
 
 		const FString CommandLineArguments = FString::Printf(TEXT("\"%s\" \"%s\""),
 			*FileManager.ConvertToAbsolutePathForExternalAppForRead(*PythonScriptPath),
@@ -1406,6 +1417,8 @@ void UAnimGenControllerTrainer::UpdateNetworks(UAnimGenController* Owner)
 	// Updates are acknowledged even when they cannot be loaded, as the training process waits for this before writing its next snapshot
 	if (TrainProcessControls.View[TrainControlControlEncoderNetworkUpdate])
 	{
+		bReceivedNetworkUpdate = true;
+
 		if (Owner && Owner->ControlEncoderNetwork && ControlEncoderNetworkData.View.GetData())
 		{
 			Owner->Modify();
@@ -1417,6 +1430,8 @@ void UAnimGenControllerTrainer::UpdateNetworks(UAnimGenController* Owner)
 
 	if (TrainProcessControls.View[TrainControlLODNetworkUpdate])
 	{
+		bReceivedNetworkUpdate = true;
+
 		if (Owner && Owner->LOD0Network && Owner->LOD1Network && Owner->LOD2Network &&
 			LOD0NetworkData.View.GetData() && LOD1NetworkData.View.GetData() && LOD2NetworkData.View.GetData())
 		{
@@ -1482,6 +1497,12 @@ void UAnimGenControllerTrainer::UpdateTraining()
 
 		if (!bProcessRunning)
 		{
+			if (!bReceivedNetworkUpdate)
+			{
+				ErrorMessage = LOCTEXT("TrainingProcessFailedError", "Error: Training process exited before training started. Turn on Enable Logging in the Training Settings and check the log for details.");
+				UE_LOGF(LogAnimGen, Error, "Controller '%ls' training process exited before training started. Turn on Enable Logging in the Training Settings and check the log for details.", *Controller->GetName());
+			}
+
 			DoneTraining();
 		}
 	}
