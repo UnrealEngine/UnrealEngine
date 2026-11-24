@@ -6,6 +6,7 @@
 #include "TestCommon/Expectations.h"
 
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
@@ -46,7 +47,7 @@ public:
 struct FEditorCommandletValidatorTestProject
 {
 	FEditorCommandletValidatorTestProject()
-		: Root(FPaths::ConvertRelativePathToFull(FPaths::EngineIntermediateDir() / TEXT("SubmitToolTests") / FGuid::NewGuid().ToString()))
+		: Root(FPaths::ConvertRelativePathToFull(FPlatformProcess::UserTempDir()) / TEXT("SubmitToolTests") / FGuid::NewGuid().ToString())
 		, ProjectFile(Root / TEXT("MyGame/MyGame.uproject"))
 	{
 		FFileHelper::SaveStringToFile(TEXT("{}"), *ProjectFile);
