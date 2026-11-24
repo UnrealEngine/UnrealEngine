@@ -54,6 +54,11 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 			UE_API virtual FName GetPluginName() const override;
 
 			UE_API virtual FName GetModuleName() const override;
+
+			UE_API virtual FNodeClassSourceLocation GetSourceLocation() const override;
+
+			/** Set before registering the entry. The registry does not expect entries to change once registered. */
+			UE_API void SetSourceLocation(FNodeClassSourceLocation InSourceLocation);
 #endif
 
 		protected:
@@ -66,6 +71,7 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 #if WITH_EDITORONLY_DATA
 			FName PluginName;
 			FName ModuleName;
+			FNodeClassSourceLocation SourceLocation;
 #endif
 		};
 
@@ -135,6 +141,27 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 		};
 
 		UE_API bool RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry);
+
+		template<typename TNodeType, typename ConfigurationType>
+		TUniquePtr<FNodeRegistryEntryBase> CreateNodeRegistryEntry(const FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo)
+		{
+			if constexpr (std::is_void_v<ConfigurationType>)
+			{
+				// Auto-supply FMetaSoundDynamicInterfaceNodeConfiguration for nodes with
+				// sub-interfaces or variants that were registered without an
+				// explicit configuration type (i.e. via METASOUND_REGISTER_NODE).
+				const Metasound::FClassInterface& ClassInterface = InMetadata.DefaultInterface;
+				if (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants())
+				{
+					return MakeUnique<TNodeRegistryEntry<TNodeType, FMetaSoundDynamicInterfaceNodeConfiguration>>(InMetadata, InOwningModuleInfo);
+				}
+				return MakeUnique<TNodeRegistryEntry<TNodeType, void>>(InMetadata, InOwningModuleInfo);
+			}
+			else
+			{
+				return MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata, InOwningModuleInfo);
+			}
+		}
 	} // namespace NodeRegistrationPrivate
 
 	template<typename TNodeType, typename ConfigurationType=void>
@@ -146,23 +173,22 @@ PRAGMA_DISABLE_INTERNAL_WARNINGS
 		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_NodeClass);
 
 		using namespace NodeRegistrationPrivate;
-		if constexpr (std::is_void_v<ConfigurationType>)
-		{
-			// Auto-supply FMetaSoundDynamicInterfaceNodeConfiguration for nodes with
-			// sub-interfaces or variants that were registered without an
-			// explicit configuration type (i.e. via METASOUND_REGISTER_NODE).
-			const Metasound::FClassInterface& ClassInterface = InMetadata.DefaultInterface;
-			if (ClassInterface.ContainsSubInterfaces() || ClassInterface.ContainsVariants())
-			{
-				return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, FMetaSoundDynamicInterfaceNodeConfiguration>>(InMetadata, InOwningModuleInfo));
-			}
-			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, void>>(InMetadata, InOwningModuleInfo));
-		}
-		else
-		{
-			return NodeRegistrationPrivate::RegisterNodeInternal(MakeUnique<TNodeRegistryEntry<TNodeType, ConfigurationType>>(InMetadata, InOwningModuleInfo));
-		}
+		return RegisterNodeInternal(CreateNodeRegistryEntry<TNodeType, ConfigurationType>(InMetadata, InOwningModuleInfo));
 	}
+
+#if WITH_EDITORONLY_DATA
+	/** Register a node and record the C++ source location that registered it, so the editor can open that file. */
+	template<typename TNodeType, typename ConfigurationType=void>
+	bool RegisterNode(const FNodeClassMetadata& InMetadata, const FModuleInfo& InOwningModuleInfo, FNodeClassSourceLocation InSourceLocation)
+	{
+		LLM_SCOPE_BYTAG(Audio_MetaSound_Registry_NodeClass);
+
+		using namespace NodeRegistrationPrivate;
+		TUniquePtr<FNodeRegistryEntryBase> Entry = CreateNodeRegistryEntry<TNodeType, ConfigurationType>(InMetadata, InOwningModuleInfo);
+		Entry->SetSourceLocation(MoveTemp(InSourceLocation));
+		return RegisterNodeInternal(MoveTemp(Entry));
+	}
+#endif
 PRAGMA_ENABLE_INTERNAL_WARNINGS
  
 
@@ -189,6 +215,16 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 			return false;
 		}
 	}
+
+#if WITH_EDITORONLY_DATA
+	/** Register a node and record the C++ source location that registered it, so the editor can open that file. */
+	template <typename TNodeType, typename ConfigurationType=void>
+	bool RegisterNode(const FModuleInfo& InOwningModuleInfo, FNodeClassSourceLocation InSourceLocation)
+	{
+		static_assert(TIsCreateNodeClassMetadataDeclared<TNodeType>::Value, "Node class must implement 'static FNodeClassMetadata CreateNodeClassMetadata()'");
+		return RegisterNode<TNodeType, ConfigurationType>(TNodeType::CreateNodeClassMetadata(), InOwningModuleInfo, MoveTemp(InSourceLocation));
+	}
+#endif
 
 	template <typename TNodeType, typename ConfigurationType=void>
 	UE_DEPRECATED(5.7, "Use RegisterNode(...) which provides FModuleInfo")
@@ -244,10 +280,21 @@ namespace Metasound
 	}
 }
 
+#if WITH_EDITORONLY_DATA
+// Records the file and line of the registration so the MetaSound editor can open the node's source.
+#define METASOUND_PRIVATE_NODE_REGISTRATION_FUNCTION(NodeClass, ConfigurationClass) \
+	([](const ::Metasound::Frontend::FModuleInfo& InOwningModuleInfo) \
+	{ \
+		return ::Metasound::Frontend::RegisterNode<NodeClass, ConfigurationClass>(InOwningModuleInfo, ::Metasound::Frontend::FNodeClassSourceLocation{ TEXT(__FILE__), __LINE__ }); \
+	})
+#else
+#define METASOUND_PRIVATE_NODE_REGISTRATION_FUNCTION(NodeClass, ConfigurationClass) (::Metasound::Frontend::RegisterNode<NodeClass, ConfigurationClass>)
+#endif
+
 #define METASOUND_REGISTER_NODE_AND_CONFIGURATION(NodeClass, ConfigurationClass) \
 	 static_assert(std::is_base_of<::Metasound::INodeBase, NodeClass>::value, "To be registered as a  Metasound Node," #NodeClass "need to be a derived class from Metasound::INodeBase, Metasound::INode, or Metasound::FNode."); \
 	 static_assert(::Metasound::TIsNodeConstructorSupported<NodeClass>::Value, "In order to be registered as a Metasound Node, " #NodeClass " needs to implement the following public constructor: " #NodeClass "(Metasound::FNodeData InNodeData);"); \
-	 METASOUND_IMPLEMENT_REGISTRATION_ACTION(NodeClass, (::Metasound::Frontend::RegisterNode<NodeClass, ConfigurationClass>), (::Metasound::Frontend::UnregisterNode<NodeClass>));
+	 METASOUND_IMPLEMENT_REGISTRATION_ACTION(NodeClass, METASOUND_PRIVATE_NODE_REGISTRATION_FUNCTION(NodeClass, ConfigurationClass), (::Metasound::Frontend::UnregisterNode<NodeClass>));
 
 
 #define METASOUND_REGISTER_NODE(NodeClass) METASOUND_REGISTER_NODE_AND_CONFIGURATION(NodeClass, void)

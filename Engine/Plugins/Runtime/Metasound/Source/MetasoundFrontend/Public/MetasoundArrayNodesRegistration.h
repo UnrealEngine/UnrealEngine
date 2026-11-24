@@ -71,6 +71,13 @@ namespace Metasound
 		 * ArrayType. Some nodes cannot be instantiated due to limitations of the 
 		 * array elements.
 		 */
+// Editor builds record the line of each registration below, so the MetaSound editor can open it for an array node.
+#if WITH_EDITORONLY_DATA
+#define UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(NodeType) Frontend::RegisterNode<NodeType>(InModuleInfo, Frontend::FNodeClassSourceLocation{ TEXT(__FILE__), __LINE__ })
+#else
+#define UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(NodeType) Frontend::RegisterNode<NodeType>(InModuleInfo)
+#endif
+
 		template<typename ArrayType>
 		bool RegisterArrayNodes(const FModuleInfo& InModuleInfo)
 		{
@@ -80,52 +87,56 @@ namespace Metasound
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayNumSupported)
 			{
-				bSuccess = bSuccess && Frontend::RegisterNode<Metasound::TArrayNumNode<ArrayType>>(InModuleInfo);
+				using FNumNodeType = typename Metasound::TArrayNumNode<ArrayType>;
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FNumNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayGetSupported)
 			{
 				using FGetNodeType = typename Metasound::TArrayGetNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FGetNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FGetNodeType);
 			}
-			
+
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArraySetSupported)
 			{
 				using FSetNodeType = typename Metasound::TArraySetNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FSetNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FSetNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArraySubsetSupported)
 			{
 				using FSubsetNodeType = typename Metasound::TArraySubsetNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FSubsetNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FSubsetNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayConcatSupported)
 			{
 				using FConcatNodeType = typename Metasound::TArrayConcatNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FConcatNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FConcatNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayShuffleSupported)
 			{
 				using FShuffleNodeType = typename Metasound::TArrayShuffleNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FShuffleNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FShuffleNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayRandomGetSupported)
 			{
 				using FRandomGetNodeType = typename Metasound::TArrayRandomGetNode<ArrayType>;
-				bSuccess = bSuccess && Frontend::RegisterNode<FRandomGetNodeType>(InModuleInfo);
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FRandomGetNodeType);
 			}
 
 			if constexpr (TArrayNodeSupport<ArrayType>::bIsArrayLastIndexSupported)
 			{
-				bSuccess = bSuccess && Frontend::RegisterNode<Metasound::TArrayLastIndexNode<ArrayType>>(InModuleInfo);
+				using FLastIndexNodeType = typename Metasound::TArrayLastIndexNode<ArrayType>;
+				bSuccess = bSuccess && UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE(FLastIndexNodeType);
 			}
 
 			return bSuccess;
 		}
+
+#undef UE_METASOUND_PRIVATE_REGISTER_ARRAY_NODE
 
 		UE_INTERNAL
 		METASOUNDFRONTEND_API bool UnregisterArrayNodes(const FName& InArrayDataTypeName, const FModuleInfo& InModuleInfo);

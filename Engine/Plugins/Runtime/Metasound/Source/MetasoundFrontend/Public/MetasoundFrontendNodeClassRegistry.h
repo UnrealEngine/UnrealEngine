@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Containers/UnrealString.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeMigration.h"
 #include "MetasoundFrontendRegistryKey.h"
@@ -39,6 +40,19 @@ namespace Metasound
 
 namespace Metasound::Frontend
 {
+#if WITH_EDITORONLY_DATA
+	/** The C++ source file and line that registered a node class. */
+	struct FNodeClassSourceLocation
+	{
+		/** Path as the compiler recorded it. It can name a build machine or the UBA virtual
+		 * file system (Z:/UEVFS/...), so it may not exist on this machine. Empty if unknown. */
+		FString File;
+
+		/** Line in File, or 0 if unknown. */
+		int32 Line = 0;
+	};
+#endif
+
 	/** INodeClassRegistryEntry declares the interface for a node registry entry.
 		* Each node class in the registry must satisfy this interface. 
 		*/
@@ -95,6 +109,9 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 		
 		/** Name of the module registering this node. */
 		UE_API virtual FName GetModuleName() const;
+
+		/** C++ source location that registered this node. Empty for nodes not registered from C++. */
+		UE_API virtual FNodeClassSourceLocation GetSourceLocation() const;
 #endif
 	};
 
@@ -330,6 +347,9 @@ PRAGMA_ENABLE_INTERNAL_WARNINGS
 		
 		/** Name of the module registering this node. */
 		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const = 0;
+
+		/** C++ source location that registered this node. Empty if the node is not registered or was not registered from C++. */
+		virtual FNodeClassSourceLocation GetSourceLocation(const FNodeClassRegistryKey& InKey) const = 0;
 #endif
 
 		/** Returns true if the provided registry key corresponds to a valid registered node. */

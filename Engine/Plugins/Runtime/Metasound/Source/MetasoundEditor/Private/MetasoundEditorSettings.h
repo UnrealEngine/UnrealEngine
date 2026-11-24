@@ -306,6 +306,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = General)
 	EMetaSoundNodeConfigurationDisplay NodeConfigurationDisplay = EMetaSoundNodeConfigurationDisplay::Inline;
 
+	/** Whether double-clicking a node defined in C++ opens its source in the IDE. Goto Definition opens it either way. */
+	UPROPERTY(EditAnywhere, config, Category = General)
+	bool bDoubleClickOpensNativeNodeSource = true;
+
 	/** Settings for visualizing analyzed MetaSound connections */
 	UPROPERTY(EditAnywhere, config, Category = GraphAnimation, meta = (ShowOnlyInnerProperties))
 	FMetasoundAnalyzerAnimationSettings AnalyzerAnimationSettings;

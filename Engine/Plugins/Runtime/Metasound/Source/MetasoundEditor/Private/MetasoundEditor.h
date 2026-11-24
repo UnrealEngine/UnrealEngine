@@ -552,6 +552,10 @@ namespace Metasound::Editor
 		/** Sync the content browser to the current selection of nodes */
 		void SyncInBrowser();
 
+		/** Opens the definition of the single selected node, such as the C++ source of a native node */
+		void JumpToSelectedNodeDefinition();
+		bool CanJumpToSelectedNodeDefinition() const;
+
 		/** Shows dialog confirming converting from configured document to make parent MetaSound openly modifiable. */
 		void ShowConvertFromConfigDialog();
 

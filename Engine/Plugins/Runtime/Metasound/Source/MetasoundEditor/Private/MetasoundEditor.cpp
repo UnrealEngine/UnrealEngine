@@ -3450,37 +3450,26 @@ namespace Metasound
 
 		void FEditor::ExecuteNode(UEdGraphNode* InNode)
 		{
-			using namespace Metasound;
-			using namespace Metasound::Frontend;
-
-			if (!GEditor)
+			const UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(InNode);
+			if (!ExternalNode || !GEditor)
 			{
 				return;
 			}
 
-			if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+			if (UObject* ReferencedAsset = ExternalNode->FindReferencedAsset())
 			{
-				if (UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(InNode))
+				const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
+				if (!MetaSoundEditorModule.IsRestrictedMode())
 				{
-					if (const FMetasoundFrontendClass* Class = ExternalNode->GetFrontendClass())
+					if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 					{
-						// Editor external nodes can represent frontend template nodes, so check
-						// to make sure underlying frontend node is of type 'External' to avoid
-						// ensure when generating asset key.
-						if (Class->Metadata.GetType() == EMetasoundFrontendClassType::External)
-						{
-							IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
-							if (!MetaSoundEditorModule.IsRestrictedMode())
-							{
-								const FMetaSoundAssetKey AssetKey(Class->Metadata);
-								if (const FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(AssetKey))
-								{
-									AssetSubsystem->OpenEditorForAsset(Asset->GetOwningAsset());
-								}
-							}
-						}
+						AssetSubsystem->OpenEditorForAsset(ReferencedAsset);
 					}
 				}
+			}
+			else if (GetDefault<UMetasoundEditorSettings>()->bDoubleClickOpensNativeNodeSource && ExternalNode->CanJumpToDefinition())
+			{
+				ExternalNode->JumpToDefinition();
 			}
 		}
 
@@ -3616,7 +3605,13 @@ namespace Metasound
 			const FGraphPanelSelectionSet SelectedNodes = MetasoundGraphEditor->GetSelectedNodes();
 			for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 			{
-				// TODO: Implement sync to referenced Metasound if selected node is a reference to another metasound
+				if (const UMetasoundEditorGraphExternalNode* ExternalNode = Cast<UMetasoundEditorGraphExternalNode>(*NodeIt))
+				{
+					if (UObject* ReferencedAsset = ExternalNode->FindReferencedAsset())
+					{
+						ObjectsToSync.AddUnique(ReferencedAsset);
+					}
+				}
 			}
 
 			if (!ObjectsToSync.Num())
@@ -3626,6 +3621,27 @@ namespace Metasound
 
 			check(GEditor);
 			GEditor->SyncBrowserToObjects(ObjectsToSync);
+		}
+
+		void FEditor::JumpToSelectedNodeDefinition()
+		{
+			if (CanJumpToSelectedNodeDefinition())
+			{
+				MetasoundGraphEditor->GetSingleSelectedNode()->JumpToDefinition();
+			}
+		}
+
+		bool FEditor::CanJumpToSelectedNodeDefinition() const
+		{
+			if (MetasoundGraphEditor.IsValid())
+			{
+				if (const UEdGraphNode* Node = MetasoundGraphEditor->GetSingleSelectedNode())
+				{
+					return Node->CanJumpToDefinition();
+				}
+			}
+
+			return false;
 		}
 
 		void FEditor::AddInput()
@@ -3767,6 +3783,10 @@ namespace Metasound
 
 				GraphEditorCommands->MapAction(FGraphEditorCommands::Get().FindReferences,
 					FExecuteAction::CreateSP(this, &FEditor::FindSelectedNodeInGraph));
+
+				GraphEditorCommands->MapAction(FGraphEditorCommands::Get().GoToDefinition,
+					FExecuteAction::CreateSP(this, &FEditor::JumpToSelectedNodeDefinition),
+					FCanExecuteAction::CreateSP(this, &FEditor::CanJumpToSelectedNodeDefinition));
 
 				GraphEditorCommands->MapAction(FEditorCommands::Get().UpdateNodeClass,
 					FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses),

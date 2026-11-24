@@ -64,6 +64,16 @@ namespace Metasound::Frontend
 		{
 			return ModuleName;
 		}
+
+		FNodeClassSourceLocation FNodeRegistryEntryBase::GetSourceLocation() const
+		{
+			return SourceLocation;
+		}
+
+		void FNodeRegistryEntryBase::SetSourceLocation(FNodeClassSourceLocation InSourceLocation)
+		{
+			SourceLocation = MoveTemp(InSourceLocation);
+		}
 #endif
 
 		bool RegisterNodeInternal(TUniquePtr<INodeClassRegistryEntry>&& InEntry)

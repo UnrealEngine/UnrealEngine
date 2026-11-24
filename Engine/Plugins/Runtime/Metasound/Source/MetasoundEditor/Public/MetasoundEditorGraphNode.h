@@ -363,6 +363,17 @@ public:
 	virtual FText GetNodeTitleIconTooltipText() const override;
 	virtual bool ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const override;
 
+	/** True for node classes registered from C++, when C++ navigation is allowed and an IDE is available. */
+	virtual bool CanJumpToDefinition() const override;
+
+	/** Opens the C++ file that registered the node class at the line of the registration. */
+	virtual void JumpToDefinition() const override;
+
+	virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
+
+	/** The loaded MetaSound asset that defines this node's class. Null for classes defined in C++ and for templates such as reroutes. */
+	UObject* FindReferencedAsset() const;
+
 	virtual void ReconstructNode() override;
 	virtual void CacheBreadcrumb() override;
 	virtual void CacheTitle() override;

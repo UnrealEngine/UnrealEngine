@@ -241,6 +241,11 @@ namespace Metasound::Frontend
 			// Default implementation returns default FName
 			return FName();
 		}
+
+		FNodeClassSourceLocation INodeClassRegistryEntry::GetSourceLocation() const
+		{
+			return FNodeClassSourceLocation();
+		}
 #endif
 
 	FNodeClassRegistryTransaction::FNodeClassRegistryTransaction(ETransactionType InType, const FNodeClassInfo& InNodeClassInfo, FNodeClassRegistryTransaction::FTimeType InTimestamp)
@@ -1043,6 +1048,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		AccessNodeEntryThreadSafe(InKey, GetModuleName);
 		return ModuleName;
+	}
+
+	FNodeClassSourceLocation FNodeClassRegistry::GetSourceLocation(const FNodeClassRegistryKey& InKey) const
+	{
+		FNodeClassSourceLocation SourceLocation;
+		auto GetEntrySourceLocation = [&SourceLocation](const INodeClassRegistryEntry& Entry)
+		{
+			SourceLocation = Entry.GetSourceLocation();
+		};
+
+		AccessNodeEntryThreadSafe(InKey, GetEntrySourceLocation);
+		return SourceLocation;
 	}
 
 	bool FNodeClassRegistry::IsCustomNodeUpdateTransformWellFormed(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform)

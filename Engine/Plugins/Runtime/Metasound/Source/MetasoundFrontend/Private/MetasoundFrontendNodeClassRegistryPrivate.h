@@ -87,6 +87,7 @@ namespace Metasound::Frontend
 		virtual bool UnregisterNodeMigration(const FNodeMigrationInfo& InMigrationInfo) override;
 		virtual FName GetOwningPluginName(const FNodeClassRegistryKey& InKey) const override;
 		virtual FName GetOwningModuleName(const FNodeClassRegistryKey& InKey) const override;
+		virtual FNodeClassSourceLocation GetSourceLocation(const FNodeClassRegistryKey& InKey) const override;
 
 		virtual void RegisterCustomNodeUpdateTransform(const FMetasoundFrontendClassName& ClassName, int32 MajorVersion, const TSharedRef<const FBaseNodeUpdateTransform>& InTransform) override;
 	

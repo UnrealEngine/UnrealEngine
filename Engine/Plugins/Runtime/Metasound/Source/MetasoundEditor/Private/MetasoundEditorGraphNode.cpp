@@ -5,16 +5,20 @@
 #include "Algo/AnyOf.h"
 #include "AssetDefinitionRegistry.h"
 #include "AssetToolsModule.h"
+#include "Containers/StringView.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/UnrealEdEngine.h"
 #include "Engine/Font.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GraphEditorActions.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/TokenizedMessage.h"
 #include "Metasound.h"
+#include "MetasoundAssetBase.h"
 #include "MetasoundAssetKey.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundDocumentBuilderRegistry.h"
@@ -31,15 +35,22 @@
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
+#include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundNodeInterface.h"
 #include "MetasoundUObjectRegistry.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateReroute.h"
+#include "Preferences/UnrealEdOptions.h"
 #include "ScopedTransaction.h"
+#include "SourceCodeNavigation.h"
+#include "Styling/AppStyle.h"
 #include "ToolMenus.h"
+#include "UnrealEdGlobals.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorGraphNode)
@@ -62,6 +73,37 @@ namespace Metasound::Editor
 			TEXT("If enabled, shows debug data such as node IDs, vertex IDs, vertex names, and class names when hovering over node titles and pins in the MetaSound asset editor.\n")
 			TEXT("0: Disabled (default), !0: Enabled"),
 			ECVF_Default);
+
+		// The registration records the path the compiler saw: a build machine path, or Z:/UEVFS/<Root>/...
+		// when UBA compiles through its virtual file system. Try shorter and shorter tails of that path
+		// under the engine root and the project directory until one exists.
+		FString FindLocalSourceFile(const FString& InRecordedPath)
+		{
+			FString RecordedPath = InRecordedPath;
+			FPaths::NormalizeFilename(RecordedPath);
+			if (FPaths::FileExists(RecordedPath))
+			{
+				return RecordedPath;
+			}
+
+			const FString SearchRoots[] = { FPaths::RootDir(), FPaths::ProjectDir() };
+			int32 SlashIndex = RecordedPath.Find(TEXT("/"));
+			while (SlashIndex != INDEX_NONE)
+			{
+				const FStringView Tail = FStringView(RecordedPath).RightChop(SlashIndex + 1);
+				for (const FString& SearchRoot : SearchRoots)
+				{
+					FString Candidate = FPaths::Combine(SearchRoot, Tail);
+					if (FPaths::FileExists(Candidate))
+					{
+						return Candidate;
+					}
+				}
+				SlashIndex = RecordedPath.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, SlashIndex + 1);
+			}
+
+			return FString();
+		}
 
 		bool IsNodeConnected(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FMetasoundFrontendNode& InNode)
 		{
@@ -1310,6 +1352,102 @@ FText UMetasoundEditorGraphOutputNode::GetTooltipDescription(const FMetaSoundFro
 	}
 
 	return Super::GetTooltipDescription(InBuilder, InNode);
+}
+
+bool UMetasoundEditorGraphExternalNode::CanJumpToDefinition() const
+{
+	using namespace Metasound::Frontend;
+
+	if (!GUnrealEd || !GUnrealEd->GetUnrealEdOptions()->IsCPPAllowed() || !FSourceCodeNavigation::IsCompilerAvailable())
+	{
+		return false;
+	}
+
+	// Only external classes are registered from C++. Template classes such as reroutes are not.
+	// MetaSound asset classes are external too, but report no source location.
+	if (const FMetasoundFrontendClass* Class = GetFrontendClass())
+	{
+		if (Class->Metadata.GetType() == EMetasoundFrontendClassType::External)
+		{
+			return !INodeClassRegistry::GetChecked().GetSourceLocation(FNodeClassRegistryKey(Class->Metadata)).File.IsEmpty();
+		}
+	}
+
+	return false;
+}
+
+void UMetasoundEditorGraphExternalNode::JumpToDefinition() const
+{
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+
+	const FMetasoundFrontendClass* Class = GetFrontendClass();
+	if (!Class)
+	{
+		return;
+	}
+
+	const FNodeClassSourceLocation SourceLocation = INodeClassRegistry::GetChecked().GetSourceLocation(FNodeClassRegistryKey(Class->Metadata));
+	if (SourceLocation.File.IsEmpty())
+	{
+		return;
+	}
+
+	const FString LocalFile = GraphNodePrivate::FindLocalSourceFile(SourceLocation.File);
+	if (LocalFile.IsEmpty())
+	{
+		UE_LOGF(LogMetasoundEditor, Warning, "Cannot open the source of MetaSound node class '%ls': no local file matches '%ls'.", *Class->Metadata.GetClassName().ToString(), *SourceLocation.File);
+		return;
+	}
+
+	FSourceCodeNavigation::OpenSourceFileAsync(IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LocalFile), SourceLocation.Line);
+}
+
+void UMetasoundEditorGraphExternalNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
+{
+	using namespace Metasound::Editor;
+
+	Super::GetNodeContextMenuActions(Menu, Context);
+
+	if (Context->Pin)
+	{
+		return;
+	}
+
+	FToolMenuSection& Section = Menu->FindOrAddSection("MetasoundGraphSchemaNodeActions", LOCTEXT("NodeActionsMenuHeader", "Node Actions"));
+
+	// Browsing only selects the asset, so restricted mode keeps it, as it does Browse To Preset Parent.
+	if (FindReferencedAsset())
+	{
+		Section.AddMenuEntry(FEditorCommands::Get().BrowserSync,
+			LOCTEXT("BrowseToReferencedAsset", "Browse to Asset"),
+			LOCTEXT("BrowseToReferencedAsset_Tooltip", "Selects the MetaSound asset referenced by the selected node(s) in the Content Browser"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "SystemWideCommands.FindInContentBrowser"));
+	}
+
+	if (CanJumpToDefinition())
+	{
+		Section.AddMenuEntry(FGraphEditorCommands::Get().GoToDefinition);
+	}
+}
+
+UObject* UMetasoundEditorGraphExternalNode::FindReferencedAsset() const
+{
+	using namespace Metasound::Frontend;
+
+	// An asset key cannot be made from a template class.
+	const FMetasoundFrontendClass* Class = GetFrontendClass();
+	if (!Class || Class->Metadata.GetType() != EMetasoundFrontendClassType::External)
+	{
+		return nullptr;
+	}
+
+	if (FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(FMetaSoundAssetKey(Class->Metadata)))
+	{
+		return Asset->GetOwningAsset();
+	}
+
+	return nullptr;
 }
 
 void UMetasoundEditorGraphExternalNode::ReconstructNode()
