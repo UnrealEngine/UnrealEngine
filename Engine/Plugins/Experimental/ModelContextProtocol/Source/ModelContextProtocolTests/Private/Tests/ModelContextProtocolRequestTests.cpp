@@ -620,8 +620,15 @@ void FModelContextProtocolRequestTests::Define()
 					FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"progress-test\",\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"_meta\":%s}}"), *Tool->Name, *Metadata));
 					Request.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
 					Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {Version});
+					// The modelled client accepts an event stream exactly when it asks for progress.
+					if (!Value.Key.IsEmpty())
+					{
+						Request.Headers.Add(TEXT("Accept"), {TEXT("application/json, text/event-stream")});
+					}
 					Tool->bRunAsyncCalled = false;
 					TestTrue("The parser handles the tool request", FServerAccessor::ProcessPostRequest(Server, Request, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }));
+					// A stream's later events arrive in the opening response's body queue, not as further writes.
+					const auto DrainEvents = [&Responses]() { return Responses.Num() == 1 && Responses[0].IsValid() ? FServerAccessor::DrainStreamingBody(Responses[0]->StreamingBodyQueue) : TArray<FString>(); };
 					TestEqual(FString::Printf(TEXT("Only valid tokens execute the tool for %s"), *Value.Key), Tool->bRunAsyncCalled, Value.Value);
 					if (!Value.Value)
 					{
@@ -640,16 +647,17 @@ void FModelContextProtocolRequestTests::Define()
 						continue;
 					}
 					const bool bStreaming = !Value.Key.IsEmpty();
-					TestEqual("Only a supplied token opens a stream", Responses.Num(), bStreaming ? 1 : 0);
+					TestEqual("Only a streaming client opens a stream", Responses.Num(), bStreaming ? 1 : 0);
+					TestEqual("The stream opens with only its SSE comment", DrainEvents().Num(), bStreaming ? 1 : 0);
 					for (int32 Progress = 1; Progress <= 2; ++Progress)
 					{
 						for (auto& [Identifier, Context] : Session->RequestState.ActiveRequests) { Context.LastProgressSeconds = 0.0; }
 						FServerAccessor::Tick(Server, 0.016f);
-						if (!TestEqual("Only streaming calls emit progress", Responses.Num(), bStreaming ? Progress + 1 : 0)) { continue; }
+						const TArray<FString> Events = DrainEvents();
+						if (!TestEqual("Only streaming calls emit progress", Events.Num(), bStreaming ? 1 : 0)) { continue; }
 						if (bStreaming)
 						{
-							const FHttpServerResponse& Response = *Responses.Last();
-							const FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							const FString& Body = Events[0];
 							const FString TokenField = TEXT("\"progressToken\":") + Value.Key;
 							const FString ProgressField = FString::Printf(TEXT("\"progress\":%d"), Progress);
 							TestTrue("Progress preserves the exact token", Body.Contains(TokenField + TEXT(","), ESearchCase::CaseSensitive) || Body.Contains(TokenField + TEXT("}"), ESearchCase::CaseSensitive));
@@ -657,14 +665,63 @@ void FModelContextProtocolRequestTests::Define()
 						}
 					}
 					Tool->CompleteAllDeferred();
-					TestEqual("Completion emits one final response", Responses.Num(), bStreaming ? 4 : 1);
+					TestEqual("Completion emits one final event", DrainEvents().Num(), bStreaming ? 1 : 0);
+					if (!TestEqual("The call writes one response", Responses.Num(), 1) || !Responses[0].IsValid()) { continue; }
+					TestEqual("Completion closes the stream", Responses[0]->StreamingBodyComplete.IsValid() && Responses[0]->StreamingBodyComplete->Load(), bStreaming);
 					TestTrue("Completion removes the active request", Session->RequestState.ActiveRequests.IsEmpty());
-					const int32 WritesAfterCompletion = Responses.Num();
 					FServerAccessor::Tick(Server, 0.016f);
-					TestEqual("Progress stops after completion", Responses.Num(), WritesAfterCompletion);
+					TestEqual("Progress stops after completion", DrainEvents().Num(), 0);
+					TestEqual("Completion adds no further writes", Responses.Num(), 1);
 				}
 			});
 		}
+
+		Tests::RunTestCase(*this, "streams a tools/call only when the most specific Accept range for its event stream allows it", [this]()
+		{
+			const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+			Tool->Name = TEXT("accept_negotiation_target");
+			int32 RunCount = 0;
+			Tool->RunFunction = [&RunCount](const TSharedPtr<FJsonObject>&)
+			{
+				++RunCount;
+				return UE::ModelContextProtocol::MakeTextResult(TEXT("accept result"));
+			};
+			IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+			if (!TestTrue("The tool registers", Module.AddTool(Tool))) { return; }
+			ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
+			TGuardValue<float> ProgressInterval(UE::ModelContextProtocol::ProgressIntervalSeconds, 0.01f);
+			// Each case lists the Accept field lines of one request; the stream is sent as `text/event-stream;charset=utf-8`.
+			struct FAcceptCase
+			{
+				TArray<FString> FieldLines;
+				bool bStreams;
+			};
+			const FAcceptCase AcceptCases[] = {
+				{{TEXT("application/json, text/event-stream")}, true},
+				{{TEXT("application/json;profile=\"x, text/event-stream, y\"")}, false},
+				{{TEXT("application/json, text/event-stream;charset=utf-8;q=0, text/event-stream;q=1")}, false},
+				{{TEXT("application/json, text/event-stream;q=1, text/event-stream;charset=utf-8;q=0")}, false},
+				{{TEXT("application/json, text/event-stream;q=1"), TEXT("text/event-stream;charset=utf-8;q=0")}, false},
+				{{TEXT("application/json, text/event-stream;q=0")}, false},
+				{{TEXT("*/*")}, false},
+			};
+			for (const FAcceptCase& AcceptCase : AcceptCases)
+			{
+				const FString Accept = FString::Join(AcceptCase.FieldLines, TEXT(" | "));
+				TArray<TUniquePtr<FHttpServerResponse>> Responses;
+				FModelContextProtocolServer Server;
+				const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("accept-test"), EProtocolVersion::Version2025_11_25);
+				FHttpServerRequest Request = MakeRequest(FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":\"accept-test\",\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"_meta\":{\"progressToken\":\"accept-progress\"}}}"), *Tool->Name));
+				Request.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
+				Request.Headers.Add(TEXT("Mcp-Protocol-Version"), {TEXT("2025-11-25")});
+				Request.Headers.Add(TEXT("Accept"), AcceptCase.FieldLines);
+				RunCount = 0;
+				TestTrue(FString::Printf(TEXT("The parser handles the request for %s"), *Accept), FServerAccessor::ProcessPostRequest(Server, Request, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }));
+				TestEqual(FString::Printf(TEXT("The tool runs once for %s"), *Accept), RunCount, 1);
+				if (!TestEqual(FString::Printf(TEXT("The call writes one response for %s"), *Accept), Responses.Num(), 1) || !Responses[0].IsValid()) { continue; }
+				TestEqual(FString::Printf(TEXT("Only an accepted event stream attaches a body queue for %s"), *Accept), Responses[0]->StreamingBodyQueue.IsValid(), AcceptCase.bStreams);
+			}
+		});
 
 		Tests::RunTestCase(*this, "checks selected-version token types before unsupported-version handling", [this, ProgressTokens]()
 		{
@@ -936,7 +993,7 @@ void FModelContextProtocolRequestTests::Define()
 	{
 		for (const bool bProgress : {false, true})
 		{
-			It(bProgress ? TEXT("returns one JSON result despite a progress token") : TEXT("returns a result without a protocol session"), [this, bProgress]()
+			It(bProgress ? TEXT("streams a result without a protocol session for a streaming client") : TEXT("returns a result without a protocol session"), [this, bProgress]()
 			{
 				TArray<TUniquePtr<FHttpServerResponse>> Responses;
 				const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
@@ -951,11 +1008,24 @@ void FModelContextProtocolRequestTests::Define()
 				TestTrue("The tool executes", Tool->bRunCalled);
 				TestEqual("No protocol session was created", FServerAccessor::GetSessionCount(Server), 0);
 				if (!TestEqual("The result uses one write", Responses.Num(), 1)) { return; }
+				TestEqual("The call succeeds", Responses[0]->Code, EHttpServerResponseCodes::Ok);
+				TestFalse("The response does not issue a session", Responses[0]->Headers.Contains(TEXT("Mcp-Session-Id")));
+				TestEqual("Only a streaming client gets a body-queue stream", Responses[0]->StreamingBodyQueue.IsValid(), bProgress);
+				// A streamed result arrives as the final queued event; its JSON follows the SSE data prefix.
 				const FHttpServerResponse& Response = *Responses[0];
-				TestEqual("The call succeeds", Response.Code, EHttpServerResponseCodes::Ok);
-				TestFalse("The response does not issue a session", Response.Headers.Contains(TEXT("Mcp-Session-Id")));
-				TestFalse("The response is not a multiple-write stream", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream));
-				const TSharedPtr<FJsonObject> Envelope = ParseResponse(Response);
+				TUniquePtr<FHttpServerResponse> ResultResponse = MakeUnique<FHttpServerResponse>();
+				ResultResponse->Body = Response.Body;
+				if (bProgress)
+				{
+					const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Response.StreamingBodyQueue);
+					if (!TestEqual("The stream holds the opening comment and the result", Events.Num(), 2)) { return; }
+					FString Body = Events.Last();
+					if (!TestTrue("The final event is an SSE data message", Body.RemoveFromStart(TEXT("event: message\r\ndata: "), ESearchCase::CaseSensitive))) { return; }
+					if (!TestTrue("The final event has its delimiter", Body.RemoveFromEnd(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive))) { return; }
+					const FTCHARToUTF8 BodyUtf8(*Body);
+					ResultResponse->Body = TArray<uint8>(reinterpret_cast<const uint8*>(BodyUtf8.Get()), BodyUtf8.Length());
+				}
+				const TSharedPtr<FJsonObject> Envelope = ParseResponse(*ResultResponse);
 				if (!Envelope.IsValid()) { return; }
 				const TSharedPtr<FJsonObject>* Result = nullptr;
 				if (!TestTrue("The response contains a result", Envelope->TryGetObjectField(TEXT("result"), Result))) { return; }
@@ -1082,7 +1152,8 @@ void FModelContextProtocolRequestTests::Define()
 		FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueNumber>(1), Tool->Name, FHttpServerRequest(), nullptr, OnComplete, true);
 		TestFalse("Cancelled work never reaches RunAsync", Tool->bRunAsyncCalled);
 		TestTrue("No cancelled invocation starts in the background", Tool->DeferredCompletions.IsEmpty());
-		TestEqual("Only the opening and closing writes occur", Responses.Num(), 2);
+		TestEqual("Only the opening write occurs", Responses.Num(), 1);
+		TestTrue("The cancellation closes the stream", Responses.Num() == 1 && Responses[0].IsValid() && Responses[0]->StreamingBodyComplete.IsValid() && Responses[0]->StreamingBodyComplete->Load());
 		TestTrue("Cancellation removes active routing", Session->RequestState.ActiveRequests.IsEmpty());
 		TestTrue("Work that never started has no pending completion reservation", Session->RequestState.CancelledRequestsPendingCompletion.IsEmpty());
 	});
@@ -1201,7 +1272,7 @@ void FModelContextProtocolRequestTests::Define()
 
 	It("does not execute a tool after the opening response destroys the server", [this]()
 	{
-		int32 Writes = 0;
+		TArray<TUniquePtr<FHttpServerResponse>> Responses;
 		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
 		Tool->Name = TEXT("opening_destroy");
 		Tool->bDeferCompletion = true;
@@ -1211,15 +1282,17 @@ void FModelContextProtocolRequestTests::Define()
 		TUniquePtr<FModelContextProtocolServer> Server = MakeUnique<FModelContextProtocolServer>();
 		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
 		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(*Server, TEXT("opening-destroy-session"));
-		const FHttpResultCallback OnComplete = [&Server, &Writes](TUniquePtr<FHttpServerResponse>&&)
+		const FHttpResultCallback OnComplete = [&Server, &Responses](TUniquePtr<FHttpServerResponse>&& Response)
 		{
-			if (++Writes == 1) { Server.Reset(); }
+			Responses.Add(MoveTemp(Response));
+			if (Responses.Num() == 1) { Server.Reset(); }
 		};
 		FServerAccessor::RunToolCall(*Server, Session, MakeShared<FJsonValueNumber>(1), Tool->Name, FHttpServerRequest(), nullptr, OnComplete, true);
 		TestFalse("The opening response destroys the server", Server.IsValid());
 		TestFalse("Destroyed routing cannot start tool execution", Tool->bRunAsyncCalled);
 		TestTrue("No invocation starts in the background", Tool->DeferredCompletions.IsEmpty());
-		TestEqual("Only opening and teardown writes occur", Writes, 2);
+		TestEqual("Only the opening write occurs", Responses.Num(), 1);
+		TestTrue("Teardown closes the stream", Responses.Num() == 1 && Responses[0].IsValid() && Responses[0]->StreamingBodyComplete.IsValid() && Responses[0]->StreamingBodyComplete->Load());
 		TestTrue("Destruction removes active routing", Session->RequestState.ActiveRequests.IsEmpty());
 	});
 
@@ -2090,15 +2163,15 @@ void FModelContextProtocolRequestTests::Define()
 			const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("injected-version"), EProtocolVersion::Version2026_07_28);
 			const FHttpResultCallback OnComplete = [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); };
 			FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueNumber>(7), Tool->Name, FHttpServerRequest(), nullptr, OnComplete, bStreaming);
-			if (!TestEqual("Only the opening and final writes occur", Responses.Num(), bStreaming ? 2 : 1)) { return; }
-			const FHttpServerResponse& Final = *Responses.Last();
+			if (!TestEqual("The call writes one response", Responses.Num(), 1) || !Responses[0].IsValid()) { return; }
+			const FHttpServerResponse& Final = *Responses[0];
 			TSharedPtr<FJsonObject> Envelope;
 			if (bStreaming)
 			{
-				TestTrue("The opening write keeps the stream active", EnumHasAllFlags(Responses[0]->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites));
-				TestTrue("The final write preserves streaming framing", EnumHasAllFlags(Final.Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite));
-				TestFalse("The error terminates the stream", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-				FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Final.Body.GetData()), Final.Body.Num()));
+				const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Final.StreamingBodyQueue);
+				if (!TestEqual("The stream holds the opening comment and the error", Events.Num(), 2)) { return; }
+				TestTrue("The error terminates the stream", Final.StreamingBodyComplete.IsValid() && Final.StreamingBodyComplete->Load());
+				FString Body = Events.Last();
 				TestTrue("The final write is an SSE message", Body.RemoveFromStart(TEXT("event: message\r\ndata: ")));
 				TestTrue("The SSE data is JSON", FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Envelope));
 			}
@@ -2116,7 +2189,8 @@ void FModelContextProtocolRequestTests::Define()
 			TestTrue("The invocation is removed", Session->RequestState.ActiveRequests.IsEmpty());
 			TestTrue("No cancelled invocation remains", Session->RequestState.CancelledRequestsPendingCompletion.IsEmpty());
 			Server.Stop();
-			TestEqual("Teardown sends no extra write", Responses.Num(), bStreaming ? 2 : 1);
+			TestEqual("Teardown sends no extra write", Responses.Num(), 1);
+			TestEqual("Teardown queues no extra event", FServerAccessor::DrainStreamingBody(Final.StreamingBodyQueue).Num(), 0);
 			TestEqual("The injected version does not change support", IsProtocolVersionSupported(EProtocolVersion::Version2026_07_28, GetDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion), bWasProtocolVersionSupported);
 		});
 	}

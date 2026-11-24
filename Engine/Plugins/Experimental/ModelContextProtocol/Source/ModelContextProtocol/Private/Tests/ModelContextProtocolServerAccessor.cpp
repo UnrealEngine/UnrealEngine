@@ -6,6 +6,7 @@
 
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
+#include "ModelContextProtocol.h"
 #include "ModelContextProtocolServer.h"
 #include "ModelContextProtocolSession.h"
 
@@ -34,6 +35,8 @@ namespace UE::ModelContextProtocol::Tests
 			{
 				Entry.Body = FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response->Body.GetData()), Response->Body.Num()));
 			}
+			Entry.StreamingBodyQueue = Response->StreamingBodyQueue;
+			Entry.StreamingBodyComplete = Response->StreamingBodyComplete;
 		}
 		return Entry;
 	}
@@ -97,11 +100,19 @@ namespace UE::ModelContextProtocol
 			Parameters->SetObjectField(TEXT("_meta"), Metadata);
 		}
 		const FHttpResultCallback Complete = OnComplete.IsSet() ? OnComplete : FHttpResultCallback([](TUniquePtr<FHttpServerResponse>&&) {});
+		// A caller that asks for progress is a streaming client, which, as real clients do, accepts an event stream.
+		FHttpServerRequest StreamingRequest = Request;
+		if (bWithProgressToken && !StreamingRequest.Headers.Contains(TEXT("Accept")))
+		{
+			StreamingRequest.Headers.Add(TEXT("Accept"), { TEXT("application/json, text/event-stream") });
+		}
+		// Streaming also needs heartbeats on, so a streaming test does not depend on the interval setting.
+		TGuardValue<float> ProgressInterval(ProgressIntervalSeconds, bWithProgressToken && ProgressIntervalSeconds <= 0.0f ? 1.0f : ProgressIntervalSeconds);
 		if (!Session.IsValid())
 		{
-			return Server.ProcessJsonRpcCall(Request, RequestId, TEXT("tools/call"), Parameters, EProtocolVersion::Version2026_07_28, Complete);
+			return Server.ProcessJsonRpcCall(StreamingRequest, RequestId, TEXT("tools/call"), Parameters, EProtocolVersion::Version2026_07_28, Complete);
 		}
-		FHttpServerRequest SessionRequest = Request;
+		FHttpServerRequest SessionRequest = StreamingRequest;
 		SessionRequest.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
 		return Server.ProcessJsonRpcCall(SessionRequest, RequestId, TEXT("tools/call"), Parameters, TOptional<EProtocolVersion>(), Complete);
 	}
@@ -188,7 +199,8 @@ namespace UE::ModelContextProtocol
 	TArray<FCapturedResponse> FServerAccessor::RunToolCallAndCaptureResponses(
 		FModelContextProtocolServer& Server,
 		const TSharedRef<IModelContextProtocolTool>& Tool,
-		bool bWithProgressToken)
+		bool bWithProgressToken,
+		bool bAcceptsEventStream)
 	{
 		// The handler resolves the tool through IModelContextProtocolModule::FindTool, so it must be registered for the call.
 		TSharedPtr<FModelContextProtocolSession> Session = MakeShared<FModelContextProtocolSession>(EProtocolVersion::Version2025_11_25);
@@ -218,7 +230,13 @@ namespace UE::ModelContextProtocol
 		};
 
 		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueString>(TEXT("test-call"));
-		const FHttpServerRequest Request;
+		FHttpServerRequest Request;
+		if (bAcceptsEventStream)
+		{
+			Request.Headers.Add(TEXT("Accept"), { TEXT("application/json, text/event-stream") });
+		}
+		// Streaming also needs heartbeats on, so a streaming test does not depend on the interval setting.
+		TGuardValue<float> ProgressInterval(ProgressIntervalSeconds, bWithProgressToken && bAcceptsEventStream && ProgressIntervalSeconds <= 0.0f ? 1.0f : ProgressIntervalSeconds);
 		Server.ProcessToolCallJsonRpcCall(Request, RequestId, Params, Session, Session->NegotiatedProtocolVersion, Capture);
 
 		Module.RemoveTool(Tool);
@@ -227,11 +245,26 @@ namespace UE::ModelContextProtocol
 		return *Captured;
 	}
 
+	TArray<FString> FServerAccessor::DrainStreamingBody(const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>>& StreamingBodyQueue)
+	{
+		TArray<FString> Frames;
+		if (StreamingBodyQueue.IsValid())
+		{
+			TArray<uint8> Chunk;
+			while (StreamingBodyQueue->Dequeue(Chunk))
+			{
+				Frames.Add(FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Chunk.GetData()), Chunk.Num())));
+			}
+		}
+		return Frames;
+	}
+
 	TArray<FCapturedResponse> FServerAccessor::RunDeferredToolCallThenCancel(
 		FModelContextProtocolServer& Server,
 		const TSharedRef<IModelContextProtocolTool>& Tool,
 		bool bWithProgressToken,
-		bool bCancelViaDelete)
+		bool bCancelViaDelete,
+		bool bAcceptsEventStream)
 	{
 		const FString SessionIdString = TEXT("accessor-deferred-session");
 
@@ -262,7 +295,13 @@ namespace UE::ModelContextProtocol
 			ToolCallParams->SetObjectField(TEXT("_meta"), Meta);
 		}
 
-		const FHttpServerRequest Request;
+		FHttpServerRequest Request;
+		if (bAcceptsEventStream)
+		{
+			Request.Headers.Add(TEXT("Accept"), { TEXT("application/json, text/event-stream") });
+		}
+		// Streaming also needs heartbeats on, so a streaming test does not depend on the interval setting.
+		TGuardValue<float> ProgressInterval(ProgressIntervalSeconds, bWithProgressToken && bAcceptsEventStream && ProgressIntervalSeconds <= 0.0f ? 1.0f : ProgressIntervalSeconds);
 		Server.ProcessToolCallJsonRpcCall(Request, ToolCallRequestId, ToolCallParams, Session, Session->NegotiatedProtocolVersion, Capture);
 
 		// Both paths reach CancelActiveRequest through live production code, so a synchronous completion routes back through the real HandleToolResult continuation.

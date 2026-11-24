@@ -142,9 +142,10 @@ struct FModelContextProtocolToolContext
 	 * through this, never both, or it double-writes the same parked HTTP request. */
 	FHttpResultCallback OnComplete;
 
-	/** Set only for a streaming (progressToken) call, where it aliases `OnComplete`. Carries the progress frames
-	 * and, since `CancelActiveRequest` discriminates on `IsSet()`, the cancellation frame. Tests bind both fields
-	 * to one callback to count writes across the pair, or leave this unset to exercise the unary branch. */
+	/** Set for every streamed call, where it writes into the response's body queue instead of calling `OnComplete`
+	 * again. Carries the progress frames and, since `CancelActiveRequest` discriminates on `IsSet()`, the cancellation
+	 * frame. Tests bind both fields to one callback to count writes across the pair, or leave this unset to exercise
+	 * the unary branch. */
 	FHttpResultCallback EventStreamWrite;
 
 	/** Distinguishes this invocation from an earlier one that used the same id, so `HandleToolResult` cannot

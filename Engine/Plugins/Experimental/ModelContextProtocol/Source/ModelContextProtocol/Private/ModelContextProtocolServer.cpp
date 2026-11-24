@@ -579,7 +579,7 @@ void FModelContextProtocolServer::Start(uint32 Port, const FString& UrlPath)
 	ActivePort = Port;
 	ActiveUrlPath = UrlPath;
 
-	// POST handlers opt into losing half-closed responses so disconnected tool calls can be cancelled.
+	// POST handlers opt into losing half-closed responses so a tool call awaiting its single response is cancelled when its client disconnects; a streamed call is cancelled when a write to it fails or stalls past the write timeout.
 	FHttpRouteOptions PostRouteOptions;
 	PostRouteOptions.bDetectClientDisconnect = true;
 
@@ -1300,12 +1300,23 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		}
 	}
 
-	// Sessionless calls use one JSON response because progress is optional and repeated writes need response-owned capacity control.
-	const bool bUseStreaming = Session.IsValid() && ProgressToken.IsValid();
+	// Streaming whenever the client accepts it, sent a progress token and heartbeats are on, in every protocol version, so heartbeats reach a harness before a long tool finishes.
+	// Any other call gets one JSON response: its stream would carry no writes until the result, so a client that leaves would go unnoticed and its tool uncancelled.
+	const bool bUseStreaming = UE::ModelContextProtocol::Private::AcceptsEventStream(Request) && ProgressToken.IsValid() && UE::ModelContextProtocol::ProgressIntervalSeconds > 0.0f;
+	TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue;
+	TSharedPtr<TAtomic<bool>> StreamingBodyComplete;
+	FHttpResultCallback EventStreamWrite;
+	if (bUseStreaming)
+	{
+		StreamingBodyQueue = MakeShared<TQueue<TArray<uint8>, EQueueMode::Spsc>>();
+		StreamingBodyComplete = MakeShared<TAtomic<bool>>(false);
+		EventStreamWrite = UE::ModelContextProtocol::Private::CreateEventStreamWriter(StreamingBodyQueue.ToSharedRef(), StreamingBodyComplete.ToSharedRef());
+	}
 
 	FModelContextProtocolToolContext& Context = State.ActiveRequests.Add(ToolRequestId);
 	Context.ProgressToken = ProgressToken;
 	Context.OnComplete = OnComplete;
+	Context.EventStreamWrite = EventStreamWrite;
 	Context.InvocationSerial = Session.IsValid() ? ++State.NextInvocationSerial : 0;
 	Context.LastProgressSeconds = FPlatformTime::Seconds();
 
@@ -1322,7 +1333,7 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 	TWeakPtr<bool> WeakServerLifetimeToken = ServerLifetimeToken;
 	const double ToolCallStartTime = FPlatformTime::Seconds();
 	// Hop to the game thread only when needed; see `IModelContextProtocolTool::FResultCallback` for the contract. The synchronous game-thread path avoids a tick of latency.
-	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, bUseStreaming, Invocation, SelectedVersion](const FModelContextProtocolToolResult& Result)
+	auto HandleToolResult = [this, WeakServerLifetimeToken, RequestId, SessionId, ToolRequestId, InvocationSerial, ToolName, ToolCallStartTime, OnComplete, EventStreamWrite, bUseStreaming, Invocation, SelectedVersion](const FModelContextProtocolToolResult& Result)
 	{
 		checkf(IsInGameThread(), TEXT("MCP tool result handler must run on the game thread; see IModelContextProtocolTool::FResultCallback."));
 		// Releasing the tool can destroy its callback storage, so keep the invocation alive through cleanup.
@@ -1395,35 +1406,39 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 		const TSharedPtr<FJsonValue> CompletedResult = UE::ModelContextProtocol::Private::AddProtocolFieldsToResult(ResultValue, SelectedVersion, UE::ModelContextProtocol::Private::Methods::ToolsCall);
 		if (!CompletedResult.IsValid())
 		{
-			OnComplete(UE::ModelContextProtocol::Private::CreateJsonRpcErrorSSEFrame(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError), TEXT("Invalid MCP result object")));
+			EventStreamWrite(UE::ModelContextProtocol::Private::CreateJsonRpcErrorSSEFrame(RequestId, static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError), TEXT("Invalid MCP result object")));
 			return;
 		}
 		ResponseObject.Set(TEXT("result"), CompletedResult);
 
-		// Progress-streaming call: deliver the result as the final SSE write.
+		// Streaming call: deliver the result as the final SSE event.
 		FUtf8String ResponseStr;
 		TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> JsonWriter = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&ResponseStr);
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
 
 		TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(UE::ModelContextProtocol::Private::FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
-		// Final SSE write: clearing `HasAdditionalWrites` tells the engine HTTP server to emit the
-		// `Transfer-Encoding: chunked` terminator after this body chunk, delineating end-of-message
-		// for HTTP/1.1 clients without forcing a socket close.
+		// Leaving `HasAdditionalWrites` clear completes the body queue, so the engine HTTP server ends the
+		// stream after this event: the chunked terminator for HTTP/1.1, or closing the connection for HTTP/1.0.
 		EnumAddFlags(ServerResponse->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
 
-		OnComplete(MoveTemp(ServerResponse));
+		EventStreamWrite(MoveTemp(ServerResponse));
 	};
 
 	if (bUseStreaming)
 	{
-		// Saving the callback for re-use with SSE event streaming.
-		Context.EventStreamWrite = OnComplete;
+		// The engine HTTP server holds the headers until the first queued chunk, so an SSE comment sends them before the tool runs.
+		const FUtf8StringView OpeningComment = UTF8TEXTVIEW(":\r\n\r\n");
+		StreamingBodyQueue->Enqueue(TArray<uint8>(reinterpret_cast<const uint8*>(OpeningComment.GetData()), OpeningComment.Len()));
 
 		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FString(TEXT("")), UE::ModelContextProtocol::ContentTypeEventStream);
 		Response->Headers.Add(TEXT("Connection"), { TEXT("keep-alive") });
 		Response->Headers.Add(TEXT("Cache-Control"), { TEXT("no-cache") });
-		Response->Headers.Add(UE::ModelContextProtocol::Private::McpSessionIdHeader, { SessionId });
-		EnumAddFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites);
+		if (Session.IsValid())
+		{
+			Response->Headers.Add(UE::ModelContextProtocol::Private::McpSessionIdHeader, { SessionId });
+		}
+		Response->StreamingBodyQueue = StreamingBodyQueue;
+		Response->StreamingBodyComplete = StreamingBodyComplete;
 
 		OnComplete(MoveTemp(Response));
 
@@ -1433,8 +1448,10 @@ bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRe
 			return true;
 		}
 
-		const TSharedPtr<FModelContextProtocolSession> ActiveSession = FindSession(SessionId);
-		const FModelContextProtocolToolContext* ActiveContext = ActiveSession.IsValid() ? ActiveSession->RequestState.ActiveRequests.Find(ToolRequestId) : nullptr;
+		// Checked again after the opening write, which can fail and expire the connection's liveness token.
+		const TSharedPtr<FModelContextProtocolSession> ActiveSession = Session.IsValid() ? FindSession(SessionId) : nullptr;
+		const FModelContextProtocolRequestState* ActiveState = Session.IsValid() ? (ActiveSession.IsValid() ? &ActiveSession->RequestState : nullptr) : &this->RequestState;
+		const FModelContextProtocolToolContext* ActiveContext = ActiveState ? ActiveState->ActiveRequests.Find(ToolRequestId) : nullptr;
 		if (!ActiveContext || ActiveContext->InvocationSerial != InvocationSerial || (ActiveContext->ConnectionLiveness.IsSet() && !ActiveContext->ConnectionLiveness.GetValue().IsValid()))
 		{
 			HandleToolResult(FModelContextProtocolToolResult());
@@ -1653,9 +1670,9 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	{
 		bToolsListChangedBroadcastScheduled = false;
 
-		// Delivery is gated on at least one in-flight `tools/call` per session: this server returns
+		// Delivery is gated on at least one in-flight streamed `tools/call` (see `ProcessToolCallJsonRpcCall`) per session: this server returns
 		// `BadMethod` on GET (see `ProcessGetRequest`), so there is no persistent server-push channel.
-		// Quiet sessions miss this notification until they initiate the next request and open a new SSE stream.
+		// Quiet sessions miss this notification until they make the next streamed call.
 		for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
 		{
 			if (!Session.IsValid() || Session->Status != EModelContextProtocolSessionStatus::Initialized)
@@ -1698,28 +1715,34 @@ void FModelContextProtocolServer::Tick(float DeltaTime)
 	if (UE::ModelContextProtocol::ProgressIntervalSeconds > 0.0f)
 	{
 		const double NowSeconds = FPlatformTime::Seconds();
+		const auto SendProgressHeartbeats = [NowSeconds](FModelContextProtocolRequestState& State)
+		{
+			for (TPair<FModelContextProtocolToolRequestId, FModelContextProtocolToolContext>& ToolRequest : State.ActiveRequests)
+			{
+				FModelContextProtocolToolContext& Context = ToolRequest.Value;
 
+				if (Context.ProgressToken.IsValid() && Context.EventStreamWrite.IsSet())
+				{
+					if ((NowSeconds - Context.LastProgressSeconds) >= UE::ModelContextProtocol::ProgressIntervalSeconds)
+					{
+						// Not sending a total progress value, so this is simply a heartbeat as the total duration is unknown
+						++Context.LastProgressValue;
+
+						UE::ModelContextProtocol::Private::SendProgressUpdate(Context.EventStreamWrite, Context.ProgressToken.ToSharedRef(), Context.LastProgressValue);
+
+						Context.LastProgressSeconds = NowSeconds;
+					}
+				}
+			}
+		};
+
+		// Sessionless (2026-07-28) calls keep their requests on the server, not on a session.
+		SendProgressHeartbeats(RequestState);
 		for (TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
 		{
 			if (Session.IsValid())
 			{
-				for (TPair<FModelContextProtocolToolRequestId, FModelContextProtocolToolContext>& ToolRequest : Session->RequestState.ActiveRequests)
-				{
-					FModelContextProtocolToolContext& Context = ToolRequest.Value;
-
-					if (Context.ProgressToken.IsValid() && Context.EventStreamWrite.IsSet())
-					{
-						if ((NowSeconds - Context.LastProgressSeconds) >= UE::ModelContextProtocol::ProgressIntervalSeconds)
-						{
-							// Not sending a total progress value, so this is simply a heartbeat as the total duration is unknown
-							++Context.LastProgressValue;
-
-							UE::ModelContextProtocol::Private::SendProgressUpdate(Context.EventStreamWrite, Context.ProgressToken.ToSharedRef(), Context.LastProgressValue);
-
-							Context.LastProgressSeconds = NowSeconds;
-						}
-					}
-				}
+				SendProgressHeartbeats(Session->RequestState);
 			}
 		}
 	}
