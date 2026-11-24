@@ -59,11 +59,13 @@ public:
 	 * @param	Handle	Handle returned from GetAsynchronous.
 	 * @return			true if the build / retrieve is complete and the results can be obtained.
 	**/
+	UE_DEPRECATED(6.0, "Use FRequestOwner::Poll() on the owner of a UE::DerivedData::GetCache().GetValue() request.")
 	virtual bool PollAsynchronousCompletion(uint32 Handle) = 0;
 	/** 
 	 * Blocks the current thread until an previous GetAsynchronous request is ready
 	 * @param	Handle	Handle returned from GetAsynchronous.
 	**/
+	UE_DEPRECATED(6.0, "Use FRequestOwner::Wait() on the owner of a UE::DerivedData::GetCache().GetValue() request.")
 	virtual void WaitAsynchronousCompletion(uint32 Handle) = 0;
 	/** 
 	 * Retrieves the results from an async lookup / build. MUST only be called after the results are known to be ready by one of the aforementioned calls.
@@ -72,7 +74,11 @@ public:
 	 * @param	bDataWasBuilt if non-null, set to true if the data returned had to be built instead of retrieved from the DDC. Used for stat tracking.
 	 * @return			true if the data was retrieved from the cache or the deriver built the data successfully. false can only occur if the plugin returns false.
 	**/
+	UE_DEPRECATED(6.0, "Read the value in the callback of a UE::DerivedData::GetCache().GetValue() request. "
+		"Store it in a slot that outlives the request, and read the slot after FRequestOwner::Wait() or Poll().")
 	virtual bool GetAsynchronousResults(uint32 Handle, TArray<uint8>& OutData, bool* bDataWasBuilt = nullptr) = 0;
+	UE_DEPRECATED(6.0, "Read the value in the callback of a UE::DerivedData::GetCache().GetValue() request. "
+		"Store it in a slot that outlives the request, and read the slot after FRequestOwner::Wait() or Poll().")
 	virtual bool GetAsynchronousResults(uint32 Handle, TArray64<uint8>& OutData, bool* bDataWasBuilt = nullptr) = 0;
 
 	//--------------------------
@@ -148,6 +154,7 @@ public:
 	 * @param	DebugContext	A string used to describe the data being generated. Typically the path to the object that it is generated from is sufficient.
 	 * @return	A handle that can be used for PollAsynchronousCompletion, WaitAsynchronousCompletion, and GetAsynchronousResults.
 	**/
+	UE_DEPRECATED(6.0, "Use UE::DerivedData::GetCache().GetValue() with ConvertLegacyCacheKey(CacheKey) and an FRequestOwner with EPriority::Normal in place of the handle.")
 	virtual uint32 GetAsynchronous(const TCHAR* CacheKey, FStringView DebugContext) = 0;
 
 	/**
