@@ -65,10 +65,14 @@ FSkyLightSceneProxy* FSkyLightSceneExtension::FindMostRecentlyRegistered() const
 
 void FSkyLightSceneExtension::RemoveSceneSkyLights(UE::StateStream::FRenderStateStreamConsumer& Consumer, bool& bAdded, bool& bRemoved)
 {
-	// Deleted walks only report bound entities.
 	Consumer.ForeachDeletedEntities([this, &Consumer, &bRemoved](const FSkyLightEntity&, const FSkyLightContext& Context)
 	{
 		const int32 SkyLightId = Consumer.GetSceneDataId(Context);
+		// Never added (created and deleted within one window): the created walk below deletes its proxy.
+		if (SkyLightId == INDEX_NONE)
+		{
+			return;
+		}
 		delete SkyLights[SkyLightId].Proxy;
 		SkyLights.RemoveAt(SkyLightId);
 		bRemoved = true;

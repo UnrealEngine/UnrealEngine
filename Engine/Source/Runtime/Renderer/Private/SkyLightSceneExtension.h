@@ -9,7 +9,7 @@
 
 class FSkyLightSceneProxy;
 
-/** Each sky light entity binds its index in FSkyLightSceneExtension::SkyLights: created walks then see only unbound entities, every other walk only bound ones. */
+/** Each sky light entity binds its index in FSkyLightSceneExtension::SkyLights (see FRenderStateStreamConsumer::IsQueryValid for which walks see it). */
 template<>
 struct UE::StateStream::TEntitySceneDataId<UE::StateStream::SkyLight::FEntity>
 {
