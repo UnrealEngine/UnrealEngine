@@ -73,6 +73,9 @@ protected:
 
 void FOnlineServicesOSSAdapterModule::StartupModule()
 {
+	// Ensure OnlineServicesInterface is loaded first so it unloads after this module: we need to use it in our ShutdownModule
+	FModuleManager::Get().LoadModuleChecked(TEXT("OnlineServicesInterface"));
+
 	FOnlineConfigProviderGConfig ConfigProvider(GEngineIni);
 	FOSSAdapterConfig Config;
 	if (LoadConfig(ConfigProvider, TEXT("OnlineServices.OSSAdapter"), Config))
