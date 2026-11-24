@@ -10,6 +10,7 @@
 #include "FileHelpers.h"
 #include "HAL/FileManager.h"
 #include "Misc/Guid.h"
+#include "Misc/MountPoint.h"
 #include "Misc/PackageName.h"
 #include "Misc/PackagePath.h"
 #include "Misc/Paths.h"
@@ -101,8 +102,18 @@ FTestAssetSandbox::FTestAssetSandbox(const TCHAR* FolderName)
 
 	// Never unmounted: unmounting with packages still live under the root makes later name
 	// resolution fail for the rest of the run, and other tests mount and use it too.
-	if (!FPackageName::MountPointExists(AutomationRoot))
+	const TRefCountPtr<UE::PackageName::IMountPoint> TransientMount = FPackageName::FindMountPoint(AutomationRoot, FPaths::AutomationTransientDir());
+	if (!TransientMount.IsValid() || !TransientMount->IsMounted())
 	{
+		// Something other than the automation transient dir owns /Automation/, for example a content plugin of that name.
+		// Fixtures would be created in, and deleted from, that content, so leave the sandbox inert instead.
+		if (!ensureMsgf(!FPackageName::MountPointExists(AutomationRoot),
+			TEXT("FTestAssetSandbox needs %s mounted on the automation transient dir, but it is already mounted elsewhere (%s)"),
+			AutomationRoot, *FPackageName::GetContentPathForPackageRoot(AutomationRoot)))
+		{
+			SandboxFolderPath.Reset();
+			return;
+		}
 		FPackageName::RegisterMountPoint(AutomationRoot, FPaths::AutomationTransientDir());
 	}
 
