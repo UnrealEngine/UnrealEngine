@@ -2629,7 +2629,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredShadowProjections(
 
 void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHICmdList, int32 ViewIndex, const FViewInfo& View)
 {
-	if (!ViewFamily.EngineShowFlags.DynamicShadows || View.bIsPlanarReflection || bRequiresShadowProjections)
+	if (!ViewFamily.EngineShowFlags.DynamicShadows || View.bIsPlanarReflection || FrameConfiguration->bRequiresShadowProjections)
 	{
 		return;
 	}

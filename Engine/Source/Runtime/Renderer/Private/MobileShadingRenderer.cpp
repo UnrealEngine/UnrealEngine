@@ -520,11 +520,8 @@ FMobileSceneRenderer::FMobileSceneRenderer(const FViewFamilyRenderInputs& Inputs
 	, bSupportsSimpleLights(bDeferredShading || MobileForwardEnableParticleLights(ShaderPlatform))
 {
 	bRenderToSceneColor = false;
-	bRequiresMultiPass = false;
-	bKeepDepthContent = false;
 	bModulatedShadowsInUse = false;
 	bShouldRenderCustomDepth = false;
-	bRequiresShadowProjections = false;
 	bIsFullDepthPrepassEnabled = (Scene->GetEarlyZPassMode() == DDM_AllOpaque || Scene->GetEarlyZPassMode() == DDM_AllOpaqueNoVelocity);
 	bIsMaskedOnlyDepthPrepassEnabled = Scene->GetEarlyZPassMode() == DDM_MaskedOnly;
 	bEnableClusteredLocalLights = MobileForwardEnableLocalLights(ShaderPlatform);
@@ -783,7 +780,7 @@ void FMobileSceneRenderer::InitViews(
 	const bool bInsetShadows = (CVarMobileSupportInsetShadows != nullptr && CVarMobileSupportInsetShadows->GetInt() != 0);
 
 	// Runtime reflection captures should support shadows.  Offline reflection captures do not.
-	bRequiresShadowProjections = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows)
+	const bool bRequiresShadowProjections = (MobileUsesShadowMaskTexture(ShaderPlatform) || bInsetShadows)
 		&& ViewFamily.EngineShowFlags.Lighting
 		&& (!Views[0].bIsReflectionCapture || Views[0].IsRuntimeReflectionCapture())
 		&& !Views[0].bIsPlanarReflection
@@ -793,6 +790,7 @@ void FMobileSceneRenderer::InitViews(
 		&& (bRendererOutputFinalSceneColor || bShadowOnlyTimeslice);
 
 	// No HZB when only rendering a depth prepass. Building it samples scene depth after the main pass (bKeepDepthContent below).
+	FMobileHZBDepthDecision HZBDepthDecision;
 	HZBDepthDecision.Requesters = bRendererOutputFinalSceneColor ? GetHZBRequesters(Views) : EMobileHZBRequesters::None;
 
 	// Wait for visibilityTaskData to finish as IsMobileSeparateTranslucencyActive depends on results from SetupMeshPasses.
@@ -807,7 +805,7 @@ void FMobileSceneRenderer::InitViews(
 	const bool bSeparateTranslucencyActive = IsMobileSeparateTranslucencyActive(Views.GetData(), Views.Num()); 
 	const bool bPostProcessUsesSceneDepth = PostProcessUsesSceneDepth(Views[0]);
 	const bool bRequireSeparateViewPass = Views.Num() > 1 && !Views[0].bIsMobileMultiViewEnabled;
-	bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
+	const bool bRequiresMultiPass = RequiresMultiPass(NumMSAASamples, ShaderPlatform);
 	const bool bVisualizeCSMOverlay = Views.Num() > 0 && UE::Renderer::CSMOverlay::HasEndpointRequest(Views[0]);
 	bool bDistortionRequiresSceneDepth = false;
 	if (!bTonemapSubpass)
@@ -819,7 +817,7 @@ void FMobileSceneRenderer::InitViews(
 		}
 	}
 
-	bKeepDepthContent =
+	bool bKeepDepthContent =
 		bRequiresMultiPass ||
 		bForceDepthResolve ||
 		bSeparateTranslucencyActive ||
@@ -839,6 +837,7 @@ void FMobileSceneRenderer::InitViews(
 	bKeepDepthContent = ((NumMSAASamples > 1) && bRequiresSceneDepthAux) ? false : bKeepDepthContent;
 
 	GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>().InitMobileDistanceFieldAO(AnyViewHasGIMethodSupportingDFAO());
+	const bool bEnableDistanceFieldAO = GetSceneExtensionRenderer<FDistanceFieldSceneRenderer>().ShouldRenderMobileDistanceFieldAO();
 	
 	// Depth is needed for Editor Primitives
 	if (bShouldCompositeEditorPrimitives)
@@ -865,9 +864,10 @@ void FMobileSceneRenderer::InitViews(
     SceneTexturesConfig.NumSamples = NumMSAASamples;
 	SceneTexturesConfig.ExtraSceneColorCreateFlags |= (bTonemapSubpassInline ? TexCreate_InputAttachmentRead : TexCreate_None);
     SceneTexturesConfig.BuildSceneColorAndDepthFlags();
+	const bool bStoreGBuffer = ShouldStoreMobileGBuffer(bDeferredShading, bRequiresMultiPass, GraphBuilder.IsDumpingFrame(), bRequireSeparateViewPass);
 	if (bDeferredShading) 
 	{
-		SceneTexturesConfig.SetupMobileGBufferFlags(bRequiresMultiPass || GraphBuilder.IsDumpingFrame() || bRequireSeparateViewPass);
+		SceneTexturesConfig.SetupMobileGBufferFlags(bStoreGBuffer);
 	}
 
 	SceneTexturesConfig.bRequiresDepthAux = bRequiresSceneDepthAux;
@@ -876,6 +876,23 @@ void FMobileSceneRenderer::InitViews(
 	{
 		SceneTexturesConfig.bPreciseDepthAux = true;
 	}
+
+	// Commit the frame configuration once, in declaration order; later code reads FrameConfiguration.
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bDeferredShading, bDeferredShading);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bIsFullDepthPrepassEnabled, bIsFullDepthPrepassEnabled);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bRequiresSceneDepthAux, bRequiresSceneDepthAux);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bTonemapSubpass, bTonemapSubpass);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bRequiresShadowProjections, bRequiresShadowProjections);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::HZBDepthDecision, HZBDepthDecision);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bMobileSSAO, EnumHasAnyFlags(HZBDepthDecision.Requesters, EMobileHZBRequesters::AmbientOcclusion));
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bMobileSSR, EnumHasAnyFlags(HZBDepthDecision.Requesters, EMobileHZBRequesters::ScreenSpaceReflections));
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bRequiresMultiPass, bRequiresMultiPass);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bKeepDepthContent, bKeepDepthContent);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bEnableDistanceFieldAO, bEnableDistanceFieldAO);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bStoreGBuffer, bStoreGBuffer);
+	FrameConfiguration.Set(&FMobileFrameConfiguration::GBufferAccess, GetMobileGBufferAccess(bDeferredShading, bStoreGBuffer));
+	FrameConfiguration.Set(&FMobileFrameConfiguration::bAmbientOcclusionBeforeMainPass, ShouldRenderMobileAmbientOcclusionBeforeMainPass(bIsFullDepthPrepassEnabled, bDeferredShading, bRequiresMultiPass, MobileSSAOUsesCompute()));
+	FrameConfiguration.Commit();
 	
 	// Find out whether custom depth pass should be rendered.
 	{
@@ -1506,7 +1523,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, SortLights);
 			// Shadows are applied in clustered shading on mobile forward and separately on mobile deferred.
-			bool bShadowedLightsInClustered = bRequiresShadowProjections && !bDeferredShading;
+			bool bShadowedLightsInClustered = FrameConfiguration->bRequiresShadowProjections && !bDeferredShading;
 
 			// This task needs to run before any other functions gathering lights for upload on GPU, for light function indices to be assigned to lights.
 			LightFunctionAtlasRenderer.UpdateLightFunctionAtlasTaskFunction();
@@ -1848,7 +1865,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 	if (bIsFullDepthPrepassEnabled)
 	{
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, InitViews() decides that nothing requests the HZB
-		if (HZBDepthDecision.ShouldRenderHZB())
+		if (FrameConfiguration->HZBDepthDecision.ShouldRenderHZB())
 		{
 			RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 		}
@@ -1860,14 +1877,14 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresAmbientOcclusionPass is set to false in InitViews()
 		// Render SSAO after base pass when possible, for GBuffer access. AsyncCompute is suspposed to run with a BasePass
-		if (bRendererOutputFinalSceneColor && ((!bDeferredShading || !bRequiresMultiPass) || MobileSSAOUsesCompute()))
+		if (bRendererOutputFinalSceneColor && FrameConfiguration->bAmbientOcclusionBeforeMainPass)
 		{
 			BasePassTextures.AmbientOcclusionTexture = RenderAmbientOcclusion(GraphBuilder, SceneTextures);
 		}
 
 		// The mobile scene textures have no screen space AO texture to modulate, so this doesn't render. It runs before the base pass, so it
 		// mustn't render just to answer the DistanceField.AO endpoint either: the GBuffer normals it reads aren't written yet.
-		if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO() && (!bDeferredShading || !bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
+		if (FrameConfiguration->bEnableDistanceFieldAO && (!bDeferredShading || !FrameConfiguration->bRequiresMultiPass) && SceneTextures.ScreenSpaceAO)
 		{
 			TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 			const float OcclusionMaxDistance = ReflectionExtension.GetSkyLightOcclusionMaxDistance(DistanceFieldExtension.GetDefaultMaxDistanceFieldOcclusionDistance());
@@ -1875,7 +1892,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		// When renderer is in ERendererOutput::DepthPrepassOnly mode, bRequiresShadowProjections is set to false in InitViews()
-		if (bRequiresShadowProjections)
+		if (FrameConfiguration->bRequiresShadowProjections)
 		{
 			RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RenderMobileShadowProjections);
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, ShadowProjection, "ShadowProjection");
@@ -1931,7 +1948,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 		if (bDeferredShading)
 		{
-			if (bRequiresMultiPass)
+			if (FrameConfiguration->bRequiresMultiPass)
 			{
 				RenderDeferredMultiPass(GraphBuilder, SceneTextures, SortedLightSet, BasePassTextures, InstanceCullingManager);
 			}
@@ -1968,7 +1985,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
 		}
 
-		if (!(bDeferredShading && bRequiresMultiPass))
+		if (!(bDeferredShading && FrameConfiguration->bRequiresMultiPass))
 		{
 			FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 			RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
@@ -2059,7 +2076,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		VirtualTexture::EndFeedback(GraphBuilder);
 	}
 
-	if (bRendererOutputFinalSceneColor && HZBDepthDecision.ShouldRenderHZB() && !bRequiresMultiPass)
+	if (bRendererOutputFinalSceneColor && FrameConfiguration->HZBDepthDecision.ShouldRenderHZB() && !FrameConfiguration->bRequiresMultiPass)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 	}
@@ -2300,7 +2317,7 @@ void FMobileSceneRenderer::RenderForward(FRDGBuilder& GraphBuilder, FRDGTextureR
 		FViewOcclusionQueries* ViewQueries = bDoOcclusionQueries ? &QueriesPerView[ViewContext.ViewIndex] : nullptr;
 		
 		// Split if we need to render translucency in a separate render pass
-		if (bRequiresMultiPass)
+		if (FrameConfiguration->bRequiresMultiPass)
 		{
 			RenderForwardMultiPass(GraphBuilder, PassParameters, ViewContext, SceneTextures, InstanceCullingManager, ViewQueries);
 		}
@@ -2500,7 +2517,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 	{
 		AddResolveSceneColorPass(GraphBuilder, View, SceneTextures.DepthAux);
 	}
-	if (HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
+	if (FrameConfiguration->HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Resolve);
 	}
@@ -3191,7 +3208,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	SceneTextures.SetupMode = ESceneTextureSetupMode::SceneDepth | ESceneTextureSetupMode::GBuffers | ESceneTextureSetupMode::SceneDepthAux | ESceneTextureSetupMode::SceneVelocity;
 	SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, SceneTextures.SetupMode);
 
-	if (HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
+	if (FrameConfiguration->HZBDepthDecision.ShouldRenderHZB() && !bIsFullDepthPrepassEnabled)
 	{
 		RenderHZB(GraphBuilder, SceneTextures.Depth.Target);
 	}
@@ -3231,14 +3248,14 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	}
 
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
-	if (DistanceFieldRenderer.ShouldRenderMobileDistanceFieldAO())
+	if (FrameConfiguration->bEnableDistanceFieldAO)
 	{
 		const FSkyLightSceneProxy* SkyLight = Scene->GetExtension<FReflectionEnvironmentSceneExtension>().GetSkyLight();
 		FDistanceFieldAOParameters Parameters(SkyLight->OcclusionMaxDistance, SkyLight->Contrast);
 		DistanceFieldRenderer.RenderDistanceFieldLighting(GraphBuilder, SceneTextures, Parameters, DynamicBentNormalAOTextures, false);
 	}
 
-	if (bRequiresShadowProjections)
+	if (FrameConfiguration->bRequiresShadowProjections)
 	{
 		if (!bIsFullDepthPrepassEnabled)
 		{
@@ -3719,7 +3736,7 @@ EMobileHZBRequesters FMobileSceneRenderer::GetHZBRequesters(TArrayView<FViewInfo
 
 void FMobileSceneRenderer::RenderHZB(FRHICommandListImmediate& RHICmdList, const TRefCountPtr<IPooledRenderTarget>& SceneDepthZ)
 {
-	checkSlow(HZBDepthDecision.ShouldRenderHZB());
+	checkSlow(FrameConfiguration->HZBDepthDecision.ShouldRenderHZB());
 
 	FRDGBuilder GraphBuilder(RHICmdList);
 	{

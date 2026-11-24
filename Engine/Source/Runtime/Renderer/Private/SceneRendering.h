@@ -60,6 +60,7 @@
 #include "PostProcess/PostProcessRenderInputs.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PrimitiveSceneInfo.h"
+#include "RendererPipelineState.h"
 #include "RHICommandList.h"
 #include "RHIContext.h"
 #include "RHIDefinitions.h"
@@ -3111,20 +3112,17 @@ private:
 	bool bTonemapSubpassInline;
 	int32 NumMSAASamples;
 	bool bRenderToSceneColor;
-	bool bRequiresMultiPass;
-	bool bKeepDepthContent;
 	bool bModulatedShadowsInUse;
 	bool bShouldRenderCustomDepth;
 	bool bShouldRenderVelocities;
-	/** Decided once in InitViews: who requests the HZB, and so whether scene depth is stored for it. */
-	FMobileHZBDepthDecision HZBDepthDecision;
 	bool bIsFullDepthPrepassEnabled;
 	bool bIsMaskedOnlyDepthPrepassEnabled;
 	bool bRequiresSceneDepthAux;
 	bool bEnableClusteredLocalLights;
 	bool bEnableClusteredReflections;
-	bool bRequiresShadowProjections;
 	bool bAdrenoOcclusionMode;
+	/** How the renderer is set up for this frame (multipass, depth and GBuffer storage, HZB requesters, ...), committed in InitViews. Read with FrameConfiguration->Member. */
+	TPipelineState<FMobileFrameConfiguration> FrameConfiguration;
 	ETranslucencyPass::Type StandardTranslucencyPass;
 	EMeshPass::Type StandardTranslucencyMeshPass;
 	const FViewInfo* CachedView = nullptr;

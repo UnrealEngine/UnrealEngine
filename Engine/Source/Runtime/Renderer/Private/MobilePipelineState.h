@@ -26,3 +26,68 @@ struct FMobileHZBDepthDecision
 	bool ShouldRenderHZB() const { return Requesters != EMobileHZBRequesters::None; }
 	bool RequiresStoredDepth() const { return ShouldRenderHZB(); }
 };
+
+/** How passes after the mobile base pass may read the GBuffer. */
+enum class EMobileGBufferAccess : uint8
+{
+	/** No GBuffer (mobile forward). */
+	None,
+	/** Memoryless GBuffer, only readable inside the single pass (framebuffer fetch or subpass input). */
+	TileLocal,
+	/** Stored GBuffer, sampleable by later passes. */
+	Sampled,
+};
+
+/** The mobile GBuffer is stored instead of memoryless (FSceneTexturesConfig::SetupMobileGBufferFlags). Deferred only. */
+inline bool ShouldStoreMobileGBuffer(bool bDeferredShading, bool bRequiresMultiPass, bool bIsDumpingFrame, bool bRequireSeparateViewPass)
+{
+	return bDeferredShading && (bRequiresMultiPass || bIsDumpingFrame || bRequireSeparateViewPass);
+}
+
+inline EMobileGBufferAccess GetMobileGBufferAccess(bool bDeferredShading, bool bStoreGBuffer)
+{
+	return !bDeferredShading ? EMobileGBufferAccess::None : (bStoreGBuffer ? EMobileGBufferAccess::Sampled : EMobileGBufferAccess::TileLocal);
+}
+
+/**
+ * Mobile AO runs on the full depth prepass, before the main color pass, unless deferred multipass can run it after the decals
+ * (where the stored GBuffer is sampleable). Compute SSAO also runs before the main pass, alongside the base pass.
+ */
+inline bool ShouldRenderMobileAmbientOcclusionBeforeMainPass(bool bIsFullDepthPrepassEnabled, bool bDeferredShading, bool bRequiresMultiPass, bool bSSAOUsesCompute)
+{
+	return bIsFullDepthPrepassEnabled && (!bDeferredShading || !bRequiresMultiPass || bSSAOUsesCompute);
+}
+
+/** How the mobile renderer is set up for this frame, committed once in FMobileSceneRenderer::InitViews (TPipelineState, as the deferred renderer's FPerViewPipelineState).
+ * TPipelineState checks that members are set in declaration order, so a member may only be derived from members declared before it. */
+struct FMobileFrameConfiguration
+{
+	/** Mobile deferred shading (IsMobileDeferredShadingEnabled). */
+	bool bDeferredShading;
+	/** Full depth prepass (EarlyZPassMode DDM_AllOpaque or DDM_AllOpaqueNoVelocity). */
+	bool bIsFullDepthPrepassEnabled;
+	/** Scene depth is also written to a color attachment (SceneDepthAux). */
+	bool bRequiresSceneDepthAux;
+	/** Tonemapping runs as a subpass of the main pass. */
+	bool bTonemapSubpass;
+	/** The screen space shadow mask is rendered. */
+	bool bRequiresShadowProjections;
+	/** Features that request the HZB, and so stored scene depth. */
+	FMobileHZBDepthDecision HZBDepthDecision;
+	/** Mobile SSAO is requested (HZB requester AmbientOcclusion). */
+	bool bMobileSSAO;
+	/** Mobile SSR is enabled for a view (HZB requester ScreenSpaceReflections). */
+	bool bMobileSSR;
+	/** Scene color rendering is split into several render passes (FMobileSceneRenderer::RequiresMultiPass). */
+	bool bRequiresMultiPass;
+	/** Scene depth is stored after the main pass instead of discarded or memoryless. */
+	bool bKeepDepthContent;
+	/** Distance field AO is rendered. */
+	bool bEnableDistanceFieldAO;
+	/** The GBuffer is stored instead of memoryless (ShouldStoreMobileGBuffer). */
+	bool bStoreGBuffer;
+	/** GBuffer access after the base pass, from bDeferredShading and bStoreGBuffer. */
+	EMobileGBufferAccess GBufferAccess;
+	/** Mobile AO runs before the main color pass (ShouldRenderMobileAmbientOcclusionBeforeMainPass). */
+	bool bAmbientOcclusionBeforeMainPass;
+};
