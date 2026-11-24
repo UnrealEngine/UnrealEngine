@@ -9,20 +9,27 @@
 #include "Animation/PoseAsset.h"
 #include "Animation/Skeleton.h"
 #include "AnimSequenceLevelSequenceLink.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Baker/SequencerBaker.h"
 #include "Baker/SequencerBakerSubsystem.h"
 #include "ClassViewerFilter.h"
 #include "ClassViewerModule.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ControlRigOverride.h"
+#include "Editor/Transactor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
+#include "Exporters/AnimSeqExportOption.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Rigs/RigHierarchy.h"
+#include "ScopedTransaction.h"
 #include "Rigs/FKControlRig.h"
 #include "Templates/UnrealTemplate.h"
+#include "UObject/UObjectHash.h"
 #include "Tests/ControlRigEditorSequencerTestUtilities.h"
+#include "Tests/ScopedTestTransactionBuffer.h"
 #include "ISequencer.h"
 #include "LevelSequenceEditorBlueprintLibrary.h"
 
@@ -132,6 +139,53 @@ namespace UE::ControlRigEditor::Tests::OverridesAndLinks
 			InObject->ClearFlags(RF_Public | RF_Standalone);
 			InObject->GetPackage()->SetDirtyFlag(false);
 		}
+	}
+
+	/**
+	 * A copy of the SkeletalCube in a package under InFolder, released with ReleaseObject. The calls that take no path create their anim
+	 * sequence next to the binding's skeletal mesh, so binding this copy puts that anim sequence under /Game/Automation, where it may
+	 * reference the fixture's level sequence in projects that restrict asset references. Null when the SkeletalCube is missing.
+	 */
+	USkeletalMesh* NewAutomationSkeletalCube(const FString& InFolder)
+	{
+		const USkeletalMesh* Source = LoadObject<USkeletalMesh>(nullptr, TEXT("/Engine/EngineMeshes/SkeletalCube.SkeletalCube"));
+		return Source ? DuplicateObject<USkeletalMesh>(Source, CreatePackage(*(InFolder / TEXT("SkeletalCube"))), TEXT("SkeletalCube")) : nullptr;
+	}
+
+	/**
+	 * False when the anim sequence has no data model, or when its data model is the AnimationData plugin's sequencer model and the FK Control
+	 * Rig that model evaluates its bone tracks with has an empty hierarchy, which evaluating the model indexes out of bounds. Other data models
+	 * have no such rig.
+	 */
+	bool HasEvaluableDataModelRig(const UAnimSequence* InAnimation)
+	{
+		const UObject* ModelObject = InAnimation ? InAnimation->GetDataModelInterface().GetObject() : nullptr;
+		if (!ModelObject)
+		{
+			return false;
+		}
+		if (ModelObject->GetClass()->GetFName() != FName("AnimationSequencerDataModel"))
+		{
+			return true;
+		}
+		const UFKControlRig* ModelRig = nullptr;
+		ForEachObjectWithOuter(ModelObject, [&ModelRig](UObject* InObject)
+		{
+			if (const UFKControlRig* Rig = Cast<UFKControlRig>(InObject))
+			{
+				ModelRig = Rig;
+			}
+		});
+		const URigHierarchy* ModelHierarchy = ModelRig ? ModelRig->GetHierarchy() : nullptr;
+		return ModelHierarchy && ModelHierarchy->Num() > 0;
+	}
+
+	/** Discards an anim sequence the library created as an asset, already unlinked, as the library's own discard does. */
+	void DiscardCreatedAnimSequence(UAnimSequence* InAnimation)
+	{
+		FAssetRegistryModule::AssetDeleted(InAnimation);
+		ReleaseAnimSequence(InAnimation);
+		InAnimation->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
 	}
 
 	/** True when the open Sequencer's baker has an auto-bake recorder for the binding and Anim Sequence. */
@@ -610,6 +664,311 @@ bool FControlRigEditorSequencerLinkedAnimTracksTest::RunTest(const FString& Para
 	});
 	TestTrue(TEXT("Getting the linked track of a binding in another sequence raises"),
 		!ForeignTrack && IsSingleError(Errors, TEXT("does not belong to the sequence focused in Sequencer")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerGetOrCreateLinkedAnimTrackUndoTest,
+	"AI.ControlRigEditorSequencer.GetOrCreateLinkedAnimTrackUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerGetOrCreateLinkedAnimTrackUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	USkeletalMesh* Mesh = NewAutomationSkeletalCube(FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString()));
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(Mesh);
+	};
+	FControlRigSequenceFixture Fixture(Mesh, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())));
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	FBoundSkeletalCube Second(Fixture, FTransform(FVector(100.0, 0.0, 0.0)));
+	if (!TestTrue(TEXT("A second skeletal mesh actor is bound"), Second.IsValid()))
+	{
+		return false;
+	}
+	Second.Actor->GetSkeletalMeshComponent()->SetSkeletalMeshAsset(Mesh);
+	// A private undo history, so the undo entry counts and Undo see only this test's transactions, not redo entries or a full buffer left by earlier ones.
+	FScopedTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("No transaction is open"), TransactionBuffer.IsActive()))
+	{
+		return false;
+	}
+	const FMovieSceneBindingProxy& FirstBinding = Fixture.Binding;
+	const FMovieSceneBindingProxy& SecondBinding = Second.Binding;
+	UAnimSequence* FirstAnim = nullptr;
+	UAnimSequence* SecondAnim = nullptr;
+	ON_SCOPE_EXIT
+	{
+		for (UAnimSequence* Created : { FirstAnim, SecondAnim })
+		{
+			if (Created)
+			{
+				UControlRigSequencerEditorLibrary::UnlinkAnimSequence(FirstBinding, Created);
+				UControlRigSequencerEditorLibrary::UnlinkAnimSequence(SecondBinding, Created);
+				DiscardCreatedAnimSequence(Created);
+			}
+		}
+	};
+	const auto FindLinkedAnim = [](const FMovieSceneBindingProxy& InBinding) -> UAnimSequence*
+	{
+		TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(InBinding);
+		return Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
+	};
+
+	UMovieSceneTrack* FirstTrack = nullptr;
+	UMovieSceneTrack* SecondTrack = nullptr;
+	int32 QueueLengthBeforeSecond = 0;
+	const TArray<FString> Errors = CaptureScriptErrors([&FirstTrack, &SecondTrack, &QueueLengthBeforeSecond, &FirstBinding, &SecondBinding]()
+	{
+		FirstTrack = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(FirstBinding);
+		QueueLengthBeforeSecond = GEditor->Trans->GetQueueLength();
+		SecondTrack = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(SecondBinding);
+	});
+	TestEqual(TEXT("Creating the first linked track adds one undo entry"), QueueLengthBeforeSecond, 1);
+	TestEqual(TEXT("Creating the second linked track adds one undo entry"), GEditor->Trans->GetQueueLength(), QueueLengthBeforeSecond + 1);
+	FirstAnim = FindLinkedAnim(FirstBinding);
+	SecondAnim = FindLinkedAnim(SecondBinding);
+	TestTrue(TEXT("Creating the linked tracks raises nothing"), Errors.IsEmpty());
+	if (!TestTrue(TEXT("Both bindings get a linked track and a linked anim sequence"), FirstTrack && SecondTrack && FirstAnim && SecondAnim))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	const TArray<FTransform> BakedSamples = SampleBoneTracks(SecondAnim);
+	const int32 BakedNumFrames = SecondAnim->GetDataModel()->GetNumberOfFrames();
+	TestTrue(TEXT("The second anim sequence is baked"), BakedNumFrames > 0 && !BakedSamples.IsEmpty());
+
+	// Undoes the second Create Linked Anim Track only.
+	GEditor->UndoTransaction();
+	TestNull(TEXT("Undo removes the second linked track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(SecondBinding));
+	TestEqual(TEXT("Undo keeps the first linked track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(FirstBinding), FirstTrack);
+
+	// The anim sequence the undone call created must stay a valid baked asset, as async compression still evaluates it.
+	const IAnimationDataModel* Model = SecondAnim->GetDataModel();
+	TestEqual(TEXT("Undo keeps the second anim sequence's frames"), Model ? Model->GetNumberOfFrames() : 0, BakedNumFrames);
+	TestTrue(TEXT("Undo keeps the second anim sequence's bone tracks"), Model && Model->GetNumBoneTracks() > 0);
+	if (!TestTrue(TEXT("Undo keeps the second anim sequence's FK Control Rig hierarchy"), HasEvaluableDataModelRig(SecondAnim)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Undo keeps the second anim sequence's baked keys"), AreSamplesDifferent(SampleBoneTracks(SecondAnim), BakedSamples));
+
+	// Redo links the kept anim sequence again.
+	GEditor->RedoTransaction();
+	TestEqual(TEXT("Redo keeps the second link"), FindLinkedAnim(SecondBinding), SecondAnim);
+	TestNotNull(TEXT("Redo restores the second linked track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(SecondBinding));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerAddAutoBakeUndoTest,
+	"AI.ControlRigEditorSequencer.AddAutoBakeUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerAddAutoBakeUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	USkeletalMesh* Mesh = NewAutomationSkeletalCube(FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString()));
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(Mesh);
+	};
+	FControlRigSequenceFixture Fixture(Mesh, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())));
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	// A private undo history, so the undo entry counts and Undo see only this test's transactions, not redo entries or a full buffer left by earlier ones.
+	FScopedTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("No transaction is open"), TransactionBuffer.IsActive()))
+	{
+		return false;
+	}
+	UAnimSequence* Created = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (Created)
+		{
+			UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, Created);
+			DiscardCreatedAnimSequence(Created);
+		}
+	};
+
+	int32 QueueLengthBefore = 0;
+	const TArray<FString> Errors = CaptureScriptErrors([&QueueLengthBefore, &Binding]()
+	{
+		QueueLengthBefore = GEditor->Trans->GetQueueLength();
+		UControlRigSequencerEditorLibrary::AddAutoBake({ Binding });
+	});
+	TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
+	TestTrue(TEXT("Adding auto bake raises nothing"), Errors.IsEmpty());
+	TestEqual(TEXT("Adding auto bake adds one undo entry"), GEditor->Trans->GetQueueLength(), QueueLengthBefore + 1);
+	if (!TestTrue(TEXT("Adding auto bake creates a linked track and a linked anim sequence"), Created && UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding)))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	const TArray<FTransform> BakedSamples = SampleBoneTracks(Created);
+	const int32 BakedNumFrames = Created->GetDataModel()->GetNumberOfFrames();
+	TestTrue(TEXT("The anim sequence is baked"), BakedNumFrames > 0 && !BakedSamples.IsEmpty());
+
+	GEditor->UndoTransaction();
+	TestNull(TEXT("Undo removes the linked track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding));
+	const IAnimationDataModel* Model = Created->GetDataModel();
+	TestEqual(TEXT("Undo keeps the anim sequence's frames"), Model ? Model->GetNumberOfFrames() : 0, BakedNumFrames);
+	TestTrue(TEXT("Undo keeps the anim sequence's bone tracks"), Model && Model->GetNumBoneTracks() > 0);
+	if (!TestTrue(TEXT("Undo keeps the anim sequence's FK Control Rig hierarchy"), HasEvaluableDataModelRig(Created)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Undo keeps the anim sequence's baked keys"), AreSamplesDifferent(SampleBoneTracks(Created), BakedSamples));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerLinkedAnimTrackOuterTransactionUndoTest,
+	"AI.ControlRigEditorSequencer.GetOrCreateLinkedAnimTrackOuterTransactionUndo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerLinkedAnimTrackOuterTransactionUndoTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	USkeletalMesh* Mesh = NewAutomationSkeletalCube(FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString()));
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(Mesh);
+	};
+	FControlRigSequenceFixture Fixture(Mesh, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())));
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	// A private undo history, so the undo entry counts and Undo see only this test's transactions, not redo entries or a full buffer left by earlier ones.
+	FScopedTestTransactionBuffer TransactionBuffer;
+	if (!TestTrue(TEXT("No transaction is open"), TransactionBuffer.IsActive()))
+	{
+		return false;
+	}
+	UAnimSequence* Created = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (Created)
+		{
+			UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, Created);
+			DiscardCreatedAnimSequence(Created);
+		}
+	};
+
+	// A script that wraps the call in its own transaction, as Python's ScopedEditorTransaction does.
+	UMovieSceneTrack* Track = nullptr;
+	const TArray<FString> Errors = CaptureScriptErrors([&Track, &Binding]()
+	{
+		const FScopedTransaction OuterTransaction(INVTEXT("Outer Script Transaction"));
+		Track = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Binding);
+	});
+	TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
+	TestTrue(TEXT("Creating the linked track raises nothing"), Errors.IsEmpty());
+	if (!TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	const TArray<FTransform> BakedSamples = SampleBoneTracks(Created);
+	const int32 BakedNumFrames = Created->GetDataModel()->GetNumberOfFrames();
+	TestTrue(TEXT("The anim sequence is baked"), BakedNumFrames > 0 && !BakedSamples.IsEmpty());
+
+	GEditor->UndoTransaction();
+	TestNull(TEXT("Undo of the outer transaction removes the linked track"), UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding));
+	const IAnimationDataModel* Model = Created->GetDataModel();
+	TestEqual(TEXT("Undo of the outer transaction keeps the anim sequence's frames"), Model ? Model->GetNumberOfFrames() : 0, BakedNumFrames);
+	TestTrue(TEXT("Undo of the outer transaction keeps the anim sequence's bone tracks"), Model && Model->GetNumBoneTracks() > 0);
+	if (!TestTrue(TEXT("Undo of the outer transaction keeps the anim sequence's FK Control Rig hierarchy"), HasEvaluableDataModelRig(Created)))
+	{
+		return false;
+	}
+	TestFalse(TEXT("Undo of the outer transaction keeps the anim sequence's baked keys"), AreSamplesDifferent(SampleBoneTracks(Created), BakedSamples));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FControlRigEditorSequencerLinkedAnimTrackExportSettingsTest,
+	"AI.ControlRigEditorSequencer.GetOrCreateLinkedAnimTrackExportSettings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FControlRigEditorSequencerLinkedAnimTrackExportSettingsTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::ControlRigEditor::Tests;
+	using namespace UE::ControlRigEditor::Tests::OverridesAndLinks;
+	// The class default export options read this CVar once, so a changed value tells their settings from the bake's.
+	IConsoleVariable* SetRetargetSourceVariable = IConsoleManager::Get().FindConsoleVariable(TEXT("AnimationExport.SetRetargetSourceAsset"));
+	if (!TestNotNull(TEXT("The AnimationExport.SetRetargetSourceAsset CVar exists"), SetRetargetSourceVariable))
+	{
+		return false;
+	}
+	const bool bPreviousSetRetargetSource = SetRetargetSourceVariable->GetBool();
+	const EConsoleVariableFlags PreviousSetBy = static_cast<EConsoleVariableFlags>(SetRetargetSourceVariable->GetFlags() & ECVF_SetByMask);
+	const bool bBakeSetRetargetSource = !GetDefault<UAnimSeqExportOption>()->bSetRetargetSourceAsset;
+	// Console priority, the highest, so a value already set in the console cannot reject the test's.
+	SetRetargetSourceVariable->Set(bBakeSetRetargetSource, ECVF_SetByConsole);
+	ON_SCOPE_EXIT
+	{
+		if (PreviousSetBy == ECVF_SetByConsole)
+		{
+			SetRetargetSourceVariable->Set(bPreviousSetRetargetSource, ECVF_SetByConsole);
+		}
+		else
+		{
+			// Restores the previous value and priority from the CVar's history, so lower-priority settings apply again.
+			SetRetargetSourceVariable->Unset(ECVF_SetByConsole);
+		}
+	};
+	if (!TestEqual(TEXT("The test sets AnimationExport.SetRetargetSourceAsset"), SetRetargetSourceVariable->GetBool(), bBakeSetRetargetSource))
+	{
+		return false;
+	}
+	USkeletalMesh* Mesh = NewAutomationSkeletalCube(FString::Printf(TEXT("/Game/Automation/ControlRigEditorSequencer/%s"), *FGuid::NewGuid().ToString()));
+	ON_SCOPE_EXIT
+	{
+		ReleaseObject(Mesh);
+	};
+	FControlRigSequenceFixture Fixture(Mesh, FControlRigAssetStrongReference(TSubclassOf<UControlRig>(UFKControlRig::StaticClass())));
+	if (!TestTrue(TEXT("Fixture is open with an FK Control Rig track"), Fixture.IsValid()))
+	{
+		return false;
+	}
+	const FMovieSceneBindingProxy& Binding = Fixture.Binding;
+	UAnimSequence* Created = nullptr;
+	ON_SCOPE_EXIT
+	{
+		if (Created)
+		{
+			UControlRigSequencerEditorLibrary::UnlinkAnimSequence(Binding, Created);
+			DiscardCreatedAnimSequence(Created);
+		}
+	};
+
+	UMovieSceneTrack* Track = nullptr;
+	const TArray<FString> Errors = CaptureScriptErrors([&Track, &Binding]()
+	{
+		Track = UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(Binding);
+	});
+	TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
+	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
+	TestTrue(TEXT("Creating the linked track raises nothing"), Errors.IsEmpty());
+	if (!TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created))
+	{
+		AddInfo(FString::Join(Errors, TEXT(" | ")));
+		return false;
+	}
+	// Later auto bakes re-bake with the link's settings, so they must be the ones the created anim sequence was baked with.
+	TestEqual(TEXT("The link records the bake's Set Retarget Source Asset"), Links[0].bSetRetargetSourceAsset, bBakeSetRetargetSource);
 	return true;
 }
 
