@@ -52,7 +52,7 @@ Download size has its own skill: `Engine/Extras/AgentTools/Skills/unreal-trim/SK
   this order: `WASM_EMSDK_ROOT`, `EMSDK`, then AutoSDK; the first one set wins
   ([GettingStarted.md](GettingStarted.md#install-emscripten), section 2).
 - **A browser with WebGPU:** desktop Chrome or Edge (see [SupportMatrix.md](SupportMatrix.md)).
-- **Python 3** for the tools under `Build/Tools` (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe` works;
+- **Python 3** for the tools under `Build/Tools` (the engine's own `Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe` works;
   the harness also needs Playwright, `Build/Tools/web/requirements.txt`).
 
 ## 2. Make a project that runs on the web

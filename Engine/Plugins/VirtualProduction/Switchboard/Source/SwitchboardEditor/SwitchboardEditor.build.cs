@@ -15,6 +15,9 @@ public class SwitchboardEditor : ModuleRules
 				"Engine",
 			});
 
+		// UE_PYTHON_DIR: the engine's Python folder for this build (include path only: Python isn't linked)
+		PrivateIncludePathModuleNames.Add("Python3");
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"AssetRegistry",

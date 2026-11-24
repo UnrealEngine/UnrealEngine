@@ -29,7 +29,8 @@ set UE_ENGINE_LOCATION=%UE_MODULE_LOCATION%\..\..\..
 rem To simplify cross-compilation, we provide the path to the engine's Python
 rem interpreter so that we use OpenSubdiv's Python version of the stringify
 rem tool, preventing it from building the C++ version.
-set PYTHON_BINARIES_LOCATION=%UE_ENGINE_LOCATION%\Binaries\ThirdParty\Python3\Win64
+call "%UE_ENGINE_LOCATION%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >nul || exit /b 1
+set PYTHON_BINARIES_LOCATION=%PYTHON_BIN_DIR%
 set PYTHON_EXECUTABLE_LOCATION=%PYTHON_BINARIES_LOCATION%\python.exe
 
 set BUILD_LOCATION=%UE_MODULE_LOCATION%\Intermediate
