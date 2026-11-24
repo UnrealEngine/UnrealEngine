@@ -19,6 +19,11 @@ struct IModelContextProtocolTool;
 namespace UE::ModelContextProtocol
 {
 	class FServerAccessor;
+	namespace Private
+	{
+		class FModelContextProtocolSubscriptions;
+		class FModelContextProtocolTasks;
+	}
 }
 
 /**
@@ -48,6 +53,7 @@ public:
 	 * Stops the HTTP MCP server.
 	 */
 	MODELCONTEXTPROTOCOL_API void Stop();
+	MODELCONTEXTPROTOCOL_API void DumpState() const;
 
 	/** Returns true while MCP routes are bound to their registered, listening HTTP listener. Game thread only. */
 	MODELCONTEXTPROTOCOL_API bool IsRunning() const;
@@ -85,6 +91,10 @@ public:
 private:
 
 	void Tick(float DeltaTime);
+	void BindChangeNotifications();
+	void ScheduleResourceChangedBroadcast(const FString& Uri);
+	FDelegateHandle ToolsListChangedHandle;
+	FDelegateHandle ResourceChangedHandle;
 
 	/** Set by ScheduleToolsListChangedBroadcast; drained on the next Tick. */
 	bool bToolsListChangedBroadcastScheduled = false;
@@ -107,7 +117,11 @@ private:
 
 	TArray<TSharedPtr<FModelContextProtocolSession>> Sessions;
 	FModelContextProtocolRequestState RequestState;
+	TSharedPtr<UE::ModelContextProtocol::Private::FModelContextProtocolSubscriptions> Subscriptions;
+	TSharedPtr<UE::ModelContextProtocol::Private::FModelContextProtocolTasks> Tasks;
+	TSharedRef<UE::ModelContextProtocol::Private::FModelContextProtocolTasks> GetOrCreateTasks();
 	bool bStopping = false;
+	uint64 StopGeneration = 0;
 
 	TSharedPtr<FModelContextProtocolSession> FindSession(const FString& SessionId) const;
 
@@ -137,7 +151,7 @@ private:
 	/** Late async completions can outlive the server. */
 	TSharedPtr<bool> ServerLifetimeToken = MakeShared<bool>(true);
 
-	FModelContextProtocolResourceDescriptorList LastResourceDescriptorList;
+	TMap<FString, TWeakPtr<const IModelContextProtocolResourceProvider>, FDefaultSetAllocator, UE::ModelContextProtocol::Private::TResourceUriKeyFuncs<TWeakPtr<const IModelContextProtocolResourceProvider>>> LastResourceProviders;
 
 	bool ValidateRequestHeaders(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete) const;
 

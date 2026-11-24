@@ -3,6 +3,7 @@
 #include "ModelContextProtocolUtils.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolVersion.h"
+#include "Containers/StringConv.h"
 #include "String/ParseTokens.h"
 #include "HttpServerRequest.h"
 #include "JsonDomBuilder.h"
@@ -1071,6 +1072,25 @@ namespace UE::ModelContextProtocol::Private
 		return FJsonSerializer::Deserialize(TJsonReaderFactory<UTF8CHAR>::CreateFromView(WrappedBody), Values) && Values.Num() == 1 && Values[0]->Type != EJson::Object && Values[0]->Type != EJson::Array ? EJsonValidationResult::Valid : EJsonValidationResult::InvalidSyntax;
 	}
 
+	class FJsonRpcResponseWriter final : public TJsonStringWriter<TPrettyJsonPrintPolicy<UTF8CHAR>>
+	{
+	public:
+		explicit FJsonRpcResponseWriter(FUtf8String& Output) : TJsonStringWriter(&Output, 0) {}
+
+	private:
+		void WriteStringValue(FStringView String) override
+		{
+			// Convert the whole string before the JSON writer can split a UTF-16 surrogate pair.
+			const auto Encoded = StringCast<UTF8CHAR>(String.GetData(), String.Len());
+			TJsonStringWriter::WriteStringValue(FUtf8StringView(Encoded.Get(), Encoded.Length()));
+		}
+
+		void WriteStringValue(const FString& String) override
+		{
+			WriteStringValue(FStringView(String));
+		}
+	};
+
 	TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorResponse(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage, EHttpServerResponseCodes ResponseCode, const TSharedPtr<FJsonObject>& ErrorData)
 	{
 		FJsonDomBuilder::FObject ErrorObject;
@@ -1081,17 +1101,14 @@ namespace UE::ModelContextProtocol::Private
 			ErrorObject.Set(TEXT("data"), ErrorData);
 		}
 
-		FJsonDomBuilder::FObject ResponseObject;
-		ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
-		if (RequestId.IsValid())
-		{
-			ResponseObject.Set(TEXT("id"), RequestId);
-		}
-		ResponseObject.Set(TEXT("error"), ErrorObject);
-
 		FUtf8String ResponseStr;
-		TSharedRef<TJsonWriter<UTF8CHAR>> JsonWriter = TJsonWriterFactory<UTF8CHAR>::Create(&ResponseStr);
-		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
+		const TSharedRef<TJsonWriter<UTF8CHAR>> Writer = MakeShared<FJsonRpcResponseWriter>(ResponseStr);
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("jsonrpc"), JsonRpcVersion);
+		if (RequestId.IsValid()) { FJsonSerializer::Serialize(RequestId, TEXT("id"), Writer, false); }
+		FJsonSerializer::Serialize(ErrorObject.AsJsonValue(), TEXT("error"), Writer, false);
+		Writer->WriteObjectEnd();
+		Writer->Close();
 
 		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(ResponseStr), TEXT("application/json"));
 		Response->Code = ResponseCode;
@@ -1099,10 +1116,16 @@ namespace UE::ModelContextProtocol::Private
 	}
 
 
-	TSharedPtr<FJsonValue> AddProtocolFieldsToResult(const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method)
+	TSharedPtr<FJsonValue> AddProtocolFieldsToResult(const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method, FJsonStringBudget* TaskStringBudget)
 	{
 		const TSharedPtr<FJsonObject>* ResultObject = nullptr;
-		if (!Result.IsValid() || !Result->TryGetObject(ResultObject) || !ResultObject->IsValid())
+		// The list handlers validate each descriptor before adding it to the page.
+		const bool bIsDescriptorPage = Method.Equals(Methods::ToolsList, ESearchCase::CaseSensitive) || Method.Equals(Methods::ResourcesList, ESearchCase::CaseSensitive);
+		// Retained task results have their own limits, including one level for the tool result wrapper.
+		const bool bRetainsTaskResult = TaskStringBudget != nullptr;
+		const int32 MaximumResultDepth = bRetainsTaskResult ? MaximumJsonContainerDepth + 1 : MAX_int32;
+		const int32 MaximumResultValues = bRetainsTaskResult ? MaximumJsonValueCount : MAX_int32;
+		if (!Result.IsValid() || !Result->TryGetObject(ResultObject) || !ResultObject->IsValid() || (!bIsDescriptorPage && !IsJsonObjectSerializable(*ResultObject, MaximumResultDepth, TaskStringBudget, MaximumResultValues)))
 		{
 			return nullptr;
 		}
@@ -1184,6 +1207,43 @@ namespace UE::ModelContextProtocol::Private
 		return MakeShared<FJsonValueObject>(CompletedResult);
 	}
 
+	bool HasClientTaskCapability(const TSharedPtr<FJsonObject>& Params)
+	{
+		const TSharedPtr<FJsonObject>* Metadata = nullptr;
+		const TSharedPtr<FJsonObject>* Capabilities = nullptr;
+		const TSharedPtr<FJsonObject>* Extensions = nullptr;
+		return Params.IsValid() && Params->TryGetObjectField(TEXT("_meta"), Metadata) && (*Metadata)->TryGetObjectField(ClientCapabilitiesMetadata, Capabilities) && (*Capabilities)->TryGetObjectField(TEXT("extensions"), Extensions) && (*Extensions)->HasTypedField<EJson::Object>(TEXT("io.modelcontextprotocol/tasks"));
+	}
+
+	TUniquePtr<FHttpServerResponse> CreateMissingTaskCapabilityResponse(const TSharedPtr<FJsonValue>& RequestId)
+	{
+		auto Extensions = MakeShared<FJsonObject>();
+		Extensions->SetObjectField(TEXT("io.modelcontextprotocol/tasks"), MakeShared<FJsonObject>());
+		auto Capabilities = MakeShared<FJsonObject>();
+		Capabilities->SetObjectField(TEXT("extensions"), Extensions);
+		auto Data = MakeShared<FJsonObject>();
+		Data->SetObjectField(TEXT("requiredCapabilities"), Capabilities);
+		UE_LOGF(LogModelContextProtocol, Verbose, "Refused task request: missing io.modelcontextprotocol/tasks client capability");
+		return CreateJsonRpcErrorResponse(RequestId, -32021, TEXT("Missing required client capability"), EHttpServerResponseCodes::BadRequest, Data);
+	}
+
+	TUniquePtr<FHttpServerResponse> CreateJsonRpcTaskResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedRef<FJsonObject>& Task)
+	{
+		const auto MetadataResult = AddProtocolFieldsToResult(MakeShared<FJsonValueObject>(MakeShared<FJsonObject>()), EProtocolVersion::Version2026_07_28, Methods::TasksGet);
+		auto Result = MakeShared<FJsonObject>();
+		Result->Values = Task->Values;
+		Result->SetObjectField(TEXT("_meta"), MetadataResult->AsObject()->GetObjectField(TEXT("_meta")));
+		Result->SetStringField(TEXT("resultType"), TEXT("task"));
+		auto Response = MakeShared<FJsonObject>();
+		Response->SetStringField(TEXT("jsonrpc"), JsonRpcVersion);
+		Response->SetField(TEXT("id"), RequestId);
+		Response->SetObjectField(TEXT("result"), Result);
+		FUtf8String Serialized;
+		const auto Writer = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&Serialized);
+		FJsonSerializer::Serialize(Response, Writer);
+		return FHttpServerResponse::Create(MoveTemp(Serialized), TEXT("application/json"));
+	}
+
 	TUniquePtr<FHttpServerResponse> CreateJsonRpcResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, EProtocolVersion Version, const FString& Method, const FString* SessionId)
 	{
 		const TSharedPtr<FJsonValue> CompletedResult = AddProtocolFieldsToResult(Result, Version, Method);
@@ -1197,14 +1257,14 @@ namespace UE::ModelContextProtocol::Private
 			return CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(EJsonRpcErrorCode::InternalError), TEXT("Replying to request with unknown RequestId"));
 		}
 
-		FJsonDomBuilder::FObject ResponseObject;
-		ResponseObject.Set(TEXT("jsonrpc"), JsonRpcVersion);
-		ResponseObject.Set(TEXT("id"), RequestId);
-		ResponseObject.Set(TEXT("result"), CompletedResult);
-
 		FUtf8String ResponseStr;
-		TSharedRef<TJsonWriter<UTF8CHAR>> JsonWriter = TJsonWriterFactory<UTF8CHAR>::Create(&ResponseStr);
-		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
+		const TSharedRef<TJsonWriter<UTF8CHAR>> Writer = MakeShared<FJsonRpcResponseWriter>(ResponseStr);
+		Writer->WriteObjectStart();
+		Writer->WriteValue(TEXT("jsonrpc"), JsonRpcVersion);
+		FJsonSerializer::Serialize(RequestId, TEXT("id"), Writer, false);
+		FJsonSerializer::Serialize(CompletedResult, TEXT("result"), Writer, false);
+		Writer->WriteObjectEnd();
+		Writer->Close();
 
 		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(ResponseStr), TEXT("application/json"));
 		switch (Version)

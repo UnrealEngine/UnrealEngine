@@ -4,6 +4,7 @@
 
 #include "Templates/SharedPointer.h"
 #include "Templates/ValueOrError.h"
+#include "Delegates/Delegate.h"
 
 #define UE_API MODELCONTEXTPROTOCOL_API
 
@@ -29,6 +30,14 @@ struct IModelContextProtocolResourceProvider : TSharedFromThis<IModelContextProt
 
 	/** Read a resource or return an error message. */
 	virtual TValueOrError<FModelContextProtocolResource, FString> ReadResource(const FString& Uri) const = 0;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnResourceChanged, const FString&);
+
+	/** Bind, unbind, and broadcast on the game thread. Worker producers must post a URI through a weak provider reference. */
+	FOnResourceChanged& OnResourceChanged() { return ResourceChanged; }
+
+private:
+	FOnResourceChanged ResourceChanged;
 };
 
 #undef UE_API

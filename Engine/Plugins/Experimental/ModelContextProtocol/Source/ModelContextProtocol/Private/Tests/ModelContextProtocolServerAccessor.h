@@ -63,6 +63,18 @@ namespace UE::ModelContextProtocol
 		static MODELCONTEXTPROTOCOL_API TSharedRef<FModelContextProtocolSession> AddInitializedSession(FModelContextProtocolServer& Server, const FString& SessionId, EProtocolVersion Version = EProtocolVersion::Version2025_11_25);
 		static MODELCONTEXTPROTOCOL_API bool RunToolCall(FModelContextProtocolServer& Server, const TSharedPtr<FModelContextProtocolSession>& Session, const TSharedPtr<FJsonValue>& RequestId, const FString& ToolName, const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& Arguments = nullptr, const FHttpResultCallback& OnComplete = FHttpResultCallback(), bool bWithProgressToken = false);
 		static MODELCONTEXTPROTOCOL_API int32 GetUnfinishedToolInvocationCount();
+		static MODELCONTEXTPROTOCOL_API void SetTaskClock(FModelContextProtocolServer& Server, TFunction<FDateTime()> Clock);
+		static MODELCONTEXTPROTOCOL_API uint64 GetTaskReservedResultBytes(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API int32 GetTaskRecordCount(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API int32 GetUnfinishedTaskCount(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API void GetTaskFallbackCounts(const FModelContextProtocolServer& Server, uint64& ExecutionFallbacks, uint64& RecordFallbacks, uint64& PayloadFallbacks);
+		static MODELCONTEXTPROTOCOL_API uint64 GetTaskStoredResultBytes(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API int32 GetTaskPayloadObserverCount(const FModelContextProtocolServer& Server, const FString& TaskId);
+		static MODELCONTEXTPROTOCOL_API void ScheduleTaskChanged(FModelContextProtocolServer& Server, const FString& TaskId);
+		static MODELCONTEXTPROTOCOL_API void ScheduleResourceChanged(FModelContextProtocolServer& Server, const FString& Uri);
+		static MODELCONTEXTPROTOCOL_API int32 CountChangeNotificationBindings(const FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API void MakeSubscriptionHeartbeatsDue(FModelContextProtocolServer& Server);
+		static MODELCONTEXTPROTOCOL_API void GetSubscriptionCounts(const FModelContextProtocolServer& Server, int32& ActiveStreams, int32& PendingIdentifiers, int32& QueuedChunks);
 		static MODELCONTEXTPROTOCOL_API int32 GetSessionCount(const FModelContextProtocolServer& Server);
 		static MODELCONTEXTPROTOCOL_API int32 GetSessionlessActiveRequestCount(const FModelContextProtocolServer& Server);
 
