@@ -31,7 +31,7 @@
 #include "HAL/IConsoleManager.h"
 static TAutoConsoleVariable<bool> CVarElectraABRVODMethod(
 	TEXT("Electra.ABR.VoD.bUseOldMethod"),
-	false,
+	true,
 	TEXT("true to use old VoD ABR, false (default) to use new one."),
 	ECVF_Default);
 
