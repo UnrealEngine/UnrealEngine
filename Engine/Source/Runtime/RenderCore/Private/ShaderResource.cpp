@@ -32,6 +32,38 @@
 TCsvPersistentCustomStat<int>* CsvStatNumShaderMapsUsedForRendering = nullptr;
 #endif
 
+#if WITH_EDITOR
+/** Logs the code that no shader of the map references, and reports it through an ensure: code is not expected to hold more than the content references. */
+static void ReportUnreferencedShaderMapCode(const FShaderMapResourceCode& Code)
+{
+	const TSet<FShaderHash> ReferencedHashes(Code.SortedShaderHashes);
+	TStringBuilder<512> Dropped;
+	for (int32 Index = 0; Index < Code.ShaderHashes.Num(); ++Index)
+	{
+		if (ReferencedHashes.Contains(Code.ShaderHashes[Index]))
+		{
+			continue;
+		}
+		Dropped << TEXT(" ") << Code.ShaderHashes[Index].ToString();
+#if WITH_EDITORONLY_DATA
+		if (Code.ShaderEditorOnlyDataEntries.IsValidIndex(Index))
+		{
+			for (uint64 ShaderTypeHash : Code.ShaderEditorOnlyDataEntries[Index].ShaderTypeHashes)
+			{
+				const FShaderType* ShaderType = FindShaderTypeByName(FHashedName(ShaderTypeHash));
+				Dropped << TEXT(":") << (ShaderType ? ShaderType->GetName() : TEXT("?"));
+			}
+		}
+#endif
+	}
+	UE_LOGF(LogShaders, Warning, "Shader map code has %d entries, its shaders reference %d: dropping the unreferenced code%ls",
+		Code.ShaderHashes.Num(), Code.SortedShaderHashes.Num(), Dropped.ToString());
+	// The Warning is logged each time; the ensure only fires once per session.
+	ensureMsgf(false, TEXT("Shader map code has %d entries, its shaders reference %d: dropping the unreferenced code%s"),
+		Code.ShaderHashes.Num(), Code.SortedShaderHashes.Num(), Dropped.ToString());
+}
+#endif
+
 FName GetShaderCompressionFormat()
 {
 	// We always use oodle now. This was instituted because UnrealPak recompresses the shaders and doens't have
@@ -501,7 +533,12 @@ void FShaderMapResourceCode::SortShaderData()
 		return;
 	}
 
-	check(ShaderHashes.Num() == SortedShaderHashes.Num());
+	// Each shader of the content has its code here, but the code can hold more than the content references. Code that no shader
+	// references gets no resource index, and is dropped below.
+	if (ShaderHashes.Num() != SortedShaderHashes.Num())
+	{
+		ReportUnreferencedShaderMapCode(*this);
+	}
 
 	// Sort everything based on SortedShaderHashes
 	TArray<FShaderCodeResource> SortedCodeResources;
@@ -528,7 +565,7 @@ void FShaderMapResourceCode::SortShaderData()
 	for (const FShaderHash& Hash : SortedShaderHashes)
 	{
 		const int32* Idx = HashToIndex.Find(Hash);
-		check(Idx);
+		checkf(Idx, TEXT("Shader map code is missing the code of shader %s"), *Hash.ToString());
 
 		SortedCodeResources.Add(ShaderCodeResources[*Idx]);
 #if WITH_EDITORONLY_DATA
