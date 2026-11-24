@@ -81,7 +81,7 @@ public:
 	 * Apply a filter the caller has already initialized against this Curve Editor. ApplyFilter initializes the filter
 	 * itself, which can reset settings the caller set after initializing it.
 	 */
-	UE_API void ApplyInitializedFilter(UCurveEditorFilterBase* Filter);
+	UE_API void ApplyInitializedFilter(UCurveEditorFilterBase* const InFilter);
 
 public:
 
@@ -101,11 +101,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	UE_API bool IsCurveShown(const FSequencerChannelProxy& Channel);
 
-	/** Select keys */
+	/** Select keys. Indices outside the channel's keys are ignored. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	UE_API void SelectKeys(const FSequencerChannelProxy& Channel, const TArray<int32>& Indices);
 
-	/** Empties the current selection. */
+	/** Empties the current key selection, including a curve left selected with no keys once an apply has replaced
+	 * them. A selected tree row stays selected. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer Curve Editor")
 	UE_API void EmptySelection();
 
@@ -126,6 +127,48 @@ public:
 	 * or no keys are selected. */
 	UFUNCTION(meta = (PythonCallable))
 	UE_API void FrameSelection();
+
+	/** Store a copy of the curves selected in the tree or with selected keys in the open Curve Editor, replacing any
+	 * buffered curve of the same name. Raises when the Sequencer is gone, the Curve Editor is closed, no curves are
+	 * selected, a selected curve no longer exists, a selected curve's owner isn't readable, a selected curve doesn't
+	 * support buffering, or two selected curves share a name. Buffering keeps one curve per name. That name is the
+	 * curve's full one, made of its binding, track and channel names, so the same channel of two sections on one track
+	 * shares it. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void BufferCurves();
+
+	/** Apply the buffered curves onto the curves selected in the tree or with selected keys in the open Curve Editor,
+	 * matching by full name. Only when no selected curve matches by name does it fall back to a 1:1 match, and only
+	 * when the selection and the buffer hold the same number of curves. Raises when the Sequencer is gone, the Curve
+	 * Editor is closed, no curves are selected, there are no buffered curves, a selected curve no longer exists, a
+	 * selected curve's owner isn't writable, a selected curve doesn't support buffering or is read-only, no buffered
+	 * curve could be matched to the selection, or only some of the selected curves matched one. A bounded section
+	 * grows to cover the keys applied to its curves when its track expands sections to their keys, and a section
+	 * channel keeps its default value. An applied cubic key, or a constant key that follows one, takes the buffered
+	 * tangents as set by hand, so one that was in an automatic tangent mode becomes RCTM_User, as with the Curve
+	 * Editor's own command. A constant key is applied without the weight of its arrive tangent. The buffer is not
+	 * emptied until the Sequencer closes, so check GetNumBufferedCurves before relying on the 1:1 fallback. It pairs
+	 * curves in no defined order, so use it for one curve at a time. A buffer that holds more than one curve cannot
+	 * pair one curve through it, and a reopened Sequencer starts with an empty one. Curves whose full names do not
+	 * match pair only through it. A curve stays selected after its selected keys are replaced. EmptySelection
+	 * deselects it unless its tree row is selected. A partial match raises after the matched curves were applied. When
+	 * a caller's own transaction has already changed a curve of the same section in the Curve Editor, undoing it
+	 * restores the keys, but can leave the section at the range the apply grew it to and overwrite the channel's
+	 * default value. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void ApplyBufferedCurves();
+
+	/** Apply the buffered curves onto the curves selected in the tree or with selected keys in the open Curve Editor,
+	 * like ApplyBufferedCurves, and also store each selected curve's pre-apply values back into the buffer it was
+	 * matched to. When several selected curves match one buffered curve, it keeps the values of just one of them, and
+	 * which one is not defined. Raises under the same conditions as ApplyBufferedCurves. Undo restores the curves but
+	 * leaves the buffer as the swap left it, since the buffer is not part of the undo history. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SwapBufferedCurves();
+
+	/** Return the number of buffered curves. Raises when the Sequencer is gone. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API int32 GetNumBufferedCurves() const;
 
 	/** Pin or unpin a channel's curve in the open Curve Editor tree, as the tree's pin button does on the channel's row. The row
 	 * holds the channel for every section on that track row, so all of them are pinned or unpinned. A pinned curve stays shown when
@@ -203,6 +246,17 @@ private:
 	 * is gone, when it has no curve editor, or when bInRequireOpen is set and the curve editor is closed.
 	 */
 	TSharedPtr<FCurveEditor> GetCurveEditorOrRaise(const TCHAR* InOperation, bool bInRequireOpen) const;
+
+	/**
+	 * Shared guard and dispatch for ApplyBufferedCurves and SwapBufferedCurves. Requires the Curve Editor open with
+	 * curves selected and at least one buffered curve, checks each selected curve's owner is writable and that it
+	 * supports buffering and is not read-only, then forwards to FCurveEditor::ApplyBufferedCurves inside one
+	 * transaction that captures each owning section and curve owner first. Afterwards it grows each section to the last
+	 * key applied to it, where the section's track expands sections to their keys, and puts each section channel's
+	 * default value back. Raises when no buffered curve matches the selection or only some of it. InOperation names the
+	 * raise for whichever public function called in.
+	 */
+	void ApplyOrSwapBufferedCurves(const TCHAR* const InOperation, const bool bInSwap);
 
 	/** The Curve Editor tree item of a Sequencer channel, or an invalid ID when the channel has none. */
 	FCurveEditorTreeItemID FindCurveEditorTreeItem(const FSequencerChannelProxy& InChannel) const;
