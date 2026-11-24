@@ -36,6 +36,9 @@ public:
 	UE_API AController* GetController() const;
 	UE_API void SetController(AController* InController);
 
+	/** Restricts entity operations for engine-managed agents independently of controller lifetime. */
+	UE_API void RestrictUserEntityOperations();
+
 	UE_API virtual void RemoveFromParent() override;
 	UE_API virtual void AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities) override;
 	UE_API virtual void AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntities, Einternal_access_specifier Specifier) override;
@@ -58,9 +61,12 @@ private:
 
 	UE_API void OnRep_ReplicatedUniqueNetId();
 	void OnWorldOrNetIdChanged();
+	bool IsRestrictedEntity() const;
 
 	UPROPERTY()
 	TWeakObjectPtr<AController> Controller;
+
+	bool bRestrictUserEntityOperations = false;
 
 	/** The unique User that governs this agent. Should be assigned at creation of agent. */
 	TVal<TOptional<TNonNullPtr<verse::user>>> User{ NullOpt };

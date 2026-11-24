@@ -212,6 +212,7 @@ verse::agent* UVerseSimulationSubsystem::CreateAgent(const TSubclassOf<UBaseEnti
 	const FName AgentName = Controller ? Controller->GetFName() : NAME_None;
 	const bool bIsPlayer = AgentClass->IsChildOf<verse::player>();
 	verse::agent* NewAgent = Cast<verse::agent>(NewObject<UBaseEntity>(this, AgentClass, AgentName));
+	NewAgent->RestrictUserEntityOperations();
 
 	if (CVar_ReplicateAgents)
 	{

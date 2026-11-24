@@ -8,6 +8,7 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
+#include "Player/VersePlayer.h"
 #include "SimulationEntity.h"
 #include "VerseEvent.h"
 #include "VerseSimulationSubsystem.h"
@@ -24,7 +25,7 @@
 DEFINE_LOG_CATEGORY(LogAgent);
 
 static bool bAgentIsRestrictedEntity{ true };
-static FAutoConsoleVariableRef CVarAgentIsRestrictedEntity{ TEXT("Entity.AgentIsRestrictedEntity"), bAgentIsRestrictedEntity, TEXT("True if agent is considered a restricted entity."), ECVF_Default };
+static FAutoConsoleVariableRef CVarAgentIsRestrictedEntity{ TEXT("Entity.AgentIsRestrictedEntity"), bAgentIsRestrictedEntity, TEXT("True if engine-managed agents are considered restricted entities."), ECVF_Default };
 
 namespace verse
 {
@@ -98,7 +99,7 @@ void agent::OnRep_ReplicatedUniqueNetId()
 
 void agent::OnWorldOrNetIdChanged()
 {
-	if (!GetController() && GetWorld() && GetWorld()->GetNetMode()==NM_Client)
+	if (!GetController() && GetWorld() && GetWorld()->GetNetMode()==NM_Client && ReplicatedUniqueNetId.Get().IsValid())
 	{
 		if (AGameStateBase* GameState = GetWorld()->GetGameState())
 		{
@@ -108,6 +109,18 @@ void agent::OnWorldOrNetIdChanged()
 			}
 		}
 	}
+}
+
+void agent::RestrictUserEntityOperations()
+{
+	bRestrictUserEntityOperations = true;
+}
+
+bool agent::IsRestrictedEntity() const
+{
+	// Players can also be created natively outside the simulation subsystem.
+	return bAgentIsRestrictedEntity && (bRestrictUserEntityOperations || IsA<player>())
+		&& GetWorld() && !GetWorld()->IsNetMode(NM_Client);
 }
 
 void agent::RemoveFromParent()
@@ -192,7 +205,7 @@ void agent::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToR
 bool agent::IsValidParent(TNonNullPtr<verse::entity> Entity) const
 {
 	// If we're not restricted or are on the client, allow it.
-	if (!bAgentIsRestrictedEntity || !GetWorld() || GetWorld()->IsNetMode(NM_Client))
+	if (!IsRestrictedEntity())
 	{
 		return true;
 	}
