@@ -273,7 +273,7 @@ bool FAnimGenOfflineReferencePoseChainTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Build a UE4 mannequin to Manny automatic retarget pair whose patches keep the three bone Spine chain at its reference pose and pair it one to one from its start, pair the LeftArm bones one to one, and align the left clavicle by elevation only.
+// 1. Build a UE4 mannequin to Manny automatic retarget pair whose patches keep the three bone Spine chain at its reference pose and pair it one to one from its start, pair the LeftArm bones one to one, and align the left clavicle by elevation only. Expect the warning that the retargeters onto Manny leave Manny's metacarpal bones at the retarget pose, because the UE4 mannequin has no metacarpal bones to drive them.
 // 2. Verify the Spine and LeftArm chains use one to one rotation in both directions, while the unpatched Neck and RightArm chains stay interpolated.
 // 3. Verify the retargeter onto the generation skeleton pins its last spine bone to Manny's last spine bone, because Manny's spine has more bones, in a pin bone op that runs right after the FK chains op. Verify it pins nothing for the arm, which has as many bones, and that the retargeter from the generation skeleton pins nothing.
 // 4. Build a Manny to UE4 mannequin pair with the same kind of Spine patch and verify its Spine chain stays interpolated and unpinned, because the character spine has fewer bones.
@@ -311,6 +311,9 @@ bool FAnimGenOfflineChainPatchOptionsTest::RunTest(const FString& Parameters)
 		{FName("Spine"), FName("spine_01"), FName("spine_03"), EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose,
 			EAnimGenOfflineRetargetBoneMapping::OneToOne}
 	};
+	// The UE4 mannequin has no metacarpal bones, so the retargeters onto Manny leave Manny's metacarpals at the retarget pose.
+	AddExpectedMessagePlain(TEXT("at the retarget pose even though mapped chains drive bones below them: index_metacarpal_l"), ELogVerbosity::Warning,
+		EAutomationExpectedMessageFlags::Contains, 0);
 	FAnimGenOfflineRetargetCache Cache;
 	const FAnimGenOfflineRetargetPair* Pair = Cache.GetOrBuild(ShortSpineMesh.Get(), LongSpineMesh.Get(), ShortSpinePatches);
 	const FAnimGenOfflineRetargetPair* FewerBonesPair = Cache.GetOrBuild(LongSpineMesh.Get(), ShortSpineMesh.Get(), LongSpinePatches);

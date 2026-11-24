@@ -1336,6 +1336,8 @@ bool FAnimGenOfflineScriptingCharactersTest::RunTest(const FString& Parameters)
 		SpawnParameters.ObjectFlags = RF_Transient;
 		SpawnParameters.bTemporaryEditorActor = true;
 		SpawnParameters.bCreateActorPackage = false;
+		// An open Scene Outliner reads the label of an actor it lists, and that read creates the default label.
+		SpawnParameters.bHideFromSceneOutliner = true;
 		UnlabeledActor = EditorWorld->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, SpawnParameters);
 	}
 	if (TestNotNull(TEXT("An actor without a label is spawned"), UnlabeledActor) && UnlabeledActor && EditorWorld)
@@ -8629,6 +8631,9 @@ bool FAnimGenOfflineScriptingReadbackConventionsTest::RunTest(const FString& Par
 			TestTrue(TEXT("A negative window is refused"), Subsystem->GetGeneratedPoseDifference(Section, StartFrame, StartFrame + 10, {}, -1.0f).IsEmpty());
 
 			// An export of the same range holds its frames as keys, so its seam has the same speeds and turned bone.
+			// Compression can run on the exported sequence before its import data is post loaded, which the engine logs as a warning.
+			AddExpectedMessagePlain(TEXT("EnsureDependenciesAreLoaded: [ConditionalPostLoad Dependency]"), ELogVerbosity::Warning,
+				EAutomationExpectedMessageFlags::Contains, -1);
 			const TSharedPtr<FJsonObject> RangeJson = ParseJson(Subsystem->ExportAnimationRange(Section, StartFrame + 5, StartFrame + 15,
 				State->ExportFolder / TEXT("Seam")));
 			UAnimSequence* Exported = FindExportedSequence(RangeJson);
