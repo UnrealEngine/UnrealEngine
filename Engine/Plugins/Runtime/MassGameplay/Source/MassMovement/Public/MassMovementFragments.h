@@ -78,7 +78,7 @@ struct FMassCustomMovementTag : public FMassTag
 };
 
 /** Parameters describing how this mass agent should move */
-USTRUCT()
+USTRUCT(meta = (PythonType))
 struct FMassMovementParameters : public FMassConstSharedFragment
 {
 	GENERATED_BODY()

@@ -14,6 +14,7 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
+				"EditorSubsystem",
 				"CoreUObject",
 				"Engine",
 				"InputCore",
