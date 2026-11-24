@@ -173,9 +173,9 @@ namespace
 
 	/**
 	 * Whether the file starts like a trace stream: one of the magic words the analysis engine accepts ("TRCE",
-	 * "TRC2", or the bare protocol/transport word of the earliest traces, which had no header). trace_open checks
-	 * it before any trace is freed for the file, since a file that is not a trace would load as an empty session.
-	 * OutError says what is wrong with the file.
+	 * "TRC2", or the bare protocol/transport word of the earliest traces, which had no header), and holds more than
+	 * the header. trace_open checks it before any trace is freed for the file, since a file that is not a trace, or a
+	 * trace cut short before its first event, would load as an empty session. OutError says what is wrong with the file.
 	 */
 	bool IsTraceFile(const FString& FilePath, FString& OutError)
 	{
@@ -197,6 +197,30 @@ namespace
 		if (!IsTraceMagic(Magic))
 		{
 			OutError = FString::Printf(TEXT("Not a trace file (no trace header): %s"), *FilePath);
+			return false;
+		}
+
+		// The header after the magic, as the analysis engine reads it: "TRC2" has a 16-bit metadata size and the
+		// metadata, then the transport and protocol versions, a byte each; "TRCE" has only the two versions; the
+		// earliest traces have none. The events follow it.
+		int64 HeaderBytes = sizeof(Magic);
+		if (Magic == MagicTRC2)
+		{
+			uint16 MetadataSize = 0;
+			if (Reader->TotalSize() >= static_cast<int64>(sizeof(Magic) + sizeof(MetadataSize)))
+			{
+				Reader->Serialize(&MetadataSize, sizeof(MetadataSize));
+			}
+			HeaderBytes += sizeof(MetadataSize) + MetadataSize + 2;
+		}
+		else if (Magic == MagicTRCE)
+		{
+			HeaderBytes += 2;
+		}
+		if (Reader->TotalSize() <= HeaderBytes)
+		{
+			OutError = FString::Printf(TEXT("Not a trace file (it ends %s its trace header, before any event): %s"),
+				Reader->TotalSize() < HeaderBytes ? TEXT("inside") : TEXT("with"), *FilePath);
 			return false;
 		}
 		return true;

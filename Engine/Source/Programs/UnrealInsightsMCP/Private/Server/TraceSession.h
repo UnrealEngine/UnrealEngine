@@ -858,6 +858,23 @@ public:
 		return LoadedFilePath;
 	}
 
+	/** An error or a warning the analysis engine reported while LoadTrace analyzed the trace. */
+	struct FAnalysisMessage
+	{
+		FString Text;
+		bool bIsError = false;
+	};
+
+	/**
+	 * The first errors and warnings (up to 8, each once) the analysis engine reported while LoadTrace analyzed the trace:
+	 * a corrupt trace, or one cut short. The engine also stops at some warnings (an event of an unknown uid, an
+	 * attachment without its end). A trace with events and such messages still loads what was analyzed.
+	 */
+	const TArray<FAnalysisMessage>& GetAnalysisMessages() const
+	{
+		return AnalysisMessages;
+	}
+
 	/** True iff LoadTrace was called with bIncludeMemory=true. */
 	bool IsMemoryModeEnabled() const
 	{
@@ -1479,6 +1496,7 @@ private:
 	TArray<FObjectSnapshotMetrics> ObjectSnapshotMetrics;
 	TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession;
 	FString LoadedFilePath;
+	TArray<FAnalysisMessage> AnalysisMessages;
 
 	FSessionMetadata SessionMetadata;
 	FFrameData FrameData;
