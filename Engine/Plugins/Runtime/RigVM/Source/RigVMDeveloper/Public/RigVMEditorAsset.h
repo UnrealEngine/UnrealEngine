@@ -353,6 +353,10 @@ public:
 
 	UE_API virtual URigVMGraph* GetFocusedModel() const;
 	UE_API virtual TArray<URigVMGraph*> GetAllModels() const;
+
+	/** Returns the models of GetAllModels without each graph whose outer chain doesn't hold this asset: a graph of another asset, or a graph whose outer chain doesn't hold an asset, such as a collapse graph outered to the package. */
+	UE_API TArray<URigVMGraph*> GetModelsOwnedByAsset() const;
+
 	UE_API virtual URigVMFunctionLibrary* GetLocalFunctionLibrary() const;
 	UE_API virtual URigVMGraph* GetModel(const UEdGraph* InEdGraph = nullptr) const;
 	UE_API virtual URigVMGraph* GetModel(const FString& InNodePath) const;
