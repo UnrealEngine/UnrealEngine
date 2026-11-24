@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TextureGraphTools.h"
+#include "ScopedTextureGraphIssueEvaluation.h"
 
 #include "TG_Graph.h"
 #include "TG_Pin.h"
@@ -17,6 +18,7 @@
 #include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "ScopedTransaction.h"
+#include "Misc/ScopeExit.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Export/TextureExporter.h"
@@ -1117,29 +1119,24 @@ TArray<FTextureGraphIssue> UTextureGraphTools::GetGraphIssues(UTextureGraph* Gra
 		return Result;
 	}
 
-	// InitTargets makes the graph eval-ready and registers a reporter slot for this mix, which also
-	// guarantees GetErrorReporter cannot crash on a missing key.
-	FTG_HelperFunctions::InitTargets(Graph);
+	// Query-only evaluation: preserve pin/conversion state and image-input caches (including
+	// nested runtime graphs), initialize targets, and explicitly tear down the unscheduled batch.
+	FScopedTextureGraphIssueEvaluation Evaluation(Graph);
 
 	// Install our collecting reporter so validation reports land where we can read them back.
 	std::shared_ptr<FTextureGraphIssueReporter> Reporter = std::make_shared<FTextureGraphIssueReporter>();
 	TextureGraphEngine::RegisterErrorReporter(Graph, Reporter);
+	ON_SCOPE_EXIT
+	{
+		// Do not leave the collecting reporter referenced by the mix, including on an early exit.
+		TextureGraphEngine::RegisterErrorReporter(Graph, std::make_shared<FTextureGraphErrorReporter>());
+	};
 
-	// Build an "invalidate everything" update cycle but never submit its batch to the scheduler:
-	// UTextureGraphBase::Update runs Graph->Validate(Cycle) (reporting into our reporter) before any
-	// Evaluate, and without AddBatch no GPU/bake work is scheduled.
-	FInvalidationDetails Details;
-	Details.All();
-	Details.Mix = Graph;
-	JobBatchPtr Batch = JobBatch::Create(Details);
-	MixUpdateCyclePtr Cycle = Batch->GetCycle();
-	Graph->Update(Cycle);
+	// Keep evaluate-time diagnostics. The scope restores the pin values and cached image outputs
+	// afterwards; otherwise a later export can reuse a blob whose producer was never scheduled.
+	Graph->Update(Evaluation.GetBatch()->GetCycle());
 
 	Result = Reporter->GetIssues();
-
-	// Leave a plain reporter installed so our collector is not left referenced by the mix.
-	TextureGraphEngine::RegisterErrorReporter(Graph, std::make_shared<FTextureGraphErrorReporter>());
-
 	return Result;
 }
 

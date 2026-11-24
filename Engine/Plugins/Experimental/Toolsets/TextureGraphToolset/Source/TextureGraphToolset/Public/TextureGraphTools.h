@@ -365,6 +365,8 @@ public:
 	 * Validates the graph and returns every issue it reports: the errors and warnings the engine's
 	 * validation surfaces (for example missing required inputs, unsupported types, material or subgraph
 	 * errors, and node warnings). Use it to check a graph's health after editing.
+	 * Includes evaluate-time diagnostics without scheduling a render. Pin/conversion state and
+	 * image-input caches are restored afterwards to avoid corrupting the next export.
 	 *
 	 * @param Graph  The TextureGraph to validate.
 	 * @return The issues found; empty when the graph validates cleanly. Raises a script error and
