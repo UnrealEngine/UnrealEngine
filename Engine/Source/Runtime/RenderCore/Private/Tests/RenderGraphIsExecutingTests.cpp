@@ -29,46 +29,55 @@ namespace UE::RenderCore::RenderGraphIsExecutingTests
 		FIsExecutingResults Results;
 		FIsExecutingResults* ResultsPtr = &Results;
 
-		FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("IsExecutingTest"), BuilderFlags);
-
-		Results.bSetup = UE::RDG::IsExecuting();
-
-		GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Async"), ERDGPassFlags::NeverCull, [ResultsPtr](FRDGAsyncTask, FRHICommandList&)
 		{
-			ResultsPtr->bAsyncPass = UE::RDG::IsExecuting();
-			ResultsPtr->bAsyncPassOnRenderThread = IsInRenderingThread();
-		});
+			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("IsExecutingTest"), BuilderFlags);
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Await"), ERDGPassFlags::NeverCull, [ResultsPtr](FRHICommandList&)
-		{
-			ResultsPtr->bAwaitPass = UE::RDG::IsExecuting();
-		});
+			Results.bSetup = UE::RDG::IsExecuting();
 
-		GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Immediate"), ERDGPassFlags::NeverCull, [ResultsPtr](FRHICommandListImmediate&)
-		{
-			ResultsPtr->bImmediatePass = UE::RDG::IsExecuting();
-		});
+			GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Async"), ERDGPassFlags::NeverCull, [ResultsPtr](FRDGAsyncTask, FRHICommandList&)
+			{
+				ResultsPtr->bAsyncPass = UE::RDG::IsExecuting();
+				ResultsPtr->bAsyncPassOnRenderThread = IsInRenderingThread();
+			});
 
-		const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
-			FIntPoint(4, 4),
-			PF_R8G8B8A8,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable);
+			GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Await"), ERDGPassFlags::NeverCull, [ResultsPtr](FRHICommandList&)
+			{
+				ResultsPtr->bAwaitPass = UE::RDG::IsExecuting();
+			});
 
-		FRDGTextureRef RenderTarget = GraphBuilder.CreateTexture(ColorDesc, TEXT("IsExecutingTest.RenderTarget"));
+			GraphBuilder.AddPass(RDG_EVENT_NAME("IsExecutingTest.Immediate"), ERDGPassFlags::NeverCull, [ResultsPtr](FRHICommandListImmediate&)
+			{
+				ResultsPtr->bImmediatePass = UE::RDG::IsExecuting();
+			});
 
-		FRasterParameters* DispatchParameters = GraphBuilder.AllocParameters<FRasterParameters>();
-		DispatchParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
+			const FRDGTextureDesc ColorDesc = FRDGTextureDesc::Create2D(
+				FIntPoint(4, 4),
+				PF_R8G8B8A8,
+				FClearValueBinding::Black,
+				TexCreate_ShaderResource | TexCreate_RenderTargetable);
 
-		GraphBuilder.AddDispatchPass(RDG_EVENT_NAME("IsExecutingTest.Dispatch"), DispatchParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [ResultsPtr](FRDGDispatchPassBuilder& DispatchPassBuilder)
-		{
-			ResultsPtr->bDispatchPassLaunch = UE::RDG::IsExecuting();
+			FRDGTextureRef RenderTarget = GraphBuilder.CreateTexture(ColorDesc, TEXT("IsExecutingTest.RenderTarget"));
 
-			FRHICommandList* RHICmdListDispatch = DispatchPassBuilder.CreateCommandList();
-			RHICmdListDispatch->FinishRecording();
-		});
+			FRasterParameters* DispatchParameters = GraphBuilder.AllocParameters<FRasterParameters>();
+			DispatchParameters->RenderTargets[0] = FRenderTargetBinding(RenderTarget, ERenderTargetLoadAction::EClear);
 
-		GraphBuilder.Execute();
+			GraphBuilder.AddDispatchPass(RDG_EVENT_NAME("IsExecutingTest.Dispatch"), DispatchParameters, ERDGPassFlags::Raster | ERDGPassFlags::NeverCull, [ResultsPtr](FRDGDispatchPassBuilder& DispatchPassBuilder)
+			{
+				ResultsPtr->bDispatchPassLaunch = UE::RDG::IsExecuting();
+
+				FRHICommandList* RHICmdListDispatch = DispatchPassBuilder.CreateCommandList();
+
+				if (!RHICmdListDispatch->IsSubCommandList())
+				{
+					RHICmdListDispatch->EndRenderPass();
+				}
+
+				RHICmdListDispatch->FinishRecording();
+			});
+
+			GraphBuilder.Execute();
+		}
+
 		FRDGBuilder::WaitForAsyncExecuteTask();
 
 		Results.bAfterExecute = UE::RDG::IsExecuting();
