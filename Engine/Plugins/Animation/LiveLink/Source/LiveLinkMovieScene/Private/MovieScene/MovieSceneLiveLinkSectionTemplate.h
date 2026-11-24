@@ -39,7 +39,7 @@ public:
 	bool Serialize(FArchive& Ar);
 	
 protected:
-	bool GetLiveLinkFrameArray(const FFrameTime &FrameTime, const FFrameTime& LowerBound, const FFrameTime& UpperBound, TArray<FLiveLinkFrameDataStruct>& LiveLinkFrameDataArray, const FFrameRate& FrameRate) const;
+	bool GetLiveLinkFrameArray(const FMovieSceneContext& Context, const TRange<FFrameNumber>& SweptRange, TArray<FLiveLinkFrameDataStruct>& LiveLinkFrameDataArray) const;
 	void FillFrame(int32 InKeyIndex, const FLiveLinkWorldTime& InWorldTime, const TOptional<FQualifiedFrameTime>& InTimecodeTime, FLiveLinkFrameDataStruct& OutFrame) const;
 	void FillFrameInterpolated(const FFrameTime& InFrameTime, const FLiveLinkWorldTime& InWorldTime, const TOptional<FQualifiedFrameTime>& InTimecodeTime, FLiveLinkFrameDataStruct& OutFrame) const;
 

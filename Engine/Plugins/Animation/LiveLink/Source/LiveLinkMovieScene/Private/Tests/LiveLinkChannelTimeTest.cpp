@@ -4,6 +4,7 @@
 
 #include "Channels/MovieSceneChannelTraits.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Evaluation/MovieScenePlayback.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
@@ -155,8 +156,10 @@ bool FLiveLinkChannelTimeTest::RunTest(const FString& Parameters)
 		auto CheckPlayback = [&](const FTestTemplate& Template)
 		{
 			TestEqual(TEXT("Only mismatched timestamps require interpolation"), Template.bMustDoInterpolation, bReduceKeys && !bAligned);
+			const FFrameRate FrameRate(30, 1);
+			const FMovieSceneContext SweepContext(FMovieSceneEvaluationRange(FFrameTime(bReduceKeys ? 4 : 2), FFrameTime(0), FrameRate, false));
 			TArray<FLiveLinkFrameDataStruct> Frames;
-			Template.GetLiveLinkFrameArray(FFrameTime(2), FFrameTime(0), FFrameTime(bReduceKeys ? 4 : 2), Frames, FFrameRate(30, 1));
+			Template.GetLiveLinkFrameArray(SweepContext, SweepContext.GetFrameNumberRange(), Frames);
 			if (!TestEqual(TEXT("Playback preserves retained samples"), Frames.Num(), bAligned ? 1 : 2))
 			{
 				return;
@@ -168,7 +171,8 @@ bool FLiveLinkChannelTimeTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("Y is evaluated at the same time as X"), Actual[1], bReduceKeys && !bAligned ? 3.0f : 2.0f);
 			}
 			TArray<FLiveLinkFrameDataStruct> SingleFrame;
-			Template.GetLiveLinkFrameArray(FFrameTime(2), FFrameTime(2), FFrameTime(2), SingleFrame, FFrameRate(30, 1));
+			const FMovieSceneContext PointContext(FMovieSceneEvaluationRange(FFrameTime(2), FrameRate));
+			Template.GetLiveLinkFrameArray(PointContext, TRange<FFrameNumber>::Empty(), SingleFrame);
 			if (TestEqual(TEXT("Point evaluation emits one frame"), SingleFrame.Num(), 1))
 			{
 				TestEqual(TEXT("Point evaluation samples Y at frame 2"), SingleFrame[0].GetBaseData()->PropertyValues[1], 2.0f);
@@ -224,8 +228,9 @@ bool FLiveLinkSweptChannelTest::RunTest(const FString& Parameters)
 		}
 	};
 
-	// Both equal-count and unequal-count channels must preserve the pulse at frame 1.
-	for (bool bEqualCounts : { true, false })
+	// Exercise indexed playback and both kinds of mismatched timestamps.
+	const TArray<FFrameNumber> XTimes = { 0, 1, 3, 4 };
+	for (const TArray<FFrameNumber>& YTimes : { XTimes, TArray<FFrameNumber>{ 0, 2, 3, 4 }, TArray<FFrameNumber>{ 0, 2, 4 } })
 	{
 		FLiveLinkSubjectPreset Preset;
 		Preset.Role = ULiveLinkBasicRole::StaticClass();
@@ -250,8 +255,7 @@ bool FLiveLinkSweptChannelTest::RunTest(const FString& Parameters)
 		{
 			return false;
 		}
-		Property->FloatChannel[0].Set({ 0, 1, 2 }, { FMovieSceneFloatValue(0), FMovieSceneFloatValue(1), FMovieSceneFloatValue(0) });
-		const TArray<FFrameNumber> YTimes = bEqualCounts ? TArray<FFrameNumber>{ 0, 1, 3 } : TArray<FFrameNumber>{ 0, 3 };
+		Property->FloatChannel[0].Set(XTimes, { FMovieSceneFloatValue(0), FMovieSceneFloatValue(1), FMovieSceneFloatValue(0), FMovieSceneFloatValue(0) });
 		TArray<FMovieSceneFloatValue> YValues;
 		for (FFrameNumber Time : YTimes)
 		{
@@ -261,53 +265,71 @@ bool FLiveLinkSweptChannelTest::RunTest(const FString& Parameters)
 		}
 		Property->FloatChannel[1].Set(YTimes, YValues);
 
-		auto CheckPlayback = [&](const FTestTemplate& Template)
+		const bool bHasYOnlyKey = YTimes != XTimes;
+		auto CheckPlayback = [this, bHasYOnlyKey](const FTestTemplate& Template)
 		{
-			FApp::SetCurrentFrameTime(FQualifiedFrameTime(FFrameTime(100), FFrameRate(30, 1)));
-			for (bool bReverse : { false, true })
+			const FFrameRate FrameRate(30, 1);
+			auto CheckSweep = [this, &Template, FrameRate](const FMovieSceneContext& Context, TConstArrayView<int32> ExpectedKeys, int32 CurrentSequenceFrame, int32 CurrentTimecode)
 			{
+				FApp::SetCurrentFrameTime(FQualifiedFrameTime(FFrameTime(CurrentTimecode), FrameRate));
 				TArray<FLiveLinkFrameDataStruct> Frames;
-				Template.GetLiveLinkFrameArray(FFrameTime(3), FFrameTime(bReverse ? 3 : 0), FFrameTime(bReverse ? 0 : 3), Frames, FFrameRate(30, 1));
-				if (TestEqual(TEXT("Sweep emits the sorted union of retained key times"), Frames.Num(), 3))
+				Template.GetLiveLinkFrameArray(Context, Context.GetFrameNumberRange(), Frames);
+				if (TestEqual(TEXT("Sweep emits each retained key within the range"), Frames.Num(), ExpectedKeys.Num()))
 				{
 					for (int32 Index = 0; Index < Frames.Num(); ++Index)
 					{
 						const FLiveLinkBaseFrameData* Frame = Frames[Index].GetBaseData();
-						TestEqual(TEXT("All channels share the sample timestamp"), Frame->MetaData.SceneTime.Time, FFrameTime(98 + Index));
-						TestEqual(TEXT("The transient pulse is preserved"), Frame->PropertyValues[0], Index == 0 ? 1.0f : 0.0f);
-						TestEqual(TEXT("Y is evaluated at each union time"), Frame->PropertyValues[1], static_cast<float>(Index + 1));
+						const int32 ExpectedKeyTime = ExpectedKeys[Index];
+						const int32 ExpectedTimecode = FMath::Max(0, CurrentTimecode - FMath::Abs(CurrentSequenceFrame - ExpectedKeyTime));
+						TestEqual(TEXT("Timecode is relative to the current playback endpoint"), Frame->MetaData.SceneTime.Time, FFrameTime(ExpectedTimecode));
+						if (ExpectedKeyTime == 1)
+						{
+							TestEqual(TEXT("The transient pulse is preserved"), Frame->PropertyValues[0], 1.0f);
+						}
+						TestEqual(TEXT("Samples are emitted in playback order"), Frame->PropertyValues[1], static_cast<float>(ExpectedKeyTime));
 						if (Index > 0)
 						{
+							const double ExpectedSeconds = FrameRate.AsSeconds(FFrameTime(FMath::Abs(ExpectedKeyTime - ExpectedKeys[Index - 1])));
 							TestEqual(TEXT("World timestamps retain sample spacing"),
-								Frame->WorldTime.GetOffsettedTime() - Frames[Index - 1].GetBaseData()->WorldTime.GetOffsettedTime(), 1.0 / 30.0, 1.e-6);
+								Frame->WorldTime.GetOffsettedTime() - Frames[Index - 1].GetBaseData()->WorldTime.GetOffsettedTime(), ExpectedSeconds, 1.e-6);
 						}
 					}
 				}
-			}
+			};
+
+			const FMovieSceneContext SweepContext(FMovieSceneEvaluationRange(FFrameTime(3), FFrameTime(0), FrameRate, false));
+			const FMovieSceneContext ReverseContext(FMovieSceneEvaluationRange(FFrameTime(0), FFrameTime(3), FrameRate, false));
+			const TArray<int32> ForwardKeys = bHasYOnlyKey ? TArray<int32>{ 1, 2, 3 } : TArray<int32>{ 1, 3 };
+			const TArray<int32> ReverseKeys = bHasYOnlyKey ? TArray<int32>{ 2, 1, 0 } : TArray<int32>{ 1, 0 };
+			CheckSweep(SweepContext, ForwardKeys, 3, 100);
+			CheckSweep(ReverseContext, ReverseKeys, 0, 100);
+			CheckSweep(ReverseContext, ReverseKeys, 0, 0);
 
 			TArray<FLiveLinkFrameDataStruct> BoundaryFrames;
-			Template.GetLiveLinkFrameArray(FFrameTime(2), FFrameTime(1), FFrameTime(2), BoundaryFrames, FFrameRate(30, 1));
-			if (TestEqual(TEXT("Sweep excludes lower and includes upper boundary"), BoundaryFrames.Num(), 1))
+			const TRange<FFrameNumber> ClippedRange(FFrameNumber(1), FFrameNumber(2));
+			Template.GetLiveLinkFrameArray(SweepContext, ClippedRange, BoundaryFrames);
+			if (TestEqual(TEXT("Clipped sweep includes lower and excludes upper boundary"), BoundaryFrames.Num(), 1))
 			{
-				TestEqual(TEXT("Upper boundary sample"), BoundaryFrames[0].GetBaseData()->PropertyValues[1], 2.0f);
+				TestEqual(TEXT("Lower boundary sample"), BoundaryFrames[0].GetBaseData()->PropertyValues[1], 1.0f);
 			}
-			auto CheckSingleSample = [&](FFrameTime Lower, FFrameTime Upper)
+			auto CheckSingleSample = [this, &Template](const FMovieSceneContext& Context, const TRange<FFrameNumber>& SweptRange)
 			{
 				TArray<FLiveLinkFrameDataStruct> Frames;
-				Template.GetLiveLinkFrameArray(FFrameTime(3), Lower, Upper, Frames, FFrameRate(30, 1));
+				Template.GetLiveLinkFrameArray(Context, SweptRange, Frames);
 				if (TestEqual(TEXT("Single-sample fallback remains available"), Frames.Num(), 1))
 				{
 					TestEqual(TEXT("Fallback samples current time"), Frames[0].GetBaseData()->PropertyValues[1], 3.0f);
 				}
 			};
-			CheckSingleSample(FFrameTime(3), FFrameTime(3));
-			CheckSingleSample(FFrameTime(5), FFrameTime(6));
+			const FMovieSceneContext PointContext(FMovieSceneEvaluationRange(FFrameTime(3), FrameRate));
+			CheckSingleSample(PointContext, TRange<FFrameNumber>::Empty());
+			CheckSingleSample(SweepContext, TRange<FFrameNumber>(FFrameNumber(5), FFrameNumber(6)));
 			{
 				FScopedInterpolationSetting ForceInterpolation(1);
-				CheckSingleSample(FFrameTime(0), FFrameTime(3));
+				CheckSingleSample(SweepContext, SweepContext.GetFrameNumberRange());
 			}
 			FApp::InvalidateCurrentFrameTime();
-			CheckSingleSample(FFrameTime(0), FFrameTime(3));
+			CheckSingleSample(SweepContext, SweepContext.GetFrameNumberRange());
 		};
 
 		FTestTemplate Template(*Section, *Track);

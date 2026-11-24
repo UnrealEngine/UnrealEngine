@@ -2,6 +2,7 @@
 
 #include "MovieScene/MovieSceneLiveLinkSectionTemplate.h"
 
+#include "Algo/BinarySearch.h"
 #include "Algo/Unique.h"
 #include "Channels/MovieSceneBoolChannel.h"
 #include "LiveLinkCustomVersion.h"
@@ -28,21 +29,6 @@ static TAutoConsoleVariable<int32> CVarSequencerAlwaysSendInterpolatedLiveLink(
 	TEXT("If nonzero we always interpolate when sending out live link data, if 0 we may send out frames at a higher rate than engine tick, if the data is dense."),
 	ECVF_Default);
 
-
-//Converts time's in our movie scene frame rate to times in the time code frame rate, based upon where our frame time is and where the timecode frame time is.
-static FQualifiedFrameTime ConvertFrameTimeToTimeCodeTime(const FFrameTime& FrameTime, const FFrameRate& FrameRate, const FFrameTime& FrameTimeEqualToTimecodeFrameTime, const FQualifiedFrameTime& TimecodeTime)
-{
-	FFrameTime DiffFrameTime = FrameTime - FrameTimeEqualToTimecodeFrameTime;
-	DiffFrameTime = FFrameRate::TransformTime(DiffFrameTime, FrameRate, TimecodeTime.Rate);
-	return FQualifiedFrameTime(TimecodeTime.Time + DiffFrameTime, TimecodeTime.Rate);
-}
-
-static FLiveLinkWorldTime ConvertFrameTimeToLiveLinkWorldTime(const FFrameTime& FrameTime, const FFrameRate& FrameRate, const FFrameTime& FrameTimeEqualToWorldFrameTime, const FLiveLinkWorldTime& LiveLinkWorldTime)
-{
-	FFrameTime DiffFrameTime = FrameTime - FrameTimeEqualToWorldFrameTime;
-	double DiffSeconds = FrameRate.AsSeconds(DiffFrameTime);
-	return FLiveLinkWorldTime(DiffSeconds + LiveLinkWorldTime.GetOffsettedTime(), 0.0);
-}
 
 struct FMovieSceneLiveLinkSectionTemplatePersistentData : IPersistentEvaluationData
 {
@@ -164,8 +150,9 @@ bool FMovieSceneLiveLinkSectionTemplate::Serialize(FArchive& Ar)
 	return true;
 }
 
-bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime& FrameTime, const FFrameTime& LowerBound, const FFrameTime& UpperBound, TArray<FLiveLinkFrameDataStruct>&  LiveLinkFrameDataArray, const FFrameRate& FrameRate) const
+bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FMovieSceneContext& Context, const TRange<FFrameNumber>& SweptRange, TArray<FLiveLinkFrameDataStruct>& LiveLinkFrameDataArray) const
 {
+	const FFrameTime FrameTime = Context.GetTime();
 	//See if we have a valid time code time. 
 	//If so we may can possible send raw data if not asked to only send interpolated.
 	TOptional<FQualifiedFrameTime> TimeCodeFrameTime = FApp::GetCurrentFrameTime();
@@ -173,13 +160,11 @@ bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime&
 	//Send interpolated if told to or no valid timecode synced.
 	const bool bAlwaysSendInterpolated = CVarSequencerAlwaysSendInterpolatedLiveLink->GetInt() == 0 ? false : true;
 
-	bool bSendSingleSample = bAlwaysSendInterpolated || !TimeCodeFrameTime.IsSet() || LowerBound == UpperBound;
+	bool bSendSingleSample = bAlwaysSendInterpolated || !TimeCodeFrameTime.IsSet() || SweptRange.IsEmpty();
 	FLiveLinkWorldTime WorldTime = FLiveLinkWorldTime(); //this calls FPlatform::Seconds()
 
 	if (!bSendSingleSample)
 	{
-		const FFrameTime FrameRangeEnd = LowerBound > UpperBound ? LowerBound : UpperBound;
-		const FFrameTime FrameRangeStart = LowerBound > UpperBound ? UpperBound : LowerBound;
 		TArrayView<const FFrameNumber> Times;
 		if (bMustDoInterpolation)
 		{
@@ -190,19 +175,42 @@ bool FMovieSceneLiveLinkSectionTemplate::GetLiveLinkFrameArray(const FFrameTime&
 			GetFirstTimeArray(Times);
 		}
 
-		// Preserve every retained sample in (begin, end], even when independent
-		// reduction means channels need evaluation at that time rather than indexing.
-		bSendSingleSample = true;
-		for (int32 Index = Algo::UpperBound(Times, FrameRangeStart.FrameNumber);
-			Index < Times.Num() && Times[Index] <= FrameRangeEnd; ++Index)
+		const TRangeBound<FFrameNumber> LowerBound = SweptRange.GetLowerBound();
+		const TRangeBound<FFrameNumber> UpperBound = SweptRange.GetUpperBound();
+		int32 StartIndex = 0;
+		int32 EndIndex = Times.Num();
+		if (LowerBound.IsClosed())
 		{
-			bSendSingleSample = false;
-			const FLiveLinkWorldTime LiveLinkWorldTime = ConvertFrameTimeToLiveLinkWorldTime(Times[Index], FrameRate, FrameTime, WorldTime);
-			const FQualifiedFrameTime TimecodeTime = ConvertFrameTimeToTimeCodeTime(Times[Index], FrameRate, FrameTime, TimeCodeFrameTime.GetValue());
+			StartIndex = LowerBound.IsInclusive()
+				? Algo::LowerBound(Times, LowerBound.GetValue())
+				: Algo::UpperBound(Times, LowerBound.GetValue());
+		}
+		if (UpperBound.IsClosed())
+		{
+			EndIndex = UpperBound.IsInclusive()
+				? Algo::UpperBound(Times, UpperBound.GetValue())
+				: Algo::LowerBound(Times, UpperBound.GetValue());
+		}
+
+		const bool bBackwards = Context.GetDirection() == EPlayDirection::Backwards;
+		const FFrameRate FrameRate = Context.GetFrameRate();
+		const FQualifiedFrameTime& CurrentTimecode = TimeCodeFrameTime.GetValue();
+		bSendSingleSample = StartIndex >= EndIndex;
+		for (int32 SampleIndex = 0; SampleIndex < EndIndex - StartIndex; ++SampleIndex)
+		{
+			const int32 Index = bBackwards ? EndIndex - 1 - SampleIndex : StartIndex + SampleIndex;
+			const FFrameTime KeyTime(Times[Index]);
+			// Live Link's clocks advance even when sequence time runs backwards.
+			const FFrameTime PlaybackOffset = bBackwards ? FrameTime - KeyTime : KeyTime - FrameTime;
+			const FLiveLinkWorldTime LiveLinkWorldTime(WorldTime.GetOffsettedTime() + FrameRate.AsSeconds(PlaybackOffset), 0.0);
+			const FFrameTime TimecodeOffset = FFrameRate::TransformTime(PlaybackOffset, FrameRate, CurrentTimecode.Rate);
+			// Live Link rejects negative scene times. Keep samples that straddle timecode zero.
+			const FFrameTime SampleTimecode = FMath::Max(FFrameTime(0), CurrentTimecode.Time + TimecodeOffset);
+			const FQualifiedFrameTime TimecodeTime(SampleTimecode, CurrentTimecode.Rate);
 			FLiveLinkFrameDataStruct NewFrameStruct(SubjectPreset.Role.GetDefaultObject()->GetFrameDataStruct());
 			if (bMustDoInterpolation)
 			{
-				FillFrameInterpolated(Times[Index], LiveLinkWorldTime, TimecodeTime, NewFrameStruct);
+				FillFrameInterpolated(KeyTime, LiveLinkWorldTime, TimecodeTime, NewFrameStruct);
 			}
 			else
 			{
@@ -264,7 +272,7 @@ void FMovieSceneLiveLinkSectionTemplate::EvaluateSwept(const FMovieSceneEvaluati
 	if (bIsSectionUsable && Data && Data->LiveLinkSource.IsValid() && Data->LiveLinkSource->IsSourceStillValid() && SubjectPreset.Role)
 	{
 		TArray<FLiveLinkFrameDataStruct>  LiveLinkFrameDataArray;
-		GetLiveLinkFrameArray(Context.GetTime(), SweptRange.GetLowerBoundValue(), SweptRange.GetUpperBoundValue(), LiveLinkFrameDataArray, Context.GetFrameRate());
+		GetLiveLinkFrameArray(Context, SweptRange, LiveLinkFrameDataArray);
 
 		Data->LiveLinkSource->PublishLiveLinkFrameData(LiveLinkFrameDataArray);
 	}
@@ -276,8 +284,7 @@ void FMovieSceneLiveLinkSectionTemplate::Evaluate(const FMovieSceneEvaluationOpe
 	if (bIsSectionUsable && Data && Data->LiveLinkSource.IsValid() && Data->LiveLinkSource->IsSourceStillValid() && SubjectPreset.Role)
 	{
 		TArray<FLiveLinkFrameDataStruct>  LiveLinkFrameDataArray;
-		FFrameTime FrameTime = Context.GetTime();
-		GetLiveLinkFrameArray(FrameTime, FrameTime, FrameTime, LiveLinkFrameDataArray, Context.GetFrameRate());
+		GetLiveLinkFrameArray(Context, TRange<FFrameNumber>::Empty(), LiveLinkFrameDataArray);
 
 		Data->LiveLinkSource->PublishLiveLinkFrameData(LiveLinkFrameDataArray);
 	}
