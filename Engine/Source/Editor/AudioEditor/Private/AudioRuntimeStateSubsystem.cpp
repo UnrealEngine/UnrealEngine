@@ -17,9 +17,12 @@
 #include "Math/UnrealMathUtility.h"
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
+#include "Sound/SoundBase.h"
+#include "Sound/SoundCue.h"
 #include "Sound/SoundEffectSubmix.h"
 #include "Sound/SoundMix.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundWave.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AudioRuntimeStateSubsystem)
 
@@ -94,6 +97,29 @@ namespace UE::Audio::AudioRuntimeStateSubsystem::Private
 		}
 
 		return FindDebugger(FunctionName);
+	}
+
+	void SetSoloOrMute(
+		const TCHAR* FunctionName,
+		const UObject* Asset,
+		const TCHAR* ParamName,
+		void (::Audio::FAudioDebugger::*Setter)(FName, bool),
+		bool bOn)
+	{
+		if (::Audio::FAudioDebugger* Debugger = FindDebugger(FunctionName, Asset, ParamName))
+		{
+			(Debugger->*Setter)(Asset->GetFName(), bOn);
+		}
+	}
+
+	bool IsExplicitlySoloedOrMuted(
+		const TCHAR* FunctionName,
+		const UObject* Asset,
+		const TCHAR* ParamName,
+		bool (::Audio::FAudioDebugger::*Getter)(FName) const)
+	{
+		const ::Audio::FAudioDebugger* Debugger = FindDebugger(FunctionName, Asset, ParamName);
+		return Debugger && (Debugger->*Getter)(Asset->GetFName());
 	}
 #else
 	void RaiseCompiledOut(const TCHAR* FunctionName)
@@ -445,6 +471,98 @@ bool UAudioRuntimeStateSubsystem::IsSubmixMuted(USoundSubmixBase* Submix) const
 	return Debugger && Debugger->IsSubmixExplicitlyMuted(Submix->GetFName());
 #else
 	RaiseCompiledOut(TEXT("IsSubmixMuted"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundWaveSolo(USoundWave* SoundWave, bool bSolo)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	SetSoloOrMute(TEXT("SetSoundWaveSolo"), SoundWave, TEXT("SoundWave"), &::Audio::FAudioDebugger::SetSoloSoundWave, bSolo);
+#else
+	RaiseCompiledOut(TEXT("SetSoundWaveSolo"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundWaveMute(USoundWave* SoundWave, bool bMute)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	SetSoloOrMute(TEXT("SetSoundWaveMute"), SoundWave, TEXT("SoundWave"), &::Audio::FAudioDebugger::SetMuteSoundWave, bMute);
+#else
+	RaiseCompiledOut(TEXT("SetSoundWaveMute"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundWaveSoloed(USoundWave* SoundWave) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	return IsExplicitlySoloedOrMuted(TEXT("IsSoundWaveSoloed"), SoundWave, TEXT("SoundWave"), &::Audio::FAudioDebugger::IsSoundWaveExplicitlySoloed);
+#else
+	RaiseCompiledOut(TEXT("IsSoundWaveSoloed"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundWaveMuted(USoundWave* SoundWave) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	return IsExplicitlySoloedOrMuted(TEXT("IsSoundWaveMuted"), SoundWave, TEXT("SoundWave"), &::Audio::FAudioDebugger::IsSoundWaveExplicitlyMuted);
+#else
+	RaiseCompiledOut(TEXT("IsSoundWaveMuted"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundCueSolo(USoundCue* SoundCue, bool bSolo)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	SetSoloOrMute(TEXT("SetSoundCueSolo"), SoundCue, TEXT("SoundCue"), &::Audio::FAudioDebugger::SetSoloSoundCue, bSolo);
+#else
+	RaiseCompiledOut(TEXT("SetSoundCueSolo"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+void UAudioRuntimeStateSubsystem::SetSoundCueMute(USoundCue* SoundCue, bool bMute)
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	SetSoloOrMute(TEXT("SetSoundCueMute"), SoundCue, TEXT("SoundCue"), &::Audio::FAudioDebugger::SetMuteSoundCue, bMute);
+#else
+	RaiseCompiledOut(TEXT("SetSoundCueMute"));
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundCueSoloed(USoundCue* SoundCue) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	return IsExplicitlySoloedOrMuted(TEXT("IsSoundCueSoloed"), SoundCue, TEXT("SoundCue"), &::Audio::FAudioDebugger::IsSoundCueExplicitlySoloed);
+#else
+	RaiseCompiledOut(TEXT("IsSoundCueSoloed"));
+	return false;
+#endif // ENABLE_AUDIO_DEBUG
+}
+
+bool UAudioRuntimeStateSubsystem::IsSoundCueMuted(USoundCue* SoundCue) const
+{
+	using namespace UE::Audio::AudioRuntimeStateSubsystem::Private;
+
+#if ENABLE_AUDIO_DEBUG
+	return IsExplicitlySoloedOrMuted(TEXT("IsSoundCueMuted"), SoundCue, TEXT("SoundCue"), &::Audio::FAudioDebugger::IsSoundCueExplicitlyMuted);
+#else
+	RaiseCompiledOut(TEXT("IsSoundCueMuted"));
 	return false;
 #endif // ENABLE_AUDIO_DEBUG
 }

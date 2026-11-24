@@ -22,6 +22,7 @@
 #include "Factories/AudioBusFactory.h"
 #include "Factories/ReverbEffectFactory.h"
 #include "Factories/SoundClassFactory.h"
+#include "Factories/SoundCueFactoryNew.h"
 #include "Factories/SoundMixFactory.h"
 #include "Factories/SoundSubmixEffectFactory.h"
 #include "Factories/SoundSubmixFactory.h"
@@ -36,8 +37,11 @@
 #include "Sound/AudioVolume.h"
 #include "Sound/ReverbEffect.h"
 #include "Sound/SoundClass.h"
+#include "Sound/SoundCue.h"
 #include "Sound/SoundMix.h"
 #include "Sound/SoundSubmix.h"
+#include "Sound/SoundWave.h"
+#include "Sound/SoundWaveProcedural.h"
 #include "SubmixEffects/AudioMixerSubmixEffectReverb.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -216,6 +220,18 @@ BEGIN_DEFINE_SPEC(
 			return;
 		}
 		Debugger->QuerySoloMuteSubmix(Submix->GetName(), bOutIsSoloed, bOutIsMuted, Reason);
+	}
+
+	void QuerySoundWave(const USoundWave* SoundWave, bool& bOutIsSoloed, bool& bOutIsMuted)
+	{
+		FString Reason;
+		bOutIsSoloed = false;
+		bOutIsMuted = false;
+		if (!TestFalse(TEXT("Audio thread running"), IsAudioThreadRunning()))
+		{
+			return;
+		}
+		Debugger->QuerySoloMuteSoundWave(SoundWave->GetName(), bOutIsSoloed, bOutIsMuted, Reason);
 	}
 #endif // ENABLE_AUDIO_DEBUG
 	TArray<TStrongObjectPtr<UObject>> TransientObjects;
@@ -1076,6 +1092,118 @@ void FAudioRuntimeStateSubsystemSpec::Define()
 
 			ExpectRaise([this, Submix]() { Subsystem->SetSubmixSolo(Submix, true); }, TEXT("is not accessible"));
 			TestFalse(TEXT("Is soloed"), Debugger->IsSubmixExplicitlySoloed(Submix->GetFName()));
+		});
+	});
+
+	Describe(TEXT("SoundWaveAndCueSoloAndMute"), [this]()
+	{
+		It(TEXT("solos a sound wave and mutes the others"), [this]()
+		{
+			USoundWave* Soloed = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			USoundWave* Other = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			ExpectNoRaise([this, Soloed]() { Subsystem->SetSoundWaveSolo(Soloed, true); });
+			TestTrue(TEXT("Is soloed"), Subsystem->IsSoundWaveSoloed(Soloed));
+			TestFalse(TEXT("Other is soloed"), Subsystem->IsSoundWaveSoloed(Other));
+			TestFalse(TEXT("Other is muted"), Subsystem->IsSoundWaveMuted(Other));
+
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySoundWave(Soloed, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback solos the wave"), bIsSoloed);
+			QuerySoundWave(Other, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes other waves"), bIsMuted);
+
+			ExpectNoRaise([this, Soloed]() { Subsystem->SetSoundWaveSolo(Soloed, false); });
+			TestFalse(TEXT("Is soloed after unsolo"), Subsystem->IsSoundWaveSoloed(Soloed));
+			QuerySoundWave(Other, bIsSoloed, bIsMuted);
+			TestFalse(TEXT("Playback mutes other waves after unsolo"), bIsMuted);
+		});
+
+		It(TEXT("mutes and unmutes a sound wave"), [this]()
+		{
+			USoundWave* SoundWave = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			ExpectNoRaise([this, SoundWave]() { Subsystem->SetSoundWaveMute(SoundWave, true); });
+			TestTrue(TEXT("Is muted"), Subsystem->IsSoundWaveMuted(SoundWave));
+
+			bool bIsSoloed = false;
+			bool bIsMuted = false;
+			QuerySoundWave(SoundWave, bIsSoloed, bIsMuted);
+			TestTrue(TEXT("Playback mutes the wave"), bIsMuted);
+
+			ExpectNoRaise([this, SoundWave]() { Subsystem->SetSoundWaveMute(SoundWave, false); });
+			TestFalse(TEXT("Is muted after unmute"), Subsystem->IsSoundWaveMuted(SoundWave));
+			QuerySoundWave(SoundWave, bIsSoloed, bIsMuted);
+			TestFalse(TEXT("Playback mutes the wave after unmute"), bIsMuted);
+		});
+
+		It(TEXT("solos and mutes a sound cue"), [this]()
+		{
+			USoundCue* Soloed = NewUniquelyNamed<USoundCue>(TEXT("Cue"));
+			USoundCue* Muted = NewUniquelyNamed<USoundCue>(TEXT("Cue"));
+			ExpectNoRaise([this, Soloed]() { Subsystem->SetSoundCueSolo(Soloed, true); });
+			ExpectNoRaise([this, Muted]() { Subsystem->SetSoundCueMute(Muted, true); });
+			TestTrue(TEXT("Is soloed"), Subsystem->IsSoundCueSoloed(Soloed));
+			TestTrue(TEXT("Is muted"), Subsystem->IsSoundCueMuted(Muted));
+			TestFalse(TEXT("Soloed cue is muted"), Subsystem->IsSoundCueMuted(Soloed));
+			if (TestFalse(TEXT("Audio thread running"), IsAudioThreadRunning()))
+			{
+				TestTrue(TEXT("Playback solos the cue"), Debugger->IsSoloSoundCue(Soloed->GetFName()));
+			}
+
+			ExpectNoRaise([this, Soloed]() { Subsystem->SetSoundCueSolo(Soloed, false); });
+			ExpectNoRaise([this, Muted]() { Subsystem->SetSoundCueMute(Muted, false); });
+			TestFalse(TEXT("Is soloed after unsolo"), Subsystem->IsSoundCueSoloed(Soloed));
+			TestFalse(TEXT("Is muted after unmute"), Subsystem->IsSoundCueMuted(Muted));
+			TestFalse(TEXT("Any solo or mute active"), Debugger->IsMuteOrSoloActive());
+		});
+
+		It(TEXT("reports a solo or mute set from the editor"), [this]()
+		{
+			USoundWave* SoundWave = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			USoundCue* SoundCue = NewUniquelyNamed<USoundCue>(TEXT("Cue"));
+			Debugger->ToggleSoloSoundWave(SoundWave->GetFName());
+			Debugger->ToggleMuteSoundCue(SoundCue->GetFName());
+
+			TestTrue(TEXT("Wave is soloed"), Subsystem->IsSoundWaveSoloed(SoundWave));
+			TestTrue(TEXT("Cue is muted"), Subsystem->IsSoundCueMuted(SoundCue));
+		});
+
+		It(TEXT("clears wave and cue solos and mutes"), [this]()
+		{
+			USoundWave* SoloedWave = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			USoundWave* MutedWave = NewUniquelyNamed<USoundWave>(TEXT("Wave"));
+			USoundCue* SoloedCue = NewUniquelyNamed<USoundCue>(TEXT("Cue"));
+			USoundCue* MutedCue = NewUniquelyNamed<USoundCue>(TEXT("Cue"));
+			Subsystem->SetSoundWaveSolo(SoloedWave, true);
+			Subsystem->SetSoundWaveMute(MutedWave, true);
+			Subsystem->SetSoundCueSolo(SoloedCue, true);
+			Subsystem->SetSoundCueMute(MutedCue, true);
+			ExpectNoRaise([this]() { Subsystem->ClearSoloAndMute(); });
+
+			TestFalse(TEXT("Wave is soloed"), Subsystem->IsSoundWaveSoloed(SoloedWave));
+			TestFalse(TEXT("Wave is muted"), Subsystem->IsSoundWaveMuted(MutedWave));
+			TestFalse(TEXT("Cue is soloed"), Subsystem->IsSoundCueSoloed(SoloedCue));
+			TestFalse(TEXT("Cue is muted"), Subsystem->IsSoundCueMuted(MutedCue));
+			TestFalse(TEXT("Any solo or mute active"), Debugger->IsMuteOrSoloActive());
+		});
+
+		It(TEXT("rejects a null sound wave or cue"), [this]()
+		{
+			ExpectRaise([this]() { Subsystem->SetSoundWaveSolo(nullptr, true); }, TEXT("SetSoundWaveSolo: SoundWave must not be None"));
+			ExpectRaise([this]() { Subsystem->SetSoundCueMute(nullptr, true); }, TEXT("SetSoundCueMute: SoundCue must not be None"));
+			ExpectRaise([this]() { Subsystem->IsSoundWaveMuted(nullptr); }, TEXT("IsSoundWaveMuted: SoundWave must not be None"));
+			ExpectRaise([this]() { Subsystem->IsSoundCueSoloed(nullptr); }, TEXT("IsSoundCueSoloed: SoundCue must not be None"));
+		});
+
+		It(TEXT("rejects a sound cue the user cannot see"), [this]()
+		{
+			USoundCue* SoundCue = NewAsset<USoundCue, USoundCueFactoryNew>(TEXT("Cue"));
+			DenyAssetFolder([this, SoundCue]()
+			{
+				ExpectRaise([this, SoundCue]() { Subsystem->SetSoundCueSolo(SoundCue, true); }, TEXT("is not accessible"));
+				ExpectRaise([this, SoundCue]() { Subsystem->IsSoundCueMuted(SoundCue); }, TEXT("is not accessible"));
+			});
+			TestFalse(TEXT("Is soloed"), Subsystem->IsSoundCueSoloed(SoundCue));
 		});
 	});
 #endif // ENABLE_AUDIO_DEBUG
