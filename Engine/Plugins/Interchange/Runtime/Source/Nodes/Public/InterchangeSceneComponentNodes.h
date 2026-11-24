@@ -79,6 +79,7 @@ public:
 	 */
 	UE_API virtual FString GetTypeName() const override;
 
+	/** Each call rewrites all of the stored instance transforms, so prefer AddInstanceTransforms when adding many instances. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | Instanced")
 	UE_API void AddInstanceTransform(const FTransform& InstanceTransform);
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component | Instanced")
@@ -96,7 +97,11 @@ public:
 	UE_API bool SetCustomInstancedAssetUid(const FString& AttributeValue);
 
 private:
-	//Instanced StaticMesh Component's Instances.
+	//Instanced StaticMesh Component's Instances, stored as a single array attribute (one attribute per instance is very slow and
+	//memory hungry for components with millions of instances).
+	const UE::Interchange::FAttributeKey Macro_CustomInstanceTransformArrayKey = UE::Interchange::FAttributeKey(TEXT("InstanceTransformArray"));
+
+	//Old storage with one attribute per instance. Only read from, for nodes that were saved before InstanceTransformArray existed.
 	UE::Interchange::TArrayAttributeHelper<FTransform> InstanceTransforms;
 
 	//To track/connect StaticMesh.

@@ -174,7 +174,10 @@ void UInterchangeDatasmithPipeline::ExecutePipeline(UInterchangeBaseNodeContaine
 		const FString PackageSubPath = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
 
 #if WITH_EDITORONLY_DATA
-		LevelPipeline->SceneImportFactoryNode->SetCustomSubPath(PackageSubPath);
+		if (LevelPipeline->SceneImportFactoryNode)
+		{
+			LevelPipeline->SceneImportFactoryNode->SetCustomSubPath(PackageSubPath);
+		}
 #endif
 
 		// Textures

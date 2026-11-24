@@ -52,6 +52,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene")
 	EInterchangeSceneHierarchyType SceneHierarchyType = EInterchangeSceneHierarchyType::CreateLevelActors;
 
+	/*
+	 * If enabled, creates a scene import asset that keeps track of everything the import created, which is needed to reimport the level.
+	 * It stores a copy of all of the data used to create the assets and actors, so for very large scenes it can take a long time to create and use a lot of memory.
+	 * Only used when importing, as reimporting a level always updates its scene import asset.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (ReimportRestrict = "true"))
+	bool bCreateSceneImportAsset = true;
+
 	/* If enabled, deletes actors that were not part of the translation when reimporting into a level. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Reimport Actors"))
 	bool bDeleteMissingActors = false;
@@ -71,6 +79,14 @@ public:
 	/* If enabled, HierarchicalInstancedStaticMeshComponents will be generated on import instead of InstancedStaticMeshComponents. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Component properties", DisplayName = "Use Hierarchical ISM Components"))
 	bool bUseHierarchicalISMComponents = false;
+
+	/*
+	 * If enabled, the InstancedStaticMeshComponents generated on import will have collision, otherwise they will have no collision.
+	 * Every instance of a component with collision gets its own physics body, which can take a very long time and a lot of memory to create
+	 * for components with millions of instances.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (SubCategory = "Component properties", DisplayName = "Enable ISM Component Collision"))
+	bool bEnableISMComponentCollision = true;
 
 	/* If enabled, place a Level Sequence actor in the level for each Level Sequence built from the scene's animation. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scene", meta = (DisplayName = "Create Level Sequence Actors"))

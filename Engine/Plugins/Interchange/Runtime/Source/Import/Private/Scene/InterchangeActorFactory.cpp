@@ -101,6 +101,10 @@ namespace UE::Interchange::Private
 		const UInterchangeBaseNodeContainer* NodeContainer;
 		TMap<FString, uint64> NameUniquenessTracker;
 
+		// Components we only register after the actor's root component has its final mobility, as static components can't be
+		// attached to a movable parent (and we temporarily make the root component movable while processing the components)
+		TArray<USceneComponent*> DeferredRegistrationComponents;
+
 		FComponentProcessHelper() = delete;
 		FComponentProcessHelper(AActor* InOwner, const UInterchangeBaseNodeContainer* InNodeContainer)
 			: Owner(InOwner)
@@ -108,7 +112,7 @@ namespace UE::Interchange::Private
 		{
 		}
 
-		USceneComponent* CreateSceneComponent(UClass* ComponentClass, USceneComponent* ParentComponent, const FString& DisplayName)
+		USceneComponent* CreateSceneComponent(UClass* ComponentClass, USceneComponent* ParentComponent, const FString& DisplayName, bool bRegister = true)
 		{
 			FString UniqueDisplayName = DisplayName;
 			if (NameUniquenessTracker.Contains(UniqueDisplayName))
@@ -122,7 +126,10 @@ namespace UE::Interchange::Private
 
 			USceneComponent* SceneComponent = NewObject<USceneComponent>(Owner, ComponentClass, *UniqueDisplayName);
 			SceneComponent->SetupAttachment(ParentComponent);
-			SceneComponent->RegisterComponent();
+			if (bRegister)
+			{
+				SceneComponent->RegisterComponent();
+			}
 			Owner->AddInstanceComponent(SceneComponent);
 			return SceneComponent;
 		};
@@ -136,19 +143,17 @@ namespace UE::Interchange::Private
 					UClass* ComponentClass = SceneComponentFactoryNode->GetObjectClass();
 					FString Name = SceneComponentFactoryNode->GetDisplayLabel();
 
-					USceneComponent* CreatedSceneComponent = CreateSceneComponent(ComponentClass, ParentComponent, Name);
+					// We only register instanced static mesh components once they're fully set up (see DeferredRegistrationComponents), as otherwise
+					// every change we make to them (setting the mesh, the mobility, etc.) recreates the render and physics state of all of their instances
+					const UInterchangeInstancedStaticMeshComponentFactoryNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentFactoryNode>(SceneComponentFactoryNode);
+					const bool bRegister = ISMComponentNode == nullptr;
 
-					if (const UInterchangeInstancedStaticMeshComponentFactoryNode* ISMComponentNode = Cast<const UInterchangeInstancedStaticMeshComponentFactoryNode >(NodeContainer->GetNode(ComponentUid)))
+					USceneComponent* CreatedSceneComponent = CreateSceneComponent(ComponentClass, ParentComponent, Name, bRegister);
+
+					if (ISMComponentNode)
 					{
 						if (UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(CreatedSceneComponent))
 						{
-							TArray<FTransform> InstanceTransforms;
-							ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
-							for (const FTransform& InstanceTransform : InstanceTransforms)
-							{
-								ISMComponent->AddInstance(InstanceTransform);
-							}
-
 							FString AssetInstanceUid;
 							ISMComponentNode->GetCustomInstancedAssetUid(AssetInstanceUid);
 
@@ -161,6 +166,22 @@ namespace UE::Interchange::Private
 									ISMComponent->SetStaticMesh(StaticMesh);
 								}
 							}
+
+							// Disabling the collision before registering means no physics bodies get created for the instances at all
+							bool bCollisionEnabled = true;
+							if (ISMComponentNode->GetCollisionEnabled(bCollisionEnabled) && !bCollisionEnabled)
+							{
+								ISMComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+							}
+
+							TArray<FTransform> InstanceTransforms;
+							ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
+
+							// The navigation data is updated when registering the component instead
+							const bool bShouldReturnIndices = false;
+							const bool bWorldSpace = false;
+							const bool bUpdateNavigation = false;
+							ISMComponent->AddInstances(InstanceTransforms, bShouldReturnIndices, bWorldSpace, bUpdateNavigation);
 						}
 					}
 					else if (const UInterchangeGroomComponentFactoryNode* GroomComponentFactoryNode = Cast<const UInterchangeGroomComponentFactoryNode>(SceneComponentFactoryNode))
@@ -216,6 +237,11 @@ namespace UE::Interchange::Private
 							CreatedSceneComponent->SetVisibility(bComponentVisibility);
 						}
 
+						if (!CreatedSceneComponent->IsRegistered())
+						{
+							DeferredRegistrationComponents.Add(CreatedSceneComponent);
+						}
+
 						TArray<FString> ChildrenComponentUids;
 						SceneComponentFactoryNode->GetComponentUids(ChildrenComponentUids);
 
@@ -267,6 +293,11 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 				if (CachedMobility != EComponentMobility::Type::Movable)
 				{
 					RootComponent->SetMobility(CachedMobility);
+				}
+
+				for (USceneComponent* Component : ComponentProcessHelper.DeferredRegistrationComponents)
+				{
+					Component->RegisterComponent();
 				}
 			}
 		}

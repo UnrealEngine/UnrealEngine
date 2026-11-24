@@ -7024,6 +7024,17 @@ void UsdUtils::HashGeomMeshPrim(const UE::FUsdStage& Stage, const FString& PrimP
 	InOutHashState.Update((uint8*)&NumGeomSubsets, sizeof(NumGeomSubsets));
 }
 
+namespace UE::UsdGeomMeshConversion::Private
+{
+	// Returns whether the instance at InstanceIndex was masked out via the 'inactiveIds' metadata or the 'invisibleIds' attribute, given
+	// the Mask from UsdGeomPointInstancer::ComputeMaskAtTime(). That mask is empty when no instance is masked out, and like Hydra we keep
+	// any instance it doesn't have a value for
+	bool IsInstanceMaskedOut(const std::vector<bool>& Mask, int32 InstanceIndex)
+	{
+		return static_cast<size_t>(InstanceIndex) < Mask.size() && !Mask[InstanceIndex];
+	}
+}	 // namespace UE::UsdGeomMeshConversion::Private
+
 bool UsdUtils::GetPointInstancerTransforms(
 	const FUsdStageInfo& StageInfo,
 	const pxr::UsdGeomPointInstancer& PointInstancer,
@@ -7045,11 +7056,20 @@ bool UsdUtils::GetPointInstancerTransforms(
 
 	pxr::VtMatrix4dArray UsdInstanceTransforms;
 
-	// We don't want the prototype root prim's transforms to be included in these, as they'll already be baked into the meshes themselves
-	if (!PointInstancer.ComputeInstanceTransformsAtTime(&UsdInstanceTransforms, EvalTime, EvalTime, pxr::UsdGeomPointInstancer::ExcludeProtoXform))
+	// We don't want the prototype root prim's transforms to be included in these, as they'll already be baked into the meshes themselves.
+	// We skip the masked out instances ourselves, as removing them from the transforms would make them not line up with UsdProtoIndices
+	if (!PointInstancer.ComputeInstanceTransformsAtTime(
+			&UsdInstanceTransforms,
+			EvalTime,
+			EvalTime,
+			pxr::UsdGeomPointInstancer::ExcludeProtoXform,
+			pxr::UsdGeomPointInstancer::IgnoreMask
+		))
 	{
 		return false;
 	}
+
+	const std::vector<bool> Mask = PointInstancer.ComputeMaskAtTime(EvalTime);
 
 	int32 Index = 0;
 
@@ -7069,7 +7089,7 @@ bool UsdUtils::GetPointInstancerTransforms(
 				break;
 			}
 
-			if (UsdProtoIndices[Index] == ProtoIndex)
+			if (UsdProtoIndices[Index] == ProtoIndex && !UsdGeomMeshImpl::IsInstanceMaskedOut(Mask, Index))
 			{
 				OutInstanceTransforms.Add(UsdToUnreal::ConvertMatrix(StageInfo, UsdMatrix));
 			}
@@ -7083,6 +7103,8 @@ bool UsdUtils::GetPointInstancerTransforms(
 
 void UsdUtils::GetPointInstancerInstancesData(const pxr::UsdPrim& Prim, FUsdPointInstancerInstancesData& InstancesData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetPointInstancerInstancesData);
+
 	FScopedUsdAllocs Allocs;
 
 	pxr::UsdGeomPointInstancer PointInstancer(Prim);
@@ -7097,17 +7119,66 @@ void UsdUtils::GetPointInstancerInstancesData(const pxr::UsdPrim& Prim, FUsdPoin
 		return;
 	}
 
-	UE::FUsdStage Stage(Prim.GetStage());
 	const FUsdStageInfo StageInfo(Prim.GetStage());
+	const pxr::UsdTimeCode EvalTime = UsdUtils::GetEarliestTimeCode();
 
-	InstancesData.Prototypes.SetNum(PrototypePaths.size());
+	const pxr::VtArray<int> UsdProtoIndices = UsdUtils::GetUsdValue<pxr::VtArray<int>>(PointInstancer.GetProtoIndicesAttr(), EvalTime);
 
-	for (int32 PrototypeIndex = 0; PrototypeIndex < PrototypePaths.size(); ++PrototypeIndex)
+	// We compute the transforms of all instances only once and then split them by prototype, as computing them can take a while
+	// for point instancers with millions of instances.
+	// We don't want the prototype root prims' own transforms to be included in these, as the callers apply those separately.
+	// We skip the masked out instances ourselves, as removing them from the transforms would make them not line up with UsdProtoIndices
+	pxr::VtMatrix4dArray UsdInstanceTransforms;
+	if (!PointInstancer.ComputeInstanceTransformsAtTime(
+			&UsdInstanceTransforms,
+			EvalTime,
+			EvalTime,
+			pxr::UsdGeomPointInstancer::ExcludeProtoXform,
+			pxr::UsdGeomPointInstancer::IgnoreMask
+		))
 	{
-		const pxr::SdfPath& PrototypePath = PrototypePaths[PrototypeIndex];
-		InstancesData.Prototypes[PrototypeIndex].PathString = UsdToUnreal::ConvertPath(PrototypePath);
+		UsdInstanceTransforms.clear();
+	}
 
-		UsdUtils::GetPointInstancerTransforms(StageInfo, PointInstancer, PrototypeIndex, UsdUtils::GetEarliestTimeCode(), InstancesData.Prototypes[PrototypeIndex].InstanceTransforms);
+	const std::vector<bool> Mask = PointInstancer.ComputeMaskAtTime(EvalTime);
+
+	int32 NumInstances = FMath::Min(static_cast<int32>(UsdInstanceTransforms.size()), static_cast<int32>(UsdProtoIndices.size()));
+	if (GMaxInstancesPerPointInstancer >= 0)
+	{
+		NumInstances = FMath::Min(NumInstances, GMaxInstancesPerPointInstancer);
+	}
+
+	{
+		FScopedUnrealAllocs UnrealAllocs;
+
+		InstancesData.Prototypes.SetNum(PrototypePaths.size());
+
+		TArray<int32> NumPrototypeInstances;
+		NumPrototypeInstances.SetNumZeroed(InstancesData.Prototypes.Num());
+		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+		{
+			const int32 PrototypeIndex = UsdProtoIndices[InstanceIndex];
+			if (NumPrototypeInstances.IsValidIndex(PrototypeIndex) && !UsdGeomMeshImpl::IsInstanceMaskedOut(Mask, InstanceIndex))
+			{
+				++NumPrototypeInstances[PrototypeIndex];
+			}
+		}
+
+		for (int32 PrototypeIndex = 0; PrototypeIndex < InstancesData.Prototypes.Num(); ++PrototypeIndex)
+		{
+			FUsdPointInstancerInstancesData::FUsdPrototypeInstances& Prototype = InstancesData.Prototypes[PrototypeIndex];
+			Prototype.PathString = UsdToUnreal::ConvertPath(PrototypePaths[PrototypeIndex]);
+			Prototype.InstanceTransforms.Reset(NumPrototypeInstances[PrototypeIndex]);
+		}
+
+		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+		{
+			const int32 PrototypeIndex = UsdProtoIndices[InstanceIndex];
+			if (InstancesData.Prototypes.IsValidIndex(PrototypeIndex) && !UsdGeomMeshImpl::IsInstanceMaskedOut(Mask, InstanceIndex))
+			{
+				InstancesData.Prototypes[PrototypeIndex].InstanceTransforms.Add(UsdToUnreal::ConvertMatrix(StageInfo, UsdInstanceTransforms[InstanceIndex]));
+			}
+		}
 	}
 }
 

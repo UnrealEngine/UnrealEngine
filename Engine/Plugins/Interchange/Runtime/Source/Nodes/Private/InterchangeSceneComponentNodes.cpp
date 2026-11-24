@@ -127,18 +127,46 @@ UInterchangeInstancedStaticMeshComponentNode::UInterchangeInstancedStaticMeshCom
 }
 void UInterchangeInstancedStaticMeshComponentNode::AddInstanceTransform(const FTransform& InstanceTransform)
 {
-	InstanceTransforms.AddItem(InstanceTransform);
+	const TArray<FTransform> NewInstanceTransforms = {InstanceTransform};
+	AddInstanceTransforms(NewInstanceTransforms);
 }
 void UInterchangeInstancedStaticMeshComponentNode::AddInstanceTransforms(const TArray<FTransform>& InInstanceTransforms)
 {
-	for (const FTransform& InstanceTransform : InInstanceTransforms)
+	if (InInstanceTransforms.IsEmpty())
 	{
-		InstanceTransforms.AddItem(InstanceTransform);
+		return;
+	}
+
+	const FString OperationName = GetTypeName() + TEXT(".AddInstanceTransforms");
+
+	TArray<FTransform> AllInstanceTransforms;
+	if (InterchangePrivateNodeBase::GetCustomAttribute(*Attributes, Macro_CustomInstanceTransformArrayKey, OperationName, AllInstanceTransforms))
+	{
+		AllInstanceTransforms.Append(InInstanceTransforms);
+		InterchangePrivateNodeBase::SetCustomAttribute(*Attributes, Macro_CustomInstanceTransformArrayKey, OperationName, AllInstanceTransforms);
+	}
+	else
+	{
+		// Nothing to append to yet, so store the new transforms directly instead of making a temporary copy of a potentially huge array
+		InterchangePrivateNodeBase::SetCustomAttribute(*Attributes, Macro_CustomInstanceTransformArrayKey, OperationName, InInstanceTransforms);
 	}
 }
 void UInterchangeInstancedStaticMeshComponentNode::GetInstanceTransforms(TArray<FTransform>& OutInstanceTransforms) const
 {
 	InstanceTransforms.GetItems(OutInstanceTransforms);
+
+	TArray<FTransform> ArrayInstanceTransforms;
+	if (InterchangePrivateNodeBase::GetCustomAttribute(*Attributes, Macro_CustomInstanceTransformArrayKey, GetTypeName() + TEXT(".GetInstanceTransforms"), ArrayInstanceTransforms))
+	{
+		if (OutInstanceTransforms.IsEmpty())
+		{
+			OutInstanceTransforms = MoveTemp(ArrayInstanceTransforms);
+		}
+		else
+		{
+			OutInstanceTransforms.Append(ArrayInstanceTransforms);
+		}
+	}
 }
 
 bool UInterchangeInstancedStaticMeshComponentNode::GetCustomInstancedAssetUid(FString& AttributeValue) const

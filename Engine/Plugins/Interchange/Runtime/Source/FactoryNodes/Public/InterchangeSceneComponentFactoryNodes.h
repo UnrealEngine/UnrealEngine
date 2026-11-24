@@ -64,6 +64,7 @@ public:
 
 	UE_API virtual UClass* GetObjectClass() const override;
 
+	/** Each call rewrites all of the stored instance transforms, so prefer AddInstanceTransforms when adding many instances. */
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | ComponentFactory | Instanced")
 	UE_API void AddInstanceTransform(const FTransform& InstanceTransform);
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | ComponentFactory | Instanced")
@@ -87,8 +88,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | ComponentFactory | Instanced")
 	UE_API bool SetCustomHierarchicalISM(const bool& AttributeValue);
 
+	/** Get whether the component should have collision. Return false if the Attribute was not set previously. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | ComponentFactory | Instanced")
+	UE_API bool GetCollisionEnabled(bool& AttributeValue) const;
+
+	/** Set whether the component should have collision. Every instance of a component with collision gets its own physics body. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | ComponentFactory | Instanced")
+	UE_API bool SetCollisionEnabled(const bool& AttributeValue);
+
 private:
-	//Instanced StaticMesh Component's Instances.
+	//Instanced StaticMesh Component's Instances, stored as a single array attribute (one attribute per instance is very slow and
+	//memory hungry for components with millions of instances).
+	const UE::Interchange::FAttributeKey Macro_CustomInstanceTransformArrayKey = UE::Interchange::FAttributeKey(TEXT("InstanceTransformArray"));
+
+	//Old storage with one attribute per instance. Only read from, for nodes that were saved before InstanceTransformArray existed.
 	UE::Interchange::TArrayAttributeHelper<FTransform> InstanceTransforms;
 
 	//To track/connect StaticMesh.
@@ -96,6 +109,9 @@ private:
 
 	//To track if it should be Hierarchical ISM
 	const UE::Interchange::FAttributeKey Macro_CustomHierarchicalISMKey = UE::Interchange::FAttributeKey(TEXT("Hierarchical"));
+
+	//To track if it should have collision
+	const UE::Interchange::FAttributeKey Macro_CustomCollisionEnabledKey = UE::Interchange::FAttributeKey(TEXT("CollisionEnabled"));
 };
 
 #undef UE_API

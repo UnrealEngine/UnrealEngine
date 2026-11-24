@@ -39,9 +39,18 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 		UInterchangeSceneNode* ParentSceneNode;
 		const FString ParentSceneNodeUid;
 
+		struct FComponentInfo
+		{
+			UInterchangeInstancedStaticMeshComponentNode* Node = nullptr;
+
+			// We collect these during the whole traversal and only add them to the node at the end, as every AddInstanceTransforms call
+			// has to rewrite the node's entire array of instance transforms
+			TArray<FTransform> InstanceTransforms;
+		};
+
 		// While we could lookup from the NodeContainer,
 		// we are implementing a LookUp table specifically for ISMComponentNodes for speed:
-		TMap<FString, UInterchangeInstancedStaticMeshComponentNode*> UidToComponentNode;
+		TMap<FString, FComponentInfo> UidToComponentInfo;
 
 		FISMComponentTraversalHelper(UInterchangeUsdContext& InUsdContext, FHandlerAccumulatedInfo& InAccumulatedInfo, UInterchangeSceneNode* InParentSceneNode)
 			: UsdContext(InUsdContext)
@@ -70,14 +79,14 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 			return nullptr;
 		}
 
-		UInterchangeInstancedStaticMeshComponentNode* CreateSceneComponent(const FString& MeshUid, UE::FUsdPrim Prim)
+		// The returned pointer is only valid until the next call, as adding a component can reallocate UidToComponentInfo
+		FComponentInfo* CreateSceneComponent(const FString& MeshUid, UE::FUsdPrim Prim)
 		{
 			FString UniqueId = MakeNodeUid(ComponentPrefix + TEXT("\\") + ParentSceneNodeUid + TEXT("\\") + MeshUid);
 
-			UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = UidToComponentNode.FindRef(UniqueId);
-			if (ISMComponentNode)
+			if (FComponentInfo* ComponentInfo = UidToComponentInfo.Find(UniqueId))
 			{
-				return ISMComponentNode;
+				return ComponentInfo;
 			}
 
 			UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
@@ -92,16 +101,52 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				return nullptr;
 			}
 
-			ISMComponentNode = NewObject<UInterchangeInstancedStaticMeshComponentNode>(NodeContainer);
+			UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = NewObject<UInterchangeInstancedStaticMeshComponentNode>(NodeContainer);
 			FString DisplayLabel = MeshNodeOrLODContainer->GetDisplayLabel();
 
 			NodeContainer->SetupNode(ISMComponentNode, UniqueId, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentSceneNode->GetUniqueID());
 			ParentSceneNode->AddComponentUid(ISMComponentNode->GetUniqueID());
+			ISMComponentNode->SetCustomInstancedAssetUid(MeshUid);
 
-			UidToComponentNode.Add(UniqueId, ISMComponentNode);
 			AccumulatedInfo.PrimSceneNodes.Add(ISMComponentNode);
 
-			return ISMComponentNode;
+			FComponentInfo& ComponentInfo = UidToComponentInfo.Add(UniqueId);
+			ComponentInfo.Node = ISMComponentNode;
+			return &ComponentInfo;
+		}
+
+		// A component collects the instances of every prototype and nesting level that use its mesh into a single array, which can't
+		// hold more than MAX_int32 of them
+		static bool CanAddInstances(const FComponentInfo& ComponentInfo, int64 NumNewInstances, const UE::FUsdPrim& Prim)
+		{
+			const int64 NumInstances = ComponentInfo.InstanceTransforms.Num() + NumNewInstances;
+			if (NumInstances <= MAX_int32)
+			{
+				return true;
+			}
+
+			USD_LOG_USERWARNING(FText::Format(
+				LOCTEXT("TooManyComponentInstances", "Skipping {0} instances of prim '{1}', as its component would then have {2} instances, which is more than the maximum of {3}"),
+				NumNewInstances,
+				FText::FromString(Prim.GetPrimPath().GetString()),
+				NumInstances,
+				MAX_int32
+			));
+			return false;
+		}
+
+		void AddCollectedInstanceTransforms()
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AddCollectedInstanceTransforms)
+
+			for (TPair<FString, FComponentInfo>& UidAndComponentInfo : UidToComponentInfo)
+			{
+				FComponentInfo& ComponentInfo = UidAndComponentInfo.Value;
+				ComponentInfo.Node->AddInstanceTransforms(ComponentInfo.InstanceTransforms);
+
+				// The node has its own copy now, so release ours right away instead of keeping all of them alive until we're done
+				ComponentInfo.InstanceTransforms.Empty();
+			}
 		}
 
 		// TODO: Extract this code, as the Imageable handler also does 90% the exact same thing
@@ -248,10 +293,11 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 			return LODContainerUid;
 		}
 
+		// ParentGlobalTransforms has a transform for every instance of the subtree starting at Prim, so that we only need to traverse it once
 		void TraverseNestedPointInstancerHierarchy(
 			const UE::FUsdPrim& Prim,
 			FTraversalInfo Info,
-			const FTransform& ParentGlobalTransform
+			const TArray<FTransform>& ParentGlobalTransforms
 		)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(TraverseNestedPointInstancerHierarchy)
@@ -264,11 +310,24 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 
 			Info.UpdateWithCurrentPrim(Prim);
 
-			FTransform CurrentGlobalTransform = xFormTransform * ParentGlobalTransform;
+			// Prims inside prototypes often don't have a transform of their own, and in that case we can keep using the parent
+			// transforms instead of copying all of them again for each level of the subtree
+			const bool bHasTransform = !xFormTransform.Equals(FTransform::Identity, 0.0);
+			TArray<FTransform> ComposedGlobalTransforms;
+			if (bHasTransform)
+			{
+				ComposedGlobalTransforms.Reserve(ParentGlobalTransforms.Num());
+				for (const FTransform& ParentGlobalTransform : ParentGlobalTransforms)
+				{
+					const FTransform CurrentGlobalTransform = xFormTransform * ParentGlobalTransform;
+					ComposedGlobalTransforms.Add(CurrentGlobalTransform);
+				}
+			}
+			const TArray<FTransform>& CurrentGlobalTransforms = bHasTransform ? ComposedGlobalTransforms : ParentGlobalTransforms;
 
 			if (Prim.IsA(TEXT("PointInstancer")))
 			{
-				TraversePointInstancerHierarchy(Prim, Info, CurrentGlobalTransform);
+				TraversePointInstancerHierarchy(Prim, Info, CurrentGlobalTransforms);
 			}
 			// TODO: LodSubtreeAPI support?
 			else if (Info.bIsLODVariantContainer)
@@ -278,16 +337,15 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 
 				if (Info.bVisible)
 				{
-					UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(LODContainerUid, Prim);
-					if (!ISMComponentNode)
+					FComponentInfo* ComponentInfo = CreateSceneComponent(LODContainerUid, Prim);
+					if (!ComponentInfo)
 					{
 						return;
 					}
 
-					ISMComponentNode->AddInstanceTransform(CurrentGlobalTransform);
-					if (LODContainerUid.Len())
+					if (CanAddInstances(*ComponentInfo, CurrentGlobalTransforms.Num(), Prim))
 					{
-						ISMComponentNode->SetCustomInstancedAssetUid(LODContainerUid);
+						ComponentInfo->InstanceTransforms.Append(CurrentGlobalTransforms);
 					}
 				}
 
@@ -301,12 +359,12 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 							TArray<FUsdPrim> ActiveVariantChildren = Child.GetChildren();
 							for (const FUsdPrim& ActiveVariantChild : ActiveVariantChildren)
 							{
-								TraverseNestedPointInstancerHierarchy(ActiveVariantChild, Info, CurrentGlobalTransform);
+								TraverseNestedPointInstancerHierarchy(ActiveVariantChild, Info, CurrentGlobalTransforms);
 							}
 						}
 						else
 						{
-							TraverseNestedPointInstancerHierarchy(Child, Info, CurrentGlobalTransform);
+							TraverseNestedPointInstancerHierarchy(Child, Info, CurrentGlobalTransforms);
 						}
 					}
 				}
@@ -323,14 +381,13 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 						const FString& MeshUid = MeshNode->GetUniqueID();
 
 						//This could be a basic StaticMesh, but currently we only have support for InstancedStaticMeshes. (within the context of Components)
-						UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = Cast<UInterchangeInstancedStaticMeshComponentNode>(CreateSceneComponent(MeshUid, Prim));
-						if (!ISMComponentNode)
+						FComponentInfo* ComponentInfo = CreateSceneComponent(MeshUid, Prim);
+						if (!ComponentInfo || !CanAddInstances(*ComponentInfo, CurrentGlobalTransforms.Num(), Prim))
 						{
 							return;
 						}
 
-						ISMComponentNode->AddInstanceTransform(CurrentGlobalTransform);
-						ISMComponentNode->SetCustomInstancedAssetUid(MeshUid);
+						ComponentInfo->InstanceTransforms.Append(CurrentGlobalTransforms);
 					}
 				}
 			}
@@ -339,7 +396,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 				TArray<FUsdPrim> Children = Prim.GetChildren();
 				for (const FUsdPrim& Child : Children)
 				{
-					TraverseNestedPointInstancerHierarchy(Child, Info, CurrentGlobalTransform);
+					TraverseNestedPointInstancerHierarchy(Child, Info, CurrentGlobalTransforms);
 				}
 			}
 		}
@@ -347,7 +404,7 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 		void TraversePointInstancerHierarchy(
 			const UE::FUsdPrim& Prim,
 			FTraversalInfo Info,
-			const FTransform& ParentGlobalTransform
+			const TArray<FTransform>& ParentGlobalTransforms
 		)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(TraversePointInstancerHierarchy)
@@ -374,6 +431,21 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 					continue;
 				}
 
+				// The prototype's instances within every instance of this point instancer all go into a single array, which can't
+				// hold more than MAX_int32 of them
+				const int64 NumInstances = static_cast<int64>(ParentGlobalTransforms.Num()) * PrototypeInstanceTransforms.Num();
+				if (NumInstances > MAX_int32)
+				{
+					USD_LOG_USERWARNING(FText::Format(
+						LOCTEXT("TooManyInstances", "Skipping prototype '{0}' of point instancer prim '{1}', as it would have {2} instances, which is more than the maximum of {3}"),
+						FText::FromString(PrototypePathString),
+						FText::FromString(Prim.GetPrimPath().GetString()),
+						NumInstances,
+						MAX_int32
+					));
+					continue;
+				}
+
 				FTraversalInfo PrototypePrimInfo = Info;
 				PrototypePrimInfo.UpdateWithCurrentPrim(PrototypePrim);
 
@@ -388,32 +460,40 @@ namespace UE::GeomPointInstancerSchemaHandler::Private
 							bool bResetTransformStack = false;
 							UsdToUnreal::ConvertXformable(PrototypePrim.GetStage(), UE::FUsdTyped(PrototypePrim), xFormTransform, UsdUtils::GetEarliestTimeCode(), &bResetTransformStack);
 
-							for (FTransform& Transform : PrototypeInstanceTransforms)
-							{
-								Transform = xFormTransform * Transform * ParentGlobalTransform;
-							}
-
 							const FString& MeshUid = MeshNode->GetUniqueID();
 
-							UInterchangeInstancedStaticMeshComponentNode* ISMComponentNode = CreateSceneComponent(MeshUid, PrototypePrim);
-							if (!ISMComponentNode)
+							FComponentInfo* ComponentInfo = CreateSceneComponent(MeshUid, PrototypePrim);
+							if (!ComponentInfo || !CanAddInstances(*ComponentInfo, NumInstances, PrototypePrim))
 							{
 								continue;
 							}
 
-							ISMComponentNode->AddInstanceTransforms(PrototypeInstanceTransforms);
-							ISMComponentNode->SetCustomInstancedAssetUid(MeshUid);
+							for (const FTransform& ParentGlobalTransform : ParentGlobalTransforms)
+							{
+								for (const FTransform& Transform : PrototypeInstanceTransforms)
+								{
+									const FTransform InstanceTransform = xFormTransform * Transform * ParentGlobalTransform;
+									ComponentInfo->InstanceTransforms.Add(InstanceTransform);
+								}
+							}
 						}
 					}
 				}
-				else
+				else if (PrototypeInstanceTransforms.Num() > 0)
 				{
-					for (int32 InstanceCounter = 0; InstanceCounter < PrototypeInstanceTransforms.Num(); ++InstanceCounter)
+					// Traverse the prototype subtree only once, for all of its instances within every instance of this point instancer
+					TArray<FTransform> CurrentGlobalTransforms;
+					CurrentGlobalTransforms.Reserve(static_cast<int32>(NumInstances));
+					for (const FTransform& ParentGlobalTransform : ParentGlobalTransforms)
 					{
-						FTransform CurrentGlobalTransform = PrototypeInstanceTransforms[InstanceCounter] * ParentGlobalTransform;
-
-						TraverseNestedPointInstancerHierarchy(PrototypePrim, PrototypePrimInfo, CurrentGlobalTransform);
+						for (const FTransform& Transform : PrototypeInstanceTransforms)
+						{
+							const FTransform CurrentGlobalTransform = Transform * ParentGlobalTransform;
+							CurrentGlobalTransforms.Add(CurrentGlobalTransform);
+						}
 					}
+
+					TraverseNestedPointInstancerHierarchy(PrototypePrim, PrototypePrimInfo, CurrentGlobalTransforms);
 				}
 			}
 		}
@@ -500,8 +580,12 @@ namespace UE::Interchange::USD
 			UsdContext.HandledPrimInfo.FindOrAdd(ChildPrim.GetPrimPath());
 		}
 
+		// The components are attached to the point instancer's own scene node
+		const TArray<FTransform> ParentGlobalTransforms = {FTransform::Identity};
+
 		FISMComponentTraversalHelper ISMComponentTraversalHelper{UsdContext, AccumulatedInfo, SceneNode};
-		ISMComponentTraversalHelper.TraversePointInstancerHierarchy(Prim, TraversalInfo, FTransform());
+		ISMComponentTraversalHelper.TraversePointInstancerHierarchy(Prim, TraversalInfo, ParentGlobalTransforms);
+		ISMComponentTraversalHelper.AddCollectedInstanceTransforms();
 		return true;
 	}
 }	 // namespace UE::Interchange::USD

@@ -56,6 +56,12 @@ namespace UE::Interchange
 
 			for (const FString& DependencyUid : FactoryDependencies)
 			{
+				// Nodes can be reached through multiple dependency paths, but we only need to duplicate them (and their dependencies) once
+				if (DestinationContainer->IsNodeUidValid(DependencyUid))
+				{
+					continue;
+				}
+
 				if (UInterchangeFactoryBaseNode* FactoryNode = Cast<UInterchangeFactoryBaseNode>(SourceContainer->GetFactoryNode(DependencyUid)))
 				{
 					FObjectDuplicationParameters DupParam(FactoryNode, DestinationContainer);

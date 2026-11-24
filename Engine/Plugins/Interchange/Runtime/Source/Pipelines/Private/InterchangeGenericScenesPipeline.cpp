@@ -306,6 +306,12 @@ void UInterchangeGenericLevelPipeline::ExecutePipeline(UInterchangeBaseNodeConta
 		{
 			this->SceneImportFactoryNode->AddFactoryDependencyUid(FactoryNodeUID);
 		}
+
+		// If we don't want the asset we still create its factory node, as pipelines deriving from this one may use it, but disable it so that the asset isn't created
+		if (!bCreateSceneImportAsset && !bIsReimportContext)
+		{
+			SceneImportFactoryNode->SetEnabled(false);
+		}
 	}
 #endif
 
@@ -714,6 +720,7 @@ void UInterchangeGenericLevelPipeline::CreateComponentFactoryNode(const UInterch
 		ISMComponentNode->GetInstanceTransforms(InstanceTransforms);
 		ISMComponentFactoryNode->AddInstanceTransforms(InstanceTransforms);
 		ISMComponentFactoryNode->SetCustomHierarchicalISM(bUseHierarchicalISMComponents);
+		ISMComponentFactoryNode->SetCollisionEnabled(bEnableISMComponentCollision);
 
 		SceneComponentFactoryNode = ISMComponentFactoryNode;
 	}
