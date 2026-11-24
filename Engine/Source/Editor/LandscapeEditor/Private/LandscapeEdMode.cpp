@@ -677,6 +677,14 @@ void FEdModeLandscape::Enter()
 		Toolkit = MakeShareable(new FLandscapeToolKit);
 		Toolkit->Init(Owner->GetToolkitHost());
 		Toolkit->SetCurrentPalette(CurrentToolMode->ToolModeName);
+
+		// Bind the tool switching shortcuts on the toolkit's command list, so that they are processed by the level editor (see SLevelEditor::OnKeyDown) when the viewport doesn't have
+		//  the focus. Being standard slate command bindings, they will not be processed when the focused widget consumes the key (e.g. while editing a text box in the landscape panel) :
+		const FLandscapeEditorCommands& LandscapeActions = FLandscapeEditorCommands::Get();
+		TSharedRef<FUICommandList> ToolkitCommandList = GetUICommandList();
+		ToolkitCommandList->MapAction(LandscapeActions.ExitCurrentTool, FUIAction(FExecuteAction::CreateRaw(this, &FEdModeLandscape::SetCurrentTool, UE::Landscape::Editor::Private::Tool::NoTool, FName(NAME_None)), FCanExecuteAction::CreateRaw(this, &FEdModeLandscape::CanExitCurrentTool)));
+		ToolkitCommandList->MapAction(LandscapeActions.PreviousTool, FUIAction(FExecuteAction::CreateRaw(this, &FEdModeLandscape::ActivateNeighboringTool, ENeighborToolDirection::Previous), FCanExecuteAction::CreateRaw(this, &FEdModeLandscape::CanChangeTool), EUIActionRepeatMode::RepeatEnabled));
+		ToolkitCommandList->MapAction(LandscapeActions.NextTool, FUIAction(FExecuteAction::CreateRaw(this, &FEdModeLandscape::ActivateNeighboringTool, ENeighborToolDirection::Next), FCanExecuteAction::CreateRaw(this, &FEdModeLandscape::CanChangeTool), EUIActionRepeatMode::RepeatEnabled));
 	}
 
 	// Force real-time viewports.  We'll back up the current viewport state so we can restore it when the
@@ -2026,34 +2034,44 @@ bool FEdModeLandscape::InputKey(FEditorViewportClient* ViewportClient, FViewport
 		}
 	}
 
-	auto EndCurrentActiveTool = [&]()
+	// Returns true if a tool was effectively ended :
+	auto EndCurrentActiveTool = [&]() -> bool
 		{
 			if (CurrentTool && CurrentTool->IsToolActive() && ToolActiveViewport)
 			{
 				CurrentTool->EndTool(ViewportClient);
 				Viewport->CaptureMouse(false);
 				ToolActiveViewport = nullptr;
+				return true;
 			}
+			return false;
 		};
 
 	// Handle keybinds that can end the current tool first
-	//  Note : this is handled here so that we can end the current tool if any, but also in FEdModeLandscape::FInputProcessor::HandleKeyDownEvent, 
-	//  so that we can use that shortcut outside the viewport as well
+	//  Note : this is handled here so that we can end the current tool if any, but the same shortcuts are also bound on the mode toolkit's command list
+	//  (see FEdModeLandscape::Enter), so that they can be used outside the viewport as well
 	if (Event == IE_Pressed)
 	{
 		// Escape stops the current tool if any. 
 		if (Key == EKeys::Escape)
 		{
-			EndCurrentActiveTool();
+			if (!EndCurrentActiveTool())
+			{
+				// If we didn't effectively deactivate a tool (in which case the Escape key simply interrupted the tool), then we want to switch to NoTool mode : 
+				if (!IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool))
+				{
+					SetCurrentTool(UE::Landscape::Editor::Private::Tool::NoTool);
+					// Return true to avoid the input key to trickle down to the viewport, which could result in deselecting the currently selected actor
+					return true;
+				}
+			}
 
 			// Return false if the escape key is pressed while already in NoTool mode : this allows the input key to trickle down and be handled by viewport selection,
 			//  usually resulting in deselecting the currently selected actor :
 			return !IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool);
 		}
 
-		// Prev/Next tool. 
-		//  Note : this is handled here so that we can end the current tool if any, but also in FEdModeLandscape::FInputProcessor::HandleKeyDownEvent, 
-		//  so that we can use that shortcut outside the viewport as well
+		// Prev/Next tool.
 		if ((Key == EKeys::Comma) || (Key == EKeys::Period))
 		{
 			EndCurrentActiveTool();
@@ -2367,6 +2385,17 @@ void FEdModeLandscape::ActivateNeighboringTool(FEdModeLandscape::ENeighborToolDi
 	{
 		SetCurrentTool(GetFirstEffectiveValidTool());
 	}
+}
+
+bool FEdModeLandscape::CanChangeTool() const
+{
+	// When a tool is being used, it's assumed that the viewport-specific code will process its inputs (see FEdModeLandscape::InputKey) :
+	return (CurrentTool == nullptr) || !CurrentTool->IsToolActive();
+}
+
+bool FEdModeLandscape::CanExitCurrentTool() const
+{
+	return CanChangeTool() && !IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool);
 }
 
 FName FEdModeLandscape::GetFirstEffectiveValidTool() const
@@ -4675,37 +4704,6 @@ void FEdModeLandscape::FInputProcessor::StopTrackingInput()
 
 bool FEdModeLandscape::FInputProcessor::HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent)
 {
-	FEdModeLandscape* LandscapeEditMode = (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
-	if (LandscapeEditMode == nullptr)
-	{
-		return false;
-	}
-
-	const FKey Key = InKeyEvent.GetKey();
-
-	// Handle some special keys here, those that we want to process even outside the viewport. Only do this when no tool is currently active. When a tool is active, it's assumed that
-	//  the viewport-specific code will process its inputs. Therefore, the same keys are also processed in FEdModeLandscape::InputKey, for the case where a tool is active
-	if ((LandscapeEditMode->CurrentTool == nullptr) || !LandscapeEditMode->CurrentTool->IsToolActive())
-	{
-		// Handle the Escape pressed event in order to exit the current tool
-		if (Key == EKeys::Escape)
-		{
-			if (!LandscapeEditMode->IsToolActive(UE::Landscape::Editor::Private::Tool::NoTool))
-			{
-				LandscapeEditMode->SetCurrentTool(UE::Landscape::Editor::Private::Tool::NoTool);
-				return true;
-			}
-		}
-
-		// Handle the switch to next/previous tool 
-		if ((Key == EKeys::Comma) || (Key == EKeys::Period))
-		{
-			const ENeighborToolDirection Direction = (Key == EKeys::Comma) ? ENeighborToolDirection::Previous : ENeighborToolDirection::Next;
-			LandscapeEditMode->ActivateNeighboringTool(Direction);
-			return true;
-		}
-	}
-
 	bIsShiftDown = SlateApp.GetModifierKeys().IsShiftDown();
 	bIsCtrlDown = SlateApp.GetModifierKeys().IsControlDown();
 	// return false, as we don't want to disturb the input handling, we just want to track whether the modifier keys are pressed at the application level
