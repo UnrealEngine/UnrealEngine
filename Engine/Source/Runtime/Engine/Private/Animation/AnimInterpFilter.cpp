@@ -337,6 +337,7 @@ float FFIRFilterTimeBased::CalculateFilteredOutput()
 			SumInputs += Coefficient * FilterData[I].Input;
 		}
 	}
-	return SumCoefficient > 0.f ? SumInputs/SumCoefficient : 0.f;
+	// With no weighted input (Ease In/Out gives a new sample zero weight) the newest input is the output
+	return SumCoefficient > 0.f ? SumInputs/SumCoefficient : FilterData[CurrentStackIndex].Input;
 }
 
