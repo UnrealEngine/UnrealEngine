@@ -4,6 +4,7 @@
 
 #include "AssetToolsModule.h"
 #include "Audio/ActorSoundParameterInterface.h"
+#include "BlueprintDslTestFixture.h"
 #include "BlueprintEditorLibrary/BlueprintGraphEditor.h"
 #include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 #include "BlueprintEditorLibrary/BlueprintReferences.h"
@@ -38,6 +39,8 @@
 #include "HAL/FileManager.h"
 #include "IAssetTools.h"
 #include "Interfaces/NetworkPredictionInterface.h"
+#include "Internationalization/TextLocalizationManager.h"
+#include "Internationalization/TextLocalizationResource.h"
 #include "K2Node.h"
 #include "K2Node_AddDelegate.h"
 #include "K2Node_CallFunction.h"
@@ -61,6 +64,7 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Model.h"
 #include "ObjectTools.h"
 #include "Templates/UniquePtr.h"
@@ -467,6 +471,8 @@ void FBlueprintToolsetSpec::Define()
 
 		It(TEXT("raises with compile errors on failure"), [this]()
 		{
+			// The checks read the compiler's English message text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
 			// A graph with an unconnected required pin (Cast node with no target) reliably fails.
@@ -495,6 +501,8 @@ void FBlueprintToolsetSpec::Define()
 	{
 		It(TEXT("ReportsNonNodeErrorsAndWarnings"), [this]()
 		{
+			// The checked messages are the compiler's English text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			// A member variable fails a function library's compile with an error attached to the Blueprint, not to a node.
 			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 			UBlueprint* Broken = Cast<UBlueprint>(AssetTools.CreateAsset(FTestAssetSandbox::UniqueName(TEXT("BPFL_BlueprintToolsetTest_NonNodeError")),
@@ -590,6 +598,8 @@ void FBlueprintToolsetSpec::Define()
 
 		It(TEXT("KeepsAMessageWhoseFirstWordStartsWithItsSeverity"), [this]()
 		{
+			// The checked messages are the compiler's English text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			// A custom event named like a parent Blueprint's function fails with "<event name> name conflicts with a '<class>' function".
 			UBlueprint* Parent = CreateActorBlueprint(TEXT("SeverityWordParent"));
 			if (!TestNotNull(TEXT("the parent's function"), UBlueprintToolset::AddFunctionGraph(Parent, TEXT("ErrorHandler"), {})))
@@ -2316,6 +2326,8 @@ void FBlueprintToolsetSpec::Define()
 
 		It(TEXT("connecting exec to data raises, blaming exec/data and listing only the requested side"), [this]()
 		{
+			// The blame is the schema's English message text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			UBlueprint* Blueprint = CreateActorBlueprint();
 			UEdGraph* Graph = EventGraph(Blueprint);
 			UEdGraphNode* PrintNode = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint(200, 200));
@@ -5690,6 +5702,46 @@ void FBlueprintToolsetSpec::Define()
 				const FString Error = CaptureError([Blueprint, Flags]() { UBlueprintToolset::SetVariableFlags(Blueprint, TEXT("Mask"), Flags); });
 				TestTrue(FString::Printf(TEXT("%s... names the limit (got: %s)"), *EnumName.Left(30), *Error.Left(300)), Error.Contains(NameLimit));
 			}
+		});
+	});
+
+	// -------------------------------------------------------------------------
+	// Type ids in a localized editor
+	// -------------------------------------------------------------------------
+
+	// Pin type ids are built from source text, so they are the same in every editor language.
+	// The case injects a translation and restores the current language's text after.
+	Describe(TEXT("Locale"), [this]()
+	{
+		const auto SetTranslation = [](const TCHAR* Namespace, const TCHAR* Key, const FString& Source, const FString& Translation)
+		{
+			FTextLocalizationResource Resource;
+			Resource.AddEntry(Namespace, Key, Source, Translation, /*InPriority=*/0);
+			FTextLocalizationManager::Get().UpdateFromLocalizationResource(Resource);
+		};
+
+		It(TEXT("keeps pin type ids English while the exec category is localized"), [this, SetTranslation]()
+		{
+			UBlueprint* Blueprint = CreateActorBlueprint(TEXT("LocaleExec"));
+			UEdGraph* Graph = EventGraph(Blueprint);
+			UEdGraphNode* Print = UBlueprintToolset::CreateNode(Graph, TEXT("KismetSystemLibrary.PrintString"), FIntPoint::ZeroValue);
+			if (!TestNotNull(TEXT("PrintString created"), Print))
+			{
+				return;
+			}
+			const FString Source = TEXT("Exec");
+			const FText Exec = FText::AsLocalizable_Advanced(TEXT("KismetSchema"), TEXT("Exec"), *Source);
+			const FString Previous = Exec.ToString();
+			SetTranslation(TEXT("KismetSchema"), TEXT("Exec"), Source, TEXT("LOCTEST Exec"));
+			ON_SCOPE_EXIT { SetTranslation(TEXT("KismetSchema"), TEXT("Exec"), Source, Previous); };
+			TestTrue(TEXT("the injected translation resolves"),
+				Exec.ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
+			bool bHasExec = false;
+			for (const FBlueprintPinInfo& Pin : NodeInfo(Print).InputPins)
+			{
+				bHasExec |= Pin.TypeId.Equals(TEXT("Exec"), ESearchCase::CaseSensitive);
+			}
+			TestTrue(TEXT("the exec pin type id stays English"), bHasExec);
 		});
 	});
 }

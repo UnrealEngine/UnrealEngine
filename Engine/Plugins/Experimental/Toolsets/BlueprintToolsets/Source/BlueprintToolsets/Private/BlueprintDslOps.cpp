@@ -157,6 +157,20 @@ namespace UE::GraphDsl::BlueprintDsl
 			return UE::BlueprintReferences::PinTypeToText(Pin->PinType);
 		}
 
+		/** The pin's name as the dialect spells it. A dynamic cast names its result pin "As" plus
+		 *  the target class's translated display name (AsPawn is spelled in Hangul in a Korean editor), so
+		 *  the dialect rebuilds that name from the source display name instead. Pins are found by
+		 *  index, so the spelling never has to match the engine's pin name. */
+		FString DslPinName(const UEdGraphPin* Pin)
+		{
+			const UK2Node_DynamicCast* CastNode = Cast<UK2Node_DynamicCast>(Pin->GetOwningNodeUnchecked());
+			if (CastNode && CastNode->TargetType && Pin == CastNode->GetCastResultPin())
+			{
+				return UEdGraphSchema_K2::PN_CastedValuePrefix + CastNode->TargetType->GetDisplayNameText().BuildSourceString();
+			}
+			return Pin->PinName.ToString();
+		}
+
 		// Convert the engine pin type into the dialect's structural type facts.
 		FBpPinFacts PinFactsFor(const FEdGraphPinType& Type, bool bAutoCreateRefTerm)
 		{
@@ -1142,7 +1156,7 @@ namespace UE::GraphDsl::BlueprintDsl
 			{
 				UEdGraphPin* Pin = Pins[Index];
 				FBlueprintDslPinInfo PinInfo;
-				PinInfo.Name = Pin->PinName.ToString();
+				PinInfo.Name = DslPinName(Pin);
 				PinInfo.TypeId = PinTypeDisplay(Pin);
 				PinInfo.Facts = PinFactsFor(Pin->PinType, UEdGraphSchema_K2::IsAutoCreateRefTerm(Pin));
 				PinInfo.bWorldContext = Direction == EGPD_Input && !WorldContextPin.IsNone() && Pin->PinName == WorldContextPin;
@@ -1808,8 +1822,8 @@ namespace UE::GraphDsl::BlueprintDsl
 				*PinTypeDisplay(Out), *NeededReference, *NeededReference, *NeededReference);
 			return Result;
 		}
-		const bool bOutExec = PinTypeDisplay(Out).Equals(TEXT("Exec"), ESearchCase::CaseSensitive);
-		const bool bInExec = PinTypeDisplay(In).Equals(TEXT("Exec"), ESearchCase::CaseSensitive);
+		const bool bOutExec = Out->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
+		const bool bInExec = In->PinType.PinCategory == UEdGraphSchema_K2::PC_Exec;
 		const TCHAR* Reason = bOutExec != bInExec
 			? TEXT("One pin carries execution flow and the other carries data; execution pins connect only to ")
 				TEXT("execution pins, and data pins only to data pins.")

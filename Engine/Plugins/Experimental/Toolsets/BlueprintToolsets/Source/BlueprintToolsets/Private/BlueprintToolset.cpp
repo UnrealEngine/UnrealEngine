@@ -102,6 +102,30 @@ namespace
 	const FString VariablePrefix = TEXT("Variables|");
 	const FString DispatcherPrefix = TEXT("Default|EventDispatcher");
 
+	/** A pin's type id, the same in every editor language. The schema's type text is read from its
+	 *  source, but it copies a class or struct name in as a plain string, so that name's translation
+	 *  survives ("Actor Object Reference" reads with Actor translated); swap each one for its source. */
+	FString PinTypeId(const FBlueprintGraphPin& Pin)
+	{
+		FString Id = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Pin).BuildSourceString();
+		const FEdGraphPinType Type = UBlueprintGraphPinLibrary::GetPinType(Pin);
+		const TArray<const UObject*> Named = { Type.PinSubCategoryObject.Get(), Type.PinValueType.TerminalSubCategoryObject.Get() };
+		for (const UObject* Object : Named)
+		{
+			if (const UField* Field = Cast<UField>(Object))
+			{
+				const FText Name = Field->GetDisplayNameText();
+				const FString Localized = FName::NameToDisplayString(Name.ToString(), /*bIsBool*/ false);
+				const FString Source = FName::NameToDisplayString(Name.BuildSourceString(), /*bIsBool*/ false);
+				if (!Localized.Equals(Source, ESearchCase::CaseSensitive))
+				{
+					Id.ReplaceInline(*Localized, *Source, ESearchCase::CaseSensitive);
+				}
+			}
+		}
+		return Id;
+	}
+
 	FString ScopeName(EBlueprintVariableScope Scope)
 	{
 		switch (Scope)
@@ -334,7 +358,7 @@ FString UBlueprintToolset::PinLabel(const FBlueprintGraphPin& Pin, const FBluepr
 	const TCHAR* Tag = PinId.Direction == EGPD_Output ? TEXT("output") : TEXT("input");
 	return FString::Printf(TEXT("%s[%d] %s (%s)"), Tag, PinId.IndexId,
 		*UBlueprintGraphPinLibrary::GetPinName(Pin).ToString(),
-		*UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Pin).ToString());
+		*PinTypeId(Pin));
 }
 
 FString UBlueprintToolset::DescribeNodePins(UEdGraphNode* Node, const FBlueprintPinID* Target)
@@ -459,7 +483,7 @@ FBlueprintNodeInfo UBlueprintToolset::GetNodeInfo(UEdGraphNode* Node)
 		{
 			FBlueprintPinInfo PinInfo;
 			PinInfo.Name = UBlueprintGraphPinLibrary::GetPinName(Pin).ToString();
-			PinInfo.TypeId = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Pin).ToString();
+			PinInfo.TypeId = PinTypeId(Pin);
 			PinInfo.PinId = PinToId(Pin);
 			for (const FBlueprintGraphPin& Connected : UBlueprintGraphPinLibrary::ListConnectedPins(Pin))
 			{
@@ -2265,7 +2289,7 @@ FBlueprintFunctionFlags UBlueprintToolset::GetFunctionFlags(UEdGraph* Graph)
 	Flags.bIsUnsafeDuringActorConstruction = Editor->IsUnsafeDuringActorConstructionFunction();
 	Flags.bIsDeprecated = Editor->IsDeprecatedFunction();
 	Flags.DeprecationMessage = Editor->GetDeprecationMessageOnFunction().ToString();
-	Flags.Category = Editor->GetFunctionCategory().ToString();
+	Flags.Category = Editor->GetFunctionCategory().BuildSourceString();
 	Flags.Tooltip = Editor->GetFunctionTooltip().ToString();
 	Flags.Keywords = Editor->GetFunctionKeywords().ToString();
 	Flags.CompactNodeTitle = Editor->GetFunctionCompactNodeTitle().ToString();
@@ -3084,7 +3108,7 @@ void UBlueprintToolset::ArrangeGraphLayered(UEdGraph* Graph, TOptional<TArray<UE
 		AllPins.Append(ListPins(Node, EGPD_Output));
 		for (const FBlueprintGraphPin& Pin : AllPins)
 		{
-			if (UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Pin).ToString() != TEXT("Exec")) { continue; }
+			if (UBlueprintGraphPinLibrary::GetPinType(Pin).PinCategory != UEdGraphSchema_K2::PC_Exec) { continue; }
 			if (UBlueprintGraphPinLibrary::GetPinDirection(Pin) == EGPD_Output) { bHasExecOutput = true; }
 			else { bHasExecInput = true; break; }
 		}
@@ -3370,8 +3394,8 @@ void UBlueprintToolset::ConnectPins(const FBlueprintPinID& OutputPin, const FBlu
 			*UE::BlueprintReferences::MakeReference(UE::BlueprintReferences::EReferenceVerb::Cast, UE::BlueprintReferences::GetTypeReference(*Needed))));
 		return;
 	}
-	const bool bOutIsExec = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(Out).ToString() == TEXT("Exec");
-	const bool bInIsExec = UBlueprintGraphPinLibrary::GetPinTypeDisplayString(In).ToString() == TEXT("Exec");
+	const bool bOutIsExec = UBlueprintGraphPinLibrary::GetPinType(Out).PinCategory == UEdGraphSchema_K2::PC_Exec;
+	const bool bInIsExec = UBlueprintGraphPinLibrary::GetPinType(In).PinCategory == UEdGraphSchema_K2::PC_Exec;
 	FString Reason;
 	if (bOutIsExec != bInIsExec)
 	{
@@ -4576,7 +4600,8 @@ FString UBlueprintToolset::GetVariableCategory(UBlueprint* Blueprint, const FStr
 		return FString();
 	}
 	if (!AssertVariableExists(Blueprint, VariableName, Graph)) { return FString(); }
-	return UBlueprintEditorLibrary::GetBlueprintVariableCategory(Blueprint, FName(*VariableName), Graph).ToString();
+	// Source string: a category the caller set reads back as set, not as its translation.
+	return UBlueprintEditorLibrary::GetBlueprintVariableCategory(Blueprint, FName(*VariableName), Graph).BuildSourceString();
 }
 
 void UBlueprintToolset::SetVariableCategory(UBlueprint* Blueprint, const FString& VariableName, const FString& Category, UEdGraph* Graph)

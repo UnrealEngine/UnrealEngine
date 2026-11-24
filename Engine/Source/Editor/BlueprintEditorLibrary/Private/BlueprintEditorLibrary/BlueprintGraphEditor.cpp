@@ -2109,7 +2109,16 @@ void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_Fun
 	}
 }
 
+// Built from the source (untranslated) text, so a node has the same id in every editor language.
 static FString NodeTypeId(const FText& Category, const FText& Name)
+{
+	return FString::Printf(TEXT("%s|%s"),
+		*Category.BuildSourceString().Replace(TEXT(" "), TEXT("")),
+		*Name.BuildSourceString().Replace(TEXT(" "), TEXT("")));
+}
+
+// The id in the editor's language, which earlier versions returned; CreateNodeFromName still accepts it.
+static FString LocalizedNodeTypeId(const FText& Category, const FText& Name)
 {
 	return FString::Printf(TEXT("%s|%s"),
 		*Category.ToString().Replace(TEXT(" "), TEXT("")),
@@ -2264,7 +2273,8 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 						const UE::BlueprintReferences::Private::FTemplateCacheScope TemplateScope;
 						return Action->GetUiSpec(FilterContext, BlueprintAction.GetBindings());
 					}();
-					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
+					if (NodeWithCategory.Equals(NodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive)
+						|| NodeWithCategory.Equals(LocalizedNodeTypeId(UISpec.Category, UISpec.MenuName), ESearchCase::CaseSensitive))
 					{
 						if (DeclaringClass)
 						{
