@@ -186,8 +186,7 @@ namespace uba
 
 	TrackSystemUsage::TrackSystemUsage(Logger& l) : logger(l)
 	{
-		ManualResetEvent::ClearCache();
-		AutoResetEvent::ClearCache();
+		EventBase::ClearCache();
 		#if PLATFORM_WINDOWS
 		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&startHandleCount);
 		#endif
@@ -195,8 +194,7 @@ namespace uba
 
 	TrackSystemUsage::~TrackSystemUsage()
 	{
-		ManualResetEvent::ClearCache();
-		AutoResetEvent::ClearCache();
+		EventBase::ClearCache();
 		#if PLATFORM_WINDOWS
 		u32 endHandleCount = 0;
 		GetProcessHandleCount(GetCurrentProcess(), (DWORD*)&endHandleCount);

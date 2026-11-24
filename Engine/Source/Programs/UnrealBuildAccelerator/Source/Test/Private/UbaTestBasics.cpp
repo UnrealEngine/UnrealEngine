@@ -198,6 +198,14 @@ namespace uba
 		CHECK_TRUE(TestEventsImpl(logger, testRootDir, ev, ev));
 		CHECK_TRUEF(ev.IsSet(0), TC("Manual reset event was reset by a wait"));
 
+		ManualResetEvent notCreatedEv;
+		notCreatedEv.Set();
+		CHECK_TRUEF(!notCreatedEv.IsSet(), TC("Manual reset event that was not created was set"));
+
+		ManualResetEventNative nativeEv;
+		CHECK_TRUEF(nativeEv.Create(), TC("Failed to create native event"));
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, nativeEv, nativeEv));
+
 		ManualResetEventSlim slimEv(EventCreate);
 		slimEv.Set();
 		CHECK_TRUEF(slimEv.IsSet(0) && slimEv.IsSet(0), TC("Manual reset slim event was reset by a wait"));

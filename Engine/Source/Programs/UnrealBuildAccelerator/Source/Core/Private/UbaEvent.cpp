@@ -2,6 +2,9 @@
 
 #include "UbaEvent.h"
 #include "UbaDefinitions.h"
+#if UBA_USE_PARKINGLOT
+#include "UbaParkingLot.h"
+#endif
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaSynchronization.h"
@@ -217,6 +220,52 @@ namespace uba
 			}
 		}
 	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	#if UBA_USE_PARKINGLOT
+	UBA_NOINLINE bool ManualResetEvent::IsSetSlow(u32 timeOutMs)
+	{
+		const bool hasTimeout = timeOutMs != ~0u;
+		const u64 endTime = hasTimeout ? GetTime() + MsToTime(timeOutMs) : 0;
+		for (;;)
+		{
+			u8 currentState = state.load(std::memory_order_acquire);
+			if (currentState & isNotifiedFlag)
+				return true;
+			if (!currentState)
+				return false;
+
+			u32 waitTimeMs = 0;
+			if (hasTimeout)
+			{
+				const u64 now = GetTime();
+				if (now >= endTime)
+					return false; // A maybeWaitingFlag left behind only costs the next Set an empty wake
+				waitTimeMs = u32(TimeToMs(endTime - now)) + 1; // Round up to not spin through the last millisecond
+			}
+
+			// Store that there are waiting threads. Restart if the state has changed since it was loaded.
+			if (!(currentState & maybeWaitingFlag) && !state.compare_exchange_weak(currentState, currentState | maybeWaitingFlag, std::memory_order_acq_rel))
+				continue;
+
+			auto canWait = [this]
+				{
+					const u8 newState = state.load(std::memory_order_relaxed);
+					return !(newState & isNotifiedFlag) && (newState & maybeWaitingFlag);
+				};
+			if (hasTimeout)
+				ParkingLot::WaitFor(&state, canWait, nullptr, waitTimeMs);
+			else
+				ParkingLot::Wait(&state, canWait, nullptr);
+		}
+	}
+
+	UBA_NOINLINE void ManualResetEvent::WakeWaitingThreads()
+	{
+		ParkingLot::WakeAll(&state);
+	}
+	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

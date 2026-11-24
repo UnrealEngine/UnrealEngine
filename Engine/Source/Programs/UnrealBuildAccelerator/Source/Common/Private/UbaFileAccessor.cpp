@@ -511,7 +511,7 @@ namespace uba
 			constexpr u64 BlockSize = 1024 * 1024;
 			constexpr u64 BlockCount = 32;
 			OVERLAPPED ol[BlockCount];
-			ManualResetEvent ev[BlockCount];
+			ManualResetEventNative ev[BlockCount];
 			u64 writeOffset = offset;
 			u64 writeLeft = dataLen;
 			u8* pos = (u8*)data;

@@ -1162,7 +1162,9 @@ namespace uba::radobjlegacy
 						#if PLATFORM_WINDOWS
 						events = new ManualResetEventSlim[count];
 						#else
-						events = static_cast<ManualResetEventSlim*>(aligned_alloc(alignof(ManualResetEventSlim), sizeof(ManualResetEventSlim) * count));
+						// macOS aligned_alloc requires align >= sizeof(void*) and size to be a multiple of align
+						const u64 eventAlign = Max(u64(sizeof(void*)), u64(alignof(ManualResetEventSlim)));
+						events = static_cast<ManualResetEventSlim*>(aligned_alloc(eventAlign, AlignUp(u64(sizeof(ManualResetEventSlim) * count), eventAlign)));
 						for (u32 i = 0; i != count; ++i)
 							new (events + i) ManualResetEventSlim();
 						#endif

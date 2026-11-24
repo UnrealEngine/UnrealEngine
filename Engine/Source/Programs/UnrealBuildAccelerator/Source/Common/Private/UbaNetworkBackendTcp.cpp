@@ -1708,7 +1708,7 @@ namespace uba
 #if UBA_USE_OVERLAPPED_SEND
 		if (m_useOverlappedSend)
 		{
-			ManualResetEvent ev(EventCreate);
+			ManualResetEventNative ev(EventCreate);
 
 			// Serialize WSASend calls, but do not hold the lock while the operation is pending. The result query
 			// below takes a shared lock so receive teardown cannot close and recycle the socket underneath it.
