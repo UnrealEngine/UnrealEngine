@@ -51,6 +51,26 @@ public class DotNetPerforceLib : ModuleRules
 			PublicFrameworks.Add("CoreServices");
 			PublicFrameworks.Add("Security");
 		}
+		else if (target.Platform == UnrealTargetPlatform.Win64 && OpenSSL.TargetUsesOpenSSL3(target))
+		{
+			// As on Linux, the 2023.2 libraries need OpenSSL 1.1.1, so take the
+			// P4API built for this target's OpenSSL, laid out as for the Perforce
+			// module. x64 only: the target writes every Win64 build to win-x64,
+			// which EpicGames.Perforce loads as its x64 native library.
+			if (target.Architecture != UnrealArch.X64)
+			{
+				throw new BuildException("DotNetPerforceLib is only built for x64 on Windows; its output is the win-x64 native library.");
+			}
+			string winApiPath = Target.UEThirdPartySourceDirectory + "Perforce/p4api-2025.1/Win64/" + OpenSSL.GetDependentLibrarySubdirectory(target) + "/";
+			string configDir = (target.Configuration == UnrealTargetConfiguration.Debug && target.bDebugBuildsActuallyUseDebugCRT) ? "Debug" : "Release";
+			string libDir = winApiPath + "lib/x64/" + configDir + "/";
+
+			PublicSystemIncludePaths.Add(winApiPath + "include");
+			PublicAdditionalLibraries.Add(libDir + "libclient.lib");
+			PublicAdditionalLibraries.Add(libDir + "librpc.lib");
+			PublicAdditionalLibraries.Add(libDir + "libsupp.lib");
+			PublicAdditionalLibraries.Add(libDir + "libp4script_cstub.lib");
+		}
 		else if (target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicIncludePaths.Add(apiPath + "Win64/include");
