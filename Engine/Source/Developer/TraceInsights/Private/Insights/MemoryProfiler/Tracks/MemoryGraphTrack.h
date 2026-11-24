@@ -6,12 +6,14 @@
 
 #include "Math/Color.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
+
 // TraceInsights
 #include "Insights/MemoryProfiler/Tracks/AllocationsGraphSeries.h"
 #include "Insights/MemoryProfiler/Tracks/MemTagGraphSeries.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTag.h"
 #include "Insights/MemoryProfiler/ViewModels/MemoryTracker.h"
-#include "Insights/ViewModels/GraphTrack.h"
 
 #include <limits>
 

@@ -8,9 +8,7 @@
 
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
-
-// TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h"
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 class FUICommandList;
 

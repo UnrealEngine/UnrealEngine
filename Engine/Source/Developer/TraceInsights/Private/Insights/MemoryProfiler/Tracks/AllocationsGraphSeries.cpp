@@ -7,12 +7,12 @@
 #include "TraceServices/Model/AllocationsProvider.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphTrackBuilder.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
 #include "Insights/MemoryProfiler/Tracks/MemoryGraphTrack.h"
-#include "Insights/ViewModels/GraphTrackBuilder.h"
 
 #include <limits>
 

@@ -5,8 +5,8 @@
 #include "CoreTypes.h"
 #include "Delegates/DelegateCombinations.h"
 
-// TraceInsights
-#include "Insights/ViewModels/GraphSeries.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
 
 class FTimingTrackViewport;
 

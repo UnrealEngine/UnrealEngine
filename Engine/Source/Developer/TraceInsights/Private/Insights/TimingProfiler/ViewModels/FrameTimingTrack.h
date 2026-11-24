@@ -13,9 +13,9 @@
 // TraceInsightsCore
 #include "InsightsCore/Timing/ViewModels/ITimingViewExtender.h"
 #include "InsightsCore/Timing/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 // TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h"
 #include "Insights/ViewModels/TrackHeader.h"
 
 struct FSlateBrush;

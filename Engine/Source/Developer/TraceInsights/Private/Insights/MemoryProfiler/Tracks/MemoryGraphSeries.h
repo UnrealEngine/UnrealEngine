@@ -4,9 +4,9 @@
 
 #include "CoreTypes.h"
 
-// TraceInsights
-#include "Insights/ViewModels/GraphSeries.h"
-#include "Insights/ViewModels/GraphTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 
 namespace UE::Insights::MemoryProfiler
 {

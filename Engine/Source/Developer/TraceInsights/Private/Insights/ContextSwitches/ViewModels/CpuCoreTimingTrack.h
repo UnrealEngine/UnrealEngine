@@ -4,8 +4,8 @@
 
 #include "CoreTypes.h"
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

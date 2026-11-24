@@ -9,8 +9,8 @@ namespace TraceServices
 	struct FTimeRegion;
 }
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 namespace UE::Insights { class FFilterConfigurator; }
 

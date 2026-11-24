@@ -6,8 +6,8 @@
 
 #include "Framework/Commands/Commands.h"
 
-// TraceInsights
-#include "Insights/ViewModels/TimingEventsTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/TimingEventsTrack.h"
 
 namespace TraceServices { struct FLoadTimeProfilerCpuEvent; }
 

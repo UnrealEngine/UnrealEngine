@@ -4,10 +4,12 @@
 
 #include "CoreTypes.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
+
 // TraceInsights
 #include "Insights/TimingProfiler/ViewModels/ThreadTimingSharedState.h"
-#include "Insights/ViewModels/GraphSeries.h"
-#include "Insights/ViewModels/GraphTrack.h"
 
 namespace UE::Insights::TimingProfiler
 {
