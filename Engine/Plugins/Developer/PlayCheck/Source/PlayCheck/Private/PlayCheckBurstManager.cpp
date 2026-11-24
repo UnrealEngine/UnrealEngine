@@ -3,6 +3,7 @@
 #include "PlayCheckBurstManager.h"
 #include "PlayCheckDriveManager.h"
 #include "PlayCheckFrameRows.h"
+#include "PlayCheckFrameSource.h"
 #include "PlayCheckGlyphAtlas.h"
 #include "PlayCheckInputBurnIn.h"
 #include "PlayCheckInputDisplay.h"
@@ -177,6 +178,42 @@ struct FPlayCheckSheetComposeInFlight
 	double StartSeconds = 0.0;
 };
 
+// A client's stills being written from its mp4, launched by LaunchMp4Stills and polled by the ComposingSheets branch
+// ahead of the compose. The task holds values only and touches nothing of the run: the game thread applies its outcome
+// when it collects it. The cancel flag stops it before its next frame, and before it opens the mp4 when it has not
+// started. Wait() can run a task that has not started on the waiting thread, where Media Foundation must not decode:
+// set the flag before waiting.
+struct FPlayCheckMp4StillsInFlight
+{
+	UE::Tasks::TTask<FPlayCheckMp4StillsOutcome> Task;
+	TSharedRef<std::atomic<bool>> bCancelRequested = MakeShared<std::atomic<bool>>(false);
+	FString Mp4Path;
+	// Each still's PNG, in the order of the client's Mp4Stills as the task was launched.
+	TArray<FString> Paths;
+};
+
+// The frame PNGs a finished run does not keep, being deleted on a worker before its result is published.
+struct FPlayCheckFrameDeleteInFlight
+{
+	UE::Tasks::FTask Task;
+	FPlayCheckBurstResult Result;
+	EPlayCheckBurstState FinalState = EPlayCheckBurstState::Completed;
+};
+
+namespace PlayCheckBurstManagerPrivate
+{
+	// Quiet: a path with no file is not an error here.
+	int32 DeleteFiles(const TArray<FString>& Paths)
+	{
+		int32 DeletedCount = 0;
+		for (const FString& Path : Paths)
+		{
+			DeletedCount += IFileManager::Get().Delete(*Path, /*RequireExists=*/true, /*EvenReadOnly=*/false, /*Quiet=*/true) ? 1 : 0;
+		}
+		return DeletedCount;
+	}
+}
+
 // The top-level stage of a run filming several players, launched by LaunchCrossClientStage once every client's
 // own passes are done and polled by the EncodingMp4 branch. Like the mp4 encode, the task captures only values,
 // and its cancel flag stops the combined.mp4 encode before its next frame.
@@ -263,6 +300,22 @@ static bool DecodePlayCheckPngToBgra(IImageWrapperModule& ImageWrapperModule, co
 // from any seek point is nine predicted frames of decode. File size is an accepted cost; an agent's
 // review time, not bytes, is what this spends.
 static constexpr int32 PlayCheckMp4KeyframeIntervalFrames = 10;
+
+static TAutoConsoleVariable<int32> CVarPlayCheckStillsFromMp4(
+	TEXT("capture.StillsFromMp4"),
+	0,
+	TEXT("1: a Realtime capture with stills=auto samples no still while it records and writes its stills from the finished mp4 instead, one per sample_every mp4 frames. Those stills are decoded H.264 4:2:0: close to the frames filmed, not equal to them. Read when a capture begins. Default 0."),
+	ECVF_Default);
+
+static const TCHAR* GetPlayCheckStillsName(const EPlayCheckBurstStills Stills)
+{
+	switch (Stills)
+	{
+	case EPlayCheckBurstStills::Sheets: return TEXT("sheets");
+	case EPlayCheckBurstStills::None: return TEXT("none");
+	default: return TEXT("auto");
+	}
+}
 
 // The overview's stride convention, shared with the cross-client grid: TileCount indices into ItemCount
 // items, at a stride rounded UP (rounding down left the tail of a run off the root node entirely), clamped,
@@ -487,7 +540,9 @@ FPlayCheckBurstManager::~FPlayCheckBurstManager()
 	check(!Mp4Encode.IsValid());
 	check(!StampPass.IsValid());
 	check(!SheetCompose.IsValid());
+	check(!Mp4StillsWrite.IsValid());
 	check(!CrossClientStage.IsValid());
+	check(!FrameDelete.IsValid());
 	UGameViewportClient::OnViewportRendered().Remove(ViewportRenderedCaptureHandle);
 	UPlayCheckCameraDirectorSubsystem::OnShotEnded().Remove(ShotEndedHandle);
 	// A run shutdown could not end (listeners kept starting captures) is still listening.
@@ -1804,6 +1859,8 @@ uint64 FPlayCheckBurstManager::Begin(const FString& Tag, const FPlayCheckBurstOp
 		RecorderOptions.SampleEveryEncodedFrames = FMath::Max(1, ActiveOptions.SampleEveryEncodedFrames);
 		RecorderOptions.WarmupFrames = FMath::Max(0, ActiveOptions.WarmupFrames);
 		RecorderOptions.bFilmRenderTarget = !ActiveOptions.bShowUI;
+		bRealtimeStillsFromMp4 = TakesRealtimeStillsFromMp4(ActiveOptions.Stills);
+		RecorderOptions.bSampleStills = !bRealtimeStillsFromMp4 && ActiveOptions.Stills != EPlayCheckBurstStills::None;
 		Mp4CodecLabelOverride = TEXT("nvenc_h264");
 
 		// One recorder per filmed client, each on its own game viewport's window and writing its stills and mp4
@@ -2301,6 +2358,23 @@ bool FPlayCheckBurstManager::ParseManifestForPostprocess(
 		}
 	}
 
+	// A run filmed with stills sheets or none lists no frame PNG; its rows name the frames its mp4 holds.
+	const TArray<TSharedPtr<FJsonValue>>* RowsOfDroppedFrames = nullptr;
+	if (OutFrameFilenames.IsEmpty() && Root->TryGetArrayField(TEXT("frame_timings"), RowsOfDroppedFrames))
+	{
+		for (const TSharedPtr<FJsonValue>& RowValue : *RowsOfDroppedFrames)
+		{
+			const TSharedPtr<FJsonObject>* Row = nullptr;
+			FString RowFilename;
+			int32 RowMp4Frame = INDEX_NONE;
+			if (RowValue.IsValid() && RowValue->TryGetObject(Row) && (*Row)->TryGetStringField(TEXT("file"), RowFilename)
+				&& (*Row)->TryGetNumberField(TEXT("mp4_frame"), RowMp4Frame) && RowMp4Frame >= 0)
+			{
+				OutFrameFilenames.Add(RowFilename);
+			}
+		}
+	}
+
 	if (OutDeliveredFrames < 0)
 	{
 		UE_LOGF(LogPlayCheck, Error,
@@ -2526,6 +2600,16 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 			UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Postprocess: refused -- %ls", *OutError);
 			return 0;
 		}
+		FString FilmedStills;
+		if (ParsedManifestRoot.IsValid() && ParsedManifestRoot->TryGetStringField(TEXT("stills"), FilmedStills) && FilmedStills == TEXT("none")
+			&& ParsedFrameFilenames.IsEmpty())
+		{
+			OutError = FString::Printf(
+				TEXT("%s was filmed with stills=none and its manifest lists no frame to compose sheets from; MakeContactSheet and ExtractStills read its mp4 directly"),
+				*CaptureDir);
+			UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Postprocess: refused -- %ls", *OutError);
+			return 0;
+		}
 		// Return 0 rather than throw, for the same reason as the gate above: callers treat a 0 token
 		// as a failure and report OutError.
 		OutError = TEXT("its manifest.json is missing or malformed (see LogPlayCheck above)");
@@ -2579,6 +2663,37 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 		return 0;
 	}
 
+	// Rows whose PNG is not on disk and whose mp4 frame the manifest names: every row of a run filmed with stills sheets
+	// or none, and a frame PNG gone missing from any other. The compose writes them back from the mp4 first, so the mp4
+	// must be there.
+	TArray<FPlayCheckMp4Still> ParsedMp4Stills;
+	const TArray<TSharedPtr<FJsonValue>>* ParsedRows = nullptr;
+	if (ParsedManifestRoot->TryGetArrayField(TEXT("frame_timings"), ParsedRows))
+	{
+		const TSet<FString> ParsedFrameFilenameSet(ParsedFrameFilenames);
+		for (const TSharedPtr<FJsonValue>& RowValue : *ParsedRows)
+		{
+			const TSharedPtr<FJsonObject>* Row = nullptr;
+			FPlayCheckMp4Still Still;
+			if (RowValue.IsValid() && RowValue->TryGetObject(Row) && (*Row)->TryGetStringField(TEXT("file"), Still.Filename)
+				&& (*Row)->TryGetNumberField(TEXT("mp4_frame"), Still.Mp4Frame) && Still.Mp4Frame >= 0
+				&& ParsedFrameFilenameSet.Contains(Still.Filename) && !IFileManager::Get().FileExists(*(CaptureDir / Still.Filename)))
+			{
+				ParsedMp4Stills.Add(MoveTemp(Still));
+			}
+		}
+		ParsedMp4Stills.Sort([](const FPlayCheckMp4Still& Left, const FPlayCheckMp4Still& Right) { return Left.Mp4Frame < Right.Mp4Frame; });
+	}
+	const FString ParsedMp4Path = CaptureDir / FString::Printf(TEXT("%s.mp4"), *ParsedTag);
+	if (!ParsedMp4Stills.IsEmpty() && !IFileManager::Get().FileExists(*ParsedMp4Path))
+	{
+		OutError = FString::Printf(
+			TEXT("%s keeps no PNG of %d of its %d frames, and the mp4 that holds them, %s, is missing, so there is nothing to compose them from"),
+			*CaptureDir, ParsedMp4Stills.Num(), ParsedFrameFilenames.Num(), *ParsedMp4Path);
+		UE_LOGF(LogPlayCheck, Warning, "FPlayCheckBurstManager::Postprocess: refused -- %ls", *OutError);
+		return 0;
+	}
+
 	// Seed active-run state — same fields Begin() sets up.
 	ActiveTag = ParsedTag;
 	ActiveRunTimestamp = ParsedRunTimestamp;
@@ -2599,6 +2714,12 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 	FPlayCheckFilmedClient& BackfillClient = FilmedClients.AddDefaulted_GetRef();
 	BackfillClient.OutputDirectory = ActiveOutputDirectory;
 	BackfillClient.CapturedFrameFilenames = ParsedFrameFilenames;
+	FString ParsedStillsPixels;
+	ParsedManifestRoot->TryGetStringField(TEXT("stills_pixels"), ParsedStillsPixels);
+	// Also a run an earlier backfill wrote back from its mp4: while that mp4 stands it is the footage, not its frames.
+	BackfillClient.bStillsFromMp4 = !ParsedMp4Stills.IsEmpty()
+		|| (ParsedStillsPixels == TEXT("mp4") && IFileManager::Get().FileExists(*ParsedMp4Path));
+	BackfillClient.Mp4Stills = MoveTemp(ParsedMp4Stills);
 	// The run's own per-frame record, carried forward rather than started empty. The manifest write
 	// at the end of this backfill rebuilds frame_timings[] from exactly these maps, so an empty seed
 	// here was itself the data loss.
@@ -2686,6 +2807,9 @@ uint64 FPlayCheckBurstManager::Postprocess(const FString& CaptureDir, const FPla
 	// A Fixed or Dilation backfill re-encodes its mp4, whose size then replaces mp4_size; a Realtime one keeps its mp4 and
 	// the size it was filmed at.
 	BackfillClient.FrameSize = ReadSizeJson(*ParsedManifestRoot, TEXT("frame_size")).Get(FIntPoint::ZeroValue);
+	// A manifest older than capture_frame_size lists frames as they were captured.
+	BackfillClient.CaptureFrameSize = ParsedManifestRoot->HasField(TEXT("capture_frame_size"))
+		? ReadSizeJson(*ParsedManifestRoot, TEXT("capture_frame_size")).Get(FIntPoint::ZeroValue) : BackfillClient.FrameSize;
 	BackfillClient.Resolution = ReadSizeJson(*ParsedManifestRoot, TEXT("resolution"));
 	BackfillClient.Mp4Size = ReadSizeJson(*ParsedManifestRoot, TEXT("mp4_size")).Get(FIntPoint::ZeroValue);
 	ParsedManifestRoot->TryGetStringField(TEXT("frame_source"), BackfillClient.FrameSource);
@@ -2992,6 +3116,16 @@ bool FPlayCheckBurstManager::TryConsumeResult(const uint64 RunToken, FPlayCheckB
 
 void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 {
+	// A finished run publishes its result once the frame PNGs it does not keep are gone.
+	if (FrameDelete.IsValid())
+	{
+		if (FrameDelete->Task.IsCompleted())
+		{
+			FinishFrameDelete();
+		}
+		return;
+	}
+
 	// Filming ended on the previous tick: what the compose and encode passes log is not the gameplay's.
 	if (RunLog.IsValid() && !IsCapturing())
 	{
@@ -3399,8 +3533,41 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		// game thread for a few hundred frames. This branch is re-entered every tick until it and the
 		// stamp pass below land, and the composer must not run again on frames it has already cut
 		// tiles from.
+		// Stills None composes nothing. A backfill is asked for sheets, whatever the run was filmed with.
+		if (!bSheetsComposed && !bBackfillRun && ActiveOptions.Stills == EPlayCheckBurstStills::None)
+		{
+			bSheetsComposed = true;
+		}
 		if (!bSheetsComposed)
 		{
+			// Rows whose pixels only the mp4 holds get their PNGs first: the composer reads frames as files.
+			if (!PipelineClient().Mp4Stills.IsEmpty() && !PipelineClient().bMp4StillsWritten)
+			{
+				if (!Mp4StillsWrite.IsValid())
+				{
+					LaunchMp4Stills();
+					return;
+				}
+				if (!Mp4StillsWrite->Task.IsCompleted())
+				{
+					return;
+				}
+				if (!CollectMp4Stills())
+				{
+					// Only a backfill: its manifest stays as filmed, every row with its mp4_frame, so a later backfill can
+					// still write the frames back. Rewritten, it would keep rows for the frames written alone.
+					check(bBackfillRun);
+					UE_LOGF(LogPlayCheck, Error,
+						"FPlayCheckBurstManager: token=%llu the frames of %ls could not all be written back from its mp4 -- %ls",
+						ActiveRunToken, *PipelineClient().OutputDirectory, *Mp4StillsError);
+					if (PipelineClient().FailureCause.IsEmpty())
+					{
+						PipelineClient().FailureCause = Mp4StillsError;
+					}
+					CompleteWithFailure(TEXT("stills_from_mp4_failed"), /*bWriteManifest=*/false);
+					return;
+				}
+			}
 			if (!SheetCompose.IsValid())
 			{
 				LaunchSheetCompose();
@@ -3438,7 +3605,9 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			// State stays ComposingSheets while it does, so everything downstream -- the mp4 stage,
 			// CompleteWithSuccess -- starts once it lands. The mp4 must NOT begin before then: the
 			// encode reads the very files this pass rewrites.
-			if (!bStampPassDone && PipelineClient().CapturedFrameFilenames.IsEmpty())
+			// A Realtime run whose stills exist only to cut its sheets from deletes them when it completes: not stamped.
+			const bool bStillsOnlyForSheets = ActiveOptions.bRealtime && bRealtimeStillsFromMp4 && ActiveOptions.Stills == EPlayCheckBurstStills::Sheets;
+			if (!bStampPassDone && (PipelineClient().CapturedFrameFilenames.IsEmpty() || bStillsOnlyForSheets))
 			{
 				// A run stopped during warm-up, or one whose frames were all lost, has nothing to stamp;
 				// it fails as no_frames_delivered just below, unless it is a realtime run whose mp4 landed.
@@ -3514,8 +3683,11 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 		// except that a file now missing is reported as missing. The rate is the recorded one, which
 		// ComputePlaybackFps cannot know. Builds before manifest v2's timing_mode fix labelled realtime
 		// runs "dilation", so a filmed nvenc_h264 codec also marks one.
+		//
+		// So does a backfill whose frames were written back from the mp4: encoding them again would replace the footage
+		// as filmed with a second generation of it.
 		if (bBackfillRun
-			&& (ActiveTimingModeName == TEXT("realtime") || ReloadedFilmedMp4.Mp4CodecUsed == TEXT("nvenc_h264")))
+			&& (ActiveTimingModeName == TEXT("realtime") || ReloadedFilmedMp4.Mp4CodecUsed == TEXT("nvenc_h264") || PipelineClient().bStillsFromMp4))
 		{
 			const FString RealtimeMp4Path = PipelineClient().OutputDirectory / FString::Printf(TEXT("%s.mp4"), *ActiveTag);
 			const bool bMp4OnDisk = IFileManager::Get().FileExists(*RealtimeMp4Path);
@@ -3558,13 +3730,13 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 				Mp4NoteDuringRun = ReloadedFilmedMp4.Mp4Note;
 			}
 			Mp4CodecLabelOverride = ReloadedFilmedMp4.Mp4CodecUsed.IsEmpty() || ReloadedFilmedMp4.Mp4CodecUsed == TEXT("none")
-				? FString(TEXT("nvenc_h264")) : ReloadedFilmedMp4.Mp4CodecUsed;
+				? FString(ActiveTimingModeName == TEXT("realtime") ? TEXT("nvenc_h264") : TEXT("h264_mf")) : ReloadedFilmedMp4.Mp4CodecUsed;
 			if (ReloadedFilmedMp4.PlaybackFpsUsed > 0)
 			{
 				ResolvedPlaybackFpsUsed = ReloadedFilmedMp4.PlaybackFpsUsed;
 			}
 			UE_LOGF(LogPlayCheck, Log,
-				"FPlayCheckBurstManager: backfill of a realtime run -- its filmed mp4 %ls (%ls) is kept rather than re-encoded from its stills; filmed mp4_status=%ls, republished mp4_status=%ls codec=%ls playback_fps=%d (token %llu)",
+				"FPlayCheckBurstManager: backfill of a run whose footage is its filmed mp4 -- %ls (%ls) is kept rather than re-encoded from its stills; filmed mp4_status=%ls, republished mp4_status=%ls codec=%ls playback_fps=%d (token %llu)",
 				*RealtimeMp4Path, bMp4OnDisk ? TEXT("on disk") : TEXT("missing"),
 				ReloadedFilmedMp4.Mp4Status.IsEmpty() ? TEXT("<absent>") : *ReloadedFilmedMp4.Mp4Status,
 				*Mp4StatusDuringRun, *Mp4CodecLabelOverride, ResolvedPlaybackFpsUsed, ActiveRunToken);
@@ -3737,6 +3909,15 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 	FinishRunLog();
 	const uint64 AbortedToken = ActiveRunToken;
 	const FString FailureReason = Detail.IsEmpty() ? FString(Reason) : FString::Printf(TEXT("%s: %s"), Reason, *Detail);
+	// A result this abort completes is set aside before it returns, so nothing it deletes may be left to a later tick.
+	const TGuardValue<bool> AbortScope(bAbortingRun, true);
+
+	// The run had finished and was only deleting the frame PNGs it does not keep.
+	if (FrameDelete.IsValid())
+	{
+		FrameDelete->Task.Wait();
+		FinishFrameDelete();
+	}
 
 	// A finished run has nothing left to abort; its existing result is what its owner is owed.
 	if (State == EPlayCheckBurstState::Completed || State == EPlayCheckBurstState::Failed)
@@ -3766,6 +3947,21 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 		HarvestFrameWrites(/*bWait=*/true);
 	}
 
+	// Stills being written from the mp4 stop at their next frame. What they wrote is deleted and their rows forgotten
+	// below, so the abort's manifest, or the one a backfill leaves as filmed, lists the frames on disk.
+	if (Mp4StillsWrite.IsValid())
+	{
+		const double WaitStartSeconds = FPlatformTime::Seconds();
+		Mp4StillsWrite->bCancelRequested->store(true, std::memory_order_relaxed);
+		// Set first: Wait() may run a task that has not started on this thread, and it then returns before it opens the mp4.
+		Mp4StillsWrite->Task.Wait();
+		const bool bStillsKept = CollectMp4Stills();
+		UE_LOGF(LogPlayCheck, Warning,
+			"FPlayCheckBurstManager: %ls while stills were written from the mp4 -- waited %.1f ms for the pass to stop, %ls",
+			Reason, (FPlatformTime::Seconds() - WaitStartSeconds) * 1000.0,
+			bStillsKept && PipelineClient().bMp4StillsWritten ? TEXT("which had finished") : TEXT("and what it wrote is deleted"));
+	}
+
 	// Finish the stamp pass rather than discard it. Only module shutdown reaches here mid-pass (a world
 	// teardown lets ComposingSheets carry on). The pass writes to files already on disk and needs no
 	// world, so waiting for it costs one blocking wait; abandoning it leaves frames permanently without
@@ -3791,6 +3987,11 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 		UE_LOGF(LogPlayCheck, Warning,
 			"FPlayCheckBurstManager: %ls mid compose -- waited %.1f ms for it, ok=%d (%d sheets)",
 			Reason, (FPlatformTime::Seconds() - WaitStartSeconds) * 1000.0, bSheetsComposed ? 1 : 0, ComposedSheetFilenames.Num());
+	}
+	// No still is written from an mp4 after this, for this client or one whose turn never came.
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		ForgetUnwrittenMp4Stills(FilmedClient);
 	}
 	// Owed for the timecode, or for a Deck already rendered (a pass Tick launched for the Deck alone is in flight then).
 	const bool bDeckOwed = InputBurnIn.IsValid() && InputBurnIn->StampDeck.Images.IsValid();
@@ -3927,6 +4128,8 @@ uint64 FPlayCheckBurstManager::AbortActiveRun(const TCHAR* const Reason, const F
 				continue;
 			}
 			StopRealtimeRecorder(FilmedClient);
+			// Rows whose stills would have come from the mp4 are not frames an aborted run asked for.
+			ForgetUnwrittenMp4Stills(FilmedClient);
 			RequestedFrameCount = FMath::Max(RequestedFrameCount, FilmedClient.DeliveredFrameCount);
 			UE_LOGF(LogPlayCheck, Warning,
 				"FPlayCheckBurstManager: %ls stopped player %d's realtime recorder before the abort manifest -- %d frames, recorder mp4_status=%ls (token %llu)",
@@ -4052,7 +4255,12 @@ static bool ReadPlayCheckComposeInputRun(IImageWrapperModule& ImageWrapperModule
 	}
 	if (FrameCount == 0)
 	{
-		OutError = FString::Printf(TEXT("%s lists no frames"), *ManifestPath);
+		FString FilmedStills;
+		OutError = Manifest->TryGetStringField(TEXT("stills"), FilmedStills) && (FilmedStills == TEXT("sheets") || FilmedStills == TEXT("none"))
+			? FString::Printf(
+				TEXT("input %s was filmed with stills=%s and keeps no frame PNG to re-encode; Postprocess it first, which writes its frames back from its mp4, then compose it"),
+				*Input, *FilmedStills)
+			: FString::Printf(TEXT("%s lists no frames"), *ManifestPath);
 		return false;
 	}
 	for (int32 FrameIndex = 0; FrameIndex < FrameCount; ++FrameIndex)
@@ -5050,6 +5258,7 @@ void FPlayCheckBurstManager::LaunchSheetCompose()
 {
 	check(IsInGameThread());
 	check(!SheetCompose.IsValid());
+	check(!Mp4StillsWrite.IsValid());
 	IImageWrapperModule* const ImageWrapperModule =
 		&FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
 	SheetGlyphAtlas = GetStampGlyphAtlas();
@@ -6202,7 +6411,7 @@ static bool WritePlayCheckMp4FrameIndex(const FPlayCheckFilmedClient& FilmedClie
 {
 	// One present makes at most one still, but Slate can go on presenting while the engine frame stands still (a modal or
 	// slow-task dialog during play), so two stills can show one engine frame. The earlier one, in name order, is linked.
-	TArray<FString> StillFilenames = FilmedClient.CapturedFrameFilenames;
+	TArray<FString> StillFilenames = FilmedClient.bFramePngsDropped ? TArray<FString>() : FilmedClient.CapturedFrameFilenames;
 	SortCaptureFrameFilenames(StillFilenames);
 	TMap<int64, FString> StillByEngineFrame;
 	StillByEngineFrame.Reserve(StillFilenames.Num());
@@ -6645,6 +6854,9 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	if (!bBackfillRun)
 	{
 		FPlayCheckFilmedClient& IndexClient = PipelineClient();
+		ForgetUnwrittenMp4Stills(IndexClient);
+		// Stills Sheets and None keep no frame PNG once the mp4 holds the footage; a run without one keeps them.
+		IndexClient.bFramePngsDropped = ActiveOptions.Stills != EPlayCheckBurstStills::Auto && Mp4StatusDuringRun == TEXT("ok");
 		IndexClient.Mp4FramesFilename.Reset();
 		if (ActiveOptions.bRealtime && Mp4StatusDuringRun == TEXT("ok") && !IndexClient.RealtimeMp4Frames.IsEmpty())
 		{
@@ -6733,6 +6945,13 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 	JsonObj->SetField(TEXT("resolution"), MakeSizeJson(PipelineClient().Resolution));
 	JsonObj->SetField(TEXT("frame_source"), MakeStringOrNullJson(PipelineClient().FrameSource));
 	JsonObj->SetField(TEXT("frame_size"), MakeSizeJson(PipelineClient().FrameSize));
+	// The size the frames were captured at, which frame_size is too unless the frames were decoded from an mp4 the encoder
+	// scaled down. Null when no frame was captured as pixels: a Realtime run that sampled no still.
+	if (!bBackfillRun && !ActiveOptions.bRealtime && PipelineClient().CaptureFrameSize == FIntPoint::ZeroValue)
+	{
+		PipelineClient().CaptureFrameSize = PipelineClient().FrameSize;
+	}
+	JsonObj->SetField(TEXT("capture_frame_size"), MakeSizeJson(PipelineClient().CaptureFrameSize));
 	JsonObj->SetBoolField(TEXT("timecode"), ActiveOptions.bTimecode);
 	// Whether the frames on disk carry the stamp, which a run that asked for one can still lack: one whose
 	// compose failed, or that was aborted, never reached the stamp pass. A backfill keeps the filmed
@@ -6962,10 +7181,18 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		Mp4CodecLabelOverride.IsEmpty()
 		&& bMp4EncodeAttempted
 		&& Mp4StatusDuringRun == TEXT("ok");
+	// A backfill that kept the filmed mp4 republishes the interval it was filmed with (null for a Realtime run's).
+	const TSharedPtr<FJsonValue> FilmedKeyframeInterval = bBackfillRun && !Mp4CodecLabelOverride.IsEmpty() && ReloadedManifestRoot.IsValid()
+		? ReloadedManifestRoot->TryGetField(TEXT("mp4_keyframe_interval_frames"))
+		: nullptr;
 	if (bKeyframeIntervalIsInSourceFrames)
 	{
 		JsonObj->SetNumberField(TEXT("mp4_keyframe_interval_frames"),
 			PlayCheckMp4KeyframeIntervalFrames);
+	}
+	else if (FilmedKeyframeInterval.IsValid())
+	{
+		JsonObj->SetField(TEXT("mp4_keyframe_interval_frames"), FilmedKeyframeInterval);
 	}
 	else
 	{
@@ -7069,17 +7296,89 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 		JsonObj->SetField(TEXT("mp4_frame_count"), MakeShared<FJsonValueNull>());
 	}
 
-	// frames[] (sorted) -- unchanged from v1.
+	// stills: the capture's option; a backfill republishes the filmed one, "auto" when its manifest predates it.
+	// stills_pixels: "mp4" when frames[] and the sheets hold pixels decoded from the mp4, on this pass or the one a
+	// backfill reloads, else "capture".
+	FString FilmedStills = GetPlayCheckStillsName(ActiveOptions.Stills);
+	FString FilmedStillsPixels;
+	if (bBackfillRun)
+	{
+		FilmedStills = GetPlayCheckStillsName(EPlayCheckBurstStills::Auto);
+		if (ReloadedManifestRoot.IsValid())
+		{
+			ReloadedManifestRoot->TryGetStringField(TEXT("stills"), FilmedStills);
+			ReloadedManifestRoot->TryGetStringField(TEXT("stills_pixels"), FilmedStillsPixels);
+		}
+	}
+	JsonObj->SetStringField(TEXT("stills"), FilmedStills);
+
+	// frames[] (sorted): the frame PNGs on disk, so none when they are dropped; the rows below keep every frame.
 	TArray<FString> SortedFilenames = FilmedClient.CapturedFrameFilenames;
 	SortCaptureFrameFilenames(SortedFilenames);
 	TArray<TSharedPtr<FJsonValue>> FramesArray;
-	for (const FString& Filename : SortedFilenames)
+	if (!FilmedClient.bFramePngsDropped)
 	{
-		FramesArray.Add(MakeShared<FJsonValueString>(Filename));
+		for (const FString& Filename : SortedFilenames)
+		{
+			FramesArray.Add(MakeShared<FJsonValueString>(Filename));
+		}
 	}
 	JsonObj->SetArrayField(TEXT("frames"), FramesArray);
+	// Null when this manifest publishes no frame and no sheet, so there are no pixels to place.
+	if (FramesArray.IsEmpty() && ComposedSheetFilenames.IsEmpty() && ComposedOverviewSheetFilename.IsEmpty())
+	{
+		JsonObj->SetField(TEXT("stills_pixels"), MakeShared<FJsonValueNull>());
+	}
+	else
+	{
+		JsonObj->SetStringField(TEXT("stills_pixels"), FilmedClient.bStillsFromMp4 || FilmedStillsPixels == TEXT("mp4") ? TEXT("mp4") : TEXT("capture"));
+	}
 
-	// Requested but never written; absent from frames[] and from the sheets and the mp4.
+	// mp4_frame per row. A Fixed or Dilation mp4 is encoded from the delivered frames in this order, so a row's place is
+	// its mp4 frame. A Realtime row is the mp4 frame its still was written from, else the first one showing its engine
+	// frame. A backfill republishes what its rows carry.
+	const bool bRowsAreMp4Frames = ActiveTimingModeName != TEXT("realtime") && Mp4StatusDuringRun == TEXT("ok") && ResolveMp4CodecLabel() == TEXT("h264_mf");
+	TMap<FString, int32> Mp4FrameByFilename;
+	const TArray<TSharedPtr<FJsonValue>>* FilmedRows = nullptr;
+	if (bBackfillRun && ReloadedManifestRoot.IsValid() && ReloadedManifestRoot->TryGetArrayField(TEXT("frame_timings"), FilmedRows))
+	{
+		for (const TSharedPtr<FJsonValue>& FilmedRow : *FilmedRows)
+		{
+			const TSharedPtr<FJsonObject>* FilmedRowObject = nullptr;
+			FString FilmedFilename;
+			int32 FilmedMp4Frame = INDEX_NONE;
+			if (FilmedRow.IsValid() && FilmedRow->TryGetObject(FilmedRowObject) && (*FilmedRowObject)->TryGetStringField(TEXT("file"), FilmedFilename)
+				&& (*FilmedRowObject)->TryGetNumberField(TEXT("mp4_frame"), FilmedMp4Frame) && FilmedMp4Frame >= 0)
+			{
+				Mp4FrameByFilename.Add(FilmedFilename, FilmedMp4Frame);
+			}
+		}
+	}
+	else if (!bBackfillRun)
+	{
+		TMap<int64, int32> Mp4FrameByEngineFrame;
+		for (int32 Mp4FrameIndex = 0; Mp4FrameIndex < FilmedClient.RealtimeMp4Frames.Num(); ++Mp4FrameIndex)
+		{
+			const int64 EngineFrame = FilmedClient.RealtimeMp4Frames[Mp4FrameIndex].EngineFrame;
+			if (EngineFrame >= 0 && !Mp4FrameByEngineFrame.Contains(EngineFrame))
+			{
+				Mp4FrameByEngineFrame.Add(EngineFrame, Mp4FrameIndex);
+			}
+		}
+		for (const TPair<FString, int64>& StillEngineFrame : FilmedClient.RealtimeStillEngineFrameByFilename)
+		{
+			if (const int32* const Mp4FrameIndex = Mp4FrameByEngineFrame.Find(StillEngineFrame.Value))
+			{
+				Mp4FrameByFilename.Add(StillEngineFrame.Key, *Mp4FrameIndex);
+			}
+		}
+		for (const FPlayCheckMp4Still& Still : FilmedClient.Mp4Stills)
+		{
+			Mp4FrameByFilename.Add(Still.Filename, Still.Mp4Frame);
+		}
+	}
+
+	// Requested and not written: absent from frames[] and the sheets, and from the mp4 unless it was to be written from it.
 	TArray<TSharedPtr<FJsonValue>> MissingFramesArray;
 	for (const FString& Filename : FilmedClient.MissingFrameFilenames)
 	{
@@ -7204,6 +7503,15 @@ bool FPlayCheckBurstManager::WriteManifestV2()
 
 		const TSharedRef<FJsonObject> TimingObj = MakeShared<FJsonObject>();
 		TimingObj->SetStringField(TEXT("file"), Filename);
+		const int32* const RowMp4Frame = Mp4FrameByFilename.Find(Filename);
+		if (RowMp4Frame != nullptr || (bRowsAreMp4Frames && RowIndex < FilmedClient.DeliveredFrameCount))
+		{
+			TimingObj->SetNumberField(TEXT("mp4_frame"), RowMp4Frame != nullptr ? *RowMp4Frame : RowIndex);
+		}
+		else
+		{
+			TimingObj->SetField(TEXT("mp4_frame"), MakeShared<FJsonValueNull>());
+		}
 		TimingObj->SetNumberField(TEXT("world_elapsed_time"), WorldElapsedTime);
 		TimingObj->SetNumberField(TEXT("world_tick_counter"), WorldTickCounter);
 		// Wall clock beside the world clock, so the same two numbers the frame carries burned into
@@ -7485,10 +7793,12 @@ void FPlayCheckBurstManager::ResetPipelineState()
 	check(!Mp4Encode.IsValid());
 	check(!StampPass.IsValid());
 	check(!SheetCompose.IsValid());
+	check(!Mp4StillsWrite.IsValid());
 	bStampPassDone = false;
 	StampedCount = 0;
 	StampWaitTickCount = 0;
 	bSheetsComposed = false;
+	Mp4StillsError.Reset();
 	// Each client derives, lays out and renders its own burn-in in its own turn.
 	InputBurnIn.Reset();
 	bInputBurnInDecided = false;
@@ -7529,6 +7839,11 @@ bool FPlayCheckBurstManager::WritePipelineClientManifestAndShare()
 	if (!bManifestWritten && FPaths::FileExists(TempManifestPath))
 	{
 		Share.ManifestPath = TempManifestPath;
+	}
+	if (!bManifestWritten)
+	{
+		// No manifest in place drops this client's frame PNGs, so they stay.
+		PipelineClient().bFramePngsDropped = false;
 	}
 	CompletedClientResults.Add(Share);
 	return bManifestWritten;
@@ -7732,6 +8047,7 @@ void FPlayCheckBurstManager::CompleteMultiClientRun(const bool bSuccess, const F
 		ResetPipelineState();
 		ResolvedPlaybackFpsRequested = ActiveOptions.PlaybackFpsRequested;
 		ResolvedPlaybackFpsUsed = ComputeRunPlaybackFps();
+		ForgetUnwrittenMp4Stills(PipelineClient());
 		if (bAbortedAfterCapture && ActiveOptions.bTimecode && !PipelineClient().CapturedFrameFilenames.IsEmpty())
 		{
 			const double FinishStartSeconds = FPlatformTime::Seconds();
@@ -7817,12 +8133,13 @@ void FPlayCheckBurstManager::CompleteMultiClientRun(const bool bSuccess, const F
 	Result.bSuccess = bSuccess && bTopManifestWritten;
 	Result.FailureReason = bTopManifestWritten ? FailureReason
 		: FailureReason.IsEmpty() ? FString(TEXT("manifest_write_failed")) : FailureReason;
-	PendingResult.Emplace(Result);
-	State = Result.bSuccess ? EPlayCheckBurstState::Completed : EPlayCheckBurstState::Failed;
 	UE_LOGF(LogPlayCheck, Log,
 		"FPlayCheckBurstManager: %ls token=%llu over %d filmed clients -- %d frames each at least, %d missing in all, mp4_status=%ls%ls%ls",
 		Result.bSuccess ? TEXT("completed") : TEXT("failed"), ActiveRunToken, FilmedClients.Num(), Result.FrameCount,
 		Result.MissingFrameCount, *Result.Mp4Status, Result.FailureReason.IsEmpty() ? TEXT("") : TEXT(", reason: "), *Result.FailureReason);
+	// Last: the top-level stage has read the frames and every client's manifest is written, so each dropped PNG is known.
+	const EPlayCheckBurstState FinalState = Result.bSuccess ? EPlayCheckBurstState::Completed : EPlayCheckBurstState::Failed;
+	PublishResult(MoveTemp(Result), FinalState);
 }
 
 // ------------------------------------------------------------------ the cross-client outputs
@@ -8428,6 +8745,37 @@ FPlayCheckCrossClientRecord FPlayCheckBurstManager::EncodeCombinedFromMp4sForTes
 	EncodeFinished->Wait();
 	return Task.GetResult();
 }
+
+int32 FPlayCheckBurstManager::DeliverDueFramesForTest(const FIntPoint Size,
+	const TFunctionRef<void(const FString& FrameFilename, TArray<FColor>& OutPixels)> MakePixels)
+{
+	check(IsInGameThread());
+	check(!ActiveOptions.bRealtime && !bBackfillRun);
+	int32 Delivered = 0;
+	for (FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (FilmedClient.PendingFrameFilename.IsEmpty())
+		{
+			continue;
+		}
+		const FString FrameFilename = MoveTemp(FilmedClient.PendingFrameFilename);
+		FilmedClient.PendingFrameFilename.Reset();
+		FilmedClient.CapturedFrameTimingsByFilename.Add(FrameFilename, TPair<double, int32>(-1.0, -1));
+		FilmedClient.CapturedFrameWallClockByFilename.Add(FrameFilename, FPlatformTime::Seconds());
+		FilmedClient.FrameSize = Size;
+		FilmedClient.FrameSource = PlayCheckFrameSourceRenderTarget;
+		TArray<FColor> Pixels;
+		MakePixels(FrameFilename, Pixels);
+		QueueFramePngWrite(FilmedClient, FrameFilename, Size, static_cast<int64>(Pixels.Num()) * sizeof(FColor),
+			[Pixels = MoveTemp(Pixels)](TArray<FColor>& OutPixels) mutable
+			{
+				OutPixels = MoveTemp(Pixels);
+				return true;
+			});
+		++Delivered;
+	}
+	return Delivered;
+}
 #endif
 
 static FPlayCheckCrossClientRecord RunPlayCheckCrossClientStage(const FPlayCheckCrossClientInput& Input, IImageWrapperModule& ImageWrapperModule,
@@ -8446,6 +8794,258 @@ static FPlayCheckCrossClientRecord RunPlayCheckCrossClientStage(const FPlayCheck
 	}
 	PlayCheckTimecodeFont::ReportGlyphMisses(GlyphMisses, TEXT("the cross-client grid and combined labels"));
 	return Record;
+}
+
+void FPlayCheckBurstManager::LaunchMp4Stills()
+{
+	check(IsInGameThread());
+	check(!Mp4StillsWrite.IsValid() && !SheetCompose.IsValid());
+	const FPlayCheckFilmedClient& FilmedClient = PipelineClient();
+	IImageWrapperModule* const ImageWrapperModule =
+		&FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+	Mp4StillsError.Reset();
+	Mp4StillsWrite = MakeUnique<FPlayCheckMp4StillsInFlight>();
+	Mp4StillsWrite->Mp4Path = FilmedClient.OutputDirectory / FString::Printf(TEXT("%s.mp4"), *ActiveTag);
+	TArray<int32> Frames;
+	Frames.Reserve(FilmedClient.Mp4Stills.Num());
+	Mp4StillsWrite->Paths.Reserve(FilmedClient.Mp4Stills.Num());
+	for (const FPlayCheckMp4Still& Still : FilmedClient.Mp4Stills)
+	{
+		Frames.Add(Still.Mp4Frame);
+		Mp4StillsWrite->Paths.Add(FilmedClient.OutputDirectory / Still.Filename);
+	}
+	// The mp4 holds an odd-sided capture padded to even sides; its stills come back at the capture's size.
+	const FIntPoint PictureSize = FilmedClient.CaptureFrameSize != FIntPoint::ZeroValue ? FilmedClient.CaptureFrameSize : FilmedClient.FrameSize;
+	Mp4StillsWrite->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[ImageWrapperModule, Mp4Path = Mp4StillsWrite->Mp4Path, Frames = MoveTemp(Frames), Paths = Mp4StillsWrite->Paths, PictureSize,
+			bCancel = Mp4StillsWrite->bCancelRequested]()
+		{
+			return WritePlayCheckMp4Stills(Mp4Path, Frames, Paths, PictureSize, *ImageWrapperModule, bCancel.Get());
+		},
+		UE::Tasks::ETaskPriority::BackgroundNormal);
+	UE_LOGF(LogPlayCheck, Log,
+		"FPlayCheckBurstManager::LaunchMp4Stills: writing %d still(s) from %ls on a worker task (token %llu)",
+		Mp4StillsWrite->Paths.Num(), *Mp4StillsWrite->Mp4Path, ActiveRunToken);
+}
+
+bool FPlayCheckBurstManager::CollectMp4Stills()
+{
+	check(IsInGameThread());
+	check(Mp4StillsWrite.IsValid() && Mp4StillsWrite->Task.IsCompleted());
+	const TUniquePtr<FPlayCheckMp4StillsInFlight> Write = MoveTemp(Mp4StillsWrite);
+	const FPlayCheckMp4StillsOutcome Outcome = Write->Task.GetResult();
+	FPlayCheckFilmedClient& FilmedClient = PipelineClient();
+	const int32 StillCount = Write->Paths.Num();
+	check(StillCount == FilmedClient.Mp4Stills.Num());
+
+	if (Outcome.Pngs.bCancelled)
+	{
+		// Only an abort cancels, and it forgets the rows: no manifest lists what the pass had written.
+		const int32 DeletedCount = PlayCheckBurstManagerPrivate::DeleteFiles(Write->Paths);
+		UE_LOGF(LogPlayCheck, Log,
+			"FPlayCheckBurstManager: stills from %ls were stopped at still %d of %d; deleted the %d written (token %llu)",
+			*Write->Mp4Path, Outcome.Pngs.FirstNotReached, StillCount, DeletedCount, ActiveRunToken);
+		return false;
+	}
+
+	// Each still that has no PNG, by its place in Mp4Stills, with the reason its frame is listed missing under.
+	struct FLostStill
+	{
+		int32 Index = INDEX_NONE;
+		const TCHAR* Reason = nullptr;
+		const FString* Detail = nullptr;
+	};
+	TArray<FLostStill> Lost;
+	if (!Outcome.OpenError.IsEmpty())
+	{
+		for (int32 StillIndex = 0; StillIndex < StillCount; ++StillIndex)
+		{
+			Lost.Add({ StillIndex, TEXT("mp4_decode_failed"), &Outcome.OpenError });
+		}
+	}
+	for (const int32 StillIndex : Outcome.Pngs.NotDecoded)
+	{
+		Lost.Add({ StillIndex, TEXT("mp4_decode_failed"), &Outcome.Pngs.DecodeError });
+	}
+	for (const int32 StillIndex : Outcome.Pngs.NotWritten)
+	{
+		Lost.Add({ StillIndex, TEXT("png_write_failed"), &Outcome.Pngs.WriteError });
+	}
+	Lost.Sort([](const FLostStill& Left, const FLostStill& Right) { return Left.Index < Right.Index; });
+	UE_LOGF(LogPlayCheck, Log,
+		"FPlayCheckBurstManager: wrote %d of %d still(s) from %ls at %dx%d in %.2f s -- %.2f s decoding, %.2f s waiting on PNG writes; %d frames decoded, %d seeks of which %d refused, %d restarts (token %llu)",
+		StillCount - Lost.Num(), StillCount, *Write->Mp4Path, Outcome.FrameSize.X, Outcome.FrameSize.Y, Outcome.Seconds, Outcome.Pngs.DecodeSeconds,
+		Outcome.Pngs.WriteWaitSeconds, Outcome.Stats.FramesDecoded, Outcome.Stats.Seeks, Outcome.Stats.SeeksRefused, Outcome.Stats.Restarts, ActiveRunToken);
+	if (Outcome.FrameSize != FIntPoint::ZeroValue)
+	{
+		// What the frames were captured at is kept: a recording the encoder scaled down gives smaller stills.
+		if (FilmedClient.CaptureFrameSize == FIntPoint::ZeroValue && !bBackfillRun && !ActiveOptions.bRealtime)
+		{
+			FilmedClient.CaptureFrameSize = FilmedClient.FrameSize;
+		}
+		FilmedClient.FrameSize = Outcome.FrameSize;
+	}
+	FilmedClient.bMp4StillsWritten = true;
+	if (Lost.IsEmpty())
+	{
+		return true;
+	}
+
+	Mp4StillsError = FString::Printf(TEXT("%d of %d stills could not be written from %s: %s"), Lost.Num(), StillCount, *Write->Mp4Path, **Lost[0].Detail);
+	if (bBackfillRun)
+	{
+		return false;
+	}
+	// As a frame lost while filming: listed missing with its reason, and the run goes on with the stills it has.
+	TSet<FString> LostFilenames;
+	LostFilenames.Reserve(Lost.Num());
+	for (const FLostStill& Still : Lost)
+	{
+		const FString& Filename = FilmedClient.Mp4Stills[Still.Index].Filename;
+		NoteLostFrame(FilmedClient, Filename, Still.Reason, *Still.Detail);
+		LostFilenames.Add(Filename);
+	}
+	FilmedClient.CapturedFrameFilenames.RemoveAll([&LostFilenames](const FString& Filename) { return LostFilenames.Contains(Filename); });
+	FilmedClient.DeliveredFrameCount = FMath::Min(FilmedClient.DeliveredFrameCount, FilmedClient.CapturedFrameFilenames.Num());
+	UE_LOGF(LogPlayCheck, Warning,
+		"FPlayCheckBurstManager: %ls -- they are listed in manifest.json missing_frames, the first as %ls (token %llu)",
+		*Mp4StillsError, *FilmedClient.EarliestLostFrame, ActiveRunToken);
+	return true;
+}
+
+bool FPlayCheckBurstManager::TakesRealtimeStillsFromMp4(const EPlayCheckBurstStills Stills)
+{
+	return Stills == EPlayCheckBurstStills::Sheets
+		|| (Stills == EPlayCheckBurstStills::Auto && CVarPlayCheckStillsFromMp4.GetValueOnGameThread() != 0);
+}
+
+void FPlayCheckBurstManager::ListRealtimeStillsFromMp4(FPlayCheckFilmedClient& FilmedClient, const FString& Tag, const FString& RunTimestamp,
+	const int32 SampleEveryEncodedFrames)
+{
+	const int32 Stride = FMath::Max(1, SampleEveryEncodedFrames);
+	FilmedClient.CapturedFrameFilenames.Reset();
+	FilmedClient.Mp4Stills.Reset();
+	for (int32 Mp4FrameIndex = 0; Mp4FrameIndex < FilmedClient.RealtimeMp4Frames.Num(); Mp4FrameIndex += Stride)
+	{
+		const FPlayCheckMp4Frame& Mp4Frame = FilmedClient.RealtimeMp4Frames[Mp4FrameIndex];
+		FPlayCheckMp4Still& Still = FilmedClient.Mp4Stills.AddDefaulted_GetRef();
+		Still.Mp4Frame = Mp4FrameIndex;
+		Still.Filename = FString::Printf(TEXT("%s_%s_frame_%04d.png"), *Tag, *RunTimestamp, Mp4FrameIndex / Stride);
+		FilmedClient.CapturedFrameFilenames.Add(Still.Filename);
+		if (Mp4Frame.WallClockSeconds >= 0.0)
+		{
+			FilmedClient.CapturedFrameWallClockByFilename.Add(Still.Filename, Mp4Frame.WallClockSeconds);
+		}
+		if (Mp4Frame.EngineFrame >= 0)
+		{
+			FilmedClient.RealtimeStillEngineFrameByFilename.Add(Still.Filename, Mp4Frame.EngineFrame);
+		}
+		if (Mp4Frame.Readings.IsSet())
+		{
+			const FPlayCheckFrameReadings& Readings = Mp4Frame.Readings.GetValue();
+			FilmedClient.CapturedFrameTimingsByFilename.Add(Still.Filename, TPair<double, int32>(Readings.WorldElapsedTime, Readings.WorldTickCounter));
+			FilmedClient.CapturedFrameEngineClockByFilename.Add(Still.Filename, Readings.EngineClock);
+			if (Readings.Camera.IsSet())
+			{
+				FilmedClient.CapturedFrameCameraByFilename.Add(Still.Filename, Readings.Camera.GetValue());
+			}
+		}
+	}
+	FilmedClient.DeliveredFrameCount = FilmedClient.CapturedFrameFilenames.Num();
+	FilmedClient.bStillsFromMp4 = true;
+}
+
+void FPlayCheckBurstManager::ForgetUnwrittenMp4Stills(FPlayCheckFilmedClient& FilmedClient)
+{
+	if (FilmedClient.Mp4Stills.IsEmpty() || FilmedClient.bMp4StillsWritten)
+	{
+		return;
+	}
+	TSet<FString> Forgotten;
+	Forgotten.Reserve(FilmedClient.Mp4Stills.Num());
+	for (const FPlayCheckMp4Still& Still : FilmedClient.Mp4Stills)
+	{
+		Forgotten.Add(Still.Filename);
+	}
+	FilmedClient.CapturedFrameFilenames.RemoveAll([&Forgotten](const FString& Filename) { return Forgotten.Contains(Filename); });
+	FilmedClient.DeliveredFrameCount = FMath::Min(FilmedClient.DeliveredFrameCount, FilmedClient.CapturedFrameFilenames.Num());
+	UE_LOGF(LogPlayCheck, Log,
+		"FPlayCheckBurstManager: the run ended before %d still(s) of player %d were written from its mp4; its manifest lists none of them (token %llu)",
+		FilmedClient.Mp4Stills.Num(), FilmedClient.Player.Number, ActiveRunToken);
+	FilmedClient.Mp4Stills.Reset();
+	// A Realtime run asks for the frames its clients delivered, and these are no longer among them.
+	if (ActiveOptions.bRealtime && !bBackfillRun)
+	{
+		RequestedFrameCount = 0;
+		for (const FPlayCheckFilmedClient& Other : FilmedClients)
+		{
+			RequestedFrameCount = FMath::Max(RequestedFrameCount, Other.DeliveredFrameCount);
+		}
+	}
+}
+
+TArray<FString> FPlayCheckBurstManager::CollectFramePngsToDelete() const
+{
+	TArray<FString> Paths;
+	for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
+	{
+		if (FilmedClient.bFramePngsDropped)
+		{
+			for (const FString& Filename : FilmedClient.CapturedFrameFilenames)
+			{
+				Paths.Add(FilmedClient.OutputDirectory / Filename);
+			}
+		}
+		else if (FilmedClient.bMp4StillsUnlisted)
+		{
+			for (const FPlayCheckMp4Still& Still : FilmedClient.Mp4Stills)
+			{
+				Paths.Add(FilmedClient.OutputDirectory / Still.Filename);
+			}
+		}
+	}
+	return Paths;
+}
+
+void FPlayCheckBurstManager::PublishResult(FPlayCheckBurstResult&& Result, const EPlayCheckBurstState FinalState)
+{
+	check(IsInGameThread());
+	check(!FrameDelete.IsValid());
+	check(FinalState == EPlayCheckBurstState::Completed || FinalState == EPlayCheckBurstState::Failed);
+	TArray<FString> Paths = CollectFramePngsToDelete();
+	// An abort sets the result aside before it returns, so it deletes here; so does a process with no worker to wait for.
+	if (Paths.IsEmpty() || bAbortingRun || !FPlatformProcess::SupportsMultithreading())
+	{
+		if (!Paths.IsEmpty())
+		{
+			const int32 DeletedCount = PlayCheckBurstManagerPrivate::DeleteFiles(Paths);
+			UE_LOGF(LogPlayCheck, Log, "FPlayCheckBurstManager: deleted %d of the %d frame PNG(s) no manifest lists (token %llu)", DeletedCount, Paths.Num(),
+				ActiveRunToken);
+		}
+		PendingResult.Emplace(MoveTemp(Result));
+		State = FinalState;
+		return;
+	}
+	FrameDelete = MakeUnique<FPlayCheckFrameDeleteInFlight>();
+	FrameDelete->Result = MoveTemp(Result);
+	FrameDelete->FinalState = FinalState;
+	FrameDelete->Task = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+		[Paths = MoveTemp(Paths), RunToken = ActiveRunToken]()
+		{
+			const int32 DeletedCount = PlayCheckBurstManagerPrivate::DeleteFiles(Paths);
+			UE_LOGF(LogPlayCheck, Log, "FPlayCheckBurstManager: deleted %d of the %d frame PNG(s) no manifest lists (token %llu)", DeletedCount, Paths.Num(),
+				RunToken);
+		},
+		UE::Tasks::ETaskPriority::BackgroundNormal);
+}
+
+void FPlayCheckBurstManager::FinishFrameDelete()
+{
+	check(IsInGameThread());
+	check(FrameDelete.IsValid() && FrameDelete->Task.IsCompleted());
+	PendingResult.Emplace(MoveTemp(FrameDelete->Result));
+	State = FrameDelete->FinalState;
+	FrameDelete.Reset();
 }
 
 void FPlayCheckBurstManager::TakeInputRecords()
@@ -8508,6 +9108,13 @@ void FPlayCheckBurstManager::ChooseCrossClientGridRows()
 		CrossClientGridSkipReason = TEXT("overview_tiles_is_0");
 		UE_LOGF(LogPlayCheck, Log,
 			"FPlayCheckBurstManager: token=%llu composes no cross-client grid -- overview_tiles=0 asks for no overview", ActiveRunToken);
+		return;
+	}
+	if (ActiveOptions.Stills == EPlayCheckBurstStills::None)
+	{
+		CrossClientGridSkipReason = TEXT("stills_is_none");
+		UE_LOGF(LogPlayCheck, Log,
+			"FPlayCheckBurstManager: token=%llu composes no cross-client grid -- stills=none asks for no sheet", ActiveRunToken);
 		return;
 	}
 	if (ActiveOptions.bRealtime)
@@ -8808,6 +9415,12 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 			}
 		}
 	}
+	// No still was sampled: the rows are every SampleEveryEncodedFrames-th frame of the mp4, named as the recorder names
+	// its stills, each with the readings of the frame it shows. Their PNGs are written from the mp4 before the sheets.
+	if (ActiveOptions.bRealtime && bRealtimeStillsFromMp4 && !FilmedClient.RealtimeMp4Frames.IsEmpty())
+	{
+		ListRealtimeStillsFromMp4(FilmedClient, ActiveTag, ActiveRunTimestamp, ActiveOptions.SampleEveryEncodedFrames);
+	}
 	FilmedClient.RealtimeReadingsByEngineFrame.Empty();
 	FilmedClient.RealtimeMp4Status = Recorder.GetMp4Status();
 	// An mp4 that did not come out whole holds no footage to place a shot end on.
@@ -8824,8 +9437,12 @@ void FPlayCheckBurstManager::StopRealtimeRecorder(FPlayCheckFilmedClient& Filmed
 	FilmedClient.RealtimeEncoderFenceTimeouts = bRealtimeEncoderOpened ? Recorder.GetEncoderFenceTimeoutCount() : -1;
 	FilmedClient.bRealtimeSoftwareEncode = Recorder.IsSoftwareEncode();
 	FilmedClient.RealtimeDroppedStills = Recorder.GetDroppedStillCount();
-	FilmedClient.FrameSize = Recorder.GetFrameSize();
 	FilmedClient.Mp4Size = FilmedClient.RealtimeMp4Status == TEXT("ok") ? Recorder.GetEncodeSize() : FIntPoint::ZeroValue;
+	// Stills sampled while recording have the capture's size. With stills sheets or none, a frame of this run is a frame
+	// of its mp4; stills auto that delivered no still has no frame size.
+	FilmedClient.CaptureFrameSize = Recorder.GetFrameSize();
+	FilmedClient.FrameSize = FilmedClient.CaptureFrameSize == FIntPoint::ZeroValue && ActiveOptions.Stills != EPlayCheckBurstStills::Auto
+		? FilmedClient.Mp4Size : FilmedClient.CaptureFrameSize;
 	UE_LOGF(LogPlayCheck, Log,
 		"FPlayCheckBurstManager: realtime recorder for player %d stopped -- %d stills at %dx%d (%ls), mp4_status=%ls at %dx%d, mp4's first sample at %.6f, encoder %ls (token %llu)",
 		FilmedClient.Player.Number, FilmedClient.DeliveredFrameCount, FilmedClient.FrameSize.X, FilmedClient.FrameSize.Y, *FilmedClient.FrameSource,
@@ -9143,24 +9760,25 @@ void FPlayCheckBurstManager::CompleteWithSuccess()
 		Result.Clients.Add(MakePipelineClientResult());
 		Result.Clients.Last().ManifestPath = Result.ManifestPath;
 		Result.OtherPlayers = CollectOtherPlayerNumbers();
-		PendingResult.Emplace(Result);
-		State = EPlayCheckBurstState::Failed;
 		UE_LOGF(LogPlayCheck, Error,
 			"FPlayCheckBurstManager: failed token=%llu reason=%ls frames=%d",
 			ActiveRunToken, *Result.FailureReason, FilmedClient.DeliveredFrameCount);
+		// No manifest drops the frame PNGs, so they stay; those a backfill wrote back from the mp4 are in none, so they go.
+		PipelineClient().bFramePngsDropped = false;
+		PipelineClient().bMp4StillsUnlisted = bBackfillRun && FilmedClient.bMp4StillsWritten;
+		PublishResult(MoveTemp(Result), EPlayCheckBurstState::Failed);
 		return;
 	}
 	// The run's one filmed player's share, the same files as above.
 	Result.Clients.Add(MakePipelineClientResult());
 	Result.Clients.Last().ManifestPath = Result.ManifestPath;
 	Result.OtherPlayers = CollectOtherPlayerNumbers();
-	PendingResult.Emplace(Result);
-	State = EPlayCheckBurstState::Completed;
 
 	UE_LOGF(LogPlayCheck, Log,
 		"FPlayCheckBurstManager: completed token=%llu success=%d mp4_status=%ls sheets=%d frames=%d",
 		ActiveRunToken, Result.bSuccess ? 1 : 0, *Result.Mp4Status,
 		Result.ContactSheetPaths.Num(), FilmedClient.DeliveredFrameCount);
+	PublishResult(MoveTemp(Result), EPlayCheckBurstState::Completed);
 }
 
 void FPlayCheckBurstManager::CompleteWithFailure(const FString& Reason, const bool bWriteManifest)
@@ -9252,7 +9870,8 @@ void FPlayCheckBurstManager::CompleteWithFailure(const FString& Reason, const bo
 	Result.FailureCause = MakePlayerFailureCause(FilmedClient.Player.Number, FilmedClient.FailureCause);
 	Result.bLightingRecipeSuppressed = bLightingRecipeSuppressedAtEnd;
 
-	if (bWriteManifest && !WriteManifestV2())
+	const bool bManifestInPlace = bWriteManifest && WriteManifestV2();
+	if (bWriteManifest && !bManifestInPlace)
 	{
 		// As on the success path: the manifest this failure did write lives only in the .tmp beside
 		// manifest.json, so the result names that and not a file that is absent or a prior run's.
@@ -9264,6 +9883,8 @@ void FPlayCheckBurstManager::CompleteWithFailure(const FString& Reason, const bo
 		UE_LOGF(LogPlayCheck, Error,
 			"FPlayCheckBurstManager: token=%llu failed (%ls) and its manifest could not be moved into place either -- the result names %ls",
 			ActiveRunToken, *Reason, *Result.ManifestPath);
+		// No manifest in place drops the frame PNGs, so they stay.
+		PipelineClient().bFramePngsDropped = false;
 	}
 	// Empty when no manifest was written: only the manifest writer names the client's index.
 	Result.Mp4FramesPath = FilmedClient.Mp4FramesFilename.IsEmpty() ? FString() : FilmedClient.OutputDirectory / FilmedClient.Mp4FramesFilename;
@@ -9271,12 +9892,14 @@ void FPlayCheckBurstManager::CompleteWithFailure(const FString& Reason, const bo
 	Result.Clients.Add(MakePipelineClientResult());
 	Result.Clients.Last().ManifestPath = Result.ManifestPath;
 	Result.OtherPlayers = CollectOtherPlayerNumbers();
-	PendingResult.Emplace(Result);
-	State = EPlayCheckBurstState::Failed;
 
 	UE_LOGF(LogPlayCheck, Error,
 		"FPlayCheckBurstManager: failed token=%llu reason=%ls frames=%d",
 		ActiveRunToken, *Reason, FilmedClient.DeliveredFrameCount);
+	// A backfill that ends with its manifest as filmed leaves the folder as it found it: the frames it wrote back from
+	// the mp4 are in no manifest.
+	PipelineClient().bMp4StillsUnlisted = bBackfillRun && !bManifestInPlace && FilmedClient.bMp4StillsWritten;
+	PublishResult(MoveTemp(Result), EPlayCheckBurstState::Failed);
 }
 
 void FPlayCheckBurstManager::FinishRunLog()
@@ -9334,7 +9957,9 @@ void FPlayCheckBurstManager::ResetActiveRunState()
 	check(!Mp4Encode.IsValid());
 	check(!StampPass.IsValid());
 	check(!SheetCompose.IsValid());
+	check(!Mp4StillsWrite.IsValid());
 	check(!CrossClientStage.IsValid());
+	check(!FrameDelete.IsValid());
 	// The flush and every abort harvest the PNG writes first, for the same reason.
 	for (const FPlayCheckFilmedClient& FilmedClient : FilmedClients)
 	{

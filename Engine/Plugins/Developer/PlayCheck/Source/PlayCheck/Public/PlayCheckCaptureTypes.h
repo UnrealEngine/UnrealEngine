@@ -29,6 +29,25 @@ enum class EPlayCheckCaptureTiming : uint8
 	Realtime
 };
 
+// Which stills a capture writes beside its mp4 and manifest.json before it completes. Whatever it writes, ExtractStills
+// and MakeContactSheet (PlayCheckCaptureToolset) decode any frame of the finished mp4 afterwards; those pixels are H.264
+// 4:2:0, close to the frames filmed and not equal to them.
+UENUM(BlueprintType)
+enum class EPlayCheckCaptureStills : uint8
+{
+	// Frame PNGs (every frame on Fixed and Dilation, one per SampleEvery frames on Realtime), contact sheets and the overview.
+	Auto,
+
+	// Contact sheets and the overview, and no frame PNG. Fixed and Dilation cut the sheets from the frames as filmed and
+	// delete the frame PNGs once the mp4 is "ok"; Realtime samples no still while it records and cuts the sheets from
+	// every SampleEvery-th frame of its mp4, so its tiles are decoded H.264.
+	Sheets,
+
+	// The mp4 and manifest.json only (and mp4_frames.jsonl on Realtime). Fixed and Dilation delete the frame PNGs once the
+	// mp4 is "ok".
+	None
+};
+
 // Where the capture engine is in its lifecycle. Truthful across the WHOLE run, which is what makes
 // it pollable: IsCapturing() goes false the moment frames stop being collected, long before the
 // contact sheets, the mp4 and manifest.json exist. Idle is only reported once a run's result has
@@ -125,6 +144,12 @@ struct FPlayCheckCaptureOptions
 	// Realtime timing only: write one PNG still per N frames fed to the encoder (about RecordFps a second). Default 6, at least 1.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 SampleEvery;
+
+	// Which stills the capture leaves beside its mp4 and manifest.json. Default Auto, which writes what a capture always
+	// wrote. With Sheets or None the manifest's frames[] is empty, frame_timings[] still describes every frame, and a
+	// Fixed or Dilation capture whose mp4 fails keeps its frame PNGs. Console: `stills=auto|sheets|none`.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	EPlayCheckCaptureStills Stills;
 
 	// Dense contact-sheet grid, in tiles. Default 4 columns x 3 rows, each 1..64. The grid times the
 	// tile box must stay within one sheet's int32 pixel index, or the options are refused.
@@ -322,8 +347,9 @@ struct FPlayCheckCaptureClientResult
 	int32 MissingFrameCount = 0;
 
 	// MissingFrameCount by why each frame was lost: "not_drawn", "readback_slot", "readback_empty", "readback_failed",
-	// "unconverted_format", "png_write_failed". Its manifest's missing_frame_reasons. Empty when none was lost, and after a
-	// Postprocess of a manifest that has no missing_frame_reasons.
+	// "unconverted_format", "png_write_failed", "mp4_decode_failed" (a still that was to be written from the mp4). Its
+	// manifest's missing_frame_reasons. Empty when none was lost, and after a Postprocess of a manifest that has no
+	// missing_frame_reasons.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TMap<FString, int32> MissingFrameReasons;
 
@@ -331,7 +357,8 @@ struct FPlayCheckCaptureClientResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	int32 FramesNotDrawn = 0;
 
-	// The size of this player's saved frames, in pixels; 0,0 when it saved none.
+	// The size of this player's frames, in pixels, its manifest's frame_size: as filmed, or as decoded from its mp4 when
+	// its stills came from there; its mp4's size on a Realtime run with Stills Sheets or None; 0,0 when it has none.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
 
@@ -508,7 +535,8 @@ struct FPlayCheckCaptureResult
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	TMap<FString, int32> MissingFrameReasons;
 
-	// The size of the saved frames, in pixels; in a multi-player run 0,0, each player's being in Clients.
+	// The size of the frames, in pixels, the manifest's frame_size; in a multi-player run 0,0, each player's being in
+	// Clients.
 	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
 	FIntPoint FrameSize = FIntPoint::ZeroValue;
 

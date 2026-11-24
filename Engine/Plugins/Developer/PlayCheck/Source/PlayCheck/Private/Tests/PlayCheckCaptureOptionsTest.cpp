@@ -70,6 +70,8 @@ bool FPlayCheckCaptureOptionsDefaultsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("documented record_fps"), Options.RecordFps, 30);
 	TestEqual(TEXT("documented bitrate_kbps"), Options.BitrateKbps, 12000);
 	TestEqual(TEXT("documented sample_every"), Options.SampleEvery, 6);
+	TestEqual(TEXT("documented stills"), Options.Stills, EPlayCheckCaptureStills::Auto);
+	TestTrue(TEXT("default stills converts to the capture engine's default"), Converted.Stills == Expected.Stills && Expected.Stills == EPlayCheckBurstStills::Auto);
 	TestEqual(TEXT("documented sheet_cols"), Options.SheetCols, 4);
 	TestEqual(TEXT("documented sheet_rows"), Options.SheetRows, 3);
 	TestEqual(TEXT("documented tile_width"), Options.TileWidth, 480);
@@ -134,6 +136,12 @@ bool FPlayCheckCaptureOptionsConversionTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("RecordFps"), Converted.RecordFps, 60);
 	TestEqual(TEXT("BitrateKbps"), Converted.BitrateKbps, 8000);
 	TestEqual(TEXT("SampleEveryEncodedFrames"), Converted.SampleEveryEncodedFrames, 3);
+	Options.Stills = EPlayCheckCaptureStills::Sheets;
+	TestTrue(TEXT("stills sheets converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::Sheets);
+	Options.Stills = EPlayCheckCaptureStills::None;
+	TestTrue(TEXT("stills none converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::None);
+	Options.Stills = EPlayCheckCaptureStills::Auto;
+	TestTrue(TEXT("stills auto converts"), Options.ToBurstOptions(Converted, Error) && Converted.Stills == EPlayCheckBurstStills::Auto);
 	TestEqual(TEXT("SheetGridCols"), Converted.SheetGridCols, 5);
 	TestEqual(TEXT("SheetGridRows"), Converted.SheetGridRows, 2);
 	TestEqual(TEXT("TileWidth"), Converted.TileWidth, 320);
@@ -410,6 +418,47 @@ bool FPlayCheckCaptureOptionsResolutionKeyTest::RunTest(const FString& Parameter
 		TEXT("res=1920x1080x2"),
 	};
 	AddExpectedMessagePlain(TEXT("capture.start: res must be"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
+		RefusedArguments.Num());
+	for (const TCHAR* const Argument : RefusedArguments)
+	{
+		FPlayCheckCaptureOptions Options;
+		TestFalse(FString::Printf(TEXT("%s is refused"), Argument),
+			FPlayCheckConsoleCommands::ParseOptions({ FString(Argument) }, 0, Options));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckCaptureOptionsStillsKeyTest,
+	"PlayCheck.CaptureOptions.ParsesStillsKey", PlayCheckCaptureOptionsTest::Flags)
+
+bool FPlayCheckCaptureOptionsStillsKeyTest::RunTest(const FString& Parameters)
+{
+	struct FParsedCase
+	{
+		const TCHAR* Argument;
+		EPlayCheckCaptureStills Expected;
+	};
+	const TArray<FParsedCase> ParsedCases = {
+		{ TEXT("stills=auto"), EPlayCheckCaptureStills::Auto },
+		{ TEXT("stills=sheets"), EPlayCheckCaptureStills::Sheets },
+		{ TEXT("stills=none"), EPlayCheckCaptureStills::None },
+		{ TEXT("stills=NONE"), EPlayCheckCaptureStills::None },
+	};
+	for (const FParsedCase& Case : ParsedCases)
+	{
+		FPlayCheckCaptureOptions Options;
+		// From a value the argument does not name, so the parse is what sets it.
+		Options.Stills = Case.Expected == EPlayCheckCaptureStills::Auto ? EPlayCheckCaptureStills::None : EPlayCheckCaptureStills::Auto;
+		TestTrue(FString::Printf(TEXT("%s parses"), Case.Argument), FPlayCheckConsoleCommands::ParseOptions({ FString(Case.Argument) }, 0, Options));
+		TestEqual(FString::Printf(TEXT("%s sets Stills"), Case.Argument), Options.Stills, Case.Expected);
+	}
+
+	const TArray<const TCHAR*> RefusedArguments = {
+		TEXT("stills=all"),
+		TEXT("stills=1"),
+		TEXT("stills=sheet"),
+	};
+	AddExpectedMessagePlain(TEXT("capture.start: stills must be"), ELogVerbosity::Error, EAutomationExpectedMessageFlags::Contains,
 		RefusedArguments.Num());
 	for (const TCHAR* const Argument : RefusedArguments)
 	{

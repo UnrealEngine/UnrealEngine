@@ -34,6 +34,7 @@ struct FPlayCheckRealtimeRecordOptions
 	int32 RecordFps = 30;               // mp4 cadence; encoder feed is wall-clock throttled to this
 	int32 BitrateKbps = 12000;          // NVENC target bitrate
 	int32 SampleEveryEncodedFrames = 6; // 1 PNG sampled per N frames fed (passed the throttle), encoded or not
+	bool bSampleStills = true;          // false samples no PNG: the caller cuts its stills from the mp4, or wants none
 	int32 WarmupFrames = 0;             // discard the first N presented frames so TSR/Lumen converge first
 	// Discard presents of engine frames before this one (a present of frame N carries GFrameCounterRenderThread N), drawn
 	// before the live input display a capture just showed; 0 keeps every present.

@@ -267,7 +267,7 @@ FPlayCheckConsoleCommands::FPlayCheckConsoleCommands()
 	StartCommand = IConsoleManager::Get().RegisterConsoleCommand(
 		TEXT("capture.start"),
 		TEXT("capture.start <tag> [seconds=N] [timing=dilation|fixed|realtime] [fixed_fps=N] [slomo=F] "
-		     "[realtime=1] [record_fps=N] [bitrate_kbps=N] [sample_every=N] [every=N] "
+		     "[realtime=1] [record_fps=N] [bitrate_kbps=N] [sample_every=N] [stills=auto|sheets|none] [every=N] "
 		     "[sheet_cols=N] [sheet_rows=N] [tile_width=N] [tile_height=N] [playback_fps=N] "
 		     "[overview_tiles=N] [overview_tile_height=N] [overview_cols=N] "
 		     "[warmup_frames=N] [res=WxH|native] [show_ui=0|1] [timecode=0|1] [timecode_scale=N] "
@@ -1405,6 +1405,19 @@ bool FPlayCheckConsoleCommands::ParseOptions(const TArray<FString>& Args, const 
 					return false;
 				}
 				Options.Players.Add(PlayerNumber);
+			}
+		}
+		else if (Key == TEXT("stills"))
+		{
+			const FString StillsMode = Value.ToLower();
+			if (StillsMode == TEXT("auto"))        { Options.Stills = EPlayCheckCaptureStills::Auto; }
+			else if (StillsMode == TEXT("sheets")) { Options.Stills = EPlayCheckCaptureStills::Sheets; }
+			else if (StillsMode == TEXT("none"))   { Options.Stills = EPlayCheckCaptureStills::None; }
+			else
+			{
+				UE_LOGF(LogPlayCheck, Error,
+					"capture.start: stills must be 'auto', 'sheets' or 'none', got '%ls'", *Value);
+				return false;
 			}
 		}
 		else if (Key == TEXT("timing"))

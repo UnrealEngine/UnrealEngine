@@ -400,6 +400,34 @@ void FPlayCheckToolsetSpec::Define()
 			}
 		});
 
+		It("fails a stills call at once for a run outside the capture directory", [this]()
+		{
+			const TOptional<TArray<int32>> FirstFrame(TArray<int32>{ 0 });
+			const UPlayCheckStillsAsyncResult* const Outside = UPlayCheckCaptureToolset::ExtractStills(TEXT("C:/Temp"), -1, FirstFrame);
+			TestTrue(FString::Printf(TEXT("stills outside the root (got: %s)"), *Outside->Error),
+				Outside->bIsComplete && Outside->Error.StartsWith(TEXT("ExtractStills: ")) && Outside->Error.Contains(TEXT("not under the capture directory")));
+			const UPlayCheckContactSheetAsyncResult* const SheetOutside = UPlayCheckCaptureToolset::MakeContactSheet(FPaths::ProjectSavedDir() / TEXT("Capture/../Config"));
+			TestTrue(FString::Printf(TEXT("a sheet outside the root (got: %s)"), *SheetOutside->Error),
+				SheetOutside->bIsComplete && SheetOutside->Error.StartsWith(TEXT("MakeContactSheet: ")) && SheetOutside->Error.Contains(TEXT("not under the capture directory")));
+		});
+
+		It("passes the Stills setting to the capture's options and leaves the default where it is not set", [this]()
+		{
+			FPlayCheckCaptureOptions Options;
+			FPlayCheckCaptureSettings Settings;
+			Settings.ApplyTo(Options);
+			TestEqual(TEXT("unset keeps Auto"), Options.Stills, EPlayCheckCaptureStills::Auto);
+			Settings.Stills = EPlayCheckCaptureStills::Sheets;
+			Settings.ApplyTo(Options);
+			TestEqual(TEXT("Sheets is passed on"), Options.Stills, EPlayCheckCaptureStills::Sheets);
+			Settings.Stills = EPlayCheckCaptureStills::None;
+			Settings.ApplyTo(Options);
+			TestEqual(TEXT("None is passed on"), Options.Stills, EPlayCheckCaptureStills::None);
+			Settings.Stills.Reset();
+			Settings.ApplyTo(Options);
+			TestEqual(TEXT("unset keeps what the options held"), Options.Stills, EPlayCheckCaptureStills::None);
+		});
+
 		It("refuses RemoveClient at once with no play session running", [this]()
 		{
 			// With a session live it would really take the client out.

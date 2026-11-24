@@ -16,6 +16,7 @@ class FPlayCheckNearClipArbiter;
 class FPlayCheckOverlayRegistry;
 class FPlayCheckRenderModes;
 class FPlayCheckScreenshots;
+class FPlayCheckStills;
 class FPlayCheckSessionControl;
 class FPlayCheckStagedView;
 
@@ -99,6 +100,9 @@ public:
 	// The process-wide screenshot requests (PlayCheckScreenshots.h), ticked after the capture manager. Asserts like Get().
 	static UE_API FPlayCheckScreenshots& GetScreenshots();
 
+	// Stills and contact sheets decoded from a finished recording (PlayCheckStills.h). Asserts like Get().
+	static UE_API FPlayCheckStills& GetStills();
+
 	// Ask the module to drain `RunToken`'s result when it lands and broadcast OnCaptureCompleted().
 	//
 	// A finished run's result waits under its token until someone consumes it via TryConsumeResult; it
@@ -147,6 +151,7 @@ private:
 	TUniquePtr<FPlayCheckRenderModes> RenderModes;
 	TUniquePtr<FPlayCheckSessionControl> SessionControl;
 	TUniquePtr<FPlayCheckScreenshots> Screenshots;
+	TUniquePtr<FPlayCheckStills> Stills;
 	TArray<uint64> WatchedTokens;
 	FOnPlayCheckCaptureCompleted CaptureCompletedDelegate;
 

@@ -8,6 +8,8 @@
 
 #if PLATFORM_WINDOWS
 
+#include "Algo/BinarySearch.h"
+#include "Algo/StableSort.h"
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
 #include "Templates/RefCounting.h"
@@ -105,10 +107,39 @@ namespace PlayCheckMp4DecoderPrivate
 		}
 	};
 
-	// Seconds to the end of the last fragment whose mdat is whole; 0 unless a parseable single-track fragmented mp4.
-	// Media Foundation's duration comes from the mfra index, which can be a GOP short and is absent after a crash.
-	double ReadFragmentedMp4DurationSeconds(const FString& Path)
+	// A sample in its track's timescale.
+	struct FTrackSample
 	{
+		uint64 DecodeTime = 0;
+		uint64 Duration = 0;
+		int64 CompositionOffset = 0;
+		bool bFragmentStart = false;
+	};
+
+	// Where a fragment's moof starts, with its first sample's presentation time and duration in the track's timescale.
+	struct FFragmentStart
+	{
+		int64 MoofOffset = 0;
+		uint64 Time = 0;
+		uint64 Duration = 0;
+	};
+
+	// Rounded to the nearest 100 ns, as Media Foundation times its samples.
+	int64 TrackTimeToHns(const uint64 TrackTime, const uint64 Timescale)
+	{
+		return static_cast<int64>((TrackTime / Timescale) * 10000000 + ((TrackTime % Timescale) * 10000000 + Timescale / 2) / Timescale);
+	}
+
+	// Seconds to the end of the last fragment whose mdat is whole, with those fragments' samples in presentation order;
+	// 0 and none unless a parseable single-track fragmented mp4.
+	// Media Foundation's duration comes from the mfra index, which can be a GOP short and is absent after a crash.
+	// OutRefusal is set when the boxes list more samples than a file of this size can hold. OutMistimed is set, and no
+	// sample listed, when the file's own index times a fragment apart from where the fragments before it end.
+	double ReadFragmentedMp4Samples(const FString& Path, TArray<FPlayCheckMp4Sample>& OutSamples, FString& OutRefusal, FString& OutMistimed)
+	{
+		OutSamples.Reset();
+		OutRefusal.Reset();
+		OutMistimed.Reset();
 		const TUniquePtr<FArchive> File(IFileManager::Get().CreateFileReader(*Path, FILEREAD_AllowWrite | FILEREAD_Silent));
 		if (!File.IsValid())
 		{
@@ -116,13 +147,25 @@ namespace PlayCheckMp4DecoderPrivate
 		}
 		const int64 FileSize = File->TotalSize();
 		constexpr int64 MaxIndexBoxBytes = 64 * 1024 * 1024;
+		// A run with no per-sample fields takes no bytes per sample, so a small box can claim any number: every sample
+		// is at least a byte of the file, and no recording holds more than days of frames.
+		constexpr int64 MaxSamples = 4 * 1024 * 1024;
+		const int64 MaxSamplesInFile = FMath::Min(MaxSamples, FileSize);
+		// Every sample listed so far, those of a fragment dropped for want of its mdat too: each one is walked.
+		int64 ListedSamples = 0;
 		TArray<uint8> BoxBytes;
 		uint64 Timescale = 0;
 		uint64 TrackDefaultDuration = 0;
 		uint64 DecodeEnd = 0;
-		// A fragment's duration counts once the mdat after it is known to be whole.
+		// A fragment's duration and samples count once the mdat after it is known to be whole.
 		uint64 PendingFragmentEnd = 0;
 		bool bFragmentPending = false;
+		int64 PendingMoofOffset = 0;
+		TArray<FTrackSample> PendingSamples;
+		TArray<FTrackSample> Samples;
+		TArray<FFragmentStart> Fragments;
+		// The mfra index's entries, with the moof each names in MoofOffset.
+		TArray<FFragmentStart> IndexEntries;
 		for (int64 Offset = 0; Offset + 8 <= FileSize;)
 		{
 			uint8 Header[16];
@@ -135,14 +178,21 @@ namespace PlayCheckMp4DecoderPrivate
 			if (bFragmentPending && Box.Type == BoxType("mdat") && bWhole)
 			{
 				DecodeEnd = FMath::Max(DecodeEnd, PendingFragmentEnd);
+				Samples.Append(PendingSamples);
+				if (!PendingSamples.IsEmpty())
+				{
+					const FTrackSample& First = PendingSamples[0];
+					Fragments.Add({ PendingMoofOffset, static_cast<uint64>(FMath::Max<int64>(0, static_cast<int64>(First.DecodeTime) + First.CompositionOffset)), First.Duration });
+				}
 			}
 			bFragmentPending = false;
+			PendingSamples.Reset();
 			if (!bWhole || File->IsError())
 			{
 				break;
 			}
 			const int64 BoxSize = Box.End;
-			if (Box.Type == BoxType("moov") || Box.Type == BoxType("moof"))
+			if (Box.Type == BoxType("moov") || Box.Type == BoxType("moof") || Box.Type == BoxType("mfra"))
 			{
 				if (BoxSize > MaxIndexBoxBytes)
 				{
@@ -189,6 +239,26 @@ namespace PlayCheckMp4DecoderPrivate
 					const bool bVersion1 = Reader.Read(MediaHeader.PayloadOffset, 1) == 1;
 					Timescale = Reader.Read(MediaHeader.PayloadOffset + (bVersion1 ? 20 : 12), 4);
 				}
+				else if (Box.Type == BoxType("mfra"))
+				{
+					FMp4Box Index;
+					if (Reader.FindChild(Box.PayloadOffset, Box.End, BoxType("tfra"), Index))
+					{
+						// version/flags, track_ID, the byte lengths of an entry's three numbers, entry count; then per entry
+						// a time and a moof offset, 64-bit in a version 1 box, and the three numbers.
+						const int32 TimeBytes = Reader.Read(Index.PayloadOffset, 1) == 1 ? 8 : 4;
+						const uint32 Lengths = static_cast<uint32>(Reader.Read(Index.PayloadOffset + 8, 4));
+						const int64 EntryBytes = 2 * TimeBytes + 3 + ((Lengths >> 4) & 3) + ((Lengths >> 2) & 3) + (Lengths & 3);
+						const int64 EntriesAt = Index.PayloadOffset + 16;
+						const int64 EntryCount = FMath::Min<int64>(static_cast<int64>(Reader.Read(Index.PayloadOffset + 12, 4)), (Index.End - EntriesAt) / EntryBytes);
+						IndexEntries.Reserve(IndexEntries.Num() + static_cast<int32>(FMath::Max<int64>(0, EntryCount)));
+						for (int64 Entry = 0; Entry < EntryCount && !Reader.bOverrun; ++Entry)
+						{
+							const int64 EntryAt = EntriesAt + Entry * EntryBytes;
+							IndexEntries.Add({ static_cast<int64>(Reader.Read(EntryAt + TimeBytes, TimeBytes)), Reader.Read(EntryAt, TimeBytes), 0 });
+						}
+					}
+				}
 				else
 				{
 					uint64 FragmentEnd = DecodeEnd;
@@ -220,22 +290,37 @@ namespace PlayCheckMp4DecoderPrivate
 								// data_offset (0x01) and first_sample_flags (0x04) precede the per-sample fields.
 								int64 SampleOffset = Payload + 8 + ((Flags & 0x01) != 0 ? 4 : 0) + ((Flags & 0x04) != 0 ? 4 : 0);
 								const int32 SampleBytes = 4 * (((Flags & 0x100) != 0) + ((Flags & 0x200) != 0) + ((Flags & 0x400) != 0) + ((Flags & 0x800) != 0));
-								if ((Flags & 0x100) == 0 || SampleBytes == 0)
+								// Per sample: duration (0x100), size (0x200), flags (0x400), then the composition offset (0x800),
+								// signed in a version 1 box.
+								const int32 CompositionOffsetAt = 4 * (((Flags & 0x100) != 0) + ((Flags & 0x200) != 0) + ((Flags & 0x400) != 0));
+								const bool bSignedOffsets = Reader.Read(Payload, 1) == 1;
+								ListedSamples += static_cast<int64>(SampleCount);
+								if (ListedSamples > MaxSamplesInFile)
 								{
-									TrackTime += SampleCount * DefaultDuration;
+									OutRefusal = FString::Printf(
+										TEXT("%s: its fragment boxes list more than %lld frames, more than a %lld-byte recording holds"),
+										*Path, MaxSamplesInFile, FileSize);
+									return 0.0;
 								}
-								else
+								for (uint64 Sample = 0; Sample < SampleCount && !Reader.bOverrun; ++Sample, SampleOffset += SampleBytes)
 								{
-									for (uint64 Sample = 0; Sample < SampleCount && !Reader.bOverrun; ++Sample, SampleOffset += SampleBytes)
+									FTrackSample& TrackSample = PendingSamples.AddDefaulted_GetRef();
+									TrackSample.DecodeTime = TrackTime;
+									TrackSample.Duration = (Flags & 0x100) != 0 ? Reader.Read(SampleOffset, 4) : DefaultDuration;
+									if ((Flags & 0x800) != 0)
 									{
-										TrackTime += Reader.Read(SampleOffset, 4);
+										const uint32 RawOffset = static_cast<uint32>(Reader.Read(SampleOffset + CompositionOffsetAt, 4));
+										TrackSample.CompositionOffset = bSignedOffsets ? static_cast<int64>(static_cast<int32>(RawOffset)) : static_cast<int64>(RawOffset);
 									}
+									TrackSample.bFragmentStart = PendingSamples.Num() == 1;
+									TrackTime += TrackSample.Duration;
 								}
 							}
 						}
 						FragmentEnd = FMath::Max(FragmentEnd, TrackTime);
 					}
 					PendingFragmentEnd = FragmentEnd;
+					PendingMoofOffset = Offset;
 					bFragmentPending = true;
 				}
 				if (Reader.bOverrun)
@@ -245,8 +330,55 @@ namespace PlayCheckMp4DecoderPrivate
 			}
 			Offset += BoxSize;
 		}
-		return Timescale > 0 ? static_cast<double>(DecodeEnd) / static_cast<double>(Timescale) : 0.0;
+		if (Timescale == 0)
+		{
+			return 0.0;
+		}
+		// Media Foundation times a fragment by the file's index; the samples here are timed by adding up the fragments
+		// before it. A decoded frame is matched to its sample by time, which holds only where the two agree.
+		for (const FFragmentStart& Entry : IndexEntries)
+		{
+			const int32 Listed = Algo::BinarySearchBy(Fragments, Entry.MoofOffset, &FFragmentStart::MoofOffset);
+			if (Listed == INDEX_NONE)
+			{
+				continue;
+			}
+			const int64 IndexHns = TrackTimeToHns(Entry.Time, Timescale);
+			const int64 SummedHns = TrackTimeToHns(Fragments[Listed].Time, Timescale);
+			const int64 FrameHns = TrackTimeToHns(Fragments[Listed].Time + Fragments[Listed].Duration, Timescale) - SummedHns;
+			if (FMath::Abs(IndexHns - SummedHns) > FMath::Max<int64>(FrameHns / 2, 5000))
+			{
+				OutMistimed = FString::Printf(
+					TEXT("%s: its index times the fragment at byte %lld at %.4f s where the fragments before it end at %.4f s, so its frames cannot be told apart reliably; a recording timed from 0 without a gap is expected"),
+					*Path, Entry.MoofOffset, static_cast<double>(IndexHns) / 1.0e7, static_cast<double>(SummedHns) / 1.0e7);
+				return static_cast<double>(DecodeEnd) / static_cast<double>(Timescale);
+			}
+		}
+		OutSamples.Reserve(Samples.Num());
+		for (const FTrackSample& TrackSample : Samples)
+		{
+			FPlayCheckMp4Sample& Sample = OutSamples.AddDefaulted_GetRef();
+			const uint64 PresentationTime = static_cast<uint64>(FMath::Max<int64>(0, static_cast<int64>(TrackSample.DecodeTime) + TrackSample.CompositionOffset));
+			Sample.TimeHns = TrackTimeToHns(PresentationTime, Timescale);
+			Sample.DurationHns = TrackTimeToHns(PresentationTime + TrackSample.Duration, Timescale) - Sample.TimeHns;
+			Sample.bFragmentStart = TrackSample.bFragmentStart;
+		}
+		Algo::StableSortBy(OutSamples, &FPlayCheckMp4Sample::TimeHns);
+		return static_cast<double>(DecodeEnd) / static_cast<double>(Timescale);
 	}
+}
+
+TArray<FPlayCheckMp4Sample> ReadPlayCheckMp4Samples(const FString& Path, FString* const OutRefusal)
+{
+	TArray<FPlayCheckMp4Sample> Samples;
+	FString Refusal;
+	FString Mistimed;
+	PlayCheckMp4DecoderPrivate::ReadFragmentedMp4Samples(Path, Samples, Refusal, Mistimed);
+	if (OutRefusal != nullptr)
+	{
+		*OutRefusal = Refusal.IsEmpty() ? MoveTemp(Mistimed) : MoveTemp(Refusal);
+	}
+	return Samples;
 }
 
 struct FPlayCheckMp4Decoder::FImpl
@@ -274,6 +406,18 @@ bool FPlayCheckMp4Decoder::Open(const FString& AbsoluteMp4Path, FString& OutErro
 	FramesRead = 0;
 	bWarnedFrameRateConversion = false;
 	DurationSeconds = 0.0;
+	Samples.Reset();
+	SamplesRefusal.Reset();
+
+	// Before Media Foundation is given the file.
+	FString SampleTableRefusal;
+	const double FragmentedDurationSeconds = PlayCheckMp4DecoderPrivate::ReadFragmentedMp4Samples(Path, Samples, SampleTableRefusal, SamplesRefusal);
+	if (!SampleTableRefusal.IsEmpty())
+	{
+		OutError = MoveTemp(SampleTableRefusal);
+		UE_LOGF(LogPlayCheck, Error, "FPlayCheckMp4Decoder: %ls", *OutError);
+		return false;
+	}
 
 	if (!IsPlayCheckMediaFoundationAvailable())
 	{
@@ -300,7 +444,7 @@ bool FPlayCheckMp4Decoder::Open(const FString& AbsoluteMp4Path, FString& OutErro
 	}
 
 	// Released again by Close on any failure below, so a failed Open holds nothing.
-	const auto OpenReader = [this, &OutError]() -> bool
+	const auto OpenReader = [this, &OutError, FragmentedDurationSeconds]() -> bool
 	{
 		// MFStartup is reference counted; paired with MFShutdown in Close.
 		MP4_DEC_CHECK_HR(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET));
@@ -336,8 +480,7 @@ bool FPlayCheckMp4Decoder::Open(const FString& AbsoluteMp4Path, FString& OutErro
 			DurationSeconds = static_cast<double>(DurationVariant.uhVal.QuadPart) / 1.0e7;
 		}
 		PropVariantClear(&DurationVariant);
-		// MF_PD_DURATION is unreliable for a fragmented mp4; see PlayCheckMp4DecoderPrivate::ReadFragmentedMp4DurationSeconds.
-		const double FragmentedDurationSeconds = PlayCheckMp4DecoderPrivate::ReadFragmentedMp4DurationSeconds(Path);
+		// MF_PD_DURATION is unreliable for a fragmented mp4; see PlayCheckMp4DecoderPrivate::ReadFragmentedMp4Samples.
 		if (FragmentedDurationSeconds > 0.0)
 		{
 			DurationSeconds = FragmentedDurationSeconds;
@@ -440,6 +583,36 @@ bool FPlayCheckMp4Decoder::ReadCurrentFormat(FString& OutError)
 
 bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>& OutPixels, double& OutPresentationSeconds, bool& bOutEndOfStream, FString& OutError)
 {
+	return ReadFrame(&OutPixels, OutPresentationSeconds, bOutEndOfStream, OutError);
+}
+
+bool FPlayCheckMp4Decoder::SkipNextFrame(double& OutPresentationSeconds, bool& bOutEndOfStream, FString& OutError)
+{
+	return ReadFrame(nullptr, OutPresentationSeconds, bOutEndOfStream, OutError);
+}
+
+bool FPlayCheckMp4Decoder::Seek(const double Seconds, FString& OutError)
+{
+	check(FPlatformTLS::GetCurrentThreadId() == OwningThreadId);
+	check(bOpen);
+	PROPVARIANT Position;
+	PropVariantInit(&Position);
+	Position.vt = VT_I8;
+	Position.hVal.QuadPart = static_cast<LONGLONG>(FMath::Max(0.0, Seconds) * 1.0e7 + 0.5);
+	const HRESULT SeekResult = Impl->Reader->SetCurrentPosition(GUID_NULL, Position);
+	PropVariantClear(&Position);
+	if (FAILED(SeekResult))
+	{
+		OutError = FString::Printf(TEXT("%s: could not seek to %.3f s: 0x%08X - %s"), *Path, Seconds, static_cast<uint32>(SeekResult),
+			*GetPlayCheckComErrorMessage(SeekResult));
+		UE_LOGF(LogPlayCheck, Verbose, "FPlayCheckMp4Decoder: %ls", *OutError);
+		return false;
+	}
+	return true;
+}
+
+bool FPlayCheckMp4Decoder::ReadFrame(TArray<FColor>* const OutPixels, double& OutPresentationSeconds, bool& bOutEndOfStream, FString& OutError)
+{
 	check(FPlatformTLS::GetCurrentThreadId() == OwningThreadId);
 	check(bOpen);
 	bOutEndOfStream = false;
@@ -473,6 +646,13 @@ bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>& OutPixels, double& OutP
 		}
 	}
 
+	OutPresentationSeconds = static_cast<double>(SampleTime) / 1.0e7;
+	++FramesRead;
+	if (OutPixels == nullptr)
+	{
+		return true;
+	}
+
 	TRefCountPtr<IMFMediaBuffer> Buffer;
 	MP4_DEC_CHECK_HR(Sample->ConvertToContiguousBuffer(Buffer.GetInitReference()));
 	// A 2D buffer reports its own pitch, signed, with the first scanline; a plain one is laid out at the type's
@@ -495,7 +675,7 @@ bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>& OutPixels, double& OutP
 		if (static_cast<int64>(CurrentLength) < static_cast<int64>(FMath::Abs(Pitch)) * BufferHeight)
 		{
 			Buffer->Unlock();
-			OutError = FString::Printf(TEXT("%s: frame %d holds %u bytes, short of %dx%d at stride %d"), *Path, FramesRead,
+			OutError = FString::Printf(TEXT("%s: frame %d holds %u bytes, short of %dx%d at stride %d"), *Path, FramesRead - 1,
 				static_cast<uint32>(CurrentLength), BufferWidth, BufferHeight, static_cast<int32>(Pitch));
 			UE_LOGF(LogPlayCheck, Error, "FPlayCheckMp4Decoder: %ls", *OutError);
 			return false;
@@ -503,11 +683,11 @@ bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>& OutPixels, double& OutP
 	}
 
 	// RGB32 is B, G, R, X in memory, which is FColor's layout; the unused byte becomes an opaque alpha.
-	OutPixels.SetNumUninitialized(Width * Height);
+	OutPixels->SetNumUninitialized(Width * Height);
 	for (int32 Row = 0; Row < Height; ++Row)
 	{
 		const BYTE* const SourceRow = FirstScanline + (static_cast<int64>(ApertureY) + Row) * Pitch + static_cast<int64>(ApertureX) * 4;
-		FColor* const DestinationRow = OutPixels.GetData() + static_cast<int64>(Row) * Width;
+		FColor* const DestinationRow = OutPixels->GetData() + static_cast<int64>(Row) * Width;
 		FMemory::Memcpy(DestinationRow, SourceRow, static_cast<SIZE_T>(Width) * sizeof(FColor));
 		for (int32 Column = 0; Column < Width; ++Column)
 		{
@@ -522,9 +702,6 @@ bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>& OutPixels, double& OutP
 	{
 		MP4_DEC_CHECK_HR(Buffer->Unlock());
 	}
-
-	OutPresentationSeconds = static_cast<double>(SampleTime) / 1.0e7;
-	++FramesRead;
 	return true;
 }
 
@@ -584,6 +761,33 @@ bool FPlayCheckMp4Decoder::ReadNextFrame(TArray<FColor>&, double&, bool&, FStrin
 {
 	OutError = TEXT("mp4 decoding is only supported on Windows (Media Foundation)");
 	return false;
+}
+
+bool FPlayCheckMp4Decoder::SkipNextFrame(double&, bool&, FString& OutError)
+{
+	OutError = TEXT("mp4 decoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+bool FPlayCheckMp4Decoder::Seek(double, FString& OutError)
+{
+	OutError = TEXT("mp4 decoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+bool FPlayCheckMp4Decoder::ReadFrame(TArray<FColor>*, double&, bool&, FString& OutError)
+{
+	OutError = TEXT("mp4 decoding is only supported on Windows (Media Foundation)");
+	return false;
+}
+
+TArray<FPlayCheckMp4Sample> ReadPlayCheckMp4Samples(const FString&, FString* const OutRefusal)
+{
+	if (OutRefusal != nullptr)
+	{
+		OutRefusal->Reset();
+	}
+	return TArray<FPlayCheckMp4Sample>();
 }
 
 void FPlayCheckMp4Decoder::Close() {}

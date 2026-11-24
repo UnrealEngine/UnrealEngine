@@ -14,6 +14,9 @@ FPlayCheckCaptureOptions::FPlayCheckCaptureOptions()
 	Timing = Defaults.bRealtime ? EPlayCheckCaptureTiming::Realtime
 		: Defaults.bFixedTimestep ? EPlayCheckCaptureTiming::Fixed
 		: EPlayCheckCaptureTiming::Dilation;
+	Stills = Defaults.Stills == EPlayCheckBurstStills::Sheets ? EPlayCheckCaptureStills::Sheets
+		: Defaults.Stills == EPlayCheckBurstStills::None ? EPlayCheckCaptureStills::None
+		: EPlayCheckCaptureStills::Auto;
 	PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 
 	FixedFps = Defaults.FixedFps;
@@ -176,6 +179,9 @@ bool FPlayCheckCaptureOptions::ToBurstOptions(FPlayCheckBurstOptions& OutOptions
 	OutOptions.RecordFps = RecordFps;
 	OutOptions.BitrateKbps = BitrateKbps;
 	OutOptions.SampleEveryEncodedFrames = SampleEvery;
+	OutOptions.Stills = Stills == EPlayCheckCaptureStills::Sheets ? EPlayCheckBurstStills::Sheets
+		: Stills == EPlayCheckCaptureStills::None ? EPlayCheckBurstStills::None
+		: EPlayCheckBurstStills::Auto;
 	OutOptions.SheetGridCols = SheetCols;
 	OutOptions.SheetGridRows = SheetRows;
 	OutOptions.TileWidth = TileWidth;

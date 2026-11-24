@@ -3,6 +3,7 @@
 #include "PlayCheckCaptureToolset.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckScreenshots.h"
+#include "PlayCheckStills.h"
 #include "PlayCheckToolsetErrors.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -30,6 +31,7 @@ void FPlayCheckCaptureSettings::ApplyTo(FPlayCheckCaptureOptions& Options) const
 	Options.RecordFps = RecordFps.Get(Options.RecordFps);
 	Options.BitrateKbps = BitrateKbps.Get(Options.BitrateKbps);
 	Options.SampleEvery = SampleEvery.Get(Options.SampleEvery);
+	Options.Stills = Stills.Get(Options.Stills);
 	Options.SheetCols = SheetCols.Get(Options.SheetCols);
 	Options.SheetRows = SheetRows.Get(Options.SheetRows);
 	Options.TileWidth = TileWidth.Get(Options.TileWidth);
@@ -189,6 +191,49 @@ namespace
 				Written.IsEmpty() ? TEXT("") : TEXT(" -- written: "), *FString::Join(Written, TEXT(", "))));
 		}
 	};
+
+	FPlayCheckRecordingInfo MakeRecordingInfo(const FPlayCheckStillsSource& Source)
+	{
+		FPlayCheckRecordingInfo Info;
+		Info.Mp4Path = Source.Mp4Path;
+		Info.Player = Source.Player;
+		Info.TimingMode = Source.TimingMode;
+		Info.Mp4FrameCount = Source.Mp4FrameCount;
+		Info.Mp4DurationSeconds = Source.Mp4DurationSeconds;
+		Info.FrameSize = Source.FrameSize;
+		Info.PixelFormat = Source.PixelFormat;
+		Info.RowSource = Source.RowSource;
+		Info.bNoManifest = Source.bNoManifest;
+		Info.Note = Source.Note;
+		return Info;
+	}
+
+	TArray<FPlayCheckStillInfo> MakeStillInfos(const TArray<FPlayCheckStill>& Stills)
+	{
+		TArray<FPlayCheckStillInfo> Infos;
+		Infos.Reserve(Stills.Num());
+		for (const FPlayCheckStill& Still : Stills)
+		{
+			FPlayCheckStillInfo& Info = Infos.AddDefaulted_GetRef();
+			Info.Mp4Frame = Still.Mp4Frame;
+			Info.Mp4TimeSeconds = Still.Mp4TimeSeconds;
+			Info.PngPath = Still.PngPath;
+			Info.EngineFrame = Still.EngineFrame;
+			Info.WallClockTime = Still.WallClockSeconds;
+			Info.WorldElapsedTime = Still.WorldElapsedTime;
+			Info.WorldTickCounter = Still.WorldTickCounter;
+			Info.WorldTimeSeconds = Still.WorldTimeSeconds;
+			Info.RunFrameFile = Still.RunFrameFile;
+			Info.Row = Still.RowJson;
+		}
+		return Infos;
+	}
+
+	// A negative seconds argument leaves that end of a range to the recording.
+	TOptional<double> MakeRangeEnd(const double Seconds)
+	{
+		return Seconds < 0.0 ? TOptional<double>() : TOptional<double>(Seconds);
+	}
 
 	// Asks for every request; Infos[k] describes Requests[k] and takes its outcome.
 	void RequestScreenshots(UPlayCheckScreenshotAsyncResult& Result, const TCHAR* const ToolName, const TArray<FPlayCheckScreenshotRequest>& Requests,
@@ -400,6 +445,84 @@ UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::ScreenshotRenderTarge
 	Info.PngPath = Request.PngPath;
 	UE_LOGF(LogPlayCheckToolset, Log, "ScreenshotRenderTarget: tag=%ls target=%ls %dx%d timeout=%.1f", *Tag, *Info.RenderTarget, Target->SizeX, Target->SizeY, TimeoutSeconds);
 	UE::PlayCheckToolset::RequestScreenshots(*Result, TEXT("ScreenshotRenderTarget"), Requests, MoveTemp(Infos));
+	return Result;
+}
+
+UPlayCheckStillsAsyncResult* UPlayCheckCaptureToolset::ExtractStills(const FString& Run, const int32 Player, const TOptional<TArray<int32>>& Frames,
+	const TOptional<TArray<double>>& Times, const int32 Every, const double FromSeconds, const double ToSeconds)
+{
+	UPlayCheckStillsAsyncResult* const Result = NewObject<UPlayCheckStillsAsyncResult>();
+	FPlayCheckStillsRequest Request;
+	// As Postprocess: the checked full path is the one passed on.
+	Request.Run = UE::PlayCheckToolset::ResolveUnderCaptureRoot(Run);
+	if (Request.Run.IsEmpty())
+	{
+		Result->SetError(FString::Printf(TEXT("ExtractStills: %s"), *UE::PlayCheckToolset::DescribeOutsideCaptureRoot(TEXT("Run"), Run)));
+		return Result;
+	}
+	Request.Player = Player < 0 ? INDEX_NONE : Player;
+	Request.Selection.Frames = Frames.Get(TArray<int32>());
+	Request.Selection.Times = Times.Get(TArray<double>());
+	Request.Selection.Every = Every;
+	Request.Selection.FromSeconds = UE::PlayCheckToolset::MakeRangeEnd(FromSeconds);
+	Request.Selection.ToSeconds = UE::PlayCheckToolset::MakeRangeEnd(ToSeconds);
+	UE_LOGF(LogPlayCheckToolset, Log, "ExtractStills: run=%ls player=%d frames=%d times=%d every=%d range=%g..%g", *Request.Run, Player,
+		Request.Selection.Frames.Num(), Request.Selection.Times.Num(), Every, FromSeconds, ToSeconds);
+	// On the game thread, from the service's tick, or at once for a request it refuses.
+	FPlayCheckModule::GetStills().ExtractStills(Request).Next([Result = TStrongObjectPtr<UPlayCheckStillsAsyncResult>(Result)](FPlayCheckStillsResult Stills)
+	{
+		if (!Stills.Error.IsEmpty())
+		{
+			Result->SetError(FString::Printf(TEXT("ExtractStills: %s%s"), *Stills.Error, Stills.Stills.IsEmpty() ? TEXT("")
+				: *FString::Printf(TEXT(" -- %d still(s) were written to %s before it"), Stills.Stills.Num(), *Stills.OutputDirectory)));
+			return;
+		}
+		FPlayCheckExtractStillsResult Value;
+		Value.Recording = UE::PlayCheckToolset::MakeRecordingInfo(Stills.Source);
+		Value.OutputDirectory = Stills.OutputDirectory;
+		Value.IndexPath = Stills.IndexPath;
+		Value.Stills = UE::PlayCheckToolset::MakeStillInfos(Stills.Stills);
+		Result->SetValue(Value);
+	});
+	return Result;
+}
+
+UPlayCheckContactSheetAsyncResult* UPlayCheckCaptureToolset::MakeContactSheet(const FString& Run, const int32 Player, const int32 Columns, const int32 Rows,
+	const double FromSeconds, const double ToSeconds)
+{
+	UPlayCheckContactSheetAsyncResult* const Result = NewObject<UPlayCheckContactSheetAsyncResult>();
+	FPlayCheckContactSheetRequest Request;
+	Request.Run = UE::PlayCheckToolset::ResolveUnderCaptureRoot(Run);
+	if (Request.Run.IsEmpty())
+	{
+		Result->SetError(FString::Printf(TEXT("MakeContactSheet: %s"), *UE::PlayCheckToolset::DescribeOutsideCaptureRoot(TEXT("Run"), Run)));
+		return Result;
+	}
+	Request.Player = Player < 0 ? INDEX_NONE : Player;
+	Request.Columns = Columns;
+	Request.Rows = Rows;
+	Request.FromSeconds = UE::PlayCheckToolset::MakeRangeEnd(FromSeconds);
+	Request.ToSeconds = UE::PlayCheckToolset::MakeRangeEnd(ToSeconds);
+	UE_LOGF(LogPlayCheckToolset, Log, "MakeContactSheet: run=%ls player=%d grid=%dx%d range=%g..%g", *Request.Run, Player, Columns, Rows,
+		FromSeconds, ToSeconds);
+	FPlayCheckModule::GetStills().MakeContactSheet(Request).Next([Result = TStrongObjectPtr<UPlayCheckContactSheetAsyncResult>(Result)](FPlayCheckContactSheetResult Sheet)
+	{
+		if (!Sheet.Error.IsEmpty())
+		{
+			Result->SetError(FString::Printf(TEXT("MakeContactSheet: %s"), *Sheet.Error));
+			return;
+		}
+		FPlayCheckMakeContactSheetResult Value;
+		Value.Recording = UE::PlayCheckToolset::MakeRecordingInfo(Sheet.Source);
+		Value.PngPath = Sheet.PngPath;
+		Value.IndexPath = Sheet.IndexPath;
+		Value.Size = Sheet.Size;
+		Value.Columns = Sheet.Columns;
+		Value.Rows = Sheet.Rows;
+		Value.TileSize = Sheet.TileSize;
+		Value.Tiles = UE::PlayCheckToolset::MakeStillInfos(Sheet.Tiles);
+		Result->SetValue(Value);
+	});
 	return Result;
 }
 

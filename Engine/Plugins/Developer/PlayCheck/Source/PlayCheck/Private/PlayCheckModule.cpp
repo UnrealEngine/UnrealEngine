@@ -10,6 +10,7 @@
 #include "PlayCheckOverlayRegistry.h"
 #include "PlayCheckRenderModes.h"
 #include "PlayCheckScreenshots.h"
+#include "PlayCheckStills.h"
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckStagedView.h"
 #include "Engine/Engine.h"
@@ -78,6 +79,7 @@ void FPlayCheckModule::StartupModule()
 	RenderModes = MakeUnique<FPlayCheckRenderModes>();
 	SessionControl = MakeUnique<FPlayCheckSessionControl>();
 	Screenshots = MakeUnique<FPlayCheckScreenshots>();
+	Stills = MakeUnique<FPlayCheckStills>();
 	ConsoleCommands = MakeUnique<FPlayCheckConsoleCommands>();
 
 	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -115,6 +117,9 @@ void FPlayCheckModule::ShutdownModule()
 	// refused by the service rather than finding none.
 	check(Screenshots.IsValid());
 	Screenshots->Shutdown();
+	// As the screenshots: the call decoding stops at its next frame, and every waiting call's continuation runs here.
+	check(Stills.IsValid());
+	Stills->Shutdown();
 
 	// Fail every drive and wait, deliver the released run to its watcher, then tell every other watcher
 	// nothing is coming, so no await is left waiting on a module that no longer exists. Both managers stay
@@ -175,6 +180,7 @@ void FPlayCheckModule::ShutdownModule()
 	RenderModes.Reset();
 	// Shut down above; kept until nothing is left that could ask it for a screenshot.
 	Screenshots.Reset();
+	Stills.Reset();
 	// Last, after everything above: hands the Lumen cvars back, removes its ticker and listeners, and refuses any later
 	// request into the unloading module.
 	UE::PlayCheck::LightingSettle::Shutdown();
@@ -250,6 +256,13 @@ FPlayCheckScreenshots& FPlayCheckModule::GetScreenshots()
 	return *Instance->Screenshots;
 }
 
+FPlayCheckStills& FPlayCheckModule::GetStills()
+{
+	check(Instance);
+	check(Instance->Stills.IsValid());
+	return *Instance->Stills;
+}
+
 FPlayCheckRenderModes& FPlayCheckModule::GetRenderModes()
 {
 	check(Instance);
@@ -305,6 +318,7 @@ bool FPlayCheckModule::OnTick(const float DeltaTime)
 	TickAutoStop();
 	CaptureBurstManager->Tick(DeltaTime);
 	Screenshots->Tick();
+	Stills->Tick();
 	DrainWatchedTokens();
 	return true;
 }

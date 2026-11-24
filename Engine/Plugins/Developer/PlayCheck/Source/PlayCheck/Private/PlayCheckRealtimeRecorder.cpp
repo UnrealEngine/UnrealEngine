@@ -422,7 +422,7 @@ void FPlayCheckRealtimeRecorder::EncodeAndDrain_RenderThread(FRHITexture* BackBu
 
 	// A PNG every Nth fed frame, and each software frame, read back through the ring; one copy when a frame is both. With the
 	// software encoder the region is the even size it encodes, stills included.
-	const bool bSampleStill = FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
+	const bool bSampleStill = Options.bSampleStills && FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
 	FPlayCheckReadbackTag Tag;
 	if ((bSampleStill || bSoftwareFrame) && ReserveFedFrame_RenderThread(bSampleStill, bSoftwareFrame, /*bOpaque=*/false, NowSeconds, Tag))
 	{
@@ -712,7 +712,7 @@ void FPlayCheckRealtimeRecorder::EncodeRenderTarget_RenderThread(FRHITexture* co
 	}
 
 	// The encoder's own copy of the composite may have moved it, so the ring moves it to CopySrc and leaves it in SRVMask.
-	const bool bSampleStill = FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
+	const bool bSampleStill = Options.bSampleStills && FedFrameCount % FMath::Max(1, Options.SampleEveryEncodedFrames) == 0;
 	FPlayCheckReadbackTag Tag;
 	if ((bSampleStill || bSoftwareEncode) && ReserveFedFrame_RenderThread(bSampleStill, bSoftwareEncode, /*bOpaque=*/true, NowSeconds, Tag))
 	{

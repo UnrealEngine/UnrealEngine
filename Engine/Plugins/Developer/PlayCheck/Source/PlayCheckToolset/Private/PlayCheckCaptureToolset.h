@@ -53,6 +53,15 @@ struct FPlayCheckCaptureSettings
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> SampleEvery;
 
+	/**
+	 * Which stills the capture writes before it completes. Default Auto: frame PNGs, contact sheets and the overview.
+	 * Sheets: the sheets and the overview, no frame PNG. None: the mp4 and manifest only. With Sheets or None the result's
+	 * frame count still counts the frames filmed; get any frame's pixels with ExtractStills. On Realtime, Sheets cuts its
+	 * tiles from the mp4 (H.264 4:2:0).
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
+	TOptional<EPlayCheckCaptureStills> Stills;
+
 	/** Dense contact-sheet columns. Default 4, 1..64. */
 	UPROPERTY(meta = (PythonReadWrite))
 	TOptional<int32> SheetCols;
@@ -236,10 +245,201 @@ public:
 	FPlayCheckScreenshotResult Value;
 };
 
+/** The recording an ExtractStills or MakeContactSheet call read. */
+USTRUCT(BlueprintType)
+struct FPlayCheckRecordingInfo
+{
+	GENERATED_BODY()
+
+	/** The mp4 the frames were decoded from. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString Mp4Path;
+
+	/** The filmed player whose recording it is; -1 when no manifest says. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Player = INDEX_NONE;
+
+	/** The run's timing mode from its manifest ("fixed", "dilation", "realtime"); empty when no manifest describes the mp4. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString TimingMode;
+
+	/** Frames the mp4 holds: every frame of each fragment that is whole, so a recording cut short by a crash counts what can be read. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Mp4FrameCount = 0;
+
+	/** Seconds the mp4 plays for. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double Mp4DurationSeconds = 0.0;
+
+	/** The size of every still, the mp4's own. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FIntPoint FrameSize = FIntPoint::ZeroValue;
+
+	/** How the mp4 stores pixels. "h264_420" is lossy with half-resolution colour: stills from it are close to the frames that were filmed, never equal to them. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString PixelFormat;
+
+	/** Where each still's Row came from: "mp4_frames" (the run's mp4_frames.jsonl), "frame_timings" (manifest.json), or empty when the run kept no row per mp4 frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString RowSource;
+
+	/** True when no manifest describes the mp4 (a recording cut short, or an mp4 named on its own): its stills carry no rows. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	bool bNoManifest = false;
+
+	/** Anything to know about how rows were joined to frames, such as a row count that differs from the frame count; empty when they agree. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString Note;
+};
+
+/** One frame taken from a recording's mp4, with what its run recorded for that frame. */
+USTRUCT(BlueprintType)
+struct FPlayCheckStillInfo
+{
+	GENERATED_BODY()
+
+	/** The frame's number in the mp4, from 0: on Realtime the line of mp4_frames.jsonl with the same mp4_frame, on Fixed and Dilation the frame_timings[] row with the same mp4_frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Mp4Frame = INDEX_NONE;
+
+	/** When the mp4 shows the frame, in seconds from its start. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double Mp4TimeSeconds = 0.0;
+
+	/** The PNG, under the run's stills folder; GetCaptureImage returns it. Empty for a contact sheet's tile. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString PngPath;
+
+	/** The row's engine_frame; -1 when the run kept no row for this frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int64 EngineFrame = -1;
+
+	/** The row's wall_clock_time; -1 without one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WallClockTime = -1.0;
+
+	/** The row's world_elapsed_time; -1 without one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WorldElapsedTime = -1.0;
+
+	/** The row's world_tick_counter; -1 without one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 WorldTickCounter = -1;
+
+	/** The row's world_time_seconds; -1 without one. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WorldTimeSeconds = -1.0;
+
+	/** The run's own frame PNG of the same frame (the row's "file" or "still"), which holds the exact pixels; empty when the run has no such file, as with Stills Sheets or None. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString RunFrameFile;
+
+	/** The frame's whole row as JSON text: the clocks above, the camera and the input fields. Empty when the run kept none. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString Row;
+};
+
+/** What ExtractStills returns. */
+USTRUCT(BlueprintType)
+struct FPlayCheckExtractStillsResult
+{
+	GENERATED_BODY()
+
+	/** The recording that was read. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FPlayCheckRecordingInfo Recording;
+
+	/** The stills folder: <the player's run folder>/stills. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString OutputDirectory;
+
+	/** index.json in the stills folder: this call's stills, each with its row. The next call on the recording replaces it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString IndexPath;
+
+	/** One entry per frame selected, ascending by frame. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FPlayCheckStillInfo> Stills;
+};
+
+/** What MakeContactSheet returns. */
+USTRUCT(BlueprintType)
+struct FPlayCheckMakeContactSheetResult
+{
+	GENERATED_BODY()
+
+	/** The recording that was read. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FPlayCheckRecordingInfo Recording;
+
+	/** The sheet, under the run's stills folder; GetCaptureImage returns it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString PngPath;
+
+	/** index.json in the stills folder: this sheet with its tiles' rows. The next call on the recording replaces it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString IndexPath;
+
+	/** The sheet's size in pixels. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FIntPoint Size = FIntPoint::ZeroValue;
+
+	/** Tiles across. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Columns = 0;
+
+	/** Rows that hold a tile. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Rows = 0;
+
+	/** Each tile's size: the frame fitted into 480x270 with its shape kept. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FIntPoint TileSize = FIntPoint::ZeroValue;
+
+	/** The frame each tile shows, row by row from the top left. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FPlayCheckStillInfo> Tiles;
+};
+
+/** Completes once every selected still is written, or fails saying why and how many were written. */
+UCLASS(BlueprintType)
+class UPlayCheckStillsAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckExtractStillsResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckExtractStillsResult(InValue), Value);
+	}
+
+	/** The stills written. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckExtractStillsResult Value;
+};
+
+/** Completes once the contact sheet is written, or fails saying why. */
+UCLASS(BlueprintType)
+class UPlayCheckContactSheetAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckMakeContactSheetResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckMakeContactSheetResult(InValue), Value);
+	}
+
+	/** The sheet written. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckMakeContactSheetResult Value;
+};
+
 /**
  * Films the running game (PIE or -game) so you can see your own gameplay, animation, camera, VFX or multiplayer change
  * work before calling it done, or record a reported bug. Writes frames, contact sheets, an mp4 and a per-frame
- * manifest.json to read back, and takes single screenshots of what each player sees without stalling the game. Pairs
+ * manifest.json to read back, takes single screenshots of what each player sees without stalling the game, and cuts
+ * stills and contact sheets out of a finished run's mp4. Pairs
  * with PlayCheckDriveToolset and PlayCheckCameraToolset; for renderer diagnostic views or an editor viewport use
  * SceneCaptureToolset. In the editor, read the PlayCheck skill (AgentSkillToolset) first.
  */
@@ -303,6 +503,9 @@ public:
 	 * rewrites its manifest.json, e.g. with a different sheet layout. A Fixed or Dilation run's mp4 is re-encoded;
 	 * a Realtime run keeps its recorded mp4 and mp4_frames.jsonl untouched (or reports the mp4 missing). Only the
 	 * sheet, tile, overview and PlaybackFps settings change the result, though every setting must still be in range.
+	 * A frame PNG the manifest lists that is not on disk is first written back from the run's mp4, whatever Stills it was
+	 * filmed with: that frame is then the mp4's picture of it (lossy), stills_pixels becomes "mp4", and the filmed mp4 is
+	 * kept, not re-encoded.
 	 * A run that filmed several players is re-composed one client_<N> folder at a time.
 	 * @param RunDirectory A run directory under the project's Saved/Capture directory holding manifest.json: a single-player run, or one client_<N> folder of a multi-player run.
 	 * @param Settings Settings to change from their defaults.
@@ -356,6 +559,47 @@ public:
 	 */
 	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
 	static UPlayCheckScreenshotAsyncResult* ScreenshotRenderTarget(const FString& Tag, const FString& RenderTarget, float TimeoutSeconds = 5.0f);
+
+	/**
+	 * Writes single frames of a finished run's mp4 as PNGs, each with the row the run recorded for that frame (clocks,
+	 * camera, input), so any moment of a recording can be looked at after the fact. Works on a run of any timing, on one
+	 * player of a multi-player run at a time, and on a recording cut short by a crash (the <tag>.partial.mp4 a run leaves
+	 * with no manifest), which yields every frame of its whole fragments and no rows. Decodes off the game thread and needs
+	 * no running game. Frames, Times and Every add up; a frame named twice is written once; at most 1000 stills a call.
+	 * The stills are decoded from lossy H.264 with half-resolution colour (4:2:0): close to the filmed frame, fine for
+	 * judging what happened, never pixel-exact, and small coloured UI text stays readable but washed out. For exact
+	 * pixels use Screenshot while the game runs, or the run's own frame PNGs (a still's RunFrameFile names one when the
+	 * run kept it).
+	 * @param Run A run directory under the project's Saved/Capture directory, one client_<N> folder of it, or an .mp4 in either.
+	 * @param Player The filmed player to read, for a run directory that filmed several; -1 where there is one.
+	 * @param Frames Frame numbers in the mp4, from 0.
+	 * @param Times Seconds into the mp4; the frame shown at each is written. A time read off a contact sheet label names that label's frame.
+	 * @param Every Above 0, also writes every Nth frame from FromSeconds to ToSeconds.
+	 * @param FromSeconds Where Every starts, in seconds into the mp4; negative starts at the first frame. A range given with Every 0 takes every frame of it.
+	 * @param ToSeconds Where Every ends, included; negative, or past the end, ends at the last frame.
+	 * @return The recording read, the stills folder and its index.json, and each still's path, mp4 frame and time, clocks and whole row.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Frames = "", CPP_Default_Times = ""), Category = "PlayCheck")
+	static UPlayCheckStillsAsyncResult* ExtractStills(const FString& Run, int32 Player = -1, const TOptional<TArray<int32>>& Frames = TOptional<TArray<int32>>(),
+		const TOptional<TArray<double>>& Times = TOptional<TArray<double>>(), int32 Every = 0, double FromSeconds = -1.0, double ToSeconds = -1.0);
+
+	/**
+	 * Composes one contact sheet from a finished run's mp4: up to Columns x Rows frames spread evenly over a time range,
+	 * first and last frame of the range included, each fitted into a 480x270 tile and labelled with its mp4 frame number
+	 * and time (and its world time when the run recorded one). Use it to look closer at a stretch the run's own sheets
+	 * pass over, or to get sheets from a run that wrote none. Same sources and the same lossy pixels as ExtractStills.
+	 * The first sheet of an editor session builds the label font on the game thread before the call returns (about 0.2 s).
+	 * @param Run A run directory under the project's Saved/Capture directory, one client_<N> folder of it, or an .mp4 in either.
+	 * @param Player The filmed player to read, for a run directory that filmed several; -1 where there is one.
+	 * @param Columns Grid width in tiles, 1..16.
+	 * @param Rows Grid height in tiles, 1..16; a range with fewer frames than tiles draws fewer rows.
+	 * @param FromSeconds Start of the range in seconds into the mp4; negative starts at the first frame.
+	 * @param ToSeconds End of the range, included; negative, or past the end, ends at the last frame.
+	 * @return The sheet's path and size, the grid drawn, and each tile's mp4 frame, time, clocks and row.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UPlayCheckContactSheetAsyncResult* MakeContactSheet(const FString& Run, int32 Player = -1, int32 Columns = 4, int32 Rows = 3,
+		double FromSeconds = -1.0, double ToSeconds = -1.0);
 
 	/**
 	 * Returns an image a capture or a screenshot wrote -- the overview sheet, a contact sheet or a single frame -- so it
