@@ -38,20 +38,17 @@ AUnrealCanvasSpatialAnnotationActor::AUnrealCanvasSpatialAnnotationActor()
 
 void AUnrealCanvasSpatialAnnotationActor::SetShapeMesh(EUnrealCanvasAnnotationShape Shape)
 {
-	if (!ProxyMesh)
+	SetProxyMesh(LoadObject<UStaticMesh>(nullptr, UnrealCanvasAnnotationShapes::MeshPath(Shape)));
+}
+
+void AUnrealCanvasSpatialAnnotationActor::SetProxyMesh(UStaticMesh* Mesh)
+{
+	if (!ProxyMesh || !Mesh)
 	{
 		return;
 	}
-	if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, UnrealCanvasAnnotationShapes::MeshPath(Shape)))
-	{
-		ProxyMesh->SetStaticMesh(Mesh);
-		ProxyMID = nullptr;
-		EnsureMID();
-		if (ProxyMID && Annotation)
-		{
-			ProxyMID->SetVectorParameterValue(TEXT("Color"), Annotation->Color);
-		}
-	}
+	ProxyMesh->SetStaticMesh(Mesh);
+	RebuildMID();
 }
 
 void AUnrealCanvasSpatialAnnotationActor::EnsureMID()
@@ -83,6 +80,11 @@ void AUnrealCanvasSpatialAnnotationActor::SetColor(FLinearColor InColor)
 void AUnrealCanvasSpatialAnnotationActor::PostLoad()
 {
 	Super::PostLoad();
+
+#if WITH_EDITORONLY_DATA
+	bListedInSceneOutliner = false;
+#endif
+
 	if (Annotation)
 	{
 		EnsureMID();
@@ -93,7 +95,29 @@ void AUnrealCanvasSpatialAnnotationActor::PostLoad()
 	}
 }
 
+void AUnrealCanvasSpatialAnnotationActor::RebuildMID()
+{
+	ProxyMID = nullptr;
+	EnsureMID();
+	if (ProxyMID && Annotation)
+	{
+		ProxyMID->SetVectorParameterValue(TEXT("Color"), Annotation->Color);
+	}
+}
+
+void AUnrealCanvasSpatialAnnotationActor::PostDuplicate(EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	RebuildMID();
+}
+
 #if WITH_EDITOR
+void AUnrealCanvasSpatialAnnotationActor::PostEditImport()
+{
+	Super::PostEditImport();
+	RebuildMID();
+}
+
 void AUnrealCanvasSpatialAnnotationActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

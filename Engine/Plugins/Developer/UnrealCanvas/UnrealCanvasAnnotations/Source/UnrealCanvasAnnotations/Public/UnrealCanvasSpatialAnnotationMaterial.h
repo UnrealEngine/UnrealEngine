@@ -8,5 +8,6 @@ class UMaterialInterface;
 
 namespace UnrealCanvasSpatialAnnotation
 {
-	UMaterialInterface* GetProxyBaseMaterial();
+	/** Translucent material of region proxies. Takes a "Color" vector and an "Opacity" scalar. */
+	UNREALCANVASANNOTATIONS_API UMaterialInterface* GetProxyBaseMaterial();
 }

@@ -26,7 +26,8 @@ class UUnrealCanvasSpatialAnnotationToolset : public UToolsetDefinition
 public:
 	/**
 	 * Lists every 3D spatial annotation in the level, with its id, objectId, prompt, colour,
-	 * colour group (1-8), world location and the actor it is bound to.
+	 * colour group (1-8), world location, its own hidden actor and, for an annotated actor, the
+	 * target locator and whether it resolved.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "Unreal Canvas|Annotations")
 	static FString ListAnnotations();
@@ -44,8 +45,8 @@ public:
 	 *
 	 * @param Prompt	The edit instruction bound to this annotation (required).
 	 * @param Group		Colour group 1-8 (1 red, 2 blue, 3 green, 4 orange, 5 pink, 6 purple,
-	 *					7 cyan, 8 lime). Omit to use the panel's active group, which
-	 *					IsolateAnnotationGroup sets to the soloed group.
+	 *					7 cyan, 8 lime). Omit to use the active group, which the Spatial Annotation
+	 *					mode's Group menu sets, and IsolateAnnotationGroup sets to the soloed group.
 	 * @param Location	World location in cm; omit to spawn in front of the camera.
 	 * @param Rotation	Rotation in degrees; omit for unrotated.
 	 * @param Scale		Proxy box scale in cm; omit for the default size. A value <= 0 is ignored
@@ -78,8 +79,8 @@ public:
 	static FString RemoveAnnotation(const FString& Id);
 
 	/**
-	 * Deletes every annotation on the currently selected actors - the inverse of annotating a
-	 * selection. A custom-placed one takes its proxy actor with it. Use RemoveAnnotation for an id.
+	 * Deletes the selected annotations and every annotation of the currently selected actors - the
+	 * inverse of annotating a selection. Selected scene actors stay. Use RemoveAnnotation for an id.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Write"), Category = "Unreal Canvas|Annotations")
 	static FString RemoveAnnotationsFromSelection();
