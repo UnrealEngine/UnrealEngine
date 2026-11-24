@@ -112,8 +112,27 @@ private:
 	/** Paint text with monospace-safe batching, underline, and strikethrough. */
 	void PaintText(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
 
-	/** Paint foreground overlays (selection highlight, cursor). */
+	/** Paint the overlays drawn above the cell text (selection, IME pre-edit, cursor). */
 	void PaintForeground(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+	/** Paint the in-progress IME composition (pre-edit) string inline at the cursor, underlined, appending to OutDrawElements.
+	 *  Returns the column just past the drawn pre-edit, or INDEX_NONE when nothing is drawn. */
+	int32 PaintComposition(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 LayerId) const;
+
+	/** Paint Text's glyphs on the cell grid of the cursor row from StartColumn, appending to OutDrawElements. */
+	void PaintCompositionGlyphs(
+		const FGeometry& AllottedGeometry,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		FStringView Text,
+		int32 StartColumn,
+		FLinearColor Color) const;
+
+	/** Number of cells the IME composition string occupies (wide characters count as two), 0 when not composing. */
+	TERMINAL_API int32 GetCompositionCellCount() const;
+
+	/** Column where the inline pre-edit starts: the cursor column, pulled left when the pre-edit would overflow the row. */
+	int32 GetCompositionStartColumn() const;
 
 	/** Compute the effective foreground color for a cell, applying inverse, bold, and dim. */
 	static FColor ComputeForegroundColor(const FTerminalCell& Cell);
@@ -205,10 +224,7 @@ private:
 	bool bLocalSelectionOwnsMouse = false;
 	bool bEnableKittyKeyboardDisambiguation = false;
 
-	/** IME (input method) support. Lets the OS IME compose CJK/other text; the committed
-	 *  result is forwarded to the shell as UTF-8. The in-progress (pre-edit) text is shown by
-	 *  the OS IME candidate window, anchored at the cursor via the context's GetTextBounds; it
-	 *  is not drawn inline in the cell grid. */
+	/** IME text-input context registered with the platform text input system while the terminal has focus. */
 	TSharedPtr<FTerminalTextInputMethodContext> TextInputContext;
 	TSharedPtr<ITextInputMethodChangeNotifier> TextInputNotifier;
 	ITextInputMethodSystem* TextInputMethodSystem = nullptr;
@@ -216,10 +232,16 @@ private:
 
 	/** IME composition state. CompositionText is empty when not composing. */
 	FString CompositionText;
+	/** Cached CountCells of CompositionText, refreshed wherever CompositionText changes; read through GetCompositionCellCount. */
+	int32 CompositionCellCount = 0;
 	uint32 CompositionSelectionBegin = 0;
 	uint32 CompositionSelectionLength = 0;
 	bool bIsComposingText = false;
 	/** Set when an in-flight composition is cancelled (e.g. on focus loss) so EndComposition
 	 *  discards the pre-edit instead of committing a half-composed string to the shell. */
 	bool bCompositionCancelled = false;
+	/** True while the next OnKeyDown may be the key that ended a composition. */
+	bool bPendingCompositionEndKey = false;
+	/** GFrameCounter when the last composition ended; MAX_uint64 until the first composition ends. */
+	uint64 LastCompositionEndFrame = MAX_uint64;
 };
