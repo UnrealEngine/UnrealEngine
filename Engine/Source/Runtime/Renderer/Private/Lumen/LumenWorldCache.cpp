@@ -370,7 +370,6 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLumenWorldCacheUpdateParameters, )
 	SHADER_PARAMETER(uint32, PathDownsampleFactor)
 	SHADER_PARAMETER(FIntPoint, NumPaths2D)
 	SHADER_PARAMETER(float, MaxTraceDistance)
-	SHADER_PARAMETER(FVector2f, GBufferRayBias)
 	SHADER_PARAMETER(FVector2f, RayHitRayBias)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 END_SHADER_PARAMETER_STRUCT()
@@ -606,6 +605,44 @@ class FLumenWorldCacheBackpropCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheBackpropCS, "/Engine/Private/Lumen/LumenWorldCacheBackprop.usf", "LumenWorldCacheBackpropCS", SF_Compute);
 
+class FLumenWorldCacheGeneratePathsCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FLumenWorldCacheGeneratePathsCS)
+	SHADER_USE_PARAMETER_STRUCT(FLumenWorldCacheGeneratePathsCS, FGlobalShader)
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER(uint32, LumenWorldCacheFrameIndex)
+		SHADER_PARAMETER(uint32, MaxBounces)
+		SHADER_PARAMETER(uint32, MaxPathVertices)
+		SHADER_PARAMETER(uint32, PathDownsampleFactor)
+		SHADER_PARAMETER(FIntPoint, NumPaths2D)
+		SHADER_PARAMETER(uint32, TraceReflectionRays)
+		SHADER_PARAMETER(FVector2f, GBufferRayBias)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWPathVertexHitRay)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWPathVertexSortKey)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static constexpr int32 ThreadGroupSize = 8;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return LumenWorldCache::ShouldCompileShaders(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), ThreadGroupSize);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FLumenWorldCacheGeneratePathsCS, "/Engine/Private/Lumen/LumenWorldCacheGeneratePaths.usf", "LumenWorldCacheGeneratePathsCS", SF_Compute);
+
 #if RHI_RAYTRACING
 
 class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
@@ -614,13 +651,8 @@ class FLumenWorldCacheTracePaths : public FLumenHardwareRayTracingShaderBase
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenWorldCacheUpdateParameters, UpdateParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(LumenReflections::FCompositeParameters, ReflectionsCompositeParameters)
-		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
 		SHADER_PARAMETER(uint32, MaxBounces)
-		SHADER_PARAMETER(uint32, TraceReflectionRays)
 		SHADER_PARAMETER(uint32, MaxPathVertices)
 		SHADER_PARAMETER(float, ContinueProbability)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint2>, RWPathVertexBookmark)
@@ -1032,8 +1064,6 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		UpdateParameters.PathDownsampleFactor = PathDownsampleFactor;
 		UpdateParameters.NumPaths2D = NumPaths2D;
 		UpdateParameters.MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
-		UpdateParameters.GBufferRayBias.X = FMath::Max(CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread(), 0.0f);
-		UpdateParameters.GBufferRayBias.Y = FMath::Max(CVarLumenWorldCacheGBufferRayNormalBias.GetValueOnRenderThread(), 0.0f);
 		UpdateParameters.RayHitRayBias.X = FMath::Max(CVarLumenWorldCacheRayHitRayBias.GetValueOnRenderThread(), 0.0f);
 		UpdateParameters.RayHitRayBias.Y = FMath::Max(CVarLumenWorldCacheRayHitRayNormalBias.GetValueOnRenderThread(), 0.0f);
 
@@ -1074,15 +1104,40 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		FRDGBufferRef SortedVertexListAllocator = nullptr;
 		FRDGBufferRef SortedVertexList = nullptr;
 
+		// First path ray from the GBuffer for every path
+		{
+			FLumenWorldCacheGeneratePathsCS::FParameters* GenerateParameters = GraphBuilder.AllocParameters<FLumenWorldCacheGeneratePathsCS::FParameters>();
+			GenerateParameters->View = View.ViewUniformBuffer;
+			GenerateParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+			GenerateParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+			GenerateParameters->ReflectionsCompositeParameters = ReflectionsCompositeParameters;
+			GenerateParameters->BlueNoise = BlueNoiseUniformBuffer;
+			GenerateParameters->LumenWorldCacheFrameIndex = UpdateParameters.LumenWorldCacheFrameIndex;
+			GenerateParameters->MaxBounces = MaxBounces;
+			GenerateParameters->MaxPathVertices = MaxPathVertices;
+			GenerateParameters->PathDownsampleFactor = PathDownsampleFactor;
+			GenerateParameters->NumPaths2D = NumPaths2D;
+			GenerateParameters->TraceReflectionRays = ReflectionsMethod == EReflectionsMethod::Lumen ? 1 : 0;
+			GenerateParameters->GBufferRayBias.X = FMath::Max(CVarLumenWorldCacheGBufferRayBias.GetValueOnRenderThread(), 0.0f);
+			GenerateParameters->GBufferRayBias.Y = FMath::Max(CVarLumenWorldCacheGBufferRayNormalBias.GetValueOnRenderThread(), 0.0f);
+			GenerateParameters->RWPathVertexHitRay = GraphBuilder.CreateUAV(PathVertexHitRay);
+			GenerateParameters->RWPathVertexSortKey = GraphBuilder.CreateUAV(PathVertexSortKey);
+
+			TShaderMapRef<FLumenWorldCacheGeneratePathsCS> ComputeShader(View.ShaderMap);
+
+			FComputeShaderUtils::AddPass(
+				GraphBuilder,
+				RDG_EVENT_NAME("GeneratePaths %dx%d", NumPaths2D.X, NumPaths2D.Y),
+				ComputePassFlags,
+				ComputeShader,
+				GenerateParameters,
+				FComputeShaderUtils::GetGroupCount(NumPaths2D, FLumenWorldCacheGeneratePathsCS::ThreadGroupSize));
+		}
+
 		FLumenWorldCacheTracePaths::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenWorldCacheTracePaths::FParameters>();
 		SetLumenHardwareRayTracingSharedParameters(GraphBuilder, View, TracingParameters, &PassParameters->SharedParameters);
-		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
-		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->UpdateParameters = UpdateParameters;
 		PassParameters->MaxBounces = MaxBounces;
-		PassParameters->ReflectionsCompositeParameters = ReflectionsCompositeParameters;
-		PassParameters->BlueNoise = BlueNoiseUniformBuffer;
-		PassParameters->TraceReflectionRays = ReflectionsMethod == EReflectionsMethod::Lumen ? 1 : 0;
 		PassParameters->MaxPathVertices = MaxPathVertices;
 
 		PassParameters->ContinueProbability = FMath::Clamp(CVarLumenWorldCacheContinueProbability.GetValueOnRenderThread(), 0.0f, 1.0f);

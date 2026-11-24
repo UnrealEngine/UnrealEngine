@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "../OctahedralCommon.ush"
+
 #define LUMEN_WORLD_CACHE_SORT_KEY_MASK		0x7FFF
 #define LUMEN_WORLD_CACHE_INVALID_SORT_KEY	0xFFFF
 
@@ -37,4 +39,38 @@ uint2 GetWorldCachePathVertexCoord(uint2 PathCoord, uint VertexIndex)
 uint2 GetWorldCachePathCoord(uint2 VertexCoord)
 {
 	return uint2(VertexCoord.x, VertexCoord.y % NumPaths2D.y);
+}
+
+uint PackWorldCacheRayDirection(float3 Direction)
+{
+	return PackSnorm2x16(UnitVectorToOctahedron(Direction));
+}
+
+float3 UnpackWorldCacheRayDirection(uint PackedDirection)
+{
+	return OctahedronToUnitVector(UnpackSnorm2x16(PackedDirection));
+}
+
+// ApplyRayBias with TMin folded into the origin, as the stored path rays are traced with TMin 0
+float3 GetBiasedWorldCacheRayOrigin(float3 TranslatedWorldPosition, float3 WorldNormal, float3 Direction, float2 RayBias)
+{
+	return TranslatedWorldPosition + WorldNormal * (1.0f - saturate(dot(WorldNormal, Direction))) * RayBias.y + Direction * RayBias.x;
+}
+
+uint4 PackWorldCacheRay(float3 TranslatedWorldOrigin, uint PackedDirection)
+{
+	return uint4(asuint(TranslatedWorldOrigin), PackedDirection);
+}
+
+void UnpackWorldCacheRay(uint4 PackedRay, out float3 TranslatedWorldOrigin, out float3 Direction)
+{
+	TranslatedWorldOrigin = asfloat(PackedRay.xyz);
+	Direction = UnpackWorldCacheRayDirection(PackedRay.w);
+}
+
+#define LUMEN_WORLD_CACHE_INVALID_GBUFFER_RAY uint4(0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0)
+
+bool IsValidWorldCacheGBufferRay(uint4 PackedRay)
+{
+	return PackedRay.x != 0xFFFFFFFF;
 }

@@ -1,0 +1,135 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "../Common.ush"
+#include "../MonteCarlo.ush"
+#include "../BlueNoise.ush"
+#include "../SceneTextureParameters.ush"
+#include "LumenMaterial.ush"
+#include "LumenReflectionsCombine.ush"
+#include "LumenWorldCache.ush"
+#include "LumenWorldCachePathRandom.ush"
+#include "LumenWorldCachePathVertex.ush"
+
+#define MIN_ROUGHNESS 0.01f
+
+uint PathDownsampleFactor;
+uint TraceReflectionRays;
+float2 GBufferRayBias;
+
+RWTexture2D<uint4> RWPathVertexHitRay;
+RWTexture2D<uint> RWPathVertexSortKey;
+
+struct FWorldCacheGBufferRay
+{
+	float3 TranslatedWorldOrigin;
+	float3 Direction;
+};
+
+float3 GetBackfaceDiffuseColor(FLumenMaterialData Material)
+{
+#if SUBSTRATE_GBUFFER_FORMAT == 0 && !FRONT_LAYER_TRANSLUCENCY
+	return ExtractSubsurfaceColor(Material.GBufferData);
+#else
+	return Material.DiffuseColor;
+#endif
+}
+
+// First bounce from the GBuffer, following LumenScreenProbeGather and LumenReflection
+FWorldCacheGBufferRay CreateGBufferRay(uint2 PathCoord, FLumenMaterialData Material, float3 TranslatedWorldPosition)
+{
+	const float3 CameraVector = GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+	const float TopLayerRoughness = max(ApplyLumenReflectionsSmoothBias(Material.TopLayerRoughness), MIN_ROUGHNESS);
+	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
+
+	const bool bTraceReflections = TraceReflectionRays != 0
+		&& NeedsLumenReflections(TopLayerRoughness, TopLayerRoughness, bHasBackfaceDiffuse, IsClearCoat(Material));
+
+	const float NoV = saturate(dot(Material.WorldNormal, -CameraVector));
+	const FBxDFEnergyTerms SpecEnergyTerms = ComputeGGXSpecEnergyTerms(TopLayerRoughness, NoV, Material.SpecularColor);
+	const float SpecularWeight = Luminance(SpecEnergyTerms.E);
+
+	// Reflections only replace the specular of screen probe gather up to the roughness fade
+	const float ReflectionsAlpha = bTraceReflections ? LumenCombineReflectionsAlpha(TopLayerRoughness, bHasBackfaceDiffuse) : 0.0f;
+
+	const float ReflectionWeight = SpecularWeight * ReflectionsAlpha;
+	const float DiffuseWeight = Luminance(Material.DiffuseColor) * ComputeEnergyPreservation(SpecEnergyTerms) + SpecularWeight * (1.0f - ReflectionsAlpha);
+	const float BackfaceDiffuseWeight = bHasBackfaceDiffuse ? Luminance(GetBackfaceDiffuseColor(Material)) : 0.0f;
+
+	const float WeightSum = ReflectionWeight + DiffuseWeight + BackfaceDiffuseWeight;
+	const float ReflectionProbability = WeightSum > 0.0f ? ReflectionWeight / WeightSum : 0.0f;
+	const float BackfaceDiffuseProbability = WeightSum > 0.0f ? BackfaceDiffuseWeight / WeightSum : 0.0f;
+
+	const float3 GBufferRayRandom = GetPathRandom16(PathCoord, /*VertexIndex*/ 0, PATH_RANDOM_GBUFFER_RAY);
+	const float LobeRand = GBufferRayRandom.z;
+
+	float3 WorldNormal = Material.WorldNormal;
+	float3 Direction;
+
+	if (LobeRand < ReflectionProbability)
+	{
+		const float3x3 TangentBasis = GetTangentBasis(Material);
+		const float3 TangentV = mul(TangentBasis, -CameraVector);
+
+		float2 Alpha = Pow2(TopLayerRoughness).xx;
+
+		if (HasAnisotropy(Material))
+		{
+			GetAnisotropicRoughness(Alpha.x, Material.Anisotropy, Alpha.x, Alpha.y);
+		}
+
+		const float4 GGXSample = ImportanceSampleVisibleGGX(GBufferRayRandom.xy, Alpha, TangentV);
+		const float3 WorldH = mul(GGXSample.xyz, TangentBasis);
+		Direction = reflect(CameraVector, WorldH);
+	}
+	else
+	{
+		// Screen probes of surfaces with backface diffuse trace the whole sphere, so these rays go through the back side
+		const bool bBackfaceDiffuse = LobeRand < ReflectionProbability + BackfaceDiffuseProbability;
+		WorldNormal = bBackfaceDiffuse ? -Material.WorldNormal : Material.WorldNormal;
+
+		const float4 HemisphereSample = CosineSampleHemisphereConcentric(GBufferRayRandom.xy);
+		Direction = mul(HemisphereSample.xyz, GetTangentBasis(WorldNormal));
+	}
+
+	FWorldCacheGBufferRay Ray;
+	Ray.TranslatedWorldOrigin = GetBiasedWorldCacheRayOrigin(TranslatedWorldPosition, WorldNormal, Direction, GBufferRayBias);
+	Ray.Direction = Direction;
+	return Ray;
+}
+
+/**
+ * Runs one thread per path, reads the GBuffer and generates the first path ray for TracePaths
+ */
+[numthreads(THREADGROUP_SIZE, THREADGROUP_SIZE, 1)]
+void LumenWorldCacheGeneratePathsCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+{
+	const uint2 PathCoord = DispatchThreadId;
+	if (any(PathCoord >= NumPaths2D))
+	{
+		return;
+	}
+
+	// Clear sort key for all vertices
+	for (uint VertexIndex = 0; VertexIndex < MaxPathVertices; ++VertexIndex)
+	{
+		RWPathVertexSortKey[GetWorldCachePathVertexCoord(PathCoord, VertexIndex)] = LUMEN_WORLD_CACHE_INVALID_SORT_KEY;
+	}
+
+	const float2 PixelInTileE = BlueNoiseVec2(PathCoord, LumenWorldCacheFrameIndex);
+	const uint2 PixelInTile = min(uint2(PixelInTileE * PathDownsampleFactor), PathDownsampleFactor - 1);
+	const uint2 ScreenCoord = (uint2)View.ViewRectMinAndSize.xy + min(PathCoord * PathDownsampleFactor + PixelInTile, (uint2)View.ViewRectMinAndSize.zw - 1);
+	const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+
+	const FLumenMaterialData Material = ReadMaterialData(GetLumenMaterialCoord(ScreenCoord, /*InClosureIndex*/ 0), MaxRoughnessToTrace);
+	const uint2 HitRayCoord = GetWorldCachePathVertexCoord(PathCoord, /*VertexIndex*/ 0);
+
+	if (!IsValid(Material))
+	{
+		RWPathVertexHitRay[HitRayCoord] = LUMEN_WORLD_CACHE_INVALID_GBUFFER_RAY;
+		return;
+	}
+
+	const float3 PixelTranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
+	const FWorldCacheGBufferRay Ray = CreateGBufferRay(PathCoord, Material, PixelTranslatedWorldPosition);
+	RWPathVertexHitRay[HitRayCoord] = PackWorldCacheRay(Ray.TranslatedWorldOrigin, PackWorldCacheRayDirection(Ray.Direction));
+}

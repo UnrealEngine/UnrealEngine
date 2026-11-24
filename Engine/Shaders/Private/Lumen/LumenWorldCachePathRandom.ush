@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "../RandomPCG.ush"
+
+uint MaxBounces;
+
+// Stateless PCG hash per sample dimension
+#define PATH_RANDOM_GBUFFER_RAY			0	// xy direction, z lobe
+#define PATH_RANDOM_LIGHT_SAMPLING		1	// x light sampler, y local light iterator
+#define PATH_RANDOM_AREA_LIGHT			2	// xy area light direction, separate as it's only used for a valid light sample
+#define PATH_RANDOM_CONTINUE			3	// x path continuation
+#define PATH_RANDOM_PATH_DIRECTION		4	// xy next path direction
+#define PATH_RANDOM_NUM_DIMENSIONS		5
+
+int3 GetPathRandomSeed(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	const uint FirstDimension = (LumenWorldCacheFrameIndex * MaxBounces + VertexIndex) * PATH_RANDOM_NUM_DIMENSIONS;
+	return int3(PathCoord, FirstDimension + Dimension);
+}
+
+float3 GetPathRandom16(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	return Rand16ToFloat(Rand3DPCG16(GetPathRandomSeed(PathCoord, VertexIndex, Dimension)));
+}
+
+float3 GetPathRandom32(uint2 PathCoord, uint VertexIndex, uint Dimension)
+{
+	return Rand32ToFloat(Rand3DPCG32(GetPathRandomSeed(PathCoord, VertexIndex, Dimension)));
+}
