@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 			// no dvp.lib for Arm64
 			if (Target.Platform == UnrealTargetPlatform.Win64 && Target.Architecture != UnrealArch.Arm64)
 			{
-				AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUDirect");
+				AddEngineThirdPartyPrivateStaticDependencies(Target, "GPUDirect", "NVAPI");
 				PublicDefinitions.Add("DVP_SUPPORTED_PLATFORM=1");
 
 				if (Target.bCompileAgainstEngine)
