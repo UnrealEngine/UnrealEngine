@@ -1990,6 +1990,7 @@ protected:
 	void OnSkeletalMeshPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnSkeletonPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
+	void OnLODSettingsPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnTexturePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnMaterialPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
 	void OnMaterialInstancePrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo);
@@ -3039,6 +3040,30 @@ void SMutableSelectFolderDlg::Construct(const FArguments& InArgs)
 						]
 					]
 
+					// LOD Settings
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(2)
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("LODSettingsPrefix", "LOD Settings"))
+						]
+
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SEditableTextBox)
+							.Text(FText::FromString(BakeConfiguration.LODSettingsAssetPrefix))
+							.OnTextCommitted(this, &SMutableSelectFolderDlg::OnLODSettingsPrefixStringChange)
+							.MinDesiredWidth(20)
+						]
+					]
+
 					// Texture
 					+ SVerticalBox::Slot()
 					.AutoHeight()
@@ -3346,6 +3371,12 @@ void SMutableSelectFolderDlg::OnSkeletonPrefixStringChange(const FText& NewPrefi
 void SMutableSelectFolderDlg::OnPhysicsAssetPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
 {
 	BakeConfiguration.PhysicsAssetPrefix = NewPrefix.ToString();
+}
+
+
+void SMutableSelectFolderDlg::OnLODSettingsPrefixStringChange(const FText& NewPrefix, ETextCommit::Type CommitInfo)
+{
+	BakeConfiguration.LODSettingsAssetPrefix = NewPrefix.ToString();
 }
 
 
