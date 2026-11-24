@@ -285,6 +285,9 @@ void UMLDeformerModelInstance::UpdateBoneMapping()
 	const USkinnedAsset* MeshAsset = MeshComponent->GetSkinnedAsset();
 	const FReferenceSkeleton* MeshRefSkeleton = MeshAsset ? &MeshAsset->GetRefSkeleton() : nullptr;
 
+	// A leader without a skinned asset maps every bone to INDEX_NONE, which doesn't mean the bones are missing.
+	const USkinnedAsset* BaseSkinnedAsset = BaseComponent->GetSkinnedAsset();
+
 	// For each bone in the deformer asset, find the matching bone index inside the base (leader) component.
 	for (int32 Index = 0; Index < NumAssetBones; ++Index)
 	{
@@ -301,13 +304,13 @@ void UMLDeformerModelInstance::UpdateBoneMapping()
 			}
 		}
 
-		if (AssetBonesToSkelMeshMappings[Index] == INDEX_NONE)
+		if (BaseSkinnedAsset && AssetBonesToSkelMeshMappings[Index] == INDEX_NONE)
 		{
 			UE_LOGF(LogMLDeformer, Warning, "ML Deformer input bone '%ls' is missing on component '%ls', its reference pose is used as input instead.", *BoneName.ToString(), *BaseComponent->GetName());
 		}
 	}
 
-	MappedBaseSkinnedAsset = BaseComponent->GetSkinnedAsset();
+	MappedBaseSkinnedAsset = BaseSkinnedAsset;
 }
 
 USkeletalMeshComponent* UMLDeformerModelInstance::GetBoneMappingSourceComponent() const
