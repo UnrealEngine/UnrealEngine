@@ -121,6 +121,42 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	void FAnimGenOfflineRegistry::RegisterPoseGeneratorScriptingInfo(TSubclassOf<UAnimGenOfflinePoseGenerator> PoseGeneratorClass,
+	                                                                 FAnimGenOfflinePoseGeneratorScriptingInfo ScriptingInfo)
+	{
+		// Every generator class finds the info of its nearest superclass, so info on the base class would speak for all of them.
+		UClass* GeneratorClass = PoseGeneratorClass.Get();
+		if (!GeneratorClass || GeneratorClass == UAnimGenOfflinePoseGenerator::StaticClass())
+		{
+			UE_LOGFMT(LogAnimGenOffline, Warning,
+				"Scripting info was not registered. It needs a pose generator class of its own, and got {Class}.",
+				GeneratorClass ? GeneratorClass->GetName() : FString(TEXT("no class")));
+			return;
+		}
+		PoseGeneratorClassToScriptingInfo.Add(GeneratorClass, MoveTemp(ScriptingInfo));
+	}
+
+	void FAnimGenOfflineRegistry::UnregisterPoseGeneratorScriptingInfo(UClass* PoseGeneratorClass)
+	{
+		if (PoseGeneratorClass != nullptr)
+		{
+			PoseGeneratorClassToScriptingInfo.Remove(PoseGeneratorClass);
+		}
+	}
+
+	const FAnimGenOfflinePoseGeneratorScriptingInfo* FAnimGenOfflineRegistry::FindPoseGeneratorScriptingInfo(const UClass* PoseGeneratorClass) const
+	{
+		while (PoseGeneratorClass && PoseGeneratorClass != UObject::StaticClass())
+		{
+			if (const FAnimGenOfflinePoseGeneratorScriptingInfo* ScriptingInfo = PoseGeneratorClassToScriptingInfo.Find(PoseGeneratorClass))
+			{
+				return ScriptingInfo;
+			}
+			PoseGeneratorClass = PoseGeneratorClass->GetSuperClass();
+		}
+		return nullptr;
+	}
+
 	TConstArrayView<FAnimGenOfflineRetargetChainPatch> FAnimGenOfflineRegistry::FindRetargetChainPatches(const FSoftObjectPath& SkeletalMeshPath) const
 	{
 		if (SkeletalMeshPath.IsNull())
@@ -191,6 +227,13 @@ namespace UE::AnimGenOffline
 		return GlobalSettingsById.Find(SettingId);
 	}
 
+	void FAnimGenOfflineRegistry::GetGlobalSettingIds(TArray<FName>& OutSettingIds) const
+	{
+		OutSettingIds.Reset(GlobalSettingsById.Num());
+		GlobalSettingsById.GenerateKeyArray(OutSettingIds);
+		OutSettingIds.Sort(FNameLexicalLess());
+	}
+
 	FProperty* FAnimGenOfflineRegistry::ResolveGlobalSettingProperty(FName SettingId, UObject*& OutSettingsObject) const
 	{
 		OutSettingsObject = nullptr;
@@ -238,6 +281,58 @@ namespace UE::AnimGenOffline
 
 		BoolProperty->SetPropertyValue(ValuePtr, bValue);
 		SettingsObject->SaveConfig();
+	}
+
+	void FAnimGenOfflineRegistry::RegisterPoseGeneratorMenu(
+		FName MenuId,
+		const FText& DisplayName,
+		const FText& Tooltip,
+		FPopulatePoseGeneratorMenu PopulateMenu)
+	{
+		if (MenuId.IsNone() || !PopulateMenu)
+		{
+			return;
+		}
+
+		const bool bAlreadyRegistered = PoseGeneratorMenus.ContainsByPredicate(
+			[MenuId](const FAnimGenOfflinePoseGeneratorMenu& Menu)
+			{
+				return Menu.MenuId == MenuId;
+			});
+		if (bAlreadyRegistered)
+		{
+			UE_LOGFMT(LogAnimGenOffline, Warning,
+				"Pose generator menu {MenuId} is already registered, keeping the first registration.", MenuId);
+			return;
+		}
+
+		FAnimGenOfflinePoseGeneratorMenu& NewMenu = PoseGeneratorMenus.AddDefaulted_GetRef();
+		NewMenu.MenuId = MenuId;
+		NewMenu.DisplayName = DisplayName;
+		NewMenu.Tooltip = Tooltip;
+		NewMenu.PopulateMenu = MoveTemp(PopulateMenu);
+
+		// Sorted on registration so opening the menu never sorts. The ID orders menus that share a name.
+		PoseGeneratorMenus.Sort(
+			[](const FAnimGenOfflinePoseGeneratorMenu& Left, const FAnimGenOfflinePoseGeneratorMenu& Right)
+			{
+				const int32 NameOrder = Left.DisplayName.CompareToCaseIgnored(Right.DisplayName);
+				return NameOrder != 0 ? NameOrder < 0 : Left.MenuId.LexicalLess(Right.MenuId);
+			});
+	}
+
+	void FAnimGenOfflineRegistry::UnregisterPoseGeneratorMenu(FName MenuId)
+	{
+		PoseGeneratorMenus.RemoveAll(
+			[MenuId](const FAnimGenOfflinePoseGeneratorMenu& Menu)
+			{
+				return Menu.MenuId == MenuId;
+			});
+	}
+
+	const TArray<FAnimGenOfflinePoseGeneratorMenu>& FAnimGenOfflineRegistry::GetPoseGeneratorMenus() const
+	{
+		return PoseGeneratorMenus;
 	}
 
 	void FAnimGenOfflineRegistry::RegisterDefaultCharacterFavorite(

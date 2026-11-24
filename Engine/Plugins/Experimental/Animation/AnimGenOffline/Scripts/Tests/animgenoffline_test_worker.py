@@ -21,6 +21,8 @@ CTRL_STATUS_CODE = 8
 CTRL_GPU_MEM_USED_MIB = 9
 CTRL_NUM_VARIATIONS_OUT = 10
 CTRL_WORKER_STARTED = 11
+CTRL_MODEL_STATE = 12
+CTRL_MODEL_DETAIL_FLAGS = 13
 
 # Status values the worker publishes into CTRL_STATUS.
 STATUS_IDLE = 0
@@ -28,6 +30,15 @@ STATUS_RUNNING = 1
 STATUS_DONE = 2
 STATUS_ERROR = 3
 STATUS_CANCELLED = 4
+
+# Model state values the worker publishes into CTRL_MODEL_STATE, zero means it never reported. The flags
+# value is arbitrary, the editor tests expect exactly this number next to the loaded state.
+MODEL_STATE_NOT_LOADED = 1
+MODEL_STATE_LOADED = 3
+TEST_MODEL_DETAIL_FLAGS = 5
+
+# How long the slow mode keeps a job running before it succeeds, so a test can join and leave the job meanwhile.
+SLOW_MODE_SECONDS = 2.0
 
 
 def main():
@@ -48,6 +59,9 @@ def main():
     positions = map_array("OutPosGuid", config["MaxFrames"] * config["MaxBones"] * 3, np.float32)
     rotations = map_array("OutRotGuid", config["MaxFrames"] * config["MaxBones"] * 4, np.float32)
     contacts = map_array("OutContactGuid", config["MaxFrames"] * config["MaxContactPoints"], np.uint8)
+    has_model_slots = len(control) > CTRL_MODEL_DETAIL_FLAGS
+    if has_model_slots:
+        control[CTRL_MODEL_STATE] = MODEL_STATE_NOT_LOADED
     previous_request = 0
     deadline = time.monotonic() + 120
     try:
@@ -73,6 +87,15 @@ def main():
                     return 1
                 control[CTRL_STATUS] = STATUS_CANCELLED
                 continue
+            if mode == "slow":
+                slow_deadline = time.monotonic() + SLOW_MODE_SECONDS
+                while not control[CTRL_CANCEL] and not control[CTRL_EXIT] and time.monotonic() < slow_deadline:
+                    time.sleep(0.005)
+                if control[CTRL_EXIT]:
+                    break
+                if control[CTRL_CANCEL]:
+                    control[CTRL_STATUS] = STATUS_CANCELLED
+                    continue
             num_frames = int(request["num_frames"])
             num_variations = int(request["num_variations"])
             samples = num_frames * num_variations
@@ -108,6 +131,9 @@ def main():
                     result_file.write("{")
                 else:
                     json.dump(metadata, result_file)
+            if has_model_slots and mode != "error":
+                control[CTRL_MODEL_DETAIL_FLAGS] = TEST_MODEL_DETAIL_FLAGS
+                control[CTRL_MODEL_STATE] = MODEL_STATE_LOADED
             control[CTRL_STATUS] = STATUS_ERROR if mode == "error" else STATUS_DONE
         if not control[CTRL_EXIT]:
             print("Test worker inactivity deadline expired.", file=sys.stderr, flush=True)

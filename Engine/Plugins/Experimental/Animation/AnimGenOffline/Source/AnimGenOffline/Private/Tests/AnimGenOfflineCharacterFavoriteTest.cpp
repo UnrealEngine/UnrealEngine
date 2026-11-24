@@ -57,6 +57,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/DateTime.h"
 #include "Misc/Guid.h"
 #include "Misc/ObjectThumbnail.h"
 #include "Misc/Paths.h"
@@ -2101,19 +2102,24 @@ namespace UE::AnimGenOffline
 
 namespace UE::AnimGenOffline
 {
-	// 1. Write a thumbnail external cache fixture, load it asynchronously, and cancel a second cached thumbnail request.
-	// 2. Verify fast submission, preserved dimensions and pixel order, and completed cancellation without a UI callback.
-	// 3. Remove the temporary thumbnail cache file.
+	// 1. Write a thumbnail external cache fixture under Saved/Automation and load it asynchronously.
+	// 2. Verify fast submission, preserved dimensions and pixel order, and one source fingerprint per examined source.
+	// 3. Store the loaded image in the session thumbnail cache and verify that a lookup with the same sources returns the same texture quickly.
+	// 4. Move the fixture file's time stamp and verify that the lookup misses, so a resaved package is never served from the cache.
+	// 5. Load sources that have no thumbnail and verify that the cache remembers that answer.
+	// 6. Cancel a request for an in-memory thumbnail, verify that it finishes without a UI callback, and verify that it is never cached.
+	// 7. Remove the temporary thumbnail cache file and clear the session thumbnail cache.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFavoriteThumbnailWorkerTest,
 		"Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailWorker",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	bool FAnimGenOfflineFavoriteThumbnailWorkerTest::RunTest(const FString& Parameters)
 	{
-		const FString CacheFilename = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("FavoriteThumbnail"), TEXT(".bin"));
+		const FString CacheFilename = FPaths::CreateTempFilename(*FPaths::AutomationTransientDir(), TEXT("FavoriteThumbnail"), TEXT(".bin"));
 		ON_SCOPE_EXIT
 		{
 			IFileManager::Get().Delete(*CacheFilename);
+			ResetFavoriteThumbnailCache();
 		};
 		TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*CacheFilename));
 		if (!Writer)
@@ -2142,6 +2148,7 @@ namespace UE::AnimGenOffline
 		FAnimGenOfflineFavoriteThumbnailSource& Source = Sources.AddDefaulted_GetRef();
 		Source.AssetFullName = FName(*FullName);
 		Source.ExternalCacheFilenames.Add(CacheFilename);
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> LookupSources = Sources;
 		const double RequestStart = FPlatformTime::Seconds();
 		const TSharedPtr<FAnimGenOfflineFavoriteThumbnailRequest, ESPMode::ThreadSafe> Request = LoadFavoriteThumbnailAsync(MoveTemp(Sources));
 		TestTrue(TEXT("Disk thumbnail submission does not wait for disk reads or decompression"), FPlatformTime::Seconds() - RequestStart < 0.05);
@@ -2164,8 +2171,64 @@ namespace UE::AnimGenOffline
 		TestEqual(TEXT("The external cache worker preserves thumbnail dimensions"), Request->Thumbnail.GetImageWidth(), 2);
 		TestTrue(TEXT("The external cache worker preserves legacy pixel channel order"),
 			Request->Thumbnail.GetUncompressedImageData() == Thumbnail.GetUncompressedImageData());
+		TestEqual(TEXT("The worker fingerprints the source that supplied the image"), Request->SourceSignatures.Num(), 1);
+		AddInfo(FString::Printf(TEXT("Thumbnail worker queue latency %.2f ms, work %.2f ms"),
+			(Request->StartedSeconds - Request->QueuedSeconds) * 1000.0, (Request->FinishedSeconds - Request->StartedSeconds) * 1000.0));
+
+		const TStrongObjectPtr<UTexture2D> CachedTexture(UTexture2D::CreateTransient(2, 2));
+		if (!CachedTexture)
+		{
+			AddError(TEXT("Could not create the cached thumbnail texture"));
+			return false;
+		}
+		AddCachedFavoriteThumbnail(*Request, CachedTexture.Get());
+		const double LookupStart = FPlatformTime::Seconds();
+		const FAnimGenOfflineCachedFavoriteThumbnail CachedHit = FindCachedFavoriteThumbnail(LookupSources);
+		const double LookupSeconds = FPlatformTime::Seconds() - LookupStart;
+		TestTrue(TEXT("Unchanged sources are answered by the session cache"), CachedHit.bResolved);
+		TestTrue(TEXT("The session cache returns the texture of the earlier load"), CachedHit.Texture == CachedTexture.Get());
+		TestEqual(TEXT("The session cache remembers which source supplied the image"), CachedHit.SourceIndex, 0);
+		TestTrue(TEXT("A cache lookup costs far less than a frame"), LookupSeconds < 0.005);
+
+		IFileManager::Get().SetTimeStamp(*CacheFilename, IFileManager::Get().GetTimeStamp(*CacheFilename) + FTimespan::FromMinutes(5.0));
+		TestFalse(TEXT("A changed thumbnail file is never served from the session cache"), FindCachedFavoriteThumbnail(LookupSources).bResolved);
+
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> EmptySources;
+		FAnimGenOfflineFavoriteThumbnailSource& EmptySource = EmptySources.AddDefaulted_GetRef();
+		EmptySource.AssetFullName = FName(*(TEXT("AnimGenOfflineCharacterFavoriteAsset /AnimGenOffline/Tests/NoThumbnail_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> EmptyLookupSources = EmptySources;
+		// A finished worker frees its slot shortly after it reports completion, which matters when the pool allows only one load.
+		const auto WaitForFreeLoadSlot = []()
+		{
+			const double SlotDeadline = FPlatformTime::Seconds() + 5.0;
+			while (!CanStartFavoriteThumbnailLoad() && FPlatformTime::Seconds() < SlotDeadline)
+			{
+				FPlatformProcess::Sleep(0.001f);
+			}
+		};
+		WaitForFreeLoadSlot();
+		const TSharedPtr<FAnimGenOfflineFavoriteThumbnailRequest, ESPMode::ThreadSafe> EmptyRequest = LoadFavoriteThumbnailAsync(MoveTemp(EmptySources));
+		if (!EmptyRequest)
+		{
+			AddError(TEXT("Could not start the request for sources without a thumbnail"));
+			return false;
+		}
+		const double EmptyDeadline = FPlatformTime::Seconds() + 5.0;
+		while (!EmptyRequest->bComplete.Load() && FPlatformTime::Seconds() < EmptyDeadline)
+		{
+			FPlatformProcess::Sleep(0.001f);
+		}
+		TestTrue(TEXT("A request for sources without a thumbnail finishes"), EmptyRequest->bComplete.Load());
+		TestEqual(TEXT("No source supplies an image"), EmptyRequest->SourceIndex, static_cast<int32>(INDEX_NONE));
+		AddCachedFavoriteThumbnail(*EmptyRequest, nullptr);
+		const FAnimGenOfflineCachedFavoriteThumbnail CachedMiss = FindCachedFavoriteThumbnail(EmptyLookupSources);
+		TestTrue(TEXT("The session cache remembers that the sources have no thumbnail"), CachedMiss.bResolved && !CachedMiss.Texture);
 		TArray<FAnimGenOfflineFavoriteThumbnailSource> CanceledSources;
-		CanceledSources.AddDefaulted_GetRef().CachedThumbnail = Thumbnail;
+		FAnimGenOfflineFavoriteThumbnailSource& CanceledSource = CanceledSources.AddDefaulted_GetRef();
+		CanceledSource.CachedThumbnail = Thumbnail;
+		CanceledSource.AssetFullName = FName(*(TEXT("AnimGenOfflineCharacterFavoriteAsset /AnimGenOffline/Tests/Canceled_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		TArray<FAnimGenOfflineFavoriteThumbnailSource> CanceledLookupSources = CanceledSources;
+		WaitForFreeLoadSlot();
 		const TSharedPtr<FAnimGenOfflineFavoriteThumbnailRequest, ESPMode::ThreadSafe> CanceledRequest = LoadFavoriteThumbnailAsync(MoveTemp(CanceledSources));
 		if (!CanceledRequest)
 		{
@@ -2180,6 +2243,390 @@ namespace UE::AnimGenOffline
 		}
 		TestTrue(TEXT("Canceled requests safely finish without a UI callback"), CanceledRequest->bComplete.Load());
 		TestTrue(TEXT("Cancellation remains set after worker completion"), CanceledRequest->bCanceled.Load());
+		AddCachedFavoriteThumbnail(*CanceledRequest, CachedTexture.Get());
+		TestFalse(TEXT("A canceled request is never cached"), FindCachedFavoriteThumbnail(CanceledLookupSources).bResolved);
+		return true;
+	}
+}
+
+namespace UE::AnimGenOffline
+{
+	namespace CharacterFavoriteTests
+	{
+		constexpr int32 LatencyThumbnailSize = 64;
+
+		static bool CacheFixtureThumbnail(const FString& FullName, UPackage& Package, uint8 Shade)
+		{
+			FObjectThumbnail Thumbnail;
+			Thumbnail.SetImageSize(LatencyThumbnailSize, LatencyThumbnailSize);
+			Thumbnail.AccessImageData().Init(Shade, LatencyThumbnailSize * LatencyThumbnailSize * sizeof(FColor));
+			return ThumbnailTools::CacheThumbnail(FullName, &Thumbnail, &Package) != nullptr;
+		}
+	}
+
+	// 1. Create eight in-memory favorite assets under the plugin mount point, each with its own cached custom thumbnail, and give an
+	//    asynchronous Add Character dialog one card per favorite. Nothing is written to disk.
+	// 2. Filter the cards and run the thumbnail consumer once, then verify that it started as many worker requests as the loader allows.
+	// 3. Alternate waiting for the workers and running the consumer. Verify that every finished request shows its image after a single tick,
+	//    that all cards finish in the fewest ticks the worker limit allows instead of one card per tick, and within half a second.
+	// 4. Rebuild the cards as a reopened window would and verify that every image appears synchronously from the session cache, reusing the
+	//    same textures with no worker request and no consumer tick, well within a frame.
+	// 5. Recapture one favorite's thumbnail, rebuild the cards, and verify that only that card misses the cache and then shows the new image.
+	// 6. Remove the cached thumbnails, release the fixture assets, clear the session thumbnail cache, and close the dialog.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFavoriteThumbnailLatencyTest,
+		"Animation.AnimGenOffline.Core.CharacterFavorites.ThumbnailLatency",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineFavoriteThumbnailLatencyTest::RunTest(const FString& Parameters)
+	{
+		constexpr int32 NumFavorites = 8;
+		const CharacterFavoriteTests::FScopedCharacterFavoriteUserState UserState;
+		const CharacterFavoriteTests::FScopedCharacterFavoriteUsageStore Usage;
+		const FString PackageRoot = TEXT("/AnimGenOffline/Tests/ThumbnailLatency_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		TArray<TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset>> Assets;
+		TArray<FString> FullNames;
+		Assets.Reserve(NumFavorites);
+		FullNames.Reserve(NumFavorites);
+		ON_SCOPE_EXIT
+		{
+			for (int32 FavoriteIndex = 0; FavoriteIndex < Assets.Num(); ++FavoriteIndex)
+			{
+				UAnimGenOfflineCharacterFavoriteAsset* Asset = Assets[FavoriteIndex].Get();
+				if (!Asset)
+				{
+					continue;
+				}
+				FAssetRegistryModule::AssetDeleted(Asset);
+				UPackage* Package = Asset->GetPackage();
+				if (Package)
+				{
+					ThumbnailTools::CacheThumbnail(FullNames[FavoriteIndex], nullptr, Package);
+					Package->SetDirtyFlag(false);
+				}
+				Asset->MarkAsGarbage();
+			}
+			ResetFavoriteThumbnailCache();
+		};
+		for (int32 FavoriteIndex = 0; FavoriteIndex < NumFavorites; ++FavoriteIndex)
+		{
+			const FString AssetName = FString::Printf(TEXT("Favorite%d"), FavoriteIndex);
+			UPackage* Package = CreatePackage(*(PackageRoot / AssetName));
+			if (!Package)
+			{
+				AddError(TEXT("The favorite fixture package was not created."));
+				return false;
+			}
+			Package->MarkAsFullyLoaded();
+			UAnimGenOfflineCharacterFavoriteAsset* Asset = NewObject<UAnimGenOfflineCharacterFavoriteAsset>(Package, FName(*AssetName), RF_Public);
+			if (!Asset)
+			{
+				AddError(TEXT("The favorite fixture asset was not created."));
+				return false;
+			}
+			Asset->Favorite = CharacterFavoriteTests::MakeFavorite(*AssetName);
+			FAssetRegistryModule::AssetCreated(Asset);
+			Assets.Emplace(Asset);
+			FullNames.Add(FAssetData(Asset).GetFullName());
+			if (!CharacterFavoriteTests::CacheFixtureThumbnail(FullNames.Last(), *Package, static_cast<uint8>(40 + FavoriteIndex * 20)))
+			{
+				AddError(TEXT("The favorite fixture thumbnail was not cached."));
+				return false;
+			}
+		}
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog)
+			.AsyncInitialize(true)
+			.FavoriteUsageStore(Usage.Store);
+		ON_SCOPE_EXIT
+		{
+			Dialog->CancelInitialization();
+		};
+		if (!Dialog->FavoriteTileView)
+		{
+			AddError(TEXT("Thumbnail latency requires the favorite tile view."));
+			return false;
+		}
+		Dialog->bInitializing = false;
+		Dialog->bHideIncompleteFavorites = false;
+		const auto BuildCards = [&Assets, &Dialog]()
+		{
+			Dialog->CancelFavoriteThumbnails();
+			Dialog->FavoriteItems.Reset(Assets.Num());
+			for (const TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset>& Asset : Assets)
+			{
+				const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = MakeShared<FAnimGenOfflineCharacterFavoriteItem>();
+				Item->Favorite = Asset->Favorite;
+				Item->FavoriteAssetPath = FSoftObjectPath(Asset.Get());
+				Item->SearchText = Asset->Favorite.Name;
+				Dialog->FavoriteItems.Add(Item);
+			}
+			Dialog->FilterFavorites(FText::GetEmpty());
+		};
+		const auto CountCards = [&Dialog](TFunctionRef<bool(const FAnimGenOfflineCharacterFavoriteItem&)> Predicate)
+		{
+			int32 NumMatching = 0;
+			for (const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item : Dialog->FavoriteItems)
+			{
+				NumMatching += Item && Predicate(*Item) ? 1 : 0;
+			}
+			return NumMatching;
+		};
+		const auto WaitForRequests = [&Dialog]()
+		{
+			const double Deadline = FPlatformTime::Seconds() + 5.0;
+			bool bAllComplete = false;
+			while (!bAllComplete && FPlatformTime::Seconds() < Deadline)
+			{
+				bAllComplete = true;
+				for (const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item : Dialog->FavoriteItems)
+				{
+					bAllComplete &= !Item || !Item->ThumbnailRequest || Item->ThumbnailRequest->bComplete.Load();
+				}
+				if (!bAllComplete)
+				{
+					FPlatformProcess::Sleep(0.001f);
+				}
+			}
+			return bAllComplete;
+		};
+
+		const auto HasImage = [](const FAnimGenOfflineCharacterFavoriteItem& Item)
+		{
+			return Item.CapturedThumbnailBrush.IsValid() && Item.CapturedThumbnailTexture.IsValid();
+		};
+		const int32 MaxLoads = GetMaxConcurrentFavoriteThumbnailLoads();
+		// One tick of slack, since a finished worker only frees its slot shortly after it reports completion.
+		const int32 MaxConsumerTicks = FMath::DivideAndRoundUp(NumFavorites, MaxLoads) + 2;
+		const double ColdStart = FPlatformTime::Seconds();
+		BuildCards();
+		TestEqual(TEXT("Every visible card without a cached image is queued"), Dialog->PendingThumbnailItems.Num(), NumFavorites);
+		Dialog->LoadFavoriteThumbnailOnTick(FPlatformTime::Seconds(), 0.0f);
+		int32 NumConsumerTicks = 1;
+		TestTrue(TEXT("One consumer tick starts as many workers as the loader allows"), CountCards([](const FAnimGenOfflineCharacterFavoriteItem& Item)
+			{
+				return Item.ThumbnailRequest.IsValid();
+			}) >= FMath::Min(NumFavorites, MaxLoads));
+		bool bEveryFinishedImageShownInOneTick = true;
+		TArray<TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>> FinishedItems;
+		FinishedItems.Reserve(NumFavorites);
+		while (CountCards(HasImage) < NumFavorites && NumConsumerTicks < 2 * MaxConsumerTicks)
+		{
+			if (!TestTrue(TEXT("The thumbnail workers finish"), WaitForRequests()))
+			{
+				break;
+			}
+			FinishedItems.Reset();
+			for (const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item : Dialog->FavoriteItems)
+			{
+				if (Item && Item->ThumbnailRequest && Item->ThumbnailRequest->bComplete.Load())
+				{
+					FinishedItems.Add(Item);
+				}
+			}
+			Dialog->LoadFavoriteThumbnailOnTick(FPlatformTime::Seconds(), 0.0f);
+			++NumConsumerTicks;
+			for (const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item : FinishedItems)
+			{
+				bEveryFinishedImageShownInOneTick &= Item && HasImage(*Item);
+			}
+		}
+		const double ColdSeconds = FPlatformTime::Seconds() - ColdStart;
+		TestEqual(TEXT("Every card shows its thumbnail"), CountCards(HasImage), NumFavorites);
+		TestTrue(TEXT("One consumer tick shows every finished thumbnail"), bEveryFinishedImageShownInOneTick);
+		TestTrue(TEXT("Thumbnails are not shown one card per tick"), NumConsumerTicks <= MaxConsumerTicks);
+		TestTrue(TEXT("Thumbnails loaded from scratch appear within half a second"), ColdSeconds < 0.5);
+		TestFalse(TEXT("The consumer stops once every thumbnail is shown"), Dialog->ThumbnailTimer.IsValid());
+		TArray<UObject*> ColdTextures;
+		ColdTextures.Reserve(NumFavorites);
+		for (const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item : Dialog->FavoriteItems)
+		{
+			ColdTextures.Add(Item ? Item->CapturedThumbnailTexture.Get() : nullptr);
+		}
+
+		const double WarmStart = FPlatformTime::Seconds();
+		BuildCards();
+		const double WarmSeconds = FPlatformTime::Seconds() - WarmStart;
+		TestEqual(TEXT("A reopened window shows every cached thumbnail while building its cards"), CountCards([](const FAnimGenOfflineCharacterFavoriteItem& Item)
+			{
+				return Item.CapturedThumbnailBrush.IsValid() && !Item.ThumbnailRequest.IsValid();
+			}), NumFavorites);
+		bool bReusedTextures = Dialog->FavoriteItems.Num() == ColdTextures.Num();
+		for (int32 ItemIndex = 0; ItemIndex < Dialog->FavoriteItems.Num() && bReusedTextures; ++ItemIndex)
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item = Dialog->FavoriteItems[ItemIndex];
+			bReusedTextures = Item && Item->CapturedThumbnailTexture.Get() == ColdTextures[ItemIndex];
+		}
+		TestTrue(TEXT("Cached thumbnails reuse the textures of the earlier window"), bReusedTextures);
+		TestTrue(TEXT("Cached thumbnails need no queued work"), Dialog->PendingThumbnailItems.IsEmpty() && Dialog->ActiveThumbnailItems.IsEmpty());
+		TestFalse(TEXT("Cached thumbnails need no consumer tick"), Dialog->ThumbnailTimer.IsValid());
+		TestTrue(TEXT("Cached thumbnails appear well within a frame"), WarmSeconds < 0.02);
+		AddInfo(FString::Printf(TEXT("Favorite thumbnails: %.2f ms from scratch, %.2f ms from the session cache for %d cards"),
+			ColdSeconds * 1000.0, WarmSeconds * 1000.0, NumFavorites));
+
+		UAnimGenOfflineCharacterFavoriteAsset* RecapturedAsset = Assets[0].Get();
+		UPackage* RecapturedPackage = RecapturedAsset ? RecapturedAsset->GetPackage() : nullptr;
+		if (!RecapturedPackage || !CharacterFavoriteTests::CacheFixtureThumbnail(FullNames[0], *RecapturedPackage, 250))
+		{
+			AddError(TEXT("The recaptured thumbnail was not cached."));
+			return false;
+		}
+		BuildCards();
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> RecapturedItem = Dialog->FavoriteItems.IsEmpty() ? nullptr : Dialog->FavoriteItems[0];
+		if (!RecapturedItem)
+		{
+			AddError(TEXT("The recaptured favorite has no card."));
+			return false;
+		}
+		TestFalse(TEXT("A recaptured thumbnail is not served from the session cache"), RecapturedItem->CapturedThumbnailBrush.IsValid());
+		TestEqual(TEXT("Only the recaptured card is loaded again"), Dialog->PendingThumbnailItems.Num(), 1);
+		TestEqual(TEXT("Unchanged cards still show their cached thumbnails"), CountCards([](const FAnimGenOfflineCharacterFavoriteItem& Item)
+			{
+				return Item.CapturedThumbnailBrush.IsValid();
+			}), NumFavorites - 1);
+		Dialog->LoadFavoriteThumbnailOnTick(FPlatformTime::Seconds(), 0.0f);
+		TestTrue(TEXT("The recaptured thumbnail worker finishes"), WaitForRequests());
+		Dialog->LoadFavoriteThumbnailOnTick(FPlatformTime::Seconds(), 0.0f);
+		TestTrue(TEXT("The recaptured card shows its new image"), RecapturedItem->CapturedThumbnailBrush.IsValid() &&
+			RecapturedItem->CapturedThumbnailTexture.Get() != ColdTextures[0]);
+		return true;
+	}
+
+	// 1. Give an asynchronous dialog a provisional card, as favorite discovery shows while a legacy favorite loads, and mark it selected by a
+	//    user request with its settings applied and its preparation already queued.
+	// 2. Rebuild the cards with one of the same favorite ID and settings, and verify that it takes over the selection without queuing the
+	//    character again.
+	// 3. Clear the user request, as a reopen with an initial favorite does, rebuild with other settings for that ID, and verify that only the
+	//    highlight moves and nothing is applied or queued.
+	// 4. Restore the user request and rebuild with a card of the same favorite ID but other settings, as a loaded project override would, and
+	//    verify that it is selected and that its settings are applied and queued for preparation.
+	// 5. Rebuild without that favorite and verify that the selection and its favorite provenance are cleared.
+	// 6. Cancel initialization, which also removes the ticker the restart registered.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFavoriteSelectionRestoreTest,
+		"Animation.AnimGenOffline.Core.CharacterFavorites.ProvisionalSelectionRestore",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineFavoriteSelectionRestoreTest::RunTest(const FString& Parameters)
+	{
+		const CharacterFavoriteTests::FScopedCharacterFavoriteUserState UserState;
+		const CharacterFavoriteTests::FScopedCharacterFavoriteUsageStore Usage;
+		const TStrongObjectPtr<USkeletalMesh> FirstMesh(NewObject<USkeletalMesh>(GetTransientPackage()));
+		const TStrongObjectPtr<USkeletalMesh> SecondMesh(NewObject<USkeletalMesh>(GetTransientPackage()));
+		const TSharedRef<SAnimGenOfflineAddCharacterDialog> Dialog = SNew(SAnimGenOfflineAddCharacterDialog)
+			.AsyncInitialize(true)
+			.FavoriteUsageStore(Usage.Store);
+		ON_SCOPE_EXIT
+		{
+			Dialog->CancelInitialization();
+		};
+		if (!Dialog->FavoriteTileView)
+		{
+			AddError(TEXT("Selection restore requires the favorite tile view."));
+			return false;
+		}
+		TGuardValue<bool> AdvanceGuard(Dialog->bAdvancingInitialization, true);
+		FAnimGenOfflineCharacterSettings Settings;
+		Settings.SkeletalMeshPath = FSoftObjectPath(FirstMesh.Get());
+		Settings.RigSelection = EAnimGenOfflineRigSelection::FK;
+		Settings.bSetupLayeredControlRig = false;
+		FAnimGenOfflineCharacterSettings OverrideSettings = Settings;
+		OverrideSettings.SkeletalMeshPath = FSoftObjectPath(SecondMesh.Get());
+		OverrideSettings.bCreateSpline = !Settings.bCreateSpline;
+		const FName FavoriteId(*FGuid::NewGuid().ToString(EGuidFormats::Digits));
+		const auto ShowCard = [&Dialog](FName CardFavoriteId, const FAnimGenOfflineCharacterSettings& CardSettings)
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> Item = MakeShared<FAnimGenOfflineCharacterFavoriteItem>();
+			Item->Favorite.FavoriteId = CardFavoriteId;
+			Item->Favorite.Name = CardFavoriteId.ToString();
+			Item->Favorite.Settings = CardSettings;
+			Item->bThumbnailCacheChecked = true;
+			Item->bThumbnailLoadRequested = true;
+			Dialog->FavoriteItems.Reset(1);
+			Dialog->FavoriteItems.Add(Item);
+			Dialog->FilteredFavoriteItems = Dialog->FavoriteItems;
+			return Item;
+		};
+
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> ProvisionalCard = ShowCard(FavoriteId, Settings);
+		Dialog->SelectedFavorite = ProvisionalCard;
+		Dialog->Options.CharacterFavoriteId = FavoriteId;
+		Dialog->Options.SkeletalMeshPath = Settings.SkeletalMeshPath;
+		Dialog->bUserRequestedInitialization = true;
+		Dialog->bInitializationRestartQueued = false;
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> SameCard = ShowCard(FavoriteId, Settings);
+		Dialog->RestoreFavoriteTileSelection(ProvisionalCard);
+		TestTrue(TEXT("The rebuilt card takes over the selection"), Dialog->SelectedFavorite == SameCard);
+		TestTrue(TEXT("The rebuilt card is selected in the grid"), Dialog->FavoriteTileView->IsItemSelected(SameCard));
+		TestFalse(TEXT("Unchanged settings keep the character the click already queued"), Dialog->bInitializationRestartQueued);
+
+		Dialog->bUserRequestedInitialization = false;
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> ReopenedCard = ShowCard(FavoriteId, OverrideSettings);
+		Dialog->RestoreFavoriteTileSelection(SameCard);
+		TestTrue(TEXT("Without a user request the rebuilt card only takes over the highlight"), Dialog->SelectedFavorite == ReopenedCard);
+		TestFalse(TEXT("Without a user request the reopen's initial favorite keeps deciding the character"), Dialog->bInitializationRestartQueued);
+		TestEqual(TEXT("Without a user request no settings are applied"), Dialog->Options.SkeletalMeshPath, Settings.SkeletalMeshPath);
+
+		Dialog->bUserRequestedInitialization = true;
+		ShowCard(FavoriteId, Settings);
+		Dialog->SelectedFavorite = Dialog->FavoriteItems[0];
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> ClickedCard = Dialog->SelectedFavorite;
+		const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> OverrideCard = ShowCard(FavoriteId, OverrideSettings);
+		Dialog->RestoreFavoriteTileSelection(ClickedCard);
+		TestTrue(TEXT("The override card takes over the selection"), Dialog->SelectedFavorite == OverrideCard);
+		TestTrue(TEXT("The override card is selected in the grid"), Dialog->FavoriteTileView->IsItemSelected(OverrideCard));
+		TestTrue(TEXT("Changed settings queue the character again"), Dialog->bInitializationRestartQueued);
+		TestEqual(TEXT("The override's mesh is applied"), Dialog->Options.SkeletalMeshPath, OverrideSettings.SkeletalMeshPath);
+		TestEqual(TEXT("The override's options are applied"), Dialog->Options.bCreateSpline, OverrideSettings.bCreateSpline);
+		TestEqual(TEXT("The override keeps the favorite provenance"), Dialog->Options.CharacterFavoriteId, FavoriteId);
+
+		ShowCard(FName(*FGuid::NewGuid().ToString(EGuidFormats::Digits)), Settings);
+		Dialog->RestoreFavoriteTileSelection(OverrideCard);
+		TestFalse(TEXT("A favorite the rebuild dropped is no longer selected"), Dialog->SelectedFavorite.IsValid());
+		TestEqual(TEXT("A favorite the rebuild dropped no longer names the character"), Dialog->Options.CharacterFavoriteId, FName(NAME_None));
+		TestEqual(TEXT("The grid has no selection"), Dialog->FavoriteTileView->GetNumItemsSelected(), 0);
+		return true;
+	}
+
+	// 1. Build registry data for a loaded favorite with current metadata and for an unloaded favorite that only has legacy metadata.
+	// 2. Load the store without synchronous loads while the legacy favorite is deferred, as Add Character does while that favorite streams in.
+	// 3. Verify that the current favorite is listed at once and the deferred one is neither listed nor reported as skipped.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineCharacterFavoriteDeferredLoadTest,
+		"Animation.AnimGenOffline.Core.CharacterFavorites.Assets.DeferredLegacyLoad",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflineCharacterFavoriteDeferredLoadTest::RunTest(const FString& Parameters)
+	{
+		const FString PackageRoot = TEXT("/Engine/Transient/DeferredLegacyFavorite_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		UPackage* Package = CreatePackage(*(PackageRoot / TEXT("Current")));
+		if (!Package)
+		{
+			AddError(TEXT("The favorite fixture package was not created."));
+			return false;
+		}
+		const TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset> CurrentAsset(
+			NewObject<UAnimGenOfflineCharacterFavoriteAsset>(Package, FName("Current"), RF_Public));
+		if (!CurrentAsset)
+		{
+			AddError(TEXT("The favorite fixture asset was not created."));
+			return false;
+		}
+		ON_SCOPE_EXIT
+		{
+			Package->SetDirtyFlag(false);
+		};
+		CurrentAsset->Favorite = CharacterFavoriteTests::MakeFavorite(TEXT("Current Favorite"));
+		const FAssetData CurrentData(CurrentAsset.Get());
+		const FAssetData LegacyData(FName(*(PackageRoot / TEXT("Legacy"))), FName(*PackageRoot), FName("Legacy"),
+			UAnimGenOfflineCharacterFavoriteAsset::StaticClass()->GetClassPathName());
+		TestNull(TEXT("The legacy favorite is not loaded"), LegacyData.GetSoftObjectPath().ResolveObject());
+		const FAssetData AssetDataList[] = { CurrentData, LegacyData };
+		const FSoftObjectPath DeferredAssets[] = { LegacyData.GetSoftObjectPath() };
+		FAnimGenOfflineRegistry Registry;
+		FAnimGenOfflineCharacterFavoriteStore Store(Registry);
+		Store.LoadAssets(AssetDataList, false, DeferredAssets);
+		TestTrue(TEXT("The store is usable while a legacy favorite loads"), Store.IsLoaded());
+		TestEqual(TEXT("Only the favorite readable from metadata is listed"), Store.GetFavorites().Num(), 1);
+		TestTrue(TEXT("The listed favorite is the current one"),
+			Store.GetFavorites().Num() == 1 && Store.GetFavorites()[0].Favorite.FavoriteId == CurrentAsset->Favorite.FavoriteId);
+		TestTrue(TEXT("A deferred favorite is not reported as skipped"), Store.SkippedFavoriteNames.IsEmpty());
 		return true;
 	}
 }

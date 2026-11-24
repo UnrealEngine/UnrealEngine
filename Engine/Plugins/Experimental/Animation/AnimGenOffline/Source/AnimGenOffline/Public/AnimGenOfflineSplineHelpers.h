@@ -34,15 +34,18 @@ namespace UE::AnimGenOffline
 		};
 
 		// Reduce a set of points on a linear poly line.
+		// OutKeptIndices receives, when given, the index in InPoints of every point that is kept.
 		static void ReducePointsLinear(const TArray<FLinearSplinePoint>& InPoints,
 		                               TArray<FLinearSplinePoint>& OutPoints,
-		                               const FReductionSettings& ReductionSettings);
+		                               const FReductionSettings& ReductionSettings,
+		                               TArray<int32>* OutKeptIndices = nullptr);
 
-		// Reduce a set of transforms that form a poly line.
-		// This is done in-place, so the Transforms parameter is both input and output. Only position and
-		// rotation survive the reduction, every output transform carries unit scale.
-		static void ReduceTransformsLinear(TArray<FTransform>& Transforms, const FReductionSettings& ReductionSettings);
-		static void ReduceTransformsLinear(TArray<FTransform>& Transforms, const FAnimGenOfflineReductionSettings& ReductionSettings);
+		// Reduce a set of transforms that form a poly line in place. A reduction that runs keeps position and rotation and gives unit scale.
+		// OutKeptIndices receives, when given, the index every kept transform had before the reduction.
+		static void ReduceTransformsLinear(TArray<FTransform>& Transforms, const FReductionSettings& ReductionSettings,
+		                                   TArray<int32>* OutKeptIndices = nullptr);
+		static void ReduceTransformsLinear(TArray<FTransform>& Transforms, const FAnimGenOfflineReductionSettings& ReductionSettings,
+		                                   TArray<int32>* OutKeptIndices = nullptr);
 	};
 } // namespace UE::AnimGenOffline
 

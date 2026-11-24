@@ -7,6 +7,7 @@
 #include "AnimGenOfflineActorTabMenu.h"
 #include "AnimGenOfflineControlRigAuthoring.h"
 #include "AnimGenOfflineEdMode.h"
+#include "AnimGenOfflineFavoriteThumbnailLoader.h"
 #include "AnimGenOfflineGenerationManager.h"
 #include "AnimGenOfflineModule.h"
 #include "AnimGenOfflineLog.h"
@@ -363,6 +364,8 @@ namespace UE::AnimGenOffline::Tests
 		{
 			FAnimGenOfflineModule::ShutdownWorkerProcess();
 		}
+		// Thumbnails cached by one test must neither outlive it in memory tracking nor change what the next test loads.
+		ResetFavoriteThumbnailCache();
 		CollectGarbage(bPurgeAssets ? RF_NoFlags : GARBAGE_COLLECTION_KEEPFLAGS, true);
 		FMemory::Trim();
 		const double CleanupSeconds = FPlatformTime::Seconds() - CleanupStartTime;
@@ -1605,6 +1608,8 @@ namespace UE::AnimGenOffline::Tests
 		return true;
 	}
 
+	// 1. Resolve the plugin namespace of test paths for Core, three grouped generator plugins, an ungrouped generator, ungrouped Core, a grouped plugin root and an empty path.
+	// 2. Expect Core to resolve to AnimGenOffline, each grouped plugin and its root to its own name, ungrouped paths to keep their first segment and an empty path to give no namespace.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineTestPluginNamespaceTest,
 		"Animation.AnimGenOffline.Core.Tests.PluginNamespaces", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1612,18 +1617,18 @@ namespace UE::AnimGenOffline::Tests
 	{
 		TestTrue(TEXT("Core cleanup resolves to the AnimGenOffline module"),
 			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.Core.Data.FrameData")) == TEXT("AnimGenOffline"));
-		TestTrue(TEXT("Kimodo cleanup uses its own plugin boundary"),
-			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.Kimodo.Numerical.MotionCorrection")) == TEXT("Kimodo"));
-		TestTrue(TEXT("Ardy cleanup uses its own plugin boundary"),
-			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.Ardy.Native.ClipBoundaries")) == TEXT("Ardy"));
-		TestTrue(TEXT("TextToAnim cleanup uses its own plugin boundary"),
-			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.TextToAnim.MovementSource.Migration")) == TEXT("TextToAnim"));
+		TestTrue(TEXT("A generator plugin cleanup uses its own plugin boundary"),
+			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.ExampleGenerator.Numerical.MotionCorrection")) == TEXT("ExampleGenerator"));
+		TestTrue(TEXT("A second generator plugin cleanup uses its own plugin boundary"),
+			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.SecondGenerator.Native.ClipBoundaries")) == TEXT("SecondGenerator"));
+		TestTrue(TEXT("A third generator plugin cleanup uses its own plugin boundary"),
+			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.ThirdGenerator.MovementSource.Migration")) == TEXT("ThirdGenerator"));
 		TestTrue(TEXT("An ungrouped generator retains its module namespace"),
 			GetTestPluginNamespace(TEXT("OtherGenerator.Integration.Generation")) == TEXT("OtherGenerator"));
 		TestTrue(TEXT("Ungrouped Core tests retain their own namespace"),
 			GetTestPluginNamespace(TEXT("Core.Containers.Array")) == TEXT("Core"));
 		TestTrue(TEXT("A grouped plugin root retains its namespace"),
-			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.Kimodo")) == TEXT("Kimodo"));
+			GetTestPluginNamespace(TEXT("Animation.AnimGenOffline.ExampleGenerator")) == TEXT("ExampleGenerator"));
 		TestTrue(TEXT("An empty test path has no namespace"), GetTestPluginNamespace(FStringView()).IsEmpty());
 		return true;
 	}

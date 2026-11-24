@@ -1370,13 +1370,18 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
+		// A transaction of the caller is never canceled, because that would cancel the edits the caller made before this call.
+		const bool bJoinsCallerTransaction = GEditor && GEditor->IsTransactionActive();
 		FScopedTransaction Transaction(
 			AddCharacterTransactionContext,
 			LOCTEXT("AddAnimGenOfflineCharacter", "Add AnimGenOffline Character"),
 			LevelSequence);
 		if (!FAnimGenOfflineEditorHelpers::CreateCharacter(CreationInput, OutCreation))
 		{
-			Transaction.Cancel();
+			if (!bJoinsCallerTransaction)
+			{
+				Transaction.Cancel();
+			}
 			ReportCreationError(ELogVerbosity::Error, CreationInput.Error.IsEmpty() ? LOCTEXT("FailedToCreateCharacter", "Failed to create the character.") : CreationInput.Error);
 			return false;
 		}
@@ -1488,28 +1493,34 @@ namespace UE::AnimGenOffline
 		TSet<UMovieSceneTrack*> TracksToDelete;
 		TSet<UMovieSceneFolder*> FoldersToDelete;
 		GatherDeleteSelectedTargets(*Sequencer, *MovieScene, BindingGuidsToDelete, TracksToDelete, FoldersToDelete);
+		DeleteBindingsTracksAndFolders(*Sequencer, *MovieScene, BindingGuidsToDelete, TracksToDelete, FoldersToDelete);
+	}
 
-		if (BindingGuidsToDelete.IsEmpty() && TracksToDelete.IsEmpty() && FoldersToDelete.IsEmpty())
+	bool FAnimGenOfflineMenuActions::DeleteBindingsTracksAndFolders(ISequencer& Sequencer, UMovieScene& MovieScene, const TSet<FGuid>& BindingGuids,
+		const TSet<UMovieSceneTrack*>& Tracks, const TSet<UMovieSceneFolder*>& Folders)
+	{
+		if (BindingGuids.IsEmpty() && Tracks.IsEmpty() && Folders.IsEmpty())
 		{
-			return;
+			return false;
 		}
 
 		// Open the transaction only after we know there's something to delete. The Modify() below covers
 		// RemoveRootFolder, which (unlike the other Remove* calls) doesn't Modify() itself, so undo would miss it.
+		const bool bJoinsCallerTransaction = GEditor && GEditor->IsTransactionActive();
 		FScopedTransaction Transaction(LOCTEXT("DeleteAnimGenOfflineSelected", "Delete Selected"));
-		MovieScene->Modify();
+		MovieScene.Modify();
 
 		bool bAnythingRemoved = false;
 
-		for (const FGuid& BindingGuid : BindingGuidsToDelete)
+		for (const FGuid& BindingGuid : BindingGuids)
 		{
-			bAnythingRemoved |= FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(*Sequencer, *MovieScene, BindingGuid);
+			bAnythingRemoved |= FAnimGenOfflineEditorHelpers::DeleteBindingAndActor(Sequencer, MovieScene, BindingGuid);
 		}
 
 		// Folder-level master tracks (tracks not attached to any binding).
-		for (UMovieSceneTrack* Track : TracksToDelete)
+		for (UMovieSceneTrack* Track : Tracks)
 		{
-			if (Track && MovieScene->RemoveTrack(*Track))
+			if (Track && MovieScene.RemoveTrack(*Track))
 			{
 				bAnythingRemoved = true;
 			}
@@ -1518,17 +1529,17 @@ namespace UE::AnimGenOffline
 		// Remove the folders themselves. Try the root-folder list first. If the folder isn't a
 		// root it must be a sub-folder, so locate its parent in the movie scene tree and detach.
 		TArray<UMovieSceneFolder*> AllFolders;
-		if (!FoldersToDelete.IsEmpty())
+		if (!Folders.IsEmpty())
 		{
-			GetMovieSceneFoldersRecursive(MovieScene->GetRootFolders(), AllFolders);
+			GetMovieSceneFoldersRecursive(MovieScene.GetRootFolders(), AllFolders);
 		}
-		for (UMovieSceneFolder* FolderToDelete : FoldersToDelete)
+		for (UMovieSceneFolder* FolderToDelete : Folders)
 		{
 			if (!FolderToDelete)
 			{
 				continue;
 			}
-			if (MovieScene->RemoveRootFolder(FolderToDelete) > 0)
+			if (MovieScene.RemoveRootFolder(FolderToDelete) > 0)
 			{
 				bAnythingRemoved = true;
 				continue;
@@ -1547,21 +1558,22 @@ namespace UE::AnimGenOffline
 
 		if (bAnythingRemoved)
 		{
-			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);
+			Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::Unknown);
 		}
-		else
+		else if (!bJoinsCallerTransaction)
 		{
-			// Nothing was actually removed (every target resolved to an invalid binding). Drop the empty transaction.
+			// Nothing was removed, so the empty transaction is dropped. One a caller opened is left alone, because
+			// canceling inside it would cancel the edits the caller made before this call.
 			Transaction.Cancel();
 		}
-		Sequencer->NotifyBindingsChanged();
+		Sequencer.NotifyBindingsChanged();
+		return bAnythingRemoved;
 	}
 
-	bool CreateAndOpenLevelSequence()
+	UFactory* FAnimGenOfflineMenuActions::FindLevelSequenceFactory()
 	{
 		// ULevelSequenceFactoryNew is in LevelSequenceEditor's private includes, so resolve it by class
 		// metadata (SupportedClass + CanCreateNew), as LevelSequenceEditorModule does for its toolbar.
-		UFactory* LevelSequenceFactory = nullptr;
 		for (TObjectIterator<UClass> ClassIterator; ClassIterator; ++ClassIterator)
 		{
 			UClass* CandidateClass = *ClassIterator;
@@ -1575,11 +1587,15 @@ namespace UE::AnimGenOffline
 				&& CandidateFactory->ImportPriority >= 0
 				&& CandidateFactory->SupportedClass == ULevelSequence::StaticClass())
 			{
-				LevelSequenceFactory = CandidateFactory;
-				break;
+				return CandidateFactory;
 			}
 		}
+		return nullptr;
+	}
 
+	bool CreateAndOpenLevelSequence()
+	{
+		UFactory* LevelSequenceFactory = FAnimGenOfflineMenuActions::FindLevelSequenceFactory();
 		if (!LevelSequenceFactory)
 		{
 			LogAndShowMessage(ELogVerbosity::Error, LOCTEXT("FailedToFindLevelSequenceFactory",

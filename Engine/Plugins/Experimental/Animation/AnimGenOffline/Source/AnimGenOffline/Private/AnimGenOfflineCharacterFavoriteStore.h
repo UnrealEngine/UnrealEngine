@@ -10,6 +10,7 @@
 #include "Internationalization/Text.h"
 #include "ISourceControlProvider.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/SoftObjectPtr.h"
 
@@ -30,8 +31,17 @@ namespace UE::AnimGenOffline
 		bool bHasRegistryMetadata = false;
 	};
 
+	// Runtime assets and legacy editor blueprints expose different Control Rig interfaces.
+	// Resolves only the class so filtering does not load each asset.
+	bool IsControlRigAsset(const FAssetData& AssetData);
+
 	struct FAnimGenOfflineCharacterFavoriteEnvironment
 	{
+		// Answers availability from the asset registry without loading assets, for the given generator class to
+		// generation mesh map. Lookups are cached per environment, and NumExpectedFavorites sizes that cache.
+		static TSharedRef<FAnimGenOfflineCharacterFavoriteEnvironment> MakeFromAssetRegistry(
+			TMap<FSoftClassPath, FSoftObjectPath> InGeneratorMeshes, int32 NumExpectedFavorites);
+
 		TMap<FSoftClassPath, FSoftObjectPath> GeneratorMeshes;
 		TFunction<bool(const FSoftObjectPath& AssetPath, bool bSkeletalMesh)> IsAssetAvailable;
 		TFunction<bool(const FSoftObjectPath& AssetPath)> IsRetargeterAvailable;
@@ -42,11 +52,48 @@ namespace UE::AnimGenOffline
 		FText GetIncompleteReason(const FAnimGenOfflineCharacterSettings& Settings) const;
 	};
 
+	// What a favorite file operation did in source control. Nothing produces Submitted. It is listed so a test can assert that.
+	enum class EAnimGenOfflineFavoriteSourceControlAction : uint8
+	{
+		None,
+		CheckedOut,
+		MarkedForAdd,
+		OpenedForDelete,
+		RevertedAdd,
+		Submitted
+	};
+
+	// The name a script result reports for a source control action, such as checked_out.
+	const TCHAR* GetFavoriteSourceControlActionName(EAnimGenOfflineFavoriteSourceControlAction Action);
+
 	struct FAnimGenOfflineCharacterFavoriteSaveResult
 	{
 		bool bSaved = false;
 		FText Error;
+
+		// What the call did in source control, as the file operation itself reported it.
+		EAnimGenOfflineFavoriteSourceControlAction SourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
+
+		// True when removing the project override of a plugin default brought the default back.
+		bool bRestoredPluginDefault = false;
 	};
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// File and asset operations a test puts in place of the real ones, so favorites are saved and deleted with nothing on disk.
+	// An unset function keeps the real operation.
+	struct FAnimGenOfflineCharacterFavoriteFileOverrides
+	{
+		TFunction<bool(const FString& Filename, FText& OutError)> PrepareFavoriteFile;
+		TFunction<bool(const FString& Filename, FText& OutError)> PrepareThumbnailFile;
+		TFunction<bool(const FString& Filename, FText& OutError)> CanAddFavoriteFile;
+		TFunction<bool(const FString& Filename, FText& OutError)> AddFavoriteFile;
+		TFunction<FAnimGenOfflineCharacterFavoriteSaveResult(UAnimGenOfflineCharacterFavoriteAsset& Asset)> SaveFavoriteFile;
+		TFunction<bool(UAnimGenOfflineCharacterFavoriteAsset& Asset)> DeleteFavoriteAsset;
+
+		// Hears every source control action a file operation reports, with the file it was for.
+		TFunction<void(EAnimGenOfflineFavoriteSourceControlAction Action, const FString& Filename)> RecordSourceControlAction;
+	};
+#endif
 
 	// Project favorites are independent assets so unrelated edits never contend for one binary file.
 	class FAnimGenOfflineCharacterFavoriteStore
@@ -59,8 +106,15 @@ namespace UE::AnimGenOffline
 		// Favorites saved by earlier versions live here and are still discovered on load.
 		static FName GetLegacyProjectFavoritePackagePath();
 
-		// Always keeps the favorites that did read, and reports the ones skipped along the way through OutError.
-		bool Load(FText& OutError, bool bAllowSynchronousLoads = true);
+		/**
+		 * Reads every project favorite and plugin default. Always keeps the favorites that did read, and reports the ones skipped
+		 * along the way through OutError.
+		 * @param OutError Names the favorites that were skipped, or is empty.
+		 * @param bAllowSynchronousLoads Whether favorites without registry metadata may be loaded now. Otherwise only loaded ones are read.
+		 * @param DeferredAssets Favorites still loading elsewhere. They are left out silently instead of being reported as skipped.
+		 * @return Always true.
+		 */
+		bool Load(FText& OutError, bool bAllowSynchronousLoads = true, TConstArrayView<FSoftObjectPath> DeferredAssets = {});
 
 		// True once Load or LoadAssets has run. Favorites can only be saved through a loaded store.
 		bool IsLoaded() const;
@@ -83,6 +137,20 @@ namespace UE::AnimGenOffline
 		bool CanAddFavoriteToSourceControl(FName FavoriteId) const;
 		bool AddFavoriteToSourceControl(FName FavoriteId, FText& OutError) const;
 
+		// Marks the favorite file for add and reports what was done. It never submits.
+		FAnimGenOfflineCharacterFavoriteSaveResult MarkFavoriteForAdd(FName FavoriteId) const;
+
+		// The file a favorite asset is saved to, or an empty string for a plugin default without a project asset.
+		FString GetFavoriteFilename(FName FavoriteId) const;
+
+		// Tells the store what a file operation did in source control. The real operations and the ones a test puts in place call it.
+		static void ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction Action, const FString& Filename);
+
+#if WITH_DEV_AUTOMATION_TESTS
+		// Every store constructed while overrides are set uses them. Null restores the real operations for later stores.
+		static void SetFileOverridesForTests(const FAnimGenOfflineCharacterFavoriteFileOverrides* Overrides);
+#endif
+
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FAnimGenOfflinePluginDefaultFavoriteUpdateTest;
@@ -96,9 +164,11 @@ namespace UE::AnimGenOffline
 		friend class FAnimGenOfflineCharacterFavoriteOptionalSourceControlTest;
 		friend class FAnimGenOfflineCharacterFavoriteThumbnailUndoTest;
 		friend class FAnimGenOfflineCharacterFavoriteThumbnailPersistenceTest;
+		friend class FAnimGenOfflineCharacterFavoriteDeferredLoadTest;
 #endif
 
-		void LoadAssets(TConstArrayView<FAssetData> AssetDataList, bool bAllowSynchronousLoads = true);
+		void LoadAssets(TConstArrayView<FAssetData> AssetDataList, bool bAllowSynchronousLoads = true,
+			TConstArrayView<FSoftObjectPath> DeferredAssets = {});
 		FAnimGenOfflineCharacterFavoriteSaveResult SaveFavorite(
 			const FAnimGenOfflineCharacterFavorite& Favorite,
 			bool bAddNewAssetToSourceControl,
@@ -119,8 +189,12 @@ namespace UE::AnimGenOffline
 		FAnimGenOfflineRegistry& Registry;
 		TFunction<bool(const FString& Filename, FText& OutError)> PrepareFavoriteFile;
 		TFunction<bool(const FString& Filename, FText& OutError)> PrepareThumbnailFile;
+
+		// Whether the file can be marked for add: source control is on, the file is saved and it is neither added nor tracked.
+		TFunction<bool(const FString& Filename, FText& OutError)> CanAddFavoriteFile;
 		TFunction<bool(const FString& Filename, FText& OutError)> AddFavoriteFile;
 		TFunction<FAnimGenOfflineCharacterFavoriteSaveResult(UAnimGenOfflineCharacterFavoriteAsset& Asset)> SaveFavoriteFile;
+		TFunction<bool(UAnimGenOfflineCharacterFavoriteAsset& Asset)> DeleteFavoriteAsset;
 		TArray<FAnimGenOfflineStoredCharacterFavorite> Favorites;
 
 		// Favorites dropped by the last load, named so the dialog can surface them instead of only logging.

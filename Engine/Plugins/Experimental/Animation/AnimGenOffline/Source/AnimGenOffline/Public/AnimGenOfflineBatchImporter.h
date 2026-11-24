@@ -38,6 +38,11 @@ public:
 
 	UE_API void SetPoseGenerator(UAnimGenOfflinePoseGenerator* InGenerator);
 	UE_API void SetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	UE_API void SetAutoArrange(bool bInAutoArrange);
+	UE_API void SetPadding(double InPadding);
+	UE_API void SetExportFolderPath(const FString& InExportFolderPath);
+	UE_API void SetExportStartAtOrigin(bool bInStartAtOrigin);
+	UE_API void SetIncludeInBatchExport(bool bInIncludeInBatchExport);
 
 	UE_API bool GetAutoArrange() const;
 	UE_API double GetPadding() const;

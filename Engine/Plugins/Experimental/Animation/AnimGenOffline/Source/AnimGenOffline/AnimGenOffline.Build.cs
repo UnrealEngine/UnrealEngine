@@ -14,7 +14,10 @@ public class AnimGenOffline : ModuleRules
 				"Core",
 				"AnimGenOfflineRuntime",
 				"CoreUObject",
-				"CineCameraRigs"
+				"CineCameraRigs",
+				"Json",
+				"EditorSubsystem",
+				"ToolsetCore"
 			}
 			);
 
@@ -70,12 +73,11 @@ public class AnimGenOffline : ModuleRules
 				"MeshModelingToolsEditorOnlyExp",
 				"ModelingToolsEditorMode",
 				"DrawDebugLibrary",
-				"Json",
+				"JsonUtilities",
 				"Learning",
 				"LearningTraining",
 				"AsyncFunctionResult",
-				"MovieSceneAnimMixerScripting",
-				"ToolsetCore"
+				"MovieSceneAnimMixerScripting"
 			}
 			);
 	}

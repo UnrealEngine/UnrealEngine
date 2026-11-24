@@ -42,6 +42,13 @@ namespace UE::AnimGenOffline
 		virtual bool GetDefaultExpansionState(UMovieSceneTrack* InTrack) const override;
 		//~ End ISequencerTrackEditor overrides.
 
+		// Whether the add track menu of a binding offers the Generated Animation track for objects of this class.
+		static bool CanAddTrackToBindingClass(const UClass* ObjectClass);
+
+		// Adds a Generated Animation track with its first section to a binding, as the add track menu does. The section has no
+		// pose generator and owns the actor only when a character of the binding does. Returns null on failure.
+		static UAnimGenOfflineGeneratorSection* AddTrackToBinding(UMovieScene& MovieScene, const FGuid& BindingGuid, ISequencer* Sequencer);
+
 	private:
 		void OnAddTrack(FGuid BindingGuid = FGuid()) const;
 
@@ -77,6 +84,16 @@ namespace UE::AnimGenOffline
 		virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
 		//~ End ISequencerSection overrides.
 
+		// Where an anim description segment after the first one starts, and whether a longer segment was split there automatically.
+		struct FSegmentBorder
+		{
+			FFrameNumber Tick;
+			bool bAutoSplit = false;
+		};
+
+		// The borders of the anim description segments in time order. Rebuilt only when what they come from changed.
+		TConstArrayView<FSegmentBorder> GetSegmentBorders() const;
+
 	private:
 		void OnSectionPropertyChanged(FPropertyChangedEvent& PropertyChangedEvent);
 		void InitGenerator() const;
@@ -97,5 +114,10 @@ namespace UE::AnimGenOffline
 		mutable TWeakObjectPtr<const UAnimGenOfflinePoseGenerator> TitlePoseGenerator;
 		mutable uint8 TitleMovementSource = MAX_uint8;
 		mutable bool bTitleSupportsMovementSource = false;
+
+		// The segment borders of the last paint and a hash of the generator, range and anim description they were built from.
+		mutable TArray<FSegmentBorder> SegmentBorders;
+		mutable uint32 SegmentBorderSourceHash = 0;
+		mutable bool bHasSegmentBorderSourceHash = false;
 	};
 } // namespace UE::AnimGenOffline

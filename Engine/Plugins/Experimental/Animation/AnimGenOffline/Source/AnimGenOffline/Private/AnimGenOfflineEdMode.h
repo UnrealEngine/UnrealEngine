@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "AnimGenOfflineControlRigListener.h"
+#include "AnimGenOfflineEditorHelpers.h"
 #include "AnimGenOfflineFootContactDrawing.h"
 #include "AnimGenOfflineTargetPoseDrawing.h"
 #include "EdMode.h"
 #include "EditorModeManager.h"
+#include "EventHandlers/ISequenceDataEventHandler.h"
 #include "EventHandlers/ISignedObjectEventHandler.h"
 #include "EventHandlers/MovieSceneDataEventContainer.h"
 #include "Templates/UniquePtr.h"
@@ -31,7 +33,8 @@ namespace UE::AnimGenOffline
 	// Hidden, non-displacing editor mode that renders the debug visuals of the tracked sequencers' generator
 	// sections, all or selected only (see Draw All Sections). IsCompatibleWith is true so it stacks with other
 	// modes, and the transform widget only shows while a target-transform marker is selected.
-	class FAnimGenOfflineGeneratorEdMode final : public FEdMode, public UE::MovieScene::ISignedObjectEventHandler
+	class FAnimGenOfflineGeneratorEdMode final : public FEdMode, public UE::MovieScene::ISignedObjectEventHandler,
+		public UE::MovieScene::ISequenceDataEventHandler
 	{
 	public:
 		static const FEditorModeID EM_AnimGenOfflineGenerator;
@@ -113,7 +116,25 @@ namespace UE::AnimGenOffline
 			bTargetPoseDirty = true;
 		}
 
+		// Runs the target pose reconcile a drag held back or dirtied after its last pass right away, so the final drag pose
+		// is captured inside the drag's transaction. Called by the Control Rig pose listener when a transaction finalizes.
+		void FlushDeferredTargetPoses()
+		{
+			if (bReconcileDeferred || (bTargetPoseDirty && bReconciledInTransaction))
+			{
+				ReconcilePendingTargetPoses(/*bForce*/ true);
+			}
+			bReconciledInTransaction = false;
+		}
+
 	private:
+		// A spline binding that Sequencer removed, with the placements collected for the actors that were attached to it.
+		struct FRemovedSpline
+		{
+			FGuid Binding;
+			TArray<FAnimGenOfflineEditorHelpers::FDetachedSplinePlacement> Placements;
+		};
+
 		struct FSequencerEntry
 		{
 			TWeakPtr<ISequencer> Sequencer;
@@ -126,7 +147,21 @@ namespace UE::AnimGenOffline
 			// intrusive list element whose address must stay stable, and entries live in a TArray.
 			TUniquePtr<UE::MovieScene::TNonIntrusiveEventHandler<UE::MovieScene::ISignedObjectEventHandler>> SignedObjectHandlerLink;
 			TWeakObjectPtr<UMovieScene> LinkedMovieScene;
+
+			// Structure listener link on the same MovieScene, which reports a binding that Sequencer removes on its own.
+			TUniquePtr<UE::MovieScene::TNonIntrusiveEventHandler<UE::MovieScene::ISequenceDataEventHandler>> SequenceDataHandlerLink;
+
+			// Spline bindings that were removed outside the plugin's own delete, with the placements of the actors that
+			// were on them. They wait here until the removal is complete and are applied on the next data change or tick.
+			TArray<FRemovedSpline> RemovedSplines;
+
+			// Where each attached spline rail stands when its attachment starts, read while the rail tracks exist.
+			// A removed binding takes its tracks along, so this is all that is left to place its rail afterward.
+			TArray<FAnimGenOfflineEditorHelpers::FSplineAttachStart> SplineAttachStarts;
 		};
+
+		// Reads the entry's spline attach starts again from its linked MovieScene, or drops them without one.
+		void RefreshSplineAttachStarts(FSequencerEntry& Entry) const;
 
 		// Drops the entry's MovieScene undo/redo listener unconditionally, then removes the delegates the
 		// entry bound on its sequencer (selection, MovieScene, channel, activation) if it is still alive.
@@ -193,6 +228,13 @@ namespace UE::AnimGenOffline
 		// actors bound in a sequence (moves, spline changes) regenerate that sequencer's sections.
 		void OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event);
 
+		// Runs once after every undo and redo. An undo that removes a spline actor leaves its character attached to the dead
+		// mount, because Sequencer attaches outside of the undo buffer, so the tracked sequencers free such characters here.
+		void OnPostUndoRedo();
+
+		// Removes the object transacted and post undo redo bindings. Does nothing for a binding that is not there.
+		void UnbindTransactionDelegates();
+
 		// Bound to each tracked sequencer's OnChannelChangedWithTime. Curve Editor edits commit through a
 		// custom undo change without calling Modify() on the section, so OnObjectTransacted never sees
 		// them. This is the commit notification that does fire, once per edited section at drag end.
@@ -216,6 +258,16 @@ namespace UE::AnimGenOffline
 		virtual void OnModifiedIndirectly(UMovieSceneSignedObject* Origin) override;
 		//~ End UE::MovieScene::ISignedObjectEventHandler
 
+		//~ Begin UE::MovieScene::ISequenceDataEventHandler
+		// Fires when a linked MovieScene loses a binding. A spline rail that goes this way still has its actor, so the
+		// placements of the actors attached to it are collected here and applied once the removal is complete.
+		virtual void OnBindingRemoved(const FGuid& ObjectBindingID) override;
+		//~ End UE::MovieScene::ISequenceDataEventHandler
+
+		// Gives the actors of the entry's removed splines their placements and drops the dangling attach sections.
+		// Returns whether anything was applied. Inside an open transaction the edit joins it, so one undo restores the spline.
+		bool ApplyRemovedSplinePlacements(FSequencerEntry& Entry);
+
 		// Dirties the live target-pose preview and the pending retarget check for an observed edit,
 		// guarded so notifications fired by our own sampling pass cannot re-arm the preview in a loop.
 		void MarkPreviewDirtyForEdit();
@@ -223,7 +275,9 @@ namespace UE::AnimGenOffline
 		// Reconciles the target poses and transforms of every generator section in the tracked sequencers
 		// when the preview is dirty. Runs from Tick so a key added while its section is not selected, such
 		// as the channel row's add-key button, still pins the rig pose instead of waiting for a selection.
-		void ReconcilePendingTargetPoses();
+		// While a transaction is open, such as a gizmo drag, it runs at most every DragReconcileIntervalSeconds
+		// unless bForce is set, and FlushDeferredTargetPoses catches up when the transaction finalizes.
+		void ReconcilePendingTargetPoses(bool bForce = false);
 
 		// Shared classification for edit notifications that carry the edited object. Dirties the live
 		// preview, then arms the auto-generate for the sections the edit affects.
@@ -301,8 +355,23 @@ namespace UE::AnimGenOffline
 		// entry holds a reverse-retargeted copy of its section's captured poses that survives between frames.
 		TMap<TWeakObjectPtr<const UAnimGenOfflineGeneratorSection>, FRetargetDebugDrawScratch> RetargetDebugDrawScratchPerSection;
 
+		// The target pose data serial of its section each retarget overlay was last checked against.
+		TMap<TWeakObjectPtr<const UAnimGenOfflineGeneratorSection>, uint32> RetargetDebugPoseDataSerialPerSection;
+
 		// True when a MovieScene change has been reported and the target poses have not yet resampled.
 		bool bTargetPoseDirty = false;
+
+		// Every mouse move of a drag dirties the preview and a live capture evaluates the whole sequence, so while a
+		// transaction is open the reconcile runs at this interval instead of every frame.
+		static constexpr double DragReconcileIntervalSeconds = 0.1;
+		double LastReconcileSeconds = 0.0;
+
+		// True when the interval held a dirty reconcile back. The transaction finalize then runs it.
+		bool bReconcileDeferred = false;
+
+		// True when a reconcile ran while a transaction was open, which marks an interactive edit such as a drag whose
+		// final pose the transaction finalize has to capture.
+		bool bReconciledInTransaction = false;
 
 		// True when an edit can have moved the bound actor, so the next reconcile must resample the
 		// per-key actor transforms. Pose-only Control Rig edits leave this false to reuse stored ones.
@@ -374,6 +443,9 @@ namespace UE::AnimGenOffline
 
 		// Handle for the FCoreUObjectDelegates::OnObjectTransacted binding, bound while any sequencer is tracked.
 		FDelegateHandle ObjectTransactedHandle;
+
+		// Handle for the FEditorDelegates::PostUndoRedo binding, bound while any sequencer is tracked.
+		FDelegateHandle PostUndoRedoHandle;
 
 		// Turns control edits on authoring Control Rigs into target-pose keys, and diffs the rig tracks so keys created
 		// there pair too and moved ones relocate theirs. Subscriptions refresh on registration and scene changes.

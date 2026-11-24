@@ -3,6 +3,8 @@
 #pragma once
 
 #include "DrawSplineTool.h"
+#include "Math/Range.h"
+#include "Misc/FrameNumber.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
@@ -11,10 +13,24 @@
 class FMenuBuilder;
 class ISequencer;
 class UAnimGenOfflineGeneratorSection;
+class UMovieScene;
 class UMovieSceneSequence;
 
 namespace UE::AnimGenOffline
 {
+	// How many keys ClearTargetKeysForNewPath removed.
+	struct FAnimGenOfflineClearedTargetKeys
+	{
+		int32 NumTargetTransformKeys = 0;
+		int32 NumPoseTargetKeys = 0;
+		int32 NumControlRigKeys = 0;
+	};
+
+	// Removes the target keys a new path makes obsolete, inside the transaction of the caller: always the target transform keys.
+	// bRemovePoseTargets also removes the pose target keys, their stored targets and the rig keys in ControlRigKeyRange.
+	FAnimGenOfflineClearedTargetKeys ClearTargetKeysForNewPath(UMovieScene& MovieScene, UAnimGenOfflineGeneratorSection& Section,
+		bool bRemovePoseTargets, const TRange<FFrameNumber>& ControlRigKeyRange);
+
 	void AddDrawSplineMenuEntry(FMenuBuilder& MenuBuilder, TWeakPtr<ISequencer> Sequencer,
 		TWeakObjectPtr<UAnimGenOfflineGeneratorSection> Section);
 	bool CanDrawSpline(ISequencer& Sequencer, const UAnimGenOfflineGeneratorSection& Section);

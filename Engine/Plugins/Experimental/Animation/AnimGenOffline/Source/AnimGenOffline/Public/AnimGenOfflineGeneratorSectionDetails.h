@@ -31,6 +31,5 @@ namespace UE::AnimGenOffline
 
 	private:
 		TWeakPtr<ISequencer> Sequencer;
-		static FString LastExportPath;
 	};
 } // namespace UE::AnimGenOffline

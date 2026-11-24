@@ -167,7 +167,11 @@ namespace UE::AnimGenOffline
 			UpdateActorTransformTrajectoryVisibility(*Sources, true);
 			MovieScene->Modify();
 			MovieScene->RemoveTrack(*GeneratedTrack);
-			Sources->AuthoringTransformTrack = nullptr;
+			// An owned authoring track stays associated, so a later Ensure and the final release still know it is owned.
+			if (!Sources->bAuthoringTransformTrackOwned)
+			{
+				Sources->AuthoringTransformTrack = nullptr;
+			}
 			Sources->GeneratedTransformTrack = nullptr;
 			Sources->GeneratedTrajectorySectionOrder.Reset();
 			Sources->bAuthoringTransformEvalDisabled = false;
@@ -207,6 +211,7 @@ namespace UE::AnimGenOffline
 		{
 			return false;
 		}
+		const bool bCreatedAuthoringTrack = AuthoringTrack == nullptr;
 		if (!AuthoringTrack)
 		{
 			AuthoringTrack = FAnimGenOfflineHelpers::CreateTransformTrack(MovieScene, Binding);
@@ -257,8 +262,10 @@ namespace UE::AnimGenOffline
 		GeneratedTrack->SetLocalEvalDisabled(false);
 		GeneratedTrack->SetEvalDisabled(FAnimGenOfflineControlRigAuthoring::IsEditing(Sequencer, Binding) ||
 			FAnimGenOfflineControlRigAuthoring::IsEditingGeneratedPose(Sequencer, Binding));
+		const bool bKeepsOwnedAuthoringTrack = GeneratorTrack->bAuthoringTransformTrackOwned && GeneratorTrack->AuthoringTransformTrack == AuthoringTrack;
 		GeneratorTrack->Modify();
 		GeneratorTrack->AuthoringTransformTrack = AuthoringTrack;
+		GeneratorTrack->bAuthoringTransformTrackOwned = bCreatedAuthoringTrack || bKeepsOwnedAuthoringTrack || Section.OwnsCharacterActor();
 		GeneratorTrack->GeneratedTransformTrack = GeneratedTrack;
 		GeneratorTrack->bAuthoringTransformEvalDisabled = AuthoringTrack->IsEvalDisabled(false);
 		AuthoringTrack->SetEvalDisabled(!GeneratedTrack->IsEvalDisabled(false) || GeneratorTrack->bAuthoringTransformEvalDisabled);
@@ -518,6 +525,37 @@ namespace UE::AnimGenOffline
 		GeneratedTrack->MarkAsChanged();
 		UpdateActorTransformTrajectoryVisibility(*Sources);
 		return true;
+	}
+
+	void ReleaseActorTransformSources(UAnimGenOfflineGeneratorTrack& Sources, UMovieScene& MovieScene)
+	{
+		UMovieScene3DTransformTrack* AuthoringTrack = Sources.AuthoringTransformTrack.Get();
+		UMovieScene3DTransformTrack* GeneratedTrack = Sources.GeneratedTransformTrack.Get();
+		if (!AuthoringTrack && !GeneratedTrack)
+		{
+			return;
+		}
+		Sources.Modify();
+		UpdateActorTransformTrajectoryVisibility(Sources, true);
+		MovieScene.Modify();
+		if (AuthoringTrack && Sources.bAuthoringTransformTrackOwned)
+		{
+			MovieScene.RemoveTrack(*AuthoringTrack);
+		}
+		else if (AuthoringTrack)
+		{
+			AuthoringTrack->Modify();
+			AuthoringTrack->SetEvalDisabled(Sources.bAuthoringTransformEvalDisabled);
+			AuthoringTrack->MarkAsChanged();
+		}
+		if (GeneratedTrack)
+		{
+			MovieScene.RemoveTrack(*GeneratedTrack);
+		}
+		Sources.AuthoringTransformTrack = nullptr;
+		Sources.GeneratedTransformTrack = nullptr;
+		Sources.GeneratedTrajectorySectionOrder.Reset();
+		Sources.bAuthoringTransformEvalDisabled = false;
 	}
 }
 

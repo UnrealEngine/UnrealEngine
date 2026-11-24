@@ -266,6 +266,31 @@ void UAnimGenOfflineBatchImporter::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh
 	SkeletalMesh = InSkeletalMesh;
 }
 
+void UAnimGenOfflineBatchImporter::SetAutoArrange(bool bInAutoArrange)
+{
+	bAutoArrange = bInAutoArrange;
+}
+
+void UAnimGenOfflineBatchImporter::SetPadding(double InPadding)
+{
+	Padding = InPadding;
+}
+
+void UAnimGenOfflineBatchImporter::SetExportFolderPath(const FString& InExportFolderPath)
+{
+	ExportFolder.Path = InExportFolderPath;
+}
+
+void UAnimGenOfflineBatchImporter::SetExportStartAtOrigin(bool bInStartAtOrigin)
+{
+	bStartAtOrigin = bInStartAtOrigin;
+}
+
+void UAnimGenOfflineBatchImporter::SetIncludeInBatchExport(bool bInIncludeInBatchExport)
+{
+	bIncludeInBatchExport = bInIncludeInBatchExport;
+}
+
 bool UAnimGenOfflineBatchImporter::GetAutoArrange() const
 {
 	return bAutoArrange;

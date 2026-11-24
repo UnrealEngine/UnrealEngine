@@ -27,6 +27,27 @@ namespace UE::AnimGenOffline
 	class FAnimGenOfflineWorkerStatusContent;
 	struct FAnimGenOfflinePendingRetargetState;
 
+	// How a generation request left the manager, reported through OnRequestFinished.
+	enum class EAnimGenOfflineRequestOutcome : uint8
+	{
+		Succeeded,
+		Failed,
+		Canceled,
+		// Blocking generation warnings kept the request from starting.
+		Blocked,
+		// An input edit, another generator or a changed retargeter outdated the job before it finished, so nothing was written.
+		Superseded,
+	};
+
+	struct FAnimGenOfflineRequestResult
+	{
+		TWeakObjectPtr<const UAnimGenOfflineGeneratorSection> Section;
+		EAnimGenOfflineRequestOutcome Outcome = EAnimGenOfflineRequestOutcome::Failed;
+
+		// The user facing worker error when the worker reported one, empty otherwise. The log holds the details.
+		FString ErrorMessage;
+	};
+
 	// Game-thread state machine for out-of-process inference and task-graph retargeting.
 	// Mutable UObject results are validated and committed on the game thread.
 	class FAnimGenOfflineGenerationManager
@@ -54,12 +75,13 @@ namespace UE::AnimGenOffline
 		                          const TRange<FFrameNumber>& SeedPlayRange,
 		                          double BatchStartTime);
 
-		// Cancel the active job if any. Cooperative: the worker returns at its next progress poll.
-		void CancelActive();
+		// Cancel the active job if any. Cooperative: the worker returns at its next progress poll. Outcome is what the canceled job reports.
+		void CancelActive(EAnimGenOfflineRequestOutcome Outcome = EAnimGenOfflineRequestOutcome::Canceled);
 
-		// Drop the queued request and cancel the running job for this section, e.g. when its animation is
-		// cleared. Its batch drops the job as superseded, silently unless that closes a batch with banked results.
-		void CancelRequestsFor(const UAnimGenOfflineGeneratorSection* Section);
+		// Drops the queued request and cancels the running job of the section. Its batch drops the job as superseded, silently unless
+		// that closes a batch with banked results. QueuedOutcome is what the dropped or canceled request reports.
+		void CancelRequestsFor(const UAnimGenOfflineGeneratorSection* Section,
+			EAnimGenOfflineRequestOutcome QueuedOutcome = EAnimGenOfflineRequestOutcome::Canceled);
 
 		// Cancel every generation: queued requests are dropped and the running job is cancelled. Batches
 		// drop the jobs as superseded, though a batch with results already banked still reports them.
@@ -94,6 +116,39 @@ namespace UE::AnimGenOffline
 
 		bool IsBusy() const;
 		bool IsGeneratingFor(const UAnimGenOfflineGeneratorSection* Section) const;
+
+		// True while the active job retargets its finished inference result onto the character.
+		bool IsRetargeting() const
+		{
+			return State == EState::Retargeting;
+		}
+
+		// The section whose job is running or retargeting, or null while the manager is idle.
+		const UAnimGenOfflineGeneratorSection* GetActiveSection() const
+		{
+			return State != EState::Idle ? ActiveSection.Get() : nullptr;
+		}
+
+		// The sections waiting for the worker, in the order they will start.
+		void GetQueuedSections(TArray<UAnimGenOfflineGeneratorSection*>& OutSections) const;
+
+		// True while the request of the section is queued, or runs on the inputs the section has now without a cancel pending.
+		// A running job that is no longer current ends without a result, so a caller that wants one requests again.
+		bool IsRequestCurrent(const UAnimGenOfflineGeneratorSection* Section) const;
+
+		// The stage of the job of the section. Null reports the active job, or Queued when requests wait and nothing runs.
+		EAnimGenOfflineGenerationStage GetGenerationStage(const UAnimGenOfflineGeneratorSection* Section = nullptr) const;
+
+		// The stage of a running job from what its worker and its generator editor report. Editor may be null.
+		static EAnimGenOfflineGenerationStage ResolveWorkerStage(const UAnimGenOfflinePoseGeneratorEditor* Editor, int32 StatusCode);
+
+		// Fires on the game thread when a request of a live section ends, whatever the outcome. A deleted section and Shutdown fire nothing.
+		// A canceled job fires while its section may be queued again, so check IsGeneratingFor before settling.
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnRequestFinished, const FAnimGenOfflineRequestResult&);
+		FOnRequestFinished& OnRequestFinished()
+		{
+			return RequestFinishedEvent;
+		}
 
 		// True while a finished result is being written back on the game thread. Edit-driven auto-generate must ignore the
 		// change notifications this produces, otherwise it would regenerate forever. The apply also stamps the grace window.
@@ -184,7 +239,8 @@ namespace UE::AnimGenOffline
 		};
 
 		void StartNextQueuedJob();
-		bool StartJob(const FRequest& Request);
+		// OutFailureReason receives the user facing reason when the job was refused with one, otherwise it stays empty.
+		bool StartJob(const FRequest& Request, FString& OutFailureReason);
 		void FinalizeActiveJob(const FAnimGenOfflineInferenceOutput& Output);
 		void FinalizeRetargetTask();
 		void HandleFailedJob(bool bCancelled, const FAnimGenOfflineInferenceOutput& Output);
@@ -212,6 +268,9 @@ namespace UE::AnimGenOffline
 
 		void ClearActive();
 
+		void NotifyRequestFinished(const UAnimGenOfflineGeneratorSection* Section, EAnimGenOfflineRequestOutcome Outcome,
+		                           const FString& ErrorMessage = FString());
+
 		// Log a throttled warning while the driver is paging VRAM to system memory. That state stalls
 		// every GPU client on the machine, so a timestamped line makes it diagnosable after the fact.
 		void WarnOnVideoMemoryOverBudget(const FAnimGenOfflineWorkerPool& Pool);
@@ -219,7 +278,8 @@ namespace UE::AnimGenOffline
 		bool IsQueued(const UAnimGenOfflineGeneratorSection* Section) const;
 		float GetActiveProgress() const;
 		static float MapInferenceProgress(float PhaseProgress);
-		static float MapWorkerProgress(float PhaseProgress, int32 StatusCode);
+		// Text encoding and generation share the inference range, so a worker switching between them keeps its bar in place.
+		static float MapWorkerProgress(float PhaseProgress, EAnimGenOfflineGenerationStage Stage);
 		static float MapRetargetProgress(float PhaseProgress);
 		static constexpr float RetargetStartProgress = 0.9f;
 
@@ -256,6 +316,9 @@ namespace UE::AnimGenOffline
 		bool bActiveInteractive = false;
 		bool bActiveViewResult = false;
 		bool bActiveCancellationRequested = false;
+
+		// What a canceled active job reports. A job canceled because its section became blocked reports Blocked.
+		EAnimGenOfflineRequestOutcome ActiveCancelOutcome = EAnimGenOfflineRequestOutcome::Canceled;
 
 		// The section's input edit serial when the job gathered its inputs. Results from an older
 		// revision are discarded without touching the animation or newer control edits.
@@ -308,5 +371,7 @@ namespace UE::AnimGenOffline
 
 		// FPlatformTime::Seconds() of the last over-budget VRAM warning, throttling it to one per 10s.
 		double LastOverBudgetWarningTimeSeconds = 0.0;
+
+		FOnRequestFinished RequestFinishedEvent;
 	};
 }

@@ -22,6 +22,7 @@ struct FStreamableHandle;
 class UAnimGenOfflinePoseGenerator;
 struct FAssetData;
 class FObjectThumbnail;
+class UTexture2D;
 struct FSlateBrush;
 template<typename OptionType> class SComboBox;
 class SSearchBox;
@@ -35,6 +36,7 @@ class UMovieSceneSequence;
 namespace UE::AnimGenOffline
 {
 	struct FAnimGenOfflineFavoriteThumbnailRequest;
+	struct FAnimGenOfflineFavoriteThumbnailSource;
 	class FAnimGenOfflineCharacterCandidateFilter;
 	class FAnimGenOfflineCharacterRigResolver;
 	class FAnimGenOfflineControlRigCompatibilityValidator;
@@ -52,6 +54,10 @@ namespace UE::AnimGenOffline
 		FSoftObjectPath ControlRigAssetPath;
 		FSoftObjectPath SkeletalMeshPath;
 	};
+
+	// Lists the concrete pose generator classes that have a registered editor factory, sorted by display name.
+	// These are the generators the Add Character dialog offers.
+	ANIMGENOFFLINE_API void GatherPoseGeneratorPickerItems(TArray<TSharedPtr<FAnimGenOfflineGeneratorPickerItem>>& Items);
 
 	// The generator and features passed to the Add Character handler on confirmation.
 	// The character must have a valid animation target. The pose generator is optional.
@@ -103,6 +109,8 @@ namespace UE::AnimGenOffline
 		FSoftObjectPath ThumbnailTexturePath;
 		bool bHasFavoriteThumbnailSource = false;
 		bool bThumbnailLoadRequested = false;
+		// Set once the session thumbnail cache was consulted, so filtering and tile regeneration do not repeat the lookup.
+		bool bThumbnailCacheChecked = false;
 		FString SearchText;
 
 		// Empty until the card is hovered for the first time.
@@ -182,6 +190,8 @@ namespace UE::AnimGenOffline
 		friend class FAnimGenOfflineAutomaticRigSelectionTest;
 		friend class FAnimGenOfflineCharacterFavoriteInitialSelectionTest;
 		friend class FAnimGenOfflineCharacterFavoriteThumbnailUndoTest;
+		friend class FAnimGenOfflineFavoriteThumbnailLatencyTest;
+		friend class FAnimGenOfflineFavoriteSelectionRestoreTest;
 #endif
 		virtual bool MatchesContext(const FTransactionContext& Context, const TArray<TPair<UObject*, FTransactionObjectEvent>>& ObjectContexts) const override;
 		virtual void PostUndo(bool bSuccess) override;
@@ -216,6 +226,14 @@ namespace UE::AnimGenOffline
 		EVisibility GetInitializationProgressVisibility() const;
 		void RefreshFavoriteSourceControlStatus();
 		void QueueFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item);
+		void EnsureFavoriteThumbnailTimer();
+
+		/**
+		 * Shows the thumbnail an earlier Add Character window already decoded for this card, when its sources are unchanged.
+		 * @param Item The card to update. Each card consults the cache once.
+		 * @return True when the cache resolved the card, with an image or with the knowledge that it has none.
+		 */
+		bool ApplyCachedFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item);
 		EActiveTimerReturnType LoadFavoriteThumbnailOnTick(double CurrentTime, float DeltaTime);
 		void CancelFavoriteThumbnails();
 		void RequestFavoriteThumbnailTexture(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item);
@@ -257,16 +275,30 @@ namespace UE::AnimGenOffline
 		bool bInitializing = false;
 		bool bClosing = false;
 		void BuildItems();
-		void LoadFavoriteStore();
+		void LoadFavoriteStore(TConstArrayView<FSoftObjectPath> DeferredAssets = {});
+
+		/**
+		 * Moves the selection from a card that a favorites rebuild replaced onto the card that now carries its favorite ID.
+		 * The character the earlier click queued is kept when both cards have the same settings, and prepared again otherwise.
+		 * When no user request is pending, as after a reopen with an initial favorite, only the highlight moves.
+		 * @param PreviousSelection The card that was selected before the rebuild. Nothing changes when it is still listed.
+		 */
+		void RestoreFavoriteTileSelection(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& PreviousSelection);
 		void BuildFavoriteEnvironment();
 		void BuildFavoriteItems();
 		void OnAssetAvailabilityChanged(const FAssetData& AssetData);
 
 		// Coalesces a burst of asset registry events into a single rebuild on the next tick.
 		EActiveTimerReturnType RefreshFavoritesOnTick(double CurrentTime, float DeltaTime);
-		static void CreateCapturedThumbnailBrush(
+		// Returns the transient texture now shown on the card, or null when the thumbnail had no usable pixels.
+		static UTexture2D* CreateCapturedThumbnailBrush(
 			FAnimGenOfflineCharacterFavoriteItem& Item,
 			const FObjectThumbnail& Thumbnail);
+		static void AssignThumbnailTexture(FAnimGenOfflineCharacterFavoriteItem& Item, UTexture2D& Texture);
+
+		// Lists the card's thumbnail sources in priority order, the favorite capture first and the mesh last.
+		static void GatherFavoriteThumbnailSources(FAnimGenOfflineCharacterFavoriteItem& Item,
+			TArray<FAnimGenOfflineFavoriteThumbnailSource>& OutSources);
 		void RequestFavoriteThumbnail(const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem>& Item);
 		static bool CreateThumbnailBrushFromAsset(
 			FAnimGenOfflineCharacterFavoriteItem& Item,

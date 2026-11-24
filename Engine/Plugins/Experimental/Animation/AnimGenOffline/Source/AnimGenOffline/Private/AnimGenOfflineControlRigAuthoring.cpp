@@ -16,6 +16,7 @@
 #include "AnimGenOfflineGenerationTiming.h"
 #include "AnimGenOfflineGeneratorSection.h"
 #include "AnimGenOfflineGeneratorTrack.h"
+#include "AnimGenOfflineHelpers.h"
 #include "AnimGenOfflinePoseGenerator.h"
 #include "AnimGenOfflineTargetPoseSampling.h"
 #include "Channels/MovieSceneChannel.h"
@@ -759,12 +760,14 @@ namespace UE::AnimGenOffline
 
 	UMovieSceneControlRigParameterTrack* FAnimGenOfflineControlRigAuthoring::FindTrack(ISequencer& Sequencer, const FGuid& Binding)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_FindAuthoringTrack);
 		UMovieScene* MovieScene = GetMovieScene(Sequencer);
 		const FMovieSceneBinding* ObjectBinding = MovieScene ? MovieScene->FindBinding(Binding) : nullptr;
 		if (!MovieScene || !ObjectBinding)
 		{
 			return nullptr;
 		}
+		const FGuid AnimationTargetBinding = FAnimGenOfflineEditorHelpers::GetAnimationTargetBinding(Sequencer, Binding);
 		for (const UMovieSceneTrack* Track : ObjectBinding->GetTracks())
 		{
 			const UAnimGenOfflineGeneratorTrack* GeneratorTrack = Cast<UAnimGenOfflineGeneratorTrack>(Track);
@@ -775,13 +778,13 @@ namespace UE::AnimGenOffline
 				for (const FMovieSceneBinding& RigBinding : AsConst(*MovieScene).GetBindings())
 				{
 					if (RigBinding.GetTracks().Contains(RigTrack) &&
-						(FAnimGenOfflineEditorHelpers::GetAnimationTargetBinding(Sequencer, Binding) == Binding
+						(AnimationTargetBinding == Binding
 							? IsBindingUnderCharacter(*MovieScene, RigBinding.GetObjectGuid(), Binding)
-							: [&Sequencer, &Binding, &RigBinding]()
+							: [&Sequencer, &AnimationTargetBinding, &RigBinding]()
 							{
 								USkeletalMeshComponent* MainMesh = nullptr;
 								for (const TWeakObjectPtr<UObject>& Object : Sequencer.FindBoundObjects(
-									FAnimGenOfflineEditorHelpers::GetAnimationTargetBinding(Sequencer, Binding), Sequencer.GetFocusedTemplateID()))
+									AnimationTargetBinding, Sequencer.GetFocusedTemplateID()))
 								{
 									USkeletalMeshComponent* Component = Cast<USkeletalMeshComponent>(Object.Get());
 									if (!Component || MainMesh)
@@ -983,6 +986,11 @@ namespace UE::AnimGenOffline
 	{
 		const UAnimGenOfflineGeneratorTrack* Track = FindGeneratorTrack(Sequencer, Binding);
 		return Track && Track->bEditingGeneratedPose;
+	}
+
+	bool FAnimGenOfflineControlRigAuthoring::IsCapturingLivePose(ISequencer& Sequencer, const FGuid& Binding)
+	{
+		return FindTrack(Sequencer, Binding) == nullptr || IsEditing(Sequencer, Binding) || IsEditingGeneratedPose(Sequencer, Binding);
 	}
 
 	bool FAnimGenOfflineControlRigAuthoring::BeginGeneratedPoseEdit(ISequencer& Sequencer,
@@ -2073,11 +2081,134 @@ namespace UE::AnimGenOffline
 		return true;
 	}
 
+	namespace
+	{
+		// Fills the poses a keying pass applies from the stored target poses of the section, one per tick. They stay in world
+		// space under an identity component transform, which the keying pass rebases onto the authoring component.
+		bool BuildStoredTargetPoses(const UAnimGenOfflineGeneratorSection& Section, const UMovieScene& MovieScene,
+			const USkeletalMeshComponent& MeshComponent, TConstArrayView<FFrameNumber> Ticks, TArray<FCapturedPose>& OutPoses, FText& OutError)
+		{
+			const UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator();
+			const USkeletalMesh* Mesh = MeshComponent.GetSkeletalMeshAsset();
+			if (!Generator || !Mesh || !Section.HasStartFrame() || !Section.HasEndFrame())
+			{
+				OutError = LOCTEXT("StoredPoseNeedsCharacter", "A pose generator, a skeletal mesh and a closed section range are required to write stored target poses.");
+				return false;
+			}
+			const FAnimGenOfflineTargetPoseData& Data = Section.GetTargetPoseData();
+			const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+			const int32 NumBones = Skeleton.GetNum();
+			bool bFitsSkeleton = NumBones > 0 && Data.BoneNames.Num() == NumBones;
+			for (int32 BoneIndex = 0; bFitsSkeleton && BoneIndex < NumBones; ++BoneIndex)
+			{
+				bFitsSkeleton = Data.BoneNames[BoneIndex] == Skeleton.GetBoneName(BoneIndex);
+			}
+			if (!bFitsSkeleton)
+			{
+				OutError = LOCTEXT("StoredPoseSkeletonMismatch", "The stored target poses do not fit the skeleton of the character.");
+				return false;
+			}
+
+			TArray<FFrameNumber> GridTicks;
+			FAnimGenOfflineHelpers::GenerateFrameNumbers(Section.GetRange(), Generator->GetModelFrameRate(), MovieScene.GetTickResolution(), GridTicks);
+			OutPoses.Reset();
+			OutPoses.SetNum(Ticks.Num());
+			for (int32 PoseIndex = 0; PoseIndex < Ticks.Num(); ++PoseIndex)
+			{
+				const int32 FrameIndex = GridTicks.IndexOfByKey(Ticks[PoseIndex]);
+				const FAnimGenOfflineTargetPoseKeyframe* Keyframe = FrameIndex == INDEX_NONE ? nullptr : Data.PoseKeyframes.FindByPredicate(
+					[FrameIndex](const FAnimGenOfflineTargetPoseKeyframe& Candidate)
+					{
+						return Candidate.FrameIndex == FrameIndex;
+					});
+				if (!Keyframe || Keyframe->BonePositions.Num() != NumBones || Keyframe->BoneRotations.Num() != NumBones)
+				{
+					OutError = LOCTEXT("MissingStoredPose", "A frame has no stored target pose that could be written to the Control Rig.");
+					return false;
+				}
+				FCapturedPose& Pose = OutPoses[PoseIndex];
+				Pose.Tick = Ticks[PoseIndex];
+				Pose.ComponentTransform = FTransform::Identity;
+				Pose.ComponentSpaceTransforms.SetNumUninitialized(NumBones);
+				for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+				{
+					Pose.ComponentSpaceTransforms[BoneIndex] = FTransform(FQuat(Keyframe->BoneRotations[BoneIndex]), FVector(Keyframe->BonePositions[BoneIndex]));
+				}
+			}
+			return true;
+		}
+	}
+
 	bool FAnimGenOfflineControlRigAuthoring::KeyGeneratedPoses(ISequencer& Sequencer,
 		UAnimGenOfflineGeneratorSection& Section, TConstArrayView<FFrameNumber> Ticks,
 		bool bOnlyUnkeyedFrames, FText& OutError)
 	{
-		FAnimGenOfflineGenerationTiming Timing(TEXT("GeneratedPoseKeying"));
+		return KeyPoses(Sequencer, Section, Ticks, bOnlyUnkeyedFrames, false, OutError);
+	}
+
+	bool FAnimGenOfflineControlRigAuthoring::KeyStoredTargetPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+		TConstArrayView<FFrameNumber> Ticks, FText& OutError, TArray<double>* OutMaxPositionErrors)
+	{
+		OutError = FText::GetEmpty();
+		if (OutMaxPositionErrors)
+		{
+			OutMaxPositionErrors->Reset();
+		}
+		if (Ticks.IsEmpty())
+		{
+			return true;
+		}
+
+		// These rig keys mirror stored data. The evaluation change keeps the edit mode and the rig listener from reading them as a
+		// repose, and the notify inside it lets the listener take the new keys into its snapshots.
+		const FScopedControlRigPoseSource AuthoringSource(Sequencer, Section.GetBindingGuid(), EControlRigPoseSource::Authored);
+		if (!KeyPoses(Sequencer, Section, Ticks, false, true, OutError))
+		{
+			if (OutError.IsEmpty())
+			{
+				OutError = LOCTEXT("CannotKeyStoredPoses", "The stored target poses could not be written to the Control Rig.");
+			}
+			return false;
+		}
+		Sequencer.NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		if (!OutMaxPositionErrors)
+		{
+			return true;
+		}
+
+		// Reads back what the rig now produces at each tick, which is what a later capture from the rig would store.
+		USkeletalMeshComponent* MeshComponent = FAnimGenOfflineEditorHelpers::FindSkeletalMeshComponent(&Section, Sequencer);
+		const UMovieScene* MovieScene = GetMovieScene(Sequencer);
+		TArray<FCapturedPose> StoredPoses;
+		TArray<FCapturedPose> RigPoses;
+		FText MeasureError;
+		if (!MeshComponent || !MovieScene || !BuildStoredTargetPoses(Section, *MovieScene, *MeshComponent, Ticks, StoredPoses, MeasureError)
+			|| !CapturePoses(Sequencer, Section, *MeshComponent, Ticks, RigPoses, MeasureError) || RigPoses.Num() != StoredPoses.Num())
+		{
+			return true;
+		}
+		OutMaxPositionErrors->Reserve(StoredPoses.Num());
+		for (int32 PoseIndex = 0; PoseIndex < StoredPoses.Num(); ++PoseIndex)
+		{
+			const FCapturedPose& StoredPose = StoredPoses[PoseIndex];
+			const FCapturedPose& RigPose = RigPoses[PoseIndex];
+			const int32 NumBones = FMath::Min(StoredPose.ComponentSpaceTransforms.Num(), RigPose.ComponentSpaceTransforms.Num());
+			double MaxDistance = 0.0;
+			for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+			{
+				const FVector RigPosition = RigPose.ComponentTransform.TransformPosition(RigPose.ComponentSpaceTransforms[BoneIndex].GetTranslation());
+				MaxDistance = FMath::Max(MaxDistance, FVector::Dist(RigPosition, StoredPose.ComponentSpaceTransforms[BoneIndex].GetTranslation()));
+			}
+			OutMaxPositionErrors->Add(MaxDistance);
+		}
+		return true;
+	}
+
+	bool FAnimGenOfflineControlRigAuthoring::KeyPoses(ISequencer& Sequencer,
+		UAnimGenOfflineGeneratorSection& Section, TConstArrayView<FFrameNumber> Ticks,
+		bool bOnlyUnkeyedFrames, bool bFromStoredTargets, FText& OutError)
+	{
+		FAnimGenOfflineGenerationTiming Timing(bFromStoredTargets ? TEXT("StoredPoseKeying") : TEXT("GeneratedPoseKeying"));
 		OutError = FText::GetEmpty();
 		UMovieScene* MovieScene = GetMovieScene(Sequencer);
 		if (!MovieScene)
@@ -2085,7 +2216,17 @@ namespace UE::AnimGenOffline
 			OutError = LOCTEXT("MissingPoseMovieScene", "The focused sequence must contain a Movie Scene before importing poses.");
 			return false;
 		}
-		if (!FAnimGenOfflineCharacterContext::ValidateFrameData(Section, Sequencer, Section.GetFrameData(), OutError))
+
+		// Stored poses belong to the character as it is now. Generated poses belong to the character the animation was made for.
+		const auto ValidateCharacter = [&Section, &Sequencer, bFromStoredTargets](FText& OutValidationError)
+		{
+			return bFromStoredTargets
+				? FAnimGenOfflineCharacterContext::ValidateAnimationDrivers(Section, Sequencer, OutValidationError)
+				: FAnimGenOfflineCharacterContext::ValidateFrameData(Section, Sequencer, Section.GetFrameData(), OutValidationError);
+		};
+		FString CharacterIdentity = Section.GetFrameData().CharacterIdentity;
+		if (!ValidateCharacter(OutError)
+			|| (bFromStoredTargets && !FAnimGenOfflineCharacterContext::GetIdentity(Section, Sequencer, CharacterIdentity, OutError)))
 		{
 			return false;
 		}
@@ -2154,7 +2295,7 @@ namespace UE::AnimGenOffline
 				ExplicitRigSection = Cast<UMovieSceneControlRigParameterSection>(Track->GetSectionToKey());
 				const UAnimGenOfflineCharacterCondition* Condition = ExplicitRigSection ? Cast<UAnimGenOfflineCharacterCondition>(ExplicitRigSection->ConditionContainer.Condition) : nullptr;
 				if (!ExplicitRigSection || ExplicitRigSection->IsLocked() || !ExplicitRigSection->IsActive() ||
-					!Condition || Condition->RequiresGeneratedAnimation() || Condition->GetExpectedIdentity() != Section.GetFrameData().CharacterIdentity)
+					!Condition || Condition->RequiresGeneratedAnimation() || Condition->GetExpectedIdentity() != CharacterIdentity)
 				{
 					OutError = LOCTEXT("NoCompatibleRigSection", "Choose an editable Control Rig section captured for this Main Mesh configuration before baking poses.");
 					return false;
@@ -2167,7 +2308,7 @@ namespace UE::AnimGenOffline
 					UMovieSceneControlRigParameterSection* Candidate = Cast<UMovieSceneControlRigParameterSection>(TrackSection);
 					const UAnimGenOfflineCharacterCondition* Condition = Candidate ? Cast<UAnimGenOfflineCharacterCondition>(Candidate->ConditionContainer.Condition) : nullptr;
 					if (Candidate && !Candidate->IsLocked() && Candidate->IsActive() && Condition && Condition->IsForSource(Section) &&
-						!Condition->RequiresGeneratedAnimation() && Condition->GetExpectedIdentity() == Section.GetFrameData().CharacterIdentity)
+						!Condition->RequiresGeneratedAnimation() && Condition->GetExpectedIdentity() == CharacterIdentity)
 					{
 						ExplicitRigSection = Candidate;
 						KeyRange = TRange<FFrameNumber>::Hull(KeyRange, Candidate->GetRange());
@@ -2182,6 +2323,14 @@ namespace UE::AnimGenOffline
 		}
 		const FScopedEvaluationChange EvaluationGuard;
 		TArray<FCapturedPose> Poses;
+		if (bFromStoredTargets)
+		{
+			if (!BuildStoredTargetPoses(Section, *MovieScene, *MeshComponent, UnkeyedTicks, Poses, OutError))
+			{
+				return false;
+			}
+		}
+		else
 		{
 			const FScopedControlRigPoseSource Source(Sequencer, Section.GetBindingGuid(), EControlRigPoseSource::Generated);
 			if (!CapturePoses(Sequencer, Section, *MeshComponent, UnkeyedTicks, Poses, OutError))
@@ -2201,11 +2350,19 @@ namespace UE::AnimGenOffline
 			Sequencer.SetLocalTimeDirectly(Pose.Tick);
 			Sequencer.ForceEvaluate();
 			MeshComponent = FAnimGenOfflineEditorHelpers::FindSkeletalMeshComponent(&Section, Sequencer);
-			if (!MeshComponent || !FAnimGenOfflineCharacterContext::ValidateFrameData(Section, Sequencer, Section.GetFrameData(), OutError))
+			if (!MeshComponent || !ValidateCharacter(OutError))
 			{
 				return false;
 			}
 			const FTransform AuthoringComponentTransform = MeshComponent->GetComponentTransform();
+			if (bFromStoredTargets)
+			{
+				// Stored poses carry no scale. Giving them the scale of the component keeps the rebased bones at unit scale.
+				for (FTransform& BoneTransform : Pose.ComponentSpaceTransforms)
+				{
+					BoneTransform.SetScale3D(AuthoringComponentTransform.GetScale3D());
+				}
+			}
 			RebaseControlRigPose(Pose.ComponentSpaceTransforms, Pose.ComponentTransform, AuthoringComponentTransform);
 		}
 		TArray<UMovieSceneControlRigParameterTrack*> PoseTracks;
@@ -2290,7 +2447,7 @@ namespace UE::AnimGenOffline
 				}
 				ExplicitRigSection->SetRowIndex(RowIndex);
 				ExplicitRigSection->SetOverlapPriority(Priority);
-				UAnimGenOfflineCharacterCondition::Install(*ExplicitRigSection, Section, Section.GetFrameData().CharacterIdentity, false);
+				UAnimGenOfflineCharacterCondition::Install(*ExplicitRigSection, Section, CharacterIdentity, false);
 				Track->UMovieSceneTrack::AddSection(*ExplicitRigSection);
 				bCreatedRigSection = true;
 			}
@@ -2303,8 +2460,7 @@ namespace UE::AnimGenOffline
 			Sequencer.SetLocalTimeDirectly(Pose.Tick);
 			Sequencer.ForceEvaluate();
 			MeshComponent = FAnimGenOfflineEditorHelpers::FindSkeletalMeshComponent(&Section, Sequencer);
-			if (!MeshComponent || !MeshComponent->GetSkeletalMeshAsset() ||
-				!FAnimGenOfflineCharacterContext::ValidateFrameData(Section, Sequencer, Section.GetFrameData(), OutError))
+			if (!MeshComponent || !MeshComponent->GetSkeletalMeshAsset() || !ValidateCharacter(OutError))
 			{
 				return false;
 			}

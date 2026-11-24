@@ -18,6 +18,7 @@
 #include "AnimGenOfflineTargetPoseSampling.h"
 #include "AnimGenOfflineTrajectoryDrawing.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "ControlRig.h"
 #include "CoreGlobals.h"
 #include "DrawDebugLibrary.h"
 #include "Editor.h"
@@ -44,6 +45,7 @@
 #include "MVVM/ViewModels/SectionModel.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "MVVM/ViewModels/ViewModel.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenOfflineEdMode"
 
@@ -332,6 +334,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineGeneratorEdMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_EdModeRender);
 		FEdMode::Render(View, Viewport, PDI);
 
 		// The selected section's Instanced pose generator can be re-instanced without a selection change,
@@ -496,6 +499,7 @@ namespace UE::AnimGenOffline
 
 		RemoveStaleSectionScratch(TargetPoseDrawScratchPerSection);
 		RemoveStaleSectionScratch(RetargetDebugDrawScratchPerSection);
+		RemoveStaleSectionScratch(RetargetDebugPoseDataSerialPerSection);
 	}
 
 	TWeakPtr<ISequencer> FAnimGenOfflineGeneratorEdMode::FindSequencerForSection(const UAnimGenOfflineGeneratorSection* Section) const
@@ -521,7 +525,20 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineGeneratorEdMode::Tick(FEditorViewportClient* ViewportClient, float DeltaTime)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_EdModeTick);
 		FEdMode::Tick(ViewportClient, DeltaTime);
+
+		// A binding removed without a Sequencer notification, such as from a script, is picked up here.
+		for (FSequencerEntry& Entry : SequencerEntries)
+		{
+			if (ApplyRemovedSplinePlacements(Entry))
+			{
+				if (const TSharedPtr<ISequencer> EntrySequencer = Entry.Sequencer.Pin())
+				{
+					EntrySequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				}
+			}
+		}
 
 		// Reconcile pending target-pose edits for every generator section, selected or not. A key added
 		// through a channel row's add-key button must pin the rig pose even with nothing selected.
@@ -633,20 +650,15 @@ namespace UE::AnimGenOffline
 		ClearTransformMarkerSelection();
 		ExitTargetPoseEditState();
 
-		// The per-sequencer lambdas, the MovieScene listener links, the object-transacted binding and the
-		// rig subscriptions all hold raw this, so they must not outlive the mode.
+		// The per sequencer lambdas, the MovieScene listener links, the transaction bindings and the rig
+		// subscriptions all hold raw this, so they must not outlive the mode.
 		for (FSequencerEntry& Entry : SequencerEntries)
 		{
 			UnbindSequencerEntry(Entry);
 		}
 		SequencerEntries.Reset();
 		ControlRigPoseListener.RemoveSubscriptions(nullptr);
-
-		if (ObjectTransactedHandle.IsValid())
-		{
-			FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
-			ObjectTransactedHandle.Reset();
-		}
+		UnbindTransactionDelegates();
 
 		NotifyActiveSectionChanged(nullptr, nullptr, nullptr);
 		SelectedSection.Reset();
@@ -1072,11 +1084,20 @@ namespace UE::AnimGenOffline
 			UnbindSequencerEntry(Entry);
 		}
 		SequencerEntries.Reset();
+		UnbindTransactionDelegates();
+	}
 
+	void FAnimGenOfflineGeneratorEdMode::UnbindTransactionDelegates()
+	{
 		if (ObjectTransactedHandle.IsValid())
 		{
 			FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
 			ObjectTransactedHandle.Reset();
+		}
+		if (PostUndoRedoHandle.IsValid())
+		{
+			FEditorDelegates::PostUndoRedo.Remove(PostUndoRedoHandle);
+			PostUndoRedoHandle.Reset();
 		}
 	}
 
@@ -1085,7 +1106,10 @@ namespace UE::AnimGenOffline
 		// Unlink before the sequencer liveness check, so entries whose sequencer already died still drop
 		// their MovieScene listener. The node unlinks itself on destruction.
 		Entry.SignedObjectHandlerLink.Reset();
+		Entry.SequenceDataHandlerLink.Reset();
 		Entry.LinkedMovieScene.Reset();
+		Entry.RemovedSplines.Reset();
+		Entry.SplineAttachStarts.Reset();
 
 		const TSharedPtr<ISequencer> EntrySequencer = Entry.Sequencer.Pin();
 		if (!EntrySequencer)
@@ -1199,6 +1223,10 @@ namespace UE::AnimGenOffline
 		{
 			ObjectTransactedHandle = FCoreUObjectDelegates::OnObjectTransacted.AddRaw(this, &FAnimGenOfflineGeneratorEdMode::OnObjectTransacted);
 		}
+		if (!PostUndoRedoHandle.IsValid())
+		{
+			PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddRaw(this, &FAnimGenOfflineGeneratorEdMode::OnPostUndoRedo);
+		}
 
 		// Subscribing also primes the rig-key snapshots, so pre-existing rig keys never author late.
 		ControlRigPoseListener.RefreshSubscriptions(InSequencer);
@@ -1255,11 +1283,7 @@ namespace UE::AnimGenOffline
 
 		if (SequencerEntries.IsEmpty())
 		{
-			if (ObjectTransactedHandle.IsValid())
-			{
-				FCoreUObjectDelegates::OnObjectTransacted.Remove(ObjectTransactedHandle);
-			}
-			ObjectTransactedHandle.Reset();
+			UnbindTransactionDelegates();
 			AutoGenerateDirty.Reset();
 		}
 	}
@@ -1396,6 +1420,18 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineGeneratorEdMode::OnMovieSceneDataChanged(TWeakPtr<ISequencer> InSequencer)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_OnMovieSceneDataChanged);
+
+		// Sequencer notifies inside the transaction of its own delete, so the placements of a removed spline undo with it.
+		for (FSequencerEntry& Entry : SequencerEntries)
+		{
+			if (Entry.Sequencer == InSequencer)
+			{
+				ApplyRemovedSplinePlacements(Entry);
+				RefreshSplineAttachStarts(Entry);
+			}
+		}
+
 		if (FAnimGenOfflineControlRigAuthoring::IsChangingEvaluation())
 		{
 			ControlRigPoseListener.RefreshSubscriptions(InSequencer);
@@ -1438,8 +1474,22 @@ namespace UE::AnimGenOffline
 		// notification carries no object, so arming here would regenerate every section on any edit.
 	}
 
+	void FAnimGenOfflineGeneratorEdMode::OnPostUndoRedo()
+	{
+		for (FSequencerEntry& Entry : SequencerEntries)
+		{
+			const TSharedPtr<ISequencer> EntrySequencer = Entry.Sequencer.Pin();
+			if (EntrySequencer.IsValid())
+			{
+				FAnimGenOfflineEditorHelpers::ReleaseStaleCharacterAttachments(*EntrySequencer);
+			}
+			RefreshSplineAttachStarts(Entry);
+		}
+	}
+
 	void FAnimGenOfflineGeneratorEdMode::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_OnObjectTransacted);
 		if (FAnimGenOfflineControlRigAuthoring::IsChangingEvaluation())
 		{
 			return;
@@ -1535,6 +1585,13 @@ namespace UE::AnimGenOffline
 			return;
 		}
 
+		// A Control Rig inside an actor, such as the one a post process Anim Blueprint creates while the character is sampled,
+		// holds evaluation state. A read that samples the character must not outdate its animation.
+		if (Object->IsA<UControlRig>() || Object->IsInA(UControlRig::StaticClass()))
+		{
+			return;
+		}
+
 		// Regenerate in any tracked sequencer that binds this actor, limited to the sections its
 		// binding drives (the character's own sections, or characters attached to an edited spline).
 		for (const FSequencerEntry& Entry : SequencerEntries)
@@ -1565,6 +1622,17 @@ namespace UE::AnimGenOffline
 	                                                               const FMovieSceneChannelMetaData* MetaData,
 	                                                               UMovieSceneSection* Section)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_OnSequencerChannelChanged);
+
+		// A key edit on a rail track moves where its attachments start, and it does not always notify a data change.
+		for (FSequencerEntry& Entry : SequencerEntries)
+		{
+			if (Entry.Sequencer == InSequencer)
+			{
+				RefreshSplineAttachStarts(Entry);
+			}
+		}
+
 		if (FAnimGenOfflineControlRigAuthoring::IsChangingEvaluation())
 		{
 			return;
@@ -1673,7 +1741,10 @@ namespace UE::AnimGenOffline
 		// The node unlinks itself on destruction, so resetting is safe even when the previously linked
 		// MovieScene is already gone.
 		Entry.SignedObjectHandlerLink.Reset();
+		Entry.SequenceDataHandlerLink.Reset();
 		Entry.LinkedMovieScene.Reset();
+		Entry.RemovedSplines.Reset();
+		Entry.SplineAttachStarts.Reset();
 		if (MovieScene == nullptr)
 		{
 			return;
@@ -1684,7 +1755,74 @@ namespace UE::AnimGenOffline
 		// UMovieScene::EventHandlers (structural sequence events) shadows the signed-object container
 		// this listener belongs on, so the base class access has to be spelled out.
 		MovieScene->UMovieSceneSignedObject::EventHandlers.Link(*Entry.SignedObjectHandlerLink, this);
+
+		Entry.SequenceDataHandlerLink = MakeUnique<UE::MovieScene::TNonIntrusiveEventHandler<UE::MovieScene::ISequenceDataEventHandler>>();
+		MovieScene->EventHandlers.Link(*Entry.SequenceDataHandlerLink, this);
 		Entry.LinkedMovieScene = MovieScene;
+		RefreshSplineAttachStarts(Entry);
+	}
+
+	void FAnimGenOfflineGeneratorEdMode::RefreshSplineAttachStarts(FSequencerEntry& Entry) const
+	{
+		const UMovieScene* MovieScene = Entry.LinkedMovieScene.Get();
+		if (!MovieScene)
+		{
+			Entry.SplineAttachStarts.Reset();
+			return;
+		}
+		FAnimGenOfflineEditorHelpers::CollectSplineAttachStarts(*MovieScene, Entry.SplineAttachStarts);
+	}
+
+	void FAnimGenOfflineGeneratorEdMode::OnBindingRemoved(const FGuid& ObjectBindingID)
+	{
+		// Undo and redo restore the movie scene as a whole, so only a removal that is being made counts.
+		if (GIsTransacting)
+		{
+			return;
+		}
+
+		for (FSequencerEntry& Entry : SequencerEntries)
+		{
+			const TSharedPtr<ISequencer> EntrySequencer = Entry.Sequencer.Pin();
+			const UMovieScene* LinkedMovieScene = Entry.LinkedMovieScene.Get();
+			if (!EntrySequencer || !LinkedMovieScene || GetFocusedMovieScene(Entry.Sequencer) != LinkedMovieScene)
+			{
+				continue;
+			}
+
+			FRemovedSpline RemovedSpline;
+			RemovedSpline.Binding = ObjectBindingID;
+			FAnimGenOfflineEditorHelpers::CollectPlacementsOfRemovedSpline(*EntrySequencer, ObjectBindingID, Entry.SplineAttachStarts,
+				RemovedSpline.Placements);
+			if (!RemovedSpline.Placements.IsEmpty())
+			{
+				Entry.RemovedSplines.Add(MoveTemp(RemovedSpline));
+			}
+		}
+	}
+
+	bool FAnimGenOfflineGeneratorEdMode::ApplyRemovedSplinePlacements(FSequencerEntry& Entry)
+	{
+		if (Entry.RemovedSplines.IsEmpty())
+		{
+			return false;
+		}
+
+		// Taken out first, because applying edits the movie scene and may notify this mode again.
+		const TArray<FRemovedSpline> RemovedSplines = MoveTemp(Entry.RemovedSplines);
+		Entry.RemovedSplines.Reset();
+		const TSharedPtr<ISequencer> EntrySequencer = Entry.Sequencer.Pin();
+		if (!EntrySequencer)
+		{
+			return false;
+		}
+
+		const FScopedTransaction Transaction(LOCTEXT("KeepPlacementAfterSplineRemoval", "Keep Character Placement"));
+		for (const FRemovedSpline& RemovedSpline : RemovedSplines)
+		{
+			FAnimGenOfflineEditorHelpers::ApplyPlacementsOfRemovedSpline(*EntrySequencer, RemovedSpline.Binding, RemovedSpline.Placements);
+		}
+		return true;
 	}
 
 	void FAnimGenOfflineGeneratorEdMode::OnModifiedIndirectly(UMovieSceneSignedObject* Origin)
@@ -1711,12 +1849,24 @@ namespace UE::AnimGenOffline
 		}
 	}
 
-	void FAnimGenOfflineGeneratorEdMode::ReconcilePendingTargetPoses()
+	void FAnimGenOfflineGeneratorEdMode::ReconcilePendingTargetPoses(bool bForce)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_ReconcilePendingTargetPoses);
 		if (!bTargetPoseDirty || bSamplingTargetPose)
 		{
 			return;
 		}
+
+		const double NowSeconds = FPlatformTime::Seconds();
+		const bool bTransactionActive = GEditor != nullptr && GEditor->IsTransactionActive();
+		if (!bForce && bTransactionActive && NowSeconds - LastReconcileSeconds < DragReconcileIntervalSeconds)
+		{
+			bReconcileDeferred = true;
+			return;
+		}
+		LastReconcileSeconds = NowSeconds;
+		bReconcileDeferred = false;
+		bReconciledInTransaction = bTransactionActive;
 
 		// The reconcile drives the playhead through track muting, which fires data-changed back at us.
 		// The sampling guard swallows those so we do not re-arm the dirty flag in a loop.
@@ -1754,10 +1904,22 @@ namespace UE::AnimGenOffline
 		bTargetPoseDirty = false;
 		bTargetActorTransformsDirty = false;
 
-		// The captured poses just moved, so the retarget overlays built from them are stale.
+		// A retarget overlay is only stale once its section's target pose data changed, so an unchanged data serial keeps
+		// the overlay and saves the full retarget its rebuild runs.
 		for (TPair<TWeakObjectPtr<const UAnimGenOfflineGeneratorSection>, FRetargetDebugDrawScratch>& ScratchPair : RetargetDebugDrawScratchPerSection)
 		{
-			ScratchPair.Value.Invalidate();
+			const UAnimGenOfflineGeneratorSection* Section = ScratchPair.Key.Get();
+			if (Section == nullptr)
+			{
+				continue;
+			}
+			const uint32 DataSerial = Section->GetTargetPoseDataSerial();
+			const uint32* CachedSerial = RetargetDebugPoseDataSerialPerSection.Find(ScratchPair.Key);
+			if (CachedSerial == nullptr || *CachedSerial != DataSerial)
+			{
+				RetargetDebugPoseDataSerialPerSection.Add(ScratchPair.Key, DataSerial);
+				ScratchPair.Value.Invalidate();
+			}
 		}
 	}
 

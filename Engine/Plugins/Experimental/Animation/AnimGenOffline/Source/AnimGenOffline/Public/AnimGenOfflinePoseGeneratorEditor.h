@@ -26,11 +26,32 @@ class FSceneView;
 class FViewport;
 class ISequencer;
 class IDetailCategoryBuilder;
+class FJsonObject;
 class FMenuBuilder;
 struct FDebugDrawer;
 
 namespace UE::AnimGenOffline
 {
+	// The step a generation is in, in terms that hold for every generator. Status readers such as scripts report it.
+	enum class EAnimGenOfflineGenerationStage : uint8
+	{
+		Idle,
+		Queued,
+		StartingWorker,
+		Downloading,
+		LoadingModel,
+		EncodingText,
+		Generating,
+		Retargeting,
+		Baking,
+
+		// The worker reports a phase of its generator that the generator did not map to one of the stages above.
+		Preparing
+	};
+
+	// The stage as lower case text with underscores, such as loading_model, which is how status JSON reports it.
+	ANIMGENOFFLINE_API const TCHAR* LexToString(EAnimGenOfflineGenerationStage Stage);
+
 	enum class EAnimGenOfflineRetargetPreparationResult : uint8;
 	struct FAnimGenOfflineRetargetTaskContext;
 	struct FAnimGenOfflineActorTabMenuContext;
@@ -178,11 +199,8 @@ public:
 	                                       const FAnimGenOfflineInferenceOutput& Output,
 	                                       FAnimGenOfflineFrameData& OutFrameData);
 
-	/**
-	 * Ticked on the game thread while this generator's inference job runs in the worker process.
-	 * Override to service worker side requests that need the editor process, like Kimodo's native
-	 * motion correction. Base does nothing.
-	 */
+	/** Ticked on the game thread while the inference job of this generator runs in the worker process. Override to service worker
+	 * side requests that need the editor process, such as a native motion correction. Base does nothing. */
 	UE_API virtual void TickInference();
 
 	/**
@@ -206,6 +224,10 @@ public:
 	 * worker status, with zero representing normal animation generation.
 	 */
 	UE_API virtual FText GetGenerationPhaseText(int32 StatusCode) const;
+
+	/** The stage a worker status code of this generator stands for, so status readers need not know the generator.
+	 * Base returns Generating for zero and Preparing for every other code. Override it to map the codes of the worker script. */
+	UE_API virtual UE::AnimGenOffline::EAnimGenOfflineGenerationStage GetGenerationStage(int32 StatusCode) const;
 
 	/**
 	 * Longer explanation for a worker status code, logged once per session when the code first
@@ -241,6 +263,10 @@ public:
 	 * Set DisplayName on the runtime generator UCLASS to control this.
 	 */
 	UE_API virtual FText GetGeneratorDisplayName() const;
+
+	// Facts the generator reports about itself for the generation report of scripts, such as the device of its model, as JSON fields.
+	// Returns false to report none, as the base class does. Facts come from their owner, never from memory numbers.
+	UE_API virtual bool AddGenerationReportFacts(FJsonObject& OutFacts) const;
 
 	// True when a Python bridge return code means success. The convention is 0 = success.
 	static bool IsPythonSuccess(int32 ReturnCode)

@@ -53,8 +53,9 @@ bool FAnimGenOfflineProgressSmoothingTest::RunTest(const FString& Parameters)
 }
 
 // 1. Simulate queued, running, canceled, and completed jobs in owning and unrelated Sequencers, including subsequence focus.
-// 2. Verify inference and retarget progress ranges and visibility only for the active owning scope.
-// 3. Check that the registered timeline overlay is clipped, ignores input, and takes no layout space.
+// 2. Verify load, text encoding, inference, and retarget progress ranges, with text encoding sharing the inference range.
+// 3. Verify progress visibility only for the active owning scope.
+// 4. Check that the registered timeline overlay is clipped, ignores input, and takes no layout space.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineProgressScopeTest, "Animation.AnimGenOffline.Core.Progress.SequencerScope",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -100,10 +101,13 @@ bool FAnimGenOfflineProgressScopeTest::RunTest(const FString& Parameters)
 	FAnimGenOfflineGenerationManager Manager;
 	TestEqual(TEXT("Completed inference reserves progress for retargeting"),
 		Manager.MapInferenceProgress(1.0f), 0.9f);
-	TestEqual(TEXT("A named worker phase can fill its progress bar"),
-		Manager.MapWorkerProgress(1.0f, 1), 1.0f);
+	TestEqual(TEXT("A model load can fill its progress bar"),
+		Manager.MapWorkerProgress(1.0f, EAnimGenOfflineGenerationStage::LoadingModel), 1.0f);
 	TestEqual(TEXT("Normal worker generation reserves progress for retargeting"),
-		Manager.MapWorkerProgress(1.0f, 0), Manager.MapInferenceProgress(1.0f));
+		Manager.MapWorkerProgress(1.0f, EAnimGenOfflineGenerationStage::Generating), Manager.MapInferenceProgress(1.0f));
+	TestEqual(TEXT("Text encoding shares the inference range with generation"),
+		Manager.MapWorkerProgress(0.5f, EAnimGenOfflineGenerationStage::EncodingText),
+		Manager.MapWorkerProgress(0.5f, EAnimGenOfflineGenerationStage::Generating));
 	TestEqual(TEXT("Retargeting starts where inference ends"),
 		Manager.MapRetargetProgress(0.0f), Manager.MapInferenceProgress(1.0f));
 	TestEqual(TEXT("Completed retargeting fills the progress bar"),

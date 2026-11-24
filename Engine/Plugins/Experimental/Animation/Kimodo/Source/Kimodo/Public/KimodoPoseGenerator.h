@@ -17,7 +17,7 @@ class UMovieScene;
 
 
 // The Kimodo model that acts as generator inside the AnimGenOffline system.
-UCLASS(MinimalAPI, DisplayName="Kimodo")
+UCLASS(MinimalAPI, BlueprintType, DisplayName="Kimodo")
 class UKimodoPoseGenerator final : public UAnimGenOfflinePoseGenerator
 {
 	GENERATED_BODY()
@@ -50,16 +50,29 @@ public:
 	virtual void ApplyControlRigPoseImport(UControlRig& ControlRig, const FReferenceSkeleton& Skeleton,
 		TConstArrayView<FTransform> ComponentSpacePose) const override;
 	virtual FSoftObjectPath GetGenerationSkeletalMeshPath() const override;
+	virtual FString* GetAnimDescriptionText() override;
+	virtual FMovieSceneStringChannel* GetAnimDescriptionKeys() override;
+	virtual const TCHAR* GetDefaultAnimDescription() const override;
+	virtual int32 GetMaxAnimDescriptionSegmentFrames() const override;
 	//~ End UAnimGenOfflinePoseGenerator overrides.
 
-	// Effective prompts and model frame counts, including overrides, trimming and collapsed duplicate keys.
-	UE_API void GetAnimationDescriptionSegments(const UAnimGenOfflineGeneratorSection& Section, TArray<FString>& OutDescriptions, TArray<int32>& OutNumFrames) const;
+	// The most keys of the full body target channel or of one end effector channel that may lie in one prompt segment before the
+	// generated animation degrades. Each channel and segment counts on its own, and one above it gets a warning.
+	static constexpr int32 MaxTargetKeysPerChannel = 20;
+
+	// The most model frames one prompt segment should span, because the quality degrades heavily beyond it. Longer segments are split.
+	static constexpr int32 MaxPromptSegmentFrames = 300;
+
+	// Reflection name of the property that holds how many variations one generation makes.
+	UE_API static FName GetNumVariationsPropertyName();
+
+	// Reflection name of the property that holds the random seed.
+	UE_API static FName GetRandomSeedPropertyName();
 
 	void SetQualityMode(EAnimGenOfflineQualityMode NewQualityMode);
 	void SetQualityLevel(EAnimGenOfflineQualityLevel NewQualityLevel);
 	void SetRandomSeed(int32 Seed);
 	void SetNumVariations(int32 InNumVariations);
-	void SetAnimDescriptionOverride(const FString& Description);
 	void SetPostProcessing(bool bApply);
 	void SetRootMargin(float Margin);
 	void SetFootContactThreshold(float Threshold);
@@ -74,7 +87,6 @@ public:
 	EAnimGenOfflineQualityLevel GetQualityLevel() const;
 	int32 GetRandomSeed() const;
 	int32 GetNumVariations() const;
-	const FString& GetAnimDescriptionOverride() const;
 	bool GetPostProcessing() const;
 	float GetRootMargin() const;
 	float GetFootContactThreshold() const;
@@ -84,10 +96,14 @@ public:
 	float GetCfgConstraintWeight() const;
 	int32 GetTransitionFrames() const;
 	float GetTransitionOverlapFraction() const;
-	FMovieSceneStringChannel& GetAnimDescriptionChannel();
-	const FMovieSceneStringChannel& GetAnimDescriptionChannel() const;
 
 private:
+	// The warnings about the length of the section, its variations, its prompt segments and post processing.
+	void AnalyzeLengthWarnings(const UAnimGenOfflineGeneratorSection& Section, TArray<FAnimGenOfflineGenerationWarning>& OutWarnings) const;
+
+	// One warning for each full body or end effector target channel with more keys in one prompt segment than MaxTargetKeysPerChannel.
+	void AnalyzeTargetKeyWarnings(const UAnimGenOfflineGeneratorSection& Section, TArray<FAnimGenOfflineGenerationWarning>& OutWarnings) const;
+
 	// Writes the values of the active preset quality level into the driven properties,
 	// so their read only rows show what the generator will actually use.
 	void ApplyQualityPreset();
