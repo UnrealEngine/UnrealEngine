@@ -120,6 +120,13 @@ namespace Audio
 
 	bool FAudioFormatSettings::IsFormatAllowed(const FPlatformWaveState& InWave) const 
 	{		
+		if (bRestrictToAllWaveFormats && !AllWaveFormats.Contains(InWave.FormatName))
+		{
+			UE_LOGF(LogAudio, Verbose, "Wave '%ls', format '%ls' is not in AllWaveFormats for platform '%ls'",
+				*InWave.Name.ToString(), *InWave.FormatName.ToString(), *IniPlatformName.ToString());
+			return false;
+		}
+
 		if (const IAudioFormat* Format = FindFormat(InWave.FormatName))
 		{
 			// Platform supported?
@@ -202,6 +209,9 @@ namespace Audio
 			}
 		}
 
+		// bRestrictToAllWaveFormats
+		InConfigSystem->GetBool(TEXT("Audio"), TEXT("bRestrictToAllWaveFormats"), bRestrictToAllWaveFormats, InConfigFilename);
+
 		// FormatModuleHints
 		{		
 			TArray<FString> FormatModuleHints;
@@ -268,8 +278,8 @@ namespace Audio
 			}
 		}
 
-		UE_LOGF(LogAudio, Verbose, "AudioFormatSettings: TargetName='%ls', AllWaveFormats=(%ls), Hints=(%ls), PlatformFormat='%ls', PlatformStreamingFormat='%ls', FallbackFormat='%ls'",
-			*IniPlatformName.ToString(), *MakePrettyArrayToString(AllWaveFormats), *MakePrettyArrayToString(WaveFormatModuleHints), *PlatformFormat.ToString(), *PlatformStreamingFormat.ToString(), *FallbackFormat.ToString());	
+		UE_LOGF(LogAudio, Verbose, "AudioFormatSettings: TargetName='%ls', AllWaveFormats=(%ls), Hints=(%ls), PlatformFormat='%ls', PlatformStreamingFormat='%ls', FallbackFormat='%ls', RestrictToAllWaveFormats=%d",
+			*IniPlatformName.ToString(), *MakePrettyArrayToString(AllWaveFormats), *MakePrettyArrayToString(WaveFormatModuleHints), *PlatformFormat.ToString(), *PlatformStreamingFormat.ToString(), *FallbackFormat.ToString(), bRestrictToAllWaveFormats ? 1 : 0);	
 	}
 
 

@@ -40,6 +40,7 @@ namespace Audio
 		FName PlatformFormat;
 		FName PlatformStreamingFormat;
 		FName FallbackFormat;
+		bool bRestrictToAllWaveFormats = false;
 		mutable FCriticalSection AudioFormatCacheCs;
 		mutable TMap<FName, IAudioFormat*> AudioFormatCache;
 	};
