@@ -948,7 +948,7 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 	
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
 
-	// Script edits may change a method by writing the whole StageSettings (Python reports only the member property)
+	// Script edits may change a method or its parameters by writing the whole StageSettings (Python reports only the member property)
 	const bool bIsWholeStageSettingsEdit = PropertyName == GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationData, StageSettings);
 	const bool bIsOuterUpscalerEdit = bIsWholeStageSettingsEdit || ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, OuterViewportUpscalerSettings));
 	const bool bIsInnerUpscalerEdit = bIsWholeStageSettingsEdit || ChainContainsProperty(GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationICVFX_StageSettings, GlobalInnerFrustumUpscalerSettings));
@@ -969,7 +969,7 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 
 	if (bIsWholeStageSettingsEdit && !GIsTransacting && Cluster)
 	{
-		// The method name isn't known to have changed, so only update the viewports whose method doesn't match
+		// Neither the method nor the parameter values are known to have changed, so only update the viewports that differ
 		for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& Node : Cluster->Nodes)
 		{
 			if (!IsValid(Node.Value))
@@ -979,12 +979,28 @@ void UDisplayClusterConfigurationData::PostEditChangeChainProperty(struct FPrope
 
 			for (TTuple<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& Viewport : Node.Value->Viewports)
 			{
-				if (IsValid(Viewport.Value) && Viewport.Value->RenderSettings.UpscalerSettings.MethodName != StageSettings.OuterViewportUpscalerSettings.MethodName)
+				if (!IsValid(Viewport.Value))
+				{
+					continue;
+				}
+
+				FDisplayClusterConfigurationUpscalerSettings& ViewportUpscalerSettings = Viewport.Value->RenderSettings.UpscalerSettings;
+				if (ViewportUpscalerSettings.MethodName != StageSettings.OuterViewportUpscalerSettings.MethodName)
 				{
 					Viewport.Value->Modify();
-					Viewport.Value->RenderSettings.UpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
-					Viewport.Value->RenderSettings.UpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
-					Viewport.Value->RenderSettings.UpscalerSettings.ParameterOverrideGuids.Empty();
+					ViewportUpscalerSettings.MethodName = StageSettings.OuterViewportUpscalerSettings.MethodName;
+					ViewportUpscalerSettings.EditingData = StageSettings.OuterViewportUpscalerSettings.EditingData;
+					ViewportUpscalerSettings.ParameterOverrideGuids.Empty();
+					continue;
+				}
+
+				// Parameters the viewport doesn't override follow the stage's values, as for an edit inside the property bag
+				FInstancedPropertyBag MigratedEditingData = ViewportUpscalerSettings.EditingData;
+				MigratedEditingData.MigrateToNewBagInstanceWithOverrides(StageSettings.OuterViewportUpscalerSettings.EditingData, ViewportUpscalerSettings.ParameterOverrideGuids);
+				if (!MigratedEditingData.Identical(&ViewportUpscalerSettings.EditingData, PPF_None))
+				{
+					Viewport.Value->Modify();
+					ViewportUpscalerSettings.EditingData = MoveTemp(MigratedEditingData);
 				}
 			}
 		}

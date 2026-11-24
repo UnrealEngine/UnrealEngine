@@ -6,8 +6,10 @@
 #include "Blueprints/DisplayClusterBlueprintGeneratedClass.h"
 #include "DisplayClusterConfigurationTypes.h"
 #include "DisplayClusterConfigurationTypes_Upscaler.h"
+#include "DisplayClusterConfigurationTypes_Viewport.h"
 #include "DisplayClusterRootActor.h"
 #include "ScopedTransaction.h"
+#include "StructUtils/PropertyBag.h"
 #include "UObject/UnrealType.h"
 
 #define LOCTEXT_NAMESPACE "DisplayClusterConfiguratorEditorSubsystem_Stage"
@@ -549,6 +551,134 @@ TArray<FName> UDisplayClusterConfiguratorEditorSubsystem::GetUpscalerMethods()
 	});
 
 	return Methods;
+}
+
+namespace UE::DisplayClusterConfigurator::UpscalerOverrides
+{
+	/** The parameter names of an upscaler settings bag, for error messages. */
+	static FString JoinParameterNames(const FInstancedPropertyBag& EditingData)
+	{
+		TArray<FString> Names;
+		if (const UPropertyBag* BagStruct = EditingData.GetPropertyBagStruct())
+		{
+			for (const FPropertyBagPropertyDesc& Desc : BagStruct->GetPropertyDescs())
+			{
+				Names.Add(Desc.Name.ToString());
+			}
+		}
+
+		return Names.IsEmpty() ? FString(TEXT("none")) : FString::Join(Names, TEXT(", "));
+	}
+
+	/** The chain from a viewport down to its upscaler override list, as the details panel reports an override change. */
+	static bool BuildOverridesChain(FEditPropertyChain& OutChain)
+	{
+		FProperty* RenderSettingsProperty = FindFProperty<FProperty>(UDisplayClusterConfigurationViewport::StaticClass(),
+			GET_MEMBER_NAME_CHECKED(UDisplayClusterConfigurationViewport, RenderSettings));
+		FProperty* UpscalerSettingsProperty = FindFProperty<FProperty>(FDisplayClusterConfigurationViewport_RenderSettings::StaticStruct(),
+			GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationViewport_RenderSettings, UpscalerSettings));
+		FProperty* OverridesProperty = FindFProperty<FProperty>(FDisplayClusterConfigurationUpscalerSettings::StaticStruct(),
+			GET_MEMBER_NAME_CHECKED(FDisplayClusterConfigurationUpscalerSettings, ParameterOverrideGuids));
+		if (RenderSettingsProperty == nullptr || UpscalerSettingsProperty == nullptr || OverridesProperty == nullptr)
+		{
+			return false;
+		}
+
+		OutChain.AddHead(RenderSettingsProperty);
+		OutChain.AddTail(UpscalerSettingsProperty);
+		OutChain.AddTail(OverridesProperty);
+		OutChain.SetActiveMemberPropertyNode(RenderSettingsProperty);
+		OutChain.SetActivePropertyNode(OverridesProperty);
+		return true;
+	}
+}
+
+TArray<FName> UDisplayClusterConfiguratorEditorSubsystem::GetUpscalerParameterOverrides(UDisplayClusterConfigurationViewport* Viewport)
+{
+	TArray<FName> ParameterNames;
+	if (Viewport == nullptr)
+	{
+		UE::DisplayCluster::Script::RaiseError(TEXT("GetUpscalerParameterOverrides: Viewport is null"));
+		return ParameterNames;
+	}
+
+	// IDs left over from another upscaling method match no parameter and aren't reported
+	const FDisplayClusterConfigurationUpscalerSettings& UpscalerSettings = Viewport->RenderSettings.UpscalerSettings;
+	for (const FGuid& ParameterId : UpscalerSettings.ParameterOverrideGuids)
+	{
+		if (const FPropertyBagPropertyDesc* ParameterDesc = UpscalerSettings.EditingData.FindPropertyDescByID(ParameterId))
+		{
+			ParameterNames.Add(ParameterDesc->Name);
+		}
+	}
+
+	return ParameterNames;
+}
+
+void UDisplayClusterConfiguratorEditorSubsystem::SetUpscalerParameterOverride(UDisplayClusterConfigurationViewport* Viewport, FName ParameterName, bool bOverride)
+{
+	using namespace UE::DisplayClusterConfigurator::UpscalerOverrides;
+	using UE::DisplayCluster::Script::RaiseError;
+
+	if (Viewport == nullptr)
+	{
+		RaiseError(TEXT("SetUpscalerParameterOverride: Viewport is null"));
+		return;
+	}
+
+	const UDisplayClusterConfigurationData* Config = Viewport->GetTypedOuter<UDisplayClusterConfigurationData>();
+	if (Config == nullptr)
+	{
+		RaiseError(FString::Printf(TEXT("SetUpscalerParameterOverride: %s isn't part of an nDisplay config"), *Viewport->GetPathName()));
+		return;
+	}
+
+	FDisplayClusterConfigurationUpscalerSettings& UpscalerSettings = Viewport->RenderSettings.UpscalerSettings;
+	const FPropertyBagPropertyDesc* ParameterDesc = UpscalerSettings.EditingData.FindPropertyDescByName(ParameterName);
+	if (ParameterDesc == nullptr)
+	{
+		RaiseError(FString::Printf(TEXT("SetUpscalerParameterOverride: the upscaling method '%s' of viewport %s has no parameter '%s' (its parameters: %s)"),
+			*UpscalerSettings.MethodName.ToString(), *Viewport->GetName(), *ParameterName.ToString(), *JoinParameterNames(UpscalerSettings.EditingData)));
+		return;
+	}
+
+	const FGuid ParameterId = ParameterDesc->ID;
+	if (UpscalerSettings.ParameterOverrideGuids.Contains(ParameterId) == bOverride)
+	{
+		return;
+	}
+
+	FEditPropertyChain PropertyChain;
+	if (!BuildOverridesChain(PropertyChain))
+	{
+		RaiseError(TEXT("SetUpscalerParameterOverride: the upscaler settings properties weren't found"));
+		return;
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("SetUpscalerParameterOverride", "Set Upscaler Parameter Override"), !GIsTransacting);
+
+	// PreEditChange calls Modify() and records the old value for the asset's placed stages
+	Viewport->PreEditChange(PropertyChain);
+
+	if (bOverride)
+	{
+		UpscalerSettings.ParameterOverrideGuids.AddUnique(ParameterId);
+	}
+	else
+	{
+		UpscalerSettings.ParameterOverrideGuids.Remove(ParameterId);
+
+		// The parameter follows the stage again; the other overridden parameters keep their values
+		const FDisplayClusterConfigurationUpscalerSettings& StageUpscalerSettings = Config->StageSettings.OuterViewportUpscalerSettings;
+		if (StageUpscalerSettings.MethodName == UpscalerSettings.MethodName)
+		{
+			UpscalerSettings.EditingData.MigrateToNewBagInstanceWithOverrides(StageUpscalerSettings.EditingData, UpscalerSettings.ParameterOverrideGuids);
+		}
+	}
+
+	FPropertyChangedEvent ChangedEvent(PropertyChain.GetActiveNode()->GetValue(), EPropertyChangeType::ValueSet);
+	FPropertyChangedChainEvent ChainEvent(PropertyChain, ChangedEvent);
+	Viewport->PostEditChangeChainProperty(ChainEvent);
 }
 
 #undef LOCTEXT_NAMESPACE

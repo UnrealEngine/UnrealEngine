@@ -191,6 +191,24 @@ public:
 	UFUNCTION(meta = (PythonCallable))
 	UE_API TArray<FName> GetUpscalerMethods();
 
+	/** Names of the upscaler parameters that Viewport overrides. Its other parameters follow the stage's Default Upscaler
+	 *  Settings (StageSettings.OuterViewportUpscalerSettings). An upscaler's parameters and values are in the property bag
+	 *  of its settings: settings.get_editor_property("editing_data"), with get_property_descs() and get_property_value(name).
+	 *  Raises if Viewport is null. */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API TArray<FName> GetUpscalerParameterOverrides(UDisplayClusterConfigurationViewport* Viewport);
+
+	/** Makes Viewport override the stage's value of the upscaler parameter ParameterName (bOverride true, keeping the
+	 *  viewport's current value), or follow the stage again (false, taking the stage's current value), like the checkbox
+	 *  next to the parameter in the details panel. Then set an overridden value with
+	 *  set_property_value(name, value) on the bag of the viewport's upscaler settings, inside unreal.ScopedEditorTransaction.
+	 *  Only outer viewports have overrides; an ICVFX camera has its own upscaler settings. Transacted; on an asset's
+	 *  config, placed stages follow unless they override the value. Does nothing if the override is already set that way.
+	 *  Raises if Viewport is null or not part of an nDisplay config, or if its upscaling method has no parameter named
+	 *  ParameterName (the message lists the method's parameters). */
+	UFUNCTION(meta = (PythonCallable))
+	UE_API void SetUpscalerParameterOverride(UDisplayClusterConfigurationViewport* Viewport, FName ParameterName, bool bOverride);
+
 public:
 	// Media tiles (DisplayClusterConfiguratorEditorSubsystem_Media.cpp)
 
