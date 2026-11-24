@@ -40,7 +40,7 @@ public:
 	/** Utility function that will evaluate the input string with the naming tokens subsystem and return the result evaluated text using the input assembly */
 	static CINEASSEMBLYTOOLS_API FText GetResolvedText(const FString& InStringToEvaluate, UCineAssembly* InAssembly);
 
-	/** Adds a metadata token with the same name as the input key which will return the result of value of that metadata if found in the Cine Assembly */
+	/** Adds a metadata token with the same name as the input key, which returns the value of that metadata from the Cine Assembly, or from its nearest ancestor assembly that has the key */
 	CINEASSEMBLYTOOLS_API void AddMetadataToken(const FString& InTokenKey);
 
 private:
