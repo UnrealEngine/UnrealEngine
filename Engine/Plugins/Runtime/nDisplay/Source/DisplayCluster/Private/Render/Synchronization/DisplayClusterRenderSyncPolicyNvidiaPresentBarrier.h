@@ -4,7 +4,10 @@
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaBase.h"
 #include "DisplayClusterConfigurationStrings.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/PimplPtr.h"
+
+#include <atomic>
 
 /**
  * NVIDIA Present Barrier synchronization policy (new NVDIA sync approach)
@@ -31,6 +34,9 @@ public:
 	/** Performs rendering and frame output synchronization */
 	virtual bool SynchronizeClusterRendering(FRHIViewport* ViewportRHI, int32& InOutSyncInterval) override;
 
+	/** The present barrier frame statistics the RHI thread read at the last present since they were first requested */
+	virtual bool GetPresentBarrierStats(int64& OutPresentCount, int64& OutPresentInSyncCount, int64& OutFlipInSyncCount, int64& OutRefreshCount) const override;
+
 	//~ End IDisplayClusterRenderSyncPolicy interface
 
 private:
@@ -39,6 +45,25 @@ private:
 
 	/** Prints present barrier stats to the log */
 	void LogPresentBarrierStats();
+
+	/** RHI thread: reads the present barrier statistics into PresentBarrierStats */
+	void UpdatePresentBarrierStats();
+
+	/** Present barrier statistics, read on the RHI thread, which owns the barrier client */
+	struct FPresentBarrierStats
+	{
+		int64 PresentCount = 0;
+		int64 PresentInSyncCount = 0;
+		int64 FlipInSyncCount = 0;
+		int64 RefreshCount = 0;
+		bool bValid = false;
+	};
+
+	mutable FCriticalSection PresentBarrierStatsCS;
+	FPresentBarrierStats PresentBarrierStats;
+
+	/** Set by the first GetPresentBarrierStats call: from then on the RHI thread reads the statistics at each present */
+	mutable std::atomic<bool> bPresentBarrierStatsRequested = false;
 
 private:
 	/** Initializes NVIDIA present barrier */

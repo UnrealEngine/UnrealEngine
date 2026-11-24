@@ -28,6 +28,12 @@ public:
 	virtual void EnableMonitor(bool bEnable) override;
 	//~End IStageMonitorModule interface
 
+	/** Whether the monitor and session manager exist (they are created once the engine loop is initialized) */
+	bool IsInitialized() const
+	{
+		return StageMonitor.IsValid() && SessionManager.IsValid();
+	}
+
 private:
 
 	/** Create StageMonitor when engine is fully initialized */

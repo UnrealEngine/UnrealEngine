@@ -54,6 +54,16 @@ struct FLightCardAlphaGradientSettings
 	float Angle = 0;
 };
 
+/**
+ * An nDisplay light card: a card on a stage (DisplayClusterRootActor), positioned by latitude/longitude around the
+ * stage's view origin, or by UV coordinates for UV light cards. Flags and chromakey cards are light cards too.
+ * Create, convert, move and assign cards with unreal.DisplayClusterLightCardEditorSubsystem.
+ *
+ * Script edits: change properties with obj.edit_property(name) (a context manager) or obj.modify_property(name, fn),
+ * or wrap writes in "with unreal.ScopedEditorTransaction(...):". These record an undo transaction, and for placed
+ * nDisplay stages Multi-User replicates it to render nodes. set_editor_property() and attribute assignment alone are
+ * neither undoable nor replicated.
+ */
 UCLASS(Blueprintable, DisplayName = "Light Card", HideCategories = (Tick, Physics, Collision, Networking, Replication, Cooking, Input, Actor, HLOD))
 class DISPLAYCLUSTER_API ADisplayClusterLightCardActor : public AActor, public IDisplayClusterStageActor
 {
@@ -122,6 +132,9 @@ public:
 
 	/** Configures this light card as a UV actor */
 	void SetIsUVActor(bool bNewUVValue);
+
+	/** Updates the components that depend on the flag and UV settings, after SetIsLightCardFlag or SetIsUVActor */
+	void RefreshAfterTypeChange();
 
 	/** Configure light card labels */
 	void ShowLightCardLabel(const FDisplayClusterLabelConfiguration& InLabelConfiguration);

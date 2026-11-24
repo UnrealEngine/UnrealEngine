@@ -10,26 +10,35 @@
 #include "IDisplayClusterCallbacks.h"
 #include "DisplayClusterEnums.h"
 #include "DisplayClusterRootActor.h"
+#include "IDisplayClusterTimeManagementModule.h"
 #include "DisplayClusterConfigurationTypes.h"
 
 #include "Components/DisplayClusterICVFXCameraComponent.h"
 #include "Config/IDisplayClusterConfigManager.h"
 #include "Cluster/IDisplayClusterClusterManager.h"
 #include "Game/IDisplayClusterGameManager.h"
+#include "Render/PostProcess/DisplayClusterBloomMap.h"
 
+#include "Capture/DisplayClusterMediaCaptureBloomMap.h"
 #include "Capture/DisplayClusterMediaCaptureCameraFull.h"
 #include "Capture/DisplayClusterMediaCaptureCameraTile.h"
 #include "Capture/DisplayClusterMediaCaptureNodeFull.h"
 #include "Capture/DisplayClusterMediaCaptureNodeTile.h"
 #include "Capture/DisplayClusterMediaCaptureViewportFull.h"
 #include "Capture/DisplayClusterMediaCaptureViewportTile.h"
+#include "Input/DisplayClusterMediaInputBloomMap.h"
 #include "Input/DisplayClusterMediaInputCameraFull.h"
 #include "Input/DisplayClusterMediaInputCameraTile.h"
 #include "Input/DisplayClusterMediaInputViewportFull.h"
 #include "Input/DisplayClusterMediaInputViewportTile.h"
 
+#include "TimeManagement/IDisplayClusterTimeManagementFacade.h"
+
 #include "IMediaModule.h"
+#include "MediaOutput.h"
+#include "MediaSource.h"
 #include "Misc/CoreDelegates.h"
+#include "Modules/ModuleManager.h"
 
 
 FDisplayClusterMediaModule::FDisplayClusterMediaModule()
@@ -51,6 +60,9 @@ void FDisplayClusterMediaModule::ShutdownModule()
 
 	// We should already be unsubscribed from it but do it in case the callback has never been called.
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().RemoveAll(this);
+
+	// Normally released on engine pre-exit, but the module may be unloaded before that
+	ReleaseFrameRateProviderPipeline();
 
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 }
@@ -135,8 +147,13 @@ void FDisplayClusterMediaModule::InitializeMedia()
 					}
 				}
 			}
+
+			InitializeBloomMap(RootActor, RootActorName, ClusterNodeId);
 		}
 	}
+
+	// Conditionally expose the synchronized output frame rate
+	InitializeFrameRateProviderPipeline();
 }
 
 void FDisplayClusterMediaModule::ReleaseMedia()
@@ -146,8 +163,12 @@ void FDisplayClusterMediaModule::ReleaseMedia()
 
 	CaptureDevices.Reset();
 	InputDevices.Reset();
+	DeviceOwners.Reset();
 
 	FrameQueue->Release();
+
+	ReleaseFrameRateProviderPipeline();
+	SynchronizedOutputDevices.Empty();
 }
 
 void FDisplayClusterMediaModule::StartCapture()
@@ -212,7 +233,14 @@ void FDisplayClusterMediaModule::InitializeBackbufferFullFrameOutput(const UDisp
 						MediaOutputItem.MediaOutput,
 						MediaOutputItem.OutputSyncPolicy);
 
+					// If sync policy is valid, remember this device as a sync'ed one
+					if (IsValid(NewNodeCapture->GetSyncPolicy()))
+					{
+						SynchronizedOutputDevices.Add(NewNodeCapture);
+					}
+
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewNodeCapture));
+					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Backbuffer, ClusterNodeId, FIntPoint(-1, -1) });
 
 					++CaptureIdx;
 				}
@@ -265,7 +293,14 @@ void FDisplayClusterMediaModule::InitializeBackbufferUniformTilesOutput(const UD
 						MediaOutputTile.MediaOutput,
 						MediaOutputTile.OutputSyncPolicy);
 
+					// If sync policy is valid, remember this device as a sync'ed one
+					if (IsValid(NewNodeCapture->GetSyncPolicy()))
+					{
+						SynchronizedOutputDevices.Add(NewNodeCapture);
+					}
+
 					CaptureDevices.Emplace(MediaCaptureId, NewNodeCapture);
+					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Backbuffer, ClusterNodeId, MediaOutputTile.Position });
 
 					++CaptureIdx;
 				}
@@ -298,6 +333,7 @@ void FDisplayClusterMediaModule::InitializeViewportInput(const UDisplayClusterCo
 					MediaSettings.MediaInput.MediaSource);
 
 				InputDevices.Emplace(MediaInputId, MoveTemp(NewViewportInput));
+				DeviceOwners.Emplace(MediaInputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Viewport, ViewportId, FIntPoint(-1, -1) });
 			}
 		}
 	}
@@ -332,6 +368,7 @@ void FDisplayClusterMediaModule::InitializeViewportOutput(const UDisplayClusterC
 						MediaOutputItem.OutputSyncPolicy);
 
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewViewportCapture));
+					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::Viewport, ViewportId, FIntPoint(-1, -1) });
 
 					++CaptureIdx;
 				}
@@ -366,6 +403,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameInput(const UDisp
 					MediaSource);
 
 				InputDevices.Emplace(MediaInputId, MoveTemp(NewICVFXInput));
+				DeviceOwners.Emplace(MediaInputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::ICVFXCamera, ICVFXCameraName, FIntPoint(-1, -1) });
 			}
 		}
 	}
@@ -403,6 +441,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraFullFrameOutput(const UDis
 						MediaOutputItem.OutputSyncPolicy);
 
 					CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewICVFXCapture));
+					DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::ICVFXCamera, ICVFXCameraName, FIntPoint(-1, -1) });
 
 					++CaptureIdx;
 				}
@@ -449,6 +488,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesInput(const UD
 							MediaInputTile.MediaSource);
 
 						InputDevices.Emplace(MediaInputId, MoveTemp(NewICVFXTileInput));
+						DeviceOwners.Emplace(MediaInputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::ICVFXCamera, ICVFXCameraName, MediaInputTile.Position });
 
 						++Index;
 					}
@@ -497,6 +537,7 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesOutput(const U
 							MediaOutputTile.OutputSyncPolicy);
 
 						CaptureDevices.Emplace(MediaOutputId, MoveTemp(NewICVFXTileOutput));
+						DeviceOwners.Emplace(MediaOutputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::ICVFXCamera, ICVFXCameraName, MediaOutputTile.Position });
 
 						++Index;
 					}
@@ -505,5 +546,276 @@ void FDisplayClusterMediaModule::InitializeICVFXCameraUniformTilesOutput(const U
 		}
 	}
 }
+
+void FDisplayClusterMediaModule::InitializeBloomMap(const ADisplayClusterRootActor* RootActor, const FString& RootActorName, const FString& ClusterNodeId)
+{
+	const UDisplayClusterConfigurationData* const ConfigData = RootActor ? RootActor->GetConfigData() : nullptr;
+	if (!ConfigData || !ConfigData->StageSettings.BloomSettings.bEnabled)
+	{
+		return;
+	}
+
+	const FDisplayClusterConfiguration_BloomSettings& BloomSettings = ConfigData->StageSettings.BloomSettings;
+	InitializeBloomMapMedia(BloomSettings, FString(), BloomSettings.GetMapMediaOutputGroups(ClusterNodeId), BloomSettings.GetMapMediaSource(ClusterNodeId), RootActorName, ClusterNodeId);
+
+	if (BloomSettings.bInnerFrustum)
+	{
+		TArray<UDisplayClusterICVFXCameraComponent*> ICVFXCameraComponents;
+		RootActor->GetComponents(ICVFXCameraComponents);
+
+		for (const UDisplayClusterICVFXCameraComponent* const ICVFXCameraComponent : ICVFXCameraComponents)
+		{
+			const FDisplayClusterConfiguration_BloomCameraMap& CameraMap = ICVFXCameraComponent->GetCameraSettingsICVFX().RenderSettings.BloomMap;
+			InitializeBloomMapMedia(BloomSettings, ICVFXCameraComponent->GetCameraUniqueId(), CameraMap.GetMapMediaOutputGroups(ClusterNodeId), CameraMap.GetMapMediaSource(ClusterNodeId), RootActorName, ClusterNodeId);
+		}
+	}
+}
+
+void FDisplayClusterMediaModule::InitializeBloomMapMedia(
+	const FDisplayClusterConfiguration_BloomSettings& BloomSettings,
+	const FString& CameraId,
+	const TArray<FDisplayClusterConfigurationMediaOutputGroup>& MediaOutputGroups,
+	UMediaSource* MediaSource,
+	const FString& RootActorName,
+	const FString& ClusterNodeId)
+{
+	// The node's outputs of a map send the same map, rendered once a frame.
+	const TSharedRef<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe> MapRenderer = MakeShared<UE::DisplayCluster::Bloom::FMapRenderer, ESPMode::ThreadSafe>();
+
+	uint8 CaptureIdx = 0;
+	for (const FDisplayClusterConfigurationMediaOutputGroup& MediaOutputItem : MediaOutputGroups)
+	{
+		const FString MediaCaptureId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+			DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Output,
+			DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::BloomMap,
+			ClusterNodeId, RootActorName, CameraId, CaptureIdx);
+
+		UE_LOGF(LogDisplayClusterMedia, Log, "Initializing bloom map capture [%u]: '%ls'", CaptureIdx, *MediaCaptureId);
+
+		TSharedPtr<FDisplayClusterMediaCaptureBloomMap> NewBloomMapCapture = MakeShared<FDisplayClusterMediaCaptureBloomMap>(
+			MediaCaptureId,
+			ClusterNodeId,
+			BloomSettings,
+			CameraId,
+			MapRenderer,
+			MediaOutputItem.MediaOutput,
+			MediaOutputItem.OutputSyncPolicy);
+
+		CaptureDevices.Emplace(MediaCaptureId, MoveTemp(NewBloomMapCapture));
+		DeviceOwners.Emplace(MediaCaptureId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::BloomMap, CameraId, FIntPoint(-1, -1) });
+
+		++CaptureIdx;
+	}
+
+	if (MediaSource)
+	{
+		const FString MediaInputId = DisplayClusterMediaHelpers::MediaId::GenerateMediaId(
+			DisplayClusterMediaHelpers::MediaId::EMediaDeviceType::Input,
+			DisplayClusterMediaHelpers::MediaId::EMediaOwnerType::BloomMap,
+			ClusterNodeId, RootActorName, CameraId, 0);
+
+		UE_LOGF(LogDisplayClusterMedia, Log, "Initializing bloom map input '%ls'", *MediaInputId);
+
+		TSharedPtr<FDisplayClusterMediaInputBloomMap> NewBloomMapInput = MakeShared<FDisplayClusterMediaInputBloomMap>(
+			MediaInputId,
+			ClusterNodeId,
+			BloomSettings,
+			CameraId,
+			MediaSource);
+
+		InputDevices.Emplace(MediaInputId, MoveTemp(NewBloomMapInput));
+		DeviceOwners.Emplace(MediaInputId, FDeviceOwner{ EDisplayClusterMediaDeviceOwner::BloomMap, CameraId, FIntPoint(-1, -1) });
+	}
+}
+
+void FDisplayClusterMediaModule::InitializeFrameRateProviderPipeline()
+{
+	// Nothing to do unless a synchronized output provides a fixed frame rate
+	if (!HasSyncFrameRateProvider())
+	{
+		return;
+	}
+
+	using namespace UE::nDisplay::TimeManagement;
+
+	// Make sure the time management module is up and running
+	if (!IDisplayClusterTimeManagementModule::IsAvailable())
+	{
+		return;
+	}
+
+	// A delegate has already been assigned. Preserve the existing delegate instead of setting a new one.
+	FFrameRateDetectionDelegate& Delegate = IDisplayClusterTimeManagementModule::Get().GetTimeManagementFacade().GetFrameRateDetectionDelegate(EFrameRateDetectorType::Media);
+	if (Delegate.IsBound())
+	{
+		return;
+	}
+
+	// Set up our frame rate detection delegate
+	Delegate.BindRaw(this, &FDisplayClusterMediaModule::OnFrameRateRequested);
+	bSetFrameRateDetectionDelegate = true;
+}
+
+void FDisplayClusterMediaModule::ReleaseFrameRateProviderPipeline()
+{
+	if (!bSetFrameRateDetectionDelegate)
+	{
+		return;
+	}
+
+	using namespace UE::nDisplay::TimeManagement;
+
+	if (IDisplayClusterTimeManagementModule::IsAvailable())
+	{
+		FFrameRateDetectionDelegate& Delegate = IDisplayClusterTimeManagementModule::Get().GetTimeManagementFacade().GetFrameRateDetectionDelegate(EFrameRateDetectorType::Media);
+		if (Delegate.IsBoundToObject(this))
+		{
+			Delegate.Unbind();
+		}
+	}
+
+	bSetFrameRateDetectionDelegate = false;
+}
+
+void FDisplayClusterMediaModule::OnFrameRateRequested(UE::nDisplay::TimeManagement::FDCFrameRateDetectionInfo& FrameRateInfo)
+{
+	// Conceptually, there is no reason for synchronized output devices to run at different frame rates,
+	// so the first one that can report its rate right now is used.
+	FrameRateInfo.FrameRate.Reset();
+	ForEachSyncFrameRateProvider([&FrameRateInfo](IDisplayClusterMediaOutputSynchronizationPolicyHandler& Provider)
+	{
+		FrameRateInfo.FrameRate = Provider.GetSyncFrameRate();
+		return !FrameRateInfo.FrameRate.IsSet();
+	});
+}
+
+bool FDisplayClusterMediaModule::HasSyncFrameRateProvider() const
+{
+	bool bFound = false;
+	ForEachSyncFrameRateProvider([&bFound](IDisplayClusterMediaOutputSynchronizationPolicyHandler&)
+	{
+		bFound = true;
+		return false;
+	});
+
+	return bFound;
+}
+
+void FDisplayClusterMediaModule::ForEachSyncFrameRateProvider(TFunctionRef<bool(IDisplayClusterMediaOutputSynchronizationPolicyHandler&)> Visitor) const
+{
+	for (const TSharedPtr<FDisplayClusterMediaCaptureBase>& SyncedOutput : SynchronizedOutputDevices)
+	{
+		if (!SyncedOutput.IsValid())
+		{
+			continue;
+		}
+
+		UDisplayClusterMediaOutputSynchronizationPolicy* const SyncPolicy = SyncedOutput->GetSyncPolicy();
+		if (!IsValid(SyncPolicy))
+		{
+			continue;
+		}
+
+		const TSharedPtr<IDisplayClusterMediaOutputSynchronizationPolicyHandler> SyncPolicyHandler = SyncPolicy->GetHandler();
+		if (SyncPolicyHandler.IsValid() && SyncPolicyHandler->DoesProvideSyncFrameRate() && !Visitor(*SyncPolicyHandler))
+		{
+			return;
+		}
+	}
+}
+
+IDisplayClusterMediaDevices* IDisplayClusterMediaDevices::Get()
+{
+	return FModuleManager::GetModulePtr<FDisplayClusterMediaModule>(TEXT("DisplayClusterMedia"));
+}
+
+void FDisplayClusterMediaModule::GetDevices(TArray<FDisplayClusterMediaDeviceInfo>& OutDevices) const
+{
+	OutDevices.Reserve(OutDevices.Num() + CaptureDevices.Num() + InputDevices.Num());
+
+	auto MakeInfo = [this](const FString& MediaId, EDisplayClusterMediaDeviceKind Kind, const FString& NodeId, UObject* MediaObject, EDisplayClusterMediaDeviceState State)
+	{
+		FDisplayClusterMediaDeviceInfo Info;
+		Info.MediaId = MediaId;
+		Info.Kind = Kind;
+		Info.NodeId = NodeId;
+		Info.MediaObject = MediaObject;
+		Info.State = State;
+
+		if (const FDeviceOwner* Owner = DeviceOwners.Find(MediaId))
+		{
+			Info.OwnerType = Owner->Type;
+			Info.OwnerId = Owner->Id;
+			Info.Tile = Owner->Tile;
+		}
+
+		return Info;
+	};
+
+	for (const TPair<FString, TSharedPtr<FDisplayClusterMediaCaptureBase>>& CaptureDevice : CaptureDevices)
+	{
+		if (const FDisplayClusterMediaCaptureBase* const Capture = CaptureDevice.Value.Get())
+		{
+			OutDevices.Add(MakeInfo(CaptureDevice.Key, EDisplayClusterMediaDeviceKind::Capture, Capture->GetClusterNodeId(), Capture->GetMediaOutput(), Capture->GetDeviceState()));
+		}
+	}
+
+	for (const TPair<FString, TSharedPtr<FDisplayClusterMediaInputBase>>& InputDevice : InputDevices)
+	{
+		if (const FDisplayClusterMediaInputBase* const Input = InputDevice.Value.Get())
+		{
+			OutDevices.Add(MakeInfo(InputDevice.Key, EDisplayClusterMediaDeviceKind::Input, Input->GetClusterNodeId(), Input->GetMediaSource(), Input->GetDeviceState()));
+		}
+	}
+}
+
+bool FDisplayClusterMediaModule::HasDevice(const FString& MediaId) const
+{
+	return CaptureDevices.Contains(MediaId) || InputDevices.Contains(MediaId);
+}
+
+bool FDisplayClusterMediaModule::IsSynchronizedCapture(const FString& MediaId) const
+{
+	const TSharedPtr<FDisplayClusterMediaCaptureBase>* const Capture = CaptureDevices.Find(MediaId);
+	return Capture && Capture->IsValid() && IsValid((*Capture)->GetSyncPolicy());
+}
+
+bool FDisplayClusterMediaModule::SetDeviceStoppedByRequest(const FString& MediaId, bool bStopped)
+{
+	if (const TSharedPtr<FDisplayClusterMediaCaptureBase>* const Capture = CaptureDevices.Find(MediaId))
+	{
+		if (Capture->IsValid())
+		{
+			if (bStopped)
+			{
+				(*Capture)->StopByRequest();
+			}
+			else
+			{
+				(*Capture)->StartByRequest();
+			}
+			return true;
+		}
+	}
+
+	if (const TSharedPtr<FDisplayClusterMediaInputBase>* const Input = InputDevices.Find(MediaId))
+	{
+		if (Input->IsValid())
+		{
+			if (bStopped)
+			{
+				(*Input)->StopByRequest();
+			}
+			else
+			{
+				(*Input)->StartByRequest();
+			}
+			return true;
+		}
+	}
+
+	return false;
+}
+
 
 IMPLEMENT_MODULE(FDisplayClusterMediaModule, DisplayClusterMedia);

@@ -19,8 +19,9 @@ TArray<UDisplayClusterLightCardTemplate*> UE::DisplayClusterLightCardTemplateHel
 
 	for (const FAssetData& AssetData : TemplateAssets)
 	{
-		UDisplayClusterLightCardTemplate* AssetObject = CastChecked<UDisplayClusterLightCardTemplate>(AssetData.GetAsset());
-		if (!bFavoritesOnly || AssetObject->bIsFavorite)
+		// Skip assets that fail to load
+		UDisplayClusterLightCardTemplate* AssetObject = Cast<UDisplayClusterLightCardTemplate>(AssetData.GetAsset());
+		if (AssetObject != nullptr && (!bFavoritesOnly || AssetObject->bIsFavorite))
 		{
 			OutLightCardTemplates.Add(AssetObject);
 		}

@@ -4,6 +4,7 @@
 
 #include "DisplayClusterChromakeyCardActor.h"
 #include "DisplayClusterLightCardEditorCommands.h"
+#include "DisplayClusterLightCardEditorModule.h"
 #include "DisplayClusterLightCardEditorUtils.h"
 #include "DisplayClusterLightCardEditorStyle.h"
 #include "IDisplayClusterLightCardEditor.h"
@@ -70,11 +71,23 @@ TSharedRef<IDisplayClusterOperatorApp> FDisplayClusterLightCardEditor::MakeInsta
 {
 	TSharedRef<FDisplayClusterLightCardEditor> Instance = MakeShared<FDisplayClusterLightCardEditor>();
 	Instance->Initialize(InViewModel); // Initialize necessary to perform any SP binding after SP construction
+
+	// Lets the script API reach open editors
+	if (FDisplayClusterLightCardEditorModule* Module = FDisplayClusterLightCardEditorModule::GetLoaded())
+	{
+		Module->RegisterLightCardEditor(Instance);
+	}
+
 	return Instance;
 }
 
 FDisplayClusterLightCardEditor::~FDisplayClusterLightCardEditor()
 {
+	if (FDisplayClusterLightCardEditorModule* Module = FDisplayClusterLightCardEditorModule::GetLoaded())
+	{
+		Module->PruneLightCardEditors();
+	}
+
 	UnregisterTabSpawners();
 	
 	IDisplayClusterOperator::Get().GetOperatorViewModel()->OnActiveRootActorChanged().Remove(ActiveRootActorChangedHandle);
@@ -914,6 +927,38 @@ void FDisplayClusterLightCardEditor::CreateLightCardTemplate()
 	AssetPackage->MarkPackageDirty();
 
 	FEditorFileUtils::PromptForCheckoutAndSave({AssetPackage}, true, false);
+}
+
+bool FDisplayClusterLightCardEditor::SetProjectionMode(EDisplayClusterMeshProjectionType InProjectionMode, ELevelViewportType InViewportType, const TOptional<FRotator>& InViewRotation)
+{
+	if (!ViewportView.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedRef<FDisplayClusterLightCardEditorViewportClient> ViewportClient = ViewportView->GetLightCardEditorViewportClient();
+	ViewportClient->SetProjectionMode(InProjectionMode, InViewportType);
+	if (InViewRotation.IsSet())
+	{
+		// The preview stage sits at the origin with no rotation, so stage-relative rotations apply as they are
+		ViewportClient->SetViewRotation(InViewRotation.GetValue());
+	}
+
+	return true;
+}
+
+bool FDisplayClusterLightCardEditor::GetProjectionMode(EDisplayClusterMeshProjectionType& OutProjectionMode, ELevelViewportType& OutViewportType, FRotator& OutViewRotation) const
+{
+	if (!ViewportView.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedRef<FDisplayClusterLightCardEditorViewportClient> ViewportClient = ViewportView->GetLightCardEditorViewportClient();
+	OutProjectionMode = ViewportClient->GetProjectionMode();
+	OutViewportType = ViewportClient->GetRenderViewportType();
+	OutViewRotation = ViewportClient->GetViewRotation();
+	return true;
 }
 
 bool FDisplayClusterLightCardEditor::CanCreateLightCardTemplate() const

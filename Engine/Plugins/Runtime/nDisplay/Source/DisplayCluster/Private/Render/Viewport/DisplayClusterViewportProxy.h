@@ -189,6 +189,10 @@ public:
 	virtual bool ShouldApplyOpenColorIOAfterTonemap_RenderThread() const override;
 	virtual FScreenPassTexture AddOpenColorIOPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs) const override;
 
+	// Seamless bloom pass after the motion blur pass
+	virtual bool ShouldAddBloomPass_RenderThread(const FSceneView& View, const uint32 InContextNum) const override;
+	virtual FScreenPassTexture AddBloomPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 InContextNum) const override;
+
 	// Resolve resource contexts
 	virtual bool ResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const override;
 	virtual bool ResolveResources_RenderThread(FRHICommandListImmediate& RHICmdList, IDisplayClusterViewportProxy* InputResourceViewportProxy, const EDisplayClusterViewportResourceType InputResourceType, const EDisplayClusterViewportResourceType OutputResourceType, const int32 InContextNum = INDEX_NONE) const override;

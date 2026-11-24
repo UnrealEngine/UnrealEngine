@@ -28,6 +28,14 @@ FText UDisplayClusterStageMonitoringSettings::GetSectionText() const
 {
 	return NSLOCTEXT("nDisplayPlugin", "nDisplayStageMonitoring", "nDisplay Stage Monitoring");
 }
+
+void UDisplayClusterStageMonitoringSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
+}
 #endif
 
 bool UDisplayClusterStageMonitoringSettings::ShouldEnableNvidiaWatchdog() const

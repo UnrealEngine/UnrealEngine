@@ -6,7 +6,7 @@
 
 #include "DisplayClusterStageActorTemplate.generated.h"
 
-UCLASS(Abstract, PerObjectConfig, config=EditorPerProjectUserSettings)
+UCLASS(Abstract, BlueprintType, PerObjectConfig, config=EditorPerProjectUserSettings)
 class DISPLAYCLUSTERLIGHTCARDEXTENDER_API UDisplayClusterStageActorTemplate : public UObject
 {
 	GENERATED_BODY()

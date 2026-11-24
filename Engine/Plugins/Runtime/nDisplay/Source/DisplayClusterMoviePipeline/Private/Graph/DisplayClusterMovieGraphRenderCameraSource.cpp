@@ -2,6 +2,7 @@
 
 #include "Graph/DisplayClusterMovieGraphRenderCameraSource.h"
 
+#include "DisplayClusterMoviePipelineBloomViewExtension.h"
 #include "DisplayClusterMoviePipelineOpenColorIOViewExtension.h"
 #include "DisplayClusterMoviePipelineViewportManager.h"
 #include "Graph/Nodes/DisplayClusterMovieGraphDeferredPassNode.h"
@@ -17,6 +18,12 @@
 #include "Graph/MovieGraphSequenceDataSource.h"
 #include "Graph/Nodes/MovieGraphCameraNode.h"
 #include "MoviePipelineUtils.h"
+
+FDisplayClusterMovieGraphRenderCameraSource::~FDisplayClusterMovieGraphRenderCameraSource()
+{
+	// The cluster nodes' viewport managers release only the blooms they made.
+	Bloom->Release();
+}
 
 void FDisplayClusterMovieGraphRenderCameraSource::OnBeginFrame(const UMovieGraphPipeline* InMoviePipeline, const FMovieGraphTimeStepData* InTimeData)
 {
@@ -139,6 +146,12 @@ void FDisplayClusterMovieGraphRenderCameraSource::ApplyViewportSettingsToSceneVi
 	if (RenderSettings->GetRenderFeatures().bEnableOCIO && DCViewport->HasValidOpenColorIO())
 	{
 		InOutViewFamily.ViewExtensions.Add(MakeShareable(new FDisplayClusterMoviePipelineOpenColorIOViewExtension(DCViewport->GetViewportProxy())));
+	}
+
+	// The seamless bloom pass, for the views that SetupSceneView() above hands over from the engine's bloom.
+	if (RenderSettings->GetRenderFeatures().bEnableSeamlessBloom)
+	{
+		InOutViewFamily.ViewExtensions.Add(MakeShareable(new FDisplayClusterMoviePipelineBloomViewExtension(DCViewport->GetViewportProxy(), static_cast<uint32>(ContextNum))));
 	}
 }
 

@@ -129,8 +129,8 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaUniformT
 	GENERATED_BODY()
 
 public:
-	/** Tile position */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
+	/** Tile position: column (X) and row (Y) in the tile layout, each 0-3 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
 	FIntPoint Position = FIntPoint::ZeroValue;
 
 	/** Media source to use */
@@ -148,8 +148,8 @@ struct DISPLAYCLUSTERCONFIGURATION_API FDisplayClusterConfigurationMediaUniformT
 	GENERATED_BODY()
 
 public:
-	/** Tile position */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
+	/** Tile position: column (X) and row (Y) in the tile layout, each 0-3 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (ClampMin = 0, ClampMax = 3))
 	FIntPoint Position = FIntPoint::ZeroValue;
 
 	/** Media output to use */

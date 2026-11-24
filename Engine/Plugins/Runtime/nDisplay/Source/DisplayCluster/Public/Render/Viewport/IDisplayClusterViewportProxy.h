@@ -161,6 +161,28 @@ public:
 	 */
 	virtual FScreenPassTexture AddOpenColorIOPassAfterTonemap_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs) const = 0;
 
+	/** Returns true if nDisplay's seamless bloom replaces the engine's bloom in this view of the context (Stage Settings > Bloom Settings).
+	 * Its pass then goes after the motion blur pass: see AddBloomPass_RenderThread().
+	 *
+	 * @param View         - Scene View, as set up by IDisplayClusterViewport::SetupSceneView()
+	 * @param InContextNum - The context the view renders
+	 */
+	virtual bool ShouldAddBloomPass_RenderThread(const FSceneView& View, const uint32 InContextNum) const = 0;
+
+	/** Adds nDisplay's seamless bloom to a view of the context, after the motion blur pass, in place of the engine's bloom.
+	 *
+	 * Note: The nDisplay rendering pipeline adds it through its own view extension. A caller that drives the viewport
+	 * rendering itself (currently only nDisplay MRG) adds it through its own.
+	 *
+	 * @param GraphBuilder - RDG interface
+	 * @param View         - Scene View
+	 * @param Inputs       - PP Input resources
+	 * @param InContextNum - The context the view renders
+	 *
+	 * @return - Screen pass texture with the bloom added, or the untouched scene color if the view keeps the engine's bloom.
+	 */
+	virtual FScreenPassTexture AddBloomPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 InContextNum) const = 0;
+
 	/** Copy resource contexts by type
 	 *
 	 * @param RHICmdList         - RHIinterface

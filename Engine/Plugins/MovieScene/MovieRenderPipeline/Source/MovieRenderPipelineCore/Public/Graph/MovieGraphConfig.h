@@ -753,6 +753,7 @@ public:
 	/**
 	* Add a connection in the graph between the given nodes and pin names. Pin name may be empty for basic
 	* nodes (if no name is displayed in the UI). Can be used for either input or output pins.
+	* Returns True when the edge is in place, including when it already existed.
 	* Returns False if the pin could not be found, or the connection could not be made (type mismatches).
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Movie Graph")

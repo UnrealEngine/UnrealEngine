@@ -656,13 +656,11 @@ void FDisplayClusterClusterManager::ExportTimeData(double& OutDeltaTime, double&
 
 void FDisplayClusterClusterManager::ImportTimeData(const double& InDeltaTime, const double& InGameTime, const TOptional<FQualifiedFrameTime>& InFrameTime)
 {
-	// Compute new 'current' and 'last' time on the local platform timeline
-	const double NewCurrentTime = FPlatformTime::Seconds();
-	const double NewLastTime  = NewCurrentTime - InDeltaTime;
+	// LastTime has already been recalculated before synchronizing the time data.
+	// All that remains is to recalculate CurrentTime relative to the updated LastTime.
+	const double NewCurrentTime = FApp::GetLastTime() + InDeltaTime;
 
 	// Store new data
-	FApp::SetCurrentTime(NewLastTime);
-	FApp::UpdateLastTime();
 	FApp::SetCurrentTime(NewCurrentTime);
 	FApp::SetDeltaTime(InDeltaTime);
 	FApp::SetGameTime(InGameTime);

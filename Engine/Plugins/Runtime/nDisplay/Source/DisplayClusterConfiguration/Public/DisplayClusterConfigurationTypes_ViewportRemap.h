@@ -67,7 +67,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Configuration", meta = (NoHeader, Simplified, AngleInterval = "90"))
 	FDisplayClusterConfigurationViewport_RemapData BaseRemap;
 
-	/** Additional remaps to apply to the viewport, can be used to subdivide the viewport into multiple outputs. Experimental, not exposed to users at this time */
-	UPROPERTY()
+	/** Additional remaps to apply to the viewport, can be used to subdivide the viewport into multiple outputs. Experimental, not exposed in the details panel. */
+	UPROPERTY(meta = (PythonReadWrite))
 	TArray<FDisplayClusterConfigurationViewport_RemapData> RemapRegions;
 };

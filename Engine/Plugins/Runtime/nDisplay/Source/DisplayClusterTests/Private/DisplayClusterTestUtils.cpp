@@ -21,9 +21,9 @@
 
 namespace DisplayClusterTestUtils
 {
-	UDisplayClusterBlueprint* CreateDisplayClusterAsset()
+	UDisplayClusterBlueprint* CreateDisplayClusterAsset(const FString& AssetName)
 	{
-		return CreateDisplayClusterAsset(TEXT("/Temp/NewClusterAsset"), RF_Transient | RF_Public);
+		return CreateDisplayClusterAsset(FString::Printf(TEXT("/Temp/%s"), *AssetName), RF_Transient | RF_Public);
 	}
 
 	UDisplayClusterBlueprint* CreateDisplayClusterAsset(const FString& PackageName, EObjectFlags ObjectFlags)

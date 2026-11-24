@@ -22,9 +22,20 @@ void FDisplayClusterRemoteControlInterceptorModule::StartupModule()
 		if (IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster)
 		{
 			// Register the interceptor feature
-			IModularFeatures::Get().RegisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());	
+			IModularFeatures::Get().RegisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());
+			bInterceptorRegistered = true;
 		}
 	});
+}
+
+FDisplayClusterRemoteControlInterceptorModule* FDisplayClusterRemoteControlInterceptorModule::GetPtr()
+{
+	return FModuleManager::GetModulePtr<FDisplayClusterRemoteControlInterceptorModule>(TEXT("DisplayClusterRemoteControlInterceptor"));
+}
+
+const FDisplayClusterRemoteControlInterceptor* FDisplayClusterRemoteControlInterceptorModule::GetActiveInterceptor() const
+{
+	return bInterceptorRegistered ? Interceptor.Get() : nullptr;
 }
 
 void FDisplayClusterRemoteControlInterceptorModule::ShutdownModule()
@@ -38,6 +49,8 @@ void FDisplayClusterRemoteControlInterceptorModule::ShutdownModule()
 		// Unregister the interceptor feature on module shutdown
 		IModularFeatures::Get().UnregisterModularFeature(IRemoteControlInterceptionFeatureInterceptor::GetName(), Interceptor.Get());
 	}
+
+	bInterceptorRegistered = false;
 }
 
 IMPLEMENT_MODULE(FDisplayClusterRemoteControlInterceptorModule, DisplayClusterRemoteControlInterceptor);

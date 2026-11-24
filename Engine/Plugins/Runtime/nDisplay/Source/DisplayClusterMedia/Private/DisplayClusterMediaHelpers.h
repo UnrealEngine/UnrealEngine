@@ -24,7 +24,8 @@ namespace DisplayClusterMediaHelpers
 		{
 			Backbuffer,
 			Viewport,
-			ICVFXCamera
+			ICVFXCamera,
+			BloomMap
 		};
 
 		/** Generate media ID for a specific entity */
