@@ -959,6 +959,8 @@ void FBlueprintDslPreserveSpec::Define()
 	// Review Focus 4: a Blueprint that already fails to compile takes an edit to one statement.
 	It(TEXT("BrokenBlueprintEditTouchesOnlyEdit"), [this]()
 	{
+		// The checked messages are the compiler's English text.
+		BlueprintDslTest::FScopedEnglishMessages English;
 		UBlueprint& Blueprint = *Make(TEXT("Broken"));
 		UEdGraph& Graph = EventGraphOf(Blueprint);
 		FBuilder G{ Graph };

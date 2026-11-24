@@ -63,7 +63,8 @@ namespace BlueprintComponentNodeSpawnerImpl
 
 		static const FText DefaultClassGroup(LOCTEXT("DefaultClassGroup", "Common"));
 		// 'Common' takes priority over other class groups
-		if (ClassGroupNames.Contains(DefaultClassGroup.ToString()) || (ClassGroupNames.Num() == 0))
+		// ClassGroupNames hold the source (untranslated) names from the UCLASS specifier.
+		if (ClassGroupNames.Contains(DefaultClassGroup.BuildSourceString()) || (ClassGroupNames.Num() == 0))
 		{
 			return DefaultClassGroup;
 		}

@@ -9,11 +9,13 @@
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphSchema_K2.h"
 #include "Internationalization/StringTableRegistry.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "Internationalization/TextLocalizationResource.h"
+#include "K2Node_DynamicCast.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Misc/AutomationTest.h"
@@ -169,6 +171,50 @@ void FBlueprintDslLocaleSpec::Define()
 			Fresh.ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
 		TestEqual(TEXT("the getter's type id keeps the English category"),
 			Ops.GetNodeInfo(Node.Node).TypeId, FString(TEXT("self.LocaleVar")));
+	});
+
+	It(TEXT("names a cast's result pin in English while the target class name is localized"), [this]()
+	{
+		// The engine names the pin from the translated class name, so the read must rebuild it.
+		FBlueprintDslOps Ops;
+		UBlueprint* Blueprint = MakeScratch();
+		if (!TestNotNull(TEXT("scratch Blueprint"), Blueprint))
+		{
+			return;
+		}
+		ON_SCOPE_EXIT { Blueprint->ClearFlags(RF_Standalone); };
+		const TArray<FBlueprintDslGraphInfo> Infos = Ops.GetGraphInfos(Blueprint);
+		if (!TestTrue(TEXT("target graphs"), Infos.Num() > 0))
+		{
+			return;
+		}
+		const FString Source = APawn::StaticClass()->GetDisplayNameText().BuildSourceString();
+		const FString Key = APawn::StaticClass()->GetFullGroupName(false);
+		// Restore the current language's name, so a run in another language keeps its translation.
+		const FString Previous = APawn::StaticClass()->GetDisplayNameText().ToString();
+		SetTranslation(TEXT("UObjectDisplayNames"), *Key, Source, TEXT("LOCTEST Pawn"));
+		ON_SCOPE_EXIT { SetTranslation(TEXT("UObjectDisplayNames"), *Key, Source, Previous); };
+		TestTrue(TEXT("the injected translation resolves"),
+			APawn::StaticClass()->GetDisplayNameText().ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
+		// Placed after the translation, so the engine's pin name carries it.
+		FGraphNodeCreator<UK2Node_DynamicCast> Creator(*Infos[0].Graph);
+		UK2Node_DynamicCast* CastNode = Creator.CreateNode();
+		CastNode->TargetType = APawn::StaticClass();
+		Creator.Finalize();
+		const UEdGraphPin* Result = CastNode->GetCastResultPin();
+		if (!TestNotNull(TEXT("the cast has a result pin"), Result))
+		{
+			return;
+		}
+		TestTrue(TEXT("the engine's pin name is localized"),
+			Result->PinName.ToString().Contains(TEXT("LOCTEST"), ESearchCase::CaseSensitive));
+		TArray<FString> Names;
+		for (const FBlueprintDslPinInfo& Pin : Ops.GetNodeInfo(CastNode).OutputPins)
+		{
+			Names.Add(Pin.Name);
+		}
+		TestTrue(FString::Printf(TEXT("the read names it AsPawn (got: %s)"), *FString::Join(Names, TEXT(", "))),
+			Names.Contains(TEXT("AsPawn")));
 	});
 
 }

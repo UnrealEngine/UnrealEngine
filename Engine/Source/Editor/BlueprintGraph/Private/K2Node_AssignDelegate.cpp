@@ -66,7 +66,7 @@ FText UK2Node_AssignDelegate::GetMenuCategory() const
 	FText MenuCategory = FEditorCategoryUtils::GetCommonCategory(FCommonEditorCategory::Delegates);
 	if (FProperty* Property = GetProperty())
 	{
-		MenuCategory = FText::FromString(FObjectEditorUtils::GetCategory(Property));
+		MenuCategory = FObjectEditorUtils::GetCategoryText(Property);
 	}
 	return MenuCategory;
 }

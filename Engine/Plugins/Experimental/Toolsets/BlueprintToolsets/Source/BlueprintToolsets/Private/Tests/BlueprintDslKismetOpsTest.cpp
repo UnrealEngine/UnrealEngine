@@ -4,6 +4,7 @@
 
 #include "BlueprintDslOps.h"
 #include "BlueprintDslShared.h"
+#include "BlueprintDslTestFixture.h"
 #include "Algo/Reverse.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
@@ -521,6 +522,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 		It(TEXT("reports an error node as one single-line [Graph] diagnostic"), [this]()
 		{
 			if (!Ready()) { return; }
+			// The checks read the compiler's English message text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			AddExpectedMessagePlain(TEXT("name conflicts with a native"), ELogVerbosity::Error,
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			// The conflict event copies GetOwner's return-param signature, a compiler warning.
@@ -555,6 +558,8 @@ void FBlueprintDslKismetOpsSpec::Define()
 		It(TEXT("collapses a multi-line compiler message into its diagnostic line"), [this]()
 		{
 			if (!Ready()) { return; }
+			// The checks read the compiler's English message text.
+			BlueprintDslTest::FScopedEnglishMessages English;
 			AddExpectedMessagePlain(TEXT("Could not find a function named"), ELogVerbosity::Error,
 				EAutomationExpectedMessageFlags::Contains, /*Occurrences*/ -1);
 			// A call site whose function graph was deleted errors with a two-line message.
