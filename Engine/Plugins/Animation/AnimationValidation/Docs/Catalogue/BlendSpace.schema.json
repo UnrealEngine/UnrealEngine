@@ -1,0 +1,1959 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:unreal:animation-validation:BlendSpace",
+	"type": "object",
+	"title": "BlendSpace",
+	"description": "Allows multiple animations to be blended between based on input parameters",
+	"properties":
+	{
+		"bContainsRotationOffsetMeshSpaceSamples":
+		{
+			"type": "boolean",
+			"description": "Indicates whether any samples have the flag to apply rotation offsets in mesh space",
+			"default": false,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"InterpolationParam":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "InterpolationParameter",
+				"type": "object",
+				"properties":
+				{
+					"InterpolationTime":
+					{
+						"type": "number",
+						"description": "Smoothing Time used to move smoothly across the blendpsace from the current parameters to the target\nparameters. The different Smoothing Types will treat this in different ways, but in general a value of\nzero will disable all smoothing, and larger values will smooth more.",
+						"minimum": 0,
+						"default": 0,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "InterpolationParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "Parameter",
+								"DisplayName": "Smoothing Time"
+							}
+						}
+					},
+					"DampingRatio":
+					{
+						"type": "number",
+						"description": "Damping ratio - only used when the type is set to SpringDamper. A value of 1 will move quickly and\nsmoothly to the target, without overshooting. Values as low as 0 can be used to encourage some overshoot,\nand values around 0.7 can make pose transitions look more natural.",
+						"minimum": 0,
+						"default": 1,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "InterpolationParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "Parameter",
+								"EditCondition": "InterpolationType == EFilterInterpolationType::BSIT_SpringDamper && InterpolationTime > 0"
+							}
+						}
+					},
+					"MaxSpeed":
+					{
+						"type": "number",
+						"description": "Maximum speed, in real units. For example, if this axis is degrees then you could use a value of 90 to\nlimit the turn rate to 90 degrees per second. Only used when greater than zero and the type is\nset to SpringDamper or Exponential.",
+						"minimum": 0,
+						"default": 0,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "InterpolationParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "Parameter"
+							}
+						}
+					},
+					"InterpolationType":
+					{
+						"type": "string",
+						"title": "EFilterInterpolationType",
+						"enum": [
+							"BSIT_Average",
+							"BSIT_Linear",
+							"BSIT_Cubic",
+							"BSIT_EaseInOut",
+							"BSIT_ExponentialDecay",
+							"BSIT_SpringDamper"
+						],
+						"description": "Type of smoothing used for filtering the input value to decide how to get to target. Value display names: BSIT_Average = \"Averaged\", BSIT_Linear = \"Linear\", BSIT_Cubic = \"Cubic\", BSIT_EaseInOut = \"Ease In/Out\", BSIT_ExponentialDecay = \"Exponential\", BSIT_SpringDamper = \"Spring Damper\".",
+						"default": "BSIT_SpringDamper",
+						"x-ue":
+						{
+							"cppType": "TEnumAsByte<EFilterInterpolationType>",
+							"declaredIn": "InterpolationParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "Parameter",
+								"DisplayName": "Smoothing Type",
+								"EditCondition": "InterpolationTime > 0"
+							}
+						}
+					}
+				}
+			},
+			"minItems": 3,
+			"maxItems": 3,
+			"description": "Input Smoothing parameters for each input axis",
+			"default": [
+				{
+					"InterpolationTime": 0,
+					"DampingRatio": 1,
+					"MaxSpeed": 0,
+					"InterpolationType": "BSIT_SpringDamper"
+				},
+				{
+					"InterpolationTime": 0,
+					"DampingRatio": 1,
+					"MaxSpeed": 0,
+					"InterpolationType": "BSIT_SpringDamper"
+				},
+				{
+					"InterpolationTime": 0,
+					"DampingRatio": 1,
+					"MaxSpeed": 0,
+					"InterpolationType": "BSIT_SpringDamper"
+				}
+			],
+			"x-ue":
+			{
+				"cppType": "FInterpolationParameter[3]",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "InputInterpolation"
+				}
+			}
+		},
+		"AnalysisProperties":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": [
+					"string",
+					"null"
+				],
+				"title": "AnalysisProperties"
+			},
+			"minItems": 3,
+			"maxItems": 3,
+			"description": "Analysis properties for each axis. Note that these can be null. They will be created/set from\nFBlendSpaceDetails::HandleAnalysisFunctionChanged",
+			"default": [
+				null,
+				null,
+				null
+			],
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAnalysisProperties>[3]",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AnalysisProperties",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "AnalysisProperties"
+				}
+			}
+		},
+		"TargetWeightInterpolationSpeedPerSec":
+		{
+			"type": "number",
+			"description": "If greater than zero, this is the speed at which the sample weights are allowed to change.\n\nA speed of 1 means a sample weight can change from zero to one (or one to zero) in one second.\nA speed of 2 means that this would take half a second.\n\nThis allows the Blend Space to switch to new parameters without going through intermediate states,\neffectively blending between where it was and where the new target is. For example, imagine we have\na blend space for locomotion, moving left, forward and right. Now if you interpolate the inputs of\nthe blend space itself, from one extreme to the other, you will go from left, to forward, to right.\nAs an alternative, by setting this Sample Weight Speed to a value higher than zero, it will go\ndirectly from left to right, without going through moving forward first.\n\nSmaller values mean slower adjustments of the sample weights, and thus more smoothing. However, a\nvalue of zero disables this smoothing entirely.",
+			"minimum": 0,
+			"default": 0,
+			"x-ue":
+			{
+				"cppType": "float",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing",
+					"DisplayName": "Weight Speed"
+				}
+			}
+		},
+		"bTargetWeightInterpolationEaseInOut":
+		{
+			"type": "boolean",
+			"description": "If set then this eases in/out the sample weight adjustments, using the speed to determine how much smoothing to apply.",
+			"default": true,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing",
+					"DisplayName": "Smoothing"
+				}
+			}
+		},
+		"bAllowMeshSpaceBlending":
+		{
+			"type": "boolean",
+			"description": "If set then blending is performed in mesh space if there are per-bone sample smoothing overrides.\n\nNote that mesh space blending is significantly more expensive (slower) than normal blending when the\nsamples are regular animations (i.e. not additive animations that are already set to apply in mesh\nspace), and is typically only useful if you want some parts of the skeleton to achieve a pose\nin mesh space faster or slower than others - for example to make the head move faster than the\nbody/arms when aiming, so the character looks at the target slightly before aiming at it.\n\nNote also that blend space assets with additive/mesh space samples will always blend in mesh space, and\nalso that enabling this option with blend space graphs producing additive/mesh space samples may cause\nundesired results.",
+			"default": false,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing"
+				}
+			}
+		},
+		"bLoop":
+		{
+			"type": "boolean",
+			"description": "The default looping behavior of this blend space.\nAsset players can override this",
+			"default": true,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"bAllowMarkerBasedSync":
+		{
+			"type": "boolean",
+			"description": "Whether to allow marker based sync between the samples (it won't force sync if the markers don't exist)",
+			"default": true,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"bShouldMatchSyncPhases":
+		{
+			"type": "boolean",
+			"description": "If true, all follower samples will pass the same amount of markers the leader sample has passed to match its sync phase. Otherwise, followers samples will only match their next valid sync position.",
+			"default": false,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"bUseLegacySamplePointAnimationLengthCalculations":
+		{
+			"type": "boolean",
+			"description": "Enable to use the old method for calculating the sample point's effective animation length.\n      The legacy method was to calculate each sample's effective animation length and perform a weighted blend to calculate the animation length for the preview.\n      This means the result is non-linear with respect to each sample's play rate as play rate is the inverse of animation length.\n      The new method is to perform a weighted blend on the play rates directly and then derive the animation length.",
+			"default": false,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"PreviewBasePose":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "AnimSequence",
+			"description": "Preview Base pose for additive BlendSpace *",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAnimSequence>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AnimSequence",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "AdditiveSettings"
+				}
+			}
+		},
+		"AnimLength":
+		{
+			"type": "number",
+			"description": "This is the maximum length of any sample in the blendspace. *",
+			"default": 0,
+			"x-ue":
+			{
+				"cppType": "float",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"NotifyTriggerMode":
+		{
+			"type": "string",
+			"title": "ENotifyTriggerMode",
+			"enum": [
+				"AllAnimations",
+				"HighestWeightedAnimation",
+				"None"
+			],
+			"description": "The current mode used by the BlendSpace to decide which animation notifies to fire. Valid options are:\n      - AllAnimations: All notify events will fire\n      - HighestWeightedAnimation: Notify events will only fire from the highest weighted animation\n      - None: No notify events will fire from any animations",
+			"default": "HighestWeightedAnimation",
+			"x-ue":
+			{
+				"cppType": "TEnumAsByte<ENotifyTriggerMode::Type>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "AnimationNotifies"
+				}
+			}
+		},
+		"bInterpolateUsingGrid":
+		{
+			"type": "boolean",
+			"description": "If true then interpolation is done via a grid at runtime. If false the interpolation uses the triangulation.",
+			"default": false,
+			"x-ue":
+			{
+				"cppType": "bool",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "InputInterpolation",
+					"DisplayName": "Use Grid"
+				}
+			}
+		},
+		"PreferredTriangulationDirection":
+		{
+			"type": "string",
+			"title": "EPreferredTriangulationDirection",
+			"enum": [
+				"None",
+				"Tangential",
+				"Radial"
+			],
+			"description": "Preferred edge direction when the triangulation has to make an arbitrary choice",
+			"default": "Tangential",
+			"x-ue":
+			{
+				"cppType": "EPreferredTriangulationDirection",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "InputInterpolation"
+				}
+			}
+		},
+		"MirrorDataTable":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "MirrorDataTable",
+			"description": "Used to mirror any blend samples with bMirror set to true",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UMirrorDataTable>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"objectClass": "/Script/Engine.MirrorDataTable",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Mirroring"
+				}
+			}
+		},
+		"PerBoneBlendMode":
+		{
+			"type": "string",
+			"title": "EBlendSpacePerBoneBlendMode",
+			"enum": [
+				"ManualPerBoneOverride",
+				"BlendProfile"
+			],
+			"description": "There are two ways to use per pone sample smoothing: Blend profiles and manually maintaining the per bone overrides.",
+			"default": "ManualPerBoneOverride",
+			"x-ue":
+			{
+				"cppType": "EBlendSpacePerBoneBlendMode",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing"
+				}
+			}
+		},
+		"ManualPerBoneOverrides":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "PerBoneInterpolation",
+				"type": "object",
+				"properties":
+				{
+					"BoneReference":
+					{
+						"title": "BoneReference",
+						"default":
+						{
+							"BoneName": "None"
+						},
+						"type": "object",
+						"properties":
+						{
+							"BoneName":
+							{
+								"type": "string",
+								"description": "Name of bone to control. This is the main bone chain to modify from. *",
+								"default": "None",
+								"x-ue":
+								{
+									"cppType": "FName",
+									"declaredIn": "BoneReference",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "BoneReference"
+									}
+								}
+							}
+						},
+						"x-ue":
+						{
+							"cppType": "FBoneReference",
+							"declaredIn": "PerBoneInterpolation",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "FPerBoneInterpolation"
+							}
+						}
+					},
+					"InterpolationSpeedPerSec":
+					{
+						"type": "number",
+						"description": "If greater than zero, this is the speed at which the sample weights are allowed to change for this specific bone.\n\nA speed of 1 means a sample weight can change from zero to one (or one to zero) in one second.\nA speed of 2 means that this would take half a second.\n\nSmaller values mean slower adjustments of the sample weights, and thus more smoothing. However, a\nvalue of zero disables this smoothing entirely.\n\nIf set, the value overrides the overall Sample Weight Speed which will no longer affect this bone.",
+						"default": 6,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "PerBoneInterpolation",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "FPerBoneInterpolation",
+								"DisplayName": "Weight Speed"
+							}
+						}
+					}
+				}
+			},
+			"description": "Per bone sample smoothing settings, which affect the specified bone and all its descendants in the skeleton.\nThese act as overrides to the global sample smoothing speed, which means the global sample smoothing speed does\nnot affect these bones. Note that they also override each other - so a per-bone setting on the chest will not\naffect the hand if there is a per-bone setting on the arm.",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<FPerBoneInterpolation>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing",
+					"DisplayName": "Per Bone Overrides",
+					"EditCondition": "PerBoneBlendMode == EBlendSpacePerBoneBlendMode::ManualPerBoneOverride",
+					"EditConditionHides": true
+				}
+			}
+		},
+		"PerBoneBlendProfile":
+		{
+			"title": "BlendSpaceBlendProfile",
+			"description": "Reference to a blend profile of the corresponding skeleton to be used for per bone smoothing in case the per bone blend mode is set to use a blend profile.",
+			"type": "object",
+			"properties":
+			{
+				"BlendProfile":
+				{
+					"type": [
+						"string",
+						"null"
+					],
+					"title": "BlendProfile",
+					"default": null,
+					"x-ue":
+					{
+						"cppType": "TObjectPtr<UBlendProfile>",
+						"declaredIn": "BlendSpaceBlendProfile",
+						"editable": true,
+						"objectClass": "/Script/Engine.BlendProfile",
+						"scriptAccess": "read-write",
+						"meta":
+						{
+							"Category": "SampleSmoothing",
+							"DisplayName": "Blend Profile",
+							"EditConditionHides": true
+						}
+					}
+				},
+				"TargetWeightInterpolationSpeedPerSec":
+				{
+					"type": "number",
+					"minimum": 0,
+					"default": 0,
+					"x-ue":
+					{
+						"cppType": "float",
+						"declaredIn": "BlendSpaceBlendProfile",
+						"editable": true,
+						"scriptAccess": "read-write",
+						"meta":
+						{
+							"Category": "SampleSmoothing",
+							"DisplayName": "Weight Speed"
+						}
+					}
+				}
+			},
+			"default":
+			{
+				"BlendProfile": null,
+				"TargetWeightInterpolationSpeedPerSec": 0
+			},
+			"x-ue":
+			{
+				"cppType": "FBlendSpaceBlendProfile",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "SampleSmoothing",
+					"DisplayName": "Per Bone Overrides",
+					"EditCondition": "PerBoneBlendMode == EBlendSpacePerBoneBlendMode::BlendProfile",
+					"EditConditionHides": true
+				}
+			}
+		},
+		"SampleIndexWithMarkers":
+		{
+			"type": "integer",
+			"description": "Track index to get marker data from. Samples are tested for the suitability of marker based sync\n          during load and if we can use marker based sync we cache an index to a representative sample here",
+			"default": -1,
+			"x-ue":
+			{
+				"cppType": "int32",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"SampleData":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "BlendSample",
+				"type": "object",
+				"properties":
+				{
+					"Animation":
+					{
+						"type": [
+							"string",
+							"null"
+						],
+						"title": "AnimSequence",
+						"description": "For linked animations",
+						"default": null,
+						"x-ue":
+						{
+							"cppType": "TObjectPtr<UAnimSequence>",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"objectClass": "/Script/Engine.AnimSequence",
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample"
+							}
+						}
+					},
+					"SampleValue":
+					{
+						"title": "Vector",
+						"description": "blend 0->x, blend 1->y, blend 2->z",
+						"default":
+						{
+							"X": 0,
+							"Y": 0,
+							"Z": 0
+						},
+						"type": "object",
+						"properties":
+						{
+							"X":
+							{
+								"type": "number",
+								"default": 0,
+								"x-ue":
+								{
+									"cppType": "double",
+									"declaredIn": "Vector",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "Vector"
+									}
+								}
+							},
+							"Y":
+							{
+								"type": "number",
+								"default": 0,
+								"x-ue":
+								{
+									"cppType": "double",
+									"declaredIn": "Vector",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "Vector"
+									}
+								}
+							},
+							"Z":
+							{
+								"type": "number",
+								"default": 0,
+								"x-ue":
+								{
+									"cppType": "double",
+									"declaredIn": "Vector",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "Vector"
+									}
+								}
+							}
+						},
+						"x-ue":
+						{
+							"cppType": "FVector",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample"
+							}
+						}
+					},
+					"RateScale":
+					{
+						"type": "number",
+						"description": "Ignored when bUseSingleFrameForBlending is set: a single frame sample holds a static pose and has no playback rate of its own.",
+						"minimum": 0.01,
+						"maximum": 64,
+						"default": 1,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample",
+								"EditCondition": "!bUseSingleFrameForBlending",
+								"UIMin": "0.01",
+								"UIMax": "2.0"
+							}
+						}
+					},
+					"bMirror":
+					{
+						"type": "boolean",
+						"default": false,
+						"x-ue":
+						{
+							"cppType": "bool",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample"
+							}
+						}
+					},
+					"bUseSingleFrameForBlending":
+					{
+						"type": "boolean",
+						"default": false,
+						"x-ue":
+						{
+							"cppType": "bool",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample",
+								"InlineEditConditionToggle": true
+							}
+						}
+					},
+					"FrameIndexToSample":
+					{
+						"type": "integer",
+						"description": "Single Frame Blending: If selected, instead of using the entire animation sequence, only the specified single frame is used for sampling the animation",
+						"minimum": 0,
+						"default": 0,
+						"x-ue":
+						{
+							"cppType": "int32",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample",
+								"DisplayName": "Use Single Frame",
+								"EditCondition": "bUseSingleFrameForBlending",
+								"UIMin": "0"
+							}
+						}
+					},
+					"bIncludeInAnalyseAll":
+					{
+						"type": "boolean",
+						"description": "Whether or not this sample will be moved when the \"analyse all\" button is used. Note that, even if disabled,\nit will still be available for individual sample analysis/moving",
+						"default": true,
+						"x-ue":
+						{
+							"cppType": "uint8",
+							"declaredIn": "BlendSample",
+							"editable": true,
+							"editorOnly": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendSample"
+							}
+						}
+					},
+					"bIsValid":
+					{
+						"type": "boolean",
+						"default": false,
+						"x-ue":
+						{
+							"cppType": "uint8",
+							"declaredIn": "BlendSample",
+							"editable": false,
+							"editorOnly": true,
+							"transient": true,
+							"scriptAccess": "none"
+						}
+					}
+				}
+			},
+			"description": "Sample animation data",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<FBlendSample>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "BlendSamples"
+				}
+			}
+		},
+		"GridSamples":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "EditorElement",
+				"type": "object",
+				"properties":
+				{
+					"Indices":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "integer"
+						},
+						"minItems": 3,
+						"maxItems": 3,
+						"default": [
+							-1,
+							-1,
+							-1
+						],
+						"x-ue":
+						{
+							"cppType": "int32[3]",
+							"declaredIn": "EditorElement",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "EditorElement"
+							}
+						}
+					},
+					"Weights":
+					{
+						"type": "array",
+						"items":
+						{
+							"type": "number"
+						},
+						"minItems": 3,
+						"maxItems": 3,
+						"default": [
+							0,
+							0,
+							0
+						],
+						"x-ue":
+						{
+							"cppType": "float[3]",
+							"declaredIn": "EditorElement",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "EditorElement"
+							}
+						}
+					}
+				}
+			},
+			"description": "Grid samples, indexing scheme imposed by subclass",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<FEditorElement>",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"BlendSpaceData":
+		{
+			"title": "BlendSpaceData",
+			"description": "Container for the runtime data, which could be line segments, triangulation or tetrahedrons",
+			"type": "object",
+			"properties":
+			{
+				"Segments":
+				{
+					"type": "array",
+					"items":
+					{
+						"title": "BlendSpaceSegment",
+						"type": "object",
+						"properties":
+						{
+							"SampleIndices":
+							{
+								"type": "array",
+								"items":
+								{
+									"type": "integer"
+								},
+								"minItems": 2,
+								"maxItems": 2,
+								"description": "Indices into the samples",
+								"default": [
+									-1,
+									-1
+								],
+								"x-ue":
+								{
+									"cppType": "int32[2]",
+									"declaredIn": "BlendSpaceSegment",
+									"editable": false,
+									"scriptAccess": "none"
+								}
+							},
+							"Vertices":
+							{
+								"type": "array",
+								"items":
+								{
+									"type": "number"
+								},
+								"minItems": 2,
+								"maxItems": 2,
+								"description": "The vertices are in the normalized space - i.e. in the range 0-1.",
+								"default": [
+									0,
+									0
+								],
+								"x-ue":
+								{
+									"cppType": "float[2]",
+									"declaredIn": "BlendSpaceSegment",
+									"editable": false,
+									"scriptAccess": "none"
+								}
+							}
+						}
+					},
+					"default": [],
+					"x-ue":
+					{
+						"cppType": "TArray<FBlendSpaceSegment>",
+						"declaredIn": "BlendSpaceData",
+						"editable": false,
+						"scriptAccess": "none"
+					}
+				},
+				"Triangles":
+				{
+					"type": "array",
+					"items":
+					{
+						"title": "BlendSpaceTriangle",
+						"type": "object",
+						"properties":
+						{
+							"SampleIndices":
+							{
+								"type": "array",
+								"items":
+								{
+									"type": "integer"
+								},
+								"minItems": 3,
+								"maxItems": 3,
+								"description": "Indices into the samples",
+								"default": [
+									-1,
+									-1,
+									-1
+								],
+								"x-ue":
+								{
+									"cppType": "int32[3]",
+									"declaredIn": "BlendSpaceTriangle",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "EditorElement"
+									}
+								}
+							},
+							"Vertices":
+							{
+								"type": "array",
+								"items":
+								{
+									"title": "Vector2D",
+									"type": "object",
+									"properties":
+									{
+										"X":
+										{
+											"type": "number",
+											"default": 0,
+											"x-ue":
+											{
+												"cppType": "double",
+												"declaredIn": "Vector2D",
+												"editable": true,
+												"scriptAccess": "read-write",
+												"meta":
+												{
+													"Category": "Vector2D"
+												}
+											}
+										},
+										"Y":
+										{
+											"type": "number",
+											"default": 0,
+											"x-ue":
+											{
+												"cppType": "double",
+												"declaredIn": "Vector2D",
+												"editable": true,
+												"scriptAccess": "read-write",
+												"meta":
+												{
+													"Category": "Vector2D"
+												}
+											}
+										}
+									}
+								},
+								"minItems": 3,
+								"maxItems": 3,
+								"description": "The vertices are in the normalized space - i.e. in the range 0-1.",
+								"default": [
+									{
+										"X": 0,
+										"Y": 0
+									},
+									{
+										"X": 0,
+										"Y": 0
+									},
+									{
+										"X": 0,
+										"Y": 0
+									}
+								],
+								"x-ue":
+								{
+									"cppType": "FVector2D[3]",
+									"declaredIn": "BlendSpaceTriangle",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "EditorElement"
+									}
+								}
+							},
+							"EdgeInfo":
+							{
+								"type": "array",
+								"items":
+								{
+									"title": "BlendSpaceTriangleEdgeInfo",
+									"type": "object",
+									"properties":
+									{
+										"Normal":
+										{
+											"title": "Vector2D",
+											"description": "Edge normal faces out",
+											"default":
+											{
+												"X": 0,
+												"Y": 0
+											},
+											"type": "object",
+											"properties":
+											{
+												"X":
+												{
+													"type": "number",
+													"default": 0,
+													"x-ue":
+													{
+														"cppType": "double",
+														"declaredIn": "Vector2D",
+														"editable": true,
+														"scriptAccess": "read-write",
+														"meta":
+														{
+															"Category": "Vector2D"
+														}
+													}
+												},
+												"Y":
+												{
+													"type": "number",
+													"default": 0,
+													"x-ue":
+													{
+														"cppType": "double",
+														"declaredIn": "Vector2D",
+														"editable": true,
+														"scriptAccess": "read-write",
+														"meta":
+														{
+															"Category": "Vector2D"
+														}
+													}
+												}
+											},
+											"x-ue":
+											{
+												"cppType": "FVector2D",
+												"declaredIn": "BlendSpaceTriangleEdgeInfo",
+												"editable": false,
+												"scriptAccess": "none"
+											}
+										},
+										"NeighbourTriangleIndex":
+										{
+											"type": "integer",
+											"default": -1,
+											"x-ue":
+											{
+												"cppType": "int32",
+												"declaredIn": "BlendSpaceTriangleEdgeInfo",
+												"editable": false,
+												"scriptAccess": "none"
+											}
+										},
+										"AdjacentPerimeterTriangleIndices":
+										{
+											"type": "array",
+											"items":
+											{
+												"type": "integer"
+											},
+											"minItems": 2,
+											"maxItems": 2,
+											"description": "IF there is no neighbor, then (a) we're on the perimeter and (b) these will be the indices of\ntriangles along the perimeter (next to the start and end of this edge, respectively)",
+											"default": [
+												-1,
+												-1
+											],
+											"x-ue":
+											{
+												"cppType": "int32[2]",
+												"declaredIn": "BlendSpaceTriangleEdgeInfo",
+												"editable": false,
+												"scriptAccess": "none"
+											}
+										},
+										"AdjacentPerimeterVertexIndices":
+										{
+											"type": "array",
+											"items":
+											{
+												"type": "integer"
+											},
+											"minItems": 2,
+											"maxItems": 2,
+											"description": "The vertex index of the associated AdjacentPerimeterTriangle such that the perimeter edge is\nfrom this vertex to the next.",
+											"default": [
+												-1,
+												-1
+											],
+											"x-ue":
+											{
+												"cppType": "int32[2]",
+												"declaredIn": "BlendSpaceTriangleEdgeInfo",
+												"editable": false,
+												"scriptAccess": "none"
+											}
+										}
+									}
+								},
+								"minItems": 3,
+								"maxItems": 3,
+								"description": "Info for the edge starting at the vertex index and going (anti-clockwise) to the next vertex",
+								"default": [
+									{
+										"Normal":
+										{
+											"X": 0,
+											"Y": 0
+										},
+										"NeighbourTriangleIndex": -1,
+										"AdjacentPerimeterTriangleIndices": [
+											-1,
+											-1
+										],
+										"AdjacentPerimeterVertexIndices": [
+											-1,
+											-1
+										]
+									},
+									{
+										"Normal":
+										{
+											"X": 0,
+											"Y": 0
+										},
+										"NeighbourTriangleIndex": -1,
+										"AdjacentPerimeterTriangleIndices": [
+											-1,
+											-1
+										],
+										"AdjacentPerimeterVertexIndices": [
+											-1,
+											-1
+										]
+									},
+									{
+										"Normal":
+										{
+											"X": 0,
+											"Y": 0
+										},
+										"NeighbourTriangleIndex": -1,
+										"AdjacentPerimeterTriangleIndices": [
+											-1,
+											-1
+										],
+										"AdjacentPerimeterVertexIndices": [
+											-1,
+											-1
+										]
+									}
+								],
+								"x-ue":
+								{
+									"cppType": "FBlendSpaceTriangleEdgeInfo[3]",
+									"declaredIn": "BlendSpaceTriangle",
+									"editable": true,
+									"scriptAccess": "read-write",
+									"meta":
+									{
+										"Category": "EditorElement"
+									}
+								}
+							}
+						}
+					},
+					"default": [],
+					"x-ue":
+					{
+						"cppType": "TArray<FBlendSpaceTriangle>",
+						"declaredIn": "BlendSpaceData",
+						"editable": false,
+						"scriptAccess": "none"
+					}
+				}
+			},
+			"default":
+			{
+				"Segments": [],
+				"Triangles": []
+			},
+			"x-ue":
+			{
+				"cppType": "FBlendSpaceData",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"BlendParameters":
+		{
+			"type": "array",
+			"items":
+			{
+				"title": "BlendParameter",
+				"type": "object",
+				"properties":
+				{
+					"DisplayName":
+					{
+						"type": "string",
+						"default": "None",
+						"x-ue":
+						{
+							"cppType": "FString",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Name"
+							}
+						}
+					},
+					"Min":
+					{
+						"type": "number",
+						"description": "Minimum value for this axis range.",
+						"default": 0,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Minimum Axis Value",
+								"NoResetToDefault": true
+							}
+						}
+					},
+					"Max":
+					{
+						"type": "number",
+						"description": "Maximum value for this axis range.",
+						"default": 100,
+						"x-ue":
+						{
+							"cppType": "float",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Maximum Axis Value",
+								"NoResetToDefault": true
+							}
+						}
+					},
+					"GridNum":
+					{
+						"type": "integer",
+						"description": "The number of grid divisions along this axis.",
+						"minimum": 1,
+						"maximum": 1024,
+						"default": 4,
+						"x-ue":
+						{
+							"cppType": "int32",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Grid Divisions",
+								"UIMin": "1",
+								"UIMax": "64"
+							}
+						}
+					},
+					"bSnapToGrid":
+					{
+						"type": "boolean",
+						"description": "If true then samples will always be snapped to the grid on this axis when added, moved, or the axes are changed.",
+						"default": false,
+						"x-ue":
+						{
+							"cppType": "bool",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Snap to Grid"
+							}
+						}
+					},
+					"bWrapInput":
+					{
+						"type": "boolean",
+						"description": "If true then the input can go outside the min/max range and the blend space is treated as being cyclic on this axis. If false then input parameters are clamped to the min/max values on this axis.",
+						"default": false,
+						"x-ue":
+						{
+							"cppType": "bool",
+							"declaredIn": "BlendParameter",
+							"editable": true,
+							"scriptAccess": "read-write",
+							"meta":
+							{
+								"Category": "BlendParameter",
+								"DisplayName": "Wrap Input"
+							}
+						}
+					}
+				}
+			},
+			"minItems": 3,
+			"maxItems": 3,
+			"description": "Blend Parameters for each axis. *",
+			"default": [
+				{
+					"DisplayName": "None",
+					"Min": 0,
+					"Max": 100,
+					"GridNum": 4,
+					"bSnapToGrid": false,
+					"bWrapInput": false
+				},
+				{
+					"DisplayName": "None",
+					"Min": 0,
+					"Max": 100,
+					"GridNum": 4,
+					"bSnapToGrid": false,
+					"bWrapInput": false
+				},
+				{
+					"DisplayName": "None",
+					"Min": 0,
+					"Max": 100,
+					"GridNum": 4,
+					"bSnapToGrid": false,
+					"bWrapInput": false
+				}
+			],
+			"x-ue":
+			{
+				"cppType": "FBlendParameter[3]",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "BlendParametersTest"
+				}
+			}
+		},
+		"AxisToScaleAnimation":
+		{
+			"type": "string",
+			"title": "EBlendSpaceAxis",
+			"enum": [
+				"BSA_None",
+				"BSA_X",
+				"BSA_Y"
+			],
+			"description": "The axis along which the animation playback speed is scaled to match the input.\nWith input smoothing on that axis the speed is scaled by the ratio of the raw to the filtered input, so the pose picked for the lagging filtered value plays at the real speed.\nOutside the range of a non-wrapping axis the speed is scaled by the ratio of the input to its clamped value, which extrapolates the blend space past its edge animation. Value display names: BSA_None = \"None\", BSA_X = \"Horizontal (X) Axis\", BSA_Y = \"Vertical (Y) Axis\".",
+			"default": "BSA_None",
+			"x-ue":
+			{
+				"cppType": "TEnumAsByte<EBlendSpaceAxis>",
+				"declaredIn": "BlendSpace",
+				"editable": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "InputInterpolation"
+				}
+			}
+		},
+		"DimensionIndices":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "integer"
+			},
+			"description": "The order in which to use the dimensions in the data - e.g. [1, 2] means a 2D blend using Y and Z",
+			"default": [
+				0,
+				1
+			],
+			"x-ue":
+			{
+				"cppType": "TArray<int32>",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"scriptAccess": "none"
+			}
+		},
+		"Controller":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "Object",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UObject>",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"editorOnly": true,
+				"transient": true,
+				"objectClass": "/Script/CoreUObject.Object",
+				"scriptAccess": "none"
+			}
+		},
+		"OnModifiedDynamic":
+		{
+			"default": "()",
+			"x-ue":
+			{
+				"cppType": "FOnBlendSpaceModifiedDynamic",
+				"declaredIn": "BlendSpace",
+				"editable": false,
+				"editorOnly": true,
+				"transient": true,
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Blend Space"
+				}
+			}
+		},
+		"Skeleton":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "Skeleton",
+			"description": "Pointer to the Skeleton this asset can be played on .",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<USkeleton>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.Skeleton",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"MetaData":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AnimMetaData"
+			},
+			"description": "Meta data that can be saved with the asset\n\nYou can query by GetMetaData function",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAnimMetaData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"objectClass": "/Script/Engine.AnimMetaData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "MetaData"
+				}
+			}
+		},
+		"ParentAsset":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "AnimationAsset",
+			"description": "Parent Asset, if set, you won't be able to edit any data in here but just mapping table\n\nDuring cooking, this data will be used to bake out to normal asset",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAnimationAsset>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.AnimationAsset",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"ChildrenAssets":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": [
+					"string",
+					"null"
+				],
+				"title": "AnimationAsset"
+			},
+			"description": "note this is transient as they're added as they're loaded",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAnimationAsset> >",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"editorOnly": true,
+				"transient": true,
+				"objectClass": "/Script/Engine.AnimationAsset",
+				"scriptAccess": "none"
+			}
+		},
+		"AssetMappingTable":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "AssetMappingTable",
+			"description": "Asset mapping table when ParentAsset is set",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAssetMappingTable>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AssetMappingTable",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"AssetUserData":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AssetUserData"
+			},
+			"description": "Array of user data stored with the asset",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAssetUserData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"objectClass": "/Script/Engine.AssetUserData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"AssetUserDataEditorOnly":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AssetUserData"
+			},
+			"description": "Array of user data stored with the asset, stripped from cooked packages",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAssetUserData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AssetUserData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"ThumbnailInfo":
+		{
+			"type": "object",
+			"title": "ThumbnailInfo",
+			"description": "Information for thumbnail rendering",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UThumbnailInfo>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"instanced": true,
+				"objectClass": "/Script/Engine.ThumbnailInfo",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Thumbnail"
+				}
+			}
+		},
+		"PreviewPoseAsset":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "PoseAsset",
+			"description": "The default skeletal mesh to use when previewing this asset - this only applies when you open Persona using this asset// @todo: note that this doesn't retarget right now",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UPoseAsset>",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.PoseAsset",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"PreviewSkeletalMesh":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "SkeletalMesh",
+			"description": "The default skeletal mesh to use when previewing this asset - this only applies when you open Persona using this asset",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TSoftObjectPtr<USkeletalMesh>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"editorOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.SkeletalMesh",
+				"scriptAccess": "none"
+			}
+		}
+	},
+	"x-ue":
+	{
+		"class": "/Script/Engine.BlendSpace",
+		"appliesToSubclasses": true,
+		"subclasses": [
+			"/Script/Engine.AimOffsetBlendSpace",
+			"/Script/Engine.BlendSpace1D",
+			"/Script/Engine.AimOffsetBlendSpace1D"
+		],
+		"hierarchy":
+		{
+			"/Script/Engine.AimOffsetBlendSpace": "/Script/Engine.BlendSpace",
+			"/Script/Engine.BlendSpace1D": "/Script/Engine.BlendSpace",
+			"/Script/Engine.AimOffsetBlendSpace1D": "/Script/Engine.BlendSpace1D"
+		},
+		"functions":
+		{
+			"CanRebuildRuntimeData":
+			{
+				"signature": "bool CanRebuildRuntimeData()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"ContainsRotationOffsetMeshSpaceSamples":
+			{
+				"signature": "bool ContainsRotationOffsetMeshSpaceSamples()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetAxisParameter":
+			{
+				"signature": "FBlendParameter GetAxisParameter(int32 AxisIndex)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetCachedAnimLength":
+			{
+				"signature": "float GetCachedAnimLength()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetClampedAndWrappedBlendInput":
+			{
+				"signature": "FVector GetClampedAndWrappedBlendInput(const FVector& BlendInput)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetDimensionIndices":
+			{
+				"signature": "TArray<int32> GetDimensionIndices()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetNumGridSamples":
+			{
+				"signature": "int32 GetNumGridSamples()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetNumSamples":
+			{
+				"signature": "int32 GetNumSamples()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetRuntimeDataSampleIndices":
+			{
+				"signature": "TArray<int32> GetRuntimeDataSampleIndices()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetSample":
+			{
+				"signature": "bool GetSample(int32 SampleIndex, FBlendSample& OutSample)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetSampleIndexWithMarkers":
+			{
+				"signature": "int32 GetSampleIndexWithMarkers()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetSampleWeightsAtPosition":
+			{
+				"signature": "TArray<FWeightedBlendSample> GetSampleWeightsAtPosition(const FVector& BlendInput)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"IsAnimationCompatible":
+			{
+				"signature": "bool IsAnimationCompatible(const UAnimSequence* AnimationSequence)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"IsModifiedBracketOpen":
+			{
+				"signature": "bool IsModifiedBracketOpen()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"IsRuntimeDataValidForSampleCount":
+			{
+				"signature": "bool IsRuntimeDataValidForSampleCount()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"IsSampleValid":
+			{
+				"signature": "bool IsSampleValid(int32 SampleIndex)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"IsValidBlendSampleIndex":
+			{
+				"signature": "bool IsValidBlendSampleIndex(const int32 SampleIndex)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			}
+		}
+	}
+}

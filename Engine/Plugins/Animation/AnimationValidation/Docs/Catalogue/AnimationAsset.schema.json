@@ -1,0 +1,300 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"$id": "urn:unreal:animation-validation:AnimationAsset",
+	"type": "object",
+	"title": "AnimationAsset",
+	"description": "Animation Asset",
+	"properties":
+	{
+		"Skeleton":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "Skeleton",
+			"description": "Pointer to the Skeleton this asset can be played on .",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<USkeleton>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.Skeleton",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"MetaData":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AnimMetaData"
+			},
+			"description": "Meta data that can be saved with the asset\n\nYou can query by GetMetaData function",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAnimMetaData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"objectClass": "/Script/Engine.AnimMetaData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "MetaData"
+				}
+			}
+		},
+		"ParentAsset":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "AnimationAsset",
+			"description": "Parent Asset, if set, you won't be able to edit any data in here but just mapping table\n\nDuring cooking, this data will be used to bake out to normal asset",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAnimationAsset>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.AnimationAsset",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"ChildrenAssets":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": [
+					"string",
+					"null"
+				],
+				"title": "AnimationAsset"
+			},
+			"description": "note this is transient as they're added as they're loaded",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAnimationAsset> >",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"editorOnly": true,
+				"transient": true,
+				"objectClass": "/Script/Engine.AnimationAsset",
+				"scriptAccess": "none"
+			}
+		},
+		"AssetMappingTable":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "AssetMappingTable",
+			"description": "Asset mapping table when ParentAsset is set",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UAssetMappingTable>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AssetMappingTable",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"AssetUserData":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AssetUserData"
+			},
+			"description": "Array of user data stored with the asset",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAssetUserData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"objectClass": "/Script/Engine.AssetUserData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"AssetUserDataEditorOnly":
+		{
+			"type": "array",
+			"items":
+			{
+				"type": "object",
+				"title": "AssetUserData"
+			},
+			"description": "Array of user data stored with the asset, stripped from cooked packages",
+			"default": [],
+			"x-ue":
+			{
+				"cppType": "TArray<TObjectPtr<UAssetUserData> >",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.AssetUserData",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"ThumbnailInfo":
+		{
+			"type": "object",
+			"title": "ThumbnailInfo",
+			"description": "Information for thumbnail rendering",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UThumbnailInfo>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"visibleOnly": true,
+				"editorOnly": true,
+				"instanced": true,
+				"objectClass": "/Script/Engine.ThumbnailInfo",
+				"scriptAccess": "read-only",
+				"meta":
+				{
+					"Category": "Thumbnail"
+				}
+			}
+		},
+		"PreviewPoseAsset":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "PoseAsset",
+			"description": "The default skeletal mesh to use when previewing this asset - this only applies when you open Persona using this asset// @todo: note that this doesn't retarget right now",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TObjectPtr<UPoseAsset>",
+				"declaredIn": "AnimationAsset",
+				"editable": true,
+				"editorOnly": true,
+				"objectClass": "/Script/Engine.PoseAsset",
+				"scriptAccess": "read-write",
+				"meta":
+				{
+					"Category": "Animation"
+				}
+			}
+		},
+		"PreviewSkeletalMesh":
+		{
+			"type": [
+				"string",
+				"null"
+			],
+			"title": "SkeletalMesh",
+			"description": "The default skeletal mesh to use when previewing this asset - this only applies when you open Persona using this asset",
+			"default": null,
+			"x-ue":
+			{
+				"cppType": "TSoftObjectPtr<USkeletalMesh>",
+				"declaredIn": "AnimationAsset",
+				"editable": false,
+				"editorOnly": true,
+				"assetRegistrySearchable": true,
+				"objectClass": "/Script/Engine.SkeletalMesh",
+				"scriptAccess": "none"
+			}
+		}
+	},
+	"x-ue":
+	{
+		"class": "/Script/Engine.AnimationAsset",
+		"appliesToSubclasses": true,
+		"subclasses": [
+			"/Script/Engine.AnimBank",
+			"/Script/Engine.BlendSpace",
+			"/Script/Engine.PoseAsset",
+			"/Script/Engine.AimOffsetBlendSpace",
+			"/Script/Engine.AnimSequence",
+			"/Script/Engine.AnimStreamable",
+			"/Script/Engine.BlendSpace1D",
+			"/Script/Engine.AimOffsetBlendSpace1D",
+			"/Script/Engine.AnimComposite",
+			"/Script/Engine.AnimMontage"
+		],
+		"hierarchy":
+		{
+			"/Script/Engine.AnimBank": "/Script/Engine.AnimationAsset",
+			"/Script/Engine.BlendSpace": "/Script/Engine.AnimationAsset",
+			"/Script/Engine.PoseAsset": "/Script/Engine.AnimationAsset",
+			"/Script/Engine.AimOffsetBlendSpace": "/Script/Engine.BlendSpace",
+			"/Script/Engine.AnimSequence": "/Script/Engine.AnimSequenceBase",
+			"/Script/Engine.AnimStreamable": "/Script/Engine.AnimSequenceBase",
+			"/Script/Engine.BlendSpace1D": "/Script/Engine.BlendSpace",
+			"/Script/Engine.AimOffsetBlendSpace1D": "/Script/Engine.BlendSpace1D",
+			"/Script/Engine.AnimComposite": "/Script/Engine.AnimCompositeBase",
+			"/Script/Engine.AnimMontage": "/Script/Engine.AnimCompositeBase"
+		},
+		"functions":
+		{
+			"FindMetaDataByClass":
+			{
+				"signature": "UAnimMetaData* FindMetaDataByClass(const TSubclassOf<UAnimMetaData> MetaDataClass)",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"GetPlayLength":
+			{
+				"signature": "float GetPlayLength()",
+				"flags": [
+					"BlueprintCallable",
+					"BlueprintPure",
+					"Const"
+				]
+			},
+			"SetPreviewSkeletalMesh":
+			{
+				"signature": "void SetPreviewSkeletalMesh(USkeletalMesh* PreviewMesh)",
+				"flags": [
+					"BlueprintCallable"
+				]
+			}
+		}
+	}
+}

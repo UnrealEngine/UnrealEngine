@@ -1,0 +1,228 @@
+{
+	"$schema": "./catalogue.schema.json",
+	"assetClass": "/Script/Engine.AnimationAsset",
+	"bAppliesToSubclasses": true,
+	"notes": [
+		"Hierarchy: this is the root catalogue of the animation asset classes. A rule applies to every concrete class unless its notApplicableTo excludes a class, citing the code that makes it moot (the anim bank for the skeleton rows). An asset family with rules of its own gets a child catalogue naming this one as parentCatalogue (BlendSpace)."
+	],
+	"rules": [
+		{
+			"id": "ANIMATIONASSET-0001",
+			"severity": "Error",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.AnimBank",
+					"reason": "An anim bank samples its sequences against the reference skeleton of its skinned asset, not against its own skeleton",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AnimBank.cpp FAnimBankBuildAsyncCacheTask::BuildData"
+				}
+			],
+			"title": "Skeleton is set",
+			"description": "The asset needs a skeleton. Every player of an animation asset checks the skeleton before it ticks or evaluates the asset: sequence, blend space and pose players output the reference pose or skip the asset, and Montage_Play and dynamic slot montages do not play. Set the skeleton the asset's animation was made for.",
+			"rule": "Skeleton is not null",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimNode_SequencePlayer.cpp FAnimNode_SequencePlayerBase::UpdateAssetPlayer",
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimNode_SequencePlayer.cpp FAnimNode_SequencePlayerBase::Evaluate_AnyThread",
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimInstance.cpp UAnimInstance::Montage_PlayInternal",
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimInstance.cpp UAnimInstance::PlaySlotAnimationAsDynamicMontage_WithBlendSettings",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_BlendSpacePlayer.cpp FAnimNode_BlendSpacePlayerBase::UpdateInternal",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_BlendSpacePlayer.cpp FAnimNode_BlendSpacePlayerBase::Evaluate_AnyThread",
+				"Engine/Plugins/Experimental/UAF/UAFAnimGraph/Source/UAFAnimGraph/Private/Traits/BlendSpacePlayer.cpp PreUpdate",
+				"Engine/Source/Editor/AnimGraph/Private/AnimGraphNode_AssetPlayerBase.cpp UAnimGraphNode_AssetPlayerBase::ValidateAnimNodeDuringCompilationHelper",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_PoseBlendNode.cpp FAnimNode_PoseBlendNode::Evaluate_AnyThread",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_PoseByName.cpp FAnimNode_PoseByName::Evaluate_AnyThread",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_PoseDriver.cpp FAnimNode_PoseDriver::Evaluate_AnyThread"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0002",
+			"severity": "Error",
+			"title": "Parent asset has a mapping table",
+			"description": "A child asset keeps the parent's animations in a mapping table. Setting a parent always creates the table, and the load-time refresh uses it without a null check, so a parent without a table (a scripted or legacy write) crashes the editor when it loads the asset; nothing changes at runtime. Set the parent asset again through the editor, which creates the table.",
+			"rule": "When ParentAsset is set, AssetMappingTable is set",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::UpdateParentAsset",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::SetParentAsset",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::PostLoad"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0003",
+			"severity": "Info",
+			"title": "No empty metadata entries",
+			"description": "An empty entry in the metadata list holds no metadata: the metadata lookup and the data validation skip it, and nothing changes at runtime. Remove the empty entries.",
+			"rule": "MetaData has no null entries",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::FindMetaDataByClass",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::IsDataValid"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0004",
+			"severity": "Info",
+			"title": "No empty asset user data entries",
+			"description": "An empty entry in the asset user data lists holds no data: the user data lookups, the change forwarding and the data validation skip it, and nothing changes at runtime. Remove the empty entries.",
+			"rule": "AssetUserData and AssetUserDataEditorOnly have no null entries",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::GetAssetUserDataOfClass",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::PostEditChangeProperty",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::IsDataValid"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0005",
+			"severity": "Warning",
+			"title": "One asset user data object per class",
+			"description": "The asset keeps one user data object of each class: AddAssetUserData removes the object of the same class before it adds the new one, and GetAssetUserDataOfClass returns the first match. Only a direct array write stores two, and every lookup by class then ignores the settings of the second object. Merge or remove the duplicate.",
+			"rule": "AssetUserData and AssetUserDataEditorOnly together hold at most one object of each class",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::AddAssetUserData",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::GetAssetUserDataOfClass"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0101",
+			"severity": "Info",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.AnimSequenceBase",
+					"reason": "The sequence-base refresh casts the parent to its own class, so a parent of another class crashes the editor there; the sequence-base catalogue reports it as an Error",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AnimSequenceBase.cpp UAnimSequenceBase::RefreshParentAssetData"
+				}
+			],
+			"edge": "EDGE-ANIMATIONASSET-PARENTASSET",
+			"title": "Parent asset of the same class",
+			"description": "A child asset copies its parent's metadata and preview settings, which is meant for a parent of the same class. SetParentAsset and the load-time parent check compare StaticClass on each side, which is the same function, so they never refuse another class; the child then copies settings from an unrelated asset (editor-only data, nothing changes at runtime). Use a parent of the same class.",
+			"rule": "ParentAsset is of the asset's class",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::ValidateParentAsset",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::SetParentAsset",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::RefreshParentAssetData"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0102",
+			"severity": "Info",
+			"edge": "EDGE-ANIMATIONASSET-PARENTASSET",
+			"title": "Parent asset on the same skeleton",
+			"description": "A child asset must use its parent's skeleton. SetParentAsset accepts only a parent on the same skeleton, and the load-time parent check removes a parent on another skeleton and logs a warning, so the child loses its parent link on the next load (editor-only data, nothing changes at runtime). Move the child to the parent's skeleton or clear the parent.",
+			"rule": "ParentAsset's skeleton is the asset's skeleton",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::ValidateParentAsset",
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::SetParentAsset"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0103",
+			"severity": "Info",
+			"edge": "EDGE-ANIMATIONASSET-PARENTASSET",
+			"title": "Parent asset is not itself a child",
+			"description": "Child assets form one level: the parent of a child must not have a parent of its own. SetParentAsset refuses such a parent, so only a scripted or legacy write stores a chain, which copies settings from an asset that itself copies them (editor-only data, nothing changes at runtime). Use the top-level parent instead.",
+			"rule": "ParentAsset has no ParentAsset of its own",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::SetParentAsset"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0104",
+			"severity": "Info",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.AnimBank",
+					"reason": "An anim bank works on its skinned asset's reference skeleton; its own skeleton is not required, so there is nothing to compare the preview mesh with",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AnimBank.cpp FAnimBankBuildAsyncCacheTask::BuildData"
+				}
+			],
+			"edge": "EDGE-ANIMATIONASSET-PREVIEWSKELETALMESH",
+			"title": "Preview mesh skeleton compatible",
+			"description": "The preview mesh shows the asset in its editor. The editor clears a preview mesh whose skeleton does not fit the asset's when it asks for it, so the editor opens with no preview mesh; editor-only data, nothing changes at runtime. Pick a preview mesh of a compatible skeleton.",
+			"rule": "PreviewSkeletalMesh has a skeleton that is compatible with the asset's skeleton by the editor's test (USkeleton::IsCompatibleForEditor, as GetPreviewMesh checks it)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/AnimationAsset.cpp UAnimationAsset::GetPreviewMesh",
+				"Engine/Source/Runtime/Engine/Private/Animation/Skeleton.cpp USkeleton::IsCompatibleForEditor"
+			]
+		},
+		{
+			"id": "ANIMATIONASSET-0105",
+			"severity": "Info",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.AnimBank",
+					"reason": "An anim bank works on its skinned asset's reference skeleton; its own skeleton is not required, so there is nothing to compare the preview pose asset with",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AnimBank.cpp FAnimBankBuildAsyncCacheTask::BuildData"
+				}
+			],
+			"edge": "EDGE-ANIMATIONASSET-PREVIEWPOSEASSET",
+			"title": "Preview pose asset skeleton compatible",
+			"description": "The preview pose asset adds its poses on top of the asset in the editor preview. The details picker offers only pose assets of a compatible skeleton; an incompatible one gives a wrong editor preview and changes nothing at runtime. Pick a pose asset of a compatible skeleton.",
+			"rule": "PreviewPoseAsset has a skeleton that is compatible with the asset's skeleton by the editor's test (USkeleton::IsCompatibleForEditor, as the details picker filters it)",
+			"sources": [
+				"Engine/Source/Editor/DetailCustomizations/Private/AnimationAssetDetail.cpp FAnimationAssetDetails::ShouldFilterAsset",
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimSingleNodeInstanceProxy.cpp FAnimNode_SingleNode::Evaluate_AnyThread",
+				"Engine/Source/Runtime/Engine/Private/Animation/Skeleton.cpp USkeleton::IsCompatibleForEditor"
+			]
+		}
+	],
+	"edges": [
+		{
+			"id": "EDGE-ANIMATIONASSET-SKELETON",
+			"path": "Skeleton",
+			"targetClass": "/Script/Engine.Skeleton",
+			"minCount": 0,
+			"cardinality": "zero or one; one where ANIMATIONASSET-0001 applies",
+			"bEditorOnly": false,
+			"rules": [
+				"ANIMATIONASSET-0001",
+				"ANIMATIONASSET-0102",
+				"ANIMATIONASSET-0104",
+				"ANIMATIONASSET-0105"
+			]
+		},
+		{
+			"id": "EDGE-ANIMATIONASSET-PREVIEWSKELETALMESH",
+			"path": "PreviewSkeletalMesh",
+			"targetClass": "/Script/Engine.SkeletalMesh",
+			"minCount": 0,
+			"cardinality": "optional",
+			"bEditorOnly": true,
+			"rules": [
+				"ANIMATIONASSET-0104"
+			]
+		},
+		{
+			"id": "EDGE-ANIMATIONASSET-PREVIEWPOSEASSET",
+			"path": "PreviewPoseAsset",
+			"targetClass": "/Script/Engine.PoseAsset",
+			"minCount": 0,
+			"cardinality": "optional",
+			"bEditorOnly": true,
+			"rules": [
+				"ANIMATIONASSET-0105"
+			]
+		},
+		{
+			"id": "EDGE-ANIMATIONASSET-PARENTASSET",
+			"path": "ParentAsset",
+			"targetClass": "/Script/Engine.AnimationAsset",
+			"minCount": 0,
+			"cardinality": "optional",
+			"bEditorOnly": true,
+			"rules": [
+				"ANIMATIONASSET-0002",
+				"ANIMATIONASSET-0101",
+				"ANIMATIONASSET-0102",
+				"ANIMATIONASSET-0103"
+			]
+		},
+		{
+			"id": "EDGE-ANIMATIONASSET-ASSETMAPPINGTABLE",
+			"path": "AssetMappingTable",
+			"targetClass": "/Script/Engine.AssetMappingTable",
+			"minCount": 0,
+			"cardinality": "optional",
+			"bEditorOnly": true,
+			"rules": [
+				"ANIMATIONASSET-0002"
+			]
+		}
+	]
+}

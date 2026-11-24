@@ -1,0 +1,21 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "AnimationValidator_BlendSpace1D.h"
+
+#include "AnimationValidator_AimOffsetBlendSpace1D.generated.h"
+
+#define UE_API ANIMATIONVALIDATION_API
+
+/** The BlendSpace1D validator for UAimOffsetBlendSpace1D assets */
+UCLASS(MinimalAPI)
+class UAnimationValidator_AimOffsetBlendSpace1D : public UAnimationValidator_BlendSpace1D
+{
+	GENERATED_BODY()
+
+protected:
+	UE_API virtual const UClass* GetValidatedClass() const override;
+};
+
+#undef UE_API

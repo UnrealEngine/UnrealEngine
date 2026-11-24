@@ -18,7 +18,7 @@ class UClass;
  * What a broken rule does to the runtime, in the engine's own message severities. Error fails the asset and blocks a
  * submit, Warning is reported and lets the submit through, Info is shown and never blocks.
  */
-UENUM()
+UENUM(BlueprintType)
 enum class EAnimationValidationRuleSeverity : uint8
 {
 	// The setup is invalid or incomplete and breaks runtime behaviour: crash, assert, ensure, no output or a provably wrong output
@@ -30,25 +30,35 @@ enum class EAnimationValidationRuleSeverity : uint8
 };
 
 /** A class an inherited rule does not hold for. The catalogue file also records why and which override makes it moot; the compiled catalogue carries the class only. */
+USTRUCT(BlueprintType)
 struct FAnimationValidationRuleExclusion
 {
+	GENERATED_BODY()
+
 	// Class path, e.g. /Script/<Module>.<AssetSubType>; the exclusion covers its subclasses too
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Validation")
 	FString AssetClass;
 };
 
-/**
- * One integrity rule of an animation asset type as the engine knows it: the stable id a validator reports, the severity
- * it reports at, and the classes it holds for. The catalogue file carries more for people (title, description,
- * rationale, sources), which the generator leaves out.
- */
+/** Integrity rule of an animation asset type as the engine knows it: the stable id a validator reports, the severity it reports at, and the classes it holds for. */
+USTRUCT(BlueprintType)
 struct FAnimationValidationRuleEntry
 {
+	GENERATED_BODY()
+
 	// Stable id, <TYPE>-nnnn
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Validation")
 	FString Id;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Validation")
 	EAnimationValidationRuleSeverity Severity = EAnimationValidationRuleSeverity::Error;
+
 	// Class paths the rule applies to, each with its subclasses; empty means the catalogue's class and every subclass
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Validation")
 	TArray<FString> AppliesTo;
+
 	// Classes the rule does not hold for
+	UPROPERTY(BlueprintReadOnly, Category = "Animation Validation")
 	TArray<FAnimationValidationRuleExclusion> NotApplicableTo;
 };
 
@@ -90,9 +100,14 @@ namespace UE::AnimationValidation::Catalogue
 	// along the class's inheritance chain, so it loads nothing and runs when a validator's defaults are built
 	UE_API bool IsRuleApplicableTo(const FCompiledCatalogue& Catalogue, const FAnimationValidationRuleEntry& Rule, const UClass& AssetClass);
 
-	// Native, non-abstract classes derived from RootClass, the root itself included when it qualifies; parents before
-	// their children, then by path
+	// Includes the concrete root; only classes of public engine modules (not project or Engine/Restricted). Sort parents before children, then sorts by path.
 	UE_API TArray<const UClass*> FindConcreteClasses(const UClass& RootClass);
+
+	// The directory the catalogue files and their generated schemas live in (the plugin's Docs/Catalogue)
+	UE_API FString GetCatalogueDirectory();
+
+	// The JSON Schema of the catalogue's asset type as the commandlet writes it to <Name>.schema.json, generated from reflection; empty when the asset class does not resolve
+	UE_API FString GeneratePropertySchemaJson(const FCompiledCatalogue& Catalogue);
 
 	namespace Private
 	{

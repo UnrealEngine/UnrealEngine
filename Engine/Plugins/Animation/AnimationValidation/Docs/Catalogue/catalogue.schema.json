@@ -4,8 +4,14 @@
 	"type": "object",
 	"title": "AnimationValidationCatalogue",
 	"description": "The authored catalogue of one asset type: <Name>.catalogue.json under the plugin's Docs/Catalogue directory. The\nproperty surface is not authored here; the catalogue commandlet generates it from reflection next to this file.",
+	"additionalProperties": false,
 	"properties":
 	{
+		"$schema":
+		{
+			"type": "string",
+			"description": "Path to this schema, for editors"
+		},
 		"assetClass":
 		{
 			"type": "string",
@@ -76,6 +82,7 @@
 						{
 							"title": "AnimationValidationRuleExclusion",
 							"type": "object",
+							"additionalProperties": false,
 							"properties":
 							{
 								"assetClass":
@@ -133,16 +140,6 @@
 						},
 						"description": "Engine code the rule rests on, cited as path Class::Function with no line number",
 						"default": []
-					},
-					"status":
-					{
-						"type": "string",
-						"title": "EAnimationValidationRuleStatus",
-						"description": "On a pending row only: Draft or Reviewed. A catalogue row carries no status; the catalogue is the status",
-						"enum": [
-							"Draft",
-							"Reviewed"
-						]
 					}
 				}
 			},
@@ -155,6 +152,7 @@
 			{
 				"title": "AnimationValidationEdgeEntry",
 				"type": "object",
+				"additionalProperties": false,
 				"properties":
 				{
 					"id":
@@ -191,47 +189,6 @@
 						"default": false
 					},
 					"rules":
-					{
-						"type": "array",
-						"items":
-						{
-							"type": "string"
-						},
-						"default": []
-					}
-				}
-			},
-			"default": []
-		},
-		"operations":
-		{
-			"type": "array",
-			"items":
-			{
-				"title": "AnimationValidationOperationEntry",
-				"type": "object",
-				"properties":
-				{
-					"name":
-					{
-						"type": "string",
-						"default": ""
-					},
-					"source":
-					{
-						"type": "string",
-						"default": ""
-					},
-					"preconditions":
-					{
-						"type": "array",
-						"items":
-						{
-							"type": "string"
-						},
-						"default": []
-					},
-					"postconditions":
 					{
 						"type": "array",
 						"items":

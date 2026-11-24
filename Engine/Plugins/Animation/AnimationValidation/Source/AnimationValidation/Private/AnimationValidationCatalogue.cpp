@@ -2,8 +2,15 @@
 
 #include "AnimationValidationCatalogue.h"
 
+#include "Interfaces/IPluginManager.h"
+#include "Interfaces/IProjectManager.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "ModuleDescriptor.h"
+#include "ProjectDescriptor.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectIterator.h"
 
@@ -68,6 +75,28 @@ namespace UE::AnimationValidation::Catalogue
 		return Depth;
 	}
 
+	// Whether the class's module ships with the public engine, so the catalogues and schemas describe the same classes
+	// whatever project or restricted plugins are loaded
+	static bool IsPublicEngineClass(const UClass& Class)
+	{
+		const FName ModuleName(FPackageName::GetShortName(Class.GetOutermost()->GetFName()));
+		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().GetModuleOwnerPlugin(ModuleName))
+		{
+			if (Plugin->GetLoadedFrom() != EPluginLoadedFrom::Engine)
+			{
+				return false;
+			}
+
+			// Relative to the engine, so the folders the workspace itself sits in do not count
+			FString PluginDir = FPaths::ConvertRelativePathToFull(Plugin->GetBaseDir());
+			FPaths::MakePathRelativeTo(PluginDir, *FPaths::ConvertRelativePathToFull(FPaths::EngineDir()));
+			return !FPaths::IsRestrictedPath(PluginDir);
+		}
+
+		const FProjectDescriptor* Project = IProjectManager::Get().GetCurrentProject();
+		return !Project || !Project->Modules.ContainsByPredicate([ModuleName](const FModuleDescriptor& Module) { return Module.Name == ModuleName; });
+	}
+
 	TArray<const UClass*> FindConcreteClasses(const UClass& RootClass)
 	{
 		TArray<const UClass*> Classes;
@@ -75,7 +104,8 @@ namespace UE::AnimationValidation::Catalogue
 		{
 			const UClass* Class = *ClassIt;
 			if (Class->IsChildOf(&RootClass) && Class->HasAnyClassFlags(CLASS_Native)
-				&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+				&& !Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+				&& IsPublicEngineClass(*Class))
 			{
 				Classes.Add(Class);
 			}

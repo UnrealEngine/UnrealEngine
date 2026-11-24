@@ -1,0 +1,24 @@
+{
+	"$schema": "./catalogue.schema.json",
+	"assetClass": "/Script/Engine.BlendSpace1D",
+	"bAppliesToSubclasses": true,
+	"parentCatalogue": "BlendSpace",
+	"notes": [
+		"Child of the BlendSpace catalogue: every BlendSpace rule holds here unless its applicability says otherwise. This file only adds what the one-dimensional class needs."
+	],
+	"rules": [
+		{
+			"id": "BLENDSPACE1D-0001",
+			"severity": "Info",
+			"title": "Two-dimensional controls stay at their defaults on a 1D blend space",
+			"description": "A 1D blend space scales animation speed with its own Scale Animation switch (UBlendSpace1D::GetAxisToScale reads bScaleAnimation and never AxisToScaleAnimation) and never triangulates (ResampleData1D builds line segments), so the inherited two-dimensional controls (the axis to scale, the preferred triangulation direction) are hidden in the editor and ignored at runtime; a value a script sets there does nothing and misleads the next reader about which control scales the animation. Leave them at their defaults and use Scale Animation.",
+			"rule": "AxisToScaleAnimation == BSA_None and PreferredTriangulationDirection at its class default",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace1D.cpp UBlendSpace1D::GetAxisToScale",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ResampleData1D",
+				"Engine/Source/Editor/Persona/Private/Customization/BlendSpaceDetails.cpp FBlendSpaceDetails::CustomizeDetails"
+			]
+		}
+	],
+	"edges": []
+}

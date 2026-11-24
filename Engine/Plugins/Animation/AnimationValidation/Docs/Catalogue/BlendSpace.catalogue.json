@@ -1,0 +1,668 @@
+{
+	"$schema": "./catalogue.schema.json",
+	"assetClass": "/Script/Engine.BlendSpace",
+	"bAppliesToSubclasses": true,
+	"parentCatalogue": "AnimationAsset",
+	"notes": [
+		"Hierarchy: this is the family catalogue of the blend spaces (BlendSpace, BlendSpace1D, AimOffsetBlendSpace, AimOffsetBlendSpace1D), a child of the AnimationAsset catalogue, whose rules hold here as well. A rule applies to every concrete class unless its appliesTo narrows it (0010: the two aim-offset classes) or its notApplicableTo excludes a class, citing the override that makes it moot (0013 on the aim-offset classes). Subclasses that need rules of their own get a child catalogue naming this one as parentCatalogue (BlendSpace1D)."
+	],
+	"rules": [
+		{
+			"id": "BLENDSPACE-0001",
+			"severity": "Info",
+			"title": "At least one sample",
+			"description": "A blend space with no samples has nothing to blend: pose evaluation resets to the reference pose and the UAF trait builds zero children. Add at least one sample animation.",
+			"rule": "SampleData.Num() >= 1",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal",
+				"Engine/Plugins/Experimental/UAF/UAFAnimGraph/Source/UAFAnimGraph/Private/Traits/BlendSpacePlayer.cpp OnBecomeRelevant"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0002",
+			"severity": "Info",
+			"title": "Sample count within the editing budget",
+			"description": "Every edit rebuilds the triangulation, the grid and the sample validation, and the cost grows about eightfold per doubling of the sample count: 200 samples take a fifth of a second per edit, 400 two seconds, 800 seventeen. Above 128 samples (a design number set by the owning team) editing slows down noticeably; the asset still works and nothing is refused. Consider splitting the blend space.",
+			"rule": "SampleData.Num() <= 128",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ResampleData",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceHelpers.cpp FDelaunayTriangleGenerator::Triangulate"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0003",
+			"severity": "Error",
+			"title": "Sample values inside the axis ranges",
+			"description": "A sample placed outside the axis ranges, or at a position that is not a finite number, is flagged invalid, excluded from the runtime data and never selected by the blend; it silently contributes nothing. The engine reports it to the LoadErrors message log on load for animated samples only, while this rule reports every sample; a NaN position compares as inside every range and is called out of bounds by name. Move it inside the range or widen the axis. Only the axes the class shows are checked.",
+			"rule": "SampleValue is finite and, on every axis the class shows (UBlendSpace::GetNumAxes), inside [BlendParameters[a].Min, BlendParameters[a].Max]",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::IsSampleWithinBounds"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0004",
+			"severity": "Error",
+			"title": "Sample values are distinct",
+			"description": "Two samples on the same point cannot both be used: ValidateSampleData_Internal silently removes the later duplicate the next time the asset loads and dirties the package. The asset auto-repairs on load, but a script must not author the state in the first place. The threshold is the engine's in every interpolation mode, since the drop on load does not depend on the mode; a pair that is distinct but shares its nearest grid point in grid mode is BLENDSPACE-0026, so a pair is reported under one of the two. Move or remove one of them.",
+			"rule": "No two samples share a value within UE_KINDA_SMALL_NUMBER per axis",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ValidateSampleData_Internal (duplicate removal)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::IsSameSamplePoint"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0005",
+			"severity": "Info",
+			"title": "Hidden axes carry no data",
+			"description": "A 1D blend space only reads its first axis and a 2D one its first two. A sample value on a hidden axis is invisible in the editor and never read: UBlendSpace::ResampleData measures the shown axes only when it derives the dimension indices, so the value cannot change how the lookup routes. It is dead data a script or a tool wrote; keep the hidden coordinates at zero so the asset says what it does. The hidden axes' own ranges have no effect on the samples: the bounds check reads the shown axes only.",
+			"rule": "1D: every SampleValue.Y == 0 and every SampleValue.Z == 0; 2D: every SampleValue.Z == 0",
+			"sources": [
+				"Engine/Source/Editor/Persona/Private/Customization/BlendSpaceDetails.cpp FBlendSpaceDetails::CustomizeDetails",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ResampleData"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0006",
+			"severity": "Info",
+			"title": "Single-frame samples keep the default rate scale",
+			"description": "A single-frame sample holds a static pose and has no playback rate: FBlendSample::GetEffectiveRateScale returns 1 for it and the details panel greys the field out. A different value is never read, misleads the next reader and comes back into effect when single-frame blending is switched off. Reset the rate scale to 1.",
+			"rule": "bUseSingleFrameForBlending implies RateScale == GetEffectiveRateScale()",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSample::GetEffectiveRateScale",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSample::RateScale (EditCondition !bUseSingleFrameForBlending)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0007",
+			"severity": "Info",
+			"title": "Samples that play keep frame index zero",
+			"description": "The frame index is read only for a single-frame sample; a sample that plays its animation ignores it, and the details panel hides it. A non-zero value is never read, misleads the next reader and picks the frame when single-frame blending is switched on. Reset the frame index to 0.",
+			"rule": "!bUseSingleFrameForBlending implies FrameIndexToSample == 0",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::TickAssetPlayer (GetTimeAtFrame(Sample.FrameIndexToSample) for single-frame samples only)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSample::FrameIndexToSample (EditCondition bUseSingleFrameForBlending)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0008",
+			"severity": "Error",
+			"title": "Every sample has an animation",
+			"description": "A sample without an animation is flagged invalid, excluded from the triangulation and evaluates to the reference pose, so the character pops near that point of the blend space; every load reports it to the LoadErrors message log as an Error. Assign an animation or remove the sample.",
+			"rule": "SampleData[i].Animation != null for every sample",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ValidateSampleData_Internal (bAnimationExists)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0009",
+			"severity": "Error",
+			"title": "Single-frame index inside the animation",
+			"description": "A single-frame sample that points past the end of its animation has no frame to hold: the index marks the sample invalid, logs a warning and reports to the LoadErrors message log on load, and the sample never contributes. An uncooked animation without a valid data model has no frame count to check against, and the engine marks the sample invalid the same way. Pick a frame inside the animation, or repair the animation.",
+			"rule": "bUseSingleFrameForBlending implies UBlendSpace::IsSingleFrameBlendingIndexInBounds: 0 <= FrameIndexToSample <= Animation.NumberOfFrames, and a valid data model wherever the animation should have one",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::IsSingleFrameBlendingIndexInBounds"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0010",
+			"severity": "Error",
+			"appliesTo": [
+				"/Script/Engine.AimOffsetBlendSpace",
+				"/Script/Engine.AimOffsetBlendSpace1D"
+			],
+			"title": "Aim offsets hold mesh-space rotation additives",
+			"description": "An aim offset is applied as a mesh-space rotation on top of a base pose: the rotation offset node accumulates the evaluated pose as a mesh-space rotation additive with no runtime guard, so any other animation type produces a garbage pose. Use mesh-space rotation additive animations only.",
+			"rule": "Every sample has AdditiveAnimType == AAT_RotationOffsetMeshSpace",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/AimOffsetBlendSpace.cpp UAimOffsetBlendSpace::IsValidAdditiveType",
+				"Engine/Source/Runtime/AnimGraphRuntime/Private/AnimNodes/AnimNode_RotationOffsetBlendSpace.cpp FAnimNode_RotationOffsetBlendSpace::Evaluate_AnyThread"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0011",
+			"severity": "Warning",
+			"title": "Numeric values inside their clamp ranges",
+			"description": "A rate scale or smoothing value outside the range the editor allows gives unexpected playback or smoothing, and a negative speed inverts the smoothing. Where the editor clamps a value it guards the details panel only, and scripted sets and ReplaceSampleAnimation bypass it; the per-bone override speed has no clamp at all. Bring the value back inside its range. A sample that never advances (a sequence without a play length, or single-frame blending) has no reader for its rate, so an out-of-clamp value there changes nothing and is left out.",
+			"rule": "SampleData[].RateScale in [0.01, 64] or exactly 0 (a held frame, BLENDSPACE-0012) for every sample that advances (its sequence has a play length and bUseSingleFrameForBlending is off); InterpolationParam[].InterpolationTime, MaxSpeed and DampingRatio >= 0; TargetWeightInterpolationSpeedPerSec >= 0; PerBoneBlendProfile.TargetWeightInterpolationSpeedPerSec >= 0 when PerBoneBlendMode == BlendProfile; ManualPerBoneOverrides[].InterpolationSpeedPerSec >= 0 when PerBoneBlendMode == ManualPerBoneOverride (the mode reads only its own speeds)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSample::RateScale (ClampMin, ClampMax)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FInterpolationParameter::InterpolationTime, MaxSpeed, DampingRatio (ClampMin)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h UBlendSpace::TargetWeightInterpolationSpeedPerSec (ClampMin)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSpaceBlendProfile::TargetWeightInterpolationSpeedPerSec (ClampMin)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FPerBoneInterpolation::InterpolationSpeedPerSec (no clamp)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0012",
+			"severity": "Info",
+			"title": "Held frames use single-frame blending",
+			"description": "A sample whose rate is exactly 0 (its own, or its sequence's) never advances and holds its first frame: a pose made from a clip. The engine handles it (UBlendSpace::GetAnimationLengthFromSampleData substitutes 1 for a zero multiplied rate and the tick advances a sample by rate times delta), so the hold is stable and NaN-free; but the panel cannot author a zero rate and the setting says nothing about the frame, so the state is intent expressed through a value the editor refuses. Zero is carved out of BLENDSPACE-0011 and BLENDSPACE-0106, whose other out-of-clamp values still change playback. Set Use Single Frame For Blending and the frame on such samples instead: a tidy-up that also lets the author choose the frame.",
+			"rule": "For every sample that advances (its sequence has a play length and bUseSingleFrameForBlending is off): RateScale != 0 and Animation.RateScale != 0",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp GetAnimationLengthFromSampleData (zero rate counts as one)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSample::bUseSingleFrameForBlending"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0013",
+			"severity": "Error",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.AimOffsetBlendSpace",
+					"reason": "The aim-offset override accepts one additive type only, so BLENDSPACE-0010 is the complete statement there; reporting both would name one defect twice.",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AimOffsetBlendSpace.cpp UAimOffsetBlendSpace::IsValidAdditiveType"
+				},
+				{
+					"assetClass": "/Script/Engine.AimOffsetBlendSpace1D",
+					"reason": "Same override as UAimOffsetBlendSpace.",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/AimOffsetBlendSpace1D.cpp UAimOffsetBlendSpace1D::IsValidAdditiveType"
+				}
+			],
+			"title": "Samples share one additive type",
+			"description": "A blend space mixes either regular animations or additives of one kind; blending additive and non-additive poses, or two additive spaces, produces a wrong pose without any error. The editor drop path rejects the mix, a scripted set does not. Use animations of the same additive type for every sample.",
+			"rule": "All sample animations have the same AdditiveAnimType; the base class accepts None, LocalSpaceBase and RotationOffsetMeshSpace (an additive's own validity is BLENDSPACE-0104)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ContainsMatchingSamples",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ValidateAnimationSequence",
+				"Engine/Source/Editor/Persona/Private/SAnimationBlendSpaceGridWidget.cpp SBlendSpaceGridWidget::ValidateAnimationSequence"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0014",
+			"severity": "Error",
+			"title": "Grid divisions are positive",
+			"description": "Each axis needs at least one grid division: the grid size divides by GridNum, so with zero, snapping, grid mapping and range expansion divide by zero. The details panel clamps the value but a scripted set does not. Set Grid Divisions to 1 or more.",
+			"rule": "BlendParameters[a].GridNum >= 1 for every axis, shown or hidden (the engine's range growth and grid build read all three)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendParameter::GridNum (ClampMin)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendParameter::GetGridSize",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ExpandRangeForSample"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0015",
+			"severity": "Error",
+			"title": "Grid divisions within the bound",
+			"description": "Each axis can have at most 1024 grid divisions (FBlendParameter::MaxGridNum). Far above it the int32 product in UBlendSpace::SnapSamplesToClosestGridPoint overflows and FBlendSpaceGrid::GenerateGridElements allocates gigabytes, so the editor runs out of memory or ends on a fatal allocation; the engine refuses to rebuild the runtime data above the bound. The bound is a design number set by the owning team: content made before runtime triangulation used a few hundred divisions to place samples accurately on the grid, so the bound sits above that and the editor slider stops at 64 (where BLENDSPACE-0016 starts reporting the cost). Only a scripted write can store such a value; the details panel clamps it. Set Grid Divisions to 1024 or fewer.",
+			"rule": "BlendParameters[a].GridNum <= FBlendParameter::MaxGridNum (1024) for every axis, shown or hidden",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendParameter::MaxGridNum (ClampMax)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp SnapSamplesToClosestGridPoint",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceHelpers.cpp FBlendSpaceGrid::GenerateGridElements",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::CanRebuildRuntimeData"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0016",
+			"severity": "Warning",
+			"title": "Grid divisions within the budget",
+			"description": "With grid interpolation, a shown axis with more than 64 grid divisions costs memory and time without a visible gain: the grid holds one element per grid point of the shown axes (about 24 bytes each, so 205 x 205 divisions are about a megabyte per asset), every resample walks all of them, and the editor draws the grid too dense to read; the asset still evaluates correctly, which keeps the row below BLENDSPACE-0015, where the engine refuses to build the grid at all. Content made before runtime triangulation raised the division count to make off-grid samples land near a grid point; with triangulation available that accuracy costs nothing, and in grid mode BLENDSPACE-0025 and BLENDSPACE-0026 name the samples that need it. The grid is built and serialized only while the blend space interpolates on it (GetNumGridSamples is zero otherwise), so with triangulation the divisions only draw the editor grid and set the snapping, and the rule does not apply. The budget of 64 is a design number set by the owning team and the editor slider's upper end. Use fewer divisions, or triangulation.",
+			"rule": "bInterpolateUsingGrid implies BlendParameters[a].GridNum <= 64 for every shown axis",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceHelpers.cpp FBlendSpaceGrid::GenerateGridElements",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendParameter::GridNum (UIMax)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0017",
+			"severity": "Error",
+			"title": "Axis range is finite",
+			"description": "An axis whose minimum or maximum is NaN or infinite, or whose width (maximum minus minimum) overflows a float, has no usable extent: every blend input normalised against it is NaN, no sample is selected, and snapping writes NaN into the sample positions. The range rule (BLENDSPACE-0018) compares Max <= Min, which is false for NaN, and an infinite bound passes it; nothing else in the engine rejects a non-finite bound. Only a scripted write can store such a value; the editor's fields refuse it. Give the axis finite bounds a finite distance apart.",
+			"rule": "isfinite(BlendParameters[a].Min) and isfinite(BlendParameters[a].Max) and isfinite(Max - Min) for every axis, shown or hidden",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ConvertBlendInputToGridSpace",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::CanRebuildRuntimeData"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0018",
+			"severity": "Error",
+			"title": "Axis maximum above minimum",
+			"description": "An axis whose maximum is not above its minimum has no extent: input normalisation divides by the range, the blend input becomes NaN and no sample is selected; nothing in the editor guards a zero or negative range. Give the axis a positive range (a range too narrow for its grid count is BLENDSPACE-0019).",
+			"rule": "BlendParameters[a].Max > BlendParameters[a].Min for every axis, shown or hidden (UBlendSpace::ExpandRangeForSample walks all three)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ConvertBlendInputToGridSpace",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetNormalizedBlendInput"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0019",
+			"severity": "Error",
+			"title": "Axis grid step is representable",
+			"description": "A range whose grid step (the width divided by Grid Divisions) is below float precision at the magnitude of its bounds never moves a bound: the grid collapses onto itself, lookups normalise against a zero cell and snapping writes one value into every sample (a width of 0.5 over 37 divisions at a magnitude of one million is the shape of the state). Its own rule rather than a clause of BLENDSPACE-0018 because it needs the grid count and lowering it is a fix; the Error member of the precision family whose Warning is BLENDSPACE-0020. Widen the range or lower the grid count so that one cell is representable.",
+			"rule": "BlendParameters[a].Min + (BlendParameters[a].Max - BlendParameters[a].Min) / BlendParameters[a].GridNum > BlendParameters[a].Min for every axis, shown or hidden",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendParameter::GetGridSize",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp SnapSamplesToClosestGridPoint, ExpandRangeForSample",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::CanRebuildRuntimeData, UBlendSpace::ResetUnusedAxes"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0020",
+			"severity": "Warning",
+			"title": "Axis range is well-conditioned",
+			"description": "A shown axis whose width is tiny compared with the magnitude of its bounds leaves too few distinct float values across the range: at one part in ten thousand about 840 inputs exist, 13 per cell at 64 divisions, so lookups quantise to a few inputs. A width below one millionth makes the squared sample distances the triangulation computes fall out of float range, and the weights become NaN. Both bounds are design numbers set by the owning team; the hard collapse, a grid step of zero at float precision, is BLENDSPACE-0019 at Error. Keep the width at least one ten-thousandth of the larger bound and at least 1e-6.",
+			"rule": "For every shown axis: (Max - Min) >= 1e-6 and (Max - Min) >= 1e-4 * max(|Min|, |Max|)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ConvertBlendInputToGridSpace",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceHelpers.cpp FDelaunayTriangleGenerator (squared distances)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0021",
+			"severity": "Error",
+			"title": "Snapped axes hold snapped samples",
+			"description": "On an axis that snaps to the grid, samples are expected on grid points. The editor snaps on edit and on load; a scripted set skips both, so an off-grid sample the snap would move is moved the next time the asset loads, which changes the blend and dirties the package. A sample the snap leaves in place (another sample is closer to that grid point, or the move would make a duplicate) stays where it is and is not reported. Snap the samples or turn snapping off.",
+			"rule": "On every axis with bSnapToGrid, every sample sits where the engine's snap puts it (UBlendSpace::GetSnappedSampleValues, the positions SnapSamplesToClosestGridPoint writes)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetSnappedSampleValues",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace1D.cpp UBlendSpace1D::GetSnappedSampleValues",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ValidateSampleData_Internal (snap on validate)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0022",
+			"severity": "Warning",
+			"title": "Animation scaling axis is smoothed or does not wrap",
+			"description": "Scaling the animation speed along an axis does two things: it compensates the lag of input smoothing on that axis, and when the input is clamped to the axis range it extrapolates by playing the edge animation faster or slower (UBlendSpace::ComputeAxisScaleFactor multiplies raw over filtered input by filtered over clamped input). On a wrapping axis the input is never clamped, so without smoothing both ratios are one and nothing is left for the setting to do; on a clamped axis it extrapolates with or without smoothing, and an axis the samples do not vary along is no exception, since the clamp branch reads the input on it regardless. A 1D blend space ignores AxisToScaleAnimation in favour of bScaleAnimation. Smooth the axis, stop wrapping it, or choose no axis.",
+			"rule": "GetAxisToScale() != BSA_None implies InterpolationParam[axis].InterpolationTime > 0 or !BlendParameters[axis].bWrapInput",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ComputeAxisScaleFactor",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace1D.cpp UBlendSpace1D::GetAxisToScale"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0023",
+			"severity": "Error",
+			"notApplicableTo": [
+				{
+					"assetClass": "/Script/Engine.BlendSpace1D",
+					"reason": "A 1D blend space has one dimension; its samples always lie on one line and the engine builds segments, not triangles.",
+					"source": "Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ResampleData1D"
+				}
+			],
+			"title": "Samples of a 2D blend space span the plane",
+			"description": "Three or more samples that all lie on one line which is not an axis cannot be triangulated: FDelaunayTriangleGenerator produces no triangle from collinear points and falls back to two-point segments between neighbours, and the lookup reads only the first of them (FBlendSpaceData::GetSamples2D), so every input blends between the first two samples in sort order and the other samples never play. Samples that share one axis value are fine, the engine drops that dimension and blends along the other. A collinear set is a transient state while the user edits, so the validator reports it and no editing path refuses it. Spread the samples across the plane or use a 1D blend space.",
+			"rule": "In a 2D blend space with three or more valid samples, when ResampleData keeps both dimensions (it drops an axis the samples do not vary along), the valid samples are not all collinear",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ResampleData2D",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceHelpers.cpp FDelaunayTriangleGenerator::Triangulate (degenerate case 3)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp FBlendSpaceData::GetSamples2D (two-point triangle)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0024",
+			"severity": "Error",
+			"title": "Grid interpolation reaches every sample",
+			"description": "With grid interpolation the lookup reads the grid elements only, and each element holds the samples that influence its grid point. A valid sample that no element weights never plays, whatever input is given (a sample between the grid points of a one-cell grid has weight zero in both elements); the rule reads the engine's own grid elements after the rebuild. Move the sample onto a grid point or refine the grid until an element reaches it.",
+			"rule": "bInterpolateUsingGrid implies every valid sample has a weight above zero in at least one grid element",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp GetRawSamplesFromBlendInput",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp FillupGridElements"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0025",
+			"severity": "Warning",
+			"title": "Samples sit on grid points in grid mode",
+			"description": "With grid interpolation each grid point holds the weights of the samples around it, so a sample between grid points peaks at the nearest grid point, away from its authored position and at less than full weight (a sample at 30 on a grid with step 25 peaks at 25 with a weight of 0.83); the Warning twin of BLENDSPACE-0024. The blend space editor puts every placement on the nearest grid point while the blend space interpolates on its grid, as an axis with Snap to Grid does, so the rule reports assets saved before that or edited through the property path. An axis every sample shares one value on is left out: the engine drops it from its dimension indices (UBlendSpace::ResampleData) and the lookup never reads it. Move the sample onto a grid point or enable snapping on the axis.",
+			"rule": "bInterpolateUsingGrid implies every valid sample's coordinate on each axis the samples vary along (the engine's dimension indices) equals Min + k * GridSize for an integer k",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp GetRawSamplesFromBlendInput"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0026",
+			"severity": "Error",
+			"title": "Grid-mode samples do not share a nearest grid point",
+			"description": "With grid interpolation the lookup reads grid points only, so a grid point is the smallest thing it can tell apart and a sample's best grid point is its nearest one. Two samples whose nearest grid point is the same on every axis cannot both own it: one takes it with full weight and the loser is squeezed between the winner and the next grid point, where its weight is set by the sample beyond, so it never plays as authored anywhere (a pair a hundredth of a step apart leaves the second sample 0.002 at its own position). Two samples closer than a step but on either side of a grid point's midline each approach their own grid point and do not compete; the shared nearest grid point is the exact condition, and it is the state snapping both samples would turn into a BLENDSPACE-0004 coincidence. The exact match stays BLENDSPACE-0004's in every mode (the engine drops it on load and the valid-sample set this rule reads leaves it out), so a pair is reported under one of the two. Move one of them onto another grid point or remove it, refine the grid so a grid point falls between them, or switch to triangulation, which reads the positions themselves.",
+			"rule": "bInterpolateUsingGrid implies no two valid samples (distinct by the engine's threshold) round to the same grid point on every shown axis",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp GetRawSamplesFromBlendInput (grid lookup)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ValidateSampleData_Internal (duplicate removal)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0027",
+			"severity": "Warning",
+			"title": "Wrapping axis closes its loop",
+			"description": "An axis with Wrap Input treats its range as cyclic: an input past the maximum comes back in at the minimum. The runtime data has no segment or triangle across the seam, so the blend does not interpolate between the two ends: inputs just below and just above the seam resolve to different animations at full weight and the pose pops. The loop closes only when samples sit at both ends and each one has a counterpart at the other end with the same animation (and the same position on the other axis); with no sample at either end the input wraps across a gap. Turn Wrap Input off unless the axis is cyclic; a cyclic axis needs the same animation at both ends of each row.",
+			"rule": "BlendParameters[a].bWrapInput on a shown axis implies valid samples sit at Min and at Max, and each has a counterpart at the other end with the same Animation, the same bMirror while MirrorDataTable is set, and the same coordinate on the other shown axis",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp GetClampedAndWrappedBlendInput",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace1DHelpers.cpp FLineElementGenerator::CalculateSegments"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0028",
+			"severity": "Warning",
+			"title": "Per-bone overrides name each bone once",
+			"description": "Two manual per-bone overrides that name the same bone give two speeds for one bone; only one of them is used and the other is dead data that misleads the next reader. BLENDSPACE-0029 reports only unknown bones, so a bone named twice passes it. Keep one override per bone.",
+			"rule": "PerBoneBlendMode == ManualPerBoneOverride implies the ManualPerBoneOverrides[].BoneReference.BoneName are pairwise distinct",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend (per-bone interpolation setup)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0029",
+			"severity": "Warning",
+			"title": "Manual per-bone overrides name skeleton bones",
+			"description": "A per-bone smoothing override on a bone the skeleton does not have does nothing for that bone: the unresolved bone reference initialises to INDEX_NONE and the override is ignored. Pick a bone from the skeleton or remove the override.",
+			"rule": "PerBoneBlendMode == ManualPerBoneOverride implies every ManualPerBoneOverrides[].BoneReference.BoneName resolves on Skeleton",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend",
+				"Engine/Source/Runtime/Engine/Public/Animation/BoneReference.h FBoneReference::Initialize"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0030",
+			"severity": "Info",
+			"title": "Per-bone settings of the unused mode stay empty",
+			"description": "Per-bone smoothing reads either the manual overrides or the blend profile, by mode, and the details panel hides the other. Overrides kept in blend profile mode, or a profile kept in manual mode, are never read, mislead the next reader and come back into effect when the mode is switched; a kept profile also still loads. Clear the settings of the mode not in use.",
+			"rule": "PerBoneBlendMode == BlendProfile implies ManualPerBoneOverrides is empty; PerBoneBlendMode == ManualPerBoneOverride implies PerBoneBlendProfile.BlendProfile == null",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h UBlendSpace::ManualPerBoneOverrides, PerBoneBlendProfile (EditCondition PerBoneBlendMode, EditConditionHides)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0031",
+			"severity": "Warning",
+			"title": "Blend profile mode has a profile",
+			"description": "Per-bone smoothing is set to use a blend profile but none is assigned, so there is nothing to expand into per-bone values and no per-bone smoothing happens. Assign a blend profile or switch the per-bone mode.",
+			"rule": "PerBoneBlendMode == BlendProfile implies PerBoneBlendProfile.BlendProfile != null",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0032",
+			"severity": "Warning",
+			"title": "Spring damper smoothing is damped",
+			"description": "Spring-damper smoothing with zero damping leaves the spring undamped: the blend input oscillates instead of settling. Give the damping ratio a positive value.",
+			"rule": "InterpolationParam[a].InterpolationType == BSIT_SpringDamper and InterpolationTime > 0 implies DampingRatio > 0",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FInterpolationParameter::DampingRatio"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0033",
+			"severity": "Info",
+			"title": "Hidden axes keep default smoothing",
+			"description": "The players build an input filter for the first two axes only (UBlendSpace::InitializeFilter's default dimension count), and the sample lookup never reads an axis the class does not show, so smoothing on a hidden axis has no effect; the details panel does not show it. Settings there mislead the next reader. Reset the hidden axes' smoothing to the class defaults.",
+			"rule": "For every axis a the class does not show: InterpolationParam[a] equals the class default of InterpolationParam[a]",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h UBlendSpace::InitializeFilter (NumDimensions = 2)",
+				"Engine/Source/Editor/Persona/Private/Customization/BlendSpaceDetails.cpp FBlendSpaceDetails::CustomizeDetails"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0034",
+			"severity": "Info",
+			"title": "Smoothing settings the type ignores stay at their defaults",
+			"description": "The input filter of a shown axis returns the raw input while the smoothing time is 0, so the smoothing type, damping ratio and max speed are not read; the damping ratio is read by spring-damper smoothing only, and the max speed by spring-damper and exponential smoothing only. The details panel greys the type and the damping ratio out to match. A non-default value in an ignored field misleads the next reader and comes back into effect when the time or the type changes. Reset the ignored fields to the class defaults.",
+			"rule": "For every shown axis a, against the class default of InterpolationParam[a]: InterpolationTime <= 0 implies InterpolationType, DampingRatio and MaxSpeed at their defaults; InterpolationType != BSIT_SpringDamper implies DampingRatio at its default; InterpolationType not in {BSIT_SpringDamper, BSIT_ExponentialDecay} implies MaxSpeed at its default",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimInterpFilter.cpp FFIRFilterTimeBased::UpdateAndGetFilteredData",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FInterpolationParameter (EditCondition on DampingRatio and InterpolationType)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0035",
+			"severity": "Warning",
+			"title": "Mesh-space blending is reachable",
+			"description": "Mesh-space blending needs per-bone blend settings and samples that are not already mesh-space rotation additives; the mesh-space path is only taken with both, so otherwise the setting does nothing. Set up per-bone blending or turn it off.",
+			"rule": "bAllowMeshSpaceBlending implies per-bone blend values exist and the samples are not mesh-space rotation additives",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal (blend selection)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0036",
+			"severity": "Warning",
+			"title": "Mirrored samples need a mirror data table",
+			"description": "A sample marked as mirrored needs a mirror data table to mirror with: the runtime mirrors only when both are set, so without a table the flag is ignored. The details panel disables the flag without a table, a scripted set does not. Assign a mirror data table or clear the flag.",
+			"rule": "Any SampleData[].bMirror implies MirrorDataTable != null",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal (Sample.bMirror && MirrorDataTable)",
+				"Engine/Source/Editor/Persona/Private/Customization/BlendSampleDetails.cpp IsMirrorDataTableValid"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0037",
+			"severity": "Info",
+			"title": "Mirror data table is used",
+			"description": "A mirror data table is assigned but no sample uses it: a dead reference that still loads and costs load time for nothing. Mark the samples to mirror or remove the table.",
+			"rule": "MirrorDataTable != null implies some SampleData[].bMirror",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0038",
+			"severity": "Warning",
+			"title": "Samples share one marker vocabulary",
+			"description": "When marker sync is allowed, every marker-bearing sample must use the same set of sync marker names; a sequence that brought another family's names (L and R next to LeftPlant and RightPlant), one misspelt marker, or a sequence that lacks a marker name the others carry can never match a pattern, so marker sync is silently disabled for the whole blend space and feet drift between the samples. The engine's verdict is one bit (no leader) and stays the gate; the name sets, read from the data, tell this row from BLENDSPACE-0039 (patterns in one vocabulary that do not close the same cycle) so that each message names its own fix. The message lists every sample's pattern. Rename the markers to one set of names, add the marker the odd sequence lacks, or use sequences from one family.",
+			"rule": "bAllowMarkerBasedSync and no marker leader (SampleIndexWithMarkers == INDEX_NONE) and the marker-bearing samples' sets of marker names differ",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ValidateSampleData_Internal (marker pattern loop)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceUtilities.cpp FSyncPattern::DoesPatternMatch"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0039",
+			"severity": "Warning",
+			"title": "Marker patterns agree when marker sync is allowed",
+			"description": "Marker-based sync needs every sample's animation to carry the same sync marker pattern; one mismatching sample disables marker sync for the whole blend space without a message and it silently falls back to time-based sync. With the same marker names, a pattern that does not close the same cycle (one marker too many or too few, markers in another order) is this row: fix the one sequence that differs. Sequences whose marker names differ are BLENDSPACE-0038; the engine's verdict (no leader) gates both rows and the name sets of the marker-bearing samples decide which fix applies. Samples whose animation carries no markers are not a mismatch: the engine skips them when it compares patterns and advances them by normalized time inside the marker-synced blend (BLENDSPACE-0041 notes that state).",
+			"rule": "bAllowMarkerBasedSync and any sample with AuthoredSyncMarkers implies all marker-bearing samples share a matching marker pattern (SampleIndexWithMarkers != INDEX_NONE); applies when the marker-bearing samples use one set of marker names (otherwise BLENDSPACE-0038)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ValidateSampleData_Internal (marker pattern loop)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpaceUtilities.cpp FSyncPattern::DoesPatternMatch"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0040",
+			"severity": "Warning",
+			"title": "Sync phase matching needs marker sync",
+			"description": "Matching sync phases only works when marker sync is possible: the flag only takes effect inside the marker sync path, so with no usable markers the setting does nothing. Add matching markers to the samples or turn the setting off.",
+			"rule": "bShouldMatchSyncPhases implies marker sync can run: bAllowMarkerBasedSync, a sample animation with sync markers, and SampleIndexWithMarkers != INDEX_NONE (the engine found a leader; a failing BLENDSPACE-0039 or -0038 leaves none)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::TickAssetPlayer"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0041",
+			"severity": "Info",
+			"title": "Every sample carries the sync markers",
+			"description": "When marker-based sync is allowed and some samples carry sync markers, a sample whose animation has none is not a mismatch: the engine skips it when it compares patterns and advances it by normalized time inside the marker-synced blend, while the others follow marker phase. An idle sample inside a walk and run blend space is the usual, intended case, so this row only notes it.",
+			"rule": "bAllowMarkerBasedSync and any valid sample with AuthoredSyncMarkers and SampleIndexWithMarkers != INDEX_NONE implies every valid sample's animation has AuthoredSyncMarkers; without a leader every sample follows normalized time (BLENDSPACE-0039, BLENDSPACE-0038)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp TickAssetPlayer (AuthoredSyncMarkers.Num() == 0 advances by normalized time)",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ValidateSampleData_Internal (pattern comparison skips marker-less samples)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0042",
+			"severity": "Warning",
+			"title": "Marker sync leader plays",
+			"description": "A single-frame sample holds one static pose, yet when it carries sync markers it leads the marker sync whenever its weight is highest. Its one frame is its whole length, so the blend's normalized time advances a full cycle per tick where a playing leader keeps it inside [0, 1], and the sync position the other group members follow is that time while the markers lie seconds away from the frame it shows. Let a playing sample carry the markers, or take them off the single-frame sample.",
+			"rule": "bAllowMarkerBasedSync and SampleIndexWithMarkers != INDEX_NONE implies no valid sample with bUseSingleFrameForBlending has an animation with AuthoredSyncMarkers",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp ResetBlendSamples, TickAssetPlayer (GetHighestWeightMarkerSyncSample)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0043",
+			"severity": "Info",
+			"title": "Notifies have a trigger mode",
+			"description": "With Notify Trigger Mode set to None the blend space fires none of its samples' notifies, so notifies authored on the sample animations never play from here. That may be intended (the notifies fire where the sequences play on their own), so this row only notes it and the author sees that nothing fires from the blend.",
+			"rule": "NotifyTriggerMode == None implies no sample animation carries notifies",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp TickAssetPlayer (notify gathering)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0101",
+			"severity": "Error",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Sample sequence loads and has a skeleton",
+			"description": "A sample animation that cannot be loaded or has no skeleton evaluates to the reference pose and pops: GetAnimationPose_Internal falls back to the reference pose without the sample's skeleton, and a reference that fails to load behaves like a null animation (BLENDSPACE-0008). Repair or replace the animation.",
+			"rule": "Every referenced SampleData[].Animation resolves to a loaded UAnimSequence whose GetSkeleton() != null",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal (Sample.Animation->GetSkeleton() != nullptr)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0102",
+			"severity": "Warning",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Sample skeletons are compatible",
+			"description": "Every sample animation should be built for this blend space's skeleton or one the skeletons declare compatible. The sample still plays: pose extraction remaps any two skeletons by bone name, and the target bones the sample's skeleton lacks keep their reference pose, so parts of the mesh can pose wrongly. The editor and the controller accept such a sample while the editor preference 'Allow incompatible skeleton selection' is on. Declare the skeletons compatible, or use animations on a compatible skeleton.",
+			"rule": "SampleData[i].Animation.Skeleton is compatible with Skeleton by the skeletons' own data: the same asset, or either skeleton lists the other in CompatibleSkeletons (USkeleton::IsCompatibleForRuntime)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/Skeleton.cpp IsCompatibleForRuntime",
+				"Engine/Source/Runtime/Engine/Private/Animation/SkeletonRemapping.cpp FSkeletonRemapping::GenerateMapping",
+				"Engine/Source/Editor/Persona/Private/SAnimationBlendSpaceGridWidget.cpp SBlendSpaceGridWidget::ValidateAnimationSequence"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0103",
+			"severity": "Info",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Sample skeletons match exactly",
+			"description": "The sample animation is on a compatible skeleton but not the blend space's own: the compatibility list or retargeting handles it, but an exact match avoids retargeting cost and surprises. Stricter than BLENDSPACE-0102 and shown for a look, not as a defect. Prefer animations on the same skeleton.",
+			"rule": "SampleData[i].Animation.Skeleton == Skeleton",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/Skeleton.cpp IsCompatibleForRuntime"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0104",
+			"severity": "Error",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Additive samples are valid additives",
+			"description": "An additive sample needs a complete base pose setup (reference pose type and sequence); without it the additive is computed against nothing and evaluates to a wrong pose. The shared additive-type rule (BLENDSPACE-0013) depends on this one. Fix the base pose settings on the animation.",
+			"rule": "Every sample sequence with AdditiveAnimType != AAT_None passes UAnimSequence::IsValidAdditive() (its RefPoseType / RefPoseSeq combination is complete)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::ContainsMatchingSamples",
+				"Engine/Source/Runtime/Engine/Private/Animation/AnimSequence.cpp IsValidAdditive"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0105",
+			"severity": "Error",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Sample sequence has a positive play length",
+			"description": "A sample animation with no play length makes marker sync divide by zero: the marker-sync tick divides the sample time by GetSamplePlayLength() without a guard, so the normalised time is NaN. Use an animation with at least one frame of length.",
+			"rule": "Every sample's FBlendSample::GetSamplePlayLength() > 0 (the sequence play length, or one frame interval for single-frame samples)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::TickAssetPlayer (LeaderSampleData.Time / LeaderSample.GetSamplePlayLength())",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::TickAssetPlayer (SampleDataItem.Time / Sample.GetSamplePlayLength())",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp FBlendSample::GetSamplePlayLength"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0106",
+			"severity": "Warning",
+			"edge": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"title": "Effective sample rate inside the clamp",
+			"description": "The blend space multiplies the sample's own rate scale by the sequence's own Rate Scale when it advances the sample. A sequence at rate 0 stands still inside the blend, a negative one runs backwards, a large one races; none of this shows in the sample's own value, which stays inside the clamp (the sample's own value is BLENDSPACE-0011's, the product with the referenced sequence's rate is this edge's). A sample that never advances reads neither rate and is left out the way BLENDSPACE-0011 leaves it out. Fix the sequence's rate or compensate on the sample.",
+			"rule": "For every sample that advances (its sequence has a play length and bUseSingleFrameForBlending is off) and whose own RateScale is inside [0.01, 64]: Animation.RateScale * RateScale is inside [0.01, 64], or Animation.RateScale is exactly 0 (a held frame, BLENDSPACE-0012)",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp TickAssetPlayer (MultipliedSampleRateScale)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0107",
+			"severity": "Warning",
+			"edge": "EDGE-BLENDSPACE-BLENDPROFILE",
+			"title": "Blend profile belongs to the skeleton",
+			"description": "A blend profile belongs to a skeleton; the bone entries of a profile from another skeleton resolve against the wrong bones and are silently dropped, so the per-bone overrides are ignored. Pick a profile from the blend space's skeleton.",
+			"rule": "PerBoneBlendProfile.BlendProfile.OwningSkeleton is compatible with Skeleton",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendProfile.h UBlendProfile::OwningSkeleton"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0108",
+			"severity": "Warning",
+			"edge": "EDGE-BLENDSPACE-BLENDPROFILE",
+			"title": "Blend profile is a blend mask",
+			"description": "Per-bone smoothing expects a blend profile in Blend Mask mode; the property's UseAsBlendMask meta limits the picker to blend masks, but a scripted set can assign a weight-blend or time-factor profile whose BlendScale semantics differ, so the smoothing times derive from scales meant for another purpose. Use a blend mask profile.",
+			"rule": "PerBoneBlendProfile.BlendProfile == null or PerBoneBlendProfile.BlendProfile->IsBlendMask()",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendSpace.h FBlendSpaceBlendProfile::BlendProfile (UseAsBlendMask)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/BlendProfile.h UBlendProfile::IsBlendMask",
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::InitializePerBoneBlend (BlendScale use)"
+			]
+		},
+		{
+			"id": "BLENDSPACE-0109",
+			"severity": "Error",
+			"edge": "EDGE-BLENDSPACE-MIRROR",
+			"title": "Mirror data table skeleton is compatible",
+			"description": "The mirror data table must be built for this skeleton: the mirror bone mapping is built for one skeleton, so a table for another mirrors the wrong bones. Use a mirror table for the blend space's skeleton.",
+			"rule": "MirrorDataTable.Skeleton is compatible with Skeleton",
+			"sources": [
+				"Engine/Source/Runtime/Engine/Private/Animation/BlendSpace.cpp UBlendSpace::GetAnimationPose_Internal (mirror block)",
+				"Engine/Source/Runtime/Engine/Classes/Animation/MirrorDataTable.h UMirrorDataTable::Skeleton"
+			]
+		}
+	],
+	"edges": [
+		{
+			"id": "EDGE-BLENDSPACE-SAMPLE-SEQ",
+			"path": "SampleData[].Animation",
+			"targetClass": "/Script/Engine.AnimSequence",
+			"minCount": 1,
+			"cardinality": "one per sample",
+			"rules": [
+				"BLENDSPACE-0008",
+				"BLENDSPACE-0101",
+				"BLENDSPACE-0102",
+				"BLENDSPACE-0103",
+				"BLENDSPACE-0104",
+				"BLENDSPACE-0105",
+				"BLENDSPACE-0106"
+			],
+			"bEditorOnly": false
+		},
+		{
+			"id": "EDGE-BLENDSPACE-MIRROR",
+			"path": "MirrorDataTable",
+			"targetClass": "/Script/Engine.MirrorDataTable",
+			"minCount": 0,
+			"cardinality": "optional",
+			"rules": [
+				"BLENDSPACE-0036",
+				"BLENDSPACE-0037",
+				"BLENDSPACE-0109"
+			],
+			"bEditorOnly": false
+		},
+		{
+			"id": "EDGE-BLENDSPACE-BLENDPROFILE",
+			"path": "PerBoneBlendProfile.BlendProfile",
+			"targetClass": "/Script/Engine.BlendProfile",
+			"minCount": 0,
+			"cardinality": "optional, only read in BlendProfile mode",
+			"rules": [
+				"BLENDSPACE-0030",
+				"BLENDSPACE-0031",
+				"BLENDSPACE-0107",
+				"BLENDSPACE-0108"
+			],
+			"bEditorOnly": false
+		},
+		{
+			"id": "EDGE-BLENDSPACE-PREVIEWBASE",
+			"path": "PreviewBasePose",
+			"targetClass": "/Script/Engine.AnimSequence",
+			"minCount": 0,
+			"cardinality": "optional, editor only",
+			"rules": [],
+			"bEditorOnly": true
+		}
+	]
+}
