@@ -187,14 +187,8 @@ half3 SkyLightDiffuseMobile(FGBufferData GBuffer, half3 DiffuseColor, half3 V, i
 }
 
 #if PROJECT_SUPPORTS_AMBIENTLIGHTINGVOLUME && (MOBILE_REFLECTION_ENVIRONMENT_AND_SKY_PASS || ENABLE_AMBIENT_LIGHTING_VOLUME)
-#ifndef AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
-#define AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE 0
-#endif
-
 Texture2D<uint2> AmbientLightingVolumeBakedTintsTexture;
 uint AmbientLightingVolumeBakedTintsEnabled;
-uint AmbientLightingVolumeBakedTintsOffsetMask;
-float AmbientLightingVolumeBakedTintsGatherOffset;
 
 FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 {
@@ -205,74 +199,9 @@ FALVSample SampleBakedAmbientLightingVolumes(float2 SvPosition)
 	BRANCH
 	if (ENABLE_AMBIENT_LIGHTING_VOLUME || AmbientLightingVolumeBakedTintsEnabled != 0)
 	{
-		// Texel N was baked at full resolution pixel N * DownsampleFactor (1 or 2), so this pixel lies Offset pixels past Texel00.
-		// OffsetMask is DownsampleFactor - 1 and GatherOffset is 0.75 * DownsampleFactor.
-		const int2 PixelPos = int2(SvPosition.xy);
-		const int2 Offset = PixelPos & int(AmbientLightingVolumeBakedTintsOffsetMask);
-		const int2 Texel00Pixel = PixelPos - Offset;
-
-		// The 4 baked texels around this pixel at their shared corner, as texels (0,1), (1,1), (1,0), (0,0) in .xyzw.
-#if COMPILER_SUPPORTS_GATHER_UINT
-		// The UV lands between the centers of texels Texel00 and Texel00 + 1 for both factors and for even and odd buffer sizes, without dividing by the texture size.
-		const float2 GatherUV = (float2(Texel00Pixel) + AmbientLightingVolumeBakedTintsGatherOffset) * View.BufferSizeAndInvSize.zw;
-		const uint4 GatheredX = AmbientLightingVolumeBakedTintsTexture.GatherRed(View.SharedPointClampedSampler, GatherUV);
-		const uint4 GatheredY = AmbientLightingVolumeBakedTintsTexture.GatherGreen(View.SharedPointClampedSampler, GatherUV);
-#else
-		// Integer formats can't be gathered on every platform, so load the same texels, clamped like the sampler.
-		uint2 TextureSize;
-		AmbientLightingVolumeBakedTintsTexture.GetDimensions(TextureSize.x, TextureSize.y);
-		// The bit count of OffsetMask is log2 of DownsampleFactor.
-		const int2 Texel00 = PixelPos >> countbits(AmbientLightingVolumeBakedTintsOffsetMask);
-		const int2 Texel11 = min(Texel00 + 1, int2(TextureSize) - 1);
-		const uint2 S01 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel00.x, Texel11.y, 0));
-		const uint2 S11 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel11, 0));
-		const uint2 S10 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel11.x, Texel00.y, 0));
-		const uint2 S00 = AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel00, 0));
-		const uint4 GatheredX = uint4(S01.x, S11.x, S10.x, S00.x);
-		const uint4 GatheredY = uint4(S01.y, S11.y, S10.y, S00.y);
-#endif
-
-		// The top left sample, S00, holds the SelectionBits for every pixel of its 2x2 block.
-		const uint SelectionBits = UnpackALVBakedSelectionBits(uint2(GatheredX.w, GatheredY.w));
-
-#if AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE
-		// Average the surrounding samples on the same surface as this pixel, see GetALVBakedBilinearCorners().
-		// Masks select the gathered samples, in gather order S01, S11, S10, S00 = corner bits 2, 3, 1, 0. ANDs are cheaper than integer multiplies.
-		const uint Corners = GetALVBakedBilinearCorners(SelectionBits, Offset);
-		const uint4 Include = 0u - ((Corners.xxxx >> uint4(2u, 3u, 1u, 0u)) & 1u);
-
-		// Sum the encoded 9:10:9 channels of the included samples. Red and blue are summed in place (into bits 0-10 and 19-29) and green is shifted down,
-		// so that each channel has room for 4 additions.
-		// Unpacks the 9:10:9 layout of PackALVBakedTintsAndSelectionBits() inline and sums the selected samples, so that we only need to decode once.
-		const uint4 DiffuseRB = (GatheredX & 0x0FF801FFu) & Include;
-		const uint4 DiffuseG = ((GatheredX >> 9u) & 0x3FFu) & Include;
-		const uint4 SpecularRB = (GatheredY & 0x0FF801FFu) & Include;
-		const uint4 SpecularG = ((GatheredY >> 9u) & 0x3FFu) & Include;
-		const uint SumDiffuseRB = DiffuseRB.x + DiffuseRB.y + DiffuseRB.z + DiffuseRB.w;
-		const uint SumDiffuseG = DiffuseG.x + DiffuseG.y + DiffuseG.z + DiffuseG.w;
-		const uint SumSpecularRB = SpecularRB.x + SpecularRB.y + SpecularRB.z + SpecularRB.w;
-		const uint SumSpecularG = SpecularG.x + SpecularG.y + SpecularG.z + SpecularG.w;
-
-		// Decode the average once, like DecodeALVBakedTint(). Averaging in the square root domain is slightly darker than linear across strong tint changes.
-		const float3 Scale = (1.0f / ALV_BAKED_TINTS_ENCODE_SCALE) / float(countbits(Corners));
-		const float3 Diffuse = float3(uint3(SumDiffuseRB & 0x7FFu, SumDiffuseG, SumDiffuseRB >> 19u)) * Scale;
-		const float3 Specular = float3(uint3(SumSpecularRB & 0x7FFu, SumSpecularG, SumSpecularRB >> 19u)) * Scale;
-		ALVSample.DiffuseTint = Diffuse * Diffuse * ALV_BAKED_TINTS_MAX_TINT;
-		ALVSample.SpecularTint = Specular * Specular * ALV_BAKED_TINTS_MAX_TINT;
-#else
-		// When not using bilinear upscaling, we use a depth aware nearest texel upscale to avoid artifacts along depth discontinuities.
-
-		// Pick the sample the bake selected for this pixel, see GetALVBakedSelectedCorner().
-		const uint Corner = GetALVBakedSelectedCorner(SelectionBits, Offset);
-
-		// Unpack the selected sample's 10:10:10 tints. Corner 0..3 = S00, S10, S01, S11.
-		const uint2 BestPacked =
-			Corner == 0u ? uint2(GatheredX.w, GatheredY.w) :
-			Corner == 1u ? uint2(GatheredX.z, GatheredY.z) :
-			Corner == 2u ? uint2(GatheredX.x, GatheredY.x) :
-			               uint2(GatheredX.y, GatheredY.y);
-		ALVSample = UnpackALVBakedTints(BestPacked);
-#endif
+		// The baked tints texture is allocated per view and sized to its view rect.
+		const int2 Texel = int2(SvPosition.xy) - int2(View.ViewRectMin.xy);
+		ALVSample = UnpackALVSample(AmbientLightingVolumeBakedTintsTexture.Load(int3(Texel, 0)));
 	}
 
 	return ALVSample;

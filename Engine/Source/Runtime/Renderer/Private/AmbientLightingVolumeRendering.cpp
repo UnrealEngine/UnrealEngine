@@ -66,20 +66,6 @@ static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeSingleVolumePerVoxel
 	TEXT("Set it per platform in Engine.ini. Shaders are recompiled when it changes."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMobileBakedTintsDownsample(
-	TEXT("r.AmbientLightingVolume.MobileBakedTintsDownsample"), 2,
-	TEXT("Mobile deferred only. Downsample factor of the baked ambient lighting volume tints, upsampled by the lighting passes.\n")
-	TEXT("  1: full resolution\n")
-	TEXT("  2: half resolution (default)"),
-	ECVF_Scalability | ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarAmbientLightingVolumeMobileBakedTintsUpsampleMethod(
-	TEXT("r.AmbientLightingVolume.MobileBakedTintsUpsampleMethod"), 1,
-	TEXT("Mobile deferred only. How the lighting passes upsample the half resolution baked ambient lighting volume tints.\n")
-	TEXT("  0: surrounding texel closest in depth, chosen by the bake, slightly faster\n")
-	TEXT("  1: blend of the surrounding texels on the same surface as the pixel, chosen by the bake (default)"),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 static_assert(sizeof(FAmbientLightingVolumeGPUInstanceData) == ALV_UINT4_PER_INSTANCE * sizeof(FUintVector4), "FAmbientLightingVolumeGPUInstanceData must be ALV_UINT4_PER_INSTANCE uint4 wide, see AmbientLightingVolumeDefinitions.h.");
 
 uint32 GetAmbientLightingVolumeMaxInstanceCount()
@@ -88,11 +74,6 @@ uint32 GetAmbientLightingVolumeMaxInstanceCount()
 	// This also keeps the culled indices below 255 since they might be stored as u8 values.
 	static_assert(ALV_MAX_INSTANCE_COUNT <= 255, "Culled instance indices might be stored as u8 values.");
 	return FMath::Clamp((uint32)CVarAmbientLightingVolumeMaxInstanceCount.GetValueOnRenderThread(), 1u, (uint32)ALV_MAX_INSTANCE_COUNT);
-}
-
-static uint32 GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor()
-{
-	return FMath::Clamp((uint32)CVarAmbientLightingVolumeMobileBakedTintsDownsample.GetValueOnRenderThread(), 1u, 2u);
 }
 
 static bool GetAmbientLightingVolumeWorldCullingUseAsync()
@@ -142,12 +123,6 @@ bool PlatformSupportsDiffuseFromCapture(FStaticShaderPlatform Platform)
 {
 	static FShaderPlatformCachedIniValue<bool> DiffuseFromCaptureIniValue(TEXT("r.ReflectionCapture.DiffuseFromCapture"));
 	return ProjectSupportsAmbientLightingVolumes(Platform) && DiffuseFromCaptureIniValue.Get(Platform);
-}
-
-bool PlatformUsesAmbientLightingVolumeBilinearUpsample(FStaticShaderPlatform Platform)
-{
-	static FShaderPlatformCachedIniValue<int32> UpsampleMethodIniValue(TEXT("r.AmbientLightingVolume.MobileBakedTintsUpsampleMethod"));
-	return IsMobilePlatform(Platform) && ProjectSupportsAmbientLightingVolumes(Platform) && UpsampleMethodIniValue.Get(Platform) == 1;
 }
 
 // Must match how PROJECT_AMBIENTLIGHTINGVOLUME_SINGLE_VOLUME_PER_VOXEL is set in ShaderCompiler.cpp
@@ -951,25 +926,19 @@ class FAmbientLightingVolumeMobileBakeTintsPS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FAmbientLightingVolumeMobileBakeTintsPS, FGlobalShader);
 
 public:
-	class FBilinearUpsample : SHADER_PERMUTATION_BOOL("AMBIENT_LIGHTING_VOLUME_BILINEAR_UPSAMPLE");
-	using FPermutationDomain = TShaderPermutationDomain<FBilinearUpsample>;
-
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FAmbientLightingVolumeUniformParameters, ALV)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepthTexture)
-		SHADER_PARAMETER(uint32, DownsampleFactor)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		const FPermutationDomain PermutationVector(Parameters.PermutationId);
 		return IsMobilePlatform(Parameters.Platform)
 			&& IsMobileDeferredShadingEnabled(Parameters.Platform)
 			&& ProjectSupportsAmbientLightingVolumes(Parameters.Platform)
-			&& !PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(Parameters.Platform)	// The lighting passes read the voxel's volume directly, so nothing is baked.
-			&& PermutationVector.Get<FBilinearUpsample>() == PlatformUsesAmbientLightingVolumeBilinearUpsample(Parameters.Platform);
+			&& !PlatformUsesAmbientLightingVolumeSingleVolumePerVoxel(Parameters.Platform);	// The lighting passes read the voxel's volume directly, so nothing is baked.
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -984,7 +953,6 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 	FRDGBuilder& GraphBuilder,
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef SceneDepthTexture,
-	FIntPoint Extent,
 	bool bIsMobileMultiView,
 	TArray<FRDGTextureRef>& OutBakedTintsTextures)
 {
@@ -1009,18 +977,15 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, AmbientLightingVolumes, "AmbientLightingVolumes.MobileBakeTints");
 
-	// One texture per view, like the distance field AO textures, so that views starting on an odd pixel never share a texel with their neighbor.
-	const bool bBilinearUpsample = PlatformUsesAmbientLightingVolumeBilinearUpsample(Views[0].GetShaderPlatform());
-	const uint32 DownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
-	const FIntPoint DownsampleFactor2D(DownsampleFactor, DownsampleFactor);
-
 	// Views without volumes still write their view rect: with the dummy culling data they output the default tints, which is what the lighting expects.
 	for (FViewInfo& View : Views)
 	{
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
+		// Diffuse tint in R and specular tint in G, both packed as FP11-11-10 (see PackALVSample).
+		// One texture per view sized to its view rect, so split screen views together cost about as much as a single full screen view.
 		FRDGTextureRef BakedTintsTexture = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create2D(FIntPoint::DivideAndRoundUp(Extent, DownsampleFactor2D), PF_R32G32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable),
+			FRDGTextureDesc::Create2D(View.ViewRect.Size(), PF_R32G32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable),
 			TEXT("AmbientLightingVolume.MobileBakedTints"));
 		OutBakedTintsTextures.Add(BakedTintsTexture);
 
@@ -1028,18 +993,14 @@ void RenderMobileAmbientLightingVolumeBakedTints(
 		PassParameters->View				= View.ViewUniformBuffer;
 		PassParameters->ALV					= View.AmbientLightingVolumeViewData.UniformBuffer;
 		PassParameters->SceneDepthTexture	= SceneDepthTexture;
-		PassParameters->DownsampleFactor	= DownsampleFactor;
 		PassParameters->RenderTargets[0]	= FRenderTargetBinding(BakedTintsTexture, ERenderTargetLoadAction::ENoAction);
 		// TODO: this could also leverage depth bounds test to skip far pixel before the pixel shader is even executed.
 
-		// Covers every texel the upsample can fetch for this view.
-		const FIntRect DownsampledViewRect(View.ViewRect.Min / DownsampleFactor2D, FIntPoint::DivideAndRoundUp(View.ViewRect.Max, DownsampleFactor2D));
+		// The shader offsets texels by the view rect min to find their scene pixel.
+		const FIntRect BakedTintsRect(FIntPoint::ZeroValue, View.ViewRect.Size());
 
-		FAmbientLightingVolumeMobileBakeTintsPS::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FAmbientLightingVolumeMobileBakeTintsPS::FBilinearUpsample>(bBilinearUpsample);
-		TShaderMapRef<FAmbientLightingVolumeMobileBakeTintsPS> PixelShader(View.ShaderMap, PermutationVector);
-
-		FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("AmbientLightingVolume.MobileBakeTints"), PixelShader, PassParameters, DownsampledViewRect);
+		TShaderMapRef<FAmbientLightingVolumeMobileBakeTintsPS> PixelShader(View.ShaderMap);
+		FPixelShaderUtils::AddFullscreenPass(GraphBuilder, View.ShaderMap, RDG_EVENT_NAME("AmbientLightingVolume.MobileBakeTints"), PixelShader, PassParameters, BakedTintsRect);
 	}
 }
 
@@ -1056,9 +1017,6 @@ FMobileAmbientLightingVolumeBakedTintsParameters GetMobileAmbientLightingVolumeB
 		Parameters.AmbientLightingVolumeBakedTintsTexture = GSystemTextures.GetDefaultTexture2D(GraphBuilder, PF_R32G32_UINT, 0u);
 		Parameters.AmbientLightingVolumeBakedTintsEnabled = 0;
 	}
-	const uint32 DownsampleFactor = GetMobileAmbientLightingVolumeBakedTintsDownsampleFactor();
-	Parameters.AmbientLightingVolumeBakedTintsOffsetMask = DownsampleFactor - 1;
-	Parameters.AmbientLightingVolumeBakedTintsGatherOffset = 0.75f * DownsampleFactor;
 	return Parameters;
 }
 

@@ -2773,7 +2773,7 @@ static void RenderMobileDeferredAmbientLightingVolumeBakedTints(
 
 	const FViewInfo* MainView = Views.Num() > 0 ? &Views[0] : nullptr;
 	const bool bIsMobileMultiView = SceneTextures.Config.bRequireMultiView || (MainView && MainView->Aspects.IsMobileMultiViewEnabled());
-	RenderMobileAmbientLightingVolumeBakedTints(GraphBuilder, Views, SceneTextures.Depth.Resolve, SceneTextures.Config.Extent, bIsMobileMultiView, OutBakedTintsTextures);
+	RenderMobileAmbientLightingVolumeBakedTints(GraphBuilder, Views, SceneTextures.Depth.Resolve, bIsMobileMultiView, OutBakedTintsTextures);
 }
 
 void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLightSet, FMobileBasePassTextures& BasePassTextures, FInstanceCullingManager& InstanceCullingManager)
