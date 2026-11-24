@@ -126,12 +126,7 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(_buildConfiguration);
 			arguments.ApplyTo(_buildConfiguration);
 
-			
-			 // Project-generation mode suppresses target-rule plugin overrides (bShouldTargetRulesTogglePlugins).
-			 // EnabledPlugins must honor those overrides to report the same enabled plugins as a normal build.
-			// TargetModuleReferences creates the makefile, which runs UHT, so it also needs the UBT plugins project-generation mode doesn't build, as their UHT specifiers are used in headers.
-			// TODO: Document this hack for queries that use project-generation mode.
-			ProjectFileGenerator.GenerateProjectFiles = Query != QueryType.EnabledPlugins && Query != QueryType.TargetModuleReferences;
+			ProjectFileGenerator.GenerateProjectFiles = UsesProjectFileGeneration(Query);
 
 			if (Query == null)
 			{
@@ -167,6 +162,20 @@ namespace UnrealBuildTool
 
 			return Task.FromResult(0);
 		}
+
+		/// <summary>
+		/// Whether a query creates its targets in project-generation mode.
+		/// </summary>
+		/// <param name="query">The query to run</param>
+		/// <returns>True if the query uses project-generation mode</returns>
+		internal static bool UsesProjectFileGeneration(QueryType? query) => query switch
+		{
+			// Must honor the target rules' plugin overrides to report the plugins a normal build enables
+			QueryType.EnabledPlugins => false,
+			// Reports the module references of a normal build
+			QueryType.TargetModuleReferences => false,
+			_ => true,
+		};
 
 		private async Task WriteResultsAsync(object? value, JsonSerializerOptions jsonOptions, ILogger logger)
 		{

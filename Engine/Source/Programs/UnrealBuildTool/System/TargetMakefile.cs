@@ -354,6 +354,11 @@ namespace UnrealBuildTool
 		public bool IsTestTarget;
 
 		/// <summary>
+		/// Whether the target was created in project-generation mode
+		/// </summary>
+		public bool GenerateProjectFiles { get; set; }
+
+		/// <summary>
 		/// Map of config file keys to values. Makefile will be invalidated if any of these change.
 		/// </summary>
 		public ConfigValueTracker ConfigValueTracker;
@@ -631,6 +636,7 @@ namespace UnrealBuildTool
 			ProjectFile = reader.ReadFileReferenceOrNull();
 			TargetType = (TargetType)reader.ReadInt();
 			IsTestTarget = reader.ReadBool();
+			GenerateProjectFiles = reader.ReadBool();
 			ConfigValueTracker = new ConfigValueTracker(reader);
 			DeployAfterCompile = reader.ReadBool();
 			UbtPlugins = reader.ReadArray(() => reader.ReadFileReference())!;
@@ -725,6 +731,7 @@ namespace UnrealBuildTool
 			writer.WriteFileReference(ProjectFile);
 			writer.WriteInt((int)TargetType);
 			writer.WriteBool(IsTestTarget);
+			writer.WriteBool(GenerateProjectFiles);
 			ConfigValueTracker.Write(writer);
 			writer.WriteBool(DeployAfterCompile);
 			writer.WriteArray(UbtPlugins, item => writer.WriteFileReference(item));
@@ -927,6 +934,11 @@ namespace UnrealBuildTool
 				if (makefile.ProjectFile != projectFile)
 				{
 					reasonNotLoaded = $"makefile was created for {makefile.ProjectFile?.FullName ?? "no project"}";
+					return null;
+				}
+				if (makefile.GenerateProjectFiles != ProjectFileGenerator.GenerateProjectFiles)
+				{
+					reasonNotLoaded = makefile.GenerateProjectFiles ? "makefile was created in project-generation mode" : "makefile was not created in project-generation mode";
 					return null;
 				}
 

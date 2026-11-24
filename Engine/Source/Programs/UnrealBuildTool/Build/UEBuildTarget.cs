@@ -3171,6 +3171,12 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// Targets created in project-generation mode skip the UBT plugins, but UHT needs the specifiers they define
+			if (Rules.bGenerateProjectFiles)
+			{
+				BuildUbtPlugins(logger);
+			}
+
 			// Create the makefile
 			string externalMetadata = UEBuildPlatform.GetBuildPlatform(Platform).GetExternalBuildMetadata(ProjectFile);
 			TargetMakefile makefile = new(externalMetadata, Binaries[0].OutputFilePaths[0], ReceiptFileName,
@@ -3178,6 +3184,7 @@ namespace UnrealBuildTool
 				Rules.ConfigValueTracker, DeployAfterCompile, UbtPlugins?.ToArray(), EnabledUbtPlugins?.ToArray(),
 				EnabledUhtPlugins?.ToArray());
 			makefile.IsTestTarget = Rules.IsTestTarget;
+			makefile.GenerateProjectFiles = Rules.bGenerateProjectFiles;
 			makefile.ProjectFile = ProjectFile;
 
 			// Get diagnostic info to be printed before each build
@@ -7647,14 +7654,23 @@ namespace UnrealBuildTool
 		/// </summary>
 		private void SetupUbtPlugins(ILogger logger)
 		{
-			if (BuildPlugins == null)
-			{
-				throw new BuildException("Build plugins has not be populated");
-			}
-
 			if (Rules.bGenerateProjectFiles)
 			{
 				return;
+			}
+
+			BuildUbtPlugins(logger);
+		}
+
+		/// <summary>
+		/// Builds the UBT plugins of the enabled plugins and records the ones that are UHT plugins.
+		/// </summary>
+		/// <param name="logger">Logger for output</param>
+		private void BuildUbtPlugins(ILogger logger)
+		{
+			if (BuildPlugins == null)
+			{
+				throw new BuildException("Build plugins has not be populated");
 			}
 
 			// Collect the plugins
