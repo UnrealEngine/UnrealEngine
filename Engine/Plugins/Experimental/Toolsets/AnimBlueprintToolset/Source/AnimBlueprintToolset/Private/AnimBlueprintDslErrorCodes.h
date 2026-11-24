@@ -21,6 +21,7 @@ namespace UE::GraphDsl::AnimBlueprintDsl::ErrorCodes
 	inline constexpr FLazyName UnknownStateMachine(TEXT("unknown-state-machine"));
 	inline constexpr FLazyName MalformedForm(TEXT("malformed-form"));
 	inline constexpr FLazyName StaleRule(TEXT("stale-rule"));
+	inline constexpr FLazyName InheritsReadOnly(TEXT("inherits-read-only"));
 
 	// --- Rule expressions ---
 	inline constexpr FLazyName UnsupportedRule(TEXT("unsupported-rule"));
