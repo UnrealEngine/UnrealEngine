@@ -4603,9 +4603,9 @@ bool UWidgetBlueprintEditorSubsystem::CompileWidgetBlueprint(UWidgetBlueprint* W
 		return false;
 	}
 
-	if (GEditor->IsPlayingSessionInEditor() && !UUserWidget::IsLiveEditInPIEEnabled())
+	if (GEditor->IsPlayingSessionInEditor())
 	{
-		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported during PIE unless UMG.Editor.LiveEditInPIE is on."));
+		UKismetSystemLibrary::RaiseScriptError(TEXT("CompileWidgetBlueprint: Not supported during PIE."));
 		return false;
 	}
 

@@ -16,7 +16,6 @@
 #include "UObject/Package.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/UserInterfaceSettings.h"
-#include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -1413,24 +1412,8 @@ void UWidget::PreSave(FObjectPreSaveContext ObjectSaveContext)
 }
 
 #if WITH_EDITOR
-void UWidget::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	// A widget made in a game world is never recorded by an open transaction, which would keep the game instance alive after PIE.
-	const UWorld* World = GetWorld();
-	if (World && World->IsGameWorld())
-	{
-		ClearFlags(RF_Transactional);
-	}
-}
-
 bool UWidget::Modify(bool bAlwaysMarkDirty)
 {
-	// A game world widget stays out of the undo buffer: it lives under the game instance, which the buffer would keep alive after PIE.
-	const UWorld* World = GetWorld();
-	TGuardValue<ITransaction*> SuppressTransaction(GUndo, World && World->IsGameWorld() ? nullptr : GUndo);
-
 	bool Modified = Super::Modify(bAlwaysMarkDirty);
 
 	if ( Slot )
@@ -2076,21 +2059,6 @@ void UWidget::BroadcastFieldValueChanged(UE::FieldNotification::FFieldId InField
 		Extension->BroadcastFieldValueChanged(this, InFieldId);
 	}
 }
-
-#if WITH_EDITOR
-void UWidget::MoveFieldValueChangedDelegates(UWidget& OldWidget)
-{
-	// Delegates move with the extension carried from OldWidget; an extension OldWidget still owns keeps them.
-	UWidgetFieldNotificationExtension* Extension = UE::UMG::Private::FindWidgetNotifyExtension(this);
-	if (!Extension || UE::UMG::Private::FindWidgetNotifyExtension(&OldWidget))
-	{
-		return;
-	}
-
-	EnabledFieldNotifications.CombineWithBitwiseOR(Extension->ReplaceWidget(OldWidget, *this), EBitwiseOperatorFlags::MaxSize);
-	OldWidget.EnabledFieldNotifications.Empty();
-}
-#endif
 
 void UWidget::K2_BroadcastFieldValueChanged(FFieldNotificationId InFieldId)
 {

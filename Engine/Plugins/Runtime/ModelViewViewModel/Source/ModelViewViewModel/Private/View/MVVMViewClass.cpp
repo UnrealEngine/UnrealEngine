@@ -22,7 +22,6 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
-#include "View/MVVMViewModelKeeper.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MVVMViewClass)
@@ -135,17 +134,7 @@ UObject* FMVVMViewClass_Source::GetOrCreateInstance(const UMVVMViewClass* InView
 			}
 			else
 			{
-#if WITH_EDITOR
-				// The view this view replaces created an instance that stays in use.
-				if (UE::MVVM::Private::ViewModelKeeper)
-				{
-					UE::MVVM::Private::ViewModelKeeper->TakeViewModel(*InView, *this, false, Result);
-				}
-				if (!Result)
-#endif
-				{
-					Result = NewObject<UObject>(InUserWidget, ExpectedSourceType.Get(), NAME_None, RF_Transient);
-				}
+				Result = NewObject<UObject>(InUserWidget, ExpectedSourceType.Get(), NAME_None, RF_Transient);
 			}
 		}
 		else if (!bOptional)

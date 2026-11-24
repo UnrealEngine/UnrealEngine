@@ -162,7 +162,6 @@ protected:
 #if WITH_EDITOR
 	UMG_API virtual const FText GetPaletteCategory() override;
 	UMG_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	UMG_API virtual void ReplaceEntryWidget(UUserWidget& OldWidget, UUserWidget& NewWidget) override;
 #endif
 
 	// Initialize EntryBoxType in the constructor before the SWidget is constructed.

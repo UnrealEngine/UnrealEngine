@@ -115,11 +115,6 @@ public:
 	};
 	FIELDNOTIFICATION_API TArray<FDelegateView> GetView() const;
 
-#if WITH_EDITOR
-	/** Moves InOldObject's delegates to InNewObject's fields of the same name, except those bound in InSkippedOuter; returns the moved fields. */
-	FIELDNOTIFICATION_API TBitArray<> ReplaceObject(const UObject* InOldObject, const UObject* InNewObject, const UObject* InSkippedOuter);
-#endif
-
 private:
 	int32 LowerBound(FFieldId InFieldId) const
 	{
