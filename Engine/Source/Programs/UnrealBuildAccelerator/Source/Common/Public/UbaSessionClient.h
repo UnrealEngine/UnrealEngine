@@ -169,6 +169,7 @@ namespace uba
 
 		Futex m_binFileLock;
 		UnorderedMap<TString, CasKey> m_writtenBinFiles;
+		bool m_caseInsensitiveBinDir = IsWindows; // Case rules of the staging folder on this machine, which can differ from the host's
 
 		Futex m_nameToNameLookupLock;
 		struct NameRec { TString name; TString virtualName; Futex lock; bool handled = false; };

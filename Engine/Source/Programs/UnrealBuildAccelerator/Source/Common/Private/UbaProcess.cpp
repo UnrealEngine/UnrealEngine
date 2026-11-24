@@ -1355,6 +1355,8 @@ namespace uba
 		writer.WriteU64(m_shared.overlay.handle.ToU64());
 		// TODO: We should also send overlay count to make a good prediction of size.. we never want to rehash
 
+		writer.WriteBool(CaseInsensitiveFs);
+
 		if (!m_startInfo.rootsHandle)
 		{
 			writer.WriteU16(0);

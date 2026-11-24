@@ -564,7 +564,7 @@ namespace uba
 					session.DeleteVirtualFile(file.c_str(), false);
 			});
 		StringBuffer<> tempRoot(session.GetTempPath());
-		if constexpr (CaseInsensitiveFs)
+		if (CaseInsensitiveFs)
 			tempRoot.MakeLower();
 		jobWorkingDir.EnsureEndsWithSlash();
 		for (u64 i = 0; i != commands.size(); ++i)
@@ -580,7 +580,7 @@ namespace uba
 						StringBuffer<> fixed;
 						FixPath(fixed, path, jobWorkingDir);
 						StringBuffer<> keyPath(fixed);
-						if constexpr (CaseInsensitiveFs)
+						if (CaseInsensitiveFs)
 							keyPath.MakeLower();
 						if (!keyPath.StartsWith(tempRoot))
 							continue;

@@ -230,14 +230,16 @@ namespace uba
 					return;
 				}
 			#endif
-				DirHash hash(dirName);
+				StringBuffer<> dirNameLower;
+				StringView dirNameForHash = CaseInsensitiveFs ? StringView(dirNameLower.Append(dirName).MakeLower()) : dirName;
+				DirHash hash(dirNameForHash);
 
 				auto& dirTable = *g_directoryTable;
 				SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
 				auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 				DirectoryTable::Directory& dir = insres.first->second;
 				if (insres.second || dir.NeedsMainTable())
-					if (dirTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
+					if (dirTable.EntryExistsNoLock(hash.key, dirNameForHash) != DirectoryTable::Exists_No)
 						Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 				DirTableOffset dirTableOffset2;
 				if (!dirTable.GetLatestOffset(dirTableOffset2, dir))
@@ -1019,7 +1021,7 @@ namespace uba
 			auto insres = dirTable.EmplaceDirectoryNoLock(hash.key);
 			DirectoryTable::Directory& dir = insres.first->second;
 			if (insres.second || dir.NeedsMainTable())
-				if (dirTable.EntryExistsNoLock(hash.key, fixedPath) != DirectoryTable::Exists_No)
+				if (dirTable.EntryExistsNoLock(hash.key, dirNameForHash) != DirectoryTable::Exists_No)
 					Rpc_UpdateDirectory(hash.key, fixedPath.data, fixedPath.count, false);
 			lookLock.Leave();
 

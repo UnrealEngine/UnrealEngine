@@ -93,18 +93,14 @@ namespace uba
 		});
 	}
 
-	// UbaPlatform.h hardcodes CaseInsensitiveFs=false for Mac, but the default APFS volume is
-	// case-insensitive. The two "case-sensitive sibling" steps below then put HIDDEN/visible.txt in the
-	// same directory as hidden/, which the visibility filter correctly hides. The filtering is right;
-	// the test's case-sensitivity assumption is not.
-	UBA_TEST_IF(DirectoryVisibility, ParentEnumeration, !IsMac)
+	UBA_TEST(DirectoryVisibility, ParentEnumeration)
 	{
 		return RunVisibilitySession(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* wd, const RunProcessFunction&, uintptr_t)
 		{
 			auto hidden = VisibilityPath(ToView(wd), TCV("hidden"));
 			CHECK_TRUE(VisibilityCreateFile(logger, hidden, TCV("existing.txt"), TCV("hidden contents")));
 			CHECK_TRUE(VisibilityCreateFile(logger, ToView(wd), TCV("visible.txt"), TCV("visible")));
-			if constexpr (!CaseInsensitiveFs)
+			if (!CaseInsensitiveFs)
 				CHECK_TRUE(VisibilityCreateFile(logger, ToView(wd), TCV("HIDDEN/visible.txt"), TCV("case-sensitive sibling")));
 			CHECK_TRUE(session.RefreshDirectory(wd, true));
 			MemoryBlock memory(TC("VisibilityReader"));
@@ -113,7 +109,7 @@ namespace uba
 			CHECK_TRUE(reader.EntryExists(hidden) == DirectoryTable::Exists_No);
 			CHECK_TRUE(reader.EntryExists(VisibilityPath(hidden, TCV("existing.txt"))) == DirectoryTable::Exists_No);
 			CHECK_TRUE(reader.EntryExists(VisibilityPath(ToView(wd), TCV("visible.txt"))) == DirectoryTable::Exists_Yes);
-			if constexpr (!CaseInsensitiveFs)
+			if (!CaseInsensitiveFs)
 				CHECK_TRUE(reader.EntryExists(VisibilityPath(ToView(wd), TCV("HIDDEN"))) == DirectoryTable::Exists_Yes);
 			// Refresh must apply the same filter as the initial traversal.
 			auto other = VisibilityPath(ToView(wd), TCV("other hidden"));

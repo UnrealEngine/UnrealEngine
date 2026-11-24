@@ -1332,7 +1332,7 @@ namespace uba
 		return backend;
 	}
 
-	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix)
+	StorageImpl::StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix, bool detectCaseInsensitiveFs)
 	:	m_logger(info.writer, logPrefix)
 	,	m_workManager(info.workManager)
 	,	m_sharedMemory(m_logger, GetFileMappingBackend(info, m_logger))
@@ -1371,6 +1371,18 @@ namespace uba
 		static Futex s_backingLock;
 		static bool s_backingResolved = false;
 		SCOPED_FUTEX(s_backingLock, backingLock);
+
+#if PLATFORM_MAC
+		if (detectCaseInsensitiveFs)
+		{
+			// Keys must match the tree the build reads, which is under the working directory rather than the storage root
+			StringBuffer<MaxPath> workingDir;
+			if (GetCurrentDirectoryW(workingDir) && InitCaseInsensitiveFs(workingDir.data) && CaseInsensitiveFs)
+				m_logger.Info(TC("Working directory %s is on a case-insensitive file system"), workingDir.data);
+		}
+#else
+		(void)detectCaseInsensitiveFs;
+#endif
 #if PLATFORM_LINUX
 		// Backing is auto-resolved to memfd at startup. If a later storage can't use memfd, force a
 		// re-resolve to /dev/shm before its mappings (comm + on-demand file) are created.

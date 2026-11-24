@@ -1048,7 +1048,7 @@ namespace uba
 
 		StringBuffer<MaxPath*2> lookupStr;
 		lookupStr.Append(application).Append('#').AppendValue(u32(os)).Append('#').AppendValue(u32(arch));
-		if constexpr (CaseInsensitiveFs)
+		if (CaseInsensitiveFs)
 			lookupStr.MakeLower();
 		StringKey applicationKey = ToStringKeyNoCheck(lookupStr.data, lookupStr.count);
 
@@ -1391,6 +1391,7 @@ namespace uba
 			return true;
 		}
 		writer.WriteBool(IsLinux);
+		writer.WriteBool(CaseInsensitiveFs);
 
 		TString machineId = reader.ReadString();
 

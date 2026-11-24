@@ -158,7 +158,7 @@ namespace uba
 	class StorageImpl : public Storage
 	{
 	public:
-		StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix = TC("UbaStorage"));
+		StorageImpl(const StorageCreateInfo& info, const tchar* logPrefix = TC("UbaStorage"), bool detectCaseInsensitiveFs = true);
 		virtual ~StorageImpl();
 
 		bool LoadCasTable(bool logStats = true, bool alwaysCheckAllFiles = false, bool* outWasTerminated = nullptr);

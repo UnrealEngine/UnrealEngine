@@ -15,6 +15,7 @@
 #include <ntsecapi.h> // RtlGenRandom
 #pragma comment(lib, "advapi32.lib")
 #else
+#include <errno.h>
 #include <execinfo.h>
 #include <limits.h>
 #include <dlfcn.h>
@@ -269,6 +270,64 @@ namespace uba
 		outPretty.Append(buffer + 13, TStrlen(buffer) - 14);
 #endif
 		return true;
+	}
+
+	bool DetectCaseInsensitiveFs(const tchar* path)
+	{
+#if PLATFORM_WINDOWS
+		(void)path;
+		return true;
+#elif PLATFORM_MAC
+		char temp[MaxPath];
+		TStrcpy_s(temp, sizeof_array(temp), path);
+		while (true)
+		{
+			errno = 0;
+			long res = pathconf(temp, _PC_CASE_SENSITIVE);
+			if (res == 0)
+				return true;
+			if (res == 1)
+				return false;
+			if (errno != ENOENT && errno != ENOTDIR)
+				return false;
+
+			// Path may not exist yet, walk up to the closest existing parent
+			char* lastSep = TStrrchr(temp, '/');
+			while (lastSep && lastSep != temp && lastSep[1] == 0)
+			{
+				*lastSep = 0;
+				lastSep = TStrrchr(temp, '/');
+			}
+			if (!lastSep)
+				return false;
+			if (lastSep == temp)
+			{
+				if (temp[1] == 0)
+					return false;
+				temp[1] = 0;
+			}
+			else
+				*lastSep = 0;
+		}
+#else
+		(void)path;
+		return false;
+#endif
+	}
+
+	bool InitCaseInsensitiveFs(const tchar* path)
+	{
+#if PLATFORM_WINDOWS
+		(void)path;
+		return false;
+#else
+		static bool s_initialized;
+		if (s_initialized)
+			return false;
+		s_initialized = true;
+		SetCaseInsensitiveFs(DetectCaseInsensitiveFs(path));
+		return true;
+#endif
 	}
 
 	#if !PLATFORM_WINDOWS

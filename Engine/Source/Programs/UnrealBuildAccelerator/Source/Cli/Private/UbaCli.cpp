@@ -315,7 +315,7 @@ namespace uba
 
 		u32 storageCapacityGb = DefaultCapacityGb;
 		u64 storageCapacityCount = DefaultCapacityCount;
-		StringBuffer<256> workDir;
+		StringBuffer<MaxPath> workDir;
 		StringBuffer<> directoryPoolPath;
 		bool hasExplicitDir = false;
 		StringBuffer<128> listenIp;
@@ -1288,8 +1288,12 @@ namespace uba
 			if (commandType != CommandType_Agent && commandType != CommandType_Remote)
 				return logger.Error(TC("Speedtest does can only run in \"remote\" or \"agent\" mode"));
 
-		StringBuffer<512> currentDir;
+		StringBuffer<MaxPath> currentDir;
 		GetCurrentDirectoryW(currentDir);
+
+		if (workDir.IsEmpty())
+			workDir.Append(currentDir);
+		InitCaseInsensitiveFs(workDir.data); // Before -getcas and the storage server, which would take it from the current directory
 
 		if (commandType != CommandType_None)
 		{
@@ -1383,9 +1387,6 @@ namespace uba
 		logger.Info(TC("UbaCli v%s%s (Rootdir: \"%s\", StoreCapacity: %uGb, %llu files)\n"), Version, dbgStr, g_rootDir.data, storageCapacityGb, storageCapacityCount);
 
 		u64 storageCapacity = u64(storageCapacityGb)*1000*1000*1000;
-
-		if (workDir.IsEmpty())
-			workDir.Append(currentDir);
 
 		// TODO: Change workdir to make it full
 

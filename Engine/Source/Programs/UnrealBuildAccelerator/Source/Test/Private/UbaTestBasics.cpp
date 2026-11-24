@@ -768,6 +768,15 @@ namespace uba
 		return true;
 	}
 
+	UBA_TEST_IF(Basic, CaseInsensitiveFsDetection, IsMac)
+	{
+		CHECK_TRUE(CreateTestFile(logger, testRootDir, TCV("CaseProbe.txt"), TCV("probe")));
+		auto deleteProbe = MakeGuard([&]() { DeleteTestFile(logger, testRootDir, TCV("CaseProbe.txt")); });
+		CHECK_TRUE(CaseInsensitiveFs == FileExists(logger, testRootDir, TCV("CASEPROBE.TXT")));
+		CHECK_TRUE(DetectCaseInsensitiveFs(testRootDir.data) == CaseInsensitiveFs);
+		return true;
+	}
+
 	UBA_TEST(Basic, TraverseDir)
 	{
 		LoggerWithWriter nullLogger(g_nullLogWriter);

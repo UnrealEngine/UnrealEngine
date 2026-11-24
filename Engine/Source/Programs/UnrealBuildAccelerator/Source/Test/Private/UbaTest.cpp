@@ -157,6 +157,7 @@ namespace uba
 		GetFullPathNameW(testRootDir, "~/UbaTest");
 		#endif
 		CreateDirectoryW(testRootDir.data);
+		InitCaseInsensitiveFs(testRootDir.data);
 		testRootDir.EnsureEndsWithSlash();
 
 		logger.Info(TC("Running tests (Test rootdir: %s)"), testRootDir.data);

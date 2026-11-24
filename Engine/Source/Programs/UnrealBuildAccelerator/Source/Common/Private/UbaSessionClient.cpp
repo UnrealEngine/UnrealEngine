@@ -133,7 +133,7 @@ namespace uba
 		m_trace.SetThreadUpdateCallback([this]() { TraceSessionUpdate(); }, info.traceIntervalMs);
 
 		Create(info);
-
+		m_caseInsensitiveBinDir = DetectCaseInsensitiveFs(m_sessionBinDir.data);
 
 
 		if (m_useDependencyCrawler)
@@ -661,7 +661,7 @@ namespace uba
 		
 		StringBuffer<> fileNameForKey;
 		fileNameForKey.Append(applicationDir).Append(PathSeparator).Append(binaryName);
-		if (CaseInsensitiveFs)
+		if (m_caseInsensitiveBinDir)
 			fileNameForKey.MakeLower();
 		SCOPED_FUTEX(m_binFileLock, lock);
 
@@ -680,7 +680,7 @@ namespace uba
 		out.Append(binaryName);
 
 		// Logical case-sensitive names can still alias on the staging volume.
-		if constexpr (!CaseInsensitiveFs)
+		if (!m_caseInsensitiveBinDir)
 		{
 			FileInformation destinationInfo;
 			if (GetFileInformation(destinationInfo, m_logger, out))
@@ -1235,8 +1235,9 @@ namespace uba
 		{
 			OverlayEditScope scope(overlay);
 			bool written = overlay.IsWrittenFile(fromName);
-			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent, nullptr, written);
+			// Delete first: a rename that only changes case has the same key on both sides
 			RegisterOverlayDelete(scope, msg.fromKey, fromName);
+			RegisterOverlayCreateOrWrite(scope, msg.toKey, toName, msg.fileSize, msg.lastWriteTime, msg.fileAttributes, msg.symlinkContent, nullptr, written);
 		}
 		out.directoryTableSize = GetDirectoryTableSize(&overlay);
 		out.result = true;
@@ -1694,6 +1695,7 @@ namespace uba
 		}
 
 		bool isServerLinux = reader.ReadBool();(void)isServerLinux;
+		SetCaseInsensitiveFs(reader.ReadBool()); // Keys of host paths must match the host's directory table
 
 		u32 isArm = IsRunningArm();
 

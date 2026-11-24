@@ -600,6 +600,21 @@ namespace uba
 	}
 	#endif
 
+	// A host input requested with different casing must resolve exactly as the host filesystem does.
+	UBA_TEST_LOCAL_AND_REMOTE(Verb, CaseMismatchedHostInput)(LoggerWithWriter& logger, SessionServer&, const tchar* wd, const RunProcessFunction& run, uintptr_t)
+	{
+		CHECK_TRUE(CreateTestFile(logger, ToView(wd), TCV("lib/iOS/release/libCatch2.a"), TCV("archive")));
+		bool nativeFinds = FileExists(logger, ToView(wd), TCV("lib/IOS/release/libCatch2.a"));
+		StringBuffer<> absolutePath(wd);
+		absolutePath.EnsureEndsWithSlash().Append(TCV("lib/IOS/release/libCatch2.a")).FixPathSeparators();
+		StringBuffer<> verbs;
+		if (nativeFinds)
+			verbs.Append(TCV("stat=lib/IOS/release/libCatch2.a isfile=lib/IOS/release/libCatch2.a isdir=lib/IOS listcontains=lib/IOS/release,libCatch2.a open=lib/IOS/release/libCatch2.a,r isfile=")).Append(absolutePath);
+		else
+			verbs.Append(TCV("isfile=lib/iOS/release/libCatch2.a notexists=lib/IOS/release/libCatch2.a notexists=")).Append(absolutePath);
+		return RunV(logger, wd, run, verbs.data);
+	}
+
 
 	VN(SpawnSpawn,                  TC("touch=ss spawn=spawn=read=ss,;write=ssc, read=ss, read=ssc,"))
 	VN(SpawnSiblings,               TC("write=ssA,a write=ssB,b spawn=read=ssA,a;read=ssB,b spawn=read=ssA,a;read=ssB,b"))

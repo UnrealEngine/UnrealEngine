@@ -71,6 +71,20 @@ namespace uba
 		return InternalFindRoot(m_roots, path);
 	}
 
+	static StringKey GetShortestPathKey(const TString& path, u32 shortestRoot)
+	{
+#if !PLATFORM_WINDOWS
+		// Root path keeps its original case since it is used to rebuild paths
+		if (CaseInsensitiveFs)
+		{
+			StringBuffer<MaxPath> lowerPath;
+			lowerPath.Append(path.data(), shortestRoot).MakeLower();
+			return ToStringKeyNoCheck(lowerPath.data, shortestRoot);
+		}
+#endif
+		return ToStringKeyNoCheck(path.data(), shortestRoot);
+	}
+
 	static TString& EmptyString = *new TString(); // Need to leak to prevent shutdown hangs when running in managed process
 
 	const TString& RootPaths::GetRoot(u32 index) const
@@ -198,8 +212,10 @@ namespace uba
 		root.index = index;
 		root.path = rootPath;
 
+#if PLATFORM_WINDOWS
 		if (CaseInsensitiveFs)
 			ToLower(root.path.data());
+#endif
 
 		root.includeInKey = includeInKey;
 
@@ -209,10 +225,10 @@ namespace uba
 		{
 			roots.shortestRoot = u32(root.path.size());
 			for (auto& r : roots)
-				r.shortestPathKey = ToStringKeyNoCheck(r.path.data(), roots.shortestRoot);
+				r.shortestPathKey = GetShortestPathKey(r.path, roots.shortestRoot);
 		}
 		else
-			root.shortestPathKey = ToStringKeyNoCheck(root.path.data(), roots.shortestRoot);
+			root.shortestPathKey = GetShortestPathKey(root.path, roots.shortestRoot);
 		return true;
 	}
 

@@ -45,7 +45,6 @@ namespace uba
 		return ToStringKey(b.data, b.count);
 	}
 
-#if !UBA_STUB_BUILD
 	StringKey ToStringKeyLower(const tchar* str, u64 strLen)
 	{
 		StringBuffer<> temp;
@@ -57,7 +56,7 @@ namespace uba
 	{
 		return ToStringKeyLower(b.data, b.count);
 	}
-#endif
+
 	StringKey ToStringKey(const StringKeyHasher& hasher, const tchar* str, u64 strLen)
 	{
 		CHECK_PATH(StringView(str, u32(strLen)));

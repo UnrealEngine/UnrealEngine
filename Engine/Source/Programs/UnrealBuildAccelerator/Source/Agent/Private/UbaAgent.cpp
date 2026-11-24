@@ -944,7 +944,7 @@ namespace uba
 			info.rootDir = g_rootDir.data;
 			info.casCapacityBytes = storageCapacity;
 			info.storeCompressed = storeCompressed;
-			StorageImpl storage(info);
+			StorageImpl storage(info, TC("UbaStorage"), false); // Case sensitivity comes from the host
 			if (resetStore)
 			{
 				if (!storage.Reset())

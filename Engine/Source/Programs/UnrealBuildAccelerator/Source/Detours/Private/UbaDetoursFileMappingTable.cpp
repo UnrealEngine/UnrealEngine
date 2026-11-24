@@ -228,7 +228,7 @@ namespace uba
 		entryNameForKey.Append(entryName);
 		if (CaseInsensitiveFs)
 			entryNameForKey.MakeLower();
-		else if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
+		if (entryNameForKey.count == 1 && entryNameForKey[0] == '/')
 			checkIfDir = true;
 
 		CHECK_PATH(entryNameForKey);
@@ -348,7 +348,7 @@ namespace uba
 				lastResolved.Clear().Append(path);
 
 				entryName = path;
-				entryNameKey = ToStringKey(entryName);
+				entryNameKey = CaseInsensitiveFs ? ToStringKeyLower(entryName) : ToStringKey(entryName);
 				continue;
 			}
 			dirTable.GetEntryInformation(out, out.dirTableOffset);
@@ -372,7 +372,7 @@ namespace uba
 			UBA_ASSERT(fixed);
 
 			entryName = path;
-			entryNameKey = ToStringKey(entryName);
+			entryNameKey = CaseInsensitiveFs ? ToStringKeyLower(entryName) : ToStringKey(entryName);
 		}
 #endif
 	}

@@ -211,8 +211,15 @@ namespace uba
 	inline constexpr u64 PageSize = 64 * 1024;
 	inline constexpr u64 OsPageSize = 4 * 1024; // Smallest os page size; stepping by it touches every page on 16kb-page systems too
 
+	bool DetectCaseInsensitiveFs(const tchar* path);
+
+	// First call sets CaseInsensitiveFs from path and returns true, later calls return false and leave it unchanged. No-op returning false on Windows.
+	// Not thread safe: first call must happen on the main thread before worker threads start.
+	bool InitCaseInsensitiveFs(const tchar* path);
+
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;
+	inline void SetCaseInsensitiveFs(bool) {}
 	inline constexpr tchar PathSeparator = '\\';
 	inline constexpr tchar NonPathSeparator = '/';
 	inline constexpr u32 MaxPath = 1024;
@@ -267,13 +274,14 @@ namespace uba
 	inline bool IsSymlink(u32 attributes) { return S_ISLNK(attributes); };
 	inline bool IsExecutable(u32 attributes) { return (attributes & (S_IXUSR | S_IXGRP | S_IXOTH)) != 0; }
 	inline tchar* TStrdup(const tchar* s) { return strdup(s); }
+	// Set once at startup, before worker threads start and before any key is computed
+	inline bool CaseInsensitiveFs = false;
+	// Compare before write so an in-process client and server (UbaTest remote tests, UbaCli local-remote) do not write the shared global during Connect
+	inline void SetCaseInsensitiveFs(bool value) { if (CaseInsensitiveFs != value) CaseInsensitiveFs = value; }
 	#if PLATFORM_LINUX
-	inline constexpr bool CaseInsensitiveFs = false;
 	#define st_atimespec st_atim
 	#define st_mtimespec st_mtim
 	#define st_ctimespec st_ctim
-	#else
-	inline constexpr bool CaseInsensitiveFs = false; // This can be true since mac can allow insensitive file system.
 	#endif
 	#define UBA_NOINLINE __attribute__((noinline))
     #define ERROR_SUCCESS 0

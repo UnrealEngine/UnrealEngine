@@ -362,6 +362,10 @@ namespace uba
 			return logger.Error(TC("Failed to get current directory"));
 		buildWorkingDir.EnsureEndsWithSlash();
 
+		// Before the parser and deps log threads compute keys; the storage servers below then leave the flag unchanged
+		if (InitCaseInsensitiveFs(buildWorkingDir.data))
+			logger.Info(TC("Build directory %s is on a case-%s file system"), buildWorkingDir.data, CaseInsensitiveFs ? TC("insensitive") : TC("sensitive"));
+
 		NinjaDepsLog depsLog;
 
 		StringBuffer<128> traceName(TCV("UbaNinja_"));

@@ -1440,6 +1440,7 @@ namespace uba
 			directoryTableSnapshotAddress = reader.ReadU64();
 			directoryTableSnapshotSize    = reader.ReadU32();
 			overlayTableHandle            = FileMappingHandle::FromU64(reader.ReadU64());
+			SetCaseInsensitiveFs(reader.ReadBool());
 			vfsSize                       = reader.ReadU16();
 			if (vfsSize) vfsBytes = reader.GetPositionData();
 

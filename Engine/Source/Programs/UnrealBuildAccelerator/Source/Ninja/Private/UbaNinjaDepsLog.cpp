@@ -240,7 +240,7 @@ namespace uba
 		u32 wdLen = u32(m_workingDir.size());
 		if (wdLen > 0 &&
 			absPath.count > wdLen &&
-			memcmp(absPath.data, m_workingDir.c_str(), wdLen * sizeof(tchar)) == 0)
+			Equals(absPath.data, m_workingDir.c_str(), wdLen, CaseInsensitiveFs))
 		{
 			out.Append(absPath.data + wdLen, absPath.count - wdLen);
 		}
@@ -358,7 +358,7 @@ namespace uba
 		// A tool can read an existing output before updating it (for example touch).
 		// Exclude this action's outputs, while retaining reads of other actions' outputs.
 		UnorderedSet<StringKey> ownOutputs;
-		StringKey outputKey = NormalizeAndHashPath(firstOutput);
+		StringKey outputKey = CaseInsensitiveFs ? ToStringKeyLower(firstOutput) : ToStringKey(firstOutput); // firstOutput keeps its case for the records
 		ownOutputs.emplace(outputKey);
 		if (!trackedOutputs.empty())
 		{
@@ -380,6 +380,7 @@ namespace uba
 		{
 			BinaryReader r(trackedInputs.data(), 0, trackedInputs.size());
 			StringBuffer<MaxPath> depPath;
+			StringBuffer<MaxPath> depPathForKey;
 			while (r.GetLeft())
 			{
 				depPath.Clear();
@@ -387,9 +388,14 @@ namespace uba
 					return;
 				if (!depPath.count)
 					continue;
-				StringKey key = NormalizeAndHashPath(depPath);
+				// The record keeps the original case, because stock ninja matches its paths to build.ninja by exact string.
+				// The key and IsTransientDep keep the lowercase form, so IsTransientDep filters the same paths as before.
+				StringBufferBase* pathForKey = &depPath;
+				if (CaseInsensitiveFs)
+					pathForKey = &depPathForKey.Clear().Append(depPath);
+				StringKey key = NormalizeAndHashPath(*pathForKey);
 				if (ownOutputs.contains(key)) continue;
-				if (IsTransientDep(depPath.data, depPath.count))
+				if (IsTransientDep(pathForKey->data, pathForKey->count))
 					continue;
 				record.push_back(GetOrAddPath(depPath, key));
 			}

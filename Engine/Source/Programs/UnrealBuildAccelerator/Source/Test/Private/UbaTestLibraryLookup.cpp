@@ -625,7 +625,7 @@ namespace uba
 	#if !PLATFORM_WINDOWS
 	UBA_TEST(LibraryLookup, StagingAliasedDirectory)
 	{
-		return CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::AliasedDirectory);
+		return CaseInsensitiveFs || CheckBinaryStagingCase(logger, testRootDir, BinaryStagingCase::AliasedDirectory); // Aliasing by case only exists on case-sensitive volumes
 	}
 	#endif
 
@@ -724,14 +724,14 @@ namespace uba
 			});
 	}
 
-	UBA_TEST_IF(LibraryLookup, ServerFileNameCase, !CaseInsensitiveFs)
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCase, !IsWindows)
 	{
-		return CheckServerFileNameCase(logger, testRootDir, false);
+		return CaseInsensitiveFs || CheckServerFileNameCase(logger, testRootDir, false); // CaseInsensitiveFs is set at runtime on Mac, after test registration
 	}
 
-	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCas, !CaseInsensitiveFs)
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCas, !IsWindows)
 	{
-		return CheckServerFileNameCase(logger, testRootDir, true);
+		return CaseInsensitiveFs || CheckServerFileNameCase(logger, testRootDir, true); // CaseInsensitiveFs is set at runtime on Mac, after test registration
 	}
 
 	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCasCwd, IsLinux)
@@ -739,9 +739,9 @@ namespace uba
 		return CheckServerFileNameCase(logger, testRootDir, true, 1);
 	}
 
-	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCasSearch, !CaseInsensitiveFs)
+	UBA_TEST_IF(LibraryLookup, ServerFileNameCaseCustomCasSearch, !IsWindows)
 	{
-		return CheckServerFileNameCase(logger, testRootDir, true, 2);
+		return CaseInsensitiveFs || CheckServerFileNameCase(logger, testRootDir, true, 2); // CaseInsensitiveFs is set at runtime on Mac, after test registration
 	}
 	UBA_TEST_IF(LibraryLookup, LongLoaderDirectory, IsLinux)
 	{

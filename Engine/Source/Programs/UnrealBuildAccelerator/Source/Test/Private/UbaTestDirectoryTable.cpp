@@ -176,7 +176,7 @@ namespace uba
 
 	UBA_TEST(DirectoryTable, FinalPathCasing)
 	{
-		if constexpr (!IsWindows || !CaseInsensitiveFs)
+		if constexpr (!IsWindows)
 			return true;
 
 		StringBuffer<> directory(testRootDir);

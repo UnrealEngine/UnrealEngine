@@ -3518,7 +3518,12 @@ namespace uba
 			auto insres = writtenFiles.try_emplace(key);
 			WrittenFile& writtenFile = insres.first->second;
 
-			if (!msg.newName.IsEmpty()) // Transfer potential memory map from old file
+			if (!msg.newName.IsEmpty() && key == activeFile.nameKey) // A rename that only changes case keeps the key and the entry
+			{
+				writtenFile.name = name.ToString();
+				writtenFile.backedName = msgName.ToString();
+			}
+			else if (!msg.newName.IsEmpty()) // Transfer potential memory map from old file
 			{
 				auto oldFindIt = writtenFiles.find(activeFile.nameKey);
 				if (oldFindIt != writtenFiles.end())

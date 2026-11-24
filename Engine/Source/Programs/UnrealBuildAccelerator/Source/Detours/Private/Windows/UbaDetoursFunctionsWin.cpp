@@ -1567,6 +1567,8 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 		overlayFilesHandle = FileMappingHandle::FromU64(reader.ReadU64());
 
+		reader.ReadBool(); // CaseInsensitiveFs, always true on Windows
+
 		if (u16 vfsSize = reader.ReadU16())
 		{
 			BinaryReader vfsReader(reader.GetPositionData(), 0, vfsSize);

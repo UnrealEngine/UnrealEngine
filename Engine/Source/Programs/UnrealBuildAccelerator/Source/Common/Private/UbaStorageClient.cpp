@@ -44,7 +44,7 @@ namespace uba
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
-	:	StorageImpl(info, TC("UbaStorageClient"))
+	:	StorageImpl(info, TC("UbaStorageClient"), false) // Case sensitivity comes from the host
 	,	m_client(info.client)
 	,	m_sendCompressed(info.sendCompressed)
 	,	m_allowProxy(info.allowProxy)
@@ -1135,9 +1135,9 @@ namespace uba
 
 				StringBuffer<> forKey;
 				FixPath(fullPath.data, nullptr, 0, forKey);
-				if (CaseInsensitiveFs)
+				if constexpr (IsWindows) // Local files, so this machine's case rules rather than the host's
 					forKey.MakeLower();
-				StringKey fileNameKey = ToStringKey(forKey);
+				StringKey fileNameKey = ToStringKeyNoCheck(forKey.data, forKey.count); // The debug path check follows the host's case rules
 				FileEntry& fileEntry = GetOrCreateFileEntry(fileNameKey);
 				fileEntry.lock.Enter();
 				if (e.size == fileEntry.size && e.lastWritten == fileEntry.lastWritten)
