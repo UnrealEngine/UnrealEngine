@@ -1,7 +1,8 @@
 ; Copyright Epic Games, Inc. All Rights Reserved.
 
 ; RUN: opt %s -o %t.bc
-; RUN: echo // | clang -cc1 -triple x86_64-pc-windows-msvc -fepictsan -emit-llvm -mlink-bitcode-file %t.bc -o - -x c++ - | FileCheck %s %filecheck_options --implicit-check-not="load ptr, ptr null"
+; RUN: echo // > %t.cpp
+; RUN: clang -cc1 -triple x86_64-pc-windows-msvc -fepictsan -emit-llvm -mlink-bitcode-file %t.bc -o - -x c++ %t.cpp | FileCheck %s %filecheck_options --implicit-check-not="load ptr, ptr null"
 
 ; Compare-exchange passes the expected value in a writable slot, even when the
 ; expected pointer is null. Atomic pointer loads, stores and exchanges preserve
