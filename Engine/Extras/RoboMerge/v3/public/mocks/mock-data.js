@@ -573,9 +573,9 @@
 					gateCheck: { fstat: counts(0, 0, 0, 120, 60_000, 0) },
 					'': { login: counts(0, 0, 0, 300, 100_000, 0) } } },
 			{ channel: 'mcp', user: 'jane.doe', agent: 'claude-code', lastSeen: Date.now() - 3 * 60 * 1000,
-				totals: counts(212, 905_000, 4, 3380, 1_120_000, 61),
+				totals: counts(424, 909_000, 4, 3380, 1_120_000, 61),
 				ops: { track_change: counts(140, 820_000, 2, 3100, 1_050_000, 58), get_branches: counts(70, 21_000, 0, 0, 0, 0),
-					'edge_op.reconsider': counts(2, 64_000, 2, 280, 70_000, 3) },
+					'edge_op.reconsider': counts(2, 64_000, 2, 280, 70_000, 3), getMcpMode: counts(212, 4_000, 0, 0, 0, 0) },
 				commands: { describe: counts(0, 0, 0, 1400, 300_000, 0), integrated: counts(0, 0, 0, 1210, 640_000, 40),
 					changes: counts(0, 0, 0, 770, 180_000, 21) },
 				opCommands: {

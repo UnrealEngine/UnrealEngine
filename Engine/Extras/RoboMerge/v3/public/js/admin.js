@@ -261,7 +261,7 @@ function callerBreakdown(r) {
 // Signed-in users' web reads that ran no p4 commands (mostly dashboard polling) are counted together as user '*'
 const isSharedWebRow = r => r.channel === 'web' && r.user === '*';
 
-// Caller table columns. share is of all p4 time in the window, not just the rows the filter shows.
+// Caller table columns. share is of all p4 time counted in the window, not just the rows the filter shows.
 const CALLER_COLUMNS = [
 	{ key: 'channel', label: 'Channel', text: true, value: r => r.channel },
 	{ key: 'user', label: 'User', text: true, value: r => r.user,
@@ -287,7 +287,9 @@ const callerTable = {
 	sortKey: 'p4Ms',
 	descending: true,
 	expanded: new Set(), // rows left open stay open across a refresh or a re-sort
-	expandedAgents: new Set() // the same for agents' rows, when grouped by agent
+	expandedAgents: new Set(), // the same for agents' rows, when grouped by agent
+	// operations left out of the counts; an operation not in here is counted
+	hiddenOps: new Set(['getMcpMode']) // asked before every MCP request
 };
 
 const callerRowKey = r => r.channel + '\n' + r.user + '\n' + r.agent;
@@ -350,6 +352,55 @@ function updateColumnSummary() {
 	$('#callerColumnSummary').text(hidden === 0 ? 'All columns' : hidden + ' hidden');
 }
 
+// Every operation in the window, A to Z
+function seenOps() {
+	const ops = new Set();
+	((callerTable.view && callerTable.view.rows) || []).forEach(r => Object.keys(r.ops || {}).forEach(op => ops.add(op)));
+	return [...ops].sort((a, b) => a.localeCompare(b));
+}
+
+// Same checkbox dropdown as the channels, rebuilt on each load as the operations come from the data
+function buildOpMenu() {
+	const $group = $('#callerOps').empty();
+	const ops = seenOps();
+	ops.forEach(op => {
+		const $box = $('<input type="checkbox">').attr('value', op).prop('checked', !callerTable.hiddenOps.has(op));
+		$('<label>').addClass('level-chip').append($box).append(document.createTextNode(' ' + op)).appendTo($group);
+	});
+	if (ops.length === 0) {
+		$('<span>').addClass('text-muted').text('None in this window').appendTo($group);
+	}
+	const hidden = ops.filter(op => callerTable.hiddenOps.has(op)).length;
+	$('#callerOpSummary').text(hidden === 0 ? 'All operations' : hidden + ' hidden');
+}
+
+// The row without its hidden operations: their counts come off its totals and commands. null if nothing is left.
+function withShownOps(r) {
+	const hidden = Object.keys(r.ops || {}).filter(op => callerTable.hiddenOps.has(op));
+	if (hidden.length === 0) {
+		return r;
+	}
+	const subtract = (from, c) => {
+		const left = { ...from };
+		Object.keys(left).forEach(field => left[field] -= c[field]);
+		return left;
+	};
+	let totals = r.totals;
+	const ops = { ...r.ops };
+	const opCommands = { ...(r.opCommands || {}) };
+	const commands = { ...(r.commands || {}) };
+	hidden.forEach(op => {
+		totals = subtract(totals, r.ops[op]);
+		Object.keys(opCommands[op] || {}).forEach(command => commands[command] = subtract(commands[command], opCommands[op][command]));
+		delete ops[op];
+		delete opCommands[op];
+	});
+	if (Object.values(totals).every(v => v === 0)) {
+		return null;
+	}
+	return { ...r, totals, ops, opCommands, commands };
+}
+
 function renderCallerHead() {
 	const $row = $('<tr>');
 	shownCallerColumns().forEach(col => {
@@ -383,7 +434,7 @@ function renderCallerStats() {
 	const view = callerTable.view;
 	const $body = $('#callerStatsBody').empty();
 	$('#callerSince').text(view && view.since ? 'From ' + new Date(view.since).toLocaleString() : '');
-	const all = (view && view.rows) || [];
+	const all = ((view && view.rows) || []).map(withShownOps).filter(r => r);
 	const totalP4Ms = all.reduce((sum, r) => sum + r.totals.p4Ms, 0);
 	all.forEach(r => r.share = totalP4Ms > 0 ? 100 * r.totals.p4Ms / totalP4Ms : null);
 
@@ -533,6 +584,7 @@ function loadCallerStats() {
 	$.get('/api/admin/caller-stats?window=' + encodeURIComponent($('#callerWindow').val()))
 		.done(data => {
 			callerTable.view = data;
+			buildOpMenu();
 			renderCallerStats();
 		})
 		.fail(xhr => showAdminMessage('Failed to load caller activity: ' + (xhr.responseText || xhr.statusText), true));
@@ -813,13 +865,19 @@ $(function() {
 		updateColumnSummary();
 		renderCallerStats();
 	});
+	$('#callerOps').on('change', 'input', function () {
+		if ($(this).prop('checked')) callerTable.hiddenOps.delete($(this).val());
+		else callerTable.hiddenOps.add($(this).val());
+		buildOpMenu();
+		renderCallerStats();
+	});
 	$(document).on('click', e => {
-		['#callerChannelMenu', '#callerColumnMenu'].forEach(menu => {
+		['#callerChannelMenu', '#callerColumnMenu', '#callerOpMenu'].forEach(menu => {
 			if (!$(e.target).closest(menu).length) $(menu).removeAttr('open');
 		});
 	});
 	$(document).on('keydown', e => {
-		if (e.key === 'Escape') $('#callerChannelMenu, #callerColumnMenu').removeAttr('open');
+		if (e.key === 'Escape') $('#callerChannelMenu, #callerColumnMenu, #callerOpMenu').removeAttr('open');
 	});
 	$('#callerUserFilter, #callerAgentFilter').on('input', renderCallerStats);
 	$('#callerGroupByAgent').on('change', renderCallerStats);
