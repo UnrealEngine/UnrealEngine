@@ -5,6 +5,8 @@
 #include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 #include "UbaTimer.h"
+#include <stdio.h>
+#include <string.h>
 
 #if PLATFORM_WINDOWS
 #include <powerbase.h>
@@ -580,8 +582,288 @@ namespace uba
 			out.Append(TCV("NoMachineId"));
 	}
 
+	u32 ReadLinuxFile(const tchar* fileName, char* buffer, u32 bufferLen)
+	{
+	#if PLATFORM_WINDOWS
+		HANDLE fileHandle = ::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+		if (fileHandle == INVALID_HANDLE_VALUE)
+			return 0;
+		DWORD len = 0;
+		bool success = ::ReadFile(fileHandle, buffer, bufferLen, &len, NULL) != 0;
+		CloseHandle(fileHandle);
+		return success ? len : 0;
+	#else
+		int fd = open(fileName, O_RDONLY | O_CLOEXEC);
+		if (fd == -1)
+			return 0;
+		ssize_t len = read(fd, buffer, bufferLen);
+		close(fd);
+		return len > 0 ? u32(len) : 0;
+	#endif
+	}
+
+	StringBufferBase& AppendHostPath(StringBufferBase& out, StringView path)
+	{
+	#if PLATFORM_WINDOWS
+		out.Append(TCV("Z:")); // Wine exposes / as the Z: drive
+	#endif
+		return out.Append(path);
+	}
+
+	// Both files parsed below are lines of "name value", and the obvious sscanf is a deprecation error under msvc
+	static bool SplitNameValueLine(char* line, const char*& outName, u64& outValue)
+	{
+		while (*line == ' ' || *line == '\t')
+			++line;
+		char* nameEnd = line;
+		while (*nameEnd && *nameEnd != ' ' && *nameEnd != '\t')
+			++nameEnd;
+		if (nameEnd == line || !*nameEnd)
+			return false;
+		*nameEnd = 0;
+
+		char* value = nameEnd + 1;
+		while (*value == ' ' || *value == '\t')
+			++value;
+		u64 parsed = 0;
+		u32 digits = 0;
+		for (; value[digits] >= '0' && value[digits] <= '9'; ++digits)
+			parsed = parsed * 10 + u64(value[digits] - '0');
+		if (!digits)
+			return false;
+
+		outName = line;
+		outValue = parsed;
+		return true;
+	}
+
+	bool ReadMemInfoFile(MemInfoValues& out, const tchar* fileName)
+	{
+		char buffer[4096]; // Every field read here sits in the first few hundred bytes, so a longer file still parses
+		u32 bytesRead = ReadLinuxFile(fileName, buffer, sizeof(buffer) - 1);
+		if (!bytesRead)
+			return false;
+		buffer[bytesRead] = 0;
+
+		bool hasMemAvailable = false;
+		for (char* line = buffer; *line;)
+		{
+			char* lineEnd = strchr(line, '\n');
+			if (lineEnd)
+				*lineEnd = 0;
+
+			const char* name;
+			u64 valueKb;
+			if (SplitNameValueLine(line, name, valueKb))
+			{
+				u64 value = valueKb * 1024;
+				if (strcmp(name, "MemTotal:") == 0)
+					out.memTotal = value;
+				else if (strcmp(name, "MemAvailable:") == 0)
+				{
+					out.memAvailable = value;
+					hasMemAvailable = true;
+				}
+				else if (strcmp(name, "SwapTotal:") == 0)
+					out.swapTotal = value;
+				else if (strcmp(name, "SwapFree:") == 0)
+					out.swapFree = value;
+				else if (strcmp(name, "CommitLimit:") == 0)
+					out.commitLimit = value;
+				else if (strcmp(name, "Committed_AS:") == 0)
+					out.committedAs = value;
+			}
+
+			if (!lineEnd)
+				break;
+			line = lineEnd + 1;
+		}
+
+		// MemAvailable is the kernel's own estimate of what a new allocation can get, and a kernel too old to report it would read as a machine with nothing free. Zero is a valid value at real exhaustion
+		return out.memTotal != 0 && hasMemAvailable;
+	}
+
+	void MemoryInfoFromMemInfo(MemoryInfo& out, const MemInfoValues& values)
+	{
+		// A procfs shim can filter fields, so every subtraction here is against a number the file may simply not have reported
+		u64 physicalTotal = values.memTotal;
+		u64 physicalAvailable = Min(values.memAvailable, values.memTotal);
+		u64 swapTotal = values.swapTotal;
+		u64 swapInUse = swapTotal - Min(values.swapFree, swapTotal);
+
+		bool withinCgroup = values.cgroupLimit && values.cgroupLimit < physicalTotal;
+		if (withinCgroup)
+		{
+			physicalTotal = values.cgroupLimit;
+			// memory.current counts page cache the cgroup reclaims on demand, which is not memory a new process has to wait for
+			u64 inUse = values.cgroupCurrent - Min(values.cgroupCache, values.cgroupCurrent);
+			physicalAvailable = Min(physicalTotal - Min(inUse, physicalTotal), physicalAvailable); // The host can run out before the cgroup does
+			swapTotal = 0; // Host swap is not the container's to commit against
+			swapInUse = 0;
+		}
+
+		out.physicalTotal = physicalTotal;
+		out.physicalAvailable = physicalAvailable;
+		out.pageFileTotal = swapTotal;
+		out.pageFileInUse = swapInUse;
+
+		// Unenforced, CommitLimit is half of ram by default and Committed_AS walks past it, so it would read as full on an idle machine. It is also host wide, so a cgroup ceiling wins over it
+		if (values.commitEnforced && values.commitLimit && !withinCgroup)
+		{
+			out.commitLimit = values.commitLimit;
+			out.commitCharge = Min(values.committedAs, values.commitLimit);
+		}
+		else
+		{
+			out.commitLimit = physicalTotal + swapTotal;
+			out.commitCharge = Min((physicalTotal - physicalAvailable) + swapInUse, out.commitLimit);
+		}
+		out.commitAvailable = out.commitLimit - out.commitCharge;
+	}
+
+	#if PLATFORM_WINDOWS || PLATFORM_LINUX
+	static bool ReadHostValue(u64& out, StringView path)
+	{
+		StringBuffer<128> fileName;
+		char buffer[64];
+		u32 bytesRead = ReadLinuxFile(AppendHostPath(fileName, path).data, buffer, sizeof(buffer));
+		if (!bytesRead)
+			return false;
+		u64 value = 0;
+		u32 i = 0;
+		for (; i != bytesRead && buffer[i] >= '0' && buffer[i] <= '9'; ++i)
+			value = value * 10 + u64(buffer[i] - '0');
+		if (!i)
+			return false; // cgroup v2 writes the word max for no limit
+		out = value;
+		return true;
+	}
+
+	// active_file plus inactive_file, which is file without shmem: tmpfs and memfd pages cannot be reclaimed without swap
+	static u64 ReadCgroupFileCache()
+	{
+		StringBuffer<128> fileName;
+		char buffer[4096];
+		u32 bytesRead = ReadLinuxFile(AppendHostPath(fileName, TCV("/sys/fs/cgroup/memory.stat")).data, buffer, sizeof(buffer) - 1);
+		if (!bytesRead)
+			return 0;
+		buffer[bytesRead] = 0;
+		u64 cache = 0;
+		for (char* line = buffer; *line;)
+		{
+			char* lineEnd = strchr(line, '\n');
+			if (lineEnd)
+				*lineEnd = 0;
+			const char* statName;
+			u64 value;
+			if (SplitNameValueLine(line, statName, value) && (strcmp(statName, "active_file") == 0 || strcmp(statName, "inactive_file") == 0))
+				cache += value;
+			if (!lineEnd)
+				break;
+			line = lineEnd + 1;
+		}
+		return cache;
+	}
+
+	static void ReadCgroupLimit(MemInfoValues& out)
+	{
+		if (!ReadHostValue(out.cgroupLimit, TCV("/sys/fs/cgroup/memory.max")))
+			return;
+
+		// Without the usage the limit alone would read as a container with everything free, which is worse than not honouring it
+		if (!ReadHostValue(out.cgroupCurrent, TCV("/sys/fs/cgroup/memory.current")))
+		{
+			out.cgroupLimit = 0;
+			return;
+		}
+
+		out.cgroupCache = ReadCgroupFileCache();
+	}
+	#endif
+
+	// time is when the values were read, and stays valid for the last-good window after an invalidate
+	struct HostMemInfoCache { MemInfoValues values; u64 time = 0; bool stale = false; };
+	static thread_local HostMemInfoCache t_hostMemInfo;
+	static thread_local bool t_hostMemInfoLastGood;
+
+	void InvalidateHostMemInfo()
+	{
+		t_hostMemInfo.stale = true;
+	}
+
+	bool HostMemInfoWasLastGood()
+	{
+		return t_hostMemInfoLastGood;
+	}
+
+	// Wine synthesizes the counters the windows apis return, so the host's own file is the only honest source. Callers ask both getters back to back, and the helper spawn loop asks per iteration, so one parse serves a short window
+	static bool ReadHostMemInfo(MemInfoValues& out)
+	{
+	#if PLATFORM_WINDOWS || PLATFORM_LINUX
+		#if PLATFORM_WINDOWS
+		if (!IsRunningWine())
+			return false;
+		#endif
+		t_hostMemInfoLastGood = false;
+
+		constexpr u64 FreshMs = 50;
+		constexpr u64 LastGoodMs = 5000;
+
+		u64 now = GetTime();
+		if (t_hostMemInfo.time && !t_hostMemInfo.stale && now - t_hostMemInfo.time < MsToTime(FreshMs))
+		{
+			out = t_hostMemInfo.values;
+			return true;
+		}
+
+		// Read once, so a later cgroup limit or overcommit change needs a restart. Outside a container memory.max does not exist
+		static const bool commitEnforced = []() { u64 mode = 0; return ReadHostValue(mode, TCV("/proc/sys/vm/overcommit_memory")) && mode == 2; }();
+		static const bool hasCgroupLimit = []() { u64 limit = 0; return ReadHostValue(limit, TCV("/sys/fs/cgroup/memory.max")); }();
+
+		StringBuffer<128> fileName;
+		MemInfoValues values;
+		if (ReadMemInfoFile(values, AppendHostPath(fileName, TCV("/proc/meminfo")).data))
+		{
+			if (hasCgroupLimit)
+				ReadCgroupLimit(values);
+			values.commitEnforced = commitEnforced;
+			t_hostMemInfo.values = values;
+			t_hostMemInfo.time = now;
+			t_hostMemInfo.stale = false;
+			out = values;
+			return true;
+		}
+
+		// A read fails most readily under the pressure these numbers exist to catch, and reporting a machine with everything free would open the spawn gate at the worst moment
+		if (t_hostMemInfo.time && now - t_hostMemInfo.time < MsToTime(LastGoodMs))
+		{
+			out = t_hostMemInfo.values;
+			t_hostMemInfoLastGood = true;
+			return true;
+		}
+		#if PLATFORM_WINDOWS
+		t_hostMemInfoLastGood = true; // The caller falls back to the counters wine synthesizes
+		#endif
+		return false;
+	#else
+		(void)out;
+		return false;
+	#endif
+	}
+
 	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal)
 	{
+		MemInfoValues hostInfo;
+		if (ReadHostMemInfo(hostInfo))
+		{
+			// Physical only, as the mac path reports, and through the same derivation so both getters describe one machine rather than the host and its container
+			MemoryInfo info;
+			MemoryInfoFromMemInfo(info, hostInfo);
+			outTotal = info.physicalTotal;
+			outAvailable = info.physicalAvailable;
+			return true;
+		}
+
 #if PLATFORM_WINDOWS
 		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
 		if (!GlobalMemoryStatusEx(&memStatus))
@@ -627,16 +909,25 @@ namespace uba
 			outAvailable = outTotal;
 		}
 #else
+		// False so a caller that checks does not read this as a machine with everything free
 		u64 memKb;
 		GetPhysicallyInstalledSystemMemory(memKb);
 		outTotal = memKb*1024*1024;
 		outAvailable = outTotal;
+		return false;
 #endif
 		return true;
 	}
 
 	bool GetMemoryInfo2(Logger& logger, MemoryInfo& out)
 	{
+		MemInfoValues hostInfo;
+		if (ReadHostMemInfo(hostInfo))
+		{
+			MemoryInfoFromMemInfo(out, hostInfo);
+			return true;
+		}
+
 #if PLATFORM_WINDOWS
 		MEMORYSTATUSEX memStatus = { sizeof(memStatus) };
 		if (!GlobalMemoryStatusEx(&memStatus))
@@ -693,6 +984,7 @@ namespace uba
 		out.commitLimit = installed;
 		out.commitAvailable = installed;
 		out.commitCharge = 0;
+		return false;
 #endif
 		return true;
 	}
@@ -743,40 +1035,11 @@ namespace uba
 
 	const tchar* GetArmCoreName(u32&) { return nullptr; } // Macos exposes no MIDR, and the brand string names apple silicon anyway
 #else
-	// Under wine these paths are reachable through the Z: mapping of /
-	u32 ReadLinuxFile(const tchar* fileName, char* buffer, u32 bufferLen)
-	{
-	#if PLATFORM_WINDOWS
-		HANDLE fileHandle = ::CreateFileW(fileName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-		if (fileHandle == INVALID_HANDLE_VALUE)
-			return 0;
-		DWORD len = 0;
-		bool success = ::ReadFile(fileHandle, buffer, bufferLen, &len, NULL) != 0;
-		CloseHandle(fileHandle);
-		return success ? len : 0;
-	#else
-		int fd = open(fileName, O_RDONLY | O_CLOEXEC);
-		if (fd == -1)
-			return 0;
-		ssize_t len = read(fd, buffer, bufferLen);
-		close(fd);
-		return len > 0 ? u32(len) : 0;
-	#endif
-	}
-
-	StringBufferBase& AppendSysfsPath(StringBufferBase& out, StringView path)
-	{
-	#if PLATFORM_WINDOWS
-		out.Append(TCV("Z:")); // Wine exposes / as the Z: drive
-	#endif
-		return out.Append(path);
-	}
-
 	u32 ReadSysfsValue(StringView path)
 	{
 		StringBuffer<256> fileName;
 		char buffer[32];
-		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, path).data, buffer, sizeof(buffer));
+		u32 bytesRead = ReadLinuxFile(AppendHostPath(fileName, path).data, buffer, sizeof(buffer));
 		u64 value = 0;
 		for (u32 i = 0; i != bytesRead && buffer[i] >= '0' && buffer[i] <= '9'; ++i)
 			value = value * 10 + u64(buffer[i] - '0');
@@ -807,7 +1070,7 @@ namespace uba
 		outNominalMHz = 0;
 		StringBuffer<256> fileName;
 		char buffer[32];
-		u32 bytesRead = ReadLinuxFile(AppendSysfsPath(fileName, TCV("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")).data, buffer, sizeof(buffer));
+		u32 bytesRead = ReadLinuxFile(AppendHostPath(fileName, TCV("/sys/devices/system/cpu/cpu0/regs/identification/midr_el1")).data, buffer, sizeof(buffer));
 		u64 midr = 0;
 		for (u32 i = (bytesRead > 2 && buffer[0] == '0' && buffer[1] == 'x') ? 2 : 0; i != bytesRead; ++i)
 		{

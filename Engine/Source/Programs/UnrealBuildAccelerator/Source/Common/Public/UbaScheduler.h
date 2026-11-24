@@ -275,7 +275,7 @@ namespace uba
 		void FinishProcess(u32 processIndex, const ProcessHandle& handle);
 		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
 		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
-		void KillNewestLocalProcess(StringView reason);
+		bool KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void UpdatePredictedMemoryUsage(ProcessStartInfo2& info);
 		bool LocalProcessOkToSpawn(u32 runningLocalCount, u64 predictedMemoryUsage = 0);

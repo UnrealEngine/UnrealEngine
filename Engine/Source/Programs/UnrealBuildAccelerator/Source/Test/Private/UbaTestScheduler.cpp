@@ -1908,6 +1908,188 @@ namespace uba
 			CHECK_TRUE(mode == MemThresholdMode::Headroom); // A rejected string must not have moved the mode
 		}
 
+		// The thresholds on linux, and under wine through Z:, come from this file rather than from any api
+		UBA_SUB_TEST(MemInfoFileParsing)
+		{
+			StringBuffer<> fileName(testRootDir);
+			fileName.EnsureEndsWithSlash().Append(TCV("meminfo"));
+
+			CHECK_TRUE(WriteUtf8TestFile(logger, fileName.data, TCV(
+				"MemTotal:       65792044 kB\n"
+				"MemFree:          264108 kB\n"
+				"MemAvailable:   32896022 kB\n"
+				"Buffers:            2048 kB\n"
+				"SwapTotal:       4194304 kB\n"
+				"SwapFree:        4194000 kB\n"
+				"CommitLimit:    37090324 kB\n"
+				"Committed_AS:   12345678 kB\n"
+				"Hugepagesize:       2048 kB\n")));
+
+			MemInfoValues values;
+			CHECK_TRUE(ReadMemInfoFile(values, fileName.data));
+			CHECK_TRUE(values.memTotal == 65792044ull*1024);
+			CHECK_TRUE(values.memAvailable == 32896022ull*1024);
+			CHECK_TRUE(values.swapTotal == 4194304ull*1024);
+			CHECK_TRUE(values.swapFree == 4194000ull*1024);
+			CHECK_TRUE(values.commitLimit == 37090324ull*1024 && values.committedAs == 12345678ull*1024);
+
+			CHECK_TRUE(WriteUtf8TestFile(logger, fileName.data, TCV(
+				"MemTotal:       16777216 kB\n"
+				"MemAvailable:    8388608 kB\n"
+				"SwapTotal:             0 kB\n"
+				"SwapFree:              0 kB\n")));
+			MemInfoValues noSwap;
+			CHECK_TRUE(ReadMemInfoFile(noSwap, fileName.data));
+			CHECK_TRUE(noSwap.memTotal == 16777216ull*1024 && noSwap.swapTotal == 0 && noSwap.swapFree == 0);
+
+			CHECK_TRUE(WriteUtf8TestFile(logger, fileName.data, TCV(
+				"MemTotal:       16777216 kB\n"
+				"MemAvailable:    8388608 kB")));
+			MemInfoValues unterminated;
+			CHECK_TRUE(ReadMemInfoFile(unterminated, fileName.data));
+			CHECK_TRUE(unterminated.memAvailable == 8388608ull*1024);
+
+			// Without MemAvailable the machine would read as having nothing free, which would gate every spawn
+			CHECK_TRUE(WriteUtf8TestFile(logger, fileName.data, TCV(
+				"MemTotal:       16777216 kB\n"
+				"MemFree:         1048576 kB\n")));
+			MemInfoValues tooOld;
+			CHECK_TRUE(!ReadMemInfoFile(tooOld, fileName.data));
+
+			// The kernel clamps MemAvailable to zero at real exhaustion, which is the reading the thresholds exist for
+			CHECK_TRUE(WriteUtf8TestFile(logger, fileName.data, TCV(
+				"MemTotal:       16777216 kB\n"
+				"MemAvailable:          0 kB\n")));
+			MemInfoValues exhausted;
+			CHECK_TRUE(ReadMemInfoFile(exhausted, fileName.data));
+			CHECK_TRUE(exhausted.memTotal == 16777216ull*1024 && exhausted.memAvailable == 0);
+
+			StringBuffer<> missing(testRootDir);
+			missing.EnsureEndsWithSlash().Append(TCV("meminfo-absent"));
+			MemInfoValues absent;
+			CHECK_TRUE(!ReadMemInfoFile(absent, missing.data)); // No file at all is how every platform without procfs lands here
+		}
+
+		// Every field the thresholds read is derived from those four numbers, and a procfs shim can report any subset of them
+		UBA_SUB_TEST(MemInfoDerivation)
+		{
+			MemInfoValues values;
+			values.memTotal = 64 * TestGb;
+			values.memAvailable = 40 * TestGb;
+			values.swapTotal = 4 * TestGb;
+			values.swapFree = 3 * TestGb;
+
+			MemoryInfo info;
+			MemoryInfoFromMemInfo(info, values);
+			CHECK_TRUE(info.physicalTotal == 64 * TestGb && info.physicalAvailable == 40 * TestGb);
+			CHECK_TRUE(info.commitLimit == 68 * TestGb); // Swap belongs to the commit axis, which is what keeps the two axes apart
+			CHECK_TRUE(info.pageFileTotal == 4 * TestGb && info.pageFileInUse == 1 * TestGb);
+			CHECK_TRUE(info.commitCharge == 25 * TestGb);
+			CHECK_TRUE(info.commitAvailable == 43 * TestGb);
+			CHECK_TRUE(info.commitCharge + info.commitAvailable == info.commitLimit);
+
+			// SwapFree without SwapTotal would wrap the charge to the top of the range, which reads as a machine that is permanently full
+			MemInfoValues freeWithoutTotal;
+			freeWithoutTotal.memTotal = 64 * TestGb;
+			freeWithoutTotal.memAvailable = 40 * TestGb;
+			freeWithoutTotal.swapFree = 3 * TestGb;
+			MemoryInfoFromMemInfo(info, freeWithoutTotal);
+			CHECK_TRUE(info.pageFileInUse == 0);
+			CHECK_TRUE(info.commitCharge == 24 * TestGb && info.commitAvailable == 40 * TestGb);
+
+			// The reverse reads as swap entirely in use, which is the safe direction
+			MemInfoValues totalWithoutFree;
+			totalWithoutFree.memTotal = 64 * TestGb;
+			totalWithoutFree.memAvailable = 40 * TestGb;
+			totalWithoutFree.swapTotal = 4 * TestGb;
+			MemoryInfoFromMemInfo(info, totalWithoutFree);
+			CHECK_TRUE(info.pageFileInUse == 4 * TestGb && info.commitCharge == 28 * TestGb);
+
+			MemInfoValues impossible;
+			impossible.memTotal = 16 * TestGb;
+			impossible.memAvailable = 32 * TestGb;
+			MemoryInfoFromMemInfo(info, impossible);
+			CHECK_TRUE(info.physicalAvailable == 16 * TestGb && info.commitCharge == 0);
+		}
+
+		UBA_SUB_TEST(MemInfoCommitAndCgroup)
+		{
+			MemInfoValues values;
+			values.memTotal = 64 * TestGb;
+			values.memAvailable = 40 * TestGb;
+			values.swapTotal = 4 * TestGb;
+			values.swapFree = 3 * TestGb;
+			values.commitLimit = 36 * TestGb; // What an unenforced default reports: half of ram plus swap, which is below physical
+			values.committedAs = 50 * TestGb;
+
+			// Taking that at face value would arm the kill line at 32gb of a 64gb machine
+			MemoryInfo info;
+			MemoryInfoFromMemInfo(info, values);
+			CHECK_TRUE(info.commitLimit == 68 * TestGb && info.commitCharge == 25 * TestGb);
+
+			MemInfoValues enforced = values;
+			enforced.commitEnforced = true;
+			MemoryInfoFromMemInfo(info, enforced);
+			CHECK_TRUE(info.commitLimit == 36 * TestGb && info.commitCharge == 36 * TestGb); // Committed_AS past the limit saturates rather than wrapping
+			CHECK_TRUE(info.physicalTotal == 64 * TestGb);
+			CHECK_TRUE(info.commitCharge + info.commitAvailable == info.commitLimit);
+
+			// A container reads the host's figures from /proc/meminfo, so its own limit bounds both axes and the host's swap and CommitLimit stop applying
+			MemInfoValues contained = enforced;
+			contained.cgroupLimit = 8 * TestGb;
+			contained.cgroupCurrent = 6 * TestGb;
+			MemoryInfoFromMemInfo(info, contained);
+			CHECK_TRUE(info.physicalTotal == 8 * TestGb && info.physicalAvailable == 2 * TestGb);
+			CHECK_TRUE(info.commitLimit == 8 * TestGb && info.commitCharge == 6 * TestGb);
+			CHECK_TRUE(info.pageFileTotal == 0 && info.pageFileInUse == 0);
+
+			// Page cache the cgroup reclaims on demand is not memory a spawn has to wait for
+			MemInfoValues cached = contained;
+			cached.cgroupCache = 5 * TestGb;
+			MemoryInfoFromMemInfo(info, cached);
+			CHECK_TRUE(info.physicalAvailable == 7 * TestGb);
+
+			MemInfoValues hostUnderPressure = cached;
+			hostUnderPressure.memAvailable = 1 * TestGb;
+			MemoryInfoFromMemInfo(info, hostUnderPressure);
+			CHECK_TRUE(info.physicalAvailable == 1 * TestGb);
+
+			// A limit at or above installed memory is a cgroup with nothing to say
+			MemInfoValues atLimit = values;
+			atLimit.cgroupLimit = 64 * TestGb;
+			atLimit.cgroupCurrent = 60 * TestGb;
+			MemoryInfoFromMemInfo(info, atLimit);
+			CHECK_TRUE(info.physicalTotal == 64 * TestGb && info.physicalAvailable == 40 * TestGb);
+
+			// Usage past the limit cannot wrap what is left
+			MemInfoValues over = contained;
+			over.cgroupCurrent = 9 * TestGb;
+			MemoryInfoFromMemInfo(info, over);
+			CHECK_TRUE(info.physicalAvailable == 0 && info.commitCharge <= info.commitLimit);
+		}
+
+		UBA_SUB_TEST(MemInfoFeedsBothAxes)
+		{
+			MemInfoValues values;
+			values.memTotal = 64 * TestGb;
+			values.memAvailable = 40 * TestGb;
+			values.swapTotal = 4 * TestGb;
+			values.swapFree = 4 * TestGb;
+
+			MemoryInfo info;
+			MemoryInfoFromMemInfo(info, values);
+
+			MemTickInput hostLike;
+			hostLike.physicalTotal = info.physicalTotal;
+			hostLike.commitLimit = info.commitLimit;
+			hostLike.commitKillReserve = 4 * TestGb;
+			hostLike.physicalKillReserve = 4 * TestGb;
+
+			MemTickOutput out = ComputeMemTick(hostLike, MemEstimateMode::Legacy, MemThresholdMode::Headroom);
+			CHECK_TRUE(out.killThreshold == 64 * TestGb);
+			CHECK_TRUE(out.physicalKillThreshold == 60 * TestGb);
+		}
+
 		// A reserve is written as a size rather than a number, so the parse has to accept the suffixed form the toml uses
 		UBA_SUB_TEST(ReservesParseAsByteSizes)
 		{
@@ -2039,17 +2221,16 @@ namespace uba
 	UBA_TEST(Scheduler, MemoryInfo)
 	{
 		MemoryInfo info;
-		CHECK_TRUE(GetMemoryInfo2(logger, info));
-#if PLATFORM_WINDOWS || PLATFORM_MAC
+		// False carries the unmeasured shape rather than an answer, which only the platforms below can produce
+		if (!GetMemoryInfo2(logger, info))
+		{
+			CHECK_TRUE(!IsWindows && !IsMac && !IsLinux);
+			CHECK_TRUE(info.physicalTotal == 0 && info.physicalAvailable == 0 && info.commitCharge == 0);
+			return true;
+		}
+
 		CHECK_TRUE(info.physicalTotal != 0);
-#else
-		// Physical use and swap are not measured on these platforms. Zero physical values disable the physical watchdog thresholds.
-		CHECK_TRUE(info.physicalTotal == 0);
-		CHECK_TRUE(info.physicalAvailable == 0);
-		CHECK_TRUE(info.commitCharge == 0);
-		CHECK_TRUE(info.pageFileTotal == 0);
-		CHECK_TRUE(info.pageFileInUse == 0);
-#endif
+		CHECK_TRUE(info.pageFileInUse <= info.pageFileTotal);
 		CHECK_TRUE(info.physicalAvailable <= info.physicalTotal);
 		// Not comparable to physicalTotal either way: with the page file off the commit limit is physical minus what the kernel holds back
 		CHECK_TRUE(info.commitLimit != 0);
@@ -2062,6 +2243,65 @@ namespace uba
 		CHECK_TRUE(GetMemoryInfo(logger, memAvail, memTotal));
 		CHECK_TRUE(memTotal != 0);
 		CHECK_TRUE(memAvail <= memTotal);
+
+		return true;
+	}
+
+	// The tomls shipped next to the binaries are what configures a real build, and the loader is case sensitive, so a mistyped key leaves its feature off with nothing to show for it
+	UBA_TEST(Scheduler, ShippedConfigFiles)
+	{
+		StringBuffer<512> dir;
+		CHECK_TRUE(GetDirectoryOfCurrentModule(logger, dir));
+		dir.EnsureEndsWithSlash();
+
+		constexpr u64 expectedKillReserve = 4ull * 1024 * 1024 * 1024;
+
+		StringBuffer<512> hostFile(dir);
+		hostFile.Append(TCV("UbaHost.toml"));
+		if constexpr (IsWindows && IsHostArm) // Windows arm64 ships neither config
+			if (!FileExists(logger, hostFile.data))
+				return true;
+		CHECK_TRUE(FileExists(logger, hostFile.data));
+		{
+			Config config;
+			CHECK_TRUE(config.LoadFromFile(logger, hostFile.data));
+			const ConfigTable* scheduler = config.GetTable(TC("Scheduler"));
+			CHECK_TRUE(scheduler != nullptr);
+
+			bool watchdog = false;
+			CHECK_TRUE(scheduler->GetValueAsBool(watchdog, TC("MemWatchdog")) && watchdog);
+
+			MemoryWatchdogCreateInfo info;
+			ApplyMemoryWatchdogConfig(info, *scheduler, logger);
+			CHECK_TRUE(info.thresholdMode == MemThresholdMode::Headroom);
+			CHECK_TRUE(info.commitKillReserve == expectedKillReserve && info.physicalKillReserve == expectedKillReserve);
+			CHECK_TRUE(!info.commitWaitReserve && !info.physicalWaitReserve); // Zero measures the wait reserve each tick instead of fixing it
+		}
+
+		StringBuffer<512> agentFile(dir);
+		agentFile.Append(TCV("UbaAgent.toml"));
+		CHECK_TRUE(FileExists(logger, agentFile.data));
+		Config agentConfig;
+		CHECK_TRUE(agentConfig.LoadFromFile(logger, agentFile.data));
+		const ConfigTable* session = agentConfig.GetTable(TC("Session"));
+		CHECK_TRUE(session != nullptr);
+
+		const tchar* modeStr = nullptr;
+		MemThresholdMode mode = MemThresholdMode::Legacy;
+		CHECK_TRUE(session->GetValueAsString(modeStr, TC("MemThresholdMode")) && TryParseMemThresholdMode(mode, modeStr));
+		CHECK_TRUE(mode == MemThresholdMode::Headroom);
+
+		u64 waitReserve = 0;
+		u64 killReserve = 0;
+		CHECK_TRUE(session->GetValueAsBytes(waitReserve, TC("MemWaitReserve")) && waitReserve == 2 * expectedKillReserve);
+		CHECK_TRUE(session->GetValueAsBytes(killReserve, TC("MemKillReserve")) && killReserve == expectedKillReserve);
+
+		// Still read in the other modes and when a memory query fails, so they have to stay valid rather than being left behind
+		u8 waitPercent = 0;
+		u8 killPercent = 0;
+		GetValueAsMemPercent(waitPercent, *session, TC("MemWaitLoadPercent"), logger);
+		GetValueAsMemPercent(killPercent, *session, TC("MemKillLoadPercent"), logger);
+		CHECK_TRUE(waitPercent == 80 && killPercent == 90);
 
 		return true;
 	}

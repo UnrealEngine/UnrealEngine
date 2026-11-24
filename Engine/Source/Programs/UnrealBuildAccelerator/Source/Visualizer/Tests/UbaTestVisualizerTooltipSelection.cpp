@@ -148,6 +148,17 @@ int UBA_TOOLTIP_SELECTION_TEST_ENTRY()
 	Check(warm == context.measurements && v.GetTooltipCopyText() == copied, "graph redraw retains selection and cached metrics");
 	v.m_stats.cpuLoad = .5f; v.PaintGraphTooltip(context);
 	Check(v.GetTooltipCopyText(true).find(TC("CPU\t50.0%")) != TString::npos, "new graph sample refreshes its report");
+	// Where there is nothing to query past physical both axes carry the same numbers, and reporting them twice reads as two measurements
+	v.m_stats.memPhysicalTotal = v.m_stats.memTotal; v.m_stats.memPhysicalAvail = v.m_stats.memAvail;
+	v.PaintGraphTooltip(context); v.SelectAllTooltipText(); copied = v.GetTooltipCopyText();
+	Check(copied.find(TC("Physical Mem")) != TString::npos && copied.find(TC("Commit Mem")) == TString::npos, "coinciding memory axes report physical alone");
+	v.m_stats.memPhysicalAvail = v.m_stats.memAvail / 2; // Windows without a page file: equal totals, different availability
+	v.PaintGraphTooltip(context); v.SelectAllTooltipText(); copied = v.GetTooltipCopyText();
+	Check(copied.find(TC("Commit Mem")) != TString::npos, "equal totals with different availability still report commit");
+	v.m_stats.memTotal = v.m_stats.memPhysicalTotal * 2;
+	v.PaintGraphTooltip(context); v.SelectAllTooltipText(); copied = v.GetTooltipCopyText();
+	Check(copied.find(TC("Physical Mem")) != TString::npos && copied.find(TC("Commit Mem")) != TString::npos, "a commit axis of its own is still reported alongside physical");
+
 	v.m_activeProcessCount = 42; v.PaintActiveGraphTooltip(context); v.SelectAllTooltipText();
 	Check(v.GetTooltipCopyText().find(TC("Processes\t42")) != TString::npos, "active-process graph uses the selectable renderer");
 

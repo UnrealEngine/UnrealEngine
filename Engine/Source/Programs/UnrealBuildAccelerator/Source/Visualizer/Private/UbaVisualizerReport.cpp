@@ -299,7 +299,8 @@ namespace uba
 			};
 		if (m_stats.memPhysicalTotal)
 			memPair(TCV("Physical Mem"), m_stats.memPhysicalAvail, m_stats.memPhysicalTotal, m_memPhysicalColor);
-		memPair(TCV("Commit Mem"), m_stats.memAvail, m_stats.memTotal, m_memColor);
+		if (m_stats.memTotal != m_stats.memPhysicalTotal || m_stats.memAvail != m_stats.memPhysicalAvail)
+			memPair(TCV("Commit Mem"), m_stats.memAvail, m_stats.memTotal, m_memColor);
 		if (m_stats.memPageFileTotal && m_stats.memPageFileInUse)
 		{
 			u64 inUse = Min(m_stats.memPageFileInUse, m_stats.memPageFileTotal);

@@ -152,7 +152,7 @@ namespace uba
 	// The scheduler owns the processes, so a decision to stop spawning or to kill is handed back rather than acted on here
 	struct MemoryWatchdogHooks
 	{
-		Function<void(const StringView& reason)> killNewestProcess;
+		Function<bool(const StringView& reason)> killNewestProcess; // False when nothing could be killed
 		Function<u32()> getRunningLocalCount;
 		Function<void()> wakeScheduler;
 		Function<void(bool)> spawningDelayedChanged;
@@ -173,6 +173,9 @@ namespace uba
 
 		bool IsEnabled() const { return m_enabled; }
 
+		// Only the per-process walk reads these records, so there is nothing to keep where it does not run or has stopped. UntrackProcess stays ungated and balances itself on the lookup
+		bool IsTrackingProcesses() const;
+
 		// Spawn gate. The group's learned average floors the caller's prediction, one action's guess being the weaker evidence
 		bool OkToSpawn(u32 runningLocalCount, u64 memoryGroupId, u64 predictedMemoryUsage);
 		void SetSpawningDelayed(bool delayed);
@@ -192,9 +195,6 @@ namespace uba
 		struct GroupTraceRow { u64 key; u64 average; };
 		struct GroupEntry;
 		struct TrackedProcess;
-
-		// Only the per-process walk reads these records, so there is nothing to keep where it does not run or has stopped. UntrackProcess stays ungated and balances itself on the lookup
-		bool IsTrackingProcesses() const { return IsWindows && m_enabled; }
 
 		u64 GetGroupAverage(u64 memoryGroupId);
 		// Every atomic the gate needs, read once so a scan can test it against each candidate's prediction without re-reading them

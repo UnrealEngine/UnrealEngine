@@ -28,7 +28,7 @@ fi
 
 echo "=== Building Targets ==="
 
-bash "${run_ubt}" "${project_argument[@]}" -NoUba -NoUbaLocal -NoSNDBS -NoXGE \
+bash "${run_ubt}" "${project_argument[@]}" -NoUba -NoUbaLocal -NoSNDBS -NoXGE -novfs \
 	-Target="UbaAgent Linux $config $options" \
 	-Target="UbaCli Linux $config $options" \
 	-Target="UbaDetours Linux $config" \

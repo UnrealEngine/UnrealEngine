@@ -2398,7 +2398,9 @@ namespace uba
 			UpdateDirTableSnapshot(false);
 
 			GetMemoryInfo(m_logger, memAvail, memTotal);
+			bool memReadThisCall = !HostMemInfoWasLastGood();
 			memInfoValid = GetMemoryInfo2(m_logger, memInfo);
+			memReadThisCall = memReadThisCall && !HostMemInfoWasLastGood();
 			m_memAvail = memAvail;
 			m_memTotal = memTotal;
 			m_memPhysicalAvail = memInfo.physicalAvailable;
@@ -2406,7 +2408,8 @@ namespace uba
 			m_memPageFileInUse = memInfo.pageFileInUse;
 			m_memPageFileTotal = memInfo.pageFileTotal;
 
-			if (!hasMemoryHeadroom(m_memKillLoadPercent, m_memKillReserve))
+			// Last good values may still gate spawning below, but they cannot kill
+			if (memReadThisCall && !hasMemoryHeadroom(m_memKillLoadPercent, m_memKillReserve))
 			{
 				for (auto it = activeProcesses.rbegin(); it != activeProcesses.rend(); ++it)
 				{
@@ -2443,6 +2446,8 @@ namespace uba
 
 				if (!firstCall)
 				{
+					// This loop spawns against what it reads, so it cannot be served the snapshot taken before the previous spawn
+					InvalidateHostMemInfo();
 					GetMemoryInfo(m_logger, memAvail, memTotal);
 					memInfoValid = GetMemoryInfo2(m_logger, memInfo);
 					m_memAvail = memAvail;

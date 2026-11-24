@@ -1848,7 +1848,9 @@ namespace uba
 					if (m_config.showCpuMemStats)
 					{
 						drawGraph(3, session.cpuLoad, 0.0f, -1.0, m_cpuPen, false);
-						drawGraph(4, session.memAvail, session.memTotal, 1.0, m_memPen, false);
+						// Where there is nothing to query past physical the two axes carry the same numbers, and a second line on top of the first reads as a second measurement
+						if (session.memTotal != session.memPhysicalTotal || session.memAvail != session.memPhysicalAvail)
+							drawGraph(4, session.memAvail, session.memTotal, 1.0, m_memPen, false);
 						if (session.memPhysicalTotal)
 							drawGraph(5, session.memPhysicalAvail, session.memPhysicalTotal, 1.0, m_memPhysicalPen, false, 1);
 						// In-use samples, not available, so the fraction comes from the scale rather than the inverting maxValue path

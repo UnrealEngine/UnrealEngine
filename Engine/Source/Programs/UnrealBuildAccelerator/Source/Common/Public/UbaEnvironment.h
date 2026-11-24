@@ -28,7 +28,8 @@ namespace uba
 	void TouchPagesTracked(const void* mem, u64 size, const tchar* ioTrackName); // TouchPages inside a MappedRead IoTrack claim. Not for detours, claiming uses thread_local
 
 	void GetMachineId(StringBufferBase& out);
-	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal); // Total is the commit limit, or physical plus a page file guess when the page file cannot be queried. Prefer GetMemoryInfo2
+	// Total is the commit limit on windows, physical alone elsewhere and under wine. Available is MemAvailable on linux, which counts only part of the reclaimable cache and so reads lower than the windows figure for the same workload: a reserve tuned against one does not transfer. False means nothing measured the machine. Prefer GetMemoryInfo2
+	bool GetMemoryInfo(Logger& logger, u64& outAvailable, u64& outTotal);
 
 	struct MemoryInfo
 	{
@@ -49,6 +50,25 @@ namespace uba
 	};
 
 	bool GetMemoryInfo2(Logger& logger, MemoryInfo& out); // Raw numbers only, nothing derived and nothing latched
+
+	struct MemInfoValues
+	{
+		u64 memTotal = 0;
+		u64 memAvailable = 0;
+		u64 swapTotal = 0;
+		u64 swapFree = 0;
+		u64 commitLimit = 0; // CommitLimit and Committed_AS are the kernel's own commit accounting, which physical plus swap only approximates. Zero when the file does not report them
+		u64 committedAs = 0;
+		u64 cgroupLimit = 0; // A container sees the host's figures in /proc/meminfo, so its own limit is the only one that bounds it. Zero when there is no limit to honour
+		u64 cgroupCurrent = 0;
+		u64 cgroupCache = 0; // Of cgroupCurrent, the part that is reclaimable page cache
+		bool commitEnforced = false; // vm.overcommit_memory == 2. Otherwise CommitLimit bounds nothing and Committed_AS routinely passes it
+	};
+	// Parses a linux /proc/meminfo. Wine exposes the host's copy under Z:, so the windows build reads it too rather than trusting the counters wine synthesizes. False when the file is absent or predates MemAvailable
+	bool ReadMemInfoFile(MemInfoValues& out, const tchar* fileName); // Declared here so a test can drive the parse and the derivation
+	void MemoryInfoFromMemInfo(MemoryInfo& out, const MemInfoValues& values);
+	void InvalidateHostMemInfo(); // The two getters above reuse one parse for a few milliseconds. A caller re-reading to see whether something it just did freed memory has to drop that first
+	bool HostMemInfoWasLastGood(); // True when the last getter call on this thread did not read the host's file and returned the last good values or wine's synthesized ones instead, which may not be acted on with a kill
 	bool TryParseMemThresholdMode(MemThresholdMode& out, const tchar* str);
 	inline u64 MemPercentOf(u64 value, u8 percent) { return u64(double(value) * double(percent) / 100.0); }
 	// Zero gives the base back, arming the axis at the limit rather than disabling it. At or above the base clamps to one byte, since zero is what a threshold comparison reads as "axis off"

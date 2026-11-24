@@ -1757,14 +1757,15 @@ namespace uba
 		u64 capacity = 92ull*1024*1024*1024;
 		if (!IsWindows || IsRunningWine())
 		{
+			// The size of the machine rather than what is free right now, since the capacity is fixed for the session and nothing checks it later.
+			// Capped even when nothing measured the machine, since the fallback still carries installed memory and an uncapped reservation is what the kernel refuses
 			u64 memAvail;
 			u64 memTotal;
-			if (GetMemoryInfo(m_logger, memAvail, memTotal))
-			{
-				// Round down to the nearest GB, since a mapping the exact size of ram is still refused, but never to nothing
-				u64 gigabyte = 1024ull*1024*1024;
-				capacity = Min(capacity, Max(gigabyte, (memAvail / gigabyte) * gigabyte));
-			}
+			GetMemoryInfo(m_logger, memAvail, memTotal);
+
+			// Round down to the nearest GB, since a mapping the exact size of ram is still refused, but never to nothing
+			u64 gigabyte = 1024ull*1024*1024;
+			capacity = Min(capacity, Max(gigabyte, (memTotal / gigabyte) * gigabyte));
 		}
 		if (!m_fileMappingBuffer.Init(TC("FileDataNoDelete"), capacity, 1ull*1024*1024)) // 32 slots to be able to add multiple files in parallel
 			return m_logger.Error(TC("Failed to reserve %s for permanent file data"), BytesToText(capacity).str);

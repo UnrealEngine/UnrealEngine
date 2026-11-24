@@ -223,12 +223,7 @@ namespace uba
 		m_memQueueScanDepth = Max(info.memQueueScanDepth, 1u);
 		m_memQueueMaxSkips = info.memQueueMaxSkips;
 
-		#if PLATFORM_LINUX // Only implemented for normal windows for now
-		constexpr bool supportsMemoryWatchdog = false;
-		#else
-		bool supportsMemoryWatchdog = !IsRunningWine();
-		#endif
-		if (info.memWatchdog && supportsMemoryWatchdog)
+		if (info.memWatchdog)
 		{
 			m_memoryWatchdogInfo = info.memWatchdogInfo;
 			m_useMemoryWatchdog = true;
@@ -269,15 +264,17 @@ namespace uba
 		if (m_useMemoryWatchdog)
 		{
 			MemoryWatchdogHooks hooks;
-			hooks.killNewestProcess = [this](const StringView& reason) { KillNewestLocalProcess(reason); };
+			hooks.killNewestProcess = [this](const StringView& reason) { return KillNewestLocalProcess(reason); };
 			hooks.getRunningLocalCount = [this]() { return AtomicStatsLoad(m_stats.runningLocalCount); };
 			hooks.wakeScheduler = [this]() { m_updateThreadWakeup.Set(); };
 			hooks.spawningDelayedChanged = [this](bool delayed) { m_session.GetTrace().SchedulerUpdate(delayed); };
 			hooks.retainTrackedProcess = [](void* userData) { ++((ExitProcessInfo*)userData)->refCount; };
 			hooks.releaseTrackedProcess = [](void* userData) { auto ep = (ExitProcessInfo*)userData; UBA_ASSERT(ep->refCount); if (!--ep->refCount) delete ep; };
 
-			m_session.SetNativeProcessCreatedFunc([this](ProcessImpl& process) { NativeProcessCreated(process); });
 			m_memoryWatchdog.Start(m_memoryWatchdogInfo, hooks, m_session.GetRootDir());
+			// The callback reads the user data of every native process as scheduler exit info, and only the windows process snapshot uses what it records
+			if (m_memoryWatchdog.IsTrackingProcesses())
+				m_session.SetNativeProcessCreatedFunc([this](ProcessImpl& process) { NativeProcessCreated(process); });
 		}
 
 		if (m_maxRacingWeight != 0)
@@ -2742,7 +2739,7 @@ namespace uba
 		}
 	}
 
-	void Scheduler::KillNewestLocalProcess(StringView reason)
+	bool Scheduler::KillNewestLocalProcess(StringView reason)
 	{
 		ProcessHandle ph;
 
@@ -2761,14 +2758,16 @@ namespace uba
 		{
 			ph = m_session.GetNewestLocalProcess();
 			if (!ph.IsValid())
-				return;
+				return false;
 		}
 
 		m_session.GetTrace().SchedulerKillProcess(ph.GetId(), reason);
 
 		u64 startTime = GetTime();
-		if (ProcessReturned(*ph.m_process, true))
-			m_session.GetLogger().Info(TC("Killed process %s (%s) - %s"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str, reason.data);
+		if (!ProcessReturned(*ph.m_process, true))
+			return false;
+		m_session.GetLogger().Info(TC("Killed process %s (%s) - %s"), ph.GetStartInfo().GetDescription(), TimeToText(GetTime() - startTime).str, reason.data);
+		return true;
 	}
 
 	void Scheduler::ThreadRacingCheckLoop()

@@ -14,6 +14,9 @@
 
 namespace uba
 {
+	// Per process figures come from the windows process snapshot, which wine cannot fill. Evaluated once, since OkToSpawn consults it per candidate
+	static bool TrackProcesses() { static const bool trackProcesses = IsWindows && !IsRunningWine(); return trackProcesses; }
+
 	#if PLATFORM_WINDOWS
 	constexpr u32 CreateTimeOffset = 32;
 	constexpr u32 PidOffset = 80;
@@ -330,13 +333,15 @@ namespace uba
 		return 0;
 	}
 
+	bool MemoryWatchdog::IsTrackingProcesses() const { return TrackProcesses() && m_enabled; }
+
 	bool MemoryWatchdog::OkToSpawn(u32 runningLocalCount, u64 memoryGroupId, u64 predictedMemoryUsage)
 	{
 		if (!m_enabled)
 			return true;
 
 		SpawnGate gate = LoadSpawnGate();
-		if (!memoryGroupId)
+		if (!memoryGroupId || !TrackProcesses()) // Without the snapshot no group ever gets an average, so the lookups below would take the lock to find nothing
 			return IsWithinThresholds(gate, runningLocalCount, predictedMemoryUsage);
 
 		// A lock-free bound first, since this runs per candidate under the queue's lock. The test only tightens as the prediction grows, so a yes for the largest group on record is a yes here
@@ -387,7 +392,7 @@ namespace uba
 	void MemoryWatchdog::ProcessStart(const MemoryAction& action)
 	{
 		// Not gated on m_enabled, which the thread can clear mid build. ProcessGroupExit has to be able to book out whatever this booked in
-		if (!IsWindows || !action.memoryGroupId)
+		if (!TrackProcesses() || !action.memoryGroupId)
 			return;
 
 		u64 reserveDelta = 0;
@@ -438,7 +443,7 @@ namespace uba
 
 	void MemoryWatchdog::ProcessGroupExit(const MemoryAction& action, u64 processPeakMemory)
 	{
-		if (!IsWindows || !action.memoryGroupId)
+		if (!TrackProcesses() || !action.memoryGroupId)
 			return;
 
 		ReleasePendingReserve(action);
@@ -633,7 +638,7 @@ namespace uba
 
 	void MemoryWatchdog::LoadTrackTable(const tchar* rootDir)
 	{
-		if (!IsWindows)
+		if (!TrackProcesses())
 			return;
 
 		StringBuffer<> fileName;
@@ -716,7 +721,7 @@ namespace uba
 			m_trace.StatusUpdate(TraceStartRow+7, 1, TCV("PagefileWrite"), LogEntryType_Info);
 		}
 
-		Vector<u8> queryBuffer(1024 * 1024);
+		Vector<u8> queryBuffer(TrackProcesses() ? 1024 * 1024 : 0);
 		Vector<MemTickGroup> tickGroups;
 		Vector<MemTickProcess> tickProcesses;
 		UnorderedMap<u64, u64> groupAverages; // Copied so the process walk needs no second lock
@@ -745,8 +750,25 @@ namespace uba
 			if (!m_enabled)
 				continue;
 
-			GetMemoryInfo(m_logger, memAvail, memTotal);
-			GetMemoryInfo2(m_logger, memInfo);
+			// A failed read keeps the previous tick's numbers, and the getters can serve last good ones. Both are fine for the estimate, but only numbers read this tick may kill
+			u64 tickAvail;
+			u64 tickTotal;
+			bool tickRead = false;
+			if (GetMemoryInfo(m_logger, tickAvail, tickTotal))
+			{
+				memAvail = tickAvail;
+				memTotal = tickTotal;
+				tickRead = !HostMemInfoWasLastGood();
+			}
+
+			MemoryInfo tickInfo;
+			if (GetMemoryInfo2(m_logger, tickInfo))
+			{
+				memInfo = tickInfo;
+				tickRead = tickRead && !HostMemInfoWasLastGood();
+			}
+			else
+				tickRead = false;
 
 			SnapshotGroups(tickGroups, groupAverages, groupTraceRows);
 
@@ -766,44 +788,49 @@ namespace uba
 			}
 
 			#if PLATFORM_WINDOWS
-			ULONG returnedSize;
-			bool snapshotOk = false;
-			while (true)
+			if (TrackProcesses())
 			{
-				NTSTATUS res = NtQuerySystemInformation(SystemProcessInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize);
-				if (res == STATUS_SUCCESS)
+				ULONG returnedSize;
+				bool snapshotOk = false;
+				const tchar* snapshotError = nullptr;
+				while (true)
 				{
-					snapshotOk = true;
+					NTSTATUS res = NtQuerySystemInformation(SystemProcessInformation, queryBuffer.data(), (u32)queryBuffer.size(), &returnedSize);
+					if (res == STATUS_SUCCESS)
+					{
+						snapshotOk = true;
+						break;
+					}
+					if (res == STATUS_INFO_LENGTH_MISMATCH)
+					{
+						queryBuffer.resize(returnedSize + (10*PagefileUsageOffset));
+						continue;
+					}
+					snapshotError = TC("NtQuerySystemInformation failed");
 					break;
 				}
-				if (res == STATUS_INFO_LENGTH_MISMATCH)
+
+				if (snapshotOk && *(ULONG*)queryBuffer.data() < PagefileUsageOffset + 8)
+					snapshotError = TC("NtQuerySystemInformation does not contain PageFileUsage");
+
+				if (snapshotError)
 				{
-					queryBuffer.resize(returnedSize + (10*PagefileUsageOffset));
-					continue;
+					m_logger.Warning(TC("%s. Memory tracking disabled."), snapshotError);
+					m_enabled = false;
+					m_sampleCount = 1; // Nothing else will raise it, and Start is waiting
+					m_hooks.wakeScheduler();
+					return;
 				}
-				m_logger.Warning(TC("NtQuerySystemInformation failed. Memory tracking disabled."));
-				break;
-			}
-
-			if (snapshotOk && *(ULONG*)queryBuffer.data() < PagefileUsageOffset + 8)
-			{
-				m_logger.Warning(TC("NtQuerySystemInformation does not contain PageFileUsage. Memory tracking disabled."));
-				snapshotOk = false;
-			}
-
-			if (!snapshotOk)
-			{
-				m_enabled = false;
-				m_sampleCount = 1; // Nothing else will raise it, and Start is waiting
-				m_hooks.wakeScheduler();
-				return;
 			}
 			#endif
 
 			u64 trackedProcessMemory = 0;
 			u64 untrackedMemory = 0;
 			u32 activeProcessCount = 0;
-			SampleProcesses(tickProcesses, groupAverages, queryBuffer.data(), trackedProcessMemory, untrackedMemory, activeProcessCount);
+			#if PLATFORM_WINDOWS
+			if (TrackProcesses())
+				SampleProcesses(tickProcesses, groupAverages, queryBuffer.data(), trackedProcessMemory, untrackedMemory, activeProcessCount);
+			#endif
 
 			u64 memUsed = memTotal - memAvail;
 			u64 memPhysicalUsed = memInfo.physicalTotal - Min(memInfo.physicalAvailable, memInfo.physicalTotal);
@@ -872,17 +899,26 @@ namespace uba
 					m_hooks.wakeScheduler();
 				}
 
-				while ((tick.killThreshold && memUsed > tick.killThreshold) || (tick.physicalKillThreshold && memPhysicalUsed > tick.physicalKillThreshold))
+				while (tickRead && ((tick.killThreshold && memUsed > tick.killThreshold) || (tick.physicalKillThreshold && memPhysicalUsed > tick.physicalKillThreshold)))
 				{
 					if (m_hooks.getRunningLocalCount() <= 1)
 						break;
 					m_lastKillTime = GetTime();
 
 					str.Clear().Appendf(TC("Low on memory (commit %s/%s, physical %s/%s). Kill thresholds are %s and %s"), BytesToText(memUsed).str, BytesToText(memTotal).str, BytesToText(memPhysicalUsed).str, BytesToText(memInfo.physicalTotal).str, BytesToText(tick.killThreshold).str, BytesToText(tick.physicalKillThreshold).str);
-					m_hooks.killNewestProcess(str);
-
-					if (!GetMemoryInfo(m_logger, memAvail, memTotal) || !GetMemoryInfo2(m_logger, memInfo))
+					if (!m_hooks.killNewestProcess(str)) // The same process that refused would be picked again, with nothing in between to wait
 						break;
+
+					// Whether the kill helped is the loop's exit condition, so this read cannot be served from the cache the getters keep
+					InvalidateHostMemInfo();
+					u64 killAvail;
+					u64 killTotal;
+					MemoryInfo killInfo;
+					if (!GetMemoryInfo(m_logger, killAvail, killTotal) || HostMemInfoWasLastGood() || !GetMemoryInfo2(m_logger, killInfo) || HostMemInfoWasLastGood())
+						break;
+					memAvail = killAvail;
+					memTotal = killTotal;
+					memInfo = killInfo;
 					memUsed = memTotal - memAvail;
 					memPhysicalUsed = memInfo.physicalTotal - Min(memInfo.physicalAvailable, memInfo.physicalTotal);
 				}
@@ -907,7 +943,7 @@ namespace uba
 							m_trace.StatusUpdate(TraceStartRow+7, 6, CountToText(writes), LogEntryType_Info);
 						}
 
-						if (memUsed > memInfo.physicalTotal && activeProcessCount > 6 && writes > m_settings.pagefileActivityThreshold)
+						if (tickRead && memUsed > memInfo.physicalTotal && activeProcessCount > 6 && writes > m_settings.pagefileActivityThreshold)
 						{
 							// Snapping the percent to where usage is right now only works against the base that percent is measured on
 							startWaitPercent = m_settings.thresholdMode != MemThresholdMode::Legacy ? u8(double(memPhysicalUsed)/double(memInfo.physicalTotal) * 100.0f) : u8(double(memUsed)/double(memTotal) * 100.0f);
