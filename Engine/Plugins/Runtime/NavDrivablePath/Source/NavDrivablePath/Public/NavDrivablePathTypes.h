@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
+#include "Math/NumericLimits.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
@@ -16,6 +17,9 @@ namespace UE::NavDrivablePath
 {
 	/** Holds the fraction a slope-corrected radius may exceed the base radius by and still count as the base radius. */
 	constexpr double NegligibleRadiusGrowth = UE_DOUBLE_KINDA_SMALL_NUMBER;
+
+	/** Holds the slope-corrected radius a free space answers when it cannot answer, as after a failed neighbor query; no chain turns at it. */
+	constexpr double UnknownSlopeRadius = TNumericLimits<double>::Max();
 
 	/** Fewest distinct route points a plan needs: a start and a goal. */
 	constexpr int32 MinRoutePointCount = 2;
@@ -458,7 +462,7 @@ struct FNavDrivablePathPlanStats
 	UPROPERTY(VisibleAnywhere, Category = "Drivable Path")
 	int32 NumSparseAttempts = 0;
 
-	/** Corridors the planner built a free space for, or tried to; 0 when it refused its input or never ran. */
+	/** Corridors the planner built or started a free space for, or tried to, the corner arcs' on-demand one included; 0 when it refused its input. */
 	UPROPERTY(VisibleAnywhere, Category = "Drivable Path")
 	int32 NumCorridorFreeSpaceBuilds = 0;
 

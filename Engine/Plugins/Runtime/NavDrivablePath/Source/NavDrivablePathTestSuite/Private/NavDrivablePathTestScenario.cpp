@@ -74,13 +74,55 @@ namespace UE::NavDrivablePath::Test
 		return Outcome;
 	}
 
+	FPlanOutcome PlanOnPolygonSource(const FTestScenario& Scenario, const FNavDrivablePathPlanParams& Params)
+	{
+		TArray<NavNodeRef> Seeds;
+		for (const int32 PolyIndex : Scenario.Corridor.Polys)
+		{
+			Seeds.Add(static_cast<NavNodeRef>(PolyIndex));
+		}
+
+		const FTestNavMesh& Mesh = Scenario.Mesh;
+		const auto GetPolyVertices = [&Mesh](const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
+		{
+			return GetMeshPolyVertices(Mesh, NodeRef, OutVertices);
+		};
+
+		const auto GetNeighborPortals = [&Mesh](const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
+		{
+			return AppendMeshPolyPortals(Mesh, NodeRef, OutPortals);
+		};
+
+		FPlanOutcome Outcome;
+		const FPlanner Planner;
+		Outcome.bPlanned = Planner.Plan(FPolygonSource{ Seeds, GetPolyVertices, GetNeighborPortals }
+			, Scenario.Route
+			, ToDirectedLocation(Scenario.Start)
+			, ToDirectedLocation(Scenario.Goal)
+			, Params
+			, Outcome.Result
+			, &Outcome.Debug);
+		return Outcome;
+	}
+
 	void PlanWithRetries(const FTestScenario& Scenario, const FNavDrivablePathPlanParams& Params, FRetryPlanOutcome& OutOutcome)
+	{
+		PlanWithRetries(Scenario, Params, [&Params](const FTestScenario& Attempt)
+		{
+			return PlanAlongRoute(Attempt, Params);
+		}, OutOutcome);
+	}
+
+	void PlanWithRetries(const FTestScenario& Scenario
+		, const FNavDrivablePathPlanParams& Params
+		, const TFunctionRef<FPlanOutcome(const FTestScenario& Attempt)> PlanAttempt
+		, FRetryPlanOutcome& OutOutcome)
 	{
 		OutOutcome = FRetryPlanOutcome();
 		FTestScenario Attempt = Scenario;
 		for (int32 Retry = 0; ; ++Retry)
 		{
-			OutOutcome.Last = PlanAlongRoute(Attempt, Params);
+			OutOutcome.Last = PlanAttempt(Attempt);
 			OutOutcome.AttemptResults.Add(OutOutcome.Last.Result);
 			OutOutcome.Corridor = Attempt.Corridor;
 			OutOutcome.Route = Attempt.Route;

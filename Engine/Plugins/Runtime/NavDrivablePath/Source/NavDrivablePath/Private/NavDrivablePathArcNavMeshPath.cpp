@@ -17,6 +17,7 @@
 #include "NavigationSystem.h"
 #include "NavigationSystemTypes.h"
 #include "NavMesh/RecastNavMesh.h"
+#include "NavMesh/RecastQueryFilter.h"
 #include "Templates/Function.h"
 #include "UObject/Class.h"
 #include "VisualLogger/VisualLoggerTypes.h"
@@ -201,6 +202,54 @@ namespace UE::NavDrivablePath
 		}
 
 
+		/** Returns true when PolyRef names a ground polygon, no off-mesh link, that Filter accepts, as every polygon of a free space is. */
+		bool IsPassableGroundPoly(const dtNavMesh* DetourMesh, const FRecastQueryFilter* Filter, const NavNodeRef PolyRef)
+		{
+			const dtMeshTile* Tile = nullptr;
+			const dtPoly* Poly = nullptr;
+			return DetourMesh != nullptr
+				&& Filter != nullptr
+				&& dtStatusSucceed(DetourMesh->getTileAndPolyByRef(PolyRef, &Tile, &Poly))
+				&& Poly->getType() == DT_POLYTYPE_GROUND
+				&& Filter->passFilter(PolyRef, Tile, Poly);
+		}
+
+		/** Returns true when an edge of the polygon PolyRef comes within Range of the segment A-B in XY. */
+		bool IsPolyWithinRangeOfSegment(const ARecastNavMesh* NavMesh
+			, const NavNodeRef PolyRef
+			, const FVector2D& A
+			, const FVector2D& B
+			, const double Range)
+		{
+			TArray<FVector> Vertices;
+			if (!NavMesh->GetPolyVerts(PolyRef, Vertices))
+			{
+				return false;
+			}
+
+			for (int32 Index = 0, Previous = Vertices.Num() - 1; Index < Vertices.Num(); Previous = Index++)
+			{
+				if (Planar::DistanceSegmentToSegment(A, B, FVector2D(Vertices[Previous]), FVector2D(Vertices[Index])) <= Range)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		/**
+		 * Names the polygons outside the free space that a chain may pass through (CollectTraversedPolys): the ground polygons Filter
+		 * accepts that come within RangeFromSegment of the segment between the two points in XY, at a height the agent can reach from
+		 * the crossing. A null DetourMesh or Filter allows none.
+		 */
+		struct FPolyChainFallback
+		{
+			const dtNavMesh* DetourMesh = nullptr;
+			const FRecastQueryFilter* Filter = nullptr;
+			double RangeFromSegment = 0.;
+		};
+
 		/** Polygons a chain between two consecutive points' polygons may insert at most: enough to go around a vertex eight polygons share. */
 		constexpr int32 MaxPolyChainLength = 4;
 
@@ -261,19 +310,23 @@ namespace UE::NavDrivablePath
 
 		/**
 		 * Appends to OutCorridor the polygons strictly between From and To (AppendPolyChainThrough), first among the free-space polygons
-		 * the segment A-B crosses, which are the ones the points pass through, then among all of them: two layers that touch in XY are
-		 * joined on the navmesh around the touch, by polygons the points never cross. False when neither search finds a chain.
+		 * the segment A-B crosses, which are the ones the points pass through, then among all the free-space polygons: two layers that
+		 * touch in XY are joined on the navmesh around the touch, by polygons the points never cross. Last among the polygons
+		 * IsFallbackPoly accepts, which lie outside the free space: one that kept its polygons on demand holds only those the path lies
+		 * on or passes. False when no search finds a chain.
 		 */
 		bool AppendPolyChain(const ARecastNavMesh* NavMesh
 			, const FPolygonFreeSpace& FreeSpace
+			, const TFunctionRef<bool(NavNodeRef)> IsFallbackPoly
 			, const NavNodeRef From
 			, const NavNodeRef To
 			, const FVector2D& A
 			, const FVector2D& B
 			, TArray<NavNodeRef>& OutCorridor)
 		{
-			// The free space holds the polygons the query's filter accepted and no link polygons, which GetPolyNeighbors lists among
-			// the edge neighbors; a chain through anything else would put a polygon the search could not use into the corridor.
+			// The free space holds polygons the query's filter accepted and no link polygons, which GetPolyNeighbors lists among the edge
+			// neighbors, and IsFallbackPoly accepts no others; a chain through anything else would put a polygon the search could not use
+			// into the corridor.
 			const auto IsCrossedFreeSpacePoly = [&FreeSpace, &A, &B](const NavNodeRef PolyRef)
 			{
 				const int32 PolyIndex = FreeSpace.FindPolyIndex(PolyRef);
@@ -286,7 +339,8 @@ namespace UE::NavDrivablePath
 			};
 
 			return AppendPolyChainThrough(NavMesh, From, To, IsCrossedFreeSpacePoly, OutCorridor)
-				|| AppendPolyChainThrough(NavMesh, From, To, IsFreeSpacePoly, OutCorridor);
+				|| AppendPolyChainThrough(NavMesh, From, To, IsFreeSpacePoly, OutCorridor)
+				|| AppendPolyChainThrough(NavMesh, From, To, IsFallbackPoly, OutCorridor);
 		}
 
 		/** The rise an agent can take between two polygons at a crossing: Detour's step height there plus its slope over the planar distance. */
@@ -345,15 +399,16 @@ namespace UE::NavDrivablePath
 
 		/**
 		 * Collects the polygons the points pass through, in order, each run once. Consecutive polygons that share no edge get the shortest
-		 * chain of at most MaxPolyChainLength edge neighbors from FreeSpace inserted, among the polygons the segment between the points
-		 * crosses when one exists (AppendPolyChain); false when none exists, since a pair without a shared edge has no portal. The free space
-		 * keeps two layers that touch in XY as connected (FPolygonFreeSpace::BuildAlongRoute), so a crossing between them gets the chain that
-		 * joins them on the navmesh: polygons the points never cross, which the corridor may already hold elsewhere. False when, at a
-		 * crossing between two polygons, the polygon entered lies higher or lower than the one left by more than FWalkableRise allows, as
-		 * between two layers that touch in XY: the points would jump between them.
+		 * chain of at most MaxPolyChainLength edge neighbors inserted (AppendPolyChain): among the polygons of FreeSpace when it holds a
+		 * chain, else among the polygons Fallback allows. False when no chain exists, since a pair without a shared edge has no
+		 * portal. The free space keeps two layers that touch in XY as connected (FPolygonFreeSpace::BuildAlongRoute), so a crossing
+		 * between them gets the chain that joins them on the navmesh: polygons the points never cross, which the corridor may already
+		 * hold elsewhere. False when, at a crossing between two polygons, the polygon entered lies higher or lower than the one left by
+		 * more than FWalkableRise allows, as between two layers that touch in XY: the points would jump between them.
 		 */
 		bool CollectTraversedPolys(const ARecastNavMesh* NavMesh
 			, const FPolygonFreeSpace& FreeSpace
+			, const FPolyChainFallback& Fallback
 			, const TArray<FNavPathPoint>& Points
 			, TArray<NavNodeRef>& OutCorridor)
 		{
@@ -392,11 +447,23 @@ namespace UE::NavDrivablePath
 						return false;
 					}
 
-					if (!AppendPolyChain(NavMesh, FreeSpace, FromPolyRef, Point.NodeRef, FVector2D(From->Location), FVector2D(Point.Location)
-						, OutCorridor))
+					// A chain past the free space stays on the layer of the crossing: a polygon of it rises from the crossing by no more than
+					// the agent can take, which a polygon of a layer stacked above or below does not.
+					const FVector2D SegmentStart(From->Location);
+					const FVector2D SegmentEnd(Point.Location);
+					const auto IsFallbackPoly = [NavMesh, &Fallback, &Walkable, &OnFromPoly, &SegmentStart, &SegmentEnd](const NavNodeRef PolyRef)
+					{
+						FVector OnPoly;
+						return IsPassableGroundPoly(Fallback.DetourMesh, Fallback.Filter, PolyRef)
+							&& IsPolyWithinRangeOfSegment(NavMesh, PolyRef, SegmentStart, SegmentEnd, Fallback.RangeFromSegment)
+							&& NavMesh->GetClosestPointOnPoly(PolyRef, OnFromPoly, OnPoly)
+							&& FMath::Abs(OnPoly.Z - OnFromPoly.Z) <= Walkable.MaxRiseBetween(OnFromPoly, OnPoly, PolyRef);
+					};
+
+					if (!AppendPolyChain(NavMesh, FreeSpace, IsFallbackPoly, FromPolyRef, Point.NodeRef, SegmentStart, SegmentEnd, OutCorridor))
 					{
 						UE_LOGF(LogNavDrivablePath, Warning, "Arc path corridor polygons %llu and %llu share no edge "
-							"and no chain of %d free-space polygons joins them", FromPolyRef, Point.NodeRef, MaxPolyChainLength);
+							"and no chain of %d passable polygons joins them", FromPolyRef, Point.NodeRef, MaxPolyChainLength);
 						return false;
 					}
 				}
@@ -616,7 +683,18 @@ namespace UE::NavDrivablePath
 		// The corridor lists the polygons the points pass through, which an arc may take outside the planned corridor; no
 		// per-polygon costs come with them, so GetCostFromIndex reports 0 for a planned path.
 		TArray<NavNodeRef> Corridor;
-		if (!CollectTraversedPolys(NavMesh, FreeSpace, LiftedPoints, Corridor))
+		// Only a free space that kept its polygons on demand can lack a polygon of a chain, and FPlanner::Plan runs the corner arcs on
+		// one. The fallback reads the filter the plan read and stays within the range that free space keeps around its route.
+		const FSharedConstNavQueryFilter QueryFilter = GetFilter().IsValid() ? GetFilter() : NavMesh->GetDefaultQueryFilter();
+		FPolyChainFallback Fallback;
+		if (PlanResult.Stats.Stage == ENavDrivablePathPlanStage::CornerArcs && PlanParams.HasCornerArcFreeSpace() && QueryFilter.IsValid())
+		{
+			Fallback.DetourMesh = NavMesh->GetRecastMesh();
+			Fallback.Filter = static_cast<const FRecastQueryFilter*>(QueryFilter->GetImplementation());
+			Fallback.RangeFromSegment = PlanParams.GetCornerArcFreeSpaceRange();
+		}
+
+		if (!CollectTraversedPolys(NavMesh, FreeSpace, Fallback, LiftedPoints, Corridor))
 		{
 			return FailAfterPlan();
 		}

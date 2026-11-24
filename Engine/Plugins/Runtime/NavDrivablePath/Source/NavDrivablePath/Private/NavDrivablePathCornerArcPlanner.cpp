@@ -214,9 +214,10 @@ namespace UE::NavDrivablePath
 		};
 
 		/** Holds what every chain of one BuildBestChain call shares. */
-		struct FChainInput
+		template <typename FreeSpaceType>
+		struct TChainInput
 		{
-			const FPolygonFreeSpace& FreeSpace;
+			const FreeSpaceType& FreeSpace;
 			FDirectedLocation2D Start;
 			FDirectedLocation2D Goal;
 			double Radius = 0.;
@@ -262,7 +263,8 @@ namespace UE::NavDrivablePath
 		 * common tangent are joined by the shortest Dubins word inside the free space at the smaller of their radii. InOutStats counts the
 		 * searches and the joins. False when a pair cannot be joined or a corner arc loops; OutResult then says which and names the corners.
 		 */
-		bool MakeChain(const FChainInput& Input
+		template <typename FreeSpaceType>
+		bool MakeChain(const TChainInput<FreeSpaceType>& Input
 			, const TConstArrayView<FCorner> Corners
 			, const double StartSign
 			, const double GoalSign
@@ -353,7 +355,8 @@ namespace UE::NavDrivablePath
 		}
 
 		/** Returns the index of the first primitive the free space does not contain, or INDEX_NONE when it contains the whole path. */
-		int32 FindFirstPrimitiveOutside(const FPolygonFreeSpace& FreeSpace, const FArcPath& Path)
+		template <typename FreeSpaceType>
+		int32 FindFirstPrimitiveOutside(const FreeSpaceType& FreeSpace, const FArcPath& Path)
 		{
 			if (FreeSpace.IsArcPathInside(Path))
 			{
@@ -380,7 +383,13 @@ namespace UE::NavDrivablePath
 	}
 
 	FCornerArcPlanner::FCornerArcPlanner(const FPolygonFreeSpace& InFreeSpace, const FNavDrivablePathPlanParams& InParams)
-		: FreeSpace(InFreeSpace)
+		: FreeSpace(&InFreeSpace)
+		, Params(InParams)
+	{
+	}
+
+	FCornerArcPlanner::FCornerArcPlanner(const FOnDemandPolygonFreeSpace& InFreeSpace, const FNavDrivablePathPlanParams& InParams)
+		: OnDemandFreeSpace(&InFreeSpace)
 		, Params(InParams)
 	{
 	}
@@ -392,6 +401,18 @@ namespace UE::NavDrivablePath
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::CornerArcPlan);
 		Stats = FStats();
+		return OnDemandFreeSpace != nullptr
+			? PlanOn(*OnDemandFreeSpace, Route, Start, Goal, OutPath)
+			: PlanOn(*FreeSpace, Route, Start, Goal, OutPath);
+	}
+
+	template <typename FreeSpaceType>
+	bool FCornerArcPlanner::PlanOn(const FreeSpaceType& InFreeSpace
+		, const TConstArrayView<FVector2D> Route
+		, const FDirectedLocation2D& Start
+		, const FDirectedLocation2D& Goal
+		, FArcPath& OutPath)
+	{
 		const double Radius = Params.MinTurnRadius;
 		if (Radius <= 0.)
 		{
@@ -399,24 +420,32 @@ namespace UE::NavDrivablePath
 			return false;
 		}
 
-		if (!BuildBestChain(Route, Start, Goal, Radius, OutPath))
+		if (!BuildBestChain(InFreeSpace, Route, Start, Goal, Radius, OutPath))
 		{
 			return false;
 		}
 
 		// The lattice re-solves a word once at the slope-corrected radius and rejects a second growth; the chains do the same.
 		constexpr double RadiusGrowth = 1. + NegligibleRadiusGrowth;
-		const double SlopeRadius = FreeSpace.GetSlopeCorrectedRadius(OutPath, Radius);
+		const double SlopeRadius = InFreeSpace.GetSlopeCorrectedRadius(OutPath, Radius);
 		if (SlopeRadius <= Radius * RadiusGrowth)
 		{
 			return true;
 		}
 
-		return BuildBestChain(Route, Start, Goal, SlopeRadius, OutPath)
-			&& FreeSpace.GetSlopeCorrectedRadius(OutPath, Radius) <= SlopeRadius * RadiusGrowth;
+		// An on-demand free space whose neighbor query failed cannot answer the slope, and no chain is built at its answer.
+		if (SlopeRadius == UnknownSlopeRadius)
+		{
+			return false;
+		}
+
+		return BuildBestChain(InFreeSpace, Route, Start, Goal, SlopeRadius, OutPath)
+			&& InFreeSpace.GetSlopeCorrectedRadius(OutPath, Radius) <= SlopeRadius * RadiusGrowth;
 	}
 
-	bool FCornerArcPlanner::BuildBestChain(const TConstArrayView<FVector2D> InRoute
+	template <typename FreeSpaceType>
+	bool FCornerArcPlanner::BuildBestChain(const FreeSpaceType& InFreeSpace
+		, const TConstArrayView<FVector2D> InRoute
 		, const FDirectedLocation2D& Start
 		, const FDirectedLocation2D& Goal
 		, const double Radius
@@ -427,9 +456,11 @@ namespace UE::NavDrivablePath
 		CollectCorners(Route, Radius, Corners);
 		Stats.NumCorners = Corners.Num();
 		const double MinCornerRadius = Params.GetCornerArcMinRadiusFraction() * Radius;
-		const FChainInput Input{ FreeSpace, Start, Goal, Radius };
+		const TChainInput<FreeSpaceType> Input{ InFreeSpace, Start, Goal, Radius };
 		constexpr double Signs[2] = { 1., -1. };
-		FChainResult Candidate;
+		FChainResult Candidates[UE_ARRAY_COUNT(Signs) * UE_ARRAY_COUNT(Signs)];
+		double Lengths[UE_ARRAY_COUNT(Candidates)] = {};
+		TArray<int32, TInlineAllocator<UE_ARRAY_COUNT(Candidates)>> Built;
 		TArray<int32, TInlineAllocator<InlineRepairedCorners>> CornersToShrink;
 		TArray<int32, TInlineAllocator<InlineRepairedCorners>> CornersToDrop;
 		for (int32 Round = 0; Round < MaxShrinkRounds; ++Round)
@@ -437,11 +468,14 @@ namespace UE::NavDrivablePath
 			++Stats.NumRounds;
 			CornersToShrink.Reset();
 			CornersToDrop.Reset();
-			double BestLength = TNumericLimits<double>::Max();
+			Built.Reset();
+			int32 NumTried = 0;
 			for (const double StartSign : Signs)
 			{
 				for (const double GoalSign : Signs)
 				{
+					const int32 CandidateIndex = NumTried++;
+					FChainResult& Candidate = Candidates[CandidateIndex];
 					if (!MakeChain(Input, Corners, StartSign, GoalSign, Candidate, Stats))
 					{
 						++(Candidate.Failure == EChainFailure::Loop ? Stats.NumLoopFailures : Stats.NumJoinFailures);
@@ -463,28 +497,34 @@ namespace UE::NavDrivablePath
 						continue;
 					}
 
-					const FBlamedChain& Chain = Candidate.Chain;
-					const int32 Outside = FindFirstPrimitiveOutside(FreeSpace, Chain.Path);
-					if (Outside != INDEX_NONE)
-					{
-						++Stats.NumContainmentFailures;
-						CornersToShrink.AddUnique(Chain.Blame[Outside].FirstCorner);
-						CornersToShrink.AddUnique(Chain.Blame[Outside].SecondCorner);
-						continue;
-					}
-
-					const double Length = Chain.Path.GetLength();
-					if (Length < BestLength)
-					{
-						BestLength = Length;
-						OutPath = Chain.Path;
-					}
+					Lengths[CandidateIndex] = Candidate.Chain.Path.GetLength();
+					Built.Add(CandidateIndex);
 				}
 			}
 
-			if (BestLength < TNumericLimits<double>::Max())
+			// The round returns the shortest chain inside the free space, so the chains are tested shortest first and the first inside ends
+			// it, the others untested; the stable sort keeps the sign order between equal lengths. A round without one tests every chain.
+			Built.StableSort([&Lengths](const int32 A, const int32 B)
 			{
-				return true;
+				return Lengths[A] < Lengths[B];
+			});
+			for (const int32 CandidateIndex : Built)
+			{
+				const FBlamedChain& Chain = Candidates[CandidateIndex].Chain;
+				const int32 Outside = FindFirstPrimitiveOutside(InFreeSpace, Chain.Path);
+				if (Outside == INDEX_NONE)
+				{
+					OutPath = Chain.Path;
+					return true;
+				}
+
+				++Stats.NumContainmentFailures;
+				// A free space that fails every query rejects a chain with no primitive too, which has no corner to blame.
+				if (Chain.Blame.IsValidIndex(Outside))
+				{
+					CornersToShrink.AddUnique(Chain.Blame[Outside].FirstCorner);
+					CornersToShrink.AddUnique(Chain.Blame[Outside].SecondCorner);
+				}
 			}
 
 			if (!CornersToDrop.IsEmpty())

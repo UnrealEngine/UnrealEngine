@@ -282,16 +282,18 @@ namespace UE::NavDrivablePath
 		}
 
 		/**
-		 * Runs one corner-arc attempt on Polygons. Records the arc path, the polygons and the planner's word searches as the attempt's solves;
-		 * a failed attempt's solves go to NumFailedAttemptSolves and nothing names where it was blocked.
+		 * Runs one corner-arc attempt on QuerySpace and records the path, Polygons (QuerySpace's, read after the plan) and the word searches
+		 * as the solves; a failed attempt's solves go to NumFailedAttemptSolves. An on-demand free space keeps no walls for the debug geometry.
 		 */
+		template <typename FreeSpaceType>
 		bool RunCornerArcAttempt(const FPolygonFreeSpace& Polygons
+			, const FreeSpaceType& QuerySpace
 			, const FAttemptInput& Input
 			, FPlanResult& OutResult
 			, FPlanDebugGeometry* const OutDebugGeometry)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::CornerArcAttempt);
-			FCornerArcPlanner CornerArcPlanner(Polygons, Input.Params);
+			FCornerArcPlanner CornerArcPlanner(QuerySpace, Input.Params);
 			FArcPath Path;
 			const bool bPlanned = CornerArcPlanner.Plan(Input.Route, Input.Start, Input.Goal, Path);
 			const FCornerArcPlanner::FStats& Stats = CornerArcPlanner.GetStats();
@@ -326,7 +328,7 @@ namespace UE::NavDrivablePath
 			, FPlanResult& OutResult
 			, FPlanDebugGeometry* const OutDebugGeometry)
 		{
-			if (bCornerArcsFirst && RunCornerArcAttempt(Polygons, Input, OutResult, OutDebugGeometry))
+			if (bCornerArcsFirst && RunCornerArcAttempt(Polygons, Polygons, Input, OutResult, OutDebugGeometry))
 			{
 				return true;
 			}
@@ -413,17 +415,18 @@ namespace UE::NavDrivablePath
 			const FAttemptInput Input{ Route, Start2D, Goal2D, Params };
 			// Counted before the corridor's first free space, the corner arcs' own or the lattice's, whichever is built.
 			++OutResult.Stats.NumCorridorFreeSpaceBuilds;
-			// The corner arcs get a free space of their own, narrower than the lattice's, so a corridor they plan never pays for the wider build.
+			// The corner arcs get a free space of their own, narrower than the lattice's, that keeps only the polygons their chains reach,
+			// so a corridor they plan pays for no free-space build.
 			if (bCornerArcsOnOwnFreeSpace)
 			{
-				FPolygonFreeSpace CornerArcFreeSpace(Params);
-				bool bBuilt = false;
+				FOnDemandPolygonFreeSpace CornerArcFreeSpace(Params);
+				bool bStarted = false;
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::BuildCornerArcFreeSpace);
-					bBuilt = CornerArcFreeSpace.BuildFromNavMesh(NavMesh, Corridor, Route, Params.GetCornerArcFreeSpaceRange(), Filter);
+					TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::StartCornerArcFreeSpace);
+					bStarted = CornerArcFreeSpace.StartFromNavMesh(NavMesh, Corridor, Route, Params.GetCornerArcFreeSpaceRange(), Filter);
 				}
 
-				if (bBuilt && RunCornerArcAttempt(CornerArcFreeSpace, Input, OutResult, OutDebugGeometry))
+				if (bStarted && RunCornerArcAttempt(CornerArcFreeSpace.GetKeptPolygons(), CornerArcFreeSpace, Input, OutResult, OutDebugGeometry))
 				{
 					OutResult.PathCorridor = MoveTemp(Corridor);
 					return true;
@@ -538,13 +541,7 @@ namespace UE::NavDrivablePath
 		SCOPE_CYCLE_COUNTER(STAT_NavDrivablePathPlan);
 		CSV_SCOPED_TIMING_STAT(NavDrivablePath, Plan);
 		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Plan);
-		OutResult = FPlanResult();
-		if (OutDebugGeometry != nullptr)
-		{
-			*OutDebugGeometry = FPlanDebugGeometry();
-		}
-
-		const FPlanTimer Timer(Params, OutResult.Stats);
+		// Copies the route before the resets: a caller that plans again may pass a view of the debug geometry's route.
 		TArray<FVector2D> Route;
 		Route.Reserve(InRoute.Num());
 		for (const FVector2D& Point : InRoute)
@@ -552,6 +549,13 @@ namespace UE::NavDrivablePath
 			AppendDistinctPoint(Point, Route);
 		}
 
+		OutResult = FPlanResult();
+		if (OutDebugGeometry != nullptr)
+		{
+			*OutDebugGeometry = FPlanDebugGeometry();
+		}
+
+		const FPlanTimer Timer(Params, OutResult.Stats);
 		if (!AreParamsValid(Params) || Route.Num() < MinRoutePointCount)
 		{
 			return false;
@@ -562,8 +566,97 @@ namespace UE::NavDrivablePath
 		const FAttemptInput Input{ Route, Start2D, Goal2D, Params };
 		// The same test as the navmesh overload's, so a caller that passes a free space the params would not build plans as that overload does.
 		const bool bCornerArcsOnOwnFreeSpace = Params.HasCornerArcFreeSpace() && CornerArcFreeSpace != nullptr;
-		const bool bPlanned = (bCornerArcsOnOwnFreeSpace && RunCornerArcAttempt(*CornerArcFreeSpace, Input, OutResult, OutDebugGeometry))
+		const bool bPlanned = (bCornerArcsOnOwnFreeSpace
+				&& RunCornerArcAttempt(*CornerArcFreeSpace, *CornerArcFreeSpace, Input, OutResult, OutDebugGeometry))
 			|| RunPlannerAttempts(FreeSpace, Params.bCornerArcFirstAttempt && !bCornerArcsOnOwnFreeSpace, Input, OutResult, OutDebugGeometry);
+		return bPlanned;
+	}
+
+	bool FPlanner::Plan(const FPolygonSource& Source
+		, const TConstArrayView<FVector2D> InRoute
+		, const FDirectedLocation& Start
+		, const FDirectedLocation& Goal
+		, const FNavDrivablePathPlanParams& Params
+		, FPlanResult& OutResult
+		, FPlanDebugGeometry* const OutDebugGeometry) const
+	{
+		SCOPE_CYCLE_COUNTER(STAT_NavDrivablePathPlan);
+		CSV_SCOPED_TIMING_STAT(NavDrivablePath, Plan);
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::Plan);
+		// Copies the seeds and the route before the resets: a caller that plans again may pass views of the result and the debug geometry.
+		TArray<NavNodeRef> Seeds(Source.Seeds.GetData(), Source.Seeds.Num());
+		TArray<FVector2D> Route;
+		Route.Reserve(InRoute.Num());
+		for (const FVector2D& Point : InRoute)
+		{
+			AppendDistinctPoint(Point, Route);
+		}
+
+		OutResult = FPlanResult();
+		if (OutDebugGeometry != nullptr)
+		{
+			*OutDebugGeometry = FPlanDebugGeometry();
+		}
+
+		const FPlanTimer Timer(Params, OutResult.Stats);
+		if (!AreParamsValid(Params) || Route.Num() < MinRoutePointCount)
+		{
+			return false;
+		}
+
+		if (Seeds.IsEmpty())
+		{
+			UE_LOGF(LogNavDrivablePath, Warning, "Drivable path plan rejected a polygon source without seeds.");
+			return false;
+		}
+
+		const FDirectedLocation2D Start2D = FDirectedLocation2D::FromDirectedLocation(Start);
+		const FDirectedLocation2D Goal2D = FDirectedLocation2D::FromDirectedLocation(Goal);
+		const FAttemptInput Input{ Route, Start2D, Goal2D, Params };
+		++OutResult.Stats.NumCorridorFreeSpaceBuilds;
+		// Follows one corridor of the navmesh overload: the corner arcs on polygons kept on demand, the lattice's build only when they fail.
+		const bool bCornerArcsOnOwnFreeSpace = Params.HasCornerArcFreeSpace();
+		if (bCornerArcsOnOwnFreeSpace)
+		{
+			FOnDemandPolygonFreeSpace CornerArcFreeSpace(Params);
+			// The free space lives within this call, so its callbacks may forward to the source's references.
+			const bool bStarted = CornerArcFreeSpace.StartAlongRoute(Seeds, Route, Params.GetCornerArcFreeSpaceRange()
+				, [&Source](const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
+				{
+					return Source.GetPolyVertices(NodeRef, OutVertices);
+				}
+				, [&Source](const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
+				{
+					return Source.GetNeighborPortals(NodeRef, OutPortals);
+				});
+			if (bStarted && RunCornerArcAttempt(CornerArcFreeSpace.GetKeptPolygons(), CornerArcFreeSpace, Input, OutResult, OutDebugGeometry))
+			{
+				OutResult.PathCorridor = MoveTemp(Seeds);
+				return true;
+			}
+		}
+
+		FPolygonFreeSpace FreeSpace(Params);
+		bool bHasFreeSpace = false;
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::BuildFreeSpace);
+			bHasFreeSpace = FreeSpace.BuildAlongRoute(Seeds, Route, Params.GetFreeSpaceRange(), Source.GetPolyVertices
+				, Source.GetNeighborPortals);
+		}
+
+		if (!bHasFreeSpace)
+		{
+			ClearAttemptRecord(Route, OutResult, OutDebugGeometry);
+			return false;
+		}
+
+		const bool bPlanned = RunPlannerAttempts(FreeSpace, Params.bCornerArcFirstAttempt && !bCornerArcsOnOwnFreeSpace, Input, OutResult
+			, OutDebugGeometry);
+		if (bPlanned)
+		{
+			OutResult.PathCorridor = MoveTemp(Seeds);
+		}
+
 		return bPlanned;
 	}
 }

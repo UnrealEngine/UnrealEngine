@@ -116,6 +116,134 @@ namespace UE::NavDrivablePath
 			return Best;
 		}
 
+		/** Returns the distance from Point to the polyline, or a value above MaxDistance when it is farther; SegmentBounds skips far segments. */
+		double GetDistanceFromPointToRoute(const FVector2D& Point
+			, const TConstArrayView<FVector2D> Route
+			, const TConstArrayView<FBox2D> SegmentBounds
+			, const double MaxDistance)
+		{
+			if (Route.Num() == 1)
+			{
+				return FVector2D::Distance(Point, Route[0]);
+			}
+
+			double Best = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 1 < Route.Num() && Best > 0.; ++Index)
+			{
+				const FBox2D& Segment = SegmentBounds[Index];
+				const FVector2D Gap = (Segment.Min - Point).ComponentMax(Point - Segment.Max).ComponentMax(FVector2D::ZeroVector);
+				const double Bound = FMath::Min(Best, MaxDistance);
+				if (Gap.SizeSquared() <= Bound * Bound)
+				{
+					Best = FMath::Min(Best, Planar::DistancePointToSegment(Point, Route[Index], Route[Index + 1]));
+				}
+			}
+
+			return Best;
+		}
+
+		/** How far the half-planes of Poly pushed out by Tolerance reach past its vertices (FPoly::MiterFactor), capped at one bucket. */
+		double GetReachPastVertices(const FPolygonFreeSpace::FPoly& Poly, const double Tolerance, const double BucketSize)
+		{
+			return FMath::Min(Tolerance * Poly.MiterFactor, BucketSize);
+		}
+
+		/**
+		 * Returns true when the primitive passes within Reach of the segment A-B: within that distance of a straight, or of an arc's circle
+		 * inside the arc's box, which may accept a segment the arc itself misses.
+		 */
+		bool IsPrimitiveWithinReachOfSegment(const FArcPath::FPrimitiveGeometry& Geometry, const FVector2D& A, const FVector2D& B, const double Reach)
+		{
+			if (Geometry.bIsStraight)
+			{
+				return Planar::DistanceSegmentToSegment(A, B, Geometry.Start, Geometry.End.Location) <= Reach;
+			}
+
+			if (!Geometry.Bounds.ExpandBy(Reach).Intersect(Planar::GetSegmentBounds(A, B)))
+			{
+				return false;
+			}
+
+			const FVector2D& Center = Geometry.Arc.Center;
+			const double Radius = Geometry.Arc.Radius;
+			const double Nearest = Planar::DistancePointToSegment(Center, A, B);
+			const double Farthest = FMath::Max(FVector2D::Distance(Center, A), FVector2D::Distance(Center, B));
+			return Nearest <= Radius + Reach && Farthest >= Radius - Reach;
+		}
+
+		/** Detour stores the span of a tile-border link in this many steps of its edge and rounds both ends down. */
+		constexpr double LinkSpanSteps = 255.;
+
+		/** A portal lies on a polygon edge when both its ends are within this share of the edge's length of it. */
+		constexpr double OnEdgeSlackInEdgeLengths = 1e-3;
+
+		/**
+		 * Moves a portal onto the polygon edge it lies on and lengthens it by one link step of that edge at each end, no further than the
+		 * edge. The rounding leaves one end of a tile-border portal up to a step short of the span the two polygons share; which end
+		 * depends on the winding, so both are lengthened.
+		 */
+		void ExtendPortalByLinkRounding(const TConstArrayView<FVector2D> Vertices, FVector2D& InOutLeft, FVector2D& InOutRight)
+		{
+			for (int32 Index = 0, Previous = Vertices.Num() - 1; Index < Vertices.Num(); Previous = Index++)
+			{
+				const FVector2D& EdgeStart = Vertices[Previous];
+				const FVector2D& EdgeEnd = Vertices[Index];
+				const FVector2D Edge = EdgeEnd - EdgeStart;
+				const double EdgeLengthSquared = Edge.SizeSquared();
+				const double Slack = OnEdgeSlackInEdgeLengths * FMath::Sqrt(EdgeLengthSquared);
+				if (EdgeLengthSquared <= UE_DOUBLE_SMALL_NUMBER
+					|| Planar::DistancePointToSegment(InOutLeft, EdgeStart, EdgeEnd) > Slack
+					|| Planar::DistancePointToSegment(InOutRight, EdgeStart, EdgeEnd) > Slack)
+				{
+					continue;
+				}
+
+				const double LeftParameter = FVector2D::DotProduct(InOutLeft - EdgeStart, Edge) / EdgeLengthSquared;
+				const double RightParameter = FVector2D::DotProduct(InOutRight - EdgeStart, Edge) / EdgeLengthSquared;
+				const double LowParameter = FMath::Clamp(FMath::Min(LeftParameter, RightParameter) - 1. / LinkSpanSteps, 0., 1.);
+				const double HighParameter = FMath::Clamp(FMath::Max(LeftParameter, RightParameter) + 1. / LinkSpanSteps, 0., 1.);
+				const bool bLeftIsLow = LeftParameter <= RightParameter;
+				InOutLeft = EdgeStart + Edge * (bLeftIsLow ? LowParameter : HighParameter);
+				InOutRight = EdgeStart + Edge * (bLeftIsLow ? HighParameter : LowParameter);
+				return;
+			}
+		}
+
+		/**
+		 * Returns a bound of how far ExtendPortalByLinkRounding moves an end of a portal of Poly: one link step along an edge and the
+		 * on-edge slack across it. No edge is longer than the width plus the height of the polygon's box.
+		 */
+		double GetMaxLinkRounding(const FPolygonFreeSpace::FPoly& Poly)
+		{
+			const FVector2D Size = Poly.Bounds.GetSize();
+			return (Size.X + Size.Y) * (1. / LinkSpanSteps + OnEdgeSlackInEdgeLengths);
+		}
+
+		/**
+		 * Returns true when the primitive passes within Reach of the portal Left-Right of the polygon Vertices, lengthened by
+		 * ExtendPortalByLinkRounding. MaxLinkRounding is GetMaxLinkRounding of that polygon: only a portal that close to the reach is lengthened.
+		 */
+		bool IsPrimitiveWithinReachOfPortal(const FArcPath::FPrimitiveGeometry& Geometry
+			, const TConstArrayView<FVector2D> Vertices
+			, FVector2D Left
+			, FVector2D Right
+			, const double Reach
+			, const double MaxLinkRounding)
+		{
+			if (!IsPrimitiveWithinReachOfSegment(Geometry, Left, Right, Reach + MaxLinkRounding))
+			{
+				return false;
+			}
+
+			if (IsPrimitiveWithinReachOfSegment(Geometry, Left, Right, Reach))
+			{
+				return true;
+			}
+
+			ExtendPortalByLinkRounding(Vertices, Left, Right);
+			return IsPrimitiveWithinReachOfSegment(Geometry, Left, Right, Reach);
+		}
+
 		/** A portal span out of a kept polygon, recorded as the flood expands it; AppendWalls cuts the spans into kept polygons from its edges. */
 		struct FPortalSpan
 		{
@@ -345,7 +473,7 @@ namespace UE::NavDrivablePath
 		if (Poly.Bounds.bIsValid)
 		{
 			// A point the expanded half-planes hold lies at most MiterFactor tolerances past a vertex; farther than a bucket is not indexed.
-			Poly.ExpandedBounds = Poly.Bounds.ExpandBy(FMath::Min(Tolerance * Poly.MiterFactor, BucketSize));
+			Poly.ExpandedBounds = Poly.Bounds.ExpandBy(GetReachPastVertices(Poly, Tolerance, BucketSize));
 			const FBox2D& Expanded = Poly.ExpandedBounds;
 			const FIntPoint Min(FMath::FloorToInt32(Expanded.Min.X / BucketSize), FMath::FloorToInt32(Expanded.Min.Y / BucketSize));
 			const FIntPoint Max(FMath::FloorToInt32(Expanded.Max.X / BucketSize), FMath::FloorToInt32(Expanded.Max.Y / BucketSize));
@@ -366,6 +494,28 @@ namespace UE::NavDrivablePath
 		FPoly Poly;
 		BuildPoly(Vertices, Poly);
 		return AddPoly(MoveTemp(Poly), NodeRef);
+	}
+
+	int32 FPolygonFreeSpace::AddPolyOnKeptLayer(FPoly&& InPoly, const NavNodeRef NodeRef)
+	{
+		// A polygon with no interior would claim every point in its box. Two layers that only touch in XY are both kept and read as
+		// connected, since no query consults a portal; Recast's erosion by the agent radius keeps them two radii apart.
+		if (!HasInterior(InPoly))
+		{
+			return INDEX_NONE;
+		}
+
+		FPolyIndices Overlapping;
+		GatherPolysOverlapping(InPoly.Bounds, Overlapping);
+		for (const int32 Other : Overlapping)
+		{
+			if (DoInteriorsOverlap(Polys[Other], InPoly, Tolerance))
+			{
+				return INDEX_NONE;
+			}
+		}
+
+		return AddPoly(MoveTemp(InPoly), NodeRef);
 	}
 
 	void FPolygonFreeSpace::Reset()
@@ -528,7 +678,10 @@ namespace UE::NavDrivablePath
 		OutIndices.SetNum(NumInside, EAllowShrinking::No);
 	}
 
-	bool FPolygonFreeSpace::IsPrimitiveCovered(const FArcPath::FPrimitiveGeometry& Geometry, const double Slack, int32& InOutPreferredPoly) const
+	bool FPolygonFreeSpace::IsPrimitiveCovered(const FArcPath::FPrimitiveGeometry& Geometry
+		, const double Slack
+		, int32& InOutPreferredPoly
+		, double& InOutFrontier) const
 	{
 		// Each polygon is clipped once per primitive; the sweep returns to a polygon whose boundary the frontier landed on.
 		struct FClippedPoly
@@ -582,7 +735,7 @@ namespace UE::NavDrivablePath
 		};
 
 		FPolyIndices Candidates;
-		double Frontier = 0.;
+		double& Frontier = InOutFrontier;
 		while (Frontier < 1. - Planar::CoverageEpsilon)
 		{
 			const FVector2D FrontierPoint = Geometry.GetPointAtParameter(Frontier);
@@ -638,29 +791,40 @@ namespace UE::NavDrivablePath
 		Straight.Length = Length;
 		const FArcPath::FPrimitiveGeometry Geometry(FDirectedLocation2D(A, FMath::Atan2(Delta.Y, Delta.X)), Straight);
 		int32 PreferredPoly = INDEX_NONE;
-		return IsPrimitiveCovered(Geometry, FMath::Max(Planar::CoverageEpsilon * Length, MinPointSlack), PreferredPoly);
+		double Frontier = 0.;
+		return IsPrimitiveCovered(Geometry, FMath::Max(Planar::CoverageEpsilon * Length, MinPointSlack), PreferredPoly, Frontier);
 	}
 
 	bool FPolygonFreeSpace::IsArcPathInside(const FArcPath& Path) const
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::IsArcPathInside);
-		if (Path.Primitives.IsEmpty())
-		{
-			return true;
-		}
+		FArcPathCoverProgress Progress(Path);
+		return ContinueArcPathCover(Path, Progress);
+	}
 
-		int32 PreferredPoly = INDEX_NONE;
-		FDirectedLocation2D State = Path.Start;
-		for (const FArcPath::FPrimitive& Primitive : Path.Primitives)
+	bool FPolygonFreeSpace::ContinueArcPathCover(const FArcPath& Path, FArcPathCoverProgress& InOutProgress) const
+	{
+		for (; InOutProgress.PrimitiveIndex < Path.Primitives.Num(); ++InOutProgress.PrimitiveIndex)
 		{
-			const FArcPath::FPrimitiveGeometry Geometry(State, Primitive);
+			const FArcPath::FPrimitive& Primitive = Path.Primitives[InOutProgress.PrimitiveIndex];
+			const FArcPath::FPrimitiveGeometry Geometry(InOutProgress.PrimitiveStart, Primitive);
 			const double Slack = FMath::Max(Planar::CoverageEpsilon * Primitive.Length, MinPointSlack);
-			if (!IsPrimitiveCovered(Geometry, Slack, PreferredPoly))
+			if (!IsPrimitiveCovered(Geometry, Slack, InOutProgress.PreferredPoly, InOutProgress.Frontier))
 			{
+				InOutProgress.GapPoint = Geometry.GetPointAtParameter(InOutProgress.Frontier);
+				InOutProgress.GapPolys.Reset();
+				if (InOutProgress.bCollectGapPolys)
+				{
+					FPolyIndices GapPolys;
+					FindPolysContaining(InOutProgress.GapPoint, Slack, GapPolys);
+					InOutProgress.GapPolys = GapPolys;
+				}
+
 				return false;
 			}
 
-			State = Geometry.End;
+			InOutProgress.PrimitiveStart = Geometry.End;
+			InOutProgress.Frontier = 0.;
 		}
 
 		return true;
@@ -809,31 +973,12 @@ namespace UE::NavDrivablePath
 		TArray<FNavigationPortalEdge> Portals;
 		/** Holds every popped polygon's spans, contiguous per polygon in pop order, when the walls are kept. */
 		TArray<FPortalSpan> Spans;
-		FPolyIndices Overlapping;
 		FPoly Candidate;
 		TArray<FBox2D, TInlineAllocator<32>> RouteSegmentBounds;
 		for (int32 Index = 0; Index + 1 < Route.Num(); ++Index)
 		{
 			RouteSegmentBounds.Add(Planar::GetSegmentBounds(Route[Index], Route[Index + 1]));
 		}
-
-		/**
-		 * True when Poly's interior overlaps a kept polygon's in XY: the two are different navmesh layers. Two layers that only touch in XY
-		 * are both kept and read as connected, since no query consults a portal; Recast's erosion by the agent radius keeps them two radii apart.
-		 */
-		const auto OverlapsAKeptPoly = [this, &Overlapping](const FPoly& Poly)
-		{
-			GatherPolysOverlapping(Poly.Bounds, Overlapping);
-			for (const int32 Other : Overlapping)
-			{
-				if (DoInteriorsOverlap(Polys[Other], Poly, Tolerance))
-				{
-					return true;
-				}
-			}
-
-			return false;
-		};
 
 		for (const NavNodeRef Seed : Seeds)
 		{
@@ -848,13 +993,13 @@ namespace UE::NavDrivablePath
 			BuildPoly(Vertices, Candidate);
 			// Repeated or collinear vertices leave a polygon with no interior, which would claim every point in its box. Two seeds that
 			// overlap are two layers of one corridor, such as a road and the bridge it climbs onto, which no planar free space holds.
-			if (!HasInterior(Candidate) || OverlapsAKeptPoly(Candidate))
+			const int32 PolyIndex = AddPolyOnKeptLayer(MoveTemp(Candidate), Seed);
+			if (PolyIndex == INDEX_NONE)
 			{
 				Reset();
 				return false;
 			}
 
-			const int32 PolyIndex = AddPoly(MoveTemp(Candidate), Seed);
 			Open.Add(FCandidate{ 0., Seed, PolyIndex });
 			Algo::HeapPush(Open, Nearer);
 		}
@@ -895,18 +1040,18 @@ namespace UE::NavDrivablePath
 
 				BuildPoly(Vertices, Candidate);
 				const double Distance = DistancePolyToRoute(Candidate, Route, RouteSegmentBounds, RangeFromRoute);
-				// A polygon with no interior would claim every point in its box.
-				if (Distance > RangeFromRoute || !HasInterior(Candidate))
+				if (Distance > RangeFromRoute)
 				{
 					continue;
 				}
 
-				if (OverlapsAKeptPoly(Candidate))
+				// A polygon that overlaps a kept one is the other layer.
+				const int32 PolyIndex = AddPolyOnKeptLayer(MoveTemp(Candidate), Portal.ToRef);
+				if (PolyIndex == INDEX_NONE)
 				{
 					continue;
 				}
 
-				const int32 PolyIndex = AddPoly(MoveTemp(Candidate), Portal.ToRef);
 				Open.Add(FCandidate{ Distance, Portal.ToRef, PolyIndex });
 				Algo::HeapPush(Open, Nearer);
 			}
@@ -977,5 +1122,463 @@ namespace UE::NavDrivablePath
 #else
 		return false;
 #endif // WITH_RECAST
+	}
+
+	FOnDemandPolygonFreeSpace::FOnDemandPolygonFreeSpace(const FNavDrivablePathPlanParams& Params)
+		: Polygons(Params.GetFreeSpaceBucketSize(), Params.ContainmentTolerance)
+	{
+	}
+
+	bool FOnDemandPolygonFreeSpace::StartAlongRoute(const TConstArrayView<NavNodeRef> Seeds
+		, const TConstArrayView<FVector2D> InRoute
+		, const double InRangeFromRoute
+		, FGetPolyVertices InGetPolyVertices
+		, FGetNeighborPortals InGetNeighborPortals)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::OnDemandStartAlongRoute);
+		Reset();
+		if (Seeds.IsEmpty() || InRoute.IsEmpty() || !InGetPolyVertices || !InGetNeighborPortals)
+		{
+			UE_LOGF(LogNavDrivablePath, Warning, "FOnDemandPolygonFreeSpace::StartAlongRoute needs seeds, a route and both callbacks; the start "
+				"fails with %d seeds, %d route points.", Seeds.Num(), InRoute.Num());
+			return false;
+		}
+
+		Route = InRoute;
+		RangeFromRoute = InRangeFromRoute;
+		GetPolyVertices = MoveTemp(InGetPolyVertices);
+		GetNeighborPortals = MoveTemp(InGetNeighborPortals);
+		for (int32 Index = 0; Index + 1 < Route.Num(); ++Index)
+		{
+			RouteSegmentBounds.Add(Planar::GetSegmentBounds(Route[Index], Route[Index + 1]));
+		}
+
+		FPolygonFreeSpace::FPoly Candidate;
+		for (const NavNodeRef Seed : Seeds)
+		{
+			Visited.Add(Seed);
+			VertexScratch.Reset();
+			if (!GetPolyVertices(Seed, VertexScratch) || VertexScratch.Num() < Planar::MinPolygonVertexCount)
+			{
+				Reset();
+				return false;
+			}
+
+			// Two seeds that overlap are two layers of one corridor, which no planar free space holds; BuildAlongRoute fails on them too.
+			FPolygonFreeSpace::BuildPoly(VertexScratch, Candidate);
+			const int32 PolyIndex = Polygons.AddPolyOnKeptLayer(MoveTemp(Candidate), Seed);
+			if (PolyIndex == INDEX_NONE)
+			{
+				Reset();
+				return false;
+			}
+
+			TrackKeptPoly(PolyIndex);
+		}
+
+		return true;
+	}
+
+	bool FOnDemandPolygonFreeSpace::StartFromNavMesh(const ARecastNavMesh& NavMesh
+		, const TConstArrayView<NavNodeRef> Corridor
+		, const TConstArrayView<FVector2D> InRoute
+		, const double InRangeFromRoute
+		, const FSharedConstNavQueryFilter& Filter)
+	{
+		Reset();
+		if (!IsInGameThread())
+		{
+			UE_LOGF(LogNavDrivablePath, Warning, "FOnDemandPolygonFreeSpace::StartFromNavMesh runs on the game thread only; the start fails.");
+			return false;
+		}
+
+#if WITH_RECAST
+		// The same neighbor gate as BuildFromNavMesh, so both free spaces and the retry search agree on what is walkable.
+		const dtNavMesh* const DetourMesh = NavMesh.GetRecastMesh();
+		const FRecastQueryFilter* const RecastFilter = Filter.IsValid()
+			? static_cast<const FRecastQueryFilter*>(Filter->GetImplementation())
+			: nullptr;
+		if (DetourMesh == nullptr || RecastFilter == nullptr)
+		{
+			UE_LOGF(LogNavDrivablePath, Warning, "FOnDemandPolygonFreeSpace::StartFromNavMesh needs a built navmesh and a valid filter; the start "
+				"fails.");
+			return false;
+		}
+
+		const ARecastNavMesh* const NavMeshPtr = &NavMesh;
+		const bool bStarted = StartAlongRoute(Corridor, InRoute, InRangeFromRoute
+			, [NavMeshPtr](const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
+			{
+				return GetPlanarPolyVertices(NavMeshPtr, NodeRef, OutVertices);
+			}
+			, [NavMeshPtr, Filter](const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
+			{
+				// Reads the implementation at each call: FNavigationQueryFilter::SetFilterType frees the one the filter had at the start.
+				const dtNavMesh* const CurrentMesh = NavMeshPtr->GetRecastMesh();
+				const FRecastQueryFilter* const CurrentFilter = static_cast<const FRecastQueryFilter*>(Filter->GetImplementation());
+				return CurrentMesh != nullptr
+					&& CurrentFilter != nullptr
+					&& AppendPassablePortals(NavMeshPtr, *CurrentMesh, *CurrentFilter, NodeRef, OutPortals);
+			});
+		if (bStarted)
+		{
+			NavMeshFilter = Filter;
+		}
+
+		return bStarted;
+#else
+		return false;
+#endif // WITH_RECAST
+	}
+
+	void FOnDemandPolygonFreeSpace::Reset()
+	{
+		Polygons.Reset();
+		Portals.Reset();
+		FirstPortal.Reset();
+		NumPortals.Reset();
+		Visited.Reset();
+		Route.Reset();
+		RouteSegmentBounds.Reset();
+		GetPolyVertices = nullptr;
+		GetNeighborPortals = nullptr;
+		NavMeshFilter.Reset();
+		NumPolysFetchedForFlood = 0;
+		NumPolysAtFloodEnd = INDEX_NONE;
+		MaxGapReach = 0.;
+		bGetNeighborPortalsFailed = false;
+		bWarnedOffGameThread = false;
+	}
+
+	bool FOnDemandPolygonFreeSpace::IsQueryAllowed() const
+	{
+		// A navmesh-backed space reads the navmesh from its queries too, which GetPolyNeighbors allows on the game thread only.
+		if (NavMeshFilter.IsValid() && !IsInGameThread())
+		{
+			UE_CLOGF(!bWarnedOffGameThread, LogNavDrivablePath, Warning
+				, "FOnDemandPolygonFreeSpace started from a navmesh is queried on the game thread only; the query fails.");
+			bWarnedOffGameThread = true;
+			return false;
+		}
+
+		return true;
+	}
+
+	bool FOnDemandPolygonFreeSpace::IsArcPathInside(const FArcPath& Path) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::OnDemandIsArcPathInside);
+		if (!IsQueryAllowed())
+		{
+			return false;
+		}
+
+		FArcPathCoverProgress Progress(Path);
+		Progress.bCollectGapPolys = true;
+		FKeptPolyIndices FromPolys;
+		while (!Polygons.ContinueArcPathCover(Path, Progress))
+		{
+			// A gap on a kept polygon is where the path leaves it, across a portal or through a wall; a gap on none, as at the start of a
+			// Dubins join whose chain is not tested yet, lies where the kept polygons do not reach yet.
+			FromPolys = Progress.GapPolys;
+			if (FromPolys.IsEmpty())
+			{
+				FindKeptPolysWithinGapReach(Progress.GapPoint, FromPolys);
+			}
+
+			bool bKeptMore = false;
+			if (!FromPolys.IsEmpty())
+			{
+				// The gap point lies on the primitive, so the portals it passes within reach of include every one near the gap. The cover judges
+				// the polygons kept at its next step.
+				const FArcPath::FPrimitiveGeometry Geometry(Progress.PrimitiveStart, Path.Primitives[Progress.PrimitiveIndex]);
+				bKeptMore = TryKeepAlongPrimitive(FromPolys, Geometry);
+			}
+
+			// The portals near the gap can lead away from the polygon that holds it, which another route through the kept polygons reaches;
+			// a flood that ran out stays out until a polygon is kept, and no polygon's portals are fetched twice.
+			if (!bKeptMore && !bGetNeighborPortalsFailed)
+			{
+				bKeptMore = TryKeepToward(Progress.GapPoint);
+			}
+
+			// Fails the free space on a failed callback, as BuildAlongRoute fails.
+			if (!bKeptMore || bGetNeighborPortalsFailed)
+			{
+				return false;
+			}
+		}
+
+		return !bGetNeighborPortalsFailed;
+	}
+
+	double FOnDemandPolygonFreeSpace::GetSlopeCorrectedRadius(const FArcPath& Path, const double MinTurnRadius) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::OnDemandSlopeRadius);
+		if (!IsQueryAllowed())
+		{
+			return UnknownSlopeRadius;
+		}
+
+		KeepAlongPath(Path);
+		return bGetNeighborPortalsFailed ? UnknownSlopeRadius : Polygons.GetSlopeCorrectedRadius(Path, MinTurnRadius);
+	}
+
+	void FOnDemandPolygonFreeSpace::KeepAlongPath(const FArcPath& Path) const
+	{
+		// A covered path leaves no gap where it enters a neighbor within the tolerance, runs along a shared edge, or passes a shared vertex,
+		// through whose polygons FArcNavMeshPath joins the two it steps between. A portal lies on an edge of its polygon.
+		FKeptPolyIndices FromPolys;
+		FDirectedLocation2D PrimitiveStart = Path.Start;
+		for (const FArcPath::FPrimitive& Primitive : Path.Primitives)
+		{
+			const FArcPath::FPrimitiveGeometry Geometry(PrimitiveStart, Primitive);
+			PrimitiveStart = Geometry.End;
+			FindKeptPolysWithAnEdgeWithinGapReach(Geometry, FromPolys);
+			TryKeepAlongPrimitive(FromPolys, Geometry);
+			if (bGetNeighborPortalsFailed)
+			{
+				return;
+			}
+		}
+	}
+
+	double FOnDemandPolygonFreeSpace::GetGapReach(const FPolygonFreeSpace::FPoly& Poly) const
+	{
+		// The cover breaks where the path leaves a polygon's half-planes pushed out by the tolerance, MiterFactor tolerances off a vertex.
+		// Twice that reaches the portal there; rounding that reaches an uncrossed portal keeps one polygon more. No bucket caps it, as a
+		// tolerance above the bucket size breaks the cover past one; a sharp vertex reaches only the few portals of its own polygon.
+		constexpr double GapReachInTolerances = 2.;
+		constexpr double GapReachRoundingInBuckets = 1e-3;
+		return GapReachInTolerances * Polygons.GetTolerance() * Poly.MiterFactor + GapReachRoundingInBuckets * Polygons.GetBucketSize();
+	}
+
+	void FOnDemandPolygonFreeSpace::GatherKeptPolysNear(const FBox2D& Box, FPolygonFreeSpace::FPolyIndices& OutPolys) const
+	{
+		// A scan of a few polygons costs less than the bucket lookups of the box. So does a scan of them all when the box, widened by the
+		// gap reach of a sharp polygon, covers more buckets than there are polygons. Otherwise the buckets spare a long corridor that scan.
+		constexpr int32 MaxPolysToScan = 32;
+		const FBox2D QueryBox = Box.ExpandBy(MaxGapReach);
+		const FVector2D SizeInBuckets = QueryBox.GetSize() / Polygons.GetBucketSize() + FVector2D::UnitVector;
+		OutPolys.Reset();
+		if (Polygons.NumPolys() <= MaxPolysToScan || SizeInBuckets.X * SizeInBuckets.Y > Polygons.NumPolys())
+		{
+			for (int32 PolyIndex = 0; PolyIndex < Polygons.NumPolys(); ++PolyIndex)
+			{
+				OutPolys.Add(PolyIndex);
+			}
+
+			return;
+		}
+
+		// Sorted into index order, which the scan gives, so the polygons are kept in the same order either way.
+		Polygons.GatherPolysOverlapping(QueryBox, OutPolys);
+		OutPolys.Sort();
+	}
+
+	void FOnDemandPolygonFreeSpace::TrackKeptPoly(const int32 PolyIndex) const
+	{
+		FirstPortal.Add(INDEX_NONE);
+		NumPortals.Add(0);
+		MaxGapReach = FMath::Max(MaxGapReach, GetGapReach(Polygons.GetPoly(PolyIndex)));
+	}
+
+	void FOnDemandPolygonFreeSpace::FindKeptPolysWithinGapReach(const FVector2D& Point, FKeptPolyIndices& OutPolys) const
+	{
+		OutPolys.Reset();
+		FPolygonFreeSpace::FPolyIndices Candidates;
+		GatherKeptPolysNear(FBox2D(Point, Point), Candidates);
+		for (const int32 PolyIndex : Candidates)
+		{
+			const FPolygonFreeSpace::FPoly& Poly = Polygons.GetPoly(PolyIndex);
+			const double Reach = GetGapReach(Poly);
+			if (Poly.Bounds.ExpandBy(Reach).IsInside(Point) && Planar::IsPointInside(Poly.HalfPlanes, Point, Reach))
+			{
+				OutPolys.Add(PolyIndex);
+			}
+		}
+	}
+
+	void FOnDemandPolygonFreeSpace::FindKeptPolysWithAnEdgeWithinGapReach(const FArcPath::FPrimitiveGeometry& Geometry
+		, FKeptPolyIndices& OutPolys) const
+	{
+		OutPolys.Reset();
+		FPolygonFreeSpace::FPolyIndices Candidates;
+		GatherKeptPolysNear(Geometry.Bounds, Candidates);
+		for (const int32 PolyIndex : Candidates)
+		{
+			const FPolygonFreeSpace::FPoly& Poly = Polygons.GetPoly(PolyIndex);
+			const double Reach = GetGapReach(Poly);
+			if (!Poly.Bounds.ExpandBy(Reach).Intersect(Geometry.Bounds))
+			{
+				continue;
+			}
+
+			const int32 NumVertices = Poly.Vertices2D.Num();
+			for (int32 Index = 0, Previous = NumVertices - 1; Index < NumVertices; Previous = Index++)
+			{
+				if (IsPrimitiveWithinReachOfSegment(Geometry, Poly.Vertices2D[Previous], Poly.Vertices2D[Index], Reach))
+				{
+					OutPolys.Add(PolyIndex);
+					break;
+				}
+			}
+		}
+	}
+
+	bool FOnDemandPolygonFreeSpace::TryFetchPortals(const int32 PolyIndex) const
+	{
+		if (FirstPortal[PolyIndex] != INDEX_NONE)
+		{
+			return true;
+		}
+
+		PortalScratch.Reset();
+		if (!GetNeighborPortals(Polygons.GetPolyNodeRef(PolyIndex), PortalScratch))
+		{
+			bGetNeighborPortalsFailed = true;
+			return false;
+		}
+
+		FirstPortal[PolyIndex] = Portals.Num();
+		NumPortals[PolyIndex] = PortalScratch.Num();
+		for (const FNavigationPortalEdge& Edge : PortalScratch)
+		{
+			Portals.Add(FFetchedPortal{ Edge.ToRef, FVector2D(Edge.Left), FVector2D(Edge.Right) });
+		}
+
+		return true;
+	}
+
+	int32 FOnDemandPolygonFreeSpace::TryKeep(const NavNodeRef NodeRef) const
+	{
+		bool bAlreadyVisited = false;
+		Visited.Add(NodeRef, &bAlreadyVisited);
+		VertexScratch.Reset();
+		if (bAlreadyVisited || !GetPolyVertices(NodeRef, VertexScratch) || VertexScratch.Num() < Planar::MinPolygonVertexCount)
+		{
+			return INDEX_NONE;
+		}
+
+		FPolygonFreeSpace::FPoly Candidate;
+		FPolygonFreeSpace::BuildPoly(VertexScratch, Candidate);
+		if (DistancePolyToRoute(Candidate, Route, RouteSegmentBounds, RangeFromRoute) > RangeFromRoute)
+		{
+			return INDEX_NONE;
+		}
+
+		const int32 PolyIndex = Polygons.AddPolyOnKeptLayer(MoveTemp(Candidate), NodeRef);
+		if (PolyIndex != INDEX_NONE)
+		{
+			TrackKeptPoly(PolyIndex);
+		}
+
+		return PolyIndex;
+	}
+
+	bool FOnDemandPolygonFreeSpace::TryKeepAlongPrimitive(const TConstArrayView<int32> FromPolys, const FArcPath::FPrimitiveGeometry& Geometry) const
+	{
+		// Tests each portal against the whole primitive, which finds one the primitive crosses at a shallow angle far along it. The polygons
+		// kept extend the search.
+		constexpr int32 InlineKeptPolys = 16;
+		TArray<int32, TInlineAllocator<InlineKeptPolys>> Open;
+		Open.Append(FromPolys);
+		for (int32 Next = 0; Next < Open.Num(); ++Next)
+		{
+			const int32 PolyIndex = Open[Next];
+			if (!TryFetchPortals(PolyIndex))
+			{
+				return false;
+			}
+
+			const double Reach = GetGapReach(Polygons.GetPoly(PolyIndex));
+			const double MaxLinkRounding = GetMaxLinkRounding(Polygons.GetPoly(PolyIndex));
+			const int32 EndPortal = FirstPortal[PolyIndex] + NumPortals[PolyIndex];
+			for (int32 PortalIndex = FirstPortal[PolyIndex]; PortalIndex < EndPortal; ++PortalIndex)
+			{
+				const FFetchedPortal Portal = Portals[PortalIndex];
+				// TryKeep can move the polygons, so the vertices are read again for each portal.
+				const TConstArrayView<FVector2D> Vertices = Polygons.GetPoly(PolyIndex).Vertices2D;
+				if (!Visited.Contains(Portal.ToRef)
+					&& IsPrimitiveWithinReachOfPortal(Geometry, Vertices, Portal.Left, Portal.Right, Reach, MaxLinkRounding))
+				{
+					const int32 KeptIndex = TryKeep(Portal.ToRef);
+					if (KeptIndex != INDEX_NONE)
+					{
+						Open.Add(KeptIndex);
+					}
+				}
+			}
+		}
+
+		return Open.Num() > FromPolys.Num();
+	}
+
+	bool FOnDemandPolygonFreeSpace::TryKeepToward(const FVector2D& Point) const
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(NavDrivablePath::OnDemandTryKeepToward);
+		// A point past the range from the route lies on no polygon worth the flood: one may reach past the range, but a path out there is
+		// rejected rather than paying for every polygon within the range. A flood that ran out stays out until a polygon is kept.
+		if (Polygons.NumPolys() == NumPolysAtFloodEnd
+			|| GetDistanceFromPointToRoute(Point, Route, RouteSegmentBounds, RangeFromRoute) > RangeFromRoute)
+		{
+			return false;
+		}
+
+		// Pops the unjudged portals nearest Point first; each pop judges one ref, so the flood ends at the polygons within the range.
+		struct FNearPortal
+		{
+			double Distance = 0.;
+			int32 PortalIndex = INDEX_NONE;
+		};
+
+		const auto Nearer = [](const FNearPortal& A, const FNearPortal& B)
+		{
+			return A.Distance < B.Distance;
+		};
+
+		TArray<FNearPortal> Open;
+		int32 NumPortalsQueued = 0;
+		const int32 NumPolysAtStart = Polygons.NumPolys();
+		for (;;)
+		{
+			for (; NumPolysFetchedForFlood < Polygons.NumPolys(); ++NumPolysFetchedForFlood)
+			{
+				if (!TryFetchPortals(NumPolysFetchedForFlood))
+				{
+					return false;
+				}
+			}
+
+			for (; NumPortalsQueued < Portals.Num(); ++NumPortalsQueued)
+			{
+				const FFetchedPortal& Portal = Portals[NumPortalsQueued];
+				if (!Visited.Contains(Portal.ToRef))
+				{
+					Open.Add(FNearPortal{ Planar::DistancePointToSegment(Point, Portal.Left, Portal.Right), NumPortalsQueued });
+					Algo::HeapPush(Open, Nearer);
+				}
+			}
+
+			int32 Nearest = INDEX_NONE;
+			while (!Open.IsEmpty() && Nearest == INDEX_NONE)
+			{
+				Algo::HeapPop(Open, Nearer);
+				const int32 Candidate = Open.Pop(EAllowShrinking::No).PortalIndex;
+				Nearest = Visited.Contains(Portals[Candidate].ToRef) ? INDEX_NONE : Candidate;
+			}
+
+			if (Nearest == INDEX_NONE)
+			{
+				// The cover takes a polygon within its rounding slack of the gap, which need not hold Point, so it judges what the flood kept.
+				NumPolysAtFloodEnd = Polygons.NumPolys();
+				return NumPolysAtFloodEnd > NumPolysAtStart;
+			}
+
+			const int32 Kept = TryKeep(Portals[Nearest].ToRef);
+			if (Kept != INDEX_NONE && Polygons.IsPointInsidePoly(Kept, Point))
+			{
+				return true;
+			}
+		}
 	}
 }

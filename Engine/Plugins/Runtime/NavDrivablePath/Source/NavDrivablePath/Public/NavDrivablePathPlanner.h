@@ -20,6 +20,7 @@ struct FNavMeshPath;
 namespace UE::NavDrivablePath
 {
 	struct FPolygonFreeSpace;
+	struct FPolygonSource;
 
 	/** What one plan produced. */
 	struct FPlanResult
@@ -27,12 +28,13 @@ namespace UE::NavDrivablePath
 		FArcPath ArcPath;
 		/**
 		 * Polygons of the navmesh corridor the path was planned along, in driving order as FNavMeshPath::PathCorridor lists
-		 * them; empty for a plan on a free space.
+		 * them, or the seeds of a polygon source; empty for a plan on a prebuilt free space.
 		 */
 		TArray<NavNodeRef> PathCorridor;
 		/**
 		 * Holds the polygon refs (FPolygonFreeSpace::GetPolyNodeRefs) of the free space of the attempt that produced the result, in
-		 * polygon order; the last attempt's on failure, empty when no free space was built.
+		 * polygon order; the last attempt's on failure, empty when no free space was built. After the corner arcs on an on-demand free
+		 * space (FOnDemandPolygonFreeSpace) these are the polygons it kept, which hold the path.
 		 */
 		TArray<NavNodeRef> FreeSpacePolys;
 		FNavDrivablePathPlanStats Stats;
@@ -53,7 +55,10 @@ namespace UE::NavDrivablePath
 		TArray<FDirectedLocation2D> SampledJunctions;
 		/** Junctions of the final chain in driving order; empty on failure. */
 		TArray<FDirectedLocation2D> Junctions;
-		/** Walls of the free space, each kept polygon's edges minus its portal spans; empty unless the band (bBandFirstAttempt) asked for them. */
+		/**
+		 * Walls of the free space, each kept polygon's edges minus its portal spans; empty unless the band (bBandFirstAttempt) asked for
+		 * them, and after the corner arcs on an on-demand free space, which keeps no walls.
+		 */
 		TArray<FWall> FreeSpaceWalls;
 		/** Walls of the band built for the last corridor (bBandFirstAttempt); empty when none was built. */
 		TArray<FWall> BandWalls;
@@ -106,6 +111,18 @@ namespace UE::NavDrivablePath
 			, FPlanResult& OutResult
 			, FPlanDebugGeometry* OutDebugGeometry = nullptr
 			, const FPolygonFreeSpace* CornerArcFreeSpace = nullptr) const;
+
+		/**
+		 * Plans one corridor as the navmesh overload does, on the polygons Source names: the lattice's free space is built only when the corner
+		 * arcs fail. Rejects what the prebuilt overload rejects and a source without seeds; calls Source on the calling thread, during the call.
+		 */
+		UE_API bool Plan(const FPolygonSource& Source
+			, TConstArrayView<FVector2D> InRoute
+			, const FDirectedLocation& Start
+			, const FDirectedLocation& Goal
+			, const FNavDrivablePathPlanParams& Params
+			, FPlanResult& OutResult
+			, FPlanDebugGeometry* OutDebugGeometry = nullptr) const;
 
 		/**
 		 * Ranks the portals of a corridor for a retry to exclude, OutRankedPortals holding their indices: the nearest to BlockedLocation

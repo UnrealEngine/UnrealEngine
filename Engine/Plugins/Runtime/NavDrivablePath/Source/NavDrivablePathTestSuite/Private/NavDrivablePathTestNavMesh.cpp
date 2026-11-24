@@ -392,22 +392,56 @@ namespace UE::NavDrivablePath::Test
 
 		const auto GetPolyVertices = [&Mesh](const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
 		{
-			Mesh.GetPolyVertices3D(static_cast<int32>(NodeRef), OutVertices);
-			return true;
+			return GetMeshPolyVertices(Mesh, NodeRef, OutVertices);
 		};
 
 		const auto GetNeighborPortals = [&Mesh](const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
 		{
-			const int32 PolyIndex = static_cast<int32>(NodeRef);
-			for (const int32 PortalIndex : Mesh.Polys[PolyIndex].Portals)
-			{
-				OutPortals.Add(Mesh.MakePortalEdge(PortalIndex, PolyIndex));
-			}
-
-			return true;
+			return AppendMeshPolyPortals(Mesh, NodeRef, OutPortals);
 		};
 
 		return InOutFreeSpace.BuildAlongRoute(Seeds, Route, RangeInCells, GetPolyVertices, GetNeighborPortals);
+	}
+
+	bool GetMeshPolyVertices(const FTestNavMesh& Mesh, const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
+	{
+		Mesh.GetPolyVertices3D(static_cast<int32>(NodeRef), OutVertices);
+		return true;
+	}
+
+	bool AppendMeshPolyPortals(const FTestNavMesh& Mesh, const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
+	{
+		const int32 PolyIndex = static_cast<int32>(NodeRef);
+		for (const int32 PortalIndex : Mesh.Polys[PolyIndex].Portals)
+		{
+			OutPortals.Add(Mesh.MakePortalEdge(PortalIndex, PolyIndex));
+		}
+
+		return true;
+	}
+
+	bool StartFreeSpaceAlongRoute(const FTestNavMesh& Mesh
+		, const TConstArrayView<int32> Corridor
+		, const TConstArrayView<FVector2D> Route
+		, const double RangeInCells
+		, FOnDemandPolygonFreeSpace& InOutFreeSpace)
+	{
+		TArray<NavNodeRef> Seeds;
+		for (const int32 PolyIndex : Corridor)
+		{
+			Seeds.Add(static_cast<NavNodeRef>(PolyIndex));
+		}
+
+		const FTestNavMesh* const MeshPtr = &Mesh;
+		return InOutFreeSpace.StartAlongRoute(Seeds, Route, RangeInCells
+			, [MeshPtr](const NavNodeRef NodeRef, TArray<FVector>& OutVertices)
+			{
+				return GetMeshPolyVertices(*MeshPtr, NodeRef, OutVertices);
+			}
+			, [MeshPtr](const NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals)
+			{
+				return AppendMeshPolyPortals(*MeshPtr, NodeRef, OutPortals);
+			});
 	}
 
 	bool IsPathInsideMesh(const FTestNavMesh& Mesh, const FArcPath& Path, const double InSampleStepInCells, const double Tolerance)

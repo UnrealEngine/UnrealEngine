@@ -8,6 +8,7 @@
 #include "Containers/ArrayView.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Map.h"
+#include "Containers/Set.h"
 #include "CoreTypes.h"
 #include "Math/Box2D.h"
 #include "Math/IntPoint.h"
@@ -24,6 +25,35 @@ class ARecastNavMesh;
 
 namespace UE::NavDrivablePath
 {
+	/** Lists a few polygons of a free space, as those at the point where a cover test broke. */
+	using FKeptPolyIndices = TArray<int32, TInlineAllocator<8>>;
+
+	/**
+	 * Where a cover test of an arc path stands (FPolygonFreeSpace::ContinueArcPathCover): the primitive it is on, how far along it the
+	 * cover reaches, and, after a failed test, the point where the cover broke.
+	 */
+	struct FArcPathCoverProgress
+	{
+		explicit FArcPathCoverProgress(const FArcPath& Path)
+			: PrimitiveStart(Path.Start)
+		{
+		}
+
+		int32 PrimitiveIndex = 0;
+		/** Holds the state the primitive at PrimitiveIndex starts from. */
+		FDirectedLocation2D PrimitiveStart;
+		/** How far the cover reaches along that primitive: 0 at its start, 1 at its end. */
+		double Frontier = 0.;
+		/** Names the polygon tried first at the frontier; INDEX_NONE before the first. */
+		int32 PreferredPoly = INDEX_NONE;
+		/** Holds the point at the frontier once a test failed. */
+		FVector2D GapPoint = FVector2D::ZeroVector;
+		/** Holds the polygons that hold GapPoint within the tolerance once a test failed, when bCollectGapPolys asks for them. */
+		FKeptPolyIndices GapPolys;
+		/** Set to have a failed test write GapPolys; off, a failure costs no lookup. */
+		bool bCollectGapPolys = false;
+	};
+
 	/**
 	 * Free space as a set of convex polygons in world XY, indexed by a sparse grid of buckets over their boxes. Every query answers
 	 * within the tolerance given at construction, except past a vertex sharper than a bucket allows (FPoly::MiterFactor). Built and
@@ -74,6 +104,12 @@ namespace UE::NavDrivablePath
 		UE_API int32 AddPoly(FPoly&& InPoly, NavNodeRef NodeRef = INVALID_NAVNODEREF);
 
 		UE_API int32 AddPoly(TConstArrayView<FVector> Vertices, NavNodeRef NodeRef = INVALID_NAVNODEREF);
+
+		/**
+		 * AddPoly when the polygon keeps to the layer of the polygons already held: it has an interior and overlaps none of them in XY by
+		 * more than the tolerance. Returns its index, or INDEX_NONE when it is rejected and not added.
+		 */
+		UE_API int32 AddPolyOnKeptLayer(FPoly&& InPoly, NavNodeRef NodeRef);
 
 		/** Drops every polygon and the walls; keeps the bucket size and the tolerance. */
 		UE_API void Reset();
@@ -153,6 +189,12 @@ namespace UE::NavDrivablePath
 		/** Every primitive lies inside the union of the polygons, each expanded by the tolerance; a gap under Planar::CoverageEpsilon is rounding. */
 		UE_API bool IsArcPathInside(const FArcPath& Path) const;
 
+		/**
+		 * Continues the cover test of IsArcPathInside from InOutProgress, made for Path. True when the rest of the path is covered; false
+		 * with InOutProgress at the point where the cover broke, from which a later call continues, as after polygons were added.
+		 */
+		UE_API bool ContinueArcPathCover(const FArcPath& Path, FArcPathCoverProgress& InOutProgress) const;
+
 		/** Returns true when the segment A-B lies inside the polygons within the tolerance, by the cover test IsArcPathInside uses. */
 		UE_API bool ContainsSegment(const FVector2D& A, const FVector2D& B) const;
 
@@ -193,6 +235,9 @@ namespace UE::NavDrivablePath
 			, const FSharedConstNavQueryFilter& Filter);
 
 	private:
+		/** Reads the buckets through GatherPolysOverlapping to find the kept polygons near a point or a primitive. */
+		friend struct FOnDemandPolygonFreeSpace;
+
 		using FPolyIndices = TArray<int32, TInlineAllocator<32>>;
 
 		/** Indices of the polygons whose ExpandedBounds overlap Box, each once, in bucket order. */
@@ -217,9 +262,9 @@ namespace UE::NavDrivablePath
 		/**
 		 * Slack widens the point tests: a polygon whose interval starts within Planar::CoverageEpsilon of the frontier lies this far
 		 * from the frontier point. InOutPreferredPoly is the polygon tried before any lookup, and on return the one that covered the
-		 * primitive's end; a path's primitives chain through it.
+		 * primitive's end. InOutFrontier is the parameter the cover starts from, and on false the one where it broke.
 		 */
-		bool IsPrimitiveCovered(const FArcPath::FPrimitiveGeometry& Geometry, double Slack, int32& InOutPreferredPoly) const;
+		bool IsPrimitiveCovered(const FArcPath::FPrimitiveGeometry& Geometry, double Slack, int32& InOutPreferredPoly, double& InOutFrontier) const;
 
 		TArray<FPoly> Polys;
 		/** Parallel to Polys. */
@@ -236,6 +281,162 @@ namespace UE::NavDrivablePath
 		/** One stamp per polygon; a query marks what it gathered instead of sorting. Queries on one free space run on one thread. */
 		mutable TArray<uint32> Stamps;
 		mutable uint32 StampValue = 0;
+	};
+
+	/**
+	 * Names the seeds and the two callbacks of FPolygonFreeSpace::BuildAlongRoute by reference only: keep the seeds and the callables
+	 * alive past every use, since a TFunctionRef to a temporary lambda dangles once its full-expression ends.
+	 */
+	struct FPolygonSource
+	{
+		TConstArrayView<NavNodeRef> Seeds;
+		TFunctionRef<bool(NavNodeRef, TArray<FVector>&)> GetPolyVertices;
+		TFunctionRef<bool(NavNodeRef, TArray<FNavigationPortalEdge>&)> GetNeighborPortals;
+	};
+
+	/**
+	 * Keeps the polygons of FPolygonFreeSpace::BuildAlongRoute only where a query reaches them. On one layer IsArcPathInside accepts no
+	 * path the built space rejects, unless GetNeighborPortals would fail on a polygon never fetched; the slope reads only kept polygons.
+	 * Const queries change mutable state: one thread, within the starting call; callbacks outlive queries.
+	 */
+	struct FOnDemandPolygonFreeSpace final
+	{
+		using FGetPolyVertices = TFunction<bool(NavNodeRef, TArray<FVector>&)>;
+		using FGetNeighborPortals = TFunction<bool(NavNodeRef, TArray<FNavigationPortalEdge>&)>;
+
+		/** Bucket size and tolerance as FPolygonFreeSpace(Params); keeps no walls. */
+		UE_API explicit FOnDemandPolygonFreeSpace(const FNavDrivablePathPlanParams& Params);
+
+		/**
+		 * Drops what an earlier start kept and keeps the seeds; false, keeping nothing, as BuildAlongRoute fails on them: no seed, an empty
+		 * route, a seed without vertices or an interior, or two seeds that overlap in XY. The callbacks are those of BuildAlongRoute, called
+		 * again by later queries.
+		 */
+		UE_API bool StartAlongRoute(TConstArrayView<NavNodeRef> Seeds
+			, TConstArrayView<FVector2D> Route
+			, double RangeFromRoute
+			, FGetPolyVertices InGetPolyVertices
+			, FGetNeighborPortals InGetNeighborPortals);
+
+		/**
+		 * StartAlongRoute over the navmesh, with the polygon and neighbor rules of FPolygonFreeSpace::BuildFromNavMesh. The navmesh must
+		 * outlive every query. Game thread only, the queries too; false with a warning elsewhere, and when Filter is not valid.
+		 */
+		UE_API bool StartFromNavMesh(const ARecastNavMesh& NavMesh
+			, TConstArrayView<NavNodeRef> Corridor
+			, TConstArrayView<FVector2D> Route
+			, double RangeFromRoute
+			, const FSharedConstNavQueryFilter& Filter);
+
+		/**
+		 * FPolygonFreeSpace::IsArcPathInside, keeping first, where the cover breaks, the polygons across the portals there by the rules of
+		 * BuildAlongRoute (on stacked layers the first reached, not the nearest); when those keep none, it floods toward the break within
+		 * the range from the route. False after a failed GetNeighborPortals.
+		 */
+		UE_API bool IsArcPathInside(const FArcPath& Path) const;
+
+		/**
+		 * Keeps the neighbors whose portals Path passes within the gap reach, so the kept polygons hold every polygon it lies on that
+		 * BuildAlongRoute keeps, then returns FPolygonFreeSpace::GetSlopeCorrectedRadius over those under its box, without the unreached ones
+		 * the built space has. Call it on the returned path; UnknownSlopeRadius after a failed GetNeighborPortals, and off the game thread for
+		 * a space on a navmesh.
+		 */
+		UE_API double GetSlopeCorrectedRadius(const FArcPath& Path, double MinTurnRadius) const;
+
+		/** The polygons kept so far; a later query may add to them. */
+		const FPolygonFreeSpace& GetKeptPolygons() const
+		{
+			return Polygons;
+		}
+
+	private:
+		/** Holds a portal out of a kept polygon, fetched when a search first ran from that polygon or a TryKeepToward flood reached it. */
+		struct FFetchedPortal
+		{
+			NavNodeRef ToRef = INVALID_NAVNODEREF;
+			FVector2D Left = FVector2D::ZeroVector;
+			FVector2D Right = FVector2D::ZeroVector;
+		};
+
+		/** Drops what a start kept, its callbacks and its filter. */
+		void Reset();
+
+		/** Fetches the portals of a kept polygon on first use; false when GetNeighborPortals fails. */
+		bool TryFetchPortals(int32 PolyIndex) const;
+
+		/** Judges the polygon NodeRef names, once, and keeps it when BuildAlongRoute would; returns its index or INDEX_NONE. */
+		int32 TryKeep(NavNodeRef NodeRef) const;
+
+		/** Returns false with a warning off the game thread for a space started from a navmesh, whose callbacks read the navmesh. */
+		bool IsQueryAllowed() const;
+
+		/**
+		 * Keeps the polygons across the unjudged portals of FromPolys, kept polygons, that the primitive Geometry passes within reach of
+		 * (GetGapReach); then the same from each polygon kept, so the rest of the primitive finds them at once. True when one was kept.
+		 * A portal counts with the length that the rounding of a Detour link can have cut from it.
+		 */
+		bool TryKeepAlongPrimitive(TConstArrayView<int32> FromPolys, const FArcPath::FPrimitiveGeometry& Geometry) const;
+
+		/**
+		 * Runs TryKeepAlongPrimitive on each primitive of Path, from the kept polygons that have an edge within the gap reach of it
+		 * (FindKeptPolysWithAnEdgeWithinGapReach). A failed GetNeighborPortals sets bGetNeighborPortalsFailed.
+		 */
+		void KeepAlongPath(const FArcPath& Path) const;
+
+		/**
+		 * Keeps polygons through the portals nearest Point first, until one holds Point; true when one does, and when the flood ran out
+		 * after it kept a polygon. False at once for a point past the range from the route, and after a flood that ran out until a polygon
+		 * is kept.
+		 */
+		bool TryKeepToward(const FVector2D& Point) const;
+
+		/** Writes the kept polygons that hold Point within the reach of a gap (GetGapReach). */
+		void FindKeptPolysWithinGapReach(const FVector2D& Point, FKeptPolyIndices& OutPolys) const;
+
+		/** Writes the kept polygons that have an edge within their gap reach (GetGapReach) of the primitive Geometry. */
+		void FindKeptPolysWithAnEdgeWithinGapReach(const FArcPath::FPrimitiveGeometry& Geometry, FKeptPolyIndices& OutPolys) const;
+
+		/**
+		 * Writes, in index order, a set that holds every kept polygon whose box comes within its gap reach of Box: the ones the buckets
+		 * of FPolygonFreeSpace give for Box, or all the kept polygons when a scan of them costs less than the bucket lookups.
+		 */
+		void GatherKeptPolysNear(const FBox2D& Box, FPolygonFreeSpace::FPolyIndices& OutPolys) const;
+
+		/** Records the polygon just kept at PolyIndex: its portals are not fetched yet, and its gap reach may be the largest. */
+		void TrackKeptPoly(int32 PolyIndex) const;
+
+		/** How far from a kept polygon's edge a gap on it may lie: the tolerance past its sharpest vertex, twice, plus rounding. */
+		double GetGapReach(const FPolygonFreeSpace::FPoly& Poly) const;
+
+		mutable FPolygonFreeSpace Polygons;
+		/** Portals of the kept polygons whose portals were fetched, contiguous per polygon. */
+		mutable TArray<FFetchedPortal> Portals;
+		/** Parallel to the kept polygons: the first of their portals in Portals, INDEX_NONE before the fetch. */
+		mutable TArray<int32> FirstPortal;
+		/** Parallel to FirstPortal: how many portals each kept polygon has. */
+		mutable TArray<int32> NumPortals;
+		/** Refs judged once, kept or not; a rejected ref is never fetched again. */
+		mutable TSet<NavNodeRef> Visited;
+		TArray<FVector2D> Route;
+		TArray<FBox2D> RouteSegmentBounds;
+		double RangeFromRoute = 0.;
+		FGetPolyVertices GetPolyVertices;
+		FGetNeighborPortals GetNeighborPortals;
+		/** Holds the filter StartFromNavMesh's callbacks read; valid only for a space started from a navmesh. */
+		FSharedConstNavQueryFilter NavMeshFilter;
+		/** Set when GetNeighborPortals failed, which fails every later query, as it fails BuildAlongRoute. */
+		mutable bool bGetNeighborPortalsFailed = false;
+		/** Set once a query off the game thread logged its warning, so a plan's many queries log one. */
+		mutable bool bWarnedOffGameThread = false;
+		/** How many kept polygons TryKeepToward fetched the portals of, in polygon order. */
+		mutable int32 NumPolysFetchedForFlood = 0;
+		/** The number of kept polygons when TryKeepToward last ran out of portals; INDEX_NONE before. */
+		mutable int32 NumPolysAtFloodEnd = INDEX_NONE;
+		/** Holds the largest GetGapReach among the kept polygons. */
+		mutable double MaxGapReach = 0.;
+		/** Scratch of the two callbacks, kept to spare an allocation per call. */
+		mutable TArray<FVector> VertexScratch;
+		mutable TArray<FNavigationPortalEdge> PortalScratch;
 	};
 }
 

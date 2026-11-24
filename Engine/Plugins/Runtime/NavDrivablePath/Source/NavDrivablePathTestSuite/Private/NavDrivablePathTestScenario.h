@@ -10,6 +10,7 @@
 #include "NavDrivablePathTestGrid.h"
 #include "NavDrivablePathTestNavMesh.h"
 #include "NavDrivablePathTypes.h"
+#include "Templates/Function.h"
 
 namespace UE::NavDrivablePath::Test
 {
@@ -43,7 +44,14 @@ namespace UE::NavDrivablePath::Test
 		FPlanDebugGeometry Debug;
 	};
 
+	/**
+	 * Plans one attempt through the prebuilt overload, which runs the corner arcs on a built free space; PlanOnPolygonSource runs them on
+	 * demand, and OnDemandFreeSpace.PlansThePresetMapsAsTheBuiltFreeSpaceDoes holds the two to the same result.
+	 */
 	FPlanOutcome PlanAlongRoute(const FTestScenario& Scenario, const FNavDrivablePathPlanParams& Params);
+
+	/** One attempt of the polygon-source overload over the scenario's mesh, seeded by its corridor. */
+	FPlanOutcome PlanOnPolygonSource(const FTestScenario& Scenario, const FNavDrivablePathPlanParams& Params);
 
 	/** What PlanWithRetries went through: the last attempt's outcome plus every attempt's result. */
 	struct FRetryPlanOutcome
@@ -65,6 +73,12 @@ namespace UE::NavDrivablePath::Test
 	 * corridor, up to Params.MaxRetries more times.
 	 */
 	void PlanWithRetries(const FTestScenario& Scenario, const FNavDrivablePathPlanParams& Params, FRetryPlanOutcome& OutOutcome);
+
+	/** PlanWithRetries with PlanAttempt planning each corridor in place of PlanAlongRoute; the retries read its result's blocked location. */
+	void PlanWithRetries(const FTestScenario& Scenario
+		, const FNavDrivablePathPlanParams& Params
+		, TFunctionRef<FPlanOutcome(const FTestScenario& Attempt)> PlanAttempt
+		, FRetryPlanOutcome& OutOutcome);
 
 	/** Draw-loop constants the two preset-map benchmarks share, so both plan the same pairs. */
 	namespace PresetPairs

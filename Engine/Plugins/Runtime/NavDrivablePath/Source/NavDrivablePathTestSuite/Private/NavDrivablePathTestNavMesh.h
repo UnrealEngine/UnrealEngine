@@ -111,12 +111,28 @@ namespace UE::NavDrivablePath::Test
 	/** Resets the free space and adds every polygon of the mesh. */
 	void MakeFreeSpace(const FTestNavMesh& Mesh, FPolygonFreeSpace& InOutFreeSpace);
 
+	/** Serves as the GetPolyVertices callback of a free space over the mesh: writes the polygon's vertices at Z = 0; always true. */
+	bool GetMeshPolyVertices(const FTestNavMesh& Mesh, NavNodeRef NodeRef, TArray<FVector>& OutVertices);
+
+	/** Serves as the GetNeighborPortals callback of a free space over the mesh: appends the portals out of the polygon; always true. */
+	bool AppendMeshPolyPortals(const FTestNavMesh& Mesh, NavNodeRef NodeRef, TArray<FNavigationPortalEdge>& OutPortals);
+
 	/** Runs FPolygonFreeSpace::BuildAlongRoute over the mesh's portal adjacency, as the navmesh planner builds its free space. */
 	bool MakeFreeSpaceAlongRoute(const FTestNavMesh& Mesh
 		, TConstArrayView<int32> Corridor
 		, TConstArrayView<FVector2D> Route
 		, double RangeInCells
 		, FPolygonFreeSpace& InOutFreeSpace);
+
+	/**
+	 * Runs FOnDemandPolygonFreeSpace::StartAlongRoute over the mesh's portal adjacency, as MakeFreeSpaceAlongRoute builds; the mesh must
+	 * outlive the free space's queries.
+	 */
+	bool StartFreeSpaceAlongRoute(const FTestNavMesh& Mesh
+		, TConstArrayView<int32> Corridor
+		, TConstArrayView<FVector2D> Route
+		, double RangeInCells
+		, FOnDemandPolygonFreeSpace& InOutFreeSpace);
 
 	/** Containment slack when locating the polygon under a route end or a random draw; the funnel's distance under which two points are one. */
 	constexpr double LocatePointTolerance = 1e-9;

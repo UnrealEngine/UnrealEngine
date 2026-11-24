@@ -12,6 +12,7 @@
 
 namespace UE::NavDrivablePath
 {
+	struct FOnDemandPolygonFreeSpace;
 	struct FPolygonFreeSpace;
 
 	/**
@@ -32,7 +33,7 @@ namespace UE::NavDrivablePath
 			int32 NumJoinFailures = 0;
 			/** Chains dropped because a corner arc swept more than its turn plus a half turn. */
 			int32 NumLoopFailures = 0;
-			/** Chains dropped because a primitive left the free space. */
+			/** Chains dropped because a primitive left the free space; a round tests its chains shortest first and stops at the first inside. */
 			int32 NumContainmentFailures = 0;
 			/** Corners dropped from the route because their circle could not be joined to a neighbor's, which then turns for both. */
 			int32 NumCornersDropped = 0;
@@ -63,6 +64,9 @@ namespace UE::NavDrivablePath
 		 */
 		UE_API FCornerArcPlanner(const FPolygonFreeSpace& InFreeSpace, const FNavDrivablePathPlanParams& InParams);
 
+		/** As above, on a free space that keeps polygons as the chains need them, so no polygon is built that no chain reaches. */
+		UE_API FCornerArcPlanner(const FOnDemandPolygonFreeSpace& InFreeSpace, const FNavDrivablePathPlanParams& InParams);
+
 		/**
 		 * Builds the chains along Route, which needs MinRoutePointCount distinct points, from Start to Goal, and resets GetStats(). True
 		 * with a path inside the free space at the slope-corrected radius (FPolygonFreeSpace::GetSlopeCorrectedRadius); false, OutPath
@@ -76,15 +80,26 @@ namespace UE::NavDrivablePath
 		}
 
 	private:
-		/** Writes the shortest chain inside the free space at Radius after the drop and shrink repairs; false when none fits. */
-		bool BuildBestChain(TConstArrayView<FVector2D> Route
+		/** Runs Plan on InFreeSpace, which is an FPolygonFreeSpace or an FOnDemandPolygonFreeSpace. */
+		template <typename FreeSpaceType>
+		bool PlanOn(const FreeSpaceType& InFreeSpace
+			, TConstArrayView<FVector2D> Route
+			, const FDirectedLocation2D& Start
+			, const FDirectedLocation2D& Goal
+			, FArcPath& OutPath);
+
+		/** Writes the shortest chain inside InFreeSpace at Radius after the drop and shrink repairs; false when none fits. */
+		template <typename FreeSpaceType>
+		bool BuildBestChain(const FreeSpaceType& InFreeSpace
+			, TConstArrayView<FVector2D> Route
 			, const FDirectedLocation2D& Start
 			, const FDirectedLocation2D& Goal
 			, double Radius
 			, FArcPath& OutPath);
 
-		/** Both must outlive the planner. */
-		const FPolygonFreeSpace& FreeSpace;
+		/** Exactly one of the two free spaces is set; it and the params must outlive the planner. */
+		const FPolygonFreeSpace* FreeSpace = nullptr;
+		const FOnDemandPolygonFreeSpace* OnDemandFreeSpace = nullptr;
 		const FNavDrivablePathPlanParams& Params;
 		FStats Stats;
 	};
