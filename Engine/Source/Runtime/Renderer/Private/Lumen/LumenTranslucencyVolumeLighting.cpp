@@ -19,7 +19,7 @@
 #include "LumenRadianceCache.h"
 #include "TextureFallbacksRDG.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 
 #if RHI_RAYTRACING
 

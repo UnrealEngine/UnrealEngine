@@ -2,7 +2,7 @@
 
 #include "Lumen/LumenSceneExtension.h"
 
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Engine/World.h"
 #include "Lumen/LumenSceneData.h"
 #include "PrimitiveSceneInfo.h"

@@ -9,7 +9,7 @@
 #include "VolumeLighting.h"
 #include "DistanceFieldLightingShared.h"
 #include "VolumetricCloudRendering.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING

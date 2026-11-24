@@ -10,7 +10,7 @@
 #include "LumenSceneCardCapture.h"
 #include "LumenRadiosity.h"
 #include "ComponentRecreateRenderStateContext.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSurfaceCacheDilationMode(
 	TEXT("r.LumenScene.SurfaceCache.DilationMode"),

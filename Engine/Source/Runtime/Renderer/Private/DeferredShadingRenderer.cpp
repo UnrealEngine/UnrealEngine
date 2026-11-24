@@ -6,7 +6,7 @@
 
 #include "DeferredShadingRenderer.h"
 #include "CoreMinimal.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "VolumetricFog.h"
 #include "BasePassRendering.h"
 #include "CanvasTypes.h"

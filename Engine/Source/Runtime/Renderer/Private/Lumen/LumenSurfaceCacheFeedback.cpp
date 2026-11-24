@@ -2,7 +2,7 @@
 
 #include "LumenSurfaceCacheFeedback.h"
 #include "SceneRendering.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "GPUFeedbackCompaction.h"
 #include "LumenSceneData.h"
 #include "Lumen.h"

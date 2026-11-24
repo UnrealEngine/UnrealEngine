@@ -18,7 +18,7 @@
 #include "ShaderPrintParameters.h"
 #include "SceneViewState.h"
 #include "../StochasticLighting/StochasticLighting.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "LogRenderer.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;

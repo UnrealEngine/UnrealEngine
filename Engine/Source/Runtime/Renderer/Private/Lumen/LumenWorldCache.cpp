@@ -4,7 +4,7 @@
 #include "BlueNoise.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Lumen.h"
 #include "LumenDefinitions.h"
 #include "LumenHardwareRayTracingCommon.h"

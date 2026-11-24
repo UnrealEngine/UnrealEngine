@@ -22,7 +22,7 @@
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenWorldCache.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "UnrealEngine.h"
 

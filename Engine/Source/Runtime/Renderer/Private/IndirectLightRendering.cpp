@@ -12,7 +12,7 @@
 #include "Containers/StaticArray.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DeferredShadingRenderer.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "DistanceFieldLightingShared.h"
 #include "Engine/EngineTypes.h"

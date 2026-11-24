@@ -9,7 +9,7 @@
 #include "Containers/ContainersFwd.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "Lumen/LumenIndirect.h"

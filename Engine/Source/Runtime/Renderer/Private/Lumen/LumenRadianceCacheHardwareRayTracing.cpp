@@ -14,7 +14,7 @@
 #include "RayTracing/RaytracingOptions.h"
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenScreenProbeGather.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 
 static TAutoConsoleVariable<int32> CVarLumenRadianceCacheHardwareRayTracingFarField(

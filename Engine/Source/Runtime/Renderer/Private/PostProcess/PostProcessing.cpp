@@ -12,7 +12,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
 #include "DebugViewModeRendering.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "DistanceFieldLightingShared.h"
 #include "Engine/BlendableInterface.h"
 #include "Engine/Engine.h"

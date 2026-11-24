@@ -15,10 +15,11 @@
 #include "LumenScreenProbeGather.h"
 #include "StochasticLighting/StochasticLighting.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "DepthCopy.h"
 #include "SceneTextureReductions.h"
 #include "TranslucencyPass.h"
+#include "TranslucentRendering.h"
 #include "VelocityRendering.h"
 #include "RayTracing/RaytracingOptions.h"
 

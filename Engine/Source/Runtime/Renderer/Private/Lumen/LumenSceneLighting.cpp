@@ -14,7 +14,7 @@
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
 #include "TextureFallbacksRDG.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSceneLightingForceFullUpdate(
 	TEXT("r.LumenScene.Lighting.ForceLightingUpdate"),
@@ -145,7 +145,7 @@ void FLumenSceneRenderer::RenderSurfaceCacheLighting(
 	const FLumenDirectLightingTaskData* DirectLightingTaskData)
 {
 	LLM_SCOPE_BYTAG(Lumen);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderSurfaceCacheLighting);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLumenSceneRenderer::RenderSurfaceCacheLighting);
 
 	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 

@@ -14,7 +14,7 @@
 #include "HairStrands/HairStrandsData.h"
 #include "RenderUtils.h"
 #include "LumenHardwareRayTracingCommon.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING

@@ -20,7 +20,7 @@
 #include "LumenShortRangeAO.h"
 #include "DepthCopy.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"

@@ -7,7 +7,7 @@
 #include "UnrealEngine.h"
 #include "CanvasTypes.h"
 #include "StochasticLighting/StochasticLightingVisualize.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "SceneTextures.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "Lumen/LumenTracingUtils.h"

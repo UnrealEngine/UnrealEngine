@@ -12,7 +12,7 @@
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RayTracing.h"
 #include "RenderGraphUtils.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "PipelineStateCache.h"
 #include "ScenePrivate.h"
 #include "ShaderCompilerCore.h"
@@ -60,7 +60,7 @@ uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingMeshCommand& Me
 // TODO: This should be moved into FRayTracingScene and used as a base for other effects. There is not need for it to be Lumen specific.
 FRDGBufferRef FLumenSceneRenderer::SetupHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::BuildLumenHardwareRayTracingHitGroupData);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLumenSceneRenderer::BuildLumenHardwareRayTracingHitGroupData);
 
 	const uint32 NumTotalSegments = FMath::Max(Scene.RayTracingSBT.GetNumGeometrySegments(), 1u);
 

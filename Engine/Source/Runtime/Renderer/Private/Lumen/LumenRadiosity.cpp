@@ -16,7 +16,7 @@
 #include "AmbientLightingVolumeRendering.h"
 #include "BlueNoise.h"
 #include "ShaderPrintParameters.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 #include "TextureFallbacksRDG.h"
 

@@ -39,7 +39,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "LogRenderer.h"
 #include "Async/ParallelFor.h"
 #include <algorithm>
@@ -2299,7 +2299,7 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 		{ .Prerequisites = { Scene.GetCacheMeshDrawCommandsTask(), CacheNaniteMaterialBinsTask }, .Priority = UE::Tasks::ETaskPriority::High },
 		[this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, bHasOrthographicView, bAddTranslucentToCache]
 	{
-		SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_BeginUpdateLumenSceneTasks, FColor::Emerald);
+		SCOPED_NAMED_EVENT(FLumenSceneRenderer_BeginUpdateSurfaceCacheTasks, FColor::Emerald);
 		QUICK_SCOPE_CYCLE_COUNTER(BeginUpdateSurfaceCacheTasks);
 
 		// Surface cache reset for debugging
@@ -2702,7 +2702,7 @@ extern void SetForwardLightUniformParametersFromView(FRDGBuilder& GraphBuilder, 
 void FLumenSceneRenderer::UpdateSurfaceCache(FRDGBuilder& GraphBuilder, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	LLM_SCOPE_BYTAG(Lumen);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::UpdateSurfaceCache);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLumenSceneRenderer::UpdateSurfaceCache);
 	CSV_SCOPED_SET_WAIT_STAT(UpdateSurfaceCache);
 
 	FrameTemporaries.UpdateSceneTask.Wait();

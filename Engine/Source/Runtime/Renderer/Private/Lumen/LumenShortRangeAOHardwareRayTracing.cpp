@@ -11,7 +11,7 @@
 #include "LumenRadianceCache.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenShortRangeAO.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 
 #if RHI_RAYTRACING
 

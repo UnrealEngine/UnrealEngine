@@ -14,7 +14,7 @@
 #include "LumenShortRangeAO.h"
 #include "LumenTranslucencyVolumeLighting.h"
 #include "SceneViewState.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "AmbientLightingVolumeRendering.h"
 
 #if RHI_RAYTRACING

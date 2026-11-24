@@ -11,7 +11,7 @@
 #include "LumenRadianceCache.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenHardwareRayTracingCommon.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING

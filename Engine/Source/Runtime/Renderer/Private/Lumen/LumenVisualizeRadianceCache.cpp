@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenRadianceCache.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenTranslucencyVolumeLighting.h"
 #include "SceneViewState.h"

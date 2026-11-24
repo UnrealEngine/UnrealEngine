@@ -7,7 +7,7 @@
 #include "RenderGraphDefinitions.h"
 #include "ShaderParameterMacros.h"
 #include "Math/MathFwd.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "LumenDefinitions.h"
 
 class FViewFamilyInfo;

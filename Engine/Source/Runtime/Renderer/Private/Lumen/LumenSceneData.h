@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/BinaryHeap.h"
 #include "Containers/SparseArray.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHeightfields.h"

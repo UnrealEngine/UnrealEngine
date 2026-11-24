@@ -11,7 +11,7 @@
 #include "VolumeLighting.h"
 #include "LumenTracingUtils.h"
 #include "LumenRadianceCache.h"
-#include "DeferredShadingRenderer.h"
+#include "Lumen/LumenSceneRenderer.h"
 #include "Rendering/NaniteResources.h"
 #include "SceneRenderTargetParameters.h"
 

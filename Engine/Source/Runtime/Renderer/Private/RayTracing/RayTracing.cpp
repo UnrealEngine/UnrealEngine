@@ -15,7 +15,7 @@
 #include "Containers/SparseSet.h"
 #include "ContentStreaming.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "DeferredShadingRendererTypes.h"
+#include "IndirectLightingMethods.h"
 #include "DistanceFieldLightingShared.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
