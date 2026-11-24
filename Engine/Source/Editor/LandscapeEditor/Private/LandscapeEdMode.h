@@ -528,6 +528,10 @@ public:
 	void SetCurrentTool(const FName InToolName, const FName InTargetLayerName = NAME_None);
 	/** Activate the next or previous effective tool in the same tool mode */
 	void ActivateNeighboringTool(ENeighborToolDirection InDirection);
+	/** Returns true if the current tool is not being used, in which case tool switching shortcuts can be processed outside of the viewport */
+	bool CanChangeTool() const;
+	/** Returns true if the current tool can be deselected (i.e. it can be switched back to NoTool) */
+	bool CanExitCurrentTool() const;
 	/**
 	 * Returns the name of the first "effective" tool (i.e. anything else than NoTool, which is just a tool to let the user select actors as if they were not in landscape mode
 	 * and therefore, not considered a truly effective landscape tool)
