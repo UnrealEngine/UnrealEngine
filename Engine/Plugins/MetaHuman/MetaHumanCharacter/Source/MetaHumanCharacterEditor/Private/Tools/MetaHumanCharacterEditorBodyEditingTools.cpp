@@ -518,9 +518,10 @@ void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdo
 
 	ParametricBodyProperties->SaveProperties(this, TEXT("BodyModelToolParametric"));
 
-	if (bNeedsFullUpdate)
+	// The subsystem is already gone when the tool is shut down at editor exit
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	if (bNeedsFullUpdate && MetaHumanCharacterSubsystem)
 	{
-		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 	}
@@ -716,6 +717,9 @@ void UDualStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 	const bool bBodyChanged = bBlendBothTypes || IsBodyManipulator(ActiveManipulatorIndex);
 	const bool bFaceChanged = bBlendBothTypes || !IsBodyManipulator(ActiveManipulatorIndex);
 
+	// Record the undo change and the package dirty state in the same transaction, so undo restores the dirty state too
+	InToolManager->BeginUndoTransaction(InCommandChangeDescription);
+
 	if (bBodyChanged && bFaceChanged)
 	{
 		// Both body and face changed — emit a single combined undo transaction
@@ -746,6 +750,12 @@ void UDualStateChangeTransactor::CommitEndDragState(UInteractiveToolManager* InT
 			InToolManager);
 		InToolManager->GetContextTransactionsAPI()->AppendChange(InMetaHumanCharacter, MoveTemp(FaceChange), InCommandChangeDescription);
 	}
+
+	// The blended state is only written to the character when the tool shuts down, so mark the package dirty now
+	// to let the editor know that the character has unsaved changes
+	InMetaHumanCharacter->MarkPackageDirty();
+
+	InToolManager->EndUndoTransaction();
 
 	if (bBodyChanged)
 	{
