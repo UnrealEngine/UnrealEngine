@@ -257,7 +257,7 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Compatibility")
 	FString OtherBrowserAdvice;
 
-	/** A link offered to players whose browser cannot run the game (a native build, a store page) */
+	/** A link offered to players whose browser, GPU or device cannot run the game (a native build, a store page): an absolute http or https URL, shown as a link on every card that says the game can't run in this browser, on this GPU or on this device; empty: no link */
 	UPROPERTY(EditAnywhere, config, Category = "Compatibility")
 	FString NativeBuildUrl;
 

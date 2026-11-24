@@ -88,7 +88,8 @@ window.ueCompat = (() => {
 
   // Linux and the Steam Deck: a message with the flags that give stock
   // Chrome a WebGPU adapter there, and the native build, which runs on Linux and the Deck through Proton without them. A page
-  // that hosts a download names it with <meta name="ue-native-build" content="<url>">
+  // that hosts a download names it with <meta name="ue-native-build" content="<url>"> (the text names it here; every can't-run
+  // card, this one included, also offers it as a link: wasm-play.js nativeBuildLink)
   const nativeBuild = document.querySelector('meta[name=ue-native-build]')?.content || '';
   // The compatibility policy is the project's (index.html <meta>, filled from project settings):
   // ue-min-cpus and ue-min-memory-gb (below them: a warning), ue-texture-formats (WebGPU features the cooked textures need;
