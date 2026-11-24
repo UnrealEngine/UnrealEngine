@@ -9,7 +9,6 @@
 #include "InterchangeTexture2DNode.h"
 #include "Modules/ModuleManager.h"
 #include "InterchangeImportModule.h"
-#include "InterchangeMaterialDefinitions.h"
 
 #include "Serialization/JsonSerializer.h"
 
@@ -104,6 +103,7 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 		{TEXT("glintBrightness"), TEXT("GlintBrightness")},
 		{TEXT("glintDensity"), TEXT("GlintDensity")},
 		{TEXT("glintRoughness"), TEXT("GlintRoughness")},
+		{TEXT("glintSizeMm"), TEXT("GlintSizeMM")},
 		{TEXT("heightmap"), TEXT("HeightMap")},
 		{TEXT("heightmapScale"), TEXT("HeightStrength")},
 		{TEXT("heightmapReference"), TEXT("HeightReferencePlane")},
@@ -196,7 +196,6 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 				BaseNodeContainer.SetupNode(SpecularProfileNode, SpecProfileUID, SpecProfileUID, EInterchangeNodeContainerType::TranslatedAsset);
 				SpecularProfileNode->SetCustomFormat((uint8)ESpecularProfileFormat::HalfVector);
 				SpecularProfileNode->SetCustomTexture(TextureUID);
-				AxFMaterialObjectNode->AddStringAttribute(UE::Interchange::Materials::SubstrateMaterial::SpecularProfile.ToString(), SpecProfileUID);
 			}
 		}
 		else if (bool ValueBool; JSON->TryGetBoolField(ParameterName, ValueBool))
@@ -260,7 +259,8 @@ bool UAxFTranslator::Translate(UInterchangeBaseNodeContainer& BaseNodeContainer)
 
 			// Flakes
 			if (UEParameterName == TEXT("GlintDensity") || UEParameterName == TEXT("GlintUVScale") ||
-				UEParameterName == TEXT("GlintRoughness") || UEParameterName == TEXT("GlintBrightness"))
+				UEParameterName == TEXT("GlintRoughness") || UEParameterName == TEXT("GlintBrightness") ||
+				UEParameterName == TEXT("GlintSizeMM"))
 			{
 				AxFData.UsedFeatures.AddUnique(EAxFFeature::Flakes);
 			}
