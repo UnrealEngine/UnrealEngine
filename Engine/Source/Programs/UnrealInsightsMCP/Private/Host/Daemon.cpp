@@ -337,9 +337,16 @@ namespace
 				Hello.bEagerTools ? TEXT("eager") : TEXT("tool-search")));
 
 			const TSharedRef<FMcpClient> Client = Server.AddClient(AsShared(), Info);
-			while (Socket->ReadLine(Line))
+			while (Socket->ReadLine(Line, /*TimeoutSeconds*/ 0.0, FMcpServer::MaxRequestLineBytes))
 			{
 				Server.ReceiveLine(Client, UTF8_TO_TCHAR(Line.c_str()));
+			}
+			if (Socket->WasLineTooLong())
+			{
+				// Without its id, the line cannot be answered: the connection ends, and the proxy fails its requests.
+				McpLog(FString::Printf(TEXT("[%s] A request line over %lld MB; closing the connection"),
+					*Info.Name, FMcpServer::MaxRequestLineBytes / (1024 * 1024)));
+				Socket->Shutdown();
 			}
 			// Messages already queued are still handled; the server then closes the connection.
 			Server.CloseClientInput(Client);

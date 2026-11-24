@@ -55,7 +55,7 @@ bool IsSameRequestId(const FJsonValue& A, const FJsonValue& B);
  * arguments or their results change. The proxy and the daemon compare build ids instead
  * (McpHost::ComputeBuildId), which change with every build.
  */
-inline constexpr const TCHAR* McpServerVersion = TEXT("1.7.5");
+inline constexpr const TCHAR* McpServerVersion = TEXT("1.7.6");
 
 /** The MCP protocol version the server implements. */
 inline constexpr const TCHAR* McpProtocolVersion = TEXT("2025-06-18");
@@ -164,7 +164,26 @@ public:
 	/** Thread-safe. Adds a client; it counts as connected from now until it is finished. */
 	TSharedRef<FMcpClient> AddClient(const TSharedRef<IMcpConnection>& Connection, const FMcpClientInfo& Info);
 
-	/** Thread-safe. Queues one line read from the client, or handles it at once if it is notifications/cancelled. */
+	/**
+	 * The longest request line the daemon reads from a client; a longer one ends the client's connection, since it
+	 * cannot be answered without its id.
+	 */
+	static constexpr int64 MaxRequestLineBytes = 4 * 1024 * 1024;
+
+	/**
+	 * A daemon client's requests queued behind the one the main thread handles, their lines counted in UTF-8 bytes:
+	 * past either limit, a request gets a -32000 error at once instead, so that one client cannot fill the memory of
+	 * the server its proxies share while a long request runs. The single-process server's one client, the host that
+	 * started it, has no limit.
+	 */
+	static constexpr int32 MaxQueuedRequestsPerClient = 256;
+	static constexpr int64 MaxQueuedRequestBytesPerClient = 16 * 1024 * 1024;
+
+	/**
+	 * Thread-safe. Queues one line read from the client, or handles it at once if it is notifications/cancelled. A line
+	 * past a daemon client's queue limits is not queued: it is answered at once with an error when it has an id, and with
+	 * the parse error when it is not a JSON object.
+	 */
 	void ReceiveLine(const TSharedRef<FMcpClient>& Client, const FString& Line);
 
 	/** Thread-safe. The client's input reached EOF: its queued messages are still handled, then its connection is closed. */
@@ -190,7 +209,12 @@ private:
 		TSharedPtr<FJsonObject> Request;
 		/** The JSON-RPC id; null for notifications and unparsable lines. */
 		TSharedPtr<FJsonValue> Id;
+		/** The line's UTF-8 bytes, counted against its client's queue limits while the message is queued. */
+		int64 LineBytes = 0;
 	};
+
+	/** Under InputLock: takes a message leaving PendingMessages off its client's queue counts. */
+	static void ForgetQueued(const FInputMessage& Message);
 
 	struct FConversation
 	{
