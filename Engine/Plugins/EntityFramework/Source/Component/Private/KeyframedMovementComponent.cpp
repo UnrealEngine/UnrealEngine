@@ -49,6 +49,13 @@ namespace KeyframedMovementComponent
 		TEXT("If true, a HaltAt command received with a client instance's initial replicated state does not overwrite the replicated LocalTransform."),
 		ECVF_Default);
 
+	static bool bIgnoreInitialStateFinishedPlayTransform = true;
+	static FAutoConsoleVariableRef CVarIgnoreInitialStateFinishedPlayTransform(
+		TEXT("SceneGraph.KeyframedMovement.IgnoreInitialStateFinishedPlayTransform"),
+		bIgnoreInitialStateFinishedPlayTransform,
+		TEXT("If true, a PlayFrom command for an already finished animation received with a client instance's initial replicated state does not overwrite the replicated LocalTransform."),
+		ECVF_Default);
+
 	static bool bResumeAnimationTickOnBeginSimulation = true;
 	static FAutoConsoleVariableRef CVarResumeAnimationTickOnBeginSimulation(
 		TEXT("SceneGraph.KeyframedMovement.ResumeAnimationTickOnBeginSimulation"),
@@ -440,13 +447,14 @@ void keyframed_movement_component::ClientProcessSingleCommand(const keyframed_mo
 		return;
 	}
 
+	const bool bIsInitialStateCommand = ClientData.LastProcessedCommandServerTime < 0.0;
+
 	switch (Command.Command)
 	{
 		case Ekeyframed_movement_net_command::HaltAt:
 		{
 			SetPlaying(false);
 
-			const bool bIsInitialStateCommand = ClientData.LastProcessedCommandServerTime < 0.0;
 			if (!bIsInitialStateCommand || !KeyframedMovementComponent::bIgnoreInitialStateHaltTransform)
 			{
 				// A final halt command stays cached in this component forever.
@@ -487,7 +495,13 @@ void keyframed_movement_component::ClientProcessSingleCommand(const keyframed_mo
 
 				if (AnimationComplete)
 				{
-					SetContextualTransform(Keyframes[Keyframes.Num() - 1].Transform);
+					// A finished animation's PlayFrom stays cached in this component just like a final halt does.
+					// Don't apply its last keyframe if this is the first time the client is processing received state
+					if (!bIsInitialStateCommand || !KeyframedMovementComponent::bIgnoreInitialStateFinishedPlayTransform)
+					{
+						SetContextualTransform(Keyframes[Keyframes.Num() - 1].Transform);
+					}
+
 					SetPlaying(false);
 				}
 				else

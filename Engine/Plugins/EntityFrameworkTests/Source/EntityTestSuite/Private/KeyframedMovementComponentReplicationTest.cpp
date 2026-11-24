@@ -9,6 +9,7 @@
 #include "TransformEntityComponent.h"
 
 #include "Engine/NetDriver.h"
+#include "Math/UnrealMathUtility.h"
 #include "Misc/AutomationTest.h"
 #include "SpatialMath/Transform.h"
 #include "Tests/NetTestHelpers.h"
@@ -146,6 +147,23 @@ BEGIN_DEFINE_SPEC(FEntityReplication_KeyframedMovementComponent, "SceneGraph.Rep
 		TestWorld->TickAll(TicksWhilePlaying);
 
 		ServerEntity.KeyframedMovementComponent->Stop(0.0);
+
+		return ServerEntity.GetLocalTransform();
+	}
+
+	FTransform PlayOneShotToEnd(const FTestEntity& ServerEntity)
+	{
+		verse::oneshot_keyframed_movement_playback_mode* PlaybackMode = NewObject<verse::oneshot_keyframed_movement_playback_mode>(ServerEntity.Entity);
+
+		ServerEntity.KeyframedMovementComponent->SetKeyframes(MakeForwardKeyframes(ServerEntity.Entity), TNonNullPtr<verse::keyframed_movement_playback_mode>(PlaybackMode));
+		ServerEntity.KeyframedMovementComponent->Play();
+
+		const float TickDeltaSeconds = TestWorld->GetTickDeltaSeconds();
+		const int32 MaxTicks = FMath::CeilToInt32(2.0 * KeyframeDurationSeconds / TickDeltaSeconds);
+		TestWorld->TickAllUntil([&ServerEntity]()
+		{
+			return !ServerEntity.KeyframedMovementComponent->IsPlaying().IsSet();
+		}, TickDeltaSeconds, MaxTicks);
 
 		return ServerEntity.GetLocalTransform();
 	}
@@ -350,6 +368,61 @@ void FEntityReplication_KeyframedMovementComponent::Define()
 			ENTITY_TEST_NOT_NULL(TEXT("Client keyframed movement component exists"), ClientEntity.KeyframedMovementComponent);
 			ENTITY_TEST_TRUE(TEXT("Client entity is under the new parent"), ClientEntity.Entity->GetParentNative() == TestWorld->FindReplicatedObjectOnClient<verse::entity>(ServerParentB, ClientId));
 			ENTITY_TEST_FALSE(TEXT("Client did not apply the stale halt transform"), ClientEntity.GetLocalTransform().Equals(HaltTransform));
+			ENTITY_TEST_TRUE(TEXT("Client is at the replicated transform"), ClientEntity.GetLocalTransform().Equals(MovedTransform));
+		});
+	});
+
+	Describe("Cached PlayFrom command", [this]()
+	{
+		It("Does not override the replicated transform when the entity of a finished one-shot is re-added under a different parent", [this]()
+		{
+			verse::entity* ServerParentA = NewObject<verse::entity>(ServerContext.World, TEXT("ParentA"));
+			ServerParentA->CreateComponentNative<verse::replication_component>();
+			verse::entity* ServerParentB = NewObject<verse::entity>(ServerContext.World, TEXT("ParentB"));
+			ServerParentB->CreateComponentNative<verse::replication_component>();
+			ServerSimulation->AddEntitiesNative({ ServerParentA, ServerParentB });
+
+			FTestEntity ServerEntity = CreateServerEntity(ServerParentA, StartTransform);
+
+			// Keep the entity alive while it is out of the graph.
+			TStrongObjectPtr<verse::entity> StrongServerEntity(ServerEntity.Entity);
+
+			TestWorld->TickAll();
+
+			// A detached server entity has no world, so the client side has to be polled through the instance that exists now.
+			const TWeakObjectPtr<verse::entity> WeakClientEntityBeforeRemoval = FindClientEntity(ServerEntity, ClientId).Entity;
+			ENTITY_TEST_TRUE(TEXT("Client entity exists"), WeakClientEntityBeforeRemoval.IsValid());
+
+			// A one-shot that finishes on its own sends no HaltAt, so the PlayFrom stays cached as the component's last command.
+			const FTransform EndTransform = PlayOneShotToEnd(ServerEntity);
+			ENTITY_TEST_FALSE(TEXT("One-shot finished on the server"), ServerEntity.KeyframedMovementComponent->IsPlaying().IsSet());
+			ENTITY_TEST_FALSE(TEXT("Animation moved the server entity before it finished"), EndTransform.Equals(StartTransform));
+			ENTITY_TEST_FALSE(TEXT("End transform differs from the transform the entity is moved to afterwards"), EndTransform.Equals(MovedTransform));
+
+			// Let the connected client finish the animation before the entity leaves the graph.
+			TestWorld->TickAll(TicksToSettle);
+
+			// Take the entity out of the graph so the client tears down its instance.
+			ServerEntity.Entity->RemoveFromParent();
+
+			TestWorld->TickAllUntil([&WeakClientEntityBeforeRemoval]()
+			{
+				return !WeakClientEntityBeforeRemoval.IsValid() || !WeakClientEntityBeforeRemoval->IsInitialized();
+			});
+
+			ENTITY_TEST_TRUE(TEXT("Client entity was removed"), !WeakClientEntityBeforeRemoval.IsValid() || !WeakClientEntityBeforeRemoval->IsInitialized());
+
+			// Move the entity while it is detached, then add it back under the other parent.
+			ServerEntity.TransformComponent->SetLocalFTransform(MovedTransform);
+			ServerParentB->AddEntitiesNative({ ServerEntity.Entity });
+
+			TestWorld->TickAll(TicksToSettle);
+
+			FTestEntity ClientEntity = FindClientEntity(ServerEntity, ClientId);
+			ENTITY_TEST_NOT_NULL(TEXT("Client entity exists again"), ClientEntity.Entity);
+			ENTITY_TEST_NOT_NULL(TEXT("Client keyframed movement component exists"), ClientEntity.KeyframedMovementComponent);
+			ENTITY_TEST_TRUE(TEXT("Client entity is under the new parent"), ClientEntity.Entity->GetParentNative() == TestWorld->FindReplicatedObjectOnClient<verse::entity>(ServerParentB, ClientId));
+			ENTITY_TEST_FALSE(TEXT("Client did not apply the finished animation's last keyframe"), ClientEntity.GetLocalTransform().Equals(EndTransform));
 			ENTITY_TEST_TRUE(TEXT("Client is at the replicated transform"), ClientEntity.GetLocalTransform().Equals(MovedTransform));
 		});
 	});
