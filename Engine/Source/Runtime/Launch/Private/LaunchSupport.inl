@@ -75,7 +75,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 static bool HandlePakMountErrors(TConstArrayView<FString> PakMountErrors)
 {
 	UE_LOGF(LogInit, Warning, "Corrupt or missing files detected: %ls", *FString::Join(PakMountErrors, TEXT(", ")));
-	const FText DialogTitle = LOCTEXT("Error.CorruptInstall.Title", "Corrupt/missing files detected");
+	const FText DialogTitle = NSLOCTEXT("LaunchEngineLoop", "Error.CorruptInstall.Title", "Corrupt/missing files detected");
 
 	if (ILauncherCheckModule::Get().WasRanFromLauncher())
 	{
@@ -83,7 +83,7 @@ static bool HandlePakMountErrors(TConstArrayView<FString> PakMountErrors)
 			EAppMsgCategory::Error,
 			EAppMsgType::YesNo,
 			EAppReturnType::No,
-			LOCTEXT("Error.CorruptInstall.VerifyLauncher", "Corrupt or missing files detected. \n\nDo you want to verify your installation?"),
+			NSLOCTEXT("LaunchEngineLoop", "Error.CorruptInstall.VerifyLauncher", "Corrupt or missing files detected. \n\nDo you want to verify your installation?"),
 			DialogTitle
 		) == EAppReturnType::Yes;
 		
@@ -99,7 +99,7 @@ static bool HandlePakMountErrors(TConstArrayView<FString> PakMountErrors)
 		FMessageDialog::Open(
 			EAppMsgCategory::Error,
 			EAppMsgType::Ok,
-			LOCTEXT("Error.CorruptInstall", "Corrupt or missing files detected. Please verify your installation."),
+			NSLOCTEXT("LaunchEngineLoop", "Error.CorruptInstall", "Corrupt or missing files detected. Please verify your installation."),
 			DialogTitle
 		);
 		RequestEngineExit(TEXT("Corrupt or missing files detected; exiting"));

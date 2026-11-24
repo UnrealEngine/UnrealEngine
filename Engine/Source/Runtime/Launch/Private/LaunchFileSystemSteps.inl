@@ -87,7 +87,7 @@ static void CheckIncompleteGameName(UE::MainLoop::FContext&)
 			// We did not find a non-suffixed folder and we DID find the suffixed one.
 			// The engine MUST be launched with <GameName>Game.
 			const FText GameNameText = FText::FromString(FApp::GetProjectName());
-			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("RequiresGamePrefix", "Error: UnrealEditor does not append 'Game' to the passed in game name.\nYou must use the full name.\nYou specified '{0}', use '{0}Game'."), GameNameText));
+			FMessageDialog::Open(EAppMsgType::Ok, FText::Format(NSLOCTEXT("LaunchEngineLoop", "RequiresGamePrefix", "Error: UnrealEditor does not append 'Game' to the passed in game name.\nYou must use the full name.\nYou specified '{0}', use '{0}Game'."), GameNameText));
 			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
 			GLaunch.bErrorExitAfterSettingUpLogging = true;
 		}

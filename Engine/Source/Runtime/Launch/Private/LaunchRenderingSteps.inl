@@ -20,7 +20,7 @@ static void PreInitHMDDevice(UE::MainLoop::FContext&)
 static void InitRHI(UE::MainLoop::FContext& Context)
 {
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::PreRHIInit);
-	GLaunch.PreInit.SlowTaskPtr->EnterProgressFrame(5, LOCTEXT("InitializingRHI", "Initializing Render Hardware Interface..."));
+	GLaunch.PreInit.SlowTaskPtr->EnterProgressFrame(5, NSLOCTEXT("LaunchEngineLoop", "InitializingRHI", "Initializing Render Hardware Interface..."));
 	SCOPED_BOOT_TIMING("RHIInit");
 	// Initialize the RHI.
 	RHIInit(Context.Find<FLaunchMode>(GLaunchModeStep)->bHasEditorToken);
@@ -235,7 +235,7 @@ static void LoadGlobalShaders(UE::MainLoop::FContext& Context)
 #if WITH_RUNTIME_FEATURE_LEVEL_SWITCH
 	const EShaderPlatform FLSwitchSecondarySP = GShaderPlatformForFeatureLevel[ERHIFeatureLevel::ES3_1];
 #endif
-	GLaunch.PreInit.SlowTaskPtr->EnterProgressFrame(25, LOCTEXT("CompileGlobalShaderMap", "Compiling Global Shaders..."));
+	GLaunch.PreInit.SlowTaskPtr->EnterProgressFrame(25, NSLOCTEXT("LaunchEngineLoop", "CompileGlobalShaderMap", "Compiling Global Shaders..."));
 
 	// Load the global shaders
 	if (AllowGlobalShaderLoad())
