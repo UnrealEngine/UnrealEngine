@@ -12,7 +12,6 @@
 #include "Async/Async.h"
 #include "Async/Future.h"
 #include "DerivedDataCache.h"
-#include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataCacheKeyBuilder.h"
 #include "DerivedDataRequestOwner.h"
@@ -20,7 +19,6 @@
 #include "DerivedDataValue.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/CoreMisc.h"
 #include "Misc/ScopeLock.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/ICookInfo.h"
@@ -158,7 +156,7 @@ void Flush()
 	// one, under its own requests. Those must finish before the process exits for other machines to find the entries.
 	if (Private::GHasPutSinceFlush.exchange(false))
 	{
-		GetDerivedDataCacheRef().WaitForQuiescence(/*bShutdown*/ false);
+		UE::DerivedData::GetCache().WaitForIdle();
 	}
 #endif
 }

@@ -21,6 +21,7 @@ public:
 	 * shuts down and destroys the cache. This extra level of indirection allows a caller to observe
 	 * the destruction of the cache without polling this function or monitoring the module lifetime.
 	 */
+	UE_DEPRECATED(6.0, "Use UE::DerivedData::GetCache() from DerivedDataCache.h.")
 	virtual TNotNull<FDerivedDataCacheInterface* const*> CreateOrGetCache() = 0;
 
 	/**
@@ -30,5 +31,6 @@ public:
 	 * shuts down and destroys the cache. This extra level of indirection allows a caller to observe
 	 * the destruction of the cache without polling this function or monitoring the module lifetime.
 	 */
+	UE_DEPRECATED(6.0, "Use UE::DerivedData::TryGetCache() from DerivedDataCache.h.")
 	virtual TNotNull<FDerivedDataCacheInterface* const*> GetCache() = 0;
 };

@@ -36,14 +36,18 @@ TEST_CASE("DerivedData::Cache::Key::BuildLegacyCacheKeyString", "[DerivedData]")
 		const FString String = BuildLegacyCacheKeyString(TestCase.PluginName, TestCase.VersionString, TestCase.Suffix);
 		CAPTURE(TestCase.Expected);
 		CHECK(String.Equals(TestCase.Expected, ESearchCase::CaseSensitive));
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		CHECK(String.Equals(FDerivedDataCacheInterface::BuildCacheKey(TestCase.PluginName, TestCase.VersionString, TestCase.Suffix), ESearchCase::CaseSensitive));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		CHECK(ConvertLegacyCacheKey(String) == BuildLegacyCacheKey(TestCase.PluginName, TestCase.VersionString, TestCase.Suffix));
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	CHECK(FDerivedDataCacheInterface::SanitizeCacheKey(TEXT("a_b c$")).Equals(TEXT("a_b$20c$"), ESearchCase::CaseSensitive));
 	CHECK(FDerivedDataCacheInterface::IsValidCacheChar(TEXT('$')));
 	CHECK(FDerivedDataCacheInterface::IsValidCacheChar(TEXT('_')));
 	CHECK_FALSE(FDerivedDataCacheInterface::IsValidCacheChar(TEXT('-')));
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 } // UE::DerivedData

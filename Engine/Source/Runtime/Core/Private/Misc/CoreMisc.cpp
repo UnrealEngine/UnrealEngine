@@ -152,7 +152,9 @@ static FDerivedDataCacheInterface* GetOrCreateDerivedDataCache(bool bEvenOnExit)
 		}
 		if (Module)
 		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			TNotNull<FDerivedDataCacheInterface* const*> LocalCache = Module->CreateOrGetCache();
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Cache.store(LocalCache, std::memory_order_release);
 			return *LocalCache;
 		}
@@ -178,7 +180,9 @@ FDerivedDataCacheInterface* TryGetDerivedDataCache()
 #if WITH_EDITORONLY_DATA
 	if (IDerivedDataCacheModule* Module = FModuleManager::GetModulePtr<IDerivedDataCacheModule>(GetDerivedDataCacheModuleName()))
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return *Module->GetCache();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 	return nullptr;

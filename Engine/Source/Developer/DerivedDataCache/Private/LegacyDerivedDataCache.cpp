@@ -220,6 +220,8 @@ void GatherDerivedDataCacheSummaryStats(FDerivedDataCacheSummaryStats& DDCSummar
 /** Whether we want to verify the DDC (pass in -VerifyDDC on the command line)*/
 bool GVerifyDDC = false;
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace UE::DerivedData::Private
 {
 
@@ -1055,3 +1057,5 @@ TNotNull<FDerivedDataCacheInterface*> CreateLegacyCache(TNotNull<ICacheEx*> Cach
 }
 
 } // UE::DerivedData::Private
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

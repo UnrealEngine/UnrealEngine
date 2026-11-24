@@ -5,11 +5,15 @@
 
 #include "Containers/UnrealString.h"
 
-/** 
+/**
  * Interface for data deriving backends
  * This API will not be called concurrently, except that Build might be called on different instances if IsBuildThreadsafe.
 **/
-class FDerivedDataPluginInterface
+class UE_DEPRECATED(6.0,
+	"Use UE::DerivedData::GetCache().GetValue() with "
+	"BuildLegacyCacheKey(GetPluginName(), GetVersionString(), GetPluginSpecificCacheKeySuffix()) to keep the existing key. "
+	"On a miss, call Build() and store the data with PutValue(). Keep the deriver class and drop this base class.")
+FDerivedDataPluginInterface
 {
 public:
 	virtual ~FDerivedDataPluginInterface() = default;
