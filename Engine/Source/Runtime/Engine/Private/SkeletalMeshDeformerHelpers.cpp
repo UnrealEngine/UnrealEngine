@@ -12,6 +12,28 @@
 #include "SkeletalRenderGPUSkin.h"
 #include "SkinningSceneExtensionInterface.h"
 
+namespace UE::MeshDeformer::Private
+{
+	constexpr ERHIAccess VertexFactoryAccess = ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask | ERHIAccess::CopySrc;
+
+	static FRDGBuffer* RegisterReadable(FRDGBuilder& GraphBuilder, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer)
+	{
+		FRDGBuffer* Buffer = GraphBuilder.RegisterExternalBuffer(PooledBuffer);
+		GraphBuilder.UseExternalAccessMode(Buffer, VertexFactoryAccess);
+		return Buffer;
+	}
+
+	static FRDGBuffer* RegisterOutput(FRDGBuilder& GraphBuilder, const TRefCountPtr<FRDGPooledBuffer>& PooledBuffer)
+	{
+		if (FRDGBuffer* RegisteredBuffer = GraphBuilder.FindExternalBuffer(PooledBuffer.GetReference()))
+		{
+			return RegisteredBuffer;
+		}
+
+		return RegisterReadable(GraphBuilder, PooledBuffer);
+	}
+}
+
 FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(
 	FSkeletalMeshObject const* InMeshObject,
 	int32 InLodIndex,
@@ -142,11 +164,15 @@ FSkinnedGeometry FSkeletalMeshDeformerHelpers::GetSkinnedGeometry(FRDGBuilder& G
 		return Geometry;
 	}
 
-	Geometry.Positions = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Position), PF_R32_FLOAT);
+	using namespace UE::MeshDeformer::Private;
+
+	FRDGBufferRef PositionBuffer = RegisterOutput(GraphBuilder, DeformerGeometry.Position);
+	Geometry.Positions = GraphBuilder.CreateSRV(PositionBuffer, PF_R32_FLOAT);
 
 	if (DeformerGeometry.PrevPosition.IsValid())
 	{
-		Geometry.PreviousPositions = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.PrevPosition), PF_R32_FLOAT);
+		FRDGBufferRef PreviousPositionBuffer = RegisterReadable(GraphBuilder, DeformerGeometry.PrevPosition);
+		Geometry.PreviousPositions = GraphBuilder.CreateSRV(PreviousPositionBuffer, PF_R32_FLOAT);
 	}
 	else
 	{
@@ -155,7 +181,8 @@ FSkinnedGeometry FSkeletalMeshDeformerHelpers::GetSkinnedGeometry(FRDGBuilder& G
 
 	if (DeformerGeometry.Tangent.IsValid() && !IsOpenGLPlatform(GMaxRHIShaderPlatform))
 	{
-		Geometry.Tangents = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Tangent), PF_R16G16B16A16_SNORM);
+		FRDGBufferRef TangentBuffer = RegisterOutput(GraphBuilder, DeformerGeometry.Tangent);
+		Geometry.Tangents = GraphBuilder.CreateSRV(TangentBuffer, PF_R16G16B16A16_SNORM);
 	}
 
 	Geometry.LODIndex = LODIndex;
@@ -177,7 +204,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::GetAllocatedPositionBuffer(FRDGBuilder
 	FRDGBuffer* PositionBuffer = nullptr;
 	if (DeformerGeometry.Position)
 	{
-		PositionBuffer = GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Position);
+		PositionBuffer = UE::MeshDeformer::Private::RegisterOutput(GraphBuilder, DeformerGeometry.Position);
 	}
 	return PositionBuffer;
 }
@@ -196,7 +223,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::GetAllocatedTangentBuffer(FRDGBuilder&
 	FRDGBuffer* TangentBuffer = nullptr;
 	if (DeformerGeometry.Tangent)
 	{
-		TangentBuffer = GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Tangent);
+		TangentBuffer = UE::MeshDeformer::Private::RegisterOutput(GraphBuilder, DeformerGeometry.Tangent);
 	}
 	return TangentBuffer;
 }
@@ -215,7 +242,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::GetAllocatedColorBuffer(FRDGBuilder& G
 	FRDGBuffer* ColorBuffer = nullptr;
 	if (DeformerGeometry.Color)
 	{
-		ColorBuffer = GraphBuilder.RegisterExternalBuffer(DeformerGeometry.Color);
+		ColorBuffer = UE::MeshDeformer::Private::RegisterOutput(GraphBuilder, DeformerGeometry.Color);
 	}
 	return ColorBuffer;
 }
@@ -336,7 +363,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryPositionBuffer(FR
 
 	DeformerGeometry.PositionUpdatedFrame = Frame;
 
-	ExternalAccesQueue.AddUnique(PositionBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+	ExternalAccesQueue.AddUnique(PositionBuffer, UE::MeshDeformer::Private::VertexFactoryAccess);
 
 	return PositionBuffer;
 }
@@ -385,7 +412,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryTangentBuffer(FRD
 
 	DeformerGeometry.TangentUpdatedFrame = Frame;
 
-	ExternalAccesQueue.AddUnique(TangentBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+	ExternalAccesQueue.AddUnique(TangentBuffer, UE::MeshDeformer::Private::VertexFactoryAccess);
 
 	return TangentBuffer;
 }
@@ -433,7 +460,7 @@ FRDGBuffer* FSkeletalMeshDeformerHelpers::AllocateVertexFactoryColorBuffer(FRDGB
 
 	DeformerGeometry.ColorUpdatedFrame = Frame;
 
-	ExternalAccesQueue.AddUnique(ColorBuffer, ERHIAccess::VertexOrIndexBuffer | ERHIAccess::SRVMask);
+	ExternalAccesQueue.AddUnique(ColorBuffer, UE::MeshDeformer::Private::VertexFactoryAccess);
 
 	return ColorBuffer;
 }
