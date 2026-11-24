@@ -225,23 +225,25 @@ TOptional<FString> ResolveHostname(const FString& InHostname)
 		return NullOpt;
 	}
 
-	TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
-	bool bIsValid = false;
-
-	// Try parsing as a literal IP first (cheap, no DNS call)
-	Addr->SetIp(*InHostname, bIsValid);
-	if (bIsValid)
+	// Check for an IP address here, not with FInternetAddr::SetIp: given a hostname, SetIp reads an unrelated
+	// leftover error code, which FSocketSubsystemWindows::TranslateErrorCode can check() on.
+	const TOptional<FText> IPv4ValidationError = ValidateIPv4Address(InHostname);
+	if (!IPv4ValidationError.IsSet())
 	{
-		// Callers connect through FIPv4Endpoint, which turns an IPv6 address into 0.0.0.0; IPv6 waits on them taking FInternetAddr
-		if (Addr->GetProtocolType() != FNetworkProtocolTypes::IPv4)
-		{
-			UE_LOGF(LogNetworkMisc, Warning, "IPv6 address %ls is not supported, use an IPv4 address or a hostname", *InHostname);
-			return NullOpt;
-		}
-
 		return InHostname; // Already an IP, nothing to resolve
 	}
 
+	// IPv6 is not supported: callers connect through FIPv4Endpoint, which turns an IPv6 address into 0.0.0.0.
+	// Supporting it needs those callers changed to take an FInternetAddr.
+	// A hostname cannot contain ':', so anything with one is an IPv6 address or invalid.
+	int32 ColonIndex = INDEX_NONE;
+	if (InHostname.FindChar(TEXT(':'), ColonIndex))
+	{
+		UE_LOGF(LogNetworkMisc, Warning, "IPv6 address %ls is not supported, use an IPv4 address or a hostname", *InHostname);
+		return NullOpt;
+	}
+
+	TSharedRef<FInternetAddr> Addr = SocketSubsystem->CreateInternetAddr(FNetworkProtocolTypes::IPv4);
 	FAddressInfoResult GAIResult = SocketSubsystem->GetAddressInfo(*InHostname, nullptr, EAddressInfoFlags::Default, FNetworkProtocolTypes::IPv4);
 	if (GAIResult.Results.Num() > 0)
 	{

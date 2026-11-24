@@ -6,7 +6,6 @@
 
 #include "Internationalization/Text.h"
 #include "Misc/AutomationTest.h"
-#include "SocketSubsystem.h"
 
 namespace UE::CaptureManager
 {
@@ -112,12 +111,7 @@ bool FResolveHostnameIPv4Test::RunTest(const FString& InParameters)
 	const TOptional<FString> IPv4Literal = ResolveHostname(TEXT("127.0.0.1"));
 	TestTrue(TEXT("Keep an IPv4 literal"), IPv4Literal.IsSet() && IPv4Literal.GetValue() == TEXT("127.0.0.1"));
 
-	// The literal only parses, and so warns, when the socket subsystem accepts IPv6
-	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
-	if (SocketSubsystem && SocketSubsystem->GetAddressFromString(TEXT("::1")).IsValid())
-	{
-		AddExpectedMessage(TEXT("is not supported, use an IPv4 address or a hostname"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
-	}
+	AddExpectedMessage(TEXT("is not supported, use an IPv4 address or a hostname"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	TestFalse(TEXT("Reject an IPv6 literal"), ResolveHostname(TEXT("::1")).IsSet());
 
 	const TOptional<FString> LocalIpAddress = GetLocalIpAddress();
