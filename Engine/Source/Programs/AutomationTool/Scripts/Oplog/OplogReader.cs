@@ -81,12 +81,6 @@ namespace AutomationScripts.Oplog
 							}
 						}
 					}
-
-					// Two StartsWith prefixes where one is a prefix of the other are ambiguous: an op key
-					// starting with the longer prefix also starts with the shorter, so ParseEntries' first-match
-					// loop would resolve it by registration order. Reject at load time rather than mis-parse.
-					// (Exact-vs-prefix overlap is fine — the exact-key path is always preferred at match time.)
-					ValidateStartsWithKeysUnambiguous(_startsWithOplogEntries);
 				}
 				PackageOplogEntry._keyToPackageOplogMeta.Clear();
 				if (gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogPackageMetadata", out List<string>? OplogPackageMetadatas))
@@ -107,6 +101,18 @@ namespace AutomationScripts.Oplog
 					}
 				}
 			}
+
+			// A cook's shader library ops decide how its shaders are staged, so they are read whatever the project configures.
+			if (!_startsWithOplogEntries.Exists(Entry => string.Equals(Entry.TypeName, nameof(ShaderLibraryOplogEntry), StringComparison.OrdinalIgnoreCase)))
+			{
+				_startsWithOplogEntries.Add((new ShaderLibraryOplogEntry().StartsWithKey(), nameof(ShaderLibraryOplogEntry)));
+			}
+
+			// Two StartsWith prefixes where one is a prefix of the other are ambiguous: an op key
+			// starting with the longer prefix also starts with the shorter, so ParseEntries' first-match
+			// loop would resolve it by registration order. Reject at load time rather than mis-parse.
+			// (Exact-vs-prefix overlap is fine — the exact-key path is always preferred at match time.)
+			ValidateStartsWithKeysUnambiguous(_startsWithOplogEntries);
 
 			HttpClient = ZenUtils.CreateHttpClient(_socketHostNameAndPort);
 			HttpClient.Timeout = TimeSpan.FromMinutes(20);

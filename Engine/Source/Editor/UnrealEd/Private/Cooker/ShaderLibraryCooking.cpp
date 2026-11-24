@@ -1415,8 +1415,17 @@ void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdate
 		State.PackageReferences.Reserve(Context.GetOplogPackages().Num());
 		for (const auto& Pair : Context.GetOplogPackages())
 		{
+			// A package cooked in another session, such as the base game of a DLC cook, counts as cooked here but was not
+			// saved by this session, so it has no shader capture to accept.
+			bool bCurrent = Pair.Value.WasIncrementallyCooked();
+			if (bCurrent)
+			{
+				const FPackageData* Package = COTFS.PackageDatas->FindPackageDataByPackageName(Pair.Key);
+				const FPackagePlatformData* PlatformData = Package ? Package->FindPlatformData(Context.GetTargetPlatform()) : nullptr;
+				bCurrent = !PlatformData || PlatformData->GetWhereCooked() == EWhereCooked::ThisSession;
+			}
 			State.PackageReferences.Add(Pair.Key, FZenShaderCookState::FTarget::FPackageReference
-				{ Pair.Value.GetReferenceType(), Pair.Value.WasIncrementallyCooked() });
+				{ Pair.Value.GetReferenceType(), bCurrent });
 		}
 		TArray<FPackageData*> Successful;
 		TArray<FPackageData*> Failed;

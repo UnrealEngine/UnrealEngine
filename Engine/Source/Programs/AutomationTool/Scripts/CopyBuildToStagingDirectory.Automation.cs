@@ -1124,48 +1124,9 @@ namespace AutomationScripts
 			// Select only the current completed cook's logical Stage views. They are selectors,
 			// not cooked files and must never enter ZenCookedFiles/materialization.
 			List<ShaderLibraryOplogEntry> ShaderOps = entries.OfType<ShaderLibraryOplogEntry>().ToList();
+			// No live ShaderLibrary op means ordinary shader output. A Zen shader cook that produced no library leaves no
+			// shader archives, so it stages the same.
 			bool bSelectedShaderOutput = ShaderOps.Count > 0;
-			if (!bSelectedShaderOutput)
-			{
-				// No live ops may mean ordinary output or an empty Zen selection. Read the selected cook's
-				// EndCook settings, including DLC/remote cooks; a read failure cannot safely choose a mode.
-				OplogFileRecord ShaderSettings = entries.OfType<EndCookOplogEntry>().SelectMany(Entry => Entry.Files)
-					.FirstOrDefault(File => File.ClientPath.EndsWith("/Metadata/CookedSettings_ShaderLibrary.txt", StringComparison.OrdinalIgnoreCase));
-				if (ShaderSettings != null)
-				{
-					using HttpClient Client = ZenUtils.CreateHttpClient(SocketHostNameAndPort);
-					byte[] SettingsBytes = ReadChunkId(Client, SC.PackageStoreData.ZenServerStore, ShaderSettings.ChunkId.ToString()).GetAwaiter().GetResult();
-					// ConfigFile's INI reader takes a filename. Do not overwrite the cooker's metadata.
-					string TemporarySettings = Path.GetTempFileName();
-					ConfigFile Settings;
-					try
-					{
-						File.WriteAllBytes(TemporarySettings, SettingsBytes);
-						Settings = new ConfigFile(new FileReference(TemporarySettings));
-					}
-					finally
-					{
-						File.Delete(TemporarySettings);
-					}
-					ConfigHierarchy Hierarchy = new ConfigHierarchy(new[] { Settings });
-					if (!Hierarchy.GetString("ShaderLibraryOutput", "Mode", out string Mode)
-						|| (!Mode.Equals("ZenChunks", StringComparison.OrdinalIgnoreCase)
-							&& !Mode.Equals("Ordinary", StringComparison.OrdinalIgnoreCase)
-							&& !Mode.Equals("Disabled", StringComparison.OrdinalIgnoreCase)))
-					{
-						throw new AutomationException($"Invalid shader output mode in selected cook settings '{ShaderSettings.ClientPath}'.");
-					}
-					bSelectedShaderOutput = Mode.Equals("ZenChunks", StringComparison.OrdinalIgnoreCase);
-					// An empty Zen selection is valid, but only when shader ops were actually parsed.
-					if (bSelectedShaderOutput
-						&& (!gameIni.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "OplogEntry", out List<string> OplogEntries)
-							|| !OplogEntries.Contains(nameof(ShaderLibraryOplogEntry), StringComparer.OrdinalIgnoreCase)))
-					{
-						throw new AutomationException("The selected cook uses Zen shader libraries, but the configured OplogEntry list omits ShaderLibraryOplogEntry. "
-							+ "Add +OplogEntry=ShaderLibraryOplogEntry under [/Script/UnrealEd.ProjectPackagingSettings] in the project's Game configuration.");
-					}
-				}
-			}
 			SC.ShaderLibraryInputs = bSelectedShaderOutput ? new List<ShaderLibraryInputSelector>() : null;
 			foreach (ShaderLibraryOplogEntry ShaderOp in ShaderOps)
 			{
@@ -5841,12 +5802,6 @@ namespace AutomationScripts
 			{
 				CommandletParams += String.Format(" -ProjectStore={0}",
 					MakePathSafeToUseWithCommandLine(SC.PackageStoreData.MarkerFullPath));
-			}
-
-			// Carries the current cook's explicit selected-empty case through rules into conversion.
-			if (SC.ShaderLibraryInputs != null)
-			{
-				CommandletParams += " -SelectedShaderLibraryInputs";
 			}
 
 			if (SC.PackageStoreData?.ChunkAssignment != null)

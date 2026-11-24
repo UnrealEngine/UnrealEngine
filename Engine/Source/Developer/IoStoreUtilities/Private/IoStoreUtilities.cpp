@@ -10951,14 +10951,9 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 	const TArray<FUtf8String> InlineAttachmentKeys = GatherMiddlewareOplogAttachmentKeys(Arguments);
 	const TArray<FUtf8String> OpKeys = GatherMiddlewareOplogOpKeys(Arguments);
 
-	// UAT passes its already-resolved cook selection even if rules remove every Stage view.
-	Arguments.bHasSelectedShaderLibraryInputs = FParse::Param(FCommandLine::Get(), TEXT("SelectedShaderLibraryInputs"));
-
 	// The already-loaded inventory is the single authority for logical shader inputs.
 	auto PrepareSelectedLibraryInputs = [&Arguments](FCbObject&& LoadedOplog, FCookedPackageStore& Store) -> bool
 	{
-		bool bFoundShaderLibraryOp = false;
-		FCbArrayView EndCookFiles;
 		for (FCbFieldView Entry : LoadedOplog["entries"].AsArrayView())
 		{
 			const FUtf8StringView Key = Entry["key"].AsString();
@@ -10967,66 +10962,15 @@ int32 CreateIoStoreContainerFiles(const TCHAR* CmdLine)
 				int32 FieldCount = 0;
 				for (FCbFieldView Field : Entry.AsObjectView()) { ++FieldCount; }
 				if (FieldCount == 1) { continue; } // A retired library does not select Zen shader output.
-				bFoundShaderLibraryOp = true;
 				Arguments.bHasSelectedShaderLibraryInputs = true;
 				break;
 			}
-			else if (Key == UTF8TEXTVIEW("EndCook"))
-			{
-				EndCookFiles = Entry["files"].AsArrayView();
-			}
 		}
-		if (!bFoundShaderLibraryOp)
+		if (!Arguments.bHasSelectedShaderLibraryInputs)
 		{
-			if (!Arguments.bHasSelectedShaderLibraryInputs)
-			{
-				// EndCook names the settings for this cook, including an empty DLC library.
-				// Do not infer ordinary output from missing local metadata or use another cook's files.
-				for (FCbFieldView File : EndCookFiles)
-				{
-					const FUtf8StringView ClientPath = File["clientpath"].AsString();
-					if (!ClientPath.EndsWith(UTF8TEXTVIEW("/Metadata/CookedSettings_ShaderLibrary.txt"), ESearchCase::IgnoreCase))
-					{
-						continue;
-					}
-					FIoChunkId ChunkId;
-					ChunkId.Set(File["id"].AsObjectId().GetView());
-					FString SettingsText;
-					bool bReadSettings = false;
-					if (Store.HasZenStoreClient())
-					{
-						TIoStatusOr<FIoBuffer> Result = Store.ReadChunk(ChunkId);
-						if (!Result.IsOk())
-						{
-							UE_LOGF(LogIoStore, Error, "Cannot read selected cook shader settings: %ls", *Result.Status().ToString());
-							return false;
-						}
-						FIoBuffer Bytes = Result.ConsumeValueOrDie();
-						FLargeMemoryReader Reader(Bytes.Data(), Bytes.DataSize());
-						bReadSettings = FFileHelper::LoadFileToString(SettingsText, Reader);
-					}
-					else
-					{
-						const FString RelativeFilename = Store.GetRelativeFilenameFromChunkId(ChunkId);
-						bReadSettings = !RelativeFilename.IsEmpty()
-							&& FFileHelper::LoadFileToString(SettingsText, *(Arguments.CookedDir / RelativeFilename));
-					}
-					FConfigFile Settings;
-					Settings.ProcessInputFileContents(SettingsText, FString(ClientPath));
-					FString Mode;
-					if (!bReadSettings || !Settings.GetString(TEXT("ShaderLibraryOutput"), TEXT("Mode"), Mode)
-						|| (!Mode.Equals(TEXT("ZenChunks"), ESearchCase::IgnoreCase)
-							&& !Mode.Equals(TEXT("Ordinary"), ESearchCase::IgnoreCase)
-							&& !Mode.Equals(TEXT("Disabled"), ESearchCase::IgnoreCase)))
-					{
-						UE_LOGF(LogIoStore, Error, "Missing or invalid shader output mode in selected cook settings '%ls'", *FString(ClientPath));
-						return false;
-					}
-					Arguments.bHasSelectedShaderLibraryInputs = Mode.Equals(TEXT("ZenChunks"), ESearchCase::IgnoreCase);
-					break;
-				}
-			}
-			return true; // Pre-feature cooks have no shader settings and retain ordinary output.
+			// No live ShaderLibrary op means ordinary shader output. A Zen shader cook that produced no library leaves no
+			// shader archives, so it converts the same.
+			return true;
 		}
 		UE::FZenStoreHttpClient* Client = Store.GetZenStoreClient();
 		if (!Client)
