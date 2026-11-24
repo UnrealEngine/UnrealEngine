@@ -40,13 +40,14 @@ BEGIN_DEFINE_SPEC(
 		const FString AssetName = FString::Printf(TEXT("SceneGraphDuplicateEntitySpec_%s"), *RunId);
 		RaisedErrors->CaptureErrorsIn([this, &AssetName]()
 		{
-			Prefab = Subsystem->CreatePrefab(UE::SceneGraphDuplicateEntityTests::ScratchFolder, AssetName);
-			if (!Prefab.Prefab)
+			const FSceneGraphPrefabInfo Info = Subsystem->CreatePrefab(UE::SceneGraphDuplicateEntityTests::ScratchFolder, AssetName);
+			if (!Info.Prefab)
 			{
 				return;
 			}
+			ScratchPrefab = Info;
 			PrefabChild = Cast<verse::entity>(Subsystem->CreateEntity(
-				verse::entity::StaticClass(), FTransform(FVector(100.0, 0.0, 0.0)), TEXT("Child"), Prefab.RootEntity).Entity);
+				verse::entity::StaticClass(), FTransform(FVector(100.0, 0.0, 0.0)), TEXT("Child"), ScratchPrefab.RootEntity).Entity);
 			if (!PrefabChild)
 			{
 				return;
@@ -91,7 +92,7 @@ BEGIN_DEFINE_SPEC(
 private:
 	TUniquePtr<UE::SceneGraphEditorSubsystem::Tests::FRaisedErrors> RaisedErrors;
 	USceneGraphEditorSubsystem* Subsystem = nullptr;
-	FSceneGraphPrefabInfo Prefab;
+	FSceneGraphPrefabInfo ScratchPrefab;
 	verse::entity* PrefabChild = nullptr;
 	verse::entity* PrefabGrandchild = nullptr;
 	TArray<verse::entity*> LevelRoots;
@@ -119,13 +120,13 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			}
 		});
 		LevelRoots.Reset();
-		if (Prefab.Prefab)
+		if (ScratchPrefab.Prefab)
 		{
 			// The asset was never saved: let it be collected without prompting a save.
-			Prefab.Prefab->ClearFlags(RF_Public | RF_Standalone);
-			Prefab.Prefab->GetPackage()->SetDirtyFlag(false);
+			ScratchPrefab.Prefab->ClearFlags(RF_Public | RF_Standalone);
+			ScratchPrefab.Prefab->GetPackage()->SetDirtyFlag(false);
 		}
-		Prefab = FSceneGraphPrefabInfo();
+		ScratchPrefab = FSceneGraphPrefabInfo();
 		PrefabChild = nullptr;
 		PrefabGrandchild = nullptr;
 		TestEqual(TEXT("Raised errors"), RaisedErrors->GetErrors(), FString());
@@ -155,7 +156,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 				return;
 			}
 
-			TestFalse(TEXT("Can duplicate"), UE::SceneGraphUtil::CanDuplicateEntity(CastChecked<verse::entity>(Prefab.RootEntity)));
+			TestFalse(TEXT("Can duplicate"), UE::SceneGraphUtil::CanDuplicateEntity(CastChecked<verse::entity>(ScratchPrefab.RootEntity)));
 		});
 
 		It(TEXT("Refuses an entity inherited from a prefab instance, and accepts the instance's root"), [this]()
@@ -168,8 +169,8 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			FSceneGraphPrefabInfo Compiled;
 			RaisedErrors->CaptureErrorsIn([this, &Compiled]()
 			{
-				Subsystem->ApplyPrefabEdits(Prefab.Prefab);
-				Compiled = Subsystem->GetPrefab(Prefab.Prefab);
+				Subsystem->ApplyPrefabEdits(ScratchPrefab.Prefab);
+				Compiled = Subsystem->GetPrefab(ScratchPrefab.Prefab);
 			});
 			PrefabChild = nullptr;
 			PrefabGrandchild = nullptr;
@@ -213,7 +214,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			// UEFN narrows the writable folders to the open project's own, but a plain editor narrows none, so the spec locks one.
 			const FName PermissionOwner("SceneGraphDuplicateEntitySpec");
 			IAssetTools::Get().GetWritableFolderPermissionList()->AddDenyListItem(
-				PermissionOwner, FPackageName::GetLongPackagePath(Prefab.Prefab->GetPackage()->GetName()));
+				PermissionOwner, FPackageName::GetLongPackagePath(ScratchPrefab.Prefab->GetPackage()->GetName()));
 			ON_SCOPE_EXIT
 			{
 				IAssetTools::Get().GetWritableFolderPermissionList()->UnregisterOwner(PermissionOwner);
@@ -243,7 +244,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 
 			TestTrue(TEXT("Copy is a new entity"), Copy != PrefabChild);
 			TestTrue(TEXT("Copy has its own name"), Copy->GetFName() != PrefabChild->GetFName());
-			TestTrue(TEXT("Copy is under the prefab root"), Copy->GetParentNative() == Prefab.RootEntity);
+			TestTrue(TEXT("Copy is under the prefab root"), Copy->GetParentNative() == ScratchPrefab.RootEntity);
 			const TArray<verse::entity*> CopiedChildren = GetChildren(Copy);
 			if (TestEqual(TEXT("Copied children"), CopiedChildren.Num(), 1))
 			{
@@ -258,7 +259,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			{
 				return;
 			}
-			verse::entity* PrefabRoot = CastChecked<verse::entity>(Prefab.RootEntity);
+			verse::entity* PrefabRoot = CastChecked<verse::entity>(ScratchPrefab.RootEntity);
 
 			const int32 QueueLength = GetUndoQueueLength();
 			{
@@ -282,7 +283,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			{
 				return;
 			}
-			verse::entity* PrefabRoot = CastChecked<verse::entity>(Prefab.RootEntity);
+			verse::entity* PrefabRoot = CastChecked<verse::entity>(ScratchPrefab.RootEntity);
 
 			const int32 QueueLength = GetUndoQueueLength();
 			verse::entity* Copy = nullptr;
@@ -319,8 +320,8 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			FSceneGraphPrefabInfo Compiled;
 			RaisedErrors->CaptureErrorsIn([this, &Compiled]()
 			{
-				Subsystem->ApplyPrefabEdits(Prefab.Prefab);
-				Compiled = Subsystem->GetPrefab(Prefab.Prefab);
+				Subsystem->ApplyPrefabEdits(ScratchPrefab.Prefab);
+				Compiled = Subsystem->GetPrefab(ScratchPrefab.Prefab);
 			});
 			PrefabChild = nullptr;
 			PrefabGrandchild = nullptr;
@@ -433,7 +434,7 @@ void FSceneGraphDuplicateEntitySpec::Define()
 			}
 
 			AddExpectedErrorPlain(TEXT("Class default entities"), EAutomationExpectedErrorFlags::Contains, 1);
-			TestNull(TEXT("Copy"), UE::SceneGraphUtil::DuplicateEntity(CastChecked<verse::entity>(Prefab.RootEntity)));
+			TestNull(TEXT("Copy"), UE::SceneGraphUtil::DuplicateEntity(CastChecked<verse::entity>(ScratchPrefab.RootEntity)));
 		});
 	});
 }
