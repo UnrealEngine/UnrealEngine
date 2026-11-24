@@ -39,7 +39,7 @@ void FBindingDrainQueue::Push(TUniquePtr<FRefCountedItemRangeBinding>&& Binding)
 
 void FBindingDrainQueue::Drain()
 {
-	if (Num() == 0)
+	if (Num() == 0 || NumMountedReadSchemas() != 0)
 	{
 		return;
 	}
