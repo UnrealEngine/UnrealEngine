@@ -95,6 +95,10 @@ void FLoreSourceControlModule::StartupModule()
 	LoreSourceControlProvider->RegisterWorker("Copy", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreCopyWorker>));
 	LoreSourceControlProvider->RegisterWorker("GetSubmittedChangelists", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetSubmittedChangelistsWorker>));
 	LoreSourceControlProvider->RegisterWorker("GetChangelistDetails", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetChangelistDetailsWorker>));
+	LoreSourceControlProvider->RegisterWorker("GetChangedFiles", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetChangedFilesWorker>));
+	LoreSourceControlProvider->RegisterWorker("GetWorkspaceRevision", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetWorkspaceRevisionWorker>));
+	LoreSourceControlProvider->RegisterWorker("CompareRevisions", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreCompareRevisionsWorker>));
+	LoreSourceControlProvider->RegisterWorker("Where", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreWhereWorker>));
 	LoreSourceControlProvider->RegisterWorker("GetFileList", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetFileListWorker>));
 	LoreSourceControlProvider->RegisterWorker("GetFile", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreGetFileWorker>));
 	LoreSourceControlProvider->RegisterWorker("Clone", FGetLoreSourceControlWorker::CreateStatic(&CreateWorker<FLoreCloneWorker>));

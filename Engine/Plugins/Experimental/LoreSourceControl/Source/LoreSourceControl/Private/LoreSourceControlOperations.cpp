@@ -4384,6 +4384,337 @@ void FLoreGetChangelistDetailsWorker::MergeToOperation(class FLoreSourceControlC
 
 
 
+FName FLoreGetChangedFilesWorker::GetName() const
+{
+	return "GetChangedFiles";
+}
+
+void FLoreGetChangedFilesWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+}
+
+bool FLoreGetChangedFilesWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreGetChangedFilesWorker::Execute);
+
+	check(InContext.Operation->GetName() == GetName());
+	TSharedRef<const FGetChangedFiles, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FGetChangedFiles>(InContext.Operation);
+
+	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InContext.RepositoryRoot);
+	if (!FPaths::IsSamePath(RepositoryRoot, InContext.RepositoryRoot))
+	{
+		OutContext.bCommandSuccessful = true;
+		return OutContext.bCommandSuccessful;
+	}
+
+	const FString& BaseRevision = Operation->GetBaseRevision();
+	const FString& TargetRevision = Operation->GetTargetRevision();
+
+	FLoreSourceControlSnapshotPtr BaseInfo;
+	if (!LoreSourceControlAPI::RunRevisionInfo(InContext.RepositoryRoot, BaseRevision, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, BaseInfo))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	FLoreSourceControlSnapshotPtr TargetInfo;
+	if (!LoreSourceControlAPI::RunRevisionInfo(InContext.RepositoryRoot, TargetRevision, TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, TargetInfo))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	if (BaseInfo->Id == TargetInfo->Id)
+	{
+		OutContext.bCommandSuccessful = true;
+		return OutContext.bCommandSuccessful;
+	}
+
+	// Sequences are conclusive within a branch; across branches only the creation time orders revisions.
+	const bool bIsBaseNewer = (BaseInfo->BranchId == TargetInfo->BranchId) ? (BaseInfo->Sequence > TargetInfo->Sequence) : (BaseInfo->CreatedAt > TargetInfo->CreatedAt);
+	if (bIsBaseNewer)
+	{
+		OutContext.ErrorMessages.Add(
+			FText::Format(LOCTEXT("LoreGetChangedFilesBaseNotOlder", "Base revision '{0}' is not older than target revision '{1}'."), FText::FromString(BaseRevision), FText::FromString(TargetRevision)).ToString()
+		);
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	// Not --raw: it drops entries whose content hash is unchanged, which includes pure moves.
+	TArray<FString> Files;
+	TArray<FString> Actions;
+	TArray<FString> FilesFrom;
+	if (!LoreSourceControlAPI::RunRevisionDiff(InContext.RepositoryRoot, BaseInfo->Id, TargetInfo->Id, TArray<FString>(), InContext.Files, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Files, FilesFrom, Actions))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	const auto AddChangedFile = [&OutContext](const FString& InFile, FGetChangedFiles::EAction InAction)
+	{
+		FGetChangedFiles::FChangedFile& ChangedFile = OutContext.ChangedFiles.AddDefaulted_GetRef();
+		ChangedFile.Filename = InFile;
+		ChangedFile.Action = InAction;
+
+		FPaths::NormalizeFilename(ChangedFile.Filename);
+	};
+
+	for (int32 Index = 0; Index < Files.Num(); ++Index)
+	{
+		const FString& Action = Actions[Index];
+		if (Action == TEXT("add") || Action == TEXT("copy"))
+		{
+			AddChangedFile(Files[Index], FGetChangedFiles::EAction::Added);
+		}
+		else if (Action == TEXT("delete"))
+		{
+			AddChangedFile(Files[Index], FGetChangedFiles::EAction::Deleted);
+		}
+		else if (Action == TEXT("move"))
+		{
+			AddChangedFile(FilesFrom[Index], FGetChangedFiles::EAction::Deleted);
+			AddChangedFile(Files[Index], FGetChangedFiles::EAction::Added);
+		}
+		else
+		{
+			AddChangedFile(Files[Index], FGetChangedFiles::EAction::Modified);
+		}
+	}
+
+	OutContext.bCommandSuccessful = true;
+	return OutContext.bCommandSuccessful;
+}
+
+bool FLoreGetChangedFilesWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+
+	return false;
+}
+
+void FLoreGetChangedFilesWorker::MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts)
+{
+	TSharedRef<FGetChangedFiles, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetChangedFiles>(InCommand.Operation);
+
+	ensureMsgf(InContexts.Num() == 1, TEXT("This SCC operation expects a single repository."));
+
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		FRepositoryOutputContext& Output = Entry.Value;
+		Operation->InternalSetChangedFiles(MoveTemp(Output.ChangedFiles));
+	}
+}
+
+
+
+FName FLoreGetWorkspaceRevisionWorker::GetName() const
+{
+	return "GetWorkspaceRevision";
+}
+
+void FLoreGetWorkspaceRevisionWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+}
+
+bool FLoreGetWorkspaceRevisionWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreGetWorkspaceRevisionWorker::Execute);
+
+	check(InContext.Operation->GetName() == GetName());
+
+	const FString RepositoryRoot = LoreSourceControlUtils::FindRepositoryRoot(InContext.RepositoryRoot);
+	if (!FPaths::IsSamePath(RepositoryRoot, InContext.RepositoryRoot))
+	{
+		OutContext.ErrorMessages.Add(FText::Format(LOCTEXT("LoreWorkspaceRevisionNotARepository", "'{0}' is not a repository."), FText::FromString(InContext.RepositoryRoot)).ToString());
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	OutContext.Revision = LoreSourceControlCached::GetLocalRevisionId(InContext.RepositoryRoot);
+
+	OutContext.bCommandSuccessful = true;
+	return OutContext.bCommandSuccessful;
+}
+
+bool FLoreGetWorkspaceRevisionWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+
+	return false;
+}
+
+void FLoreGetWorkspaceRevisionWorker::MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts)
+{
+	TSharedRef<FGetWorkspaceRevision, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FGetWorkspaceRevision>(InCommand.Operation);
+
+	ensureMsgf(InContexts.Num() == 1, TEXT("This SCC operation expects a single repository."));
+
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		FRepositoryOutputContext& Output = Entry.Value;
+		Operation->InternalSetRevision(MoveTemp(Output.Revision));
+	}
+}
+
+
+
+FName FLoreCompareRevisionsWorker::GetName() const
+{
+	return "CompareRevisions";
+}
+
+void FLoreCompareRevisionsWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+}
+
+bool FLoreCompareRevisionsWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreCompareRevisionsWorker::Execute);
+
+	check(InContext.Operation->GetName() == GetName());
+	TSharedRef<const FCompareRevisions, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<const FCompareRevisions>(InContext.Operation);
+
+	// Revision strings are passed on as-is, so any specifier LoreLib resolves works (eg: '@6' on the current branch, or '<branch>@6').
+	FLoreSourceControlSnapshotPtr Info;
+	if (!LoreSourceControlAPI::RunRevisionInfo(InContext.RepositoryRoot, Operation->GetRevision(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, Info))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	FLoreSourceControlSnapshotPtr OtherInfo;
+	if (!LoreSourceControlAPI::RunRevisionInfo(InContext.RepositoryRoot, Operation->GetOtherRevision(), TArray<FString>(), OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages, OtherInfo))
+	{
+		OutContext.bCommandSuccessful = false;
+		return OutContext.bCommandSuccessful;
+	}
+
+	if (Info->Id == OtherInfo->Id)
+	{
+		OutContext.Order = FCompareRevisions::EOrder::Same;
+	}
+	else if (Info->BranchId == OtherInfo->BranchId)
+	{
+		// Sequences are conclusive within a branch.
+		OutContext.Order = Info->Sequence < OtherInfo->Sequence ? FCompareRevisions::EOrder::Older : FCompareRevisions::EOrder::Newer;
+	}
+	else if (Info->CreatedAt != OtherInfo->CreatedAt)
+	{
+		// Across branches only the creation time orders revisions.
+		OutContext.Order = Info->CreatedAt < OtherInfo->CreatedAt ? FCompareRevisions::EOrder::Older : FCompareRevisions::EOrder::Newer;
+	}
+	else
+	{
+		OutContext.Order = FCompareRevisions::EOrder::Same;
+	}
+
+	OutContext.bCommandSuccessful = true;
+	return OutContext.bCommandSuccessful;
+}
+
+bool FLoreCompareRevisionsWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+
+	return false;
+}
+
+void FLoreCompareRevisionsWorker::MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts)
+{
+	TSharedRef<FCompareRevisions, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FCompareRevisions>(InCommand.Operation);
+
+	ensureMsgf(InContexts.Num() == 1, TEXT("This SCC operation expects a single repository."));
+
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		FRepositoryOutputContext& Output = Entry.Value;
+		Operation->InternalSetOrder(Output.Order);
+	}
+}
+
+
+
+FName FLoreWhereWorker::GetName() const
+{
+	return "Where";
+}
+
+void FLoreWhereWorker::PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+}
+
+bool FLoreWhereWorker::ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FLoreWhereWorker::Execute);
+
+	check(InContext.Operation->GetName() == GetName());
+
+	int32 NumFailed = 0;
+	int32 NumSucceeded = 0;
+	for (const FString& File : InContext.Files)
+	{
+		FStringView RelativePath;
+		if (!FPathViews::TryMakeChildPathRelativeTo(File, InContext.RepositoryRoot, RelativePath) || RelativePath.IsEmpty())
+		{
+			OutContext.ErrorMessages.Add(FText::Format(LOCTEXT("LoreWhereNotInRepository", "'{0}' is not in the repository at '{1}'."), FText::FromString(File), FText::FromString(InContext.RepositoryRoot)).ToString());
+			++NumFailed;
+		}
+		else
+		{
+			// The remote path is the local one, so callers that pass it back (eg: to FUpdateStatus for a deleted file) reach the same file.
+			FWhere::FileInfo& FileInfo = OutContext.Files.AddDefaulted_GetRef();
+			FileInfo.LocalPath = File;
+			FileInfo.RemotePath = File;
+			++NumSucceeded;
+		}
+	}
+
+	OutContext.bCommandSuccessful = (NumFailed == 0) && (NumSucceeded > 0);
+	return OutContext.bCommandSuccessful;
+}
+
+bool FLoreWhereWorker::PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext)
+{
+	check(IsInGameThread());
+
+	return false;
+}
+
+void FLoreWhereWorker::MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts)
+{
+	TSharedRef<FWhere, ESPMode::ThreadSafe> Operation = StaticCastSharedRef<FWhere>(InCommand.Operation);
+
+	// Count input files.
+	int32 NumContextFiles = 0;
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		NumContextFiles += Entry.Key.Files.Num();
+	}
+
+	// Collect output files.
+	TArray<FWhere::FileInfo> Files;
+	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
+	{
+		Files.Append(MoveTemp(Entry.Value.Files));
+	}
+	Operation->SetFiles(MoveTemp(Files));
+
+	// Output error if we missed any.
+	const int32 NumMissingFiles = TSet<FString>(InCommand.Files).Num() - NumContextFiles;
+	if (NumMissingFiles > 0)
+	{
+		InCommand.ErrorMessages.Add(FText::Format(LOCTEXT("LoreWhereNotInAnyRepository", "{0} file(s) are not in a repository."), FText::AsNumber(NumMissingFiles)).ToString());
+		InCommand.bCommandSuccessful = false;
+	}
+}
+
+
+
 FName FLoreCloneWorker::GetName() const
 {
 	return "Clone";
@@ -5039,7 +5370,7 @@ bool FLoreGetFileWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 		}
 	}
 
-	OutContext.OutPackageFilename = TempFilePath;
+	OutContext.PackageFilename = TempFilePath;
 	OutContext.bCommandSuccessful = true;
 	return OutContext.bCommandSuccessful;
 }
@@ -5057,9 +5388,9 @@ void FLoreGetFileWorker::MergeToOperation(class FLoreSourceControlCommand& InCom
 
 	for (TPair<FRepositoryInputContext, FRepositoryOutputContext>& Entry : InContexts)
 	{
-		if (!Entry.Value.OutPackageFilename.IsEmpty())
+		if (!Entry.Value.PackageFilename.IsEmpty())
 		{
-			Operation->SetOutPackageFilename(Entry.Value.OutPackageFilename);
+			Operation->SetOutPackageFilename(Entry.Value.PackageFilename);
 		}
 	}
 }
@@ -6889,8 +7220,32 @@ bool FLoreDownloadFileWorker::ExecuteRepository(const FRepositoryInputContext& I
 			return Result;
 		};
 
+	// Splits a Perforce-style 'File#Revision' into its parts, leaving the outputs untouched for plain paths.
+	auto MakePerFileRevision = [](const FString& InFile, FString& OutFile, FString& OutRevision)
+		{
+			int32 SeparatorIndex = INDEX_NONE;
+			if (!InFile.FindLastChar(TEXT('#'), SeparatorIndex) || SeparatorIndex == InFile.Len() - 1)
+			{
+				return;
+			}
+
+			const FStringView File = FStringView(InFile).Left(SeparatorIndex);
+			const FStringView Revision = FStringView(InFile).RightChop(SeparatorIndex + 1);
+
+			// Lore allows '#' in names, so only a suffix after a full filename and without a directory is a revision (eg: Foo.uasset#abc123, not Foo#1.uasset or D:/a#b/Foo.uasset).
+			int32 DirectorySeparatorIndex = INDEX_NONE;
+			if (FPathViews::GetExtension(File).IsEmpty() || Revision.FindChar(TEXT('/'), DirectorySeparatorIndex) || Revision.FindChar(TEXT('\\'), DirectorySeparatorIndex))
+			{
+				return;
+			}
+
+			OutFile = File;
+			OutRevision = Revision;
+		};
+
 	const FString TargetDirectory = Operation->GetTargetDirectory();
-	const FString Revision = LoreSourceControlCached::GetLatestRevisionId(InContext.RepositoryRoot);
+	const FString RevisionLatest = LoreSourceControlCached::GetLatestRevisionId(InContext.RepositoryRoot);
+	const FString RevisionLocal = LoreSourceControlCached::GetLocalRevisionId(InContext.RepositoryRoot);
 
 	const int32 NumFiles = InContext.Files.Num();
 	TArray<TArray<FString>> PerFileMessages;
@@ -6905,16 +7260,31 @@ bool FLoreDownloadFileWorker::ExecuteRepository(const FRepositoryInputContext& I
 	TAtomic<bool> bAnyFailed = false;
 
 	ParallelFor(NumFiles,
-		[&InContext, &Revision, &TargetDirectory, &PlatformFile, &MakeRelativeToRoot, &PerFileMessages, &PerFileWarnings, &PerFileErrors, &PerFileDownloads, &bAnyFailed] (int32 Index)
+		[&InContext, &RevisionLatest, &RevisionLocal, &TargetDirectory, &PlatformFile, &MakeRelativeToRoot, &MakePerFileRevision, &PerFileMessages, &PerFileWarnings, &PerFileErrors, &PerFileDownloads, &bAnyFailed] (int32 Index)
 		{
 			const FString& FilePath = InContext.Files[Index];
 			const FString BaseFilename = FPaths::GetBaseFilename(FilePath);
 			const FString TempFilePath = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), *BaseFilename.Left(32));
 
+			// FilePath stays as given, revision suffix included, since callers find the result by it as they do with Perforce.
+			FString RepositoryFilePath = FilePath;
+			FString FileRevision = RevisionLatest;
+			MakePerFileRevision(FilePath, RepositoryFilePath, FileRevision);
+
+			// Perforce's keywords for the latest revision and the one the workspace is synced to.
+			if (FileRevision.Equals(TEXT("head"), ESearchCase::IgnoreCase))
+			{
+				FileRevision = RevisionLatest;
+			}
+			else if (FileRevision.Equals(TEXT("have"), ESearchCase::IgnoreCase))
+			{
+				FileRevision = RevisionLocal;
+			}
+
 			const bool bWritten = LoreSourceControlAPI::RunFileWriteByPath(
 				InContext.RepositoryRoot,
-				Revision,
-				FilePath,
+				FileRevision,
+				RepositoryFilePath,
 				TempFilePath,
 				PerFileMessages[Index],
 				PerFileWarnings[Index],
@@ -7014,14 +7384,18 @@ void FLoreDownloadFileWorker::MergeToOperation(class FLoreSourceControlCommand& 
 template class FLoreTimedWorker<struct FRepositoryOutputContextBranchInfo>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextBranchList>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextCheckIn>;
+template class FLoreTimedWorker<struct FRepositoryOutputContextCompareRevisions>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextDefault>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextDownloadFile>;
+template class FLoreTimedWorker<struct FRepositoryOutputContextGetChangedFiles>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetChangelistDetails>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetFile>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetSnapshotFileList>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextGetSubmittedChangelists>;
+template class FLoreTimedWorker<struct FRepositoryOutputContextGetWorkspaceRevision>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextRestore>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextSyncPreview>;
+template class FLoreTimedWorker<struct FRepositoryOutputContextWhere>;
 template class FLoreTimedWorker<struct FRepositoryOutputContextWithStates>;
 
 #undef LOCTEXT_NAMESPACE
