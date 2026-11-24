@@ -801,33 +801,12 @@ void FAnimSequenceTransformProvider::RegisterProxySequenceInternal(
 
 	const int32 NumLODs = Context.NumLODs;
 	const int32 MinLODIndex = Context.MinLODIndex;
-	const int32 RequiredMappingEntries = (SequenceIndex + 1) * NumLODs;
 
-	if (ProxyUserData.SequenceToMappingTable.Num() < RequiredMappingEntries)
-	{
-		ProxyUserData.SequenceToMappingTable.SetNumZeroed(RequiredMappingEntries);
-	}
-
-	if (ProxyUserData.Sequences.Num() <= SequenceIndex)
-	{
-		ProxyUserData.Sequences.SetNumZeroed(SequenceIndex + 1);
-		ProxyUserData.SequenceMirrored.SetNum(SequenceIndex + 1, false);
-	}
-
-	if (ProxyUserData.SequenceBounds.Num() <= SequenceIndex)
-	{
-		ProxyUserData.SequenceBounds.SetNumZeroed(SequenceIndex + 1);
-	}
-
+	ProxyUserData.GrowSlots(SequenceIndex + 1);
 	ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.BoundsGeneration);
 
 	if (ProxyUserData.bPoseMirroringEnabled)
 	{
-		if (ProxyUserData.OppositeMirrorSequenceBounds.Num() <= SequenceIndex)
-		{
-			ProxyUserData.OppositeMirrorSequenceBounds.SetNumZeroed(SequenceIndex + 1);
-		}
-
 		const bool bOppositeMirror = true;
 		ProxyUserData.ResetBoundsFit(SequenceIndex, ProviderSequence.OppositeMirrorBoundsGeneration, bOppositeMirror);
 	}
@@ -1011,7 +990,6 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 
 	FProxyUserData* ProxyUserData = new FProxyUserData(Proxy);
 	check(Proxy->GetNumLayers() >= 1);
-	ProxyUserData->Sequences.Reserve(ProviderSequences.Num());
 	ProxyUserData->NumMeshBones = InvGlobalRefPoseTransforms.Num();
 
 	// Nanite performs its own per-cluster LOD selection at render time and always reads LOD0
@@ -1028,7 +1006,8 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 	ProxyUserData->MinLODLevel = MinLODIndex;
 
 	ProxyUserData->LODs.SetNum(NumLODs);
-	ProxyUserData->SequenceToMappingTable.Reserve(ProviderSequences.Num() * NumLODs);
+
+	ProxyUserData->GrowSlots(ProviderSequences.Num());
 
 	const FAnimSequenceMirrorSnapshot& MirrorSnapshot = Proxy->GetMirrorSnapshot();
 	const int32 MaxBonesPerGroup = UE::AnimSequenceTransformProvider::GetRuntimeMaxBonesPerGroup(ProxyUserData->RenderData->GetMeshSpaceMask() != 0);
@@ -1066,16 +1045,6 @@ void FAnimSequenceTransformProvider::RegisterProxy(FAnimSequenceTransformProvide
 		if (ProviderSequences[SequenceIndex].Sequence)
 		{
 			RegisterProxySequenceInternal(RegistrationContext, SequenceIndex, ProviderSequences[SequenceIndex]);
-		}
-		else
-		{
-			ProxyUserData->Sequences.Add(nullptr);
-			const bool bSequenceMirrored = false;
-			ProxyUserData->SequenceMirrored.Add(bSequenceMirrored);
-			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
-			{
-				ProxyUserData->SequenceToMappingTable.Add(nullptr);
-			}
 		}
 	}
 
@@ -1659,6 +1628,10 @@ void FAnimSequenceTransformProvider::UploadSequences(FRDGScatterUploader& Scatte
 
 	for (FSequence* Completed : CompletedSequences)
 	{
+		// Every frame is resident, so sample at full rate. The ladder only marks a level resident once the next one starts,
+		// so it never marks level 0 itself.
+		Completed->CurrentSampleRateLevel = 0;
+		Completed->TargetSampleRateLevel = 0;
 		SequencesToUpload.Remove(Completed);
 	}
 
@@ -1723,8 +1696,7 @@ void FAnimSequenceTransformProvider::UploadBlockHeaders(
 		{
 			check(ProxyUserData.SequenceBounds.IsValidIndex(SlotIndex));
 
-			// Slots are tombstoned while tracks can still reference them, so a released slot
-			// falls back to conservative bounds instead of resolving a bounds record.
+			// A released slot has no bounds record and falls back to conservative bounds.
 			const FSequenceBounds* SequenceBounds = nullptr;
 			if constexpr (bDualMirrorBounds)
 			{
@@ -2265,6 +2237,12 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	BoneHierarchyAllocator.Consolidate();
 	BoneMaskAllocator.Consolidate();
 
+	// Per-pose bounds exist only once their shape set has spans; allocate them before anything decides whether to evaluate them.
+	for (FBoundsShapeSet* ShapeSet : BoundsShapeSetsToUpload)
+	{
+		AllocateBoundsShapeSpans(*ShapeSet);
+	}
+
 	uint32 MaxTotalActiveTracks = 0;
 	uint32 BoundsSequenceReferenceCount = 0;
 	uint32 NumPerPoseBounds = 0;
@@ -2294,11 +2272,6 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 	TrackUpdateRequests.Reserve(MaxTotalActiveTracks);
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> BoundsRequests;
 	TArray<FBoundsDispatchRequest, SceneRenderingAllocator> FailedBoundsRequests;
-
-	for (FBoundsShapeSet* ShapeSet : BoundsShapeSetsToUpload)
-	{
-		AllocateBoundsShapeSpans(*ShapeSet);
-	}
 
 	struct FLODUploadRequest
 	{
@@ -2428,12 +2401,9 @@ void FAnimSequenceTransformProvider::ProvideTransforms(FSkinningTransformProvide
 				UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::UpdatePrevious);
 			}
 
-			for (int32 LayerIndex = 0; LayerIndex < (int32)NumLayers; LayerIndex++)
+			if (!RenderData.HasPreviousPose(TrackIndex))
 			{
-				if (RenderData.IsTrackActive(TrackIndex, LayerIndex) && !RenderData.HasPreviousPose(TrackIndex, LayerIndex))
-				{
-					UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious);
-				}
+				UpdateRequest.SetUpdateMode(EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious);
 			}
 
 			for (int32 LayerIndex = 0; LayerIndex < (int32)NumLayers; LayerIndex++)
@@ -3673,32 +3643,22 @@ void FAnimSequenceTransformProvider::AllocateBoundsShapeSpans(FBoundsShapeSet& S
 		return;
 	}
 
-	bool bAllocated = false;
-
 	if (!ShapeSet.BufferAllocation.IsValid())
 	{
 		ShapeSet.BufferAllocation.Count = ShapeSet.NumShapes;
 		ShapeSet.BufferAllocation.Offset = BoundsShapeAllocator.Allocate(ShapeSet.BufferAllocation.Count);
-		bAllocated = true;
 	}
 
 	if (!ShapeSet.DenseBoneBufferAllocation.IsValid())
 	{
 		ShapeSet.DenseBoneBufferAllocation.Count = ShapeSet.DenseBoneData.Num();
 		ShapeSet.DenseBoneBufferAllocation.Offset = BoundsBoneAllocator.Allocate(ShapeSet.DenseBoneBufferAllocation.Count);
-		bAllocated = true;
 	}
 
 	if (!ShapeSet.ShapeRanges.IsEmpty() && !ShapeSet.RangeBufferAllocation.IsValid())
 	{
 		ShapeSet.RangeBufferAllocation.Count = ShapeSet.ShapeRanges.Num();
 		ShapeSet.RangeBufferAllocation.Offset = BoundsShapeRangeAllocator.Allocate(ShapeSet.RangeBufferAllocation.Count);
-		bAllocated = true;
-	}
-
-	if (bAllocated)
-	{
-		BoundsShapeSetsToUpload.Add(&ShapeSet);
 	}
 }
 

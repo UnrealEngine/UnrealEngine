@@ -2,6 +2,7 @@
 
 #include "Animation/AnimSequenceTransformProviderData.h"
 #include "Misc/AutomationTest.h"
+#include "Tests/AutomationCommon.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -197,6 +198,7 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 		{
 			SubmitChanges();
 			RenderData.BeginEvaluation(Time, static_cast<uint64>(FrameIndex));
+			SourceSequencesRead.Reset();
 
 			TSet<int32> ActiveTracks;
 			RenderData.GetLayers()[0].Tracks.EnumerateActiveTracks([&](int32 TrackIndex)
@@ -204,8 +206,17 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 				ActiveTracks.Add(TrackIndex);
 
 				const FTrackValue Current = EvaluateTrack(TrackIndex, false);
-				const bool bHasPrevious = HasPreviousPose(TrackIndex);
+				const bool bHasPrevious = RenderData.HasPreviousPose(TrackIndex);
 				const FTrackValue Previous = bHasPrevious ? EvaluateTrack(TrackIndex, true) : Current;
+
+				const bool bCurrent = false;
+				AddSourceSequencesRead(TrackIndex, bCurrent);
+				if (bHasPrevious)
+				{
+					const bool bPrevious = true;
+					AddSourceSequencesRead(TrackIndex, bPrevious);
+				}
+
 				const FTrackValue* Displayed = LastDisplayed.Find(TrackIndex);
 
 				if (bHasPrevious && !Displayed && FrameIndex > 0)
@@ -255,6 +266,23 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 		int32 GetNumBlendStates() const
 		{
 			return RenderData.GetNumBlendStates();
+		}
+
+		// Queried before the evaluation of the current frame.
+		const FAnimSequenceTrackBlendState* FindBlendFromSequence(int32 SequenceIndex) const
+		{
+			return RenderData.FindBlendFromSequence(SequenceIndex, static_cast<uint64>(FrameIndex));
+		}
+
+		// Whether the last evaluation read a blend Source that plays the sequence index.
+		bool WasSourceSequenceRead(int32 SequenceIndex) const
+		{
+			return SourceSequencesRead.Contains(SequenceIndex);
+		}
+
+		void RemoveLastLayer()
+		{
+			GamePools.Pop();
 		}
 
 	private:
@@ -312,16 +340,37 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 		/////////////////////////////////////////////////////////////////////////////////////////////
 		// Render-side evaluation, as the renderer's WriteTrackLayers consumes it.
 
-		bool HasPreviousPose(int32 TrackIndex) const
+		void AddSourceSequencesRead(int32 TrackIndex, bool bPrevious)
 		{
 			for (int32 LayerIndex = 0; LayerIndex < RenderData.GetNumLayers(); ++LayerIndex)
 			{
-				if (RenderData.IsTrackActive(TrackIndex, LayerIndex) && !RenderData.HasPreviousPose(TrackIndex, LayerIndex))
+				const FAnimSequenceTrackBlendState* BlendState = RenderData.IsTrackActive(TrackIndex, LayerIndex) ? RenderData.FindBlendState(TrackIndex, LayerIndex) : nullptr;
+				if (!BlendState)
 				{
-					return false;
+					continue;
+				}
+
+				const FAnimSequenceTrackEvaluation Evaluation = RenderData.EvaluateTrack(TrackIndex, LayerIndex, bPrevious);
+				for (int32 RequestIndex = 0; RequestIndex < Evaluation.NumRequests; ++RequestIndex)
+				{
+					const FAnimSequenceTrackPackedData& Request = *Evaluation.Requests[RequestIndex];
+					if (&Request != &BlendState->Source)
+					{
+						continue;
+					}
+
+					if (!Request.IsBlendSpace())
+					{
+						SourceSequencesRead.AddUnique(Request.GetSequenceIndex());
+						continue;
+					}
+
+					for (uint32 SampleIndex = 0; SampleIndex < Request.GetNumSamples(); ++SampleIndex)
+					{
+						SourceSequencesRead.AddUnique(Request.GetSampleSequenceIndex(SampleIndex));
+					}
 				}
 			}
-			return true;
 		}
 
 		FTrackValue EvaluateTrack(int32 TrackIndex, bool bPrevious) const
@@ -471,6 +520,7 @@ namespace UE::AnimSequenceTransformProvider::Tests::Timeline
 
 		TMap<int32, FTrackValue> LastDisplayed;
 		TSet<TPair<int32, int32>> ExpectedMismatches;
+		TArray<int32> SourceSequencesRead;
 
 		double Time = DefaultStartTime;
 		float DeltaTime = 0.0f;
@@ -1153,6 +1203,204 @@ bool FAnimSequenceTrackBlendPoolTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Deallocating a blending track frees its blend"), NumAfterDeallocation, 0);
 
 	TestEqual(TEXT("No unexpected previous pose mismatches"), Harness.GetNumMismatches(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAnimSequenceTrackBlendFromSequenceTest,
+	"System.Engine.Animation.AnimSequenceTransformProviderData.BlendFromSequence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FAnimSequenceTrackBlendFromSequenceTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimSequenceTransformProvider::Tests::Timeline;
+
+	constexpr float DeltaTime = 1.0f / 60.0f;
+	const TArray<float> SequenceLengths = { 1.0f, 0.8f, 1.3f, 4.0f, 2.5f };
+
+	// The blend Source reads below depend on blending, which the console variable can turn off.
+	FTestConsoleVariable BlendingVariable(TEXT("r.AnimSequenceTransformProvider.Blending"));
+	BlendingVariable.Set(TEXT("1"));
+
+	// Queries run between the submit and the evaluation of a frame, where the renderer checks released slots.
+	// A blend must be found exactly when that evaluation reads its Source.
+	const auto StepFrame = [this](FTimelineHarness& Harness, TFunctionRef<void()> Script, int32 SequenceIndex, bool bRenderBeforeSubmit)
+	{
+		Harness.BeginFrame(DeltaTime);
+		if (bRenderBeforeSubmit)
+		{
+			Harness.RenderWithoutComparing();
+		}
+
+		Script();
+		Harness.SubmitWithoutEvaluation();
+		const bool bFound = Harness.FindBlendFromSequence(SequenceIndex) != nullptr;
+		Harness.EndFrame();
+
+		TestEqual(FString::Printf(TEXT("Sequence %d: found exactly when the next evaluation reads it as a blend Source"), SequenceIndex), bFound, Harness.WasSourceSequenceRead(SequenceIndex));
+		return bFound;
+	};
+
+	const auto Step = [&StepFrame](FTimelineHarness& Harness, TFunctionRef<void()> Script, int32 SequenceIndex)
+	{
+		const bool bRenderBeforeSubmit = false;
+		return StepFrame(Harness, Script, SequenceIndex, bRenderBeforeSubmit);
+	};
+
+	const auto NoChanges = []
+	{
+	};
+
+	{
+		FTimelineHarness Harness(*this, TEXT("BlendFromSequence"), SequenceLengths, 1);
+		int32 TrackIndex = INDEX_NONE;
+		const bool bFoundOnActivation = Step(Harness, [&]
+		{
+			TrackIndex = Harness.AllocateTrack();
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0));
+		}, 0);
+		TestFalse(TEXT("A track without a blend does not blend from its sequence"), bFoundOnActivation);
+
+		const bool bFoundOnBlend = Step(Harness, [&]
+		{
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(1, 0.1f));
+		}, 0);
+		TestTrue(TEXT("A blend is found from its Source sequence"), bFoundOnBlend);
+
+		const FAnimSequenceTrackBlendState* BlendState = Harness.FindBlendFromSequence(0);
+		TestTrue(TEXT("The blend names its track and layer"), BlendState && BlendState->TrackIndex == static_cast<uint32>(TrackIndex) && BlendState->LayerIndex == 0);
+		TestNull(TEXT("A blend is not found from its Target sequence"), Harness.FindBlendFromSequence(1));
+		TestNull(TEXT("A blend is not found from an unrelated sequence"), Harness.FindBlendFromSequence(2));
+
+		int32 NumFrames = 0;
+		bool bFound = true;
+		while (bFound && NumFrames < 30)
+		{
+			bFound = Step(Harness, NoChanges, 0);
+			++NumFrames;
+		}
+
+		TestFalse(TEXT("A finished blend is not found"), bFound);
+	}
+
+	// A render of the frame before its submit makes the next render of that frame keep the earlier previous time.
+	{
+		FTimelineHarness Harness(*this, TEXT("BlendFromSequenceRenderedBeforeSubmit"), SequenceLengths, 1);
+		const bool bRenderBeforeSubmit = true;
+		int32 TrackIndex = INDEX_NONE;
+		StepFrame(Harness, [&]
+		{
+			TrackIndex = Harness.AllocateTrack();
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0));
+		}, 0, bRenderBeforeSubmit);
+
+		StepFrame(Harness, [&]
+		{
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(1, 0.1f));
+		}, 0, bRenderBeforeSubmit);
+
+		int32 NumFrames = 0;
+		bool bFound = true;
+		while (bFound && NumFrames < 30)
+		{
+			bFound = StepFrame(Harness, NoChanges, 0, bRenderBeforeSubmit);
+			++NumFrames;
+		}
+
+		TestFalse(TEXT("A finished blend rendered before submit is not found"), bFound);
+	}
+
+	// A zero-duration blend is read only by the previous pose, which a track evaluates only when every active layer has one.
+	for (const bool bPatchOtherLayerTwice : { false, true })
+	{
+		FTimelineHarness Harness(*this, TEXT("ZeroDurationBlendWithOtherLayer"), SequenceLengths, 2);
+		int32 TrackIndex = INDEX_NONE;
+		Step(Harness, [&]
+		{
+			TrackIndex = Harness.AllocateTrack();
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0));
+			Harness.SetAutoPlayData(TrackIndex, 1, MakeAutoPlay(2));
+		}, 0);
+		Step(Harness, NoChanges, 0);
+
+		Harness.BeginFrame(DeltaTime);
+		Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(1));
+		if (bPatchOtherLayerTwice)
+		{
+			Harness.SetAutoPlayData(TrackIndex, 1, MakeAutoPlay(3));
+			Harness.SubmitWithoutEvaluation();
+			Harness.SetAutoPlayData(TrackIndex, 1, MakeAutoPlay(4));
+		}
+
+		Harness.SubmitWithoutEvaluation();
+		const bool bFound = Harness.FindBlendFromSequence(0) != nullptr;
+		Harness.EndFrame();
+
+		const bool bRead = Harness.WasSourceSequenceRead(0);
+		TestEqual(FString::Printf(TEXT("Other layer patched twice %d: found exactly when read"), bPatchOtherLayerTwice), bFound, bRead);
+		TestEqual(FString::Printf(TEXT("Other layer patched twice %d: the previous pose reads the Source"), bPatchOtherLayerTwice), bRead, !bPatchOtherLayerTwice);
+	}
+
+	// Before the first evaluation, a zero-duration blend left by a second change has no pose that reads its Source.
+	{
+		FTimelineHarness Harness(*this, TEXT("ZeroDurationBlendBeforeFirstEvaluation"), SequenceLengths, 1);
+		Harness.BeginFrame(DeltaTime);
+		const int32 TrackIndex = Harness.AllocateTrack();
+		Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0));
+		Harness.SubmitWithoutEvaluation();
+
+		Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(1));
+		Harness.SubmitWithoutEvaluation();
+		TestEqual(TEXT("The second change leaves a blend"), Harness.GetNumBlendStates(), 1);
+		TestNull(TEXT("A zero-duration blend before the first evaluation is not found"), Harness.FindBlendFromSequence(0));
+
+		Harness.EndFrame();
+		TestFalse(TEXT("The first evaluation does not read the zero-duration blend Source"), Harness.WasSourceSequenceRead(0));
+	}
+
+	{
+		FTimelineHarness Harness(*this, TEXT("BlendFromBlendSpace"), SequenceLengths, 1);
+		Harness.SetBlendSpaceSequences(3, 4);
+		int32 TrackIndex = INDEX_NONE;
+		Step(Harness, [&]
+		{
+			TrackIndex = Harness.AllocateTrack();
+			Harness.SetBlendSpaceData(TrackIndex, 0, MakeBlendSpace(0.5f));
+		}, 3);
+		Step(Harness, NoChanges, 3);
+
+		Step(Harness, [&]
+		{
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0, 0.2f));
+		}, 3);
+		TestNotNull(TEXT("A blend is found from the first blend space sample"), Harness.FindBlendFromSequence(3));
+		TestNotNull(TEXT("A blend is found from the second blend space sample"), Harness.FindBlendFromSequence(4));
+		TestNull(TEXT("A blend from a blend space is not found from its Target sequence"), Harness.FindBlendFromSequence(0));
+	}
+
+	{
+		FTimelineHarness Harness(*this, TEXT("BlendOnRemovedLayer"), SequenceLengths, 2);
+		int32 TrackIndex = INDEX_NONE;
+		Step(Harness, [&]
+		{
+			TrackIndex = Harness.AllocateTrack();
+			Harness.SetAutoPlayData(TrackIndex, 0, MakeAutoPlay(0));
+			Harness.SetAutoPlayData(TrackIndex, 1, MakeAutoPlay(2));
+		}, 2);
+
+		const bool bFoundOnLayer = Step(Harness, [&]
+		{
+			Harness.SetAutoPlayData(TrackIndex, 1, MakeAutoPlay(1, 0.5f));
+		}, 2);
+		TestTrue(TEXT("A blend on the second layer is found"), bFoundOnLayer);
+
+		Harness.BeginFrame(DeltaTime);
+		Harness.RemoveLastLayer();
+		Harness.SubmitWithoutEvaluation();
+		TestEqual(TEXT("The removed layer's blend is still allocated"), Harness.GetNumBlendStates(), 1);
+		TestNull(TEXT("A blend of a removed layer is not found"), Harness.FindBlendFromSequence(2));
+	}
+
 	return true;
 }
 

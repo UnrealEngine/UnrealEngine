@@ -2114,7 +2114,8 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(FRHICommandListBase&
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
 	// Cache for GetSectionBoneBuffer.
-	SceneExtensionBoneBuffer.TransformBufferSRV = TransformDataBufferSRV;
+	const bool bHasTransforms = SkinningHeader.TransformBufferOffset != SKINNING_BUFFER_TRANSFORM_OFFSET_INVALID;
+	SceneExtensionBoneBuffer.TransformBufferSRV = bHasTransforms ? TransformDataBufferSRV : nullptr;
 	SceneExtensionBoneBuffer.TransformBufferOffset = SkinningHeader.TransformBufferOffset;
 	SceneExtensionBoneBuffer.MaxTransformCount = SkinningHeader.MaxTransformCount;
 	SceneExtensionBoneBuffer.CurrentTransformSlot = SkinningHeader.CurrentTransformSlot;

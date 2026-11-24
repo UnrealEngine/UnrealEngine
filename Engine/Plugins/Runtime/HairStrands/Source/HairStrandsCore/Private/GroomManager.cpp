@@ -409,6 +409,7 @@ struct FHairGeometryCache
 						Data.BoneBuffers[SectionIndex] = GraphBuilder.ConvertToExternalBuffer(BoneBuffer);
 					}
 					UpdateSection.BoneBuffer = Data.BoneBuffers[SectionIndex]->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
+					UpdateSection.BonePrevBuffer = UpdateSection.BoneBuffer;
 					UpdateSection.BoneTransformOffset = 0;
 					UpdateSection.PrevBoneTransformOffset = 0;
 				}
