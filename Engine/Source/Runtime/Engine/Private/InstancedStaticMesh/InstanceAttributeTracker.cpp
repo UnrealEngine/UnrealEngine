@@ -77,6 +77,11 @@ void FInstanceAttributeTracker::Validate() const
 		check(NumChangedCounts[Flag] == NumChanged[Flag]);
 	}
 
+	for (const ElementType Element : Data)
+	{
+		check((Element & ~AllMasksElementMask) == 0u);
+	}
+
 	if (MaxIndex > 0)
 	{
 		int32 LastIndex = MaxIndex - 1;
