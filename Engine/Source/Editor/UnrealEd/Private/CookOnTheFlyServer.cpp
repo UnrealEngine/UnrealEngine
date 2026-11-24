@@ -8127,6 +8127,11 @@ void UCookOnTheFlyServer::GenerateLongPackageNames(TArray<FName>& FilesInPath, T
 				FilesInPathReverse.Add(FileInPathFName);
 				NewInstigators.Add(FileInPathFName, MoveTemp(Instigator));
 			}
+			else
+			{
+				// Iterating in reverse: a duplicate here was requested earlier, and the first request's instigator wins
+				NewInstigators[FileInPathFName] = MoveTemp(Instigator);
+			}
 		}
 		else
 		{
@@ -8155,6 +8160,10 @@ void UCookOnTheFlyServer::GenerateLongPackageNames(TArray<FName>& FilesInPath, T
 				{
 					FilesInPathReverse.Add(LongPackageFName);
 					NewInstigators.Add(LongPackageFName, MoveTemp(Instigator));
+				}
+				else
+				{
+					NewInstigators[LongPackageFName] = MoveTemp(Instigator);
 				}
 			}
 			else
@@ -11164,6 +11173,16 @@ UE::Cook::FCookSavePackageContext* UCookOnTheFlyServer::CreateSaveContext(const 
 							// StartupPackages might be around just because of the editor;
 							// if they're not available on client, ignore them without error
 							bIsError = false;
+						}
+						else if (Instigator.Category == EInstigator::StartupSoftObjectPath)
+						{
+							// Startup soft paths can come from editor-only config (Interchange pipeline stacks, for example);
+							// the instigator records only the first reason, so this is an error only if a package refers to it.
+							TArray<FName> Referencers;
+							AssetRegistry->GetReferencers(ValidationContext.Package->GetFName(), Referencers,
+								UE::AssetRegistry::EDependencyCategory::Package, UE::AssetRegistry::EDependencyQuery::Game);
+							Referencers.Remove(ValidationContext.Package->GetFName());
+							bIsError = !Referencers.IsEmpty();
 						}
 
 						if (Object->IsA<UClass>())
