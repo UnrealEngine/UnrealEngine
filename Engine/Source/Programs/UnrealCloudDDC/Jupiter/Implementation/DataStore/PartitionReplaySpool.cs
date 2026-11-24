@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
@@ -22,6 +23,7 @@ internal sealed class PartitionReplaySpool : IDisposable
 	private readonly ILogger _logger;
 	private readonly string _path;
 	private readonly FileStream _file;
+	private readonly PositionalReadStream _adapter;
 	private readonly Stream _stream;
 	private long _reservedBytes;
 	private bool _disposed;
@@ -49,7 +51,7 @@ internal sealed class PartitionReplaySpool : IDisposable
 			Mode = FileMode.CreateNew,
 			Access = FileAccess.ReadWrite,
 			Share = FileShare.None,
-			BufferSize = 64 * 1024,
+			BufferSize = 1, // The adapter batches small writes without FileStream's per-write synchronization.
 			Options = FileOptions.Asynchronous | FileOptions.DeleteOnClose,
 		};
 		if (!OperatingSystem.IsWindows())
@@ -59,7 +61,8 @@ internal sealed class PartitionReplaySpool : IDisposable
 		_file = new FileStream(_path, options);
 		try
 		{
-			_stream = new PositionalReadStream(_file);
+			_adapter = new PositionalReadStream(_file);
+			_stream = _adapter;
 			_stream = decorate?.Invoke(_stream) ?? _stream;
 			lock (s_budgetLock)
 			{
@@ -70,6 +73,7 @@ internal sealed class PartitionReplaySpool : IDisposable
 		{
 			try
 			{
+				_adapter?.Dispose();
 				_file.Dispose();
 			}
 			catch (Exception ex)
@@ -106,7 +110,12 @@ internal sealed class PartitionReplaySpool : IDisposable
 		return offset;
 	}
 
-	public Task FinishWritesAsync(CancellationToken token) => _stream.FlushAsync(token);
+	public async Task FinishWritesAsync(CancellationToken token)
+	{
+		await _stream.FlushAsync(token);
+		// Packing only needs the file; do not retain a write buffer throughout readback.
+		_adapter.DiscardWriteBuffer();
+	}
 
 	/// <summary>Reads directly into the final snapshot slice; Stream.ReadExactlyAsync handles short reads and EOF.</summary>
 	public async ValueTask ReadExactlyAsync(long offset, Memory<byte> destination, CancellationToken token)
@@ -140,6 +149,8 @@ internal sealed class PartitionReplaySpool : IDisposable
 			bool cleanedUp = false;
 			try
 			{
+				// A fault-injecting decorator may throw before disposing the adapter.
+				_adapter.Dispose();
 				_file.Dispose();
 				File.Delete(_path); // also covers platforms that defer DeleteOnClose unlinking
 				cleanedUp = true;
@@ -206,12 +217,17 @@ internal sealed class PartitionReplaySpool : IDisposable
 	/// <summary>Buffered sequential appends followed by exact positional reads without read-ahead amplification.</summary>
 	private sealed class PositionalReadStream(FileStream file) : Stream
 	{
+		private const int WriteBufferSize = 1024 * 1024;
+		private const int DirectWriteThreshold = 64 * 1024;
 		private readonly FileStream _file = file;
+		private byte[]? _writeBuffer;
+		private int _bufferedBytes;
+		private long _bufferOffset;
 		private long _position;
 		public override bool CanRead => _file.CanRead;
 		public override bool CanWrite => _file.CanWrite;
 		public override bool CanSeek => _file.CanSeek;
-		public override long Length => _file.Length;
+		public override long Length => _bufferedBytes == 0 ? _file.Length : Math.Max(_file.Length, _bufferOffset + _bufferedBytes);
 		public override long Position
 		{
 			get => _position;
@@ -221,10 +237,30 @@ internal sealed class PartitionReplaySpool : IDisposable
 				_position = value;
 			}
 		}
-		public override void Flush() => _file.Flush();
-		public override Task FlushAsync(CancellationToken cancellationToken) => _file.FlushAsync(cancellationToken);
+		public override void Flush()
+		{
+			ObjectDisposedException.ThrowIf(!_file.CanWrite, this);
+			if (_bufferedBytes > 0)
+			{
+				RandomAccess.Write(_file.SafeFileHandle, _writeBuffer.AsSpan(0, _bufferedBytes), _bufferOffset);
+				_bufferedBytes = 0;
+			}
+		}
+		public override Task FlushAsync(CancellationToken cancellationToken) => FlushBufferAsync(cancellationToken).AsTask();
+		private async ValueTask FlushBufferAsync(CancellationToken cancellationToken)
+		{
+			cancellationToken.ThrowIfCancellationRequested();
+			ObjectDisposedException.ThrowIf(!_file.CanWrite, this);
+			if (_bufferedBytes > 0)
+			{
+				await RandomAccess.WriteAsync(_file.SafeFileHandle, _writeBuffer.AsMemory(0, _bufferedBytes), _bufferOffset, cancellationToken);
+				_bufferedBytes = 0;
+			}
+		}
 		public override void SetLength(long value)
 		{
+			ArgumentOutOfRangeException.ThrowIfNegative(value);
+			Flush();
 			_file.SetLength(value);
 			Position = Math.Min(Position, value);
 		}
@@ -246,38 +282,102 @@ internal sealed class PartitionReplaySpool : IDisposable
 		public override int Read(byte[] buffer, int offset, int count)
 		{
 			ValidateBufferArguments(buffer, offset, count);
+			Flush();
 			int read = RandomAccess.Read(_file.SafeFileHandle, buffer.AsSpan(offset, count), Position);
 			Position += read;
 			return read;
 		}
 		public override void Write(byte[] buffer, int offset, int count)
 		{
-			if (_file.Position != Position)
+			ValidateBufferArguments(buffer, offset, count);
+			ObjectDisposedException.ThrowIf(!_file.CanWrite, this);
+			if (count >= DirectWriteThreshold)
 			{
-				_file.Position = Position;
+				Flush();
+				RandomAccess.Write(_file.SafeFileHandle, buffer.AsSpan(offset, count), Position);
+				Position += count;
+				return;
 			}
-			_file.Write(buffer, offset, count);
-			Position = _file.Position;
+			while (count > 0)
+			{
+				if (Position != _bufferOffset + _bufferedBytes)
+				{
+					Flush();
+				}
+				if (_bufferedBytes == 0)
+				{
+					_bufferOffset = Position;
+				}
+				_writeBuffer ??= ArrayPool<byte>.Shared.Rent(WriteBufferSize);
+				int size = Math.Min(count, WriteBufferSize - _bufferedBytes);
+				buffer.AsSpan(offset, size).CopyTo(_writeBuffer.AsSpan(_bufferedBytes));
+				_bufferedBytes += size;
+				Position += size;
+				offset += size;
+				count -= size;
+				if (_bufferedBytes == WriteBufferSize)
+				{
+					Flush();
+				}
+			}
 		}
 		public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
 		{
-			if (_file.Position != Position)
+			cancellationToken.ThrowIfCancellationRequested();
+			ObjectDisposedException.ThrowIf(!_file.CanWrite, this);
+			// Preserve the old direct-write threshold, avoiding copies of large records into the larger buffer.
+			if (buffer.Length >= DirectWriteThreshold)
 			{
-				_file.Position = Position;
+				await FlushBufferAsync(cancellationToken);
+				await RandomAccess.WriteAsync(_file.SafeFileHandle, buffer, Position, cancellationToken);
+				Position += buffer.Length;
+				return;
 			}
-			await _file.WriteAsync(buffer, cancellationToken);
-			Position = _file.Position;
+			while (!buffer.IsEmpty)
+			{
+				if (Position != _bufferOffset + _bufferedBytes)
+				{
+					await FlushBufferAsync(cancellationToken);
+				}
+				if (_bufferedBytes == 0)
+				{
+					_bufferOffset = Position;
+				}
+				_writeBuffer ??= ArrayPool<byte>.Shared.Rent(WriteBufferSize);
+				int size = Math.Min(buffer.Length, WriteBufferSize - _bufferedBytes);
+				buffer.Span[..size].CopyTo(_writeBuffer.AsSpan(_bufferedBytes));
+				_bufferedBytes += size;
+				Position += size;
+				buffer = buffer[size..];
+				if (_bufferedBytes == WriteBufferSize)
+				{
+					await FlushBufferAsync(cancellationToken);
+				}
+			}
 		}
 		public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
 		{
+			await FlushBufferAsync(cancellationToken);
 			int read = await RandomAccess.ReadAsync(_file.SafeFileHandle, buffer, Position, cancellationToken);
 			Position += read;
 			return read;
+		}
+		public void DiscardWriteBuffer()
+		{
+			byte[]? buffer = _writeBuffer;
+			_writeBuffer = null;
+			_bufferedBytes = 0;
+			if (buffer != null)
+			{
+				ArrayPool<byte>.Shared.Return(buffer);
+			}
 		}
 		protected override void Dispose(bool disposing)
 		{
 			if (disposing)
 			{
+				// The spool is private and DeleteOnClose; failed builds can discard unflushed bytes.
+				DiscardWriteBuffer();
 				_file.Dispose();
 			}
 			base.Dispose(disposing);

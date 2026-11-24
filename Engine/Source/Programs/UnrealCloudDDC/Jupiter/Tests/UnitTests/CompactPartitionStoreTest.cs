@@ -520,6 +520,115 @@ namespace Jupiter.Tests.Unit
 			CollectionAssert.AreEqual(new byte[] { 1, 9, 3 }, copy.ToArray());
 		}
 
+		[TestMethod]
+		public async Task SpoolBatchesSmallWritesAndFlushesTheFinalPartialBufferAsync()
+		{
+			using SpoolDirectory directory = new();
+			using PartitionReplaySpool spool = new(directory.Settings, directory.Root, NullLogger.Instance);
+			string path = Directory.GetFiles(PartitionReplaySpool.GetDirectory(directory.Root)).Single();
+			const int RecordSize = 1023; // Cross the 1 MiB boundary within a record.
+			const int RecordCount = 2051;
+			byte[] payload = new byte[RecordSize];
+			byte[] expected = new byte[RecordSize * RecordCount];
+			Random random = new(73);
+			for (int i = 0; i < RecordCount; i++)
+			{
+				random.NextBytes(payload);
+				payload.CopyTo(expected, i * RecordSize);
+				Assert.AreEqual((long)i * RecordSize, await spool.AppendAsync(payload, default));
+				Assert.AreEqual(((long)(i + 1) * RecordSize / (1024 * 1024)) * (1024 * 1024), new FileInfo(path).Length);
+			}
+			Array.Clear(payload); // Appends must copy borrowed payloads before returning.
+			Assert.AreEqual((long)expected.Length, spool.BytesWritten);
+			await spool.FinishWritesAsync(default);
+			Assert.AreEqual((long)expected.Length, new FileInfo(path).Length);
+			// Read in reverse order, including the record split across the write-buffer boundary.
+			for (int i = RecordCount - 1; i >= 0; i--)
+			{
+				await spool.ReadExactlyAsync((long)i * RecordSize, payload, default);
+				Assert.IsTrue(payload.AsSpan().SequenceEqual(expected.AsSpan(i * RecordSize, RecordSize)));
+			}
+		}
+
+		[TestMethod]
+		[DataRow(65535)]
+		[DataRow(65536)]
+		[DataRow(65537)]
+		[DataRow(1048577)]
+		public async Task SpoolPreservesOrderingAcrossBufferedAndDirectWritesAsync(int payloadSize)
+		{
+			using SpoolDirectory directory = new();
+			using PartitionReplaySpool spool = new(directory.Settings, directory.Root, NullLogger.Instance);
+			string path = Directory.GetFiles(PartitionReplaySpool.GetDirectory(directory.Root)).Single();
+			byte[] expected = new byte[payloadSize + 6];
+			new Random(53).NextBytes(expected);
+			Assert.AreEqual(0L, await spool.AppendAsync(expected.AsMemory(0, 3), default));
+			Assert.AreEqual(3L, await spool.AppendAsync(ReadOnlyMemory<byte>.Empty, default));
+			Assert.AreEqual(0L, new FileInfo(path).Length);
+			Assert.AreEqual(3L, await spool.AppendAsync(expected.AsMemory(3, payloadSize), default));
+			Assert.AreEqual(payloadSize >= 65536 ? payloadSize + 3L : 0L, new FileInfo(path).Length);
+			Assert.AreEqual(payloadSize + 3L, await spool.AppendAsync(expected.AsMemory(payloadSize + 3), default));
+			await spool.FinishWritesAsync(default);
+			byte[] actual = new byte[expected.Length];
+			await spool.ReadExactlyAsync(0, actual, default);
+			CollectionAssert.AreEqual(expected, actual);
+			await spool.FinishWritesAsync(default); // Repeated finish/disposal must not return a pooled array twice.
+		}
+
+		[TestMethod]
+		public void SpoolDecoratorFailureClosesTheBufferedAdapter()
+		{
+			using SpoolDirectory directory = new();
+			Stream? adapter = null;
+			Assert.ThrowsExactly<IOException>(() =>
+			{
+				using PartitionReplaySpool spool = new(directory.Settings, directory.Root, NullLogger.Instance, stream =>
+				{
+					adapter = stream;
+					stream.Write(new byte[] { 1 }, 0, 1);
+					throw new IOException("decorator failed");
+				});
+			});
+			Assert.IsNotNull(adapter);
+			Assert.IsFalse(adapter.CanWrite);
+			Assert.ThrowsExactly<ObjectDisposedException>(() => adapter.Write(new byte[] { 2 }, 0, 1));
+			directory.AssertEmpty();
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		[DataRow(false)]
+		[DataRow(true)]
+		public async Task FailedSpoolFinishKeepsBufferedBytesChargedUntilDisposalAsync(bool cancel)
+		{
+			using SpoolDirectory directory = new();
+			directory.Settings.MaxSpoolBytes = 8;
+			directory.Settings.MaxConcurrentSpoolBytes = 8;
+			using CancellationTokenSource cancellation = new();
+			using (PartitionReplaySpool spool = new(directory.Settings, directory.Root, NullLogger.Instance,
+				stream => new ReplayTestStream(stream) { Failure = cancel ? "" : "flush" }))
+			{
+				await spool.AppendAsync(new byte[8], default);
+				string path = Directory.GetFiles(PartitionReplaySpool.GetDirectory(directory.Root)).Single();
+				Assert.AreEqual(0L, new FileInfo(path).Length, "the charged payload is still buffered");
+				if (cancel)
+				{
+					await cancellation.CancelAsync();
+					await Assert.ThrowsAsync<OperationCanceledException>(() => spool.FinishWritesAsync(cancellation.Token));
+				}
+				else
+				{
+					await Assert.ThrowsExactlyAsync<IOException>(() => spool.FinishWritesAsync(default));
+				}
+				using PartitionReplaySpool blocked = new(directory.Settings, directory.Root, NullLogger.Instance);
+				await Assert.ThrowsExactlyAsync<IOException>(async () => await blocked.AppendAsync(new byte[1], default));
+			}
+			directory.AssertEmpty();
+			using PartitionReplaySpool recovered = new(directory.Settings, directory.Root, NullLogger.Instance);
+			await recovered.AppendAsync(new byte[8], default);
+			await recovered.FinishWritesAsync(default);
+		}
+
 		private static IPartitionRecordStore CreateDiskStore(bool block, int shift = 24, int minEntries = 16) => block
 			? new BlockPartitionStore(StoreSettings(minEntries: minEntries), new() { TargetBlockBytes = 1 << shift, MaxBlockRecords = 128 }, new BlockMaintenanceBudget())
 			: new CompactPartitionStore(StoreSettings(minEntries: minEntries), shift);
@@ -543,10 +652,10 @@ namespace Jupiter.Tests.Unit
 			log.Add((MakeKey(999), new DataStorePartitionValue(large, false)));
 			IPartitionRecordStore disk = CreateDiskStore(block, shift, 16);
 			DictionaryRecordStore reference = new();
-			long expected = await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			long expected = await reference.BulkLoadAsync(EnumerateAsync(log));
 			long lastReadEnd = 0;
 			long readBytes = 0;
-			Assert.AreEqual(expected, await ((IPartitionDiskBuildStore)disk).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default,
+			Assert.AreEqual(expected, await ((IPartitionDiskBuildStore)disk).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default,
 				stream => new ReplayTestStream(stream)
 				{
 					OnRead = (offset, length) =>
@@ -596,7 +705,7 @@ namespace Jupiter.Tests.Unit
 				log.Add((MakeKey(1), new DataStorePartitionValue(Array.Empty<byte>(), true)));
 			}
 			IPartitionRecordStore store = CreateDiskStore(block);
-			Assert.AreEqual(0L, await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			Assert.AreEqual(0L, await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default));
 			Assert.IsTrue(store.IsEmpty);
 			Assert.AreEqual(0L, store.MergeCount);
 			directory.AssertEmpty();
@@ -610,10 +719,10 @@ namespace Jupiter.Tests.Unit
 			using SpoolDirectory directory = new();
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(500, 60);
 			IPartitionRecordStore store = CreateDiskStore(block, 6);
-			await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default,
+			await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default,
 				stream => new ReplayTestStream(stream) { MaxRead = 3 });
 			DictionaryRecordStore reference = new();
-			await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			await reference.BulkLoadAsync(EnumerateAsync(log));
 			AssertSameContents(reference, store, "partial reads");
 			directory.AssertEmpty();
 		}
@@ -643,7 +752,7 @@ namespace Jupiter.Tests.Unit
 			using CancellationTokenSource cancellation = new();
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(500, 60);
 			IPartitionRecordStore store = CreateDiskStore(block, 6);
-			IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries = failure == "replay" ? FaultAfterAsync(log, 200) : ToAsyncEnumerable(log);
+			IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries = failure == "replay" ? FaultAfterAsync(log, 200) : EnumerateAsync(log);
 			Mock<ILogger> logger = new();
 			Exception? caught = null;
 			try
@@ -680,7 +789,7 @@ namespace Jupiter.Tests.Unit
 			Assert.IsTrue(store.IsEmpty);
 			Assert.AreEqual(0L, store.MergeCount);
 			directory.AssertEmpty();
-			Assert.IsTrue(await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default) > 0);
+			Assert.IsTrue(await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default) > 0);
 			directory.AssertEmpty();
 		}
 
@@ -708,12 +817,12 @@ namespace Jupiter.Tests.Unit
 				(MakeKey(1), new DataStorePartitionValue(Array.Empty<byte>(), true)),
 				(MakeKey(1), new DataStorePartitionValue(new byte[11], true)),
 			};
-			await Assert.ThrowsExactlyAsync<IOException>(() => ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			await Assert.ThrowsExactlyAsync<IOException>(() => ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default));
 			Assert.IsTrue(store.IsEmpty);
 			directory.AssertEmpty();
 			log.RemoveRange(1, 2);
-			Assert.AreEqual(11L, await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
-			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(ToAsyncEnumerable(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			Assert.AreEqual(11L, await ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => ((IPartitionDiskBuildStore)store).BulkLoadFromDiskAsync(EnumerateAsync(log), directory.Settings, directory.Root, NullLogger.Instance, default));
 			directory.AssertEmpty();
 		}
 
@@ -921,7 +1030,7 @@ namespace Jupiter.Tests.Unit
 			}
 
 			CompactPartitionStore bulk = new CompactPartitionStore(StoreSettings(minEntries: 16), payloadChunkShift: payloadChunkShift);
-			long bulkBytes = await bulk.BulkLoadAsync(ToAsyncEnumerable(log));
+			long bulkBytes = await bulk.BulkLoadAsync(EnumerateAsync(log));
 
 			// the legacy store is the reference for what the replay means, loaded both ways as well
 			DictionaryRecordStore referencePerEntry = new DictionaryRecordStore();
@@ -931,7 +1040,7 @@ namespace Jupiter.Tests.Unit
 				referencePerEntryBytes += value.IsDeleted() ? referencePerEntry.Remove(key) : referencePerEntry.Upsert(key, value);
 			}
 			DictionaryRecordStore referenceBulk = new DictionaryRecordStore();
-			long referenceBulkBytes = await referenceBulk.BulkLoadAsync(ToAsyncEnumerable(log));
+			long referenceBulkBytes = await referenceBulk.BulkLoadAsync(EnumerateAsync(log));
 
 			// each store against ITS OWN per-entry total first, so a byte-accounting regression names the loader that
 			// caused it, then the two implementations against each other
@@ -955,11 +1064,11 @@ namespace Jupiter.Tests.Unit
 			// empty - so both stores refuse rather than letting a caller lose data.
 			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 8));
 			compact.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
-			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => compact.BulkLoadAsync(EnumerateAsync(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
 
 			DictionaryRecordStore reference = new DictionaryRecordStore();
 			reference.Upsert(MakeKey(0), new DataStorePartitionValue(MakePayload(0), isFinalized: true));
-			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => reference.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
+			await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => reference.BulkLoadAsync(EnumerateAsync(new List<(DataStorePartitionKey, DataStorePartitionValue)>())));
 		}
 
 		[TestMethod]
@@ -979,7 +1088,7 @@ namespace Jupiter.Tests.Unit
 				Assert.AreEqual(0, store.Count, $"{store.GetType().Name} kept records from a failed load");
 
 				// and the retry, which is what actually happens when the next request re-triggers hydration, works
-				long trackedBytes = await store.BulkLoadAsync(ToAsyncEnumerable(log));
+				long trackedBytes = await store.BulkLoadAsync(EnumerateAsync(log));
 				Assert.IsTrue(trackedBytes > 0, $"{store.GetType().Name} loaded nothing on the retry");
 				Assert.IsFalse(store.IsEmpty, $"{store.GetType().Name} was still empty after the retry");
 			}
@@ -1007,7 +1116,7 @@ namespace Jupiter.Tests.Unit
 		public async Task BulkLoadOfAnEmptyLogLeavesAnEmptyStoreAsync()
 		{
 			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 8));
-			long bytes = await compact.BulkLoadAsync(ToAsyncEnumerable(new List<(DataStorePartitionKey, DataStorePartitionValue)>()));
+			long bytes = await compact.BulkLoadAsync(EnumerateAsync(new List<(DataStorePartitionKey, DataStorePartitionValue)>()));
 
 			Assert.AreEqual(0, bytes);
 			Assert.AreEqual(0, compact.Count);
@@ -1029,10 +1138,10 @@ namespace Jupiter.Tests.Unit
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(entryCount: 1500, keySpace: 120);
 
 			CompactPartitionStore compact = new CompactPartitionStore(StoreSettings(minEntries: 16));
-			await compact.BulkLoadAsync(ToAsyncEnumerable(log));
+			await compact.BulkLoadAsync(EnumerateAsync(log));
 
 			DictionaryRecordStore reference = new DictionaryRecordStore();
-			await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			await reference.BulkLoadAsync(EnumerateAsync(log));
 
 			Random rng = new Random(75319);
 			for (int op = 0; op < 2000; op++)
@@ -1087,7 +1196,7 @@ namespace Jupiter.Tests.Unit
 				await Task.CompletedTask;
 			}
 
-			long expectedBytes = await reference.BulkLoadAsync(ToAsyncEnumerable(log));
+			long expectedBytes = await reference.BulkLoadAsync(EnumerateAsync(log));
 			Assert.AreEqual(expectedBytes, await compact.BulkLoadAsync(Once()));
 			AssertSameContents(reference, compact, "packed replay");
 			Assert.AreEqual(1, compact.MergeCount);
@@ -1164,7 +1273,7 @@ namespace Jupiter.Tests.Unit
 			List<(DataStorePartitionKey Key, DataStorePartitionValue Value)> log = BuildSyntheticLog(20000, 30);
 			async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> Failing()
 			{
-				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in ToAsyncEnumerable(log))
+				await foreach ((DataStorePartitionKey key, DataStorePartitionValue value) in EnumerateAsync(log))
 				{
 					yield return (key, value);
 				}
@@ -1186,7 +1295,7 @@ namespace Jupiter.Tests.Unit
 			Assert.AreEqual(0, store.MergeCount);
 			Assert.AreEqual(0L, PrivateField(store, "_reportedBytes"));
 			DictionaryRecordStore reference = new DictionaryRecordStore();
-			Assert.AreEqual(await reference.BulkLoadAsync(ToAsyncEnumerable(log)), await store.BulkLoadAsync(ToAsyncEnumerable(log)));
+			Assert.AreEqual(await reference.BulkLoadAsync(EnumerateAsync(log)), await store.BulkLoadAsync(EnumerateAsync(log)));
 			AssertSameContents(reference, store, "retry after slot reuse");
 			Assert.AreEqual(1, store.MergeCount);
 		}
@@ -1200,7 +1309,7 @@ namespace Jupiter.Tests.Unit
 			{
 				log.Add((MakeKey(i), new DataStorePartitionValue(Array.Empty<byte>(), true)));
 			}
-			Assert.AreEqual(0L, await store.BulkLoadAsync(ToAsyncEnumerable(log)));
+			Assert.AreEqual(0L, await store.BulkLoadAsync(EnumerateAsync(log)));
 			Assert.AreEqual(0, store.MergeCount);
 			Assert.IsTrue(store.IsEmpty);
 			async IAsyncEnumerable<(DataStorePartitionKey, DataStorePartitionValue)> EndingNormally()
@@ -1307,7 +1416,7 @@ namespace Jupiter.Tests.Unit
 			return log;
 		}
 
-		private static async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> ToAsyncEnumerable(IEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
+		private static async IAsyncEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> EnumerateAsync(IEnumerable<(DataStorePartitionKey Key, DataStorePartitionValue Value)> entries)
 		{
 			foreach ((DataStorePartitionKey Key, DataStorePartitionValue Value) entry in entries)
 			{
