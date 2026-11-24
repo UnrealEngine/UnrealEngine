@@ -162,6 +162,11 @@ export class Perforce {
 		return {change: entry.change as number, description: entry.desc as string}
 	}
 
+	// Integration records of a depot file, read with no client
+	integrated(depotPath: string): Promise<{change: string, how: string, fromFile: string, startFromRev: string, endFromRev: string}[]> {
+		return this.execAndParse(['integrated', depotPath]) as Promise<any[]>
+	}
+
 	// Depot paths of the files shelved in a changelist
 	async shelvedFiles(cl: number) {
 		const described = await this.exec(['-ztag', 'describe', '-S', '-s', cl.toString()])

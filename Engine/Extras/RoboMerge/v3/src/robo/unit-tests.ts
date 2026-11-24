@@ -36,6 +36,7 @@ import { runTests as logRedact_runTests } from './log-redact-tests';
 import { runTests as stompVerify_runTests } from './stomp-verify-tests';
 import { runTests as p4ConnectionPool_runTests } from '../common/p4-connection-pool-tests';
 import { runTests as resolveOwnCl_runTests } from './resolve-own-cl-tests';
+import { runTests as copyBinaries_runTests } from './copy-binaries-tests';
 
 const unitTestsLogger = new ContextualLogger('Unit Tests')
 
@@ -74,7 +75,8 @@ const tests = [
 	autoBranchUpdater_runTests,
 	stompVerify_runTests,
 	p4ConnectionPool_runTests,
-	resolveOwnCl_runTests
+	resolveOwnCl_runTests,
+	copyBinaries_runTests
 ]
 
 async function run() {

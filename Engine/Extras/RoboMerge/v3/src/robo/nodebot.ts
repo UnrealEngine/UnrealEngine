@@ -6,7 +6,7 @@ import { _nextTick, allSettledOrThrow } from '../common/helper';
 import { currentCaller, runAsCoreOp } from '../common/caller';
 import { ContextualLogger, sanitizeError } from '../common/logger';
 import { Mailer, MailParams, Recipients } from '../common/mailer';
-import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
+import { Change, ConflictedResolveNFile, DescribeResult, EdgeServer, ExclusiveFileDetails, p4ErrorMessage, PerforceContext, RoboWorkspace, coercePerforceWorkspace } from '../common/perforce';
 import { IPCControls, NodeBotInterface, QueuedChange, ReconsiderArgs } from './bot-interfaces';
 import { ApprovalOptions, BotConfig, EdgeOptions, NodeOptions } from './branchdefs'
 import { BlockagePauseInfo, BranchStatus, commitErrorOf, computeBlockageOps, FailureKind, OwnerChangeHold, publicQueuedChange } from './status-types';
@@ -3548,6 +3548,14 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	private async _mergeClViaEdges(availableEdges: Map<string, EdgeBot>, info: ChangeInfo, ignoreEdgePauseState: boolean) : Promise<EdgeMergeResults> {
 
 		const mergedChanges = new EdgeMergeResults()
+		// only when an edge will merge the change
+		const merging = info.targets!.some(target => {
+			const edge = availableEdges.get(target.branch.upperName)
+			return !!edge && (!!info.userRequest || info.cl > edge.lastCl)
+		})
+		if (merging && !RoboArgs.disableCopyFastPath) {
+			info.hasBinaries = await this.changeHasBinaries(info.cl)
+		}
 		// allSettled: a failure must not return while sibling targets still hold their edge client locks
 		const mergeResults = await allSettledOrThrow(info.targets!.map(async (target) => this._mergeClViaEdge(target, availableEdges, {...info}, ignoreEdgePauseState, mergedChanges)))
 
@@ -3558,6 +3566,19 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		}
 
 		return mergedChanges
+	}
+
+	// Whether the change submitted any binary under this branch, asked once for all the edges it merges to.
+	// Undefined if p4 can't say. A binary a branchspec edge maps from outside the branch isn't seen: it merges as usual.
+	private async changeHasBinaries(cl: number) {
+		try {
+			const binaries = await this.p4.fstat(null, ['-m', '1', '-F', 'headType=binary*', '-T', 'depotFile', `${this.branch.rootPath}@=${cl}`], {quiet: true})
+			return binaries.length > 0
+		}
+		catch (err) {
+			this.nodeBotLogger.info(sanitizeError(`Could not tell whether CL ${cl} has binaries; its merges look for them: ${p4ErrorMessage(err)}`))
+			return undefined
+		}
 	}
 
 	handleRoboShelveError(failure: Failure, toShelve: PendingChange) {

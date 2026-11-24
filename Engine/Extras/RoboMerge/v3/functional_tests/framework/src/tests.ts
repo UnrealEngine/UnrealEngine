@@ -106,6 +106,8 @@ import { TestTemporaryGate } from './tests/test-temporary-gate'
 import { TestTemporaryGatePrecedence } from './tests/test-temporary-gate-precedence'
 import { TestTerminal } from './tests/test-terminal'
 import { UnreachableSkip } from './tests/unreachable-skip'
+import { CopyBinariesApproval, CopyBinariesConflictShelf, CopyBinariesConflictStomp, CopyBinariesCredit, CopyBinariesLaterSourceRevision, CopyBinariesMixedChange,
+	CopyBinariesOnlyBinaries, CopyBinariesReverseBranchspec } from './tests/copy-binaries'
 
 
 const P4_USERS: [string, string][] = [
@@ -136,7 +138,7 @@ function addTest(settings: BranchMapSettings, test: FunctionalTest) {
 // POOL_SIZE must be >= the total test count. run-tests.sh, docker-build.sh and
 // docker-build-horde.sh derive BOTNAME (ft1..ftN) by grepping this constant, so this line is
 // the single source of truth for the bot count -- bump it here and the launch scripts follow.
-const POOL_SIZE = 190
+const POOL_SIZE = 200
 
 async function 	addToRoboMerge(p4: Perforce, tests: FunctionalTest[], targetTests: FunctionalTest[]) {
 	const rootClient = await getRootDataClient(p4, 'RoboMergeData_BranchMaps')
@@ -421,7 +423,15 @@ async function go() {
 		new ScheduledShelfLockedFile(p4),
 		new ScheduledShelfLockedFileAutoUnlock(p4),
 		new ScheduledShelfGone(p4),
-		new ScheduledShelfSplitMove(p4)
+		new ScheduledShelfSplitMove(p4),
+		new CopyBinariesMixedChange(p4),
+		new CopyBinariesConflictStomp(p4),
+		new CopyBinariesOnlyBinaries(p4),
+		new CopyBinariesConflictShelf(p4),
+		new CopyBinariesCredit(p4),
+		new CopyBinariesApproval(p4),
+		new CopyBinariesLaterSourceRevision(p4),
+		new CopyBinariesReverseBranchspec(p4)
 	]
 
 	const TARGET_TEST_DEFS: [string[], string | null][] = [

@@ -155,4 +155,8 @@ export class RoboArgs {
 	static get disableIntegrationCollisionSwallow() {
 		return !!this.effective('disableIntegrationCollisionSwallow', this._args.disableIntegrationCollisionSwallow)
 	}
+
+	static get disableCopyFastPath() {
+		return !!this.effective('disableCopyFastPath', this._args.disableCopyFastPath)
+	}
 }

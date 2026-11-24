@@ -307,6 +307,16 @@ export class P4PathError extends Error {
 	}
 }
 
+// p4's own message from a failed command, without the command and its file list
+export function p4ErrorMessage(thrown: unknown) {
+	const err = isExecP4Error(thrown) ? thrown[0] : thrown
+	if (err instanceof P4PathError) {
+		return err.p4Error.trim()
+	}
+	const stderr = (err instanceof Error ? err.message : String(err)).match(/STDERR:\n([^]*?)(?:\nSTDOUT:|\nSTDIN:|$)/)
+	return stderr ? stderr[1].trim() : 'p4 gave no message'
+}
+
 // An unshelve refused because files are exclusively opened elsewhere: p4's line for each
 export class ExclusiveFilesError extends Error {
 	constructor(message: string, readonly lines: string[]) {
@@ -1698,6 +1708,24 @@ export class PerforceContext {
 
 		// everything looks good
 		return ["integrated", <Change[]>changes];
+	}
+
+	// copy -v takes many target files only in the stream and branchspec forms
+	static canCopy(source: IntegrationSource, target: IntegrationTarget) {
+		return !!source.branchspec || (source.depot === target.depot && !!source.stream && !!target.stream)
+	}
+
+	// Opens each target file with copy -v from the source as of the change, into the default changelist.
+	// -F: a stream copies against its flow only by force. A file p4 won't copy is left out of the records.
+	async copyVirtual(roboWorkspace: RoboWorkspace, source: IntegrationSource, target: IntegrationTarget, files: string[]) {
+		const form = source.branchspec
+			? ['-b', source.branchspec.name, ...(source.branchspec.reverse ? ['-r'] : [])]
+			: ['-S', source.stream!, '-P', target.stream!]
+		const records: any[] = []
+		for (const chunk of chunkByArgLength(files.map(file => `${file}@${source.changelist}`))) {
+			records.push(...await this.execAndParse(roboWorkspace, ['copy', '-v', '-F', ...form, ...chunk], { numRetries: 0, quiet: !PerforceContext.devMode }, { skipWarnings: true }))
+		}
+		return records
 	}
 
 	async resolveHelper(workspace: Workspace | null, flag: string, changelist: number, edgeServerAddress?: string): Promise<any> {

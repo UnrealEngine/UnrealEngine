@@ -259,6 +259,9 @@ export interface ChangeInfo extends TargetInfo {
 
 	isBackout?: boolean
 	backoutSourceCl?: number
+
+	// Whether the change submitted any binary: false lets an edge skip looking for binaries to copy
+	hasBinaries?: boolean
 }
 
 export interface PendingChange {

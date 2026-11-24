@@ -170,6 +170,11 @@ export const TWEAKABLES: Tweakable[] = [
 		'By default RoboMerge swallows "already integrated in pending changelist" collisions (reclaims the stranded changelist and retries, logging each to the collision audit below). Turn ON to revert to the old behavior: raise an Integration error block instead.',
 		'ROBO_DISABLE_INTEGRATION_COLLISION_SWALLOW'),
 	boolTweakable(
+		'disableCopyFastPath',
+		'Disable binary copy fast path',
+		'By default RoboMerge opens a binary with copy -v when the digests show it merges cleanly, so its content is never sent to RoboMerge\'s workspace. Turn ON to integrate and resolve every file as before.',
+		'ROBO_DISABLE_COPY_FAST_PATH'),
+	boolTweakable(
 		'autoUnlockExclusiveCheckouts',
 		'Auto-unlock exclusive checkouts',
 		'Default for bots, nodes and edges that don\'t set autoUnlockExclusiveCheckouts in the branchmap. When on, a merge blocked by exclusive checkouts posts its blockage as usual, then RoboMerge reverts the locking files and retries the merge straight away.',

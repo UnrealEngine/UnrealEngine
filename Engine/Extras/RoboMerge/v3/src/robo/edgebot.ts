@@ -4,7 +4,7 @@ import * as p4util from '../common/p4util';
 import { allSettledOrThrow } from '../common/helper';
 
 import { ContextualLogger, sanitizeError } from "../common/logger";
-import { Change, coercePerforceWorkspace, ConflictedResolveNFile, DescribeResult, EdgeServer, EditChangeOpts, ExclusiveFileDetails, ExclusiveFilesError, EXCLUSIVE_CHECKOUT_REGEX, ResolveResult } from "../common/perforce";
+import { Change, coercePerforceWorkspace, ConflictedResolveNFile, DescribeResult, EdgeServer, EditChangeOpts, ExclusiveFileDetails, ExclusiveFilesError, EXCLUSIVE_CHECKOUT_REGEX, p4ErrorMessage, ResolveResult } from "../common/perforce";
 import { getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, PerforceContext } from "../common/perforce";
 import { VersionReader } from "../common/version";
 import { applyBackoutStompRestore, BackoutRestoreParams } from "./backout-restore";
@@ -29,6 +29,7 @@ import { checkShelfDescription, checkShelfPending, checkUnshelvedShelf, listPath
 import { rememberOwnWorkspace } from "./own-workspaces";
 import { ScheduledShelf, ScheduledShelfOutcome, ScheduledShelves, scheduledShelfLines } from "./scheduled-shelves";
 import { resolveOwnCl } from "./resolve-own-cl";
+import { cleanBinaryMerges, copiedAsPlanned, copyCandidates, CopyRecord, DigestRecord, digestPaths, PreviewRecord } from "./copy-binaries";
 
 const FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS = 5 * 60
 const JIRA_REGEX = /^\s*#jira\s+(.*)/i
@@ -977,7 +978,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 			this.currentIntegrationStartTimestamp = Date.now()
 			await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
-			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {edgeServerAddress, virtual: doVirtualMerge, nullMerge: target.mergeMode === 'null'})
+			const [mode, results] = await this.integrateCopyingBinaries(info, target, source, integTarget, doVirtualMerge, edgeServerAddress)
 			if (mode === 'integrated') {
 				// exactly what the integrate opened: change -i refuses a file that isn't open
 				const opened = new Set((results as {depotFile?: string}[]).map(r => r.depotFile).filter((f): f is string => !!f))
@@ -1083,6 +1084,79 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// the locks are gone, so merge for real this tick; a second lock blocks as usual
 		return await this.integrate(info, target, true)
+	}
+
+	// Integrates the change into the default changelist, first opening with copy -v the binaries whose digests
+	// show they merge cleanly (see copy-binaries.ts). The rest then integrates as usual: p4 counts the pending
+	// copies as integrated and leaves those files alone. Returns what p4.integrate() would, with the copied files among the results.
+	private async integrateCopyingBinaries(info: ChangeInfo, target: MergeAction, source: IntegrationSource, integTarget: IntegrationTarget,
+		virtual: boolean, edgeServerAddress?: string): Promise<[string, any[]]> {
+		const integrate = async (): Promise<[string, any[]]> => {
+			const [mode, results] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {edgeServerAddress, virtual, nullMerge: target.mergeMode === 'null'})
+			return [mode, results as any[]]
+		}
+		if (!virtual || info.hasBinaries === false || target.mergeMode === 'null' || edgeServerAddress || RoboArgs.disableCopyFastPath
+			|| this.options.integrationMethod === IntegrationMethod.SKIP_IF_UNCHANGED || !PerforceContext.canCopy(source, integTarget)) {
+			return integrate()
+		}
+
+		let previewMode: string, preview: any[]
+		try {
+			[previewMode, preview] = await this.p4.integrate(info.targetWorkspace, source, integTarget, {virtual: true, preview: true})
+		}
+		catch (err) {
+			this.edgeBotLogger.info(sanitizeError(`integrate -n of CL ${info.cl} to ${this.targetBranch.name} failed, integrating without copying: ${p4ErrorMessage(err)}`))
+			return integrate()
+		}
+		if (previewMode === 'already_integrated' || previewMode === 'no_files' || previewMode === 'integration_already_in_progress') {
+			return [previewMode, []]
+		}
+		const previewed = previewMode === 'integrated' ? preview as unknown as PreviewRecord[] : []
+		const candidates = copyCandidates(previewed)
+		if (candidates.length === 0) {
+			return integrate()
+		}
+
+		let digests: DigestRecord[]
+		try {
+			digests = await this.p4.fstat(info.targetWorkspace, digestPaths(candidates), {includeDigest: true, skipMissing: true, quiet: true})
+		}
+		catch (err) {
+			this.edgeBotLogger.info(sanitizeError(`fstat of ${candidates.length} files for CL ${info.cl} to ${this.targetBranch.name} failed, integrating them instead: ${p4ErrorMessage(err)}`))
+			return integrate()
+		}
+		const planned = cleanBinaryMerges(candidates, digests)
+		if (planned.length === 0) {
+			return integrate()
+		}
+
+		let copied: CopyRecord[] | null = null
+		try {
+			copied = await this.p4.copyVirtual(info.targetWorkspace, source, integTarget, planned.map(rec => rec.depotFile))
+		}
+		catch (err) {
+			this.edgeBotLogger.info(sanitizeError(`copy -v of ${planned.length} binaries for CL ${info.cl} to ${this.targetBranch.name} failed, integrating them instead: ${p4ErrorMessage(err)}`))
+		}
+		if (!copied || !copiedAsPlanned(planned, copied)) {
+			if (copied) {
+				this.edgeBotLogger.info(sanitizeError(`copy -v of ${planned.length} binaries for CL ${info.cl} to ${this.targetBranch.name} did not open them as planned, integrating them instead`))
+			}
+			await this.p4.revertDefault(info.targetWorkspace)
+			return integrate()
+		}
+
+		if (planned.length === previewed.length) {
+			return ['integrated', copied]
+		}
+		const [mode, results] = await integrate()
+		if (mode === 'integrated') {
+			return [mode, [...copied, ...results]]
+		}
+		if (mode === 'already_integrated' || mode === 'no_files') {
+			return ['integrated', copied]
+		}
+		// a failure: the caller reverts the default changelist, copies and all
+		return [mode, results]
 	}
 
 	// The first of edge, node and bot that sets it, otherwise undefined

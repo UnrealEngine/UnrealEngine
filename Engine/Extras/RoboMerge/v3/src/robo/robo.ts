@@ -253,6 +253,13 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		dflt: false
 	},
 
+	disableCopyFastPath: {
+		match: /^(-disableCopyFastPath)$/,
+		parse: str => str === "false" ? false : true,
+		env: 'ROBO_DISABLE_COPY_FAST_PATH',
+		dflt: false
+	},
+
 	autoUnlockExclusiveCheckouts: {
 		match: /^(-autoUnlockExclusiveCheckouts)$/,
 		parse: str => str === "false" ? false : true,
