@@ -405,7 +405,8 @@ namespace FacialRigMapping
 		{
 			Keys.Emplace(Key.In, Key.Out);
 		}
-		Keys.Sort([](const TPair<double, double>& Key1, const TPair<double, double>& Key2) { return Key1.Key < Key2.Key; });
+		// Stable, as in the definition: the order of keys sharing an input value decides each side of a step.
+		Keys.StableSort([](const TPair<double, double>& Key1, const TPair<double, double>& Key2) { return Key1.Key < Key2.Key; });
 
 		bInitialized = LinkedInput.IsValid();
 	}

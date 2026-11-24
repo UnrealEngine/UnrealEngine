@@ -942,6 +942,10 @@ bool FRigMapperGraphPatchNumericSafetyTest::RunTest(const FString& InParameters)
 	Invalid.Add(Duplicate);
 	Duplicate.SdkKeys[1].Out = 0.3;
 	Invalid.Add(Duplicate);
+	// One key cannot interpolate: SetSdkKeys and definition validation both refuse it.
+	FRigMapperGraphPatch OneKey = Parameters.Patches[2];
+	OneKey.SdkKeys.SetNum(1);
+	Invalid.Add(OneKey);
 
 	// Definition-only structural payloads must validate by the feature type actually being edited.
 	TArray<FRigMapperGraphPatch> InvalidDefinitionPayloads;
@@ -1031,7 +1035,7 @@ bool FRigMapperGraphPatchNumericSafetyTest::RunTest(const FString& InParameters)
 		TestTrue(TEXT("Nonmonotonic SDK outputs are valid authoring"),
 			FRigMapperGraphPatchService::ApplyPatch(Definition, NonMonotonic).bSucceeded);
 		NonMonotonic.SdkKeys.Reset();
-		TestTrue(TEXT("Empty SDK keys remain valid incomplete authoring"),
+		TestFalse(TEXT("Setting no SDK keys is refused, as SetSdkKeys refuses it"),
 			FRigMapperGraphPatchService::ApplyPatch(Definition, NonMonotonic).bSucceeded);
 	}
 	return true;

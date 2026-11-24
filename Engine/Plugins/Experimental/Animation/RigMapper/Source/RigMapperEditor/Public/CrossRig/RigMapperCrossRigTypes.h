@@ -426,7 +426,8 @@ struct FRigMapperGraphPatch
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	FRigMapperFeatureRange Range;
 
-	// SDK key table. Read by AddNode, RetuneNode and SetSdkKeys.
+	// SDK key table. Read by AddNode, RetuneNode and SetSdkKeys. SetSdkKeys needs at least two keys; AddNode and
+	// RetuneNode accept none (keys set later) or at least two.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper|Cross Rig")
 	TArray<FRigMapperSdkKey> SdkKeys;
 
