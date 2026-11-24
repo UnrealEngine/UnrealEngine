@@ -104,6 +104,7 @@ namespace Metasound
 			explicit FCatBreakOperatorData(const FName& InToTypeName, const Audio::EChannelTranscodeMethod InMethod, const Audio::EChannelMapMonoUpmixMethod InMixMethod)
 				: ToTypeName(InToTypeName)
 				, TranscodeMethod(InMethod)
+				, MixMethod(InMixMethod)
 			{}
 			const FName& GetToType() const
 			{

@@ -158,24 +158,7 @@ namespace Metasound
 			{
 				PrevGains.Add(*Gain);
 			}
-			for  (FChannelAgnosticTypeReadRef& Input : Inputs)
-			{
-				Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder =
-					Audio::FTranscoderResolver::Resolve(
-						Input->GetType(),
-				{
-							.ToType = Outputs->GetType(),
-							.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
-							.MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower
-						});
-
-				// Not every pair of formats has a transcoder (composite has none at all). Execute
-				// skips the ones that don't, rather than calling an unbound TFunction.
-				UE_CLOGF(!Transcoder, LogMetaSound, Warning, "No transcoder from %ls to %ls; that input will not be mixed.",
-					*Input->GetType().GetName().ToString(), *Outputs->GetType().GetName().ToString());
-
-				Transcoders.Emplace(MoveTemp(Transcoder));
-			}
+			UpdateTranscoders();
 		}
 		virtual ~FCatMixerOperator() override = default;
 
@@ -240,6 +223,9 @@ namespace Metasound
 				InOutVertexData.BindReadVertex(MakeCatInputVertexName(i), Inputs[i]);
 				InOutVertexData.BindReadVertex(MakeGainInputVertexName(i), Gains[i]);
 			}
+
+			// The output format was chosen at build and stays, so only the inputs decide the transcoders.
+			UpdateTranscoders();
 		}
 
 		virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
@@ -256,6 +242,35 @@ namespace Metasound
 			for (int32 i = 0; i < Inputs.Num(); i++)
 			{
 				PrevGains[i] = 0.f;
+			}
+		}
+
+		// A transcoder is built for one input format, so an input rebound to another format needs a new one.
+		void UpdateTranscoders()
+		{
+			Transcoders.SetNum(Inputs.Num());
+			TranscoderInputFormats.SetNum(Inputs.Num());
+			for (int32 i = 0; i < Inputs.Num(); ++i)
+			{
+				const FName InputFormat = Inputs[i]->GetType().GetName();
+				if (TranscoderInputFormats[i] == InputFormat)
+				{
+					continue;
+				}
+				TranscoderInputFormats[i] = InputFormat;
+
+				Transcoders[i] = Audio::FTranscoderResolver::Resolve(
+					Inputs[i]->GetType(),
+					{
+						.ToType = Outputs->GetType(),
+						.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
+						.MixMethod = Audio::EChannelMapMonoUpmixMethod::EqualPower
+					});
+
+				// Not every pair of formats has a transcoder (nothing converts to composite yet). Execute
+				// skips the ones that don't, rather than calling an unbound TFunction.
+				UE_CLOGF(!Transcoders[i], LogMetaSound, Warning, "No transcoder from %ls to %ls; that input will not be mixed.",
+					*InputFormat.ToString(), *Outputs->GetType().GetName().ToString());
 			}
 		}
 
@@ -290,6 +305,8 @@ namespace Metasound
 			{
 				if (!Transcoders[i])
 				{
+					// Kept current, so an input that becomes mixable again doesn't fade in from a stale gain.
+					PrevGains[i] = *Gains[i];
 					continue;
 				}
 
@@ -321,6 +338,7 @@ namespace Metasound
 		FChannelAgnosticTypeWriteRef Outputs;
 		FOperatorSettings Settings;
 		TArray<Audio::ChannelAgnosticTranscoder::FTranscoder> Transcoders;
+		TArray<FName> TranscoderInputFormats;
 		FChannelAgnosticTypeWriteRef TranscodeScratch;
 
 		static FNodeClassMetadata CreateNodeClassMetadata(const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface)

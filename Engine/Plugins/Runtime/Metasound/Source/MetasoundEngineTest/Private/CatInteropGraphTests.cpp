@@ -4,6 +4,10 @@
 #include "DSP/AudioBufferLifetime.h"
 #include "DSP/FloatArrayMath.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
+#include "MetasoundEnvironment.h"
+#include "MetasoundVertexData.h"
+#include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "MetasoundFrontendNodeClassRegistry.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundGenerator.h"
@@ -21,6 +25,7 @@ namespace Metasound::Test::CatInterop
 		const FNodeClassName SineAudio { StandardNodes::Namespace, TEXT("Sine"), StandardNodes::AudioVariant };
 		const FNodeClassName CatMake { TEXT("Experimental"), TEXT("CatMakeOperator"), NAME_None };
 		const FNodeClassName CatBreak { TEXT("Experimental"), TEXT("CatBreakOperator"), NAME_None };
+		const FNodeClassName CatMixer { TEXT("CatAudioMixer"), TEXT("CAT Mixer Node"), NAME_None };
 
 		// Mono's single channel is front centre, so that is what both nodes call its pin.
 		const FName MonoFormat = TEXT("Cat:Mono1Dot0");
@@ -90,6 +95,112 @@ namespace Metasound::Test::CatInterop
 			}
 			return Generator;
 		}
+
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		// A node's operator, built with every CAT input stereo and every float input at 1, as a static graph would build it.
+		// RebindCatInputs then swaps the CAT inputs for mono values and binds the way a dynamic graph does after an edge change.
+		struct FReboundCatOperator
+		{
+			FReboundCatOperator()
+				: Table(32, BlockSize, TEXT("CatRebindTest"))
+				, Settings(SampleRate, static_cast<float>(SampleRate) / BlockSize)
+			{
+				Settings.SetAudioBufferTable(&Table);
+
+				// A stereo source, which is what the Mixer's default Source format choice reads.
+				Environment.SetValue<FName>(Frontend::SourceInterface::Environment::SourceFormatName, TEXT("Cat:Stereo2Dot0"));
+			}
+
+			bool Build(FAutomationTestBase& InTest, const Frontend::FNodeHandle& InNode)
+			{
+				using namespace Frontend;
+
+				FInputVertexInterface Inputs;
+				for (const FConstInputHandle& Input : InNode->GetConstInputs())
+				{
+					Inputs.Add(FInputDataVertex(Input->GetName(), Input->GetDataType(), FDataVertexMetadata{}));
+				}
+				FOutputVertexInterface Outputs;
+				for (const FConstOutputHandle& Output : InNode->GetConstOutputs())
+				{
+					Outputs.Add(FOutputDataVertex(Output->GetName(), Output->GetDataType(), FDataVertexMetadata{}, EVertexAccessType::Reference));
+				}
+				Interface = FVertexInterface(MoveTemp(Inputs), MoveTemp(Outputs));
+
+				const TConstStructView<FMetaSoundFrontendNodeConfiguration> Config = InNode->GetNodeConfiguration();
+				Node = INodeClassRegistry::Get()->CreateNode(FNodeClassRegistryKey { InNode->GetClassMetadata() },
+					FNodeData { TEXT("RebindTest"), FGuid::NewGuid(), Interface, Config.IsValid() ? Config.Get().GetOperatorData() : nullptr });
+				if (!Node.IsValid())
+				{
+					InTest.AddError(TEXT("Could not create the node."));
+					return false;
+				}
+
+				FInputVertexInterfaceData InputData(Interface.GetInputInterface());
+				BindInputs(InputData, TEXT("Cat:Stereo2Dot0"));
+
+				FBuildResults Results;
+				Operator = Node->GetDefaultOperatorFactory()->CreateOperator(FBuildOperatorParams(*Node, Settings, InputData, Environment), Results);
+				if (!Operator.IsValid() || !Operator->GetExecuteFunction())
+				{
+					InTest.AddError(TEXT("Could not create an executable operator."));
+					return false;
+				}
+				return true;
+			}
+
+			void RebindCatInputs()
+			{
+				FInputVertexInterfaceData InputData(Interface.GetInputInterface());
+				BindInputs(InputData, TEXT("Cat:Mono1Dot0"));
+				Operator->BindInputs(InputData);
+
+				OutputData = MakeUnique<FOutputVertexInterfaceData>(Interface.GetOutputInterface());
+				Operator->BindOutputs(*OutputData);
+			}
+
+			void Execute()
+			{
+				for (const FChannelAgnosticTypeWriteRef& Cat : CatInputs)
+				{
+					const TArrayView<float> Channel = Cat->GetOrCreateChannel(0);
+					for (float& Sample : Channel)
+					{
+						Sample = 1.0f;
+					}
+				}
+				Operator->GetExecuteFunction()(Operator.Get());
+			}
+
+			Audio::FAudioBufferTable Table;
+			FOperatorSettings Settings;
+			FMetasoundEnvironment Environment;
+			FVertexInterface Interface;
+			TUniquePtr<INode> Node;
+			TUniquePtr<IOperator> Operator;
+			TUniquePtr<FOutputVertexInterfaceData> OutputData;
+			TArray<FChannelAgnosticTypeWriteRef> CatInputs;
+
+		private:
+			void BindInputs(FInputVertexInterfaceData& InOutInputData, const FName InCatFormat)
+			{
+				CatInputs.Reset();
+				for (const FInputDataVertex& Vertex : Interface.GetInputInterface())
+				{
+					if (Vertex.DataTypeName == GetMetasoundDataTypeName<float>())
+					{
+						InOutInputData.SetVertex(Vertex.VertexName, FAnyDataReference(TDataReadReference<float>::CreateNew(1.0f)));
+					}
+					else if (IsCastable(Vertex.DataTypeName, GetMetasoundDataTypeName<FChannelAgnosticType>()))
+					{
+						FChannelAgnosticTypeWriteRef Cat = FChannelAgnosticTypeWriteRef::CreateNew(Settings, InCatFormat);
+						InOutInputData.SetVertex(Vertex.VertexName, FAnyDataReference(FChannelAgnosticTypeReadRef(Cat)));
+						CatInputs.Add(MoveTemp(Cat));
+					}
+				}
+			}
+		};
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		float RenderPeak(FMetasoundGenerator& InGenerator)
 		{
@@ -167,6 +278,36 @@ namespace Metasound::Test::CatInterop
 
 		return true;
 	}
+
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+		FCatInteropMixerRebindTest,
+		"Audio.Metasound.CatInterop.MixerRebindsToAnotherFormat",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+	bool FCatInteropMixerRebindTest::RunTest(const FString&)
+	{
+		FNodeTestGraphBuilder Builder;
+		const Frontend::FNodeHandle Mixer = Builder.AddNode(Private::CatMixer, 1);
+		UTEST_TRUE("Added a Mixer", Mixer->IsValid());
+
+		Private::FReboundCatOperator Rebound;
+		UTEST_TRUE("Built the Mixer's operator, stereo from its stereo input", Rebound.Build(*this, Mixer));
+		Rebound.RebindCatInputs();
+		Rebound.Execute();
+
+		const FAnyDataReference* OutRef = Rebound.OutputData->FindDataReference(Mixer->GetConstOutputs()[0]->GetName());
+		UTEST_NOT_NULL("The Mixer's output is bound", OutRef);
+		const FChannelAgnosticTypeReadRef Out = OutRef->GetDataReadReference<FChannelAgnosticType>();
+		UTEST_EQUAL("The output stays stereo", Out->NumChannels(), 2);
+
+		// A mono source upmixes into both sides equally; the stale stereo transcoder would feed FL alone.
+		const TArrayView<const float> Left = Out->GetChannel(0);
+		const TArrayView<const float> Right = Out->GetChannel(1);
+		UTEST_TRUE("Both sides carry the mono input", !Left.IsEmpty() && !Right.IsEmpty() && Left.Last() > 0.0f && Right.Last() > 0.0f);
+		UTEST_TRUE("Equally", FMath::IsNearlyEqual(Left.Last(), Right.Last()));
+		return true;
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 		FCatInteropNoCatUnusedTableTest,
