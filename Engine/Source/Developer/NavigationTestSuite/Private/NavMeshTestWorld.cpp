@@ -5,6 +5,9 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
+#include "Detour/DetourNavMesh.h"
+#include "Engine/Level.h"
+#include "GameFramework/Actor.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavigationData.h"
 #include "Components/BoxComponent.h"
@@ -17,6 +20,7 @@
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
 #include "Editor.h"
+#include "Misc/Crc.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
@@ -324,34 +328,84 @@ namespace Private
 			&& NavMesh->GetWorld() == World
 			&& NavMesh->GetNumActiveTiles() > 0;
 	}
-} // namespace Private
 
-const FNavMeshTestEnvironment* GetSharedNavMeshTestEnvironment(FAutomationTestBase& Test)
-{
-	Private::FSharedNavMeshTestState& State = Private::GetSharedNavMeshTestState();
-	if (Private::IsSharedNavMeshTestStateUsable(State))
+	// Returns the shared environment, building it when it is missing or stale, or null after reporting an error on Test.
+	const FNavMeshTestEnvironment* GetSharedNavMeshTestEnvironment(FAutomationTestBase& Test)
 	{
+		FSharedNavMeshTestState& State = GetSharedNavMeshTestState();
+		if (IsSharedNavMeshTestStateUsable(State))
+		{
+			return State.Environment.Get();
+		}
+
+		// Restore the config of the stale environment before the new one saves the values it overrides.
+		ResetSharedNavMeshTestEnvironment();
+
+		TUniquePtr<FNavMeshTestEnvironment> Environment = MakeUnique<FNavMeshTestEnvironment>();
+		if (!Environment->Setup(Test))
+		{
+			return nullptr;
+		}
+
+		State.World = Environment->World;
+		State.NavSys = Environment->NavSys;
+		State.NavMesh = Environment->NavMesh;
+		State.Environment = MoveTemp(Environment);
+		FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
+		State.TestStartHandle = Framework.OnTestStartEvent.AddStatic(&HandleTestStart);
+		State.AfterAllTestsHandle = Framework.OnAfterAllTestsEvent.AddStatic(&ResetSharedNavMeshTestEnvironment);
 		return State.Environment.Get();
 	}
 
-	// Restore the config of the stale environment before the new one saves the values it overrides.
-	ResetSharedNavMeshTestEnvironment();
-
-	TUniquePtr<FNavMeshTestEnvironment> Environment = MakeUnique<FNavMeshTestEnvironment>();
-	if (!Environment->Setup(Test))
+	FSharedNavMeshTestSnapshot TakeSharedNavMeshTestSnapshot(const FNavMeshTestEnvironment& Environment)
 	{
-		return nullptr;
-	}
+		FSharedNavMeshTestSnapshot Snapshot;
 
-	State.World = Environment->World;
-	State.NavSys = Environment->NavSys;
-	State.NavMesh = Environment->NavMesh;
-	State.Environment = MoveTemp(Environment);
-	FAutomationTestFramework& Framework = FAutomationTestFramework::Get();
-	State.TestStartHandle = Framework.OnTestStartEvent.AddStatic(&Private::HandleTestStart);
-	State.AfterAllTestsHandle = Framework.OnAfterAllTestsEvent.AddStatic(&ResetSharedNavMeshTestEnvironment);
-	return State.Environment.Get();
-}
+		for (const AActor* Actor : Environment.World->PersistentLevel->Actors)
+		{
+			if (IsValid(Actor))
+			{
+				++Snapshot.ActorCount;
+			}
+		}
+
+		if (const dtNavMesh* DetourMesh = Environment.NavMesh->GetRecastMesh())
+		{
+			const int32 MaxTiles = DetourMesh->getMaxTiles();
+			Snapshot.TileSalts.Reserve(MaxTiles);
+			Snapshot.TileGeometryCrcs.Reserve(MaxTiles);
+			for (int32 TileIndex = 0; TileIndex < MaxTiles; ++TileIndex)
+			{
+				const dtMeshTile* Tile = DetourMesh->getTile(TileIndex);
+				const bool bHasData = Tile && Tile->header;
+				Snapshot.TileSalts.Add(bHasData ? Tile->salt : 0u);
+				uint32 GeometryCrc = 0;
+				if (bHasData)
+				{
+					const dtMeshHeader& Header = *Tile->header;
+					GeometryCrc = FCrc::MemCrc32(Tile->polys, Header.polyCount * static_cast<int32>(sizeof(dtPoly)));
+					GeometryCrc = FCrc::MemCrc32(Tile->verts, Header.vertCount * static_cast<int32>(sizeof(dtTileVert)), GeometryCrc);
+					GeometryCrc = FCrc::MemCrc32(Tile->detailVerts, Header.detailVertCount * static_cast<int32>(sizeof(dtTileVert)), GeometryCrc);
+				}
+				Snapshot.TileGeometryCrcs.Add(GeometryCrc);
+			}
+		}
+
+		Snapshot.DirtyAreas = Environment.NavSys->GetDefaultDirtyAreasController().DirtyAreas;
+		Snapshot.bIsBuildInProgress = Environment.NavSys->IsNavigationBuildInProgress();
+
+		Snapshot.ConfigValues.Reserve(Environment.SavedConfigValues.Num());
+		for (const FNavMeshTestEnvironment::FSavedConfigEntry& Entry : Environment.SavedConfigValues)
+		{
+			// GetArray also reads keys with several values, such as SupportedAgents.
+			TArray<FString> Values;
+			GConfig->GetArray(*Entry.Section, *Entry.Key, Values, GEngineIni);
+			Snapshot.ConfigValues.Add(FString::Join(Values, TEXT("\n")));
+		}
+
+		return Snapshot;
+	}
+} // namespace Private
 
 void ResetSharedNavMeshTestEnvironment()
 {
@@ -371,6 +425,61 @@ void ResetSharedNavMeshTestEnvironment()
 	State.World.Reset();
 	State.NavSys.Reset();
 	State.NavMesh.Reset();
+}
+
+FSharedNavMeshTestEnvironmentScope::FSharedNavMeshTestEnvironmentScope(FAutomationTestBase& InTest)
+	: Test(InTest)
+	, Environment(Private::GetSharedNavMeshTestEnvironment(InTest))
+{
+	if (Environment)
+	{
+		SnapshotAtStart = Private::TakeSharedNavMeshTestSnapshot(*Environment);
+	}
+}
+
+FSharedNavMeshTestEnvironmentScope::~FSharedNavMeshTestEnvironmentScope()
+{
+	// The environment is gone when the test reset or rebuilt it or replaced the editor world; all are changes too.
+	const Private::FSharedNavMeshTestState& State = Private::GetSharedNavMeshTestState();
+	if (!Environment || State.Environment.Get() != Environment || !Private::IsSharedNavMeshTestStateUsable(State))
+	{
+		if (Environment)
+		{
+			Test.AddError(TEXT("The test replaced the world, navigation system, or navmesh of the shared NavMesh test environment. A test that changes them must set up its own FNavMeshTestEnvironment."));
+			ResetSharedNavMeshTestEnvironment();
+		}
+		return;
+	}
+
+	const Private::FSharedNavMeshTestSnapshot SnapshotAtEnd = Private::TakeSharedNavMeshTestSnapshot(*Environment);
+	TArray<FString> ChangedParts;
+	if (SnapshotAtEnd.ActorCount != SnapshotAtStart.ActorCount)
+	{
+		ChangedParts.Add(FString::Printf(TEXT("actor count %d -> %d"), SnapshotAtStart.ActorCount, SnapshotAtEnd.ActorCount));
+	}
+	if (SnapshotAtEnd.TileSalts != SnapshotAtStart.TileSalts || SnapshotAtEnd.TileGeometryCrcs != SnapshotAtStart.TileGeometryCrcs)
+	{
+		ChangedParts.Add(TEXT("navmesh tiles"));
+	}
+	if (SnapshotAtEnd.DirtyAreas != SnapshotAtStart.DirtyAreas)
+	{
+		ChangedParts.Add(FString::Printf(TEXT("queued dirty areas (%d -> %d)"), SnapshotAtStart.DirtyAreas.Num(), SnapshotAtEnd.DirtyAreas.Num()));
+	}
+	if (SnapshotAtEnd.bIsBuildInProgress != SnapshotAtStart.bIsBuildInProgress)
+	{
+		ChangedParts.Add(TEXT("navmesh build in progress"));
+	}
+	if (SnapshotAtEnd.ConfigValues != SnapshotAtStart.ConfigValues)
+	{
+		ChangedParts.Add(TEXT("navigation config"));
+	}
+
+	if (!ChangedParts.IsEmpty())
+	{
+		Test.AddError(FString::Printf(TEXT("The test changed the shared NavMesh test environment (%s). A test that changes it must set up its own FNavMeshTestEnvironment."),
+			*FString::Join(ChangedParts, TEXT(", "))));
+		ResetSharedNavMeshTestEnvironment();
+	}
 }
 
 } // namespace UE::Navigation::NavMeshTestUtils

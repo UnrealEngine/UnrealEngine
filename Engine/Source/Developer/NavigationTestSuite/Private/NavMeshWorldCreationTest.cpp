@@ -4,11 +4,14 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "NavMesh/RecastNavMeshGenerator.h"
 #include "NavMeshTestWorld.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
-using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
-using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
+namespace UE::Navigation::NavMeshTestUtils
+{
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Exists,
 	"System.Navigation.NavMesh.Setup.TilesExist",
@@ -16,12 +19,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Exists,
 
 bool FNavMeshWorldCreation_Exists::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	TestTrue(TEXT("NavMesh should have tiles"), Environment.NavMesh->GetNumActiveTiles() > 0);
 	TestTrue(TEXT("Origin should be on navmesh"), Environment.IsPointOnNavMesh(Environment.NavMeshOrigin));
@@ -56,12 +59,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Pathfinding,
 
 bool FNavMeshWorldCreation_Pathfinding::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(500.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(500.f, 0.f, 0.f);
@@ -88,12 +91,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_Projection,
 
 bool FNavMeshWorldCreation_Projection::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	FNavLocation ProjectedLoc;
 	const FVector TestPoint(0.f, 0.f, 50.f);
@@ -111,5 +114,40 @@ bool FNavMeshWorldCreation_Projection::RunTest(const FString& Parameters)
 
 	return !HasAnyErrors();
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshWorldCreation_SharedEnvironmentChangeReported,
+	"System.Navigation.NavMesh.Setup.SharedEnvironmentChangeReported",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FNavMeshWorldCreation_SharedEnvironmentChangeReported::RunTest(const FString& Parameters)
+{
+	AddExpectedError(TEXT("changed the shared NavMesh test environment"), EAutomationExpectedErrorFlags::Contains, 1);
+	TWeakObjectPtr<AActor> SpawnedActor;
+	{
+		const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+		if (!SharedEnvironment.Get())
+		{
+			return false;
+		}
+		SpawnedActor = SharedEnvironment.Get()->World->SpawnActor<AActor>();
+		if (!TestTrue(TEXT("Spawned actor"), SpawnedActor.IsValid()))
+		{
+			return false;
+		}
+	}
+
+	// The changed environment was dropped, so the next test gets one without the spawned actor.
+	const FSharedNavMeshTestEnvironmentScope RebuiltEnvironment(*this);
+	if (!TestNotNull(TEXT("Rebuilt shared environment"), RebuiltEnvironment.Get()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Rebuilt environment should not contain the spawned actor"),
+		!SpawnedActor.IsValid() || SpawnedActor->GetWorld() != RebuiltEnvironment.Get()->World);
+
+	return !HasAnyErrors();
+}
+
+} // namespace UE::Navigation::NavMeshTestUtils
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR

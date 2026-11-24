@@ -5,8 +5,8 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
-using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
-using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
+namespace UE::Navigation::NavMeshTestUtils
+{
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_OutsideBounds,
 	"System.Navigation.NavMesh.Projection.OutsideBounds",
@@ -14,12 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_OutsideBounds,
 
 bool FNavMeshProjection_OutsideBounds::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	FNavLocation OutLocation;
 	const FVector FarPoint(1e7f, 1e7f, 1e7f);
@@ -36,12 +36,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_TinyExtent,
 
 bool FNavMeshProjection_TinyExtent::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	FNavLocation OutLocation;
 	const FVector HighPoint = Environment.NavMeshOrigin + FVector(0.f, 0.f, 5000.f);
@@ -58,12 +58,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_MultiplePoints,
 
 bool FNavMeshProjection_MultiplePoints::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	const FVector Extent(100.f, 100.f, 500.f);
 	const FVector Points[] =
@@ -92,12 +92,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshProjection_WithExtent,
 
 bool FNavMeshProjection_WithExtent::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	// Point above the floor - should succeed with large Z extent, fail with tiny
 	const FVector HighPoint = Environment.NavMeshOrigin + FVector(0.f, 0.f, 300.f);
@@ -114,5 +114,7 @@ bool FNavMeshProjection_WithExtent::RunTest(const FString& Parameters)
 
 	return !HasAnyErrors();
 }
+
+} // namespace UE::Navigation::NavMeshTestUtils
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR

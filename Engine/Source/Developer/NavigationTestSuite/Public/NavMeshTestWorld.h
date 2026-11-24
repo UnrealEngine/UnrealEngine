@@ -6,6 +6,7 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
+#include "AI/Navigation/NavigationDirtyArea.h"
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 
@@ -79,13 +80,52 @@ private:
 	TArray<FSavedConfigEntry> SavedConfigValues;
 };
 
-// Returns the environment shared by the read-only NavMesh tests, or null after reporting an error on Test.
+namespace Private
+{
+	// The parts of the shared environment that FSharedNavMeshTestEnvironmentScope compares at the end of a test.
+	struct FSharedNavMeshTestSnapshot
+	{
+		int32 ActorCount = 0;
+		// Detour changes a tile's salt each time the tile is removed or replaced; 0 marks an empty tile slot.
+		TArray<uint32> TileSalts;
+		// Catches polygon and vertex edits, which Detour applies in place without a new salt.
+		TArray<uint32> TileGeometryCrcs;
+		TArray<FNavigationDirtyArea> DirtyAreas;
+		bool bIsBuildInProgress = false;
+		TArray<FString> ConfigValues;
+	};
+} // namespace Private
+
+// Gives a read-only NavMesh test the environment shared by the suite, for the lifetime of the scope.
 // Building a world costs seconds, so it is built on first use and rebuilt only when the editor world, the
 // navigation system, or the navmesh it holds changed since. Tests using it must not change the world, the
 // navmesh, or the navigation config; such a test sets up its own FNavMeshTestEnvironment instead.
+// When the scope ends, it reports an error on the test if the world's actor count, the navmesh tiles, the
+// queued dirty areas or navmesh build, or the config values set by Setup changed, and drops the environment
+// so the next test builds a new one. Changes that leave all of these the same, such as query filter edits,
+// are not detected.
 // The config values set by Setup stay set until a test outside System.Navigation.NavMesh starts or the
 // automation session ends.
-const FNavMeshTestEnvironment* GetSharedNavMeshTestEnvironment(FAutomationTestBase& Test);
+class FSharedNavMeshTestEnvironmentScope
+{
+public:
+	explicit FSharedNavMeshTestEnvironmentScope(FAutomationTestBase& InTest);
+	~FSharedNavMeshTestEnvironmentScope();
+
+	FSharedNavMeshTestEnvironmentScope(const FSharedNavMeshTestEnvironmentScope&) = delete;
+	FSharedNavMeshTestEnvironmentScope& operator=(const FSharedNavMeshTestEnvironmentScope&) = delete;
+
+	// Null after the environment failed to build; the error is already reported on the test.
+	const FNavMeshTestEnvironment* Get() const
+	{
+		return Environment;
+	}
+
+private:
+	FAutomationTestBase& Test;
+	const FNavMeshTestEnvironment* Environment = nullptr;
+	Private::FSharedNavMeshTestSnapshot SnapshotAtStart;
+};
 
 // Destroys the shared environment and restores the config values it set.
 void ResetSharedNavMeshTestEnvironment();

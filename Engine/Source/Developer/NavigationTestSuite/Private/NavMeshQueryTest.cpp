@@ -5,8 +5,8 @@
 
 #if WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
 
-using UE::Navigation::NavMeshTestUtils::FNavMeshTestEnvironment;
-using UE::Navigation::NavMeshTestUtils::GetSharedNavMeshTestEnvironment;
+namespace UE::Navigation::NavMeshTestUtils
+{
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_MoveAlongSurface,
 	"System.Navigation.NavMesh.Query.MoveAlongSurface",
@@ -14,12 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_MoveAlongSurface,
 
 bool FNavMeshQuery_MoveAlongSurface::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	// Project start point to get a valid FNavLocation with NodeRef
 	FNavLocation StartLoc;
@@ -63,12 +63,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_CalcPathLength,
 
 bool FNavMeshQuery_CalcPathLength::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(200.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(200.f, 0.f, 0.f);
@@ -103,12 +103,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNavMeshQuery_CalcPathCost,
 
 bool FNavMeshQuery_CalcPathCost::RunTest(const FString& Parameters)
 {
-	const FNavMeshTestEnvironment* SharedEnvironment = GetSharedNavMeshTestEnvironment(*this);
-	if (!SharedEnvironment)
+	const FSharedNavMeshTestEnvironmentScope SharedEnvironment(*this);
+	if (!SharedEnvironment.Get())
 	{
 		return false;
 	}
-	const FNavMeshTestEnvironment& Environment = *SharedEnvironment;
+	const FNavMeshTestEnvironment& Environment = *SharedEnvironment.Get();
 
 	const FVector PointA = Environment.NavMeshOrigin + FVector(200.f, 0.f, 0.f);
 	const FVector PointB = Environment.NavMeshOrigin - FVector(200.f, 0.f, 0.f);
@@ -129,5 +129,7 @@ bool FNavMeshQuery_CalcPathCost::RunTest(const FString& Parameters)
 
 	return !HasAnyErrors();
 }
+
+} // namespace UE::Navigation::NavMeshTestUtils
 
 #endif // WITH_AUTOMATION_TESTS && WITH_RECAST && WITH_EDITOR
