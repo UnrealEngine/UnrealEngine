@@ -417,6 +417,7 @@ namespace McpHost
 	bool FLineSocket::ReadLine(std::string& OutLine, double TimeoutSeconds, int64 MaxLineBytes)
 	{
 		const double Deadline = FPlatformTime::Seconds() + TimeoutSeconds;
+		bLineTooLong = false;
 		while (true)
 		{
 			// Resume the newline search where the last one stopped: responses can be megabytes long.
@@ -425,6 +426,7 @@ namespace McpHost
 			{
 				if (MaxLineBytes > 0 && static_cast<int64>(NewLine) > MaxLineBytes)
 				{
+					bLineTooLong = true;
 					return false;
 				}
 				size_t LineLength = NewLine;
@@ -440,6 +442,7 @@ namespace McpHost
 			SearchedLength = ReadBuffer.size();
 			if (MaxLineBytes > 0 && static_cast<int64>(ReadBuffer.size()) > MaxLineBytes)
 			{
+				bLineTooLong = true;
 				return false;
 			}
 			// Also checked while data keeps arriving, so a peer that never sends a newline still times out.
