@@ -17,9 +17,13 @@ FCmdLineParameters::FCmdLineParameters()
 {
 }
 
-const TCHAR* FCmdLineParameters::InitializeParameters() const
+const TCHAR* FCmdLineParameters::InitializeParameters(const FString& InLaunchDirectory) const
 {
 	UE_LOGF(LogSubmitTool, Log, "Original command line: %ls", FCommandLine::Get());
+	// Their substring checks run before the launch directory is on the command line.
+	ConfigureCoreLimit();
+	ConfigureTrace();
+	ConfigureRootDir(InLaunchDirectory);
 	// Decided before ConfigurePerforce: the Perforce settings it fills in are not the caller's arguments.
 	FSubmitToolProviderSelection Selection = GetProviderSelection();
 	UE_LOGF(LogSubmitToolDebug, Log, "Source control provider selected: %ls (reason: %ls).",
@@ -29,13 +33,28 @@ const TCHAR* FCmdLineParameters::InitializeParameters() const
 		UE_LOGF(LogSubmitTool, Warning, "%ls is set: Lore support is switched off for this run and Perforce is used.", FSubmitToolProviderSelector::DisableLoreEnvVar);
 	}
 	ConfigurePerforce(Selection.IsLore());
-	ConfigureCoreLimit();
-	ConfigureTrace();
 	InitialSelection = MoveTemp(Selection);
 	InitialSelectionVersion = FCommandLine::GetCommandLineVersion();
 	InitialSelectionCommandLine = FCommandLine::Get();
 	UE_LOGF(LogSubmitTool, Log, "Modified command line: %ls", FCommandLine::Get());
 	return FCommandLine::Get();
+}
+
+void FCmdLineParameters::ConfigureRootDir(const FString& InLaunchDirectory) const
+{
+	// An explicit -root-dir is left as given, even without a value.
+	if (Contains(FSubmitToolCmdLine::RootDir))
+	{
+		return;
+	}
+
+	FString RootDir = InLaunchDirectory;
+	FPaths::NormalizeDirectoryName(RootDir);
+	// A quote cannot be passed through the quoted argument, and $(root) would expand into itself.
+	if (!RootDir.IsEmpty() && !RootDir.Contains(TEXT("\"")) && !RootDir.Contains(TEXT("$(")))
+	{
+		FCommandLine::Append(*WriteToString<256>(" -", FSubmitToolCmdLine::RootDir, " \"", RootDir, "\""));
+	}
 }
 
 void FCmdLineParameters::ConfigureCoreLimit() const

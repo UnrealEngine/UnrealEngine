@@ -142,7 +142,7 @@ class FCmdLineParameters
 {
 public:
 	FCmdLineParameters();
-	const TCHAR* InitializeParameters() const;
+	const TCHAR* InitializeParameters(const FString& InLaunchDirectory = FString()) const;
 	bool ValidateParameters() const;
 	void LogParameters() const;
 
@@ -175,6 +175,7 @@ private:
 	};
 
 	const static FCmdLineParameters Instance;
+	void ConfigureRootDir(const FString& InLaunchDirectory) const;
 	void ConfigureCoreLimit() const;
 	void ConfigurePerforce(bool bInLoreProvider) const;
 	void ConfigureTrace() const;

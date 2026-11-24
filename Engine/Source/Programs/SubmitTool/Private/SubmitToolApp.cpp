@@ -280,13 +280,16 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	FPlatformOutputDevices::SetupOutputDevices();
 	TSharedPtr<FSubmitToolOutputLogHistory> LogHistory = MakeShared<FSubmitToolOutputLogHistory>();
 
+	// Read before the reset: it is the default for -root-dir.
+	const FString LaunchDirectory = FPlatformProcess::GetCurrentWorkingDirectory();
+
 	// need to make sure the cwd is correct before doing anything else
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
 
 	// setup command line
 	FSubmitToolProviderSelector::SetLoreSupportedInBuild(FLoreRuntime::IsCompiledIn());
 	const FCmdLineParameters& CmdLineParameters = FCmdLineParameters::Get();
-	CommandLine = CmdLineParameters.InitializeParameters();
+	CommandLine = CmdLineParameters.InitializeParameters(LaunchDirectory);
 
 	// start up the main loop
 	GEngineLoop.PreInit(CommandLine);
