@@ -1167,11 +1167,12 @@ bool UE::SceneGraphEditorUtil::IsVerseClassConstructible(const UClass* Class)
 		return true;
 	}
 
-	// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards.
+	// Fields without a default value are flagged as required. The class can still be created if the user can fill those in afterwards,
+	// or if the class or a super class supplies a default with <override>.
 	// Matches the editable class check in FCompiledPackageRegistry::FCompiledPackage::GatherAllEditableClasses.
 	for (TFieldIterator<FProperty> It(Class); It; ++It)
 	{
-		if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm)
+		if ((It->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm && !(VerseClass && VerseClass->IsPropertyWrittenByInitCDO(*It)))
 		{
 			return false;
 		}

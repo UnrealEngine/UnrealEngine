@@ -382,8 +382,9 @@ void FCompiledPackageRegistry::FCompiledPackage::GatherAllEditableClasses(TArray
 				{
 					for (const FProperty* Property = VerseClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
 					{
-						// If there's any property that has no default and is also not editable, we can't use it
-						if ((Property->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm)
+						// If there's any property that has no default and is also not editable, we can't use it,
+						// unless the class or a super class supplies a default with <override>
+						if ((Property->PropertyFlags & (CPF_RequiredParm | CPF_Edit)) == CPF_RequiredParm && !VerseClass->IsPropertyWrittenByInitCDO(Property))
 						{
 							bEditable = false;
 							break;

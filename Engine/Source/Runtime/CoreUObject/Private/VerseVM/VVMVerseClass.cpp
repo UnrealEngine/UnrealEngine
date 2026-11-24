@@ -168,6 +168,22 @@ UE::VersePathRegistry::FPathHandle UVerseClass::GetVersePathHandle() const
 	return VersePathData.GetVersePathHandle();
 }
 
+bool UVerseClass::IsPropertyWrittenByInitCDO(const FProperty* Property) const
+{
+	// PropertiesWrittenByInitCDO only lists the writes of each class's own initializer, so walk the Verse class hierarchy upwards.
+	for (const UVerseClass* VerseClass = this; VerseClass; VerseClass = Cast<UVerseClass>(VerseClass->GetSuperClass()))
+	{
+		for (const TFieldPath<FProperty>& FieldPath : VerseClass->PropertiesWrittenByInitCDO)
+		{
+			if (FieldPath.Get() == Property)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 EStructPropertyLinkFlags UVerseClass::GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const
 {
 	EStructPropertyLinkFlags OutFlags = Super::GetPropertyLinkFlags(ContainerStruct, Property);

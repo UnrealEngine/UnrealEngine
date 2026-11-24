@@ -233,6 +233,12 @@ public:
 	// on demand from the stored blob index via the payload and the registry.
 	COREUOBJECT_API UE::VersePathRegistry::FPathHandle GetVersePathHandle() const;
 
+	/**
+	 * Returns true if the initializer of this class or of a Verse super class writes Property, e.g. an <override> giving a default
+	 * to a field declared without one.
+	 */
+	COREUOBJECT_API bool IsPropertyWrittenByInitCDO(const FProperty* Property) const;
+
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL AUTORTFM_DISABLE COREUOBJECT_API void TrackDefaultInitializedProperties(void* DefaultData) const;
 
