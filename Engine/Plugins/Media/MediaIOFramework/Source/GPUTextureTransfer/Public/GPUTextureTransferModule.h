@@ -38,7 +38,7 @@ public:
 	/** Get a texture transfer object that acts as a layer above the DVP library. */
 	UE_API UE::GPUTextureTransfer::TextureTransferPtr GetTextureTransfer();
 
-	/** Returns whether the DVP library was loaded and initialized. If this returns false, GetTextureTransfer will trigger the library to initialize. */
+	/** Returns whether initialization has run. GetTextureTransfer returns null if GPUDirect can't be used on this GPU. If this returns false, GetTextureTransfer will trigger the library to initialize. */
 	UE_API bool IsInitialized() const;
 
 	/** Returns whether GPUDirect is enabled. This reflects the value of MediaIO.EnableGPUDirect. You should check IsAvailable to know if the library is initialized. */
@@ -64,7 +64,7 @@ private:
 	/** DVP DLL Handle. */
 	void* TextureTransferHandle = nullptr;
 
-	/** Tracks whether the dvp library and texture transfer objects were successfully created. */
+	/** Tracks whether initialization has run, whether or not it created a texture transfer object. */
 	std::atomic<bool> bInitialized = false;
 	
 	/** Texture transfer objects. */
