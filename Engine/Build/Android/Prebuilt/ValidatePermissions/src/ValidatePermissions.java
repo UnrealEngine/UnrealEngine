@@ -10,7 +10,7 @@ import java.nio.file.Path;
 
 public class ValidatePermissions
 {
-	public static Map<String, String> ReadAllowList(String filename)
+	public static Map<String, String> ReadAllowList(String filename, String packageName)
 	{
 		Path path = Paths.get(filename);
 		if (Files.notExists(path))
@@ -26,7 +26,8 @@ public class ValidatePermissions
 			String line;
 			while ((line = br.readLine()) != null)
 			{
-				list.put(line, "");
+				// ${applicationId} entries are for permissions named after the package (e.g. androidx's DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)
+				list.put(packageName != null ? line.replace("${applicationId}", packageName) : line, "");
 			}
 			return list;
 		}
@@ -39,7 +40,8 @@ public class ValidatePermissions
 	public static void main(String[] args)
 	{
 		String allowlistFilename = "permission_allowlist.txt";
-		Map<String, String> allowlist = ReadAllowList(allowlistFilename);
+		String packageName = args.length > 2 ? args[2] : null;
+		Map<String, String> allowlist = ReadAllowList(allowlistFilename, packageName);
 		if (allowlist == null)
 		{
 			System.out.println("ValidatePermissions: permission_allow.txt not provided; not validating.");
@@ -52,7 +54,7 @@ public class ValidatePermissions
 		if (args.length < 2)
 		{
 			System.out.println("ValidatePermissions v1.0\n");
-			System.out.println("Usage: aaptPath input.apk\n");
+			System.out.println("Usage: aaptPath input.apk [packageName]\n");
 			System.exit(0);
 		}
 
