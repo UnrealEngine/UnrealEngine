@@ -181,7 +181,7 @@ Input<public> := module:
     @available{MinUploadedAtFNVersion := 4400}
     InputPriorities<public> := module:
         @doc("Highest priority, for example confirmation dialogs.")
-        Modal<public>:rational = 100000
+        Dialog<public>:rational = 100000
 
         @doc("Full-screen states such as pause, inventory, or shop.")
         Menu<public>:rational = 75000
