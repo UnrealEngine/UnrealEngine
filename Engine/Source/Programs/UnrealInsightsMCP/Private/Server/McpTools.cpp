@@ -316,8 +316,15 @@ FString TraceOpen(FInsightsTraceSession& Session, const FString& SessionId, TArr
 		Result.Set(TEXT("evicted"), EvictedArray());
 	}
 
-	// Set only when the GPU data has problems, so the result for a good trace keeps its key set.
-	const TArray<FString> Warnings = MakeGpuLoadWarnings(Session);
+	// Set only when the analysis reported errors or warnings, or the GPU data has problems, so the result for a good trace
+	// keeps its key set.
+	TArray<FString> Warnings;
+	for (const FInsightsTraceSession::FAnalysisMessage& AnalysisMessage : Session.GetAnalysisMessages())
+	{
+		Warnings.Add(FString::Printf(TEXT("The trace analysis reported %s, so the trace's data may be incomplete: %s"),
+			AnalysisMessage.bIsError ? TEXT("an error") : TEXT("a warning"), *AnalysisMessage.Text));
+	}
+	Warnings.Append(MakeGpuLoadWarnings(Session));
 	if (!Warnings.IsEmpty())
 	{
 		FJsonDomBuilder::FArray WarningsArr;

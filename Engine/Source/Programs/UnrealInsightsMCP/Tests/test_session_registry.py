@@ -5,16 +5,20 @@ keeps its own current trace; the only loaded trace of a workspace serves a conve
 becomes its current trace once a tool has worked on it (not when a call only reports or is rejected), and several make
 it an error that names them; the session caps (by count, and by resident memory, absolute or as a percentage of the
 physical memory) free the least recently used trace that no live conversation has as its current one, before a trace
-loads and again once it is loaded, and a trace_open of a file that is missing or not a trace frees nothing; a trace
-that nobody holds is freed after the grace, unless calls keep naming it. Needs UIMCP_TEST_TRACE, which must add 200 MB
+loads and again once it is loaded, and a trace_open of a file that is missing or not a trace, or a trace that ends
+inside or with its header, frees nothing; a trace with a header and no complete event is an error too, as is one with
+an unknown transport version, naming the analysis engine's error, and a trace cut short loads what it holds; a trace
+damaged after its first scope loads what the analysis read, with the engine's warning; a trace that nobody holds is freed after the grace, unless calls keep naming it. Needs UIMCP_TEST_TRACE, which must add 200 MB
 to the server's resident memory. Any platform."""
 import json
 import os
 import re
+import struct
 import time
 
 from common import (IS_WINDOWS, SMALL_TRACE, Proxy, check, daemon_log, env_for, fresh_state, have_trace, need, report,
                     require_exe, section, skip, stop_daemons, wait_until)
+from trace_writer import THREAD_TID, UINT32, UINT8_ARRAY, WIDE_STRING, TraceWriter, varint
 
 require_exe()
 if not have_trace(SMALL_TRACE):
@@ -45,6 +49,64 @@ def error_of(result):
     """The error text of a result: a tool error's text, a protocol error's message, "" if there is no error."""
     err = result.get("error", "") if isinstance(result, dict) else str(result)
     return err.get("message", json.dumps(err)) if isinstance(err, dict) else str(err)
+
+
+class DamagingTraceWriter(TraceWriter):
+    def raw(self, data):
+        """Writes bytes as they are, in a packet of their own on the thread's stream."""
+        self._switch(THREAD_TID)
+        self._flush()
+        self._append(bytes(data))
+        self._flush()
+
+
+def write_scope_trace(path, damage=None):
+    """A synthetic trace with one CPU scope, from 1.0 to 1.5 s; damage(trace), if given, writes more after it."""
+    with DamagingTraceWriter(path) as trace:
+        trace.declare("CpuProfiler", "EventSpec", [("Id", UINT32), ("Name", WIDE_STRING)])
+        trace.declare("CpuProfiler", "EventBatchV3", [("Data", UINT8_ARRAY)])
+        trace.event("CpuProfiler", "EventSpec", Id=1, Name="SynthTick")
+        trace.event("CpuProfiler", "EventBatchV3", Data=varint((trace.cycle(1.0) << 2) | 1) + varint(1 << 1)
+                    + varint(trace.cycle(1.5) << 2))
+        if damage:
+            damage(trace)
+
+
+def unknown_event_between_scopes(trace):
+    # An event of uid 12, below the uids events are declared with and not one the analysis engine knows, which stops
+    # the analysis; then a second scope, from 2.0 s.
+    trace.raw(struct.pack("<H", (12 << 1) | 1))
+    trace.event("CpuProfiler", "EventBatchV3", Data=varint((trace.cycle(2.0) << 2) | 1) + varint(1 << 1)
+                + varint(trace.cycle(2.5) << 2))
+
+
+def write_cut_traces(directory):
+    """Files cut from or damaged after a synthetic trace with one CPU scope: {what: path}. A "TRC2" header is the magic,
+    a 16-bit metadata size, the metadata, and the transport and protocol versions, a byte each. Packets follow, each a
+    16-bit size (its 4-byte header included), a 16-bit thread id and the thread's data: event declarations first, then
+    the first event, $Trace.NewTrace, in the first packet of the important events (thread 1)."""
+    whole = os.path.join(directory, "whole.utrace")
+    write_scope_trace(whole)
+    with open(whole, "rb") as f:
+        data = f.read()
+    header = 4 + 2 + struct.unpack_from("<H", data, 4)[0] + 2
+    packet = header
+    while struct.unpack_from("<H", data, packet + 2)[0] != 1:
+        packet += struct.unpack_from("<H", data, packet)[0]
+    first_event = packet + 4
+    cuts = {"after its magic": data[:4], "inside its header": data[:header - 1], "with its header": data[:header],
+            "inside its first packet's header": data[:header + 3], "inside its first event": data[:first_event + 8],
+            "with an unknown transport version": data[:header - 2] + bytes([0x7F]) + data[header - 1:]}
+    paths = {}
+    for number, (what, content) in enumerate(cuts.items()):
+        paths[what] = os.path.join(directory, f"cut{number}.utrace")
+        with open(paths[what], "wb") as f:
+            f.write(content)
+    paths["with an unknown event between two scopes"] = os.path.join(directory, "unknown_event.utrace")
+    write_scope_trace(paths["with an unknown event between two scopes"], unknown_event_between_scopes)
+    paths["with bytes after its events"] = os.path.join(directory, "bytes_after.utrace")
+    write_scope_trace(paths["with bytes after its events"], lambda trace: trace.raw(b"\xff\xff\xff"))
+    return paths
 
 
 def same_path(a, b):
@@ -142,7 +204,12 @@ check("Not a trace file" in error_of(not_trace if isinstance(not_trace, dict) el
 not_trace = p.tool_result(9, "trace_open", {"file_path": garbage_file}, timeout=60)
 check("Not a trace file" in error_of(not_trace if isinstance(not_trace, dict) else {"error": str(not_trace)}),
       f"so is a file without the trace header ({str(not_trace)[:120]})")
-check(ids(sessions(p, 10)) == ["s1", "s3"] and "Freed trace session s1" not in "\n".join(p.err), "and neither frees a loaded trace")
+cut_traces = write_cut_traces(state)
+for rid, what in enumerate(("after its magic", "inside its header", "with its header"), start=20):
+    cut = p.tool_result(rid, "trace_open", {"file_path": cut_traces[what]}, timeout=60)
+    check("Not a trace file" in error_of(cut if isinstance(cut, dict) else {"error": str(cut)}),
+          f"so is a trace that ends {what}, before any event ({str(cut)[:160]})")
+check(ids(sessions(p, 10)) == ["s1", "s3"] and "Freed trace session s1" not in "\n".join(p.err), "and none frees a loaded trace")
 p.close()
 
 section("the memory cap frees the least recently used trace once the new trace is loaded and its memory counts")
@@ -293,5 +360,40 @@ check(not error_of(call(b, 2, "trace-cpu", "trace_session_info", {})), "B still 
 a.close()
 b.close()
 stop_daemons(state)
+
+section("a trace with a header and no complete event is an error; a trace cut short or damaged loads what it holds")
+state = fresh_state("registry_cut")
+os.makedirs(state, exist_ok=True)
+cut_traces = write_cut_traces(state)
+p = Proxy(env_for(state, "registry-cut"), mode_args=())
+for rid, what in enumerate(("inside its first packet's header", "inside its first event"), start=10):
+    cut = p.tool_result(rid, "trace_open", {"file_path": cut_traces[what]}, timeout=60)
+    check("The trace holds no event" in error_of(cut if isinstance(cut, dict) else {"error": str(cut)}),
+          f"a trace that ends {what} is an error, not a trace with no data ({str(cut)[:200]})")
+    listed = sessions(p, rid + 10)
+    check("sessions" in listed and ids(listed) == [], f"and leaves no session ({str(listed)[:120]})")
+cut = p.tool_result(4, "trace_open", {"file_path": cut_traces["with an unknown transport version"]}, timeout=60)
+check("The trace holds no event (Unknown transport version: 127" in error_of(cut if isinstance(cut, dict) else {"error": str(cut)}),
+      f"a trace with an unknown transport version is an error that names the analysis engine's ({str(cut)[:200]})")
+damaged = p.tool_result(5, "trace_open", {"file_path": cut_traces["with an unknown event between two scopes"]}, timeout=60)
+damaged = damaged if isinstance(damaged, dict) else {}
+check(damaged.get("status") == "ok" and abs((damaged.get("duration_seconds") or 0) - 1.5) < 1e-6
+      and any(w.startswith("The trace analysis reported a warning, so the trace's data may be incomplete: An unknown event UID (12)")
+              for w in damaged.get("warnings", [])),
+      f"a trace with an event of an unknown uid between two scopes loads up to it, the first scope (to 1.5 s), with the "
+      f"analysis engine's warning, at which it stops ({str(damaged)[:300]})")
+damaged = p.tool_result(6, "trace_open", {"file_path": cut_traces["with bytes after its events"]}, timeout=60)
+damaged = damaged if isinstance(damaged, dict) else {}
+check(damaged.get("status") == "ok" and damaged.get("timer_count") == 1
+      and any("may be incomplete: Transport buffers are not empty at end of analysis" in w for w in damaged.get("warnings", [])),
+      f"a trace with bytes after its events loads its scope, with the analysis engine's warning that data was left "
+      f"({str(damaged)[:300]})")
+short_trace = os.path.join(state, "short.utrace")
+with open(SMALL_TRACE, "rb") as source, open(short_trace, "wb") as f:
+    f.write(source.read(4 * 1024 * 1024))
+short = p.tool_result(3, "trace_open", {"file_path": short_trace}, timeout=300)
+check(isinstance(short, dict) and short.get("status") == "ok" and (short.get("timer_count") or 0) > 0,
+      f"the first 4 MB of UIMCP_TEST_TRACE load, with their timers ({str(short)[:200]})")
+p.close()
 
 report()
