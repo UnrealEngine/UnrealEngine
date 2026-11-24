@@ -85,6 +85,25 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 			return Pin.Direction == EGPD_Input && FAnimGraphEditorUtils::CanFeedWithExpression(Node, Pin.PinName);
 		}
 
+		// Whether the form reads one of the sub-expression binds by name.
+		bool ReadsBindName(const FDslForm& Form, const TSet<FDslName>& BindNames)
+		{
+			if (Form.Kind == EDslFormKind::List || Form.Kind == EDslFormKind::Array)
+			{
+				// The first item of a list names the call, which is not a read.
+				const bool bHasCallName = Form.Kind == EDslFormKind::List && !Form.Items.IsEmpty() && Form.Items[0].Kind == EDslFormKind::Symbol;
+				for (int32 Index = bHasCallName ? 1 : 0; Index < Form.Items.Num(); ++Index)
+				{
+					if (ReadsBindName(Form.Items[Index], BindNames))
+					{
+						return true;
+					}
+				}
+				return false;
+			}
+			return Form.Kind == EDslFormKind::Symbol && !Form.IsKeyword() && BindNames.Contains(FDslName(Form.StringValue));
+		}
+
 		FString PinKey(const UEdGraphNode* Node, const FName& PinName)
 		{
 			return FString::Printf(TEXT("%s|%s"), *Node->GetName(), *PinName.ToString());
@@ -597,7 +616,9 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 				for (const FDslForm& Target : Form->Items[1].Items)
 				{
 					FString TargetName;
-					if (Forms::TryNameText(Target, TargetName))
+					// A (Member name) pair binds the name that follows the member.
+					const bool bMemberPair = Target.Kind == EDslFormKind::List && Target.Items.Num() == 2;
+					if (Forms::TryNameText(bMemberPair ? Target.Items[1] : Target, TargetName))
 					{
 						ExpressionBindNames.Add(FDslName(TargetName));
 					}
@@ -840,7 +861,9 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 						&& (ExpressionBindNames.Contains(FDslName(ValueName))
 							|| LayerInputs.ContainsByPredicate([&ValueName](const BlueprintDsl::FBlueprintDslExpressionParameter& Input) { return Input.Name == ValueName; }));
 				const bool bMarker = Value.Kind == EDslFormKind::List && Value.Head() == Heads::Opaque;
-				const bool bExpression = bNamesExpression || bMarker || BlueprintDsl::IsExpressionForm(Value);
+				// A (map ...) is how a map property is written, even when the node shows that property as a pin.
+				const bool bMapValue = Value.Kind == EDslFormKind::List && Value.Head().Equals(TEXT("map"), ESearchCase::CaseSensitive);
+				const bool bExpression = bNamesExpression || bMarker || (BlueprintDsl::IsExpressionForm(Value) && !bMapValue);
 				if (bExpression && CanTakeExpression(Spec.Node, Pair.Key))
 				{
 					Spec.PinPairs.Add(Pair);
@@ -1229,6 +1252,8 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 				bBindsSame = Spelled(CurrentBinds[Index]) == Spelled(ExpressionBinds[Index]);
 			}
 			TArray<BlueprintDsl::FBlueprintDslExpressionInput> ExpressionInputs;
+			// Pins that are left alone and read a bind. A bind is written again with the pins that change, so these are written with it.
+			TArray<BlueprintDsl::FBlueprintDslExpressionInput> ReadersOfBinds;
 			for (FBindSpec& Spec : Specs)
 			{
 				const FString SpecContext = FString::Printf(TEXT("%s/%s"), *Context, *Spec.Name);
@@ -1270,6 +1295,10 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 					if (bBindsSame && CurrentForm != nullptr && Spelled(*CurrentForm) == Spelled(*Pair.Value))
 					{
 						KeepsBinding.Add(Pair.Key);
+						if (ReadsBindName(*Pair.Value, ExpressionBindNames))
+						{
+							ReadersOfBinds.Add(BlueprintDsl::FBlueprintDslExpressionInput{ Spec.Node, Pair.Key, *Pair.Value, true });
+						}
 						continue;
 					}
 					TArray<FString> BoundPath;
@@ -1317,6 +1346,11 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 			if (Diagnostics.HasErrors())
 			{
 				return false;
+			}
+			// Writing a bind makes its nodes again, and the old ones go when nothing reads them. A pin left on the old nodes would make a second copy.
+			if (ExpressionInputs.ContainsByPredicate([&ExpressionBindNames](const BlueprintDsl::FBlueprintDslExpressionInput& Input) { return Input.bHasExpression && ReadsBindName(Input.Expression, ExpressionBindNames); }))
+			{
+				ExpressionInputs.Append(ReadersOfBinds);
 			}
 			if (!ExpressionInputs.IsEmpty())
 			{
