@@ -21,6 +21,8 @@
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "Framework/Docking/LayoutExtender.h"
 #include "AssetEditorModeManager.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "AdvancedPreviewScene.h"
 #include "SAssetEditorViewport.h"
 #include "EditorViewportTabContent.h"
@@ -424,7 +426,16 @@ void FChaosClothAssetEditorToolkit::OnClose()
 	// This is super important to do, otherwise currently opened tabs won't be marked as "closed".
 	// This results in tabs not being properly recycled upon reopening the editor and tab
 	// duplication for each opening event.
-	GetEditorModeManager().ActivateDefaultMode();
+	// During editor shutdown the asset editor subsystem may already be deinitialized and can't create the default modes,
+	// so just deactivate the active modes in that case.
+	if (GEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+	{
+		GetEditorModeManager().ActivateDefaultMode();
+	}
+	else
+	{
+		GetEditorModeManager().DeactivateAllModes();
+	}
 
 	FBaseCharacterFXEditorToolkit::OnClose();
 }
