@@ -38,6 +38,7 @@
 #include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "AutoRTFM.h"
 #include "Serialization/AsyncPackageLoader.h"
+#include "Misc/ScopeExit.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintGeneratedClass)
 
@@ -887,6 +888,27 @@ void UBlueprintGeneratedClass::SerializeDefaultObject(UObject* Object, FStructur
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	// Loading creates the sparse class data from the data of the super classes and reads that data as defaults.
+	// The default object of a super class writes its data while it post-loads, which can be on another thread.
+	TArray<UBlueprintGeneratedClass*, TInlineAllocator<8>> LockedSuperClasses;
+	ON_SCOPE_EXIT
+	{
+		for (UBlueprintGeneratedClass* LockedSuperClass : LockedSuperClasses)
+		{
+			LockedSuperClass->SerializeAndPostLoadCritical.Unlock();
+		}
+	};
+	if (UnderlyingArchive.IsLoading() && (SparseClassDataStruct || GetSparseClassDataArchetypeStruct()))
+	{
+		for (UBlueprintGeneratedClass* SuperBlueprintClass = Cast<UBlueprintGeneratedClass>(GetSuperClass()); SuperBlueprintClass; SuperBlueprintClass = Cast<UBlueprintGeneratedClass>(SuperBlueprintClass->GetSuperClass()))
+		{
+			SuperBlueprintClass->SerializeAndPostLoadCritical.Lock();
+			LockedSuperClasses.Add(SuperBlueprintClass);
+		}
+	}
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 	if (bIsSparseClassDataSerializable || GetPackage()->HasAnyPackageFlags(PKG_Cooked))
