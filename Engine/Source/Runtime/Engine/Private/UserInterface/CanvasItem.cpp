@@ -1242,7 +1242,9 @@ void FCanvasSimpleTextItem::DrawStringInternal_RuntimeCache(FCanvas* InCanvas, F
 		}
 		else
 		{
-			const FCharacterEntry& Entry = CharacterList.GetCharacter(CurrentChar, LegacyFontInfo.FontFallback);
+			// Copy the entry: the lookup of the previous character below can cache a new character (U+0000 when the text starts with a newline),
+			// which can grow the character list and invalidate a reference to this entry.
+			const FCharacterEntry Entry = CharacterList.GetCharacter(CurrentChar, LegacyFontInfo.FontFallback);
 
 			if (Entry.Valid && (FontTexture == nullptr || Entry.TextureIndex != FontTextureIndex))
 			{

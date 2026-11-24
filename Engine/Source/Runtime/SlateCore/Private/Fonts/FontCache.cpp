@@ -743,7 +743,8 @@ bool FCharacterList::IsStale() const
 
 int8 FCharacterList::GetKerning(TCHAR FirstChar, TCHAR SecondChar, const EFontFallback MaxFontFallback)
 {
-	const FCharacterEntry& First = GetCharacter(FirstChar, MaxFontFallback);
+	// Copy the first entry: caching the second character can grow MappedEntries, which would invalidate a reference to the first one.
+	const FCharacterEntry First = GetCharacter(FirstChar, MaxFontFallback);
 	const FCharacterEntry& Second = GetCharacter(SecondChar, MaxFontFallback);
 	return GetKerning(First, Second);
 }

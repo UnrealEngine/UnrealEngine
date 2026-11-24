@@ -2,10 +2,19 @@
 
 #if WITH_TESTS
 
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "EngineFontServices.h"
+#include "Fonts/CompositeFont.h"
+#include "Fonts/FontCache.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 #include "Tests/TestHarnessAdapter.h"
+#include "UObject/Package.h"
+#include "UnrealClient.h"
 
 namespace UE::Canvas::Private
 {
@@ -30,6 +39,12 @@ static UFont* GetTestFont()
 	}
 	return nullptr;
 }
+
+// Declared outside the test bodies, which are AUTORTFM_DISABLE: a local class would inherit that mode and conflict with the AUTORTFM_ENABLE base virtuals.
+struct FTestRenderTarget final : public FRenderTarget
+{
+	virtual FIntPoint GetSizeXY() const override { return FIntPoint(256); }
+};
 
 } // namespace UE::Canvas::Private
 
@@ -225,6 +240,80 @@ TEST_CASE_NAMED(CanvasSpacingAdjustments, "UE::Engine::Canvas::SpacingAdjustment
 		WidthWithSpacing > WidthNoSpacing);
 	REQUIRE_MESSAGE(TEXT("Vertical spacing adjustment should increase height"),
 		HeightWithSpacing > HeightNoSpacing);
+}
+
+// Drawing "\nZ" with the runtime font cache looks up the character before 'Z' for kerning, which is still U+0000 since a newline does not set it.
+// U+0000 is not cached yet, so that lookup can grow the character list's map and free the entry of 'Z' that the draw loop keeps using.
+// Each iteration uses a new character list with a different number of cached characters, so one of them grows the map on that lookup.
+// Run with -stompmalloc to turn a regression into a crash. Without it, the freed memory usually still holds the old values and the test passes.
+TEST_CASE_NAMED(CanvasRuntimeFontTextStartingWithNewline, "UE::Engine::Canvas::RuntimeFontTextStartingWithNewline", "[Engine][Canvas][Text][EngineFilter]")
+{
+	TSharedPtr<FSlateFontCache> FontCache = FEngineFontServices::IsInitialized() ? FEngineFontServices::Get().GetFontCache() : nullptr;
+	if (!FontCache.IsValid())
+	{
+		WARN(TEXT("No runtime font cache to test."));
+		return;
+	}
+
+	const FString FontFilename = FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf");
+	if (!IFileManager::Get().FileExists(*FontFilename))
+	{
+		WARN(TEXT("Missing test font Slate/Fonts/Roboto-Regular.ttf in the engine content."));
+		return;
+	}
+
+	// A composite font of its own, so its character lists start empty and are not shared with any other text.
+	TSharedRef<FStandaloneCompositeFont> CompositeFont = MakeShared<FStandaloneCompositeFont>(TEXT("Regular"), FontFilename, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+
+	UFont* Font = NewObject<UFont>(GetTransientPackage());
+	Font->FontCacheType = EFontCacheType::Runtime;
+
+	Private::FTestRenderTarget RenderTarget;
+	FCanvas Canvas(&RenderTarget, nullptr, FGameTime(), GMaxRHIShaderPlatform);
+
+	int32 NumValidDraws = 0;
+	int32 NumMismatches = 0;
+	for (int32 NumCachedCharacters = 0; NumCachedCharacters < 40; ++NumCachedCharacters)
+	{
+		// A different size gives a new, empty character list.
+		FSlateFontInfo FontInfo(CompositeFont, 10.f + NumCachedCharacters);
+		// No fallback: U+0000 is not looked up in the last resort font, which logs a warning.
+		FontInfo.FontFallback = EFontFallback::FF_NoFallback;
+		FCharacterList& CharacterList = FontCache->GetCharacterList(FontInfo, Canvas.GetDPIScale());
+		for (int32 Index = 0; Index < NumCachedCharacters; ++Index)
+		{
+			// '0' to 'W': none of them is 'Z' or U+0000.
+			CharacterList.GetCharacter(static_cast<TCHAR>(TEXT('0') + Index), FontInfo.FontFallback);
+		}
+
+		FCanvasTextItem TextItem(FVector2D::ZeroVector, FText::FromString(TEXT("\nZ")), Font, FLinearColor::White);
+		TextItem.SlateFontInfo = FontInfo;
+		// Skip the measure pass, which would cache 'Z' before the draw loop.
+		TextItem.bDontCorrectStereoscopic = true;
+		Canvas.DrawItem(TextItem);
+
+		const FCharacterEntry ZEntry = CharacterList.GetCharacter(TEXT('Z'), FontInfo.FontFallback);
+		if (!ZEntry.Valid)
+		{
+			// For example when the font face is still loading asynchronously, or without FreeType.
+			continue;
+		}
+		++NumValidDraws;
+
+		const FCharacterEntry NullEntry = CharacterList.GetCharacter(TEXT('\0'), FontInfo.FontFallback);
+		const float ExpectedWidth = static_cast<float>(CharacterList.GetKerning(NullEntry, ZEntry) + ZEntry.XAdvance);
+		if (!FMath::IsNearlyEqual(static_cast<float>(TextItem.DrawnSize.X), ExpectedWidth, 0.5f))
+		{
+			++NumMismatches;
+		}
+	}
+	if (NumValidDraws == 0)
+	{
+		WARN(TEXT("The test font could not render 'Z'."));
+	}
+	CHECK_MESSAGE(TEXT("The width of \"\\nZ\" is the kerning from U+0000 plus the advance of 'Z'"), NumMismatches == 0);
+
+	FontCache->FlushCompositeFont(*CompositeFont);
 }
 
 } // namespace UE::Canvas
