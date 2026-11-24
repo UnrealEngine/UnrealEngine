@@ -7,6 +7,8 @@
 #include "AsyncFunctionResultEditor/ScopedCaptureStep.h"
 #include "Algo/AnyOf.h"
 #include "Blueprint/ScriptExceptionCapture.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/DataLayerFactory.h"
 #include "Editor.h"
@@ -108,6 +110,22 @@ namespace
 		}
 		UWorld* GameWorld = Subsystem->GetGameWorld();
 		return GameWorld ? GameWorld : Subsystem->GetEditorWorld();
+	}
+
+	TOptional<FTraceWorldHit> MakeTraceWorldHit(const TOptional<FHitResult>& Hit)
+	{
+		if (!Hit.IsSet())
+		{
+			return TOptional<FTraceWorldHit>();
+		}
+		FTraceWorldHit Result;
+		Result.Distance = Hit->Distance;
+		Result.bStartPenetrating = Hit->bStartPenetrating;
+		Result.Actor = Hit->HitObjectHandle.GetManagingActor();
+		Result.Component = Hit->GetComponent();
+		Result.Location = Hit->ImpactPoint;
+		Result.Normal = Hit->ImpactNormal;
+		return Result;
 	}
 
 	// Also recurses into each actor's own child container (e.g. a level instance's sub-level). The
@@ -923,20 +941,24 @@ int32 ULevelToolset::DeleteFolder(const FString& FolderPath)
 	return Count;
 }
 
-TOptional<FTraceWorldHit> ULevelToolset::TraceWorld(const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore)
+TOptional<FTraceWorldHit> ULevelToolset::TraceWorld(
+	const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore, TOptional<FString> CollisionProfile)
 {
-	const TOptional<FHitResult> Hit = TraceWorldInternal(GetActiveWorld(), Start, End, ActorsToIgnore.Get({}));
-	if (!Hit.IsSet())
+	return MakeTraceWorldHit(TraceWorldInternal(GetActiveWorld(), Start, End, ActorsToIgnore.Get({}), 0.0f, 0.0f, CollisionProfile.GetPtrOrNull()));
+}
+
+TOptional<FTraceWorldHit> ULevelToolset::SweepWorld(
+	const FVector& Start, const FVector& End, float Radius, TOptional<float> HalfHeight,
+	TOptional<TArray<AActor*>> ActorsToIgnore, TOptional<FString> CollisionProfile)
+{
+	const bool bValidRadius = FMath::IsFinite(Radius) && Radius > FCollisionShape::MinCapsuleRadius();
+	const bool bValidHalfHeight = !HalfHeight.IsSet() || (FMath::IsFinite(*HalfHeight) && *HalfHeight >= Radius);
+	if (!bValidRadius || !bValidHalfHeight)
 	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Radius must be greater than 0, and HalfHeight must be at least Radius."));
 		return TOptional<FTraceWorldHit>();
 	}
-	FTraceWorldHit Result;
-	Result.Distance = Hit->Distance;
-	Result.Actor = Hit->HitObjectHandle.GetManagingActor();
-	Result.Component = Hit->GetComponent();
-	Result.Location = Hit->Location;
-	Result.Normal = Hit->ImpactNormal;
-	return Result;
+	return MakeTraceWorldHit(TraceWorldInternal(GetActiveWorld(), Start, End, ActorsToIgnore.Get({}), Radius, HalfHeight.Get(Radius), CollisionProfile.GetPtrOrNull()));
 }
 
 AStaticMeshActor* ULevelToolset::MergeActors(
@@ -1816,12 +1838,48 @@ AActor* ULevelToolset::AddActor(
 }
 
 TOptional<FHitResult> ULevelToolset::TraceWorldInternal(
-	UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore)
+	UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore,
+	float Radius, float HalfHeight, const FString* CollisionProfile)
 {
+	if (World == nullptr)
+	{
+		return TOptional<FHitResult>();
+	}
+	ECollisionChannel Channel = ECC_Visibility;
+	FCollisionResponseParams ResponseParams;
+	if (CollisionProfile != nullptr)
+	{
+		const UCollisionProfile* Profiles = UCollisionProfile::Get();
+		// FNAME_Find, since a name that does not exist yet cannot be a profile.
+		const FName ProfileName(**CollisionProfile, FNAME_Find);
+		FCollisionResponseTemplate Profile;
+		bool bFoundProfile = Profiles->GetProfileTemplate(ProfileName, Profile);
+		if (!bFoundProfile)
+		{
+			// A name that is not a profile may be the old name of one, as in UCollisionProfile::GetChannelAndResponseParams.
+			const FName* RedirectedName = Profiles->LookForProfileRedirect(ProfileName);
+			bFoundProfile = RedirectedName != nullptr && Profiles->GetProfileTemplate(*RedirectedName, Profile);
+		}
+		if (!bFoundProfile)
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("'%s' is not a collision profile."), **CollisionProfile));
+			return TOptional<FHitResult>();
+		}
+		if (!CollisionEnabledHasQuery(Profile.CollisionEnabled))
+		{
+			UKismetSystemLibrary::RaiseScriptError(FString::Printf(TEXT("Collision profile '%s' has collision queries disabled."), **CollisionProfile));
+			return TOptional<FHitResult>();
+		}
+		Channel = Profile.ObjectType;
+		ResponseParams = FCollisionResponseParams(Profile.ResponseToChannels);
+	}
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(TraceWorld), CollisionProfile == nullptr);
+	QueryParams.AddIgnoredActors(ActorsToIgnore);
 	FHitResult Hit;
-	const bool bHit = UKismetSystemLibrary::LineTraceSingle(
-		World, Start, End, UCollisionProfile::Get()->ConvertToTraceType(ECC_Visibility),
-		true, ActorsToIgnore, EDrawDebugTrace::None, Hit, true);
+	// SweepSingleByChannel traces a line when the shape has no radius.
+	const bool bHit = World->SweepSingleByChannel(
+		Hit, Start, End, FQuat::Identity, Channel, FCollisionShape::MakeCapsule(Radius, HalfHeight),
+		QueryParams, ResponseParams);
 	return bHit ? TOptional<FHitResult>(Hit) : TOptional<FHitResult>();
 }
 

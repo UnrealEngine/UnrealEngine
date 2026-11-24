@@ -214,6 +214,20 @@ BEGIN_DEFINE_SPEC(FLevelToolsetSpec, "AIAssistant.Toolsets.EditorToolset.LevelTo
 		return Actor;
 	}
 
+	// Spawns a static mesh actor showing the engine's 100 unit cube, or reports an error and returns null.
+	AStaticMeshActor* SpawnCubeActor(const FVector& Location)
+	{
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		AStaticMeshActor* Actor = Cube != nullptr ? SpawnStaticMeshActor(Location) : nullptr;
+		if (Actor == nullptr)
+		{
+			AddError(TEXT("Could not spawn a cube actor."));
+			return nullptr;
+		}
+		Actor->GetStaticMeshComponent()->SetStaticMesh(Cube);
+		return Actor;
+	}
+
 	// Creates a package containing a single standalone actor that resolves by path without ever being saved to disk,
 	// since the asset registry lookup finds in-memory objects first.
 	// For Diff/GetActorAssetPath-style tests that only need "a loadable single-actor package", not a real OFPA fixture.
@@ -2572,7 +2586,7 @@ void FLevelToolsetSpec::Define()
 	{
 		It(TEXT("returns unset when nothing is hit"), [this]()
 		{
-			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(FVector(0, 0, 100000), FVector(0, 0, 200000), {});
+			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(FVector(0, 0, 100000), FVector(0, 0, 200000), {}, {});
 			TestFalse(TEXT("Unset"), Hit.IsSet());
 		});
 
@@ -2592,7 +2606,7 @@ void FLevelToolsetSpec::Define()
 			Actor->GetStaticMeshComponent()->SetStaticMesh(Cube);
 			const FVector Start(0, 0, 101000);
 			const FVector End(0, 0, 99000);
-			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(Start, End, {});
+			const TOptional<FTraceWorldHit> Hit = ULevelToolset::TraceWorld(Start, End, {}, {});
 			if (TestTrue(TEXT("Hit"), Hit.IsSet()))
 			{
 				TestTrue(TEXT("Positive and reasonable"), Hit->Distance > 0 && Hit->Distance < 2000);
@@ -2601,8 +2615,133 @@ void FLevelToolsetSpec::Define()
 				TestTrue(TEXT("Hit component"), Hit->Component == Actor->GetStaticMeshComponent());
 				TestTrue(TEXT("Normal faces the trace start"), Hit->Normal.Equals(FVector::UpVector, 0.01));
 			}
-			const TOptional<FTraceWorldHit> IgnoredHit = ULevelToolset::TraceWorld(Start, End, TArray<AActor*>{Actor});
+			const TOptional<FTraceWorldHit> IgnoredHit = ULevelToolset::TraceWorld(Start, End, TArray<AActor*>{Actor}, {});
 			TestFalse(TEXT("Ignored actor is not hit"), IgnoredHit.IsSet());
+		});
+
+		It(TEXT("traces the Visibility channel by default and the channel of a collision profile when one is set"), [this]()
+		{
+			AStaticMeshActor* Actor = SpawnCubeActor(FVector(0, 0, 100000));
+			if (Actor == nullptr)
+			{
+				return;
+			}
+			const FVector Start(0, 0, 101000);
+			const FVector End(0, 0, 99000);
+			const FString Pawn(TEXT("Pawn"));
+			UStaticMeshComponent* Component = Actor->GetStaticMeshComponent();
+
+			Component->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
+			TestFalse(TEXT("Default trace misses an actor that ignores Visibility"), ULevelToolset::TraceWorld(Start, End, {}, {}).IsSet());
+			TestTrue(TEXT("Pawn trace hits an actor that ignores Visibility"), ULevelToolset::TraceWorld(Start, End, {}, Pawn).IsSet());
+
+			Component->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+			Component->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+			TestTrue(TEXT("Default trace hits an actor that ignores Pawn"), ULevelToolset::TraceWorld(Start, End, {}, {}).IsSet());
+			TestFalse(TEXT("Pawn trace misses an actor that ignores Pawn"), ULevelToolset::TraceWorld(Start, End, {}, Pawn).IsSet());
+		});
+
+		It(TEXT("raises for an unknown, empty or disabled collision profile"), [this]()
+		{
+			const auto TraceError = [this](const FString& CollisionProfile)
+			{
+				return CaptureError([&CollisionProfile]()
+				{
+					ULevelToolset::TraceWorld(FVector(0, 0, 101000), FVector(0, 0, 99000), {}, CollisionProfile);
+				});
+			};
+			TestTrue(TEXT("Unknown profile"), TraceError(TEXT("NotACollisionProfile")).Contains(TEXT("is not a collision profile")));
+			TestTrue(TEXT("Empty profile"), TraceError(FString()).Contains(TEXT("is not a collision profile")));
+			TestTrue(TEXT("Profile with no queries"), TraceError(TEXT("NoCollision")).Contains(TEXT("has collision queries disabled")));
+		});
+	});
+
+	Describe(TEXT("SweepWorld"), [this]()
+	{
+		It(TEXT("sweeps a capsule that hits where a line misses, and reports a sweep that starts inside an actor"), [this]()
+		{
+			AStaticMeshActor* Actor = SpawnCubeActor(FVector(0, 0, 100000));
+			if (Actor == nullptr)
+			{
+				return;
+			}
+			// The cube is 100 units wide, so a line 80 units off its center passes beside it and a 40 unit radius does not.
+			const FVector Start(80, 0, 101000);
+			const FVector End(80, 0, 99000);
+			TestFalse(TEXT("Line misses"), ULevelToolset::TraceWorld(Start, End, {}, {}).IsSet());
+
+			const TOptional<FTraceWorldHit> SphereHit = ULevelToolset::SweepWorld(Start, End, 40.0f, {}, {}, {});
+			const TOptional<FTraceWorldHit> CapsuleHit = ULevelToolset::SweepWorld(Start, End, 40.0f, 100.0f, {}, {});
+			if (TestTrue(TEXT("Sphere hits"), SphereHit.IsSet()) && TestTrue(TEXT("Capsule hits"), CapsuleHit.IsSet()))
+			{
+				TestTrue(TEXT("Sphere hit actor"), SphereHit->Actor == Actor);
+				TestFalse(TEXT("Sphere starts clear"), SphereHit->bStartPenetrating);
+				TestTrue(TEXT("Contact is on the cube"), FMath::IsNearlyEqual(SphereHit->Location.X, 50.0, 1.0));
+				// The sphere touches the cube's edge 30 units off its own axis, so its center stops sqrt(40^2 - 30^2) above the top.
+				TestEqual(TEXT("Distance is the travel of the sphere's center"), SphereHit->Distance, 923.54f, 1.0f);
+				TestEqual(TEXT("Capsule stops a cylinder half height earlier"), CapsuleHit->Distance, SphereHit->Distance - 60.0f, 1.0f);
+			}
+			TestFalse(TEXT("Ignored actor is not swept"), ULevelToolset::SweepWorld(Start, End, 40.0f, {}, TArray<AActor*>{Actor}, {}).IsSet());
+
+			const TOptional<FTraceWorldHit> PawnHit = ULevelToolset::SweepWorld(Start, End, 40.0f, 100.0f, {}, FString(TEXT("Pawn")));
+			TestTrue(TEXT("Pawn profile hits"), PawnHit.IsSet() && PawnHit->Actor == Actor);
+
+			// Simple collision is solid, so a sphere wholly inside the cube overlaps it.
+			const FVector Center(0, 0, 100000);
+			const TOptional<FTraceWorldHit> InsideHit = ULevelToolset::SweepWorld(Center, End, 40.0f, {}, {}, FString(TEXT("Pawn")));
+			TestTrue(TEXT("Starts inside"), InsideHit.IsSet() && InsideHit->bStartPenetrating && FMath::IsNearlyZero(InsideHit->Distance));
+
+			const TOptional<FTraceWorldHit> NoFitHit = ULevelToolset::SweepWorld(Center, Center, 40.0f, {}, {}, FString(TEXT("Pawn")));
+			TestTrue(TEXT("Does not fit inside the cube"), NoFitHit.IsSet() && NoFitHit->bStartPenetrating);
+			TestFalse(TEXT("Fits above the cube"), ULevelToolset::SweepWorld(Start, Start, 40.0f, {}, {}, FString(TEXT("Pawn"))).IsSet());
+			TestFalse(TEXT("Complex collision misses a sphere wholly inside"), ULevelToolset::SweepWorld(Center, Center, 40.0f, {}, {}, {}).IsSet());
+
+			const TOptional<FTraceWorldHit> InsideLineHit = ULevelToolset::TraceWorld(Center, End, {}, FString(TEXT("Pawn")));
+			TestTrue(TEXT("Line starts inside"), InsideLineHit.IsSet() && InsideLineHit->bStartPenetrating);
+		});
+
+		It(TEXT("stops an upright capsule under an obstacle that a sphere of the same radius clears"), [this]()
+		{
+			AStaticMeshActor* Actor = SpawnCubeActor(FVector(0, 0, 100000));
+			if (Actor == nullptr)
+			{
+				return;
+			}
+			// The path runs 70 units under the cube's bottom face: a 40 unit sphere clears it, a capsule 200 units tall does not.
+			const FVector Start(-500, 0, 99880);
+			const FVector End(500, 0, 99880);
+			TestFalse(TEXT("Sphere passes under"), ULevelToolset::SweepWorld(Start, End, 40.0f, {}, {}, {}).IsSet());
+			const TOptional<FTraceWorldHit> CapsuleHit = ULevelToolset::SweepWorld(Start, End, 40.0f, 100.0f, {}, {});
+			TestTrue(TEXT("Capsule is stopped"), CapsuleHit.IsSet() && CapsuleHit->Actor == Actor && !CapsuleHit->bStartPenetrating);
+		});
+
+		It(TEXT("returns the nearest of two actors on a line and on a sweep"), [this]()
+		{
+			AStaticMeshActor* FarActor = SpawnCubeActor(FVector(0, 0, 100000));
+			AStaticMeshActor* NearActor = SpawnCubeActor(FVector(0, 0, 100500));
+			if (FarActor == nullptr || NearActor == nullptr)
+			{
+				return;
+			}
+			const FVector Start(0, 0, 101000);
+			const FVector End(0, 0, 99000);
+			const TOptional<FTraceWorldHit> LineHit = ULevelToolset::TraceWorld(Start, End, {}, {});
+			TestTrue(TEXT("Line hits the nearest"), LineHit.IsSet() && LineHit->Actor == NearActor);
+			const TOptional<FTraceWorldHit> SphereHit = ULevelToolset::SweepWorld(Start, End, 40.0f, {}, {}, {});
+			TestTrue(TEXT("Sphere hits the nearest"), SphereHit.IsSet() && SphereHit->Actor == NearActor);
+		});
+
+		It(TEXT("raises for an invalid capsule"), [this]()
+		{
+			const auto SweepError = [this](float Radius, TOptional<float> HalfHeight)
+			{
+				return CaptureError([Radius, &HalfHeight]()
+				{
+					ULevelToolset::SweepWorld(FVector(0, 0, 101000), FVector(0, 0, 99000), Radius, HalfHeight, {}, {});
+				});
+			};
+			TestTrue(TEXT("Radius of 0"), SweepError(0.0f, {}).Contains(TEXT("Radius must be greater than 0")));
+			TestTrue(TEXT("Half height under the radius"), SweepError(40.0f, 10.0f).Contains(TEXT("HalfHeight must be at least Radius")));
 		});
 	});
 

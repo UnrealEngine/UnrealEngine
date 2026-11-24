@@ -91,15 +91,19 @@ struct FSceneFolderGroup
 	TArray<FString> Paths;
 };
 
-/** The first blocking hit of ULevelToolset::TraceWorld. */
+/** The first blocking hit of ULevelToolset::TraceWorld or ULevelToolset::SweepWorld. */
 USTRUCT()
 struct FTraceWorldHit
 {
 	GENERATED_BODY()
 
-	/** The distance from the trace start to Location. */
+	/** The distance travelled from the trace start to the hit. */
 	UPROPERTY()
 	float Distance = 0.0f;
+
+	/** True when the trace starts inside the hit. Distance is then 0, and Location and Normal are not a surface contact. */
+	UPROPERTY()
+	bool bStartPenetrating = false;
 
 	/** The actor that was hit, or the actor that manages it when the hit is an instance with no actor of its own. */
 	UPROPERTY()
@@ -109,7 +113,7 @@ struct FTraceWorldHit
 	UPROPERTY()
 	TObjectPtr<UPrimitiveComponent> Component = nullptr;
 
-	/** The hit point in world space. */
+	/** The point of contact on the hit surface in world space. */
 	UPROPERTY()
 	FVector Location = FVector::ZeroVector;
 
@@ -360,14 +364,33 @@ public:
 
 	/**
 	 * Traces a line through the world and returns the first blocking hit.
-	 * The trace uses the Visibility channel against complex collision, so an actor that does not block Visibility is never hit.
 	 * @param Start The start point of the trace in world space.
 	 * @param End The end point of the trace in world space.
 	 * @param ActorsToIgnore If set, the trace passes through these actors.
+	 * @param CollisionProfile If set, the trace collides as an object of this collision profile against simple collision.
+	 *        The profile must have collision queries enabled. If unset, the trace uses the Visibility channel against complex collision.
 	 * @return The hit actor, component, location, normal and distance from Start, or unset if nothing was hit.
 	 */
 	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
-	static TOptional<FTraceWorldHit> TraceWorld(const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore);
+	static TOptional<FTraceWorldHit> TraceWorld(const FVector& Start, const FVector& End, TOptional<TArray<AActor*>> ActorsToIgnore,
+		TOptional<FString> CollisionProfile);
+
+	/**
+	 * Sweeps an upright capsule through the world and returns the first blocking hit.
+	 * @param Start The center of the capsule at the start of the sweep in world space.
+	 * @param End The center of the capsule at the end of the sweep in world space. With End equal to Start and a CollisionProfile,
+	 *        the sweep tests whether the capsule fits at that point: a hit means it does not.
+	 * @param Radius The radius of the capsule, greater than 0.
+	 * @param HalfHeight The distance from the capsule's center to the tip of a cap, at least Radius. If unset, the sweep is a sphere.
+	 * @param ActorsToIgnore If set, the sweep passes through these actors.
+	 * @param CollisionProfile If set, the sweep collides as an object of this collision profile against simple collision.
+	 *        The profile must have collision queries enabled. If unset, the sweep uses the Visibility channel against
+	 *        complex collision, which is a hollow surface: a capsule wholly inside a mesh hits nothing.
+	 * @return The hit actor, component, location, normal and distance from Start, or unset if nothing was hit.
+	 */
+	UFUNCTION(meta = (AICallable, AIAccessMode = "Read"), Category = "LevelToolset")
+	static TOptional<FTraceWorldHit> SweepWorld(const FVector& Start, const FVector& End, float Radius, TOptional<float> HalfHeight,
+		TOptional<TArray<AActor*>> ActorsToIgnore, TOptional<FString> CollisionProfile);
 
 	/**
 	 * Merges multiple StaticMesh actors into a single mesh asset and actor.
@@ -578,9 +601,11 @@ private:
 		const FString& Name, UClass* ActorClass, UObject* SourceObject, const FTransform& Transform,
 		AActor* Parent, bool bAllowSingletonDuplicate);
 
-	/** Traces a line through World, ignoring ActorsToIgnore, and returns the first blocking hit if any. */
+	/** Traces through World, ignoring ActorsToIgnore, and returns the first blocking hit if any. A Radius of 0 traces a line,
+	 *  and a null CollisionProfile traces the Visibility channel against complex collision. */
 	static TOptional<FHitResult> TraceWorldInternal(
-		UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore);
+		UWorld* World, const FVector& Start, const FVector& End, const TArray<AActor*>& ActorsToIgnore,
+		float Radius = 0.0f, float HalfHeight = 0.0f, const FString* CollisionProfile = nullptr);
 
 	/** Returns the actor's folder path as a normalized string. Empty for actors at the outliner root. */
 	static FString GetActorFolder(AActor* Actor);
