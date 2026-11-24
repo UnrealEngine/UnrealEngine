@@ -1019,7 +1019,7 @@ static void GrassCVarSinkFunction()
 			{
 				if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
 				{
-					LandscapeSubsystem->RegenerateGrass(/*bInFlushGrass = */true, /*bInForceSync = */true);
+					LandscapeSubsystem->RegenerateGrass(ULandscapeSubsystem::FRegenerateGrassParams{ .bFlushGrass = true, .bForceSync = true });
 				}
 			}
 		}
@@ -1307,7 +1307,7 @@ bool ALandscapeProxy::ShouldGenerateGrass() const
 	{
 		return LandscapeActor->GetGrassEnabled();
 	}
-
+	
 	// No landscape actor available, don't generate grass
 	return false;
 }
@@ -1793,10 +1793,10 @@ void FLandscapeComponentGrassData::FixupFallbackGrassNames(const TMap<FName, TOb
 					const ULandscapeGrassType* GrassType = InPair.Value;
 					return (GrassType != nullptr) && (GrassType->GetGrassNameFallback() == GrassNameToFixup);
 				}))
-			{ 
+			{
 				// We've found the new, proper, grass name corresponding to the grass type's fallback name, let's use this
-				FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
-			}
+					FixedUpWeightOffsets.Add(FoundPair->Key, Offset);
+				}
 			else
 			{
 				UE_LOGF(LogLandscape, Log, "Couldn't fixup grass name %ls : this grass type will be unavailable for spawning grass until generating new grass data", *GrassNameToFixup.ToString());
@@ -2936,7 +2936,9 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 			for (ULandscapeComponent* Component : LandscapeComponents)
 			{
 				// skip if we have no data and no way to generate it
-				if (Component == nullptr || !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
+				if ((Component == nullptr )
+					|| !ensure(Component->IsRegistered())
+					|| !Component->GrassData->HasValidData() || !Component->GrassData->HasWeightData())
 				{
 					continue;
 				}

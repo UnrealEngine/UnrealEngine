@@ -824,7 +824,10 @@ void ALandscapeProxy::UpdateAllComponentMaterialInstances(FMaterialUpdateContext
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		Component->UpdateMaterialInstances(InOutMaterialContext, InOutRecreateRenderStateContext);
+		if (Component != nullptr)
+		{
+			Component->UpdateMaterialInstances(InOutMaterialContext, InOutRecreateRenderStateContext);
+		}
 	}
 
 	UpdateNaniteMaterials();
@@ -885,14 +888,20 @@ void ALandscapeProxy::UpdateAllComponentMaterialInstances(bool bInInvalidateComb
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		RecreateRenderStateContexts.Emplace(Component);
+		if (Component != nullptr)
+		{
+			RecreateRenderStateContexts.Emplace(Component);
+		}
 	}
 	TOptional<FMaterialUpdateContext> MaterialUpdateContext;
 	MaterialUpdateContext.Emplace(FMaterialUpdateContext::EOptions::Default & ~FMaterialUpdateContext::EOptions::RecreateRenderStates);
 
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
-		Component->UpdateMaterialInstances_Internal(MaterialUpdateContext.GetValue());
+		if (Component != nullptr)
+		{
+			Component->UpdateMaterialInstances_Internal(MaterialUpdateContext.GetValue());
+		}
 	}
 
 	// End material update
