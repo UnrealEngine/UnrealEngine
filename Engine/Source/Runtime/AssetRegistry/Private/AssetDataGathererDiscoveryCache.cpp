@@ -122,10 +122,28 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 	}
 
 	bool bReportCacheErrorDiagnostics = false;
-	for (TPair<FString, FCachedVolumeInfo>& VolumePair : CachedVolumes)
+	for (TSortedMap<FString, FCachedVolumeInfo>::TIterator VolumeIter = CachedVolumes.CreateIterator(); VolumeIter; ++VolumeIter)
 	{
-		FString& VolumeName = VolumePair.Key;
-		FCachedVolumeInfo& VolumeInfo = VolumePair.Value;
+		FString& VolumeName = VolumeIter->Key;
+		FCachedVolumeInfo& VolumeInfo = VolumeIter->Value;
+
+		if (!VolumeInfo.bJournalAvailable)
+		{
+			UE_LOGF(LogAssetRegistry, Warning,
+				"PlatformFileJournal is not available on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:"
+				"\n\t%ls",
+				*VolumeName, *VolumeInfo.LastError);
+
+			UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
+			MissingJournalTelemetry.Directory = VolumeName;
+			MissingJournalTelemetry.ErrorString = VolumeInfo.LastError;
+			FTelemetryRouter::Get().ProvideTelemetry(MissingJournalTelemetry);
+
+			// Remove the volume so that a volume that no longer exists is not written back into the cache and reported
+			// again on every launch. FindOrAddVolume re-adds it if we gather from it.
+			VolumeIter.RemoveCurrent();
+			continue;
+		}
 
 		TMap<FFileJournalFileHandle, FString> KnownDirectories;
 		TSet<FString> ModifiedDirectories;
@@ -151,57 +169,42 @@ void FAssetDataDiscoveryCache::LoadAndUpdateCache()
 			}
 		}
 
-		EFileJournalResult ReadModifiedResult = EFileJournalResult::Success;
 		bool bReadModifiedSucceeded = false;
-		if (!VolumeInfo.bJournalAvailable)
+		EFileJournalResult Result = PlatformFile.FileJournalReadModified(*VolumeInfo.VolumeName,
+			VolumeInfo.JournalId, VolumeInfo.NextJournalEntryToScan, KnownDirectories, ModifiedDirectories,
+			VolumeInfo.NextJournalEntryToScan, &VolumeInfo.LastError);
+		switch (Result)
+		{
+		case EFileJournalResult::Success:
+			bReadModifiedSucceeded = true;
+			break;
+		case EFileJournalResult::JournalWrapped:
+		{
+			UE_LOGF(LogAssetRegistry, Display,
+				"PlatformFileJournal journal has wrapped on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:"
+				"\n\t%ls",
+				*VolumeName, *VolumeInfo.LastError);
+
+			UE::Telemetry::AssetRegistry::FFileJournalWrappedTelemetry WrappedJournalTelemetry;
+			WrappedJournalTelemetry.VolumeName = VolumeName;
+			WrappedJournalTelemetry.JournalMaximumSize = VolumeInfo.JournalMaximumSize;
+			FTelemetryRouter::Get().ProvideTelemetry(WrappedJournalTelemetry);
+			break;
+		}
+		default:
 		{
 			UE_LOGF(LogAssetRegistry, Warning,
-				"PlatformFileJournal is not available on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:\n\t%ls",
+				"PlatformFileJournal is not available on volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:"
+				"\n\t%ls",
 				*VolumeName, *VolumeInfo.LastError);
+			bReportCacheErrorDiagnostics = true;
 
 			UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
 			MissingJournalTelemetry.Directory = VolumeName;
 			MissingJournalTelemetry.ErrorString = VolumeInfo.LastError;
 			FTelemetryRouter::Get().ProvideTelemetry(MissingJournalTelemetry);
+			break;
 		}
-		else
-		{
-			EFileJournalResult Result = PlatformFile.FileJournalReadModified(*VolumeInfo.VolumeName,
-				VolumeInfo.JournalId, VolumeInfo.NextJournalEntryToScan, KnownDirectories, ModifiedDirectories,
-				VolumeInfo.NextJournalEntryToScan, &VolumeInfo.LastError);
-			switch (Result)
-			{
-			case EFileJournalResult::Success:
-				bReadModifiedSucceeded = true;
-				break;
-			case EFileJournalResult::JournalWrapped:
-			{
-				UE_LOGF(LogAssetRegistry, Display,
-					"PlatformFileJournal journal has wrapped for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Notes on wrapping:"
-					"\r\n%ls",
-					*VolumeName, *VolumeInfo.LastError);
-
-				UE::Telemetry::AssetRegistry::FFileJournalWrappedTelemetry WrappedJournalTelemetry;
-				WrappedJournalTelemetry.VolumeName = VolumeName;
-				WrappedJournalTelemetry.JournalMaximumSize = VolumeInfo.JournalMaximumSize;
-				FTelemetryRouter::Get().ProvideTelemetry(WrappedJournalTelemetry);
-				break;
-			}
-			default:
-			{
-				UE_LOGF(LogAssetRegistry, Warning,
-					"PlatformFileJournal is not available for volume '%ls'. AssetRegistry discovery of files on this volume will be uncached. Unavailability reason:"
-					"\n\t%ls",
-					*VolumeName, *VolumeInfo.LastError);
-				bReportCacheErrorDiagnostics = true;
-
-				UE::Telemetry::AssetRegistry::FFileJournalErrorTelemetry MissingJournalTelemetry;
-				MissingJournalTelemetry.Directory = VolumeName;
-				MissingJournalTelemetry.ErrorString = VolumeInfo.LastError;
-				FTelemetryRouter::Get().ProvideTelemetry(MissingJournalTelemetry);
-				break;
-			}
-			}
 		}
 
 		if (!bReadModifiedSucceeded)
