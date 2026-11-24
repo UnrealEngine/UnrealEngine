@@ -51,14 +51,18 @@
 #include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangePythonPipelineBase.h"
 
+#include "Engine/StaticMesh.h"
+#include "Logging/LogMacros.h"
 #include "Math/Color.h"
 #include "StaticMeshLODResourcesToDynamicMesh.h"
+#include "StaticMeshResources.h"
 #include "Sampling/MeshMapBaker.h"
 #include "Sampling/MeshPropertyMapEvaluator.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshPaintModeHelpers)
 
+DEFINE_LOG_CATEGORY_STATIC(LogMeshPaintModeHelpers, Log, All);
 
 void UMeshPaintModeSubsystem::SetViewportColorMode(EMeshPaintActiveMode ActiveMode, EMeshPaintDataColorViewMode ColorViewMode, FEditorViewportClient* ViewportClient, UInteractiveTool const* ActiveTool)
 {
@@ -320,6 +324,20 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 
 	const int32 LodIndex = 0;
 
+	FStaticMeshRenderData const* RenderData = StaticMesh->GetRenderData();
+	if (RenderData == nullptr || !RenderData->LODResources.IsValidIndex(LodIndex))
+	{
+		return;
+	}
+
+	// Convert() ensures on this, cooked meshes keep their vertex data on the CPU only when bAllowCPUAccess is set.
+	if (!RenderData->LODResources[LodIndex].VertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess())
+	{
+		UE_LOGF(LogMeshPaintModeHelpers, Warning, "Can't import vertex colors to the mesh paint texture of %ls: LOD %d of static mesh %ls has no CPU accessible vertex data. Enable Allow CPU Access on the mesh.",
+			*StaticMeshComponent->GetPathName(), LodIndex, *StaticMesh->GetPathName());
+		return;
+	}
+
 	FStaticMeshComponentLODInfo* InstanceMeshLODInfo = StaticMeshComponent->LODData.IsValidIndex(LodIndex) ? &StaticMeshComponent->LODData[LodIndex] : nullptr;
 	const bool bHasPerInstanceVertexColors = InstanceMeshLODInfo != nullptr && InstanceMeshLODInfo->OverrideVertexColors != nullptr;
 
@@ -329,8 +347,8 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 
 	UE::Geometry::FDynamicMesh3 DynamicMesh;
 	UE::Geometry::FStaticMeshLODResourcesToDynamicMesh Converter;
-	Converter.Convert(
-		&StaticMesh->GetRenderData()->LODResources[LodIndex],
+	const bool bConverted = Converter.Convert(
+		&RenderData->LODResources[LodIndex],
 		ConversionOptions,
 		DynamicMesh,
 		bHasPerInstanceVertexColors,
@@ -338,6 +356,16 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 		{
 			return InstanceMeshLODInfo->OverrideVertexColors->VertexColor(Index);
 		});
+
+	// FMeshMapBaker checks the target UV layer, so a failed conversion must not reach it.
+	// GetMeshPaintTextureCoordinateIndex() returns -1 for a mesh with no UV channels.
+	const int32 UVLayer = StaticMeshComponent->GetMeshPaintTextureCoordinateIndex();
+	if (!bConverted || !DynamicMesh.HasAttributes() || UVLayer < 0 || UVLayer >= DynamicMesh.Attributes()->NumUVLayers())
+	{
+		UE_LOGF(LogMeshPaintModeHelpers, Warning, "Can't import vertex colors to the mesh paint texture of %ls: LOD %d of static mesh %ls failed to convert or has no UV channel %d.",
+			*StaticMeshComponent->GetPathName(), LodIndex, *StaticMesh->GetPathName(), UVLayer);
+		return;
+	}
 
 	const int32 TextureSize = StaticMeshComponent->GetMeshPaintTextureResolution();
 
@@ -351,7 +379,7 @@ void UMeshPaintModeSubsystem::ImportMeshPaintTextureFromVertexColors(UMeshCompon
 	Baker.SetTargetMesh(&DynamicMesh);
 	Baker.SetDetailSampler(&DetailSampler);
 	Baker.AddEvaluator(PropertyEval);
-	Baker.SetTargetMeshUVLayer(StaticMeshComponent->GetMeshPaintTextureCoordinateIndex());
+	Baker.SetTargetMeshUVLayer(UVLayer);
 	Baker.SetDimensions(UE::Geometry::FImageDimensions(TextureSize, TextureSize));
 	Baker.SetProjectionDistance(3.0f);
 	Baker.SetSamplesPerPixel(1);

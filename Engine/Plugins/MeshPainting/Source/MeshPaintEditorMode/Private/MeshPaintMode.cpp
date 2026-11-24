@@ -17,7 +17,9 @@
 #include "Dialogs/Dialogs.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "ScopedTransaction.h"
+#include "StaticMeshResources.h"
 #include "PackageTools.h"
 #include "MeshPaintAdapterFactory.h"
 #include "MeshPaintHelpers.h"
@@ -1471,6 +1473,14 @@ bool UMeshPaintMode::CanImportMeshPaintTextureFromVertexColors() const
 	for (UStaticMeshComponent* Component : StaticMeshComponents)
 	{
 		if (!Component->CanMeshPaintTextureColors())
+		{
+			continue;
+		}
+
+		// The import reads LOD 0 vertex data on the CPU.
+		UStaticMesh const* StaticMesh = Component->GetStaticMesh();
+		FStaticMeshRenderData const* RenderData = StaticMesh ? StaticMesh->GetRenderData() : nullptr;
+		if (RenderData == nullptr || RenderData->LODResources.IsEmpty() || !RenderData->LODResources[0].VertexBuffers.StaticMeshVertexBuffer.GetAllowCPUAccess())
 		{
 			continue;
 		}
