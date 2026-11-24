@@ -113,7 +113,8 @@
 		},
 		{
 			"Name": "MovieRenderPipelineToolset",
-			"Enabled": true
+			"Enabled": true,
+			"Optional": true
 		},
 		{
 			"Name": "NavMeshToolset",
