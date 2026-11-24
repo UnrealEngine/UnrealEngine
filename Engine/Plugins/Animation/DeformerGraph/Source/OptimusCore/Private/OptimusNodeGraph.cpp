@@ -532,6 +532,18 @@ UOptimusNode* UOptimusNodeGraph::AddNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InNodeClass)
+	{
+		UE_LOGF(LogOptimusCore, Error, "Cannot add a node with a null node class.");
+		return nullptr;
+	}
+
+	if (InNodeClass->HasAnyClassFlags(CLASS_Abstract))
+	{
+		UE_LOG(LogOptimusCore, Error, TEXT("Cannot add a node of abstract class '%s'."), *InNodeClass->GetName());
+		return nullptr;
+	}
+
 	return AddNodeInternal(InNodeClass, InPosition, /*InNodeConfigFunc*/{});
 }
 
@@ -541,6 +553,12 @@ UOptimusNode* UOptimusNodeGraph::AddValueNode(
 	const FVector2D& InPosition
 	)
 {
+	if (!InDataTypeRef.IsValid())
+	{
+		UE_LOG(LogOptimusCore, Error, TEXT("Cannot add a value node with an invalid data type '%s'."), *InDataTypeRef.TypeName.ToString());
+		return nullptr;
+	}
+
 	UClass *ValueNodeClass = UOptimusNode_ConstantValueGeneratorClass::GetClassForType(GetPackage(), InDataTypeRef);
 	return AddNodeInternal(ValueNodeClass, InPosition, /*InNodeConfigFunc*/{});
 }
