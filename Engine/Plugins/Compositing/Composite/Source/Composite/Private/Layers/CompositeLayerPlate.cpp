@@ -258,6 +258,8 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate, GetWorld());
 	}
 
+	UpdatePrefilteredAlphaOverride();
+
 	const bool bIsRendering = IsRendering();
 	if (!bIsRendering)
 	{
@@ -1205,6 +1207,39 @@ void UCompositeLayerPlate::OverrideTranslucencyConsoleVariables(bool bOverride) 
 	}
 }
 
+void UCompositeLayerPlate::OverridePrefilteredAlphaConsoleVariable(bool bOverride) const
+{
+	static TSet<const UCompositeLayerPlate*> ActiveOverrideLayers;
+	const TCHAR* CVarName = TEXT("r.TSR.PrefilteredAlpha");
+
+	if (bOverride)
+	{
+		if (ActiveOverrideLayers.IsEmpty())
+		{
+			FCompositeCVarOverrideManager::Get().Override(CVarName, 1);
+		}
+
+		ActiveOverrideLayers.Add(this);
+	}
+	else if (ActiveOverrideLayers.Remove(this) > 0 && ActiveOverrideLayers.IsEmpty())
+	{
+		FCompositeCVarOverrideManager::Get().Restore(CVarName);
+	}
+}
+
+void UCompositeLayerPlate::UpdatePrefilteredAlphaOverride() const
+{
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+
+	// Pre-keyed media and soft mattes need the same reconstruction as plates with a keyer pass.
+	const bool bNeedsOverride = bIsHoldoutEnabled
+		&& IsValid(CompositeActor)
+		&& CompositeActor->HasActorRegisteredAllComponents()
+		&& IsRendering()
+		&& !GetPrimitives().IsEmpty();
+	OverridePrefilteredAlphaConsoleVariable(bNeedsOverride);
+}
+
 bool UCompositeLayerPlate::HasAfterDOFTranslucentMaterial() const
 {
 	const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
@@ -1351,6 +1386,7 @@ void UCompositeLayerPlate::UpdateCompositeMeshes(bool bRegisterOnly) const
 	}
 
 	UpdateTranslucencyOverride();
+	UpdatePrefilteredAlphaOverride();
 }
 
 void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const
@@ -1459,6 +1495,7 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 
 		constexpr bool bOverride = false;
 		OverrideTranslucencyConsoleVariables(bOverride);
+		OverridePrefilteredAlphaConsoleVariable(bOverride);
 	}
 }
 

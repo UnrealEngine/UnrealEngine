@@ -357,6 +357,12 @@ private:
 	/** Pushes or releases the translucency CVar overrides based on whether AfterDOF translucent materials are currently present in this layer. */
 	void UpdateTranslucencyOverride() const;
 
+	/** Shares a global TSR prefiltered-alpha override with other rendering plate holdouts. */
+	void OverridePrefilteredAlphaConsoleVariable(bool bOverride) const;
+
+	/** Updates the override for resolved plate meshes using holdout, independent of keyer passes or plate mode. */
+	void UpdatePrefilteredAlphaOverride() const;
+
 	/** Convenience function to check if the material is AfterDOF translucent. */
 	bool IsUsingAfterDOFTranslucency(UMaterialInterface* MaterialInterface) const;
 
