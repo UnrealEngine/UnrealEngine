@@ -199,6 +199,18 @@ TEST_CASE_NAMED(FVersePath_Accessors, "System::Core::Containers::VersePath.Acces
 	CHECK(P.GetVerseDomain().Equals(FString(TEXT("User@Domain.com")), ESearchCase::CaseSensitive));
 	CHECK(P.GetVerseDomainAsStringView().Equals(TEXTVIEW("User@Domain.com"), ESearchCase::CaseSensitive));
 	CHECK(P.GetPathExceptVerseDomain().Equals(FString(TEXT("/Foo/Bar")), ESearchCase::CaseSensitive));
+
+	// A domain may start with "Classes_", which mount point names strip
+	FVersePath ClassesPrefixed;
+	REQUIRE(FVersePath::TryMake(ClassesPrefixed, TEXT("/Classes_User@Domain.com/Foo")));
+	CHECK(ClassesPrefixed.GetVerseDomain().Equals(FString(TEXT("Classes_User@Domain.com")), ESearchCase::CaseSensitive));
+	CHECK(ClassesPrefixed.GetVerseDomainAsStringView().Equals(TEXTVIEW("Classes_User@Domain.com"), ESearchCase::CaseSensitive));
+	CHECK(ClassesPrefixed.GetPathExceptVerseDomain().Equals(FString(TEXT("/Foo")), ESearchCase::CaseSensitive));
+
+	// A Verse path that holds no path has no domain
+	FVersePath Empty;
+	CHECK(Empty.GetVerseDomainAsStringView().IsEmpty());
+	CHECK(Empty.GetPathExceptVerseDomain().IsEmpty());
 }
 
 TEST_CASE_NAMED(FVersePath_Validation_FullPath, "System::Core::Containers::VersePath.Validation.FullPath",

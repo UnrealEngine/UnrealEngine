@@ -7,7 +7,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Misc/PathViews.h"
 #include "VersePathFwd.h"
 
 class FOutputDevice;

@@ -474,12 +474,22 @@ namespace UE::VersePath::Private
 
 FString UE::Core::FVersePath::GetVerseDomain() const
 {
-	return FString(FPathViews::GetMountPointNameFromPath(PathString));
+	return FString(GetVerseDomainAsStringView());
 }
 
 FStringView UE::Core::FVersePath::GetVerseDomainAsStringView() const
 {
-	return FPathViews::GetMountPointNameFromPath(PathString);
+	// The Verse domain is everything between the leading slash and the next one. FPathViews::GetMountPointNameFromPath
+	// is not used for it: it strips a "Classes_" prefix, which a Verse domain can start with.
+	FStringView PathAfterRoot = PathString;
+	if (!PathAfterRoot.StartsWith(TEXT('/')))
+	{
+		return FStringView();
+	}
+
+	PathAfterRoot.RightChopInline(1);
+	int32 DomainEnd = INDEX_NONE;
+	return PathAfterRoot.FindChar(TEXT('/'), DomainEnd) ? PathAfterRoot.Left(DomainEnd) : PathAfterRoot;
 }
 
 int32 UE::Core::FVersePath::Compare(const FVersePath& Other) const
