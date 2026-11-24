@@ -529,6 +529,8 @@ FString TraceTimingCalltree(
 	FJsonDomBuilder::FArray CallerArr;
 	if (bShowCallers)
 	{
+		// A root scope (Depth 0) has ParentTimerId 0, which is also a timer's id: roots go under an id no timer has.
+		constexpr uint32 RootCallerId = ~0u;
 		struct FCallerStats
 		{
 			uint32 ParentId = 0;
@@ -542,8 +544,9 @@ FString TraceTimingCalltree(
 		{
 			for (const FScopeEvent& Ev : *TargetEvents)
 			{
-				FCallerStats& Stats = CallerMap.FindOrAdd(Ev.ParentTimerId);
-				Stats.ParentId = Ev.ParentTimerId;
+				const uint32 ParentId = Ev.Depth == 0 ? RootCallerId : Ev.ParentTimerId;
+				FCallerStats& Stats = CallerMap.FindOrAdd(ParentId);
+				Stats.ParentId = ParentId;
 				Stats.Count++;
 				double Ms = Ev.Duration * 1000.0;
 				if (FMath::IsFinite(Ms) && Ms >= 0.0)
@@ -566,7 +569,7 @@ FString TraceTimingCalltree(
 
 		for (const FCallerStats& Caller : CallerList)
 		{
-			FString ParentName = (Caller.ParentId == 0) ? FString(TEXT("<root>"))
+			FString ParentName = (Caller.ParentId == RootCallerId) ? FString(TEXT("<root>"))
 				: (TimerInfoMap.Find(Caller.ParentId)
 					? TimerInfoMap.Find(Caller.ParentId)->Name
 					: FString::Printf(TEXT("Timer_%u"), Caller.ParentId));
@@ -596,7 +599,8 @@ FString TraceTimingCalltree(
 			uint32 ChildTimerId = Pair.Key;
 			for (const FScopeEvent& Ev : Pair.Value)
 			{
-				if (Ev.ParentTimerId == TargetTimerId)
+				// A root scope's ParentTimerId 0 names no parent, also when the target is timer 0.
+				if (Ev.Depth > 0 && Ev.ParentTimerId == TargetTimerId)
 				{
 					FCalleeStats& Stats = CalleeMap.FindOrAdd(ChildTimerId);
 					Stats.ChildId = ChildTimerId;

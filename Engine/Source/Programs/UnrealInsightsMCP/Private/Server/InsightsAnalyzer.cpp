@@ -5,7 +5,12 @@
 #include "StatsDecoders.h"
 #include "TraceSession.h"
 
+#include "Algo/AnyOf.h"
+#include "Algo/IsSorted.h"
+#include "Algo/StableSort.h"
 #include "TraceServices/Utils.h"
+
+#include <limits>
 
 FInsightsAnalyzer::FInsightsAnalyzer(
 	FSessionMetadata& InMetadata,
@@ -99,6 +104,8 @@ void FInsightsAnalyzer::OnStatsSpec(const FOnEventContext& Context)
 	}
 	EventData.GetString("Group", Spec.Group);
 	Spec.bIsFloat = EventData.GetValue<bool>("IsFloatingPoint", false);
+	// A spec after the stat's first batch still resets it at every game frame: the samples are written at the end.
+	Spec.bIsResetEveryFrame = Spec.bIsResetEveryFrame || EventData.GetValue<bool>("ShouldClearEveryFrame", false);
 
 	// Assign a counter ID and register in session (may already exist from early batch)
 	FCounterInfo& Info = (Spec.CounterId != InvalidCounterId) ? CounterInfoMapRef.FindChecked(Spec.CounterId) : RegisterCounter(Spec);
@@ -112,15 +119,12 @@ void FInsightsAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool b
 	uint32 ThreadId = TraceAnalysisCore::GetThreadIdField(Context);
 	FThreadState& ThreadState = GetThreadState(ThreadId);
 
-	// The shared walk owns the byte decode; MCP's disposition is to promote every op to a double
-	// counter sample (integer ops included) and to auto-create a "Stat_%u" spec for any id not yet
-	// seen via a Stats::Spec event. Promotion and unknown-name formatting are frontend policy, not
+	// The shared walk owns the byte decode. MCP keeps each op for the end of the analysis (WriteStatSamples), and gives
+	// a stat id not yet seen via a Stats::Spec event a "Stat_%u" spec. Unknown-name formatting is frontend policy, not
 	// the decoder's.
 	TraceAnalysisCore::WalkStatsEventBatch(Context, bV2, ThreadState.LastCycle,
 		[this](const TraceAnalysisCore::FDecodedStatOp& Op)
 		{
-			const double Value = Op.bIsFloat ? Op.DoubleValue : static_cast<double>(Op.IntValue);
-
 			FStatSpec& Spec = StatSpecs.FindOrAdd(Op.StatId);
 			if (Spec.CounterId == InvalidCounterId)
 			{
@@ -130,11 +134,120 @@ void FInsightsAnalyzer::OnStatsEventBatch(const FOnEventContext& Context, bool b
 				Info.Name = Spec.Name;
 			}
 
-			FCounterSample Sample;
-			Sample.Time = Op.Time;
-			Sample.Value = Value;
-			CounterSamplesRef.FindOrAdd(Spec.CounterId).Add(Sample);
+			FStatOp& StatOp = Spec.Ops.AddDefaulted_GetRef();
+			StatOp.Time = Op.Time;
+			StatOp.bIsSet =
+				Op.Op == TraceAnalysisCore::EOpType::SetInteger || Op.Op == TraceAnalysisCore::EOpType::SetFloat;
+			StatOp.bIsFloat = Op.bIsFloat;
+			if (Op.bIsFloat)
+			{
+				StatOp.DoubleValue = Op.DoubleValue;
+			}
+			else
+			{
+				// Increment and Decrement too: the decoder gives their amount, +1 or -1.
+				StatOp.IntValue = Op.IntValue;
+			}
 		});
+}
+
+void FInsightsAnalyzer::OnAnalysisEnd()
+{
+	// Game frames come from one thread, so they start in time order; WriteStatSamples needs that, so a trace that says
+	// otherwise is sorted.
+	TConstArrayView<double> GameFrameStarts;
+	TArray<double> SortedGameFrameStarts;
+	if (const TArray<double>* Starts = FrameData.FrameStartTimes.Find(0))
+	{
+		GameFrameStarts = *Starts;
+		if (!Algo::IsSorted(GameFrameStarts))
+		{
+			SortedGameFrameStarts = *Starts;
+			SortedGameFrameStarts.Sort();
+			GameFrameStarts = SortedGameFrameStarts;
+		}
+	}
+
+	for (TPair<uint32, FStatSpec>& Pair : StatSpecs)
+	{
+		WriteStatSamples(Pair.Value, GameFrameStarts);
+	}
+}
+
+void FInsightsAnalyzer::WriteStatSamples(FStatSpec& Spec, TConstArrayView<double> GameFrameStarts)
+{
+	if (Spec.Ops.IsEmpty())
+	{
+		return;
+	}
+
+	// As Insights computes a Stats counter (StatsTraceAnalysis.cpp, CountersPrivate.h): the ops apply in time order,
+	// whatever order their batches came in. One thread's ops come in time order, so the ops of a stat that one thread
+	// changes need no sort; ops at the same time keep the order they came in.
+	if (!Algo::IsSortedBy(Spec.Ops, &FStatOp::Time))
+	{
+		Algo::StableSortBy(Spec.Ops, &FStatOp::Time);
+	}
+
+	// An integer stat keeps an int64 value, as Insights does, and its sample is that value as a double; a float stat
+	// keeps a double. A float op makes the stat a float one: a stat without a Stats.Spec has no other type.
+	const bool bIsFloat = Spec.bIsFloat || Algo::AnyOf(Spec.Ops, [](const FStatOp& Op) { return Op.bIsFloat; });
+	int64 IntValue = 0;
+	double FloatValue = 0.0;
+
+	TArray<FCounterSample>& Samples = CounterSamplesRef.FindOrAdd(Spec.CounterId);
+	Samples.Reserve(Samples.Num() + Spec.Ops.Num());
+	auto AddSample = [&Samples](double Time, double Value)
+	{
+		FCounterSample& Sample = Samples.AddDefaulted_GetRef();
+		Sample.Time = Time;
+		Sample.Value = Value;
+	};
+
+	// A stat the runtime clears every frame goes back to 0 at the first game frame that starts at or after its last op,
+	// as Insights resets it: an op at the start time of a frame is still in the frame before. Only a change makes a
+	// sample: a reset of a value already 0 adds none.
+	int32 NextFrame = 0;
+	auto ResetBefore = [&](double Time)
+	{
+		if (!Spec.bIsResetEveryFrame)
+		{
+			return;
+		}
+		const int32 FirstFrame = NextFrame;
+		while (NextFrame < GameFrameStarts.Num() && GameFrameStarts[NextFrame] < Time)
+		{
+			++NextFrame;
+		}
+		if (NextFrame > FirstFrame && (bIsFloat ? FloatValue != 0.0 : IntValue != 0))
+		{
+			IntValue = 0;
+			FloatValue = 0.0;
+			AddSample(GameFrameStarts[FirstFrame], 0.0);
+		}
+	};
+
+	for (const FStatOp& Op : Spec.Ops)
+	{
+		ResetBefore(Op.Time);
+		if (bIsFloat)
+		{
+			const double Amount = Op.bIsFloat ? Op.DoubleValue : static_cast<double>(Op.IntValue);
+			FloatValue = Op.bIsSet ? Amount : FloatValue + Amount;
+			AddSample(Op.Time, FloatValue);
+		}
+		else
+		{
+			// The sum wraps where an int64 overflows, as a malformed trace can ask, instead of being undefined.
+			IntValue = Op.bIsSet
+				? Op.IntValue
+				: static_cast<int64>(static_cast<uint64>(IntValue) + static_cast<uint64>(Op.IntValue));
+			AddSample(Op.Time, static_cast<double>(IntValue));
+		}
+	}
+	ResetBefore(std::numeric_limits<double>::infinity());
+
+	Spec.Ops.Empty();
 }
 
 FCounterInfo& FInsightsAnalyzer::RegisterCounter(FStatSpec& Spec)

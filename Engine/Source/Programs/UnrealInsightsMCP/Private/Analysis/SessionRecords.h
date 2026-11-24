@@ -26,7 +26,7 @@ struct FScopeEvent
 	double ExclusiveDuration = 0.0; // duration minus direct children
 	uint32 ThreadId = 0;
 	int32 Depth = 0;
-	uint32 ParentTimerId = 0; // resolved timer ID of direct parent (0 = root)
+	uint32 ParentTimerId = 0; // resolved timer ID of direct parent; 0 for a root too, which Depth 0 tells apart from timer 0
 };
 
 // Counter spec

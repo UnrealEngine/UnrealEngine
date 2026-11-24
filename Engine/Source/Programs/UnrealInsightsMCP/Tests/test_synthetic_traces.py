@@ -1,8 +1,10 @@
 """Analysis of data no capture has, from traces this script writes (trace_writer.py): a region's name, also in builds
 without checks; the first counter, without samples, found by trace_counter_values; Counters and Stats counters with
 ids of their own past 10,000 counters; a trace with more than 65,536 counters; Stats batches with a varint
-longer than 10 bytes or an op the decoder does not know; trace_object_metrics on a snapshot without objects; the CSV
-frame of a Frame scope that ends before its metadata event, in trace_csv_frames and the CLI's CsvFrames records;
+longer than 10 bytes or an op the decoder does not know; Stats counter values from every op, in time order whatever
+order their batches come in, and reset at each game frame; trace_timing_calltree's root scopes; trace_object_metrics
+on a snapshot without objects; the CSV frame of a Frame scope that ends before its metadata event, in trace_csv_frames
+and the CLI's CsvFrames records;
 trace_net_huge_object_breakdown at depths 1, 2 and past the deepest level; a GPU queue without GPU scopes, as a
 -nullrhi run traces it, also with an end without its begin, and one with GPU work only in GPU frame 0 (which the
 GPU tools leave out), before the first frame boundary and after one that ends the engine's frame 0, in trace_open
@@ -10,6 +12,7 @@ and the trace-gpu tools; GPU scopes before their queue's QueueSpec, on a queue w
 trace without any, in trace_open and the trace-gpu tools. No trace file needed. Any platform."""
 import itertools
 import os
+import struct
 
 from common import (EXE, Proxy, check, env_for, fresh_state, info, json_lines, need, report, require_exe, run_exe,
                     section, tool_json)
@@ -23,6 +26,10 @@ COUNTER_SET_INT = [("Cycle", UINT64), ("Value", INT64), ("CounterId", UINT16)]
 STATS_SPEC = [("Id", UINT32), ("Name", ANSI_STRING), ("Group", ANSI_STRING), ("IsFloatingPoint", BOOL)]
 STATS_BATCH = [("Data", UINT8_ARRAY)]
 STAT_SET_INTEGER, STAT_UNKNOWN_OP = 3, 6
+STAT_INCREMENT, STAT_DECREMENT, STAT_ADD_INTEGER, STAT_ADD_FLOAT, STAT_SET_FLOAT = 0, 1, 2, 4, 5
+STATS_SPEC_CLEARED = STATS_SPEC + [("ShouldClearEveryFrame", BOOL)]
+BEGIN_FRAME = [("Cycle", UINT64), ("FrameType", UINT8)]
+GAME_FRAME, RENDERING_FRAME = 0, 1
 CPU_EVENT_SPEC = [("Id", UINT32), ("Name", WIDE_STRING)]
 CPU_METADATA = [("Id", UINT32), ("SpecId", UINT32), ("Metadata", UINT8_ARRAY)]
 CPU_BATCH = [("Data", UINT8_ARRAY)]
@@ -57,6 +64,72 @@ def stat_op(stat_id, op, seconds, trace, value=None):
     """One op of a Stats batch: id and op, the cycle (absolute, as the first op of a batch), the value."""
     data = varint((stat_id << 3) | op) + varint(trace.cycle(seconds))
     return data + (zigzag(value) if value is not None else b"")
+
+
+def float_op(stat_id, op, seconds, trace, value):
+    """One float op of a Stats batch: its value is a double, as the runtime writes it."""
+    return varint((stat_id << 3) | op) + varint(trace.cycle(seconds)) + struct.pack("<d", value)
+
+
+def scope_begin(trace, seconds, spec_id):
+    """The begin of a CpuProfiler.EventBatchV3 scope without metadata: its cycle, then its spec id shifted left by 1."""
+    return varint((trace.cycle(seconds) << 2) | 1) + varint(spec_id << 1)
+
+
+def scope_end(trace, seconds):
+    return varint(trace.cycle(seconds) << 2)
+
+
+def write_ops_trace(path):
+    """Stats counters changed by every op: one integer, one float, and one the runtime clears every game frame, with
+    game and rendering frames; batches that come out of their ops' time order, as threads send them when their buffers
+    fill: one after a later one, and one after game frames that started after its ops; an integer value past 2^53; a
+    stat's first batch before its Stats.Spec, which says the runtime clears it every frame, with a game frame between
+    them; and CPU scopes: SynthAlpha, the first timer (id 0), with its child SynthBeta, then SynthGamma, a root of its
+    own. All events are on one thread, in the order written."""
+    with TraceWriter(path) as trace:
+        trace.declare("Misc", "BeginFrame", BEGIN_FRAME)
+        trace.declare("Stats", "Spec", STATS_SPEC_CLEARED)
+        trace.declare("Stats", "EventBatch2", STATS_BATCH)
+        trace.declare("CpuProfiler", "EventSpec", CPU_EVENT_SPEC)
+        trace.declare("CpuProfiler", "EventBatchV3", CPU_BATCH)
+        trace.event("CpuProfiler", "EventSpec", Id=1, Name="SynthAlpha")
+        trace.event("CpuProfiler", "EventSpec", Id=2, Name="SynthBeta")
+        trace.event("CpuProfiler", "EventSpec", Id=3, Name="SynthGamma")
+        trace.event("Stats", "Spec", Id=1, Name="SynthOpsInt", Group="Synth")
+        trace.event("Stats", "Spec", Id=2, Name="SynthOpsFloat", Group="Synth", IsFloatingPoint=True)
+        trace.event("Stats", "Spec", Id=3, Name="SynthOpsPerFrame", Group="Synth", ShouldClearEveryFrame=True)
+        trace.event("Stats", "Spec", Id=4, Name="SynthOpsLate", Group="Synth", ShouldClearEveryFrame=True)
+        trace.event("Stats", "Spec", Id=5, Name="SynthOpsOrder", Group="Synth")
+        trace.event("Stats", "Spec", Id=6, Name="SynthOpsBig", Group="Synth")
+        for seconds, op, value in ((1.0, STAT_SET_INTEGER, 10), (1.1, STAT_INCREMENT, None), (1.2, STAT_ADD_INTEGER, 5),
+                                   (1.3, STAT_DECREMENT, None), (1.4, STAT_ADD_INTEGER, -20)):
+            trace.event("Stats", "EventBatch2", Data=stat_op(1, op, seconds, trace, value))
+        for seconds, op, value in ((1.0, STAT_SET_FLOAT, 1.5), (1.1, STAT_ADD_FLOAT, 2.25), (1.2, STAT_SET_FLOAT, 0.5)):
+            trace.event("Stats", "EventBatch2", Data=float_op(2, op, seconds, trace, value))
+        # The Add 5 of 1.1 comes before the Set 10 of 1.0 and the Add 1 of 1.2.
+        trace.event("Stats", "EventBatch2", Data=stat_op(5, STAT_ADD_INTEGER, 1.1, trace, 5))
+        trace.event("Stats", "EventBatch2", Data=stat_op(5, STAT_SET_INTEGER, 1.0, trace, 10)
+                    + stat_op(5, STAT_ADD_INTEGER, 1.2, trace, 1))
+        # 2^53 + 1, which a double rounds to 2^53, then -2^53: the value is 1.
+        trace.event("Stats", "EventBatch2", Data=stat_op(6, STAT_SET_INTEGER, 1.0, trace, 2**53 + 1)
+                    + stat_op(6, STAT_ADD_INTEGER, 1.1, trace, -2**53))
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(2.0), FrameType=GAME_FRAME)
+        trace.event("Stats", "EventBatch2", Data=stat_op(3, STAT_INCREMENT, 2.1, trace))
+        trace.event("Stats", "EventBatch2", Data=stat_op(3, STAT_ADD_INTEGER, 2.2, trace, 4))
+        trace.event("Stats", "EventBatch2", Data=stat_op(7, STAT_INCREMENT, 2.1, trace))
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(2.5), FrameType=RENDERING_FRAME)
+        trace.event("Stats", "EventBatch2", Data=stat_op(3, STAT_INCREMENT, 2.6, trace))
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(3.0), FrameType=GAME_FRAME)
+        trace.event("Stats", "Spec", Id=7, Name="SynthOpsLateSpec", Group="Synth", ShouldClearEveryFrame=True)
+        trace.event("Stats", "EventBatch2", Data=stat_op(3, STAT_INCREMENT, 3.1, trace))
+        trace.event("Stats", "EventBatch2", Data=stat_op(7, STAT_INCREMENT, 3.1, trace))
+        trace.event("Misc", "BeginFrame", Cycle=trace.cycle(4.0), FrameType=GAME_FRAME)
+        # Ops of the frames that started at 2.0 and 3.0, after the frame of 4.0.
+        trace.event("Stats", "EventBatch2", Data=stat_op(4, STAT_INCREMENT, 2.1, trace)
+                    + stat_op(4, STAT_INCREMENT, 2.3, trace) + stat_op(4, STAT_ADD_INTEGER, 3.1, trace, 3))
+        trace.event("CpuProfiler", "EventBatchV3", Data=scope_begin(trace, 5.0, 1) + scope_begin(trace, 5.2, 2)
+                    + scope_end(trace, 5.5) + scope_end(trace, 6.0) + scope_begin(trace, 7.0, 3) + scope_end(trace, 7.5))
 
 
 def write_main_trace(path):
@@ -277,6 +350,14 @@ def check_values(answer, name, values):
           f"{name}: values {values} ({str(answer)[:200]})")
 
 
+def check_samples(answer, name, times, values):
+    """answer is the counter of that exact name with exactly those values, at those times (to the nanosecond)."""
+    got = answer.get("times") if isinstance(answer, dict) else None
+    got_times = [round(t, 9) for t in got] if isinstance(got, list) else got
+    check(isinstance(answer, dict) and answer.get("name") == name and answer.get("values") == values
+          and got_times == times, f"{name}: values {values} at {times} ({str(answer)[:300]})")
+
+
 def check_no_samples(answer, name):
     """answer is the no-samples error of the counter of that exact name."""
     error = answer.get("error", "") if isinstance(answer, dict) else ""
@@ -291,6 +372,7 @@ many_trace = os.path.join(state, "synthetic_many_counters.utrace")
 snapshot_trace = os.path.join(state, "synthetic_snapshot.utrace")
 csv_frames_trace = os.path.join(state, "synthetic_csv_frames.utrace")
 net_trace = os.path.join(state, "synthetic_net.utrace")
+ops_trace = os.path.join(state, "synthetic_ops.utrace")
 # The same GPU data, from a -nullrhi run, from a run without it, and with an end without its begin: (trace, its run,
 # its command line, -nullrhi, an orphan end).
 gpu_traces = ((os.path.join(state, "synthetic_gpu_nullrhi.utrace"), "a -nullrhi run",
@@ -316,6 +398,7 @@ write_many_counters_trace(many_trace)
 write_snapshot_trace(snapshot_trace)
 write_csv_frames_trace(csv_frames_trace)
 write_net_trace(net_trace)
+write_ops_trace(ops_trace)
 for gpu_trace, _, command_line, _, orphan_end in gpu_traces:
     write_gpu_queue_trace(gpu_trace, command_line, orphan_end=orphan_end)
 write_gpu_queue_trace(gpu_frame_zero_trace, " -trace=default -unattended", frame_zero_work=True)
@@ -323,6 +406,7 @@ for gpu_trace, _, _, spec in gpu_queue_spec_traces:
     write_gpu_queue_spec_trace(gpu_trace, spec)
 info(f"traces written: {os.path.getsize(main_trace)}, {os.path.getsize(many_trace)}, "
      f"{os.path.getsize(snapshot_trace)}, {os.path.getsize(csv_frames_trace)}, {os.path.getsize(net_trace)}, "
+     f"{os.path.getsize(ops_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_traces)}, {os.path.getsize(gpu_frame_zero_trace)}, "
      f"{', '.join(str(os.path.getsize(trace[0])) for trace in gpu_queue_spec_traces)} bytes")
 
@@ -489,6 +573,42 @@ for gpu_trace, case, expected, spec in gpu_queue_spec_traces:
         summary = call(p, next(rids), "trace-gpu", "trace_gpu_frame_summary", {"budget_ms": 16.7})
         check(isinstance(summary, dict) and bool(no_kept) and summary.get("error") == " ".join(warnings),
               f"trace_gpu_frame_summary: the trace_open warnings, joined, as its error ({str(summary)[:400]})")
+
+section("stats ops: Increment, Decrement and Add change a Stats counter's value and Set replaces it, as Insights "
+        "applies them: in time order, whatever order their batches come in, and an integer value as an int64")
+need(open_trace(p, next(rids), ops_trace), "the synthetic ops trace loads")
+check_values(counter_values(p, next(rids), "SynthOpsInt"), "SynthOpsInt", [10, 11, 16, 15, -5])
+check_values(counter_values(p, next(rids), "SynthOpsFloat"), "SynthOpsFloat", [1.5, 3.75, 0.5])
+check_samples(counter_values(p, next(rids), "SynthOpsOrder"), "SynthOpsOrder", [1.0, 1.1, 1.2], [10, 15, 16])
+big = counter_values(p, next(rids), "SynthOpsBig")
+big_values = big.get("values") if isinstance(big, dict) else None
+check(isinstance(big_values, list) and len(big_values) == 2 and big_values[-1] == 1,
+      f"SynthOpsBig: an integer stat keeps its value past 2^53: 2^53 + 1, then -2^53, gives 1 ({str(big)[:200]})")
+
+section("stats reset every frame: a counter the runtime clears every frame starts each game frame at 0, not each rendering frame")
+check_samples(counter_values(p, next(rids), "SynthOpsPerFrame"), "SynthOpsPerFrame", [2.1, 2.2, 2.6, 3.0, 3.1, 4.0],
+              [1, 5, 6, 0, 1, 0])
+check_samples(counter_values(p, next(rids), "SynthOpsLate"), "SynthOpsLate", [2.1, 2.3, 3.0, 3.1, 4.0], [1, 2, 0, 3, 0])
+check_samples(counter_values(p, next(rids), "SynthOpsLateSpec"), "SynthOpsLateSpec", [2.1, 3.0, 3.1, 4.0], [1, 0, 1, 0])
+
+section("calltree roots: the first timer (id 0) is no root, and a root scope is no callee of it")
+
+
+def calltree(name):
+    """trace_timing_calltree of a timer, both directions: (caller names, callee names), each sorted."""
+    tree = call(p, next(rids), "trace-cpu", "trace_timing_calltree", {"timer_name": name, "direction": "both"})
+    tree = tree if isinstance(tree, dict) else {}
+    return (sorted(c.get("name") for c in tree.get("callers", [])),
+            sorted(c.get("name") for c in tree.get("callees", [])), str(tree)[:300])
+
+
+callers, callees, answer = calltree("SynthAlpha")
+check(callers == ["<root>"] and callees == ["SynthBeta"],
+      f"SynthAlpha, timer 0: called from the root, calls SynthBeta only, not itself or SynthGamma ({answer})")
+callers, callees, answer = calltree("SynthBeta")
+check(callers == ["SynthAlpha"] and callees == [], f"SynthBeta: called from SynthAlpha, not from the root ({answer})")
+callers, callees, answer = calltree("SynthGamma")
+check(callers == ["<root>"] and callees == [], f"SynthGamma: called from the root ({answer})")
 p.close()
 result = run_exe([EXE, csv_frames_trace, "-logger=CsvFrames"], timeout=120)
 records = [(o.get("time_s"), o.get("csv_frame")) for o in json_lines(result.stdout)[0]
