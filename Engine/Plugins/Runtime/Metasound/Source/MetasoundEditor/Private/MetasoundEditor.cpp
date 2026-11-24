@@ -3,6 +3,8 @@
 #include "MetasoundEditor.h"
 
 #include "Algo/AnyOf.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetToolsModule.h"
 #include "AudioAnalyzerRack.h"
 #include "AudioDevice.h"
 #include "AudioWidgetsEnums.h"
@@ -30,6 +32,7 @@
 #include "GraphEditorDragDropAction.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "IAssetTools.h"
 #include "IAudioExtensionPlugin.h"
 #include "IDetailsView.h"
 #include "IMetasoundEngineModule.h"
@@ -106,6 +109,7 @@
 #include "Styling/StyleColors.h"
 #include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "WorkflowOrientedApp/WorkflowTabFactory.h"
 
@@ -125,6 +129,7 @@ namespace Metasound
 			static bool bEnableLiveAudition = false;
 			static bool bIgnoreDocTemplateVisibilitySettings = false;
 			static bool bShowGraphOverride = false;
+			static bool bEnforceMetaverseCompliancePublicLock = true;
 			static const FText LoadingAssetsFormat = LOCTEXT("MetaSoundScanInProgressNotificationText", "Loading {0} MetaSound Assets...");
 
 			FAutoConsoleVariableRef CVarMetaSoundEditorEnableLiveAudition(
@@ -140,6 +145,15 @@ namespace Metasound
 				bIgnoreDocTemplateVisibilitySettings,
 				TEXT("If true, all settings on a MetaSound Template for what is and is not visible in editor are ignored and all tabs are invokable.")
 				TEXT("Default: false"),
+				ECVF_Default);
+
+			FAutoConsoleVariableRef CVarMetaSoundEnforceMetaverseCompliancePublicLock(
+				TEXT("au.MetaSound.Editor.EnforceMetaverseCompliancePublicLock"),
+				bEnforceMetaverseCompliancePublicLock,
+				TEXT("If true (default), a MetaSound marked Public has its graph, pages and members locked for editing, warns before being set Public, ")
+				TEXT("and cannot be set back to Private. Disabling this does not make any of those transitions safe, it only turns off the editor's ")
+				TEXT("enforcement of them, so use it only for demos or to clean up test assets, not as a real compliance exception.\n")
+				TEXT("Default: true"),
 				ECVF_Default);
 
 			TFunction<bool(UUserWidget*)> GetPresetWidgetFilterFunction(const FMetaSoundFrontendDocumentBuilder& DocBuilder)
@@ -307,6 +321,61 @@ namespace Metasound
 			return !MetaSoundEditorModule.IsRestrictedMode();
 		}
 
+		bool IsMetaSoundMetaverseCompliancePublicLockEnforced()
+		{
+			return AssetEditorPrivate::bEnforceMetaverseCompliancePublicLock;
+		}
+
+		// A non-Private MetaSound (Public or EpicInternal) may already be referenced cross-plugin by a cooked
+		// consumer that never recooks, so its graph, pages and members must go read-only the moment the asset
+		// leaves Private. EpicInternal is narrower than Public but still externally referenceable, so it carries
+		// the identical desync risk.
+		//
+		// The raw specifier alone isn't trustworthy for content that predates this lock: UPackage::
+		// GetAssetAccessSpecifier() returns Public when no package flags have ever been set, which is exactly
+		// how a genuinely-published asset reads too. IsAssetAccessRelevant() is the same check the Content
+		// Browser's own Access menu uses to decide whether to offer Public/Epic Internal/Private for this asset
+		// at all (AssetViewTypes.cpp, AssetContextMenu.cpp): in a plain UE5/6 project with no Fortnite/Valkyrie
+		// system registered it's unconditionally false, and even inside one it's false for an asset outside a
+		// directly-exposing plugin once that asset already reads Public, which is exactly the "never actually
+		// published, just defaulted" case. MetaSound's own factories and PostDuplicate (MetasoundFactory.cpp,
+		// MetasoundEngineAsset.h) force new and duplicated assets to start Private explicitly, so this check
+		// only ever matters for content that predates this lock.
+		bool IsMetaSoundAssetExternallyReferenceable(const UObject* InMetaSoundObject)
+		{
+			if (!IsMetaSoundMetaverseCompliancePublicLockEnforced())
+			{
+				return false;
+			}
+
+			const UPackage* Package = InMetaSoundObject ? InMetaSoundObject->GetPackage() : nullptr;
+			if (!Package || Package->GetAssetAccessSpecifier() == EAssetAccessSpecifier::Private)
+			{
+				return false;
+			}
+
+			// IsAssetAccessRelevant() alone can't tell a just-now-published asset apart from a legacy one that
+			// merely defaults to non-Private, once outside a directly-exposing plugin: Fortnite's own delegate
+			// reads relevant as (CurrentSpecifier != Public) there, which goes false the moment a freshly-raised
+			// asset actually becomes Public, unlocking it right when the lock matters most. HasBeenExplicitly
+			// Published() is the signal that survives that transition: it's set once, by ConfirmSetMetaSoundAsset
+			// AccessTo, at the exact moment a raise is deliberately committed, and is false for anything that
+			// merely defaults. Directly-exposing-plugin assets are untouched by this, since IsAssetAccessRelevant
+			// is already unconditionally true for them regardless of specifier.
+			if (const IMetaSoundDocumentInterface* DocInterface = Cast<const IMetaSoundDocumentInterface>(InMetaSoundObject))
+			{
+				if (DocInterface->HasBeenExplicitlyPublished())
+				{
+					return true;
+				}
+			}
+
+			const FAssetData MetaSoundAssetData(InMetaSoundObject);
+			const UE::AssetTools::FAssetAccessParams Params(MetaSoundAssetData);
+			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+			return AssetTools.IsAssetAccessRelevant(Params);
+		}
+
 		bool IsPageGraphEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasLocalPageValues)
 		{
 			IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>(IMetasoundEditorModule::ModuleName);
@@ -330,6 +399,11 @@ namespace Metasound
 			}
 
 			if (!Builder.IsValid())
+			{
+				return false;
+			}
+
+			if (IsMetaSoundAssetExternallyReferenceable(&Builder.CastDocumentObjectChecked<const UObject>()))
 			{
 				return false;
 			}
@@ -1615,6 +1689,11 @@ namespace Metasound
 			}
 
 			UpdateEnabledTabs();
+
+			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			{
+				NotifyMetaSoundAssetIsPublic();
+			}
 		}
 
 		UObject* FEditor::GetMetasoundObject() const
@@ -1927,6 +2006,34 @@ namespace Metasound
 						MetaSoundObject->MarkPackageDirty();
 					}
 				}
+			}
+		}
+
+		void FEditor::NotifyMetaSoundAssetIsPublic()
+		{
+			if (MetasoundGraphEditor.IsValid())
+			{
+				// EpicInternal locks the graph too (see IsMetaSoundAssetExternallyReferenceable), so the
+				// message names whichever specifier actually triggered the lock instead of assuming Public.
+				EAssetAccessSpecifier Specifier = EAssetAccessSpecifier::Public;
+				if (const UObject* MetaSoundObject = GetMetasoundObject())
+				{
+					if (const UPackage* Package = MetaSoundObject->GetPackage())
+					{
+						Specifier = Package->GetAssetAccessSpecifier();
+					}
+				}
+
+				const FText Message = FText::Format(
+					LOCTEXT("MetaSoundAssetIsPublicNotificationFormat", "This MetaSound is {0}, so its graph is locked. Duplicate this asset to create an editable version."),
+					AssetAccessSpecifierAsText(Specifier));
+				FNotificationInfo Info(Message);
+				Info.bFireAndForget = true;
+				Info.bUseSuccessFailIcons = false;
+				Info.ExpireDuration = 10.0f;
+				Info.FadeOutDuration = 1.0f;
+
+				MetasoundGraphEditor->AddNotification(Info, false /* bSuccess */);
 			}
 		}
 
@@ -2587,9 +2694,12 @@ namespace Metasound
 						{
 							MenuBuilder.AddMenuEntry(
 								FText::Format(LOCTEXT("ClearTemplateButtonText", "Convert From '{0}' ..."), ConfigStruct->GetDisplayNameText()),
-								LOCTEXT("ConvertFromTemplateTooltip", "Removes the MetaSound's configuration, leaving the MetaSound state intact and enabling editing of configuration-managed MetaSound functionality."),
+								LOCTEXT("ConvertFromTemplateTooltip", "Removes the MetaSound's configuration, leaving the MetaSound state intact and enabling editing of configuration-managed MetaSound functionality. Disabled while this MetaSound is Public."),
 								FSlateIcon(),
-								FUIAction(FExecuteAction::CreateSP(this, &FEditor::ShowConvertFromConfigDialog)),
+								FUIAction(
+									FExecuteAction::CreateSP(this, &FEditor::ShowConvertFromConfigDialog),
+									FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); })
+								),
 								{ },
 								EUserInterfaceActionType::Button
 							);
@@ -2606,6 +2716,14 @@ namespace Metasound
 					FUIAction SetConfigAction;
 					SetConfigAction.ExecuteAction = FExecuteAction::CreateSPLambda(this, [this, ConfigStruct]()
 					{
+						// Setting a template reconfigures the document directly, bypassing the graph editor's
+						// IsEditable attribute, so the Public lock must be enforced here too, not only in the
+						// CanExecuteAction used to grey out this entry.
+						if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+						{
+							return;
+						}
+
 						if (FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
 						{
 							TInstancedStruct<FMetaSoundFrontendDocumentTemplate> ConfigInstance;
@@ -2620,6 +2738,7 @@ namespace Metasound
 							UpdateEnabledTabs();
 						}
 					});
+					SetConfigAction.CanExecuteAction = FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); });
 					SetConfigAction.GetActionCheckState = FGetActionCheckState::CreateSPLambda(this, [this, ConfigStruct]()
 					{
 						if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetFrontendBuilder())
@@ -2827,11 +2946,13 @@ namespace Metasound
 
 			ToolkitCommands->MapAction(
 				FGenericCommands::Get().Undo,
-				FExecuteAction::CreateSP(this, &FEditor::UndoGraphAction));
+				FExecuteAction::CreateSP(this, &FEditor::UndoGraphAction),
+				FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); }));
 
 			ToolkitCommands->MapAction(
 				FGenericCommands::Get().Redo,
-				FExecuteAction::CreateSP(this, &FEditor::RedoGraphAction));
+				FExecuteAction::CreateSP(this, &FEditor::RedoGraphAction),
+				FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); }));
 
 			ToolkitCommands->MapAction(
 				Commands.EditMetasoundSettings,
@@ -2867,7 +2988,8 @@ namespace Metasound
 
 			ToolkitCommands->MapAction(
 				FEditorCommands::Get().UpdateNodeClass,
-				FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses));
+				FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses),
+				FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); }));
 
 			ToolkitCommands->MapAction(
 				FEditorCommands::Get().FindInMetaSound,
@@ -3414,7 +3536,9 @@ namespace Metasound
 							.Text(LOCTEXT("MetasoundConvertFromConfigDialogAccept", "Accept"))
 							.OnClicked_Lambda([this, &DialogWindow]()
 							{
-								if (FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder(); DocBuilder.IsValid())
+								// Mirrors the CanExecuteAction guard on the menu entry that opens this dialog:
+								// enforced again here since this is the point that actually mutates the document.
+								if (FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder(); DocBuilder.IsValid() && !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
 								{
 									const UScriptStruct* ScriptStruct = DocBuilder.GetConstDocumentTemplate().GetScriptStruct();
 									const FText DisplayName = ScriptStruct ? ScriptStruct->GetDisplayNameText() : LOCTEXT("EmptyConfigName", "Unset");
@@ -3645,7 +3769,8 @@ namespace Metasound
 					FExecuteAction::CreateSP(this, &FEditor::FindSelectedNodeInGraph));
 
 				GraphEditorCommands->MapAction(FEditorCommands::Get().UpdateNodeClass,
-					FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses));
+					FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses),
+					FCanExecuteAction::CreateSPLambda(this, [this]() { return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()); }));
 
 				GraphEditorCommands->MapAction(FEditorCommands::Get().CopySelectionAsConfiguratorCodeToClipboard,
 					FExecuteAction::CreateSP(this, &FEditor::CopySelectionAsConfiguratorCodeToClipboard));
@@ -4736,6 +4861,13 @@ namespace Metasound
 		{
 			using namespace Metasound::Frontend;
 
+			// Defense in depth: both ToolkitCommands and GraphEditorCommands also gate this command's
+			// CanExecuteAction now, but UI enablement alone is never trusted to block a mutation.
+			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			{
+				return;
+			}
+
 			const FScopedTransaction Transaction(LOCTEXT("NodeVersionUpdate", "Update MetaSound Node(s) Class(es)"));
 			UObject* MetaSound = GetMetasoundObject();
 			check(MetaSound);
@@ -4845,12 +4977,29 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		void FEditor::UndoGraphAction()
 		{
+			// Known limitation, accepted: this only catches Undo routed through this asset editor's own
+			// ToolkitCommands. The main editor's global Undo (toolbar, main Edit menu, and empirically also
+			// Ctrl+Z) calls GEditor->UndoTransaction() directly and can still replay a transaction recorded
+			// before this asset was made Public. UTransBuffer has no per-object veto hook, and its one
+			// buffer-level primitive, SetUndoBarrier(), is a position in the shared global undo stack, not
+			// scoped to this asset, so using it here would also block undoing unrelated edits editor-wide.
+			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			{
+				return;
+			}
+
 			check(GEditor);
 			GEditor->UndoTransaction();
 		}
 
 		void FEditor::RedoGraphAction()
 		{
+			// Same known limitation as UndoGraphAction's global-Redo equivalent.
+			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			{
+				return;
+			}
+
 			// Clear selection, to avoid holding refs to nodes that go away
 			MetasoundGraphEditor->ClearSelectionSet();
 
@@ -5410,7 +5559,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				if (!MembersModified.IsEmpty() || bForceRefreshViews)
 				{
 					if (const Frontend::FMetaSoundTemplate* Template = GetDocumentTemplate();
-						!Template || Template->GetEditorOptions().bMemberEditingEnabled)
+						(!Template || Template->GetEditorOptions().bMemberEditingEnabled) && !IsMetaSoundAssetExternallyReferenceable(&MetaSound))
 					{
 						UMetasoundEditorGraphMember* SelectedMember = RefreshGraphMemberMenu();
 
@@ -5543,6 +5692,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		{
 			using namespace Metasound::Editor;
 
+			if (IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject()))
+			{
+				return false;
+			}
+
 			if (Builder.IsValid())
 			{
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
@@ -5617,7 +5771,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanAddNewElementToSection(int32 InSectionID) const
 		{
-			return true;
+			return !IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
 		}
 
 		FReply FEditor::OnAddButtonClickedOnSection(int32 InSectionID)
@@ -5626,6 +5780,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			if (!MetaSound)
 			{
 				return FReply::Unhandled();
+			}
+
+			// Defense in depth: CanAddNewElementToSection also gates the button now, but UI enablement
+			// alone is never trusted to block a mutation.
+			if (IsMetaSoundAssetExternallyReferenceable(MetaSound))
+			{
+				return FReply::Handled();
 			}
 
 			const FName DataTypeName = GetMetasoundDataTypeName<float>();
@@ -5819,6 +5980,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 				const bool bHasProjectPageValues = DocBuilder->GetConstDocumentChecked().RootGraph.GetConstGraphPages().Num() > 1;
 
 				const bool bEnablePageTab = IsPageGraphEditingEnabled(*DocBuilder, bHasProjectPageValues);
+				const bool bMetaSoundIsPublic = IsMetaSoundAssetExternallyReferenceable(GetMetasoundObject());
 
 				bool bConfigVisibilitySet = false;
 				if (const FMetaSoundTemplate* Template = GetDocumentTemplate())
@@ -5830,8 +5992,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 						constexpr bool bInvokeWhenEnabled = false;
 						ResolveTabEnablement(TabNamesPrivate::Find, bShowGraph, bInvokeWhenEnabled);
 						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bShowGraph);
-						ResolveTabEnablement(TabNamesPrivate::Interfaces, EdOptions.bInterfaceEditingEnabled);
-						ResolveTabEnablement(TabNamesPrivate::Members, EdOptions.bMemberEditingEnabled);
+						ResolveTabEnablement(TabNamesPrivate::Interfaces, EdOptions.bInterfaceEditingEnabled && !bMetaSoundIsPublic);
+						ResolveTabEnablement(TabNamesPrivate::Members, EdOptions.bMemberEditingEnabled && !bMetaSoundIsPublic);
 
 						// 'IsPageGraphEditingEnabled' above internally checks if config supports page graph editing,
 						// so need to resolve enablement for the pages tab here.
@@ -5839,7 +6001,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 						// Don't show custom config tab if no config widget was constructed, even if enabled
 						for (const FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
 						{
-							ResolveTabEnablement(Pair.Value.TabInfo.TabName, EdOptions.bCustomTabEnabled);
+							ResolveTabEnablement(Pair.Value.TabInfo.TabName, EdOptions.bCustomTabEnabled && !bMetaSoundIsPublic);
 						}
 
 						RefreshViews();
@@ -5854,8 +6016,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 						constexpr bool bInvokeWhenEnabled = false;
 						ResolveTabEnablement(TabNamesPrivate::Find, bEnableTab, bInvokeWhenEnabled);
 						ResolveTabEnablement(TabNamesPrivate::GraphCanvas, bEnableTab);
-						ResolveTabEnablement(TabNamesPrivate::Interfaces, bEnableTab);
-						ResolveTabEnablement(TabNamesPrivate::Members, bEnableTab);
+						ResolveTabEnablement(TabNamesPrivate::Interfaces, bEnableTab && !bMetaSoundIsPublic);
+						ResolveTabEnablement(TabNamesPrivate::Members, bEnableTab && !bMetaSoundIsPublic);
 					}
 
 					{
@@ -5863,7 +6025,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 						const bool bEnableTab = !AssetEditorPrivate::bIgnoreDocTemplateVisibilitySettings;
 						for (const FBPIdWidgetDataPair& Pair : DocTemplateWidgetData)
 						{
-							ResolveTabEnablement(Pair.Value.TabInfo.TabName, bEnableTab);
+							ResolveTabEnablement(Pair.Value.TabInfo.TabName, bEnableTab && !bMetaSoundIsPublic);
 						}
 					}
 				}
@@ -6184,7 +6346,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteToInput()
 		{
-			if (MetasoundGraphEditor.IsValid())
+			if (MetasoundGraphEditor.IsValid() && IsGraphEditable())
 			{
 				UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
 				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu(); ensure(TargetPin))
@@ -6198,6 +6360,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		void FEditor::PromoteToInput()
 		{
 			using namespace Metasound::Frontend;
+
+			// This graph-schema mutation command has no attribute binding to the lock the way the graph
+			// canvas's widgets do, so it must check it directly before adding anything.
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -6214,7 +6383,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteToOutput()
 		{
-			if (MetasoundGraphEditor.IsValid())
+			if (MetasoundGraphEditor.IsValid() && IsGraphEditable())
 			{
 				UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
 				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu(); ensure(TargetPin))
@@ -6228,6 +6397,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		void FEditor::PromoteToOutput()
 		{
 			using namespace Frontend;
+
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -6244,6 +6418,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteToVariable()
 		{
+			if (!IsGraphEditable())
+			{
+				return false;
+			}
+
 			if (MetasoundGraphEditor.IsValid())
 			{
 				if (const UEdGraphPin* TargetPin = MetasoundGraphEditor->GetGraphPinForMenu())
@@ -6257,6 +6436,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		void FEditor::PromoteToVariable()
 		{
 			using namespace Metasound::Frontend;
+
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -6280,7 +6464,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteToDeferredVariable()
 		{
-			if (MetasoundGraphEditor.IsValid())
+			if (MetasoundGraphEditor.IsValid() && IsGraphEditable())
 			{
 				UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
 
@@ -6298,6 +6482,11 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		void FEditor::PromoteToDeferredVariable()
 		{
 			using namespace Frontend;
+
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			if (MetasoundGraphEditor.IsValid())
 			{
@@ -6334,12 +6523,17 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteAllToInputs()
 		{
-			return PromotableSelectedNodes() > 0;
+			return IsGraphEditable() && PromotableSelectedNodes() > 0;
 		}
 
 		void FEditor::PromoteAllToInputs()
 		{
 			using namespace Frontend;
+
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			UObject& ParentMetasound = *GetMetasoundObject();
 			UMetasoundEditorGraph& MetasoundGraph = GetMetaSoundGraphChecked();
@@ -6415,12 +6609,17 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		bool FEditor::CanPromoteAllToCommonInputs()
 		{
-			return PromotableSelectedNodes() > 1;
+			return IsGraphEditable() && PromotableSelectedNodes() > 1;
 		}
 
 		void FEditor::PromoteAllToCommonInputs()
 		{
 			using namespace Frontend;
+
+			if (!IsGraphEditable())
+			{
+				return;
+			}
 
 			UObject& ParentMetasound = *GetMetasoundObject();
 			UMetasoundEditorGraph& MetasoundGraph = GetMetaSoundGraphChecked();

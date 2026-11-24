@@ -209,4 +209,5 @@ private:
 	bool bCanExecuteBulkSetPrivateAsset = false;
 
 	FText DisallowSetPublicReason;
+	FText DisallowSetPrivateReason;
 };

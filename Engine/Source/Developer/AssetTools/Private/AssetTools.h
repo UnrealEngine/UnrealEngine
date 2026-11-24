@@ -219,6 +219,9 @@ public:
 	virtual bool IsAssetAccessRelevant(const UE::AssetTools::FAssetAccessParams& Params) const override;
 	virtual void RegisterCanSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FCanSetAssetAccessTo Delegate) override;
 	virtual void UnregisterCanSetAssetAccessTo(const FName OwnerName) override;
+	virtual bool ConfirmSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier) const override;
+	virtual void RegisterConfirmSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FConfirmSetAssetAccessTo Delegate) override;
+	virtual void UnregisterConfirmSetAssetAccessTo(const FName OwnerName) override;
 	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) override;
 	virtual void UnregisterIsAssetAccessRelevant(const FName OwnerName) override;
 
@@ -391,6 +394,7 @@ private:
 	TMap<FName, UE::AssetTools::FCanMigrateAsset> CanMigrateAssetDelegates;
 	
 	TMap<FName, UE::AssetTools::FCanSetAssetAccessTo> CanSetAssetAccessToDelegates;
+	TMap<FName, UE::AssetTools::FConfirmSetAssetAccessTo> ConfirmSetAssetAccessToDelegates;
 	TMap<FName, UE::AssetTools::FIsAssetAccessRelevant> IsAssetAccessRelevantDelegates;
 
 	TMap<FName, UE::AssetTools::FAssetDeleteDetailsEvent> AssetDeleteDetailsEvents;

@@ -96,6 +96,10 @@ protected:
 
 	UPROPERTY(Transient, NonTransactional)
 	TObjectPtr<UMetasoundEditorGraphBase> EditorGraph;
+
+	// See IMetaSoundDocumentInterface::HasBeenExplicitlyPublished.
+	UPROPERTY()
+	bool bHasBeenExplicitlyPublished = false;
 #endif // WITH_EDITORONLY_DATA
 
 public:
@@ -144,6 +148,9 @@ public:
 	{
 		EditorGraph = CastChecked<UMetasoundEditorGraphBase>(InGraph);
 	}
+
+	virtual bool HasBeenExplicitlyPublished() const override { return bHasBeenExplicitlyPublished; }
+	virtual void SetHasBeenExplicitlyPublished(bool bInHasBeenExplicitlyPublished) override { bHasBeenExplicitlyPublished = bInHasBeenExplicitlyPublished; }
 #endif // #if WITH_EDITORONLY_DATA
 
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;

@@ -311,10 +311,12 @@ namespace Metasound::Editor
 					{
 						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateSPLambda(AsShared(), [this]()
 						{
+							// Editing a template property reconfigures the document directly, bypassing the graph
+							// editor's IsEditable attribute, so the Public lock must be checked here too.
 							if (Builder.IsValid())
 							{
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-								if (DocBuilder.IsValid())
+								if (DocBuilder.IsValid() && !IsMetaSoundAssetExternallyReferenceable(&DocBuilder.CastDocumentObjectChecked<const UObject>()))
 								{
 									DocBuilder.ConfigureDocument();
 									DocBuilder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::Struct });
@@ -328,7 +330,7 @@ namespace Metasound::Editor
 							if (Builder.IsValid())
 							{
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-								if (DocBuilder.IsValid())
+								if (DocBuilder.IsValid() && !IsMetaSoundAssetExternallyReferenceable(&DocBuilder.CastDocumentObjectChecked<const UObject>()))
 								{
 									if (FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
 									{
@@ -341,6 +343,19 @@ namespace Metasound::Editor
 						});
 						TemplateHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
 						GeneralCategoryBuilder.AddProperty(TemplateHandle)
+							.IsEnabled(TAttribute<bool>::CreateSPLambda(this, [this]()
+							{
+								if (Builder.IsValid())
+								{
+									FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+									if (DocBuilder.IsValid())
+									{
+										return !IsMetaSoundAssetExternallyReferenceable(&DocBuilder.CastDocumentObjectChecked<const UObject>());
+									}
+								}
+
+								return true;
+							}))
 							.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
 							{
 								if (Builder.IsValid() && !FEditor::IgnoreDocTemplateVisibilitySettings())
@@ -1342,6 +1357,11 @@ namespace Metasound::Editor
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 			if (DocBuilder.IsValid())
 			{
+				if (IsMetaSoundAssetExternallyReferenceable(&DocBuilder.CastDocumentObjectChecked<const UObject>()))
+				{
+					return false;
+				}
+
 				if (const FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
 				{
 					return Template->GetEditorOptions().bInterfaceEditingEnabled;
@@ -1459,6 +1479,10 @@ namespace Metasound::Editor
 					{
 						FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 						UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
+						if (IsMetaSoundAssetExternallyReferenceable(&MetaSound))
+						{
+							return;
+						}
 
 						FMetasoundFrontendInterface InterfaceToAdd;
 						if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
@@ -1535,6 +1559,11 @@ namespace Metasound::Editor
 						});
 
 					UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
+					if (IsMetaSoundAssetExternallyReferenceable(&MetaSound))
+					{
+						return;
+					}
+
 					{
 						const FScopedTransaction Transaction(LOCTEXT("RemoveAllInterfacesTransaction", "Remove All MetaSound Interfaces"));
 						MetaSound.Modify();
@@ -1588,6 +1617,11 @@ namespace Metasound::Editor
 				}
 
 				UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
+				if (IsMetaSoundAssetExternallyReferenceable(&MetaSound))
+				{
+					return;
+				}
+
 				{
 					if (ensure(bFoundInterface))
 					{

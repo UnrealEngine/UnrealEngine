@@ -81,6 +81,14 @@ namespace UE::AssetTools
 	/** Returns whether an asset can be set to the given access specifier. Bound by the owning game. */
 	DECLARE_DELEGATE_RetVal_ThreeParams(bool, FCanSetAssetAccessTo, const FAssetAccessParams& /*Params*/, EAssetAccessSpecifier /*Specifier*/, FText* /*DisallowReason*/);
 
+	/**
+	 * Returns whether a change to the given access specifier should proceed, invoked exactly once immediately
+	 * before the change is committed. Unlike FCanSetAssetAccessTo, this is never called to decide menu item
+	 * enablement or for any other eligibility query, so it is the only one of the two safe to show interactive
+	 * UI (e.g. a confirmation dialog) from. Bound by the owning game.
+	 */
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FConfirmSetAssetAccessTo, const FAssetAccessParams& /*Params*/, EAssetAccessSpecifier /*Specifier*/);
+
 	/** Returns whether an asset's access specifier is actively managed and worth surfacing. Bound by the owning game. */
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetAccessRelevant, const FAssetAccessParams& /*Params*/);
 
@@ -1138,6 +1146,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Register/unregister the delegate that decides whether an asset can be set to a given access specifier. */
 	virtual void RegisterCanSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FCanSetAssetAccessTo Delegate) = 0;
 	virtual void UnregisterCanSetAssetAccessTo(const FName OwnerName) = 0;
+
+	/**
+	 * Returns whether a change to the given access specifier should proceed. Called once per asset, immediately
+	 * before the change is committed; by default (no registered delegate) always true.
+	 */
+	virtual bool ConfirmSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier) const = 0;
+
+	/** Register/unregister the delegate that confirms a change to a given access specifier immediately before it commits. */
+	virtual void RegisterConfirmSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FConfirmSetAssetAccessTo Delegate) = 0;
+	virtual void UnregisterConfirmSetAssetAccessTo(const FName OwnerName) = 0;
 
 	/** Register/unregister the delegate that decides whether an asset's access specifier is actively managed. */
 	virtual void RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate) = 0;

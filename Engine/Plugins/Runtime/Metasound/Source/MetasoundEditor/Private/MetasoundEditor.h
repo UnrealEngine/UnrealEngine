@@ -104,6 +104,9 @@ namespace Metasound::Editor
 	bool IsPreviewingPageInputDefault(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassInput& InClassInput, const FGuid& InPageID);
 	bool IsPreviewingPageGraph(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InPageID);
 
+	bool IsMetaSoundMetaverseCompliancePublicLockEnforced();
+	bool IsMetaSoundAssetExternallyReferenceable(const UObject* InMetaSoundObject);
+
 	bool IsPageAuditioningEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
 	bool IsPageGraphEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
 	bool IsInputPageEditingEnabled(const FMetaSoundFrontendDocumentBuilder& Builder, bool bHasProjectPageValues);
@@ -592,6 +595,7 @@ namespace Metasound::Editor
 		void NotifyAssetLoadingComplete();
 		void NotifyAssetLoadingInProgress(int32 NumProcessing);
 		void NotifyDocumentVersioned();
+		void NotifyMetaSoundAssetIsPublic();
 		void NotifyNodePasteFailure_MultipleVariableSetters();
 		void NotifyNodePasteFailure_ReferenceLoop();
 		void NotifyNodePasteFailure_MultipleOutputs();

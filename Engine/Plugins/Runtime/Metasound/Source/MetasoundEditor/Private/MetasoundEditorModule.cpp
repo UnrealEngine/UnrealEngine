@@ -4,6 +4,8 @@
 #include "Algo/Transform.h"
 #include "AssetFolderContextMenu.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetToolsModule.h"
 #include "AssetTypeActions_Base.h"
 #include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
 #include "AudioMeter.h"
@@ -26,6 +28,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/IConsoleManager.h"
+#include "IAssetTools.h"
 #include "IDetailCustomization.h"
 #include "IMetasoundEngineModule.h"
 #include "ISettingsModule.h"
@@ -38,6 +41,7 @@
 #include "MetasoundDetailCustomization.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditor.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphConnectionDrawingPolicy.h"
@@ -49,6 +53,7 @@
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundFrontendDocument.h"
+#include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendTransform.h"
 #include "MetasoundNodeDetailCustomization.h"
@@ -58,10 +63,12 @@
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "PackageMigrationContext.h"
 #include "PropertyEditorDelegates.h"
+#include "PropertyEditorEditConstPolicy.h"
 #include "PropertyEditorModule.h"
 #include "SMetasoundFilterFrequencyResponsePlots.h"
 #include "SMetasoundInputBrowser.h"
@@ -81,6 +88,9 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "UObject/NoExportTypes.h"
+#include "UObject/Package.h"
+#include "UObject/SoftObjectPath.h"
+#include "UObject/UnrealType.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -1084,6 +1094,15 @@ namespace Metasound::Editor
 			IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 			AssetTools.GetOnPackageMigration().AddRaw(this, &FModule::OnPackageMigration);
 			AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().AddRaw(this, &FModule::OnAdvancedCopyPackagesPreSaveObjects);
+			AssetTools.RegisterCanSetAssetAccessTo(ModuleName, UE::AssetTools::FCanSetAssetAccessTo::CreateRaw(this, &FModule::CanSetMetaSoundAssetAccessTo));
+			AssetTools.RegisterConfirmSetAssetAccessTo(ModuleName, UE::AssetTools::FConfirmSetAssetAccessTo::CreateRaw(this, &FModule::ConfirmSetMetaSoundAssetAccessTo));
+
+			// See OnMetaSoundInMemoryAssetCreated: the generic asset-creation/duplication paths overwrite
+			// MetasoundFactory.cpp's and FAssetHelper::PostDuplicate's own Private-forcing, so it has to be
+			// reasserted once more after they're done.
+			IAssetRegistry::GetChecked().OnInMemoryAssetCreated().AddRaw(this, &FModule::OnMetaSoundInMemoryAssetCreated);
+
+			PropertyEditorPolicy::RegisterEditConstPolicy(&PropertyEditConstPolicy);
 
 			RegisterSettingsDelegates();
 			RegisterFolderBulkOperations();
@@ -1135,7 +1154,16 @@ namespace Metasound::Editor
 				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(AssetToolName).Get();
 				AssetTools.GetOnPackageMigration().RemoveAll(this);
 				AssetTools.GetOnAdvancedCopyPackagesPreSaveObjects().RemoveAll(this);
+				AssetTools.UnregisterCanSetAssetAccessTo(ModuleName);
+				AssetTools.UnregisterConfirmSetAssetAccessTo(ModuleName);
 			}
+
+			if (FModuleManager::Get().IsModuleLoaded("AssetRegistry"))
+			{
+				IAssetRegistry::GetChecked().OnInMemoryAssetCreated().RemoveAll(this);
+			}
+
+			PropertyEditorPolicy::UnregisterEditConstPolicy(&PropertyEditConstPolicy);
 
 			if (GraphConnectionFactory.IsValid())
 			{
@@ -1163,6 +1191,212 @@ namespace Metasound::Editor
 
 			FGraphNodeVisualizationRegistry::TearDown();
 		}
+
+		static bool IsMetaSoundAssetAccessClass(const FTopLevelAssetPath& InClassPath)
+		{
+			return InClassPath == UMetaSoundSource::StaticClass()->GetClassPathName()
+				|| InClassPath == UMetaSoundPatch::StaticClass()->GetClassPathName();
+		}
+
+		// Private < EpicInternal < Public, matching FAssetContextMenu::CompareAssetAccessSpecifiers' ordering
+		// (AssetContextMenu.cpp). EpicInternal is narrower than Public but still externally referenceable, so a
+		// MetaSound exposed to it carries the same cross-plugin desync risk as one made fully Public.
+		static int32 GetAssetAccessSpecifierRank(EAssetAccessSpecifier InAccessSpecifier)
+		{
+			switch (InAccessSpecifier)
+			{
+			case EAssetAccessSpecifier::Private:
+				return 0;
+			case EAssetAccessSpecifier::EpicInternal:
+				return 1;
+			case EAssetAccessSpecifier::Public:
+				return 2;
+			default:
+				checkNoEntry();
+				return 0;
+			}
+		}
+
+		// Once a MetaSound has left Private (Public or EpicInternal), lowering it back toward Private is refused,
+		// for the same reason raising it is a one-way door: a cooked consumer may already reference it and never
+		// recooks. Pure eligibility check, no UI: this is also queried just to decide whether the Access menu's
+		// "Private"/"Epic Internal" entries are greyed out, not only when a user actually commits a change.
+		bool CanSetMetaSoundAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier, FText* DisallowReason)
+		{
+			if (!IsMetaSoundMetaverseCompliancePublicLockEnforced())
+			{
+				return true;
+			}
+
+			const bool bIsLowering = GetAssetAccessSpecifierRank(Specifier) < GetAssetAccessSpecifierRank(Params.CurrentSpecifier);
+			if (bIsLowering && Params.CurrentSpecifier != EAssetAccessSpecifier::Private && IsMetaSoundAssetAccessClass(Params.ClassPath))
+			{
+				// IsAssetAccessRelevant() is the same gate IsMetaSoundAssetExternallyReferenceable() uses: without
+				// it, a legacy MetaSound that merely defaults to a non-Private specifier (nobody ever decided)
+				// gets wrongly refused here too, reproducing the original backout's bug in this lowering path
+				// instead of the editor lock. Checked via Params alone, not HasBeenExplicitlyPublished(), which
+				// would need the asset loaded: this runs on every selection change while building the Content
+				// Browser's Access menu, so it has to stay cheap. Known, accepted residual: a MetaSound raised
+				// outside a directly-exposing plugin can briefly be lowered back to Private before its next raise
+				// re-confirms and re-locks it, since IsAssetAccessRelevant() can't see HasBeenExplicitlyPublished()
+				// here. Narrow and self-correcting, not a silent one: the asset must be edited and republished to
+				// matter, and republishing re-triggers the confirm dialog.
+				IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(ModulePrivate::AssetToolName).Get();
+				if (!AssetTools.IsAssetAccessRelevant(Params))
+				{
+					return true;
+				}
+
+				if (DisallowReason)
+				{
+					*DisallowReason = LOCTEXT("MetaSoundCannotLowerExposedAsset", "Once a MetaSound is made Public or Epic Internal it can be referenced by other plugins and can no longer be made more private. "
+						"To change it, duplicate this asset (the duplicate always starts Private), edit the duplicate, publish it alongside this one, and update references to point at the new asset.");
+				}
+				return false;
+			}
+
+			return true;
+		}
+
+		// Unlike CanSetMetaSoundAssetAccessTo, this only fires once a raise out of Private is actually about to
+		// commit, so it is safe to show a blocking dialog here without it popping up merely from opening the
+		// Access menu.
+		bool ConfirmSetMetaSoundAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier)
+		{
+			if (!IsMetaSoundMetaverseCompliancePublicLockEnforced())
+			{
+				return true;
+			}
+
+			const bool bIsRaising = GetAssetAccessSpecifierRank(Specifier) > GetAssetAccessSpecifierRank(Params.CurrentSpecifier);
+			if (!bIsRaising || !IsMetaSoundAssetAccessClass(Params.ClassPath))
+			{
+				return true;
+			}
+
+			const FText Message = FText::Format(
+				LOCTEXT("MetaSoundConfirmSetAccessFormat", "Making '{0}' {1} cannot be undone. Once set, its graph can no longer be edited and it can never be made more private again. "
+					"To change it later, duplicate this asset (the duplicate always starts Private), edit the duplicate, and publish it alongside this one. Continue?"),
+				FText::FromName(Params.AssetPath.GetAssetName()), AssetAccessSpecifierAsText(Specifier));
+			if (FMessageDialog::Open(EAppMsgType::YesNo, Message) != EAppReturnType::Yes)
+			{
+				return false;
+			}
+
+			// Record that this raise was a deliberate, confirmed decision, not just a changed specifier: see
+			// IsMetaSoundAssetExternallyReferenceable() for why the raw specifier and IsAssetAccessRelevant()
+			// can't tell that apart once outside a directly-exposing plugin. This fires once per committed raise,
+			// not per selection or menu build, so loading the asset here is proportionate; the caller force-loads
+			// it immediately after this returns regardless. If the load or cast fails, refuse the raise rather
+			// than let it through unrecorded: committing a raise this function couldn't actually flag would leave
+			// the asset genuinely Public with no way left to lock it outside a directly-exposing plugin.
+			IMetaSoundDocumentInterface* DocInterface = Cast<IMetaSoundDocumentInterface>(FSoftObjectPath(Params.AssetPath).TryLoad());
+			if (!DocInterface)
+			{
+				return false;
+			}
+
+			DocInterface->SetHasBeenExplicitlyPublished(true);
+			return true;
+		}
+
+		// MetasoundFactory.cpp and FAssetHelper::PostDuplicate (MetasoundEngineAsset.h) force a new or duplicated
+		// MetaSound's package to Private, but both run *before* a later, generic engine step that overwrites it:
+		// UAssetToolsImpl::CreateAsset()/CreateAssetAsync_OnComplete()/ImportAsset() (AssetTools.cpp) set the
+		// package's specifier from the project's generic creation policy right after Factory::FactoryCreateNew()
+		// returns, and ObjectTools::DuplicateSingleObject() copies the source's specifier onto the duplicate right
+		// after StaticDuplicateObjectEx() (and therefore PostDuplicate) returns. IAssetRegistry::
+		// OnInMemoryAssetCreated() is broadcast from inside IAssetRegistry::AssetCreated(), which every one of
+		// those call sites invokes last, after its own overwrite, so reasserting Private here is what actually
+		// survives. This never fires for an asset loaded from disk, only for one newly created or duplicated in
+		// this session, so it can't force existing content Private.
+		void OnMetaSoundInMemoryAssetCreated(UObject* InAsset)
+		{
+			if (InAsset && IsMetaSoundAssetAccessClass(InAsset->GetClass()->GetClassPathName()))
+			{
+				if (UPackage* Package = InAsset->GetPackage())
+				{
+					Package->SetAssetAccessSpecifier(EAssetAccessSpecifier::Private);
+				}
+			}
+		}
+
+		// Keeps a Public MetaSound read-only even when edited through a generic property-grid UI that bypasses
+		// FEditor::IsGraphEditable() (e.g. Content Browser's "Edit Selection in Property Matrix"). Registered
+		// with the engine's shared FPropertyNode edit-const check, so it covers every property-editing UI built
+		// on IPropertyHandle, not just the graph editor's own Details panel.
+		// AccessFlags is exempt from the lock: Referenceable/Deprecated only govern whether other assets may
+		// compose or preset off of this one going forward, they never affect this asset's own Interface, node
+		// graph, or default literals, so changing them on an already-Public asset can't desync a cooked consumer.
+		class FPropertyEditConstPolicy : public PropertyEditorPolicy::IEditConstPolicy
+		{
+		public:
+			virtual bool CanEditProperty(const FEditPropertyChain& PropertyChain, const UObject* Object) const override
+			{
+				const FEditPropertyChain::TDoubleLinkedListNode* ActiveNode = PropertyChain.GetActiveNode();
+				return CanEdit(ActiveNode ? ActiveNode->GetValue() : nullptr, Object);
+			}
+
+			virtual bool CanEditProperty(const FProperty* Property, const UObject* Object) const override
+			{
+				return CanEdit(Property, Object);
+			}
+
+		private:
+			static bool CanEdit(const FProperty* Property, const UObject* Object)
+			{
+				if (!Object)
+				{
+					return true;
+				}
+
+				if (IsMetaSoundAssetAccessClass(Object->GetClass()->GetClassPathName()))
+				{
+					// RootMetasoundDocument -> RootGraph -> Metadata are ancestors on behalf of the deeper
+					// AccessFlags leaf, not themselves the thing being edited. FPropertyNode::IsEditConst() walks
+					// ancestors before ever asking about a leaf, so blocking one of these three here would make
+					// AccessFlags inherit that verdict without this function ever being asked about it
+					// specifically. Named by struct type rather than a blanket FStructProperty check: a blanket
+					// check also exempted unrelated struct properties elsewhere on the asset (e.g. per-platform
+					// source settings, the document-template struct), which this type allowlist does not.
+					if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+					{
+						if (StructProperty->Struct == FMetasoundFrontendDocument::StaticStruct()
+							|| StructProperty->Struct == FMetasoundFrontendGraphClass::StaticStruct()
+							|| StructProperty->Struct == FMetasoundFrontendClassMetadata::StaticStruct())
+						{
+							return true;
+						}
+					}
+
+					if (Property && Property->GetFName() == FMetasoundFrontendClassMetadata::GetAccessFlagsPropertyName())
+					{
+						return true;
+					}
+
+					return !IsMetaSoundAssetExternallyReferenceable(Object);
+				}
+
+				// A graph member (input/output/variable) or node is not itself a MetaSound asset, but its name,
+				// display name, description, and default-literal value all mutate the same document as editing
+				// the graph directly, so it has to inherit the owning asset's lock too, not just the class check
+				// above that only recognizes the asset object itself.
+				if (const UMetasoundEditorGraphMember* Member = Cast<UMetasoundEditorGraphMember>(Object))
+				{
+					if (const UMetasoundEditorGraph* OwningGraph = Member->GetOwningGraph())
+					{
+						return !IsMetaSoundAssetExternallyReferenceable(OwningGraph->GetMetasound());
+					}
+				}
+
+				if (const UMetasoundEditorGraphNode* Node = Cast<UMetasoundEditorGraphNode>(Object))
+				{
+					return !IsMetaSoundAssetExternallyReferenceable(Node->GetMetasound());
+				}
+
+				return true;
+			}
+		};
 
 		void OnAdvancedCopyPackagesPreSaveObjects(const FDuplicatedObjects& InDuplicatedObjects)
 		{
@@ -1234,6 +1468,8 @@ namespace Metasound::Editor
 
 		// Whether or not the editor is in restricted mode: can only make new presets and not modify graphs
 		bool bIsRestrictedMode = false;
+
+		FPropertyEditConstPolicy PropertyEditConstPolicy;
 	};
 } // namespace Metasound::Editor
 

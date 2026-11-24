@@ -678,10 +678,11 @@ bool FAssetContextMenu::AddPublicStateMenuOptions(UToolMenu* Menu)
 					);
 				}
 
+				const bool bHasDisallowSetPrivateReason = !DisallowSetPrivateReason.IsEmpty();
 				Section.AddMenuEntry(
 					"PrivateAsset",
 					LOCTEXT("SetPrivateAsset", "Private"),
-					LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other plugins"),
+					bHasDisallowSetPrivateReason ? DisallowSetPrivateReason : LOCTEXT("SetAssetPrivateTooltip", "Sets the asset so it can't be referenced by other plugins"),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), FAssetViewItem::GetPrivateAssetAccessSpecifierIconStyleName(TEXT(".Small"))),
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FAssetContextMenu::ExecuteSetAssetAccessSpecifier, EAssetAccessSpecifier::Private),
@@ -1349,12 +1350,21 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 						continue;
 					}
 
+					const UE::AssetTools::FAssetAccessParams Params(ItemAssetData);
+
 					// ForceAllowSetAssetAccess bypasses this eligibility guard so a stuck asset can be forced to any scope.
-					if (DestScope != EAssetAccessSpecifier::Private && !AssetContextMenu::bForceAllowSetAssetAccess)
+					// Lowering is included here (not just raising) so a registered delegate can also veto a Public asset
+					// being made Private again, for asset types where that transition isn't safe to allow.
+					if (!AssetContextMenu::bForceAllowSetAssetAccess)
 					{
-						if (!IAssetTools::Get().CanSetAssetAccessTo(UE::AssetTools::FAssetAccessParams(ItemAssetData), DestScope))
+						FText DisallowReason;
+						if (!IAssetTools::Get().CanSetAssetAccessTo(Params, DestScope, &DisallowReason))
 						{
 							// Assets that cannot be set to the destination scope might end up in our bulk selection. Make sure to skip those.
+							if (!DisallowReason.IsEmpty())
+							{
+								AssetViewUtils::ShowErrorNotifcation(DisallowReason);
+							}
 							continue;
 						}
 					}
@@ -1362,6 +1372,19 @@ void FAssetContextMenu::ExecuteBulkSetAssetAccessSpecifier(EAssetAccessSpecifier
 					const int32 Result = CompareAssetAccessSpecifiers(DestScope, ItemAssetData.GetAssetAccessSpecifier());
 					if (Result > 0)
 					{
+						// Confirmed here, not in the eligibility guard above: this runs only once the raise is
+						// actually about to commit, never while the menu is merely being built, so it is the
+						// only safe place for a registered delegate to show a blocking confirmation dialog. Called
+						// once per item, not cached across a bulk selection: a registered delegate's confirmation
+						// can carry a per-asset side effect (e.g. MetaSound's publish-confirmed flag), so caching
+						// the answer across same-class items would skip that side effect for everything but the
+						// first, silently leaving the rest without it. One dialog per raised asset in a same-class
+						// bulk selection is the accepted cost of keeping that contract.
+						if (!IAssetTools::Get().ConfirmSetAssetAccessTo(Params, DestScope))
+						{
+							continue;
+						}
+
 						// Ok to asset raise the access specifier to DestScope without calling BulkPrivatizeItems
 						if (UPackage* ItemAssetPackage = ItemAssetData.GetPackage())
 						{
@@ -1561,6 +1584,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 	bCanExecuteBulkSetPrivateAsset = false;
 
 	DisallowSetPublicReason = FText::GetEmpty();
+	DisallowSetPrivateReason = FText::GetEmpty();
 
 	const bool bIsEpicInternalAssetFeatureEnabled = AssetContextMenu::IsEpicInternalAssetFeatureEnabled();
 
@@ -1590,7 +1614,7 @@ void FAssetContextMenu::CacheCanExecuteVars()
 					bCanShowAssetAccessMenu = true;
 					bCanExecuteSetPublicAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Public, &DisallowSetPublicReason);
 					bCanExecuteSetEpicInternalAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::EpicInternal, nullptr);
-					bCanExecuteSetPrivateAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Private, nullptr);
+					bCanExecuteSetPrivateAsset = AssetTools.CanSetAssetAccessTo(Params, EAssetAccessSpecifier::Private, &DisallowSetPrivateReason);
 				}
 			}
 		}

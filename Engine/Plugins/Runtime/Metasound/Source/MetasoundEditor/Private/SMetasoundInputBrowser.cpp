@@ -10,6 +10,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "IContentBrowserSingleton.h"
 #include "MetasoundDocumentInterface.h"
+#include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorModule.h"
 #include "MetaSoundGraphPanelPinFactory.h"
@@ -662,7 +663,18 @@ namespace Metasound::Editor
 				.FillWidth(1.0f)
 				.VAlign(VAlign_Center)
 				[
-					ValueWidget
+					SNew(SBox)
+						.IsEnabled_Lambda([WeakRow]()
+							{
+								if (TSharedPtr<FInputBrowserRow> Row = WeakRow.Pin())
+								{
+									return !IsMetaSoundAssetExternallyReferenceable(Row->Asset.Get());
+								}
+								return true;
+							})
+						[
+							ValueWidget
+						]
 				]
 
 				+ SHorizontalBox::Slot()
@@ -686,6 +698,11 @@ namespace Metasound::Editor
 						{
 							if (TSharedPtr<FInputBrowserRow> Row = WeakRow.Pin())
 							{
+								if (IsMetaSoundAssetExternallyReferenceable(Row->Asset.Get()))
+								{
+									return false;
+								}
+
 								if (const FInputBrowserCellData* Cell = Row->Cells.Find(InputName))
 								{
 									return Cell->bOverridesDefault;
@@ -743,6 +760,14 @@ namespace Metasound::Editor
 				SNew(SButton)
 					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 					.ToolTipText(LOCTEXT("ResetToInheritedTooltip", "Reset to inherited default from parent preset"))
+					.IsEnabled_Lambda([WeakRow]()
+						{
+							if (TSharedPtr<FInputBrowserRow> Row = WeakRow.Pin())
+							{
+								return !IsMetaSoundAssetExternallyReferenceable(Row->Asset.Get());
+							}
+							return true;
+						})
 					.Visibility_Lambda([WeakRow, InputName]()
 						{
 							if (TSharedPtr<FInputBrowserRow> Row = WeakRow.Pin())
@@ -786,6 +811,10 @@ namespace Metasound::Editor
 		}
 
 		UObject* Asset = InRow->Asset.Get();
+		if (IsMetaSoundAssetExternallyReferenceable(Asset))
+		{
+			return;
+		}
 
 		FScopedTransaction Transaction(LOCTEXT("EditMetaSoundInput", "Edit MetaSound Input Value"));
 		Asset->Modify();
@@ -816,6 +845,10 @@ namespace Metasound::Editor
 		}
 
 		UObject* Asset = InRow->Asset.Get();
+		if (IsMetaSoundAssetExternallyReferenceable(Asset))
+		{
+			return;
+		}
 
 		IDocumentBuilderRegistry& Registry = IDocumentBuilderRegistry::GetChecked();
 		FMetaSoundFrontendDocumentBuilder& Builder = Registry.FindOrBeginBuilding(TScriptInterface<IMetaSoundDocumentInterface>(Asset));

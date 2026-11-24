@@ -8515,6 +8515,36 @@ void UAssetToolsImpl::UnregisterCanSetAssetAccessTo(const FName OwnerName)
 	CanSetAssetAccessToDelegates.Remove(OwnerName);
 }
 
+bool UAssetToolsImpl::ConfirmSetAssetAccessTo(const UE::AssetTools::FAssetAccessParams& Params, EAssetAccessSpecifier Specifier) const
+{
+	// Unlike CanSetAssetAccessTo's callees, a bound delegate here is documented to show blocking interactive UI
+	// (e.g. FMessageDialog::Open), whose nested message pump can run arbitrary code, including a module
+	// shutdown or hot-reload completion that calls Register/UnregisterConfirmSetAssetAccessTo against this
+	// same map. Iterate a snapshot copy so a reentrant mutation during Execute() can't invalidate the in-flight loop.
+	const TMap<FName, UE::AssetTools::FConfirmSetAssetAccessTo> DelegatesSnapshot = ConfirmSetAssetAccessToDelegates;
+	for (const TPair<FName, UE::AssetTools::FConfirmSetAssetAccessTo>& Pair : DelegatesSnapshot)
+	{
+		if (Pair.Value.IsBound())
+		{
+			if (!Pair.Value.Execute(Params, Specifier))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void UAssetToolsImpl::RegisterConfirmSetAssetAccessTo(const FName OwnerName, UE::AssetTools::FConfirmSetAssetAccessTo Delegate)
+{
+	ConfirmSetAssetAccessToDelegates.Add(OwnerName, MoveTemp(Delegate));
+}
+
+void UAssetToolsImpl::UnregisterConfirmSetAssetAccessTo(const FName OwnerName)
+{
+	ConfirmSetAssetAccessToDelegates.Remove(OwnerName);
+}
+
 void UAssetToolsImpl::RegisterIsAssetAccessRelevant(const FName OwnerName, UE::AssetTools::FIsAssetAccessRelevant Delegate)
 {
 	IsAssetAccessRelevantDelegates.Add(OwnerName, MoveTemp(Delegate));

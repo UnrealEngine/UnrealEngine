@@ -21,6 +21,7 @@
 #include "Serialization/Archive.h"
 #include "StructUtils/StructView.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/Package.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Algo/Transform.h"
@@ -61,6 +62,19 @@ namespace Metasound::Engine
 			{
 				UObject* MetaSoundObject = MetaSound.GetObject();
 				check(MetaSoundObject);
+
+				// Every duplicate starts Private regardless of the source's access specifier. The generic
+				// engine copy-forward (ObjectTools.cpp) would otherwise carry a Public/EpicInternal source's
+				// specifier onto a brand-new duplicate that has never itself been published, locking an asset
+				// nobody has made a decision about yet and making "duplicate, edit, republish" (the Metaverse
+				// Compliance lock's own recommended workflow for editing a Public MetaSound) impossible.
+				MetaSoundObject->GetPackage()->SetAssetAccessSpecifier(EAssetAccessSpecifier::Private);
+
+				// Standard UObject duplication copies UPROPERTY data forward by default, so without this a
+				// duplicate of an already-explicitly-published source would incorrectly inherit that status for
+				// content nobody has made a decision about yet. See IMetaSoundDocumentInterface::
+				// HasBeenExplicitlyPublished.
+				MetaSound->SetHasBeenExplicitlyPublished(false);
 
 				FDocumentBuilderRegistry& BuilderRegistry = FDocumentBuilderRegistry::GetChecked();
 				UMetaSoundBuilderBase& DuplicateBuilder = BuilderRegistry.FindOrBeginBuilding(*MetaSoundObject);

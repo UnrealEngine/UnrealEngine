@@ -14,6 +14,7 @@
 #include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDataReference.h"
 #include "MetasoundDataReferenceMacro.h"
+#include "MetasoundEditor.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
 #include "MetasoundLog.h"
@@ -1417,7 +1418,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (const UMetasoundEditorGraph* OwningGraph = GraphMember->GetOwningGraph())
 				{
-					return OwningGraph->IsEditable();
+					// OwningGraph->IsEditable() is a preset/style concept unrelated to the Public-asset lock;
+					// this is the only editability check most of this customization's rows consult, so the
+					// lock has to be folded in here rather than relying on FEditor::IsGraphEditable() (the
+					// graph canvas's own check), which this Details-panel-only UI never calls.
+					return OwningGraph->IsEditable() && !IsMetaSoundAssetExternallyReferenceable(OwningGraph->GetMetasound());
 				}
 			}
 
@@ -1937,6 +1942,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Enabled = TAttribute<bool>::CreateSPLambda(AsShared(), [this]
 			{
 				using namespace Frontend;
+
+				// This row's enablement never routed through IsGraphEditable(), so a Public asset's locked
+				// graph did not disable its own default-value widget here.
+				if (!IsGraphEditable())
+				{
+					return false;
+				}
+
 				if (const FTemplateVertexMetadata* VertexMetadata = GetConstTemplateMetadata())
 				{
 					return VertexMetadata->IsDefaultEditable();

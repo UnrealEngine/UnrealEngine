@@ -12,6 +12,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendTransform.h"
 #include "MetasoundSource.h"
+#include "UObject/Package.h"
 #include "UObject/ScriptInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundFactory)
@@ -38,6 +39,12 @@ UObject* UMetaSoundFactory::FactoryCreateNew(UClass* InClass, UObject* InParent,
 	UMetaSoundPatch* NewPatch = NewObject<UMetaSoundPatch>(InParent, InName, InFlags);
 	check(NewPatch);
 
+	// Every new MetaSound starts Private regardless of the project's generic
+	// ShouldCreateAssetsAsExternallyReferenceableForPath policy (which defaults to true with no
+	// override installed, e.g. outside a Fortnite/Valkyrie-managed plugin), so the Metaverse
+	// Compliance lock's read of the raw access specifier is trustworthy from the moment of creation.
+	NewPatch->GetPackage()->SetAssetAccessSpecifier(EAssetAccessSpecifier::Private);
+
 	UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewPatch, UMetaSoundEditorSubsystem::FInitAssetArgs
 	{
 		.Template = Template,
@@ -60,6 +67,10 @@ UObject* UMetaSoundSourceFactory::FactoryCreateNew(UClass* InClass, UObject* InP
 
 	UMetaSoundSource* NewSource = NewObject<UMetaSoundSource>(InParent, InName, InFlags);
 	check(NewSource);
+
+	// See UMetaSoundFactory::FactoryCreateNew: every new MetaSound starts Private regardless of the
+	// project's generic asset-creation policy.
+	NewSource->GetPackage()->SetAssetAccessSpecifier(EAssetAccessSpecifier::Private);
 
 	UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewSource, UMetaSoundEditorSubsystem::FInitAssetArgs
 	{
