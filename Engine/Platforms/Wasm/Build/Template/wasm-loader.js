@@ -1078,15 +1078,45 @@ async function deleteDataCache() {
     // wasmMemory in INCOMING_MODULE_JS_API reads it (wasmMemory = Module["wasmMemory"]); one linked without it ignores it (with
     // ASSERTIONS it aborts), so any other glue gets none and makes its own memory, as before
     // (only wasm-profile.js's own profile has these members; a profile object a page script made has neither)
+    const takesMemory = scriptText !== null && /\bwasmMemory\s*=\s*Module\s*(?:\[\s*["']wasmMemory["']\s*\]|\.wasmMemory\b)/.test(scriptText);
     if (profile && Array.isArray(profile.memoryPages) && profile.memoryPages.length && typeof profile.applyMemory === 'function') {
-      const takes = scriptText !== null && /\bwasmMemory\s*=\s*Module\s*(?:\[\s*["']wasmMemory["']\s*\]|\.wasmMemory\b)/.test(scriptText);
-      if (!takes) console.log('PAGE PROFILE memory not applied: ' + (scriptText === null ? 'the page did not read the game script (?blob=0)' : 'this build does not take a page memory'));
+      if (!takesMemory) console.log('PAGE PROFILE memory not applied: ' + (scriptText === null ? 'the page did not read the game script (?blob=0)' : 'this build does not take a page memory'));
       else profile.applyMemory(window.Module, { lowered: pageMeta('ue-memory64') === 'lowered' });
+    } else if (profile && profile.name === 'ios' && takesMemory && typeof profile.applyLinkMemory === 'function') {
+      // An iPhone or iPad without a fixed memory: the link's own memory, made here before the glue starts its pthread pool, and
+      // retried with a lower maximum when the browser refuses it (wasm-profile.js applyLinkMemory, UE-413253). A glue whose
+      // memory the page cannot read makes its own, as before
+      const link = profile.linkMemory(scriptText);
+      if (!link) console.log("PAGE PROFILE the link's memory could not be read from the game script: the game makes its own");
+      else {
+        // (no memory once a code file differed: onMismatch has stopped the page, also during the wait below)
+        if (codeStopped) return;
+        let memory = profile.applyLinkMemory(window.Module, link);
+        if (!memory) {
+          // every size refused: once more after a moment, in which a page this tab ran before can let its memory go (UE-414268)
+          console.log('PAGE PROFILE memory refused at every size; trying again in 1.5 s');
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (codeStopped) return;
+          memory = profile.applyLinkMemory(window.Module, link);
+        }
+        if (!memory) {
+          // nothing smaller works: the out-of-memory card, before the glue starts Workers it could not run
+          const why = 'The game could not start: ' + String(profile.lastRefusal || 'RangeError: Out of memory');
+          console.log('PAGE PROFILE memory refused at every size: the game was not started');
+          if (typeof failKind === 'function') failKind('out-of-memory', why); else fail(why);
+          return;
+        }
+      }
     }
     if (profile && (profile.configured || profile.forced) && typeof profile.describe === 'function') {
       try { console.log(profile.describe()); } catch (e) { console.log('PAGE PROFILE ' + profile.name + ': its settings could not be printed: ' + e); }
     }
-    if (codeStopped) return;   // a code file differed while the script loaded (onMismatch has stopped the page)
+    if (codeStopped) {
+      // a code file differed while the script loaded (onMismatch has stopped the page): the game does not start, so a memory
+      // the page made for it is let go too
+      if (window.Module) { delete window.Module.wasmMemory; delete window.Module.uePageMemory; }
+      return;
+    }
     // (a start-up error's stack goes to the crash report, as a trap's does: crashNote, wasm-play.js)
     const startFailed = (e) => { if (e && e.stack) crashNote('start', String(e) + '\n' + e.stack); fail(String(e)); };
     try { createUEModule(window.Module).catch(startFailed); } catch (e) { startFailed(e); }

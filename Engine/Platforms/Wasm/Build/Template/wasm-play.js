@@ -255,6 +255,10 @@ function stopGame() {
 const errorCards = {
   'device-lost': 'The graphics device stopped (the GPU driver reset or the browser took the GPU back). Reload the page to play on.',
   'out-of-memory': 'The game ran out of memory in this tab. Close other tabs or programs and reload; a computer with more memory helps.',
+  // the same stop on an iPhone or iPad (the ios profile, wasm-profile.js, whichever browser: every iOS browser is WebKit), where
+  // the browser gives each tab a share of the device's memory: other tabs and a browser that has run long hold some of it
+  // (UE-413253: the start's memory refused at every size)
+  'out-of-memory-ios': 'This iPhone or iPad could not give the game enough memory. Close the browser\'s other tabs, then close the browser (swipe it away in the app switcher), open it again and reload the game.',
   'abort': 'The game stopped with an error.',
   // UE-411928: the download's connection went away (the card said only "The game could not start: TypeError: Failed to fetch").
   // The data cache keeps what arrived and loads the rest on the next load (sw.js retryBroken, RESUME)
@@ -295,7 +299,8 @@ function noteDeviceLost() {
 function failKind(kind, detail) {
   if (kind === 'device-lost') noteDeviceLost();
   if (failed || recovering) return;
-  const text = T(errorCards[kind] || errorCards.abort);
+  const ios = kind === 'out-of-memory' && !!window.ueProfile && window.ueProfile.name === 'ios';
+  const text = T(errorCards[ios ? 'out-of-memory-ios' : kind] || errorCards.abort);
   if (errorTitles[kind]) $('error-title').textContent = T(errorTitles[kind]);
   const lead = stopLead(kind, String(detail || ''));
   console.log('UE_RUN ERROR ' + JSON.stringify({ kind, message: String(detail || ''), ...(lead && lead.file ? { file: lead.file } : {}) }));
