@@ -20,6 +20,27 @@ namespace UnrealBuildTool
 		VisualStudio2026,
 	}
 
+	/// <summary>
+	/// How the NMake rebuild and clean command lines of a project configuration relate to its build command line
+	/// </summary>
+	enum NMakeCommandLineKind
+	{
+		/// <summary>
+		/// The rebuild and clean command lines are written as literals
+		/// </summary>
+		Literal,
+
+		/// <summary>
+		/// Rebuild and clean run the rebuild and clean batch files with the arguments of the build batch file
+		/// </summary>
+		Standard,
+
+		/// <summary>
+		/// Rebuild and clean append -RebuildTests and -CleanTests to the build command line of a test target
+		/// </summary>
+		Test,
+	}
+
 	class VCProjectFileSettings
 	{
 		/// <summary>
@@ -35,6 +56,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "VCProjectFileGenerator")]
 		public int MaxSharedIncludePaths = 24 * 1024;
+
+		/// <summary>
+		/// Whether projects import a shared property sheet that derives the NMake rebuild and clean command lines from the build command line, instead of writing them in each configuration.
+		/// </summary>
+		public bool ShareNMakeCommandLines { get; set; } = true;
 
 		/// <summary>
 		/// Semi-colon separated list of paths that should not be added to the projects include paths. Useful for omitting third-party headers
@@ -621,17 +647,18 @@ namespace UnrealBuildTool
 			{
 				const string InvalidMessage = "echo The selected platform/configuration is not valid for this target.";
 
-				string projectRelativeUnusedDirectory = ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused"));
+				string projectRelativeUnusedDirectory = MSBuildEscaping.EscapeLiteralText(ProjectFile.NormalizeProjectPath(DirectoryReference.Combine(Unreal.EngineDirectory, "Intermediate", "Build", "Unused")));
 
 				vcCommonTargetFileContent.AppendLine("  <PropertyGroup>");
 
 				DirectoryReference batchFilesDirectory = DirectoryReference.Combine(Unreal.EngineDirectory, "Build", "BatchFiles");
-				vcCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Build.bat"))));
-				vcCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Rebuild.bat"))));
-				vcCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", ProjectFile.EscapePath(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, "Clean.bat"))));
-				vcCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", InvalidMessage);
-				vcCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", InvalidMessage);
-				vcCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", InvalidMessage);
+				string BatchScript(string fileName) => MSBuildEscaping.EscapeText(ProjectFile.EscapePath(MSBuildEscaping.EscapeLiteral(ProjectFile.NormalizeProjectPath(FileReference.Combine(batchFilesDirectory, fileName)))));
+				vcCommonTargetFileContent.AppendLine("    <BuildBatchScript>{0}</BuildBatchScript>", BatchScript("Build.bat"));
+				vcCommonTargetFileContent.AppendLine("    <RebuildBatchScript>{0}</RebuildBatchScript>", BatchScript("Rebuild.bat"));
+				vcCommonTargetFileContent.AppendLine("    <CleanBatchScript>{0}</CleanBatchScript>", BatchScript("Clean.bat"));
+				vcCommonTargetFileContent.AppendLine("    <NMakeBuildCommandLine>{0}</NMakeBuildCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
+				vcCommonTargetFileContent.AppendLine("    <NMakeReBuildCommandLine>{0}</NMakeReBuildCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
+				vcCommonTargetFileContent.AppendLine("    <NMakeCleanCommandLine>{0}</NMakeCleanCommandLine>", MSBuildEscaping.EscapeText(InvalidMessage));
 				vcCommonTargetFileContent.AppendLine("    <NMakeOutput>Invalid Output</NMakeOutput>", InvalidMessage);
 				vcCommonTargetFileContent.AppendLine("    <OutDir>{0}{1}</OutDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
 				vcCommonTargetFileContent.AppendLine("    <IntDir>{0}{1}</IntDir>", projectRelativeUnusedDirectory, Path.DirectorySeparatorChar);
@@ -652,7 +679,9 @@ namespace UnrealBuildTool
 				{
 					if (SupportedPlatforms.Contains(UnrealTargetPlatform.Win64))
 					{
-						vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(Settings.ProjectFileFormat), WindowsCompiler.Default, null, null, logger));
+						// The paths come from the INCLUDE environment variable, so none of them contains a ';'
+						string systemIncludePaths = VCToolChain.GetVCIncludePaths(UnrealTargetPlatform.Win64, GetCompilerForIntellisense(Settings.ProjectFileFormat), WindowsCompiler.Default, null, null, logger);
+						vcCommonTargetFileContent.AppendLine("    <DefaultSystemIncludePaths>{0}</DefaultSystemIncludePaths>", MSBuildEscaping.EscapeText(String.Join(';', systemIncludePaths.Split(';').Select(MSBuildEscaping.EscapeLiteral))));
 					}
 				}
 				else
@@ -673,6 +702,52 @@ namespace UnrealBuildTool
 			vcCommonTargetFileContent.AppendLine("</Project>");
 
 			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, "UECommon.props"), vcCommonTargetFileContent.ToString(), logger);
+
+			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Standard)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Standard), logger);
+			Utils.WriteFileIfChanged(FileReference.Combine(IntermediateProjectFilesPath, GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind.Test)), GetNMakeCommandLinesPropsContent(NMakeCommandLineKind.Test), logger);
+		}
+
+		/// <summary>
+		/// Gets the name of the shared property sheet that derives the rebuild and clean command lines from the build command line
+		/// </summary>
+		/// <param name="kind">Kind of command lines the property sheet derives</param>
+		/// <returns>File name of the property sheet, relative to the project files</returns>
+		internal static string GetNMakeCommandLinesPropsFileName(NMakeCommandLineKind kind) => kind switch
+		{
+			NMakeCommandLineKind.Standard => "UENMakeCommandLines.props",
+			NMakeCommandLineKind.Test => "UENMakeTestCommandLines.props",
+			_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Literal command lines have no property sheet"),
+		};
+
+		/// <summary>
+		/// Gets the shared property sheet that derives the rebuild and clean command lines from the build command line.
+		/// It must be imported after the per-configuration NMake property groups.
+		/// </summary>
+		/// <param name="kind">Kind of command lines to derive</param>
+		/// <returns>Content of the property sheet</returns>
+		internal static string GetNMakeCommandLinesPropsContent(NMakeCommandLineKind kind)
+		{
+			StringBuilder content = new();
+			content.AppendLine("<?xml version=\"1.0\" encoding=\"utf-8\"?>");
+			content.AppendLine("<Project xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">");
+			// Configurations without a build batch file command line keep the invalid configuration values of UECommon.props
+			content.AppendLine("  <PropertyGroup Condition=\"$(NMakeBuildCommandLine.StartsWith('$(BuildBatchScript) '))\">");
+			switch (kind)
+			{
+				case NMakeCommandLineKind.Standard:
+					content.AppendLine("    <NMakeReBuildCommandLine>$(RebuildBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))</NMakeReBuildCommandLine>");
+					content.AppendLine("    <NMakeCleanCommandLine>$(CleanBatchScript)$(NMakeBuildCommandLine.Substring($(BuildBatchScript.Length)))</NMakeCleanCommandLine>");
+					break;
+				case NMakeCommandLineKind.Test:
+					content.AppendLine("    <NMakeReBuildCommandLine>$(NMakeBuildCommandLine) -RebuildTests</NMakeReBuildCommandLine>");
+					content.AppendLine("    <NMakeCleanCommandLine>$(NMakeBuildCommandLine) -CleanTests</NMakeCleanCommandLine>");
+					break;
+				default:
+					throw new ArgumentOutOfRangeException(nameof(kind), kind, "Literal command lines have no property sheet");
+			}
+			content.AppendLine("  </PropertyGroup>");
+			content.AppendLine("</Project>");
+			return content.ToString();
 		}
 
 		/// <summary>
@@ -681,12 +756,15 @@ namespace UnrealBuildTool
 		/// <returns>True if successful</returns>
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
+			VCProjectFile.ClearWrittenSharedPropsFiles();
 			WriteCommonPropsFile(logger);
 
 			if (!base.WriteProjectFiles(platformProjectGenerators, logger))
 			{
 				return false;
 			}
+
+			VCProjectFile.DeleteUnwrittenConfigurationPropsFiles(logger);
 
 			// Write AutomationReferences file
 			// Write in in net core expected format

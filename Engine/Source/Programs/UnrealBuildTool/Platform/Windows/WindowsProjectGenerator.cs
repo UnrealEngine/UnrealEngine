@@ -137,11 +137,11 @@ namespace UnrealBuildTool
 				string remoteAuthentication = RemoteDebuggerAuthentication ? "RemoteWithAuthentication" : "RemoteWithoutAuthentication";
 				string outDir = ProjectFile.NormalizeProjectPath(baseDir); // need to override OutDir for remote debugging so that VS deploys the executable relative to the project root, not the engine root
 
-				projectFileBuilder.AppendLine($"    <OutDir>{outDir}</OutDir>");
-				projectFileBuilder.AppendLine($"    <DeploymentDirectory>{remoteWorkingDir}</DeploymentDirectory>");
-				projectFileBuilder.AppendLine($"    <RemoteDebuggerCommand>{remoteDebugCommand}</RemoteDebuggerCommand>");
-				projectFileBuilder.AppendLine($"    <RemoteDebuggerWorkingDirectory>{remoteDebugCommand.Directory}</RemoteDebuggerWorkingDirectory>");
-				projectFileBuilder.AppendLine($"    <RemoteDebuggerServerName>{remoteDebugMachine}</RemoteDebuggerServerName>");
+				projectFileBuilder.AppendLine($"    <OutDir>{MSBuildEscaping.EscapeLiteralText(outDir)}</OutDir>");
+				projectFileBuilder.AppendLine($"    <DeploymentDirectory>{MSBuildEscaping.EscapeLiteralText(remoteWorkingDir.FullName)}</DeploymentDirectory>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerCommand>{MSBuildEscaping.EscapeLiteralText(remoteDebugCommand.FullName)}</RemoteDebuggerCommand>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerWorkingDirectory>{MSBuildEscaping.EscapeLiteralText(remoteDebugCommand.Directory.FullName)}</RemoteDebuggerWorkingDirectory>");
+				projectFileBuilder.AppendLine($"    <RemoteDebuggerServerName>{MSBuildEscaping.EscapeLiteralText(remoteDebugMachine)}</RemoteDebuggerServerName>");
 				projectFileBuilder.AppendLine($"    <RemoteDebuggerDebuggerType>NativeOnly</RemoteDebuggerDebuggerType>");
 				projectFileBuilder.AppendLine($"    <RemoteDebuggerDeployCppRuntime>false</RemoteDebuggerDeployCppRuntime>");
 				projectFileBuilder.AppendLine($"    <RemoteDebuggerConnection>{remoteAuthentication}</RemoteDebuggerConnection>");

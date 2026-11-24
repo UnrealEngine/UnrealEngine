@@ -865,12 +865,12 @@ namespace UnrealBuildTool
 				writer.WriteLine("<Project Sdk=\"Microsoft.NET.Sdk\">");
 
 				writer.WriteLine("  <Import Project=\"" +
-					FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.csproj.props").MakeRelativeTo(projectFilesDirectory) +
+					MSBuildEscaping.EscapeLiteralAttribute(FileReference.Combine(Unreal.EngineDirectory, "Source", "Programs", "Shared", "UnrealEngine.csproj.props").MakeRelativeTo(projectFilesDirectory)) +
 					"\" />");
 
 				writer.WriteLine("  <PropertyGroup>");
 				writer.WriteLine($"    <TargetFramework>{targetFramework}</TargetFramework>");
-				writer.WriteLine($"    <DefineConstants>$(DefineConstants);{String.Join(';', rulesAssembly.PreprocessorDefines!)}</DefineConstants>");
+				writer.WriteLine($"    <DefineConstants>$(DefineConstants);{MSBuildEscaping.EscapeText(String.Join(';', rulesAssembly.PreprocessorDefines!.Select(MSBuildEscaping.EscapeLiteral)))}</DefineConstants>");
 				writer.WriteLine($"    <NoWarn>$(NoWarn);CS1587;CS1591</NoWarn>");
 				writer.WriteLine("  </PropertyGroup>");
 
@@ -878,7 +878,7 @@ namespace UnrealBuildTool
 				foreach (FileReference reference in referencedProjects)
 				{
 					// <Private>false</Private> suppress copying of dependencies into output directory
-					writer.WriteLine($"    <ProjectReference Include=\"{reference.MakeRelativeTo(projectFilesDirectory)}\"><Private>false</Private></ProjectReference>");
+					writer.WriteLine($"    <ProjectReference Include=\"{MSBuildEscaping.EscapeLiteralAttribute(reference.MakeRelativeTo(projectFilesDirectory))}\"><Private>false</Private></ProjectReference>");
 				}
 				writer.WriteLine("  </ItemGroup>");
 
@@ -887,7 +887,7 @@ namespace UnrealBuildTool
 				{
 					string csprojRelativePath = moduleFile.MakeRelativeTo(projectFilesDirectory);
 					string projectFolder = moduleFile.MakeRelativeTo(pathBase);
-					writer.WriteLine($"  <Compile Include=\"{csprojRelativePath}\"><Link>{projectFolder}</Link></Compile>");
+					writer.WriteLine($"  <Compile Include=\"{MSBuildEscaping.EscapeLiteralAttribute(csprojRelativePath)}\"><Link>{MSBuildEscaping.EscapeLiteralText(projectFolder)}</Link></Compile>");
 				}
 				writer.WriteLine("  </ItemGroup>");
 

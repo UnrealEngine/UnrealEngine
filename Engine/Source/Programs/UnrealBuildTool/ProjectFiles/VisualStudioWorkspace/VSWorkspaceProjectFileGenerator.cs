@@ -105,6 +105,7 @@ namespace UnrealBuildTool
 
 		protected override bool WriteProjectFiles(PlatformProjectGeneratorCollection platformProjectGenerators, ILogger logger)
 		{
+			VCProjectFile.ClearWrittenSharedPropsFiles();
 			Dictionary<string, AvailableConfiguration>? projectGenerationDescriptionData = ReadProjectGenerateDescriptionFilePath()?.Targets;
 			using ProgressWriter progress = new("Writing project files...", true, logger);
 			List<ProjectFile> projectsToGenerate = [.. GeneratedProjectFiles];
@@ -394,7 +395,8 @@ namespace UnrealBuildTool
 			"ProjectForcedIncludeFiles",
 			"PropertyPageSchema",
 			"ResourceCompile",
-			"SourcePath"
+			"SourcePath",
+			"UEModuleIncludePaths"
 		];
 
 		private static readonly List<Regex> s_blockedNodesListRegEx =
@@ -519,6 +521,7 @@ namespace UnrealBuildTool
 
 				VCProjectFileSettings settings = new();
 				settings.MaxSharedIncludePaths = 0;
+				settings.ShareNMakeCommandLines = false;
 
 				VCProjectFile vcProject = new(output, rootPath, format, false, true, null, settings, true);
 				vcProject.ProjectTargets.Add(target);
