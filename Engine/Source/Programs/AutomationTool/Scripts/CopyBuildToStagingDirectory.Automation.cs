@@ -5865,10 +5865,6 @@ namespace AutomationScripts
 			{
 				throw new AutomationException("-PrePak requires -P4 or -Lore");
 			}
-			if (CommandUtils.CurrentChangelist < 1000)
-			{
-				throw new AutomationException("-PrePak requires a CL from {0} and we have {1}", CommandUtils.LoreEnabled ? "Lore" : "P4", CommandUtils.CurrentChangelist);
-			}
 
 			string BuildRoot = CombinePaths(CommandUtils.RootBuildStorageDirectory());
 			string CachePath = InternalUtils.GetEnvironmentVariable("UE-BuildCachePath", "");

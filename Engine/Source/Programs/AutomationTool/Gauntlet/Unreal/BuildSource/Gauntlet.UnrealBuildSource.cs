@@ -230,54 +230,6 @@ namespace Gauntlet
 				return false;
 			}
 
-			if (InBuildReference.Equals("AutoP4", StringComparison.InvariantCultureIgnoreCase))
-			{
-				if (!CommandUtils.P4Enabled && !CommandUtils.LoreEnabled)
-				{
-					throw new AutomationException("-Build=AutoP4 requires -P4 or -Lore");
-				}
-				int CurrentChange = CommandUtils.CurrentChangelist;
-				if (CurrentChange < 1000)
-				{
-					throw new AutomationException("-Build=AutoP4 requires a CL from P4 or Lore and we have {0}", CurrentChange);
-				}
-
-				string BuildRoot = CommandUtils.CombinePaths(CommandUtils.RootBuildStorageDirectory());
-				string CachePath = InternalUtils.GetEnvironmentVariable("UE-BuildCachePath", "");
-
-				string SrcBuildPath = CommandUtils.CombinePaths(BuildRoot, ProjectName);
-				string SrcBuildPath2 = CommandUtils.CombinePaths(BuildRoot, ProjectName.Replace("Game", "").Replace("game", ""));
-
-				string SrcBuildPath_Cache = CommandUtils.CombinePaths(CachePath, ProjectName);
-				string SrcBuildPath2_Cache = CommandUtils.CombinePaths(CachePath, ProjectName.Replace("Game", "").Replace("game", ""));
-
-				if (!InternalUtils.SafeDirectoryExists(SrcBuildPath))
-				{
-					if (!InternalUtils.SafeDirectoryExists(SrcBuildPath2))
-					{
-						throw new AutomationException("-Build=AutoP4: Neither {0} nor {1} exists.", SrcBuildPath, SrcBuildPath2);
-					}
-					SrcBuildPath = SrcBuildPath2;
-					SrcBuildPath_Cache = SrcBuildPath2_Cache;
-				}
-				string SrcCLPath = CommandUtils.CombinePaths(SrcBuildPath, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CurrentChange.ToString());
-				string SrcCLPath_Cache = CommandUtils.CombinePaths(SrcBuildPath_Cache, CommandUtils.EscapePath(CommandUtils.CurrentDepotBranch) + "-CL-" + CurrentChange.ToString());
-				if (!InternalUtils.SafeDirectoryExists(SrcCLPath))
-				{
-					throw new AutomationException("-Build=AutoP4: {0} does not exist.", SrcCLPath);
-				}
-
-				if (InternalUtils.SafeDirectoryExists(SrcCLPath_Cache))
-				{
-					InBuildReference = SrcCLPath_Cache;
-				}
-				else
-				{
-					InBuildReference = SrcCLPath;
-				}
-				Log.Verbose("Using AutoP4 path {0}", InBuildReference);
-			}
-
 			// BuildParam could be a path, a name that we should resolve to a path, Staged, or Editor
 			DirectoryInfo BuildDir = new DirectoryInfo(InBuildReference);
 

@@ -1520,10 +1520,6 @@ namespace AutomationTool
                     throw new AutomationException("-PrePak requires -P4 or -Lore");
                 }
                 int Changelist = CommandUtils.CurrentChangelist;
-                if (Changelist < 1000)
-                {
-                    throw new AutomationException("-PrePak requires a change number from P4 or Lore and we have {0}", Changelist);
-                }
 
                 string SrcBuildPath = CommandUtils.CombinePaths(CommandUtils.RootBuildStorageDirectory(), ShortProjectName);
                 string SrcBuildPath2 = CommandUtils.CombinePaths(CommandUtils.RootBuildStorageDirectory(), ShortProjectName.Replace("Game", "").Replace("game", ""));
