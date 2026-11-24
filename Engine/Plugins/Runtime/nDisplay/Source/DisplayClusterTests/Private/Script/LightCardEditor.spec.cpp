@@ -3,6 +3,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Blueprints/DisplayClusterBlueprint.h"
+#include "Components/DisplayClusterScreenComponent.h"
+#include "Components/DisplayClusterStageGeometryComponent.h"
 #include "Components/SceneComponent.h"
 #include "Containers/Ticker.h"
 #include "DisplayClusterConfigurationTypes.h"
@@ -24,6 +26,11 @@
 #include "IAssetTools.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "LightCardTemplates/DisplayClusterLightCardTemplate.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionConstant.h"
+#include "MaterialShared.h"
+#include "Math/UnrealMathUtility.h"
+#include "SceneInterface.h"
 #include "Misc/App.h"
 #include "Misc/AutomationTest.h"
 #include "StageActor/DisplayClusterPositionalParams.h"
@@ -964,6 +971,114 @@ void FLightCardEditorScriptSpec::Define()
 				Params.Set<EDisplayClusterLightCardEditorProjection>(TEXT("Projection"), static_cast<EDisplayClusterLightCardEditorProjection>(200));
 				Params.Set<UTextureRenderTarget2D*>(TEXT("RenderTarget"), RenderTarget);
 			}, TEXT("is not a projection"));
+		});
+	});
+
+	Describe("Stage geometry map", [this]()
+	{
+		LatentIt("places cards flush on the stage's screen the first time the stage geometry map is drawn", FTimespan::FromSeconds(60), [this](const FDoneDelegate& Done)
+		{
+			if (Subsystem == nullptr || !CanRender())
+			{
+				if (Subsystem != nullptr)
+				{
+					AddInfo(TEXT("No rendering (-nullrhi); skipped the geometry map check"));
+				}
+				Done.Execute();
+				return;
+			}
+
+			if (!CreateStage(/*bInEditorWorld*/ true))
+			{
+				Done.Execute();
+				return;
+			}
+
+			// The geometry map only draws visible screens, and a placed stage's screens can start hidden
+			TArray<UDisplayClusterScreenComponent*> Screens;
+			Stage->GetComponents(Screens);
+			if (Screens.IsEmpty() || Stage->GetStageGeometryComponent() == nullptr)
+			{
+				AddError(TEXT("The test stage has no screen or no stage geometry component"));
+				Done.Execute();
+				return;
+			}
+
+			for (UDisplayClusterScreenComponent* Screen : Screens)
+			{
+				Screen->SetVisibility(true);
+			}
+
+			// Wait for the screens' scene proxies, then draw the map and flush cards in four directions at once
+			TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, NumTicks = MakeShared<int32>(0)](float)
+			{
+				if (++(*NumTicks) < 3)
+				{
+					return true;
+				}
+
+				UDisplayClusterStageGeometryComponent* GeometryComponent = Stage ? Stage->GetStageGeometryComponent() : nullptr;
+				UWorld* StageWorld = Stage ? Stage->GetWorld() : nullptr;
+				if (GeometryComponent == nullptr || StageWorld == nullptr || StageWorld->Scene == nullptr)
+				{
+					AddError(TEXT("The test stage is gone"));
+				}
+				else
+				{
+					// A new material with a unique constant has no compiled shaders yet, as a screen material drawn for the first time
+					// in an editor session (shaders compile on demand there). The map's first draw must compile them.
+					UMaterial* ScreenMaterial = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
+					UMaterialExpressionConstant* UniqueConstant = NewObject<UMaterialExpressionConstant>(ScreenMaterial);
+					UniqueConstant->R = FMath::FRand();
+					ScreenMaterial->GetExpressionCollection().AddExpression(UniqueConstant);
+					ScreenMaterial->GetEditorOnlyData()->EmissiveColor.Expression = UniqueConstant;
+					ScreenMaterial->PostEditChange();
+
+					TArray<UDisplayClusterScreenComponent*> StageScreens;
+					Stage->GetComponents(StageScreens);
+					for (UDisplayClusterScreenComponent* Screen : StageScreens)
+					{
+						Screen->SetMaterial(0, ScreenMaterial);
+					}
+
+					GeometryComponent->Invalidate(/*bForceImmediateRedraw*/ true);
+
+					const FMaterialResource* MaterialResource = ScreenMaterial->GetMaterialResource(StageWorld->Scene->GetShaderPlatform());
+					TestTrue(TEXT("The geometry map's first draw compiled the screen material's shaders"),
+						MaterialResource != nullptr && MaterialResource->IsGameThreadShaderMapComplete());
+
+					const float BoundingRadius = GeometryComponent->GetStageBoundingRadius();
+
+					// An empty map leaves every card at the stage's bounding radius; a drawn map puts the one facing the screen on it
+					TArray<FString> Distances;
+					bool bAnyCardOnScreen = false;
+					for (const double Longitude : { 0.0, 90.0, 180.0, 270.0 })
+					{
+						FDisplayClusterPositionalParams Position;
+						Position.DistanceFromCenter = 300.0;
+						Position.Longitude = Longitude;
+						Position.Scale = FVector2D(0.5, 0.5);
+
+						ADisplayClusterLightCardActor* Card = Subsystem->SpawnLightCard(Stage, Position);
+						if (Card == nullptr)
+						{
+							AddError(TEXT("SpawnLightCard returned no card"));
+							continue;
+						}
+
+						EditorWorldActors.Add(Card);
+						Distances.Add(FString::Printf(TEXT("%.1f"), Card->DistanceFromCenter));
+						bAnyCardOnScreen |= Card->DistanceFromCenter < BoundingRadius - 1.0;
+					}
+
+					TestTrue(FString::Printf(TEXT("A card facing the screen is flush with it, nearer than the bounding radius %.1f (distances: %s)"),
+						BoundingRadius, *FString::Join(Distances, TEXT(", "))), bAnyCardOnScreen);
+				}
+
+				TickerHandle.Reset();
+				Done.Execute();
+				return false;
+			}));
 		});
 	});
 
