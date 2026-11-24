@@ -1268,6 +1268,53 @@ void FBlackboardEditingSubsystemSpec::Define()
 			TestEqual(TEXT("default reset for the new enum"), int32(Key->DefaultValue), 0);
 		});
 
+		It(TEXT("an EnumName edit on the key type object resets the default when the enum changes, and clears the enum for an unknown name"), [this]()
+		{
+			UBlackboardData* Blackboard = Sandbox->CreateBlackboard();
+			UBlackboardKeyType_Enum* Key = Cast<UBlackboardKeyType_Enum>(
+				AddLiveKey(Blackboard, TEXT("Result"), UBlackboardKeyType_Enum::StaticClass()));
+			UEnum* Small = MakeEnum(TEXT("EBlackboardEditingSpecSmall"), {{TEXT("Low"), 0}, {TEXT("High"), 1}});
+			if (!TestNotNull(TEXT("enum key added"), Key))
+			{
+				return;
+			}
+			UBlackboardEditingSubsystem::SetEnumKeyType(Blackboard, TEXT("Result"), StaticEnum<EBTNodeResult::Type>());
+			UBlackboardEditingSubsystem::SetEnumKeyDefaultValue(Blackboard, TEXT("Result"), TEXT("Aborted"));
+			TestEqual(TEXT("default set for the initial enum"), int32(Key->DefaultValue), int32(EBTNodeResult::Aborted));
+			TestTrue(TEXT("the default is past the new enum's entries"), int32(Key->DefaultValue) >= Small->NumEnums());
+
+			// the details panel's Enum Name field: the write, then PostEditChangeProperty on EnumName; path names keep the lookup quiet
+			FPropertyChangedEvent Changed(
+				FindFieldChecked<FProperty>(UBlackboardKeyType_Enum::StaticClass(), GET_MEMBER_NAME_CHECKED(UBlackboardKeyType_Enum, EnumName)));
+			UObject* KeyObject = Key;
+			Key->EnumName = Small->GetPathName();
+			KeyObject->PostEditChangeProperty(Changed);
+			TestEqual(TEXT("enum resolved from the name"), Key->EnumType.Get(), Small);
+			TestEqual(TEXT("default reset for the new enum"), int32(Key->DefaultValue), 0);
+			TestEqual(TEXT("the getter names the new enum's first entry")
+				, UBlackboardEditingSubsystem::GetEnumKeyDefaultValue(Blackboard, TEXT("Result")), Small->GetNameByIndex(0));
+
+			// a default the new enum could hold is reset as well, as on an EnumType edit
+			Key->DefaultValue = 1;
+			Key->EnumName = StaticEnum<EBTNodeResult::Type>()->GetPathName();
+			KeyObject->PostEditChangeProperty(Changed);
+			TestEqual(TEXT("enum resolved from the path"), Key->EnumType.Get(), static_cast<UEnum*>(StaticEnum<EBTNodeResult::Type>()));
+			TestEqual(TEXT("in-range default reset too"), int32(Key->DefaultValue), 0);
+
+			// another spelling of the enum the key already holds is no enum change
+			Key->DefaultValue = 1;
+			Key->EnumName = StaticEnum<EBTNodeResult::Type>()->GetPathName().ToLower();
+			KeyObject->PostEditChangeProperty(Changed);
+			TestEqual(TEXT("same enum from a respelled path"), Key->EnumType.Get(), static_cast<UEnum*>(StaticEnum<EBTNodeResult::Type>()));
+			TestEqual(TEXT("default kept for the same enum"), int32(Key->DefaultValue), 1);
+
+			Key->DefaultValue = 1;
+			Key->EnumName = TEXT("/Script/AIModule.EBlackboardEditingSpecNoSuchEnum");
+			KeyObject->PostEditChangeProperty(Changed);
+			TestNull(TEXT("unknown name leaves no enum"), Key->EnumType.Get());
+			TestEqual(TEXT("default cleared with the enum"), int32(Key->DefaultValue), 0);
+		});
+
 		// Python specs register only while Python can run commands
 		if (IsPythonLoaded())
 		{
