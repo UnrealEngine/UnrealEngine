@@ -5,6 +5,8 @@
 #include "CompositeModule.h"
 #include "HAL/IConsoleManager.h"
 
+static const FName GCompositeCVarOverrideTag(TEXT("Composite.CVarOverride"));
+
 static bool GCompositeAllowCVarOverrides = true;
 static FAutoConsoleVariableRef CVarCompositeAllowCVarOverrides(
 	TEXT("Composite.AllowCVarOverrides"),
@@ -47,7 +49,7 @@ void FCompositeCVarOverrideManager::Override(const TCHAR* CVarName, T NewValue)
 		OverrideCache.Add(CVarName, Data);
 	}
 
-	CVar->Set(NewValue, ECVF_SetByCode);
+	CVar->Set(NewValue, ECVF_SetByTemp, GCompositeCVarOverrideTag);
 
 	UE_LOGF(LogComposite, Display, "Applying '%ls=%ls' override.", CVarName, *CVar->GetString());
 }
@@ -63,7 +65,7 @@ void FCompositeCVarOverrideManager::Restore(const TCHAR* CVarName)
 	{
 		if (Data.CVarPtr)
 		{
-			Data.CVarPtr->Set(*Data.OriginalValue, ECVF_SetByCode);
+			Data.CVarPtr->Unset(ECVF_SetByTemp, GCompositeCVarOverrideTag);
 
 			UE_LOGF(LogComposite, Display, "Restored '%ls=%ls'", CVarName, *Data.CVarPtr->GetString());
 		}
@@ -77,7 +79,7 @@ void FCompositeCVarOverrideManager::RestoreAll()
 		FCachedCVarData& Data = It.Value();
 		if (Data.CVarPtr)
 		{
-			Data.CVarPtr->Set(*Data.OriginalValue, ECVF_SetByCode);
+			Data.CVarPtr->Unset(ECVF_SetByTemp, GCompositeCVarOverrideTag);
 		}
 	}
 
