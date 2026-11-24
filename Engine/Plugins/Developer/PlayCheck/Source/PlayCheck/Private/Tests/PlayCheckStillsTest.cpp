@@ -729,7 +729,9 @@ bool FPlayCheckStillsManifestJoinTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("Realtime: the second call succeeded (%s)"), *Second.Error), Second.Error.IsEmpty());
 	const TSharedPtr<FJsonObject> Index = LoadJson(Realtime.IndexPath);
 	const TArray<TSharedPtr<FJsonValue>>* IndexStills = nullptr;
-	if (TestTrue(TEXT("Realtime: the index is JSON with stills"), Index.IsValid() && Index->TryGetArrayField(TEXT("stills"), IndexStills)))
+	// The pointer is tested here too: static analysis does not see that TestTrue returns its condition.
+	if (TestTrue(TEXT("Realtime: the index is JSON with stills"), Index.IsValid() && Index->TryGetArrayField(TEXT("stills"), IndexStills))
+		&& IndexStills != nullptr)
 	{
 		TArray<int32> IndexFrames;
 		for (const TSharedPtr<FJsonValue>& Entry : *IndexStills)
@@ -918,7 +920,9 @@ bool FPlayCheckStillsContactSheetTest::RunTest(const FString& Parameters)
 	// The index lists the sheet with its tiles' rows.
 	const TSharedPtr<FJsonObject> Index = LoadJson(Labelled.IndexPath);
 	const TArray<TSharedPtr<FJsonValue>>* Sheets = nullptr;
-	if (TestTrue(TEXT("the index lists the sheet"), Index.IsValid() && Index->TryGetArrayField(TEXT("contact_sheets"), Sheets) && Sheets->Num() == 1))
+	// The pointer is tested here too: static analysis does not see that TestTrue returns its condition.
+	if (TestTrue(TEXT("the index lists the sheet"), Index.IsValid() && Index->TryGetArrayField(TEXT("contact_sheets"), Sheets) && Sheets->Num() == 1)
+		&& Sheets != nullptr)
 	{
 		const TSharedPtr<FJsonObject> SheetEntry = (*Sheets)[0]->AsObject();
 		const TArray<TSharedPtr<FJsonValue>>* Tiles = nullptr;
@@ -1086,8 +1090,10 @@ bool FPlayCheckStillsPostprocessFromMp4Test::RunTest(const FString& Parameters)
 	const TSharedPtr<FJsonObject> Manifest = LoadJson(RunDirectory / TEXT("manifest.json"));
 	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	// The pointers are tested here too: static analysis does not see that TestTrue returns its condition.
 	if (TestTrue(TEXT("the manifest reads back with frames and rows"), Manifest.IsValid() && Manifest->TryGetArrayField(TEXT("frames"), Frames)
-		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows)))
+		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows))
+		&& Frames != nullptr && Rows != nullptr)
 	{
 		TestEqual(TEXT("frames[] lists every frame written"), Frames->Num(), ClipFrameCount);
 		TestEqual(TEXT("frames[] names them as the rows do"), Frames->Num() > 7 ? (*Frames)[7]->AsString() : FString(), RunFrameName(7));
@@ -1194,8 +1200,10 @@ bool FPlayCheckStillsPostprocessRealtimeTest::RunTest(const FString& Parameters)
 	const TSharedPtr<FJsonObject> Manifest = LoadJson(RunDirectory / TEXT("manifest.json"));
 	const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+	// The pointers are tested here too: static analysis does not see that TestTrue returns its condition.
 	if (TestTrue(TEXT("the manifest reads back with frames and rows"), Manifest.IsValid() && Manifest->TryGetArrayField(TEXT("frames"), Frames)
-		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows)))
+		&& Manifest->TryGetArrayField(TEXT("frame_timings"), Rows))
+		&& Frames != nullptr && Rows != nullptr)
 	{
 		TestEqual(TEXT("frames[] lists every frame written"), Frames->Num(), StillCount);
 		TestEqual(TEXT("timing_mode is republished"), Manifest->GetStringField(TEXT("timing_mode")), FString(TEXT("realtime")));
