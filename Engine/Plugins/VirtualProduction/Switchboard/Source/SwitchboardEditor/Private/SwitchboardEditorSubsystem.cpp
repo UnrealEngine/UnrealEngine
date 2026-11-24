@@ -2,6 +2,8 @@
 
 #include "SwitchboardEditorSubsystem.h"
 
+#include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformProcess.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -48,16 +50,10 @@ namespace UE::Switchboard::Private
 		return true;
 	}
 
-	/** Path of the Python interpreter Switchboard runs in, as switchboard.bat / switchboard.sh start it. */
+	/** Path of the Python interpreter Switchboard runs in for the current virtual environment setting. */
 	FString GetSwitchboardInterpreterPath()
 	{
-		return ConcatPaths(GetDefault<USwitchboardEditorSettings>()->VirtualEnvironmentPath.Path,
-#if PLATFORM_WINDOWS
-			TEXT("Scripts"), TEXT("pythonw.exe")
-#else
-			TEXT("bin"), TEXT("python3")
-#endif
-		);
+		return FSwitchboardEditorModule::GetSbInterpreterPath(GetDefault<USwitchboardEditorSettings>()->VirtualEnvironmentPath.Path);
 	}
 
 	/** Normalized absolute path of an executable as process enumeration reports it (symlinks resolved outside Windows). */
@@ -74,6 +70,65 @@ namespace UE::Switchboard::Private
 #endif
 		FPaths::NormalizeFilename(Result);
 		return Result;
+	}
+
+	/**
+	 * Ids of the running processes that belong to Launches: a process whose id (or, with bMatchChildren, whose parent's id)
+	 * is a launch's process id, and that runs that launch's executable. The executable check guards against reused ids.
+	 * OutMatchedLaunchIds, when given, receives the process id of each launch that had a running process.
+	 */
+	TArray<uint32> FindLaunchedProcesses(TConstArrayView<FSwitchboardEditorModule::FLaunchedProcess> Launches, bool bMatchChildren, TSet<uint32>* OutMatchedLaunchIds = nullptr)
+	{
+		TArray<uint32> ProcessIds;
+		FPlatformProcess::FProcEnumerator ProcessEnumerator;
+		while (ProcessEnumerator.MoveNext())
+		{
+			const FPlatformProcess::FProcEnumInfo ProcessInfo = ProcessEnumerator.GetCurrent();
+			const uint32 ProcessId = ProcessInfo.GetPID();
+			const uint32 ParentId = ProcessInfo.GetParentPID();
+			const FSwitchboardEditorModule::FLaunchedProcess* Launch = Launches.FindByPredicate(
+				[ProcessId, ParentId, bMatchChildren](const FSwitchboardEditorModule::FLaunchedProcess& Candidate)
+				{
+					return Candidate.ProcessId == ProcessId || (bMatchChildren && Candidate.ProcessId == ParentId);
+				});
+
+			const FString ProcessPath = Launch ? ProcessInfo.GetFullPath() : FString();
+			if (!ProcessPath.IsEmpty() && GetComparableExecutablePath(ProcessPath).Equals(GetComparableExecutablePath(Launch->ExecutablePath), ESearchCase::IgnoreCase))
+			{
+				ProcessIds.Add(ProcessId);
+				if (OutMatchedLaunchIds)
+				{
+					OutMatchedLaunchIds->Add(Launch->ProcessId);
+				}
+			}
+		}
+
+		return ProcessIds;
+	}
+
+	enum class ETerminateMode : uint8
+	{
+		/** Only the process: a listener's nDisplay nodes keep running. */
+		ProcessOnly,
+		/** The process and the processes it started: a virtual environment's pythonw.exe on Windows is a launcher whose child runs Switchboard. */
+		ProcessTree,
+	};
+
+	/**
+	 * Ends each process. The handles come from OpenProcess, which keeps no child-process state, so closing them never
+	 * waits for the process.
+	 */
+	void TerminateProcesses(TConstArrayView<uint32> ProcessIds, ETerminateMode Mode)
+	{
+		for (const uint32 ProcessId : ProcessIds)
+		{
+			FProcHandle Handle = FPlatformProcess::OpenProcess(ProcessId);
+			if (Handle.IsValid())
+			{
+				FPlatformProcess::TerminateProc(Handle, Mode == ETerminateMode::ProcessTree);
+				FPlatformProcess::CloseProc(Handle);
+			}
+		}
 	}
 }
 
@@ -131,6 +186,52 @@ bool USwitchboardEditorSubsystem::IsSwitchboardRunning()
 bool USwitchboardEditorSubsystem::IsSwitchboardListenerRunning()
 {
 	return FPlatformProcess::IsApplicationRunning(*FPaths::GetBaseFilename(GetDefault<USwitchboardEditorSettings>()->GetListenerPlatformPath()));
+}
+
+void USwitchboardEditorSubsystem::StopSwitchboard()
+{
+	using namespace UE::Switchboard::Private;
+
+	FSwitchboardEditorModule& Module = FSwitchboardEditorModule::Get();
+	TSet<uint32> StoppedLaunchIds;
+	const TArray<uint32> SwitchboardProcessIds = FindLaunchedProcesses(Module.GetLaunchedSwitchboards(), true, &StoppedLaunchIds);
+	TerminateProcesses(SwitchboardProcessIds, ETerminateMode::ProcessTree);
+
+	// A launch whose script is still running may not have started Switchboard's Python process yet, so a later call can stop it
+	Module.ForgetLaunchedSwitchboards([&StoppedLaunchIds](const FSwitchboardEditorModule::FLaunchedProcess& Launch)
+	{
+		return StoppedLaunchIds.Contains(Launch.ProcessId) || !FPlatformProcess::IsApplicationRunning(Launch.ProcessId);
+	});
+
+	if (!SwitchboardProcessIds.IsEmpty())
+	{
+		return;
+	}
+
+	if (!Module.GetLaunchedSwitchboards().IsEmpty())
+	{
+		RaiseError(TEXT("Switchboard is still starting; call stop_switchboard again once it is running."));
+		return;
+	}
+
+	RaiseError(TEXT("No Switchboard that this editor started is running; a Switchboard started another way can only be closed from its own window."));
+}
+
+void USwitchboardEditorSubsystem::StopSwitchboardListener()
+{
+	using namespace UE::Switchboard::Private;
+
+	FSwitchboardEditorModule& Module = FSwitchboardEditorModule::Get();
+	const TArray<uint32> ListenerProcessIds = FindLaunchedProcesses(Module.GetLaunchedListeners(), false);
+	Module.ForgetLaunchedListeners();
+
+	if (ListenerProcessIds.IsEmpty())
+	{
+		RaiseError(TEXT("No SwitchboardListener that this editor started is running; a listener started another way can only be closed from its own window."));
+		return;
+	}
+
+	TerminateProcesses(ListenerProcessIds, ETerminateMode::ProcessOnly);
 }
 
 void USwitchboardEditorSubsystem::CreateSwitchboardConfig(const FSwitchboardNewConfigUserOptions& Options)

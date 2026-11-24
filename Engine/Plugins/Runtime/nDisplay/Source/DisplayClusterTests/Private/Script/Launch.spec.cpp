@@ -291,6 +291,25 @@ void FLaunchScriptSpec::Define()
 			TestTrue(TEXT("CreateSwitchboardConfig raises"), DisplayClusterScriptTestUtils::CallAndCaptureScriptError(Params, ScriptError));
 			TestTrue(FString::Printf(TEXT("The error '%s' names NumEditorDevices"), *ScriptError), ScriptError.Contains(TEXT("NumEditorDevices")));
 		});
+
+		It("StopSwitchboard and StopSwitchboardListener raise when this editor started neither", [this]()
+		{
+			UEditorSubsystem* SwitchboardSubsystem = FindEditorSubsystem(SwitchboardSubsystemClassPath);
+			if (SwitchboardSubsystem == nullptr)
+			{
+				AddWarning(TEXT("The Switchboard plugin isn't enabled; skipped the stop checks"));
+				return;
+			}
+
+			FString ScriptError;
+			TestTrue(TEXT("StopSwitchboard raises"), DisplayClusterScriptTestUtils::CallAndCaptureScriptError(SwitchboardSubsystem, TEXT("StopSwitchboard"), nullptr, ScriptError));
+			TestTrue(FString::Printf(TEXT("StopSwitchboard's error '%s' says no Switchboard this editor started is running"), *ScriptError),
+				ScriptError.Contains(TEXT("No Switchboard that this editor started is running")));
+
+			TestTrue(TEXT("StopSwitchboardListener raises"), DisplayClusterScriptTestUtils::CallAndCaptureScriptError(SwitchboardSubsystem, TEXT("StopSwitchboardListener"), nullptr, ScriptError));
+			TestTrue(FString::Printf(TEXT("StopSwitchboardListener's error '%s' says no listener this editor started is running"), *ScriptError),
+				ScriptError.Contains(TEXT("No SwitchboardListener that this editor started is running")));
+		});
 	});
 
 #if WITH_DISPLAYCLUSTER_MULTIUSER
