@@ -2020,8 +2020,11 @@ void FEngineLoop::AppExit()
 	}
 	bCalledOnce = true;
 
-	// Programs call AppPreExit and AppExit without Exit
+	// Programs call AppPreExit and AppExit without Exit. With the engine the steps exit in Exit: a platform that
+	// skips it leaves the world and scene alive, so nothing may unload under them here.
+#if !WITH_ENGINE
 	GLaunchLoop.Exit();
+#endif
 
 #if WITH_APPLICATION_CORE
 	FPlatformApplicationMisc::TearDown();
