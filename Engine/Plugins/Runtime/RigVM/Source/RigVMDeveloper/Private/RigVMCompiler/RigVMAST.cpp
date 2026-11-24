@@ -237,8 +237,9 @@ namespace UE::RigVM::Private::CookInlineCache
 		return Bytes;
 	}
 
-	// Inline() inputs the content fingerprint does not cover: node validity and the work property defaults of
-	// referenced functions, which Inline() copies into pin overrides from the same compilation data resolved here.
+	// Inline() inputs the content fingerprint does not cover: node validity, whether GetGraph returns a graph for each node,
+	// and the work property defaults of referenced functions, which Inline() copies into pin overrides from the same
+	// compilation data resolved here.
 	static bool ComputeInlineExtras(const URigVMLibraryNode* InLibraryNode, const FRigVMParserASTSettings& InSettings, uint32& OutDigest)
 	{
 		uint32 Digest = 0;
@@ -254,7 +255,8 @@ namespace UE::RigVM::Private::CookInlineCache
 
 			for (const URigVMNode* Node : Graph->GetNodes())
 			{
-				Digest = HashCombineFast(Digest, GetTypeHash(IsValid(Node)));
+				const bool bIsValidNodeWithGraph = IsValid(Node) && Node->GetGraph();
+				Digest = HashCombineFast(Digest, GetTypeHash(bIsValidNodeWithGraph));
 				if (const URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
 				{
 					const FRigVMFunctionCompilationData* CompilationData = nullptr;
@@ -3970,7 +3972,19 @@ void FRigVMParserAST::Inline(const TArray<URigVMGraph*>& InGraphs)
 		{
 			if (IsValid(LocalNode))
 			{
-				LocalNodeProxies.Add(FRigVMASTProxy::MakeFromUObject(LocalNode));
+				// GetGraph returns null for a node renamed out of its graph, so report it and skip it before TraversePins reads that null graph
+				if (!LocalNode->GetGraph())
+				{
+					const FString Message = FString::Printf(
+						TEXT("Node '%s' is listed in graph '%s' but is outside of it."),
+						*LocalNode->GetPathName(),
+						*Graph->GetPathName());
+					Settings.Report(EMessageSeverity::Error, Graph, Message);
+				}
+				else
+				{
+					LocalNodeProxies.Add(FRigVMASTProxy::MakeFromUObject(LocalNode));
+				}
 			}
 		}
 	}
@@ -4237,6 +4251,20 @@ void FRigVMParserAST::Inline(const TArray<URigVMGraph*>& InGraphs, const TArray<
 				if (SourceLinks.Num() > 0)
 				{
 					SourcePin = SourceLinks[0]->GetSourcePin();
+
+					// A link can still reach a node renamed out of its graph or a node that isn't valid anymore, also in a contained graph Inline does not report,
+					// so report the link and treat the pin as unlinked before any link or shared operand is recorded for it
+					const URigVMNode* SourceNode = SourcePin ? SourcePin->GetNode() : nullptr;
+					const bool bIsSourceNodeOutsideOfGraph = SourcePin && (!SourceNode || !SourceNode->GetGraph());
+					if (bIsSourceNodeOutsideOfGraph)
+					{
+						const FString Message = FString::Printf(
+							TEXT("Pin '%s' is linked from pin '%s', whose node is outside of its graph."),
+							*ChildPin->GetPinPath(),
+							*SourcePin->GetPathName());
+						OutTraversalInfo.Settings->Report(EMessageSeverity::Error, ChildPin->GetNode(), Message);
+						SourcePin = nullptr;
+					}
 				}
 				else if(ChildPin->IsBoundToInputArgument())
 				{

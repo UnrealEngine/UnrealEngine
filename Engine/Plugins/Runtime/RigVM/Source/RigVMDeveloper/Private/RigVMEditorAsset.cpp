@@ -1048,8 +1048,11 @@ bool IRigVMEditorAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
 	{
 		for (URigVMNode* Node : Graph->GetNodes())
 		{
-			Node->SetHasEarlyExitMarker(false);
-			Node->SetIsExcludedByEarlyExit(false);
+			if (IsValid(Node))
+			{
+				Node->SetHasEarlyExitMarker(false);
+				Node->SetIsExcludedByEarlyExit(false);
+			}
 		}
 	}
 
