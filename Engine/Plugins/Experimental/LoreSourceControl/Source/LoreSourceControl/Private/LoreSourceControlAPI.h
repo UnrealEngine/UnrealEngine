@@ -751,6 +751,20 @@ bool RunRevisionDiff(
 	TArray<FString>& OutActions
 );
 
+bool RunRevisionDiff(
+	const FString& InRepositoryRoot,
+	const FString& InSourceRevision,
+	const FString& InTargetRevision,
+	const TArray<FString>& InParameters,
+	const TArray<FString>& InFiles,
+	TArray<FString>& OutMessages,
+	TArray<FString>& OutWarnings,
+	TArray<FString>& OutErrors,
+	TArray<FString>& OutFiles,
+	TArray<FString>& OutFilesFrom,
+	TArray<FString>& OutActions
+);
+
 bool RunRevisionHistory(
 	const FString& InRepositoryRoot,
 	const FString& InBranch,
