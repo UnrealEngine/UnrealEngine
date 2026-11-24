@@ -19,7 +19,7 @@ One of two interchangeable Mass navigation backends in this plugin (the other is
 
 ## Testing
 
-No in-tree automation tests. Behavior is exercised end-to-end through the `MassAIBehavior` navmesh StateTree tasks and validated visually via the `LogMassNavMeshNavigation` visual-logger channel (gated on `WITH_MASSGAMEPLAY_DEBUG` and per-entity debug selection).
+`../MassAITestSuite/Private/MassNavMeshPathTest.cpp` holds the `System.Mass.Navigation.NavMesh.*` automation tests. They call `FMassNavMeshShortPathFragment::RequestShortPath` and the path helpers in `MassNavMeshNavigationUtils.h` on hand-built corridors. No test runs the processors; that behavior is exercised end-to-end through the `MassAIBehavior` navmesh StateTree tasks and validated visually via the `LogMassNavMeshNavigation` visual-logger channel (gated on `WITH_MASSGAMEPLAY_DEBUG` and per-entity debug selection).
 
 ## Dependencies
 
