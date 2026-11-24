@@ -749,8 +749,10 @@ bool FPlayCheckScreenshotFullRingTargetTest::RunTest(const FString& Parameters)
 			ResultOf(*this, TEXT("a render target with no RHI"), Future).Error.Contains(TEXT("the null RHI reads nothing back")));
 		return true;
 	}
-	if (!TestTrue(TEXT("the test takes both slots"), Ring->TryReserve() == FPlayCheckReadbackRing::EReserveResult::Reserved
-		&& Ring->TryReserve() == FPlayCheckReadbackRing::EReserveResult::Reserved))
+	const FPlayCheckReadbackRing::EReserveResult FirstSlot = Ring->TryReserve();
+	const FPlayCheckReadbackRing::EReserveResult SecondSlot = Ring->TryReserve();
+	if (!TestTrue(TEXT("the test takes both slots"), FirstSlot == FPlayCheckReadbackRing::EReserveResult::Reserved
+		&& SecondSlot == FPlayCheckReadbackRing::EReserveResult::Reserved))
 	{
 		return false;
 	}

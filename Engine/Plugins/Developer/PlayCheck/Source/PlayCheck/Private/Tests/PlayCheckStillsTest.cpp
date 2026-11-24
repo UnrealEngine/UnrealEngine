@@ -921,8 +921,8 @@ bool FPlayCheckStillsContactSheetTest::RunTest(const FString& Parameters)
 	const TSharedPtr<FJsonObject> Index = LoadJson(Labelled.IndexPath);
 	const TArray<TSharedPtr<FJsonValue>>* Sheets = nullptr;
 	// The pointer is tested here too: static analysis does not see that TestTrue returns its condition.
-	if (TestTrue(TEXT("the index lists the sheet"), Index.IsValid() && Index->TryGetArrayField(TEXT("contact_sheets"), Sheets) && Sheets->Num() == 1)
-		&& Sheets != nullptr)
+	if (TestTrue(TEXT("the index lists its sheets"), Index.IsValid() && Index->TryGetArrayField(TEXT("contact_sheets"), Sheets))
+		&& Sheets != nullptr && TestEqual(TEXT("sheets in the index"), Sheets->Num(), 1))
 	{
 		const TSharedPtr<FJsonObject> SheetEntry = (*Sheets)[0]->AsObject();
 		const TArray<TSharedPtr<FJsonValue>>* Tiles = nullptr;
