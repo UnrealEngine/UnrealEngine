@@ -15,6 +15,8 @@
 #include "IMetalDynamicRHI.h"
 #include "Apple/AppleStringUtils.h"
 
+extern void SafeReleaseMetalObject(NS::Object* Object);
+
 DEFINE_LOG_CATEGORY_STATIC(LogMoviePlayer, Log, All);
 
 #define MOVIE_FILE_EXTENSION @"mp4"
@@ -277,7 +279,8 @@ void FAVPlayerMovieStreamer::Cleanup()
 
 	if (MetalTextureCache != nullptr)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = nullptr;
 	}
 }

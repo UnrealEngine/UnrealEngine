@@ -8,6 +8,8 @@
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
+extern void SafeReleaseMetalObject(NS::Object* Object);
+
 #if PLATFORM_MAC && WITH_EDITOR
 #include "Editor/EditorPerformanceSettings.h"
 #endif
@@ -60,7 +62,8 @@ FAvfMediaCapturePlayer::~FAvfMediaCapturePlayer()
 	
 	if(MetalTextureCache != NULL)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = NULL;
 	}
 }
@@ -770,8 +773,7 @@ void FAvfMediaCapturePlayer::ProcessSampleBufferVideo(CMSampleBufferRef SampleBu
             	}
             	else
             	{
-            		// Player was destroyed — still need to release our retains
-            		CFRelease(TextureRef);
+            		SafeReleaseMetalObject((__bridge NS::Object*)TextureRef);
             		CFRelease(PixelBuffer);
             	}
         });
