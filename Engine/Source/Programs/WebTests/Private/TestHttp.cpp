@@ -16,6 +16,7 @@
 #include "HttpServerModule.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Misc/CommandLine.h"
+#include "Misc/Compression.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeExit.h"
@@ -64,6 +65,18 @@ extern TAutoConsoleVariable<bool> CVarHttpReuseConnectionEnabled;
 
 namespace HttpTestUtils
 {
+	// Apple reports `NSURLResponse.expectedContentLength`, which stays unknown for a chunked response that carries no `Content-Length`.
+	static void CheckStreamedContentLength(const FHttpResponsePtr& HttpResponse, uint64 ExpectedLength)
+	{
+#if PLATFORM_APPLE
+		if (HttpResponse->GetHeader(TEXT("Content-Length")).IsEmpty() && HttpResponse->GetContentLength() == MAX_uint64)
+		{
+			return;
+		}
+#endif
+		CHECK(HttpResponse->GetContentLength() == ExpectedLength);
+	}
+
 	// checker.
 	static void CheckContent(int DataLength, int RepeatAt, const TArray<uint8>& Content)
 	{
@@ -212,10 +225,15 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods without payloads",
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetURL(UrlToTestMethods());
 
-#if UE_HTTP_SUPPORT_VERB_CONNECT
+	// Can't use the UE_HTTP_SUPPORT_VERB_* macros inside the GENERATE macro, so each combination is spelled out
+#if UE_HTTP_SUPPORT_VERB_CONNECT && UE_HTTP_SUPPORT_VERB_TRACE
 	const ANSICHAR* Method = GENERATE("GET", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT");
-#else // Can't use macro UE_HTTP_SUPPORT_VERB_CONNECT inside GENERATE macro, so define it here again
+#elif UE_HTTP_SUPPORT_VERB_TRACE
 	const ANSICHAR* Method = GENERATE("GET", "DELETE", "HEAD", "OPTIONS", "TRACE");
+#elif UE_HTTP_SUPPORT_VERB_CONNECT
+	const ANSICHAR* Method = GENERATE("GET", "DELETE", "HEAD", "OPTIONS", "CONNECT");
+#else
+	const ANSICHAR* Method = GENERATE("GET", "DELETE", "HEAD", "OPTIONS");
 #endif
 
 	const TCHAR* Version = GENERATE(FHttpConstants::VERSION_2TLS, FHttpConstants::VERSION_1_1);
@@ -329,7 +347,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http methods which support to u
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTTP_TAG)
+// [CrossOrigin]: reads a third-party site that sends no CORS headers, which a client subject to CORS (a browser page) cannot do
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTTP_TAG "[CrossOrigin]")
 {
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
 	HttpRequest->SetVerb(TEXT("GET"));
@@ -341,7 +360,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process https request", HTT
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG)
+// [CrossOrigin]: reads a third-party site that sends no CORS headers, which a client subject to CORS (a browser page) cannot do
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process multiple https requests", HTTP_TAG "[CrossOrigin]")
 {
 	// Suppress only "waited in queue" warnings by setting the threshold to an impossibly high value
 	// This allows other LogHttp warnings to still be visible
@@ -504,6 +524,42 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can process request with gzip s
 	HttpRequest->ProcessRequest();
 }
 
+// A body the caller already gzipped goes out as given, neither compressed again nor decoded, and the request reads it back unchanged
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Gzip-encoded request body is sent as set", HTTP_TAG)
+{
+	TArray<uint8> RawData;
+	RawData.SetNumUninitialized(4096);
+	for (int32 Index = 0; Index < RawData.Num(); ++Index)
+	{
+		RawData[Index] = uint8('a' + Index % 7);
+	}
+	int64 CompressedSize = 0;
+	REQUIRE(FCompression::CompressMemoryBound(NAME_Gzip, CompressedSize, RawData.Num()));
+	TArray<uint8> Compressed;
+	Compressed.SetNumUninitialized(int32(CompressedSize));
+	REQUIRE(FCompression::CompressMemory(NAME_Gzip, Compressed.GetData(), CompressedSize, RawData.GetData(), int64(RawData.Num())));
+	Compressed.SetNum(int32(CompressedSize));
+	REQUIRE(Compressed.Num() < RawData.Num());
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetVerb(FHttpConstants::VERB_POST);
+	HttpRequest->SetURL(FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }));
+	HttpRequest->SetHeader(FHttpConstants::HEADER_CONTENT_TYPE, FHttpConstants::MEDIATYPE_OCTET_STREAM);
+	HttpRequest->SetHeader(TEXT("Content-Encoding"), TEXT("gzip"));
+	HttpRequest->SetContent(CopyTemp(Compressed));
+	CHECK(HttpRequest->GetContent() == Compressed);
+	CHECK(HttpRequest->GetContentLength() == uint64(Compressed.Num()));
+	HttpRequest->OnProcessRequestComplete().BindLambda([Compressed](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+		CHECK(HttpResponse->GetContent() == Compressed);
+		CHECK(HttpRequest->GetContent() == Compressed);
+		CHECK(HttpRequest->GetContentLength() == uint64(Compressed.Num()));
+	});
+	HttpRequest->ProcessRequest();
+}
+
 // Test the cases when http request wasn't added into http manager and completed, but user code reset the HttpRequest 
 // in the complete callback, so it will be destroyed because that's the only reference. 
 // Verify there is no more access from http code after the complete callback in such scenarios(FinishRequestNotInHttpManager)
@@ -655,7 +711,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Get large response content with
 	HttpRequest->ProcessRequest();
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request connect timeout", HTTP_TAG)
+// [ConnectTimeout]: excluded where the host bounds or shares a pending connect itself, so a 15 s connect timeout cannot be measured
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http request connect timeout", HTTP_TAG "[ConnectTimeout]")
 {
 	DisableWarningsInThisTest();
 
@@ -735,7 +792,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 		});
 	}
 	SECTION("Success with customized stream")
@@ -764,7 +822,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		});
@@ -782,7 +840,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		});
@@ -845,7 +903,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http download", HTTP_
 		HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize, Filename, FileToWrite](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 			CHECK(HttpResponse->GetContent().IsEmpty());
 			CHECK(HttpResponse->GetResponseCode() == 200);
 			CHECK(!HttpResponse->GetAllHeaders().IsEmpty());
@@ -986,8 +1044,10 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run parallel stream downloa
 		HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
 		HttpRequest->SetVerb(TEXT("GET"));
 		HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
 			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 			CHECK(HttpResponse->GetResponseCode() == 200);
 		});
 		HttpRequest->ProcessRequest();
@@ -1150,7 +1210,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 	HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize, TotalBytesReceived](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 		CHECK(bSucceeded);
 		REQUIRE(HttpResponse != nullptr);
-		CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+		HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
 		CHECK(HttpResponse->GetContent().IsEmpty());
 		CHECK(*TotalBytesReceived == Chunks * ChunkSize);
 		CHECK(HttpResponse->GetResponseCode() == 200);
@@ -1655,14 +1715,16 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Http request can be reused", HT
 			CHECK(bSucceeded);
 			REQUIRE(HttpResponse != nullptr);
 			CHECK(HttpResponse->GetResponseCode() == 200);
-			CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+			HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+			CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 
 			// Simulate retry with same URL info
 			HttpRequest->OnProcessRequestComplete().BindLambda([this, Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded) {
 				CHECK(bSucceeded);
 				REQUIRE(HttpResponse != nullptr);
 				CHECK(HttpResponse->GetResponseCode() == 200);
-				CHECK(HttpResponse->GetContentLength() == Chunks * ChunkSize);
+				HttpTestUtils::CheckStreamedContentLength(HttpResponse, Chunks * ChunkSize);
+				CHECK(static_cast<uint64>(HttpResponse->GetContent().Num()) == Chunks * ChunkSize);
 				bQuitRequested = true;
 			});
 			HttpRequest->ProcessRequest();
@@ -1704,6 +1766,8 @@ TEST_CASE_METHOD(FWaitUntilQuitFromTestFixture, "Make sure connection time out c
 
 	float ConnectionTimeoutDuration = 2.0f;
 	HttpModule->HttpConnectionTimeout = ConnectionTimeoutDuration;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = ConnectionTimeoutDuration;
 
 	SetInvalidDomainToTestConnectTimeout();
 	HttpRequest->SetURL(UrlToTestMethods());
@@ -2685,6 +2749,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry immediately without lock 
 	DisableWarningsInThisTest();
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = 1.0f;
 
 	TArray<FString> AltDomains;
 	FString CorrectDomain = UrlDomain();
@@ -2725,6 +2791,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Retry request with CompleteOnHt
 	DisableWarningsInThisTest();
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = 1.0f;
 
 	FString OriginalUrl;
 
@@ -2878,6 +2946,8 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Optionally retry limit can be s
 	DisableWarningsInThisTest();
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = 1.0f;
 
 	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
 	RetryBackoffCurve.MinCoefficient = 1.0f; // no jitter
@@ -3363,6 +3433,8 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "RetryHttpRequestWithDelay called durin
 	// Short connection timeout so the request fails quickly during Flush.
 	// GetHttpConnectionTimeout() returns int32, so use at least 1 (0.5f truncates to 0 which check-fails).
 	HttpModule->HttpConnectionTimeout = 1.0f;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = 1.0f;
 
 	// Near-zero backoff: Compute(1) = Base^(1+1) * Coeff = 1.001^2 * ~0 ≈ 0
 	// This ensures StopThread() doesn't block waiting for a multi-second timer to drain.
@@ -3408,6 +3480,8 @@ TEST_CASE_METHOD(FHttpModuleTestFixture, "Shutdown http module while request is 
 	DisableWarningsInThisTest();
 
 	HttpModule->HttpConnectionTimeout = 1.0f;
+	// Where no connect step is visible (Wasm fetch()), the wait for the response head is bounded by the longer of the two
+	HttpModule->HttpActivityTimeout = 1.0f;
 
 	FHttpRetrySystem::FExponentialBackoffCurve RetryBackoffCurve;
 	RetryBackoffCurve.MinCoefficient = 1.0f; // no jitter, default backoff will be ~4s

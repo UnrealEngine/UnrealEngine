@@ -1,5 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "CoreMinimal.h"
+#include "WebSocketsModule.h"
+
+// A platform with no IWebSocket backend (WITH_WEBSOCKETS=0) has no FWebSocketsModule::CreateWebSocket
+#if WITH_WEBSOCKETS
 #include "Containers/BackgroundableTicker.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -392,3 +396,5 @@ TEST_CASE_METHOD(FHttpFirstThenWebSocketsFixture, "WebSockets works correctly wh
 
 	WebSocket->Connect();
 }
+
+#endif // WITH_WEBSOCKETS
