@@ -150,8 +150,8 @@ void FPCGLandscapeTracker::ApplyLandscapeChanges(ALandscapeProxy* InLandscape)
 	}
 #endif
 
-	// Forward as an object change event that can be processed by another tracker
-	Owner->NotifyObjectChanged(InLandscape, PCGActorTracker::ActorChanged);
+	// Include dependencies on the owning landscape while retaining the changed proxy's bounds for spatial refresh filtering.
+	Owner->NotifyObjectChanged(InLandscape, PCGActorTracker::ActorChanged, InLandscape->GetLandscapeActor());
 }
 
 void FPCGLandscapeTracker::OnEditorModeIDChanged(const FEditorModeID& EditorModeID, bool bIsEntering)
