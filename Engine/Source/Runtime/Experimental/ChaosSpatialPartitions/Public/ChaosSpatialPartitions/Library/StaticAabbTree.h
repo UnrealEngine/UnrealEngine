@@ -94,7 +94,7 @@ namespace Chaos::SpatialPartition
 			// Surface area of everything (nodes + leaf elements)
 			FReal TotalSurfaceArea = 0;
 		};
-		UE_INTERNAL FStats ComputeStats() const;
+		UE_INTERNAL CHAOSSPATIALPARTITIONS_API FStats ComputeStats() const;
 
 		// Returns the structure of the tree, mostly for tests. The leaf elements will have the user data in the Index field.
 		UE_INTERNAL CHAOSSPATIALPARTITIONS_API void Dump(TArray<FAabbTreeNode>& OutNodes, int32& OutRootNodeIndex, TArray<FAabbTreeLeaf>& OutLeaves) const;

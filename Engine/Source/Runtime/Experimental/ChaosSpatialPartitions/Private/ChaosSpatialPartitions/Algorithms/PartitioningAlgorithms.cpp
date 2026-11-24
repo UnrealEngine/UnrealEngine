@@ -54,6 +54,7 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 
 	void ComputeBinSplitPlanes(const TArray<FAabbBin>& Bins, TArray<FBinSplitPlane>& BinSplitPlanes)
 	{
+		checkSlow(Bins.Num() >= 2);
 		const int32 SplitCount = Bins.Num() - 1;
 		BinSplitPlanes.SetNum(SplitCount);
 

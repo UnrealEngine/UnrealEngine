@@ -20,9 +20,10 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 		{
 			Config.MaxElementsPerLeaf = 1;
 		}
-		if (!ensure(Config.SurfaceAreaHeuristicBinCount > 0))
+		// The surface area heuristic needs at least two bins to produce a split plane.
+		if (!ensure(Config.SurfaceAreaHeuristicBinCount >= 2))
 		{
-			Config.SurfaceAreaHeuristicBinCount = 1;
+			Config.SurfaceAreaHeuristicBinCount = 2;
 		}
 
 		const int32 MinimumLeafCount = (ElementCount / Config.MaxElementsPerLeaf) + 1;
