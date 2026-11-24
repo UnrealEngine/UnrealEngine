@@ -70,6 +70,17 @@ namespace EpicGames.UHT.Utils
 
 		// Verse names
 		public const string VerseNotNativePrefix = "__VerseOnly_";
+
+		/// <summary>
+		/// Engine name of the byte property Verse adds to empty structures, such as the empty tuple, since zero sized
+		/// structures cause problems in the BPVM (UVerseClass::StructPaddingDummyName)
+		/// </summary>
+		public const string VerseStructPaddingDummyEngineName = "$StructPaddingDummy";
+
+		/// <summary>
+		/// Source name of the struct padding dummy property.  The engine name isn't a valid C++ identifier.
+		/// </summary>
+		public const string VerseStructPaddingDummySourceName = "StructPaddingDummy";
 		public const string VerseMangledPrefix = "__verse_0x";
 		public const string VerseModulePath = "/Verse.org/Verse";
 

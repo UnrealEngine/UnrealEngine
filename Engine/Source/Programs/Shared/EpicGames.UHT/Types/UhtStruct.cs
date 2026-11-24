@@ -370,6 +370,12 @@ namespace EpicGames.UHT.Types
 				return;
 			}
 
+			// Tuple structures are created from Verse tuples and don't have a Verse type
+			if (this is UhtScriptStruct structObj && structObj.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple))
+			{
+				return;
+			}
+
 			// If we don't have an associated verse type, then generate an error
 			if (VerseType == null)
 			{

@@ -31,6 +31,29 @@ static class UhtCodeGeneratorStruct
 
 		private StringBuilder AppendMirrorsForNoExportStruct(UhtScriptStruct noExportStruct, int tabs)
 		{
+			// The native type of a Verse tuple is a TNativeTuple (verse::tuple), which nests the remaining elements in a
+			// Rest member.  A flat mirror wouldn't match its layout, so the native type is used instead.  The offsets of
+			// the elements use their paths in the nested tuple (see UhtProperty.OffsetMemberDesignator).
+			// The empty tuple (TNativeTuple<>) is an empty structure with a size of one.  Its only property is the struct
+			// padding dummy, so the flat mirror below has the same layout.
+			if (noExportStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple) && !noExportStruct.IsEmptyVerseTuple)
+			{
+				builder.Append($"{tabs.Tabs}using {noExportStruct.SourceName} = ::Verse::TNativeTuple<");
+				bool first = true;
+				foreach (UhtProperty property in noExportStruct.Properties)
+				{
+					if (!first)
+					{
+						builder.Append(", ");
+					}
+					first = false;
+					builder.AppendPropertyText(property, UhtPropertyTextType.ExportMember);
+				}
+				builder.Append(">;\r\n");
+				builder.Append("\r\n");
+				return builder;
+			}
+
 			builder.Append($"{tabs.Tabs}struct {noExportStruct.SourceName}");
 			if (noExportStruct.SuperScriptStruct != null)
 			{
