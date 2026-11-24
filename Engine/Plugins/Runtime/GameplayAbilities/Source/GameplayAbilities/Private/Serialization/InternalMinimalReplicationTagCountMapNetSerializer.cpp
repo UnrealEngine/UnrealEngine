@@ -9,7 +9,15 @@
 
 void FMinimalReplicationTagCountMapForNetSerializer::CopyReplicatedFieldsFrom(const FMinimalReplicationTagCountMap& TagCountMap)
 {
-	TagCountMap.TagMap.GetKeys(Tags);
+	// Skip zero-count tags, matching FMinimalReplicationTagCountMap::NetSerialize
+	Tags.Reset(TagCountMap.TagMap.Num());
+	for (const TPair<FGameplayTag, int32>& It : TagCountMap.TagMap)
+	{
+		if (It.Value > 0)
+		{
+			Tags.Add(It.Key);
+		}
+	}
 }
 
 void FMinimalReplicationTagCountMapForNetSerializer::AssignReplicatedFieldsTo(FMinimalReplicationTagCountMap& TagCountMap) const

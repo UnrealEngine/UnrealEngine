@@ -1640,8 +1640,17 @@ bool FMinimalReplicationTagCountMap::NetSerialize(FArchive& Ar, class UPackageMa
 
 	if (Ar.IsSaving())
 	{
+		// Skip zero-count tags: receivers that skip the owner update keep them, and they'd be recorded as present in client replays
+		int32 Count = 0;
+		for (const TPair<FGameplayTag, int32>& It : TagMap)
+		{
+			if (It.Value > 0)
+			{
+				++Count;
+			}
+		}
+
 		// if Count is too high then print a warning and clamp Count
-		int32 Count = TagMap.Num();
 		if (Count > MaxCount)
 		{
 #if UE_BUILD_SHIPPING
@@ -1674,6 +1683,11 @@ bool FMinimalReplicationTagCountMap::NetSerialize(FArchive& Ar, class UPackageMa
 		Ar.SerializeBits(&Count, CountBits);
 		for(auto& It : TagMap)
 		{
+			if (It.Value <= 0)
+			{
+				continue;
+			}
+
 			FGameplayTag& Tag = It.Key;
 			Tag.NetSerialize(Ar, Map, bOutSuccess);
 			if (--Count <= 0)
