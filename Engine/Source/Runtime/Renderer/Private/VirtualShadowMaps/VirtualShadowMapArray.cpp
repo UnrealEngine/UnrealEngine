@@ -158,6 +158,21 @@ TAutoConsoleVariable<float> CVarDebugDrawFroxelRange(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarVirtualShadowMapPrefilteredDistant(
+	TEXT( "r.Shadow.Virtual.PrefilteredDistant" ),
+	false,
+	TEXT( "Enable/Disable the experimental prefiltered distant shadow feature at runtime. r.Shadow.Virtual.PrefilteredDistant.ProjectEnable must be enabled for this to have any effect." ),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+bool GVirtualShadowMapPrefilteredDistantProjectEnable = false;
+static FAutoConsoleVariableRef CVarVirtualShadowMapPrefilteredDistantProjectEnable(
+	TEXT( "r.Shadow.Virtual.PrefilteredDistant.ProjectEnable" ),
+	GVirtualShadowMapPrefilteredDistantProjectEnable,
+	TEXT( "Enable/Disable the experimental prefiltered distant shadow feature for the project (enabling compiles additional shader permutations, e.g., for shadow projection)" ),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> CVarEnableVirtualShadowMaps(
 	TEXT("r.Shadow.Virtual.Enable"),
 	0,
@@ -176,9 +191,18 @@ static int32 GetPhysicalPageCountDeviceMin()
 	return 256;
 }
 
-static int32 GetPhysicalPageCountDeviceMax()
+static int32 GetPhysicalPageCountDeviceMax(bool bPrefilteredDistantEnabled)
 {
-	return (GetMax2DTextureDimension() * GetMax2DTextureDimension()) / (FVirtualShadowMap::PageSize * FVirtualShadowMap::PageSize);
+	const int32 MaxPagesPerDim = GetMax2DTextureDimension() / FVirtualShadowMap::PageSize;
+
+	// Prefiltered distant halves the usable pool width (see FVirtualShadowMapArray::Initialize), and the filterable page pool
+	// has the same page layout but bordered pages (VSM_PREFILTERED_DISTANT_PAGE_SIZE), so its height limits the number of rows.
+	const int32 MaxPagesXPrefilteredDistant = (MaxPagesPerDim / 2);
+	const int32 MaxPagesYPrefilteredDistant = int32(GetMax2DTextureDimension() / VSM_PREFILTERED_DISTANT_PAGE_SIZE);
+
+	const int32 MaxPagesX = bPrefilteredDistantEnabled ? MaxPagesXPrefilteredDistant : MaxPagesPerDim;
+	const int32 MaxPagesY = bPrefilteredDistantEnabled ? MaxPagesYPrefilteredDistant : MaxPagesPerDim;
+	return MaxPagesX * MaxPagesY;
 }
 
 TAutoConsoleVariable<int32> CVarMaxPhysicalPages(
@@ -192,11 +216,16 @@ TAutoConsoleVariable<int32> CVarMaxPhysicalPages(
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar)
 	{
 		int32 Value = CVar->GetInt();
-		const bool bIsValidRange = GetPhysicalPageCountDeviceMin() < GetPhysicalPageCountDeviceMax();
-		const bool bInRange = GetPhysicalPageCountDeviceMin() <= Value && Value <= GetPhysicalPageCountDeviceMax();
+
+		const bool bEnablePrefilteredDistant = GVirtualShadowMapPrefilteredDistantProjectEnable && CVarVirtualShadowMapPrefilteredDistant.GetValueOnAnyThread();
+
+		const int32 MinPhysPageCount = GetPhysicalPageCountDeviceMin();
+		const int32 MaxPhysPageCount = GetPhysicalPageCountDeviceMax(bEnablePrefilteredDistant);
+		const bool bIsValidRange = MinPhysPageCount < MaxPhysPageCount;
+		const bool bInRange = MinPhysPageCount <= Value && Value <= MaxPhysPageCount;
 		if (bIsValidRange && !bInRange)
 		{
-			UE_LOGF(LogRenderer, Warning, "MaxPhysicalPages must be between %d and %d. Value will be clamped.", GetPhysicalPageCountDeviceMin(), GetPhysicalPageCountDeviceMax());
+			UE_LOGF(LogRenderer, Warning, "MaxPhysicalPages must be between %d and %d. Value will be clamped.", MinPhysPageCount, MaxPhysPageCount);
 		}
 	}),
 	ECVF_Scalability | ECVF_RenderThreadSafe
@@ -834,21 +863,6 @@ static TAutoConsoleVariable<float> CVarVSMPrefilteredDistantHistoryBlendFactor(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<bool> CVarVirtualShadowMapPrefilteredDistant(
-	TEXT( "r.Shadow.Virtual.PrefilteredDistant" ),
-	false,
-	TEXT( "Enable/Disable the experimental prefiltered distant shadow feature at runtime. r.Shadow.Virtual.PrefilteredDistant.ProjectEnable must be enabled for this to have any effect." ),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-bool GVirtualShadowMapPrefilteredDistantProjectEnable = false;
-static FAutoConsoleVariableRef CVarVirtualShadowMapPrefilteredDistantProjectEnable(
-	TEXT( "r.Shadow.Virtual.PrefilteredDistant.ProjectEnable" ),
-	GVirtualShadowMapPrefilteredDistantProjectEnable,
-	TEXT( "Enable/Disable the experimental prefiltered distant shadow feature for the project (enabling compiles additional shader permutations, e.g., for shadow projection)" ),
-	ECVF_ReadOnly
-);
-
 static TAutoConsoleVariable<int32> CVarVSMClearMethod(
 	TEXT("r.Shadow.Virtual.PageTableClearMethod"),
 	0,
@@ -1093,7 +1107,7 @@ void FVirtualShadowMapArray::Initialize(
 		const uint32 UsablePagePoolWidth = IsPrefilteredDistantEnabled() ? (CacheManager->GetPhysicalMaxWidth() / 2u) : CacheManager->GetPhysicalMaxWidth();
 		const uint32 PhysicalPagesX = FMath::DivideAndRoundDown(UsablePagePoolWidth, FVirtualShadowMap::PageSize);
 		check(FMath::IsPowerOfTwo(PhysicalPagesX));
-		const int32 MaxPhysicalPages = FMath::Clamp(CVarMaxPhysicalPages.GetValueOnRenderThread(), GetPhysicalPageCountDeviceMin(), GetPhysicalPageCountDeviceMax());
+		const int32 MaxPhysicalPages = FMath::Clamp(CVarMaxPhysicalPages.GetValueOnRenderThread(), GetPhysicalPageCountDeviceMin(), GetPhysicalPageCountDeviceMax(IsPrefilteredDistantEnabled()));
 		uint32 PhysicalPagesY = FMath::DivideAndRoundUp((uint32)FMath::Max(1, MaxPhysicalPages), PhysicalPagesX);	
 
 		UniformParameters.MaxPhysicalPages = PhysicalPagesX * PhysicalPagesY;
