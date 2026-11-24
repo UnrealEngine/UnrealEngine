@@ -188,7 +188,8 @@ void RunContentModuleTeardownCallbacks(const FString& InContentModuleName)
 	}
 }
 
-void RemoveTickerCallback(const FDelegateHandle& InCallbackId)
+/** Remove the ticker with the given callback id, if it is still registered. Returns whether it was. */
+bool RemoveTickerCallback(const FDelegateHandle& InCallbackId)
 {
 	FPyScopedGIL GIL;
 	const int32 CallbackIndex = PythonTickerCallbacks.IndexOfByPredicate([&InCallbackId](const FPythonContentModuleTickerCallback& Callback)
@@ -196,13 +197,16 @@ void RemoveTickerCallback(const FDelegateHandle& InCallbackId)
 		return Callback.CallbackId == InCallbackId;
 	});
 
-	if (CallbackIndex != INDEX_NONE)
+	if (CallbackIndex == INDEX_NONE)
 	{
-		// Releasing a callable can run Python finalizers that modify the registry.
-		FPythonContentModuleTickerCallback RemovedCallback = MoveTemp(PythonTickerCallbacks[CallbackIndex]);
-		FTSTicker::RemoveTicker(RemovedCallback.Handle);
-		PythonTickerCallbacks.RemoveAtSwap(CallbackIndex);
+		return false;
 	}
+
+	// Releasing a callable can run Python finalizers that modify the registry.
+	FPythonContentModuleTickerCallback RemovedCallback = MoveTemp(PythonTickerCallbacks[CallbackIndex]);
+	FTSTicker::RemoveTicker(RemovedCallback.Handle);
+	PythonTickerCallbacks.RemoveAtSwap(CallbackIndex);
+	return true;
 }
 
 void RemoveContentModuleTickerCallbacks(const FString& InContentModuleName)
@@ -328,6 +332,30 @@ bool UnregisterTickerCallback(PyObject* InCallbackHandle)
 		}
 	}
 
+	return true;
+}
+
+/** Unregister every ticker whose callable compares equal to the given one. Sets a Python error and returns false if a comparison raised. */
+bool UnregisterTickerCallbacksForCallable(PyObject* InPyCallable)
+{
+	FPyScopedGIL GIL;
+	// Snapshot the registry, since comparing runs Python code that may modify it.
+	TArray<TPair<FDelegateHandle, FPyObjectPtr>> Candidates;
+	Candidates.Reserve(PythonTickerCallbacks.Num());
+	for (const FPythonContentModuleTickerCallback& Callback : PythonTickerCallbacks)
+	{
+		Candidates.Emplace(Callback.CallbackId, Callback.Callable.Get());
+	}
+	TArray<FDelegateHandle> MatchingCallbackIds;
+	if (!PyUtil::FindKeysForEqualCallable(Candidates, InPyCallable, MatchingCallbackIds))
+	{
+		return false;
+	}
+
+	for (const FDelegateHandle& CallbackId : MatchingCallbackIds)
+	{
+		RemoveTickerCallback(CallbackId);
+	}
 	return true;
 }
 
@@ -2564,9 +2592,19 @@ PyObject* UnregisterTickerCallback(PyObject* InSelf, PyObject* InArgs)
 	}
 	check(PyCallableObj);
 
-	if (!PyCoreUtil::UnregisterTickerCallback(PyCallableObj))
+	if (PyCoreUtil::UnregisterTickerCallback(PyCallableObj))
 	{
-		PyUtil::SetPythonError(PyExc_TypeError, TEXT("unregister_ticker_callback"), *FString::Printf(TEXT("Failed to convert argument '%s' to '_TickerDelegateHandle'"), *PyUtil::GetFriendlyTypename(PyCallableObj)));
+		Py_RETURN_NONE;
+	}
+
+	if (!PyCallable_Check(PyCallableObj))
+	{
+		PyUtil::SetPythonError(PyExc_TypeError, TEXT("unregister_ticker_callback"), *FString::Printf(TEXT("Failed to convert argument '%s' to '_TickerDelegateHandle' or a callable"), *PyUtil::GetFriendlyTypename(PyCallableObj)));
+		return nullptr;
+	}
+
+	if (!PyCoreUtil::UnregisterTickerCallbacksForCallable(PyCallableObj))
+	{
 		return nullptr;
 	}
 
@@ -2617,7 +2655,7 @@ PyMethodDef PyCoreMethods[] = {
 	{ "resolve_python_object_handle", PyCFunctionCast(&ResolvePythonObjectHandle), METH_VARARGS, "resolve_python_object_handle(handle: Optional[PythonObjectHandle]) -> Optional[Any] -- resolve a PythonObjectHandle to its PyObject, or None" },
 	{ "destroy_python_object_handle", PyCFunctionCast(&DestroyPythonObjectHandle), METH_VARARGS, "destroy_python_object_handle(handle: Optional[PythonObjectHandle]) -- destroy a PythonObjectHandle (clearing its PyObject reference)" },
 	{ "register_ticker_callback", PyCFunctionCast(&RegisterTickerCallback), METH_VARARGS | METH_KEYWORDS, "x.register_ticker_callback(callable: Union[Callable[[float], bool], DelegateBase], delay: float=0.0) -> object -- register the given callable (taking a single float and returning a bool where true will continue ticking) as a ticker callback in FTSTicker, to run at most every delay seconds. DO use this for general tick callbacks (rather than the Slate versions)" },
-	{ "unregister_ticker_callback", PyCFunctionCast(&UnregisterTickerCallback), METH_VARARGS, "x.unregister_ticker_callback(handle: object) -> None -- unregister the given handle from a previous call to register_ticker_callback. Must be called on the game thread; raises RuntimeError otherwise." },
+	{ "unregister_ticker_callback", PyCFunctionCast(&UnregisterTickerCallback), METH_VARARGS, "x.unregister_ticker_callback(handle: object) -> None -- unregister the given handle from a previous call to register_ticker_callback, or pass a callable to unregister every registration of a callable equal to it. Must be called on the game thread; raises RuntimeError otherwise." },
 	{ nullptr, nullptr, 0, nullptr }
 };
 
@@ -2705,6 +2743,39 @@ void TickTickerCallbacks(float InDeltaTime)
 void RunRemainingContentModuleTeardownCallbacks()
 {
 	PyCoreUtil::RunContentModuleTeardownCallbacks(FString());
+}
+
+FString GetCallingPythonContentModuleName()
+{
+	return PyCoreUtil::GetCallingPythonContentModuleName();
+}
+
+bool FindTickerCallbacksForModule(PyObject* InPyModuleName, TArray<FDelegateHandle>& OutCallbackIds)
+{
+	FPyScopedGIL GIL;
+	// Snapshot the registry, since reading __module__ can run Python code that may modify it.
+	TArray<TPair<FDelegateHandle, FPyObjectPtr>> Candidates;
+	Candidates.Reserve(PyCoreUtil::PythonTickerCallbacks.Num());
+	for (const PyCoreUtil::FPythonContentModuleTickerCallback& Callback : PyCoreUtil::PythonTickerCallbacks)
+	{
+		Candidates.Emplace(Callback.CallbackId, Callback.Callable.Get());
+	}
+	return PyUtil::FindKeysForCallableModule(Candidates, InPyModuleName, OutCallbackIds);
+}
+
+int32 UnregisterTickerCallbacks(TConstArrayView<FDelegateHandle> InCallbackIds)
+{
+	FPyScopedGIL GIL;
+	int32 NumUnregistered = 0;
+	for (const FDelegateHandle& CallbackId : InCallbackIds)
+	{
+		// A finalizer run by an earlier removal may already have unregistered this one.
+		if (PyCoreUtil::RemoveTickerCallback(CallbackId))
+		{
+			++NumUnregistered;
+		}
+	}
+	return NumUnregistered;
 }
 
 void ShutdownModule()
