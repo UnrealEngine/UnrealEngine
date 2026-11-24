@@ -989,6 +989,7 @@ public:
 	friend class FAnimSequenceDeterminismHelper;
 	friend class FAnimSequenceTestBase;
 	friend struct UE::Anim::Compression::FScopedCompressionGuard;
+	friend struct UE::AnimationValidation::Tests::TTestHandle<UAnimSequence>;
 	friend class FAnimDataControllerTestBase;
 	friend class UE::Anim::FAnimSequenceCompilingManager;
 	friend UE::UAF::FDecompressionTools;

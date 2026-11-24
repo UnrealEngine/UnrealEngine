@@ -47,6 +47,8 @@ namespace UE { namespace Anim {
 class IAnimNotifyEventContextDataInterface;
 }}
 
+namespace UE::AnimationValidation::Tests { template<typename T> struct TTestHandle; }
+
 namespace MarkerIndexSpecialValues
 {
 	enum Type
@@ -988,6 +990,8 @@ UCLASS(abstract, BlueprintType, MinimalAPI)
 class UAnimationAsset : public UObject, public IInterface_AssetUserData, public IInterface_PreviewMeshProvider
 {
 	GENERATED_BODY()
+
+	friend struct UE::AnimationValidation::Tests::TTestHandle<UAnimationAsset>;
 
 private:
 	/** Pointer to the Skeleton this asset can be played on .	*/

@@ -20,6 +20,7 @@
 
 class UAnimBlueprint;
 class UAnimSequenceBase;
+class UBlendSpace;
 class UObject;
 class USkeletalMesh;
 class USkeletalMeshComponent;
@@ -27,6 +28,7 @@ class USkeleton;
 struct FBoneContainer;
 struct FCompactPose;
 struct FFrame;
+namespace UE::AnimationValidation::Tests { template<typename T> struct TTestHandle; }
 
 UENUM(BlueprintType)
 enum class EAnimPoseSpaces : uint8
@@ -151,6 +153,7 @@ protected:
 	TArray<FTransform> SocketTransforms;
 
 	friend class UAnimPoseExtensions;
+	friend struct UE::AnimationValidation::Tests::TTestHandle<UBlendSpace>;
 };
 
 /** Script exposed functionality for populating, retrieving data from and setting data on FAnimPose */

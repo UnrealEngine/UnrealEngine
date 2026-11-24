@@ -31,11 +31,15 @@ struct FAnimDataModelNotifPayload;
 class UAnimDataModel;
 class IAnimationDataModel;
 enum class EAnimDataModelNotifyType : uint8;
+class UAnimSequence;
+namespace UE::AnimationValidation::Tests { template<typename T> struct TTestHandle; }
 
 UCLASS(abstract, BlueprintType, MinimalAPI)
 class UAnimSequenceBase : public UAnimationAsset
 {
 	GENERATED_UCLASS_BODY()
+
+	friend struct UE::AnimationValidation::Tests::TTestHandle<UAnimSequence>;
 
 public:
 	/** Animation notifies, sorted by time (earliest notification first). */
