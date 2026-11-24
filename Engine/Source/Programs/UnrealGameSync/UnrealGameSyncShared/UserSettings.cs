@@ -776,6 +776,7 @@ namespace UnrealGameSync
 		public bool AnnotateRobmergeChanges { get; set; }
 		public bool ShowLocalTimes { get; set; }
 		public bool KeepInTray { get; set; }
+		public bool ConfirmCloseTab { get; set; }
 		public bool FilterProjectsByWorkspace { get; set; }
 		public bool? UseIpSpecificTickets { get; set; } // NB: Null follows DeploymentSettings.LoginAllHosts.
 		public bool EffectiveUseIpSpecificTickets => UseIpSpecificTickets ?? !DeploymentSettings.Instance.LoginAllHosts;
@@ -958,6 +959,7 @@ namespace UnrealGameSync
 			AnnotateRobmergeChanges = _configFile.GetValue("General.AnnotateRobomerge", true);
 			ShowLocalTimes = _configFile.GetValue("General.ShowLocalTimes", false);
 			KeepInTray = _configFile.GetValue("General.KeepInTray", true);
+			ConfirmCloseTab = _configFile.GetValue("General.ConfirmCloseTab", true);
 			FilterProjectsByWorkspace = _configFile.GetValue("General.FilterProjectsByWorkspace", true);
 
 			int useIpSpecificTickets = _configFile.GetValue("General.UseIpSpecificTickets", -1);
@@ -1418,6 +1420,7 @@ namespace UnrealGameSync
 			}
 			generalSection.SetValues("OpenProjects", OpenProjects.Select(x => x.ToConfigEntry()).ToArray());
 			generalSection.SetValue("KeepInTray", KeepInTray);
+			generalSection.SetValue("ConfirmCloseTab", ConfirmCloseTab);
 			generalSection.SetValue("FilterProjectsByWorkspace", FilterProjectsByWorkspace);
 			if (UseIpSpecificTickets.HasValue)
 			{

@@ -89,6 +89,10 @@ namespace UnrealGameSync
 		public delegate void OnTabClickedDelegate(object? tabData, Point location, MouseButtons buttons);
 		public event OnTabClickedDelegate? OnTabClicked;
 
+		// Raised only when the user closes a tab with the mouse, before OnTabClosing. Return false to keep the tab open.
+		public delegate bool OnTabCloseRequestedDelegate(object tabData, string tabName);
+		public event OnTabCloseRequestedDelegate? OnTabCloseRequested;
+
 		public delegate bool OnTabClosingDelegate(object tabData);
 		public event OnTabClosingDelegate? OnTabClosing;
 
@@ -352,6 +356,20 @@ namespace UnrealGameSync
 			}
 		}
 
+		void RequestRemoveTab(int tabIdx)
+		{
+			TabData tab = _tabs[tabIdx];
+			if (OnTabCloseRequested == null || OnTabCloseRequested(tab._data, tab._toolTip ?? tab._name))
+			{
+				// The handler may show a modal prompt, during which tabs can be added, removed or reordered
+				int currentTabIdx = FindTabIndex(tab._data);
+				if (currentTabIdx != -1)
+				{
+					RemoveTab(currentTabIdx);
+				}
+			}
+		}
+
 		void LayoutTabs()
 		{
 			using (Graphics graphics = CreateGraphics())
@@ -465,7 +483,7 @@ namespace UnrealGameSync
 					{
 						if (e.Location.X > _tabs[_hoverTabIdx]._minX + _tabs[_hoverTabIdx]._width - _tabs[_hoverTabIdx]._closeButtonWidth)
 						{
-							RemoveTab(_hoverTabIdx);
+							RequestRemoveTab(_hoverTabIdx);
 						}
 						else
 						{
@@ -492,7 +510,7 @@ namespace UnrealGameSync
 				{
 					if (_hoverTabIdx < _tabs.Count - 1)
 					{
-						RemoveTab(_hoverTabIdx);
+						RequestRemoveTab(_hoverTabIdx);
 					}
 				}
 			}

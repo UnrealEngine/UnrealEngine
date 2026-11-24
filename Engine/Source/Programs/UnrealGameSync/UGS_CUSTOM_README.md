@@ -1,6 +1,6 @@
 # UGS Customizations
 
-Seven additions to UnrealGameSync, documented together because they share a build:
+Eight additions to UnrealGameSync, documented together because they share a build:
 
 | Feature | Where it shows up |
 |---|---|
@@ -11,9 +11,10 @@ Seven additions to UnrealGameSync, documented together because they share a buil
 | [Log filtering and log menu](#log-filtering-and-log-menu) | The button at the right of the **Log** bar, or right-click the log |
 | [Import / export of editor arguments](#import--export-of-editor-arguments) | **Import...** / **Export...** in the command line arguments dialog |
 | [Functionality column](#functionality-column) | Second column in the command line arguments dialog |
+| [Confirm before closing a workspace](#confirm-before-closing-a-workspace) | **Options > Application Settings > Tabs** |
 
 [Building and running locally](#building-and-running-locally) and [troubleshooting](#troubleshooting)
-are shared across all seven and covered once at the end.
+are shared across all eight and covered once at the end.
 
 ---
 
@@ -688,6 +689,38 @@ Making the divider draggable needed nothing beyond changing `HeaderStyle` from `
 
 In-place editing is a `TextBox` floated over the sub-item. `ListView.LabelEdit` only ever edits the
 first column, so there is no native way to edit a second one.
+
+---
+
+# Confirm Before Closing a Workspace
+
+Clicking a tab's close button, or middle-clicking a tab, asks before closing it. Closing a tab drops
+the workspace from the open tabs, and on a tab that is syncing it also cancels the sync, so a stray
+click while switching tabs is easy to make and annoying to undo.
+
+- The prompt names the tab and defaults to **No**, so pressing Enter keeps the tab open
+- A closed workspace can be reopened from right-click a tab > **Recent Projects**
+- On by default; turn it off with **Ask for confirmation before closing a workspace** under
+  **Options > Application Settings > Tabs**
+
+Only closes made with the mouse ask. Tabs UGS closes itself, such as replacing a tab after
+**Open Project...**, removing an error panel, or closing a duplicate of an already open branch,
+close without a prompt.
+
+## Where settings are stored
+
+```
+%LOCALAPPDATA%\UnrealGameSync\UnrealGameSyncV2.ini
+```
+
+Look for `ConfirmCloseTab` under `[General]`: `1` or `0`, and absent means on.
+
+## Implementation notes
+
+`TabControl` raises `OnTabCloseRequested` from its mouse handler before calling `RemoveTab`, so
+`RemoveTab` itself, which `MainWindow` also calls directly, never prompts. After the handler returns,
+the tab is looked up again by its data rather than reused by index: the modal prompt releases mouse
+capture, which clears the hovered tab index, and the tab list can change while the prompt is open.
 
 ---
 

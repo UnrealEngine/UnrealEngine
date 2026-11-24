@@ -121,6 +121,7 @@ namespace UnrealGameSync
 
 			AutomaticallyRunAtStartupCheckBox.Checked = IsAutomaticallyRunAtStartup();
 			KeepInTrayCheckBox.Checked = settings.KeepInTray;
+			ConfirmCloseTabCheckBox.Checked = settings.ConfirmCloseTab;
 			FilterProjectsByWorkspaceCheckBox.Checked = settings.FilterProjectsByWorkspace;
 			IpSpecificTicketsCheckBox.Checked = settings.EffectiveUseIpSpecificTickets;
 			EnableLoreModeCheckBox.Checked = settings.Global.EnableLoreMode;
@@ -403,11 +404,12 @@ namespace UnrealGameSync
 				key.DeleteValue("UnrealGameSync", false);
 			}
 
-			if (_settings.KeepInTray != KeepInTrayCheckBox.Checked || _settings.SyncOptions.NumThreads != ParallelSyncThreadsSpinner.Value || _settings.FilterProjectsByWorkspace != FilterProjectsByWorkspaceCheckBox.Checked)
+			if (_settings.KeepInTray != KeepInTrayCheckBox.Checked || _settings.ConfirmCloseTab != ConfirmCloseTabCheckBox.Checked || _settings.SyncOptions.NumThreads != ParallelSyncThreadsSpinner.Value || _settings.FilterProjectsByWorkspace != FilterProjectsByWorkspaceCheckBox.Checked)
 			{
 				int numThreads = (int)ParallelSyncThreadsSpinner.Value;
 				_settings.SyncOptions.NumThreads = (numThreads != PerforceSyncOptions.DefaultNumThreads) ? (int?)numThreads : null;
 				_settings.KeepInTray = KeepInTrayCheckBox.Checked;
+				_settings.ConfirmCloseTab = ConfirmCloseTabCheckBox.Checked;
 				_settings.FilterProjectsByWorkspace = FilterProjectsByWorkspaceCheckBox.Checked;
 				_settings.Save(_logger);
 			}

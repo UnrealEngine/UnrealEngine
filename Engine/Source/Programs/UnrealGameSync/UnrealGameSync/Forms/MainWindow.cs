@@ -165,6 +165,7 @@ namespace UnrealGameSync
 			TabControl.OnTabChanged += TabControl_OnTabChanged;
 			TabControl.OnNewTabClick += TabControl_OnNewTabClick;
 			TabControl.OnTabClicked += TabControl_OnTabClicked;
+			TabControl.OnTabCloseRequested += TabControl_OnTabCloseRequested;
 			TabControl.OnTabClosing += TabControl_OnTabClosing;
 			TabControl.OnTabClosed += TabControl_OnTabClosed;
 			TabControl.OnTabReorder += TabControl_OnTabReorder;
@@ -680,6 +681,17 @@ namespace UnrealGameSync
 			tabPanel.Dispose();
 
 			SaveTabSettings();
+		}
+
+		bool TabControl_OnTabCloseRequested(object tabData, string tabName)
+		{
+			if (!_settings.ConfirmCloseTab)
+			{
+				return true;
+			}
+
+			string prompt = $"Close {tabName}?\n\nTo reopen it, right-click a tab and choose Recent Projects. This prompt can be turned off under Options > Application Settings.";
+			return MessageBox.Show(this, prompt, "Close Workspace", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 		}
 
 		bool TabControl_OnTabClosing(object tabData)
