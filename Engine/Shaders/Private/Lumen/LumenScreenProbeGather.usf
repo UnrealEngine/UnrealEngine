@@ -376,6 +376,15 @@ float2 HairStrandsInvResolution;
 uint HairStrandsMip;
 
 #include "../HairStrands/HairStrandsTileCommon.ush"
+
+// Tile coords are view-rect relative; GetTranslatedWorldPositionFromScreenUV expects buffer UVs (stereo/split-screen views are offset)
+float3 GetHairTileTranslatedWorldPosition(float2 TileCoord, float SceneDepth)
+{
+	const float2 ViewPixel = min(TileCoord * float(1u << HairStrandsMip), View.ViewSizeAndInvSize.xy);
+	const float2 BufferUV = (ViewPixel + View.ViewRectMin.xy) * View.BufferSizeAndInvSize.zw;
+	return GetTranslatedWorldPositionFromScreenUV(BufferUV, SceneDepth);
+}
+
 [numthreads(64, 1, 1)]
 void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
@@ -403,8 +412,8 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 	if (SceneDepth > 0)
 	#if HAIRSTRANDS_MARK_USED_METHOD == MARK_PROBE_ACCUMRATE
 	{
-		const float3 P0			= GetTranslatedWorldPositionFromScreenUV((PixelCoords + uint2(0, 0)) * HairStrandsInvResolution, SceneDepth);
-		const float3 P1			= GetTranslatedWorldPositionFromScreenUV((PixelCoords + uint2(1, 1)) * HairStrandsInvResolution, SceneDepth);
+		const float3 P0			= GetHairTileTranslatedWorldPosition(PixelCoords + uint2(0, 0), SceneDepth);
+		const float3 P1			= GetHairTileTranslatedWorldPosition(PixelCoords + uint2(1, 1), SceneDepth);
 		const float3 MinAABB    = min(P0, P1);
 		const float3 MaxAABB    = max(P0, P1);
 
@@ -462,7 +471,7 @@ void MarkRadianceProbesUsedByHairStrandsCS(uint3 DispatchThreadId : SV_DispatchT
 	}
 	#else // HAIRSTRANDS_MARK_USED_METHOD == MARK_PROBE_FAST
 	{
-		const float3 P0 = GetTranslatedWorldPositionFromScreenUV((PixelCoords + float2(0.5f, 0.5f)) * HairStrandsInvResolution, SceneDepth);
+		const float3 P0 = GetHairTileTranslatedWorldPosition(PixelCoords + float2(0.5f, 0.5f), SceneDepth);
 		const uint ClipmapIndex = GetRadianceProbeClipmapForMark(P0);
 		if (IsValidRadianceCacheClipmapForMark(ClipmapIndex))
 		{
