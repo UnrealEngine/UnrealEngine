@@ -31,7 +31,7 @@ the web by scripts and agents:
     python new_template_project.py --template TP_ThirdPersonBP --list-variants
 
 A C++ template (a Source folder) gives a code project: build its <Name>Editor and <Name> targets before cooking. Stdlib only;
-runs with the engine's own Python (Engine/Binaries/ThirdParty/Python3/Win64/python.exe). Exit 0 done, 1 failed, 2 usage.
+runs with the engine's own Python (Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe). Exit 0 done, 1 failed, 2 usage.
 """
 import argparse
 import json

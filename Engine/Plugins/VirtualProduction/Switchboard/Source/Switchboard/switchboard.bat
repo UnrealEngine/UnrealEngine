@@ -15,7 +15,9 @@ set _switchboardDir=%~dp0
 REM pushd and %CD% are used to normalize the relative path to a shorter absolute path.
 pushd "%~dp0..\..\..\..\.."
 set _engineDir=%CD%
-set _enginePythonPlatformDir=%_engineDir%\Binaries\ThirdParty\Python3\Win64
+rem The engine's Python at the version PythonVersions.txt selects
+call "%_engineDir%\Source\ThirdParty\Python3\PythonVersions.bat" Win64 >nul
+set _enginePythonPlatformDir=%PYTHON_BIN_DIR%
 set _defaultVenvDir=%_engineDir%\Extras\ThirdPartyNotUE\SwitchboardThirdParty\Python
 popd
 

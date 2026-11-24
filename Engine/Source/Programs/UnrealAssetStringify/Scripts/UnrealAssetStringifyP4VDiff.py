@@ -10,11 +10,11 @@ r'''
  <RunExternal>false</RunExternal>
  <PropertyList IsManaged="TRUE" varName="Associations">
   <Association varName="uasset">
-   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\Win64\python.exe</Application>
+   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe</Application>
    <Arguments>D:\path\to\Engine\Source\Programs\UnrealAssetStringify\Scripts\UnrealAssetStringifyP4VDiff.py %1 %2</Arguments>
   </Association>
   <Association varName="umap">
-   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\Win64\python.exe</Application>
+   <Application>D:\path\to\Engine\Binaries\ThirdParty\Python3\3.13\Win64\python.exe</Application>
    <Arguments>D:\path\to\Engine\Source\Programs\UnrealAssetStringify\Scripts\UnrealAssetStringifyP4VDiff.py %1 %2</Arguments>
   </Association>
  </PropertyList>

@@ -80,20 +80,20 @@ namespace UE::UnrealCanvasBridge
 
 	FString FUnrealCanvasInstaller::GetBundledPythonPath()
 	{
+#if defined(UE_PYTHON_DIR)
 #if PLATFORM_WINDOWS
-		const TCHAR* PlatformDir = TEXT("Win64");
 		const TCHAR* Executable = TEXT("python.exe");
-#elif PLATFORM_MAC
-		const TCHAR* PlatformDir = TEXT("Mac");
-		const TCHAR* Executable = TEXT("bin/python3");
 #else
-		const TCHAR* PlatformDir = TEXT("Linux");
 		const TCHAR* Executable = TEXT("bin/python3");
 #endif
-		const FString Path = FPaths::Combine(
-			FPaths::EngineDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("Python3"),
-			PlatformDir, Executable);
+		// The engine's Python at the version this build uses (UE_PYTHON_DIR, from the Python3 module)
+		FString PythonDir = UTF8_TO_TCHAR(UE_PYTHON_DIR);
+		PythonDir.ReplaceInline(TEXT("{ENGINE_DIR}"), *FPaths::EngineDir(), ESearchCase::CaseSensitive);
+		const FString Path = FPaths::Combine(PythonDir, Executable);
 		return FPaths::FileExists(Path) ? Path : FString();
+#else
+		return FString();
+#endif
 	}
 
 	FString FUnrealCanvasInstaller::GetBootstrapScriptPath()

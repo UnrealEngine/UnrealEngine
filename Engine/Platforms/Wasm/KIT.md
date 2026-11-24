@@ -146,7 +146,7 @@ The binaries the Wasm platform needs that are not built by UBT, checked in so ev
 ## Checks
 
 - `kit-manifest.sha1` must match the tracked files, and the table above the manifest: `python Build/CheckKit.py` from
-  `Engine/Platforms/Wasm` on every OS (Windows: the engine's `..\..\Binaries\ThirdParty\Python3\Win64\python.exe`; Mac:
+  `Engine/Platforms/Wasm` on every OS (Windows: the engine's `..\..\Binaries\ThirdParty\Python3\3.13\Win64\python.exe`; Mac:
   `python3`). It reads text rows' files with CRLF as LF, takes a manifest with either line ending, prints one line per row
   and exits 1 if a row, or a sha1 or size in the table, does not match. On Mac and Linux, whose workspaces hold text files
   with LF, `shasum -a 1 -c kit-manifest.sha1` (Mac) or `sha1sum -c kit-manifest.sha1` (Linux) gives the same result for

@@ -6,7 +6,7 @@ description: Ship an Unreal Engine 5.9 project to the web (Wasm: WebAssembly + W
 # web-deploy: an Unreal project on the web
 
 Read `Engine/Platforms/Wasm/Docs/README.md` once; this skill is its steps. Paths are relative to the engine root (the folder
-holding `Engine/`). Every tool here is stdlib Python 3 (the engine's own `Engine/Binaries/ThirdParty/Python3/Win64/python.exe`
+holding `Engine/`). Every tool here is stdlib Python 3 (the engine's own `Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe`
 works) except the browser harness, which needs Playwright.
 
 **Preview 1 scope.** This skill is how a project ships on the web in Preview 1: an agent runs it. The web needs an engine

@@ -4,7 +4,9 @@ Checks the checked-in Python versions against PythonVersions.txt (next to this f
 
 Run it after adding, removing or changing a Python version, and before submitting:
 
-    <engine>/Binaries/ThirdParty/Python3/Win64/python.exe -I Engine/Source/ThirdParty/Python3/CheckPythonVersions.py
+    <engine Python> -I Engine/Source/ThirdParty/Python3/CheckPythonVersions.py [--no-scan]
+
+(<engine Python> is any Python; the engine's own is in Engine/Binaries/ThirdParty/Python3/<DIR_>/<platform>.)
 
 Any Python 3.8 or later works. It checks:
   1. Layout: for every version in PythonVersions.txt and every platform it's present for, the files the build
@@ -12,10 +14,17 @@ Any Python 3.8 or later works. It checks:
      reported, not failed (platforms move to a new version one at a time), unless it's that platform's default.
   2. Helpers: PythonVersions.bat (Windows only) and python_versions.sh (when bash is available) resolve every
      version to the same folders and files as this script does.
-  3. No hard-coded versions: the scripts and build files that use Python get its version and folders from
-     the helpers, so none of them may name a Python version or an unversioned Python3/<platform> folder outside
-     comments.
-  4. OpenUSD plugInfo (Linux and Mac): every LibraryPath in USDCore's checked-in UsdResources names a library that
+  3. No hard-coded versions: the scripts, build files and code that use Python (CONSUMERS) get its version and
+     folders from the helpers (Python3.Build.cs's Python3Versions, UBT's EnginePythonLocation, PythonVersions.bat,
+     python_versions.sh, or UE_PYTHON_DIR in C++), so none of them may name a Python version, a Python3/<platform>
+     or Python3/<version> folder, or build one from parts ("Python3", "Win64", or pathlib's "Python3" / "Win64")
+     outside comments.
+  4. Static files that can't call a helper (build graphs, .ini files, docs: STATIC_PATHS) may name the engine's
+     Python folder, but only the one PythonVersions.txt selects for that platform, so a retired or moved version
+     fails here instead of breaking them.
+  5. Scan (unless --no-scan): no other file under Engine/ names a Python3/<platform> or Python3/<version>/<platform>
+     folder or a hard-coded python3.XY/python3XY; new consumers go in CONSUMERS or STATIC_PATHS, data in SCAN_ALLOWED.
+  6. OpenUSD plugInfo (Linux and Mac): every LibraryPath in USDCore's checked-in UsdResources names a library that
      exists, in the OpenUSD folder of the Python PythonVersions.txt selects for that platform (USD/<DIR_>/...,
      or the unversioned one when its DIR_ is "."). The USD BuildFor* scripts write them that way; the editor
      rewrites a runtime copy at startup, but anything that reads UsdResources without the engine uses these.
@@ -52,12 +61,77 @@ CONSUMERS = [
 	'Plugins/Runtime/USDCore/Source/ThirdParty/USD/BuildForLinux.sh',
 	'Build/BatchFiles/ExportUnrealConsole.bat',
 	'Build/BatchFiles/ExportUnrealConsole.sh',
+	# Tools that run the engine's Python (CY2026, retiring 3.11)
+	'Source/Programs/UnrealBuildTool/System/EnginePythonLocation.cs',
+	'Source/Programs/UnrealBuildTool/Modes/PipInstallMode.cs',
+	'Source/Programs/AutomationTool/Gauntlet/Framework/Utils/Gauntlet.ReportGenUtils.cs',
+	'Source/Programs/Enterprise/Datasmith/DatasmithFacadeCSharp/DatasmithFacadeCSharp.Target.cs',
+	'Source/Programs/Enterprise/Datasmith/DatasmithMaxExporter/InstallerDirectLink/CreateMultilanguageInstaller.bat',
+	'Source/Programs/UnrealAssetStringify/BuildScripts/UnrealAssetStringifyInstall.bat',
+	'Source/Programs/UnrealAssetStringify/BuildScripts/UnrealAssetStringifyInstall.py',
+	'Source/Programs/UnrealAssetStringify/Scripts/UnrealAssetStringifyOpenAsset.bat',
+	'Source/Programs/WebTestsServerPy/createenv.bat',
+	'Source/Programs/WebTestsServerPy/createenv.sh',
+	'Source/ThirdParty/OpenSubdiv/BuildForWindows.bat',
+	'Extras/UnrealRemoteConsole/ue_remote_console.bat',
+	'Platforms/Wasm/Source/Programs/AutomationTool/WasmPlatform.Automation.cs',
+	'Platforms/Wasm/Build/BuildDawn.ps1',
+	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard.bat',
+	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard.sh',
+	'Plugins/VirtualProduction/Switchboard/Source/Switchboard/switchboard/devices/unreal/plugin_unreal.py',
+	'Plugins/VirtualProduction/Switchboard/Source/SwitchboardEditor/Private/SwitchboardScriptInterop.cpp',
+	'Plugins/Developer/UnrealCanvas/UnrealCanvasBridge/Source/UnrealCanvasBridge/Private/Install/UnrealCanvasInstaller.cpp',
+	'Plugins/Experimental/Toolsets/ShellToolset/Source/ShellToolset/Private/Tests/ShellToolsetTests.cpp',
+	'Plugins/Experimental/Animation/Kimodo/Scripts/RunAutomationTests.bat',
+	'Plugins/Experimental/Animation/AnimGenOffline/Scripts/RunAutomationTests.bat',
+	'Restricted/NotForLicensees/Source/Programs/AutomationTool/BuildScripts/RunEnterprisePythonTests.Automation.cs',
+	'Restricted/NotForLicensees/Source/Programs/AutomationTool/BuildScripts/RunPythonScript.Automation.cs',
+	'Restricted/NotForLicensees/Programs/AutoRTFM/build.go',
+	'Restricted/NotForLicensees/Plugins/VirtualProduction/AIEditPreview/Scripts/bootstrap.py',
+	'Restricted/NotForLicensees/Plugins/VirtualProduction/AIEditPreview/Source/AIEditPreview/Private/AIEditPreviewModule.cpp',
+	'Restricted/NotForLicensees/Plugins/MerlinBridge/Source/MerlinBridge/Private/MerlinBridgeModule.cpp',
+	'Restricted/NotForLicensees/Plugins/Orchestra/Source/EdScript/Private/PythonSupport/PythonHelperFunctions.cpp',
 ]
 # Static file lists can't call a helper: they may name Python3/<platform> but not a version.
 STATIC_LISTS = [
 	'Build/Rsync/RsyncEngine.txt',
 	'Build/InstalledEngineFilters.xml',
 ]
+# Files that can't call a helper and name the engine's Python folder: it must be the one PythonVersions.txt selects.
+STATIC_PATHS = [
+	'Restricted/NotForLicensees/Build/DeployToolBuild.xml',
+	'Restricted/NotForLicensees/Build/OnboardToolBuild.xml',
+	'Restricted/NotForLicensees/Programs/SubmitTool/Config/Mac/MacSubmitTool.ini',
+	'Restricted/NotForLicensees/Programs/SubmitTool/Config/Linux/LinuxSubmitTool.ini',
+	'Restricted/NotForLicensees/Programs/UnrealGameSync/UnrealGameSync.ini',
+	'Restricted/NotForLicensees/Source/Programs/Solaris/VerseLanguageTests/README.md',
+	'Restricted/NotForLicensees/Plugins/Orchestra/Content/Python/init_unreal.py',
+	'Platforms/Wasm/Docs/GettingStarted.md',
+	'Platforms/Wasm/Docs/README.md',
+	'Platforms/Wasm/KIT.md',
+	'Platforms/Wasm/Skills/web-deploy/SKILL.md',
+	'Platforms/Wasm/Skills/web-deploy/scripts/new_template_project.py',
+	'Plugins/Experimental/Animation/AnimGenOffline/Scripts/Tests/HOW_TO_RUN_TESTS.md',
+	'Source/Programs/UnrealBuildAccelerator/Visualizer/README.md',
+	'Source/Programs/UnrealAssetStringify/Scripts/UnrealAssetStringifyP4VDiff.py',
+]
+# The scan's exceptions: recorded data (logs, sample tracebacks, test fixtures), tools that run some other Python, and this file.
+SCAN_ALLOWED = [
+	'Source/ThirdParty/Python3/CheckPythonVersions.py',
+	'Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/',
+	'Source/Programs/UnrealBuildAccelerator/Test/Private/UbaTestVerbs.cpp',
+	'Source/ThirdParty/libVkLayer_khronos_validation/docker/docker-build-vklayers.sh',
+	'Extras/AgentTools/ue_log_digest.py',
+	'Extras/ushell/',
+	'Programs/',  # Engine/Programs: build tools' logs and output, not source
+]
+SCAN_SKIP_DIRS = {'Intermediate', 'Saved', 'DerivedDataCache', 'Binaries', 'obj', 'bin', '__pycache__', 'node_modules', '.git', '.lore'}
+SCAN_EXTENSIONS = ('.cs', '.cpp', '.h', '.inl', '.py', '.bat', '.cmd', '.sh', '.command', '.ps1', '.go', '.ini', '.xml', '.json',
+	'.md', '.txt', '.js', '.ts', '.uplugin', '.uproject')
+VERSION_FOLDER_LITERAL = re.compile(r'Python3[/\\]+(\d+\.\d+)[/\\]+(Win64|WinArm64|Mac|Linux)\b')
+# "Python3", "Win64" as separate arguments (Path.Combine, os.path.join) or joined with pathlib's /
+SPLIT_FOLDER_LITERAL = re.compile(r'(?:TEXT\()?["\']Python3["\']\)?\s*[,/]\s*(?:TEXT\()?["\'](Win64|WinArm64|Mac|Linux)["\']')
+ANY_FOLDER = re.compile(r'Python3[/\\]+(?:(\d+\.\d+)[/\\]+)?(Win64|WinArm64|Mac|Linux)\b')
 VERSION_LITERAL = re.compile(r'python3\.?1\d(?!\d)|python31\d|libpython3\.1\d|PYTHON_VERSION=3\.\d|using python : 3\.\d', re.IGNORECASE)
 PLATFORM_FOLDER_LITERAL = re.compile(r'Python3[/\\]+(Win64|WinArm64|Mac|Linux)\b')
 COMMENT = re.compile(r'^\s*(#|//|rem\b|::|\*|<!--)', re.IGNORECASE)
@@ -230,7 +304,7 @@ def check_literals():
 				continue
 			found = VERSION_LITERAL.search(line)
 			if not found and rel in CONSUMERS:
-				found = PLATFORM_FOLDER_LITERAL.search(line)
+				found = PLATFORM_FOLDER_LITERAL.search(line) or VERSION_FOLDER_LITERAL.search(line) or SPLIT_FOLDER_LITERAL.search(line)
 			if found:
 				fail('%s:%d hard-codes "%s"; get it from the Python version helpers' % (rel, number, found.group(0)))
 
@@ -274,6 +348,67 @@ def check_usd_pluginfo(values):
 			notes.append('OpenUSD plugInfo %s: no plugInfo LibraryPaths under %s (not in this view?)' % (platform, resources_rel))
 
 
+def selected_folder(values, platform):
+	"""The folder under Python3 holding the selected version for a platform ('' for the unversioned one), or None."""
+	version = values.get('DEFAULT_' + platform) or values.get('DEFAULT')
+	folder = values.get('DIR_' + version) if version else None
+	if folder is None:
+		return None
+	return '' if folder == '.' else folder
+
+
+def check_static_paths(values):
+	for rel in STATIC_PATHS:
+		path = os.path.join(ENGINE, rel)
+		if not os.path.isfile(path):
+			notes.append('%s not found (not in this view?)' % rel)
+			continue
+		for number, line in enumerate(open(path, encoding='utf-8', errors='replace'), 1):
+			for found in ANY_FOLDER.finditer(line):
+				named, platform = found.group(1) or '', found.group(2)
+				expected = selected_folder(values, platform)
+				if expected is None:
+					fail('%s:%d names "%s", but PythonVersions.txt selects no Python for %s' % (rel, number, found.group(0), platform))
+				elif named != expected:
+					want = 'Python3/%s%s' % (expected + '/' if expected else '', platform)
+					fail('%s:%d names "%s"; the Python PythonVersions.txt selects for %s is in %s' % (rel, number, found.group(0), platform, want))
+			found = VERSION_LITERAL.search(line)
+			if found:
+				fail('%s:%d hard-codes "%s"; name the interpreter without its version (bin/python3, python.exe)' % (rel, number, found.group(0)))
+
+
+def scan_tree():
+	"""Any other file under Engine/ that names a Python folder or a versioned interpreter, outside comments."""
+	listed = set(CONSUMERS + STATIC_LISTS + STATIC_PATHS)
+	python3_dirs = (os.path.join(ENGINE, 'Binaries', 'ThirdParty', 'Python3'), os.path.join(ENGINE, 'Source', 'ThirdParty', 'Python3'))
+	for root, dirs, files in os.walk(ENGINE):
+		dirs[:] = [d for d in dirs if d not in SCAN_SKIP_DIRS and not (root in python3_dirs and re.match(r'^\d+\.\d+$|^(Win64|WinArm64|Mac|Linux)$', d))]
+		for name in files:
+			if not name.endswith(SCAN_EXTENSIONS):
+				continue
+			path = os.path.join(root, name)
+			rel = os.path.relpath(path, ENGINE).replace(os.sep, '/')
+			if rel in listed or any(rel.startswith(a) for a in SCAN_ALLOWED):
+				continue
+			try:
+				if os.path.getsize(path) > 4000000:
+					continue
+				text = open(path, encoding='utf-8', errors='ignore').read()
+			except OSError:
+				continue
+			if 'ython3' not in text:
+				continue
+			for number, line in enumerate(text.splitlines(), 1):
+				if COMMENT.match(line):
+					continue
+				found = ANY_FOLDER.search(line) or SPLIT_FOLDER_LITERAL.search(line)
+				# vendored upstream sources (Source/ThirdParty) may name their own Python builds; only engine files can't
+				if not found and not rel.startswith('Source/ThirdParty/'):
+					found = VERSION_LITERAL.search(line)
+				if found:
+					fail('%s:%d names "%s": add the file to CONSUMERS (and use the helpers) or STATIC_PATHS, or to SCAN_ALLOWED if it is data' % (rel, number, found.group(0)))
+
+
 def main():
 	if not os.path.isfile(DATA_FILE):
 		print('Missing %s' % DATA_FILE)
@@ -283,6 +418,9 @@ def main():
 	check_helpers(values, versions)
 	check_literals()
 	check_usd_pluginfo(values)
+	check_static_paths(values)
+	if '--no-scan' not in sys.argv[1:]:
+		scan_tree()
 
 	for version in versions:
 		print('Python %s: %s' % (version, ', '.join(present.get(version, [])) or 'no platforms'))

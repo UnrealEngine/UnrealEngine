@@ -34,23 +34,19 @@ namespace Gauntlet
 
 		static ReportGenUtils()
 		{
+			// The engine's Python for this machine, at the version PythonVersions.txt selects (absolute, so Path.Combine with the root keeps it)
+			BasePythonLocation = EnginePythonLocation.GetHostInterpreter()?.FullName ?? "";
+
 			if (BuildHostPlatform.Current.Platform.IsInGroup("Windows"))
 			{
 				DotnetPathLocation = "dotnet.exe";
-				BasePythonLocation = @"Engine\Binaries\ThirdParty\Python3\Win64\python.exe";
 			}
 			else
 			{
-				BasePythonLocation = @"Engine/Binaries/ThirdParty/Python3/Mac/bin/python3";
-
 				if (CommandUtils.IsBuildMachine)
 				{
 					DotnetPathLocation = "/usr/local/bin/dotnet";
 					return;
-				}
-				else
-				{
-					BasePythonLocation = @"Engine/Binaries/ThirdParty/Python3/Mac/bin/python3";
 				}
 			}
 			DotnetPathLocation = UnrealBuildBase.Unreal.DotnetPath.FullName;

@@ -2388,7 +2388,9 @@ public class WasmPlatform : Platform
 			"if defined ENGPY exit /b 0",
 			"set \"E=%~1\"",
 			"set \"E=%E:/=\\%\"",
-			"if exist \"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\Win64\\python.exe\" set ENGPY=\"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\Win64\\python.exe\"",
+			// an installed engine's Python: Python3\(version)\Win64 (side-by-side engines) or Python3\Win64 (older engines)
+			"for /d %%D in (\"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\*\") do if exist \"%%D\\Win64\\python.exe\" set ENGPY=\"%%D\\Win64\\python.exe\"",
+			"if not defined ENGPY for /d %%D in (\"%E%\\Engine\\Binaries\\ThirdParty\\Python3\\Win*\") do if exist \"%%D\\python.exe\" set ENGPY=\"%%D\\python.exe\"",
 			"exit /b 0",
 			"",
 		});
@@ -2407,7 +2409,7 @@ public class WasmPlatform : Platform
 			"if [ -z \"$PY\" ]; then",
 			"  case \"$(uname -s)\" in Darwin) H=Mac; C=\"$HOME/Library/Application Support/Epic\";; *) H=Linux; C=\"${XDG_CONFIG_HOME:-$HOME/.config}/Epic\";; esac",
 			"  PY=$( { sed -n 's/^[^=;[]*=//p' \"$C/UnrealEngine/Install.ini\" 2>/dev/null; sed -n 's/.*\"InstallLocation\"[^\"]*\"\\([^\"]*\\)\".*/\\1/p' \"$C/UnrealEngineLauncher/LauncherInstalled.dat\" 2>/dev/null; } |",
-			"    while IFS= read -r E; do P=\"${E%/}/Engine/Binaries/ThirdParty/Python3/$H/bin/python3\"; if [ -x \"$P\" ] && ok \"$P\"; then echo \"$P\"; break; fi; done )",
+			"    while IFS= read -r E; do for P in \"${E%/}\"/Engine/Binaries/ThirdParty/Python3/*/\"$H\"/bin/python3 \"${E%/}/Engine/Binaries/ThirdParty/Python3/$H/bin/python3\"; do if [ -x \"$P\" ] && ok \"$P\"; then echo \"$P\"; break 2; fi; done; done )",
 			"fi",
 			"if [ -z \"$PY\" ]; then echo \"Python 3.8 or newer is needed to serve the game on this computer: https://www.python.org/downloads/\"; exit 1; fi",
 			$"exec \"$PY\" -I -B serve.py {ServeArgs}",
@@ -2558,13 +2560,11 @@ public class WasmPlatform : Platform
 		return Server;
 	}
 
-	/// <summary>The engine's Python for the web tools on this host, else the one on PATH</summary>
+	/// <summary>The engine's Python for the web tools on this host (the version PythonVersions.txt selects), else the one on PATH</summary>
 	static string GetPythonExe()
 	{
-		FileReference Python = OperatingSystem.IsWindows()
-			? FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", "Win64", "python.exe")
-			: FileReference.Combine(UnrealBuildBase.Unreal.EngineDirectory, "Binaries", "ThirdParty", "Python3", OperatingSystem.IsMacOS() ? "Mac" : "Linux", "bin", "python3");
-		return FileReference.Exists(Python) ? Python.FullName : (OperatingSystem.IsWindows() ? "python" : "python3");
+		FileReference Python = UnrealBuildTool.EnginePythonLocation.GetHostInterpreter();
+		return (Python != null && FileReference.Exists(Python)) ? Python.FullName : (OperatingSystem.IsWindows() ? "python" : "python3");
 	}
 
 	/// <summary>The browsers Launch On offers by name, and where each is installed (Windows, Mac, Linux). The editor's

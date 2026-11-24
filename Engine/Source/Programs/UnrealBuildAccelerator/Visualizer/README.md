@@ -235,7 +235,7 @@ Example (PowerShell, from checkout root):
 ```powershell
 $v2 = 'Engine/Source/Programs/UnrealBuildAccelerator/Visualizer'
 $outDir = 'D:/devel/fn/Engine/Source/Programs/UnrealBuildAccelerator/Saved/Visualizer'
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/fleet.uba"
+Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/fleet.uba"
 & "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/fleet.uba" -Config "$v2/Tests/overview.toml" -Output "$outDir/overview.png" -Frames 240
 ```
 
@@ -293,7 +293,7 @@ hold state, EOF, and 2,400 incremental reader updates against a generated fixtur
 No sleeps or live services are required. The Windows build must already exist:
 
 ```powershell
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
+Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/replay-regression.uba" --helpers 50 --lanes 8 --tasks-per-lane 8
 & "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe'
 ```
 
@@ -351,7 +351,7 @@ passes its 2,400 incremental updates.
 
 ```powershell
 & "$v2/Tests/ReplayRegression.ps1" -Trace "$outDir/replay-regression.uba" -Compiler '<MSVC toolchain>/bin/Hostx64/x64/cl.exe' -TestSource PanelRegression.cpp
-Engine/Binaries/ThirdParty/Python3/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
+Engine/Binaries/ThirdParty/Python3/3.13/Win64/python.exe "$v2/Tests/generate_trace.py" "$outDir/panel-drain.uba" --helpers 50 --lanes 32 --tasks-per-lane 1
 & "$v2/Tests/Smoke.ps1" -Exe 'D:/devel/fn/Engine/Binaries/Win64/UnrealBuildAccelerator/x64/UbaVisualizer.exe' -Trace "$outDir/panel-drain.uba" -Config "$v2/Tests/panel.toml" -Output "$outDir/panel-drain.png" -Replay -ObservePanel
 ```
 

@@ -81,6 +81,12 @@ public class Python3 : ModuleRules
 					}
 				}
 				EngineRelativePythonRoot = Path.Combine("{ENGINE_DIR}", EngineRelativePythonRoot); // Can't use $(EngineDir) as the placeholder here as UBT is eating it
+
+				// The version data and its helpers, so tools in an installed or staged engine find this Python the same way the
+				// source tree does (UBT's EnginePythonLocation, PythonVersions.bat, python_versions.sh) rather than by a hard-coded folder
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/PythonVersions.txt", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/PythonVersions.bat", StagedFileType.NonUFS);
+				RuntimeDependencies.Add("$(EngineDir)/Source/ThirdParty/Python3/python_versions.sh", StagedFileType.NonUFS);
 			}
 
 			PublicDefinitions.Add("WITH_PYTHON=1");
