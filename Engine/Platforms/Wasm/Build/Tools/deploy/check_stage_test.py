@@ -112,6 +112,10 @@ expect_unlisted("a listed container's pieces pass",
                 [('Game/Content/Paks/pakchunk0-Wasm.utoc', {'parts': [{'url': 'Game/Content/Paks/pakchunk0-Wasm.utoc.0', 'sha1': '0'}]})])
 expect_unlisted("the page's fixed root files pass (the worker, the install manifest, the command line, their .br)",
                 ['sw.js', 'sw.js.br', 'manifest.webmanifest', 'UECommandLine.txt', '_headers'], True)
+# UE-417050: every UAT stage has these two
+expect_unlisted("the stage's renderer tiers (wasm-tiers.json, which UAT writes and the page fetches) pass", ['wasm-tiers.json'], True)
+expect_unlisted("the pak layout record's .br passes", ['Game/Content/Paks/WasmPakLayout.json.br'], True)
+expect_unlisted("a layout record .br outside Content/Paks fails", ['Game/Config/WasmPakLayout.json.br'], False)
 expect_unlisted("a page script the page does not load fails (an earlier template's wasm-old.js)", ['wasm-old.js'], False)
 expect_unlisted("a root file the page does not name fails (an earlier template's script)", ['old-loader.js'], False)
 expect_unlisted('a layout record outside Content/Paks fails', ['Game/Config/WasmPakLayout.json'], False)
