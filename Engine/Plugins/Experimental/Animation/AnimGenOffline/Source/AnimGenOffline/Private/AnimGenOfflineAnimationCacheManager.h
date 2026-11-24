@@ -13,6 +13,8 @@ class ISequencer;
 class UAnimSequence;
 class UAnimGenOfflineGeneratorSection;
 class FTransactionObjectEvent;
+class UTransBuffer;
+struct FTransactionContext;
 
 namespace UE::AnimGenOffline
 {
@@ -40,6 +42,10 @@ namespace UE::AnimGenOffline
 		void UnregisterSequencer(TWeakPtr<ISequencer> Sequencer);
 		void Tick();
 		bool IsRestorePending(const UAnimGenOfflineGeneratorSection* Section) const;
+
+		// Call before an undo or redo is applied. Marks the sections whose generated animation it replaces as pending restore,
+		// so the edit tracking of the editor keeps the outdated state that the transaction restores along with that animation.
+		void OnBeforeRedoUndo(const UTransBuffer& TransactionBuffer, const FTransactionContext& TransactionContext);
 		int32 GetNumRetiredAnimations() const;
 
 	private:

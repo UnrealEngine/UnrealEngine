@@ -3,6 +3,7 @@
 #include "KimodoPoseGeneratorEditor.h"
 #include "AnimGenOfflineMovementSource.h"
 #include "AnimGenOfflineGenerationTiming.h"
+#include "KimodoModule.h"
 #include "KimodoPoseGenerator.h"
 #include "KimodoSettings.h"
 #include "KimodoWorkerCorrectionService.h"
@@ -20,19 +21,23 @@
 #include "AnimGenOfflinePoseGenerator.h"
 #include "AnimGenOfflinePythonInterface.h"
 #include "AnimGenOfflineRetargeting.h"
+#include "AnimGenOfflineScriptingSubsystem.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "AnimGenOfflineTargetPoseSampling.h"
 #include "AnimGenOfflineTrajectoryBuilder.h"
 #include "Animation/Skeleton.h"
-#include "Channels/MovieSceneChannelData.h"
-#include "Channels/MovieSceneStringChannel.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "Editor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Interfaces/IPluginManager.h"
 #include "ISequencer.h"
+#include "Misc/Paths.h"
 #include "Misc/StringBuilder.h"
 #include "MovieScene.h"
 #include "ReferenceSkeleton.h"
+#include "Scripting/KimodoModelStatus.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "KimodoPoseGeneratorEditor"
@@ -94,6 +99,8 @@ namespace
 		SavingTextEncoderCache = 10,
 		QuantizingTextEncoder = 11,
 		EncodingText = 12,
+		CheckingAccess = 13,
+		PreparingRequest = 14,
 	};
 
 	// The model measures heading from the left-to-right hip vector, see hip_joint_names on the SOMA
@@ -121,39 +128,6 @@ UKimodoPoseGeneratorEditor* UKimodoPoseGeneratorEditor::MakeInstance(UObject* Ou
 UKimodoPoseGenerator* UKimodoPoseGeneratorEditor::GetKimodoPoseGenerator() const
 {
 	return Cast<UKimodoPoseGenerator>(GetPoseGenerator());
-}
-
-FText UKimodoPoseGeneratorEditor::GetGeneratorSectionDescription() const
-{
-	const UKimodoPoseGenerator* PoseGen = GetKimodoPoseGenerator();
-	if (!PoseGen)
-	{
-		return FText();
-	}
-
-	// If we have no anim description in the properties field, check if we have keyframes. Empty keys
-	// are skipped by the segment builder, so only a key carrying text actually drives a generation.
-	if (PoseGen->GetAnimDescriptionOverride().IsEmpty())
-	{
-		bool bHasDescriptionKey = false;
-		const TArrayView<const FString> KeyValues = PoseGen->GetAnimDescriptionChannel().GetData().GetValues();
-		for (const FString& KeyValue : KeyValues)
-		{
-			if (!KeyValue.IsEmpty())
-			{
-				bHasDescriptionKey = true;
-				break;
-			}
-		}
-
-		if (bHasDescriptionKey)
-		{
-			return LOCTEXT("GeneratorDescriptionKeyframed", "(Keyframed Anim Description)");
-		}
-		return LOCTEXT("GeneratorDescriptionNeutralLocomotion", "Neutral Locomotion");
-	}
-
-	return FText::FromString(PoseGen->GetAnimDescriptionOverride());
 }
 
 bool UKimodoPoseGeneratorEditor::SupportsAsyncGeneration() const
@@ -194,7 +168,11 @@ bool UKimodoPoseGeneratorEditor::GatherInputs(UAnimGenOfflineGeneratorSection& S
 
 	TArray<FString> SegmentDescriptions;
 	TArray<int32> SegmentNumFrames;
-	PoseGen->GetAnimationDescriptionSegments(Section, SegmentDescriptions, SegmentNumFrames);
+	PoseGen->GetAnimDescriptionSegments(Section, SegmentDescriptions, SegmentNumFrames);
+	if (SegmentDescriptions.IsEmpty())
+	{
+		return false;
+	}
 	const FString Description = SegmentDescriptions[0];
 	if (SegmentDescriptions.Num() == 1)
 	{
@@ -311,26 +289,15 @@ bool UKimodoPoseGeneratorEditor::GatherInputs(UAnimGenOfflineGeneratorSection& S
 	SubmittedTextEncoderPrecision = Settings->TextEncoderPrecision;
 
 	OutInput.StringParams.Add(TEXT("description"), Description);
-	OutInput.StringParams.Add(TEXT("hf_token"), Settings->HuggingFaceToken.TrimStartAndEnd());
-	OutInput.StringParams.Add(TEXT("kimodo_device"), Settings->ModelPlacement == EKimodoModelPlacement::Cpu ? TEXT("cpu") : TEXT("cuda"));
-	OutInput.StringParams.Add(TEXT("kimodo_text_encoder_device"),
-		TextEncoderPlacement == EKimodoTextEncoderPlacement::Cpu ? TEXT("cpu") : TEXT(""));
-	OutInput.StringParams.Add(TEXT("text_encoder_precision"),
-		UKimodoSettings::GetTextEncoderPrecisionToken(Settings->TextEncoderPrecision));
-	// Absolute, since the worker process runs with a different working directory.
-	OutInput.StringParams.Add(TEXT("text_encoder_cache_dir"),
-		FPaths::ConvertRelativePathToFull(UKimodoSettings::GetTextEncoderCacheDir()));
+	AddWorkerSettingsParams(*Settings, OutInput);
 	OutInput.IntParams.Add(TEXT("random_seed"), PoseGen->GetRandomSeed());
 	OutInput.IntParams.Add(TEXT("diffusion_steps"), PoseGen->GetDiffusionSteps());
 	OutInput.IntParams.Add(TEXT("num_transition_frames"), PoseGen->GetTransitionFrames());
 	OutInput.FloatParams.Add(TEXT("percentage_transition_override"), PoseGen->GetTransitionOverlapFraction());
-	OutInput.FloatParams.Add(TEXT("idle_unload_seconds"), static_cast<float>(Settings->GetIdleUnloadSeconds()));
 	OutInput.FloatParams.Add(TEXT("root_margin"), PoseGen->GetRootMargin());
 	OutInput.FloatParams.Add(TEXT("foot_contact_threshold"), PoseGen->GetFootContactThreshold());
 	OutInput.FloatParams.Add(TEXT("cfg_text_weight"), PoseGen->GetCfgTextWeight());
 	OutInput.FloatParams.Add(TEXT("cfg_constraint_weight"), PoseGen->GetCfgConstraintWeight());
-	OutInput.BoolParams.Add(TEXT("park_text_encoder"),
-		TextEncoderPlacement == EKimodoTextEncoderPlacement::SystemRam);
 	OutInput.BoolParams.Add(TEXT("post_processing"), PoseGen->GetPostProcessing());
 	OutInput.BoolParams.Add(TEXT("enable_cfg"), PoseGen->GetEnableCfg());
 	OutInput.StringArrayParams.Add(TEXT("segment_descriptions"), MoveTemp(SegmentDescriptions));
@@ -602,12 +569,10 @@ void UKimodoPoseGeneratorEditor::SetEffectorTargetConstraints(const FAnimGenOffl
 		}
 	}
 
-	// The Python side logs the constraints it builds from these, so logging what left here is what tells a
-	// missing effector target apart from one the model dropped.
-	if (TargetEffectorNames.IsEmpty())
+	// The Python side logs the constraints it builds from these, so logging what left here at Verbose is what
+	// tells a missing effector target apart from one the model dropped.
+	if (TargetEffectorNames.IsEmpty() || !UE_LOG_ACTIVE(LogKimodo, Verbose))
 	{
-		UE::AnimGenOffline::AnimGenOfflineLog(ELogVerbosity::Display,
-			TEXT("UKimodoPoseGeneratorEditor::SetEffectorTargetConstraints() - No end effector targets to send."));
 		return;
 	}
 
@@ -621,8 +586,7 @@ void UKimodoPoseGeneratorEditor::SetEffectorTargetConstraints(const FAnimGenOffl
 		EffectorSummary << TargetEffectorNames[EffectorIndex] << TEXT("@") << TargetEffectorFrameIndices[EffectorIndex];
 	}
 
-	UE::AnimGenOffline::AnimGenOfflineLog(ELogVerbosity::Display,
-		TEXT("UKimodoPoseGeneratorEditor::SetEffectorTargetConstraints() - Sending %d end effector targets: %s."),
+	UE_LOGF(LogKimodo, Verbose, "UKimodoPoseGeneratorEditor::SetEffectorTargetConstraints() - Sending %d end effector targets: %ls.",
 		TargetEffectorNames.Num(), EffectorSummary.ToString());
 }
 
@@ -698,6 +662,48 @@ void UKimodoPoseGeneratorEditor::GetInferenceWorkerConfig(FString& OutWorkerScri
 	{
 		OutExtraPythonPaths.Add(AnimGenOfflinePlugin->GetContentDir() / TEXT("Python"));
 	}
+}
+
+void UKimodoPoseGeneratorEditor::AddWorkerSettingsParams(const UKimodoSettings& Settings, FAnimGenOfflineInferenceInput& OutInput)
+{
+	// The worker applies these per request, so Editor Preferences changes reach it without a relaunch.
+	const EKimodoTextEncoderPlacement TextEncoderPlacement = Settings.GetEffectiveTextEncoderPlacement();
+	OutInput.StringParams.Add(TEXT("hf_token"), Settings.HuggingFaceToken.TrimStartAndEnd());
+	OutInput.StringParams.Add(TEXT("kimodo_device"), Settings.ModelPlacement == EKimodoModelPlacement::Cpu ? TEXT("cpu") : TEXT("cuda"));
+	OutInput.StringParams.Add(TEXT("kimodo_text_encoder_device"),
+		TextEncoderPlacement == EKimodoTextEncoderPlacement::Cpu ? TEXT("cpu") : TEXT(""));
+	OutInput.StringParams.Add(TEXT("text_encoder_precision"),
+		UKimodoSettings::GetTextEncoderPrecisionToken(Settings.TextEncoderPrecision));
+	// Absolute, since the worker process runs with a different working directory.
+	OutInput.StringParams.Add(TEXT("text_encoder_cache_dir"),
+		FPaths::ConvertRelativePathToFull(UKimodoSettings::GetTextEncoderCacheDir()));
+	OutInput.FloatParams.Add(TEXT("idle_unload_seconds"), static_cast<float>(Settings.GetIdleUnloadSeconds()));
+	OutInput.BoolParams.Add(TEXT("park_text_encoder"), TextEncoderPlacement == EKimodoTextEncoderPlacement::SystemRam);
+}
+
+bool UKimodoPoseGeneratorEditor::AddGenerationReportFacts(FJsonObject& OutFacts) const
+{
+	// The worker reports its model state and devices itself. They are read from it, never guessed from memory use.
+	UAnimGenOfflineScriptingSubsystem* Scripting = GEditor ? GEditor->GetEditorSubsystem<UAnimGenOfflineScriptingSubsystem>() : nullptr;
+	const UKimodoSettings* Settings = GetDefault<UKimodoSettings>();
+	FAnimGenOfflineWorkerStatus WorkerStatus;
+	if (!Scripting || !Settings || !Scripting->FindWorkerStatusByGeneratorClass(UKimodoPoseGenerator::StaticClass(), WorkerStatus))
+	{
+		return false;
+	}
+	const TSharedRef<FJsonObject> Status = UE::Kimodo::Scripting::MakeModelStatusJson(WorkerStatus, *Settings);
+	const TCHAR* const FactFields[] = {TEXT("model_state"), TEXT("model_loaded"), TEXT("loaded"), TEXT("last_request"), TEXT("settings_match"),
+		TEXT("differences")};
+	for (const TCHAR* FactField : FactFields)
+	{
+		const TSharedPtr<FJsonValue> Value = Status->TryGetField(FactField);
+		if (Value.IsValid())
+		{
+			OutFacts.SetField(FactField, Value);
+		}
+	}
+	OutFacts.SetStringField(TEXT("source"), TEXT("worker"));
+	return true;
 }
 
 int32 UKimodoPoseGeneratorEditor::FinalizeFrameData(UAnimGenOfflineGeneratorSection& Section,
@@ -828,15 +834,16 @@ int32 UKimodoPoseGeneratorEditor::FinalizeFrameData(UAnimGenOfflineGeneratorSect
 		RefBoneIndices[BoneIndex] = RefSkeleton.FindBoneIndex(BoneNames[BoneIndex]);
 	}
 
+	// Missing bones are reported in one message after the loop, so a skeleton mismatch does not add a message per bone.
+	TStringBuilder<256> MissingBoneNames;
+	int32 NumMissingBones = 0;
 	for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
-		const FName BoneName = BoneNames[BoneIndex];
 		const int32 RefBoneIndex = RefBoneIndices[BoneIndex];
 		if (RefBoneIndex == INDEX_NONE)
 		{
-			AnimGenOfflineLog(ELogVerbosity::Warning,
-				TEXT("UKimodoPoseGeneratorEditor::FinalizeFrameData() - Bone '%s' not found in reference skeleton!"),
-				*BoneName.ToString());
+			MissingBoneNames << (NumMissingBones > 0 ? TEXT(", ") : TEXT("")) << BoneNames[BoneIndex];
+			++NumMissingBones;
 			continue;
 		}
 
@@ -866,6 +873,12 @@ int32 UKimodoPoseGeneratorEditor::FinalizeFrameData(UAnimGenOfflineGeneratorSect
 			OutFrameData.SetBoneTransform(FrameIndex, BoneIndex, BoneTransform);
 		} // For all frames.
 	} // For all bones.
+	if (NumMissingBones > 0)
+	{
+		AnimGenOfflineLog(ELogVerbosity::Warning,
+			TEXT("UKimodoPoseGeneratorEditor::FinalizeFrameData() - %d bones not found in the reference skeleton: %s."),
+			NumMissingBones, MissingBoneNames.ToString());
+	}
 
 	// Make world root transforms relative to the per-frame trajectory.
 	// The trajectory is retained so ToAnimSequence can un-rebase on asset export.
@@ -983,6 +996,10 @@ FText UKimodoPoseGeneratorEditor::GetStatusText(int32 StatusCode) const
 		return LOCTEXT("KimodoStatusQuantizingTextEncoder", "Quantizing Llama 3 to NF4");
 	case EKimodoWorkerStatus::EncodingText:
 		return LOCTEXT("KimodoStatusEncodingText", "Encoding animation description");
+	case EKimodoWorkerStatus::CheckingAccess:
+		return LOCTEXT("KimodoStatusCheckingAccess", "Checking model access");
+	case EKimodoWorkerStatus::PreparingRequest:
+		return LOCTEXT("KimodoStatusPreparingRequest", "Preparing generation");
 	default:
 		return FText();
 	}
@@ -990,11 +1007,45 @@ FText UKimodoPoseGeneratorEditor::GetStatusText(int32 StatusCode) const
 
 FText UKimodoPoseGeneratorEditor::GetGenerationPhaseText(int32 StatusCode) const
 {
-	if (static_cast<EKimodoWorkerStatus>(StatusCode) == EKimodoWorkerStatus::EncodingText)
+	const EKimodoWorkerStatus Status = static_cast<EKimodoWorkerStatus>(StatusCode);
+	if (Status == EKimodoWorkerStatus::EncodingText || Status == EKimodoWorkerStatus::CheckingAccess || Status == EKimodoWorkerStatus::PreparingRequest)
 	{
 		return GetStatusText(StatusCode);
 	}
 	return Super::GetGenerationPhaseText(StatusCode);
+}
+
+UE::AnimGenOffline::EAnimGenOfflineGenerationStage UKimodoPoseGeneratorEditor::GetGenerationStage(int32 StatusCode) const
+{
+	using namespace UE::AnimGenOffline;
+
+	// Every code the worker publishes maps to one stage. The steps after the weight read still belong to the model load.
+	switch (static_cast<EKimodoWorkerStatus>(StatusCode))
+	{
+	case EKimodoWorkerStatus::None:
+		return EAnimGenOfflineGenerationStage::Generating;
+	case EKimodoWorkerStatus::DownloadingModelWeights:
+	case EKimodoWorkerStatus::DownloadingTextEncoder:
+		return EAnimGenOfflineGenerationStage::Downloading;
+	case EKimodoWorkerStatus::LoadingModel:
+	case EKimodoWorkerStatus::LoadingTextEncoder:
+	case EKimodoWorkerStatus::UploadingToGpu:
+	case EKimodoWorkerStatus::ApplyingTextEncoderAdapter:
+	case EKimodoWorkerStatus::UploadingTextEncoder:
+	case EKimodoWorkerStatus::PreparingModel:
+	case EKimodoWorkerStatus::WarmingUpTextEncoder:
+	case EKimodoWorkerStatus::SavingTextEncoderCache:
+	case EKimodoWorkerStatus::QuantizingTextEncoder:
+		return EAnimGenOfflineGenerationStage::LoadingModel;
+	case EKimodoWorkerStatus::EncodingText:
+		return EAnimGenOfflineGenerationStage::EncodingText;
+	case EKimodoWorkerStatus::CheckingAccess:
+	case EKimodoWorkerStatus::PreparingRequest:
+		// The request is still being prepared: the worker checks its access to the weights, then builds the constraints.
+		return EAnimGenOfflineGenerationStage::Preparing;
+	default:
+		return Super::GetGenerationStage(StatusCode);
+	}
 }
 
 FText UKimodoPoseGeneratorEditor::GetStatusNotificationText(int32 StatusCode) const

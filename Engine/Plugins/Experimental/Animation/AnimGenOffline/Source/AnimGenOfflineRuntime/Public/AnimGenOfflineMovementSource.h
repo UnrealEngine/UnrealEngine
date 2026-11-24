@@ -6,7 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "AnimGenOfflineMovementSource.generated.h"
 
-UENUM()
+UENUM(BlueprintType)
 enum class EAnimGenOfflineMovementSource : uint8
 {
 	GeneratedAnimation UMETA(DisplayName="Generated Animation"),

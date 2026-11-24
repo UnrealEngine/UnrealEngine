@@ -18,6 +18,7 @@ namespace UE::AnimGenOffline
 			InitialVersion,
 			MovementSource,
 			ExplicitCharacterTarget,
+			TrajectorySpeedProfiles,
 
 			VersionPlusOne,
 			LatestVersion = VersionPlusOne - 1

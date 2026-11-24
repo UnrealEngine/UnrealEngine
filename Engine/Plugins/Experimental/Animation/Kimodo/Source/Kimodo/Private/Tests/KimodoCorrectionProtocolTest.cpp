@@ -10,11 +10,9 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "Serialization/Archive.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
-#include "Templates/UniquePtr.h"
 
 namespace UE::Kimodo::Tests
 {
@@ -280,7 +278,7 @@ bool FKimodoCorrectionRejectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Lock the request manifest to simulate a transient read failure and repeatedly service the exchange.
+// 1. Fail every read of the request manifest to simulate a transient read failure and repeatedly service the exchange.
 // 2. Verify reads retry silently until the ten attempt budget is exhausted, then reject with a diagnostic.
 // 3. Reset the exchange and verify a new request receives a fresh retry budget and recovers when the manifest becomes readable.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoCorrectionManifestRetryTest, "Animation.AnimGenOffline.Kimodo.Integration.CorrectionManifestRetry",
@@ -291,68 +289,63 @@ bool FKimodoCorrectionManifestRetryTest::RunTest(const FString& Parameters)
 	using namespace UE::Kimodo;
 	using namespace UE::Kimodo::Tests;
 	FCorrectionExchange Exchange;
-	const FString ManifestPath = Exchange.Directory / TEXT("kimodo_correction_request.json");
+	FString ManifestPath;
+	FString BlobPath;
+	MakeCorrectionRequestPaths(Exchange.Directory, ManifestPath, BlobPath);
 	const FString ErrorManifestPath = Exchange.Directory / TEXT("kimodo_correction_error.json");
 	FCorrectionTestData Data(2);
 	Data.Arrays[4][0] = 1.0f;
 	Data.Arrays[2][0] = 0.25f;
-	if (!TestTrue(TEXT("Request is written"), Exchange.WriteRequest(Data, TEXT("locked"))))
+	if (!TestTrue(TEXT("Request is written"), Exchange.WriteRequest(Data, TEXT("unreadable"))))
 	{
 		return false;
 	}
 
-	// The service loads the manifest through IFileManager, so a writer that shares nothing makes every read fail.
-	TUniquePtr<FArchive> ManifestLock(IFileManager::Get().CreateFileWriter(*ManifestPath, FILEWRITE_Append));
-	if (!TestNotNull(TEXT("The request manifest locks"), ManifestLock.Get()))
-	{
-		return false;
-	}
-	FString LockedContents;
-	if (!TestFalse(TEXT("The locked manifest cannot be read"), FFileHelper::LoadFileToString(LockedContents, *ManifestPath)))
-	{
-		ManifestLock.Reset();
-		return false;
-	}
+	// The manifest exists but its read fails, which is what a publishing rename still in flight looks like.
+	// The reader fails it because only some platforms let a writer lock readers out of a file.
+	bool bManifestReadable = false;
+	const auto ServiceRequests = [&Exchange, &ManifestPath, &BlobPath, &bManifestReadable]()
+		{
+			return ServiceWorkerCorrectionRequests(Exchange.Directory, ManifestPath, BlobPath,
+				[&bManifestReadable](FString& OutManifest, const FString& Path)
+				{
+					return bManifestReadable && FFileHelper::LoadFileToString(OutManifest, *Path);
+				});
+		};
 
 	// The service gives up after ten failed reads, so the attempts before that must retry without rejecting.
 	constexpr int32 NumRetriesBeforeRejection = 9;
 	for (int32 AttemptIndex = 0; AttemptIndex < NumRetriesBeforeRejection; ++AttemptIndex)
 	{
-		TestFalse(FString::Printf(TEXT("Attempt %d reports no completed work"), AttemptIndex + 1),
-			ServiceWorkerCorrectionRequests(Exchange.Directory));
+		TestFalse(FString::Printf(TEXT("Attempt %d reports no completed work"), AttemptIndex + 1), ServiceRequests());
 		TestFalse(FString::Printf(TEXT("Attempt %d publishes no rejection"), AttemptIndex + 1),
 			IFileManager::Get().FileExists(*ErrorManifestPath));
 	}
 
 	AddExpectedError(TEXT("Could not read the request manifest after"), EAutomationExpectedErrorFlags::Contains, 1);
-	TestFalse(TEXT("The exhausted attempt budget rejects"), ServiceWorkerCorrectionRequests(Exchange.Directory));
+	TestFalse(TEXT("The exhausted attempt budget rejects"), ServiceRequests());
 	const TSharedPtr<FJsonObject> Rejection = Exchange.ReadManifest(TEXT("kimodo_correction_error.json"));
 	if (TestTrue(TEXT("The retry rejection parses"), Rejection.IsValid()))
 	{
 		TestTrue(TEXT("The retry rejection explains the failed read"),
 			Rejection->GetStringField(TEXT("reason")).Contains(TEXT("Could not read the request manifest")));
 	}
+	TestFalse(TEXT("The rejected request manifest is removed"), IFileManager::Get().FileExists(*ManifestPath));
 
 	// Rejecting clears the failure counter, so the next unreadable manifest has to retry from the start instead
 	// of rejecting on its first attempt.
-	ManifestLock.Reset();
 	IFileManager::Get().Delete(*ErrorManifestPath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true);
-	if (!TestTrue(TEXT("Second locked request writes"), Exchange.WriteRequest(Data, TEXT("locked-again"))))
+	if (!TestTrue(TEXT("Second unreadable request writes"), Exchange.WriteRequest(Data, TEXT("unreadable-again"))))
 	{
 		return false;
 	}
-	ManifestLock.Reset(IFileManager::Get().CreateFileWriter(*ManifestPath, FILEWRITE_Append));
-	if (!TestNotNull(TEXT("The second request manifest locks"), ManifestLock.Get()))
-	{
-		return false;
-	}
-	TestFalse(TEXT("The second request reports no completed work"), ServiceWorkerCorrectionRequests(Exchange.Directory));
+	TestFalse(TEXT("The second request reports no completed work"), ServiceRequests());
 	TestFalse(TEXT("The reset counter retries instead of rejecting"), IFileManager::Get().FileExists(*ErrorManifestPath));
 
-	// Releasing the file lock makes the manifest readable, so the same request must now run to completion.
-	// Servicing it also resets the failure counter before the next exchange.
-	ManifestLock.Reset();
-	TestTrue(TEXT("A readable manifest completes the retried request"), ServiceWorkerCorrectionRequests(Exchange.Directory));
+	// Once the read succeeds the same request must run to completion. Servicing it also resets the failure
+	// counter before the next exchange.
+	bManifestReadable = true;
+	TestTrue(TEXT("A readable manifest completes the retried request"), ServiceRequests());
 	TestTrue(TEXT("The retried request publishes its result manifest"),
 		IFileManager::Get().FileExists(*(Exchange.Directory / TEXT("kimodo_correction_result.json"))));
 	return true;

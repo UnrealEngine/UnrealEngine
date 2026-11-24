@@ -31,6 +31,7 @@
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Templates/UnrealTemplate.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenOfflineControlRigListener"
 
@@ -152,6 +153,10 @@ namespace UE::AnimGenOffline
 			return;
 		}
 
+		// A drag holds its target pose captures back while its transaction is open. Capture the final pose now, so it
+		// lands in the same transaction as the rig keys it was taken from.
+		OwnerMode.FlushDeferredTargetPoses();
+
 		TArray<TWeakPtr<ISequencer>, TInlineAllocator<4>> Sequencers;
 		for (const FSubscribedRig& Entry : SubscribedRigs)
 		{
@@ -219,6 +224,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::RefreshSubscriptions(TWeakPtr<ISequencer> InSequencer)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_RefreshSubscriptions);
 		const TSharedPtr<ISequencer> SequencerPtr = InSequencer.Pin();
 
 		// Subscribing drops and adds entries, so it must never run while a key authoring pass holds a
@@ -399,6 +405,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::UpdateGeneratedPoses()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_UpdateGeneratedPoses);
 		if (IsEngineExitRequested() || GExitPurge)
 		{
 			return;
@@ -641,6 +648,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::SnapshotRigSections(ISequencer& Sequencer, FSubscribedRig& Entry, bool bPreserveDeferredKeys)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_SnapshotRigSections);
 		const UControlRig* ControlRig = Entry.ControlRig.Get();
 		if (ControlRig == nullptr)
 		{
@@ -662,6 +670,102 @@ namespace UE::AnimGenOffline
 						SnapshotKeyTimesScratch, SnapshotKeyHandlesScratch, /*OutNewKeyTicks*/ nullptr,
 						/*OutMovedKeys*/ nullptr, false, bPreserveDeferredKeys);
 				}
+			}
+		}
+	}
+
+	void FAnimGenOfflineControlRigPoseListener::CaptureRigSectionKeyStates(ISequencer& Sequencer, const FSubscribedRig& Entry,
+	                                                                       TArray<FRigSectionKeyState>& OutStates)
+	{
+		OutStates.Reset();
+		const UControlRig* ControlRig = Entry.ControlRig.Get();
+		if (ControlRig == nullptr)
+		{
+			return;
+		}
+
+		FAnimGenOfflineEditorHelpers::FindControlRigTracksForBinding(Sequencer, Entry.CharacterBinding, SnapshotControlRigTracksScratch);
+		for (const UMovieSceneControlRigParameterTrack* ControlRigTrack : SnapshotControlRigTracksScratch)
+		{
+			if (ControlRigTrack == nullptr || ControlRigTrack->GetControlRig() != ControlRig)
+			{
+				continue;
+			}
+			for (UMovieSceneSection* TrackSection : ControlRigTrack->GetAllSections())
+			{
+				UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(TrackSection);
+				if (RigSection == nullptr)
+				{
+					continue;
+				}
+				FRigSectionKeyState& State = OutStates.AddDefaulted_GetRef();
+				State.Section = RigSection;
+				State.Range = RigSection->GetRange();
+				State.Signature = RigSection->GetSignature();
+				State.NumKeys = CountSectionKeys(*RigSection);
+			}
+		}
+	}
+
+	int32 FAnimGenOfflineControlRigPoseListener::CountSectionKeys(UMovieSceneControlRigParameterSection& RigSection)
+	{
+		int32 NumKeys = 0;
+		for (const FMovieSceneChannelEntry& ChannelEntry : RigSection.GetChannelProxy().GetAllEntries())
+		{
+			for (const FMovieSceneChannel* Channel : ChannelEntry.GetChannels())
+			{
+				if (Channel != nullptr)
+				{
+					NumKeys += Channel->GetNumKeys();
+				}
+			}
+		}
+		return NumKeys;
+	}
+
+	void FAnimGenOfflineControlRigPoseListener::RefreshSnapshotsAfterControlEdit(ISequencer& Sequencer, FSubscribedRig& Entry,
+	                                                                             TConstArrayView<FRigSectionKeyState> PreEditStates)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_RefreshSnapshotsAfterControlEdit);
+		const UControlRig* ControlRig = Entry.ControlRig.Get();
+		if (ControlRig == nullptr)
+		{
+			return;
+		}
+
+		FAnimGenOfflineEditorHelpers::FindControlRigTracksForBinding(Sequencer, Entry.CharacterBinding, SnapshotControlRigTracksScratch);
+		for (const UMovieSceneControlRigParameterTrack* ControlRigTrack : SnapshotControlRigTracksScratch)
+		{
+			if (ControlRigTrack == nullptr || ControlRigTrack->GetControlRig() != ControlRig)
+			{
+				continue;
+			}
+			for (UMovieSceneSection* TrackSection : ControlRigTrack->GetAllSections())
+			{
+				UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(TrackSection);
+				if (RigSection == nullptr)
+				{
+					continue;
+				}
+
+				// Keying never removes or moves keys, so an unchanged key count in an unchanged range means the same key
+				// handles at the same ticks. The snapshot must also hold the pre edit signature and key count to be current.
+				const FRigSectionKeyState* PreEditState = PreEditStates.FindByPredicate([RigSection](const FRigSectionKeyState& State)
+					{
+						return State.Section.Get() == RigSection;
+					});
+				FSectionKeySnapshot* Snapshot = Entry.SectionKeySnapshots.Find(FObjectKey(RigSection));
+				if (PreEditState != nullptr && Snapshot != nullptr && Snapshot->Signature == PreEditState->Signature &&
+					Snapshot->NumSectionKeys == PreEditState->NumKeys && PreEditState->Range == RigSection->GetRange() &&
+					CountSectionKeys(*RigSection) == PreEditState->NumKeys)
+				{
+					Snapshot->Signature = RigSection->GetSignature();
+					continue;
+				}
+
+				DiffControlRigSectionKeys(*RigSection, Entry.SectionKeySnapshots, SnapshotRigControlsScratch,
+					SnapshotKeyTimesScratch, SnapshotKeyHandlesScratch, /*OutNewKeyTicks*/ nullptr,
+					/*OutMovedKeys*/ nullptr, false, /*bPreserveDeferredKeys*/ true);
 			}
 		}
 	}
@@ -705,6 +809,7 @@ namespace UE::AnimGenOffline
 
 		FSectionKeySnapshot NextSnapshot;
 		NextSnapshot.Signature = RigSection.GetSignature();
+		NextSnapshot.NumSectionKeys = CountSectionKeys(RigSection);
 		NextSnapshot.KeysByHandle.Reserve(PreviousSnapshot != nullptr ? PreviousSnapshot->KeysByHandle.Num() : 0);
 
 		// Only the control channel ranges are diffed, so the section weight, space, and constraint
@@ -774,6 +879,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::AuthorTargetPoseKeysForNewControlRigKeys(TWeakPtr<ISequencer> InSequencer)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_AuthorTargetPoseKeysForNewControlRigKeys);
 		// Control edits can notify before our control callback. Pair new keys when the transaction finalizes
 		// so the callback consumes them first and explicit timeline keys still share the user's undo operation.
 		if (bAuthoringTargetPoseKeys)
@@ -992,6 +1098,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::ResolvePendingKeyMoveOverwrites()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_ResolvePendingKeyMoveOverwrites);
 		if (bAuthoringTargetPoseKeys || GIsTransacting || (GEditor != nullptr && GEditor->IsTransactionActive()))
 		{
 			return;
@@ -1065,6 +1172,7 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineControlRigPoseListener::RefreshPreEditChannelValues()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_RefreshPreEditChannelValues);
 		const bool bStampingEnabled = GetDefault<UAnimGenOfflineEditorSettings>()->GetEnableTargetPoseStamping();
 		for (FSubscribedRig& Entry : SubscribedRigs)
 		{
@@ -1188,7 +1296,6 @@ namespace UE::AnimGenOffline
 
 			Section.Modify();
 			Section.MarkTargetPoseTickForRecapture(KeyTick);
-			Section.SetNeedsRegenerate(true);
 			return true;
 		}
 	}
@@ -1196,6 +1303,7 @@ namespace UE::AnimGenOffline
 	void FAnimGenOfflineControlRigPoseListener::OnControlModified(UControlRig* ControlRig, FRigControlElement* ControlElement,
 	                                                              const FRigControlModifiedContext& Context)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_OnControlModified);
 		// Mirror the guards of FControlRigParameterTrackEditor::HandleControlModified: no keying intent,
 		// non-animation controls and off-thread notifications never author keys.
 		if (Context.SetKey == EControlRigSetKey::Never || !ControlRig || !ControlElement || !IsInGameThread())
@@ -1268,6 +1376,16 @@ namespace UE::AnimGenOffline
 		bool bAddedAnyKey = false;
 		bool bKeyedControlRig = false;
 		TArray<FFrameNumber, TInlineAllocator<4>> KeyedControlRigTicks;
+		bool bCapturedSectionKeyStates = false;
+
+		// Neighbor stamping keys frames other than the playhead, which a drag cannot change while its transaction is
+		// open. So within one transaction an unchanged stamp is keyed once, on the first mouse move.
+		const FGuid TransactionId = GUndo != nullptr ? GUndo->GetContext().TransactionId : FGuid();
+		if (!TransactionId.IsValid() || TransactionId != Entry->StampedTransactionId)
+		{
+			Entry->StampedTransactionId = TransactionId;
+			Entry->NeighborStamps.Reset();
+		}
 		for (UAnimGenOfflineGeneratorSection* Section : ControlEditGeneratorSectionsScratch)
 		{
 			if (Section == nullptr)
@@ -1304,12 +1422,31 @@ namespace UE::AnimGenOffline
 			// Modify calls join it, so one undo reverts the rig keys and the target keys together.
 			const FScopedTransaction Transaction(LOCTEXT("AddTargetPoseKey", "Add Target Pose Key"), GUndo == nullptr);
 
+			if (!bCapturedSectionKeyStates)
+			{
+				bCapturedSectionKeyStates = true;
+				CaptureRigSectionKeyStates(*SequencerPtr, *Entry, ControlEditSectionStatesScratch);
+			}
+
 			CollectNeighborTargetPoseStampTicks(*SequencerPtr, *Section,
 				MakeArrayView(&PlayheadGridTick, 1), NeighborStampTicksScratch);
 			if (!NeighborStampTicksScratch.IsEmpty())
 			{
-				bKeyedControlRig |= FAnimGenOfflineEditorHelpers::KeyAllControlRigControlsAtEvaluatedTimes(
-					*SequencerPtr, Entry->CharacterBinding, NeighborStampTicksScratch, &Entry->PreEditChannelValues);
+				const bool bAlreadyStamped = TransactionId.IsValid() && Entry->NeighborStamps.ContainsByPredicate(
+					[Section, PlayheadGridTick, this](const FSubscribedRig::FNeighborStamp& Stamp)
+					{
+						return Stamp.Section.Get() == Section && Stamp.PlayheadGridTick == PlayheadGridTick &&
+							Stamp.NeighborTicks == NeighborStampTicksScratch;
+					});
+				if (!bAlreadyStamped)
+				{
+					if (TransactionId.IsValid())
+					{
+						Entry->NeighborStamps.Add({Section, PlayheadGridTick, NeighborStampTicksScratch});
+					}
+					bKeyedControlRig |= FAnimGenOfflineEditorHelpers::KeyAllControlRigControlsAtEvaluatedTimes(
+						*SequencerPtr, Entry->CharacterBinding, NeighborStampTicksScratch, &Entry->PreEditChannelValues);
+				}
 			}
 
 			// Key the whole rig at the grid frame on every modification, so the final drag pose
@@ -1321,6 +1458,7 @@ namespace UE::AnimGenOffline
 					*SequencerPtr, Entry->CharacterBinding, PlayheadGridTick, ControlRig);
 			}
 
+			bool bChangedSection = false;
 			for (const FAnimGenOfflinePoseTargetChannel& TargetChannel : ControlEditTargetChannelsScratch)
 			{
 				if (!TargetChannel.Channel || TargetChannel.Id.IsNone())
@@ -1334,14 +1472,22 @@ namespace UE::AnimGenOffline
 				{
 					continue;
 				}
-				bChangedAnySection |= MarkTargetChannelForControlEdit(
+				bChangedSection |= MarkTargetChannelForControlEdit(
 					*SequencerPtr, *Section, *PoseGenerator, *TargetChannel.Channel, PlayheadGridTick, bAddedAnyKey);
+			}
+
+			// Flagging a section for regeneration recomputes its generation warnings, so it happens once per section.
+			if (bChangedSection)
+			{
+				Section->SetNeedsRegenerate(true);
+				bChangedAnySection = true;
 			}
 		}
 
 		if (bKeyedControlRig)
 		{
-			SnapshotRigSections(*SequencerPtr, *Entry, true);
+			// Keying only happens after the section key states were captured, so they describe the rig before this edit.
+			RefreshSnapshotsAfterControlEdit(*SequencerPtr, *Entry, ControlEditSectionStatesScratch);
 			for (TPair<FObjectKey, FSectionKeySnapshot>& SectionSnapshot : Entry->SectionKeySnapshots)
 			{
 				FSectionKeySnapshot& Snapshot = SectionSnapshot.Value;

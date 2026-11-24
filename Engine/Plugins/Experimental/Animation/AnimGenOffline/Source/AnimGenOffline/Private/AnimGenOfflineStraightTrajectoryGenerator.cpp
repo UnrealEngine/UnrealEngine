@@ -1,191 +1,138 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGenOfflineStraightTrajectoryGenerator.h"
-#include "AnimGenOfflineGeneratorSection.h"
-#include "AnimGenOfflineLog.h"
-#include "AnimGenOfflineHelpers.h"
-#include "MovieScene.h"
-#include "Sections/MovieScene3DAttachSection.h"
 
-bool UAnimGenOfflineStraightTrajectoryGenerator::GenerateTrajectorySpline(UMovieScene* MovieScene,
-                                                                          UCineSplineComponent& SplineComponent,
-                                                                          UAnimGenOfflineGeneratorSection& GeneratorSection,
-                                                                          UMovieScene3DAttachSection& AttachSection)
+#include "AnimGenOfflineTrajectoryLimits.h"
+#include "AnimGenOfflineVersion.h"
+#include "Math/Rotator.h"
+#include "Math/UnrealMathUtility.h"
+#include "Serialization/Archive.h"
+#include "UObject/PropertyPortFlags.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenOfflineStraightTrajectoryGenerator)
+
+UAnimGenOfflineStraightTrajectoryGenerator::UAnimGenOfflineStraightTrajectoryGenerator()
+{
+	// The character keeps looking forward whatever direction the line goes in, so a direction to the side strafes
+	// and Backward walks backward.
+	Facing = EAnimGenOfflineTrajectoryFacing::Character;
+}
+
+void UAnimGenOfflineStraightTrajectoryGenerator::Serialize(FArchive& Ar)
 {
 	using namespace UE::AnimGenOffline;
 
-	if (!ValidateSettings())
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FAnimGenOfflineVersion::GUID);
+
+	// Only data loaded from a saved asset can be older. Undo and duplication carry current data.
+	const bool bIsLoadingSavedData = Ar.IsLoading() && Ar.IsPersistent() && !Ar.IsTransacting() && !(Ar.GetPortFlags() & PPF_Duplicate);
+	if (bIsLoadingSavedData && Ar.CustomVer(FAnimGenOfflineVersion::GUID) < FAnimGenOfflineVersion::TrajectorySpeedProfiles)
 	{
-		return false;
+		ConvertLegacySettings();
 	}
-
-	TArray<FAnimGenOfflineTrajectoryKey> Samples;
-	if (!CreateSamples(MovieScene, Samples) || Samples.Num() < 2)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight trajectory generation failed to create samples.");
-		return false;
-	}
-
-	const double SectionDurationSeconds = Samples.Last().TimeInSeconds;
-	const TRange<FFrameNumber> SectionRange = FAnimGenOfflineHelpers::CalcSectionRange(MovieScene,
-		GeneratorSection.GetInclusiveStartFrame(),
-		SectionDurationSeconds);
-	if (SectionRange.IsEmpty() || SectionRange.IsDegenerate())
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight trajectory generation failed as the section range is empty or invalid.");
-		return false;
-	}
-
-	// Convert the time-spaced samples to spline points. Linear interpolation matches the straight-line
-	// motion and uniform 0->1 traversal preserves the speed profile encoded in the sample positions.
-	const int32 NumSamples = Samples.Num();
-	TArray<FTransform> GeneratedTransforms;
-	GeneratedTransforms.SetNum(NumSamples);
-	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
-	{
-		GeneratedTransforms[SampleIndex] = FTransform(Samples[SampleIndex].Rotation, Samples[SampleIndex].Position);
-	}
-
-	GeneratorSection.SetRange(SectionRange);
-	AttachSection.SetRange(SectionRange);
-
-	CreateTrajectorySpline(SplineComponent, GeneratedTransforms, ESplinePointType::Linear);
-
-	if (!CreateSplineOffsetKeyframes(MovieScene, SectionRange, SplineComponent))
-	{
-		UE_LOGFMT(LogAnimGenOffline, Error, "Straight trajectory generation failed to create spline keyframes.");
-		return false;
-	}
-
-	return true;
 }
 
-bool UAnimGenOfflineStraightTrajectoryGenerator::ValidateSettings() const
+void UAnimGenOfflineStraightTrajectoryGenerator::SetDistance(double InDistance)
 {
-	if (Mode == EAnimGenOfflineTrajectoryMode::Duration && Duration <= 0.0)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The duration specified cannot be 0 or smaller.");
-		return false;
-	}
-
-	if (Mode == EAnimGenOfflineTrajectoryMode::Distance && Distance <= 0.0)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The distance specified cannot be 0 or smaller.");
-		return false;
-	}
-
-	if (StartSpeed < -SMALL_NUMBER)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The start speed cannot be negative.");
-		return false;
-	}
-
-	if (TargetSpeed < -SMALL_NUMBER)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The target speed cannot be negative.");
-		return false;
-	}
-
-	if (TransitionPoint < -SMALL_NUMBER || TransitionPoint >= 100.0 + SMALL_NUMBER)
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The transition point must be between be in range of 0 to 100.");
-		return false;
-	}
-
-	if (FMath::IsNearlyZero(StartSpeed) && !FMath::IsNearlyZero(TransitionPoint))
-	{
-		UE_LOGFMT(LogAnimGenOffline, Warning, "Straight Trajectory Generator: The transition point has to be zero with a zero start speed.");
-		return false;
-	}
-
-	return true;
+	Distance = InDistance;
 }
 
-bool UAnimGenOfflineStraightTrajectoryGenerator::CreateSamples(const UMovieScene* MovieScene,
-                                                               TArray<FAnimGenOfflineTrajectoryKey>& OutSamples) const
+double UAnimGenOfflineStraightTrajectoryGenerator::GetDistance() const
 {
-	using namespace UE::AnimGenOffline;
+	return Distance;
+}
 
-	// Calculate the duration of our trajectory, in seconds.
-	const double TransitionAlpha = TransitionPoint / 100.0;
-	double FirstPartDuration;
-	double SecondPartDuration;
-	if (Mode == EAnimGenOfflineTrajectoryMode::Distance)
+void UAnimGenOfflineStraightTrajectoryGenerator::ConvertLegacySettings()
+{
+	// Data saved before TrajectorySpeedProfiles has the mode Duration as its default, which is not saved,
+	// so every mode but a saved Distance stands for Duration.
+	if (Mode != EAnimGenOfflineTrajectoryMode::Distance)
 	{
-		if (!FMath::IsNearlyZero(StartSpeed))
+		Mode = EAnimGenOfflineTrajectoryMode::Duration;
+	}
+	const bool bUsesDistance = Mode == EAnimGenOfflineTrajectoryMode::Distance;
+
+	// That data stores the rotation of the character and a section that ends where the path does. Its directions count from +Y,
+	// which Direction in Character space matches only for a model that faces +Y.
+	Facing = EAnimGenOfflineTrajectoryFacing::Character;
+	bTurnAlongPath = false;
+	bSnapToFrames = false;
+
+	// A whole turn faces the same way, so an angle beyond the range FacingAngle allows keeps its facing within it.
+	FacingAngle = FMath::IsFinite(ActorRotationOffset_DEPRECATED) ? FMath::Fmod(ActorRotationOffset_DEPRECATED, 360.0) : ActorRotationOffset_DEPRECATED;
+
+	SpeedProfile = FAnimGenOfflineTrajectorySpeedProfile();
+	SpeedProfile.RampUnit = bUsesDistance ? EAnimGenOfflineTrajectoryRampUnit::Distance : EAnimGenOfflineTrajectoryRampUnit::Time;
+	if (StartSpeed_DEPRECATED > UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		// The start speed holds up to the transition point, a percentage of the path, and then changes evenly to the target speed
+		// until the end. That is a path at the start speed with a closing ramp over the rest.
+		const double RampFraction = 1.0 - FMath::Clamp(TransitionPoint_DEPRECATED / 100.0, 0.0, 1.0);
+		SpeedProfile.Speed = StartSpeed_DEPRECATED;
+		if (RampFraction > UE_DOUBLE_KINDA_SMALL_NUMBER)
 		{
-			// Constant-velocity portion: t = d / v.
-			FirstPartDuration = (Distance * TransitionAlpha) / StartSpeed;
-			SecondPartDuration = (FMath::Abs(StartSpeed + TargetSpeed) > UE_SMALL_NUMBER)
-				? (2.0 * Distance * (1.0 - TransitionAlpha)) / (StartSpeed + TargetSpeed)
-				: 0.0;
-		}
-		else
-		{
-			FirstPartDuration = 0.0;
-			SecondPartDuration = (FMath::Abs(StartSpeed + TargetSpeed) > UE_SMALL_NUMBER)
-				? (2.0 * Distance) / (StartSpeed + TargetSpeed)
-				: 0.0;
+			SpeedProfile.EndSpeed = TargetSpeed_DEPRECATED;
+			if (bUsesDistance)
+			{
+				SpeedProfile.DecelerationDistance = Distance * RampFraction;
+			}
+			else
+			{
+				SpeedProfile.DecelerationDuration = Duration * RampFraction;
+			}
 		}
 	}
 	else
 	{
-		FirstPartDuration = Duration * TransitionAlpha;
-		SecondPartDuration = Duration * (1.0 - TransitionAlpha);
+		// A start speed of zero is only valid with a transition point of zero: the speed rises evenly from standing still to the
+		// target speed over the whole path.
+		SpeedProfile.StartSpeed = 0.0;
+		SpeedProfile.Speed = TargetSpeed_DEPRECATED;
+		if (bUsesDistance)
+		{
+			SpeedProfile.AccelerationDistance = Distance;
+		}
+		else
+		{
+			SpeedProfile.AccelerationDuration = Duration;
+		}
 	}
+}
 
-	const double FullSectionDuration = FirstPartDuration + SecondPartDuration;
-	if (FullSectionDuration < 0.0)
+bool UAnimGenOfflineStraightTrajectoryGenerator::TryGetRequestedPathLength(double& OutPathLength, FString& OutError) const
+{
+	if (!FMath::IsFinite(Distance) || Distance <= UE_DOUBLE_KINDA_SMALL_NUMBER || Distance > UE::AnimGenOffline::MaxTrajectoryPathLength)
 	{
+		OutError = FString::Printf(TEXT("Distance must be a number above zero and at most %.0f cm"), UE::AnimGenOffline::MaxTrajectoryPathLength);
+		return false;
+	}
+	OutPathLength = Distance;
+	return true;
+}
+
+bool UAnimGenOfflineStraightTrajectoryGenerator::BuildSplinePoints(const UE::AnimGenOffline::FTrajectoryBuildInput& Input,
+                                                                   double PathLength,
+                                                                   UE::AnimGenOffline::FTrajectoryBuildOutput& OutTrajectory,
+                                                                   FString& OutError) const
+{
+	if (!FMath::IsFinite(PathLength) || PathLength <= UE_DOUBLE_KINDA_SMALL_NUMBER)
+	{
+		OutError = TEXT("The path needs a length above zero");
 		return false;
 	}
 
-	const FQuat ActorRotationQuat = FQuat::MakeFromEuler(FVector(0, 0, ActorRotationOffset));
-	const FVector DirectionVector = GetDirectionVector(Direction);
-
-	const FVector PositionAtTransitionPoint = DirectionVector * StartSpeed * FirstPartDuration;
-
-	// Start to MidPoint has constant velocity, so two keyframes suffice. MidPoint to EndPoint may
-	// speed up or slow down, so it needs multiple keyframes to capture the velocity changes.
-
-	// Add the start point.
-	OutSamples.Add({
-		.TimeInSeconds = 0.0,
-		.Position = FVector::ZeroVector,
-		.Rotation = ActorRotationQuat
-	});
-
-	// Mid-point (the end of the constant velocity).
-	OutSamples.Add({
-		.TimeInSeconds = FirstPartDuration,
-		.Position = PositionAtTransitionPoint,
-		.Rotation = ActorRotationQuat
-	});
-
-	// Generate keyframes for the end section. Use the average velocity per step (trapezoidal
-	// integration) so the trajectory lands at the correct end position for linearly varying speed.
-	const double FrameRate = FMath::Max(MovieScene->GetDisplayRate().AsDecimal(), 120.0);
-	const int32 NumSteps = FMath::CeilToInt(SecondPartDuration * FrameRate);
-	const double SecondsPerStep = NumSteps > 0
-		? SecondPartDuration / static_cast<double>(NumSteps)
-		: 0.0;
-	FVector CurrentPosition = PositionAtTransitionPoint;
-	double CurrentTime = FirstPartDuration;
-	for (int32 StepIndex = 0; StepIndex < NumSteps; StepIndex++)
+	// A line needs its two ends. A facing that turns along the path adds points so the turn between two points stays small.
+	const double TravelYaw = CalcStartTravelYaw(Input);
+	const double TravelRadians = FMath::DegreesToRadians(TravelYaw);
+	const FVector TravelDirection(FMath::Cos(TravelRadians), FMath::Sin(TravelRadians), 0.0);
+	const int32 NumSegments = CalcNumFacingSegments();
+	OutTrajectory.SplinePoints.SetNum(NumSegments + 1);
+	for (int32 PointIndex = 0; PointIndex <= NumSegments; ++PointIndex)
 	{
-		CurrentTime += SecondsPerStep;
-		const double AlphaPrev = StepIndex / static_cast<double>(NumSteps);
-		const double AlphaCurr = (StepIndex + 1) / static_cast<double>(NumSteps);
-		const double VelocityAvg = 0.5 * (FMath::Lerp(StartSpeed, TargetSpeed, AlphaPrev) +
-			FMath::Lerp(StartSpeed, TargetSpeed, AlphaCurr));
-		CurrentPosition += DirectionVector * SecondsPerStep * VelocityAvg;
-
-		OutSamples.Add({
-			.TimeInSeconds = CurrentTime,
-			.Position = CurrentPosition,
-			.Rotation = ActorRotationQuat
-		});
+		const double PathAlpha = static_cast<double>(PointIndex) / static_cast<double>(NumSegments);
+		const double Yaw = CalcPointYaw(Input, TravelYaw, TravelYaw, PathAlpha);
+		OutTrajectory.SplinePoints[PointIndex] = FTransform(FRotator(0.0, Yaw, 0.0), StartOffset + TravelDirection * (PathLength * PathAlpha));
 	}
-
 	return true;
 }

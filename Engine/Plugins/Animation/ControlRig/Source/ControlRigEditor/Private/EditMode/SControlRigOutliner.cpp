@@ -345,6 +345,7 @@ bool FMultiRigTreeElement::AreControlsVisible() const
 /// SMultiRigHierarchyItem
 ///////////////////////////////////////////////////////////
 TMap<FSoftObjectPath, TSharedPtr<FSlateBrush>> SMultiRigHierarchyItem::IconPathToBrush;
+TArray<TStrongObjectPtr<UTexture2D>> SMultiRigHierarchyItem::Icons;
 void SMultiRigHierarchyItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, TSharedRef<FMultiRigTreeElement> InRigTreeElement, TSharedPtr<SMultiRigHierarchyTreeView> InTreeView, const FRigHierarchyTreeDisplaySettings& InSettings, bool bPinned)
 {
 	WeakRigTreeElement = InRigTreeElement;
@@ -650,6 +651,7 @@ TSharedRef<SWidget> SMultiRigHierarchyItem::GenerateWidgetForColumn(const FName&
 								{
 									const TSharedPtr<FSlateBrush> NewBrush = MakeShareable(new FSlateBrush(UWidgetBlueprintLibrary::MakeBrushFromTexture(Icon, 16.0f, 16.0f)));
 									IconPathToBrush.FindOrAdd(IconPath) = NewBrush;
+									Icons.Add(TStrongObjectPtr<UTexture2D>(Icon));
 									return NewBrush.Get();
 								}
 							}

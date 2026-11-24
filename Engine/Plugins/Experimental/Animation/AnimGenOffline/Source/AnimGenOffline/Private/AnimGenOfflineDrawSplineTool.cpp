@@ -133,7 +133,7 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
-		void VisitControlRigKeys(UMovieScene& MovieScene, const UAnimGenOfflineGeneratorSection& Section,
+		void VisitControlRigKeys(UMovieScene& MovieScene, const UAnimGenOfflineGeneratorSection& Section, const TRange<FFrameNumber>& Range,
 			TFunctionRef<void(UMovieSceneSection&, FMovieSceneChannel&, TConstArrayView<FKeyHandle>)> Visitor)
 		{
 			const FMovieSceneBinding* Binding = MovieScene.FindBinding(Section.GetBindingGuid());
@@ -143,7 +143,6 @@ namespace UE::AnimGenOffline
 			}
 			TArray<FKeyHandle> Handles;
 			TArray<FFrameNumber> KeyTimes;
-			const TRange<FFrameNumber> Range = Section.GetRange();
 			for (UMovieSceneTrack* Track : Binding->GetTracks())
 			{
 				if (!Track->IsA<UMovieSceneControlRigParameterTrack>())
@@ -152,7 +151,7 @@ namespace UE::AnimGenOffline
 				}
 				for (UMovieSceneSection* RigSection : Track->GetAllSections())
 				{
-					if (!RigSection->GetRange().Overlaps(Section.GetRange()))
+					if (!RigSection->GetRange().Overlaps(Range))
 					{
 						continue;
 					}
@@ -195,7 +194,7 @@ namespace UE::AnimGenOffline
 				}
 			}
 			bool bHasKeys = false;
-			VisitControlRigKeys(MovieScene, Section,
+			VisitControlRigKeys(MovieScene, Section, Section.GetRange(),
 				[&bHasKeys](UMovieSceneSection& RigSection, FMovieSceneChannel& Channel, TConstArrayView<FKeyHandle> Handles)
 				{
 					bHasKeys = true;
@@ -385,41 +384,10 @@ namespace UE::AnimGenOffline
 			}
 			PositionTrack->UMovieSceneTrack::AddSection(*PositionSection);
 
+			ClearTargetKeysForNewPath(*MovieScene, Section, bRemoveTargetKeys, Section.GetRange());
 			if (UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator())
 			{
-				Generator->Modify();
-				if (FMovieSceneAudioTriggerChannel* TargetTransforms = Generator->GetTargetTransformChannel())
-				{
-					TargetTransforms->Reset();
-				}
-				if (bRemoveTargetKeys)
-				{
-					TArray<FAnimGenOfflinePoseTargetChannel> TargetChannels;
-					Generator->GetPoseTargetChannels(TargetChannels);
-					for (const FAnimGenOfflinePoseTargetChannel& TargetChannel : TargetChannels)
-					{
-						if (TargetChannel.Channel)
-						{
-							TargetChannel.Channel->Reset();
-						}
-					}
-				}
 				Generator->SetMovementSource(EAnimGenOfflineMovementSource::Sequencer);
-			}
-			if (bRemoveTargetKeys)
-			{
-				VisitControlRigKeys(*MovieScene, Section,
-					[](UMovieSceneSection& RigSection, FMovieSceneChannel& Channel, TConstArrayView<FKeyHandle> Handles)
-					{
-						RigSection.Modify();
-						Channel.DeleteKeys(Handles);
-						RigSection.MarkAsChanged();
-					});
-				Section.ClearTargetPoseData();
-			}
-			else
-			{
-				Section.ClearTargetTransformKeyframes();
 			}
 			Section.GetFrameData().SetTrajectoryDrivesActor(false);
 			ResetSplineRelativeTransform(*MovieScene, CharacterBinding, Range);
@@ -441,6 +409,51 @@ namespace UE::AnimGenOffline
 			Sequencer.ForceEvaluate();
 			return true;
 		}
+	}
+
+	FAnimGenOfflineClearedTargetKeys ClearTargetKeysForNewPath(UMovieScene& MovieScene, UAnimGenOfflineGeneratorSection& Section,
+		bool bRemovePoseTargets, const TRange<FFrameNumber>& ControlRigKeyRange)
+	{
+		FAnimGenOfflineClearedTargetKeys ClearedKeys;
+		if (UAnimGenOfflinePoseGenerator* Generator = Section.GetPoseGenerator())
+		{
+			Generator->Modify();
+			if (FMovieSceneAudioTriggerChannel* TargetTransforms = Generator->GetTargetTransformChannel())
+			{
+				ClearedKeys.NumTargetTransformKeys = TargetTransforms->GetNumKeys();
+				TargetTransforms->Reset();
+			}
+			if (bRemovePoseTargets)
+			{
+				TArray<FAnimGenOfflinePoseTargetChannel> TargetChannels;
+				Generator->GetPoseTargetChannels(TargetChannels);
+				for (const FAnimGenOfflinePoseTargetChannel& TargetChannel : TargetChannels)
+				{
+					if (TargetChannel.Channel)
+					{
+						ClearedKeys.NumPoseTargetKeys += TargetChannel.Channel->GetNumKeys();
+						TargetChannel.Channel->Reset();
+					}
+				}
+			}
+		}
+		if (bRemovePoseTargets)
+		{
+			VisitControlRigKeys(MovieScene, Section, ControlRigKeyRange,
+				[&ClearedKeys](UMovieSceneSection& RigSection, FMovieSceneChannel& Channel, TConstArrayView<FKeyHandle> Handles)
+				{
+					RigSection.Modify();
+					ClearedKeys.NumControlRigKeys += Handles.Num();
+					Channel.DeleteKeys(Handles);
+					RigSection.MarkAsChanged();
+				});
+			Section.ClearTargetPoseData();
+		}
+		else
+		{
+			Section.ClearTargetTransformKeyframes();
+		}
+		return ClearedKeys;
 	}
 
 	bool CanDrawSpline(ISequencer& Sequencer, const UAnimGenOfflineGeneratorSection& Section)

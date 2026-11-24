@@ -28,7 +28,9 @@ public class Kimodo : ModuleRules
 				"MovieScene",
 				"MovieSceneTracks",
 				"AnimGenOffline",
-				"AnimGenOfflineRuntime"
+				"AnimGenOfflineRuntime",
+				"EditorSubsystem",
+				"ToolsetCore"
 			}
 			);
 
@@ -38,6 +40,7 @@ public class Kimodo : ModuleRules
 			{
 				"ApplicationCore",
 				"AssetRegistry",
+				"AsyncFunctionResult",
 				"BlueprintGraph",
 				"ControlRig",
 				"ControlRigDeveloper",

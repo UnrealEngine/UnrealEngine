@@ -194,9 +194,10 @@ namespace UE::AnimGenOffline
 		TestEqual(TEXT("Preload only rig resolution never loads full assets"), NumAssetLoads, 0);
 		return true;
 	}
-	// 1. Discover an already loaded legacy favorite together with a missing favorite using preload only discovery.
-	// 2. Verify the store remains available, preserves the loaded favorite ID, and skips unresolved assets without loading them.
-	// 3. Remove the asset load observer when the scoped fixture leaves scope.
+	// 1. Discover an already loaded legacy favorite together with a missing favorite using preload only discovery, twice like a store refresh.
+	// 2. Verify the missing favorite is reported once and not again on the refresh.
+	// 3. Verify the store remains available, preserves the loaded favorite ID, and skips unresolved assets without loading them.
+	// 4. Remove the asset load observer when the scoped fixture leaves scope.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineFavoritePreloadOnlyTest,
 		"Animation.AnimGenOffline.Core.Character.Favorites.PreloadOnly",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -236,7 +237,8 @@ namespace UE::AnimGenOffline
 		{
 			FCoreUObjectDelegates::OnAssetLoaded.Remove(AssetLoadedHandle);
 		};
-		AddExpectedError(TEXT("Skipping character favorite asset"), EAutomationExpectedErrorFlags::Contains, 1);
+		AddExpectedMessagePlain(TEXT("Skipping character favorite asset"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		Store.LoadAssets(AssetDataList, false);
 		Store.LoadAssets(AssetDataList, false);
 		TestTrue(TEXT("Preload only discovery leaves the store available for repair"), Store.IsLoaded());
 		TestEqual(TEXT("Preload only discovery keeps loaded legacy favorites and skips missing ones"), Store.GetFavorites().Num(), 1);

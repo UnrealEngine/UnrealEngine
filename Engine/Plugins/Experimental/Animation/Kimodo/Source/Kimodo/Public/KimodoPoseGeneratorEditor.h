@@ -30,7 +30,6 @@ public:
 	UE_API UKimodoPoseGenerator* GetKimodoPoseGenerator() const;
 
 	//~ Begin UAnimGenOfflinePoseGeneratorEditor overrides.
-	virtual FText GetGeneratorSectionDescription() const override;
 	virtual bool SupportsAsyncGeneration() const override;
 	virtual bool GatherInputs(UAnimGenOfflineGeneratorSection& Section,
 	                          const FReferenceSkeleton& RefSkeleton,
@@ -47,10 +46,16 @@ public:
 	virtual bool HandleGenerationError(const FAnimGenOfflineInferenceOutput& Output) override;
 	virtual FText GetStatusText(int32 StatusCode) const override;
 	virtual FText GetGenerationPhaseText(int32 StatusCode) const override;
+	virtual UE::AnimGenOffline::EAnimGenOfflineGenerationStage GetGenerationStage(int32 StatusCode) const override;
 	virtual FText GetStatusNotificationText(int32 StatusCode) const override;
 	virtual bool ShouldShowStatusAsNotification(int32 StatusCode) const override;
 	virtual FText GetLoadPhaseNotificationTitle() const override;
+	virtual bool AddGenerationReportFacts(FJsonObject& OutFacts) const override;
 	//~ End UAnimGenOfflinePoseGeneratorEditor overrides.
+
+	// Adds what every worker request carries from the Kimodo settings: devices, encoder precision, cache folder, idle timeout and the
+	// access setting, so a request that only loads the model or applies settings matches what a generation would ship.
+	UE_API static void AddWorkerSettingsParams(const UKimodoSettings& Settings, FAnimGenOfflineInferenceInput& OutInput);
 
 private:
 #if WITH_DEV_AUTOMATION_TESTS

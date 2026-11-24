@@ -4,7 +4,9 @@
 
 #include "AnimGenOfflineEditorHelpers.h"
 #include "Containers/Array.h"
+#include "Containers/Set.h"
 #include "Math/Color.h"
+#include "Misc/Guid.h"
 #include "Internationalization/Text.h"
 #include "Templates/SharedPointer.h"
 
@@ -12,6 +14,10 @@
 
 class ISequencer;
 class SNotificationItem;
+class UFactory;
+class UMovieScene;
+class UMovieSceneFolder;
+class UMovieSceneTrack;
 
 namespace UE::AnimGenOffline
 {
@@ -45,6 +51,14 @@ namespace UE::AnimGenOffline
 		static void OnExportAllAnimations();
 		static void OnDeleteSelected();
 		static void OnCreateLevelSequence();
+
+		// Deletes bindings with their bound actors, tracks that sit in no binding, and folders, as Delete Selected does, in one
+		// transaction that joins an open one. Returns whether anything was removed.
+		static bool DeleteBindingsTracksAndFolders(ISequencer& Sequencer, UMovieScene& MovieScene, const TSet<FGuid>& BindingGuids,
+			const TSet<UMovieSceneTrack*>& Tracks, const TSet<UMovieSceneFolder*>& Folders);
+
+		// The factory Create Level Sequence makes its asset with, or null when the Level Sequence editor is not loaded.
+		static UFactory* FindLevelSequenceFactory();
 
 		// Whether Delete Selected has anything to act on: a selected actor bound in the open sequence
 		// (the level viewport and the World Outliner share that selection), or a selected sequencer folder.

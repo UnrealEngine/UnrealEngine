@@ -252,6 +252,30 @@ bool FAnimGenOfflineMovementSourcePropertyTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("The section title reflects the generator description"), DescriptionTitle.ToString(), ExpectedDescriptionTitle);
 	const FTextSnapshot DescriptionTitleSnapshot(DescriptionTitle);
 	TestTrue(TEXT("An unchanged description reuses the cached title"), DescriptionTitleSnapshot.IdenticalTo(SectionEditor->GetSectionTitle()));
+	TestFalse(TEXT("A short description stays out of the tooltip"), SectionEditor->GetSectionToolTip().ToString().Contains(TEXT("A person waves.")));
+
+	// A long description keeps its start and end at word boundaries and the movement mode stays in the title, while the tooltip has it in full.
+	const FString LongDescription = TEXT("A person walks forward slowly, looks around nervously, then turns and runs in circles.");
+	DescriptionProperty->SetPropertyValue_InContainer(Generator, LongDescription);
+	TestEqual(TEXT("A long description is shortened in the middle"), SectionEditor->GetSectionTitle().ToString(),
+		BaseTitle + TEXT(" - A person walks forward ... turns and runs in circles. - Movement: Generated Animation"));
+	TestTrue(TEXT("The tooltip shows the full long description"), SectionEditor->GetSectionToolTip().ToString().StartsWith(LongDescription));
+	DescriptionProperty->SetPropertyValue_InContainer(Generator, FString::ChrN(100, TEXT('A')));
+	const FString ElidedWord = BaseTitle + TEXT(" - ") + FString::ChrN(28, TEXT('A')) + TEXT(" ... ") + FString::ChrN(27, TEXT('A'))
+		+ TEXT(" - Movement: Generated Animation");
+	TestEqual(TEXT("A description without spaces is cut to 60 characters"), SectionEditor->GetSectionTitle().ToString(), ElidedWord);
+	const FString SixtyCharacters = FString::ChrN(60, TEXT('B'));
+	DescriptionProperty->SetPropertyValue_InContainer(Generator, SixtyCharacters);
+	TestEqual(TEXT("A description of exactly 60 characters is shown whole"), SectionEditor->GetSectionTitle().ToString(),
+		BaseTitle + TEXT(" - ") + SixtyCharacters + TEXT(" - Movement: Generated Animation"));
+	TestFalse(TEXT("A description of exactly 60 characters stays out of the tooltip"), SectionEditor->GetSectionToolTip().ToString().Contains(SixtyCharacters));
+	DescriptionProperty->SetPropertyValue_InContainer(Generator, FString::ChrN(61, TEXT('C')));
+	TestEqual(TEXT("A description of 61 characters is cut to 60"), SectionEditor->GetSectionTitle().ToString(),
+		BaseTitle + TEXT(" - ") + FString::ChrN(28, TEXT('C')) + TEXT(" ... ") + FString::ChrN(27, TEXT('C')) + TEXT(" - Movement: Generated Animation"));
+	DescriptionProperty->SetPropertyValue_InContainer(Generator, FString::ChrN(30, TEXT(' ')) + LongDescription + FString::ChrN(30, TEXT(' ')));
+	TestEqual(TEXT("Whitespace around a long description is ignored"), SectionEditor->GetSectionTitle().ToString(),
+		BaseTitle + TEXT(" - A person walks forward ... turns and runs in circles. - Movement: Generated Animation"));
+
 	DescriptionProperty->SetPropertyValue_InContainer(Generator, TEXT(""));
 	TestTrue(TEXT("Clearing the description restores the title"), SectionEditor->GetSectionTitle().EqualTo(GeneratedTitle));
 	Section->SetPoseGenerator(nullptr, false);

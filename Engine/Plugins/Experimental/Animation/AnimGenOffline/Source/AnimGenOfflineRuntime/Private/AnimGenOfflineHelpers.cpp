@@ -10,7 +10,6 @@
 #include "Tracks/MovieScene3DPathTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "Sections/MovieScene3DPathSection.h"
-#include "Channels/MovieSceneStringChannel.h"
 #include "Components/SplineComponent.h"
 
 #define LOCTEXT_NAMESPACE "AnimGenOfflineHelpers"
@@ -325,18 +324,18 @@ namespace UE::AnimGenOffline
 		ResolveParams.Context = World;
 		Sequence->LocateBoundObjects(SplineBindingID.GetGuid(), ResolveParams, nullptr, BoundObjects);
 
-		for (UObject* Obj : BoundObjects)
+		for (UObject* BoundObject : BoundObjects)
 		{
-			if (USplineComponent* SplineComp = Cast<USplineComponent>(Obj))
+			if (USplineComponent* BoundSplineComponent = Cast<USplineComponent>(BoundObject))
 			{
-				return SplineComp;
+				return BoundSplineComponent;
 			}
 
-			if (const AActor* SplineActor = Cast<AActor>(Obj))
+			if (const AActor* SplineActor = Cast<AActor>(BoundObject))
 			{
-				if (USplineComponent* FoundComp = SplineActor->FindComponentByClass<USplineComponent>())
+				if (USplineComponent* FoundSplineComponent = SplineActor->FindComponentByClass<USplineComponent>())
 				{
-					return FoundComp;
+					return FoundSplineComponent;
 				}
 			}
 		}
@@ -472,23 +471,25 @@ namespace UE::AnimGenOffline
 		return TransformTrack;
 	}
 
-	bool FAnimGenOfflineHelpers::SampleStringAtSeconds(const UAnimGenOfflineGeneratorSection& Section,
-	                                                   int32 StringChannelIndex,
-	                                                   FFrameTime SampleTime,
-	                                                   FString& OutValue)
+	int32 FAnimGenOfflineHelpers::FindGridFrameIndex(FFrameNumber Tick,
+	                                                 FFrameNumber GridStartTick,
+	                                                 int32 NumGridFrames,
+	                                                 FFrameRate TickResolution,
+	                                                 FFrameRate GridFrameRate)
 	{
-		const FMovieSceneStringChannel* Channel = Section.GetChannelProxy().GetChannel<FMovieSceneStringChannel>(StringChannelIndex);
-		if (!Channel)
+		if (NumGridFrames <= 0)
 		{
-			return false;
+			return INDEX_NONE;
 		}
 
-		const FString* EvaluatedValue = Channel->Evaluate(SampleTime);
-		OutValue = EvaluatedValue
-			? *EvaluatedValue
-			: FString();
+		const FFrameTime RelativeTime = FFrameTime(Tick) - FFrameTime(GridStartTick);
+		int32 FrameIndex = FFrameRate::TransformTime(RelativeTime, TickResolution, GridFrameRate).RoundToFrame().Value;
+		if (FrameIndex == NumGridFrames)
+		{
+			FrameIndex = NumGridFrames - 1;
+		}
 
-		return EvaluatedValue != nullptr;
+		return FrameIndex >= 0 && FrameIndex < NumGridFrames ? FrameIndex : INDEX_NONE;
 	}
 
 	FGuid FAnimGenOfflineHelpers::FindSplineBinding(const UMovieScene* MovieScene, const USplineComponent& SplineComponent)

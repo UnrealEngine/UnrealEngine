@@ -13,7 +13,7 @@ Enabling plugins at launch does not build their modules.
 Run from the host project directory, adjusting the workspace path for your checkout:
 
 ```powershell
-$WorkspaceRoot = 'D:/FNMain_AnimGenOffline_2'
+$WorkspaceRoot = 'D:/Path/To/Workspace'
 $PluginRoot = "$WorkspaceRoot/Engine/Plugins/Experimental/Animation"
 $Runner = "$PluginRoot/Kimodo/Scripts/RunAutomationTests.bat"
 Set-Location "$WorkspaceRoot/Sandbox/Anim/AnimSandbox"
@@ -50,30 +50,31 @@ jobs. Editor startup can exceed one minute. No dedicated native UI E2E or servic
 | --- | --- |
 | `KimodoMotionCorrectionTest.cpp` | Weighted numerical solution, short correction inputs, coordinate conversion, and forward kinematics |
 | `KimodoCorrectionProtocolTest.cpp` | Native correction exchange, rejected manifests, and missing blobs |
-| `KimodoGenerationTest.cpp` | Trimmed prompts, section-relative mapping, full-body and effector constraints, four SOMA retarget pairs, warning validation, generation guards, generation origin, and performance |
+| `KimodoGenerationTest.cpp` | Trimmed prompts, section-relative mapping, full-body and effector constraints, four SOMA retarget pairs, warning validation, generation guards, generation origin, and Main Mesh inputs |
 | `KimodoTargetPoseKeyingTest.cpp` | Keying, moving, overwriting, undo, captured pose values, overlapping-section stamping, cleared anchors, and fixture lifetime/failure handling |
+| `KimodoRetargetPoseTest.cpp` | SOMA retargets onto the UEFN, Manny, and UE4 mannequins: shoulder slope under shoulder motion, the torso and shoulder joints staying at the character reference pose when SOMA stands in its reference pose, the neck and the spine bones following SOMA's lower back and rib cage when the two lean opposite ways, and the hands, the neck and the head returning to their place when a character pose goes to SOMA and back |
 | `KimodoAddCharacterTest.cpp` | SOMA character creation, layered rig setup, generator channels and pose target metadata |
+| `KimodoScriptingSubsystemTest.cpp` | Thirteen tests under `Animation.AnimGenOffline.Kimodo.Scripting`: prompts and prompt keys, warning codes, settings shape, token redaction and refusal, a settings change against a temporary config file, model state and last request decode, model status and unload, text encoder cache clear in a temporary directory, cancel of queued generations, the generation stage table, the 20 key limit of target channels, the variation count and seed properties in the generic tools, a model load without a generation, the idle unload settings sent to a worker, and the generation facts of the generation report. They stop no real worker and touch no real cache |
 | `KimodoGenerationTest.cpp` opt-in cases | Real generation smoke, the 1, 2, 3, and 30 frame probe, and translated-origin walk comparison |
 
-The 18 CPU Python tests are documented in [Scripts/Tests/HOW_TO_RUN_TESTS.md](../../../../Scripts/Tests/HOW_TO_RUN_TESTS.md).
+The CPU Python tests are documented in [Scripts/Tests/HOW_TO_RUN_TESTS.md](../../../../Scripts/Tests/HOW_TO_RUN_TESTS.md).
 Shared worker, generation lifecycle, character favorite, and Sequencer coverage is documented in the
 [AnimGenOffline editor guide](../../../../../AnimGenOffline/Source/AnimGenOffline/Private/Tests/HOW_TO_RUN_TESTS.md).
 
 ## Generation warning validation
 
-Kimodo blocks sections requesting fewer than two model frames at 30 fps. Generated parts exceeding 300 model
-frames only warn. Warning analysis and input gathering share prompt segmentation, including trimmed ranges,
-empty keys, repeated descriptions, keys snapping to the same model frame, and description overrides.
-An override is one generated animation even when the channel contains multiple keys.
+Kimodo blocks sections requesting fewer than two model frames at 30 fps. A prompt segment longer than 300 model
+frames splits into equal parts, so it does not warn. Warning analysis and input gathering share prompt segmentation,
+including trimmed ranges, empty keys, repeated descriptions, keys snapping to the same model frame, and description
+overrides. An override hides the keys, and its text splits into parts of at most 300 model frames.
 
 ```powershell
-& $Runner '^Animation.AnimGenOffline.Kimodo.Validation+^Animation.AnimGenOffline.Kimodo.Integration.WarningGenerationGuards$+^Animation.AnimGenOffline.Kimodo.Performance.WarningRefresh$' '--editor-arg=-EnablePlugins=AnimGenOffline,Kimodo'
+& $Runner '^Animation.AnimGenOffline.Kimodo.Validation+^Animation.AnimGenOffline.Kimodo.Integration.WarningGenerationGuards$' '--editor-arg=-EnablePlugins=AnimGenOffline,Kimodo'
 ```
 
 - `Animation.AnimGenOffline.Kimodo.Validation.Warnings` covers 13 boundary and segmentation cases, including one/two frames and exactly/over ten seconds.
 - `Animation.AnimGenOffline.Kimodo.Validation.ZeroFrameSegmentsClearPreviousResults` rejects inclusive singleton ranges with zero model frames, both with and without a description override.
 - `Animation.AnimGenOffline.Kimodo.Integration.WarningGenerationGuards` covers section generation, Generate All, undo, and advisory-only queueing.
-- `Animation.AnimGenOffline.Kimodo.Performance.WarningRefresh` reuses output arrays across 10000 zero-duration segment queries and warning refreshes, with a five-second bound.
 
 Sections cache localized diagnostics with stable codes and an optional generation-blocking flag. They refresh when
 inputs change, on load/edit/undo, and when generators change. The Generated Animation outliner exposes a warning icon
@@ -81,8 +82,8 @@ and tooltip. These deterministic tests do not need model weights.
 
 Manual UI check: resize a Kimodo section to one model frame, hover the warning icon, and verify that Generate is
 disabled in section and actor menus. Extend it to two frames or undo and verify that the warning clears. In a
-20-second section, two distinct ten-second descriptions should not warn. Identical descriptions or an override
-should produce an advisory warning without disabling Generate.
+20-second section, two distinct ten-second descriptions, identical descriptions, or an override should not warn,
+since every prompt segment stays within ten seconds.
 
 ## Target pose keying and fixture safety
 
@@ -94,7 +95,7 @@ should produce an advisory warning without disabling Generate.
 neighboring target poses. Editing a control must stamp all four neighbor frames, preserve channel values, and author
 a target pose in each section. Assertions run before later reconciliation can add pins.
 
-`ControlEditKeysTargetPose`, `ControlEditDefaultsToTargetPose`, `ControlEditKeysSelectedEffector`,
+`ControlEditDefaultsToTargetPose`, `ControlEditKeysSelectedEffector`,
 `ControlEditKeysMultipleEffectors`, and `ControlEditKeysPoseAndEffectors` cover the control edit path. The Control Rig track always keys.
 Target Pose stays the default, selected effector channels key their target tracks, and selecting both keys all.
 
@@ -109,8 +110,6 @@ cases catch pose anchors and live captures read from a stale rail position.
 
 `Animation.AnimGenOffline.Kimodo.Sequencer.SettingsLifetimeRestoresEditorSettings` checks that unused fixtures preserve editor settings, discarded
 latent commands restore Live Updates and Target Pose Stamping, and normal completion does not restore twice.
-`Animation.AnimGenOffline.Kimodo.Sequencer.TargetPoseKeying.MissingOverlappingSectionAbortsCleanly` clears the secondary section before the
-control edit and requires an expected test error and clean scenario abort, not a crash.
 
 Use a full case name with `^` and `$` for one regression. These editor integration cases use shipped character and
 rig assets, not model weights.
@@ -123,12 +122,11 @@ X = 400 cm, negative and vertical offsets, unchanged rotated facing, dense traje
 sparse transform targets, cached inputs, and repeated finalization.
 
 ```powershell
-& $Runner '^Animation.AnimGenOffline.Kimodo.Numerical.GenerationOriginFinalize$+^Animation.AnimGenOffline.Kimodo.Integration.GenerationOriginInputs+^Animation.AnimGenOffline.Kimodo.Performance.GenerationOriginFinalize$' '--editor-arg=-EnablePlugins=AnimGenOffline,Kimodo'
+& $Runner '^Animation.AnimGenOffline.Kimodo.Numerical.GenerationOriginFinalize$+^Animation.AnimGenOffline.Kimodo.Integration.GenerationOriginInputs' '--editor-arg=-EnablePlugins=AnimGenOffline,Kimodo'
 ```
 
-These are six fast cases: one numerical case, four input integration cases (`FreeX`, `FreeYZRotated`, `Trajectory`,
-and `AuthoredTargets`), and one performance case. The performance case bounds 1000 translated finalizations to five
-seconds. For one input case, use `^Animation.AnimGenOffline.Kimodo.Integration.GenerationOriginInputs.FreeX$`. No inference is performed.
+These are five fast cases: one numerical case and four input integration cases (`FreeX`, `FreeYZRotated`, `Trajectory`,
+and `AuthoredTargets`). For one input case, use `^Animation.AnimGenOffline.Kimodo.Integration.GenerationOriginInputs.FreeX$`. No inference is performed.
 
 The real-model translation comparison is documented below and requires its own opt-in flag.
 
@@ -243,5 +241,5 @@ The shared framework tests use mannequin assets supplied by their own plugin.
 Worker startup phase ordering is tested by `Scripts/Tests/test_worker_startup_phases.py` in this plugin.
 Run it directly with the engine bundled Python executable.
 
-The keying suite registers 49 scenarios. Disabled-channel coverage uses 16 channel/state combinations in each
+The keying suite registers 53 scenarios. Disabled-channel coverage uses 16 channel/state combinations in each
 of View and Edit, retaining both insertion routes for every channel and representatives of every disabled cause.

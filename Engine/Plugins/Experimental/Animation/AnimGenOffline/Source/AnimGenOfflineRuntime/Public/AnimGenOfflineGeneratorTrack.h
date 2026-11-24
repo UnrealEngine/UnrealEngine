@@ -84,6 +84,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<UMovieScene3DTransformTrack> AuthoringTransformTrack;
 
+	// False when the authoring transform track existed on the binding before this track used it, so removal leaves it in place.
+	UPROPERTY()
+	bool bAuthoringTransformTrackOwned = true;
+
 	UPROPERTY()
 	TObjectPtr<UMovieScene3DTransformTrack> GeneratedTransformTrack;
 
