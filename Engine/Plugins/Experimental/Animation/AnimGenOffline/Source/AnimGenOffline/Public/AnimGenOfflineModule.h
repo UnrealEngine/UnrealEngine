@@ -28,6 +28,7 @@ namespace UE::AnimGenOffline
 
 	class FAnimGenOfflineGenerationManager;
 	class FAnimGenOfflineMixerMenuProvider;
+	class FAnimGenOfflineSplineBakeHelper;
 	class FAnimGenOfflineAnimationCacheManager;
 	class FAnimGenOfflineWorkerPool;
 	class FAnimGenOfflineRetargetCache;
@@ -89,15 +90,17 @@ namespace UE::AnimGenOffline
 		// when idle. Exposed for generator plugins (the worker classes live in a private header).
 		UE_API static void ShutdownWorkerProcess();
 
-		// The per-worker directory holding a worker script's sidecar files. Generator plugins that
-		// exchange extra files with their worker (e.g. Kimodo motion correction) must use this
-		// directory, since every pooled worker gets its own.
+		// The per-worker directory holding a worker script's sidecar files. Generator plugins that exchange extra files with
+		// their worker, such as a motion correction file, must use it, since every pooled worker gets its own.
 		UE_API static FString GetWorkerExchangeDir(const FString& WorkerScriptPath);
 
-		// A directory for large derived data a worker rebuilds on demand, shared by every pooled
-		// worker (e.g. Kimodo's quantized text encoder cache). Under Intermediate, so it stays out
-		// of source control and a clean just forces a rebuild.
+		// A directory for large derived data a worker rebuilds on demand, shared by every pooled worker, such as a text encoder
+		// cache. Under Intermediate, so it stays out of source control and deleting it just forces a rebuild.
 		UE_API static FString GetWorkerDerivedDataDir(const FString& SubDirName);
+
+		// The number of frames one generation request can return, summed over its variations. A longer section is
+		// rejected and a request reduces its variations until they fit, so generators can warn about both up front.
+		UE_API static int32 GetMaxFramesPerRequest();
 
 		// The 0..1 progress for the section's in-flight async generation, or unset when not generating.
 		// OutJobSerial (optional) identifies the job, so pollers can detect a new job between polls.
@@ -114,6 +117,7 @@ namespace UE::AnimGenOffline
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FAnimGenOfflineTransactionListenerTest;
+		friend class FAnimGenOfflinePoseGeneratorMenuTest;
 #endif
 
 		// Adds the Sequencer toolbar and viewport Animation menu entries and maps the global command
@@ -124,9 +128,13 @@ namespace UE::AnimGenOffline
 		// toolbar. The dropdown is always visible, the button only for sequences with generator sections.
 		void RegisterSequencerToolbarEntries();
 
-		// Builds the AnimGenOffline toolbar dropdown: the plugin actions, an Options group with the
-		// Live Updates toggle plus the non-draw global settings, Editor Preferences, and a VRAM footer.
+		// Builds the AnimGenOffline toolbar dropdown: the plugin actions, an Options group with the Live Updates toggle
+		// plus the non-draw global settings, Editor Preferences, the Pose Generators submenu, and a VRAM footer.
 		static void PopulateSequencerToolbarMenu(UToolMenu* InMenu);
+
+		// Builds the Pose Generators submenu of the toolbar dropdown: one submenu per menu the generator
+		// plugins registered with the registry, in the registry's display name order.
+		static void PopulatePoseGeneratorsMenu(UToolMenu* InMenu);
 
 		// Adds the AnimGenOffline submenu to Animation while Control Rig mode is active, otherwise to Show.
 		// The submenu only appears while the open level sequence contains generator sections.
@@ -182,6 +190,9 @@ namespace UE::AnimGenOffline
 
 		// Adds Generated Animation sections from an animation mixer layer's add menu while the module is loaded.
 		TSharedPtr<FAnimGenOfflineMixerMenuProvider> MixerMenuProvider;
+
+		// Keeps characters on their spline during Sequencer bakes while the module is loaded.
+		TSharedPtr<FAnimGenOfflineSplineBakeHelper> SplineBakeHelper;
 
 		// Auto-generated retargeters, keyed by skeletal mesh pair. Created on startup so the cache can root
 		// its transient IK assets against garbage collection for as long as the module lives.

@@ -84,10 +84,13 @@ namespace UE::AnimGenOffline
 		UE_API static UMovieScene3DTransformTrack* CreateTransformTrack(UMovieScene* MovieScene,
 		                                                                const FGuid& BindingGuid);
 
-		UE_API static bool SampleStringAtSeconds(const UAnimGenOfflineGeneratorSection& Section,
-		                                         int32 StringChannelIndex,
-		                                         FFrameTime SampleTime,
-		                                         FString& OutValue);
+		// The grid frame a tick snaps to, relative to the grid start, or INDEX_NONE outside the grid. A tick on the exclusive
+		// end snaps to the last frame.
+		UE_API static int32 FindGridFrameIndex(FFrameNumber Tick,
+		                                       FFrameNumber GridStartTick,
+		                                       int32 NumGridFrames,
+		                                       FFrameRate TickResolution,
+		                                       FFrameRate GridFrameRate);
 
 		UE_API static FGuid FindSplineBinding(const UMovieScene* MovieScene,
 		                                      const USplineComponent& SplineComponent);

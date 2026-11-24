@@ -15,6 +15,7 @@
 #include "AnimGenOfflineRetargeting.h"
 #include "AnimGenOfflineRetargetTask.h"
 #include "AnimGenOfflineWorkerProcess.h"
+#include "Channels/MovieSceneStringChannel.h"
 #include "ISequencer.h"
 #include "MovieScene.h"
 #include "Animation/AnimSequence.h"
@@ -307,6 +308,42 @@ FText UAnimGenOfflinePoseGeneratorEditor::GetStatusText(int32 StatusCode) const
 {
 	// Status codes are generator-defined, so the base class cannot interpret them.
 	return FText();
+}
+
+UE::AnimGenOffline::EAnimGenOfflineGenerationStage UAnimGenOfflinePoseGeneratorEditor::GetGenerationStage(int32 StatusCode) const
+{
+	using namespace UE::AnimGenOffline;
+	return StatusCode == 0 ? EAnimGenOfflineGenerationStage::Generating : EAnimGenOfflineGenerationStage::Preparing;
+}
+
+namespace UE::AnimGenOffline
+{
+	const TCHAR* LexToString(EAnimGenOfflineGenerationStage Stage)
+	{
+		switch (Stage)
+		{
+		case EAnimGenOfflineGenerationStage::Queued:
+			return TEXT("queued");
+		case EAnimGenOfflineGenerationStage::StartingWorker:
+			return TEXT("starting_worker");
+		case EAnimGenOfflineGenerationStage::Downloading:
+			return TEXT("downloading");
+		case EAnimGenOfflineGenerationStage::LoadingModel:
+			return TEXT("loading_model");
+		case EAnimGenOfflineGenerationStage::EncodingText:
+			return TEXT("encoding_text");
+		case EAnimGenOfflineGenerationStage::Generating:
+			return TEXT("generating");
+		case EAnimGenOfflineGenerationStage::Retargeting:
+			return TEXT("retargeting");
+		case EAnimGenOfflineGenerationStage::Baking:
+			return TEXT("baking");
+		case EAnimGenOfflineGenerationStage::Preparing:
+			return TEXT("preparing");
+		default:
+			return TEXT("idle");
+		}
+	}
 }
 
 FText UAnimGenOfflinePoseGeneratorEditor::GetGenerationPhaseText(int32 StatusCode) const
@@ -806,7 +843,28 @@ bool UAnimGenOfflinePoseGeneratorEditor::CommitFrameDataRetargetTask(
 
 FText UAnimGenOfflinePoseGeneratorEditor::GetGeneratorSectionDescription() const
 {
-	return FText();
+	UAnimGenOfflinePoseGenerator* Generator = GetPoseGenerator();
+	if (Generator == nullptr || !Generator->GetSupportsAnimDescription())
+	{
+		return FText();
+	}
+	const FString& Description = Generator->GetAnimDescription();
+	if (!Description.IsEmpty())
+	{
+		return FText::FromString(Description);
+	}
+	const FMovieSceneStringChannel* Keys = Generator->GetSupportsAnimDescriptionKeys() ? Generator->GetAnimDescriptionKeys() : nullptr;
+	if (Keys != nullptr)
+	{
+		for (const FString& KeyText : Keys->GetData().GetValues())
+		{
+			if (!KeyText.IsEmpty())
+			{
+				return LOCTEXT("GeneratorDescriptionKeyframed", "(Keyframed Anim Description)");
+			}
+		}
+	}
+	return FText::FromString(Generator->GetDefaultAnimDescription());
 }
 
 FText UAnimGenOfflinePoseGeneratorEditor::GetGeneratorDisplayName() const
@@ -815,6 +873,11 @@ FText UAnimGenOfflinePoseGeneratorEditor::GetGeneratorDisplayName() const
 	return Generator
 		? Generator->GetClass()->GetDisplayNameText()
 		: GetClass()->GetDisplayNameText();
+}
+
+bool UAnimGenOfflinePoseGeneratorEditor::AddGenerationReportFacts(FJsonObject& OutFacts) const
+{
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

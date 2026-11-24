@@ -227,7 +227,7 @@ void FAnimGenOfflineFrameData::MakeRootFramesRelativeToTrajectory()
 }
 
 #if WITH_EDITOR
-void FAnimGenOfflineFrameData::ToAnimSequence(USkeletalMesh* SkeletalMesh, UAnimSequence& OutAnimSequence) const
+void FAnimGenOfflineFrameData::ToAnimSequence(USkeletalMesh* SkeletalMesh, UAnimSequence& OutAnimSequence, bool bLastFrameIsClosingKey) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AnimGenOffline_ToAnimSequence);
 	UE::AnimGenOffline::FAnimGenOfflineGenerationTiming Timing(TEXT("AnimGenOffline_ToAnimSequence"), GetNumFrames(), GetNumBones());
@@ -264,7 +264,10 @@ void FAnimGenOfflineFrameData::ToAnimSequence(USkeletalMesh* SkeletalMesh, UAnim
 		Timing.RecordStage(TEXT("UpdateWithSourceSkeleton"));
 	}
 	Controller.SetFrameRate(GetFrameRate(), bShouldTransact);
-	Controller.SetNumberOfFrames(GetNumFrames(), bShouldTransact);
+
+	// A closing key ends the last frame of the sequence, so the sequence is one frame shorter than the frames it is built from.
+	const bool bHasClosingKey = bLastFrameIsClosingKey && IsValid() && GetNumFrames() > 1;
+	Controller.SetNumberOfFrames(bHasClosingKey ? GetNumFrames() - 1 : GetNumFrames(), bShouldTransact);
 	Timing.RecordStage(TEXT("SetFrameRateAndLength"));
 
 	TArray<FVector> BonePositions;

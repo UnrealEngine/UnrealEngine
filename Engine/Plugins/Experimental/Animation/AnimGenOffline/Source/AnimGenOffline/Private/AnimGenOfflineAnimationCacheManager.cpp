@@ -13,12 +13,16 @@
 #include "Animation/AnimSequence.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
+#include "Editor/TransBuffer.h"
+#include "Editor/Transactor.h"
 #include "EditorModeManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "ISequencer.h"
+#include "Misc/ITransaction.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/StringBuilder.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "MovieScene.h"
 #include "MovieSceneSequence.h"
@@ -106,6 +110,69 @@ namespace UE::AnimGenOffline
 		return RetiredAnimations.Num();
 	}
 
+	// Whether a transaction that changed these section properties replaces the generated animation.
+	static bool ChangesGeneratedAnimation(const TArray<FName>& Properties)
+	{
+		static const FName FrameDataName(TEXT("FrameData"));
+		static const FName VariationsName(TEXT("Variations"));
+		static const FName ActiveVariationIndexName(TEXT("ActiveVariationIndex"));
+		return Properties.IsEmpty() || Properties.Contains(FrameDataName) ||
+			Properties.Contains(VariationsName) || Properties.Contains(ActiveVariationIndexName);
+	}
+
+	void FAnimGenOfflineAnimationCacheManager::OnBeforeRedoUndo(const UTransBuffer& TransactionBuffer, const FTransactionContext& TransactionContext)
+	{
+		// Without an open Sequencer nothing arms a section or rebuilds its animation.
+		if (Sequencers.IsEmpty())
+		{
+			return;
+		}
+		const FTransaction* Transaction = TransactionBuffer.GetTransaction(TransactionBuffer.FindTransactionIndex(TransactionContext.TransactionId));
+		if (Transaction == nullptr)
+		{
+			return;
+		}
+		TArray<UAnimGenOfflineGeneratorSection*> SequencerSections;
+		TArray<UAnimGenOfflineGeneratorSection*> TransactedSections;
+		TransactedSections.Reserve(8);
+		for (const TWeakPtr<ISequencer>& WeakSequencer : Sequencers)
+		{
+			const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
+			if (!Sequencer.IsValid())
+			{
+				continue;
+			}
+			FAnimGenOfflineEditorHelpers::CollectAllGeneratorSections(*Sequencer, SequencerSections);
+			for (UAnimGenOfflineGeneratorSection* Section : SequencerSections)
+			{
+				if (Section != nullptr && Transaction->ContainsObject(Section))
+				{
+					TransactedSections.AddUnique(Section);
+				}
+			}
+		}
+		if (TransactedSections.IsEmpty())
+		{
+			return;
+		}
+		const FTransactionDiff TransactionDiff = Transaction->GenerateDiff();
+		TStringBuilder<256> SectionPath;
+		for (UAnimGenOfflineGeneratorSection* Section : TransactedSections)
+		{
+			if (Section == nullptr)
+			{
+				continue;
+			}
+			SectionPath.Reset();
+			Section->GetPathName(nullptr, SectionPath);
+			const TSharedPtr<FTransactionObjectEvent>* SectionEvent = TransactionDiff.DiffMap.Find(FName(SectionPath.ToView()));
+			if (SectionEvent != nullptr && SectionEvent->IsValid() && ChangesGeneratedAnimation((*SectionEvent)->GetChangedProperties()))
+			{
+				PendingRestores.AddUnique(Section);
+			}
+		}
+	}
+
 	void FAnimGenOfflineAnimationCacheManager::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& Event)
 	{
 		UAnimGenOfflineGeneratorSection* Section = Cast<UAnimGenOfflineGeneratorSection>(Object);
@@ -113,9 +180,7 @@ namespace UE::AnimGenOffline
 		{
 			return;
 		}
-		const TArray<FName>& Properties = Event.GetChangedProperties();
-		if (Properties.IsEmpty() || Properties.Contains(FName("FrameData")) ||
-			Properties.Contains(FName("Variations")) || Properties.Contains(FName("ActiveVariationIndex")))
+		if (ChangesGeneratedAnimation(Event.GetChangedProperties()))
 		{
 			Section->SetBakedVariationIndex(INDEX_NONE);
 			PendingRestores.AddUnique(Section);

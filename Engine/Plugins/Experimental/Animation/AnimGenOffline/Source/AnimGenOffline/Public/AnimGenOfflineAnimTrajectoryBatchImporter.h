@@ -22,6 +22,7 @@ public:
 	                             UMovieSceneFolder*& OutFolder) override;
 	//~ End UAnimGenOfflineBatchImporter overrides.
 
+	UE_API void SetAnimSequences(TConstArrayView<TSoftObjectPtr<UAnimSequence>> InAnimSequences);
 	UE_API int32 GetNumAnimSequences() const;
 	UE_API TSoftObjectPtr<UAnimSequence>& GetAnimSequence(int32 Index);
 

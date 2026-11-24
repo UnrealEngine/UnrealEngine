@@ -4,6 +4,7 @@
 #include "AnimGenOfflineFootContactCalibration.h"
 #include "AnimGenOfflineFootContactData.h"
 #include "AnimGenOfflineGeneratorSection.h"
+#include "Containers/ArrayView.h"
 #include "DrawDebugLibrary.h"
 #include "ISequencer.h"
 
@@ -99,6 +100,73 @@ namespace UE::AnimGenOffline
 				DrawEnclosingCircle(Drawer, RearPosition, FrontPosition, Color, ThicknessCm, Params);
 			}
 		}
+
+		/**
+		 * Splits the planted samples of one contact point into footsteps and reports one sample to draw for each. A footstep is a run
+		 * of samples on consecutive frames that all pass CanJoinFootstep and IsNearFootstepStart.
+		 * @param Contacts The planted samples of the contact point, sorted by frame.
+		 * @param HighlightFrame The playhead contact frame, or INDEX_NONE.
+		 * @param CanJoinFootstep Called with a sample, returns whether it can be part of a footstep, for example because its paired
+		 *        joint is planted too.
+		 * @param IsNearFootstepStart Called with the index of the footstep's first sample and of a later sample, returns whether the
+		 *        later sample is still close enough to the first one to stay in the same footstep.
+		 * @param DrawFootstep Called once per footstep with the index of the sample to draw and whether it is the playhead sample. That
+		 *        is the playhead sample when the footstep contains the playhead frame and the middle sample otherwise.
+		 */
+		template <typename CanJoinFootstepType, typename IsNearFootstepStartType, typename DrawFootstepType>
+		void ForEachFootstep(TConstArrayView<FAnimGenOfflineFootContact> Contacts,
+		                     int32 HighlightFrame,
+		                     const CanJoinFootstepType& CanJoinFootstep,
+		                     const IsNearFootstepStartType& IsNearFootstepStart,
+		                     const DrawFootstepType& DrawFootstep)
+		{
+			int32 FirstIndex = INDEX_NONE;
+			int32 LastIndex = INDEX_NONE;
+
+			// Samples of one footstep sit on consecutive frames, so the playhead sample is found by its frame offset.
+			const auto FinishFootstep = [Contacts, HighlightFrame, &DrawFootstep, &FirstIndex, &LastIndex]()
+				{
+					if (FirstIndex == INDEX_NONE)
+					{
+						return;
+					}
+					const int32 FirstFrame = Contacts[FirstIndex].Frame;
+					const int32 LastFrame = Contacts[LastIndex].Frame;
+					if (HighlightFrame >= FirstFrame && HighlightFrame <= LastFrame)
+					{
+						DrawFootstep(FirstIndex + (HighlightFrame - FirstFrame), true);
+					}
+					else
+					{
+						DrawFootstep(FirstIndex + (LastIndex - FirstIndex) / 2, false);
+					}
+					FirstIndex = INDEX_NONE;
+					LastIndex = INDEX_NONE;
+				};
+
+			for (int32 ContactIndex = 0; ContactIndex < Contacts.Num(); ++ContactIndex)
+			{
+				const FAnimGenOfflineFootContact& Contact = Contacts[ContactIndex];
+				if (!CanJoinFootstep(Contact))
+				{
+					FinishFootstep();
+					continue;
+				}
+				const bool bContinuesFootstep = FirstIndex != INDEX_NONE && Contact.Frame == Contacts[LastIndex].Frame + 1 &&
+					IsNearFootstepStart(FirstIndex, ContactIndex);
+				if (bContinuesFootstep)
+				{
+					LastIndex = ContactIndex;
+				}
+				else
+				{
+					FinishFootstep();
+					FirstIndex = ContactIndex;
+					LastIndex = ContactIndex;
+				}
+			}
+			FinishFootstep();
+		}
 	}
 
 	void DrawFootContactDebugData(const FDebugDrawer& Drawer,
@@ -108,8 +176,6 @@ namespace UE::AnimGenOffline
 	                              FFootContactDrawScratch& Scratch,
 	                              const FFootContactDrawParams& Params)
 	{
-		using namespace FootContactDrawing;
-
 		if (!FootContactData.IsValid())
 		{
 			return;
@@ -130,8 +196,26 @@ namespace UE::AnimGenOffline
 				HighlightFrame = INDEX_NONE;
 			}
 		}
+		DrawFootContactDebugData(Drawer, FootContactData, HighlightFrame, Scratch, Params);
+	}
+
+	void DrawFootContactDebugData(const FDebugDrawer& Drawer,
+	                              const FAnimGenOfflineFootContactDebugData& FootContactData,
+	                              int32 HighlightFrame,
+	                              FFootContactDrawScratch& Scratch,
+	                              const FFootContactDrawParams& Params)
+	{
+		using namespace FootContactDrawing;
+
+		if (!FootContactData.IsValid())
+		{
+			return;
+		}
 
 		const int32 NumContactPoints = FootContactData.GetNumContactPoints();
+
+		// Measured on the ground plane, where the markers draw, so a heel lifting in place keeps one footstep.
+		const double SplitDistanceSquared = FMath::Square(static_cast<double>(Params.FootstepSplitDistanceCm));
 
 		// Track which points a foot pair already drew so unpaired points still get a single marker.
 		// Reuse the caller's buffer, Reset keeps its capacity across frames.
@@ -161,27 +245,44 @@ namespace UE::AnimGenOffline
 			// Mirror every other foot (left by convention) so the big toe sits on its inner side.
 			const bool bMirror = (PairIndex % 2) == 0;
 
-			const FAnimGenOfflineFootContactPoint& RearPoint = FootContactData.GetContactPoint(FootPair.RearPointIndex);
-			for (const FAnimGenOfflineFootContact& Contact : RearPoint.Contacts)
-			{
-				FVector FrontPosition;
-				if (!FootContactData.TryGetContactPosition(FootPair.FrontPointIndex, Contact.Frame, FrontPosition))
+			const TConstArrayView<FAnimGenOfflineFootContact> RearContacts =
+				FootContactData.GetContactPoint(FootPair.RearPointIndex).Contacts;
+			const int32 FrontPointIndex = FootPair.FrontPointIndex;
+			ForEachFootstep(RearContacts, HighlightFrame,
+				[&FootContactData, FrontPointIndex](const FAnimGenOfflineFootContact& Contact)
 				{
-					continue;
-				}
-
-				if (Contact.Frame == HighlightFrame)
+					return FootContactData.IsInContact(FrontPointIndex, Contact.Frame);
+				},
+				// Both joints must stay put, so a toe turning around a planted heel still shows its new heading.
+				[&FootContactData, RearContacts, FrontPointIndex, SplitDistanceSquared](int32 FirstIndex, int32 ContactIndex)
 				{
-					DrawFootPairMarker(Drawer, Contact.WorldPosition, FrontPosition, FootColor, HighlightThicknessCm, bMirror, Params);
-				}
-				else
+					const FAnimGenOfflineFootContact& FirstContact = RearContacts[FirstIndex];
+					const FAnimGenOfflineFootContact& Contact = RearContacts[ContactIndex];
+					if (FVector::DistSquared2D(FirstContact.WorldPosition, Contact.WorldPosition) > SplitDistanceSquared)
+					{
+						return false;
+					}
+					FVector FirstFrontPosition;
+					FVector FrontPosition;
+					return FootContactData.TryGetContactPosition(FrontPointIndex, FirstContact.Frame, FirstFrontPosition) &&
+						FootContactData.TryGetContactPosition(FrontPointIndex, Contact.Frame, FrontPosition) &&
+						FVector::DistSquared2D(FirstFrontPosition, FrontPosition) <= SplitDistanceSquared;
+				},
+				[&Drawer, &FootContactData, &Params, RearContacts, FrontPointIndex, &FootColor, &TrailColor, bMirror](
+					int32 ContactIndex, bool bHighlight)
 				{
-					DrawFootPairMarker(Drawer, Contact.WorldPosition, FrontPosition, TrailColor, TrailThicknessCm, bMirror, Params);
-				}
-			}
+					const FAnimGenOfflineFootContact& Contact = RearContacts[ContactIndex];
+					FVector FrontPosition;
+					if (!FootContactData.TryGetContactPosition(FrontPointIndex, Contact.Frame, FrontPosition))
+					{
+						return;
+					}
+					DrawFootPairMarker(Drawer, Contact.WorldPosition, FrontPosition, bHighlight ? FootColor : TrailColor,
+						bHighlight ? HighlightThicknessCm : TrailThicknessCm, bMirror, Params);
+				});
 		}
 
-		// Fallback for unpaired points (no ball/toe pairing supplied): a single circle per contact.
+		// Fallback for unpaired points (no ball/toe pairing supplied): a single circle per footstep.
 		for (int32 PointIndex = 0; PointIndex < NumContactPoints; ++PointIndex)
 		{
 			if (PointDrawnByPair[PointIndex])
@@ -189,21 +290,24 @@ namespace UE::AnimGenOffline
 				continue;
 			}
 
-			const FAnimGenOfflineFootContactPoint& ContactPoint = FootContactData.GetContactPoint(PointIndex);
+			const TConstArrayView<FAnimGenOfflineFootContact> Contacts = FootContactData.GetContactPoint(PointIndex).Contacts;
 			const FLinearColor PointColor = ContactPointColors[PointIndex % UE_ARRAY_COUNT(ContactPointColors)];
 			const FLinearColor TrailColor = PointColor * TrailColorScale;
-
-			for (const FAnimGenOfflineFootContact& Contact : ContactPoint.Contacts)
-			{
-				if (Contact.Frame == HighlightFrame)
+			ForEachFootstep(Contacts, HighlightFrame,
+				[](const FAnimGenOfflineFootContact&)
 				{
-					DrawContactCircle(Drawer, Contact.WorldPosition, PointColor, HighlightThicknessCm, Params);
-				}
-				else
+					return true;
+				},
+				[Contacts, SplitDistanceSquared](int32 FirstIndex, int32 ContactIndex)
 				{
-					DrawContactCircle(Drawer, Contact.WorldPosition, TrailColor, TrailThicknessCm, Params);
-				}
-			}
+					return FVector::DistSquared2D(Contacts[FirstIndex].WorldPosition, Contacts[ContactIndex].WorldPosition) <=
+						SplitDistanceSquared;
+				},
+				[&Drawer, &Params, Contacts, &PointColor, &TrailColor](int32 ContactIndex, bool bHighlight)
+				{
+					DrawContactCircle(Drawer, Contacts[ContactIndex].WorldPosition, bHighlight ? PointColor : TrailColor,
+						bHighlight ? HighlightThicknessCm : TrailThicknessCm, Params);
+				});
 		}
 	}
 }

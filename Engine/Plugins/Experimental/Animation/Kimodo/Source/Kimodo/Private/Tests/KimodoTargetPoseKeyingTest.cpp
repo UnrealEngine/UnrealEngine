@@ -50,6 +50,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FrameNumber.h"
 #include "Misc/ScopeExit.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModelPtr.h"
 #include "MVVM/ViewModels/ChannelModel.h"
@@ -86,6 +87,10 @@ namespace
 		TSet<int32> AuxiliaryIKBones;
 		bool bRetargeted = false;
 		FTransform ScrubbedActorTransform = FTransform::Identity;
+
+		// The control a simulated gizmo drag moved and its local transform when the drag ended.
+		FName DraggedControlName;
+		FTransform DraggedControlLocalTransform = FTransform::Identity;
 
 		bool bRestoreStamping = false;
 		bool bRestoreLiveUpdate = true;
@@ -252,6 +257,10 @@ namespace
 			if (State->TestSequence.IsValid())
 			{
 				State->TestSequence->Close();
+				if (GEditor)
+				{
+					GEditor->ResetTransaction(FText::FromString(TEXT("Kimodo keying test teardown")));
+				}
 			}
 		}
 
@@ -3427,7 +3436,14 @@ namespace
 				State.bAborted = true;
 				return;
 			}
-			Generator->GetAnimDescriptionChannel().SetDefault(TEXT("Walk forward"));
+			FMovieSceneStringChannel* DescriptionKeys = Generator->GetAnimDescriptionKeys();
+			if (!DescriptionKeys)
+			{
+				State.Test->AddError(TEXT("Disabled channel keying requires anim description keys"));
+				State.bAborted = true;
+				return;
+			}
+			DescriptionKeys->SetDefault(TEXT("Walk forward"));
 			if (bEditing)
 			{
 				FText Error;
@@ -3543,7 +3559,8 @@ namespace
 							State.bAborted = true;
 							return;
 						}
-						const FString* Prompt = Generator->GetAnimDescriptionChannel().Evaluate(State.Tick(FrameIndex));
+						const FMovieSceneStringChannel* DescriptionKeys = Generator->GetAnimDescriptionKeys();
+						const FString* Prompt = DescriptionKeys ? DescriptionKeys->Evaluate(State.Tick(FrameIndex)) : nullptr;
 						State.Test->TestNotNull(TEXT("Disabled description key evaluates"), Prompt);
 						if (!Prompt)
 						{
@@ -3634,7 +3651,14 @@ namespace
 			Sequencer->SetLocalTimeDirectly(SubframeTime);
 			State.Test->TestTrue(TEXT("The outliner keys the containing section at a subframe near its end"),
 				FAnimGenOfflineTargetPoseKeyingDriver::AddChannelKeyThroughOutliner(*Sequencer, *Section, "AnimDescriptionChannel"));
-			const TArrayView<const FFrameNumber> KeyTimes = Generator->GetAnimDescriptionChannel().GetData().GetTimes();
+			const FMovieSceneStringChannel* DescriptionKeys = Generator->GetAnimDescriptionKeys();
+			if (!DescriptionKeys)
+			{
+				State.Test->AddError(TEXT("Subframe keying requires anim description keys"));
+				State.bAborted = true;
+				return;
+			}
+			const TArrayView<const FFrameNumber> KeyTimes = DescriptionKeys->GetData().GetTimes();
 			State.Test->TestTrue(TEXT("Subframe outliner keying floors the generic channel tick"), KeyTimes.Contains(FinalTick));
 			State.Test->TestTrue(TEXT("Subframe outliner keying preserves precise playhead time"), Sequencer->GetLocalTime().Time == SubframeTime);
 		});
@@ -3780,6 +3804,222 @@ namespace
 			});
 	}
 
+	// The authoring rig of the scenario's binding and its first animatable transform control, the one EditControlRigControl moves.
+	UControlRig* FindDraggableControl(ISequencer& Sequencer, const FGuid& Binding, FName& OutControlName)
+	{
+		OutControlName = NAME_None;
+		TArray<UMovieSceneControlRigParameterTrack*> ControlRigTracks;
+		FAnimGenOfflineEditorHelpers::FindControlRigTracksForBinding(Sequencer, Binding, ControlRigTracks);
+		for (const UMovieSceneControlRigParameterTrack* ControlRigTrack : ControlRigTracks)
+		{
+			if (ControlRigTrack == nullptr || !FAnimGenOfflineControlRigAuthoring::IsPoseTrack(ControlRigTrack))
+			{
+				continue;
+			}
+			UControlRig* ControlRig = ControlRigTrack->GetControlRig();
+			if (ControlRig == nullptr)
+			{
+				continue;
+			}
+			URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+			if (Hierarchy == nullptr)
+			{
+				continue;
+			}
+			TArray<FRigControlElement*> Controls;
+			ControlRig->GetControlsInOrder(Controls);
+			for (FRigControlElement* Control : Controls)
+			{
+				if (Control == nullptr || !Hierarchy->IsAnimatable(Control))
+				{
+					continue;
+				}
+				const FControlSettingsTopology& ControlSettings = Hierarchy->GetControlSettingsTopology(Control);
+				if (ControlSettings.AnimationType == ERigControlAnimationType::AnimationControl &&
+					(ControlSettings.ControlType == ERigControlType::EulerTransform ||
+					 ControlSettings.ControlType == ERigControlType::Transform ||
+					 ControlSettings.ControlType == ERigControlType::TransformNoScale))
+				{
+					OutControlName = Control->GetFName();
+					return ControlRig;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// The pose at the frame is captured and no capture is pending, checked before the generator edit mode ticks again.
+	void ExpectFinalPoseCapturedWithoutTick(FKeyingScenarioState& State, int32 FrameIndex, const TCHAR* Context)
+	{
+		const UAnimGenOfflineGeneratorSection* Section = State.Section.Get();
+		if (Section == nullptr)
+		{
+			State.Test->AddError(TEXT("The generator section went away during the drag."));
+			State.bAborted = true;
+			return;
+		}
+		State.Test->TestNotNull(FString::Printf(TEXT("%s, the drag frame has a captured pose"), Context), FindCapturedPose(State, FrameIndex));
+		State.Test->TestTrue(FString::Printf(TEXT("%s, no target pose capture is pending"), Context),
+			Section->GetTargetPoseData().PendingRecaptureTicks.IsEmpty());
+	}
+
+	/**
+	 * Simulates one gizmo drag at a grid frame: a single transaction stays open while the control moves a centimeter
+	 * per drag frame, and the generator edit mode ticks after every move as the editor does between mouse moves.
+	 * Logs the average and worst cost of the control edit and of the tick, which is the per frame overhead of posing.
+	 * A last move without a tick ends the drag, then verifies the transaction captured that final pose before any tick.
+	 * @param State The scenario, which records the dragged control and its final local transform.
+	 * @param FrameIndex The model frame the playhead sits on during the drag.
+	 * @param NumDragFrames How many mouse moves the drag makes.
+	 */
+	void DragTargetPoseControl(FKeyingScenarioState& State, int32 FrameIndex, int32 NumDragFrames)
+	{
+		TSharedPtr<ISequencer> Sequencer;
+		UAnimGenOfflineGeneratorSection* Section = nullptr;
+		if (!ResolveScenario(State, Sequencer, Section))
+		{
+			return;
+		}
+
+		SelectTargetChannels(State, { GetTargetPoseChannelName() });
+		FAnimGenOfflineTargetPoseKeyingDriver::SetPlayhead(*Sequencer, State.Tick(FrameIndex));
+		if (FAnimGenOfflineControlRigAuthoring::FindTrack(*Sequencer, State.Binding))
+		{
+			FAnimGenOfflineControlRigAuthoring::SetEditing(*Sequencer, State.Binding, true);
+		}
+		FName ControlName;
+		UControlRig* ControlRig = FindDraggableControl(*Sequencer, State.Binding, ControlName);
+		if (ControlRig == nullptr)
+		{
+			State.Test->AddError(TEXT("The authoring rig has no animatable transform control to drag."));
+			State.bAborted = true;
+			return;
+		}
+
+		double TotalEditSeconds = 0.0;
+		double TotalTickSeconds = 0.0;
+		double WorstEditSeconds = 0.0;
+		double WorstTickSeconds = 0.0;
+		FTransform LocalTransform = ControlRig->GetControlLocalTransform(ControlName);
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Kimodo_DragTargetPoseControlBenchmark);
+			const FScopedTransaction DragTransaction(NSLOCTEXT("KimodoTargetPoseKeyingTest", "DragControl", "Drag Control"));
+			for (int32 DragFrame = 0; DragFrame < NumDragFrames; ++DragFrame)
+			{
+				LocalTransform.AddToTranslation(FVector(0.0, 0.0, 1.0));
+				const double EditStartSeconds = FPlatformTime::Seconds();
+				ControlRig->SetControlLocalTransform(ControlName, LocalTransform, /*bNotify*/ true,
+					FRigControlModifiedContext(EControlRigSetKey::DoNotCare), /*bSetupUndo*/ true);
+				ControlRig->Evaluate_AnyThread();
+				const double TickStartSeconds = FPlatformTime::Seconds();
+				if (!FAnimGenOfflineTargetPoseKeyingDriver::TickGeneratorEditMode())
+				{
+					State.Test->AddError(TEXT("The AnimGenOffline generator edit mode is not active."));
+					State.bAborted = true;
+					return;
+				}
+				const double TickEndSeconds = FPlatformTime::Seconds();
+				TotalEditSeconds += TickStartSeconds - EditStartSeconds;
+				TotalTickSeconds += TickEndSeconds - TickStartSeconds;
+				WorstEditSeconds = FMath::Max(WorstEditSeconds, TickStartSeconds - EditStartSeconds);
+				WorstTickSeconds = FMath::Max(WorstTickSeconds, TickEndSeconds - TickStartSeconds);
+			}
+
+			// The mouse releases right after a last move that no tick sees, so only the transaction finalize can capture it.
+			LocalTransform.AddToTranslation(FVector(0.0, 0.0, 1.0));
+			ControlRig->SetControlLocalTransform(ControlName, LocalTransform, /*bNotify*/ true,
+				FRigControlModifiedContext(EControlRigSetKey::DoNotCare), /*bSetupUndo*/ true);
+			ControlRig->Evaluate_AnyThread();
+		}
+		State.DraggedControlName = ControlName;
+		State.DraggedControlLocalTransform = LocalTransform;
+
+		// Closing the drag transaction captures its final pose inside it, before the edit mode ticks again.
+		ExpectFinalPoseCapturedWithoutTick(State, FrameIndex, TEXT("When the drag ends"));
+
+		const int32 NumControls = ControlRig->GetHierarchy() ? ControlRig->GetHierarchy()->Num(ERigElementType::Control) : 0;
+		State.Test->AddInfo(FString::Printf(
+			TEXT("Drag benchmark: rig %s with %d controls, %d drag frames. Control edit mean %.3f ms worst %.3f ms, edit mode tick mean %.3f ms worst %.3f ms, total per drag frame %.3f ms."),
+			*ControlRig->GetClass()->GetName(), NumControls, NumDragFrames,
+			TotalEditSeconds * 1000.0 / NumDragFrames, WorstEditSeconds * 1000.0,
+			TotalTickSeconds * 1000.0 / NumDragFrames, WorstTickSeconds * 1000.0,
+			(TotalEditSeconds + TotalTickSeconds) * 1000.0 / NumDragFrames));
+	}
+
+	// After a drag, the dragged control evaluates at the drag frame to the value the drag ended with.
+	void ExpectDraggedControlKeyed(FKeyingScenarioState& State, int32 FrameIndex)
+	{
+		TSharedPtr<ISequencer> Sequencer;
+		UAnimGenOfflineGeneratorSection* Section = nullptr;
+		if (!ResolveScenario(State, Sequencer, Section))
+		{
+			return;
+		}
+		FAnimGenOfflineTargetPoseKeyingDriver::SetPlayhead(*Sequencer, State.Tick(FrameIndex));
+		FName ControlName;
+		UControlRig* ControlRig = FindDraggableControl(*Sequencer, State.Binding, ControlName);
+		if (ControlRig == nullptr || ControlName != State.DraggedControlName)
+		{
+			State.Test->AddError(TEXT("The dragged control is no longer on the authoring rig."));
+			State.bAborted = true;
+			return;
+		}
+		const FTransform Evaluated = ControlRig->GetControlLocalTransform(ControlName);
+		State.Test->TestTrue(FString::Printf(TEXT("The drag frame keys the final control location (%s, expected %s)"),
+				*Evaluated.GetTranslation().ToString(), *State.DraggedControlLocalTransform.GetTranslation().ToString()),
+			Evaluated.GetTranslation().Equals(State.DraggedControlLocalTransform.GetTranslation(), 0.01));
+	}
+
+	/**
+	 * ControlDragCapturesFinalPose. With stamping on and target poses at frames 30 and 90, drags a rig control at frame 60
+	 * for 60 ticked mouse moves plus a last unticked one inside one transaction and logs the per frame cost. When the
+	 * transaction closes, the pose at 60 is captured with nothing pending before any further tick. Afterwards frames 30, 60 and 90 hold target and rig keys, the
+	 * rig key at 60 holds the final drag value, the pose captured at 60 matches the character Sequencer displays there, one
+	 * undo removes the frame 60 target and rig keys again, and redo restores them with the captured pose and nothing pending.
+	 */
+	void BuildControlDragCapturesFinalPose(TArray<FKeyingStep>& Steps)
+	{
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				AddTargetPoseKey(State, 30);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				AddTargetPoseKey(State, 90);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				DragTargetPoseControl(State, 60, 60);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				ExpectTargetPoseKeys(State, TEXT("After the drag"), State.Ticks({30, 60, 90}));
+				ExpectControlRigKeys(State, TEXT("After the drag"), State.Ticks({30, 60, 90}));
+				ExpectDraggedControlKeyed(State, 60);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				CaptureScrubbedPose(State, 60);
+				ExpectCapturedPoseMatchesScrubbedPose(State, 60);
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				State.Test->TestTrue(TEXT("The drag undoes"), FAnimGenOfflineTargetPoseKeyingDriver::Undo());
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				ExpectTargetPoseKeys(State, TEXT("After undoing the drag"), State.Ticks({30, 90}));
+				ExpectControlRigKeys(State, TEXT("After undoing the drag"), State.Ticks({30, 90}));
+			});
+		Steps.Add([](FKeyingScenarioState& State)
+			{
+				State.Test->TestTrue(TEXT("The drag redoes"), GEditor != nullptr && GEditor->RedoTransaction());
+				ExpectTargetPoseKeys(State, TEXT("After redoing the drag"), State.Ticks({30, 60, 90}));
+				ExpectControlRigKeys(State, TEXT("After redoing the drag"), State.Ticks({30, 60, 90}));
+				ExpectFinalPoseCapturedWithoutTick(State, 60, TEXT("After redoing the drag"));
+			});
+	}
+
 	// bRetargeted uses Manny instead of Kimodo, and bSetupLayeredControlRig controls authoring rig creation.
 	// bFollowSpline attaches the character to a spline with a transform track, so Sequencer moves the actor.
 	struct FKeyingScenario
@@ -3847,17 +4087,18 @@ namespace
 		{ TEXT("StampingAfterMovingControlRigKeys"), true, &BuildStampingAfterMovingControlRigKeys },
 		{ TEXT("StampingOnControlEdit"), true, &BuildStampingOnControlEdit },
 		{ TEXT("StampingOnControlEditAtExistingKey"), true, &BuildStampingOnControlEditAtExistingKey },
+		{ TEXT("ControlDragCapturesFinalPose"), true, &BuildControlDragCapturesFinalPose },
+		{ TEXT("RetargetedMannyControlDragCapturesFinalPose"), true, &BuildControlDragCapturesFinalPose, /*bRetargeted*/ true },
 	};
 
 	// The scenarios key frames up to 120 and the section end, which a default five second section at 30 fps covers.
 	constexpr int32 MinScenarioGridFrames = 121;
 }
 
-// 1. Create a fresh isolated Kimodo sequence with no target or rig keys and configure the case's channel and stamping choices.
-// 2. Run the selected Build... scenario described above, advancing an editor tick and reconciling the generator between steps.
-// 3. RetargetedManny variants use the Manny mesh and rig. MovePreservesOtherCapturedPosesWithoutRig omits the rig. Spline variants follow a spline.
-// 4. Verify each scenario's target times, captured poses, rig channels, or visible transforms and close the sequence.
-// 5. Restore temporary stamping and live update settings when the fixture is released.
+// 1. Set the case's Target Pose Stamping, turn Live Updates off, open a fresh test sequence and add a Kimodo character with its authoring rig, then verify a target frame grid of at least 121 frames. Cases can use the Manny mesh and rig, skip the layered rig, or follow a spline with a transform track.
+// 2. After two editor frames, run the steps of the selected Build scenario one per frame, ticking the generator edit mode between steps so its reconcile runs as in the editor.
+// 3. Verify the scenario's target key times, captured poses, rig channels, visible transforms or undo results. A step that cannot continue aborts the rest.
+// 4. Cleanup: restore stamping, Live Updates and view mode posing, close the sequence, reset the undo history and wait two more frames for editor teardown.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoTargetPoseKeyingTest, "Animation.AnimGenOffline.Kimodo.Sequencer.TargetPoseKeying",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -3950,8 +4191,12 @@ bool FKimodoTargetPoseKeyingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// Verify unused, unticked, aborted, and completed fixtures restore stamping, live update, and view mode posing.
-// Exercise both initial preferences and preserve settings changed after completion through later destruction.
+// 1. Record the stamping, Live Updates and view mode posing settings and restore them on scope exit.
+// 2. For each initial stamping and posing preference, verify an unused fixture changes nothing.
+// 3. Verify a fixture that overrides stamping and posing and is destroyed with a latent command that never ran restores all three settings.
+// 4. Verify an aborted command and an empty completed command, the latter after repeated posing overrides, restore all three settings when Update finishes.
+// 5. Change all three settings after completion and verify the later fixture destruction keeps those changes.
+// 6. Cleanup: the scope exit restores the recorded settings.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoKeyingSettingsLifetimeTest, "Animation.AnimGenOffline.Kimodo.Sequencer.SettingsLifetimeRestoresEditorSettings",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

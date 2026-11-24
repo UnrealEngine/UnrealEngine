@@ -150,6 +150,11 @@ bool UAnimGenOfflineAnimTrajectoryBatchImporter::CreateCharacter(ISequencer& Seq
 	return true;
 }
 
+void UAnimGenOfflineAnimTrajectoryBatchImporter::SetAnimSequences(TConstArrayView<TSoftObjectPtr<UAnimSequence>> InAnimSequences)
+{
+	AnimSequences = InAnimSequences;
+}
+
 int32 UAnimGenOfflineAnimTrajectoryBatchImporter::GetNumAnimSequences() const
 {
 	return AnimSequences.Num();

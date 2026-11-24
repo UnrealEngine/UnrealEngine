@@ -5,6 +5,7 @@
 #include "Tests/AnimGenOfflineRegressionFixtures.h"
 #include "AnimGenOfflineMovementSource.h"
 #include "AnimGenOfflineEditorHelpers.h"
+#include "AnimGenOfflineHelpers.h"
 #include "AnimGenOfflineSplineActor.h"
 #include "AnimGenOfflineStraightTrajectoryGenerator.h"
 #include "Components/SceneComponent.h"
@@ -12,6 +13,10 @@
 #include "AnimGenOfflineEditorSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Editor.h"
+#include "Editor/Transactor.h"
+#include "GameFramework/Actor.h"
+#include "AnimGenOfflineEdMode.h"
+#include "EditorModeManager.h"
 #include "AnimGenOfflineGenerationManager.h"
 #include "AnimGenOfflineAnimationCacheManager.h"
 #include "AnimGenOfflineGeneratorSection.h"
@@ -21,8 +26,10 @@
 #include "Tests/AnimGenOfflineTestFixtures.h"
 #include "AnimGenOfflineWorkerProcess.h"
 #include "Animation/AnimSequence.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneDoubleChannel.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Curves/CurveFloat.h"
 #include "ControlRig.h"
 #include "AnimGenOfflineControlRigAuthoring.h"
 #include "AnimGenOfflineGeneratorTrack.h"
@@ -52,8 +59,10 @@
 #include "LevelSequenceEditorBlueprintLibrary.h"
 #include "Misc/AutomationTest.h"
 #include "MovieScene.h"
+#include "MovieSceneSection.h"
 #include "MovieSceneTrack.h"
 #include "Retargeter/IKRetargeter.h"
+#include "Rigs/FKControlRig.h"
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
 #include "Rigs/RigHierarchyElements.h"
@@ -111,15 +120,20 @@ namespace UE::AnimGenOffline::Tests
 				}
 				Sequence->Close();
 			}
+			if (GEditor)
+			{
+				GEditor->ResetTransaction(FText::FromString(TEXT("Generation regression test teardown")));
+			}
 			FAnimGenOfflineRegistry& Registry = FModuleManager::GetModuleChecked<FAnimGenOfflineModule>("AnimGenOffline").GetRegistry();
 			if (Editor)
 			{
 				Registry.RemovePoseGeneratorEditorInstance(Editor->GetPoseGenerator());
 			}
 			Registry.UnregisterPoseGenerator(UAnimGenOfflineRegressionGenerator::StaticClass());
-			if (bSuppressed)
+			FAnimGenOfflineGenerationManager* ModuleManager = FAnimGenOfflineModule::GetGenerationManager();
+			if (bSuppressed && ModuleManager)
 			{
-				FAnimGenOfflineModule::GetGenerationManager()->PopAutoGenerateSuppression();
+				ModuleManager->PopAutoGenerateSuppression();
 			}
 			if (bLiveUpdateOverridden)
 			{
@@ -129,7 +143,12 @@ namespace UE::AnimGenOffline::Tests
 
 		bool Initialize(FAutomationTestBase& Test, bool bCreateRig = false, bool bCreateSpline = false)
 		{
-			FAnimGenOfflineModule::GetGenerationManager()->PushAutoGenerateSuppression();
+			FAnimGenOfflineGenerationManager* ModuleManager = FAnimGenOfflineModule::GetGenerationManager();
+			if (!Test.TestNotNull(TEXT("The generation manager exists"), ModuleManager) || !ModuleManager)
+			{
+				return false;
+			}
+			ModuleManager->PushAutoGenerateSuppression();
 			bSuppressed = true;
 			UAnimGenOfflineEditorUserState* UserState = GetMutableDefault<UAnimGenOfflineEditorUserState>();
 			bPreviousLiveUpdate = UserState->IsLiveUpdateEnabled();
@@ -180,6 +199,52 @@ namespace UE::AnimGenOffline::Tests
 			return true;
 		}
 	};
+
+	// Undoes the last generation of Section and checks that undo brings back the section without animation and outdated.
+	static bool TestGenerationUndoRestoresState(FAutomationTestBase& Test, UAnimGenOfflineGeneratorSection& Section, const FString& Context)
+	{
+		FAnimGenOfflineAnimationCacheManager* CacheManager = FAnimGenOfflineModule::GetAnimationCacheManager();
+		if (GEditor == nullptr || GEditor->Trans == nullptr || CacheManager == nullptr)
+		{
+			Test.AddError(FString::Printf(TEXT("%s: the editor transaction buffer and the animation cache manager are required."), *Context));
+			return false;
+		}
+		if (!Test.TestEqual(FString::Printf(TEXT("%s: the last transaction is the generation"), *Context),
+			GEditor->Trans->GetUndoContext(false).Title.ToString(), FString(TEXT("Generate Animation"))))
+		{
+			return false;
+		}
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the generation can be undone"), *Context), GEditor->UndoTransaction()))
+		{
+			return false;
+		}
+		CacheManager->Tick();
+		Test.TestFalse(FString::Printf(TEXT("%s: the cache restore after undo has run"), *Context), CacheManager->IsRestorePending(&Section));
+		Test.TestFalse(FString::Printf(TEXT("%s: undo removes the generated frame data"), *Context), Section.GetFrameData().IsValid());
+		Test.TestTrue(FString::Printf(TEXT("%s: undo restores the outdated state the section had before the generation"), *Context),
+			Section.GetNeedsRegenerate());
+		return true;
+	}
+
+	// Redoes the undone generation of Section and checks that redo brings back the generated animation up to date.
+	static void TestGenerationRedoRestoresState(FAutomationTestBase& Test, UAnimGenOfflineGeneratorSection& Section, const FString& Context)
+	{
+		FAnimGenOfflineAnimationCacheManager* CacheManager = FAnimGenOfflineModule::GetAnimationCacheManager();
+		if (GEditor == nullptr || CacheManager == nullptr)
+		{
+			Test.AddError(FString::Printf(TEXT("%s: the editor and the animation cache manager are required."), *Context));
+			return;
+		}
+		if (!Test.TestTrue(FString::Printf(TEXT("%s: the generation can be redone"), *Context), GEditor->RedoTransaction()))
+		{
+			return;
+		}
+		CacheManager->Tick();
+		Test.TestFalse(FString::Printf(TEXT("%s: the cache restore after redo has run"), *Context), CacheManager->IsRestorePending(&Section));
+		Test.TestTrue(FString::Printf(TEXT("%s: redo restores the generated frame data"), *Context), Section.GetFrameData().IsValid());
+		Test.TestFalse(FString::Printf(TEXT("%s: redo restores the up to date state of the generation"), *Context),
+			Section.GetNeedsRegenerate());
+	}
 
 	// Overrides one entry of the live localization table and restores it on destruction, so a test can
 	// observe what the editor does with a translated display string.
@@ -335,29 +400,22 @@ bool FAnimGenOfflineCategoryGroupLocalizationRegression340877Test::RunTest(const
 	return true;
 }
 
-// 1. Create an isolated character and deterministic worker, with authored rig keys or prior animation where the case requires them.
-// 2. Submit generation and apply the selected action while queued or after worker completion, before manager finalization.
-// 3. CancelAfterDone, ClearAfterDone, and CancelAllAfterDone discard completed output and leave the manager idle.
-//    StaleInput, DeletedSection, and ClosedSequencer invalidate the request and likewise prevent finalization.
-// 4. CancelAfterWorkerError cancels an errored request, retains its diagnostic, and verifies no result finalizes.
-//    SupersededRequest replaces a completed request and verifies only the replacement finalizes.
-// 5. FailedBake invalidates the retargeter after inference and verifies one failed finalize attempt leaves the section outdated.
-//    FailedBakePreservesPrevious additionally verifies the previously published variation and pose remain intact.
-// 6. Success verifies published frame data. PersistentControlRig verifies explicit completion returns to viewing without changing rig channels
-//    or handles. QueuedModeChange verifies a newer authored editing choice survives completion.
-// 7. BatchCoalesced replaces a queued batch request and verifies explicit viewing behavior and authored channels survive coalescing.
-//    BatchCoalescedModeChange additionally verifies a later editing choice wins over the queued request.
-// 8. GenerationUndoRedo undoes publication to empty frame and cache state, then redoes compressed output without another inference request.
-//    VariationsAndUndo switches between two distinct variations, collects retired caches, and rebuilds undo/redo caches without inference.
-// 9. AsyncRetarget publishes 150 frames through background retargeting, repeats the request, and verifies fresh compressed output,
-//    refreshed entities, and reclamation of retired data.
-// 10. Export verifies the compressed animation retains sampled root motion from the middle of the clip.
+// 1. Create an isolated character with the deterministic regression generator and worker, with a managed rig keyed at frame 800 for BatchCoalesced, BatchCoalescedModeChange, PersistentControlRig, QueuedModeChange, CancelAfterDone, StaleInput and FailedBake.
+// 2. Request generation, or for BatchCoalesced and BatchCoalescedModeChange a batch that a single request replaces, and wait for the worker to finish. QueuedModeChange and BatchCoalescedModeChange leave and enter rig editing again while the request is queued.
+// 3. CancelAfterDone, ClearAfterDone, CancelAllAfterDone, StaleInput and DeletedSection discard the done result, and expect no finalize and an empty section. ClosedSequencer closes Sequencer and expects no finalize and an idle manager.
+// 4. CancelAfterWorkerError cancels after a worker error and expects no finalize and no frame data. SupersededRequest requests twice after completion and expects only the replacement to finalize.
+// 5. FailedBake and FailedBakePreservesPrevious give the section an invalid retargeter after the worker finishes and expect one failed finalize. FailedBake expects an empty section that stays outdated, FailedBakePreservesPrevious expects the earlier variation and its motion to remain.
+// 6. Success and every other case that commits its result, apart from AsyncRetarget, expect three published frames, the first output sample and an up to date section. With a managed rig every case expects unchanged rig channels, defaults and key handles, and only PersistentControlRig and BatchCoalesced end in view mode.
+// 7. GenerationUndoRedo undoes to empty frame data and no cache, then redoes to compressed output without inference. UndoRestoresOutdatedState undoes and redoes with edit tracking suppressed and again with it active, expecting undo to restore the empty outdated section and redo the up to date animation.
+// 8. VariationsAndUndo commits two variations, switches to the second, collects the retired animation, and expects undo and redo to restore the variation and rebuild the cache without inference.
+// 9. AsyncRetarget publishes 150 frames through background retargeting onto another mesh, repeats with 151 frames, and expects a new compressed animation and the release of the old one.
+// 10. Export checks the batch export skip reasons, exports under /Temp and expects the middle frame root motion. The fixture shuts down the worker, closes the sequence, resets the undo history, unregisters the generator and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FAnimGenOfflineGenerationLifecycleTest, "Animation.AnimGenOffline.Core.Generation.Lifecycle",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 void FAnimGenOfflineGenerationLifecycleTest::GetTests(TArray<FString>& Names, TArray<FString>& Commands) const
 {
-	Names = {TEXT("BatchCoalesced"), TEXT("BatchCoalescedModeChange"), TEXT("Success"), TEXT("PersistentControlRig"), TEXT("QueuedModeChange"), TEXT("GenerationUndoRedo"), TEXT("AsyncRetarget"), TEXT("CancelAfterWorkerError"), TEXT("CancelAfterDone"), TEXT("ClearAfterDone"),
+	Names = {TEXT("BatchCoalesced"), TEXT("BatchCoalescedModeChange"), TEXT("Success"), TEXT("PersistentControlRig"), TEXT("QueuedModeChange"), TEXT("GenerationUndoRedo"), TEXT("UndoRestoresOutdatedState"), TEXT("AsyncRetarget"), TEXT("CancelAfterWorkerError"), TEXT("CancelAfterDone"), TEXT("ClearAfterDone"),
 		TEXT("CancelAllAfterDone"), TEXT("StaleInput"), TEXT("DeletedSection"), TEXT("ClosedSequencer"),
 		TEXT("SupersededRequest"), TEXT("VariationsAndUndo"), TEXT("Export"), TEXT("FailedBake"), TEXT("FailedBakePreservesPrevious")};
 	Commands = Names;
@@ -378,9 +436,9 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 	}
 	if (Parameters.StartsWith(TEXT("FailedBake")))
 	{
+		// Only the specific reason is expected, so a second generic error for the same failure fails the test.
 		AddExpectedError(TEXT("does not accept 'SKM_Manny' on its source side."),
 			EAutomationExpectedErrorFlags::Contains, 1);
-		AddExpectedError(TEXT("failed while finalizing or baking"), EAutomationExpectedErrorFlags::Contains, 1);
 	}
 	const TSharedRef<FGenerationRegressionState> State = MakeShared<FGenerationRegressionState>();
 	if (!State->Initialize(*this, Parameters.StartsWith(TEXT("BatchCoalesced")) || Parameters == TEXT("PersistentControlRig") || Parameters == TEXT("QueuedModeChange") || Parameters == TEXT("CancelAfterDone") || Parameters == TEXT("StaleInput") || Parameters == TEXT("FailedBake")))
@@ -399,6 +457,27 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 			if (!Section || !Sequencer)
 			{
 				AddError(TEXT("Generation fixture lost its sequence."));
+				return true;
+			}
+			if (State->Phase == 4 || State->Phase == 5)
+			{
+				// The editor arms nothing for a few frames after a suppression scope, which a cache restore opens too, so wait those out first.
+				const FAnimGenOfflineGenerationManager* ModuleManager = FAnimGenOfflineModule::GetGenerationManager();
+				if (ModuleManager != nullptr && ModuleManager->IsAutoGenerateSuppressed())
+				{
+					return false;
+				}
+				if (!TestTrue(TEXT("The editor mode that tracks edits is active"),
+					GLevelEditorModeTools().IsModeActive(FAnimGenOfflineGeneratorEdMode::EM_AnimGenOfflineGenerator)))
+				{
+					return true;
+				}
+				if (State->Phase == 4)
+				{
+					State->Phase = 5;
+					return !TestGenerationUndoRestoresState(*this, *Section, TEXT("With edit tracking"));
+				}
+				TestGenerationRedoRestoresState(*this, *Section, TEXT("With edit tracking"));
 				return true;
 			}
 			if (State->Phase == 3)
@@ -545,7 +624,11 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 				}
 				else
 				{
-					State->Manager.RequestRegenerate(Section, Sequencer, bPreservePrevious || Parameters == TEXT("GenerationUndoRedo") || Parameters == TEXT("PersistentControlRig") || Parameters == TEXT("QueuedModeChange"));
+					if (Parameters == TEXT("UndoRestoresOutdatedState"))
+					{
+						TestTrue(TEXT("A new section starts outdated"), Section->GetNeedsRegenerate());
+					}
+					State->Manager.RequestRegenerate(Section, Sequencer, bPreservePrevious || Parameters == TEXT("GenerationUndoRedo") || Parameters == TEXT("UndoRestoresOutdatedState") || Parameters == TEXT("PersistentControlRig") || Parameters == TEXT("QueuedModeChange"));
 				}
 				if (Parameters == TEXT("QueuedModeChange") || Parameters == TEXT("BatchCoalescedModeChange"))
 				{
@@ -708,6 +791,24 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("Frame count"), Section->GetFrameData().GetNumFrames(), 3);
 			TestEqual(TEXT("First output sample reached the section"), Section->GetFrameData().GetTransformForBone(0, 0).GetLocation().X, 1.0);
 			TestFalse(TEXT("Successful generation clears outdated state"), Section->GetNeedsRegenerate());
+			if (Parameters == TEXT("UndoRestoresOutdatedState"))
+			{
+				// The fixture suppresses the edit tracking of the editor, as the frames right after a generation do.
+				// The second round pops that suppression so the undo listeners of the editor run as for a user.
+				Sequencer->SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
+				if (TestGenerationUndoRestoresState(*this, *Section, TEXT("With suppressed edit tracking")))
+				{
+					TestGenerationRedoRestoresState(*this, *Section, TEXT("With suppressed edit tracking"));
+				}
+				FAnimGenOfflineGenerationManager* ModuleManager = FAnimGenOfflineModule::GetGenerationManager();
+				if (State->bSuppressed && ModuleManager != nullptr)
+				{
+					ModuleManager->PopAutoGenerateSuppression();
+					State->bSuppressed = false;
+				}
+				State->Phase = 4;
+				return false;
+			}
 			if (Parameters == TEXT("VariationsAndUndo"))
 			{
 				TestEqual(TEXT("Both variations committed"), Section->GetNumGeneratedVariations(), 2);
@@ -782,7 +883,15 @@ bool FAnimGenOfflineGenerationLifecycleTest::RunTest(const FString& Parameters)
 			if (Parameters == TEXT("Export"))
 			{
 				const FString ExportPath = TEXT("/Temp/AnimGenOfflineTests/RegressionExport.RegressionExport");
+				TestTrue(TEXT("A generated section without an output asset is skipped for that reason"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::NoOutputAsset);
 				Section->SetExportOutputAssetPath(FSoftObjectPath(ExportPath));
+				TestTrue(TEXT("A section with an output asset is batch exported"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::None);
+				Section->SetIncludeInBatchExport(false);
+				TestTrue(TEXT("An excluded section is skipped as excluded"),
+					FAnimGenOfflineEditorHelpers::GetBatchExportSkipReason(*Section) == EAnimGenOfflineBatchExportSkipReason::ExcludedFromBatchExport);
+				Section->SetIncludeInBatchExport(true);
 				Section->SetStartAtOrigin(false);
 				if (TestTrue(TEXT("Animation export succeeds"), FAnimGenOfflineEditorHelpers::ExportAnimationSequence(*Section)))
 				{
@@ -929,6 +1038,90 @@ bool FAnimGenOfflineWorkerProtocolTest::RunTest(const FString& Parameters)
 			Worker->Acknowledge();
 			Worker->Shutdown();
 			return true;
+		}));
+	return true;
+}
+
+// 1. Start the deterministic worker in a private worker pool and wait for its successful result.
+// 2. Simulate a slow process exit and shut the worker down, then expect it exiting with no model, no shared memory and no status phase.
+// 3. Submit again and expect the request to join the exiting process, relaunch it and report initialization.
+// 4. After the second result simulate the slow exit again and expect polling alone to reap the process and leave the worker idle.
+// 5. Shut the worker down. The private pool goes with the latent command.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineWorkerSlowExitTest, "Animation.AnimGenOffline.Core.Worker.SlowExit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineWorkerSlowExitTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	FAnimGenOfflineWorkerLaunchConfig Config;
+	GetDefault<UAnimGenOfflineRegressionEditor>()->GetInferenceWorkerConfig(Config.WorkerScriptPath, Config.ExtraPythonPaths);
+	const TSharedRef<FAnimGenOfflineWorkerPool> WorkerPool = MakeShared<FAnimGenOfflineWorkerPool>();
+	FAnimGenOfflineWorkerProcess* Worker = WorkerPool->FindOrAddWorker(Config);
+	if (!Worker)
+	{
+		AddError(TEXT("Worker pool could not create the deterministic worker."));
+		return false;
+	}
+	FAnimGenOfflineInferenceInput Input;
+	Input.NumFramesToGenerate = 1;
+	Input.ModelFrameRate = 30;
+	Input.MovementSource = EAnimGenOfflineMovementSource::GeneratedAnimation;
+	Input.StringParams.Add(TEXT("test_mode"), TEXT("success"));
+	if (!TestTrue(TEXT("Worker starts"), Worker->Submit(Config, Input)))
+	{
+		return false;
+	}
+	const double StartTime = FPlatformTime::Seconds();
+	const TSharedRef<int32> Phase = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, WorkerPool, Worker, Config, Input, StartTime, Phase]()
+		{
+			Worker->Poll();
+			if (FPlatformTime::Seconds() - StartTime > 60.0)
+			{
+				AddError(TEXT("Worker slow exit test timed out."));
+				Worker->Shutdown();
+				return true;
+			}
+			if (Worker->GetStatus() == FAnimGenOfflineWorkerProcess::EStatus::Running)
+			{
+				return false;
+			}
+			if (*Phase == 2)
+			{
+				// The worker was only asked to exit, so nothing but this poll can have reaped it.
+				if (Worker->IsExitPendingForTest())
+				{
+					return false;
+				}
+				TestEqual(TEXT("A reaped worker stays idle"), Worker->GetStatus(), FAnimGenOfflineWorkerProcess::EStatus::Idle);
+				Worker->Shutdown();
+				return true;
+			}
+
+			FAnimGenOfflineInferenceOutput Output;
+			TestTrue(TEXT("Worker output is valid"), Worker->ReadOutput(Output));
+
+			// The finished result stays unacknowledged, so only released shared memory can make the status read idle.
+			Worker->SimulateSlowExitForTest();
+			Worker->Shutdown();
+			TestTrue(TEXT("The worker is left exiting"), Worker->IsExitPendingForTest());
+			TestTrue(TEXT("An exiting worker says that it is exiting"), Worker->IsExiting());
+			TestTrue(TEXT("An exiting worker holds no model"), Worker->GetModelState() == FAnimGenOfflineWorkerProcess::EModelState::NotLoaded);
+			TestEqual(TEXT("An exiting worker holds no shared memory"), Worker->GetStatus(), FAnimGenOfflineWorkerProcess::EStatus::Idle);
+			TestEqual(TEXT("An exiting worker reports no phase"), Worker->GetStatusCode(), 0);
+			if (*Phase == 0)
+			{
+				if (!TestTrue(TEXT("A request joins the exiting worker and relaunches"), Worker->Submit(Config, Input)))
+				{
+					return true;
+				}
+				TestFalse(TEXT("The joined worker is no longer exiting"), Worker->IsExitPendingForTest());
+				TestFalse(TEXT("The joined worker does not say that it is exiting"), Worker->IsExiting());
+				TestEqual(TEXT("The relaunched worker reports initialization"),
+					Worker->GetStatusCode(), FAnimGenOfflineWorkerProcess::InitializingStatusCode);
+			}
+			++(*Phase);
+			return false;
 		}));
 	return true;
 }
@@ -1757,8 +1950,9 @@ bool FAnimGenOfflineSequenceOpenRegenerationTest::RunTest(const FString& Paramet
 	return true;
 }
 
-// 1. Generate a trajectory for a character with authored placement and unlocked spline orientation.
-// 2. Verify the generated rail flags and reset relative transform, then undo and verify the original flags and placement.
+// 1. Create a character on a spline rail with authored placement, unlocked rail orientation and a yaw default of minus 90 degrees on its transform track.
+// 2. Generate a straight trajectory and expect the rail flags set, the relative transform reset and the yaw default moved to 0, as the spline points give the rotation.
+// 3. Undo and expect the original rail flags, placement and yaw default back. The fixture closes the sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineTrajectoryUndoTest, "Animation.AnimGenOffline.Core.Generation.TrajectoryUndoRestoresActorMotion",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1791,28 +1985,140 @@ bool FAnimGenOfflineTrajectoryUndoTest::RunTest(const FString& Parameters)
 			Rail->bUsePointRotation = false;
 			const FTransform OriginalTransform(FVector(25.0, 35.0, 45.0));
 			Actor->SetActorRelativeTransform(OriginalTransform);
-			UAnimGenOfflineStraightTrajectoryGenerator* TrajectoryGenerator = NewObject<UAnimGenOfflineStraightTrajectoryGenerator>(Section);
-			FDoubleProperty* TransitionPoint = FindFProperty<FDoubleProperty>(TrajectoryGenerator->GetClass(), TEXT("TransitionPoint"));
-			if (!TestNotNull(TEXT("Straight trajectory transition setting exists"), TransitionPoint))
+
+			// A rail that follows its tangent turns the character against it with the rotation defaults of its transform track.
+			// The channel is looked up again for every read, as undo can rebuild the channel proxy of the section.
+			UMovieScene* MovieScene = Section ? Section->GetMovieScene() : nullptr;
+			const UMovieScene3DTransformTrack* TransformTrack = MovieScene && Section
+				? FAnimGenOfflineHelpers::FindTrackForBinding<UMovieScene3DTransformTrack>(MovieScene, Section->GetBindingGuid()) : nullptr;
+			UMovieSceneSection* TransformSection = TransformTrack && !TransformTrack->GetAllSections().IsEmpty() ? TransformTrack->GetAllSections()[0] : nullptr;
+			const auto FindYawChannel = [TransformSection]() -> FMovieSceneDoubleChannel*
+				{
+					constexpr int32 YawChannelIndex = 5;
+					if (!TransformSection)
+					{
+						return nullptr;
+					}
+					const TArrayView<FMovieSceneDoubleChannel*> Channels = TransformSection->GetChannelProxy().GetChannels<FMovieSceneDoubleChannel>();
+					return Channels.IsValidIndex(YawChannelIndex) ? Channels[YawChannelIndex] : nullptr;
+				};
+			const auto GetYawDefault = [&FindYawChannel]()
+				{
+					const FMovieSceneDoubleChannel* YawChannel = FindYawChannel();
+					return YawChannel && YawChannel->GetDefault().IsSet() ? YawChannel->GetDefault().GetValue() : TNumericLimits<double>::Lowest();
+				};
+			FMovieSceneDoubleChannel* YawChannel = FindYawChannel();
+			if (!YawChannel)
 			{
+				AddError(TEXT("The character has no transform track with a yaw channel."));
 				return true;
 			}
-			TransitionPoint->SetPropertyValue_InContainer(TrajectoryGenerator, 0.0);
+			YawChannel->SetDefault(-90.0);
+
+			UAnimGenOfflineStraightTrajectoryGenerator* TrajectoryGenerator = NewObject<UAnimGenOfflineStraightTrajectoryGenerator>(Section);
 			Section->SetTrajectoryGenerator(TrajectoryGenerator, false);
 			FAnimGenOfflineEditorHelpers::GenerateTrajectoryWithNotification(*Sequencer, *Section);
 			TestTrue(TEXT("Trajectory generation sets rail flags"), Rail->bLockOrientationToRail && Rail->bUsePointRotation);
 			TestTrue(TEXT("Trajectory generation resets character transform"), RootComponent->GetRelativeTransform().Equals(FTransform::Identity));
+			TestEqual(TEXT("The spline points give the rotation, so the turn against the tangent leaves the transform track"), GetYawDefault(), 0.0);
 			if (TestTrue(TEXT("Trajectory generation is undoable"), FAnimGenOfflineTargetPoseKeyingDriver::Undo()))
 			{
 				TestFalse(TEXT("Undo restores orientation lock"), Rail->bLockOrientationToRail);
 				TestFalse(TEXT("Undo restores point rotation"), Rail->bUsePointRotation);
 				TestTrue(TEXT("Undo restores character relative transform"), RootComponent->GetRelativeTransform().Equals(OriginalTransform));
+				TestEqual(TEXT("Undo restores the turn on the transform track"), GetYawDefault(), -90.0);
 			}
 			return true;
 		}));
 	return true;
 }
 
+
+// 1. Create a character with the regression fixture, end the generation suppression of the fixture, wait until auto generation is no longer suppressed and expect the generator edit mode to tick.
+// 2. Transact a curve object inside a new FK Control Rig on the skeletal mesh component, as a post process Anim Blueprint makes while a read samples it, and expect the section to stay current.
+// 3. Transact a curve object directly inside the component and expect the section to be outdated.
+// 4. Mark the section current, transact a move of the component and expect the section to be outdated.
+// 5. Reset the undo history. The fixture closes the sequence, resets the undo history and restores Live Updates.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineEvaluationObjectTransactionTest, "Animation.AnimGenOffline.Core.Sequencer.EvaluationObjectsDoNotOutdate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAnimGenOfflineEvaluationObjectTransactionTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::AnimGenOffline;
+	using namespace Tests;
+	const TSharedRef<FGenerationRegressionState> State = MakeShared<FGenerationRegressionState>();
+	if (!State->Initialize(*this))
+	{
+		return false;
+	}
+	FAnimGenOfflineGenerationManager* SuppressingManager = FAnimGenOfflineModule::GetGenerationManager();
+	if (!TestNotNull(TEXT("The generation manager exists"), SuppressingManager) || !SuppressingManager)
+	{
+		return false;
+	}
+	SuppressingManager->PopAutoGenerateSuppression();
+	State->bSuppressed = false;
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+		{
+			UAnimGenOfflineGeneratorSection* Section = State->Creation.GeneratorSection.Get();
+			AActor* Actor = State->Creation.MainActor.Get();
+			if (!Section || !Actor || FPlatformTime::Seconds() - State->StartTime > 30.0)
+			{
+				AddError(TEXT("The evaluation object fixture expired or timed out."));
+				return true;
+			}
+			const FAnimGenOfflineGenerationManager* Manager = FAnimGenOfflineModule::GetGenerationManager();
+			if (!Manager || Manager->IsAutoGenerateSuppressed())
+			{
+				return false;
+			}
+			if (!TestTrue(TEXT("Generator mode ticks"), FAnimGenOfflineTargetPoseKeyingDriver::TickGeneratorEditMode()))
+			{
+				return true;
+			}
+			USkeletalMeshComponent* MeshComponent = Actor->FindComponentByClass<USkeletalMeshComponent>();
+			if (!TestNotNull(TEXT("The character has a skeletal mesh component"), MeshComponent) || !MeshComponent)
+			{
+				return true;
+			}
+			// A transaction only reports objects whose data changed, so every object gets a real change.
+			UFKControlRig* EvaluationRig = NewObject<UFKControlRig>(MeshComponent, NAME_None, RF_Transactional);
+			UCurveFloat* RigObject = EvaluationRig ? NewObject<UCurveFloat>(EvaluationRig, NAME_None, RF_Transactional) : nullptr;
+			UCurveFloat* ComponentObject = NewObject<UCurveFloat>(MeshComponent, NAME_None, RF_Transactional);
+			if (!RigObject || !ComponentObject)
+			{
+				AddError(TEXT("The objects inside the character could not be created."));
+				return true;
+			}
+			MeshComponent->SetFlags(RF_Transactional);
+			Section->SetNeedsRegenerate(false);
+			{
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Evaluation rig object test")));
+				RigObject->Modify();
+				RigObject->FloatCurve.AddKey(0.0f, 1.0f);
+			}
+			TestFalse(TEXT("An object inside a Control Rig of the character leaves the animation current"), Section->GetNeedsRegenerate());
+			{
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Component object test")));
+				ComponentObject->Modify();
+				ComponentObject->FloatCurve.AddKey(0.0f, 1.0f);
+			}
+			TestTrue(TEXT("Other data inside a component of the character, such as spline point data, outdates the animation"), Section->GetNeedsRegenerate());
+			Section->SetNeedsRegenerate(false);
+			{
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Character component test")));
+				MeshComponent->Modify();
+				MeshComponent->SetRelativeLocation(MeshComponent->GetRelativeLocation() + FVector(1.0, 0.0, 0.0));
+			}
+			TestTrue(TEXT("A change of a component of the character outdates the animation"), Section->GetNeedsRegenerate());
+			if (GEditor)
+			{
+				GEditor->ResetTransaction(FText::FromString(TEXT("Evaluation object test teardown")));
+			}
+			return true;
+		}));
+	return true;
+}
 
 namespace UE::AnimGenOffline::Tests
 {

@@ -9,6 +9,11 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "Containers/Map.h"
+#include "ControlRigEditorAsset.h"
+#include "ControlRigRuntimeAsset.h"
+#include "Editor.h"
+#include "Engine/SkeletalMesh.h"
 #include "HAL/FileManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
@@ -21,10 +26,12 @@
 #include "Misc/Change.h"
 #include "Misc/ITransaction.h"
 #include "Misc/ObjectThumbnail.h"
+#include "Misc/Optional.h"
 #include "ScopedTransaction.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "ObjectTools.h"
+#include "Retargeter/IKRetargeter.h"
 #include "SourceControlHelpers.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -37,6 +44,33 @@ namespace UE::AnimGenOffline
 	{
 		const FName ProjectFavoritePackagePath("/Game/AnimGenOffline/CharacterFavorites");
 		const FName LegacyProjectFavoritePackagePath("/Game/AnimGenOffline/CharacterPresets");
+
+		// The last skip message logged per favorite asset path or plugin default ID, so a store refresh does not repeat it.
+		// Game thread only.
+		TMap<FString, FString> ReportedSkippedFavoriteMessages;
+
+		/**
+		 * Logs why a favorite is skipped as a warning. A broken favorite is a content problem the store recovers from, so it is
+		 * not an error, and the store refreshes often, so each favorite reports again only when its reason changes or after it
+		 * loaded successfully in between.
+		 * @param Subject The asset path of the favorite, or the ID of a plugin default favorite.
+		 * @param Message The full message, naming the favorite and the reason it is skipped.
+		 */
+		void ReportSkippedFavorite(const FString& Subject, FString&& Message)
+		{
+			FString& ReportedMessage = ReportedSkippedFavoriteMessages.FindOrAdd(Subject);
+			if (ReportedMessage != Message)
+			{
+				ReportedMessage = MoveTemp(Message);
+				UE_LOGF(LogAnimGenOffline, Warning, "%ls", *ReportedMessage);
+			}
+		}
+
+		// Forgets the reported skip of a favorite that loaded successfully, so breaking it again is reported again.
+		void ForgetSkippedFavorite(const FString& Subject)
+		{
+			ReportedSkippedFavoriteMessages.Remove(Subject);
+		}
 
 		FObjectThumbnail GetFavoriteThumbnail(const UAnimGenOfflineCharacterFavoriteAsset& Asset)
 		{
@@ -174,13 +208,62 @@ namespace UE::AnimGenOffline
 					"The character favorite has an invalid, outdated, deleted, or conflicted source control state.");
 				return false;
 			}
-			if (!State->IsCheckedOut() && !USourceControlHelpers::CheckOutFile(Filename, true))
+			if (State->IsCheckedOut())
+			{
+				return true;
+			}
+			if (!USourceControlHelpers::CheckOutFile(Filename, true))
 			{
 				OutError = USourceControlHelpers::LastErrorMsg();
 				if (OutError.IsEmpty())
 				{
 					OutError = LOCTEXT("CheckoutFailed", "Could not check out the shared character favorite.");
 				}
+				return false;
+			}
+			FAnimGenOfflineCharacterFavoriteStore::ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction::CheckedOut, Filename);
+			return true;
+		}
+
+		// Whether Mark for Add applies to the file: source control is on, the file is saved and it is neither added nor tracked.
+		bool CanAddFavoriteAssetFile(const FString& Filename, FText& OutError)
+		{
+			OutError = FText::GetEmpty();
+			ISourceControlModule& Module = ISourceControlModule::Get();
+			if (!Module.IsEnabled() || !Module.GetProvider().IsAvailable())
+			{
+				OutError = LOCTEXT("SourceControlUnavailableForFavoriteAdd",
+					"Editor source control is unavailable, so the character favorite could not be marked for add.");
+				return false;
+			}
+			if (!IFileManager::Get().FileExists(*Filename))
+			{
+				OutError = LOCTEXT("UnsavedFavoriteAssetForAdd",
+					"Save the character favorite asset before adding it to source control.");
+				return false;
+			}
+
+			const FSourceControlStatePtr State = Module.GetProvider().GetState(Filename, EStateCacheUsage::ForceUpdate);
+			if (!State.IsValid())
+			{
+				OutError = LOCTEXT("FavoriteSourceControlStateUnavailable",
+					"Could not retrieve the character favorite's source control state.");
+				return false;
+			}
+			if (State->IsAdded())
+			{
+				OutError = LOCTEXT("FavoriteAlreadyAdded", "The character favorite is already marked for add.");
+				return false;
+			}
+			if (State->IsSourceControlled())
+			{
+				OutError = LOCTEXT("FavoriteAlreadyTracked", "The character favorite is already tracked by source control.");
+				return false;
+			}
+			if (!State->CanAdd())
+			{
+				OutError = LOCTEXT("CannotAddFavorite",
+					"The active source control provider cannot add the character favorite.");
 				return false;
 			}
 			return true;
@@ -205,6 +288,7 @@ namespace UE::AnimGenOffline
 				}
 				return false;
 			}
+			FAnimGenOfflineCharacterFavoriteStore::ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction::MarkedForAdd, Filename);
 			return true;
 		}
 
@@ -236,6 +320,54 @@ namespace UE::AnimGenOffline
 
 			return {true, FText::GetEmpty()};
 		}
+
+		// Deletes the asset with its package, as deleting it in the Content Browser does. The engine reverts a file that was
+		// marked for add and opens a tracked file for delete, which is read back from the state of the file and reported.
+		bool DeleteFavoriteAssetObject(UAnimGenOfflineCharacterFavoriteAsset& Asset)
+		{
+			const UPackage* Package = Asset.GetPackage();
+			const FString Filename = Package
+				? FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension())
+				: FString();
+			ISourceControlModule& Module = ISourceControlModule::Get();
+			const bool bSourceControlAvailable = !Filename.IsEmpty() && Module.IsEnabled() && Module.GetProvider().IsAvailable();
+			bool bWasAdded = false;
+			bool bWasTracked = false;
+			if (bSourceControlAvailable)
+			{
+				const FSourceControlStatePtr State = Module.GetProvider().GetState(Filename, EStateCacheUsage::ForceUpdate);
+				bWasAdded = State.IsValid() && State->IsAdded();
+				bWasTracked = State.IsValid() && State->IsSourceControlled() && !bWasAdded;
+			}
+
+			TArray<UObject*> AssetsToDelete;
+			AssetsToDelete.Add(&Asset);
+			if (ObjectTools::DeleteObjects(AssetsToDelete, false) != 1)
+			{
+				return false;
+			}
+			if (bWasAdded || bWasTracked)
+			{
+				const FSourceControlStatePtr State = Module.GetProvider().GetState(Filename, EStateCacheUsage::ForceUpdate);
+				if (bWasAdded && (!State.IsValid() || !State->IsAdded()))
+				{
+					FAnimGenOfflineCharacterFavoriteStore::ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction::RevertedAdd, Filename);
+				}
+				else if (bWasTracked && State.IsValid() && State->IsDeleted())
+				{
+					FAnimGenOfflineCharacterFavoriteStore::ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction::OpenedForDelete, Filename);
+				}
+			}
+			return true;
+		}
+
+		// What the file operations of the store call that is running did in source control. Game thread only.
+		EAnimGenOfflineFavoriteSourceControlAction LastSourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
+
+#if WITH_DEV_AUTOMATION_TESTS
+		// The operations a test put in place of the real ones. Game thread only.
+		TOptional<FAnimGenOfflineCharacterFavoriteFileOverrides> FileOverridesForTests;
+#endif
 
 		bool IsValidFavorite(const FAnimGenOfflineCharacterFavorite& Favorite)
 		{
@@ -280,6 +412,86 @@ namespace UE::AnimGenOffline
 				SkippedFavoriteNames.Num(),
 				FText::FromString(NameList));
 		}
+	}
+
+	const TCHAR* GetFavoriteSourceControlActionName(EAnimGenOfflineFavoriteSourceControlAction Action)
+	{
+		switch (Action)
+		{
+		case EAnimGenOfflineFavoriteSourceControlAction::CheckedOut:
+			return TEXT("checked_out");
+		case EAnimGenOfflineFavoriteSourceControlAction::MarkedForAdd:
+			return TEXT("marked_for_add");
+		case EAnimGenOfflineFavoriteSourceControlAction::OpenedForDelete:
+			return TEXT("opened_for_delete");
+		case EAnimGenOfflineFavoriteSourceControlAction::RevertedAdd:
+			return TEXT("reverted_add");
+		case EAnimGenOfflineFavoriteSourceControlAction::Submitted:
+			return TEXT("submitted");
+		default:
+			return TEXT("none");
+		}
+	}
+
+	bool IsControlRigAsset(const FAssetData& AssetData)
+	{
+		const UClass* AssetClass = AssetData.GetClass(EResolveClass::No);
+		return AssetClass &&
+			(AssetClass->ImplementsInterface(UControlRigRuntimeAssetInterface::StaticClass()) ||
+				AssetClass->ImplementsInterface(UControlRigEditorAssetInterface::StaticClass()));
+	}
+
+	TSharedRef<FAnimGenOfflineCharacterFavoriteEnvironment> FAnimGenOfflineCharacterFavoriteEnvironment::MakeFromAssetRegistry(
+		TMap<FSoftClassPath, FSoftObjectPath> InGeneratorMeshes, int32 NumExpectedFavorites)
+	{
+		const TSharedRef<FAnimGenOfflineCharacterFavoriteEnvironment> Environment = MakeShared<FAnimGenOfflineCharacterFavoriteEnvironment>();
+		Environment->GeneratorMeshes = MoveTemp(InGeneratorMeshes);
+		IAssetRegistry* AssetRegistry = &FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		struct FAssetAvailability
+		{
+			bool bSkeletalMesh = false;
+			bool bControlRig = false;
+			bool bRetargeter = false;
+		};
+		const TSharedRef<TMap<FSoftObjectPath, FAssetAvailability>> AssetCache = MakeShared<TMap<FSoftObjectPath, FAssetAvailability>>();
+		AssetCache->Reserve(NumExpectedFavorites * 4);
+		using FGetAssetAvailability = TFunction<const FAssetAvailability&(const FSoftObjectPath&)>;
+		const TSharedRef<FGetAssetAvailability> GetAssetAvailability = MakeShared<FGetAssetAvailability>(
+			[AssetRegistry, AssetCache](const FSoftObjectPath& Path) -> const FAssetAvailability&
+			{
+				FAssetAvailability* Availability = AssetCache->Find(Path);
+				if (!Availability)
+				{
+					const FAssetData AssetData = AssetRegistry->GetAssetByObjectPath(Path);
+					FAssetAvailability Result;
+					if (AssetData.IsValid())
+					{
+						const UClass* AssetClass = AssetData.GetClass(EResolveClass::No);
+						Result.bSkeletalMesh = AssetClass && AssetClass->IsChildOf(USkeletalMesh::StaticClass());
+						Result.bControlRig = AssetClass && IsControlRigAsset(AssetData);
+						Result.bRetargeter = AssetClass && AssetClass->IsChildOf(UIKRetargeter::StaticClass());
+					}
+					Availability = &AssetCache->Add(Path, Result);
+				}
+				return *Availability;
+			});
+		Environment->IsAssetAvailable = [GetAssetAvailability](const FSoftObjectPath& Path, bool bSkeletalMesh)
+			{
+				const FAssetAvailability& Availability = (*GetAssetAvailability)(Path);
+				return bSkeletalMesh ? Availability.bSkeletalMesh : Availability.bControlRig;
+			};
+		Environment->IsActorClassAvailable = [](const FSoftClassPath& ClassPath)
+		{
+			FString AssetPath = ClassPath.ToString();
+			AssetPath.RemoveFromEnd(TEXT("_C"));
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+			return ClassPath.ResolveClass() != nullptr || AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(AssetPath)).IsValid();
+		};
+		Environment->IsRetargeterAvailable = [GetAssetAvailability](const FSoftObjectPath& Path)
+			{
+				return (*GetAssetAvailability)(Path).bRetargeter;
+			};
+		return Environment;
 	}
 
 	bool FAnimGenOfflineCharacterFavoriteEnvironment::IsAvailable(const FAnimGenOfflineCharacterFavorite& Favorite) const
@@ -364,9 +576,66 @@ namespace UE::AnimGenOffline
 		: Registry(InRegistry)
 		, PrepareFavoriteFile(PrepareFavoriteAssetFile)
 		, PrepareThumbnailFile(PrepareFavoriteAssetFile)
+		, CanAddFavoriteFile(CanAddFavoriteAssetFile)
 		, AddFavoriteFile(AddFavoriteAssetFile)
 		, SaveFavoriteFile(SaveFavoriteAssetFile)
+		, DeleteFavoriteAsset(DeleteFavoriteAssetObject)
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		if (FileOverridesForTests.IsSet())
+		{
+			const FAnimGenOfflineCharacterFavoriteFileOverrides& Overrides = FileOverridesForTests.GetValue();
+			if (Overrides.PrepareFavoriteFile)
+			{
+				PrepareFavoriteFile = Overrides.PrepareFavoriteFile;
+			}
+			if (Overrides.PrepareThumbnailFile)
+			{
+				PrepareThumbnailFile = Overrides.PrepareThumbnailFile;
+			}
+			if (Overrides.CanAddFavoriteFile)
+			{
+				CanAddFavoriteFile = Overrides.CanAddFavoriteFile;
+			}
+			if (Overrides.AddFavoriteFile)
+			{
+				AddFavoriteFile = Overrides.AddFavoriteFile;
+			}
+			if (Overrides.SaveFavoriteFile)
+			{
+				SaveFavoriteFile = Overrides.SaveFavoriteFile;
+			}
+			if (Overrides.DeleteFavoriteAsset)
+			{
+				DeleteFavoriteAsset = Overrides.DeleteFavoriteAsset;
+			}
+		}
+#endif
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	void FAnimGenOfflineCharacterFavoriteStore::SetFileOverridesForTests(const FAnimGenOfflineCharacterFavoriteFileOverrides* Overrides)
+	{
+		if (Overrides)
+		{
+			FileOverridesForTests = *Overrides;
+		}
+		else
+		{
+			FileOverridesForTests.Reset();
+		}
+	}
+#endif
+
+	void FAnimGenOfflineCharacterFavoriteStore::ReportSourceControlAction(EAnimGenOfflineFavoriteSourceControlAction Action, const FString& Filename)
+	{
+		LastSourceControlAction = Action;
+#if WITH_DEV_AUTOMATION_TESTS
+		if (FileOverridesForTests.IsSet() && FileOverridesForTests.GetValue().RecordSourceControlAction)
+		{
+			FileOverridesForTests.GetValue().RecordSourceControlAction(Action, Filename);
+		}
+#endif
 	}
 
 	FName FAnimGenOfflineCharacterFavoriteStore::GetProjectFavoritePackagePath()
@@ -379,19 +648,20 @@ namespace UE::AnimGenOffline
 		return LegacyProjectFavoritePackagePath;
 	}
 
-	bool FAnimGenOfflineCharacterFavoriteStore::Load(FText& OutError, bool bAllowSynchronousLoads)
+	bool FAnimGenOfflineCharacterFavoriteStore::Load(FText& OutError, bool bAllowSynchronousLoads, TConstArrayView<FSoftObjectPath> DeferredAssets)
 	{
 		OutError = FText::GetEmpty();
 		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 		TArray<FAssetData> AssetDataList;
 		AssetRegistry.GetAssetsByPath(ProjectFavoritePackagePath, AssetDataList, true);
 		AssetRegistry.GetAssetsByPath(LegacyProjectFavoritePackagePath, AssetDataList, true);
-		LoadAssets(AssetDataList, bAllowSynchronousLoads);
+		LoadAssets(AssetDataList, bAllowSynchronousLoads, DeferredAssets);
 		OutError = MakeSkippedFavoriteError(SkippedFavoriteNames);
 		return true;
 	}
 
-	void FAnimGenOfflineCharacterFavoriteStore::LoadAssets(TConstArrayView<FAssetData> AssetDataList, bool bAllowSynchronousLoads)
+	void FAnimGenOfflineCharacterFavoriteStore::LoadAssets(TConstArrayView<FAssetData> AssetDataList, bool bAllowSynchronousLoads,
+		TConstArrayView<FSoftObjectPath> DeferredAssets)
 	{
 		bLoaded = false;
 		Favorites.Reset();
@@ -429,22 +699,26 @@ namespace UE::AnimGenOffline
 			}
 			if (!Asset && !bHasMetadata)
 			{
-				UE_LOGF(LogAnimGenOffline, Error, "Skipping character favorite asset %ls: the asset could not be loaded.",
-					*AssetData.GetSoftObjectPath().ToString());
+				if (DeferredAssets.Contains(AssetData.GetSoftObjectPath()))
+				{
+					continue;
+				}
+				ReportSkippedFavorite(AssetData.GetSoftObjectPath().ToString(), FString::Printf(TEXT("Skipping character favorite asset %s: the asset could not be loaded."),
+					*AssetData.GetSoftObjectPath().ToString()));
 				SkippedFavoriteNames.Add(AssetData.AssetName.ToString());
 				continue;
 			}
 			if (!IsValidFavorite(Favorite))
 			{
-				UE_LOGF(LogAnimGenOffline, Error, "Skipping character favorite asset %ls: invalid favorite ID, name, or pose generator path.",
-					*AssetData.GetSoftObjectPath().ToString());
+				ReportSkippedFavorite(AssetData.GetSoftObjectPath().ToString(), FString::Printf(TEXT("Skipping character favorite asset %s: invalid favorite ID, name, or pose generator path."),
+					*AssetData.GetSoftObjectPath().ToString()));
 				SkippedFavoriteNames.Add(AssetData.AssetName.ToString());
 				continue;
 			}
 			if (FavoriteIds.Contains(Favorite.FavoriteId))
 			{
-				UE_LOGF(LogAnimGenOffline, Error, "Skipping character favorite asset %ls: duplicate favorite ID %ls.",
-					*AssetData.GetSoftObjectPath().ToString(), *Favorite.FavoriteId.ToString());
+				ReportSkippedFavorite(AssetData.GetSoftObjectPath().ToString(), FString::Printf(TEXT("Skipping character favorite asset %s: duplicate favorite ID %s."),
+					*AssetData.GetSoftObjectPath().ToString(), *Favorite.FavoriteId.ToString()));
 				SkippedFavoriteNames.Add(Favorite.Name);
 				continue;
 			}
@@ -452,8 +726,8 @@ namespace UE::AnimGenOffline
 			const FName* DefaultFavoriteId = DefaultFavoriteIdsByName.Find(NormalizedName);
 			if ((DefaultFavoriteId && *DefaultFavoriteId != Favorite.FavoriteId) || FavoriteNames.Contains(NormalizedName))
 			{
-				UE_LOGF(LogAnimGenOffline, Error, "Skipping character favorite asset %ls: duplicate favorite name %ls.",
-					*AssetData.GetSoftObjectPath().ToString(), *Favorite.Name);
+				ReportSkippedFavorite(AssetData.GetSoftObjectPath().ToString(), FString::Printf(TEXT("Skipping character favorite asset %s: duplicate favorite name %s."),
+					*AssetData.GetSoftObjectPath().ToString(), *Favorite.Name));
 				SkippedFavoriteNames.Add(Favorite.Name);
 				continue;
 			}
@@ -466,6 +740,10 @@ namespace UE::AnimGenOffline
 			StoredFavorite.bHasRegistryMetadata = bHasMetadata;
 			FavoriteIds.Add(StoredFavorite.Favorite.FavoriteId);
 			FavoriteNames.Add(NormalizedName);
+			if (!ReportedSkippedFavoriteMessages.IsEmpty())
+			{
+				ForgetSkippedFavorite(AssetData.GetSoftObjectPath().ToString());
+			}
 		}
 
 		for (const FAnimGenOfflineCharacterFavorite& DefaultFavorite : Registry.GetDefaultCharacterFavorites())
@@ -476,8 +754,8 @@ namespace UE::AnimGenOffline
 				const FString NormalizedName = NormalizeFavoriteName(DefaultFavorite.Name);
 				if (FavoriteNames.Contains(NormalizedName))
 				{
-					UE_LOGF(LogAnimGenOffline, Error, "Skipping plugin default character favorite %ls: duplicate favorite name %ls.",
-						*DefaultFavorite.FavoriteId.ToString(), *DefaultFavorite.Name);
+					ReportSkippedFavorite(DefaultFavorite.FavoriteId.ToString(), FString::Printf(TEXT("Skipping plugin default character favorite %s: duplicate favorite name %s."),
+						*DefaultFavorite.FavoriteId.ToString(), *DefaultFavorite.Name));
 					SkippedFavoriteNames.Add(DefaultFavorite.Name);
 					continue;
 				}
@@ -485,6 +763,10 @@ namespace UE::AnimGenOffline
 				StoredFavorite->Favorite = DefaultFavorite;
 				StoredFavorite->Favorite.Name.TrimStartAndEndInline();
 				FavoriteNames.Add(NormalizedName);
+				if (!ReportedSkippedFavoriteMessages.IsEmpty())
+				{
+					ForgetSkippedFavorite(DefaultFavorite.FavoriteId.ToString());
+				}
 			}
 			StoredFavorite->bIsPluginDefault = true;
 			StoredFavorite->DefaultThumbnailAssetPath = Registry.GetDefaultCharacterFavoriteThumbnail(DefaultFavorite.FavoriteId);
@@ -506,7 +788,21 @@ namespace UE::AnimGenOffline
 	bool FAnimGenOfflineCharacterFavoriteStore::IsFavoriteNameAvailable(const FString& Name, FName FavoriteIdToIgnore) const
 	{
 		const FString TrimmedName = Name.TrimStartAndEnd();
-		return !TrimmedName.IsEmpty() && !Favorites.ContainsByPredicate(
+		if (TrimmedName.IsEmpty())
+		{
+			return false;
+		}
+
+		// The registry name of a plugin default stays taken while a project override shows that default under another name.
+		// A favorite saved under it would be skipped by the next load and its file would stay behind.
+		for (const FAnimGenOfflineCharacterFavorite& DefaultFavorite : Registry.GetDefaultCharacterFavorites())
+		{
+			if (DefaultFavorite.FavoriteId != FavoriteIdToIgnore && DefaultFavorite.Name.TrimStartAndEnd().Equals(TrimmedName, ESearchCase::IgnoreCase))
+			{
+				return false;
+			}
+		}
+		return !Favorites.ContainsByPredicate(
 			[&TrimmedName, FavoriteIdToIgnore](const FAnimGenOfflineStoredCharacterFavorite& StoredFavorite)
 			{
 				return StoredFavorite.Favorite.FavoriteId != FavoriteIdToIgnore &&
@@ -564,6 +860,7 @@ namespace UE::AnimGenOffline
 		bool bAddNewAssetToSourceControl,
 		FObjectThumbnail* Thumbnail)
 	{
+		LastSourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
 		if (!bLoaded || !IsValidFavorite(Favorite))
 		{
 			return {false, LOCTEXT("InvalidFavorite", "The character favorite has an invalid ID, name, or pose generator path.")};
@@ -614,6 +911,7 @@ namespace UE::AnimGenOffline
 		{
 			Result = SaveAsset(*Asset, bNewAsset, bAddNewAssetToSourceControl);
 		}
+		Result.SourceControlAction = LastSourceControlAction;
 		if (!Result.bSaved)
 		{
 			if (bNewAsset)
@@ -760,63 +1058,49 @@ namespace UE::AnimGenOffline
 
 	bool FAnimGenOfflineCharacterFavoriteStore::AddFavoriteToSourceControl(FName FavoriteId, FText& OutError) const
 	{
-		OutError = FText::GetEmpty();
-		if (!IsSourceControlAvailable())
-		{
-			OutError = LOCTEXT("SourceControlUnavailableForFavoriteAdd",
-				"Editor source control is unavailable, so the character favorite could not be marked for add.");
-			return false;
-		}
+		const FAnimGenOfflineCharacterFavoriteSaveResult Result = MarkFavoriteForAdd(FavoriteId);
+		OutError = Result.Error;
+		return Result.bSaved;
+	}
 
+	FAnimGenOfflineCharacterFavoriteSaveResult FAnimGenOfflineCharacterFavoriteStore::MarkFavoriteForAdd(FName FavoriteId) const
+	{
+		LastSourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
 		const FAnimGenOfflineStoredCharacterFavorite* StoredFavorite = FindFavorite(FavoriteId);
 		const UAnimGenOfflineCharacterFavoriteAsset* Asset = StoredFavorite ? StoredFavorite->Asset.LoadSynchronous() : nullptr;
 		if (!Asset)
 		{
-			OutError = LOCTEXT("MissingFavoriteAssetForAdd", "The character favorite asset is unavailable.");
-			return false;
+			return {false, LOCTEXT("MissingFavoriteAssetForAdd", "The character favorite asset is unavailable.")};
 		}
 
 		const FString Filename = FPackageName::LongPackageNameToFilename(
 			Asset->GetPackage()->GetName(), FPackageName::GetAssetPackageExtension());
-		if (!IFileManager::Get().FileExists(*Filename))
-		{
-			OutError = LOCTEXT("UnsavedFavoriteAssetForAdd",
-				"Save the character favorite asset before adding it to source control.");
-			return false;
-		}
+		FAnimGenOfflineCharacterFavoriteSaveResult Result;
+		Result.bSaved = CanAddFavoriteFile(Filename, Result.Error) && AddFavoriteFile(Filename, Result.Error);
+		Result.SourceControlAction = LastSourceControlAction;
+		return Result;
+	}
 
-		const FSourceControlStatePtr State =
-			ISourceControlModule::Get().GetProvider().GetState(Filename, EStateCacheUsage::ForceUpdate);
-		if (!State.IsValid())
+	FString FAnimGenOfflineCharacterFavoriteStore::GetFavoriteFilename(FName FavoriteId) const
+	{
+		const FAnimGenOfflineStoredCharacterFavorite* StoredFavorite = FindFavorite(FavoriteId);
+		if (!StoredFavorite || StoredFavorite->Asset.IsNull())
 		{
-			OutError = LOCTEXT("FavoriteSourceControlStateUnavailable",
-				"Could not retrieve the character favorite's source control state.");
-			return false;
+			return FString();
 		}
-		if (State->IsAdded())
-		{
-			OutError = LOCTEXT("FavoriteAlreadyAdded", "The character favorite is already marked for add.");
-			return false;
-		}
-		if (State->IsSourceControlled())
-		{
-			OutError = LOCTEXT("FavoriteAlreadyTracked", "The character favorite is already tracked by source control.");
-			return false;
-		}
-		if (!State->CanAdd())
-		{
-			OutError = LOCTEXT("CannotAddFavorite",
-				"The active source control provider cannot add the character favorite.");
-			return false;
-		}
-
-		return AddFavoriteFile(Filename, OutError);
+		return FPackageName::LongPackageNameToFilename(
+			StoredFavorite->Asset.ToSoftObjectPath().GetLongPackageName(), FPackageName::GetAssetPackageExtension());
 	}
 
 	FAnimGenOfflineCharacterFavoriteSaveResult FAnimGenOfflineCharacterFavoriteStore::RemoveFavorite(FName FavoriteId)
 	{
+		LastSourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
 		FAnimGenOfflineStoredCharacterFavorite* StoredFavorite = FindFavorite(FavoriteId);
-		if (!bLoaded || !StoredFavorite || StoredFavorite->bIsPluginDefault)
+		if (!bLoaded || !StoredFavorite)
+		{
+			return {false, LOCTEXT("DeleteUnknownFavorite", "The character favorite is not known.")};
+		}
+		if (StoredFavorite->Asset.IsNull())
 		{
 			return {false, LOCTEXT("DeleteDefault", "Plugin default favorites cannot be deleted.")};
 		}
@@ -826,23 +1110,43 @@ namespace UE::AnimGenOffline
 			return {false, LOCTEXT("MissingFavoriteAsset", "The character favorite asset is unavailable.")};
 		}
 
-		TArray<UObject*> AssetsToDelete;
-		AssetsToDelete.Add(Asset);
-		if (ObjectTools::DeleteObjects(AssetsToDelete, false) != 1)
+		if (!DeleteFavoriteAsset(*Asset))
 		{
 			return {false, LOCTEXT("DeleteFailed", "Could not delete the character favorite asset.")};
+		}
+		FAnimGenOfflineCharacterFavoriteSaveResult Result;
+		Result.bSaved = true;
+		Result.SourceControlAction = LastSourceControlAction;
+
+		// The asset of a plugin default is its project override. Without it the default is back as the plugin registers it.
+		const FAnimGenOfflineCharacterFavorite* DefaultFavorite = StoredFavorite->bIsPluginDefault
+			? Registry.GetDefaultCharacterFavorites().FindByPredicate([FavoriteId](const FAnimGenOfflineCharacterFavorite& Candidate)
+				{
+					return Candidate.FavoriteId == FavoriteId;
+				})
+			: nullptr;
+		if (DefaultFavorite)
+		{
+			StoredFavorite->Favorite = *DefaultFavorite;
+			StoredFavorite->Favorite.Name.TrimStartAndEndInline();
+			StoredFavorite->Asset.Reset();
+			StoredFavorite->bHasRegistryMetadata = false;
+			StoredFavorite->DefaultThumbnailAssetPath = Registry.GetDefaultCharacterFavoriteThumbnail(FavoriteId);
+			Result.bRestoredPluginDefault = true;
+			return Result;
 		}
 		Favorites.RemoveAll([FavoriteId](const FAnimGenOfflineStoredCharacterFavorite& Candidate)
 			{
 				return Candidate.Favorite.FavoriteId == FavoriteId;
 			});
-		return {true, FText::GetEmpty()};
+		return Result;
 	}
 
 	FAnimGenOfflineCharacterFavoriteSaveResult FAnimGenOfflineCharacterFavoriteStore::SaveThumbnail(
 		FName FavoriteId,
 		TArrayView64<const FColor> Bitmap)
 	{
+		LastSourceControlAction = EAnimGenOfflineFavoriteSourceControlAction::None;
 		FAnimGenOfflineStoredCharacterFavorite* StoredFavorite = FindFavorite(FavoriteId);
 		UAnimGenOfflineCharacterFavoriteAsset* Asset = StoredFavorite ? StoredFavorite->Asset.LoadSynchronous() : nullptr;
 		if (!bLoaded || !StoredFavorite || StoredFavorite->bIsPluginDefault || !Asset)
@@ -873,19 +1177,30 @@ namespace UE::AnimGenOffline
 
 		FObjectThumbnail PreviousThumbnail = GetFavoriteThumbnail(*Asset);
 		const bool bWasDirty = Package->IsDirty();
+
+		// A transaction the caller opened is never canceled from here. A cancel inside it would also cancel the edits the caller
+		// made before this call.
+		const bool bJoinsCallerTransaction = GEditor && GEditor->IsTransactionActive();
 		FScopedTransaction Transaction(TEXT("AnimGenOfflineCharacterFavoriteThumbnail"),
 			LOCTEXT("CaptureThumbnailTransaction", "Capture Character Favorite Thumbnail"), Asset);
 		if (!ApplyThumbnail(*Asset, Thumbnail, PrepareThumbnailFile))
 		{
-			Transaction.Cancel();
-			return {false, LOCTEXT("ThumbnailCacheFailed", "Could not cache the captured character thumbnail.")};
+			if (!bJoinsCallerTransaction)
+			{
+				Transaction.Cancel();
+			}
+			return {false, LOCTEXT("ThumbnailCacheFailed", "Could not cache the captured character thumbnail."), LastSourceControlAction};
 		}
 		FAnimGenOfflineCharacterFavoriteSaveResult Result = SaveAsset(*Asset, false);
+		Result.SourceControlAction = LastSourceControlAction;
 		if (!Result.bSaved)
 		{
 			CacheFavoriteThumbnail(*Asset, PreviousThumbnail);
 			Package->SetDirtyFlag(bWasDirty);
-			Transaction.Cancel();
+			if (!bJoinsCallerTransaction)
+			{
+				Transaction.Cancel();
+			}
 		}
 		return Result;
 	}
@@ -916,7 +1231,7 @@ namespace UE::AnimGenOffline
 		FString AssetName;
 		FAssetToolsModule::GetModule().Get().CreateUniqueAssetName(BasePackageName, FString(), PackageName, AssetName);
 		const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
-		if (!PrepareFavoriteAssetFile(Filename, OutError))
+		if (!PrepareFavoriteFile(Filename, OutError))
 		{
 			OutError = AssetError(Filename, OutError);
 			return nullptr;

@@ -48,10 +48,10 @@ namespace UE::AnimGenOffline
 		}
 	};
 
-	// Negate Y then swap Y and Z, with the matching inverse. Used by TextToAnim.
+	// Negate Y then swap Y and Z, with the matching inverse.
 	UE_API FAnimGenOfflineCoordinatePolicy MakeNegateYSwapYZPolicy();
 
-	// Self inverse Y/Z basis swap with meters to centimeters scaling. Used by Kimodo.
+	// Self inverse Y/Z basis swap with meters to centimeters scaling, for a Y up model that works in meters.
 	UE_API FAnimGenOfflineCoordinatePolicy MakeBasisSwapMetersPolicy();
 }
 

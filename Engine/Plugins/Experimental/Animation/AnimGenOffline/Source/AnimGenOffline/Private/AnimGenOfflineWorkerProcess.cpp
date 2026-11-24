@@ -19,8 +19,8 @@ namespace UE::AnimGenOffline
 {
 	namespace
 	{
-		// Control flag indices, shared with the Python workers (see kimodo_worker.py and
-		// texttoanim_worker.py). CtrlStatusCode carries a generator-defined phase code, 0 = none.
+		// Control flag indices, shared with the Python workers of the generator plugins. CtrlStatusCode carries a
+		// generator-defined phase code, 0 = none. The model slots are optional.
 		constexpr int32 CtrlRequestId = 0;
 		constexpr int32 CtrlStatus = 1;
 		constexpr int32 CtrlProgress = 2;
@@ -33,7 +33,9 @@ namespace UE::AnimGenOffline
 		constexpr int32 CtrlGpuMemUsedMiB = 9;
 		constexpr int32 CtrlNumVariationsOut = 10;
 		constexpr int32 CtrlWorkerStarted = 11;
-		constexpr int32 CtrlNum = 12;
+		constexpr int32 CtrlModelState = 12;
+		constexpr int32 CtrlModelDetailFlags = 13;
+		constexpr int32 CtrlNum = 14;
 
 		// Size of the shared UTF-8 status detail block the worker writes next to its status code.
 		constexpr int32 StatusDetailNumBytes = 256;
@@ -45,21 +47,31 @@ namespace UE::AnimGenOffline
 		constexpr int32 StatusError = 3;
 		constexpr int32 StatusCancelled = 4;
 
+		// Model state values the worker writes into CtrlModelState. Zero is a worker that never reports one.
+		constexpr int32 ModelStateNotLoaded = 1;
+		constexpr int32 ModelStateLoading = 2;
+		constexpr int32 ModelStateLoaded = 3;
+
 		// Upper bounds for the shared output buffers. A request larger than this is rejected.
 		constexpr int32 MaxFrames = 4096;
 		constexpr int32 MaxBones = 160;
 		constexpr int32 MaxContactPoints = 16;
 
-		// Upper bound on variations per request. Variations pack variation-major into the output buffers,
-		// so the effective limit per request is min(MaxVariations, MaxFrames / NumFrames). Generator-facing
-		// caps (UKimodoPoseGenerator::MaxNumVariations, kimodo_generate.KIMODO_MAX_VARIATIONS) and the
-		// details panel's MaxVariationButtons in AnimGenOfflineGeneratorSectionDetails.cpp match it and
-		// must change together with it.
+		// Upper bound on variations per request. They pack variation-major, so a request gets min(MaxVariations, MaxFrames / NumFrames).
+		// Variation caps of generator plugins and MaxVariationButtons of the section details must change with it.
 		constexpr int32 MaxVariations = 8;
 
 		// Wall-clock ceiling for the synchronous spin in RunBlocking. Deliberately generous, because a
 		// first run can download and load a multi-gigabyte model before it reports any progress.
 		constexpr double BlockingRunTimeoutSeconds = 45.0 * 60.0;
+
+		// How long a shutdown blocks the game thread for the OS to reap the terminated worker. Tearing down
+		// a loaded model can take longer, in which case the worker keeps exiting unattended.
+		constexpr double ShutdownReapWaitSeconds = 1.0;
+
+		// How long a relaunch waits for the previous worker to be gone, which is generous because the
+		// alternative is failing the generation that asked for the launch.
+		constexpr double RelaunchReapWaitSeconds = 10.0;
 
 		FString IntermediateDir()
 		{
@@ -70,6 +82,11 @@ namespace UE::AnimGenOffline
 	FString FAnimGenOfflineWorkerProcess::GetDerivedDataDir(const FString& SubDirName)
 	{
 		return IntermediateDir() / SubDirName;
+	}
+
+	int32 FAnimGenOfflineWorkerProcess::GetMaxFramesPerRequest()
+	{
+		return MaxFrames;
 	}
 
 	FString FAnimGenOfflineWorkerProcess::GetExchangeDir(const FString& InWorkerScriptPath)
@@ -144,15 +161,18 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
-		if (bLaunched && Subprocess.IsRunning())
+		if (bLaunched && !bExitPending && Subprocess.IsRunning())
 		{
 			return true;
 		}
 
 		// Join a dead or dying worker fully before relaunching, keeping shared memory mapped. Without
-		// the wait, FSubprocess::Launch can run while the OS still reports the old process alive.
-		if (bLaunched && !TerminateAndWait(/*bRequestCleanExit*/ false))
+		// the wait, the subprocess Launch can run while the OS still reports the old process alive.
+		if (bLaunched && !TerminateAndWait(/*bRequestCleanExit*/ false, RelaunchReapWaitSeconds))
 		{
+			UE_LOGF(LogAnimGenOffline, Error,
+				"FAnimGenOfflineWorkerProcess - Worker '%ls' did not terminate in time. It cannot be relaunched yet.",
+				*WorkerScriptPath);
 			return false;
 		}
 
@@ -171,6 +191,9 @@ namespace UE::AnimGenOffline
 
 		IFileManager& FileManager = IFileManager::Get();
 		FileManager.MakeDirectory(*FPaths::GetPath(ConfigJsonPath), true);
+
+		// A request file an editor crash left behind can still hold credentials, so a new worker starts without it.
+		DeleteRequestFile();
 
 		// Write the launch config the worker reads to map shared memory and set up its import paths.
 		const TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
@@ -221,12 +244,10 @@ namespace UE::AnimGenOffline
 		const FString ConfigAbs = FileManager.ConvertToAbsolutePathForExternalAppForRead(*ConfigJsonPath);
 		const FString Arguments = FString::Printf(TEXT("\"%s\" \"%s\""), *ScriptAbs, *ConfigAbs);
 
-		// FSubprocess::Launch reports success even when CreateProc failed, so confirm the process is
-		// actually there. This also catches a worker that starts and dies immediately.
-		if (!Subprocess.Launch(PythonExe, Arguments, Learning::ESubprocessFlags::None) || !Subprocess.IsRunning())
+		// Also confirm the process is still there, which catches a worker that starts and dies immediately.
+		if (!Subprocess.Launch(PythonExe, Arguments) || !Subprocess.IsRunning())
 		{
-			// Launch marks the wrapper launched even when the process is already dead. Pump Update so it
-			// observes the death and resets, otherwise the next Launch trips its already-launched ensure.
+			// Pump Update so a process that already died is released, otherwise the next Launch trips its already launched ensure.
 			Subprocess.Update();
 			UE_LOGF(LogAnimGenOffline, Error,
 				"FAnimGenOfflineWorkerProcess - Worker '%ls' failed to launch or exited immediately.", *PythonExe);
@@ -306,12 +327,23 @@ namespace UE::AnimGenOffline
 		FString RequestString;
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&RequestString);
 		FJsonSerializer::Serialize(Object, Writer);
+		bRequestFilePending = true;
 		if (!FFileHelper::SaveStringToFile(RequestString, *RequestJsonPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
 			UE_LOGF(LogAnimGenOffline, Error, "FAnimGenOfflineWorkerProcess - Failed to write request to '%ls'.", *RequestJsonPath);
+			DeleteRequestFile();
 			return false;
 		}
 		return true;
+	}
+
+	void FAnimGenOfflineWorkerProcess::DeleteRequestFile()
+	{
+		// A failed delete keeps the flag set, so a later poll or shutdown tries again.
+		if (IFileManager::Get().Delete(*RequestJsonPath, /*RequireExists*/ false, /*EvenReadOnly*/ true, /*Quiet*/ true))
+		{
+			bRequestFilePending = false;
+		}
 	}
 
 	bool FAnimGenOfflineWorkerProcess::Submit(const FAnimGenOfflineWorkerLaunchConfig& Config, const FAnimGenOfflineInferenceInput& Input)
@@ -321,9 +353,19 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
+		// A control request nobody waits for any more is acknowledged once it ended, so it never takes the result of the next job.
+		if (ControlRequestState == EControlRequestState::Detached && GetStatus() != EStatus::Running)
+		{
+			FinishDetachedControlRequest();
+		}
 		if (bSharedMemoryAllocated && Control.View[CtrlStatus] == StatusRunning)
 		{
 			// A job is already in flight.
+			return false;
+		}
+		if (ControlRequestState != EControlRequestState::None)
+		{
+			UE_LOGF(LogAnimGenOffline, Warning, "FAnimGenOfflineWorkerProcess - A control request of the worker has not been acknowledged yet, so it takes no new job.");
 			return false;
 		}
 
@@ -416,16 +458,35 @@ namespace UE::AnimGenOffline
 		{
 			bInitializing = false;
 		}
+
 		if (!bRunning)
 		{
 			bLaunched = false;
 			bInitializing = false;
-			if (bSharedMemoryAllocated && Control.View[CtrlStatus] == StatusRunning)
+			if (bExitPending)
+			{
+				CompletePendingExit();
+			}
+			else if (bSharedMemoryAllocated && Control.View[CtrlStatus] == StatusRunning)
 			{
 				// The worker exited or crashed mid-job. Surface it as an error so the job does not hang.
 				UE_LOGF(LogAnimGenOffline, Error, "FAnimGenOfflineWorkerProcess - Worker process exited unexpectedly during generation.");
 				Control.View[CtrlStatus] = StatusError;
 			}
+		}
+
+		// A control request nobody waits for any more ends here, so the next generation can start.
+		if (ControlRequestState == EControlRequestState::Detached && (!bRunning || GetStatus() != EStatus::Running))
+		{
+			FinishDetachedControlRequest();
+		}
+
+		// The worker has read the request once it reported an outcome or exited, so its file is not needed any more. An
+		// editor side acknowledge alone reads as idle while the worker may not have read the file yet, so it does not count.
+		const EStatus Status = GetStatus();
+		if (bRequestFilePending && (!bRunning || Status == EStatus::Done || Status == EStatus::Error || Status == EStatus::Cancelled))
+		{
+			DeleteRequestFile();
 		}
 	}
 
@@ -443,6 +504,16 @@ namespace UE::AnimGenOffline
 		case StatusCancelled: return EStatus::Cancelled;
 		default: return EStatus::Idle;
 		}
+	}
+
+	bool FAnimGenOfflineWorkerProcess::IsRunning() const
+	{
+		return bLaunched && Subprocess.IsRunning();
+	}
+
+	const FString& FAnimGenOfflineWorkerProcess::GetWorkerScriptPath() const
+	{
+		return WorkerScriptPath;
 	}
 
 	float FAnimGenOfflineWorkerProcess::GetProgress() const
@@ -478,6 +549,52 @@ namespace UE::AnimGenOffline
 			return 0;
 		}
 		return Control.View[CtrlStatusCode];
+	}
+
+	FAnimGenOfflineWorkerProcess::EModelState FAnimGenOfflineWorkerProcess::GetModelState(int32* OutDetailFlags) const
+	{
+		if (OutDetailFlags)
+		{
+			*OutDetailFlags = 0;
+		}
+
+		// A model only lives inside the worker process, so a worker that is gone holds none whatever it wrote last.
+		if (!IsRunning() || !bSharedMemoryAllocated)
+		{
+			return EModelState::NotLoaded;
+		}
+
+		// The worker writes the flags before it enters Loaded and clears them after it leaves, as two separate
+		// writes. A state that is the same before and after reading the flags means the pair belongs together.
+		constexpr int32 MaxNumReads = 4;
+		int32 StateValue = Control.View[CtrlModelState];
+		int32 DetailFlags = 0;
+		for (int32 ReadIndex = 0; ReadIndex < MaxNumReads; ++ReadIndex)
+		{
+			DetailFlags = Control.View[CtrlModelDetailFlags];
+			const int32 StateValueAfter = Control.View[CtrlModelState];
+			if (StateValueAfter == StateValue)
+			{
+				break;
+			}
+			StateValue = StateValueAfter;
+		}
+
+		switch (StateValue)
+		{
+		case ModelStateNotLoaded:
+			return EModelState::NotLoaded;
+		case ModelStateLoading:
+			return EModelState::Loading;
+		case ModelStateLoaded:
+			if (OutDetailFlags)
+			{
+				*OutDetailFlags = DetailFlags;
+			}
+			return EModelState::Loaded;
+		default:
+			return EModelState::NotReported;
+		}
 	}
 
 	FText FAnimGenOfflineWorkerProcess::GetStatusDetailText() const
@@ -673,6 +790,79 @@ namespace UE::AnimGenOffline
 		}
 	}
 
+	bool FAnimGenOfflineWorkerProcess::SubmitControlRequest(const FAnimGenOfflineWorkerLaunchConfig& Config, const FAnimGenOfflineInferenceInput& Input)
+	{
+		if (ControlRequestState == EControlRequestState::Detached && GetStatus() != EStatus::Running)
+		{
+			FinishDetachedControlRequest();
+		}
+		if (ControlRequestState != EControlRequestState::None || !Submit(Config, Input))
+		{
+			return false;
+		}
+		ControlRequestState = EControlRequestState::Awaited;
+		return true;
+	}
+
+	bool FAnimGenOfflineWorkerProcess::IsRunningControlRequest() const
+	{
+		return ControlRequestState != EControlRequestState::None;
+	}
+
+	bool FAnimGenOfflineWorkerProcess::ReadControlResult(int32& OutResultCode, FString& OutErrorMessage) const
+	{
+		OutResultCode = -1;
+		OutErrorMessage.Reset();
+		FString ResultString;
+		TSharedPtr<FJsonObject> Root;
+		if (FFileHelper::LoadFileToString(ResultString, *ResultJsonPath))
+		{
+			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResultString);
+			FJsonSerializer::Deserialize(Reader, Root);
+		}
+		if (!Root.IsValid())
+		{
+			return false;
+		}
+		double ResultCode = -1.0;
+		Root->TryGetNumberField(TEXT("result_code"), ResultCode);
+		Root->TryGetStringField(TEXT("error_message"), OutErrorMessage);
+		OutResultCode = static_cast<int32>(ResultCode);
+		return true;
+	}
+
+	void FAnimGenOfflineWorkerProcess::FinishControlRequest()
+	{
+		Acknowledge();
+		ControlRequestState = EControlRequestState::None;
+	}
+
+	void FAnimGenOfflineWorkerProcess::FinishDetachedControlRequest()
+	{
+		// Nobody reads the result of a detached request, so a failure is written to the log instead of being dropped.
+		const EStatus Status = GetStatus();
+		int32 ResultCode = -1;
+		FString ErrorMessage;
+		if (Status == EStatus::Error)
+		{
+			if (!ReadControlResult(ResultCode, ErrorMessage) || ErrorMessage.IsEmpty())
+			{
+				ErrorMessage = TEXT("the worker wrote no reason, see the output log");
+			}
+			UE_LOGF(LogAnimGenOffline, Warning, "FAnimGenOfflineWorkerProcess - A control request that outlasted its wait failed with code %d: %ls",
+				ResultCode, *ErrorMessage.Replace(TEXT("\n"), TEXT(" ")));
+		}
+		FinishControlRequest();
+	}
+
+	void FAnimGenOfflineWorkerProcess::DetachControlRequest()
+	{
+		if (ControlRequestState == EControlRequestState::Awaited)
+		{
+			ControlRequestState = EControlRequestState::Detached;
+		}
+	}
+
 	void FAnimGenOfflineWorkerProcess::Cancel()
 	{
 		if (bSharedMemoryAllocated)
@@ -745,7 +935,7 @@ namespace UE::AnimGenOffline
 		return bSuccess;
 	}
 
-	bool FAnimGenOfflineWorkerProcess::TerminateAndWait(bool bRequestCleanExit)
+	bool FAnimGenOfflineWorkerProcess::TerminateAndWait(bool bRequestCleanExit, double ReapWaitSeconds)
 	{
 		if (!bLaunched)
 		{
@@ -756,6 +946,13 @@ namespace UE::AnimGenOffline
 		{
 			// Give the worker a brief chance to exit cleanly before the force terminate.
 			Control.View[CtrlExit] = 1;
+#if WITH_DEV_AUTOMATION_TESTS
+			if (bSimulateSlowExitForTest)
+			{
+				bSimulateSlowExitForTest = false;
+				return false;
+			}
+#endif
 			for (int32 Attempt = 0; Attempt < 50 && Subprocess.IsRunning(); ++Attempt)
 			{
 				FPlatformProcess::Sleep(0.01f);
@@ -763,43 +960,91 @@ namespace UE::AnimGenOffline
 		}
 
 		Subprocess.Terminate();
+		DeleteRequestFile();
 
-		// FSubprocess::Terminate does not wait for the OS to reap the process. Pump Update until it
-		// reports dead, otherwise a relaunch would trip the already-launched check inside Launch.
-		for (int32 Attempt = 0; Attempt < 100 && Subprocess.IsRunning(); ++Attempt)
+		// Terminate does not wait for the OS to reap the process. Pump Update until it reports dead, so the death is
+		// observed by an Update that releases the process, otherwise a relaunch would trip the already launched check.
+		const double ReapDeadlineSeconds = FPlatformTime::Seconds() + ReapWaitSeconds;
+		while (Subprocess.Update() && FPlatformTime::Seconds() < ReapDeadlineSeconds)
 		{
 			FPlatformProcess::Sleep(0.01f);
-			Subprocess.Update();
 		}
 
 		if (Subprocess.IsRunning())
 		{
-			UE_LOGF(LogAnimGenOffline, Error,
-				"FAnimGenOfflineWorkerProcess - Worker '%ls' did not terminate in time. It cannot be relaunched yet.",
-				*WorkerScriptPath);
 			return false;
 		}
 
 		bLaunched = false;
 		bInitializing = false;
+		if (bExitPending)
+		{
+			CompletePendingExit();
+		}
 		return true;
+	}
+
+	void FAnimGenOfflineWorkerProcess::CompletePendingExit()
+	{
+		bExitPending = false;
+		UE_LOGF(LogAnimGenOffline, Display, "Inference worker stopped: Script={%ls} ShutdownSeconds=%.4f",
+			*WorkerScriptPath, FPlatformTime::Seconds() - ExitPendingStartTime);
 	}
 
 	void FAnimGenOfflineWorkerProcess::Shutdown()
 	{
-		const bool bWasLaunched = bLaunched;
+		ControlRequestState = EControlRequestState::None;
+		const bool bStopsRunningWorker = bLaunched && !bExitPending;
 		const double StartTime = FPlatformTime::Seconds();
-		if (!TerminateAndWait(/*bRequestCleanExit*/ true))
+
+		// A worker already left exiting had its wait, so a repeated shutdown only checks whether it is gone.
+		const double ReapWaitSeconds = bExitPending ? 0.0 : ShutdownReapWaitSeconds;
+		const bool bExited = TerminateAndWait(/*bRequestCleanExit*/ true, ReapWaitSeconds);
+
+		// The worker maps the regions itself, so releasing this side is safe while it is still exiting.
+		FreeSharedMemory();
+		if (!bStopsRunningWorker)
 		{
 			return;
 		}
-		FreeSharedMemory();
-		if (bWasLaunched)
+
+		if (bExited)
 		{
 			UE_LOGF(LogAnimGenOffline, Display, "Inference worker stopped: Script={%ls} ShutdownSeconds=%.4f",
 				*WorkerScriptPath, FPlatformTime::Seconds() - StartTime);
+			return;
 		}
+
+		BeginPendingExit(StartTime);
 	}
+
+	void FAnimGenOfflineWorkerProcess::BeginPendingExit(double ShutdownStartTime)
+	{
+		// Not an error: the worker was told to stop and only the OS teardown of its model is outstanding.
+		bExitPending = true;
+		bInitializing = false;
+		ExitPendingStartTime = ShutdownStartTime;
+		UE_LOGF(LogAnimGenOffline, Display,
+			"Inference worker is still exiting after %.1f seconds and is reaped once it is gone: Script={%ls}",
+			FPlatformTime::Seconds() - ShutdownStartTime, *WorkerScriptPath);
+	}
+
+	bool FAnimGenOfflineWorkerProcess::IsExiting() const
+	{
+		return bExitPending && IsRunning();
+	}
+
+#if WITH_DEV_AUTOMATION_TESTS
+	void FAnimGenOfflineWorkerProcess::SimulateSlowExitForTest()
+	{
+		bSimulateSlowExitForTest = true;
+	}
+
+	bool FAnimGenOfflineWorkerProcess::IsExitPendingForTest() const
+	{
+		return bExitPending;
+	}
+#endif
 
 	FAnimGenOfflineWorkerProcess* FAnimGenOfflineWorkerPool::FindOrAddWorker(const FAnimGenOfflineWorkerLaunchConfig& Config)
 	{
@@ -815,6 +1060,16 @@ namespace UE::AnimGenOffline
 			Worker = MakeUnique<FAnimGenOfflineWorkerProcess>(Config.WorkerScriptPath);
 		}
 		return Worker.Get();
+	}
+
+	FAnimGenOfflineWorkerProcess* FAnimGenOfflineWorkerPool::FindWorker(const FAnimGenOfflineWorkerLaunchConfig& Config) const
+	{
+		if (!Config.IsValid())
+		{
+			return nullptr;
+		}
+		const TUniquePtr<FAnimGenOfflineWorkerProcess>* Worker = WorkersByScriptPath.Find(FPaths::ConvertRelativePathToFull(Config.WorkerScriptPath));
+		return Worker ? Worker->Get() : nullptr;
 	}
 
 	void FAnimGenOfflineWorkerPool::PollAll()
@@ -834,6 +1089,29 @@ namespace UE::AnimGenOffline
 			TotalUsedBytes += Pair.Value->GetGpuMemoryUsedBytes();
 		}
 		return TotalUsedBytes;
+	}
+
+	bool FAnimGenOfflineWorkerPool::IsAnyWorkerRunningControlRequest() const
+	{
+		for (const TPair<FString, TUniquePtr<FAnimGenOfflineWorkerProcess>>& Pair : WorkersByScriptPath)
+		{
+			if (Pair.Value.IsValid() && Pair.Value->IsRunningControlRequest())
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void FAnimGenOfflineWorkerPool::ForEachWorker(TFunctionRef<void(const FAnimGenOfflineWorkerProcess& Worker)> Visitor) const
+	{
+		for (const TPair<FString, TUniquePtr<FAnimGenOfflineWorkerProcess>>& Pair : WorkersByScriptPath)
+		{
+			if (Pair.Value.IsValid())
+			{
+				Visitor(*Pair.Value);
+			}
+		}
 	}
 
 	void FAnimGenOfflineWorkerPool::ShutdownAll()

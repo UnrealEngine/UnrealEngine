@@ -267,7 +267,7 @@ namespace UE::Kimodo::Tests
 		Favorite->Favorite.Name = TEXT("Kellan");
 		TStrongObjectPtr<UAnimGenOfflineCharacterFavoriteAsset> ReopenedFavorite;
 		TStrongObjectPtr<UPackage> ReopenedPackage;
-		const FString SaveFilename = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("KellanFavorite_"), TEXT(".uasset"));
+		const FString SaveFilename = FPaths::CreateTempFilename(*FPaths::AutomationTransientDir(), TEXT("KellanFavorite_"), TEXT(".uasset"));
 		ON_SCOPE_EXIT
 		{
 			for (UAnimGenOfflineCharacterFavoriteAsset* Asset : {Favorite.Get(), ReopenedFavorite.Get()})
@@ -374,6 +374,10 @@ namespace UE::Kimodo::Tests
 		~FGenerationCharacter()
 		{
 			Sequence.Close();
+			if (GEditor)
+			{
+				GEditor->ResetTransaction(FText::FromString(TEXT("Kimodo generation test teardown")));
+			}
 			if (UBlueprint* Blueprint = ActorBlueprint.Get())
 			{
 				Blueprint->ClearFlags(RF_Public | RF_Standalone);
@@ -392,10 +396,14 @@ namespace UE::Kimodo::Tests
 
 		void ConfigureRealGeneration()
 		{
-			UKimodoPoseGenerator* Generator = Editor->GetKimodoPoseGenerator();
+			UKimodoPoseGenerator* Generator = Editor ? Editor->GetKimodoPoseGenerator() : nullptr;
+			if (!Generator)
+			{
+				return;
+			}
 			Generator->SetRandomSeed(12345);
 			Generator->SetNumVariations(1);
-			Generator->SetAnimDescriptionOverride(TEXT("A person stands still."));
+			Generator->SetAnimDescription(TEXT("A person stands still."));
 			Generator->SetQualityMode(EAnimGenOfflineQualityMode::Override);
 			Generator->SetDiffusionSteps(20);
 			Generator->SetPostProcessing(true);
@@ -535,9 +543,9 @@ namespace UE::Kimodo::Tests
 	}
 }
 
-// 1. Initialize an assembled Kimodo character and verify its actor, generator section, and persistent preparation settings.
+// 1. Initialize an assembled Kimodo character, which first round trips its favorite through a temporary package and verifies the recreated Body and Face, then verify its actor, generator section, and persistent preparation settings.
 // 2. Resolve the Body and Face mesh components and verify the prepared Face follows the created Body.
-// 3. Release the character fixture and its temporary sequence.
+// 3. Cleanup: the favorite file is deleted on scope exit, and the fixture closes its sequence, resets the undo history, clears the Blueprint flags and restores Live Updates.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoAssembledCharacterPreparationTest, "Animation.AnimGenOffline.Kimodo.Integration.AssembledCharacterPreparation",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -593,6 +601,7 @@ bool FKimodoAssembledCharacterPreparationTest::RunTest(const FString& Parameters
 // 2. Gather prompts and verify the last nonempty prior prompt and interior prompt each contribute 15 model frames.
 // 3. Verify empty and exclusive end keys are ignored and the total remains 30 frames.
 // 4. Gather with only a before trim prompt and with a description override, verifying each takes the expected precedence.
+// 5. Cleanup: the fixture closes the test sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoPromptBoundaryTest, "Animation.AnimGenOffline.Kimodo.Integration.TrimmedPromptBoundaries",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -616,7 +625,16 @@ bool FKimodoPromptBoundaryTest::RunTest(const FString& Parameters)
 	UAnimGenOfflineGeneratorSection& Section = *SectionPtr;
 	Section.SetRange(TRange<FFrameNumber>(24000, 48000));
 	UKimodoPoseGenerator* Generator = Character.Editor->GetKimodoPoseGenerator();
-	FMovieSceneStringChannel& Channel = Generator->GetAnimDescriptionChannel();
+	if (!TestNotNull(TEXT("The character has the Kimodo generator"), Generator) || !Generator)
+	{
+		return false;
+	}
+	FMovieSceneStringChannel* ChannelPtr = Generator->GetAnimDescriptionKeys();
+	if (!TestNotNull(TEXT("The generator has anim description keys"), ChannelPtr) || !ChannelPtr)
+	{
+		return false;
+	}
+	FMovieSceneStringChannel& Channel = *ChannelPtr;
 	Channel.Reset();
 	Channel.GetData().AddKey(0, FString(TEXT("Walk")));
 	Channel.GetData().AddKey(12000, FString(TEXT("Run")));
@@ -648,7 +666,7 @@ bool FKimodoPromptBoundaryTest::RunTest(const FString& Parameters)
 	FAnimGenOfflineInferenceInput SingleInput;
 	TestTrue(TEXT("Single prior key gathers"), Character.Editor->GatherInputs(Section, Character.Mesh->GetRefSkeleton(), *Sequencer, SingleInput, true));
 	TestEqual(TEXT("Single prior prompt does not become fallback text"), SingleInput.StringParams.FindRef(TEXT("description")), FString(TEXT("BeforeTrim")));
-	Generator->SetAnimDescriptionOverride(TEXT("Override"));
+	Generator->SetAnimDescription(TEXT("Override"));
 	FAnimGenOfflineInferenceInput OverrideInput;
 	TestTrue(TEXT("Override gathers"), Character.Editor->GatherInputs(Section, Character.Mesh->GetRefSkeleton(), *Sequencer, OverrideInput, true));
 	TestEqual(TEXT("Explicit override wins"), OverrideInput.StringParams.FindRef(TEXT("description")), FString(TEXT("Override")));
@@ -657,8 +675,9 @@ bool FKimodoPromptBoundaryTest::RunTest(const FString& Parameters)
 
 // 1. Create a section starting at tick 600 with a key at 1000, then repeat with an aligned section and key at 800.
 // 2. At a subframe playhead, verify target lookup snaps to relative model frame one while preserving authored and merged key identity.
-// 3. Gather constraints and prompts and verify both use that frame and split the second into one and 29 model frames.
+// 3. Gather inputs and verify the target pose frame index is one, the Stand and Walk prompts split into one and 29 model frames, and one second gives 30 frames.
 // 4. Add an effector key at another tick that snaps to the same frame and verify its own identity while the merged identity stays with Target Pose.
+// 5. Cleanup: each case's fixture closes its sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoSectionRelativeFrameTest, "Animation.AnimGenOffline.Kimodo.Integration.SectionRelativeFrameMapping",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -686,7 +705,16 @@ bool FKimodoSectionRelativeFrameTest::RunTest(const FString& Parameters)
 		UAnimGenOfflineGeneratorSection& Section = *SectionPtr;
 		Section.SetRange(TRange<FFrameNumber>(FFrameNumber(StartTicks[CaseIndex]), FFrameNumber(StartTicks[CaseIndex] + 24000)));
 		UKimodoPoseGenerator* Generator = Character.Editor->GetKimodoPoseGenerator();
-		FMovieSceneStringChannel& Prompts = Generator->GetAnimDescriptionChannel();
+		if (!TestNotNull(TEXT("The character has the Kimodo generator"), Generator) || !Generator)
+		{
+			return false;
+		}
+		FMovieSceneStringChannel* PromptsPtr = Generator->GetAnimDescriptionKeys();
+		if (!TestNotNull(TEXT("The generator has anim description keys"), PromptsPtr) || !PromptsPtr)
+		{
+			return false;
+		}
+		FMovieSceneStringChannel& Prompts = *PromptsPtr;
 		Prompts.Reset();
 		Prompts.GetData().AddKey(FFrameNumber(StartTicks[CaseIndex]), FString(TEXT("Stand")));
 		Prompts.GetData().AddKey(FFrameNumber(KeyTicks[CaseIndex]), FString(TEXT("Walk")));
@@ -752,12 +780,11 @@ bool FKimodoSectionRelativeFrameTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
-// 1. Retarget three authored SOMA poses to Manny, Quinn, UEFN, or UE4 without running inference.
-// 2. Verify automatic forward/reverse retargeters, target bone count, and finite normalized rotations.
-// 3. Compare the same arm pose at two actor placements and verify solved bones differ only by that placement.
-//    Verify rotating the upper arm moves a target bone beyond the root and preserves pose identity, actor, and effector metadata.
-// 4. Reverse retarget and verify SOMA bone names and world positions with at most 10 centimeters maximum error and
-//    two centimeters mean error per pose.
+// 1. Load the SOMA generation mesh and the case's mesh (Manny, Quinn, UEFN or UE4) and get the retarget pair from the module cache, verifying it is valid with forward and reverse retargeters.
+// 2. Author three SOMA poses with a left hand effector: the reference pose at frame 0, and the pose with the upper arm turned 60 degrees at frame 15 under a translated and rotated actor transform and at frame 30 at the origin.
+// 3. Forward retarget without inference and verify three frames with the character bone count, that the placed frame equals the origin frame moved by the actor transform, finite normalized rotations, and that the turned arm moves a bone beyond the root.
+// 4. Reverse retarget and verify SOMA bone names, the frame index, actor transform and effector of frame 15, a round trip error of at most 10 cm per bone, and a mean error of at most 2 cm over all bones of the three poses.
+// 5. Cleanup: nothing to restore, the meshes are released by TStrongObjectPtr and the pair stays in the module cache.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoSomaRetargetTest, "Animation.AnimGenOffline.Kimodo.Integration.SomaRetarget",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -925,6 +952,7 @@ bool FKimodoSomaRetargetTest::RunTest(const FString& Parameters)
 // 3. Verify seed, effector names, frame indices, and that only the explicit full pose is marked full body.
 // 4. Compare every captured bone against origin relative packed inputs, checking frame identity, array dimensions, and bone order.
 // 5. Verify centimeter to meter and Z up to Y up conversion, quaternion basis, and quaternion component ordering.
+// 6. Cleanup: the fixture closes the test sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoEffectorInputTest, "Animation.AnimGenOffline.Kimodo.Integration.EffectorConstraintValues",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -948,6 +976,10 @@ bool FKimodoEffectorInputTest::RunTest(const FString& Parameters)
 	UAnimGenOfflineGeneratorSection& Section = *SectionPtr;
 	Section.SetDurationInSeconds(1.0);
 	UKimodoPoseGenerator* Generator = Character.Editor->GetKimodoPoseGenerator();
+	if (!TestNotNull(TEXT("The character has the Kimodo generator"), Generator) || !Generator)
+	{
+		return false;
+	}
 	Generator->SetRandomSeed(2468);
 	const TSharedPtr<ISequencer> Sequencer = Character.Sequence.GetSequencer();
 	if (!TestNotNull(TEXT("Sequencer is available"), Sequencer.Get()) || !Sequencer)
@@ -1051,6 +1083,7 @@ bool FKimodoEffectorInputTest::RunTest(const FString& Parameters)
 // 2. Request one second of SOMA motion with seed 12345, one variation, 20 diffusion steps, native correction, and a frame 15 target.
 // 3. Verify the gathered seed and pose constraint, then run real generation and baking.
 // 4. Verify 30 frames, finite normalized transforms, all generated bones, a one second animation, and a held endpoint matching the final sample.
+// 5. Cleanup: the fixture closes the test sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoGenerationSmokeTest, "Animation.AnimGenOffline.Kimodo.Slow.GenerationSmoke",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1289,8 +1322,12 @@ namespace UE::Kimodo::Tests
 	}
 }
 
-// 1. Build a plugin mesh Blueprint with owned materials and a hand probe, then reload its favorite.
-// 2. Generate, rebake, export, and reopen, verify poses and relationships, then close sequences and release assets.
+// 1. Opt in with KimodoGenerationSmoke and require both offline variables, then build a Blueprint with a Manny Body that gets a dynamic material, a hidden Quinn Face that follows the Body and a probe on its hand_r socket, round trip its favorite through a temporary package and create the character.
+// 2. After one editor tick, capture the component hierarchy and verify the secondary meshes, the Face mesh and every relationship, then key a target pose at model frame 15 of a one second section.
+// 3. Generate with seeds 12345 and 12346 and verify each body animation uses the selected skeleton and keeps every relationship.
+// 4. Store both results as variations, select the second and rebake it, set up the Control Rig, key the generated poses, leave rig editing and verify the fixed body frame and relationships. With KimodoKellanRender, also save frames 0, 15 and 29 as PNG files under Saved/Automation/Kellan.
+// 5. Export the selected body to a /Temp package and verify its skeleton, then save the sequence to a temporary file, reload it as a distinct package, reopen it and verify the section resolves with two variations and an animation, and the reopened actor keeps every relationship.
+// 6. Cleanup: release the export and the reopened sequence, delete the temporary file, close both sequences, reset the undo history, clear the Blueprint flags and restore Live Updates. Rendered PNG files are kept for inspection.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoKellanGenerationSmokeTest, "Animation.AnimGenOffline.Kimodo.Slow.AssembledCharacter",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1517,7 +1554,7 @@ bool FKimodoKellanGenerationSmokeTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			TStrongObjectPtr<UPackage> ReopenedPackage;
-			const FString SaveFilename = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("KellanCharacter_"), TEXT(".uasset"));
+			const FString SaveFilename = FPaths::CreateTempFilename(*FPaths::AutomationTransientDir(), TEXT("KellanCharacter_"), TEXT(".uasset"));
 			ON_SCOPE_EXIT
 			{
 				if (UPackage* LoadedPackage = ReopenedPackage.Get())
@@ -1632,6 +1669,7 @@ bool FKimodoKellanGenerationSmokeTest::RunTest(const FString& Parameters)
 // 3. For two, three, and 30 frames, run real inference with seed 12345, one variation, 20 diffusion steps, and native correction.
 // 4. Verify exact requested and generated frame counts, all SOMA bones, model frame rate, and finite normalized transforms.
 // 5. Bake and verify animation duration equals the requested number of model frame intervals.
+// 6. Cleanup: the fixture closes the test sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoShortSectionGenerationTest, "Animation.AnimGenOffline.Kimodo.Slow.ShortSections",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1677,7 +1715,12 @@ bool FKimodoShortSectionGenerationTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	const FFrameRate ModelFrameRate = Character.Editor->GetKimodoPoseGenerator()->GetModelFrameRate();
+	const UKimodoPoseGenerator* RateGenerator = Character.Editor->GetKimodoPoseGenerator();
+	if (!TestNotNull(TEXT("The character has the Kimodo generator"), RateGenerator) || !RateGenerator)
+	{
+		return false;
+	}
+	const FFrameRate ModelFrameRate = RateGenerator->GetModelFrameRate();
 	MovieScene->SetTickResolutionDirectly(FFrameRate(24000, 1));
 	MovieScene->SetDisplayRate(ModelFrameRate);
 	const FFrameNumber StartTick(24000);
@@ -1760,13 +1803,11 @@ bool FKimodoShortSectionGenerationTest::RunTest(const FString& Parameters)
 }
 
 
-// 1. Configure the selected prompt case at 30 model fps and 24 display fps and gather its effective segments and warnings.
-// 2. Verify warning count, code, text, and blocking status agree with those segments.
-//    OneFrame blocks, while TwoFrames and TenSeconds have no warning. OverTenSeconds gives one advisory.
-//    SplitTenSeconds permits two ten second segments. LongFirstPart and LongLastPart warn only on the long segment.
-//    BothPartsLong gives two advisories. DuplicateDescriptions, Override, EmptyKeys, and SnappedDuplicateKeys give one long segment advisory.
-//    Trimmed retains five and ten second segments without warnings.
-// 3. Change the already dirty section to two frames without prompt keys or override and verify obsolete warnings clear and generation is allowed.
+// 1. Create a transient movie scene at 24000 ticks and 24 display fps with a Kimodo section, then set up the case: one, two, 300 or 301 frames without keys, Trimmed with keys at 0 and 10 s on a section from 5 to 20 s, or keys at 0 and 300 model frames (301 or 299 for the long part cases) over 600 frames with a repeated text, an empty text, an override or a key that snaps onto the split, or keys at 0 and 301 over 602 frames.
+// 2. Verify only OneFrame warns, with the blocking Kimodo.SectionTooShort code and a message, and that every other case can generate.
+// 3. Verify GetAnimDescriptionSegments gives the expected segments: parts over 300 model frames split into 151 and 150, and repeated, empty, overridden and snapped keys give 300 and 300.
+// 4. Clear the keys and the text, shrink the section to two frames and verify the warnings clear and generation is allowed.
+// 5. Cleanup: the transient objects are released with the movie scene.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoGenerationWarningTest, "Animation.AnimGenOffline.Kimodo.Validation.Warnings",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1787,7 +1828,12 @@ bool FKimodoGenerationWarningTest::RunTest(const FString& Parameters)
 	UAnimGenOfflineGeneratorSection* Section = NewObject<UAnimGenOfflineGeneratorSection>(MovieScene.Get());
 	UKimodoPoseGenerator* Generator = NewObject<UKimodoPoseGenerator>(Section);
 	Section->SetPoseGenerator(Generator, false);
-	FMovieSceneStringChannel& Channel = Generator->GetAnimDescriptionChannel();
+	FMovieSceneStringChannel* ChannelPtr = Generator->GetAnimDescriptionKeys();
+	if (!TestNotNull(TEXT("The generator has anim description keys"), ChannelPtr) || !ChannelPtr)
+	{
+		return false;
+	}
+	FMovieSceneStringChannel& Channel = *ChannelPtr;
 	Channel.Reset();
 	int32 NumFrames = 600;
 	int32 ExpectedWarnings = 1;
@@ -1795,8 +1841,8 @@ bool FKimodoGenerationWarningTest::RunTest(const FString& Parameters)
 	if (Parameters == TEXT("OneFrame") || Parameters == TEXT("TwoFrames") || Parameters == TEXT("TenSeconds") || Parameters == TEXT("OverTenSeconds"))
 	{
 		NumFrames = Parameters == TEXT("OneFrame") ? 1 : Parameters == TEXT("TwoFrames") ? 2 : Parameters == TEXT("TenSeconds") ? 300 : 301;
-		ExpectedWarnings = NumFrames == 1 || NumFrames > 300 ? 1 : 0;
-		ExpectedSegments = {NumFrames};
+		ExpectedWarnings = NumFrames == 1 ? 1 : 0;
+		ExpectedSegments = NumFrames > 300 ? TArray<int32>{151, 150} : TArray<int32>{NumFrames};
 	}
 	else if (Parameters == TEXT("Trimmed"))
 	{
@@ -1811,27 +1857,31 @@ bool FKimodoGenerationWarningTest::RunTest(const FString& Parameters)
 		Channel.GetData().AddKey(0, FString(TEXT("Walk")));
 		Channel.GetData().AddKey(SplitFrame * 800,
 			Parameters == TEXT("DuplicateDescriptions") ? FString(TEXT("Walk")) : Parameters == TEXT("EmptyKeys") ? FString() : FString(TEXT("Run")));
+		ExpectedWarnings = 0;
+		ExpectedSegments = {300, 300};
 		if (Parameters == TEXT("BothPartsLong"))
 		{
 			NumFrames = 602;
 			Channel.Reset();
 			Channel.GetData().AddKey(0, FString(TEXT("Walk")));
 			Channel.GetData().AddKey(301 * 800, FString(TEXT("Run")));
-			ExpectedWarnings = 2;
-			ExpectedSegments = {301, 301};
+			ExpectedSegments = {151, 150, 151, 150};
 		}
 		else if (Parameters == TEXT("Override"))
 		{
-			Generator->SetAnimDescriptionOverride(TEXT("Stand"));
+			Generator->SetAnimDescription(TEXT("Stand"));
 		}
 		else if (Parameters == TEXT("SnappedDuplicateKeys"))
 		{
 			Channel.GetData().AddKey(300 * 800 + 1, FString(TEXT("Walk")));
 		}
-		else if (Parameters != TEXT("DuplicateDescriptions") && Parameters != TEXT("EmptyKeys"))
+		else if (Parameters == TEXT("LongFirstPart"))
 		{
-			ExpectedWarnings = Parameters == TEXT("SplitTenSeconds") ? 0 : 1;
-			ExpectedSegments = {SplitFrame, NumFrames - SplitFrame};
+			ExpectedSegments = {151, 150, 299};
+		}
+		else if (Parameters == TEXT("LongLastPart"))
+		{
+			ExpectedSegments = {299, 151, 150};
 		}
 	}
 	Section->SetRange(TRange<FFrameNumber>(Parameters == TEXT("Trimmed") ? 120000 : 0, NumFrames * 800));
@@ -1840,17 +1890,16 @@ bool FKimodoGenerationWarningTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Only the one-frame section blocks generation"), Section->CanGenerateAnimation(), Parameters != TEXT("OneFrame"));
 	for (const FAnimGenOfflineGenerationWarning& Warning : Section->GetGenerationWarnings())
 	{
-		TestEqual(TEXT("Warnings carry a stable diagnostic code"), Warning.Code,
-			Parameters == TEXT("OneFrame") ? FName("Kimodo.SectionTooShort") : FName("Kimodo.AnimationTooLong"));
-		TestEqual(TEXT("Long parts remain advisory"), Warning.bBlocksGeneration, Parameters == TEXT("OneFrame"));
+		TestEqual(TEXT("The one frame warning carries its stable diagnostic code"), Warning.Code, FName("Kimodo.SectionTooShort"));
+		TestTrue(TEXT("The one frame warning blocks generation"), Warning.bBlocksGeneration);
 		TestFalse(TEXT("Warnings explain the problem"), Warning.Message.IsEmpty());
 	}
 	TArray<FString> Descriptions;
 	TArray<int32> SegmentFrames;
-	Generator->GetAnimationDescriptionSegments(*Section, Descriptions, SegmentFrames);
+	Generator->GetAnimDescriptionSegments(*Section, Descriptions, SegmentFrames);
 	TestTrue(TEXT("Warning segmentation matches the inference segments"), SegmentFrames == ExpectedSegments);
 	Channel.Reset();
-	Generator->SetAnimDescriptionOverride(FString());
+	Generator->SetAnimDescription(FString());
 	Section->SetRange(TRange<FFrameNumber>(0, 1600));
 	Section->SetNeedsRegenerate(true);
 	TestTrue(TEXT("Editing an already-dirty section clears obsolete warnings"), Section->GetGenerationWarnings().IsEmpty());
@@ -1858,11 +1907,12 @@ bool FKimodoGenerationWarningTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Resize a real Kimodo section from two model frames to one within a transaction and verify generation becomes blocked.
-// 2. Try direct generation, the section Generate action, and Generate All and verify none starts inference.
-// 3. Undo and verify the two frame range, empty warning list, and generation eligibility return.
-// 4. Extend to 301 frames and verify the advisory still permits a request to queue.
-// 5. Clear the section and verify the queued request is canceled before inference begins.
+// 1. Create a Kimodo character and, in a latent command, wait up to 30 seconds until the editor can transact, then set 24000 ticks and a two model frame section.
+// 2. Shorten the section to one model frame inside a transaction and verify it cannot generate, direct generation fails, and neither the section Generate action nor Generate All queues a request.
+// 3. Undo and verify the two frame range returns with no warnings and generation allowed.
+// 4. Set eight variations on a 600 model frame section and verify exactly one advisory warning, that the section can still generate, and that the Generate action queues a request.
+// 5. Clear the section and verify the queued request is canceled before inference.
+// 6. Cleanup: the shared fixture closes the sequence, resets the undo history and restores Live Updates when the latent command releases it.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoGenerationWarningIntegrationTest, "Animation.AnimGenOffline.Kimodo.Integration.WarningGenerationGuards",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1883,7 +1933,7 @@ bool FKimodoGenerationWarningIntegrationTest::RunTest(const FString& Parameters)
 				AddError(TEXT("The editor did not become ready for the warning undo test."));
 				return true;
 			}
-			if (!GEditor->CanTransact())
+			if (!GEditor || !GEditor->CanTransact())
 			{
 				return false;
 			}
@@ -1917,10 +1967,16 @@ bool FKimodoGenerationWarningIntegrationTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Undo restores the two-frame range"), Section.GetRange() == TRange<FFrameNumber>(0, 1600));
 			TestTrue(TEXT("Undo restores generation eligibility"), Section.CanGenerateAnimation());
 			TestTrue(TEXT("Undo clears the blocking warning"), Section.GetGenerationWarnings().IsEmpty());
-			Section.SetRange(TRange<FFrameNumber>(0, 301 * 800));
+			UKimodoPoseGenerator* KimodoGenerator = Cast<UKimodoPoseGenerator>(Section.GetPoseGenerator());
+			if (!TestNotNull(TEXT("The section has a Kimodo generator"), KimodoGenerator) || !KimodoGenerator)
+			{
+				return true;
+			}
+			KimodoGenerator->SetNumVariations(8);
+			Section.SetRange(TRange<FFrameNumber>(0, 600 * 800));
 			Section.SetNeedsRegenerate(true);
-			TestTrue(TEXT("A long animation only warns"), Section.CanGenerateAnimation());
-			TestEqual(TEXT("A long animation registers its advisory"), Section.GetGenerationWarnings().Num(), 1);
+			TestTrue(TEXT("More variations than the frame budget holds only warn"), Section.CanGenerateAnimation());
+			TestEqual(TEXT("More variations than the frame budget holds register one advisory"), Section.GetGenerationWarnings().Num(), 1);
 			FAnimGenOfflineEditorHelpers::GenerateAnimation(*Sequencer, Section);
 			TestTrue(TEXT("Advisory warnings allow requests to queue"), FAnimGenOfflineModule::GetGenerationProgress(&Section).IsSet());
 			FAnimGenOfflineEditorHelpers::ClearAnimation(Section);
@@ -1931,9 +1987,10 @@ bool FKimodoGenerationWarningIntegrationTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Seed description and segment arrays, then request zero-duration prompt segments and verify that both outputs clear.
-// 2. Request a positive subframe duration with and without a description override, and verify that each
-//    yields one prompt and one rounded-up model frame.
+// 1. Create a transient movie scene and a Kimodo section with an inclusive range from tick 0 to tick 0, which has no duration.
+// 2. With and without a description override, seed the output arrays with old values, request the segments and verify both arrays are cleared.
+// 3. Set a range from tick 0 to tick 1 and, with and without the override, verify one segment of one model frame with the override text or the Neutral Locomotion default.
+// 4. Cleanup: the transient objects are released with the movie scene.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoZeroFrameSegmentsClearPreviousResultsTest, "Animation.AnimGenOffline.Kimodo.Validation.ZeroFrameSegmentsClearPreviousResults",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1947,20 +2004,20 @@ bool FKimodoZeroFrameSegmentsClearPreviousResultsTest::RunTest(const FString& Pa
 	Section->SetRange(TRange<FFrameNumber>::Inclusive(FFrameNumber(0), FFrameNumber(0)));
 	for (const bool bOverride : {false, true})
 	{
-		Generator->SetAnimDescriptionOverride(bOverride ? TEXT("Walk") : TEXT(""));
+		Generator->SetAnimDescription(bOverride ? TEXT("Walk") : TEXT(""));
 		TArray<FString> Descriptions = {TEXT("Old description")};
 		TArray<int32> SegmentFrames = {10};
-		Generator->GetAnimationDescriptionSegments(*Section, Descriptions, SegmentFrames);
+		Generator->GetAnimDescriptionSegments(*Section, Descriptions, SegmentFrames);
 		TestTrue(TEXT("Zero duration clears descriptions"), Descriptions.IsEmpty());
 		TestTrue(TEXT("Zero duration clears segment lengths"), SegmentFrames.IsEmpty());
 	}
 	Section->SetRange(TRange<FFrameNumber>(0, 1));
 	for (const bool bOverride : {false, true})
 	{
-		Generator->SetAnimDescriptionOverride(bOverride ? TEXT("Walk") : TEXT(""));
+		Generator->SetAnimDescription(bOverride ? TEXT("Walk") : TEXT(""));
 		TArray<FString> Descriptions;
 		TArray<int32> SegmentFrames;
-		Generator->GetAnimationDescriptionSegments(*Section, Descriptions, SegmentFrames);
+		Generator->GetAnimDescriptionSegments(*Section, Descriptions, SegmentFrames);
 		if (TestEqual(TEXT("Positive duration retains its prompt"), Descriptions.Num(), 1))
 		{
 			TestEqual(TEXT("Positive duration resolves the override or the neutral fallback"), Descriptions[0],
@@ -2008,8 +2065,10 @@ namespace UE::Kimodo::Tests
 	};
 }
 
-// 1. Finalize synthetic Kimodo output using translated request origins and contact samples.
-// 2. Verify that root motion and contacts restore the origin exactly once while child local transforms remain unchanged.
+// 1. Build synthetic Kimodo output of 30 frames with a root moving 10 cm per frame, two legs and contact flags on both feet.
+// 2. For both actor movement modes and two request origins rotated by 37 degrees, finalize the output with a transient editor and section.
+// 3. Verify the world root is the origin plus the root travel without rotation, the child keeps its local offset, and the foot contact is kept and restored to world space.
+// 4. Cleanup: the transient objects are released by TStrongObjectPtr.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoGenerationOriginFinalizeTest, "Animation.AnimGenOffline.Kimodo.Numerical.GenerationOriginFinalize",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2051,6 +2110,7 @@ bool FKimodoGenerationOriginFinalizeTest::RunTest(const FString& Parameters)
 
 // 1. Finalize scaled Main Mesh output with both actor movement modes, then verify root, child, trajectory, and contact transforms.
 // 2. Reject nonuniform scale and verify no valid output remains.
+// 3. Cleanup: the transient editor and section are released by TStrongObjectPtr.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoMainMeshScaleFinalizeTest, "Animation.AnimGenOffline.Kimodo.Numerical.MainMeshScaleFinalize",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2119,9 +2179,12 @@ bool FKimodoMainMeshScaleFinalizeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Supply valid pose keys together with malformed bone arrays and effector references to those malformed poses.
-// 2. Gather pose constraints and verify valid keys are packed while malformed poses and their references are omitted.
-// 3. Pack authored target transforms and verify the implicit frame zero anchor, both key buffer sizes, and origin relative values.
+// 1. Create a transient Kimodo editor at an origin of 100 cm on X with a valid one bone pose at frame 3 for the left hand and a pose without positions at frame 7 for the left foot.
+// 2. Set the pose and effector constraints and verify the expected skip error, that only frame 3 is packed with its effector, one bone of positions and rotations, one full body flag, and a position relative to the origin in meters.
+// 3. Add a transform key at frame 5 and verify the implicit frame 0 anchor, both key buffer sizes and an origin relative position.
+// 4. With an origin scaled by 2, verify the pose position removes the scale before the meter conversion and swaps UE Y and Z into model Z and Y.
+// 5. With a Main Mesh offset under a scaled actor, verify the initial anchor is zero, the key positions follow the actor rotation before scale normalization, and the packed heading includes the mesh to actor rotation.
+// 6. Cleanup: the editor is released by TStrongObjectPtr.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKimodoInvalidPoseConstraintTest, "Animation.AnimGenOffline.Kimodo.Numerical.InvalidPoseConstraints",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2207,9 +2270,11 @@ bool FKimodoInvalidPoseConstraintTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-// 1. Gather baseline and translated character inputs for free motion, spline trajectory, or authored targets.
-// 2. Compare the buffers each case actually populates to verify origin-relative packing with unchanged heading.
-// 3. Gather again with a reusable trajectory and verify that a cache hit reuses the samples and a cache miss resamples.
+// 1. For the FreeX, FreeYZRotated, Trajectory (Sequencer movement) or AuthoredTargets case, create a Kimodo character at the origin and another at the case offset, both facing 37 degrees except for FreeX. AuthoredTargets adds a target pose, a target transform and a left hand effector key.
+// 2. Gather each placement and verify the world origin in the request, that the initial transform matches dense sampling, that gathering and sampling keep the playhead, and that only Trajectory keeps one trajectory transform per frame.
+// 3. Move the actor and verify a reusable gather hits the cache with unchanged samples, then shorten the section and verify the miss resamples the moved actor.
+// 4. Verify trajectory, target transform and target pose positions match between placements where the case fills them and are empty otherwise, and that the heading is unchanged. AuthoredTargets also checks pose positions exist and two transform frames.
+// 5. Cleanup: each placement's fixture closes its sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoGenerationOriginInputsTest, "Animation.AnimGenOffline.Kimodo.Integration.GenerationOriginInputs",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2411,8 +2476,10 @@ namespace UE::Kimodo::Tests
 	}
 }
 
-// 1. Gather a scaled offset Main Mesh using Sequencer travel or cached targets, verifying scale and playhead restoration.
-// 2. Check cache reuse and invalidation across scale, respawn, and Main Mesh offset changes, then close and destroy actors.
+// 1. Open a test sequence and spawn a transient actor scaled by 2, translated and rotated, with a secondary mesh and a hidden offset MainBody mesh, then adopt it as a Kimodo character with MainBody as the explicit Main Mesh.
+// 2. SequencerTrajectory: add a transform track that moves the actor 600 cm in one second, gather, and verify the Main Mesh frame flag, the initial frame, the restored playhead, and 30 trajectory frames with world scale 2 and 0.1 m model travel per frame without vertical or lateral travel.
+// 3. CacheAndRespawn: key a target transform, gather, verify the same frame checks and that the stationary target packs at the anchor, then verify a moved actor hits the cache, a scale of 3 misses it, an equivalent replacement actor keeps the identity and the samples, and a changed Main Mesh offset changes the identity and resamples.
+// 4. Cleanup: close the sequence, deselect and destroy both spawned actors, then the fixture resets the undo history and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoMainMeshInputsTest, "Animation.AnimGenOffline.Kimodo.Integration.MainMeshInputs",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2686,6 +2753,7 @@ bool FKimodoMainMeshInputsTest::RunTest(const FString& Parameters)
 // 1. With offline model caches and the opt-in generation flag, generate the same seeded walk at the origin and 400 centimeters away.
 // 2. Compare all frames to verify translated world trajectories with identical headings and local animation.
 // 3. Verify that the baked actor starts at the translated trajectory.
+// 4. Cleanup: each placement's fixture closes its sequence, resets the undo history and restores Live Updates.
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FKimodoGenerationOriginSmokeTest, "Animation.AnimGenOffline.Kimodo.Slow.GenerationOrigin",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -2711,7 +2779,12 @@ bool FKimodoGenerationOriginSmokeTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		Character.ConfigureRealGeneration();
-		Character.Editor->GetKimodoPoseGenerator()->SetAnimDescriptionOverride(TEXT("A person walks forward."));
+		UKimodoPoseGenerator* WalkGenerator = Character.Editor->GetKimodoPoseGenerator();
+		if (!TestNotNull(TEXT("The character has the Kimodo generator"), WalkGenerator) || !WalkGenerator)
+		{
+			return false;
+		}
+		WalkGenerator->SetAnimDescription(TEXT("A person walks forward."));
 		UAnimGenOfflineGeneratorSection* SectionPtr = Character.Creation.GeneratorSection.Get();
 		AActor* PlacedActor = Character.Creation.MainActor.Get();
 		if (!TestNotNull(TEXT("Generator section is alive"), SectionPtr) || !SectionPtr ||

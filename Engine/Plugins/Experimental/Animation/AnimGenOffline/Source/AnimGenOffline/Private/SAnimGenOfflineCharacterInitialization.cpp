@@ -823,7 +823,7 @@ namespace UE::AnimGenOffline
 		if (TimedInitializationRevision == InitializationRevision && InitializationStageStartTime > 0.0 &&
 			(bFinished || TimedInitializationStage != InitializationStage))
 		{
-			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Display,
+			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Verbose,
 				"Character stage '%ls': %.3f seconds elapsed, %.3f seconds active", *TimedInitializationStageText.ToString(),
 				CurrentTime - InitializationStageStartTime, InitializationStageActiveSeconds);
 		}
@@ -873,8 +873,10 @@ namespace UE::AnimGenOffline
 				Result = InitializeOnTick(StepStartTime, DeltaTime);
 				InitializationStageActiveSeconds += FPlatformTime::Seconds() - StepStartTime;
 				RecordInitializationStageTiming(Result == EActiveTimerReturnType::Stop);
+				// Discovery flows straight into building the cards, so when it is quick the favorites paint on the first tick.
+				const bool bStepsChain = PreviousStage == EInitializationStage::DiscoverFavorites || PreviousStage >= EInitializationStage::LoadRigs;
 				if (Result == EActiveTimerReturnType::Stop || bClosing || bInitializationCancelRequested ||
-					PreviousStage < EInitializationStage::LoadRigs || PreviousStage == InitializationStage || TickRevision != InitializationRevision || bInitializationRestartQueued ||
+					!bStepsChain || PreviousStage == InitializationStage || TickRevision != InitializationRevision || bInitializationRestartQueued ||
 					!PendingInitializationPaths.IsEmpty() || FPlatformTime::Seconds() - TickStartTime >= 0.002)
 				{
 					break;
@@ -886,7 +888,7 @@ namespace UE::AnimGenOffline
 			TickCharacterValidation(DeltaTime);
 		}
 		const double TickSeconds = FPlatformTime::Seconds() - TickStartTime;
-		UE_CLOGF(TickSeconds > 0.1, LogAnimGenOfflineCharacterInitialization, Display,
+		UE_CLOGF(TickSeconds > 0.1, LogAnimGenOfflineCharacterInitialization, Verbose,
 			"Character preparation step '%ls' took %.3f seconds", *StageText.ToString(), TickSeconds);
 		if (bClosing || bInitializationCancelRequested)
 		{
@@ -926,7 +928,7 @@ namespace UE::AnimGenOffline
 		}
 		if (InitializationLoadStartTime > 0.0)
 		{
-			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Display,
+			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Verbose,
 				"Loaded character asset batch (%d assets) in %.3f seconds", NumInitializationLoadingAssets,
 				FPlatformTime::Seconds() - InitializationLoadStartTime);
 			InitializationLoadStartTime = 0.0;
@@ -978,14 +980,23 @@ namespace UE::AnimGenOffline
 				}
 			}
 			InitializationStage = EInitializationStage::BuildFavorites;
-			RequestInitializationAssets(MoveTemp(Paths));
+			if (RequestInitializationAssets(Paths))
+			{
+				// A legacy favorite can pull a whole character in with it, so show the others and their thumbnails meanwhile.
+				LoadFavoriteStore(Paths);
+				BuildFavoriteItems();
+			}
 			break;
 		}
 		case EInitializationStage::BuildFavorites:
+		{
+			const TSharedPtr<FAnimGenOfflineCharacterFavoriteItem> PreviousSelection = SelectedFavorite;
 			LoadFavoriteStore();
 			BuildFavoriteItems();
+			RestoreFavoriteTileSelection(PreviousSelection);
 			InitializationStage = EInitializationStage::LoadCharacter;
 			break;
+		}
 		case EInitializationStage::LoadCharacter:
 		{
 			InitializationRigResolver.Reset();
@@ -1198,7 +1209,7 @@ namespace UE::AnimGenOffline
 			RetargeterAuxiliaryLoadHandles.Reset();
 			RetargeterRequiredPaths.Reset();
 			RefreshFavoriteSourceControlStatus();
-			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Display, "Character initialization completed in %.3f seconds", FPlatformTime::Seconds() - InitializationStartTime);
+			UE_LOGF(LogAnimGenOfflineCharacterInitialization, Log, "Character initialization completed in %.3f seconds", FPlatformTime::Seconds() - InitializationStartTime);
 			return EActiveTimerReturnType::Stop;
 		}
 		return EActiveTimerReturnType::Continue;

@@ -76,18 +76,27 @@ struct FAnimGenOfflineTrajectoryKey
 	FQuat Rotation = FQuat::Identity;
 };
 
-// The trajectory generation mode. Should it be based on duration or distance?
+// Which two of speed, distance and duration a trajectory is given. The third follows from them.
 UENUM()
 enum class EAnimGenOfflineTrajectoryMode : uint8
 {
-	// The trajectory will last a given time duration. 
-	Duration,
+	// The speed and a duration are given. The distance follows and the section is resized to the duration.
+	Duration UMETA(DisplayName = "Speed And Duration"),
 
-	// The trajectory will traverse a specific distance in world space units.
-	Distance
+	// The speed and a distance are given. The duration follows and the section is resized to it.
+	Distance UMETA(DisplayName = "Speed And Distance"),
+
+	// The speed is given and the section keeps its length. The distance follows.
+	SectionLength UMETA(DisplayName = "Speed And Section Length"),
+
+	// A distance and a duration are given. The speed follows and the section is resized to the duration.
+	DistanceAndDuration UMETA(DisplayName = "Distance And Duration"),
+
+	// A distance is given and the section keeps its length. The speed follows.
+	DistanceAndSectionLength UMETA(DisplayName = "Distance And Section Length")
 };
 
-UCLASS(Abstract, EditInlineNew, DefaultToInstanced, MinimalAPI)
+UCLASS(Abstract, BlueprintType, EditInlineNew, DefaultToInstanced, MinimalAPI)
 class UAnimGenOfflineTrajectoryGenerator : public UObject
 {
 	GENERATED_BODY()
@@ -99,13 +108,14 @@ public:
 	                                             UMovieScene3DAttachSection& AttachSection);
 	UE_API virtual bool IsReadyToGenerateTrajectory() const;
 
+	// Checks the settings against the limits a trajectory has, for a section of the given duration, before anything changes.
+	// Returns false with the reason when a limit is passed. The base class has no limits.
+	UE_API virtual bool CheckLimits(double SectionDurationSeconds, FString& OutReason) const;
+
 protected:
 	UE_API static UMovieScene3DTransformSection* CreateTransformSection(const TRange<FFrameNumber>& Range,
 	                                                                    UMovieScene3DTransformTrack& TransformTrack);
 	UE_API static FFrameNumber SecondsToFrame(const UMovieScene* MovieScene, double TimeSeconds);
-	UE_API static int32 CalcNumFramesNeeded(const UMovieScene* MovieScene, const TRange<FFrameNumber>& SectionRange,
-	                                        const FFrameRate& TargetFrameRate);
-	UE_API static FVector GetDirectionVector(EAnimGenOfflineTrajectoryDirection Direction);
 	UE_API static void ClearKeyFrames(UMovieScene3DTransformTrack& TransformTrack);
 
 	UE_API static void CreateKeyFrame(const FFrameNumber& FrameNumber,
@@ -128,6 +138,22 @@ protected:
 	UE_API static bool CreateSplineOffsetKeyframes(UMovieScene* MovieScene,
 	                                               const TRange<FFrameNumber> Range,
 	                                               const UCineSplineComponent& SplineComponent);
+
+	// Keys the rail position over time for a speed that changes along the spline. Positions run from 0 at the start of
+	// the spline to 1 at its end by distance, one per entry of TimesInSeconds, which count from the start of Range.
+	UE_API static bool CreateSplinePositionKeyframes(UMovieScene* MovieScene,
+	                                                 const TRange<FFrameNumber> Range,
+	                                                 const UCineSplineComponent& SplineComponent,
+	                                                 TConstArrayView<double> TimesInSeconds,
+	                                                 TConstArrayView<float> Positions);
+
+	// Keys the yaw the rail adds to the facing of its path, with linear keys. TimesInSeconds count from the start of Range.
+	// Without keys it removes the keys of an earlier generation, and their track when nothing else is on it.
+	UE_API static bool CreateFacingOffsetKeyframes(UMovieScene* MovieScene,
+	                                               const TRange<FFrameNumber> Range,
+	                                               const UCineSplineComponent& SplineComponent,
+	                                               TConstArrayView<double> TimesInSeconds,
+	                                               TConstArrayView<float> YawOffsets);
 };
 
 #undef UE_API

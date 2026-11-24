@@ -8,7 +8,7 @@
 
 // End effectors that can be authored as sparse targets, as a bitmask so one frame can carry several.
 // This is the complete set the model supports, any other joint has to be authored as a target pose.
-UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+UENUM(BlueprintType, Flags, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
 enum class EAnimGenOfflineEffector : uint8
 {
 	None = 0,

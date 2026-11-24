@@ -355,6 +355,7 @@ namespace UE::AnimGenOffline
 	// 1. Load nine valid favorites mixed with a missing asset and verify that the valid entries and plugin default survive.
 	// 2. Add invalid data and duplicate IDs or names and verify that the first valid entry wins.
 	// 3. Reload with only failed project assets and verify that stale entries clear while plugin defaults remain.
+	// 4. Verify the missing asset is reported once across all four loads, since the same skip reason is not repeated on a refresh.
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineCharacterFavoritePartialLoadTest,
 		"Animation.AnimGenOffline.Core.CharacterFavorites.Assets.PartialLoad",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -379,7 +380,7 @@ namespace UE::AnimGenOffline
 		MissingAssetData.AssetName = FName("MissingFavorite");
 		TestNull(TEXT("The missing asset cannot be loaded"), MissingAssetData.GetAsset());
 		AddExpectedError(MissingAssetData.GetSoftObjectPath().ToString() + TEXT(": the asset could not be loaded."),
-			EAutomationExpectedErrorFlags::Contains, 4);
+			EAutomationExpectedErrorFlags::Contains, 1);
 
 		FAnimGenOfflineRegistry Registry;
 		Registry.RegisterDefaultCharacterFavorite(MakeFavorite(TEXT("Plugin.Default"), TEXT("Plugin Default")));

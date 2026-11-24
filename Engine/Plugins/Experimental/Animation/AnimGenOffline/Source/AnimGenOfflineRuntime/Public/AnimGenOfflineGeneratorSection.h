@@ -8,11 +8,13 @@
 #include "MovieSceneObjectBindingID.h"
 #include "AnimGenOfflinePoseGenerator.h"
 #include "AnimGenOfflineFootContactData.h"
+#include "AnimGenOfflineGeneratorSwitchReport.h"
 #include "AnimGenOfflineTargetPoseData.h"
 #include "UObject/ObjectMacros.h"
 #include "MovieSceneSection.h"
 #include "Curves/KeyHandle.h"
 #include "Channels/MovieSceneFloatChannel.h"
+#include "Channels/MovieSceneStringChannel.h"
 #include "StructUtils/InstancedStruct.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "EntitySystem/IMovieSceneEntityProvider.h"
@@ -146,6 +148,9 @@ public:
 	// Also records the instanced pose generator, whose channels sit on this section's proxy so Sequencer key
 	// edits only ever Modify the section. Without it an undo would leave the generator's keys untouched.
 	UE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
+
+	// Remembers the generator in place when the pose generator property is about to change, so the change can carry its inputs over.
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 
@@ -279,6 +284,10 @@ public:
 	UE_API const FAnimGenOfflineTargetPoseData& GetTargetPoseData() const;
 	UE_API void ClearTargetPoseData();
 
+	// Changes whenever the target pose data is stored, cleared or restored by undo, so caches derived from it can tell
+	// they are stale. Only compares within one editor session.
+	UE_API uint32 GetTargetPoseDataSerial() const;
+
 	// Replaces just the target transform keyframes, leaving the captured pose keyframes in place. Avoids
 	// the deep copy of every pose keyframe that reading, editing and writing back the whole struct costs.
 	UE_API void SetTargetTransformKeyframes(TArray<FAnimGenOfflineTargetTransformKeyframe>&& InKeyframes);
@@ -314,7 +323,29 @@ public:
 	UE_API static UObject* ResolveSkeletalMeshComponentBinding(UObject* InObject);
 
 #if WITH_EDITOR
+	// The plain assignment, which carries nothing over from the generator it replaces. See SwitchPoseGenerator.
 	UE_API void SetPoseGenerator(UAnimGenOfflinePoseGenerator* InGenerator, bool bTriggerPropertyChangedEvent = true);
+
+	// Replaces the pose generator as the class picker of the details panel does and carries over what the new one supports.
+	// The caller owns the transaction.
+	UE_API void SwitchPoseGenerator(UAnimGenOfflinePoseGenerator* NewGenerator);
+
+	// What the last pose generator switch carried over and dropped. Not saved.
+	UE_API const FAnimGenOfflineGeneratorSwitchReport& GetLastGeneratorSwitchReport() const;
+
+	// The anim description a switch to no pose generator holds for the next generator that takes one: whether there is one, its text
+	// and its keys. The next switch to a generator carries it over or drops it and the hold ends.
+	UE_API bool HasHeldAnimDescription() const;
+	UE_API const FString& GetHeldAnimDescriptionText() const;
+	UE_API int32 GetNumHeldAnimDescriptionKeys() const;
+
+	// Whether the keys of the single transform track of the character over the section were written by a generation that moved the
+	// actor, so they are no path a user authored. Set when a generation keys them, cleared when they are removed.
+	UE_API bool GetActorTransformKeysFromGeneration() const;
+	UE_API void SetActorTransformKeysFromGeneration(bool bFromGeneration);
+
+	// Removes the pose target keys and their stored poses and adds them to the switch report. Target transforms stay.
+	UE_API void DropPoseTargets(EAnimGenOfflineSwitchDropReason Reason);
 	UE_API void SetTrajectoryGenerator(UAnimGenOfflineTrajectoryGenerator* InGenerator, bool bTriggerPropertyChangedEvent = true);
 	UE_API UAnimGenOfflinePoseGenerator* GetPoseGenerator() const;
 	UE_API UAnimGenOfflineTrajectoryGenerator* GetTrajectoryGenerator() const;
@@ -341,8 +372,8 @@ public:
 		return bNeedsRegenerate;
 	}
 
-	// Deliberately no Modify(): the flag is armed outside transactions by the EdMode's edit tracking,
-	// and the edit or generation that changes it already dirtied the package.
+	// Deliberately no Modify(): the EdMode arms the flag outside transactions. A caller inside a transaction
+	// modifies the section first, so undo restores the previous value.
 	UE_API void SetNeedsRegenerate(bool bInNeedsRegenerate);
 	// Captures mesh selection and generation validity for a synchronous editor operation that may fail.
 	UE_API FAnimGenOfflineMainMeshConfigurationState CaptureMainMeshConfiguration() const;
@@ -353,6 +384,12 @@ public:
 	UE_API void UpdateGenerationWarnings();
 	UE_API TConstArrayView<FAnimGenOfflineGenerationWarning> GetGenerationWarnings() const;
 	UE_API const FText& GetGenerationWarningText() const;
+
+	// The messages of the cached warnings that name the given channel, one per line. Empty when no warning names it.
+	UE_API FText GetChannelWarningText(FName ChannelName) const;
+
+	// Whether a cached warning with a message names the given channel. Builds no text, so a widget can poll it every frame.
+	UE_API bool HasChannelWarning(FName ChannelName) const;
 	UE_API bool CanGenerateAnimation() const;
 
 	// Monotonic count of input edits, so an async generation can detect an edit that arrived after its
@@ -490,8 +527,8 @@ private:
 	bool bAutoGenerateOnChange = true;
 
 	// Marks outdated output for timeline borders and batch generation. See GetNeedsRegenerate.
-	// Excluded from transactions because undo and redo classify input changes and restore the regeneration requirement.
-	UPROPERTY(NonTransactional)
+	// Transacted with the generated animation, so undo and redo of a generation restore whether that animation is outdated.
+	UPROPERTY()
 	bool bNeedsRegenerate = true;
 
 	// Bumped each time an input edit arms bNeedsRegenerate (see GetInputEditSerial). Deliberately not
@@ -512,6 +549,9 @@ private:
 	UPROPERTY()
 	FAnimGenOfflineTargetPoseData TargetPoseData;
 
+	// Bumped on every change to TargetPoseData (see GetTargetPoseDataSerial). Deliberately not a UPROPERTY.
+	uint32 TargetPoseDataSerial = 0;
+
 	// Character mesh the anim sequence currently holds animation for, recorded every time frame data is
 	// applied. Null until the first generation. Soft so a mesh dropped from the level does not stay loaded.
 	UPROPERTY()
@@ -525,6 +565,40 @@ private:
 	// See GetReconciledTargetChannelKeys. Deliberately not a UPROPERTY: after a reload every stored key
 	// counts as known again, so captured poses are never invalidated by restarting the editor.
 	TMap<uint8, TMap<FKeyHandle, int32>> ReconciledTargetChannelKeys;
+
+	// The generator a pending property change replaces. Only set between the pre and the post change notification.
+	TWeakObjectPtr<UAnimGenOfflinePoseGenerator> PoseGeneratorBeforeChange;
+	bool bHasPoseGeneratorBeforeChange = false;
+
+	// True while SwitchPoseGenerator assigns the new generator, so that assignment keeps the remembered generator.
+	bool bSwitchingPoseGenerator = false;
+
+	FAnimGenOfflineGeneratorSwitchReport LastGeneratorSwitchReport;
+
+	// See HasHeldAnimDescription. Saved and transacted with the section, so undo and a reload keep what a switch to no generator held.
+	UPROPERTY()
+	bool bHasHeldAnimDescription = false;
+
+	UPROPERTY()
+	FString HeldAnimDescriptionText;
+
+	UPROPERTY()
+	FMovieSceneStringChannel HeldAnimDescriptionKeys;
+
+	// The section start when the keys were held, so they move with the section when it moved meanwhile.
+	UPROPERTY()
+	FFrameNumber HeldAnimDescriptionStart;
+
+	// See GetActorTransformKeysFromGeneration. Saved and transacted, so undo and a reload keep where the keys came from.
+	UPROPERTY()
+	bool bActorTransformKeysFromGeneration = false;
+#endif
+
+#if WITH_EDITOR
+	// Carries the inputs of the remembered generator over to the current one and writes the switch report.
+	void CarryOverFromPreviousPoseGenerator();
+
+	void ClearHeldAnimDescription();
 #endif
 };
 

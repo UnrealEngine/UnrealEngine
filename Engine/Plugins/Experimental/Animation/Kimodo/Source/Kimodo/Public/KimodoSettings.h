@@ -12,7 +12,7 @@
 
 // Compute device the Kimodo diffusion model loads and generates on. GPU (CUDA) is far faster. CPU works but is
 // much slower and computes in fp32 since CPU bf16 is unreliable, while a quantized text encoder keeps its packed storage.
-UENUM()
+UENUM(BlueprintType)
 enum class EKimodoModelPlacement : uint8
 {
 	Gpu UMETA(DisplayName="GPU (CUDA)"),
@@ -21,7 +21,7 @@ enum class EKimodoModelPlacement : uint8
 
 // Residency of the Llama text encoder when the Kimodo model runs on the GPU. It turns each prompt
 // into one small vector. Text Encoder Precision sets how much memory that costs in either pool.
-UENUM()
+UENUM(BlueprintType)
 enum class EKimodoTextEncoderPlacement : uint8
 {
 	Gpu UMETA(DisplayName="GPU (VRAM)"),
@@ -31,7 +31,7 @@ enum class EKimodoTextEncoderPlacement : uint8
 
 // Weight precision of the 8B Llama text encoder. NF4 packs its decoder linear layers with the
 // plugin's own PyTorch quantizer, leaving the token embeddings and norms alone.
-UENUM()
+UENUM(BlueprintType)
 enum class EKimodoTextEncoderPrecision : uint8
 {
 	Full UMETA(DisplayName="Full (bf16 or fp32)"),
@@ -174,9 +174,18 @@ public:
 	// and the clear log so both report the same figure.
 	static FText GetTextEncoderCacheSizeText(uint64 CacheSizeBytes);
 
-	// Delete the text encoder cache. Shuts the worker down first, since a resident worker may hold
-	// the files open. The next generation rebuilds it.
+	// Delete the text encoder cache. Cancels every generation and shuts the workers down first, since a
+	// resident worker may hold the files open. The next generation rebuilds it.
 	static void ClearTextEncoderCache();
+
+	// Delete the text encoder cache folder without stopping the worker, which the caller must have done.
+	// Returns whether the folder is gone.
+	static bool DeleteTextEncoderCache();
+
+#if WITH_DEV_AUTOMATION_TESTS
+	// Points the text encoder cache at another directory while a test runs. An empty path restores the real one.
+	static void SetTextEncoderCacheDirOverrideForTests(const FString& CacheDir);
+#endif
 
 	// Show a modal error dialog with selectable body text and clickable hyperlinks for any URLs.
 	// Intended for surfacing user-actionable errors (configuration, auth) from Python.

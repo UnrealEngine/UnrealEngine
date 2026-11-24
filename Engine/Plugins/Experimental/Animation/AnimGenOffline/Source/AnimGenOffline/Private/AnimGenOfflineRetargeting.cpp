@@ -47,27 +47,25 @@
 
 namespace UE::AnimGenOffline
 {
-	namespace
+	bool DoTargetPosesMatchCharacter(const FAnimGenOfflineTargetPoseData& Data, const USkeletalMesh& CharacterMesh)
 	{
-		// True when the stored target poses were captured on the bound mesh's skeleton, so their bone names
-		// line up with it. False after a character mesh swap, until the next reconcile recaptures them.
-		bool DoTargetPosesMatchCharacter(const FAnimGenOfflineTargetPoseData& Data, const USkeletalMesh& CharacterMesh)
+		const FReferenceSkeleton& RefSkeleton = CharacterMesh.GetRefSkeleton();
+		if (Data.BoneNames.Num() != RefSkeleton.GetNum())
 		{
-			const FReferenceSkeleton& RefSkeleton = CharacterMesh.GetRefSkeleton();
-			if (Data.BoneNames.Num() != RefSkeleton.GetNum())
+			return false;
+		}
+		for (int32 BoneIndex = 0; BoneIndex < Data.BoneNames.Num(); ++BoneIndex)
+		{
+			if (Data.BoneNames[BoneIndex] != RefSkeleton.GetBoneName(BoneIndex))
 			{
 				return false;
 			}
-			for (int32 BoneIndex = 0; BoneIndex < Data.BoneNames.Num(); ++BoneIndex)
-			{
-				if (Data.BoneNames[BoneIndex] != RefSkeleton.GetBoneName(BoneIndex))
-				{
-					return false;
-				}
-			}
-			return true;
 		}
+		return true;
+	}
 
+	namespace
+	{
 		/**
 		 * A chain's bones, walked from its end bone up to its start bone. A chain is a single branch, so that
 		 * walk visits exactly its bones without needing the child lists. Returns false when the walk never
@@ -171,10 +169,12 @@ namespace UE::AnimGenOffline
 			return FCharacterBoneResolveContext{Pair->bIsValid ? Pair : nullptr, Pair->bIsValid};
 		}
 
-		// Warns when a target bone nothing drives (no mapped chain, pelvis, root, or pin-op target) sits
-		// above chain-driven bones, whose rotations compose down from it, e.g. a clavicle whose chain got
-		// lost on a loose match. Pin-op targets, pelvis, and root copy global transforms and are immune
-		// to undriven ancestors. Separately, the full inventory of undriven bones logs verbose only.
+		/**
+		 * Warns when a target bone nothing drives (no mapped chain, pelvis, root, or pin op target) sits above
+		 * chain driven bones, whose rotations compose down from it, for example a clavicle whose chain got lost
+		 * on a loose match. The pelvis, the root and pin op targets count as driven. Separately, the full
+		 * inventory of undriven bones logs verbose only.
+		 */
 		void LogUncoveredTargetBones(UIKRetargeter& Retargeter, const UIKRigDefinition& TargetIKRig)
 		{
 			const UIKRetargeterController* RetargeterController = UIKRetargeterController::GetController(&Retargeter);
@@ -219,9 +219,13 @@ namespace UE::AnimGenOffline
 				}
 			}
 
-			// Bones the pin op drives are copied outright, so they are covered without belonging to any chain.
-			if (const FIKRetargetPinBoneOp* PinBoneOp = RetargeterController->GetFirstRetargetOpOfType<FIKRetargetPinBoneOp>())
+			// Bones a pin op drives take their transform from another bone, so they are covered without belonging to any chain.
+			for (const FIKRetargetPinBoneOp* PinBoneOp : Retargeter.GetAllRetargetOpsOfType<FIKRetargetPinBoneOp>())
 			{
+				if (!PinBoneOp)
+				{
+					continue;
+				}
 				for (const FPinBoneData& PinBoneData : PinBoneOp->Settings.BonesToPin)
 				{
 					CoveredBones.Add(PinBoneData.BoneToCopyTo.BoneName);
@@ -249,10 +253,8 @@ namespace UE::AnimGenOffline
 				*Retargeter.GetName(), TargetSkeleton.BoneNames.Num() - UncoveredNames.Num(),
 				*TargetIKRig.GetName(), UncoveredNames.Num(), *FString::Join(UncoveredNames, TEXT(", ")));
 
-			// The harmful case is an undriven bone with chain-driven bones somewhere below it, since
-			// chain rotations compose down from it. Pin-op targets, pelvis, and root copy their global
-			// transforms and are immune, so only the chain-driven bones seed the ancestor walk and any
-			// driven ancestor ends it: a global copy insulates everything above, a chain bone walks itself.
+			// The harmful case is an undriven bone with chain driven bones somewhere below it, since chain rotations
+			// compose down from it. Only the chain driven bones seed the ancestor walk, and any driven ancestor ends it.
 			TSet<FName> UncoveredAncestors;
 			for (const FName& ChainDrivenBoneName : ChainDrivenBones)
 			{
@@ -300,6 +302,10 @@ namespace UE::AnimGenOffline
 		// user so the surrounding transaction remains undoable. Returns the duplicate callers must wire up.
 		UObject* DuplicateAssetIntoNewPackage(UObject* Asset, const FString& AssetName, const FString& PackagePath)
 		{
+			if (Asset == nullptr)
+			{
+				return nullptr;
+			}
 			const FString BasePackageName = PackagePath / AssetName;
 			FString UniquePackageName;
 			FString UniqueAssetName;
@@ -312,13 +318,38 @@ namespace UE::AnimGenOffline
 			// package. Set them here rather than inheriting, because the transient sources deliberately lack them.
 			DuplicationParameters.ApplyFlags = RF_Public | RF_Standalone | RF_Transactional;
 			UObject* DuplicatedAsset = StaticDuplicateObjectEx(DuplicationParameters);
-
+			if (DuplicatedAsset == nullptr)
+			{
+				return nullptr;
+			}
 			UPackage* Package = CreatePackage(*UniquePackageName);
+			if (Package == nullptr)
+			{
+				// Without the flags of a top level asset the duplicate is collected like any other transient object.
+				DuplicatedAsset->ClearFlags(RF_Public | RF_Standalone);
+				DuplicatedAsset->MarkAsGarbage();
+				return nullptr;
+			}
 			DuplicatedAsset->Rename(*UniqueAssetName, Package);
 			FAssetRegistryModule::AssetCreated(DuplicatedAsset);
 			(void)Package->MarkPackageDirty();
 
 			return DuplicatedAsset;
+		}
+
+		// Takes an asset back that DuplicateAssetIntoNewPackage made and that was never saved: out of the asset registry and out
+		// of its package, which is left clean. Nothing is collected here, so it is safe inside an open transaction.
+		void DiscardCreatedAsset(UObject& Asset)
+		{
+			UPackage* Package = Asset.GetPackage();
+			FAssetRegistryModule::AssetDeleted(&Asset);
+			Asset.ClearFlags(RF_Public | RF_Standalone);
+			Asset.Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+			Asset.MarkAsGarbage();
+			if (Package != nullptr && Package != GetTransientPackage())
+			{
+				Package->SetDirtyFlag(false);
+			}
 		}
 
 		/**
@@ -355,8 +386,8 @@ namespace UE::AnimGenOffline
 					Controller.AddRetargetChain(Patch.ChainName, Patch.StartBoneName, Patch.EndBoneName, NAME_None);
 				}
 
-				LOG_ANIMGENOFFLINE(Display,
-					TEXT("IK Rig '%s': applied retarget chain patch '%s' spanning %s to %s."),
+				UE_LOGF(LogAnimGenOffline, Log,
+					"IK Rig '%ls': applied retarget chain patch '%ls' spanning %ls to %ls.",
 					*IKRig.GetName(), *Patch.ChainName.ToString(),
 					*Patch.StartBoneName.ToString(), *Patch.EndBoneName.ToString());
 			}
@@ -481,7 +512,299 @@ namespace UE::AnimGenOffline
 			// Pose to install on this direction's source skeleton, so both directions agree on it. Null
 			// leaves the source at its reference pose, which is correct for the unaligned skeleton.
 			const FIKRetargetPose* SourcePose = nullptr;
+
+			// Chain patches of the generation skeleton. Their bone mapping applies in both directions,
+			// their pose alignment only while bAlignTargetPose is set.
+			TConstArrayView<FAnimGenOfflineRetargetChainPatch> GenerationChainPatches;
+
+			// Side of this direction the generation skeleton is on.
+			ERetargetSourceOrTarget GenerationSide = ERetargetSourceOrTarget::Source;
 		};
+
+		/**
+		 * Collects the bones of the chains a generator marked KeepReferencePose into OutBoneNames. The chain
+		 * is read from the IK Rig by name, so the bones are the ones the rig really spans. The pelvis is added
+		 * when such a chain hangs off it through bones that no chain drives, because the pelvis is aligned
+		 * from the spine direction and rotating it turns the chain away from its reference pose.
+		 */
+		void CollectReferencePoseBones(const UIKRigDefinition& IKRig,
+		                               TConstArrayView<FAnimGenOfflineRetargetChainPatch> ChainPatches,
+		                               TArray<FName>& OutBoneNames)
+		{
+			OutBoneNames.Reset();
+
+			const FIKRigSkeleton& Skeleton = IKRig.GetSkeleton();
+			TArray<FName> ChainBoneNames;
+			ChainBoneNames.Reserve(16);
+			TSet<FName> AllChainBones;
+			for (const FBoneChain& Chain : IKRig.GetRetargetChains())
+			{
+				if (TryCollectChainBones(Skeleton, Chain.StartBone.BoneName, Chain.EndBone.BoneName, ChainBoneNames))
+				{
+					AllChainBones.Append(ChainBoneNames);
+				}
+			}
+
+			for (const FAnimGenOfflineRetargetChainPatch& Patch : ChainPatches)
+			{
+				if (Patch.PoseAlignment != EAnimGenOfflineRetargetPoseAlignment::KeepReferencePose)
+				{
+					continue;
+				}
+
+				const FBoneChain* Chain = IKRig.GetRetargetChainByName(Patch.ChainName);
+				if (!Chain || !TryCollectChainBones(Skeleton, Chain->StartBone.BoneName, Chain->EndBone.BoneName, ChainBoneNames))
+				{
+					continue;
+				}
+				for (const FName& ChainBoneName : ChainBoneNames)
+				{
+					OutBoneNames.AddUnique(ChainBoneName);
+				}
+
+				int32 AncestorIndex = Skeleton.GetParentIndex(Skeleton.GetBoneIndexFromName(Chain->StartBone.BoneName));
+				while (AncestorIndex != INDEX_NONE)
+				{
+					const FName AncestorName = Skeleton.GetBoneNameFromIndex(AncestorIndex);
+					if (AncestorName == IKRig.GetPelvis())
+					{
+						OutBoneNames.AddUnique(AncestorName);
+						break;
+					}
+					if (AllChainBones.Contains(AncestorName))
+					{
+						break;
+					}
+					AncestorIndex = Skeleton.GetParentIndex(AncestorIndex);
+				}
+			}
+		}
+
+		// Collects the bones of the chains a generator marked AlignElevationToCharacter into OutBoneNames.
+		void CollectElevationAlignedBones(const UIKRigDefinition& IKRig,
+		                                  TConstArrayView<FAnimGenOfflineRetargetChainPatch> ChainPatches,
+		                                  TArray<FName>& OutBoneNames)
+		{
+			OutBoneNames.Reset();
+
+			const FIKRigSkeleton& Skeleton = IKRig.GetSkeleton();
+			TArray<FName> ChainBoneNames;
+			ChainBoneNames.Reserve(16);
+			for (const FAnimGenOfflineRetargetChainPatch& Patch : ChainPatches)
+			{
+				if (Patch.PoseAlignment != EAnimGenOfflineRetargetPoseAlignment::AlignElevationToCharacter)
+				{
+					continue;
+				}
+
+				const FBoneChain* Chain = IKRig.GetRetargetChainByName(Patch.ChainName);
+				if (!Chain || !TryCollectChainBones(Skeleton, Chain->StartBone.BoneName, Chain->EndBone.BoneName, ChainBoneNames))
+				{
+					continue;
+				}
+				for (const FName& ChainBoneName : ChainBoneNames)
+				{
+					OutBoneNames.AddUnique(ChainBoneName);
+				}
+			}
+		}
+
+		// The last bone of a character chain whose rotation the last bone of a generation chain takes over.
+		struct FChainEndPin
+		{
+			FName CharacterBoneName;
+			FName GenerationBoneName;
+		};
+
+		/**
+		 * Applies the bone mapping of the generation chain patches to the FK chain settings of one direction.
+		 * OneToOne pairs the bones in order when the mapped character chain has the same number of bones.
+		 * OneToOneFromStart also pairs them when the character chain has more bones. Onto the character, the
+		 * extra character bones then follow the last generation bone. Onto the generation skeleton, pairing in
+		 * order alone would drop what the extra character bones do, so OutChainEndPins lists the chains whose
+		 * last generation bone has to take the rotation of the last character bone. Every other bone count
+		 * keeps spreading by position along the chain. The settings are stored per target chain, so with the
+		 * generation skeleton on the source side the setting goes onto the character chain the generation
+		 * chain is mapped to.
+		 */
+		void ApplyChainBoneMappings(FIKRetargetFKChainsOp& FKChainsOp,
+		                            const UIKRigDefinition& GenerationIKRig,
+		                            const UIKRigDefinition& CharacterIKRig,
+		                            TConstArrayView<FAnimGenOfflineRetargetChainPatch> GenerationChainPatches,
+		                            ERetargetSourceOrTarget GenerationSide,
+		                            TArray<FChainEndPin>& OutChainEndPins)
+		{
+			OutChainEndPins.Reset();
+			const bool bGenerationIsTarget = GenerationSide == ERetargetSourceOrTarget::Target;
+			if (bGenerationIsTarget)
+			{
+				OutChainEndPins.Reserve(GenerationChainPatches.Num());
+			}
+
+			TArray<FName> ChainBoneNames;
+			ChainBoneNames.Reserve(16);
+			for (const FAnimGenOfflineRetargetChainPatch& Patch : GenerationChainPatches)
+			{
+				if (Patch.BoneMapping == EAnimGenOfflineRetargetBoneMapping::Interpolated)
+				{
+					continue;
+				}
+
+				const FName CharacterChainName = FKChainsOp.Settings.ChainMapping.GetChainMappedTo(Patch.ChainName, GenerationSide);
+				const FBoneChain* GenerationChain = GenerationIKRig.GetRetargetChainByName(Patch.ChainName);
+				const FBoneChain* CharacterChain = CharacterIKRig.GetRetargetChainByName(CharacterChainName);
+				if (!GenerationChain || !CharacterChain)
+				{
+					continue;
+				}
+
+				if (!TryCollectChainBones(GenerationIKRig.GetSkeleton(), GenerationChain->StartBone.BoneName,
+					GenerationChain->EndBone.BoneName, ChainBoneNames))
+				{
+					continue;
+				}
+				const int32 NumGenerationBones = ChainBoneNames.Num();
+				if (!TryCollectChainBones(CharacterIKRig.GetSkeleton(), CharacterChain->StartBone.BoneName,
+					CharacterChain->EndBone.BoneName, ChainBoneNames) || ChainBoneNames.Num() < NumGenerationBones)
+				{
+					continue;
+				}
+				const bool bCharacterHasExtraBones = ChainBoneNames.Num() > NumGenerationBones;
+				if (bCharacterHasExtraBones && Patch.BoneMapping != EAnimGenOfflineRetargetBoneMapping::OneToOneFromStart)
+				{
+					continue;
+				}
+
+				const FName TargetChainName = bGenerationIsTarget ? Patch.ChainName : CharacterChainName;
+				FRetargetFKChainSettings* ChainSettings = FKChainsOp.Settings.ChainsToRetarget.FindByPredicate(
+					[TargetChainName](const FRetargetFKChainSettings& Candidate)
+					{
+						return Candidate.TargetChainName == TargetChainName;
+					});
+				if (!ChainSettings)
+				{
+					ChainSettings = &FKChainsOp.Settings.ChainsToRetarget.Emplace_GetRef(TargetChainName);
+				}
+				ChainSettings->RotationMode = EFKChainRotationMode::OneToOne;
+
+				if (bGenerationIsTarget && bCharacterHasExtraBones)
+				{
+					OutChainEndPins.Add({CharacterChain->EndBone.BoneName, GenerationChain->EndBone.BoneName});
+				}
+			}
+		}
+
+		/**
+		 * Adds a pin bone op that gives each pinned generation bone the rotation of its character bone, keeping
+		 * the offset the two have in the reference pose, and carries the bones below along. The FK chains op
+		 * poses every chain relative to its parent chain, so the chains below a pinned bone have to turn with
+		 * it. The op runs right after the FK chains op, so the IK pass still sees the corrected pose, which
+		 * also puts it ahead of the pin bone op a characterization template adds. The retargeter has the
+		 * character on its source side.
+		 */
+		void AddChainEndPinOp(UIKRetargeter& Retargeter, const UIKRetargeterController& Controller,
+		                      TConstArrayView<FChainEndPin> ChainEndPins)
+		{
+			if (ChainEndPins.IsEmpty())
+			{
+				return;
+			}
+
+			const int32 PinOpIndex = Controller.AddRetargetOp(FIKRetargetPinBoneOp::StaticStruct());
+			FInstancedStruct* PinOpStruct = PinOpIndex != INDEX_NONE ? Controller.GetRetargetOpStructAtIndex(PinOpIndex) : nullptr;
+			if (!PinOpStruct)
+			{
+				return;
+			}
+			FIKRetargetPinBoneOp* PinBoneOp = PinOpStruct->GetMutablePtr<FIKRetargetPinBoneOp>();
+			if (!PinBoneOp)
+			{
+				return;
+			}
+			PinBoneOp->Settings.SkeletonToCopyFrom = ERetargetSourceOrTarget::Source;
+			PinBoneOp->Settings.bCopyTranslation = false;
+			PinBoneOp->Settings.bCopyScale = false;
+			PinBoneOp->Settings.bCopyRotation = true;
+			PinBoneOp->Settings.RotationMode = EPinBoneRotationMode::MaintainOffsetFromBoneToCopyFrom;
+			PinBoneOp->Settings.bPropagateToChildren = true;
+			PinBoneOp->Settings.BonesToPin.Reserve(ChainEndPins.Num());
+			for (const FChainEndPin& ChainEndPin : ChainEndPins)
+			{
+				FPinBoneData PinBoneData;
+				PinBoneData.BoneToCopyFrom.BoneName = ChainEndPin.CharacterBoneName;
+				PinBoneData.BoneToCopyTo.BoneName = ChainEndPin.GenerationBoneName;
+				PinBoneOp->Settings.BonesToPin.Add(PinBoneData);
+			}
+			Controller.SetOpName(FName("Pin Chain Ends"), PinOpIndex);
+
+			const int32 FKChainsOpIndex = Retargeter.GetRetargetOps().IndexOfByPredicate(
+				[](const FInstancedStruct& OpStruct)
+				{
+					const UScriptStruct* OpType = OpStruct.GetScriptStruct();
+					return OpType && OpType->IsChildOf(FIKRetargetFKChainsOp::StaticStruct());
+				});
+			if (FKChainsOpIndex == INDEX_NONE || (PinOpIndex != FKChainsOpIndex + 1 && !Controller.MoveRetargetOpInStack(PinOpIndex, FKChainsOpIndex + 1)))
+			{
+				UE_LOGF(LogAnimGenOffline, Warning, "The chain end pin of retargeter '%ls' could not be placed after its FK chains op.",
+					*Retargeter.GetName());
+			}
+		}
+
+		// Aligns the mapped chain bones below the reference pose bones from scratch. Their offsets were found
+		// under ancestors that have since returned to the reference pose, so they no longer fit their source chain.
+		void RealignBonesBelowReferencePose(const UIKRetargeterController& Controller, const UIKRigDefinition& TargetIKRig,
+		                                    TConstArrayView<FName> ReferencePoseBones)
+		{
+			const FIKRetargetFKChainsOp* FKChainsOp = Controller.GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>();
+			if (!FKChainsOp)
+			{
+				return;
+			}
+
+			const FRetargetChainMapping& ChainMapping = FKChainsOp->Settings.ChainMapping;
+			const FIKRigSkeleton& Skeleton = TargetIKRig.GetSkeleton();
+			const auto HasReferencePoseAncestor = [&Skeleton, ReferencePoseBones](FName BoneName)
+			{
+				int32 AncestorIndex = Skeleton.GetParentIndex(Skeleton.GetBoneIndexFromName(BoneName));
+				while (AncestorIndex != INDEX_NONE)
+				{
+					if (ReferencePoseBones.Contains(Skeleton.GetBoneNameFromIndex(AncestorIndex)))
+					{
+						return true;
+					}
+					AncestorIndex = Skeleton.GetParentIndex(AncestorIndex);
+				}
+				return false;
+			};
+
+			TArray<FName> ChainBoneNames;
+			ChainBoneNames.Reserve(16);
+			TArray<FName> BonesToAlign;
+			BonesToAlign.Reserve(Skeleton.BoneNames.Num());
+			for (const FBoneChain& Chain : TargetIKRig.GetRetargetChains())
+			{
+				if (ChainMapping.GetChainMappedTo(Chain.ChainName, ERetargetSourceOrTarget::Target).IsNone() ||
+					!TryCollectChainBones(Skeleton, Chain.StartBone.BoneName, Chain.EndBone.BoneName, ChainBoneNames))
+				{
+					continue;
+				}
+				for (const FName& ChainBoneName : ChainBoneNames)
+				{
+					if (!ReferencePoseBones.Contains(ChainBoneName) && HasReferencePoseAncestor(ChainBoneName))
+					{
+						BonesToAlign.AddUnique(ChainBoneName);
+					}
+				}
+			}
+
+			if (BonesToAlign.IsEmpty())
+			{
+				return;
+			}
+			const FName TargetPoseName = Controller.GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Target);
+			Controller.ResetRetargetPose(TargetPoseName, BonesToAlign, ERetargetSourceOrTarget::Target);
+			Controller.AutoAlignBones(BonesToAlign, ERetargetAutoAlignMethod::ChainToChain, ERetargetSourceOrTarget::Target);
+		}
 
 		// Builds one direction's retargeter from two already-characterized IK Rigs. OutAlignedTargetPose
 		// receives the aligned target pose when Params.bAlignTargetPose is set, and is otherwise untouched.
@@ -489,6 +812,10 @@ namespace UE::AnimGenOffline
 		{
 			UIKRigDefinition* SourceIKRig = Params.SourceIKRig;
 			UIKRigDefinition* TargetIKRig = Params.TargetIKRig;
+			if (!SourceIKRig || !TargetIKRig || !Params.SourceResults || !Params.TargetResults)
+			{
+				return nullptr;
+			}
 			const FAutoCharacterizeResults& SourceResults = *Params.SourceResults;
 			const FAutoCharacterizeResults& TargetResults = *Params.TargetResults;
 
@@ -518,11 +845,16 @@ namespace UE::AnimGenOffline
 				PelvisMotionOp->Settings.BlendToAbsoluteOffset = FVector::OneVector;
 			}
 
+			TArray<FChainEndPin> ChainEndPins;
+			const bool bGenerationIsTarget = Params.GenerationSide == ERetargetSourceOrTarget::Target;
+
 			// Exact mapping only. Fuzzy matching is the editor default but it happily maps toes to fingers.
 			if (FIKRetargetFKChainsOp* FKChainsOp = Controller->GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>())
 			{
 				constexpr bool bForceRemap = true;
 				FKChainsOp->Settings.ChainMapping.AutoMapChains(EAutoMapChainType::Exact, bForceRemap);
+				ApplyChainBoneMappings(*FKChainsOp, bGenerationIsTarget ? *TargetIKRig : *SourceIKRig,
+					bGenerationIsTarget ? *SourceIKRig : *TargetIKRig, Params.GenerationChainPatches, Params.GenerationSide, ChainEndPins);
 			}
 
 			if (Params.bAlignTargetPose)
@@ -531,10 +863,29 @@ namespace UE::AnimGenOffline
 				Controller->ResetRetargetPose(TargetPoseName, TArray<FName>(), ERetargetSourceOrTarget::Target);
 				Controller->AutoAlignAllBones(ERetargetSourceOrTarget::Target);
 
+				// Chains the generator keeps at their reference pose lose their alignment again. The mapped bones
+				// below them are then aligned from scratch, because their offsets belonged to the aligned ancestors.
+				TArray<FName> ReferencePoseBones;
+				if (bGenerationIsTarget)
+				{
+					CollectReferencePoseBones(*TargetIKRig, Params.GenerationChainPatches, ReferencePoseBones);
+				}
+				if (!ReferencePoseBones.IsEmpty())
+				{
+					Controller->ResetRetargetPose(TargetPoseName, ReferencePoseBones, ERetargetSourceOrTarget::Target);
+					RealignBonesBelowReferencePose(*Controller, *TargetIKRig, ReferencePoseBones);
+				}
+
 				// Templates list bones that must keep their flat retarget pose, typically biped feet, so undo
 				// the auto alignment for those immediately after aligning everything else.
 				const TArray<FName>& BonesToExcludeFromAutoPose = TargetResults.AutoRetargetDefinition.BonesToExcludeFromAutoPose;
-				AlignSingleBoneRetargetChains(*Retargeter, *Controller, BonesToExcludeFromAutoPose);
+				ReferencePoseBones.Append(BonesToExcludeFromAutoPose);
+				TArray<FName> ElevationAlignedBones;
+				if (bGenerationIsTarget)
+				{
+					CollectElevationAlignedBones(*TargetIKRig, Params.GenerationChainPatches, ElevationAlignedBones);
+				}
+				AlignSingleBoneRetargetChains(*Retargeter, *Controller, ReferencePoseBones, ElevationAlignedBones);
 				if (!BonesToExcludeFromAutoPose.IsEmpty())
 				{
 					Controller->ResetRetargetPose(TargetPoseName, BonesToExcludeFromAutoPose, ERetargetSourceOrTarget::Target);
@@ -606,6 +957,8 @@ namespace UE::AnimGenOffline
 				}
 			}
 
+			AddChainEndPinOp(*Retargeter, *Controller, ChainEndPins);
+
 			return Retargeter;
 		}
 	}
@@ -614,7 +967,8 @@ namespace UE::AnimGenOffline
 	void AlignSingleBoneRetargetChains(
 		UIKRetargeter& Retargeter,
 		const UIKRetargeterController& Controller,
-		TConstArrayView<FName> ExcludedBones)
+		TConstArrayView<FName> ExcludedBones,
+		TConstArrayView<FName> ElevationOnlyBones)
 	{
 		const UIKRigDefinition* SourceIKRig = Controller.GetIKRig(ERetargetSourceOrTarget::Source);
 		const UIKRigDefinition* TargetIKRig = Controller.GetIKRig(ERetargetSourceOrTarget::Target);
@@ -691,6 +1045,10 @@ namespace UE::AnimGenOffline
 		FRetargetInitParameters Init;
 		Init.SourceSkeletalMesh = SourceIKRig->GetPreviewMesh();
 		Init.TargetSkeletalMesh = TargetIKRig->GetPreviewMesh();
+		if (!Init.TargetSkeletalMesh)
+		{
+			return;
+		}
 		Init.RetargeterAsset = &Retargeter;
 		Init.CustomProfile = &Profile;
 		Init.bSuppressWarnings = true;
@@ -723,7 +1081,16 @@ namespace UE::AnimGenOffline
 				continue;
 			}
 
-			const FQuat WorldDelta = FQuat::FindBetweenNormals(TargetDirection, SourceDirection);
+			// An elevation only bone keeps its own heading and takes over the slope of the source direction.
+			FVector DesiredDirection = SourceDirection;
+			const FVector TargetHeading = FVector(TargetDirection.X, TargetDirection.Y, 0.0).GetSafeNormal();
+			if (ElevationOnlyBones.Contains(Alignment.TargetBone) && !TargetHeading.IsNearlyZero())
+			{
+				const double HorizontalLength = FMath::Sqrt(FMath::Max(0.0, 1.0 - FMath::Square(SourceDirection.Z)));
+				DesiredDirection = TargetHeading * HorizontalLength + FVector::UpVector * SourceDirection.Z;
+			}
+
+			const FQuat WorldDelta = FQuat::FindBetweenNormals(TargetDirection, DesiredDirection);
 			if (WorldDelta.IsIdentity(UE_KINDA_SMALL_NUMBER))
 			{
 				continue;
@@ -819,12 +1186,15 @@ namespace UE::AnimGenOffline
 			ChainPatchesHash = HashCombineFast(ChainPatchesHash, GetTypeHash(Patch.ChainName));
 			ChainPatchesHash = HashCombineFast(ChainPatchesHash, GetTypeHash(Patch.StartBoneName));
 			ChainPatchesHash = HashCombineFast(ChainPatchesHash, GetTypeHash(Patch.EndBoneName));
+			ChainPatchesHash = HashCombineFast(ChainPatchesHash, GetTypeHash(Patch.PoseAlignment));
+			ChainPatchesHash = HashCombineFast(ChainPatchesHash, GetTypeHash(Patch.BoneMapping));
 		}
 		TConstArrayView<FAnimGenOfflineRetargetChainPatch> CharacterChainPatches;
 		if (FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline"))
 		{
 			CharacterChainPatches = Module->GetRegistry().FindRetargetChainPatches(FSoftObjectPath(CharacterMesh));
 		}
+		// Character patches only add or re-span chains, so their pose alignment and bone mapping stay out of the key.
 		uint32 CharacterChainPatchesHash = 0;
 		for (const FAnimGenOfflineRetargetChainPatch& Patch : CharacterChainPatches)
 		{
@@ -904,6 +1274,8 @@ namespace UE::AnimGenOffline
 			Params.TargetResults = &Build->GenerationResults;
 			Params.NameHint = TEXT("AnimGenOfflineReverseRetargeter");
 			Params.bAlignTargetPose = true;
+			Params.GenerationChainPatches = Build->GenerationChainPatches;
+			Params.GenerationSide = ERetargetSourceOrTarget::Target;
 			Pair.ReverseRetargeter = BuildRetargeter(Params, &Build->AlignedGenerationPose);
 			if (!Pair.ReverseRetargeter)
 			{
@@ -921,6 +1293,8 @@ namespace UE::AnimGenOffline
 			Params.TargetResults = &Build->CharacterResults;
 			Params.NameHint = TEXT("AnimGenOfflineForwardRetargeter");
 			Params.SourcePose = &Build->AlignedGenerationPose;
+			Params.GenerationChainPatches = Build->GenerationChainPatches;
+			Params.GenerationSide = ERetargetSourceOrTarget::Source;
 			Pair.ForwardRetargeter = BuildRetargeter(Params, nullptr);
 			UIKRetargeter* Forward = Pair.ForwardRetargeter.Get();
 			UIKRetargeter* Reverse = Pair.ReverseRetargeter.Get();
@@ -933,7 +1307,7 @@ namespace UE::AnimGenOffline
 			Pair.bIsValid = true;
 			LogUncoveredTargetBones(*Reverse, *GenerationRig);
 			LogUncoveredTargetBones(*Forward, *CharacterRig);
-			LOG_ANIMGENOFFLINE(Display, TEXT("Auto-generated IK Retargeters between '%s' (template '%s') and '%s' (template '%s')."),
+			UE_LOGF(LogAnimGenOffline, Log, "Auto-generated IK Retargeters between '%ls' (template '%ls') and '%ls' (template '%ls').",
 				*GenerationMesh->GetName(), *Pair.GenerationTemplateName.ToString(), *CharacterMesh->GetName(), *Pair.CharacterTemplateName.ToString());
 			Builds.Remove(Key);
 			OutComplete = true;
@@ -1668,6 +2042,12 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
+		return CreateRetargeterAssetsFromPair(*Pair, Section, PackagePath);
+	}
+
+	bool CreateRetargeterAssetsFromPair(const FAnimGenOfflineRetargetPair& Pair, UAnimGenOfflineGeneratorSection& Section,
+		const FString& PackagePath)
+	{
 		// Only write a direction the user has not already authored, so filling one direction never
 		// clobbers an override assigned to the other. Both rigs are shared, so create them whenever either runs.
 		const bool bCreateForward = Section.GetRetargeter().IsNull();
@@ -1677,46 +2057,69 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
-		UIKRigDefinition* CreatedGenerationIKRig = CastChecked<UIKRigDefinition>(
-			DuplicateAssetIntoNewPackage(Pair->GenerationIKRig, TEXT("IK_AnimGenGeneration"), PackagePath));
-		UIKRigDefinition* CreatedCharacterIKRig = CastChecked<UIKRigDefinition>(
-			DuplicateAssetIntoNewPackage(Pair->CharacterIKRig, TEXT("IK_AnimGenCharacter"), PackagePath));
+		// Every asset is created before the section is touched, so a creation that fails leaves the section as it was.
+		UIKRigDefinition* CreatedGenerationIKRig = Cast<UIKRigDefinition>(
+			DuplicateAssetIntoNewPackage(Pair.GenerationIKRig, TEXT("IK_AnimGenGeneration"), PackagePath));
+		UIKRigDefinition* CreatedCharacterIKRig = Cast<UIKRigDefinition>(
+			DuplicateAssetIntoNewPackage(Pair.CharacterIKRig, TEXT("IK_AnimGenCharacter"), PackagePath));
+		UIKRetargeter* CreatedForwardRetargeter = bCreateForward
+			? Cast<UIKRetargeter>(DuplicateAssetIntoNewPackage(Pair.ForwardRetargeter, TEXT("RTG_AnimGenToCharacter"), PackagePath)) : nullptr;
+		UIKRetargeter* CreatedReverseRetargeter = bCreateReverse
+			? Cast<UIKRetargeter>(DuplicateAssetIntoNewPackage(Pair.ReverseRetargeter, TEXT("RTG_AnimGenToGeneration"), PackagePath)) : nullptr;
+		UObject* const CandidateAssets[] = {CreatedGenerationIKRig, CreatedCharacterIKRig, CreatedForwardRetargeter, CreatedReverseRetargeter};
+		TArray<UObject*> CreatedAssets;
+		CreatedAssets.Reserve(UE_ARRAY_COUNT(CandidateAssets));
+		for (UObject* CandidateAsset : CandidateAssets)
+		{
+			if (CandidateAsset != nullptr)
+			{
+				CreatedAssets.Add(CandidateAsset);
+			}
+		}
+		if (CreatedGenerationIKRig == nullptr || CreatedCharacterIKRig == nullptr
+			|| (bCreateForward && CreatedForwardRetargeter == nullptr) || (bCreateReverse && CreatedReverseRetargeter == nullptr))
+		{
+			for (UObject* CreatedAsset : CreatedAssets)
+			{
+				if (CreatedAsset != nullptr)
+				{
+					DiscardCreatedAsset(*CreatedAsset);
+				}
+			}
+			LOG_ANIMGENOFFLINE(Error,
+				TEXT("CreateRetargeterAssetsFromPair() - A retarget asset could not be created under '%s'. The %d created before it were taken back and the section keeps its retargeters."),
+				*PackagePath, CreatedAssets.Num());
+			return false;
+		}
 
 		TArray<FAssetData> NewAssets;
-		NewAssets.Emplace(CreatedGenerationIKRig);
-		NewAssets.Emplace(CreatedCharacterIKRig);
+		NewAssets.Reserve(CreatedAssets.Num());
+		for (UObject* CreatedAsset : CreatedAssets)
+		{
+			NewAssets.Emplace(CreatedAsset);
+		}
 
 		Section.Modify();
 
-		if (bCreateForward)
+		if (CreatedForwardRetargeter != nullptr)
 		{
-			UIKRetargeter* CreatedForwardRetargeter = CastChecked<UIKRetargeter>(
-				DuplicateAssetIntoNewPackage(Pair->ForwardRetargeter, TEXT("RTG_AnimGenToCharacter"), PackagePath));
-
 			// The duplicate still references the transient rigs, so repoint it at its created counterparts.
 			if (const UIKRetargeterController* ForwardController = UIKRetargeterController::GetController(CreatedForwardRetargeter))
 			{
 				ForwardController->SetIKRig(ERetargetSourceOrTarget::Source, CreatedGenerationIKRig);
 				ForwardController->SetIKRig(ERetargetSourceOrTarget::Target, CreatedCharacterIKRig);
 			}
-
 			Section.GetRetargeter() = CreatedForwardRetargeter;
-			NewAssets.Emplace(CreatedForwardRetargeter);
 		}
 
-		if (bCreateReverse)
+		if (CreatedReverseRetargeter != nullptr)
 		{
-			UIKRetargeter* CreatedReverseRetargeter = CastChecked<UIKRetargeter>(
-				DuplicateAssetIntoNewPackage(Pair->ReverseRetargeter, TEXT("RTG_AnimGenToGeneration"), PackagePath));
-
 			if (const UIKRetargeterController* ReverseController = UIKRetargeterController::GetController(CreatedReverseRetargeter))
 			{
 				ReverseController->SetIKRig(ERetargetSourceOrTarget::Source, CreatedCharacterIKRig);
 				ReverseController->SetIKRig(ERetargetSourceOrTarget::Target, CreatedGenerationIKRig);
 			}
-
 			Section.GetReverseRetargeter() = CreatedReverseRetargeter;
-			NewAssets.Emplace(CreatedReverseRetargeter);
 		}
 
 		const FContentBrowserModule& ContentBrowserModule =

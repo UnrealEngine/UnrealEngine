@@ -105,6 +105,8 @@ namespace UE::AnimGenOffline
 		static bool IsChangingEvaluation();
 		static bool IsEditing(ISequencer& Sequencer, const FGuid& Binding);
 		static bool IsEditingGeneratedPose(ISequencer& Sequencer, const FGuid& Binding);
+		// Whether a target pose capture reads the pose the character shows: it has no authoring rig, or that rig is being edited.
+		static bool IsCapturingLivePose(ISequencer& Sequencer, const FGuid& Binding);
 		static bool BeginGeneratedPoseEdit(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, FText& OutError);
 		static void FinishGeneratedPoseEdit(ISequencer& Sequencer, const FGuid& Binding);
 		static void UpdateGeneratedPoseEdit(ISequencer& Sequencer, const FGuid& Binding);
@@ -126,11 +128,21 @@ namespace UE::AnimGenOffline
 			TConstArrayView<FFrameNumber> Ticks, bool bOnlyUnkeyedFrames, FText& OutError);
 		static bool AddKeyFromGeneratedPose(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, FText& OutError,
 			bool bBeginEditing = false);
+
+		// Keys the authoring rig at each grid tick with the stored target pose of that frame, so the rig shows what is stored.
+		// The stored poses stay as they are. OutMaxPositionErrors gets the largest bone distance in cm per tick after the write.
+		static bool KeyStoredTargetPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			TConstArrayView<FFrameNumber> Ticks, FText& OutError, TArray<double>* OutMaxPositionErrors = nullptr);
 		static void CompleteGeneration(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
 			bool bViewResult, uint64 ExpectedModeSerial);
 
 	private:
 		static bool AssociateExistingTrack(ISequencer& Sequencer, const FGuid& Binding);
+
+		// Applies one pose per tick to the authoring rig through its backward solve and keys the controls there.
+		// The poses are sampled from the generated animation, or taken from the stored target poses of the section.
+		static bool KeyPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,
+			TConstArrayView<FFrameNumber> Ticks, bool bOnlyUnkeyedFrames, bool bFromStoredTargets, FText& OutError);
 		static bool SetEditingInternal(ISequencer& Sequencer, const FGuid& Binding, bool bEditing, bool bTransact);
 	};
 }

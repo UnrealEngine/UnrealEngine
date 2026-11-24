@@ -7,7 +7,9 @@
 #include "Tracks/MovieSceneFloatTrack.h"
 #include "Sections/MovieSceneFloatSection.h"
 #include "CineSplineComponent.h"
+#include "GameFramework/Actor.h"
 #include "LevelSequence.h"
+#include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimGenOfflineTrajectoryGenerator)
 
@@ -28,6 +30,11 @@ bool UAnimGenOfflineTrajectoryGenerator::GenerateTrajectorySpline(UMovieScene* M
 }
 
 bool UAnimGenOfflineTrajectoryGenerator::IsReadyToGenerateTrajectory() const
+{
+	return true;
+}
+
+bool UAnimGenOfflineTrajectoryGenerator::CheckLimits(double SectionDurationSeconds, FString& OutReason) const
 {
 	return true;
 }
@@ -131,8 +138,12 @@ bool UAnimGenOfflineTrajectoryGenerator::CreateSplineOffsetKeyframes(UMovieScene
 		{
 			return false;
 		}
+		FloatTrack->Modify();
 		FloatTrack->UMovieSceneTrack::AddSection(*FloatSection);
 	}
+
+	// SetRange records the section only when the range changes, while the keys below change with the settings of the generator.
+	FloatSection->Modify();
 	FloatSection->SetRange(Range);
 
 	// Add two keys, one at the start of the range and one at the end.
@@ -149,6 +160,143 @@ bool UAnimGenOfflineTrajectoryGenerator::CreateSplineOffsetKeyframes(UMovieScene
 		ChannelData.AddKey(KeyTime2, FMovieSceneFloatValue(1.0f));
 	}
 
+	return true;
+}
+
+bool UAnimGenOfflineTrajectoryGenerator::CreateSplinePositionKeyframes(UMovieScene* MovieScene,
+                                                                       const TRange<FFrameNumber> Range,
+                                                                       const UCineSplineComponent& SplineComponent,
+                                                                       TConstArrayView<double> TimesInSeconds,
+                                                                       TConstArrayView<float> Positions)
+{
+	using namespace UE::AnimGenOffline;
+
+	if (TimesInSeconds.Num() < 2 || TimesInSeconds.Num() != Positions.Num())
+	{
+		UE_LOGFMT(LogAnimGenOffline, Error,
+			"UAnimGenOfflineTrajectoryGenerator::CreateSplinePositionKeyframes() - Needs one position per time and at least two of them.");
+		return false;
+	}
+
+	// The start to end keys set up the track and its section, their keys are then replaced by the given ones.
+	if (!CreateSplineOffsetKeyframes(MovieScene, Range, SplineComponent))
+	{
+		return false;
+	}
+	const FGuid SplineBinding = FAnimGenOfflineHelpers::FindSplineBinding(MovieScene, SplineComponent);
+	const UMovieSceneFloatTrack* FloatTrack = FAnimGenOfflineHelpers::FindFloatTrack(MovieScene, SplineBinding, TEXT("CurrentPositionOnRail"));
+	UMovieSceneFloatSection* FloatSection = FloatTrack
+		? Cast<UMovieSceneFloatSection>(FAnimGenOfflineHelpers::FindActiveSectionAtFrame(FloatTrack, Range.GetLowerBoundValue()))
+		: nullptr;
+	FMovieSceneFloatChannel* FloatChannel = FloatSection ? FloatSection->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(0) : nullptr;
+	if (!FloatChannel)
+	{
+		UE_LOGFMT(LogAnimGenOffline, Error,
+			"UAnimGenOfflineTrajectoryGenerator::CreateSplinePositionKeyframes() - Failed to find the rail position channel.");
+		return false;
+	}
+
+	// The rail maps its position to the distance along the spline, so linear keys keep the speed between two keys constant.
+	FloatChannel->Reset();
+	const FFrameNumber FirstTick = Range.GetLowerBoundValue();
+	const FFrameNumber LastTick = Range.GetUpperBoundValue();
+	for (int32 KeyIndex = 0; KeyIndex < TimesInSeconds.Num(); ++KeyIndex)
+	{
+		const FFrameNumber KeyTick = FMath::Clamp(FirstTick + SecondsToFrame(MovieScene, TimesInSeconds[KeyIndex]), FirstTick, LastTick);
+		FloatChannel->AddLinearKey(KeyTick, FMath::Clamp(Positions[KeyIndex], 0.0f, 1.0f));
+	}
+	return true;
+}
+
+bool UAnimGenOfflineTrajectoryGenerator::CreateFacingOffsetKeyframes(UMovieScene* MovieScene,
+                                                                     const TRange<FFrameNumber> Range,
+                                                                     const UCineSplineComponent& SplineComponent,
+                                                                     TConstArrayView<double> TimesInSeconds,
+                                                                     TConstArrayView<float> YawOffsets)
+{
+	using namespace UE::AnimGenOffline;
+
+	if (!MovieScene || !Range.HasLowerBound() || !Range.HasUpperBound() || TimesInSeconds.Num() != YawOffsets.Num() || TimesInSeconds.Num() == 1)
+	{
+		UE_LOGFMT(LogAnimGenOffline, Error,
+			"UAnimGenOfflineTrajectoryGenerator::CreateFacingOffsetKeyframes() - Needs a movie scene, a closed range and one yaw offset per time, none or at least two.");
+		return false;
+	}
+	const FGuid SplineBinding = FAnimGenOfflineHelpers::FindSplineBinding(MovieScene, SplineComponent);
+	if (!SplineBinding.IsValid())
+	{
+		UE_LOGFMT(LogAnimGenOffline, Error, "UAnimGenOfflineTrajectoryGenerator::CreateFacingOffsetKeyframes() - Failed to find the spline");
+		return false;
+	}
+
+	// The rail actor of this plugin has the property the keys drive. The track is found by the name of that property.
+	const FName FacingOffsetPropertyName = TEXT("FacingYawOffset");
+	UMovieSceneFloatTrack* FloatTrack = FAnimGenOfflineHelpers::FindFloatTrack(MovieScene, SplineBinding, FacingOffsetPropertyName);
+	const FFrameNumber FirstTick = Range.GetLowerBoundValue();
+	const FFrameNumber LastTick = Range.GetUpperBoundValue();
+	if (TimesInSeconds.IsEmpty())
+	{
+		// No turn. The keys of an earlier generation go, and the rail stops adding the yaw they left on it.
+		if (FloatTrack)
+		{
+			UMovieSceneSection* StaleSection = FAnimGenOfflineHelpers::FindActiveSectionAtFrame(FloatTrack, FirstTick);
+			if (StaleSection)
+			{
+				FloatTrack->Modify();
+				FloatTrack->RemoveSection(*StaleSection);
+			}
+			if (FloatTrack->GetAllSections().IsEmpty())
+			{
+				MovieScene->Modify();
+				MovieScene->RemoveTrack(*FloatTrack);
+			}
+		}
+		AActor* RailActor = SplineComponent.GetOwner();
+		const FFloatProperty* FacingOffsetProperty = RailActor ? FindFProperty<FFloatProperty>(RailActor->GetClass(), FacingOffsetPropertyName) : nullptr;
+		if (RailActor && FacingOffsetProperty && FacingOffsetProperty->GetPropertyValue_InContainer(RailActor) != 0.0f)
+		{
+			RailActor->Modify();
+			FacingOffsetProperty->SetPropertyValue_InContainer(RailActor, 0.0f);
+		}
+		return true;
+	}
+
+	if (!FloatTrack)
+	{
+		FloatTrack = FAnimGenOfflineHelpers::FindOrCreateFloatTrack(MovieScene, SplineBinding, FacingOffsetPropertyName);
+	}
+	if (!FloatTrack)
+	{
+		return false;
+	}
+	UMovieSceneFloatSection* FloatSection = Cast<UMovieSceneFloatSection>(FAnimGenOfflineHelpers::FindActiveSectionAtFrame(FloatTrack, FirstTick));
+	if (!FloatSection)
+	{
+		FloatSection = Cast<UMovieSceneFloatSection>(FloatTrack->CreateNewSection());
+		if (!FloatSection)
+		{
+			return false;
+		}
+		FloatTrack->Modify();
+		FloatTrack->UMovieSceneTrack::AddSection(*FloatSection);
+	}
+	FloatSection->Modify();
+	FloatSection->SetRange(Range);
+	FMovieSceneFloatChannel* FloatChannel = FloatSection->GetChannelProxy().GetChannel<FMovieSceneFloatChannel>(0);
+	if (!FloatChannel)
+	{
+		UE_LOGFMT(LogAnimGenOffline, Error,
+			"UAnimGenOfflineTrajectoryGenerator::CreateFacingOffsetKeyframes() - Failed to find the facing offset channel.");
+		return false;
+	}
+
+	// A turn at a constant rate is a straight line in degrees over time, so linear keys give it at every time.
+	FloatChannel->Reset();
+	for (int32 KeyIndex = 0; KeyIndex < TimesInSeconds.Num(); ++KeyIndex)
+	{
+		const FFrameNumber KeyTick = FMath::Clamp(FirstTick + SecondsToFrame(MovieScene, TimesInSeconds[KeyIndex]), FirstTick, LastTick);
+		FloatChannel->AddLinearKey(KeyTick, YawOffsets[KeyIndex]);
+	}
 	return true;
 }
 
@@ -202,10 +350,10 @@ UMovieScene3DTransformSection* UAnimGenOfflineTrajectoryGenerator::CreateTraject
 
 	const double SectionStartTimeInSeconds = MovieScene->GetTickResolution().AsSeconds(SectionRange.GetLowerBoundValue());
 
-	const FRotator R0 = RootTransformKeys[0].Rotation.GetNormalized().Rotator();
-	double AccumulatedRoll = R0.Roll;
-	double AccumulatedPitch = R0.Pitch;
-	double AccumulatedYaw = R0.Yaw;
+	const FRotator FirstRotation = RootTransformKeys[0].Rotation.GetNormalized().Rotator();
+	double AccumulatedRoll = FirstRotation.Roll;
+	double AccumulatedPitch = FirstRotation.Pitch;
+	double AccumulatedYaw = FirstRotation.Yaw;
 
 	CreateKeyFrame(
 		SectionRange.GetLowerBoundValue(),
@@ -220,10 +368,10 @@ UMovieScene3DTransformSection* UAnimGenOfflineTrajectoryGenerator::CreateTraject
 		const FFrameNumber FrameNumber = SecondsToFrame(MovieScene, RootTransformKeys[KeyFrameIndex].TimeInSeconds + SectionStartTimeInSeconds);
 
 		// Handle wrapping by accumulating per-axis shortest deltas into continuous euler angles.
-		const FRotator R = RootTransformKeys[KeyFrameIndex].Rotation.GetNormalized().Rotator();
-		AccumulatedRoll += FMath::FindDeltaAngleDegrees(AccumulatedRoll, R.Roll);
-		AccumulatedPitch += FMath::FindDeltaAngleDegrees(AccumulatedPitch, R.Pitch);
-		AccumulatedYaw += FMath::FindDeltaAngleDegrees(AccumulatedYaw, R.Yaw);
+		const FRotator KeyRotation = RootTransformKeys[KeyFrameIndex].Rotation.GetNormalized().Rotator();
+		AccumulatedRoll += FMath::FindDeltaAngleDegrees(AccumulatedRoll, KeyRotation.Roll);
+		AccumulatedPitch += FMath::FindDeltaAngleDegrees(AccumulatedPitch, KeyRotation.Pitch);
+		AccumulatedYaw += FMath::FindDeltaAngleDegrees(AccumulatedYaw, KeyRotation.Yaw);
 
 		CreateKeyFrame(
 			FrameNumber,
@@ -238,46 +386,6 @@ UMovieScene3DTransformSection* UAnimGenOfflineTrajectoryGenerator::CreateTraject
 	TransformSection->SetRange(SectionRange);
 
 	return TransformSection;
-}
-
-
-int32 UAnimGenOfflineTrajectoryGenerator::CalcNumFramesNeeded(const UMovieScene* MovieScene, const TRange<FFrameNumber>& SectionRange,
-                                                              const FFrameRate& TargetFrameRate)
-{
-	if (!MovieScene)
-	{
-		return 0;
-	}
-
-	if (SectionRange.IsDegenerate() || SectionRange.IsEmpty() || !SectionRange.HasLowerBound() || !SectionRange.HasUpperBound())
-	{
-		return 0;
-	}
-
-	const FFrameNumber StartFrameInTargetRate = FFrameRate::TransformTime(SectionRange.GetLowerBoundValue(), MovieScene->GetTickResolution(),
-		TargetFrameRate).FloorToFrame();
-	const FFrameNumber EndFrameInTargetRate = FFrameRate::TransformTime(SectionRange.GetUpperBoundValue(), MovieScene->GetTickResolution(),
-		TargetFrameRate).CeilToFrame();
-	const int32 NumFrames = EndFrameInTargetRate.Value - StartFrameInTargetRate.Value;
-	return NumFrames;
-}
-
-FVector UAnimGenOfflineTrajectoryGenerator::GetDirectionVector(EAnimGenOfflineTrajectoryDirection Direction)
-{
-	switch (Direction)
-	{
-	case EAnimGenOfflineTrajectoryDirection::Forward: return FVector(0, 1, 0);
-	case EAnimGenOfflineTrajectoryDirection::Backward: return FVector(0, -1, 0);
-	case EAnimGenOfflineTrajectoryDirection::Left: return FVector(1, 0, 0);
-	case EAnimGenOfflineTrajectoryDirection::Right: return FVector(-1, 0, 0);
-	case EAnimGenOfflineTrajectoryDirection::ForwardRight: return FVector(-1, 1, 0).GetSafeNormal();
-	case EAnimGenOfflineTrajectoryDirection::ForwardLeft: return FVector(1, 1, 0).GetSafeNormal();
-	case EAnimGenOfflineTrajectoryDirection::BackwardRight: return FVector(-1, -1, 0).GetSafeNormal();
-	case EAnimGenOfflineTrajectoryDirection::BackwardLeft: return FVector(1, -1, 0).GetSafeNormal();
-	default:
-		checkNoEntry();
-		return FVector(0, 1, 0);
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

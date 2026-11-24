@@ -38,6 +38,11 @@ namespace UE::AnimGenOffline
 	UE_API bool ReconcileTargetPoses(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section, ETargetSampleMode Mode,
 	                                 bool bRefreshActorTransforms, bool bCaptureGeneratedPose);
 
+	// Records the keys at KeyTicks as known to the last reconcile, so the next reconcile keeps the stored target of their frame
+	// and captures nothing new. Covers pose and effector channels, or the target transform channel with bTransformKeys.
+	UE_API void MarkTargetKeysAsReconciled(UAnimGenOfflineGeneratorSection& Section, TConstArrayView<FFrameNumber> KeyTicks,
+	                                       bool bTransformKeys = false);
+
 	// Keys the authoring Control Rig at newly created target pose and effector keys. Target Transform keys never
 	// pin the rig. ChangedFrames limits the scan. Call in the originating transaction so pin and key undo together.
 	UE_API bool KeyControlRigPinsForNewTargetKeys(ISequencer& Sequencer, UAnimGenOfflineGeneratorSection& Section,

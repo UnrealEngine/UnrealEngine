@@ -274,7 +274,7 @@ namespace UE::AnimGenOffline
 		Section->UpdateGenerationWarnings();
 		if (!Section->CanGenerateAnimation())
 		{
-			CancelRequestsFor(Section);
+			CancelRequestsFor(Section, EAnimGenOfflineRequestOutcome::Blocked);
 			return;
 		}
 
@@ -355,7 +355,7 @@ namespace UE::AnimGenOffline
 			Section->UpdateGenerationWarnings();
 			if (!Section->CanGenerateAnimation())
 			{
-				CancelRequestsFor(Section);
+				CancelRequestsFor(Section, EAnimGenOfflineRequestOutcome::Blocked);
 				continue;
 			}
 
@@ -426,21 +426,23 @@ namespace UE::AnimGenOffline
 		}
 	}
 
-	void FAnimGenOfflineGenerationManager::CancelActive()
+	void FAnimGenOfflineGenerationManager::CancelActive(EAnimGenOfflineRequestOutcome Outcome)
 	{
 		if (State == EState::Running && ActiveWorker != nullptr)
 		{
 			bActiveCancellationRequested = true;
+			ActiveCancelOutcome = Outcome;
 			ActiveWorker->Cancel();
 		}
 		else if (State == EState::Retargeting && ActiveRetarget.IsValid())
 		{
 			bActiveCancellationRequested = true;
+			ActiveCancelOutcome = Outcome;
 			ActiveRetarget->Context->RequestCancel();
 		}
 	}
 
-	void FAnimGenOfflineGenerationManager::CancelRequestsFor(const UAnimGenOfflineGeneratorSection* Section)
+	void FAnimGenOfflineGenerationManager::CancelRequestsFor(const UAnimGenOfflineGeneratorSection* Section, EAnimGenOfflineRequestOutcome QueuedOutcome)
 	{
 		if (Section == nullptr)
 		{
@@ -458,6 +460,7 @@ namespace UE::AnimGenOffline
 			const TSharedPtr<FBatchState> QueuedBatch = PendingQueue[QueuedIndex].Batch;
 			PendingQueue.RemoveAt(QueuedIndex);
 			AccountBatchJobSuperseded(QueuedBatch);
+			NotifyRequestFinished(Section, QueuedOutcome);
 		}
 
 		// Cancel a running job for the section, detached from its batch first so the incoming
@@ -466,7 +469,7 @@ namespace UE::AnimGenOffline
 		{
 			AccountBatchJobSuperseded(ActiveBatch);
 			ActiveBatch.Reset();
-			CancelActive();
+			CancelActive(QueuedOutcome);
 		}
 	}
 
@@ -478,6 +481,7 @@ namespace UE::AnimGenOffline
 		for (const FRequest& Request : DroppedRequests)
 		{
 			AccountBatchJobSuperseded(Request.Batch);
+			NotifyRequestFinished(Request.Section.Get(), EAnimGenOfflineRequestOutcome::Canceled);
 		}
 
 		// Cancel the running job, detached from its batch first so the incoming cancellation stays
@@ -627,7 +631,8 @@ namespace UE::AnimGenOffline
 			UpdateBatchProgressNotification(*ActiveBatch);
 		}
 
-		if (State == EState::Idle && PendingQueue.Num() > 0)
+		// A worker busy with a control request, such as a model load a script asked for, takes the next job once that request ends.
+		if (State == EState::Idle && PendingQueue.Num() > 0 && !Pool->IsAnyWorkerRunningControlRequest())
 		{
 			StartNextQueuedJob();
 		}
@@ -650,11 +655,13 @@ namespace UE::AnimGenOffline
 		return FMath::Clamp(PhaseProgress, 0.0f, 1.0f) * RetargetStartProgress;
 	}
 
-	float FAnimGenOfflineGenerationManager::MapWorkerProgress(float PhaseProgress, int32 StatusCode)
+	float FAnimGenOfflineGenerationManager::MapWorkerProgress(float PhaseProgress, EAnimGenOfflineGenerationStage Stage)
 	{
-		return StatusCode != 0
-			? FMath::Clamp(PhaseProgress, 0.0f, 1.0f)
-			: MapInferenceProgress(PhaseProgress);
+		const bool bInferenceStage = Stage == EAnimGenOfflineGenerationStage::Generating
+			|| Stage == EAnimGenOfflineGenerationStage::EncodingText;
+		return bInferenceStage
+			? MapInferenceProgress(PhaseProgress)
+			: FMath::Clamp(PhaseProgress, 0.0f, 1.0f);
 	}
 
 	float FAnimGenOfflineGenerationManager::MapRetargetProgress(float PhaseProgress)
@@ -669,7 +676,7 @@ namespace UE::AnimGenOffline
 			return MapRetargetProgress(ActiveRetarget->Context->GetProgress());
 		}
 		return ActiveWorker != nullptr
-			? MapWorkerProgress(ActiveWorker->GetProgress(), ActiveWorker->GetStatusCode())
+			? MapWorkerProgress(ActiveWorker->GetProgress(), ResolveWorkerStage(ActiveEditor.Get(), ActiveWorker->GetStatusCode()))
 			: 0.0f;
 	}
 
@@ -680,6 +687,65 @@ namespace UE::AnimGenOffline
 				{
 					return Request.Section.Get() == Section;
 				});
+	}
+
+	void FAnimGenOfflineGenerationManager::GetQueuedSections(TArray<UAnimGenOfflineGeneratorSection*>& OutSections) const
+	{
+		OutSections.Reset(PendingQueue.Num());
+		for (const FRequest& Request : PendingQueue)
+		{
+			if (UAnimGenOfflineGeneratorSection* Section = Request.Section.Get())
+			{
+				OutSections.Add(Section);
+			}
+		}
+	}
+
+	bool FAnimGenOfflineGenerationManager::IsRequestCurrent(const UAnimGenOfflineGeneratorSection* Section) const
+	{
+		if (Section == nullptr)
+		{
+			return false;
+		}
+		if (State != EState::Idle && ActiveSection.Get() == Section)
+		{
+			return !bActiveCancellationRequested && ActiveSequencer.IsValid() && ActiveInputEditSerial == Section->GetInputEditSerial();
+		}
+		const FRequest* Queued = PendingQueue.FindByPredicate(
+			[Section](const FRequest& Request)
+				{
+					return Request.Section.Get() == Section;
+				});
+		return Queued != nullptr && Queued->Sequencer.IsValid();
+	}
+
+	EAnimGenOfflineGenerationStage FAnimGenOfflineGenerationManager::ResolveWorkerStage(const UAnimGenOfflinePoseGeneratorEditor* Editor,
+	                                                                                   int32 StatusCode)
+	{
+		if (StatusCode == FAnimGenOfflineWorkerProcess::InitializingStatusCode)
+		{
+			return EAnimGenOfflineGenerationStage::StartingWorker;
+		}
+		if (Editor == nullptr)
+		{
+			return StatusCode == 0 ? EAnimGenOfflineGenerationStage::Generating : EAnimGenOfflineGenerationStage::Preparing;
+		}
+		return Editor->GetGenerationStage(StatusCode);
+	}
+
+	EAnimGenOfflineGenerationStage FAnimGenOfflineGenerationManager::GetGenerationStage(const UAnimGenOfflineGeneratorSection* Section) const
+	{
+		const bool bIsActive = State != EState::Idle && (Section == nullptr || ActiveSection.Get() == Section);
+		if (!bIsActive)
+		{
+			const bool bWaiting = Section != nullptr ? IsQueued(Section) : PendingQueue.Num() > 0;
+			return bWaiting ? EAnimGenOfflineGenerationStage::Queued : EAnimGenOfflineGenerationStage::Idle;
+		}
+		if (State == EState::Retargeting)
+		{
+			return EAnimGenOfflineGenerationStage::Retargeting;
+		}
+		return ResolveWorkerStage(ActiveEditor.Get(), ActiveWorker != nullptr ? ActiveWorker->GetStatusCode() : 0);
 	}
 
 	bool FAnimGenOfflineGenerationManager::IsGeneratingFor(const UAnimGenOfflineGeneratorSection* Section) const
@@ -832,6 +898,7 @@ namespace UE::AnimGenOffline
 	void FAnimGenOfflineGenerationManager::StartNextQueuedJob()
 	{
 		// Pop and try requests until one starts or the queue empties. Stale (deleted) sections drop out.
+		FString FailureReason;
 		while (PendingQueue.Num() > 0)
 		{
 			const FRequest Request = PendingQueue[0];
@@ -842,10 +909,12 @@ namespace UE::AnimGenOffline
 				if (!Section->CanGenerateAnimation())
 				{
 					AccountBatchJobSuperseded(Request.Batch);
+					NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Blocked);
 					continue;
 				}
 			}
-			if (StartJob(Request))
+			FailureReason.Reset();
+			if (StartJob(Request, FailureReason))
 			{
 				return;
 			}
@@ -863,10 +932,11 @@ namespace UE::AnimGenOffline
 					AccountBatchJobSuperseded(Request.Batch);
 				}
 			}
+			NotifyRequestFinished(Request.Section.Get(), EAnimGenOfflineRequestOutcome::Failed, FailureReason);
 		}
 	}
 
-	bool FAnimGenOfflineGenerationManager::StartJob(const FRequest& Request)
+	bool FAnimGenOfflineGenerationManager::StartJob(const FRequest& Request, FString& OutFailureReason)
 	{
 		UAnimGenOfflineGeneratorSection* Section = Request.Section.Get();
 		TSharedPtr<ISequencer> Sequencer = Request.Sequencer.Pin();
@@ -881,8 +951,8 @@ namespace UE::AnimGenOffline
 			return false;
 		}
 
-		// Pre-flight hook. User-facing jobs (single interactive or batch) may prompt here (e.g.
-		// Kimodo's low-memory warning), so a false is a deliberate cancel with no failure toast.
+		// Pre-flight hook. User-facing jobs (single interactive or batch) may prompt here, such as a low-memory warning
+		// of the generator, so a false is a deliberate cancel with no failure toast.
 		if (!Editor->CanStartGeneration(Request.bInteractive || Request.Batch.IsValid()))
 		{
 			return false;
@@ -904,6 +974,7 @@ namespace UE::AnimGenOffline
 		if (!FAnimGenOfflineCharacterContext::ValidateAnimationDrivers(*Section, *Sequencer, CharacterError) ||
 			!FAnimGenOfflineCharacterContext::GetIdentity(*Section, *Sequencer, CharacterIdentity, CharacterError))
 		{
+			OutFailureReason = CharacterError.ToString();
 			return false;
 		}
 		FAnimGenOfflineInferenceInput Input;
@@ -996,6 +1067,7 @@ namespace UE::AnimGenOffline
 			}
 			ClearActive();
 			State = EState::Idle;
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Failed);
 			return;
 		}
 
@@ -1007,6 +1079,7 @@ namespace UE::AnimGenOffline
 			AccountBatchJobSuperseded(Batch);
 			ClearActive();
 			State = EState::Idle;
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Superseded);
 			return;
 		}
 
@@ -1045,6 +1118,9 @@ namespace UE::AnimGenOffline
 		TArray<FAnimGenOfflineGeneratedVariation> Variations;
 		Variations.SetNum(NumVariations);
 		int32 FinalizeResult = 0;
+
+		// True once a failure below logged its own reason, so the summary at the end does not report it a second time.
+		bool bFailureReasonLogged = false;
 		for (int32 VariationIndex = 0; VariationIndex < NumVariations && FinalizeResult == 0; ++VariationIndex)
 		{
 			FAnimGenOfflineGenerationTiming VariationTiming(TEXT("AnimGenOffline_FinalizeVariation"), Output.NumFrames, Output.BoneNames.Num());
@@ -1059,6 +1135,7 @@ namespace UE::AnimGenOffline
 					"Failed to unpack variation {VariationIndex}: {ErrorMessage}",
 					VariationIndex, VariationOutput.ErrorMessage);
 				FinalizeResult = VariationOutput.ResultCode;
+				bFailureReasonLogged = true;
 				break;
 			}
 
@@ -1079,6 +1156,7 @@ namespace UE::AnimGenOffline
 					"Variation {VariationIndex} finalized with a zero result code but without valid frame data.",
 					VariationIndex);
 				FinalizeResult = -1;
+				bFailureReasonLogged = true;
 			}
 		}
 
@@ -1126,6 +1204,7 @@ namespace UE::AnimGenOffline
 					"Async generation failed to prepare background retargeting: {Reason}",
 					RetargetError.ToString());
 				bBakeFailed = true;
+				bFailureReasonLogged = true;
 			}
 		}
 
@@ -1150,6 +1229,7 @@ namespace UE::AnimGenOffline
 				UE_LOGFMT(LogAnimGenOffline, Error, "Async generation failed to bake the finalized frame data.");
 				Section->SetFrameData(MoveTemp(PreviousFrameData));
 				bBakeFailed = true;
+				bFailureReasonLogged = true;
 			}
 		}
 
@@ -1166,12 +1246,14 @@ namespace UE::AnimGenOffline
 		Timing.RecordStage(TEXT("BakePublishAndPostGenerate"));
 		if (bGenerationFailed)
 		{
-			UE_LOGFMT(LogAnimGenOffline, Error, "Async generation failed while finalizing or baking frame data.");
+			UE_CLOGFMT(!bFailureReasonLogged, LogAnimGenOffline, Error,
+				"Async generation failed while finalizing frame data with result code {ResultCode}.", FinalizeResult);
 			if (bInteractive)
 			{
 				FAnimGenOfflineEditorHelpers::ShowGenerationFailed();
 			}
 			AccountBatchJobFinished(Batch, /*bSucceeded*/ false, TRange<FFrameNumber>::Empty());
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Failed);
 			return;
 		}
 
@@ -1197,6 +1279,7 @@ namespace UE::AnimGenOffline
 		AccountBatchJobFinished(Batch, /*bSucceeded*/ true, Section->GetRange());
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		Timing.RecordStage(TEXT("BatchAndSequencerNotification"));
+		NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Succeeded);
 	}
 
 	void FAnimGenOfflineGenerationManager::FinalizeRetargetTask()
@@ -1234,6 +1317,15 @@ namespace UE::AnimGenOffline
 
 		if (bActiveCancellationRequested || Editor == nullptr || Section == nullptr || !Sequencer.IsValid() || !bTargetsValid)
 		{
+			EAnimGenOfflineRequestOutcome Outcome = EAnimGenOfflineRequestOutcome::Superseded;
+			if (bActiveCancellationRequested)
+			{
+				Outcome = ActiveCancelOutcome;
+			}
+			else if (bTargetsValid)
+			{
+				Outcome = EAnimGenOfflineRequestOutcome::Failed;
+			}
 			if (bTargetsValid)
 			{
 				AccountBatchJobFinished(Batch, /*bSucceeded*/ false, TRange<FFrameNumber>::Empty());
@@ -1244,6 +1336,7 @@ namespace UE::AnimGenOffline
 			}
 			ClearActive();
 			State = EState::Idle;
+			NotifyRequestFinished(Section, Outcome);
 			return;
 		}
 
@@ -1257,6 +1350,7 @@ namespace UE::AnimGenOffline
 			AccountBatchJobSuperseded(Batch);
 			ClearActive();
 			State = EState::Idle;
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Superseded);
 			return;
 		}
 
@@ -1272,6 +1366,7 @@ namespace UE::AnimGenOffline
 				FAnimGenOfflineEditorHelpers::ShowGenerationFailed();
 			}
 			AccountBatchJobFinished(Batch, /*bSucceeded*/ false, TRange<FFrameNumber>::Empty());
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Failed);
 			return;
 		}
 
@@ -1326,6 +1421,7 @@ namespace UE::AnimGenOffline
 				FAnimGenOfflineEditorHelpers::ShowGenerationFailed();
 			}
 			AccountBatchJobFinished(Batch, /*bSucceeded*/ false, TRange<FFrameNumber>::Empty());
+			NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Failed);
 			return;
 		}
 
@@ -1345,6 +1441,7 @@ namespace UE::AnimGenOffline
 		AccountBatchJobFinished(Batch, /*bSucceeded*/ true, Section->GetRange());
 		Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
 		Timing.RecordStage(TEXT("BatchAndSequencerNotification"));
+		NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Succeeded);
 	}
 
 	void FAnimGenOfflineGenerationManager::HandleFailedJob(bool bCancelled, const FAnimGenOfflineInferenceOutput& Output)
@@ -1352,6 +1449,8 @@ namespace UE::AnimGenOffline
 		const bool bWasInteractive = bActiveInteractive;
 		const TSharedPtr<FBatchState> Batch = ActiveBatch;
 		UAnimGenOfflinePoseGeneratorEditor* Editor = ActiveEditor.Get();
+		const UAnimGenOfflineGeneratorSection* Section = ActiveSection.Get();
+		const EAnimGenOfflineRequestOutcome CancelOutcome = ActiveCancelOutcome;
 		ClearActive();
 		State = EState::Idle;
 
@@ -1362,10 +1461,12 @@ namespace UE::AnimGenOffline
 		// A cancellation is expected when an edit superseded the job, so stay silent.
 		if (bCancelled)
 		{
+			NotifyRequestFinished(Section, CancelOutcome);
 			return;
 		}
 
 		LOG_ANIMGENOFFLINE(Error, TEXT("Async generation failed in the worker process."));
+		NotifyRequestFinished(Section, EAnimGenOfflineRequestOutcome::Failed, Output.ErrorMessage);
 
 		// An explicit user generate lets the generator show a specific dialog (for example a missing
 		// Hugging Face token) and falls back to the generic failure toast.
@@ -1542,10 +1643,27 @@ namespace UE::AnimGenOffline
 		bActiveInteractive = false;
 		bActiveViewResult = false;
 		bActiveCancellationRequested = false;
+		ActiveCancelOutcome = EAnimGenOfflineRequestOutcome::Canceled;
 		ActiveInputEditSerial = 0;
 		ActiveCharacterIdentity.Reset();
 		ActiveControlRigModeSerial = 0;
 		ActiveBatch.Reset();
+	}
+
+	void FAnimGenOfflineGenerationManager::NotifyRequestFinished(const UAnimGenOfflineGeneratorSection* Section,
+	                                                             EAnimGenOfflineRequestOutcome Outcome,
+	                                                             const FString& ErrorMessage)
+	{
+		if (Section == nullptr || !RequestFinishedEvent.IsBound())
+		{
+			return;
+		}
+
+		FAnimGenOfflineRequestResult Result;
+		Result.Section = Section;
+		Result.Outcome = Outcome;
+		Result.ErrorMessage = ErrorMessage;
+		RequestFinishedEvent.Broadcast(Result);
 	}
 
 	void FAnimGenOfflineGenerationManager::AccountBatchJobFinished(const TSharedPtr<FBatchState>& Batch,

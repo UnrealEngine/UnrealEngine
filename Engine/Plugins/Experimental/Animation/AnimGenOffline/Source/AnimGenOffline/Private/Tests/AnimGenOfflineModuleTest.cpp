@@ -101,6 +101,96 @@ namespace UE::AnimGenOffline
 		return true;
 	}
 
+	// Register pose generator menus out of order and verify the registry and the Pose Generators submenu list them by name.
+	// Verify a duplicate ID keeps the first registration, a submenu runs its own populate function, and unregistering removes it.
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflinePoseGeneratorMenuTest,
+		"Animation.AnimGenOffline.Core.Module.PoseGeneratorMenus",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FAnimGenOfflinePoseGeneratorMenuTest::RunTest(const FString& Parameters)
+	{
+		FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline");
+		if (!Module)
+		{
+			AddError(TEXT("The pose generator menu test requires the AnimGenOffline module"));
+			return false;
+		}
+
+		// Names no real generator uses, so the menus the loaded plugins registered are left alone.
+		static const FName ZebraMenuId("AnimGenOfflineTest.ZebraMenu");
+		static const FName AlphaMenuId("AnimGenOfflineTest.AlphaMenu");
+		FAnimGenOfflineRegistry& Registry = Module->GetRegistry();
+		ON_SCOPE_EXIT
+		{
+			Registry.UnregisterPoseGeneratorMenu(ZebraMenuId);
+			Registry.UnregisterPoseGeneratorMenu(AlphaMenuId);
+		};
+
+		const int32 NumMenusBefore = Registry.GetPoseGeneratorMenus().Num();
+		const TSharedRef<int32> NumAlphaPopulated = MakeShared<int32>(0);
+		Registry.RegisterPoseGeneratorMenu(ZebraMenuId, FText::FromString(TEXT("zzz Test Generator")), FText(),
+			[](UToolMenu* Menu)
+			{
+			});
+		Registry.RegisterPoseGeneratorMenu(AlphaMenuId, FText::FromString(TEXT("AAA Test Generator")), FText(),
+			[NumAlphaPopulated](UToolMenu* Menu)
+			{
+				++(*NumAlphaPopulated);
+			});
+		AddExpectedError(TEXT("is already registered, keeping the first registration"), EAutomationExpectedErrorFlags::Contains, 1);
+		Registry.RegisterPoseGeneratorMenu(AlphaMenuId, FText::FromString(TEXT("zzzz Duplicate")), FText(),
+			[](UToolMenu* Menu)
+			{
+			});
+
+		const auto FindMenuIndex = [&Registry](FName MenuId)
+			{
+				return Registry.GetPoseGeneratorMenus().IndexOfByPredicate(
+					[MenuId](const FAnimGenOfflinePoseGeneratorMenu& Menu)
+					{
+						return Menu.MenuId == MenuId;
+					});
+			};
+		TestEqual(TEXT("Both menus register and the duplicate is refused"), Registry.GetPoseGeneratorMenus().Num(), NumMenusBefore + 2);
+		const int32 AlphaIndex = FindMenuIndex(AlphaMenuId);
+		const int32 ZebraIndex = FindMenuIndex(ZebraMenuId);
+		if (!TestTrue(TEXT("Both menus are listed"), AlphaIndex != INDEX_NONE && ZebraIndex != INDEX_NONE))
+		{
+			return false;
+		}
+		TestTrue(TEXT("Menus are sorted by display name, ignoring case and registration order"), AlphaIndex < ZebraIndex);
+		TestEqual(TEXT("The duplicate keeps the first display name"),
+			Registry.GetPoseGeneratorMenus()[AlphaIndex].DisplayName.ToString(), FString(TEXT("AAA Test Generator")));
+
+		UToolMenu* PoseGeneratorsMenu = NewObject<UToolMenu>();
+		FAnimGenOfflineModule::PopulatePoseGeneratorsMenu(PoseGeneratorsMenu);
+		const FToolMenuSection* Section = PoseGeneratorsMenu->FindSection("PoseGenerators");
+		if (!TestNotNull(TEXT("The Pose Generators submenu has its section"), Section))
+		{
+			return false;
+		}
+		if (!TestEqual(TEXT("The submenu has one entry per registered menu"), Section->Blocks.Num(), Registry.GetPoseGeneratorMenus().Num()))
+		{
+			return false;
+		}
+		for (int32 MenuIndex = 0; MenuIndex < Section->Blocks.Num(); ++MenuIndex)
+		{
+			const FToolMenuEntry& Entry = Section->Blocks[MenuIndex];
+			TestEqual(FString::Printf(TEXT("Entry %d follows the registry order"), MenuIndex),
+				Entry.Name, Registry.GetPoseGeneratorMenus()[MenuIndex].MenuId);
+			TestTrue(FString::Printf(TEXT("Entry %d is a submenu"), MenuIndex), Entry.IsSubMenu());
+		}
+
+		UToolMenu* AlphaMenu = NewObject<UToolMenu>();
+		Section->Blocks[AlphaIndex].SubMenuData.ConstructMenu.NewToolMenu.ExecuteIfBound(AlphaMenu);
+		TestEqual(TEXT("Opening a generator submenu runs its own populate function"), *NumAlphaPopulated, 1);
+
+		Registry.UnregisterPoseGeneratorMenu(AlphaMenuId);
+		TestEqual(TEXT("Unregistering removes only that menu"), Registry.GetPoseGeneratorMenus().Num(), NumMenusBefore + 1);
+		TestEqual(TEXT("The unregistered menu is gone"), FindMenuIndex(AlphaMenuId), static_cast<int32>(INDEX_NONE));
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAnimGenOfflineTransactionListenerTest,
 		"Animation.AnimGenOffline.Core.Module.TransactionListenerPreExit",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

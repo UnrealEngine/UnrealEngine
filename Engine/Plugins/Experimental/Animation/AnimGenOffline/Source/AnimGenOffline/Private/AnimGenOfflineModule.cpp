@@ -25,6 +25,8 @@
 #include "SimpleView/SequencerSimpleViewExtender.h"
 #include "AnimGenOfflineMenuActions.h"
 #include "AnimGenOfflineMixerMenuProvider.h"
+#include "AnimGenOfflineSplineBakeHelper.h"
+#include "MovieSceneToolsModule.h"
 #include "Features/IModularFeatures.h"
 #include "Misc/Optional.h"
 #include "Scripting/AnimGenOfflineMixerExtensions.h"
@@ -199,6 +201,8 @@ namespace UE::AnimGenOffline
 				}));
 		MixerMenuProvider = MakeShared<FAnimGenOfflineMixerMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), MixerMenuProvider.Get());
+		SplineBakeHelper = MakeShared<FAnimGenOfflineSplineBakeHelper>();
+		FMovieSceneToolsModule::Get().RegisterAnimationBakeHelper(SplineBakeHelper.Get());
 		Private::MixerExtensionsToolsetRegistration.Emplace(UAnimGenOfflineMixerExtensions::StaticClass());
 
 		// Create the inference worker pool and the background generation manager, then pump the manager
@@ -264,6 +268,12 @@ namespace UE::AnimGenOffline
 
 	void FAnimGenOfflineModule::HandleBeforeRedoUndo(const FTransactionContext& TransactionContext)
 	{
+		const UTransBuffer* Transactor = TransactionBuffer.Get();
+		if (AnimationCacheManager.IsValid() && Transactor != nullptr)
+		{
+			AnimationCacheManager->OnBeforeRedoUndo(*Transactor, TransactionContext);
+		}
+
 		if (TransactionContext.Context != AddCharacterTransactionContext)
 		{
 			return;
@@ -412,6 +422,14 @@ namespace UE::AnimGenOffline
 			IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), MixerMenuProvider.Get());
 			MixerMenuProvider.Reset();
 		}
+		if (SplineBakeHelper)
+		{
+			if (FMovieSceneToolsModule* MovieSceneToolsModule = FModuleManager::GetModulePtr<FMovieSceneToolsModule>("MovieSceneTools"))
+			{
+				MovieSceneToolsModule->UnregisterAnimationBakeHelper(SplineBakeHelper.Get());
+			}
+			SplineBakeHelper.Reset();
+		}
 
 		if (FModuleManager::Get().IsModuleLoaded("MessageLog"))
 		{
@@ -446,6 +464,11 @@ namespace UE::AnimGenOffline
 	FString FAnimGenOfflineModule::GetWorkerDerivedDataDir(const FString& SubDirName)
 	{
 		return FAnimGenOfflineWorkerProcess::GetDerivedDataDir(SubDirName);
+	}
+
+	int32 FAnimGenOfflineModule::GetMaxFramesPerRequest()
+	{
+		return FAnimGenOfflineWorkerProcess::GetMaxFramesPerRequest();
 	}
 
 	void FAnimGenOfflineModule::ShutdownWorkerProcess()
@@ -918,6 +941,17 @@ namespace UE::AnimGenOffline
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Settings"),
 			FUIAction(FExecuteAction::CreateStatic(&FAnimGenOfflineMenuActions::OnOpenAnimGenOfflineSettings)));
 
+		// Generator plugins list their own settings and tools here. Left out while none registered a menu.
+		if (Module && !Module->Registry.GetPoseGeneratorMenus().IsEmpty())
+		{
+			WindowSection.AddSubMenu("PoseGenerators",
+				LOCTEXT("PoseGeneratorsMenuLabel", "Pose Generators"),
+				LOCTEXT("PoseGeneratorsMenuTooltip", "Settings and tools of the installed pose generators."),
+				FNewToolMenuDelegate::CreateStatic(&FAnimGenOfflineModule::PopulatePoseGeneratorsMenu),
+				/*bInOpenSubMenuOnClick=*/ false,
+				FSlateIcon(FAnimGenOfflineStyle::Get().GetStyleSetName(), "AnimGenOffline.ToolsMenuIcon"));
+		}
+
 		// Live VRAM statistic at the very bottom. Passing the label through InitWidget indents it
 		// like the other entries, and the bound value text keeps updating while the menu stays open.
 		FToolMenuSection& StatisticsSection = InMenu->AddSection("AnimGenOfflineStatistics", LOCTEXT("ToolbarMenuStatisticsSection", "Statistics"));
@@ -929,6 +963,28 @@ namespace UE::AnimGenOffline
 			/*bSearchable=*/ true,
 			/*bNoPadding=*/ false,
 			LOCTEXT("VramUsedMenuTooltip", "The VRAM the editor and its inference workers hold together on the GPU.")));
+	}
+
+	void FAnimGenOfflineModule::PopulatePoseGeneratorsMenu(UToolMenu* InMenu)
+	{
+		const FAnimGenOfflineModule* Module = FModuleManager::GetModulePtr<FAnimGenOfflineModule>("AnimGenOffline");
+		if (!InMenu || !Module)
+		{
+			return;
+		}
+
+		FToolMenuSection& Section = InMenu->FindOrAddSection("PoseGenerators");
+		for (const FAnimGenOfflinePoseGeneratorMenu& GeneratorMenu : Module->Registry.GetPoseGeneratorMenus())
+		{
+			// The delegate owns a copy of the function, so an open menu survives its plugin unregistering.
+			Section.AddSubMenu(GeneratorMenu.MenuId,
+				GeneratorMenu.DisplayName,
+				GeneratorMenu.Tooltip,
+				FNewToolMenuDelegate::CreateLambda([PopulateMenu = GeneratorMenu.PopulateMenu](UToolMenu* InGeneratorMenu)
+					{
+						PopulateMenu(InGeneratorMenu);
+					}));
+		}
 	}
 
 	void FAnimGenOfflineModule::RegisterViewportAnimationMenuEntries()
