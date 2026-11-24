@@ -109,6 +109,9 @@ struct FTonemapInputs
 	// [Raster Only] Controls whether the alpha channel of the scene texture should be written to the output texture.
 	bool bWriteAlphaChannel = false;
 
+	// [Mobile Renderer Only] Writes FXAA luma into the output alpha so FXAA can fetch it
+	bool bWriteFXAALumaInAlpha = false;
+
 	// Configures the tonemapper to only perform gamma correction.
 	bool bGammaOnly = false;
 

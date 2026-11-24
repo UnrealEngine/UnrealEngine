@@ -3454,6 +3454,9 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 
 	// Until a pass decodes it, Metal's MSAA scene color is encoded, not linear.
 	RespondToSceneColorBeforeTonemapRequest(GraphBuilder, View, SceneColorBeforeTonemapSlice, bMetalMSAAHDRDecode);
+
+	// Set when the tonemapper output alpha holds FXAA luma instead of scene alpha
+	bool bTonemapWroteFXAALuma = false;
 	
 	if (PassSequence.IsEnabled(EPass::Tonemap))
 	{
@@ -3516,6 +3519,13 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			TonemapperInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 			TonemapperInputs.ColorGradingTexture = ColorGradingTexture;
 			TonemapperInputs.bWriteAlphaChannel = View.AntiAliasingMethod == AAM_FXAA || View.AntiAliasingMethod == AAM_SMAA || IsPostProcessingWithAlphaChannelSupported() || bUseMobileDof || IsMobilePropagateAlphaEnabled(View.GetShaderPlatform());
+			// Scene alpha is dead after FXAA unless one of the other alpha consumers above needs it
+			TonemapperInputs.bWriteFXAALumaInAlpha = PassSequence.IsEnabled(EPass::FXAA)
+				&& IsFXAAMobileLumaInAlphaRequested()
+				&& !IsPostProcessingWithAlphaChannelSupported()
+				&& !bUseMobileDof
+				&& !IsMobilePropagateAlphaEnabled(View.GetShaderPlatform())
+				&& PassSequence.GetAfterPassCallbacks(EPass::Tonemap).Num() == 0;
 			TonemapperInputs.bOutputInHDR = bHDRTonemapperOutput;
 			TonemapperInputs.bGammaOnly = bDoGammaOnly;
 			TonemapperInputs.bMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
@@ -3528,6 +3538,8 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			TonemapperInputs.LocalExposureParameters = &LocalExposureParameters;
 
 			SceneColor = AddTonemapPass(GraphBuilder, View, TonemapperInputs);
+
+			bTonemapWroteFXAALuma = TonemapperInputs.bWriteFXAALumaInAlpha;
 		}
 
 		//The output color should been decoded to linear space after tone mapper apparently
@@ -3544,6 +3556,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			PassSequence.AcceptOverrideIfLastPass(EPass::FXAA, PassInputs.OverrideOutput);
 			PassInputs.SceneColor = SceneColor;
 			PassInputs.Quality = GetFXAAQuality();
+			PassInputs.bLumaInAlpha = bTonemapWroteFXAALuma;
 			
 			SceneColor = AddFXAAPass(GraphBuilder, View, PassInputs);
 		}

@@ -565,7 +565,8 @@ public:
 
 enum class ETonemapperFlags : uint32
 {
-	AlphaChannel = 1 << 0
+	AlphaChannel = 1 << 0,
+	FXAALumaInAlpha = 1 << 1
 };
 
 static void ModifyTonemapCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -573,6 +574,10 @@ static void ModifyTonemapCompilationEnvironment(const FGlobalShaderPermutationPa
 	OutEnvironment.SetDefine(TEXT("SUPPORTS_SCENE_COLOR_APPLY_PARAMETERS"), FTonemapInputs::SupportsSceneColorApplyParametersBuffer(Parameters.Platform) ? 1 : 0);
 	OutEnvironment.SetDefine(TEXT("SUPPORTS_FILM_GRAIN"), SupportsFilmGrain(Parameters.Platform) ? 1 : 0);
 	OutEnvironment.SetDefine(TEXT("FLAG_ALPHA_CHANNEL"), static_cast<uint32>(ETonemapperFlags::AlphaChannel));
+	if (IsMobilePlatform(Parameters.Platform))
+	{
+		OutEnvironment.SetDefine(TEXT("FLAG_FXAA_LUMA_IN_ALPHA"), static_cast<uint32>(ETonemapperFlags::FXAALumaInAlpha));
+	}
 }
 
 class FTonemapVS : public FGlobalShader
@@ -859,6 +864,7 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 
 	uint32 Flags = 0;
 	Flags |= IsPostProcessingWithAlphaChannelSupported() ? static_cast<uint32>(ETonemapperFlags::AlphaChannel) : 0;
+	Flags |= Inputs.bWriteFXAALumaInAlpha ? static_cast<uint32>(ETonemapperFlags::FXAALumaInAlpha) : 0;
 
 	const float SharpenDiv6 = TonemapperPermutation::GetSharpenSetting(View.FinalPostProcessSettings) / 6.0f;
 

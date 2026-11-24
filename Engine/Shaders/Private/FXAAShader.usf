@@ -7,7 +7,16 @@ SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 
 FScreenTransform SvPositionToInputTextureUV;
 
-Texture2D Input_Texture;
+#ifndef FXAA_MOBILE
+	#define FXAA_MOBILE 0
+#endif
+
+#if FXAA_MOBILE
+	// half4 so the fetches are fp16 (RelaxedPrecision) on mobile Vulkan.
+	Texture2D<half4> Input_Texture;
+#else
+	Texture2D Input_Texture;
+#endif
 SamplerState Input_Sampler;
 
 // FXAA_PRESET is set on C++ side
@@ -15,7 +24,9 @@ SamplerState Input_Sampler;
 
 // depending on the FXAA preset (formerly from 0 to 5
 // we chose the FXAA settings
-#if FXAA_PRESET == 0
+#if FXAA_MOBILE
+	// FxaaMobilePixelShader() in Fxaa3_11.ush has no preset.
+#elif FXAA_PRESET == 0
 	#define FXAA_QUALITY__PRESET 10
 	#define FXAA_PC_CONSOLE 1
 #elif FXAA_PRESET == 1
@@ -69,6 +80,27 @@ SamplerState Input_Sampler;
 	// include NVIDIA FXAA source
 	#include "Fxaa3_11.ush"
 
+#if FXAA_MOBILE
+	void FxaaMobilePS(
+		float4 SvPosition : SV_POSITION,
+		out half4 OutColor : SV_Target0)
+	{
+		const float2 TexCenter = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
+		const float4 TexCorners = float4(TexCenter - 0.5f * Input_ExtentInverse, TexCenter + 0.5f * Input_ExtentInverse);
+
+		OutColor = FxaaMobilePixelShader(
+			TexCenter, TexCorners,
+			Input_Texture,
+			Input_Sampler,
+			Input_UVViewportBilinearMax,
+			Input_UVViewportBilinearMax - 0.5f * Input_ExtentInverse,
+			fxaaConsoleRcpFrameOpt,
+			fxaaConsoleRcpFrameOpt2,
+			fxaaConsoleEdgeSharpness,
+			fxaaConsoleEdgeThreshold,
+			fxaaConsoleEdgeThresholdMin);
+	}
+#else
 	void FxaaPS(
 		float4 SvPosition : SV_POSITION,
 		out float4 OutColor : SV_Target0)
@@ -102,5 +134,6 @@ SamplerState Input_Sampler;
 			OutColor.a = 1.0;
 		#endif
 	}
+#endif // FXAA_MOBILE
 
 #endif // PIXELSHADER

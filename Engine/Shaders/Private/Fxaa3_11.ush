@@ -1352,6 +1352,127 @@ FxaaFloat4 FxaaPixelShader(
 
 /*============================================================================
 
+                    FXAA3 CONSOLE - MOBILE PIXEL SHADER
+
+------------------------------------------------------------------------------
+Unreal Engine mobile renderer variant of the PC console path above, selected
+with r.FXAA.Mobile 1. Same edge test and constants, with:
+ - luma in alpha, written by the mobile tonemapper.
+ - two alpha gathers replace the four corner taps: 3 fetches on flat pixels,
+   7 on edges (5 / 9 above).
+ - fp16 colour and luma math (fp32 where the platform has no half),
+   approximately linear light edge blend.
+ - max side UV clamp only, compiled when the view rect is smaller than the
+   texture (FXAA_MOBILE_CLAMP_MAX): the input view rect starts at the origin.
+Input and output are the same size: tap offsets are in input texels.
+============================================================================*/
+#if (FXAA_MOBILE == 1)
+/*--------------------------------------------------------------------------*/
+float2 FxaaMobileClampUV(float2 uv, float2 uvMax)
+{
+    #if (FXAA_MOBILE_CLAMP_MAX == 1)
+        return min(uv, uvMax);
+    #else
+        return uv;
+    #endif
+}
+/*--------------------------------------------------------------------------*/
+half4 FxaaMobileTap(Texture2D<half4> tex, SamplerState smpl, float2 uv, float2 uvMax)
+{
+    return tex.SampleLevel(smpl, FxaaMobileClampUV(uv, uvMax), 0);
+}
+/*--------------------------------------------------------------------------*/
+half4 FxaaMobilePixelShader(
+    // See FXAA Quality FxaaPixelShader() source for docs on Inputs
+    float2 pos,
+    float4 fxaaConsolePosPos,
+    Texture2D<half4> tex,
+    SamplerState smpl,
+    // Bilinear max UV of the input view rect (FXAA_MOBILE_CLAMP_MAX only).
+    float2 uvMax,
+    // Max UV of the SE gather: half a texel inside uvMax, because a gather reads the 2x2 around its UV.
+    float2 gatherMax,
+    float4 fxaaConsoleRcpFrameOpt,
+    float4 fxaaConsoleRcpFrameOpt2,
+    float fxaaConsoleEdgeSharpness,
+    float fxaaConsoleEdgeThreshold,
+    float fxaaConsoleEdgeThresholdMin
+) {
+/*--------------------------------------------------------------------------*/
+    // The two gathers cover 7 of the 9 texels around pos. Gather order is .w top left, .x bottom left,
+    // .z top right, .y bottom right:
+    //   lumaGatherNw: .w = NW, .x = W, .z = N, .y = M
+    //   lumaGatherSe: .w = M,  .x = S, .z = E, .y = SE
+    // NE and SW lack their outer texel, so they average N, M, E and W, M, S. Only the SE gather can reach past
+    // the view rect.
+    half4 lumaGatherNw = tex.GatherAlpha(smpl, fxaaConsolePosPos.xy);
+    #if (FXAA_MOBILE_CLAMP_MAX == 1)
+        // On the last column or row, gather one texel inside and repeat the edge texels, as the stock shader's
+        // clamped taps do.
+        bool2 lumaGatherSeClamped = fxaaConsolePosPos.zw >= uvMax;
+        half4 lumaGatherSe = tex.GatherAlpha(smpl, min(fxaaConsolePosPos.zw, gatherMax));
+        lumaGatherSe = lumaGatherSeClamped.x ? lumaGatherSe.yyzz : lumaGatherSe;
+        lumaGatherSe = lumaGatherSeClamped.y ? lumaGatherSe.xyyx : lumaGatherSe;
+    #else
+        half4 lumaGatherSe = tex.GatherAlpha(smpl, fxaaConsolePosPos.zw);
+    #endif
+    half lumaNw = dot(lumaGatherNw, half(0.25).xxxx);
+    half lumaSe = dot(lumaGatherSe, half(0.25).xxxx);
+    half lumaNe = (lumaGatherNw.z + lumaGatherNw.y + lumaGatherSe.z) * half(1.0 / 3.0);
+    half lumaSw = (lumaGatherNw.x + lumaGatherNw.y + lumaGatherSe.x) * half(1.0 / 3.0);
+    half4 rgbyM = FxaaMobileTap(tex, smpl, pos, uvMax);
+    half lumaM = rgbyM.a;
+/*--------------------------------------------------------------------------*/
+    half lumaMaxNwSw = max(lumaNw, lumaSw);
+    lumaNe += half(1.0 / 384.0);
+    half lumaMinNwSw = min(lumaNw, lumaSw);
+/*--------------------------------------------------------------------------*/
+    half lumaMaxNeSe = max(lumaNe, lumaSe);
+    half lumaMinNeSe = min(lumaNe, lumaSe);
+/*--------------------------------------------------------------------------*/
+    half lumaMax = max(lumaMaxNeSe, lumaMaxNwSw);
+    half lumaMin = min(lumaMinNeSe, lumaMinNwSw);
+/*--------------------------------------------------------------------------*/
+    half lumaMaxScaled = lumaMax * half(fxaaConsoleEdgeThreshold);
+/*--------------------------------------------------------------------------*/
+    half lumaMinM = min(lumaMin, lumaM);
+    half lumaMaxScaledClamped = max(half(fxaaConsoleEdgeThresholdMin), lumaMaxScaled);
+    half lumaMaxM = max(lumaMax, lumaM);
+    half dirSwMinusNe = lumaSw - lumaNe;
+    half lumaMaxSubMinM = lumaMaxM - lumaMinM;
+    half dirSeMinusNw = lumaSe - lumaNw;
+    if(lumaMaxSubMinM < lumaMaxScaledClamped) return half4(rgbyM.rgb, 1.0);
+/*--------------------------------------------------------------------------*/
+    // fp32, because it scales UV offsets
+    float2 dir = float2(dirSwMinusNe + dirSeMinusNw, dirSwMinusNe - dirSeMinusNw);
+    dir = (dir.x != 0.0 || dir.y != 0.0) ? dir : float2(-1.0, -1.0);
+/*--------------------------------------------------------------------------*/
+    float2 dir1 = normalize(dir);
+    half4 rgbyN1 = FxaaMobileTap(tex, smpl, pos - dir1 * fxaaConsoleRcpFrameOpt.zw, uvMax);
+    half4 rgbyP1 = FxaaMobileTap(tex, smpl, pos + dir1 * fxaaConsoleRcpFrameOpt.zw, uvMax);
+    half lumaA = rgbyN1.a + rgbyP1.a;
+/*--------------------------------------------------------------------------*/
+    float dirAbsMinTimesC = min(abs(dir1.x), abs(dir1.y)) * fxaaConsoleEdgeSharpness;
+    float2 dir2 = clamp(dir1 / max(dirAbsMinTimesC, 1e-20), -2.0, 2.0);
+/*--------------------------------------------------------------------------*/
+    half4 rgbyN2 = FxaaMobileTap(tex, smpl, pos - dir2 * fxaaConsoleRcpFrameOpt2.zw, uvMax);
+    half4 rgbyP2 = FxaaMobileTap(tex, smpl, pos + dir2 * fxaaConsoleRcpFrameOpt2.zw, uvMax);
+/*--------------------------------------------------------------------------*/
+    // From the tap alphas, not from a blended half4: some shader compilers drop those alpha reads.
+    half lumaB = (rgbyN2.a + rgbyP2.a) * half(0.25) + lumaA * half(0.25);
+    bool twoTap = (lumaB < lumaMin) || (lumaB > lumaMax);
+/*--------------------------------------------------------------------------*/
+    // Approximately linear light blend: average the squares, then take the square root.
+    half3 linearA = rgbyN1.rgb * rgbyN1.rgb + rgbyP1.rgb * rgbyP1.rgb;
+    half3 linearB = (rgbyN2.rgb * rgbyN2.rgb + rgbyP2.rgb * rgbyP2.rgb) * half(0.25) + linearA * half(0.25);
+    return half4(sqrt(twoTap ? linearA * half(0.5) : linearB), 1.0); }
+/*==========================================================================*/
+#endif
+
+
+
+/*============================================================================
+
                       FXAA3 CONSOLE - 360 PIXEL SHADER 
 
 ------------------------------------------------------------------------------

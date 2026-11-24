@@ -30,6 +30,12 @@ struct FFXAAInputs
 
 	// FXAA filter quality.
 	EFXAAQuality Quality = EFXAAQuality::MAX;
+
+	// SceneColor alpha holds tonemapper luma for mobile FXAA.
+	bool bLumaInAlpha = false;
 };
+
+// Reports the r.FXAA.Mobile request, not whether the view can use it.
+bool IsFXAAMobileLumaInAlphaRequested();
 
 FScreenPassTexture RENDERER_API AddFXAAPass(FRDGBuilder& GraphBuilder, const FSceneView& View, const FFXAAInputs& Inputs);
