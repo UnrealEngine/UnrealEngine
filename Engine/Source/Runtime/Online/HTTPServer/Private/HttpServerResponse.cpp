@@ -3,8 +3,10 @@
 #include "HttpServerResponse.h"
 
 #include "Containers/Utf8String.h"
+#include "HttpConnectionResponseWriteContext.h"
 #include "HttpServerConstants.h"
 #include "HttpServerConstantsPrivate.h"
+#include "Serialization/Archive.h"
 
 TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(const FString& Text, const FString& ContentType)
 {
@@ -75,6 +77,24 @@ TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(const TArrayView<uin
 	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
 	Response->Code = EHttpServerResponseCodes::Ok;
 	Response->Body.Append(RawBytes.GetData(), RawBytes.Num());
+
+	TArray<FString> ContentTypeValue = { MoveTemp(ContentType) };
+	Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_TYPE, MoveTemp(ContentTypeValue));
+	return Response;
+}
+
+TUniquePtr<FHttpServerResponse> FHttpServerResponse::Create(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream, FString ContentType)
+{
+	if (!FHttpConnectionResponseWriteContext::IsReadableBodyStream(*Stream))
+	{
+		UE_LOGF(LogHttpConnectionResponseWriteContext, Warning, "%ls (%ls); creating a 500 response",
+			UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM, *FHttpConnectionResponseWriteContext::DescribeBodyStream(*Stream));
+		return Error(EHttpServerResponseCodes::ServerError, UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM);
+	}
+
+	TUniquePtr<FHttpServerResponse> Response = MakeUnique<FHttpServerResponse>();
+	Response->Code = EHttpServerResponseCodes::Ok;
+	Response->BodyStream = MoveTemp(Stream);
 
 	TArray<FString> ContentTypeValue = { MoveTemp(ContentType) };
 	Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_TYPE, MoveTemp(ContentTypeValue));

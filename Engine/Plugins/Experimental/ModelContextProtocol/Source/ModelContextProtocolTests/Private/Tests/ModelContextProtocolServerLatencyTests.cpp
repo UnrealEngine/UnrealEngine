@@ -19,15 +19,15 @@
 // ---------------------------------------------------------------------------
 // FModelContextProtocolServerLatencyTests
 //
-// A non-progress `tools/call` is answered with a single application/json
-// response, framed by `FHttpServerResponse::Create` with a Content-Length, so a
-// standards-conformant HTTP/1.1 client (curl, libcurl, browser fetch) detects
-// end-of-message and returns immediately.
-//
-// The progress (`MultipleWriteStream`) path is framed by the engine HTTP server
-// with `Transfer-Encoding: chunked` and a `0\r\n\r\n` terminator on the final
-// write, so HTTP/1.1 clients detect end-of-message without waiting for the
-// socket to close. A regression that drops either framing - or reintroduces the
+// A `tools/call` without a progress token, or from a client that does not
+// accept `text/event-stream`, is answered with a single application/json
+// response framed with a Content-Length, so a standards-conformant HTTP/1.1
+// client (curl, libcurl, browser fetch) detects end-of-message and returns
+// immediately. A call with a token from a client that accepts a stream is
+// streamed through a body queue, which the engine HTTP server frames with
+// `Transfer-Encoding: chunked` and a `0\r\n\r\n` terminator once the result is
+// queued. This test sends no progress token, so it times the Content-Length
+// path. A regression that drops that framing - or reintroduces the
 // older unframed shape - reverts to the ~15s keep-alive-timeout stall the
 // `MaxAcceptableCallSeconds` threshold below catches.
 //
@@ -207,7 +207,7 @@ void FModelContextProtocolServerLatencyTests::Define()
 						TestTrue(TEXT("non-progress tools/call should be application/json, not text/event-stream"), Response->GetContentType().Contains(TEXT("application/json")));
 					}
 
-					TestTrue(FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the SSE response is unframed: no Content-Length and no Transfer-Encoding: chunked while Connection: keep-alive is asserted."), MaxAcceptableCallSeconds, ElapsedSeconds), ElapsedSeconds < MaxAcceptableCallSeconds);
+					TestTrue(FString::Printf(TEXT("tools/call should complete within %.1fs (actual %.3fs). A value near the HttpServer keep-alive timeout (~15s) indicates the response is unframed: no Content-Length while Connection: keep-alive is asserted."), MaxAcceptableCallSeconds, ElapsedSeconds), ElapsedSeconds < MaxAcceptableCallSeconds);
 
 					CleanupSession(Done);
 				}, SessionId);

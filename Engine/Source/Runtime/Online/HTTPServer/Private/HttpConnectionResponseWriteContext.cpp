@@ -4,6 +4,9 @@
 #include "HttpServerResponse.h"
 #include "HttpServerHttpVersion.h"
 #include "HttpServerConstantsPrivate.h"
+#include "Containers/UnrealString.h"
+#include "Math/UnrealMathUtility.h"
+#include "Serialization/Archive.h"
 #include "Sockets.h"
 #include "SocketSubsystem.h"
 
@@ -14,7 +17,7 @@ FHttpConnectionResponseWriteContext::FHttpConnectionResponseWriteContext(FSocket
 {
 }
 
-void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerResponse>&& Resp)
+void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerResponse>&& Resp, bool bIsHeadRequest)
 {
 	Response = MoveTemp(Resp);
 	ElapsedIdleTime = 0.0f;
@@ -24,9 +27,27 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	BodyBytesWritten = 0;
 	HeaderBytes.Empty();
 	bStreamingHeadersPending = false;
+	BodyStreamChunk.Empty();
+	BodyStreamStart = 0;
+	BodyStreamSize = 0;
+	BodyStreamBytesRead = 0;
 
 	if (Response)
 	{
+		if (Response->BodyStream.IsValid())
+		{
+			FArchive& Archive = *Response->BodyStream;
+			if (IsReadableBodyStream(Archive))
+			{
+				BodyStreamStart = Archive.Tell();
+				BodyStreamSize = Archive.TotalSize() - BodyStreamStart;
+			}
+			else
+			{
+				BodyStreamSize = INDEX_NONE;
+			}
+		}
+
 		const bool bSkipHeaders = EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::SkipHeaderWrite);
 
 		if (bSkipHeaders)
@@ -45,17 +66,45 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 		}
 		else
 		{
-			Framing = DetermineFraming(*Response);
+			Framing = DetermineFraming(*Response, bIsHeadRequest);
 			bChunkedTerminatorAppended = false;
 
 			switch (Framing)
 			{
+			case EHttpResponseFraming::NoBody:
+				Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_TRANSFER_ENCODING);
+				if (static_cast<uint16>(Response->Code) < 200 || Response->Code == EHttpServerResponseCodes::NoContent)
+				{
+					Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH);
+				}
+				else if (Response->Code == EHttpServerResponseCodes::ResetContent)
+				{
+					Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, { TEXT("0") });
+				}
+				else if (bIsHeadRequest && Response->Code != EHttpServerResponseCodes::NotModified && Response->BodyStream.IsValid())
+				{
+					Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, { LexToString(BodyStreamSize) });
+				}
+				else if (bIsHeadRequest && Response->Code != EHttpServerResponseCodes::NotModified && !Response->StreamingBodyQueue.IsValid() && !EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream) && !Response->Body.IsEmpty())
+				{
+					Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, { FString::FromInt(Response->Body.Num()) });
+				}
+				Response->Body.Empty();
+				Response->BodyStream.Reset();
+				Response->StreamingBodyQueue.Reset();
+				Response->StreamingBodyComplete.Reset();
+				// Only `CloseAfterWrite` survives: it still tells `CompleteWrite` to close the connection.
+				Response->Flags &= EHttpServerResponseFlags::CloseAfterWrite;
+				HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
+				break;
+
 			case EHttpResponseFraming::Chunked:
 				// Streaming on HTTP/1.1+: emit `Transfer-Encoding: chunked`, wrap any preloaded body,
-				// defer header serialization for the queue path so headers wait for the first chunk.
+				// defer header serialization for a queue response without an initial body so headers wait for the first chunk.
+				Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH);
 				Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_TRANSFER_ENCODING, { UE_HTTP_SERVER_HEADER_VALUES_CHUNKED });
 				Response->Body = WrapBytesAsChunk(Response->Body);
-				if (Response->StreamingBodyQueue.IsValid())
+				if (Response->StreamingBodyQueue.IsValid() && Response->Body.IsEmpty())
 				{
 					bStreamingHeadersPending = true;
 				}
@@ -66,11 +115,13 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 				break;
 
 			case EHttpResponseFraming::CloseDelimited:
-				// Streaming on a pre-HTTP/1.1 peer where chunked is forbidden by RFC 9112 §7.1.
+				Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH);
+				Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_TRANSFER_ENCODING);
+				// Streaming on a pre-HTTP/1.1 peer where chunked is forbidden by RFC 9112 section 6.1.
 				// `Connection: close` is added by `FHttpConnection::BeginWrite` together with
 				// flipping `bKeepAlive=false`, so the framing decision and the connection lifecycle
 				// stay coupled at a single call site.
-				if (Response->StreamingBodyQueue.IsValid())
+				if (Response->StreamingBodyQueue.IsValid() && Response->Body.IsEmpty())
 				{
 					bStreamingHeadersPending = true;
 				}
@@ -84,7 +135,9 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 			default:
 				{
 					// Non-streaming response: include `Content-Length` and serialize headers now.
-					TArray<FString> ContentLengthValue = { FString::FromInt(Response->Body.Num()) };
+					Response->Headers.Remove(UE_HTTP_SERVER_HEADER_KEYS_TRANSFER_ENCODING);
+					const int64 ContentLength = Response->BodyStream.IsValid() ? BodyStreamSize : Response->Body.Num();
+					TArray<FString> ContentLengthValue = { LexToString(ContentLength) };
 					Response->Headers.Add(UE_HTTP_SERVER_HEADER_KEYS_CONTENT_LENGTH, MoveTemp(ContentLengthValue));
 					HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
 				}
@@ -99,21 +152,77 @@ void FHttpConnectionResponseWriteContext::ResetContext(TUniquePtr<FHttpServerRes
 	}
 }
 
-bool FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(const FHttpServerResponse& InResponse)
+bool FHttpConnectionResponseWriteContext::IsReadableBodyStream(FArchive& Archive)
 {
-	return DetermineFraming(InResponse) == EHttpResponseFraming::CloseDelimited;
+	// Some saving archives do not implement Tell, so it is only called on a loading archive.
+	if (!Archive.IsLoading() || Archive.IsError())
+	{
+		return false;
+	}
+	const int64 TotalSize = Archive.TotalSize();
+	const int64 Position = Archive.Tell();
+	return TotalSize >= 0 && Position >= 0 && Position <= TotalSize;
 }
 
-FHttpConnectionResponseWriteContext::EHttpResponseFraming FHttpConnectionResponseWriteContext::DetermineFraming(const FHttpServerResponse& InResponse)
+FString FHttpConnectionResponseWriteContext::DescribeBodyStream(FArchive& Archive)
 {
+	if (!Archive.IsLoading())
+	{
+		return TEXT("IsLoading=0");
+	}
+	return FString::Printf(TEXT("IsLoading=1 IsError=%d Tell=%lld TotalSize=%lld"), Archive.IsError() ? 1 : 0, Archive.Tell(), Archive.TotalSize());
+}
+
+bool FHttpConnectionResponseWriteContext::IsBodyStreamCombinedWithOtherBody(const FHttpServerResponse& InResponse)
+{
+	return InResponse.BodyStream.IsValid()
+		&& (!InResponse.Body.IsEmpty() || (InResponse.Flags & ~EHttpServerResponseFlags::CloseAfterWrite) != EHttpServerResponseFlags::None || InResponse.StreamingBodyQueue.IsValid());
+}
+
+bool FHttpConnectionResponseWriteContext::HasAdditionalWrites(const FHttpServerResponse& InResponse, bool bIsHeadRequest)
+{
+	const bool bStreamContinues = EnumHasAllFlags(InResponse.Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::HasAdditionalWrites);
+	// A continuation never sends its status line and inherits its opener's framing, so its own status cannot end the stream.
+	if (EnumHasAnyFlags(InResponse.Flags, EHttpServerResponseFlags::SkipHeaderWrite))
+	{
+		return bStreamContinues;
+	}
+	const uint16 ResponseCode = static_cast<uint16>(InResponse.Code);
+	return (ResponseCode >= 100 && ResponseCode < 200 && InResponse.Code != EHttpServerResponseCodes::SwitchProtocol) || (DetermineFraming(InResponse, bIsHeadRequest) != EHttpResponseFraming::NoBody && bStreamContinues);
+}
+
+bool FHttpConnectionResponseWriteContext::IsBodyless(const FHttpServerResponse& InResponse, bool bIsHeadRequest)
+{
+	return DetermineFraming(InResponse, bIsHeadRequest) == EHttpResponseFraming::NoBody;
+}
+
+bool FHttpConnectionResponseWriteContext::ResponseForcesConnectionClose(const FHttpServerResponse& InResponse, bool bIsHeadRequest)
+{
+	return DetermineFraming(InResponse, bIsHeadRequest) == EHttpResponseFraming::CloseDelimited;
+}
+
+FHttpConnectionResponseWriteContext::EHttpResponseFraming FHttpConnectionResponseWriteContext::DetermineFraming(const FHttpServerResponse& InResponse, bool bIsHeadRequest)
+{
+	const uint16 ResponseCode = static_cast<uint16>(InResponse.Code);
+	if (bIsHeadRequest || (ResponseCode >= 100 && ResponseCode < 200) || InResponse.Code == EHttpServerResponseCodes::NoContent || InResponse.Code == EHttpServerResponseCodes::ResetContent || InResponse.Code == EHttpServerResponseCodes::NotModified)
+	{
+		return EHttpResponseFraming::NoBody;
+	}
+
+	// The archive's size is known up front, so it can be framed by Content-Length on any HTTP version.
+	if (InResponse.BodyStream.IsValid())
+	{
+		return EHttpResponseFraming::ContentLength;
+	}
+
 	const bool bIsStreaming = EnumHasAnyFlags(InResponse.Flags, EHttpServerResponseFlags::MultipleWriteStream)
 		|| InResponse.StreamingBodyQueue.IsValid();
 	if (!bIsStreaming)
 	{
 		return EHttpResponseFraming::ContentLength;
 	}
-	// RFC 9112 §7.1 forbids `Transfer-Encoding: chunked` below HTTP/1.1. Fall back to close-delimited
-	// framing (RFC 9112 §6.3 case 7) for older peers; `HTTP_VERSION_UNKNOWN` takes the conservative
+	// RFC 9112 section 6.1 forbids `Transfer-Encoding: chunked` below HTTP/1.1. Fall back to close-delimited
+	// framing (RFC 9112 section 6.3 rule 8) for older peers; `HTTP_VERSION_UNKNOWN` takes the conservative
 	// route too.
 	return InResponse.HttpVersion == HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_1_1
 		? EHttpResponseFraming::Chunked
@@ -122,37 +231,40 @@ FHttpConnectionResponseWriteContext::EHttpResponseFraming FHttpConnectionRespons
 
 EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(float DeltaTime)
 {
-	ElapsedIdleTime += DeltaTime;
+	// A write timeout measures stalled socket bytes, so a tick that starts with nothing pending, such as a producer wait, does not count toward it.
+	if (HeaderBytesWritten < HeaderBytes.Num() || BodyBytesWritten < (Response->BodyStream.IsValid() ? BodyStreamChunk.Num() : Response->Body.Num()))
+	{
+		ElapsedIdleTime += DeltaTime;
+	}
+	// Sampling completion before draining prevents a producer from enqueueing a final chunk between an empty dequeue and a later completion sample that would terminate the stream.
+	const bool bStreamingBodyComplete = Response->StreamingBodyComplete.IsValid() && Response->StreamingBodyComplete->Load();
+
+	if (Response->BodyStream.IsValid())
+	{
+		return WriteBodyStream();
+	}
 
 	// -----------------------------------------------------------------------
 	// Streaming body: defer headers until first chunk, then send deferred headers
 	// -----------------------------------------------------------------------
+	bool bBatchFilled = false;
 	if (bStreamingHeadersPending && Response->StreamingBodyQueue.IsValid())
 	{
-		TArray<uint8> Chunk;
-		if (Response->StreamingBodyQueue->Dequeue(Chunk))
+		if (FillStreamingBodyBatch())
 		{
-			// First chunk arrived - serialize headers now and start the body with the wrapped chunk.
+			// First chunk arrived - serialize headers now and start the body with the first batch.
 			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
 			bStreamingHeadersPending = false;
-			AppendStreamingBodyChunk(MoveTemp(Chunk));
+			bBatchFilled = true;
 		}
-		else if (Response->StreamingBodyComplete.IsValid() && Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed))
+		else if (bStreamingBodyComplete)
 		{
 			// Producer signaled completion without ever enqueuing a chunk: serialize headers now so
 			// `WriteStream` can flush an empty body (chunked terminator only). Without this branch
-			// `IsWriteHeaderComplete` would stay false forever and the connection would idle out.
+			// `IsWriteHeaderComplete` would stay false forever and the completed stream would remain open.
 			HeaderBytes.Append(SerializeHeadersUtf8(Response->HttpVersion, Response->Code, Response->Headers));
 			bStreamingHeadersPending = false;
 			UE_LOGF(LogHttpConnectionResponseWriteContext, Verbose, "Streaming queue complete with empty queue: flushing headers + terminator only");
-		}
-	}
-	else if (IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
-	{
-		TArray<uint8> Chunk;
-		while (Response->StreamingBodyQueue->Dequeue(Chunk))
-		{
-			AppendStreamingBodyChunk(MoveTemp(Chunk));
 		}
 	}
 
@@ -165,51 +277,46 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 		return EHttpConnectionContextState::Error;
 	}
 
-	// While waiting for the next chunk the queue will be empty and `WriteRemainingBytes` won't fire,
-	// causing `ElapsedIdleTime` to accumulate and prematurely trigger the write-idle timeout. This
-	// is not truly idle - we are mid-stream waiting for the producer - so keep the timer from
-	// expiring as long as streaming is still in progress.
-	if (!bStreamingHeadersPending && IsWriteHeaderComplete() && Response->StreamingBodyQueue.IsValid())
-	{
-		if (!Response->StreamingBodyComplete.IsValid() || !Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed))
-		{
-			ElapsedIdleTime = 0.0f;
-		}
-	}
-
 	if (IsWriteHeaderComplete() && !WriteRemainingBytes(Response->Body, BodyBytesWritten))
 	{
 		AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
 		return EHttpConnectionContextState::Error;
 	}
 
+	// One batch for each call keeps a fast producer from holding the tick, and later ticks send the rest.
+	if (!bBatchFilled && IsWriteHeaderComplete() && IsWriteBodyComplete() && Response->StreamingBodyQueue.IsValid() && FillStreamingBodyBatch())
+	{
+		if (!WriteRemainingBytes(Response->Body, BodyBytesWritten))
+		{
+			AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+			return EHttpConnectionContextState::Error;
+		}
+	}
+
+	if (Response->StreamingBodyQueue.IsValid() && IsWriteBodyComplete())
+	{
+		Response->Body.Empty();
+		BodyBytesWritten = 0;
+		// A write timeout measures stalled socket bytes, not queued empty chunks or a producer wait.
+		if (bStreamingHeadersPending || IsWriteHeaderComplete())
+		{
+			ElapsedIdleTime = 0.0f;
+		}
+	}
+
 	if (IsWriteHeaderComplete() && IsWriteBodyComplete())
 	{
-		// If streaming is in progress, stay in Continue until all chunks are enqueued and written.
-		if (Response->StreamingBodyQueue.IsValid() &&
-			(!Response->StreamingBodyComplete.IsValid() || !Response->StreamingBodyComplete->Load(EMemoryOrder::Relaxed)))
+		// If streaming is in progress, stay in Continue until all chunks are enqueued and written; a completed producer can still have chunks beyond this call's batch.
+		if (Response->StreamingBodyQueue.IsValid() && (!bStreamingBodyComplete || !Response->StreamingBodyQueue->IsEmpty()))
 		{
 			return EHttpConnectionContextState::Continue;
-		}
-		// Complete flag is set: final drain to catch any chunks enqueued just before the flag store.
-		if (Response->StreamingBodyQueue.IsValid())
-		{
-			TArray<uint8> Chunk;
-			while (Response->StreamingBodyQueue->Dequeue(Chunk))
-			{
-				AppendStreamingBodyChunk(MoveTemp(Chunk));
-			}
-			if (!IsWriteBodyComplete())
-			{
-				return EHttpConnectionContextState::Continue;
-			}
 		}
 		// Final write of a chunked stream: emit the terminator (`0\r\n\r\n`) once and flush it below.
 		// `HasAdditionalWrites` is true on the opening / intermediate
 		// responses of a stream (`MultipleWriteStream | HasAdditionalWrites`), so the terminator
 		// only fires when the caller signals "this is the last response" by clearing that flag.
 		// `StreamingBodyQueue` responses that set the flag stay open across queue drains until a
-		// subsequent callback response clears it - matching the engine's two-deep callback contract.
+		// subsequent callback response clears it.
 		if (Framing == EHttpResponseFraming::Chunked && !HasAdditionalWrites() && !bChunkedTerminatorAppended)
 		{
 			AppendChunkedTerminator(*Response);
@@ -233,6 +340,83 @@ EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteStream(flo
 	}
 
 	return EHttpConnectionContextState::Continue;
+}
+
+EHttpConnectionContextState FHttpConnectionResponseWriteContext::WriteBodyStream()
+{
+	if (BodyStreamSize < 0)
+	{
+		AddError(UE_HTTP_SERVER_ERROR_STR_INVALID_BODY_STREAM);
+		return EHttpConnectionContextState::Error;
+	}
+
+	if (!WriteRemainingBytes(HeaderBytes, HeaderBytesWritten))
+	{
+		AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+		return EHttpConnectionContextState::Error;
+	}
+	if (!IsWriteHeaderComplete())
+	{
+		return EHttpConnectionContextState::Continue;
+	}
+
+	// Large enough to amortize the per-read cost of file archives, small enough that a connection holds
+	// no more than this much of the body in memory.
+	constexpr int64 MaxChunkSize = 64 * 1024;
+	// The archive is read on the thread that ticks the server, so a fast client must not keep that
+	// thread reading for the whole body in one tick.
+	constexpr int32 MaxChunksPerWrite = 16;
+
+	FArchive& Archive = *Response->BodyStream;
+	for (int32 ChunksRead = 0; ; ++ChunksRead)
+	{
+		if (!WriteRemainingBytes(BodyStreamChunk, BodyBytesWritten))
+		{
+			AddError(UE_HTTP_SERVER_ERROR_STR_SOCKET_SEND_FAILURE);
+			return EHttpConnectionContextState::Error;
+		}
+		if (BodyBytesWritten < BodyStreamChunk.Num())
+		{
+			return EHttpConnectionContextState::Continue;
+		}
+
+		const int64 RemainingBytes = BodyStreamSize - BodyStreamBytesRead;
+		if (RemainingBytes <= 0)
+		{
+			break;
+		}
+		if (ChunksRead >= MaxChunksPerWrite)
+		{
+			return EHttpConnectionContextState::Continue;
+		}
+
+		// A cursor that is not where the last read left it means something else read or seeked the
+		// archive. Checked before the read too, because some archives assert on a read past their end.
+		const int64 ExpectedPosition = BodyStreamStart + BodyStreamBytesRead;
+		const int32 ChunkSize = static_cast<int32>(FMath::Min(RemainingBytes, MaxChunkSize));
+		bool bReadFailed = Archive.Tell() != ExpectedPosition;
+		if (!bReadFailed)
+		{
+			BodyStreamChunk.SetNumUninitialized(ChunkSize, EAllowShrinking::No);
+			Archive.Serialize(BodyStreamChunk.GetData(), ChunkSize);
+			bReadFailed = Archive.IsError() || Archive.Tell() != ExpectedPosition + ChunkSize;
+		}
+		if (bReadFailed)
+		{
+			// The Content-Length is already on the wire, so the only way to tell the client the body is
+			// incomplete is to close the connection before sending all of it.
+			UE_LOGF(LogHttpConnectionResponseWriteContext, Warning, "Body stream read failed or the archive was moved by another reader after %lld/%lld bytes", BodyStreamBytesRead, BodyStreamSize);
+			AddError(UE_HTTP_SERVER_ERROR_STR_BODY_STREAM_READ_FAILURE);
+			return EHttpConnectionContextState::Error;
+		}
+		BodyStreamBytesRead += ChunkSize;
+		BodyBytesWritten = 0;
+	}
+
+	// Release the archive now rather than at the next response, so a file it reads from is closed.
+	Response->BodyStream.Reset();
+	BodyStreamChunk.Empty();
+	return EHttpConnectionContextState::Done;
 }
 
 bool FHttpConnectionResponseWriteContext::WriteRemainingBytes(const TArray<uint8>& Buffer, int32& InOutBytesWritten)
@@ -340,25 +524,37 @@ TArray<uint8> FHttpConnectionResponseWriteContext::WrapBytesAsChunk(TArrayView<c
 
 void FHttpConnectionResponseWriteContext::AppendChunkedTerminator(FHttpServerResponse& InResponse)
 {
-	// RFC 9112 §7.1: a chunked body ends with a zero-length chunk followed by an (empty) trailer
+	// RFC 9112 section 7.1: a chunked body ends with a zero-length chunk followed by an (empty) trailer
 	// section and a final CRLF. With no trailers this is the literal 5-byte sequence `0\r\n\r\n`.
 	static constexpr uint8 Terminator[] = { '0', '\r', '\n', '\r', '\n' };
 	InResponse.Body.Append(Terminator, UE_ARRAY_COUNT(Terminator));
 }
 
-void FHttpConnectionResponseWriteContext::AppendStreamingBodyChunk(TArray<uint8>&& Chunk)
+bool FHttpConnectionResponseWriteContext::FillStreamingBodyBatch()
 {
+	check(IsWriteBodyComplete());
+	BodyBytesWritten = 0;
+	Response->Body.Reset();
 	ensureMsgf(Framing != EHttpResponseFraming::None,
-		TEXT("AppendStreamingBodyChunk called before ResetContext set the framing"));
-	if (Framing == EHttpResponseFraming::Chunked)
+		TEXT("FillStreamingBodyBatch called before ResetContext set the framing"));
+	bool bDequeued = false;
+	int32 DequeueBudget = StreamingBatchTargetBytes;
+	TArray<uint8> Chunk;
+	while (DequeueBudget > 0 && Response->StreamingBodyQueue->Dequeue(Chunk))
 	{
-		// `WrapBytesAsChunk` takes a `TArrayView` so the chunk bytes are copied into the envelope;
-		// the `&&` parameter is consumed here rather than moved through (the wrap step always copies).
-		Response->Body.Append(WrapBytesAsChunk(Chunk));
+		bDequeued = true;
+		const int32 BodyBytesBefore = Response->Body.Num();
+		if (Framing == EHttpResponseFraming::Chunked)
+		{
+			Response->Body.Append(WrapBytesAsChunk(Chunk));
+		}
+		else
+		{
+			// `CloseDelimited`: body bytes go on the wire raw.
+			Response->Body.Append(Chunk);
+		}
+		// The budget counts framed bytes because they are what the batch retains, and an empty chunk still costs one so a producer of empty chunks cannot keep one tick draining.
+		DequeueBudget -= FMath::Max(Response->Body.Num() - BodyBytesBefore, 1);
 	}
-	else
-	{
-		// `ContentLength` / `CloseDelimited`: body bytes go on the wire raw.
-		Response->Body.Append(MoveTemp(Chunk));
-	}
+	return bDequeued;
 }

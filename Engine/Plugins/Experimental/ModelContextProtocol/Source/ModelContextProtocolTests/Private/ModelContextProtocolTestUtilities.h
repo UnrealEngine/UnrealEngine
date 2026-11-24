@@ -129,8 +129,8 @@ namespace UE::ModelContextProtocol::Tests
 
 	/**
 	 * Parse a JSON-RPC response body into a JSON object, accepting both shapes the server emits for
-	 * tools/call: an SSE-framed "data: {json}\n\n" body (progress-streaming path) and a single
-	 * application/json body (ordinary non-progress path). When no "data: " line is present the whole
+	 * tools/call: an SSE-framed "data: {json}\n\n" body (a streamed call) and a single
+	 * application/json body (a call that isn't streamed). When no "data: " line is present the whole
 	 * body is parsed as JSON, so the same helper works regardless of which path the call took.
 	 */
 	inline TSharedPtr<FJsonObject> ParseJsonRpcResponse(FHttpResponsePtr Response)
@@ -146,7 +146,7 @@ namespace UE::ModelContextProtocol::Tests
 		int32 DataIndex = bEventStream ? Content.Find(TEXT("data: ")) : INDEX_NONE;
 		if (DataIndex == INDEX_NONE)
 		{
-			// Not SSE-framed: a single application/json response (non-progress tools/call, or any of
+			// Not SSE-framed: a single application/json response (a tools/call that isn't streamed, or any of
 			// initialize/ping/tools/list). Parse the entire body as JSON.
 			FString WholeBody = Content;
 			WholeBody.TrimEndInline();

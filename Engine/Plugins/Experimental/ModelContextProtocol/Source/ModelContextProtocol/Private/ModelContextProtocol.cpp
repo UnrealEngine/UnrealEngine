@@ -58,7 +58,7 @@ namespace UE::ModelContextProtocol
 	static FAutoConsoleVariableRef CVarProgressIntervalSeconds(
 		TEXT("ModelContextProtocol.ProgressIntervalSeconds"),
 		ProgressIntervalSeconds,
-		TEXT("If > 0.0, the seconds between sending progress notifications to clients for async tool requests."));
+		TEXT("If > 0.0, the seconds between sending progress notifications to clients for async tool requests. 0 or less also answers every tools/call with a single JSON response instead of a stream."));
 
 	int32 PaginationPageSize = 0;
 	static FAutoConsoleVariableRef CVarPaginationPageSize(
