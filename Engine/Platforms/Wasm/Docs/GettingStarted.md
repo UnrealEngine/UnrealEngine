@@ -716,6 +716,11 @@ web backend calls JavaScript from the page (see [PageContract.md](PageContract.m
   **Project Settings > Maps & Modes**) and the console (unless the target sets `bUseConsoleInShipping`). Logging is off in
   both Test and Shipping unless the target sets `bUseLoggingInShipping`; the `WebGPU tier:` line prints in every
   configuration.
+- iOS, reloading: reloading a large game's page in Safari on an iPhone can close the tab. The reload keeps the same page
+  process, and the memory the old page held is not yet returned when the new page starts, so the process passes the
+  phone's limit (about 2 GB; Lyra holds about 1.6 GB once loaded). Close the tab and open the game again instead of
+  reloading. Locking the phone and switching apps don't close it (when iOS has reclaimed a page in the background, it
+  reloads it in a fresh process, which starts normally).
 - Safari, under investigation: Safari 26.6 on macOS does not load a large project's Test build (Lyra), because the
   JavaScript engine's memory grows past about 5 GB within 30 s and the tab is closed. On iPhone, Safari draws the 3D
   scene black with no WebGPU errors, while the same build draws it in Chrome on macOS.
