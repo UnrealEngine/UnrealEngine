@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SGraphSeriesList.h"
+#include "InsightsCore/Timing/Widgets/SGraphSeriesList.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/AppStyle.h"
@@ -12,9 +12,9 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Views/SHeaderRow.h"
 
-// TraceInsights
-#include "Insights/ViewModels/GraphSeries.h"
-#include "Insights/ViewModels/GraphTrack.h"
+// TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 
 #define LOCTEXT_NAMESPACE "SGraphSeriesList"
 

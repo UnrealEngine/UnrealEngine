@@ -254,7 +254,7 @@ public:
 	UE_API void DrawMarkers(const FTimingEventsTrackDrawState& DrawState, float LineY, float LineH, float Opacity) const;
 
 	void DrawTrackHeader(const FBaseTimingTrack& Track) const;
-	UE_API void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
+	void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
 
 	/**
 	 * Draws the line below the last scrollable track. Within the valid area computed by DrawBackground(), fills the empty

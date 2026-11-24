@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/GraphTrackBuilder.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackBuilder.h"
 
 // TraceInsightsCore
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
-
-// TraceInsights
-#include "Insights/ViewModels/GraphSeries.h"
-#include "Insights/ViewModels/GraphTrack.h"
-#include "Insights/ViewModels/GraphTrackEvent.h"
 
 #define LOCTEXT_NAMESPACE "GraphTrack"
 

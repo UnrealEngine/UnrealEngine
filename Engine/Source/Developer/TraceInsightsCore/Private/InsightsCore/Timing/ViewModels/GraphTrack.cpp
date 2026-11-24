@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/GraphTrack.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Rendering/DrawElements.h"
@@ -12,16 +12,14 @@
 #include "InsightsCore/Common/PaintUtils.h"
 #include "InsightsCore/Common/TimeUtils.h"
 #include "InsightsCore/Timing/ViewModels/DrawHelpers.h"
+#include "InsightsCore/Timing/ViewModels/GraphSeries.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackBuilder.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingEvent.h"
 #include "InsightsCore/Timing/ViewModels/TimingTrackViewport.h"
 #include "InsightsCore/Timing/ViewModels/TimingViewDrawHelper.h"
 #include "InsightsCore/Timing/ViewModels/TooltipDrawState.h"
-
-// TraceInsights
-#include "Insights/ViewModels/GraphSeries.h"
-#include "Insights/ViewModels/GraphTrackBuilder.h"
-#include "Insights/ViewModels/GraphTrackEvent.h"
-#include "Insights/Widgets/SGraphSeriesList.h"
+#include "InsightsCore/Timing/Widgets/SGraphSeriesList.h"
 
 #define LOCTEXT_NAMESPACE "GraphTrack"
 

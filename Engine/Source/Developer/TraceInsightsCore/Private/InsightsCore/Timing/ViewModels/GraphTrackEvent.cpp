@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Insights/ViewModels/GraphTrackEvent.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrackEvent.h"
 
-#include "Insights/ViewModels/GraphTrack.h"
+#include "InsightsCore/Timing/ViewModels/GraphTrack.h"
 
 #define LOCTEXT_NAMESPACE "GraphTrack"
 
