@@ -1943,9 +1943,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				using namespace Frontend;
 
-				// This row's enablement never routed through IsGraphEditable(), so a Public asset's locked
-				// graph did not disable its own default-value widget here.
-				if (!IsGraphEditable())
+				const UMetasoundEditorGraph* OwningGraph = GraphMember.IsValid() ? GraphMember->GetOwningGraph() : nullptr;
+
+				// IsGraphEditable() also folds in OwningGraph->IsEditable(), false for every preset and
+				// unrelated to this lock; presets get their own check below instead of that one.
+				if (!OwningGraph || IsMetaSoundAssetExternallyReferenceable(OwningGraph->GetMetasound()))
 				{
 					return false;
 				}
@@ -1953,6 +1955,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (const FTemplateVertexMetadata* VertexMetadata = GetConstTemplateMetadata())
 				{
 					return VertexMetadata->IsDefaultEditable();
+				}
+
+				if (!OwningGraph->IsEditable())
+				{
+					return false;
 				}
 
 				if (GraphMember.IsValid())
