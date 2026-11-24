@@ -179,7 +179,7 @@ namespace uba
 			m_loopThread.Wait();
 	}
 
-	bool SessionClient::Wait(u32 milliseconds, AutoResetEvent* wakeupEvent)
+	bool SessionClient::Wait(u32 milliseconds, AutoResetEventNative* wakeupEvent)
 	{
 		return m_loopThread.Wait(milliseconds, wakeupEvent);
 	}

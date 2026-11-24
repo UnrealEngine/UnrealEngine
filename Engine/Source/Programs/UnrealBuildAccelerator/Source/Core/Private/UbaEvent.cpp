@@ -227,7 +227,7 @@ namespace uba
 	UBA_NOINLINE bool ManualResetEvent::IsSetSlow(u32 timeOutMs)
 	{
 		const bool hasTimeout = timeOutMs != ~0u;
-		const u64 endTime = hasTimeout ? GetTime() + MsToTime(timeOutMs) : 0;
+		const u64 endTime = hasTimeout ? GetMonotonicTime() + MsToTime(timeOutMs) : 0;
 		for (;;)
 		{
 			u8 currentState = state.load(std::memory_order_acquire);
@@ -239,7 +239,7 @@ namespace uba
 			u32 waitTimeMs = 0;
 			if (hasTimeout)
 			{
-				const u64 now = GetTime();
+				const u64 now = GetMonotonicTime();
 				if (now >= endTime)
 					return false; // A maybeWaitingFlag left behind only costs the next Set an empty wake
 				waitTimeMs = u32(TimeToMs(endTime - now)) + 1; // Round up to not spin through the last millisecond
@@ -264,6 +264,70 @@ namespace uba
 	UBA_NOINLINE void ManualResetEvent::WakeWaitingThreads()
 	{
 		ParkingLot::WakeAll(&state);
+	}
+
+	UBA_NOINLINE bool AutoResetEvent::IsSetSlow(u32 timeOutMs)
+	{
+		const bool hasTimeout = timeOutMs != ~0u;
+		const u64 endTime = hasTimeout ? GetMonotonicTime() + MsToTime(timeOutMs) : 0;
+		for (;;)
+		{
+			u8 currentState = state.load(std::memory_order_acquire);
+			if (currentState & isNotifiedFlag)
+			{
+				if (state.compare_exchange_weak(currentState, u8(currentState & ~isNotifiedFlag), std::memory_order_acquire, std::memory_order_relaxed))
+					return true;
+				continue;
+			}
+			if (!currentState)
+				return false;
+
+			u32 waitTimeMs = 0;
+			if (hasTimeout)
+			{
+				const u64 now = GetMonotonicTime();
+				if (now >= endTime)
+					return false; // A maybeWaitingFlag left behind only costs the next Set an empty wake
+				waitTimeMs = u32(TimeToMs(endTime - now)) + 1; // Round up to not spin through the last millisecond
+			}
+
+			// Store that there are waiting threads. Restart if the state has changed since it was loaded.
+			if (!(currentState & maybeWaitingFlag) && !state.compare_exchange_weak(currentState, currentState | maybeWaitingFlag, std::memory_order_acq_rel))
+				continue;
+
+			auto canWait = [this]
+				{
+					const u8 newState = state.load(std::memory_order_relaxed);
+					return !(newState & isNotifiedFlag) && (newState & maybeWaitingFlag);
+				};
+			const ParkingLot::WaitState waitState = hasTimeout ? ParkingLot::WaitFor(&state, canWait, nullptr, waitTimeMs) : ParkingLot::Wait(&state, canWait, nullptr);
+
+			// Set hands the event straight to the thread it wakes, also when the wait timed out at the same time
+			if (waitState.didWake)
+				return true;
+		}
+	}
+
+	UBA_NOINLINE void AutoResetEvent::SetSlow()
+	{
+		// Every Set must let one thread through while threads are waiting, so the event goes to the woken thread
+		// without passing through isNotifiedFlag, where a second Set would find it already set and do nothing.
+		// The callback runs with the queue locked and before the woken thread runs, so the event is still alive in it.
+		ParkingLot::WakeOne(&state, [this](ParkingLot::WakeState wakeState) -> u64
+			{
+				u8 currentState = state.load(std::memory_order_relaxed);
+				u8 newState;
+				do
+				{
+					if (!currentState)
+						break;
+					newState = wakeState.didWake ? currentState : u8(currentState | isNotifiedFlag);
+					if (!wakeState.hasWaitingThreads)
+						newState &= u8(~maybeWaitingFlag);
+				}
+				while (!state.compare_exchange_weak(currentState, newState, std::memory_order_release, std::memory_order_relaxed));
+				return 0;
+			});
 	}
 	#endif
 

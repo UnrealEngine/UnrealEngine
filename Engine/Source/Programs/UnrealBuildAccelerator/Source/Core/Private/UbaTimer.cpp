@@ -61,6 +61,18 @@ namespace uba
 	#endif
 	}
 
+	u64 GetMonotonicTime()
+	{
+	#if PLATFORM_LINUX && !UBA_USE_GETTIMEOFDAY
+		struct timespec ts;
+		if (clock_gettime(CLOCK_MONOTONIC, &ts) == -1)
+			FatalError(1401, TC("clock_gettime(CLOCK_MONOTONIC) failed"));
+		return u64(ts.tv_sec) * 1'000'000'000ull + u64(ts.tv_nsec);
+	#else
+		return GetTime();
+	#endif
+	}
+
 	u64 GetSystemTimeUs()
 	{
 		#if PLATFORM_WINDOWS

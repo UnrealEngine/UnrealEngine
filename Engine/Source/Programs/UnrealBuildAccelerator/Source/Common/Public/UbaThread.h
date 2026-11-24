@@ -10,7 +10,6 @@
 
 namespace uba
 {
-	class AutoResetEvent;
 	using TraverseThreadFunc = Function<void(u32 tid, void** callstack, u32 callstackCount, const tchar* description)>;
 	using TraverseThreadErrorFunc = Function<void(const StringView& error)>;
 
@@ -21,7 +20,7 @@ namespace uba
 		Thread(Function<u32()>&& func, const tchar* description = nullptr);
 		~Thread();
 		void Start(Function<u32()>&& func, const tchar* description = nullptr);
-		bool Wait(u32 milliseconds = ~0u, AutoResetEvent* wakeupEvent = nullptr);
+		bool Wait(u32 milliseconds = ~0u, AutoResetEventNative* wakeupEvent = nullptr);
 		bool IsInside() const;
 		void* GetNativeHandle() const { return m_handle; }
 
@@ -32,7 +31,7 @@ namespace uba
 
 		#if !PLATFORM_WINDOWS
 		ManualResetEvent m_finished;
-		Atomic<AutoResetEvent*> m_wakeupEvent = nullptr; // Set by the thread when it finishes. Must outlive the thread.
+		Atomic<AutoResetEventNative*> m_wakeupEvent = nullptr; // Set by the thread when it finishes. Must outlive the thread.
 		#endif
 
 		#if UBA_TRACK_THREADS

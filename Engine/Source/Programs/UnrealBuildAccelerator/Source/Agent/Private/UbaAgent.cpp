@@ -1257,7 +1257,7 @@ namespace uba
 
 			SessionClient* sessionClient = nullptr;
 
-			AutoResetEvent wakeupSessionWait(EventCreate);
+			AutoResetEventNative wakeupSessionWait(EventCreate);
 			Atomic<u32> targetConnectionCount = minConnectionCount;
 			StorageClient* storageClient = nullptr;
 

@@ -117,13 +117,79 @@ namespace uba
 	#endif
 
 	// Each Set lets one IsSet through, which resets the event.
-	class AutoResetEvent : public EventBase
+	// Backed by a kernel object. Use only when the handle is given to the OS.
+	class AutoResetEventNative : public EventBase
+	{
+	public:
+		AutoResetEventNative() = default;
+		AutoResetEventNative(EventCreateType) { Create(); }
+		bool Create() { return EventBase::Create(EventResetType_Auto); }
+	};
+
+	#if UBA_USE_PARKINGLOT
+	// Each Set lets one IsSet through, which resets the event.
+	// Set takes a lock when a thread is waiting. Use AutoResetEventNative to Set from a signal handler.
+	class AutoResetEvent
 	{
 	public:
 		AutoResetEvent() = default;
-		AutoResetEvent(EventCreateType) { Create(); }
-		bool Create() { return EventBase::Create(EventResetType_Auto); }
+		AutoResetEvent(EventCreateType) : state(isCreatedFlag) {}
+
+		bool Create() { state.store(isCreatedFlag, std::memory_order_relaxed); return true; }
+		void Destroy() { state.store(0, std::memory_order_relaxed); }
+		bool IsCreated() { return state.load(std::memory_order_relaxed) != 0; }
+
+		inline void Set()
+		{
+			// Always writes, also when already set. The write is what orders this Set against the IsSet
+			// that consumes the event, so the consumer sees what the caller wrote before calling Set.
+			// Nothing touches the event after the write because the IsSet it lets through may already have destroyed it.
+			u8 currentState = state.load(std::memory_order_relaxed);
+			do
+			{
+				if (!currentState)
+					return;
+				if (currentState & maybeWaitingFlag)
+					return SetSlow();
+			}
+			while (!state.compare_exchange_weak(currentState, u8(currentState | isNotifiedFlag), std::memory_order_release, std::memory_order_relaxed));
+		}
+
+		inline void Reset()
+		{
+			state.fetch_and(u8(~isNotifiedFlag), std::memory_order_release);
+		}
+
+		inline bool IsSet(u32 timeOutMs = ~0u)
+		{
+			u8 currentState = state.load(std::memory_order_acquire);
+			while (currentState & isNotifiedFlag)
+				if (state.compare_exchange_weak(currentState, u8(currentState & ~isNotifiedFlag), std::memory_order_acquire, std::memory_order_acquire))
+					return true;
+			return timeOutMs && IsSetSlow(timeOutMs);
+		}
+
+	private:
+		bool IsSetSlow(u32 timeOutMs);
+		void SetSlow();
+
+		// An event that is not created ignores Set and is never set, like the native event.
+		static constexpr u8 isCreatedFlag = 1 << 0;
+		static constexpr u8 isNotifiedFlag = 1 << 1; // Only set when Set found no thread to hand the event to
+		static constexpr u8 maybeWaitingFlag = 1 << 2;
+
+		Atomic<u8> state = 0;
+
+		AutoResetEvent(const AutoResetEvent&) = delete;
+		void operator=(const AutoResetEvent&) = delete;
 	};
+	#else
+	class AutoResetEvent : public AutoResetEventNative
+	{
+	public:
+		using AutoResetEventNative::AutoResetEventNative;
+	};
+	#endif
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 

@@ -42,7 +42,7 @@ namespace uba
 {
 	Atomic<bool> g_shouldExit = false;
 	Atomic<bool> g_ctrlBreakPressed = false;
-	AutoResetEvent g_processStateChanged(EventCreate);
+	AutoResetEventNative g_processStateChanged(EventCreate); // Native because CtrlBreakPressed sets it from a signal handler
 
 	void CtrlBreakPressed()
 	{

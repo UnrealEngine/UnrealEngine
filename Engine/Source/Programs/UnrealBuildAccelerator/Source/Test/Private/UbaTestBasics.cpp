@@ -214,6 +214,47 @@ namespace uba
 		autoEv.Set();
 		CHECK_TRUEF(autoEv.IsSet(0), TC("Auto reset event was not set"));
 		CHECK_TRUEF(!autoEv.IsSet(0), TC("Auto reset event was still set after a wait consumed it"));
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, autoEv, autoEv));
+		CHECK_TRUEF(!autoEv.IsSet(0), TC("Auto reset event was still set after a wait consumed it"));
+
+		AutoResetEvent notCreatedAutoEv;
+		notCreatedAutoEv.Set();
+		CHECK_TRUEF(!notCreatedAutoEv.IsSet(), TC("Auto reset event that was not created was set"));
+
+		AutoResetEventNative nativeAutoEv(EventCreate);
+		CHECK_TRUE(TestEventsImpl(logger, testRootDir, nativeAutoEv, nativeAutoEv));
+		CHECK_TRUEF(!nativeAutoEv.IsSet(0), TC("Native auto reset event was still set after a wait consumed it"));
+
+		// Every Set must release exactly one of several waiting threads
+		{
+			constexpr u32 waiterCount = 4;
+			Atomic<u32> released{ 0 };
+			Atomic<u32> timedOut{ 0 };
+			Thread waiters[waiterCount];
+			for (Thread& waiter : waiters)
+				waiter.Start([&]()
+					{
+						if (autoEv.IsSet(20000))
+							++released;
+						else
+							++timedOut;
+						return true;
+					});
+			Sleep(500); // Let the threads block. A Set without a waiting thread does not add up with the next one
+			CHECK_TRUEF(!released, TC("Auto reset event released %u threads without a set"), released.load());
+			autoEv.Set();
+			autoEv.Set(); // Back to back, the first released thread has not run yet
+			u64 startTime = GetTime();
+			while (released < 2 && TimeToMs(GetTime() - startTime) < 10000)
+				Sleep(1);
+			Sleep(20);
+			CHECK_TRUEF(released == 2, TC("Auto reset event released %u threads after 2 sets"), released.load());
+			for (u32 i = 2; i != waiterCount; ++i)
+				autoEv.Set();
+			for (Thread& waiter : waiters)
+				CHECK_TRUE(waiter.Wait(30000));
+			CHECK_TRUEF(released == waiterCount && !timedOut, TC("Auto reset event released %u of %u threads"), released.load(), waiterCount);
+		}
 
 		AutoResetEventSlim autoSlimEv(EventCreate);
 		autoSlimEv.Set();

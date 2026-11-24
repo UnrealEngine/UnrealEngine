@@ -204,7 +204,7 @@ namespace uba
 				auto& t = *(Thread*)p;
 				int res = t.m_func();
 				t.m_finished.Set();
-				if (AutoResetEvent* wakeupEvent = t.m_wakeupEvent.exchange(nullptr))
+				if (AutoResetEventNative* wakeupEvent = t.m_wakeupEvent.exchange(nullptr))
 					wakeupEvent->Set();
 
 				#if UBA_DISABLE_PTHREAD_CANCELLATIONS
@@ -236,7 +236,7 @@ namespace uba
 		#endif
 	}
 
-	bool Thread::Wait(u32 milliseconds, AutoResetEvent* wakeupEvent)
+	bool Thread::Wait(u32 milliseconds, AutoResetEventNative* wakeupEvent)
 	{
 		SCOPED_READ_LOCK(m_funcLock, readLock);
 		if (!m_handle)
@@ -396,7 +396,7 @@ namespace uba
 		// TODO: None of these approaches work.
 		// signal path will break if thread is in certain system calls.. and ptrace does not work either :-/
 
-		static AutoResetEvent s_ev(EventCreate);
+		static AutoResetEventNative s_ev(EventCreate); // Native because the signal handler sets it
 		static const TraverseThreadFunc* s_func;
 		s_func = &func;
 

@@ -10,6 +10,7 @@ namespace uba
 
 	u64 GetTime();							// Counter for time. Note this has no specific start time for 0
 	u64 GetFrequency();						// Number of counts per second. GetTime() / GetFrequency() = seconds
+	u64 GetMonotonicTime();					// Like GetTime() but never steps with the wall clock. Use for wait deadlines
 	u64 GetSystemTimeUs();					// Get time in microseconds since 1 Jan 1970 00:00 UTC
 
 	inline u64 TimeToUs(u64 time, u64 frequency)	{ return time * 1'000'000 / frequency; }
