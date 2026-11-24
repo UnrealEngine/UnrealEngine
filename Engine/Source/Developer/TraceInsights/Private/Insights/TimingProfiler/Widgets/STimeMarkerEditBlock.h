@@ -10,10 +10,14 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
+namespace UE::Insights
+{
+	class FTimeMarker;
+}
+
 namespace UE::Insights::TimingProfiler
 {
 
-class FTimeMarker;
 class STimingView;
 
 using FOnGetTimingView = TDelegate<TSharedPtr<STimingView>(TSharedRef<FTimeMarker>)>;

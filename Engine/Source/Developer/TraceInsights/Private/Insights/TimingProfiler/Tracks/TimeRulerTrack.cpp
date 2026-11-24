@@ -22,7 +22,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FTimeRulerTrack"
 
-namespace UE::Insights::TimingProfiler
+namespace UE::Insights
 {
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -492,6 +492,6 @@ void FTimeRulerTrack::ContextMenu_MoveTimeMarker_Execute(TSharedRef<FTimeMarker>
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Insights::TimingProfiler
+} // namespace UE::Insights
 
 #undef LOCTEXT_NAMESPACE

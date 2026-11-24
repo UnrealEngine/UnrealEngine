@@ -612,7 +612,7 @@ void SMemoryProfilerWindow::CreateTimingViewMarkers()
 
 	for (uint32 Index = 0; Index < MaxNumTimeMarkers; ++Index)
 	{
-		TSharedRef<TimingProfiler::FTimeMarker> TimeMarker = MakeShared<TimingProfiler::FTimeMarker>();
+		TSharedRef<FTimeMarker> TimeMarker = MakeShared<FTimeMarker>();
 
 		TimeMarkerName[0] = static_cast<TCHAR>(TEXT('A') + Index); // "A", "B", "C", etc.
 		TimeMarker->SetName(TimeMarkerName);
@@ -635,18 +635,18 @@ void SMemoryProfilerWindow::CreateTimingViewMarkers()
 
 void SMemoryProfilerWindow::ResetTimingViewMarkers()
 {
-	TSharedRef<TimingProfiler::FTimeRulerTrack> TimeRulerTrack = TimingView->GetTimeRulerTrack();
+	TSharedRef<FTimeRulerTrack> TimeRulerTrack = TimingView->GetTimeRulerTrack();
 
 	TimeRulerTrack->RemoveAllTimeMarkers();
 
 	// Hide the "Default Time Marker".
-	TSharedRef<TimingProfiler::FTimeMarker> DefaultTimeMarker = TimingView->GetDefaultTimeMarker();
+	TSharedRef<FTimeMarker> DefaultTimeMarker = TimingView->GetDefaultTimeMarker();
 	DefaultTimeMarker->SetVisibility(false);
 
 	const uint32 NumTimeMarkers = CustomTimeMarkers.Num();
 	for (uint32 Index = 0; Index < NumTimeMarkers; ++Index)
 	{
-		TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
+		TSharedRef<FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
 		TimeMarker->SetTime((Index + 1) * 10.0); // 10s, 20s, 30s, etc.
 		TimeRulerTrack->AddTimeMarker(TimeMarker);
 	}
@@ -673,7 +673,7 @@ void SMemoryProfilerWindow::UpdateTimingViewMarkers()
 
 	for (uint32 Index = 0; Index < NumTimeMarkers; ++Index)
 	{
-		TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
+		TSharedRef<FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
 		if (Index < NumVisibleTimeMarkers)
 		{
 			TimeMarker->SetVisibility(true);
@@ -695,7 +695,7 @@ void SMemoryProfilerWindow::OnTimeMarkerChanged(Timing::ETimeChangedFlags InFlag
 	int32 ChangedTimeMarkerIndex = -1;
 	for (int32 Index = 0; Index < NumTimeMarkers; ++Index)
 	{
-		TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
+		TSharedRef<FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
 		if (TimeMarker == InTimeMarker)
 		{
 			ChangedTimeMarkerIndex = Index;
@@ -709,7 +709,7 @@ void SMemoryProfilerWindow::OnTimeMarkerChanged(Timing::ETimeChangedFlags InFlag
 		TimingView.IsValid() &&
 		InTimeMarker == TimingView->GetDefaultTimeMarker())
 	{
-		TSharedRef<TimingProfiler::FTimeMarker>& TimeMarkerA = CustomTimeMarkers[0];
+		TSharedRef<FTimeMarker>& TimeMarkerA = CustomTimeMarkers[0];
 		TimeMarkerA->SetTime(InTimeMarker->GetTime());
 		ChangedTimeMarkerIndex = 0;
 	}
@@ -719,7 +719,7 @@ void SMemoryProfilerWindow::OnTimeMarkerChanged(Timing::ETimeChangedFlags InFlag
 	{
 		for (int32 Index = 0; Index < ChangedTimeMarkerIndex; ++Index)
 		{
-			TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
+			TSharedRef<FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
 			if (TimeMarker->GetTime() > InTimeMarker->GetTime())
 			{
 				TimeMarker->SetTime(InTimeMarker->GetTime());
@@ -727,7 +727,7 @@ void SMemoryProfilerWindow::OnTimeMarkerChanged(Timing::ETimeChangedFlags InFlag
 		}
 		for (int32 Index = ChangedTimeMarkerIndex + 1; Index < NumTimeMarkers; ++Index)
 		{
-			TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
+			TSharedRef<FTimeMarker>& TimeMarker = CustomTimeMarkers[Index];
 			if (TimeMarker->GetTime() < InTimeMarker->GetTime())
 			{
 				TimeMarker->SetTime(InTimeMarker->GetTime());

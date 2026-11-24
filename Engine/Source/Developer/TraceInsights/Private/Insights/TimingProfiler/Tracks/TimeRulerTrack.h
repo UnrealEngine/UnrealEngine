@@ -18,7 +18,7 @@ struct FSlateBrush;
 
 class FTimingTrackViewport;
 
-namespace UE::Insights::TimingProfiler
+namespace UE::Insights
 {
 
 class FTimeMarker;
@@ -108,6 +108,6 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::Insights::TimingProfiler
+} // namespace UE::Insights
 
 #undef UE_API

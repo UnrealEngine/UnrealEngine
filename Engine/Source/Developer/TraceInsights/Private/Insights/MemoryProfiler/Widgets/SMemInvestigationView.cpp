@@ -306,8 +306,6 @@ TSharedRef<SWidget> SMemInvestigationView::ConstructTimeMarkerWidget(uint32 Time
 		return SNew(SBox);
 	}
 
-	using FTimeMarker = TimingProfiler::FTimeMarker;
-
 	const TSharedRef<FTimeMarker>& TimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex);
 	TSharedPtr<FTimeMarker> PreviousTimeMarker;
 	if (TimeMarkerIndex > 0)
@@ -561,7 +559,6 @@ FReply SMemInvestigationView::RunQuery()
 				Builder.Append(TEXT(", "));
 			}
 			Builder.AppendChar((TCHAR)(TEXT('A') + TimeMarkerIndex));
-			using FTimeMarker = TimingProfiler::FTimeMarker;
 			const TSharedRef<FTimeMarker>& TimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex);
 			Builder.Appendf(TEXT("=%.9f"), TimeMarker->GetTime());
 		}
@@ -597,7 +594,7 @@ FReply SMemInvestigationView::OnTimeMarkerLabelDoubleClicked(const FGeometry& My
 		const uint32 NumTimeMarkers = ProfilerWindow->GetNumCustomTimeMarkers();
 		if (TimeMarkerIndex < NumTimeMarkers)
 		{
-			const TSharedRef<TimingProfiler::FTimeMarker>& TimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex);
+			const TSharedRef<FTimeMarker>& TimeMarker = ProfilerWindow->GetCustomTimeMarker(TimeMarkerIndex);
 			TSharedPtr<TimingProfiler::STimingView> TimingView = ProfilerWindow->GetTimingView();
 			if (TimingView.IsValid())
 			{

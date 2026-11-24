@@ -435,7 +435,6 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructTimeMarkerA()
 		return nullptr;
 	}
 
-	using FTimeMarker = TimingProfiler::FTimeMarker;
 	TSharedRef<FTimeMarker> TimeMarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 
 	return SNew(TimingProfiler::STimeMarkerEditBlock, TimeMarkerA)
@@ -473,7 +472,6 @@ TSharedPtr<SWidget> SMemTagTreeView::ConstructTimeMarkerB()
 		return nullptr;
 	}
 
-	using FTimeMarker = TimingProfiler::FTimeMarker;
 	TSharedRef<FTimeMarker> TimeMarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 	TSharedRef<FTimeMarker> TimeMarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 
@@ -1232,8 +1230,8 @@ bool SMemTagTreeView::CheckIfShouldUpdateStats() const
 		bUpdateWhileDragging = false;
 	}
 
-	const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
-	const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+	const TSharedRef<FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+	const TSharedRef<FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 	const bool bIsDragging = MarkerA->IsDragging() || MarkerB->IsDragging();
 
 	if (bUpdateWhileDragging || !bIsDragging)
@@ -1271,10 +1269,10 @@ void SMemTagTreeView::UpdateStats()
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (ProfilerWindow.IsValid())
 	{
-		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+		const TSharedRef<FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 		StatsTimeA = MarkerA->GetTime();
 
-		const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+		const TSharedRef<FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 		StatsTimeB = MarkerB->GetTime();
 
 		TSharedPtr<TimingProfiler::STimingView> TimingView = ProfilerWindow->GetTimingView();

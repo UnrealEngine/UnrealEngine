@@ -47,6 +47,8 @@ namespace UE::Insights
 	class FFilterConfiguratorNode;
 	class SPanelHelpButton;
 	struct FPanelHelpContent;
+	class FTimeRulerTrack;
+	class FTimeMarker;
 }
 
 namespace UE::Insights::Timing
@@ -71,8 +73,6 @@ class FFileActivitySharedState;
 class FUserAnnotationsTimingViewExtender;
 enum class EVerseTimerNameDisplayMode : uint8;
 
-class FTimeRulerTrack;
-class FTimeMarker;
 class FMarkersTimingTrack;
 class FTimingGraphTrack;
 

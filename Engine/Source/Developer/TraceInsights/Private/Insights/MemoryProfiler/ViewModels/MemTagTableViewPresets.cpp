@@ -60,9 +60,9 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDefaultViewPrese
 			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
 			if (ProfilerWindow.IsValid())
 			{
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				const TSharedRef<FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 				MarkerA->SetVisibility(true);
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				const TSharedRef<FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 				MarkerB->SetVisibility(false);
 			}
 		}
@@ -115,9 +115,9 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateDiffViewPreset(S
 			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
 			if (ProfilerWindow.IsValid())
 			{
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				const TSharedRef<FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 				MarkerA->SetVisibility(true);
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				const TSharedRef<FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 				MarkerB->SetVisibility(true);
 			}
 		}
@@ -170,9 +170,9 @@ TSharedRef<ITableTreeViewPreset> FMemTagTableViewPresets::CreateTimeRangeViewPre
 			TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = MemTagTreeView.GetProfilerWindow();
 			if (ProfilerWindow.IsValid())
 			{
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
+				const TSharedRef<FTimeMarker>& MarkerA = ProfilerWindow->GetCustomTimeMarker(0);
 				MarkerA->SetVisibility(false);
-				const TSharedRef<TimingProfiler::FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
+				const TSharedRef<FTimeMarker>& MarkerB = ProfilerWindow->GetCustomTimeMarker(1);
 				MarkerB->SetVisibility(false);
 			}
 		}

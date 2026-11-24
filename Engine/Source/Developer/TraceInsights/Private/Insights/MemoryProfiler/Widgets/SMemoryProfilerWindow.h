@@ -16,11 +16,11 @@ namespace UE::Insights
 {
 	class STableTreeView;
 	class SModulesView;
+	class FTimeMarker;
 }
 
 namespace UE::Insights::TimingProfiler
 {
-	class FTimeMarker;
 	class STimingView;
 	class SUserAnnotationsPanel;
 }
@@ -62,8 +62,8 @@ public:
 	TSharedPtr<SMemAllocTableTreeView> OpenNewMemAllocTableTreeViewTab(const FText& InTabDisplayName);
 
 	uint32 GetNumCustomTimeMarkers() const { return (uint32)CustomTimeMarkers.Num(); }
-	const TSharedRef<TimingProfiler::FTimeMarker>& GetCustomTimeMarker(uint32 Index) const { return CustomTimeMarkers[Index]; }
-	const TArray<TSharedRef<TimingProfiler::FTimeMarker>>& GetCustomTimeMarkers() const { return CustomTimeMarkers; }
+	const TSharedRef<FTimeMarker>& GetCustomTimeMarker(uint32 Index) const { return CustomTimeMarkers[Index]; }
+	const TArray<TSharedRef<FTimeMarker>>& GetCustomTimeMarkers() const { return CustomTimeMarkers; }
 
 	FMemorySharedState& GetSharedState() { return *SharedState; }
 	const FMemorySharedState& GetSharedState() const { return *SharedState; }
@@ -109,7 +109,7 @@ private:
 	/** The Timing view (multi-track) widget */
 	TSharedPtr<TimingProfiler::STimingView> TimingView;
 
-	TArray<TSharedRef<TimingProfiler::FTimeMarker>> CustomTimeMarkers;
+	TArray<TSharedRef<FTimeMarker>> CustomTimeMarkers;
 
 	/** The Memory Investigation (Allocation Queries) view widget */
 	TSharedPtr<SMemInvestigationView> MemInvestigationView;
