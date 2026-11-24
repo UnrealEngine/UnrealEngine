@@ -8,7 +8,6 @@
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
-#include "Player/VersePlayer.h"
 #include "SimulationEntity.h"
 #include "VerseEvent.h"
 #include "VerseSimulationSubsystem.h"
@@ -25,7 +24,7 @@
 DEFINE_LOG_CATEGORY(LogAgent);
 
 static bool bAgentIsRestrictedEntity{ true };
-static FAutoConsoleVariableRef CVarAgentIsRestrictedEntity{ TEXT("Entity.AgentIsRestrictedEntity"), bAgentIsRestrictedEntity, TEXT("True if engine-managed agents are considered restricted entities."), ECVF_Default };
+static FAutoConsoleVariableRef CVarAgentIsRestrictedEntity{ TEXT("Entity.AgentIsRestrictedEntity"), bAgentIsRestrictedEntity, TEXT("True if agent is considered a restricted entity."), ECVF_Default };
 
 namespace verse
 {
@@ -99,7 +98,7 @@ void agent::OnRep_ReplicatedUniqueNetId()
 
 void agent::OnWorldOrNetIdChanged()
 {
-	if (!GetController() && GetWorld() && GetWorld()->GetNetMode()==NM_Client && ReplicatedUniqueNetId.Get().IsValid())
+	if (!GetController() && GetWorld() && GetWorld()->GetNetMode()==NM_Client)
 	{
 		if (AGameStateBase* GameState = GetWorld()->GetGameState())
 		{
@@ -111,24 +110,12 @@ void agent::OnWorldOrNetIdChanged()
 	}
 }
 
-void agent::RestrictUserEntityOperations()
-{
-	bRestrictUserEntityOperations = true;
-}
-
-bool agent::IsRestrictedEntity() const
-{
-	// Players can also be created natively outside the simulation subsystem.
-	return bAgentIsRestrictedEntity && (bRestrictUserEntityOperations || IsA<player>())
-		&& GetWorld() && !GetWorld()->IsNetMode(NM_Client);
-}
-
 void agent::RemoveFromParent()
 {
 	// If we're restricted and on the server, we cannot be removed from our parent except with RemoveFromParentNative.
 	// We do this to allow Replication mechanisms to freely add/remove entities, but prevent user code from doing so.
 	// TODO: Try to determine eligibility via entity state not implied calling context.
-	if (IsRestrictedEntity())
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
 		if (verse::CVarRestrictedEntityMoveIsRuntimeError.GetValueOnAnyThread())
 		{
@@ -147,7 +134,7 @@ void agent::RemoveFromParent()
 
 void agent::AddEntities(TArray<TNonNullPtr<entity>> const& NewChildEntities)
 {
-	if (IsRestrictedEntity())
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
 		UE_LOGF(LogAgent, Warning, "agent subclasses cannot add entities to itself from user verse code.");
 		return;
@@ -170,7 +157,7 @@ void agent::AddEntities(TArray<TNonNullPtr<verse::entity>> const& NewChildEntiti
 void agent::AddComponents(TArray<TNonNullPtr<component>> const& NewComponents)
 {
 	// Allow the operation through on clients so replication can rebuild the graph.
-	if (IsRestrictedEntity())
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
 		UE_LOGF(LogAgent, Warning, "Cannot add components to an agent from user verse code.");
 		return;
@@ -193,7 +180,7 @@ void agent::AddComponents(TArray<TNonNullPtr<verse::component>> const& NewCompon
 void agent::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToRemove)
 {
 	// Allow the operation through on clients so replication can rebuild the graph.
-	if (IsRestrictedEntity())
+	if (bAgentIsRestrictedEntity && GetWorld() && !GetWorld()->IsNetMode(NM_Client))
 	{
 		UE_LOGF(LogAgent, Warning, "Cannot remove components from an agent from user verse code.");
 		return;
@@ -205,7 +192,7 @@ void agent::RemoveComponents(TArray<TNonNullPtr<component>> const& ComponentsToR
 bool agent::IsValidParent(TNonNullPtr<verse::entity> Entity) const
 {
 	// If we're not restricted or are on the client, allow it.
-	if (!IsRestrictedEntity())
+	if (!bAgentIsRestrictedEntity || !GetWorld() || GetWorld()->IsNetMode(NM_Client))
 	{
 		return true;
 	}
