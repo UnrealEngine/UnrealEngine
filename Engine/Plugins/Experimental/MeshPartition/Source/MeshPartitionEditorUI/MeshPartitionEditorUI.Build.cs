@@ -30,6 +30,7 @@ public class MeshPartitionEditorUI : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"DeveloperSettings",
 				"DynamicMesh",
 				"EditorFramework",
 				"Engine",
