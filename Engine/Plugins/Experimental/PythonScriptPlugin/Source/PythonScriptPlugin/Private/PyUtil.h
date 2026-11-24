@@ -5,8 +5,10 @@
 #include "IncludePython.h"
 #include "PyPtr.h"
 #include "CoreMinimal.h"
+#include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
+#include "Delegates/IDelegateInstance.h"
 #include "Logging/LogMacros.h"
 #include "Misc/CoreMisc.h"
 #include "Templates/Requires.h"
@@ -974,6 +976,20 @@ namespace PyUtil
 
 	/** Return true if it's currently considered safe to invoke Python from tick handlers */
 	bool CanTickPython();
+
+	/**
+	 * Find the keys whose callable belongs to the given module, i.e. whose __module__ equals the module name; callables without a __module__ never match.
+	 * Reading __module__ can run Python code that may modify the registry the candidates came from, so pass a snapshot of it.
+	 * @return False, with a Python error set, if reading a __module__ raised anything other than AttributeError.
+	 */
+	bool FindKeysForCallableModule(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyModuleName, TArray<FDelegateHandle>& OutMatchingKeys);
+
+	/**
+	 * Find the keys whose callable compares equal to the given one.
+	 * Comparing runs Python code (__eq__) that may modify the registry the candidates came from, so pass a snapshot of it.
+	 * @return False, with a Python error set, if a comparison raised.
+	 */
+	bool FindKeysForEqualCallable(TConstArrayView<TPair<FDelegateHandle, FPyObjectPtr>> InCandidates, PyObject* InPyCallable, TArray<FDelegateHandle>& OutMatchingKeys);
 }
 
 #endif	// WITH_PYTHON

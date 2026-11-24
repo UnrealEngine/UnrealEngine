@@ -9,6 +9,7 @@
 #include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/IConsoleManager.h"
@@ -4929,6 +4930,198 @@ bool FPythonTickerCallableLifetimeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Unload collects the ticker's module without ticking"), EvalBool(*this, *Python, State + TEXT("['module_ref']() is None")));
 	PyCore::TickTickerCallbacks(0.0f);
 	TestEqual(TEXT("Unloaded ticker never executes again"), EvalInt(*this, *Python, State + TEXT("['calls']['keep']")), 2);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonSlateTickCallbackOwnershipTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.SlateTickCallbackOwnership", PythonContentModuleLifecycleTests::TestFlags)
+bool FPythonSlateTickCallbackOwnershipTest::RunTest(const FString& Parameters)
+{
+	using namespace PythonContentModuleLifecycleTests;
+	IPythonScriptPlugin* Python = GetInitializedPython(*this);
+	if (!Python)
+	{
+		return false;
+	}
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is not initialized, so Python cannot register Slate tick callbacks."));
+		return true;
+	}
+
+	FContentModuleFixture Fixture(TEXT("SlateTickOwnership"));
+	const FString Script = FString::Printf(TEXT(
+		"import builtins, sys, unreal, weakref\n"
+		"__all__ = []  # Keep the fixture's names out of the shared console namespace.\n"
+		"state = builtins._pycontenttest_%s = {'handles': {}, 'refs': {}, 'calls': {'pre': 0, 'post': 0}, 'late_registration': None}\n"
+		"state['module_ref'] = weakref.ref(sys.modules[__name__])\n"
+		"def pre_tick(delta):\n"
+		"    state['calls']['pre'] += 1\n"
+		"def post_tick(delta):\n"
+		"    state['calls']['post'] += 1\n"
+		"def teardown():\n"
+		"    try:\n"
+		"        state['handles']['late'] = unreal.register_slate_post_tick_callback(post_tick)\n"
+		"        state['late_registration'] = 'registered'\n"
+		"    except RuntimeError as error:\n"
+		"        state['late_registration'] = str(error)\n"
+		"state['refs']['pre'] = weakref.ref(pre_tick)\n"
+		"state['refs']['post'] = weakref.ref(post_tick)\n"
+		"state['handles']['pre'] = unreal.register_slate_pre_tick_callback(pre_tick)\n"
+		"state['handles']['post'] = unreal.register_slate_post_tick_callback(post_tick)\n"
+		"unreal.register_python_shutdown_callback(teardown)\n"), *Fixture.GetTag());
+	if (!TestTrue(TEXT("Slate tick startup script written"), FFileHelper::SaveStringToFile(Script, *(Fixture.GetPythonDir() / TEXT("init_unreal.py"))))
+		|| !TestTrue(TEXT("Slate tick fixture mounted"), Fixture.Mount()))
+	{
+		return false;
+	}
+
+	const FString State = Fixture.State();
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	SlateApplication.OnPreTick().Broadcast(0.0f);
+	SlateApplication.OnPostTick().Broadcast(0.0f);
+	TestEqual(TEXT("Pre-tick callback runs while its content module is loaded"), EvalInt(*this, *Python, State + TEXT("['calls']['pre']")), 1);
+	TestEqual(TEXT("Post-tick callback runs while its content module is loaded"), EvalInt(*this, *Python, State + TEXT("['calls']['post']")), 1);
+
+	TestTrue(TEXT("Slate tick fixture unloads"), Python->UnloadPythonContentModule(Fixture.GetContentModuleName()));
+	TestTrue(TEXT("Unload releases the pre-tick callable"), EvalBool(*this, *Python, State + TEXT("['refs']['pre']() is None")));
+	TestTrue(TEXT("Unload releases the post-tick callable"), EvalBool(*this, *Python, State + TEXT("['refs']['post']() is None")));
+	TestTrue(TEXT("Unload collects the module that registered the Slate callbacks"), EvalBool(*this, *Python, State + TEXT("['module_ref']() is None")));
+	TestTrue(TEXT("Registering a Slate callback for an unloading content module is refused"),
+		EvalString(*this, *Python, FString::Printf(TEXT("str(%s['late_registration'])"), *State)).Contains(TEXT("unloading")));
+
+	SlateApplication.OnPreTick().Broadcast(0.0f);
+	SlateApplication.OnPostTick().Broadcast(0.0f);
+	TestEqual(TEXT("Unloaded pre-tick callback never runs again"), EvalInt(*this, *Python, State + TEXT("['calls']['pre']")), 1);
+	TestEqual(TEXT("Unloaded post-tick callback never runs again"), EvalInt(*this, *Python, State + TEXT("['calls']['post']")), 1);
+
+	// Scripts commonly unregister their handles in their own teardown; a handle the unload already released must stay a no-op.
+	Exec(*this, *Python, FString::Printf(TEXT(
+		"import unreal\n"
+		"unreal.unregister_slate_pre_tick_callback(%s['handles']['pre'])\n"
+		"unreal.unregister_slate_post_tick_callback(%s['handles']['post'])\n"), *State, *State));
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FPythonLostTickCallbackHandleTest, FPythonContentModuleLifecycleTestBase, "System.Plugins.PythonScriptPlugin.ContentModuleLifecycle.LostTickCallbackHandle", PythonContentModuleLifecycleTests::TestFlags)
+bool FPythonLostTickCallbackHandleTest::RunTest(const FString& Parameters)
+{
+	using namespace PythonContentModuleLifecycleTests;
+	IPythonScriptPlugin* Python = GetInitializedPython(*this);
+	if (!Python)
+	{
+		return false;
+	}
+	if (!FSlateApplication::IsInitialized())
+	{
+		AddInfo(TEXT("Slate is not initialized, so Python cannot register Slate tick callbacks."));
+		return true;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		Python->ExecPythonCommand(TEXT(
+			"def _pylosttickhandle_cleanup():\n"
+			"    import builtins, unreal\n"
+			"    for module_name in ('pylosttickhandle_mod', 'pylosttickhandle_other'):\n"
+			"        unreal.unregister_tick_callbacks_for_module(module_name)\n"
+			"    builtins.__dict__.pop('_pylosttickhandle', None)\n"
+			"_pylosttickhandle_cleanup()\n"
+			"del _pylosttickhandle_cleanup\n"));
+	};
+
+	// Snippets run in the shared console namespace, so each one keeps its names inside a function.
+	// Re-running a module's source in its own namespace is what importlib.reload does: the dict holding the handles is replaced.
+	// A callback from another module must survive unregistering the reloaded module's callbacks.
+	TestTrue(TEXT("Callbacks registered, then their handles lost"), Exec(*this, *Python, TEXT(
+		"def _pylosttickhandle_step():\n"
+		"    import builtins, types, unreal\n"
+		"    source = (\n"
+		"        'import builtins, unreal\\n'\n"
+		"        'HANDLES = {}\\n'\n"
+		"        'def on_pre_tick(delta):\\n    builtins._pylosttickhandle[\"pre\"] += 1\\n'\n"
+		"        'def on_post_tick(delta):\\n    builtins._pylosttickhandle[\"post\"] += 1\\n'\n"
+		"        'def on_ticker(delta):\\n    builtins._pylosttickhandle[\"ticker\"] += 1\\n    return True\\n'\n"
+		"        'def start():\\n'\n"
+		"        '    HANDLES[\"pre\"] = unreal.register_slate_pre_tick_callback(on_pre_tick)\\n'\n"
+		"        '    HANDLES[\"post\"] = unreal.register_slate_post_tick_callback(on_post_tick)\\n'\n"
+		"        '    HANDLES[\"ticker\"] = unreal.register_ticker_callback(on_ticker)\\n'\n"
+		"    )\n"
+		"    builtins._pylosttickhandle = {'pre': 0, 'post': 0, 'ticker': 0, 'other_module': 0}\n"
+		"    module = types.ModuleType('pylosttickhandle_mod')\n"
+		"    exec(source, module.__dict__)\n"
+		"    module.start()\n"
+		"    exec(source, module.__dict__)\n"
+		"    builtins._pylosttickhandle['module'] = module\n"
+		"    other = types.ModuleType('pylosttickhandle_other')\n"
+		"    exec('import builtins\\ndef on_post_tick(delta):\\n    builtins._pylosttickhandle[\"other_module\"] += 1\\n', other.__dict__)\n"
+		"    builtins._pylosttickhandle['other_handle'] = unreal.register_slate_post_tick_callback(other.on_post_tick)\n"
+		"_pylosttickhandle_step()\n"
+		"del _pylosttickhandle_step\n")));
+	TestFalse(TEXT("The handles are gone after the reload"), EvalBool(*this, *Python, TEXT("bool(__import__('builtins')._pylosttickhandle['module'].HANDLES)")));
+
+	FSlateApplication& SlateApplication = FSlateApplication::Get();
+	const auto TickAll = [&SlateApplication]()
+	{
+		SlateApplication.OnPreTick().Broadcast(0.0f);
+		SlateApplication.OnPostTick().Broadcast(0.0f);
+		PyCore::TickTickerCallbacks(0.0f);
+	};
+	TickAll();
+	TestEqual(TEXT("The orphaned pre-tick callback still runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['pre']")), 1);
+	TestEqual(TEXT("The orphaned post-tick callback still runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['post']")), 1);
+	TestEqual(TEXT("The orphaned ticker callback still runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['ticker']")), 1);
+
+	// Unregister the orphans by the module that defined them.
+	TestEqual(TEXT("Every callback of the reloaded module is unregistered"), EvalInt(*this, *Python, TEXT("__import__('unreal').unregister_tick_callbacks_for_module('pylosttickhandle_mod')")), 3);
+	TickAll();
+	TestEqual(TEXT("Unregistered pre-tick callback no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['pre']")), 1);
+	TestEqual(TEXT("Unregistered post-tick callback no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['post']")), 1);
+	TestEqual(TEXT("Unregistered ticker callback no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['ticker']")), 1);
+	TestEqual(TEXT("Another module's callback keeps running"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['other_module']")), 2);
+	TestEqual(TEXT("Nothing of the reloaded module is left to unregister"), EvalInt(*this, *Python, TEXT("__import__('unreal').unregister_tick_callbacks_for_module('pylosttickhandle_mod')")), 0);
+
+	// Unregistering by callable removes every registration of an equal callable; bound methods are recreated on each access, so equality, not identity, must match.
+	TestTrue(TEXT("Callbacks unregistered by callable"), Exec(*this, *Python, TEXT(
+		"def _pylosttickhandle_step():\n"
+		"    import builtins, unreal\n"
+		"    state = builtins._pylosttickhandle\n"
+		"    class Owner:\n"
+		"        def on_post_tick(self, delta):\n"
+		"            __import__('builtins')._pylosttickhandle['post'] += 1\n"
+		"        def on_ticker(self, delta):\n"
+		"            __import__('builtins')._pylosttickhandle['ticker'] += 1\n"
+		"            return True\n"
+		"    def other_post_tick(delta):\n"
+		"        calls = __import__('builtins')._pylosttickhandle\n"
+		"        calls['other'] = calls.get('other', 0) + 1\n"
+		"    # A function takes __module__ from the globals it is defined in, not from its class, so set it on each function to be matched by module.\n"
+		"    for function in (Owner.on_post_tick, Owner.on_ticker, other_post_tick):\n"
+		"        function.__module__ = 'pylosttickhandle_mod'\n"
+		"    owner = state['owner'] = Owner()\n"
+		"    state['handles'] = [unreal.register_slate_post_tick_callback(owner.on_post_tick), unreal.register_slate_post_tick_callback(owner.on_post_tick), unreal.register_ticker_callback(owner.on_ticker), unreal.register_ticker_callback(owner.on_ticker)]\n"
+		"    unreal.register_slate_post_tick_callback(other_post_tick)\n"
+		"    unreal.unregister_slate_post_tick_callback(owner.on_post_tick)\n"
+		"    unreal.unregister_ticker_callback(owner.on_ticker)\n"
+		"    unreal.unregister_slate_post_tick_callback(state['handles'][0])\n"
+		"    unreal.unregister_ticker_callback(state['handles'][2])\n"
+		"    errors = []\n"
+		"    for unregister in (unreal.unregister_slate_pre_tick_callback, unreal.unregister_slate_post_tick_callback, unreal.unregister_ticker_callback, unreal.unregister_tick_callbacks_for_module):\n"
+		"        try:\n"
+		"            unregister(42)\n"
+		"        except TypeError:\n"
+		"            errors.append(unregister.__name__)\n"
+		"    state['type_errors'] = len(errors)\n"
+		"_pylosttickhandle_step()\n"
+		"del _pylosttickhandle_step\n")));
+	TestEqual(TEXT("A non-callable, non-handle argument still raises TypeError"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['type_errors']")), 4);
+	TickAll();
+	TestEqual(TEXT("Post-tick bound method unregistered by callable no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['post']")), 1);
+	TestEqual(TEXT("Ticker bound method unregistered by callable no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle['ticker']")), 1);
+	TestEqual(TEXT("The other post-tick callable keeps running"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle.get('other', 0)")), 1);
+	// Both equal bound-method registrations went, so only the other callable is left for the module.
+	TestEqual(TEXT("Only the callable that was not unregistered is left"), EvalInt(*this, *Python, TEXT("__import__('unreal').unregister_tick_callbacks_for_module('pylosttickhandle_mod')")), 1);
+	TickAll();
+	TestEqual(TEXT("A callable unregistered by module no longer runs"), EvalInt(*this, *Python, TEXT("__import__('builtins')._pylosttickhandle.get('other', 0)")), 1);
 	return !HasAnyErrors();
 }
 

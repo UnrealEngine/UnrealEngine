@@ -4291,6 +4291,7 @@ FPythonScriptPlugin::FContentModuleTeardownResult FPythonScriptPlugin::ExecutePy
 				OnPythonContentModuleUnloadingDelegate.Broadcast(ContentModule.Info);
 			}
 			PyCore::TeardownPythonContentModule(ContentModule.Info);
+			PySlate::TeardownPythonContentModule(ContentModule.Info);
 		}
 		ContentModule.bLoaded = false;
 	}
