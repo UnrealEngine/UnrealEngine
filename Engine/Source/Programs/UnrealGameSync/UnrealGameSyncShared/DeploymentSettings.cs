@@ -28,6 +28,14 @@ namespace UnrealGameSync
 		public string? HordeUrl { get; set; }
 
 		/// <summary>
+		/// Additional host names that badge links may open, besides the HordeUrl host which is always allowed.
+		/// Entries are exact host names (eg. "metadata.example.com"), or "*.example.com" to also allow subdomains. Only http and https links are ever opened.
+		/// </summary>
+#pragma warning disable CA2227 // Collection properties should be read only
+		public List<string> AllowedLinkHosts { get; set; } = new List<string>();
+#pragma warning restore CA2227 // Collection properties should be read only
+
+		/// <summary>
 		/// Identifier for the tool to sync from UGS
 		/// </summary>
 		public ToolId HordeToolId { get; set; } = new ToolId("ugs-win");

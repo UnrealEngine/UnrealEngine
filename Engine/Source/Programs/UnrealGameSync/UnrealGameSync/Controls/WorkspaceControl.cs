@@ -4372,6 +4372,23 @@ namespace UnrealGameSync
 			}
 		}
 
+		/// <summary>
+		/// Opens a link taken from badge metadata, which is served by the metadata API. Only http/https links to the Horde server (from Deployment.json or the
+		/// connected one), the metadata API server or a host in AllowedLinkHosts are opened.
+		/// </summary>
+		private void SafeOpenBadgeUrl(string url)
+		{
+			string?[] serverUrls = { _hordeClient?.ServerUrl.ToString(), _apiUrl };
+			if (!LinkValidator.IsAllowed(url, DeploymentSettings.Instance, serverUrls, out Uri? uri, out string blockedReason))
+			{
+				MessageBox.Show(String.Format("Blocked link {0}: {1}. Add its host to AllowedLinkHosts in Deployment.json to allow it.", url, blockedReason), "Link blocked");
+				return;
+			}
+
+			// Open the parsed link rather than the original string, so what is launched is exactly what was checked (with any quotes or spaces escaped)
+			SafeProcessStart(uri.AbsoluteUri);
+		}
+
 		private static void SafeProcessStart(string url)
 		{
 			try
@@ -4549,7 +4566,7 @@ namespace UnrealGameSync
 			}
 			else
 			{
-				leftClickHandler = () => SafeProcessStart(badgeData.Url);
+				leftClickHandler = () => SafeOpenBadgeUrl(badgeData.Url);
 			}
 
 			Action<Control, Point>? rightClickHandler;
@@ -4567,7 +4584,7 @@ namespace UnrealGameSync
 					{
 						ToolStripMenuItem item = new ToolStripMenuItem();
 						item.Text = additionalUrl.Text;
-						item.Click += (sender, e) => SafeProcessStart(additionalUrl.Url);
+						item.Click += (sender, e) => SafeOpenBadgeUrl(additionalUrl.Url);
 						BadgeContextMenu.Items.Add(item);
 					}
 
@@ -5432,7 +5449,7 @@ namespace UnrealGameSync
 					}
 					else
 					{
-						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), (p, r) => { SafeProcessStart(serviceBadge.Url); });
+						programsLine.AddBadge(serviceBadge.Name, GetBuildBadgeColor(serviceBadge.Result, theme), (p, r) => { SafeOpenBadgeUrl(serviceBadge.Url); });
 					}
 				}
 				programsLine.AddText("  |  ");
