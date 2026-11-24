@@ -14,7 +14,8 @@
      Page settings (meta, filled by the template or a project's copy of it): ue-args (UE switches every load gets), ue-max-dpr
      (device pixels per CSS pixel, default 1), ue-touch-dpr (a touch screen's, default 2; 1 renders as before), ue-start
      (auto|click), ue-hint ("Esc=Menu;Tab=Controls": the key hint shown while playing, none by default), ue-gpucheck (1: the
-     first-visit GPU check picks a starting resolution), ue-native-build (a link for players whose browser cannot run the game),
+     first-visit GPU check picks a starting resolution), ue-native-build (an http or https link, a native build or a store
+     page, offered on every card that says the game cannot run in this browser, on this GPU or on this device),
      ue-start-gate (auto|tap|focus|off: wasm-gate.js). -->
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><title>%UE_TITLE%</title><meta name="ue-project" content="%UE_PROJECT%"><meta name="ue-game" content="%UE_GAME%"><link rel="icon" href="data:,">
 <!-- The name under a home-screen icon on iOS. Installing the game (a progressive web app: Add to Home Screen, Install in
@@ -260,7 +261,7 @@ h1{margin:0 0 4px;font-size:22px}
 .sub{color:var(--muted);margin:0 0 16px}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 button{font:inherit;padding:9px 18px;border-radius:6px;border:1px solid var(--line);background:#2a2a2a;color:var(--text);cursor:pointer}
-button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
+button.primary,a.button.primary{background:var(--accent);border-color:var(--accent);color:#111;font-weight:600}
 button:disabled{opacity:.5;cursor:default}
 table{border-collapse:collapse;width:100%;margin-top:8px}
 /* An Android phone or tablet (html.android, the page shell): no page zoom, scroll, bounce or long-press menu; the cards keep

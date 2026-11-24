@@ -35,7 +35,7 @@ inside its `<head>`: without one the tag goes before its first `</head>` and the
 | `ue-start-gate` | `auto` | when the page may start loading ([The start gate](#the-start-gate-ios-link-previews)): `auto` (the gate on iPhone and iPad only), `tap` (on iPhone and iPad, always wait for one touch or key), `focus` (the gate on every device), `off`; `?startgate=` overrides it |
 | `ue-hint` | empty | key hint shown while playing, `Esc=Menu;Tab=Controls`; none by default |
 | `ue-gpucheck` | `0` | `1`: the first-visit GPU check picks a starting resolution (`-WebScreenPercentage=`) |
-| `ue-native-build` | absent | a link the compatibility message offers to players whose browser cannot run the game |
+| `ue-native-build` | absent | an absolute `http` or `https` URL (a native build, a store page; anything else is ignored): every card that says the game can't run in this browser, on this GPU or on this device offers it as a link ("Get the downloadable version", a new tab, `rel=noopener noreferrer`), and the Linux text that names the Chrome flags names it too. Empty: the cards are as without it |
 | `ue-min-cpus`, `ue-min-memory-gb` | `4`, `8` | below these the player gets a warning (the game still starts) |
 | `ue-texture-formats` | `texture-compression-bc` | WebGPU features the cooked textures need; a GPU without them stops with a message |
 | `ue-mobile` | `warn` | phones and tablets: `warn`, `block` (stop before the download) or `allow` |
