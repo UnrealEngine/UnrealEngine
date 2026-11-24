@@ -36,6 +36,9 @@ public:
 	/** Initialize default tab stops (every 8 columns). */
 	TERMINAL_API void InitializeTabStops();
 
+	/** Check if a codepoint is zero-width (combining marks, variation selectors, etc.); such codepoints are not written to the buffer. */
+	static bool IsZeroWidthCodepoint(uint32 Codepoint);
+
 	/** Current SGR state applied to newly written cells. */
 	FColor CurrentForeground;
 	FColor CurrentBackground;
@@ -163,9 +166,6 @@ private:
 
 	/** Write a printable character (Unicode codepoint) at the cursor position. */
 	void PutCharacter(uint32 Character);
-
-	/** Check if a codepoint is zero-width (combining marks, variation selectors, etc.). */
-	static bool IsZeroWidthCodepoint(uint32 Codepoint);
 
 	/** Advance the cursor to the next line, scrolling if necessary. */
 	void LineFeed();
