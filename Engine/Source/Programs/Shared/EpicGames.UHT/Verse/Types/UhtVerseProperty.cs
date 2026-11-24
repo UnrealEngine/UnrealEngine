@@ -124,6 +124,16 @@ public abstract class UhtVerseProperty(UhtVerseType outerType) : UhtResolvable
 			verseProperty.Resolve(phase);
 		}
 	}
+
+	/// <summary>
+	/// Given a UE property, perform any binding needed by the property.  For tuples,
+	/// this will create the tuple UE structure and update the ScriptStruct pointer in the property.
+	/// </summary>
+	/// <param name="destination"></param>
+	public virtual void BindToUEProperty(UhtProperty destination)
+	{
+		return;
+	}
 	#endregion
 
 	/// <summary>

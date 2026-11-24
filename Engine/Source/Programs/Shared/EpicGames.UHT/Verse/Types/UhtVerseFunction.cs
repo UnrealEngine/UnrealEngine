@@ -676,6 +676,43 @@ public sealed class UhtVerseFunction(UhtVerseType outer, string name, int lineNu
 	}
 
 	/// <summary>
+	/// When applying Verse types, bind the structures of the tuples in the parameters and return value of a UHT function
+	/// that matches this Verse function (see IsMatchingFunction) to structures created from the Verse tuples
+	/// </summary>
+	/// <param name="function">Matching UHT function</param>
+	internal void BindUEProperties(UhtFunction function)
+	{
+		// Incomplete results are returned in the last argument
+		bool isSuspends = Effects.HasAnyFlags(UhtVerseEffects.Suspends);
+		ReadOnlySpan<UhtProperty> functionParameters = function.ParameterProperties.Span;
+		UhtProperty? functionReturn = function.ReturnProperty;
+		if (!isSuspends && function.Session.IsIncompleteReturn(functionReturn))
+		{
+			functionReturn = functionParameters.IsEmpty ? null : functionParameters[^1];
+			functionParameters = functionParameters.IsEmpty ? functionParameters : functionParameters[..^1];
+		}
+
+		IReadOnlyList<UhtVerseParameter> cppParameters = CppParameters;
+		for (int index = 0; index < cppParameters.Count && index < functionParameters.Length; index++)
+		{
+			if (cppParameters[index].Property is UhtVerseProperty verseProperty)
+			{
+				verseProperty.BindToUEProperty(functionParameters[index]);
+			}
+		}
+
+		// The result of failable functions is an option of the result
+		if (ReturnProperty != null && functionReturn != null)
+		{
+			if (Effects.HasAnyFlags(UhtVerseEffects.Decides) && functionReturn is UhtOptionalProperty optionalReturn)
+			{
+				functionReturn = optionalReturn.ValueProperty;
+			}
+			ReturnProperty.BindToUEProperty(functionReturn);
+		}
+	}
+
+	/// <summary>
 	/// Test to see if a UHT function declaration matches this Verse function.  The UHT function is expected to match the
 	/// declaration VNI generates (FNativeInterfaceWriter::WriteFunctionReturn and WriteFunctionDeclNameAndArgs):
 	/// <list type="bullet">

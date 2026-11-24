@@ -62,6 +62,37 @@ public sealed class UhtVerseVerseFunctionProperty : UhtVerseProperty
 		Effects = effects;
 	}
 
+	/// <inheritdoc/>
+	public override void BindToUEProperty(UhtProperty property)
+	{
+		if (property is UhtVerseFunctionProperty functionProperty)
+		{
+			// Like CreateProperty and IsExpectedPropertyInternal, an incomplete result is passed by reference ahead of the
+			// parameters and the function returns EVerseNativeCallResult (except for coroutines)
+			bool hasIncompleteResult = HasIncompleteResult;
+			int firstParameterIndex = hasIncompleteResult ? 1 : 0;
+			ReadOnlySpan<UhtProperty> rhsProperties = functionProperty.ParameterProperties.Span;
+			if (Parameters.Count + firstParameterIndex == rhsProperties.Length)
+			{
+				for (int index = 0; index < Parameters.Count; index++)
+				{
+					Parameters[index].BindToUEProperty(rhsProperties[index + firstParameterIndex]);
+				}
+			}
+			if (hasIncompleteResult)
+			{
+				if (!rhsProperties.IsEmpty)
+				{
+					ReturnProperty!.BindToUEProperty(rhsProperties[0]);
+				}
+			}
+			else if (ReturnProperty != null && functionProperty.ReturnProperty != null)
+			{
+				ReturnProperty.BindToUEProperty(functionProperty.ReturnProperty);
+			}
+		}
+	}
+
 	/// <summary>
 	/// Add a new parameter to the function
 	/// </summary>

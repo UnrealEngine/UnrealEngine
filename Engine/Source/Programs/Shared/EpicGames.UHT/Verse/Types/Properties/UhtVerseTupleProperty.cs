@@ -93,6 +93,36 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 	}
 
 	/// <inheritdoc/>
+	public override void BindToUEProperty(UhtProperty property)
+	{
+		if (property is not UhtStructProperty structProperty)
+		{
+			return;
+		}
+
+		if (Types.Count == structProperty.ScriptStruct.Properties.Count)
+		{
+			for (int index = 0; index < Types.Count; index++)
+			{
+				Types[index].BindToUEProperty(structProperty.ScriptStruct.Properties[index]);
+			}
+		}
+
+		if (!structProperty.Module.ApplyVerseTypes)
+		{
+			return;
+		}
+
+		string name = this.GenerateQualifiedFNameString();
+		UhtScriptStruct scriptStruct = structProperty.ScriptStruct;
+		scriptStruct.SourceName = name;
+		scriptStruct.EngineName = name;
+		scriptStruct.VerseName = name;
+	}
+
+	/// <inheritdoc/>
+	/// <remarks>Like the header parser (UhtStructProperty.VerseTupleProperty), the elements are template arguments of
+	/// verse::tuple&lt;T0, T1, ...&gt;.  The structure of the tuple is created and bound to the property.</remarks>
 	protected internal override UhtProperty? CreateProperty(UhtType outer, string sourceName, UhtTypeTokensRef typeTokens)
 	{
 		throw new NotImplementedException();

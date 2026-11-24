@@ -40,6 +40,16 @@ public sealed class UhtVerseMapProperty : UhtVerseContainerBaseProperty
 		}
 	}
 
+	/// <inheritdoc/>
+	public override void BindToUEProperty(UhtProperty property)
+	{
+		if (property is UhtMapProperty mapProperty)
+		{
+			KeyProperty.BindToUEProperty(mapProperty.KeyProperty);
+			ValueProperty.BindToUEProperty(mapProperty.ValueProperty);
+		}
+	}
+
 	/// <summary>
 	/// Construct a new instance of the given property
 	/// </summary>

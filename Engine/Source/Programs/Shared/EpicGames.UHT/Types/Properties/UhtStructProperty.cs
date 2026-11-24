@@ -65,7 +65,7 @@ namespace EpicGames.UHT.Types
 			HeaderFile.AddReferencedHeader(scriptStruct);
 			if (IsStruct)
 			{
-				PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
 			}
 			else
 			{
@@ -162,7 +162,7 @@ namespace EpicGames.UHT.Types
 					}
 					else
 					{
-						builder.Append(TypeTokens);
+							builder.Append(TypeTokens);
 					}
 					break;
 			}

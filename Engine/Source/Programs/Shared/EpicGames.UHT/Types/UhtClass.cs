@@ -2175,6 +2175,7 @@ namespace EpicGames.UHT.Types
 					if (Module.ApplyVerseTypes)
 					{
 						function.VerseName = verseFunction.BaseOverriddenFunction.GetDecoratedName(UhtVerseFunctionStringFlags.QualifiedParams);
+						verseFunction.BindUEProperties(function);
 					}
 					else if (Module.ValidateVerseTypes)
 					{

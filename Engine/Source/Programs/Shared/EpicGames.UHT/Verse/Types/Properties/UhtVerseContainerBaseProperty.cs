@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.Generic;
+using EpicGames.UHT.Types;
 
 namespace EpicGames.UHT.Verse.Types.Properties;
 
@@ -23,6 +24,15 @@ public abstract class UhtVerseContainerBaseProperty : UhtVerseProperty
 		get
 		{
 			yield return ValueProperty;
+		}
+	}
+
+	/// <inheritdoc/>
+	public override void BindToUEProperty(UhtProperty property)
+	{
+		if (property is UhtContainerBaseProperty containerProperty)
+		{
+			ValueProperty.BindToUEProperty(containerProperty.ValueProperty);
 		}
 	}
 
