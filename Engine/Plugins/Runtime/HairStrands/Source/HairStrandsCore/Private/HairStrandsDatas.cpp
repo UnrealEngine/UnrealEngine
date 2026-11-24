@@ -1023,6 +1023,11 @@ uint32 FHairStrandsClusterBulkData::GetCurveCount(float InLODIndex) const
 	return FMath::LerpStable<int32>(LODInfos[LODIndex0].CurveCount, LODInfos[LODIndex1].CurveCount, S);
 }
 
+float FHairStrandsClusterBulkData::GetClampedLODIndex(float InLODIndex) const
+{
+	return FMath::Clamp(InLODIndex, 0.f, float(FMath::Max(Header.LODInfos.Num() - 1, 0)));
+}
+
 /////////////////////////////////////////////////////////////////////////////////////////
 // Root data
 

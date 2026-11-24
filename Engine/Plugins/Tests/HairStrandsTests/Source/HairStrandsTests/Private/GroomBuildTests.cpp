@@ -9,6 +9,7 @@
 #include "GroomAssetMeshes.h"
 #include "GroomBuilder.h"
 #include "GroomTestUtils.h"
+#include "HairStrandsDatas.h"
 #include "HairStrandsInterface.h"
 #include "RenderUtils.h"
 #include "Templates/Function.h"
@@ -231,6 +232,47 @@ namespace UE::Groom::Test
 					Desc.ImportedMesh = CardsMesh.Get();
 				},
 				[G]() -> const TArray<FHairGroupPlatformData::FCards::FLOD>& { return G->GetHairGroupsPlatformData()[0].Cards.LODs; });
+		}
+
+		/** Group 0 gets LODCount strands LODs, each decimating more than the previous. */
+		static void SetDecreasingLODs(UGroomAsset& Groom, int32 LODCount)
+		{
+			TArray<FHairLODSettings>& LODs = Groom.GetHairGroupsLOD()[0].LODs;
+			LODs.SetNum(LODCount);
+			for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+			{
+				LODs[LODIndex].CurveDecimation = 1.0f - 0.1f * LODIndex;
+				LODs[LODIndex].VertexDecimation = 1.0f - 0.1f * LODIndex;
+			}
+		}
+
+		// UE-416973: only the Details panel caps LODs at MaxLOD (Python/property writes do not). The builder keeps MaxLOD cluster LODs
+		// but decimated curves against every LOD: check(LODCount <= FHairClusterInfo::MaxLOD) in DecimateCurveLOD.
+		TEST_METHOD(MoreLODsThanClusterMax)
+		{
+			constexpr int32 MaxLOD = int32(FHairClusterInfo::MaxLOD);
+			const FVector2f Salt = MakeDDCSalt();
+			const TStrongObjectPtr<UGroomAsset> Groom(CreateGroomAsset(MakeHairDescription({ 8, 8, 8, 8 }, Salt), [](UGroomAsset& G) { SetDecreasingLODs(G, MaxLOD + 1); }));
+			const TStrongObjectPtr<UGroomAsset> Reference(CreateGroomAsset(MakeHairDescription({ 8, 8, 8, 8 }, Salt), [](UGroomAsset& G) { SetDecreasingLODs(G, MaxLOD); }));
+			ASSERT_THAT(IsNotNull(Groom.Get()));
+			ASSERT_THAT(IsNotNull(Reference.Get()));
+			ASSERT_THAT(IsTrue(Groom->IsValid()));
+			ASSERT_THAT(AreEqual(Groom->GetHairGroupsLOD()[0].LODs.Num(), MaxLOD + 1, TEXT("Authored LODs are kept: cards/meshes LODs past MaxLOD are valid")));
+
+			const TArray<FHairLODInfo>& LODInfos = Groom->GetHairGroupsPlatformData()[0].Strands.ClusterBulkData.Header.LODInfos;
+			const TArray<FHairLODInfo>& Expected = Reference->GetHairGroupsPlatformData()[0].Strands.ClusterBulkData.Header.LODInfos;
+			ASSERT_THAT(AreEqual(LODInfos.Num(), MaxLOD, TEXT("LODs past MaxLOD are not built")));
+			ASSERT_THAT(AreEqual(Expected.Num(), MaxLOD));
+			for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+			{
+				ASSERT_THAT(AreEqual(LODInfos[LODIndex].CurveCount, Expected[LODIndex].CurveCount, FString::Printf(TEXT("LOD %d curves"), LODIndex)));
+				ASSERT_THAT(AreEqual(LODInfos[LODIndex].PointCount, Expected[LODIndex].PointCount, FString::Printf(TEXT("LOD %d points"), LODIndex)));
+			}
+
+			// Point culling keeps points whose min LOD >= floor(LOD): unclamped, LOD MaxLOD drops every point
+			const FHairStrandsClusterBulkData& Cluster = Groom->GetHairGroupsPlatformData()[0].Strands.ClusterBulkData;
+			ASSERT_THAT(IsNear(Cluster.GetClampedLODIndex(float(MaxLOD)), float(MaxLOD - 1), 0.0f));
+			ASSERT_THAT(IsNear(Cluster.GetClampedLODIndex(2.5f), 2.5f, 0.0f, TEXT("Built LODs keep their fractional index")));
 		}
 	};
 
