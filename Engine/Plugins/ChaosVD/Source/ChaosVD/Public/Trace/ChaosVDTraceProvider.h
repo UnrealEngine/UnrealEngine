@@ -36,6 +36,32 @@ enum class EChaosVDSolverStageAccessorFlags : uint8
 };
 ENUM_CLASS_FLAGS(EChaosVDSolverStageAccessorFlags);
 
+/** How one trace analysis session loads its data. Set before the session starts. */
+struct FChaosVDTraceLoadOptions
+{
+	/** Log load warnings instead of showing dialogs. Used by tools that load recordings without a user. */
+	bool bSuppressInteractiveDialogs = false;
+
+	/** Load non-backwards-compatible data even when Safe Loading Mode is enabled. */
+	bool bAllowUnsafeData = false;
+};
+
+/** What a trace analysis session could not load, or loaded without guarantees. */
+struct FChaosVDTraceLoadReport
+{
+	TArray<FString> TypesSkippedInSafeMode;
+	TArray<FString> MissingDataProcessors;
+	TArray<FString> TypesFailedToSerialize;
+	TArray<FString> UnsafeTypesProcessed;
+
+	/** Natively serialized particle extra-data struct types found in the recording. The Particle Extra Data Loading Mode
+	 *  at the time each entry was processed decided whether it was kept (Load All) or stripped (SerializeBin Only). */
+	TArray<FString> NativeTypesTraced;
+
+	/** Data types whose processor skipped them entirely (for example Particle Extra Data Loading Mode: Skip All). */
+	TArray<FString> TypesSkippedByProcessor;
+};
+
 /** Provider class for Chaos VD trace recordings.
  * It stores and handles rebuilt recorded frame data from Trace events
  * dispatched by the Chaos VD Trace analyzer
@@ -111,6 +137,9 @@ private:
 	}
 	
 	void HandleAnalysisComplete();
+
+	/** Shows the dialogs and notifications that describe what this session could not load. */
+	void ShowLoadWarnings();
 
 	/** Shows a Slate dialog listing data types skipped because Safe Loading Mode was active. */
 	void ShowSafeModeSkippedDialog();
@@ -201,6 +230,18 @@ public:
 		return UnsafeTypesProcessed;
 	}
 
+	/** Sets the load options of the session with this name. Call before the session starts. */
+	CHAOSVD_API static void SetLoadOptionsForSession(const FString& SessionName, const FChaosVDTraceLoadOptions& Options);
+
+	/** Removes the load options of the session with this name. Call once the session has started: its provider has read them. */
+	CHAOSVD_API static void ClearLoadOptionsForSession(const FString& SessionName);
+
+	/** Returns the load options of the session with this name, or the defaults when none were set. */
+	CHAOSVD_API static FChaosVDTraceLoadOptions GetLoadOptionsForSession(const FString& SessionName);
+
+	/** Returns the skipped and unsafe types. Call only after analysis has completed: the analysis thread writes them until then. */
+	CHAOSVD_API FChaosVDTraceLoadReport GetLoadReport() const;
+
 	void AddParticleMetadata(uint64 MetadaId, const TSharedPtr<FChaosVDParticleMetadata>& InMetadata);
 	TSharedPtr<FChaosVDParticleMetadata> GetParticleMetadata(uint64 MetadataId);
 
@@ -260,6 +301,9 @@ private:
 	TSet<FString> TypesFailedToSerialize;
 	TSet<FString> TypesSkippedInSafeMode;
 	TSet<FString> UnsafeTypesProcessed;
+	TSet<FString> TypesSkippedByProcessor;
+
+	FChaosVDTraceLoadOptions LoadOptions;
 
 	int64 DataProcessedSoFarCounter = 0;
 

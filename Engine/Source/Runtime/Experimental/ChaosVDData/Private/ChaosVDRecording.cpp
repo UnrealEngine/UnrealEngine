@@ -28,6 +28,17 @@ void FChaosVDCustomFrameData::AddData(const FChaosVDCustomUserDataHandle& InData
 	CustomDataHandlesByType.Add(InData.GetTypeName(), InData);
 }
 
+void FChaosVDCustomFrameData::ForEachData(TFunctionRef<void(FName TypeName, const FStructOnScope& Data)> Visitor) const
+{
+	for (const TPair<FName, FChaosVDCustomUserDataHandle>& TypeAndHandle : CustomDataHandlesByType)
+	{
+		if (const TSharedPtr<const FStructOnScope> StructOnScope = TypeAndHandle.Value.GetStructOnScope())
+		{
+			Visitor(TypeAndHandle.Key, *StructOnScope);
+		}
+	}
+}
+
 FChaosVDRecording::FChaosVDRecording()
 {
 }

@@ -9,6 +9,7 @@
 #include "DataWrappers/ChaosVDParticleDataWrapper.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/StructOnScope.h"
+#include "Templates/Function.h"
 #include "Containers/UnrealString.h"
 #include "Chaos/ImplicitFwd.h"
 #include "Chaos/ImplicitObject.h"
@@ -59,6 +60,12 @@ struct FChaosVDCustomUserDataHandle
 	/** Returns a shared ptr to the data this handle provides access to */
 	template <typename DataStructType>
 	TSharedPtr<DataStructType> GetDataAsShared() const;
+
+	/** Returns the reflected view of the data this handle provides access to */
+	TSharedPtr<const FStructOnScope> GetStructOnScope() const
+	{
+		return DataStruct;
+	}
 private:
 
 	/** Checks if this handle is of another type, using the UStruct data we parsed on creation */
@@ -128,6 +135,9 @@ struct FChaosVDCustomFrameData
 	 */
 	template<typename DataType>
 	TSharedPtr<DataType> GetOrAddDefaultData();
+
+	/** Calls the visitor once for each custom data instance in this frame, with its type name and reflected data */
+	UE_API void ForEachData(TFunctionRef<void(FName TypeName, const FStructOnScope& Data)> Visitor) const;
 
 private:
 	TMap<FName, FChaosVDCustomUserDataHandle> CustomDataHandlesByType;

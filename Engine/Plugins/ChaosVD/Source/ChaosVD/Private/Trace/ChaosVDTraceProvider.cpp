@@ -38,9 +38,62 @@
 
 FName FChaosVDTraceProvider::ProviderName("ChaosVDProvider");
 
+namespace Chaos::VisualDebugger::Private
+{
+	FCriticalSection LoadOptionsBySessionLock;
+	TMap<FString, FChaosVDTraceLoadOptions> LoadOptionsBySession;
+}
+
+void FChaosVDTraceProvider::SetLoadOptionsForSession(const FString& SessionName, const FChaosVDTraceLoadOptions& Options)
+{
+	using namespace Chaos::VisualDebugger::Private;
+	FScopeLock Lock(&LoadOptionsBySessionLock);
+	LoadOptionsBySession.Add(SessionName, Options);
+}
+
+void FChaosVDTraceProvider::ClearLoadOptionsForSession(const FString& SessionName)
+{
+	using namespace Chaos::VisualDebugger::Private;
+	FScopeLock Lock(&LoadOptionsBySessionLock);
+	LoadOptionsBySession.Remove(SessionName);
+}
+
+FChaosVDTraceLoadOptions FChaosVDTraceProvider::GetLoadOptionsForSession(const FString& SessionName)
+{
+	using namespace Chaos::VisualDebugger::Private;
+	FScopeLock Lock(&LoadOptionsBySessionLock);
+	const FChaosVDTraceLoadOptions* Options = LoadOptionsBySession.Find(SessionName);
+	return Options ? *Options : FChaosVDTraceLoadOptions();
+}
+
+FChaosVDTraceLoadReport FChaosVDTraceProvider::GetLoadReport() const
+{
+	FChaosVDTraceLoadReport Report;
+	Report.TypesSkippedInSafeMode = TypesSkippedInSafeMode.Array();
+	Report.MissingDataProcessors = MissingDataProcessors.Array();
+	Report.TypesFailedToSerialize = TypesFailedToSerialize.Array();
+	Report.UnsafeTypesProcessed = UnsafeTypesProcessed.Array();
+	Report.TypesSkippedByProcessor = TypesSkippedByProcessor.Array();
+
+	TMap<FName, FName> NativeTypesToChannel;
+	for (const TPair<FStringView, TSharedPtr<FChaosVDDataProcessorBase>>& DataProcessor : RegisteredDataProcessors)
+	{
+		if (DataProcessor.Value)
+		{
+			DataProcessor.Value->GetPostLoadNativeTypesWithChannels(NativeTypesToChannel);
+		}
+	}
+	for (const TPair<FName, FName>& NativeType : NativeTypesToChannel)
+	{
+		Report.NativeTypesTraced.Add(NativeType.Key.ToString());
+	}
+	return Report;
+}
+
 FChaosVDTraceProvider::FChaosVDTraceProvider(TraceServices::IAnalysisSession& InSession): Session(InSession)
 {
 	using namespace Chaos::VisualDebugger;
+	LoadOptions = GetLoadOptionsForSession(InSession.GetName());
 	NameTable = MakeShared<FChaosVDSerializableNameTable>();
 
 	// Start with a default header data as a fallback
@@ -348,6 +401,7 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 				{
 					if (DataProcessorPtr->ShouldAlwaysSkip())
 					{
+						TypesSkippedByProcessor.Add(UnprocessedData->TypeName);
 						UE_LOGF(LogChaosVDEditor, Log,
 							"[%s] Silently skipping [%ls] — processor opted out via ShouldAlwaysSkip().",
 							__FUNCTION__, *UnprocessedData->TypeName);
@@ -360,7 +414,7 @@ bool FChaosVDTraceProvider::ProcessBinaryData(const int32 DataID)
 					if (!DataProcessorPtr->IsBackwardsCompatible())
 					{
 						const UChaosVDGeneralSettings* GeneralSettings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
-						if (GeneralSettings && GeneralSettings->bSafeLoadingMode)
+						if (GeneralSettings && GeneralSettings->bSafeLoadingMode && !LoadOptions.bAllowUnsafeData)
 						{
 							// Treat deliberately-skipped data as a clean success so the rest of the load continues normally.
 							TypesSkippedInSafeMode.Add(UnprocessedData->TypeName);
@@ -423,12 +477,12 @@ void FChaosVDTraceProvider::RegisterDataProcessor(TSharedPtr<FChaosVDDataProcess
 	RegisteredDataProcessors.Add(InDataProcessor->GetCompatibleTypeName(), InDataProcessor);
 }
 
-void FChaosVDTraceProvider::HandleAnalysisComplete()
+void FChaosVDTraceProvider::ShowLoadWarnings()
 {
 	if (!MissingDataProcessors.IsEmpty())
 	{
 		FString MissingProcessorNameList = GenerateFormattedStringListFromSet(MissingDataProcessors);
-	
+
 		FText MissingDataProcessorsMessage = FText::FormatOrdered(LOCTEXT("MissingDataProcessorMessage", "This recording was made with CVD extensions that are not supported in this version. \n\nAs a result, the following data types could not be read and will be ignored : \n\n {0}"), FText::FromString(MissingProcessorNameList));
 
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([MissingDataProcessorsMessage](float DeltaTime)
@@ -455,6 +509,27 @@ void FChaosVDTraceProvider::HandleAnalysisComplete()
 	ShowSerializeBinOnlyStrippedDialog();
 	ShowUnsafeDataDialog();
 	ShowNativeSerializationDialog();
+}
+
+void FChaosVDTraceProvider::HandleAnalysisComplete()
+{
+	if (LoadOptions.bSuppressInteractiveDialogs)
+	{
+		const FChaosVDTraceLoadReport Report = GetLoadReport();
+		UE_LOGF(LogChaosVDEditor, Log,
+			"Trace analysis complete for session [%ls] without dialogs. Skipped in Safe Loading Mode: [%ls] | Missing processors: [%ls] | Failed to serialize: [%ls] | Unsafe types loaded: [%ls] | Skipped by processor: [%ls] | Native types traced: [%ls]",
+			Session.GetName(),
+			*FString::Join(Report.TypesSkippedInSafeMode, TEXT(", ")),
+			*FString::Join(Report.MissingDataProcessors, TEXT(", ")),
+			*FString::Join(Report.TypesFailedToSerialize, TEXT(", ")),
+			*FString::Join(Report.UnsafeTypesProcessed, TEXT(", ")),
+			*FString::Join(Report.TypesSkippedByProcessor, TEXT(", ")),
+			*FString::Join(Report.NativeTypesTraced, TEXT(", ")));
+	}
+	else
+	{
+		ShowLoadWarnings();
+	}
 
 	UnprocessedDataByID.Reset();
 
