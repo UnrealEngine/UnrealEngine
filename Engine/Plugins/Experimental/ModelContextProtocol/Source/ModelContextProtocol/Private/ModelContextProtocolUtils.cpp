@@ -1405,6 +1405,132 @@ namespace UE::ModelContextProtocol::Private
 		return UTF8TEXT("event: message\r\ndata: ") + Message + UTF8TEXT("\r\n\r\n");
 	}
 
+	// Splits a field value at each delimiter outside a quoted string (RFC 9110 section 5.6.4), dropping empty members.
+	TArray<FStringView> SplitOutsideQuotedStrings(FStringView FieldValue, TCHAR Delimiter)
+	{
+		TArray<FStringView> Members;
+		const auto AddMember = [&Members](FStringView Member)
+		{
+			Member = Member.TrimStartAndEnd();
+			if (!Member.IsEmpty())
+			{
+				Members.Add(Member);
+			}
+		};
+		int32 MemberStart = 0;
+		bool bInQuotedString = false;
+		bool bEscaped = false;
+		for (int32 Index = 0; Index < FieldValue.Len(); ++Index)
+		{
+			const TCHAR Character = FieldValue[Index];
+			if (bEscaped)
+			{
+				bEscaped = false;
+			}
+			else if (bInQuotedString && Character == TEXT('\\'))
+			{
+				bEscaped = true;
+			}
+			else if (Character == TEXT('"'))
+			{
+				bInQuotedString = !bInQuotedString;
+			}
+			else if (!bInQuotedString && Character == Delimiter)
+			{
+				AddMember(FieldValue.Mid(MemberStart, Index - MemberStart));
+				MemberStart = Index + 1;
+			}
+		}
+		AddMember(FieldValue.RightChop(MemberStart));
+		return Members;
+	}
+
+	// Returns a parameter value without its quotes and quoted-pair escapes (RFC 9110 section 5.6.4).
+	FString UnquoteParameterValue(FStringView Value)
+	{
+		if (Value.Len() < 2 || Value[0] != TEXT('"') || Value[Value.Len() - 1] != TEXT('"'))
+		{
+			return FString(Value);
+		}
+		FString Unquoted;
+		for (int32 Index = 1; Index < Value.Len() - 1; ++Index)
+		{
+			if (Value[Index] == TEXT('\\') && Index + 1 < Value.Len() - 1)
+			{
+				++Index;
+			}
+			Unquoted.AppendChar(Value[Index]);
+		}
+		return Unquoted;
+	}
+
+	bool AcceptsEventStream(const FHttpServerRequest& Request)
+	{
+		// Only an explicit text/event-stream counts: MCP clients list it, and `*/*` clients may not parse a stream.
+		// The stream is sent as `text/event-stream;charset=utf-8`, so the most specific range that matches it decides (RFC 9110 section 12.5.1).
+		int32 MatchedParameterCount = INDEX_NONE;
+		bool bAccepted = false;
+		if (const TArray<FString>* AcceptHeaders = Request.Headers.Find(TEXT("Accept")))
+		{
+			for (const FString& AcceptHeader : *AcceptHeaders)
+			{
+				for (const FStringView MediaRange : SplitOutsideQuotedStrings(AcceptHeader, TEXT(',')))
+				{
+					const TArray<FStringView> Parts = SplitOutsideQuotedStrings(MediaRange, TEXT(';'));
+					if (Parts.IsEmpty() || !Parts[0].Equals(ContentTypeEventStream, ESearchCase::IgnoreCase))
+					{
+						continue;
+					}
+					bool bMatches = true;
+					int32 ParameterCount = 0;
+					double Weight = 1.0;
+					for (int32 PartIndex = 1; PartIndex < Parts.Num(); ++PartIndex)
+					{
+						int32 EqualsIndex = INDEX_NONE;
+						const bool bHasValue = Parts[PartIndex].FindChar(TEXT('='), EqualsIndex);
+						const FStringView Name = bHasValue ? Parts[PartIndex].Left(EqualsIndex).TrimEnd() : Parts[PartIndex];
+						const FStringView Value = bHasValue ? Parts[PartIndex].RightChop(EqualsIndex + 1).TrimStart() : FStringView();
+						// RFC 9110 section 12.4.2: the weight ends the media range's parameters, and a zero weight means "not acceptable".
+						if (Name.Equals(TEXT("q"), ESearchCase::IgnoreCase))
+						{
+							Weight = FCString::Atod(*FString(Value));
+							break;
+						}
+						++ParameterCount;
+						bMatches &= Name.Equals(TEXT("charset"), ESearchCase::IgnoreCase) && UnquoteParameterValue(Value).Equals(TEXT("utf-8"), ESearchCase::IgnoreCase);
+					}
+					if (bMatches && ParameterCount > MatchedParameterCount)
+					{
+						MatchedParameterCount = ParameterCount;
+						bAccepted = Weight > 0.0;
+					}
+				}
+			}
+		}
+		return bAccepted;
+	}
+
+	FHttpResultCallback CreateEventStreamWriter(const TSharedRef<TQueue<TArray<uint8>, EQueueMode::Spsc>>& StreamingBodyQueue, const TSharedRef<TAtomic<bool>>& StreamingBodyComplete)
+	{
+		// The response-owned queue keeps later events on the existing streaming writer.
+		return [StreamingBodyQueue, StreamingBodyComplete](TUniquePtr<FHttpServerResponse>&& Response)
+		{
+			if (!Response.IsValid() || StreamingBodyComplete->Load(EMemoryOrder::Relaxed))
+			{
+				return;
+			}
+			if (!Response->Body.IsEmpty())
+			{
+				StreamingBodyQueue->Enqueue(MoveTemp(Response->Body));
+			}
+			// The frame builders mark the last write of a stream by leaving `HasAdditionalWrites` clear.
+			if (!EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::HasAdditionalWrites))
+			{
+				StreamingBodyComplete->Store(true);
+			}
+		};
+	}
+
 	TUniquePtr<FHttpServerResponse> CreateJsonRpcNoContentResponse()
 	{
 		// notifications/cancelled must complete the awaiting POST even though the spec forbids a response for the cancelled id.
@@ -1440,7 +1566,7 @@ namespace UE::ModelContextProtocol::Private
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
 
 		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(FormatSSEMessage(ResponseStr), UE::ModelContextProtocol::ContentTypeEventStream);
-		// SkipHeaderWrite without HasAdditionalWrites makes the engine emit the chunked terminator after this frame, delineating end-of-message.
+		// Leaving HasAdditionalWrites clear marks this frame as the stream's last, so the event-stream writer completes the body queue.
 		EnumAddFlags(Response->Flags, EHttpServerResponseFlags::MultipleWriteStream | EHttpServerResponseFlags::SkipHeaderWrite);
 		return Response;
 	}

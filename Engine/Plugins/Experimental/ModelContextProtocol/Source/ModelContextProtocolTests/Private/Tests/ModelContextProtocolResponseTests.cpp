@@ -1433,7 +1433,7 @@ void FModelContextProtocolResponseTests::Define()
 							{
 								Session = FServerAccessor::AddInitializedSession(Server, TEXT("optional-content-session"), Version);
 							}
-							const bool bStreaming = Session.IsValid() && bWithProgress;
+							const bool bStreaming = bWithProgress;
 							TArray<TUniquePtr<FHttpServerResponse>> Responses;
 							const int32 UnfinishedBefore = FServerAccessor::GetUnfinishedToolInvocationCount();
 							TestTrue("The optional-field producer call is handled", FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueString>(TEXT("optional-content")), Tool->Name, FHttpServerRequest(), nullptr, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }, bWithProgress));
@@ -1442,17 +1442,18 @@ void FModelContextProtocolResponseTests::Define()
 							FString CurrentJson;
 							TestTrue("The producer result still serializes", FJsonSerializer::Serialize(Input.ToSharedRef(), TJsonWriterFactory<>::Create(&CurrentJson)));
 							TestEqual("The producer result remains unchanged", CurrentJson, OriginalJson);
-							if (!TestEqual("The optional-field call uses the selected response path", Responses.Num(), bStreaming ? 2 : 1)) { return; }
-							if (!Responses.Last().IsValid()) { AddError(TEXT("The optional-field response is null")); return; }
-							const FHttpServerResponse& Response = *Responses.Last();
-							TestFalse("The optional-field completion requests no further writes", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-							TestEqual("The optional-field completion retains its stream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream), bStreaming);
-							TestEqual("The optional-field completion retains its header flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite), bStreaming);
+							if (!TestEqual("The optional-field call writes one response", Responses.Num(), 1)) { return; }
+							if (!Responses[0].IsValid()) { AddError(TEXT("The optional-field response is null")); return; }
+							const FHttpServerResponse& Response = *Responses[0];
+							TestEqual("The optional-field call uses the selected response path", Response.StreamingBodyQueue.IsValid(), bStreaming);
 							TestEqual("Optional-field validity sets the HTTP status", Response.Code, bValid || bStreaming ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::ServerError);
-							if (!TestFalse("The optional-field completion has a body", Response.Body.IsEmpty())) { return; }
-							FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Response.StreamingBodyQueue);
+							FString Body = bStreaming ? (Events.IsEmpty() ? FString() : Events.Last()) : FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							if (!TestFalse("The optional-field completion has a body", Body.IsEmpty())) { return; }
 							if (bStreaming)
 							{
+								TestEqual("The optional-field stream holds the opening comment and the result", Events.Num(), 2);
+								TestTrue("The optional-field completion closes the stream", Response.StreamingBodyComplete.IsValid() && Response.StreamingBodyComplete->Load());
 								if (!TestTrue("The optional-field completion is an SSE event", Body.RemoveFromStart(TEXT("event: message\r\ndata: "), ESearchCase::CaseSensitive))) { return; }
 								if (!TestTrue("The optional-field event has its delimiter", Body.RemoveFromEnd(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive))) { return; }
 							}
@@ -1740,7 +1741,7 @@ void FModelContextProtocolResponseTests::Define()
 							{
 								Session = FServerAccessor::AddInitializedSession(Server, TEXT("content-boundary-session"), Version);
 							}
-							const bool bStreaming = Session.IsValid() && bWithProgress;
+							const bool bStreaming = bWithProgress;
 							TArray<TUniquePtr<FHttpServerResponse>> Responses;
 							const int32 UnfinishedBefore = FServerAccessor::GetUnfinishedToolInvocationCount();
 							TestTrue("The content producer call is handled", FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueString>(TEXT("content-boundary")), Tool->Name, FHttpServerRequest(), nullptr, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }, bWithProgress));
@@ -1749,20 +1750,19 @@ void FModelContextProtocolResponseTests::Define()
 							FString CurrentJson;
 							TestTrue("The producer result still serializes", FJsonSerializer::Serialize(Input.ToSharedRef(), TJsonWriterFactory<>::Create(&CurrentJson)));
 							TestEqual("The producer result remains unchanged", CurrentJson, OriginalJson);
-							if (!TestEqual("The content call uses the selected response path", Responses.Num(), bStreaming ? 2 : 1)) { return; }
-							if (!Responses.Last().IsValid()) { AddError(TEXT("The content completion response is null")); return; }
-							const FHttpServerResponse& Response = *Responses.Last();
-							TestFalse("The content completion requests no further writes", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-							TestEqual("The content completion retains its stream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream), bStreaming);
-							TestEqual("The content completion retains its header flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite), bStreaming);
+							if (!TestEqual("The content call writes one response", Responses.Num(), 1)) { return; }
+							if (!Responses[0].IsValid()) { AddError(TEXT("The content completion response is null")); return; }
+							const FHttpServerResponse& Response = *Responses[0];
+							TestEqual("The content call uses the selected response path", Response.StreamingBodyQueue.IsValid(), bStreaming);
 							TestEqual("Content validity sets the HTTP status", Response.Code, bValid || bStreaming ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::ServerError);
-							if (!TestFalse("The content completion has a body", Response.Body.IsEmpty())) { return; }
-							FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Response.StreamingBodyQueue);
+							FString Body = bStreaming ? (Events.IsEmpty() ? FString() : Events.Last()) : FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							if (!TestFalse("The content completion has a body", Body.IsEmpty())) { return; }
 							if (bStreaming)
 							{
-								if (!Responses[0].IsValid()) { AddError(TEXT("The content stream opening is null")); return; }
-								TestTrue("The content stream opens with an empty body", Responses[0]->Body.IsEmpty());
-								TestTrue("The content stream opens for further writes", EnumHasAnyFlags(Responses[0]->Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+								TestTrue("The content stream opens with an empty body", Response.Body.IsEmpty());
+								TestEqual("The content stream holds the opening comment and the result", Events.Num(), 2);
+								TestTrue("The content completion closes the stream", Response.StreamingBodyComplete.IsValid() && Response.StreamingBodyComplete->Load());
 								if (!TestTrue("The content completion is an SSE event", Body.RemoveFromStart(TEXT("event: message\r\ndata: "), ESearchCase::CaseSensitive))) { return; }
 								if (!TestTrue("The content event has its delimiter", Body.RemoveFromEnd(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive))) { return; }
 							}
@@ -1852,7 +1852,7 @@ void FModelContextProtocolResponseTests::Define()
 							{
 								Session = FServerAccessor::AddInitializedSession(Server, TEXT("text-content-session"), Version);
 							}
-							const bool bStreaming = Session.IsValid() && bWithProgress;
+							const bool bStreaming = bWithProgress;
 							TArray<TUniquePtr<FHttpServerResponse>> Responses;
 							const int32 UnfinishedBefore = FServerAccessor::GetUnfinishedToolInvocationCount();
 							TestTrue("The text producer call is handled", FServerAccessor::RunToolCall(Server, Session, MakeShared<FJsonValueString>(TEXT("text-content")), Tool->Name, FHttpServerRequest(), nullptr, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }, bWithProgress));
@@ -1861,20 +1861,19 @@ void FModelContextProtocolResponseTests::Define()
 							FString CurrentJson;
 							TestTrue("The producer result still serializes", FJsonSerializer::Serialize(Input, TJsonWriterFactory<>::Create(&CurrentJson)));
 							TestEqual("The producer result remains unchanged", CurrentJson, OriginalJson);
-							if (!TestEqual("The text call uses the selected response path", Responses.Num(), bStreaming ? 2 : 1)) { return; }
-							if (!Responses.Last().IsValid()) { AddError(TEXT("The text completion response is null")); return; }
-							const FHttpServerResponse& Response = *Responses.Last();
-							TestFalse("The text completion requests no further writes", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-							TestEqual("The text completion retains its stream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream), bStreaming);
-							TestEqual("The text completion retains its header flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite), bStreaming);
+							if (!TestEqual("The text call writes one response", Responses.Num(), 1)) { return; }
+							if (!Responses[0].IsValid()) { AddError(TEXT("The text completion response is null")); return; }
+							const FHttpServerResponse& Response = *Responses[0];
+							TestEqual("The text call uses the selected response path", Response.StreamingBodyQueue.IsValid(), bStreaming);
 							TestEqual("Text validity sets the HTTP status", Response.Code, Case.bValid || bStreaming ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::ServerError);
-							if (!TestFalse("The text completion has a body", Response.Body.IsEmpty())) { return; }
-							FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Response.StreamingBodyQueue);
+							FString Body = bStreaming ? (Events.IsEmpty() ? FString() : Events.Last()) : FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							if (!TestFalse("The text completion has a body", Body.IsEmpty())) { return; }
 							if (bStreaming)
 							{
-								if (!Responses[0].IsValid()) { AddError(TEXT("The text stream opening is null")); return; }
-								TestTrue("The text stream opens with an empty body", Responses[0]->Body.IsEmpty());
-								TestTrue("The text stream opens for further writes", EnumHasAnyFlags(Responses[0]->Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+								TestTrue("The text stream opens with an empty body", Response.Body.IsEmpty());
+								TestEqual("The text stream holds the opening comment and the result", Events.Num(), 2);
+								TestTrue("The text completion closes the stream", Response.StreamingBodyComplete.IsValid() && Response.StreamingBodyComplete->Load());
 								if (!TestTrue("The text completion is an SSE event", Body.RemoveFromStart(TEXT("event: message\r\ndata: "), ESearchCase::CaseSensitive))) { return; }
 								if (!TestTrue("The text event has its delimiter", Body.RemoveFromEnd(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive))) { return; }
 							}
@@ -1949,7 +1948,7 @@ void FModelContextProtocolResponseTests::Define()
 							{
 								Session = FServerAccessor::AddInitializedSession(Server, TEXT("debug-serialization-session"), Version);
 							}
-							const bool bStreaming = Session.IsValid() && bWithProgress;
+							const bool bStreaming = bWithProgress;
 							TArray<TUniquePtr<FHttpServerResponse>> Responses;
 							FStringOutputDevice LogOutput;
 							const int32 UnfinishedBefore = FServerAccessor::GetUnfinishedToolInvocationCount();
@@ -1971,20 +1970,19 @@ void FModelContextProtocolResponseTests::Define()
 							if (!TestNotNull("The producer keeps its metadata entry", RetainedMetadata)) { return; }
 							TestEqual("The producer metadata pointer remains unchanged", RetainedMetadata->IsValid(), bValid);
 							TestEqual("The producer content remains unchanged", Content->GetStringField(TEXT("text")), FString(TEXT("sensitive-result-U0VDUkVU")));
-							if (!TestEqual("The call uses the selected response path", Responses.Num(), bStreaming ? 2 : 1)) { return; }
-							if (!TestNotNull("The final response exists", Responses.Last().Get())) { return; }
-							const FHttpServerResponse& Response = *Responses.Last();
-							TestEqual("The final write requests no further writes", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites), false);
-							TestEqual("The final write uses the selected stream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream), bStreaming);
-							TestEqual("The final write uses the selected header flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite), bStreaming);
+							if (!TestEqual("The call writes one response", Responses.Num(), 1)) { return; }
+							if (!TestNotNull("The response exists", Responses[0].Get())) { return; }
+							const FHttpServerResponse& Response = *Responses[0];
+							TestEqual("The call uses the selected response path", Response.StreamingBodyQueue.IsValid(), bStreaming);
 							TestEqual("The response has the expected HTTP status", Response.Code, bValid || bStreaming ? EHttpServerResponseCodes::Ok : EHttpServerResponseCodes::ServerError);
-							if (!TestFalse("The final response has a body", Response.Body.IsEmpty())) { return; }
-							FString Body(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							const TArray<FString> Events = FServerAccessor::DrainStreamingBody(Response.StreamingBodyQueue);
+							FString Body = bStreaming ? (Events.IsEmpty() ? FString() : Events.Last()) : FString(FUTF8ToTCHAR(reinterpret_cast<const ANSICHAR*>(Response.Body.GetData()), Response.Body.Num()));
+							if (!TestFalse("The final response has a body", Body.IsEmpty())) { return; }
 							if (bStreaming)
 							{
-								if (!TestNotNull("The opening response exists", Responses[0].Get())) { return; }
-								TestTrue("The opening write has an empty body", Responses[0]->Body.IsEmpty());
-								TestTrue("The opening write requests further writes", EnumHasAnyFlags(Responses[0]->Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+								TestTrue("The opening write has an empty body", Response.Body.IsEmpty());
+								TestEqual("The stream holds the opening comment and the result", Events.Num(), 2);
+								TestTrue("The result closes the stream", Response.StreamingBodyComplete.IsValid() && Response.StreamingBodyComplete->Load());
 								if (!TestTrue("The final body is an SSE event", Body.RemoveFromStart(TEXT("event: message\r\ndata: "), ESearchCase::CaseSensitive))) { return; }
 								if (!TestTrue("The final event has its delimiter", Body.RemoveFromEnd(TEXT("\r\n\r\n"), ESearchCase::CaseSensitive))) { return; }
 							}

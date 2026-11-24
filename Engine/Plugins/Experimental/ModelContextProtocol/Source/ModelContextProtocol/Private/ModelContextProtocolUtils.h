@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ModelContextProtocolVersion.h"
+#include "HttpResultCallback.h"
 #include "HttpServerResponse.h"
 
 #include "Containers/Array.h"
@@ -116,6 +117,8 @@ namespace UE::ModelContextProtocol
 		bool DoParameterHeadersMatch(const FHttpServerRequest& Request, const TSharedPtr<FJsonObject>& InputSchema, const TSharedPtr<FJsonObject>& Arguments);
 		bool GetSessionIdFromRequestHeaders(const FHttpServerRequest& Request, FString& OutSessionId);
 		FUtf8String FormatSSEMessage(const FUtf8String& Message);
+		bool AcceptsEventStream(const FHttpServerRequest& Request);
+		FHttpResultCallback CreateEventStreamWriter(const TSharedRef<TQueue<TArray<uint8>, EQueueMode::Spsc>>& StreamingBodyQueue, const TSharedRef<TAtomic<bool>>& StreamingBodyComplete);
 		TUniquePtr<FHttpServerResponse> CreateJsonRpcNoContentResponse();
 		TUniquePtr<FHttpServerResponse> CreateEmptySSETerminator();
 		TUniquePtr<FHttpServerResponse> CreateJsonRpcErrorSSEFrame(const TSharedPtr<FJsonValue>& RequestId, int32 ErrorCode, const FString& ErrorMessage);
