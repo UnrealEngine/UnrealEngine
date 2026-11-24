@@ -8,11 +8,16 @@
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/InputSettings.h"
+#include "GameFramework/PlayerInput.h"
 #include "HAL/FileManager.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ConfigContext.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Templates/SubclassOf.h"
 #include "Settings/DisplayClusterConfiguratorOutputMappingSettings.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectIterator.h"
@@ -191,6 +196,169 @@ namespace UE::DisplayCluster::Script::SettingsTests
 		}
 		return Floors;
 	}
+
+	const TCHAR* const NDisplaySettingsClassPath = TEXT("/Script/DisplayClusterEditor.DisplayClusterEditorSettings");
+
+	void SetBoolLikeEditor(UObject* Object, FBoolProperty* Property, bool bValue)
+	{
+		if (Property == nullptr)
+		{
+			return;
+		}
+
+		const bool bNewValue = bValue;
+		SetPropertyLikeEditor(Object, Property, &bNewValue);
+	}
+
+	/** A bool as the file on disk has it; false when the key is missing, as a reload would read it. */
+	bool ReadBoolFromFile(const FString& IniFile, const FString& Section, const TCHAR* Key)
+	{
+		FConfigFile File;
+		File.Read(IniFile);
+		bool bValue = false;
+		File.GetBool(*Section, Key, bValue);
+		return bValue;
+	}
+
+	FString ReadStringFromFile(const FString& IniFile, const TCHAR* Section, const TCHAR* Key)
+	{
+		FConfigFile File;
+		File.Read(IniFile);
+		FString Value;
+		File.GetString(Section, Key, Value);
+		return Value;
+	}
+
+	bool HasKeyInFile(const FString& IniFile, const TCHAR* Section, const TCHAR* Key)
+	{
+		FConfigFile File;
+		File.Read(IniFile);
+		FString Value;
+		return File.GetString(Section, Key, Value);
+	}
+
+	/**
+	 * The project's DefaultEngine, DefaultGame and DefaultInput.ini, and the session settings the nDisplay settings handler
+	 * changes in them, so a test can put both back.
+	 */
+	class FProjectConfigBackup
+	{
+	public:
+		/** Returns false, capturing nothing, when one of the files is read-only. */
+		bool Capture()
+		{
+			const TCHAR* const FileNames[] = { TEXT("DefaultEngine.ini"), TEXT("DefaultGame.ini"), TEXT("DefaultInput.ini") };
+			for (const TCHAR* FileName : FileNames)
+			{
+				FFileBackup& Backup = Files.AddDefaulted_GetRef();
+				Backup.Path = FPaths::Combine(FPaths::ProjectConfigDir(), FileName);
+				Backup.bExists = IFileManager::Get().FileExists(*Backup.Path);
+				if (Backup.bExists && IFileManager::Get().IsReadOnly(*Backup.Path))
+				{
+					ReadOnlyFile = Backup.Path;
+					Files.Reset();
+					return false;
+				}
+
+				if (Backup.bExists)
+				{
+					FFileHelper::LoadFileToArray(Backup.Bytes, *Backup.Path);
+				}
+			}
+
+			BorderlessWindowProperty = FindBorderlessWindowProperty();
+			if (BorderlessWindowProperty != nullptr)
+			{
+				bBorderlessWindow = BorderlessWindowProperty->GetPropertyValue_InContainer(BorderlessWindowProperty->GetOwnerClass()->GetDefaultObject());
+			}
+
+			PlayerInputClass = UInputSettings::GetDefaultPlayerInputClass();
+			return true;
+		}
+
+		const FString& GetReadOnlyFile() const
+		{
+			return ReadOnlyFile;
+		}
+
+		/** Writes the files back as they were, restores the session settings, and reloads GConfig from the files. */
+		void Restore() const
+		{
+			for (const FFileBackup& Backup : Files)
+			{
+				if (Backup.bExists)
+				{
+					FFileHelper::SaveArrayToFile(Backup.Bytes, *Backup.Path);
+				}
+				else
+				{
+					IFileManager::Get().Delete(*Backup.Path, false, true, true);
+				}
+			}
+
+			if (BorderlessWindowProperty != nullptr)
+			{
+				UObject* GeneralProjectSettings = BorderlessWindowProperty->GetOwnerClass()->GetDefaultObject();
+				BorderlessWindowProperty->SetPropertyValue_InContainer(GeneralProjectSettings, bBorderlessWindow);
+				GeneralProjectSettings->SaveConfig();
+			}
+
+			if (UInputSettings* InputSettings = GetMutableDefault<UInputSettings>())
+			{
+				InputSettings->SetDefaultPlayerInputClass(PlayerInputClass);
+				InputSettings->SaveConfig();
+			}
+
+			GConfig->LoadFile(FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultEngine.ini")));
+
+			FConfigContext Context = FConfigContext::ForceReloadIntoGConfig();
+			Context.bWriteDestIni = false;
+			Context.Load(TEXT("Engine"));
+			Context.Load(TEXT("Game"));
+			Context.Load(TEXT("Input"));
+		}
+
+		/** Whether every file on disk has the captured bytes (or is still missing). */
+		bool MatchesDisk() const
+		{
+			for (const FFileBackup& Backup : Files)
+			{
+				if (IFileManager::Get().FileExists(*Backup.Path) != Backup.bExists)
+				{
+					return false;
+				}
+
+				TArray<uint8> Bytes;
+				if (Backup.bExists && (!FFileHelper::LoadFileToArray(Bytes, *Backup.Path) || Bytes != Backup.Bytes))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+	private:
+		struct FFileBackup
+		{
+			FString Path;
+			bool bExists = false;
+			TArray<uint8> Bytes;
+		};
+
+		/** UGeneralProjectSettings::bUseBorderlessWindow, found by name: its module doesn't export the class. */
+		static FBoolProperty* FindBorderlessWindowProperty()
+		{
+			UClass* GeneralProjectSettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/EngineSettings.GeneralProjectSettings"));
+			return GeneralProjectSettingsClass ? CastField<FBoolProperty>(GeneralProjectSettingsClass->FindPropertyByName(TEXT("bUseBorderlessWindow"))) : nullptr;
+		}
+
+		TArray<FFileBackup> Files;
+		FString ReadOnlyFile;
+		FBoolProperty* BorderlessWindowProperty = nullptr;
+		bool bBorderlessWindow = false;
+		TSubclassOf<UPlayerInput> PlayerInputClass;
+	};
 }
 
 BEGIN_DEFINE_SPEC(FSettingsScriptSpec, "DisplayCluster.Script.Settings", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -513,6 +681,59 @@ void FSettingsScriptSpec::Define()
 			{
 				AddWarning(TEXT("No settings class had a read-only project ini; the failed-save check didn't run"));
 			}
+		});
+		It("saves the nDisplay integration and replication flags with the classes they set, and keeps them through later edits", [this]()
+		{
+			using namespace UE::DisplayCluster::Script::SettingsTests;
+
+			UClass* Class = FindObject<UClass>(nullptr, NDisplaySettingsClassPath);
+			UObject* Settings = Class ? Class->GetDefaultObject() : nullptr;
+			FBoolProperty* EnabledProperty = Class ? CastField<FBoolProperty>(Class->FindPropertyByName(TEXT("bEnabled"))) : nullptr;
+			FBoolProperty* ReplicationProperty = Class ? CastField<FBoolProperty>(Class->FindPropertyByName(TEXT("bClusterReplicationEnabled"))) : nullptr;
+			if (Settings == nullptr || EnabledProperty == nullptr || ReplicationProperty == nullptr)
+			{
+				AddError(TEXT("The nDisplay editor settings class or its bEnabled / bClusterReplicationEnabled properties weren't found"));
+				return;
+			}
+
+			// The settings handler rewrites the project's DefaultEngine, DefaultGame and DefaultInput.ini. The test runs only
+			// where they are writable (checked out), and puts them back byte for byte.
+			FProjectConfigBackup Backup;
+			if (!Backup.Capture())
+			{
+				AddWarning(FString::Printf(TEXT("%s is read-only (check the project's Default*.ini files out to test); skipped"), *Backup.GetReadOnlyFile()));
+				return;
+			}
+
+			const bool bOriginalEnabled = EnabledProperty->GetPropertyValue_InContainer(Settings);
+			const bool bOriginalReplication = ReplicationProperty->GetPropertyValue_InContainer(Settings);
+
+			const FString DefaultEnginePath = FPaths::Combine(FPaths::ProjectConfigDir(), TEXT("DefaultEngine.ini"));
+			const FString Section = Class->GetPathName();
+
+			SetBoolLikeEditor(Settings, ReplicationProperty, !bOriginalReplication);
+			TestEqual(TEXT("bClusterReplicationEnabled is saved"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bClusterReplicationEnabled")), !bOriginalReplication);
+			TestEqual(TEXT("The DisplayCluster net connection is set exactly when replication is enabled"),
+				HasKeyInFile(DefaultEnginePath, TEXT("/Script/DisplayClusterReplication.DisplayClusterNetDriver"), TEXT("NetConnectionClassName")), !bOriginalReplication);
+
+			SetBoolLikeEditor(Settings, EnabledProperty, !bOriginalEnabled);
+			TestEqual(TEXT("bEnabled is saved"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bEnabled")), !bOriginalEnabled);
+			TestEqual(TEXT("The game engine class matches bEnabled"), ReadStringFromFile(DefaultEnginePath, TEXT("/Script/Engine.Engine"), TEXT("GameEngine")),
+				FString(!bOriginalEnabled ? TEXT("/Script/DisplayCluster.DisplayClusterGameEngine") : TEXT("/Script/Engine.GameEngine")));
+			TestEqual(TEXT("bClusterReplicationEnabled is still saved after the bEnabled edit"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bClusterReplicationEnabled")), !bOriginalReplication);
+
+			// The Project Settings window saves the section again after each edit (FSettingsSection::Save)
+			Settings->TryUpdateDefaultConfigFile();
+
+			SetBoolLikeEditor(Settings, ReplicationProperty, bOriginalReplication);
+			TestEqual(TEXT("bClusterReplicationEnabled is saved after it changes back"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bClusterReplicationEnabled")), bOriginalReplication);
+			TestEqual(TEXT("bEnabled is still saved after the replication edit"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bEnabled")), !bOriginalEnabled);
+
+			SetBoolLikeEditor(Settings, EnabledProperty, bOriginalEnabled);
+			TestEqual(TEXT("bEnabled is saved after it changes back"), ReadBoolFromFile(DefaultEnginePath, Section, TEXT("bEnabled")), bOriginalEnabled);
+
+			Backup.Restore();
+			TestTrue(TEXT("The project's Default*.ini files are back as they were"), Backup.MatchesDisk());
 		});
 	});
 
