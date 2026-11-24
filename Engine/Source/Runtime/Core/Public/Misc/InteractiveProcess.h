@@ -54,8 +54,9 @@ struct FInteractiveProcessSettings
 	int32 MaxQueuedOutputBytes = 16 * 1024 * 1024;
 
 	/**
-	 * Receives stderr lines on the reader thread, truncated at 4 KiB. Calls can continue after
-	 * Cancel(). The callback must not destroy FInteractiveProcess, whose destructor joins the reader.
+	 * Receives stderr lines on the reader thread, truncated at 4 KiB. On Windows a line that is
+	 * not UTF-8 is decoded with the OEM code page. Calls can continue after Cancel(). The callback
+	 * must not destroy FInteractiveProcess, whose destructor joins the reader.
 	 * When unset, stderr shares the stdout pipe.
 	 */
 	TFunction<void(const FString& Line)> OnErrorLine;

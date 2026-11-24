@@ -27,6 +27,18 @@ namespace UE::AIAssistant
 		const FString NoMcpServers(TEXT("[]"));
 		// Batch output on the game-thread ticker to reduce calls across the browser bridge.
 		const float FlushIntervalInSeconds = 0.016f;
+
+		// Return the agent's last standard error lines for an "exited" event, or unset when the
+		// agent wrote none.
+		TOptional<FString> FindStandardErrorTail(const IAgentProcess& Process)
+		{
+			FString StandardErrorTail = Process.GetStandardErrorTail();
+			if (StandardErrorTail.IsEmpty())
+			{
+				return {};
+			}
+			return StandardErrorTail;
+		}
 	}
 
 	const int32 FAgentProcessHost::MaxOutputBytesPerFlush = 256 * 1024;
@@ -180,6 +192,11 @@ namespace UE::AIAssistant
 			Event.Kind = ExitedKind;
 			Event.ChannelId = Channel.Id;
 			Event.Code = Channel.ExitCode.Get(SwitchedAwayExitCode);
+			if (Channel.ExitCode.IsSet())
+			{
+				// The host closed every other agent, so their standard error does not explain the exit.
+				Event.Stderr = FindStandardErrorTail(*Channel.Process);
+			}
 			PushEvent(Event);
 		}
 		ChannelsById.Empty();
@@ -386,6 +403,9 @@ namespace UE::AIAssistant
 		Event.Kind = ExitedKind;
 		Event.ChannelId = ChannelId;
 		Event.Code = ExitCode.GetValue();
+		// An agent that the process canceled for unread input reports its lines too, because the
+		// host cannot tell that exit from the agent's own.
+		Event.Stderr = FindStandardErrorTail(Process);
 		PushEvent(Event);
 		return true;
 	}
