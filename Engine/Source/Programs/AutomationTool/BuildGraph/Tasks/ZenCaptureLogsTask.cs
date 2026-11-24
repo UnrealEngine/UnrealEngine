@@ -129,7 +129,10 @@ namespace AutomationTool.Tasks
 			}
 
 			// A fresh UAT clears its log folder, so the cleanup run gets its own. uebp_UATMutexNoWait lets it run while a local BuildGraph's UAT still holds the single-instance mutex.
-			string command = $"{quotedRunner} -NoCompile ZenCaptureLogs -Spec={quotedSpecFile}";
+			// Horde puts lore on PATH for the step only and the capture needs no revision control, so in Lore mode the
+			// cleanup run starts without it; -NoP4 too, or IsBuildMachine could turn Perforce on.
+			string sourceControlArgs = CommandUtils.LoreEnabled ? " -NoLore -NoP4" : string.Empty;
+			string command = $"{quotedRunner} -NoCompile{sourceControlArgs} ZenCaptureLogs -Spec={quotedSpecFile}";
 			string failureMessage = $"ZenCaptureLogs cleanup exited with an error, see the lines above. {LogFileName} was not captured.";
 			if (windows)
 			{
