@@ -1569,6 +1569,9 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 			IRRayTracingPipelineConfigurationSetRayGenerationCompilationMode(PipelineConfig, IRRayGenerationCompilationVisibleFunction);
 			IRRayTracingPipelineConfigurationSetIntersectionFunctionCompilationMode(PipelineConfig, IRIntersectionFunctionCompilationVisibleFunction);
 			IRRayTracingPipelineConfigurationSetMaxAttributeSizeInBytes(PipelineConfig, RAY_TRACING_MAX_ALLOWED_ATTRIBUTE_SIZE);
+			// Function-group annotations on a ray generation shader crash MTLCompilerService once the function is
+			// built with MTLFunctionOptionCompileToBinary; Apple's workaround is to omit them for that stage.
+			IRRayTracingPipelineConfigurationEnableIntersectionFunctionGroups(PipelineConfig, Input.Target.Frequency != SF_RayGen);
 			
 			IRCompilerSetRayTracingPipelineConfiguration(CompilerInstance, PipelineConfig);
 			
