@@ -102,7 +102,14 @@ void MainCS(
 		else
 		{
 			float Error = ComputeErrorInPixels(ClusterIndex, LocalToTranslatedWorld);
-			float ParentError = (Cluster.ParentIndex == ~0u) ? POSITIVE_INFINITY : ComputeErrorInPixels(Cluster.ParentIndex, LocalToTranslatedWorld);
+
+			const bool bHasParent = Cluster.ParentIndex != ~0u;
+			const uint SafeParentIndex = bHasParent ? Cluster.ParentIndex : ClusterIndex;
+			float ParentError = POSITIVE_INFINITY;
+			if (bHasParent)
+			{
+				ParentError = ComputeErrorInPixels(SafeParentIndex, LocalToTranslatedWorld);
+			}
 			bVisible = (ErrorThreshold >= Error) && (ErrorThreshold < ParentError);
 		}
 	}
