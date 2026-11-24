@@ -797,6 +797,25 @@ private:
 			BoundsFits.Reset(SequenceIndex, bOppositeMirror, Generation);
 		}
 
+		// Grows every per-slot table to at least NumSlots. LODs must be sized first.
+		void GrowSlots(int32 NumSlots)
+		{
+			if (Sequences.Num() >= NumSlots)
+			{
+				return;
+			}
+
+			Sequences.SetNumZeroed(NumSlots);
+			SequenceMirrored.SetNum(NumSlots, false);
+			SequenceBounds.SetNumZeroed(NumSlots);
+			if (bPoseMirroringEnabled)
+			{
+				OppositeMirrorSequenceBounds.SetNumZeroed(NumSlots);
+			}
+
+			SequenceToMappingTable.SetNumZeroed(NumSlots * LODs.Num());
+		}
+
 		FAnimSequenceTransformProviderRenderData* GetRenderData() const
 		{
 			return RenderData;

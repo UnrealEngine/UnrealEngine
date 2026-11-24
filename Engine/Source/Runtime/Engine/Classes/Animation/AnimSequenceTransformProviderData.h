@@ -1328,17 +1328,15 @@ public:
 	// Repeated renders of the same frame keep its times, but a patch between them still starts a new patch window.
 	void BeginEvaluation(double Time, uint64 FrameNumber)
 	{
-		if (FrameNumber != EvaluationFrameNumber)
+		const FEvaluationStep Step = GetEvaluationStep(FrameNumber);
+		PreviousEvaluationTime = Step.PreviousTime;
+		EvaluationWindow = Step.Window;
+
+		if (Step.bNewFrame)
 		{
-			PreviousEvaluationTime = EvaluationTime;
 			EvaluationTime = Time;
 			EvaluationFrameNumber = FrameNumber;
-			++EvaluationWindow;
 			RetireBlendStates(PreviousEvaluationTime);
-		}
-		else if (bPatchedSinceEvaluation)
-		{
-			++EvaluationWindow;
 		}
 		bPatchedSinceEvaluation = false;
 	}
@@ -1353,6 +1351,9 @@ public:
 	{
 		return FindBlendState(Layers[LayerIndex].Tracks.GetData(TrackIndex));
 	}
+
+	// A blend whose Source plays the sequence index and may be read by the next evaluation of the frame, or null.
+	const FAnimSequenceTrackBlendState* FindBlendFromSequence(int32 SequenceIndex, uint64 FrameNumber) const;
 
 	double GetEvaluationTime() const
 	{
@@ -1395,8 +1396,13 @@ public:
 
 	bool HasPreviousPose(int32 TrackIndex, int32 LayerIndex) const
 	{
-		const FAnimSequenceTrackRenderData& Track = Layers[LayerIndex].Tracks.GetData(TrackIndex);
-		return PreviousEvaluationTime != UnsetTime && !(IsPatchedThisWindow(Track) && Track.bNoPreviousPose);
+		return HasPreviousPose(Layers[LayerIndex].Tracks.GetData(TrackIndex), EvaluationWindow, PreviousEvaluationTime);
+	}
+
+	// The previous pose of a track is evaluated only when every active layer has one.
+	bool HasPreviousPose(int32 TrackIndex) const
+	{
+		return HasPreviousPose(TrackIndex, EvaluationWindow, PreviousEvaluationTime);
 	}
 
 	// Patched since the previous evaluation.
@@ -1414,6 +1420,43 @@ public:
 	}
 
 private:
+	// The previous time and patch window an evaluation of the frame number uses.
+	struct FEvaluationStep
+	{
+		double PreviousTime = UnsetTime;
+		uint32 Window = 0;
+		bool bNewFrame = false;
+	};
+
+	FEvaluationStep GetEvaluationStep(uint64 FrameNumber) const
+	{
+		const bool bNewFrame = FrameNumber != EvaluationFrameNumber;
+
+		FEvaluationStep Step;
+		Step.PreviousTime = bNewFrame ? EvaluationTime : PreviousEvaluationTime;
+		Step.Window = (bNewFrame || bPatchedSinceEvaluation) ? EvaluationWindow + 1 : EvaluationWindow;
+		Step.bNewFrame = bNewFrame;
+		return Step;
+	}
+
+	static bool HasPreviousPose(const FAnimSequenceTrackRenderData& Track, uint32 Window, double PreviousTime)
+	{
+		return PreviousTime != UnsetTime && !(Track.PatchWindow == Window && Track.bNoPreviousPose);
+	}
+
+	bool HasPreviousPose(int32 TrackIndex, uint32 Window, double PreviousTime) const
+	{
+		for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
+		{
+			if (IsTrackActive(TrackIndex, LayerIndex) && !HasPreviousPose(Layers[LayerIndex].Tracks.GetData(TrackIndex), Window, PreviousTime))
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	bool IsPatchedThisWindow(const FAnimSequenceTrackRenderData& Track) const
 	{
 		return Track.PatchWindow == EvaluationWindow;
@@ -1869,6 +1912,8 @@ public:
 	ENGINE_API bool SetSequence(int32 SequenceIndex, const FAnimSequenceTransformProviderSequence& Sequence);
 
 	// Releases a sequence added by AllocateSequence. The index remains a stable tombstone and may be reused.
+	// No track may play the index or blend from it when it is released:
+	// release only after a frame has been rendered past the end of such blends.
 	UFUNCTION(BlueprintCallable, Category = "TransformProviders|AnimSequence")
 	ENGINE_API bool DeallocateSequence(int32 SequenceIndex);
 
@@ -2040,6 +2085,9 @@ private:
 	int32 FencedReleaseCount = 0;
 	uint64 FencedReleaseSerial = 0;
 	uint64 SubmitSerial = 0;
+#if !UE_BUILD_SHIPPING
+	TArray<int32> SequenceSlotsReleasedSinceSubmit;
+#endif
 
 	void QueueSequenceRelease(int32 SlotIndex);
 	void SignalSequenceReleaseFence();

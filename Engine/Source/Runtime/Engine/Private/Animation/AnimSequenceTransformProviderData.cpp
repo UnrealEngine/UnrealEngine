@@ -454,6 +454,61 @@ void FAnimSequenceTransformProviderRenderData::RetireBlendStates(double Previous
 	}
 }
 
+const FAnimSequenceTrackBlendState* FAnimSequenceTransformProviderRenderData::FindBlendFromSequence(int32 SequenceIndex, uint64 FrameNumber) const
+{
+	const FEvaluationStep Step = GetEvaluationStep(FrameNumber);
+
+	for (const FAnimSequenceTrackBlendState& BlendState : BlendStates)
+	{
+		const FAnimSequenceTrackPackedData& Source = BlendState.Source;
+		bool bPlaysSequence = false;
+		if (Source.IsBlendSpace())
+		{
+			for (uint32 SampleIndex = 0; SampleIndex < Source.GetNumSamples(); ++SampleIndex)
+			{
+				bPlaysSequence |= Source.GetSampleSequenceIndex(SampleIndex) == SequenceIndex;
+			}
+		}
+		else
+		{
+			bPlaysSequence = Source.GetSequenceIndex() == SequenceIndex;
+		}
+
+		if (!bPlaysSequence)
+		{
+			continue;
+		}
+
+		const bool bHasOwner = Layers.IsValidIndex(BlendState.LayerIndex) && Layers[BlendState.LayerIndex].Tracks.IsActiveIndex(BlendState.TrackIndex);
+		if (!bHasOwner)
+		{
+			continue;
+		}
+
+		const FAnimSequenceTrackRenderData& Track = Layers[BlendState.LayerIndex].Tracks.GetData(BlendState.TrackIndex);
+		if (FindBlendState(Track) != &BlendState)
+		{
+			continue;
+		}
+
+		// A new frame is evaluated no earlier than EvaluationTime, and blend weights only grow with time.
+		const float Duration = BlendState.Duration.GetFloat();
+		const bool bHasSource = true;
+		const bool bCurrentBeforePatch = false;
+		const bool bPreviousBeforePatch = Track.PatchWindow == Step.Window;
+		const bool bReadsCurrent = UE::AnimSequenceTrack::GetBlendWeight(bHasSource, BlendState.StartTime, Duration, EvaluationTime, bCurrentBeforePatch) < 1.0f;
+		const bool bReadsPrevious = HasPreviousPose(BlendState.TrackIndex, Step.Window, Step.PreviousTime)
+			&& UE::AnimSequenceTrack::GetBlendWeight(bHasSource, BlendState.StartTime, Duration, Step.PreviousTime, bPreviousBeforePatch) < 1.0f;
+
+		if (bReadsCurrent || bReadsPrevious)
+		{
+			return &BlendState;
+		}
+	}
+
+	return nullptr;
+}
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -2826,6 +2881,17 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 
 		const uint64 Serial = ++SubmitSerial;
 
+		// Released slots include those reallocated since, which the patch reports as activations.
+		TArray<int32> ReleasedSlots;
+#if !UE_BUILD_SHIPPING
+		ReleasedSlots = MoveTemp(SequenceSlotsReleasedSinceSubmit);
+		ReleasedSlots.Reserve(ReleasedSlots.Num() + SlotPatch.DeactivateOps.Num());
+		for (const FAnimSequenceSlotPool::FPatch::FDeactivateOp& Op : SlotPatch.DeactivateOps)
+		{
+			ReleasedSlots.AddUnique(static_cast<int32>(Op.Index));
+		}
+#endif
+
 		ENQUEUE_RENDER_COMMAND(AnimSequenceDataInstanceSubmit)(
 			[
 				  &RenderData  = *RenderData
@@ -2833,12 +2899,22 @@ void UAnimSequenceTransformProviderDataInstance::SubmitChanges()
 				, SlotEntries  = MoveTemp(SlotEntries)
 				, Patches      = MoveTemp(Patches)
 				, InLayers     = MoveTemp(PatchLayers)
+				, ReleasedSlots = MoveTemp(ReleasedSlots)
 				, AnchorTime
 				, Serial
 			](FRHICommandList&) mutable
 		{
 			RenderData.PatchSequenceSlots(SlotPatch, SlotEntries);
 			RenderData.Patch(MoveTemp(Patches), MoveTemp(InLayers), AnchorTime);
+
+#if !UE_BUILD_SHIPPING
+			for (const int32 SlotIndex : ReleasedSlots)
+			{
+				const FAnimSequenceTrackBlendState* BlendState = RenderData.FindBlendFromSequence(SlotIndex, GFrameCounterRenderThread);
+				ensureMsgf(!BlendState, TEXT("ASTP: sequence slot %d released while track %u layer %u blends from it"),
+					SlotIndex, BlendState ? BlendState->TrackIndex : 0u, BlendState ? uint32(BlendState->LayerIndex) : 0u);
+			}
+#endif
 			RenderData.AppliedSubmitSerial.store(Serial, std::memory_order_release);
 		});
 
@@ -3113,6 +3189,8 @@ bool UAnimSequenceTransformProviderDataInstance::DeallocateSequence(int32 SlotIn
 			}
 		}
 	}
+
+	SequenceSlotsReleasedSinceSubmit.Add(SlotIndex);
 #endif
 
 	QueueSequenceRelease(SlotIndex);
