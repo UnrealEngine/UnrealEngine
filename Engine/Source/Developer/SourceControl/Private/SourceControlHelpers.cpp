@@ -4226,7 +4226,8 @@ void USourceControlHelpers::RestoreAsLatest(const FString& Description, const FS
 	}
 
 	// Without a path, providers may restore every repository of the workspace, so default to the project's.
-	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository.IsEmpty() ? FPaths::ProjectDir() : Repository);
+	// FPaths::ProjectDir is the host project (the UEFN install), not the project under source control.
+	const TValueOrError<TArray<FString>, FString> RepositoryFilesOrError = ToRepositoryFiles(Repository.IsEmpty() ? ISourceControlModule::Get().GetSourceControlProjectDir() : Repository);
 	if (RepositoryFilesOrError.HasError())
 	{
 		RaiseScriptError(RepositoryFilesOrError.GetError());
