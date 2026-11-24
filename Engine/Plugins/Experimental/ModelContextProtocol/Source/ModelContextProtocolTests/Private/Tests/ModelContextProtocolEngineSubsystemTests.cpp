@@ -578,10 +578,9 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						// A non-progress tools/call (no _meta.progressToken) is answered with a single
-						// framed application/json response, not a text/event-stream body. This is the
-						// shape an HTTP/1.1 client can frame; the SSE path is reserved for progress calls.
-						TestTrue("Non-progress tools/call should be application/json", Response->GetContentType().Contains(TEXT("application/json")));
+						// This request neither accepts text/event-stream nor sends a progress token, so the call
+						// is answered with a single framed application/json response rather than a stream.
+						TestTrue("A tools/call that does not accept an event stream should be application/json", Response->GetContentType().Contains(TEXT("application/json")));
 
 						TSharedPtr<FJsonObject> JsonResponse = ParseJsonRpcResponse(Response);
 						if (TestTrue("Should parse response", JsonResponse.IsValid()))
@@ -1429,7 +1428,7 @@ void FModelContextProtocolServerTests::Define()
 					Module->AddTool(MockTool.ToSharedRef());
 				}
 
-				// A progressToken selects the streaming path, whose stream-opening write is the one SSE response that does not set SkipHeaderWrite and so is the only one whose headers reach the wire.
+				// Accepting an event stream with a progress token selects the streaming path, whose stream-opening write is the only response whose headers reach the wire.
 				TSharedRef<FJsonObject> MetaParams = MakeShared<FJsonObject>();
 				MetaParams->SetNumberField(TEXT("progressToken"), 1);
 
@@ -1445,6 +1444,7 @@ void FModelContextProtocolServerTests::Define()
 				HttpRequest->SetURL(ServerGuard->GetUrl());
 				HttpRequest->SetVerb(TEXT("POST"));
 				HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+				HttpRequest->SetHeader(TEXT("Accept"), TEXT("application/json, text/event-stream"));
 				HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), SessionId);
 				HttpRequest->SetHeader(TEXT("Origin"), TEXT("http://localhost:3000"));
 				HttpRequest->SetContentAsString(JsonObjectToString(CallRequest));
@@ -1452,7 +1452,7 @@ void FModelContextProtocolServerTests::Define()
 				{
 					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
 					{
-						TestTrue("A progress tools/call should open the SSE stream", Response->GetContentType().Contains(TEXT("text/event-stream")));
+						TestTrue("A streaming tools/call should open the SSE stream", Response->GetContentType().Contains(TEXT("text/event-stream")));
 						TestEqual("Stream-opening write should echo the request Origin", Response->GetHeader(TEXT("Access-Control-Allow-Origin")), TEXT("http://localhost:3000"));
 						TestEqual("Stream-opening write should expose the session id header", Response->GetHeader(TEXT("Access-Control-Expose-Headers")), TEXT("Mcp-Session-Id"));
 					}

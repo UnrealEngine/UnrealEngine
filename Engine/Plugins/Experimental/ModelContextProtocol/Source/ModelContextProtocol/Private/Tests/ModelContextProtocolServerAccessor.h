@@ -25,6 +25,10 @@ namespace UE::ModelContextProtocol
 		EHttpServerResponseFlags Flags = EHttpServerResponseFlags::None;
 		FString ContentType;
 		FString Body;
+
+		// Set when the write opened a body-queue stream; later frames land in the queue rather than in further writes.
+		TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>> StreamingBodyQueue;
+		TSharedPtr<TAtomic<bool>> StreamingBodyComplete;
 	};
 
 	// Outcome of the reissued-request-id race; FirstConnectionWrites must be 1, the cancellation terminator alone.
@@ -94,14 +98,19 @@ namespace UE::ModelContextProtocol
 		static MODELCONTEXTPROTOCOL_API TArray<FCapturedResponse> RunToolCallAndCaptureResponses(
 			FModelContextProtocolServer& Server,
 			const TSharedRef<IModelContextProtocolTool>& Tool,
-			bool bWithProgressToken);
+			bool bWithProgressToken,
+			bool bAcceptsEventStream = false);
 
-		// Streaming puts the stream-opening write at entry 0 and the cancellation frame last; unary yields only the cancellation write. Use a mock with bCompleteOnCancel to exercise the no-double-write bail.
+		// Dequeues the frames a body-queue stream has received so far, as text, including the opening comment.
+		static MODELCONTEXTPROTOCOL_API TArray<FString> DrainStreamingBody(const TSharedPtr<TQueue<TArray<uint8>, EQueueMode::Spsc>>& StreamingBodyQueue);
+
+		// Without bAcceptsEventStream the call is unary even with a progress token and yields only the cancellation write; with it and a token, the single write opens a body-queue stream that receives the cancellation. Use a mock with bCompleteOnCancel to exercise the no-double-write bail.
 		static MODELCONTEXTPROTOCOL_API TArray<FCapturedResponse> RunDeferredToolCallThenCancel(
 			FModelContextProtocolServer& Server,
 			const TSharedRef<IModelContextProtocolTool>& Tool,
 			bool bWithProgressToken,
-			bool bCancelViaDelete = false);
+			bool bCancelViaDelete = false,
+			bool bAcceptsEventStream = false);
 
 		// The id is reissued while draining (rejected) and again after CompleteInvocation(0) drains it (accepted, then driven by CompleteInvocation(1)); the tool must start with no deferred invocations, defer in RunAsync order, and not complete-on-cancel.
 		static MODELCONTEXTPROTOCOL_API FReissuedRequestIdRaceResult RunReissuedRequestIdRace(

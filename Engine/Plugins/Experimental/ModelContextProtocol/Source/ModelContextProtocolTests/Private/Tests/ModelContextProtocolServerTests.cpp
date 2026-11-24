@@ -435,18 +435,16 @@ void FModelContextProtocolSettingsEnforceValidAdditionalAllowedOriginsTests::Def
 // FModelContextProtocolServerToolCallFramingTests
 //
 // Verifies that `ProcessToolCallJsonRpcCall` chooses its response framing from
-// whether the caller requested progress notifications:
-//   - No progressToken: a single application/json response, Content-Length
-//     framed, with no streaming flags. This is the framing an HTTP/1.1 client
-//     can detect end-of-message on.
-//   - progressToken present: the streaming text/event-stream path - an empty
-//     first write that opens the SSE stream (MultipleWriteStream |
-//     HasAdditionalWrites), then the result as a final SSE write
-//     (MultipleWriteStream | SkipHeaderWrite, framed via Transfer-Encoding: chunked).
+// whether the client accepts an event stream and sent a progress token (with heartbeats on, the default):
+//   - Without `text/event-stream` in Accept, or without a progress token: a single
+//     application/json response, Content-Length framed, with no streaming flags.
+//   - With both: one write that opens a text/event-stream response backed by a
+//     body queue. The queue receives an SSE comment at once, so headers precede
+//     the tool, then the result as the final event, which completes the queue.
 //
 // Driven at the handler level via FServerAccessor with a synchronous tool, so
-// both writes are captured deterministically without the unframed SSE body
-// having to survive a real HTTP/1.1 client round-trip.
+// every write and queued frame is captured deterministically without a real
+// HTTP/1.1 client round-trip.
 // ---------------------------------------------------------------------------
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolServerToolCallFramingTests, "AIAssistant.ModelContextProtocol.Server.ToolCallFraming", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
@@ -456,53 +454,53 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 {
 	using namespace UE::ModelContextProtocol;
 
-	It("must answer a non-progress tools/call with a single framed application/json response", [this]()
+	for (const bool bWithProgressToken : {true, false})
+	{
+		It(FString::Printf(TEXT("must answer a tools/call %s with a single framed application/json response"), bWithProgressToken ? TEXT("that does not accept an event stream") : TEXT("without a progress token")), [this, bWithProgressToken]()
+		{
+			FModelContextProtocolServer Server;
+			TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+
+			const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, bWithProgressToken, /*bAcceptsEventStream*/ !bWithProgressToken);
+
+			if (TestEqual("A call that isn't streamed writes exactly once", Responses.Num(), 1))
+			{
+				const FCapturedResponse& Response = Responses[0];
+				TestTrue("Content-Type is application/json", Response.ContentType.Contains(TEXT("application/json")));
+				TestFalse("Content-Type is not text/event-stream", Response.ContentType.Contains(TEXT("text/event-stream")));
+				TestFalse("No MultipleWriteStream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream));
+				TestFalse("No HasAdditionalWrites flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
+				TestFalse("No SkipHeaderWrite flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
+				// The framed JSON body carries the JSON-RPC envelope inline (no SSE "data:" prefix).
+				TestTrue("Body carries the JSON-RPC result", Response.Body.Contains(TEXT("\"result\"")));
+				TestFalse("Body is not SSE-framed", Response.Body.Contains(TEXT("data:")));
+			}
+		});
+	}
+
+	It("must stream a tools/call with a progress token through one body-queue response", [this]()
 	{
 		FModelContextProtocolServer Server;
 		TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
 
-		const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, /*bWithProgressToken*/ false);
+		const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, /*bWithProgressToken*/ true, /*bAcceptsEventStream*/ true);
 
-		if (TestEqual("Non-progress call writes exactly once", Responses.Num(), 1))
+		// Later frames go to the queue, so the connection never receives a second write.
+		if (TestEqual("A streamed call writes once", Responses.Num(), 1))
 		{
-			const FCapturedResponse& Response = Responses[0];
-			TestTrue("Content-Type is application/json", Response.ContentType.Contains(TEXT("application/json")));
-			TestFalse("Content-Type is not text/event-stream", Response.ContentType.Contains(TEXT("text/event-stream")));
-			TestFalse("No MultipleWriteStream flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::MultipleWriteStream));
-			TestFalse("No HasAdditionalWrites flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-			TestFalse("No SkipHeaderWrite flag", EnumHasAnyFlags(Response.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
-			// The framed JSON body carries the JSON-RPC envelope inline (no SSE "data:" prefix).
-			TestTrue("Body carries the JSON-RPC result", Response.Body.Contains(TEXT("\"result\"")));
-			TestFalse("Body is not SSE-framed", Response.Body.Contains(TEXT("data:")));
-		}
-	});
-
-	It("must answer a progress tools/call with the streamed text/event-stream path", [this]()
-	{
-		FModelContextProtocolServer Server;
-		TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
-
-		const TArray<FCapturedResponse> Responses = FServerAccessor::RunToolCallAndCaptureResponses(Server, Tool, /*bWithProgressToken*/ true);
-
-		if (TestEqual("Progress call writes twice (open stream, then result)", Responses.Num(), 2))
-		{
-			// Write 1: opens the SSE stream - empty body, MultipleWriteStream | HasAdditionalWrites.
 			const FCapturedResponse& Open = Responses[0];
-			TestTrue("First write is text/event-stream", Open.ContentType.Contains(TEXT("text/event-stream")));
-			TestTrue("First write has MultipleWriteStream", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::MultipleWriteStream));
-			TestTrue("First write has HasAdditionalWrites", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-			TestTrue("First write body is empty", Open.Body.IsEmpty());
-
-			// Write 2: the result as the final SSE event - MultipleWriteStream | SkipHeaderWrite, no
-			// HasAdditionalWrites. The engine HTTP server emits the chunked terminator (`0\r\n\r\n`)
-			// after this body on the wire; the captured response reflects only what MCP sets here.
-			const FCapturedResponse& Final = Responses[1];
-			TestTrue("Final write is text/event-stream", Final.ContentType.Contains(TEXT("text/event-stream")));
-			TestTrue("Final write has MultipleWriteStream", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::MultipleWriteStream));
-			TestTrue("Final write has SkipHeaderWrite", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::SkipHeaderWrite));
-			TestFalse("Final write does not request more writes", EnumHasAnyFlags(Final.Flags, EHttpServerResponseFlags::HasAdditionalWrites));
-			TestTrue("Final write is SSE-framed", Final.Body.Contains(TEXT("data:")));
-			TestTrue("Final write carries the JSON-RPC result", Final.Body.Contains(TEXT("\"result\"")));
+			TestTrue("The write is text/event-stream", Open.ContentType.Contains(TEXT("text/event-stream")));
+			TestFalse("The write uses no multiple-write flags", EnumHasAnyFlags(Open.Flags, EHttpServerResponseFlags::MultipleWriteStream));
+			if (TestTrue("The write carries a body queue", Open.StreamingBodyQueue.IsValid() && Open.StreamingBodyComplete.IsValid()))
+			{
+				const TArray<FString> Frames = FServerAccessor::DrainStreamingBody(Open.StreamingBodyQueue);
+				if (TestEqual("The queue holds the opening comment and the result", Frames.Num(), 2))
+				{
+					TestTrue("The first frame is an SSE comment", Frames[0].StartsWith(TEXT(":")));
+					TestTrue("The last frame carries the JSON-RPC result", Frames[1].Contains(TEXT("data:")) && Frames[1].Contains(TEXT("\"result\"")));
+				}
+				TestTrue("The result completes the queue", Open.StreamingBodyComplete->Load());
+			}
 		}
 	});
 
@@ -530,6 +528,33 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 		});
 	}
 
+	It("must send progress to a sessionless 2026-07-28 call that carries a token", [this]()
+	{
+		TGuardValue<float> ProgressInterval(UE::ModelContextProtocol::ProgressIntervalSeconds, 0.01f);
+		FModelContextProtocolServer Server;
+		const TSharedRef<FMockModelContextProtocolTool> Tool = MakeShared<FMockModelContextProtocolTool>();
+		Tool->Name = TEXT("sessionless_progress_tool");
+		Tool->bDeferCompletion = true;
+		// Declared before the scope guards, so a completion they drive can still write to it.
+		TArray<TUniquePtr<FHttpServerResponse>> Responses;
+		IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
+		Module.AddTool(Tool);
+		ON_SCOPE_EXIT { Module.RemoveTool(Tool); };
+		ON_SCOPE_EXIT { Tool->CompleteAllDeferred(); };
+
+		TestTrue("The sessionless call was handled", FServerAccessor::RunToolCall(Server, nullptr, MakeShared<FJsonValueNumber>(1), Tool->Name, FHttpServerRequest(), nullptr, [&Responses](TUniquePtr<FHttpServerResponse>&& Response) { Responses.Add(MoveTemp(Response)); }, /*bWithProgressToken*/ true));
+		FPlatformProcess::Sleep(0.02f);
+		FServerAccessor::Tick(Server, 0.016f);
+
+		if (!TestEqual("The sessionless call opens one stream", Responses.Num(), 1) || !Responses[0].IsValid()) { return; }
+		bool bProgressSent = false;
+		for (const FString& Frame : FServerAccessor::DrainStreamingBody(Responses[0]->StreamingBodyQueue))
+		{
+			bProgressSent |= Frame.Contains(TEXT("notifications/progress"));
+		}
+		TestTrue("The heartbeat reaches the sessionless stream", bProgressSent);
+	});
+
 	It("must not cancel a progress tool before it starts", [this]()
 	{
 		FModelContextProtocolServer Server;
@@ -542,14 +567,16 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 		const TSharedRef<FModelContextProtocolSession> Session = FServerAccessor::AddInitializedSession(Server, TEXT("cancel-before-start-session"));
 		const TSharedPtr<FJsonValue> RequestId = MakeShared<FJsonValueNumber>(1);
 		int32 ResponseCount = 0;
+		TSharedPtr<TAtomic<bool>> StreamComplete;
 		bool bCancellationAccepted = false;
-		FHttpResultCallback OnComplete = [&Server, &Session, &RequestId, &ResponseCount, &bCancellationAccepted](TUniquePtr<FHttpServerResponse>&& Response)
+		FHttpResultCallback OnComplete = [&Server, &Session, &RequestId, &ResponseCount, &StreamComplete, &bCancellationAccepted](TUniquePtr<FHttpServerResponse>&& Response)
 		{
 			++ResponseCount;
-			if (!Response.IsValid() || !EnumHasAnyFlags(Response->Flags, EHttpServerResponseFlags::HasAdditionalWrites))
+			if (!Response.IsValid() || !Response->StreamingBodyQueue.IsValid())
 			{
 				return;
 			}
+			StreamComplete = Response->StreamingBodyComplete;
 
 			FHttpServerRequest CancelRequest;
 			CancelRequest.Headers.Add(TEXT("Mcp-Session-Id"), {Session->ID});
@@ -563,7 +590,8 @@ void FModelContextProtocolServerToolCallFramingTests::Define()
 
 		TestTrue("The progress request was handled", FServerAccessor::RunToolCall(Server, Session, RequestId, Tool->Name, FHttpServerRequest(), nullptr, OnComplete, /*bWithProgressToken*/true));
 		TestTrue("The cancellation notification was accepted", bCancellationAccepted);
-		TestEqual("The stream opened and then closed", ResponseCount, 2);
+		TestEqual("The stream opened with a single write", ResponseCount, 1);
+		TestTrue("The cancellation closed the stream", StreamComplete.IsValid() && StreamComplete->Load());
 		TestFalse("The tool did not start", Tool->bRunAsyncCalled);
 		TestFalse("The server did not cancel a tool that never started", Tool->bCancelAsyncCalled);
 		TestTrue("The cancelled request left the active table", Session->RequestState.ActiveRequests.IsEmpty());
@@ -1309,7 +1337,7 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 
 		const TSharedPtr<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
 		const FString SessionId = TEXT("streaming-cancel-session");
-		// Bind both channels to one spy, as production does by aliasing them on a streaming call: were the
+		// Bind both channels to one spy, since both reach the same client connection on a streaming call: were the
 		// mutual exclusion in CancelActiveRequest regressed into two independent writes, this counts them.
 		FServerAccessor::AddInitializedSessionWithTool(Server, SessionId, MockTool, Spy, Spy);
 
@@ -1320,52 +1348,86 @@ void FModelContextProtocolServerSessionTeardownTests::Define()
 		TestTrue("Final SSE frame carries the InternalError code", CapturedBody.Contains(TEXT("-32603")));
 		TestTrue("Final SSE frame identifies the cancellation reason", CapturedBody.Contains(TEXT("cancelled by the server")));
 		TestTrue("Content-Type is text/event-stream", CapturedContentType.Contains(TEXT("text/event-stream")));
-		// No HasAdditionalWrites, so the engine emits the chunked terminator and the stream closes.
+		// No HasAdditionalWrites marks the stream's last frame, so the event-stream writer completes the body queue.
 		TestTrue("Final SSE frame has MultipleWriteStream", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::MultipleWriteStream));
 		TestTrue("Final SSE frame has SkipHeaderWrite", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::SkipHeaderWrite));
 		TestFalse("Final SSE frame does not request more writes", EnumHasAnyFlags(CapturedFlags, EHttpServerResponseFlags::HasAdditionalWrites));
 	});
 
-	It("Server-initiated teardown of a synchronously-completing tool writes exactly one cancellation terminator", [this]()
+	// A streamed call opens its body queue with the one write, so the cancellation and any stale result can only arrive as queued frames.
+	const auto TestStreamedCancellation = [this](const FCapturedResponse& Open, const TCHAR* ExpectedFrameText)
 	{
-		FModelContextProtocolServer Server;
-
-		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
-		MockTool->bCompleteOnCancel = true;
-		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
-
-		// The double-write hazard: the synchronous completion re-enters HandleToolResult (bailing, since DELETE unregisters the session first and FindSession fails) while the primitive also writes the terminator.
-		const TArray<FCapturedResponse> Responses =
-			FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/false, /*bCancelViaDelete*/true);
-
-		TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
-		TestEqual("Exactly one write despite the tool completing inside CancelAsync", Responses.Num(), 1);
-		if (Responses.Num() == 1)
+		if (!TestTrue("The write opens a body-queue stream", Open.StreamingBodyQueue.IsValid() && Open.StreamingBodyComplete.IsValid()))
 		{
-			TestTrue("The single write identifies the cancellation reason", Responses[0].Body.Contains(TEXT("cancelled by the server")));
+			return;
 		}
-	});
+		const TArray<FString> Frames = FServerAccessor::DrainStreamingBody(Open.StreamingBodyQueue);
+		TestTrue("The cancellation completes the queue", Open.StreamingBodyComplete->Load());
+		TestFalse("The stale result is not streamed", Frames.ContainsByPredicate([](const FString& Frame) { return Frame.Contains(TEXT("mock result")); }));
+		const int32 ExpectedFrameCount = ExpectedFrameText ? 2 : 1;
+		if (TestEqual("The stream carries the opening comment and only the expected cancellation frame", Frames.Num(), ExpectedFrameCount) && ExpectedFrameText)
+		{
+			TestTrue("The cancellation frame identifies the reason", Frames[1].Contains(ExpectedFrameText));
+		}
+	};
 
-	It("Client-initiated notifications/cancelled closes the connection without a JSON-RPC response", [this]()
+	for (const bool bStreamed : {false, true})
 	{
-		FModelContextProtocolServer Server;
-
-		const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
-		MockTool->bCompleteOnCancel = true;
-		ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
-
-		// The same hazard on the client-cancel path, where the session stays registered so HandleToolResult bails on the removed entry instead, and the MCP spec allows only a bodyless terminator.
-		const TArray<FCapturedResponse> Responses =
-			FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/false, /*bCancelViaDelete*/false);
-
-		TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
-		TestEqual("Exactly one transport terminator written", Responses.Num(), 1);
-		if (Responses.Num() == 1)
+		It(bStreamed ? TEXT("Server-initiated teardown of a synchronously-completing streamed tool writes exactly one cancellation terminator") : TEXT("Server-initiated teardown of a synchronously-completing tool writes exactly one cancellation terminator"), [this, bStreamed, TestStreamedCancellation]()
 		{
-			// The accessor leaves Body empty when the response has no bytes, so a double-write regression's payload fails here.
-			TestTrue("Terminator carries no JSON-RPC body", Responses[0].Body.IsEmpty());
-		}
-	});
+			FModelContextProtocolServer Server;
+
+			const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+			MockTool->bCompleteOnCancel = true;
+			ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
+
+			// The double-write hazard: the synchronous completion re-enters HandleToolResult (bailing, since DELETE unregisters the session first and FindSession fails) while the primitive also writes the terminator.
+			const TArray<FCapturedResponse> Responses =
+				FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/bStreamed, /*bCancelViaDelete*/true, /*bAcceptsEventStream*/bStreamed);
+
+			TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
+			TestEqual("Exactly one write despite the tool completing inside CancelAsync", Responses.Num(), 1);
+			if (Responses.Num() == 1)
+			{
+				if (bStreamed)
+				{
+					TestStreamedCancellation(Responses[0], TEXT("cancelled by the server"));
+				}
+				else
+				{
+					TestTrue("The single write identifies the cancellation reason", Responses[0].Body.Contains(TEXT("cancelled by the server")));
+				}
+			}
+		});
+
+		It(bStreamed ? TEXT("Client-initiated notifications/cancelled ends a streamed call without a JSON-RPC response") : TEXT("Client-initiated notifications/cancelled closes the connection without a JSON-RPC response"), [this, bStreamed, TestStreamedCancellation]()
+		{
+			FModelContextProtocolServer Server;
+
+			const TSharedRef<FMockModelContextProtocolTool> MockTool = MakeShared<FMockModelContextProtocolTool>();
+			MockTool->bCompleteOnCancel = true;
+			ON_SCOPE_EXIT { MockTool->CompleteAllDeferred(); };
+
+			// The same hazard on the client-cancel path, where the session stays registered so HandleToolResult bails on the removed entry instead, and the MCP spec allows only a bodyless terminator.
+			const TArray<FCapturedResponse> Responses =
+				FServerAccessor::RunDeferredToolCallThenCancel(Server, MockTool, /*bWithProgressToken*/bStreamed, /*bCancelViaDelete*/false, /*bAcceptsEventStream*/bStreamed);
+
+			TestTrue("CancelAsync fired", MockTool->bCancelAsyncCalled);
+			TestEqual("Exactly one transport terminator written", Responses.Num(), 1);
+			if (Responses.Num() == 1)
+			{
+				if (bStreamed)
+				{
+					TestStreamedCancellation(Responses[0], nullptr);
+				}
+				else
+				{
+					// The accessor leaves Body empty when the response has no bytes, so a double-write regression's payload fails here.
+					TestTrue("Terminator carries no JSON-RPC body", Responses[0].Body.IsEmpty());
+				}
+			}
+		});
+	}
 
 	It("Rejects reissue of a cancelled request id until its tool completes, then allows it", [this]()
 	{
@@ -2207,6 +2269,15 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests, "AIAssistant.ModelC
 				return Tool->bRunAsyncCalled;
 			}));
 	}
+
+	// Sends a tools/call without a session that the server streams: it accepts an event stream and carries a progress token.
+	bool SendSessionlessStreamedToolCall(FLoopbackHttpClient& Client)
+	{
+		const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{},\"progressToken\":\"sessionless-progress\"}}}"), *Tool->Name);
+		const FString Headers = FString::Printf(TEXT("Accept: application/json, text/event-stream\r\nMcp-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: %s\r\n"), *Tool->Name);
+		return TestTrue("The tool-call client connected", Client.Connect(*SocketSubsystem, TestPort))
+			&& TestTrue("The tool-call request was sent", Client.Send(TEXT("POST"), TestUrlPath, FString(), Body, Headers));
+	}
 END_DEFINE_SPEC(FModelContextProtocolServerModalLoopTests)
 
 void FModelContextProtocolServerModalLoopTests::Define()
@@ -2462,6 +2533,47 @@ void FModelContextProtocolServerModalLoopTests::Define()
 		TestTrue("The cancelled tool completed and drained its marker", Session->RequestState.CancelledRequestsPendingCompletion.IsEmpty());
 	});
 
+	It("retires a disconnected stream without a session and defers its cancellation to the next ordinary tick", [this]()
+	{
+		if (!SocketSubsystem || !Server->IsRunning())
+		{
+			return;
+		}
+
+		TGuardValue<EProtocolVersion> MaximumProtocolVersion(GetMutableDefault<UModelContextProtocolSettings>()->MaximumProtocolVersion, EProtocolVersion::Version2026_07_28);
+		// A streamed call notices a lost client only when a write fails, so the heartbeats must come often enough to fail within the pump timeout.
+		TGuardValue<float> ProgressInterval(UE::ModelContextProtocol::ProgressIntervalSeconds, 0.05f);
+		FLoopbackHttpClient ToolCallClient;
+		if (!SendSessionlessStreamedToolCall(ToolCallClient)
+			|| !TestTrue("The client receives the open stream of the dispatched call", PumpUntil([this]()
+			{
+				PumpOrdinaryTick();
+			}, [this, &ToolCallClient]()
+			{
+				ToolCallClient.Receive();
+				return Tool->bRunAsyncCalled && ToolCallClient.Received.Contains(TEXT("text/event-stream"));
+			})))
+		{
+			return;
+		}
+		TestEqual("The call is in the server's own table", FServerAccessor::GetSessionlessActiveRequestCount(*Server), 1);
+
+		// The HTTP server logs the failed write to the closed socket as an error.
+		AddExpectedError(TEXT("errors.com.epicgames.httpserver.socket_send_failure"), EAutomationExpectedErrorFlags::Contains, 0);
+		ToolCallClient.Socket.Reset();
+		TestTrue("The modal loop retires the disconnected call", PumpUntil([this]()
+		{
+			PumpModalLoop();
+		}, [this]()
+		{
+			return FServerAccessor::GetSessionlessActiveRequestCount(*Server) == 0;
+		}));
+		TestFalse("No tool code runs inside the modal loop", Tool->bCancelAsyncCalled);
+
+		FServerAccessor::Tick(*Server, 0.001f);
+		TestTrue("The next ordinary tick cancels the tool", Tool->bCancelAsyncCalled);
+	});
+
 	const bool RestartModes[] = {false, true};
 	for (const bool bRestart : RestartModes)
 	{
@@ -2658,7 +2770,7 @@ void FModelContextProtocolServerModalLoopTests::Define()
 
 		const FString Body = FString::Printf(TEXT("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"%s\",\"arguments\":{},\"_meta\":{\"progressToken\":\"modal-progress\"}}}"), *Tool->Name);
 		if (!TestTrue("The tool-call client connected", ToolCallClient.Connect(*SocketSubsystem, TestPort))
-			|| !TestTrue("The tool-call request was sent", ToolCallClient.Send(TEXT("POST"), TestUrlPath, Session->ID, Body)))
+			|| !TestTrue("The tool-call request was sent", ToolCallClient.Send(TEXT("POST"), TestUrlPath, Session->ID, Body, TEXT("Accept: application/json, text/event-stream\r\n"))))
 		{
 			return;
 		}
