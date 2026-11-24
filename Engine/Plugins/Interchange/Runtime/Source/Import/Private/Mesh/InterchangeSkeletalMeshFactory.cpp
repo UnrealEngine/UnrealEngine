@@ -715,22 +715,9 @@ namespace UE
 				FSkeletalMeshOperations::ConvertHardEdgesToSmoothMasks(DestinationMeshDescription, FaceSmoothingMasks); //Create Smooth Masks from original mesh description
 				FSkeletalMeshOperations::FixVertexInstanceStructure(DestinationMeshDescription, FixedMeshDescription, FaceSmoothingMasks, FixedFaceSmoothingMasks);
 
-				// These masks have one entry per triangle, but ValidateFixComputeMeshDescriptionData reads one per polygon. The triangles of a
-				// polygon share its smoothing group, so use the mask of each polygon's first triangle
-				TArray<uint32> FixedPolygonSmoothingMasks;
-				FixedPolygonSmoothingMasks.SetNumZeroed(FixedMeshDescription.Polygons().GetArraySize());
-				for (const FPolygonID PolygonID : FixedMeshDescription.Polygons().GetElementIDs())
-				{
-					TArrayView<const FTriangleID> PolygonTriangleIDs = FixedMeshDescription.GetPolygonTriangles(PolygonID);
-					if (PolygonTriangleIDs.Num() > 0 && FixedFaceSmoothingMasks.IsValidIndex(PolygonTriangleIDs[0].GetValue()))
-					{
-						FixedPolygonSmoothingMasks[PolygonID.GetValue()] = FixedFaceSmoothingMasks[PolygonTriangleIDs[0].GetValue()];
-					}
-				}
-
 				FString SkeletalMeshPath = SkeletalMesh ? SkeletalMesh->GetOuter()->GetPathName() : TEXT("");
 				bool bComputeWeightedNormals = SkeletalMesh ? SkeletalMesh->GetLODInfo(CurrentLodIndex) && SkeletalMesh->GetLODInfo(CurrentLodIndex)->BuildSettings.bComputeWeightedNormals : false;
-				FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FixedMeshDescription, FixedPolygonSmoothingMasks, CurrentLodIndex, bComputeWeightedNormals, SkeletalMeshPath); //Validates and Fixes MeshDescription including re-instating Smooth masks.
+				FSkeletalMeshOperations::ValidateFixComputeMeshDescriptionData(FixedMeshDescription, FixedFaceSmoothingMasks, CurrentLodIndex, bComputeWeightedNormals, SkeletalMeshPath); //Validates and Fixes MeshDescription including re-instating Smooth masks.
 
 				DestinationMeshDescription = MoveTemp(FixedMeshDescription);
 			}
