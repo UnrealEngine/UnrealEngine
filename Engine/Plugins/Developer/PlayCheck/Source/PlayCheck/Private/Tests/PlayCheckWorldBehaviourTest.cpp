@@ -18,6 +18,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/FileManager.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PlayCheckBurstManager.h"
@@ -881,17 +882,25 @@ bool FPlayCheckSubjectBoundsTest::RunTest(const FString& Parameters)
 	Weapon->AttachToComponent(Root, FAttachmentTransformRules::KeepWorldTransform);
 
 	const TCHAR* BoundsSource = TEXT("unset");
-	const FBox Rendered = UPlayCheckCameraDirectorSubsystem::ComputeSubjectBounds(*Root, BoundsSource);
-	TestEqual(TEXT("drawn geometry reads as rendered"), FString(BoundsSource), FString(TEXT("rendered")));
-	const FBox ExpectedRendered(FVector(-50.0, -50.0, -100.0), FVector(50.0, 50.0, 350.0));
-	TestTrue(FString::Printf(TEXT("the rendered box is the body and its child-actor part, %s; got %s"),
-		*ExpectedRendered.ToString(), *Rendered.ToString()),
-		Rendered.Min.Equals(ExpectedRendered.Min, 0.5) && Rendered.Max.Equals(ExpectedRendered.Max, 0.5));
+	// Drawn means holding a scene proxy, and a process that cannot render gives a primitive none.
+	if (FApp::CanEverRender())
+	{
+		const FBox Rendered = UPlayCheckCameraDirectorSubsystem::ComputeSubjectBounds(*Root, BoundsSource);
+		TestEqual(TEXT("drawn geometry reads as rendered"), FString(BoundsSource), FString(TEXT("rendered")));
+		const FBox ExpectedRendered(FVector(-50.0, -50.0, -100.0), FVector(50.0, 50.0, 350.0));
+		TestTrue(FString::Printf(TEXT("the rendered box is the body and its child-actor part, %s; got %s"),
+			*ExpectedRendered.ToString(), *Rendered.ToString()),
+			Rendered.Min.Equals(ExpectedRendered.Min, 0.5) && Rendered.Max.Equals(ExpectedRendered.Max, 0.5));
 
-	// A hidden actor draws nothing: hiding the part drops it from the box.
-	PartActor->SetActorHiddenInGame(true);
-	const FBox WithoutPart = UPlayCheckCameraDirectorSubsystem::ComputeSubjectBounds(*Root, BoundsSource);
-	TestEqual(TEXT("a hidden child actor is not drawn"), WithoutPart.Max.Z, 100.0, 0.5);
+		// A hidden actor draws nothing: hiding the part drops it from the box.
+		PartActor->SetActorHiddenInGame(true);
+		const FBox WithoutPart = UPlayCheckCameraDirectorSubsystem::ComputeSubjectBounds(*Root, BoundsSource);
+		TestEqual(TEXT("a hidden child actor is not drawn"), WithoutPart.Max.Z, 100.0, 0.5);
+	}
+	else
+	{
+		AddInfo(TEXT("this process cannot render, so nothing is drawn and the rendered box is not checked"));
+	}
 
 	// Nothing drawn: the colliding set, which here is the capsule alone -- the hidden cube's collision is off.
 	AActor* const CollisionOnly = SpawnActorWithRoot(*World, FVector(5000.0, 0.0, 0.0));
