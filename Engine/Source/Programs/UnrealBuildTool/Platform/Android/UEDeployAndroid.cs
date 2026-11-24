@@ -3086,7 +3086,7 @@ LD_HWASAN=1 exec $cmd";
 
 			StringBuilder Text = new StringBuilder();
 			Text.AppendLine(XML_HEADER);
-			Text.AppendLine($"<manifest {String.Join(" ", ManifestXMLNamespaces)}");
+			Text.AppendLine($"<manifest {String.Join(" ", UPL!.GetNamespaces())}");
 
 			if (ExtraManifestNodeTags != null)
 			{
