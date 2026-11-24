@@ -14,6 +14,7 @@
 #include "Internationalization/Text.h"
 #include "K2Node.h"
 #include "Math/Color.h"
+#include "Serialization/K2NodeSerialization.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
@@ -26,38 +27,6 @@ class FFeedbackContext;
 class FOutputDevice;
 class UFunction;
 class UObject;
-
-USTRUCT()
-struct FUserPinInfo
-{
-	GENERATED_USTRUCT_BODY()
-
-	FUserPinInfo()
-		: DesiredPinDirection(EGPD_MAX)
-	{}
-
-	/** Constructs a FUserPinInfo to match an existing Pin */
-	explicit FUserPinInfo(const UEdGraphPin& InPin);
-
-	/** The name of the pin, as defined by the user */
-	UPROPERTY()
-	FName PinName;
-
-	/** Type info for the pin */
-	UPROPERTY()
-	struct FEdGraphPinType PinType;
-
-	/** Desired direction for the pin. The direction will be forced to work with the node if necessary */
-	UPROPERTY()
-	TEnumAsByte<EEdGraphPinDirection> DesiredPinDirection;
-
-	/** The default value of the pin */
-	UPROPERTY()
-	FString PinDefaultValue;
-
-	friend FArchive& operator <<(FArchive& Ar, FUserPinInfo& Info);
-
-};
 
 // This structure describes metadata associated with a user declared function or macro
 // It will be turned into regular metadata during compilation

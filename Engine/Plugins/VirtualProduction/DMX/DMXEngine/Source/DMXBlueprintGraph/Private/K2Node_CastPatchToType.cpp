@@ -35,61 +35,6 @@ UDEPRECATED_K2Node_CastPatchToType::UDEPRECATED_K2Node_CastPatchToType()
 	bIsExposed = false;
 }
 
-/** 
- * Since we are overriding serialization (read comment below in ::Serialize(), and we are trying to serialize
- * FUserPinInfo data (for the user defined pins we are creating in this node), it'll not compile if we don't
- * define this operator that "explains" how to serialize the FUserPinInfos
- */ 
-FArchive& operator<<(FArchive& Ar, FUserPinInfo& Info)
-{
-	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-
-	if (Ar.CustomVer(FFrameworkObjectVersion::GUID) >= FFrameworkObjectVersion::PinsStoreFName)
-	{
-		Ar << Info.PinName;
-	}
-	else
-	{
-		FString PinNameStr;
-		Ar << PinNameStr;
-		Info.PinName = *PinNameStr;
-	}
-
-	if (Ar.UEVer() >= VER_UE4_SERIALIZE_PINTYPE_CONST)
-	{
-		Info.PinType.Serialize(Ar);
-		Ar << Info.DesiredPinDirection;
-	}
-	else
-	{
-		check(Ar.IsLoading());
-
-		bool bIsArray = (Info.PinType.ContainerType == EPinContainerType::Array);
-		Ar << bIsArray;
-
-		bool bIsReference = Info.PinType.bIsReference;
-		Ar << bIsReference;
-
-		Info.PinType.ContainerType = (bIsArray ? EPinContainerType::Array : EPinContainerType::None);
-		Info.PinType.bIsReference = bIsReference;
-
-		FString PinCategoryStr;
-		FString PinSubCategoryStr;
-		
-		Ar << PinCategoryStr;
-		Ar << PinSubCategoryStr;
-
-		Info.PinType.PinCategory = *PinCategoryStr;
-		Info.PinType.PinSubCategory = *PinSubCategoryStr;
-
-		Ar << Info.PinType.PinSubCategoryObject;
-	}
-
-	Ar << Info.PinDefaultValue;
-
-	return Ar;
-}
-
 /**
  * What we need here is to serialize this node in both the parent and grand parent ways, because one will serialize the 
  * user defined pins (since this extends from UK2Node_EditablePinBase), but by doing only the parent serialization, 

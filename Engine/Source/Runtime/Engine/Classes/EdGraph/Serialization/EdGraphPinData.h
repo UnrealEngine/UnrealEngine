@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// This file is also compiled into programs that read packages without linking Engine, such as
-// UnrealAssetEdit. It may include only Core and CoreUObject.
+// This file is also compiled into programs that do not link Engine. It may include only Core
+// and CoreUObject.
 
 #pragma once
 
@@ -176,35 +176,49 @@ private:
 };
 
 /**
- * How a pin goes through an archive: UEdGraphPin in Engine, and the pins of a program that
- * reads packages without Engine, where the references a pin holds to other pins stay
- * references. Finding the pin a reference names, creating pins and keeping links symmetrical
- * while transacting stay with the caller.
+ * How a pin goes through an archive. Finding the pin a reference names, creating pins and
+ * keeping links symmetrical while transacting stay with the caller.
  */
 namespace UE::EdGraphSerialization
 {
 
-/** An array of pins, or of references to pins, starts with its length. */
+/** Serializes the length of an array of pins, or of references to pins. */
 inline void SerializePinArrayNum(FArchive& Ar, int32& ArrayNum)
 {
 	Ar << ArrayNum;
 }
 
-/** A pin in such an array, or a single reference to a pin, starts with whether it is null. */
-inline void SerializePinIsNull(FArchive& Ar, bool& bNullPtr)
+/**
+ * Serializes a reference to a pin: whether it is null and, when it is not, the node that owns
+ * the pin and the id of the pin. Returns whether the reference is not null.
+ */
+template <typename NodeType>
+bool SerializePinReference(FArchive& Ar, bool& bNullPtr, NodeType& OwningNode, FGuid& PinGuid)
 {
 	Ar << bNullPtr;
+	if (bNullPtr)
+	{
+		return false;
+	}
+	Ar << OwningNode;
+	Ar << PinGuid;
+	return true;
 }
 
 /**
- * What follows for a pin that is not null: the node that owns it and its id. A reference ends
- * here. In the array of the node that owns the pin, the pin itself follows (FPinSerializer).
+ * Serializes a pin in the array of the node that owns it: a reference to the pin and, unless
+ * the reference is null, the pin itself, which SerializePin serializes. Returns whether the
+ * reference is not null.
  */
-template <typename NodeType>
-void SerializePinIdentity(FArchive& Ar, NodeType& OwningNode, FGuid& PinGuid)
+template <typename NodeType, typename SerializePinType>
+bool SerializeOwnedPin(FArchive& Ar, bool& bNullPtr, NodeType& OwningNode, FGuid& PinGuid, SerializePinType&& SerializePin)
 {
-	Ar << OwningNode;
-	Ar << PinGuid;
+	if (!SerializePinReference(Ar, bNullPtr, OwningNode, PinGuid))
+	{
+		return false;
+	}
+	SerializePin();
+	return true;
 }
 
 /** How a pin goes through an archive. A struct so that a pin can befriend it: part of what a pin stores is not public. */
@@ -213,8 +227,7 @@ struct FPinSerializer
 	/**
 	 * PinClass is an FEdGraphPinData with what a pin has besides its data: OwningNode, the node
 	 * that owns it, and AreOrphanPinsEnabled(). Links says how the references the pin holds to
-	 * other pins go through the archive, each built from SerializePinArrayNum,
-	 * SerializePinIsNull and SerializePinIdentity:
+	 * other pins go through the archive:
 	 *   SerializeLinkedTo(Ar, Pin) and SerializeSubPins(Ar, Pin), arrays of references;
 	 *   SerializeParentPin(Ar, Pin) and SerializeReferencePassThroughConnection(Ar, Pin), one
 	 *   reference each.

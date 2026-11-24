@@ -66,7 +66,7 @@ void UK2Node_DynamicCast::Serialize(FArchive& Ar)
 
 	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
-	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::DynamicCastNodesUsePureStateEnum)
+	if (!UE::K2NodeSerialization::SerializeDynamicCastPureState(Ar, PureState))
 	{
 		if (bIsPureCast_DEPRECATED)
 		{
@@ -76,10 +76,6 @@ void UK2Node_DynamicCast::Serialize(FArchive& Ar)
 		{
 			PureState = EPureState::Impure;
 		}
-	}
-	else
-	{
-		Ar << PureState;
 	}
 }
 

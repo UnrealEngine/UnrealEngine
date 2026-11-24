@@ -14,6 +14,7 @@
 #include "K2Node.h"
 #include "KismetCompilerMisc.h"
 #include "Math/Color.h"
+#include "Serialization/K2NodeSerialization.h"
 #include "Templates/SubclassOf.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/ObjectMacros.h"
@@ -24,14 +25,6 @@
 class FString;
 class UEdGraphPin;
 class UObject;
-
-UENUM()
-enum class EPureState : uint8
-{
-	Pure,
-	Impure,
-	UseDefault
-};
 
 UCLASS(MinimalAPI)
 class UK2Node_DynamicCast : public UK2Node

@@ -1898,18 +1898,18 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 	bool bRetVal = true;
 
 	bool bNullPtr = PinRef == nullptr;
-	UE::EdGraphSerialization::SerializePinIsNull(Ar, bNullPtr);
-	if (bNullPtr)
+	UEdGraphNode* LocalOwningNode = nullptr;
+	FGuid PinGuid;
+	if (!bNullPtr && !Ar.IsLoading())
 	{
-		if (Ar.IsLoading())
-		{
-			PinRef = nullptr;
-		}
+		LocalOwningNode = PinRef->OwningNode;
+		PinGuid = PinRef->PinId;
 	}
-	else
+
+	// What is done with a reference that is not null: the pin it names is found, or will be
+	// once it exists, and in the array of the node that owns the pin, the pin is serialized.
+	const auto SerializeReferencedPin = [&]()
 	{
-		UEdGraphNode* LocalOwningNode = nullptr;
-		FGuid PinGuid;
 		if (!Ar.IsLoading())
 		{
 #if DO_CHECK
@@ -1932,11 +1932,7 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 				}
 			}
 #endif //DO_CHECK
-			LocalOwningNode = PinRef->OwningNode;
-			PinGuid = PinRef->PinId;
 		}
-
-		UE::EdGraphSerialization::SerializePinIdentity(Ar, LocalOwningNode, PinGuid);
 
 		// The connected Pin may no longer exist if the node it belonged to failed to load, 
 		// treat it as if it was serialized as bNullPtr = true
@@ -2060,6 +2056,22 @@ bool UEdGraphPin::SerializePin(FArchive& Ar, UEdGraphPin*& PinRef, int32 ArrayId
 			PinRef->Serialize(Ar);
 			check(!PinRef->bWasTrashed);
 		}
+	};
+
+	if (ResolveType == EPinResolveType::OwningNode)
+	{
+		if (!UE::EdGraphSerialization::SerializeOwnedPin(Ar, bNullPtr, LocalOwningNode, PinGuid, SerializeReferencedPin) && Ar.IsLoading())
+		{
+			PinRef = nullptr;
+		}
+	}
+	else if (UE::EdGraphSerialization::SerializePinReference(Ar, bNullPtr, LocalOwningNode, PinGuid))
+	{
+		SerializeReferencedPin();
+	}
+	else if (Ar.IsLoading())
+	{
+		PinRef = nullptr;
 	}
 
 	return bRetVal;

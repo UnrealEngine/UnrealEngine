@@ -77,65 +77,6 @@ const TMap<FName, FString>& FKismetUserDeclaredFunctionMetadata::GetMetaDataMap(
 //////////////////////////////////////////////////////////////////////////
 // FUserPinInfo
 
-FArchive& operator<<(FArchive& Ar, FUserPinInfo& Info)
-{
-	Ar.UsingCustomVersion(FFrameworkObjectVersion::GUID);
-
-	if (Ar.CustomVer(FFrameworkObjectVersion::GUID) >= FFrameworkObjectVersion::PinsStoreFName)
-	{
-		Ar << Info.PinName;
-	}
-	else
-	{
-		FString PinNameStr;
-		Ar << PinNameStr;
-		Info.PinName = *PinNameStr;
-	}
-
-	if (Ar.UEVer() >= VER_UE4_SERIALIZE_PINTYPE_CONST)
-	{
-		Info.PinType.Serialize(Ar);
-		Ar << Info.DesiredPinDirection;
-	}
-	else
-	{
-		check(Ar.IsLoading());
-
-		bool bIsArray = (Info.PinType.ContainerType == EPinContainerType::Array);
-		Ar << bIsArray;
-
-		bool bIsReference = Info.PinType.bIsReference;
-		Ar << bIsReference;
-
-		Info.PinType.ContainerType = (bIsArray ? EPinContainerType::Array : EPinContainerType::None);
-		Info.PinType.bIsReference = bIsReference;
-
-		FString PinCategoryStr;
-		FString PinSubCategoryStr;
-		
-		Ar << PinCategoryStr;
-		Ar << PinSubCategoryStr;
-
-		Info.PinType.PinCategory = *PinCategoryStr;
-		Info.PinType.PinSubCategory = *PinSubCategoryStr;
-
-		bool bFixupPinCategories =
-			((Info.PinType.PinCategory == TEXT("double")) || (Info.PinType.PinCategory == TEXT("float")));
-
-		if (bFixupPinCategories)
-		{
-			Info.PinType.PinCategory = TEXT("real");
-			Info.PinType.PinSubCategory = TEXT("double");
-		}
-
-		Ar << Info.PinType.PinSubCategoryObject;
-	}
-
-	Ar << Info.PinDefaultValue;
-
-	return Ar;
-}
-
 //////////////////////////////////////////////////////////////////////////
 // UK2Node_EditablePinBase
 
@@ -260,7 +201,7 @@ void UK2Node_EditablePinBase::Serialize(FArchive& Ar)
 	TArray<FUserPinInfo> SerializedItems;
 	if (Ar.IsLoading())
 	{
-		Ar << SerializedItems;
+		UE::K2NodeSerialization::SerializeUserDefinedPins(Ar, SerializedItems);
 
 		const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 
@@ -366,7 +307,7 @@ void UK2Node_EditablePinBase::Serialize(FArchive& Ar)
 			SerializedItems.Add(*(UserDefinedPins[Index].Get()));
 		}
 
-		Ar << SerializedItems;
+		UE::K2NodeSerialization::SerializeUserDefinedPins(Ar, SerializedItems);
 	}
 	else
 	{

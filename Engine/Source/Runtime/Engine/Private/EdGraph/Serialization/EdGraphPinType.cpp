@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-// This file is also compiled into programs that read packages without linking Engine, such as
-// UnrealAssetEdit. It may include only Core and CoreUObject.
+// This file is also compiled into programs that do not link Engine. It may include only Core
+// and CoreUObject.
 
 #include "EdGraph/Serialization/EdGraphPinType.h"
 
