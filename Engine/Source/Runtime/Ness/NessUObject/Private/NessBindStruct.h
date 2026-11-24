@@ -39,6 +39,8 @@ void			DropStruct(const UStruct* Struct);
 // Flush operations
 
 void			SchemaBindPendingDataDefinedTypes(bool bBindDefaults = true);
+uint32			GetSchemaBindGeneration();
+void			NoteSchemaBound();
 void			DispatchDefaultBinds();
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

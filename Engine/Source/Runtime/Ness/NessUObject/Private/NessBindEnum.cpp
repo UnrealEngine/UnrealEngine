@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindEnum.h"
+#include "NessBindStruct.h"
 #include "NessDrainBinding.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
@@ -169,6 +170,7 @@ bool DeclareEnum(FEnumId Id, const UEnum* Enum)
 	FType Type = IndexType(Enum);
 	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
 	AddDynamicEnum(Enum, Id);
+	NoteSchemaBound();
 	return true;
 }
 

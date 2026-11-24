@@ -28,6 +28,19 @@
 namespace Ness::UE
 {
 
+///////////////////////////////////////////////////////////////////////////////
+static std::atomic<uint32> GSchemaBindGeneration = 0;
+
+void NoteSchemaBound()
+{
+	GSchemaBindGeneration.fetch_add(1, std::memory_order_release);
+}
+
+uint32 GetSchemaBindGeneration()
+{
+	return GSchemaBindGeneration.load(std::memory_order_acquire);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 // Selection and policy helpers
 
@@ -787,6 +800,7 @@ bool FStructSchemaBinder::Bind(FIndexedStruct Request)
 		checkf(EnumRequests.Contains(Dependency), TEXT("'%s' depends on undiscovered enum '%s'"), *GIds.Debug.Print(Id), *Dependency.Enum->GetPathName());
 	}
 
+	NoteSchemaBound();
 	return true;
 }
 

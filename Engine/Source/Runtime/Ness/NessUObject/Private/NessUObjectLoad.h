@@ -96,6 +96,7 @@ private:
 	TMap<int32, FStructView>						DefaultInstanceViews;
 	TArray<FStructView>								PropertyBagViews;
 	FLoadBatchPtr									Plans;
+	uint32											PlansGeneration = 0;
 };
 
 } // namespace Ness::UE

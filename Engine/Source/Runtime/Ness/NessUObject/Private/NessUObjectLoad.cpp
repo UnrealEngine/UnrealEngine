@@ -279,6 +279,7 @@ void FLinkerBatchLoader::Prepare()
 	SchemaBindPendingDataDefinedTypes();
 
 	// Create load plans
+	PlansGeneration = GetSchemaBindGeneration();
 	Plans = CreateLoadPlans(Batch.MountedBatch, Bindings, Batch.LoadStructIds, ESchemaFormat::StableNames);
 
 	// Load and bind property bags before any export is loaded
@@ -371,6 +372,7 @@ void FLinkerBatchLoader::CacheParametricPropertySchemas(TConstArrayView<FStructS
 		if (GIds.Indexer.Resolve(Id).Name.IsParametric() && !GUE.Customs.FindStruct(FBindId(Id)))
 		{
 			GUE.Factories->Fields.BindFromSchema(FDualStructId(Id));
+			NoteSchemaBound();
 			GetUObjectLoadStats().NumBoundMetaSchemas.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
