@@ -419,7 +419,7 @@ void FRemoteControlUIModule::UnregisterDetailRowExtension()
 
 void FRemoteControlUIModule::RegisterEvents()
 {
-	FEditorDelegates::PostUndoRedo.AddRaw(this, &FRemoteControlUIModule::RefreshPanels);
+	FEditorDelegates::PostUndoRedo.AddRaw(this, &FRemoteControlUIModule::OnPostUndoRedo);
 }
 
 void FRemoteControlUIModule::UnregisterEvents()
@@ -1572,6 +1572,11 @@ UMeshComponent* FRemoteControlUIModule::GetSelectedMeshComponentToBeModified(UOb
 	return MeshComponentToBeModified;
 }
 
+
+void FRemoteControlUIModule::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
+{
+	RefreshPanels();
+}
 
 void FRemoteControlUIModule::RefreshPanels()
 {

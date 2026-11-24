@@ -968,7 +968,7 @@ void UNiagaraScratchPadViewModel::ObjectTransacted(UObject* Object, const FTrans
 	}
 }
 
-void UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels()
+void UNiagaraScratchPadViewModel::ResetUndoneScriptViewModels(TConstArrayView<UObject*> Objects)
 {
 	const TArray<TWeakObjectPtr<UNiagaraScript>> Scripts = MoveTemp(UndoneScripts);
 	UndoneScripts.Reset();

@@ -75,7 +75,7 @@ public:
 private:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void PostUndoRedo();
+	void PostUndoRedo(TConstArrayView<UObject*> Objects);
 	
 private:
 

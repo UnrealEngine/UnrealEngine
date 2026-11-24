@@ -25,7 +25,7 @@ public:
 	explicit FNiagaraStatelessEmitterTemplateViewModel(UNiagaraStatelessEmitterTemplate* EmitterTemplate);
 	virtual ~FNiagaraStatelessEmitterTemplateViewModel();
 
-	void PostUndoRedo();
+	void PostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	//- Begin: FNotifyHook
 	virtual void NotifyPreChange(FProperty* PropertyAboutToChange) override;

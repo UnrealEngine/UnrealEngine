@@ -230,7 +230,7 @@ namespace UE::AnimGenOffline
 
 		// Runs once after every undo and redo. An undo that removes a spline actor leaves its character attached to the dead
 		// mount, because Sequencer attaches outside of the undo buffer, so the tracked sequencers free such characters here.
-		void OnPostUndoRedo();
+		void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 		// Removes the object transacted and post undo redo bindings. Does nothing for a binding that is not there.
 		void UnbindTransactionDelegates();

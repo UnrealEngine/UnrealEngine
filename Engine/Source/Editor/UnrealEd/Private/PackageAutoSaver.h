@@ -75,7 +75,7 @@ private:
 	/**
 	 * Called when an undo/redo operation happens.
 	 */
-	void OnUndoRedo();
+	void OnUndoRedo(TConstArrayView<UObject*> Objects);
 
 	/**
 	 * Dirty sync handling for the auto-save uncontrolled changelist.

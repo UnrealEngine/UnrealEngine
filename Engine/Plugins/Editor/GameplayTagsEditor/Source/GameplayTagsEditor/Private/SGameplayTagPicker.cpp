@@ -1740,7 +1740,7 @@ void SGameplayTagPicker::SetTagContainers(TConstArrayView<FGameplayTagContainer>
 	TagContainers = InTagContainers;
 }
 
-void SGameplayTagPicker::OnPostUndoRedo()
+void SGameplayTagPicker::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	OnRefreshTagContainers.ExecuteIfBound(*this);
 }

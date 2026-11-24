@@ -47,7 +47,10 @@ FInterchangeTestPlanPipelineSettingsLayout::~FInterchangeTestPlanPipelineSetting
 
 void FInterchangeTestPlanPipelineSettingsLayout::CustomizeHeader(TSharedRef<IPropertyHandle> StructPropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& StructCustomizationUtils)
 {
-	FEditorDelegates::PostUndoRedo.AddSP(this, &FInterchangeTestPlanPipelineSettingsLayout::RefreshLayout);
+	FEditorDelegates::PostUndoRedo.AddSPLambda(this, [this](TConstArrayView<UObject*> Objects)
+	{
+		RefreshLayout();
+	});
 
 	StructProperty = StructPropertyHandle;
 	PropertyUtilities = StructCustomizationUtils.GetPropertyUtilities();

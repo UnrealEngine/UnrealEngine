@@ -656,7 +656,7 @@ void FObjectMixerEditorList::BindRefreshDelegates()
 		RequestRebuildList();
 	}));
 
-	DelegateHandles.Add(FEditorDelegates::PostUndoRedo.AddLambda([this]()
+	DelegateHandles.Add(FEditorDelegates::PostUndoRedo.AddLambda([this](TConstArrayView<UObject*> Objects)
 	{
 		RequestRebuildList();
 

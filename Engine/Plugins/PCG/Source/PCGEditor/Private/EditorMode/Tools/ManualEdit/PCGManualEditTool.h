@@ -63,7 +63,7 @@ private:
 	void EnableSpawnersOnComponent(UPCGComponentBase* InComponent);
 	void RestoreEnabledSpawners();
 	void OnEditorSelectionChanged(UObject* Object);
-	void OnPostUndoRedo();
+	void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPCGInteractiveToolSettings_ManualEdit> ToolSettings;

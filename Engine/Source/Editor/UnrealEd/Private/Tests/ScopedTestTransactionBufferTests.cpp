@@ -7,6 +7,7 @@
 #include "Editor/Transactor.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
 #include "ScopedTransaction.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -144,7 +145,7 @@ void FScopedTestTransactionBufferSpec::Define()
 		const int32 UserUndoCount = UserBuffer.GetUndoCount();
 		const bool bUserValue = UserObject->bIsEventCurve;
 		int32 PostUndoRedoCount = 0;
-		const FDelegateHandle Handle = FEditorDelegates::PostUndoRedo.AddLambda([&PostUndoRedoCount]()
+		const FDelegateHandle Handle = FEditorDelegates::PostUndoRedo.AddLambda([&PostUndoRedoCount](TConstArrayView<UObject*> Objects)
 		{
 			++PostUndoRedoCount;
 		});
@@ -157,6 +158,45 @@ void FScopedTestTransactionBufferSpec::Define()
 		TestEqual(TEXT("the user's object is untouched"), UserObject->bIsEventCurve, bUserValue);
 		TestEqual(TEXT("the user's history keeps its entries"), UserBuffer.GetQueueLength(), UserQueueLength);
 		TestEqual(TEXT("the user's history was not undone"), UserBuffer.GetUndoCount(), UserUndoCount);
+	});
+
+	It(TEXT("reports affected objects with restored values after undo and redo"), [this]()
+	{
+		const FScopedTestTransactionBuffer TestTransactions;
+		UCurveFloat* FirstObject = NewTransientObject();
+		UCurveFloat* SecondObject = NewTransientObject();
+		{
+			const FScopedTransaction Transaction(NSLOCTEXT("ScopedTestTransactionBufferTests", "ToggleBoth", "Toggle both curves"));
+			FirstObject->Modify();
+			SecondObject->Modify();
+			FirstObject->bIsEventCurve = true;
+			SecondObject->bIsEventCurve = true;
+		}
+
+		TArray<UObject*> RestoredObjects;
+		bool bExpectedValue = false;
+		const FDelegateHandle Handle = FEditorDelegates::PostUndoRedo.AddLambda([this, &RestoredObjects, &bExpectedValue, FirstObject, SecondObject](TConstArrayView<UObject*> Objects)
+		{
+			RestoredObjects.Append(Objects.GetData(), Objects.Num());
+			TestEqual(TEXT("first object has its restored value during notification"), FirstObject->bIsEventCurve, bExpectedValue);
+			TestEqual(TEXT("second object has its restored value during notification"), SecondObject->bIsEventCurve, bExpectedValue);
+		});
+		ON_SCOPE_EXIT
+		{
+			FEditorDelegates::PostUndoRedo.Remove(Handle);
+		};
+
+		TestTrue(TEXT("undo succeeded"), GEditor->UndoTransaction());
+		TestEqual(TEXT("undo reports only the two affected objects"), RestoredObjects.Num(), 2);
+		TestTrue(TEXT("undo reports the first object"), RestoredObjects.Contains(FirstObject));
+		TestTrue(TEXT("undo reports the second object"), RestoredObjects.Contains(SecondObject));
+
+		RestoredObjects.Reset();
+		bExpectedValue = true;
+		TestTrue(TEXT("redo succeeded"), GEditor->RedoTransaction());
+		TestEqual(TEXT("redo reports only the two affected objects"), RestoredObjects.Num(), 2);
+		TestTrue(TEXT("redo reports the first object"), RestoredObjects.Contains(FirstObject));
+		TestTrue(TEXT("redo reports the second object"), RestoredObjects.Contains(SecondObject));
 	});
 
 	It(TEXT("lets an object the test's transactions referenced be garbage collected once the scope ends"), [this]()

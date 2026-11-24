@@ -107,7 +107,7 @@ private:
 	/** Edit copies don't follow their original script, so undo/redo inside one is noted here and the copy rebuilt once every undo client has run. */
 	void ObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionEvent);
 
-	void ResetUndoneScriptViewModels();
+	void ResetUndoneScriptViewModels(TConstArrayView<UObject*> Objects);
 
 	void ScriptGraphNodeSelectionChanged(TWeakPtr<FNiagaraScratchPadScriptViewModel> InScriptViewModelWeak);
 

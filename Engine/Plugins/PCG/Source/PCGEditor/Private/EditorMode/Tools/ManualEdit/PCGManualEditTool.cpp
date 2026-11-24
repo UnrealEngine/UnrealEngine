@@ -239,7 +239,7 @@ void UPCGManualEditTool::OnEditorSelectionChanged(UObject* Object)
 	SelectedActors->EndBatchSelectOperation();
 }
 
-void UPCGManualEditTool::OnPostUndoRedo()
+void UPCGManualEditTool::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	if (bClampingUndoRedo || TransactionHistoryMarker == INDEX_NONE || !GEditor || !GEditor->Trans)
 	{

@@ -32,7 +32,7 @@ FNiagaraStatelessEmitterTemplateViewModel::~FNiagaraStatelessEmitterTemplateView
 	FEditorDelegates::PostUndoRedo.RemoveAll(this);
 }
 
-void FNiagaraStatelessEmitterTemplateViewModel::PostUndoRedo()
+void FNiagaraStatelessEmitterTemplateViewModel::PostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	BuildOutputVariables();
 	OnTemplateChangedDelegate.Broadcast();

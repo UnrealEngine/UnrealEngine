@@ -5742,7 +5742,15 @@ void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext
 	InvalidateAllViewportsAndHitProxies();
 
 	InflightUndoClients.Empty();
-	FEditorDelegates::PostUndoRedo.Broadcast();
+
+	TArray<UObject*> TransactionObjects;
+	TransactionObjects.Reserve(CurrentUndoRedoContext->TransactionObjects.Num());
+	for (const TPair<UObject*, FTransactionObjectEvent>& Entry : CurrentUndoRedoContext->TransactionObjects)
+	{
+		TransactionObjects.Add(Entry.Key);
+	}
+
+	FEditorDelegates::PostUndoRedo.Broadcast(TransactionObjects);
 }
 
 bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)

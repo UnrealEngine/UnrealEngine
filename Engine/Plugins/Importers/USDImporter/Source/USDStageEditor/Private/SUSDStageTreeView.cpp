@@ -391,13 +391,11 @@ void SUsdStageTreeView::Construct(const FArguments& InArgs)
 
 	OnPrimSelectionChanged = InArgs._OnPrimSelectionChanged;
 
-	PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddLambda(
-		[this]()
-		{
-			// This is in charge of restoring our expansion states after we undo/redo a prim rename
-			RequestExpansionStateRestore();
-		}
-	);
+	PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddLambda([this](TConstArrayView<UObject*> Objects)
+	{
+		// This is in charge of restoring our expansion states after we undo/redo a prim rename
+		RequestExpansionStateRestore();
+	});
 
 	UICommandList = MakeShared<FUICommandList>();
 	UICommandList->MapAction(

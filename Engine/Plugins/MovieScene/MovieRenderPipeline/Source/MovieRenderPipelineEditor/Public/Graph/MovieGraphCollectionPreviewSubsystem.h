@@ -162,7 +162,7 @@ private:
 	void HandleLevelChanged(ULevel* InLevel, UWorld* InWorld);
 	void HandleFolderMoved(UWorld& InWorld, const FFolder& InOldFolder, const FFolder& InNewFolder);
 	void HandleFolderDeleted(UWorld& InWorld, const FFolder& InFolder);
-	void HandlePostUndoRedo();
+	void HandlePostUndoRedo(TConstArrayView<UObject*> Objects);
 	void HandleMapChange(uint32 InMapChangeFlags);
 	void HandleWorldCleanup(UWorld* InWorld, bool bInSessionEnded, bool bInCleanupResources);
 

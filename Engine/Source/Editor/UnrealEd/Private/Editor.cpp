@@ -94,7 +94,7 @@ FSimpleMulticastDelegate								FEditorDelegates::NewCurrentLevel;
 FEditorDelegates::FOnMapChanged							FEditorDelegates::MapChange;
 FEditorDelegates::FOnCollectAdditionalActorsToPreview	FEditorDelegates::CollectAdditionalActorsToPreview;
 FSimpleMulticastDelegate								FEditorDelegates::LayerChange;
-FSimpleMulticastDelegate								FEditorDelegates::PostUndoRedo;
+FEditorDelegates::FOnPostUndoRedo						FEditorDelegates::PostUndoRedo;
 FEditorDelegates::FOnModeChanged						FEditorDelegates::ChangeEditorMode;
 FSimpleMulticastDelegate								FEditorDelegates::SurfProps;
 FSimpleMulticastDelegate								FEditorDelegates::SelectedProps;

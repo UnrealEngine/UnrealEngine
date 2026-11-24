@@ -320,7 +320,10 @@ namespace Metasound::Editor
 					]
 			];
 
-		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddSP(this, &SMetasoundInputBrowser::RefreshAllRows);
+		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddSPLambda(this, [this](TConstArrayView<UObject*> Objects)
+		{
+			RefreshAllRows();
+		});
 	}
 
 	SMetasoundInputBrowser::~SMetasoundInputBrowser()

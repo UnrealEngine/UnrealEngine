@@ -59,6 +59,7 @@ private:
 	void CustomizeCollectionDetails(UMaterialParameterCollection* Collection);
 
 	void OnObjectPropertyChanged(UObject* Object, FPropertyChangedEvent& PropertyChangedEvent);
+	void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	void UnbindDelegates();
 

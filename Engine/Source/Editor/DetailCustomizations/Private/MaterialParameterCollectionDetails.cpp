@@ -296,7 +296,7 @@ void FMaterialParameterCollectionDetails::CustomizeDetails(IDetailLayoutBuilder&
 	DetailLayout = &InDetailLayout;
 
 	// Bind delegates for detecting undo/redo and property changes in other objects.
-	FEditorDelegates::PostUndoRedo.AddRaw(DetailLayout, &IDetailLayoutBuilder::ForceRefreshDetails);
+	FEditorDelegates::PostUndoRedo.AddRaw(this, &FMaterialParameterCollectionDetails::OnPostUndoRedo);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddRaw(this, &FMaterialParameterCollectionDetails::OnObjectPropertyChanged);
 
 	// Customize the details of each collection being customized.
@@ -335,13 +335,18 @@ void FMaterialParameterCollectionDetails::OnObjectPropertyChanged(UObject* Objec
 	}
 }
 
+void FMaterialParameterCollectionDetails::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
+{
+	DetailLayout->ForceRefreshDetails();
+}
+
 void FMaterialParameterCollectionDetails::UnbindDelegates()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 
 	if (DetailLayout)
 	{
-		FEditorDelegates::PostUndoRedo.RemoveAll(DetailLayout);
+		FEditorDelegates::PostUndoRedo.RemoveAll(this);
 	}
 }
 

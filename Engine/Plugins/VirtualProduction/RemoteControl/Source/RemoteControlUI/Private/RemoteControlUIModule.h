@@ -251,6 +251,7 @@ private:
 
 	/** Attempts to refresh the details panel. */
 	void RefreshPanels();
+	void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	/** Check if a sub menu should be created when ctrl+click on the eyeball icon in the details view */
 	bool ShouldCreateSubMenuForChildProperties(const TSharedPtr<SRemoteControlPanel>& InPanel, const FRCExposesPropertyArgs InPropertyArgs) const;

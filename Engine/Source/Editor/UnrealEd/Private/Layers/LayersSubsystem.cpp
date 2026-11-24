@@ -48,7 +48,7 @@ private:
 	/**
 	 * Delegate handler for FEditorDelegates::PostUndoRedo. It internally calls LayersSubsystem->PostUndoRedo() to refresh the actors of each layer.
 	 **/
-	void OnPostUndoRedo();
+	void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	ULayersSubsystem* LayersSubsystem;
 
@@ -114,7 +114,7 @@ void FLayersBroadcast::OnEditorRefreshLayerBrowser()
 	LayersSubsystem->EditorRefreshLayerBrowser();
 }
 
-void FLayersBroadcast::OnPostUndoRedo()
+void FLayersBroadcast::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	LayersSubsystem->PostUndoRedo();
 }

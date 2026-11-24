@@ -155,7 +155,7 @@ private:
 		Duplicate,
 	};
 
-	UE_API void OnPostUndoRedo();
+	UE_API void OnPostUndoRedo(TConstArrayView<UObject*> Objects);
 
 	/** Verify the tags are all valid and if not prompt the user. */
 	UE_API void VerifyAssetTagValidity();

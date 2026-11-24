@@ -353,7 +353,10 @@ void UUnrealEdEngine::Init(IEngineLoop* InEngineLoop)
 
 		// editordelegates
 		Hooks.LoadSelectedAssetsIfNeeded.BindLambda([]() { FEditorDelegates::LoadSelectedAssetsIfNeeded.Broadcast(); });
-		Hooks.PostUndoRedoForwardHandle = FEditorDelegates::PostUndoRedo.AddLambda([]() { GetPropertyEditorHooks().PostUndoRedo.Broadcast(); });
+		Hooks.PostUndoRedoForwardHandle = FEditorDelegates::PostUndoRedo.AddLambda([](TConstArrayView<UObject*> Objects)
+		{
+			GetPropertyEditorHooks().PostUndoRedo.Broadcast();
+		});
 
 		// classutils
 		Hooks.GetClassFromString.BindLambda([](const FString& ClassName) -> UClass* { return FEditorClassUtils::GetClassFromString(ClassName); });

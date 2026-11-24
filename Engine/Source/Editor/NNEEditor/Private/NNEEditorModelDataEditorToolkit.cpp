@@ -209,7 +209,10 @@ namespace UE::NNEEditor::Private
 			Runtimes.Emplace(RuntimeName, TargetPlatformView, View);
 		}
 		ReloadSettings();
-		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddRaw(this, &FModelDataEditorToolkit::ReloadSettings);
+		PostUndoRedoHandle = FEditorDelegates::PostUndoRedo.AddLambda([this](TConstArrayView<UObject*> Objects)
+		{
+			ReloadSettings();
+		});
 
 		const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("NNEModelDataEditorLayout")
 			->AddArea

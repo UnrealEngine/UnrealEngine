@@ -221,8 +221,9 @@ struct FEditorDelegates
 	static UNREALED_API FOnCollectAdditionalActorsToPreview CollectAdditionalActorsToPreview;
 	/** Called when an actor is added to a layer */
 	static UNREALED_API FSimpleMulticastDelegate LayerChange;
-	/** Called after an undo/redo */
-	static UNREALED_API FSimpleMulticastDelegate PostUndoRedo;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPostUndoRedo, TConstArrayView<UObject*>);
+	/** Called after graph repair and editor Undo clients, with the objects restored by Undo/Redo. */
+	static UNREALED_API FOnPostUndoRedo PostUndoRedo;
 	/** surfprops changed */
 	static UNREALED_API FSimpleMulticastDelegate SurfProps;
 	/** Sent when requesting to display the properties of selected actors or BSP surfaces */

@@ -601,7 +601,7 @@ void UMovieGraphCollectionPreviewSubsystem::HandleLevelChanged(ULevel* InLevel, 
 	}
 }
 
-void UMovieGraphCollectionPreviewSubsystem::HandlePostUndoRedo()
+void UMovieGraphCollectionPreviewSubsystem::HandlePostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	MarkPreviewOutOfDate();
 }

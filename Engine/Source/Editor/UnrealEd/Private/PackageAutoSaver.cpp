@@ -816,7 +816,7 @@ void FPackageAutoSaver::OnPackageSaved(const FString& Filename, UPackage* Pkg, F
 	PackagesPendingUpdate.Remove(Pkg);
 }
 
-void FPackageAutoSaver::OnUndoRedo()
+void FPackageAutoSaver::OnUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	bSyncWithDirtyPackageList = true;
 }

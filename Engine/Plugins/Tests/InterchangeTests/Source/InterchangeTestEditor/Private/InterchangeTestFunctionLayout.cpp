@@ -38,7 +38,10 @@ void FInterchangeTestFunctionLayout::CustomizeHeader(TSharedRef<IPropertyHandle>
 	// (adding SP delegates doesn't work if the object hasn't yet been assigned)
 
 	AssetClasses = FInterchangeTestFunction::GetAvailableAssetClasses();
-	FEditorDelegates::PostUndoRedo.AddSP(this, &FInterchangeTestFunctionLayout::RefreshLayout);
+	FEditorDelegates::PostUndoRedo.AddSPLambda(this, [this](TConstArrayView<UObject*> Objects)
+	{
+		RefreshLayout();
+	});
 
 	// Ensure that the details layout is refreshed when resetting the entire struct to default, so that custom data can be rebuilt
 

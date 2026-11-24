@@ -461,7 +461,10 @@ namespace
 			LayoutBuilder = DetailBuilder;
 			// Undo and redo can switch between local tuning and preset rows without using our controls.
 			FEditorDelegates::PostUndoRedo.RemoveAll(this);
-			FEditorDelegates::PostUndoRedo.AddSP(this, &FGridSampleGrassComponentDetails::RefreshLater);
+			FEditorDelegates::PostUndoRedo.AddSPLambda(this, [this](TConstArrayView<UObject*> Objects)
+			{
+				RefreshLater();
+			});
 			CustomizeDetails(*DetailBuilder);
 		}
 

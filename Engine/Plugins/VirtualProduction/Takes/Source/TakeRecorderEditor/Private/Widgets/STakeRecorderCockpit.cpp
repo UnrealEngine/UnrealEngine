@@ -705,7 +705,7 @@ void STakeRecorderCockpit::Tick(const FGeometry& AllottedGeometry, const double 
 	}
 }
 
-void STakeRecorderCockpit::PostUndoRedo()
+void STakeRecorderCockpit::PostUndoRedo(TConstArrayView<UObject*> Objects)
 {
 	RefreshUndefinedTokens();
 }

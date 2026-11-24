@@ -1474,7 +1474,7 @@ namespace UE::AnimGenOffline
 		// notification carries no object, so arming here would regenerate every section on any edit.
 	}
 
-	void FAnimGenOfflineGeneratorEdMode::OnPostUndoRedo()
+	void FAnimGenOfflineGeneratorEdMode::OnPostUndoRedo(TConstArrayView<UObject*> Objects)
 	{
 		for (FSequencerEntry& Entry : SequencerEntries)
 		{
