@@ -40,9 +40,10 @@ namespace UE::MainLoop
 // them, and only the trace and AutoRTFM exits come after.
 static const FStep GProcessSteps[] =
 {
-	{ .Id = Steps::GameThread, .Function = InitGameThreadStep },
-	{ .Id = Steps::LogBacklog, .Function = EnableLogBacklogStep, .Before = { Steps::CommandLine, Steps::Platform } },
-	{ .Id = Steps::CommandLine, .Function = InitCommandLineStep, .After = { Steps::GameThread } },
+	{ .Id = Steps::LogBacklog, .Function = EnableLogBacklogStep, .Before = { Steps::CommandLine, Steps::GameThread, Steps::Platform } },
+	{ .Id = Steps::CommandLine, .Function = InitCommandLineStep },
+	// Some platforms' SetupGameThread() implementations initialize systems (such as FThreadHeartBeat) that read the command line.
+	{ .Id = Steps::GameThread, .Function = InitGameThreadStep, .Requires = { Steps::CommandLine } },
 	{ .Id = Steps::NamedEvents, .Function = InitNamedEventsStep, .After = { Steps::GameThread, Steps::CommandLine }, .Before = { Steps::Platform } },
 	{ .Id = Steps::TerminationHandler, .Function = InitTerminationHandlerStep, .Before = { Steps::Platform } },
 	{ .Id = Steps::Platform, .Function = InitPlatformStep, .Requires = { Steps::CommandLine }, .After = { Steps::GameThread } },
