@@ -39,7 +39,7 @@ void FBindingDrainQueue::Push(TUniquePtr<FRefCountedItemRangeBinding>&& Binding)
 
 void FBindingDrainQueue::Drain()
 {
-	if (Num() == 0 || NumMountedReadSchemas() != 0)
+	if (Num() == 0)
 	{
 		return;
 	}
@@ -79,14 +79,14 @@ void FBindingDrainQueue::NotePark()
 
 void DrainBindings()
 {
-	if (GUE.Factories)
-	{
-		GUE.Factories->ExpiredBindings.Drain();
-	}
-
 	if (NumMountedReadSchemas() != 0)
 	{
 		return;
+	}
+
+	if (GUE.Factories)
+	{
+		GUE.Factories->ExpiredBindings.Drain();
 	}
 
 	GUE.Schemas.FreeRetired();
