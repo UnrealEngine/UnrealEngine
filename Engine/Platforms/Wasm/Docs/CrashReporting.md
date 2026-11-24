@@ -93,9 +93,13 @@ What CrashReportClient uploads from a desktop game (`FPrimaryCrashProperties::Up
 - `CrashContext.runtime-xml`: every section and field the engine wrote (`RuntimeProperties` with `LoginId`, `MachineId`,
   `EpicAccountId`, `UserActivityHint`, `GameSessionID`, `Misc.*`; `PlatformProperties` with the page's `Wasm.*` fields;
   `EngineData`, with the GPU's name; `GameData`), with CrashReportClient's own changes: `UserName` empty and `CommandLine`
-  the page's own options, as a minimal report has them ([Command line](#command-line); `CommandLineRemoved` when there are none, unless `IsInternalBuild` is true); `EpicAccountId` empty unless the player ticked "Allow us to contact
-  you" in the [send dialog](#the-send-dialog) (so never under consent `always` or for an ensure, which have no dialog).
-  `UserDescription` and `bAllowToBeContacted` are the dialog's, once each, as in a minimal report. `ErrorMessage` (free text the page itself fills for a trap or a script error) passes the
+  the page's own options, as a minimal report has them ([Command line](#command-line); `CommandLineRemoved` when there are none, unless `IsInternalBuild` is true); `EpicAccountId`, `MachineId` and `LoginId` empty unless the player ticked "Allow us to contact
+  you" in the [send dialog](#the-send-dialog) (so never under consent `always` or for an ensure, which have no dialog). The
+  browser ID is the same for every game of the site and every page load, so on the web it goes only with the player's opt-in,
+  as the account ID does (CrashReportClient sends it always).
+  `UserDescription` and `bAllowToBeContacted` are the dialog's, once each, as in a minimal report. `ErrorMessage` (free text the page itself fills for a trap or a script error) has the JavaScript stack
+  frames the engine appends to a fatal message (lines in a frame's own form) written as `CallStack`'s are, and any other URL
+  of the page's own origin (or a `blob:` URL, parentheses in its path included) reduced to its file name, then passes the
   page's line mask ([PageContract.md](PageContract.md), Log masking) line by line; `CallStack` keeps its frames, each URL as its
   file name, as in a minimal report (the page's address is in every frame). The engine's `GPUBreadcrumbs` block (a nested
   block in `RuntimeProperties`) is left out. A section that holds anything else but plain elements is sent empty, as in a
@@ -107,9 +111,9 @@ What CrashReportClient uploads from a desktop game (`FPrimaryCrashProperties::Up
   tail is read; a first line says how many bytes were left out). A file last written in the stop's own millisecond or later
   is not sent (it may be another tab's). A game whose `Saved` is in memory (iOS,
   `?saved=memory`, a browser that refuses OPFS) has none: `WasmCrashInfo.json`'s `log_missing` says why.
-- the query's `UserID` is `<LoginId>|<EpicAccountId>|` (the web has no operating system ID; the account part is empty unless
-  the player allowed contact).
-- under consent `ask` the line under the buttons says the account ID is sent only if the player signed in and allows contact,
+- the query's `UserID` is `<LoginId>|<EpicAccountId>|` (the web has no operating system ID), so `||` unless the player
+  allowed contact.
+- under consent `ask` the line under the buttons says the browser ID and the account ID are sent only if the player allows contact,
   and names the log while one may be sent (once the report is assembled, only when there is one).
 - `WasmCrashInfo.json` adds `detail` (`standard`) and `log` (the log's file name, or empty).
 
@@ -146,7 +150,8 @@ other engine data value, the game data (`FGenericCrashContext::SetGameData`), th
   line then passes the page's line mask ([PageContract.md](PageContract.md), Log masking): a token-like run is masked.
 - `CallStack` keeps only its frames: `at <function> (<file>:<line>:<column>)`, `at <file>:wasm-function[<n>]:0x<offset>` (V8)
   or `<function>@<file>:<location>` (SpiderMonkey, JavaScriptCore), each URL of the page's own origin reduced to its file name
-  (no host, folders or query; the game's files load from the page's folder); a frame of another host's script (a portal's ad or
+  (no host, folders or query; the game's files load from the page's folder; a file name that does not read as a name, a token
+  used as one, reads `<page>`); a frame of another host's script (a portal's ad or
   analytics tag that wraps a callback) reads `<other>`, and one of a browser extension's script (`chrome-extension:`,
   `moz-extension:`, `safari-web-extension:`, Safari's `webkit-masked-url:`, any scheme but http and https) `<extension>`, so a
   report names no other site's file and no installed extension (UE-415553). A URL is read against the page's address, so a
@@ -208,14 +213,22 @@ Under consent `ask`, "Send a report" opens CrashReportClient's dialog inside the
   the `json` body, or the `crc` container's `CrashContext.runtime-xml` and `WasmCrashInfo.json` (and a standard report's log). It follows the comment and the
   contact as they are typed.
 - **Comment** (optional, at most 4000 characters, CrashReportClient's `UserCommentSizeLimit` default): sent as the context's
-  `UserDescription` (RuntimeProperties) and `user_comment` in `WasmCrashInfo.json`. It passes the page's line mask first
-  (a query, a `key=value` secret or a token-like run is masked; a line that names the command line is dropped), and the details
-  show it masked. The box says not to include passwords or other personal information.
+  `UserDescription` (RuntimeProperties) and `user_comment` in `WasmCrashInfo.json`. It is normalized (NFC, and the
+  full-width forms of ASCII as ASCII, so a full-width equals sign, U+FF1D, is `=`; no other compatibility mapping, which could
+  split a value with a space), loses Unicode's format characters (bidirectional controls and marks, zero-width characters,
+  the soft hyphen; a line or paragraph separator is a line break), then passes the page's line mask (a query or fragment with
+  a value, a URL's credentials, a JWT, a cookie, a `key=value` secret or a token-like run is masked; a line that names the
+  command line is dropped) and two masks of its own: a value after a key whose letters mix Latin with Cyrillic or Greek
+  (`password=` written with a Cyrillic U+0430 for its `a`), and a run of 20 or more letters and digits with both in it (a
+  pasted code; not a path's name, next to a `/` or `\`). The details show it masked. The box says not to include passwords
+  or other personal information.
 - **Allow us to contact you about this report**: **off by default**, and the dialog says so ("Off by default. Unless you tick
   this, the report has no way to contact you."). Ticked, it asks for an email address; Send refuses to go without a usable
-  one. The report then says `bAllowToBeContacted` true (RuntimeProperties, CrashReportClient's field) and carries the address
+  one (ASCII only: a local part of RFC 5322's atext and dots, a domain of letters, digits and hyphens, so no bidirectional
+  control, zero-width character or look-alike letter gets in). The report then says `bAllowToBeContacted` true (RuntimeProperties, CrashReportClient's field) and carries the address
   as `Wasm.UserContact` (PlatformProperties) and `contact` in `WasmCrashInfo.json`; under `Standard` it also sends the
-  context's `EpicAccountId`, which is what CrashReportClient's opt-in adds (a minimal report has no account ID). Unticked (or unticked again, which clears the address), the report says
+  context's `EpicAccountId`, which is what CrashReportClient's opt-in adds, and the ID the game keeps for this browser
+  (`MachineId`, `LoginId`, and the `UserID` query), which the page sends only with the opt-in (a minimal report has neither). Unticked (or unticked again, which clears the address), the report says
   `bAllowToBeContacted` false and holds no address. `ue-crash-contact` `0` leaves the option out.
 - **Send** uploads; a failed upload says so in the dialog, and Send tries again with the same bytes. **Don't send** closes the
   dialog and sends nothing; the card's button opens it again with what was typed.

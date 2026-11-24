@@ -378,8 +378,8 @@ function stopLead(kind, message) {
 // ue-crash-detail (setting CrashReportDetail) says what a report holds, with CrashReportClient's meaning of each:
 // - "minimal" (the setting's default and the template's, also a page without the meta): the allowlisted report below, no ID of
 //   the player or the browser, no command line, log, game data or free text;
-// - "standard": what CrashReportClient sends from a desktop game (standardContext): the context with its IDs (EpicAccountId only
-//   when the player ticked "Allow us to contact you" in the send dialog) and the game's log ([CrashReportClient] bSendLogFile,
+// - "standard": what CrashReportClient sends from a desktop game (standardContext): the context, its IDs (MachineId, LoginId,
+//   EpicAccountId) only when the player ticked "Allow us to contact you" in the send dialog, and the game's log ([CrashReportClient] bSendLogFile,
 //   ue-crash-send-log; crashLogFile).
 // Either way the send dialog alone adds the player's comment (UserDescription) and bAllowToBeContacted (withPlayer).
 // The crash context: the engine writes it before it aborts (a check() or fatal error, an out-of-memory; on any thread) into a
@@ -430,8 +430,11 @@ const engineLines = [];
 // game's log and the page's log) and the error report's ErrorMessage (reportError). It fails closed:
 // - a line that holds the command line (the engine's 'LogInit: Command Line:', the CSV profiler's 'commandline="..."' metadata,
 //   UE_RUN CONFIG, staged_cmdline) is dropped whole: it holds ?args= and the tokens a portal adds;
-// - URL queries and key=value secrets are masked (auth*, token, *_token, password, secret, *_secret, key, *_key, code, ticket,
-//   sig, signature, session*, epicapp*, exchangecode), the key bare or quoted, the value bare or in double or single quotes;
+// - a URL's credentials (scheme://user:pw@), URL queries and fragments with a value, a JWT (by its "eyJ" header and three
+//   parts), a cookie (Cookie:, Set-Cookie:, cookie=, to the end of the line), and key=value secrets are masked (auth*, token,
+//   *_token, password, passphrase, pw, secret, *_secret, key,
+//   *_key, code, ticket, sig, signature, session*, epicapp*, exchangecode), the key bare or quoted, the value bare or in double
+//   or single quotes;
 // - a run of 32 or more of [A-Za-z0-9+/_-] (a token: base64 with or without '/', base64url, hex, a JWT's parts) is masked,
 //   except a path (pathRun) and a CrashGUID (UECC-..., which names a report on the receiving side):
 //   . the engine's own source file field of a check, ensure or fatal line, "[File:<path>]" (that spelling, up to the first ']'),
@@ -527,14 +530,23 @@ function redactLine(t) {
   const s = String(t);
   if (/Command ?Line\s*[:=]|UE_RUN CONFIG|staged_cmdline/i.test(s)) return '[command line removed]';
   const masked = s
+    // a URL's credentials (scheme://user:password@host): the userinfo is masked, the host stays
+    .replace(/\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#@"'<>]+@/gi, '$1[removed]@')
     // a query (a '?' run with an '=' in it): each '?' run is read once, so a long run without '=' takes linear time
     .replace(/\?[^\s"'<>]*/g, (m) => (m.indexOf('=') > 0 ? '?[query removed]' : m))
+    // a fragment with a value in it (#access_token=..., #frag=tok), as a query is
+    .replace(/#[^\s"'<>]*/g, (m) => (m.indexOf('=') > 0 ? '#[fragment removed]' : m))
+    // a JWT by its shape (a base64url JSON header, "eyJ", then two more dot-separated parts), whatever its parts' lengths
+    .replace(/\beyJ[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]*/g, '[token removed]')
+    // a cookie (a Cookie or Set-Cookie header, or a cookie key): to the end of the line, as a header holds several
+    // name=value pairs after "; " whose names say nothing of what they hold
+    .replace(/\b((?:set-)?cookie["']?\s*[=:]\s*)[^\n]*/gi, '$1[removed]')
     // (a key quoted as JSON writes it, "access_token":"...", and a value in double or single quotes, escaped quotes in it
     // included, are masked whole. Any name that ends in token, secret or key, in any case (apiKey, accessToken, client_secret),
     // counts; an HTTP authorization scheme after the key (Authorization: Bearer ...) stays and what follows it is masked)
     // An unquoted value ends at a ',' that starts another key (apiKey=null,"password":"...": each is masked on its own), so a
     // match never reaches into the next field's value
-    .replace(/(-?\b(?:auth\w*["']?\s*[=:]\s*(?:(?:Bearer|Basic|Digest|Negotiate|NTLM|Token|Hawk)\s+(?=\S))?|(?:\w*(?:token|secret|key)|password|passwd|pass|pwd|code|ticket|sig|signature|session\w*|epicapp\w*|exchangecode)["']?\s*[=:]\s*))("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:[^\s,]|,(?!\s*["']?\w+["']?\s*[=:]))+)/gi, '$1[removed]');
+    .replace(/(-?\b(?:auth\w*["']?\s*[=:]\s*(?:(?:Bearer|Basic|Digest|Negotiate|NTLM|Token|Hawk)\s+(?=\S))?|(?:\w*(?:token|secret|key)|password|passwd|passphrase|pass|pwd|pw|code|ticket|sig|signature|session\w*|epicapp\w*|exchangecode)["']?\s*[=:]\s*))("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|(?:[^\s,]|,(?!\s*["']?\w+["']?\s*[=:]))+)/gi, '$1[removed]');
   // the kept fields' contents, found after the masks above (a mask that reached into a field has consumed it). A field ends at
   // a ']' before the next line break, so no field ends after a line segment's last ']': each '\n'-separated segment is searched
   // only up to it, and an unclosed '[File:' after it is not scanned to the segment's end once per prefix
@@ -692,7 +704,13 @@ function frameFile(u) {
   // (a path that ends in a folder names no file, also after the URL parser resolved its dot segments)
   if (path.endsWith('/')) return '<page>';
   const file = path.split('/').pop();
-  return /^[A-Za-z0-9_.~+-]{1,100}\.(?:m?js|wasm|html?)$/i.test(file) ? file : '<page>';
+  if (!/^[A-Za-z0-9_.~+-]{1,100}\.(?:m?js|wasm|html?)$/i.test(file)) return '<page>';
+  // (a token used as a file name, shorter than the line mask's 32 characters once the host and folders are gone, reads <page>:
+  // a dot-separated name of 32 characters or more, or of 16 or more with both letters and digits in it; the game's own files,
+  // MyGame-Wasm-Shipping.wasm, wasm-play.js, have neither)
+  const names = file.replace(/\.(?:m?js|wasm|html?)$/i, '').split('.');
+  const token = (n) => n.length >= 32 || (n.length >= 16 && /\d/.test(n) && /[A-Za-z]/.test(n));
+  return names.every((n) => n && !token(n)) ? file : '<page>';
 }
 // A call stack as a report sends it: only its frames, each as "at <function> (<file>:<location>)" (V8) or
 // "<function>@<file>:<location>" (SpiderMonkey, JavaScriptCore), the URL reduced to its file name; a function name is kept only
@@ -835,23 +853,43 @@ const crashDetail = () => (pageMeta('ue-crash-detail', 'minimal').trim().toLower
 // The project's [CrashReportClient] bSendLogFile as UAT wrote it (CrashReportCoreConfig.cpp; CrashReportClient's own default,
 // Programs/CrashReportClient/Config/DefaultEngine.ini, is true)
 const crashSendsLog = () => pageMeta('ue-crash-send-log', '1') !== '0';
+// A standard report's error message: the engine appends the JavaScript stack to a fatal message, a frame on each line with
+// the page's address in it, so each frame line is written as the call stack's frames are (reportStack: the URL as its file
+// name), and any other URL of this page's own (or a blob:) is reduced to its file name the same way (frameFile); another
+// host's URL stays for the line mask (its query masked)
+// (a line is a frame only in a frame's own form: V8's "at ...", or SpiderMonkey's and JavaScriptCore's "<function>@" before a
+// URL or a "[wasm code]" location, so a line of the message's text with an '@' in it, an address, is not taken for one; a URL
+// keeps parentheses it holds in pairs, and gives back a closing one the text around it opened)
+const messageFrame = (l) => /^\s*at\s/.test(l) || /@(?:(?:blob:)?https?:\/\/|\[(?:wasm|native) code\])/i.test(l);
+function reportMessage(text) {
+  return String(text).split('\n').map((l) => (messageFrame(l) && reportStack(l)) || l.replace(/\b(?:blob:)?https?:\/\/[^\s"'<>]+/gi, (m) => {
+    let u = m, tail = '';
+    while (u.endsWith(')') && (u.match(/\(/g) || []).length < (u.match(/\)/g) || []).length) { u = u.slice(0, -1); tail = ')' + tail; }
+    const file = frameFile(u);
+    return (file === '<other>' || file === '<extension>' ? u : file) + tail;
+  })).join('\n');
+}
 // The crash context as CrashReportClient sends it (ue-crash-detail standard): every section and field the engine wrote, with
 // the changes CrashReportClient makes before its upload (FPrimaryCrashProperties::UpdateIDs, FGenericErrorReport::SetUserComment):
-// UserName only for an internal build; EpicAccountId only when the player ticked "Allow us to contact you" in the send dialog
-// (contact; never without the dialog: consent "always", an ensure); the command line replaced with "CommandLineRemoved"
+// UserName only for an internal build; EpicAccountId, and the ID the game keeps for this browser (MachineId, LoginId), only
+// when the player ticked "Allow us to contact you" in the send dialog (contact; never without the dialog: consent "always",
+// an ensure; the InfoSec review of web crash reports: the browser ID is the same for every game of the site and every load,
+// so it goes with the player's opt-in, as the account ID does); the command line replaced with "CommandLineRemoved"
 // outside internal builds. UserDescription and bAllowToBeContacted are left out: the send dialog's withPlayer adds them, so a
 // report carries each once. The structural rule of the minimal report stays: a
 // section that holds anything but plain elements (a game key with '<' or '>', which the engine writes unescaped) is sent
-// empty. The error message (free text the page itself fills for a trap or a script error) passes the page's line mask
-// (redactLine), as the log does; the call stack keeps its frames, each URL as its file name (reportStack)
+// empty. The error message (free text the page itself fills for a trap or a script error) has its frames and the page's URLs
+// reduced (reportMessage), then passes the page's line mask (redactLine), as the log does; the call stack keeps its frames,
+// each URL as its file name (reportStack)
 function standardContext(xml, contact) {
   const internal = /^(true|1)$/i.test(xmlField(xml, 'IsInternalBuild'));
   // (masked as one text, so a key and its value on two lines are masked too)
-  const masked = (v) => (v.trim() ? redactLine(v) : v);
+  const masked = (v) => (v.trim() ? redactLine(reportMessage(v)) : v);
   // (the command line: the page's own options, as a minimal report has them (reportCommandLine); with none, CrashReportClient's
   // CommandLineRemoved outside an internal build)
   const options = reportCommandLine();
-  const set = { UserName: internal ? null : '', EpicAccountId: contact ? null : '', CommandLine: options || (internal ? null : 'CommandLineRemoved') };
+  const id = contact ? null : '';
+  const set = { UserName: internal ? null : '', EpicAccountId: id, MachineId: id, LoginId: id, CommandLine: options || (internal ? null : 'CommandLineRemoved') };
   const out = ['<?xml version="1.0" encoding="UTF-8"?>', '<FGenericCrashContext>'];
   const root = (/<FGenericCrashContext>([^]*)<\/FGenericCrashContext>/.exec(xml) || ['', ''])[1];
   for (const sec of root.matchAll(/<([A-Za-z]\w*)>([^]*?)<\/\1>/g)) {
@@ -884,8 +922,9 @@ function standardContext(xml, contact) {
       out.push('<' + m[1] + '>' + xmlEscape(value) + '</' + m[1] + '>');
     }
     if (section === 'RuntimeProperties') {
-      // (a context the page built, or one from before the engine wrote them, gets the fields CrashReportClient sets)
-      for (const [k, v] of Object.entries(set)) if (!seen.has(k) && v !== null && k !== 'CommandLine') out.push('<' + k + '>' + v + '</' + k + '>');
+      // (a context the page built, or one from before the engine wrote them, gets the fields CrashReportClient sets; the browser
+      // ID fields only where the engine writes them)
+      for (const [k, v] of Object.entries(set)) if (!seen.has(k) && v !== null && k !== 'CommandLine' && k !== 'MachineId' && k !== 'LoginId') out.push('<' + k + '>' + v + '</' + k + '>');
     }
     out.push('</' + section + '>');
   }
@@ -1127,8 +1166,8 @@ async function crashBuild(url, kind, xml, log) {
     type = 'application/octet-stream';
     // FCrashUploadToDataRouter's query: AppID, AppVersion (the engine version), AppEnvironment (Dev for an internal build),
     // UploadType, UserID (LoginId|EpicAccountId|OperatingSystemId: minimal, each empty, a report carries no id of the player or
-    // browser; standard, the context's LoginId and EpicAccountId as it sends them, and no operating system ID, which the web has
-    // none of)
+    // browser; standard, the context's LoginId and EpicAccountId as it sends them, so both empty without the player's tick, and
+    // no operating system ID, which the web has none of)
     // (Data Router refuses a report without an AppVersion: the minimal context the page builds before the engine registered its
     // crash block has no EngineVersion)
     const params = new URLSearchParams({ AppID: 'CrashReporter', AppVersion: xmlField(xml, 'EngineVersion') || 'Wasm-unknown',
@@ -1163,15 +1202,35 @@ const reportsOutOfMemory = () => pageMeta('ue-crash-oom', '0') === '1';
 // address's query or a token in it is masked (as one text, so a key and its value on two lines are masked too); the dialog's details show the report as it leaves. A report sent without the
 // dialog (consent "always", an ensure) says bAllowToBeContacted false and carries no comment and no address
 const COMMENT_LIMIT = 4000;
-// (no control character in the address: the XML escape drops them, so the address sent would not be the one checked)
-const CONTACT_SHAPE = /^(?=[^@]{1,64}@)[^\s\u0000-\u001F\u007F-\u009F\uFFFE\uFFFF@<>"()[\],;:\\.]+(?:\.[^\s\u0000-\u001F\u007F-\u009F\uFFFE\uFFFF@<>"()[\],;:\\.]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
+// The address is checked where the player types it, so what the report carries is a plain address and nothing else: ASCII
+// only, a local part of RFC 5322's atext and dots (no space, control, bidirectional or zero-width character, look-alike letter
+// or quote), a domain of letters, digits and hyphens with at least one dot
+const CONTACT_SHAPE = /^(?=[^@]{1,64}@)[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 // (at most COMMENT_LIMIT UTF-16 units, never cut between the two halves of a character)
 const clipComment = (t) => t.length <= COMMENT_LIMIT ? t : t.slice(0, COMMENT_LIMIT).replace(/[\uD800-\uDBFF]$/, '');
+// Characters that change how a comment reads without being seen, Unicode's format characters (bidirectional controls, marks
+// and isolates, zero-width characters, the soft hyphen, the byte order mark): left out of the comment; the line and paragraph
+// separators are written as line breaks
+const INVISIBLE = /\p{Cf}/gu;
+// The comment's own masks, after the page's line mask (redactLine): a value after a key whose letters mix Latin with Cyrillic
+// or Greek (a look-alike of a key the line mask knows, "password" with a Cyrillic letter for its "a": no word of any language
+// mixes them), and a run of 20 or more letters and digits with both in it (a code or token shorter than the line mask's 32);
+// a run next to a '/' or '\' is a path's name, left to the line mask's path rule
+const MIXED_KEY = /(?=[\p{L}\p{N}_-]*\p{Script=Latin})(?=[\p{L}\p{N}_-]*[\p{Script=Cyrillic}\p{Script=Greek}])[\p{L}\p{N}_-]+(["']?\s*[=:]\s*)("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^\s,]+)/gu;
+function commentMask(t) {
+  return t.replace(MIXED_KEY, (m, sep, value) => m.slice(0, m.length - sep.length - value.length) + sep + '[removed]')
+    .replace(/[A-Za-z0-9+_-]{20,}={0,2}/g, (run, at, s) => (/[A-Za-z]/.test(run) && /\d/.test(run) && !/^UECC-/.test(run)
+      && !/[/\\]/.test((s[at - 1] || '') + (s[at + run.length] || '')) ? '[token removed]' : run));
+}
+// The full-width forms of ASCII (U+FF01 to U+FF5E, a full-width "=" in "password=") as ASCII, so the masks read them; no other
+// compatibility mapping (NFKC would turn some characters into a space and a mark, which ends a value early)
+const halfWidth = (t) => t.replace(/[\uFF01-\uFF5E]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
 function playerInput(comment, allowContact, address) {
-  const text = clipComment(String(comment || '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim());
+  const text = clipComment(halfWidth(String(comment || '').normalize('NFC')).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(INVISIBLE, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '').trim());
   const contact = allowContact ? String(address || '').trim() : '';
   const valid = !!allowContact && contact.length <= 254 && CONTACT_SHAPE.test(contact);
-  return { comment: text ? clipComment(redactLine(text)) : '', allowContact: valid, contact: valid ? contact : '',
+  return { comment: text ? clipComment(commentMask(redactLine(text))) : '', allowContact: valid, contact: valid ? contact : '',
     // (ticked without a usable address: the dialog asks for one instead of sending)
     contactMissing: !!allowContact && !valid };
 }
@@ -1184,9 +1243,9 @@ function withPlayer(xml, player) {
   if (p.allowContact && p.contact) out = out.replace('</PlatformProperties>', () => '<Wasm.UserContact>' + xmlEscape(p.contact) + '</Wasm.UserContact>\n</PlatformProperties>');
   return out;
 }
-// The stop's context as it leaves for one player input (crashReport's prepared): a standard report sends the account ID only
-// when the player ticked "Allow us to contact you" (with a usable address), so its context is rebuilt then; otherwise the one
-// assembled at the stop
+// The stop's context as it leaves for one player input (crashReport's prepared): a standard report sends the account and
+// browser IDs only when the player ticked "Allow us to contact you" (with a usable address), so its context is rebuilt then;
+// otherwise the one assembled at the stop
 function playerContext(prepared, player) {
   const contact = !!(player && player.allowContact);
   return withPlayer(contact && crashDetail() === 'standard' ? leavingContext(prepared.full, true) : prepared.xml, player);
@@ -1288,12 +1347,12 @@ function reportNote(url, log) {
     note.id = 'report-note';
     Object.assign(note.style, { margin: '8px 0 0', fontSize: '12px', color: 'var(--muted)' });
   }
-  // (the account ID goes only with the player's tick in the send dialog, which the line says; the log once the report is
-  // assembled only when there is one)
+  // (the browser and account IDs go only with the player's tick in the send dialog, which the line says; the log once the
+  // report is assembled only when there is one)
   const sendsLog = log ? !!(log.file && log.text) : crashSendsLog();
   // (through the page strings, T, as the card's other texts; {host} is the endpoint's)
   note.textContent = (crashDetail() === 'standard'
-    ? T("Sends this to {host}: the game's error report (where the error happened and its call stack, the game's name and version, its settings and memory figures, the ID the game keeps for this browser, and your account ID if you signed in and allow us to contact you), your browser's name and version, the game files' checksums{log}.")
+    ? T("Sends this to {host}: the game's error report (where the error happened and its call stack, the game's name and version, its settings and memory figures, and, if you allow us to contact you, the ID the game keeps for this browser and your account ID if you signed in), your browser's name and version, the game files' checksums{log}.")
       .replace('{log}', () => (sendsLog ? T(" and the game's log") : ''))
     : T("Sends this to {host}: where the error happened and its call stack, the game's name and version, your browser's name and version, the web graphics tier, memory figures, the settings the page chose for this device (threading, sound, resolution, graphics tier), the game files' checksums and random IDs for this report.")).replace('{host}', () => host);
   if (!added) return;
