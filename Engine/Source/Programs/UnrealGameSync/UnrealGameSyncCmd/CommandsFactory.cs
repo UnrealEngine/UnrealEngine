@@ -65,7 +65,8 @@ namespace UnrealGameSyncCmd
 			),
 				new CommandInfo("backend", typeof(BackendCommand), typeof(BackendCommandOptions),
 				"ugs backend [lore|perforce] [-Preview] [-Binaries] [-Remote=<url>] [-Branch=<name>] [-Store=<dir>] [-ReplaceLocalEdits]",
-				"Shows or switches where the workspace's files come from: Perforce, or the Lore mirror. Switching to Lore lets Lore take over the files already synced (no re-download); -Preview says what that does without doing it."
+				"Shows or switches where the workspace's files come from: Perforce, or the Lore mirror. Switching to Lore lets Lore take over the files already synced (no re-download); -Preview says what that does without doing it.",
+				maxPositionalArguments: 1
 			),
 				new CommandInfo("lore-check", typeof(LoreCheckCommand), typeof(LoreCheckCommandOptions),
 				"ugs lore-check [-Repair]",

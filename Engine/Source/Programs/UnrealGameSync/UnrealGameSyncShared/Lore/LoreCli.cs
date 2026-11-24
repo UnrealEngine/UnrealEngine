@@ -400,7 +400,7 @@ namespace UnrealGameSync.Lore
 		}
 
 		/// <summary>
-		/// Finds lore.exe: <see cref="ExecutableEnvVarName"/> if set, otherwise the first lore.exe on the PATH
+		/// Finds the Lore CLI: <see cref="ExecutableEnvVarName"/> if set, otherwise the first lore.exe (lore outside Windows) on the PATH
 		/// </summary>
 		public static FileReference? FindExecutable()
 		{
@@ -417,8 +417,9 @@ namespace UnrealGameSync.Lore
 				{
 					try
 					{
-						string candidate = Path.Combine(dir.Trim().Trim('"'), "lore.exe");
-						if (File.Exists(candidate))
+						string candidate = Path.Combine(dir.Trim().Trim('"'), OperatingSystem.IsWindows() ? "lore.exe" : "lore");
+						// Like a shell, skip a file without an execute bit (eg. a copy that lost it) and keep looking
+						if (File.Exists(candidate) && (OperatingSystem.IsWindows() || (File.GetUnixFileMode(candidate) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0))
 						{
 							return new FileReference(candidate);
 						}

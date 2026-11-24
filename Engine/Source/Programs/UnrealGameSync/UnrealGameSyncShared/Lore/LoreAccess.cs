@@ -40,7 +40,7 @@ namespace UnrealGameSync.Lore
 		public string Branch { get; set; } = "main";
 
 		/// <summary>
-		/// Shared store to use, or null for one on the workspace's drive
+		/// Shared store to use, or null for the default (see LoreSync.GetSharedStoreDir)
 		/// </summary>
 		public string? SharedStore { get; set; }
 

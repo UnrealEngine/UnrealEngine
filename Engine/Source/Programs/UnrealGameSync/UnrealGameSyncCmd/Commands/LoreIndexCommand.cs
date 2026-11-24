@@ -68,7 +68,7 @@ namespace UnrealGameSyncCmd.Commands
 			FileReference executable = LoreCli.FindExecutable() ?? throw new UserErrorException("lore.exe was not found on the PATH; set {EnvVar} to its location.", LoreCli.ExecutableEnvVarName);
 			LoreCli cli = new LoreCli(executable, null, logger);
 
-			// Same monitor instance and index as Lore-mode syncs of this workspace use (the shared store on the workspace's drive)
+			// Same monitor instance and index as Lore-mode syncs of this workspace use (the workspace's shared store)
 			LoreWorkspaceSettings loreSettings = context.UserWorkspaceSettings?.Lore ?? new LoreWorkspaceSettings();
 			string stream = options.Stream ?? context.ProjectInfo?.StreamName ?? throw new UserErrorException("Pass -Stream=<stream>: there is no workspace to take it from.");
 			string remote = options.Remote ?? LoreWorkspace.GetRemote(context.UserWorkspaceSettings, stream, context.ProjectConfig, context.UserSettings?.Global.LoreMirrors)

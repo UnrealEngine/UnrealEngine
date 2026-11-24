@@ -216,13 +216,20 @@ namespace UnrealGameSync.Lore
 		static bool ShouldPruneDrifted(LoreDriftedFiles drifted) => Int32.TryParse(Environment.GetEnvironmentVariable("UGS_LORE_DRIFT_PRUNE"), out int threshold) ? drifted.Count > threshold : drifted.ShouldPrune(DriftedPruneThreshold);
 
 		/// <summary>
-		/// Shared store for a workspace: from the settings, else LoreStore at the root of the workspace's drive
+		/// Shared store for a workspace: from the settings, else LoreStore at the root of the workspace's drive on Windows, or in the
+		/// user's local application data elsewhere (the filesystem root isn't writable there)
 		/// </summary>
 		public static DirectoryReference GetSharedStoreDir(DirectoryReference workspaceRoot, LoreWorkspaceSettings settings)
 		{
 			if (!String.IsNullOrEmpty(settings.SharedStore))
 			{
 				return new DirectoryReference(settings.SharedStore);
+			}
+			if (!OperatingSystem.IsWindows())
+			{
+				// DoNotVerify: without it .NET returns "" when the folder doesn't exist yet; EnsureSharedStoreAsync creates it
+				string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
+				return DirectoryReference.Combine(new DirectoryReference(localAppData), "UnrealGameSync", "LoreStore");
 			}
 			return new DirectoryReference(Path.Combine(Path.GetPathRoot(workspaceRoot.FullName) ?? workspaceRoot.FullName, "LoreStore"));
 		}
