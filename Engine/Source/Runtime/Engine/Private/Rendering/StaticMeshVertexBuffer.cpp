@@ -339,12 +339,13 @@ void FStaticMeshVertexBuffer::InitRHIForStreaming(
 	FRHIBuffer* IntermediateTexCoordBuffer,
 	FRHIResourceReplaceBatcher& Batcher)
 {
-	check(TangentsVertexBuffer.VertexBufferRHI && TexCoordVertexBuffer.VertexBufferRHI);
+	check(TangentsVertexBuffer.VertexBufferRHI);
 	if (IntermediateTangentsBuffer)
 	{
 		Batcher.EnqueueReplace(TangentsVertexBuffer.VertexBufferRHI, IntermediateTangentsBuffer);
 	}
-	if (IntermediateTexCoordBuffer)
+	// A LOD built without UV channels has no TexCoord RHI buffer
+	if (TexCoordVertexBuffer.VertexBufferRHI && IntermediateTexCoordBuffer)
 	{
 		Batcher.EnqueueReplace(TexCoordVertexBuffer.VertexBufferRHI, IntermediateTexCoordBuffer);
 	}
@@ -352,9 +353,13 @@ void FStaticMeshVertexBuffer::InitRHIForStreaming(
 
 void FStaticMeshVertexBuffer::ReleaseRHIForStreaming(FRHIResourceReplaceBatcher& Batcher)
 {
-	check(TangentsVertexBuffer.VertexBufferRHI && TexCoordVertexBuffer.VertexBufferRHI);
+	check(TangentsVertexBuffer.VertexBufferRHI);
 	Batcher.EnqueueReplace(TangentsVertexBuffer.VertexBufferRHI, nullptr);
-	Batcher.EnqueueReplace(TexCoordVertexBuffer.VertexBufferRHI, nullptr);
+	// A LOD built without UV channels has no TexCoord RHI buffer
+	if (TexCoordVertexBuffer.VertexBufferRHI)
+	{
+		Batcher.EnqueueReplace(TexCoordVertexBuffer.VertexBufferRHI, nullptr);
+	}
 }
 
 void FStaticMeshVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
