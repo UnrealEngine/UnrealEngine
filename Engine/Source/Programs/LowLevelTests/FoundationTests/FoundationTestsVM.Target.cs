@@ -12,6 +12,11 @@ public class FoundationTestsVMTarget : FoundationTestsTarget
 
 		//Force NewVM target.
 		bUseVerseBPVM = false;
-		bUseAutoRTFMCompiler = true;
+
+		// Project file generation would otherwise add AutoRTFM to every module, including Catch2, which AutoRTFM itself depends on.
+		if (!bGenerateProjectFiles)
+		{
+			bUseAutoRTFMCompiler = true;
+		}
 	}
 }
