@@ -1,13 +1,13 @@
 ---
 name: MassGameplayToolset
-purpose: 'Editor-only AI-callable toolset for authoring and validating Mass entity config assets (trait add/remove, parent chain, pre-PIE validation) through the Toolset Registry.'
+purpose: 'Editor-only AI-callable toolset for authoring and validating Mass entity configs (config assets and the configs Mass agent components embed: trait add/override/remove, parent chain, trait targets, pre-PIE validation) through the Toolset Registry.'
 status: experimental
 status_remark: 'plugin is EditorOnly, IsExperimentalVersion=true, EnabledByDefault=false'
 ---
 
 ## Purpose
 
-Exposes one `UToolsetDefinition` subclass, `UMassEntityConfigTools`, whose static `meta=(AICallable)` UFUNCTIONs let an agent build up a `UMassEntityConfigAsset`: read own vs. parent-resolved traits, add/remove traits, set the parent config, and run a pre-PIE template validation. It is a thin, agent-facing wrapper over `FMassEntityConfig` editing; it is not a general Mass authoring API for C++ callers.
+Exposes one `UToolsetDefinition` subclass, `UMassEntityConfigTools`, whose static `meta=(AICallable)` UFUNCTIONs let an agent build up a `UMassEntityConfigAsset`, or the `FMassEntityConfig` a `UMassAgentComponent` embeds: read own vs. parent-resolved traits, add/override/remove traits, set or clear the parent config, read and set a trait's Valid Target Config, and run a pre-PIE template validation (`ValidateConfig` for the problems, `GetConfigValidationMessages` for every message with its severity). It is a thin, agent-facing wrapper over `FMassEntityConfig` editing; it is not a general Mass authoring API for C++ callers.
 
 ## Usage Notes
 
@@ -32,7 +32,7 @@ Exposes one `UToolsetDefinition` subclass, `UMassEntityConfigTools`, whose stati
 
 - Is the new function an agent-callable operation on a Mass config? Add a `static` `UFUNCTION(meta=(AICallable))` on `UMassEntityConfigTools`, validating every object argument up front via the `...OrRaise` helpers (which call `RaiseScriptError`) so a bad call surfaces as a recoverable tool exception, not a crash.
 - Does the operation mutate the asset? Wrap it in an `FScopedTransaction` and `Modify()` the config, matching `SetParentConfig`, so the agent's edit participates in undo and dirties the package.
-- Is it trait *property* editing, asset saving, or asset creation? It does not belong here - route the agent to the generic `ObjectTools`/`AssetTools`/`DataAssetTools` toolsets. This module is Mass-config-structure only.
+- Is it trait *property* editing, asset saving, or asset creation? It does not belong here - route the agent to the generic `ObjectTools`/`AssetTools`/`DataAssetTools` toolsets. This module is Mass-config-structure only. The exception is `ValidTargetConfig` (`Get/SetTraitValidTargetConfig`): it is a bitflag enum, and Python cannot read a combination of its flags (such as the default, all net modes) through `get_editor_property`.
 - Does it need to run in a cooked/runtime build? Then it is out of scope for this editor-only module.
 - All headers live in `Private/`; keep them there. Consumers reach this module through the registry, never through includes.
 

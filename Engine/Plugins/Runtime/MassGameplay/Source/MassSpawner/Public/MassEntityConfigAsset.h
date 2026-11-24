@@ -59,7 +59,10 @@ struct FMassEntityConfig
 	const UMassEntityConfigAsset* GetParent() const { return Parent; }
 
 	void SetParentAsset(const UMassEntityConfigAsset& InParent) { Parent = &InParent; }
-	
+
+	/** Removes the parent config, so no traits are inherited */
+	void ClearParent() { Parent = nullptr; }
+
 	/** @return View to the array of features defined on this config */
 	TConstArrayView<UMassEntityTraitBase*> GetTraits() const { return Traits; }
 

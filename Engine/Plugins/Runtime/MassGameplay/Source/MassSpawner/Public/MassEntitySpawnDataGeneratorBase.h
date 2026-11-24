@@ -72,6 +72,6 @@ protected:
 	UPROPERTY(Category = "Query", EditAnywhere, meta=(EditCondition="bUseCustomSeed"))
 	int32 RandomSelectionSeed = 0;
 
-	UPROPERTY()
+	UPROPERTY(Category = "Query", EditAnywhere, meta = (InlineEditConditionToggle))
 	uint8 bUseCustomSeed : 1;
 };
