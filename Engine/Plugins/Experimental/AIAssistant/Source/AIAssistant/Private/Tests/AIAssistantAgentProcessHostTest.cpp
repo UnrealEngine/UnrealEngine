@@ -834,6 +834,41 @@ void FAIAssistantAgentProcessHostTest::Define()
 			TestEqual(TEXT("NumEventsAfterExit"), Harness.Events().Num(), 3);
 		});
 
+		It(TEXT("Pushes exited with the agent's last standard error lines"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("7"));
+			const TArray<FAgentProcessEvent> OpenEvents = Harness.Events();
+			if (!TestEqual(TEXT("NumOpenEvents"), OpenEvents.Num(), 1))
+			{
+				return;
+			}
+
+			FFakeAgentProcess& Agent = Harness.ProcessFactory.LastLaunched();
+			Agent.StandardErrorTail = TEXT("Error: \"node\" is missing\nat start");
+			Agent.PushExit(1);
+			Harness.Host->FlushOutput();
+
+			// Compare JSON text because the page reads this field name, and the lines reach the
+			// page inside JavaScript source.
+			const TArray<FString> EventJsons = Harness.EventJsons();
+			if (!TestEqual(TEXT("NumEvents"), EventJsons.Num(), 2))
+			{
+				return;
+			}
+			TestEqualSensitive(
+				TEXT("Exited"),
+				EventJsons[1],
+				FString::Printf(
+					TEXT("{\"kind\":\"exited\",\"channelId\":\"%s\",\"code\":1,")
+					TEXT("\"stderr\":\"Error: \\\"node\\\" is missing\\nat start\"}"),
+					*OrEmpty(OpenEvents[0].ChannelId)));
+		});
+
 		It(TEXT("Delivers every open agent's output in one flush"), [this]() -> void
 		{
 			FHarness Harness;
@@ -1354,6 +1389,40 @@ void FAIAssistantAgentProcessHostTest::Define()
 			TestTrue(
 				TEXT("ReportsTheExitCode"),
 				Exits.ContainsByPredicate([](const FAgentProcessEvent& Event) { return Event.Code.Get(0) == 4; }));
+		});
+
+		It(TEXT("Sends standard error on an agent switch only for an agent that had exited"), [this]() -> void
+		{
+			FHarness Harness;
+			if (!TestNotNull(TEXT("PageObject"), Harness.PageObject))
+			{
+				return;
+			}
+			Harness.Open(TEXT("8"));
+			FFakeAgentProcess& ExitedAgent = Harness.ProcessFactory.LastLaunched();
+			ExitedAgent.StandardErrorTail = TEXT("crashed");
+			ExitedAgent.PushExit(3);
+			Harness.Open(TEXT("9"));
+			Harness.ProcessFactory.LastLaunched().StandardErrorTail = TEXT("still starting");
+
+			FConfig Config;
+			Config.Agent.Emplace().Command = TEXT("run-other-agent");
+			Harness.Host->SetConfig(MoveTemp(Config));
+
+			const TArray<FAgentProcessEvent> Exits = Harness.EventsOfKind(TEXT("exited"));
+			TestEqual(TEXT("NumExited"), Exits.Num(), 2);
+			const FAgentProcessEvent* Exited = Exits.FindByPredicate(
+				[](const FAgentProcessEvent& Event) { return Event.Code.Get(0) == 3; });
+			const FAgentProcessEvent* SwitchedAway = Exits.FindByPredicate(
+				[](const FAgentProcessEvent& Event)
+				{
+					return Event.Code.Get(0) == FAgentProcessHost::SwitchedAwayExitCode;
+				});
+			if (TestNotNull(TEXT("Exited"), Exited) && TestNotNull(TEXT("SwitchedAway"), SwitchedAway))
+			{
+				TestEqual(TEXT("ExitedStderr"), OrEmpty(Exited->Stderr), TEXT("crashed"));
+				TestFalse(TEXT("SwitchedAwayHasStderr"), SwitchedAway->Stderr.IsSet());
+			}
 		});
 	});
 }

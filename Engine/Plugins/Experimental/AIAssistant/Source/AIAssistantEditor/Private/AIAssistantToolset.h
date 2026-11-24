@@ -26,6 +26,8 @@ enum class EAIAssistantExternalAgent : uint8
 	Cursor UMETA(DisplayName = "Cursor"),
 	/** Runs "opencode acp", from the OpenCode CLI. */
 	OpenCode UMETA(DisplayName = "OpenCode"),
+	/** Runs "agy acp", from the Antigravity CLI. */
+	Antigravity UMETA(DisplayName = "Antigravity"),
 	/** Runs the custom agent command with the custom agent arguments. */
 	Custom UMETA(DisplayName = "Custom"),
 };
@@ -55,15 +57,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	bool bUseExternalAgent = false;
 
-	/// The agent to run. Install its package first, then restart the editor so it can find the
-	/// program on PATH. If the editor still cannot find it, restart the program you start the
+	/// The agent to run. Install its package first, then restart the editor. The editor searches
+	/// PATH for the agent's program, and on Windows also the npm directory in %APPDATA% when PATH
+	/// has node. If the editor still cannot find the program, restart the program you start the
 	/// editor from, such as the Epic Games Launcher.
 	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent")
 	EAIAssistantExternalAgent ExternalAgent = EAIAssistantExternalAgent::ClaudeCode;
 
-	/// The program a Custom agent runs, as a full path or a name found on PATH. Pass credentials
-	/// through the agent's environment or its own config, because the assistant can read this
-	/// field and the arguments, and the editor logs them when it starts the agent.
+	/// The program a Custom agent runs, as a full path or a name. The editor searches for a name
+	/// where it searches for the other agents' programs. Pass credentials through the agent's
+	/// environment or its own config, because the assistant can read this field and the
+	/// arguments, and the editor logs them when it starts the agent.
 	UPROPERTY(Config, EditAnywhere, Category="Unreal Assistant|External Agent",
 		Meta=(EditCondition="ExternalAgent == EAIAssistantExternalAgent::Custom", EditConditionHides))
 	FString CustomAgentCommand;

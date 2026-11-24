@@ -26,7 +26,9 @@
 namespace AIAssistantExternalAgentTest
 {
 	using UE::AIAssistant::FExternalAgentEnvironment;
+	using UE::AIAssistant::EExternalAgentNpmSearch;
 	using UE::AIAssistant::FExternalAgentLaunch;
+	using UE::AIAssistant::FExternalAgentProgramSearch;
 
 	// The spelling the editor approves and runs for a program path.
 	FString SpellingOnDisk(const FString& Program)
@@ -93,17 +95,18 @@ namespace AIAssistantExternalAgentTest
 		TMap<FString, FString> Programs;
 		TSet<FString> ApprovedKeys;
 		TArray<FString> SearchedNames;
+		EExternalAgentNpmSearch NpmSearch = EExternalAgentNpmSearch::NotConsidered;
 		TArray<TPair<FExternalAgentLaunch, FString>> Requests;
 		TArray<FString> RequestedProjects;
 
 		FExternalAgentEnvironment Make()
 		{
 			FExternalAgentEnvironment Environment;
-			Environment.FindProgram = [this](const FString& Name) -> FString
+			Environment.FindProgram = [this](const FString& Name) -> FExternalAgentProgramSearch
 			{
 				SearchedNames.Add(Name);
 				const FString* Program = Programs.Find(Name);
-				return Program ? *Program : FString();
+				return {Program ? *Program : FString(), NpmSearch};
 			};
 			Environment.IsApproved = [this](const FString& Key) -> bool
 			{
@@ -181,6 +184,7 @@ void FAIAssistantExternalAgentTest::Define()
 				{EAIAssistantExternalAgent::Codex, TEXT("codex-acp []")},
 				{EAIAssistantExternalAgent::Cursor, TEXT("agent [acp]")},
 				{EAIAssistantExternalAgent::OpenCode, TEXT("opencode [acp]")},
+				{EAIAssistantExternalAgent::Antigravity, TEXT("agy [acp]")},
 			};
 			for (const TPair<EAIAssistantExternalAgent, FString>& Case : Cases)
 			{
@@ -345,7 +349,7 @@ void FAIAssistantExternalAgentTest::Define()
 		{
 			const FScopedProgramDirectory Programs;
 			FFakeEnvironment Fake;
-			AddExpectedMessage(TEXT("could not be found. Install it"), EAutomationExpectedMessageFlags::Contains, 1);
+			AddExpectedMessage(TEXT("Could not find codex-acp on PATH. Install it"), EAutomationExpectedMessageFlags::Contains, 1);
 			AddExpectedMessage(TEXT(" does not exist."), EAutomationExpectedMessageFlags::Contains, 1);
 
 			Settings->ExternalAgent = EAIAssistantExternalAgent::Codex;
@@ -354,6 +358,16 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = FPaths::Combine(Programs.Directory, TEXT("missing.exe"));
 			TestEqual(TEXT("Full path"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make())), TEXT("unset"));
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
+		});
+
+		It(TEXT("Logs the npm directory when the search for a missing program looked there"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.NpmSearch = EExternalAgentNpmSearch::Searched;
+			AddExpectedMessagePlain(TEXT("Could not find codex-acp on PATH or in %APPDATA%\\npm. Install it"), EAutomationExpectedMessageFlags::Contains, 1);
+
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Codex;
+			TestEqual(TEXT("Agent"), DescribeAgent(FindApprovedExternalAgent(*Settings, Fake.Make())), TEXT("unset"));
 		});
 
 		It(TEXT("Uses an existing absolute Custom command without searching PATH"), [this]() -> void
@@ -534,18 +548,48 @@ void FAIAssistantExternalAgentTest::Define()
 				TEXT("Could not find tool\\u{202E}exe on PATH. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher."));
 		});
 
-		It(TEXT("Tells how to install each missing preset"), [this]() -> void
+		It(TEXT("Names the npm directory when the search looked there"), [this]() -> void
 		{
-			const TPair<EAIAssistantExternalAgent, const TCHAR*> Cases[] = {
-				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
-				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
-				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")},
-				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")}};
-			for (const TPair<EAIAssistantExternalAgent, const TCHAR*>& Case : Cases)
+			FFakeEnvironment Fake;
+			Fake.NpmSearch = EExternalAgentNpmSearch::Searched;
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("tool");
+			TestEqualSensitive(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				FString(TEXT("Could not find tool on PATH or in %APPDATA%\\npm. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")));
+		});
+
+		It(TEXT("Says that the search left out the npm directory when PATH has no node"), [this]() -> void
+		{
+			FFakeEnvironment Fake;
+			Fake.NpmSearch = EExternalAgentNpmSearch::SkippedWithoutNode;
+			Settings->ExternalAgent = EAIAssistantExternalAgent::Custom;
+			Settings->CustomAgentCommand = TEXT("tool");
+			TestEqualSensitive(
+				TEXT("Status"), DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()),
+				FString(TEXT("Could not find tool on PATH, and did not add %APPDATA%\\npm to the search because PATH has no node. Give its full path, or install it and restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.")));
+		});
+
+		It(TEXT("Tells how to install each missing preset, or how to run it as the Custom agent"), [this]() -> void
+		{
+#if PLATFORM_WINDOWS
+			const FString WithNode = TEXT(" If the program is in another directory and PATH has node, select Custom and enter the full path of its .cmd file.");
+			const FString WithArguments = TEXT(" If the program is in another directory, select Custom, add acp to its arguments, and enter the program's full path with its file extension.");
+#else
+			const FString WithNode = TEXT(" If the program is in another directory and PATH has node, select Custom and enter its full path.");
+			const FString WithArguments = TEXT(" If the program is in another directory, select Custom, add acp to its arguments, and enter the program's full path.");
+#endif
+			const TPair<EAIAssistantExternalAgent, FString> Cases[] = {
+				{EAIAssistantExternalAgent::ClaudeCode, TEXT("Could not find claude-agent-acp on PATH. Install it with \"npm install -g @agentclientprotocol/claude-agent-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
+				{EAIAssistantExternalAgent::Codex, TEXT("Could not find codex-acp on PATH. Install it with \"npm install -g @agentclientprotocol/codex-acp\", then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithNode},
+				{EAIAssistantExternalAgent::Cursor, TEXT("Could not find agent on PATH. Install the Cursor CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
+				{EAIAssistantExternalAgent::OpenCode, TEXT("Could not find opencode on PATH. Install the OpenCode CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments},
+				{EAIAssistantExternalAgent::Antigravity, TEXT("Could not find agy on PATH. Install the Antigravity CLI, then restart the editor. If the editor still cannot find it, restart the program you start the editor from, such as the Epic Games Launcher.") + WithArguments}};
+			for (const TPair<EAIAssistantExternalAgent, FString>& Case : Cases)
 			{
 				FFakeEnvironment Fake;
 				Settings->ExternalAgent = Case.Key;
-				TestEqual(Case.Value, DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()), Case.Value);
+				TestEqualSensitive(*Case.Value, DescribeExternalAgentStatus(*Settings, Fake.Make(), FString()), Case.Value);
 			}
 		});
 
@@ -654,6 +698,104 @@ void FAIAssistantExternalAgentTest::Define()
 				TEXT("Program"),
 				FindProgramOnPath(TEXT("codex-acp"), Programs.Directory, TEXT(".EXE;.CMD")),
 				FPaths::Combine(Programs.Directory, TEXT("codex-acp.CMD")));
+		});
+#endif
+	});
+
+	Describe(TEXT("FindProgramOnPathOrInNpmDirectory"), [this]() -> void
+	{
+		It(TEXT("Finds a program on a PATH that has no node"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			OnPath.Add(TEXT("agent.exe"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent.exe"), OnPath.Directory, TEXT(""), FString()).Program,
+				FPaths::Combine(OnPath.Directory, TEXT("agent.exe")));
+		});
+
+#if PLATFORM_WINDOWS
+		It(TEXT("Finds a program on PATH before it searches the npm directory"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node.exe"));
+			OnPath.Add(TEXT("agent.exe"));
+			AppData.Add(TEXT("npm/agent.exe"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent.exe"), OnPath.Directory, TEXT(""), AppData.Directory).Program,
+				FPaths::Combine(OnPath.Directory, TEXT("agent.exe")));
+		});
+
+		It(TEXT("Finds an npm .cmd shim in the npm directory when PATH has node and not the shim"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node.exe"));
+			AppData.Add(TEXT("npm/codex-acp.cmd"));
+
+			TestEqual(
+				TEXT("Program"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData.Directory).Program,
+				FPaths::Combine(AppData.Directory, TEXT("npm"), TEXT("codex-acp.CMD")));
+		});
+
+		It(TEXT("Finds an npm .cmd shim when the APPDATA path has a semicolon"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory Profiles;
+			OnPath.Add(TEXT("node.exe"));
+			Profiles.Add(TEXT("A;B/npm/codex-acp.cmd"));
+			const FString AppData = FPaths::Combine(Profiles.Directory, TEXT("A;B"));
+
+			const FExternalAgentProgramSearch Search =
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData);
+			TestEqual(TEXT("Program"), Search.Program, FPaths::Combine(AppData, TEXT("npm"), TEXT("codex-acp.CMD")));
+			TestTrue(TEXT("Searched the npm directory"), Search.NpmSearch == EExternalAgentNpmSearch::Searched);
+		});
+
+		It(TEXT("Finds no program in the npm directory when PATH has no node to run it"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			AppData.Add(TEXT("npm/codex-acp.cmd"));
+
+			const FExternalAgentProgramSearch Search =
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData.Directory);
+			TestEqual(TEXT("Program"), Search.Program, FString());
+			TestTrue(TEXT("Skipped the npm directory"), Search.NpmSearch == EExternalAgentNpmSearch::SkippedWithoutNode);
+		});
+
+		It(TEXT("Reports a search of the npm directory when PATH has node, but not while APPDATA is unset"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node.exe"));
+
+			TestTrue(
+				TEXT("APPDATA set"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), AppData.Directory).NpmSearch
+					== EExternalAgentNpmSearch::Searched);
+			TestTrue(
+				TEXT("APPDATA unset"),
+				FindProgramOnPathOrInNpmDirectory(TEXT("codex-acp"), OnPath.Directory, TEXT(".EXE;.CMD"), FString()).NpmSearch
+					== EExternalAgentNpmSearch::NotConsidered);
+		});
+#else
+		It(TEXT("Searches only PATH on Mac and Linux"), [this]() -> void
+		{
+			const FScopedProgramDirectory OnPath;
+			const FScopedProgramDirectory AppData;
+			OnPath.Add(TEXT("node"));
+			AppData.Add(TEXT("npm/agent"));
+
+			const FExternalAgentProgramSearch Search =
+				FindProgramOnPathOrInNpmDirectory(TEXT("agent"), OnPath.Directory, TEXT(""), AppData.Directory);
+			TestEqual(TEXT("Program"), Search.Program, FString());
+			TestTrue(TEXT("Did not consider the npm directory"), Search.NpmSearch == EExternalAgentNpmSearch::NotConsidered);
 		});
 #endif
 	});
@@ -1050,7 +1192,7 @@ void FAIAssistantExternalAgentTest::Define()
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
 
 			const TCHAR* const ExpectedIds[] = {
-				TEXT("eda"), TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("custom")};
+				TEXT("eda"), TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("antigravity"), TEXT("custom")};
 			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), static_cast<int32>(UE_ARRAY_COUNT(ExpectedIds))))
 			{
 				return;
@@ -1062,7 +1204,8 @@ void FAIAssistantExternalAgentTest::Define()
 			}
 			TestTrue(TEXT("ServiceSelectable"), Available.Agents[0].bSelectable);
 			TestEqual(TEXT("ClaudeCodeLabel"), Available.Agents[1].Label, FString(TEXT("Claude Code")));
-			TestEqual(TEXT("CustomLabel"), Available.Agents[5].Label, FString(TEXT("Custom")));
+			TestEqual(TEXT("AntigravityLabel"), Available.Agents[5].Label, FString(TEXT("Antigravity")));
+			TestEqual(TEXT("CustomLabel"), Available.Agents[6].Label, FString(TEXT("Custom")));
 			TestFalse(TEXT("Locked"), Available.LockedReason.IsSet());
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
 		});
@@ -1077,7 +1220,7 @@ void FAIAssistantExternalAgentTest::Define()
 			Fake.ApprovedKeys.Add(Key(Codex));
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (!TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
 				return;
 			}
@@ -1089,8 +1232,8 @@ void FAIAssistantExternalAgentTest::Define()
 			TestFalse(TEXT("CodexStatus"), Available.Agents[2].Status.IsSet());
 			TestTrue(TEXT("OpenCode"), Available.Agents[4].bSelectable);
 			TestEqualSensitive(TEXT("OpenCodeStatus"), Available.Agents[4].Status.Get(FString()), FString(TEXT("not_approved")));
-			TestFalse(TEXT("Custom"), Available.Agents[5].bSelectable);
-			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("no_command")));
+			TestFalse(TEXT("Custom"), Available.Agents[6].bSelectable);
+			TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[6].Status.Get(FString()), FString(TEXT("no_command")));
 			TestEqual(TEXT("Requests"), Fake.Requests.Num(), 0);
 		});
 
@@ -1100,10 +1243,10 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = TEXT("bin/agent");
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
-				TestTrue(TEXT("CustomSelectable"), Available.Agents[5].bSelectable);
-				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[5].Status.Get(FString()), FString(TEXT("refused")));
+				TestTrue(TEXT("CustomSelectable"), Available.Agents[6].bSelectable);
+				TestEqualSensitive(TEXT("CustomStatus"), Available.Agents[6].Status.Get(FString()), FString(TEXT("refused")));
 			}
 		});
 
@@ -1113,9 +1256,9 @@ void FAIAssistantExternalAgentTest::Define()
 			Settings->CustomAgentCommand = FakeProgram(TEXT("Tools/my-agent.exe"));
 
 			const FAvailableAgents Available = GetAvailableAgents(*Settings, Fake.Make(), FString(), {});
-			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 6))
+			if (TestEqual(TEXT("NumAgents"), Available.Agents.Num(), 7))
 			{
-				TestEqual(TEXT("CustomLabel"), Available.Agents[5].Label, FString(TEXT("my-agent.exe")));
+				TestEqual(TEXT("CustomLabel"), Available.Agents[6].Label, FString(TEXT("my-agent.exe")));
 			}
 		});
 
@@ -1276,7 +1419,7 @@ void FAIAssistantExternalAgentTest::Define()
 
 		It(TEXT("Confirms every external agent"), [this]() -> void
 		{
-			for (const TCHAR* AgentId : {TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("custom")})
+			for (const TCHAR* AgentId : {TEXT("claude-code"), TEXT("codex"), TEXT("cursor"), TEXT("opencode"), TEXT("antigravity"), TEXT("custom")})
 			{
 				TestTrue(FString::Printf(TEXT("Needs confirmation for %s"), AgentId), NeedsAgentSelectionConfirmation(AgentId));
 			}

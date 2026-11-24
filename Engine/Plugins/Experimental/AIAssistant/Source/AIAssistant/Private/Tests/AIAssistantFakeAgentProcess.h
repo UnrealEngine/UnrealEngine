@@ -39,6 +39,11 @@ namespace UE::AIAssistant
 			return Output.IsEmpty() ? ExitCode : TOptional<int32>();
 		}
 
+		FString GetStandardErrorTail() const override
+		{
+			return StandardErrorTail;
+		}
+
 		void Close() override
 		{
 			++NumCloseCalls;
@@ -66,6 +71,8 @@ namespace UE::AIAssistant
 		// Everything Write() was given, in order.
 		TArray<uint8> WrittenBytes;
 		int32 NumCloseCalls = 0;
+		// What GetStandardErrorTail() returns.
+		FString StandardErrorTail;
 
 	private:
 		TArray<uint8> Output;

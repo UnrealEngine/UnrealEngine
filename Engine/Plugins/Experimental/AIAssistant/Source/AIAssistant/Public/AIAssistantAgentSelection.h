@@ -13,7 +13,7 @@ namespace UE::AIAssistant
 	// with its setAvailableAgents handler.
 	struct FAvailableAgent : public FJsonSerializable
 	{
-		// "eda", "claude-code", "codex", "cursor", "opencode" or "custom".
+		// "eda", "claude-code", "codex", "cursor", "opencode", "antigravity" or "custom".
 		FString Id;
 		FString Label;
 		// "eda" for the assistant service, "acp" for an agent the editor starts.
