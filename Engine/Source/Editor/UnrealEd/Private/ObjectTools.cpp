@@ -2,6 +2,7 @@
 
 
 #include "ObjectTools.h"
+#include "Algo/AnyOf.h"
 #include "Algo/RemoveIf.h"
 #include "CoreGlobals.h"
 #include "Misc/Optional.h"
@@ -139,6 +140,15 @@ static TAutoConsoleVariable<bool> CVarUseLegacyGetReferencersForDeletion(
 	TEXT("Choose the algorithm to be used when detecting referencers of any assets/objects being deleted.\n\n")
 	TEXT("0: Use the most optimized version (default)\n")
 	TEXT("1: Use the slower legacy version (for debug/comparison)"),
+	ECVF_Default
+);
+
+static TAutoConsoleVariable<bool> CVarForceDeleteNullsSubobjectReferences(
+	TEXT("Editor.ForceDeleteNullsSubobjectReferences"),
+	true,
+	TEXT("Choose what a force delete does with a reference held outside of the deleted objects to one of their subobjects.\n\n")
+	TEXT("0: The reference makes the delete fail\n")
+	TEXT("1: The delete nulls the reference (default)"),
 	ECVF_Default
 );
 
@@ -1459,7 +1469,7 @@ namespace ObjectTools
 				if (CurObject && CurObject->IsValidLowLevel())
 				{
 					UBlueprint* BPObjectToUpdate = Cast<UBlueprint>(CurObject);
-					if (BPObjectToUpdate)
+					if (BPObjectToUpdate && BPObjectToUpdate->GeneratedClass)
 					{
 						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassObject_Ar(BPObjectToUpdate->GeneratedClass, ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
 						FArchiveReplaceObjectAndStructPropertyRef<UObject> ReplaceInBPClassDefaultObject_Ar(BPObjectToUpdate->GeneratedClass->GetDefaultObject(false), ReplacementMap, EArchiveReplaceObjectFlags::IncludeClassGeneratedByRef);
@@ -3636,14 +3646,24 @@ namespace ObjectTools
 	 * Inspects all objects in memory and returns the set of all objects that transitively refer to the given InInterestSet
 	 * Objects in the original InInterestSet are included in the output ReferencingObjects set
 	 * Inner Objects that only have a path to the InterestSet through their outers are excluded.
+	 * When bIncludeSubobjectReferencers is set, the subobjects of InInterestSet and their referencers are included as well.
 	 */
-	static void RecursiveRetrieveReferencers(const TArray<UObject*>& InInterestSet, TSet<FWeakObjectPtr>& OutReferencingObjects)
+	static void RecursiveRetrieveReferencers(const TArray<UObject*>& InInterestSet, TSet<FWeakObjectPtr>& OutReferencingObjects, bool bIncludeSubobjectReferencers)
 	{
+		TArray<UObject*> InterestSetWithSubobjects = InInterestSet;
+		if (bIncludeSubobjectReferencers)
+		{
+			for (const UObject* Object : InInterestSet)
+			{
+				GetObjectsWithOuter(Object, InterestSetWithSubobjects, EGetObjectsFlags::IncludeNestedObjects);
+			}
+		}
+
 		if (!CVarUseLegacyGetReferencersForDeletion.GetValueOnAnyThread())
 		{
 			// Use the fast reference collector to recursively find referencers until no more are found
 			TSet<UObject*> InterestSet;
-			InterestSet.Append(InInterestSet);
+			InterestSet.Append(InterestSetWithSubobjects);
 
 			// Continue until we're not adding any more referencers to the set
 			for (int32 LastCount = 0; LastCount != InterestSet.Num(); )
@@ -3661,7 +3681,7 @@ namespace ObjectTools
 		{
 			const int32 ExpectedArraySize = 100;
 			const int32 ExpectedReferencesPerObject = 5;
-			TArray<UObject*> InterestSetAdditions(InInterestSet, FMath::Max(0, ExpectedArraySize - InInterestSet.Num()));
+			TArray<UObject*> InterestSetAdditions(InterestSetWithSubobjects, FMath::Max(0, ExpectedArraySize - InterestSetWithSubobjects.Num()));
 
 			TMap<UObject*, int32> References;
 			TArray<UObject*> InterestSet;
@@ -3713,6 +3733,90 @@ namespace ObjectTools
 		}
 	}
 
+	/**
+	 * Nulls the references that objects outside of the deleted set hold to subobjects of the objects being deleted.
+	 * DeleteSingleObject refuses to delete an object while any of its subobjects is externally referenced, but the reference
+	 * replacement done on InObjectsToReplace only clears references to the objects themselves. Only the external referencers
+	 * are rewritten: references internal to the deleted objects and the undo buffer are left untouched.
+	 */
+	static void NullExternalReferencesToSubobjects(const TArray<TWeakObjectPtr<UObject>>& InObjectsToDelete, const TArray<UObject*>& InObjectsToReplace)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(ObjectTools::NullExternalReferencesToSubobjects);
+
+		TArray<UObject*> Subobjects;
+		TArray<UObject*> ObjectSubobjects;
+		for (const TWeakObjectPtr<UObject>& ObjectToDelete : InObjectsToDelete)
+		{
+			if (const UObject* Object = ObjectToDelete.Get())
+			{
+				ObjectSubobjects.Reset();
+				GetObjectsWithOuter(Object, ObjectSubobjects, EGetObjectsFlags::IncludeNestedObjects);
+
+				// DeleteSingleObject refuses an object whose subobject has a garbage collection keep flag, and a rooted subobject keeps
+				// its outer alive, so the references of such an object are left untouched
+				const bool bCannotBeDeleted = Algo::AnyOf(ObjectSubobjects, [](const UObject* Subobject)
+				{
+					// ForceReplaceReferences would silently remove rooted subobjects from the root set
+					return Subobject->IsRooted() ||
+						Subobject->HasAnyFlags(GARBAGE_COLLECTION_KEEPFLAGS) ||
+						Subobject->HasAnyInternalFlags(EInternalObjectFlags_GarbageCollectionKeepFlags);
+				});
+				if (bCannotBeDeleted)
+				{
+					continue;
+				}
+
+				Subobjects.Append(ObjectSubobjects);
+			}
+		}
+
+		if (Subobjects.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<UObject*> ObjectsToIgnore;
+		const auto AddObjectAndInners = [&ObjectsToIgnore](UObject* Object)
+		{
+			ObjectsToIgnore.Add(Object);
+			ForEachObjectWithOuter(Object, [&ObjectsToIgnore](UObject* InnerObject)
+			{
+				ObjectsToIgnore.Add(InnerObject);
+			});
+		};
+
+		for (UObject* ObjectToReplace : InObjectsToReplace)
+		{
+			AddObjectAndInners(ObjectToReplace);
+		}
+
+		// User defined structs are deleted but were moved out of the objects to replace
+		for (const TWeakObjectPtr<UObject>& ObjectToDelete : InObjectsToDelete)
+		{
+			if (UObject* Object = ObjectToDelete.Get(); Object && !ObjectsToIgnore.Contains(Object))
+			{
+				AddObjectAndInners(Object);
+			}
+		}
+
+		// Undo-only references are handled by DeleteSingleObject resetting the transaction buffer, which must not be rewritten
+		if (UTransactor* Transactor = GEditor ? ToRawPtr(GEditor->Trans) : nullptr)
+		{
+			ObjectsToIgnore.Add(Transactor);
+		}
+
+		const TArray<UObject*> ExternalReferencers = FReferencerFinder::GetAllReferencers(Subobjects, &ObjectsToIgnore, EReferencerFinderFlags::SkipWeakReferences);
+		if (ExternalReferencers.IsEmpty())
+		{
+			return;
+		}
+
+		TSet<UObject*> ObjectsToReplaceWithin(ExternalReferencers);
+		FForceReplaceInfo ReplaceInfo;
+		const bool bWarnAboutRootSet = false;
+		ForceReplaceReferences(nullptr, Subobjects, ObjectsToReplaceWithin, ReplaceInfo, bWarnAboutRootSet);
+	}
+
 	int32 ForceDeleteObjects(const TArray< UObject* >& InObjectsToDelete, bool ShowConfirmation)
 	{
 		int32 NumDeletedObjects = 0;
@@ -3729,15 +3833,36 @@ namespace ObjectTools
 			return 0;
 		}
 
+		const bool bNullSubobjectReferences = CVarForceDeleteNullsSubobjectReferences.GetValueOnGameThread();
+
+		// Nulling the references to the subobjects of a level that a world still uses would break that world
+		if (bNullSubobjectReferences && GEditor != nullptr)
+		{
+			// The editor world is allowed: it is unloaded by transitioning to a new map before the delete
+			TArray<UObject*> ObjectsToCheckForWorldsInUse = ShownObjectsToDelete;
+			ObjectsToCheckForWorldsInUse.Remove(GEditor->GetEditorWorldContext().World());
+			if (ContainsWorldInUse(ObjectsToCheckForWorldsInUse))
+			{
+				UE_LOGF(LogObjectTools, Warning, "ForceDeleteObjects: unable to delete a level while it is open in a world. Remove it from that world first.");
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
+				);
+				return 0;
+			}
+		}
+
 		// Confirm that the delete was intentional
 		if (ShowConfirmation && !ShowDeleteConfirmationDialog(ShownObjectsToDelete))
 		{
 			return 0;
 		}
 
-		// Recursively find all references to objects being deleted
+		// Recursively find all references to objects being deleted, and to their subobjects when those references get nulled
 		TSet<FWeakObjectPtr> ReferencingObjects;
-		RecursiveRetrieveReferencers(InObjectsToDelete, ReferencingObjects);
+		const bool bIncludeSubobjectReferencers = bNullSubobjectReferences;
+		RecursiveRetrieveReferencers(InObjectsToDelete, ReferencingObjects, bIncludeSubobjectReferencers);
 
 		// Attempt to close all editors referencing any of the deleted objects
 		bool bClosedAllEditors = true;
@@ -4077,6 +4202,11 @@ namespace ObjectTools
 				{
 					FForceReplaceInfo ReplaceInfo;
 					ForceReplaceReferences(nullptr, ObjectsToReplace, ReplaceInfo, false);
+				}
+
+				if (bNullSubobjectReferences)
+				{
+					NullExternalReferencesToSubobjects(ObjectsToDelete, ObjectsToReplace);
 				}
 			}
 
