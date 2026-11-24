@@ -1642,21 +1642,27 @@ FString FPlayCheckRealtimeRecorder::DescribeTargetWindow() const
 {
 	check(IsInGameThread());
 	const TSharedPtr<SWindow> Window = TargetWindowWeak.Pin();
-	if (!Window.IsValid() || !FSlateApplication::IsInitialized())
+	return Window.IsValid() ? DescribeWindow(*Window) : FString();
+}
+
+FString FPlayCheckRealtimeRecorder::DescribeWindow(const SWindow& Window)
+{
+	check(IsInGameThread());
+	if (!FSlateApplication::IsInitialized())
 	{
 		return FString();
 	}
-	if (Window->IsWindowMinimized())
+	if (Window.IsWindowMinimized())
 	{
 		return TEXT("the window is minimized");
 	}
-	if (!Window->IsVisible())
+	if (!Window.IsVisible())
 	{
 		return TEXT("the window is hidden");
 	}
 	FDisplayMetrics Metrics;
 	FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
-	return DescribeWindowPlacement(Window->GetRectInScreen(), Metrics);
+	return DescribeWindowPlacement(Window.GetRectInScreen(), Metrics);
 }
 
 FString FPlayCheckRealtimeRecorder::DescribeNoFootage(const FNoFootageFacts& Facts)

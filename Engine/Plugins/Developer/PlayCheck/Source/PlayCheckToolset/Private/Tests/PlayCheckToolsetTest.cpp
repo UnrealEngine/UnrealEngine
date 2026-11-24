@@ -11,8 +11,13 @@
 #include "PlayCheckPlayers.h"
 #include "PlayCheckSessionToolset.h"
 
+#include "Containers/Ticker.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Character.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformTime.h"
 #include "InputAction.h"
+#include "Misc/App.h"
 #include "Misc/Paths.h"
 #include "ToolsetRegistry/ToolCallExceptionHandler.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
@@ -373,6 +378,28 @@ void FPlayCheckToolsetSpec::Define()
 			TestTrue(TEXT("drive error"), Drive->Error.Contains(TEXT("No running or recently finished drive")));
 		});
 
+		It("fails a screenshot at once for a bad tag, timeout or render target, and with nothing playing", [this]()
+		{
+			const UPlayCheckScreenshotAsyncResult* const NoTag = UPlayCheckCaptureToolset::Screenshot(TEXT(""));
+			TestTrue(FString::Printf(TEXT("empty tag (got: %s)"), *NoTag->Error), NoTag->bIsComplete && NoTag->Error.Contains(TEXT("Tag must not be empty")));
+			const UPlayCheckScreenshotAsyncResult* const NoTimeout = UPlayCheckCaptureToolset::Screenshot(TEXT("t"), TOptional<TArray<int32>>(), false, 0.0f);
+			TestTrue(FString::Printf(TEXT("zero timeout (got: %s)"), *NoTimeout->Error), NoTimeout->bIsComplete && NoTimeout->Error.Contains(TEXT("TimeoutSeconds must be in")));
+			const UPlayCheckScreenshotAsyncResult* const LongTimeout = UPlayCheckCaptureToolset::ScreenshotRenderTarget(TEXT("t"), TEXT("/Engine/X.X"), 61.0f);
+			TestTrue(FString::Printf(TEXT("long timeout (got: %s)"), *LongTimeout->Error), LongTimeout->bIsComplete && LongTimeout->Error.Contains(TEXT("TimeoutSeconds must be in")));
+			const UPlayCheckScreenshotAsyncResult* const NoObject = UPlayCheckCaptureToolset::ScreenshotRenderTarget(TEXT("t"), TEXT("/Engine/NoSuchPackage.NoSuchTarget"));
+			TestTrue(FString::Printf(TEXT("no object (got: %s)"), *NoObject->Error), NoObject->bIsComplete && NoObject->Error.Contains(TEXT("no loaded object has the path")));
+			const UPlayCheckScreenshotAsyncResult* const WrongClass = UPlayCheckCaptureToolset::ScreenshotRenderTarget(TEXT("t"), TEXT("/Script/Engine.Actor"));
+			TestTrue(FString::Printf(TEXT("wrong class (got: %s)"), *WrongClass->Error), WrongClass->bIsComplete && WrongClass->Error.Contains(TEXT("not a UTextureRenderTarget2D")));
+			if (UE::PlayCheck::ListLivePlayers().IsEmpty())
+			{
+				const UPlayCheckScreenshotAsyncResult* const NotPlaying = UPlayCheckCaptureToolset::Screenshot(TEXT("t"));
+				TestTrue(FString::Printf(TEXT("nothing playing (got: %s)"), *NotPlaying->Error), NotPlaying->bIsComplete && NotPlaying->Error.Contains(TEXT("nothing is playing")));
+				AddExpectedMessagePlain(TEXT("player 7 is not playing"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+				const UPlayCheckScreenshotAsyncResult* const NoSuchPlayer = UPlayCheckCaptureToolset::Screenshot(TEXT("t"), TOptional<TArray<int32>>(TArray<int32>{ 7 }));
+				TestTrue(FString::Printf(TEXT("no such player (got: %s)"), *NoSuchPlayer->Error), NoSuchPlayer->bIsComplete && NoSuchPlayer->Error.Contains(TEXT("player 7 is not playing")));
+			}
+		});
+
 		It("refuses RemoveClient at once with no play session running", [this]()
 		{
 			// With a session live it would really take the client out.
@@ -387,6 +414,65 @@ void FPlayCheckToolsetSpec::Define()
 			const UPlayCheckSessionAsyncResult* const Removed = UPlayCheckSessionToolset::RemoveClient(Options);
 			TestTrue(TEXT("remove complete"), Removed->bIsComplete);
 			TestTrue(FString::Printf(TEXT("remove error names the missing session (got: %s)"), *Removed->Error), Removed->Error.Contains(TEXT("no Play In Editor session is running")));
+		});
+	});
+
+	Describe("ScreenshotRenderTarget", [this]()
+	{
+		LatentIt("writes a live render target under the capture directory, or says nothing can be read back", FTimespan::FromSeconds(90.0),
+			[this](const FDoneDelegate& Done)
+		{
+			const FIntPoint Size(48, 24);
+			UTextureRenderTarget2D* const Target = NewObject<UTextureRenderTarget2D>(GetTransientPackage(),
+				MakeUniqueObjectName(GetTransientPackage(), UTextureRenderTarget2D::StaticClass(), TEXT("PlayCheckToolsetTestTarget")));
+			OwnedObjects.Emplace(Target);
+			Target->RenderTargetFormat = RTF_RGBA8;
+			Target->ClearColor = FLinearColor(1.0f, 0.0f, 1.0f, 1.0f);
+			Target->InitAutoFormat(Size.X, Size.Y);
+			Target->UpdateResourceImmediate(/*bClearRenderTarget=*/true);
+			UPlayCheckScreenshotAsyncResult* const Result = UPlayCheckCaptureToolset::ScreenshotRenderTarget(TEXT("toolset_spec"), Target->GetPathName());
+			OwnedObjects.Emplace(Result);
+			// The module's tick completes it on a later engine frame.
+			const double DeadlineSeconds = FPlatformTime::Seconds() + 60.0;
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this, Done, Result, Target, Size, DeadlineSeconds](float)
+			{
+				if (!Result->bIsComplete && FPlatformTime::Seconds() < DeadlineSeconds)
+				{
+					return true;
+				}
+				if (!TestTrue(TEXT("the call completes"), Result->bIsComplete))
+				{
+					Done.Execute();
+					return false;
+				}
+				if (!FApp::CanEverRender())
+				{
+					TestTrue(FString::Printf(TEXT("with no RHI to read back the tool says so (got: %s)"), *Result->Error),
+						Result->Error.StartsWith(TEXT("ScreenshotRenderTarget: ")) && Result->Error.Contains(TEXT("the null RHI reads nothing back")));
+					Done.Execute();
+					return false;
+				}
+				if (TestTrue(FString::Printf(TEXT("the render target is written (got: %s)"), *Result->Error), Result->Error.IsEmpty())
+					&& TestEqual(TEXT("one screenshot comes back"), Result->Value.Screenshots.Num(), 1))
+				{
+					const FPlayCheckScreenshotInfo& Info = Result->Value.Screenshots[0];
+					TestEqual(TEXT("its source"), Info.Source, FString(TEXT("texture_render_target")));
+					TestEqual(TEXT("its render target"), Info.RenderTarget, Target->GetPathName());
+					TestEqual(TEXT("it is no player's"), Info.Player, static_cast<int32>(INDEX_NONE));
+					TestEqual(TEXT("its size is the target's"), Info.Size, Size);
+					TestTrue(TEXT("it names an engine frame no later than this one"), Info.EngineFrame > 0 && Info.EngineFrame <= static_cast<int64>(GFrameCounter));
+					const FString ScreenshotDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Capture") / TEXT("_screenshots"));
+					const FString Leaf = FPaths::GetCleanFilename(Info.PngPath);
+					TestTrue(FString::Printf(TEXT("the PNG is in the capture directory's _screenshots (%s)"), *Info.PngPath),
+						FPaths::IsSamePath(FPaths::GetPath(Info.PngPath), ScreenshotDir));
+					TestTrue(FString::Printf(TEXT("the PNG is named for the tag and the target (%s)"), *Leaf),
+						Leaf.StartsWith(TEXT("toolset_spec_")) && Leaf.EndsWith(FString::Printf(TEXT("_%s.png"), *Target->GetName())));
+					TestTrue(TEXT("the PNG exists"), IFileManager::Get().FileExists(*Info.PngPath));
+					IFileManager::Get().Delete(*Info.PngPath);
+				}
+				Done.Execute();
+				return false;
+			}));
 		});
 	});
 }

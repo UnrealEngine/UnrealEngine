@@ -50,7 +50,8 @@ struct FPlayCheckWindowFrame
 // itself: the pixels are what the window showed, so no widget is painted or ticked for them, as a Slate screenshot's
 // synchronous redraw would. A request names the engine frame whose present it wants; the window's present of that engine
 // frame is copied into the request's FPlayCheckReadbackRing on the render thread, and the ring hands it back once its copy
-// lands. Requests that failed are collected on the game thread by Harvest. Used for show-UI Fixed and Dilation frames.
+// lands. Requests that failed are collected on the game thread by Harvest. Used for show-UI Fixed and Dilation frames and for
+// on-screen screenshots.
 //
 // Requests are answered in the order the windows present them. A request whose window next presents a later frame fails,
 // since those pixels are not its frame's; a window that presents nothing (minimized, or not drawn) fails its requests once
@@ -68,11 +69,23 @@ public:
 	// Hooks Slate's presents. False, hooking nothing, when Slate is not up.
 	bool Start();
 
-	// Asks for ViewportWidget's region of Window's present of EngineFrame, copied into Ring under Key. The caller has reserved
-	// the ring slot it fills; a request that fails hands the slot back. The region is the widget's paint-space geometry as
-	// last painted, which is the window's own backbuffer space.
+	enum class EReserve : uint8
+	{
+		// The caller has reserved the ring slot the request fills; a request that fails hands the slot back.
+		ByCaller,
+		// The slot is taken as the window presents, so a window that presents nothing holds none; a present that finds every
+		// slot taken fails the request.
+		AtPresent,
+	};
+
+	// Asks for ViewportWidget's region of Window's present of EngineFrame, copied into Ring under Key. The region is the
+	// widget's paint-space geometry as last painted, which is the window's own backbuffer space.
 	void Request(const SWindow& Window, const SViewport& ViewportWidget, uint64 EngineFrame, const FString& Key,
-		const TSharedRef<FPlayCheckReadbackRing, ESPMode::ThreadSafe>& Ring);
+		const TSharedRef<FPlayCheckReadbackRing, ESPMode::ThreadSafe>& Ring, EReserve Reserve = EReserve::ByCaller);
+
+	// Withdraws the request filed under Key, handing back a slot its caller reserved. False when its present was already
+	// copied into its ring or it already failed: its frame still comes back, from the ring or from Harvest.
+	bool Cancel(const FString& Key);
 
 	// Moves out every request that failed since the last call.
 	void Harvest(TArray<FPlayCheckWindowFrame>& OutFrames);
@@ -100,12 +113,13 @@ private:
 		double RequestSeconds = 0.0;
 		FString Key;
 		TSharedPtr<FPlayCheckReadbackRing, ESPMode::ThreadSafe> Ring;
+		EReserve Reserve = EReserve::ByCaller;
 	};
 
 	void OnBackBufferReady(SWindow& Window, ISlateViewportProvider& ViewportProvider);
 	void OnWindowBeingDestroyed(const SWindow& Window);
 
-	// Adds a failed request to Finished and hands its ring slot back; the caller holds Lock.
+	// Adds a failed request to Finished and hands back the slot its caller reserved; the caller holds Lock.
 	void AddFailure(const FRequest& Failed, const FString& Error);
 
 	bool bStarted = false;

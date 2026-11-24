@@ -571,7 +571,7 @@ void FPlayCheckBurstManager::RestoreScreenMessagesIfSuppressed()
 // The readings a frame's manifest row takes from its filmed world. Call it where that engine frame's world state is
 // final and its pixels show it: the draw on the screenshot path, the burst manager's tick on the realtime path.
 // OutViewingController is the controller the camera was (or would have been) read through, for the caller's log.
-static FPlayCheckFrameReadings ReadFrameReadings(UWorld* const World, APlayerController*& OutViewingController)
+FPlayCheckFrameReadings UE::PlayCheck::ReadFrameReadings(UWorld* const World, APlayerController*& OutViewingController)
 {
 	FPlayCheckFrameReadings Readings;
 	OutViewingController = nullptr;
@@ -676,7 +676,7 @@ void FPlayCheckBurstManager::OnViewportRenderedCaptureFrame(FViewport* RenderedV
 	// Written regardless of ActiveOptions.bCameraTelemetry: that flag is the burned-in stamp's off switch, and
 	// suppressing the record as well would make a reviewer who wanted clean footage lose the data too.
 	APlayerController* ViewingController = nullptr;
-	const FPlayCheckFrameReadings Readings = ReadFrameReadings(SampledWorld, ViewingController);
+	const FPlayCheckFrameReadings Readings = UE::PlayCheck::ReadFrameReadings(SampledWorld, ViewingController);
 	const double FrameWorldElapsedTime = Readings.WorldElapsedTime;
 	const int32 FrameWorldTickCounter = Readings.WorldTickCounter;
 	const FPlayCheckFrameEngineClock& FrameEngineClock = Readings.EngineClock;
@@ -3020,7 +3020,7 @@ void FPlayCheckBurstManager::Tick(const float /*DeltaTime*/)
 			{
 				APlayerController* ViewingController = nullptr;
 				FilmedClient.RealtimeReadingsByEngineFrame.Add(
-					static_cast<int64>(GFrameCounter), ReadFrameReadings(FilmedClient.Player.World.Get(), ViewingController));
+					static_cast<int64>(GFrameCounter), UE::PlayCheck::ReadFrameReadings(FilmedClient.Player.World.Get(), ViewingController));
 			}
 		}
 	}

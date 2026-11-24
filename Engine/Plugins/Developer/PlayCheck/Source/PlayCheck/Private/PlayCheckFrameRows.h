@@ -7,6 +7,8 @@
 #include "PlayCheckBurstManager.h"
 #include "PlayCheckInputRecord.h"
 
+class APlayerController;
+
 // The camera sample the next step is measured from. The manifest carries it across rows that have no sample; the index
 // starts again after an mp4 frame without one, so a step is only ever between consecutive mp4 frames.
 struct FPlayCheckCameraStep
@@ -20,6 +22,11 @@ struct FPlayCheckCameraStep
 // two keep one vocabulary: the same keys, units and absence forms.
 namespace UE::PlayCheck
 {
+	// A frame's clocks and camera as its manifest row carries them. Only where the engine frame's world state is final: its
+	// viewport's draw, or a tick after it in the same engine frame. OutViewingController is the controller the camera was
+	// read through, null when the world has none.
+	FPlayCheckFrameReadings ReadFrameReadings(UWorld* World, APlayerController*& OutViewingController);
+
 	// A row's camera and subject keys, in the manifest's order and absence forms: camera_location_uu, camera_rotation_deg,
 	// camera_fov_deg, camera_step_distance_uu, camera_step_rotation_deg, subject_distance_uu, subject_bearing_deg and
 	// subject_id. A Camera writes its values, with the step from Step's sample when it has one, and becomes Step's sample;

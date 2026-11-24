@@ -9,6 +9,7 @@
 #include "PlayCheckNearClipArbiter.h"
 #include "PlayCheckOverlayRegistry.h"
 #include "PlayCheckRenderModes.h"
+#include "PlayCheckScreenshots.h"
 #include "PlayCheckSessionControl.h"
 #include "PlayCheckStagedView.h"
 #include "Engine/Engine.h"
@@ -76,6 +77,7 @@ void FPlayCheckModule::StartupModule()
 	NearClipArbiter = MakeUnique<FPlayCheckNearClipArbiter>();
 	RenderModes = MakeUnique<FPlayCheckRenderModes>();
 	SessionControl = MakeUnique<FPlayCheckSessionControl>();
+	Screenshots = MakeUnique<FPlayCheckScreenshots>();
 	ConsoleCommands = MakeUnique<FPlayCheckConsoleCommands>();
 
 	TickDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(
@@ -107,6 +109,12 @@ void FPlayCheckModule::ShutdownModule()
 	check(CaptureBurstManager.IsValid() && DriveManager.IsValid());
 	UE_LOGF(LogPlayCheck, Log, "PlayCheck shutdown: %d run(s) watched, drive manager %ls",
 		WatchedTokens.Num(), DriveManager->IsIdle() ? TEXT("idle") : TEXT("busy"));
+
+	// Before the passes below: failing the requests still waiting runs their continuations, and those passes end whatever a
+	// continuation starts. Shut down in place, so a continuation or a listener of those passes that asks for a screenshot is
+	// refused by the service rather than finding none.
+	check(Screenshots.IsValid());
+	Screenshots->Shutdown();
 
 	// Fail every drive and wait, deliver the released run to its watcher, then tell every other watcher
 	// nothing is coming, so no await is left waiting on a module that no longer exists. Both managers stay
@@ -165,6 +173,8 @@ void FPlayCheckModule::ShutdownModule()
 	SessionControl.Reset();
 	// Hands every client and the managed cvars back before the module goes.
 	RenderModes.Reset();
+	// Shut down above; kept until nothing is left that could ask it for a screenshot.
+	Screenshots.Reset();
 	// Last, after everything above: hands the Lumen cvars back, removes its ticker and listeners, and refuses any later
 	// request into the unloading module.
 	UE::PlayCheck::LightingSettle::Shutdown();
@@ -233,6 +243,13 @@ FPlayCheckSessionControl& FPlayCheckModule::GetSessionControl()
 	return *Instance->SessionControl;
 }
 
+FPlayCheckScreenshots& FPlayCheckModule::GetScreenshots()
+{
+	check(Instance);
+	check(Instance->Screenshots.IsValid());
+	return *Instance->Screenshots;
+}
+
 FPlayCheckRenderModes& FPlayCheckModule::GetRenderModes()
 {
 	check(Instance);
@@ -287,6 +304,7 @@ bool FPlayCheckModule::OnTick(const float DeltaTime)
 	// after it has requested one more frame.
 	TickAutoStop();
 	CaptureBurstManager->Tick(DeltaTime);
+	Screenshots->Tick();
 	DrainWatchedTokens();
 	return true;
 }

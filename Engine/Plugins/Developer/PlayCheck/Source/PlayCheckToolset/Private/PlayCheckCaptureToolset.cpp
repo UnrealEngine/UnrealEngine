@@ -2,15 +2,21 @@
 
 #include "PlayCheckCaptureToolset.h"
 #include "PlayCheckModule.h"
+#include "PlayCheckScreenshots.h"
 #include "PlayCheckToolsetErrors.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "ImageCore.h"
 #include "ImageUtils.h"
+#include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "UObject/StrongObjectPtr.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayCheckCaptureToolset)
 
@@ -104,6 +110,118 @@ namespace
 		}
 		return Options;
 	}
+
+	constexpr float MinScreenshotTimeoutSeconds = 0.1f;
+	constexpr float MaxScreenshotTimeoutSeconds = 60.0f;
+
+	const TCHAR* GetScreenshotSourceName(const EPlayCheckScreenshotSource Source)
+	{
+		switch (Source)
+		{
+		// A capture's FrameSource names for the same two sources.
+		case EPlayCheckScreenshotSource::Viewport:     return TEXT("render_target");
+		case EPlayCheckScreenshotSource::Window:       return TEXT("on_screen");
+		case EPlayCheckScreenshotSource::RenderTarget: return TEXT("texture_render_target");
+		}
+		checkNoEntry();
+		return TEXT("");
+	}
+
+	// Empty when a screenshot call's Tag and TimeoutSeconds are usable, else what is wrong with them.
+	FString DescribeBadScreenshotCall(const FString& Tag, const float TimeoutSeconds)
+	{
+		if (Tag.IsEmpty())
+		{
+			return TEXT("Tag must not be empty.");
+		}
+		if (!FMath::IsFinite(TimeoutSeconds) || TimeoutSeconds < MinScreenshotTimeoutSeconds || TimeoutSeconds > MaxScreenshotTimeoutSeconds)
+		{
+			return FString::Printf(TEXT("TimeoutSeconds must be in [%g, %g], got %g."), MinScreenshotTimeoutSeconds, MaxScreenshotTimeoutSeconds, TimeoutSeconds);
+		}
+		return FString();
+	}
+
+	// <capture root>/_screenshots/<Tag>_<time>_<n>_<Subject>.png; n keeps two calls in one second apart.
+	FString MakeScreenshotPath(const FString& Tag, const FString& Subject)
+	{
+		static int32 NextScreenshotNumber = 1;
+		return GetCaptureRoot() / TEXT("_screenshots") / FString::Printf(TEXT("%s_%s_%03d_%s.png"), *FPaths::MakeValidFileName(Tag, TEXT('_')),
+			*FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")), NextScreenshotNumber++, *FPaths::MakeValidFileName(Subject, TEXT('_')));
+	}
+
+	// One call's screenshots: the awaitable completes once the last of them has.
+	struct FScreenshotBatch
+	{
+		TStrongObjectPtr<UPlayCheckScreenshotAsyncResult> Result;
+		const TCHAR* ToolName = TEXT("");
+		TArray<FPlayCheckScreenshotInfo> Infos;
+		TArray<FString> Errors;
+		int32 Remaining = 0;
+
+		static FString DescribeSubject(const FPlayCheckScreenshotInfo& Info)
+		{
+			return Info.Player != INDEX_NONE ? FString::Printf(TEXT("player %d"), Info.Player) : Info.RenderTarget;
+		}
+
+		void Complete() const
+		{
+			TArray<FString> Failed;
+			TArray<FString> Written;
+			for (int32 Index = 0; Index < Infos.Num(); ++Index)
+			{
+				if (Errors[Index].IsEmpty())
+				{
+					Written.Add(FString::Printf(TEXT("%s -> %s"), *DescribeSubject(Infos[Index]), *Infos[Index].PngPath));
+				}
+				else
+				{
+					Failed.Add(FString::Printf(TEXT("%s (%s): %s"), *DescribeSubject(Infos[Index]), *Infos[Index].Source, *Errors[Index]));
+				}
+			}
+			if (Failed.IsEmpty())
+			{
+				FPlayCheckScreenshotResult Value;
+				Value.Screenshots = Infos;
+				Result->SetValue(Value);
+				return;
+			}
+			Result->SetError(FString::Printf(TEXT("%s: %s%s%s"), ToolName, *FString::Join(Failed, TEXT("; ")),
+				Written.IsEmpty() ? TEXT("") : TEXT(" -- written: "), *FString::Join(Written, TEXT(", "))));
+		}
+	};
+
+	// Asks for every request; Infos[k] describes Requests[k] and takes its outcome.
+	void RequestScreenshots(UPlayCheckScreenshotAsyncResult& Result, const TCHAR* const ToolName, const TArray<FPlayCheckScreenshotRequest>& Requests,
+		TArray<FPlayCheckScreenshotInfo>&& Infos)
+	{
+		check(Requests.Num() == Infos.Num() && !Requests.IsEmpty());
+		const TSharedRef<FScreenshotBatch> Batch = MakeShared<FScreenshotBatch>();
+		Batch->Result.Reset(&Result);
+		Batch->ToolName = ToolName;
+		Batch->Infos = MoveTemp(Infos);
+		Batch->Errors.SetNum(Requests.Num());
+		Batch->Remaining = Requests.Num();
+		FPlayCheckScreenshots& Screenshots = FPlayCheckModule::GetScreenshots();
+		for (int32 Index = 0; Index < Requests.Num(); ++Index)
+		{
+			// On the game thread, from the service's tick, or at once for a request it refuses.
+			Screenshots.Request(Requests[Index]).Next([Batch, Index](FPlayCheckScreenshot Shot)
+			{
+				FPlayCheckScreenshotInfo& Info = Batch->Infos[Index];
+				Info.Size = Shot.Size;
+				Info.EngineFrame = Shot.EngineFrame;
+				Info.WallClockTime = Shot.WallClockSeconds;
+				Info.WorldElapsedTime = Shot.WorldElapsedTime;
+				Info.WorldTickCounter = Shot.WorldTickCounter;
+				Info.WorldTimeSeconds = Shot.WorldTimeSeconds;
+				Batch->Errors[Index] = MoveTemp(Shot.Error);
+				if (--Batch->Remaining == 0)
+				{
+					Batch->Complete();
+				}
+			});
+		}
+	}
 }
 }
 
@@ -196,6 +314,92 @@ FPlayCheckComposeCapturesResult UPlayCheckCaptureToolset::ComposeCaptures(const 
 	{
 		UE::PlayCheckToolset::RaiseToolError(FString::Printf(TEXT("compose failed (%s): %s"), *Result.Status, *Result.FailureReason));
 	}
+	return Result;
+}
+
+UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::Screenshot(const FString& Tag, const TOptional<TArray<int32>>& Players, const bool bShowUI,
+	const float TimeoutSeconds)
+{
+	UPlayCheckScreenshotAsyncResult* const Result = NewObject<UPlayCheckScreenshotAsyncResult>();
+	FString Error = UE::PlayCheckToolset::DescribeBadScreenshotCall(Tag, TimeoutSeconds);
+	if (!Error.IsEmpty())
+	{
+		Result->SetError(FString::Printf(TEXT("Screenshot: %s"), *Error));
+		return Result;
+	}
+	// Every player is checked before any is asked for, so a refusal takes no screenshot.
+	const TConstArrayView<int32> Selector = Players.IsSet() ? TConstArrayView<int32>(Players.GetValue()) : TConstArrayView<int32>();
+	TArray<FPlayCheckPlayer> Resolved;
+	if (!UE::PlayCheck::ResolvePlayers(Selector, Resolved, Error))
+	{
+		Result->SetError(FString::Printf(TEXT("Screenshot: %s"), *Error));
+		return Result;
+	}
+	if (Resolved.IsEmpty())
+	{
+		Result->SetError(TEXT("Screenshot: nothing is playing -- start Play In Editor or a -game session first."));
+		return Result;
+	}
+	const EPlayCheckScreenshotSource Source = bShowUI ? EPlayCheckScreenshotSource::Window : EPlayCheckScreenshotSource::Viewport;
+	TArray<FPlayCheckScreenshotRequest> Requests;
+	TArray<FPlayCheckScreenshotInfo> Infos;
+	for (const FPlayCheckPlayer& Player : Resolved)
+	{
+		if (!Player.HasViewport())
+		{
+			Result->SetError(Player.Role == EPlayCheckPlayerRole::DedicatedServer
+				? FString::Printf(TEXT("Screenshot: player %d is the dedicated server and has no viewport -- name a client instead. No screenshot was taken."), Player.Number)
+				: FString::Printf(TEXT("Screenshot: player %d has no viewport (%s). No screenshot was taken."), Player.Number, *UE::PlayCheck::DescribePlayer(Player)));
+			return Result;
+		}
+		FPlayCheckScreenshotRequest& Request = Requests.AddDefaulted_GetRef();
+		Request.Source = Source;
+		Request.ViewportClient = Player.ViewportClient;
+		Request.TimeoutSeconds = TimeoutSeconds;
+		Request.PngPath = UE::PlayCheckToolset::MakeScreenshotPath(Tag, FString::Printf(TEXT("player%d%s"), Player.Number, bShowUI ? TEXT("_ui") : TEXT("")));
+		FPlayCheckScreenshotInfo& Info = Infos.AddDefaulted_GetRef();
+		Info.Player = Player.Number;
+		Info.Source = UE::PlayCheckToolset::GetScreenshotSourceName(Source);
+		Info.PngPath = Request.PngPath;
+	}
+	UE_LOGF(LogPlayCheckToolset, Log, "Screenshot: tag=%ls players=%d show_ui=%d timeout=%.1f", *Tag, Requests.Num(), bShowUI ? 1 : 0, TimeoutSeconds);
+	UE::PlayCheckToolset::RequestScreenshots(*Result, TEXT("Screenshot"), Requests, MoveTemp(Infos));
+	return Result;
+}
+
+UPlayCheckScreenshotAsyncResult* UPlayCheckCaptureToolset::ScreenshotRenderTarget(const FString& Tag, const FString& RenderTarget, const float TimeoutSeconds)
+{
+	UPlayCheckScreenshotAsyncResult* const Result = NewObject<UPlayCheckScreenshotAsyncResult>();
+	const FString Error = UE::PlayCheckToolset::DescribeBadScreenshotCall(Tag, TimeoutSeconds);
+	if (!Error.IsEmpty())
+	{
+		Result->SetError(FString::Printf(TEXT("ScreenshotRenderTarget: %s"), *Error));
+		return Result;
+	}
+	// Loaded objects only: nothing renders into an unloaded target, and a load would stall the frame this tool spares.
+	UObject* const Found = RenderTarget.IsEmpty() ? nullptr : StaticFindObject(UObject::StaticClass(), nullptr, *RenderTarget);
+	UTextureRenderTarget2D* const Target = Cast<UTextureRenderTarget2D>(Found);
+	if (Target == nullptr)
+	{
+		Result->SetError(Found != nullptr
+			? FString::Printf(TEXT("ScreenshotRenderTarget: %s is a %s, not a UTextureRenderTarget2D."), *RenderTarget, *Found->GetClass()->GetName())
+			: FString::Printf(TEXT("ScreenshotRenderTarget: no loaded object has the path '%s' -- pass the object path of a loaded UTextureRenderTarget2D, e.g. /Game/UI/RT_Minimap.RT_Minimap."), *RenderTarget));
+		return Result;
+	}
+	TArray<FPlayCheckScreenshotRequest> Requests;
+	FPlayCheckScreenshotRequest& Request = Requests.AddDefaulted_GetRef();
+	Request.Source = EPlayCheckScreenshotSource::RenderTarget;
+	Request.RenderTarget = Target;
+	Request.ClockWorld = UE::PlayCheck::ResolveDefaultPlayWorld();
+	Request.TimeoutSeconds = TimeoutSeconds;
+	Request.PngPath = UE::PlayCheckToolset::MakeScreenshotPath(Tag, Target->GetName());
+	TArray<FPlayCheckScreenshotInfo> Infos;
+	FPlayCheckScreenshotInfo& Info = Infos.AddDefaulted_GetRef();
+	Info.Source = UE::PlayCheckToolset::GetScreenshotSourceName(Request.Source);
+	Info.RenderTarget = Target->GetPathName();
+	Info.PngPath = Request.PngPath;
+	UE_LOGF(LogPlayCheckToolset, Log, "ScreenshotRenderTarget: tag=%ls target=%ls %dx%d timeout=%.1f", *Tag, *Info.RenderTarget, Target->SizeX, Target->SizeY, TimeoutSeconds);
+	UE::PlayCheckToolset::RequestScreenshots(*Result, TEXT("ScreenshotRenderTarget"), Requests, MoveTemp(Infos));
 	return Result;
 }
 

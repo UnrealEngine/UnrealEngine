@@ -15,6 +15,7 @@ class FPlayCheckInputDisplay;
 class FPlayCheckNearClipArbiter;
 class FPlayCheckOverlayRegistry;
 class FPlayCheckRenderModes;
+class FPlayCheckScreenshots;
 class FPlayCheckSessionControl;
 class FPlayCheckStagedView;
 
@@ -49,9 +50,9 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnPlayCheckCaptureCompleted, const FPlayChe
 class FPlayCheckModule : public IModuleInterface
 {
 public:
-	// Out-of-line: seven of the TUniquePtr members below, the drive manager, the overlay registry, the input display, the
-	// near clip arbiter, the render modes, the session control and the console commands, hold forward-declared types, and the
-	// deleter needs them complete. Defining these in the .cpp is what keeps those headers out of this one.
+	// Out-of-line: eight of the TUniquePtr members below, the drive manager, the overlay registry, the input display, the
+	// near clip arbiter, the render modes, the session control, the screenshots and the console commands, hold
+	// forward-declared types, and the deleter needs them complete. Defining these in the .cpp is what keeps those headers out of this one.
 	FPlayCheckModule();
 	virtual ~FPlayCheckModule() override;
 
@@ -94,6 +95,9 @@ public:
 	// Starting and stopping play sessions and placing client windows (PlayCheckSessionControl.h, private to this module;
 	// callers outside it go through UE::PlayCheck::StartSession and the rest in PlayCheckSessionTypes.h). Asserts like Get().
 	static FPlayCheckSessionControl& GetSessionControl();
+
+	// The process-wide screenshot requests (PlayCheckScreenshots.h), ticked after the capture manager. Asserts like Get().
+	static UE_API FPlayCheckScreenshots& GetScreenshots();
 
 	// Ask the module to drain `RunToken`'s result when it lands and broadcast OnCaptureCompleted().
 	//
@@ -142,6 +146,7 @@ private:
 	TSharedPtr<FPlayCheckStagedView, ESPMode::ThreadSafe> StagedView;
 	TUniquePtr<FPlayCheckRenderModes> RenderModes;
 	TUniquePtr<FPlayCheckSessionControl> SessionControl;
+	TUniquePtr<FPlayCheckScreenshots> Screenshots;
 	TArray<uint64> WatchedTokens;
 	FOnPlayCheckCaptureCompleted CaptureCompletedDelegate;
 

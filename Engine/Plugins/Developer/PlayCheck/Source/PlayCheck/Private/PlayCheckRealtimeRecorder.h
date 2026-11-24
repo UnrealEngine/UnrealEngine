@@ -186,6 +186,8 @@ public:
 	static FString DescribeNoFootage(const FNoFootageFacts& Facts);
 	// Where a window at WindowRect, in screen space, sits among Metrics' displays: the one holding most of it, or none.
 	static FString DescribeWindowPlacement(const FSlateRect& WindowRect, const FDisplayMetrics& Metrics);
+	// Why Window may present nothing: minimized, hidden, or where it sits among the displays. Game thread.
+	static FString DescribeWindow(const SWindow& Window);
 
 #if WITH_DEV_AUTOMATION_TESTS
 	// A packet as FPlayCheckVideoEncoder returns it: Annex-B H.264, TimestampHns after StartSeconds.

@@ -161,11 +161,87 @@ struct FPlayCheckCaptureStatus
 	FPlayCheckCaptureResult LastResult;
 };
 
+/** One screenshot: its file and the frame it shows. */
+USTRUCT(BlueprintType)
+struct FPlayCheckScreenshotInfo
+{
+	GENERATED_BODY()
+
+	/** The player whose view it is; -1 for a render target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 Player = INDEX_NONE;
+
+	/** What was read: "render_target" (the player's viewport as rendered: the 3D view and HUD canvas, no UMG), "on_screen" (the viewport as its window showed it, UI included) or "texture_render_target". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString Source;
+
+	/** The render target's object path; empty for a player's view. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString RenderTarget;
+
+	/** The PNG, under the project's Saved/Capture directory; GetCaptureImage returns it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FString PngPath;
+
+	/** The image's size in pixels, which is the source's own: nothing is scaled. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	FIntPoint Size = FIntPoint::ZeroValue;
+
+	/** The engine frame the pixels were drawn on: engine_frame in a capture's frame_timings[] rows and mp4_frames.jsonl lines, and the counter drive frames use. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int64 EngineFrame = -1;
+
+	/** A capture row's wall_clock_time for that draw. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WallClockTime = -1.0;
+
+	/** A capture row's world_elapsed_time; -1 without a world clock. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WorldElapsedTime = -1.0;
+
+	/** A capture row's world_tick_counter; -1 without a world clock. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	int32 WorldTickCounter = -1;
+
+	/** A capture row's world_time_seconds; -1 without a world. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	double WorldTimeSeconds = -1.0;
+};
+
+/** What Screenshot and ScreenshotRenderTarget return. */
+USTRUCT(BlueprintType)
+struct FPlayCheckScreenshotResult
+{
+	GENERATED_BODY()
+
+	/** One entry per player asked for, ascending by number, or the one render target. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
+	TArray<FPlayCheckScreenshotInfo> Screenshots;
+};
+
+/** Completes once every PNG of a Screenshot or ScreenshotRenderTarget call is written, or fails naming each one that was not. */
+UCLASS(BlueprintType)
+class UPlayCheckScreenshotAsyncResult : public UAsyncFunctionResult
+{
+	GENERATED_BODY()
+
+public:
+	bool SetValue(const FPlayCheckScreenshotResult& InValue)
+	{
+		return MaybeBroadcastSuccessfulCompletion(FPlayCheckScreenshotResult(InValue), Value);
+	}
+
+	/** The screenshots written. */
+	UPROPERTY(BlueprintReadOnly, Category = "PlayCheck")
+	FPlayCheckScreenshotResult Value;
+};
+
 /**
  * Films the running game (PIE or -game) so you can see your own gameplay, animation, camera, VFX or multiplayer change
  * work before calling it done, or record a reported bug. Writes frames, contact sheets, an mp4 and a per-frame
- * manifest.json to read back. Pairs with PlayCheckDriveToolset and PlayCheckCameraToolset; for a plain screenshot or
- * viewport recording use SceneCaptureToolset. In the editor, read the PlayCheck skill (AgentSkillToolset) first.
+ * manifest.json to read back, and takes single screenshots of what each player sees without stalling the game. Pairs
+ * with PlayCheckDriveToolset and PlayCheckCameraToolset; for renderer diagnostic views or an editor viewport use
+ * SceneCaptureToolset. In the editor, read the PlayCheck skill (AgentSkillToolset) first.
  */
 UCLASS(MinimalAPI)
 class UPlayCheckCaptureToolset : public UToolsetDefinition
@@ -249,7 +325,40 @@ public:
 	static FPlayCheckComposeCapturesResult ComposeCaptures(const TArray<FString>& Inputs, bool bSideBySide, const FString& OutputPath = TEXT(""));
 
 	/**
-	 * Returns an image a capture wrote -- the overview sheet, a contact sheet or a single frame -- so it
+	 * Takes a screenshot of what one or several players see, at full size, without stalling the game: the pixels are
+	 * copied behind the player's next frame and read back and compressed off the game thread, so it can be called often,
+	 * mid-drive and while a capture films. Needs a running game. Fails, writing what it could and naming each failure,
+	 * when a player's frame does not come within the timeout.
+	 * @param Tag Names the files: <Project>/Saved/Capture/_screenshots/<Tag>_<time>_<n>_player<N>[_ui].png.
+	 * @param Players Player numbers as ListPlayers reports them; empty is the first client. One PNG each.
+	 * @param bShowUI False: the viewport as rendered, the 3D view and HUD canvas at its render size, which a minimized or
+	 *        hidden window still gives. True: the viewport as its window showed it, with UMG, debug text and PlayCheck's
+	 *        input display, at its on-screen size; a window that presents nothing (minimized, hidden) times out, and the
+	 *        error says where the window is. Such a window holds up no other screenshot.
+	 * @param TimeoutSeconds How long to wait for each player's next frame, 0.1..60.
+	 * @return Each PNG's path, size and source, and the engine frame and clocks it shows, which join it to a capture's rows.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write", CPP_Default_Players = ""), Category = "PlayCheck")
+	static UPlayCheckScreenshotAsyncResult* Screenshot(const FString& Tag, const TOptional<TArray<int32>>& Players = TOptional<TArray<int32>>(),
+		bool bShowUI = false, float TimeoutSeconds = 5.0f);
+
+	/**
+	 * Takes a screenshot of a render target texture (a scene capture's, an offscreen camera's) at its own size, as it
+	 * stands at the end of the engine frame, without stalling the game. RGBA8, RGB10A2 and RGBA16f targets, any other
+	 * format is refused at once; a multisampled target is read as resolved; alpha is written opaque. Linear colour is
+	 * sRGB-encoded whatever the format, so one image looks the same in an RGBA8 and an RGBA16f target; colour the target
+	 * already holds encoded for display (an sRGB target, a set target gamma) is written as stored.
+	 * @param Tag Names the file: <Project>/Saved/Capture/_screenshots/<Tag>_<time>_<n>_<render target name>.png.
+	 * @param RenderTarget Object path of a loaded UTextureRenderTarget2D (/Game/UI/RT_Minimap.RT_Minimap, or a live object's
+	 *        path). Nothing is loaded for it: a path that names no loaded object is refused.
+	 * @param TimeoutSeconds How long to wait for a free readback, 0.1..60.
+	 * @return One entry: the PNG's path and size, and the engine frame it shows with the first client's world clocks.
+	 */
+	UFUNCTION(meta = (AIRuntimeCallable, PythonCallable, AIAccessMode = "Write"), Category = "PlayCheck")
+	static UPlayCheckScreenshotAsyncResult* ScreenshotRenderTarget(const FString& Tag, const FString& RenderTarget, float TimeoutSeconds = 5.0f);
+
+	/**
+	 * Returns an image a capture or a screenshot wrote -- the overview sheet, a contact sheet or a single frame -- so it
 	 * can be looked at directly. An image longer than 2560 pixels on its long edge is scaled down to it,
 	 * and its label says so. Read manifest.json and mp4_frames.jsonl as text with a file tool instead.
 	 * @param ImagePath Absolute path of a .png or .jpg under the project's Saved/Capture directory, as a capture result reports it.

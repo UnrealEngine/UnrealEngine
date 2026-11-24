@@ -152,7 +152,7 @@ bool FPlayCheckWindowFrameReader::Start()
 }
 
 void FPlayCheckWindowFrameReader::Request(const SWindow& Window, const SViewport& ViewportWidget, const uint64 EngineFrame, const FString& Key,
-	const TSharedRef<FPlayCheckReadbackRing, ESPMode::ThreadSafe>& Ring)
+	const TSharedRef<FPlayCheckReadbackRing, ESPMode::ThreadSafe>& Ring, const EReserve Reserve)
 {
 	check(IsInGameThread());
 	check(bStarted);
@@ -168,6 +168,7 @@ void FPlayCheckWindowFrameReader::Request(const SWindow& Window, const SViewport
 	NewRequest.RequestSeconds = FPlatformTime::Seconds();
 	NewRequest.Key = Key;
 	NewRequest.Ring = Ring;
+	NewRequest.Reserve = Reserve;
 	UE_LOGF(LogPlayCheck, Verbose, "FPlayCheckWindowFrameReader: %ls asks for window %p's region %ls on engine frame %llu",
 		*Key, &Window, *NewRequest.Rect.ToString(), EngineFrame);
 	FScopeLock ScopeLock(&Lock);
@@ -217,6 +218,10 @@ void FPlayCheckWindowFrameReader::OnBackBufferReady(SWindow& Window, ISlateViewp
 				// EnqueueCopy reads an empty size as the whole backbuffer.
 				AddFailure(DueRequest, FString::Printf(TEXT("its viewport's region %s is empty"), *DueRequest.Rect.ToString()));
 			}
+			else if (DueRequest.Reserve == EReserve::AtPresent && DueRequest.Ring->TryReserve() != FPlayCheckReadbackRing::EReserveResult::Reserved)
+			{
+				AddFailure(DueRequest, TEXT("every readback of its ring was taken when its window presented"));
+			}
 			else
 			{
 				// The ring transitions only its staging texture; the backbuffer arrives in Present, which a copy may not read.
@@ -260,12 +265,33 @@ void FPlayCheckWindowFrameReader::OnWindowBeingDestroyed(const SWindow& Window)
 	}
 }
 
+bool FPlayCheckWindowFrameReader::Cancel(const FString& Key)
+{
+	check(IsInGameThread());
+	FScopeLock ScopeLock(&Lock);
+	const int32 RequestIndex = Requests.IndexOfByPredicate([&Key](const FRequest& Waiting) { return Waiting.Key == Key; });
+	if (RequestIndex == INDEX_NONE)
+	{
+		return false;
+	}
+	if (Requests[RequestIndex].Reserve == EReserve::ByCaller)
+	{
+		Requests[RequestIndex].Ring->CancelReservation();
+	}
+	Requests.RemoveAt(RequestIndex);
+	return true;
+}
+
 void FPlayCheckWindowFrameReader::AddFailure(const FRequest& Failed, const FString& Error)
 {
 	FPlayCheckWindowFrame& Failure = Finished.AddDefaulted_GetRef();
 	Failure.Key = Failed.Key;
 	Failure.Error = Error;
-	Failed.Ring->CancelReservation();
+	// A request that reserves at its present holds no slot until the copy that fills it.
+	if (Failed.Reserve == EReserve::ByCaller)
+	{
+		Failed.Ring->CancelReservation();
+	}
 }
 
 void FPlayCheckWindowFrameReader::Harvest(TArray<FPlayCheckWindowFrame>& OutFrames)
