@@ -350,6 +350,12 @@ namespace UE::RigMapper::CrossRig::Private
 			break;
 		case ERigMapperGraphPatchOp::SetSdkKeys:
 		{
+			// AddNode and RetuneNode reach here too and may leave the keys empty for later; one key is never usable.
+			if (InPatch.SdkKeys.Num() == 1)
+			{
+				OutError = TEXT("An SDK needs at least two keys.");
+				return false;
+			}
 			TSet<double> InputValues;
 			for (const FRigMapperSdkKey& Key : InPatch.SdkKeys)
 			{
@@ -953,6 +959,11 @@ FRigMapperGraphPatchResult FRigMapperGraphPatchService::ApplySinglePatch_Interna
 		if (FoundType != ERigMapperFeatureType::SDK)
 		{
 			return MakeFailure(InPatch, FString::Printf(TEXT("'%s' is not an SDK."), *InPatch.NodeName));
+		}
+		// Matches SetSdkKeys: replacing the keys of an existing SDK must leave it usable.
+		if (InPatch.SdkKeys.Num() < 2)
+		{
+			return MakeFailure(InPatch, TEXT("An SDK needs at least two keys."));
 		}
 
 		FRigMapperSdkFeature& Feature = InDefinition.Features.SDKs[FoundIndex];
