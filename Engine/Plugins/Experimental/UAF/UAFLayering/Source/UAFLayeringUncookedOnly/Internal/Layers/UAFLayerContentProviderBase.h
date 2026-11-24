@@ -15,8 +15,8 @@ class URigVMPin;
 class SWidget;
 class UUAFLayer;
 
-USTRUCT(meta=(Hidden))
-struct FUAFLayerContentProviderBase 
+USTRUCT(meta=(Hidden, PythonType))
+struct FUAFLayerContentProviderBase
 {
 	GENERATED_BODY()
 public:		

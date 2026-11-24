@@ -377,6 +377,12 @@ TInstancedStruct<FUAFLayerContentProviderBase>& UUAFLayer::GetLayerContentProvid
 void UUAFLayer::SetLayerContentProvider(const TInstancedStruct<FUAFLayerContentProviderBase>& InLayerContentProvider)
 {
 	LayerContentProvider = InLayerContentProvider;
+
+	// An asset provider copied from another layer, or made without a layer, points at the wrong owning layer.
+	if (FUAFLayerAssetProvider* AssetProvider = LayerContentProvider.GetMutablePtr<FUAFLayerAssetProvider>())
+	{
+		AssetProvider->SetOwningLayer(this);
+	}
 }
 
 
@@ -412,8 +418,6 @@ bool UUAFLayer::RequiresAdditiveCachedPoseModifier() const
 TArray<TSoftObjectPtr<UScriptStruct>> UUAFLayer::GetUnsupportedProviderTypes(const UScriptStruct* ProviderBaseStruct) const
 {
 	const bool bIsBaseLayer = IsA<UUAFBaseLayer>();
-	// The base layer has no blend provider
-	const bool bAllUnsupported = bIsBaseLayer && ProviderBaseStruct->IsChildOf(FUAFLayerBlendProviderBase::StaticStruct());
 
 	TArray<TSoftObjectPtr<UScriptStruct>> UnsupportedTypes;
 	for (TObjectIterator<UScriptStruct> It; It; ++It)
@@ -424,26 +428,7 @@ TArray<TSoftObjectPtr<UScriptStruct>> UUAFLayer::GetUnsupportedProviderTypes(con
 			continue;
 		}
 
-		if (bAllUnsupported)
-		{
-			UnsupportedTypes.Add(ProviderType);
-			continue;
-		}
-
-		FInstancedStruct Provider;
-		Provider.InitializeAs(ProviderType);
-
-		UE::UAF::Layering::ESupportedLayers SupportedLayers = UE::UAF::Layering::ESupportedLayers::AllLayers;
-		if (const FUAFLayerContentProviderBase* ContentProvider = Provider.GetPtr<FUAFLayerContentProviderBase>())
-		{
-			SupportedLayers = ContentProvider->GetSupportedLayers();
-		}
-		else if (const FUAFLayerBlendProviderBase* BlendProvider = Provider.GetPtr<FUAFLayerBlendProviderBase>())
-		{
-			SupportedLayers = BlendProvider->GetSupportedLayers();
-		}
-
-		if (!UE::UAF::LayeringEditor::FUAFLayeringEditorUtils::IsProviderSupportedOnLayer(SupportedLayers, bIsBaseLayer))
+		if (!UE::UAF::LayeringEditor::FUAFLayeringEditorUtils::IsProviderTypeSupportedOnLayer(ProviderType, bIsBaseLayer))
 		{
 			UnsupportedTypes.Add(ProviderType);
 		}

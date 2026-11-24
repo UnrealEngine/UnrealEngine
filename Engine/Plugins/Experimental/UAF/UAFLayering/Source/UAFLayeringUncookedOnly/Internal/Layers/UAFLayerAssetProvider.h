@@ -44,6 +44,12 @@ public:
 	// refuses the asset. Only the refusal tells the author
 	UAFLAYERINGUNCOOKEDONLY_API bool SetLayerAsset(UObject* InNewAsset);
 
+	/** The asset the layer plays, or null. */
+	UObject* GetLayerAsset() const
+	{
+		return LayerAsset;
+	}
+
 	// Whether an asset can be the content of a layer in the stack that EditorData edits, by the rule that SetLayerAsset
 	// applies. For the pickers and drop targets, so that they offer no asset that SetLayerAsset then refuses
 	static UAFLAYERINGUNCOOKEDONLY_API bool CanUseAsLayerAsset(const FAssetData& InAssetData, const UUAFLayerStack_EditorData* EditorData);
