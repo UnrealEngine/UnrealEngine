@@ -5,7 +5,7 @@
 #include "NaniteVisualizationData.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessing.h"
-#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "Visualization/ComplexityVisualization.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "PixelShaderUtils.h"
 #include "ScenePrivate.h"
@@ -963,11 +963,11 @@ static FRDGBufferRef BuildStreamingDeficitBuffer(FRDGBuilder& GraphBuilder, cons
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Nanite_BuildStreamingDeficitBuffer);
 
-	const FEngineShowFlags& ShowFlags = View.Family->EngineShowFlags;
-	const bool bTextureDeficit = ShowFlags.StreamingTextureDeficit;
-	const bool bTextureResidency = ShowFlags.StreamingTextureResidency;
-	const bool bMeshDeficit = ShowFlags.StreamingMeshLODDeficit;
-	const bool bMeshResidency = ShowFlags.StreamingMeshLODResidency;
+	const EDebugViewLODSource LODSource = GetDebugViewPassLODSource(View);
+	const bool bTextureDeficit = LODSource == EDebugViewLODSource::StreamingTextureDeficit;
+	const bool bTextureResidency = LODSource == EDebugViewLODSource::StreamingTextureResidency;
+	const bool bMeshDeficit = LODSource == EDebugViewLODSource::StreamingMeshLODDeficit;
+	const bool bMeshResidency = LODSource == EDebugViewLODSource::StreamingMeshLODResidency;
 	const bool bIsTexture = bTextureDeficit || bTextureResidency;
 	const bool bUseWantedMips = bTextureDeficit || bMeshDeficit;
 
@@ -1092,7 +1092,7 @@ void RenderDebugViewMode(
 	PassParameters->AssemblyTransforms = GraphBuilder.CreateSRV(RasterResults.AssemblyTransforms);
 	PassParameters->PageConstants = RasterResults.PageConstants;
 	PassParameters->ViewRect = FIntVector4(View.ViewRect.Min.X, View.ViewRect.Min.Y, View.ViewRect.Max.X, View.ViewRect.Max.Y);
-	if (View.Family->GetDebugViewShaderMode() == DVSM_LWCComplexity)
+	if (DebugViewMode == EDebugViewMode::LWCComplexity)
 	{
 		PassParameters->InvShaderBudget = 1.0f / GMaxLWCComplexity;
 	}
@@ -1141,7 +1141,10 @@ void RenderDebugViewMode(
 
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(OutputColorTexture, ERenderTargetLoadAction::ELoad, 0);
 
-	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutputDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthWrite);
+	// The input depth can't be bound for writing too; it already holds the Nanite depth the pass would write.
+	const bool bWriteDepth = OutputDepthTexture != InputDepthTexture;
+	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(OutputDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad,
+		bWriteDepth ? FExclusiveDepthStencil::DepthWrite : FExclusiveDepthStencil::DepthRead_StencilNop);
 
 #if WITH_EDITOR
 	uint32 HitProxyIdCount = 0;
@@ -1161,7 +1164,9 @@ void RenderDebugViewMode(
 
 	auto PixelShader = View.ShaderMap->GetShader<FExportDebugViewPS>(PermutationVector.ToDimensionValueId());
 
-	FRHIDepthStencilState* DepthStencilState = TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI();
+	FRHIDepthStencilState* DepthStencilState = bWriteDepth
+		? TStaticDepthStencilState<true, CF_DepthNearOrEqual>::GetRHI()
+		: TStaticDepthStencilState<false, CF_DepthNearOrEqual>::GetRHI();
 
 	FPixelShaderUtils::AddFullscreenPass(
 		GraphBuilder,

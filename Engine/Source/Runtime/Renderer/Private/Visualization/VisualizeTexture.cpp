@@ -752,7 +752,7 @@ namespace UE::Renderer::VisualizeTexture
 				}
 
 				Settings = RenderThreadSettings;
-				if (Settings.Name.IsEmpty() || !Renderer.ViewFamily.EngineShowFlags.OnScreenDebug)
+				if (Settings.Name.IsEmpty())
 				{
 					return false;
 				}

@@ -170,6 +170,15 @@ namespace UE::Renderer::Requests
 
 		bool HasRequestForEndpointStartingWith(FStringView Prefix) const;
 
+		/** True if there is an unanswered request for the endpoint. */
+		bool HasRequestForEndpoint(FName Endpoint) const
+		{
+			return FindRequestForEndpoint(Endpoint) != nullptr;
+		}
+
+		/** The first still unanswered request for the endpoint, if any, e.g. to set up work with its parameters before offering it. */
+		const FRequest* FindRequestForEndpoint(FName Endpoint) const;
+
 		/**
 		 * Whether this render gathers the endpoints offered to it, for ListEndpoints. Rendering thread.
 		 * When false, producers can skip work that only serves discovery, e.g. offering endpoints nobody requested.

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PostProcess/PostProcessStreamingAccuracyLegend.h"
+#include "Visualization/StreamingAccuracyLegend.h"
+#include "Engine/Engine.h"
 #include "UnrealEngine.h"
 #include "DebugViewModeRendering.h"
 #include "SceneRendering.h"
@@ -31,39 +32,32 @@ void DrawCheckerBoard(FCanvas& Canvas, float PosX, float PosY, const FLinearColo
 
 #define LOCTEXT_NAMESPACE "TextureStreamingBuild"
 
-FScreenPassTexture AddStreamingAccuracyLegendPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FStreamingAccuracyLegendInputs& Inputs)
+void AddStreamingAccuracyLegendPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, EDebugViewShaderMode DebugViewShaderMode)
 {
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+	const TArrayView<const FLinearColor> Colors = GEngine->StreamingAccuracyColors;
 
-	if (Output.IsValid())
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("StreamingAccuracyLegend"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
+		[DebugViewShaderMode, Colors](FCanvas& Canvas)
 	{
-		AddDrawTexturePass(GraphBuilder, View, Inputs.SceneColor, Output);
-	}
-	else
-	{
-		Output = FScreenPassRenderTarget(Inputs.SceneColor, ERenderTargetLoadAction::ELoad);
-	}
+		// The canvas viewport is the output view rect, so the legend is placed relative to it, in DPI-scaled units.
+		const FIntRect& CanvasViewRect = Canvas.GetViewRect();
+		const float DPIScale = Canvas.GetDPIScale();
+		Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(CanvasViewRect.Width(), CanvasViewRect.Height())));
+		const FIntRect OutputViewRect(FIntPoint::ZeroValue, FIntPoint(FMath::FloorToInt32(CanvasViewRect.Width() / DPIScale), FMath::FloorToInt32(CanvasViewRect.Height() / DPIScale)));
 
-	const TArrayView<const FLinearColor> Colors = Inputs.Colors;
-	const FIntRect OutputViewRect = Output.ViewRect;
-
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("StreamingAccuracyLegend"), View, Output, [&View, Colors, OutputViewRect](FCanvas& Canvas)
-	{
-		const FSceneViewFamily& ViewFamily = *View.Family;
-
-		if (ViewFamily.GetDebugViewShaderMode() == DVSM_RequiredTextureResolution)
+		if (DebugViewShaderMode == DVSM_RequiredTextureResolution)
 		{
 			DrawDesc(Canvas, OutputViewRect.Min.X + 115, OutputViewRect.Max.Y - 75, LOCTEXT("DescRequiredTextureResolution", "Shows the ratio between the currently streamed texture resolution and the resolution wanted by the GPU."));
 		}
-		else if (ViewFamily.GetDebugViewShaderMode() == DVSM_MaterialTextureScaleAccuracy)
+		else if (DebugViewShaderMode == DVSM_MaterialTextureScaleAccuracy)
 		{
 			DrawDesc(Canvas, OutputViewRect.Min.X + 115, OutputViewRect.Max.Y - 75, LOCTEXT("DescMaterialTextureScaleAccuracy", "Shows under/over texture streaming caused by the material texture scales applied when sampling."));
 		}
-		else if (ViewFamily.GetDebugViewShaderMode() == DVSM_MeshUVDensityAccuracy)
+		else if (DebugViewShaderMode == DVSM_MeshUVDensityAccuracy)
 		{
 			DrawDesc(Canvas, OutputViewRect.Min.X + 115, OutputViewRect.Max.Y - 75, LOCTEXT("DescUVDensityAccuracy", "Shows under/over texture streaming caused by the mesh UV densities."));
 		}
-		else if (ViewFamily.GetDebugViewShaderMode() == DVSM_PrimitiveDistanceAccuracy)
+		else if (DebugViewShaderMode == DVSM_PrimitiveDistanceAccuracy)
 		{
 			DrawDesc(Canvas, OutputViewRect.Min.X + 115, OutputViewRect.Max.Y - 100, LOCTEXT("DescPrimitiveDistanceAccuracy", "Shows under/over texture streaming caused by the difference between the streamer calculated"));
 			DrawDesc(Canvas, OutputViewRect.Min.X + 165, OutputViewRect.Max.Y - 75, LOCTEXT("DescPrimitiveDistanceAccuracy2", "distance-to-mesh via bounding box versus the actual per-pixel depth value."));
@@ -79,13 +73,11 @@ FScreenPassTexture AddStreamingAccuracyLegendPass(FRDGBuilder& GraphBuilder, con
 		const FLinearColor UndefColor(UndefinedStreamingAccuracyIntensity, UndefinedStreamingAccuracyIntensity, UndefinedStreamingAccuracyIntensity, 1.f);
 		DrawBox(Canvas, OutputViewRect.Min.X + 615, OutputViewRect.Max.Y - 25, UndefColor, LOCTEXT("Undefined", "Undefined"));
 
-		if (ViewFamily.GetDebugViewShaderMode() == DVSM_MaterialTextureScaleAccuracy || ViewFamily.GetDebugViewShaderMode() == DVSM_MeshUVDensityAccuracy)
+		if (DebugViewShaderMode == DVSM_MaterialTextureScaleAccuracy || DebugViewShaderMode == DVSM_MeshUVDensityAccuracy)
 		{
 			DrawCheckerBoard(Canvas, OutputViewRect.Min.X + 715, OutputViewRect.Max.Y - 25, Colors[0], Colors[4], LOCTEXT("WorstUnderAndOver", "Worst Under / Worst Over"));
 		}
 	});
-
-	return MoveTemp(Output);
 }
 
 #undef LOCTEXT_NAMESPACE

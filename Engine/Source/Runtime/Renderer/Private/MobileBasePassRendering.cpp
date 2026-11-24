@@ -30,6 +30,7 @@
 #include "DistortionRendering.h"
 #include "SceneViewState.h"
 #include "ShaderPlatformCachedIniValue.h"
+#include "Visualization/DebugViewModeVisualization.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(
@@ -545,14 +546,19 @@ void FMobileSceneRenderer::RenderMobileBasePass(FRHICommandList& RHICmdList, con
 
 	RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1);
 
-	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass])
+	// Some debug viewmodes do not render regular basepass when visible on screen. Instead, they draw a separate debug pass to an offscreen RT.
+	// Without a full depth prepass, the base pass still draws for the scene depth, e.g. for the editor primitives.
+	if (!bIsFullDepthPrepassEnabled || !UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(*View.Family))
 	{
-		Pass->Draw(RHICmdList, InstanceCullingDrawParams);
-	}
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass])
+		{
+			Pass->Draw(RHICmdList, InstanceCullingDrawParams);
+		}
 
-	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && View.Family->EngineShowFlags.Atmosphere)
-	{
-		Pass->Draw(RHICmdList, SkyPassInstanceCullingDrawParams);
+		if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::SkyPass]; Pass && View.Family->EngineShowFlags.Atmosphere)
+		{
+			Pass->Draw(RHICmdList, SkyPassInstanceCullingDrawParams);
+		}
 	}
 
 	// editor primitives

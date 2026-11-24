@@ -99,6 +99,17 @@ namespace UE::Renderer::ViewModes
 		virtual bool AddRequests(FSceneRenderer& Renderer) override;
 		virtual void Compose(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, int32 ViewIndex, const FScreenPassRenderTarget& Output, EDisplayColorEncoding OutputEncoding) const override;
 
+		/** Whether the view family composes view modes. Families without on-screen debug (scene captures, thumbnails, asset previews), hit proxies, and families that don't resolve into their target compose nothing. */
+		static bool ShouldCompose(const FSceneViewFamily& ViewFamily);
+
+		/**
+		 * Clears the show flags of the view modes the compositor draws when it won't draw them for the family, e.g. for scene captures
+		 * into scene textures or custom render passes. Some of them also change how the scene renders, e.g. VisualizeDOF skips depth of
+		 * field, which would otherwise apply with no view mode to show for it. Endpoint requests don't depend on the show flags. Call
+		 * before DebugViewModes::DisableViewModeWithoutCompositor, which also turns off the debug view shader mode.
+		 */
+		static void DisableViewModesWithoutCompositor(FSceneViewFamily& ViewFamily);
+
 		/** Composes all views into the view family's render target. Call at the end of the render's graph, before the broker finishes. */
 		void ComposeViewFamily(FRDGBuilder& GraphBuilder, const FSceneRenderer& Renderer, FRDGTextureRef ViewFamilyTexture) const;
 

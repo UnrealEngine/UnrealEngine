@@ -6,6 +6,7 @@
 #include "ColorScopesVisualization.h"
 #include "CSMDepthBuffersVisualization.h"
 #include "CSMOverlayVisualization.h"
+#include "DebugViewModeVisualization.h"
 #include "DepthOfFieldVisualization.h"
 #include "DistanceFieldVisualization.h"
 #include "GBufferHintsVisualization.h"
@@ -16,6 +17,7 @@
 #include "LightFunctionAtlasVisualization.h"
 #include "LocalExposureVisualization.h"
 #include "LocalFogVolumeVisualization.h"
+#include "LogRenderer.h"
 #include "MotionVectorsVisualization.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/DisplayComposite.h"
@@ -340,10 +342,36 @@ namespace UE::Renderer::ViewModes
 		return ViewOutput && ViewOutput->bSecondaryUpscale;
 	}
 
+	bool FRenderTargetViewModeCompositor::ShouldCompose(const FSceneViewFamily& ViewFamily)
+	{
+		return ViewFamily.EngineShowFlags.OnScreenDebug && !ViewFamily.EngineShowFlags.HitProxies && ViewFamily.bResolveScene;
+	}
+
+	void FRenderTargetViewModeCompositor::DisableViewModesWithoutCompositor(FSceneViewFamily& ViewFamily)
+	{
+		// The compositor draws the main view family only.
+		const bool bIsMainViewFamily = static_cast<FSceneRendererBase*>(ViewFamily.GetSceneRenderer())->GetViewFamily() == &ViewFamily;
+		if (bIsMainViewFamily && ShouldCompose(ViewFamily))
+		{
+			return;
+		}
+
+		// Viewports in such a view mode without on-screen debug are rendered as lit by EngineShowFlagOverride. This catches the other
+		// families, whose show flags turn on a view mode or visualization the compositor won't draw for them.
+		const bool bAnyEnabled = DisableOnScreenDebugVisualizations(ViewFamily.EngineShowFlags);
+
+		static bool bWarned = false;
+		if (bAnyEnabled && bIsMainViewFamily && !ViewFamily.EngineShowFlags.HitProxies && !bWarned)
+		{
+			bWarned = true;
+			UE_LOGF(LogRenderer, Warning, "A view family's show flags turn on a view mode or visualization that is only drawn on screen, with on-screen debug, "
+				"into a resolved view family target. It renders without it. The visualization endpoints can still be requested.");
+		}
+	}
+
 	bool FRenderTargetViewModeCompositor::AddRequests(FSceneRenderer& Renderer)
 	{
-		// Hit proxies and families that don't resolve into their target have nothing to compose into.
-		if (Renderer.ViewFamily.EngineShowFlags.HitProxies || !Renderer.ViewFamily.bResolveScene)
+		if (!ShouldCompose(Renderer.ViewFamily))
 		{
 			return false;
 		}
@@ -352,6 +380,7 @@ namespace UE::Renderer::ViewModes
 		TUniquePtr<IRenderTargetViewModeCompositor> AllCompositors[] =
 		{
 			// Replace the view: drawn first.
+			DebugViewModes::ViewModes::CreateRenderTargetCompositor(),
 			DistanceField::ViewModes::CreateRenderTargetCompositor(),
 			LocalExposure::ViewModes::CreateRenderTargetCompositor(),
 			MotionVectors::ViewModes::CreateRenderTargetCompositor(),

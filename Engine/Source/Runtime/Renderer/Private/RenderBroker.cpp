@@ -1319,6 +1319,23 @@ namespace UE::Renderer::Requests
 		return false;
 	}
 
+	const FRequest* FBroker::FindRequestForEndpoint(FName Endpoint) const
+	{
+		check(IsInRenderingThread());
+
+		if (const TArray<int32, TInlineAllocator<1>>* EndpointSlots = SlotsByEndpoint.Find(Endpoint))
+		{
+			for (const int32 SlotIndex : *EndpointSlots)
+			{
+				if (Slots[SlotIndex].State == ESlotState::Pending)
+				{
+					return &Slots[SlotIndex].Request.Get();
+				}
+			}
+		}
+		return nullptr;
+	}
+
 	void FBroker::Finish(FRDGBuilder& GraphBuilder)
 	{
 		check(IsInRenderingThread());

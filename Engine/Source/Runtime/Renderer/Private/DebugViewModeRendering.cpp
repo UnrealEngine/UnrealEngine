@@ -13,6 +13,7 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
 #include "DebugViewModeInterface.h"
+#include "DebugViewModeParameters.h"
 #include "DepthRendering.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
@@ -39,7 +40,8 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 #include "Misc/LargeWorldCoordinates.h"
 #include "MobileBasePassRendering.h"
 #include "MultiGPU.h"
-#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "Visualization/ComplexityVisualization.h"
+#include "Visualization/DebugViewModeVisualization.h"
 #include "PrimitiveSceneProxy.h"
 #include "RenderGraphBuilder.h"
 #include "RHIBreadcrumbs.h"
@@ -64,6 +66,51 @@ DebugViewModeRendering.cpp: Contains definitions for rendering debug viewmodes.
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FDebugViewModeUniformParameters, "DebugViewModeStruct");
 IMPLEMENT_STATIC_UNIFORM_BUFFER_STRUCT(FDebugViewModePassUniformParameters, "DebugViewModePass", SceneTextures);
+
+EDebugViewLODSource GetDebugViewLODSource(EDebugViewShaderMode Mode, const FEngineShowFlags& EngineShowFlags)
+{
+	if (Mode == DVSM_LODColoration)
+	{
+		return EngineShowFlags.LODColoration ? EDebugViewLODSource::LOD : EDebugViewLODSource::HLOD;
+	}
+
+	if (Mode == DVSM_StreamingDeficit)
+	{
+		if (EngineShowFlags.StreamingTextureDeficit)
+		{
+			return EDebugViewLODSource::StreamingTextureDeficit;
+		}
+		if (EngineShowFlags.StreamingTextureResidency)
+		{
+			return EDebugViewLODSource::StreamingTextureResidency;
+		}
+		if (EngineShowFlags.StreamingMeshLODDeficit)
+		{
+			return EDebugViewLODSource::StreamingMeshLODDeficit;
+		}
+		return EDebugViewLODSource::StreamingMeshLODResidency;
+	}
+
+	return EDebugViewLODSource::None;
+}
+
+const TArray<FLinearColor>* GetDebugViewLODColors(EDebugViewLODSource LODSource)
+{
+	switch (LODSource)
+	{
+	case EDebugViewLODSource::LOD:
+		return &GEngine->LODColorationColors;
+	case EDebugViewLODSource::HLOD:
+		return &GEngine->HLODColorationColors;
+	case EDebugViewLODSource::StreamingTextureDeficit:
+	case EDebugViewLODSource::StreamingTextureResidency:
+	case EDebugViewLODSource::StreamingMeshLODDeficit:
+	case EDebugViewLODSource::StreamingMeshLODResidency:
+		return &GEngine->StreamingDeficitColors;
+	default:
+		return nullptr;
+	}
+}
 
 #if WITH_DEBUG_VIEW_MODES
 
@@ -204,22 +251,7 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 	}
 	// LOD / HLOD colors
 	{
-		const TArray<FLinearColor>* Colors = nullptr;
-		if (ViewInfo.Family->EngineShowFlags.LODColoration)
-		{
-			Colors = &(GEngine->LODColorationColors);
-		}
-		else if (ViewInfo.Family->EngineShowFlags.HLODColoration)
-		{
-			Colors = &GEngine->HLODColorationColors;
-		}
-		else if (ViewInfo.Family->EngineShowFlags.StreamingTextureDeficit
-		      || ViewInfo.Family->EngineShowFlags.StreamingTextureResidency
-		      || ViewInfo.Family->EngineShowFlags.StreamingMeshLODDeficit
-		      || ViewInfo.Family->EngineShowFlags.StreamingMeshLODResidency)
-		{
-			Colors = &GEngine->StreamingDeficitColors;
-		}
+		const TArray<FLinearColor>* Colors = GetDebugViewLODColors(GetDebugViewPassLODSource(ViewInfo));
 
 		const int32 NumColors = Colors ? FMath::Min<int32>(NumLODColorationColors, Colors->Num()) : 0;
 		int32 ColorIndex = 0;
@@ -409,17 +441,8 @@ namespace
 	};
 } // namespace
 
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef SampledTexturesReadbackBuffer)
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, FRDGBufferRef SampledTexturesReadbackBuffer)
 {
-	FRDGTextureRef QuadOverdrawTexture = nullptr;
-
-	EDebugViewShaderMode DebugViewMode = View.Family->GetDebugViewShaderMode();
-	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
-	{
-		QuadOverdrawTexture = DebugAuxTexture;
-		DebugAuxTexture = nullptr;
-	}
-
 	if (!QuadOverdrawTexture)
 	{
 		QuadOverdrawTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(FIntPoint(1, 1), PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV), TEXT("DummyOverdrawUAV"));
@@ -436,6 +459,21 @@ TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePas
 	UniformBufferParameters->QuadOverdraw = GraphBuilder.CreateUAV(QuadOverdrawTexture);
 	UniformBufferParameters->RWSampledTexturesFeedback = GraphBuilder.CreateUAV(SampledTexturesReadbackBuffer);
 	return GraphBuilder.CreateUniformBuffer(UniformBufferParameters);
+}
+
+FRDGTextureRef CreateDummyDebugAuxTarget(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const FRDGTextureDesc& SceneColorDesc)
+{
+	if (!IsMetalPlatform(ShaderPlatform))
+	{
+		return nullptr;
+	}
+
+	FRDGTextureDesc DummyDesc = SceneColorDesc;
+	DummyDesc.Format = PF_R8_UINT;
+	DummyDesc.Flags = TexCreate_RenderTargetable | TexCreate_Memoryless;
+	DummyDesc.ClearValue = FClearValueBinding::None;
+	DummyDesc.NumMips = 1;
+	return GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
 }
 
 static bool ShouldCompileDebugViewModeShaders(const FMeshMaterialShaderPermutationParameters& Parameters)
@@ -511,26 +549,49 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDebugViewModePassParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
+namespace
 {
-	if (DebugAuxTexture)
+	const UE::Renderer::DebugViewModes::FOffscreenPass* FindOffscreenDebugViewPass(const FSceneView& View)
 	{
-		EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
-		FRDGTextureUAVRef DebugAuxTextureUAV = GraphBuilder.CreateUAV(DebugAuxTexture);
-
-		if (DebugViewMode == DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
-		{
-			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(0, 0, 0, 0));
-		}
-		else if (DebugViewMode == DVSM_ShadowCasters || DebugViewMode == DVSM_FarShadowCasters)
-		{
-			const uint32 InvalidInstanceId = 0xFFFFFFFF;
-			AddClearUAVPass(GraphBuilder, DebugAuxTextureUAV, FUintVector4(InvalidInstanceId, 0, 0, 0));
-		}
+		return View.bIsViewInfo ? UE::Renderer::DebugViewModes::FindOffscreenPass(*View.Family) : nullptr;
 	}
 }
 
-void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef DebugAuxTexture, const FRenderTargetBinding& SceneColorRTBinding, const FDepthStencilBinding& SceneDepthBinding)
+bool HasDebugViewPass(const FSceneViewFamily& ViewFamily)
+{
+	return ViewFamily.UseDebugViewPS() || UE::Renderer::DebugViewModes::FindOffscreenPass(ViewFamily);
+}
+
+EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View)
+{
+	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	{
+		return Pass->Mode;
+	}
+	return View.Family->UseDebugViewPS() ? View.Family->GetDebugViewShaderMode() : DVSM_None;
+}
+
+EDebugViewLODSource GetDebugViewPassLODSource(const FSceneView& View)
+{
+	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	{
+		return Pass->LODSource;
+	}
+	return View.Family->UseDebugViewPS() ? GetDebugViewLODSource(View.Family->GetDebugViewShaderMode(), View.Family->EngineShowFlags) : EDebugViewLODSource::None;
+}
+
+const FInstancedStruct& GetDebugViewPassParameters(const FSceneView& View)
+{
+	static const FInstancedStruct NoParameters;
+	if (const UE::Renderer::DebugViewModes::FOffscreenPass* Pass = FindOffscreenDebugViewPass(View))
+	{
+		return Pass->Parameters;
+	}
+	return View.Family->UseDebugViewPS() ? View.Family->GetViewModeParameters() : NoParameters;
+}
+
+void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, FRDGTextureRef QuadOverdrawTexture, FRDGTextureRef InstanceIdTexture,
+	const FRenderTargetBinding& SceneColorRTBinding, const FDepthStencilBinding& SceneDepthBinding)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "DebugViewMode");
 
@@ -541,29 +602,19 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 		return;
 	}
 	
-	FIntPoint SceneColorExtent = SceneColorRTBinding.GetTexture()->Desc.Extent;
-	
-	// Dummy needs to have the correct size and type to prevent validation errors, but we can use R8 instead of R32.
-	const FRDGTextureDesc RenderTarget1Desc = FRDGTextureDesc::Create2D(SceneColorExtent, PF_R8_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
-	FRDGTextureRef DummyRenderTarget1 = GraphBuilder.CreateTexture(RenderTarget1Desc, TEXT("DummyDebugAux"));
-
 	FRenderTargetBindingSlots DebugRenderTargets{};
 	DebugRenderTargets.DepthStencil = SceneDepthBinding;
 	DebugRenderTargets[0] = SceneColorRTBinding;
-	DebugRenderTargets[1] = FRenderTargetBinding(DummyRenderTarget1, ERenderTargetLoadAction::ENoAction);
-
-	FRDGTextureRef QuadOverdrawTexture = nullptr;
-
-	EDebugViewShaderMode DebugViewMode = Views[0].Family->GetDebugViewShaderMode();
-	if (DebugViewMode == EDebugViewShaderMode::DVSM_QuadComplexity || DebugViewMode == DVSM_ShaderComplexityContainedQuadOverhead)
+	if (InstanceIdTexture)
 	{
-		QuadOverdrawTexture = DebugAuxTexture;
-		DebugAuxTexture = nullptr;
+		DebugRenderTargets[1] = FRenderTargetBinding(InstanceIdTexture, ERenderTargetLoadAction::ELoad);
 	}
-	else if (DebugViewMode == EDebugViewShaderMode::DVSM_ShadowCasters || DebugViewMode == EDebugViewShaderMode::DVSM_FarShadowCasters)
+	else if (FRDGTextureRef DummyDebugAux = CreateDummyDebugAuxTarget(GraphBuilder, Views[0].GetShaderPlatform(), SceneColorRTBinding.GetTexture()->Desc))
 	{
-		DebugRenderTargets[1] = FRenderTargetBinding(DebugAuxTexture, ERenderTargetLoadAction::ELoad);
+		DebugRenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
 	}
+
+	const EDebugViewShaderMode DebugViewMode = GetDebugViewPassMode(Views[0]);
 
 	// DVSM_SampledTextures: drain last frame's readback, (re)set stale state on (re)activation, and allocate this frame's buffer.
 	FRDGBufferRef FeedbackBuffer = nullptr;
@@ -588,6 +639,8 @@ void RenderDebugViewMode(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views,
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->Pass = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, QuadOverdrawTexture, ViewIndex == 0 ? FeedbackBuffer : nullptr);
 			PassParameters->RenderTargets = DebugRenderTargets;
+			// Mobile multiview-capable platforms compile the mesh shaders for multiview, so single-view passes still declare one view, like the main pass.
+			PassParameters->RenderTargets.MultiViewCount = View.bIsMobileMultiViewEnabled ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
 			FScene* Scene = View.Family->Scene->GetRenderScene();
 			check(Scene != nullptr);
@@ -721,6 +774,38 @@ void FDebugViewModePS::GetElementShaderBindings(
 	}
 }
 
+/** Unpacks the parameters of a debug view mode into the index and name that FDebugViewModeInterface takes. */
+static void UnpackDebugViewModeParameters(const FInstancedStruct& Parameters, EDebugViewShaderMode DebugViewMode, int32& OutIndex, FName& OutName)
+{
+	OutIndex = INDEX_NONE;
+	OutName = NAME_None;
+
+	if (!Parameters.IsValid())
+	{
+		return;
+	}
+
+	if (!ensureMsgf(Parameters.GetScriptStruct() == GetDebugViewModeParametersType(DebugViewMode),
+		TEXT("Debug view mode %s doesn't take parameters of type %s."), DebugViewShaderModeToString(DebugViewMode), *Parameters.GetScriptStruct()->GetName()))
+	{
+		return;
+	}
+
+	if (const FMeshUVDensityAccuracyParameters* UVDensityParameters = Parameters.GetPtr<FMeshUVDensityAccuracyParameters>())
+	{
+		OutIndex = UVDensityParameters->TexCoordIndex;
+	}
+	else if (const FMaterialTextureScaleAccuracyParameters* TextureScaleParameters = Parameters.GetPtr<FMaterialTextureScaleAccuracyParameters>())
+	{
+		OutIndex = TextureScaleParameters->TextureIndex;
+	}
+	else if (const FRequiredTextureResolutionParameters* ResolutionParameters = Parameters.GetPtr<FRequiredTextureResolutionParameters>())
+	{
+		OutIndex = ResolutionParameters->TextureIndex;
+		OutName = ResolutionParameters->TextureName;
+	}
+}
+
 FDebugViewModeMeshProcessor::FDebugViewModeMeshProcessor(
 	const FScene* InScene, 
 	ERHIFeatureLevel::Type InFeatureLevel,
@@ -730,14 +815,15 @@ FDebugViewModeMeshProcessor::FDebugViewModeMeshProcessor(
 )
 	: FMeshPassProcessor(EMeshPass::DebugViewMode, InScene, InFeatureLevel, InViewIfDynamicMeshCommand, InDrawListContext)
 	, DebugViewMode(DVSM_None)
+	, LODSource(EDebugViewLODSource::None)
 	, ViewModeParam(INDEX_NONE)
 	, DebugViewModeInterface(nullptr)
 {
 	if (InViewIfDynamicMeshCommand)
 	{
-		DebugViewMode = InViewIfDynamicMeshCommand->Family->GetDebugViewShaderMode();
-		ViewModeParam = InViewIfDynamicMeshCommand->Family->GetViewModeParam();
-		ViewModeParamName = InViewIfDynamicMeshCommand->Family->GetViewModeParamName();
+		DebugViewMode = GetDebugViewPassMode(*InViewIfDynamicMeshCommand);
+		LODSource = GetDebugViewPassLODSource(*InViewIfDynamicMeshCommand);
+		UnpackDebugViewModeParameters(GetDebugViewPassParameters(*InViewIfDynamicMeshCommand), DebugViewMode, ViewModeParam, ViewModeParamName);
 
 		DebugViewModeInterface = FDebugViewModeInterface::GetInterface(DebugViewMode);
 	}
@@ -838,7 +924,8 @@ static int32 ComputeMeshStreamingDeficit(const FPrimitiveSceneProxy* PrimitiveSc
 
 void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBatch, uint64 BatchElementMask, const FPrimitiveSceneProxy* RESTRICT PrimitiveSceneProxy, int32 StaticMeshId)
 {
-	if (!DebugViewModeInterface)
+	// Like the base pass: visibility also adds the primitives that only render to custom depth.
+	if (!DebugViewModeInterface || (PrimitiveSceneProxy && !PrimitiveSceneProxy->ShouldRenderInMainPass()))
 	{
 		return;
 	}
@@ -878,34 +965,35 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 
 	FMeshPassProcessorRenderState DrawRenderState;
 	FDebugViewModeInterface::FRenderState InterfaceRenderState;
-	DebugViewModeInterface->SetDrawRenderState(DebugViewMode, BatchMaterial->GetBlendMode(), InterfaceRenderState, Scene ? (Scene->GetShadingPath() == EShadingPath::Deferred && Scene->GetEarlyZPassMode() != DDM_NonMaskedOnly) : false, bDitheredLODTransition);
+	// Masked materials are in the depth prepass when it draws every object, or when the platform masks in the early pass (the base pass
+	// depth-tests equal then too). DDM_AllOccluders leaves out non-occluders, which would fail an equal depth test.
+	const bool bHasDepthPrepassForMaskedMaterial = Scene
+		&& Scene->GetShadingPath() == EShadingPath::Deferred
+		&& (Scene->GetEarlyZPassMode() >= DDM_AllOpaque || MaskedInEarlyPass(Scene->GetShaderPlatform()));
+	DebugViewModeInterface->SetDrawRenderState(DebugViewMode, BatchMaterial->GetBlendMode(), InterfaceRenderState, bHasDepthPrepassForMaskedMaterial, bDitheredLODTransition);
 	DrawRenderState.SetBlendState(InterfaceRenderState.BlendState);
 	DrawRenderState.SetDepthStencilState(InterfaceRenderState.DepthStencilState);
 
 	int32 DebugLODIndex = MeshBatch.VisualizeLODIndex;
-	if (ViewIfDynamicMeshCommand)
+	switch (LODSource)
 	{
-		const FEngineShowFlags& ViewFlags = ViewIfDynamicMeshCommand->Family->EngineShowFlags;
-		if (ViewFlags.StreamingTextureDeficit)
-		{
-			DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ true, TextureStreamingDeficitCache);
-		}
-		else if (ViewFlags.StreamingTextureResidency)
-		{
-			DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ false, TextureStreamingDeficitCache);
-		}
-		else if (ViewFlags.StreamingMeshLODDeficit)
-		{
-			DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ true);
-		}
-		else if (ViewFlags.StreamingMeshLODResidency)
-		{
-			DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ false);
-		}
-		else if (ViewFlags.HLODColoration)
-		{
-			DebugLODIndex = MeshBatch.VisualizeHLODIndex;
-		}
+	case EDebugViewLODSource::StreamingTextureDeficit:
+		DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ true, TextureStreamingDeficitCache);
+		break;
+	case EDebugViewLODSource::StreamingTextureResidency:
+		DebugLODIndex = ComputeTextureStreamingDeficit(*MaterialRenderProxy, *Material, /*bUseWantedMips=*/ false, TextureStreamingDeficitCache);
+		break;
+	case EDebugViewLODSource::StreamingMeshLODDeficit:
+		DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ true);
+		break;
+	case EDebugViewLODSource::StreamingMeshLODResidency:
+		DebugLODIndex = ComputeMeshStreamingDeficit(PrimitiveSceneProxy, /*bUseWantedMips=*/ false);
+		break;
+	case EDebugViewLODSource::HLOD:
+		DebugLODIndex = MeshBatch.VisualizeHLODIndex;
+		break;
+	default:
+		break;
 	}
 
 	FDebugViewModeShaderElementData ShaderElementData(
@@ -923,7 +1011,14 @@ void FDebugViewModeMeshProcessor::AddMeshBatch(const FMeshBatch& RESTRICT MeshBa
 
 	ShaderElementData.InitializeMeshMaterialData(ViewIfDynamicMeshCommand, PrimitiveSceneProxy, MeshBatch, StaticMeshId, true);
 
-	const FMeshDrawCommandSortKey SortKey = CalculateMeshStaticSortKey(DebugViewModePassShaders.VertexShader, DebugViewModePassShaders.PixelShader);
+	// Opaque meshes first, then masked, then translucent: the opaque meshes write depth, which the others may only test against. The pass
+	// is then occluded by its own opaque meshes, also when it starts from an incomplete depth prepass.
+	FMeshDrawCommandSortKey SortKey;
+	SortKey.BasePass.VertexShaderHash = DebugViewModePassShaders.VertexShader.GetSortKey() & 0xFFFF;
+	SortKey.BasePass.PixelShaderHash = DebugViewModePassShaders.PixelShader.GetSortKey();
+	SortKey.BasePass.Background = 0;
+	const EBlendMode BlendMode = BatchMaterial->GetBlendMode();
+	SortKey.BasePass.Masked = IsTranslucentBlendMode(BlendMode) ? 2 : (IsMaskedBlendMode(BlendMode) ? 1 : 0);
 
 	BuildMeshDrawCommands(
 		MeshBatch,
@@ -1112,7 +1207,7 @@ void FDebugViewModeImplementation::GetDebugViewModeShaderBindings(
 				}
 			}
 		}
-		else if (ViewModeParam != INDEX_NONE) // Otherwise show only texture matching the given name
+		else if (ViewModeParamName != NAME_None) // Otherwise show only texture matching the given name
 		{
 			for (EMaterialTextureParameterType TextureType : TextureTypes)
 			{
@@ -1209,13 +1304,32 @@ void InitDebugViewModeInterface()
 
 #else // !WITH_DEBUG_VIEW_MODES
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture)
-{}
+bool HasDebugViewPass(const FSceneViewFamily& ViewFamily)
+{
+	return false;
+}
+
+EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View)
+{
+	return DVSM_None;
+}
+
+EDebugViewLODSource GetDebugViewPassLODSource(const FSceneView& View)
+{
+	return EDebugViewLODSource::None;
+}
+
+const FInstancedStruct& GetDebugViewPassParameters(const FSceneView& View)
+{
+	static const FInstancedStruct NoParameters;
+	return NoParameters;
+}
 
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder, 
 	TArrayView<FViewInfo> Views, 
-	FRDGTextureRef DebugAuxTexture, 
+	FRDGTextureRef QuadOverdrawTexture, 
+	FRDGTextureRef InstanceIdTexture, 
 	const FRenderTargetBinding& SceneColorRTBinding, 
 	const FDepthStencilBinding& SceneDepthBinding)
 {}

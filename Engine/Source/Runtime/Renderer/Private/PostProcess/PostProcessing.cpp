@@ -11,6 +11,7 @@
 #include "CustomRenderPassSceneCapture.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
+#include "DebugViewModeRendering.h"
 #include "DeferredShadingRendererTypes.h"
 #include "DistanceFieldLightingShared.h"
 #include "Engine/BlendableInterface.h"
@@ -66,23 +67,20 @@
 #include "PostProcess/MobilePostProcessInputs.h"
 #include "PostProcess/PostProcessLensFlares.h"
 #include "PostProcess/PostProcessLocalExposure.h"
-#include "PostProcess/PostProcessLODColorationLegend.h"
 #include "PostProcess/PostProcessMaterial.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "PostProcess/PostProcessMobile.h"
 #include "PostProcess/PostProcessMotionBlur.h"
 #include "PostProcess/PostProcessEndpoints.h"
-#include "PostProcess/PostProcessStreamingAccuracyLegend.h"
 #include "PostProcess/PostProcessSubsurface.h"
 #include "PostProcess/PostProcessTestImage.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/PostProcessUpscale.h"
 #include "PostProcess/PostProcessVisualizeBuffer.h"
-#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "Visualization/ComplexityVisualization.h"
 #include "PostProcess/PostProcessVisualizeLevelInstance.h"
 #include "PostProcess/PostProcessVisualizeLocalExposure.h"
 #include "PostProcess/PostProcessVisualizeNanite.h"
-#include "PostProcess/PostProcessVisualizeShadowCasters.h"
 #include "PostProcess/PostProcessWeightedSampleSum.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
 #include "PostProcess/TemporalAA.h"
@@ -1966,14 +1964,14 @@ void AddPostProcessingPasses(
 	{
 		ensureMsgf(View.PrimaryScreenPercentageMethod != EPrimaryScreenPercentageMethod::TemporalUpscale, TEXT("TAAU should be disabled when visualizing stationary light overlap."));
 
-		FVisualizeComplexityInputs PassInputs;
+		FColorizeComplexityInputs PassInputs;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeStationaryLightOverlap, PassInputs.OverrideOutput);
 		PassInputs.SceneColor = OriginalSceneColor;
 		PassInputs.Colors = GEngine->StationaryLightOverlapColors;
-		PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Ramp;
+		PassInputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Ramp;
 		PassInputs.bDrawLegend = true;
 
-		SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
+		SceneColor = AddColorizeComplexityPass(GraphBuilder, View, PassInputs);
 	}
 
 	if (PassSequence.IsEnabled(EPass::VisualizeLightCulling))
@@ -1983,15 +1981,15 @@ void AddPostProcessingPasses(
 		// 0.1f comes from the values used in LightAccumulator_GetResult
 		const float ComplexityScale = 1.0f / (float)(GEngine->LightComplexityColors.Num() - 1) / 0.1f;
 
-		FVisualizeComplexityInputs PassInputs;
+		FColorizeComplexityInputs PassInputs;
 		PassSequence.AcceptOverrideIfLastPass(EPass::VisualizeLightCulling, PassInputs.OverrideOutput);
 		PassInputs.SceneColor = OriginalSceneColor;
 		PassInputs.Colors = GEngine->LightComplexityColors;
-		PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Linear;
+		PassInputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Linear;
 		PassInputs.ComplexityScale = ComplexityScale;
 		PassInputs.bDrawLegend = true;
 
-		SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
+		SceneColor = AddColorizeComplexityPass(GraphBuilder, View, PassInputs);
 	}
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -2404,50 +2402,8 @@ void AddDebugViewPostProcessingPasses(
 
 		switch (View.Family->GetDebugViewShaderMode())
 		{
-		case DVSM_QuadComplexity:
-		{
-			float ComplexityScale = 1.f / (float)(GEngine->QuadComplexityColors.Num() - 1) / NormalizedQuadComplexityValue; // .1f comes from the values used in LightAccumulator_GetResult
-
-			FVisualizeComplexityInputs PassInputs;
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->QuadComplexityColors;
-			PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Stair;
-			PassInputs.ComplexityScale = ComplexityScale;
-			PassInputs.bDrawLegend = true;
-
-			SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
+		case DVSM_None:
 			break;
-		}
-		case DVSM_ShaderComplexity:
-		case DVSM_ShaderComplexityContainedQuadOverhead:
-		case DVSM_ShaderComplexityBleedingQuadOverhead:
-		case DVSM_LWCComplexity:
-		{
-			FVisualizeComplexityInputs PassInputs;
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->ShaderComplexityColors;
-			PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Ramp;
-			PassInputs.ComplexityScale = 1.0f;
-			PassInputs.bDrawLegend = true;
-
-			SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
-			break;
-		}
-		case DVSM_PrimitiveDistanceAccuracy:
-		case DVSM_MeshUVDensityAccuracy:
-		case DVSM_MaterialTextureScaleAccuracy:
-		case DVSM_RequiredTextureResolution:
-		{
-			FStreamingAccuracyLegendInputs PassInputs;
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->StreamingAccuracyColors;
-
-			SceneColor = AddStreamingAccuracyLegendPass(GraphBuilder, View, PassInputs);
-			break;
-		}
 		case DVSM_VisualizeGPUSkinCache:
 		{
 			FTAAPassParameters Parameters(View);
@@ -2468,98 +2424,22 @@ void AddDebugViewPostProcessingPasses(
 
 			break;
 		}
+		// Nothing to visualize: the view mode compositor draws these from their endpoints, and DVSM_SampledTextures draws nothing.
+		case DVSM_QuadComplexity:
+		case DVSM_ShaderComplexity:
+		case DVSM_ShaderComplexityContainedQuadOverhead:
+		case DVSM_ShaderComplexityBleedingQuadOverhead:
+		case DVSM_LWCComplexity:
+		case DVSM_PrimitiveDistanceAccuracy:
+		case DVSM_MeshUVDensityAccuracy:
+		case DVSM_MaterialTextureScaleAccuracy:
+		case DVSM_RequiredTextureResolution:
 		case DVSM_LODColoration:
-		{
-			FLODColorationLegendInputs PassInputs{};
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
-			if (Flags.HLODColoration != 0)
-			{
-				PassInputs.Colors = GEngine->HLODColorationColors;
-			}
-			else if (Flags.LODColoration != 0)
-			{
-				PassInputs.Colors = GEngine->LODColorationColors;
-			}
-
-			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
-
-			break;
-		}
-		case DVSM_ShadowCasters:
-		{
-			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
-			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
-			{
-				FVisualizeShadowCastersInputs PassInputs;
-				PassInputs.OverrideOutput = OverrideOutput;
-				PassInputs.SceneColor = SceneColor;
-				PassInputs.DebugAuxTexture = DebugAuxTexture;
-				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
-				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
-				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
-				PassInputs.VirtualShadowMap = VirtualShadowMapArray ? VirtualShadowMapArray->GetUniformBuffer(ViewIndex) : nullptr;
-				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
-			}
-			break;
-		}
-		case DVSM_FarShadowCasters:
-		{
-			FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
-			if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
-			{
-				FVisualizeShadowCastersInputs PassInputs;
-				PassInputs.OverrideOutput = OverrideOutput;
-				PassInputs.SceneColor = SceneColor;
-				PassInputs.DebugAuxTexture = DebugAuxTexture;
-				PassInputs.NaniteVisBuffer64 = NaniteRasterResults ? NaniteRasterResults->VisBuffer64 : nullptr;
-				PassInputs.NaniteVisibleClustersSWHW = NaniteRasterResults ? NaniteRasterResults->VisibleClustersSWHW : nullptr;
-				PassInputs.NanitePageConstants = NaniteRasterResults ? NaniteRasterResults->PageConstants : FIntVector4(ForceInitToZero);
-				PassInputs.bFarShadowCasters = true;
-				SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
-			}
-			break;
-		}
 		case DVSM_StreamingDeficit:
-		{
-			FLODColorationLegendInputs PassInputs{};
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->StreamingDeficitColors;
-
-			const FEngineShowFlags& Flags = View.Family->EngineShowFlags;
-			if (Flags.StreamingTextureDeficit)
-			{
-				PassInputs.Title = TEXT("Streaming Texture Deficit (Wanted - Resident)");
-				PassInputs.LeftLabel = TEXT("Fully Streamed");
-				PassInputs.RightLabel = TEXT("Starved");
-			}
-			else if (Flags.StreamingTextureResidency)
-			{
-				PassInputs.Title = TEXT("Streaming Texture Residency (Max - Resident)");
-				PassInputs.LeftLabel = TEXT("All Mips Loaded");
-				PassInputs.RightLabel = TEXT("Most Mips Missing");
-			}
-			else if (Flags.StreamingMeshLODDeficit)
-			{
-				PassInputs.Title = TEXT("Streaming Mesh LOD Deficit (Wanted - Resident)");
-				PassInputs.LeftLabel = TEXT("Fully Streamed");
-				PassInputs.RightLabel = TEXT("Starved");
-			}
-			else if (Flags.StreamingMeshLODResidency)
-			{
-				PassInputs.Title = TEXT("Streaming Mesh LOD Residency (Max - Resident)");
-				PassInputs.LeftLabel = TEXT("All LODs Loaded");
-				PassInputs.RightLabel = TEXT("Most LODs Missing");
-			}
-
-			SceneColor = AddLODColorationLegendPass(GraphBuilder, View, PassInputs);
-			break;
-		}
+		case DVSM_ShadowCasters:
+		case DVSM_FarShadowCasters:
 		case DVSM_SampledTextures:
-			// When DVSM_SampledTextures is the last pass in the sequence it
-			// owns the view family's render target, and dropping it leaves that target unwritten.
+			// When this is the last pass in the sequence, it owns the view family's render target, which still needs to be written.
 			if (OverrideOutput.IsValid())
 			{
 				AddDrawTexturePass(GraphBuilder, View, SceneColor, OverrideOutput);
@@ -2807,7 +2687,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		AuthoringOverlay,
 		PrimaryUpscale,
 		SecondaryUpscale,
-		Visualize,
 		VisualizeLightGrid,
 		HMDDistortion,
 		MAX
@@ -2855,7 +2734,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 		TEXT("AuthoringOverlay"),
 		TEXT("PrimaryUpscale"),
 		TEXT("SecondaryUpscale"),
-		TEXT("Visualize"),
 		TEXT("VisualizeLightGrid"),
 		TEXT("HMDDistortion")
 	};
@@ -2871,8 +2749,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	// All post processing is happening on the render thread side. All passes can access FinalPostProcessSettings and all
 	// view settings. Those are copies for the RT then never get access by the main thread again.
 	// Pointers to other structures might be unsafe to touch.
-
-	const EDebugViewShaderMode DebugViewShaderMode = View.Family->GetDebugViewShaderMode();
 
 	FScreenPassTexture BloomOutput;
 	FScreenPassTexture DofOutput;
@@ -2919,7 +2795,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	// While the deferred itself has a fallback when secondary upscaler interface is not present.
 	PassSequence.SetEnabled(EPass::SecondaryUpscale, View.Family->GetSecondarySpatialUpscalerInterface() != nullptr);
 
-	PassSequence.SetEnabled(EPass::Visualize, View.Family->EngineShowFlags.ShaderComplexity);
 	PassSequence.SetEnabled(EPass::VisualizeLightGrid, ShouldVisualizeLightGrid(View.Family->GetShaderPlatform()));
 	PassSequence.SetEnabled(EPass::VisualizeGBuffer, bVisualizeGBuffer);
 	PassSequence.SetEnabled(EPass::HMDDistortion, View.Family->EngineShowFlags.StereoRendering && View.Family->EngineShowFlags.HMDDistortion);
@@ -3806,21 +3681,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 	}
 #endif
 
-#if WITH_EDITOR || !UE_BUILD_SHIPPING
-	if (DebugViewShaderMode == DVSM_FarShadowCasters)
-	{
-		FRDGTextureRef DebugAuxTexture = View.GetSceneTextures().DebugAux;
-		if (DebugAuxTexture && HasBeenProduced(DebugAuxTexture))
-		{
-			FVisualizeShadowCastersInputs PassInputs;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.DebugAuxTexture = DebugAuxTexture;
-			PassInputs.bFarShadowCasters = true;
-			SceneColor = AddVisualizeShadowCastersPass(GraphBuilder, View, PassInputs);
-		}
-	}
-#endif
-
 	// Apply ScreenPercentage
 	if (PassSequence.IsEnabled(EPass::PrimaryUpscale))
 	{
@@ -3884,49 +3744,6 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, const FSceneRender
 			{
 				check(SceneColor.ViewRect.Size() == View.UnscaledViewRect.Size());
 			}
-		}
-	}
-
-	if (PassSequence.IsEnabled(EPass::Visualize))
-	{
-		FScreenPassRenderTarget OverrideOutput;
-		PassSequence.AcceptOverrideIfLastPass(EPass::Visualize, OverrideOutput);
-
-		switch (View.Family->GetDebugViewShaderMode())
-		{
-		case DVSM_QuadComplexity:
-		{
-			float ComplexityScale = 1.f / (float)(GEngine->QuadComplexityColors.Num() - 1) / NormalizedQuadComplexityValue; // .1f comes from the values used in LightAccumulator_GetResult
-
-			FVisualizeComplexityInputs PassInputs;
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->QuadComplexityColors;
-			PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Stair;
-			PassInputs.ComplexityScale = ComplexityScale;
-			PassInputs.bDrawLegend = true;
-
-			SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
-			break;
-		}
-		case DVSM_ShaderComplexity:
-		case DVSM_ShaderComplexityContainedQuadOverhead:
-		case DVSM_ShaderComplexityBleedingQuadOverhead:
-		{
-			FVisualizeComplexityInputs PassInputs;
-			PassInputs.OverrideOutput = OverrideOutput;
-			PassInputs.SceneColor = SceneColor;
-			PassInputs.Colors = GEngine->ShaderComplexityColors;
-			PassInputs.ColorSamplingMethod = FVisualizeComplexityInputs::EColorSamplingMethod::Ramp;
-			PassInputs.ComplexityScale = 1.0f;
-			PassInputs.bDrawLegend = true;
-
-			SceneColor = AddVisualizeComplexityPass(GraphBuilder, View, PassInputs);
-			break;
-		}
-		default:
-			ensure(false);
-			break;
 		}
 	}
 

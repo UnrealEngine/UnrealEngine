@@ -13,7 +13,7 @@
 #include "RenderBroker.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
-#include "RenderingVisualizationUtils.h"
+#include "Visualization/Legend.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "SceneRendering.h"
 #include "ShaderPrintParameters.h"

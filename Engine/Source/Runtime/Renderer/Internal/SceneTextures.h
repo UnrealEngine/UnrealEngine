@@ -151,9 +151,6 @@ struct FSceneTextures : public FMinimalSceneTextures
 	// Texture containing the screen space ambient occlusion result.
 	FRDGTextureRef ScreenSpaceAO{};
 
-	// Additional texture used by some debug view mode when enabled.
-	FRDGTextureRef DebugAux{};
-
 	// (Mobile Stereo) Textures containing motion vectors and depth for OpenXR frame synthesis, using Vulkan-NDC format rather than UE's encoded velocity format.
 	// The size of both textures is determined independently of the view family size, via IStereoRenderTargetManager::GetRecommendedMotionVectorTextureSize.
 	FRDGTextureRef StereoMotionVectors{};

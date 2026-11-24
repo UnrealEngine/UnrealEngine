@@ -216,6 +216,7 @@
 #include "FogSeparateComposition.h"
 #include "DepthCopy.h"
 #include "Visualization/CSMOverlayVisualization.h"
+#include "Visualization/DebugViewModeVisualization.h"
 #include "Visualization/DistanceFieldVisualization.h"
 #if !UE_BUILD_SHIPPING
 #include "RenderCaptureInterface.h"
@@ -2984,6 +2985,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		{
+			UE::Renderer::DebugViewModes::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures, NaniteRasterResults, bHasRayTracedOverlay);
+
 			if (!bHasRayTracedOverlay)
 			{
 				FNaniteShadingCommands* NaniteCommands = bNaniteEnabled ? &NaniteMaterials->GetShadingCommands(ENaniteMeshPass::BasePass) : nullptr;

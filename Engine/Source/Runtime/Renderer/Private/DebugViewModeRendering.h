@@ -24,6 +24,20 @@ struct FMeshBatchElement;
 struct FMeshDrawingRenderState;
 class FDebugViewModeInterface;
 class FViewFamilyInfo;
+struct FEngineShowFlags;
+struct FInstancedStruct;
+
+/** What the LOD index that DVSM_LODColoration and DVSM_StreamingDeficit draw with stands for, which also picks its colors. */
+enum class EDebugViewLODSource : uint8
+{
+	None,
+	LOD,
+	HLOD,
+	StreamingTextureDeficit,
+	StreamingTextureResidency,
+	StreamingMeshLODDeficit,
+	StreamingMeshLODResidency,
+};
 
 static const int32 NumStreamingAccuracyColors = 5;
 static const int32 NumLODColorationColors = 8;
@@ -50,7 +64,13 @@ void SetupDebugViewModePassUniformBufferConstants(const FViewInfo& ViewInfo, FDe
 /** Compute the worst-case texture streaming deficit across all textures in a material (uncached). */
 int32 ComputeTextureStreamingDeficitForMaterial(const FMaterialRenderProxy& MaterialRenderProxy, const FMaterial& Material, bool bUseWantedMips);
 #endif
-TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef DebugAuxTexture, FRDGBufferRef SampledTexturesReadbackBuffer = nullptr);
+TRDGUniformBufferRef<FDebugViewModePassUniformParameters> CreateDebugViewModePassUniformBuffer(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef QuadOverdrawTexture, FRDGBufferRef SampledTexturesReadbackBuffer = nullptr);
+
+/**
+ * The target to bind to the debug view pixel shader's second output (SV_Target1) when no instance ID texture is drawn, matching the scene color target.
+ * Null when the platform discards writes to unbound outputs; Metal validation requires it to be bound, so it's memoryless there.
+ */
+FRDGTextureRef CreateDummyDebugAuxTarget(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, const FRDGTextureDesc& SceneColorDesc);
 
 /** Returns the RT index where the QuadOverdrawUAV will be bound. */
 extern int32 GetQuadOverdrawUAVIndex(EShaderPlatform Platform);
@@ -185,6 +205,7 @@ private:
 	void UpdateInstructionCount(FDebugViewModeShaderElementData& OutShaderElementData, const FMaterial* InBatchMaterial, FVertexFactoryType* InVertexFactoryType);
 
 	EDebugViewShaderMode DebugViewMode;
+	EDebugViewLODSource LODSource;
 	int32 ViewModeParam;
 	FName ViewModeParamName;
 
@@ -226,11 +247,35 @@ public:
 
 #endif // WITH_DEBUG_VIEW_MODES
 
-void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture);
+/** Whether the view family's render draws the DebugViewMode mesh pass, see GetDebugViewPassMode. */
+bool HasDebugViewPass(const FSceneViewFamily& ViewFamily);
 
+/**
+ * The mode of the view's DebugViewMode mesh pass: the mode drawn offscreen (UE::Renderer::DebugViewModes::FindOffscreenPass), otherwise
+ * the view family's when its debug view mode replaces the base pass. DVSM_None when the view has no such pass.
+ */
+EDebugViewShaderMode GetDebugViewPassMode(const FSceneView& View);
+
+/** The LOD source of a debug view mode drawn for a view family with these show flags. */
+EDebugViewLODSource GetDebugViewLODSource(EDebugViewShaderMode Mode, const FEngineShowFlags& EngineShowFlags);
+
+/** The LOD source of the view's DebugViewMode mesh pass, see GetDebugViewPassMode. */
+EDebugViewLODSource GetDebugViewPassLODSource(const FSceneView& View);
+
+/** The parameters of the view's DebugViewMode mesh pass, see GetDebugViewPassMode. */
+const FInstancedStruct& GetDebugViewPassParameters(const FSceneView& View);
+
+/** The colors of the LOD indices of a LOD source, or null for EDebugViewLODSource::None. */
+const TArray<FLinearColor>* GetDebugViewLODColors(EDebugViewLODSource LODSource);
+
+/**
+ * Draws the DebugViewMode mesh pass. QuadOverdrawTexture: the quad overdraw modes' quad synchronization texture, see QuadOverdraw.ush.
+ * InstanceIdTexture: the shadow caster modes' second target, the instance ID of each pixel.
+ */
 void RenderDebugViewMode(
 	FRDGBuilder& GraphBuilder, 
 	TArrayView<FViewInfo> Views,
-	FRDGTextureRef DebugAuxTexture,
+	FRDGTextureRef QuadOverdrawTexture,
+	FRDGTextureRef InstanceIdTexture,
 	const FRenderTargetBinding& SceneColorRTBinding, 
 	const FDepthStencilBinding& SceneDepthBinding);

@@ -2,6 +2,7 @@
 
 #include "SceneVisibility.h"
 #include "SceneVisibilityPrivate.h"
+#include "Algo/AnyOf.h"
 #include "AutomaticViewMipBias.h"
 #include "FogRendering.h"
 #include "ReflectionEnvironmentSceneExtension.h"
@@ -81,6 +82,7 @@
 #include "Decals/DecalRendering.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "VelocityRendering.h"
+#include "DebugViewModeRendering.h"
 #include "SceneViewState.h"
 
 bool GDistanceCullToSphereEdge = true;
@@ -1435,6 +1437,7 @@ FRelevancePacket::FRelevancePacket(
 	, NaniteCustomDepthInstances(TaskConfig.Relevance.NumPrimitivesPerPacket)
 	, PrimitivesLODMask(TaskConfig.Relevance.NumPrimitivesPerPacket)
 	, bAddLightmapDensityCommands(TaskData.bAddLightmapDensityCommands)
+	, bAddDebugViewModeCommands(TaskData.bAddDebugViewModeCommands)
 {}
 
 void FRelevancePacket::LaunchComputeRelevanceTask()
@@ -1979,7 +1982,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::LightmapDensity);
 								}
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-								else if (View.Family->UseDebugViewPS())
+								if (bAddDebugViewModeCommands)
 								{
 									DrawCommandPacket.AddCommandsForMesh(MeshContext, EMeshPass::DebugViewMode);
 								}
@@ -2569,6 +2572,7 @@ void FComputeAndMarkRelevance::Finalize()
 static void ComputeDynamicMeshRelevance(
 	EShadingPath ShadingPath,
 	bool bAddLightmapDensityCommands,
+	bool bAddDebugViewModeCommands,
 	bool bIsLumenTranslucencyRadianceCacheEnabled,
 	bool bIsTLVUsingVoxelMarking,
 	bool bIsFrontLayerTranslucencyEnabled,
@@ -2634,7 +2638,7 @@ static void ComputeDynamicMeshRelevance(
 				View.NumVisibleDynamicMeshElements[EMeshPass::LightmapDensity] += NumElements;
 			}
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			else if (View.Family->UseDebugViewPS())
+			if (bAddDebugViewModeCommands)
 			{
 				PassMask.Set(EMeshPass::DebugViewMode);
 				View.NumVisibleDynamicMeshElements[EMeshPass::DebugViewMode] += NumElements;
@@ -4828,6 +4832,7 @@ FVisibilityTaskData::FVisibilityTaskData(FRHICommandListImmediate& InRHICmdList,
 	, TaskConfig(Scene, Views, UE::Renderer::PrimitiveOcclusion::ShouldRecordBounds(InSceneRenderer))
 	, bAddNaniteRelevance(InSceneRenderer.ShouldRenderNanite())
 	, bAddLightmapDensityCommands(ViewFamily.EngineShowFlags.LightMapDensity&& AllowDebugViewmodes())
+	, bAddDebugViewModeCommands(HasDebugViewPass(ViewFamily))
 {
 	Tasks.bWaitingAllowed = TaskConfig.Schedule == EVisibilityTaskSchedule::Parallel;
 }
@@ -5192,6 +5197,7 @@ void FVisibilityTaskData::SetupMeshPasses(FExclusiveDepthStencil::Type BasePassD
 				ComputeDynamicMeshRelevance(
 					ShadingPath,
 					bAddLightmapDensityCommands,
+					bAddDebugViewModeCommands,
 					bIsLumenTranslucencyRadianceCacheEnabled,
 					bIsTLVUsingVoxelMarking,
 					bIsFrontLayerTranslucencyEnabled,

@@ -6,6 +6,7 @@
 
 #include "SceneRendering.h"
 #include "RenderBroker.h"
+#include "Visualization/DebugViewModeVisualization.h"
 #include "Visualization/RenderTargetViewModeCompositor.h"
 #include "RDGEndpointProvider.h"
 #include "CoreMinimal.h"
@@ -3287,6 +3288,8 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 	ViewFamily.SetSceneRenderer(this);
 	ViewFamily.AllViews.Reset();
+	UE::Renderer::ViewModes::FRenderTargetViewModeCompositor::DisableViewModesWithoutCompositor(ViewFamily);
+	UE::Renderer::DebugViewModes::DisableViewModeWithoutCompositor(ViewFamily);
 
 	// Copy the individual views.
 	Views.Empty(Inputs.Views.Num());
@@ -3424,6 +3427,8 @@ FSceneRenderer::FSceneRenderer(const FViewFamilyRenderInputs& Inputs)
 
 		CustomRenderPassInfo->CustomRenderPass = CustomRenderPass;
 		CustomRenderPassInfo->ViewFamily.SetSceneRenderer(this);
+		UE::Renderer::ViewModes::FRenderTargetViewModeCompositor::DisableViewModesWithoutCompositor(CustomRenderPassInfo->ViewFamily);
+		UE::Renderer::DebugViewModes::DisableViewModeWithoutCompositor(CustomRenderPassInfo->ViewFamily);
 		CustomRenderPassInfo->ViewFamily.bIsSceneTextureSizedCapture = SceneCaptureUserData.bMainViewResolution;
 
 		FViewInfo* ViewInfo = &CustomRenderPassInfo->Views.Emplace_GetRef(PassInputs.View.Get(), PassInputs.PostProcess);
@@ -5270,7 +5275,8 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 				continue;
 			}
 
-			if (ViewFamily.UseDebugViewPS() && ShadingPath == EShadingPath::Deferred)
+			// The view's own family: custom render pass families can have their debug view mode disabled while the main family keeps it.
+			if (View.Family->UseDebugViewPS() && ShadingPath == EShadingPath::Deferred)
 			{
 				switch (PassType)
 				{

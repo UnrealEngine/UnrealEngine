@@ -687,6 +687,7 @@ private:
 
 	const bool bAddNaniteRelevance;
 	const bool bAddLightmapDensityCommands;
+	const bool bAddDebugViewModeCommands;
 	bool bFinished = false;
 };
 
@@ -869,6 +870,7 @@ private:
 	bool bHasSingleLayerWaterMaterial = false;
 	bool bUsesSecondStageDepthPass = false;
 	bool bAddLightmapDensityCommands = false;
+	bool bAddDebugViewModeCommands = false;
 	bool bComputeRelevanceTaskLaunched = false;
 };
 

@@ -616,6 +616,12 @@ ENGINE_API void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, F
 /** Call each view rendering after game [engine] show flags for rendering a view have been set. */
 ENGINE_API void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex ViewModeIndex, FEngineShowFlags& EngineShowFlags, bool bCanDisableTonemapper);
 
+/**
+ * Turns off the view modes and visualizations that the renderer only draws on screen, with on-screen debug.
+ * @return Whether any of them was on.
+ */
+ENGINE_API bool DisableOnScreenDebugVisualizations(FEngineShowFlags& EngineShowFlags);
+
 /** Call each view rendering after game [engine] show flags for rendering a view have been set; disables effects that will not work in an orthographic projection due to shader limitations. */
 ENGINE_API void EngineShowFlagOrthographicOverride(bool bIsPerspective, FEngineShowFlags& EngineShowFlags);
 

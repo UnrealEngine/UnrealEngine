@@ -16,7 +16,7 @@ const float NormalizedQuadComplexityValue = 1.f / 16.f;
 // Gets the maximum shader complexity count from the ini settings.
 float GetMaxShaderComplexityCount(ERHIFeatureLevel::Type InFeatureType);
 
-struct FVisualizeComplexityInputs
+struct FColorizeComplexityInputs
 {
 	enum class EColorSamplingMethod : uint32
 	{
@@ -31,6 +31,13 @@ struct FVisualizeComplexityInputs
 	// [Required] The input scene color and view rect.
 	FScreenPassTexture SceneColor;
 
+	// The debug view mode that drew SceneColor. Picks the legend.
+	EDebugViewShaderMode DebugViewShaderMode = DVSM_ShaderComplexity;
+
+	// [Optional] The quad overdraw buffer the debug view mode drew with, added to the pixel shader cost. Only read for
+	// DVSM_QuadComplexity and DVSM_ShaderComplexityContainedQuadOverhead.
+	FRDGTextureRef QuadOverdrawTexture = nullptr;
+
 	// [Required] The table of colors used for visualization, ordered by least to most complex.
 	TArrayView<const FLinearColor> Colors;
 
@@ -44,4 +51,7 @@ struct FVisualizeComplexityInputs
 	bool bDrawLegend = false;
 };
 
-FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeComplexityInputs& Inputs);
+FScreenPassTexture AddColorizeComplexityPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FColorizeComplexityInputs& Inputs);
+
+/** Sets up the colors, scale and legend that colorize the complexity drawn by a complexity debug view mode. */
+void SetupDebugViewModeComplexityInputs(FColorizeComplexityInputs& Inputs, EDebugViewShaderMode DebugViewShaderMode, FRDGTextureRef QuadOverdrawTexture);

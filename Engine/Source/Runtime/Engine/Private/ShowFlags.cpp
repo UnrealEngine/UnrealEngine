@@ -448,8 +448,101 @@ void ApplyViewMode(EViewModeIndex ViewModeIndex, bool bPerspective, FEngineShowF
 	EngineShowFlags.SetRandomColor(ViewModeIndex == VMI_RandomColor);
 }
 
+/** Whether the renderer only draws the view mode on screen, with on-screen debug. */
+static bool IsOnScreenDebugViewMode(EViewModeIndex ViewModeIndex)
+{
+	switch (ViewModeIndex)
+	{
+		case VMI_ShaderComplexity:
+		case VMI_QuadOverdraw:
+		case VMI_ShaderComplexityWithQuadOverdraw:
+		case VMI_LWCComplexity:
+		case VMI_PrimitiveDistanceAccuracy:
+		case VMI_MeshUVDensityAccuracy:
+		case VMI_MaterialTextureScaleAccuracy:
+		case VMI_RequiredTextureResolution:
+		case VMI_LODColoration:
+		case VMI_HLODColoration:
+		case VMI_StreamingTextureDeficit:
+		case VMI_StreamingTextureResidency:
+		case VMI_StreamingMeshLODDeficit:
+		case VMI_StreamingMeshLODResidency:
+		case VMI_ShadowCasters:
+		case VMI_FarShadowCasters:
+		case VMI_VisualizeVirtualShadowMap:
+		case VMI_VisualizeVirtualTexture:
+			return true;
+		default:
+			return false;
+	}
+}
+
+bool DisableOnScreenDebugVisualizations(FEngineShowFlags& EngineShowFlags)
+{
+	bool bAnyEnabled = false;
+	auto Disable = [&EngineShowFlags, &bAnyEnabled](uint32 Index)
+	{
+		bAnyEnabled |= EngineShowFlags.GetSingleFlag(Index);
+		EngineShowFlags.SetSingleFlag(Index, false);
+	};
+
+	// Debug view modes.
+	Disable(FEngineShowFlags::EShowFlag::SF_ShaderComplexity);
+	Disable(FEngineShowFlags::EShowFlag::SF_QuadOverdraw);
+	Disable(FEngineShowFlags::EShowFlag::SF_ShaderComplexityWithQuadOverdraw);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLWCComplexity);
+	Disable(FEngineShowFlags::EShowFlag::SF_PrimitiveDistanceAccuracy);
+	Disable(FEngineShowFlags::EShowFlag::SF_MeshUVDensityAccuracy);
+	Disable(FEngineShowFlags::EShowFlag::SF_MaterialTextureScaleAccuracy);
+	Disable(FEngineShowFlags::EShowFlag::SF_RequiredTextureResolution);
+	Disable(FEngineShowFlags::EShowFlag::SF_LODColoration);
+	Disable(FEngineShowFlags::EShowFlag::SF_HLODColoration);
+	Disable(FEngineShowFlags::EShowFlag::SF_StreamingTextureDeficit);
+	Disable(FEngineShowFlags::EShowFlag::SF_StreamingTextureResidency);
+	Disable(FEngineShowFlags::EShowFlag::SF_StreamingMeshLODDeficit);
+	Disable(FEngineShowFlags::EShowFlag::SF_StreamingMeshLODResidency);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeShadowCasters);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeFarShadowCasters);
+
+	// Other visualizations.
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeDistanceFieldAO);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeMeshDistanceFields);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeGlobalDistanceField);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLocalExposure);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeMotionVectors);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeReprojection);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeHDR);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeColorGrading);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeDOF);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeShadingModels);
+	Disable(FEngineShowFlags::EShowFlag::SF_GBufferHints);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSkyLightIlluminance);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSSS);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeVirtualTexture);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeToonProfileAtlas);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLightFunctionAtlas);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeLocalFogVolumes);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeSkyAtmosphere);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeAmbientLightingVolumes);
+	Disable(FEngineShowFlags::EShowFlag::SF_VisualizeVirtualShadowMap);
+
+	return bAnyEnabled;
+}
+
 void EngineShowFlagOverride(EShowFlagInitMode ShowFlagInitMode, EViewModeIndex ViewModeIndex, FEngineShowFlags& EngineShowFlags, bool bCanDisableTonemapper)
 {
+	if (!EngineShowFlags.OnScreenDebug)
+	{
+		// The renderer doesn't draw these without on-screen debug: render the view as lit instead, without the view mode's
+		// overrides below (e.g. no lighting for shader complexity), rather than with the overrides and no view mode.
+		if (IsOnScreenDebugViewMode(ViewModeIndex))
+		{
+			ApplyViewMode(VMI_Lit, true, EngineShowFlags);
+			ViewModeIndex = VMI_Lit;
+		}
+		DisableOnScreenDebugVisualizations(EngineShowFlags);
+	}
+
 	if (ShowFlagInitMode == ESFIM_Game)
 	{
 		// Editor only features

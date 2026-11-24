@@ -111,11 +111,7 @@ half3 ColorizeComplexityStep(float Complexity)
 
 half3 ColorizeComplexityFromMode(float C)
 {
-	uint LocalColorSamplingMethod = CS_RAMP;
-
-#if READ_QUAD_OVERDRAW || FEATURE_LEVEL >= FEATURE_LEVEL_SM4
-	LocalColorSamplingMethod = ColorSamplingMethod;
-#endif
+	const uint LocalColorSamplingMethod = ColorSamplingMethod;
 
 	[branch]
 	if (LocalColorSamplingMethod == CS_RAMP)

@@ -102,6 +102,7 @@
 #include "TranslucentRendering.h"
 #include "UniformBuffer.h"
 #include "VariableRateShadingImageManager.h"
+#include "Visualization/DebugViewModeVisualization.h"
 #include "VelocityRendering.h"
 #include "VertexFactory.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
@@ -985,7 +986,9 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 	}
 
 	// Always perform a full buffer clear for wireframe, shader complexity view mode, and stationary light overlap viewmode.
-	if (ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap)
+	// Also when a debug view mode replaces the base pass: nothing else writes scene color and the GBuffer, which are still read downstream.
+	if (ViewFamily.EngineShowFlags.Wireframe || ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap
+		|| UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
 	{
 		bRequiresRHIClear = true;
 		bRequiresFarZQuadClear = false;
@@ -1018,8 +1021,6 @@ void FDeferredShadingSceneRenderer::RenderBasePass(
 
 	if (bRequiresRHIClear)
 	{
-		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
-
 		if (ViewFamily.EngineShowFlags.ShaderComplexity || ViewFamily.EngineShowFlags.StationaryLightOverlap)
 		{
 			SceneColorClearValue = FLinearColor(0, 0, 0, kSceneColorClearAlpha);
@@ -1418,7 +1419,11 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 		}
 	};
 
-	if (bRenderLightmapDensity || ViewFamily.UseDebugViewPS())
+	if (!bRenderLightmapDensity && UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
+	{
+		// Some debug viewmodes do not use basepass when drawn on screen. Skip basepass if it's not used.
+	}
+	else if (bRenderLightmapDensity || ViewFamily.UseDebugViewPS())
 	{
 		// Debug view support for Nanite
 		if (NaniteBasePassShadingCommands)
@@ -1444,7 +1449,7 @@ void FDeferredShadingSceneRenderer::RenderBasePassInternal(
 		else if (ViewFamily.UseDebugViewPS())
 		{
 			// Override the base pass with one of the debug view shader mode (see EDebugViewShaderMode) if required.
-			RenderDebugViewMode(GraphBuilder, InViews, SceneTextures.DebugAux, BasePassRenderTargets[0], BasePassRenderTargets.DepthStencil);
+			RenderDebugViewMode(GraphBuilder, InViews, /*QuadOverdrawTexture=*/nullptr, /*InstanceIdTexture=*/nullptr, BasePassRenderTargets[0], BasePassRenderTargets.DepthStencil);
 		}
 	}
 	else

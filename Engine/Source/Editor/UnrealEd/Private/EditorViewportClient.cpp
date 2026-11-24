@@ -50,6 +50,7 @@
 #include "IXRTrackingSystem.h"
 #include "IXRCamera.h"
 #include "SceneViewExtension.h"
+#include "DebugViewModeParameters.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "EditorBuildUtils.h"
@@ -287,6 +288,35 @@ public:
 
 
 static const FName InputChordName_CameraLockedToWidget = FName("InputChordName_CameraLockedToWidget");
+
+/** The debug view mode parameters of a view mode, from the view mode param and its bound name, see FSceneViewFamily::GetViewModeParameters. */
+static FInstancedStruct MakeViewModeParameters(EViewModeIndex ViewMode, int32 ViewModeParam, FName ViewModeParamName)
+{
+	switch (ViewMode)
+	{
+	case VMI_MeshUVDensityAccuracy:
+	{
+		FMeshUVDensityAccuracyParameters Parameters;
+		Parameters.TexCoordIndex = ViewModeParam;
+		return FInstancedStruct::Make(Parameters);
+	}
+	case VMI_MaterialTextureScaleAccuracy:
+	{
+		FMaterialTextureScaleAccuracyParameters Parameters;
+		Parameters.TextureIndex = ViewModeParam;
+		return FInstancedStruct::Make(Parameters);
+	}
+	case VMI_RequiredTextureResolution:
+	{
+		FRequiredTextureResolutionParameters Parameters;
+		Parameters.TextureIndex = ViewModeParam;
+		Parameters.TextureName = ViewModeParamName;
+		return FInstancedStruct::Make(Parameters);
+	}
+	default:
+		return FInstancedStruct();
+	}
+}
 
 /**The Maximum Mouse/Camera Speeds Setting supported */
 const uint32 FEditorViewportClient::MaxCameraSpeeds = 8;
@@ -4622,7 +4652,7 @@ void FEditorViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		UseEngineShowFlags)
 		.SetTime(Time)
 		.SetRealtimeUpdate( IsRealtime() && FSlateThrottleManager::Get().IsAllowingExpensiveTasks() )
-		.SetViewModeParam( ViewModeParam, ViewModeParamName ) );
+		.SetViewModeParameters(MakeViewModeParameters(GetViewMode(), ViewModeParam, ViewModeParamName)));
 
 	ViewFamily.DebugDPIScale = GetDPIScale();
 
@@ -6880,7 +6910,7 @@ bool FEditorViewportClient::ProcessScreenShots(FViewport* InViewport)
 				GetScene(),
 				EngineShowFlags)
 				.SetRealtimeUpdate(IsRealtime())
-				.SetViewModeParam(ViewModeParam, ViewModeParamName));
+				.SetViewModeParameters(MakeViewModeParameters(GetViewMode(), ViewModeParam, ViewModeParamName)));
 
 			ViewFamily.EngineShowFlags.SetScreenPercentage(bUseScreenPercentage);
 

@@ -164,8 +164,7 @@ namespace UE::Renderer::SparseVolumeTextureStreaming::ViewModes
 		public:
 			virtual bool AddRequests(FSceneRenderer& Renderer) override
 			{
-				// Piggy backs off of OnScreenDebug to avoid a show flag for this simple visualization, which might otherwise render into thumbnails.
-				if (GSVTStreamingShowDebugInfo == 0 || !Renderer.ViewFamily.EngineShowFlags.OnScreenDebug)
+				if (GSVTStreamingShowDebugInfo == 0)
 				{
 					return false;
 				}

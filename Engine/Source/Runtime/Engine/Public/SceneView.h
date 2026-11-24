@@ -22,6 +22,7 @@
 #include "StereoRenderUtils.h"
 #include "ViewDefinitions.h"
 #include "ShaderParameterMacros.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include <type_traits>
 
@@ -2329,10 +2330,8 @@ public:
 		/** The engine show flags for the views. */
 		FEngineShowFlags EngineShowFlags;
 
-		/** Additional view params related to the current viewmode (example : texcoord index) */
-		int32 ViewModeParam;
-		/** An name bound to the current viewmode param. (example : texture name) */
-		FName ViewModeParamName;
+		/** Parameters of the debug view mode, see FSceneViewFamily::GetViewModeParameters. */
+		FInstancedStruct ViewModeParameters;
 
 		/** The current time. */
 		FGameTime Time;
@@ -2384,8 +2383,8 @@ public:
 		/** Setting to true results in scene color and depth being multiview-allocated. */
 		ConstructionValues& SetRequireMobileMultiView(const bool Value) { bRequireMultiView = Value; return *this; }
 
-		/** Set the view param. */
-		ConstructionValues& SetViewModeParam(const int InViewModeParam, const FName& InViewModeParamName) { ViewModeParam = InViewModeParam; ViewModeParamName = InViewModeParamName; return *this; }		
+		/** Set the parameters of the debug view mode. */
+		ConstructionValues& SetViewModeParameters(FInstancedStruct InViewModeParameters) { ViewModeParameters = MoveTemp(InViewModeParameters); return *this; }
 	};
 	
 	/** The views which make up the family. */
@@ -2569,8 +2568,7 @@ public:
 #if WITH_DEBUG_VIEW_MODES
 private:
 	mutable EDebugViewShaderMode DebugViewShaderMode = DVSM_MAX;
-	int32 ViewModeParam = -1;
-	FName ViewModeParamName;
+	FInstancedStruct ViewModeParameters;
 
 	ENGINE_API EDebugViewShaderMode ChooseDebugViewShaderMode() const;
 
@@ -2579,16 +2577,27 @@ public:
 	// If no debug viewmode was set, this function will set one based on showflags.
 	ENGINE_API EDebugViewShaderMode GetDebugViewShaderMode() const;
 
-	void SetDebugViewShaderMode(EDebugViewShaderMode InMode) { DebugViewShaderMode = InMode; }
-	inline int32 GetViewModeParam() const { return ViewModeParam; }
-	inline const FName& GetViewModeParamName() const { return ViewModeParamName; }	
+	/** The view mode parameters are those of the previous mode, so they're dropped when it changes. */
+	void SetDebugViewShaderMode(EDebugViewShaderMode InMode)
+	{
+		if (InMode != GetDebugViewShaderMode())
+		{
+			ViewModeParameters.Reset();
+		}
+		DebugViewShaderMode = InMode;
+	}
+
+	/**
+	 * Parameters of the debug view mode, e.g. the UV channel to analyze, or empty for its defaults. The type is the one the debug view
+	 * mode's endpoint takes as request parameters, see DebugViewModeParameters.h.
+	 */
+	inline const FInstancedStruct& GetViewModeParameters() const { return ViewModeParameters; }
 	inline bool UseDebugViewPS() const { return GetDebugViewShaderMode() != DVSM_None; }
 
 #else
 	inline EDebugViewShaderMode GetDebugViewShaderMode() const { return DVSM_None; }
 	void SetDebugViewShaderMode(EDebugViewShaderMode InMode) { }
-	inline int32 GetViewModeParam() const { return -1; }
-	inline FName GetViewModeParamName() const { return NAME_None; }
+	inline const FInstancedStruct& GetViewModeParameters() const { static const FInstancedStruct Empty; return Empty; }
 	inline bool UseDebugViewPS() const { return false; }
 #endif
 
@@ -2715,6 +2724,8 @@ public:
 
 	void SetSceneRenderer(ISceneRenderer* NewSceneRenderer) { SceneRenderer = NewSceneRenderer; }
 	ISceneRenderer* GetSceneRenderer() const { check(SceneRenderer); return SceneRenderer; }
+	/** False for families drawn without a scene renderer, e.g. by DrawTileMesh. */
+	bool HasSceneRenderer() const { return SceneRenderer != nullptr; }
 
 private:
 	/** The scene renderer that is rendering this view family. This is only initialized in the rendering thread's copies of the FSceneViewFamily. */

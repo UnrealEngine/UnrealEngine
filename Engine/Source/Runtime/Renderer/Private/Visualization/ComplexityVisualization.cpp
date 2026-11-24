@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PostProcess/PostProcessVisualizeComplexity.h"
+#include "ComplexityVisualization.h"
 #include "CanvasTypes.h"
 #include "UnrealEngine.h"
 #include "SceneRendering.h"
@@ -23,8 +23,7 @@ public:
 		SHADER_PARAMETER_ARRAY(FLinearColor, ShaderComplexityColors, [MaxNumShaderComplexityColors])
 		SHADER_PARAMETER(FIntPoint, UsedQuadTextureSize)
 		SHADER_PARAMETER(uint32, bLegend)
-		SHADER_PARAMETER(uint32, bShowError)
-		SHADER_PARAMETER(uint32, DebugViewShaderMode)
+			SHADER_PARAMETER(uint32, DebugViewShaderMode)
 		SHADER_PARAMETER(uint32, ColorSamplingMethod)
 		SHADER_PARAMETER(float, ShaderComplexityColorCount)
 		SHADER_PARAMETER(float, ComplexityScale)
@@ -56,9 +55,9 @@ public:
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("MAX_NUM_COMPLEXITY_COLORS"), MaxNumShaderComplexityColors);
 		// EVisualizeComplexityColorSamplingMethod values
-		OutEnvironment.SetDefine(TEXT("CS_RAMP"), (uint32)FVisualizeComplexityInputs::EColorSamplingMethod::Ramp);
-		OutEnvironment.SetDefine(TEXT("CS_LINEAR"), (uint32)FVisualizeComplexityInputs::EColorSamplingMethod::Linear);
-		OutEnvironment.SetDefine(TEXT("CS_STAIR"), (uint32)FVisualizeComplexityInputs::EColorSamplingMethod::Stair);
+		OutEnvironment.SetDefine(TEXT("CS_RAMP"), (uint32)FColorizeComplexityInputs::EColorSamplingMethod::Ramp);
+		OutEnvironment.SetDefine(TEXT("CS_LINEAR"), (uint32)FColorizeComplexityInputs::EColorSamplingMethod::Linear);
+		OutEnvironment.SetDefine(TEXT("CS_STAIR"), (uint32)FColorizeComplexityInputs::EColorSamplingMethod::Stair);
 		// EDebugViewShaderMode values
 		OutEnvironment.SetDefine(TEXT("DVSM_None"), (uint32)DVSM_None);
 		OutEnvironment.SetDefine(TEXT("DVSM_ShaderComplexity"), (uint32)DVSM_ShaderComplexity);
@@ -82,7 +81,7 @@ float GetMaxShaderComplexityCount(ERHIFeatureLevel::Type FeatureLevel)
 	}
 }
 
-FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeComplexityInputs& Inputs)
+FScreenPassTexture AddColorizeComplexityPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FColorizeComplexityInputs& Inputs)
 {
 	check(Inputs.SceneColor.IsValid());
 
@@ -124,26 +123,19 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 
 	PassParameters->MiniFontTexture = GetMiniFontTexture();
 
-	const FSceneTextures& SceneTextures = View.GetSceneTextures();
-	const EDebugViewShaderMode DebugViewShaderMode = View.Family->GetDebugViewShaderMode();
+	const EDebugViewShaderMode DebugViewShaderMode = Inputs.DebugViewShaderMode;
 
-	PassParameters->DebugViewShaderMode = DVSM_ShaderComplexity;
+	const bool bUsesQuadOverdraw = DebugViewShaderMode == DVSM_QuadComplexity || DebugViewShaderMode == DVSM_ShaderComplexityContainedQuadOverhead;
+	PassParameters->DebugViewShaderMode = DebugViewShaderMode;
 	FVisualizeComplexityApplyPS::EQuadOverdraw QuadOverdrawEnum = FVisualizeComplexityApplyPS::EQuadOverdraw::Disable;
 
-	if ((DebugViewShaderMode == DVSM_QuadComplexity || DebugViewShaderMode == DVSM_ShaderComplexityContainedQuadOverhead) && SceneTextures.DebugAux)
+	if (bUsesQuadOverdraw && Inputs.QuadOverdrawTexture)
 	{
-		const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
-		PassParameters->QuadOverdrawTexture = HasBeenProduced(SceneTextures.DebugAux) ? SceneTextures.DebugAux : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
-		PassParameters->DebugViewShaderMode = DebugViewShaderMode;
+		PassParameters->QuadOverdrawTexture = HasBeenProduced(Inputs.QuadOverdrawTexture) ? Inputs.QuadOverdrawTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
 		QuadOverdrawEnum = FVisualizeComplexityApplyPS::EQuadOverdraw::Enable;
-	}
-	else if (DebugViewShaderMode == DVSM_LWCComplexity)
-	{
-		PassParameters->DebugViewShaderMode = DVSM_LWCComplexity;
 	}
 
 	PassParameters->bLegend = Inputs.bDrawLegend;
-	PassParameters->bShowError = PassParameters->DebugViewShaderMode != DVSM_QuadComplexity;
 	PassParameters->ColorSamplingMethod = (uint32)Inputs.ColorSamplingMethod;
 	PassParameters->ComplexityScale = Inputs.ComplexityScale;
 	PassParameters->UsedQuadTextureSize = FIntPoint(View.ViewRect.Size() + FIntPoint(1, 1)) / 2;
@@ -159,7 +151,7 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 	Output.LoadAction = ERenderTargetLoadAction::ELoad;
 
 	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("Overlay"), View, Output,
-		[Output, &View, ShaderComplexityColorCount](FCanvas& Canvas)
+		[Output, &View, ShaderComplexityColorCount, DebugViewShaderMode](FCanvas& Canvas)
 	{
 		const float DPIScale = Canvas.GetDPIScale();
 		Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale)* Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
@@ -171,16 +163,21 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 		const FIntPoint CanvasMin(0, 0);
 		const FIntPoint CanvasMax = Output.ViewRect.Max - Output.ViewRect.Min;
 
-		if (View.Family->GetDebugViewShaderMode() == DVSM_QuadComplexity)
+		if (DebugViewShaderMode == DVSM_QuadComplexity)
 		{
-			int32 StartX = CanvasMin.X + 62;
-			int32 EndX = CanvasMax.X - 66;
-			int32 NumOffset = (EndX - StartX) / (ShaderComplexityColorCount - 1);
-			for (int32 PosX = StartX, Number = 0; PosX <= EndX; PosX += NumOffset, ++Number)
+			const int32 StartX = CanvasMin.X + 62;
+			const int32 EndX = CanvasMax.X - 66;
+			const int32 NumOffset = ShaderComplexityColorCount > 1 ? (EndX - StartX) / int32(ShaderComplexityColorCount - 1) : 0;
+
+			// Too narrow for the labels.
+			if (NumOffset > 0)
 			{
-				FString Line;
-				Line = FString::Printf(TEXT("%d"), Number);
-				DrawString(PosX, CanvasMax.Y - 87, *Line);
+				for (int32 PosX = StartX, Number = 0; PosX <= EndX; PosX += NumOffset, ++Number)
+				{
+					FString Line;
+					Line = FString::Printf(TEXT("%d"), Number);
+					DrawString(PosX, CanvasMax.Y - 87, *Line);
+				}
 			}
 		}
 		else
@@ -191,7 +188,7 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 
 			DrawString(CanvasMin.X + 62, CanvasMax.Y - 87, TEXT("0"));
 
-			if (View.Family->GetDebugViewShaderMode() == DVSM_LWCComplexity)
+			if (DebugViewShaderMode == DVSM_LWCComplexity)
 			{
 #if WITH_DEBUG_VIEW_MODES
 				extern float GMaxLWCComplexity;
@@ -208,4 +205,24 @@ FScreenPassTexture AddVisualizeComplexityPass(FRDGBuilder& GraphBuilder, const F
 	});
 
 	return MoveTemp(Output);
+}
+void SetupDebugViewModeComplexityInputs(FColorizeComplexityInputs& Inputs, EDebugViewShaderMode DebugViewShaderMode, FRDGTextureRef QuadOverdrawTexture)
+{
+	Inputs.DebugViewShaderMode = DebugViewShaderMode;
+	Inputs.QuadOverdrawTexture = QuadOverdrawTexture;
+	Inputs.bDrawLegend = true;
+
+	if (DebugViewShaderMode == DVSM_QuadComplexity)
+	{
+		// The quad overdraw is drawn in steps of NormalizedQuadComplexityValue, one per color.
+		Inputs.Colors = GEngine->QuadComplexityColors;
+		Inputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Stair;
+		Inputs.ComplexityScale = 1.0f / (float)(GEngine->QuadComplexityColors.Num() - 1) / NormalizedQuadComplexityValue;
+	}
+	else
+	{
+		Inputs.Colors = GEngine->ShaderComplexityColors;
+		Inputs.ColorSamplingMethod = FColorizeComplexityInputs::EColorSamplingMethod::Ramp;
+		Inputs.ComplexityScale = 1.0f;
+	}
 }

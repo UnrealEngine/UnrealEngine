@@ -20,9 +20,8 @@
 #include "VirtualShadowMaps/VirtualShadowMapVisualize.ush"   // pulls in GetShadowCasterDrawParameters
 #endif
 
-Texture2D<uint>     DebugAuxTexture;
-Texture2D<float4>   SceneColorTexture;
-SamplerState        SceneColorSampler;
+Texture2D<uint>     InstanceIdTexture;
+Texture2D<float4>   ShadingTexture;
 
 #if USE_NANITE_VISBUFFER
 Texture2D<UlongType> VisBuffer64;
@@ -55,11 +54,10 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 #endif
 
 	const int2 PixelPos = int2(SvPosition.xy);
-	const float4 SceneColor = SceneColorTexture.SampleLevel(SceneColorSampler, UVAndScreenPos.xy, 0);
 
-	uint InstanceId = DebugAuxTexture.Load(int3(PixelPos, 0));
+	uint InstanceId = InstanceIdTexture.Load(int3(PixelPos, 0));
 	bool bClassified = (InstanceId != 0xFFFFFFFFu);
-	float Shading = SceneColor.r;
+	float Shading = ShadingTexture.Load(int3(PixelPos, 0)).r;
 
 #if USE_NANITE_VISBUFFER
 	if (!bClassified)
@@ -82,7 +80,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 
 	if (!bClassified)
 	{
-		OutColor = SceneColor;
+		OutColor = 0;
 		return;
 	}
 
@@ -91,7 +89,7 @@ void MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition :
 #if (SHADOW_CASTERS_MODE == SHADOW_CASTERS_MODE_CACHED) && USE_VSM_RICH_CLASSIFIER
 	if (!InstanceData.ValidInstance)
 	{
-		OutColor = SceneColor;
+		OutColor = 0;
 		return;
 	}
 

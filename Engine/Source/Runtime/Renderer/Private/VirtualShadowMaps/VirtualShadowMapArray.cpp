@@ -57,7 +57,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RenderingThread.h"
-#include "RenderingVisualizationUtils.h"
+#include "Visualization/Legend.h"
 #include "RenderUtils.h"
 #include "RHI.h"
 #include "RHIBreadcrumbs.h"

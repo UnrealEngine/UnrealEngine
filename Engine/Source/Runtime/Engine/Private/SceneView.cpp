@@ -3068,7 +3068,6 @@ FSceneViewFamily::ConstructionValues::ConstructionValues(
 ,	RenderTargetDepth(nullptr)
 ,	Scene(InScene)
 ,	EngineShowFlags(InEngineShowFlags)
-,	ViewModeParam(-1)
 ,	bAdditionalViewFamily(false)
 ,	bRealtimeUpdate(false)
 ,	bDeferClear(false)
@@ -3111,8 +3110,7 @@ FSceneViewFamily::FSceneViewFamily(const ConstructionValues& CVS)
 	SecondaryViewFraction(1.0f),
 	SecondaryScreenPercentageMethod(ESecondaryScreenPercentageMethod::LowerPixelDensitySimulation),
 #if WITH_DEBUG_VIEW_MODES
-	ViewModeParam(CVS.ViewModeParam),
-	ViewModeParamName(CVS.ViewModeParamName),
+	ViewModeParameters(CVS.ViewModeParameters),
 #endif
 	SceneRenderer(nullptr),
 	ScreenPercentageInterface(nullptr),

@@ -5,7 +5,7 @@
 #include "UnrealEngine.h"
 #include "RHIStaticStates.h"
 #include "SceneRendering.h"
-#include "RenderingVisualizationUtils.h"
+#include "Visualization/Legend.h"
 
 class FVisualizeNanitePS : public FGlobalShader
 {

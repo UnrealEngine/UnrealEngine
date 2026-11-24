@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PostProcess/PostProcessLODColorationLegend.h"
+#include "Visualization/LODColorationLegend.h"
 #include "UnrealEngine.h"
 #include "DebugViewModeRendering.h"
 #include "SceneRendering.h"
@@ -26,30 +26,51 @@ static void DrawLODBox(FCanvas& Canvas, int32 PosX, int32 PosY, int32 SizeX, int
 }
 } //! namespace
 
-FScreenPassTexture AddLODColorationLegendPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FLODColorationLegendInputs& Inputs)
+void AddLODColorationLegendPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FScreenPassRenderTarget& Output, EDebugViewLODSource LODSource)
 {
-	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-
-	if (Output.IsValid())
+	TArrayView<const FLinearColor> Colors;
+	if (const TArray<FLinearColor>* LODColors = GetDebugViewLODColors(LODSource))
 	{
-		AddDrawTexturePass(GraphBuilder, View, Inputs.SceneColor, Output);
-	}
-	else
-	{
-		Output = FScreenPassRenderTarget(Inputs.SceneColor, ERenderTargetLoadAction::ELoad);
+		Colors = *LODColors;
 	}
 
-	const TArrayView<const FLinearColor> Colors = Inputs.Colors;
-	const FString Title = Inputs.Title;
-	const FString LeftLabel = Inputs.LeftLabel;
-	const FString RightLabel = Inputs.RightLabel;
-
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LODColorationLegend"), View, Output, [Colors, Title, LeftLabel, RightLabel](FCanvas& Canvas)
+	FString Title;
+	FString LeftLabel;
+	FString RightLabel;
+	switch (LODSource)
 	{
-		const FIntRect& OutputViewRect = Canvas.GetViewRect();
-		// adjust canvas scale for DPI
+	case EDebugViewLODSource::StreamingTextureDeficit:
+		Title = TEXT("Streaming Texture Deficit (Wanted - Resident)");
+		LeftLabel = TEXT("Fully Streamed");
+		RightLabel = TEXT("Starved");
+		break;
+	case EDebugViewLODSource::StreamingTextureResidency:
+		Title = TEXT("Streaming Texture Residency (Max - Resident)");
+		LeftLabel = TEXT("All Mips Loaded");
+		RightLabel = TEXT("Most Mips Missing");
+		break;
+	case EDebugViewLODSource::StreamingMeshLODDeficit:
+		Title = TEXT("Streaming Mesh LOD Deficit (Wanted - Resident)");
+		LeftLabel = TEXT("Fully Streamed");
+		RightLabel = TEXT("Starved");
+		break;
+	case EDebugViewLODSource::StreamingMeshLODResidency:
+		Title = TEXT("Streaming Mesh LOD Residency (Max - Resident)");
+		LeftLabel = TEXT("All LODs Loaded");
+		RightLabel = TEXT("Most LODs Missing");
+		break;
+	default:
+		break;
+	}
+
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("LODColorationLegend"), View, FScreenPassRenderTarget(Output, ERenderTargetLoadAction::ELoad),
+		[Colors, Title = MoveTemp(Title), LeftLabel = MoveTemp(LeftLabel), RightLabel = MoveTemp(RightLabel)](FCanvas& Canvas)
+	{
+		// The canvas viewport is the output view rect, so the legend is placed relative to it, in DPI-scaled units.
+		const FIntRect& CanvasViewRect = Canvas.GetViewRect();
 		const float DPIScale = Canvas.GetDPIScale();
-		Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale)* Canvas.CalcBaseTransform2D(OutputViewRect.Width(), OutputViewRect.Height())));
+		Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(CanvasViewRect.Width(), CanvasViewRect.Height())));
+		const FIntRect OutputViewRect(FIntPoint::ZeroValue, FIntPoint(FMath::FloorToInt32(CanvasViewRect.Width() / DPIScale), FMath::FloorToInt32(CanvasViewRect.Height() / DPIScale)));
 
 		const int32 NumColors = Colors.Num();
 		const UFont* StatsFont = GetStatsFont();
@@ -112,6 +133,4 @@ FScreenPassTexture AddLODColorationLegendPass(FRDGBuilder& GraphBuilder, const F
 				FLinearColor::White);
 		}
 	});
-
-	return MoveTemp(Output);
 }

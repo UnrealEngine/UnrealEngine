@@ -81,6 +81,7 @@
 #include "PlanarReflectionSceneProxy.h"
 #include "PostProcess/AlphaInvert.h"
 #include "Visualization/CSMOverlayVisualization.h"
+#include "Visualization/DebugViewModeVisualization.h"
 #include "PostProcess/PostProcessAmbientOcclusionMobile.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
 #include "PostProcess/PostProcessCompositeDebugPrimitives.h"
@@ -845,8 +846,8 @@ void FMobileSceneRenderer::InitViews(
 		bKeepDepthContent = true;
 	}
 
-	// Depth is needed for the mobile DebugView render pass which runs separately from the base pass.
-	if (ViewFamily.UseDebugViewPS())
+	// Depth is needed for the DebugView mesh pass, which runs after the main pass and tests against its depth.
+	if (HasDebugViewPass(ViewFamily))
 	{
 		bKeepDepthContent = true;
 	}
@@ -858,8 +859,9 @@ void FMobileSceneRenderer::InitViews(
 	}
 	// Update the bKeepDepthContent based on the mobile renderer status.
 	SceneTexturesConfig.bKeepDepthContent = bKeepDepthContent;
-	// If we render in a single pass MSAA targets can be memoryless
-    SceneTexturesConfig.bMemorylessMSAA = !(bRequiresMultiPass || bShouldCompositeEditorPrimitives || bRequireSeparateViewPass);
+	// If we render in a single pass MSAA targets can be memoryless. The DebugView mesh pass copies the resolved depth after the main pass,
+	// and memoryless depth isn't resolved without depth-stencil resolve support.
+    SceneTexturesConfig.bMemorylessMSAA = !(bRequiresMultiPass || bShouldCompositeEditorPrimitives || bRequireSeparateViewPass || HasDebugViewPass(ViewFamily));
     SceneTexturesConfig.NumSamples = NumMSAASamples;
 	SceneTexturesConfig.ExtraSceneColorCreateFlags |= (bTonemapSubpassInline ? TexCreate_InputAttachmentRead : TexCreate_None);
     SceneTexturesConfig.BuildSceneColorAndDepthFlags();
@@ -1491,8 +1493,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 
 	if (bRendererOutputFinalSceneColor)
 	{
-		ClearDebugAux(GraphBuilder, ViewFamily, SceneTextures.DebugAux);
-
 		if (bUseVirtualTexturing)
 		{
 			FVirtualTextureSystem::Get().EndUpdate(GraphBuilder, MoveTemp(VirtualTextureUpdater), FeatureLevel);
@@ -1984,6 +1984,9 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		}
 
 		CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, ViewFamilyTexture, ViewFamilyDepthTexture, ViewFamily, Views);
+
+		// After the main pass: without a full depth prepass, scene depth is only complete once the base pass has written it.
+		UE::Renderer::DebugViewModes::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures, {}, /*bHasRayTracedOverlay=*/false);
 
 		UE::Renderer::CSMOverlay::RespondToEndpointRequests(GraphBuilder, *this, SceneTextures);
 
@@ -3442,7 +3445,8 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 	const FMobileDebugViewPassInputs& Inputs)
 {
 #if WITH_DEBUG_VIEW_MODES
-	if (!ViewFamily.UseDebugViewPS())
+	// The view mode compositor draws the debug view mode drawn offscreen.
+	if (!ViewFamily.UseDebugViewPS() || UE::Renderer::DebugViewModes::IsBasePassReplacedByViewMode(ViewFamily))
 	{
 		return;
 	}
@@ -3462,28 +3466,13 @@ void FMobileSceneRenderer::RenderMobileDebugViewMode(
 
 	FMobileDebugViewPassParameters* PassParameters = GraphBuilder.AllocParameters<FMobileDebugViewPassParameters>();
 	PassParameters->View = Inputs.View;
-	PassParameters->DebugViewMode = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, SceneTextures.DebugAux);
+	PassParameters->DebugViewMode = CreateDebugViewModePassUniformBuffer(GraphBuilder, View, /*QuadOverdrawTexture=*/nullptr);
 	// Shader-complexity output is additive over black; folding the clear into the load action avoids
 	// an extra render-pass scope on tile GPUs.
 	PassParameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, SceneColorResolveTexture, ERenderTargetLoadAction::EClear);
+	if (FRDGTextureRef DummyDebugAux = CreateDummyDebugAuxTarget(GraphBuilder, View.GetShaderPlatform(), SceneColorTexture->Desc))
 	{
-		const EDebugViewShaderMode DebugViewMode = ViewFamily.GetDebugViewShaderMode();
-		const bool bWriteToSharedDebugAux =	DebugViewMode == DVSM_FarShadowCasters && SceneTextures.DebugAux != nullptr;
-
-		if (bWriteToSharedDebugAux)
-		{
-			// Normally the mobile renderer doesn't contain the same DebugAuxTexture path as the deferred shading renderer
-			PassParameters->RenderTargets[1] = FRenderTargetBinding(SceneTextures.DebugAux, ERenderTargetLoadAction::ELoad);
-		}
-		else
-		{
-			FRDGTextureDesc DummyDesc = SceneColorTexture->Desc;
-			DummyDesc.Format = PF_R8_UINT;
-			DummyDesc.Flags = TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV;
-			DummyDesc.ClearValue = FClearValueBinding::Black;
-			FRDGTextureRef DummyDebugAux = GraphBuilder.CreateTexture(DummyDesc, TEXT("DummyDebugAux"));
-			PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
-		}
+		PassParameters->RenderTargets[1] = FRenderTargetBinding(DummyDebugAux, ERenderTargetLoadAction::ENoAction);
 	}
 
 	PassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(
