@@ -189,6 +189,11 @@ void UCineAssembly::InitializeFromSchemaInternal(UCineAssemblySchema* InSchema, 
 		ConvertSubAssemblyTracksInternal(SchemaAncestors);
 		SchemaAncestors.Remove(InSchema);
 	}
+	else if (!MovieScene)
+	{
+		// With no schema there is no template sequence to copy, so start from a blank MovieScene
+		Initialize();
+	}
 }
 
 void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template, bool bDuplicateMovieScene)
