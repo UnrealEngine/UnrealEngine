@@ -233,7 +233,7 @@ void FAnimBlueprintDslCommentsSpec::Define()
 		TestTrue(TEXT("the layer declares its parameter"), Before.Contains(TEXT("(params (Alpha :type")));
 
 		const FString Doc =
-			TEXT("(animgraph `MyLayer`\n\t(params (Alpha :type \"Float (double-precision)\"))\n\t(bind In (`LinkedInputPose`))\n\t(bind A (`IdentityPose`))\n\t(bind Blend (`TwoWayBlend` :`A` In :`B` A :`Alpha` (* Alpha 2.0)))\n\t(bind Direct (`TwoWayBlend` :`A` Blend :`B` A :`Alpha` Alpha))\n\t(bind Root_0 (`Root` :`Result` Direct)))\n");
+			TEXT("(animgraph `MyLayer`\n\t(params (Alpha :type \"Float (double-precision)\"))\n\t(bind In (`LinkedInputPose`))\n\t(bind A (`IdentityPose`))\n\t(bind C (`IdentityPose`))\n\t(bind Blend (`TwoWayBlend` :`A` In :`B` C :`Alpha` (* Alpha 2.0)))\n\t(bind Direct (`TwoWayBlend` :`A` Blend :`B` A :`Alpha` Alpha))\n\t(bind Root_0 (`Root` :`Result` Direct)))\n");
 		TValueOrError<FGraphDslResult, FGraphDslError> Write = FGraphDslService::Get().Write(Domain(), Fixture->Path, Doc, FString());
 		if (!TestFalse(*FString::Printf(TEXT("the write succeeds (%s)"), *ErrorText(Write)), Write.HasError()))
 		{
@@ -481,7 +481,7 @@ void FAnimBlueprintDslCommentsSpec::Define()
 
 	It("reads back and writes again a cached pose that was written without a name", [this]()
 	{
-		const FString Doc = TEXT("(animgraph `AnimGraph`\n\t(bind A (`IdentityPose`))\n\t(bind Saved (`SaveCachedPose` :`Pose` A))\n\t(bind Root_0 (`Root` :`Result` A)))\n");
+		const FString Doc = TEXT("(animgraph `AnimGraph`\n\t(bind A (`IdentityPose`))\n\t(bind Saved (`SaveCachedPose` :`Pose` A))\n\t(bind B (`IdentityPose`))\n\t(bind Root_0 (`Root` :`Result` B)))\n");
 		TValueOrError<FGraphDslResult, FGraphDslError> First = FGraphDslService::Get().Write(Domain(), Fixture->Path, Doc, FString());
 		if (!TestFalse(*FString::Printf(TEXT("the write succeeds (%s)"), *ErrorText(First)), First.HasError()))
 		{
