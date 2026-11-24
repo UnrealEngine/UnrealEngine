@@ -12,6 +12,8 @@ class SChaosVDMainTab;
 class IStructureDetailsView;
 class FSubobjectEditorTreeNode;
 class AActor;
+class FPropertyPath;
+struct FPointerEvent;
 class SBox;
 class SSplitter;
 class IDetailsView;
@@ -29,6 +31,8 @@ public:
 		}
 	SLATE_END_ARGS()
 
+	virtual ~SChaosVDDetailsView() override;
+
 	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTab);
 
@@ -41,6 +45,15 @@ public:
 
 	CHAOSVD_API void SetSelectedStruct(const TSharedPtr<FStructOnScope>& NewStruct);
 
+	/** The details view showing the current selection: the struct view when a struct is selected, the object view otherwise. */
+	IDetailsView* GetActiveDetailsView() const;
+
+	/** Highlights a row of the active details view and scrolls it into view. The highlight stays until the next mouse
+	 * click anywhere in the editor, or until ClearPropertyHighlight. */
+	void HighlightPropertyUntilClick(const FPropertyPath& PropertyPath, bool bExpand);
+
+	void ClearPropertyHighlight();
+
 protected:
 
 	TSharedPtr<IDetailsView> CreateObjectDetailsView();
@@ -48,6 +61,11 @@ protected:
 
 	EVisibility GetStructDetailsVisibility() const;
 	EVisibility GetObjectDetailsVisibility() const;
+
+	void HandleMouseButtonDown(const FPointerEvent& MouseEvent);
+
+	/** Set while a highlight waits for the click that dismisses it. */
+	FDelegateHandle HighlightDismissHandle;
 
 	TWeakObjectPtr<UObject> CurrentObjectInView;
 

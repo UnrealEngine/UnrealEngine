@@ -2,8 +2,18 @@
 
 #include "Widgets/SChaosVDDetailsView.h"
 
+#include "Framework/Application/SlateApplication.h"
 #include "PropertyEditorModule.h"
+#include "PropertyPath.h"
 #include "Widgets/SChaosVDMainTab.h"
+
+SChaosVDDetailsView::~SChaosVDDetailsView()
+{
+	if (HighlightDismissHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationMousePreInputButtonDownListener().Remove(HighlightDismissHandle);
+	}
+}
 
 void SChaosVDDetailsView::Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTab)
 {
@@ -92,6 +102,57 @@ EVisibility SChaosVDDetailsView::GetStructDetailsVisibility() const
 EVisibility SChaosVDDetailsView::GetObjectDetailsVisibility() const
 {
 	return CurrentObjectInView.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+IDetailsView* SChaosVDDetailsView::GetActiveDetailsView() const
+{
+	if (CurrentStructInView.IsValid())
+	{
+		return StructDetailsView.IsValid() ? StructDetailsView->GetDetailsView() : nullptr;
+	}
+	return DetailsView.Get();
+}
+
+void SChaosVDDetailsView::HighlightPropertyUntilClick(const FPropertyPath& PropertyPath, bool bExpand)
+{
+	IDetailsView* ActiveView = GetActiveDetailsView();
+	if (!ActiveView)
+	{
+		return;
+	}
+
+	ActiveView->HighlightProperty(PropertyPath);
+	ActiveView->ScrollPropertyIntoView(PropertyPath, bExpand);
+
+	if (!HighlightDismissHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		HighlightDismissHandle = FSlateApplication::Get().OnApplicationMousePreInputButtonDownListener().AddSP(this, &SChaosVDDetailsView::HandleMouseButtonDown);
+	}
+}
+
+void SChaosVDDetailsView::ClearPropertyHighlight()
+{
+	// Either view can hold the highlight when the selection changed type after it was set.
+	const FPropertyPath NoProperty;
+	if (DetailsView.IsValid())
+	{
+		DetailsView->HighlightProperty(NoProperty);
+	}
+	if (StructDetailsView.IsValid() && StructDetailsView->GetDetailsView())
+	{
+		StructDetailsView->GetDetailsView()->HighlightProperty(NoProperty);
+	}
+
+	if (HighlightDismissHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationMousePreInputButtonDownListener().Remove(HighlightDismissHandle);
+	}
+	HighlightDismissHandle.Reset();
+}
+
+void SChaosVDDetailsView::HandleMouseButtonDown(const FPointerEvent& MouseEvent)
+{
+	ClearPropertyHighlight();
 }
 
 void SChaosVDDetailsView::SetSelectedObject(UObject* NewObject)

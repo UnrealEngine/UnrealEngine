@@ -24,7 +24,7 @@ class UChaosVDSettingsObjectsOuter : public UObject
 /** Base class to be used by any CVD settings.
  * Contains the base logic to make these settings work with CVD's options save system
  */
-UCLASS(config = ChaosVD, MinimalAPI)
+UCLASS(config = ChaosVD, MinimalAPI, meta=(PythonType))
 class UChaosVDSettingsObjectBase : public UObject
 {
 public:
@@ -64,7 +64,7 @@ private:
  * And makes sure that the viewport gets re-draw when a setting changes
  * 
  */
-UCLASS(config = ChaosVD, MinimalAPI)
+UCLASS(config = ChaosVD, MinimalAPI, meta=(PythonType))
 class UChaosVDVisualizationSettingsObjectBase : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()

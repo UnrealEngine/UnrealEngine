@@ -13,7 +13,7 @@ namespace Chaos::VD::PerformanceMetrics::SettingsBounds
 	constexpr uint32 MaxCellSize = 12800;
 }
 
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosVDHeatmapColorSettings
 {
 	GENERATED_BODY()
@@ -59,7 +59,7 @@ struct FChaosVDHeatmapColorSettings
 	float MidpointRatio = 0.5f;
 };
 
-UCLASS(config = ChaosVD)
+UCLASS(config = ChaosVD, meta=(PythonType))
 class UChaosVDMetricsViewSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()

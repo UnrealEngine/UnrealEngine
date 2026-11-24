@@ -9,7 +9,7 @@
 /**
  * Settings object for Solver Tracks configuration
  */
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDSolverTrackSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()

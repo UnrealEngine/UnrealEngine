@@ -51,7 +51,7 @@ ENUM_CLASS_FLAGS(EChaosVDParticleDataVisualizationFlags);
 
 
 /** Structure holding the settings using to debug draw Particles shape based on their shape type on the Chaos Visual Debugger */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosDebugDrawColorsByShapeType
 {
 	GENERATED_BODY()
@@ -80,7 +80,7 @@ struct FChaosDebugDrawColorsByShapeType
 };
 
 /** Structure holding the settings using to debug draw Particles shape based on whether they are client or server objects (in PIE) Chaos Visual Debugger */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosDebugDrawColorsByClientServer
 {
 	GENERATED_BODY()
@@ -105,8 +105,8 @@ struct FChaosDebugDrawColorsByClientServer
 	FColor GetColorAtIntensity(const FColor& InColor, float Intensity) const;
 };
 
-UENUM()
-enum class EChaosVDParticleDebugColorMode
+UENUM(meta=(PythonType))
+enum class EChaosVDParticleDebugColorMode : uint8
 {
 	/** Draw particles with the default gray color */
 	None,
@@ -119,7 +119,7 @@ enum class EChaosVDParticleDebugColorMode
 };
 
 /** Structure holding the settings using to debug draw Particles shape based on their state on the Chaos Visual Debugger */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosDebugDrawColorsByState
 {
 	GENERATED_BODY()
@@ -143,7 +143,7 @@ struct FChaosDebugDrawColorsByState
 	FColor GetColorFromState(EChaosVDObjectStateType State) const;
 };
 
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosParticleDataDebugDrawColors
 {
 	GENERATED_BODY()
@@ -220,7 +220,7 @@ namespace Chaos::VisualDebugger::ParticleDataUnitsStrings
 	}
 }
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDParticleVisualizationColorSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()
@@ -239,7 +239,7 @@ public:
 	FChaosDebugDrawColorsByClientServer ColorsByClientServer;
 };
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDParticleVisualizationDebugDrawSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()
@@ -305,7 +305,7 @@ private:
 	uint32 ParticleDataVisualizationFlags = static_cast<uint32>(EChaosVDParticleDataVisualizationFlags::Velocity | EChaosVDParticleDataVisualizationFlags::AngularVelocity);
 };
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDParticleVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

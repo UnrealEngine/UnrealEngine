@@ -17,14 +17,14 @@ enum class ChaosVDCollisionComplexityFilteringOptions : uint8
 	All,
 };
 
-UENUM()
+UENUM(meta=(PythonType))
 enum class ChaosVDParticleMetricsType : uint8
 {
 	PrimitiveDensity,
 	MemoryUsage,
 };
 
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosVDMetricsSettings
 {
 	GENERATED_BODY()

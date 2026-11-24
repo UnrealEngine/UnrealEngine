@@ -14,7 +14,7 @@ enum class EMoverCVDSimDataVisualizationFlags : uint32
 };
 ENUM_CLASS_FLAGS(EMoverCVDSimDataVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UMoverCVDSimDataSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

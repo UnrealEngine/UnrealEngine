@@ -6,7 +6,7 @@
 #include "ChaosVDMiscSettings.generated.h"
 
 /** Structure with the details about a recently open CVD file */
-USTRUCT()
+USTRUCT(meta=(PythonType))
 struct FChaosVDRecentFile
 {
 	GENERATED_BODY()
@@ -54,7 +54,7 @@ struct FChaosVDRecentFile
 /**
  * General non-core CVD settings
  */
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDMiscSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()

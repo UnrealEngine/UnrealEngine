@@ -3,8 +3,11 @@
 #include "Widgets/SChaosVDConstraintDataInspector.h"
 
 #include "ChaosVDScene.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IDetailsView.h"
 #include "IStructureDetailsView.h"
 #include "PropertyEditorModule.h"
+#include "PropertyPath.h"
 #include "Widgets/SChaosVDMainTab.h"
 #include "Actors/ChaosVDSolverInfoActor.h"
 #include "Components/ChaosVDSolverCharacterGroundConstraintDataComponent.h"
@@ -223,6 +226,60 @@ FText SChaosVDConstraintDataInspector::GetParticleName(const EChaosVDParticlePai
 	return FText::GetEmpty();
 }
 
+FText SChaosVDConstraintDataInspector::GetParticleButtonText(EChaosVDParticlePairIndex ParticleSlot) const
+{
+	const FText Label = ParticleSlot == EChaosVDParticlePairIndex::Index_0
+		? LOCTEXT("SelectParticle0", "Select Particle 0")
+		: LOCTEXT("SelectParticle1", "Select Particle 1");
+	const FText Name = GetParticleName(ParticleSlot);
+	return Name.IsEmpty() ? Label : FText::Format(LOCTEXT("SelectParticleWithName", "{0}: {1}"), Label, Name);
+}
+
+TArray<IDetailsView*> SChaosVDConstraintDataInspector::GetDetailsViews() const
+{
+	TArray<IDetailsView*> Views;
+	for (const TSharedPtr<IStructureDetailsView>& StructView : { MainDataDetailsView, ConstraintSecondaryDataDetailsView })
+	{
+		if (IDetailsView* View = StructView.IsValid() ? StructView->GetDetailsView() : nullptr)
+		{
+			Views.Add(View);
+		}
+	}
+	return Views;
+}
+
+void SChaosVDConstraintDataInspector::HighlightPropertyUntilClick(IDetailsView& DetailsView, const FPropertyPath& PropertyPath, bool bExpand)
+{
+	ClearPropertyHighlight();
+	DetailsView.HighlightProperty(PropertyPath);
+	DetailsView.ScrollPropertyIntoView(PropertyPath, bExpand);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		HighlightDismissHandle = FSlateApplication::Get().OnApplicationMousePreInputButtonDownListener().AddSP(this, &SChaosVDConstraintDataInspector::HandleMouseButtonDown);
+	}
+}
+
+void SChaosVDConstraintDataInspector::ClearPropertyHighlight()
+{
+	const FPropertyPath NoProperty;
+	for (IDetailsView* View : GetDetailsViews())
+	{
+		View->HighlightProperty(NoProperty);
+	}
+
+	if (HighlightDismissHandle.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnApplicationMousePreInputButtonDownListener().Remove(HighlightDismissHandle);
+	}
+	HighlightDismissHandle.Reset();
+}
+
+void SChaosVDConstraintDataInspector::HandleMouseButtonDown(const FPointerEvent& MouseEvent)
+{
+	ClearPropertyHighlight();
+}
+
 TSharedRef<SWidget> SChaosVDConstraintDataInspector::GenerateParticleSelectorButtons()
 {
 	return SNew(SUniformGridPanel)
@@ -235,7 +292,7 @@ TSharedRef<SWidget> SChaosVDConstraintDataInspector::GenerateParticleSelectorBut
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("SelectParticle0", "Select Particle 0"))
+				.Text_Raw(this, &SChaosVDConstraintDataInspector::GetParticleButtonText, EChaosVDParticlePairIndex::Index_0)
 				.ToolTipText_Raw(this, &SChaosVDConstraintDataInspector::GetParticleName, EChaosVDParticlePairIndex::Index_0)
 				.OnClicked(this, &SChaosVDConstraintDataInspector::SelectParticleForCurrentSelectedData, EChaosVDParticlePairIndex::Index_0)
 			]
@@ -244,7 +301,7 @@ TSharedRef<SWidget> SChaosVDConstraintDataInspector::GenerateParticleSelectorBut
 				SNew(SButton)
 				.HAlign(HAlign_Center)
 				.ContentPadding(FAppStyle::GetMargin("StandardDialog.ContentPadding"))
-				.Text(LOCTEXT("SelectParticle1", "Select Particle 1"))
+				.Text_Raw(this, &SChaosVDConstraintDataInspector::GetParticleButtonText, EChaosVDParticlePairIndex::Index_1)
 				.ToolTipText_Raw(this, &SChaosVDConstraintDataInspector::GetParticleName, EChaosVDParticlePairIndex::Index_1)
 				.OnClicked(this, &SChaosVDConstraintDataInspector::SelectParticleForCurrentSelectedData, EChaosVDParticlePairIndex::Index_1)
 			];

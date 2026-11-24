@@ -23,7 +23,7 @@ enum class EChaosVDSceneQueryVisualizationFlags: uint32
 ENUM_CLASS_FLAGS(EChaosVDSceneQueryVisualizationFlags);
 
 /** Available scene query Visualization Modes */
-UENUM()
+UENUM(meta=(PythonType))
 enum class EChaosVDSQFrameVisualizationMode : uint8
 {
 	/** All the recorded scene queries for the current frame, that passes the visualization flag filter
@@ -33,7 +33,7 @@ enum class EChaosVDSQFrameVisualizationMode : uint8
 	PerSolverRecordingOrder
 };
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDSceneQueriesVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

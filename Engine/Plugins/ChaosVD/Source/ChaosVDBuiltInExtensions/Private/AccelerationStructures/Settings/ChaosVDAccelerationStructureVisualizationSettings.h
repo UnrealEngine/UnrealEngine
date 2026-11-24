@@ -36,7 +36,7 @@ ENUM_CLASS_FLAGS(EChaosVDAccelerationStructureDataVisualizationFlags);
 /**
  * Settings object that stores the values that control how acceleration structures are debug drawn
  */
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDAccelerationStructureVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()
@@ -55,6 +55,6 @@ public:
 	
 	virtual bool CanVisualizationFlagBeChangedByUI(uint32 Flag) override;
 private:
-	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDAccelerationStructureDataVisualizationFlags"))
+	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVDBuiltInExtensions.EChaosVDAccelerationStructureDataVisualizationFlags"))
 	uint32 AccelerationStructureDataVisualizationFlags = static_cast<uint32>(EChaosVDAccelerationStructureDataVisualizationFlags::DrawNodesBounds | EChaosVDAccelerationStructureDataVisualizationFlags::DrawBranches);
 };

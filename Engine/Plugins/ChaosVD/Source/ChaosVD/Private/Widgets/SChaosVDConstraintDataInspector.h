@@ -9,7 +9,10 @@ class SChaosVDMainTab;
 struct FChaosVDSolverDataSelectionHandle;
 struct FChaosVDJointConstraintSelectionHandle;
 class FChaosVDScene;
+class IDetailsView;
 class IStructureDetailsView;
+class FPropertyPath;
+struct FPointerEvent;
 class SChaosVDNameListPicker;
 
 struct FChaosVDConstraintDataWrapperBase;
@@ -45,6 +48,16 @@ public:
 	/** Sets a new query data to be inspected */
 	virtual void SetConstraintDataToInspect(const TSharedPtr<FChaosVDSolverDataSelectionHandle>& InDataSelectionHandle);
 
+	/** The details views that show the inspected constraint, main data first. Empty when nothing is inspected. */
+	TArray<IDetailsView*> GetDetailsViews() const;
+
+	/** Highlights a property row of one of the details views and scrolls it into view, until the next mouse click
+	 * anywhere in the editor or ClearPropertyHighlight. */
+	void HighlightPropertyUntilClick(IDetailsView& DetailsView, const FPropertyPath& PropertyPath, bool bExpand);
+
+	/** Removes the highlight set by HighlightPropertyUntilClick. */
+	void ClearPropertyHighlight();
+
 protected:
 
 	virtual void SetupWidgets();
@@ -53,6 +66,11 @@ protected:
 	virtual TSharedRef<SWidget> GenerateHeaderWidget(FMargin Margin);
 
 	virtual FText GetParticleName(EChaosVDParticlePairIndex ParticleSlot) const;
+
+	/** Label of a particle selector button, with the particle name when the constraint has one. */
+	FText GetParticleButtonText(EChaosVDParticlePairIndex ParticleSlot) const;
+
+	void HandleMouseButtonDown(const FPointerEvent& MouseEvent);
 	virtual FText GetParticleName(const EChaosVDParticlePairIndex ParticleSlot, const TSharedPtr<FChaosVDSolverDataSelectionHandle>& InSelectionHandle) const;
 
 	TSharedPtr<IStructureDetailsView> CreateDataDetailsView() const;
@@ -92,6 +110,8 @@ protected:
 	TSharedPtr<FReadOnlyCopyStructOnScope> DataBeingInspectedCopy;
 
 	bool bIsUpToDate = true;
+
+	FDelegateHandle HighlightDismissHandle;
 
 	TWeakPtr<SChaosVDMainTab> MainTabWeakPtr;
 };

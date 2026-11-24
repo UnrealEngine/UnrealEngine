@@ -29,7 +29,7 @@ enum class EChaosVDJointsDataVisualizationFlags : uint32
 };
 ENUM_CLASS_FLAGS(EChaosVDJointsDataVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDJointConstraintsVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

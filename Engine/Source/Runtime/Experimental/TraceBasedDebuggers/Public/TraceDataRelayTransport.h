@@ -20,7 +20,7 @@ enum class ERecordingMode : uint8
 };
 
 /** Available transport modes for the Trace Data produced by the trace-based debuggers */
-UENUM()
+UENUM(meta=(PythonType))
 enum class ETraceTransportMode : uint8
 {
 	Invalid UMETA(Hidden),

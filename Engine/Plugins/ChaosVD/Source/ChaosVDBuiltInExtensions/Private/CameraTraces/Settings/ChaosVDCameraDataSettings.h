@@ -14,7 +14,7 @@ enum class EChaosVDCameraDataVisualizationFlags : uint32
 };
 ENUM_CLASS_FLAGS(EChaosVDCameraDataVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDCameraDataSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

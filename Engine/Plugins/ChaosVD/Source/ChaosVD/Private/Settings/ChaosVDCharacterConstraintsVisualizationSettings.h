@@ -33,7 +33,7 @@ enum class EChaosVDCharacterGroundConstraintDataVisualizationFlags : uint32
 };
 ENUM_CLASS_FLAGS(EChaosVDCharacterGroundConstraintDataVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDCharacterConstraintsVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

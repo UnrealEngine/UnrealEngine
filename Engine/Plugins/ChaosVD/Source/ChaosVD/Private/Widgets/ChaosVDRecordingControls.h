@@ -27,6 +27,13 @@ public:
 
 	FChaosVDRecordingControls(const TSharedRef<SChaosVDMainTab>& InMainTab, const TSharedRef<UE::TraceBasedDebuggers::FRemoteSessionsManager>& InRemoteSessionManager);
 
+	/** Data channels of the session these controls target (the Data Channels menu), with their enabled state. */
+	TMap<FString, bool> GetDataChannelStates() const;
+
+	/** Asks the target session to enable or disable a data channel, as the Data Channels menu does.
+	 * @return false when the channel is unknown or cannot change state. The new state arrives asynchronously. */
+	bool RequestDataChannelEnabled(const FString& ChannelName, bool bEnabled);
+
 protected:
 	//~ Begin FRecordingControls interface
 	virtual void AddToMenuInternal(FToolMenuSection& InSection) override;

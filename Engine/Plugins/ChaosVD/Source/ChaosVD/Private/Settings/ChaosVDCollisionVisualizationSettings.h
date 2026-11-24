@@ -22,7 +22,7 @@ enum class EChaosVDCollisionVisualizationFlags: uint32
 };
 ENUM_CLASS_FLAGS(EChaosVDCollisionVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDCollisionDataVisualizationSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()

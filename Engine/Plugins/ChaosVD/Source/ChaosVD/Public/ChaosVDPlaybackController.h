@@ -92,7 +92,7 @@ enum class EChaosVDUnloadRecordingFlags : uint8
 ENUM_CLASS_FLAGS(EChaosVDUnloadRecordingFlags)
 
 /** Available sync modes that determine how tracks will sync between each other during playback */
-UENUM()
+UENUM(meta=(PythonType))
 enum class EChaosVDSyncTimelinesMode : uint8
 {
 	None UMETA(Hidden),
@@ -258,7 +258,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param TrackID ID of the track to find
 	 * @return Ptr to the found track info data - Null if nothing was found
 	 */
-	TSharedPtr<const FChaosVDTrackInfo> GetTrackInfo(EChaosVDTrackType TrackType, int32 TrackID);
+	CHAOSVD_API TSharedPtr<const FChaosVDTrackInfo> GetTrackInfo(EChaosVDTrackType TrackType, int32 TrackID);
 
 	/**
 	 * Gets the track info of the specified type with the specified ID

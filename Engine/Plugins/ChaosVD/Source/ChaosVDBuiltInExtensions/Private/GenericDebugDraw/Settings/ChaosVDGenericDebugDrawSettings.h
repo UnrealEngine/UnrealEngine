@@ -18,7 +18,7 @@ enum class EChaosVDGenericDebugDrawVisualizationFlags : uint32
 };
 ENUM_CLASS_FLAGS(EChaosVDGenericDebugDrawVisualizationFlags);
 
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDGenericDebugDrawSettings : public UChaosVDVisualizationSettingsObjectBase
 {
 	GENERATED_BODY()
@@ -45,6 +45,6 @@ public:
 private:
 
 	/** Set of flags to enable/disable visualization of debug draw data shapes */
-	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVD.EChaosVDGenericDebugDrawVisualizationFlags"))
+	UPROPERTY(config, meta = (Bitmask, BitmaskEnum = "/Script/ChaosVDBuiltInExtensions.EChaosVDGenericDebugDrawVisualizationFlags"))
 	uint32 DebugDrawFlags = static_cast<uint32>(EChaosVDGenericDebugDrawVisualizationFlags::DrawBoxes | EChaosVDGenericDebugDrawVisualizationFlags::DrawLines | EChaosVDGenericDebugDrawVisualizationFlags::DrawSpheres);
 };

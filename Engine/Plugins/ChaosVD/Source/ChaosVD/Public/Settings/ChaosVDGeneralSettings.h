@@ -16,7 +16,7 @@
  *  at fixed offsets. When the struct layout matches, values are exact. When it does not match,
  *  the result is a crash or silently corrupt values -- there is no graceful degradation.
  */
-UENUM()
+UENUM(meta=(PythonType))
 enum class EChaosVDParticleExtraDataLoadingMode : uint8
 {
 	/** Skip the processor entirely — no extra data is loaded or displayed. The only mode that
@@ -39,7 +39,7 @@ enum class EChaosVDParticleExtraDataLoadingMode : uint8
 /**
  * General settings that controls how CVD behaves
  */
-UCLASS(config=ChaosVD, PerObjectConfig)
+UCLASS(config=ChaosVD, PerObjectConfig, meta=(PythonType))
 class UChaosVDGeneralSettings : public UChaosVDSettingsObjectBase
 {
 	GENERATED_BODY()

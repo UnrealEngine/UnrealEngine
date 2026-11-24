@@ -380,6 +380,33 @@ TSharedRef<SWidget> FChaosVDRecordingControls::GenerateDataChannelsMenu()
 	return MenuBuilder.MakeWidget();
 }
 
+TMap<FString, bool> FChaosVDRecordingControls::GetDataChannelStates() const
+{
+	TMap<FString, bool> States;
+	if (const FChaosVDSessionData* SessionData = GetChaosDataForCurrentSession())
+	{
+		for (const TPair<FString, FChaosVDDataChannelState>& DataChannelStateWithName : SessionData->DataChannelsStatesByName)
+		{
+			States.Add(DataChannelStateWithName.Key, DataChannelStateWithName.Value.bIsEnabled);
+		}
+	}
+	return States;
+}
+
+bool FChaosVDRecordingControls::RequestDataChannelEnabled(const FString& ChannelName, bool bEnabled)
+{
+	if (!CanChangeChannelEnabledState(ChannelName))
+	{
+		return false;
+	}
+
+	if (IsChannelEnabled(ChannelName) != bEnabled)
+	{
+		ToggleChannelEnabledState(ChannelName);
+	}
+	return true;
+}
+
 void FChaosVDRecordingControls::ToggleChannelEnabledState(FString ChannelName)
 {
 	using namespace UE::TraceBasedDebuggers;
