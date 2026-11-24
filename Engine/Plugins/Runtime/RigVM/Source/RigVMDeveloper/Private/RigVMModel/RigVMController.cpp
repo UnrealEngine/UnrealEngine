@@ -20241,6 +20241,16 @@ void URigVMController::RemoveStaleNodes()
 	for (URigVMLink* UnresolvableLink : UnresolvableLinks)
 	{
 		Graph->Links.Remove(UnresolvableLink);
+
+		if (URigVMPin* SourcePin = UnresolvableLink->GetSourcePin())
+		{
+			SourcePin->Links.Remove(UnresolvableLink);
+		}
+
+		if (URigVMPin* TargetPin = UnresolvableLink->GetTargetPin())
+		{
+			TargetPin->Links.Remove(UnresolvableLink);
+		}
 	}
 	RemovedLinks += UnresolvableLinks.Num();
 

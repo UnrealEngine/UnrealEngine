@@ -349,19 +349,38 @@ void FControlRigBlueprintActions::PostSpawningSkeletalMeshActor(AActor* InSpawne
 		return;
 	}
 	
-	OnSpawnedSkeletalMeshActorChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(&FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged, InAsset);
+	// Drop the registration of an earlier spawn that never saw its change, so only the latest spawn creates a sequence
+	if (OnSpawnedSkeletalMeshActorChangedHandle.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSpawnedSkeletalMeshActorChangedHandle);
+		OnSpawnedSkeletalMeshActorChangedHandle.Reset();
+	}
+
+	OnSpawnedSkeletalMeshActorChangedHandle = FCoreUObjectDelegates::OnObjectPropertyChanged.AddStatic(
+		&FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged,
+		InAsset,
+		TWeakObjectPtr<AActor>(InSpawnedActor));
 }
 
-void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset)
+void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InObject, FPropertyChangedEvent& InEvent, UObject* InAsset, TWeakObjectPtr<AActor> InSpawnedActor)
 {
 	if (!OnSpawnedSkeletalMeshActorChangedHandle.IsValid())
 	{
 		return;
 	}
 
+	// Stop waiting when the spawned actor no longer exists, for example after an undo of the spawn
+	if (!InSpawnedActor.IsValid())
+	{
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(OnSpawnedSkeletalMeshActorChangedHandle);
+		OnSpawnedSkeletalMeshActorChangedHandle.Reset();
+		return;
+	}
+
 	// we are waiting for the top level property change event
-	// after the spawn.
-	if (InEvent.Property != nullptr)
+	// of the spawned actor after the spawn, so a change on any other object doesn't bind that object.
+	const bool bIsSpawnedActorChange = InObject == InSpawnedActor.Get() && InEvent.Property == nullptr;
+	if (!bIsSpawnedActorChange)
 	{
 		return;
 	}
@@ -370,10 +389,14 @@ void FControlRigBlueprintActions::OnSpawnedSkeletalMeshActorChanged(UObject* InO
 	OnSpawnedSkeletalMeshActorChangedHandle.Reset();
 
 	// Create a level sequence but delay until next tick so that the creation of the asset is not in the existing transaction
-	GEditor->GetTimerManager()->SetTimerForNextTick([InObject, InAsset]()
+	GEditor->GetTimerManager()->SetTimerForNextTick([InSpawnedActor, InAsset]()
 	{
-		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InObject);
-		check(MeshActor);
+		// Skip an actor that was destroyed before this tick, so no sequence binds a removed actor
+		ASkeletalMeshActor* MeshActor = Cast<ASkeletalMeshActor>(InSpawnedActor.Get());
+		if (!MeshActor)
+		{
+			return;
+		}
 		FControlRigAssetStrongReference ControlRigClass;
 		if (UControlRigBlueprint* RigBlueprint = Cast<UControlRigBlueprint>(InAsset))
 		{
