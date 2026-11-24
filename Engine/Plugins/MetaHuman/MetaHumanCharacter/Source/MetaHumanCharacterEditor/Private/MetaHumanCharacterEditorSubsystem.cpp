@@ -1265,6 +1265,11 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 	}
 	else
 	{
+		// CreateEditorDataForCharacter can fail before it waits for the texture synthesizer load task, for example
+		// when the stored face state fails to deserialize. Wait here so the task doesn't keep writing to
+		// FaceTextureSynthesizer after we return, where it would race with the next load or with its release.
+		FaceTextureSynthesizerLoadTask.Wait();
+
 		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create editing state for %ls", *InCharacter->GetFullName());
 		return false;
 	}
