@@ -1544,7 +1544,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 					path_to: this.targetBranch.rootPath,
 					stream: this.targetBranch.stream
 				}
-				const [mode, preview] = await this.p4.integrate(workspace, source, integTarget, { preview: true, pendingExpected: true })
+				const [mode, preview] = await this.p4.integrate(workspace, source, integTarget, { preview: true, pendingExpected: true, callerLogsFailure: true })
 				// 'split_move': p4 won't integrate a move/delete whose move/add is outside the target's view, and
 				// only says so when nothing else in the CL is left to integrate. As when it drops one from a
 				// CL with other files to merge, the shelf is taken as made.

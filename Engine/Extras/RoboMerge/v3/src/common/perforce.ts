@@ -385,6 +385,7 @@ export interface IntegrateOpts {
 	preview?: boolean	// -n: report what would integrate without opening files
 	virtual?: boolean       // -v: do the integrate as virtual
 	pendingExpected?: boolean // the change is meant to be integrated in a pending changelist on this client already
+	callerLogsFailure?: boolean // don't log a p4 error before throwing it; the caller logs it
 }
 
 export interface IntegratedOpts {
@@ -1687,7 +1688,9 @@ export class PerforceContext {
 			}
 
 			// otherwise pass on error
-			this.logger.printException(err, "Error encountered during integrate: ")
+			if (!opts.callerLogsFailure) {
+				this.logger.printException(err, "Error encountered during integrate: ")
+			}
 			throw err;
 		}
 
