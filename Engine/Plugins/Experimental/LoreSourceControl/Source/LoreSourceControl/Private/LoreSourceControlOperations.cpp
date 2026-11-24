@@ -1,3 +1,4 @@
+
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LoreSourceControlOperations.h"
@@ -2711,6 +2712,7 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 	if (LoreSourceControlPersonalBranch::IsCommitAllowed(InContext.RepositoryRoot, OutContext.InfoMessages, OutContext.WarningMessages, OutContext.ErrorMessages))
 	{
 		TArray<FString> Parameters;
+
 		TArray<FString> Directories;
 		if (LoreSourceControlCached::GetLocalDirectoryChanges(InContext.RepositoryRoot, Directories) > 0)
 		{
@@ -2722,6 +2724,11 @@ bool FLoreCheckInWorker::ExecuteRepository(const FRepositoryInputContext& InCont
 			{
 				Parameters.Emplace(TEXT("--track"));
 			}
+		}
+		
+		if (LoreSourceControlCVars::CVarLoreRevisionControlForceCheckInEnable.GetValueOnAnyThread())
+		{
+			Parameters.Emplace(TEXT("--force"));
 		}
 
 		const FText& Message = LoreSourceControlTexts::GetAutoSaveMessage();

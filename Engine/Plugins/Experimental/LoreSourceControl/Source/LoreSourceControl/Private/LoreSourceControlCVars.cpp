@@ -36,6 +36,12 @@ TAutoConsoleVariable<bool> CVarLoreRevisionControlTrackDirectoriesEnable(
 	gTrackDirectoriesEnable,
 	TEXT("Enables directory tracking on check-in."));
 
+static bool gForceCheckInEnable = true;
+TAutoConsoleVariable<bool> CVarLoreRevisionControlForceCheckInEnable(
+	TEXT("Lore.ForceCheckIn.Enable"),
+	gForceCheckInEnable,
+	TEXT("Enables committing on check-in when none of the files changed, as Perforce submits unchanged files."));
+
 static bool gOptimizeParallelOperations = true;
 TAutoConsoleVariable<bool> CVarLoreRevisionControlOptimizeParallelOperations(
 	TEXT("Lore.Optimize.ParallelOperations"),
