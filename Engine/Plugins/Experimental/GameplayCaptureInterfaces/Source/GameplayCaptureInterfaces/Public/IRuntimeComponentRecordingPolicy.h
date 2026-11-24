@@ -5,6 +5,7 @@
 #include "Features/IModularFeature.h"
 #include "UObject/NameTypes.h"
 
+class UActorComponent;
 class UMeshComponent;
 class USceneComponent;
 class USkeletalMeshComponent;
@@ -25,6 +26,13 @@ public:
 		static const FName Name("RuntimeComponentRecordingPolicy");
 		return Name;
 	}
+
+	/**
+	 * Return false to keep the input component out of the recording of the actor that owns it, so that it gets no binding, no track and no
+	 * copy on the recorded actor. Asked each time the components of a recorded actor are gathered, so the answer for a component should not
+	 * change while it is being recorded. Mostly for components that only make sense from the view of the player they belong to.
+	 */
+	virtual bool ShouldRecordComponent(const UActorComponent* Component) const { return true; }
 
 	/** Return true if animation data should be recorded for the input component, false otherwise. */
 	virtual bool ShouldRecordAnimation(const USkeletalMeshComponent* Component) const { return true; }
