@@ -68,6 +68,7 @@ struct FSceneWithoutWaterTextures;
 struct FHairStrandsTransmittanceMaskData;
 struct FVolumetricFogLocalLightFunctionInfo;
 struct FLumenSceneFrameTemporaries;
+struct FLumenViewMethods;
 struct FSingleLayerWaterPrePassResult;
 struct FBuildHZBAsyncComputeParams;
 struct FForwardBasePassTextures;
@@ -324,6 +325,8 @@ private:
 	/** Commit all the pipeline state for indirect lighting. */
 	void CommitIndirectLightingState();
 
+	TArray<FLumenViewMethods, TInlineAllocator<1>> GetLumenViewMethods() const;
+
 #if RHI_RAYTRACING
 	void InitializeRayTracingFlags_RenderThread() override;
 #endif
@@ -448,6 +451,7 @@ private:
 		FRDGBuilder& GraphBuilder,
 		TArray<FViewInfo>& Views,
 		const FSceneTextures& SceneTextures,
+		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 		const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 		bool bRenderOnlyForVSMPageMarking,
 		TArrayView<Nanite::FRasterResults> NaniteRasterResults);

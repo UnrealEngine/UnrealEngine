@@ -8,7 +8,6 @@
 #include "Tasks/Task.h"
 #include "Templates/SharedPointer.h"
 
-class FDeferredShadingSceneRenderer;
 class FGlobalShaderMap;
 class FInstanceCullingManager;
 class FLumenCardUpdateContext;
@@ -18,6 +17,7 @@ class FLumenScreenSpaceBentNormalParameters;
 class FLumenUpsampleParameters;
 class FRayTracingShaderBindingData;
 class FSSDSignalTextures;
+class FSceneRenderer;
 class FViewInfo;
 class IVisibilityTaskData;
 struct FAsyncLumenIndirectLightingOutputs;
@@ -29,6 +29,7 @@ struct FLumenSceneFrameTemporaries;
 struct FMinimalSceneTextures;
 struct FPreviousViewInfo;
 struct FSceneTextures;
+struct FTranslucencyPassResourcesMap;
 enum class ELumenReflectionPass;
 
 namespace LumenRadianceCache
@@ -47,7 +48,7 @@ class FLumenSceneRenderer final : public ISceneExtensionRenderer
 	DECLARE_SCENE_EXTENSION_RENDERER(FLumenSceneRenderer, FLumenSceneExtension);
 
 public:
-	explicit FLumenSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer);
+	explicit FLumenSceneRenderer(FSceneRenderer& InSceneRenderer);
 
 	void RenderWorldCache(
 		FRDGBuilder& GraphBuilder,
@@ -72,7 +73,9 @@ public:
 		FRDGBuilder& GraphBuilder,
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
-		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
+		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		bool bCompositeBackToSceneColor,
+		FTranslucencyPassResourcesMap& OutTranslucencyResourceMap);
 
 	void RenderFrontLayerTranslucencyReflections(
 		FRDGBuilder& GraphBuilder,
@@ -82,7 +85,7 @@ public:
 		FLumenSceneFrameTemporaries& LumenFrameTemporaries, 
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData);
 
-	bool IsFrontLayerTranslucencyEnabled(const FViewInfo& View) const;
+	bool IsFrontLayerTranslucencyEnabled(const FViewInfo& View, const FLumenSceneFrameTemporaries& FrameTemporaries) const;
 
 	FRDGTextureRef RenderReflections(
 		FRDGBuilder& GraphBuilder,
@@ -148,7 +151,7 @@ public:
 #endif
 
 private:
-	void RenderRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures);
+	void RenderRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries);
 
 	void RenderRadiosityProbeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries);
 
@@ -224,10 +227,11 @@ private:
 		FSceneTextures& SceneTextures,
 		FLumenSceneFrameTemporaries& FrameTemporaries,
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
+		bool bCompositeBackToSceneColor,
 		FRDGTextureRef& InOutFinalRadiance,
 		FRDGTextureRef& InOutBackgroundVisibility);
 
-	FDeferredShadingSceneRenderer& SceneRenderer;
+	FSceneRenderer& SceneRenderer;
 
 	/** Card capture state of this frame's Lumen scene update, read by the lighting and gather passes. */
 	FLumenCardRenderer LumenCardRenderer;

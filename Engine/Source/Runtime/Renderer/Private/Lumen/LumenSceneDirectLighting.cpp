@@ -1949,8 +1949,8 @@ void FLumenSceneRenderer::BeginGatherLights(const FLumenSceneFrameTemporaries& F
 
 	for (const FViewInfo& View : Views)
 	{
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-		bAnyLumenActive |= ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+		bAnyLumenActive |= ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
 	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0 || LumenWorldCache::IsEnabled(*ViewFamily))

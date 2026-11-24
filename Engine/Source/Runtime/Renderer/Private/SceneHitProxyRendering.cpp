@@ -727,7 +727,7 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 	FInstanceCullingManager& InstanceCullingManager = *GraphBuilder.AllocObject<FInstanceCullingManager>(GraphBuilder, *Scene, GetSceneUniforms(), ViewDataManager);
 
 	// Find the visible primitives.
-	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views);
+	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views, GetLumenViewMethods());
 	FInitViewTaskDatas InitViewTaskDatas(VisibilityTaskData);
 	BeginInitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, InitViewTaskDatas);
 

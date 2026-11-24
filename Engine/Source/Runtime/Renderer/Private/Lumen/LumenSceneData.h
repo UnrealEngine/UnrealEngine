@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Containers/BinaryHeap.h"
 #include "Containers/SparseArray.h"
+#include "DeferredShadingRendererTypes.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "Lumen/Lumen.h"
 #include "Lumen/LumenHeightfields.h"
@@ -976,7 +977,7 @@ struct FLumenViewOrigin
 	// The Substrate uniforms aren't initialized until mid render, while the view origin is created early in render.  We could
 	// copy those into the Lumen view origin later, but it works well enough to grab it from the view when it's needed.
 	//
-	// Messier are the uses of FViewInfo in FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene, where view specific
+	// Messier are the uses of FViewInfo in FLumenSceneRenderer::RenderSurfaceCacheDirectLighting, where view specific
 	// forward lighting data, volumetric cloud shadows, ray tracing TLAS, miscellaneous post process settings, shader map, view
 	// family, feature level, and FScene are referenced.  Basically a ton of stuff.  To share all that, we probably need to refactor
 	// things so there is a formal concept of shared origin views (FViewSharedOrigin?) at a higher level in the scene renderer
@@ -992,10 +993,20 @@ struct FLumenViewOrigin
 	const FViewInfo* ReferenceView;
 };
 
+struct FLumenViewMethods
+{
+	EDiffuseIndirectMethod DiffuseIndirectMethod;
+	EReflectionsMethod ReflectionsMethod;
+	EReflectionsMethod ReflectionsMethodWater;
+};
+
 // Temporaries valid only in a single frame
 struct FLumenSceneFrameTemporaries
 {
-	FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views);
+	/** InViewMethods is indexed by FViewInfo::SceneRendererPrimaryViewId. */
+	FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views, TConstArrayView<FLumenViewMethods> InViewMethods);
+
+	const FLumenViewMethods& GetViewMethods(const FViewInfo& View) const;
 
 	StochasticLighting::FFrameTemporaries StochasticLighting;
 
@@ -1074,6 +1085,9 @@ struct FLumenSceneFrameTemporaries
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information
 	FRDGBufferSRVRef DebugData = nullptr;
+
+private:
+	TArray<FLumenViewMethods, TInlineAllocator<1>> ViewMethods;
 };
 
 // Tracks scene-wide lighting state whose changes we should propagate quickly by flushing various lighting caches

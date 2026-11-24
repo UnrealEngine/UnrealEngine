@@ -790,8 +790,8 @@ void SetupVisualizeParameters(
 void FLumenSceneRenderer::RenderMiscVisualizations(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	const FViewInfo& View = Views[0];
-	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-	const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
+	const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+	const bool bAnyLumenActive = ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewMethods.ReflectionsMethod == EReflectionsMethod::Lumen;
 
 	if (Lumen::IsLumenFeatureAllowedForView(&Scene, View) && bAnyLumenActive)
 	{
@@ -800,7 +800,7 @@ void FLumenSceneRenderer::RenderMiscVisualizations(FRDGBuilder& GraphBuilder, co
 		RenderVisualizeTraces(GraphBuilder, View, SceneTextures);
 	}
 
-	RenderRadianceCacheVisualization(GraphBuilder, SceneTextures);
+	RenderRadianceCacheVisualization(GraphBuilder, SceneTextures, FrameTemporaries);
 	RenderRadiosityProbeVisualization(GraphBuilder, SceneTextures, FrameTemporaries);
 
 	if (GLumenSceneDumpStats)

@@ -1232,8 +1232,8 @@ END_SHADER_PARAMETER_STRUCT()
 void FLumenSceneRenderer::RenderRadiosityProbeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	const FViewInfo& View = Views[0];
-	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-	const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
+	const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+	const bool bAnyLumenActive = ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 	if (Views.Num() == 1

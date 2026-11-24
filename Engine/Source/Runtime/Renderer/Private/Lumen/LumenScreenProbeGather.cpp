@@ -2730,7 +2730,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 		GatherParameters,
 		UpsampleParameters,
 		ScreenSpaceBentNormalParameters,
-		SceneRenderer.GetViewPipelineState(View).ReflectionsMethod,
+		FrameTemporaries.GetViewMethods(View).ReflectionsMethod,
 		DiffuseIndirect,
 		LightIsMoving,
 		BackfaceDiffuseIndirect,
@@ -2826,10 +2826,10 @@ void FLumenSceneRenderer::MarkRadianceCacheForTranslucencyReflections(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
 		FRDGTextureRef RadianceProbeIndirectionTexture = nullptr;
 
-		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
+		if (ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
 			RadianceProbeIndirectionTexture = LumenRadianceCache::MarkForTranslucencyReflections(GraphBuilder, View, SceneRenderer, SceneTextures);
 		}

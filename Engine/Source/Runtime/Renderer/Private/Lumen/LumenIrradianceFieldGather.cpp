@@ -652,7 +652,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderIrradianceFieldGather(
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 		PassParameters->ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
-		LumenReflections::SetupCompositeParameters(View, SceneRenderer.GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, FrameTemporaries.GetViewMethods(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleParameters = UpsampleParameters;
 		PassParameters->ProbeAdaptiveIndices = bAdaptivePlacement ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeAdaptiveIndices, PF_R32_UINT)) : nullptr;
 		PassParameters->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, ProbeValid);

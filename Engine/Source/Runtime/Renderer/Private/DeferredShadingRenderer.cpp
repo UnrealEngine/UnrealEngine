@@ -1319,6 +1319,19 @@ static TAutoConsoleVariable<float> CVarStallInitViews(
 	0.0f,
 	TEXT("Sleep for the given time after InitViews. Time is given in ms. This is a debug option used for critical path analysis and forcing a change in the critical path."));
 
+TArray<FLumenViewMethods, TInlineAllocator<1>> FDeferredShadingSceneRenderer::GetLumenViewMethods() const
+{
+	TArray<FLumenViewMethods, TInlineAllocator<1>> LumenViewMethods;
+	LumenViewMethods.Reserve(ViewPipelineStates.Num());
+
+	for (const TPipelineState<FPerViewPipelineState>& ViewPipelineState : ViewPipelineStates)
+	{
+		LumenViewMethods.Add({ ViewPipelineState->DiffuseIndirectMethod, ViewPipelineState->ReflectionsMethod, ViewPipelineState->ReflectionsMethodWater });
+	}
+
+	return LumenViewMethods;
+}
+
 void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 {
 	// Family pipeline state
@@ -1840,7 +1853,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	FRDGExternalAccessQueue ExternalAccessQueue;
 	TUniquePtr<FVirtualTextureUpdater> VirtualTextureUpdater;
-	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views);
 
 	FGPUSceneScopeBeginEndHelper GPUSceneScopeBeginEndHelper(GraphBuilder, Scene->GPUScene, GPUSceneDynamicContext);
 
@@ -1868,6 +1880,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Initialize global system textures (pass-through if already initialized).
 		GSystemTextures.InitializeTextures(GraphBuilder.RHICmdList, FeatureLevel);
 	}
+
+	FLumenSceneFrameTemporaries LumenFrameTemporaries(Views, GetLumenViewMethods());
 
 	FLightFunctionAtlasSceneRenderer& LightFunctionAtlasRenderer = GetSceneExtensionRenderer<FLightFunctionAtlasSceneRenderer>();
 	UE::Tasks::FTask UpdateLightFunctionAtlasTask;
@@ -3230,7 +3244,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 			if (!bShadowMapsRenderedEarly && ShadowSceneRenderer.GetVirtualShadowMapArray().IsEnabled())
 			{
-				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, true /*VSM page marking*/, NaniteRasterResults);
+				const bool bRenderOnlyForVSMPageMarking = true;
+				FFrontLayerTranslucencyData FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, LumenFrameTemporaries, MegaLightsContext, bRenderOnlyForVSMPageMarking, NaniteRasterResults);
 				ShadowSceneRenderer.BeginMarkVirtualShadowMapPages(GraphBuilder, SingleLayerWaterPrePassResult, FrontLayerTranslucencyData, FroxelRenderer);
 			}
 
@@ -3478,7 +3493,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE(GraphBuilder, "FrontLayerTranslucency");
 
 			// Lumen / MegaLights / VSM translucency front layer
-			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, MegaLightsContext, false /*VSM page marking*/, NaniteRasterResults);
+			const bool bRenderOnlyForVSMPageMarking = false;
+			FrontLayerTranslucencyData = RenderFrontLayerTranslucency(GraphBuilder, Views, SceneTextures, LumenFrameTemporaries, MegaLightsContext, bRenderOnlyForVSMPageMarking, NaniteRasterResults);
 
 			const ERDGPassFlags FrontLayerTranslucencyComputePassFlags = MegaLights::ShouldFrontLayerTranslucencyUseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
@@ -3997,7 +4013,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RDG_EVENT_SCOPE(GraphBuilder, "Translucency");
 
 			// Raytracing doesn't need the distortion effect.
-			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && ShouldRenderDistortion();
+			const bool bDistortionEnabled = ShouldRenderDistortion();
+			const bool bShouldRenderDistortion = TranslucencyViewsToRender != ETranslucencyView::RayTracing && bDistortionEnabled;
 			
 			if (bEarlyTranslucencyVelocity && EarlyVelocityLocation == 3)
 			{
@@ -4007,9 +4024,18 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
 			{
-				if (!LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData))
+				const bool bRenderRayTracedTranslucencyDistortion = !RayTracedTranslucency::UseRayTracedRefraction(Views) && bDistortionEnabled;
+				const bool bCompositeRayTracedTranslucencyToSceneColor = !bRenderRayTracedTranslucencyDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
+				FTranslucencyPassResourcesMap RayTracedTranslucencyResourceMap(Views.Num());
+				const bool bLumenRenderedTranslucency = LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData, bCompositeRayTracedTranslucencyToSceneColor, RayTracedTranslucencyResourceMap);
+
+				if (!bLumenRenderedTranslucency)
 				{
 					RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
+				}
+				else if (bRenderRayTracedTranslucencyDistortion)
+				{
+					RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, RayTracedTranslucencyResourceMap);
 				}
 
 				EnumRemoveFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing);
@@ -4019,7 +4045,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
-				if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View))
+				if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View, LumenFrameTemporaries))
 				{
 					LumenRenderer.RenderFrontLayerTranslucencyReflections(GraphBuilder, View, ViewIndex, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
 				}

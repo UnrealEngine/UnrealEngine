@@ -1107,7 +1107,6 @@ void FViewInfo::Init()
 
 	SceneRendererPrimaryViewId = INDEX_NONE; // Initialized later in the FSceneRenderer constructor.
 
-	// Filled in by FDeferredShadingSceneRenderer::UpdateLumenScene
 	ViewLumenSceneData = nullptr;
 
 	VolumetricCloudSkyAO = nullptr;

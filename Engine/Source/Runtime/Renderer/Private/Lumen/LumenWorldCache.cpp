@@ -1011,7 +1011,8 @@ void FLumenSceneRenderer::RenderWorldCache(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		if (SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+		if (ViewMethods.DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
 		{
 			continue;
 		}
@@ -1020,7 +1021,7 @@ void FLumenSceneRenderer::RenderWorldCache(
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 		FLumenWorldCacheViewContext& ViewContext = FrameTemporaries.WorldCacheViewContexts[ViewIndex];
-		InitLumenWorldCacheViewContext(GraphBuilder, View, SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod, ComputePassFlags, ViewContext);
+		InitLumenWorldCacheViewContext(GraphBuilder, View, ViewMethods.DiffuseIndirectMethod, ComputePassFlags, ViewContext);
 
 		if (ViewContext.bFrozen)
 		{
@@ -1074,7 +1075,7 @@ void FLumenSceneRenderer::RenderWorldCache(
 		}
 
 		// Trace path in order to update cache
-		const EReflectionsMethod ReflectionsMethod = SceneRenderer.GetViewPipelineState(View).ReflectionsMethod;
+		const EReflectionsMethod ReflectionsMethod = ViewMethods.ReflectionsMethod;
 		LumenReflections::FCompositeParameters ReflectionsCompositeParameters;
 		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionsCompositeParameters);
 

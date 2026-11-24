@@ -217,12 +217,12 @@ LumenRadianceCache::FRadianceCacheInputs GetFinalGatherRadianceCacheInputs(const
 
 extern int32 GLumenVisualizeTranslucencyVolumeRadianceCache;
 
-void FLumenSceneRenderer::RenderRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures)
+void FLumenSceneRenderer::RenderRadianceCacheVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	for (const FViewInfo& View : Views)
 	{
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-		const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+		const bool bAnyLumenActive = ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 
 		if (View.ViewState
 			&& bAnyLumenActive

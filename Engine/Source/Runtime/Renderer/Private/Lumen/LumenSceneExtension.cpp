@@ -203,16 +203,16 @@ void FLumenSceneExtension::InitExtension(FScene& InScene)
 
 ISceneExtensionRenderer* FLumenSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
 {
-	FDeferredShadingSceneRenderer* DeferredShadingSceneRenderer = InSceneRenderer.GetDeferredShadingSceneRenderer();
-	if (!DeferredShadingSceneRenderer)
+	FSceneRenderer* SceneRenderer = InSceneRenderer.AsSceneRenderer();
+	if (!SceneRenderer || GetFeatureLevelShadingPath(SceneRenderer->FeatureLevel) != EShadingPath::Deferred)
 	{
 		return nullptr;
 	}
 
-	return new FLumenSceneRenderer(*DeferredShadingSceneRenderer);
+	return new FLumenSceneRenderer(*SceneRenderer);
 }
 
-FLumenSceneRenderer::FLumenSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer)
+FLumenSceneRenderer::FLumenSceneRenderer(FSceneRenderer& InSceneRenderer)
 	: ISceneExtensionRenderer(InSceneRenderer)
 	, SceneRenderer(InSceneRenderer)
 {

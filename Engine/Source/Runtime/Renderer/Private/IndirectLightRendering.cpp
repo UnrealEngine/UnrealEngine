@@ -865,8 +865,9 @@ void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 	FRDGTextureRef LightingChannelsTexture,
 	FAsyncLumenIndirectLightingOutputs& Outputs)
 {
-	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(*ViewFamily, SceneRenderer.GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
-	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(*ViewFamily, SceneRenderer.GetViewPipelineState(Views[0]).DiffuseIndirectMethod, SceneRenderer.GetViewPipelineState(Views[0]).ReflectionsMethod);
+	const FLumenViewMethods& FirstViewMethods = LumenFrameTemporaries.GetViewMethods(Views[0]);
+	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(*ViewFamily, FirstViewMethods.DiffuseIndirectMethod);
+	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(*ViewFamily, FirstViewMethods.DiffuseIndirectMethod, FirstViewMethods.ReflectionsMethod);
 
 	if (LumenPT::IsEnabledForIndirectLighting(*ViewFamily))
 	{
@@ -892,11 +893,11 @@ void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 	{
 		for (const FViewInfo& View : Views)
 		{
-			const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
+			const FLumenViewMethods& ViewMethods = LumenFrameTemporaries.GetViewMethods(View);
 
 			// Write shadow GPU instance data prior to launching async compute tasks to avoid the early join back to graphics.
-			if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen 
-				|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
+			if (ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen 
+				|| ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 			{
 				SceneRenderer.FinishDynamicShadowMeshPassSetup(GraphBuilder, DynamicShadowsTaskData);
 				break;
@@ -918,14 +919,14 @@ void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
+		const FLumenViewMethods& ViewMethods = LumenFrameTemporaries.GetViewMethods(View);
 		FAsyncLumenIndirectLightingOutputs::FViewOutputs& ViewOutputs = Outputs.ViewOutputs[ViewIndex];
 
-		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
+		if (ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
 			LumenPT::RenderIndirectLighting(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::AsyncCompute);
 		}
-		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
+		else if (ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
 			ViewOutputs.IndirectLightingTextures = RenderFinalGather(
 				GraphBuilder,
@@ -941,7 +942,7 @@ void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 				ViewOutputs.LumenUpsampleParameters,
 				ERDGPassFlags::AsyncCompute);
 
-			if (ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && bAsyncComputeReflections)
+			if (ViewMethods.ReflectionsMethod == EReflectionsMethod::Lumen && bAsyncComputeReflections)
 			{
 				FLumenReflectionsConfig LumenReflectionsConfig;
 

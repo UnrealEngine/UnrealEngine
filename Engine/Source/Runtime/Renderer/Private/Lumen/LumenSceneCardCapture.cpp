@@ -536,7 +536,6 @@ void SetupCardCaptureRenderTargetsInfo(FGraphicsPipelineRenderTargetsInfo& Rende
 	RenderTargetsInfo.DepthStencilTargetFormat = PF_DepthStencil;
 	RenderTargetsInfo.DepthStencilTargetFlag = TexCreate_ShaderResource | TexCreate_DepthStencilTargetable | TexCreate_NoFastClear;
 
-	// See setup of FDeferredShadingSceneRenderer::UpdateLumenScene (needs to be shared)
 	RenderTargetsInfo.DepthTargetLoadAction = ERenderTargetLoadAction::ELoad;
 	RenderTargetsInfo.StencilTargetLoadAction = ERenderTargetLoadAction::ENoAction;
 	RenderTargetsInfo.DepthStencilAccess = FExclusiveDepthStencil::DepthWrite_StencilNop;

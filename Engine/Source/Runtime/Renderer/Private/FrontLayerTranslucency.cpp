@@ -807,10 +807,10 @@ bool HasFrontLayerTranslucencyDraws(const FScene* Scene, const FViewInfo& View)
 		&& Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass).HasFrontLayerTranslucentBins();
 }
 
-bool FLumenSceneRenderer::IsFrontLayerTranslucencyEnabled(const FViewInfo& View) const
+bool FLumenSceneRenderer::IsFrontLayerTranslucencyEnabled(const FViewInfo& View, const FLumenSceneFrameTemporaries& FrameTemporaries) const
 {
 	return HasFrontLayerTranslucencyDraws(&Scene, View)
-		&& ((SceneRenderer.GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
+		&& ((FrameTemporaries.GetViewMethods(View).ReflectionsMethod == EReflectionsMethod::Lumen
 		&& Lumen::UseFrontLayerTranslucencyReflections(View))
 		|| RayTracedTranslucency::IsEnabled(View));
 }
@@ -833,6 +833,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	FRDGBuilder& GraphBuilder,
 	TArray<FViewInfo>& InViews,
 	const FSceneTextures& SceneTextures,
+	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
 	const TSharedPtr<FMegaLightsFrameTemporaries>& MegaLightsFrameTemporaries,
 	bool bRenderOnlyForVSMPageMarking,
 	TArrayView<Nanite::FRasterResults> NaniteRasterResults)
@@ -858,7 +859,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			for (FViewInfo& View : InViews)
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
-				bWillLumenOrMegaLightsRenderFrontLayer |= LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
+				bWillLumenOrMegaLightsRenderFrontLayer |= LumenRenderer.IsFrontLayerTranslucencyEnabled(View, LumenFrameTemporaries) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
 				bAnyViewHasFrontLayerDraws |= HasFrontLayerTranslucencyDraws(Scene, View);
 			}
 
@@ -873,7 +874,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		// Check if any view require translucent front layer data
 		for (const FViewInfo& View : InViews)
 		{
-			if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
+			if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View, LumenFrameTemporaries) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
 			{
 				bNeedFrontLayerData = 1;
 				break;
@@ -944,7 +945,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 
 			for (const FViewInfo& View : InViews)
 			{
-				if (bNeedFrontLayerData > 1 || LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
+				if (bNeedFrontLayerData > 1 || LumenRenderer.IsFrontLayerTranslucencyEnabled(View, LumenFrameTemporaries) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
 				{
 					ViewRectsToClear.Add(View.ViewRect);
 				}
@@ -997,7 +998,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 		{
 			FViewInfo& View = InViews[ViewIndex];
-			const bool bIsLumenFrontLayerTranslucencyEnabled = LumenRenderer.IsFrontLayerTranslucencyEnabled(View);
+			const bool bIsLumenFrontLayerTranslucencyEnabled = LumenRenderer.IsFrontLayerTranslucencyEnabled(View, LumenFrameTemporaries);
 			const bool bIsMegaLightsFrontLayerTranslucencyEnabled = MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
 			const bool bViewNeedFrontLayer = bNeedFrontLayerData > 1 || bIsLumenFrontLayerTranslucencyEnabled || bIsMegaLightsFrontLayerTranslucencyEnabled;
 

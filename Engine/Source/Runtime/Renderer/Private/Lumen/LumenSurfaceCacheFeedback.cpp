@@ -404,15 +404,15 @@ FIntPoint FLumenSurfaceCacheFeedback::GetFeedbackBufferTileJitter() const
 
 void FLumenSceneRenderer::BeginGatheringSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
-	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
+	const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+	const bool bLumenActive = ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewMethods.ReflectionsMethod == EReflectionsMethod::Lumen;
 
 	if (bLumenActive && GLumenSurfaceCacheFeedback != 0 && !LumenWorldCache::IsEnabled(*ViewFamily))
 	{
 		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 		const bool bVisualizeUsesFeedback = LumenVisualize::UseSurfaceCacheFeedback(ViewFamily->EngineShowFlags);
-		const bool bReflectionsUseFeedback = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && LumenReflections::UseSurfaceCacheFeedback();
+		const bool bReflectionsUseFeedback = ViewMethods.ReflectionsMethod == EReflectionsMethod::Lumen && LumenReflections::UseSurfaceCacheFeedback();
 
 		if (!Lumen::IsSurfaceCacheFrozen() && (bVisualizeUsesFeedback || bReflectionsUseFeedback))
 		{
@@ -436,8 +436,8 @@ void FLumenSceneRenderer::BeginGatheringSurfaceCacheFeedback(FRDGBuilder& GraphB
 
 void FLumenSceneRenderer::FinishGatheringSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures)
 {
-	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
+	const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+	const bool bLumenActive = ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewMethods.ReflectionsMethod == EReflectionsMethod::Lumen;
 
 	if (bLumenActive && GLumenSurfaceCacheFeedback != 0)
 	{

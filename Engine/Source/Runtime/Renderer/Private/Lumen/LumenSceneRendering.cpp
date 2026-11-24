@@ -2188,6 +2188,7 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 
 	bool bAnyLumenActive = false;
 	bool bHasOrthographicView = false;
+	bool bAddTranslucentToCache = false;
 
 	for (FViewInfo& View : Views)
 	{
@@ -2197,6 +2198,9 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 		{
 			bHasOrthographicView = true;
 		}
+
+		bAddTranslucentToCache |= LumenReflections::UseTranslucentRayTracing(View) && LumenReflections::UseHitLighting(View, FrameTemporaries.GetViewMethods(View).DiffuseIndirectMethod);
+		bAddTranslucentToCache |= RayTracedTranslucency::IsEnabled(View);
 
 		if (bLumenActive)
 		{
@@ -2293,7 +2297,7 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 
 	FrameTemporaries.UpdateSceneTask = SceneData::AddSetupTask(GraphBuilder, Parameters,
 		{ .Prerequisites = { Scene.GetCacheMeshDrawCommandsTask(), CacheNaniteMaterialBinsTask }, .Priority = UE::Tasks::ETaskPriority::High },
-		[this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, bHasOrthographicView]
+		[this, GPUMask, &LumenSceneData, bReallocateAtlas = FrameTemporaries.bReallocateAtlas, SurfaceCacheFeedbackData, bHasOrthographicView, bAddTranslucentToCache]
 	{
 		SCOPED_NAMED_EVENT(FDeferredShadingSceneRenderer_BeginUpdateLumenSceneTasks, FColor::Emerald);
 		QUICK_SCOPE_CYCLE_COUNTER(BeginUpdateSurfaceCacheTasks);
@@ -2326,15 +2330,12 @@ void FLumenSceneRenderer::BeginUpdateSurfaceCacheTasks(FRDGBuilder& GraphBuilder
 		TArray<FVector, TInlineAllocator<LUMEN_MAX_VIEWS>> LumenSceneCameraOrigins;
 		float MaxCardUpdateDistanceFromCamera = 0.0f;
 		float LumenSceneDetail = 0.0f;
-		bool bAddTranslucentToCache = false;
 
 		for (const FViewInfo& View : Views)
 		{
 			LumenSceneCameraOrigins.Add(Lumen::GetLumenSceneViewOrigin(View, Lumen::GetNumGlobalDFClipmaps(View) - 1));
 			MaxCardUpdateDistanceFromCamera = FMath::Max(MaxCardUpdateDistanceFromCamera, LumenScene::GetCardMaxDistance(View));
 			LumenSceneDetail = FMath::Max(LumenSceneDetail, FMath::Clamp<float>(View.FinalPostProcessSettings.LumenSceneDetail, .125f, 8.0f));
-			bAddTranslucentToCache |= LumenReflections::UseTranslucentRayTracing(View) && LumenReflections::UseHitLighting(View, SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod);
-			bAddTranslucentToCache |= RayTracedTranslucency::IsEnabled(View);
 		}
 
 		// Add streaming view origins, only if there are futher apart than existing origins
@@ -2715,9 +2716,9 @@ void FLumenSceneRenderer::UpdateSurfaceCache(FRDGBuilder& GraphBuilder, FLumenSc
 
 	for (FViewInfo& View : Views)
 	{
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
 		bool bLumenActive =
-			(ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
+			(ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen
 				// Don't update scene lighting for secondary views
 				&& !View.bIsPlanarReflection
 				&& !View.bIsReflectionCapture
@@ -3292,7 +3293,8 @@ void FLumenViewOrigin::Init(const FViewInfo& View)
 	ReferenceView = &View;
 }
 
-FLumenSceneFrameTemporaries::FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views)
+FLumenSceneFrameTemporaries::FLumenSceneFrameTemporaries(const TArray<FViewInfo>& Views, TConstArrayView<FLumenViewMethods> InViewMethods)
+	: ViewMethods(InViewMethods)
 {
 	if (Views[0].bIsSceneCaptureCube)
 	{
@@ -3329,4 +3331,9 @@ FLumenSceneFrameTemporaries::FLumenSceneFrameTemporaries(const TArray<FViewInfo>
 		ViewExtent.X = FMath::Max(ViewExtent.X, View.ViewRect.Max.X);
 		ViewExtent.Y = FMath::Max(ViewExtent.Y, View.ViewRect.Max.Y);
 	}
+}
+
+const FLumenViewMethods& FLumenSceneFrameTemporaries::GetViewMethods(const FViewInfo& View) const
+{
+	return ViewMethods[View.SceneRendererPrimaryViewId];
 }

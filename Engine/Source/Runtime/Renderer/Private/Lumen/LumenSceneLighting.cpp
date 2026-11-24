@@ -153,8 +153,8 @@ void FLumenSceneRenderer::RenderSurfaceCacheLighting(
 
 	for (const FViewInfo& View : Views)
 	{
-		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
-		bAnyLumenActive = bAnyLumenActive || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
+		const FLumenViewMethods& ViewMethods = FrameTemporaries.GetViewMethods(View);
+		bAnyLumenActive = bAnyLumenActive || ViewMethods.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
 	// Surface cache lighting is replaced by the world cache lighting pass

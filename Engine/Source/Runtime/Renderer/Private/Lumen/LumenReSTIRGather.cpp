@@ -1269,7 +1269,7 @@ FSSDSignalTextures FLumenSceneRenderer::RenderReSTIRGather(
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-		LumenReflections::SetupCompositeParameters(View, SceneRenderer.GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, FrameTemporaries.GetViewMethods(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleKernelSize = GLumenReSTIRUpsampleKernelSize;
 		PassParameters->UpsampleNumSamples = GLumenReSTIRUpsampleNumSamples;
 
