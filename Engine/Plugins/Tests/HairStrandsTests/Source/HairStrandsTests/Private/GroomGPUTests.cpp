@@ -5,9 +5,11 @@
 #include "Algo/AllOf.h"
 #include "CanvasTypes.h"
 #include "Components/ActorTestSpawner.h"
+#include "Components/SkyLightComponent.h"
 #include "CQTest.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureCube.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineModule.h"
@@ -30,8 +32,12 @@
 #include "RHIGlobals.h"
 #include "RHIShaderPlatform.h"
 #include "SceneView.h"
+#include "SceneViewStateReference.h"
 #include "ShaderCompiler.h"
+#include "StereoRendering.h"
+#include "StereoRenderUtils.h"
 #include "Tests/GroomGPUTestHooks.h"
+#include "TextureCompiler.h"
 #include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -140,37 +146,61 @@ namespace UE::Groom::Test
 			ASSERT_THAT(IsTrue(Previous == Current, TEXT("Previous pose updated")));
 		}
 
-		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target, double ViewHeight = 50.0)
+		struct FTestView
+		{
+			FIntRect Rect;
+			FVector Origin;
+			FRotator Rotation;
+			EStereoscopicPass StereoPass = EStereoscopicPass::eSSP_FULL;
+			/** Lumen needs one, persistent across frames (radiance cache). */
+			FSceneViewStateInterface* ViewState = nullptr;
+		};
+
+		static void RenderViews(UWorld& World, UTextureRenderTarget2D& Target, const FEngineShowFlags& ShowFlags, TConstArrayView<FTestView> Views)
 		{
 			World.SendAllEndOfFrameUpdates();
 
 			FTextureRenderTargetResource* Resource = Target.GameThread_GetRenderTargetResource();
-			FEngineShowFlags ShowFlags(ESFIM_Game);
-			ShowFlags.SetHair(true);
 			FSceneViewFamilyContext ViewFamily(FSceneViewFamily::ConstructionValues(Resource, World.Scene, ShowFlags).SetTime(World.GetTime()).SetRealtimeUpdate(true));
 			ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, 1.0f));
 
-			const FIntPoint Size(Target.SizeX, Target.SizeY);
-			const FVector ViewOrigin(0.0, 0.0, ViewHeight);
-			FSceneViewInitOptions ViewInitOptions;
-			ViewInitOptions.SetViewRectangle(FIntRect(FIntPoint::ZeroValue, Size));
-			ViewInitOptions.ViewFamily = &ViewFamily;
-			ViewInitOptions.ViewOrigin = ViewOrigin;
-			ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(FRotator(-90.0f, 0.0f, 0.0f)) * FMatrix(
-				FPlane(0, 0, 1, 0),
-				FPlane(1, 0, 0, 0),
-				FPlane(0, 1, 0, 0),
-				FPlane(0, 0, 0, 1));
-			ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(45.0f), float(Size.X), float(Size.Y), 1.0f);
-			ViewInitOptions.FOV = 90.0f;
+			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
+			{
+				const FTestView& TestView = Views[ViewIndex];
+				FSceneViewInitOptions ViewInitOptions;
+				ViewInitOptions.SetViewRectangle(TestView.Rect);
+				ViewInitOptions.ViewFamily = &ViewFamily;
+				ViewInitOptions.ViewOrigin = TestView.Origin;
+				ViewInitOptions.ViewLocation = TestView.Origin;
+				ViewInitOptions.ViewRotation = TestView.Rotation;
+				ViewInitOptions.ViewRotationMatrix = FInverseRotationMatrix(TestView.Rotation) * FMatrix(
+					FPlane(0, 0, 1, 0),
+					FPlane(1, 0, 0, 0),
+					FPlane(0, 1, 0, 0),
+					FPlane(0, 0, 0, 1));
+				ViewInitOptions.ProjectionMatrix = FReversedZPerspectiveMatrix(FMath::DegreesToRadians(45.0f), float(TestView.Rect.Width()), float(TestView.Rect.Height()), 1.0f);
+				ViewInitOptions.FOV = 90.0f;
+				ViewInitOptions.StereoPass = TestView.StereoPass;
+				ViewInitOptions.StereoViewIndex = TestView.StereoPass == EStereoscopicPass::eSSP_FULL ? INDEX_NONE : ViewIndex;
+				ViewInitOptions.SceneViewStateInterface = TestView.ViewState;
 
-			FSceneView* View = new FSceneView(ViewInitOptions);
-			ViewFamily.Views.Add(View);
-			View->StartFinalPostprocessSettings(ViewOrigin);
-			View->EndFinalPostprocessSettings(ViewInitOptions);
+				// FSceneView finds its primary view among the views already in the family: add each before constructing the next
+				FSceneView* View = new FSceneView(ViewInitOptions);
+				ViewFamily.Views.Add(View);
+				View->StartFinalPostprocessSettings(TestView.Origin);
+				View->EndFinalPostprocessSettings(ViewInitOptions);
+			}
 
 			FCanvas Canvas(Resource, nullptr, &World, World.GetShaderPlatform(), FCanvas::CDM_DeferDrawing, 1.0f);
 			GetRendererModule().BeginRenderingViewFamily(&Canvas, &ViewFamily);
+		}
+
+		static void RenderTopDown(UWorld& World, UTextureRenderTarget2D& Target, double ViewHeight = 50.0)
+		{
+			FEngineShowFlags ShowFlags(ESFIM_Game);
+			ShowFlags.SetHair(true);
+			const FTestView View{ FIntRect(0, 0, Target.SizeX, Target.SizeY), FVector(0.0, 0.0, ViewHeight), FRotator(-90.0f, 0.0f, 0.0f) };
+			RenderViews(World, Target, ShowFlags, MakeArrayView(&View, 1));
 		}
 
 		// FPackedVirtualVoxelNodeDesc (HairStrandsVoxelPageCommonStruct.ush): float3 Min, uint PackedPageIndexResolution, float3 Max, uint
@@ -507,6 +537,188 @@ namespace UE::Groom::Test
 				return;
 			}
 			RenderGroomGrid(5, 4, 1, MAX_HAIR_MACROGROUP_COUNT);
+		}
+
+		static void TickAndRenderViews(UWorld& World, UTextureRenderTarget2D& Target, const FEngineShowFlags& ShowFlags, TConstArrayView<FTestView> Views)
+		{
+			World.Tick(LEVELTICK_All, 1.0f / 30.0f);
+			RenderViews(World, Target, ShowFlags, Views);
+		}
+
+		/** Hair is not drawn until its shaders are compiled, and each frame can request new ones (groom material, then hair pass permutations). */
+		static bool RenderUntilShadersSettled(UWorld& World, UTextureRenderTarget2D& Target, const FEngineShowFlags& ShowFlags, TConstArrayView<FTestView> Views)
+		{
+			int32 IdleFrames = 0;
+			for (int32 Frame = 0; Frame < 60 && IdleFrames < 2; ++Frame)
+			{
+				TickAndRenderViews(World, Target, ShowFlags, Views);
+				FlushRenderingCommands();
+				IdleFrames = GShaderCompilingManager->IsCompiling() ? 0 : IdleFrames + 1;
+				GShaderCompilingManager->FinishAllCompilation();
+			}
+			return IdleFrames >= 2;
+		}
+
+		static UTextureRenderTarget2D* CreateFloatTarget(int32 SizeX, int32 SizeY)
+		{
+			UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>();
+			Target->InitCustomFormat(SizeX, SizeY, PF_FloatRGBA, true);
+			Target->UpdateResourceImmediate(true);
+			return Target;
+		}
+
+		/** 64 strands, 20 x 20 cm, centered on the origin and facing LookAtGroomOrigin. */
+		void SpawnFacingGroom(FActorTestSpawner& Spawner)
+		{
+			TArray<int32> VertexCounts;
+			VertexCounts.Init(8, 64);
+			Groom.Reset(CreateGroomAsset(MakeHairDescription(VertexCounts, MakeDDCSalt())));
+			SpawnGroom(Spawner, FVector(20.0, 0.0, 20.0), FVector::ZeroVector);
+		}
+
+		// Looking at the groom along +Y
+		static inline const FVector LookAtGroomOrigin = FVector(0.0, -40.0, 0.0);
+		static inline const FRotator LookAtGroomRotation = FRotator(0.0f, 90.0f, 0.0f);
+
+		/** Raw scene color: no tonemapper dithering, exposure or temporal jitter; the empty world leaves the background black. */
+		static FEngineShowFlags MakeRawSceneColorShowFlags()
+		{
+			FEngineShowFlags ShowFlags(ESFIM_Game);
+			ShowFlags.SetHair(true);
+			ShowFlags.SetPostProcessing(false);
+			ShowFlags.SetEyeAdaptation(false);
+			ShowFlags.SetAntiAliasing(false);
+			ShowFlags.SetTemporalAA(false);
+			return ShowFlags;
+		}
+
+		static double SumRadiance(TConstArrayView<FFloat16Color> Pixels, int32 TargetWidth, const FIntRect& Rect)
+		{
+			double Sum = 0.0;
+			for (int32 Y = Rect.Min.Y; Y < Rect.Max.Y; ++Y)
+			{
+				for (int32 X = Rect.Min.X; X < Rect.Max.X; ++X)
+				{
+					const FLinearColor Color = Pixels[Y * TargetWidth + X].GetFloats();
+					Sum += double(Color.R) + double(Color.G) + double(Color.B);
+				}
+			}
+			return Sum;
+		}
+
+		/** Lumen screen probes are temporally jittered. */
+		bool MatchesMono(const TCHAR* Name, double Radiance, double MonoRadiance)
+		{
+			TestRunner->AddInfo(FString::Printf(TEXT("%s radiance %f, mono %f"), Name, Radiance, MonoRadiance));
+			return Radiance >= 0.8 * MonoRadiance && Radiance <= 1.25 * MonoRadiance;
+		}
+
+		/** Renders Views until shaders settle, then enough frames for Lumen to converge, and returns each view's summed radiance. */
+		bool RenderLumenViews(UWorld& World, int32 SizeX, int32 SizeY, TConstArrayView<FTestView> Views, TArray<double>& OutRadiance)
+		{
+			TStrongObjectPtr<UTextureRenderTarget2D> Target(CreateFloatTarget(SizeX, SizeY));
+			const FEngineShowFlags ShowFlags = MakeRawSceneColorShowFlags();
+			if (!RenderUntilShadersSettled(World, *Target, ShowFlags, Views))
+			{
+				return false;
+			}
+			for (int32 Frame = 0; Frame < 32; ++Frame)
+			{
+				TickAndRenderViews(World, *Target, ShowFlags, Views);
+			}
+			TArray<FFloat16Color> Pixels;
+			if (!Target->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(Pixels) || Pixels.Num() != SizeX * SizeY)
+			{
+				return false;
+			}
+			for (const FTestView& View : Views)
+			{
+				OutRadiance.Add(SumRadiance(Pixels, SizeX, View.Rect));
+			}
+			return true;
+		}
+
+		/**
+		 * Hair lit by the sky through Lumen only: a view offset in the family's buffer (second split-screen view, secondary stereo eye) must match a mono view
+		 * of the same camera. Hair radiance cache probes are marked from view-relative tiles; marking them at buffer-relative positions leaves the offset view dark.
+		 */
+		TEST_METHOD(OffsetViewsMatchMonoLumenHairLighting)
+		{
+			if (SkipWithoutGPU(EHairStrandsShaderType::Strands))
+			{
+				return;
+			}
+			// The probe marking under test only runs for Lumen screen probe gather with its radiance cache
+			FlushRenderingCommands();
+			const FScopedCVar<int32> GICVar(TEXT("r.DynamicGlobalIlluminationMethod"), 1, CVarTag);
+			const FScopedCVar<int32> AllowCVar(TEXT("r.Lumen.DiffuseIndirect.Allow"), 1, CVarTag);
+			const FScopedCVar<int32> RadianceCacheCVar(TEXT("r.Lumen.ScreenProbeGather.RadianceCache"), 1, CVarTag);
+			const FScopedCVar<int32> FinalGatherCVar(TEXT("r.Lumen.FinalGatherMethod"), 1, CVarTag);
+			const FScopedCVar<int32> ScreenProbeCVar(TEXT("r.Lumen.ScreenProbeGather"), 1, CVarTag);
+			const FScopedCVar<int32> ReferenceModeCVar(TEXT("r.Lumen.ScreenProbeGather.ReferenceMode"), 0, CVarTag);
+			ASSERT_THAT(IsTrue(HasCVarValue(TEXT("r.DynamicGlobalIlluminationMethod"), 1) && HasCVarValue(TEXT("r.Lumen.DiffuseIndirect.Allow"), 1)
+				&& HasCVarValue(TEXT("r.Lumen.ScreenProbeGather.RadianceCache"), 1) && HasCVarValue(TEXT("r.Lumen.FinalGatherMethod"), 1)
+				&& HasCVarValue(TEXT("r.Lumen.ScreenProbeGather"), 1) && HasCVarValue(TEXT("r.Lumen.ScreenProbeGather.ReferenceMode"), 0), TEXT("Lumen overrides applied")));
+
+			FActorTestSpawner Spawner;
+			UWorld& World = Spawner.GetWorld();
+			World.BeginPlay();
+			SpawnFacingGroom(Spawner);
+			ASSERT_THAT(IsNotNull(Groom.Get()));
+			UTextureCube* Cubemap = LoadObject<UTextureCube>(nullptr, TEXT("/Engine/MapTemplates/Sky/DaylightAmbientCubemap.DaylightAmbientCubemap"));
+			ASSERT_THAT(IsNotNull(Cubemap));
+			// The capture would otherwise use the stand-in texture of a cubemap still compiling, and is not redone during the test
+			FTextureCompilingManager::Get().FinishCompilation({ Cubemap });
+			ASSERT_THAT(IsFalse(Cubemap->IsDefaultTexture(), TEXT("Cubemap compiled")));
+			AActor& SkyActor = Spawner.SpawnActor<AActor>();
+			USkyLightComponent* SkyLight = NewObject<USkyLightComponent>(&SkyActor);
+			SkyActor.SetRootComponent(SkyLight);
+			SkyLight->SetMobility(EComponentMobility::Movable);
+			SkyLight->SourceType = SLS_SpecifiedCubemap;
+			SkyLight->Cubemap = Cubemap;
+			SkyLight->RegisterComponent();
+			World.UpdateAllSkyCaptures();
+
+			FSceneViewStateReference ViewStates[5];
+
+			constexpr int32 Size = 128;
+			const FIntRect First(0, 0, Size, Size);
+			TArray<double> Mono;
+			{
+				const FTestView View{ First, LookAtGroomOrigin, LookAtGroomRotation, EStereoscopicPass::eSSP_FULL, ViewStates[0].GetForWorld(&World) };
+				ASSERT_THAT(IsTrue(RenderLumenViews(World, Size, Size, MakeArrayView(&View, 1), Mono), TEXT("Mono rendered")));
+			}
+			ASSERT_THAT(IsTrue(Mono[0] > 0.0, TEXT("Sky lights the mono hair")));
+
+			TArray<double> Split;
+			{
+				const FTestView Views[] =
+				{
+					{ First, LookAtGroomOrigin, LookAtGroomRotation, EStereoscopicPass::eSSP_FULL, ViewStates[1].GetForWorld(&World) },
+					{ FIntRect(0, Size, Size, 2 * Size), LookAtGroomOrigin, LookAtGroomRotation, EStereoscopicPass::eSSP_FULL, ViewStates[2].GetForWorld(&World) },
+				};
+				ASSERT_THAT(IsTrue(RenderLumenViews(World, Size, 2 * Size, Views, Split), TEXT("Split-screen rendered")));
+			}
+			ASSERT_THAT(IsTrue(MatchesMono(TEXT("Split-screen top"), Split[0], Mono[0]), TEXT("Split-screen top matches mono")));
+			ASSERT_THAT(IsTrue(MatchesMono(TEXT("Split-screen bottom"), Split[1], Mono[0]), TEXT("Split-screen bottom matches mono")));
+
+			// Unsupported: the instanced secondary eye has no dynamic primitives for the primary eye's hair batches, and no radiance cache of its own
+			if (UE::StereoRenderUtils::FStereoShaderAspects(GMaxRHIShaderPlatform).IsInstancedStereoEnabled())
+			{
+				TestRunner->AddWarning(TEXT("Stereo skipped: hair strands do not support instanced stereo (vr.InstancedStereo)"));
+				return;
+			}
+			TArray<double> Stereo;
+			{
+				const FTestView Views[] =
+				{
+					{ First, LookAtGroomOrigin, LookAtGroomRotation, EStereoscopicPass::eSSP_PRIMARY, ViewStates[3].GetForWorld(&World) },
+					{ FIntRect(Size, 0, 2 * Size, Size), LookAtGroomOrigin, LookAtGroomRotation, EStereoscopicPass::eSSP_SECONDARY, ViewStates[4].GetForWorld(&World) },
+				};
+				ASSERT_THAT(IsTrue(RenderLumenViews(World, 2 * Size, Size, Views, Stereo), TEXT("Stereo rendered")));
+			}
+			ASSERT_THAT(IsTrue(MatchesMono(TEXT("Stereo primary"), Stereo[0], Mono[0]), TEXT("Stereo primary matches mono")));
+			ASSERT_THAT(IsTrue(MatchesMono(TEXT("Stereo secondary"), Stereo[1], Mono[0]), TEXT("Stereo secondary matches mono")));
 		}
 	};
 }
