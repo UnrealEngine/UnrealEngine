@@ -97,7 +97,9 @@
 #include "Chaos/ChaosDebugNameDefines.h"
 
 #if WITH_EDITOR
-	#include "DerivedDataCacheInterface.h"
+	#include "DerivedDataCache.h"
+	#include "DerivedDataCacheKey.h"
+	#include "DerivedDataRequestOwner.h"
 	#include "Editor/UnrealEdTypes.h"
 	#include "Editor/IEditorMiscProvider.h"
 	#include "IHierarchicalLODUtilities.h"
@@ -11177,40 +11179,61 @@ static FAutoConsoleCommandWithWorld DumpLevelCollectionsCmd(
 	);
 
 #if WITH_EDITOR
-FAsyncPreRegisterDDCRequest::~FAsyncPreRegisterDDCRequest()
+struct FAsyncPreRegisterDDCRequest::FPendingGet
 {
-	// Discard any results
-	if (Handle != 0)
-	{
-		WaitAsynchronousCompletion();
-		TArray<uint8> Junk;
-		GetAsynchronousResults(Junk);
-	}
+	/** Empty on a miss or until the request completes. Declared before Owner so that it outlives the request. */
+	TArray<uint8> Data;
+	UE::DerivedData::FRequestOwner Owner{UE::DerivedData::EPriority::Normal};
+};
+
+FAsyncPreRegisterDDCRequest::FAsyncPreRegisterDDCRequest(const FString& InKey, FStringView DebugContext)
+	: DDCKey(InKey)
+	, Pending(MakeUnique<FPendingGet>())
+{
+	using namespace UE::DerivedData;
+	GetCache().GetValue({{{DebugContext}, ConvertLegacyCacheKey(DDCKey)}}, Pending->Owner,
+		[P = Pending.Get()](FCacheGetValueResponse&& Response)
+		{
+			if (Response.Status == EStatus::Ok && Response.Value.GetRawSize() > 0)
+			{
+				const FCompressedBuffer& Data = Response.Value.GetData();
+				P->Data.SetNumUninitialized(IntCastChecked<int32>(Data.GetRawSize()));
+				if (!Data.TryDecompressTo(MakeMemoryView(P->Data)))
+				{
+					P->Data.Reset();
+				}
+			}
+		});
 }
+
+// Destroying Pending cancels its request and waits for it.
+FAsyncPreRegisterDDCRequest::~FAsyncPreRegisterDDCRequest() = default;
 
 bool FAsyncPreRegisterDDCRequest::PollAsynchronousCompletion()
 {
-	if (Handle != 0)
-	{
-		return GetDerivedDataCacheRef().PollAsynchronousCompletion(Handle);
-	}
-	return true;
+	return !Pending || Pending->Owner.Poll();
 }
 
 void FAsyncPreRegisterDDCRequest::WaitAsynchronousCompletion()
 {
-	if (Handle != 0)
+	if (Pending)
 	{
-		GetDerivedDataCacheRef().WaitAsynchronousCompletion(Handle);
+		Pending->Owner.Wait();
 	}
 }
 
 bool FAsyncPreRegisterDDCRequest::GetAsynchronousResults(TArray<uint8>& OutData)
 {
-	check(Handle != 0);
-	bool bResult = GetDerivedDataCacheRef().GetAsynchronousResults(Handle, OutData);
+	check(Pending);
+	Pending->Owner.Wait();
+	bool bResult = false;
+	if (!Pending->Data.IsEmpty())
+	{
+		OutData = MoveTemp(Pending->Data);
+		bResult = true;
+	}
+	Pending.Reset();
 	// invalidate request after results received
-	Handle = 0;
 	DDCKey = TEXT("");
 	return bResult;
 }

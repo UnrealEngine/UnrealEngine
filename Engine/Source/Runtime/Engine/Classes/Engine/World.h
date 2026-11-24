@@ -509,19 +509,23 @@ struct FWorldRenameFromRootContext
 /* FAsyncPreRegisterDDCRequest - info about an async DDC request that we're going to wait on before registering components */
 class FAsyncPreRegisterDDCRequest
 {
+	struct FPendingGet;
+
 	/* DDC Key used for the request */
 	FString DDCKey;
 
-	/* Handle for Async DDC request. 0 if no longer invalid. */
-	uint32 Handle;
+	/* Cache request started by the constructor. Null once the results have been received. */
+	TUniquePtr<FPendingGet> Pending;
 public:
-	/** constructor */
-	FAsyncPreRegisterDDCRequest(const FString& InKey, uint32 InHandle)
-	: DDCKey(InKey)
-	, Handle(InHandle)
-	{}
+	/**
+	 * Starts an async cache get for the value stored under a legacy cache key string.
+	 *
+	 * @param InKey          Legacy cache key string. The request uses UE::DerivedData::ConvertLegacyCacheKey(InKey).
+	 * @param DebugContext   Name for the request, typically the path to the object that the data is for.
+	 */
+	UE_API FAsyncPreRegisterDDCRequest(const FString& InKey, FStringView DebugContext);
 
-	/** destructor */
+	/** destructor. Cancels the request if it is still in flight. */
 	UE_API ~FAsyncPreRegisterDDCRequest();
 
 	/** returns true if the request is complete */
