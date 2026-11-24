@@ -131,8 +131,8 @@ public class Python3 : ModuleRules
 					new PythonSDKPaths(Python.BinaryDir, new List<string>() { Path.Combine(Python.SourceDir, "include") }, new List<string>() { Python.WindowsImportLib }),
 
 					// If you uncomment/add a discovery path here, ensure to discover the 64-bit version of Python. As of Python 3.9.7, the 32-bit version still available on Windows (and will crash the engine if used). To avoid editing this file, use UE_PYTHON_DIR environment variable.
-					//DiscoverPythonSDK("C:/Program Files/Python311"),
-					//DiscoverPythonSDK("C:/Python311"),
+					//DiscoverPythonSDK("C:/Program Files/Python313"),
+					//DiscoverPythonSDK("C:/Python313"),
 				}
 			);
 		}
@@ -308,9 +308,9 @@ public static class Python3Versions
 	/// <summary>One version of Python for one platform: where it lives and what its files are called.</summary>
 	public sealed class Selection
 	{
-		/// <summary>Major.minor, e.g. "3.11"</summary>
+		/// <summary>Major.minor, e.g. "3.13"</summary>
 		public string Version;
-		/// <summary>Version without the dot, e.g. "311"</summary>
+		/// <summary>Version without the dot, e.g. "313"</summary>
 		public string Tag;
 		/// <summary>Folder under Python3 that holds the platform folder; "." is the unversioned folder</summary>
 		public string Dir;
