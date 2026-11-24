@@ -60,8 +60,13 @@ bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* A
 					UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : (%ls) %ls", *NodeString, *Message.Text.ToString());
 				}
 			});
-		Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {});
-		return bHasError;
+		// A null evaluator means evaluation never started (e.g. graph compilation failed), which is not reported through the context log
+		if (!Context.EvaluateGraph<FDataflowDirectEvaluator>(Dataflow, {}))
+		{
+			UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : Failed to start evaluation of Dataflow Asset : %ls", *Dataflow->GetFName().ToString());
+			return false;
+		}
+		return !bHasError;
 	}
 	UE_LOGF(LogChaosDataflow, Error, "EvaluateDataflow : Invalid Dataflow Asset : %ls", *(Dataflow? Dataflow->GetFName().ToString(): FString(TEXT("null"))));
 	return false;
