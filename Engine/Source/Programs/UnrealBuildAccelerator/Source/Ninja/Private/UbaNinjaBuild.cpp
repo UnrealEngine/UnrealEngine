@@ -63,6 +63,7 @@ namespace uba
 		NinjaParseState& state,
 		bool noShowIncludes,
 		const NinjaLogIndex& logIndex,
+		const Vector<u32>& depOutputs,
 		bool explain)
 	{
 		u64 t0 = GetTime();
@@ -186,8 +187,9 @@ namespace uba
 		Vector<u8> clean(edgeCount, 0);
 		UnorderedSet<u32> neededAliases;
 		Vector<u32> aliases;
-		UnorderedSet<StringKey> aliasSources;
-		UnorderedMap<StringKey, u64> inputMtimes;
+		UnorderedSet<StringKey> sourceInputs;
+		UnorderedMap<StringKey, u64> virtualMtimes, sourceLinkMtimes;
+		auto producerOf = [&](u32 id) { return id < outputToEdge.size() ? outputToEdge[id] : ~0u; };
 		for (u32 i : topoOrder)
 		{
 			const auto& e = edges[i];
@@ -201,7 +203,7 @@ namespace uba
 
 			auto needInput = [&](u32 id)
 			{
-				u32 producer = id < outputToEdge.size() ? outputToEdge[id] : ~0u;
+				u32 producer = producerOf(id);
 				if (producer != ~0u && edges[producer].ruleName == phonyId)
 					neededAliases.insert(producer);
 				return producer;
@@ -209,8 +211,8 @@ namespace uba
 			auto pushInput = [&](u32 id)
 			{
 				StringKey key = pushPathKey(id);
-				if (needInput(id) == ~0u && isAlias && UBA_SUPPORT_SYMLINKS)
-					aliasSources.insert(key);
+				if (needInput(id) == ~0u && UBA_SUPPORT_SYMLINKS)
+					sourceInputs.insert(key);
 			};
 			EdgePaths& ep = edgePaths[i];
 
@@ -233,7 +235,7 @@ namespace uba
 			if (e.phonyOutput)
 				if (auto log = logIndex.logByOutputKey.find(ep.primaryOutKey); log != logIndex.logByOutputKey.end())
 					for (u32 k = ep.outStart; k < ep.inStart; ++k)
-						inputMtimes.emplace(pathKeys[k], log->second.outMtime);
+						virtualMtimes.emplace(pathKeys[k], log->second.outMtime);
 
 			if (isAlias) continue;
 			if (auto deps = state.discoveredDeps.find(i); deps != state.discoveredDeps.end())
@@ -254,6 +256,8 @@ namespace uba
 						if (registered & bit) continue;
 						registered |= bit;
 						const auto& path = logIndex.depPaths[pathId];
+						if (UBA_SUPPORT_SYMLINKS && depOutputs[pathId] == ~0u)
+							sourceInputs.insert(path.key);
 						registerDir(StringView(logIndex.depPathBuf.data() + path.offset, path.len), path.key);
 					}
 				}
@@ -264,7 +268,6 @@ namespace uba
 
 		// Phase 2: parallel directory stat. Each unique parent dir walked once
 		// via TraverseDir; cache files and directories by full path.
-		UnorderedSet<StringKey> epochSymlinks;
 		Futex mtimeLock;
 
 		if (!uniqueDirs.empty())
@@ -290,19 +293,14 @@ namespace uba
 								? ToStringKeyLower(StringView(full.data, full.count))
 								: ToStringKeyNoCheck(full.data, full.count);
 							#if UBA_SUPPORT_SYMLINKS
-							if (IsSymlink(entry.attributes) && aliasSources.contains(fileKey))
+							if (IsSymlink(entry.attributes) && sourceInputs.contains(fileKey))
 							{
 								struct stat info;
 								u64 targetTime = stat(full.data, &info) == 0 ? FromTimeSpec(info.st_mtimespec) : ~u64(0);
 								SCOPED_FUTEX(mtimeLock, lock);
-								inputMtimes.emplace(fileKey, targetTime);
+								sourceLinkMtimes.emplace(fileKey, Max(entry.lastWritten, targetTime));
 							}
 							#endif
-							if (!entry.lastWritten && IsSymlink(entry.attributes))
-							{
-								SCOPED_FUTEX(mtimeLock, lock);
-								epochSymlinks.insert(fileKey);
-							}
 							(IsDirectory(entry.attributes) ? dirs : local).emplace_back(fileKey, entry.lastWritten);
 						});
 
@@ -333,12 +331,19 @@ namespace uba
 			return &dir->second;
 		};
 
-		auto getInputMtime = [&](StringKey key) -> const u64*
+		// The same link can be a source under one spelling and a generated output under another.
+		auto getInputMtime = [&](StringKey key, u32 producer) -> const u64*
 		{
-			if (!inputMtimes.empty())
-				if (auto it = inputMtimes.find(key); it != inputMtimes.end())
+			const auto& overrides = producer == ~0u ? sourceLinkMtimes : virtualMtimes;
+			if (!overrides.empty())
+				if (auto it = overrides.find(key); it != overrides.end())
 					return &it->second;
 			return getMtime(key);
+		};
+
+		auto inputId = [](const NinjaBuildEdge& edge, const EdgePaths& ep, u32 k)
+		{
+			return k < ep.implicitInStart ? edge.inputs[k - ep.inStart] : edge.implicitDeps[k - ep.implicitInStart];
 		};
 
 		// Existing alias paths keep their own timestamps. Only absent outputs inherit
@@ -351,7 +356,7 @@ namespace uba
 			u64 newest = 0;
 			for (u32 k = ep.inStart; k < ep.end; ++k)
 			{
-				if (const u64* t = getInputMtime(pathKeys[k]))
+				if (const u64* t = getInputMtime(pathKeys[k], producerOf(inputId(edge, ep, k))))
 					newest = Max(newest, *t);
 				else
 					clean[i] = 0;
@@ -359,7 +364,7 @@ namespace uba
 			for (u32 k = ep.outStart; k < ep.inStart; ++k)
 			{
 				if (getMtime(pathKeys[k])) continue;
-				inputMtimes.emplace(pathKeys[k], newest);
+				virtualMtimes.emplace(pathKeys[k], newest);
 				if (ep.inStart == ep.end && edge.orderOnlyDeps.empty())
 					clean[i] = 0;
 			}
@@ -472,18 +477,17 @@ namespace uba
 					return;
 				}
 
-				auto inputIsClean = [&](StringKey key, const u64* mtime)
+				auto inputIsClean = [&](const u64* mtime)
 				{
-					// The scan timestamps the link itself. An epoch link can point to a newer input.
-					return mtime ? *mtime <= minOut && (*mtime || !epochSymlinks.contains(key)) : !directoryOutput;
+					return mtime ? *mtime <= minOut : !directoryOutput;
 				};
 
 				// 3. Declared input freshness
 				// Suppress a directory-producing rule only if all its freshness inputs are present.
 				for (u32 k = ep.inStart; k < ep.end; ++k)
 				{
-					const u64* t = getInputMtime(pathKeys[k]);
-					if (inputIsClean(pathKeys[k], t))
+					const u64* t = getInputMtime(pathKeys[k], producerOf(inputId(edge, ep, k)));
+					if (inputIsClean(t))
 						continue;
 					++dbgReason[4];
 					if (explain || dbgReason[4] <= 3)
@@ -491,9 +495,9 @@ namespace uba
 						auto n = dbgFirstOutName(i);
 						u64 mtime = t ? *t : 0;
 						bool implicit = k >= ep.implicitInStart;
-						auto in = stringPool.GetString(implicit ? edge.implicitDeps[k - ep.implicitInStart] : edge.inputs[k - ep.inStart]);
+						auto in = stringPool.GetString(inputId(edge, ep, k));
 						logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  in=\"%.*hs\"(%s) inT=%llu outT=%llu delta=%lld"),
-							!t ? TC("missing-input") : *t ? TC("input-newer") : TC("epoch-symlink"), n.length, n.data, in.length, in.data,
+							t ? TC("input-newer") : TC("missing-input"), n.length, n.data, in.length, in.data,
 							implicit ? TC("implicit") : TC("declared"), (unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 					}
 					return;
@@ -506,9 +510,10 @@ namespace uba
 					const auto& de = depIt->second;
 					for (u32 k = 0; k < de.depCount; ++k)
 					{
-						const auto& path = logIndex.GetDep(de.depOffset + k);
-						const u64* t = getInputMtime(path.key);
-						if (t && inputIsClean(path.key, t))
+						u32 pathId = logIndex.flatDeps[de.depOffset + k];
+						const auto& path = logIndex.depPaths[pathId];
+						const u64* t = getInputMtime(path.key, depOutputs[pathId]);
+						if (t && inputIsClean(t))
 							continue;
 						++dbgReason[5];
 						if (explain || dbgReason[5] <= 3)
@@ -516,7 +521,7 @@ namespace uba
 							auto n = dbgFirstOutName(i);
 							u64 mtime = t ? *t : 0;
 							logger.Logf(explainLevel, TC("UTD[%s]: %.*hs  dep=\"%.*s\" depT=%llu outT=%llu delta=%lld"),
-								!t ? TC("missing-dep") : *t ? TC("dep-newer") : TC("epoch-symlink"), n.length, n.data,
+								t ? TC("dep-newer") : TC("missing-dep"), n.length, n.data,
 								path.len, logIndex.depPathBuf.data() + path.offset,
 								(unsigned long long)mtime, (unsigned long long)minOut, (long long)(mtime - minOut));
 						}
@@ -539,7 +544,7 @@ namespace uba
 			const auto& edge = edges[i];
 			auto hasDirtyProducer = [&](u32 id)
 			{
-				u32 producer = id < outputToEdge.size() ? outputToEdge[id] : ~0u;
+				u32 producer = producerOf(id);
 				return producer != ~0u && edgesToBuildFlags[producer] && !clean[producer];
 			};
 
@@ -772,6 +777,7 @@ namespace uba
 		// adjacency, not a second full graph, and use it consistently for target
 		// selection, topology, dirty propagation and dispatch. A generated input is
 		// never merely a timestamp check: its producer must finish before the read.
+		Vector<u32> depOutputs;
 		if (!context.cleanOnly && !context.logIndex.depsByOutputKey.empty())
 		{
 			u64 start = GetTime();
@@ -796,7 +802,6 @@ namespace uba
 				for (u32 id : edge.implicitOutputs) registerOutput(id);
 			}
 			// Resolve shared inputs once instead of hashing them for every consumer.
-			Vector<u32> depOutputs;
 			depOutputs.reserve(context.logIndex.depPaths.size());
 			for (const auto& depPath : context.logIndex.depPaths)
 				depOutputs.push_back(outputIds.find(depPath.key)->second);
@@ -1030,7 +1035,7 @@ namespace uba
 		// Up-to-date check — see SuppressUpToDateEdges. Skipped for -rebuild/-clean.
 		if (!context.rebuild && !context.cleanOnly && context.checkUpToDate)
 		{
-			SuppressUpToDateEdges(logger, parser, context.workingDir, workManager, topoOrder, state, context.noShowIncludes, context.logIndex, context.explain);
+			SuppressUpToDateEdges(logger, parser, context.workingDir, workManager, topoOrder, state, context.noShowIncludes, context.logIndex, depOutputs, context.explain);
 		}
 		else if (!context.checkUpToDate)
 		{

@@ -422,6 +422,53 @@ namespace uba
 		return f.Write(".ninja_deps", StringView((const char*)data, u32(writer.GetPosition())));
 	}
 
+	UBA_TEST(NinjaBehavior, SourceSymlinkFreshness)
+	{
+		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
+		{
+			NinjaFixture f{logger, session, ToView(workingDir), {}};
+			auto setTime = [&](const char* name, time_t seconds)
+			{
+				timespec times[] = {{0, UTIME_OMIT}, {seconds, 0}};
+				return utimensat(AT_FDCWD, StringBuffer<>(f.dir).Append(name).data, times, AT_SYMLINK_NOFOLLOW) == 0;
+			};
+			StringBuffer<> source(f.dir), logged(f.dir);
+			source.Append(TCV("source"));
+			logged.Append(TCV("logged"));
+			CHECK_TRUE(f.Write("target", TCV("first")) && symlink("target", source.data) == 0 && symlink("target", logged.data) == 0);
+			CHECK_TRUE(f.Write("build.ninja", TCV(
+				"rule read\n  command = cat $dep > $out\n"
+				"build declared: read source\n  dep = source\nbuild discovered: read\n  dep = logged\nbuild all: phony declared discovered\n")));
+			CHECK_TRUE(f.Run("-stop-on-error"));
+			CHECK_TRUE(WriteNinjaDeps(f, {"discovered", "logged"}, {{0, 1}}));
+			CHECK_TRUE(f.Write("target", TCV("second")) && setTime("target", 300));
+			CHECK_TRUE(setTime("declared", 200) && setTime("discovered", 200) && setTime("source", 100) && setTime("logged", 100));
+			CHECK_TRUE(f.Run("-stop-on-error"));
+			CHECK_TRUE(CheckNinjaContents(f, "declared", "second") && CheckNinjaContents(f, "discovered", "second") && CheckNinjaNoop(f));
+
+			CHECK_TRUE(f.Write("older", TCV("third")) && setTime("older", 100));
+			CHECK_TRUE(DeleteFileW(logged.data) && symlink("older", logged.data) == 0 && setTime("logged", 300));
+			CHECK_TRUE(setTime("discovered", 200) && WriteNinjaDeps(f, {"discovered", "logged"}, {{0, 1}}));
+			CHECK_TRUE(f.Run("-stop-on-error") && CheckNinjaContents(f, "discovered", "third"));
+
+			StringBuffer<> manifest(TCV("rule read\n  command = cat source > $out\nrule link\n  command = ln -sf target source\n"
+				"build source: link\nbuild generated: read source\nbuild absolute: read "));
+			for (u32 i = 0; i != source.count; ++i)
+			{
+				tchar c = source[i];
+				if (c == ' ' || c == '$' || c == ':') manifest.Append('$');
+				manifest.Append(c);
+			}
+			manifest.Append(TCV("\nbuild all: phony generated absolute\n"));
+			CHECK_TRUE(f.Write("build.ninja", manifest) && f.Run("-stop-on-error"));
+			CHECK_TRUE(DeleteFileW(StringBuffer<>(f.dir).Append(TCV(".ninja_deps")).data));
+			CHECK_TRUE(setTime("generated", 200) && setTime("absolute", 200) && setTime("source", 100));
+			CHECK_TRUE(f.Run("-n -v"));
+			CHECK_TRUE(!ToView(f.output).Contains(TCV("cat source > generated")) && ToView(f.output).Contains(TCV("cat source > absolute")));
+			return true;
+		});
+	}
+
 	UBA_TEST(NinjaBehavior, RemovedDiscoveredInput)
 	{
 		return RunLocal(logger, testRootDir, [](LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction&, uintptr_t)
