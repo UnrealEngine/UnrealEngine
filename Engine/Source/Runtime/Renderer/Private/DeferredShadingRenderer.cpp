@@ -1136,7 +1136,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 	{
 		// TODO: Could have a persistent HardwareRayTracingHitDataBuffer and update using DirtyPersistentRayTracingShaderBindings
 		// instead of always recreating the buffer using VisibleRayTracingShaderBindings
-		LumenHardwareRayTracingHitDataBuffer = SetupLumenHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
+		LumenHardwareRayTracingHitDataBuffer = GetSceneExtensionRenderer<FLumenSceneRenderer>().SetupHardwareRayTracingHitGroupBuffer(GraphBuilder, VisibleRayTracingShaderBindings);
 	}
 
 	// Persistent SBTs are shared: the owning view (first view with a ray tracing pass) commits them, and later views reuse its bindings pass as their dependency.
@@ -1788,6 +1788,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	FHeightFogSceneRenderer& FogRenderer = GetSceneExtensionRenderer<FHeightFogSceneRenderer>();
 	FMegaLightsSceneRenderer& MegaLightsRenderer = GetSceneExtensionRenderer<FMegaLightsSceneRenderer>();
 	FHairStrandsSceneRenderer& HairStrandsRenderer = GetSceneExtensionRenderer<FHairStrandsSceneRenderer>();
+	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
 
 #if !UE_BUILD_SHIPPING
 	RenderCaptureInterface::FScopedCapture RenderCapture(GCaptureNextDeferredShadingRendererFrame-- == 0, GraphBuilder, TEXT("DeferredShadingSceneRenderer"));
@@ -1899,10 +1900,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	
 			if (InitViewTaskDatas.LumenFrameTemporaries)
 			{
-				BeginUpdateLumenSceneTasks(GraphBuilder, *InitViewTaskDatas.LumenFrameTemporaries);
+				LumenRenderer.BeginUpdateSurfaceCacheTasks(GraphBuilder, *InitViewTaskDatas.LumenFrameTemporaries);
 			}
 	
-			BeginGatherLumenLights(*InitViewTaskDatas.LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting, InitViewTaskDatas.VisibilityTaskData, UpdateLightFunctionAtlasTask);
+			LumenRenderer.BeginGatherLights(*InitViewTaskDatas.LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting, InitViewTaskDatas.VisibilityTaskData, UpdateLightFunctionAtlasTask);
 		}
 
 		if (bNaniteEnabled)
@@ -2820,7 +2821,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		// Lumen updates need access to sky atmosphere LUT.
 		ExternalAccessQueue.Submit(GraphBuilder);
 
-		UpdateLumenScene(GraphBuilder, LumenFrameTemporaries);
+		LumenRenderer.UpdateSurfaceCache(GraphBuilder, LumenFrameTemporaries);
 
 		// Reset the common DitheredHalfResDepth texture.
 		SceneTextures.DitheredHalfResDepth = nullptr;
@@ -2968,11 +2969,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #endif
 			{
 				LLM_SCOPE_BYTAG(Lumen);
-				BeginGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
-				RenderLumenSceneLighting(GraphBuilder, LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting);
+				LumenRenderer.BeginGatheringSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries);
+				LumenRenderer.RenderSurfaceCacheLighting(GraphBuilder, LumenFrameTemporaries, InitViewTaskDatas.LumenDirectLighting);
 			}
 
-			MarkLumenRadianceCacheForTranslucencyReflections(GraphBuilder, SceneTextures, LumenFrameTemporaries);
+			LumenRenderer.MarkRadianceCacheForTranslucencyReflections(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 
 			if (MegaLights::VolumeUseAsyncCompute(MegaLightsContext) && MegaLights::UseTranslucencyVolumeMarkTexture(MegaLightsContext))
 			{
@@ -3195,10 +3196,10 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				bNeedToSetupRayTracingRenderingData = false;
 			}
 
-			RenderLumenWorldCache(GraphBuilder, SceneTextures, LumenFrameTemporaries);
+			LumenRenderer.RenderWorldCache(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 #endif // RHI_RAYTRACING
 
-			DispatchAsyncLumenIndirectLightingWork(
+			LumenRenderer.DispatchAsyncIndirectLightingWork(
 				GraphBuilder,
 				SceneTextures,
 				InstanceCullingManager,
@@ -3451,7 +3452,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					VirtualShadowMapArray);
 			}
 
-			RenderLumenPTDirectLighting(GraphBuilder, SceneTextures, LumenPTFrameTemporaries);
+			LumenRenderer.RenderPTDirectLighting(GraphBuilder, SceneTextures, LumenPTFrameTemporaries);
 
 			RenderTranslucencyLightingVolume(GraphBuilder, TranslucencyLightingVolumeTextures, SortedLightSet);
 		}
@@ -4000,7 +4001,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 #if RHI_RAYTRACING
 			if (EnumHasAnyFlags(TranslucencyViewsToRender, ETranslucencyView::RayTracing))
 			{
-				if (!RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData))
+				if (!LumenRenderer.RenderRayTracedTranslucency(GraphBuilder, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData))
 				{
 					RenderRayTracingTranslucency(GraphBuilder, SceneTextures.Color);
 				}
@@ -4012,9 +4013,9 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 			{
 				FViewInfo& View = Views[ViewIndex];
-				if (IsLumenFrontLayerTranslucencyEnabled(View))
+				if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View))
 				{
-					RenderLumenFrontLayerTranslucencyReflections(GraphBuilder, View, ViewIndex, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
+					LumenRenderer.RenderFrontLayerTranslucencyReflections(GraphBuilder, View, ViewIndex, SceneTextures, LumenFrameTemporaries, FrontLayerTranslucencyData);
 				}
 			}
 
@@ -4208,7 +4209,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 		if (bRenderDeferredLighting)
 		{
-			RenderLumenMiscVisualizations(GraphBuilder, SceneTextures, LumenFrameTemporaries);
+			LumenRenderer.RenderMiscVisualizations(GraphBuilder, SceneTextures, LumenFrameTemporaries);
 			RenderDiffuseIndirectAndAmbientOcclusion(
 				GraphBuilder,
 				SceneTextures,
@@ -4385,7 +4386,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		// After AddPostProcessingPasses in case of Lumen Visualizations writing to feedback
-		FinishGatheringLumenSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries, SceneTextures);
+		LumenRenderer.FinishGatheringSurfaceCacheFeedback(GraphBuilder, Views[0], LumenFrameTemporaries, SceneTextures);
 
 		StochasticLighting::QueueExtractHistory(GraphBuilder, Views, LumenFrameTemporaries, FrontLayerTranslucencyData, SceneTextures);
 

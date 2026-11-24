@@ -807,10 +807,10 @@ bool HasFrontLayerTranslucencyDraws(const FScene* Scene, const FViewInfo& View)
 		&& Scene->GetExtension<Nanite::FMaterialsSceneExtension>().GetRasterPipelines(ENaniteMeshPass::BasePass).HasFrontLayerTranslucentBins();
 }
 
-bool FDeferredShadingSceneRenderer::IsLumenFrontLayerTranslucencyEnabled(const FViewInfo& View) const
+bool FLumenSceneRenderer::IsFrontLayerTranslucencyEnabled(const FViewInfo& View) const
 {
-	return HasFrontLayerTranslucencyDraws(Scene, View)
-		&& ((GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
+	return HasFrontLayerTranslucencyDraws(&Scene, View)
+		&& ((SceneRenderer.GetViewPipelineState(View).ReflectionsMethod == EReflectionsMethod::Lumen
 		&& Lumen::UseFrontLayerTranslucencyReflections(View))
 		|| RayTracedTranslucency::IsEnabled(View));
 }
@@ -837,6 +837,8 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	bool bRenderOnlyForVSMPageMarking,
 	TArrayView<Nanite::FRasterResults> NaniteRasterResults)
 {
+	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
+
 	// bNeedFrontLayerData:
 	// 0 : No front layer
 	// 1 : Front layer data requested by Lumen reflection
@@ -856,7 +858,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 			for (FViewInfo& View : InViews)
 			{
 				bValidHistory = bValidHistory || IsFrontLayerHistoryValid(View);
-				bWillLumenOrMegaLightsRenderFrontLayer |= IsLumenFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
+				bWillLumenOrMegaLightsRenderFrontLayer |= LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
 				bAnyViewHasFrontLayerDraws |= HasFrontLayerTranslucencyDraws(Scene, View);
 			}
 
@@ -871,7 +873,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		// Check if any view require translucent front layer data
 		for (const FViewInfo& View : InViews)
 		{
-			if (IsLumenFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
+			if (LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
 			{
 				bNeedFrontLayerData = 1;
 				break;
@@ -942,7 +944,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 
 			for (const FViewInfo& View : InViews)
 			{
-				if (bNeedFrontLayerData > 1 || IsLumenFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
+				if (bNeedFrontLayerData > 1 || LumenRenderer.IsFrontLayerTranslucencyEnabled(View) || MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View))
 				{
 					ViewRectsToClear.Add(View.ViewRect);
 				}
@@ -995,7 +997,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 		for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ++ViewIndex)
 		{
 			FViewInfo& View = InViews[ViewIndex];
-			const bool bIsLumenFrontLayerTranslucencyEnabled = IsLumenFrontLayerTranslucencyEnabled(View);
+			const bool bIsLumenFrontLayerTranslucencyEnabled = LumenRenderer.IsFrontLayerTranslucencyEnabled(View);
 			const bool bIsMegaLightsFrontLayerTranslucencyEnabled = MegaLights::IsFrontLayerTranslucencyEnabled(Scene, View);
 			const bool bViewNeedFrontLayer = bNeedFrontLayerData > 1 || bIsLumenFrontLayerTranslucencyEnabled || bIsMegaLightsFrontLayerTranslucencyEnabled;
 
@@ -1036,7 +1038,7 @@ FFrontLayerTranslucencyData FDeferredShadingSceneRenderer::RenderFrontLayerTrans
 	return Out;
 }
 
-void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections(
+void FLumenSceneRenderer::RenderFrontLayerTranslucencyReflections(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	int32 ViewIndex,
@@ -1056,7 +1058,7 @@ void FDeferredShadingSceneRenderer::RenderLumenFrontLayerTranslucencyReflections
 		FLumenReflectionsConfig LumenReflectionsConfig;
 		LumenReflectionsConfig.FrontLayerTranslucencyData = &FrontLayerTranslucencyData;
 
-		FRDGTextureRef ReflectionTexture = RenderLumenReflections(
+		FRDGTextureRef ReflectionTexture = RenderReflections(
 			GraphBuilder,
 			View,
 			ViewIndex,

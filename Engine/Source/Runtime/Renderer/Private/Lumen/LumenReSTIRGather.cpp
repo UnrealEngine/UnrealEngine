@@ -934,7 +934,7 @@ FReservoirUAVs CreateReservoirUAVs(FRDGBuilder& GraphBuilder, const FReservoirTe
 	return UAVs;
 }
 
-FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
+FSSDSignalTextures FLumenSceneRenderer::RenderReSTIRGather(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -976,8 +976,9 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 	ReSTIRParameters.BlueNoise = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleFrame);
 
+	const bool bSurfaceCacheFeedback = false;
 	FLumenCardTracingParameters TracingParameters;
-	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, false, TracingParameters);
+	GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(Scene, View), FrameTemporaries, bSurfaceCacheFeedback, TracingParameters);
 
 	const bool bValidateTemporalReservoirs = View.ViewState 
 		&& GLumenReSTIRValidateTemporalReservoirsEveryNFrames > 0
@@ -1268,7 +1269,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, SceneRenderer.GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleKernelSize = GLumenReSTIRUpsampleKernelSize;
 		PassParameters->UpsampleNumSamples = GLumenReSTIRUpsampleNumSamples;
 
@@ -1341,11 +1342,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	DenoiserOutputs.Textures[1] = SystemTextures.Black;
 	DenoiserOutputs.Textures[2] = RoughSpecularIndirect;
 
-	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily.EngineShowFlags.LumenShortRangeAmbientOcclusion)
+	if (GLumenReSTIRGatherShortRangeAmbientOcclusion != 0 && ViewFamily->EngineShowFlags.LumenShortRangeAmbientOcclusion)
 	{
 		float MaxScreenTraceFraction = GLumenReSTIRGatherShortRangeAOMaxScreenTraceFraction;
 		const uint32 DownsampleFactor = LumenShortRangeAO::GetRequestedDownsampleFactor();
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), DownsampleFactor, 1.0f, ComputePassFlags);
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, &Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, FVector2f(MaxScreenTraceFraction), DownsampleFactor, 1.0f, ComputePassFlags);
 	}
 
 	return DenoiserOutputs;
@@ -1353,4 +1354,4 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 	FSSDSignalTextures DenoiserOutputs;
 	return DenoiserOutputs;
 #endif
-}
+}

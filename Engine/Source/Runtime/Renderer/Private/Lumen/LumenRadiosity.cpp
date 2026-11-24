@@ -1094,7 +1094,7 @@ void LumenRadiosity::AddRadiosityPass(
 	LumenSceneData.RadiosityProbeSHBlueAtlas = GraphBuilder.ConvertToExternalTexture(RadiosityFrameTemporaries.ProbeSHBlueAtlas);
 }
 
-void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
+void FLumenSceneRenderer::RenderSurfaceCacheRadiosity(
 	FRDGBuilder& GraphBuilder, 
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const LumenRadiosity::FFrameTemporaries& RadiosityFrameTemporaries,
@@ -1103,20 +1103,20 @@ void FDeferredShadingSceneRenderer::RenderRadiosityForLumenScene(
 {
 	LLM_SCOPE_BYTAG(Lumen);
 
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 
-	if (LumenRadiosity::IsEnabled(ViewFamily))
+	if (LumenRadiosity::IsEnabled(*ViewFamily))
 	{
 		if (LumenSceneData.bFinalLightingAtlasContentsValid && CardUpdateContext.MaxUpdateTiles > 0)
 		{
 			RDG_EVENT_SCOPE(GraphBuilder, "Radiosity");
 
 			FLumenCardTileUpdateContext CardTileUpdateContext;
-			const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
+			const bool bRenderSkylight = Lumen::ShouldHandleSkyLight(&Scene, *ViewFamily);
 
 			LumenRadiosity::AddRadiosityPass(
 				GraphBuilder,
-				Scene,
+				&Scene,
 				Views,
 				bRenderSkylight,
 				LumenSceneData,
@@ -1229,17 +1229,17 @@ BEGIN_SHADER_PARAMETER_STRUCT(FVisualizeRadiosityProbeParameters, )
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void FDeferredShadingSceneRenderer::RenderLumenRadiosityProbeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
+void FLumenSceneRenderer::RenderRadiosityProbeVisualization(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	const FViewInfo& View = Views[0];
-	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 	const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 	if (Views.Num() == 1
 		&& View.ViewState
 		&& bAnyLumenActive
-		&& LumenRadiosity::IsEnabled(ViewFamily)
+		&& LumenRadiosity::IsEnabled(*ViewFamily)
 		&& LumenSceneData.bFinalLightingAtlasContentsValid
 		&& LumenSceneData.RadiosityProbeSHRedAtlas
 		&& LumenSceneData.RadiosityProbeSHGreenAtlas

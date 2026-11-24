@@ -1936,9 +1936,11 @@ struct FLumenDirectLightingTaskData
 
 uint32 PackRG16(float In0, float In1);
 
-void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFrameTemporaries& FrameTemporaries, FLumenDirectLightingTaskData*& TaskData, IVisibilityTaskData* VisibilityTaskData, UE::Tasks::FTask UpdateLightFunctionAtlasTask)
+void FLumenSceneRenderer::BeginGatherLights(const FLumenSceneFrameTemporaries& FrameTemporaries, FLumenDirectLightingTaskData*& TaskData, IVisibilityTaskData* VisibilityTaskData, UE::Tasks::FTask UpdateLightFunctionAtlasTask)
 {
-	if (HasRayTracedOverlay(ViewFamily))
+	FSceneRenderingBulkObjectAllocator& Allocator = SceneRenderer.Allocator;
+
+	if (HasRayTracedOverlay(*ViewFamily))
 	{
 		return;
 	}
@@ -1947,11 +1949,11 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 
 	for (const FViewInfo& View : Views)
 	{
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 		bAnyLumenActive |= ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
-	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0 || LumenWorldCache::IsEnabled(ViewFamily))
+	if (!bAnyLumenActive || CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() == 0 || LumenWorldCache::IsEnabled(*ViewFamily))
 	{
 		return;
 	}
@@ -1962,20 +1964,20 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 	Prerequisites.Add(VisibilityTaskData->GetComputeLightVisibilityTask());
 	Prerequisites.Add(UpdateLightFunctionAtlasTask);
 
-	auto Params = Scene->LightSceneData.MakeParameters()
-		.Read(Scene->LightSceneData.LightSceneInfoCompact);
+	auto Params = Scene.LightSceneData.MakeParameters()
+		.Read(Scene.LightSceneData.LightSceneInfoCompact);
 	TaskData->Task =  SceneData::AddProcessingTask(Params, { .Prerequisites = MoveTemp(Prerequisites) },
-	[TaskData, Scene = this->Scene, &Views = this->Views, &ViewFamily = this->ViewFamily, &FrameTemporaries]
+	[this, TaskData, &FrameTemporaries]
 	{
 		SCOPED_NAMED_EVENT_TEXT("GatherLumenLights", FColor::Green);
 
-		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(ViewFamily);
+		const bool bUseHardwareRayTracing = Lumen::UseHardwareRayTracing(*ViewFamily);
 		const bool bUseBatchedShadows = CVarLumenDirectLightingBatchShadows.GetValueOnAnyThread() != 0;
 		const bool bUseLightTilesPerLightType = LumenSceneDirectLighting::UseLightTilesPerLightType();
 		constexpr int32 NumLightTypes = (int32)ELumenLightType::MAX;
 		int32 BatchedLightCounts[NumLightTypes] = {};
 
-		auto LightSceneInfosCompact = Scene->LightSceneData.LightSceneInfoCompact.GetReadView();
+		auto LightSceneInfosCompact = Scene.LightSceneData.LightSceneInfoCompact.GetReadView();
 		for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightSceneInfosCompact)
 		{
 			const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
@@ -1987,7 +1989,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 				{
 					if (LightSceneInfo->ShouldRenderLight(View, true))
 					{
-						const FLumenGatheredLight GatheredLight(Scene, Views, FrameTemporaries, LightSceneInfo, /*LightIndex*/ TaskData->GatheredLights.Num());
+						const FLumenGatheredLight GatheredLight(&Scene, Views, FrameTemporaries, LightSceneInfo, /*LightIndex*/ TaskData->GatheredLights.Num());
 
 						if (GatheredLight.NeedsShadowMask())
 						{
@@ -2265,7 +2267,7 @@ static void AddLumenSceneDirectLightingStatsPass(
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
+void FLumenSceneRenderer::RenderSurfaceCacheDirectLighting(
 	FRDGBuilder& GraphBuilder,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenDirectLightingTaskData* LightingTaskData,
@@ -2282,11 +2284,11 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 	if (CVarLumenLumenSceneDirectLighting.GetValueOnRenderThread() != 0 && CardUpdateContext.MaxUpdateTiles > 0)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "DirectLighting");
-		QUICK_SCOPE_CYCLE_COUNTER(RenderDirectLightingForLumenScene);
+		QUICK_SCOPE_CYCLE_COUNTER(RenderSurfaceCacheDirectLighting);
 
 		check(LightingTaskData);
 		const FViewInfo& MainView = Views[0];
-		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 
 		int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
 
@@ -2302,7 +2304,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		LumenLightData.LumenPackedLights = GraphBuilder.CreateSRV(LumenPackedLights);
 		LumenLightData.LumenLightInfluenceSpheres = GraphBuilder.CreateSRV(LumenLightInfluenceSpheres);
 
-		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracing(ViewFamily);
+		const bool bUseHardwareRayTracedDirectLighting = Lumen::UseHardwareRayTracing(*ViewFamily);
 
 		FRDGBufferRef ShadowTraceAllocator = nullptr;
 		if (bUseHardwareRayTracedDirectLighting)
@@ -2357,7 +2359,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 				NumShadowedLights = ComputeShadowMaskFromLightAttenuation(
 					GraphBuilder,
-					Scene,
+					&Scene,
 					View,
 					LumenCardSceneUniformBuffer,
 					GatheredLights,
@@ -2393,7 +2395,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 			if (!bUseHardwareRayTracedDirectLighting)
 			{
-				ObjectBufferParameters = Scene->GetExtension<FDistanceFieldSceneExtension>().SetupObjectBufferParameters(GraphBuilder);
+				ObjectBufferParameters = Scene.GetExtension<FDistanceFieldSceneExtension>().SetupObjectBufferParameters(GraphBuilder);
 
 				// Patch DF heightfields with Lumen heightfields
 				ObjectBufferParameters.SceneHeightfieldObjectBounds = GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(LumenSceneData.HeightfieldBuffer));
@@ -2409,7 +2411,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 				{
 					TraceLumenHardwareRayTracedDirectLightingShadows(
 						GraphBuilder,
-						Scene,
+						&Scene,
 						View,
 						OriginIndex,
 						FrameTemporaries,
@@ -2425,7 +2427,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 				{
 					TraceDistanceFieldShadows(
 						GraphBuilder,
-						Scene,
+						&Scene,
 						View,
 						LumenCardSceneUniformBuffer,
 						GatheredLights,
@@ -2474,7 +2476,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 		{
 			AddLumenSceneDirectLightingStatsPass(
 				GraphBuilder,
-				Scene,
+				&Scene,
 				MainView,
 				FrameTemporaries,
 				LightingTaskData,

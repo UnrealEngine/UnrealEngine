@@ -951,18 +951,18 @@ static void InitLumenWorldCacheViewContext(FRDGBuilder& GraphBuilder, FViewInfo&
 
 DECLARE_GPU_STAT(LumenWorldCache);
 
-void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
+void FLumenSceneRenderer::RenderWorldCache(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 #if RHI_RAYTRACING
-	if (!LumenWorldCache::IsEnabled(ViewFamily))
+	if (!LumenWorldCache::IsEnabled(*ViewFamily))
 	{
 		return;
 	}
 
-	const ERDGPassFlags ComputePassFlags = LumenWorldCache::UseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+	const ERDGPassFlags ComputePassFlags = LumenWorldCache::UseAsyncCompute(*ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
 	const bool bDebug = LumenWorldCache::IsDebugEnabled();
 	if (bDebug)
@@ -979,7 +979,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		if (GetViewPipelineState(View).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
+		if (SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod != EDiffuseIndirectMethod::Lumen)
 		{
 			continue;
 		}
@@ -988,15 +988,16 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 		FLumenWorldCacheViewContext& ViewContext = FrameTemporaries.WorldCacheViewContexts[ViewIndex];
-		InitLumenWorldCacheViewContext(GraphBuilder, View, GetViewPipelineState(View).DiffuseIndirectMethod, ComputePassFlags, ViewContext);
+		InitLumenWorldCacheViewContext(GraphBuilder, View, SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod, ComputePassFlags, ViewContext);
 
 		if (ViewContext.bFrozen)
 		{
 			continue;
 		}
 
+		const bool bSurfaceCacheFeedback = false;
 		FLumenCardTracingParameters TracingParameters;
-		GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+		GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(Scene, View), FrameTemporaries, bSurfaceCacheFeedback, TracingParameters);
 		TracingParameters.WorldCache.LumenWorldCacheHashKeys = nullptr;
 		TracingParameters.WorldCache.LumenWorldCacheLighting = nullptr;
 		TracingParameters.WorldCache.LumenWorldCacheIndirectLighting = nullptr;
@@ -1043,7 +1044,7 @@ void FDeferredShadingSceneRenderer::RenderLumenWorldCache(
 		}
 
 		// Trace path in order to update cache
-		const EReflectionsMethod ReflectionsMethod = GetViewPipelineState(View).ReflectionsMethod;
+		const EReflectionsMethod ReflectionsMethod = SceneRenderer.GetViewPipelineState(View).ReflectionsMethod;
 		LumenReflections::FCompositeParameters ReflectionsCompositeParameters;
 		LumenReflections::SetupCompositeParameters(View, ReflectionsMethod, ReflectionsCompositeParameters);
 

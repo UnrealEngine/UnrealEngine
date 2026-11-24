@@ -722,12 +722,12 @@ void LumenPT::SetRayTracingParameters(FRDGBuilder& GraphBuilder, const FViewInfo
 
 DECLARE_GPU_STAT(LumenPT);
 
-void FDeferredShadingSceneRenderer::RenderLumenPTDirectLighting(
+void FLumenSceneRenderer::RenderPTDirectLighting(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries)
 {
-	if (!LumenPT::IsEnabledForDirectLighting(ViewFamily))
+	if (!LumenPT::IsEnabledForDirectLighting(*ViewFamily))
 	{
 		return;
 	}
@@ -780,7 +780,7 @@ void FDeferredShadingSceneRenderer::RenderLumenPTDirectLighting(
 	#endif
 }
 
-void FDeferredShadingSceneRenderer::RenderLumenPT(
+void LumenPT::RenderIndirectLighting(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	int32 ViewIndex,

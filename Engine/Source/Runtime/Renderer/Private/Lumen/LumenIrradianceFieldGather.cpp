@@ -466,7 +466,7 @@ FIntPoint GetFeedbackBufferTileJitter(uint32 TileSize, uint32 FrameIndex)
 
 DECLARE_GPU_STAT(LumenIrradianceFieldGather);
 
-FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGather(
+FSSDSignalTextures FLumenSceneRenderer::RenderIrradianceFieldGather(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -540,12 +540,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 			});
 	}
 
-	if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
+	if (Lumen::UseLumenTranslucencyRadianceCacheReflections(*ViewFamily))
 	{
-		const FSceneRenderer& SceneRenderer = *this;
 		FViewInfo& ViewNonConst = View;
 
-		GraphicsMarkUsedRadianceCacheProbesCallbacks.AddLambda([&SceneTextures, &SceneRenderer, &ViewNonConst](
+		GraphicsMarkUsedRadianceCacheProbesCallbacks.AddLambda([this, &SceneTextures, &ViewNonConst](
 			FRDGBuilder& GraphBuilder,
 			const FViewInfo& View,
 			const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters)
@@ -602,8 +601,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		FrameTemporaries,
 		InputArray,
 		OutputArray,
-		Scene,
-		ViewFamily,
+		&Scene,
+		*ViewFamily,
 		SceneTextures,
 		LumenCardRenderer.bPropagateGlobalLightingChange,
 		ComputePassFlags);
@@ -613,7 +612,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		TranslucencyVolumeRadianceCacheParameters = RadianceCacheParameters;
 	}
 
-	if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
+	if (Lumen::UseLumenTranslucencyRadianceCacheReflections(*ViewFamily))
 	{
 		View.GetOwnLumenTranslucencyGIVolume().RadianceCacheInterpolationParameters = RadianceCacheParameters;
 
@@ -623,12 +622,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		View.GetOwnLumenTranslucencyGIVolume().RadianceCacheInterpolationParameters.RadianceCacheInputs.InvClipmapFadeSize = 1.0f / FMath::Clamp(GLumenTranslucencyVolumeRadianceCacheClipmapFadeSize, .001f, 16.0f);
 	}
 
-	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily.EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity))
+	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily->EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity))
 	{
 		FVector2f MaxScreenTraceFraction = FVector2f(GLumenIrradianceFieldShortRangeAORadius * 2.0f) / FVector2f(View.ViewRect.Size());
 		FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
 		const uint32 DownsampleFactor = LumenShortRangeAO::GetRequestedDownsampleFactor();
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, DownsampleFactor, 1.0f, ComputePassFlags);
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, &Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, DownsampleFactor, 1.0f, ComputePassFlags);
 	}
 
 	FRDGTextureDesc DiffuseIndirectDesc = FRDGTextureDesc::Create2DArray(DownsampledBufferSize, PF_FloatRGB, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV, 1);
@@ -653,7 +652,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->ALV = View.AmbientLightingVolumeViewData.UniformBuffer;
 		PassParameters->ReflectionStruct = CreateReflectionUniformBuffer(GraphBuilder, View);
-		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, SceneRenderer.GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleParameters = UpsampleParameters;
 		PassParameters->ProbeAdaptiveIndices = bAdaptivePlacement ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeAdaptiveIndices, PF_R32_UINT)) : nullptr;
 		PassParameters->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, ProbeValid);
@@ -700,7 +699,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	// Sample radiance caches for hair strands lighting.
 	if (HairStrands::HasViewHairStrandsData(View))
 	{
-		RenderHairStrandsLumenLighting(GraphBuilder, Scene, View);
+		RenderHairStrandsLumenLighting(GraphBuilder, &Scene, View);
 	}
 
 	return DenoiserOutputs;

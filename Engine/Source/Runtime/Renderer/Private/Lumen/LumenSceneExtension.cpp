@@ -2,6 +2,7 @@
 
 #include "Lumen/LumenSceneExtension.h"
 
+#include "DeferredShadingRenderer.h"
 #include "Engine/World.h"
 #include "Lumen/LumenSceneData.h"
 #include "PrimitiveSceneInfo.h"
@@ -198,6 +199,23 @@ void FLumenSceneExtension::InitExtension(FScene& InScene)
 	// Previous values are needed for the change compares in PostSceneUpdate.
 	InScene.PrimitiveData.Transforms.EnableCopyOnWrite();
 	InScene.PrimitiveData.InstanceDataAllocations.EnableCopyOnWrite();
+}
+
+ISceneExtensionRenderer* FLumenSceneExtension::CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags)
+{
+	FDeferredShadingSceneRenderer* DeferredShadingSceneRenderer = InSceneRenderer.GetDeferredShadingSceneRenderer();
+	if (!DeferredShadingSceneRenderer)
+	{
+		return nullptr;
+	}
+
+	return new FLumenSceneRenderer(*DeferredShadingSceneRenderer);
+}
+
+FLumenSceneRenderer::FLumenSceneRenderer(FDeferredShadingSceneRenderer& InSceneRenderer)
+	: ISceneExtensionRenderer(InSceneRenderer)
+	, SceneRenderer(InSceneRenderer)
+{
 }
 
 FLumenSceneData& Lumen::GetLumenSceneData(const FScene& Scene, const FViewInfo& View)

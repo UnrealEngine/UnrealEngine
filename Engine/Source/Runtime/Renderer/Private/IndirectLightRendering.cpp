@@ -855,7 +855,7 @@ void HybridIndirectLighting::SetupCommonParameters(
 	OutCommonDiffuseParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 }
 
-void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
+void FLumenSceneRenderer::DispatchAsyncIndirectLightingWork(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
 	FInstanceCullingManager& InstanceCullingManager,
@@ -865,12 +865,12 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	FRDGTextureRef LightingChannelsTexture,
 	FAsyncLumenIndirectLightingOutputs& Outputs)
 {
-	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
-	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(ViewFamily, GetViewPipelineState(Views[0]).DiffuseIndirectMethod, GetViewPipelineState(Views[0]).ReflectionsMethod);
+	const bool bAsyncComputeDiffuseIndirect = LumenDiffuseIndirect::UseAsyncCompute(*ViewFamily, SceneRenderer.GetViewPipelineState(Views[0]).DiffuseIndirectMethod);
+	const bool bAsyncComputeReflections = LumenReflections::UseAsyncCompute(*ViewFamily, SceneRenderer.GetViewPipelineState(Views[0]).DiffuseIndirectMethod, SceneRenderer.GetViewPipelineState(Views[0]).ReflectionsMethod);
 
-	if (LumenPT::IsEnabledForIndirectLighting(ViewFamily))
+	if (LumenPT::IsEnabledForIndirectLighting(*ViewFamily))
 	{
-		if (!LumenPT::UseAsyncCompute(ViewFamily))
+		if (!LumenPT::UseAsyncCompute(*ViewFamily))
 		{
 			return;
 		}
@@ -879,10 +879,10 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	{
 		extern int32 GLumenVisualizeIndirectDiffuse;
 
-		if (!Lumen::UseAsyncCompute(ViewFamily)
+		if (!Lumen::UseAsyncCompute(*ViewFamily)
 			|| !bAsyncComputeDiffuseIndirect
 			|| GLumenVisualizeIndirectDiffuse
-			|| ViewFamily.EngineShowFlags.VisualizeLightCulling)
+			|| ViewFamily->EngineShowFlags.VisualizeLightCulling)
 		{
 			return;
 		}
@@ -892,13 +892,13 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 	{
 		for (const FViewInfo& View : Views)
 		{
-			const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+			const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 
 			// Write shadow GPU instance data prior to launching async compute tasks to avoid the early join back to graphics.
 			if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen 
 				|| ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 			{
-				FinishDynamicShadowMeshPassSetup(GraphBuilder, DynamicShadowsTaskData);
+				SceneRenderer.FinishDynamicShadowMeshPassSetup(GraphBuilder, DynamicShadowsTaskData);
 				break;
 			}
 		}
@@ -906,7 +906,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_EVENT_SCOPE(GraphBuilder, "DiffuseIndirectAndAO");
-	SCOPED_NAMED_EVENT(DispatchAsyncLumenIndirectLightingWork, FColor::Emerald);
+	SCOPED_NAMED_EVENT(DispatchAsyncIndirectLightingWork, FColor::Emerald);
 	
 	Outputs.DoneAsync(bAsyncComputeReflections);
 	Outputs.Resize(Views.Num());
@@ -918,16 +918,16 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 		FAsyncLumenIndirectLightingOutputs::FViewOutputs& ViewOutputs = Outputs.ViewOutputs[ViewIndex];
 
 		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::LumenPT)
 		{
-			RenderLumenPT(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::AsyncCompute);
+			LumenPT::RenderIndirectLighting(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::AsyncCompute);
 		}
 		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
-			ViewOutputs.IndirectLightingTextures = RenderLumenFinalGather(
+			ViewOutputs.IndirectLightingTextures = RenderFinalGather(
 				GraphBuilder,
 				SceneTextures,
 				LumenFrameTemporaries,
@@ -945,7 +945,7 @@ void FDeferredShadingSceneRenderer::DispatchAsyncLumenIndirectLightingWork(
 			{
 				FLumenReflectionsConfig LumenReflectionsConfig;
 
-				ViewOutputs.IndirectLightingTextures.Textures[3] = RenderLumenReflections(
+				ViewOutputs.IndirectLightingTextures.Textures[3] = RenderReflections(
 					GraphBuilder,
 					View,
 					ViewIndex,
@@ -984,6 +984,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion);
 	RDG_EVENT_SCOPE(GraphBuilder, "DiffuseIndirectAndAO");
 
+	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Target;
 	FRDGTextureRef SceneDepthTexture = SceneTextures.Depth.Target;
@@ -1034,7 +1035,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 			const ELumenIndirectLightingSteps StepsLeft = AsyncLumenIndirectLightingOutputs.StepsLeft;
 			if (EnumHasAnyFlags(StepsLeft, ELumenIndirectLightingSteps::ScreenProbeGather))
 			{
-				RenderLumenPT(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::Compute);
+				LumenPT::RenderIndirectLighting(GraphBuilder, View, ViewIndex, SceneTextures, LumenPTFrameTemporaries, ERDGPassFlags::Compute);
 			}
 		}
 		else if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
@@ -1046,7 +1047,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 			if (EnumHasAnyFlags(StepsLeft, ELumenIndirectLightingSteps::ScreenProbeGather))
 			{
-				DenoiserOutputs = RenderLumenFinalGather(
+				DenoiserOutputs = LumenRenderer.RenderFinalGather(
 					GraphBuilder,
 					SceneTextures,
 					LumenFrameTemporaries,
@@ -1073,7 +1074,7 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 
 					FLumenReflectionsConfig LumenReflectionsConfig;
 
-					OutTextures.Textures[3] = RenderLumenReflections(
+					OutTextures.Textures[3] = LumenRenderer.RenderReflections(
 						GraphBuilder,
 						View,
 						ViewIndex,
@@ -2068,6 +2069,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 
 	RDG_EVENT_SCOPE(GraphBuilder, "ReflectionIndirect");
 
+	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
 	const bool bReflectionEnv = ShouldDoReflectionEnvironment(Scene, ViewFamily);
 
 	FSceneTextureParameters SceneTextureParameters = GetSceneTextureParameters(GraphBuilder, SceneTextures);
@@ -2102,7 +2104,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 			LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
 			FLumenReflectionsConfig LumenReflectionsConfig;
 
-			ReflectionsColor = RenderLumenReflections(
+			ReflectionsColor = LumenRenderer.RenderReflections(
 				GraphBuilder,
 				View,
 				CurrentViewIndex,

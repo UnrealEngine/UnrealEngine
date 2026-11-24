@@ -63,6 +63,7 @@ public:
 	// ISceneExtension API
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
 	virtual void InitExtension(FScene& InScene) override;
+	virtual ISceneExtensionRenderer* CreateRenderer(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags) override;
 	// end ISceneExtension
 
 	void InvalidateSurfaceCacheForPrimitive(FPrimitiveSceneInfo* InPrimitive);

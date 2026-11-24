@@ -139,32 +139,32 @@ bool LumenSceneLighting::UseAsyncCompute(const FViewFamilyInfo& ViewFamily)
 
 DECLARE_GPU_STAT(LumenSceneLighting);
 
-void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
+void FLumenSceneRenderer::RenderSurfaceCacheLighting(
 	FRDGBuilder& GraphBuilder,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FLumenDirectLightingTaskData* DirectLightingTaskData)
 {
 	LLM_SCOPE_BYTAG(Lumen);
-	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderLumenSceneLighting);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::RenderSurfaceCacheLighting);
 
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 
 	bool bAnyLumenActive = false;
 
 	for (const FViewInfo& View : Views)
 	{
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 		bAnyLumenActive = bAnyLumenActive || ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen;
 	}
 
 	// Surface cache lighting is replaced by the world cache lighting pass
-	if (bAnyLumenActive && !LumenWorldCache::IsEnabled(ViewFamily))
+	if (bAnyLumenActive && !LumenWorldCache::IsEnabled(*ViewFamily))
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(RenderLumenSceneLighting);
-		QUICK_SCOPE_CYCLE_COUNTER(RenderLumenSceneLighting);
+		TRACE_CPUPROFILER_EVENT_SCOPE(RenderSurfaceCacheLighting);
+		QUICK_SCOPE_CYCLE_COUNTER(RenderSurfaceCacheLighting);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenSceneLighting, "LumenSceneLighting%s", LumenCardRenderer.bPropagateGlobalLightingChange ? TEXT(" PROPAGATE GLOBAL CHANGE!") : TEXT(""));
 
-		const ERDGPassFlags ComputePassFlags = LumenSceneLighting::UseAsyncCompute(ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
+		const ERDGPassFlags ComputePassFlags = LumenSceneLighting::UseAsyncCompute(*ViewFamily) ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute;
 
 		LumenSceneData.IncrementSurfaceCacheUpdateFrameIndex();
 
@@ -186,7 +186,7 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		}
 
 		LumenRadiosity::FFrameTemporaries RadiosityFrameTemporaries;
-		LumenRadiosity::InitFrameTemporaries(GraphBuilder, LumenSceneData, ViewFamily, Views, RadiosityFrameTemporaries);
+		LumenRadiosity::InitFrameTemporaries(GraphBuilder, LumenSceneData, *ViewFamily, Views, RadiosityFrameTemporaries);
 
 		FLumenCardUpdateContext DirectLightingCardUpdateContext;
 		FLumenCardUpdateContext IndirectLightingCardUpdateContext;
@@ -204,17 +204,17 @@ void FDeferredShadingSceneRenderer::RenderLumenSceneLighting(
 		if (GetLumenLightingStatMode() > 2)
 		{
 			FLumenSceneFrameTemporaries* NonCstFrameTemporaries = const_cast<FLumenSceneFrameTemporaries*>(&FrameTemporaries);
-			NonCstFrameTemporaries->DebugData = TraceLumenHardwareRayTracedDebug(GraphBuilder, Scene, Views[0], 0 /*ViewIndex*/, FrameTemporaries, ComputePassFlags);
+			NonCstFrameTemporaries->DebugData = TraceLumenHardwareRayTracedDebug(GraphBuilder, &Scene, Views[0], 0 /*ViewIndex*/, FrameTemporaries, ComputePassFlags);
 		}
 
-		RenderDirectLightingForLumenScene(
+		RenderSurfaceCacheDirectLighting(
 			GraphBuilder,
 			FrameTemporaries,
 			DirectLightingTaskData,
 			DirectLightingCardUpdateContext,
 			ComputePassFlags);
 
-		RenderRadiosityForLumenScene(
+		RenderSurfaceCacheRadiosity(
 			GraphBuilder,
 			FrameTemporaries,
 			RadiosityFrameTemporaries,
@@ -771,4 +771,4 @@ void Lumen::BuildCardUpdateContext(
 			PassParameters,
 			FIntVector(1, 1, 1));
 	}
-}
+}

@@ -2097,7 +2097,7 @@ void HairStrandsMarkUsedProbes(
 
 DECLARE_GPU_STAT(LumenScreenProbeGather);
 
-FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
+FSSDSignalTextures FLumenSceneRenderer::RenderFinalGather(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -2111,6 +2111,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	FLumenUpsampleParameters& UpsampleParameters,
 	ERDGPassFlags ComputePassFlags)
 {
+	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
+
 	LLM_SCOPE_BYTAG(Lumen);
 
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
@@ -2129,7 +2131,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 
 	if (FinalGatherMethod == ELumenFinalGatherMethod::IrradianceFieldGather)
 	{
-		Outputs = RenderLumenIrradianceFieldGather(
+		Outputs = RenderIrradianceFieldGather(
 			GraphBuilder, 
 			SceneTextures, 
 			FrameTemporaries, 
@@ -2143,7 +2145,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	}
 	else if (FinalGatherMethod == ELumenFinalGatherMethod::ReSTIRGather)
 	{
-		Outputs = RenderLumenReSTIRGather(
+		Outputs = RenderReSTIRGather(
 			GraphBuilder,
 			SceneTextures,
 			FrameTemporaries,
@@ -2156,7 +2158,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 	}
 	else
 	{
-		Outputs = RenderLumenScreenProbeGather(
+		Outputs = RenderScreenProbeGather(
 			GraphBuilder, 
 			SceneTextures, 
 			FrameTemporaries, 
@@ -2171,12 +2173,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenFinalGather(
 			ComputePassFlags);
 	}
 
-	ComputeLumenTranslucencyGIVolume(GraphBuilder, View, ViewIndex, SceneTextures, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
+	ComputeTranslucencyGIVolume(GraphBuilder, View, ViewIndex, SceneTextures, FrameTemporaries, TranslucencyVolumeRadianceCacheParameters, ComputePassFlags);
 
 	return Outputs;
 }
 
-FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
+FSSDSignalTextures FLumenSceneRenderer::RenderScreenProbeGather(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -2194,7 +2196,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, LumenScreenProbeGather, "LumenScreenProbeGather");
 
-	check(ShouldRenderLumenDiffuseGI(Scene, View));
+	check(ShouldRenderLumenDiffuseGI(&Scene, View));
 
 	if (!LightingChannelsTexture)
 	{
@@ -2240,7 +2242,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	ScreenProbeParameters.ScreenProbeGatherMaxMip = GLumenScreenProbeGatherNumMips - 1;
 	ScreenProbeParameters.RelativeSpeedDifferenceToConsiderLightingMoving = GLumenScreenProbeRelativeSpeedDifferenceToConsiderLightingMoving;
-	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = Lumen::UseHardwareRayTracing(ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback;
+	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = Lumen::UseHardwareRayTracing(*ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback;
 	ScreenProbeParameters.ExtraAOMaxDistanceWorldSpace = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace, .0001f, 1000000.0f);
 	ScreenProbeParameters.ExtraAOExponent = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionExponent, .01f, 100.0f);
 
@@ -2543,12 +2545,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 					});
 			}
 
-			if (!RadianceProbeIndirectionTexture && Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
+			if (!RadianceProbeIndirectionTexture && Lumen::UseLumenTranslucencyRadianceCacheReflections(*ViewFamily))
 			{
-				const FSceneRenderer& SceneRenderer = *this;
 				FViewInfo& ViewNonConst = View;
 
-				GraphicsMarkUsedRadianceCacheProbesCallbacks.AddLambda([&SceneTextures, &SceneRenderer, &ViewNonConst](
+				GraphicsMarkUsedRadianceCacheProbesCallbacks.AddLambda([this, &SceneTextures, &ViewNonConst](
 					FRDGBuilder& GraphBuilder,
 					const FViewInfo& View,
 					const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters)
@@ -2603,8 +2604,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				FrameTemporaries,
 				InputArray,
 				OutputArray,
-				Scene,
-				ViewFamily,
+				&Scene,
+				*ViewFamily,
 				SceneTextures,
 				LumenCardRenderer.bPropagateGlobalLightingChange,
 				ComputePassFlags);
@@ -2614,7 +2615,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 				TranslucencyVolumeRadianceCacheParameters = RadianceCacheParameters;
 			}
 
-			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily))
+			if (Lumen::UseLumenTranslucencyRadianceCacheReflections(*ViewFamily))
 			{
 				View.GetOwnLumenTranslucencyGIVolume().RadianceCacheInterpolationParameters = RadianceCacheParameters;
 
@@ -2657,11 +2658,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 
 	TraceScreenProbes(
 		GraphBuilder, 
-		Scene,
+		&Scene,
 		View,
 		ViewIndex,
 		FrameTemporaries,
-		GLumenGatherCvars.TraceMeshSDFs != 0 && Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags),
+		GLumenGatherCvars.TraceMeshSDFs != 0 && Lumen::UseMeshSDFTracing(ViewFamily->EngineShowFlags),
 		SceneTextures,
 		LightingChannelsTexture,
 		RadianceCacheParameters,
@@ -2672,11 +2673,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	FScreenProbeGatherParameters GatherParameters;
 	FilterScreenProbes(GraphBuilder, View, SceneTextures, ScreenProbeParameters, GatherParameters, ComputePassFlags);
 
-	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily.EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity))
+	if (LumenScreenProbeGather::UseShortRangeAmbientOcclusion(ViewFamily->EngineShowFlags, View.FinalPostProcessSettings.LumenAmbientOcclusionIntensity))
 	{
 		const FVector2f MaxScreenTraceFraction = FVector2f(ScreenProbeParameters.ScreenProbeDownsampleFactor * 2.0f) / FVector2f(View.ViewRect.Size());
 		const uint32 DownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
-		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, DownsampleFactor, ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale, ComputePassFlags);
+		ScreenSpaceBentNormalParameters = ComputeScreenSpaceShortRangeAO(GraphBuilder, &Scene, View, FrameTemporaries, SceneTextures, LightingChannelsTexture, BlueNoise, MaxScreenTraceFraction, DownsampleFactor, ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale, ComputePassFlags);
 	}
 
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
@@ -2729,7 +2730,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		GatherParameters,
 		UpsampleParameters,
 		ScreenSpaceBentNormalParameters,
-		GetViewPipelineState(View).ReflectionsMethod,
+		SceneRenderer.GetViewPipelineState(View).ReflectionsMethod,
 		DiffuseIndirect,
 		LightIsMoving,
 		BackfaceDiffuseIndirect,
@@ -2789,24 +2790,26 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	// Sample radiance caches for hair strands lighting. Only used wht radiance cache is enabled
 	if (LumenScreenProbeGather::UseRadianceCache() && HairStrands::HasViewHairStrandsData(View))
 	{
-		RenderHairStrandsLumenLighting(GraphBuilder, Scene, View);
+		RenderHairStrandsLumenLighting(GraphBuilder, &Scene, View);
 	}
 
 	return DenoiserOutputs;
 }
 
-void FDeferredShadingSceneRenderer::MarkLumenRadianceCacheForTranslucencyReflections(
+void FLumenSceneRenderer::MarkRadianceCacheForTranslucencyReflections(
 	FRDGBuilder& GraphBuilder,
 	const FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries)
 {
+	const EShaderPlatform ShaderPlatform = SceneRenderer.ShaderPlatform;
+
 	extern int32 GRadianceCacheUpdate;
 
-	if (ViewFamily.EngineShowFlags.VisualizeLightCulling
-		|| Lumen::GetFinalGatherMethod(ViewFamily, ShaderPlatform) != ELumenFinalGatherMethod::ScreenProbeGather
+	if (ViewFamily->EngineShowFlags.VisualizeLightCulling
+		|| Lumen::GetFinalGatherMethod(*ViewFamily, ShaderPlatform) != ELumenFinalGatherMethod::ScreenProbeGather
 		|| !GLumenScreenProbeGather
 		|| !LumenScreenProbeGather::UseRadianceCache()
-		|| !Lumen::UseLumenTranslucencyRadianceCacheReflections(ViewFamily)
+		|| !Lumen::UseLumenTranslucencyRadianceCacheReflections(*ViewFamily)
 		|| !GRadianceCacheUpdate)
 	{
 		return;
@@ -2823,12 +2826,12 @@ void FDeferredShadingSceneRenderer::MarkLumenRadianceCacheForTranslucencyReflect
 		RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 		RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
-		const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+		const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 		FRDGTextureRef RadianceProbeIndirectionTexture = nullptr;
 
 		if (ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen)
 		{
-			RadianceProbeIndirectionTexture = LumenRadianceCache::MarkForTranslucencyReflections(GraphBuilder, View, *this, SceneTextures);
+			RadianceProbeIndirectionTexture = LumenRadianceCache::MarkForTranslucencyReflections(GraphBuilder, View, SceneRenderer, SceneTextures);
 		}
 
 		FrameTemporaries.ScreenProbeGatherRadianceCacheIndirectionTextures.Add(RadianceProbeIndirectionTexture);

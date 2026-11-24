@@ -746,7 +746,7 @@ LumenRadianceCache::FUpdateInputs LumenTranslucencyVolumeRadianceCache::GetUpdat
 	return RadianceCacheUpdateInputs;
 }
 
-void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
+void FLumenSceneRenderer::ComputeTranslucencyGIVolume(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	int32 ViewIndex,
@@ -785,8 +785,8 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 					FrameTemporaries,
 					InputArray,
 					OutputArray,
-					Scene,
-					ViewFamily,
+					&Scene,
+					*ViewFamily,
 					SceneTextures,
 					LumenCardRenderer.bPropagateGlobalLightingChange,
 					ComputePassFlags);
@@ -794,8 +794,9 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 		}
 
 		{
+			const bool bSurfaceCacheFeedback = false;
 			FLumenCardTracingParameters TracingParameters;
-			GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(*Scene, View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
+			GetLumenCardTracingParameters(GraphBuilder, View, ViewIndex, Lumen::GetLumenSceneData(Scene, View), FrameTemporaries, bSurfaceCacheFeedback, TracingParameters);
 
 			const FLumenTranslucencyLightingVolumeParameters VolumeParameters = GetTranslucencyLightingVolumeParameters(GraphBuilder, View);
 			const FIntVector TranslucencyGridSize = VolumeParameters.TranslucencyGIGridSize;
@@ -820,7 +821,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			FRDGTextureRef VolumeTraceRadiance = GraphBuilder.CreateTexture(VolumeTraceRadianceDesc, TEXT("Lumen.TranslucencyVolume.VolumeTraceRadiance"));
 			FRDGTextureRef VolumeTraceHitDistance = GraphBuilder.CreateTexture(VolumeTraceHitDistanceDesc, TEXT("Lumen.TranslucencyVolume.VolumeTraceHitDistance"));
 
-			if (Lumen::UseHardwareRayTracing(ViewFamily) && CVarLumenTranslucencyVolumeTraceFromVolume.GetValueOnRenderThread() != 0)
+			if (Lumen::UseHardwareRayTracing(*ViewFamily) && CVarLumenTranslucencyVolumeTraceFromVolume.GetValueOnRenderThread() != 0)
 			{
 				HardwareRayTraceTranslucencyVolume(
 					GraphBuilder,
@@ -835,7 +836,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 			}
 			else
 			{
-				const bool bDynamicSkyLight = Lumen::ShouldHandleSkyLight(Scene, ViewFamily);
+				const bool bDynamicSkyLight = Lumen::ShouldHandleSkyLight(&Scene, *ViewFamily);
 				TraceVoxelsTranslucencyVolume(
 					GraphBuilder,
 					View,
@@ -946,7 +947,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 					&& View.ViewState
 					&& !View.bCameraCut
 					&& !View.bPrevTransformsReset
-					&& ViewFamily.bRealtimeUpdate
+					&& ViewFamily->bRealtimeUpdate
 					&& PrevTranslucencyGridResourceSize == VolumeParameters.TranslucencyGIGridResourceSize
 					&& PrevTranslucencyGridSize == TranslucencyGridSize
 					&& TranslucencyGIVolumeHistory0

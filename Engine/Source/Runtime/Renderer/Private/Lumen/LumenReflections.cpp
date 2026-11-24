@@ -1227,7 +1227,7 @@ IMPLEMENT_GLOBAL_SHADER(FLumenReflectionDenoiserSpatialCS, "/Engine/Private/Lume
 
 DECLARE_GPU_STAT(LumenReflections);
 
-FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
+FRDGTextureRef FLumenSceneRenderer::RenderReflections(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	int32 ViewIndex,
@@ -1241,8 +1241,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 {
 	const bool bFrontLayer = ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency;
 	const bool bSingleLayerWater = ReflectionPass == ELumenReflectionPass::SingleLayerWater;
-	const EDiffuseIndirectMethod DiffuseIndirectMethod = GetViewPipelineState(View).DiffuseIndirectMethod;
-	const EReflectionsMethod ReflectionsMethod = GetViewPipelineState(View).ReflectionsMethod;
+	const EDiffuseIndirectMethod DiffuseIndirectMethod = SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod;
+	const EReflectionsMethod ReflectionsMethod = SceneRenderer.GetViewPipelineState(View).ReflectionsMethod;
 
 	check(ShouldRenderLumenReflections(View));
 	if (ReflectionPass == ELumenReflectionPass::FrontLayerTranslucency)
@@ -1256,12 +1256,12 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 		FrameTemporaries.TranslucencyVelocityContext = GraphBuilder.AllocObject<FTranslucencyVelocityContext>();
 
 		uint32 TranslucencyDepthViewMask = 0;
-		if (ShouldRenderTranslucency() && ShouldRenderVelocities())
+		if (SceneRenderer.ShouldRenderTranslucency() && SceneRenderer.ShouldRenderVelocities())
 		{
 			for (int32 LocalViewIndex = 0; LocalViewIndex < Views.Num(); ++LocalViewIndex)
 			{
 				const FViewInfo& LocalView = Views[LocalViewIndex];
-				const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(LocalView);
+				const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(LocalView);
 
 				if ((ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen || ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::Lumen)
 					&& LumenReflections::UseScreenTraces(LocalView)
@@ -1299,8 +1299,11 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 			FMemory::Memzero(TranslucentInstanceCullingDrawParams.GetData(), TranslucentInstanceCullingDrawParams.NumBytes());
 			FMemory::Memzero(TranslucentClippedDepthInstanceCullingDrawParams.GetData(), TranslucentClippedDepthInstanceCullingDrawParams.NumBytes());
 
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, false, true, VelocityWithTranslucency, DepthWithTranslucency, TranslucentInstanceCullingDrawParams);
-			RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, false, false, VelocityWithTranslucency, DepthWithTranslucency, TranslucentClippedDepthInstanceCullingDrawParams);
+			const bool bForceVelocity = false;
+			const bool bBindTranslucentRenderTarget = true;
+			const bool bBindClippedDepthRenderTarget = false;
+			SceneRenderer.RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::Translucent, bForceVelocity, bBindTranslucentRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentInstanceCullingDrawParams);
+			SceneRenderer.RenderVelocities(GraphBuilder, Views, SceneTextures, EVelocityPass::TranslucentClippedDepth, bForceVelocity, bBindClippedDepthRenderTarget, VelocityWithTranslucency, DepthWithTranslucency, TranslucentClippedDepthInstanceCullingDrawParams);
 
 			FrameTemporaries.TranslucencyClosestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());
 			FrameTemporaries.TranslucencyFurthestHZBs = GraphBuilder.AllocPODArrayView<FRDGTextureRef>(Views.Num());
@@ -1315,13 +1318,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 					RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", LocalViewIndex);
 
 					const FViewInfo& LocalView = Views[LocalViewIndex];
-					const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(LocalView);
+					const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(LocalView);
 
 					BuildHZB(
 						GraphBuilder,
 						DepthWithTranslucency,
 						/* VisBufferTexture = */ nullptr,
-						GetHZBViewRect(LocalView),
+						SceneRenderer.GetHZBViewRect(LocalView),
 						LocalView.GetFeatureLevel(),
 						LocalView.GetShaderPlatform(),
 						TEXT("HZBClosestWithTranslucency"),
@@ -1551,21 +1554,21 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 	}
 
 	const bool bTraceMeshObjects = GLumenReflectionTraceMeshSDFs != 0
-		&& Lumen::UseMeshSDFTracing(ViewFamily.EngineShowFlags)
+		&& Lumen::UseMeshSDFTracing(ViewFamily->EngineShowFlags)
 		// HZB is only built to include opaque but is used to cull Mesh SDFs
 		&& ReflectionPass == ELumenReflectionPass::Opaque;
 
 	// Query for the bounds of the first person geometry visible in this view. The extension may not be enabled in certain cases (e.g. "Allow Static Lighting" is enabled).
 	// Passing zero-sized bounds is valid and implies that there are no first person relevant primitives in the view.
 	FBoxSphereBounds FirstPersonWorldSpaceRepresentationBounds = FBoxSphereBounds(ForceInit);
-	if (const FFirstPersonSceneExtensionRenderer* FPRenderer = GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>())
+	if (const FFirstPersonSceneExtensionRenderer* FPRenderer = SceneRenderer.GetSceneExtensionRendererPtr<FFirstPersonSceneExtensionRenderer>())
 	{
 		FirstPersonWorldSpaceRepresentationBounds = FPRenderer->GetFirstPersonViewBounds(View).WorldSpaceRepresentationBounds;
 	}
 
 	TraceReflections(
 		GraphBuilder,
-		Scene,
+		&Scene,
 		View,
 		ViewIndex,
 		FrameTemporaries,
@@ -1981,7 +1984,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::RenderLumenReflections(
 
 DECLARE_GPU_STAT(RayTracedTranslucency);
 
-void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
+void FLumenSceneRenderer::RenderRayTracedTranslucencyView(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	int32 ViewIndex,
@@ -2002,12 +2005,12 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	const ERDGPassFlags ComputePassFlags = ERDGPassFlags::Compute;
 	const bool bDenoise = true;
 	const bool bCompositeBackToSceneColor = bUseRayTracedRefractions
-		|| !ViewFamily.AllowStandardTranslucencySeparated()
-		|| !ShouldRenderDistortion();
+		|| !ViewFamily->AllowStandardTranslucencySeparated()
+		|| !SceneRenderer.ShouldRenderDistortion();
 
 	FLumenReflectionTracingParameters ReflectionTracingParameters;
 	{
-		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
+		LumenReflections::SetupCompositeParameters(View, SceneRenderer.GetViewPipelineState(View).ReflectionsMethod, ReflectionTracingParameters.ReflectionsCompositeParameters);
 		ReflectionTracingParameters.PreIntegratedGF = GSystemTextures.PreintegratedGF->GetRHI();
 		ReflectionTracingParameters.PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		ReflectionTracingParameters.ReflectionsStateFrameIndex = LumenReflections::GetStateFrameIndex(View.ViewState);
@@ -2146,14 +2149,14 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 
 	TraceTranslucency(
 		GraphBuilder,
-		Scene,
+		&Scene,
 		View,
 		ViewIndex,
 		FrameTemporaries,
 		SceneTextures,
 		ReflectionTracingParameters,
 		ReflectionTileParameters,
-		GetViewPipelineState(View).DiffuseIndirectMethod,
+		SceneRenderer.GetViewPipelineState(View).DiffuseIndirectMethod,
 		ComputePassFlags,
 		bUseRayTracedRefractions);
 
@@ -2516,17 +2519,19 @@ void FDeferredShadingSceneRenderer::RenderRayTracedTranslucencyView(
 	}
 }
 
-bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
+bool FLumenSceneRenderer::RenderRayTracedTranslucency(
 	FRDGBuilder& GraphBuilder,
 	FSceneTextures& SceneTextures,
 	FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FFrontLayerTranslucencyData& FrontLayerTranslucencyData)
 {
+	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer.FeatureLevel;
+
 	LLM_SCOPE_BYTAG(Lumen);
 
 	const bool bUseRayTracedRefraction = RayTracedTranslucency::UseRayTracedRefraction(Views);
-	const bool bRenderDistortion = !bUseRayTracedRefraction && ShouldRenderDistortion();
-	const bool bSceneColorChanged = !bRenderDistortion || !ViewFamily.AllowStandardTranslucencySeparated();
+	const bool bRenderDistortion = !bUseRayTracedRefraction && SceneRenderer.ShouldRenderDistortion();
+	const bool bSceneColorChanged = !bRenderDistortion || !ViewFamily->AllowStandardTranslucencySeparated();
 
 	FRDGTextureRef FinalRadianceTexture = nullptr;
 	FRDGTextureRef FinalThroughputTexture = nullptr;
@@ -2567,7 +2572,7 @@ bool FDeferredShadingSceneRenderer::RenderRayTracedTranslucency(
 
 		if (bRenderDistortion)
 		{
-			RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
+			SceneRenderer.RenderDistortion(GraphBuilder, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap);
 		}
 	}
 

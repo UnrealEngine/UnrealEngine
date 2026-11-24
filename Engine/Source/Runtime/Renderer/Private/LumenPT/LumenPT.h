@@ -11,6 +11,7 @@ class FRHIRayTracingShader;
 class FLumenPTFrameTemporaries;
 class FRDGBuilder;
 struct FSceneTextures;
+enum class ERDGPassFlags : uint16;
 struct FScreenMessageWriter;
 enum EShaderPlatform : uint16;
 
@@ -31,4 +32,13 @@ namespace LumenPT
 	void PrepareHardwareRayTracing(const FViewInfo& View, TArray<FRHIRayTracingShader*>& OutRayGenShaders);
 
 	TSharedPtr<FLumenPTFrameTemporaries> InitFrameTemporaries(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> Views, const FSceneTextures& SceneTextures);
+
+	/** Lumen path traced indirect lighting of one view. */
+	void RenderIndirectLighting(
+		FRDGBuilder& GraphBuilder,
+		FViewInfo& View,
+		int32 ViewIndex,
+		const FSceneTextures& SceneTextures,
+		const TSharedPtr<FLumenPTFrameTemporaries>& LumenPTFrameTemporaries,
+		ERDGPassFlags ComputePassFlags);
 }

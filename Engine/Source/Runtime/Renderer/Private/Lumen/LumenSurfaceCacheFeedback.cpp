@@ -402,23 +402,23 @@ FIntPoint FLumenSurfaceCacheFeedback::GetFeedbackBufferTileJitter() const
 	return TileJitter;
 }
 
-void FDeferredShadingSceneRenderer::BeginGatheringLumenSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries)
+void FLumenSceneRenderer::BeginGatheringSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries)
 {
-	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
-	if (bLumenActive && GLumenSurfaceCacheFeedback != 0 && !LumenWorldCache::IsEnabled(ViewFamily))
+	if (bLumenActive && GLumenSurfaceCacheFeedback != 0 && !LumenWorldCache::IsEnabled(*ViewFamily))
 	{
-		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
-		const bool bVisualizeUsesFeedback = LumenVisualize::UseSurfaceCacheFeedback(ViewFamily.EngineShowFlags);
+		const bool bVisualizeUsesFeedback = LumenVisualize::UseSurfaceCacheFeedback(ViewFamily->EngineShowFlags);
 		const bool bReflectionsUseFeedback = ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen && LumenReflections::UseSurfaceCacheFeedback();
 
 		if (!Lumen::IsSurfaceCacheFrozen() && (bVisualizeUsesFeedback || bReflectionsUseFeedback))
 		{
 			ensure(FrameTemporaries.SurfaceCacheFeedbackResources.BufferUAV == nullptr);
 
-			LumenSceneData.SurfaceCacheFeedback.AllocateFeedbackResources(GraphBuilder, FrameTemporaries.SurfaceCacheFeedbackResources, ViewFamily);
+			LumenSceneData.SurfaceCacheFeedback.AllocateFeedbackResources(GraphBuilder, FrameTemporaries.SurfaceCacheFeedbackResources, *ViewFamily);
 		}
 
 		if (LumenSceneData.CardPageLastUsedBuffer && LumenSceneData.CardPageHighResLastUsedBuffer)
@@ -434,14 +434,14 @@ void FDeferredShadingSceneRenderer::BeginGatheringLumenSurfaceCacheFeedback(FRDG
 	}
 }
 
-void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures)
+void FLumenSceneRenderer::FinishGatheringSurfaceCacheFeedback(FRDGBuilder& GraphBuilder, const FViewInfo& View, FLumenSceneFrameTemporaries& FrameTemporaries, const FMinimalSceneTextures& SceneTextures)
 {
-	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 	const bool bLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
 	if (bLumenActive && GLumenSurfaceCacheFeedback != 0)
 	{
-		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 		if (FrameTemporaries.SurfaceCacheFeedbackResources.BufferUAV)
 		{
@@ -459,7 +459,7 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 
 	if (FrameTemporaries.AlbedoAtlas)
 	{
-		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.DepthAtlas, &LumenSceneData.DepthAtlas);
 		GraphBuilder.QueueTextureExtraction(FrameTemporaries.AlbedoAtlas, &LumenSceneData.AlbedoAtlas);
@@ -480,4 +480,4 @@ void FDeferredShadingSceneRenderer::FinishGatheringLumenSurfaceCacheFeedback(FRD
 			LumenSceneData.RadiosityNumFramesAccumulatedAtlas = nullptr;
 		}
 	}
-}
+}

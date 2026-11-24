@@ -6510,7 +6510,7 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 		InstanceCullingManager.InstanceOcclusionQueryBufferFormat = Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBufferFormat;
 	}
 
-	LumenScenePDIVisualization(TaskDatas.LumenFrameTemporaries);
+	GetSceneExtensionRenderer<FLumenSceneRenderer>().DrawSurfaceCachePDIVisualization(TaskDatas.LumenFrameTemporaries);
 
 	// This must happen before we start initialising and using views.
 	GetSceneExtensionRenderer<FReflectionEnvironmentSceneExtension::FRenderer>().UpdateSkyIrradianceBuffer(GraphBuilder);

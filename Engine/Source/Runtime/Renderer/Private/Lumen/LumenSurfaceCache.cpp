@@ -510,7 +510,7 @@ void LumenScene::DilateCardPageOneTexel(
 // - Compress from capture atlas to surface cache (for platforms supporting GRHISupportsUAVFormatAliasing or when compression is disabled)
 // - Compress from capture atlas into a temporary atlas and copy results into surface cache
 // - Straight copy into uncompressed atlas
-void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
+void FLumenSceneRenderer::UpdateSurfaceCacheAtlas(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -522,7 +522,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 	LLM_SCOPE_BYTAG(Lumen);
 	RDG_EVENT_SCOPE(GraphBuilder, "CopyCardsToSurfaceCache");
 
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, View);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, View);
 
 	// Create rect buffer
 	FRDGBufferRef SurfaceCacheRectBuffer;
@@ -713,7 +713,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 				{
 					bCullUndergroundTexels = Lumen::SetLandscapeHeightSamplingParameters(
 						FrameTemporaries.ViewOrigins[0].LumenSceneViewOrigin,
-						Scene,
+						&Scene,
 						PassParameters->PS.LandscapeHeightSamplingParameters);
 
 					if (bCullUndergroundTexels)
@@ -768,7 +768,7 @@ void FDeferredShadingSceneRenderer::UpdateLumenSurfaceCacheAtlas(
 	{
 		extern int32 GLumenSceneSurfaceCacheResampleLighting;
 		const bool bResample = GLumenSceneSurfaceCacheResampleLighting != 0 && ResampledCardCaptureAtlas.DirectLighting != nullptr;
-		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(ViewFamily);
+		const bool bRadiosityEnabled = LumenRadiosity::IsEnabled(*ViewFamily);
 
 		FCopyCardCaptureLightingToAtlasParameters* PassParameters = GraphBuilder.AllocParameters<FCopyCardCaptureLightingToAtlasParameters>();
 
@@ -854,14 +854,14 @@ IMPLEMENT_GLOBAL_SHADER(FClearCompressedAtlasCS, "/Engine/Private/Lumen/SurfaceC
 
 // Clear entire Lumen surface cache to debug default values
 // Surface cache can be compressed
-void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
+void FLumenSceneRenderer::ClearSurfaceCacheAtlas(
 	FRDGBuilder& GraphBuilder,
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
 	const FGlobalShaderMap* GlobalShaderMap)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "ClearLumenSurfaceCache");
 
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
 
 	struct FPassConfig
 	{
@@ -993,4 +993,4 @@ void FDeferredShadingSceneRenderer::ClearLumenSurfaceCacheAtlas(
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.DirectLightingAtlas);
 	AddClearRenderTargetPass(GraphBuilder, FrameTemporaries.FinalLightingAtlas);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(FrameTemporaries.TileShadowDownsampleFactorAtlas, PF_R32_UINT), 0);
-}
+}

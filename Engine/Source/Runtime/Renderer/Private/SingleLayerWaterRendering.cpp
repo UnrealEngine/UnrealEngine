@@ -1568,6 +1568,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 	const bool bStenciledComposite = UseSingleLayerWaterStenciledComposite(ShaderPlatform);
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	FRDGTextureRef SceneColorTexture = SceneTextures.Color.Resolve;
+	FLumenSceneRenderer& LumenRenderer = GetSceneExtensionRenderer<FLumenSceneRenderer>();
 
 	for (int32 ViewIndex = 0; ViewIndex < InViews.Num(); ViewIndex++)
 	{
@@ -1763,7 +1764,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			LumenReflectionsConfig.bScreenSpaceReconstruction = CVarWaterSingleLayerReflectionScreenSpaceReconstruction.GetValueOnRenderThread() != 0;
 			LumenReflectionsConfig.bDenoising = CVarWaterSingleLayerReflectionDenoising.GetValueOnRenderThread() != 0;
 
-			ReflectionsColor = RenderLumenReflections(
+			ReflectionsColor = LumenRenderer.RenderReflections(
 				GraphBuilder,
 				View,
 				ViewIndex,

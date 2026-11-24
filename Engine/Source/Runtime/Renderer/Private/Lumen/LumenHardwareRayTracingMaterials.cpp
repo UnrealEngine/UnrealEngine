@@ -58,11 +58,11 @@ uint32 CalculateLumenHardwareRayTracingUserData(const FRayTracingMeshCommand& Me
 }
 
 // TODO: This should be moved into FRayTracingScene and used as a base for other effects. There is not need for it to be Lumen specific.
-FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings)
+FRDGBufferRef FLumenSceneRenderer::SetupHardwareRayTracingHitGroupBuffer(FRDGBuilder& GraphBuilder, TConstArrayView<FRayTracingShaderBindingData> VisibleRayTracingShaderBindings)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::BuildLumenHardwareRayTracingHitGroupData);
 
-	const uint32 NumTotalSegments = FMath::Max(Scene->RayTracingSBT.GetNumGeometrySegments(), 1u);
+	const uint32 NumTotalSegments = FMath::Max(Scene.RayTracingSBT.GetNumGeometrySegments(), 1u);
 
 	FRDGUploadData<Lumen::FHitGroupRootConstants> HitGroupData(GraphBuilder, NumTotalSegments);
 
@@ -81,7 +81,7 @@ FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGrou
 			const FRayTracingShaderBindingData* RTShaderBindings = VisibleRayTracingShaderBindings.GetData() + TaskRanges.GetFirstItem(TaskIndex);
 			const uint32 NumBindings = TaskRanges.GetNumItems(TaskIndex);
 
-			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = Scene->CachedRayTracingMeshCommands]()
+			GraphBuilder.AddSetupTask([RTShaderBindings, NumBindings, HitGroupData, &RayTracingMeshCommands = Scene.CachedRayTracingMeshCommands]()
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(BuildLumenHardwareRayTracingHitGroupDataTask);
 
@@ -102,4 +102,4 @@ FRDGBufferRef FDeferredShadingSceneRenderer::SetupLumenHardwareRayTracingHitGrou
 	return CreateStructuredBuffer(GraphBuilder, TEXT("LumenHardwareRayTracingHitDataBuffer"), HitGroupData);
 }
 
-#endif // RHI_RAYTRACING
+#endif // RHI_RAYTRACING

@@ -787,26 +787,26 @@ void SetupVisualizeParameters(
 	}
 }
 
-void FDeferredShadingSceneRenderer::RenderLumenMiscVisualizations(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
+void FLumenSceneRenderer::RenderMiscVisualizations(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FLumenSceneFrameTemporaries& FrameTemporaries)
 {
 	const FViewInfo& View = Views[0];
-	const FPerViewPipelineState& ViewPipelineState = GetViewPipelineState(View);
+	const FDeferredShadingSceneRenderer::FPerViewPipelineState& ViewPipelineState = SceneRenderer.GetViewPipelineState(View);
 	const bool bAnyLumenActive = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen || ViewPipelineState.ReflectionsMethod == EReflectionsMethod::Lumen;
 
-	if (Lumen::IsLumenFeatureAllowedForView(Scene, View) && bAnyLumenActive)
+	if (Lumen::IsLumenFeatureAllowedForView(&Scene, View) && bAnyLumenActive)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "MiscLumenVisualization");
 
 		RenderVisualizeTraces(GraphBuilder, View, SceneTextures);
 	}
 
-	RenderLumenRadianceCacheVisualization(GraphBuilder, SceneTextures);
-	RenderLumenRadiosityProbeVisualization(GraphBuilder, SceneTextures, FrameTemporaries);
+	RenderRadianceCacheVisualization(GraphBuilder, SceneTextures);
+	RenderRadiosityProbeVisualization(GraphBuilder, SceneTextures, FrameTemporaries);
 
 	if (GLumenSceneDumpStats)
 	{
-		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
-		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene->GetExtension<FDistanceFieldSceneExtension>();
+		FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
+		const FDistanceFieldSceneExtension& DistanceFieldSceneData = Scene.GetExtension<FDistanceFieldSceneExtension>();
 
 		LumenSceneData.DumpStats(
 			DistanceFieldSceneData,
@@ -1616,11 +1616,13 @@ void VisualizeCardGeneration(FSceneRenderingBulkObjectAllocator& Allocator, cons
 	}
 }
 
-void FDeferredShadingSceneRenderer::LumenScenePDIVisualization(const FLumenSceneFrameTemporaries* FrameTemporaries)
+void FLumenSceneRenderer::DrawSurfaceCachePDIVisualization(const FLumenSceneFrameTemporaries* FrameTemporaries)
 {
-	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(*Scene, Views[0]);
+	FSceneRenderingBulkObjectAllocator& Allocator = SceneRenderer.Allocator;
 
-	const bool bAnyLumenEnabled = ShouldRenderLumenDiffuseGI(Scene, Views[0])
+	FLumenSceneData& LumenSceneData = Lumen::GetLumenSceneData(Scene, Views[0]);
+
+	const bool bAnyLumenEnabled = ShouldRenderLumenDiffuseGI(&Scene, Views[0])
 		|| ShouldRenderLumenReflections(Views[0]);
 
 	if (bAnyLumenEnabled)
@@ -1661,4 +1663,4 @@ void FDeferredShadingSceneRenderer::LumenScenePDIVisualization(const FLumenScene
 			DrawWireSphere(&ViewPDI, LumenSceneCameraOrigin, MarkerColor, 10 * (1 << ClipmapIndex), 32, SDPG_World);
 		}
 	}
-}
+}
