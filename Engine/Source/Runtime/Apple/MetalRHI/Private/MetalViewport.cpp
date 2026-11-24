@@ -108,6 +108,12 @@ static FAutoConsoleVariableRef CVarMetalNonBlockingPresent(
 				return;
 			}
 
+			FScopeLock ViewportsLock(&FMetalViewport::ViewportsMutex);
+			if (!FMetalViewport::Viewports.Contains(MetalViewport))
+			{
+				return;
+			}
+
 			TSharedPtr<SWindow> Window = MetalViewport->GetBackingSlateWindow();
 			
 			if(Window.IsValid())
@@ -578,10 +584,18 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	}
     
 #if PLATFORM_MAC
-	float WindowScaleDPIFactor = 1.0f; 
-	if (WindowHandle)
+	float WindowScaleDPIFactor = 1.0f;
+	if (WindowHandle && MacApplication)
 	{
-		WindowScaleDPIFactor = MacApplication->FindWindowByNSWindow(WindowHandle)->GetDPIScaleFactor();
+		const TSharedPtr<FMacWindow> MacWindow = MacApplication->FindWindowByNSWindow(WindowHandle);
+		if (MacWindow.IsValid())
+		{
+			WindowScaleDPIFactor = MacWindow->GetDPIScaleFactor();
+		}
+		else
+		{
+			UE_LOGF(LogMetal, Warning, "FMetalViewport::Resize: no FMacWindow registered for the viewport's NSWindow, using a DPI scale of 1.0");
+		}
 	}
 	
 	float ContentScaleFactor = FSlateApplication::Get().GetApplicationScale() * WindowScaleDPIFactor;
