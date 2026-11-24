@@ -8,7 +8,7 @@
 #include "Internationalization/Text.h"
 #include "Misc/EnumClassFlags.h"
 
-/** Accumulated error and info messages for a source control operation.  */
+/** Accumulated error, warning and info messages for a source control operation.  */
 struct FSourceControlResultInfo
 {
 	enum class EAdditionalErrorContext : uint32
@@ -26,6 +26,7 @@ struct FSourceControlResultInfo
 	void Append(const FSourceControlResultInfo& InResultInfo)
 	{
 		InfoMessages.Append(InResultInfo.InfoMessages);
+		WarningMessages.Append(InResultInfo.WarningMessages);
 		ErrorMessages.Append(InResultInfo.ErrorMessages);
 		Tags.Append(InResultInfo.Tags);
 
@@ -42,8 +43,11 @@ struct FSourceControlResultInfo
 		return !ErrorMessages.IsEmpty();
 	}
 
-	/** Info and/or warning message storage */
+	/** Info message storage */
 	TArray<FText> InfoMessages;
+
+	/** Warning message storage */
+	TArray<FText> WarningMessages;
 
 	/** Potential error message storage */
 	TArray<FText> ErrorMessages;

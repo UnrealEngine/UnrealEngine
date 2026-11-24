@@ -49,11 +49,11 @@ ECommandResult::Type FPlasticSourceControlCommand::ReturnResults()
 	// Save any messages that have accumulated
 	for (FString& String : InfoMessages)
 	{
-		Operation->AddInfoMessge(FText::FromString(String));
+		Operation->AddInfoMessage(FText::FromString(String));
 	}
 	for (FString& String : ErrorMessages)
 	{
-		Operation->AddErrorMessge(FText::FromString(String));
+		Operation->AddErrorMessage(FText::FromString(String));
 	}
 
 	// run the completion delegate if we have one bound

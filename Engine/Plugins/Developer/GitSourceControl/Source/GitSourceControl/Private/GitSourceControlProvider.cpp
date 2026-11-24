@@ -231,7 +231,7 @@ ECommandResult::Type FGitSourceControlProvider::Execute( const FSourceControlOpe
 		Arguments.Add( TEXT("ProviderName"), FText::FromName(GetName()) );
 		FText Message(FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments));
 		FMessageLog("SourceControl").Error(Message);
-		InOperation->AddErrorMessge(Message);
+		InOperation->AddErrorMessage(Message);
 
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
@@ -466,7 +466,7 @@ ECommandResult::Type FGitSourceControlProvider::IssueCommand(FGitSourceControlCo
 
 		FMessageLog("SourceControl").Error(Message);
 		InCommand.bCommandSuccessful = false;
-		InCommand.Operation->AddErrorMessge(Message);
+		InCommand.Operation->AddErrorMessage(Message);
 
 		return InCommand.ReturnResults();
 	}

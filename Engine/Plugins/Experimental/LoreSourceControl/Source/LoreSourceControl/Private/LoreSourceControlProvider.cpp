@@ -634,7 +634,7 @@ ECommandResult::Type FLoreSourceControlProvider::Execute(const FSourceControlOpe
 		FText Message = FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments);
 
 		FMessageLog("SourceControl").Error(Message);
-		InOperation->AddErrorMessge(Message);
+		InOperation->AddErrorMessage(Message);
 
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
@@ -1325,7 +1325,7 @@ bool FLoreSourceControlProvider::TryToDownloadFileFromBackgroundThread(const TSh
 		FFormatNamedArguments Arguments;
 		Arguments.Add(TEXT("OperationName"), FText::FromName(InOperation->GetName()));
 		Arguments.Add(TEXT("ProviderName"), FText::FromName(GetName()));
-		InOperation->AddErrorMessge(FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments));
+		InOperation->AddErrorMessage(FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments));
 		return false;
 	}
 
@@ -1353,7 +1353,7 @@ bool FLoreSourceControlProvider::TryToDownloadFileFromBackgroundThread(const TSh
 			{
 				const FText Error = FText::Format(LOCTEXT("DownloadFileNoRepository", "Could not download '{0}' because it is not in a Lore repository."), FText::FromString(File));
 				UE_CLOGF(InOperation->ShouldLogErrors(), LogSourceControl, Error, "%ls", *Error.ToString());
-				InOperation->AddErrorMessge(Error);
+				InOperation->AddErrorMessage(Error);
 			}
 		}
 		else
@@ -1399,11 +1399,15 @@ bool FLoreSourceControlProvider::TryToDownloadFileFromBackgroundThread(const TSh
 
 			for (const FString& Message : Output.InfoMessages)
 			{
-				InOperation->AddInfoMessge(FText::FromString(Message));
+				InOperation->AddInfoMessage(FText::FromString(Message));
+			}
+			for (const FString& Message : Output.WarningMessages)
+			{
+				InOperation->AddWarningMessage(FText::FromString(Message));
 			}
 			for (const FString& Message : Output.ErrorMessages)
 			{
-				InOperation->AddErrorMessge(FText::FromString(Message));
+				InOperation->AddErrorMessage(FText::FromString(Message));
 			}
 			for (TPair<FString, FSharedBuffer>& File : Output.FileData)
 			{
@@ -1554,7 +1558,7 @@ ECommandResult::Type FLoreSourceControlProvider::IssueCommand(FLoreSourceControl
 
 		FMessageLog("SourceControl").Error(Message);
 		InCommand.bCommandSuccessful = false;
-		InCommand.Operation->AddErrorMessge(Message);
+		InCommand.Operation->AddErrorMessage(Message);
 
 		return InCommand.ReturnResults();
 	}

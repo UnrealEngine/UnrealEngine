@@ -435,7 +435,7 @@ void FPlasticSourceControlProvider::UnregisterSourceControlStateChanged_Handle(F
 		FText Message = FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments);
 
 		FMessageLog("SourceControl").Error(Message);
-		InOperation->AddErrorMessge(Message);
+		InOperation->AddErrorMessage(Message);
 
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
@@ -810,7 +810,7 @@ ECommandResult::Type FPlasticSourceControlProvider::IssueCommand(FPlasticSourceC
 
 		FMessageLog("SourceControl").Error(Message);
 		InCommand.bCommandSuccessful = false;
-		InCommand.Operation->AddErrorMessge(Message);
+		InCommand.Operation->AddErrorMessage(Message);
 
 		return InCommand.ReturnResults();
 	}

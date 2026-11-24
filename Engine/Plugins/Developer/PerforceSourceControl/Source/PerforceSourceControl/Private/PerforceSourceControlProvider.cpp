@@ -535,7 +535,7 @@ ECommandResult::Type FPerforceSourceControlProvider::Execute( const FSourceContr
 		FText Message = FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments);
 
 		FMessageLog("SourceControl").Error(Message);
-		InOperation->AddErrorMessge(Message);
+		InOperation->AddErrorMessage(Message);
 
 		InOperationCompleteDelegate.ExecuteIfBound(InOperation, ECommandResult::Failed);
 		return ECommandResult::Failed;
@@ -872,7 +872,7 @@ bool FPerforceSourceControlProvider::TryToDownloadFileFromBackgroundThread(const
 		Arguments.Add(TEXT("ProviderName"), FText::FromName(GetName()));
 		FText Message = FText::Format(LOCTEXT("UnsupportedOperation", "Operation '{OperationName}' not supported by revision control provider '{ProviderName}'"), Arguments);
 
-		InOperation->AddErrorMessge(Message);
+		InOperation->AddErrorMessage(Message);
 
 		return false;
 	}

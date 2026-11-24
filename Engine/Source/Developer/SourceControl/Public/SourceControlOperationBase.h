@@ -22,20 +22,26 @@ public:
 	FSourceControlOperationBase() = default;
 	virtual ~FSourceControlOperationBase() = default;
 
-	/** Retrieve any info or error messages that may have accumulated during the operation. */
+	/** Retrieve any info, warning or error messages that may have accumulated during the operation. */
 	virtual const FSourceControlResultInfo& GetResultInfo() const override
 	{
 		return ResultInfo;
 	}
 
-	/** Add info/warning message. */
-	virtual void AddInfoMessge(const FText& InInfo) override
+	/** Add info message. */
+	virtual void AddInfoMessage(const FText& InInfo) override
 	{
 		ResultInfo.InfoMessages.Add(InInfo);
 	}
 
+	/** Add warning message. */
+	virtual void AddWarningMessage(const FText& InWarning) override
+	{
+		ResultInfo.WarningMessages.Add(InWarning);
+	}
+
 	/** Add error message. */
-	virtual void AddErrorMessge(const FText& InError) override
+	virtual void AddErrorMessage(const FText& InError) override
 	{
 		ResultInfo.ErrorMessages.Add(InError);
 	}
@@ -47,7 +53,7 @@ public:
 	}
 
 	/**
-	 * Append any info or error messages that may have accumulated during the operation prior
+	 * Append any info, warning or error messages that may have accumulated during the operation prior
 	 * to returning a result, ensuring to keep any already accumulated info.
 	 */
 	virtual void AppendResultInfo(const FSourceControlResultInfo& InResultInfo) override

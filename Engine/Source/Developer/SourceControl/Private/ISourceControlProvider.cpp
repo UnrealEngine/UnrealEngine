@@ -137,7 +137,7 @@ bool ISourceControlProvider::TryToDownloadFileFromBackgroundThread(const TShared
 	Arguments.Add(TEXT("ProviderName"), FText::FromName(GetName()));
 	FText Message = FText::Format(LOCTEXT("UnsupportedOperationTryToDownloadFileFromBackgroundThread", "TryToDownloadFileFromBackgroundThread is not supported by revision control provider '{ProviderName}'"), Arguments);
 
-	InOperation->AddErrorMessge(Message);
+	InOperation->AddErrorMessage(Message);
 
 	return false;
 }

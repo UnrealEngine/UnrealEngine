@@ -22,7 +22,7 @@ public:
 		return FText();
 	}
 
-	/** Retrieve any info or error messages that may have accumulated during the operation. */
+	/** Retrieve any info, warning or error messages that may have accumulated during the operation. */
 	virtual const FSourceControlResultInfo& GetResultInfo() const
 	{
 		// Implemented in subclasses
@@ -30,16 +30,34 @@ public:
 		return ResultInfo;
 	}
 
-	/** Add info/warning message. */
-	virtual void AddInfoMessge(const FText& InInfo)
+	/** Add info message. */
+	virtual void AddInfoMessage(const FText& InInfo)
+	{
+		// Implemented in subclasses
+	}
+
+	/** Add warning message. */
+	virtual void AddWarningMessage(const FText& InWarning)
 	{
 		// Implemented in subclasses
 	}
 
 	/** Add error message. */
-	virtual void AddErrorMessge(const FText& InError)
+	virtual void AddErrorMessage(const FText& InError)
 	{
 		// Implemented in subclasses
+	}
+
+	UE_DEPRECATED(6.0, "Use AddInfoMessage instead.")
+	virtual void AddInfoMessge(const FText& InInfo)
+	{
+		AddInfoMessage(InInfo);
+	}
+
+	UE_DEPRECATED(6.0, "Use AddErrorMessage instead.")
+	virtual void AddErrorMessge(const FText& InError)
+	{
+		AddErrorMessage(InError);
 	}
 
 	/** Add tag. */
@@ -49,7 +67,7 @@ public:
 	}
 
 	/**
-	 * Append any info or error messages that may have accumulated during the operation prior
+	 * Append any info, warning or error messages that may have accumulated during the operation prior
 	 * to returning a result, ensuring to keep any already accumulated info.
 	 */
 	virtual void AppendResultInfo(const FSourceControlResultInfo& InResultInfo)
