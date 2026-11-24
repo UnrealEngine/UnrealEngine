@@ -86,7 +86,7 @@ namespace Audio
 		}
 
 		/**
-		 * Returns the default child if one exists. Example. "Stereo" would return "Stereo_2_0"
+		 * Returns the default child if one exists. Example. "Ambisonics" would return "AmbisonicsOrder1"
 		 * @return Pointer to type, null otherwise.
 		 */
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")

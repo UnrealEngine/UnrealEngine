@@ -18,9 +18,9 @@ namespace Metasound::Test::NodeConfigPolymorphicInferenceTests
 	namespace PolymorphicFixtures = Metasound::Test::PolymorphicTestNodeFixtures;
 	using PolymorphicFixtures::ETestNode;
 
-	static const FName CatStereo("Cat:Stereo");
-	static const FName CatStereo2Dot0("Cat:Stereo2Dot0");
-	static const FName CatStereo2Dot1("Cat:Stereo2Dot1");
+	static const FName CatAmbisonics("Cat:Ambisonics");
+	static const FName CatAmbisonicsOrder1("Cat:AmbisonicsOrder1");
+	static const FName CatAmbisonicsOrder2("Cat:AmbisonicsOrder2");
 	static const FName CatMono1Dot0("Cat:Mono1Dot0");
 
 	// Adds a test node, and sets its shared data type through its configuration unless InDataType is NAME_None.
@@ -83,8 +83,8 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		TestNodes.Reset();
 	}
 
-	// Mono cannot connect to Stereo 2.1, the Stereo tree cannot take mono, and the listed source cannot produce Stereo 2.1. The common
-	// data type step keeps the list's order and takes its first data type inside the Stereo tree.
+	// Mono cannot connect to Ambisonics Order 2, the Ambisonics tree cannot take mono, and the listed source cannot produce Ambisonics Order 2. The common
+	// data type step keeps the list's order and takes its first data type inside the Ambisonics tree.
 	TEST_METHOD(ListedByPolymorphicTakesTheFirstListedDataTypeInTheTree)
 	{
 		using namespace Metasound;
@@ -95,27 +95,27 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::ListedMonoStereo, CatMono1Dot0);
-		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteStereo, CatStereo2Dot1);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::ListedMonoAmbisonics, CatMono1Dot0);
+		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteAmbisonics, CatAmbisonicsOrder2);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && DestinationID.IsValid(), TEXT("Both nodes are added with their data types")));
 
 		const FMetasoundFrontendEdge Edge = MakeEdge(Builder, SourceID, DestinationID);
 		const InferenceFixtures::FConnectabilityWithInference Connectability = InferenceFixtures::GetConnectabilityWithInference(Builder, Edge);
 		ASSERT_THAT(IsTrue(Connectability.ConnectsByInference(), TEXT("The edge connects by inference")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(Connectability, SourceID), TEXT("The source takes Stereo 2.0")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(Connectability, DestinationID), TEXT("The destination takes Stereo 2.0")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(Connectability, SourceID), TEXT("The source takes Ambisonics Order 1")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(Connectability, DestinationID), TEXT("The destination takes Ambisonics Order 1")));
 
 		FMetasoundFrontendEdge EdgeToAdd = Edge;
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(EdgeToAdd), true);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(bAdded, TEXT("The edge is added")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, GetOutputDataType(Builder, SourceID)));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, GetInputDataType(Builder, DestinationID)));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, GetOutputDataType(Builder, SourceID)));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, GetInputDataType(Builder, DestinationID)));
 	}
 
-	// An abstract Stereo source cannot feed a concrete input, and the Stereo tree cannot produce mono. Neither set lists its data types,
-	// so the common data type is the default of the narrower base, Cat:Stereo.
+	// An abstract Ambisonics source cannot feed a concrete input, and the Ambisonics tree cannot produce mono. Neither set lists its data types,
+	// so the common data type is the default of the narrower base, Cat:Ambisonics.
 	TEST_METHOD(PolymorphicByPolymorphicConcreteTakesTheNarrowerBasesDefault)
 	{
 		using namespace Metasound;
@@ -126,26 +126,26 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicStereo, CatStereo);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicAmbisonics, CatAmbisonics);
 		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, CatMono1Dot0);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && DestinationID.IsValid(), TEXT("Both nodes are added with their data types")));
 
 		const FMetasoundFrontendEdge Edge = MakeEdge(Builder, SourceID, DestinationID);
 		const InferenceFixtures::FConnectabilityWithInference Connectability = InferenceFixtures::GetConnectabilityWithInference(Builder, Edge);
 		ASSERT_THAT(IsTrue(Connectability.ConnectsByInference(), TEXT("The edge connects by inference")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(Connectability, SourceID), TEXT("The source takes Stereo 2.0")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(Connectability, DestinationID), TEXT("The destination takes Stereo 2.0")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(Connectability, SourceID), TEXT("The source takes Ambisonics Order 1")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(Connectability, DestinationID), TEXT("The destination takes Ambisonics Order 1")));
 
 		FMetasoundFrontendEdge EdgeToAdd = Edge;
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(EdgeToAdd), true);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(bAdded, TEXT("The edge is added")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, GetOutputDataType(Builder, SourceID)));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, GetInputDataType(Builder, DestinationID)));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, GetOutputDataType(Builder, SourceID)));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, GetInputDataType(Builder, DestinationID)));
 	}
 
-	// The Stereo tree and a mono-only list share no data type, so inference finds none and changes nothing.
+	// The Ambisonics tree and a mono-only list share no data type, so inference finds none and changes nothing.
 	TEST_METHOD(DisjointDataTypeSetsFindNoCommonDataType)
 	{
 		using namespace Metasound;
@@ -156,7 +156,7 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteStereo, CatStereo2Dot0);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteAmbisonics, CatAmbisonicsOrder1);
 		const FGuid DestinationID = AddTestNode(Builder, ETestNode::ListedMono, CatMono1Dot0);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && DestinationID.IsValid(), TEXT("Both nodes are added with their data types")));
 
@@ -164,7 +164,7 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		const InferenceFixtures::FConnectabilityWithInference Connectability = InferenceFixtures::GetConnectabilityWithInference(Builder, Edge);
 		ASSERT_THAT(IsFalse(Connectability.ConnectsByInference(), TEXT("The edge does not connect by inference")));
 		ASSERT_THAT(IsTrue(Connectability.InferredVertexDataTypes.IsEmpty(), TEXT("No data type is inferred")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, GetOutputDataType(Builder, SourceID), TEXT("The source keeps its data type")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, GetOutputDataType(Builder, SourceID), TEXT("The source keeps its data type")));
 		ASSERT_THAT(AreEqual(CatMono1Dot0, GetInputDataType(Builder, DestinationID), TEXT("The destination keeps its data type")));
 	}
 
@@ -178,8 +178,8 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, CatStereo2Dot1);
-		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteStereo, NAME_None);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, CatAmbisonicsOrder2);
+		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteAmbisonics, NAME_None);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && DestinationID.IsValid(), TEXT("Both nodes are added")));
 		ASSERT_THAT(IsTrue(GetInputDataType(Builder, DestinationID).IsNone(), TEXT("The destination starts unset")));
 
@@ -188,7 +188,7 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(Edge), true);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(bAdded, TEXT("The edge is added")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot1, GetInputDataType(Builder, DestinationID), TEXT("The destination adopts Stereo 2.1")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, GetInputDataType(Builder, DestinationID), TEXT("The destination adopts Ambisonics Order 2")));
 	}
 
 	TEST_METHOD(UnsetSourceAdoptsATypedPolymorphicDestination)
@@ -201,8 +201,8 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteStereo, NAME_None);
-		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, CatStereo2Dot1);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicConcreteAmbisonics, NAME_None);
+		const FGuid DestinationID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, CatAmbisonicsOrder2);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && DestinationID.IsValid(), TEXT("Both nodes are added")));
 
 		FMetasoundFrontendEdge Edge = MakeEdge(Builder, SourceID, DestinationID);
@@ -210,11 +210,11 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(Edge), true);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(bAdded, TEXT("The edge is added")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot1, GetOutputDataType(Builder, SourceID), TEXT("The source adopts Stereo 2.1")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, GetOutputDataType(Builder, SourceID), TEXT("The source adopts Ambisonics Order 2")));
 	}
 
 	// A Polymorphic input takes an abstract source data type as it is. A PolymorphicConcrete input cannot, so the common data type step
-	// retypes both vertices to the default of Cat:Stereo instead, until the source carries an edge that the retype would change.
+	// retypes both vertices to the default of Cat:Ambisonics instead, until the source carries an edge that the retype would change.
 	TEST_METHOD(OnlyAPolymorphicInputAdoptsAnAbstractSource)
 	{
 		using namespace Metasound;
@@ -225,7 +225,7 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		ASSERT_THAT(IsTrue(Patch.IsValid()));
 		FMetaSoundFrontendDocumentBuilder& Builder = Patch.Get();
 
-		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicStereo, CatStereo);
+		const FGuid SourceID = AddTestNode(Builder, ETestNode::PolymorphicAmbisonics, CatAmbisonics);
 		const FGuid PolymorphicID = AddTestNode(Builder, ETestNode::PolymorphicCat, NAME_None);
 		const FGuid ConcreteID = AddTestNode(Builder, ETestNode::PolymorphicConcreteCat, NAME_None);
 		ASSERT_THAT(IsTrue(SourceID.IsValid() && PolymorphicID.IsValid() && ConcreteID.IsValid(), TEXT("Every node is added")));
@@ -233,15 +233,15 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicInferenceTests, "Audio.Metasound.NodeCo
 		const InferenceFixtures::FConnectabilityWithInference ToConcrete =
 			InferenceFixtures::GetConnectabilityWithInference(Builder, MakeEdge(Builder, SourceID, ConcreteID));
 		ASSERT_THAT(IsTrue(ToConcrete.ConnectsByInference(), TEXT("The concrete input connects through the common data type")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(ToConcrete, SourceID), TEXT("The source takes Stereo 2.0")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindInferredDataType(ToConcrete, ConcreteID), TEXT("The concrete input takes Stereo 2.0")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(ToConcrete, SourceID), TEXT("The source takes Ambisonics Order 1")));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindInferredDataType(ToConcrete, ConcreteID), TEXT("The concrete input takes Ambisonics Order 1")));
 
 		FMetasoundFrontendEdge Edge = MakeEdge(Builder, SourceID, PolymorphicID);
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		const bool bAdded = Builder.TryAddEdgeWithDataTypeInference(MoveTemp(Edge), true);
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		ASSERT_THAT(IsTrue(bAdded, TEXT("The edge to the Polymorphic input is added")));
-		ASSERT_THAT(AreEqual(CatStereo, GetInputDataType(Builder, PolymorphicID), TEXT("The input takes the abstract data type")));
+		ASSERT_THAT(AreEqual(CatAmbisonics, GetInputDataType(Builder, PolymorphicID), TEXT("The input takes the abstract data type")));
 
 		const InferenceFixtures::FConnectabilityWithInference ToConcreteAfter =
 			InferenceFixtures::GetConnectabilityWithInference(Builder, MakeEdge(Builder, SourceID, ConcreteID));

@@ -19,6 +19,7 @@ namespace Audio
 	public:
 		/**
 		 * Attempts to match a ChannelCount to a ChannelMask, for compatibility with existing AudioMixer layouts.
+		 * Quad and 5.x get the side pair, as the mixer lays them out, not the WAV common back pair.
 		 * @return ChannelBitMask (Matching AudioMixerChannels enum shifted into a bitmask)
 		 */
 		UE_EXPERIMENTAL(5.8,"AudioChannelAgnosticCore is experimental and in flux")		

@@ -4,6 +4,7 @@
 #include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 
 #include "Algo/Transform.h"
+#include "AudioMixerChannel.h"
 #include "ChannelAgnostic/ChannelAgnosticType.h"
 #include "DSP/FloatArrayMath.h"
 #include "DSP/WavFormatUtils.h"
@@ -32,7 +33,19 @@ namespace Audio
 
 	TOptional<uint32> FChannelAgnosticUtils::FindChannelMaskFromAudioMixerNumChannels(const int32 InNumChannels)
 	{
-		return WavFormatUtils::NumChannelsToCommonChannelMask(InNumChannels);
+		TOptional<uint32> Mask = WavFormatUtils::NumChannelsToCommonChannelMask(InNumChannels);
+
+		// CAT's quad and 5.x beds use the side pair (ITU); the common WAV masks use the back pair.
+		if (Mask.IsSet() && InNumChannels >= 4 && InNumChannels <= 6)
+		{
+			const uint32 BackPair = (1u << EAudioMixerChannel::BackLeft) | (1u << EAudioMixerChannel::BackRight);
+			const uint32 SidePair = (1u << EAudioMixerChannel::SideLeft) | (1u << EAudioMixerChannel::SideRight);
+			if ((*Mask & BackPair) == BackPair)
+			{
+				Mask = (*Mask & ~BackPair) | SidePair;
+			}
+		}
+		return Mask;
 	}
 
 	bool FChannelAgnosticUtils::ChannelIdToShortMixerChannels(const TArray<FName>& InIds, TArray<ESpeakerShortNames>& OutShortNames)

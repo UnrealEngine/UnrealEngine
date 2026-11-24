@@ -17,7 +17,7 @@ namespace Metasound::CatConverterLookup::Tests
 	static const FName StereoFormat = "Cat:Stereo2Dot0";
 	static const FName MonoFormat = "Cat:Mono1Dot0";
 	static const FName SurroundFormat = "Cat:Surround7Dot1";
-	static const FName AbstractStereoFormat = "Cat:Stereo";
+	static const FName AbstractAmbisonicsFormat = "Cat:Ambisonics";
 
 	static const FMetasoundFrontendClassName CastNodeClassName { "Experimental", "CatCastingOperator", "" };
 
@@ -123,7 +123,7 @@ namespace Metasound::CatConverterLookup::Tests
 
 		// An abstract destination resolves to its concrete default. Refusing it would have offered
 		// the conversion for an abstract intermediate pin and then connected nothing.
-		TestEqual(TEXT("Resolves an abstract intermediate format"), (int32)NarrowOnto(AbstractStereoFormat), (int32)ENarrowOutcome::Narrowed);
+		TestEqual(TEXT("Resolves an abstract intermediate format"), (int32)NarrowOnto(AbstractAmbisonicsFormat), (int32)ENarrowOutcome::Narrowed);
 
 		// The root resolves through Cat:Discrete to mono.
 		TestEqual(TEXT("Resolves the family root"), (int32)NarrowOnto(CatFormat), (int32)ENarrowOutcome::Narrowed);

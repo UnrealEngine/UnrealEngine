@@ -192,7 +192,7 @@ namespace Metasound
 	// The family data types name their defaults by name, because the CAT schemas register them at runtime.
 	DECLARE_METASOUND_ABSTRACT_POLY_TYPE(Metasound::FChannelAgnosticType,					void, Metasound::FDiscreteChannelAgnosticType);
 	DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME(Metasound::FCompositeChannelAgnosticType,	Metasound::FChannelAgnosticType, TEXT("Cat:CompositePlaceholder"));
-	DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME(Metasound::FDiscreteChannelAgnosticType,	Metasound::FChannelAgnosticType, TEXT("Cat:Mono"));
+	DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME(Metasound::FDiscreteChannelAgnosticType,	Metasound::FChannelAgnosticType, TEXT("Cat:Mono1Dot0"));
 	DECLARE_METASOUND_ABSTRACT_POLY_TYPE_BY_NAME(Metasound::FSoundfieldChannelAgnosticType,	Metasound::FChannelAgnosticType, TEXT("Cat:Ambisonics"));
 
 	// Disable auto-generated array nodes. CAT types are polymorphic/abstract and

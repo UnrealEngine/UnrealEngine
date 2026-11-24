@@ -72,7 +72,7 @@ namespace Metasound::WaveCollectionPlayer
 		static const FName SupportedFormats[] = {
 			TEXT("Cat:Mono1Dot0"),
 			TEXT("Cat:Stereo2Dot0"),
-			TEXT("Cat:Quad4Dot0Side"),
+			TEXT("Cat:Quad4Dot0"),
 			TEXT("Cat:Surround5Dot1"),
 			TEXT("Cat:Surround7Dot1"),
 		};
@@ -92,7 +92,7 @@ namespace Metasound::WaveCollectionPlayer
 		// Channel counts round up to the next supported format that fits.
 		if (NumChannels <= 1) return TEXT("Cat:Mono1Dot0");
 		if (NumChannels <= 2) return TEXT("Cat:Stereo2Dot0");
-		if (NumChannels <= 4) return TEXT("Cat:Quad4Dot0Side");
+		if (NumChannels <= 4) return TEXT("Cat:Quad4Dot0");
 		if (NumChannels <= 6) return TEXT("Cat:Surround5Dot1");
 		return TEXT("Cat:Surround7Dot1");
 	}

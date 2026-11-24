@@ -20,10 +20,10 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		static const ETestNode AllTestNodes[] =
 		{
 			ETestNode::PolymorphicCat,
-			ETestNode::PolymorphicStereo,
+			ETestNode::PolymorphicAmbisonics,
 			ETestNode::PolymorphicConcreteCat,
-			ETestNode::PolymorphicConcreteStereo,
-			ETestNode::ListedMonoStereo,
+			ETestNode::PolymorphicConcreteAmbisonics,
+			ETestNode::ListedMonoAmbisonics,
 			ETestNode::ListedMono
 		};
 
@@ -35,17 +35,17 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 				case ETestNode::PolymorphicCat:
 					return FSupport::MakePolymorphic("Cat");
 
-				case ETestNode::PolymorphicStereo:
-					return FSupport::MakePolymorphic("Cat:Stereo");
+				case ETestNode::PolymorphicAmbisonics:
+					return FSupport::MakePolymorphic("Cat:Ambisonics");
 
 				case ETestNode::PolymorphicConcreteCat:
 					return FSupport::MakePolymorphicConcrete("Cat");
 
-				case ETestNode::PolymorphicConcreteStereo:
-					return FSupport::MakePolymorphicConcrete("Cat:Stereo");
+				case ETestNode::PolymorphicConcreteAmbisonics:
+					return FSupport::MakePolymorphicConcrete("Cat:Ambisonics");
 
-				case ETestNode::ListedMonoStereo:
-					return FSupport::MakeListed({ "Cat:Mono1Dot0", "Cat:Stereo2Dot0" });
+				case ETestNode::ListedMonoAmbisonics:
+					return FSupport::MakeListed({ "Cat:Mono1Dot0", "Cat:AmbisonicsOrder1" });
 
 				case ETestNode::ListedMono:
 				default:
@@ -160,17 +160,17 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			case ETestNode::PolymorphicCat:
 				return FMetasoundFrontendClassName{ "Test", "PolymorphicCat", "" };
 
-			case ETestNode::PolymorphicStereo:
-				return FMetasoundFrontendClassName{ "Test", "PolymorphicStereo", "" };
+			case ETestNode::PolymorphicAmbisonics:
+				return FMetasoundFrontendClassName{ "Test", "PolymorphicAmbisonics", "" };
 
 			case ETestNode::PolymorphicConcreteCat:
 				return FMetasoundFrontendClassName{ "Test", "PolymorphicConcreteCat", "" };
 
-			case ETestNode::PolymorphicConcreteStereo:
-				return FMetasoundFrontendClassName{ "Test", "PolymorphicConcreteStereo", "" };
+			case ETestNode::PolymorphicConcreteAmbisonics:
+				return FMetasoundFrontendClassName{ "Test", "PolymorphicConcreteAmbisonics", "" };
 
-			case ETestNode::ListedMonoStereo:
-				return FMetasoundFrontendClassName{ "Test", "PolymorphicListedMonoStereo", "" };
+			case ETestNode::ListedMonoAmbisonics:
+				return FMetasoundFrontendClassName{ "Test", "PolymorphicListedMonoAmbisonics", "" };
 
 			case ETestNode::ListedMono:
 			default:
@@ -196,10 +196,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		const bool bRegisteredResults[] =
 		{
 			RegisterTestNode<ETestNode::PolymorphicCat>(),
-			RegisterTestNode<ETestNode::PolymorphicStereo>(),
+			RegisterTestNode<ETestNode::PolymorphicAmbisonics>(),
 			RegisterTestNode<ETestNode::PolymorphicConcreteCat>(),
-			RegisterTestNode<ETestNode::PolymorphicConcreteStereo>(),
-			RegisterTestNode<ETestNode::ListedMonoStereo>(),
+			RegisterTestNode<ETestNode::PolymorphicConcreteAmbisonics>(),
+			RegisterTestNode<ETestNode::ListedMonoAmbisonics>(),
 			RegisterTestNode<ETestNode::ListedMono>()
 		};
 		bIsRegistered = Algo::AllOf(bRegisteredResults);
@@ -210,10 +210,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		using namespace FixturesPrivate;
 
 		UnregisterTestNode<ETestNode::PolymorphicCat>();
-		UnregisterTestNode<ETestNode::PolymorphicStereo>();
+		UnregisterTestNode<ETestNode::PolymorphicAmbisonics>();
 		UnregisterTestNode<ETestNode::PolymorphicConcreteCat>();
-		UnregisterTestNode<ETestNode::PolymorphicConcreteStereo>();
-		UnregisterTestNode<ETestNode::ListedMonoStereo>();
+		UnregisterTestNode<ETestNode::PolymorphicConcreteAmbisonics>();
+		UnregisterTestNode<ETestNode::ListedMonoAmbisonics>();
 		UnregisterTestNode<ETestNode::ListedMono>();
 	}
 

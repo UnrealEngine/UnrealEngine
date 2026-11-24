@@ -21,7 +21,7 @@ namespace Metasound::Test::CatPointSource
 		using namespace Metasound::Test::CatNodeTest;
 
 		const FName Ambi3Format = TEXT("Cat:AmbisonicsOrder3");
-		const FName Atmos714Format = TEXT("Cat:Atmos7Dot1Dot4");
+		const FName Surround714Format = TEXT("Cat:Surround7Dot1Dot4");
 		const FName SourceOutput = TEXT("Source");
 
 		constexpr FSampleRate SampleRate = 48000;
@@ -80,7 +80,7 @@ namespace Metasound::Test::CatPointSource
 				InTest.AddError(TEXT("CAT schemas are not registered."));
 				return false;
 			}
-			if (!Registry.FindConcreteChannel(Ambi3Format) || !Registry.FindConcreteChannel(Atmos714Format))
+			if (!Registry.FindConcreteChannel(Ambi3Format) || !Registry.FindConcreteChannel(Surround714Format))
 			{
 				InTest.AddError(TEXT("CAT is registered but the Ambi3 or 7.1.4 format is missing."));
 				return false;
@@ -156,18 +156,18 @@ namespace Metasound::Test::CatPointSource
 		const Frontend::FNodeHandle Sine = Builder.AddNode(SineAudio, 1);
 		Builder.AddAndConnectDataReferenceOutput(Sine, TEXT("Audio"), GetMetasoundDataTypeName<FAudioBuffer>(), SourceOutput);
 
-		const Frontend::FNodeHandle Direct = AddPointSource(*this, Builder, Atmos714Format, Azimuth, Elevation);
+		const Frontend::FNodeHandle Direct = AddPointSource(*this, Builder, Surround714Format, Azimuth, Elevation);
 		const Frontend::FNodeHandle Encoded = AddPointSource(*this, Builder, Ambi3Format, Azimuth, Elevation);
 		const Frontend::FNodeHandle Cast = Builder.AddNode(CatCast, 1);
-		UTEST_TRUE("Configure Cast", Cast->IsValid() && ConfigureNode(*this, Cast, [](const UScriptStruct& InStruct, void* InMemory) { return SetName(InStruct, InMemory, TEXT("ToType"), Atmos714Format); }));
+		UTEST_TRUE("Configure Cast", Cast->IsValid() && ConfigureNode(*this, Cast, [](const UScriptStruct& InStruct, void* InMemory) { return SetName(InStruct, InMemory, TEXT("ToType"), Surround714Format); }));
 		UTEST_TRUE("Sine -> direct", FNodeTestGraphBuilder::ConnectNodes(Sine, TEXT("Audio"), Direct, TEXT("Input")));
 		UTEST_TRUE("Sine -> encoded", FNodeTestGraphBuilder::ConnectNodes(Sine, TEXT("Audio"), Encoded, TEXT("Input")));
 		UTEST_TRUE("Encoded -> Cast", FNodeTestGraphBuilder::ConnectNodes(Encoded, TEXT("Output"), Cast, TEXT("Input")));
 
 		TArray<FName> DirectOutputs;
 		TArray<FName> CastOutputs;
-		UTEST_TRUE("Break direct", AddBreakOutputs(*this, Builder, Direct, Atmos714Format, TEXT("Direct "), DirectOutputs));
-		UTEST_TRUE("Break cast", AddBreakOutputs(*this, Builder, Cast, Atmos714Format, TEXT("Cast "), CastOutputs));
+		UTEST_TRUE("Break direct", AddBreakOutputs(*this, Builder, Direct, Surround714Format, TEXT("Direct "), DirectOutputs));
+		UTEST_TRUE("Break cast", AddBreakOutputs(*this, Builder, Cast, Surround714Format, TEXT("Cast "), CastOutputs));
 
 		TUniquePtr<FMetasoundGenerator> Generator = Builder.BuildGenerator(SampleRate, BlockSize);
 		UTEST_NOT_NULL("Built the generator", Generator.Get());
@@ -210,7 +210,7 @@ namespace Metasound::Test::CatPointSource
 		}
 
 		// Third order resolves every 7.1.4 speaker, so a source at one decodes to that speaker alone.
-		const Audio::FDiscreteChannelTypeFamily* Layout = Audio::GetChannelRegistry().FindConcreteChannel(Atmos714Format)->Cast<Audio::FDiscreteChannelTypeFamily>();
+		const Audio::FDiscreteChannelTypeFamily* Layout = Audio::GetChannelRegistry().FindConcreteChannel(Surround714Format)->Cast<Audio::FDiscreteChannelTypeFamily>();
 		UTEST_NOT_NULL("7.1.4 is a discrete layout", Layout);
 		const TArray<Audio::FDiscreteChannelTypeFamily::FSpeaker>& Speakers = Layout->GetSpeakerOrder();
 		const int32 Target = Speakers.IndexOfByPredicate([](const Audio::FDiscreteChannelTypeFamily::FSpeaker& InSpeaker) { return InSpeaker.ID == TEXT("TFL"); });
@@ -218,12 +218,12 @@ namespace Metasound::Test::CatPointSource
 
 		FNodeTestGraphBuilder Builder;
 		const Frontend::FNodeHandle Sine = Builder.AddNode(SineAudio, 1);
-		const Frontend::FNodeHandle Source = AddPointSource(*this, Builder, Atmos714Format, Speakers[Target].AzimuthDegrees, Speakers[Target].ElevationDegrees);
+		const Frontend::FNodeHandle Source = AddPointSource(*this, Builder, Surround714Format, Speakers[Target].AzimuthDegrees, Speakers[Target].ElevationDegrees);
 		UTEST_TRUE("Sine -> Point Source", FNodeTestGraphBuilder::ConnectNodes(Sine, TEXT("Audio"), Source, TEXT("Input")));
 		Builder.AddAndConnectDataReferenceOutput(Sine, TEXT("Audio"), GetMetasoundDataTypeName<FAudioBuffer>(), SourceOutput);
 
 		TArray<FName> Outputs;
-		UTEST_TRUE("Break 7.1.4", AddBreakOutputs(*this, Builder, Source, Atmos714Format, TEXT(""), Outputs));
+		UTEST_TRUE("Break 7.1.4", AddBreakOutputs(*this, Builder, Source, Surround714Format, TEXT(""), Outputs));
 
 		TUniquePtr<FMetasoundGenerator> Generator = Builder.BuildGenerator(SampleRate, BlockSize);
 		UTEST_NOT_NULL("Built the generator", Generator.Get());

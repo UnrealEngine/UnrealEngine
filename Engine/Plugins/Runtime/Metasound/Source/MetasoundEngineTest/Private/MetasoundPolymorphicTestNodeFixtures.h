@@ -49,10 +49,10 @@ namespace Metasound::Test::PolymorphicTestNodeFixtures
 	enum class ETestNode : uint8
 	{
 		PolymorphicCat,				// Polymorphic with the base "Cat"
-		PolymorphicStereo,			// Polymorphic with the base "Cat:Stereo"
+		PolymorphicAmbisonics,			// Polymorphic with the base "Cat:Ambisonics"
 		PolymorphicConcreteCat,		// PolymorphicConcrete with the base "Cat"
-		PolymorphicConcreteStereo,	// PolymorphicConcrete with the base "Cat:Stereo"
-		ListedMonoStereo,			// Listed: Cat:Mono1Dot0, Cat:Stereo2Dot0
+		PolymorphicConcreteAmbisonics,	// PolymorphicConcrete with the base "Cat:Ambisonics"
+		ListedMonoAmbisonics,			// Listed: Cat:Mono1Dot0, Cat:AmbisonicsOrder1
 		ListedMono					// Listed: Cat:Mono1Dot0
 	};
 

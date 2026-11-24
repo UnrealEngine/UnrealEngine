@@ -72,19 +72,19 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 	{
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
 
-		ASSERT_THAT(IsTrue(IsAbstract("Cat:Stereo"), TEXT("Cat:Stereo is registered and abstract")));
-		ASSERT_THAT(AreEqual(FName("Cat:Stereo2Dot0"), FindDefaultConcrete("Cat:Stereo")));
+		ASSERT_THAT(IsTrue(IsAbstract("Cat:Ambisonics"), TEXT("Cat:Ambisonics is registered and abstract")));
+		ASSERT_THAT(AreEqual(FName("Cat:AmbisonicsOrder1"), FindDefaultConcrete("Cat:Ambisonics")));
 	}
 
 	TEST_METHOD(AbstractDataTypeResolvesThroughAnAbstractDefaultChild)
 	{
 		using namespace Metasound::Test::DataTypeDefaultConcreteTests;
 
-		ASSERT_THAT(IsTrue(IsAbstract("Cat:Surround") && IsAbstract("Cat:Surround7"), TEXT("Both levels are registered and abstract")));
-		ASSERT_THAT(AreEqual(FName("Cat:Surround7Dot1"), FindDefaultConcrete("Cat:Surround")));
+		ASSERT_THAT(IsTrue(IsAbstract("Cat:Soundfield") && IsAbstract("Cat:Ambisonics"), TEXT("Both levels are registered and abstract")));
+		ASSERT_THAT(AreEqual(FName("Cat:AmbisonicsOrder1"), FindDefaultConcrete("Cat:Soundfield")));
 	}
 
-	// The C++ root's default is Cat:Discrete, whose default is the Cat:Mono schema.
+	// The C++ root's default is Cat:Discrete, whose default is the Cat:Mono1Dot0 schema.
 	TEST_METHOD(RootDataTypeResolvesToMono)
 	{
 		using namespace Metasound;
@@ -161,9 +161,9 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 
 		ASSERT_THAT(IsTrue(GetPolymorphicDefaultConcreteDataTypeName<float>().IsNone()));
 
-		Frontend::FDataTypeRegistryInfo StereoInfo;
-		ASSERT_THAT(IsTrue(GetRegistry().GetDataTypeInfo("Cat:Stereo", StereoInfo)));
-		ASSERT_THAT(AreEqual(FName("Cat:Stereo2Dot0"), StereoInfo.DefaultConcreteDataTypeName, TEXT("From the schema")));
+		Frontend::FDataTypeRegistryInfo AmbisonicsInfo;
+		ASSERT_THAT(IsTrue(GetRegistry().GetDataTypeInfo("Cat:Ambisonics", AmbisonicsInfo)));
+		ASSERT_THAT(AreEqual(FName("Cat:AmbisonicsOrder1"), AmbisonicsInfo.DefaultConcreteDataTypeName, TEXT("From the schema")));
 
 		Frontend::FDataTypeRegistryInfo ConcreteInfo;
 		ASSERT_THAT(IsTrue(GetRegistry().GetDataTypeInfo("Cat:Stereo2Dot0", ConcreteInfo)));
@@ -175,7 +175,7 @@ TEST_CLASS(MetasoundDataTypeDefaultConcreteTests, "Audio.Metasound.DataTypeRegis
 
 		Frontend::FDataTypeRegistryInfo DiscreteInfo;
 		ASSERT_THAT(IsTrue(GetRegistry().GetDataTypeInfo("Cat:Discrete", DiscreteInfo)));
-		ASSERT_THAT(AreEqual(FName("Cat:Mono"), DiscreteInfo.DefaultConcreteDataTypeName, TEXT("From a default by name")));
+		ASSERT_THAT(AreEqual(FName("Cat:Mono1Dot0"), DiscreteInfo.DefaultConcreteDataTypeName, TEXT("From a default by name")));
 
 	}
 };

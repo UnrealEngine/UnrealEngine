@@ -32,7 +32,8 @@ namespace Metasound::Test::CatDataTypeApi
 	static const FName MonoFormat = "Cat:Mono1Dot0";
 	static const FName StereoFormat = "Cat:Stereo2Dot0";
 	static const FName SurroundFormat = "Cat:Surround5Dot1";
-	static const FName AbstractStereoFormat = "Cat:Stereo";
+	static const FName AbstractAmbisonicsFormat = "Cat:Ambisonics";
+	static const FName DefaultAmbisonicsFormat = "Cat:AmbisonicsOrder1";
 	static const FName CompositePlaceholderFormat = "Cat:CompositePlaceholder";
 	static const FName UnregisteredFormat = "Cat:NotARegisteredFormat";
 	static const FName CatInputName = "Input";
@@ -589,11 +590,11 @@ namespace Metasound::Test::CatDataTypeApi
 			const TArray<FName> SettableFormats = GetExpectedFormats(Case);
 			TestTrue(FString::Printf(TEXT("%s: a concrete format is settable"), Case.Name), SettableFormats.Contains(StereoFormat));
 			TestTrue(FString::Printf(TEXT("%s: an abstract format is settable only if the setter resolves it"), Case.Name),
-				SettableFormats.Contains(AbstractStereoFormat) == Case.bResolvesAbstractFormats);
+				SettableFormats.Contains(AbstractAmbisonicsFormat) == Case.bResolvesAbstractFormats);
 
 			// Every registered format, then registered data types outside the CAT family and names nothing registers.
 			TArray<FName> DataTypes = GetRegisteredFormats();
-			DataTypes.Append({ AbstractStereoFormat, GetMetasoundDataTypeName<int32>(), GetMetasoundDataTypeName<float>(),
+			DataTypes.Append({ AbstractAmbisonicsFormat, GetMetasoundDataTypeName<int32>(), GetMetasoundDataTypeName<float>(),
 				GetMetasoundDataTypeName<FAudioBuffer>(), UnregisteredFormat, NAME_None });
 			for (const FName DataType : DataTypes)
 			{
@@ -786,9 +787,9 @@ namespace Metasound::Test::CatDataTypeApi
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FCatDataTypeApiAbstractFormatResolvesOnMakeAndCastingAndIsRefusedOnBreak::RunTest(const FString&)
 	{
-		const Audio::FChannelTypeFamily* DefaultChild = Audio::GetChannelRegistry().FindConcreteChannel(AbstractStereoFormat);
-		if (!TestTrue(TEXT("Stereo is an abstract format whose default concrete child is Stereo 2.0"),
-			IsAbstractFormat(AbstractStereoFormat) && DefaultChild && (DefaultChild->GetName() == StereoFormat)))
+		const Audio::FChannelTypeFamily* DefaultChild = Audio::GetChannelRegistry().FindConcreteChannel(AbstractAmbisonicsFormat);
+		if (!TestTrue(TEXT("Ambisonics is an abstract format whose default concrete child is Ambisonics Order 1"),
+			IsAbstractFormat(AbstractAmbisonicsFormat) && DefaultChild && (DefaultChild->GetName() == DefaultAmbisonicsFormat)))
 		{
 			return false;
 		}
@@ -808,52 +809,52 @@ namespace Metasound::Test::CatDataTypeApi
 				// The settable output produces the abstract pin's default concrete child, which casts to the abstract pin.
 				TestEqual(*FString::Printf(TEXT("%s: the data type to set for an abstract pin is its default concrete child"), Case.Name),
 					Node.GetConfiguration().FindSettableVertexDataType(Node.Class, BeforeNode, Case.SettableVertex.Name,
-					Case.SettableVertex.Direction, AbstractStereoFormat),
-					StereoFormat);
+					Case.SettableVertex.Direction, AbstractAmbisonicsFormat),
+					DefaultAmbisonicsFormat);
 
 				TArray<FMetaSoundFrontendVertexDataTypeChange> Changes;
 				if (!TestTrue(FString::Printf(TEXT("%s: the check accepts the abstract format"), Case.Name),
 					Node.GetConfiguration().CanSetVertexDataType(Node.Class, BeforeNode, Case.SettableVertex.Name, Case.SettableVertex.Direction,
-					AbstractStereoFormat, &Changes)))
+					AbstractAmbisonicsFormat, &Changes)))
 				{
 					return false;
 				}
 
 				const FMetaSoundFrontendVertexDataTypeChange* SettableChange = FindChange(Changes, Case.SettableVertex);
 				TestTrue(FString::Printf(TEXT("%s: the change list reports the default concrete child, not the requested data type"), Case.Name),
-					SettableChange && (SettableChange->DataType == StereoFormat));
+					SettableChange && (SettableChange->DataType == DefaultAmbisonicsFormat));
 
 				const TInstancedStruct<FMetasoundFrontendClassInterface> After = Node.GetConfiguration().TrySetVertexDataType(Node.Class, BeforeNode,
-					Case.SettableVertex.Name, Case.SettableVertex.Direction, AbstractStereoFormat)
+					Case.SettableVertex.Name, Case.SettableVertex.Direction, AbstractAmbisonicsFormat)
 					? Node.GetConfiguration().OverrideDefaultInterface(Node.Class) : TInstancedStruct<FMetasoundFrontendClassInterface>();
 				if (!TestTrue(FString::Printf(TEXT("%s: the set accepts the abstract format"), Case.Name), After.IsValid()))
 				{
 					return false;
 				}
 
-				TestEqual(*FString::Printf(TEXT("%s: the set stores the default concrete child"), Case.Name), Node.GetFormat(), StereoFormat);
+				TestEqual(*FString::Printf(TEXT("%s: the set stores the default concrete child"), Case.Name), Node.GetFormat(), DefaultAmbisonicsFormat);
 				const FMetasoundFrontendClassVertex* SettableVertex = FindClassVertex(After.Get(), Case.SettableVertex);
 				TestTrue(FString::Printf(TEXT("%s: the returned interface sets the settable vertex with the default concrete child"), Case.Name),
-					SettableVertex && (SettableVertex->TypeName == StereoFormat));
-				TestSetMatchesChangeList(*this, FString::Printf(TEXT("%s, abstract stereo"), Case.Name), Node, Before, Changes, After.Get());
+					SettableVertex && (SettableVertex->TypeName == DefaultAmbisonicsFormat));
+				TestSetMatchesChangeList(*this, FString::Printf(TEXT("%s, abstract ambisonics"), Case.Name), Node, Before, Changes, After.Get());
 			}
 			else
 			{
 				// A concrete input cannot take an abstract source.
 				TestTrue(FString::Printf(TEXT("%s: no data type is settable for an abstract pin"), Case.Name),
 					Node.GetConfiguration().FindSettableVertexDataType(Node.Class, BeforeNode, Case.SettableVertex.Name,
-					Case.SettableVertex.Direction, AbstractStereoFormat).IsNone());
+					Case.SettableVertex.Direction, AbstractAmbisonicsFormat).IsNone());
 
 				const TInstancedStruct<FMetaSoundFrontendNodeConfiguration> Unchanged = Node.Configuration;
 				TArray<FMetaSoundFrontendVertexDataTypeChange> Changes;
 				Changes.AddDefaulted();
 				TestFalse(FString::Printf(TEXT("%s: the check refuses the abstract format"), Case.Name),
 					Node.GetConfiguration().CanSetVertexDataType(Node.Class, BeforeNode, Case.SettableVertex.Name, Case.SettableVertex.Direction,
-					AbstractStereoFormat, &Changes));
+					AbstractAmbisonicsFormat, &Changes));
 				TestTrue(FString::Printf(TEXT("%s: the refusal reports no changes"), Case.Name), Changes.IsEmpty());
 
 				const TInstancedStruct<FMetasoundFrontendClassInterface> Result = Node.GetConfiguration().TrySetVertexDataType(Node.Class, BeforeNode,
-					Case.SettableVertex.Name, Case.SettableVertex.Direction, AbstractStereoFormat)
+					Case.SettableVertex.Name, Case.SettableVertex.Direction, AbstractAmbisonicsFormat)
 					? Node.GetConfiguration().OverrideDefaultInterface(Node.Class) : TInstancedStruct<FMetasoundFrontendClassInterface>();
 				TestFalse(FString::Printf(TEXT("%s: the set refuses the abstract format and returns no interface"), Case.Name), Result.IsValid());
 				TestTrue(FString::Printf(TEXT("%s: the refused set leaves the configuration unchanged"), Case.Name), Node.Configuration == Unchanged);
@@ -879,7 +880,7 @@ namespace Metasound::Test::CatDataTypeApi
 			TArray<FName> DataTypes = { StereoFormat, SurroundFormat, MonoFormat };
 			if (Case.bResolvesAbstractFormats)
 			{
-				DataTypes.Add(AbstractStereoFormat);
+				DataTypes.Add(AbstractAmbisonicsFormat);
 			}
 
 			for (const FName DataType : DataTypes)
@@ -944,7 +945,7 @@ namespace Metasound::Test::CatDataTypeApi
 			};
 			if (!Case.bResolvesAbstractFormats)
 			{
-				RefusedCases.Add({ TEXT("an abstract format"), Case.SettableVertex, AbstractStereoFormat });
+				RefusedCases.Add({ TEXT("an abstract format"), Case.SettableVertex, AbstractAmbisonicsFormat });
 			}
 			for (const FTestVertex& Vertex : GetFixedVertices(Case, NodeInterface))
 			{
@@ -981,17 +982,19 @@ namespace Metasound::Test::CatDataTypeApi
 	{
 		for (const FCatNodeCase& Case : GetCatNodeCases())
 		{
-			TArray<FName> Requests = { StereoFormat };
+			TArray<TPair<FName, FName>> Requests = { { StereoFormat, StereoFormat } };
 			if (Case.bResolvesAbstractFormats)
 			{
 				// Resolves to the format the node already has.
-				Requests.Add(AbstractStereoFormat);
+				Requests.Add({ AbstractAmbisonicsFormat, DefaultAmbisonicsFormat });
 			}
 
-			for (const FName Request : Requests)
+			for (const TPair<FName, FName>& RequestAndCurrent : Requests)
 			{
-				const FString Context = FString::Printf(TEXT("%s, stereo to %s"), Case.Name, *Request.ToString());
-				FTestNode Node = CreateTestNode(Case, StereoFormat);
+				const FName Request = RequestAndCurrent.Key;
+				const FName Current = RequestAndCurrent.Value;
+				const FString Context = FString::Printf(TEXT("%s, %s to %s"), Case.Name, *Current.ToString(), *Request.ToString());
+				FTestNode Node = CreateTestNode(Case, Current);
 				if (!TestTrue(FString::Printf(TEXT("%s: the registry creates a configuration that stores a format"), *Context), Node.IsValid()))
 				{
 					return false;
@@ -1009,7 +1012,7 @@ namespace Metasound::Test::CatDataTypeApi
 
 				// The settable vertex is reported, as the base configuration reports it, although nothing about it changes.
 				TestTrue(FString::Printf(TEXT("%s: the change list holds only the settable vertex, retyped to its current data type"), *Context),
-					(Changes.Num() == 1) && IsSameVertex(GetChangedVertex(Changes[0]), Case.SettableVertex) && (Changes[0].DataType == StereoFormat)
+					(Changes.Num() == 1) && IsSameVertex(GetChangedVertex(Changes[0]), Case.SettableVertex) && (Changes[0].DataType == Current)
 					&& (Changes[0].Kind == EMetaSoundFrontendVertexChangeKind::Retyped));
 
 				const TInstancedStruct<FMetasoundFrontendClassInterface> After =
@@ -1038,7 +1041,7 @@ namespace Metasound::Test::CatDataTypeApi
 		// The setter accepts exactly the formats built from the channel registry. It stores the concrete format each one names or
 		// resolves to. A refused data type leaves the configuration unchanged.
 		TArray<FName> DataTypes = GetRegisteredFormats();
-		DataTypes.Append({ AbstractStereoFormat, GetMetasoundDataTypeName<int32>(), UnregisteredFormat, NAME_None });
+		DataTypes.Append({ AbstractAmbisonicsFormat, GetMetasoundDataTypeName<int32>(), UnregisteredFormat, NAME_None });
 
 		for (const FCatNodeCase& Case : GetCatNodeCases())
 		{
@@ -1107,7 +1110,7 @@ namespace Metasound::Test::CatDataTypeApi
 			};
 			if (Case.bResolvesAbstractFormats)
 			{
-				FindCases.Add({ Case.SettableVertex, AbstractStereoFormat, StereoFormat });
+				FindCases.Add({ Case.SettableVertex, AbstractAmbisonicsFormat, DefaultAmbisonicsFormat });
 			}
 
 			for (const FFindCase& FindCase : FindCases)
@@ -1294,7 +1297,7 @@ namespace Metasound::Test::CatDataTypeApi
 
 		const FMetasoundFrontendVertex* OutputBefore = FindNodeVertex(NodeBefore, MakeCase.SettableVertex);
 		if (!TestNotNull(TEXT("The node has the settable output"), OutputBefore)
-			|| !TestTrue(TEXT("The node starts with an output in a format other than stereo"), OutputBefore->TypeName != StereoFormat))
+			|| !TestTrue(TEXT("The node starts with an output in a format other than first-order ambisonics"), OutputBefore->TypeName != DefaultAmbisonicsFormat))
 		{
 			return false;
 		}
@@ -1302,8 +1305,8 @@ namespace Metasound::Test::CatDataTypeApi
 
 		const FName DataTypeToSet =
 			Configuration.Get().FindSettableVertexDataType(Class, BeforeNode, MakeCase.SettableVertex.Name, MakeCase.SettableVertex.Direction,
-				AbstractStereoFormat);
-		TestEqual(TEXT("The data type to set for the abstract pin is its default concrete child"), DataTypeToSet, StereoFormat);
+				AbstractAmbisonicsFormat);
+		TestEqual(TEXT("The data type to set for the abstract pin is its default concrete child"), DataTypeToSet, DefaultAmbisonicsFormat);
 
 		TArray<FMetaSoundFrontendVertexDataTypeChange> Changes;
 		if (!TestTrue(TEXT("The check accepts the data type"),
@@ -1336,7 +1339,7 @@ namespace Metasound::Test::CatDataTypeApi
 		}
 
 		const FMetasoundFrontendVertex* Output = FindNodeVertex(Node->Interface, MakeCase.SettableVertex);
-		TestTrue(TEXT("The node's output takes the default concrete child of the abstract data type"), Output && (Output->TypeName == StereoFormat));
+		TestTrue(TEXT("The node's output takes the default concrete child of the abstract data type"), Output && (Output->TypeName == DefaultAmbisonicsFormat));
 		TestTrue(TEXT("The node's output keeps its vertex ID"), Output && (Output->VertexID == OutputVertexID));
 
 		TArray<FName> InputNames;
@@ -1344,7 +1347,7 @@ namespace Metasound::Test::CatDataTypeApi
 		{
 			InputNames.Add(Input.Name);
 		}
-		TestTrue(TEXT("The node has one input per stereo channel"), InputNames == GetChannelNames(StereoFormat));
+		TestTrue(TEXT("The node has one input per ambisonic channel"), InputNames == GetChannelNames(DefaultAmbisonicsFormat));
 
 		TestTrue(TEXT("The node presents the interface the set returned"),
 			HaveSameNamesAndDataTypes(Node->Interface.Inputs, After.Get().Inputs) && HaveSameNamesAndDataTypes(Node->Interface.Outputs, After.Get().Outputs));
@@ -1354,7 +1357,7 @@ namespace Metasound::Test::CatDataTypeApi
 		AppliedNode.Class = Class;
 		AppliedNode.Configuration = Node->Configuration;
 		TestTrue(TEXT("The node's configuration stores the default concrete child"),
-			AppliedNode.IsValid() && (AppliedNode.GetFormat() == StereoFormat));
+			AppliedNode.IsValid() && (AppliedNode.GetFormat() == DefaultAmbisonicsFormat));
 		return true;
 	}
 } // namespace Metasound::Test::CatDataTypeApi

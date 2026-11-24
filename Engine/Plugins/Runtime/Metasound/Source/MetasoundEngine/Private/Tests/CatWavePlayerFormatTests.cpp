@@ -83,6 +83,19 @@ namespace Metasound::CatWavePlayer::Tests
 		TestEqual(TEXT("A 2 channel wave resolves to stereo"), SelectFormatName(EChooser::Auto, NAME_None, 2, NAME_None), StereoFormat);
 		TestEqual(TEXT("A 6 channel wave resolves to 5.1"), SelectFormatName(EChooser::Auto, NAME_None, 6, NAME_None), SurroundFormat);
 
+		// The common WAV masks put quad and 5.x on the back pair; the beds put them on the sides.
+		const TPair<int32, FName> NamedCounts[] =
+		{
+			{ 1, "Cat:Mono1Dot0" }, { 2, "Cat:Stereo2Dot0" }, { 3, "Cat:Stereo2Dot1" }, { 4, "Cat:Quad4Dot0" },
+			{ 5, "Cat:Surround5Dot0" }, { 6, "Cat:Surround5Dot1" }, { 7, "Cat:Surround7Dot0" }, { 8, "Cat:Surround7Dot1" },
+			{ 12, "Cat:Surround7Dot1Dot4" },
+		};
+		for (const TPair<int32, FName>& Count : NamedCounts)
+		{
+			TestEqual(FString::Printf(TEXT("A %d channel wave resolves to %s"), Count.Key, *Count.Value.ToString()),
+				SelectFormatName(EChooser::Auto, NAME_None, Count.Key, NAME_None), Count.Value);
+		}
+
 		// Every count from 1 to the decoder maximum maps 1:1 to a layout with exactly that many
 		// channels - there is no rounding, and a wave is never described as wider than it is.
 		for (int32 Count = 1; Count <= MaxDecoderChannels; ++Count)
@@ -129,9 +142,11 @@ namespace Metasound::CatWavePlayer::Tests
 			(FChannelAgnosticType::FindConcreteFormat("Cat:NotARealFormat") != nullptr));
 
 		// The failure the review called out: a Source publishing an abstract name such as
-		// Cat:Stereo instead of the concrete Cat:Stereo2Dot0.
+		// Cat:Ambisonics instead of the concrete Cat:AmbisonicsOrder1.
+		const Audio::FChannelTypeFamily* Ambisonics = Audio::GetChannelRegistry().FindChannel("Cat:Ambisonics");
+		TestTrue(TEXT("Cat:Ambisonics is registered and abstract"), Ambisonics && Ambisonics->IsAbstract());
 		TestFalse(TEXT("An abstract format is rejected rather than asserting"),
-			(FChannelAgnosticType::FindConcreteFormat("Cat:Stereo") != nullptr));
+			(FChannelAgnosticType::FindConcreteFormat("Cat:Ambisonics") != nullptr));
 
 		TestFalse(TEXT("None is rejected rather than asserting"),
 			(FChannelAgnosticType::FindConcreteFormat(NAME_None) != nullptr));
@@ -159,50 +174,36 @@ namespace Metasound::CatWavePlayer::Tests
 			return true;
 		}
 
-		// Stereo2Dot0 is FL/FR; Mono1Dot1 is FC/LFE. Both two channels.
-		const int32 StereoChannels = NumChannelsOfFormat(StereoFormat);
-		const int32 MonoDot1Channels = NumChannelsOfFormat("Cat:Mono1Dot1");
-		if (MonoDot1Channels > 0)
+		// Stereo2Dot1 is FL/FR/LFE; Surround3Dot0 is FL/FR/FC. Both three channels.
+		const int32 TwoDotOneChannels = NumChannelsOfFormat("Cat:Stereo2Dot1");
+		const int32 ThreeDotZeroChannels = NumChannelsOfFormat("Cat:Surround3Dot0");
+		if (!TestTrue(TEXT("Both three-channel layouts are registered"), TwoDotOneChannels > 0 && ThreeDotZeroChannels > 0))
 		{
-			TestEqual(TEXT("Stereo2Dot0 is two channels"), StereoChannels, 2);
-			TestEqual(TEXT("Mono1Dot1 is also two channels"), MonoDot1Channels, 2);
+			return false;
 		}
-		else
-		{
-			AddInfo(TEXT("Cat:Mono1Dot1 is not registered in this configuration."));
-		}
-
-		// Quad4Dot0Side is FL/FR/SL/SR at +-90; Quad4Dot0Back is FL/FR/BL/BR at +-150.
-		const int32 SideChannels = NumChannelsOfFormat("Cat:Quad4Dot0Side");
-		const int32 BackChannels = NumChannelsOfFormat("Cat:Quad4Dot0Back");
-		if (SideChannels > 0 && BackChannels > 0)
-		{
-			TestEqual(TEXT("Both quad layouts are four channels"), SideChannels, BackChannels);
-		}
+		TestEqual(TEXT("Stereo2Dot1 is three channels"), TwoDotOneChannels, 3);
+		TestEqual(TEXT("Surround3Dot0 is also three channels"), ThreeDotZeroChannels, 3);
 
 		// The node depends on resolving a transcoder between layouts that share a channel count.
 		// Without one, count-based conversion would be the only option available.
-		if (MonoDot1Channels > 0)
+		const Audio::IChannelTypeRegistry& Registry = Audio::GetChannelRegistry();
+		const Audio::FChannelTypeFamily* From = Registry.FindConcreteChannel("Cat:Stereo2Dot1");
+		const Audio::FChannelTypeFamily* To = Registry.FindConcreteChannel("Cat:Surround3Dot0");
+		if (From && To)
 		{
-			const Audio::IChannelTypeRegistry& Registry = Audio::GetChannelRegistry();
-			const Audio::FChannelTypeFamily* From = Registry.FindConcreteChannel(StereoFormat);
-			const Audio::FChannelTypeFamily* To = Registry.FindConcreteChannel("Cat:Mono1Dot1");
-			if (From && To)
-			{
-				Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder = Audio::FTranscoderResolver::Resolve(*From,
-					{
-						.ToType = *To,
-						.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
-						.MixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume
-					});
-				TestTrue(TEXT("A transcoder resolves between two same-count layouts"), static_cast<bool>(Transcoder));
-			}
+			Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder = Audio::FTranscoderResolver::Resolve(*From,
+				{
+					.ToType = *To,
+					.TranscodeMethod = Audio::EChannelTranscodeMethod::MixUpOrDown,
+					.MixMethod = Audio::EChannelMapMonoUpmixMethod::FullVolume
+				});
+			TestTrue(TEXT("A transcoder resolves between two same-count layouts"), static_cast<bool>(Transcoder));
 		}
 
-		// The source interpretation must stay well defined: a two channel wave is read as
-		// Stereo2Dot0, never as Mono1Dot1, and the transcoder handles any difference from there.
-		TestEqual(TEXT("A two channel source is interpreted as Stereo2Dot0"),
-			SelectFormatName(EChooser::Auto, NAME_None, 2, NAME_None), StereoFormat);
+		// The source interpretation must stay well defined: a three channel wave is read as
+		// Stereo2Dot1, never as Surround3Dot0, and the transcoder handles any difference from there.
+		TestEqual(TEXT("A three channel source is interpreted as Stereo2Dot1"),
+			SelectFormatName(EChooser::Auto, NAME_None, 3, NAME_None), FName("Cat:Stereo2Dot1"));
 		return true;
 	}
 }

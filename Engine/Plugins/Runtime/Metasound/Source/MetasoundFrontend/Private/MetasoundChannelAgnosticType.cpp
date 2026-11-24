@@ -12,7 +12,6 @@ namespace Metasound
 	{
 		static void EnsureDefaultTypesRegistered();
 
-		static const FName NAME_Mono(TEXT("Cat:Mono"));
 		static const FName NAME_Mono1Dot0(TEXT("Cat:Mono1Dot0"));
 		static const FName NAME_Discrete(TEXT("Cat:Discrete"));
 	}
@@ -161,7 +160,7 @@ namespace Metasound
 			}
 
 			// Prefer the data-driven JSON schemas — the single source of truth for the concrete
-			// CAT formats (Cat:Mono, Cat:Mono1Dot0, ...). Load them idempotently rather than
+			// CAT formats (Cat:Mono1Dot0, ...). Load them idempotently rather than
 			// hand-registering duplicates, so it doesn't matter whether the default format is
 			// first queried before or after MetasoundEngine's StartupModule. (The
 			// localization gather force-loads plugins and queries the default format early;
@@ -184,20 +183,6 @@ namespace Metasound
 				UE_LOGF(LogMetaSound, Display, "Channel Agnostic Type schema content was not loaded; registering the hardcoded default-format failsafe '%ls'. (Schema data may not be deployed for this platform/configuration.)", *NAME_Mono1Dot0.ToString());
 			}
 
-			if (!Registry.FindChannel(NAME_Mono))
-			{
-				// Mono abstract.
-				Registry.RegisterType(
-					NAME_Mono,
-					MakeUnique<FDiscreteChannelTypeFamily>(
-						NAME_Mono,
-						Registry.FindChannel(NAME_Discrete),
-						TEXT("Mono"),
-						TArray<FDiscreteChannelTypeFamily::FSpeaker>(),
-						true,		// Parents default
-						true));		// Abstract
-			}
-
 			if (!Registry.FindChannel(NAME_Mono1Dot0))
 			{
 				// Mono (1.0)
@@ -205,8 +190,8 @@ namespace Metasound
 					NAME_Mono1Dot0,
 					MakeUnique<FDiscreteChannelTypeFamily>(
 						NAME_Mono1Dot0,
-						Registry.FindChannel(NAME_Mono),
-						TEXT("Mono (1.0)"),
+						Registry.FindChannel(NAME_Discrete),
+						TEXT("Mono"),
 						TArray
 							{
 								FDiscreteChannelTypeFamily::FSpeaker

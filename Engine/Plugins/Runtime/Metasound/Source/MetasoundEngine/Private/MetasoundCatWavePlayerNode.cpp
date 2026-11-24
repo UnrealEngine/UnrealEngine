@@ -568,7 +568,7 @@ namespace Metasound::CatWavePlayer
 		 * Point the player at a source layout. Takes a channel count because that is all a wave reports
 		 * today; when waves carry their own bitmask this takes that instead and nothing downstream changes.
 		 * The player converts by count alone, so RebuildTranscoder handles the layout - two CAT formats can
-		 * share a count and mean different speakers (Stereo2Dot0 versus Mono1Dot1).
+		 * share a count and mean different speakers (Stereo2Dot1 versus Surround3Dot0).
 		 */
 		void ConfigurePlayerFor(const int32 InSourceNumChannels)
 		{

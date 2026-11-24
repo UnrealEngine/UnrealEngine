@@ -8,6 +8,7 @@
 #include "MetasoundVertex.h"
 #include "Misc/AutomationTest.h"
 #include "StructUtils/InstancedStruct.h"
+#include "TypeFamily/ChannelTypeFamily.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -17,8 +18,8 @@
 namespace Metasound::CatNodeOptionFilter::Tests
 {
 	static const FName MonoFormat = "Cat:Mono1Dot0";
-	static const FName AbstractStereoFormat = "Cat:Stereo";
-	static const FName DefaultStereoFormat = "Cat:Stereo2Dot0";
+	static const FName AbstractAmbisonicsFormat = "Cat:Ambisonics";
+	static const FName DefaultAmbisonicsFormat = "Cat:AmbisonicsOrder1";
 
 	static const FMetasoundFrontendClassName BreakNodeClassName { "Experimental", "CatBreakOperator", "" };
 	static const FMetasoundFrontendClassName MakeNodeClassName { "Experimental", "CatMakeOperator", "" };
@@ -85,8 +86,16 @@ namespace Metasound::CatNodeOptionFilter::Tests
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 	bool FCatBreakRefusesAnUnusableFormat::RunTest(const FString&)
 	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		const Audio::FChannelTypeFamily* Abstract = Audio::GetChannelRegistry().FindChannel(AbstractAmbisonicsFormat);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (!TestTrue(TEXT("The abstract format is registered and abstract"), Abstract && Abstract->IsAbstract()))
+		{
+			return false;
+		}
+
 		bool bRetyped = false;
-		if (!TestTrue(TEXT("CAT Break node offers a configuration"), TryRetypeBreakInput(AbstractStereoFormat, bRetyped)))
+		if (!TestTrue(TEXT("CAT Break node offers a configuration"), TryRetypeBreakInput(AbstractAmbisonicsFormat, bRetyped)))
 		{
 			return false;
 		}
@@ -165,7 +174,7 @@ namespace Metasound::CatNodeOptionFilter::Tests
 		}
 
 		const bool bRetyped = TrySetFormat(Configuration.GetMutable(), RegisteredClass, MakeFormatVertexName, EVertexDirection::Output,
-			AbstractStereoFormat);
+			AbstractAmbisonicsFormat);
 		if (!TestTrue(TEXT("CAT Make accepts an abstract format on its output"), bRetyped))
 		{
 			return false;
@@ -182,8 +191,8 @@ namespace Metasound::CatNodeOptionFilter::Tests
 			return false;
 		}
 
-		TestEqual(TEXT("Retyped Make outputs the default concrete child"), ConfiguredInterface.Get().Outputs[0].TypeName, DefaultStereoFormat);
-		TestEqual(TEXT("Stereo makes from two channels"), ConfiguredInterface.Get().Inputs.Num(), 2);
+		TestEqual(TEXT("Retyped Make outputs the default concrete child"), ConfiguredInterface.Get().Outputs[0].TypeName, DefaultAmbisonicsFormat);
+		TestEqual(TEXT("First-order ambisonics makes from four channels"), ConfiguredInterface.Get().Inputs.Num(), 4);
 		return true;
 	}
 }

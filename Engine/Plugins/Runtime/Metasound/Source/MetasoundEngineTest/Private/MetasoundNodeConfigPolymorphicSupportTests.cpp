@@ -22,11 +22,10 @@ namespace Metasound::Test::NodeConfigPolymorphicSupportTests
 	using ESupport = EMetaSoundFrontendSettableDataTypeKind;
 
 	static const FName CatBase("Cat");
-	static const FName CatStereo("Cat:Stereo");
-	static const FName CatStereo2Dot0("Cat:Stereo2Dot0");
-	static const FName CatStereo2Dot1("Cat:Stereo2Dot1");
-	static const FName CatSurround("Cat:Surround");
-	static const FName CatSurround7Dot1("Cat:Surround7Dot1");
+	static const FName CatAmbisonics("Cat:Ambisonics");
+	static const FName CatAmbisonicsOrder1("Cat:AmbisonicsOrder1");
+	static const FName CatAmbisonicsOrder2("Cat:AmbisonicsOrder2");
+	static const FName CatSoundfield("Cat:Soundfield");
 	static const FName CatDiscrete("Cat:Discrete");
 	static const FName CatMono1Dot0("Cat:Mono1Dot0");
 
@@ -57,13 +56,13 @@ namespace Metasound::Test::NodeConfigPolymorphicSupportTests
 
 		FMetasoundFrontendClassInput Input;
 		Input.Name = InputName;
-		Input.TypeName = CatStereo2Dot1;
+		Input.TypeName = CatAmbisonicsOrder2;
 		Input.AccessType = EMetasoundFrontendVertexAccessType::Reference;
 		Interface.Inputs.Add(MoveTemp(Input));
 
 		FMetasoundFrontendClassOutput Output;
 		Output.Name = OutputName;
-		Output.TypeName = CatStereo2Dot1;
+		Output.TypeName = CatAmbisonicsOrder2;
 		Output.AccessType = EMetasoundFrontendVertexAccessType::Reference;
 		Interface.Outputs.Add(MoveTemp(Output));
 
@@ -123,13 +122,13 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		using namespace Metasound;
 		using namespace Metasound::Test::NodeConfigPolymorphicSupportTests;
 
-		for (const FName DataType : { CatBase, CatStereo, CatStereo2Dot0, CatStereo2Dot1, CatSurround, CatSurround7Dot1, CatDiscrete, CatMono1Dot0 })
+		for (const FName DataType : { CatBase, CatAmbisonics, CatAmbisonicsOrder1, CatAmbisonicsOrder2, CatSoundfield, CatDiscrete, CatMono1Dot0 })
 		{
 			ASSERT_THAT(IsTrue(Frontend::IDataTypeRegistry::Get().IsRegistered(DataType), DataType.ToString()));
 		}
-		ASSERT_THAT(IsTrue(IsCastable(CatStereo2Dot0, CatBase), TEXT("A concrete format is castable to the base")));
-		ASSERT_THAT(IsTrue(IsCastable(CatStereo2Dot0, CatStereo), TEXT("A concrete format is castable to its abstract parent")));
-		ASSERT_THAT(IsFalse(IsCastable(CatMono1Dot0, CatStereo), TEXT("A format outside the parent's tree is not castable to it")));
+		ASSERT_THAT(IsTrue(IsCastable(CatAmbisonicsOrder1, CatBase), TEXT("A concrete format is castable to the base")));
+		ASSERT_THAT(IsTrue(IsCastable(CatAmbisonicsOrder1, CatAmbisonics), TEXT("A concrete format is castable to its abstract parent")));
+		ASSERT_THAT(IsFalse(IsCastable(CatMono1Dot0, CatAmbisonics), TEXT("A format outside the parent's tree is not castable to it")));
 	}
 
 	TEST_METHOD(PolymorphicInputTakesAnyDataTypeInTheTree)
@@ -137,15 +136,15 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		using namespace Metasound;
 		using namespace Metasound::Test::NodeConfigPolymorphicSupportTests;
 
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Input, CatStereo2Dot0),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Input, CatAmbisonicsOrder1),
 			TEXT("A concrete connected data type")));
-		ASSERT_THAT(AreEqual(CatStereo, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Input, CatStereo),
+		ASSERT_THAT(AreEqual(CatAmbisonics, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Input, CatAmbisonics),
 			TEXT("An abstract connected data type")));
 		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Input, GetFloatDataTypeName()).IsNone(),
 			TEXT("A connected data type outside the tree")));
-		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatStereo }, EVertexDirection::Input, CatBase).IsNone(),
+		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatAmbisonics }, EVertexDirection::Input, CatBase).IsNone(),
 			TEXT("An input cannot take an ancestor of its base")));
-		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatStereo }, EVertexDirection::Input, CatMono1Dot0).IsNone(),
+		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatAmbisonics }, EVertexDirection::Input, CatMono1Dot0).IsNone(),
 			TEXT("A sibling tree")));
 	}
 
@@ -154,9 +153,9 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		using namespace Metasound;
 		using namespace Metasound::Test::NodeConfigPolymorphicSupportTests;
 
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Input, CatStereo2Dot0),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Input, CatAmbisonicsOrder1),
 			TEXT("A concrete connected data type")));
-		ASSERT_THAT(IsTrue(FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Input, CatStereo).IsNone(),
+		ASSERT_THAT(IsTrue(FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Input, CatAmbisonics).IsNone(),
 			TEXT("A concrete input cannot take an abstract source")));
 		ASSERT_THAT(IsTrue(FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Input, GetFloatDataTypeName()).IsNone(),
 			TEXT("A connected data type outside the tree")));
@@ -167,13 +166,13 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		using namespace Metasound;
 		using namespace Metasound::Test::NodeConfigPolymorphicSupportTests;
 
-		ASSERT_THAT(AreEqual(CatStereo2Dot1, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Output, CatStereo2Dot1),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Output, CatAmbisonicsOrder2),
 			TEXT("A connected data type in the tree")));
-		ASSERT_THAT(AreEqual(CatStereo, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Output, CatStereo),
+		ASSERT_THAT(AreEqual(CatAmbisonics, FindSettable(ESupport::Polymorphic, { CatBase }, EVertexDirection::Output, CatAmbisonics),
 			TEXT("An abstract connected data type in the tree")));
-		ASSERT_THAT(AreEqual(CatStereo, FindSettable(ESupport::Polymorphic, { CatStereo }, EVertexDirection::Output, CatBase),
+		ASSERT_THAT(AreEqual(CatAmbisonics, FindSettable(ESupport::Polymorphic, { CatAmbisonics }, EVertexDirection::Output, CatBase),
 			TEXT("A connected ancestor of the base takes the base")));
-		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatStereo }, EVertexDirection::Output, CatMono1Dot0).IsNone(),
+		ASSERT_THAT(IsTrue(FindSettable(ESupport::Polymorphic, { CatAmbisonics }, EVertexDirection::Output, CatMono1Dot0).IsNone(),
 			TEXT("A sibling tree")));
 	}
 
@@ -182,13 +181,13 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		using namespace Metasound;
 		using namespace Metasound::Test::NodeConfigPolymorphicSupportTests;
 
-		ASSERT_THAT(AreEqual(CatStereo2Dot1, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatStereo2Dot1),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatAmbisonicsOrder2),
 			TEXT("A concrete connected data type in the tree")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatStereo),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatAmbisonics),
 			TEXT("An abstract connected data type resolves to its default")));
-		ASSERT_THAT(AreEqual(CatSurround7Dot1, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatSurround),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatSoundfield),
 			TEXT("Resolution walks through an abstract default")));
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, FindSettable(ESupport::PolymorphicConcrete, { CatStereo }, EVertexDirection::Output, CatBase),
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, FindSettable(ESupport::PolymorphicConcrete, { CatAmbisonics }, EVertexDirection::Output, CatBase),
 			TEXT("A connected ancestor of the base takes the base's default")));
 		ASSERT_THAT(AreEqual(CatMono1Dot0, FindSettable(ESupport::PolymorphicConcrete, { CatBase }, EVertexDirection::Output, CatDiscrete),
 			TEXT("Cat:Discrete resolves to mono")));
@@ -207,7 +206,7 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		{
 			for (const EVertexDirection Direction : { EVertexDirection::Input, EVertexDirection::Output })
 			{
-				ASSERT_THAT(IsTrue(FindSettable(Support, {}, Direction, CatStereo2Dot0).IsNone(), TEXT("No base data type")));
+				ASSERT_THAT(IsTrue(FindSettable(Support, {}, Direction, CatAmbisonicsOrder1).IsNone(), TEXT("No base data type")));
 				ASSERT_THAT(IsTrue(FindSettable(Support, { CatBase }, Direction, NAME_None).IsNone(), TEXT("No connected data type")));
 			}
 		}
@@ -222,9 +221,9 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		constexpr EVertexDirection Input = EVertexDirection::Input;
 		bool bAccepted = false;
 
-		ASSERT_THAT(AreEqual(CatStereo2Dot0, CanSetAndReport(Configuration, Input, CatStereo2Dot0, bAccepted)));
+		ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, CanSetAndReport(Configuration, Input, CatAmbisonicsOrder1, bAccepted)));
 		ASSERT_THAT(IsTrue(bAccepted, TEXT("A concrete data type in the tree")));
-		ASSERT_THAT(AreEqual(CatStereo, CanSetAndReport(Configuration, Input, CatStereo, bAccepted)));
+		ASSERT_THAT(AreEqual(CatAmbisonics, CanSetAndReport(Configuration, Input, CatAmbisonics, bAccepted)));
 		ASSERT_THAT(IsTrue(bAccepted, TEXT("An abstract data type in the tree stays abstract")));
 
 		CanSetAndReport(Configuration, Input, GetFloatDataTypeName(), bAccepted);
@@ -247,11 +246,11 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		// An output resolves an abstract request to its default concrete data type.
 		{
 			constexpr EVertexDirection Output = EVertexDirection::Output;
-			ASSERT_THAT(AreEqual(CatStereo2Dot1, CanSetAndReport(Configuration, Output, CatStereo2Dot1, bAccepted)));
+			ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, CanSetAndReport(Configuration, Output, CatAmbisonicsOrder2, bAccepted)));
 			ASSERT_THAT(IsTrue(bAccepted, TEXT("A concrete data type")));
-			ASSERT_THAT(AreEqual(CatStereo2Dot0, CanSetAndReport(Configuration, Output, CatStereo, bAccepted)));
+			ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, CanSetAndReport(Configuration, Output, CatAmbisonics, bAccepted)));
 			ASSERT_THAT(IsTrue(bAccepted, TEXT("An abstract data type resolves to its default")));
-			ASSERT_THAT(AreEqual(CatSurround7Dot1, CanSetAndReport(Configuration, Output, CatSurround, bAccepted)));
+			ASSERT_THAT(AreEqual(CatAmbisonicsOrder1, CanSetAndReport(Configuration, Output, CatSoundfield, bAccepted)));
 			ASSERT_THAT(IsTrue(bAccepted, TEXT("Resolution walks through an abstract default")));
 
 			ASSERT_THAT(AreEqual(CatMono1Dot0, CanSetAndReport(Configuration, Output, CatDiscrete, bAccepted)));
@@ -267,9 +266,9 @@ TEST_CLASS(MetasoundNodeConfigPolymorphicSupportTests, "Audio.Metasound.NodeConf
 		// An input holds only a concrete data type, so it refuses an abstract request.
 		{
 			constexpr EVertexDirection Input = EVertexDirection::Input;
-			ASSERT_THAT(AreEqual(CatStereo2Dot1, CanSetAndReport(Configuration, Input, CatStereo2Dot1, bAccepted)));
+			ASSERT_THAT(AreEqual(CatAmbisonicsOrder2, CanSetAndReport(Configuration, Input, CatAmbisonicsOrder2, bAccepted)));
 			ASSERT_THAT(IsTrue(bAccepted, TEXT("A concrete data type")));
-			for (const FName AbstractDataType : { CatStereo, CatSurround, CatDiscrete, CatBase })
+			for (const FName AbstractDataType : { CatAmbisonics, CatSoundfield, CatDiscrete, CatBase })
 			{
 				CanSetAndReport(Configuration, Input, AbstractDataType, bAccepted);
 				ASSERT_THAT(IsFalse(bAccepted, FString::Printf(TEXT("An input refuses the abstract %s"), *AbstractDataType.ToString())));
