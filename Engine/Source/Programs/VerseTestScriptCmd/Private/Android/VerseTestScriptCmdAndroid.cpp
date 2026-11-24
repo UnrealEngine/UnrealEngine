@@ -17,32 +17,29 @@ extern FString GFilePathBase;
 extern FString GInternalFilePath;
 extern FString GExternalFilePath;
 
-// InternalPath is getFilesDir(): /data/user/<user>/<package>/files or /data/data/<package>/files. As Launch does, the engine's
-// files live under the matching external files dir.
-static bool SetFilePathGlobals(const FString& InternalPath)
+static FString JStringToFString(JNIEnv* Env, jstring JString)
 {
-	FString Internal = InternalPath;
-	Internal.RemoveFromEnd(TEXT("/"));
-	TArray<FString> Parts;
-	Internal.ParseIntoArray(Parts, TEXT("/"));
-	FString User = TEXT("0");
-	FString Package;
-	if (Parts.Num() == 5 && Parts[0] == TEXT("data") && Parts[1] == TEXT("user") && Parts[4] == TEXT("files"))
+	const char* Chars = JString ? Env->GetStringUTFChars(JString, nullptr) : nullptr;
+	FString Result = UTF8_TO_TCHAR(Chars ? Chars : "");
+	if (Chars)
 	{
-		User = Parts[2];
-		Package = Parts[3];
+		Env->ReleaseStringUTFChars(JString, Chars);
 	}
-	else if (Parts.Num() == 4 && Parts[0] == TEXT("data") && Parts[1] == TEXT("data") && Parts[3] == TEXT("files"))
+	return Result;
+}
+
+// TestActivity passes getFilesDir() and getExternalFilesDir(null). As Launch does, the engine's files live under the external one.
+static bool SetFilePathGlobals(const FString& InternalPath, const FString& ExternalPath)
+{
+	if (InternalPath.IsEmpty() || ExternalPath.IsEmpty())
 	{
-		Package = Parts[2];
-	}
-	if (Package.IsEmpty())
-	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("VerseTestScriptCmd: no package name in the files dir '%s'\n"), *InternalPath);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("VerseTestScriptCmd: missing files dir (internal '%s', external '%s')\n"), *InternalPath, *ExternalPath);
 		return false;
 	}
-	GInternalFilePath = Internal;
-	GExternalFilePath = FString::Printf(TEXT("/storage/emulated/%s/Android/data/%s/files"), *User, *Package);
+	GInternalFilePath = InternalPath;
+	GInternalFilePath.RemoveFromEnd(TEXT("/"));
+	GExternalFilePath = ExternalPath;
+	GExternalFilePath.RemoveFromEnd(TEXT("/"));
 	GFilePathBase = GExternalFilePath;
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("VerseTestScriptCmd: InternalFilePath '%s', ExternalFilePath '%s', FilePathBase '%s'\n"),
 		*GInternalFilePath, *GExternalFilePath, *GFilePathBase);
@@ -78,8 +75,10 @@ __attribute__((weak)) FString FAndroidMisc::GetGPUFamily()
 
 extern "C"
 {
-	// Must match TestActivity.java's native runTests declaration exactly.
-	JNIEXPORT jint JNICALL Java_com_epicgames_unreal_tests_TestActivity_runTests(JNIEnv* Env, jclass Class, jstring JPath, jobjectArray JArgs)
+	// Must match TestActivity.java's native runTests declaration exactly. The asset manager is unused: without JNI, Core's
+	// asset manager stays null and the --wrap functions above skip it.
+	JNIEXPORT jint JNICALL Java_com_epicgames_unreal_tests_TestActivity_runTests(JNIEnv* Env, jclass Class, jstring JPath,
+		jstring JInternalFilePath, jstring JExternalFilePath, jobjectArray JArgs, jobject JAssetManager)
 	{
 		// The engine and uLang initialize once per process.
 		static bool bRan = false;
@@ -108,7 +107,7 @@ extern "C"
 			Env->DeleteLocalRef(JArg);
 		}
 
-		if (!SetFilePathGlobals(Args[0]))
+		if (!SetFilePathGlobals(JStringToFString(Env, JInternalFilePath), JStringToFString(Env, JExternalFilePath)))
 		{
 			return 1;
 		}
