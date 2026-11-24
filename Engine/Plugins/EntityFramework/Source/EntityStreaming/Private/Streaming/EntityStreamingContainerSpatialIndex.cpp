@@ -191,9 +191,15 @@ void FEntityStreamingContainerSpatialIndex::GatherIntersectingCells(uint32 InUpd
 		});
 	}
 
+	// Cached for HasStreamedCells(), so it needs no scan and no read of the cell states of its own.
+	bool bFoundStreamedCells = false;
+
 	for (FStreamingCellInstance& StreamingCell : StreamingCells)
 	{
-		if (StreamingCell.State == FStreamingCellInstance::EState::Initialized)
+		const FStreamingCellInstance::EState CellState = StreamingCell.State;
+		bFoundStreamedCells |= StreamingCell.StreamingCell.bIsSpatial && CellState != FStreamingCellInstance::EState::Unloaded;
+
+		if (CellState == FStreamingCellInstance::EState::Initialized)
 		{
 			if (StreamingCell.InitFrame != InUpdateStreamingTaskFrame)
 			{
@@ -204,6 +210,8 @@ void FEntityStreamingContainerSpatialIndex::GatherIntersectingCells(uint32 InUpd
 			}
 		}
 	}
+
+	bHasStreamedCells = bFoundStreamedCells;
 }
 
 bool FEntityStreamingContainerSpatialIndex::CanLoadCellInstance(const FStreamingCellInstance& InStreamingCellInstance) const
@@ -232,6 +240,11 @@ bool FEntityStreamingContainerSpatialIndex::CanUninitCellInstance(const FStreami
 	}
 
 	return true;
+}
+
+bool FEntityStreamingContainerSpatialIndex::HasStreamedCells() const
+{
+	return bHasStreamedCells;
 }
 
 #if UE_ENABLE_DEBUG_DRAWING

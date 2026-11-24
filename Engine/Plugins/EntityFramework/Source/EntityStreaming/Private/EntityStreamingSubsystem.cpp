@@ -440,7 +440,8 @@ void UEntityStreamingSubsystem::OnUpdateStreamingState()
 				UE::TScopeLock Lock(EntityContainersStreamingDataLock);
 				for (const TPair<FObjectKey, FContainerInstance>& EntityContainerStreamingDataEntry : EntityContainersStreamingData)
 				{
-					bool bShouldBeActive = EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive();
+					// Keep gathering while cells are loaded, so they unload once every source left the container.
+					bool bShouldBeActive = EntityContainerStreamingDataEntry.Value.ContainerInterface->IsActive() || EntityContainerStreamingDataEntry.Value.ContainerInterface->HasStreamedCells();
 
 					if (!bShouldBeActive)
 					{

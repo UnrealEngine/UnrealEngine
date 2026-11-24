@@ -58,7 +58,10 @@ public:
 	virtual void GatherIntersectingCells(uint32 InUpdateStreamingTaskFrame, TSet<FStreamingCellInstance*>& InOutUnloadedIntersectingSet, TSet<FStreamingCellInstance*>& InOutInitializedNonIntersectingSet) = 0;
 	virtual bool CanLoadCellInstance(const FStreamingCellInstance& InStreamingCellInstance) const = 0;
 	virtual bool CanUninitCellInstance(const FStreamingCellInstance& InStreamingCellInstance) const = 0;
-	
+
+	/** True when the last gather found a spatial cell that is not unloaded. A cell that starts loading keeps the container active until the next gather. */
+	virtual bool HasStreamedCells() const = 0;
+
 
 #if WITH_EDITOR
 	TArray<TObjectPtr<UObject>> Entities;
