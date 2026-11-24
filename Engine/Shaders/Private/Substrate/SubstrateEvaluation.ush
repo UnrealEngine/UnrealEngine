@@ -99,7 +99,7 @@
 float3 SubstrateGetOffSpecularPeakReflectionDir(float3 Normal, float3 ReflectionVector, float Roughness)
 {
 	float a = Square(Roughness);
-	return lerp(Normal, ReflectionVector, (1 - a) * (sqrt(1 - a) + a));
+	return normalize(lerp(Normal, ReflectionVector, (1 - a) * (sqrt(1 - a) + a)));
 }
 
 ///////////////////////////////////////////////////////////////////////////////

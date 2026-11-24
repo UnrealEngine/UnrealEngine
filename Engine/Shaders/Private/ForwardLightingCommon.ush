@@ -460,6 +460,7 @@ uint MortonCode( uint x )
 
 // ALVSpecularTint is the ambient lighting volume specular tint (1 when not sampled). It applies to the sky light and reflection captures like the deferred reflection environment pass,
 // but not to the Lumen front layer reflections and radiance cache which are tinted when traced.
+// RayDirection must be normalised because Lumen Radiance Cache parallax correction scales radiance by 1/|RayDirection|^3, while the Radiance Cache coverage, SSR ray march and capture parallax also expect a unit vector.
 half3 GetImageBasedReflectionSpecular(FMaterialPixelParameters MaterialParameters, float3 RayDirection, half Roughness, half IndirectIrradiance, uint GridIndex, int SingleCaptureIndex, float3 ALVSpecularTint)
 {
 	float3 SpecularIBL;
@@ -576,7 +577,7 @@ half3 GetImageBasedReflectionLighting(FMaterialPixelParameters MaterialParameter
 	float3 N = MaterialParameters.WorldNormal;
 	float3 V = MaterialParameters.CameraVector;
 
-	float3 RayDirection = 2 * dot(V, N) * N - V;
+	float3 RayDirection = 2 * dot(V, N) * N - V; // RayDirection is normalised since N and V are unit vectors.
 	half NoV = saturate(dot(N, V));
 
 	const float3 SpecularLighting = GetImageBasedReflectionSpecular(MaterialParameters, RayDirection, Roughness, IndirectIrradiance, GridIndex, SingleCaptureIndex, ALVSpecularTint);
