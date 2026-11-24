@@ -199,6 +199,36 @@ namespace MeshToSkeletalMeshAssetLocals
 		return OutAsset;
 	}
 
+	// Ref skeleton holding the mesh bones as they are (order, parents and poses), so that the mesh skin weights index it directly.
+	// Returns false if the bones do not form a valid hierarchy.
+	[[nodiscard]] bool BuildRefSkeletonFromMeshBones(const UE::Geometry::FDynamicMeshAttributeSet& InMeshAttributes, FReferenceSkeleton& OutRefSkeleton)
+	{
+		const UE::Geometry::FDynamicMeshBoneNameAttribute* BoneNames = InMeshAttributes.GetBoneNames();
+		const UE::Geometry::FDynamicMeshBoneParentIndexAttribute* BoneParents = InMeshAttributes.GetBoneParentIndices();
+		const UE::Geometry::FDynamicMeshBonePoseAttribute* BonePoses = InMeshAttributes.GetBonePoses();
+
+		FReferenceSkeleton RefSkeleton;
+		{
+			FReferenceSkeletonModifier Modifier(RefSkeleton, /* Skeleton */ nullptr);
+			for (int32 BoneIndex = 0; BoneIndex < InMeshAttributes.GetNumBones(); ++BoneIndex)
+			{
+				const FName BoneName = BoneNames->GetValue(BoneIndex);
+				const int32 ParentIndex = BoneParents->GetValue(BoneIndex);
+
+				// FReferenceSkeleton::Add asserts on duplicate names and on parents listed after their children
+				const bool bHasValidParent = (BoneIndex == 0) ? (ParentIndex == INDEX_NONE) : (ParentIndex >= 0 && ParentIndex < BoneIndex);
+				if (!bHasValidParent || Modifier.FindBoneIndex(BoneName) != INDEX_NONE)
+				{
+					return false;
+				}
+
+				Modifier.Add(FMeshBoneInfo(BoneName, BoneName.ToString(), ParentIndex), BonePoses->GetValue(BoneIndex));
+			}
+		}
+		OutRefSkeleton = MoveTemp(RefSkeleton);
+		return true;
+	}
+
 	// Converts a dataflow mesh to a mesh description whose bones and skin weights match RefSkeleton
 	struct FSkeletalMeshDescriptionBuilder
 	{
@@ -573,7 +603,10 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 		return;
 	}
 
-	const bool bIsMeshCompatibleWithSkeleton = UE::Conversion::IsDynamicMeshCompatibleWithSkeleton(*InMesh->GetDynamicMesh(), *Skeleton, true);
+	// The mesh bones define the bone order and the bind pose. The skeleton is shared and its ref pose can be stale, so it only validates them.
+	FReferenceSkeleton MeshRefSkeleton;
+	const bool bIsMeshCompatibleWithSkeleton = UE::Conversion::IsDynamicMeshCompatibleWithSkeleton(*InMesh->GetDynamicMesh(), *Skeleton, true)
+		&& MeshToSkeletalMeshAssetLocals::BuildRefSkeletonFromMeshBones(*InMesh->GetDynamicMesh()->Attributes(), MeshRefSkeleton);
 	if (!bIsMeshCompatibleWithSkeleton)
 	{
 		Context.Error(FText::Format(
@@ -585,7 +618,7 @@ void FSkeletalMeshTerminalNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dat
 	}
 
 	// Build the mesh description before modifying the asset so that any failure leaves the asset untouched
-	MeshToSkeletalMeshAssetLocals::FSkeletalMeshDescriptionBuilder Builder(Skeleton->GetReferenceSkeleton());
+	MeshToSkeletalMeshAssetLocals::FSkeletalMeshDescriptionBuilder Builder(MeshRefSkeleton);
 	if (!Builder.Build(*InMesh->GetDynamicMesh()))
 	{
 		Context.Error(FText::Format(
@@ -826,4 +859,3 @@ bool FMeshToSkeletalMeshTerminalNode_v2::CanDebugDrawViewMode(const FName& ViewM
 
 
 #undef LOCTEXT_NAMESPACE
-
