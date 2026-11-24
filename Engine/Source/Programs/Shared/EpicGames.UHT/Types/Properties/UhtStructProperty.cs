@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -13,23 +12,6 @@ using EpicGames.UHT.Utils;
 
 namespace EpicGames.UHT.Types
 {
-	/// <summary>
-	/// How the struct property appeared in the code
-	/// </summary>
-	public enum UhtStructCppForm
-	{
-
-		/// <summary>
-		/// Structure name
-		/// </summary>
-		Struct,
-
-		/// <summary>
-		/// Verse tuple
-		/// </summary>
-		Tuple,
-	}
-
 	/// <summary>
 	/// FStructProperty
 	/// </summary>
@@ -63,10 +45,14 @@ namespace EpicGames.UHT.Types
 		public UhtScriptStruct ScriptStruct { get; set; }
 
 		/// <summary>
-		/// The form that the struct property appeared in the code
+		/// True if the referenced script struct is a tuple
 		/// </summary>
-		[UhtElement]
-		public UhtStructCppForm CppForm { get; init; }
+		public bool IsTuple => ScriptStruct.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple);
+
+		/// <summary>
+		/// True if the referenced script struct is a struct
+		/// </summary>
+		public bool IsStruct => !IsTuple;
 
 		/// <summary>
 		/// Construct property
@@ -75,10 +61,16 @@ namespace EpicGames.UHT.Types
 		/// <param name="scriptStruct">USTRUCT being referenced</param>
 		public UhtStructProperty(UhtPropertySettings propertySettings, UhtScriptStruct scriptStruct) : base(propertySettings)
 		{
-			CppForm = UhtStructCppForm.Struct;
 			ScriptStruct = scriptStruct;
 			HeaderFile.AddReferencedHeader(scriptStruct);
-			PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+			if (IsStruct)
+			{
+				PropertyCaps |= UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+			}
+			else
+			{
+				PropertyCaps |= UhtPropertyCaps.PassCppArgsByRef | UhtPropertyCaps.SupportsRigVM | UhtPropertyCaps.SupportsVerse;
+			}
 			UpdateCaps();
 		}
 
@@ -164,18 +156,13 @@ namespace EpicGames.UHT.Types
 					break;
 
 				default:
-					switch (CppForm)
+					if (IsStruct)
 					{
-						case UhtStructCppForm.Struct:
-							builder.Append($"{ScriptStruct.FullyQualifiedSourceName}");
-							break;
-
-						case UhtStructCppForm.Tuple:
-							builder.Append(TypeTokens);
-							break;
-
-						default:
-							throw new NotImplementedException();
+						builder.Append($"{ScriptStruct!.FullyQualifiedSourceName}");
+					}
+					else
+					{
+						builder.Append(TypeTokens);
 					}
 					break;
 			}
@@ -240,9 +227,7 @@ namespace EpicGames.UHT.Types
 		{
 			if (other is UhtStructProperty otherObject)
 			{
-				return
-					ScriptStruct == otherObject.ScriptStruct &&
-					CppForm == otherObject.CppForm;
+				return ScriptStruct == otherObject.ScriptStruct;
 			}
 			return false;
 		}
@@ -251,7 +236,6 @@ namespace EpicGames.UHT.Types
 		protected override void ValidateFunctionArgument(UhtFunction function, UhtValidationOptions options)
 		{
 			base.ValidateFunctionArgument(function, options);
-
 			if (function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net))
 			{
 				if (!function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetRequest | EFunctionFlags.NetResponse))

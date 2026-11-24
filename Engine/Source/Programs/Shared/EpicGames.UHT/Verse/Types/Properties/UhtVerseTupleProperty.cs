@@ -72,7 +72,7 @@ public sealed class UhtVerseTupleProperty(UhtVerseType outerType) : UhtVerseProp
 		UhtScriptStruct structObj = structProperty.ScriptStruct;
 
 		// Should always be marked as a tuple
-		if (!structObj.ScriptStructExportFlags.HasAnyFlags(UhtScriptStructExportFlags.VerseTuple))
+		if (structProperty.IsStruct)
 		{
 			return false;
 		}

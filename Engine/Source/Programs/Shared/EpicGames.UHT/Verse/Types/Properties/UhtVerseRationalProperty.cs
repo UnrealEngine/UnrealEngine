@@ -32,7 +32,7 @@ public sealed class UhtVerseRationalProperty(UhtVerseType outerType) : UhtVerseP
 	/// <inheritdoc/>
 	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
-		return property is UhtStructProperty structProperty && structProperty.CppForm == UhtStructCppForm.Struct && structProperty.ScriptStruct == OuterType.Session.FVerseRational;
+		return property is UhtStructProperty structProperty && structProperty.IsStruct && structProperty.ScriptStruct == OuterType.Session.FVerseRational;
 	}
 
 	/// <inheritdoc/>

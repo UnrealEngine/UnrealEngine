@@ -44,7 +44,7 @@ public sealed class UhtVerseStructProperty(UhtVerseType outerType, UhtVerseClass
 	/// <inheritdoc/>
 	protected override bool IsExpectedPropertyInternal(UhtProperty property)
 	{
-		return property is UhtStructProperty structProperty && structProperty.CppForm == UhtStructCppForm.Struct && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
+		return property is UhtStructProperty structProperty && structProperty.IsStruct && Class.UEFieldType != null && structProperty.ScriptStruct == Class.UEFieldType;
 	}
 
 	/// <inheritdoc/>
