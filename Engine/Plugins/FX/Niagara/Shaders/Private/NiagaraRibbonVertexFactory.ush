@@ -1180,15 +1180,15 @@ float3x3 NiagaraVertexFactoryExport_GetTangentBasis(FVertexFactoryInput Input, F
 
 float2 NiagaraVertexFactoryExport_GetTexCoord(FVertexFactoryInput Input, FVertexFactoryIntermediates Intermediates, uint CoordIndex)
 {
+#if NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 	switch (CoordIndex)
 	{
-	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 		case 0:	return Intermediates.TexCoord.xy;
-	#endif
 	#if NUM_MATERIAL_TEXCOORDS_VERTEX > 1
 		case 1:	return Intermediates.TexCoord.zw;
 	#endif
 	}
+#endif
 	return float2(0,0);
 }
 
