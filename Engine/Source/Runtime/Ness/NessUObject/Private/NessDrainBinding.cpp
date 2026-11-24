@@ -79,7 +79,7 @@ void FBindingDrainQueue::NotePark()
 
 void DrainBindings()
 {
-	if (NumMountedReadSchemas() != 0)
+	if (!FreeDroppedBindings())
 	{
 		return;
 	}
@@ -88,9 +88,19 @@ void DrainBindings()
 	{
 		GUE.Factories->ExpiredBindings.Drain();
 	}
+}
+
+bool FreeDroppedBindings()
+{
+	if (NumMountedReadSchemas() != 0)
+	{
+		return false;
+	}
 
 	GUE.Schemas.FreeRetired();
 	GUE.Enums.FreeRetired();
+
+	return true;
 }
 
 } // namespace Ness::UE

@@ -1143,6 +1143,8 @@ void DropStruct(const UStruct* Struct)
 				GUE.Defaults.Drop(Id);
 			}
 		}
+
+		FreeDroppedBindings();
 	}
 }
 

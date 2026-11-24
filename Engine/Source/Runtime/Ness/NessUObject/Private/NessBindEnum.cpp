@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NessBindEnum.h"
+#include "NessDrainBinding.h"
 #include "NessUObjectBindingsInternal.h"
 #include "NessUObjectDynamicIdsInternal.h"
 #include "NessUObjectRuntime.h"
@@ -78,6 +79,7 @@ void DropEnum(const UEnum* Enum)
 	if (FOptionalEnumId Id = DropDynamicEnum(Enum))
 	{
 		GUE.Enums.Drop(Id.Get());
+		FreeDroppedBindings();
 	}
 }
 

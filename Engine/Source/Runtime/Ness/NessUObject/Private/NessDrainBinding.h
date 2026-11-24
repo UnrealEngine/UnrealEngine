@@ -34,4 +34,6 @@ private:
 // Destroys bindings dropped while read schemas were mounted, once none are, temporary API
 void	DrainBindings();
 
+bool	FreeDroppedBindings();
+
 } // namespace Ness::UE
