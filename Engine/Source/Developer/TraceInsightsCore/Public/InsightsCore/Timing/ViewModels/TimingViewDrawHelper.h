@@ -94,7 +94,7 @@ struct FTimingEventsTrackDrawState
 /**
  * Builds the draw state of a timing events track from its events.
  * Converts each event to the boxes, borders and texts of an FTimingEventsTrackDrawState, in Slate units of the viewport.
- * Events of at most 2 px that have the same color and touch on the same depth are merged into one box.
+ * Events of at most 2 Slate units that have the same color and touch on the same depth are merged into one box.
  * The events of each depth are expected in increasing order of their start time.
  * Call Flush() after the last AddEvent() to add the pending merged boxes.
  */
@@ -162,9 +162,14 @@ private:
  * Whatever the order of the tracks, what is drawn on these layers is layered in that order. The reserved layer ids
  * stay valid after EndDrawTracks(), so event highlights and relations can be drawn after it. Nothing that draws on the
  * reserved layers may be called before BeginDrawTracks(). DrawMarkers() does not use the reserved layers.
+ * In a timing view, ITimingTrackDrawContext::GetHelper() returns an FTimingViewDrawHelper, so a track can static_cast
+ * the helper to FTimingViewDrawHelper to use the public draw functions below.
  */
 class FTimingViewDrawHelper final : public ITimingViewDrawHelper
 {
+	friend class FTimingEventsTrack;
+	friend class FGraphTrack;
+
 private:
 	enum class EDrawLayer : int32
 	{
@@ -253,9 +258,6 @@ public:
 	 */
 	UE_API void DrawMarkers(const FTimingEventsTrackDrawState& DrawState, float LineY, float LineH, float Opacity) const;
 
-	void DrawTrackHeader(const FBaseTimingTrack& Track) const;
-	void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
-
 	/**
 	 * Draws the line below the last scrollable track. Within the valid area computed by DrawBackground(), fills the empty
 	 * areas above and below the scrollable tracks with the invalid area color.
@@ -277,6 +279,11 @@ public:
 	int32 GetNumDrawBoxes() const { return NumDrawBoxes; }
 	int32 GetNumDrawBorders() const { return NumDrawBorders; }
 	int32 GetNumDrawTexts() const { return NumDrawTexts; }
+
+private:
+	/** Tracks draw their header through FTimingEventsTrack::DrawHeader() or FGraphTrack::DrawHeader(). */
+	void DrawTrackHeader(const FBaseTimingTrack& Track) const;
+	void DrawTrackHeader(const FBaseTimingTrack& Track, const int32 HeaderLayerId, const int32 HeaderTextLayerId) const;
 
 private:
 	const UE::Insights::FDrawContext& DrawContext;

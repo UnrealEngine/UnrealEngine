@@ -35,10 +35,6 @@ class FTimeRulerTrack : public FBaseTimingTrack
 	INSIGHTS_DECLARE_RTTI(FTimeRulerTrack, FBaseTimingTrack, UE_API)
 
 public:
-	/**
-	 * Call Reset() before the track is first updated or drawn: the constructor does not set the selection and the
-	 * scrubbing state.
-	 */
 	UE_API FTimeRulerTrack();
 	UE_API virtual ~FTimeRulerTrack();
 
@@ -81,18 +77,18 @@ private:
 
 private:
 	// Slate resources
-	const FSlateBrush* WhiteBrush;
+	const FSlateBrush* WhiteBrush = nullptr;
 	const FSlateFontInfo Font;
 
-	bool bIsSelecting;
-	double SelectionStartTime;
-	double SelectionEndTime;
+	bool bIsSelecting = false;
+	double SelectionStartTime = 0.0;
+	double SelectionEndTime = 0.0;
 
 	// The last time value at mouse position. Updated in PostDraw.
-	mutable double CrtMousePosTime;
+	mutable double CrtMousePosTime = 0.0;
 
 	// The smoothed width of "the text at mouse position" to avoid flickering. Updated in PostDraw.
-	mutable float CrtMousePosTextWidth;
+	mutable float CrtMousePosTextWidth = 0.0f;
 
 	/**
 	 * The sorted list of all registered time markers. It defines the draw order of time markers.
@@ -103,7 +99,7 @@ private:
 	TSharedPtr<FTimeMarker> ScrubbingTimeMarker;
 
 	/** True if the user is currently dragging a time marker. */
-	bool bIsScrubbing;
+	bool bIsScrubbing = false;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
