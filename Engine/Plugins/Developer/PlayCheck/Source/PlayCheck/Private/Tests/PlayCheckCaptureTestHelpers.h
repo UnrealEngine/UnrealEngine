@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "HAL/Event.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
@@ -246,6 +247,36 @@ namespace PlayCheckCaptureTestHelpers
 		UWorld* World = nullptr;
 	};
 
+	// Holds an integer console variable at Value until it goes out of scope, at the priority it already has; nothing in
+	// a build without the variable.
+	class FScopedConsoleVariable
+	{
+	public:
+		FScopedConsoleVariable(const TCHAR* const Name, const int32 Value)
+			: Variable(IConsoleManager::Get().FindConsoleVariable(Name))
+			, ValueBefore(Variable != nullptr ? Variable->GetInt() : 0)
+		{
+			Set(Value);
+		}
+
+		~FScopedConsoleVariable()
+		{
+			Set(ValueBefore);
+		}
+
+	private:
+		void Set(const int32 Value) const
+		{
+			if (Variable != nullptr)
+			{
+				Variable->SetWithCurrentPriority(Value);
+			}
+		}
+
+		IConsoleVariable* const Variable;
+		const int32 ValueBefore;
+	};
+
 	// What a Fixed run of numbered frames left.
 	struct FFilmedRun
 	{
@@ -253,13 +284,34 @@ namespace PlayCheckCaptureTestHelpers
 		// The filmed player's folder and its manifest.
 		FString Directory;
 		TSharedPtr<FJsonObject> Manifest;
+		// The frame PNGs under the run's tag once every frame had been delivered, before the run was asked to end.
+		TArray<FString> FramePngsWhileFilming;
+
+		FString FrameName(const int32 Frame) const { return FString::Printf(TEXT("%s_%s_frame_%04d.png"), *Result.Tag, *Result.RunTimestamp, Frame); }
+		FString Mp4Path() const { return Directory / (Result.Tag + TEXT(".mp4")); }
+	};
+
+	// What a run FilmNumberedRun films changes from a Fixed one at 30 a second on the PNG path.
+	struct FRunSpec
+	{
+		// capture.GpuRecorder, and the milliseconds its encoder sleeps over each frame.
+		bool bRecorder = false;
+		int32 EncodeDelayMs = 0;
+		bool bFixed = true;
+		int32 FixedFps = 30;
+		int32 Every = 1;
+		int32 PlaybackFps = 0;
+		int32 SampleEvery = 6;
+		bool bTimecode = false;
+		// Seconds slept before the tick that may make frame N due.
+		TFunction<double(int32 Frame)> SleepBeforeFrame;
 	};
 
 	// Films FrameCount numbered frames of Size as a Fixed run on a manager of the test's own, in a world with no viewport,
 	// each frame arriving as its viewport's draw would deliver it; then the run's own pipeline writes what Stills keeps.
-	// BeforeEnd runs with the folder the frames are in once they are all on their way to disk.
+	// BeforeEnd, when given, runs with the folder the frames are in once they are all on their way to disk.
 	inline bool FilmNumberedRun(FAutomationTestBase& Test, const FString& Tag, const EPlayCheckBurstStills Stills, const FIntPoint Size, const int32 FrameCount,
-		const TFunctionRef<void(const FString& Directory)> BeforeEnd, FFilmedRun& OutRun)
+		const TFunction<void(const FString& Directory)>& BeforeEnd, FFilmedRun& OutRun, const FRunSpec& Spec = FRunSpec())
 	{
 		if (!FPlayCheckModule::Get().IsIdle() || UE::PlayCheckScene::GetPlayWorld() != nullptr)
 		{
@@ -268,13 +320,19 @@ namespace PlayCheckCaptureTestHelpers
 		}
 		const FString TagDirectory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Capture") / Tag);
 		IFileManager::Get().DeleteDirectory(*TagDirectory, /*RequireExists=*/false, /*Tree=*/true);
+		const FScopedConsoleVariable Recorder(TEXT("capture.GpuRecorder"), Spec.bRecorder ? 1 : 0);
+		const FScopedConsoleVariable EncodeDelay(TEXT("capture.GpuRecorderDebugEncodeDelayMs"), Spec.EncodeDelayMs);
 		const FScopedTestGameWorld TestWorld;
 
 		FPlayCheckBurstOptions Options;
-		Options.bFixedTimestep = true;
+		Options.bFixedTimestep = Spec.bFixed;
+		Options.FixedFps = Spec.FixedFps;
+		Options.IntervalRenderFrames = Spec.Every;
+		Options.PlaybackFpsRequested = Spec.PlaybackFps;
+		Options.SampleEveryEncodedFrames = Spec.SampleEvery;
 		Options.bSettleLighting = false;
-		// Nothing drawn over the frames: their pixels spell their numbers.
-		Options.bTimecode = false;
+		// Nothing drawn over the frames unless asked: their pixels spell their numbers.
+		Options.bTimecode = Spec.bTimecode;
 		Options.bCameraTelemetry = false;
 		Options.bInputBurnIn = false;
 		Options.TileWidth = 160;
@@ -291,6 +349,10 @@ namespace PlayCheckCaptureTestHelpers
 		int32 Delivered = 0;
 		while (Delivered < FrameCount && FPlatformTime::Seconds() < DeadlineSeconds)
 		{
+			if (Spec.SleepBeforeFrame)
+			{
+				FPlatformProcess::Sleep(static_cast<float>(Spec.SleepBeforeFrame(Delivered)));
+			}
 			Manager.Tick(1.0f / 60.0f);
 			Delivered += Manager.DeliverDueFramesForTest(Size, [&Delivered, Size](const FString&, TArray<FColor>& OutPixels)
 			{
@@ -298,9 +360,10 @@ namespace PlayCheckCaptureTestHelpers
 			});
 		}
 		Test.TestEqual(FString::Printf(TEXT("%s: frames delivered"), *Tag), Delivered, FrameCount);
+		OutRun.FramePngsWhileFilming = ListFramePngs(TagDirectory);
 		Test.TestTrue(FString::Printf(TEXT("%s: the end is taken"), *Tag), Manager.RequestEnd(Token));
 		TArray<FString> FirstFrame;
-		while (FirstFrame.IsEmpty() && FPlatformTime::Seconds() < DeadlineSeconds)
+		while (BeforeEnd && FirstFrame.IsEmpty() && FPlatformTime::Seconds() < DeadlineSeconds)
 		{
 			IFileManager::Get().FindFilesRecursive(FirstFrame, *TagDirectory, TEXT("*_frame_0000.png"), /*Files=*/true, /*Directories=*/false);
 			FPlatformProcess::Sleep(0.002f);

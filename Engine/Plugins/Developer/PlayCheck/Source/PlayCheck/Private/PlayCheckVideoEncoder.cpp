@@ -42,7 +42,25 @@ static TAutoConsoleVariable<int32> CVarPlayCheckRealtimeDebugForceCopyTimeoutEve
 	TEXT("realtime_encoder_fence_timeouts show it; the frame is encoded either way. Read when a recording's encoder opens.\n")
 	TEXT("Not in shipping builds."),
 	ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarPlayCheckGpuRecorderDebugEncodeDelayMs(
+	TEXT("capture.GpuRecorderDebugEncodeDelayMs"),
+	0,
+	TEXT("Debug: N > 0 makes a recording's encoder sleep N milliseconds before it encodes each frame, hardware or software,\n")
+	TEXT("so an encoder that cannot keep up is reproducible: a capture.GpuRecorder run waits for it (capture_encoder_waits\n")
+	TEXT("in the manifest) and a Realtime run drops frames. Not in shipping builds."),
+	ECVF_Cheat);
 #endif
+
+void SleepPlayCheckDebugEncodeDelay()
+{
+#if !UE_BUILD_SHIPPING
+	if (const int32 DelayMs = FMath::Clamp(CVarPlayCheckGpuRecorderDebugEncodeDelayMs.GetValueOnAnyThread(), 0, 10000); DelayMs > 0)
+	{
+		FPlatformProcess::SleepNoStats(DelayMs / 1000.0f);
+	}
+#endif
+}
 
 namespace
 {
@@ -150,10 +168,14 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 	// The render thread queues copied frames, the worker encodes them and hands their textures back.
 	FRunnableThread* Thread = nullptr;
 	FEvent* WorkEvent = nullptr;
+	// Triggered by the worker each time it hands a texture back to Pool.
+	FEvent* FrameDoneEvent = nullptr;
 	TQueue<FPlayCheckQueuedFrame> Queue;
 	TQueue<TSharedPtr<FVideoResourceRHI>> Pool;
 	// Pooled textures in existence, free or in flight; never more than MaxFramesInFlight. Render thread.
 	int32 ResourceCount = 0;
+	// A SendFrame wait ran out and no texture has come back since. Render thread.
+	bool bSendWaitRanOut = false;
 	// The fence written after the last frame's copy. Render thread.
 	FGPUFenceRHIRef LastCopyFence;
 	// A frame that never reached the encoder asked for a keyframe, so the next frame after it carries the request: one
@@ -296,7 +318,7 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 		{
 			UE_LOGF(LogPlayCheck, Warning, "FPlayCheckVideoEncoder: the %dx%d warm-up frame's upload did not complete within %.1f s, so the encoder is not warmed up; its session is created at the first frame instead",
 				Width, Height, PlayCheckCopyFenceTimeoutSeconds);
-			Pool.Enqueue(Frame.Resource);
+			ReturnToPool(Frame.Resource);
 			return;
 		}
 		// Handled here: unhandled, a Fatal result would end the process as it is destroyed, and a refused warm-up only
@@ -335,7 +357,13 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 		{
 			bChildClosed.store(true, std::memory_order_release);
 		}
-		Pool.Enqueue(Frame.Resource);
+		ReturnToPool(Frame.Resource);
+	}
+
+	void ReturnToPool(const TSharedPtr<FVideoResourceRHI>& Resource)
+	{
+		Pool.Enqueue(Resource);
+		FrameDoneEvent->Trigger();
 	}
 
 	void EncodeQueued(const FPlayCheckQueuedFrame& Frame)
@@ -345,6 +373,7 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 			WarmUp(Frame);
 			return;
 		}
+		SleepPlayCheckDebugEncodeDelay();
 		// The copy and the encoder's read run on different GPU queues, and present does not wait for the encoder. A copy
 		// that has not landed within the wait is not expected; the frame is encoded anyway, as USimpleVideoEncoder does
 		// (it may show part of the texture's previous frame), and counted and warned about so the run's manifest says so.
@@ -394,7 +423,7 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 			bChildClosed.store(true, std::memory_order_release);
 		}
 		// Safe to reuse at once: every AVCodecs child has finished reading the texture when SendFrame returns.
-		Pool.Enqueue(Frame.Resource);
+		ReturnToPool(Frame.Resource);
 	}
 
 	virtual uint32 Run() override
@@ -421,9 +450,11 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 			}
 			else
 			{
-				Pool.Enqueue(Frame.Resource);
+				ReturnToPool(Frame.Resource);
 			}
 		}
+		// A sender waiting for a texture sees the worker gone.
+		FrameDoneEvent->Trigger();
 		return 0;
 	}
 
@@ -443,6 +474,8 @@ struct FPlayCheckVideoEncoder::FImpl : public FRunnable
 			Thread = nullptr;
 			FPlatformProcess::ReturnSynchEventToPool(WorkEvent);
 			WorkEvent = nullptr;
+			FPlatformProcess::ReturnSynchEventToPool(FrameDoneEvent);
+			FrameDoneEvent = nullptr;
 		}
 	}
 };
@@ -532,12 +565,15 @@ bool FPlayCheckVideoEncoder::Open(const FPlayCheckVideoEncoderConfig& InConfig)
 	}
 
 	Impl->WorkEvent = FPlatformProcess::GetSynchEventFromPool(false);
+	Impl->FrameDoneEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	Impl->Thread = FRunnableThread::Create(Impl.Get(), TEXT("PlayCheck Video Encoder"));
 	if (Impl->Thread == nullptr)
 	{
 		// Encoding on the render thread instead would block it on the GPU for every frame.
 		FPlatformProcess::ReturnSynchEventToPool(Impl->WorkEvent);
 		Impl->WorkEvent = nullptr;
+		FPlatformProcess::ReturnSynchEventToPool(Impl->FrameDoneEvent);
+		Impl->FrameDoneEvent = nullptr;
 		Impl.Reset();
 		LastError = TEXT("the encoder's worker thread could not be created");
 		return false;
@@ -567,7 +603,8 @@ bool FPlayCheckVideoEncoder::IsOpen() const
 	return Impl.IsValid() && Impl->Child.IsValid() && !Impl->bChildClosed.load(std::memory_order_acquire);
 }
 
-bool FPlayCheckVideoEncoder::SendFrame(const FTextureRHIRef& Source, const double TimestampSeconds, const bool bForceKeyframe)
+bool FPlayCheckVideoEncoder::SendFrame(const FTextureRHIRef& Source, const double TimestampSeconds, const bool bForceKeyframe, const double TimeoutSeconds,
+	double* const OutWaitedSeconds)
 {
 	check(IsInRenderingThread());
 	// After Flush the worker is gone, and a frame queued then would never be encoded.
@@ -579,6 +616,31 @@ bool FPlayCheckVideoEncoder::SendFrame(const FTextureRHIRef& Source, const doubl
 	const TSharedRef<FAVDevice> Device = Impl->Child->GetDevice().ToSharedRef();
 	const FVideoDescriptor SourceDescriptor = FVideoResourceRHI::GetDescriptorFrom(Device, Source);
 	TSharedPtr<FVideoResourceRHI> Resource;
+	// With every texture in flight, waits for the worker to hand one back, at most TimeoutSeconds; not again after a wait
+	// that ran out until one has come back, so an encoder that stopped costs one wait.
+	const double WaitStartSeconds = FPlatformTime::Seconds();
+	double WaitedSeconds = 0.0;
+	while (WaitedSeconds < TimeoutSeconds && !Impl->bSendWaitRanOut && Impl->ResourceCount >= MaxFramesInFlight && Impl->Pool.IsEmpty() && IsOpen())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PlayCheckVideoEncoder_WaitForEncoder);
+		// D3D11 sees a fence signalled only when a later submit polls for it, and none comes while this thread waits.
+		if (WaitedSeconds == 0.0 && RHIGetInterfaceType() == ERHIInterfaceType::D3D11 && Impl->LastCopyFence.IsValid())
+		{
+			Impl->LastCopyFence->Wait(FRHICommandListExecutor::GetImmediateCommandList(), FRHIGPUMask::All());
+		}
+		Impl->FrameDoneEvent->Wait(static_cast<uint32>(FMath::Clamp((TimeoutSeconds - WaitedSeconds) * 1000.0, 1.0, 50.0)));
+		WaitedSeconds = FPlatformTime::Seconds() - WaitStartSeconds;
+	}
+	Impl->bSendWaitRanOut = Impl->Pool.IsEmpty() && (Impl->bSendWaitRanOut || (TimeoutSeconds > 0.0 && WaitedSeconds >= TimeoutSeconds));
+	if (OutWaitedSeconds != nullptr)
+	{
+		*OutWaitedSeconds = WaitedSeconds;
+	}
+	// A child that closed itself during the wait has a worker that takes no more frames.
+	if (!IsOpen())
+	{
+		return false;
+	}
 	while (!Resource.IsValid() && Impl->Pool.Dequeue(Resource))
 	{
 		// Pooled textures are created from the source's descriptor, which is all a copy needs to match. Their layout is

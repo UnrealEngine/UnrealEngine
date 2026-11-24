@@ -83,6 +83,9 @@ public:
 
 	// TimeHns on the mp4's clock at Fps: the nearest tick, in 100 ns units.
 	static int64 SnapToMp4Clock(int64 TimeHns, int32 Fps);
+	// When frame FrameNumber of a recording at Fps starts on the mp4's clock, in 100 ns units: whole frames apart there,
+	// whatever Fps is.
+	static int64 GetFrameTimeOnMp4Clock(int64 FrameNumber, int32 Fps);
 
 	//~ FRunnable
 	virtual uint32 Run() override;

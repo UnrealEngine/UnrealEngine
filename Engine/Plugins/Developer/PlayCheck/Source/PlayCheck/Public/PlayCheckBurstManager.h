@@ -495,6 +495,9 @@ struct FPlayCheckFramePngWrite
 	UE::Tasks::TTask<bool> Task;
 	// The pixels the task holds until it finishes, counted against the client's pending-byte cap.
 	int64 Bytes = 0;
+	// The still of a frame its recorder already filmed: written, it joins RecorderStillFilenames; failed, the frame keeps
+	// its row and loses only the still.
+	bool bRecorderStill = false;
 };
 
 // One tile of the cross-client grid: top-down BGRA, cut from a clean frame at the overview's tile height.
@@ -801,6 +804,22 @@ struct FPlayCheckFilmedClient
 	bool bFramePngsDropped = false;
 	// A backfill ended with its manifest as filmed, so the PNGs written for Mp4Stills are in no manifest and go too.
 	bool bMp4StillsUnlisted = false;
+
+	// A Fixed or Dilation run under capture.GpuRecorder: this client's frames went to its Recorder as they were drawn, so
+	// CapturedFrameFilenames names the frames its mp4 holds, one row each, and RecorderStillFilenames the PNGs on disk.
+	bool bRecorderRows = false;
+	// The exact stills written, a subset of CapturedFrameFilenames: every SampleEveryEncodedFrames-th frame with Stills
+	// Auto, else none.
+	TSet<FString> RecorderStillFilenames;
+	// Set when the recorder stops: the mp4 frame of each row, and the time on the run's clock, in 100 ns units, of the
+	// mp4's first frame (-1 when it holds none).
+	TMap<FString, int32> RecorderMp4FrameByFilename;
+	int64 RecorderMp4TimeOriginHns = -1;
+	// Frames that waited for the encoder, and the longest wait.
+	int32 RecorderEncoderWaits = 0;
+	double RecorderEncoderWaitSecondsMax = 0.0;
+	// Stills read back whose PNG could not be written.
+	int32 RecorderFailedStillWrites = 0;
 };
 
 class FPlayCheckBurstManager
@@ -831,6 +850,7 @@ public:
 	// Top-level input_burn_in_status says what happened to the burn-in: "ok" (the frames carry the Deck of the inputs the
 	// capture used), "partial" (some frames failed to stamp and lack it), "skipped:off", "skipped:realtime" (the stills and
 	// the mp4 hold the live display instead), "skipped:no_input" (nothing was driven on this player in the saved range),
+	// "skipped:gpu_recorder" (a capture.GpuRecorder run, whose mp4 and stills are the frames as filmed),
 	// "skipped:no_renderer" (nothing can render in this process) or "skipped:aborted" (the run ended before the Deck was
 	// burned in). frames_stamped is true whenever the stamp pass re-wrote the frames, a burn-in alone included. A backfill
 	// republishes both verbatim. Top-level shot_at_begin {subject_id, shot_frames, shot_world_seconds, budget_frames,
@@ -1082,7 +1102,7 @@ private:
 	// caps, which count the write as FrameBytes held. MakePixels runs on the worker and fills the frame's Size.X * Size.Y
 	// BGRA pixels; false when it cannot.
 	void QueueFramePngWrite(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, const FIntPoint& Size, int64 FrameBytes,
-		TUniqueFunction<bool(TArray<FColor>&)> MakePixels);
+		TUniqueFunction<bool(TArray<FColor>&)> MakePixels, bool bRecorderStill = false);
 
 	enum class EWindowFrameHarvest : uint8
 	{
@@ -1123,8 +1143,9 @@ private:
 	// Native multi-sheet PNG composer: decode each frame PNG, downsample via
 	// FImageCore::ResizeImage, blit into a grid, encode the sheet PNG. Returns false on hard error.
 	// Runs on a worker task launched by LaunchSheetCompose, or synchronously when a shutdown lands
-	// before one started; it touches no world and takes the image module from the game thread.
-	bool ComposeContactSheetsNative(IImageWrapperModule& ImageWrapperModule);
+	// before one started; it touches no world and takes the image module from the game thread. Mp4Frames, when given,
+	// is the client's mp4 opened on the calling thread, and each frame is read from it instead of a PNG.
+	bool ComposeContactSheetsNative(IImageWrapperModule& ImageWrapperModule, class IPlayCheckFrameSource* Mp4Frames = nullptr);
 
 	// Starts ComposeContactSheetsNative on a worker task, which the ComposingSheets branch polls.
 	void LaunchSheetCompose();
@@ -1401,6 +1422,16 @@ private:
 	// sampled while recording: Stills Sheets, or Auto under capture.StillsFromMp4. Set by each Realtime Begin; a run of
 	// another timing leaves the last one's value, so read it only with ActiveOptions.bRealtime.
 	bool bRealtimeStillsFromMp4 = false;
+	// A Fixed or Dilation run whose frames go to each client's recorder as they are drawn (capture.GpuRecorder at Begin)
+	// instead of to a PNG each. Never set with ActiveOptions.bRealtime.
+	bool bGpuRecorderRun = false;
+	// bGpuRecorderRun: the recorders' mp4 clock, and when the frame now due is shown, in 100 ns units from the run's first
+	// due frame; every client films that frame at that time. Dilation without a playback rate asked for times a frame by
+	// the wall clock it fell due at, from RecorderFirstDueSeconds.
+	int32 RecorderFps = 30;
+	int32 PendingFrameNumber = 0;
+	int64 PendingFrameTimeHns = 0;
+	double RecorderFirstDueSeconds = -1.0;
 	// The glyphs the composer's tile and overview stamps are drawn with, set on the game thread before every compose.
 	TSharedPtr<const FPlayCheckGlyphAtlas> SheetGlyphAtlas;
 
@@ -1516,8 +1547,8 @@ private:
 	void ChooseCrossClientGridMomentsWallClock();
 
 	// On the sheet compose worker, after the pipeline client's own sheets: decodes that client's grid frames,
-	// still clean, and fits each to the overview's tile height.
-	void CutCrossClientGridTiles(IImageWrapperModule& ImageWrapperModule);
+	// still clean, and fits each to the overview's tile height. Mp4Frames as ComposeContactSheetsNative's.
+	void CutCrossClientGridTiles(IImageWrapperModule& ImageWrapperModule, class IPlayCheckFrameSource* Mp4Frames);
 
 	// After the last client's passes in a run filming several: composes <run>/cross_client_grid.png and then
 	// encodes <run>/combined.mp4 on one worker task, which the EncodingMp4 branch polls.
@@ -1528,6 +1559,21 @@ private:
 
 	// Stops FilmedClient's realtime recorder and takes its stills, their wall clocks and its mp4 outcome.
 	void StopRealtimeRecorder(FPlayCheckFilmedClient& FilmedClient);
+	// A stopped Recorder's mp4: its frames, each with the readings of the engine frame it shows, and its outcome (status,
+	// error, note, path, sizes and counts).
+	void TakeRecorderMp4(FPlayCheckFilmedClient& FilmedClient, const FPlayCheckRealtimeRecorder& Recorder);
+
+	// bGpuRecorderRun. Whether this run's mp4s are recorders' (Realtime too), and so its combined.mp4 is made from them.
+	bool UsesRecorders() const { return ActiveOptions.bRealtime || bGpuRecorderRun; }
+	// From OnViewportRenderedCaptureFrame: hands the frame FrameFilename, which FilmedClient's viewport just drew, to its
+	// recorder at PendingFrameTimeHns, with an exact still when Stills and SampleEveryEncodedFrames ask for one.
+	void FilmFrameWithRecorder(FPlayCheckFilmedClient& FilmedClient, const FString& FrameFilename, FViewport& RenderedViewport);
+	// Takes every recorder's settled frames (a row each, or a lost frame) and queues the PNG of each still read back.
+	void HarvestRecorderFrames();
+	void HarvestRecorderClient(FPlayCheckFilmedClient& FilmedClient);
+	// Stops every client's recorder as filming ends: the frames its mp4 lacks move to missing_frames, and each other one
+	// gets its mp4 frame. Nothing on a run without them.
+	void StopPacedRecorders();
 
 	// Gives every client left with no frame and no Realtime mp4 the FailureCause it lacks, and warns of it. Called as filming
 	// ends, before the run's log summary closes so that carries the cause too, and when a Realtime run is aborted.

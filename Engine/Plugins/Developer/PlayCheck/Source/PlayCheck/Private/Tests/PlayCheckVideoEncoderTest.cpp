@@ -15,6 +15,7 @@
 #include "RHIResources.h"
 #include "RHITextureInitializer.h"
 #include "Tasks/Task.h"
+#include "Tests/PlayCheckCaptureTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS && !UE_BUILD_SHIPPING
 
@@ -122,6 +123,163 @@ bool FPlayCheckVideoEncoderCopyTimeoutTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("the first packet carries the stream's SPS"), bFirstHasSps);
 	}
+	return true;
+}
+
+namespace PlayCheckVideoEncoderTest
+{
+	// What sending FrameCount frames in one render command, to an encoder that sleeps EncodeDelayMs over each, came to.
+	struct FWaitedSends
+	{
+		bool bOpened = false;
+		bool bNoBackend = false;
+		FString OpenError;
+		TArray<bool> Sent;
+		TArray<double> WaitedSeconds;
+		TArray<FPlayCheckVideoPacket> Packets;
+	};
+
+	FWaitedSends SendFramesOrWait(const int32 FrameCount, const int32 EncodeDelayMs, const double TimeoutSeconds)
+	{
+		constexpr int32 Size = 256;
+		FWaitedSends Result;
+		const PlayCheckCaptureTestHelpers::FScopedConsoleVariable EncodeDelay(TEXT("capture.GpuRecorderDebugEncodeDelayMs"), EncodeDelayMs);
+		FPlayCheckVideoEncoder Encoder;
+		FTextureRHIRef Source;
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderWaitOpen)(
+			[&Encoder, &Source, &Result](FRHICommandListImmediate& RHICmdList)
+			{
+				FPlayCheckVideoEncoderConfig Config;
+				Config.Width = Size;
+				Config.Height = Size;
+				Result.bOpened = Encoder.Open(Config);
+				if (Result.bOpened)
+				{
+					Source = RHICmdList.CreateTexture(FRHITextureCreateDesc::Create2D(TEXT("PlayCheckVideoEncoderWaitSource"), Size, Size, PF_B8G8R8A8)
+						.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable)
+						.SetInitialState(ERHIAccess::SRVMask));
+				}
+			});
+		FlushRenderingCommands();
+		if (!Result.bOpened)
+		{
+			Result.bNoBackend = Encoder.HasNoHardwareBackend();
+			Result.OpenError = Encoder.GetLastError();
+			return Result;
+		}
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderWaitSend)(
+			[&Encoder, &Source, &Result, FrameCount, TimeoutSeconds](FRHICommandListImmediate&)
+			{
+				for (int32 Index = 0; Index < FrameCount; ++Index)
+				{
+					double Waited = 0.0;
+					Result.Sent.Add(Encoder.SendFrame(Source, Index / 30.0, Index == 0, TimeoutSeconds, &Waited));
+					Result.WaitedSeconds.Add(Waited);
+				}
+			});
+		Encoder.Flush();
+		Encoder.ReceivePackets(Result.Packets);
+		Encoder.Close();
+		ENQUEUE_RENDER_COMMAND(PlayCheckVideoEncoderWaitRelease)(
+			[&Source](FRHICommandListImmediate&)
+			{
+				Source.SafeRelease();
+			});
+		FlushRenderingCommands();
+		return Result;
+	}
+
+	// The millisecond timestamp frame Index of a 30 fps send carries.
+	uint32 GetFrameTimestampMs(const int32 Index)
+	{
+		return static_cast<uint32>(Index / 30.0 * 1000.0);
+	}
+}
+
+// A frame sent to an encoder with every texture in flight waits for the oldest to be encoded instead of being dropped, and
+// the wait is reported; a wait that runs out drops its frame and is reported as such, and the frames behind it are
+// refused without waiting again.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlayCheckVideoEncoderWaitTest, "PlayCheck.VideoEncoder.BusyEncoderIsWaitedFor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FPlayCheckVideoEncoderWaitTest::RunTest(const FString& Parameters)
+{
+	using namespace PlayCheckVideoEncoderTest;
+	if (GDynamicRHI == nullptr || GUsingNullRHI || !FApp::CanEverRender())
+	{
+		AddInfo(TEXT("skipped: no GPU RHI, so no hardware encoder"));
+		return true;
+	}
+	// A copy that did not land in time on a loaded GPU is legitimate here and has its own warnings.
+	AddExpectedMessagePlain(TEXT("a frame's copy did not complete within"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessagePlain(TEXT("warm-up frame's upload did not complete within"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+	AddExpectedMessage(TEXT("were encoded though their copy had not completed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+
+	// Twenty frames at once, each 30 ms to encode: more than the frames in flight, and no wait near the second allowed.
+	constexpr int32 FrameCount = 20;
+	const FWaitedSends Waited = SendFramesOrWait(FrameCount, /*EncodeDelayMs=*/30, /*TimeoutSeconds=*/1.0);
+	if (!Waited.bOpened)
+	{
+		if (Waited.bNoBackend)
+		{
+			AddWarning(FString::Printf(TEXT("skipped: %s"), *Waited.OpenError));
+			return true;
+		}
+		AddError(FString::Printf(TEXT("the encoder did not open: %s"), *Waited.OpenError));
+		return false;
+	}
+	int32 FramesThatWaited = 0;
+	for (int32 Index = 0; Index < Waited.Sent.Num(); ++Index)
+	{
+		TestTrue(FString::Printf(TEXT("frame %d was queued"), Index), Waited.Sent[Index]);
+		FramesThatWaited += Waited.WaitedSeconds[Index] > 0.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("the frames past those in flight waited (%d of %d)"), FramesThatWaited, FrameCount),
+		FramesThatWaited >= FrameCount - FPlayCheckVideoEncoder::MaxFramesInFlight - 2);
+	if (TestEqual(TEXT("a packet for every frame"), Waited.Packets.Num(), FrameCount))
+	{
+		for (int32 Index = 0; Index < FrameCount; ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("packet %d is frame %d's"), Index, Index), Waited.Packets[Index].TimestampMs, GetFrameTimestampMs(Index));
+		}
+	}
+
+	// Each frame takes far longer to encode than a frame waits: the first full wait runs out.
+	AddExpectedMessagePlain(TEXT("frames are already waiting for the encoder, so a frame is dropped"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const FWaitedSends TimedOut = SendFramesOrWait(/*FrameCount=*/12, /*EncodeDelayMs=*/400, /*TimeoutSeconds=*/0.05);
+	if (!TestTrue(FString::Printf(TEXT("the encoder opened again (%s)"), *TimedOut.OpenError), TimedOut.bOpened))
+	{
+		return false;
+	}
+	TArray<uint32> QueuedTimestampsMs;
+	int32 TimeoutCount = 0;
+	int32 RefusedCount = 0;
+	for (int32 Index = 0; Index < TimedOut.Sent.Num(); ++Index)
+	{
+		if (TimedOut.Sent[Index])
+		{
+			QueuedTimestampsMs.Add(GetFrameTimestampMs(Index));
+		}
+		else if (TimedOut.WaitedSeconds[Index] >= 0.05)
+		{
+			++TimeoutCount;
+		}
+		else
+		{
+			++RefusedCount;
+			TestEqual(FString::Printf(TEXT("frame %d, refused behind a wait that ran out, did not wait"), Index), TimedOut.WaitedSeconds[Index], 0.0);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a wait ran out after the whole 50 ms (%d)"), TimeoutCount), TimeoutCount >= 1);
+	TestTrue(FString::Printf(TEXT("frames behind it were refused without waiting (%d)"), RefusedCount), RefusedCount >= 1);
+	TestTrue(FString::Printf(TEXT("no more frames were queued than fit in flight (%d)"), QueuedTimestampsMs.Num()),
+		QueuedTimestampsMs.Num() >= 1 && QueuedTimestampsMs.Num() <= FPlayCheckVideoEncoder::MaxFramesInFlight + 1);
+	TArray<uint32> PacketTimestampsMs;
+	for (const FPlayCheckVideoPacket& Packet : TimedOut.Packets)
+	{
+		PacketTimestampsMs.Add(Packet.TimestampMs);
+	}
+	TestEqual(TEXT("the packets are those of the frames queued, and no other"), PacketTimestampsMs, QueuedTimestampsMs);
 	return true;
 }
 

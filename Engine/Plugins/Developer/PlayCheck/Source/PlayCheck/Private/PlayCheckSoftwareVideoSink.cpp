@@ -3,6 +3,7 @@
 #include "PlayCheckSoftwareVideoSink.h"
 #include "PlayCheckModule.h"
 #include "PlayCheckMp4Encoder.h"
+#include "PlayCheckVideoEncoder.h"
 #include "PlayCheckWindowFrameReader.h"
 
 #include "HAL/Event.h"
@@ -35,6 +36,11 @@ int64 FPlayCheckSoftwareVideoSink::Mp4TicksToHns(const int64 Ticks, const int32 
 int64 FPlayCheckSoftwareVideoSink::SnapToMp4Clock(const int64 TimeHns, const int32 InFps)
 {
 	return Mp4TicksToHns(HnsToMp4Ticks(TimeHns, InFps), InFps);
+}
+
+int64 FPlayCheckSoftwareVideoSink::GetFrameTimeOnMp4Clock(const int64 FrameNumber, const int32 InFps)
+{
+	return Mp4TicksToHns(FrameNumber * PlayCheckSoftwareVideoSinkPrivate::Mp4TicksPerFrame, InFps);
 }
 
 FPlayCheckSoftwareVideoSink::FPlayCheckSoftwareVideoSink() = default;
@@ -166,6 +172,7 @@ void FPlayCheckSoftwareVideoSink::Stop()
 void FPlayCheckSoftwareVideoSink::WriteFrame_Worker(FPlayCheckSoftwareVideoFrame&& Frame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PlayCheckSoftwareVideoSink_WriteFrame);
+	SleepPlayCheckDebugEncodeDelay();
 	if (!Encoder.IsValid())
 	{
 		if (Frame.Size.X < MinFrameSide || Frame.Size.Y < MinFrameSide)

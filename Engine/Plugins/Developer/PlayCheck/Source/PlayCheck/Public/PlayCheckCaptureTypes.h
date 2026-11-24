@@ -36,6 +36,7 @@ UENUM(BlueprintType)
 enum class EPlayCheckCaptureStills : uint8
 {
 	// Frame PNGs (every frame on Fixed and Dilation, one per SampleEvery frames on Realtime), contact sheets and the overview.
+	// SampleEvery says what capture.GpuRecorder 1 changes for Auto and Sheets.
 	Auto,
 
 	// Contact sheets and the overview, and no frame PNG. Fixed and Dilation cut the sheets from the frames as filmed and
@@ -142,6 +143,8 @@ struct FPlayCheckCaptureOptions
 	int32 BitrateKbps;
 
 	// Realtime timing only: write one PNG still per N frames fed to the encoder (about RecordFps a second). Default 6, at least 1.
+	// Fixed and Dilation with capture.GpuRecorder 1: Stills Auto keeps one exact PNG per N frames filmed, so 1 keeps every
+	// frame, and the sheets of Auto and Sheets are cut from the mp4.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayCheck")
 	int32 SampleEvery;
 

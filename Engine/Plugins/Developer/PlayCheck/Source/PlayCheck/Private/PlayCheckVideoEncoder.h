@@ -20,6 +20,9 @@ struct FPlayCheckVideoEncoderConfig
 	int32 DebugForceCopyTimeoutEvery = 0;
 };
 
+// Sleeps for capture.GpuRecorderDebugEncodeDelayMs; an encoder's worker calls it before each frame. Not in shipping builds.
+void SleepPlayCheckDebugEncodeDelay();
+
 // One encoded H.264 access unit, Annex-B, as the encoder returned it.
 struct FPlayCheckVideoPacket
 {
@@ -69,7 +72,11 @@ public:
 	// Render thread: copies Source (the opened size, PF_B8G8R8A8) into a pooled texture and queues it. True when
 	// queued; if the encoder then refuses it, no packet carries its timestamp. False, the frame dropped, when the
 	// encoder is not open, MaxFramesInFlight frames are already waiting, or no texture could be created.
-	bool SendFrame(const FTextureRHIRef& Source, double TimestampSeconds, bool bForceKeyframe);
+	// TimeoutSeconds > 0 is for a caller that must not lose the frame to a busy encoder: with MaxFramesInFlight frames
+	// waiting it blocks until the worker finishes the oldest, at most that long; OutWaitedSeconds is the time blocked, 0
+	// when a texture was free. Once a wait has run out, later calls do not wait until a frame finishes, so an encoder that
+	// stopped costs one wait and not one per frame.
+	bool SendFrame(const FTextureRHIRef& Source, double TimestampSeconds, bool bForceKeyframe, double TimeoutSeconds = 0.0, double* OutWaitedSeconds = nullptr);
 
 	// Every packet produced so far, in encode order. Any thread.
 	void ReceivePackets(TArray<FPlayCheckVideoPacket>& OutPackets);
