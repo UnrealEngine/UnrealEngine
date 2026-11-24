@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using EpicGames.Core;
 using Microsoft.Build.Evaluation;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.MsBuild.Tests;
@@ -304,6 +305,154 @@ public sealed class CsProjBuilderTests
 		Assert.IsTrue(globs.SequenceEqual(["**/*"]));
 	}
 
+	[TestMethod]
+	public void ExistsConditionsAreRecordedAsPathProbes()
+	{
+		WriteFile("Data/Table.bin");
+
+		(_, Dictionary<string, bool> paths, _) = GetProbesAndImportGlobs("""
+			<Project>
+			  <Import Project="Optional.props" Condition="Exists('Optional.props')" />
+			  <PropertyGroup Condition="Exists('Data')">
+			    <HasData>true</HasData>
+			  </PropertyGroup>
+			</Project>
+			""");
+
+		Assert.IsFalse(paths["Optional.props"]);
+		Assert.IsTrue(paths["Data"]);
+	}
+
+	[TestMethod]
+	public void UpwardSearchIsRecordedAsFileProbes()
+	{
+		// Named uniquely, since the search goes on above the temp directory, which other processes share
+		string marker = $"{Guid.NewGuid():N}.txt";
+
+		(Dictionary<string, bool> files, _, _) = GetProbesAndImportGlobs($$"""
+			<Project>
+			  <PropertyGroup>
+			    <MarkerDirectory>$([MSBuild]::GetDirectoryNameOfFileAbove($(MSBuildProjectDirectory), {{marker}}))</MarkerDirectory>
+			  </PropertyGroup>
+			</Project>
+			""");
+
+		Assert.IsFalse(files[marker]);
+		Assert.IsFalse(files[$"../{marker}"]);
+	}
+
+	[TestMethod]
+	public void ProbesUnderOutputDirectoriesAreLeftOut()
+	{
+		(_, Dictionary<string, bool> paths, _) = GetProbesAndImportGlobs("""
+			<Project>
+			  <PropertyGroup>
+			    <BaseIntermediateOutputPath>obj/</BaseIntermediateOutputPath>
+			  </PropertyGroup>
+			  <Import Project="obj/Generated.props" Condition="Exists('obj/Generated.props')" />
+			  <Import Project="Optional.props" Condition="Exists('Optional.props')" />
+			</Project>
+			""");
+
+		Assert.IsTrue(paths.Keys.SequenceEqual(["Optional.props"]));
+	}
+
+	[TestMethod]
+	public void ProbesForExistingDependenciesAreLeftOut()
+	{
+		WriteProjectFile("Imported.props");
+		WriteFile("Data/Table.bin");
+
+		(_, Dictionary<string, bool> paths, _) = GetProbesAndImportGlobs("""
+			<Project>
+			  <Import Project="Imported.props" Condition="Exists('Imported.props')" />
+			  <PropertyGroup Condition="Exists('Data')">
+			    <HasData>true</HasData>
+			  </PropertyGroup>
+			  <PropertyGroup Condition="Exists('Generated.cs')">
+			    <HasGenerated>true</HasGenerated>
+			  </PropertyGroup>
+			</Project>
+			""", dependencies: ["Imported.props", "Generated.cs"]);
+
+		Assert.IsTrue(paths.Keys.Order(StringComparer.Ordinal).SequenceEqual(["Data", "Generated.cs"]));
+	}
+
+	[TestMethod]
+	public void OuterEvaluationOfMultiTargetedProjectIsRecorded()
+	{
+		// TargetFramework is set for the inner evaluation, so only the outer one tests for Outer.txt
+		(_, Dictionary<string, bool> paths, _) = GetProbesAndImportGlobs("""
+			<Project>
+			  <PropertyGroup>
+			    <TargetFrameworks>net8.0;net9.0</TargetFrameworks>
+			  </PropertyGroup>
+			  <PropertyGroup Condition="'$(TargetFramework)' == '' And Exists('Outer.txt')">
+			    <TargetFrameworks>net8.0</TargetFrameworks>
+			  </PropertyGroup>
+			</Project>
+			""");
+
+		Assert.IsFalse(paths["Outer.txt"]);
+	}
+
+	[TestMethod]
+	public void SdkProbesAreLeftOut()
+	{
+		(Dictionary<string, bool> files, Dictionary<string, bool> paths, _) = GetProbesAndImportGlobs("""
+			<Project Sdk="Microsoft.NET.Sdk">
+			  <PropertyGroup>
+			    <TargetFramework>net10.0</TargetFramework>
+			  </PropertyGroup>
+			</Project>
+			""");
+
+		DirectoryReference dotnetDirectory = new RunningDotnet().DotnetDirectory;
+		Assert.IsFalse(files.Keys.Concat(paths.Keys).Any(x => FileReference.Combine(_tempDirectory, x).IsUnderDirectory(dotnetDirectory)));
+		Assert.IsFalse(paths["Project.csproj.user"]);
+	}
+
+	[TestMethod]
+	public void WildcardImportsKnownToHaveBeenExpandedAreRecorded()
+	{
+		// Skipped's condition doesn't hold, so it imports nothing although it would find a file, and recording it would
+		// make every validation take that file for a new one
+		WriteProjectFile("Found/A.props");
+		WriteProjectFile("Property/B.props");
+		WriteProjectFile("Skipped/C.props");
+
+		(_, _, List<string> importGlobs) = GetProbesAndImportGlobs("""
+			<Project>
+			  <PropertyGroup>
+			    <PropertyDirectory>Property/</PropertyDirectory>
+			  </PropertyGroup>
+			  <Import Project="Found/*.props" Condition="'$(OS)' != 'None'" />
+			  <Import Project="$(PropertyDirectory)*.props" />
+			  <Import Project="Skipped/*.props" Condition="'$(OS)' == 'None'" />
+			  <Import Project="Unconditional/*.props" />
+			</Project>
+			""");
+
+		Assert.IsTrue(importGlobs.SequenceEqual(["Found/*.props", "Unconditional/*.props"]));
+	}
+
+	[TestMethod]
+	public void WildcardImportsUnderOutputDirectoriesAreLeftOut()
+	{
+		// obj*.props finds files beside the obj directory rather than in it
+		(_, _, List<string> importGlobs) = GetProbesAndImportGlobs("""
+			<Project>
+			  <PropertyGroup>
+			    <BaseIntermediateOutputPath>obj/</BaseIntermediateOutputPath>
+			  </PropertyGroup>
+			  <Import Project="obj/*.props" />
+			  <Import Project="obj*.props" />
+			</Project>
+			""");
+
+		Assert.IsTrue(importGlobs.SequenceEqual(["obj*.props"]));
+	}
+
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 
 	private DirectoryReference _tempDirectory = null!;
@@ -368,12 +517,45 @@ public sealed class CsProjBuilderTests
 	}
 
 	/// <summary>
+	/// Writes an empty project file in the temp directory, for a project to import.
+	/// </summary>
+	/// <param name="path">Path of the file under the temp directory</param>
+	private void WriteProjectFile(string path)
+	{
+		FileReference file = FileReference.Combine(_tempDirectory, path);
+		DirectoryReference.CreateDirectory(file.Directory);
+		FileReference.WriteAllText(file, "<Project />");
+	}
+
+	/// <summary>
 	/// Evaluates a project written to the temp directory, and gets the None items and None item globs its build
 	/// record lists.
 	/// </summary>
 	/// <param name="projectXml">Contents of the project file</param>
 	/// <returns>The items' paths and the globs' include patterns, with '/' separators, sorted</returns>
 	private (List<string> Items, List<string> Globs) GetCopiedNoneItemsAndGlobs(string projectXml)
+	{
+		return EvaluateCopiedNoneItemsAndGlobs(WriteProject(projectXml));
+	}
+
+	/// <summary>
+	/// Evaluates a project written to the temp directory, and gets what its build record lists of what evaluation
+	/// tested for.
+	/// </summary>
+	/// <param name="projectXml">Contents of the project file</param>
+	/// <param name="dependencies">Dependencies the build record lists, relative to the temp directory</param>
+	/// <returns>The file probes, the path probes, and the include patterns of the globs for imports, sorted</returns>
+	private (Dictionary<string, bool> Files, Dictionary<string, bool> Paths, List<string> ImportGlobs) GetProbesAndImportGlobs(string projectXml, HashSet<string>? dependencies = null)
+	{
+		return EvaluateProbesAndImportGlobs(WriteProject(projectXml), dependencies ?? [], new RunningDotnet().DotnetDirectory);
+	}
+
+	/// <summary>
+	/// Writes a project file in the temp directory, and registers MSBuild for evaluating it.
+	/// </summary>
+	/// <param name="projectXml">Contents of the project file</param>
+	/// <returns>The project file</returns>
+	private FileReference WriteProject(string projectXml)
 	{
 		RunningDotnet dotnet = new();
 		DirectoryReference sdkDirectory = DirectoryReference.Combine(dotnet.DotnetDirectory, "sdk");
@@ -386,7 +568,7 @@ public sealed class CsProjBuilderTests
 
 		FileReference projectFile = FileReference.Combine(_tempDirectory, "Project.csproj");
 		FileReference.WriteAllText(projectFile, projectXml);
-		return EvaluateCopiedNoneItemsAndGlobs(projectFile);
+		return projectFile;
 	}
 
 	/// <summary>
@@ -411,5 +593,35 @@ public sealed class CsProjBuilderTests
 		return (
 			[.. items.Select(x => x.EvaluatedInclude.Replace('\\', '/')).Order(StringComparer.Ordinal)],
 			[.. globs.SelectMany(x => x.IncludeGlobs).Select(x => x.Replace('\\', '/')).Order(StringComparer.Ordinal)]);
+	}
+
+	/// <summary>
+	/// Evaluates a project as the build does, and gets what its build record lists of what evaluation tested for. Not
+	/// inlined, since MSBuild's assemblies can only load once <see cref="MsBuildSupport.RegisterMsBuildPath"/> has run.
+	/// </summary>
+	/// <param name="projectFile">The project file</param>
+	/// <param name="dependencies">Dependencies the build record lists, relative to the project directory</param>
+	/// <param name="dotnetDirectory">Directory of the dotnet install MSBuild was registered from</param>
+	/// <returns>The file probes, the path probes, and the include patterns of the globs for imports, sorted</returns>
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static (Dictionary<string, bool> Files, Dictionary<string, bool> Paths, List<string> ImportGlobs) EvaluateProbesAndImportGlobs(
+		FileReference projectFile,
+		HashSet<string> dependencies,
+		DirectoryReference dotnetDirectory)
+	{
+		// Directory.Build.props and the like above the temp directory are no part of the test
+		Dictionary<string, string> globalProperties = new()
+		{
+			["ImportDirectoryBuildProps"] = "false",
+			["ImportDirectoryBuildTargets"] = "false",
+			["ImportDirectoryPackagesProps"] = "false",
+		};
+		using ProjectCollection collection = new();
+		(Project project, ProbeRecordingFileSystem probes) = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, collection, NullLogger.Instance)
+			?? throw new InvalidOperationException($"{projectFile} could not be evaluated");
+		List<DirectoryReference> untrackedDirectories = CsProjBuilder.GetUntrackedDirectories(project, dotnetDirectory);
+		(Dictionary<string, bool> files, Dictionary<string, bool> paths) = CsProjBuilder.GetProbes(project, probes, dependencies, untrackedDirectories);
+		List<CsProjBuildRecord.Glob> importGlobs = CsProjBuilder.GetWildcardImportGlobs(project, untrackedDirectories);
+		return (files, paths, [.. importGlobs.SelectMany(x => x.Include!).Order(StringComparer.Ordinal)]);
 	}
 }

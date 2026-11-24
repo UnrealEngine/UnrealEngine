@@ -142,7 +142,7 @@ public static class CsProjCleaner
 				continue;
 			}
 
-			Project? project = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, projectCollection, logger);
+			Project? project = CsProjBuilder.LoadProject(projectFile.FullName, globalProperties, projectCollection, logger)?.Project;
 			if (project == null)
 			{
 				logger.LogError("Not cleaning {Project}: it could not be evaluated", projectFile);

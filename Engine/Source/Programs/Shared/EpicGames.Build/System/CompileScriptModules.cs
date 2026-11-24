@@ -799,7 +799,12 @@ namespace UnrealBuildBase
 				: (new DirectoryReference(Path.GetFullPath(pattern[..(separator + 1)], projectDirectory.FullName)), pattern[(separator + 1)..]);
 		}
 
-		private static bool ValidateBuildRecord(CsProjBuildRecord buildRecord, FileReference projectFile, out string validationFailureMessage, ICsProjBuildHook hook)
+		private static bool ValidateBuildRecord(
+			CsProjBuildRecord buildRecord,
+			FileReference projectFile,
+			out string validationFailureMessage,
+			ICsProjBuildHook hook,
+			ConcurrentDictionary<(string Path, bool IsFile), bool> probeResults)
 		{
 			DirectoryReference projectDirectory = projectFile.Directory;
 
@@ -919,11 +924,50 @@ namespace UnrealBuildBase
 				}
 			}
 
+			if (!ValidateProbes(projectDirectory, buildRecord.FileProbes, isFile: true, probeResults, out validationFailureMessage)
+				|| !ValidateProbes(projectDirectory, buildRecord.PathProbes, isFile: false, probeResults, out validationFailureMessage))
+			{
+				return false;
+			}
+
 			if (!ValidateGlobbedFiles(projectDirectory, buildRecord.Globs, buildRecord.Dependencies, out validationFailureMessage))
 			{
 				return false;
 			}
 
+			return true;
+		}
+
+		/// <summary>
+		/// Checks that each file or directory evaluation tested for still exists, or still doesn't, since evaluation
+		/// would otherwise take another path.
+		/// </summary>
+		/// <param name="projectDirectory">Directory of the project</param>
+		/// <param name="probes">
+		/// Paths from the project's build record, relative to its directory, with whether each existed
+		/// </param>
+		/// <param name="isFile">Whether only a file satisfies the probes, rather than a file or a directory</param>
+		/// <param name="probeResults">Results of the probes already made, shared between records</param>
+		/// <param name="validationFailureMessage">Set to the first probe whose result changed, if any</param>
+		/// <returns>True if every probe gives the result it gave evaluation</returns>
+		private static bool ValidateProbes(
+			DirectoryReference projectDirectory,
+			Dictionary<string, bool> probes,
+			bool isFile,
+			ConcurrentDictionary<(string Path, bool IsFile), bool> probeResults,
+			out string validationFailureMessage)
+		{
+			foreach ((string path, bool existed) in probes)
+			{
+				string fullPath = Path.GetFullPath(path, projectDirectory.FullName);
+				bool exists = probeResults.GetOrAdd((fullPath, isFile), x => x.IsFile ? File.Exists(x.Path) : Path.Exists(x.Path));
+				if (exists != existed)
+				{
+					validationFailureMessage = existed ? $"evaluation found {path}, which no longer exists" : $"evaluation looked for {path}, which now exists";
+					return false;
+				}
+			}
+			validationFailureMessage = String.Empty;
 			return true;
 		}
 
@@ -944,11 +988,12 @@ namespace UnrealBuildBase
 			// alone, since reading a file on Windows stops a concurrent build from deleting it. An exception is kept to be
 			// thrown where the ordered pass reaches the record
 			ConcurrentDictionary<FileReference, (string? Failure, ExceptionDispatchInfo? Exception)> ownResults = [];
+			ConcurrentDictionary<(string Path, bool IsFile), bool> probeResults = [];
 			Parallel.ForEach(FindReachableUnvalidatedRecords(buildRecords, projects), entry =>
 			{
 				try
 				{
-					bool valid = ValidateBuildRecord(entry.BuildRecord, entry.ProjectFile, out string failure, hook);
+					bool valid = ValidateBuildRecord(entry.BuildRecord, entry.ProjectFile, out string failure, hook, probeResults);
 					ownResults[entry.ProjectFile] = (valid ? null : failure, null);
 				}
 				catch (Exception ex)

@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Hashing;
@@ -18,7 +19,9 @@ using System.Xml;
 using System.Xml.Linq;
 using EpicGames.Core;
 using Microsoft.Build.Construction;
+using Microsoft.Build.Definition;
 using Microsoft.Build.Evaluation;
+using Microsoft.Build.Evaluation.Context;
 using Microsoft.Extensions.DependencyModel;
 using Microsoft.Extensions.Logging;
 
@@ -111,6 +114,7 @@ namespace EpicGames.MsBuild
 
 			using ProjectCollection projectCollection = new(globalProperties);
 			ConcurrentDictionary<FileReference, Project> projects = new();
+			ConcurrentDictionary<Project, ProbeRecordingFileSystem> evaluationProbes = new(ReferenceEqualityComparer.Instance);
 			ConcurrentBag<FileReference> platformSpecificProjects = [];
 			
 			// Projects whose TargetFramework we don't build directly (e.g. netstandard2.0
@@ -133,11 +137,11 @@ namespace EpicGames.MsBuild
 				{
 					string projectPath = Path.GetFullPath(foundProject.FullName);
 
-					Project? project = LoadProject(projectPath, globalProperties, projectCollection, logger);
-					if (project == null)
+					if (LoadProject(projectPath, globalProperties, projectCollection, logger) is not (Project project, ProbeRecordingFileSystem probes))
 					{
 						return;
 					}
+					evaluationProbes[project] = probes;
 
 					// check the TargetFramework for unsupported versions. see https://learn.microsoft.com/en-us/dotnet/standard/frameworks
 					string targetFramework = project.GetProperty("TargetFramework")?.EvaluatedValue ?? String.Empty;
@@ -291,6 +295,12 @@ namespace EpicGames.MsBuild
 					Exclude = [.. glob.Excludes.Select(CleanGlobString).Order()],
 					Remove = [.. glob.Removes.Select(CleanGlobString).Order()]
 				}));
+				List<DirectoryReference> untrackedDirectories = GetUntrackedDirectories(project, hook.DotnetDirectory);
+				buildRecord.Globs.AddRange(GetWildcardImportGlobs(project, untrackedDirectories));
+
+				// What evaluation tested for, such as a Directory.Build.props in a parent directory or the file an
+				// Exists() condition names, since evaluation takes another path if one has appeared or gone
+				(buildRecord.FileProbes, buildRecord.PathProbes) = GetProbes(project, evaluationProbes[project], buildRecord.Dependencies, untrackedDirectories);
 
 				CsProjBuildRecordEntry entry = new(projectPath, buildRecordPath, buildRecord);
 				buildRecords.AddOrUpdate(entry.ProjectFile, entry, (key, oldValue) => entry);
@@ -922,6 +932,130 @@ namespace EpicGames.MsBuild
 		}
 
 		/// <summary>
+		/// Properties naming the directories, besides the dotnet install's, from <see cref="GetUntrackedDirectories"/>.
+		/// </summary>
+		private static readonly ImmutableArray<string> s_untrackedDirectoryProperties = ["BaseOutputPath", "OutputPath", "OutDir", "BaseIntermediateOutputPath", "IntermediateOutputPath", "MSBuildProjectExtensionsPath", "NuGetPackageRoot"];
+
+		/// <summary>
+		/// Gets the directories whose files a build record leaves out of what evaluation tested for.
+		/// </summary>
+		/// <remarks>
+		/// The .NET SDK's and the NuGet package cache's change only with versions the record already depends on, and
+		/// the project's output and intermediate directories with its own build.
+		/// </remarks>
+		/// <param name="project">The evaluated project</param>
+		/// <param name="dotnetDirectory">Directory of the dotnet install the project is evaluated with</param>
+		/// <returns>The directories</returns>
+		internal static List<DirectoryReference> GetUntrackedDirectories(Project project, DirectoryReference dotnetDirectory)
+		{
+			IEnumerable<string> paths = s_untrackedDirectoryProperties.Select(project.GetPropertyValue).Where(x => !String.IsNullOrEmpty(x));
+			return [dotnetDirectory, .. paths.Select(x => new DirectoryReference(Path.GetFullPath(x, project.DirectoryPath)))];
+		}
+
+		/// <summary>
+		/// Gets the files and directories an evaluation tested for, with whether each existed, as paths relative to the
+		/// project directory.
+		/// </summary>
+		/// <remarks>
+		/// A dependency that existed is left out: validation already requires it to exist, and MSBuild tests for one
+		/// only on some runs, as it answers Exists() in an import's condition from the files any evaluation in the
+		/// project collection has loaded. One that didn't exist is kept, since it can appear before validation, as a
+		/// file the build generates would.
+		/// </remarks>
+		/// <param name="project">The evaluated project</param>
+		/// <param name="probes">File system the project was evaluated through</param>
+		/// <param name="dependencies">Dependencies from the project's build record</param>
+		/// <param name="untrackedDirectories">
+		/// Directories whose files to leave out, from <see cref="GetUntrackedDirectories"/>
+		/// </param>
+		/// <returns>The paths tested for as files, and those tested for as files or directories</returns>
+		internal static (Dictionary<string, bool> Files, Dictionary<string, bool> Paths) GetProbes(
+			Project project,
+			ProbeRecordingFileSystem probes,
+			IReadOnlySet<string> dependencies,
+			List<DirectoryReference> untrackedDirectories)
+		{
+			return (ToRecordProbes(probes.Files), ToRecordProbes(probes.Paths));
+
+			Dictionary<string, bool> ToRecordProbes(IEnumerable<KeyValuePair<string, bool>> recordedProbes)
+			{
+				Dictionary<string, bool> recordProbes = [];
+				foreach ((string path, bool exists) in recordedProbes.Where(x => !String.IsNullOrWhiteSpace(x.Key)))
+				{
+					string fullPath = Path.GetFullPath(path, project.DirectoryPath);
+					string recordPath = ToRecordPath(Path.GetRelativePath(project.DirectoryPath, fullPath));
+					DirectoryReference location = new(fullPath);
+					bool isExistingDependency = exists && dependencies.Contains(recordPath);
+					bool isUntracked = untrackedDirectories.Any(x => location == x || location.IsUnderDirectory(x));
+					if (!isExistingDependency && !isUntracked)
+					{
+						recordProbes.TryAdd(recordPath, exists);
+					}
+				}
+				return recordProbes;
+			}
+		}
+
+		/// <summary>
+		/// Gets globs for the imports with a wildcard in their path, so that a file appearing that one would import
+		/// makes the record invalid.
+		/// </summary>
+		/// <remarks>
+		/// Only an import that found a file or has no condition is known to have been expanded. Only a path with no
+		/// property is known to mean what it meant to the import, since a property can be set again after it, and
+		/// Project.ExpandString evaluates MSBuildThisFileDirectory and the like for the project file rather than the
+		/// importing one.
+		/// </remarks>
+		/// <param name="project">The evaluated project</param>
+		/// <param name="untrackedDirectories">
+		/// Directories whose files to leave out, from <see cref="GetUntrackedDirectories"/>
+		/// </param>
+		/// <returns>The globs</returns>
+		internal static List<CsProjBuildRecord.Glob> GetWildcardImportGlobs(Project project, List<DirectoryReference> untrackedDirectories)
+		{
+			List<CsProjBuildRecord.Glob> globs = [];
+			IEnumerable<ProjectRootElement> files = [project.Xml, .. project.Imports.Select(x => x.ImportedProject).Distinct()];
+			foreach (ProjectImportElement import in files.SelectMany(x => x.Imports))
+			{
+				string path = import.Project;
+				if (path.IndexOfAny(['*', '?']) < 0 || path.IndexOfAny(['$', '@', '%']) >= 0 || !String.IsNullOrEmpty(import.Sdk))
+				{
+					continue;
+				}
+
+				List<ResolvedImport> imported = [.. project.Imports.Where(x => x.ImportingElement == import)];
+				if (imported.Count == 0 && (!String.IsNullOrEmpty(import.Condition) || import.AllParents.Any(x => !String.IsNullOrEmpty(x.Condition))))
+				{
+					continue;
+				}
+
+				// Validation takes a file the glob finds that isn't a dependency for a new one
+				if (imported.Any(x => IsNuGetFile(Path.GetRelativePath(project.DirectoryPath, x.ImportedProject.FullPath))))
+				{
+					continue;
+				}
+
+				// The deepest directory without a wildcard, which validation lists files from
+				string fullPath = Path.GetFullPath(path, import.ContainingProject.DirectoryPath);
+				int wildcard = fullPath.IndexOfAny(['*', '?']);
+				DirectoryReference location = new(fullPath[..(fullPath.LastIndexOf(Path.DirectorySeparatorChar, wildcard) + 1)]);
+				if (!untrackedDirectories.Any(x => location == x || location.IsUnderDirectory(x)))
+				{
+					// Written as the imported files are as dependencies, since CleanGlobString would collapse
+					// the leading separators of a UNC path
+					globs.Add(new CsProjBuildRecord.Glob()
+					{
+						ItemType = "Import",
+						Include = [ToRecordPath(Path.GetRelativePath(project.DirectoryPath, fullPath))],
+						Exclude = [],
+						Remove = []
+					});
+				}
+			}
+			return globs;
+		}
+
+		/// <summary>
 		/// A property reference in an MSBuild expression, $(Name), including one with a method called on it, $(Name.Method())
 		/// </summary>
 		[GeneratedRegex(@"\$\(\s*([A-Za-z_][A-Za-z0-9_\-]*)\s*[\).]")]
@@ -1173,8 +1307,10 @@ namespace EpicGames.MsBuild
 		/// <param name="globalProperties">Global properties, from <see cref="CreateGlobalProperties"/></param>
 		/// <param name="projectCollection">Collection to evaluate the project in</param>
 		/// <param name="logger">Destination logger</param>
-		/// <returns>The evaluated project, or null if it could not be loaded, which has been logged</returns>
-		internal static Project? LoadProject(
+		/// <returns>
+		/// The evaluated project and what evaluating it tested for, or null if loading failed, which has been logged
+		/// </returns>
+		internal static (Project Project, ProbeRecordingFileSystem Probes)? LoadProject(
 			string projectPath,
 			Dictionary<string, string> globalProperties,
 			ProjectCollection projectCollection,
@@ -1184,8 +1320,10 @@ namespace EpicGames.MsBuild
 			// so make sure to print our own diagnostic info if something goes wrong
 			try
 			{
-				// Disable evaluating elements with false conditions, as it's significantly expensive (up to 35 seconds of wall-time).
-				Project project = new(projectPath, globalProperties, toolsVersion: null, projectCollection, ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition);
+				// The outer evaluation of a multi-targeted project chooses the target framework, so what it tests for
+				// counts too
+				ProbeRecordingFileSystem probes = new();
+				Project project = EvaluateProject(projectPath, globalProperties, toolsVersion: null, projectCollection, probes);
 
 				HashSet<string> targetFrameworks = [.. (project.GetProperty("TargetFrameworks")?.EvaluatedValue ?? String.Empty)
 					.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)];
@@ -1208,15 +1346,43 @@ namespace EpicGames.MsBuild
 					{
 						innerProps["TargetFramework"] = targetFrameworks.Order().Last();
 					}
-					project = new Project(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition);
+					project = EvaluateProject(project.FullPath, innerProps, project.ToolsVersion, project.ProjectCollection, probes);
 				}
-				return project;
+				return (project, probes);
 			}
 			catch (Microsoft.Build.Exceptions.InvalidProjectFileException exception)
 			{
 				logger.LogWarning(exception, "Could not load project file {ProjectPath}: {Message}", projectPath, exception.BaseMessage);
 				return null;
 			}
+		}
+
+		/// <summary>
+		/// Evaluates a project through a file system that records what evaluation tests for
+		/// </summary>
+		/// <param name="projectPath">Full path to the project</param>
+		/// <param name="globalProperties">Global properties to evaluate the project with</param>
+		/// <param name="toolsVersion">Tools version to evaluate the project with, or null for the default</param>
+		/// <param name="projectCollection">Collection to evaluate the project in</param>
+		/// <param name="probes">File system to evaluate the project through</param>
+		/// <returns>The evaluated project</returns>
+		private static Project EvaluateProject(
+			string projectPath,
+			IDictionary<string, string> globalProperties,
+			string? toolsVersion,
+			ProjectCollection projectCollection,
+			ProbeRecordingFileSystem probes)
+		{
+			return Project.FromFile(projectPath, new ProjectOptions
+			{
+				GlobalProperties = globalProperties,
+				ToolsVersion = toolsVersion,
+				ProjectCollection = projectCollection,
+				// Disable evaluating elements with false conditions, as it's significantly expensive (up to 35 seconds of wall-time).
+				LoadSettings = ProjectLoadSettings.DoNotEvaluateElementsWithFalseCondition,
+				// Only a shared context takes a file system of its own; nothing else uses this one
+				EvaluationContext = EvaluationContext.Create(EvaluationContext.SharingPolicy.Shared, probes),
+			});
 		}
 
 		/// <summary>

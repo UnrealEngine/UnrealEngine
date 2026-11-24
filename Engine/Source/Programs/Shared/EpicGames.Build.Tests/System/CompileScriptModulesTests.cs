@@ -115,6 +115,52 @@ public sealed class CompileScriptModulesTests
 		Assert.IsTrue(CompileScriptModule.ValidateGlobbedFiles(project, globs, dependencies, out _));
 	}
 
+	[TestMethod]
+	public void ProbedFileThatAppearsMakesRecordInvalid()
+	{
+		FileReference app = AddRecord("App", CsProjBuildRecord.CurrentVersion);
+		_records[app].BuildRecord.FileProbes["../Directory.Build.props"] = false;
+
+		Validate([app]);
+		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[app].Status);
+
+		AddFile("Directory.Build.props");
+		_records[app].Status = CsProjBuildRecordStatus.Unknown;
+		Validate([app]);
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[app].Status);
+		StringAssert.Contains(_records[app].InvalidReason, "../Directory.Build.props", StringComparison.Ordinal);
+	}
+
+	[TestMethod]
+	public void ProbedPathThatGoesMakesRecordInvalid()
+	{
+		AddFile("App/Optional.props");
+		FileReference app = AddRecord("App", CsProjBuildRecord.CurrentVersion);
+		_records[app].BuildRecord.PathProbes["Optional.props"] = true;
+
+		Validate([app]);
+		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[app].Status);
+
+		FileReference.Delete(FileReference.Combine(_scratchDir, "App/Optional.props"));
+		_records[app].Status = CsProjBuildRecordStatus.Unknown;
+		Validate([app]);
+		Assert.AreEqual(CsProjBuildRecordStatus.Invalid, _records[app].Status);
+		StringAssert.Contains(_records[app].InvalidReason, "Optional.props", StringComparison.Ordinal);
+	}
+
+	[TestMethod]
+	public void DirectorySatisfiesPathProbeButNotFileProbe()
+	{
+		AddFile("App/Data/Table.bin");
+		FileReference app = AddRecord("App", CsProjBuildRecord.CurrentVersion);
+		_records[app].BuildRecord.FileProbes["Data"] = false;
+		_records[app].BuildRecord.PathProbes["Data"] = true;
+
+		Validate([app]);
+
+		Assert.AreEqual(CsProjBuildRecordStatus.Valid, _records[app].Status);
+	}
+
 	private readonly DirectoryReference _scratchDir = new(Path.Combine(Path.GetTempPath(), $"CompileScriptModulesTests-{Guid.NewGuid():N}"));
 	private readonly Dictionary<FileReference, CsProjBuildRecordEntry> _records = [];
 

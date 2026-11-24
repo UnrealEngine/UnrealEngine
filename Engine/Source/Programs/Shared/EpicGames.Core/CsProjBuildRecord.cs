@@ -50,7 +50,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Version number making it possible to quickly invalidate written records.
 		/// </summary>
-		public static readonly int CurrentVersion = 15;
+		public static readonly int CurrentVersion = 16;
 
 		/// <summary>
 		/// Build configuration for valid written records
@@ -156,7 +156,7 @@ namespace EpicGames.Core
 		public class Glob
 		{
 			/// <summary>
-			/// Type of item
+			/// Type of item, or Import for the path of an import with a wildcard
 			/// </summary>
 			public string? ItemType { get; set; }
 
@@ -182,6 +182,17 @@ namespace EpicGames.Core
 		/// List of globs
 		/// </summary>
 		public List<Glob> Globs { get; set; } = [];
+
+		/// <summary>
+		/// Files evaluation tested for, such as each Directory.Build.props in a search of the parent directories, with
+		/// whether each existed. A directory doesn't count as one.
+		/// </summary>
+		public Dictionary<string, bool> FileProbes { get; set; } = [];
+
+		/// <summary>
+		/// Files or directories evaluation tested for, such as with Exists() in a condition, with whether each existed.
+		/// </summary>
+		public Dictionary<string, bool> PathProbes { get; set; } = [];
 
 		/// <summary>
 		/// Get an environment variable's value case-insensitively to match MSBuild.
