@@ -151,6 +151,7 @@ namespace Chaos::SpatialPartition
 		const FEntry* GetEntryFromHandleValue(uint32 Index) const;
 		bool IsRebuilding() const;
 		FEntry* FindAndValidateEntry(const FEntryHandle& EntryHandle);
+		bool ValidateCategory(const ESpatialCategory Category) const;
 
 		void InsertInternal(const FEntryHandle& EntryHandle, const FAABB3& Aabb, const EInternalCategory Category, FSpatialHandle& OutHandle);
 		void UpdateInternal(const FEntryHandle& EntryHandle, const FAABB3& Aabb, const EInternalCategory Category, FSpatialHandle& InOutHandle);

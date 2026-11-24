@@ -8,6 +8,7 @@ namespace Chaos::SpatialPartition
 
 	FDefaultSpatialPartitionCollection::FDefaultSpatialPartitionCollection(const FConfig& Config)
 		: StaticTree(Config.StaticConfig)
+		, StaticDirty(Config.DynamicConfig)
 		, DynamicTree(Config.DynamicConfig)
 	{
 	}
@@ -17,12 +18,18 @@ namespace Chaos::SpatialPartition
 		// Changes are not valid during a rebuild
 		check(!IsRebuilding());
 
+		const ESpatialCategory Category = Classification.GetCategory();
+		if (!ValidateCategory(Category))
+		{
+			return;
+		}
+
 		const FEntryHandle Handle = Entries.Create();
 		const uint32 HandleValue = Handle.AsUint();
 
 		const bool bIsGlobal = IsGlobal(Aabb);
 		FEntry* Entry = Entries.Get(Handle);
-		Entry->Category = Classification.GetCategory();
+		Entry->Category = Category;
 		Entry->UserData = UserData;
 		Entry->Aabb = Aabb;
 		Entry->InternalCategory = ToInternalCategory(Entry->Category, true, bIsGlobal);
@@ -37,6 +44,12 @@ namespace Chaos::SpatialPartition
 		// Changes are not valid during a rebuild
 		check(!IsRebuilding());
 
+		const ESpatialCategory Category = Classification.GetCategory();
+		if (!ValidateCategory(Category))
+		{
+			return;
+		}
+
 		const uint32 HandleValue = (uint32)InOutHandle.GetValue();
 		FEntryHandle Handle;
 		Handle.FromUint(HandleValue);
@@ -50,7 +63,7 @@ namespace Chaos::SpatialPartition
 
 		const bool bIsGlobal = IsGlobal(Aabb);
 		const EInternalCategory OldCategory = Entry->InternalCategory;
-		Entry->Category = Classification.GetCategory();
+		Entry->Category = Category;
 		Entry->UserData = UserData;
 		Entry->Aabb = Aabb;
 		Entry->InternalCategory = ToInternalCategory(Entry->Category, true, bIsGlobal);
@@ -156,7 +169,7 @@ namespace Chaos::SpatialPartition
 			StaticTree.CommitRebuild(*StaticRebuildContext.Get());
 			StaticRebuildContext = nullptr;
 			// We keep the dirty static set valid until we finish the rebuild, this way queries keep working.
-			StaticDirty = FDynamicAabbTree();
+			StaticDirty.Reset();
 		}
 		return RebuildStatus;
 	}
@@ -311,5 +324,11 @@ namespace Chaos::SpatialPartition
 		FEntry* Entry = Entries.Get(EntryHandle);
 		ensureMsgf(Entry != nullptr, TEXT("FDefaultSpatialPartitionCollection: bad handle. Handle(%u), Index(%u)"), EntryHandle.AsUint(), EntryHandle.GetIndex());
 		return Entry;
+	}
+
+	bool FDefaultSpatialPartitionCollection::ValidateCategory(const ESpatialCategory Category) const
+	{
+		const bool bIsValid = Category == ESpatialCategory::Static || Category == ESpatialCategory::Kinematic || Category == ESpatialCategory::Dynamic;
+		return ensureMsgf(bIsValid, TEXT("FDefaultSpatialPartitionCollection: invalid category. Category(%d)"), EnumToUnderlyingType(Category));
 	}
 } // namespace Chaos::SpatialPartition
