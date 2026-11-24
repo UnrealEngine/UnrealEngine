@@ -13,6 +13,8 @@ class FProperty;
 
 namespace UE::Editor::DataStorage
 {
+	class FTedsRowRefreshPropertiesNode;
+
 	// Whether a row's property content may be shown (ECellAccess::Read) or edited (ECellAccess::Write). Property is
 	// the leaf property being read/written and ParentProperties is the chain from the source object.
 	DECLARE_DELEGATE_RetVal_FourParams(bool, FTedsIsRowPropertyAccessible, RowHandle /*OwnerRow*/,
@@ -84,6 +86,9 @@ namespace UE::Editor::DataStorage
 		
 		TArray<FName> RegisteredAccessorColumnIds;
 		TMap<FName, FPinnedColumnInfo> PropertyColumnsByColumnId;
+
+		// Wraps the caller's query stack so a property edit can re-trigger sorting
+		TSharedPtr<FTedsRowRefreshPropertiesNode> RefreshNode;
 	};
 }
 

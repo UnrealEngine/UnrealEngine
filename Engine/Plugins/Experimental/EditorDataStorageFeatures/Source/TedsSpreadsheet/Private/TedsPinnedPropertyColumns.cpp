@@ -241,6 +241,9 @@ TArray<TSharedRef<UE::Editor::DataStorage::FTedsTableViewerColumn>> FTedsPinnedP
 			return (Self && Self->IsStructFieldWritableDelegate) ? Self->IsStructFieldWritableDelegate(Object, Field, ParentChain) : true;
 		};
 
+	UE::Editor::DataStorage::FMetaData MetaData;
+	MetaData.AddOrSetMutableData("bPersistManualSort", true);
+
 	for (const FTedsPropertyColumnInfo& Column : Columns)
 	{
 		IUiProvider::FWidgetConstructorPtr CellConstructor = MakeShared<FTedsObjectPropertyCellWidgetConstructor>(
@@ -250,7 +253,7 @@ TArray<TSharedRef<UE::Editor::DataStorage::FTedsTableViewerColumn>> FTedsPinnedP
 			Column.DisplayName, Column.ToolTipText);
 		
 		Result.Add(MakeShared<FTedsTableViewerColumn>(Column.GetColumnId(), CellConstructor,
-			TArray<TWeakObjectPtr<const UScriptStruct>>{}, HeaderConstructor));
+			TArray<TWeakObjectPtr<const UScriptStruct>>{}, HeaderConstructor, MetaData));
 	}
 	
 	return Result;

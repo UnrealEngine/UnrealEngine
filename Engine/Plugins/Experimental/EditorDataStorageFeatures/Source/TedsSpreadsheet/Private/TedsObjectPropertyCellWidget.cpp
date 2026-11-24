@@ -5,6 +5,7 @@
 #include "Columns/SlateDelegateColumns.h"
 #include "Columns/TedsPropertyNodeColumns.h"
 #include "Columns/TedsSpreadsheetColumns.h"
+#include "Containers/Ticker.h"
 #include "DataStorage/Features.h"
 #include "Misc/StringBuilder.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
@@ -121,6 +122,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 			SLATE_ARGUMENT(TArray<FName>, PropertyPath)
 			SLATE_ARGUMENT(FTedsGetPropertySources, GetPropertySources)
 			SLATE_ARGUMENT(FTedsIsStructFieldWritable, IsFieldWritable)
+			SLATE_ARGUMENT(FSimpleDelegate, OnValueCommitted)
 			
 		SLATE_END_ARGS()
 		
@@ -133,6 +135,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 			PropertyPath = InArgs._PropertyPath;
 			GetPropertySources = InArgs._GetPropertySources;
 			IsFieldWritable = InArgs._IsFieldWritable;
+			OnValueCommitted = InArgs._OnValueCommitted;
 			
 			FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
 			
@@ -186,9 +189,13 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 		
 		void HandleTextCommitted(const FText& NewText, ETextCommit::Type CommitType)
 		{
-			if (CommitType != ETextCommit::OnCleared)
+			if (CommitType != ETextCommit::OnCleared &&
+				FTedsObjectPropertyValue::SetText(ResolveSourceObject(), PropertyPath, NewText.ToString(), IsFieldWritable) &&
+				OnValueCommitted.IsBound())
 			{
-				FTedsObjectPropertyValue::SetText(ResolveSourceObject(), PropertyPath, NewText.ToString(), IsFieldWritable);
+				// Deferred, as the refresh rebuilds this cell while it's still handling its own commit
+				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+					[Callback = OnValueCommitted](float) { Callback.ExecuteIfBound(); return false; }), 0.0f);
 			}
 		}
 		
@@ -199,6 +206,7 @@ namespace UE::Editor::DataStorage::ObjectPropertyCell::Private
 		TArray<FName> PropertyPath;
 		FTedsGetPropertySources GetPropertySources;
 		FTedsIsStructFieldWritable IsFieldWritable;
+		FSimpleDelegate OnValueCommitted;
 	};
 }
 
@@ -333,8 +341,9 @@ TSharedPtr<SWidget> FTedsObjectPropertyCellWidgetConstructor::CreateWidget(
 		.SourceToken(SourceToken)
 		.PropertyPath(PropertyPath)
 		.GetPropertySources(GetPropertySources)
-		.IsFieldWritable(IsFieldWritable);
-	
+		.IsFieldWritable(IsFieldWritable)
+		.OnValueCommitted(OnRequestRefresh);
+
 	return ValueWidget;
 }
 

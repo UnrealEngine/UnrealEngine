@@ -5,6 +5,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "QueryStack/TedsRowRefreshPropertiesNode.h"
 #include "TedsObjectPropertyValue.h"
 #include "TedsSpreadsheetCellWidget.h"
 #include "TedsTableViewerColumn.h"
@@ -26,7 +27,16 @@ namespace UE::Editor::DataStorage
 		PropertyColumns = InPropertyColumns;
 		PropertyColumns->SetRequestRefreshDelegate(FSimpleDelegate::CreateSP(this, &STedsPropertySpreadsheetViewer::RefreshPinnedColumnWidgets));
 		PropertyColumns->SetPropertyCellPurpose(MoveTemp(InPropertyCellPurpose));
-		STedsSpreadsheetViewer::Construct(InArgs);
+
+		FArguments Args = InArgs;
+		Args._GenericMetaData = InArgs._GenericMetaData ? MakeShared<FMetaData>(*InArgs._GenericMetaData) : MakeShared<FMetaData>();
+		Args._GenericMetaData->AddOrSetMutableData("bPersistManualSort", true);
+		if (Args._QueryStack)
+		{
+			RefreshNode = MakeShared<FTedsRowRefreshPropertiesNode>(Args._QueryStack);
+			Args._QueryStack = RefreshNode;
+		}
+		STedsSpreadsheetViewer::Construct(Args);
 
 		PropertyColumnsChangedHandle = PropertyColumns->OnPinnedColumnsChanged().AddSP(
 			this, &STedsPropertySpreadsheetViewer::HandlePinnedColumnsChanged);
@@ -43,32 +53,44 @@ namespace UE::Editor::DataStorage
 	
 	void STedsPropertySpreadsheetViewer::HandlePinnedColumnsChanged()
 	{
-		ApplyColumns();
+		RebuildPropertyColumns();
 		HandleModelChanged();
 	}
-	
+
 	void STedsPropertySpreadsheetViewer::ApplyColumns()
 	{
 		STedsSpreadsheetViewer::ApplyColumns();
+		PropertyColumnsByColumnId.Reset();
 		RebuildPropertyColumns();
 	}
 
 	void STedsPropertySpreadsheetViewer::RebuildPropertyColumns()
 	{
-		PropertyColumnsByColumnId.Reset();
+		TMap<FName, FPinnedColumnInfo> NewColumnsById;
 		for (const FTedsPropertyColumnInfo& Column : PropertyColumns->GetColumns())
 		{
-			PropertyColumnsByColumnId.Add(Column.GetColumnId(), FPinnedColumnInfo{ .SourceToken = Column.SourceToken, .PropertyPath = Column.PropertyPath });
+			NewColumnsById.Add(Column.GetColumnId(), FPinnedColumnInfo{ .SourceToken = Column.SourceToken, .PropertyPath = Column.PropertyPath });
 		}
 
-		// Append property columns to the viewer
+		// Only the unpinned and newly pinned columns change, leaving the others alone
 		if (Model)
 		{
+			for (const TPair<FName, FPinnedColumnInfo>& Pair : PropertyColumnsByColumnId)
+			{
+				if (!NewColumnsById.Contains(Pair.Key))
+				{
+					Model->RemoveCustomRowWidget(Pair.Key);
+				}
+			}
 			for (const TSharedRef<FTedsTableViewerColumn>& Column : PropertyColumns->CreateTableViewerColumns())
 			{
-				Model->AddCustomRowWidget(Column, /*bPrepend*/ false);
+				if (!PropertyColumnsByColumnId.Contains(Column->GetColumnName()))
+				{
+					Model->AddCustomRowWidget(Column, /*bPrepend*/ false);
+				}
 			}
 		}
+		PropertyColumnsByColumnId = MoveTemp(NewColumnsById);
 
 		RefreshColumnWidgets();
 		if (Model && GetListView())
@@ -98,10 +120,15 @@ namespace UE::Editor::DataStorage
 					{
 						return FTedsObjectPropertyValue::GetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath);
 					},
-				.SetText = [GetPropertySources, SourceToken, PropertyPath, IsFieldWritable = PropertyColumns->GetIsStructFieldWritableDelegate()](
-					ICoreProvider& DataStorage, RowHandle Row, const FString& NewValue)
+				.SetText = [GetPropertySources, SourceToken, PropertyPath, IsFieldWritable = PropertyColumns->GetIsStructFieldWritableDelegate(),
+					WeakRefreshNode = TWeakPtr<FTedsRowRefreshPropertiesNode>(RefreshNode)](ICoreProvider& DataStorage, RowHandle Row, const FString& NewValue)
 					{
-						return FTedsObjectPropertyValue::SetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath, NewValue, IsFieldWritable);
+						const bool bSet = FTedsObjectPropertyValue::SetTextForRow(GetPropertySources, DataStorage, Row, SourceToken, PropertyPath, NewValue, IsFieldWritable);
+						if (const TSharedPtr<FTedsRowRefreshPropertiesNode> Node = WeakRefreshNode.Pin(); bSet && Node)
+						{
+							Node->MarkDirty();
+						}
+						return bSet;
 					}
 				});
 			RegisteredAccessorColumnIds.Add(ColumnId);
@@ -186,13 +213,13 @@ namespace UE::Editor::DataStorage
 
 	void STedsPropertySpreadsheetViewer::RefreshPinnedColumnWidgets()
 	{
-		if (Model)
+		if (RefreshNode)
 		{
-			RefreshColumnWidgets();
-			if (GetListView())
-			{
-				GetListView()->RebuildList();
-			}
+			RefreshNode->MarkDirty();
+		}
+		if (Model && GetListView())
+		{
+			GetListView()->RebuildList();
 		}
 	}
 
