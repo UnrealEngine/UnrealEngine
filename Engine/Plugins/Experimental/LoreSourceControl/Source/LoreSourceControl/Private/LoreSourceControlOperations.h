@@ -8,6 +8,7 @@
 #include "LoreSourceControlState.h"
 #include "EngineAnalytics.h"
 #include "Memory/SharedBuffer.h"
+#include "SourceControlOperations.h"
 
 #define URCV2_ANALYTICS 1
 
@@ -109,6 +110,30 @@ struct FRepositoryOutputContextGetChangelistDetails : public FRepositoryOutputCo
 	TArray<TMap<FString, FString>> ChangelistDetails;
 };
 
+struct FRepositoryOutputContextGetChangedFiles : public FRepositoryOutputContextDefault
+{
+	/** Changed files set on the operation */
+	TArray<FGetChangedFiles::FChangedFile> ChangedFiles;
+};
+
+struct FRepositoryOutputContextGetWorkspaceRevision : public FRepositoryOutputContextDefault
+{
+	/** Workspace revision set on the operation */
+	FString Revision;
+};
+
+struct FRepositoryOutputContextCompareRevisions : public FRepositoryOutputContextDefault
+{
+	/** Order set on the operation */
+	FCompareRevisions::EOrder Order = FCompareRevisions::EOrder::Same;
+};
+
+struct FRepositoryOutputContextWhere : public FRepositoryOutputContextDefault
+{
+	/** Local and remote paths set on the operation */
+	TArray<FWhere::FileInfo> Files;
+};
+
 struct FRepositoryOutputContextGetSnapshotFileList : public FRepositoryOutputContextDefault
 {
 	/** Assets list set on the operation */
@@ -142,7 +167,7 @@ struct FRepositoryOutputContextDownloadFile : public FRepositoryOutputContextDef
 struct FRepositoryOutputContextGetFile : public FRepositoryOutputContextDefault
 {
 	/** Path the requested revision was written to */
-	FString OutPackageFilename;
+	FString PackageFilename;
 };
 
 /** Measure operations. */
@@ -355,6 +380,66 @@ class FLoreGetChangelistDetailsWorker : public FLoreTimedWorker<FRepositoryOutpu
 public:
 	FLoreGetChangelistDetailsWorker() { bCanExecuteInParallel = true; };
 	virtual ~FLoreGetChangelistDetailsWorker() = default;
+	/** ILoreSourceControlWorker interface */
+	virtual FName GetName() const override;
+	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	/** FLoreTimedWorker interface */
+	virtual void MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts) override;
+};
+
+/** List the files that changed between two revisions. */
+class FLoreGetChangedFilesWorker : public FLoreTimedWorker<FRepositoryOutputContextGetChangedFiles>
+{
+public:
+	FLoreGetChangedFilesWorker() { bCanExecuteInParallel = true; };
+	virtual ~FLoreGetChangedFilesWorker() = default;
+	/** ILoreSourceControlWorker interface */
+	virtual FName GetName() const override;
+	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	/** FLoreTimedWorker interface */
+	virtual void MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts) override;
+};
+
+/** Get the revision the workspace is synced to. */
+class FLoreGetWorkspaceRevisionWorker : public FLoreTimedWorker<FRepositoryOutputContextGetWorkspaceRevision>
+{
+public:
+	FLoreGetWorkspaceRevisionWorker() { bCanExecuteInParallel = true; };
+	virtual ~FLoreGetWorkspaceRevisionWorker() = default;
+	/** ILoreSourceControlWorker interface */
+	virtual FName GetName() const override;
+	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	/** FLoreTimedWorker interface */
+	virtual void MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts) override;
+};
+
+/** Compare two revisions to know which one is older. */
+class FLoreCompareRevisionsWorker : public FLoreTimedWorker<FRepositoryOutputContextCompareRevisions>
+{
+public:
+	FLoreCompareRevisionsWorker() { bCanExecuteInParallel = true; };
+	virtual ~FLoreCompareRevisionsWorker() = default;
+	/** ILoreSourceControlWorker interface */
+	virtual FName GetName() const override;
+	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool ExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	virtual bool PostExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
+	/** FLoreTimedWorker interface */
+	virtual void MergeToOperation(class FLoreSourceControlCommand& InCommand, FRepositoryContextMap& InContexts) override;
+};
+
+/** Map local files to their remote paths, which for Lore are the local paths. */
+class FLoreWhereWorker : public FLoreTimedWorker<FRepositoryOutputContextWhere>
+{
+public:
+	FLoreWhereWorker() { bCanExecuteInParallel = true; };
+	virtual ~FLoreWhereWorker() = default;
 	/** ILoreSourceControlWorker interface */
 	virtual FName GetName() const override;
 	virtual void PreExecuteRepository(const FRepositoryInputContext& InContext, FRepositoryOutputContext& OutContext) override;
