@@ -3,6 +3,7 @@
 
 #include "AssetCompilingManager.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeEngineLogPrivate.h"
 #include "InterchangeFactoryBase.h"
@@ -10,13 +11,15 @@
 #include "InterchangeImportCommon.h"
 #include "InterchangeManager.h"
 #include "InterchangeResult.h"
+#include "InterchangeSceneImportAsset.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeTranslatorBase.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "Misc/App.h"
-#include "Misc/MessageDialog.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "PackageUtils/PackageUtils.h"
+#include "SInterchangeAssetCollisionDialog.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
@@ -46,6 +49,109 @@ namespace UE::Interchange::Private
 
 		OutPackageName = FPaths::Combine(*PackagePath, *OutAssetName);
 		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(OutPackageName, ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage);
+	}
+
+	void GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName)
+	{
+		// InternalGetPackageName puts the asset name at the end of the package name. This path keeps its last '/', so its length
+		// limit for the asset name is never more than the limit that InternalGetPackageName uses
+		const FString PackagePath = PackageName.LeftChop(AssetName.Len());
+		const int32 MaxCharCount = GetAssetNameMaxCharCount(PackagePath);
+
+		// The limit only prevents an infinite loop: a folder never has that many assets with the same name
+		constexpr int32 MaxSuffixNumber = 1000000;
+		for (int32 SuffixNumber = 1; SuffixNumber <= MaxSuffixNumber; ++SuffixNumber)
+		{
+			const FString Suffix = FString::Printf(TEXT("_%d"), SuffixNumber);
+			OutAssetName = GetAssetNameWBudget(AssetName, FMath::Max(MaxCharCount - Suffix.Len(), 0)) + Suffix;
+			OutPackageName = PackagePath + OutAssetName;
+			if (IsPackageNameAvailable(OutPackageName))
+			{
+				return;
+			}
+		}
+
+		ensureMsgf(false, TEXT("Could not find a unique name for the package '%s'."), *PackageName);
+	}
+
+	/**
+	 * Gets the package name and the asset name for the new asset if the user selects Append: the names of GetUniquePackageName,
+	 * with a package name that no package and no other asset of this import uses.
+	 */
+	void GetAppendedPackageName(const UE::Interchange::FImportAsyncHelper& AsyncHelper, const FString& PackageName, const FString& AssetName, FString& OutPackageName, FString& OutAssetName)
+	{
+		GetUniquePackageName(PackageName, AssetName, [&AsyncHelper](const FString& CandidatePackageName)
+			{
+				return !AsyncHelper.ReservedPackageNames.Contains(CandidatePackageName)
+					&& !FindPackage(nullptr, *CandidatePackageName)
+					&& !FPackageName::DoesPackageExist(CandidatePackageName);
+			}, OutPackageName, OutAssetName);
+	}
+
+	/**
+	 * Returns what the import does with ExistingAsset, which is in the package where the import must make the asset of FactoryNode.
+	 * If the import uses Ask, this can show the asset collision dialog.
+	 * @param PackageName The package name from InternalGetPackageName.
+	 * @param AssetName The asset name from InternalGetPackageName.
+	 */
+	EInterchangeAssetCollisionHandling GetAssetCollisionHandling(const UE::Interchange::FImportAsyncHelper& AsyncHelper, const int32 SourceIndex, const UInterchangeFactoryBaseNode& FactoryNode, const UObject& ExistingAsset, const FString& PackageName, const FString& AssetName)
+	{
+		// In a scene reimport, another factory node of this import can update the asset. Do not replace or skip that asset
+		if (const UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(AsyncHelper.TaskData.ReimportObject))
+		{
+			if (const UInterchangeFactoryBaseNode* PreviousFactoryNode = SceneImportAsset->GetFactoryNodeFromPath(FSoftObjectPath(&ExistingAsset)))
+			{
+				const FString& PreviousFactoryNodeUid = PreviousFactoryNode->GetUniqueID();
+				const UInterchangeBaseNodeContainer* NodeContainer = AsyncHelper.BaseNodeContainers.IsValidIndex(SourceIndex) ? AsyncHelper.BaseNodeContainers[SourceIndex].Get() : nullptr;
+				if (PreviousFactoryNodeUid != FactoryNode.GetUniqueID() && NodeContainer && NodeContainer->GetFactoryNode(PreviousFactoryNodeUid))
+				{
+					return EInterchangeAssetCollisionHandling::Append;
+				}
+			}
+		}
+
+		if (AsyncHelper.TaskData.AssetCollisionHandling != EInterchangeAssetCollisionHandling::Ask)
+		{
+			return AsyncHelper.TaskData.AssetCollisionHandling;
+		}
+
+		// An automated import does not use the choice that the user made for another import
+		if (!AsyncHelper.TaskData.bIsAutomated)
+		{
+			if (const TOptional<EInterchangeAssetCollisionHandling> ApplyToAllAnswer = UInterchangeManager::GetAssetCollisionApplyToAllAnswer())
+			{
+				return ApplyToAllAnswer.GetValue();
+			}
+		}
+
+		// An import that cannot show the dialog skips the asset. Slate also closes the modal windows of unattended scripts
+		const bool bCanShowDialog = !AsyncHelper.TaskData.bIsAutomated
+			&& !GIsAutomationTesting
+			&& !GIsRunningUnattendedScript
+			&& !FApp::IsUnattended()
+			&& !FApp::IsGame()
+			&& FSlateApplication::IsInitialized();
+		if (!bCanShowDialog)
+		{
+			return EInterchangeAssetCollisionHandling::Skip;
+		}
+
+		SInterchangeAssetCollisionDialog::FAssetCollision Collision;
+		Collision.ExistingAsset = &ExistingAsset;
+		Collision.NewAssetPackageName = PackageName;
+		Collision.NewAssetClass = FactoryNode.GetObjectClass();
+		Collision.NewAssetSourceFilename = AsyncHelper.SourceDatas.IsValidIndex(SourceIndex) ? AsyncHelper.SourceDatas[SourceIndex]->GetFilename() : FString();
+		FString AppendedPackageName;
+		GetAppendedPackageName(AsyncHelper, PackageName, AssetName, AppendedPackageName, Collision.AppendedAssetName);
+
+		bool bApplyToAll = false;
+		const EInterchangeAssetCollisionHandling Answer = SInterchangeAssetCollisionDialog::ShowModal(Collision, bApplyToAll);
+		if (bApplyToAll)
+		{
+			UInterchangeManager::SetAssetCollisionApplyToAllAnswer(Answer);
+		}
+
+		return Answer;
 	}
 
 	bool ShouldReimportFactoryNode(UInterchangeFactoryBaseNode* FactoryNode, const UInterchangeBaseNodeContainer* NodeContainer, UObject* ReimportObject)
@@ -433,6 +539,8 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 		}
 
 		Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
+		const FString RequestedAssetName = AssetName;
+
 		// We can not create assets that share the name of a map file in the same location
 		//Except if we reference a map
 		if (!bRefObjectIsMap && FPackageUtils::IsMapPackageAsset(PackageName))
@@ -479,47 +587,71 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 			FollowRedirectorCode();
 		}
 		ExistingAsset = StaticFindObject(nullptr, Pkg, *AssetName);
-		if (!bSkipObjectNoReplace && ExistingAsset && !AsyncHelper->TaskData.bReplaceExisting)
+		if (!bSkipObjectNoReplace && ExistingAsset)
 		{
-			const FString AssetFullName = ExistingAsset->GetFullName();
-			//If the bReplaceExistingAllDialogAnswer was set do not show again the message dialog, simply reuse the previous answer.
-			//An automated import already decided through bReplaceExisting, so it neither asks nor reuses another import's answer.
-			if (!AsyncHelper->TaskData.bIsAutomated && InterchangeManager.GetReplaceExistingAlldialogAnswer().IsSet())
-			{
-				bSkipObjectNoReplace = !InterchangeManager.GetReplaceExistingAlldialogAnswer().GetValue();
-			}
-			else
-			{
-				bSkipObjectNoReplace = true;
-				FText OverrideDialogMessage = FText::Format(NSLOCTEXT("InterchangeTaskimportObject", "OverrideAssetMessage", "Are you sure you want to override asset '{0}'?")
-					, FText::FromString(AssetFullName));
-				if (!AsyncHelper->TaskData.bIsAutomated && !GIsAutomationTesting && !FApp::IsUnattended() && !FApp::IsGame())
-				{
-					EAppReturnType::Type DialogResult = FMessageDialog::Open(EAppMsgType::YesNoYesAllNoAll, OverrideDialogMessage);
-					switch (DialogResult)
-					{
-						case EAppReturnType::YesAll:
-							InterchangeManager.SetReplaceExistingAlldialogAnswer(true);
-						case EAppReturnType::Yes:
-							bSkipObjectNoReplace = false;
-							break;
-						case EAppReturnType::NoAll:
-							InterchangeManager.SetReplaceExistingAlldialogAnswer(false);
-						case EAppReturnType::No:
-							bSkipObjectNoReplace = true;
-					}
-				}
-			}
+			const EInterchangeAssetCollisionHandling Handling = Private::GetAssetCollisionHandling(
+				*AsyncHelper, 
+				SourceIndex, 
+				*FactoryNode, 
+				*ExistingAsset, 
+				PackageName, 
+				RequestedAssetName
+			);
 
-			if (bSkipObjectNoReplace)
+			switch (Handling)
 			{
-				//Do not replace existing asset, the option tell us to not override it. Skip this asset with a display message
-				UInterchangeResultWarning_Generic* Message = Factory->AddMessage<UInterchangeResultWarning_Generic>();
-				Message->SourceAssetName = AsyncHelper->SourceDatas[SourceIndex]->GetFilename();
-				Message->DestinationAssetName = AssetFullName;
-				Message->AssetType = FactoryNode->GetObjectClass();
-				Message->Text = FText::Format(NSLOCTEXT("FTaskImportObject_GameThread", "CouldntReplaceExistingAsset", "The option bReplaceExisting is false, we are not overriding the asset named '{0}'.")
-					, FText::FromString(AssetFullName));
+				case EInterchangeAssetCollisionHandling::Append:
+				{
+					FString AppendedPackageName;
+					FString AppendedAssetName;
+					Private::GetAppendedPackageName(*AsyncHelper, PackageName, RequestedAssetName, AppendedPackageName, AppendedAssetName);
+
+					UInterchangeResultDisplay_Generic* Message = Factory->AddMessage<UInterchangeResultDisplay_Generic>();
+					Message->SourceAssetName = AsyncHelper->SourceDatas[SourceIndex]->GetFilename();
+					Message->DestinationAssetName = AppendedPackageName;
+					Message->AssetType = FactoryNode->GetObjectClass();
+					Message->Text = FText::Format(NSLOCTEXT("FTaskImportObject_GameThread", "AppendedExistingAsset", "An asset already exists at '{0}', so the import created the new asset at '{1}'.")
+						, FText::FromString(PackageName)
+						, FText::FromString(AppendedPackageName));
+
+					Pkg = CreatePackage(*AppendedPackageName);
+					Pkg->SetPackageFlags(PKG_NewlyCreated);
+					PackageName = AppendedPackageName;
+					AssetName = AppendedAssetName;
+					AsyncHelper->ReservedPackageNames.Add(AppendedPackageName);
+					ExistingAsset = nullptr;
+
+					// As for a reimport, the next tasks of this asset get its package name from the factory node
+					FactoryNode->SetDisplayLabel(AssetName);
+					FactoryNode->SetAssetName(AssetName);
+					break;
+				}
+				case EInterchangeAssetCollisionHandling::Skip:
+				{
+					const bool bIsExistingAssetCompatible = ExistingAsset->GetClass() && ExistingAsset->GetClass()->IsChildOf(FactoryNode->GetObjectClass());
+					const FString AssetFullName = ExistingAsset->GetFullName();
+					UInterchangeResultWarning_Generic* Message = Factory->AddMessage<UInterchangeResultWarning_Generic>();
+					Message->SourceAssetName = AsyncHelper->SourceDatas[SourceIndex]->GetFilename();
+					Message->DestinationAssetName = AssetFullName;
+					Message->AssetType = FactoryNode->GetObjectClass();
+					Message->Text = bIsExistingAssetCompatible
+						? FText::Format(NSLOCTEXT("FTaskImportObject_GameThread", "SkippedExistingAsset", "Did not import the asset named '{0}', because it already exists. The import uses the existing asset in its place."), FText::FromString(AssetFullName))
+						: FText::Format(NSLOCTEXT("FTaskImportObject_GameThread", "SkippedExistingAssetOfOtherClass", "Did not import the asset named '{0}', because it already exists."), FText::FromString(AssetFullName));
+
+					// Do not use an asset of another class in place of the asset of this factory node
+					if (!bIsExistingAssetCompatible)
+					{
+						return;
+					}
+
+					bSkipObjectNoReplace = true;
+					break;
+				}
+				default:
+				{
+					// For Replace we'll use the code below instead
+					break;
+				}
 			}
 		}
 	}

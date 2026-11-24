@@ -372,7 +372,7 @@ namespace UE::ToolsetRegistry
 			UInterchangeManager::GetInterchangeManager().CreateSourceData(SourceFile);
 		FImportAssetParameters Params;
 		Params.bIsAutomated = true;
-		Params.bReplaceExisting = bReplaceExisting;
+		Params.AssetCollisionHandling = bReplaceExisting ? EInterchangeAssetCollisionHandling::Replace : EInterchangeAssetCollisionHandling::Skip;
 		Params.DestinationName = AssetName;
 		if (const UInterchangePipelineStackOverride* PipelineOverride =
 				Cast<UInterchangePipelineStackOverride>(Options))

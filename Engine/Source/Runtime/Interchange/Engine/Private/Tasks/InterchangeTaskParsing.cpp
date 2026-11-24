@@ -99,44 +99,34 @@ namespace UE::InterchangeTaskParsing::Private
 		}
 		else
 		{
-			FString PackageSubPath;
-			FactoryNode->GetCustomSubPath(PackageSubPath);
-
-			FString AssetFullPath = FPaths::Combine(InAsyncHelper->ContentBasePath, PackageSubPath, FactoryNode->GetAssetName());
+			// Use the package name of the import task, after the sanitization and the length clamp, so that we also find the
+			// collisions that these cause
+			FString AssetFullPath;
+			FString AssetName;
+			UE::Interchange::Private::InternalGetPackageName(*InAsyncHelper, SourceIndex, InAsyncHelper->ContentBasePath, FactoryNode, AssetFullPath, AssetName);
 
 			// Make sure there is no duplicate name full path as we'll need to create a new asset
 			bool bCheckForNameClash = FactoryNode->IsEnabled();
-			if (bCheckForNameClash)
+			if (bCheckForNameClash && OutCreatedTasksAssetNames.Contains(AssetFullPath))
 			{
-				uint32 NameIndex = 0;
-				FString NewName = AssetFullPath;
-				while (OutCreatedTasksAssetNames.Contains(NewName))
-				{
-					NewName = AssetFullPath + FString::FromInt(++NameIndex);
-				}
-
-				// If we renamed anything
-				if (NameIndex != 0)
-				{
-					FTaskParsingRenameInfo& RenameInfo = OutRenameAssets.FindOrAdd(AssetFullPath);
-					RenameInfo.FactoryNode = FactoryNode;
-					RenameInfo.OriginalName = AssetFullPath;
-					RenameInfo.NewName = NewName;
-					RenameInfo.SourceIndex = SourceIndex;
-
-					const FString NameIndexString = FString::FromInt(NameIndex);
-					FactoryNode->SetDisplayLabel(FactoryNode->GetDisplayLabel() + NameIndexString);
-					if (FactoryNode->HasAttribute(UE::Interchange::FBaseNodeStaticData::AssetNameKey()))
+				FString NewName;
+				FString NewAssetName;
+				UE::Interchange::Private::GetUniquePackageName(AssetFullPath, AssetName, [&OutCreatedTasksAssetNames](const FString& PackageName)
 					{
-						//TextureFactorNodes automatically set up the AssetNames which then are used for asset creation.
-						//Note we must suffix the asset name itself and not the display label here, as nodes are free
-						//to have the two differ (e.g. UDIM texture factory nodes are named after the pretty asset name
-						//parsed out of the filename), and it's the asset name that we uniquified into NewName above
-						FactoryNode->SetAssetName(FactoryNode->GetAssetName() + NameIndexString);
-					}
+						return !OutCreatedTasksAssetNames.Contains(PackageName);
+					}, NewName, NewAssetName);
 
-					AssetFullPath = NewName;
-				}
+				FTaskParsingRenameInfo& RenameInfo = OutRenameAssets.FindOrAdd(AssetFullPath);
+				RenameInfo.FactoryNode = FactoryNode;
+				RenameInfo.OriginalName = AssetFullPath;
+				RenameInfo.NewName = NewName;
+				RenameInfo.SourceIndex = SourceIndex;
+
+				// The import tasks get the package name from the factory node
+				FactoryNode->SetDisplayLabel(NewAssetName);
+				FactoryNode->SetAssetName(NewAssetName);
+
+				AssetFullPath = NewName;
 			}
 
 			if (FactoryNode->IsEnabled() && ensureMsgf(!OutCreatedTasksAssetNames.Contains(AssetFullPath),
@@ -334,6 +324,9 @@ void UE::Interchange::FTaskParsing::Execute()
 		TaskData.GraphEventRef = CreateTasksFromData(TaskData, AsyncHelper, RenameAssets, CreatedTasksAssetNames);
 		CompletionPrerequistes.Add(TaskData.GraphEventRef);
 	}
+
+	// The import tasks must not give these names to the assets that they append
+	AsyncHelper->ReservedPackageNames.Append(CreatedTasksAssetNames);
 
 	if (!RenameAssets.IsEmpty())
 	{

@@ -309,7 +309,7 @@ void FContentDirectoryMonitor::ProcessAdditions(const DirectoryWatcher::FTimeLim
 				ImportAssetParameters.bIsAutomated = false;
 				ImportAssetParameters.bFollowRedirectors = false;
 				ImportAssetParameters.ReimportAsset = nullptr;
-				ImportAssetParameters.bReplaceExisting = false;
+				ImportAssetParameters.AssetCollisionHandling = EInterchangeAssetCollisionHandling::Ask;
 				ImportAssetParameters.DestinationName = NewAssetName;
 
 				// Priority is given to asset import. Try it first 

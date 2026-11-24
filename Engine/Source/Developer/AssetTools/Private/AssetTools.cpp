@@ -4670,7 +4670,7 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 				ImportAssetParameters.bIsAutomated = bAutomatedImport;
 				ImportAssetParameters.bFollowRedirectors = UE::AssetTools::Private::bFollowRedirectorsWhenImporting;
 				ImportAssetParameters.ReimportAsset = nullptr;
-				ImportAssetParameters.bReplaceExisting = bForceOverrideExisting;
+				ImportAssetParameters.AssetCollisionHandling = bForceOverrideExisting ? EInterchangeAssetCollisionHandling::Replace : EInterchangeAssetCollisionHandling::Ask;
 				if (Params.AssetImportTask && !Params.AssetImportTask->DestinationName.IsEmpty())
 				{
 					ImportAssetParameters.DestinationName = Params.AssetImportTask->DestinationName;

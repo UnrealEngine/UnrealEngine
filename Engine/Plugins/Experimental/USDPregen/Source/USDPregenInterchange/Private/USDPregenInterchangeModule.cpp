@@ -599,7 +599,7 @@ void FUSDPregenInterchangeModule::ImportFile(
 	// (and assuming we confirm the ImportSettingsIdentifier is a content path to a preset asset)
 	FImportAssetParameters ImportAssetParameters;
 	ImportAssetParameters.bIsAutomated = ImportOptions.bAutomated;
-	ImportAssetParameters.bReplaceExisting = false;
+	ImportAssetParameters.AssetCollisionHandling = EInterchangeAssetCollisionHandling::Ask;
 	ImportAssetParameters.OverridePipelines = GetDefault<UUSDPregenSettings>()->Pipelines;
 
 	// TODO: This would also be done from the pipeline's PostFactoryPipeline if needed

@@ -10,6 +10,23 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
+namespace UE::Interchange::Private
+{
+	/**
+	 * Gets the name of the package where the import makes the asset of FactoryNode, and the name of that asset. Both names are
+	 * sanitized, and the asset name is clamped to the length limit of the package path.
+	 */
+	void InternalGetPackageName(const UE::Interchange::FImportAsyncHelper& AsyncHelper, const int32 SourceIndex, const FString& PackageBasePath, const UInterchangeFactoryBaseNode* FactoryNode, FString& OutPackageName, FString& OutAssetName);
+
+	/**
+	 * Gets the names of InternalGetPackageName with the lowest numbered suffix on the asset name (for example "MyAsset_1") for which
+	 * IsPackageNameAvailable returns true. The asset name stays in its length limit.
+	 * @param PackageName The package name from InternalGetPackageName.
+	 * @param AssetName The asset name from InternalGetPackageName.
+	 */
+	void GetUniquePackageName(const FString& PackageName, const FString& AssetName, TFunctionRef<bool(const FString&)> IsPackageNameAvailable, FString& OutPackageName, FString& OutAssetName);
+}
+
 namespace UE::Interchange
 {
 	/**

@@ -239,7 +239,7 @@ namespace MenuExtention_DNAAsset
 		ImportAssetParameters.bIsAutomated = false;
 		ImportAssetParameters.bFollowRedirectors = false;
 		ImportAssetParameters.ReimportAsset = nullptr;
-		ImportAssetParameters.bReplaceExisting = true;
+		ImportAssetParameters.AssetCollisionHandling = EInterchangeAssetCollisionHandling::Replace;
 
 		FString AssetName = DNAAsset->GetName() + TEXT("_SKM");
 		FString AssetPath = FPackageName::GetLongPackagePath(DNAAsset->GetPathName());
@@ -513,7 +513,7 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 			ImportAssetParameters.bIsAutomated = true;
 			ImportAssetParameters.bFollowRedirectors = false;
 			ImportAssetParameters.ReimportAsset = nullptr;
-			ImportAssetParameters.bReplaceExisting = true;
+			ImportAssetParameters.AssetCollisionHandling = EInterchangeAssetCollisionHandling::Replace;
 			ImportAssetParameters.DestinationName = InNewRigAssetName;
 
 			const UMetaHumanSDKSettings* Settings = GetDefault<UMetaHumanSDKSettings>();

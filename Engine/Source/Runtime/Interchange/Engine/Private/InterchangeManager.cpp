@@ -87,14 +87,12 @@ namespace UE::Interchange::Private
 		static TAtomic<uint64> AsyncHelperCounter = 0;
 	
 		/**
-			 * Interchange import task will show a dialog in case user try to override an existing asset and bReplaceExisting is false,
-			 * if this optional is set, it will override or not all existing assets this Import stack tries to override.
-			 * This setting resets whenever Importing finishes.
+			 * The choice that the user selected with "Apply to all" in the asset collision dialog. The imports that use Ask use it
+			 * for all the assets that already exist. This resets when all the imports are complete.
 			 * -1:= Reset (not set)
-			 *  0:= Set and False
-			 *  1:= Set and True;
+			 * Other values:= An EInterchangeAssetCollisionHandling value
 			 */
-		static TAtomic<int8> bReplaceExistingAllDialogAnswer = -1;
+		static TAtomic<int8> AssetCollisionApplyToAllAnswer = -1;
 	}
 	
 
@@ -375,7 +373,7 @@ UE::Interchange::FImportAsyncHelper::~FImportAsyncHelper()
 	if (UE::Interchange::Private::StaticHelpers::AsyncHelperCounter == 0)
 	{
 		UInterchangeManager::GetInterchangeManager().OnImportFinished.Broadcast();
-		UInterchangeManager::GetInterchangeManager().ResetReplaceExistingAlldialogAnswerSet();
+		UInterchangeManager::GetInterchangeManager().ResetAssetCollisionApplyToAllAnswer();
 	}
 }
 
@@ -1947,8 +1945,16 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.ReimportSourceIndex"), ImportAssetParameters.ReimportSourceIndex));
 	}
 
+	// The deprecated bReplaceExisting is true by default. If a caller sets it to false, ask the user what to do with each collision, as before
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	EInterchangeAssetCollisionHandling AssetCollisionHandling = ImportAssetParameters.bReplaceExisting
+		? ImportAssetParameters.AssetCollisionHandling
+		: EInterchangeAssetCollisionHandling::Ask;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.IsPipelineOverrided"), ImportAssetParameters.OverridePipelines.Num() > 0));
-	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), ImportAssetParameters.bReplaceExisting));
+	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.bReplaceExisting"), AssetCollisionHandling == EInterchangeAssetCollisionHandling::Replace));
+	AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.AssetCollisionHandling"), StaticEnum<EInterchangeAssetCollisionHandling>()->GetNameStringByValue(static_cast<int64>(AssetCollisionHandling))));
 	if (!ImportAssetParameters.DestinationName.IsEmpty())
 	{
 		AnalyticsHelper.Add(FAnalyticsEventAttribute(TEXT("Parameters.DestinationName"), ImportAssetParameters.DestinationName));
@@ -2051,8 +2057,9 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 					UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(ExistingAsset);
 					if (!bImportScene || SceneImportAsset)
 					{
-						bool bConvertToReimport = ImportAssetParameters.bReplaceExisting;
-						if (!bIsUnattended && !ImportAssetParameters.bReplaceExisting)
+						// Replace converts automatically. Append and Skip do not, because they do not modify the asset
+						bool bConvertToReimport = AssetCollisionHandling == EInterchangeAssetCollisionHandling::Replace;
+						if (!bIsUnattended && AssetCollisionHandling == EInterchangeAssetCollisionHandling::Ask)
 						{
 							FText OverrideDialogMessage = FText::Format(NSLOCTEXT("InterchangeManager", "OverrideAssetMessage", "This import will override asset '{0}', Do you want to convert this import to a re-import?")
 								, FText::FromString(ExistingAsset->GetFullName()));
@@ -2085,7 +2092,13 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 							{
 								MutableImportAssetParameters->ReimportAsset = ExistingAsset;
 								MutableImportAssetParameters->ReimportSourceIndex = INDEX_NONE;
-								MutableImportAssetParameters->bReplaceExisting |= bImportScene;
+							}
+
+							// A scene reimport updates all the assets of the previous import. An asset reimport only updates ExistingAsset,
+							// so for the other assets that already exist, it keeps the collision handling of this import
+							if (bImportScene)
+							{
+								AssetCollisionHandling = EInterchangeAssetCollisionHandling::Replace;
 							}
 							UInterchangeAssetImportData* MutableOriginalAssetImportData = UInterchangeAssetImportData::GetFromObject(ImportAssetParameters.ReimportAsset);
 							if (!MutableOriginalAssetImportData)
@@ -2167,7 +2180,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	TaskData.ImportType = ImportType;
 	TaskData.ImportLevel = ImportAssetParameters.ImportLevel;
 	TaskData.DestinationName = ImportAssetParameters.DestinationName;
-	TaskData.bReplaceExisting = ImportAssetParameters.bReplaceExisting;
+	TaskData.AssetCollisionHandling = AssetCollisionHandling;
 	TaskData.bIsOverride = ImportAssetParameters.OverridePipelines.Num() > 0;
 	TaskData.PipelineContextOverride = ImportAssetParameters.PipelineContextOverride;
 	
@@ -3202,22 +3215,43 @@ void UInterchangeManager::SetActiveMode(bool IsActive)
 	}
 }
 
+void UInterchangeManager::SetAssetCollisionApplyToAllAnswer(EInterchangeAssetCollisionHandling Answer)
+{
+	UE::Interchange::Private::StaticHelpers::AssetCollisionApplyToAllAnswer = static_cast<int8>(Answer);
+}
+
+void UInterchangeManager::ResetAssetCollisionApplyToAllAnswer()
+{
+	UE::Interchange::Private::StaticHelpers::AssetCollisionApplyToAllAnswer = -1;
+}
+
+TOptional<EInterchangeAssetCollisionHandling> UInterchangeManager::GetAssetCollisionApplyToAllAnswer()
+{
+	TOptional<EInterchangeAssetCollisionHandling> Result;
+	const int8 Answer = UE::Interchange::Private::StaticHelpers::AssetCollisionApplyToAllAnswer;
+	if (Answer != -1)
+	{
+		Result = static_cast<EInterchangeAssetCollisionHandling>(Answer);
+	}
+	return Result;
+}
+
 void UInterchangeManager::SetReplaceExistingAlldialogAnswer(bool bReplaceExistingAllDialogAnswer)
 {
-	UE::Interchange::Private::StaticHelpers::bReplaceExistingAllDialogAnswer = bReplaceExistingAllDialogAnswer ? 1 : 0;
+	SetAssetCollisionApplyToAllAnswer(bReplaceExistingAllDialogAnswer ? EInterchangeAssetCollisionHandling::Replace : EInterchangeAssetCollisionHandling::Skip);
 }
 
 void UInterchangeManager::ResetReplaceExistingAlldialogAnswerSet()
 {
-	UE::Interchange::Private::StaticHelpers::bReplaceExistingAllDialogAnswer = -1;
+	ResetAssetCollisionApplyToAllAnswer();
 }
 
 TOptional<bool> UInterchangeManager::GetReplaceExistingAlldialogAnswer()
 {
 	TOptional<bool> Result;
-	if (UE::Interchange::Private::StaticHelpers::bReplaceExistingAllDialogAnswer != -1)
+	if (const TOptional<EInterchangeAssetCollisionHandling> Answer = GetAssetCollisionApplyToAllAnswer())
 	{
-		Result = (UE::Interchange::Private::StaticHelpers::bReplaceExistingAllDialogAnswer == 1);
+		Result = Answer.GetValue() == EInterchangeAssetCollisionHandling::Replace;
 	}
 	return Result;
 }

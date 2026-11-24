@@ -13,6 +13,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Thread.h"
 #include "HAL/ThreadSafeBool.h"
+#include "InterchangeAssetCollisionHandling.h"
 #include "InterchangeAssetImportData.h"
 #include "InterchangeAnalyticsHandlerBase.h"
 #include "InterchangeEditorUtilitiesBase.h"
@@ -147,8 +148,8 @@ namespace UE
 			/** Optional custom name for the import. */
 			FString DestinationName;
 
-			/** Whether or not to overwrite existing assets. */
-			bool bReplaceExisting = true;
+			/** What the import does when an asset already exists at the location where it must make a new asset. */
+			EInterchangeAssetCollisionHandling AssetCollisionHandling = EInterchangeAssetCollisionHandling::Replace;
 
 			/** Whether or not the pipelines are part of the import parameters. */
 			bool bIsOverride = false;
@@ -418,6 +419,12 @@ namespace UE
 			FImportAsyncHelperData TaskData;
 
 			/**
+			 * The package names that the asset factory nodes of this import use. The parsing task adds the names that it gives to the
+			 * factory nodes, and the import tasks add the names that they give to the appended assets. Game thread only.
+			 */
+			TSet<FString> ReservedPackageNames;
+
+			/**
 			 * The asset and scene results of this import. Copies taken under ImportResultsLock: the pair can be replaced
 			 * mid-import (see SwapImportResults()), and copying a TSharedRef while it is being reassigned can tear.
 			 */
@@ -573,6 +580,14 @@ struct FImportAssetParameters
 {
 	GENERATED_USTRUCT_BODY()
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FImportAssetParameters() = default;
+	FImportAssetParameters(const FImportAssetParameters&) = default;
+	FImportAssetParameters(FImportAssetParameters&&) = default;
+	FImportAssetParameters& operator=(const FImportAssetParameters&) = default;
+	FImportAssetParameters& operator=(FImportAssetParameters&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// If the import is a reimport for a specific asset, set the asset to reimport here.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset")
 	TObjectPtr<UObject> ReimportAsset = nullptr;
@@ -608,8 +623,13 @@ struct FImportAssetParameters
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset")
 	FString DestinationName;
 
-	/** Determies whether to overwrite existing assets. */
+	/** What the import does when an asset already exists at the location where it must make a new asset. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset")
+	EInterchangeAssetCollisionHandling AssetCollisionHandling = EInterchangeAssetCollisionHandling::Replace;
+
+	/** If false, the import uses Ask for AssetCollisionHandling. */
+	UE_DEPRECATED(6.0, "Use AssetCollisionHandling instead.")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange|ImportAsset", meta = (DeprecatedProperty, DeprecationMessage = "Use AssetCollisionHandling instead."))
 	bool bReplaceExisting = true;
 
 	/** If true this import must show the import dialog and ignore the show dialog settings. */
@@ -1064,19 +1084,24 @@ public:
 
 
 	/**
-	* Sets the bReplaceExistingAllDialogAnswer which is responsible for:
-	* if the Import process will override or not all existing assets this Import stack tries to override.
-	*/
+	 * Sets the choice that the user selected with "Apply to all" in the asset collision dialog. The imports that use Ask then use
+	 * this choice, and do not show the dialog. This resets when all the imports are complete.
+	 */
+	UE_API static void SetAssetCollisionApplyToAllAnswer(EInterchangeAssetCollisionHandling Answer);
+
+	/** Clears the choice that SetAssetCollisionApplyToAllAnswer sets. */
+	UE_API static void ResetAssetCollisionApplyToAllAnswer();
+
+	/** Returns the choice that SetAssetCollisionApplyToAllAnswer sets, if there is one. */
+	UE_API static TOptional<EInterchangeAssetCollisionHandling> GetAssetCollisionApplyToAllAnswer();
+
+	UE_DEPRECATED(6.0, "Use SetAssetCollisionApplyToAllAnswer instead. True is Replace, and false is Skip.")
 	UE_API static void SetReplaceExistingAlldialogAnswer(bool bReplaceExistingAllDialogAnswer);
 
-	/**
-	* Checks if the bReplaceExistingAllDialogAnswer.
-	*/
+	UE_DEPRECATED(6.0, "Use ResetAssetCollisionApplyToAllAnswer instead.")
 	UE_API static void ResetReplaceExistingAlldialogAnswerSet();
 
-	/**
-	* Gets the bReplaceExistingAllDialogAnswer.
-	*/
+	UE_DEPRECATED(6.0, "Use GetAssetCollisionApplyToAllAnswer instead. Replace is true, and the other choices are false.")
 	UE_API static TOptional<bool> GetReplaceExistingAlldialogAnswer();
 
 	/**
