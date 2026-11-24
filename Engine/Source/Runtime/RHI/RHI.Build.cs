@@ -34,7 +34,9 @@ public class RHI : ModuleRules
 
 		PublicDefinitions.AddDefinition("WITH_MGPU", Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Platform.IsInGroup(UnrealPlatformGroup.Desktop));
 
-		if (Target.bCompileAgainstEngine)
+		// A game without Engine gets NullDrv and D3D12. The other drivers depend on Engine.
+		bool bWithEngine = Target.bCompileAgainstEngine;
+		if (bWithEngine || Target.Type != TargetRules.TargetType.Program)
 		{
 			DynamicallyLoadedModuleNames.Add("NullDrv");
 
@@ -48,18 +50,21 @@ public class RHI : ModuleRules
 
 				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 				{
-					DynamicallyLoadedModuleNames.Add("D3D11RHI");
+					if (bWithEngine)
+					{
+						DynamicallyLoadedModuleNames.Add("D3D11RHI");
+					}
 					DynamicallyLoadedModuleNames.Add("D3D12RHI");
 				}
 
 				// UEBuildAndroid.cs adds VulkanRHI for Android builds if it is enabled
-				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
+				if (bWithEngine && (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) || Target.IsInPlatformGroup(UnrealPlatformGroup.Unix)))
 				{
 					DynamicallyLoadedModuleNames.Add("VulkanRHI");
 				}
 
-				if ((Target.Platform.IsInGroup(UnrealPlatformGroup.Windows)) ||
-					(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetRules.TargetType.Server))  // @todo should servers on all platforms skip this?
+				if (bWithEngine && (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ||
+					(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetRules.TargetType.Server)))  // @todo should servers on all platforms skip this?
 				{
 					DynamicallyLoadedModuleNames.Add("OpenGLDrv");
 				}

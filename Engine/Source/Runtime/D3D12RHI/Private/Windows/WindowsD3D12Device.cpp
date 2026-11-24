@@ -2020,12 +2020,9 @@ void FD3D12DynamicRHI::Init()
 		//
 		// Update 2026-05-29: NVIDIA reports the bug was fixed in driver version 610.00 and newer.
 		//
+		// Renderer owns the cvar. A target without Renderer has no TSR to work around.
 		const auto CVarTSR16BitVALUNvidia = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.16BitVALU.Nvidia"));
-		if (!ensure(CVarTSR16BitVALUNvidia))
-		{
-			UE_LOGF(LogD3D12RHI, Error, "Couldn't find CVar r.TSR.16BitVALU.Nvidia to work around a known bug in certain drivers.");
-		}
-		else if (CurrentDriverVersion < FDriverVersion(TEXT("610.00")))
+		if (CVarTSR16BitVALUNvidia && CurrentDriverVersion < FDriverVersion(TEXT("610.00")))
 		{
 			CVarTSR16BitVALUNvidia->Set(0);
 			UE_LOGF(LogD3D12RHI, Warning, "TSR 16-bit VALU is disabled on NVIDIA due to known compiler bugs in drivers older than 610.00.");
