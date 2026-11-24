@@ -2,6 +2,15 @@
 
 #include "Misc/AutomationTest.h"
 #include "TextureGraphTools.h"
+#include "ScopedTextureGraphIssueEvaluation.h"
+#include "Expressions/Input/TG_Expression_Graph.h"
+#include "Expressions/Input/TG_Expression_TextureDescriptor.h"
+#include "Engine/Texture2D.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/ScopeExit.h"
+#include "Job/Scheduler.h"
+#include "TextureGraphEngine.h"
 #include "Expressions/TG_Expression.h"
 #include "Expressions/Input/TG_Expression_InputParam.h"
 #include "Expressions/Output/TG_Expression_Output.h"
@@ -1107,10 +1116,8 @@ END_DEFINE_SPEC(FGetGraphIssuesSpec)
 
 void FGetGraphIssuesSpec::Define()
 {
-	// NOTE: the two success Its below run a validate-only update cycle (InitTargets + Update without
-	// scheduling), which needs the TextureGraph engine to be initialized. That holds in-editor (where
-	// these run). If a headless harness lacks that infrastructure, keep the null-Graph validation It
-	// and rely on the MCP smoke checks for the success paths (as ExportTextureGraph does for its bake).
+	// Success cases run Validate + Evaluate, not validation alone. They need an initialized
+	// TextureGraph engine but must not submit their diagnostic batches to the scheduler.
 
 	Describe(TEXT("validation"), [this]()
 	{
@@ -1122,6 +1129,142 @@ void FGetGraphIssuesSpec::Define()
 
 	Describe(TEXT("success"), [this]()
 	{
+		It(TEXT("restores warm image caches and an empty pin while releasing the abandoned batch"), [this]()
+		{
+			UTextureGraph* Graph = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesCacheLifetime"));
+			UTG_Node* Node = TextureGraphToolsetTest::AddInputParamNode(
+				Graph, TEXT("/Script/TextureGraph.TG_Expression_Texture"));
+			UTG_Expression_Texture* Expression = CastChecked<UTG_Expression_Texture>(Node->GetExpression());
+			Expression->SetSource(UTexture2D::CreateTransient(8, 8));
+			Expression->Output = FTG_Texture::GetWhite();
+			const FTG_Texture Before = Expression->Output;
+			Expression->OutputPath = TEXT("previous source");
+			UTG_Pin* Pin = Node->GetPin(TEXT("Output"));
+			Pin->EditSelfVar()->Reset();
+
+			std::weak_ptr<JobBatch> WeakBatch;
+			std::weak_ptr<MixUpdateCycle> WeakCycle;
+			const size_t QueuedBefore = TextureGraphEngine::GetScheduler()->NumBatches();
+			{
+				FScopedTextureGraphIssueEvaluation Evaluation(Graph);
+				WeakBatch = Evaluation.GetBatch();
+				WeakCycle = Evaluation.GetBatch()->GetCycle();
+#if UE59_COMPAT // UTextureGraphBase::Update is unsafe on 5.9: validate only, as GetGraphIssues does
+				{
+					MixUpdateCyclePtr Cycle = Evaluation.GetBatch()->GetCycle();
+					Cycle->AddTarget(std::make_shared<MixTargetUpdate>(Cycle->GetMix(), 0));
+					Cycle->PushMix(Graph);
+					Graph->TextureGraph->Validate(Cycle);
+					Cycle->PopMix();
+				}
+#else
+				Graph->Update(Evaluation.GetBatch()->GetCycle());
+				TestTrue(TEXT("Evaluation created a pending image output"), bool(Expression->Output));
+#endif
+				TestEqual(TEXT("Diagnostic evaluation did not enqueue work"),
+					TextureGraphEngine::GetScheduler()->NumBatches(), QueuedBefore);
+			}
+			TestTrue(TEXT("Expression output restored"), Expression->Output == Before);
+			TestEqual(TEXT("Cached source path restored"), Expression->OutputPath, FString(TEXT("previous source")));
+			TestTrue(TEXT("Initially empty pin restored"), Pin->GetSelfVar()->IsEmpty());
+			TestTrue(TEXT("Batch released without scheduling"), WeakBatch.expired());
+			TestTrue(TEXT("Cycle released without scheduling"), WeakCycle.expired());
+		});
+
+		It(TEXT("repeated queries leave cold Texture and TexturePath inputs reloadable"), [this]()
+		{
+			UTextureGraph* Graph = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesColdInputs"));
+			UTG_Node* TextureNode = TextureGraphToolsetTest::AddInputParamNode(
+				Graph, TEXT("/Script/TextureGraph.TG_Expression_Texture"));
+			UTG_Expression_Texture* Texture = CastChecked<UTG_Expression_Texture>(TextureNode->GetExpression());
+			Texture->SetSource(UTexture2D::CreateTransient(8, 8));
+
+			// Path validation/evaluation only needs an existing file: decoding is a job,
+			// which this diagnostic test must never execute.
+			const FString Path = FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("TGIssues"), TEXT(".png"));
+			if (!TestTrue(TEXT("Temporary input created"), FFileHelper::SaveStringToFile(TEXT("unscheduled"), *Path)))
+			{
+				return;
+			}
+			ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+			UTG_Node* PathNode = TextureGraphToolsetTest::AddInputParamNode(
+				Graph, TEXT("/Script/TextureGraph.TG_Expression_TexturePath"));
+			UTG_Expression_TexturePath* TexturePath = CastChecked<UTG_Expression_TexturePath>(PathNode->GetExpression());
+			UTextureGraphTools::SetPinValue(PathNode, TEXT("Path"), Path);
+			UTG_Node* Grayscale = UTextureGraphTools::AddNode(
+				Graph, TextureGraphToolsetTest::ExprClass(TEXT("/Script/TextureGraph.TG_Expression_Grayscale")));
+			TestTrue(TEXT("File array connected to grayscale"),
+				UTextureGraphTools::ConnectPins(Graph, PathNode, TEXT("Output"), Grayscale, TEXT("Input")));
+			UTG_Pin* GrayInput = Grayscale->GetPin(TEXT("Input"));
+			UTG_Pin* GrayOutput = Grayscale->GetPin(TEXT("Output"));
+			const bool bGrayWasArray = GrayOutput->GetSelfVar()->IsArray();
+			const FString GrayInputBefore = GrayInput->GetSelfVar()->LogValue();
+			const FString GrayConvertedBefore = GrayInput->EditConvertedVar()->LogValue();
+			const FString TexturePinBefore = TextureNode->GetPin(TEXT("Output"))->GetSelfVar()->LogValue();
+			const FString PathPinBefore = PathNode->GetPin(TEXT("Output"))->GetSelfVar()->LogValue();
+
+			for (int32 Query = 0; Query < 3; ++Query)
+			{
+				UTextureGraphTools::GetGraphIssues(Graph);
+				TestFalse(TEXT("Texture output remains cold"), bool(Texture->Output));
+				TestTrue(TEXT("Texture cached path remains empty"), Texture->OutputPath.IsEmpty());
+				TestEqual(TEXT("Texture output pin restored"),
+					TextureNode->GetPin(TEXT("Output"))->GetSelfVar()->LogValue(), TexturePinBefore);
+				TestEqual(TEXT("TexturePath array remains cold"), TexturePath->Output.Num(), 0);
+				TestTrue(TEXT("TexturePath cached path remains empty"), TexturePath->OutputPath.IsEmpty());
+				TestEqual(TEXT("TexturePath output pin restored"),
+					PathNode->GetPin(TEXT("Output"))->GetSelfVar()->LogValue(), PathPinBefore);
+				TestEqual(TEXT("Downstream runtime array type restored"), GrayOutput->GetSelfVar()->IsArray(), bGrayWasArray);
+				TestEqual(TEXT("Downstream input restored"), GrayInput->GetSelfVar()->LogValue(), GrayInputBefore);
+				TestEqual(TEXT("Downstream conversion restored"), GrayInput->EditConvertedVar()->LogValue(), GrayConvertedBefore);
+			}
+		});
+
+		It(TEXT("restores image inputs inside nested runtime graphs"), [this]()
+		{
+			UTextureGraph* Subgraph = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesNestedSource"));
+			UTG_Node* ImageNode = TextureGraphToolsetTest::AddInputParamNode(
+				Subgraph, TEXT("/Script/TextureGraph.TG_Expression_Texture"));
+			CastChecked<UTG_Expression_Texture>(ImageNode->GetExpression())->SetSource(UTexture2D::CreateTransient(8, 8));
+			UTextureGraph* Parent = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesNestedParent"));
+			UTG_Node* GraphNode = UTextureGraphTools::AddNode(
+				Parent, UTG_Expression_TextureGraph::StaticClass());
+			CastChecked<UTG_Expression_TextureGraph>(GraphNode->GetExpression())->SetTextureGraph(Subgraph);
+			UTG_Expression_Texture* RuntimeImage = nullptr;
+			ForEachObjectWithOuter(Parent, [&RuntimeImage](UObject* Object)
+			{
+				if (UTG_Expression_Texture* Image = Cast<UTG_Expression_Texture>(Object))
+				{
+					RuntimeImage = Image;
+				}
+			}, EGetObjectsFlags::IncludeNestedObjects);
+			if (!TestNotNull(TEXT("Runtime image instance found"), RuntimeImage))
+			{
+				return;
+			}
+			TestTrue(TEXT("Runtime input is not source asset input"), RuntimeImage != ImageNode->GetExpression());
+			UTG_Pin* Pin = RuntimeImage->GetParentNode()->GetPin(TEXT("Output"));
+			const FString PinBefore = Pin->GetSelfVar()->LogValue();
+			UTextureGraphTools::GetGraphIssues(Parent);
+			TestFalse(TEXT("Runtime image output restored"), bool(RuntimeImage->Output));
+			TestTrue(TEXT("Runtime image path restored"), RuntimeImage->OutputPath.IsEmpty());
+			TestEqual(TEXT("Runtime output pin restored"), Pin->GetSelfVar()->LogValue(), PinBefore);
+		});
+
+		It(TEXT("retains evaluate-time descriptor warnings"), [this]()
+		{
+			UTextureGraph* Graph = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesEvaluateWarning"));
+			UTG_Node* Descriptor = TextureGraphToolsetTest::AddInputParamNode(
+				Graph, TEXT("/Script/TextureGraph.TG_Expression_TextureDescriptor"));
+			UTextureGraphTools::SetPinValue(Descriptor, TEXT("Width"), TEXT("1"));
+			const TArray<FTextureGraphIssue> Issues = UTextureGraphTools::GetGraphIssues(Graph);
+			TestTrue(TEXT("Evaluate-only width warning is preserved"), Issues.ContainsByPredicate(
+				[](const FTextureGraphIssue& Issue)
+				{
+					return Issue.Severity == TEXT("Warning") && Issue.Message.Contains(TEXT("Invalid width specified: 1"));
+				}));
+		});
+
 		It(TEXT("returns no issues for a well-formed graph"), [this]()
 		{
 			UTextureGraph* Graph = TextureGraphToolsetTest::MakeTransientGraph(TEXT("IssuesHealthy"));
