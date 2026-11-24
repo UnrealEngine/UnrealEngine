@@ -45,6 +45,11 @@ static bool GHasConnectedScene = false;
 	// [IOSAppDelegate GetDelegate].Window (notably FAppEntry::PreInit, IOSView, FIOSApplication)
 	// keep working without modification.
 	AppDelegate.Window = self.window;
+	[AppDelegate CacheScreenProperties];
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+	[AppDelegate ApplyFullScreenSizeRestrictions];
+#endif
 
 #if !PLATFORM_TVOS
 	// Not re-seeded on reconnect, so didRotate: and the view's layout pass still see any difference between the
@@ -128,6 +133,40 @@ static bool GHasConnectedScene = false;
 {
 	[[IOSAppDelegate GetDelegate] handleDidEnterBackground];
 }
+
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#if defined(__IPHONE_26_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_26_0
+- (void)windowScene:(UIWindowScene *)windowScene didUpdateEffectiveGeometry:(UIWindowSceneGeometry *)previousEffectiveGeometry
+{
+	// Fold, unfold and moves to another screen resize the scene without a device rotation, and need not reach the view
+	// controller when the point size stays the same
+	[[IOSAppDelegate GetDelegate] SyncToSceneGeometry];
+}
+#endif
+
+// Deprecated iOS26 - suppress warning if deployment target >= iOS26; it is the only geometry callback before iOS 26
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-implementations"
+- (void)windowScene:(UIWindowScene *)windowScene didUpdateCoordinateSpace:(id<UICoordinateSpace>)previousCoordinateSpace interfaceOrientation:(UIInterfaceOrientation)previousInterfaceOrientation traitCollection:(UITraitCollection *)previousTraitCollection
+{
+	[[IOSAppDelegate GetDelegate] SyncToSceneGeometry];
+}
+#pragma clang diagnostic pop
+
+#if defined(__IPHONE_27_0) && __IPHONE_OS_VERSION_MAX_ALLOWED >= __IPHONE_27_0
+- (UIInterfaceOrientationMask)supportedInterfaceOrientationsForWindowScene:(UIWindowScene *)windowScene
+{
+	// Replaces UISupportedInterfaceOrientations for the scene on iOS 27; kept in step with the view controller so
+	// orientations set at runtime from Blueprint apply at scene level too
+	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
+	if (AppDelegate.IOSController != nil)
+	{
+		return [AppDelegate.IOSController supportedInterfaceOrientations_Internal];
+	}
+	return [AppDelegate application:[UIApplication sharedApplication] supportedInterfaceOrientationsForWindow:AppDelegate.Window];
+}
+#endif
+#endif // !PLATFORM_TVOS && !PLATFORM_VISIONOS
 
 - (void)scene:(UIScene *)scene openURLContexts:(NSSet<UIOpenURLContext *> *)URLContexts
 {

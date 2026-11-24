@@ -1149,17 +1149,19 @@ void FMetalViewport::Present(FMetalCommandBuffer* CommandBuffer, bool bLockToVsy
 	extern bool GIOSDelayRotationUntilPresent;
 	if (GIOSDelayRotationUntilPresent)
 	{
-		// If this frame is at a new orientation, notify to allow rotation to the new orientation
-		if (OrientationMask != OldOrientationMask)
+		// If this frame is at a new orientation or size, let the view controller know the new geometry is on screen
+		if (OrientationMask != OldOrientationMask || SizeX != NotifiedSizeX || SizeY != NotifiedSizeY)
 		{
 			OldOrientationMask = OrientationMask;
+			NotifiedSizeX = SizeX;
+			NotifiedSizeY = SizeY;
 
 			IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 			uint32 ViewportSizeX = SizeX;
 			uint32 ViewportSizeY = SizeY;
 			UIInterfaceOrientationMask ViewportOrientationMask = OrientationMask;
 
-			// dispatched sync so the main queue can take a snapshot of the view in the old orientation before we complete presenting, to crossfade
+			// the view controller lifts its picture of the previous frame once a present at the size the view has now reaches it
 			dispatch_sync(dispatch_get_main_queue(), ^{
 				[AppDelegate.IOSController notifyPresentAfterRotateOrientationMask:ViewportOrientationMask withSizeX:ViewportSizeX withSizeY:ViewportSizeY];
 			});

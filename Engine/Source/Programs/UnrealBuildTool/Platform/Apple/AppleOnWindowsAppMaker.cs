@@ -131,6 +131,8 @@ namespace UnrealBuildTool
 			// Add background fetch as background mode
 			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableBackgroundFetch", out bool bBackgroundFetch);
 
+			Ini.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bool bEnableSplitView);
+
 			// Get any Location Services permission descriptions added
 			Ini.GetString("/Script/LocationServicesIOSEditor.LocationServicesIOSSettings", "LocationAlwaysUsageDescription",
 				out string LocationAlwaysUsageDescription);
@@ -201,8 +203,21 @@ namespace UnrealBuildTool
 				Text.AppendLine("\t<true/>");
 			}
 
-			Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
-			Text.AppendLine("\t<true/>");
+			// iPad only, see UEDeployIOS.WritePlistFile
+			if (bSupportsIPad)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen~ipad</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+			}
+			if (bSupportsIPhone)
+			{
+				Text.AppendLine("\t<key>UIRequiresFullScreen</key>");
+				Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
+				Text.AppendLine("\t<key>UIRequiresFullScreenIgnoredStartingWithVersion</key>");
+				Text.AppendLine("\t<string>27.0</string>");
+			}
+			Text.AppendLine("\t<key>UERequiresFullScreen</key>");
+			Text.AppendLine(String.Format("\t<{0}/>", bEnableSplitView ? "false" : "true"));
 			Text.AppendLine("\t<key>UIViewControllerBasedStatusBarAppearance</key>");
 			Text.AppendLine("\t<false/>");
 			if (!String.IsNullOrEmpty(InterfaceOrientation))

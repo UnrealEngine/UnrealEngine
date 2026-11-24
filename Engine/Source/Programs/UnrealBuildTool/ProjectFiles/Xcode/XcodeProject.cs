@@ -2113,13 +2113,13 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 					List<string> SupportedOrientations = XcodeUtils.GetSupportedOrientations(PlatformIni);
 					ExtraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations = " + String.Join(" ", SupportedOrientations));
 
-					// iPhone is always Fullscreen, however, an iPad can support SplitView mode (dynamic view resizeing), so check if that's enabled and then add iPad UISupportedInterfaceOrientations
+					// UIRequiresFullScreen~ipad comes from the template plist (false when bEnableSplitView). An iPad can support SplitView mode
+					// (dynamic view resizing), so check if that's enabled and then add iPad UISupportedInterfaceOrientations
 					bool bEnableSplitView = false;
 					PlatformIni.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bEnableSplitView", out bEnableSplitView);
 					if (bEnableSplitView)
 					{
 						ExtraConfigLines.Add($"INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown");
-						ExtraConfigLines.Add($"INFOPLIST_KEY_UIRequiresFullScreen_iPad = false");
 					}
 				}
 				else if (Platform == UnrealTargetPlatform.TVOS) // tvos

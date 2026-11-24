@@ -2333,6 +2333,9 @@ int32 FIOSPlatformMisc::GetMaxRefreshRate()
 {
 #if PLATFORM_VISIONOS
 	return 60;
+#elif WITH_APPLICATION_CORE
+	// Read from the render and RHI threads, so it comes from the copy the app delegate keeps on the main thread
+	return [IOSAppDelegate GetDelegate].ScreenMaxRefreshRate;
 #else
 	return [UIScreen mainScreen].maximumFramesPerSecond;
 #endif
