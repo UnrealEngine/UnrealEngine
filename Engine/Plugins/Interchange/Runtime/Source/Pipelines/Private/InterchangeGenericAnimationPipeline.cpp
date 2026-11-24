@@ -12,6 +12,7 @@
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
 #include "InterchangeHelper.h"
+#include "InterchangeManager.h"
 #include "InterchangeMeshBaseNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineHelper.h"
@@ -35,6 +36,46 @@
 
 namespace UE::Interchange::Private
 {
+	/**
+	 * Returns the name of the skeleton that the asset of AnimSequenceFactoryNode uses, without the "_Skeleton" suffix.
+	 * Returns an empty string if the factory node has no skeleton.
+	 */
+	FString GetAnimSequenceSkeletonName(const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeAnimSequenceFactoryNode& AnimSequenceFactoryNode)
+	{
+		FString SkeletonName;
+
+		// The factory uses a skeleton that the user selected before the skeleton of the factory node
+		FSoftObjectPath SelectedSkeletonPath;
+		if (AnimSequenceFactoryNode.GetCustomSkeletonSoftObjectPath(SelectedSkeletonPath) && SelectedSkeletonPath.IsValid())
+		{
+			SkeletonName = SelectedSkeletonPath.GetAssetName();
+		}
+		else
+		{
+			FString SkeletonFactoryNodeUid;
+			AnimSequenceFactoryNode.GetCustomSkeletonFactoryNodeUid(SkeletonFactoryNodeUid);
+			const UInterchangeSkeletonFactoryNode* SkeletonFactoryNode = Cast<UInterchangeSkeletonFactoryNode>(NodeContainer.GetFactoryNode(SkeletonFactoryNodeUid));
+			if (!SkeletonFactoryNode)
+			{
+				return FString();
+			}
+
+			// A disabled skeleton factory node does not make a skeleton, but can refer to a skeleton asset that exists
+			FSoftObjectPath ReferencedSkeletonPath;
+			if (!SkeletonFactoryNode->IsEnabled() && SkeletonFactoryNode->GetCustomReferenceObject(ReferencedSkeletonPath) && ReferencedSkeletonPath.IsValid())
+			{
+				SkeletonName = ReferencedSkeletonPath.GetAssetName();
+			}
+			else
+			{
+				SkeletonName = SkeletonFactoryNode->GetDisplayLabel();
+			}
+		}
+
+		SkeletonName.RemoveFromEnd(TEXT("_Skeleton"));
+		return SkeletonName;
+	}
+
 	bool IsTranslatedDataContainOnlyJointAnimation(const UInterchangeBaseNodeContainer* InBaseNodeContainer, bool bConvertStaticsWithMorphTargetsToSkeletals, bool bConvertStaticsInBoneHierarchyToSkeletals)
 	{
 		//Its valid to call GetMeshesInformationFromTranslatedData with a null container
@@ -311,18 +352,35 @@ void UInterchangeGenericAnimationPipeline::GetSupportAssetClassesFromTranslatedD
 
 void UInterchangeGenericAnimationPipeline::ImplementUseSourceNameForAssetOptionAnimSequence(bool bUseSourceNameForAsset, const FString& AssetName)
 {
-	const bool bShouldChangeAssetName = bUseSourceNameForAsset || !AssetName.IsEmpty();
-
-	// Prefix anim sequences with the asset name (mostly used by FBX)
-	if (bShouldChangeAssetName && !SourceDatas.IsEmpty())
-	{
-		FString DisplayLabelName = AssetName.IsEmpty() ? (SourceDatas.Num() ? FPaths::GetBaseFilename(SourceDatas[0]->GetFilename()) : TEXT("No Source File Specified")) : AssetName;
-		BaseNodeContainer->IterateNodesOfType<UInterchangeAnimSequenceFactoryNode>(
-			[&DisplayLabelName](const FString&, UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode)
+	// Prefix the AnimSequences with the name of their skeleton (for example "Bob_Walk"). This tells which skeleton an animation is
+	// for, and gives different names to the animations of different skeletons that have the same name (for example "Take 001").
+	// When "Use Source Name For Asset" is on and the import has only one mesh, the skeleton has the name of the source file.
+	// The source name and asset name options do not apply to these prefixes.
+	UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+	BaseNodeContainer->IterateNodesOfType<UInterchangeAnimSequenceFactoryNode>(
+		[this, &InterchangeManager](const FString&, UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode)
+		{
+			const FString SkeletonName = UE::Interchange::Private::GetAnimSequenceSkeletonName(*BaseNodeContainer, *AnimSequenceFactoryNode);
+			if (SkeletonName.IsEmpty())
 			{
-				AnimSequenceFactoryNode->SetDisplayLabel(DisplayLabelName + AnimSequenceFactoryNode->GetDisplayLabel());
-			});
-	}
+				return;
+			}
+
+			// Do not add the prefix two times. For example, "Armature|Walk" for the skeleton "Armature" keeps its name.
+			// Compare the sanitized names, because the sanitization changes the separator characters to underscores
+			const FString AnimSequenceName = AnimSequenceFactoryNode->GetDisplayLabel();
+			FString SanitizedSkeletonName = SkeletonName;
+			FString SanitizedAnimSequenceName = AnimSequenceName;
+			const ESanitizeNameTypeFlags SanitizeFlags = ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage;
+			InterchangeManager.SanitizeNameInline(SanitizedSkeletonName, SanitizeFlags);
+			InterchangeManager.SanitizeNameInline(SanitizedAnimSequenceName, SanitizeFlags);
+			if (SanitizedAnimSequenceName.StartsWith(SanitizedSkeletonName + TEXT("_")))
+			{
+				return;
+			}
+
+			AnimSequenceFactoryNode->SetDisplayLabel(SkeletonName + TEXT("_") + AnimSequenceName);
+		});
 }
 
 
@@ -1061,13 +1119,11 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	FString AnimSequenceUid = TEXT("\\AnimSequence") + TrackNode.GetUniqueID();
 	FString DisplayString = TrackNode.GetDisplayLabel();
 
+	// The skeleton name prefix (see ImplementUseSourceNameForAssetOptionAnimSequence) gives different names to the AnimSequences of
+	// the other instances of the skeleton, because their skeleton factory nodes have different names
 	if (!bIsFirstOccurance)
 	{
-		AnimSequenceUid += +TEXT("\\Skeleton\\") + SkeletonFactoryNodeUid;
-		if (SkeletonFactoryNode) 
-		{
-			DisplayString += +TEXT("_") + SkeletonFactoryNode->GetDisplayLabel();
-		}
+		AnimSequenceUid += TEXT("\\Skeleton\\") + SkeletonFactoryNodeUid;
 	}
 
 	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString, BaseNodeContainer);
