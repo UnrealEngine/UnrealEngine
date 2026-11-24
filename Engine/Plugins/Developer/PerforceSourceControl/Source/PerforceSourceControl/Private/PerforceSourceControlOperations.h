@@ -497,6 +497,34 @@ public:
 	virtual bool UpdateStates() const override;
 };
 
+class FPerforceGetWorkspaceRevisionWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceGetWorkspaceRevisionWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceGetWorkspaceRevisionWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
+class FPerforceGetChangedFilesWorker final : public IPerforceSourceControlWorker
+{
+public:
+	FPerforceGetChangedFilesWorker(FPerforceSourceControlProvider& InSourceControlProvider)
+		: IPerforceSourceControlWorker(InSourceControlProvider)
+	{}
+	virtual ~FPerforceGetChangedFilesWorker() = default;
+
+	// IPerforceSourceControlWorker interface
+	virtual FName GetName() const override;
+	virtual bool Execute(FPerforceSourceControlCommand& InCommand) override;
+	virtual bool UpdateStates() const override;
+};
+
 class FPerforceCreateWorkspaceWorker final : public IPerforceSourceControlWorker
 {
 public:
