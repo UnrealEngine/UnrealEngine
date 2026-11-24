@@ -18,6 +18,8 @@
 #include "RHIStaticStates.h"
 #include "UObject/Class.h"
 #include "IMetalDynamicRHI.h"
+
+extern void SafeReleaseMetalObject(NS::Object* Object);
 #endif
 
 #include "AvfMediaTextureSample.h"
@@ -103,7 +105,8 @@ FAvfMediaVideoSampler::~FAvfMediaVideoSampler()
 #if WITH_ENGINE
 	if (MetalTextureCache)
 	{
-		CFRelease(MetalTextureCache);
+		// Textures created from this cache are released on the Metal deferred-delete queue.
+		SafeReleaseMetalObject((__bridge NS::Object*)MetalTextureCache);
 		MetalTextureCache = nullptr;
 	}
 #endif
