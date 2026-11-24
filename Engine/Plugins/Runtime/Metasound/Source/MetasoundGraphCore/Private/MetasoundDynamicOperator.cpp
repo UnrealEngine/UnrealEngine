@@ -243,6 +243,12 @@ namespace Metasound
 		{
 			FlushEnqueuedTransforms();
 
+			if (DynamicOperatorData.bAudioTableHoldersDirty)
+			{
+				DirectedGraphAlgo::GatherAudioTableHolders(DynamicOperatorData);
+				DynamicOperatorData.bAudioTableHoldersDirty = false;
+			}
+
 			DirectedGraphAlgo::DeliverAudioBufferTable(DynamicOperatorData, InParams.OperatorSettings.GetAudioBufferTable());
 
 			for (FResetEntry& Entry : DynamicOperatorData.ResetTable)

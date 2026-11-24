@@ -566,7 +566,6 @@ namespace Metasound
 
 			GatherFrom(InOutOperatorData.VertexData);
 			OutHolders.Shrink();
-			InOutOperatorData.bAudioTableHoldersDirty = false;
 		}
 
 		void DeliverAudioBufferTable(FGraphOperatorData& InOutOperatorData, Audio::FAudioBufferTable* InTable)
@@ -575,10 +574,6 @@ namespace Metasound
 
 			// A null table is delivered, not skipped - hibernation uses it to detach every buffer before
 			// the operator outlives the graph that owns one.
-			if (InOutOperatorData.bAudioTableHoldersDirty)
-			{
-				GatherAudioTableHolders(InOutOperatorData);
-			}
 
 			// The settings travel with the graph data and anything built later reads the table off them,
 			// so they have to move with the holders.

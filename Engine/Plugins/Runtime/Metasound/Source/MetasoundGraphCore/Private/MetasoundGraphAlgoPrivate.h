@@ -71,10 +71,6 @@ namespace Metasound
 
 			// Every vertex holding table-backed audio, deduplicated.
 			TArray<FAnyDataReference> AudioTableHolders;
-
-			// Set by every dynamic transform and rebind, and cleared by GatherAudioTableHolders. Static graphs
-			// ignore it: they gather once at build and never change.
-			bool bAudioTableHoldersDirty = true;
 		};
 
 		/** FStaticGraphOperatorData contains FGraphOperatorData plus a static ordering
@@ -104,8 +100,7 @@ namespace Metasound
 		// Must run after the graph's own vertices are bound, since a host-visible buffer lives there.
 		void GatherAudioTableHolders(FGraphOperatorData& InOutOperatorData);
 
-		// Walks the graph audio holders, not every vertex. Rebuilt only after a transform changes
-		// membership.
+		// Walks the gathered holders, not every vertex, so gather first.
 		void DeliverAudioBufferTable(FGraphOperatorData& InOutOperatorData, Audio::FAudioBufferTable* InTable);
 	}
 }

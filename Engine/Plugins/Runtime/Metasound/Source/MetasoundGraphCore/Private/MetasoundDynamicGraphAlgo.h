@@ -89,6 +89,9 @@ namespace Metasound
 			TArray<FExecuteEntry> ExecuteTable;
 			TArray<FPostExecuteEntry> PostExecuteTable;
 			TArray<FResetEntry> ResetTable;
+
+			// FDynamicOperator sets this on every transform and rebind so its next Reset regathers AudioTableHolders.
+			bool bAudioTableHoldersDirty = true;
 		};
 
 		/** Interface to allow FOperatorBuilder special access to internal FDynamicGraphOperatorData
