@@ -160,6 +160,15 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 				return false;
 			}
 
+			// The pin takes false for a literal that is not a boolean, so the transition would never fire and the text would not say why.
+			const FDslForm& Final = RuleForm.Items.Last();
+			if (Final.Kind == EDslFormKind::Int || Final.Kind == EDslFormKind::Float || Final.Kind == EDslFormKind::String)
+			{
+				Diagnostics.Add(ErrorCodes::MalformedForm, EGraphDslErrorKind::BadArgs,
+					TEXT("a rule is one boolean expression, such as true or (> (`self.Speed`) 5.0). A number or a string is not one."), Context, Final.Line);
+				return false;
+			}
+
 			BlueprintDsl::FBlueprintDslExpressionBody Expression;
 			for (int32 Index = 1; Index < RuleForm.Items.Num() - 1; ++Index)
 			{
