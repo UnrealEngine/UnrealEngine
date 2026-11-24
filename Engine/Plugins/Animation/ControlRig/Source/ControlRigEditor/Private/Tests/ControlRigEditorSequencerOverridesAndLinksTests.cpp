@@ -733,7 +733,8 @@ bool FControlRigEditorSequencerGetOrCreateLinkedAnimTrackUndoTest::RunTest(const
 	FirstAnim = FindLinkedAnim(FirstBinding);
 	SecondAnim = FindLinkedAnim(SecondBinding);
 	TestTrue(TEXT("Creating the linked tracks raises nothing"), Errors.IsEmpty());
-	if (!TestTrue(TEXT("Both bindings get a linked track and a linked anim sequence"), FirstTrack && SecondTrack && FirstAnim && SecondAnim))
+	TestTrue(TEXT("Both bindings get a linked track and a linked anim sequence"), FirstTrack && SecondTrack && FirstAnim && SecondAnim);
+	if (!FirstTrack || !SecondTrack || !FirstAnim || !SecondAnim)
 	{
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 		return false;
@@ -809,7 +810,9 @@ bool FControlRigEditorSequencerAddAutoBakeUndoTest::RunTest(const FString& Param
 	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
 	TestTrue(TEXT("Adding auto bake raises nothing"), Errors.IsEmpty());
 	TestEqual(TEXT("Adding auto bake adds one undo entry"), GEditor->Trans->GetQueueLength(), QueueLengthBefore + 1);
-	if (!TestTrue(TEXT("Adding auto bake creates a linked track and a linked anim sequence"), Created && UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding)))
+	const UMovieSceneTrack* LinkedTrack = UControlRigSequencerEditorLibrary::GetLinkedAnimTrack(Binding);
+	TestTrue(TEXT("Adding auto bake creates a linked track and a linked anim sequence"), Created && LinkedTrack);
+	if (!Created || !LinkedTrack)
 	{
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 		return false;
@@ -876,7 +879,8 @@ bool FControlRigEditorSequencerLinkedAnimTrackOuterTransactionUndoTest::RunTest(
 	TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
 	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
 	TestTrue(TEXT("Creating the linked track raises nothing"), Errors.IsEmpty());
-	if (!TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created))
+	TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created);
+	if (!Track || !Created)
 	{
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 		return false;
@@ -962,7 +966,8 @@ bool FControlRigEditorSequencerLinkedAnimTrackExportSettingsTest::RunTest(const 
 	TArray<FLevelSequenceAnimSequenceLinkItem> Links = UControlRigSequencerEditorLibrary::GetLinkedAnimSequences(Binding);
 	Created = Links.Num() == 1 ? Links[0].ResolveAnimSequence() : nullptr;
 	TestTrue(TEXT("Creating the linked track raises nothing"), Errors.IsEmpty());
-	if (!TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created))
+	TestTrue(TEXT("The binding gets a linked track and a linked anim sequence"), Track && Created);
+	if (!Track || !Created)
 	{
 		AddInfo(FString::Join(Errors, TEXT(" | ")));
 		return false;
