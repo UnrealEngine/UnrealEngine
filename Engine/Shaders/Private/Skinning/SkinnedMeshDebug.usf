@@ -84,7 +84,7 @@ void LineVS(
 	if (SkinningHeader.ObjectSpaceBufferOffset == SKINNING_BUFFER_OBJECT_SPACE_OFFSET_INVALID)
 	{
 		// Object-space buffer released (ref-pose fallback); use identity.
-		BoneObjectSpace = MatrixFrom4x3(float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0));
+		BoneObjectSpace = Make4x4Matrix(float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0));
 	}
 	else if (SkinningHeader.bHasScale)
 	{
