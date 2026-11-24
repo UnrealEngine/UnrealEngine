@@ -11,14 +11,16 @@ public class AudioChannelAgnosticCore : ModuleRules
 		// Disable warnings of Experimental API
 		bValidateExperimentalApi = false;
 		
+		// CoreUObject for the ESpeakerShortNames UENUM.
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
+				"CoreUObject",
 				"SignalProcessing",
 			}
 		);
-		
+
 		// We want to use enum definitions in AudioMixer without an Engine dependency.
 		PublicIncludePathModuleNames.AddRange(
 			new string[]
@@ -27,12 +29,6 @@ public class AudioChannelAgnosticCore : ModuleRules
 			}
 		);
 		
-		// When the Editor builds all plugins, it will build with engine. In that case add a dependency on CoreUObject.
-		// If we don't do this we will get linker errors for the Engine expecting to find stuff defined here.
-		if (Target.bCompileAgainstEngine)
-		{
-			PublicDependencyModuleNames.Add("CoreUObject");
-		}
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

@@ -95,7 +95,7 @@ namespace Metasound
 			if (InSchema.OrderPolicy == ECatDiscreteOrderPolicy::ChannelEnum &&
 				Speakers.FindByPredicate(NotConvertableToShortSpeakerName) != nullptr)
 			{
-				// Formats past 7.1.4 name speakers (wides, top centre) the enum has no slot for. Load them in authored
+				// Formats past 7.1.4 name speakers (wides) the enum has no slot for. Load them in authored
 				// order instead of failing the whole load.
 				UE_LOGF(LogMetaSound, Warning, "LoadChannelAgosticDataSchemas: '%ls' uses ChannelEnum order, but some speakers have no channel enum entry, so it keeps its authored order. Give it an Explicit order: %ls",
 					*InSchema.Name.ToString(), *MakePrettyString(Speakers));
@@ -888,8 +888,10 @@ namespace Metasound
 			{
 				return Schema->BaseType == InParent;
 			}
+			// IsRegistered first: GetDataTypeInfo logs an error for a type that simply isn't registered yet.
+			const Metasound::Frontend::IDataTypeRegistry& Registry = Metasound::Frontend::IDataTypeRegistry::Get();
 			Metasound::Frontend::FDataTypeRegistryInfo Info;
-			if (Metasound::Frontend::IDataTypeRegistry::Get().GetDataTypeInfo(InDataType, Info))
+			if (Registry.IsRegistered(InDataType) && Registry.GetDataTypeInfo(InDataType, Info))
 			{
 				return Info.ParentDataTypeName == InParent;
 			}

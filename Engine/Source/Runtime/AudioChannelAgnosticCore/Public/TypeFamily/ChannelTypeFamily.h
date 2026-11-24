@@ -8,6 +8,7 @@
 #include "DSP/ChannelMap.h"
 #include "Templates/Function.h"
 #include "Misc/Optional.h"
+#include "TypeFamily/SpeakerShortNames.h"
 
 
 namespace Audio
@@ -15,55 +16,6 @@ namespace Audio
 	class FCompositeChannelTypeFamily;
 	struct IDiscretePanner;
 }
-
-/**
- * A Comprehensive Short form Speaker enumeration
- */
-enum class ESpeakerShortNames : uint32
-{
-	FL = EAudioMixerChannel::FrontLeft,				// Front Left
-	FR = EAudioMixerChannel::FrontRight,			// Front Right
-	FC = EAudioMixerChannel::FrontCenter,			// Front Center
-	LFE = EAudioMixerChannel::LowFrequency,			// Low-Frequency Effects (Subwoofer)
-	FLC = EAudioMixerChannel::FrontLeftOfCenter,	// Front Left Center
-	FRC = EAudioMixerChannel::FrontRightOfCenter,	// Front Right Center
-	SL = EAudioMixerChannel::SideLeft,				// Side Left
-	SR = EAudioMixerChannel::SideRight,				// Side Right
-	BL = EAudioMixerChannel::BackLeft,				// Back Left
-	BR = EAudioMixerChannel::BackRight,				// Back Right
-	BC = EAudioMixerChannel::BackCenter,			// Back Center
-	TFL = EAudioMixerChannel::TopFrontLeft,			// Top Front Left
-	TFR = EAudioMixerChannel::TopFrontRight,		// Top Front Right
-	TBL = EAudioMixerChannel::TopBackLeft,			// Top Back Left
-	TBR = EAudioMixerChannel::TopBackRight,			// Top Back Right
-
-	NumChannels = EAudioMixerChannel::ChannelTypeCount,
-	DefaultChannel = EAudioMixerChannel::DefaultChannel,
-	Unknown = EAudioMixerChannel::Unknown
-};
-
-// Pasted from UHT generated.h, but we can't use because of AudioUnitTests.
-#define FOREACH_ENUM_ESPEAKERSHORTNAMES(op) \
-	op(ESpeakerShortNames::FL) \
-	op(ESpeakerShortNames::FR) \
-	op(ESpeakerShortNames::FC) \
-	op(ESpeakerShortNames::LFE) \
-	op(ESpeakerShortNames::FLC) \
-	op(ESpeakerShortNames::FRC) \
-	op(ESpeakerShortNames::SL) \
-	op(ESpeakerShortNames::SR) \
-	op(ESpeakerShortNames::BL) \
-	op(ESpeakerShortNames::BR) \
-	op(ESpeakerShortNames::BC) \
-	op(ESpeakerShortNames::TFL) \
-	op(ESpeakerShortNames::TFR) \
-	op(ESpeakerShortNames::TBL) \
-	op(ESpeakerShortNames::TBR)
-
-AUDIOCHANNELAGNOSTICCORE_API const TCHAR* LexToString(const ESpeakerShortNames InSpeaker);
-AUDIOCHANNELAGNOSTICCORE_API FName LexToName(const ESpeakerShortNames InSpeaker);
-AUDIOCHANNELAGNOSTICCORE_API TOptional<ESpeakerShortNames> NameToShortSpeakerName(const FName InName);
-AUDIOCHANNELAGNOSTICCORE_API uint32 ShortNamesToChannelMask(const TArray<ESpeakerShortNames>& InChannels);
 
 namespace Audio
 {
