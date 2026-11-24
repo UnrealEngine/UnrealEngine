@@ -105,7 +105,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 		"OpenCinematicViewport", "CloseCinematicViewport", "SetFilmOverlay", "SetFilmOverlayFrameEnabled", "SetFilmOverlayTint", "SetFilmOverlayFrameTint", "SetSafeFrameSize", "SetLetterboxAspectRatio",
 		"SetEmulatedNetworkMask", "SetEmulatedNetworkMaskAsync",
 		"DiscardPreAnimatedState",
-		"SetViewportSelectionLimited"
+		"SetViewportSelectionLimited",
+		"RefreshThumbnails"
 	};
 	const TSet<FName> ReadNames = {
 		"GetBoundObjectsForBinding", "IsCurveEditorOpen", "GetCurveEditorChannelsWithSelectedKeys", "GetCurveEditorSelectedKeys", "IsCurveShown", "GetPreviewLanguage",
@@ -183,7 +184,8 @@ bool FLevelSequenceEditorSubsystemAIToolTests::RunTest(const FString& Parameters
 			|| Name == "ExpandAllCurveEditorNodes" || Name == "CollapseAllCurveEditorNodes" || Name == "SortAllCurveEditorNodes"
 			|| Name == "SetEmulatedNetworkMask" || Name == "GetEmulatedNetworkMask"
 			|| Name == "DiscardPreAnimatedState"
-			|| Name == "IsViewportSelectionLimited" || Name == "SetViewportSelectionLimited")
+			|| Name == "IsViewportSelectionLimited" || Name == "SetViewportSelectionLimited"
+			|| Name == "RefreshThumbnails")
 		{
 			TestTrue(TEXT("Python-only tool has Python exposure"), Function->HasMetaData("PythonCallable"));
 			TestFalse(TEXT("Python-only tool adds no Blueprint surface"), Function->HasAnyFunctionFlags(FUNC_BlueprintCallable));
