@@ -156,7 +156,8 @@ void LogAllWidgetsDebugInfoImpl(FOutputDevice& Ar, const FLogAllWidgetsDebugInfo
 
 	Ar.Log(MessageBuilder.ToString());
 
-	const TArray<const SWidget*>& WidgetList = FWidgetList::GetAllWidgets();
+	// Iterate over a copy: the queries below (ex: a bound ToolTip attribute) can construct widgets, which adds entries to FWidgetList::AllWidgets.
+	const TArray<const SWidget*> WidgetList = FWidgetList::GetAllWidgets();
 	for (const SWidget* Widget : WidgetList)
 	{
 		MessageBuilder.Reset();
@@ -311,7 +312,7 @@ void LogAllWidgetsDebugInfoImpl(FOutputDevice& Ar, const FLogAllWidgetsDebugInfo
 		if (DebugInfoFlags.bRenderTransform)
 		{
 			MessageBuilder << (Widget->GetRenderTransform().IsSet() ? TEXT(";true") : TEXT(";false"));
-			MessageBuilder.Appendf(TEXT("%f,%f;"), Widget->GetRenderTransformPivot().X, Widget->GetRenderTransformPivot().Y);
+			MessageBuilder.Appendf(TEXT(";%f,%f"), Widget->GetRenderTransformPivot().X, Widget->GetRenderTransformPivot().Y);
 		}
 
 		Ar.Log(MessageBuilder.ToString());

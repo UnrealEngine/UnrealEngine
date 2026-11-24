@@ -409,8 +409,13 @@ FReply SDragAndDropVerticalBox::OnDrop(const FGeometry& MyGeometry, const FDragD
 					{
 						TSharedPtr<FDragAndDropVerticalBoxOp> DragOp = DragDropEvent.GetOperationAs<FDragAndDropVerticalBoxOp>();
 
-						// Perform the slot changes
-						Children.Move(DragOp->SlotIndexBeingDragged, NodeUnderPositionIndex);
+						// Perform the slot changes.
+						// The dragged index comes from the drag operation (it may originate from another box), and the OnAcceptDrop handler may have
+						// modified the children, so validate both indices before moving.
+						if (DragOp.IsValid() && Children.IsValidIndex(DragOp->SlotIndexBeingDragged) && Children.IsValidIndex(NodeUnderPositionIndex))
+						{
+							Children.Move(DragOp->SlotIndexBeingDragged, NodeUnderPositionIndex);
+						}
 					}
 				}
 			}

@@ -28,7 +28,7 @@ struct TWidgetTypeTraits<class SBoxPanel>
 
 
 /**
- * A BoxPanel contains one child and describes how that child should be arranged on the screen.
+ * A BoxPanel contains any number of children and arranges them in a stack, horizontally or vertically depending on its orientation.
  */
 class SBoxPanel : public SPanel
 {
@@ -155,7 +155,7 @@ protected:
 	/** The Box Panel's children. */
 	TPanelChildren<FSlot> Children;
 
-	/** The Box Panel's orientation; determined at construct time. */
+	/** The Box Panel's orientation; determined at construct time, can be changed with SetOrientation. */
 	EOrientation Orientation;
 };
 
@@ -583,8 +583,8 @@ public:
 	DRAG_DROP_OPERATOR_TYPE(FDragAndDropVerticalBoxOp, FDragDropOperation)
 
 	/** Data this item represent */
-	int32 SlotIndexBeingDragged;
-	SVerticalBox::FSlot* SlotBeingDragged;
+	int32 SlotIndexBeingDragged = INDEX_NONE;
+	SVerticalBox::FSlot* SlotBeingDragged = nullptr;
 
 	virtual ~FDragAndDropVerticalBoxOp() = default;
 };
@@ -707,7 +707,7 @@ private:
 	/** Delegate triggered when a user's drag is dropped in the bounds of this slot item */
 	FOnDragAndDropVerticalBoxDrop OnDrop_Handler;
 
-	/** Brush used to provide feedback that a user can drop below the hovered row. */
+	/** Brushes used to provide feedback that a user can drop above or below the hovered row. */
 	FSlateBrush DropIndicator_Above;
 	FSlateBrush DropIndicator_Below;
 

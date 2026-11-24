@@ -47,7 +47,7 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 	, EnabledRefCVar(
 		TEXT("SlateDebugger.Update.Enable")
 		, bEnabledCVarValue
-		, TEXT("Start/Stop the painted widget debug tool. It shows when widgets are updated.")
+		, TEXT("Start/Stop the update widget debug tool. It shows when widgets are updated.")
 		, FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebuggerUpdate::HandleEnabled))
 	, ToggleLegendCommand(
 		TEXT("SlateDebugger.Update.ToggleLegend"),
@@ -68,7 +68,7 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 	, InvalidationRootFilterRefCVar(
 		TEXT("SlateDebugger.Update.SetInvalidationRootIdFilter"),
 		InvalidationRootIdFilter,
-		TEXT("Option to show only the widgets that are part of an invalidation root."))
+		TEXT("Option to show only the widgets that are part of the invalidation root with this id (-1 to show the widgets of all invalidation roots)."))
 	, OnlyProjectContentRefCVar(
 		TEXT("SlateDebugger.Update.OnlyProjectContent"),
 		bDebugProjectContentOnly,
@@ -110,6 +110,8 @@ FConsoleSlateDebuggerUpdate::FConsoleSlateDebuggerUpdate()
 		DrawWidgetNameColor = TmpColor;
 	}	
 	GConfig->GetInt(TEXT("SlateDebugger.Update"), TEXT("MaxNumberOfWidgetInList"), MaxNumberOfWidgetInList, *GEditorPerProjectIni);
+	// The ini value is user-editable; a negative limit would draw the "more updates" summary above the list with an inflated count.
+	MaxNumberOfWidgetInList = FMath::Max(0, MaxNumberOfWidgetInList);
 	GConfig->GetFloat(TEXT("SlateDebugger.Update"), TEXT("CacheDuration"), CacheDuration, *GEditorPerProjectIni);
 }
 
@@ -191,7 +193,7 @@ void FConsoleSlateDebuggerUpdate::HandleSetWidgetUpdateFlagsFilter(const TArray<
 		bool bFirstFlag = true;
 		auto AddPipeChar = [&]()
 		{
-			if (bFirstFlag)
+			if (!bFirstFlag)
 			{
 				Message << TEXT("|");
 			}
@@ -203,17 +205,17 @@ void FConsoleSlateDebuggerUpdate::HandleSetWidgetUpdateFlagsFilter(const TArray<
 			AddPipeChar();
 			Message << TEXT("Tick");
 		}
-		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsTick))
+		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsActiveTimerUpdate))
 		{
 			AddPipeChar();
 			Message << TEXT("ActiveTimer");
 		}
-		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsTick))
+		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsRepaint))
 		{
 			AddPipeChar();
 			Message << TEXT("Repaint");
 		}
-		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsTick))
+		if (EnumHasAnyFlags(WidgetUpdateFlagsFilter, EWidgetUpdateFlags::NeedsVolatilePaint))
 		{
 			AddPipeChar();
 			Message << TEXT("VolatilePaint");
@@ -350,11 +352,11 @@ void FConsoleSlateDebuggerUpdate::HandleWidgetUpdate(const FSlateDebuggingWidget
 			{
 				if (FWidgetInfo* WidgetInfo = UpdatedWidgets.Find(WidgetId))
 				{
-					WidgetInfo->Update(Args.Widget, Args.UpdateFlags);
+					WidgetInfo->Update(Args.Widget, UpdateFlags);
 				}
 				else
 				{
-					UpdatedWidgets.Emplace(WidgetId, FWidgetInfo{ Args.Widget, Args.UpdateFlags });
+					UpdatedWidgets.Emplace(WidgetId, FWidgetInfo{ Args.Widget, UpdateFlags });
 				}
 			}
 		}
@@ -462,7 +464,7 @@ void FConsoleSlateDebuggerUpdate::HandlePaintDebugInfo(const FPaintArgs& InArgs,
 	if (bDisplayWidgetsNameList && NumberOfWidget > MaxNumberOfWidgetInList)
 	{
 		FString WidgetDisplayName = FString::Printf(TEXT("   %d more updates"), NumberOfWidget - MaxNumberOfWidgetInList);
-		MakeText(WidgetDisplayName, FVector2f(0.f, (12.f * NumberOfWidget) + TextElementY), FLinearColor::White);
+		MakeText(WidgetDisplayName, FVector2f(0.f, (12.f * MaxNumberOfWidgetInList) + TextElementY), FLinearColor::White);
 	}
 }
 

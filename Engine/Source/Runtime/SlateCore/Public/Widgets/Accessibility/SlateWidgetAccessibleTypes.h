@@ -15,7 +15,7 @@ struct FAccessibleWidgetData
 	}
 	FAccessibleWidgetData(const TAttribute<FText>& InAccessibleText, const TAttribute<FText>& InAccessibleSummaryText = TAttribute<FText>(), bool bInCanChildrenBeAccessible = true)
 		: bCanChildrenBeAccessible(bInCanChildrenBeAccessible)
-		, AccessibleBehavior(InAccessibleSummaryText.IsSet() ? EAccessibleBehavior::Custom : EAccessibleBehavior::NotAccessible)
+		, AccessibleBehavior(InAccessibleText.IsSet() ? EAccessibleBehavior::Custom : EAccessibleBehavior::NotAccessible)
 		, AccessibleSummaryBehavior(InAccessibleSummaryText.IsSet() ? EAccessibleBehavior::Custom : EAccessibleBehavior::Auto)
 		, AccessibleText(InAccessibleText)
 		, AccessibleSummaryText(InAccessibleSummaryText)

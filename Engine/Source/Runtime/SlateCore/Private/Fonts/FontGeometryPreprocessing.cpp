@@ -88,6 +88,12 @@ static bool ScanlineEquivalence(const msdfgen::Shape& A, const msdfgen::Shape& B
 
 bool PreprocessFontGeometry(FPreprocessedFontGeometry& OutPreprocessedFontGeometry, FT_Face InFreeTypeFace)
 {
+	// The face is null if FreeType failed to open it (eg, a broken sub-face of a font collection)
+	if (!InFreeTypeFace)
+	{
+		return false;
+	}
+
 	int StatNumFullGeometry = 0;
 	int StatNumWindings = 0;
 	int NumCorrectWindings = 0;
@@ -203,7 +209,7 @@ bool PreprocessFontGeometry(FPreprocessedFontGeometry& OutPreprocessedFontGeomet
 		}
 	}
 
-	UE_LOGF(LogSlate, Log, "Preprocessed geometry for font %s is %d bytes, containing %d paths and %d windings out of %d total glyphs.", InFreeTypeFace->family_name, int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
+	UE_LOGF(LogSlate, Log, "Preprocessed geometry for font %s is %d bytes, containing %d paths and %d windings out of %d total glyphs.", InFreeTypeFace->family_name ? InFreeTypeFace->family_name : "<unnamed>", int(OutPreprocessedFontGeometry.GetDataSize()), StatNumFullGeometry, StatNumWindings, int(InFreeTypeFace->num_glyphs));
 
 	return true;
 }

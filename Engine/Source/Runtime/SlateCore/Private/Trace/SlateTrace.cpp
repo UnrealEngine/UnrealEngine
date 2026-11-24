@@ -428,7 +428,7 @@ void FSlateTrace::WidgetInvalidated(const SWidget* Widget, const SWidget* Invest
 		{
 			LowLevelTasks::ETaskPriority SymbolResolvePriority = LowLevelTasks::ETaskPriority::BackgroundNormal;
 
-			// Note: Done in seperate thread as symbol resolution is very slow, possibly 1~80ms based on widget complexity.
+			// Note: Done in a separate thread as symbol resolution is very slow, possibly 1~80ms based on widget complexity.
 			UE::Tasks::Launch(UE_SOURCE_LOCATION, [Cycle, StackTrace, StackTraceDepth]()
 			{
 				const SIZE_T CallStackSize = 65535;
@@ -476,6 +476,7 @@ void FSlateTrace::RootInvalidated(const SWidget* Widget, const SWidget* Investig
 		FSlateTrace::ConditionallyUpdateWidgetInfo(Widget);
 
 		++SlateTraceDetail::GFrameInvalidateCount;
+		++SlateTraceDetail::GFrameRootInvalidateCount;
 
 		const uint64 WidgetId = SlateTraceDetail::GetWidgetId(Widget);
 		const uint64 InvestigatorId = SlateTraceDetail::GetWidgetIdIfValid(Investigator);

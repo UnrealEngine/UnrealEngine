@@ -30,7 +30,7 @@ struct FSlateDynamicImageBrush
 	)
 		: FSlateBrush(ESlateBrushDrawType::Image, FName("None"), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
 		, bRemoveResourceFromRootSet(false)
-		, bIsInitalized(true)
+		, bIsInitialized(true)
 	{
 		bIsDynamicallyLoaded = true;
 		InitFromTextureObject(InTextureName);
@@ -53,7 +53,7 @@ struct FSlateDynamicImageBrush
 	)
 		: FSlateBrush(ESlateBrushDrawType::Image, FName("None"), FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, (UObject*)InTexture)
 		, bRemoveResourceFromRootSet(false)
-		, bIsInitalized(true)
+		, bIsInitialized(true)
 	{
 		bIsDynamicallyLoaded = true;
 		InitFromTextureObject(InTextureName);
@@ -74,7 +74,7 @@ struct FSlateDynamicImageBrush
 		ESlateBrushImageType::Type InImageType = ESlateBrushImageType::FullColor )
 		: FSlateBrush(ESlateBrushDrawType::Image, InTextureName, FMargin(0.0f), InTiling, InImageType, InImageSize, InTint, nullptr, true)
 		, bRemoveResourceFromRootSet(false)
-		, bIsInitalized(true)
+		, bIsInitialized(true)
 	{
 		bIsDynamicallyLoaded = true;
 	}
@@ -132,5 +132,5 @@ private:
 	bool bRemoveResourceFromRootSet : 1;
 
 	/** If the resource has been initialized */
-	bool bIsInitalized : 1;
+	bool bIsInitialized : 1;
 };

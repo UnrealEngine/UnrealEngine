@@ -2177,11 +2177,19 @@ bool FSlateFontCache::EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceDa
 		return false;
 	}
 	const TArray<FString> SubFaces = FFreeTypeFace::GetAvailableSubFaces(FTLibrary.Get(), FontFaceData);
+	// The geometries are looked up by FreeType face index, but GetAvailableSubFaces skips sub-faces that fail to open,
+	// so take the face count from FreeType itself: a broken sub-face then keeps an empty entry instead of shifting the later ones.
+	int32 NumFaces = SubFaces.Num();
 	TArray<UE::Slate::FPreprocessedFontGeometry> PreprocessedFontGeometries;
-	PreprocessedFontGeometries.SetNum(SubFaces.Num());
-	for (int32 SubFaceIndex = 0; SubFaceIndex < SubFaces.Num(); ++SubFaceIndex)
+	PreprocessedFontGeometries.SetNum(NumFaces);
+	for (int32 SubFaceIndex = 0; SubFaceIndex < NumFaces; ++SubFaceIndex)
 	{
 		const FFreeTypeFace FreeTypeFace(FTLibrary.Get(), FontFaceData, SubFaceIndex, EFontLayoutMethod::Metrics);
+		if (FreeTypeFace.GetFace() && FreeTypeFace.GetFace()->num_faces > NumFaces)
+		{
+			NumFaces = int32(FreeTypeFace.GetFace()->num_faces);
+			PreprocessedFontGeometries.SetNum(NumFaces);
+		}
 		UE::Slate::PreprocessFontGeometry(PreprocessedFontGeometries[SubFaceIndex], FreeTypeFace.GetFace());
 	}
 	FontFaceData->SetPreprocessedFontGeometries((TArray<UE::Slate::FPreprocessedFontGeometry> &&) PreprocessedFontGeometries);

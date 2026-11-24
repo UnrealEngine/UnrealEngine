@@ -34,6 +34,10 @@ FPlatformUserId FInputEvent::GetPlatformUserId() const
 
 FGeometry FInputEvent::FindGeometry(const TSharedRef<SWidget>& WidgetToFind) const
 {
+	if (!ensureMsgf(EventPath != nullptr, TEXT("FindGeometry called on an input event that has no event path (the event was not routed by Slate).")))
+	{
+		return FArrangedWidget::GetNullWidget().Geometry;
+	}
 	return EventPath->FindArrangedWidget(WidgetToFind).Get(FArrangedWidget::GetNullWidget()).Geometry;
 }
 
@@ -141,7 +145,7 @@ FAnalogInputEvent::~FAnalogInputEvent() = default;
 
 FText FAnalogInputEvent::ToText() const
 {
-	return FText::Format(NSLOCTEXT("Events", "AnalogInput", "AnalogInput(key:{0}, value:{1}"), GetKey().GetDisplayName(), AnalogValue);
+	return FText::Format(NSLOCTEXT("Events", "AnalogInput", "AnalogInput(key:{0}, value:{1})"), GetKey().GetDisplayName(), AnalogValue);
 }
 
 FPointerEvent::~FPointerEvent() = default;

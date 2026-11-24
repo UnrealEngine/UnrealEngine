@@ -44,7 +44,7 @@ public:
 		FScopedWidgetPaintTrace(const SWidget* InWidget);
 		~FScopedWidgetPaintTrace();
 
-		uint64 StartCycle;
+		uint64 StartCycle = 0;
 		const SWidget* Widget;
 		int32 StartPaintCount;
 	};
@@ -78,7 +78,7 @@ private:
 	/** Called on all widget updates except for Add & Remove to ensure that trace WidgetInfo is populated */
 	static void ConditionallyUpdateWidgetInfo(const SWidget* Widget);
 
-	/** Called on all widget updates except for Add & Remove to ensure that trace WidgetInfo is populated */
+	/** Called when a trace starts; increments TraceCounter so that the WidgetInfo of every widget is traced again */
 	static void HandleOnTraceStarted(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination);
 
 	/** Used to log a particular widget update, tick timer, repaint, volatile prepass, etc. See: 'EWidgetUpdateFlags' for more info */

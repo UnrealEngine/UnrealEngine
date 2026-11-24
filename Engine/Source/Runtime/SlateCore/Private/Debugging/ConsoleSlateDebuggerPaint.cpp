@@ -111,6 +111,8 @@ void FConsoleSlateDebuggerPaint::StartDebugging_Internal()
 {
 	FConsoleSlateDebuggerPassBase::StartDebugging_Internal();
 	
+	// StartDebugging_Internal can be called again while already enabled, see FConsoleSlateDebuggerPassBase::StartDebugging_Internal.
+	FSlateDebugging::EndWidgetPaint.RemoveAll(this);
 	FSlateDebugging::EndWidgetPaint.AddRaw(this, &FConsoleSlateDebuggerPaint::HandleEndWidgetPaint);
 }
 

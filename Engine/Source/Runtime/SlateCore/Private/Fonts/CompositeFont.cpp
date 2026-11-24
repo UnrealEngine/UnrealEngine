@@ -445,6 +445,11 @@ void FStandaloneCompositeFont::AddReferencedObjects(FReferenceCollector& Collect
 		TypefaceEntry.Font.AddReferencedObjects(Collector);
 	}
 
+	for (FTypefaceEntry& TypefaceEntry : FallbackTypeface.Typeface.Fonts)
+	{
+		TypefaceEntry.Font.AddReferencedObjects(Collector);
+	}
+
 	for (FCompositeSubFont& SubFont : SubTypefaces)
 	{
 		for (FTypefaceEntry& TypefaceEntry : SubFont.Typeface.Fonts)

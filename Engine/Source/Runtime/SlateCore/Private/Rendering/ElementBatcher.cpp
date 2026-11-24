@@ -227,7 +227,7 @@ void FSlateBatchData::MergeRenderBatches()
 			{
 				++NumLayers;
 			}
-			CurLayerId = PrevLayerId;
+			PrevLayerId = CurLayerId;
 #endif
 
 			if (PrevBatch != nullptr)
@@ -322,7 +322,14 @@ void FSlateElementBatcher::AddElements(FSlateWindowElementList& WindowElementLis
 	check(BatchDataHDR->GetRenderBatches().Num() == 0);
 
 
-	FVector2f ViewportSize = UE::Slate::CastToVector2f(WindowElementList.GetPaintWindow()->GetViewportSize());
+	// The paint window is only weakly referenced by the element list and the renderer only validates the render window,
+	// so fall back to the render window (and then to a zero size) instead of dereferencing a null paint window.
+	const SWindow* PaintWindow = WindowElementList.GetPaintWindow();
+	if (PaintWindow == nullptr)
+	{
+		PaintWindow = WindowElementList.GetRenderWindow();
+	}
+	FVector2f ViewportSize = PaintWindow ? UE::Slate::CastToVector2f(PaintWindow->GetViewportSize()) : FVector2f::ZeroVector;
 
 	PrecachedClippingStates = &WindowElementList.ClippingManager.GetClippingStates();
 
@@ -1204,7 +1211,7 @@ void FSlateElementBatcher::AddBoxElements(const FSlateDrawElementArray<ElementTy
 		}
 
 		RenderBatch.SourceVertices->Reserve(RenderBatch.SourceVertices->Num() + NumVertexes);
-		RenderBatch.SourceIndices->Reserve(RenderBatch.SourceIndices->Num() + NumVertexes);
+		RenderBatch.SourceIndices->Reserve(RenderBatch.SourceIndices->Num() + NumIndices);
 	};
 
 	GenerateIndexedVertexBatches(DrawElements, AddBoxElementInternal, GenerateBoxElementBatchParams, ReserveBoxElementBatch);
@@ -2162,7 +2169,9 @@ struct FLineBuilder
 	 * @param ElementScale		Element layout scale, used to convert screenspace thickness/radius.
 	 * @param HalfThickness		Half thickness of the lines in screenspace pixels.
 	 * @param FilterRadius		Antialiasing filter radius in screenspace pixels.
-	 * @param AngleCosineLimit	Miter Angle Limit after being passed through AngleCosine.
+	 * @param MiterAngleLimit	Miter angle limit in degrees, corners sharper than this are split instead of mitered.
+	 * @param InDashLength		Length of each dash, values below 1 draw a solid line.
+	 * @param InDashOffset		Offset applied to the start of the dash pattern.
 	 */
 	FLineBuilder(FSlateRenderBatch& InRenderBatch, const FSlateRenderTransform& InRenderTransform, float ElementScale, float HalfThickness, float FilterRadius, float MiterAngleLimit, float InDashLength, float InDashOffset) :
 		RenderBatch(InRenderBatch),
@@ -2378,7 +2387,7 @@ private:
 	}
 
 	/**
-	 * Calculate num elements in start cap
+	 * Calculate num elements in end cap
 	 */
 	void NumEndCap(float SegmentLength, uint32& OutNumVertex, uint32& OutNumIndex) const
 	{
@@ -2551,7 +2560,7 @@ void FSlateElementBatcher::AddLineElements( const FSlateDrawElementArray<FSlateL
 
 				for (int32 Point = 1; Point < NumPoints; ++Point)
 				{
-					const FColor PointColor = PackedColors.Num() ? PackedColors[Point] : PackedTint;
+					const FColor PointColor = (Point < PackedColors.Num()) ? PackedColors[Point] : PackedTint;
 					RenderBatch.EmplaceVertex(FSlateVertex::Make(RenderTransform, Points[Point], FVector2f::ZeroVector, PointColor, {}, Rounding));
 
 					const uint32 IndexStart = RenderBatch.GetNumVertices();
@@ -2571,8 +2580,9 @@ void FSlateElementBatcher::AddLineElements( const FSlateDrawElementArray<FSlateL
 					const FVector2f StartPos = Points[Point];
 					const FVector2f EndPos = Points[Point + 1];
 
-					const FColor StartColor = PackedColors.Num() ? PackedColors[Point] : PackedTint;
-					const FColor EndColor = PackedColors.Num() ? PackedColors[Point + 1] : PackedTint;
+					// PointColors may contain fewer entries than Points, fall back to the tint like the antialiased path does
+					const FColor StartColor = (Point < PackedColors.Num()) ? PackedColors[Point] : PackedTint;
+					const FColor EndColor = (Point + 1 < PackedColors.Num()) ? PackedColors[Point + 1] : PackedTint;
 
 					const FVector2f SegmentDir = (EndPos - StartPos).GetSafeNormal();
 					const FVector2f Up = GetRotated90(SegmentDir) * LocalHalfThickness;
@@ -2821,8 +2831,9 @@ void FSlateElementBatcher::AddBorderElement( const FSlateBoxElement& DrawElement
 	FSlateShaderResource* Resource = ResourceProxy ? ResourceProxy->Resource : nullptr;
 	if( Resource )
 	{
-		TextureWidth = Resource->GetWidth();
-		TextureHeight = Resource->GetHeight();
+		// Guard against zero sized resources (e.g. a material brush with a zero ImageSize), they would generate NaN UVs below.
+		TextureWidth = Resource->GetWidth() != 0 ? Resource->GetWidth() : 1;
+		TextureHeight = Resource->GetHeight() != 0 ? Resource->GetHeight() : 1;
 	}
 	FVector2f TextureSizeLocalSpace = TransformVector(DrawElement.GetInverseLayoutTransform(), FVector2f((float)TextureWidth, (float)TextureHeight));
  
@@ -3100,7 +3111,7 @@ void FSlateElementBatcher::AddPostProcessPass(const FSlatePostProcessElement& Dr
 	FVector2f SizeUV = (WorldBotRight - WorldTopLeft) / WindowSize;
 
 	// These could be negative with rotation or negative scales.  This is not supported yet
-	if(SizeUV.X > 0 && SizeUV.Y > 0)
+	if(WindowSize.X > 0.f && WindowSize.Y > 0.f && SizeUV.X > 0 && SizeUV.Y > 0)
 	{
 		FShaderParams Params = FShaderParams::MakePixelShaderParams(
 			FVector4f(WorldTopLeft, WorldBotRight),
@@ -3901,7 +3912,8 @@ int32 FSlateElementBatcher::BuildShapedTextSequence(const FShapedTextBuildContex
 		bNeedEllipsis = bWillBeClipped;
 	}
 
-	if (bNeedEllipsis)
+	// The overflow sequence can be null when bForceEllipsis was requested through FTextOverflowArgs without an overflow text
+	if (bNeedEllipsis && Context.OverflowGlyphSequence != nullptr)
 	{
 		// Ellipsis can fit, place it at the current lineX
 		FShapedTextBuildContext EllipsisContext = Context;

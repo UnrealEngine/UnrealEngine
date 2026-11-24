@@ -1351,7 +1351,11 @@ SWindow::FScopedWidgetSlotArguments SWindow::AddPopupLayerSlot()
 /** Counterpart to AddPopupLayerSlot */
 void SWindow::RemovePopupLayerSlot( const TSharedRef<SWidget>& WidgetToRemove )
 {
-	PopupLayer->RemoveSlot( WidgetToRemove );
+	// Only some window types create a popup layer (see ConstructWindowInternals).
+	if (PopupLayer.IsValid())
+	{
+		PopupLayer->RemoveSlot( WidgetToRemove );
+	}
 }
 
 /** @return should this window show up in the taskbar */
@@ -1616,7 +1620,7 @@ bool SWindow::IsTopmostWindow() const
 bool SWindow::IsScreenspaceMouseWithin(FVector2f ScreenspaceMouseCoordinate) const
 {
 	const FVector2f LocalMouseCoordinate = ScreenspaceMouseCoordinate - ScreenPosition;
-	return !LocalMouseCoordinate.ContainsNaN() && NativeWindow->IsPointInWindow(FMath::TruncToInt(LocalMouseCoordinate.X), FMath::TruncToInt(LocalMouseCoordinate.Y));
+	return NativeWindow.IsValid() && !LocalMouseCoordinate.ContainsNaN() && NativeWindow->IsPointInWindow(FMath::TruncToInt(LocalMouseCoordinate.X), FMath::TruncToInt(LocalMouseCoordinate.Y));
 }
 
 /** @return true if this is a user-sized window with a thick edge */
@@ -2052,6 +2056,7 @@ SWindow::SWindow()
 	, bIsModalWindow( false )
 	, bIsMirrorWindow( false )
 	, bShouldPreserveAspectRatio( false )
+	, bIsHDR( false )
 	, bManualManageDPI( false )
 	, bAllowFastUpdate( false )
 	, bAcceptsInput( true )

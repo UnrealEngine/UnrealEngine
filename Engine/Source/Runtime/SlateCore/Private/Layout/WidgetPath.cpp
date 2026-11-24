@@ -95,7 +95,7 @@ TOptional<FWidgetAndPointer> FWidgetPath::FindArrangedWidgetAndCursor( TSharedRe
 	} );
 
 	return (Index != INDEX_NONE)
-		? FWidgetAndPointer( Widgets[Index], VirtualPointerPositions[Index] )
+		? FWidgetAndPointer( Widgets[Index], GetVirtualPointerPosition(Index) )
 		: FWidgetAndPointer();
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -152,7 +152,7 @@ struct FFocusableWidgetMatcher
  * That is, this movement of focus will modify the subtree under Widgets(PathLevel).
  *
  * @param PathLevel					The level in this WidgetPath whose focus to move.
- * @param MoveDirectin				Move focus forward or backward?
+ * @param NavigationType			Move focus forward or backward? (only EUINavigation::Next and EUINavigation::Previous are supported)
  * @param bSearchFromPathWidget		if set false the search for the next will simply start at the beginning or end of the list of children dependant on the direction
  *
  * @return true if the focus moved successfully, false if we were unable to move focus
@@ -452,7 +452,6 @@ FWidgetPath FWeakWidgetPath::ToNextFocusedPath(EUINavigation NavigationType, con
 
 	// Make a copy of the focus path. We will mutate it until it meets the necessary requirements.
 	FWidgetPath NewFocusPath = this->ToWidgetPath();
-	TSharedPtr<SWidget> CurrentlyFocusedWidget = this->Widgets.Last().Pin();
 
 	bool bMovedFocus = false;
 	// Attempt to move the focus starting at the leafmost widget and bubbling up to the root (i.e. the window)

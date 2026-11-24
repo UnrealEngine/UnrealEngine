@@ -30,7 +30,7 @@ struct FSlateTextureData
 
 	// Move from TArray :
 	FSlateTextureData(uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, TArray<uint8>&& InBytes)
-		: Bytes(InBytes)
+		: Bytes(MoveTemp(InBytes))
 		, Width(InWidth)
 		, Height(InHeight)
 		, BytesPerPixel(InBytesPerPixel)

@@ -63,7 +63,7 @@ public:
 		}
 	}
 
-	/** Returns and removes the biggest WidgetIndex from the list. */
+	/** Returns and removes the WidgetIndex with the smallest sort order from the list. */
 	[[nodiscard]] FSlateInvalidationWidgetIndex HeapPop()
 	{
 		check(Heap.Num() > 0);
@@ -74,7 +74,7 @@ public:
 		return Result;
 	}
 
-	/** Removes the biggest WidgetIndex from the list. */
+	/** Removes the WidgetIndex with the smallest sort order from the list. */
 	void HeapPopDiscard()
 	{
 		check(Heap.Num() > 0);
@@ -84,14 +84,14 @@ public:
 		OwnerList[Result].bContainedByWidgetPreHeap = false;
 	}
 	
-	/** Returns the biggest WidgetIndex from the list. */
+	/** Returns the WidgetIndex with the smallest sort order from the list. */
 	[[nodiscard]] inline FSlateInvalidationWidgetIndex HeapPeek() const
 	{
 		check(Heap.Num() > 0);
 		return Heap[0].GetWidgetIndex();
 	}
 	
-	/** Returns the biggest WidgetIndex from the list. */
+	/** Returns the element with the smallest sort order from the list. */
 	[[nodiscard]] inline const FElement& HeapPeekElement() const
 	{
 		check(Heap.Num() > 0);
@@ -110,13 +110,14 @@ public:
 				OwnerList[WidgetIndex].bContainedByWidgetPreHeap = false;
 				Algo::HeapRemoveAt(Heap, Index, SortPredicate());
 				Heap.Pop();
+				++RemoveCount;
 				Index = INDEX_NONE; // start again
 			}
 		}
 		return RemoveCount;
 	}
 
-	/** Empties the list, but doesn't change memory allocations. */
+	/** Empties the list. Memory beyond the inline allocation is released. */
 	void Reset(bool bResetContained)
 	{
 		if (bResetContained)
@@ -282,7 +283,7 @@ public:
 		return RemoveCount;
 	}
 
-	/** Empties the list, but doesn't change memory allocations. */
+	/** Empties the list. Memory beyond the inline allocation is released. */
 	void Reset(bool bResetContained)
 	{
 		if (bResetContained)
@@ -311,7 +312,7 @@ public:
 		return Heap.Num();
 	}
 
-	/** Returns the number of elements in the list. */
+	/** Returns true if the list is heapified. */
 	[[nodiscard]] inline bool IsHeap() const
 	{
 		return bIsHeap;
@@ -446,7 +447,7 @@ public:
 		}
 	}
 
-	/** Returns and removes the biggest WidgetIndex from the list. */
+	/** Returns and removes the element with the smallest sort order from the list. */
 	[[nodiscard]] FElement HeapPop()
 	{
 		check(bIsHeap == true);
@@ -476,7 +477,7 @@ public:
 		return RemoveCount;
 	}
 
-	/** Empties the list, but doesn't change memory allocations. */
+	/** Empties the list. Memory beyond the inline allocation is released. */
 	void Reset(bool bResetContained)
 	{
 		if (bResetContained)
@@ -505,7 +506,7 @@ public:
 		return Heap.Num();
 	}
 
-	/** Returns the number of elements in the list. */
+	/** Returns true if the list is heapified. */
 	[[nodiscard]] inline bool IsHeap() const
 	{
 		return bIsHeap;

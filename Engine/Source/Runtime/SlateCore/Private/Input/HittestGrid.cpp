@@ -169,6 +169,7 @@ FHittestGrid::FHittestGrid()
 	, CullingRect()
 	, NumCells(0, 0)
 	, GridOrigin(0, 0)
+	, GridWindowOrigin(0, 0)
 	, GridSize(0, 0)
 	, CurrentUserIndex(INDEX_NONE)
 	, PaintToHitTestTransform() // Default identity
@@ -948,8 +949,11 @@ void FHittestGrid::RemoveWidget(const SWidget* InWidget)
 		{
 			for (int32 YIndex = UpperLeftCell.Y; YIndex <= LowerRightCell.Y; ++YIndex)
 			{
-				checkSlow(IsValidCellCoord(XIndex, YIndex));
-				CellAt(XIndex, YIndex).RemoveIndex(WidgetIndex);
+				// Mirror AddWidget: a widget added while the grid had no cells (zero-sized hittest area) stores (-1,-1) as its cells.
+				if (IsValidCellCoord(XIndex, YIndex))
+				{
+					CellAt(XIndex, YIndex).RemoveIndex(WidgetIndex);
+				}
 			}
 		}
 

@@ -667,9 +667,12 @@ void FSlateCachedElementList::DestroyCachedData()
 			if (FSlateRenderer* SlateRenderer = FSlateApplicationBase::Get().GetRenderer())
 			{
 				SlateRenderer->DestroyCachedFastPathRenderingData(CachedRenderingData);
+				CachedRenderingData = nullptr;
 			}
 		}
-		else
+
+		// No renderer to defer the destruction to (Slate not initialized or renderer already gone), so delete it directly.
+		if (CachedRenderingData)
 		{
 			delete CachedRenderingData;
 		}

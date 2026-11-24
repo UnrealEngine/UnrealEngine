@@ -233,9 +233,6 @@ void FSlateDrawElement::ApplyPositionOffset(FVector2f InOffset)
 {
 	SetPosition(Position + InOffset);
 	RenderTransform = Concatenate(RenderTransform, InOffset);
-
-	// Recompute cached layout to render transform
-	const FSlateLayoutTransform InverseLayoutTransform(Inverse(FSlateLayoutTransform(Scale, Position)));
 }
 
 void FSlateDrawElement::MakeDebugQuad( FSlateWindowElementList& ElementList, uint32 InLayer, const FPaintGeometry& PaintGeometry, FLinearColor Tint)

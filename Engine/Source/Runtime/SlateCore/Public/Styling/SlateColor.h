@@ -77,7 +77,8 @@ public:
 
 
 	/*
-	 * Creates a new Slate color that is linked to the given values.
+	 * Creates a new Slate color from the value of the given shared color.
+	 * The value is copied; the new Slate color is not linked to InColor.
 	 *
 	 * @param InColor The color value to assign.
 	 */
@@ -131,9 +132,9 @@ public:
 	}
 
 	/**
-	 * If the color rule is set to UseColor_Specified_Link, this will copy the linked color internally,
+	 * If the color rule is set to UseColor_ColorTable, this will copy the color from the color table internally,
 	 * unlink it and set the color rule to UseColor_Specified.
-	 * Nothing happens if the color rule is not set to UseColor_Specified_Link.
+	 * Nothing happens if the color rule is not set to UseColor_ColorTable.
 	 */
 	void Unlink()
 	{
@@ -184,7 +185,7 @@ public:
 		return FSlateColor( ESlateColorStylingMode::UseColor_Foreground_Subdued );
 	}
 
-	/** @returns an FSlateColor that is the subdued version of the widget's foreground. */
+	/** @returns an FSlateColor that uses the foreground color defined in a widget specific style. */
 	static FSlateColor UseStyle()
 	{
 		return FSlateColor(ESlateColorStylingMode::UseColor_UseStyle);
@@ -216,7 +217,7 @@ protected:
 
 private:
 	// Id to a color in a color table to be used with ESlateColorStylingMode::UseColor_ColorTable
-	EStyleColor ColorTableId;
+	EStyleColor ColorTableId = EStyleColor(0);
 };
 
 template<>

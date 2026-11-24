@@ -48,7 +48,9 @@ void FSlateWidgetTracker::AddTrackedWidget(const SWidget* WidgetToTrack, FName T
 
 void FSlateWidgetTracker::RemoveTrackedWidget(const SWidget* WidgetToStopTracking)
 {
-	if (IsEnabled() && WidgetToStopTracking != nullptr)
+	// Removal is not gated by IsEnabled(): the tracker may have been disabled after the widget was added,
+	// and keeping the entry would leave a dangling pointer once the widget is destroyed.
+	if (WidgetToStopTracking != nullptr && TrackedWidgets.Num() > 0)
 	{
 		TArray<FName, FConcurrentLinearArrayAllocator> AllTags;
 		TrackedWidgets.GenerateKeyArray(AllTags);
@@ -56,7 +58,12 @@ void FSlateWidgetTracker::RemoveTrackedWidget(const SWidget* WidgetToStopTrackin
 		{
 			if (TArray<const SWidget*>* TrackedWidgetsOfTag = TrackedWidgets.Find(Tag))
 			{
-				TrackedWidgetsOfTag->Remove(WidgetToStopTracking);
+				// Only notify listeners of tags the widget was actually tracked with, once per registration (each one was notified as added).
+				const int32 NumRemoved = TrackedWidgetsOfTag->Remove(WidgetToStopTracking);
+				if (NumRemoved == 0)
+				{
+					continue;
+				}
 
 				if (TrackedWidgetsOfTag->Num() == 0)
 				{
@@ -65,7 +72,10 @@ void FSlateWidgetTracker::RemoveTrackedWidget(const SWidget* WidgetToStopTrackin
 
 				if (FTrackedWidgetsChangedEvent* TrackedWidgetsChangedEvent = TrackedWidgetsChangedEvents.Find(Tag))
 				{
-					TrackedWidgetsChangedEvent->Broadcast(WidgetToStopTracking, Tag, ETrackedSlateWidgetOperations::RemovedTrackedWidget);
+					for (int32 RemovedIndex = 0; RemovedIndex < NumRemoved; ++RemovedIndex)
+					{
+						TrackedWidgetsChangedEvent->Broadcast(WidgetToStopTracking, Tag, ETrackedSlateWidgetOperations::RemovedTrackedWidget);
+					}
 				}
 			}
 		}

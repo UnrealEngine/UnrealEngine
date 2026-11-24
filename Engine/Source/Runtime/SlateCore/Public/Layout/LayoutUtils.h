@@ -1090,7 +1090,8 @@ static void ArrangeChildrenInStack(EFlowDirection InLayoutFlow, const InputChild
 
 	// Track the bounds of the arranged widgets.
 	FVector2D ArrangedWidgetsMin = FVector2D(FLT_MAX, FLT_MAX);
-	FVector2D ArrangedWidgetsMax = FVector2D(FLT_MIN, FLT_MIN);
+	// Note: FLT_MIN is the smallest positive float, use -FLT_MAX so bounds that are entirely negative (e.g. scrolled content) are tracked correctly.
+	FVector2D ArrangedWidgetsMax = FVector2D(-FLT_MAX, -FLT_MAX);
 
 	for (SlotIteratorType It(InChildren, Orientation, InLayoutFlow); It; ++It)
 	{

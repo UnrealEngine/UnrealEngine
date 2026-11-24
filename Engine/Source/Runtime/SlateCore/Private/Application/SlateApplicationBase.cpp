@@ -100,10 +100,30 @@ void FSlateApplicationBase::GetSafeZoneRatio(FMargin& SafeZoneRatio)
 		float HalfWidth = (Metrics.PrimaryDisplayWidth * 0.5f);
 		float HalfHeight = (Metrics.PrimaryDisplayHeight * 0.5f);
 		SafeZoneRatio = Metrics.TitleSafePaddingSize;
-		SafeZoneRatio.Left /= HalfWidth;
-		SafeZoneRatio.Top /= HalfHeight;
-		SafeZoneRatio.Right /= HalfWidth;
-		SafeZoneRatio.Bottom /= HalfHeight;
+
+		// The display size can be zero (e.g. no display attached).
+		// Avoid dividing by zero, which would propagate NaN or infinite values into the safe zone layout.
+		if (HalfWidth > 0.0f)
+		{
+			SafeZoneRatio.Left /= HalfWidth;
+			SafeZoneRatio.Right /= HalfWidth;
+		}
+		else
+		{
+			SafeZoneRatio.Left = 0.0f;
+			SafeZoneRatio.Right = 0.0f;
+		}
+
+		if (HalfHeight > 0.0f)
+		{
+			SafeZoneRatio.Top /= HalfHeight;
+			SafeZoneRatio.Bottom /= HalfHeight;
+		}
+		else
+		{
+			SafeZoneRatio.Top = 0.0f;
+			SafeZoneRatio.Bottom = 0.0f;
+		}
 	}
 }
 

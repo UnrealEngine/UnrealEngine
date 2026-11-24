@@ -157,8 +157,9 @@ protected:
 	/**
 	 * Finds the optimal slot for a texture in the atlas
 	 * 
-	 * @param Width The width of the texture we are adding
-	 * @param Height The height of the texture we are adding
+	 * @param InWidth The width of the texture we are adding (without padding)
+	 * @param InHeight The height of the texture we are adding (without padding)
+	 * @return The allocated slot (including padding), or nullptr if the texture does not fit in the atlas
 	 */
 	SLATECORE_API const FAtlasedTextureSlot* FindSlotForTexture( uint32 InWidth, uint32 InHeight );
 
@@ -265,7 +266,7 @@ struct FAtlasSlotInfo
 
 	bool operator!= (const FAtlasSlotInfo& Other) const
 	{
-		return AtlasSlotRect != Other.AtlasSlotRect & TextureName != Other.TextureName;
+		return AtlasSlotRect != Other.AtlasSlotRect || TextureName != Other.TextureName;
 	}
 
 	FSlateRect AtlasSlotRect;

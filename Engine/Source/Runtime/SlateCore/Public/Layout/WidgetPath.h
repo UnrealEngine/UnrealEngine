@@ -66,7 +66,9 @@ public:
 	/** Get the virtual representation of the mouse at each level in the widget path. */
 	TOptional<FVirtualPointerPosition> GetVirtualPointerPosition(int32 Index) const
 	{
-		return VirtualPointerPositions[Index];
+		// VirtualPointerPositions is only filled when the path is built from FWidgetAndPointer (e.g. by hit-testing or FWeakWidgetPath::ToWidgetPath).
+		// Paths built from FArrangedChildren, GetPathDownTo or ExtendPathTo can have fewer entries than Widgets.
+		return VirtualPointerPositions.IsValidIndex(Index) ? VirtualPointerPositions[Index] : TOptional<FVirtualPointerPosition>();
 	}
 	
 	/** @return true if the WidgetToFind is in this WidgetPath, false otherwise. */
@@ -159,7 +161,7 @@ public:
 	 * That is, this movement of focus will modify the subtree under Widgets(PathLevel).
 	 *
 	 * @param PathLevel					The level in this WidgetPath whose focus to move.
-	 * @param MoveDirectin				Move focus forward or backward?
+	 * @param NavigationType			Move focus forward or backward? (only EUINavigation::Next and EUINavigation::Previous are supported)
 	 * @param bSearchFromPathWidget		if set false the search for the next will simply start at the beginning or end of the list of children dependant on the direction
 	 *
 	 * @return true if the focus moved successfully, false if we were unable to move focus

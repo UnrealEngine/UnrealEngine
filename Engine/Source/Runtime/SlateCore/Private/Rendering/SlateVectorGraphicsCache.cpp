@@ -123,6 +123,9 @@ void FSlateVectorGraphicsCache::UpdateCache()
 						if (NewSlot)
 						{
 							FoundAtlas = Atlas.Get();
+							// Stop at the first atlas that accepted the texture, otherwise it would also be copied into every later atlas
+							// with free space, and a later full atlas would reset NewSlot to null and force a needless new atlas page.
+							break;
 						}
 					}
 
@@ -218,5 +221,8 @@ void FSlateVectorGraphicsCache::DeleteResources()
 	Atlases.Empty();
 	NonAtlasedTextures.Empty();
 	ResourceMap.Empty();
+	// Every pending request has a matching entry in ResourceMap (UpdateCache uses FindChecked on it),
+	// so pending requests must be dropped together with the map.
+	PendingRequests.Empty();
 }
 

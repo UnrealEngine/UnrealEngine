@@ -204,7 +204,7 @@ struct FToolBarStyle : public FSlateWidgetStyle
 		return *this;
 	}
 
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.Padding instead"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use WrapButtonStyle.WrapButtonIndex instead"))
 	int32 WrapButtonIndex_DEPRECATED;
 	UE_DEPRECATED(5.6, "Use WrapButtonStyle instead")
 	FToolBarStyle& SetWrapButtonIndex(int32 InWrapButtonIndex)

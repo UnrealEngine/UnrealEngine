@@ -653,7 +653,7 @@ public:
 	}
 
 	/**
-	 * Called by Slate when a mouse button is released inside the viewport
+	 * Called by Slate when the mouse is moved inside the viewport
 	 *
 	 * @param MyGeometry	Information about the location and size of the viewport
 	 * @param MouseEvent	Information about the mouse event
@@ -673,10 +673,10 @@ public:
 	SLATECORE_API virtual FReply OnMouseWheel( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent );
 
 	/**
-	 * Called by Slate when the mouse wheel is used inside the viewport
+	 * Called by Slate when a mouse button is double clicked inside the viewport
 	 *
-	 * @param MyGeometry	Information about the location and size of the viewport
-	 * @param MouseEvent	Information about the mouse event
+	 * @param InMyGeometry	Information about the location and size of the viewport
+	 * @param InMouseEvent	Information about the mouse event
 	 *
 	 * @return Whether the event was handled along with possible requests for the system to take action.
 	 */
@@ -903,7 +903,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	// Deprecated API
 
-	struct UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw instead") FSlateCustomDrawParams
+	struct UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead") FSlateCustomDrawParams
 	{
 		FMatrix44f ViewProjectionMatrix;
 		FVector2f ViewOffset;
@@ -914,15 +914,15 @@ public:
 		bool bIsHDR = false;
 	};
 
-	UE_DEPRECATED(5.4, "Use ICustomSlateElement::Draw instead.")
+	UE_DEPRECATED(5.4, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
 	virtual void DrawRenderThread(FRHICommandListImmediate& RHICmdList, const void* RenderTarget) {}
 
-	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw instead.")
+	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void Draw_RenderThread(FRHICommandListImmediate& RHICmdList, const void* RenderTarget, const FSlateCustomDrawParams& Params) {}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw instead.")
+	UE_DEPRECATED(5.5, "Use ICustomSlateElement::Draw_RenderThread(FRDGBuilder&, const FDrawPassInputs&) instead.")
 	virtual bool UsesAdditionalRHIParams() const { return false; }
 
 	//////////////////////////////////////////////////////////////////////////

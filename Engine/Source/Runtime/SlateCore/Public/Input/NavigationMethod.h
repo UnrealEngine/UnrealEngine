@@ -28,8 +28,8 @@ protected:
 	using FWidgetFunc = TFunction<bool(const TSharedPtr<SWidget>)>;
 	SLATECORE_API void ForEachFocusableWidgetsInCell(int32 X, int32 Y, const FNavigationReply& NavigationReply, int32 UserIndex, FWidgetFunc WidgetFunc);
 	
-	const FHittestGrid* HittestGrid;
-	TArray<FDebugWidgetResult>* IntermediateResultsPtr;
+	const FHittestGrid* HittestGrid = nullptr;
+	TArray<FDebugWidgetResult>* IntermediateResultsPtr = nullptr;
 	TSet<TSharedPtr<SWidget>> DisabledDestinations;
 
 private:

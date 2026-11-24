@@ -9,11 +9,12 @@ namespace SlateAttributePrivate
 {
 	/**
 	 * Attribute object
+	 * ContainerType - The owner of the attribute: SWidget or ISlateAttributeContainer.
 	 * InObjectType - Type of the value to store
 	 * InInvalidationReasonPredicate - Predicate that returns the type of invalidation to do when the value changes (e.g layout or paint)
 	 *								The invalidation can be overridden per widget. (This use memory allocation. See FSlateAttributeMetadata.)
 	 * InComparePredicateType - Predicate to compare the cached value with the Getter.
-	 * bInIsExternal - The attribute life is not controlled by the SWidget.
+	 * InAttributeType - Member (lives in the SWidget), Managed (can be moved, life not controlled by the SWidget) or Contained (lives in an ISlateAttributeContainer).
 	 */
 	template<typename ContainerType, typename InObjectType, typename InInvalidationReasonPredicate, typename InComparePredicateType, ESlateAttributeType InAttributeType>
 	struct TSlateAttributeBase : public FSlateAttributeImpl
@@ -479,12 +480,12 @@ namespace SlateAttributePrivate
 			return ProtectedIsBound(Widget, InAttributeType);
 		}
 
-		/** @return True if they have the same Getter or the same value. */
+		/** @return True if they have the same Getter or the same value. Both attributes must belong to Widget. */
 		[[nodiscard]] bool IdenticalTo(const ContainerType& Widget, const TSlateAttributeBase& Other) const
 		{
 			VerifyOwningWidget(Widget);
 			FDelegateHandle ThisDelegateHandle = ProtectedFindGetterHandle(Widget, InAttributeType);
-			FDelegateHandle OthersDelegateHandle = ProtectedFindGetterHandle(Widget, InAttributeType);
+			FDelegateHandle OthersDelegateHandle = Other.ProtectedFindGetterHandle(Widget, InAttributeType);
 			if (ThisDelegateHandle == OthersDelegateHandle)
 			{
 				if (ThisDelegateHandle.IsValid())

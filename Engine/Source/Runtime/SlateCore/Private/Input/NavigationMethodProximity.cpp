@@ -77,9 +77,13 @@ TSharedPtr<SWidget> FNavigationMethodProximity::FindFocusableWidgetFromRect(cons
 		// Scan in reverse to support removal during iteration
 		for (int32 CellsToSearchIndex = CellsToSearch.Num() - 1; CellsToSearchIndex >= 0; --CellsToSearchIndex )
 		{
-			FCellSearchInfo& SearchInfo = CellsToSearch[CellsToSearchIndex];
-			FCellSearchResult CellResult = FindBestWidgetInCell(SearchInfo, BoundaryRect, Direction, NavigationReply, UserIndex);	
-			SearchInfo.CurrentCellPoint += CellDelta;
+			FCellSearchInfo& SearchInfoInArray = CellsToSearch[CellsToSearchIndex];
+			FCellSearchResult CellResult = FindBestWidgetInCell(SearchInfoInArray, BoundaryRect, Direction, NavigationReply, UserIndex);
+			SearchInfoInArray.CurrentCellPoint += CellDelta;
+
+			// Work on a copy: CellsToSearch is modified below (RemoveAt, and HandleBoundaryRule may append cells),
+			// which would invalidate a reference into the array.
+			FCellSearchInfo SearchInfo = SearchInfoInArray;
 
 			if (CellResult.Widget.IsValid())
 			{

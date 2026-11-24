@@ -395,7 +395,9 @@ void FSlateTextShaper::PerformKerningOnlyTextShaping(const TCHAR* InText, const 
 			}
 
 			// Only scalable font types can use sub-font scaling
-			if (FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && !FT_IS_SCALABLE(FaceGlyphData.FaceAndMemory->GetFace()))
+			// Note: A face that failed to load is not loading but has no FT_Face,
+			// so test IsFaceValid before using FT_IS_SCALABLE (which dereferences the face).
+			if (FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FT_IS_SCALABLE(FaceGlyphData.FaceAndMemory->GetFace()))
 			{
 				SubFontScalingFactor = 1.0f;
 			}
@@ -605,7 +607,9 @@ void FSlateTextShaper::PerformHarfBuzzTextShaping(const TCHAR* InText, const int
 			}
 
 			// Only scalable font types can use sub-font scaling
-			if (FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && !FT_IS_SCALABLE(FaceGlyphData.FaceAndMemory->GetFace()))
+			// Note: A face that failed to load is not loading but has no FT_Face,
+			// so test IsFaceValid before using FT_IS_SCALABLE (which dereferences the face).
+			if (FaceGlyphData.FaceAndMemory.IsValid() && !FaceGlyphData.FaceAndMemory->IsFaceLoading() && FaceGlyphData.FaceAndMemory->IsFaceValid() && !FT_IS_SCALABLE(FaceGlyphData.FaceAndMemory->GetFace()))
 			{
 				SubFontScalingFactor = 1.0f;
 			}

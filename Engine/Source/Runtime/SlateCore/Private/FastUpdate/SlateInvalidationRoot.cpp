@@ -1155,7 +1155,7 @@ void FSlateInvalidationRoot::ProcessPrepassUpdate()
 	TGuardValue<bool> Tmp(bProcessingPrepassUpdate, true);
 
 #if WITH_SLATE_DEBUGGING
-	if (GSlateInvalidationRootDumpPostInvalidationList)
+	if (GSlateInvalidationRootDumpPrepassInvalidationList)
 	{
 		UE_LOGF(LogSlate, Log, "Dumping Prepass Invalidation List");
 		UE_LOGF(LogSlate, Log, "-------------------");

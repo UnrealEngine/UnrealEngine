@@ -27,15 +27,41 @@ TArray<uint8> FSlateSVGRasterizer::RasterizeSVGFromFile(const FString& Filename,
 {
 	TArray<uint8> PixelData;
 
+#if !UE_SERVER
+	// Reject empty, negative or too large sizes: the buffer size below is an int32 and would otherwise overflow,
+	// making nanosvg write past the end of the allocation.
+	if (PixelSize.X <= 0 || PixelSize.Y <= 0)
+	{
+		// Nothing to rasterize, e.g. a sub-pixel brush size.
+		return PixelData;
+	}
+	const int64 NumPixels = (int64)PixelSize.X * (int64)PixelSize.Y;
+	if (NumPixels > (int64)MAX_int32 / SVGConstants::BPP)
+	{
+		UE_LOGF(LogSlate, Warning, "Unable to rasterize '%ls'. Pixel size %dx%d is too large.", *Filename, PixelSize.X, PixelSize.Y);
+		return PixelData;
+	}
+	const int32 NumBytes = (int32)(NumPixels * SVGConstants::BPP);
+#endif
+
 	FString SVGString;
 	if (FFileHelper::LoadFileToString(SVGString, *Filename))
 	{
 #if !UE_SERVER
 		NSVGimage* Image = nsvgParse(TCHAR_TO_ANSI(*SVGString), "px", SVGConstants::DPI);
 
+		if (Image && (Image->width <= 0.0f || Image->height <= 0.0f))
+		{
+			// A zero sized image would make the scale below infinite or NaN, so produce a transparent image without rasterizing it.
+			UE_LOGF(LogSlate, Warning, "Unable to rasterize '%ls'. The SVG has an empty size.", *Filename);
+			nsvgDelete(Image);
+			Image = nullptr;
+			PixelData.AddZeroed(NumBytes);
+		}
+
 		if (Image)
 		{
-			PixelData.AddUninitialized(PixelSize.X * PixelSize.Y * SVGConstants::BPP);
+			PixelData.AddUninitialized(NumBytes);
 
 			NSVGrasterizer* Rasterizer = nsvgCreateRasterizer();
 

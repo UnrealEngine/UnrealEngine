@@ -32,6 +32,11 @@ void* HarfBuzzMalloc(size_t InSizeBytes)
 void* HarfBuzzCalloc(size_t InNumItems, size_t InItemSizeBytes)
 {
 	LLM_SCOPE_BYTAG(UI_Text);
+	// Like calloc, fail rather than return an undersized block if the total size overflows
+	if (InItemSizeBytes != 0 && InNumItems > SIZE_MAX / InItemSizeBytes)
+	{
+		return nullptr;
+	}
 	const size_t AllocSizeBytes = InNumItems * InItemSizeBytes;
 	if (AllocSizeBytes > 0)
 	{

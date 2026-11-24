@@ -293,7 +293,7 @@ public:
 	 * @param MyCullingRect    The clipping rectangle allocated for this widget and its children.
 	 * @param OutDrawElements   A list of FDrawElements to populate with the output.
 	 * @param LayerId           The Layer onto which this widget should be rendered.
-	 * @param InColorAndOpacity Color and Opacity to be applied to all the descendants of the widget being painted
+	 * @param InWidgetStyle     The widget style (color and opacity) to be applied to all the descendants of the widget being painted
 	 * @param bParentEnabled	True if the parent of this widget is enabled.
 	 * @return The maximum layer ID attained by this widget or any of its children.
 	 */
@@ -515,13 +515,10 @@ public:
 	 * Those require that we let them know whether we can handle the content
 	 * being dragged OnDragEnter.
 	 *
-	 * The concession is to return a can_handled/cannot_handle
-	 * boolean rather than a full FReply.
+	 * Note that this event does not return a reply; it is a notification only.
 	 *
 	 * @param MyGeometry      The geometry of the widget receiving the event.
 	 * @param DragDropEvent   The drag and drop event.
-	 *
-	 * @return A reply that indicated whether the contents of the DragDropEvent can potentially be processed by this widget.
 	 */
 	SLATECORE_API virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent);
 
@@ -972,9 +969,9 @@ public:
 	SLATECORE_API TOptional<EFocusCause> HasAnyUserFocus() const;
 
 	/**
-	 * Gets whether or not the specified users has this widget or any descendant focused.
+	 * Gets whether or not the specified user has any descendant of this widget focused (this widget itself being focused does not count).
 	 *
-	 * @return The optional will be set with the focus cause, if unset this widget doesn't have focus.
+	 * @return true if the specified user has focus on one of this widget's descendants.
 	 */
 	SLATECORE_API bool HasUserFocusedDescendants(int32 UserIndex) const;
 
@@ -1545,7 +1542,8 @@ private:
 		int32 NumBefore = MetaData.Num();
 		for (int32 Index = NumBefore - 1; Index >= 0; --Index)
 		{
-			const auto& MetaDataEntry = MetaData[Index];
+			// Copy the reference: RemoveAtSwap destroys/relocates the array element, and OnRemovedMetadata must receive the removed entry.
+			const TSharedRef<ISlateMetaData> MetaDataEntry = MetaData[Index];
 			if (MetaDataEntry->IsOfType<MetaDataType>())
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
@@ -1561,7 +1559,8 @@ private:
 	{
 		for (int32 Index = MetaData.Num() - 1; Index >= 0; --Index)
 		{
-			const auto& MetaDataEntry = MetaData[Index];
+			// Copy the reference: RemoveAtSwap destroys/relocates the array element, and OnRemovedMetadata must receive the removed entry.
+			const TSharedRef<ISlateMetaData> MetaDataEntry = MetaData[Index];
 			if (MetaDataEntry->IsOfType<MetaDataType>())
 			{
 				checkf(Index != 0 || !HasRegisteredSlateAttribute(), TEXT("The first slot is reserved for SlateAttribute"));
@@ -1812,7 +1811,7 @@ private:
 	 * @param MyCullingRect     The rectangle representing the bounds currently being used to completely cull widgets.  Unless IsChildWidgetCulled(...) returns true, you should paint the widget. 
 	 * @param OutDrawElements   A list of FDrawElements to populate with the output.
 	 * @param LayerId           The Layer onto which this widget should be rendered.
-	 * @param InColorAndOpacity Color and Opacity to be applied to all the descendants of the widget being painted
+	 * @param InWidgetStyle     The widget style (color and opacity) to be applied to all the descendants of the widget being painted
 	 * @param bParentEnabled	True if the parent of this widget is enabled.
 	 * @return The maximum layer ID attained by this widget or any of its children.
 	 */
@@ -1856,9 +1855,9 @@ public:
 	 * In this way, slate can go to sleep when there is no input and no active timer needs to fire.
 	 * When any active timer needs to fire, all of Slate will do a Tick and Paint pass.
 	 * 
-	 * @param Period The time period to wait between each execution of the timer. Pass zero to fire the timer once per frame.
+	 * @param TickPeriod The time period to wait between each execution of the timer. Pass zero to fire the timer once per frame.
 	 *                      If an interval is missed, the delegate is NOT called more than once.
-	 * @param TimerFunction The active timer delegate to call every Period seconds.
+	 * @param TickFunction The active timer delegate to call every TickPeriod seconds.
 	 * @return An active timer handle that can be used to UnRegister later.
 	 */
 	SLATECORE_API TSharedRef<FActiveTimerHandle> RegisterActiveTimer( float TickPeriod, FWidgetActiveTimerDelegate TickFunction );

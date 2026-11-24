@@ -78,7 +78,7 @@ FConsoleSlateDebugger::FConsoleSlateDebugger()
 	, EnableLogCaptureStateChangeEvent(
 		TEXT("SlateDebugger.Event.LogCaptureStateChangeEvent"),
 		bLogCaptureStateChangeEvent,
-		*LOCTEXT("LogCaptureStateChangeEvent", "Log cursor state change events").ToString(),
+		*LOCTEXT("LogCaptureStateChangeEvent", "Log mouse capture state change events").ToString(),
 		FConsoleVariableDelegate::CreateRaw(this, &FConsoleSlateDebugger::OnLogVariablesChanged))
 	, EnableLogCursorChangeEvent(
 		TEXT("SlateDebugger.Event.LogCursorChangeEvent"),
@@ -201,7 +201,8 @@ namespace SlateDebuggerUtils
 				const int32 InputEventEnumValue = (int32)EventEnum->GetValueByNameString(Params[Index]);
 				// We are casting ESlateDebuggingInputEvent::MAX to uint8. Let's make sure it has a valid value. Prefer to crash now than doing bad memory access.
 				check(EventEnum->GetMaxEnumValue() < TNumericLimits<uint8>::Max());
-				if (InputEventEnumValue == INDEX_NONE)
+				// GetValueByNameString can also return the MAX entry, which is not a valid bit in the filter.
+				if (InputEventEnumValue == INDEX_NONE || !Bitfield.IsValidIndex(InputEventEnumValue))
 				{
 					return;
 				}
@@ -254,6 +255,7 @@ void FConsoleSlateDebugger::RemoveListeners()
 	FSlateDebugging::InputEvent.RemoveAll(this);
 	FSlateDebugging::FocusEvent.RemoveAll(this);
 	FSlateDebugging::AttemptNavigationEvent.RemoveAll(this);
+	FSlateDebugging::ExecuteNavigationEvent.RemoveAll(this);
 	FSlateDebugging::MouseCaptureEvent.RemoveAll(this);
 	FSlateDebugging::CursorChangedEvent.RemoveAll(this);
 

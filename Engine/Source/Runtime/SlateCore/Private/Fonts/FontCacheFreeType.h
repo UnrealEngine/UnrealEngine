@@ -75,9 +75,9 @@ FT_F26Dot6 Round26Dot6(const FT_F26Dot6 InValue);
 FT_Fixed DetermineEmScale(const uint16 InEmSize, const FT_F26Dot6 InPpem);
 
 /**
-* Determine the rounded Ppem and then from it determine the EmScale, in one call.
+* Determine the Ppem from the given render size in pixels (see ComputeFontPixelSize) and then from it determine the EmScale, in one call.
 */
-FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const float InFontSize, const float InFontScale);
+FT_Fixed DeterminePpemAndEmScale(const uint16 InEmSize, const uint32 InRenderSize);
 
 
 /**

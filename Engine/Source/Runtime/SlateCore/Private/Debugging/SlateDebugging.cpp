@@ -238,7 +238,7 @@ FText FSlateDebuggingCursorQueryEventArgs::ToText() const
 	FText EventText;
 	if (Reply.GetCursorWidget().IsValid())
 	{
-		static const FText InputEventFormat = LOCTEXT("CursorChangedToWidget", "{0} To Widget: {0} (Widget: {1})");
+		static const FText InputEventFormat = LOCTEXT("CursorChangedToWidget", "Cursor Changed: To Widget: {0} (By Widget: {1})");
 		EventText = FText::Format(
 			InputEventFormat,
 			FText::FromString(FReflectionMetaData::GetWidgetDebugInfo(Reply.GetCursorWidget().Get())),

@@ -65,7 +65,7 @@ REGISTER_UNICODE_BLOCK_RANGE(0x1b80, 0x1bbf, Sundanese,									"Sundanese", "Su
 REGISTER_UNICODE_BLOCK_RANGE(0x1bc0, 0x1bff, Batak,										"Batak", "Batak")
 REGISTER_UNICODE_BLOCK_RANGE(0x1c00, 0x1c4f, Lepcha,									"Lepcha", "Lepcha")
 REGISTER_UNICODE_BLOCK_RANGE(0x1c50, 0x1c7f, OlChiki,									"OlChiki", "Ol Chiki")
-REGISTER_UNICODE_BLOCK_RANGE(0x1c80, 0x1c87, CyrillicExtendedC,							"CyrillicExtendedC", "Cyrillic Extended C")
+REGISTER_UNICODE_BLOCK_RANGE(0x1c80, 0x1c8f, CyrillicExtendedC,							"CyrillicExtendedC", "Cyrillic Extended C")
 REGISTER_UNICODE_BLOCK_RANGE(0x1cc0, 0x1ccf, SundaneseSupplement,						"SundaneseSupplement", "Sundanese Supplement")
 REGISTER_UNICODE_BLOCK_RANGE(0x1cd0, 0x1cff, VedicExtensions,							"VedicExtensions", "Vedic Extensions")
 REGISTER_UNICODE_BLOCK_RANGE(0x1d00, 0x1d7f, PhoneticExtensions,						"PhoneticExtensions", "Phonetic Extensions")

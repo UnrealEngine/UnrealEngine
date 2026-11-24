@@ -110,6 +110,12 @@ public:
 		{
 			Super::MoveToEmpty(Other);
 
+			// Super::MoveToEmpty frees our previous allocation, so remove it from the stat before taking over Other's.
+			if (AllocatedSize)
+			{
+				StatTracker::MemoryFreed(AllocatedSize);
+			}
+
 			AllocatedSize = Other.AllocatedSize;
 			Other.AllocatedSize = 0;
 		}

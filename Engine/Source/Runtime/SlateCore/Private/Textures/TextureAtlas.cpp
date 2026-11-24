@@ -421,6 +421,9 @@ void FSlateTextureAtlas::AddFreeSlot(uint32 InX, uint32 InY, uint32 InWidth, uin
 
 FSlateFlushableAtlasCache::FSlateFlushableAtlasCache(const FAtlasFlushParams* InFlushParams)
 	: FlushParams(InFlushParams)
+	// No flush was requested yet: use a frame far in the past (not 0), so the first growth beyond the limit requests a flush
+	// instead of being treated as a regrowth right after a flush, even during the first frames of the process.
+	, FrameCounterLastFlushRequest(MAX_uint64 / 2)
 {
 	check(FlushParams);
 

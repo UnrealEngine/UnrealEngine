@@ -135,6 +135,11 @@ void FConsoleSlateDebuggerPassBase::StartDebugging_Internal()
 
 	BuildInitialWidgetList();
 
+	// The enabled CVar callback is invoked every time the CVar is set, even when its value does not change.
+	//Remove the previous bindings so the delegates are never registered more than once.
+	FSlateDebugging::PaintDebugElements.RemoveAll(this);
+	FCoreDelegates::OnEndFrame.RemoveAll(this);
+
 	FSlateDebugging::PaintDebugElements.AddRaw(this, &FConsoleSlateDebuggerPassBase::HandlePaintDebugInfo);
 	FCoreDelegates::OnEndFrame.AddRaw(this, &FConsoleSlateDebuggerPassBase::HandleEndFrame);
 }

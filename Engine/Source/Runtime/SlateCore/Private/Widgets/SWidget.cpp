@@ -389,6 +389,7 @@ void SWidget::SWidgetConstruct(const FSlateBaseNamedArgs& Args)
 	Tag = Args._Tag;
 	bForceVolatile = Args._ForceVolatile;
 	Clipping = Args._Clipping;
+	PixelSnappingMethod = Args._PixelSnappingMethod;
 	FlowDirectionPreference = Args._FlowDirectionPreference;
 	bEnabledAttributesUpdate = Args._EnabledAttributesUpdate;
 	MetaData.Append(Args.MetaData);
@@ -738,7 +739,7 @@ void SWidget::SlatePrepass(float InLayoutScaleMultiplier)
 				if (const UObject* AssetPtr = AssetMetaData->Asset.Get())
 				{
 					AssetName = AssetMetaData->Name;
-					ClassName = AssetMetaData->Class.Get()->GetFName();
+					ClassName = AssetMetaData->Class.IsValid() ? AssetMetaData->Class->GetFName() : NAME_None;
 					PackageName = AssetPtr->GetPackage()->GetFName();
 				}
 			}
@@ -1308,7 +1309,14 @@ FGeometry SWidget::FindChildGeometry( const FGeometry& MyGeometry, TSharedRef<SW
 
 	FindChildGeometries( MyGeometry, WidgetsToFind, Result );
 
-	return Result.FindChecked( WidgetToFind ).Geometry;
+	if (const FArrangedWidget* FoundWidget = Result.Find( WidgetToFind ))
+	{
+		return FoundWidget->Geometry;
+	}
+
+	// The widget is not a visible descendant (e.g. it, or one of its ancestors, is collapsed or hidden). Return an empty geometry instead of crashing.
+	ensureMsgf(false, TEXT("FindChildGeometry: '%s' is not a visible descendant of '%s'."), *WidgetToFind->ToString(), *ToString());
+	return FGeometry();
 }
 
 int32 SWidget::FindChildUnderMouse( const FArrangedChildren& Children, const FPointerEvent& MouseEvent )
@@ -1892,7 +1900,7 @@ int32 SWidget::Paint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, 
 				if (const UObject* AssetPtr = AssetMetaData->Asset.Get())
 				{
 					AssetName = AssetMetaData->Name;
-					ClassName = AssetMetaData->Class.Get()->GetFName();
+					ClassName = AssetMetaData->Class.IsValid() ? AssetMetaData->Class->GetFName() : NAME_None;
 					PackageName = AssetPtr->GetPackage()->GetFName();
 				}
 			}
@@ -2226,8 +2234,14 @@ void SWidget::ExecuteActiveTimers(double CurrentTime, float DeltaTime)
 	if (ActiveTimersMetaData->ActiveTimers.Num() == 0)
 	{
 		RemoveMetaData(ActiveTimersMetaData);
-		bHasActiveTimers = false;
-		RemoveUpdateFlags(EWidgetUpdateFlags::NeedsActiveTimerUpdate);
+
+		// A timer delegate may have unregistered the last timer and registered a new one, which created a new metadata entry.
+		// Only clear the active timer state if no timer is registered anymore.
+		if (!GetMetaData<UE::Slate::FActiveTimersMetaData>().IsValid())
+		{
+			bHasActiveTimers = false;
+			RemoveUpdateFlags(EWidgetUpdateFlags::NeedsActiveTimerUpdate);
+		}
 	}
 }
 

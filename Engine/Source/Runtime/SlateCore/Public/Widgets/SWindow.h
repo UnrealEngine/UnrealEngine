@@ -144,7 +144,7 @@ public:
 		SLATE_ATTRIBUTE(FVector2D, DesktopPosition)
 		/** Width override in pixels */
 		SLATE_ATTRIBUTE(float, WidthOverride)
-		/** Width override in pixels */
+		/** Height override in pixels */
 		SLATE_ATTRIBUTE(float, HeightOverride)
 		/** DPI scaling to be applied to the contents of this slot */
 		SLATE_ATTRIBUTE(float, Scale)
@@ -195,7 +195,7 @@ public:
 		WidthOverride_Attribute = MoveTemp(InWidthOverride);
 	}
 
-	/** Width override in pixels */
+	/** Height override in pixels */
 	void SetHeightOverride(TAttribute<float> InHeightOverride)
 	{
 		HeightOverride_Attribute = MoveTemp(InHeightOverride);
@@ -476,10 +476,10 @@ public:
 	/** @return the desired size in desktop pixels */
 	SLATECORE_API FVector2f GetDesiredSizeDesktopPixels() const;
 
-	/**	@return The initially desired screen position of the slate window */
+	/**	@return The initially desired size of the slate window */
 	SLATECORE_API FVector2f GetInitialDesiredSizeInScreen() const;
 
-	/**	@return The initially desired size of the slate window */
+	/**	@return The initially desired screen position of the slate window */
 	SLATECORE_API FVector2f GetInitialDesiredPositionInScreen() const;
 
 	/** Get the Geometry that describes this window. Windows in Slate are unique in that they know their own geometry. */
@@ -760,7 +760,7 @@ public:
 	/** Maximize the window if bInitiallyMaximized is set */
 	SLATECORE_API void InitialMaximize();
 
-	/** Maximize the window if bInitiallyMinimized is set */
+	/** Minimize the window if bInitiallyMinimized is set */
 	SLATECORE_API void InitialMinimize();
 
 	/**
@@ -932,7 +932,7 @@ public:
 	SLATECORE_API EWindowZone::Type GetCurrentWindowZone(FVector2f LocalMousePosition);
 
 	/** Used to store the zone where the mouse down event occurred during move / drag */
-	EWindowZone::Type MoveResizeZone;
+	EWindowZone::Type MoveResizeZone = EWindowZone::Unspecified;
 	FVector2f MoveResizeStart;
 	FSlateRect MoveResizeRect;
 
@@ -1268,7 +1268,7 @@ protected:
 	} Morpher;
 
 	/** Cached "zone" the cursor was over in the window the last time that someone called GetCurrentWindowZone() */
-	EWindowZone::Type WindowZone;
+	EWindowZone::Type WindowZone = EWindowZone::Unspecified;
 	
 
 	TSharedPtr<SWidget> TitleArea;

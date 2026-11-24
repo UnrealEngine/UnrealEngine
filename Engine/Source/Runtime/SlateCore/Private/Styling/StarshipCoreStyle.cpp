@@ -1129,7 +1129,7 @@ const TSharedPtr<FSlateDynamicImageBrush> FStarshipCoreStyle::GetDynamicImageBru
 }
 
 
-/* FSlateThrottleManager implementation
+/* FStarshipCoreStyle private implementation
  *****************************************************************************/
 
 void FStarshipCoreStyle::SetStyle(const TSharedRef< ISlateStyle >& NewStyle)
@@ -2310,7 +2310,7 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 
 	const FSlateColor SelectionColor = Style->GetSlateColor("SelectionColor");
 	const FSlateColor SelectionColor_Pressed = Style->GetSlateColor("SelectionColor_Pressed");
-	const FSlateColor DefaultForeground = Style->GetSlateColor("SelectionColor_Pressed");
+	const FSlateColor DefaultForeground = Style->GetSlateColor("DefaultForeground");
 
 	// MultiBox
 	{

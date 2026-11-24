@@ -546,7 +546,8 @@ public:
 		{
 			if (SlotWidget == Children[SlotIdx]->GetWidget())
 			{
-				Children.RemoveAt(SlotIdx);
+				// Use RemoveAt so the slot is taken out of the array before it is destroyed (see RemoveAt).
+				RemoveAt(SlotIdx);
 				return SlotIdx;
 			}
 		}
@@ -1106,7 +1107,8 @@ public:
 	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, const Attr* InWidgetIndex) = delete;
 	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, std::nullptr_t) = delete;
 
-	virtual int32 Num() const override { return AllChildren->Num() > 0 ? 1 : 0; }
+	// The active index can be out of range (e.g. SWidgetSwitcher::SetActiveWidgetIndex is not clamped); expose no child in that case.
+	virtual int32 Num() const override { return (AllChildren->Num() > 0 && AllChildren->IsValidIndex(WidgetIndex->Get())) ? 1 : 0; }
 
 	virtual TSharedRef<SWidget> GetChildAt(int32 Index) override
 	{

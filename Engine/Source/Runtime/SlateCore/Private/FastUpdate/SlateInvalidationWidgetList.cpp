@@ -953,7 +953,7 @@ FSlateInvalidationWidgetList::IndexType FSlateInvalidationWidgetList::InsertArra
 void FSlateInvalidationWidgetList::RebuildOrderIndex(IndexType StartFrom)
 {
 	check(StartFrom != INDEX_NONE);
-	check(WidgetListConfig.PreferedElementsNum < WidgetListConfig.MaxPreferedElementsNum);
+	check(WidgetListConfig.PreferedElementsNum <= WidgetListConfig.MaxPreferedElementsNum);
 
 	FSlateInvalidationWidgetList* Self = this;
 	auto SetValue = [Self](IndexType ArrayIndex, int32 NewSortOrder)
@@ -1237,18 +1237,27 @@ void FSlateInvalidationWidgetList::Internal_RemoveRangeFromSameParent(const FInd
 	// Destroy/Remove the data that is not needed anymore
 	{
 		FSlateInvalidationWidgetList* Self = this;
-		auto ResetInvalidationWidgetHandle = [Self](IndexType ArrayIndex, int32 StartIndex, int32 Num)
+		// Only clear the widget's handle if it still points at the removed slot:
+		// a widget that was already added to another root (or another slot) keeps its new handle.
+		auto ResetProxyHandleIfOwned = [Self](InvalidationWidgetType& InvalidationWidget)
 		{
-			for (int32 ElementIndex = StartIndex; ElementIndex < Num; ++ElementIndex)
+			if (SWidget* Widget = InvalidationWidget.GetWidget())
 			{
-				InvalidationWidgetType& InvalidationWidget = Self->Data[ArrayIndex].ElementList[ElementIndex];
-				if (SWidget* Widget = InvalidationWidget.GetWidget())
+				const FWidgetProxyHandle ProxyHandle = Widget->GetProxyHandle();
+				if (ProxyHandle.GetInvalidationRootHandle() == Self->Owner && ProxyHandle.GetWidgetIndex() == InvalidationWidget.Index)
 				{
 					Widget->SetFastPathProxyHandle(FWidgetProxyHandle());
 				}
 			}
 		};
-		auto ResetInvalidationWidget = [Self](IndexType ArrayIndex, IndexType StartIndex, int32 Num)
+		auto ResetInvalidationWidgetHandle = [Self, &ResetProxyHandleIfOwned](IndexType ArrayIndex, int32 StartIndex, int32 EndIndex)
+		{
+			for (int32 ElementIndex = StartIndex; ElementIndex < EndIndex; ++ElementIndex)
+			{
+				ResetProxyHandleIfOwned(Self->Data[ArrayIndex].ElementList[ElementIndex]);
+			}
+		};
+		auto ResetInvalidationWidget = [Self, &ResetProxyHandleIfOwned](IndexType ArrayIndex, IndexType StartIndex, int32 Num)
 		{
 			if (Num > 0)
 			{
@@ -1257,10 +1266,7 @@ void FSlateInvalidationWidgetList::Internal_RemoveRangeFromSameParent(const FInd
 				for (int32 ElementIndex = StartIndex; ElementIndex < Num; ++ElementIndex)
 				{
 					InvalidationWidgetType& InvalidationWidget = ResetElementList[ElementIndex];
-					if (SWidget* Widget = InvalidationWidget.GetWidget())
-					{
-						Widget->SetFastPathProxyHandle(FWidgetProxyHandle());
-					}
+					ResetProxyHandleIfOwned(InvalidationWidget);
 					InvalidationWidget.ResetWidget();
 				}
 				ArrayNode.RemoveElementIndexBetweenOrEqualThan(StartIndex, (IndexType)(StartIndex + Num - 1));
@@ -1318,7 +1324,8 @@ void FSlateInvalidationWidgetList::Internal_RemoveRangeFromSameParent(const FInd
 			ElementListType& RemoveElementList = ArrayNode.ElementList;
 			if (bRangeIsInSameElementArray)
 			{
-				ResetInvalidationWidgetHandle(Range.GetInclusiveMinWidgetIndex().ArrayIndex, Range.GetInclusiveMinWidgetIndex().ElementIndex, Range.GetInclusiveMaxWidgetIndex().ElementIndex);
+				// The range is inclusive, the last parameter is the exclusive end.
+				ResetInvalidationWidgetHandle(Range.GetInclusiveMinWidgetIndex().ArrayIndex, Range.GetInclusiveMinWidgetIndex().ElementIndex, Range.GetInclusiveMaxWidgetIndex().ElementIndex + 1);
 			}
 			else
 			{

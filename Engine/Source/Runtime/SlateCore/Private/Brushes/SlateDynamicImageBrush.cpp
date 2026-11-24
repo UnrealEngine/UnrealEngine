@@ -17,9 +17,11 @@ TSharedPtr<FSlateDynamicImageBrush> FSlateDynamicImageBrush::CreateWithImageData
 	ESlateBrushImageType::Type InImageType)
 {
 	TSharedPtr<FSlateDynamicImageBrush> Brush;
-	if (FSlateApplicationBase::IsInitialized() &&
+	// The application can be initialized without a renderer, in which case no resource can be generated.
+	FSlateRenderer* Renderer = FSlateApplicationBase::IsInitialized() ? FSlateApplicationBase::Get().GetRenderer() : nullptr;
+	if (Renderer &&
 		InImageSize.X > 0.f && InImageSize.Y > 0.f &&
-		FSlateApplicationBase::Get().GetRenderer()->GenerateDynamicImageResource(InTextureName, (uint32)InImageSize.X, (uint32)InImageSize.Y, InImageData))
+		Renderer->GenerateDynamicImageResource(InTextureName, (uint32)InImageSize.X, (uint32)InImageSize.Y, InImageData))
 	{
 		Brush = MakeShareable(new FSlateDynamicImageBrush(
 			InTextureName,
@@ -38,9 +40,9 @@ void FSlateDynamicImageBrush::ReleaseResource()
 
 void FSlateDynamicImageBrush::ReleaseResourceInternal()
 {
-	if (bIsInitalized)
+	if (bIsInitialized)
 	{
-		bIsInitalized = false;
+		bIsInitialized = false;
 		if (FSlateApplicationBase::IsInitialized())
 		{
 			ResourceHandle = FSlateResourceHandle();

@@ -202,7 +202,9 @@ bool FConsoleSlateDebuggerBreak::ParseWidgetArgs(FConsoleSlateDebuggerBreak::FIn
 			FConsoleSlateDebuggerUtility::TSWidgetId WidgetNumber;
 			if (LexTryParseString(WidgetNumber, ParamView.GetData()) && WidgetNumber != 0)
 			{
-				Out.WidgetId = FConsoleSlateDebuggerUtility::GetId((SWidget*)WidgetNumber);
+				// The value is already a widget id. Do not reinterpret it as a pointer,
+				//GetId(const SWidget*) dereferences it when UE_SLATE_WITH_WIDGET_UNIQUE_IDENTIFIER is enabled.
+				Out.WidgetId = WidgetNumber;
 			}
 			else
 			{
@@ -297,7 +299,7 @@ void FConsoleSlateDebuggerBreak::HandleBeginWidgetPaint(const SWidget* Widget, c
 	const FConsoleSlateDebuggerUtility::TSWidgetId WidgetId = FConsoleSlateDebuggerUtility::GetId(Widget);
 	if (BreakOnBeginPaintElements.Contains(WidgetId))
 	{
-		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was invalidated.", *FReflectionMetaData::GetWidgetPath(Widget));
+		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' is about to be painted.", *FReflectionMetaData::GetWidgetPath(Widget));
 		UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	}
 }
@@ -313,7 +315,7 @@ void FConsoleSlateDebuggerBreak::HandleEndWidgetPaint(const SWidget* Widget, con
 	const FConsoleSlateDebuggerUtility::TSWidgetId WidgetId = FConsoleSlateDebuggerUtility::GetId(Widget);
 	if (BreakOnEndPaintElements.Contains(WidgetId))
 	{
-		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was invalidated.", *FReflectionMetaData::GetWidgetPath(Widget));
+		UE_LOGF(LogSlateDebugger, Log, "Widget '%ls' was painted.", *FReflectionMetaData::GetWidgetPath(Widget));
 		UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	}
 }

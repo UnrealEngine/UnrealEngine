@@ -59,7 +59,7 @@ bool FSlateWindowHelper::CheckWorkAreaForWindows( const TArray<TSharedRef<SWindo
 		const TSharedRef<SWindow>& CurrentWindow = *CurrentWindowIt;
 		const FVector2f Position = CurrentWindow->GetPositionInScreen();
 		const FVector2f Size = CurrentWindow->GetSizeInScreen();
-		const FSlateRect WindowRect(Position.X, Position.Y, Size.X, Size.Y);
+		const FSlateRect WindowRect(Position.X, Position.Y, Position.X + Size.X, Position.Y + Size.Y);
 
 		if (FSlateRect::DoRectanglesIntersect(WorkAreaRect, WindowRect) || CheckWorkAreaForWindows(CurrentWindow->GetChildWindows(), WorkAreaRect))
 		{

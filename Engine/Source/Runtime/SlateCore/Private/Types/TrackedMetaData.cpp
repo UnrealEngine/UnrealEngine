@@ -31,7 +31,9 @@ FTrackedMetaData::FTrackedMetaData(const SWidget* InTrackedWidget, FName InTags)
 
 FTrackedMetaData::~FTrackedMetaData()
 {
-	if (FSlateWidgetTracker::Get().IsEnabled())
+	// Always unregister a widget that was registered, even if Slate.EnableSlateWidgetTracker was turned off since,
+	// otherwise the tracker would keep a dangling pointer to the destroyed widget.
+	if (TrackedWidget != nullptr)
 	{
 		FSlateWidgetTracker::Get().RemoveTrackedWidget(TrackedWidget);
 	}

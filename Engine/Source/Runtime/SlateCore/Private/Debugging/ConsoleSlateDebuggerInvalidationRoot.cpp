@@ -84,6 +84,7 @@ void FConsoleSlateDebuggerInvalidationRoot::SaveConfig()
 {
 	GConfig->SetBool(TEXT("SlateDebugger.InvalidationRoot"), TEXT("bDisplayInvalidationRootList"), bDisplayInvalidationRootList, *GEditorPerProjectIni);
 	GConfig->SetBool(TEXT("SlateDebugger.InvalidationRoot"), TEXT("bUseWidgetPathAsName"), bUseWidgetPathAsName, *GEditorPerProjectIni);
+	GConfig->SetBool(TEXT("SlateDebugger.InvalidationRoot"), TEXT("bShowLegend"), bShowLegend, *GEditorPerProjectIni);
 	GConfig->SetBool(TEXT("SlateDebugger.InvalidationRoot"), TEXT("bShowQuad"), bShowQuad, *GEditorPerProjectIni);
 	FColor TmpColor = DrawSlowPathColor.ToFColor(true);
 	GConfig->SetColor(TEXT("SlateDebugger.InvalidationRoot"), TEXT("DrawSlowPathColor"), TmpColor, *GEditorPerProjectIni);
@@ -245,7 +246,7 @@ void FConsoleSlateDebuggerInvalidationRoot::HandlePaintDebugInfo(const FPaintArg
 			float LerpValue = 1.0f;
 
 			FInvalidatedInfo& FoundInvalidationInfo = InvaliadatedRoots[Itt.Key];
-			// If we went from fast to slow or to none, flash it on screen
+			// If we went to the slow or the fast path from a paint type other than slow, flash it on screen
 			if (LastPaintType != FoundInvalidationInfo.PaintType)
 			{
 				if (LastPaintType == ESlateInvalidationPaintType::Slow || LastPaintType == ESlateInvalidationPaintType::Fast)
@@ -312,10 +313,11 @@ void FConsoleSlateDebuggerInvalidationRoot::HandlePaintDebugInfo(const FPaintArg
 		}
 	}
 
-	if (bDisplayInvalidationRootList && NumberOfWidget == MaxNumberOfWidgetInList)
+	const int32 NumberOfListedWidget = FMath::Max(MaxNumberOfWidgetInList, 0);
+	if (bDisplayInvalidationRootList && NumberOfWidget > NumberOfListedWidget)
 	{
-		FString WidgetDisplayName = FString::Printf(TEXT("   %d more invalidation root"), NumberOfWidget - MaxNumberOfWidgetInList);
-		MakeText(WidgetDisplayName, FVector2f(0.f, (12.f * NumberOfWidget) + TextElementY), FLinearColor::White);
+		FString WidgetDisplayName = FString::Printf(TEXT("   %d more invalidation root"), NumberOfWidget - NumberOfListedWidget);
+		MakeText(WidgetDisplayName, FVector2f(0.f, (12.f * NumberOfListedWidget) + TextElementY), FLinearColor::White);
 	}
 }
 

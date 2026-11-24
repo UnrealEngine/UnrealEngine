@@ -253,6 +253,12 @@ bool FCurveSequence::IsLooping() const
 
 float FCurveSequence::GetLerp( ) const
 {
+	// An empty sequence (eg, default-constructed) has no curve to evaluate; check it before the single-curve assertion below.
+	if (!ensureMsgf(Curves.Num() > 0, TEXT("FCurveSequence::GetLerp called on a sequence without any curve.")))
+	{
+		return 0.0f;
+	}
+
 	// Only supported for sequences with a single curve.  If you have multiple curves, use your FCurveHandle to compute
 	// interpolation alpha values.
 	checkSlow(Curves.Num() == 1);

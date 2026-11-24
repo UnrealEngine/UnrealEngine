@@ -157,27 +157,29 @@ namespace SlateAttributePrivate
 
 		/**
 		 * Assumes the reference is valid.
-		 * Shorthand for the boilerplace code: MyAttribute.UpdateValueNow(); MyAttribute.Get();
+		 * Shorthand for the boilerplace code: MyAttribute.UpdateValue(); MyAttribute.Get();
 		 */
 		[[nodiscard]] const ObjectType& UpdateAndGet()
 		{
 			if (TSharedPtr<const SWidget> Pin = Owner.Pin())
 			{
-				const_cast<AttributeMemberType&>(Attribute)->UpdateNow(const_cast<SWidget&>(*Pin.Get()));
+				const_cast<AttributeMemberType&>(Attribute).UpdateNow(const_cast<SWidget&>(*Pin.Get()));
 				return Attribute.Get();
 			}
 			checkf(false, TEXT("It is an error to call GetValue() on an unset TSlateMemberAttributeRef. Please either check IsValid() or use Get(DefaultValue) instead."));
+			static ObjectType Tmp;
+			return Tmp;
 		}
 
 		/**
-		 * Shorthand for the boilerplace code: MyAttribute.UpdateValueNow(); MyAttribute.Get(DefaultValue);
+		 * Shorthand for the boilerplace code: MyAttribute.UpdateValue(); MyAttribute.Get(DefaultValue);
 		 * @return the SlateAttribute cached value or the DefaultValue if the reference is invalid.
 		 */
 		[[nodiscard]] const ObjectType& UpdateAndGet(const ObjectType& DefaultValue)
 		{
 			if (TSharedPtr<const SWidget> Pin = Owner.Pin())
 			{
-				const_cast<AttributeMemberType&>(Attribute)->UpdateNow(const_cast<SWidget&>(*Pin.Get()));
+				const_cast<AttributeMemberType&>(Attribute).UpdateNow(const_cast<SWidget&>(*Pin.Get()));
 				return Attribute.Get();
 			}
 			return DefaultValue;
