@@ -17,6 +17,8 @@
 #include "GPUSceneWriter.h"
 #include "GPUScene.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogSkinningSceneExtension, Log, All);
+
 DECLARE_STATS_GROUP(TEXT("SkinningSceneExtension"), STATGROUP_SkinningSceneExtension, STATCAT_Advanced);
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("Num Primitives"), STAT_SkinningSceneExtension_NumPrimitives, STATGROUP_SkinningSceneExtension);
@@ -320,6 +322,8 @@ void FSkinningSceneExtension::SetEnabled(bool bEnabled)
 			BatchHeaderDatas.Reset();
 			AllocatedHeaderDataIndices.Reset();
 			UnbatchedInstancedHeaderDataIndices.Reset();
+			RefPoseFallbackHeaderDataIndices.Empty();
+			bBufferSpaceFreed = false;
 		}
 	}
 }
@@ -806,9 +810,24 @@ void FSkinningSceneExtension::ResizeBatchAnimationCount(FBatchHeaderEntry& Entry
 
 	const uint32 NewOffset = NewTransformCount > 0 ? TransformAllocator.Allocate(NewTransformCount) : INDEX_NONE;
 
+	if (NewOffset != INDEX_NONE && NewOffset > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)
+	{
+		TransformAllocator.Free(NewOffset, NewTransformCount);
+		const ESkinningBufferOverflow NewlyOverflowed = ESkinningBufferOverflow::Transform & ~(OverflowedBuffers | PreviousOverflowedBuffers);
+		OverflowedBuffers |= ESkinningBufferOverflow::Transform;
+
+		if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Transform))
+		{
+			UE_LOGF(LogSkinningSceneExtension, Error, "Transform skinning buffer reached max capacity while resizing a skeleton batch. Dynamic animation slots will remain at the previous count.");
+		}
+
+		return;
+	}
+
 	if (OldCount > 0)
 	{
 		TransformAllocator.Free(OldOffset, OldCount);
+		bBufferSpaceFreed = true;
 	}
 
 	// Stash the existing allocation in Previous* on the batch header. PreGPUSceneUpdate's
@@ -874,17 +893,31 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	const int32 EffectiveMaxSize = FMath::RoundUpToPowerOfTwo(TransformAllocator.GetMaxSize());
 	const int32 LowWaterMark = uint32(EffectiveMaxSize * LowWaterMarkRatio);
 	const int32 UsedSize = TransformAllocator.GetSparselyAllocatedSize();
-	
+
+	const ESkinningBufferOverflow OverflowedSinceLastUpdate = OverflowedBuffers;
+	PreviousOverflowedBuffers = OverflowedBuffers;
+	OverflowedBuffers = ESkinningBufferOverflow::None;
+
 	if (!bAllowDefrag)
 	{
 		return false;
 	}
 
 	// Check to force a defrag
-	const bool bForceDefrag = GSkinningBuffersForceDefrag != 0;
+	bool bForceDefrag = GSkinningBuffersForceDefrag != 0;
 	if (GSkinningBuffersForceDefrag == 1)
 	{
 		GSkinningBuffersForceDefrag = 0;
+	}
+
+	if (!bForceDefrag)
+	{
+		// Check to force a defrag for fragmented buffers that have primitives that failed to allocate from them
+		auto BufferHasHoles = [](const FSpanAllocator& Allocator) { return Allocator.GetNumFreeSpans() > 0; };
+		bForceDefrag =
+			(EnumHasAnyFlags(OverflowedSinceLastUpdate, ESkinningBufferOverflow::ObjectSpace) && BufferHasHoles(ObjectSpaceAllocator)) ||
+			(EnumHasAnyFlags(OverflowedSinceLastUpdate, ESkinningBufferOverflow::Hierarchy)   && BufferHasHoles(BoneHierarchyAllocator)) ||
+			(EnumHasAnyFlags(OverflowedSinceLastUpdate, ESkinningBufferOverflow::Transform)   && BufferHasHoles(TransformAllocator));
 	}
 	
 	if (!bForceDefrag && (EffectiveMaxSize <= MinTransformBufferCount || UsedSize > LowWaterMark))
@@ -1029,6 +1062,9 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 
 					auto FreeAllocatorSlots = [this](const FHeaderData& FreeData)
 					{
+						const bool bOwnsBufferSpace = FreeData.ObjectSpaceBufferCount > 0 || FreeData.BoneMapBufferCount > 0 || FreeData.HierarchyBufferCount > 0 || FreeData.TransformBufferCount > 0;
+						SceneData->bBufferSpaceFreed |= bOwnsBufferSpace;
+
 						if (FreeData.ObjectSpaceBufferOffset != INDEX_NONE)
 						{
 							SceneData->ObjectSpaceAllocator.Free(FreeData.ObjectSpaceBufferOffset, FreeData.ObjectSpaceBufferCount);
@@ -1077,6 +1113,11 @@ void FSkinningSceneExtension::FUpdater::PreSceneUpdate(FRDGBuilder& GraphBuilder
 						{
 							SceneData->UnbatchedInstancedHeaderDataIndices.Remove(PersistentIndex.Index);
 						}
+					}
+
+					if (Data.bRefPoseFallback)
+					{
+						SceneData->RefPoseFallbackHeaderDataIndices[PersistentIndex.Index] = false;
 					}
 
 					if (Data.bVertexFactoryDirty)
@@ -1381,6 +1422,13 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		FHeaderData& Data = SceneData->HeaderDatas[HeaderDataIndex];
 		Data.DirtyBoneTransforms = Data.bIsInstanced ? EDirtyBoneTransforms::Current : EDirtyBoneTransforms::All;
 
+		if (Data.bRefPoseFallback)
+		{
+			SceneData->RefPoseFallbackHeaderDataIndices[HeaderDataIndex] = false;
+		}
+
+		Data.bRefPoseFallback = false; // Re-set below only if this allocation overflows.
+
 		if (Data.Proxy->UseSkeletonBatching())
 		{
 			const FSkinningAssetBatchKey BatchKey = Data.GetBatchKey();
@@ -1390,7 +1438,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 				check(Data.bIsBatched == Data.Proxy->UseSkeletonBatching());
 
 				const FHeaderData& SrcHeaderData = BatchEntry->HeaderData;
-				BatchEntry->PrimitiveIndices.Add(HeaderDataIndex);
+				BatchEntry->PrimitiveIndices.AddUnique(HeaderDataIndex);
+				Data.bRefPoseFallback			= SrcHeaderData.bRefPoseFallback;
 				Data.ObjectSpaceBufferOffset	= SrcHeaderData.ObjectSpaceBufferOffset;
 				Data.ObjectSpaceBufferCount		= SrcHeaderData.ObjectSpaceBufferCount;
 				Data.BoneMapBufferOffset		= SrcHeaderData.BoneMapBufferOffset;
@@ -1443,6 +1492,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.ObjectSpaceBufferCount > 0)
 			{
 				SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.ObjectSpaceBufferOffset = ObjectSpaceNeededSize > 0 ? SceneData->ObjectSpaceAllocator.Allocate(ObjectSpaceNeededSize) : INDEX_NONE;
@@ -1460,6 +1510,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.BoneMapBufferCount > 0)
 			{
 				SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.BoneMapBufferOffset = BoneMapNeededSize > 0 ? SceneData->BoneMapAllocator.Allocate(BoneMapNeededSize) : INDEX_NONE;
@@ -1477,6 +1528,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (Data.HierarchyBufferCount > 0)
 			{
 				SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			Data.HierarchyBufferOffset = HierarchyNeededSize > 0 ? SceneData->BoneHierarchyAllocator.Allocate(HierarchyNeededSize) : INDEX_NONE;
@@ -1499,6 +1551,7 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			if (OldCount > 0)
 			{
 				SceneData->TransformAllocator.Free(OldOffset, OldCount);
+				SceneData->bBufferSpaceFreed = true;
 			}
 
 			// Don't overwrite if already set (e.g. by ProcessBufferDefragmentation)
@@ -1525,6 +1578,86 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 		check(Data.UniqueAnimationCount * Data.MaxTransformCount * 2u == Data.TransformBufferCount);
 
+		// A packed offset past its bitfield limit would index garbage on the GPU; release the allocations and fall back to ref pose.
+		ESkinningBufferOverflow Overflowed = ESkinningBufferOverflow::None;
+		if (Data.ObjectSpaceBufferOffset != INDEX_NONE && Data.ObjectSpaceBufferOffset > SKINNING_BUFFER_OBJECT_SPACE_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::ObjectSpace;
+		}
+
+		if (Data.HierarchyBufferOffset != INDEX_NONE && Data.HierarchyBufferOffset > SKINNING_BUFFER_HIERARCHY_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::Hierarchy;
+		}
+
+		if (Data.TransformBufferOffset != INDEX_NONE && Data.TransformBufferOffset > SKINNING_BUFFER_TRANSFORM_OFFSET_MAX)
+		{
+			Overflowed |= ESkinningBufferOverflow::Transform;
+		}
+
+		if (Overflowed != ESkinningBufferOverflow::None)
+		{
+			// Log a buffer only on its first overflow (this pass or last) to avoid per-primitive spam.
+			const ESkinningBufferOverflow NewlyOverflowed = Overflowed & ~(SceneData->OverflowedBuffers | SceneData->PreviousOverflowedBuffers);
+			if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::ObjectSpace))
+			{
+				UE_LOGF(LogSkinningSceneExtension, Error, "Object-space skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
+			}
+
+			if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Hierarchy))
+			{
+				UE_LOGF(LogSkinningSceneExtension, Error, "Bone hierarchy skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
+			}
+
+			if (EnumHasAnyFlags(NewlyOverflowed, ESkinningBufferOverflow::Transform))
+			{
+				UE_LOGF(LogSkinningSceneExtension, Error, "Transform skinning buffer reached max capacity. Some skinned meshes may render in ref pose until space becomes available.");
+			}
+
+			SceneData->OverflowedBuffers |= Overflowed;
+
+			if (Data.ObjectSpaceBufferCount > 0)
+			{
+				SceneData->ObjectSpaceAllocator.Free(Data.ObjectSpaceBufferOffset, Data.ObjectSpaceBufferCount);
+			}
+
+			if (Data.BoneMapBufferCount > 0)
+			{
+				SceneData->BoneMapAllocator.Free(Data.BoneMapBufferOffset, Data.BoneMapBufferCount);
+			}
+
+			if (Data.HierarchyBufferCount > 0)
+			{
+				SceneData->BoneHierarchyAllocator.Free(Data.HierarchyBufferOffset, Data.HierarchyBufferCount);
+			}
+
+			if (Data.TransformBufferCount > 0)
+			{
+				SceneData->TransformAllocator.Free(Data.TransformBufferOffset, Data.TransformBufferCount);
+			}
+
+			Data.ObjectSpaceBufferOffset       = INDEX_NONE;
+			Data.ObjectSpaceBufferCount        = 0;
+			Data.BoneMapBufferOffset           = INDEX_NONE;
+			Data.BoneMapBufferCount            = 0;
+			Data.HierarchyBufferOffset         = INDEX_NONE;
+			Data.HierarchyBufferCount          = 0;
+			Data.TransformBufferOffset         = INDEX_NONE;
+			Data.TransformBufferCount          = 0;
+			Data.PreviousTransformBufferOffset = INDEX_NONE;
+			Data.PreviousTransformBufferCount  = 0;
+			Data.DirtyBoneTransforms           = EDirtyBoneTransforms::None;
+			Data.bRefPoseFallback              = true;
+
+			SceneData->RefPoseFallbackHeaderDataIndices.PadToNum(HeaderDataIndex + 1, false);
+			SceneData->RefPoseFallbackHeaderDataIndices[HeaderDataIndex] = true;
+
+			// Drop from the allocated set so no provider runs against the released allocations.
+			SceneData->AllocatedHeaderDataIndices.Remove(HeaderDataIndex);
+
+			return;
+		}
+
 		if (Data.Proxy->UseSkeletonBatching())
 		{
 			const FSkinningAssetBatchKey BatchKey = Data.GetBatchKey();
@@ -1548,6 +1681,9 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			TRACE_CPUPROFILER_EVENT_SCOPE(Skinning::AllocBufferSpace);
 			bool bHasUpdates = false;
 
+			const bool bRetryRefPoseFallbacks = SceneData->bBufferSpaceFreed;
+			SceneData->bBufferSpaceFreed = false;
+
 			if (bDefragging)
 			{
 				for (auto& Data : SceneData->HeaderDatas)
@@ -1561,6 +1697,31 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 			}
 			else
 			{
+				if (bRetryRefPoseFallbacks)
+				{
+					TBitArray<> RetryHeaderDataIndices(SceneData->RefPoseFallbackHeaderDataIndices);
+					for (int32 PersistentIndex : AllocationUpdateList)
+					{
+						if (RetryHeaderDataIndices.IsValidIndex(PersistentIndex))
+						{
+							RetryHeaderDataIndices[PersistentIndex] = false;
+						}
+					}
+
+					for (TConstSetBitIterator<> BitIt(RetryHeaderDataIndices); BitIt; ++BitIt)
+					{
+						const int32 PersistentIndex = BitIt.GetIndex();
+						AllocationUpdateList.Emplace(PersistentIndex);
+
+						FHeaderData& Data = SceneData->HeaderDatas[PersistentIndex];
+						if (Data.UpdateCounter != SceneData->UpdateCounter)
+						{
+							Data.UpdateCounter = SceneData->UpdateCounter;
+							HeaderDataUpdateList.Emplace(PersistentIndex);
+						}
+					}
+				}
+
 				// Only check to reallocate space for primitives that have requested an update
 				for (int32 PersistentIndex : AllocationUpdateList)
 				{
@@ -1589,8 +1750,8 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 		const int32 PersistentIndex = Data.PrimitiveSceneInfo->GetPersistentIndex().Index;
 
 		// Catch when/if no transform buffer data is allocated for a primitive we're tracking.
-		// This should be indicative of a bug.
-		ensure(Data.TransformBufferCount != 0);
+		// This should be indicative of a bug (ref-pose fallback primitives intentionally have none).
+		ensure(Data.bRefPoseFallback || Data.TransformBufferCount != 0);
 
 		check(SceneData->Uploader.IsValid()); // Sanity check
 		SceneData->Uploader->HeaderDataUploader.Add(Data.Pack(), PersistentIndex);
@@ -1649,6 +1810,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	auto UploadHierarchyData = [this](const FHeaderData& Data)
 	{
+		// Allocations were released for ref-pose fallback; there is nothing to upload.
+		if (Data.bRefPoseFallback)
+		{
+			return;
+		}
+
 		// Bone Map
 		if (Data.MaxBoneMapCount > 0)
 		{
@@ -1712,6 +1879,12 @@ void FSkinningSceneExtension::FUpdater::PostMeshUpdate(FRDGBuilder& GraphBuilder
 
 	auto UploadTransformData = [this](const FHeaderData& Data, bool bProvidersEnabled)
 	{
+		// Allocations were released for ref-pose fallback; there is nothing to upload.
+		if (Data.bRefPoseFallback)
+		{
+			return;
+		}
+
 		if (bProvidersEnabled && Data.Proxy->GetTransformProviderId().IsValid())
 		{
 			return;
@@ -2592,10 +2765,12 @@ void FSkinningSceneExtension::ResolveAttachments(FRDGBuilder& GraphBuilder)
 				const uint32 ParentInstanceId = ParentHeader.InstanceSceneDataOffset + ParentInstanceIndex;
 				const uint32 ChildGPUSceneInstanceId = ChildHeader.InstanceSceneDataOffset + ChildInstanceIndex;
 
+				const uint16 TransformBoneIndex = ParentHeader.bRefPoseFallback ? INVALID_BONE_INDEX : Resolved.TransformBoneIndex;
+
 				UE::HLSL::FResolveAttachmentBlockHeader& BlockHeader = RawHeaderData[AttachmentIndex++];
 				BlockHeader.ParentTransformBufferOffset = ParentHeader.TransformBufferOffset;
 				SetMaxTransformCount(BlockHeader, ParentHeader.MaxTransformCount);
-				SetBoneIndex(BlockHeader, Resolved.TransformBoneIndex);
+				SetBoneIndex(BlockHeader, TransformBoneIndex);
 				SetCurrentTransformSlot(BlockHeader, ParentHeader.CurrentTransformSlot);
 				SetParentInstanceId(BlockHeader, ParentInstanceId);
 				BlockHeader.ChildInstanceId = ChildGPUSceneInstanceId;

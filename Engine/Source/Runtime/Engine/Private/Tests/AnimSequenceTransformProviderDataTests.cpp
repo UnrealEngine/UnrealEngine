@@ -304,6 +304,11 @@ bool FAnimSequenceTransformProviderSlotTombstoneTest::RunTest(const FString& Par
 	TestEqual(TEXT("Released slot keeps its index"), Instance->GetSequences().Num(), 2);
 	TestNull(TEXT("Released slot clears its entry"), Instance->GetSequences()[1].Sequence.Get());
 
+	// The next submit checks blends against every slot released since the previous one, even after reuse.
+	TestEqual(TEXT("Released slot index is reused"), Instance->SequenceSlots.AllocateTrackAt(1, UserSlot), 1);
+	TestTrue(TEXT("A reused slot is still checked as released"), Instance->SequenceSlotsReleasedSinceSubmit.Contains(1));
+	Instance->SequenceSlots.DeallocateTrack(1);
+
 	Instance->BoundsCache.RestoreNextGeneration(42u);
 	TArray<uint8> SerializedInstance;
 	FObjectWriter InstanceWriter(Instance, SerializedInstance);

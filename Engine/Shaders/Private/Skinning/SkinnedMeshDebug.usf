@@ -36,6 +36,14 @@ struct FPackedBone
 
 FPackedBone GetPackedBone(FSkinningHeader SkinningHeader, uint BoneIndex)
 {
+	if (SkinningHeader.HierarchyBufferOffset == SKINNING_BUFFER_HIERARCHY_OFFSET_INVALID)
+	{
+		// Hierarchy buffer released (ref-pose fallback); nothing to read.
+		FPackedBone PackedBone;
+		PackedBone.BoneParent = BoneIndex;
+		PackedBone.BoneDepth  = 0;
+		return PackedBone;
+	}
 	const uint BaseOffset = SkinningHeader.HierarchyBufferOffset * (uint)sizeof(uint);
 	const uint BoneOffset = BoneIndex * (uint)sizeof(uint);
 	return Scene.Skinning.BoneHierarchy.Load<FPackedBone>(BaseOffset + BoneOffset);
@@ -73,7 +81,12 @@ void LineVS(
 	float4x4 BoneObjectSpace;
 
 	BRANCH
-	if (SkinningHeader.bHasScale)
+	if (SkinningHeader.ObjectSpaceBufferOffset == SKINNING_BUFFER_OBJECT_SPACE_OFFSET_INVALID)
+	{
+		// Object-space buffer released (ref-pose fallback); use identity.
+		BoneObjectSpace = MatrixFrom4x3(float4x3(1, 0, 0,  0, 1, 0,  0, 0, 1,  0, 0, 0));
+	}
+	else if (SkinningHeader.bHasScale)
 	{
 		BoneObjectSpace = MatrixFromBoneTransformWithScale(LoadSkinningBoneObjectSpaceWithScale(SkinningHeader.ObjectSpaceBufferOffset, BoneIndex));
 	}
