@@ -33,6 +33,11 @@ _Pragma("clang diagnostic ignored \"-Wdeprecated-pragma\"")
 #pragma clang attribute pop
 #endif
 
+// FMallocMimalloc relies on plain allocations of 16 bytes or more being 16-byte aligned, and smaller ones 8-byte aligned.
+#if MI_MAX_ALIGN_SIZE < 16 || MI_INTPTR_SIZE < 8
+#	error "mimalloc's block alignment is below what FMallocMimalloc assumes. It must use the aligned allocation calls for every request."
+#endif
+
 #if defined(__clang__)
 _Pragma("clang diagnostic pop")
 #endif
