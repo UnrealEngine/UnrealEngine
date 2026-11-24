@@ -11,14 +11,33 @@
 
 struct FMoverPreStepContext;
 struct FMoverPostStepContext;
+struct FMoverInputCmdContext;
+struct FMoverSyncState;
+struct FMoverAuxStateContext;
 
-// Which simulation extension hook a step handle was issued for.
+// Which simulation extension hook, or movement modifier logic event, a step handle was issued for.
 UENUM()
 enum class EMoverSimulationStepHook : uint8
 {
 	None,
 	PreStep,
 	PostStep,
+	// A Blueprint event of a movement modifier logic (UMovementModifierLogic).
+	ModifierEvent,
+};
+
+/**
+ * The state a movement modifier logic's Blueprint event reaches through its step handle: the same state the native callback
+ * receives. The state is read-only, except in On Post Movement, where OutSyncState and OutAuxState are set to the state movement
+ * produced, as the native callback's are mutable there.
+ */
+struct FMoverModifierStepContext
+{
+	const FMoverInputCmdContext& InputCmd;
+	const FMoverSyncState& SyncState;
+	const FMoverAuxStateContext& AuxState;
+	FMoverSyncState* OutSyncState = nullptr;
+	FMoverAuxStateContext* OutAuxState = nullptr;
 };
 
 /**
@@ -44,13 +63,14 @@ struct FMoverSimulationStepHandle
 };
 
 // The hook call in progress on a thread, if any. Holds the handle for that call and a pointer to its context: Pre for
-// an OnPreStep call, Post for an OnPostStep call.
+// an OnPreStep call, Post for an OnPostStep call, Modifier for a movement modifier logic's Blueprint event.
 // Only FMoverSimulationStepScope writes it.
 struct FMoverSimulationActiveStep
 {
 	FMoverSimulationStepHandle Handle;
 	FMoverPreStepContext* Pre = nullptr;
 	FMoverPostStepContext* Post = nullptr;
+	const FMoverModifierStepContext* Modifier = nullptr;
 };
 
 /**
@@ -65,6 +85,7 @@ struct FMoverSimulationStepScope
 {
 	UE_API explicit FMoverSimulationStepScope(FMoverPreStepContext& Context);
 	UE_API explicit FMoverSimulationStepScope(FMoverPostStepContext& Context);
+	UE_API explicit FMoverSimulationStepScope(const FMoverModifierStepContext& Context);
 	UE_API ~FMoverSimulationStepScope();
 
 	FMoverSimulationStepScope(const FMoverSimulationStepScope&) = delete;
@@ -87,6 +108,7 @@ enum class EMoverSimulationStepData : uint8
 	AuxState,
 	AdditionalOutputData,
 	ExtensionData,
+	InputCmd,
 };
 
 /**
@@ -102,6 +124,16 @@ enum class EMoverSimulationStepData : uint8
  *   the next step.
  * - In both hooks, the additional output data is this step's output for the game thread, and the extension data is
  *   read-only.
+ * - The input is the step's input command, readable in OnPreStep only. It is read-only.
+ *
+ * Movement modifier logic's Blueprint events (UMovementModifierLogic) receive a handle too, to the state their native
+ * callback gets:
+ * - Every event except Is Finished can read the input and the sync and aux state. Generate Move reads the substep's
+ *   starting state.
+ * - Only On Post Movement can write, and only the sync and aux state, which there hold the state movement produced.
+ *   Like an OnPostStep write, it is stored in the frame. The other events run before movement, which generates from
+ *   the starting state, so a write there would have no effect; they queue an instant movement effect instead.
+ * - There is no additional output data or extension data.
  *
  * Every write must be a deterministic function of what the step passed to the Blueprint, and must happen in the same
  * way on the server and on every client. After a correction, the step is replayed and compared against the server's
@@ -170,6 +202,13 @@ public:
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Mover|Simulation", meta = (BlueprintThreadSafe, CustomStructureParam = "SourceAsRawBytes", AllowAbstract = "false", DisplayName = "Set StepHandle Additional Output Data"))
 	static UE_API bool K2_SetAdditionalOutputData(FMoverSimulationStepHandle StepHandle, UPARAM(DisplayName = "Struct") const int32& SourceAsRawBytes);
 
+	/**
+	 * Same as Get StepHandle Sync State Data, but for the step's input command, e.g. FCharacterDefaultInputs. Read-only.
+	 * Fails in OnPostStep, which has no input.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Mover|Simulation", meta = (BlueprintThreadSafe, CustomStructureParam = "TargetAsRawBytes", AllowAbstract = "false", DisplayName = "Get StepHandle Input Data"))
+	static UE_API void K2_GetInputCmdData(FMoverSimulationStepHandle StepHandle, bool& DidSucceed, UPARAM(DisplayName = "Out Struct") int32& TargetAsRawBytes);
+
 	/** Copies the struct of the output pin's type out of the simulation's extension data (UMoverComponent::SetSimulationExtensionData). Read-only. */
 	UFUNCTION(BlueprintCallable, CustomThunk, Category = "Mover|Simulation", meta = (BlueprintThreadSafe, CustomStructureParam = "TargetAsRawBytes", AllowAbstract = "false", DisplayName = "Get StepHandle Extension Data"))
 	static UE_API void K2_GetExtensionData(FMoverSimulationStepHandle StepHandle, bool& DidSucceed, UPARAM(DisplayName = "Out Struct") int32& TargetAsRawBytes);
@@ -191,6 +230,7 @@ private:
 	DECLARE_FUNCTION(execK2_GetAdditionalOutputData);
 	DECLARE_FUNCTION(execK2_SetAdditionalOutputData);
 	DECLARE_FUNCTION(execK2_GetExtensionData);
+	DECLARE_FUNCTION(execK2_GetInputCmdData);
 };
 
 #undef UE_API

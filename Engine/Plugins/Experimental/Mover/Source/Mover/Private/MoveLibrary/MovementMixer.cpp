@@ -16,99 +16,27 @@ FMovementMixer::~FMovementMixer() = default;
 
 void FMovementMixer::MixLayeredMove(const FLayeredMoveBase& ActiveMove, const FProposedMove& MoveStep, FProposedMove& OutCumulativeMove)
 {
-	if (OutCumulativeMove.PreferredMode != MoveStep.PreferredMode && !OutCumulativeMove.PreferredMode.IsNone() && !MoveStep.PreferredMode.IsNone())
-	{
-		UE_LOGF(LogMover, Log, "Multiple LayeredMoves are conflicting with preferred moves. %ls will override %ls",
-			*MoveStep.PreferredMode.ToString(), *OutCumulativeMove.PreferredMode.ToString());
-	}
-
-	if (MoveStep.bHasDirIntent && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll && ActiveMove.Priority >= CurrentHighestPriority)
-	{
-		if (OutCumulativeMove.bHasDirIntent)
-		{
-			UE_LOGF(LogMover, Log, "Multiple LayeredMoves are setting direction intent and the layered move with highest priority will be used.");
-		}
-				
-		OutCumulativeMove.bHasDirIntent = MoveStep.bHasDirIntent;
-		OutCumulativeMove.DirectionIntent = MoveStep.DirectionIntent;
-	}
-
-	if (MoveStep.MixMode == EMoveMixMode::OverrideVelocity)
-	{
-		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
-		{
-			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll)
-			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
-			}
-
-			if (!MoveStep.PreferredMode.IsNone() && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll)
-			{
-				OutCumulativeMove.PreferredMode = MoveStep.PreferredMode;
-			}
-				
-			OutCumulativeMove.MixMode = EMoveMixMode::OverrideVelocity;
-			OutCumulativeMove.LinearVelocity  = MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocityDegrees = MoveStep.AngularVelocityDegrees;
-		}
-	}
-	else if (MoveStep.MixMode == EMoveMixMode::AdditiveVelocity)
-	{
-		if (OutCumulativeMove.MixMode != EMoveMixMode::OverrideVelocity && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll)
-		{
-			if (!MoveStep.PreferredMode.IsNone())
-			{
-				OutCumulativeMove.PreferredMode = MoveStep.PreferredMode;
-			}
-
-			OutCumulativeMove.LinearVelocity += MoveStep.LinearVelocity;
-			OutCumulativeMove.AngularVelocityDegrees += MoveStep.AngularVelocityDegrees;
-		}
-	}
-	else if (MoveStep.MixMode == EMoveMixMode::OverrideAll)
-	{
-		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
-		{
-			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll)
-			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
-			}
-				
-			OutCumulativeMove = MoveStep;
-			OutCumulativeMove.MixMode = EMoveMixMode::OverrideAll;
-		}
-	}
-	else if (MoveStep.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
-	{
-		if (CheckPriority(&ActiveMove, CurrentHighestPriority, CurrentLayeredMoveStartTime))
-		{
-			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
-			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
-			}
-
-			OutCumulativeMove = MoveStep;
-			OutCumulativeMove.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
-		}
-	}
-	else
-	{
-		ensureMsgf(false, TEXT("Unhandled move mix mode was found."));
-	}
+	MixPrioritizedMove(MoveStep, ActiveMove.Priority, ActiveMove.StartSimTimeMs, OutCumulativeMove);
 }
+
 void FMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, const FProposedMove& MoveStep, FProposedMove& OutCumulativeMove)
+{
+	MixPrioritizedMove(MoveStep, ActiveMove.GetPriority(), ActiveMove.GetStartingTimeMs(), OutCumulativeMove);
+}
+
+void FMovementMixer::MixPrioritizedMove(const FProposedMove& MoveStep, uint8 Priority, double StartSimTimeMs, FProposedMove& OutCumulativeMove)
 {
 	if (OutCumulativeMove.PreferredMode != MoveStep.PreferredMode && !OutCumulativeMove.PreferredMode.IsNone() && !MoveStep.PreferredMode.IsNone())
 	{
-		UE_LOGF(LogMover, Log, "Multiple LayeredMoves are conflicting with preferred moves. %ls will override %ls",
+		UE_LOGF(LogMover, Log, "Multiple moves are conflicting with preferred modes. %ls will override %ls",
 			*MoveStep.PreferredMode.ToString(), *OutCumulativeMove.PreferredMode.ToString());
 	}
 
-	if (MoveStep.bHasDirIntent && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll && ActiveMove.GetPriority() >= CurrentHighestPriority)
+	if (MoveStep.bHasDirIntent && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll && Priority >= CurrentHighestPriority)
 	{
 		if (OutCumulativeMove.bHasDirIntent)
 		{
-			UE_LOGF(LogMover, Log, "Multiple LayeredMoves are setting direction intent and the layered move with highest priority will be used.");
+			UE_LOGF(LogMover, Log, "Multiple moves are setting direction intent and the move with highest priority will be used.");
 		}
 				
 		OutCumulativeMove.bHasDirIntent = MoveStep.bHasDirIntent;
@@ -117,11 +45,11 @@ void FMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, cons
 
 	if (MoveStep.MixMode == EMoveMixMode::OverrideVelocity)
 	{
-		if (CheckPriority(ActiveMove.GetPriority(), ActiveMove.GetStartingTimeMs(), CurrentHighestPriority, CurrentLayeredMoveStartTime))
+		if (CheckPriority(Priority, StartSimTimeMs, CurrentHighestPriority, CurrentLayeredMoveStartTime))
 		{
 			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll)
 			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
+				UE_LOGF(LogMover, Log, "Multiple moves with Override mix mode are active simultaneously. The move with the highest priority will take effect.");
 			}
 
 			if (!MoveStep.PreferredMode.IsNone() && OutCumulativeMove.MixMode != EMoveMixMode::OverrideAll)
@@ -149,11 +77,11 @@ void FMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, cons
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::OverrideAll)
 	{
-		if (CheckPriority(ActiveMove.GetPriority(), ActiveMove.GetStartingTimeMs(), CurrentHighestPriority, CurrentLayeredMoveStartTime))
+		if (CheckPriority(Priority, StartSimTimeMs, CurrentHighestPriority, CurrentLayeredMoveStartTime))
 		{
 			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll)
 			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
+				UE_LOGF(LogMover, Log, "Multiple moves with Override mix mode are active simultaneously. The move with the highest priority will take effect.");
 			}
 				
 			OutCumulativeMove = MoveStep;
@@ -162,13 +90,11 @@ void FMovementMixer::MixLayeredMove(const FLayeredMoveInstance& ActiveMove, cons
 	}
 	else if (MoveStep.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
 	{
-		if (CheckPriority(ActiveMove.GetPriority(), ActiveMove.GetStartingTimeMs(), CurrentHighestPriority, CurrentLayeredMoveStartTime))
-
-
+		if (CheckPriority(Priority, StartSimTimeMs, CurrentHighestPriority, CurrentLayeredMoveStartTime))
 		{
 			if (OutCumulativeMove.MixMode == EMoveMixMode::OverrideVelocity || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAll || OutCumulativeMove.MixMode == EMoveMixMode::OverrideAllExceptVerticalVelocity)
 			{
-				UE_LOGF(LogMover, Log, "Multiple LayeredMoves with Override mix mode are active simultaneously. Layered move with the highest priority will take effect.");
+				UE_LOGF(LogMover, Log, "Multiple moves with Override mix mode are active simultaneously. The move with the highest priority will take effect.");
 			}
 
 			OutCumulativeMove = MoveStep;

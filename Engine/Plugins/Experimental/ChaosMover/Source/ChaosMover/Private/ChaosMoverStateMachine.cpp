@@ -569,6 +569,11 @@ namespace UE::ChaosMover
 		const int32 MaxConsecutiveFullRefundedSubsteps = GetDefault<UMoverDeveloperSettings>()->MaxTimesToRefundSubstep;
 		int32 NumConsecutiveFullRefundedSubsteps = 0;
 
+		// A substep whose time was fully refunded (e.g. by a transition) is re-run from the same sim time. Instanced modifiers started
+		// in it, like a zero-duration modifier, would test as finished against their own start time on the re-run, so their removal is
+		// deferred to the next substep that starts later; and their preferred mode, already proposed at this time, isn't proposed again.
+		bool bIsFirstRunOfSubstep = true;
+
 		float TotalUsedMs = 0.0f;
 		while (TotalUsedMs < TimeStep.StepMs)
 		{
@@ -652,7 +657,11 @@ namespace UE::ChaosMover
 				CurrentInstancedModifiers.CancelModifiersWithTag(TagCancellation.Key, TagCancellation.Value, SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
 			}
 
-			CurrentInstancedModifiers.DeactivateFinishedModifiers(SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+			// Cancellations above are explicit, so they apply even on a re-run.
+			if (bIsFirstRunOfSubstep)
+			{
+				CurrentInstancedModifiers.DeactivateFinishedModifiers(SimContext, SubTimeStep, WorkingSubstepStartData, OutputState.SyncState, OutputState.AuxState);
+			}
 
 			const TArray<TSharedPtr<FMovementModifierInstance>> ModifiersToActivate = MoveTemp(QueuedInstancedModifiers);
 			QueuedInstancedModifiers.Reset();
@@ -758,6 +767,34 @@ namespace UE::ChaosMover
 
 					bHasLayeredMoveContributions = true;
 					MovementMixer.MixLayeredMove(*ActiveMoveInstance, MoveStep, CombinedLayeredMove);
+				}
+			}
+
+			// Instanced modifiers that propose moves join the layered moves in the stack that is mixed with the mode's move. Their
+			// preferred mode is already limited to the activation's first substep.
+			const FInstancedMovementModifierGenerateMoveParams ModifierGenerateMoveParams{ SimContext, SubTimeStep, WorkingSubstepStartData };
+			for (const TSharedPtr<FMovementModifierInstance>& Modifier : CurrentInstancedModifiers.GetActiveModifiers())
+			{
+				FProposedMove MoveStep;
+				uint8 Priority = 0;
+				if (Modifier.IsValid() && Modifier->GenerateMove(ModifierGenerateMoveParams, MoveStep, Priority))
+				{
+					// No preferred mode when re-running a fully refunded substep: whatever refunded it may have left that mode on purpose.
+					if (!bIsFirstRunOfSubstep)
+					{
+						MoveStep.PreferredMode = NAME_None;
+					}
+
+					// Some modes may handle vertical movement themselves (e.g. falling) during anim root motion
+					if (MoveStep.MixMode == EMoveMixMode::OverrideAll
+						&& Modifier->HasGameplayTag(Mover_AnimRootMotion, /*bExactMatch*/ false)
+						&& GetLastKnownGameplayTags().HasTag(Mover_SkipVerticalAnimRootMotion))
+					{
+						MoveStep.MixMode = EMoveMixMode::OverrideAllExceptVerticalVelocity;
+					}
+
+					bHasLayeredMoveContributions = true;
+					MovementMixer.MixPrioritizedMove(MoveStep, Priority, Modifier->GetData()->StartSimTimeMs, CombinedLayeredMove);
 				}
 			}
 			
@@ -963,6 +1000,7 @@ namespace UE::ChaosMover
 			SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
 			TotalUsedMs += SubstepUsedMs;
 			SubTimeStep.StepMs = RemainingMs;
+			bIsFirstRunOfSubstep = (SubstepUsedMs > 0.0f);
 
 			bIsWorkingStartStateReady = false;
 			++SubStepCount;
@@ -1212,7 +1250,10 @@ namespace UE::ChaosMover
 			return;
 		}
 
-		TArray<TSharedPtr<FMovementModifierInstance>> DrainedModifiers = OwningSimulation->ConsumeQueuedInstancedMovementModifiers();
+		// Tag cancellations made through the base simulation's API are consumed with the activations, in the order they were made.
+		TArray<TPair<FGameplayTag, bool>> DrainedTagCancellations;
+		TArray<TSharedPtr<FMovementModifierInstance>> DrainedModifiers = OwningSimulation->ConsumeQueuedInstancedMovementModifiers(DrainedTagCancellations);
+		QueuedInstancedModifierTagCancellations.Append(MoveTemp(DrainedTagCancellations));
 		QueuedInstancedModifierCancellations.Append(OwningSimulation->ConsumeQueuedInstancedModifierCancellations());
 
 		if (DrainedModifiers.IsEmpty())
@@ -1251,7 +1292,7 @@ namespace UE::ChaosMover
 			return false;
 		}
 
-		if (!Modifier->GetLogicObject()->SupportsAsync())
+		if (!Modifier->GetLogicObject()->CanRunAsync())
 		{
 			UE_LOGF(LogChaosMover, Warning, "Movement modifier logic %ls doesn't support async execution, so it can't run in ChaosMover. The activation is dropped.",
 				*Modifier->GetLogicObject()->GetClass()->GetName());

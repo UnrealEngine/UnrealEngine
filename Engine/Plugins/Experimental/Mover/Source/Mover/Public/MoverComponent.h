@@ -378,6 +378,34 @@ public:
 	MOVER_API virtual FMoverInstanceHandle QueueInstancedMovementModifier(const FQueueInstancedMovementModifierParams& Params) override;
 	MOVER_API virtual void CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle) override;
 
+	/**
+	 * Queues an activation of an instanced movement modifier for the next simulation frame, using its logic's default data.
+	 * The logic must be registered first (see Register Modifier).
+	 * @return A handle that can cancel this activation, or an invalid handle if the request was rejected.
+	 */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Queue Instanced Movement Modifier", meta = (AllowAbstract = "false"))
+	MOVER_API FMoverInstanceHandle K2_QueueInstancedMovementModifier(TSubclassOf<UMovementModifierLogic> LogicClass);
+
+	/**
+	 * Queues an activation of an instanced movement modifier for the next simulation frame, using a copy of InstanceData.
+	 * The logic must be registered first (see Register Modifier), and InstanceData must be a data type it accepts.
+	 * @return A handle that can cancel this activation, or an invalid handle if the request was rejected.
+	 */
+	UFUNCTION(BlueprintCallable, CustomThunk, Category = Mover, DisplayName = "Queue Instanced Movement Modifier With Data", meta = (CustomStructureParam = "InstanceDataAsRawData", AllowAbstract = "false"))
+	MOVER_API FMoverInstanceHandle K2_QueueInstancedMovementModifierWithData(TSubclassOf<UMovementModifierLogic> LogicClass, UPARAM(DisplayName = "Instance Data") const int32& InstanceDataAsRawData);
+	DECLARE_FUNCTION(execK2_QueueInstancedMovementModifierWithData);
+
+	/**
+	 * Queues an instanced movement modifier with a copy of InstanceData, for callers that only know its reflected type, such as
+	 * the Queue Instanced Movement Modifier With Data node. InstanceDataType must derive from FMovementModifierInstancedData.
+	 * @return A handle that can cancel this activation, or an invalid handle if the request was rejected.
+	 */
+	MOVER_API FMoverInstanceHandle QueueInstancedMovementModifierWithReflectedData(TSubclassOf<UMovementModifierLogic> LogicClass, const UScriptStruct* InstanceDataType, const void* InstanceData);
+
+	/** Cancels a queued or active instanced movement modifier. Does nothing if the activation has already ended or the handle is invalid. */
+	UFUNCTION(BlueprintCallable, Category = Mover, DisplayName = "Cancel Instanced Movement Modifier")
+	MOVER_API void K2_CancelInstancedMovementModifier(const FMoverInstanceHandle& Handle);
+
 	/** Find the active instanced movement modifier with this handle in the current sync state. Returns null if there is none. */
 	MOVER_API const FMovementModifierInstance* FindInstancedMovementModifier(const FMoverInstanceHandle& Handle) const;
 

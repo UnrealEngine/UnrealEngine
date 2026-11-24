@@ -843,8 +843,8 @@ struct FQueueInstancedMovementModifierParams
 	}
 
 	/**
-	 * Required. The activation is bound to the simulation's registered logic of this class, or of the first registered
-	 * subclass, so logic of that class must be registered with the simulation first.
+	 * Required. The activation is bound to the simulation's registered logic of exactly this class (a registered subclass doesn't
+	 * stand in for it), so logic of this class must be registered with the simulation first.
 	 */
 	TSubclassOf<UMovementModifierLogic> LogicClass;
 
