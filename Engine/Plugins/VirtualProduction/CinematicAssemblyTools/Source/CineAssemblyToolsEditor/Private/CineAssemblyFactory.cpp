@@ -385,9 +385,9 @@ bool UCineAssemblyFactory::CanCreateNew() const
 bool UCineAssemblyFactory::ConfigureProperties()
 {
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
-	const FString CurrentPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
+	const FString CreateAssetPath = ContentBrowser.GetInitialPathToSaveAsset(ContentBrowser.GetCurrentPath()).GetInternalPathString();
 
-	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CurrentPath);
+	TSharedRef<SCineAssemblyConfigWindow> CineAssemblyConfigWindow = SNew(SCineAssemblyConfigWindow, CreateAssetPath);
 
 	const IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
 	const TSharedPtr<SWindow> ParentWindow = MainFrameModule.GetParentWindow();

@@ -31,9 +31,9 @@ bool UCineAssemblySchemaFactory::CanCreateNew() const
 bool UCineAssemblySchemaFactory::ConfigureProperties()
 {
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
-	const FString CurrentPath = ContentBrowser.GetCurrentPath().GetInternalPathString();
+	const FString CreateAssetPath = ContentBrowser.GetInitialPathToSaveAsset(ContentBrowser.GetCurrentPath()).GetInternalPathString();
 
-	TSharedRef<SCineAssemblySchemaWindow> SchemaWidget = SNew(SCineAssemblySchemaWindow, CurrentPath);
+	TSharedRef<SCineAssemblySchemaWindow> SchemaWidget = SNew(SCineAssemblySchemaWindow, CreateAssetPath);
 
 	const FVector2D DefaultWindowSize = FVector2D(1400, 750);
 
