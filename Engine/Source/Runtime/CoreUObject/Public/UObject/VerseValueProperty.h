@@ -199,7 +199,7 @@ class FVRestValueProperty : public TWriteBarrierProperty<Verse::VValue>
 	NativeType GetVersePropertyValue_InContainer(const void* Container) const;
 
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
-	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
+	AUTORTFM_DISABLE COREUOBJECT_API void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 
 #if WITH_EDITORONLY_DATA
 	// For conversion from uncooked BPVM data during deserialization.
