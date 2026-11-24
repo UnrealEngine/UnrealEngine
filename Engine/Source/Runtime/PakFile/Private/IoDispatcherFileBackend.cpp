@@ -2347,10 +2347,16 @@ uint32 FFileIoStore::Run()
 	return 0;
 }
 
+#ifndef PLATFORM_FILE_IOSTORE_WITHOUT_THREADS
+#define PLATFORM_FILE_IOSTORE_WITHOUT_THREADS 0
+#endif
+
 TSharedRef<FFileIoStore> CreateIoDispatcherFileBackend()
 {
 	bool bCheckForPlatformImplementation = true;
-	if (!FGenericPlatformProcess::SupportsMultithreading())
+	// A platform implementation needs the dispatcher thread, unless it reads synchronously as the generic one does
+	// (PLATFORM_FILE_IOSTORE_WITHOUT_THREADS, set by the platform's PakFile rules)
+	if (!FGenericPlatformProcess::SupportsMultithreading() && !PLATFORM_FILE_IOSTORE_WITHOUT_THREADS)
 	{
 		bCheckForPlatformImplementation = false;
 	}
