@@ -36,6 +36,11 @@ namespace UE::AIAssistant
 		TOptional<FString> Base64;
 		// The agent's return code, on "exited".
 		TOptional<int32> Code;
+		// The last lines the agent wrote to its standard error, on "exited". Unset when the agent
+		// wrote none, and for an agent that the host closed on an agent switch. The page shows the
+		// lines as the reason the agent ended. The lines can include user prompts, so the page must
+		// keep them out of its console, which the editor logs at Display.
+		TOptional<FString> Stderr;
 		// What went wrong, on "error".
 		TOptional<FString> Message;
 		// Absolute project directory for resolving relative paths in the agent session, on
@@ -55,6 +60,7 @@ namespace UE::AIAssistant
 			JSON_SERIALIZE_OPTIONAL("channelId", ChannelId)
 			JSON_SERIALIZE_OPTIONAL("base64", Base64)
 			JSON_SERIALIZE_OPTIONAL("code", Code)
+			JSON_SERIALIZE_OPTIONAL("stderr", Stderr)
 			JSON_SERIALIZE_OPTIONAL("message", Message)
 			JSON_SERIALIZE_OPTIONAL("workingDirectory", WorkingDirectory)
 			JSON_SERIALIZE_OPTIONAL("agentKey", AgentKey)

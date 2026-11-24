@@ -117,6 +117,60 @@ namespace UE::Private::InteractiveProcess
 			reinterpret_cast<const UTF8CHAR*>(Bytes.GetData()), Bytes.Num());
 	}
 
+#if PLATFORM_WINDOWS
+	// Return how many bytes at the end of a line start a UTF-8 character without finishing it.
+	int32 NumBytesOfUnfinishedCharacter(TConstArrayView<uint8> Bytes)
+	{
+		// A character has one lead byte, then at most three continuation bytes.
+		for (int32 NumBytes = 1; NumBytes <= 3 && NumBytes <= Bytes.Num(); ++NumBytes)
+		{
+			const uint8 Byte = Bytes[Bytes.Num() - NumBytes];
+			if ((Byte & 0xC0) != 0x80)
+			{
+				const int32 NumBytesInCharacter = Byte >= 0xF0 ? 4 : Byte >= 0xE0 ? 3 : Byte >= 0xC0 ? 2 : 1;
+				return NumBytes < NumBytesInCharacter ? NumBytes : 0;
+			}
+		}
+		return 0;
+	}
+
+	// Return whether a standard error line is UTF-8. The length limit can cut the last character
+	// of a line, so the bytes of an unfinished character at the end of such a line do not count.
+	// Those bytes can also be OEM characters, and reading them as UTF-8 loses only them.
+	bool IsUtf8ErrorLine(TConstArrayView<uint8> Bytes)
+	{
+		if (Bytes.Num() == MaxErrorLineBytes)
+		{
+			Bytes.LeftChopInline(NumBytesOfUnfinishedCharacter(Bytes));
+		}
+		return Bytes.IsEmpty() ||
+			::MultiByteToWideChar(
+				CP_UTF8, MB_ERR_INVALID_CHARS,
+				reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num(), nullptr, 0) > 0;
+	}
+#endif
+
+	// Decode a standard error line. cmd.exe writes its own messages to a pipe in the code page
+	// of its console. The child of a process that has no console gets a new console, which uses
+	// the OEM code page. So on Windows a line with any invalid UTF-8 is read in that code page.
+	FString DecodeErrorLine(TConstArrayView<uint8> Bytes)
+	{
+#if PLATFORM_WINDOWS
+		if (!IsUtf8ErrorLine(Bytes))
+		{
+			const char* Data = reinterpret_cast<const char*>(Bytes.GetData());
+			TArray<WIDECHAR> Characters;
+			Characters.SetNumUninitialized(::MultiByteToWideChar(CP_OEMCP, 0, Data, Bytes.Num(), nullptr, 0));
+			const int32 NumCharacters = ::MultiByteToWideChar(
+				CP_OEMCP, 0, Data, Bytes.Num(), Characters.GetData(), Characters.Num());
+			FString Line = FString::ConstructFromPtrSize(Characters.GetData(), NumCharacters);
+			Line.RemoveFromEnd(TEXT("\r"));
+			return Line;
+		}
+#endif
+		return DecodeLine(Bytes);
+	}
+
 	// FGenericPlatformProcess::ClosePipe logs a fatal error, even for null handles. Without this
 	// check, MSVC finds no path through ~FInteractiveProcess that returns on a platform without
 	// pipes, and raises C4722.
@@ -693,7 +747,7 @@ void FInteractiveProcess::ReportOutputLine()
 
 void FInteractiveProcess::ReportErrorLine()
 {
-	const FString Line = UE::Private::InteractiveProcess::DecodeLine(Impl->PartialErrorLine);
+	const FString Line = UE::Private::InteractiveProcess::DecodeErrorLine(Impl->PartialErrorLine);
 	Impl->PartialErrorLine.Reset();
 	if (!Line.IsEmpty() && Settings.OnErrorLine)
 	{

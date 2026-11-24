@@ -2,6 +2,7 @@
 
 #include "AIAssistantAgentProcess.h"
 
+#include "Async/UniqueLock.h"
 #include "Containers/StringView.h"
 #include "Misc/InteractiveProcess.h"
 #include "Templates/UniquePtr.h"
@@ -19,8 +20,10 @@ namespace UE::AIAssistant
 			FInteractiveAgentProcess(
 				const FString& Command,
 				const FString& CommandLine,
-				const FInteractiveProcessSettings& Settings) :
-				Process(MakeUnique<FInteractiveProcess>(Command, CommandLine, Settings))
+				const FInteractiveProcessSettings& Settings,
+				const TSharedRef<FStandardErrorTail>& InStandardErrorTail) :
+				Process(MakeUnique<FInteractiveProcess>(Command, CommandLine, Settings)),
+				StandardErrorTail(InStandardErrorTail)
 			{
 			}
 
@@ -40,6 +43,11 @@ namespace UE::AIAssistant
 				return Process->ReadOutput(MaxBytes, OutBytes);
 			}
 
+			FString GetStandardErrorTail() const override
+			{
+				return StandardErrorTail->ToString();
+			}
+
 			void Close() override
 			{
 				// A launcher can delegate its work to a child process.
@@ -48,6 +56,8 @@ namespace UE::AIAssistant
 
 		private:
 			TUniquePtr<FInteractiveProcess> Process;
+			// The reader thread's callback shares the lines and can add one after Close().
+			TSharedRef<FStandardErrorTail> StandardErrorTail;
 		};
 
 		// CreateProc takes a command line, so quote arguments before joining them.
@@ -139,6 +149,27 @@ namespace UE::AIAssistant
 		}
 	}
 
+	const int32 FStandardErrorTail::MaxLines = 20;
+	const int32 FStandardErrorTail::MaxCharacters = 4096;
+
+	void FStandardErrorTail::Add(const FString& Line)
+	{
+		UE::TUniqueLock Lock(Mutex);
+		Lines.Add(Line);
+		NumCharacters += Line.Len();
+		while (Lines.Num() > MaxLines || (NumCharacters > MaxCharacters && Lines.Num() > 1))
+		{
+			NumCharacters -= Lines[0].Len();
+			Lines.RemoveAt(0);
+		}
+	}
+
+	FString FStandardErrorTail::ToString() const
+	{
+		UE::TUniqueLock Lock(Mutex);
+		return FString::Join(Lines, TEXT("\n"));
+	}
+
 	FString BuildQuotedCommandLine(const TArray<FString>& Arguments)
 	{
 		TArray<FString> QuotedArguments;
@@ -167,13 +198,16 @@ namespace UE::AIAssistant
 		// let project files shadow programs that a .cmd launcher invokes by name, such as node.
 		Settings.bQueueOutput = true;
 		Settings.bEndDescendantsWithOwner = true;
-		Settings.OnErrorLine = [](const FString& Line) -> void
+		const TSharedRef<FStandardErrorTail> StandardErrorTail = MakeShared<FStandardErrorTail>();
+		Settings.OnErrorLine = [StandardErrorTail](const FString& Line) -> void
 		{
 			// Agent diagnostics can include user prompts, so log them only at Verbose.
 			UE_LOGF(LogAIAssistant, Verbose, "Agent standard error: %ls", *Line);
+			StandardErrorTail->Add(Line);
 		};
 		const TSharedRef<FInteractiveAgentProcess> Process = MakeShared<FInteractiveAgentProcess>(
-			AgentConfig.Command, BuildQuotedCommandLine(AgentConfig.Arguments), Settings);
+			AgentConfig.Command, BuildQuotedCommandLine(AgentConfig.Arguments), Settings,
+			StandardErrorTail);
 		if (!Process->Launch())
 		{
 			// FInteractiveProcess logs why.

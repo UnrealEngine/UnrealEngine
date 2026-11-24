@@ -13,6 +13,7 @@
 #include "HAL/PlatformTime.h"
 #include "Math/NumericLimits.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/InteractiveProcess.h"
 #include "Misc/InteractiveProcessOutputQueue.h"
@@ -21,6 +22,10 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
+
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -334,6 +339,43 @@ namespace UE::Private::InteractiveProcessTest
 		TArray<uint8> OutputBytes;
 		TOptional<int32> ReturnCode;
 	};
+
+#if PLATFORM_WINDOWS
+	// Has the shell write Bytes and the line ending of cmd.exe to standard error, and returns the
+	// lines OnErrorLine received, joined by line feeds. Returns nothing when the shell did not run.
+	FString WriteBytesToStandardError(const TArray<uint8>& Bytes)
+	{
+		TArray<uint8> FileBytes = Bytes;
+		FileBytes.Append({'\r', '\n'});
+
+		// The shell reads the bytes from its working directory, so its command line needs no quoted path.
+		const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::Combine(
+			FPaths::AutomationTransientDir(),
+			FString::Printf(TEXT("InteractiveProcess-%s"), *FGuid::NewGuid().ToString())));
+		const TSharedRef<FLines> ErrorLines = MakeShared<FLines>();
+		FInteractiveProcessSettings Settings = QueuedSettings();
+		Settings.WorkingDirectory = Directory;
+		Settings.OnErrorLine = [ErrorLines](const FString& Line) -> void { ErrorLines->Add(Line); };
+		bool bWritten = false;
+		if (FFileHelper::SaveArrayToFile(FileBytes, *FPaths::Combine(Directory, TEXT("bytes.txt"))))
+		{
+			FLaunchedProcess Launched(TEXT("type bytes.txt 1>&2"), Settings);
+			bWritten = Launched.bLaunched && Launched.WaitForExit();
+		}
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+		return bWritten ? FString::Join(ErrorLines->Get(), TEXT("\n")) : FString();
+	}
+
+	// Decodes Bytes with the OEM code page, whichever one the machine uses.
+	FString DecodeWithOemCodePage(const TArray<uint8>& Bytes)
+	{
+		TArray<WIDECHAR> Characters;
+		Characters.SetNumUninitialized(Bytes.Num());
+		const int32 NumCharacters = ::MultiByteToWideChar(
+			CP_OEMCP, 0, reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num(), Characters.GetData(), Characters.Num());
+		return FString::ConstructFromPtrSize(Characters.GetData(), NumCharacters);
+	}
+#endif
 }
 
 BEGIN_DEFINE_SPEC(FInteractiveProcessTest, "System.Core.Misc.InteractiveProcess", UE::Private::InteractiveProcessTest::TestFlags)
@@ -733,6 +775,53 @@ void FInteractiveProcessTest::Define()
 
 			TestEqual(TEXT("Lines"), ErrorLines->Get(), TArray<FString>{ErrorMarker, SecondErrorMarker});
 		});
+
+#if PLATFORM_WINDOWS
+		It(TEXT("Decodes a UTF-8 line as UTF-8"), [this]() -> void
+		{
+			const FString Line = WriteBytesToStandardError({'c', 'a', 'f', 0xC3, 0xA9});
+
+			TestEqualSensitive(TEXT("Line"), Line, TEXT("caf\u00E9"));
+		});
+
+		It(TEXT("Decodes a line that is not UTF-8 with the OEM code page"), [this]() -> void
+		{
+			// The last two bytes continue a UTF-8 character that nothing starts. They are also
+			// printable in the single-byte and the double-byte OEM code pages.
+			const TArray<uint8> Bytes = {'c', 'a', 'f', 0xB0, 0xA1};
+
+			const FString Line = WriteBytesToStandardError(Bytes);
+
+			TestEqualSensitive(TEXT("Line"), Line, DecodeWithOemCodePage(Bytes));
+		});
+
+		It(TEXT("Decodes a line at the 4 KiB limit that is not UTF-8 with the OEM code page"), [this]() -> void
+		{
+			// The last two bytes continue a UTF-8 character that nothing starts, so the limit cut no character.
+			TArray<uint8> Bytes;
+			Bytes.Init('x', MaxErrorLineLength);
+			Bytes[MaxErrorLineLength - 2] = 0xB0;
+			Bytes[MaxErrorLineLength - 1] = 0xA1;
+
+			const FString Line = WriteBytesToStandardError(Bytes);
+
+			TestEqualSensitive(TEXT("Line"), Line, DecodeWithOemCodePage(Bytes));
+		});
+
+		It(TEXT("Decodes a UTF-8 line as UTF-8 when the 4 KiB limit cuts its last character"), [this]() -> void
+		{
+			// The line starts and ends with a two-byte character, and the limit falls between the
+			// two bytes of the last one.
+			TArray<uint8> Bytes;
+			Bytes.Init('x', MaxErrorLineLength + 1);
+			Bytes[0] = Bytes[MaxErrorLineLength - 1] = 0xC3;
+			Bytes[1] = Bytes[MaxErrorLineLength] = 0xA9;
+
+			const FString Line = WriteBytesToStandardError(Bytes);
+
+			TestEqualSensitive(TEXT("LineStart"), Line.Left(2), TEXT("\u00E9x"));
+		});
+#endif
 	});
 
 	Describe(TEXT("OutputQueue"), [this]() -> void
