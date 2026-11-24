@@ -1534,7 +1534,8 @@ static TRDGUniformBufferRef<FTranslucentBasePassUniformParameters> CreateTranslu
 	// Only use blue noise resources if VSM quality is set to high
 	if (IsVSMTranslucentHighQualityEnabled() || IsTranslucencyLightingVolumeUsingBlueNoise())
 	{
-		BasePassParameters.BlueNoise = GetBlueNoiseParameters();
+		// Use the fallback-safe version: outside a scene render (e.g. DrawTileMesh) the blue noise textures may not be loaded.
+		BasePassParameters.BlueNoise = GetBlueNoiseParametersWithFallbackTextures();
 	}
 	else
 	{
