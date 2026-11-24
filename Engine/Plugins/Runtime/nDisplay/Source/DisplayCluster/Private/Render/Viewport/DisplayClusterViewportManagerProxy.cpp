@@ -14,6 +14,7 @@
 #include "Render/IDisplayClusterRenderManager.h"
 
 #include "Render/Features/AutoExposure/DisplayClusterAutoExposure.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicyFactory.h"
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
@@ -57,6 +58,7 @@ FDisplayClusterViewportManagerProxy::FDisplayClusterViewportManagerProxy(const F
 	, PostProcessManager(InViewportManager.PostProcessManager)
 	, LightCardManagerProxy(InViewportManager.LightCardManager->LightCardManagerProxy)
 	, AutoExposure(InViewportManager.AutoExposure)
+	, Bloom(InViewportManager.Bloom)
 	, ViewportManagerViewExtension(InViewportManager.GetViewportManagerViewExtension())
 { }
 

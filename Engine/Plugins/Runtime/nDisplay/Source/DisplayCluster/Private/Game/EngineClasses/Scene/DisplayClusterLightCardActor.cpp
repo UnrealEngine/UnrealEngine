@@ -695,6 +695,30 @@ void ADisplayClusterLightCardActor::SetIsUVActor(bool bNewUVValue)
 	bIsUVLightCard = bNewUVValue;
 }
 
+void ADisplayClusterLightCardActor::RefreshAfterTypeChange()
+{
+	if (!LightCardComponent)
+	{
+		return;
+	}
+
+	// UpdateLightCardVisibility only hides the mesh of UV cards, so show it again for a card that left UV space
+	if (!bIsUVLightCard && !LightCardComponent->IsVisible())
+	{
+		LightCardComponent->SetVisibility(true);
+	}
+
+	UpdateLightCardVisibility();
+	UpdateStageActorTransform();
+
+#if WITH_EDITOR
+	if (UVIndicatorComponent)
+	{
+		UpdateUVIndicator();
+	}
+#endif
+}
+
 void ADisplayClusterLightCardActor::ShowLightCardLabel(const FDisplayClusterLabelConfiguration& InLabelConfiguration)
 {
 	if (IsUVActor())

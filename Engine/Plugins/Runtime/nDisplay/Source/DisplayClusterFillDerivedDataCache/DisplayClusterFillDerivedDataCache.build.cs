@@ -14,7 +14,12 @@ public class DisplayClusterFillDerivedDataCache : ModuleRules
 			{
 				"Core",
 				"OutputLog", 
-				"UnrealEd"
+				"UnrealEd",
+
+				// Types used by the public script API (DisplayClusterFillDerivedDataCacheSubsystem.h)
+				"AsyncFunctionResult",
+				"CoreUObject",
+				"EditorSubsystem",
 			}
 		);
 			
@@ -23,8 +28,8 @@ public class DisplayClusterFillDerivedDataCache : ModuleRules
 			{
 				"AssetRegistry",
 				"AssetTools",
-				"CoreUObject",
 				"ContentBrowser",
+				"DisplayClusterConfiguration", // UE::DisplayCluster::Script::RaiseError
 				"Engine",
 				"EditorStyle",
 				"EditorWidgets",

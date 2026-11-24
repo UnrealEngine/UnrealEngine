@@ -97,7 +97,7 @@ FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorS
 	// Large scale to prevent sphere from clipping
 	const FTransform SphereTransform(FRotator(0, 0, 0), FVector(0, 0, 0), FVector(2000));
 	SkyComponent = NewObject<UStaticMeshComponent>(GetTransientPackage());
-	// Set up sky sphere showing hte same cube map as used by the sky light
+	// Set up sky sphere showing the same cube map as used by the sky light
 	UStaticMesh* SkySphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/EditorMeshes/AssetViewer/Sphere_inversenormals.Sphere_inversenormals"), nullptr, LOAD_None, nullptr);
 	check(SkySphere);
 	SkyComponent->SetStaticMesh(SkySphere);
@@ -160,10 +160,15 @@ FDisplayClusterConfiguratorSCSEditorViewportClient::FDisplayClusterConfiguratorS
 	WorldOriginComponent->SetVisibility(DisplayClusterSettings->bEditorShowWorldOrigin);
 	WorldOriginComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	PreviewScene->AddComponent(WorldOriginComponent, FTransform::Identity);
+
+	// Settings can change while the editor is open (Editor Preferences, script); follow them live
+	EditorSettingsChangedHandle = UDisplayClusterConfiguratorEditorSettings::OnSettingsChanged().AddRaw(this, &FDisplayClusterConfiguratorSCSEditorViewportClient::OnEditorSettingsChanged);
 }
 
 FDisplayClusterConfiguratorSCSEditorViewportClient::~FDisplayClusterConfiguratorSCSEditorViewportClient()
 {
+	UDisplayClusterConfiguratorEditorSettings::OnSettingsChanged().Remove(EditorSettingsChangedHandle);
+
 	// Ensure that an in-progress transaction is ended
 	EndTransaction();
 }
@@ -972,6 +977,38 @@ void FDisplayClusterConfiguratorSCSEditorViewportClient::SyncEditorSettings()
 {
 	SyncShowGrid();
 	SyncShowPreview();
+}
+
+void FDisplayClusterConfiguratorSCSEditorViewportClient::ApplyEditorSettings()
+{
+	const UDisplayClusterConfiguratorEditorSettings* Settings = GetDefault<UDisplayClusterConfiguratorEditorSettings>();
+
+	if (EditorFloorComp != nullptr)
+	{
+		EditorFloorComp->SetVisibility(Settings->bEditorShowFloor);
+		EditorFloorComp->SetCollisionEnabled(Settings->bEditorShowFloor ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	}
+
+	if (WorldOriginComponent != nullptr)
+	{
+		WorldOriginComponent->SetVisibility(Settings->bEditorShowWorldOrigin);
+	}
+
+	EngineShowFlags.AntiAliasing = Settings->bEditorEnableAA;
+
+	SyncEditorSettings();
+
+	if (TSharedPtr<FDisplayClusterConfiguratorBlueprintEditor> BlueprintEditor = BlueprintEditorPtr.Pin())
+	{
+		BlueprintEditor->UpdateXformGizmos();
+	}
+
+	Invalidate();
+}
+
+void FDisplayClusterConfiguratorSCSEditorViewportClient::OnEditorSettingsChanged(FName PropertyName)
+{
+	ApplyEditorSettings();
 }
 
 void FDisplayClusterConfiguratorSCSEditorViewportClient::SetCameraToComponent(USceneComponent* InComponent)

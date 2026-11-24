@@ -13,6 +13,8 @@
 #include "Graph/MovieGraphDataTypes.h"
 #include "Graph/MovieGraphDefaultRenderer.h"
 
+#include "Render/PostProcess/IDisplayClusterBloom.h"
+
 class IDisplayClusterViewportProxy;
 class UDisplayClusterMovieGraphDeferredRenderPassNode;
 struct FMovieGraphResolveArgs;
@@ -32,9 +34,11 @@ struct FDisplayClusterMovieGraphRenderCameraSource
 	FDisplayClusterMovieGraphRenderCameraSource()
 		: ClusterInfo(MakeShared<UE::DisplayClusterMoviePipeline::FClusterInfo>())
 		, RenderSettings(MakeShared<UE::DisplayClusterMoviePipeline::FRenderSettings>())
+		, Bloom(IDisplayClusterBloom::Create())
 	{ }
 
-	virtual ~FDisplayClusterMovieGraphRenderCameraSource() = default;
+	/** Releases the bloom the cluster nodes share. */
+	virtual ~FDisplayClusterMovieGraphRenderCameraSource();
 
 public:
 	// FMovieGraphRenderCameraSource Interface
@@ -145,7 +149,8 @@ public:
 	 * Applies the capture mode setup (e.g. no ray tracing for ICVFX chromakey and lightcard, unless path traced),
 	 * the viewport's visibility settings (hidden / show-only actor lists), camera motion blur, depth of field and OCIO.
 	 * When 'Include OCIO' is enabled and the viewport has a valid OCIO, adds a view extension to InOutViewFamily
-	 * that applies the viewport OCIO after the tonemapper.
+	 * that applies the viewport OCIO after the tonemapper. Also adds a view extension that applies nDisplay's seamless
+	 * bloom to the views that get it in place of the engine's bloom (Stage Settings > Bloom Settings).
 	 * nDisplay cluster-only features are skipped.
 	 *
 	 * @param InCameraIndex    Index into the camera viewport list.
@@ -247,6 +252,13 @@ private:
 
 	/** Cached render settings. */
 	const TSharedRef<UE::DisplayClusterMoviePipeline::FRenderSettings> RenderSettings;
+
+	/**
+	 * nDisplay's seamless bloom, shared by the viewport managers of every cluster node, which render the same frames, so each
+	 * bloom map and its blurs are made once a frame for all of them. A render layer has one of its own, as layers can hide
+	 * different actors from the scene and so from the maps.
+	 */
+	const TSharedRef<IDisplayClusterBloom, ESPMode::ThreadSafe> Bloom;
 
 	/** Viewports selected for rendering this shot, populated by Initialize(). */
 	TArray<UE::DisplayClusterMoviePipeline::FViewportCameraInfo> CameraViewports;

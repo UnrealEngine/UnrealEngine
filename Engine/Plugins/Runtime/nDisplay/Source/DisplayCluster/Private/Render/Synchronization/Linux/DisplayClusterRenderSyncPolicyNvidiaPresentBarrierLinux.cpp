@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Render/Synchronization/DisplayClusterRenderSyncPolicyNvidiaPresentBarrier.h"
+#include "Misc/ScopeLock.h"
 
 
 FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier(const TMap<FString, FString>& Parameters)
@@ -32,5 +33,18 @@ void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::OnFramePresented(bool 
 }
 
 void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::LogPresentBarrierStats()
+{
+}
+
+bool FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::GetPresentBarrierStats(int64& OutPresentCount, int64& OutPresentInSyncCount, int64& OutFlipInSyncCount, int64& OutRefreshCount) const
+{
+	// No present barrier on Linux: the statistics are never read (UpdatePresentBarrierStats does nothing)
+	bPresentBarrierStatsRequested = true;
+
+	FScopeLock Lock(&PresentBarrierStatsCS);
+	return PresentBarrierStats.bValid;
+}
+
+void FDisplayClusterRenderSyncPolicyNvidiaPresentBarrier::UpdatePresentBarrierStats()
 {
 }

@@ -21,6 +21,7 @@ public class DisplayClusterConfiguration : ModuleRules
 				"MediaAssets",
 				"MediaIOCore",
 				"OpenColorIO",
+				"TimeManagement",
 			});
 
 		PrivateDependencyModuleNames.AddRange(
@@ -30,6 +31,7 @@ public class DisplayClusterConfiguration : ModuleRules
 				"Engine",
 				"Json",
 				"JsonUtilities",
+				"VirtualProduction", // IUpscalerModularFeature (header-only interface) for FDisplayClusterConfigurationUpscalerSettings
 			});
 	}
 }

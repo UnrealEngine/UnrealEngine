@@ -25,6 +25,14 @@ FText UStageMonitoringSettings::GetSectionText() const
 {
 	return NSLOCTEXT("StageMonitoringPlugin", "StageMonitorSettingsSection", "Stage Monitor");
 }
+
+void UStageMonitoringSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// The Settings window saves on its own; script edits only reach the ini through this
+	SaveConfig();
+}
 #endif
 
 int32 UStageMonitoringSettings::GetStageSessionId() const

@@ -21,6 +21,7 @@ public:
 
 	//~ Begin UObject
 	virtual void PostLoad() override;
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	//~ End UObject
 
 #if WITH_EDITOR
@@ -130,8 +131,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Override nDisplay Actor", EditCondition = "bOverride_RootActorRef"))
 	TSoftObjectPtr<ADisplayClusterRootActor> RootActorRef;
 
-	/**  Container with DCRA instance class: for using multiple instances of DCRA of the same class in multiple scenes. */
-	UPROPERTY()
+	/**
+	 * Container with DCRA instance class: for using multiple instances of DCRA of the same class in multiple scenes.
+	 * Set from RootActorRef whenever that actor is loaded (on edit, load, save and render). When RootActorRef doesn't
+	 * resolve (e.g. rendering another map), a stage of this class in the rendered world is used.
+	 */
+	UPROPERTY(meta = (PythonReadWrite))
 	TSoftClassPtr<ADisplayClusterRootActor> RootActorClassRef;
 
 	/** Render only viewports from this list. */

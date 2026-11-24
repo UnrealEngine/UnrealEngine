@@ -8,7 +8,10 @@ public class DisplayClusterMedia : ModuleRules
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",
+				"CoreUObject",
 				"DisplayClusterConfiguration",
+				"Engine",
 				"Media",
 				"MediaAssets",
 				"MediaIOCore",
@@ -16,11 +19,9 @@ public class DisplayClusterMedia : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
-				"Core",
-				"CoreUObject",
 				"DisplayCluster",
 				"DisplayClusterShaders",
-				"Engine",
+				"DisplayClusterTimeManagement",
 				"OpenColorIO",
 				"Renderer",
 				"RenderCore",

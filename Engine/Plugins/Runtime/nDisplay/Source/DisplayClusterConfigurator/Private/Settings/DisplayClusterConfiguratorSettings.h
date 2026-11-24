@@ -6,13 +6,28 @@
 #include "DisplayClusterConfiguratorSettings.generated.h"
 
 
-UCLASS(config = EditorPerProjectUserSettings)
+/**
+ * nDisplay Config Editor preferences (Editor Preferences > Plugins > nDisplay Editor), per user and project.
+ * Script edits (edit_property, set_editor_property) are saved to EditorPerProjectUserSettings.ini and applied to open
+ * Config Editor viewports immediately.
+ */
+UCLASS(config = EditorPerProjectUserSettings, BlueprintType)
 class UDisplayClusterConfiguratorEditorSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
 	UDisplayClusterConfiguratorEditorSettings();
+
+#if WITH_EDITOR
+	//~ Begin UObject interface
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	//~ End UObject interface
+#endif
+
+	/** Broadcast after the settings changed and were saved. The name is the changed property; NAME_None when unknown. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSettingsChanged, FName /*PropertyName*/);
+	static FOnSettingsChanged& OnSettingsChanged();
 
 	/** Camera view location when resetting the camera. */
 	UPROPERTY(config, EditAnywhere, Category = "Viewport")
@@ -23,23 +38,23 @@ public:
 	FRotator EditorDefaultCameraRotation;
 	
 	/** Shows the floor in the 3d editor viewport. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorShowFloor;
 
 	/** Shows the grid in the 3d editor viewport. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorShowGrid;
 	
 	/** Displays the world origin at 0, 0, 0 */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorShowWorldOrigin;
 
 	/** Shows the preview in editor */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorShowPreview;
 
 	/** Shows names of the viewport in 3d space. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorShow3DViewportNames;
 
 	/** Export a config automatically on save. Requires a config initially exported. */
@@ -59,15 +74,15 @@ public:
 	bool bDisplayAssetUpdateProgress;
 
 	/** The visual scale of the Xform static mesh */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Xforms", meta = (ClampMin = "0.0", UIMin = "0.0"))
 	float VisXformScale;
 
 	/** Whether to show the Xform static mesh */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "Xforms")
 	bool bShowVisXforms;
 
 	/** Anti aliasing in 3d viewport. */
-	UPROPERTY(config)
+	UPROPERTY(config, EditAnywhere, Category = "3D Preview")
 	bool bEditorEnableAA;
 
 	/** The last position on the new asset dialog box. */

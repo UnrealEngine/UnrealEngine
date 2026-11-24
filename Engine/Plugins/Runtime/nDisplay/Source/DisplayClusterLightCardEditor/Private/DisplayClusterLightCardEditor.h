@@ -7,6 +7,9 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 
 #include "DisplayClusterLightCardEditorProxyType.h"
+#include "DisplayClusterMeshProjectionRenderer.h"
+#include "Editor/UnrealEdTypes.h"
+#include "Engine/EngineBaseTypes.h"
 
 #include "EditorUndoClient.h"
 #include "IDisplayClusterOperatorApp.h"
@@ -217,6 +220,16 @@ public:
 
 	/** Update all icons scale */
 	void SetIconScale(float NewValue);
+
+	/**
+	 * Sets the projection of the editor's viewport, as its toolbar does, and saves it as the user's setting.
+	 * InViewRotation (relative to the stage) also orients the camera, as the view orientation commands do.
+	 * Returns false if the viewport hasn't been created yet.
+	 */
+	bool SetProjectionMode(EDisplayClusterMeshProjectionType InProjectionMode, ELevelViewportType InViewportType, const TOptional<FRotator>& InViewRotation = TOptional<FRotator>());
+
+	/** The projection and camera rotation of the editor's viewport. Returns false if the viewport hasn't been created yet. */
+	bool GetProjectionMode(EDisplayClusterMeshProjectionType& OutProjectionMode, ELevelViewportType& OutViewportType, FRotator& OutViewRotation) const;
 	
 private:
 	/** Raised when the active Display cluster root actor has been changed in the operator panel */

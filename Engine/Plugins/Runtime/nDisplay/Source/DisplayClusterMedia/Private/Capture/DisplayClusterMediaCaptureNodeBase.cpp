@@ -27,14 +27,14 @@ FDisplayClusterMediaCaptureNodeBase::FDisplayClusterMediaCaptureNodeBase(
 
 bool FDisplayClusterMediaCaptureNodeBase::StartCapture()
 {
-	// If capturing initialized and started successfully, subscribe for rendering callbacks
-	if (FDisplayClusterMediaCaptureBase::StartCapture())
-	{
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostBackbufferUpdated_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureNodeBase::OnPostBackbufferUpdated_RenderThread);
-		return true;
-	}
+	const bool bStarted = FDisplayClusterMediaCaptureBase::StartCapture();
 
-	return false;
+	// The media capture restarts itself after a failed start, so subscribe either way (export skips a missing capture).
+	// RemoveAll keeps a repeated start to one binding.
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostBackbufferUpdated_RenderThread().RemoveAll(this);
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostBackbufferUpdated_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureNodeBase::OnPostBackbufferUpdated_RenderThread);
+
+	return bStarted;
 }
 
 void FDisplayClusterMediaCaptureNodeBase::StopCapture()

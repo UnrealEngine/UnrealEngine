@@ -69,6 +69,19 @@ void FDisplayClusterViewportManagerViewExtension::SubscribeToPostProcessingPass(
 
 	switch (PassId)
 	{
+	case EPostProcessingPass::MotionBlur:
+		// The HDR scene color just before the engine's bloom, which nDisplay's bloom replaces on the views that get it.
+		if (const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
+		{
+			uint32 ContextNum = 0;
+			const FDisplayClusterViewportProxy* ViewportProxyPtr = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(View.StereoViewIndex, &ContextNum);
+			if (ViewportProxyPtr && ViewportProxyPtr->ShouldAddBloomPass_RenderThread(View, ContextNum))
+			{
+				InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FDisplayClusterViewportManagerViewExtension::PostProcessPassBloom_RenderThread));
+			}
+		}
+		break;
+
 	case EPostProcessingPass::SSRInput:
 		for (const FViewportProxy& ViewportIt : ViewportProxies)
 		{
@@ -173,6 +186,25 @@ FScreenPassTexture FDisplayClusterViewportManagerViewExtension::PostProcessPassA
 		if (FDisplayClusterViewportProxy* ViewportProxyPtr = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(View.StereoViewIndex, &ContextNum))
 		{
 			return ViewportProxyPtr->OnPostProcessPassAfterTonemap_RenderThread(GraphBuilder, View, Inputs, ContextNum);
+		}
+	}
+
+	return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+}
+
+FScreenPassTexture FDisplayClusterViewportManagerViewExtension::PostProcessPassBloom_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)
+{
+	if (!IsActive())
+	{
+		return Inputs.ReturnUntouchedSceneColorForPostProcessing(GraphBuilder);
+	}
+
+	if (const FDisplayClusterViewportManagerProxy* ViewportManagerProxy = Configuration->Proxy->GetViewportManagerProxyImpl())
+	{
+		uint32 ContextNum = 0;
+		if (const FDisplayClusterViewportProxy* ViewportProxyPtr = ViewportManagerProxy->ImplFindViewportProxy_RenderThread(View.StereoViewIndex, &ContextNum))
+		{
+			return ViewportProxyPtr->AddBloomPass_RenderThread(GraphBuilder, View, Inputs, ContextNum);
 		}
 	}
 

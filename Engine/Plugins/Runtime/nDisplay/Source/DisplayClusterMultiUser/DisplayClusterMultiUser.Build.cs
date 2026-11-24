@@ -8,10 +8,16 @@ public class DisplayClusterMultiUser : ModuleRules
 {
 	public DisplayClusterMultiUser(ReadOnlyTargetRules ROTargetRules) : base(ROTargetRules)
 	{
-		PrivateDependencyModuleNames.AddRange(
+		// Types used by the public settings class (DisplayClusterMultiUserSettings.h)
+		PublicDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
 				"CoreUObject",
+				"DeveloperSettings",
+			});
+
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
 				"ConcertSyncClient",
 				"DisplayClusterConfiguration",
 				"Engine",

@@ -58,6 +58,15 @@
 #include "CompositeCoreSubsystem.h"
 #include "UObject/Package.h"
 
+#include "DisplayClusterScriptErrors.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Render/Viewport/IDisplayClusterViewportManagerPreview.h"
+#include "Render/Viewport/IDisplayClusterViewportPreview.h"
+
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 namespace UE::DisplayCluster::RootActor
 {
 	/** Collect components by type
@@ -667,6 +676,178 @@ int ADisplayClusterRootActor::GetInnerFrustumPriority(const FString& InnerFrustu
 	return -1;
 }
 
+TArray<FString> ADisplayClusterRootActor::GetInnerFrustumPriority() const
+{
+	TArray<FString> CameraNames;
+	if (!InnerFrustumPriority.IsEmpty())
+	{
+		CameraNames.Reserve(InnerFrustumPriority.Num());
+		for (const FDisplayClusterComponentRef& CameraRef : InnerFrustumPriority)
+		{
+			CameraNames.Add(CameraRef.Name);
+		}
+
+		return CameraNames;
+	}
+
+	// The list hasn't been built yet: use render order, as ResetInnerFrustumPriority() does
+	TArray<UDisplayClusterICVFXCameraComponent*> Cameras;
+	GetComponents(Cameras);
+	Cameras.StableSort([](const UDisplayClusterICVFXCameraComponent& CameraA, const UDisplayClusterICVFXCameraComponent& CameraB)
+	{
+		return CameraA.CameraSettings.RenderSettings.RenderOrder < CameraB.CameraSettings.RenderSettings.RenderOrder;
+	});
+
+	CameraNames.Reserve(Cameras.Num());
+	for (const UDisplayClusterICVFXCameraComponent* Camera : Cameras)
+	{
+		CameraNames.Add(Camera->GetName());
+	}
+
+	return CameraNames;
+}
+
+void ADisplayClusterRootActor::SetInnerFrustumPriority(const TArray<FString>& CameraNames)
+{
+	TArray<UDisplayClusterICVFXCameraComponent*> Cameras;
+	GetComponents(Cameras);
+
+	auto JoinCameraNames = [&Cameras]()
+	{
+		const FString Names = FString::JoinBy(Cameras, TEXT(", "), [](const UDisplayClusterICVFXCameraComponent* Camera) { return Camera->GetName(); });
+		return Names.IsEmpty() ? FString(TEXT("(none)")) : Names;
+	};
+
+	// Resolve the names to cameras, in the requested order
+	TArray<UDisplayClusterICVFXCameraComponent*> OrderedCameras;
+	OrderedCameras.Reserve(CameraNames.Num());
+	for (const FString& CameraName : CameraNames)
+	{
+		UDisplayClusterICVFXCameraComponent* const* FoundCamera = Cameras.FindByPredicate([&CameraName](const UDisplayClusterICVFXCameraComponent* Camera)
+		{
+			return Camera->GetName().Equals(CameraName, ESearchCase::IgnoreCase);
+		});
+
+		if (FoundCamera == nullptr)
+		{
+			UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: %s has no ICVFX camera named '%s'; its ICVFX cameras are: %s"),
+				*GetActorNameOrLabel(), *CameraName, *JoinCameraNames()));
+			return;
+		}
+
+		if (OrderedCameras.Contains(*FoundCamera))
+		{
+			UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: camera '%s' is listed more than once"), *CameraName));
+			return;
+		}
+
+		OrderedCameras.Add(*FoundCamera);
+	}
+
+	if (OrderedCameras.Num() != Cameras.Num())
+	{
+		const TArray<UDisplayClusterICVFXCameraComponent*> MissingCameras = Cameras.FilterByPredicate([&OrderedCameras](const UDisplayClusterICVFXCameraComponent* Camera)
+		{
+			return !OrderedCameras.Contains(Camera);
+		});
+
+		const FString MissingNames = FString::JoinBy(MissingCameras, TEXT(", "), [](const UDisplayClusterICVFXCameraComponent* Camera) { return Camera->GetName(); });
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("SetInnerFrustumPriority: every ICVFX camera of %s must be listed once; missing: %s"),
+			*GetActorNameOrLabel(), *MissingNames));
+		return;
+	}
+
+#if WITH_EDITOR
+	const FScopedTransaction Transaction(NSLOCTEXT("DisplayClusterRootActor", "SetInnerFrustumPriority", "Set Inner Frustum Priority"), !GIsTransacting);
+
+	FProperty* PriorityProperty = FindFProperty<FProperty>(ADisplayClusterRootActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ADisplayClusterRootActor, InnerFrustumPriority));
+	PreEditChange(PriorityProperty);
+#endif
+
+	Modify();
+	for (UDisplayClusterICVFXCameraComponent* Camera : OrderedCameras)
+	{
+		Camera->Modify();
+	}
+
+	InnerFrustumPriority.Reset(OrderedCameras.Num());
+	for (const UDisplayClusterICVFXCameraComponent* Camera : OrderedCameras)
+	{
+		InnerFrustumPriority.Add(Camera->GetName());
+	}
+
+#if WITH_EDITOR
+	// Writes each camera's render order from the list. It must run before PostEditChangeProperty, which rebuilds the list
+	// from render order (ResetInnerFrustumPriority)
+	UpdateInnerFrustumPriority();
+
+	FPropertyChangedEvent PropertyChangedEvent(PriorityProperty, EPropertyChangeType::ValueSet);
+	PostEditChangeProperty(PropertyChangedEvent);
+#else
+	for (int32 Index = 0; Index < OrderedCameras.Num(); ++Index)
+	{
+		OrderedCameras[Index]->CameraSettings.RenderSettings.RenderOrder = Index;
+	}
+#endif
+}
+
+UTextureRenderTarget2D* ADisplayClusterRootActor::GetPreviewTexture(const FString& ViewportId) const
+{
+#if WITH_EDITOR
+	const UDisplayClusterConfigurationData* ConfigData = GetConfigData();
+	const UDisplayClusterConfigurationCluster* Cluster = ConfigData ? ConfigData->Cluster.Get() : nullptr;
+
+	FString ViewportNodeId;
+	if (Cluster != nullptr)
+	{
+		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationClusterNode>>& NodePair : Cluster->Nodes)
+		{
+			if (NodePair.Value && NodePair.Value->Viewports.Contains(ViewportId))
+			{
+				ViewportNodeId = NodePair.Key;
+				break;
+			}
+		}
+	}
+
+	if (ViewportNodeId.IsEmpty())
+	{
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("GetPreviewTexture: %s has no viewport '%s'"), *GetActorNameOrLabel(), *ViewportId));
+		return nullptr;
+	}
+
+	if (!bPreviewEnable)
+	{
+		UE::DisplayCluster::Script::RaiseError(FString::Printf(TEXT("GetPreviewTexture: previews are disabled on %s (set preview_enable to True, then let the editor tick)"),
+			*GetActorNameOrLabel()));
+		return nullptr;
+	}
+
+	if (const IDisplayClusterViewportManager* ViewportManager = GetViewportManager())
+	{
+		for (const TSharedPtr<IDisplayClusterViewportPreview, ESPMode::ThreadSafe>& ViewportPreview : ViewportManager->GetViewportManagerPreview().GetEntireClusterPreviewViewports())
+		{
+			if (ViewportPreview.IsValid() && ViewportPreview->GetId() == ViewportId
+				&& ViewportPreview->HasAnyFlags(EDisplayClusterViewportPreviewFlags::HasValidPreviewRTT))
+			{
+				if (UTextureRenderTarget2D* PreviewTexture = ViewportPreview->GetPreviewTextureRenderTarget2D())
+				{
+					return PreviewTexture;
+				}
+			}
+		}
+	}
+
+	UE::DisplayCluster::Script::RaiseError(FString::Printf(
+		TEXT("GetPreviewTexture: no preview frame of viewport '%s' (node %s) has rendered yet; let the editor tick and retry. The preview renders a few viewports per frame (viewports_per_frame), and doesn't render with -nullrhi, in PIE, or while another tool locks the stage"),
+		*ViewportId, *ViewportNodeId));
+	return nullptr;
+#else
+	UE::DisplayCluster::Script::RaiseError(TEXT("GetPreviewTexture: viewport previews exist only in the editor"));
+	return nullptr;
+#endif
+}
+
 template <typename TComp>
 void ADisplayClusterRootActor::GetTypedPrimitives(TSet<FPrimitiveComponentId>& OutPrimitives, const TArray<FString>* InCompNames, bool bForceHide, bool bCollectChildrenVisualizationComponent) const
 {
@@ -1118,6 +1299,9 @@ bool ADisplayClusterRootActor::MakeStageActorFlushToWall(const TScriptInterface<
 			const FRotator Rotation = FRotationMatrix::MakeFromX(-LocalNormal).Rotator();
 			const float Distance = FMath::Max(FMath::Min(LocalPosition.Length(), StageGeometryComponent->GetStageBoundingRadius()) + DesiredOffsetFromFlush, 0);
 
+#if WITH_EDITOR
+			StageActor.GetObject()->Modify();
+#endif
 			StageActor->SetDistanceFromCenter(Distance);
 			StageActor->SetPitch(Rotation.Pitch);
 			StageActor->SetYaw(Rotation.Yaw);
@@ -1656,8 +1840,11 @@ bool ADisplayClusterRootActor::SetReplaceTextureFlagForAllViewports(bool bReplac
 
 		for (const TPair<FString, TObjectPtr<UDisplayClusterConfigurationViewport>>& ViewportItem : Node->Viewports)
 		{
-			if (IsValid(ViewportItem.Value))
+			if (IsValid(ViewportItem.Value) && ViewportItem.Value->RenderSettings.Replace.bAllowReplace != bReplace)
 			{
+#if WITH_EDITOR
+				ViewportItem.Value->Modify();
+#endif
 				ViewportItem.Value->RenderSettings.Replace.bAllowReplace = bReplace;
 			}
 		}

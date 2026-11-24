@@ -2,6 +2,7 @@
 
 #include "Render/Viewport/DisplayClusterViewport.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
+#include "Render/Features/Bloom/DisplayClusterBloom.h"
 
 #include "Render/Projection/IDisplayClusterProjectionPolicy.h"
 #include "Math/DisplayClusterProjectionMath.h"
@@ -313,6 +314,11 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 		if (!CalculateView(InContextNum, InOutViewInfo.Location, InOutViewInfo.Rotation, 0.f))
 		{
 			return false;
+		}
+
+		if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+		{
+			ViewportManager->Bloom->UpdateContext(*this, Contexts[InContextNum]);
 		}
 
 		// SetupViewPoint() should return Origin for ULocalPlayer::GetProjectionData()

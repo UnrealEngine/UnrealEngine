@@ -17,7 +17,9 @@
 #include "Components/PrimitiveComponent.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "MaterialDomain.h"
+#include "MaterialShared.h"
 #include "Materials/Material.h"
+#include "ShaderCore.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScreenPass.h"
 #include "ShaderCompilerCore.h"
@@ -947,6 +949,13 @@ void FDisplayClusterMeshProjectionRenderer::ClearScene()
 
 void FDisplayClusterMeshProjectionRenderer::Render(FCanvas* Canvas, FSceneInterface* Scene, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
 {
+#if WITH_EDITOR
+	if (RenderSettings.bCompileMissingShaders && Scene && IsInGameThread())
+	{
+		CompileMissingShaders(Scene->GetShaderPlatform(), RenderSettings);
+	}
+#endif
+
 	Canvas->Flush_GameThread();
 	FRenderTarget* RenderTarget = Canvas->GetRenderTarget();
 	const bool bIsHitTesting = Canvas->IsHitTesting();
@@ -1865,8 +1874,54 @@ void FDisplayClusterMeshProjectionRenderer::GetSceneProxies(TArray<FSceneProxyEl
 	}
 }
 
+#if WITH_EDITOR
+void FDisplayClusterMeshProjectionRenderer::CompileMissingShaders(EShaderPlatform ShaderPlatform, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
+{
+	check(IsInGameThread());
+
+	// A material whose shader map is incomplete draws as the default material (FMaterialRenderProxy::GetMaterialWithFallback), so each
+	// material needs its whole shader map, as UMaterialInterface::EnsureIsComplete compiles it. Submit them all, then wait once.
+	TArray<FMaterial*> MaterialsToFinish;
+	TArray<UMaterialInterface*> UsedMaterials;
+	for (const TWeakObjectPtr<UPrimitiveComponent>& WeakPrimitiveComponent : PrimitiveComponents)
+	{
+		const UPrimitiveComponent* PrimitiveComponent = WeakPrimitiveComponent.Get();
+		if (PrimitiveComponent == nullptr || PrimitiveComponent->SceneProxy == nullptr || PrimitiveComponent->bVisibleInSceneCaptureOnly
+			|| !RenderSettings.PrimitiveFilter.ShouldRenderPrimitive(PrimitiveComponent))
+		{
+			continue;
+		}
+
+		UsedMaterials.Reset();
+		PrimitiveComponent->GetUsedMaterials(UsedMaterials);
+		for (UMaterialInterface* Material : UsedMaterials)
+		{
+			FMaterialResource* MaterialResource = Material ? Material->GetMaterialResource(ShaderPlatform) : nullptr;
+			if (MaterialResource && !MaterialResource->IsGameThreadShaderMapComplete() && !MaterialsToFinish.Contains(MaterialResource))
+			{
+				MaterialResource->SubmitCompileJobs_GameThread(EShaderCompileJobPriority::ForceLocal);
+				MaterialsToFinish.Add(MaterialResource);
+			}
+		}
+	}
+
+	if (!MaterialsToFinish.IsEmpty())
+	{
+		FMaterial::FinishCompilation(TEXT("DisplayClusterMeshProjectionRenderer"), MaterialsToFinish);
+	}
+}
+#endif
+
 void FDisplayClusterMeshProjectionRenderer::RenderScenes(FCanvas* Canvas, const TArray<FSceneInterface*>& InScenes, const FDisplayClusterMeshProjectionRenderSettings& RenderSettings)
 {
+#if WITH_EDITOR
+	// Only the first scene is rendered (see below)
+	if (RenderSettings.bCompileMissingShaders && !InScenes.IsEmpty() && InScenes[0] && IsInGameThread())
+	{
+		CompileMissingShaders(InScenes[0]->GetShaderPlatform(), RenderSettings);
+	}
+#endif
+
 	Canvas->Flush_GameThread();
 
 	// This code is based on the existing FDisplayClusterMeshProjectionRenderer::Render() function.

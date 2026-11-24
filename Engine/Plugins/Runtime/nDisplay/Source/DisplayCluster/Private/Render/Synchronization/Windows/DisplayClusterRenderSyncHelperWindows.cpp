@@ -16,10 +16,11 @@
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
+#include "windows.h"
+#include "dwmapi.h"
 #include "dxgi1_3.h"
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"
-
 
 
 TUniquePtr<IDisplayClusterRenderSyncHelper> FDisplayClusterRenderSyncHelper::CreateHelper()
@@ -125,6 +126,25 @@ bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::SetMaximumFrameLatency(FRHI
 	}
 
 	return false;
+}
+
+bool FDisplayClusterRenderSyncHelper::FDCRSHelperDX::DoesProvideSyncFrameRate() const
+{
+	return true;
+}
+
+TOptional<FFrameRate> FDisplayClusterRenderSyncHelper::FDCRSHelperDX::GetSyncFrameRate() const
+{
+	DWM_TIMING_INFO TimingInfo;
+	FMemory::Memzero(TimingInfo);
+	TimingInfo.cbSize = sizeof(DWM_TIMING_INFO);
+	
+	const HRESULT Result = ::DwmGetCompositionTimingInfo(nullptr, &TimingInfo);
+	const bool bValidData = (TimingInfo.rateRefresh.uiNumerator > 0 && TimingInfo.rateRefresh.uiDenominator > 0);
+
+	return Result == S_OK && bValidData
+		? FFrameRate(TimingInfo.rateRefresh.uiNumerator, TimingInfo.rateRefresh.uiDenominator)
+		: TOptional<FFrameRate>();
 }
 
 bool FDisplayClusterRenderSyncHelper::FDCRSHelperVulkan::IsWaitForVBlankSupported()
