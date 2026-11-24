@@ -540,7 +540,7 @@ namespace LowLevelTasks
 		for (FTlsValues::TConstIterator It(FImpl::ThreadTlsValues); It; It.Next())
 		{
 			const FTlsValues& TlsValue = *It;
-			if (TlsValue.ActiveScheduler != this &&
+			if (TlsValue.ActiveScheduler.load(std::memory_order_relaxed) != this &&
 				TlsValue.bPendingWakeUp.load(MemoryOrder))
 			{
 				return true;
@@ -627,7 +627,7 @@ namespace LowLevelTasks
 				constexpr std::memory_order MemoryOrder = std::memory_order_seq_cst;
 #endif
 				// We don't need to pay this cost for worker threads because we already manage their shutdown gracefully.
-				const bool bExternalThread = LocalTlsValues.ActiveScheduler != this || LocalTlsValues.WorkerType == EWorkerType::None;
+				const bool bExternalThread = LocalTlsValues.ActiveScheduler.load(std::memory_order_relaxed) != this || LocalTlsValues.WorkerType == EWorkerType::None;
 				if (bExternalThread)
 				{
 #if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
@@ -715,7 +715,7 @@ namespace LowLevelTasks
 	bool FSchedulerTls::IsWorkerThread() const
 	{
 		FTlsValues& LocalTlsValues = FSchedulerTls::GetTlsValuesRef();
-		return LocalTlsValues.WorkerType != FSchedulerTls::EWorkerType::None && LocalTlsValues.ActiveScheduler == this;
+		return LocalTlsValues.WorkerType != FSchedulerTls::EWorkerType::None && LocalTlsValues.ActiveScheduler.load(std::memory_order_relaxed) == this;
 	}
 
 	template<typename QueueType, FTask* (QueueType::*DequeueFunction)(bool), bool bIsStandbyWorker>
@@ -906,7 +906,7 @@ namespace LowLevelTasks
 		checkSlow(WorkerEvent != nullptr);
 
 		FTaskTagScope WorkerScope(ETaskTag::EWorkerThread);
-		LocalTlsValues.ActiveScheduler = this;
+		LocalTlsValues.ActiveScheduler.store(this, std::memory_order_relaxed);
 
 		FMemory::SetupTLSCachesOnCurrentThread();
 		LocalTlsValues.WorkerType = bPermitBackgroundWork ? FSchedulerTls::EWorkerType::Background : FSchedulerTls::EWorkerType::Foreground;
@@ -927,7 +927,7 @@ namespace LowLevelTasks
 		}
 
 		LocalTlsValues.LocalQueue = nullptr;
-		LocalTlsValues.ActiveScheduler = nullptr;
+		LocalTlsValues.ActiveScheduler.store(nullptr, std::memory_order_relaxed);
 		LocalTlsValues.SetStandbyWorker(false);
 		LocalTlsValues.WorkerType = FSchedulerTls::EWorkerType::None;
 		FMemory::ClearAndDisableTLSCachesOnCurrentThread();

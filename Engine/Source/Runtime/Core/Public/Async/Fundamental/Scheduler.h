@@ -53,7 +53,8 @@ namespace LowLevelTasks
 
 		struct FTlsValues : public TIntrusiveLinkedList<FTlsValues>
 		{
-			FSchedulerTls* ActiveScheduler = nullptr;
+			// Written by the owning thread only. HasPendingWakeUp reads it from another thread, where a stale value is harmless.
+			std::atomic<FSchedulerTls*> ActiveScheduler = nullptr;
 			FLocalQueueType* LocalQueue = nullptr;
 			EWorkerType WorkerType = EWorkerType::None;
 			std::atomic<bool> bPendingWakeUp = false;
