@@ -113,10 +113,13 @@ TUniquePtr<IBufferedCurveModel> FBoolChannelCurveModel::CreateBufferedCurveCopy(
 		TRange<FFrameNumber> TotalRange = ChannelData.GetTotalRange();
 		ChannelData.GetKeys(TotalRange, nullptr, &TargetKeyHandles);
 
+		const int32 NumKeys = GetNumKeys();
 		TArray<FKeyPosition> KeyPositions;
-		KeyPositions.SetNumUninitialized(GetNumKeys());
+		KeyPositions.SetNumUninitialized(NumKeys);
 		TArray<FKeyAttributes> KeyAttributes;
-		KeyAttributes.SetNumUninitialized(GetNumKeys());
+		// This model has no key attributes to fill them with, and a curve of another type reads them when the copy is
+		// applied onto it. A bool channel steps from one key to the next, so each key is marked constant for that curve.
+		KeyAttributes.Init(FKeyAttributes().SetInterpMode(RCIM_Constant), NumKeys);
 		GetKeyPositions(TargetKeyHandles, KeyPositions);
 		GetKeyAttributes(TargetKeyHandles, KeyAttributes);
 
