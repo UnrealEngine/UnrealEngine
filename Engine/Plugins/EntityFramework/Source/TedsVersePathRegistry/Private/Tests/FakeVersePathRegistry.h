@@ -59,11 +59,8 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 		/** Declares a new path under a fresh handle and records it in AddedPaths. Desc.Path must be a valid Verse path not yet declared. */
 		FPathHandle Add(const FFakeVersePathDesc& Desc);
 
-		/** Replaces a declared path's data under a fresh handle and records old -> new in UpdatedPaths. */
-		FPathHandle Update(const FFakeVersePathDesc& Desc);
-
-		/** Replaces a declared path's data, keeps its handle and records handle -> handle in UpdatedPaths. */
-		void UpdateInPlace(const FFakeVersePathDesc& Desc);
+		/** Replaces a declared path's data, keeps its handle as the real registry does, and records it in UpdatedPaths. */
+		void Update(const FFakeVersePathDesc& Desc);
 
 		/** Replaces a declared path's data, keeps its handle and records no event. */
 		void ChangeWithoutEvent(const FFakeVersePathDesc& Desc);

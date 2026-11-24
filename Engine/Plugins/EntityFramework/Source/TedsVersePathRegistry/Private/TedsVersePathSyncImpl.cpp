@@ -532,10 +532,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 					*PathData.Path.ToString(), static_cast<int32>(PathData.Kind));
 			}
 		}
-		for (const TPair<FPathHandle, FPathHandle>& Pair : Events.UpdatedPaths)
+		for (const FPathHandle Handle : Events.UpdatedPaths)
 		{
 			FPathData PathData;
-			if (VPR.TryGetPathData(Pair.Value, PathData))
+			if (VPR.TryGetPathData(Handle, PathData))
 			{
 				UE_LOGF(LogTedsVersePathSync, Log,
 					"  Updated: path='%s' kind=%d",
@@ -550,31 +550,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		}
 	}
 
-	TSet<FString> SurvivingPaths;
-	for (const FPathHandle Handle : Events.AddedPaths)
-	{
-		FPathData PathData;
-		if (VPR.TryGetPathData(Handle, PathData))
-		{
-			SurvivingPaths.Add(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PathData.Path.ToString())));
-		}
-	}
-	for (const TPair<FPathHandle, FPathHandle>& Pair : Events.UpdatedPaths)
-	{
-		FPathData PD;
-		if (VPR.TryGetPathData(Pair.Value, PD))
-		{
-			SurvivingPaths.Add(UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(PD.Path.ToString())));
-		}
-	}
-
+	// Handles are stable across registration, so a path in RemovedPaths is never also added or updated by the same event.
 	for (const TPair<FPathHandle, UE::Core::FStrongVersePath>& RemovedPair : Events.RemovedPaths)
 	{
 		const FString Path = UE::Editor::DataStorage::NormalizeVersePathForLookup(FString(RemovedPair.Value.ToString()));
-		if (SurvivingPaths.Contains(Path))
-		{
-			continue;
-		}
 		RowHandle Row = Storage.LookupMappedRow(VersePathMappingDomain, FMapKeyView(Path));
 		if (Row != InvalidRowHandle)
 		{
@@ -614,10 +593,10 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 		}
 	}
 
-	for (const TPair<FPathHandle, FPathHandle>& UpdatePair : Events.UpdatedPaths)
+	for (const FPathHandle Handle : Events.UpdatedPaths)
 	{
 		FPathData PathData;
-		if (VPR.TryGetPathData(UpdatePair.Value, PathData))
+		if (VPR.TryGetPathData(Handle, PathData))
 		{
 			if (PathData.Kind == EPathKind::Function)
 			{
@@ -642,7 +621,7 @@ void UTedsVersePathRegistryFactory::FWriterImpl::OnVprAppended(
 				}
 			}
 
-			RowHandle Row = CreateOrGetRow(Storage, PathData, UpdatePair.Value);
+			RowHandle Row = CreateOrGetRow(Storage, PathData, Handle);
 			RowsToProcess.Emplace(Row, MoveTemp(PathData));
 		}
 	}
