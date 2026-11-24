@@ -156,17 +156,18 @@ public:
 	/**
 	 * Whether rule evaluation in GetPriority is active for this instance.
 	 *
-	 * This is decided at Initialize() time from FIoStorePrioritizationConfig::bEnabled
-	 * (default true) and is NOT mutated again over the lifetime of the system —
-	 * there is no public SetEnabled(). For the gross plugin-level on/off switch
-	 * (construct + register the system at all), use IoStore.PrioritizationEnabled
-	 * in platform/project config; that CVar is also live at runtime via the
-	 * FIoStorePrioritizationModule listener for lazy 0→1 activation (see
-	 * IoStorePrioritizationModule.cpp / OnEnabledCVarChanged). The two layers
-	 * are independent: the CVar decides whether the system exists at all, this
-	 * flag decides whether an existing system applies rules.
+	 * Initialized from FIoStorePrioritizationConfig::bEnabled and changed at runtime
+	 * by the IoStore.PrioritizationEnabled listener in FIoStorePrioritizationModule.
+	 * When disabled, GetPriority returns the request's own priority.
 	 */
 	bool IsEnabled() const { return bEnabled; }
+
+	/**
+	 * Thread safe; takes effect on the next GetPriority call. Disabling can't restore
+	 * priorities already assigned to queued requests, because the dispatcher only
+	 * passes the current priority.
+	 */
+	void SetEnabled(bool bInEnabled);
 
 	/** Dump debug information to log */
 	IOSTOREPRIORITIZATION_API void DumpDebugInfo() const;
@@ -206,23 +207,20 @@ private:
 	/** Configuration */
 	FIoStorePrioritizationConfig Config;
 
-	/** Custom metadata provider */
-	TSharedPtr<IIoStoreMetadataProvider> MetadataProvider;
-
 	/**
 	 * Whether the system is enabled / initialized. Read from the HTTP
 	 * dispatcher thread (in GetPriority) and written from the game thread
 	 * (Initialize / Shutdown). Atomic so the read/write race during the
 	 * Initialize handoff is well-defined under the C++ memory model.
 	 *
-	 * Post-Initialize these are effectively constant: nothing in the plugin
-	 * mutates them. The IoStore.PrioritizationEnabled CVar listener in
-	 * FIoStorePrioritizationModule operates one layer above this — it
-	 * constructs and registers (or refuses to tear down) the whole system
-	 * but does not touch bEnabled on a constructed instance.
+	 * bEnabled is also written by SetEnabled from the IoStore.PrioritizationEnabled
+	 * listener in FIoStorePrioritizationModule.
 	 */
 	std::atomic<bool> bEnabled		{ true };
 	std::atomic<bool> bInitialized	{ false };
+
+	/** Lets GetPriority skip metadata building while no rule could match. */
+	std::atomic<int32> NumEnabledRules { 0 };
 
 	/**
 	 * Caches data from the given IIoStoreMetadataProvider, refreshed at most once a second.
@@ -234,12 +232,15 @@ private:
 		/** Sets the provider the cache reads from and forces a refresh on the next AppendTo. */
 		void SetProvider(TSharedPtr<IIoStoreMetadataProvider> InProvider);
 
+		TSharedPtr<IIoStoreMetadataProvider> GetProvider();
+
 		/**
 		 * Appends the cached player and system context to OutMetadata.
 		 * Note that the cache may be refreshed if enough time has passed.
 		 * Appends nothing when no provider is set.
+		 * @return the provider the context came from, for per-chunk queries outside the lock; null when none is set.
 		 */
-		void AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata);
+		TSharedPtr<IIoStoreMetadataProvider> AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata);
 
 	private:
 		TSharedPtr<IIoStoreMetadataProvider> Provider;

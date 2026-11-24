@@ -53,9 +53,10 @@ void FIoStorePrioritizationModule::StartupModule()
 	// Install the runtime CVar listener unconditionally so a dev can flip
 	// IoStore.PrioritizationEnabled 0→1 from the console later to lazily
 	// activate the plugin (useful on platforms that didn't opt in via config,
-	// and for in-process regression testing). Runtime 1→0 is logged and
-	// ignored — see OnEnabledCVarChanged for the rationale.
-	if (IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("IoStore.PrioritizationEnabled")))
+	// and for in-process regression testing). Runtime 1->0 disables the active
+	// system, which is how a hotfix turns it off.
+	IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("IoStore.PrioritizationEnabled"));
+	if (CVar)
 	{
 		EnabledCVarHandle = CVar->OnChangedDelegate().AddRaw(this, &FIoStorePrioritizationModule::OnEnabledCVarChanged);
 	}
@@ -73,8 +74,21 @@ void FIoStorePrioritizationModule::StartupModule()
 	// same value to the CVar, the listener installed above will fire — but
 	// Activate() is idempotent so the redundant 0→1 (already active) callback
 	// is a no-op.
+	//
+	// ApplyCVarsFromBootHotfix runs before PostConfigInit, and the ini value applied
+	// later can't override a hotfix, so a boot-hotfixed value wins over GConfig.
+	// Only monolithic builds register this CVar in time; a modular non-editor build
+	// drops the boot hotfix and falls back to GConfig.
+	const bool bSetByBootHotfix = CVar && (CVar->GetFlags() & ECVF_SetByMask) == ECVF_SetByHotfix;
 	int32 EnabledInt = 0;
-	GConfig->GetInt(TEXT("ConsoleVariables"), TEXT("IoStore.PrioritizationEnabled"), EnabledInt, GEngineIni);
+	if (bSetByBootHotfix)
+	{
+		EnabledInt = CVar->GetInt();
+	}
+	else
+	{
+		GConfig->GetInt(TEXT("ConsoleVariables"), TEXT("IoStore.PrioritizationEnabled"), EnabledInt, GEngineIni);
+	}
 	if (EnabledInt != 0)
 	{
 		Activate();
@@ -82,9 +96,9 @@ void FIoStorePrioritizationModule::StartupModule()
 	else
 	{
 		UE_LOGF(LogIoStorePrioritization, Log,
-			"IoStorePrioritization dormant: [ConsoleVariables] IoStore.PrioritizationEnabled=0 in "
-			"GEngineIni (or unset; C++ default is 0). Console-set `IoStore.PrioritizationEnabled 1` "
-			"at runtime to lazily activate.");
+			"IoStorePrioritization dormant: IoStore.PrioritizationEnabled=0 from %s. Console-set "
+			"`IoStore.PrioritizationEnabled 1` at runtime to lazily activate.",
+			bSetByBootHotfix ? "boot hotfix" : "GEngineIni (or unset; C++ default is 0)");
 	}
 }
 
@@ -127,19 +141,10 @@ void FIoStorePrioritizationModule::OnEnabledCVarChanged(IConsoleVariable* Var)
 			UTF8TEXT("will flow through the prioritizer normally."));
 		Activate();
 	}
-	else if (!bWantEnabled && PrioritizationSystem)
+	else if (PrioritizationSystem)
 	{
-		// Runtime tear-down is not supported. The metadata sink is exposed as
-		// a raw IIoChunkMetadataSink* (Core's GMetadataSink atomic) which any
-		// dispatcher-thread caller may have just loaded and not yet
-		// dereferenced — if we ran the sink-clear + Reset() now, that caller
-		// would crash on a stale pointer. A safe tear-down needs the sink
-		// global converted to a TSharedPtr (the same fix HttpIoDispatcher
-		// already applied to its prioritizer global). Until then: refuse.
-		UE_LOGF(LogIoStorePrioritization, Warning,
-			UTF8TEXT("IoStore.PrioritizationEnabled 1→0 at runtime is not supported — the system stays ")
-			UTF8TEXT("active for the lifetime of the process. Restart with IoStore.PrioritizationEnabled=0 ")
-			UTF8TEXT("in platform/project config to disable. CVar value will read 0 but the system is active."));
+		// Disable rather than tear down: dispatcher threads may hold the raw IIoChunkMetadataSink pointer.
+		PrioritizationSystem->SetEnabled(bWantEnabled);
 	}
 }
 

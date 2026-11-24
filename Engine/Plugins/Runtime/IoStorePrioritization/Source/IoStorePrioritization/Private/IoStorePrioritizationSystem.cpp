@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "IoStorePrioritizationSystem.h"
+#include "Algo/Count.h"
 #include "Async/UniqueLock.h"
 #include "HAL/PlatformTime.h"
 #include "IO/HttpIoDispatcher.h"
@@ -33,13 +34,11 @@ static int32 GIoStorePrioritizationEnabled = 0;
 // reflects its C++ default at that point — GConfig already has the platform
 // layer composed).
 //
-// The CVar is ALSO live at runtime as a one-way activation switch: the
-// module installs an OnChangedDelegate listener so a console-side
-// `IoStore.PrioritizationEnabled 1` can lazily Activate() the plugin from a
-// dormant state (useful for dev / regression-testing on platforms that
-// didn't opt in via config). Runtime 1→0 is logged and ignored — the safe
-// tear-down path requires changes to the sink lifetime model (a separate
-// follow-up); restart with platform config to disable.
+// The CVar is ALSO live at runtime through the module's OnChangedDelegate
+// listener: 0->1 lazily activates a dormant plugin, and 1->0 disables
+// prioritization on the active system without tearing it down, so a hotfix
+// can turn it off. SaveForNextBoot lets a hotfixed 0 also stop activation on
+// the next boot.
 //
 // Default is OFF. Platforms that want the system on at startup opt in via
 // platform-specific config — see Config/Windows/WindowsEngine.ini in this
@@ -49,9 +48,9 @@ static FAutoConsoleVariableRef CVar_IoStorePrioritizationEnabled(
 	GIoStorePrioritizationEnabled,
 	TEXT("Zero (default) leaves the IoStore prioritization plugin dormant. Non-zero registers the plugin. ")
 	TEXT("Set in platform-specific config to opt-in per platform (e.g. Config/Windows/WindowsEngine.ini ")
-	TEXT("enables it on Win64). Can also be set at runtime to lazily activate (0→1) — useful for dev ")
-	TEXT("testing. Runtime 1→0 disable is ignored; restart with config to dormant the plugin."),
-	ECVF_Default);
+	TEXT("enables it on Win64). Can also be set at runtime: 0->1 lazily activates the plugin, 1->0 disables ")
+	TEXT("prioritization until it is set back to 1."),
+	ECVF_SaveForNextBoot);
 
 #if !UE_BUILD_SHIPPING
 static bool GDisplayRules = false;
@@ -89,14 +88,20 @@ void FIoStorePrioritizationSystem::FCachedMetadata::SetProvider(TSharedPtr<IIoSt
 	}
 }
 
-void FIoStorePrioritizationSystem::FCachedMetadata::AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata)
+TSharedPtr<IIoStoreMetadataProvider> FIoStorePrioritizationSystem::FCachedMetadata::GetProvider()
+{
+	TUniqueLock Lock(Mutex);
+	return Provider;
+}
+
+TSharedPtr<IIoStoreMetadataProvider> FIoStorePrioritizationSystem::FCachedMetadata::AppendTo(TMap<FName, FIoStorePriorityValue>& OutMetadata)
 {
 	// The lock covers the reads as well as the refresh, because a refresh frees the maps that Append reads.
 	TUniqueLock Lock(Mutex);
 
 	if (!Provider.IsValid())
 	{
-		return;
+		return nullptr;
 	}
 
 	const double CurrentTime = FPlatformTime::Seconds();
@@ -109,6 +114,7 @@ void FIoStorePrioritizationSystem::FCachedMetadata::AppendTo(TMap<FName, FIoStor
 
 	OutMetadata.Append(PlayerContext);
 	OutMetadata.Append(SystemContext);
+	return Provider;
 }
 
 //------------------------------------------------------------------------------
@@ -276,10 +282,10 @@ void FIoStorePrioritizationSystem::Shutdown()
 	{
 		FScopeLock Lock(&RulesMutex);
 		Rules.Empty();
+		NumEnabledRules = 0;
 	}
 
 	MetadataCache.SetProvider(nullptr);
-	MetadataProvider.Reset();
 
 #if !UE_BUILD_SHIPPING
 	// Unregister on-screen display delegate
@@ -380,7 +386,6 @@ void FIoStorePrioritizationSystem::UpdateConfig(const FIoStorePrioritizationConf
 
 void FIoStorePrioritizationSystem::SetMetadataProvider(TSharedPtr<IIoStoreMetadataProvider> Provider)
 {
-	MetadataProvider = Provider;
 	MetadataCache.SetProvider(Provider);
 
 	UE_LOGF(LogIoStorePrioritization, Log, "Metadata provider %s", Provider.IsValid() ? "set" : "cleared");
@@ -396,42 +401,36 @@ void FIoStorePrioritizationSystem::AddMetadataProvider(TSharedPtr<IIoStoreMetada
 		return;
 	}
 
-	// Check if current provider is already a composite (it always is after Initialize())
-	TSharedPtr<FCompositeMetadataProvider> Composite;
-	if (MetadataProvider.IsValid())
+	// The published provider may be in use on other threads, so wrap it in a new composite instead of mutating it.
+	TSharedRef<FCompositeMetadataProvider> Composite = MakeShared<FCompositeMetadataProvider>();
+	if (TSharedPtr<IIoStoreMetadataProvider> Current = MetadataCache.GetProvider())
 	{
-		// MetadataProvider is always a FCompositeMetadataProvider when set by Initialize()
-		Composite = StaticCastSharedPtr<FCompositeMetadataProvider>(MetadataProvider);
+		Composite->AddProvider(MoveTemp(Current));
 	}
-
-	if (!Composite.IsValid())
-	{
-		// Current provider is not a composite - create one and migrate existing provider
-		Composite = MakeShared<FCompositeMetadataProvider>();
-
-		if (MetadataProvider.IsValid())
-		{
-			Composite->AddProvider(MetadataProvider);
-			UE_LOGF(LogIoStorePrioritization, Log, "Created composite provider and migrated existing provider");
-		}
-
-		MetadataProvider = Composite;
-	}
-
-	// Add new provider to composite
 	Composite->AddProvider(Provider);
-
-	// Pass the provider even if it is unchanged, so the cache refreshes on next update
-	MetadataCache.SetProvider(MetadataProvider);
+	MetadataCache.SetProvider(Composite);
 
 	UE_LOGF(LogIoStorePrioritization, Log, "Added metadata provider to composite");
 }
 
+void FIoStorePrioritizationSystem::SetEnabled(bool bInEnabled)
+{
+	if (bEnabled.exchange(bInEnabled) != bInEnabled)
+	{
+		UE_LOGF(LogIoStorePrioritization, Log, "IoStorePrioritizationSystem %s", bInEnabled ? "ENABLED" : "DISABLED");
+
+		if (bInEnabled && bInitialized)
+		{
+			IIoDispatcherPrioritizer::RequestPriorityUpdate();
+		}
+	}
+}
+
 bool FIoStorePrioritizationSystem::Tick(float DeltaTime)
 {
-	if (!bInitialized || !bEnabled)
+	if (!bInitialized)
 	{
-		// Return true to keep ticker registered, but do nothing if not initialized/enabled
+		// Return true to keep ticker registered, but do nothing if not initialized
 		return true;
 	}
 
@@ -439,19 +438,22 @@ bool FIoStorePrioritizationSystem::Tick(float DeltaTime)
 
 	double CurrentTime = FPlatformTime::Seconds();
 
-	// Ask the dispatcher to re-scan in-flight requests at the configured cadence.
-	// The dispatcher owns the in-flight list now; we just signal it to call
-	// GetPriority() for each request on its next Run-loop iteration.
-	if (Config.UpdateInterval > 0.0f && (CurrentTime - LastPriorityUpdateRequestTime) >= Config.UpdateInterval)
+	if (bEnabled)
 	{
-		IIoDispatcherPrioritizer::RequestPriorityUpdate();
-		LastPriorityUpdateRequestTime = CurrentTime;
-	}
+		// Ask the dispatcher to re-scan in-flight requests at the configured cadence.
+		// The dispatcher owns the in-flight list now; we just signal it to call
+		// GetPriority() for each request on its next Run-loop iteration.
+		if (Config.UpdateInterval > 0.0f && (CurrentTime - LastPriorityUpdateRequestTime) >= Config.UpdateInterval)
+		{
+			IIoDispatcherPrioritizer::RequestPriorityUpdate();
+			LastPriorityUpdateRequestTime = CurrentTime;
+		}
 
-	// Update analytics
-	if (Config.bEnableAnalytics)
-	{
-		UpdateAnalytics();
+		// Update analytics
+		if (Config.bEnableAnalytics)
+		{
+			UpdateAnalytics();
+		}
 	}
 
 	// Safety net: purge any stale chunk metadata that wasn't cleaned up on completion
@@ -622,7 +624,7 @@ void FIoStorePrioritizationSystem::DisplayRules(FCoreDelegates::FSeverityMessage
 
 int32 FIoStorePrioritizationSystem::GetPriority(const FIoChunkId& ChunkId, int32 CurrentPriority)
 {
-	if (!bInitialized || !bEnabled)
+	if (!bInitialized || !bEnabled || NumEnabledRules == 0)
 	{
 		return CurrentPriority;
 	}
@@ -735,11 +737,9 @@ TMap<FName, FIoStorePriorityValue> FIoStorePrioritizationSystem::BuildRequestMet
 	TMap<FName, FIoStorePriorityValue> ChunkMetadataMap = GetChunkSyntheticMetadata(ChunkId);
 	Metadata.Append(ChunkMetadataMap);
 
-	if (MetadataProvider.IsValid())
+	if (const TSharedPtr<IIoStoreMetadataProvider> Provider = MetadataCache.AppendTo(Metadata))
 	{
-		MetadataCache.AppendTo(Metadata);
-
-		TMap<FName, FIoStorePriorityValue> AssetContext = MetadataProvider->GetAssetContext(ChunkId);
+		TMap<FName, FIoStorePriorityValue> AssetContext = Provider->GetAssetContext(ChunkId);
 		Metadata.Append(AssetContext);
 	}
 
@@ -822,6 +822,8 @@ void FIoStorePrioritizationSystem::LoadRules(const TArray<FIoStorePriorityRule>&
 		return A.Order < B.Order;
 	});
 
+	NumEnabledRules = static_cast<int32>(Algo::CountIf(Rules, [](const FIoStoreCompiledPriorityRule& Rule) { return Rule.bEnabled; }));
+
 	UE_LOGF(LogIoStorePrioritization, Log, "Loaded %d rules", Rules.Num());
 }
 
@@ -846,11 +848,7 @@ void FIoStorePrioritizationSystem::UpdateAnalytics()
  *   IoStore.ReloadRules                       — reload from [DefaultPrioritizationRules]
  *   IoStore.ReloadRules <SectionName>         — reload from [<SectionName>]
  * Refuses to swap when the section yields zero rules — that would silently drop
- * the live rule set; restart with an empty section in config if you genuinely
- * want zero rules. To dormant the entire plugin, restart with
- * IoStore.PrioritizationEnabled=0 in platform config (runtime 1→0 disable is
- * logged-and-ignored — the safe tear-down path is still TODO; see
- * FIoStorePrioritizationModule::OnEnabledCVarChanged).
+ * the live rule set; use IoStore.PrioritizationEnabled 0 to turn prioritization off.
  */
 static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 	TEXT("IoStore.ReloadRules"),
@@ -873,9 +871,8 @@ static FAutoConsoleCommand GIoStoreReloadRulesCmd(
 		if (NewRules.Num() == 0)
 		{
 			UE_LOGF(LogIoStorePrioritization, Warning,
-				UTF8TEXT("IoStore.ReloadRules: section [%ls] yielded 0 rules — keeping existing rule set. "
-				"To run with no rules, restart with an empty section in config (runtime 1→0 disable "
-				"of IoStore.PrioritizationEnabled is not supported)."),
+				"IoStore.ReloadRules: section [%ls] yielded 0 rules, keeping existing rule set. "
+				"Use IoStore.PrioritizationEnabled 0 to turn prioritization off.",
 				*SectionName);
 			return;
 		}
