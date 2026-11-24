@@ -10,7 +10,10 @@
 #include "Cooker/CookArtifact.h"
 #include "Cooker/CookPackageArtifacts.h"
 #include "Cooker/CookSandbox.h"
+#include "Cooker/DiffPackageWriter.h"
+#include "Cooker/IncrementalValidatePackageWriter.h"
 #include "Cooker/LooseCookedPackageWriter.h"
+#include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "LooseFilesCookArtifactView.h"
 #include "Serialization/CompactBinaryWriter.h"
@@ -23,10 +26,12 @@
 #include "Misc/CoreMisc.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "PackageStoreWriter.h"
 #include "Misc/ScopeExit.h"
 #include "RHIStrings.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderLibrary/ShaderLibraryCookData.h"
+#include "UObject/StrongObjectPtr.h"
 
 namespace
 {
@@ -67,6 +72,63 @@ namespace
 		Result.Hash = Value;
 		return Result;
 	}
+
+	class FShaderLibraryAdapterTestWriter : public FLooseCookedPackageWriter
+	{
+	public:
+		using FLooseCookedPackageWriter::FLooseCookedPackageWriter;
+		TArray<FPackageStoreEntryResource> Entries;
+		TArray<UE::PackageStoreWriter::FOplogCookInfo> CookInfos;
+		TSet<FName> Pending;
+		TArray<FShaderHash> RecordedHashes;
+		FCbPackage Published;
+		int32 InvalidPackageWrites = 0;
+		int32 DependencyWrites = 0;
+		int32 PublicationCalls = 0;
+		bool bFailPublication = false;
+
+		virtual FCookCapabilities GetCookCapabilities() const override
+		{
+			FCookCapabilities Result = FLooseCookedPackageWriter::GetCookCapabilities();
+			Result.bShaderMapDependencies = true;
+			return Result;
+		}
+		virtual bool GetCookStoreInfo(FCookStoreInfo& OutInfo) const override
+		{
+			OutInfo = { TEXT("fixture-project"), TEXT("fixture-oplog"), TEXT("fixture-host"), 1234 };
+			return true;
+		}
+		virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>,
+			TArrayView<const UE::PackageStoreWriter::FOplogCookInfo>)>&& Reader) override
+		{
+			Reader(Entries, CookInfos);
+		}
+		virtual void BeginPackage(const FBeginPackageInfo& Info) override { Pending.Add(Info.PackageName); }
+		virtual void CommitPackage(FCommitPackageInfo&& Info) override { Pending.Remove(Info.PackageName); }
+		virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes) override
+		{
+			if (!Pending.Contains(PackageName)) { ++InvalidPackageWrites; return false; }
+			++DependencyWrites;
+			RecordedHashes = MoveTemp(Hashes);
+			return true;
+		}
+		virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry) override
+		{
+			++PublicationCalls;
+			if (bFailPublication) { return FIoStatus(EIoErrorCode::WriteError, TEXT("fixture-write-error")); }
+			Published = MoveTemp(OpEntry);
+			return uint64(42);
+		}
+	};
+
+	class FShaderLibraryValidateTestWriter : public FIncrementalValidatePackageWriter
+	{
+	public:
+		using FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter;
+		void SetReadOnly(bool bValue) { bReadOnly = bValue; }
+		void MarkUnmodified(FName PackageName) { SetPackageStatus(PackageName, EPackageStatus::DeclaredUnmodified_NotYetProcessed); }
+		void MarkConfirmed(FName PackageName) { SetPackageStatus(PackageName, EPackageStatus::DeclaredUnmodified_ConfirmedUnmodified); }
+	};
 	FShaderLibraryResourceDescriptor Descriptor(uint64 ShaderHash, uint8 Byte)
 	{
 		FShaderLibraryResourceDescriptor Result;
@@ -447,6 +509,147 @@ bool FIncrementalCookAdditionalAttachmentsTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("No extra keys retains the four core metadata requests"), Writer.SessionKeys.Num(), 4);
 	for (FUtf8StringView Key : Writer.SessionKeys) { Writer.Reply(PresentPackage, Key, FCbObject()); }
 	TestEqual(TEXT("Core-only fetch completes once"), Completed, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShaderLibraryWriterAdaptersTest,
+	"System.Editor.UnrealEd.Cooker.ShaderLibrary.WriterAdapters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FShaderLibraryWriterAdaptersTest::RunTest(const FString& Parameters)
+{
+	using namespace UE::Cook;
+	using EPhase = FIncrementalValidatePackageWriter::EPhase;
+	const ITargetPlatform* Platform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	if (!TestNotNull(TEXT("Running target platform"), Platform)) { return false; }
+	const FString Path = FPaths::EngineSavedDir() / TEXT("Automation/ShaderWriterAdapters");
+	FAsyncIODelete AsyncDelete;
+	TArray<TSharedRef<IPlugin>> Plugins;
+	FCookSandbox Sandbox(Path, Plugins);
+	FDeterminismManager DeterminismManager;
+	TStrongObjectPtr<UCookOnTheFlyServer> Cooker(NewObject<UCookOnTheFlyServer>());
+	const FName PackageName(TEXT("/Temp/ShaderWriterAdapters"));
+	auto MakeInner = [&]()
+	{
+		return MakeUnique<FShaderLibraryAdapterTestWriter>(Path, Path, Platform, AsyncDelete, Sandbox,
+			MakeShared<FLooseFilesCookArtifactView>());
+	};
+	auto Commit = [PackageName](ICookedPackageWriter& Writer)
+	{
+		IPackageWriter::FCommitPackageInfo Info;
+		Info.PackageName = PackageName;
+		Info.Status = IPackageWriter::ECommitStatus::Success;
+		Info.WriteOptions = IPackageWriter::EWriteOptions::Write;
+		Writer.CommitPackage(MoveTemp(Info));
+	};
+	const FCbAttachment Attachment(FSharedBuffer::Clone(MakeMemoryView("shader", 6)));
+	FCbWriter Body;
+	Body.BeginObject();
+	Body << "key" << "ShaderLibrary-fixture";
+	Body.AddBinaryAttachment("resource", Attachment.GetHash());
+	Body.EndObject();
+	const FCbObject Object = Body.Save().AsObject();
+	auto MakeOp = [&]()
+	{
+		FCbPackage Op;
+		Op.SetObject(Object);
+		Op.AddAttachment(Attachment);
+		return Op;
+	};
+
+	{
+		auto Inner = MakeInner();
+		FShaderLibraryAdapterTestWriter& Recorded = *Inner;
+		Recorded.Entries.AddDefaulted_GetRef().PackageName = PackageName;
+		Recorded.CookInfos.AddDefaulted_GetRef().PackageName = PackageName;
+		FDiffPackageWriter Diff(*Cooker, MoveTemp(Inner), &DeterminismManager,
+			FDiffPackageWriter::EReportingMode::NoReports, Platform);
+		ICookedPackageWriter& Writer = Diff;
+		TestTrue(TEXT("Producer capture remains available through diff writer"), Writer.GetCookCapabilities().bShaderMapDependencies);
+		ICookedPackageWriter::FCookStoreInfo Store;
+		TestTrue(TEXT("Diff writer exposes selected store"), Writer.GetCookStoreInfo(Store));
+		TestEqual(TEXT("Selected oplog retained"), Store.OplogId, FString(TEXT("fixture-oplog")));
+		TestEqual(TEXT("Selected host retained"), Store.HostName, FString(TEXT("fixture-host")));
+		bool bVisited = false;
+		Writer.GetEntries([&](TArrayView<const FPackageStoreEntryResource> Entries,
+			TArrayView<const UE::PackageStoreWriter::FOplogCookInfo> CookInfos)
+		{
+			bVisited = true;
+			TestTrue(TEXT("Inventory views forwarded without a copy"), Entries.GetData() == Recorded.Entries.GetData()
+				&& CookInfos.GetData() == Recorded.CookInfos.GetData());
+		});
+		TestTrue(TEXT("Inventory callback invoked"), bVisited);
+		Writer.BeginPackage({ PackageName });
+		TestFalse(TEXT("Diff save cannot replace committed shader expectations"), Writer.SetPackageShaderMapHashes(PackageName, { Hash(123) }));
+		Commit(Writer);
+		TestEqual(TEXT("Diff save does not record output dependencies"), Recorded.DependencyWrites, 0);
+		TestFalse(TEXT("Read-only artifact publication rejected"), Writer.AppendCookArtifact(MakeOp()).IsOk());
+		TestEqual(TEXT("Read-only publication never reaches inner"), Recorded.PublicationCalls, 0);
+		TestTrue(TEXT("Diff begin/commit balanced"), Recorded.Pending.IsEmpty());
+	}
+
+	for (EPhase Phase : { EPhase::AllInOnePhase, EPhase::Phase1, EPhase::Phase2 })
+	{
+		auto Inner = MakeInner();
+		FShaderLibraryAdapterTestWriter& Recorded = *Inner;
+		FShaderLibraryValidateTestWriter Validation(*Cooker, MoveTemp(Inner), Phase, Path, &DeterminismManager, Platform,
+			FDiffPackageWriter::EReportingMode::NoReports);
+		Validation.SetReadOnly(Phase == EPhase::AllInOnePhase);
+		ICookedPackageWriter& Writer = Validation;
+		if (Phase == EPhase::AllInOnePhase)
+		{
+			Writer.BeginPackage({ PackageName }); // Modified: ignored in read-only mode.
+			TestFalse(TEXT("Ignored save records no shader dependencies"), Writer.SetPackageShaderMapHashes(PackageName, { Hash(123) }));
+			Commit(Writer);
+			Validation.MarkUnmodified(PackageName);
+			Writer.BeginPackage({ PackageName });
+			FSavePackageResultStruct Result(ESavePackageResult::Success);
+			FSavePackageArgs Args;
+			TestFalse(TEXT("Unchanged read-only diff finishes without a write pass"), Writer.IsAnotherSaveNeeded(Result, Args));
+			TestTrue(TEXT("Diff completion already closed the inner package"), Recorded.Pending.IsEmpty());
+			TestFalse(TEXT("Late dependency recording does not access the closed package"), Writer.SetPackageShaderMapHashes(PackageName, {}));
+			Commit(Writer);
+			TestFalse(TEXT("Read-only validation rejects publication"), Writer.AppendCookArtifact(MakeOp()).IsOk());
+			TestEqual(TEXT("Read-only validation never publishes"), Recorded.PublicationCalls, 0);
+		}
+		else
+		{
+			if (Phase == EPhase::Phase2) { Validation.MarkConfirmed(PackageName); }
+			Writer.BeginPackage({ PackageName }); // Phase1: diff; Phase2: already validated, ignored.
+			TestFalse(TEXT("Non-writing validation pass preserves committed expectations"), Writer.SetPackageShaderMapHashes(PackageName, { Hash(123) }));
+			Commit(Writer);
+			const TIoStatusOr<uint64> Published = Writer.AppendCookArtifact(MakeOp());
+			TestTrue(TEXT("Writable validation forwards publication"), Published.IsOk());
+			TestTrue(TEXT("Artifact root remains unwrapped"), Recorded.Published.GetObject().GetHash() == Object.GetHash());
+			if (TestEqual(TEXT("Artifact attachment preserved"), Recorded.Published.GetAttachments().Num(), 1))
+			{
+				TestTrue(TEXT("Attachment hash preserved"), Recorded.Published.GetAttachments()[0].GetHash() == Attachment.GetHash());
+			}
+			Recorded.bFailPublication = true;
+			TestTrue(TEXT("Publication error preserved"), Writer.AppendCookArtifact(MakeOp()).Status().GetErrorCode() == EIoErrorCode::WriteError);
+		}
+		TestEqual(TEXT("Discarded passes never access nonexistent pending state"), Recorded.InvalidPackageWrites, 0);
+		TestEqual(TEXT("Discarded passes do not record dependencies"), Recorded.DependencyWrites, 0);
+		TestTrue(TEXT("Validation begin/commit balanced"), Recorded.Pending.IsEmpty());
+	}
+
+	{
+		auto Inner = MakeInner();
+		FShaderLibraryAdapterTestWriter& Recorded = *Inner;
+		FShaderLibraryValidateTestWriter Validation(*Cooker, MoveTemp(Inner), EPhase::AllInOnePhase,
+			Path, &DeterminismManager, Platform, FDiffPackageWriter::EReportingMode::NoReports);
+		Validation.SetReadOnly(false);
+		Validation.BeginPackage({ PackageName });
+		TestTrue(TEXT("Writable modified save records dependencies"), Validation.SetPackageShaderMapHashes(PackageName, { Hash(123) }));
+		if (TestEqual(TEXT("One dependency recorded"), Recorded.RecordedHashes.Num(), 1))
+		{
+			TestTrue(TEXT("Dependency identity preserved"), Recorded.RecordedHashes[0] == Hash(123));
+		}
+		TestTrue(TEXT("Changed-to-empty save clears dependencies"), Validation.SetPackageShaderMapHashes(PackageName, {}));
+		TestTrue(TEXT("Empty dependencies forwarded"), Recorded.RecordedHashes.IsEmpty());
+		Commit(Validation);
+		TestTrue(TEXT("Writable save begin/commit balanced"), Recorded.Pending.IsEmpty());
+		TestEqual(TEXT("Writable save uses existing pending state"), Recorded.InvalidPackageWrites, 0);
+	}
 	return true;
 }
 

@@ -22,13 +22,16 @@
 class FAssetRegistryState;
 class FCbObject;
 class FCbObjectView;
+class FCbPackage;
 class FLargeMemoryWriter;
 class ICookedPackageWriter;
 class IPackageStoreWriter;
 class UObject;
 namespace UE::Cook { class ICookSandbox; }
 namespace UE::Cook { class IDeterminismHelper; }
+namespace UE::PackageStoreWriter { struct FOplogCookInfo; }
 struct FPackageStoreEntryResource;
+struct FShaderHash;
 struct FSavePackageArgs;
 struct FSavePackageResultStruct;
 
@@ -398,6 +401,9 @@ public:
 		/** If true, this writer can save and load extra data for each package across cooks. */
 		bool bOplogAttachments = false;
 
+		/** Whether package commits can record shader-map dependencies. */
+		bool bShaderMapDependencies = false;
+
 		/** If true, this writer can ignore the path length limits of the host platform and handle paths of arbitrary length in BeginPackage */
 		bool bIgnorePathLengthLimits = false;
 
@@ -628,6 +634,53 @@ public:
 	virtual IPackageStoreWriter* AsPackageStoreWriter()
 	{
 		return nullptr;
+	}
+
+	/** Connection to the selected external cook store (currently Zen), not a default or parent store. */
+	struct FCookStoreInfo
+	{
+		FString ProjectId;
+		FString OplogId;
+		FString HostName;
+		uint16 HostPort = 0;
+	};
+
+	/** Returns false when the writer has no external cook store. Wrappers report their inner's destination. */
+	virtual bool GetCookStoreInfo(FCookStoreInfo& OutInfo) const
+	{
+		return false;
+	}
+
+	/**
+	 * View committed package entries and attachment identities without reading the oplog again.
+	 * Views are valid only during Reader, which runs under the writer's lock and must not reenter the writer.
+	 */
+	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>,
+		TArrayView<const UE::PackageStoreWriter::FOplogCookInfo>)>&& Reader)
+	{
+		unimplemented();
+	}
+
+	/**
+	 * Record dependencies for the pending package; an empty array clears them. Requires bShaderMapDependencies.
+	 * Returns false for diagnostic-only or discarded saves, which must not replace committed artifact expectations.
+	 * A true result is not a commit acknowledgement; CommitPackage still determines success.
+	 */
+	virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes)
+	{
+		unimplemented();
+		return false;
+	}
+
+	/**
+	 * Publish a complete artifact or retirement op, preserving attachments, retained references and write errors.
+	 * Unlike AppendOp(Key, Payload), this stores the supplied root object without a value wrapper.
+	 * Read-only wrappers reject publication rather than forwarding it to their writable inner.
+	 */
+	virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry)
+	{
+		unimplemented();
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Writer does not support cook artifacts"));
 	}
 
 	/** 

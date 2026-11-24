@@ -2175,10 +2175,16 @@ bool FZenStoreWriter::TryReadMPCookMessageForPackage(FName PackageName, FCbObjec
 	return bOk;
 }
 
-void FZenStoreWriter::SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes)
+bool FZenStoreWriter::SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes)
 {
 	FPendingPackageState& State = GetPendingPackage(PackageName);
 	State.ShaderMapHashes.Emplace(MoveTemp(Hashes));
+	return true;
+}
+
+TIoStatusOr<uint64> FZenStoreWriter::AppendCookArtifact(FCbPackage&& OpEntry)
+{
+	return AppendOp(MoveTemp(OpEntry));
 }
 
 TIoStatusOr<uint64> FZenStoreWriter::AppendOp(FCbPackage OpEntry)

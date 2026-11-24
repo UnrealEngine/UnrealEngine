@@ -319,9 +319,8 @@ void FIncrementalValidateMPCollector::ReadAndSyncPackageStatus(FCbObjectView Mes
 
 FIncrementalValidatePackageWriter::FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS,
 	TUniquePtr<ICookedPackageWriter>&& InInner, EPhase InPhase, const FString& ResolvedMetadataPath,
-	UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform)
-	: FDiffPackageWriter(InCOTFS, MoveTemp(InInner), InDeterminismManager, FDiffPackageWriter::EReportingMode::NoPackageSummary,
-		InTargetPlatform)
+	UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform, EReportingMode ReportMode)
+	: FDiffPackageWriter(InCOTFS, MoveTemp(InInner), InDeterminismManager, ReportMode, InTargetPlatform)
 	, MetadataPath(ResolvedMetadataPath)
 	, Phase(InPhase)
 {
@@ -420,6 +419,12 @@ void FIncrementalValidatePackageWriter::BeginPackage(const FBeginPackageInfo& In
 		checkNoEntry();
 		break;
 	}
+}
+
+bool FIncrementalValidatePackageWriter::SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes)
+{
+	// IgnoreResults may have no pending inner package. CheckForDiffs retains the previous output.
+	return SaveAction == ESaveAction::SaveToInner && Inner->SetPackageShaderMapHashes(PackageName, MoveTemp(Hashes));
 }
 
 void FIncrementalValidatePackageWriter::CommitPackage(FCommitPackageInfo&& Info)

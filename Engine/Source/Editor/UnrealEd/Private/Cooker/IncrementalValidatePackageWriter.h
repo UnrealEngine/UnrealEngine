@@ -23,7 +23,8 @@ public:
 	};
 	FIncrementalValidatePackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
 		EPhase InPhase, const FString& ResolvedMetadataPath,
-		UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform);
+		UE::Cook::FDeterminismManager* InDeterminismManager, const ITargetPlatform* InTargetPlatform,
+		EReportingMode ReportMode = EReportingMode::NoPackageSummary);
 
 	// IPackageWriter
 	virtual void BeginPackage(const FBeginPackageInfo& Info) override;
@@ -44,6 +45,7 @@ public:
 
 	// ICookedPackageWriter
 	virtual FCookCapabilities GetCookCapabilities() const override;
+	virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes) override;
 	virtual void Initialize(const FCookInfo& CookInfo) override;
 	virtual void UpdatePackageModifiedStatus(FUpdatePackageModifiedStatusContext& Context) override;
 	virtual void BeginCook(const FCookInfo& Info) override;

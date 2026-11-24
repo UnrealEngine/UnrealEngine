@@ -88,13 +88,7 @@ public:
 	{
 	}
 
-	struct ZenHostInfo
-	{
-		FString ProjectId;
-		FString OplogId;
-		FString HostName;
-		uint16 HostPort;
-	};
+	using ZenHostInfo = FCookStoreInfo;
 
 	virtual FCapabilities GetCapabilities() const override
 	{
@@ -114,12 +108,18 @@ public:
 		FCookCapabilities Result;
 		Result.bDiffModeSupported = true;
 		Result.bOplogAttachments = true;
+		Result.bShaderMapDependencies = true;
 		Result.bIgnorePathLengthLimits = true;
 		Result.HeaderFormat = EPackageHeaderFormat::ZenPackageSummary;
 		return Result;
 	}
 
 	IOSTOREUTILITIES_API ZenHostInfo GetHostInfo() const;
+	virtual bool GetCookStoreInfo(FCookStoreInfo& OutInfo) const override
+	{
+		OutInfo = GetHostInfo();
+		return true;
+	}
 
 	IOSTOREUTILITIES_API virtual void BeginPackage(const FBeginPackageInfo& Info) override;
 	IOSTOREUTILITIES_API virtual void CommitPackage(FCommitPackageInfo&& Info) override;
@@ -195,7 +195,8 @@ public:
 	IOSTOREUTILITIES_API virtual bool TryReadMPCookMessageForPackage(FName PackageName, FCbObjectView Message) override;
 	IOSTOREUTILITIES_API virtual void AppendOp(FName KeyName, FCbObject Payload) override;
 	/** Package-store shader dependencies from the authoritative package save. An empty array clears them. */
-	IOSTOREUTILITIES_API void SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes);
+	IOSTOREUTILITIES_API virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes) override;
+	IOSTOREUTILITIES_API virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry) override;
 	/** Append a cook artifact or retirement with retained references and ready bodies where needed. */
 	IOSTOREUTILITIES_API TIoStatusOr<uint64> AppendOp(FCbPackage OpEntry);
 

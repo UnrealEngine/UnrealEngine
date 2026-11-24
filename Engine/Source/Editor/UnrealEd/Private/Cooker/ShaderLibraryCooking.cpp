@@ -38,6 +38,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
+#include "PackageStoreWriter.h"
 #include "PipelineCacheChunkDataGenerator.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -54,7 +55,6 @@
 #include "ShaderStatsCollector.h"
 #include "ZenShaderLibrary.h"
 #include "ZenStoreHttpClient.h"
-#include "ZenStoreWriter.h"
 
 namespace
 {
@@ -131,7 +131,7 @@ bool UCookOnTheFlyServer::IsUsingShaderCodeLibrary() const
 namespace UE::Cook
 {
 
-/** Current selected cook's shader publication state; owned by UCookOnTheFlyServer, never by the stateless artifact. */
+/** Current selected cook's shader publication state; owned by FShaderLibraryCookArtifact. */
 struct FZenShaderCookState
 {
 	struct FTarget
@@ -139,6 +139,8 @@ struct FZenShaderCookState
 		TUniquePtr<UE::FZenStoreHttpClient> Client;
 		TMap<FString, FCbObject> PublishedOps;
 		TMap<FName, FIoHash> AcceptedPackageDescriptions;
+		// Successful diagnostic saves retain the committed output, not the captured description.
+		TSet<FName> PackagesRetainedByWriter;
 		struct FPackageReference
 		{
 			EPackageReferenceType Type = EPackageReferenceType::Unreferenced;
@@ -200,6 +202,21 @@ static void ApplyShaderLibraryCommitResult(FZenShaderCookState::FTarget& State,
 	}
 }
 
+static void RecordShaderLibrarySaveResult(FZenShaderCookState::FTarget& State,
+	FName PackageName, const FIoHash& Expected, bool bRetainedByWriter)
+{
+	State.AcceptedPackageDescriptions.Remove(PackageName);
+	State.PackagesRetainedByWriter.Remove(PackageName);
+	if (!Expected.IsZero())
+	{
+		State.AcceptedPackageDescriptions.Add(PackageName, Expected);
+	}
+	else if (bRetainedByWriter)
+	{
+		State.PackagesRetainedByWriter.Add(PackageName);
+	}
+}
+
 static FCbObject SerializeShaderLibraryDescription(FShaderLibraryCaptureOutput&& Capture);
 static bool ParseShaderLibraryDescription(FCbObjectView Description, FShaderLibraryCaptureOutput& OutCapture);
 static TArray<FShaderHash> GetShaderLibraryDescriptionMapHashes(const FShaderLibraryCaptureOutput& Capture);
@@ -216,8 +233,7 @@ void FSaveCookedPackageContext::BeginShaderCapture()
 {
 	// Both output modes record producers so an interrupted cook can later switch
 	// modes without invalidating unrelated packages. Only Zen output stores descriptions.
-	IPackageStoreWriter* StoreWriter = PackageWriter->AsPackageStoreWriter();
-	if (!COTFS.IsUsingShaderCodeLibrary() || !StoreWriter || !StoreWriter->AsZenStoreWriter())
+	if (!COTFS.IsUsingShaderCodeLibrary() || !PackageWriter->GetCookCapabilities().bShaderMapDependencies)
 	{
 		return;
 	}
@@ -264,30 +280,28 @@ void FSaveCookedPackageContext::ValidateShaderCapture()
 
 void FSaveCookedPackageContext::CommitShaderCapture(bool bSuccessful)
 {
+	const bool bRecorded = ShaderMapHashes.IsSet() && PackageWriter->SetPackageShaderMapHashes(Package->GetFName(),
+		bSuccessful ? MoveTemp(ShaderMapHashes.GetValue()) : TArray<FShaderHash>());
 	if (COTFS.IsUsingZenShaderOutput())
 	{
 		UE::Cook::FZenShaderCookState::FTarget& ShaderState =
 			FShaderLibraryCookArtifact::GetZenShaderCookState(COTFS)->Targets.FindOrAdd(TargetPlatform);
-		ShaderState.AcceptedPackageDescriptions.Remove(Package->GetFName());
+		FIoHash Expected;
 		if (!bSuccessful)
 		{
 			const FName Key(ShaderLibraryDescriptionAttachmentKey);
 			PlatformCookAttachments.AdditionalAttachments.RemoveAll(
 				[Key](const IPackageWriter::FCommitAttachmentInfo& Entry) { return Entry.Key == Key; });
 		}
-		else if (const FCbObject* Description = FindShaderLibraryDescription(PlatformCookAttachments))
+		else if (bRecorded)
 		{
-			ShaderState.AcceptedPackageDescriptions.Add(Package->GetFName(), Description->GetHash());
+			if (const FCbObject* Description = FindShaderLibraryDescription(PlatformCookAttachments))
+			{
+				Expected = Description->GetHash();
+			}
 		}
-	}
-	if (ShaderMapHashes.IsSet())
-	{
-		IPackageStoreWriter* StoreWriter = PackageWriter->AsPackageStoreWriter();
-		if (FZenStoreWriter* ZenWriter = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr)
-		{
-			ZenWriter->SetPackageShaderMapHashes(Package->GetFName(),
-				bSuccessful ? MoveTemp(ShaderMapHashes.GetValue()) : TArray<FShaderHash>());
-		}
+		RecordShaderLibrarySaveResult(ShaderState, Package->GetFName(), Expected,
+			bSuccessful && ShaderMapHashes.IsSet() && !bRecorded);
 	}
 }
 
@@ -506,7 +520,7 @@ static void CollectPublishedShaderPackagePresence(FZenShaderCookState::FTarget& 
 }
 
 static bool ReadPublishedShaderLibraryInputs(FZenShaderCookState::FTarget& State,
-	const FZenStoreWriter& Writer, const FString& LibraryName, const ITargetPlatform* TargetPlatform,
+	const ICookedPackageWriter& Writer, const FString& LibraryName, const ITargetPlatform* TargetPlatform,
 	TArray<FShaderLibraryPublishedInput>& OutInputs, FString& OutError, bool bStartupRead = false)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ZenShaders::ReadPublishedInputs);
@@ -515,7 +529,12 @@ static bool ReadPublishedShaderLibraryInputs(FZenShaderCookState::FTarget& State
 	if (!State.Client)
 	{
 		// Publication reads must use the same destination as the active package writer.
-		const FZenStoreWriter::ZenHostInfo Host = Writer.GetHostInfo();
+		ICookedPackageWriter::FCookStoreInfo Host;
+		if (!Writer.GetCookStoreInfo(Host))
+		{
+			OutError = TEXT("Selected package writer has no external cook store");
+			return false;
+		}
 		State.Client = MakeUnique<UE::FZenStoreHttpClient>(Host.HostName, Host.HostPort);
 		if (!State.Client->TryInitializeReadOnly(Host.ProjectId, Host.OplogId).IsOk())
 		{
@@ -1161,9 +1180,11 @@ void FShaderLibraryCollector::ClientTickPackage(FMPCollectorClientTickPackageCon
 		FCbWriter Writer;
 		Writer.BeginObject();
 		Writer << "expected" << Expected;
+		Writer << "retained" << State.PackagesRetainedByWriter.Contains(Context.GetPackageName());
 		Writer.EndObject();
 		Context.AddPlatformMessage(PlatformData.TargetPlatform, Writer.Save().AsObject());
 		State.AcceptedPackageDescriptions.Remove(Context.GetPackageName());
+		State.PackagesRetainedByWriter.Remove(Context.GetPackageName());
 	}
 }
 
@@ -1175,15 +1196,8 @@ void FShaderLibraryCollector::ServerReceiveMessage(FMPCollectorServerMessageCont
 		if (COTFS.bZenChunksShaderOutput && ZenShaderCookState)
 		{
 			FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(Context.GetTargetPlatform());
-			const FIoHash Expected = Message["expected"].AsHash();
-			if (Expected.IsZero())
-			{
-				State.AcceptedPackageDescriptions.Remove(Context.GetPackageName());
-			}
-			else
-			{
-				State.AcceptedPackageDescriptions.Add(Context.GetPackageName(), Expected);
-			}
+			RecordShaderLibrarySaveResult(State, Context.GetPackageName(),
+				Message["expected"].AsHash(), Message["retained"].AsBool());
 		}
 		return;
 	}
@@ -1278,7 +1292,7 @@ void FShaderLibraryCookArtifact::CompareSettings(UE::Cook::Artifact::FCompareSet
 	}
 }
 
-static TIoStatusOr<uint64> RetireCookOp(FZenStoreWriter& Writer, const FString& Key)
+static TIoStatusOr<uint64> RetireCookOp(ICookedPackageWriter& Writer, const FString& Key)
 {
 	FCbWriter Object;
 	Object.BeginObject();
@@ -1286,15 +1300,15 @@ static TIoStatusOr<uint64> RetireCookOp(FZenStoreWriter& Writer, const FString& 
 	Object.EndObject();
 	FCbPackage Op;
 	Op.SetObject(Object.Save().AsObject());
-	return Writer.AppendOp(MoveTemp(Op));
+	return Writer.AppendCookArtifact(MoveTemp(Op));
 }
 
 void FShaderLibraryCookArtifact::OnInvalidate(const ITargetPlatform* TargetPlatform)
 {
 	FCookSavePackageContext& SaveContext = *COTFS.FindSaveContext(TargetPlatform);
-	IPackageStoreWriter* StoreWriter = SaveContext.PackageWriter->AsPackageStoreWriter();
-	FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
-	UE_CLOGF(!Writer, LogCook, Fatal, "Switching shader output requires a writable Zen package store");
+	ICookedPackageWriter* Writer = SaveContext.PackageWriter;
+	ICookedPackageWriter::FCookStoreInfo Host;
+	UE_CLOGF(!Writer->GetCookStoreInfo(Host), LogCook, Fatal, "Switching shader output requires an external cook store");
 	ICookArtifactView& Reader = *SaveContext.ArtifactReader;
 	const FString Root = COTFS.GetSandboxDirectory(TargetPlatform->PlatformName());
 	TSet<FName> Owners;
@@ -1349,7 +1363,6 @@ void FShaderLibraryCookArtifact::OnInvalidate(const ITargetPlatform* TargetPlatf
 			}
 		}
 	});
-	const FZenStoreWriter::ZenHostInfo Host = Writer->GetHostInfo();
 	TUniquePtr<UE::FZenStoreHttpClient> Client = MakeUnique<UE::FZenStoreHttpClient>(Host.HostName, Host.HostPort);
 	Client->InitializeReadOnly(Host.ProjectId, Host.OplogId);
 	TIoStatusOr<FCbObject> Snapshot = Client->GetOplog(false, TEXTVIEW("key,type")).Get();
@@ -1428,7 +1441,7 @@ void FShaderLibraryCookArtifact::UpdateOplogPackages(UE::Cook::Artifact::FUpdate
 		{
 			// A package cooked in another session, such as the base game of a DLC cook, counts as cooked here but was not
 			// saved by this session, so it has no shader capture to accept.
-			bool bCurrent = Pair.Value.WasIncrementallyCooked();
+			bool bCurrent = Pair.Value.WasIncrementallyCooked() && !State.PackagesRetainedByWriter.Contains(Pair.Key);
 			if (bCurrent)
 			{
 				const FPackageData* Package = COTFS.PackageDatas->FindPackageDataByPackageName(Pair.Key);
@@ -1470,7 +1483,8 @@ void UCookOnTheFlyServer::RegisterShaderLibraryIncrementalCookArtifact(FBeginCoo
 void UCookOnTheFlyServer::ResolveShaderLibraryOutputMode(FBeginCookContext& BeginContext)
 {
 	bZenChunksShaderOutput = false;
-	const bool bForced = FParse::Param(FCommandLine::Get(), TEXT("ZenShaderLibraries"));
+	const bool bForced = FParse::Param(FCommandLine::Get(), TEXT("cook.ZenShaderLibraries"))
+		|| FParse::Param(FCommandLine::Get(), TEXT("ZenShaderLibraries")); // Compatibility alias.
 	TOptional<bool> Requested;
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
@@ -1500,9 +1514,10 @@ void UCookOnTheFlyServer::ResolveShaderLibraryOutputMode(FBeginCookContext& Begi
 	for (const ITargetPlatform* TargetPlatform : BeginContext.TargetPlatforms)
 	{
 		UE::Cook::FCookSavePackageContext& SaveContext = FindOrCreateSaveContext(TargetPlatform);
-		IPackageStoreWriter* StoreWriter = SaveContext.PackageWriter->AsPackageStoreWriter();
+		ICookedPackageWriter::FCookStoreInfo StoreInfo;
 		// A read-only cook is allowed: it publishes nothing, so it does not need write access.
-		if (!StoreWriter || !StoreWriter->AsZenStoreWriter())
+		if (!SaveContext.PackageWriterCapabilities.bShaderMapDependencies
+			|| !SaveContext.PackageWriter->GetCookStoreInfo(StoreInfo))
 		{
 			UE_LOGF(LogCook, Fatal, "ZenShaderLibraries requires a Zen package writer for target %ls", *TargetPlatform->PlatformName());
 		}
@@ -1696,13 +1711,12 @@ void UCookOnTheFlyServer::PrimeZenShaderIncrementalState(FBeginCookContext& Begi
 			continue;
 		}
 		UE::Cook::FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(TargetPlatform);
-		IPackageStoreWriter* StoreWriter = FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
-		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
-		FString Error = TEXT("Selected package writer is not Zen");
+		ICookedPackageWriter* Writer = &FindOrCreatePackageWriter(TargetPlatform);
+		FString Error;
 		TArray<FShaderLibraryPublishedInput> Inputs;
 		// Reuse any full-read fallback from Global. Otherwise query only the project library;
 		// the writer already loaded package records before Global population and priming.
-		State.bEarlyInputValid = Writer && UE::Cook::ReadPublishedShaderLibraryInputs(State,
+		State.bEarlyInputValid = UE::Cook::ReadPublishedShaderLibraryInputs(State,
 			*Writer, ActualName, TargetPlatform, Inputs, Error, true /* bStartupRead */);
 		if (!State.bEarlyInputValid)
 		{
@@ -1991,8 +2005,7 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 	{
 		const FString ActualName = GenerateShaderCodeLibraryName(Name,
 			IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
-		IPackageStoreWriter* StoreWriter = FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
-		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
+		ICookedPackageWriter* Writer = &FindOrCreatePackageWriter(TargetPlatform);
 		FString Error;
 		TArray<FShaderLibraryPublishedInput> Inputs;
 		UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
@@ -2000,7 +2013,7 @@ void UCookOnTheFlyServer::FinishPopulateShaderLibrary(const ITargetPlatform* Tar
 		{
 			ZenShaderCookState->Targets.FindOrAdd(TargetPlatform).PopulatedLibraries.Remove(ActualName);
 		}
-		bool bLoaded = Writer && ZenShaderCookState;
+		bool bLoaded = !!ZenShaderCookState;
 		if (bLoaded)
 		{
 			UE::Cook::FZenShaderCookState::FTarget& State = ZenShaderCookState->Targets.FindOrAdd(TargetPlatform);
@@ -2086,14 +2099,13 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ZenShaders::SaveLibrary);
 		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*Name);
-		IPackageStoreWriter* StoreWriter = FindOrCreatePackageWriter(TargetPlatform).AsPackageStoreWriter();
-		FZenStoreWriter* Writer = StoreWriter ? StoreWriter->AsZenStoreWriter() : nullptr;
+		ICookedPackageWriter* Writer = &FindOrCreatePackageWriter(TargetPlatform);
 		UE::Cook::FZenShaderCookState* ZenShaderCookState = UE::Cook::FShaderLibraryCookArtifact::GetZenShaderCookState(*this);
 		UE::Cook::FZenShaderCookState::FTarget* State = ZenShaderCookState
 			? ZenShaderCookState->Targets.Find(TargetPlatform) : nullptr;
 		const FString ActualName = GenerateShaderCodeLibraryName(Name,
 			IsCookFlagSet(ECookInitializationFlags::LegacyIterativeSharedBuild));
-		if (!Writer || !State || State->bPopulationFailed || !State->PopulatedLibraries.Contains(ActualName))
+		if (!State || State->bPopulationFailed || !State->PopulatedLibraries.Contains(ActualName))
 		{
 			LogCookerMessage(TEXT("Zen shader publication has no successfully populated library"),
 				EMessageSeverity::Error);
@@ -2229,7 +2241,7 @@ void UCookOnTheFlyServer::SaveShaderLibrary(const ITargetPlatform* TargetPlatfor
 				TRACE_CPUPROFILER_EVENT_SCOPE(ZenShaders::AppendLibraryOp);
 				TRACE_COUNTER_INCREMENT(ZenShaderAppendAttempts);
 				const FCbObject PublishedBody = Operation.GetObject();
-				const TIoStatusOr<uint64> Result = Writer->AppendOp(MoveTemp(Operation));
+				const TIoStatusOr<uint64> Result = Writer->AppendCookArtifact(MoveTemp(Operation));
 				if (Result.IsOk())
 				{
 					TRACE_COUNTER_INCREMENT(ZenShaderAppendSucceeded);
@@ -2454,6 +2466,24 @@ static bool TestRetainedShaderConsumption(FAutomationTestBase& Test)
 	const FIoHash PublishedHash = FIoHash::HashBuffer(&OldByte, sizeof(OldByte));
 	const FIoHash ChangedHash = FIoHash::HashBuffer(&NewByte, sizeof(NewByte));
 	FZenShaderCookState::FTarget State;
+	RecordShaderLibrarySaveResult(State, PackageName, FIoHash(), true);
+	Test.TestTrue(TEXT("Diagnostic save explicitly retains the committed output"),
+		State.PackagesRetainedByWriter.Contains(PackageName));
+	Test.TestFalse(TEXT("Diagnostic capture is not accepted as written"),
+		State.AcceptedPackageDescriptions.Contains(PackageName));
+	RecordShaderLibrarySaveResult(State, PackageName, PublishedHash, false);
+	Test.TestFalse(TEXT("Writing retry clears the retained-output state"),
+		State.PackagesRetainedByWriter.Contains(PackageName));
+	Test.TestTrue(TEXT("Writing retry records its accepted description"),
+		State.AcceptedPackageDescriptions.FindRef(PackageName) == PublishedHash);
+	RecordShaderLibrarySaveResult(State, PackageName, FIoHash(), true);
+	Test.TestFalse(TEXT("Later diagnostic save clears the prior accepted description"),
+		State.AcceptedPackageDescriptions.Contains(PackageName));
+	RecordShaderLibrarySaveResult(State, PackageName, FIoHash(), false);
+	Test.TestFalse(TEXT("Failure or missing capture clears the retained-output state"),
+		State.PackagesRetainedByWriter.Contains(PackageName));
+	Test.TestFalse(TEXT("Missing capture is not an accepted save"),
+		State.AcceptedPackageDescriptions.Contains(PackageName));
 	// No description/body requests should be issued for an unreferenced package.
 	State.Client = MakeUnique<UE::FZenStoreHttpClient>(TEXT("127.0.0.1"), 1);
 	FZenShaderLibraryOutput Output;

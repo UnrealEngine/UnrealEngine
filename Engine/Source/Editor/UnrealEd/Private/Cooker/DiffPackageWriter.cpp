@@ -513,13 +513,13 @@ FDiffPackageWriter::FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<
 
 	const FString PlatformName = TargetPlatform ? TargetPlatform->PlatformName() : FString();
 	FString JsonFile;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CookDiffJson="), JsonFile))
+	if (ReportMode != EReportingMode::NoReports && FParse::Value(FCommandLine::Get(), TEXT("CookDiffJson="), JsonFile))
 	{
 		AccumulatorGlobals->DetailRecorder = MakeUnique<UE::DiffWriter::FJsonDetailRecorder>(
 			UE::DiffWriter::MakeWriterFileName(JsonFile, PlatformName), PlatformName);
 	}
 	FString DiffLogFile;
-	if (FParse::Value(FCommandLine::Get(), TEXT("CookDiffLog="), DiffLogFile))
+	if (ReportMode != EReportingMode::NoReports && FParse::Value(FCommandLine::Get(), TEXT("CookDiffLog="), DiffLogFile))
 	{
 		// The diff text of a cook with many differences runs to millions of lines; a file keeps it out of the process output
 		// that UAT and Horde have to hold.
@@ -645,6 +645,15 @@ void FDiffPackageWriter::BeginPackage(const FBeginPackageInfo& Info)
 	ConditionallyDumpObjList();
 	ConditionallyDumpObjects();
 	Inner->BeginPackage(Info);
+}
+
+TIoStatusOr<uint64> FDiffPackageWriter::AppendCookArtifact(FCbPackage&& OpEntry)
+{
+	if (GetCookCapabilities().bReadOnly)
+	{
+		return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("Read-only writer cannot publish cook artifacts"));
+	}
+	return Inner->AppendCookArtifact(MoveTemp(OpEntry));
 }
 
 void FDiffPackageWriter::CommitPackage(FCommitPackageInfo&& Info)

@@ -61,7 +61,7 @@ public:
 	 * Returns all cooked package store entries. The Reader callback is executed inside the PackageStoreWriter's lock;
 	 * it must not call any other functions on the PackageStoreWriter.
 	 */
-	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Reader) = 0;
+	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>, TArrayView<const FOplogCookInfo>)>&& Reader) override = 0;
 
 	/**
 	 * View the locally stored data for a single package that is present in the oplog. The Reader callback is executed inside

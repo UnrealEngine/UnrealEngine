@@ -19,7 +19,8 @@ class FDiffPackageWriter : public ICookedPackageWriter
 public:
 	enum class EReportingMode {
 		OutputPackageSummary,
-		NoPackageSummary
+		NoPackageSummary,
+		NoReports // No summary collection or command-line file reports.
 	};
 
 	FDiffPackageWriter(UCookOnTheFlyServer& InCOTFS, TUniquePtr<ICookedPackageWriter>&& InInner,
@@ -92,6 +93,21 @@ public:
 		Result.bReadOnly = true;
 		return Result;
 	}
+	virtual bool GetCookStoreInfo(FCookStoreInfo& OutInfo) const override
+	{
+		return Inner->GetCookStoreInfo(OutInfo);
+	}
+	virtual void GetEntries(TFunction<void(TArrayView<const FPackageStoreEntryResource>,
+		TArrayView<const UE::PackageStoreWriter::FOplogCookInfo>)>&& Reader) override
+	{
+		Inner->GetEntries(MoveTemp(Reader));
+	}
+	virtual bool SetPackageShaderMapHashes(FName PackageName, TArray<FShaderHash>&& Hashes) override
+	{
+		// Diff saves do not replace the selected output, including SaveForDiff diagnostics.
+		return false;
+	}
+	virtual TIoStatusOr<uint64> AppendCookArtifact(FCbPackage&& OpEntry) override;
 	virtual FDateTime GetPreviousCookTime() const override
 	{
 		return Inner->GetPreviousCookTime();
