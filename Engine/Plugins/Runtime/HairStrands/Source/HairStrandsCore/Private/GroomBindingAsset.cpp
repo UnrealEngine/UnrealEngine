@@ -956,6 +956,17 @@ void UGroomBindingAsset::Build(const FOnGroomBindingAssetBuildComplete& DynamicC
 
 
 #if WITH_EDITOR
+// Editor and Python edits write properties directly, bypassing the async property locks: an in-flight build would read the new values
+// against its stale build context (e.g. target min LOD INDEX_NONE from a build started without a target mesh)
+void UGroomBindingAsset::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	if (IsCompiling())
+	{
+		FGroomBindingCompilingManager::Get().FinishCompilation({ this });
+	}
+	Super::PreEditChange(PropertyAboutToChange);
+}
+
 void UGroomBindingAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);

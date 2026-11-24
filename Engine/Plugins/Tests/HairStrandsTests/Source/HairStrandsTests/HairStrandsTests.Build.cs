@@ -26,6 +26,7 @@ public class HairStrandsTests : ModuleRules
 				"SkeletalMeshDescription",
 				"StaticMeshDescription",
 				"TargetPlatform",
+				"UnrealEd",
 			});
 	}
 }

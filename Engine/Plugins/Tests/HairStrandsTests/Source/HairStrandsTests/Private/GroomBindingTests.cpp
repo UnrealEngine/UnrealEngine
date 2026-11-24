@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "CQTest.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkinnedAssetAsyncCompileUtils.h"
 #include "GeometryCache.h"
@@ -13,13 +15,16 @@
 #include "GroomResources.h"
 #include "GroomTestUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "HairStrandsInterface.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/Optional.h"
 #include "Misc/ScopedCVar.h"
+#include "ScopedTransaction.h"
 #include "Templates/Function.h"
+#include "Tests/ScopedTestTransactionBuffer.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UnrealType.h"
 
@@ -143,6 +148,99 @@ namespace UE::Groom::Test
 		{
 			ASSERT_THAT(IsTrue(BuildBinding(&Binding) == EBuildOutcome::Succeeded, Input));
 			ASSERT_THAT(IsTrue(Binding.CachedDerivedDataKey != Before, FString::Printf(TEXT("Key ignores %s"), Input)));
+		}
+
+		TOptional<FScopedCVar<int32>> AsyncBuilds;
+
+		AFTER_EACH()
+		{
+			// A failed assert can leave a build in flight: its log would land in the next test, and GC could free the binding under it
+			FGroomBindingCompilingManager::Get().FinishAllCompilation();
+			AsyncBuilds.Reset();
+		}
+
+		bool EnableAsyncBuilds()
+		{
+			AsyncBuilds.Emplace(TEXT("Editor.AsyncGroomBindingCompilation"), 1, CVarTag);
+			return Assert.IsTrue(HasCVarValue(TEXT("Editor.AsyncGroomBindingCompilation"), 1))
+				&& Assert.IsTrue(HasCVarValue(TEXT("r.HairStrands.Streaming"), 0), TEXT("Streaming forces sync binding builds"));
+		}
+
+		bool StartAsyncBuild(UGroomBindingAsset& Binding)
+		{
+			Binding.Build(FOnGroomBindingAssetBuildCompleteNative());
+			return Assert.IsTrue(Binding.IsCompiling(), TEXT("Async build in flight"));
+		}
+
+		static FProperty* FindBindingProperty(const TCHAR* Name)
+		{
+			return FindFProperty<FProperty>(UGroomBindingAsset::StaticClass(), Name);
+		}
+
+		/** PreEditChange waits for the in-flight build: a test groom builds in milliseconds, so this trips on a wait on unrelated work. A hang is left to the job timeout. */
+		static constexpr double MaxEditStallSeconds = 5.0;
+
+		/** Source set, so SourceMeshRequestedLOD reaches the key. Not transactional: Modify would serialize, and Serialize finishes the build even without PreEditChange. */
+		UGroomBindingAsset* CreateEditBinding()
+		{
+			UGroomBindingAsset* Binding = CreateBinding(Groom.Get(), Mesh.Get());
+			Binding->SetSourceSkeletalMesh(Mesh.Get());
+			return Binding;
+		}
+
+		/** False if the build is still in flight: a write would race it. Without the PreEditChange fix, this is the check that fails. */
+		bool TimedPreEditChange(UGroomBindingAsset& Binding, FProperty* Property)
+		{
+			const double StartSeconds = FPlatformTime::Seconds();
+			Binding.PreEditChange(Property);
+			const double StallSeconds = FPlatformTime::Seconds() - StartSeconds;
+			const bool bFinished = Assert.IsFalse(Binding.IsCompiling(), TEXT("PreEditChange finishes the in-flight build"));
+			return Assert.IsTrue(StallSeconds < MaxEditStallSeconds, FString::Printf(TEXT("PreEditChange stalled %.2fs"), StallSeconds)) && bFinished;
+		}
+
+		/** Direct write, as the Details panel and Python set_editor_property do. Value in text form, e.g. an object path. */
+		bool WriteProperty(UGroomBindingAsset& Binding, FProperty* Property, const FString& Value)
+		{
+			return Assert.IsNotNull(Property->ImportText_InContainer(*Value, &Binding, &Binding, PPF_None), *Value);
+		}
+
+		static void PostEditChange(UGroomBindingAsset& Binding, FProperty* Property, EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet)
+		{
+			FPropertyChangedEvent Event(Property, ChangeType);
+			Binding.PostEditChangeProperty(Event);
+		}
+
+		bool EditProperty(UGroomBindingAsset& Binding, FProperty* Property, const FString& Value, EPropertyChangeType::Type ChangeType = EPropertyChangeType::ValueSet)
+		{
+			if (!TimedPreEditChange(Binding, Property) || !WriteProperty(Binding, Property, Value))
+			{
+				return false;
+			}
+			PostEditChange(Binding, Property, ChangeType);
+			return true;
+		}
+
+		/**
+		 * Binding built from its current inputs: data matches an in-memory build, key matches a fresh binding with the same edit, if any.
+		 * The fresh binding builds last: first, its DDC entry would stand in for the binding's own build. The key only catches a missing rebuild.
+		 */
+		void CheckBuiltAs(UGroomBindingAsset& Binding, FProperty* Property = nullptr, const FString& Value = FString())
+		{
+			FGroomBindingCompilingManager::Get().FinishCompilation({ &Binding });
+			ASSERT_THAT(IsTrue(Binding.IsValid()));
+			CheckBindingAssetMatchesBuild(*TestRunner, Binding);
+			UGroomBindingAsset* Reference = CreateEditBinding();
+			ASSERT_THAT(IsTrue(!Property || WriteProperty(*Reference, Property, Value)));
+			ASSERT_THAT(IsTrue(BuildBinding(Reference) == EBuildOutcome::Succeeded));
+			ASSERT_THAT(IsTrue(Binding.CachedDerivedDataKey == Reference->CachedDerivedDataKey, TEXT("Built from the edited inputs")));
+			ASSERT_THAT(AreEqual(Binding.GetGroupInfos().Num(), Reference->GetGroupInfos().Num()));
+			for (int32 GroupIndex = 0; GroupIndex < Binding.GetGroupInfos().Num(); ++GroupIndex)
+			{
+				const FGoomBindingGroupInfo& Actual = Binding.GetGroupInfos()[GroupIndex];
+				const FGoomBindingGroupInfo& Expected = Reference->GetGroupInfos()[GroupIndex];
+				ASSERT_THAT(IsTrue(Actual.RenRootCount == Expected.RenRootCount && Actual.RenLODCount == Expected.RenLODCount
+					&& Actual.SimRootCount == Expected.SimRootCount && Actual.SimLODCount == Expected.SimLODCount, TEXT("GroupInfos rebuilt")));
+			}
 		}
 
 		TEST_METHOD(KeyCompleteness)
@@ -286,6 +384,173 @@ namespace UE::Groom::Test
 				ASSERT_THAT(AreEqual(bWasCompiling, Async == 1, TEXT("Requested compilation mode is used")));
 				CheckBindingAssetMatchesBuild(*TestRunner, *Binding);
 			}
+		}
+
+		// UE-396518: editor/Python edits write the property directly. Groom set first starts an async build without a target (min LOD INDEX_NONE);
+		// a target written while it runs was read by that build: BuildGroupPlatformData index -1.
+		TEST_METHOD(EditTargetDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			UGroomBindingAsset* Binding = CreateBinding(Groom.Get(), nullptr);
+			TestRunner->AddExpectedError(TEXT("has no valid skel./geom cache. target"), EAutomationExpectedErrorFlags::Contains, 1);
+			TestRunner->AddExpectedError(TEXT("couldn't be built"), EAutomationExpectedErrorFlags::Contains, 1);
+
+			FObjectProperty* GroomProperty = FindFProperty<FObjectProperty>(UGroomBindingAsset::StaticClass(), TEXT("Groom"));
+			FObjectProperty* TargetProperty = FindFProperty<FObjectProperty>(UGroomBindingAsset::StaticClass(), TEXT("TargetSkeletalMesh"));
+			ASSERT_THAT(IsNotNull(GroomProperty));
+			ASSERT_THAT(IsNotNull(TargetProperty));
+			FPropertyChangedEvent GroomEvent(GroomProperty);
+			Binding->PostEditChangeProperty(GroomEvent);
+			ASSERT_THAT(IsTrue(Binding->IsCompiling(), TEXT("Async build without target in flight")));
+
+			Binding->PreEditChange(TargetProperty);
+			ASSERT_THAT(IsFalse(Binding->IsCompiling(), TEXT("PreEditChange finishes the in-flight build")));
+			ASSERT_THAT(IsFalse(Binding->IsValid(), TEXT("The no-target build completed before the write")));
+			TargetProperty->SetObjectPropertyValue_InContainer(Binding, Mesh.Get());
+			FPropertyChangedEvent TargetEvent(TargetProperty);
+			Binding->PostEditChangeProperty(TargetEvent);
+			FGroomBindingCompilingManager::Get().FinishCompilation({ Binding });
+
+			ASSERT_THAT(IsTrue(Binding->IsValid()));
+			ASSERT_THAT(AreEqual(Binding->GetGroupInfos()[0].SimRootCount, GetGuideCount(*Groom)));
+		}
+
+		TEST_METHOD(EditDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			// Curve and LOD counts differ: a same-shape asset would build the same data
+			const TStrongObjectPtr<UGroomAsset> OtherGroom(CreateGroomAsset(MakeHairDescription({ 4, 4, 4 }, MakeDDCSalt())));
+			const TStrongObjectPtr<USkeletalMesh> OtherMesh(CreateSkeletalMesh(3));
+			ASSERT_THAT(IsNotNull(OtherGroom.Get()));
+			ASSERT_THAT(IsNotNull(OtherMesh.Get()));
+			const TMap<FString, FString> Edits =
+			{
+				{ TEXT("Groom"), OtherGroom->GetPathName() },
+				{ TEXT("SourceSkeletalMesh"), OtherMesh->GetPathName() },
+				{ TEXT("SourceMeshRequestedLOD"), TEXT("1") },
+				{ TEXT("TargetSkeletalMesh"), OtherMesh->GetPathName() },
+				{ TEXT("TargetMeshRequestedMinLOD"), TEXT("1") },
+				// Unknown attribute: same roots (UnknownBindingAttribute), only the key tells
+				{ TEXT("TargetBindingAttribute"), TEXT("HairStrandsTestsAttribute") },
+				// Build output the worker writes too: a write-write race; the rebuild overwrites it
+				{ TEXT("GroupInfos"), TEXT("((RenRootCount=1,RenLODCount=1,SimRootCount=1,SimLODCount=1))") },
+			};
+			// New editable UPROPERTYs must be covered here
+			for (TFieldIterator<FProperty> It(UGroomBindingAsset::StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+			{
+				const bool bEditable = It->HasAnyPropertyFlags(CPF_Edit) && !It->HasAnyPropertyFlags(CPF_EditConst);
+				ASSERT_THAT(IsTrue(!bEditable || Edits.Contains(It->GetName()), FString::Printf(TEXT("Uncovered editable UPROPERTY %s"), *It->GetName())));
+			}
+
+			for (const TPair<FString, FString>& Edit : Edits)
+			{
+				FProperty* Property = FindBindingProperty(*Edit.Key);
+				UGroomBindingAsset* Binding = CreateEditBinding();
+				ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+				ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, Edit.Value), *Edit.Key));
+				CheckBuiltAs(*Binding, Property, Edit.Value);
+			}
+		}
+
+		// Multi-select Details edit: PreEditChange on every object, then the writes, then PostEditChangeProperty on every object
+		TEST_METHOD(MultiBindingEditDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			const TStrongObjectPtr<USkeletalMesh> OtherMesh(CreateSkeletalMesh(3));
+			ASSERT_THAT(IsNotNull(OtherMesh.Get()));
+			FProperty* Property = FindBindingProperty(TEXT("TargetSkeletalMesh"));
+			const FString Value = OtherMesh->GetPathName();
+			UGroomBindingAsset* Bindings[] = { CreateEditBinding(), CreateEditBinding() };
+			for (UGroomBindingAsset* Binding : Bindings)
+			{
+				ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			}
+			for (UGroomBindingAsset* Binding : Bindings)
+			{
+				ASSERT_THAT(IsTrue(TimedPreEditChange(*Binding, Property)));
+			}
+			for (UGroomBindingAsset* Binding : Bindings)
+			{
+				ASSERT_THAT(IsTrue(WriteProperty(*Binding, Property, Value)));
+			}
+			for (UGroomBindingAsset* Binding : Bindings)
+			{
+				PostEditChange(*Binding, Property);
+			}
+			for (UGroomBindingAsset* Binding : Bindings)
+			{
+				CheckBuiltAs(*Binding, Property, Value);
+			}
+		}
+
+		// Slider drag: each value change calls PreEditChange (PropertyHandleImpl.cpp) and starts a rebuild the next change waits for
+		TEST_METHOD(InteractiveEditDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			FProperty* Property = FindBindingProperty(TEXT("TargetMeshRequestedMinLOD"));
+			UGroomBindingAsset* Binding = CreateEditBinding();
+			ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			for (const TCHAR* Value : { TEXT("1"), TEXT("0"), TEXT("1") })
+			{
+				ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, Value, EPropertyChangeType::Interactive)));
+				ASSERT_THAT(IsTrue(Binding->IsCompiling(), TEXT("Interactive change rebuilds")));
+			}
+			ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, TEXT("1"))));
+			CheckBuiltAs(*Binding, Property, TEXT("1"));
+		}
+
+		// Undo/redo while a build is in flight: PreEditUndo calls PreEditChange(nullptr). Passes without the fix too: under a transaction, Serialize finishes the build.
+		TEST_METHOD(UndoRedoDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			ASSERT_THAT(IsNotNull(GEditor));
+			const FScopedTestTransactionBuffer TransactionBuffer;
+			ASSERT_THAT(IsTrue(TransactionBuffer.IsActive()));
+			UTransactor& Trans = TransactionBuffer.GetBuffer();
+			const TStrongObjectPtr<USkeletalMesh> OtherMesh(CreateSkeletalMesh(3));
+			ASSERT_THAT(IsNotNull(OtherMesh.Get()));
+			FProperty* Property = FindBindingProperty(TEXT("TargetSkeletalMesh"));
+			const FString Value = OtherMesh->GetPathName();
+			UGroomBindingAsset* Binding = CreateEditBinding();
+			ASSERT_THAT(IsTrue(BuildBinding(Binding) == EBuildOutcome::Succeeded));
+			Binding->SetFlags(RF_Transactional);
+			const FText Title = INVTEXT("HairStrandsTests.UndoRedoDuringAsyncBuild");
+			{
+				FScopedTransaction Transaction(Title);
+				ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, Value)));
+			}
+			ASSERT_THAT(IsTrue(Trans.GetUndoContext().Title.EqualTo(Title), TEXT("Test transaction recorded")));
+			ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			// Buffer, not GEditor->UndoTransaction: that commits pending UI edits first
+			ASSERT_THAT(IsTrue(Trans.Undo()));
+			CheckBuiltAs(*Binding);
+
+			ASSERT_THAT(IsTrue(Trans.GetRedoContext().Title.EqualTo(Title)));
+			ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			ASSERT_THAT(IsTrue(Trans.Redo()));
+			CheckBuiltAs(*Binding, Property, Value);
+		}
+
+		// BeginCacheDerivedDatas returns early without a groom
+		TEST_METHOD(NullGroomDuringAsyncBuild)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			FProperty* Property = FindBindingProperty(TEXT("Groom"));
+			UGroomBindingAsset* Binding = CreateEditBinding();
+			ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, TEXT("None"))));
+			ASSERT_THAT(IsTrue(EditProperty(*Binding, Property, Groom->GetPathName())));
+			CheckBuiltAs(*Binding);
+		}
+
+		// Cancelled edit: PreEditChange without a write or PostEditChangeProperty
+		TEST_METHOD(PreEditWithoutPostEdit)
+		{
+			ASSERT_THAT(IsTrue(EnableAsyncBuilds()));
+			UGroomBindingAsset* Binding = CreateEditBinding();
+			ASSERT_THAT(IsTrue(StartAsyncBuild(*Binding)));
+			ASSERT_THAT(IsTrue(TimedPreEditChange(*Binding, FindBindingProperty(TEXT("TargetSkeletalMesh")))));
+			CheckBuiltAs(*Binding);
 		}
 
 		// Editor path: PostEditChangeProperty broadcasts, the binding rebuilds through its delegates without an explicit Build
