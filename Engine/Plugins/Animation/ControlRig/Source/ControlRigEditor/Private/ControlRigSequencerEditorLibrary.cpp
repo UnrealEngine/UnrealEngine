@@ -2883,10 +2883,14 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 	 * CreateLinkedAnimSequence's defaults. Checks that every AnimSequence the linked track plays or an auto bake link bakes into is writable,
 	 * and that the level sequence may reference the AnimSequences the linked tracks play.
 	 * Creates no AnimSequence until every binding passes, and bakes the created ones only after their references pass.
+	 * Leaves the created ones unlinked and bakes them outside any transaction: call this before opening the transaction and
+	 * LinkCreatedAnimSequences inside it, as creating an asset is not undoable and Undo of a recorded bake would revert the AnimSequence's
+	 * data model to its empty state.
+	 * Bakes with ExportOptions, which the caller passes to LinkCreatedAnimSequences too, so the links record the settings of the bake.
 	 * OutCreated gets the created AnimSequences with their binding index. Raises and returns false on failure, discarding any it created.
 	 */
 	static bool PrepareAutoBake(const TSharedPtr<ISequencer>& Sequencer, ULevelSequence* LevelSequence, TConstArrayView<FMovieSceneBindingProxy> Bindings,
-		TArray<TPair<int32, UAnimSequence*>>& OutCreated, const TCHAR* FunctionName)
+		UAnimSeqExportOption* ExportOptions, TArray<TPair<int32, UAnimSequence*>>& OutCreated, const TCHAR* FunctionName)
 	{
 		OutCreated.Reset();
 		TArray<int32> MissingLinks;
@@ -2920,6 +2924,8 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 			return false;
 		}
 
+		// A transaction the caller already has open would otherwise record the create and bake.
+		TGuardValue<ITransaction*> TransactionGuard(GUndo, nullptr);
 		TArray<const UObject*> CreatedAnimSequences;
 		for (const int32 Index : MissingLinks)
 		{
@@ -2936,15 +2942,37 @@ namespace UE::ControlRigEditor::LinkedAnimScripting
 			OutCreated.Emplace(Index, AnimSequence);
 			CreatedAnimSequences.Add(AnimSequence);
 		}
-		bool bCreatedLinked = Scripting::CheckAssetReferences(LevelSequence, CreatedAnimSequences, FunctionName);
-		for (int32 CreatedIndex = 0; bCreatedLinked && CreatedIndex < OutCreated.Num(); ++CreatedIndex)
+		bool bCreatedBaked = Scripting::CheckAssetReferences(LevelSequence, CreatedAnimSequences, FunctionName);
+		for (int32 CreatedIndex = 0; bCreatedBaked && CreatedIndex < OutCreated.Num(); ++CreatedIndex)
 		{
-			bCreatedLinked = UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(OutCreated[CreatedIndex].Value, nullptr, Bindings[OutCreated[CreatedIndex].Key], true);
+			const TPair<int32, UAnimSequence*>& Pair = OutCreated[CreatedIndex];
+			// The bake skips the link check without bCreateLink, and an AnimSequence that can't be linked must not be baked before it fails.
+			bCreatedBaked = CheckCanLinkAnimSequence(LevelSequence, Pair.Value, ExportOptions, Bindings[Pair.Key], FunctionName)
+				&& UControlRigSequencerEditorLibrary::ExportAnimSequenceFromSequencer(Pair.Value, ExportOptions, Bindings[Pair.Key], false);
 		}
-		if (!bCreatedLinked)
+		if (!bCreatedBaked)
 		{
 			DiscardCreatedAnimSequences(Bindings, OutCreated);
 			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Links the AnimSequences PrepareAutoBake created to their bindings, with the ExportOptions PrepareAutoBake baked them with.
+	 * Raises and returns false on failure, discarding them.
+	 */
+	static bool LinkCreatedAnimSequences(ULevelSequence* LevelSequence, TConstArrayView<FMovieSceneBindingProxy> Bindings,
+		const UAnimSeqExportOption* ExportOptions, TArray<TPair<int32, UAnimSequence*>>& Created, const TCHAR* FunctionName)
+	{
+		for (int32 CreatedIndex = 0; CreatedIndex < Created.Num(); ++CreatedIndex)
+		{
+			if (!USequencerToolsFunctionLibrary::LinkAnimSequence(LevelSequence, Created[CreatedIndex].Value, ExportOptions, Bindings[Created[CreatedIndex].Key]))
+			{
+				Scripting::RaiseError(FString::Printf(TEXT("%s: The animation was baked but linking it to the level sequence failed"), FunctionName));
+				DiscardCreatedAnimSequences(Bindings, Created);
+				return false;
+			}
 		}
 		return true;
 	}
@@ -3339,9 +3367,15 @@ UMovieSceneTrack* UControlRigSequencerEditorLibrary::GetOrCreateLinkedAnimTrack(
 	{
 		return nullptr;
 	}
-	FScopedTransaction Transaction(LOCTEXT("GetOrCreateLinkedAnimTrack_Transaction", "Create Linked Anim Track"), !GIsTransacting);
+	// Each fresh export options object reads the export CVars, which the class default object read only once.
+	const TStrongObjectPtr<UAnimSeqExportOption> ExportOptions(NewObject<UAnimSeqExportOption>(GetTransientPackage()));
 	TArray<TPair<int32, UAnimSequence*>> Created;
-	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, Bindings, Created, FunctionName))
+	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, Bindings, ExportOptions.Get(), Created, FunctionName))
+	{
+		return nullptr;
+	}
+	FScopedTransaction Transaction(LOCTEXT("GetOrCreateLinkedAnimTrack_Transaction", "Create Linked Anim Track"), !GIsTransacting);
+	if (!LinkedAnimScripting::LinkCreatedAnimSequences(LevelSequence, Bindings, ExportOptions.Get(), Created, FunctionName))
 	{
 		Transaction.Cancel();
 		return nullptr;
@@ -3486,9 +3520,15 @@ void UControlRigSequencerEditorLibrary::AddAutoBake(const TArray<FMovieSceneBind
 	{
 		return;
 	}
-	FScopedTransaction Transaction(LOCTEXT("AddAutoBake_Transaction", "Add Auto Bake"), !GIsTransacting);
+	// Each fresh export options object reads the export CVars, which the class default object read only once.
+	const TStrongObjectPtr<UAnimSeqExportOption> ExportOptions(NewObject<UAnimSeqExportOption>(GetTransientPackage()));
 	TArray<TPair<int32, UAnimSequence*>> Created;
-	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, InBindings, Created, FunctionName))
+	if (!LinkedAnimScripting::PrepareAutoBake(Sequencer, LevelSequence, InBindings, ExportOptions.Get(), Created, FunctionName))
+	{
+		return;
+	}
+	FScopedTransaction Transaction(LOCTEXT("AddAutoBake_Transaction", "Add Auto Bake"), !GIsTransacting);
+	if (!LinkedAnimScripting::LinkCreatedAnimSequences(LevelSequence, InBindings, ExportOptions.Get(), Created, FunctionName))
 	{
 		Transaction.Cancel();
 		return;
