@@ -98,11 +98,11 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 	{
 		Info.DomainName = TEXT("animblueprint");
 		Info.AssetClasses.Add(UAnimBlueprint::StaticClass());
-		Info.ContainerHeads = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack };
+		Info.ContainerHeads = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack, Heads::Inherits };
 		// The machine's own forms are statements the planner passes through or rebuilds as a unit.
 		Info.StatementHeads = { Heads::Entry, Heads::State, TEXT("conduit"), TEXT("alias"), Heads::Transition, TEXT("comment") };
-		Info.Vocabulary = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack, Heads::Entry, Heads::State, TEXT("conduit"), TEXT("alias"), TEXT("of"), Heads::Transition, Heads::Rule, Heads::Opaque, TEXT("comment") };
-		Info.DisplayBlockHeads = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack, Heads::State };
+		Info.Vocabulary = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack, Heads::Inherits, Heads::Override, Heads::Entry, Heads::State, TEXT("conduit"), TEXT("alias"), TEXT("of"), Heads::Transition, Heads::Rule, Heads::Opaque, TEXT("comment") };
+		Info.DisplayBlockHeads = { Heads::AnimGraph, Heads::StateMachine, Heads::BlendStack, Heads::Inherits, Heads::State };
 		Info.AcceptedCoreMetaKeywords = { TEXT("pos"), TEXT("pinned") };
 		Info.DialectDocs = UsageDocs();
 		// Nodes sit inside states and rules, deeper than the core's automatic layout reaches.
@@ -130,6 +130,11 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 
 		FDiagnostics Diagnostics;
 		OutForms.Reset();
+		FDslForm InheritsForm;
+		if (ScopedName.IsEmpty() && TryMakeInheritsForm(*Blueprint, InheritsForm))
+		{
+			OutForms.Add(MoveTemp(InheritsForm));
+		}
 		for (const FEntry& Entry : Entries)
 		{
 			if (!ScopedName.IsEmpty() && !Entry.Name.Equals(ScopedName, ESearchCase::IgnoreCase))
@@ -185,6 +190,25 @@ namespace UE::GraphDsl::AnimBlueprintDsl
 		if (!ScopedName.IsEmpty() && Forms::MatchScopedDocument(Documents, Scope, ScopedName, FString(), OutError) == nullptr)
 		{
 			return false;
+		}
+
+		// The overrides are shown for reading. A write that changes them would otherwise be dropped without a word.
+		for (const Forms::FDslDocument& Document : Documents)
+		{
+			if (Document.Head != Heads::Inherits)
+			{
+				continue;
+			}
+			FDslForm Current;
+			const bool bHasParent = TryMakeInheritsForm(*Blueprint, Current);
+			if (!bHasParent || !Current.Equals(*Document.Form))
+			{
+				const TCHAR* Message = bHasParent
+					? TEXT("The (inherits ...) form is read-only: it differs from what Read returns for this Animation Blueprint. Read it again and write the form back as it was read, or leave it out.")
+					: TEXT("This Animation Blueprint is not a child of another Animation Blueprint, so it has no (inherits ...) form. Leave the form out.");
+				OutError = FGraphDslError::Make(ErrorCodes::InheritsReadOnly, EGraphDslErrorKind::BadArgs, Message, Document.Name, Document.Form->Line);
+				return false;
+			}
 		}
 
 		Blueprint->Modify();
