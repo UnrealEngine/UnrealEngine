@@ -22,11 +22,16 @@ public:
 	// End of IDetailCustomization interface
 
 private:
-	UInterchangeUsdTranslatorSettings* CurrentOptions;
 
-	TArray<TSharedPtr<FString>> RenderContextComboBoxItems;
-
-	TArray<TSharedPtr<FString>> MaterialPurposeComboBoxItems;
+	// Structure to hold onto the different lambdas created during the customization
+	// need to use beyond the life time of the FInterchangeUsdTranslatorSettingsCustomization
+	// Otherwise, if FInterchangeUsdTranslatorSettingsCustomization is temporarily used to
+	// fill up a shared IDetailLayoutBuilder then deleted, those data become stale.
+	struct FCustomizationContext
+	{
+		TWeakObjectPtr<UInterchangeUsdTranslatorSettings> CurrentOptions;
+		TArray<TSharedPtr<FString>> MaterialPurposeComboBoxItems;
+	};
 };
 
 #endif	  // WITH_EDITOR

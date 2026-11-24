@@ -1362,8 +1362,7 @@ bool SInterchangePipelineConfigurationDialog::ValidateAllPipelineSettings(TOptio
 {
 	for (TSharedPtr<FInterchangePipelineItemType> PipelineElement : PipelineListViewItems)
 	{
-		check(PipelineElement->Pipeline);
-		if (!PipelineElement->Pipeline->IsSettingsAreValid(OutInvalidReason))
+		if (ensure(PipelineElement->Pipeline) && !PipelineElement->Pipeline->IsSettingsAreValid(OutInvalidReason))
 		{
 			return false;
 		}

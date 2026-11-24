@@ -518,7 +518,23 @@ void UInterchangeAssetImportData::ProcessDeprecatedData() const
 {
 	if (!TransientNodeContainer && NodeContainer_DEPRECATED)
 	{
-		SetNodeContainer(NodeContainer_DEPRECATED.Get());
+		//Mirror the PostLoad() safety check: do not adopt a deprecated container whose node map contains
+		//null entries (e.g. a node whose class failed to resolve on a previous load), since serializing it
+		//out as-is would crash. Leave NodeContainer_DEPRECATED in place so this is retried on a later call.
+		bool bHasNulls = false;
+		NodeContainer_DEPRECATED->IterateNodes([&bHasNulls](const FString& UID, UInterchangeBaseNode* Node)
+		{
+			bHasNulls |= !Node;
+		});
+
+		if (!bHasNulls)
+		{
+			SetNodeContainer(NodeContainer_DEPRECATED.Get());
+		}
+		else
+		{
+			UE_LOGF(LogInterchangeEngine, Display, "Missing Interchange reimport data for %ls", *this->GetOuter()->GetFullName());
+		}
 	}
 	if (TransientPipelines.Num() == 0)
 	{
