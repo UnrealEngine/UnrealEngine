@@ -251,6 +251,7 @@ void UMassEntityConfigEditorSubsystem::AddAssortedFragment(UMassEntityTraitBase*
 	{
 		return;
 	}
+	check(Trait); // GetAssortedElements only returns elements for a valid trait
 	if (!IsElementType(FragmentType, FMassFragment::StaticStruct()))
 	{
 		RaiseScriptError(FString::Printf(TEXT("AddAssortedFragment: needs a fragment struct (a child of FMassFragment); got %s"), *GetPathNameSafe(FragmentType)));
@@ -282,6 +283,7 @@ void UMassEntityConfigEditorSubsystem::AddAssortedTag(UMassEntityTraitBase* Trai
 	{
 		return;
 	}
+	check(Trait); // GetAssortedElements only returns elements for a valid trait
 	if (!IsElementType(TagType, FMassTag::StaticStruct()))
 	{
 		RaiseScriptError(FString::Printf(TEXT("AddAssortedTag: needs a tag struct (a child of FMassTag); got %s"), *GetPathNameSafe(TagType)));
