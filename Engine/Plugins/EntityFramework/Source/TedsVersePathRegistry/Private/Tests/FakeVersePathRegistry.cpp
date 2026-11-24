@@ -47,24 +47,11 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 		return Handle;
 	}
 
-	FFakeVersePathRegistry::FPathHandle FFakeVersePathRegistry::Update(const FFakeVersePathDesc& Desc)
-	{
-		FEntry& Entry = FindEntryChecked(Desc.Path);
-		const FPathHandle OldHandle = Entry.Handle;
-		const FPathHandle NewHandle = AllocateHandle();
-		Entry.Desc = Desc;
-		Entry.Handle = NewHandle;
-		HandleToPath.Remove(OldHandle);
-		HandleToPath.Add(NewHandle, Desc.Path);
-		PendingEvents.UpdatedPaths.Add(OldHandle, NewHandle);
-		return NewHandle;
-	}
-
-	void FFakeVersePathRegistry::UpdateInPlace(const FFakeVersePathDesc& Desc)
+	void FFakeVersePathRegistry::Update(const FFakeVersePathDesc& Desc)
 	{
 		FEntry& Entry = FindEntryChecked(Desc.Path);
 		Entry.Desc = Desc;
-		PendingEvents.UpdatedPaths.Add(Entry.Handle, Entry.Handle);
+		PendingEvents.UpdatedPaths.Add(Entry.Handle);
 	}
 
 	void FFakeVersePathRegistry::ChangeWithoutEvent(const FFakeVersePathDesc& Desc)

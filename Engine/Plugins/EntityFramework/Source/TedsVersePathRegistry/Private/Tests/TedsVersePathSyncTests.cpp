@@ -414,33 +414,6 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 
 		Describe("UpdatedPaths", [this]()
 		{
-			It("RefreshesAccessAndHandleInPlaceWhenTheHandleChanges", [this]()
-			{
-				const FFakeVersePathDesc Holder{.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class};
-				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
-				const FPathHandle OldHandle = Registry->Add(Holder);
-				Fire();
-				const FTedsRowHandle Row = RowAt(Holder.Path);
-
-				FFakeVersePathDesc Changed = Holder;
-				Changed.ReadAccess = EVerseAccessLevel::Internal;
-				Changed.ConstructorAccess = EVerseAccessLevel::Private;
-				const FPathHandle NewHandle = Registry->Update(Changed);
-				Fire();
-
-				TestTrue(TEXT("The fake issued a new handle"), OldHandle != NewHandle);
-				TestEqual(TEXT("The path keeps its TEDS row"), RowAt(Holder.Path), Row);
-				if (const FVersePathReadAccessColumn* ReadColumn = Storage->GetColumn<FVersePathReadAccessColumn>(Row); TestNotNull(TEXT("Read column"), ReadColumn))
-				{
-					TestAccessLevel(TEXT("Updated read access"), ReadColumn->ReadAccess, EVerseAccessLevel::Internal);
-				}
-				if (const FVersePathConstructorAccessColumn* ConstructorColumn = Storage->GetColumn<FVersePathConstructorAccessColumn>(Row); TestNotNull(TEXT("Constructor column"), ConstructorColumn))
-				{
-					TestAccessLevel(TEXT("Updated constructor access"), ConstructorColumn->ConstructorAccess, EVerseAccessLevel::Private);
-				}
-				TestHandleColumn(TEXT("The handle column follows the new handle"), Row, NewHandle);
-			});
-
 			It("RefreshesTheRowWhenTheUpdatedHandleIsStable", [this]()
 			{
 				const FFakeVersePathDesc Holder{.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class};
@@ -452,7 +425,7 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				FFakeVersePathDesc Changed = Holder;
 				Changed.ReadAccess = EVerseAccessLevel::Protected;
 				Changed.ConstructorAccess = EVerseAccessLevel::Internal;
-				Registry->UpdateInPlace(Changed);
+				Registry->Update(Changed);
 				Fire();
 
 				TestEqual(TEXT("The path keeps its TEDS row"), RowAt(Holder.Path), Row);
@@ -571,23 +544,6 @@ namespace UE::Editor::DataStorage::VersePathSync::Tests
 				TestFalse(TEXT("The removed path's row is gone"), Storage->IsRowAvailable(Row));
 				TestEqual(TEXT("The removed path no longer maps to a row"), RowAt(Path(TEXT("/Mod/Holder"))), FTedsRowHandle{});
 				TestTrue(TEXT("The module row is untouched"), Storage->IsRowAvailable(RowAt(Path(TEXT("/Mod")))));
-			});
-
-			It("KeepsTheRowWhenThePathIsRemovedAndAddedInOneBatch", [this]()
-			{
-				const FFakeVersePathDesc Holder{.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class};
-				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
-				Registry->Add(Holder);
-				Fire();
-				const FTedsRowHandle Row = RowAt(Holder.Path);
-
-				Registry->Remove(Holder.Path);
-				const FPathHandle NewHandle = Registry->Add(Holder);
-				Fire();
-
-				TestTrue(TEXT("The row survives"), Storage->IsRowAvailable(Row));
-				TestEqual(TEXT("The path keeps its TEDS row"), RowAt(Holder.Path), Row);
-				TestHandleColumn(TEXT("The handle column follows the re-added handle"), Row, NewHandle);
 			});
 		});
 

@@ -104,6 +104,53 @@ namespace
 		}
 		return Current;
 	}
+
+	// Shape constants for PopulatePackageTree, chosen for ~500 paths with real depth.
+	//   root(/pkg) -> branch module -> NestedDepth module chain -> class -> member  (deepest member is 6 levels down).
+	// Path count = 1 (root) + NumBranches * (1 branch + NestedDepth + ClassesPerBranch * (1 + DataPerClass + FuncsPerClass)).
+	//            = 1 + 6 * (1 + 3 + 8 * (1 + 6 + 3)) = 1 + 6 * 84 = 505 paths.
+	constexpr int32 TreeNumBranches     = 6;
+	constexpr int32 TreeNestedDepth     = 3; // adds module-walk depth below each branch
+	constexpr int32 TreeClassesPerBranch = 8;
+	constexpr int32 TreeDataPerClass    = 6;
+	constexpr int32 TreeFuncsPerClass   = 3;
+	constexpr int32 TreeExpectedPaths   = 1 + TreeNumBranches * (1 + TreeNestedDepth
+		+ TreeClassesPerBranch * (1 + TreeDataPerClass + TreeFuncsPerClass)); // == 505
+
+	// Must stay deterministic, because re-registering a builder with an identical descriptor set is the no-op reconcile
+	// that RunRegisterReRegisterUnchanged measures.
+	void PopulatePackageTree(FRegistryBuilder& Builder)
+	{
+		AddPath(Builder, TEXT("/pkg"), FString(), EPathKind::Module, EAccess::Public);
+
+		for (int32 BranchIndex = 0; BranchIndex < TreeNumBranches; ++BranchIndex)
+		{
+			const FString Branch = FString::Printf(TEXT("/pkg/B%d"), BranchIndex);
+			AddPath(Builder, Branch, TEXT("/pkg"), EPathKind::Module, EAccess::Public);
+
+			const FString DeepModule = BuildModuleChain(Builder, Branch, TEXT("m"), TreeNestedDepth);
+
+			for (int32 ClassIndex = 0; ClassIndex < TreeClassesPerBranch; ++ClassIndex)
+			{
+				const FString Class = FString::Printf(TEXT("%s/C%d"), *DeepModule, ClassIndex);
+				AddPath(Builder, Class, DeepModule, EPathKind::Class, EAccess::Public);
+
+				for (int32 DataIndex = 0; DataIndex < TreeDataPerClass; ++DataIndex)
+				{
+					const FString Field = FString::Printf(TEXT("%s/d%d"), *Class, DataIndex);
+					// Alternate Public/Internal so the bake/fixup sees a mix of access levels.
+					const EAccess ReadAccess = (DataIndex % 2 == 0) ? EAccess::Internal : EAccess::Public;
+					AddPath(Builder, Field, Class, EPathKind::Data, ReadAccess, EAccess::Public, EAccess::Private, EFlags::Var);
+				}
+
+				for (int32 FuncIndex = 0; FuncIndex < TreeFuncsPerClass; ++FuncIndex)
+				{
+					const FString Func = FString::Printf(TEXT("%s/f%d"), *Class, FuncIndex);
+					AddPath(Builder, Func, Class, EPathKind::Function, EAccess::Internal);
+				}
+			}
+		}
+	}
 } // namespace
 
 // Friended by FVersePathRegistry so the benchmarks can default-construct a registry and populate it via
@@ -118,6 +165,10 @@ public:
 	void RunProtectedInheritanceDepth(int32 ChainLength);
 	void RunScopeListSize(int32 ScopeCount);
 	void RunHandleVsPath();
+	void RunRegisterReRegisterUnchanged();
+	void RunRegisterInitial();
+	void RunRegisterPlusOneLeaf();
+	void RunRegisterSmallIntoLarge();
 
 private:
 	void Commit(UE::VersePathRegistry::FRegistryBuilder& Builder)
@@ -541,4 +592,167 @@ TEST_CASE("VersePathRegistry::Perf::HandleVsPath", "[VersePathRegistry][Perf]")
 {
 	FVersePathRegistryBenchmarksBase Bench;
 	Bench.RunHandleVsPath();
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Registration cost of (re)registering a ~500-path package.
+//
+// These measure RegisterPackagePaths itself rather than the per-call access checks above. Registration reconciles
+// in place, so the hot boot path is re-registering a package whose paths are already present and unchanged. Nothing
+// is culled and nothing is reported, but the reconcile still walks every builder path (PathDataMatchesDescNoLock).
+// The tree is the shape built by PopulatePackageTree.
+//
+// Each benchmark returns a count so the optimizer can't elide the RegisterPackagePaths call.
+//////////////////////////////////////////////////////////////////////////
+
+// (1) The key metric, re-registering an identical builder into an already-populated registry.
+void FVersePathRegistryBenchmarksBase::RunRegisterReRegisterUnchanged()
+{
+	using namespace UE::VersePathRegistry;
+
+	FRegistryBuilder Builder(TEXT("BenchRegister"));
+	PopulatePackageTree(Builder);
+	REQUIRE(Builder.Num() == TreeExpectedPaths);
+
+	// Re-committing the same builder is valid because RegisterPackagePaths only rebuilds the builder's hierarchy cache and
+	// never mutates its descriptors, so every iteration runs the same no-change reconcile.
+	Commit(Builder);
+	REQUIRE(Registry.Num() == TreeExpectedPaths);
+
+	BENCHMARK("RegisterPackagePaths re-register unchanged (N=505)")
+	{
+		Commit(Builder);
+		return Registry.Num();
+	};
+}
+
+TEST_CASE("VersePathRegistry::Perf::Register::ReRegisterUnchanged", "[VersePathRegistry][Perf]")
+{
+	FVersePathRegistryBenchmarksBase Bench;
+	Bench.RunRegisterReRegisterUnchanged();
+}
+
+// (2) Initial register into a fresh registry. Includes the FVersePathRegistry construction cost in each iteration
+// (a local registry is constructible here only because this class is a registry friend).
+void FVersePathRegistryBenchmarksBase::RunRegisterInitial()
+{
+	using namespace UE::VersePathRegistry;
+
+	FRegistryBuilder Builder(TEXT("BenchRegister"));
+	PopulatePackageTree(Builder);
+	REQUIRE(Builder.Num() == TreeExpectedPaths);
+
+	BENCHMARK("RegisterPackagePaths initial (N=505)")
+	{
+		FVersePathRegistry Local;
+		Local.RegisterPackagePaths(Builder);
+		return Local.Num();
+	};
+}
+
+TEST_CASE("VersePathRegistry::Perf::Register::Initial", "[VersePathRegistry][Perf]")
+{
+	FVersePathRegistryBenchmarksBase Bench;
+	Bench.RunRegisterInitial();
+}
+
+// (3) Re-register the package with one extra data leaf. The leaf is added once before measuring, so iterations measure
+// steady-state re-registration of the 506-path tree, not the cost of one insert.
+void FVersePathRegistryBenchmarksBase::RunRegisterPlusOneLeaf()
+{
+	using namespace UE::VersePathRegistry;
+
+	FRegistryBuilder BaseBuilder(TEXT("BenchRegister"));
+	PopulatePackageTree(BaseBuilder);
+	Commit(BaseBuilder);
+	REQUIRE(Registry.Num() == TreeExpectedPaths);
+
+	FRegistryBuilder BuilderPlusOne(TEXT("BenchRegister"));
+	PopulatePackageTree(BuilderPlusOne);
+	const FString ExtraClass = FString::Printf(TEXT("/pkg/B0/m0/m1/m2/C0")); // a class that PopulatePackageTree created
+	const FString ExtraLeaf = ExtraClass + TEXT("/dExtra");
+	AddPath(BuilderPlusOne, ExtraLeaf, ExtraClass, EPathKind::Data, EAccess::Internal, EAccess::Public, EAccess::Private, EFlags::Var);
+	REQUIRE(BuilderPlusOne.Num() == TreeExpectedPaths + 1);
+
+	// Committed outside BENCHMARK because --skip-benchmarks does not run the BENCHMARK body, and the final REQUIRE
+	// must still hold.
+	Commit(BuilderPlusOne);
+	REQUIRE(Registry.Num() == TreeExpectedPaths + 1);
+
+	BENCHMARK("RegisterPackagePaths re-register steady-state (N=506)")
+	{
+		Commit(BuilderPlusOne);
+		return Registry.Num();
+	};
+
+	REQUIRE(Registry.Num() == TreeExpectedPaths + 1);
+}
+
+TEST_CASE("VersePathRegistry::Perf::Register::ReRegisterPlusOneLeaf", "[VersePathRegistry][Perf]")
+{
+	FVersePathRegistryBenchmarksBase Bench;
+	Bench.RunRegisterPlusOneLeaf();
+}
+
+// (4) The realistic boot case, which re-registers a small package into a large registry (~5000 paths over many packages).
+// The builder is tiny relative to the registry, so any per-registration cost that scales with registry size rather than
+// with the delta dominates here.
+void FVersePathRegistryBenchmarksBase::RunRegisterSmallIntoLarge()
+{
+	using namespace UE::VersePathRegistry;
+
+	// 50 packages x 101 paths (root + 10 x (module + class + 6 data + 2 functions)) = 5050 paths.
+	constexpr int32 NumBigPackages = 50;
+	for (int32 PackageIndex = 0; PackageIndex < NumBigPackages; ++PackageIndex)
+	{
+		FRegistryBuilder Big(*FString::Printf(TEXT("BigPkg%d"), PackageIndex));
+		const FString Root = FString::Printf(TEXT("/big%d"), PackageIndex);
+		AddPath(Big, Root, FString(), EPathKind::Module, EAccess::Public);
+		for (int32 ModuleIndex = 0; ModuleIndex < 10; ++ModuleIndex)
+		{
+			const FString Module = FString::Printf(TEXT("%s/m%d"), *Root, ModuleIndex);
+			AddPath(Big, Module, Root, EPathKind::Module, EAccess::Public);
+			const FString Class = Module + TEXT("/C");
+			AddPath(Big, Class, Module, EPathKind::Class, EAccess::Public);
+			for (int32 DataIndex = 0; DataIndex < 6; ++DataIndex)
+			{
+				AddPath(Big, FString::Printf(TEXT("%s/d%d"), *Class, DataIndex), Class, EPathKind::Data,
+					EAccess::Internal, EAccess::Public, EAccess::Private, EFlags::Var);
+			}
+			for (int32 FuncIndex = 0; FuncIndex < 2; ++FuncIndex)
+			{
+				AddPath(Big, FString::Printf(TEXT("%s/f%d"), *Class, FuncIndex), Class, EPathKind::Function, EAccess::Internal);
+			}
+		}
+		Commit(Big);
+	}
+	const int32 BigTotal = Registry.Num();
+	REQUIRE(BigTotal > 4000);
+
+	FRegistryBuilder Small(TEXT("SmallPkg"));
+	AddPath(Small, TEXT("/small"), FString(), EPathKind::Module, EAccess::Public);
+	AddPath(Small, TEXT("/small/m"), TEXT("/small"), EPathKind::Module, EAccess::Public);
+	AddPath(Small, TEXT("/small/m/C"), TEXT("/small/m"), EPathKind::Class, EAccess::Public);
+	for (int32 DataIndex = 0; DataIndex < 5; ++DataIndex)
+	{
+		AddPath(Small, FString::Printf(TEXT("/small/m/C/d%d"), DataIndex), TEXT("/small/m/C"), EPathKind::Data,
+			EAccess::Internal, EAccess::Public, EAccess::Private, EFlags::Var);
+	}
+	AddPath(Small, TEXT("/small/m/C/f"), TEXT("/small/m/C"), EPathKind::Function, EAccess::Internal);
+
+	// Seed once so the measured iterations are no-change re-registers.
+	Commit(Small);
+	REQUIRE(Registry.Num() == BigTotal + Small.Num());
+
+	BENCHMARK("RegisterPackagePaths small package re-register into large registry (small=9, registry~5050)")
+	{
+		Commit(Small);
+		return Registry.Num();
+	};
+}
+
+TEST_CASE("VersePathRegistry::Perf::Register::ReRegisterSmallIntoLarge", "[VersePathRegistry][Perf]")
+{
+	FVersePathRegistryBenchmarksBase Bench;
+	Bench.RunRegisterSmallIntoLarge();
 }
