@@ -30,6 +30,8 @@ function liveStatus(): any {
 			'DEV-A': {
 				name: 'Main->Dev-A', target: 'Dev-A', rootPath: '//Proj/Dev-A', serverID: 'srv', is_blocked: true,
 				incognitoMode: true, excludeAuthors: ['x'], excludeDescriptions: ['y'], disallowSkip: false,
+				scheduledShelves: [{cl: 12, shelfCl: 72, resolvedBy: 'ART', requestedBy: 'ai-art', state: 'refused', reason: 'trigger said no',
+					descriptionLines: ['#okforgithub sony']}],
 				blockage: {
 					type: 'branch-stop', change: 10, owner: 'o', startedAt: new Date(0), source: 'source text',
 					message: `Merge conflict:\n//Proj/Dev-A/Secret/a.cpp - merging`,
@@ -85,7 +87,8 @@ export async function runTests(parentLogger: ContextualLogger) {
 	const uxText = JSON.stringify(ux)
 	assert(JSON.stringify(src) === before, 'the live status is left as it was')
 	assert(asked.length === 0, 'no Perforce check for the default view')
-	for (const hidden of [DESCRIPTION, CONFLICTS_TEXT, 'robomerge_ws', 'art_ws', 'someone_ws', 'Secret', 'C123', 'branchspec', 'approval', 'source text']) {
+	for (const hidden of [DESCRIPTION, CONFLICTS_TEXT, 'robomerge_ws', 'art_ws', 'someone_ws', 'Secret', 'C123', 'branchspec', 'approval', 'source text',
+		'trigger said no', 'okforgithub']) {
 		assert(!uxText.includes(hidden), `the default view does not carry '${hidden}'`)
 	}
 	assert(!('branch_spec_cl' in ux) && !('available' in ux), 'node internals are left out')
@@ -104,10 +107,15 @@ export async function runTests(parentLogger: ContextualLogger) {
 		`locked files are counted, with who holds them (got ${JSON.stringify(ux.edges['DEV-B'].blockage.additionalInfo)})`)
 	assert(ux.conflicts[0].shelfSubmit.state === 'refused' && !('message' in ux.conflicts[0].shelfSubmit), 'a refusal reason is not shown to others')
 	assert(ux.queue[0].cl === 5, 'the queue stays')
+	assert(JSON.stringify(edgeA.scheduledShelves) === JSON.stringify([{cl: 12, shelfCl: 72, resolvedBy: 'ART', requestedBy: 'ai-art', state: 'refused'}]),
+		`a scheduled shelf is shown without its reason or the lines it adds (got ${JSON.stringify(edgeA.scheduledShelves)})`)
 
 	testName = 'the default view for the one who asked for a shelf'
 	const art: any = await projectBranchStatus(liveStatus(), 'ux', viewer('AI-ART', false))
 	assert(art.conflicts[0].shelfSubmit.message.startsWith('stale'), 'the one who asked sees why the shelf was refused')
+	const artScheduled = art.edges['DEV-A'].scheduledShelves[0]
+	assert(artScheduled.reason === 'trigger said no' && JSON.stringify(artScheduled.descriptionLines) === '["#okforgithub sony"]',
+		'the one who scheduled a shelf sees why it was refused and the lines it adds')
 
 	testName = 'detail for a viewer who cannot read the change'
 	asked.length = 0
@@ -140,6 +148,7 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(adminInfo.client === 'robomerge_ws' && adminInfo.resolveResult.conflictsText.length === 10000 && adminInfo.resolveResult.conflictsTextTruncated === true,
 		'everything, with the lists and text capped')
 	assert(admin.conflicts[0].shelfSubmit.message.startsWith('stale'), 'every refusal reason')
+	assert(JSON.stringify(admin.edges['DEV-A'].scheduledShelves[0].descriptionLines) === '["#okforgithub sony"]', 'and the lines a scheduled shelf adds')
 	assert(admin.edges['DEV-A'].blockage.message.includes('a.cpp - merging'), 'the whole message')
 	const adminUx: any = await projectBranchStatus(liveStatus(), 'ux', viewer('admin.user', false, true))
 	assert(adminUx.edges['DEV-A'].blockage.message === 'Merge conflict' && !('describeResult' in adminUx.edges['DEV-A'].blockage.additionalInfo),

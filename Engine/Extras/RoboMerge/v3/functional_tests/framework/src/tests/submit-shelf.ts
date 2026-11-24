@@ -558,7 +558,7 @@ export class SubmitShelfResolvedByChecksAuthor extends SubmitShelfTestBase {
 // A file of seven numbered lines, with some of them replaced
 const lines = (edits: {[line: number]: string} = {}) => [1, 2, 3, 4, 5, 6, 7].map(n => edits[n] || String(n)).join('\n') + '\n'
 
-type ScheduleEntry = {cl: number, shelfCl: number, conflict?: boolean, fixed?: boolean, acceptPartial?: boolean}
+type ScheduleEntry = {cl: number, shelfCl: number, conflict?: boolean, fixed?: boolean, acceptPartial?: boolean, descriptionLines?: string[]}
 
 // schedule_shelves: ART (testuser2's Main workspace) prepares the merges of a batch of Release changes while
 // the Release -> Main edge is paused and schedules them; once unpaused the edge takes each as its merge.
@@ -678,7 +678,7 @@ export class ScheduledShelves extends ScheduledShelvesTestBase {
 			await this.prepareShelf(this.cls[0], 'a.txt'),
 			await this.prepareShelf(this.cls[3], 'a.txt', lines({1: '1A', 5: '5B'}))
 		]
-		await this.expectScheduled([{cl: this.cls[0], shelfCl: this.shelves[0], conflict: true}])
+		await this.expectScheduled([{cl: this.cls[0], shelfCl: this.shelves[0], conflict: true, descriptionLines: ['#okforgithub sony', 'Approved by testuser2']}])
 		await this.expectScheduled([{cl: this.cls[3], shelfCl: this.shelves[1], fixed: true}], null)
 		await this.checkScheduled(`${this.cls[0]}:scheduled,${this.cls[3]}:scheduled`)
 		await P4Util.editFileAndSubmit(this.getClient('Main'), 'a.txt', lines({3: '3M'}), undefined, 'Main edits a.txt too')
@@ -712,12 +712,17 @@ export class ScheduledShelves extends ScheduledShelvesTestBase {
 		}
 		const usual = ['#ROBOMERGE-AUTHOR: testuser1', '#ROBOMERGE-BOT:']
 		const neverOnAMerge = ['#ROBOMERGE-SUBMITTED-BY', '#ROBOMERGE-OWNER']
-		check(descriptions[0], ['Change A', '#ROBOMERGE-CONFLICT resolved by ART', ...usual], ['#ROBOMERGE-FIXED', ...neverOnAMerge])
-		check(descriptions[1], ['Change U', ...usual], ['#ROBOMERGE-CONFLICT', '#ROBOMERGE-FIXED', ...neverOnAMerge])
+		// A's added lines follow its own text, ahead of RoboMerge's tags
+		check(descriptions[0], ['Change A\n#okforgithub sony\nApproved by testuser2\n', '#ROBOMERGE-CONFLICT resolved by ART', ...usual],
+			['#ROBOMERGE-FIXED', ...neverOnAMerge])
+		if (descriptions[0].indexOf('Approved by testuser2') > descriptions[0].indexOf('#ROBOMERGE-SOURCE')) {
+			throw new Error(`The added lines should come before RoboMerge's tags:\n${descriptions[0]}`)
+		}
+		check(descriptions[1], ['Change U', ...usual], ['#ROBOMERGE-CONFLICT', '#ROBOMERGE-FIXED', '#okforgithub', ...neverOnAMerge])
 		check(descriptions[2], ['Change X', ...usual], ['#ROBOMERGE-CONFLICT', '#ROBOMERGE-FIXED', ...neverOnAMerge])
 		// a caller who names no resolvedBy is credited and owns the merge, as with submit_shelf
 		check(descriptions[3], ['Change B', '#ROBOMERGE-FIXED by testuser1', '#ROBOMERGE-OWNER: testuser1', ...usual],
-			['#ROBOMERGE-CONFLICT', '#ROBOMERGE-SUBMITTED-BY'])
+			['#ROBOMERGE-CONFLICT', '#ROBOMERGE-SUBMITTED-BY', '#okforgithub'])
 
 		const edge = await this.getEdgeState('Release', 'Main')
 		if (edge.getLastCL() !== this.cls[3]) {

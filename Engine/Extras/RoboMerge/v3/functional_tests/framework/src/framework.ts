@@ -862,7 +862,8 @@ export abstract class FunctionalTest {
 		return { statusCode, message: typeof body === 'string' ? body : body.message as string, entries, cls }
 	}
 
-	performScheduleShelvesRequest(source: string, target: string, shelves: {cl: number, shelfCl: number, conflict?: boolean, fixed?: boolean, acceptPartial?: boolean}[],
+	performScheduleShelvesRequest(source: string, target: string,
+		shelves: {cl: number, shelfCl: number, conflict?: boolean, fixed?: boolean, acceptPartial?: boolean, descriptionLines?: string[]}[],
 		resolvedBy?: string) {
 		return this.performScheduleShelvesOp(source, target, 'schedule_shelves', `?shelves=${encodeURIComponent(JSON.stringify(shelves))}` +
 			(resolvedBy ? `&resolvedBy=${encodeURIComponent(resolvedBy)}` : ''))

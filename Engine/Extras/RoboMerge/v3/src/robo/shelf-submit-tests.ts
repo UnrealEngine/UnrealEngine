@@ -300,9 +300,26 @@ export async function runTests(parentLogger: ContextualLogger) {
 		['[{"cl":10}]', 'no shelfCl'], ['[{"cl":"10","shelfCl":20}]', 'a CL as a string'], ['[{"cl":0,"shelfCl":20}]', 'CL 0'],
 		['[{"cl":10.5,"shelfCl":20}]', 'a fractional CL'], ['[{"cl":10,"shelfCl":20,"conflict":"yes"}]', 'a flag that isn\'t a boolean'],
 		['[{"cl":10,"shelfCl":20,"owner":"x"}]', 'an unknown field'], ['[{"cl":10,"shelfCl":20},{"cl":10,"shelfCl":21}]', 'a CL twice'],
-		['[{"cl":10,"shelfCl":20},{"cl":11,"shelfCl":20}]', 'a shelf twice'], ['[7]', 'an entry that isn\'t an object']]) {
+		['[{"cl":10,"shelfCl":20},{"cl":11,"shelfCl":20}]', 'a shelf twice'], ['[7]', 'an entry that isn\'t an object'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":"#okforgithub sony"}]', 'lines that aren\'t a list'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":[3]}]', 'a line that isn\'t a string'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":[" "]}]', 'a blank line'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#okforgithub sony\\nmore"]}]', 'a line holding a newline'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":[" #robomerge[BOT] Main"]}]', 'a #ROBOMERGE line'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#ROBOMERGE-OWNER: someone"]}]', 'a #ROBOMERGE tag'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#ROBMERGE-NOTE x"]}]', 'a near miss of #ROBOMERGE'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#codereview someone"]}]', 'a review tag'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#fyi someone"]}]', 'another tag RoboMerge rewrites'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["#rn"]}]', 'and another'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["was a [NULL MERGE] once"]}]', 'a null merge marker'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["[Backout] of CL 123456"]}]', 'a backout marker'],
+		['[{"cl":10,"shelfCl":20,"descriptionLines":["Merge-CL: 999999"]}]', 'another tool\'s source tag']]) {
 		assert(typeof parseScheduledShelves(bad) === 'string', `${why} is refused`)
 	}
+	const accepted = ['#okforgithub fortnite, ps4', '  #okforgithub sony', '#jira UE-123', '#rb someone', 'Approved by @someone in Slack']
+	const withLines = parseScheduledShelves(JSON.stringify([{ cl: 10, shelfCl: 20, descriptionLines: accepted }, { cl: 11, shelfCl: 21, descriptionLines: [] }]))
+	assert(JSON.stringify(withLines) === JSON.stringify([{ cl: 10, shelfCl: 20, descriptionLines: accepted }, { cl: 11, shelfCl: 21 }]),
+		`plain description lines are kept as given, and an empty list is dropped: ${JSON.stringify(withLines)}`)
 	assert(JSON.stringify(parseClList('10, 11')) === '[10,11]', 'cls is a comma-separated list')
 	for (const bad of ['', '10,', 'x', '10 11', '0']) {
 		assert(typeof parseClList(bad) === 'string', `cls "${bad}" is refused`)
@@ -339,8 +356,9 @@ export async function runTests(parentLogger: ContextualLogger) {
 	assert(JSON.stringify(refusedStatus[0]) === JSON.stringify({ cl: 101, shelfCl: 201, resolvedBy: 'ART', requestedBy: 'art.agent', conflict: true,
 		state: 'refused', reason: 'Still conflicts' }), `a refused entry says why: ${JSON.stringify(refusedStatus[0])}`)
 	assert(refusedStatus.map(s => `${s.cl}:${s.state}`).join(',') === '101:refused,102:scheduled,103:scheduled', 'status is in CL order')
-	scheduledShelves.schedule([entry(101, 211)], 100)
+	scheduledShelves.schedule([entry(101, 211, { descriptionLines: ['#okforgithub sony'] })], 100)
 	assert(scheduledShelves.status()[0].state === 'scheduled', 'a new shelf for a refused change is scheduled again')
+	assert(JSON.stringify(scheduledShelves.status()[0].descriptionLines) === '["#okforgithub sony"]', 'status shows the lines an entry adds')
 
 	const restarted = new ScheduledShelves(persistence, 101, logger)
 	assert(restarted.status().map(s => `${s.cl}:${s.shelfCl}`).join(',') === '102:212,103:203',

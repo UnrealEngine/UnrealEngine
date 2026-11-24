@@ -452,7 +452,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// in the change may have picked an edge server to host its shelf)
 			info.edgeServerToHostShelf = undefined
 			info.resolverShelf = { cl: scheduled.shelfCl, resolvedBy: scheduled.resolvedBy,
-				...(scheduled.acceptPartial ? { acceptPartial: true } : {}), scheduled: { conflict: scheduled.conflict, fixed: scheduled.fixed } }
+				...(scheduled.acceptPartial ? { acceptPartial: true } : {}),
+				scheduled: { conflict: scheduled.conflict, fixed: scheduled.fixed, descriptionLines: scheduled.descriptionLines } }
 			if (scheduled.owner) {
 				info.owner = scheduled.owner
 			}
@@ -465,7 +466,15 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// a resolver's shelf brings its own text for the merge (its description), in place of the source change's
-		const sourceDescription = info.resolverShelf && info.resolverShelf.description || info.description
+		let sourceDescription = info.resolverShelf && info.resolverShelf.description || info.description
+
+		// lines a scheduled shelf's caller adds, such as a second #okforgithub for the files its fix adds,
+		// with @ made [at] as in the change's own text
+		const addedLines = info.resolverShelf && info.resolverShelf.scheduled && info.resolverShelf.scheduled.descriptionLines
+		if (addedLines) {
+			const added = addedLines.join('\n').replace(/@/g, '[at]')
+			sourceDescription = sourceDescription ? `${sourceDescription.replace(/\n*$/, '')}\n${added}` : added
+		}
 
 		// sanitise description for incognito mode
 		if (this.incognitoMode) {

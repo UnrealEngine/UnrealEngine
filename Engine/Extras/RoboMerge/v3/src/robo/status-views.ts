@@ -266,9 +266,14 @@ function makeConflict(conflict: any, viewer: StatusViewer) {
 
 function makeScheduledShelf(entry: any, viewer: StatusViewer) {
 	const out = pick(entry, SCHEDULED_SHELF_KEYS)
-	// as for a refused shelfSubmit: the reason can name files
-	if (entry.reason && (viewer.isAdmin || sameUser(entry.requestedBy, viewer.who))) {
-		out.reason = entry.reason
+	// as for a refused shelfSubmit: the reason can name files, and the lines a merge adds are its description's
+	if (viewer.isAdmin || sameUser(entry.requestedBy, viewer.who)) {
+		if (entry.reason) {
+			out.reason = entry.reason
+		}
+		if (entry.descriptionLines) {
+			out.descriptionLines = entry.descriptionLines
+		}
 	}
 	return out
 }

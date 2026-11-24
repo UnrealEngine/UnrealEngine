@@ -238,6 +238,7 @@ export type ScheduledShelfStatus = {
 	conflict?: boolean
 	fixed?: boolean
 	acceptPartial?: boolean
+	descriptionLines?: string[]
 	state: 'scheduled' | 'refused'
 	reason?: string
 }
