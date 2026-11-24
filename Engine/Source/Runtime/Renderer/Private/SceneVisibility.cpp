@@ -5502,6 +5502,8 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 			Scene->GetExtension<FComputeTaskSceneExtension>().SubmitComputeWork(GraphBuilder, ComputeTaskExecutionGroup::BeginInitViews);
 		}
 
+		GetSceneExtensionsRenderers().PreComputeViewVisibility(GraphBuilder);
+
 		// Notify the FX system that the scene is about to perform visibility checks.
 
 		if (FXSystem && Views.IsValidIndex(0))
@@ -6464,7 +6466,9 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 		// This is to init the ViewUniformBuffer before rendering for the Niagara compute shader.
 		// This needs to run before ComputeViewVisibility() is called, but the views normally initialize the ViewUniformBuffer after that (at the end of this method).
 		// Note: This MUST happen before we start to execute GDME tasks of any kind otherwise we will race with PostInitViews renderers!
-		if (FXSystem && FXSystem->RequiresEarlyViewUniformBuffer() && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
+		const bool bFXRequiresEarlyViewUniformBuffer = FXSystem && FXSystem->RequiresEarlyViewUniformBuffer();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if ((bFXRequiresEarlyViewUniformBuffer || OnEarlyViewUniformBufferCreated.IsBound()) && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
 		{
 			// during ISR, instanced view RHI resources need to be initialized first.
 			if (FViewInfo* InstancedView = const_cast<FViewInfo*>(Views[0].GetInstancedView()))
@@ -6472,8 +6476,13 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 				InstancedView->InitRHIResources();
 			}
 			Views[0].InitRHIResources();
-			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+			if (bFXRequiresEarlyViewUniformBuffer)
+			{
+				FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+			}
+			OnEarlyViewUniformBufferCreated.Broadcast(GraphBuilder);
 		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Start processing dynamic mesh elements tasks early enough to overlap with shadows and GPU scene update.

@@ -776,11 +776,13 @@ bool ShouldPrepareGlobalDistanceField(const FSceneRenderer* Renderer)
 	const FFXSystemInterface* FXSystem = Scene->FXSystem;
 	const FViewInfo& View = Renderer->Views[0];
 	const FSceneViewFamily& ViewFamily = Renderer->ViewFamily;
+	const FDistanceFieldSceneRenderer* DistanceFieldRenderer = Renderer->GetSceneExtensionsRenderers().GetRendererPtr<FDistanceFieldSceneRenderer>();
 
 	const bool bShouldPrepareForMaterialsOrNiagara = GAOGlobalDistanceFieldNecessityCheck &&
 		(GAOGlobalDistanceFieldNecessityCheck == 2
 		|| (View.ViewState && View.ViewState->bUsedGlobalDistanceFieldLastFrame)	// use previous frame relevance because this frame relevance flags haven't been calculated yet
-		|| ((FXSystem != nullptr) && FXSystem->UsesGlobalDistanceField()));
+		|| ((FXSystem != nullptr) && FXSystem->UsesGlobalDistanceField())
+		|| (DistanceFieldRenderer && DistanceFieldRenderer->IsGlobalDistanceFieldRequested()));
 
 	if (ViewFamily.EngineShowFlags.PathTracing)
 	{

@@ -2168,6 +2168,11 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FSceneOnScreenMessagesDelegate, FScreenMessageWriter&);
 	FSceneOnScreenMessagesDelegate OnGetOnScreenMessages;
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEarlyViewUniformBufferCreated, FRDGBuilder&);
+	/** Binding it creates the first view's (and its instanced view's) uniform buffer before visibility; broadcast once created. */
+	UE_DEPRECATED(6.0, "Niagara and Cascade only, until they no longer need the view uniform buffer before visibility.")
+	FOnEarlyViewUniformBufferCreated OnEarlyViewUniformBufferCreated;
+
 	FSceneRendererBase() {}
 	FSceneRendererBase(FScene& InScene) : Scene(&InScene) {}
 

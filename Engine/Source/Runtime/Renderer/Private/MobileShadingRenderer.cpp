@@ -261,23 +261,24 @@ static FMobileCustomDepthStencilUsage GetCustomDepthStencilUsage(const FViewInfo
 
 static void RenderOpaqueFX(
 	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
 	TConstStridedView<FSceneView> Views,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	FFXSystemInterface* FXSystem,
 	TRDGUniformBufferRef<FSceneTextureUniformParameters> SceneTexturesUniformBuffer)
 {
 	// Notify the FX system that opaque primitives have been rendered and we now have a valid depth buffer.
-	if (FXSystem)
+	if (FXSystem && Views.Num() > 0)
 	{
-		if (Views.Num() > 0)
-		{
-			FXSystem->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, true /*bAllowGPUParticleUpdate*/);
-		}
+		FXSystem->PostRenderOpaque(GraphBuilder, Views, SceneUniformBuffer, true /*bAllowGPUParticleUpdate*/);
+	}
 
-		if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
-		{
-			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
-		}
+	// Before the sort manager so sorts requested by extensions this frame are processed.
+	SceneRenderer.GetSceneExtensionsRenderers().PostRenderOpaque(GraphBuilder);
+
+	if (FGPUSortManager* GPUSortManager = FXSystem ? FXSystem->GetGPUSortManager() : nullptr)
+	{
+		GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 	}
 }
 
@@ -699,7 +700,9 @@ void FMobileSceneRenderer::InitViews(
 
 	const FExclusiveDepthStencil::Type BasePassDepthStencilAccess = Scene->GetDefaultBasePassDepthStencilAccess();
 
-	if (FXSystem && FXSystem->RequiresEarlyViewUniformBuffer() && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
+	const bool bFXRequiresEarlyViewUniformBuffer = FXSystem && FXSystem->RequiresEarlyViewUniformBuffer();
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if ((bFXRequiresEarlyViewUniformBuffer || OnEarlyViewUniformBufferCreated.IsBound()) && Views.IsValidIndex(0) && bRendererOutputFinalSceneColor)
 	{
 		// This is to init the ViewUniformBuffer before rendering for the Niagara compute shader.
 		// This needs to run before ComputeViewVisibility() is called, but the views normally initialize the ViewUniformBuffer after that (at the end of this method).
@@ -710,8 +713,13 @@ void FMobileSceneRenderer::InitViews(
 			InstancedView->InitRHIResources();
 		}
 		Views[0].InitRHIResources();
-		FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+		if (bFXRequiresEarlyViewUniformBuffer)
+		{
+			FXSystem->PostInitViews(GraphBuilder, GetSceneViews(), !ViewFamily.EngineShowFlags.HitProxies);
+		}
+		OnEarlyViewUniformBufferCreated.Broadcast(GraphBuilder);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TaskDatas.VisibilityTaskData->ProcessRenderThreadTasks();
 	TaskDatas.VisibilityTaskData->FinishGatherDynamicMeshElements(BasePassDepthStencilAccess, InstanceCullingManager, VirtualTextureUpdater);
@@ -1462,6 +1470,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		BeginOcclusionScope(GraphBuilder, Views);
 	}
 
+	GetSceneExtensionsRenderers().PostGatherDynamicMeshElements(GraphBuilder);
+
 	// Notify the FX system that the scene is about to be rendered.
 	// TODO: These should probably be moved to scene extensions
 	if (FXSystem)
@@ -1991,7 +2001,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 			FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 			RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
 			
-			RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
+			RenderOpaqueFX(GraphBuilder, *this, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
 		}
 
 		if (Views[0].IsRuntimeReflectionCapture())
@@ -3217,7 +3227,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 	FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 	RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
 
-	RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
+	RenderOpaqueFX(GraphBuilder, *this, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.UniformBuffer);
 
 	if (HeightFogRenderer.ShouldRenderMobileVolumetricFog() && !bIsFullDepthPrepassEnabled)
 	{

@@ -642,23 +642,18 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSc
 	// Find the visible primitives.
 	InitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, nullptr, InitViewTaskDatas);
 
+	GetSceneExtensionsRenderers().PostGatherDynamicMeshElements(GraphBuilder);
+
 	// Notify the FX system that the scene is about to be rendered.
 	// TODO: These should probably be moved to scene extensions
+	FGPUSortManager* GPUSortManager = FXSystem && Views.IsValidIndex(0) ? FXSystem->GetGPUSortManager() : nullptr;
 	if (FXSystem && Views.IsValidIndex(0))
 	{
-		FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager();
 		FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false);
-		if (GPUSortManager)
-		{
-			GPUSortManager->OnPreRender(GraphBuilder);
-		}
-		// Call PostRenderOpaque now as this is irrelevant for when rendering hit proxies.
-		// because we don't tick the particles in the render loop (see last param being "false").
-		FXSystem->PostRenderOpaque(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false /*bAllowGPUParticleUpdate*/);
-		if (GPUSortManager)
-		{
-			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
-		}
+	}
+	if (GPUSortManager)
+	{
+		GPUSortManager->OnPreRender(GraphBuilder);
 	}
 
 	{
@@ -677,6 +672,21 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, const FSc
 
 	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
 	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
+
+	if (FXSystem && Views.IsValidIndex(0))
+	{
+		// Call PostRenderOpaque now as this is irrelevant for when rendering hit proxies.
+		// because we don't tick the particles in the render loop (see last param being "false").
+		FXSystem->PostRenderOpaque(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false /*bAllowGPUParticleUpdate*/);
+	}
+
+	// After PreRender to keep the extension callback order, before the sort manager so sorts requested here are processed.
+	GetSceneExtensionsRenderers().PostRenderOpaque(GraphBuilder);
+
+	if (GPUSortManager)
+	{
+		GPUSortManager->OnPostRenderOpaque(GraphBuilder);
+	}
 
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;
 	::DoRenderHitProxies(GraphBuilder, this, HitProxyTexture, HitProxyDepthTexture, NaniteRasterResults, InstanceCullingManager);
@@ -738,6 +748,8 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 
 	InitViewTaskDatas.VisibilityTaskData->FinishGatherDynamicMeshElements(FExclusiveDepthStencil::DepthWrite_StencilWrite, InstanceCullingManager, nullptr);
 
+	GetSceneExtensionsRenderers().PostGatherDynamicMeshElements(GraphBuilder);
+
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		Scene->GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, Views[ViewIndex]);
@@ -762,21 +774,28 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 
 	// Notify the FX system that the scene is about to be rendered.
 	// TODO: These should probably be moved to scene extensions
+	FGPUSortManager* GPUSortManager = FXSystem && Views.IsValidIndex(0) ? FXSystem->GetGPUSortManager() : nullptr;
 	if (FXSystem && Views.IsValidIndex(0))
 	{
-		FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager();
 		FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false);
-		if (GPUSortManager)
-		{
-			GPUSortManager->OnPreRender(GraphBuilder);
-		}
+	}
+	if (GPUSortManager)
+	{
+		GPUSortManager->OnPreRender(GraphBuilder);
+	}
+	if (FXSystem && Views.IsValidIndex(0))
+	{
 		// Call PostRenderOpaque now as this is irrelevant for when rendering hit proxies.
 		// because we don't tick the particles in the render loop (see last param being "false").
 		FXSystem->PostRenderOpaque(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false /*bAllowGPUParticleUpdate*/);
-		if (GPUSortManager)
-		{
-			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
-		}
+	}
+
+	// Before the sort manager so sorts requested here are processed.
+	GetSceneExtensionsRenderers().PostRenderOpaque(GraphBuilder);
+
+	if (GPUSortManager)
+	{
+		GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 	}
 
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;

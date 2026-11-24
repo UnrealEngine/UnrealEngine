@@ -686,6 +686,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 static void RenderOpaqueFX(
 	FRDGBuilder& GraphBuilder,
+	FSceneRenderer& SceneRenderer,
 	TConstStridedView<FSceneView> Views,
 	FSceneUniformBuffer &SceneUniformBuffer,
 	FFXSystemInterface* FXSystem,
@@ -726,11 +727,14 @@ static void RenderOpaqueFX(
 				FXSystem->SetSceneTexturesUniformBuffer({});
 			});
 		}
+	}
 
-		if (FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager())
-		{
-			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
-		}
+	// Before the sort manager so sorts requested by extensions this frame are processed.
+	SceneRenderer.GetSceneExtensionsRenderers().PostRenderOpaque(GraphBuilder);
+
+	if (FGPUSortManager* GPUSortManager = FXSystem ? FXSystem->GetGPUSortManager() : nullptr)
+	{
+		GPUSortManager->OnPostRenderOpaque(GraphBuilder);
 	}
 }
 
@@ -2116,6 +2120,8 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	}
 
 	InitViewTaskDatas.VisibilityTaskData->FinishGatherDynamicMeshElements(BasePassDepthStencilAccess, InstanceCullingManager, VirtualTextureUpdater.Get());
+
+	GetSceneExtensionsRenderers().PostGatherDynamicMeshElements(GraphBuilder);
 
 	// Notify the FX system that the scene is about to be rendered.
 	// TODO: These should probably be moved to scene extensions
@@ -3930,7 +3936,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			ExposureIlluminance = AddCalculateExposureIlluminancePass(GraphBuilder, Views, SceneTextures, TranslucencyLightingVolumeTextures, ExposureIlluminanceSetup);
 		}
 
-		RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, FeatureLevel, SceneTextures.UniformBuffer);
+		RenderOpaqueFX(GraphBuilder, *this, GetSceneViews(), GetSceneUniforms(), FXSystem, FeatureLevel, SceneTextures.UniformBuffer);
 
 		FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 		RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);

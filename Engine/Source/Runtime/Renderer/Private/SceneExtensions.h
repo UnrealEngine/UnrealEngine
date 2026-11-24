@@ -78,7 +78,7 @@ public:
 class ISceneExtensionRenderer
 {
 public:
-	explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer);
+	RENDERER_API explicit ISceneExtensionRenderer(FSceneRendererBase& InSceneRenderer);
 	virtual ~ISceneExtensionRenderer() = default;
 
 	virtual void Begin(FSceneRendererBase* InRenderer) { }
@@ -106,10 +106,19 @@ public:
 	// See the note in ISceneExtensionUpdater about the SceneUniforms.
 	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) {}
 
+	/** Called during InitViews once visibility tasks are running. Use PreVisibilityTasks to affect visibility. */
+	virtual void PreComputeViewVisibility(FRDGBuilder& GraphBuilder) {}
+
+	/** Called after dynamic mesh elements are gathered, before the GPU-Scene upload. Mesh pass setup may be running, so do not access the views' dynamic mesh elements. */
+	virtual void PostGatherDynamicMeshElements(FRDGBuilder& GraphBuilder) {}
+
 	/**
 	 * Called at the start of actual scene rendering, after scene update and view visibility.
 	 */
 	virtual void PreRender(FRDGBuilder& GraphBuilder) {}
+
+	/** Called once scene depth is written, after translucency on some paths. Scene color is not written yet under a ray-traced overlay, and hit proxy renders call it before drawing. */
+	virtual void PostRenderOpaque(FRDGBuilder& GraphBuilder) {}
 
 	/**
 	 * Called after all rendering has concluded
@@ -295,13 +304,29 @@ public:
 		ValidateAdvanceCallbackStage(ECallbackStage::UpdateSceneUniformBuffer);
 		for (auto Renderer : Renderers) { Renderer->UpdateSceneUniformBuffer(GraphBuilder, SceneUniforms); }
 	}
-	
+
+	// Optional hooks, not every path calls them so they are not stage validated.
+	void PreComputeViewVisibility(FRDGBuilder& GraphBuilder)
+	{
+		for (auto Renderer : Renderers) { Renderer->PreComputeViewVisibility(GraphBuilder); }
+	}
+
+	void PostGatherDynamicMeshElements(FRDGBuilder& GraphBuilder)
+	{
+		for (auto Renderer : Renderers) { Renderer->PostGatherDynamicMeshElements(GraphBuilder); }
+	}
+
+	void PostRenderOpaque(FRDGBuilder& GraphBuilder)
+	{
+		for (auto Renderer : Renderers) { Renderer->PostRenderOpaque(GraphBuilder); }
+	}
+
 	void PreRender(FRDGBuilder& GraphBuilder)
 	{
 		ValidateAdvanceCallbackStage(ECallbackStage::PreRender);
 		for (auto Renderer : Renderers) { Renderer->PreRender(GraphBuilder); }
 	}
-	
+
 	void PostRender(FRDGBuilder& GraphBuilder)
 	{
 		ValidateAdvanceCallbackStage(ECallbackStage::PostRender);

@@ -498,8 +498,13 @@ public:
 	void SetAOEndpointOffered(int32 ViewIndex) { AOEndpointOffered[ViewIndex] = true; }
 	bool AreAllAOEndpointsOffered() const { return AOEndpointOffered.Find(false) == INDEX_NONE; }
 
+	/** For extension renderers that sample the global distance field; call from Begin. Honoured when r.AOGlobalDistanceField.NecessityCheck is not 0. */
+	void RequestGlobalDistanceField() { bGlobalDistanceFieldRequested = true; }
+	bool IsGlobalDistanceFieldRequested() const { return bGlobalDistanceFieldRequested; }
+
 private:
 	TArray<FRDGTextureRef> DynamicBentNormalAOTextures;
 	TBitArray<> AOEndpointOffered;
 	bool bEnableMobileDistanceFieldAO = false;
+	bool bGlobalDistanceFieldRequested = false;
 };
