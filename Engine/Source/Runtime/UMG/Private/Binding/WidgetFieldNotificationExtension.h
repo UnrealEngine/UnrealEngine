@@ -58,6 +58,14 @@ public:
 		Delegates.Broadcast(InObject, InFieldId);
 	}
 
+#if WITH_EDITOR
+	/** Re-keys the delegates bound on InOldWidget to InNewWidget, except those of objects inside InOldWidget, which its replacement discards. */
+	TBitArray<> ReplaceWidget(const UVisual& InOldWidget, const UVisual& InNewWidget)
+	{
+		return Delegates.ReplaceObject(&InOldWidget, &InNewWidget, &InOldWidget);
+	}
+#endif
+
 private:
 	UE::FieldNotification::FFieldMulticastDelegate Delegates;
 };

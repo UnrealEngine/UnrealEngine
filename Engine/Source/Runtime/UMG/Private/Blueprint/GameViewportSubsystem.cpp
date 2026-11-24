@@ -268,6 +268,19 @@ void UGameViewportSubsystem::SetWidgetSlot(UWidget* Widget, FGameViewportWidgetS
 	}
 }
 
+#if WITH_EDITOR
+void UGameViewportSubsystem::ReplaceWidget(UWidget& OldWidget, UWidget& NewWidget)
+{
+	FSlotInfo SlotInfo;
+	if (OldWidget.bIsManagedByGameViewportSubsystem && ViewportWidgets.RemoveAndCopyValue(&OldWidget, SlotInfo))
+	{
+		OldWidget.bIsManagedByGameViewportSubsystem = false;
+		ViewportWidgets.Add(&NewWidget, MoveTemp(SlotInfo));
+		NewWidget.bIsManagedByGameViewportSubsystem = true;
+	}
+}
+#endif
+
 FGameViewportWidgetSlot UGameViewportSubsystem::SetWidgetSlotPosition(FGameViewportWidgetSlot Slot, const UWidget* Widget, FVector2D Position, bool bRemoveDPIScale)
 {
 	if (bRemoveDPIScale)

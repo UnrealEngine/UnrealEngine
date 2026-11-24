@@ -352,6 +352,12 @@ void UDynamicEntryBoxBase::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
+
+void UDynamicEntryBoxBase::ReplaceEntryWidget(UUserWidget& OldWidget, UUserWidget& NewWidget)
+{
+	Super::ReplaceEntryWidget(OldWidget, NewWidget);
+	EntryWidgetPool.ReplaceWidget(OldWidget, NewWidget);
+}
 #endif
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
