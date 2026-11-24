@@ -80,10 +80,9 @@ struct FLandscapeTargetListInfo
 	TWeakObjectPtr<class ALandscapeProxy> Owner;					// ignored for heightmap
 	TWeakObjectPtr<class UMaterialInstanceConstant> ThumbnailMIC;	// ignored for heightmap
 	int32 DebugColorChannel = -1;									// ignored for heightmap
-	int32 LayerIndex = INDEX_NONE;
 	bool bIsLayerReferencedByMaterial = false;
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, const FLandscapeInfoLayerSettings& InLayerSettings, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLayerSettings.Owner->GetLandscapeInfo())
@@ -92,12 +91,11 @@ struct FLandscapeTargetListInfo
 		, Owner(InLayerSettings.Owner)
 		, ThumbnailMIC(InLayerSettings.ThumbnailMIC)
 		, DebugColorChannel(InLayerSettings.DebugColorChannel)
-		, LayerIndex(InLayerIndex)
 		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
 
-	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, int32 InLayerIndex, bool bInIsLayerReferencedByMaterial)
+	FLandscapeTargetListInfo(FText InTargetLayerDisplayName, ELandscapeToolTargetType InTargetType, ULandscapeInfo* InLandscapeInfo, bool bInIsLayerReferencedByMaterial)
 		: TargetLayerDisplayName(InTargetLayerDisplayName)
 		, TargetType(InTargetType)
 		, LandscapeInfo(InLandscapeInfo)
@@ -105,7 +103,6 @@ struct FLandscapeTargetListInfo
 		, LayerName(NAME_None)
 		, Owner(nullptr)
 		, ThumbnailMIC(nullptr)
-		, LayerIndex(InLayerIndex)
 		, bIsLayerReferencedByMaterial(bInIsLayerReferencedByMaterial)
 	{
 	}
@@ -549,6 +546,13 @@ public:
 
 	void SetCurrentTargetLayer(const FName TargetLayerName, TWeakObjectPtr<ULandscapeLayerInfoObject> LayerInfo);
 
+	/**
+	 * Sets the current target type and selects the first target of that type, in display order. Targets are picked by order of preference: the one named InPreferredLayerName,
+	 * then visible ones with a valid layer info, then visible ones, then any. Clears the target layer selection if no target of that type exists.
+	 */
+	void SelectDefaultTarget(ELandscapeToolTargetType InTargetType, FName InPreferredLayerName = NAME_None);
+
+
 	void SetCurrentBrushSet(const FName BrushSetName);
 	void SetCurrentBrushSet(const int32 BrushSetIndex);
 
@@ -692,9 +696,6 @@ private:
 
 	/** Unbinds the mode from the delegates of the landscape it is bound to */
 	void UnbindFromTargetLandscapeDelegates();
-
-	/** The landscape's edit layers were created, deleted or reordered: rebuilds the target list, which is built for the selected edit layer, then refreshes the panel */
-	void OnEditLayersChanged();
 
 	/**
 	 * The landscape whose delegates the mode is bound to. GetLandscape() can't be used to unbind : it is null while the landscape actor is

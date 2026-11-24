@@ -667,17 +667,9 @@ bool FLandscapeToolKit::GetIsPropertyVisibleFromProperty(const FProperty& Proper
 			TArray<FString> ShowForTargetTypes;
 			Property.GetMetaData("ShowForTargetTypes").ParseIntoArray(ShowForTargetTypes, TEXT(","), true);
 
-			const ELandscapeToolTargetType CurrentTargetType = LandscapeEdMode->CurrentToolTarget.TargetType;
-			// ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" so we still want to display that property if it has been marked to be displayed in Weightmap target type, to be consistent 
-			//  with other paint brush properties (that don't use ShowForTargetTypes), which are still displayed in that case, even if they are ineffective :
-			if ((CurrentTargetType == ELandscapeToolTargetType::Invalid) 
-				&& (ShowForTargetTypes.FindByKey(TargetTypeNames[static_cast<uint8>(ELandscapeToolTargetType::Weightmap)]) != nullptr))
-			{ 
-				return true;
-			}
-			// Otherwise, hide it, if ShowForTargetTypes was used on this property but doesn't correspond to the current target type :
-			else if ((CurrentTargetType == ELandscapeToolTargetType::Invalid)
-				|| (ShowForTargetTypes.FindByKey(TargetTypeNames[static_cast<uint8>(CurrentTargetType)]) == nullptr))
+			// Target-agnostic tools (ELandscapeToolTargetType::Invalid) use the weightmap settings (see ULandscapeEditorObject::IsWeightmapTarget) :
+			const ELandscapeToolTargetType CurrentTargetType = LandscapeEdMode->UISettings->IsWeightmapTarget() ? ELandscapeToolTargetType::Weightmap : LandscapeEdMode->CurrentToolTarget.TargetType;
+			if (ShowForTargetTypes.FindByKey(TargetTypeNames[static_cast<uint8>(CurrentTargetType)]) == nullptr)
 			{
 				return false;
 			}
