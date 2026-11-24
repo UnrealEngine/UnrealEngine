@@ -69,12 +69,6 @@ protected:
 
 	virtual void AdjustSettingsForContext(FInterchangePipelineContextParams const& ContextParams) override;
 
-	// NOTE: This is a copied and modified version of UInterchangeGenericMaterialPipeline::CreateSpecularProfileFactoryNode().
-	// This would be handled automatically, but for now the compromise is to just do what the Generic Material Pipeline does, 
-	// in order to remove it as a dependency in the Interchange Pipeline Stack.
-	void CreateSpecularProfileFactoryNode(const UInterchangeSpecularProfileNode* SpecularProfileNode,
-										  UInterchangeBaseNodeContainer* BaseNodeContainer, TObjectPtr<UAxFMaterialObjectNode> AxFNode);
-
 	virtual void PreDialogCleanup(FName const PipelineStackName) override;
 
 	virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override;
