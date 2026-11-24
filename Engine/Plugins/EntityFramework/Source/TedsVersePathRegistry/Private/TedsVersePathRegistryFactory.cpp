@@ -5,6 +5,8 @@
 #include "Algo/Reverse.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
@@ -18,6 +20,12 @@
 #include "VersePathRegistryView.h"
 #include "VersePathRowUtils.h"
 #include "VerseVM/VVMVerseAccessSpecifier.h"
+
+namespace
+{
+	/** Activation name of the query which links the class type info rows to their Verse path rows */
+	const FName LinkTypeInfoRowsActivationName("VersePathRegistry.LinkTypeInfoRows");
+}
 
 UTedsVersePathRegistryFactory::UTedsVersePathRegistryFactory() = default;
 UTedsVersePathRegistryFactory::~UTedsVersePathRegistryFactory() = default;
@@ -89,6 +97,8 @@ void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataSto
 			.Object = {.bExclusive = true, .DestructionPolicy = EDP::Cascade},
 			.HierarchyMode = EHierarchyMode::WalkOnly,
 		},
+		// So a view of the Verse path tree updates when a row moves to a new parent
+		.bEnableSubjectChangedColumn = true,
 	});
 
 	VersePathSubClassRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
@@ -133,6 +143,17 @@ void UTedsVersePathRegistryFactory::RegisterHierarchies(ICoreProvider& InDataSto
 		.Traits = FTedsRelationTraits{
 			.Subject = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
 			.Object = {.bExclusive = false, .DestructionPolicy = EDP::CleanUp},
+			.HierarchyMode = EHierarchyMode::Disabled,
+		},
+	});
+
+	VersePathTypeInfoOfRelation = InDataStorage.RegisterRelationType(FRelationRegistrationParams{
+		.Name = VersePathTypeInfoOfRelationName,
+		.Traits = FTedsRelationTraits{
+			// A Verse path row has one type info row: the row of its loaded class
+			.Subject = {.bExclusive = true, .DestructionPolicy = EDP::CleanUp},
+			// A type info row has one Verse path row: the Verse path of its class
+			.Object = {.bExclusive = true, .DestructionPolicy = EDP::CleanUp},
 			.HierarchyMode = EHierarchyMode::Disabled,
 		},
 	});
@@ -197,8 +218,63 @@ void UTedsVersePathRegistryFactory::PostRegister(ICoreProvider& InDataStorage)
 	);
 }
 
-void UTedsVersePathRegistryFactory::RegisterQueries(ICoreProvider& /*InDataStorage*/)
+void UTedsVersePathRegistryFactory::RegisterQueries(ICoreProvider& InDataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	const auto LinkTypeInfoRow = [Storage = &InDataStorage, TypeInfoOfRelation = VersePathTypeInfoOfRelation](
+		IQueryContext& Context, RowHandle Row, const FTypeInfoVersePathColumn& VersePathColumn)
+	{
+		if (VersePathColumn.VersePath.IsEmpty() || Context.IsRowAvailable(Storage->GetRelationObject(TypeInfoOfRelation, Row)))
+		{
+			return;
+		}
+
+		const RowHandle VersePathRow = Context.LookupMappedRow(
+			VersePathMappingDomain,
+			FMapKeyView(NormalizeVersePathForLookup(VersePathColumn.VersePath.ToString())));
+		if (Context.IsRowAvailable(VersePathRow)
+			&& (Context.HasColumn<FVersePathKindClassTag>(VersePathRow) || Context.HasColumn<FVersePathKindInterfaceTag>(VersePathRow)))
+		{
+			Context.SetRelation(TypeInfoOfRelation, Row, VersePathRow);
+		}
+	};
+
+	InDataStorage.RegisterQuery(
+		Select(
+			TEXT("Link a new class type info row to its Verse path row"),
+			FObserver::OnAdd<FTypeInfoVersePathColumn>().SetExecutionMode(EExecutionMode::GameThread),
+			LinkTypeInfoRow)
+		.Where()
+			.All<FClassTypeInfoTag>()
+		.Compile());
+
+	InDataStorage.RegisterQuery(
+		Select(
+			TEXT("Link class type info rows to their Verse path rows"),
+			FProcessor(EQueryTickPhase::PostPhysics, InDataStorage.GetQueryTickGroupName(EQueryTickGroups::Update))
+				.MakeActivatable(LinkTypeInfoRowsActivationName)
+				.SetExecutionMode(EExecutionMode::GameThread),
+			LinkTypeInfoRow)
+		.Where()
+			.All<FClassTypeInfoTag>()
+		.Compile());
+
+	// The link query goes over every class type info row when a class or interface row is added, because the Verse path
+	// rows have no key to look up their type info rows
+	for (const UScriptStruct* KindTag : { FVersePathKindClassTag::StaticStruct(), FVersePathKindInterfaceTag::StaticStruct() })
+	{
+		InDataStorage.RegisterQuery(
+			Select(
+				FName(*FString::Printf(TEXT("Activate the type info link query when %s is added"), *KindTag->GetName())),
+				FObserver(FObserver::EEvent::Add, KindTag).SetExecutionMode(EExecutionMode::GameThread),
+				[](IQueryContext& Context, RowHandle /*Row*/)
+				{
+					Context.ActivateQueries(LinkTypeInfoRowsActivationName);
+				})
+			.Compile());
+	}
 }
 
 void UTedsVersePathRegistryFactory::PreShutdown(ICoreProvider& /*InDataStorage*/)

@@ -77,6 +77,12 @@ public:
 
 		// Builds the right-click menu from the selected rows
 		SLATE_ARGUMENT(UE::Editor::ContentBrowser::FTableViewerInitParams::FOnItemsContextMenuOpening, OnContextMenuOpening)
+
+		// Returns the label of a row. When unset, the label is the name in the FAssetNameColumn of the row
+		SLATE_ARGUMENT(UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel, GetItemLabel)
+
+		// Returns false to hide a row of QueryDescription from the table viewer. When unset, the table viewer shows every row
+		SLATE_ARGUMENT(UE::Editor::ContentBrowser::FTableViewerInitParams::FShouldShowItem, ShouldShowItem)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& Arguments);
@@ -108,6 +114,9 @@ private:
 
 	TSharedRef<SWidget> MakeHierarchyView(const TSharedRef<SWidget>& TableViewerWidget);
 
+	// Adds the FContentSourceViewParamsColumn to the widget row of a view, so the widgets of its rows can read it
+	void AddViewParamsColumn(UE::Editor::DataStorage::RowHandle WidgetRow) const;
+
 	// Navigates to the given row and updates the relevant views
 	void NavigateTo(UE::Editor::DataStorage::RowHandle Row);
 
@@ -126,8 +135,6 @@ private:
 	TArray<UE::Editor::DataStorage::RowHandle> GetChildRows(UE::Editor::DataStorage::RowHandle Row) const;
 
 	bool HasNavigableChildRows(UE::Editor::DataStorage::RowHandle Row) const;
-
-	FText GetRowLabel(UE::Editor::DataStorage::RowHandle Row) const;
 
 	bool CanNavigateUp() const;
 
@@ -162,6 +169,10 @@ private:
 	UE::Editor::DataStorage::RowHandle RootLocation = UE::Editor::DataStorage::InvalidRowHandle;
 
 	UE::Editor::DataStorage::FQueryDescription QueryDescription;
+
+	UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel GetItemLabel;
+
+	UE::Editor::ContentBrowser::FTableViewerInitParams::FShouldShowItem ShouldShowItem;
 
 	TSharedPtr<UE::Editor::DataStorage::ITableViewer> TableViewer;
 

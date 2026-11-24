@@ -158,12 +158,18 @@ namespace UE::Editor::DataStorage::VerseModuleInstances
 			Storage.AddColumns<FTypeInstanceTag, FTypeInfoRequiresRelationUpdateTag>(Row);
 		}
 
-		// The relation is rebuilt from the current wrapper path every sync.
+		// A sync with the same path keeps the relation. Destroying it would leave the row with no asset until the resolve
+		// processor links it again, and readers of the relation would see no asset for that time. A new or missing asset
+		// row rebuilds the relation
 		const RelationTypeHandle AssetRelation = Storage.FindRelationType(UE::Editor::AssetData::VerseTypeAssetRelationName);
 		const RowHandle AssetRow = Storage.IsValidRelationType(AssetRelation) && Storage.IsRowAssigned(Row)
 			? Storage.GetRelationObject(AssetRelation, Row) : InvalidRowHandle;
 		if (Storage.IsRowAssigned(AssetRow))
 		{
+			if (!AssetPath.IsNull() && AssetRow == Storage.LookupMappedRow(UE::Editor::AssetData::MappingDomain, FMapKeyView(AssetPath)))
+			{
+				return;
+			}
 			Storage.DestroyRelation(AssetRelation, Row, AssetRow);
 		}
 

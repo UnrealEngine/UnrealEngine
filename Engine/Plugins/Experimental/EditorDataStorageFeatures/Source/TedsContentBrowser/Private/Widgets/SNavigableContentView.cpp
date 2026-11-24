@@ -4,18 +4,24 @@
 
 #include "HierarchyViewerIntefaces.h"
 #include "ITedsTableViewer.h"
+#include "NavigableFirstSortScratch.h"
 #include "NavigationTreeRowWidget.h"
+#include "TedsAssetDataColumns.h"
 #include "TedsAssetDataHelper.h"
 #include "TedsAssetDataWidgetColumns.h"
 #include "TedsContentBrowserModule.h"
 #include "TedsQueryNode.h"
+#include "TedsRowFilterNode.h"
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
+#include "TedsTableViewerColumn.h"
 #include "Algo/AllOf.h"
 #include "Algo/Reverse.h"
 #include "Columns/SlateDelegateColumns.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
+#include "DataStorage/Features.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -43,12 +49,30 @@ namespace TedsContentBrowser::Private
 	constexpr float NavigationTreeSlotSize = 0.2f;
 	constexpr float TableViewerSlotSize = 0.8f;
 
-	// Sorts the navigable rows first, then every row by label, like the folders and the assets of SContentBrowser
-	class FNavigableFirstSorter final : public TColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, FTypedElementLabelColumn>
+	// Returns the label function of a content source without GetItemLabel. It reads the name in the FAssetNameColumn of the
+	// row, as the tile of FContentBrowserTileViewWidgetConstructor does
+	static UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel MakeAssetNameLabelGetter(const ICoreProvider* Storage)
+	{
+		return [Storage](RowHandle Row)
+		{
+			const FAssetNameColumn* AssetName = Storage->GetColumn<FAssetNameColumn>(Row);
+			return AssetName
+				? FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(AssetName->Name.ToString()))
+				: FText::GetEmpty();
+		};
+	}
+
+	// Sorts the navigable rows first, then every row by label, like the folders and the assets of SContentBrowser. The
+	// labels are cached once for each row before the sort, because the table viewer sorts its rows again every frame
+	class FNavigableFirstSorter final
+		: public TCachingColumnSorterInterface<FColumnSorterInterface::ESortType::ComparativeSort, FNavigableFirstSortScratch>
 	{
 	public:
-		explicit FNavigableFirstSorter(const Queries::FConditions& InNavigableConditions)
+		FNavigableFirstSorter(
+			const Queries::FConditions& InNavigableConditions,
+			const UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel& InGetItemLabel)
 			: NavigableConditions(InNavigableConditions)
+			, GetItemLabel(InGetItemLabel)
 		{
 		}
 
@@ -63,37 +87,37 @@ namespace TedsContentBrowser::Private
 		}
 
 	protected:
+		virtual void OnCacheScratch(const ICoreProvider& Storage, RowHandle Row, FNavigableFirstSortScratch& OutScratch) const override
+		{
+			OutScratch.bIsNavigable = Storage.MatchesColumns(Row, NavigableConditions);
+			OutScratch.Label = GetItemLabel(Row).ToString();
+		}
+
 		virtual int32 OnCompare(
 			const ICoreProvider& Storage,
 			RowHandle Left,
-			const FTypedElementLabelColumn* LeftLabel,
+			const FNavigableFirstSortScratch& LeftScratch,
 			RowHandle Right,
-			const FTypedElementLabelColumn* RightLabel) const override
+			const FNavigableFirstSortScratch& RightScratch) const override
 		{
-			const bool bIsLeftNavigable = Storage.MatchesColumns(Left, NavigableConditions);
-			const bool bIsRightNavigable = Storage.MatchesColumns(Right, NavigableConditions);
-			if (bIsLeftNavigable != bIsRightNavigable)
+			if (LeftScratch.bIsNavigable != RightScratch.bIsNavigable)
 			{
-				return bIsLeftNavigable ? -1 : 1;
+				return LeftScratch.bIsNavigable ? -1 : 1;
 			}
 
 			// Rows without a label sort last
-			const bool bHasLeftLabel = LeftLabel != nullptr;
-			const bool bHasRightLabel = RightLabel != nullptr;
-			if (bHasLeftLabel != bHasRightLabel)
+			if (LeftScratch.Label.IsEmpty() != RightScratch.Label.IsEmpty())
 			{
-				return bHasLeftLabel ? -1 : 1;
-			}
-			if (!bHasLeftLabel)
-			{
-				return 0;
+				return LeftScratch.Label.IsEmpty() ? 1 : -1;
 			}
 
-			return LeftLabel->Label.Compare(RightLabel->Label, ESearchCase::IgnoreCase);
+			return LeftScratch.Label.Compare(RightScratch.Label, ESearchCase::IgnoreCase);
 		}
 
 	private:
 		Queries::FConditions NavigableConditions;
+
+		UE::Editor::ContentBrowser::FTableViewerInitParams::FGetItemLabel GetItemLabel;
 	};
 }
 
@@ -105,6 +129,9 @@ void SNavigableContentView::Construct(const FArguments& Arguments)
 	Hierarchy = Arguments._Hierarchy;
 
 	checkf(Storage, TEXT("SNavigableContentView reads every row through the data storage, so Storage must be set."));
+
+	GetItemLabel = Arguments._GetItemLabel ? Arguments._GetItemLabel : TedsContentBrowser::Private::MakeAssetNameLabelGetter(Storage);
+	ShouldShowItem = Arguments._ShouldShowItem;
 
 	if (!Hierarchy.IsSet())
 	{
@@ -175,6 +202,7 @@ TSharedPtr<UE::Editor::DataStorage::ITableViewer> SNavigableContentView::MakeTab
 
 	if (NewTableViewer)
 	{
+		AddViewParamsColumn(NewTableViewer->GetWidgetRowHandle());
 		BindTableViewerDoubleClick(NewTableViewer->GetWidgetRowHandle(), Arguments._OnItemDoubleClicked);
 		BindTableViewerContextMenu(NewTableViewer->GetWidgetRowHandle(), Arguments._OnContextMenuOpening);
 	}
@@ -196,11 +224,20 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 		MakeShared<QueryStack::FQueryNode>(*Storage, MoveTemp(Query)),
 		QueryStack::FRowQueryResultsNode::ESyncActions::ForceRefreshOnUpdate);
+	if (ShouldShowItem)
+	{
+		Rows = MakeShared<QueryStack::FRowFilterNode>(Storage,
+			Rows,
+			[ShouldShowItem = ShouldShowItem](Queries::TConstQueryContext<Queries::CurrentRowInfo> Context)
+			{
+				return ShouldShowItem(Context.GetCurrentRow());
+			});
+	}
 	if (Hierarchy.IsSet())
 	{
 		Rows = MakeShared<QueryStack::FRowSortNode>(*Storage,
 			Rows,
-			MakeShared<TedsContentBrowser::Private::FNavigableFirstSorter>(Hierarchy->NavigableConditions));
+			MakeShared<TedsContentBrowser::Private::FNavigableFirstSorter>(Hierarchy->NavigableConditions, GetItemLabel));
 	}
 	return Rows;
 }
@@ -209,12 +246,17 @@ TSharedRef<UE::Editor::DataStorage::QueryStack::IRowNode> SNavigableContentView:
 {
 	using namespace UE::Editor::DataStorage;
 	// RefreshOnUpdate, because ForceRefreshOnUpdate rebuilds the tree and runs OnNavigableRowsChanged every frame
-	return MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
+	TSharedRef<QueryStack::IRowNode> Rows = MakeShared<QueryStack::FRowQueryResultsNode>(*Storage,
 		MakeShared<QueryStack::FQueryNode>(*Storage,
 			Queries::Select()
 				.Where(Hierarchy->NavigableConditions && Queries::IsDescendantOf(Hierarchy->NavigationHierarchy, RootLocation))
 				.Compile()),
 		QueryStack::FRowQueryResultsNode::ESyncActions::RefreshOnUpdate);
+	// The tree is sorted again only when its rows change, because RefreshOnUpdate runs the query again only when a table
+	// of the query gains or loses a row. A folder row which changes its label in place keeps its old position until then
+	return MakeShared<QueryStack::FRowSortNode>(*Storage,
+		Rows,
+		MakeShared<TedsContentBrowser::Private::FNavigableFirstSorter>(Hierarchy->NavigableConditions, GetItemLabel));
 }
 
 void SNavigableContentView::BindTableViewerDoubleClick(
@@ -270,12 +312,26 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView(const TSharedRef<SW
 
 	SAssignNew(NavigationTree, SHierarchyViewer, MakeShared<FRelationTypeHierarchyViewerData>(Hierarchy->NavigationHierarchy))
 		.AllNodeProvider(MakeNavigationTreeQueryStack())
-		.Columns({ FTypedElementLabelColumn::StaticStruct() })
-		.CellWidgetPurpose(UNavigationTreeRowWidgetFactory::GetWidgetPurpose())
 		.HeaderRowVisibility(EVisibility::Collapsed)
+		.ExpanderPlacement(EHierarchyViewerExpanderPlacement::BeforeRowContent)
 		.ExpandNewRows(false)
 		.OnSelectionChanged(this, &SNavigableContentView::OnNavigationTreeSelectionChanged)
 		.OnModelChanged(this, &SNavigableContentView::OnNavigableRowsChanged);
+	AddViewParamsColumn(NavigationTree->GetWidgetRowHandle());
+
+	// The tree shows one widget for each row, as STedsTileViewer shows its tiles, and not a widget for a column, because the
+	// navigable rows of a content source can have any columns
+	if (IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName))
+	{
+		StorageUi->CreateWidgetConstructors(
+			StorageUi->FindPurpose(UNavigationTreeRowWidgetFactory::GetWidgetPurpose()),
+			FMetaDataView(),
+			[this](IUiProvider::FWidgetConstructorPtr RowWidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> /*MatchedColumns*/)
+			{
+				NavigationTree->AddCustomRowWidget(MakeShared<FTedsTableViewerColumn>(TEXT("NavigationTreeRow"), RowWidgetConstructor));
+				return false;
+			});
+	}
 
 	TSharedRef<SVerticalBox> TreePanelContent = SNew(SVerticalBox);
 	if (!Hierarchy->TreeTitle.IsEmpty())
@@ -350,6 +406,18 @@ TSharedRef<SWidget> SNavigableContentView::MakeHierarchyView(const TSharedRef<SW
 				TableViewerWidget
 			]
 		];
+}
+
+void SNavigableContentView::AddViewParamsColumn(UE::Editor::DataStorage::RowHandle WidgetRow) const
+{
+	using UE::Editor::ContentBrowser::FTableViewerInitParams;
+	FContentSourceViewParamsColumn ViewParamsColumn{ .GetItemLabel = MakeShared<const FTableViewerInitParams::FGetItemLabel>(GetItemLabel) };
+	if (Hierarchy.IsSet())
+	{
+		ViewParamsColumn.NavigableConditions = Hierarchy->NavigableConditions;
+		ViewParamsColumn.FolderColor = Hierarchy->FolderColor;
+	}
+	Storage->AddColumn(WidgetRow, MoveTemp(ViewParamsColumn));
 }
 
 void SNavigableContentView::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
@@ -463,16 +531,6 @@ bool SNavigableContentView::HasNavigableChildRows(UE::Editor::DataStorage::RowHa
 	return false;
 }
 
-FText SNavigableContentView::GetRowLabel(UE::Editor::DataStorage::RowHandle Row) const
-{
-	using namespace UE::Editor::DataStorage;
-	if (const FTypedElementLabelColumn* Label = Storage->GetColumn<FTypedElementLabelColumn>(Row))
-	{
-		return FText::FromString(Label->Label);
-	}
-	return FText::GetEmpty();
-}
-
 bool SNavigableContentView::CanNavigateUp() const
 {
 	return CurrentPath.Num() > 1;
@@ -508,7 +566,7 @@ TSharedRef<SWidget> SNavigableContentView::MakeCrumbMenu(const UE::Editor::DataS
 			continue;
 		}
 		MenuBuilder.AddMenuEntry(
-			GetRowLabel(Child),
+			GetItemLabel(Child),
 			FText::GetEmpty(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), TEXT("Icons.FolderClosed")),
 			FUIAction(FExecuteAction::CreateSP(this, &SNavigableContentView::NavigateTo, Child)));
@@ -533,7 +591,7 @@ void SNavigableContentView::RebuildBreadcrumbs()
 
 FText SNavigableContentView::GetCrumbLabel(UE::Editor::DataStorage::RowHandle Row) const
 {
-	FText Label = GetRowLabel(Row);
+	FText Label = GetItemLabel(Row);
 	if (Row == RootLocation && Label.IsEmpty())
 	{
 		Label = LOCTEXT("RootBreadcrumb", "All");

@@ -42,6 +42,7 @@ namespace UE::Editor::DataStorage
 	extern const FName VersePathGrantsReadAccessRelationName;
 	extern const FName VersePathGrantsWriteAccessRelationName;
 	extern const FName VersePathGrantsConstructionAccessRelationName;
+	extern const FName VersePathTypeInfoOfRelationName;
 
 	/**
 	 * Index of the last '/' or '.' separator in a Verse path, or INDEX_NONE. '.' counts as a separator only when the path has 2+ '/'

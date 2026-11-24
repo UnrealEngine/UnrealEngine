@@ -216,6 +216,21 @@ namespace UE::Editor::DataStorage
 		return MakeValue(MoveTemp(ChildRows));
 	}
 
+	TValueOrError<RelationTypeHandle, UE::UnifiedError::FError> GetVersePathParentRelation(const ICoreProvider& Storage)
+	{
+		const RelationTypeHandle ChildOf = Storage.FindRelationType(VersePathChildOfRelationName);
+		if (ChildOf == InvalidRelationTypeHandle)
+		{
+			return MakeError(VersePathRegistry::RegistryNotReady());
+		}
+		return MakeValue(ChildOf);
+	}
+
+	TTuple<FName, FMapKey> GetVersePathRootMapping()
+	{
+		return MakeTuple(VersePathMappingDomain, FMapKey(FString(VersePathRowUtils::RootVersePath)));
+	}
+
 	TValueOrError<EVersePathKind, UE::UnifiedError::FError> GetVersePathKind(const ICoreProvider& Storage, RowHandle Row)
 	{
 		if (!VersePathRowUtils::IsVersePathRow(Storage, Row))
@@ -234,7 +249,7 @@ namespace UE::Editor::DataStorage
 		return MakeValue(EVersePathKind::Undetermined);
 	}
 
-	TValueOrError<FName, UE::UnifiedError::FError> GetVersePathName(ICoreProvider& Storage, RowHandle Row)
+	TValueOrError<FName, UE::UnifiedError::FError> GetVersePathName(const ICoreProvider& Storage, RowHandle Row)
 	{
 		if (!VersePathRowUtils::IsVersePathRow(Storage, Row))
 		{
@@ -243,13 +258,52 @@ namespace UE::Editor::DataStorage
 		return MakeValue(Storage.GetColumn<FVersePathNameSegmentColumn>(Row)->NameSegment);
 	}
 
-	TValueOrError<bool, UE::UnifiedError::FError> HasVersePathFlag(ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag)
+	TValueOrError<bool, UE::UnifiedError::FError> HasVersePathFlag(const ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag)
 	{
 		if (!VersePathRowUtils::IsVersePathRow(Storage, Row))
 		{
 			return MakeError(VersePathRegistry::NotAVersePathRow(Row.AsNumber()));
 		}
 		return MakeValue(Storage.HasColumns(Row, TConstArrayView<const UScriptStruct*>({ VersePathRows::Private::GetVersePathFlagTag(Flag) })));
+	}
+
+	Queries::FConditions MatchVersePathKind(EVersePathKind Kind)
+	{
+		return Queries::TColumn(VersePathRows::Private::GetVersePathKindTag(Kind));
+	}
+
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetVersePathSuperClassRow(const ICoreProvider& Storage, RowHandle Row)
+	{
+		if (!VersePathRowUtils::IsVersePathRow(Storage, Row))
+		{
+			return MakeError(VersePathRegistry::NotAVersePathRow(Row.AsNumber()));
+		}
+
+		const RelationTypeHandle SubClass = Storage.FindRelationType(VersePathSubClassRelationName);
+		if (SubClass == InvalidRelationTypeHandle)
+		{
+			return MakeError(VersePathRegistry::RegistryNotReady());
+		}
+
+		const RowHandle SuperClassRow = Storage.GetRelationObject(SubClass, Row);
+		return MakeValue(Storage.IsRowAvailable(SuperClassRow) ? SuperClassRow : FTedsRowHandle{});
+	}
+
+	TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetVersePathTypeInfoRow(const ICoreProvider& Storage, RowHandle Row)
+	{
+		if (!VersePathRowUtils::IsVersePathRow(Storage, Row))
+		{
+			return MakeError(VersePathRegistry::NotAVersePathRow(Row.AsNumber()));
+		}
+
+		const RelationTypeHandle TypeInfoOf = Storage.FindRelationType(VersePathTypeInfoOfRelationName);
+		if (TypeInfoOf == InvalidRelationTypeHandle)
+		{
+			return MakeError(VersePathRegistry::RegistryNotReady());
+		}
+
+		const RowHandle TypeInfoRow = Storage.GetRelationSubject(TypeInfoOf, Row);
+		return MakeValue(Storage.IsRowAvailable(TypeInfoRow) ? TypeInfoRow : FTedsRowHandle{});
 	}
 
 	FQueryDescription SelectVerseModuleInstanceRows()

@@ -63,7 +63,9 @@ TSharedPtr<SWidget> FContentBrowserAssetViewWidgetConstructor::CreateWidget(UE::
 				.QueryDescription(InitParams.QueryDescription)
 				.Hierarchy(InitParams.Hierarchy)
 				.OnItemDoubleClicked(InitParams.OnItemDoubleClicked)
-				.OnContextMenuOpening(InitParams.OnContextMenuOpening);
+				.OnContextMenuOpening(InitParams.OnContextMenuOpening)
+				.GetItemLabel(InitParams.GetItemLabel)
+				.ShouldShowItem(InitParams.ShouldShowItem);
 		}
 
 	}

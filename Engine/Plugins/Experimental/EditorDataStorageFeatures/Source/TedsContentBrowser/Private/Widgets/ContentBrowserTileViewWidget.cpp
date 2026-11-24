@@ -11,6 +11,7 @@
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementFolderColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -50,7 +51,7 @@ void UContentBrowserTileViewWidgetFactory::RegisterWidgetPurposes(UE::Editor::Da
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetPurpose(
 		IUiProvider::FPurposeInfo(Purpose::GetPurposeNamespace(), Purpose::GetPurposeName(), NAME_None,
-		IUiProvider::EPurposeType::UniqueByNameAndColumn,
+		IUiProvider::EPurposeType::UniqueByName,
 		LOCTEXT("ContentBrowserTileViewWidget_PurposeDescription", "Widget that display a Tile in the Content Browser")));
 
 	DataStorageUi.RegisterWidgetPurpose(
@@ -63,9 +64,10 @@ void UContentBrowserTileViewWidgetFactory::RegisterWidgetConstructors(UE::Editor
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
+	// No row conditions, because a tile view uses this one widget for each of its rows, and the rows of a content source with
+	// a hierarchy have neither FAssetTag nor FFolderTag. The widget picks the asset or the folder layout from the row
 	DataStorageUi.RegisterWidgetFactory<FContentBrowserTileViewWidgetConstructor>(
-		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(Purpose::GetPurposeNamespace(), Purpose::GetPurposeName(), NAME_None).GeneratePurposeID()), 
-		TColumn<FAssetTag>() || TColumn<FFolderTag>());
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo(Purpose::GetPurposeNamespace(), Purpose::GetPurposeName(), NAME_None).GeneratePurposeID()));
 }
 
 FContentBrowserTileViewWidgetConstructor::FContentBrowserTileViewWidgetConstructor()
@@ -98,6 +100,29 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 		constexpr float ClassNameMaxHeight = 14.f;
 		const FName ItemShadowBorderName = FName(TEXT("ContentBrowser.AssetTileItem.DropShadow"));
 		bool bIsAsset = DataStorage->HasColumns<FAssetTag>(TargetRow);
+
+		const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(ParentWidgetRowHandle);
+		if (ViewParamsColumn && !ViewParamsColumn->NavigableConditions.IsEmpty())
+		{
+			// With a hierarchy, the navigable rows are the folders and the other rows are the assets
+			bIsAsset = !DataStorage->MatchesColumns(TargetRow, ViewParamsColumn->NavigableConditions);
+		}
+
+		TAttribute<FText> Label;
+		if (ViewParamsColumn)
+		{
+			Label = TAttribute<FText>::CreateLambda([GetItemLabel = ViewParamsColumn->GetItemLabel, TargetRow]()
+			{
+				return (*GetItemLabel)(TargetRow);
+			});
+		}
+		else
+		{
+			Label = RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
+			{
+				return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
+			});
+		}
 
 		// Maybe divide them into Folder and Asset
 		TSharedPtr<SBox> TileItem = SNew(SBox)
@@ -192,10 +217,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									SNew(STextBlock)
 									.ColorAndOpacity(FStyleColors::White)
 									.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
-									.Text(RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
-									{
-										return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
-									}))
+									.Text(Label)
 								]
 							]
 						]
@@ -220,10 +242,7 @@ TSharedPtr<SWidget> FContentBrowserTileViewWidgetConstructor::CreateWidget(UE::E
 									[
 										SNew(SInlineEditableTextBlock)
 											.Font(GetThumbnailFont())
-											.Text(RowBinder.BindData(&FAssetNameColumn::Name, [] (FName InName)
-											{
-												return FText::FromString(TedsAssetDataHelper::RemoveSlashFromStart(InName.ToString()));
-											}))
+											.Text(Label)
 											// TODO: Renaming logic for later, this should be synced between the actual AssetData and TEDS
 											// .OnBeginTextEdit()
 											// .OnTextCommitted()
@@ -434,7 +453,7 @@ FOptionalSize FContentBrowserTileViewWidgetConstructor::GetNameAreaMaxDesiredHei
 
 EVisibility FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelVisibility(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const
 {
-	return InTedsTileViewCommonArguments.DataStorage->HasColumns<FFolderTag>(InTedsTileViewCommonArguments.TargetRow) ? EVisibility::Collapsed : EVisibility::Visible;
+	return InTedsTileViewCommonArguments.bIsAsset ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FSlateColor FContentBrowserTileViewWidgetConstructor::GetAssetClassLabelTextColor(FTedsTileViewCommonArguments InTedsTileViewCommonArguments) const

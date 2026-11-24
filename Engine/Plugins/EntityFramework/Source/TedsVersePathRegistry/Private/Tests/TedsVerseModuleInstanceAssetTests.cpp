@@ -208,7 +208,8 @@ namespace UE::Editor::DataStorage::VerseModuleInstances::Tests
 			Test.TestNull(TEXT("The second backing asset was not loaded"), SecondAsset->Get(false));
 			Test.TestEqual(TEXT("The declaration relation is unchanged"), Storage.GetRelationObject(ValueRelation, FirstRow), DeclarationRow);
 			ReconcileAsset(Storage, FirstRow, *FirstAsset.Get());
-			Test.TestTrue(TEXT("Every reconcile requeues the relation"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
+			Test.TestTrue(TEXT("A reconcile with the same path keeps the relation"), IsLinked(FirstRow, FirstTarget));
+			Test.TestFalse(TEXT("A reconcile with the same path requeues nothing"), Storage.HasColumns<FUnresolvedVerseAssetRelationColumn>(FirstRow));
 		}
 
 		void ValidateReplacementAndRename()

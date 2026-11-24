@@ -3,11 +3,14 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Handles.h"
+#include "DataStorage/MapKey.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "Misc/Build.h"
+#include "Templates/Tuple.h"
 #include "Templates/ValueOrError.h"
 #include "UObject/NameTypes.h"
 
@@ -38,6 +41,11 @@ namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
 	struct FQueryDescription;
+
+	namespace Queries
+	{
+		class FConditions;
+	}
 
 	/**
 	 * Row's Verse path, built from the names of Row and its parents, with '.' before a name whose parent is a class or interface. "/" for
@@ -80,6 +88,15 @@ namespace UE::Editor::DataStorage
 	/** The Verse path rows directly inside Row. Returns NotAVersePathRow when Row isn't live, or RegistryNotReady. */
 	UE_INTERNAL UE_API TValueOrError<TArray<RowHandle>, UE::UnifiedError::FError> GetVersePathChildRows(ICoreProvider& Storage, RowHandle Row);
 
+	/**
+	 * The relation from a Verse path row to the row that contains it. Only the registry adds or removes these relations.
+	 * Returns RegistryNotReady until the registry has registered.
+	 */
+	UE_INTERNAL UE_API TValueOrError<RelationTypeHandle, UE::UnifiedError::FError> GetVersePathParentRelation(const ICoreProvider& Storage);
+
+	/** The mapping domain and key of the Verse path root. */
+	UE_INTERNAL UE_API TTuple<FName, FMapKey> GetVersePathRootMapping();
+
 	/** The kind of Verse definition a Verse path row stands for. Undetermined until a Verse compile says otherwise. */
 	enum class EVersePathKind : uint8
 	{
@@ -108,10 +125,25 @@ namespace UE::Editor::DataStorage
 	UE_INTERNAL UE_API TValueOrError<EVersePathKind, UE::UnifiedError::FError> GetVersePathKind(const ICoreProvider& Storage, RowHandle Row);
 
 	/** Row's own name, the last segment of its Verse path. Returns NotAVersePathRow when Row isn't a live Verse path row. */
-	UE_INTERNAL UE_API TValueOrError<FName, UE::UnifiedError::FError> GetVersePathName(ICoreProvider& Storage, RowHandle Row);
+	UE_INTERNAL UE_API TValueOrError<FName, UE::UnifiedError::FError> GetVersePathName(const ICoreProvider& Storage, RowHandle Row);
 
 	/** Whether Row has Flag. Returns NotAVersePathRow when Row isn't a live Verse path row. */
-	UE_INTERNAL UE_API TValueOrError<bool, UE::UnifiedError::FError> HasVersePathFlag(ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag);
+	UE_INTERNAL UE_API TValueOrError<bool, UE::UnifiedError::FError> HasVersePathFlag(const ICoreProvider& Storage, RowHandle Row, EVersePathFlag Flag);
+
+	/** Query conditions matching the Verse path rows of Kind. */
+	UE_INTERNAL UE_API Queries::FConditions MatchVersePathKind(EVersePathKind Kind);
+
+	/**
+	 * The Verse path row of the class that Row's class directly inherits from. Empty when Row has none.
+	 * Returns NotAVersePathRow when Row isn't a live Verse path row, or RegistryNotReady.
+	 */
+	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetVersePathSuperClassRow(const ICoreProvider& Storage, RowHandle Row);
+
+	/**
+	 * The TedsTypeInfo row of Row's class or interface. Empty when the class or interface isn't loaded.
+	 * Returns NotAVersePathRow when Row isn't a live Verse path row, or RegistryNotReady.
+	 */
+	UE_INTERNAL UE_API TValueOrError<FTedsRowHandle, UE::UnifiedError::FError> GetVersePathTypeInfoRow(const ICoreProvider& Storage, RowHandle Row);
 
 	/** A query matching the object rows of Verse module-level instances, for pickers that list them. */
 	UE_INTERNAL UE_API FQueryDescription SelectVerseModuleInstanceRows();

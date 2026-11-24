@@ -75,6 +75,7 @@ private:
 	RelationTypeHandle VersePathGrantsReadAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 	RelationTypeHandle VersePathGrantsWriteAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 	RelationTypeHandle VersePathGrantsConstructionAccessRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
+	RelationTypeHandle VersePathTypeInfoOfRelation = UE::Editor::DataStorage::InvalidRelationTypeHandle;
 
 	FTSTicker::FDelegateHandle InitialSyncTickerHandle;
 

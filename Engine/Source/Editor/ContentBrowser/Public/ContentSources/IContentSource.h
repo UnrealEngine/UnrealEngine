@@ -12,6 +12,7 @@
 #include "Framework/Views/ITypedTableView.h"
 #include "Internationalization/Text.h"
 #include "Misc/Optional.h"
+#include "Styling/SlateColor.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
@@ -29,6 +30,10 @@ namespace UE::Editor::ContentBrowser
 		using FOnItemDoubleClicked = TFunction<void(UE::Editor::DataStorage::RowHandle Row)>;
 
 		using FOnItemsContextMenuOpening = TFunction<TSharedPtr<SWidget>(TConstArrayView<UE::Editor::DataStorage::RowHandle> SelectedRows)>;
+
+		using FGetItemLabel = TFunction<FText(UE::Editor::DataStorage::RowHandle Row)>;
+
+		using FShouldShowItem = TFunction<bool(UE::Editor::DataStorage::RowHandle Row)>;
 
 		struct FHierarchyParams
 		{
@@ -49,6 +54,9 @@ namespace UE::Editor::ContentBrowser
 
 			// The heading shown above the navigation tree. No heading if left empty
 			FText TreeTitle;
+
+			// The tint of the folder icon in the navigation tree, for a navigable row without an FSlateColorColumn
+			FSlateColor FolderColor = FSlateColor::UseForeground();
 		};
 
 		// The query that populates the table viewer. With a hierarchy, the table viewer shows the rows of this query
@@ -74,6 +82,15 @@ namespace UE::Editor::ContentBrowser
 		// Builds the right-click menu from the rows selected at the moment of the click, navigable rows
 		// included. Return null for no menu.
 		FOnItemsContextMenuOpening OnContextMenuOpening;
+
+		// Returns the label of a row, shown on its tile, in the navigation tree and in the breadcrumb, and used to sort the
+		// rows when Hierarchy is set. When unset, the label is the name in the FAssetNameColumn of the row. Runs on worker
+		// threads while the rows sort, so read only TEDS columns
+		FGetItemLabel GetItemLabel;
+
+		// Returns false to hide a row of QueryDescription from the table viewer, for a test which the query cannot express,
+		// such as a test which follows a relation. When unset, the table viewer shows every row of the query
+		FShouldShowItem ShouldShowItem;
 	};
 
 	/*

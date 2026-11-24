@@ -9,6 +9,7 @@
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
+#include "Engine/Blueprint.h"
 #include "Logging/LogMacros.h"
 #include "TedsAssetDataColumns.h"
 #include "TedsTypeInfoUtils.h"
@@ -185,6 +186,31 @@ void UVerseTypeAssetRelationFactory::RegisterQueries(UE::Editor::DataStorage::IC
 		.Where()
 			.All<FVerseTypeInfoTag>()
 			.None<FVerseAssetTag>()
+		.Compile());
+
+	// A Blueprint class with a Verse path, such as the class of an entity prefab, gets the relation to the asset row of its
+	// Blueprint. It gets no FVerseAssetTag, so the Verse asset picker list and the property editor do not treat it as a Verse
+	// asset type.
+	DataStorage.RegisterQuery(
+		Select(
+			TEXT("Classify Blueprint type rows with a Verse path"),
+			FProcessor(EQueryTickPhase::PostPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage))
+				.MakeActivatable(TypeInfo::PostClassSetupActionName)
+				.SetExecutionMode(EExecutionMode::GameThread),
+			[&DataStorage, RelationType](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
+			{
+				const UClass* TypeClass = ClassTypeColumn.TypeInfo.Get();
+				const UBlueprint* Blueprint = TypeClass ? Cast<UBlueprint>(TypeClass->ClassGeneratedBy) : nullptr;
+				if (!Blueprint || !TypeClass->GetVersePath().IsValid() || DataStorage.HasRelationObject(RelationType, Row))
+				{
+					return;
+				}
+
+				Context.AddColumn(Row, FUnresolvedVerseAssetRelationColumn{ .AssetPath = FSoftObjectPath(Blueprint) });
+			})
+		.Where()
+			.All<FClassTypeInfoTag>()
+			.None<FVerseTypeInfoTag, FVerseAssetTag, FUnresolvedVerseAssetRelationColumn>()
 		.Compile());
 
 	// Asset rows stream into TEDS over the whole asset registry scan, so pending references are polled per tick.

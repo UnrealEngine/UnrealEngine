@@ -1,0 +1,404 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VerseTileWidget.h"
+
+#include "VerseAssetUtils.h"
+#include "VerseContentBrowserStyle.h"
+#include "VersePathKinds.h"
+
+#include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Internationalization/Text.h"
+#include "Math/UnrealMathUtility.h"
+#include "Misc/Optional.h"
+#include "Styling/AppStyle.h"
+#include "Styling/ISlateStyle.h"
+#include "Styling/SlateColor.h"
+#include "Styling/SlateStyleRegistry.h"
+#include "AssetRegistry/AssetData.h"
+#include "AssetThumbnail.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
+#include "TedsAssetDataColumns.h"
+#include "TedsAssetDataHelper.h"
+#include "TedsAssetDataWidgetColumns.h"
+#include "TedsTableViewerUtils.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "TedsVersePathRegistry.h"
+#include "Templates/Function.h"
+#include "ThumbnailRendering/ThumbnailManager.h"
+#include "UObject/SoftObjectPath.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Text/STextBlock.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(VerseTileWidget)
+
+namespace VerseContentBrowser::Private
+{
+	/** The size used by FAssetThumbnailWidgetConstructor when the table viewer row has no size */
+	constexpr float DefaultThumbnailSize = 64.f;
+
+	/**
+	 * Returns the edge length of the thumbnail, read the same way as FAssetThumbnailWidgetConstructor does:
+	 * FSizeValueColumn on the table viewer row, plus the size offset the tile view passes in the metadata
+	 */
+	static TAttribute<FOptionalSize> MakeThumbnailSizeAttribute(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RowHandle SizeRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+
+		float ThumbnailSizeOffset = 0.f;
+		const FMetaDataEntryView ThumbnailSizeOffsetMetaData = Arguments.FindGeneric(TedsAssetDataHelper::MetaDataNames::GetThumbnailSizeOffsetMetaDataName());
+		if (ThumbnailSizeOffsetMetaData.IsSet() && ThumbnailSizeOffsetMetaData.IsType<double>())
+		{
+			ThumbnailSizeOffset = static_cast<float>(*ThumbnailSizeOffsetMetaData.TryGetExact<double>());
+		}
+		return FAttributeBinder(SizeRow, DataStorage).BindData(
+			&FSizeValueColumn_Experimental::SizeValue,
+			[ThumbnailSizeOffset](float InSizeValue)
+			{
+				const float Size = FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue;
+				return FOptionalSize(Size + ThumbnailSizeOffset);
+			});
+	}
+
+	static TOptional<bool> FindBoolMetaData(const UE::Editor::DataStorage::FMetaDataView& Arguments, FName Name)
+	{
+		const UE::Editor::DataStorage::FMetaDataEntryView MetaData = Arguments.FindGeneric(Name);
+		if (MetaData.IsSet() && MetaData.IsType<bool>())
+		{
+			return *MetaData.TryGetExact<bool>();
+		}
+		return {};
+	}
+
+	/**
+	 * Returns the thumbnail options, read the same way as FAssetThumbnailWidgetConstructor does: the options the tile
+	 * view passes in the metadata, and the generic thumbnail size from FSizeValueColumn on the table viewer row
+	 */
+	static FAssetThumbnailConfig MakeThumbnailConfig(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const UE::Editor::DataStorage::FMetaDataView& Arguments)
+	{
+		using namespace UE::Editor::DataStorage;
+		using namespace TedsAssetDataHelper::MetaDataNames;
+
+		FAssetThumbnailConfig ThumbnailConfig;
+		ThumbnailConfig.bAllowFadeIn = FindBoolMetaData(Arguments, GetThumbnailFadeInMetaDataName()).Get(ThumbnailConfig.bAllowFadeIn);
+		ThumbnailConfig.bAllowHintText = FindBoolMetaData(Arguments, GetThumbnailHintTextMetaDataName()).Get(ThumbnailConfig.bAllowHintText);
+		ThumbnailConfig.bAllowRealTimeOnHovered = FindBoolMetaData(Arguments, GetThumbnailRealTimeOnHoveredMetaDataName()).Get(ThumbnailConfig.bAllowRealTimeOnHovered);
+		ThumbnailConfig.AllowAssetStatusThumbnailOverlay = FindBoolMetaData(Arguments, GetThumbnailStatusMetaDataName()).Get(ThumbnailConfig.AllowAssetStatusThumbnailOverlay.Get());
+
+		// The generic thumbnail of an asset with no rendered thumbnail grows with the tile
+		FAttributeBinder TableViewerRowBinder(TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow), DataStorage);
+		ThumbnailConfig.GenericThumbnailSize = TableViewerRowBinder.BindData(
+			&FSizeValueColumn_Experimental::SizeValue,
+			[](float InSizeValue)
+			{
+				return static_cast<int32>(FMath::IsNearlyZero(InSizeValue) ? DefaultThumbnailSize : InSizeValue);
+			});
+		return ThumbnailConfig;
+	}
+
+	/** Returns the real thumbnail of the Verse asset, or the Verse class icon when the row has no Verse asset */
+	static TSharedRef<SWidget> MakeThumbnail(
+		const FAssetData& VerseAssetData,
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle WidgetRow,
+		const TAttribute<FOptionalSize>& ThumbnailSize,
+		const FAssetThumbnailConfig& TileThumbnailConfig)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		// The tile view border is an outline that follows the hover and the selection state
+		FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+		TAttribute<const FSlateBrush*> BorderImage = FAppStyle::GetBrush("AssetThumbnail.AssetBorder");
+		const bool bHasBorderBrushColumn = DataStorage->HasColumns<FOnGetWidgetSlateBrushColumn_Experimental>(WidgetRow);
+		if (bHasBorderBrushColumn)
+		{
+			BorderImage = WidgetRowBinder.BindEventAttribute(
+				&FOnGetWidgetSlateBrushColumn_Experimental::OnGetWidgetSlateBrush,
+				FAppStyle::GetNoBrush());
+		}
+
+		if (VerseAssetData.IsValid())
+		{
+			FAssetThumbnailConfig ThumbnailConfig = TileThumbnailConfig;
+			ThumbnailConfig.bForceGenericThumbnail = false;
+			ThumbnailConfig.AllowAssetSpecificThumbnailOverlay = true;
+			ThumbnailConfig.ThumbnailLabel = EThumbnailLabel::ClassName;
+			ThumbnailConfig.ShowAssetColor = true;
+			ThumbnailConfig.ShowAssetBorder = true;
+			if (bHasBorderBrushColumn)
+			{
+				ThumbnailConfig.AssetBorderImageOverride = BorderImage;
+			}
+
+			constexpr uint32 ThumbnailResolution = 256;
+			const TSharedRef<FAssetThumbnail> AssetThumbnail = MakeShared<FAssetThumbnail>(
+				VerseAssetData,
+				ThumbnailResolution,
+				ThumbnailResolution,
+				UThumbnailManager::Get().GetSharedThumbnailPool());
+
+			const TSharedRef<SWidget> ThumbnailWidget = AssetThumbnail->MakeThumbnailWidget(ThumbnailConfig);
+
+			// The row already has the tooltip of the table viewer
+			if (DataStorage->HasColumns<FTedsTableViewerHasTooltipTag>(WidgetRow))
+			{
+				ThumbnailWidget->SetToolTip(nullptr);
+			}
+
+			return SNew(SBox)
+				.WidthOverride(ThumbnailSize)
+				.HeightOverride(ThumbnailSize)
+				[
+					ThumbnailWidget
+				];
+		}
+
+		const ISlateStyle* VerseStyle = FSlateStyleRegistry::FindSlateStyle(FVerseContentBrowserStyle::GetVerseContentBrowserStyleSetName());
+		const FSlateBrush* IconBrush = VerseStyle ? VerseStyle->GetBrush(FVerseContentBrowserStyle::VerseClassThumbnail) : FAppStyle::GetNoBrush();
+
+		// The icon fills the tile, so a vector brush is drawn at the tile size. The padding keeps it off the border
+		const TAttribute<FMargin> IconPadding = TAttribute<FMargin>::CreateLambda(
+			[ThumbnailSize]()
+			{
+				constexpr float IconPaddingFraction = 0.18f;
+				const FOptionalSize Size = ThumbnailSize.Get();
+				return FMargin((Size.IsSet() ? Size.Get() : DefaultThumbnailSize) * IconPaddingFraction);
+			});
+
+		return SNew(SBox)
+			.WidthOverride(ThumbnailSize)
+			.HeightOverride(ThumbnailSize)
+			[
+				SNew(SBorder)
+				.Padding(0.f)
+				.BorderImage(FAppStyle::GetBrush("ContentBrowser.AssetTileItem.ThumbnailAreaBackground"))
+				[
+					SNew(SBorder)
+					.Padding(IconPadding)
+					.BorderImage(BorderImage)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SImage)
+						.Image(IconBrush)
+					]
+				]
+			];
+	}
+
+	/** Returns the super class of the row, such as "entity", or the kind of the row when it has no super class, such as "constant" */
+	static FText GetSubtitle(const UE::Editor::DataStorage::ICoreProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row)
+	{
+		using namespace UE::Editor::DataStorage;
+
+		const RowHandle SuperClassRow = GetVersePathSuperClassRow(DataStorage, Row).GetValueOr(FTedsRowHandle{});
+		if (const TValueOrError<FName, UE::UnifiedError::FError> SuperClassName = GetVersePathName(DataStorage, SuperClassRow);
+			SuperClassName.HasValue())
+		{
+			return FText::FromName(SuperClassName.GetValue());
+		}
+		return VerseContentBrowser::GetVersePathKindText(DataStorage, Row);
+	}
+
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnMakeThumbnail, const FAssetData& /*VerseAssetData*/);
+
+	/**
+	 * Builds its thumbnail again when the Verse asset of the row changes. A tile built before the asset registry scan
+	 * shows the icon until its row gets a Verse asset
+	 */
+	class SVerseAssetThumbnail : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SVerseAssetThumbnail) {}
+			SLATE_ATTRIBUTE(FAssetData, VerseAssetData)
+			SLATE_EVENT(FOnMakeThumbnail, OnMakeThumbnail)
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& Arguments)
+		{
+			VerseAssetData = Arguments._VerseAssetData;
+			OnMakeThumbnail = Arguments._OnMakeThumbnail;
+			ShownAssetData = VerseAssetData.Get();
+			ChildSlot
+			[
+				OnMakeThumbnail.Execute(ShownAssetData)
+			];
+		}
+
+		// SWidget
+		virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+		{
+			SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+			// Only a new asset path or class needs a new thumbnail. FAssetThumbnailPool keeps one image for each asset path
+			// and size, and refreshes it when the thumbnail changes or the asset loads
+			FAssetData CurrentAssetData = VerseAssetData.Get();
+			if (CurrentAssetData.GetSoftObjectPath() != ShownAssetData.GetSoftObjectPath()
+				|| CurrentAssetData.AssetClassPath != ShownAssetData.AssetClassPath)
+			{
+				ShownAssetData = MoveTemp(CurrentAssetData);
+				ChildSlot
+				[
+					OnMakeThumbnail.Execute(ShownAssetData)
+				];
+			}
+		}
+		// ~SWidget
+
+	private:
+		TAttribute<FAssetData> VerseAssetData;
+		FOnMakeThumbnail OnMakeThumbnail;
+		// The asset data of the current thumbnail
+		FAssetData ShownAssetData;
+	};
+} // namespace VerseContentBrowser::Private
+
+template <>
+struct TWidgetTypeTraits<VerseContentBrowser::Private::SVerseAssetThumbnail>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
+void UVerseTileWidgetFactory::RegisterWidgetConstructors(
+	UE::Editor::DataStorage::ICoreProvider& DataStorage,
+	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	const FConditions AssetConditions = VerseContentBrowser::MakeAssetConditions();
+	const FConditions FolderConditions = VerseContentBrowser::MakeFolderConditions();
+
+	DataStorageUi.RegisterWidgetFactory<FVerseAssetSubtitleWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "ItemType", NAME_None).GeneratePurposeID()),
+		AssetConditions);
+
+	DataStorageUi.RegisterWidgetFactory<FVerseAssetThumbnailWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID()),
+		AssetConditions);
+
+	DataStorageUi.RegisterWidgetFactory<FVerseFolderThumbnailWidgetConstructor>(
+		DataStorageUi.FindPurpose(IUiProvider::FPurposeInfo("ContentBrowser", "Thumbnail", NAME_None).GeneratePurposeID()),
+		FolderConditions);
+}
+
+FVerseAssetSubtitleWidgetConstructor::FVerseAssetSubtitleWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseAssetSubtitleWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace VerseContentBrowser::Private;
+
+	// The tile view sets the font and the color of the default type label on the widget row
+	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+	return SNew(STextBlock)
+		.Font(WidgetRowBinder.BindData(
+			&FFontStyleColumn_Experimental::FontInfo,
+			FAppStyle::GetFontStyle("ContentBrowser.AssetTileViewClassNameFont")))
+		.ColorAndOpacity(WidgetRowBinder.BindEventAttribute(
+			&FOnGetWidgetColorAndOpacityColumn_Experimental::OnGetWidgetColorAndOpacity,
+			FSlateColor::UseForeground()))
+		.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+		.Text_Lambda([DataStorage, TargetRow]()
+		{
+			// A recompile can change the parent class and keep the row, so the subtitle is an attribute
+			return GetSubtitle(*DataStorage, TargetRow);
+		});
+}
+
+FVerseAssetThumbnailWidgetConstructor::FVerseAssetThumbnailWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseAssetThumbnailWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace VerseContentBrowser::Private;
+
+	const TAttribute<FOptionalSize> ThumbnailSize = MakeThumbnailSizeAttribute(DataStorage, WidgetRow, Arguments);
+	const FAssetThumbnailConfig TileThumbnailConfig = MakeThumbnailConfig(DataStorage, WidgetRow, Arguments);
+
+	return SNew(SVerseAssetThumbnail)
+		.VerseAssetData_Lambda([DataStorage, TargetRow]()
+		{
+			return VerseContentBrowser::FindVerseAssetData(*DataStorage, TargetRow);
+		})
+		.OnMakeThumbnail_Lambda([DataStorage, WidgetRow, ThumbnailSize, TileThumbnailConfig](const FAssetData& VerseAssetData)
+		{
+			return MakeThumbnail(VerseAssetData, DataStorage, WidgetRow, ThumbnailSize, TileThumbnailConfig);
+		});
+}
+
+FVerseFolderThumbnailWidgetConstructor::FVerseFolderThumbnailWidgetConstructor()
+	: FSimpleWidgetConstructor(StaticStruct())
+{
+}
+
+TSharedPtr<SWidget> FVerseFolderThumbnailWidgetConstructor::CreateWidget(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	UE::Editor::DataStorage::RowHandle TargetRow,
+	UE::Editor::DataStorage::RowHandle WidgetRow,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace VerseContentBrowser::Private;
+
+	// The default folder thumbnail reads the padding from the table viewer row, not from the thumbnail row
+	const RowHandle TableViewerRow = TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow);
+	FAttributeBinder TableViewerRowBinder(TableViewerRow, DataStorage);
+	const TAttribute<FMargin> Padding = TableViewerRowBinder.BindData(&FWidgetPaddingColumn_Experimental::Padding, FMargin(0.f));
+
+	// The same icon and shadow as the default thumbnail of a normal folder, with the folder color of the Verse content source
+	const FSlateBrush* FolderImage = FAppStyle::GetBrush(FName(TEXT("ContentBrowser.ListViewFolderIcon")));
+	const FSlateBrush* ShadowFolderImage = FAppStyle::GetBrush(FName(TEXT("ContentBrowser.FolderItem.DropShadow")));
+	const FContentSourceViewParamsColumn* ViewParamsColumn = DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerRow);
+	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground();
+	const TAttribute<FOptionalSize> ThumbnailSize = MakeThumbnailSizeAttribute(DataStorage, WidgetRow, Arguments);
+
+	return SNew(SBox)
+		.Padding(Padding)
+		[
+			SNew(SBox)
+			.WidthOverride(ThumbnailSize)
+			.HeightOverride(ThumbnailSize)
+			[
+				SNew(SBorder)
+				.BorderImage(ShadowFolderImage)
+				.Padding(FMargin(0.f, 0.f, 2.0f, 2.0f))
+				[
+					SNew(SImage)
+					.Image(FolderImage)
+					.ColorAndOpacity(FolderColor)
+				]
+			]
+		];
+}

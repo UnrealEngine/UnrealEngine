@@ -3,7 +3,7 @@
 #include "NavigationTreeRowWidget.h"
 
 #include "TedsTableViewerUtils.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
+#include "ContentSources/Columns/ContentSourcesColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
@@ -29,17 +29,15 @@ void UNavigationTreeRowWidgetFactory::RegisterWidgetPurposes(UE::Editor::DataSto
 	using namespace UE::Editor::DataStorage;
 	DataStorageUi.RegisterWidgetPurpose(
 		IUiProvider::FPurposeInfo("ContentBrowser", "NavigationTreeRow", NAME_None,
-			IUiProvider::EPurposeType::UniqueByNameAndColumn,
+			IUiProvider::EPurposeType::UniqueByName,
 			LOCTEXT("NavigationTreeRow_PurposeDescription", "Widget that displays a row in the navigation tree of a Content Browser content source")));
 }
 
 void UNavigationTreeRowWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
-	using namespace UE::Editor::DataStorage::Queries;
-	DataStorageUi.RegisterWidgetFactory<FNavigationTreeRowWidgetConstructor>(
-		DataStorageUi.FindPurpose(GetWidgetPurpose()),
-		TColumn<FTypedElementLabelColumn>());
+	// No row conditions, because the navigable rows of a content source can have any columns
+	DataStorageUi.RegisterWidgetFactory<FNavigationTreeRowWidgetConstructor>(DataStorageUi.FindPurpose(GetWidgetPurpose()));
 }
 
 FNavigationTreeRowWidgetConstructor::FNavigationTreeRowWidgetConstructor()
@@ -64,6 +62,18 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
 	const RowHandle ItemUiRow = TableViewerUtils::GetTableViewerRowUiRow(DataStorage, WidgetRow);
 
+	const FContentSourceViewParamsColumn* ViewParamsColumn =
+		DataStorage->GetColumn<FContentSourceViewParamsColumn>(TableViewerUtils::GetTableViewerUiRow(DataStorage, WidgetRow));
+	const FSlateColor FolderColor = ViewParamsColumn ? ViewParamsColumn->FolderColor : FSlateColor::UseForeground();
+	TAttribute<FText> Label;
+	if (ViewParamsColumn)
+	{
+		Label = TAttribute<FText>::CreateLambda([GetItemLabel = ViewParamsColumn->GetItemLabel, TargetRow]()
+		{
+			return (*GetItemLabel)(TargetRow);
+		});
+	}
+
 	return SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
@@ -75,14 +85,14 @@ TSharedPtr<SWidget> FNavigationTreeRowWidgetConstructor::CreateWidget(
 			{
 				return FAppStyle::GetBrush(DataStorage->HasColumns<FExpandedInUITag>(ItemUiRow) ? "Icons.FolderOpen" : "Icons.FolderClosed");
 			})
-			.ColorAndOpacity(TargetRowBinder.BindData(&FSlateColorColumn::Color, FSlateColor::UseForeground()))
+			.ColorAndOpacity(TargetRowBinder.BindData(&FSlateColorColumn::Color, FolderColor))
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
-			.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
+			.Text(MoveTemp(Label))
 		];
 }
 

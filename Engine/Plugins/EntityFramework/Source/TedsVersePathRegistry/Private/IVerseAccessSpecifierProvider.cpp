@@ -23,6 +23,7 @@ namespace UE::Editor::DataStorage
 	const FName VersePathGrantsReadAccessRelationName = "VersePathGrantsReadAccess";
 	const FName VersePathGrantsWriteAccessRelationName = "VersePathGrantsWriteAccess";
 	const FName VersePathGrantsConstructionAccessRelationName = "VersePathGrantsConstructionAccess";
+	const FName VersePathTypeInfoOfRelationName = "VersePathTypeInfoOf";
 
 	IVerseAccessSpecifierProvider* GetVerseAccessSpecifierProvider()
 	{

@@ -8,9 +8,11 @@
 #include "Containers/Array.h"
 #include "Containers/Set.h"
 #include "Containers/StringView.h"
+#include "Containers/Ticker.h"
 #include "Containers/UnrealString.h"
 #include "DataStorage/Features.h"
 #include "DataStorage/MapKey.h"
+#include "Elements/Columns/TedsTypeInfoColumns.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -97,6 +99,44 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 			TestTrue(What, Result.HasError() && Result.GetError() == Expected);
 		}
 
+		/** Type info rows a test adds, removed after the test. */
+		TArray<RowHandle> TypeInfoRows;
+
+		/** Adds a class type info row for VersePath, as TedsTypeInfo does for a loaded class. */
+		RowHandle AddClassTypeInfoRow(const FString& VersePath)
+		{
+			const RowHandle Row = Storage->AddRow(Storage->FindTable(TypeInfo::TypeTableName));
+			Storage->AddColumn<FTypeInfoTag>(Row);
+			Storage->AddColumn<FClassTypeInfoTag>(Row);
+			Storage->AddColumn(Row, FTypeInfoVersePathColumn{ .VersePath = FText::FromString(VersePath) });
+			TypeInfoRows.Add(Row);
+			return Row;
+		}
+
+		bool IsTypeInfoRowOf(RowHandle TypeInfoRow, RowHandle VersePathRow) const
+		{
+			return GetVersePathTypeInfoRow(*Storage, VersePathRow).GetValueOr(FTedsRowHandle{}) == TypeInfoRow;
+		}
+
+		/** Ticker handles of the waits a test starts, removed after the test. */
+		TArray<FTSTicker::FDelegateHandle> WaitTickerHandles;
+
+		/** Calls Done once Condition is true, or after MaxFrames frames, so a query of a later TEDS update can run first. */
+		void WaitUntil(TFunction<bool()> Condition, const FDoneDelegate& Done, int32 MaxFrames = 60)
+		{
+			WaitTickerHandles.Add(FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[Condition = MoveTemp(Condition), Done, FramesLeft = MaxFrames](float) mutable
+				{
+					FramesLeft--;
+					if (Condition() || FramesLeft <= 0)
+					{
+						Done.Execute();
+						return false;
+					}
+					return true;
+				})));
+		}
+
 		/** Paths a test grants without declaring them, so their stub rows are removed too. */
 		TArray<FString> StubPaths;
 
@@ -175,10 +215,26 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 
 		AfterEach([this]()
 		{
+			for (const FTSTicker::FDelegateHandle& WaitTickerHandle : WaitTickerHandles)
+			{
+				FTSTicker::RemoveTicker(WaitTickerHandle);
+			}
+			WaitTickerHandles.Reset();
 			if (Storage && Registry)
 			{
 				RemoveEverythingUnderDomain();
 			}
+			if (Storage)
+			{
+				for (const RowHandle Row : TypeInfoRows)
+				{
+					if (Storage->IsRowAvailable(Row))
+					{
+						Storage->RemoveRow(Row);
+					}
+				}
+			}
+			TypeInfoRows.Reset();
 			StubPaths.Reset();
 			Writer.Reset();
 			Registry.Reset();
@@ -261,6 +317,197 @@ namespace UE::Editor::DataStorage::VersePathRegistryApi::Tests
 					GetVersePathChildRows(*Storage, RootRow).GetValueOr(TArray<RowHandle>()).Contains(DomainRow));
 				TestEqual(TEXT("The root's path is \"/\""), GetVersePathStringForRow(*Storage, RootRow).GetValueOr(FString()), FString(TEXT("/")));
 				TestEqual(TEXT("Paths leave the root out"), GetVersePathStringForRow(*Storage, ModRow).GetValueOr(FString()), Path(TEXT("/Mod")));
+			});
+
+			It("WalksTheTreeThroughTheParentRelationFromTheRootMapping", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Compile();
+
+				const TValueOrError<RelationTypeHandle, FError> ParentRelation = GetVersePathParentRelation(*Storage);
+				if (!TestTrue(TEXT("The parent relation is registered"), ParentRelation.HasValue()))
+				{
+					return;
+				}
+				TestEqual(TEXT("The relation links the module to its domain"),
+					Storage->GetRelationObject(ParentRelation.GetValue(), RowAt(Path(TEXT("/Mod")))), RowAt(Domain));
+
+				const TTuple<FName, FMapKey> RootMapping = GetVersePathRootMapping();
+				TestEqual(TEXT("The root mapping names the root row"),
+					Storage->LookupMappedRow(RootMapping.Get<0>(), RootMapping.Get<1>()),
+					GetVersePathRootRow(*Storage).GetValueOr(FTedsRowHandle{}));
+			});
+
+			It("MatchesOnlyTheRowsOfTheGivenKind", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder/Count")), .Kind = EPathKind::Data});
+				Compile();
+
+				Queries::FConditions Conditions = MatchVersePathKind(EVersePathKind::Module);
+				Conditions.Compile(Queries::FEditorStorageQueryConditionCompileContext(Storage));
+				TestFalse(TEXT("The domain doesn't match"), Storage->MatchesColumns(RowAt(Domain), Conditions));
+				TestTrue(TEXT("The module matches"), Storage->MatchesColumns(RowAt(Path(TEXT("/Mod"))), Conditions));
+				TestFalse(TEXT("The class doesn't match"), Storage->MatchesColumns(RowAt(Path(TEXT("/Mod/Holder"))), Conditions));
+				TestFalse(TEXT("The field doesn't match"), Storage->MatchesColumns(RowAt(Path(TEXT("/Mod/Holder/Count"))), Conditions));
+			});
+
+			It("ReportsTheSuperClassOfAClass", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Shape")), .Kind = EPathKind::Class});
+				Registry->Add({.Path = Path(TEXT("/Mod/Square")), .Kind = EPathKind::Class, .ClassSuper = Path(TEXT("/Mod/Shape"))});
+				Compile();
+
+				TestEqual(TEXT("A subclass reports its super class"),
+					GetVersePathSuperClassRow(*Storage, RowAt(Path(TEXT("/Mod/Square")))).GetValueOr(FTedsRowHandle{}),
+					RowAt(Path(TEXT("/Mod/Shape"))));
+				const TValueOrError<FTedsRowHandle, FError> NoSuperClass = GetVersePathSuperClassRow(*Storage, RowAt(Path(TEXT("/Mod/Shape"))));
+				TestTrue(TEXT("A class with no super class reports none"), NoSuperClass.HasValue() && NoSuperClass.GetValue() == FTedsRowHandle{});
+			});
+		});
+
+		Describe("Linking type info rows", [this]()
+		{
+			It("ReportsNoTypeInfoRowForAClassThatIsNotLoaded", [this]()
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+
+				const TValueOrError<FTedsRowHandle, FError> Row = GetVersePathTypeInfoRow(*Storage, RowAt(Path(TEXT("/Mod/Holder"))));
+				TestTrue(TEXT("The class has no type info row"), Row.HasValue() && Row.GetValue() == FTedsRowHandle{});
+				TestFailsWith(TEXT("A row that isn't a Verse path row is refused"),
+					GetVersePathTypeInfoRow(*Storage, InvalidRowHandle), VersePathRegistry::NotAVersePathRow);
+			});
+
+			LatentIt("LinksATypeInfoRowAddedAfterItsClassRow", [this](const FDoneDelegate& Done)
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+
+				// The link query runs before the type info row exists, so only the observer of the new type info row can link it
+				WaitUntil(
+					[]() { return false; },
+					FDoneDelegate::CreateLambda([this, HolderRow, Done]()
+					{
+						const RowHandle TypeInfoRow = AddClassTypeInfoRow(Path(TEXT("/Mod/Holder")));
+
+						WaitUntil(
+							[this, TypeInfoRow, HolderRow]() { return IsTypeInfoRowOf(TypeInfoRow, HolderRow); },
+							FDoneDelegate::CreateLambda([this, TypeInfoRow, HolderRow, Done]()
+							{
+								TestTrue(TEXT("The type info row is linked to its class row"), IsTypeInfoRowOf(TypeInfoRow, HolderRow));
+								Done.Execute();
+							}));
+					}),
+					/*MaxFrames=*/ 3);
+			});
+
+			LatentIt("LinksATypeInfoRowAddedBeforeItsClassRow", [this](const FDoneDelegate& Done)
+			{
+				const RowHandle TypeInfoRow = AddClassTypeInfoRow(Path(TEXT("/Mod/Holder")));
+
+				// The link query runs while the class row is missing, so only the class row which appears later can link it
+				WaitUntil(
+					[]() { return false; },
+					FDoneDelegate::CreateLambda([this, TypeInfoRow, Done]()
+					{
+						Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+						Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+						Compile();
+						const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+
+						WaitUntil(
+							[this, TypeInfoRow, HolderRow]() { return IsTypeInfoRowOf(TypeInfoRow, HolderRow); },
+							FDoneDelegate::CreateLambda([this, TypeInfoRow, HolderRow, Done]()
+							{
+								TestTrue(TEXT("The type info row is linked once its class row appears"), IsTypeInfoRowOf(TypeInfoRow, HolderRow));
+								Done.Execute();
+							}));
+					}),
+					/*MaxFrames=*/ 3);
+			});
+
+			LatentIt("DoesNotLinkATypeInfoRowToAModule", [this](const FDoneDelegate& Done)
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Compile();
+				const RowHandle ModRow = RowAt(Path(TEXT("/Mod")));
+				AddClassTypeInfoRow(Path(TEXT("/Mod")));
+
+				WaitUntil(
+					[]() { return false; },
+					FDoneDelegate::CreateLambda([this, ModRow, Done]()
+					{
+						const TValueOrError<FTedsRowHandle, FError> ModTypeInfoRow = GetVersePathTypeInfoRow(*Storage, ModRow);
+						TestTrue(TEXT("A module gets no type info row"), ModTypeInfoRow.HasValue() && ModTypeInfoRow.GetValue() == FTedsRowHandle{});
+						Done.Execute();
+					}),
+					/*MaxFrames=*/ 3);
+			});
+
+			LatentIt("KeepsTheFirstTypeInfoRowWhenASecondOneHasTheSameVersePath", [this](const FDoneDelegate& Done)
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+				const RowHandle HolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				const RowHandle FirstTypeInfoRow = AddClassTypeInfoRow(Path(TEXT("/Mod/Holder")));
+
+				WaitUntil(
+					[this, FirstTypeInfoRow, HolderRow]() { return IsTypeInfoRowOf(FirstTypeInfoRow, HolderRow); },
+					FDoneDelegate::CreateLambda([this, FirstTypeInfoRow, HolderRow, Done]()
+					{
+						const RowHandle SecondTypeInfoRow = AddClassTypeInfoRow(Path(TEXT("/Mod/Holder")));
+
+						WaitUntil(
+							[]() { return false; },
+							FDoneDelegate::CreateLambda([this, FirstTypeInfoRow, SecondTypeInfoRow, HolderRow, Done]()
+							{
+								TestTrue(TEXT("The first type info row stays linked"), IsTypeInfoRowOf(FirstTypeInfoRow, HolderRow));
+								TestFalse(TEXT("The second type info row isn't linked"),
+									Storage->IsRowAvailable(Storage->GetRelationObject(
+										Storage->FindRelationType(VersePathTypeInfoOfRelationName),
+										SecondTypeInfoRow)));
+								Done.Execute();
+							}),
+							/*MaxFrames=*/ 3);
+					}));
+			});
+
+			LatentIt("LinksATypeInfoRowAgainWhenItsClassRowIsRemovedAndAddedBack", [this](const FDoneDelegate& Done)
+			{
+				Registry->Add({.Path = Path(TEXT("/Mod")), .Kind = EPathKind::Module});
+				Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+				Compile();
+				const RowHandle FirstHolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+				const RowHandle TypeInfoRow = AddClassTypeInfoRow(Path(TEXT("/Mod/Holder")));
+
+				WaitUntil(
+					[this, TypeInfoRow, FirstHolderRow]() { return IsTypeInfoRowOf(TypeInfoRow, FirstHolderRow); },
+					FDoneDelegate::CreateLambda([this, TypeInfoRow, FirstHolderRow, Done]()
+					{
+						TestTrue(TEXT("The type info row is linked to the first class row"), IsTypeInfoRowOf(TypeInfoRow, FirstHolderRow));
+
+						// A compile which removes the class and adds it back gives it a new row, and CleanUp removes the old link
+						Registry->Remove(Path(TEXT("/Mod/Holder")));
+						Compile();
+						Registry->Add({.Path = Path(TEXT("/Mod/Holder")), .Kind = EPathKind::Class});
+						Compile();
+						const RowHandle SecondHolderRow = RowAt(Path(TEXT("/Mod/Holder")));
+
+						WaitUntil(
+							[this, TypeInfoRow, SecondHolderRow]() { return IsTypeInfoRowOf(TypeInfoRow, SecondHolderRow); },
+							FDoneDelegate::CreateLambda([this, TypeInfoRow, SecondHolderRow, Done]()
+							{
+								TestTrue(TEXT("The type info row is linked to the new class row"), IsTypeInfoRowOf(TypeInfoRow, SecondHolderRow));
+								Done.Execute();
+							}));
+					}));
 			});
 		});
 
