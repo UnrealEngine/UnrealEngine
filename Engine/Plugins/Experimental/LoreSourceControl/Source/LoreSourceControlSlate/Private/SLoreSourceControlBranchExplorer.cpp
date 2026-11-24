@@ -872,6 +872,21 @@ public:
 		BranchRowStyle.SetInactiveBrush(FSlateColorBrush(FStyleColors::SelectParent));
 		BranchRowStyle.SetInactiveHoveredBrush(FSlateColorBrush(FStyleColors::SelectParent));
 
+		// Like a menu, hovering a row highlights it as the selection does
+		const FSlateColorBrush SelectBrush(FStyleColors::Select);
+		BranchSelectorRowStyle = FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("TableView.Row");
+		BranchSelectorRowStyle.SetActiveBrush(SelectBrush);
+		BranchSelectorRowStyle.SetActiveHoveredBrush(SelectBrush);
+		BranchSelectorRowStyle.SetInactiveBrush(SelectBrush);
+		BranchSelectorRowStyle.SetInactiveHoveredBrush(SelectBrush);
+		// Rows are otherwise recessed, darker than the popup
+		BranchSelectorRowStyle.SetEvenRowBackgroundBrush(FSlateNoResource());
+		BranchSelectorRowStyle.SetOddRowBackgroundBrush(FSlateNoResource());
+		BranchSelectorRowStyle.SetEvenRowBackgroundHoveredBrush(SelectBrush);
+		BranchSelectorRowStyle.SetOddRowBackgroundHoveredBrush(SelectBrush);
+		BranchSelectorRowStyle.SetTextColor(FStyleColors::ForegroundHover);
+		BranchSelectorRowStyle.SetSelectedTextColor(FStyleColors::ForegroundHover);
+
 		SyncedRevisionLinkStyle = FAppStyle::Get().GetWidgetStyle<FHyperlinkStyle>("HoverOnlyHyperlink");
 		SyncedRevisionLinkStyle.TextStyle.SetColorAndOpacity(FStyleColors::AccentBlue);
 		SyncedRevisionLinkStyle.UnderlineStyle.Hovered.TintColor = FStyleColors::AccentBlue;
@@ -1109,6 +1124,9 @@ private:
 		TSharedRef<SScrollBar> VerticalScrollBar = SNew(SScrollBar)
 			.Orientation(Orient_Vertical);
 
+		// The Branch Selector's popup draws the menu background and its rows span its full width
+		const bool bIsInBranchSelector = Controller->IsConsolidatedView();
+
 		// Typing does nothing on its own, the branch is only switched to on Enter or through the switch button
 		SAssignNew(BranchSearchBox, SSearchBox)
 			.HintText(LOCTEXT("BranchSearch_Hint", "Branch name"))
@@ -1119,8 +1137,8 @@ private:
 			.Visibility_Lambda([]() { return IsBranchListLocalOnly() ? EVisibility::Visible : EVisibility::Collapsed; });
 
 		TSharedRef<SWidget> Result = SNew(SBorder)
-		.Padding(2.0f)
-		.BorderImage(FAppStyle::GetBrush("WhiteBrush"))
+		.Padding(bIsInBranchSelector ? 0.f : 2.f)
+		.BorderImage(bIsInBranchSelector ? FAppStyle::GetNoBrush() : FAppStyle::GetBrush("WhiteBrush"))
 		.BorderBackgroundColor(FStyleColors::Panel)
 		[
 			SNew(SGridPanel)
@@ -1130,6 +1148,7 @@ private:
 			[
 				// Kept out of the tree so it stays put while the rows scroll
 				SNew(SHeaderRow)
+				.Visibility(bIsInBranchSelector ? EVisibility::Collapsed : EVisibility::Visible)
 				+ SHeaderRow::Column(BranchExplorerUtil::BranchesColId)
 				.HeaderContent()
 				[
@@ -1203,6 +1222,8 @@ private:
 						.MinDesiredWidth(this, &SLoreSourceControlBranchExplorerWidget::GetBranchTreeViewportWidth)
 						[
 							SAssignNew(BranchTreeView, STreeView<TSharedPtr<FLoreBranchExplorerBranchData>>)
+							// The default style recesses the tree, darker than the popup
+							.TreeViewStyle(&FAppStyle::Get().GetWidgetStyle<FTableViewStyle>(bIsInBranchSelector ? "SimpleListView" : "TreeView"))
 							.TreeItemsSource(&ParentBranchListItems)
 							.OnGenerateRow(this, &SLoreSourceControlBranchExplorerWidget::GenerateBranchListRow)
 							.OnGetChildren(this, &SLoreSourceControlBranchExplorerWidget::GenerateChildItems)
@@ -1359,7 +1380,7 @@ private:
 			.MenuContent(
 				SNew(SBorder)
 				.BorderImage(&ComboButtonStyle.MenuBorderBrush)
-				.Padding(ComboButtonStyle.MenuBorderPadding)
+				.Padding(0.f, 8.f)
 				[
 					SNew(SBox)
 					.WidthOverride(280.f)
@@ -1410,21 +1431,7 @@ private:
 							.AutoWidth()
 							.VAlign(VAlign_Center)
 							[
-								SNew(SImage)
-								.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
-								.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
-								.ColorAndOpacity_Lambda([this]() { return IsCurrentPersonalBranch(GetViewedBranch()) ? FStyleColors::AccentGreen : FStyleColors::AccentOrange; })
-								.ToolTipText_Lambda([this]()
-									{
-										return IsCurrentPersonalBranch(GetViewedBranch())
-											? LOCTEXT("BranchSelector_CurrentBackup", "You are currently working on the changes in this personal backup.")
-											: LOCTEXT("BranchSelector_PendingBackup", "You have changes on personal backups here that are not yet committed.");
-									})
-								.Visibility_Lambda([this]()
-									{
-										const TSharedPtr<FLoreBranchExplorerBranchData> ViewedBranch = GetViewedBranch();
-										return IsCurrentPersonalBranch(ViewedBranch) || HasPersonalBranch(ViewedBranch) ? EVisibility::Visible : EVisibility::Collapsed;
-									})
+								MakeBackupDot(TAttribute<TSharedPtr<FLoreBranchExplorerBranchData>>::CreateSP(this, &SLoreSourceControlBranchExplorerWidget::GetViewedBranch))
 							]
 							+ SHorizontalBox::Slot()
 							.AutoWidth()
@@ -1452,6 +1459,26 @@ private:
 			];
 	}
 
+	/** Green on the personal branch in use, orange on a branch holding the user's personal backups */
+	TSharedRef<SWidget> MakeBackupDot(const TAttribute<TSharedPtr<FLoreBranchExplorerBranchData>>& InBranch)
+	{
+		return SNew(SImage)
+			.Image(FAppStyle::Get().GetBrush("Icons.BulletPoint16"))
+			.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+			.ColorAndOpacity_Lambda([this, InBranch]() { return IsCurrentPersonalBranch(InBranch.Get()) ? FStyleColors::AccentGreen : FStyleColors::AccentOrange; })
+			.ToolTipText_Lambda([this, InBranch]()
+				{
+					return IsCurrentPersonalBranch(InBranch.Get())
+						? LOCTEXT("BranchSelector_CurrentBackup", "You are currently working on the changes in this personal backup.")
+						: LOCTEXT("BranchSelector_PendingBackup", "You have changes on personal backups here that are not yet committed.");
+				})
+			.Visibility_Lambda([this, InBranch]()
+				{
+					const TSharedPtr<FLoreBranchExplorerBranchData> Branch = InBranch.Get();
+					return IsCurrentPersonalBranch(Branch) || HasPersonalBranch(Branch) ? EVisibility::Visible : EVisibility::Collapsed;
+				});
+	}
+
 	TSharedPtr<FLoreBranchExplorerBranchData> GetViewedBranch() const
 	{
 		return Controller->GetBranchData(Controller->GetSelectedBranchId());
@@ -1471,9 +1498,9 @@ private:
 
 	FReply OpenBranchSelector()
 	{
-		// Focused through the reply, as the popup's widgets only join the UI once it opens
+		// Focused through the reply, as the popup's widgets only join the UI once it opens. Navigation focus would frame the whole tree
 		BranchSelector->SetIsOpen(true, false);
-		return FReply::Handled().SetUserFocus(BranchTreeView.ToSharedRef(), EFocusCause::Navigation);
+		return FReply::Handled().SetUserFocus(BranchTreeView.ToSharedRef(), EFocusCause::SetDirectly);
 	}
 
 	void OnBranchSelectorOpenChanged(bool bInIsOpen)
@@ -2182,25 +2209,15 @@ private:
 
 	TSharedRef<ITableRow> GenerateBranchListRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
 	{
+		if (Controller->IsConsolidatedView())
+		{
+			return GenerateBranchSelectorRow(BranchData, OwningWidget);
+		}
+
 		return SNew(STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>, OwningWidget)
 		.Style(&BranchRowStyle)
 		.IsEnabled(IsBranchRowEnabled(BranchData))
-		.ToolTipText_Lambda([BranchData]()
-		{
-			if (BranchData.IsValid())
-			{
-				if (BranchData->IsPersonal())
-				{
-					return FText::Format(LOCTEXT("BranchBackup", "{0}\nA personal backup containing changes that have not been committed."), FText::FromString(BranchData->Name));
-				}
-				else
-				{
-					return FText::FromString(BranchData->Name);
-				}
-			}
-
-			return FText::GetEmpty();
-		})
+		.ToolTipText_Lambda([this, BranchData]() { return GetBranchRowToolTip(BranchData); })
 		[
 			SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -2292,6 +2309,97 @@ private:
 					)
 				]
 		];
+	}
+
+	/** Name with an archived suffix, backup dot, then the viewed or synced icon */
+	TSharedRef<ITableRow> GenerateBranchSelectorRow(TSharedPtr<FLoreBranchExplorerBranchData> BranchData, const TSharedRef<STableViewBase>& OwningWidget)
+	{
+		using FBranchRow = STableRow<TSharedPtr<FLoreBranchExplorerBranchData>>;
+
+		TSharedRef<FBranchRow> Row = SNew(FBranchRow, OwningWidget)
+			.Style(&BranchSelectorRowStyle)
+			.IsEnabled(IsBranchRowEnabled(BranchData))
+			.ToolTipText_Lambda([this, BranchData]() { return GetBranchRowToolTip(BranchData); });
+
+		const bool bIsArchived = BranchData.IsValid() && BranchData->bDeletedRemote;
+		const TWeakPtr<FBranchRow> WeakRow = Row;
+
+		Row->SetContent(
+			SNew(SBox)
+			.HeightOverride(24.f)
+			.Padding(0.f, 0.f, 12.f, 0.f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(bIsArchived
+						? FText::Format(LOCTEXT("ArchivedBranchRowLabel", "{0} [Archived]"), GetBranchDisplayName(BranchData))
+						: GetBranchDisplayName(BranchData))
+					.ColorAndOpacity_Lambda([this, BranchData, bIsArchived, WeakRow]()
+						{
+							if (!bIsArchived)
+							{
+								return GetBranchNameColor(BranchData);
+							}
+							// Muted unless highlighted, where it would be hard to read
+							const TSharedPtr<FBranchRow> PinnedRow = WeakRow.Pin();
+							const bool bIsHighlighted = PinnedRow.IsValid() && (PinnedRow->IsHovered() || PinnedRow->IsSelected());
+							return bIsHighlighted ? FSlateColor::UseForeground() : FStyleColors::Hover2;
+						})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f, 0.f, 0.f, 0.f)
+				[
+					MakeBackupDot(BranchData)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Visible"))
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.ToolTipText(LOCTEXT("BranchSelector_Viewing", "Currently viewing"))
+					.Visibility_Lambda([this, BranchData]()
+						{
+							return BranchData.IsValid() && BranchData->Id == Controller->GetSelectedBranchId() && !IsCurrentLocalBranch(BranchData)
+								? EVisibility::Visible
+								: EVisibility::Collapsed;
+						})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Icons.Check"))
+					.DesiredSizeOverride(FVector2D(CoreStyleConstants::Icon12x12))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.ToolTipText(LOCTEXT("BranchSelector_Synced", "Currently synced"))
+					.Visibility_Lambda([this, BranchData]() { return IsCurrentLocalBranch(BranchData) ? EVisibility::Visible : EVisibility::Collapsed; })
+				]
+			]);
+
+		return Row;
+	}
+
+	FText GetBranchRowToolTip(const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData) const
+	{
+		if (!BranchData.IsValid())
+		{
+			return FText::GetEmpty();
+		}
+		return BranchData->IsPersonal()
+			? FText::Format(LOCTEXT("BranchBackup", "{0}\nA personal backup containing changes that have not been committed."), FText::FromString(BranchData->Name))
+			: FText::FromString(BranchData->Name);
 	}
 
 	bool HasPersonalBranch(const TSharedPtr<FLoreBranchExplorerBranchData>& BranchData)
@@ -3360,6 +3468,7 @@ private:
 	TSharedPtr<SMenuAnchor> BranchSelector;
 	TSharedPtr<SButton> BranchSelectorButton;
 	FTableRowStyle BranchRowStyle;
+	FTableRowStyle BranchSelectorRowStyle;
 	FHyperlinkStyle SyncedRevisionLinkStyle;
 	/** Scrolls the tree horizontally when a deep hierarchy grows wider than the panel */
 	TSharedPtr<SScrollBox> BranchTreeScrollBox;
