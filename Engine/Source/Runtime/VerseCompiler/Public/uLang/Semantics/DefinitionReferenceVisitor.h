@@ -13,10 +13,11 @@ namespace uLang
 	class CSemanticProgram;
 
 	/// Walks every user-scope (PublicUser/InternalUser) source package in Program after
-	/// SemanticPass_Code and invokes OnReference for each identifier that resolves to a
-	/// CDefinition (functions, data, classes, interfaces, enums, type aliases, modules,
-	/// module aliases, overloaded function candidates). Shared between the marker-attribute
-	/// telemetry injections so each injection only owns its filter+append logic, not the walk.
+	/// SemanticPass_Code and invokes OnReference for each use of a CDefinition: every identifier
+	/// that resolves to one (functions, data, classes, interfaces, enums, type aliases, modules,
+	/// module aliases, overloaded function candidates) and the module named by a `using` or
+	/// `import`. Shared between the marker-attribute telemetry injections so each injection only
+	/// owns its filter+append logic, not the walk.
 	AUTORTFM_DISABLE VERSECOMPILER_API void ForEachDefinitionReferenceInUserPackages(
 		const CSemanticProgram& Program,
 		const TFunction<void(const CAstPackage& Package, const CDefinition& Definition)>& OnReference);

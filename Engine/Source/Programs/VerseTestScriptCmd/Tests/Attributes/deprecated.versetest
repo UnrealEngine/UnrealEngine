@@ -736,6 +736,59 @@ assert_valid(?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDe
             @deprecated{Message := "Use G instead."}
             F(:A.class1):void = {}
 
+# A `using` of a deprecated module is a tracked use on its own, with no member referenced. The
+# acknowledgment silences the warning only.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+
+# The identifier form of `using` is tracked the same way.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated
+            using{DeprecatedModule}
+
+# An `import` of a deprecated module is tracked the same way. An alias cannot carry @deprecated,
+# so the import sits in a deprecated module of its own to not warn.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=true, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            @deprecated{Message := "Use NewModule instead."}
+            DeprecatedModule<public> := module{}
+            @deprecated{Message := "Use NewHolder instead."}
+            Holder := module:
+                Alias := import(/Verse.org/A/DeprecatedModule)
+
+# A `using` of a module that is not deprecated is not tracked.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            OtherModule<public> := module{}
+            using{/Verse.org/A/OtherModule}
+
+# Nor is an `import` of one.
+assert_valid(?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDefinition:=false):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser):
+        snippet:
+            OtherModule<public> := module{}
+            Alias := import(/Verse.org/A/OtherModule)
+
+# The bucket of a `using` follows the module's cutoff like any other use.
+assert_valid(?CurrentFNVersion:=2500, ?ExpectUseOfDeprecatedDefinition:=false, ?ExpectUseOfDiscontinuedDefinition:=true):
+    vpackage(P, /Verse.org/A, ?Scope:=InternalUser, ?UploadedAtFNVersion:=1000):
+        snippet:
+            @deprecated{Message := "Use NewModule instead.", DiscontinuedAtFNVersion := 2000}
+            DeprecatedModule<public> := module{}
+            @deprecated
+            using{/Verse.org/A/DeprecatedModule}
+
 # -----------------------------------------------------------------------
 # Propagation through non-module containers.
 #

@@ -90,6 +90,24 @@ void FDefinitionReferenceVisitor::VisitElement(CAstNode& AstNode)
 	case EAstNodeType::Identifier_ModuleAlias:
 		OnReference(static_cast<const CExprIdentifierModuleAlias&>(AstNode)._ModuleAlias);
 		break;
+	// A path-literal `using` names its module without an identifier node. The identifier forms
+	// reach OnReference through their children.
+	case EAstNodeType::Definition_Using:
+	{
+		const CExprUsing& Using = static_cast<const CExprUsing&>(AstNode);
+		if (Using._Module && Using._Context->GetNodeType() == EAstNodeType::Literal_Path)
+		{
+			OnReference(*Using._Module);
+		}
+		break;
+	}
+	// `import` always takes a path literal, so the module is only reachable through the alias.
+	case EAstNodeType::Definition_Import:
+		if (const CModule* Module = static_cast<const CExprImport&>(AstNode)._ModuleAlias->Module())
+		{
+			OnReference(*Module);
+		}
+		break;
 
 	// Identifier kinds we deliberately skip (no useful definition to record uses of).
 	case EAstNodeType::Identifier_Unresolved:
@@ -106,8 +124,6 @@ void FDefinitionReferenceVisitor::VisitElement(CAstNode& AstNode)
 	case EAstNodeType::Definition_IterationPair:
 	case EAstNodeType::Definition_Function:
 	case EAstNodeType::Definition_TypeAlias:
-	case EAstNodeType::Definition_Using:
-	case EAstNodeType::Definition_Import:
 	case EAstNodeType::Definition_Where:
 	case EAstNodeType::Definition_Var:
 	case EAstNodeType::Definition_Live:
