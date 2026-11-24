@@ -18,6 +18,7 @@
 #include "Materials/MaterialAggregate.h"
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExpressionUtils.h"
+#include "Materials/MaterialExpressionsToMIRCommon.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialSharedPrivate.h"
@@ -2160,6 +2161,12 @@ static FValueRef EmitMaterialAttributeDefaultValue(FEmitter& Em, const FMaterial
 				return Em.ConstantFloat3({ 0.0f, 0.0f, 0.0f });
 			}
 			break;
+	}
+
+	// Texture coordinates default to a pass-through of the vertex texture coordinates, not to a zero value (see FMaterialAttributeDefinition::CompileDefaultValue)
+	if ((Property >= MP_CustomizedUVs0) && (Property <= MP_LastCustomizedUVs))
+	{
+		return MaterialToMIR::EmitTexCoord(Em, Property - MP_CustomizedUVs0);
 	}
 
 	// Default to generic default values by type.
