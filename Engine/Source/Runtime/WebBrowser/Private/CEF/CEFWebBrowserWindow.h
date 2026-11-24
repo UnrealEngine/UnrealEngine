@@ -97,8 +97,9 @@ private:
 	 * @param bUseTransparency Whether to enable transparency.
 	 * @param bJSBindingToLoweringEnabled Whether we ToLower all JavaScript member names.
 	 * @param bJSBindingsInMainFrameOnly Whether only the main frame may call the bound UObjects.
+	 * @param DraggedFileFilter Selects the external files that the page receives in a native drop.
 	 */
-	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bJSBindingsInMainFrameOnly, bool bUsingAcceleratedPaint);
+	FCEFWebBrowserWindow(CefRefPtr<CefBrowser> Browser, CefRefPtr<FCEFBrowserHandler> Handler, FString Url, TOptional<FString> ContentsToLoad, FString UserAgentProduct, bool bShowErrorMessage, bool bThumbMouseButtonNavigation, bool bUseTransparency, bool bJSBindingToLoweringEnabled, bool bJSBindingsInMainFrameOnly, bool bUsingAcceleratedPaint, TFunction<bool(const FString&)> DraggedFileFilter);
 
 	/**
 	 * Create the SWidget for this WebBrowserWindow
@@ -828,6 +829,20 @@ private:
 
 	/** Whether the page will accept a drop of the drag in progress, as last reported by UpdateDragCursor. */
 	bool bPageAcceptsExternalDrag;
+
+	/**
+	 * Selects the external files that the page receives in a native drop. The filter returns true for a path to include that file.
+	 * FCreateBrowserWindowSettings::DraggedFileFilter supplies the filter. When unset, the page receives every file.
+	 * If the filter rejects any file, OnDrop returns an unhandled reply. Slate then routes the original drag operation
+	 * to ancestor widgets, which can process the rejected files.
+	 * Windows delivers the drop only when a widget handles the drag over, and OnDragOver handles the drag over only when the page
+	 * accepts the drag. So an ancestor that processes rejected files must also handle OnDragOver for those files.
+	 * OnDragEnter and OnDrop call the filter, which must return the same result for a path throughout a drag.
+	 * The filter applies only to files from FExternalDragOperation::GetFiles. Text drags, including file URLs, use the native drop path.
+	 * The filter runs in the Slate drag callbacks, so a browser created with OSWindowHandle as a native child window does not apply it.
+	 * Popups do not inherit the filter.
+	 */
+	TFunction<bool(const FString&)> DraggedFileFilter;
 
 	/** Used for unhandled key events forwarding*/
 	TOptional<FKeyEvent> PreviousKeyDownEvent;

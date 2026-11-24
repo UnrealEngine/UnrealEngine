@@ -82,6 +82,8 @@ struct FCreateBrowserWindowSettings
 	 * Popups opened from this browser inherit the setting. Only enable for pages expected to play audio. CEF only.
 	 */
 	bool bRouteAudioThroughEngine = false;
+	/** Filters dragged external files: return true to pass a file to the page, false to leave it for ancestor Slate widgets. */
+	TFunction<bool(const FString& /*FilePath*/)> DraggedFileFilter;
 	TOptional<FBrowserContextSettings> Context;
 	TOptional<FString> ContentsToLoad;
 	TOptional<FString> UserAgentApplication;

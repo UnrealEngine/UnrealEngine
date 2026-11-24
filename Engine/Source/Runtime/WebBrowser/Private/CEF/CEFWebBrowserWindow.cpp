@@ -414,7 +414,7 @@ private:
 
 
 
-FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInJSBindingsInMainFrameOnly, bool bInUsingAcceleratedPaint)
+FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefRefPtr<FCEFBrowserHandler> InHandler, FString InUrl, TOptional<FString> InContentsToLoad, FString InUserAgentProduct, bool bInShowErrorMessage, bool bInThumbMouseButtonNavigation, bool bInUseTransparency, bool bInJSBindingToLoweringEnabled, bool bInJSBindingsInMainFrameOnly, bool bInUsingAcceleratedPaint, TFunction<bool(const FString&)> InDraggedFileFilter)
 	: DocumentState(EWebBrowserDocumentState::NoDocument)
 	, InternalCefBrowser(InBrowser)
 	, WebBrowserHandler(InHandler)
@@ -436,6 +436,7 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 	, bTickedLastFrame(true)
 	, bDraggingWindow(false)
 	, bPageAcceptsExternalDrag(false)
+	, DraggedFileFilter(MoveTemp(InDraggedFileFilter))
 	, PreviousKeyDownEvent()
 	, PreviousKeyUpEvent()
 	, PreviousCharacterEvent()
@@ -3296,6 +3297,10 @@ void FCEFWebBrowserWindow::OnDragEnter(const FGeometry& MyGeometry, const FDragD
 		const TArray<FString>& Files = ExternalDragOp->GetFiles();
 		for (const FString& FilePath : Files)
 		{
+			if (DraggedFileFilter && !DraggedFileFilter(FilePath))
+			{
+				continue;
+			}
 			DragData->AddFile(TCHAR_TO_WCHAR(*FilePath), CefString());
 			DragData->SetFragmentText(TCHAR_TO_WCHAR(*FilePath));
 		}
@@ -3414,7 +3419,10 @@ FReply FCEFWebBrowserWindow::OnDrop(const FGeometry& MyGeometry, const FDragDrop
 
 	InternalCefBrowser->GetHost()->DragTargetDrop(MouseEvent);
 
-	return FReply::Handled();
+	// Returning unhandled lets ancestor widgets process the files excluded from the page's native drop.
+	const bool bWithheldFile = DraggedFileFilter && ExternalDragOp->HasFiles()
+		&& ExternalDragOp->GetFiles().ContainsByPredicate([this](const FString& FilePath) { return !DraggedFileFilter(FilePath); });
+	return bWithheldFile ? FReply::Unhandled() : FReply::Handled();
 }
 
 #endif

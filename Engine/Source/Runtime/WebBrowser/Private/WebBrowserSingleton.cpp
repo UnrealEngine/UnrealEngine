@@ -639,7 +639,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(
 		bool bJSBindingsInMainFrameOnly = BrowserWindowParent->AreJSBindingsInMainFrameOnly();
 		FString UserAgentProduct = BrowserWindowParent->GetUserAgentProduct();
 		FString InitialURL = WCHAR_TO_TCHAR(BrowserWindowInfo->Browser->GetMainFrame()->GetURL().ToWString().c_str());
-		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bJSBindingsInMainFrameOnly, bUsingAcceleratedPaint));
+		TSharedPtr<FCEFWebBrowserWindow> NewBrowserWindow(new FCEFWebBrowserWindow(BrowserWindowInfo->Browser, BrowserWindowInfo->Handler, InitialURL, ContentsToLoad, UserAgentProduct, bShowErrorMessage, bThumbMouseButtonNavigation, bUseTransparency, bJSBindingsToLoweringEnabled, bJSBindingsInMainFrameOnly, bUsingAcceleratedPaint, /* DraggedFileFilter */ nullptr));
 		BrowserWindowInfo->Handler->SetBrowserWindow(NewBrowserWindow);
 		{
 			FScopeLock Lock(&WindowInterfacesCS);
@@ -767,7 +767,8 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 				WindowSettings.bUseTransparency,
 				bJSBindingsToLoweringEnabled,
 				WindowSettings.bJSBindingsInMainFrameOnly,
-				WindowInfo.shared_texture_enabled == 1 ? true : false));
+				WindowInfo.shared_texture_enabled == 1 ? true : false,
+				WindowSettings.DraggedFileFilter));
 			NewHandler->SetBrowserWindow(NewBrowserWindow);
 			{
 				FScopeLock Lock(&WindowInterfacesCS);
